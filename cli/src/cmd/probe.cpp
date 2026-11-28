@@ -700,8 +700,8 @@ struct Rows {
 };
 
 // The §12.2.2 columns. SPEC-ASSUMPTION(#837): chroma_format and the bit depths are not in TrackInfo and stay empty;
-// crop_w/crop_h come from the clap rational, else the coded size; fps is empty when the duration is 0 and
-// bitrate_bps when it is 0.
+// crop_w/crop_h come from the clap rational, else the coded size; fps is empty when the duration is 0 or unknown
+// (all-ones, §6.4) and bitrate_bps when it is 0.
 Rows track_rows(const Probe& p) {
   Rows r{{"index", "handler", "codec", "codec_string", "coded_w", "coded_h", "crop_w", "crop_h", "chroma_format",
           "bit_depth_luma", "bit_depth_chroma", "fps", "sample_count", "bitrate_bps", "language", "encrypted"},
@@ -714,7 +714,8 @@ Rows track_rows(const Probe& p) {
                                         : std::to_string(t.coded_width());
     const std::string crop_h = has_clap ? CsvWriter::number(static_cast<double>(clap->Get(2)) / clap->Get(3))
                                         : std::to_string(t.coded_height());
-    const std::string fps = t.duration() == 0 || t.timescale() == 0
+    const bool unknown = t.duration() == 0 || t.duration() == 0xFFFFFFFFU || t.duration() == UINT64_MAX;  // all-ones
+    const std::string fps = unknown || t.timescale() == 0
                                 ? ""
                                 : CsvWriter::number(static_cast<double>(t.sample_count()) * t.timescale() /
                                                     static_cast<double>(t.duration()));
