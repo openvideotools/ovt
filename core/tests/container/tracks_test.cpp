@@ -683,22 +683,29 @@ TEST_CASE("tracks: esds ES_Descriptor optional fields are skipped", "[container]
 }
 
 TEST_CASE("tracks: truncated AudioSpecificConfigs keep what was read", "[container][tracks][fast]") {
-  const std::vector<Bytes> ascs = {
-      Bytes{248},      // escape without the extension bits
-      Bytes{248, 64},  // escape and extension, no sampling index
-      Bytes{16},       // aot only
-      Bytes{23, 128},  // index 15 without the 24-bit rate
-      Bytes{18, 0},    // index 4 (44.1 kHz) without ... channels still present as 0
+  struct Case {
+    Bytes asc;
+    std::string codec_string;
+    double sample_rate;
   };
-  for (const Bytes& asc : ascs) {
-    CAPTURE(asc);
-    const auto t = only_track(trak(1, "soun", audio_entry("mp4a", 2, 0, {esds_custom(0x40, 0, {}, asc)}), 1));
-    CHECK(t.codec == ovt::fb::Codec::Unknown);
-    CHECK(t.channel_count == 2);
+  const std::vector<Case> cases = {
+      {Bytes{248}, "mp4a.40", 0.0},             // escape without the extension bits: no audioObjectType
+      {Bytes{248, 64}, "mp4a.40.34", 96000.0},  // escape, index 0 (96 kHz), channel configuration cut
+      {Bytes{16}, "mp4a.40.2", 0.0},            // audioObjectType only
+      {Bytes{23, 128}, "mp4a.40.2", 0.0},       // index 15 without the 24-bit rate
+      {Bytes{18, 0}, "mp4a.40.2", 44100.0}      // index 4, channel configuration cut
+  };
+  for (const Case& c : cases) {
+    CAPTURE(c.asc);
+    const auto t = only_track(trak(1, "soun", audio_entry("mp4a", 2, 0, {esds_custom(0x40, 0, {}, c.asc)}), 1));
+    CHECK(t.codec_string == c.codec_string);
+    CHECK(t.sample_rate == c.sample_rate);
+    CHECK(t.channel_count == 2);  // from the sample entry
   }
   const auto no_dsi =
       only_track(trak(1, "soun", audio_entry("mp4a", 2, 48000, {esds_custom(0x40, 0, {}, {}, false)}), 1));
   CHECK(no_dsi.codec_string == "mp4a.40");
+  CHECK(no_dsi.sample_rate == 48000.0);
 }
 
 TEST_CASE("tracks: Opus sample rate comes from dOps when the entry has none", "[container][tracks][fast]") {
