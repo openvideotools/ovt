@@ -595,15 +595,15 @@ int dispatch_probe(const Cli& cli, const Globals& g, Context& ctx) {
   return static_cast<int>(code);
 }
 
-int dispatch_syntax(const Cli& cli, const Globals& globals, Context& ctx) {
+int dispatch_syntax(const Cli& cli, const Globals& globals, Context& ctx, bool as_units) {
   const cmd::SyntaxArgs& args = cli.syntax();
   Globals g = globals;
   // --trace implies --format text (§12.2.3); an explicit other --format is CLI-0006 (run_syntax).
   if (args.trace && !g.format_from_flag) {
     g.format = Format::Text;
   }
-  // WI-1.504b: csv and fb arrive with part c.
-  if (const auto bad = check_format(g, "syntax", {Format::Text, Format::Json})) {
+  if (const auto bad =
+          check_format(g, as_units ? "units" : "syntax", {Format::Text, Format::Json, Format::Fb, Format::Csv})) {
     print_usage_error(ctx, *bad);
     return static_cast<int>(ExitCode::Usage);
   }
@@ -612,7 +612,7 @@ int dispatch_syntax(const Cli& cli, const Globals& globals, Context& ctx) {
     report(ctx, g, *d);
     return static_cast<int>(ExitCode::Io);
   }
-  const cmd::SyntaxOutcome outcome = cmd::run_syntax(args, g, target.stream());
+  const cmd::SyntaxOutcome outcome = cmd::run_syntax(args, as_units, g, target.stream());
   if (outcome.usage) {
     static_cast<void>(target.close(ExitCode::Usage));
     if (g.output != "-") {
@@ -626,8 +626,8 @@ int dispatch_syntax(const Cli& cli, const Globals& globals, Context& ctx) {
     code = ExitCode::Cancelled;
   }
   const auto closed = target.close(code);
-  // A successful json run carries the diagnostics in the envelope; text and failures print them on stderr.
-  if (code != ExitCode::Ok || g.format != Format::Json) {
+  // A successful json or fb run carries the diagnostics in the envelope; text, csv and failures print them on stderr.
+  if (code != ExitCode::Ok || (g.format != Format::Json && g.format != Format::Fb)) {
     for (const Diagnostic& d : outcome.diagnostics) {
       report(ctx, g, d);
     }
@@ -649,8 +649,8 @@ int dispatch(const Cli& cli, const Globals& g, Context& ctx) {
   if (!version && cli.probe().app->parsed()) {
     return dispatch_probe(cli, g, ctx);
   }
-  if (!version && cli.syntax().app->parsed()) {
-    return dispatch_syntax(cli, g, ctx);
+  if (!version && (cli.syntax().app->parsed() || cli.syntax().units->parsed())) {
+    return dispatch_syntax(cli, g, ctx, cli.syntax().units->parsed());
   }
   if (!version && cli.cache().app->parsed()) {
     return dispatch_cache(cli, g, ctx);
