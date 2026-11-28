@@ -1,14 +1,20 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// `ovt probe` (chapter 12 §12.2.2), WI-1.503 parts a and b: the box tree with every decoded field (steps 1, 2, 4, 5
-// and 6: --expand, the expansion driver, the text tree, the flattened CSV and --offset), the --tracks and --fragments
-// views, --bytes and --list-diagnostics, in json, text, csv and fb. The other views (--samples, --hdr, ...) are part c.
+// `ovt probe` (chapter 12 §12.2.2, WI-1.503): the box tree with every decoded field (steps 1, 2, 4, 5 and 6: --expand,
+// the expansion driver, the text tree, the flattened CSV and --offset), the derived views of step 3, --bytes,
+// --list-diagnostics and --validate, in json, text, csv and fb.
 //
 // JSON `result` (#829): with no view flag, the ContainerTree (`format`, `root`, `diagnostics`), written box by box (no
 // DOM); with a view flag, the image of the ContainerRoot that -f fb writes (`tree` always, with `format`; `tree.root`
 // only with --boxes; `tree.tracks` with --tracks; the view vectors of the flags given). --bytes (`{offset, length,
-// data}`) and --list-diagnostics (the DiagnosticRegistry table) are standalone results.
+// data}`) and --list-diagnostics (the DiagnosticRegistry table) are standalone results. --hdr conflicts are
+// `hdr[].box_vs_bitstream_mismatch` with the CNT-50xx rows of `hdr[].diagnostics` (§8.4.6 rule 4); --bitrate adds the
+// CLI-only key `bitrate`; --brands, --validate and --demux-check findings go to the root `diagnostics`.
+// SPEC-ASSUMPTION(#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, the
+// ovt_container_validate rules until WI-1.224b) or has no C entry point (--edits, --demux-check until WI-1.232) is left
+// out with one CLI-0012 Info; --validate then reports the findings already on the box tree, and --validate-level quick
+// keeps the §8.5 group 0 and 1 codes (CNT-0xxx, CNT-1xxx) only.
 
 #include "cmd/probe.h"
 
@@ -16,15 +22,19 @@
 #include <fmt/format.h>
 
 #include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstdint>
+#include <functional>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
+#include <type_traits>
 #include <vector>
 
 #include "app.h"
@@ -46,7 +56,8 @@ namespace ovt::cli::cmd {
 
 namespace {
 
-constexpr std::uint32_t kMaxBytes = 1U << 20U;  // --bytes LEN limit (ovt_container_bytes)
+constexpr std::uint32_t kMaxBytes = 1U << 20U;      // --bytes LEN limit (ovt_container_bytes)
+constexpr std::uint64_t kSampleRowsWarn = 100'000;  // --samples warning threshold
 
 struct FileClose {
   void operator()(ovt_File* f) const noexcept { ovt_file_close(f); }
@@ -89,6 +100,94 @@ Diagnostic not_available(std::string_view view, std::string_view reason) {
   return diag("Info", "CLI-0012", fmt::format("{} is not available: {}", view, reason));
 }
 
+// ---- --samples selector (§12.1.5 grammar) --------------------------------------------------------------------
+
+struct SelectorPart {
+  enum class Kind : std::uint8_t { All, Rap, Every, Range } kind = Kind::All;
+  std::uint64_t first = 0;
+  std::uint64_t last = UINT64_MAX;
+  std::uint64_t step = 1;
+};
+
+std::optional<std::vector<SelectorPart>> parse_selector(std::string_view s) {
+  std::vector<SelectorPart> parts;
+  for (std::size_t at = 0; at <= s.size();) {
+    const std::size_t comma = std::min(s.find(',', at), s.size());
+    std::string_view p = s.substr(at, comma - at);
+    at = comma + 1;
+    SelectorPart part;
+    if (p == "all") {
+      parts.push_back(part);
+      continue;
+    }
+    if (p == "rap") {
+      part.kind = SelectorPart::Kind::Rap;
+      parts.push_back(part);
+      continue;
+    }
+    if (p.starts_with("every:")) {
+      part.kind = SelectorPart::Kind::Every;
+      if (!parse_uint(p.substr(6), part.step) || part.step == 0) {
+        return std::nullopt;
+      }
+      parts.push_back(part);
+      continue;
+    }
+    part.kind = SelectorPart::Kind::Range;
+    if (const std::size_t slash = p.find('/'); slash != std::string_view::npos) {
+      if (!parse_uint(p.substr(slash + 1), part.step) || part.step == 0) {
+        return std::nullopt;
+      }
+      p = p.substr(0, slash);
+    }
+    const std::size_t dash = p.find('-');
+    if (!parse_uint(p.substr(0, dash), part.first)) {
+      return std::nullopt;
+    }
+    if (dash == std::string_view::npos) {
+      part.last = part.first;
+    } else if (dash + 1 < p.size() && (!parse_uint(p.substr(dash + 1), part.last) || part.last < part.first)) {
+      return std::nullopt;
+    }
+    parts.push_back(part);
+  }
+  return parts;
+}
+
+bool selected(const std::vector<SelectorPart>& parts, std::uint64_t i, bool sync) {
+  return std::ranges::any_of(parts, [&](const SelectorPart& p) {
+    switch (p.kind) {
+      case SelectorPart::Kind::All:
+        return true;
+      case SelectorPart::Kind::Rap:
+        return sync;
+      case SelectorPart::Kind::Every:
+        return i % p.step == 0;
+      case SelectorPart::Kind::Range:
+        return i >= p.first && i <= p.last && (i - p.first) % p.step == 0;
+    }
+    return false;
+  });
+}
+
+// "100ms", "1s", "2.5s" -> milliseconds (> 0).
+std::optional<std::uint64_t> parse_window(std::string_view s) {
+  std::uint64_t scale = 1000;
+  if (s.ends_with("ms")) {
+    scale = 1;
+    s.remove_suffix(2);
+  } else if (s.ends_with('s')) {
+    s.remove_suffix(1);
+  }
+  double v = 0;
+  const auto [p, ec] = std::from_chars(s.data(), std::next(s.data(), static_cast<std::ptrdiff_t>(s.size())), v);
+  if (ec != std::errc() || p != std::next(s.data(), static_cast<std::ptrdiff_t>(s.size())) || !(v > 0)) {
+    return std::nullopt;
+  }
+  const auto ms = static_cast<std::uint64_t>(v * static_cast<double>(scale));
+  return ms == 0 ? std::nullopt : std::optional(ms);
+}
+
 std::optional<std::pair<std::uint64_t, std::uint32_t>> parse_bytes(std::string_view s) {
   const std::size_t colon = s.find(':');
   std::uint64_t off = 0;
@@ -116,8 +215,27 @@ std::string base64(std::span<const std::uint8_t> b) {
 }
 
 bool view_flag(const ProbeArgs& a) {
-  return a.tracks || a.fragments;
+  return a.tracks || a.samples_opt->count() > 0 || a.fragments || a.hdr || a.edits || a.enc || a.brands ||
+         !a.bitrate.empty() || a.validate || a.demux_check;
 }
+
+std::string_view first_view_flag(const ProbeArgs& a) {
+  for (const auto& [on, name] :
+       {std::pair{a.tracks, "--tracks"}, std::pair{a.samples_opt->count() > 0, "--samples"},
+        std::pair{a.fragments, "--fragments"}, std::pair{a.hdr, "--hdr"}, std::pair{a.edits, "--edits"},
+        std::pair{a.enc, "--enc"}, std::pair{a.brands, "--brands"}, std::pair{!a.bitrate.empty(), "--bitrate"},
+        std::pair{a.validate, "--validate"}, std::pair{a.demux_check, "--demux-check"}}) {
+    if (on) {
+      return name;
+    }
+  }
+  return {};
+}
+
+struct BitrateRow {
+  std::uint64_t t_ms;
+  std::uint64_t bps;
+};
 
 // ---- --expand selector (step 1) ------------------------------------------------------------------------------
 
@@ -169,8 +287,15 @@ struct Probe {
   std::set<const fb::BoxNode*> expanded;          // --expand <fourcc list>: the boxes that show fields and children
   bool show_boxes = true;                         // tree.root: always without a view flag, else only with --boxes
   std::vector<std::vector<std::uint8_t>> tracks;  // TrackInfo buffers (every view flag reads them)
-  int track = -1;                                 // the track of --fragments
+  int track = -1;                                 // the track of the per-track views
+  std::vector<std::uint8_t> samples;
+  std::vector<std::uint64_t> sample_index;  // the original index of each kept row of `samples`
   std::vector<std::uint8_t> fragments;
+  std::vector<std::uint8_t> encryption;
+  std::vector<std::uint8_t> hdr;
+  std::vector<BitrateRow> bitrate;
+  std::vector<std::pair<std::string, bool>> brands;  // brand, known
+  std::vector<Diagnostic> findings;                  // --brands and --validate: the root `diagnostics`
   std::vector<std::uint8_t> bytes;
   std::uint64_t bytes_offset = 0;
 };
@@ -324,7 +449,93 @@ const fb::BoxNode* find_offset(const Probe& p, std::uint64_t off) {
 
 // ---- derived views (step 3) ----------------------------------------------------------------------------------
 
+// The brands of one ftyp or styp, each with whether the brand registry knows it (the `.derived` fields).
+void box_brands(const fb::BoxNode* b, std::vector<std::pair<std::string, bool>>& out) {
+  std::string major_known;
+  std::string compat_known;
+  for (const fb::Field* f : *b->fields()) {
+    if (sv(f->name()) == "major_brand.derived") {
+      major_known = "y";
+    } else if (sv(f->name()) == "compatible_brands.derived") {
+      compat_known = std::string(sv(f->svalue()));
+    }
+  }
+  // NOLINTNEXTLINE(misc-no-recursion): array children are one level deep
+  const auto visit = [&](const fb::Field& f, const auto& self) -> void {
+    const std::string_view name = sv(f.name());
+    if (name == "major_brand") {
+      out.emplace_back(std::string(sv(f.svalue())), !major_known.empty());
+    } else if (name.starts_with("compatible_brands[")) {
+      const std::string brand(sv(f.svalue()));
+      out.emplace_back(brand, compat_known.find(brand + ": ") != std::string::npos);
+    }
+    if (f.children() != nullptr) {
+      for (const fb::Field* c : *f.children()) {
+        self(*c, self);
+      }
+    }
+  };
+  for (const fb::Field* f : *b->fields()) {
+    visit(*f, visit);
+  }
+}
+
+void read_brands(Probe& p) {
+  for (const fb::BoxNode* b : p.boxes) {
+    const std::string_view cc = sv(b->fourcc());
+    if ((cc != "ftyp" && cc != "styp") || b->fields() == nullptr) {
+      continue;
+    }
+    box_brands(b, p.brands);
+    if (cc == "ftyp") {
+      break;  // ContainerRoot.brands: ftyp only, styp brands excluded
+    }
+  }
+}
+
+// Diagnostics already on the box tree (CNT-0007 excepted), each naming its box.
+void tree_findings(const Probe& p, const std::function<bool(std::string_view)>& keep, std::vector<Diagnostic>& out) {
+  walk(p.tree->root(), 1, [&](const fb::BoxNode& b, int) {
+    if (b.diagnostics() == nullptr) {
+      return;
+    }
+    for (const fb::Diagnostic* d : *b.diagnostics()) {
+      const std::string_view code = sv(d->code());
+      if (code == "CNT-0007" || !keep(code)) {
+        continue;
+      }
+      out.push_back(Diagnostic{fb::EnumNameSeverity(d->severity()), std::string(code),
+                               fmt::format("{} ({} @{})", sv(d->message()), sv(b.fourcc()),
+                                           b.file_span() != nullptr ? b.file_span()->offset() : 0),
+                               std::nullopt, std::string(sv(d->spec_ref()))});
+    }
+  });
+}
+
+void compute_bitrate(Probe& p, std::uint64_t window_ms) {
+  const auto* t = flatbuffers::GetRoot<fb::SampleTable>(p.samples.data());
+  if (t->dts() == nullptr || t->size() == nullptr || t->timescale() == 0) {
+    return;
+  }
+  std::map<std::uint64_t, std::uint64_t> bins;  // window start -> bytes
+  for (flatbuffers::uoffset_t i = 0; i < std::min(t->dts()->size(), t->size()->size()); ++i) {
+    const std::int64_t dts = std::max<std::int64_t>(t->dts()->Get(i), 0);
+    const auto ms = static_cast<std::uint64_t>(static_cast<double>(dts) * 1000.0 / t->timescale());
+    bins[ms / window_ms * window_ms] += t->size()->Get(i);
+  }
+  for (const auto& [start, bytes] : bins) {
+    p.bitrate.push_back({start, bytes * 8U * 1000U / window_ms});
+  }
+}
+
 // Reads the tracks and the views asked for. An unavailable view adds a CLI-0012 and stays empty.
+// The default track of the per-track views: the first video track, else track 0.
+int first_video(const Probe& p) {
+  const auto video =
+      std::ranges::find_if(p.tracks, [](const auto& t) { return info(t).handler() == fb::HandlerType::Video; });
+  return video == p.tracks.end() ? 0 : static_cast<int>(std::distance(p.tracks.begin(), video));
+}
+
 ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Diagnostic>& diags) {
   for (int i = 0; i < ovt_container_track_count(p.c); ++i) {
     ovt_Buffer b{nullptr, 0};
@@ -332,31 +543,96 @@ ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Di
       p.tracks.push_back(take(b));
     }
   }
-  if (!a.fragments) {
+  if (a.edits) {
+    diags.push_back(not_available("edit_lists", "no C entry point exposes the EditList view yet"));
+  }
+  if (a.demux_check) {
+    diags.push_back(not_available("--demux-check", "the track to stream matching (WI-1.232) is not in this build"));
+  }
+  const bool per_track = a.samples_opt->count() > 0 || a.fragments || a.hdr || a.enc || !a.bitrate.empty();
+  if (!per_track) {
     return OVT_OK;
   }
   if (p.tracks.empty()) {
-    diags.push_back(not_available("fragment_timelines", "the file has no tracks"));
+    diags.push_back(not_available("the per-track views", "the file has no tracks"));
     return OVT_OK;
   }
-  p.track = a.track.value_or(-1);
-  if (p.track < 0) {
-    const auto video =
-        std::ranges::find_if(p.tracks, [](const auto& t) { return info(t).handler() == fb::HandlerType::Video; });
-    p.track = video == p.tracks.end() ? 0 : static_cast<int>(std::distance(p.tracks.begin(), video));
-  }
+  p.track = a.track.value_or(first_video(p));
+  // One view: its buffer, or a CLI-0012 when the core function cannot produce it. Only a cancel stops the run.
+  const auto fetch = [&](std::string_view view, std::string_view fn, ovt_status st, ovt_Buffer& b,
+                         std::vector<std::uint8_t>& out) {
+    out = take(b);
+    if (st != OVT_OK && st != OVT_E_CANCELLED) {
+      out.clear();
+      diags.push_back(not_available(view, fmt::format("{} returned {}", fn, ovt_status_string(st))));
+    }
+    return st == OVT_E_CANCELLED ? st : OVT_OK;
+  };
   ovt_Buffer b{nullptr, 0};
-  const ovt_status st = ovt_container_fragments(p.c, p.track, job, &b);
-  p.fragments = take(b);
-  if (st == OVT_E_CANCELLED) {
-    return st;
+  ovt_status st = OVT_OK;
+  if (a.samples_opt->count() > 0 || !a.bitrate.empty()) {
+    st = fetch("sample_tables", "ovt_container_sample_table", ovt_container_sample_table(p.c, p.track, 0, 0, &b), b,
+               p.samples);
   }
-  if (st != OVT_OK) {
-    p.fragments.clear();
-    diags.push_back(
-        not_available("fragment_timelines", fmt::format("ovt_container_fragments returned {}", ovt_status_string(st))));
+  if (st == OVT_OK && a.fragments) {
+    st = fetch("fragment_timelines", "ovt_container_fragments", ovt_container_fragments(p.c, p.track, job, &b), b,
+               p.fragments);
   }
-  return OVT_OK;
+  if (st == OVT_OK && a.enc) {
+    st = fetch("encryption", "ovt_container_encryption", ovt_container_encryption(p.c, p.track, 0, 0, &b), b,
+               p.encryption);
+  }
+  if (st == OVT_OK && a.hdr) {
+    st = fetch("hdr", "ovt_container_hdr_metadata", ovt_container_hdr_metadata(p.c, p.track, job, &b, nullptr), b,
+               p.hdr);
+  }
+  if (st == OVT_OK && !a.bitrate.empty() && !p.samples.empty()) {
+    compute_bitrate(p, parse_window(a.bitrate).value_or(1000));
+  }
+  return st;
+}
+
+// --samples: the selected rows of the table (all of them for `all`), repacked.
+void select_samples(const ProbeArgs& a, Probe& p, std::FILE* err, bool quiet) {
+  if (p.samples.empty() || a.samples_opt->count() == 0) {
+    p.samples.clear();
+    return;
+  }
+  const auto parts = parse_selector(a.samples.empty() ? "all" : a.samples).value_or(std::vector<SelectorPart>{});
+  fb::SampleTableT t;
+  flatbuffers::GetRoot<fb::SampleTable>(p.samples.data())->UnPackTo(&t);
+  std::vector<std::uint64_t>& keep = p.sample_index;
+  for (std::size_t i = 0; i < t.count && i < t.offset.size(); ++i) {
+    if (selected(parts, i, i < t.is_sync.size() && t.is_sync[i])) {
+      keep.push_back(i);
+    }
+  }
+  if (keep.size() > kSampleRowsWarn && !quiet) {
+    fmt::print(err, "warning: --samples selects {} rows (more than {})\n", keep.size(), kSampleRowsWarn);
+  }
+  if (keep.size() != t.count) {
+    const auto pick = [&](auto& v) {
+      if (v.size() != t.count) {
+        return;  // optional per-sample vectors left empty stay empty
+      }
+      std::remove_reference_t<decltype(v)> out;
+      out.reserve(keep.size());
+      for (const std::uint64_t i : keep) {
+        out.push_back(v[i]);
+      }
+      v = std::move(out);
+    };
+    pick(t.dts), pick(t.cts_offset), pick(t.duration), pick(t.offset), pick(t.size), pick(t.is_sync);
+    pick(t.is_partial_sync), pick(t.sample_description_index), pick(t.chunk_index), pick(t.fragment_index);
+    pick(t.sdtp), pick(t.degradation_priority);
+    for (auto& g : t.groups) {
+      pick(g->description_index);
+    }
+    t.count = keep.size();
+  }
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(fb::SampleTable::Pack(fbb, &t));
+  p.samples.assign(fbb.GetBufferPointer(), std::next(fbb.GetBufferPointer(), fbb.GetSize()));
 }
 
 // ---- json ----------------------------------------------------------------------------------------------------
@@ -469,6 +745,42 @@ Rows fragment_rows(const Probe& p) {
   return r;
 }
 
+Rows sample_rows(const Probe& p) {
+  Rows r{{"index", "offset", "size", "dts", "pts", "duration", "sync", "chunk", "sample_group_flags"}, {}};
+  if (p.samples.empty()) {
+    return r;
+  }
+  fb::SampleTableT t;
+  flatbuffers::GetRoot<fb::SampleTable>(p.samples.data())->UnPackTo(&t);
+  // `index` is the sample's index in the whole table; sample_group_flags is the sdtp byte (empty when absent).
+  for (std::size_t i = 0; i < t.offset.size(); ++i) {
+    const auto at = [&](const auto& v) { return i < v.size() ? std::to_string(v[i]) : std::string(); };
+    const std::int64_t dts = i < t.dts.size() ? t.dts[i] : 0;
+    const std::int64_t cts = i < t.cts_offset.size() ? t.cts_offset[i] : 0;
+    r.rows.push_back({std::to_string(i < p.sample_index.size() ? p.sample_index[i] : i), at(t.offset), at(t.size),
+                      std::to_string(dts), std::to_string(dts + cts), at(t.duration),
+                      i < t.is_sync.size() ? std::string(CsvWriter::boolean(t.is_sync[i])) : "", at(t.chunk_index),
+                      at(t.sdtp)});
+  }
+  return r;
+}
+
+Rows brand_rows(const Probe& p) {
+  Rows r{{"position", "brand", "known"}, {}};
+  for (std::size_t i = 0; i < p.brands.size(); ++i) {
+    r.rows.push_back({std::to_string(i), p.brands[i].first, std::string(CsvWriter::boolean(p.brands[i].second))});
+  }
+  return r;
+}
+
+Rows bitrate_rows(const Probe& p) {
+  Rows r{{"t_ms", "bps"}, {}};
+  for (const BitrateRow& b : p.bitrate) {
+    r.rows.push_back({std::to_string(b.t_ms), std::to_string(b.bps)});
+  }
+  return r;
+}
+
 Rows registry_rows() {
   Rows r{{"code", "severity", "message", "spec_ref"}, {}};
   for (const container::DiagInfo& d : container::all_diagnostics()) {
@@ -486,8 +798,17 @@ std::optional<Rows> csv_table(const ProbeArgs& a, const Probe& p) {
   if (a.tracks) {
     return track_rows(p);
   }
+  if (a.samples_opt->count() > 0) {
+    return sample_rows(p);
+  }
   if (a.fragments) {
     return fragment_rows(p);
+  }
+  if (a.brands) {
+    return brand_rows(p);
+  }
+  if (!a.bitrate.empty()) {
+    return bitrate_rows(p);
   }
   return std::nullopt;
 }
@@ -516,6 +837,34 @@ std::string table_text(const Rows& r, bool color) {
   return t.render(color);
 }
 
+// --hdr: the kind, the mismatch flag, each present signal and the HdrMetadata findings (the CNT-50xx conflicts).
+std::string hdr_text(const Probe& p, const std::string& track) {
+  if (p.hdr.empty()) {
+    return {};
+  }
+  const auto* m = flatbuffers::GetRoot<fb::HdrMetadata>(p.hdr.data());
+  std::string s = fmt::format("\nhdr {}\n  kind = {}\n  box_vs_bitstream_mismatch = {}\n", track,
+                              fb::EnumNameHdrKind(m->kind()), m->box_vs_bitstream_mismatch() ? "true" : "false");
+  for (flatbuffers::uoffset_t i = 0; m->signals() != nullptr && i < m->signals()->size(); ++i) {
+    if (const fb::HdrSignal* sig = m->signals()->Get(i); sig->present()) {
+      s += fmt::format("  {}: {}\n", sv(sig->source()), sv(sig->summary()));
+    }
+  }
+  for (flatbuffers::uoffset_t i = 0; m->diagnostics() != nullptr && i < m->diagnostics()->size(); ++i) {
+    const fb::Diagnostic* d = m->diagnostics()->Get(i);
+    s += fmt::format("  ! {} {}: {}\n", fb::EnumNameSeverity(d->severity()), sv(d->code()), sv(d->message()));
+  }
+  return s;
+}
+
+std::string encryption_text(const Probe& p, const std::string& track) {
+  if (p.encryption.empty()) {
+    return {};
+  }
+  const auto* e = flatbuffers::GetRoot<fb::EncryptionInfo>(p.encryption.data());
+  return fmt::format("\nencryption {}\n  scheme = {}\n", track, sv(e->scheme_type()));
+}
+
 bool write_text(std::FILE* out, const ProbeArgs& a, const Probe& p, bool color) {
   std::string s;
   if (a.list_diagnostics) {
@@ -529,11 +878,25 @@ bool write_text(std::FILE* out, const ProbeArgs& a, const Probe& p, bool color) 
     const auto section = [&](std::string_view title, const Rows& r) {
       s += fmt::format("{}{}\n{}", s.empty() ? "" : "\n", title, table_text(r, color));
     };
+    const std::string track = fmt::format("(track {})", p.track);
     if (a.tracks) {
       section("tracks", track_rows(p));
     }
+    if (!p.samples.empty()) {
+      section("samples " + track, sample_rows(p));
+    }
     if (a.fragments) {
-      section(fmt::format("fragments (track {})", p.track), fragment_rows(p));
+      section("fragments " + track, fragment_rows(p));
+    }
+    if (a.brands) {
+      section("brands", brand_rows(p));
+    }
+    if (!a.bitrate.empty()) {
+      section("bitrate " + track, bitrate_rows(p));
+    }
+    s += hdr_text(p, track) + encryption_text(p, track);
+    for (const Diagnostic& d : p.findings) {
+      s += fmt::format("! {} {}: {}\n", d.severity, d.code, d.message);
     }
   }
   return std::fwrite(s.data(), 1, s.size(), out) == s.size();
@@ -554,6 +917,17 @@ void prune(fb::BoxNodeT& b, const fb::BoxNode& src, int depth, const BoxFilter& 
   for (flatbuffers::uoffset_t i = 0; i < b.children.size() && src.children() != nullptr; ++i) {
     prune(*b.children[i], *src.children()->Get(i), depth + 1, filter);
   }
+}
+
+std::unique_ptr<fb::DiagnosticT> to_fb(const Diagnostic& d) {
+  auto t = std::make_unique<fb::DiagnosticT>();
+  for (const fb::Severity sev : {fb::Severity::Info, fb::Severity::Warning, fb::Severity::Error, fb::Severity::Fatal}) {
+    t->severity = d.severity == fb::EnumNameSeverity(sev) ? sev : t->severity;
+  }
+  t->code = d.code;
+  t->message = d.message;
+  t->spec_ref = d.spec_ref;
+  return t;
 }
 
 flatbuffers::DetachedBuffer build_root(const ProbeArgs& a, const Probe& p, const std::string& path, bool prefixed) {
@@ -580,8 +954,23 @@ flatbuffers::DetachedBuffer build_root(const ProbeArgs& a, const Probe& p, const
       root.tree->tracks.emplace_back(info(t).UnPack());
     }
   }
+  for (const auto& [brand, known] : p.brands) {
+    root.brands.push_back(brand);
+  }
+  if (!p.samples.empty()) {
+    root.sample_tables.emplace_back(flatbuffers::GetRoot<fb::SampleTable>(p.samples.data())->UnPack());
+  }
   if (!p.fragments.empty()) {
     root.fragment_timelines.emplace_back(flatbuffers::GetRoot<fb::FragmentTimeline>(p.fragments.data())->UnPack());
+  }
+  if (!p.encryption.empty()) {
+    root.encryption.emplace_back(flatbuffers::GetRoot<fb::EncryptionInfo>(p.encryption.data())->UnPack());
+  }
+  if (!p.hdr.empty()) {
+    root.hdr.emplace_back(flatbuffers::GetRoot<fb::HdrMetadata>(p.hdr.data())->UnPack());
+  }
+  for (const Diagnostic& d : p.findings) {
+    root.diagnostics.push_back(to_fb(d));
   }
   root.file_size = p.size;
   const std::size_t slash = path.find_last_of("/\\");
@@ -603,9 +992,25 @@ void write_json_result(JsonWriter& w, const ProbeArgs& a, const Probe& p, const 
   } else if (!view_flag(a)) {
     write_json_tree(w, p);
   } else {
-    // The ContainerRoot image (#829): the same table -f fb writes, already pruned by the --expand filter.
+    // The ContainerRoot image (#829): the same table -f fb writes, already pruned by the --expand filter, plus the
+    // CLI-only `bitrate`.
     const flatbuffers::DetachedBuffer root = build_root(a, p, path, false);
-    ContainerJson().write_root(w, root.data(), "ovt.fb.ContainerRoot");
+    ContainerJson().write_root(w, root.data(), "ovt.fb.ContainerRoot", [&](JsonWriter& jw) {
+      if (a.bitrate.empty()) {
+        return;
+      }
+      jw.key("bitrate");
+      jw.begin_array();
+      for (const BitrateRow& r : p.bitrate) {
+        jw.begin_object();
+        jw.key("t_ms");
+        jw.unsigned_integer(r.t_ms);
+        jw.key("bps");
+        jw.unsigned_integer(r.bps);
+        jw.end_object();
+      }
+      jw.end_array();
+    });
   }
 }
 
@@ -654,6 +1059,33 @@ std::optional<UsageIssue> select_boxes(const ProbeArgs& a, Probe& p) {
   return std::nullopt;
 }
 
+// --brands and --validate: the findings of the root `diagnostics`; exit 5 when --validate finds an Error.
+void find(const ProbeArgs& a, Probe& p, ProbeOutcome& o) {
+  if (a.brands) {
+    read_brands(p);
+    tree_findings(
+        p, [](std::string_view c) { return c.starts_with("CNT-7") || c == "CNT-8010" || c == "CNT-4036"; }, p.findings);
+  }
+  if (!a.validate) {
+    return;
+  }
+  ovt_Buffer b{nullptr, 0};
+  const ovt_status st = ovt_container_validate(p.c, &b);
+  static_cast<void>(take(b));  // SPEC-ASSUMPTION(#829): its DiagnosticList table (#691) is not in the schema yet
+  if (st != OVT_OK) {
+    o.diagnostics.push_back(not_available(
+        "the ovt_container_validate rules",
+        fmt::format("it returned {}; the findings already on the box tree are reported", ovt_status_string(st))));
+  }
+  const bool quick = a.validate_level == "quick";
+  tree_findings(
+      p, [&](std::string_view c) { return !quick || c.starts_with("CNT-0") || c.starts_with("CNT-1"); }, p.findings);
+  if (std::ranges::any_of(p.findings,
+                          [](const Diagnostic& d) { return d.severity == "Error" || d.severity == "Fatal"; })) {
+    o.code = ExitCode::Corrupt;
+  }
+}
+
 ExitCode open_failure(ovt_status st, const std::string& path, std::vector<Diagnostic>& diags) {
   const std::string reason = st == OVT_E_IO            ? "cannot be read"
                              : st == OVT_E_UNSUPPORTED ? "format not recognised"
@@ -672,13 +1104,54 @@ void add_probe_command(Cli& cli, ProbeArgs& args) {
   app->add_option("--expand", args.expand, "Boxes to expand: all, none, a depth N, or a fourcc list (moov,trak,stsd)");
   app->add_flag("--boxes", args.boxes, "Include the box tree (the default unless a view is asked for)");
   app->add_flag("--tracks", args.tracks, "Include tracks[] (TrackInfo)");
+  args.samples_opt =
+      app->add_option("--samples", args.samples, "Include the sample table of --track; optional selector (default all)")
+          ->expected(0, 1);
   app->add_flag("--fragments", args.fragments, "Include the FragmentTimeline of --track (one row per moof)");
+  app->add_flag("--hdr", args.hdr, "Include HdrMetadata (container vs bitstream mismatches as CNT-50xx findings)");
+  app->add_flag("--edits", args.edits, "Include the EditList");
+  app->add_flag("--enc", args.enc, "Include EncryptionInfo (never decrypts)");
+  app->add_flag("--brands", args.brands, "Include the ftyp brands and the brand-rule findings");
   app->add_option("--offset", args.offset, "Print only the box at this file offset and its subtree");
+  app->add_option("--bitrate", args.bitrate, "Add bitrate[] over windows of this duration (100ms, 1s)");
   app->add_option("--bytes", args.bytes, "Hex dump of LEN bytes at OFFSET (OFFSET:LEN, LEN <= 1 MiB)");
+  app->add_flag("--demux-check", args.demux_check, "Compare the sample table with the libavformat demuxer");
   app->add_flag("--list-diagnostics", args.list_diagnostics, "Print the container diagnostic registry and exit");
-  app->add_option("-t,--track", args.track, "Track index for --fragments (default: the first video track)");
+  app->add_flag("--validate", args.validate, "Run the chapter 08 validation rules (exit 5 on Error)");
+  cli.add_choice(*app, "--validate-level", args.validate_level, "Depth of --validate (default standard)",
+                 {"quick", "standard", "deep"});
+  app->add_option("-t,--track", args.track, "Track index for the per-track views (default: the first video track)");
   app->add_flag("--tree", args.tree, "Alias of --boxes --expand all")->group("Aliases");
 }
+
+namespace {
+
+// -f csv prints one table: at most one table view, and no view without a table.
+std::optional<UsageIssue> check_csv(const ProbeArgs& a) {
+  std::vector<std::string_view> tables;
+  for (const auto& [on, name] : {std::pair{a.tracks, "--tracks"}, std::pair{a.samples_opt->count() > 0, "--samples"},
+                                 std::pair{a.fragments, "--fragments"}, std::pair{a.brands, "--brands"},
+                                 std::pair{!a.bitrate.empty(), "--bitrate"}}) {
+    if (on) {
+      tables.emplace_back(name);
+    }
+  }
+  const auto issue = [](std::string_view x, std::string_view y) {
+    return UsageIssue{"CLI-0006", fmt::format("options {} and {} are mutually exclusive", x, y), "ovt probe"};
+  };
+  if (tables.size() > 1) {
+    return issue(tables[0], fmt::format("{} with --format csv", tables[1]));
+  }
+  for (const auto& [on, name] : {std::pair{a.hdr, "--hdr"}, std::pair{a.edits, "--edits"}, std::pair{a.enc, "--enc"},
+                                 std::pair{!a.bytes.empty(), "--bytes"}}) {
+    if (on) {
+      return issue(name, "--format csv");
+    }
+  }
+  return std::nullopt;
+}
+
+}  // namespace
 
 std::optional<UsageIssue> check_probe_args(const ProbeArgs& a, const Globals& g) {
   const auto usage = [](std::string code, std::string msg) {
@@ -693,6 +1166,12 @@ std::optional<UsageIssue> check_probe_args(const ProbeArgs& a, const Globals& g)
   if (!a.tree && !parse_expand(a.expand)) {
     return usage("CLI-0001", fmt::format("invalid value '{}' for --expand", a.expand));
   }
+  if (a.samples_opt->count() > 0 && !a.samples.empty() && !parse_selector(a.samples)) {
+    return usage("CLI-0003", fmt::format("bad selector '{}': not in the §12.1.5 grammar", a.samples));
+  }
+  if (!a.bitrate.empty() && !parse_window(a.bitrate)) {
+    return usage("CLI-0001", fmt::format("invalid value '{}' for --bitrate", a.bitrate));
+  }
   if (!a.bytes.empty() && !parse_bytes(a.bytes)) {
     return usage("CLI-0001", fmt::format("invalid value '{}' for --bytes (OFFSET:LEN, LEN <= {})", a.bytes, kMaxBytes));
   }
@@ -705,21 +1184,15 @@ std::optional<UsageIssue> check_probe_args(const ProbeArgs& a, const Globals& g)
     return exclusive("--list-diagnostics", "--bytes");
   }
   if (!standalone.empty() && view_flag(a)) {
-    return exclusive(standalone, a.tracks ? "--tracks" : "--fragments");
+    return exclusive(standalone, first_view_flag(a));
   }
   if (!standalone.empty() && g.format == Format::Fb) {
     return exclusive(standalone, "--format fb");
   }
-  if (g.format == Format::Csv && a.tracks && a.fragments) {
-    return exclusive("--tracks", "--fragments with --format csv");
-  }
-  if (g.format == Format::Csv && !a.bytes.empty()) {
-    return exclusive("--bytes", "--format csv");
-  }
-  return std::nullopt;
+  return g.format == Format::Csv ? check_csv(a) : std::nullopt;
 }
 
-ProbeOutcome run_probe(const ProbeArgs& a, const Globals& g, std::FILE* out) {
+ProbeOutcome run_probe(const ProbeArgs& a, const Globals& g, std::FILE* out, std::FILE* err) {
   ProbeOutcome o;
   Envelope env;
   env.command = "probe";
@@ -791,7 +1264,13 @@ ProbeOutcome run_probe(const ProbeArgs& a, const Globals& g, std::FILE* out) {
       return fail(st);
     }
   }
+  select_samples(a, p, err, g.quiet || g.log_level > 3);
+  find(a, p, o);
+  if (g.format == Format::Csv) {  // the csv table has no place for them: stderr
+    o.diagnostics.insert(o.diagnostics.end(), p.findings.begin(), p.findings.end());
+  }
   env.diagnostics = o.diagnostics;
+  env.status = o.code;
   o.write_failed = !emit(a, g, out, env, p);
   return o;
 }
