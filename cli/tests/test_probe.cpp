@@ -251,7 +251,7 @@ TEST_CASE("probe AT1: --fragments -f csv has one row per moof", "[cli][probe][fa
   REQUIRE(r.code == 0);
   const std::vector<std::string> rows = lines(r.out);
   CHECK(rows.front() ==
-        "sequence_number,moof_offset,moof_size,base_data_offset,earliest_pts,duration,sample_count,data_offset,data_"
+        "sequence_number,moof_offset,moof_size,base_data_offset,earliest_dts,duration,sample_count,data_offset,data_"
         "size");
   CHECK(rows.size() - 1 == count_moofs(mp4));
   CHECK(rows.size() - 1 == 5);
@@ -435,6 +435,9 @@ TEST_CASE("probe: a view flag makes the result the ContainerRoot image", "[cli][
   CHECK_FALSE(boxes.at("tree").contains("tracks"));
   const Result tracks = invoke({f.path.string(), "--tracks", "-f", "csv"});
   REQUIRE(tracks.code == 0);
+  CHECK(lines(tracks.out).at(0) ==
+        "index,handler,codec,codec_string,coded_w,coded_h,crop_w,crop_h,chroma_format,"
+        "bit_depth_luma,bit_depth_chroma,fps,sample_count,bitrate_bps,language,encrypted");
   CHECK(lines(tracks.out).at(1).starts_with("0,vide,H264,"));
 }
 
