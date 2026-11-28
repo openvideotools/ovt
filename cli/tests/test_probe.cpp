@@ -284,7 +284,7 @@ TEST_CASE("probe AT2: --expand 1 leaves every box below level 1 without fields",
   check_golden("syn_frag3.expand1.json", r.dump(2) + "\n");
 }
 
-TEST_CASE("probe AT3: --hdr flags the mdcv vs SPS VUI mismatch with a CNT-50xx finding", "[cli][probe][needs-corpus]") {
+TEST_CASE("probe AT3: --hdr flags the colr vs SPS VUI mismatch with a CNT-50xx finding", "[cli][probe][needs-corpus]") {
   // #829: HdrMetadata has no `conflicts`; a container vs bitstream disagreement is box_vs_bitstream_mismatch plus one
   // CNT-5001..CNT-5006 row in hdr[].diagnostics (§8.4.6 rule 4).
   const fs::path file = ovt::test::corpus_or_skip("syn_h265_main10_pq_hdr_mismatch");
@@ -412,6 +412,9 @@ TEST_CASE("probe: usage errors", "[cli][probe][fast]") {
   CHECK(invoke({f.path.string(), "--expand", "moov,,trak"}).code == 2);
   CHECK(invoke({f.path.string(), "--samples", "9-3"}).code == 2);
   CHECK(invoke({f.path.string(), "--bitrate", "0s"}).code == 2);
+  for (const char* w : {"1.s", ".s", "-1s", "+1s", "1e3ms", "0.0001s", "1.2.3s", "abc", "0.1234567890s"}) {
+    CHECK(invoke({f.path.string(), "--bitrate", w}).code == 2);
+  }
   CHECK(invoke({f.path.string(), "--hdr", "-f", "csv"}).code == 2);
   CHECK(invoke({f.path.string(), "--bytes", "0:4", "--brands"}).code == 2);
   CHECK(invoke({f.path.string(), "--tracks", "--fragments", "-f", "csv"}).code == 2);
@@ -469,6 +472,13 @@ TEST_CASE("probe: samples, brands and bitrate views", "[cli][probe][fast]") {
   CHECK(r.at("sample_tables").at(0).at("count") == 3);  // one sync sample per fragment
   CHECK(r.at("brands") == json::array({"iso6", "iso6", "mp41"}));
   CHECK(r.at("bitrate").at(0).at("t_ms") == 0);
+  for (const char* w : {"2.5s", ".5s", "250ms", "1.5ms", "3"}) {  // integer-only window parser (no float from_chars)
+    CHECK(invoke({f.path.string(), "--bitrate", w, "-f", "json"}).code == 0);
+  }
+  const json half = run_json(f.path, {"--bitrate", "0.25s"}).at("result").at("bitrate");
+  if (half.size() > 1) {
+    CHECK(half.at(1).at("t_ms") == 250);
+  }
   CHECK_FALSE(r.at("tree").contains("root"));  // a view flag without --boxes
   const Result csv = invoke({f.path.string(), "--samples", "4-5", "-f", "csv"});
   REQUIRE(csv.code == 0);

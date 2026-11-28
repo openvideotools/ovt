@@ -170,7 +170,9 @@ bool selected(const std::vector<SelectorPart>& parts, std::uint64_t i, bool sync
   });
 }
 
-// "100ms", "1s", "2.5s" -> milliseconds (> 0).
+// "100ms", "1s", "2.5s" -> milliseconds (> 0), truncated. Parsed with integer from_chars only:
+// floating-point std::from_chars is unavailable in Apple libc++ before macOS 26 (the presets target 13.0),
+// and strtod depends on the C locale.
 std::optional<std::uint64_t> parse_window(std::string_view s) {
   std::uint64_t scale = 1000;
   if (s.ends_with("ms")) {
@@ -179,12 +181,22 @@ std::optional<std::uint64_t> parse_window(std::string_view s) {
   } else if (s.ends_with('s')) {
     s.remove_suffix(1);
   }
-  double v = 0;
-  const auto [p, ec] = std::from_chars(s.data(), std::next(s.data(), static_cast<std::ptrdiff_t>(s.size())), v);
-  if (ec != std::errc() || p != std::next(s.data(), static_cast<std::ptrdiff_t>(s.size())) || !(v > 0)) {
+  const std::size_t dot = s.find('.');
+  const std::string_view whole_s = s.substr(0, dot);
+  const std::string_view frac_s = dot == std::string_view::npos ? std::string_view() : s.substr(dot + 1);
+  constexpr std::size_t kMaxFracDigits = 9;
+  std::uint64_t whole = 0;
+  std::uint64_t frac = 0;
+  if ((!whole_s.empty() && !parse_uint(whole_s, whole)) || (dot != std::string_view::npos && frac_s.empty()) ||
+      (whole_s.empty() && frac_s.empty()) || frac_s.size() > kMaxFracDigits ||
+      (!frac_s.empty() && !parse_uint(frac_s, frac)) || whole >= UINT64_MAX / scale) {
     return std::nullopt;
   }
-  const auto ms = static_cast<std::uint64_t>(v * static_cast<double>(scale));
+  std::uint64_t denom = 1;
+  for (std::size_t i = 0; i < frac_s.size(); ++i) {
+    denom *= 10;
+  }
+  const std::uint64_t ms = (whole * scale) + (frac * scale / denom);
   return ms == 0 ? std::nullopt : std::optional(ms);
 }
 
