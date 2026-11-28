@@ -2,6 +2,20 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc49 — 2026-11-28
+
+PATCH-level: spec-amendment pass 29 folds in the accepted answer of `spec-question` issue #829 (WI-1.503, `ovt probe`). The generated CLI JSON schema (`docs/spec/schemas/ovt-cli-1.schema.json`, WI-1.501) changes for `probe` and was reviewed under the owner's 2026-11-09 rule (Fable approve); no FlatBuffers schema, plugin ABI, public C header or CLI grammar change; no new diagnostic code.
+
+- 12 §12.2.0 `probe` row, §12.2.2 output rule, `--hdr` row, §12.1.4 `fb` identifiers — with any view flag `result` is the JSON image of the chapter 06 root table `ContainerRoot` (`tree` always present with `format`, `tree.root` only with `--boxes`, `tree.tracks` only with `--tracks`, derived-view vectors filled only for the flags given; `--hdr` conflicts are `hdr[].box_vs_bitstream_mismatch` plus `CNT-50xx` rows in `hdr[].diagnostics`, `HdrMetadata` has no `conflicts` field); `--bitrate` adds the CLI-only `bitrate` key; `--bytes` and `--list-diagnostics` are standalone results and a new `CLI-0006` case with view flags; `ContainerRoot` is the `OVTC` root — WI-1.503 (#829 item 1, Fable-reviewed)
+- 12 §12.1 `CLI-0012` row, §12.2.2 `--expand`, `--list-diagnostics`, `--validate-level` rows, WI-1.503 AT1, AT3 and notes — `CLI-0012` covers any subcommand's unavailable view; `--expand N` counts a top-level box as depth 1, `none` lists the top level; the CLI prints `all_diagnostics()` until the `DiagnosticRegistry` table lands (#772) and filters `--validate-level` itself until the C API takes a level (owner item); AT1 runs on the concatenated `syn_mp4_frag` segment set; AT3 asserts the mismatch flag and a `CNT-50xx` code; the WI is split a/b/c per §16.2.6 — WI-1.503 (#829 items 2–7)
+
+## 1.0.0-rc48 — 2026-11-28
+
+PATCH-level: spec-amendment pass 28 folds in the accepted answers of `spec-question` issues #806 (WI-1.220, PR #799) and #812 (WI-1.221 part a). No FlatBuffers schema, plugin ABI, public C header or CLI grammar change; no new diagnostic code.
+
+- 14 §14.3.3 wrapping rule and recipe 3 — a recipe may set `"mp4_muxer": "MP4Box"`; the wrap is then `MP4Box -for-test -add <es>:fps=30 -new <out>.mp4`, which writes `ctts` and the delay-removing `elst` (an ffmpeg remux of raw Annex B writes no `ctts`); only recipe 3 (`syn_h264_weightedpred_ltr`) uses it, its `.mp4` hash was regenerated on the Mac Mini — WI-1.220 (#806)
+- 8 §8.4.4 step 5 — the `CNT-6007` clear-bytes threshold is `length_size + nal_header_size` (1 for `avcC`, 2 for `hvcC`, so a protected second HEVC header byte is now reported); entries without a NAL length size skip the check — WI-1.221 (#812)
+
 ## 1.0.0-rc47 — 2026-11-22
 
 PATCH-level: spec-amendment pass 27 folds in the accepted answers of `spec-question` issues #783 (WI-1.502), #784, #785 and #788 (WI-1.218, PR #787), #790 (WI-1.223 part b), #791 and #798 (WI-1.219 part c, PR #792), #793 (WI-1.220, PR #799), #794 and #795 (WI-1.213), #797, #802, #803 and #804 (WI-1.222, PRs #800 and #805), #808 (WI-1.221). New diagnostic codes `CLI-0012` (Info), `CNT-6014` (Info) and `CNT-6015` (Warning); new §16.4 row WI-1.222b; no FlatBuffers schema, plugin ABI, public C header or CLI grammar change (`CLI-0012` is a stderr diagnostic, not grammar).
