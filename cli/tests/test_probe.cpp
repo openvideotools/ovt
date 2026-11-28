@@ -412,9 +412,6 @@ TEST_CASE("probe: usage errors", "[cli][probe][fast]") {
   CHECK(invoke({f.path.string(), "--expand", "moov,,trak"}).code == 2);
   CHECK(invoke({f.path.string(), "--samples", "9-3"}).code == 2);
   CHECK(invoke({f.path.string(), "--bitrate", "0s"}).code == 2);
-  for (const char* w : {"1.s", ".s", "-1s", "+1s", "1e3ms", "0.0001s", "1.2.3s", "abc", "0.1234567890s"}) {
-    CHECK(invoke({f.path.string(), "--bitrate", w}).code == 2);
-  }
   CHECK(invoke({f.path.string(), "--hdr", "-f", "csv"}).code == 2);
   CHECK(invoke({f.path.string(), "--bytes", "0:4", "--brands"}).code == 2);
   CHECK(invoke({f.path.string(), "--tracks", "--fragments", "-f", "csv"}).code == 2);
@@ -466,19 +463,40 @@ TEST_CASE("probe: -f fb writes the envelope and a ContainerRoot record", "[cli][
   CHECK(std::string(b.begin(), b.end()).find("OVTC") != std::string::npos);
 }
 
+// --bitrate windows are parsed with integer from_chars only (floating-point from_chars is unavailable in Apple libc++
+// before macOS 26, and the presets target 13.0).
+namespace {
+
+std::vector<std::string> windows_with_exit(const fs::path& file, std::initializer_list<const char*> windows, int code) {
+  std::vector<std::string> out;
+  for (const char* w : windows) {
+    if (invoke({file.string(), "--bitrate", w, "-f", "json"}).code == code) {
+      out.emplace_back(w);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("probe: --bitrate window parsing", "[cli][probe][fast]") {
+  const TempFile f(fragmented_mp4(3));
+  const auto good = {"2.5s", ".5s", "250ms", "1.5ms", "3"};
+  const auto bad = {"1.s", ".s", "-1s", "+1s", "1e3ms", "0.0001s", "1.2.3s", "abc", "0.1234567890s"};
+  CHECK(windows_with_exit(f.path, good, 0).size() == good.size());
+  CHECK(windows_with_exit(f.path, bad, 2).size() == bad.size());
+  const json half = run_json(f.path, {"--bitrate", "0.25s"}).at("result").at("bitrate");
+  REQUIRE_FALSE(half.empty());
+  CHECK(half.at(0).at("t_ms") == 0);
+  CHECK((half.size() == 1 || half.at(1).at("t_ms") == 250));
+}
+
 TEST_CASE("probe: samples, brands and bitrate views", "[cli][probe][fast]") {
   const TempFile f(fragmented_mp4(3));
   const json r = run_json(f.path, {"--samples", "rap", "--brands", "--bitrate", "1s"}).at("result");
   CHECK(r.at("sample_tables").at(0).at("count") == 3);  // one sync sample per fragment
   CHECK(r.at("brands") == json::array({"iso6", "iso6", "mp41"}));
   CHECK(r.at("bitrate").at(0).at("t_ms") == 0);
-  for (const char* w : {"2.5s", ".5s", "250ms", "1.5ms", "3"}) {  // integer-only window parser (no float from_chars)
-    CHECK(invoke({f.path.string(), "--bitrate", w, "-f", "json"}).code == 0);
-  }
-  const json half = run_json(f.path, {"--bitrate", "0.25s"}).at("result").at("bitrate");
-  if (half.size() > 1) {
-    CHECK(half.at(1).at("t_ms") == 250);
-  }
   CHECK_FALSE(r.at("tree").contains("root"));  // a view flag without --boxes
   const Result csv = invoke({f.path.string(), "--samples", "4-5", "-f", "csv"});
   REQUIRE(csv.code == 0);
