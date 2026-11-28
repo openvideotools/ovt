@@ -11,7 +11,7 @@
 // data}`) and --list-diagnostics (the DiagnosticRegistry table) are standalone results. --hdr conflicts are
 // `hdr[].box_vs_bitstream_mismatch` with the CNT-50xx rows of `hdr[].diagnostics` (§8.4.6 rule 4); --bitrate adds the
 // CLI-only key `bitrate`; --brands, --validate and --demux-check findings go to the root `diagnostics`.
-// SPEC-ASSUMPTION(#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, the
+// §12.2.2 (#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, the
 // ovt_container_validate rules until WI-1.224b) or has no C entry point (--edits, --demux-check until WI-1.232) is left
 // out with one CLI-0012 Info; --validate then reports the findings already on the box tree, and --validate-level quick
 // keeps the §8.5 group 0 and 1 codes (CNT-0xxx, CNT-1xxx) only.
@@ -95,7 +95,7 @@ bool parse_uint(std::string_view s, T& out) {
   return ec == std::errc() && p == std::next(s.data(), static_cast<std::ptrdiff_t>(s.size())) && !s.empty();
 }
 
-// SPEC-ASSUMPTION(#829): a view the core cannot produce is left out with one CLI-0012 Info naming it.
+// §12.2.2: a view the core cannot produce is left out with one CLI-0012 Info naming it.
 Diagnostic not_available(std::string_view view, std::string_view reason) {
   return diag("Info", "CLI-0012", fmt::format("{} is not available: {}", view, reason));
 }
@@ -239,7 +239,7 @@ struct BitrateRow {
 
 // ---- --expand selector (step 1) ------------------------------------------------------------------------------
 
-// SPEC-ASSUMPTION(#829): a top-level box is depth 1; boxes at depth <= N show fields and children. A fourcc list
+// §12.2.2: a top-level box is depth 1; boxes at depth <= N show fields and children. A fourcc list
 // expands the listed boxes and their ancestors.
 struct Expand {
   enum class Kind : std::uint8_t { All, Depth, List } kind = Kind::All;
@@ -699,7 +699,7 @@ struct Rows {
   std::vector<std::vector<std::string>> rows;
 };
 
-// The §12.2.2 columns. SPEC-ASSUMPTION(#837): chroma_format and the bit depths are not in TrackInfo and stay empty;
+// The §12.2.2 columns: chroma_format and the bit depths are not in TrackInfo and stay empty;
 // crop_w/crop_h come from the clap rational, else the coded size; fps is empty when the duration is 0 or unknown
 // (all-ones, §6.4) and bitrate_bps when it is 0.
 Rows track_rows(const Probe& p) {
@@ -729,7 +729,7 @@ Rows track_rows(const Probe& p) {
   return r;
 }
 
-// One row per moof (AT1). SPEC-ASSUMPTION(#837): earliest_dts is the first traf's tfdt, else its computed_dts_start.
+// One row per moof (AT1). earliest_dts is the first traf's tfdt, else its computed_dts_start.
 Rows fragment_rows(const Probe& p) {
   Rows r{{"sequence_number", "moof_offset", "moof_size", "base_data_offset", "earliest_dts", "duration", "sample_count",
           "data_offset", "data_size"},
@@ -1085,7 +1085,7 @@ void find(const ProbeArgs& a, Probe& p, ProbeOutcome& o) {
   }
   ovt_Buffer b{nullptr, 0};
   const ovt_status st = ovt_container_validate(p.c, &b);
-  static_cast<void>(take(b));  // SPEC-ASSUMPTION(#829): its DiagnosticList table (#691) is not in the schema yet
+  static_cast<void>(take(b));  // its DiagnosticList table (#691) is not in the schema yet
   if (st != OVT_OK) {
     o.diagnostics.push_back(not_available(
         "the ovt_container_validate rules",
