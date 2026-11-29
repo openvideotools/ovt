@@ -121,7 +121,7 @@ class Demuxer {
 
   // Gives read_packet() the data to fill Packet::sample_index (§8.7.3) and seek_to_sample() its targets (§8.7.5) for
   // one stream. Replaces an earlier map of that stream; an index outside streams() is ignored. Call before reading.
-  // SPEC-ASSUMPTION(#870): §8.7.1 says `open(tree)` "enables sample_index mapping", but a ContainerTree holds no
+  // Spec (§8.7, #870): §8.7.1 says `open(tree)` "enables sample_index mapping", but a ContainerTree holds no
   // SampleTable (chapter 06 §6.4: derived tables are fetched separately), so the caller passes the maps.
   void set_sample_map(int avstream_index, SampleMap map);
   // Seeks so that the next packet of avstream_index is the sync sample at or before sample `sample_index` (§8.7.5):
@@ -130,7 +130,7 @@ class Demuxer {
   // cannot seek) it jumps the AVIOContext to the sample's offset and flushes libavformat. OVT_E_INVALID_ARG for a bad
   // stream or sample index, OVT_E_UNSUPPORTED without a map for the stream. On the offsets-only path libavformat
   // cannot look for a sync sample, so the caller passes the index of a random access point (StreamIndex RAP map).
-  // SPEC-ASSUMPTION(#870): §8.7.1 / §8.7.5 say the next packet is sample i, acceptance test 3 of WI-1.232 says the
+  // Spec (§8.7, #870): §8.7.1 / §8.7.5 say the next packet is sample i, acceptance test 3 of WI-1.232 says the
   // first packet is a key frame with sample_index <= i. This follows the acceptance test: a decoder has to start at
   // a random access point anyway.
   Status seek_to_sample(int avstream_index, int64_t sample_index);
@@ -164,7 +164,7 @@ class Demuxer {
 // §8.1.4: matches the TrackInfos of a ContainerTree to the streams of an opened Demuxer (steps 1-6). Sets
 // TrackInfoT::avstream_index (-1 when unmatched) and returns the CNT-0901..0903 diagnostics; every CNT-0901 about a
 // matched pair is also appended to that TrackInfo's `diagnostics`. Deterministic; never throws for odd input.
-// SPEC-ASSUMPTION(#870): §8.1.4 names `match_tracks(const ContainerTree&, AVFormatContext*)` and §8.7.1 names
+// Spec (§8.7, #870): §8.1.4 names `match_tracks(const ContainerTree&, AVFormatContext*)` and §8.7.1 names
 // `match_tracks(std::vector<TrackInfoT>&, const Demuxer&)`; this is the second. The byte comparison covers
 // avcC/hvcC/av1C (the fourccs StreamInfo carries); `esds`, Opus and vpcC are not compared.
 std::vector<ovt::fb::DiagnosticT> match_tracks(std::vector<std::unique_ptr<ovt::fb::TrackInfoT>>& tracks,
