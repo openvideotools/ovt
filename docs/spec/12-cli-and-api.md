@@ -303,7 +303,7 @@ ovt info --all-tracks movie.mp4 -f csv            # exit 2: csv unsupported; use
 | `--brands` | flag | off | Include `brands` (`ftyp`/`styp` major and compatible brands) and the brand-rule findings of chapter 08 §8.3.1 as `diagnostics[]`; with `-f csv`: one row per brand (`position,brand,known`). |
 | `--bitrate <window>` | duration (`100ms`, `1s`) | | Add `bitrate[]`: one `{t_ms, bps}` row per window over the track's sample sizes and decode times (chapter 04 FR-CNT-004 `ovt probe --bitrate 100ms`); needs `--track`. |
 | `--bytes <offset>:<len>` | `uint64:uint32` | | Print `len` bytes at `offset` as a hex dump (text) / base64 (json) through the container byte service (`ovt_container_bytes`, §12.3.7); `len` ≤ 1 MiB. Used by the GUI hex view's "copy as command". |
-| `--demux-check` | flag | off | Also open the file through the libavformat demuxer (chapter 08 §8.7) and report every sample whose offset/size/pts differs from the sample table as `CNT-0901` diagnostics (chapter 08 §8.7.6). |
+| `--demux-check` | flag | off | Also open the file through the libavformat demuxer (chapter 08 §8.7) via `ovt_container_demux_check` (§12.3.7, WI-1.232b) and report the track ↔ stream matching findings of chapter 08 §8.1.4 (`CNT-0901` mismatches, `CNT-0902` order fallback, `CNT-0903` unmatched stream, `CNT-0904` unmapped packets) in `diagnostics`; until WI-1.232b is merged the flag yields `CLI-0012`. |
 | `--list-diagnostics` | flag | off | Print the container diagnostic registry (chapter 08 §8.5: code, severity, message template, spec reference) as the result (`DiagnosticRegistry`) and exit 0; no input file is required. Until `ovt_container_list_diagnostics` returns the `DiagnosticRegistry` table (WI-1.235 part b, PR #772) the CLI compiles the registry source and prints `all_diagnostics()` with the same rows (#829). |
 | `--validate` | flag | off | Run the chapter 08 validation rules and populate `diagnostics[]` (exit 5 on Error severity). |
 | `--validate-level <l>` | enum `quick\|standard\|deep` | `standard` | Depth of `--validate`: `quick` = structural rules only (chapter 08 §8.5 group 0/1), `standard` = all rules that need no sample reads, `deep` = also reads the first and last sample of every chunk and every `sidx` target (chapter 08 WI-1.224). `ovt_container_validate` (§12.3.7) takes no level yet, so the CLI filters the returned diagnostics by level; a level parameter on the C API is a public-header change left to the owner (#829). |
@@ -879,7 +879,7 @@ Conventions (normative, in addition to §0.4 naming):
 5. Strings are UTF-8, NUL-terminated, owned by the callee unless an `out` parameter says otherwise; strings returned by value are valid for the life of the handle.
 6. No function blocks on a GUI event loop; long operations take an `ovt_Job*` (nullable) and check cancellation ≥ every 50 ms (§0.7 rule 2).
 7. **Public-layout structs begin with `uint32_t struct_size` (D4 d).** Every struct with public layout that is passed by pointer across the ABI (`ovt_PlaneView`, `ovt_Picture`, `ovt_ColorDescription`, `ovt_HdrMeasurement`, `ovt_JobProgress`, `ovt_HrdOptions`, `ovt_BdResult`, `ovt_MapView`, `ovt_PlanePair`, and the plugin ABI structs `ovt_AnalysisCaps`, `ovt_AnalysisDecoderApi`, `ovt_MetricApi`) has `uint32_t struct_size` as its first member; the caller sets it to `sizeof(struct)` on input structs and the library sets it on output structs. New fields are only appended; a reader compares `struct_size` before touching an appended field, so a minor version may extend a struct without renaming it. The two value-type pairs `ovt_Buffer {data,size}` and `ovt_FrameId {decode_index, display_index}` are exempt (they are never extended; `sizeof(ovt_Buffer) == 16` is asserted in `test_c_api_abi.cpp`). Chapter 0 §0.5.6 (`ovt_ColorDescription`) and §0.6.2/§0.6.3 (plugin ABI structs) follow the same rule. A struct embedded **by value** in another ABI struct (`ovt_ColorDescription` and `ovt_PlaneView` inside `ovt_Picture`, `ovt_ColorDescription` inside `ovt_MetricPlanes`) is frozen: it cannot grow, and an extension goes as a new trailing member of the outer struct.
-8. **No exceptions cross the C ABI (D4 c).** Every exported function is implemented as `noexcept` in `core/src/api/*.cpp`; the implementation catches `ovt::ParseError`, `std::bad_alloc` and every other exception at the boundary and converts it into `OVT_E_CORRUPT`, `OVT_E_NOMEM` or `OVT_E_INTERNAL` with the thread-local last-error `Diagnostic` set (§12.3.3). Callbacks supplied by the caller (`ovt_log_fn`, `ovt_progress_fn`, `ovt_analysis_frame_fn`, `ovt_MetricsEventFn`) MUST NOT throw into the library; the C++ side invokes them inside a `noexcept` wrapper that terminates on a throw.
+8. **No exceptions cross the C ABI (D4 c).** Every exported function is implemented as `noexcept` in `core/src/api/*.cpp` (every `OVT_API` declaration ends with `OVT_NOEXCEPT`, §12.3.3, so the compiler enforces matching exception specifications; WI-1.511b, #882); the implementation catches `ovt::ParseError`, `std::bad_alloc` and every other exception at the boundary and converts it into `OVT_E_CORRUPT`, `OVT_E_NOMEM` or `OVT_E_INTERNAL` with the thread-local last-error `Diagnostic` set (§12.3.3). An `ovt::ParseError` keeps its own code (`BR-*`/`SYN-*`, chapter 07 §7.2.4) and its bit offset as the Diagnostic's `span`; every other converted exception carries an `API-*` code of the §12.3.3 registry (#881). Callbacks supplied by the caller (`ovt_log_fn`, `ovt_progress_fn`, `ovt_analysis_frame_fn`, `ovt_MetricsEventFn`) MUST NOT throw into the library; the C++ side invokes them inside a `noexcept` wrapper that terminates on a throw.
 9. **Documentation.** Every function carries a Doxygen comment that states the ownership of every pointer parameter and return value in the words of rule 3 (chapter 04 FR-API-001; `doxygen -q` with `WARN_AS_ERROR = YES` is a CI gate, WI-1.511).
 
 ### 12.3.2 `ovt/version.h`
@@ -903,6 +903,11 @@ ovt_status  ovt_check_version(uint32_t header_api_version);
 ### 12.3.3 `ovt/status.h`
 
 ```c
+#ifdef __cplusplus
+#define OVT_NOEXCEPT noexcept                          /* every OVT_API declaration ends with it (rule 8); empty in C, so C11 callers see no exception specification (#882, WI-1.511b) */
+#else
+#define OVT_NOEXCEPT
+#endif
 typedef enum ovt_status { OVT_OK = 0, OVT_E_INVALID_ARG, OVT_E_IO, OVT_E_UNSUPPORTED, OVT_E_CORRUPT,
                           OVT_E_NOMEM, OVT_E_CANCELLED, OVT_E_PLUGIN, OVT_E_INTERNAL } ovt_status;
 const char* ovt_status_string(ovt_status);             /* "OVT_E_CORRUPT" */
@@ -912,6 +917,15 @@ void ovt_buffer_free(ovt_Buffer* buf);                 /* only for caller-owned 
 ovt_Buffer  ovt_last_error(void);                      /* by-value return: owned by the library (rule 3b), valid until the next API call on this thread */
 const char* ovt_last_error_json(void);
 ```
+
+**Diagnostic registry (API-*, owned here; backbone D2).** The codes the thread-local last error carries when an exception is converted at the C boundary (§12.3.1 rule 8; `core/src/api/last_error.cpp`, WI-1.511). An `ovt::ParseError` keeps its parser code and is not listed here.
+
+| Code | Severity | Message template | When raised | Spec reference |
+|---|---|---|---|---|
+| `API-0001` | Error | `{what}` (the exception text, or `unknown exception at the C API boundary`) | any exception other than the ones below reaches an entry point; the call returns `OVT_E_INTERNAL` | §12.3.1 rule 8 |
+| `API-0002` | Error | `out of memory` | `std::bad_alloc` at the boundary; the call returns `OVT_E_NOMEM` | §12.3.1 rule 8 |
+| `API-0003` | Error | `corrupt input: {what}` | reserved: a corrupt-input failure that carries no parser code; the call returns `OVT_E_CORRUPT` (nothing raises it yet) | §12.3.1 rule 8 |
+| `API-0004` | Error | `{what}` | a library error type that carries its own `ovt_status` (`ovt::io::IoError`, `ovt::cache::CacheError`, `ovt::index::UnsupportedCodec`); the call returns that status | §12.3.1 rule 8 |
 
 ### 12.3.4 `ovt/log.h`
 
@@ -988,6 +1002,7 @@ ovt_status ovt_container_hdr_metadata(ovt_Container*, int track_index, ovt_Job* 
 ovt_status ovt_container_items(ovt_Container*, ovt_Buffer* out /* ContainerRoot.items as ItemInfoList */);           /* phase 4, HEIF/AVIF (WI-4.213) */
 ovt_status ovt_container_item_bytes(ovt_Container*, uint32_t item_id, ovt_Buffer* out);                              /* phase 4 */
 ovt_status ovt_container_validate(ovt_Container*, ovt_Buffer* out /* [Diagnostic] as DiagnosticList */);
+ovt_status ovt_container_demux_check(ovt_Container*, ovt_Buffer* out /* DiagnosticList: the CNT-0901..0904 findings of the track ↔ stream matching, chapter 08 §8.1.4; opens the libavformat Demuxer over the container's file (chapter 08 §8.7) and runs match_tracks; `ovt probe --demux-check` (WI-1.232b) */);
 ovt_status ovt_container_list_diagnostics(ovt_Buffer* out /* DiagnosticRegistry: the CNT-* table of chapter 08 §8.5 */);   /* no handle; `ovt probe --list-diagnostics` */
 /* Byte service (chapter 08 §8.8): the only functions that may be called concurrently on one handle (rule 4). */
 ovt_status ovt_container_bytes(ovt_Container*, uint64_t offset, uint32_t len /*≤ 1 MiB*/, ovt_Buffer* out);
@@ -1564,13 +1579,23 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 **Notes / pitfalls:** Golden JSON must be compared after `(u)long`-as-string and float shortest-round-trip normalisation (§12.1.4); differences in `elapsed_ms`/timestamps are masked by the harness, nothing else is.
 ### WI-1.511 — C API headers, visibility, version script and `api_example.c`
 **Goal:** Finalise `core/include/ovt/*.h` as specified in §12.3 with export macros, SONAME, symbol map and the compiled C example.
+**Split (§16.2.6, #882):** part a (this block) ships the export lists, the symbol-set checker, the last-error mechanism wired into the existing boundary guards, `api_example.c` and `test_c_api_abi.cpp`; part b (WI-1.511b, below) adds `OVT_NOEXCEPT` to every declaration, sweeps every entry point through `ovt::api::guarded()` and adds the lint, on the same branch after part a and PR #691 merge. Until part b merges the per-call clearing of the last error is partial, as recorded in `ovt/status.h` and the part-a PR body.
 **Depends on:** WI-1.130, WI-1.224, WI-1.234, WI-1.512 (the C++ modules whose C API this WI finalises).
 **Produces:** all headers of §12.3.1, `core/ovt_core.map`, `core/ovt_core.exports`, `core/tests/api_example.c`, `core/tests/test_c_api_abi.cpp` (static asserts: `sizeof(ovt_Buffer)==16`, `offsetof(ovt_PlaneView, struct_size)==0` for every rule-7 struct, recorded sizes of `ovt_PlaneView`, `ovt_Picture`, `ovt_ColorDescription`), `cmake/OvtExport.cmake`.
 **Interface:** §12.3.
-**Steps:** 1. Write headers verbatim from §12.3 with `OVT_API` macro (`__attribute__((visibility("default")))`); 2. `-fvisibility=hidden` default for `ovt_core`; 3. version script listing all `ovt_*` symbols; 4. implement thread-local last-error; 5. compile `api_example.c` with `-std=c11 -Wall -Werror -pedantic` as a CTest; 6. ABI check test with `libabigail` (`abidiff --harmless` on a RelWithDebInfo build) against the previous tag in CI (chapter 13 §13.7.1); 7. every exported function body is a `noexcept` wrapper (rule 8) — a clang-tidy check (`ovt-c-api-noexcept`, chapter 14 §14.8) enforces it.
+**Steps:** 1. Write headers verbatim from §12.3 with `OVT_API` macro (`__attribute__((visibility("default")))`); 2. `-fvisibility=hidden` default for `ovt_core`; 3. version script listing all `ovt_*` symbols; 4. implement thread-local last-error; 5. compile `api_example.c` with `-std=c11 -Wall -Werror -pedantic` as a CTest; 6. ABI check test with `libabigail` (`abidiff --harmless` on a RelWithDebInfo build) against the previous tag in CI (chapter 13 §13.7.1); 7. every exported function body is a `noexcept` wrapper (rule 8) — the lint `tools/check_c_api.py --sources` (chapter 14 §14.8.2) enforces it from WI-1.511b on (#882).
 **Acceptance tests:** 1. Given the build, When `nm -D libovt_core.so | grep ' T '`, Then every symbol begins with `ovt_`. 2. Given `api_example.c`, When compiled with a C11 compiler, Then no warnings. 3. Given headers, When included from C++ with `-Wall -Wextra -Werror`, Then no warnings.
 **Size:** M.
 **Notes / pitfalls:** `ovt_last_error` is thread-local; the GUI calls from many threads. Do not expose `ovt_Picture.opaque` type.
+### WI-1.511b — `OVT_NOEXCEPT` on every C declaration, boundary-guard sweep and the `check_c_api.py --sources` lint (follow-up to WI-1.511, §16.2.6)
+**Goal:** Make rule 8 compiler- and lint-enforced: every `OVT_API` declaration ends with `OVT_NOEXCEPT`, every definition is spelled `noexcept` and routes through the boundary guard, and `tools/check_c_api.py --sources` fails the build otherwise (#882).
+**Depends on:** WI-1.511 (part a), PR #691 (`ovt_container_import_json`/`_validate_json`, which touches the same entry points).
+**Produces:** `OVT_NOEXCEPT` in `core/include/ovt/status.h` (§12.3.3) and on every declaration of §12.3.1's headers; the `noexcept` + `ovt::api::guarded()` sweep over every `OVT_API` definition under `core/src/` (about 93 definitions in 11 files); the `--sources` mode of `tools/check_c_api.py`; its CI wiring in the `lint` job; `tools/tests/test_check_c_api.py`.
+**Interface:** §12.3.1 rule 8, §12.3.3 (`OVT_NOEXCEPT`, `API-*` registry), `core/src/api/last_error.hpp` (`ovt::api::guarded()`: clears the thread-local last error, runs the body, converts exceptions per the `API-*` rows), chapter 14 §14.8.2.
+**Steps:** 1. Add `OVT_NOEXCEPT` to every declaration (headers of §12.3.1) and `noexcept` to every definition; 2. route every non-trivial body through `ovt::api::guarded()`; trivial getters (no allocation, no call into a module) are exempt and listed by the lint's allow-rule, not by name; 3. `tools/check_c_api.py --sources`: for every `OVT_API` definition under `core/src/`, fail unless it is `noexcept` and either trivial or guarded; 4. wire the lint into the `lint` job next to the symbol-set check; 5. tests for the lint on fixture sources (a missing `noexcept`, an unguarded body, a trivial getter).
+**Acceptance tests:** 1. Given the headers, When `api_example.c` is compiled with `-std=c11 -Wall -Werror -pedantic`, Then no warnings (`OVT_NOEXCEPT` is empty in C). 2. Given the tree, When `tools/check_c_api.py --sources` runs, Then it exits 0, and Given a definition with `noexcept` removed, Then it exits 1 naming the file and line (`tools/tests/test_check_c_api.py`). 3. Given `ovt_file_open` called on a missing path, When `ovt_last_error_json()` is read, Then it carries code `API-0004` with the `IoError` text, and a following successful API call on the same thread clears it (`core/tests/api/last_error_test.cpp`).
+**Size:** S.
+**Notes / pitfalls:** public C headers under `core/include/` change by one macro per declaration (no ABI change): a Fable reviewer approve is sufficient (Karl's 2026-11-09 ruling). Merge main after #691 before starting the sweep; a definition spelled `noexcept` without the header macro does not compile ("declaration has a different exception specifier").
 ### WI-1.512 — `ovt_Job` implementation and cancellation plumbing
 **Goal:** Implement `ovt/jobs.h` on top of `ovt::jobs::Pool`, with the cancellation-check helper that the later index-building, decoding and container-expansion loops call every ≤ 50 ms (NFR-007).
 **Overlap:** this WI also implements `ovt::jobs::Pool` and the `log` module (`core/src/log/`, `ovt/log.h`, `ovt/status.h` strings) because no other WI owns them; scheduled in phase 0 (milestone M0.2). See chapter 16 §16.3.
