@@ -4,7 +4,7 @@
 // H.264 slice_header() (§7.3.3) with PPS → SPS activation and the derived variables of §7.4.3, and the
 // slice_layer_without_partitioning_rbsp() / slice_layer_extension_rbsp() wrappers: chapter 7 §7.3.4 row 24,
 // WI-1.109. Element order follows H.264 (08/2021) §7.3.3 line by line. The helpers in namespace detail are shared
-// with slice_header_in_scalable_extension() (svc_slice_header.cpp, WI-4.111).
+// with slice_header_in_scalable_extension() and slice_header_in_3davc_extension() (svc_slice_header.cpp, WI-4.111).
 
 #include "ovt/cxx/syntax/h264/slice_header.hpp"
 
@@ -30,7 +30,6 @@ namespace ovt::syntax::h264 {
 namespace {
 
 constexpr std::string_view kMissingParameterSet = "SYN-H264-0010";
-constexpr std::string_view kEnhancementLayerKept = "SYN-H264-0070";
 
 // nal_unit_type 20 / 21 whose header carries the MVC extension: H.7.3.3.4 reads slice_header() with the subset SPS.
 bool is_mvc_slice(const NalHeader& nal) noexcept {
@@ -265,8 +264,8 @@ std::string_view slice_type_name(uint32_t slice_type) noexcept {
 SliceHeader parse_slice_header(BitReader& br, SyntaxBuilder& b, const NalHeader& nal, const ParameterSets& sets) {
   const uint32_t nut = nal.nal_unit_type;
   if (nut != 1 && nut != 2 && nut != 5 && !is_mvc_slice(nal)) {
-    // §7.9 table: SVC (G.7.3.3.4) slice headers take parse_slice_header_in_scalable_extension(); parse_slice_layer()
-    // keeps 3D-AVC (J.7.3.3.4) NAL units as bytes with SYN-H264-0070 (WI-4.111 part b) (#529).
+    // §7.9 table: SVC (G.7.3.3.4) and 3D-AVC (J.7.3.3.4) slice headers take parse_slice_header_in_scalable_extension()
+    // and parse_slice_header_in_3davc_extension() (#529).
     throw ParseError{std::string{detail::kRangeCode},
                      fmt::format("slice_header() is not defined for nal_unit_type {} with this extension header", nut),
                      br.bit_pos()};
@@ -316,17 +315,14 @@ std::optional<SliceHeader> parse_slice_layer(BitReader& br, SyntaxBuilder& b, co
   const bool ext = nal.nal_unit_type == 20 || nal.nal_unit_type == 21;
   auto scope = b.scoped(ext ? "slice_layer_extension_rbsp" : "slice_layer_without_partitioning_rbsp",
                         ext ? "H.264 7.3.2.13" : "H.264 7.3.2.8");
-  const bool svc = nal.nal_unit_type == 20 && nal.has_svc_extension;
-  if (ext && !svc && !is_mvc_slice(nal)) {
-    // §7.9 table, SYN-H264-0070: slice_header_in_3davc_extension() is WI-4.111 part b's.
-    b.opaque_rest("slice_layer_extension_bytes");
-    b.diag(Severity::Info, kEnhancementLayerKept,
-           fmt::format("enhancement-layer slice header of nal_unit_type {} kept as bytes", nal.nal_unit_type),
-           "H.264 J.7.3.3.4", true);
-    return std::nullopt;
+  SliceHeader sh;
+  if (nal.nal_unit_type == 20 && nal.has_svc_extension) {
+    sh = parse_slice_header_in_scalable_extension(br, b, nal, sets);
+  } else if (nal.nal_unit_type == 21 && nal.has_3davc_extension) {
+    sh = parse_slice_header_in_3davc_extension(br, b, nal, sets);
+  } else {
+    sh = parse_slice_header(br, b, nal, sets);
   }
-  SliceHeader sh =
-      svc ? parse_slice_header_in_scalable_extension(br, b, nal, sets) : parse_slice_header(br, b, nal, sets);
   b.opaque_rest("slice_data");
   return sh;
 }
