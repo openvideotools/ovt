@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "api/last_error.hpp"
 #include "ovt/cxx/cache/cache.hpp"
 #include "ovt/cxx/cache/error.hpp"
 #include "ovt/cxx/log.hpp"
@@ -44,22 +45,10 @@ struct ovt_CacheEntry {
 
 namespace {
 
-// Runs `fn` and turns any exception into an ovt_status.
+// Runs `fn` and turns any exception into an ovt_status, recording it as the thread's last error (§12.3.3).
 template <class Fn>
 ovt_status guarded(Fn&& fn) noexcept {
-  try {
-    return std::forward<Fn>(fn)();
-  } catch (const ovt::cache::CacheError& e) {
-    try {
-      OVT_LOG(ovt::log::Level::Debug, "cache", "{}", e.what());
-    } catch (...) {  // NOLINT(bugprone-empty-catch): logging must not change the status
-    }
-    return e.code;
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  return ovt::api::guarded("cache", std::forward<Fn>(fn));
 }
 
 void zero(ovt_Buffer* out) noexcept {

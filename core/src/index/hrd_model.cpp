@@ -73,13 +73,13 @@ uint64_t HrdModel::tc_ticks(const HrdParams& p, uint64_t units) {
   return muldiv64(units, uint64_t{p.num_units_in_tick} * kTicksPerSecond, p.time_scale);
 }
 
+namespace {
+
 // a + b, saturating at UINT64_MAX: muldiv64 saturates too, so a hostile stream (a 2^32 delay with tc = 2^32 / 1 s)
 // pins the times at the ceiling instead of wrapping them around and running the arrivals backwards.
 uint64_t sat_add(uint64_t a, uint64_t b) {
   return a > std::numeric_limits<uint64_t>::max() - b ? std::numeric_limits<uint64_t>::max() : a + b;
 }
-
-namespace {
 
 // cpb_removal_delay wraps modulo 2^bits (§7.4.8 pitfalls); `prev` is the unwrapped value of the previous access unit
 // counted from the same base. A value below the previous one modulo 2^bits is one wrap later.
@@ -316,7 +316,7 @@ class H264Collector {
 
  private:
   void collect_frame(const fb::FrameInfo& frame, Collected& out) {
-    // SPEC-ASSUMPTION(#864): the trace is the base-layer HRD of Annex C; an enhancement-layer frame (layer_id > 0,
+    // §7.4.8 (rc55): the trace is the base-layer HRD of Annex C; an enhancement-layer frame (layer_id > 0,
     // WI-4.111 / H.265 nuh_layer_id) is left out without a diagnostic, and NAL 14 / 20 / 21 units inside a base-layer
     // access unit count towards b(n). The operating-point HRDs of Annex G / H and SHVC are not modelled.
     if (frame.units() == nullptr || frame.id() == nullptr || frame.layer_id() != 0) {
@@ -568,7 +568,7 @@ class H265Collector {
   }
 
   void collect_frame(const fb::FrameInfo& frame, Collected& out) {
-    // SPEC-ASSUMPTION(#864): the trace is the base-layer HRD of Annex C; an enhancement-layer frame (layer_id > 0,
+    // §7.4.8 (rc55): the trace is the base-layer HRD of Annex C; an enhancement-layer frame (layer_id > 0,
     // WI-4.111 / H.265 nuh_layer_id) is left out without a diagnostic, and NAL 14 / 20 / 21 units inside a base-layer
     // access unit count towards b(n). The operating-point HRDs of Annex G / H and SHVC are not modelled.
     if (frame.units() == nullptr || frame.id() == nullptr || frame.layer_id() != 0) {

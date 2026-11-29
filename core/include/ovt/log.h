@@ -16,12 +16,17 @@
 extern "C" {
 #endif
 
-/** Log levels of ovt_log_fn and ovt_set_log_level(). */
+/** Log levels of ovt_log_fn and ovt_set_log_level(): finest. */
 #define OVT_LOG_TRACE 0
+/** Debug level. */
 #define OVT_LOG_DEBUG 1
+/** Info level. */
 #define OVT_LOG_INFO 2
+/** Warning level (the default threshold of ovt_set_log_level()). */
 #define OVT_LOG_WARN 3
+/** Error level. */
 #define OVT_LOG_ERROR 4
+/** Fatal level: the library stops the operation. */
 #define OVT_LOG_FATAL 5
 /** Threshold that disables every log line (the CLI's `--log-level off`, chapter 12 §12.1.2). */
 #define OVT_LOG_OFF 6
