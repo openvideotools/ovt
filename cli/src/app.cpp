@@ -596,15 +596,15 @@ int dispatch_probe(const Cli& cli, const Globals& g, Context& ctx) {
 }
 
 int dispatch_syntax(const Cli& cli, const Globals& globals, Context& ctx) {
+  const cmd::SyntaxArgs& args = cli.syntax();
   Globals g = globals;
-  // --trace implies --format text (§12.2.3); an explicit other --format is CLI-0006. WI-1.504a: --trace is required.
-  if (!g.format_from_flag) {
+  // --trace implies --format text (§12.2.3); an explicit other --format is CLI-0006 (run_syntax).
+  if (args.trace && !g.format_from_flag) {
     g.format = Format::Text;
-  } else if (g.format != Format::Text) {
-    print_usage_error(
-        ctx, UsageError{"CLI-0006",
-                        fmt::format("options --trace and --format {} are mutually exclusive", format_name(g.format)),
-                        "ovt syntax"});
+  }
+  // WI-1.504b: csv and fb arrive with part c.
+  if (const auto bad = check_format(g, "syntax", {Format::Text, Format::Json})) {
+    print_usage_error(ctx, *bad);
     return static_cast<int>(ExitCode::Usage);
   }
   OutputTarget target(ctx, g);
@@ -612,14 +612,25 @@ int dispatch_syntax(const Cli& cli, const Globals& globals, Context& ctx) {
     report(ctx, g, *d);
     return static_cast<int>(ExitCode::Io);
   }
-  const cmd::SyntaxOutcome outcome = cmd::run_syntax(cli.syntax(), target.stream());
+  const cmd::SyntaxOutcome outcome = cmd::run_syntax(args, g, target.stream());
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
   ExitCode code = outcome.code;
   if (cancel_requested()) {
     code = ExitCode::Cancelled;
   }
   const auto closed = target.close(code);
-  for (const Diagnostic& d : outcome.diagnostics) {
-    report(ctx, g, d);
+  // A successful json run carries the diagnostics in the envelope; text and failures print them on stderr.
+  if (code != ExitCode::Ok || g.format != Format::Json) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
   }
   if (outcome.write_failed || closed) {
     report(
