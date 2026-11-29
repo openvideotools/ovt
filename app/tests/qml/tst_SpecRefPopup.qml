@@ -92,11 +92,11 @@ TestCase {
         const popup = findChild(panel, "specRefPopup")
         verify(popup)
         tryVerify(() => popup.opened)
-        compare(findChild(popup, "specRefText").text, "H.264 7.4.2.1.1")
+        compare(findChild(popup, "specRefText").text, "H.264 7.3.2.1.1")
         verify(findChild(popup, "specRefCopy").visible)
         verify(findChild(popup, "specRefOpen").visible)
         findChild(popup, "specRefCopy").clicked()
-        compare(clipboardText(), "H.264 7.4.2.1.1")
+        compare(clipboardText(), "H.264 7.3.2.1.1")
         popup.close()
     }
 
@@ -117,7 +117,7 @@ TestCase {
         item.triggered()
         const popup = findChild(panel, "specRefPopup")
         tryVerify(() => popup.opened)
-        compare(findChild(popup, "specRefText").text, "H.264 7.4.2.1.1")
+        compare(findChild(popup, "specRefText").text, "H.264 7.3.2.1.1")
         popup.close()
         panel.rowMenu.close()
     }
