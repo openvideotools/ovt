@@ -68,10 +68,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"corrupt_stream: {exc}", file=sys.stderr)
         return 2
     if args.count < 0 or args.keep_head < 0 or len(source) <= args.keep_head:
-        print(
-            "corrupt_stream: nothing to corrupt (empty input, or --keep-head covers it)",
-            file=sys.stderr,
-        )
+        print("corrupt_stream: nothing to corrupt (empty input, or --keep-head covers it)", file=sys.stderr)
         return 2
     args.out_dir.mkdir(parents=True, exist_ok=True)
     rng = random.Random(args.seed)
