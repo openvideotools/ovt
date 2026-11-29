@@ -308,6 +308,18 @@ QString SyntaxTreeModel::unit_label() const {
   return type.isEmpty() ? QStringLiteral("#%1").arg(unit_) : QStringLiteral("#%1 %2").arg(unit_).arg(type);
 }
 
+bool SyntaxTreeModel::seekToFrame() {
+  if (selection_ == nullptr || unit_ < 0 || unit_ >= unit_count()) {
+    return false;
+  }
+  const fb::FrameId* frame = handle_->index().units()->Get(static_cast<flatbuffers::uoffset_t>(unit_))->frame();
+  if (frame == nullptr || frame->decode_index() < 0) {
+    return false;
+  }
+  selection_->selectFrame(frame->decode_index(), frame->display_index(), QStringLiteral("syntax"));
+  return true;
+}
+
 void SyntaxTreeModel::set_hex_values(bool hex) {
   if (hex == hex_) {
     return;
