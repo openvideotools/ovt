@@ -2,6 +2,17 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc52 — 2026-11-29
+
+PATCH-level: spec-amendment pass 32 (five accepted `spec-question` answers from the WI-1.504 reviews, Fable-triaged). No public header, FlatBuffers schema, plugin ABI or CLI grammar change; two new `CLI-0006` cases.
+
+- 12 §12.2.3 `--type` and `--list` rows, Output paragraph, §12.1.3 `CLI-0006` row — `--type` accepts the parser's `type_name`, the number or a short alias (H.265 names without `_NUT`, `SEI_PREFIX`/`SEI_SUFFIX`, the H.264 Table 7-1 short names); repeats of one selector unite, different selectors intersect; `--frame` follows `display_index` (`decode_index` with `--order decode`); the bare `SyntaxNode` result needs exactly one `--unit` and nothing else; an explicit `--list` with a selector or shortcut is `CLI-0006` — WI-1.504 (#823)
+- 12 §12.2.3 `--filter` row, new §12.2.3.2 — the `--filter` grammar and semantics (any-node match, absent name false, integer vs text literals, ordering operator with a text literal is a parse error, `CLI-0001` with column) live in §12.2.3.2; the "chapter 07 §7.4 defines the grammar" reference is replaced — WI-1.504 (#826)
+- 12 WI-1.504 AT1 — `sps_video_parameter_set_id` is a descendant (grandchild) of `header`, per the WI-1.106 root rule — WI-1.504 (#825)
+- 12 §12.2.3 `--hex` row, WI-1.504 AT2, WI-1.501 Produces — with `--hex` each JSON `Unit` and the single-`--unit` `SyntaxNode` result carry the CLI-only members `epb_positions` (always), `raw_hex` and `rbsp_hex` (base64); for AV1 `rbsp_hex` equals `raw_hex`; `--hex` with `csv` or `fb` is `CLI-0006`; the `syntax` result rule of `tools/fbs_to_jsonschema.py` admitting them is WI-1.504's, regenerated in the same PR — WI-1.504, WI-1.501 (#824)
+- 12 §12.2.3 Alias sentence — the "`--format table` there means `--format text`" clause is deleted; `ovt units` takes the global `--format` values and `text` is the table — WI-1.504 (#845)
+- 12 §12.2.3.1 — the `trace_headers` diff sentence names `tools/trace_diff.py` instead of the removed `sed` script — WI-1.126 (#842 follow-up)
+
 ## 1.0.0-rc51 — 2026-11-29
 
 PATCH-level: spec-amendment pass 31 (one accepted `spec-question` answer, raised by the WI-1.504 part c thread, issue #842). No public header, schema, plugin ABI or CLI grammar change.
