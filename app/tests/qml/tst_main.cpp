@@ -15,8 +15,10 @@
 
 #include <cstdint>
 #include <memory>
+#include <utility>
 #include <vector>
 
+#include "models/diagnostics_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
 #include "ovt_model_generated.h"
@@ -49,6 +51,25 @@ class Setup : public QObject {
     if (auto* selection = engine_->singletonInstance<ovt::app::SelectionModel*>(type_id)) {
       selection->setIndex(index_model_.selectionIndex());
     }
+  }
+
+  // Called by tst_SpecRefPopup.qml: one Errors-tab row, with or without a spec_ref (DiagnosticsModel::addGui has none).
+  void setDiagnostics(const QStringList& spec_refs) {
+    const int type_id = qmlTypeId("OvtStudio", 1, 0, "DiagnosticsModel");
+    auto* model = engine_->singletonInstance<ovt::app::DiagnosticsModel*>(type_id);
+    if (model == nullptr) {
+      return;
+    }
+    std::vector<ovt::app::DiagnosticEntry> entries;
+    for (qsizetype i = 0; i < spec_refs.size(); ++i) {
+      ovt::app::DiagnosticEntry entry;
+      entry.severity = ovt::app::DiagSeverity::Error;
+      entry.code = QStringLiteral("SYN-H264-%1").arg(i + 1, 4, 10, QLatin1Char('0'));
+      entry.message = QStringLiteral("test row %1").arg(i);
+      entry.spec_ref = spec_refs.at(i);
+      entries.push_back(entry);
+    }
+    model->setSource(QStringLiteral("test/specref"), std::move(entries));
   }
 
   void applicationAvailable() {
