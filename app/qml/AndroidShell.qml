@@ -12,12 +12,14 @@
 // (WI-0.050 acceptance test 2).
 //
 // WI-0.052 painted only a header band so that the HDR test pattern of HdrSurfaceView (below QtQuickView, chapter 13
-// §13.4.4 item 1) showed through; the full shell is opaque and covers that surface. WI-A.400 cuts the Picture
-// panel's hole and replaces MainActivity.SHELL_HEADER_FRACTION with the panel's geometry.
+// §13.4.4 item 1) showed through; the full shell is opaque and covers that surface. WI-A.400 reports the Picture
+// panel's picture area and the popup rule to MainActivity (pictureSurfaceChanged below), and the surface follows it;
+// the transparent hole in NATIVE mode is the Picture panel integration of WI-A.454.
 
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtQuick.Window
 import OvtStudio
 
 Page {
@@ -37,6 +39,63 @@ Page {
             Platform.refresh(configurationWidthDp)
         }
     }
+
+    // WI-A.400 (chapter 11 §11.5.5 items 1 and 3): the rectangle and visibility of the HDR SurfaceView sibling, as
+    // "x,y,width,height,visible" in window pixels (mapToItem(null) × Screen.devicePixelRatio), visible 0 or 1.
+    // SPEC-ASSUMPTION(#849): one string, because a Qt 6.8 QtQuickView signal listener takes a single argument.
+    // Checked on every frame the window renders (afterAnimating: a splitter drag, a re-layout or a popup always renders
+    // one) and emitted only when it changed. Visible means: the Picture panel is on screen with a non-empty picture
+    // area and no popup, menu or dialog overlaps it (an item of Overlay.overlay; #702: window focus does not count).
+    signal pictureSurfaceChanged(string geometry)
+    property string pictureGeometry: ""
+
+    function picturePanel() {
+        const panel = shell.dockWorkspace ? shell.dockWorkspace.panelItems["picture"] : undefined
+        return panel && panel.pictureArea ? panel : null
+    }
+
+    function popupOver(x, y, w, h) {
+        const overlay = root.Overlay.overlay
+        if (!overlay)
+            return false
+        const children = overlay.children
+        for (let i = 0; i < children.length; ++i) {
+            const child = children[i]
+            if (!child.visible || child.width <= 0 || child.height <= 0)
+                continue
+            const p = child.mapToItem(null, 0, 0)
+            if (p.x < x + w && x < p.x + child.width && p.y < y + h && y < p.y + child.height)
+                return true
+        }
+        return false
+    }
+
+    function updatePictureSurface() {
+        const panel = picturePanel()
+        const area = panel ? panel.pictureArea : null
+        let geometry = "0,0,0,0,0"
+        if (area && area.Window.window) {
+            const dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+            const p = area.mapToItem(null, 0, 0)
+            const x = Math.round(p.x * dpr)
+            const y = Math.round(p.y * dpr)
+            const w = Math.round((p.x + area.width) * dpr) - x
+            const h = Math.round((p.y + area.height) * dpr) - y
+            const shown = panel.visible && w > 0 && h > 0 && !popupOver(p.x, p.y, area.width, area.height)
+            geometry = [x, y, w, h, shown ? 1 : 0].join(",")
+        }
+        if (geometry !== pictureGeometry) {
+            pictureGeometry = geometry
+            root.pictureSurfaceChanged(geometry)
+        }
+    }
+
+    Connections {
+        target: root.Window.window
+        function onAfterAnimating() { root.updatePictureSurface() }
+    }
+    onWidthChanged: Qt.callLater(root.updatePictureSurface)
+    onHeightChanged: Qt.callLater(root.updatePictureSurface)
 
     // §11.5.7 (WI-A.455): the GUI state MainActivity keeps in its saved instance state. Each QtQuickView builds its
     // own QML engine, so a recreated Activity ("Don't keep activities", process death) starts with fresh models;
@@ -182,5 +241,6 @@ Page {
     Component.onCompleted: {
         Bookmarks.attach(Project, Selection)
         uiState.picture = root.pictureController()
+        Qt.callLater(root.updatePictureSurface)
     }
 }

@@ -8,6 +8,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Window
 import QtTest
 import OvtStudio
 
@@ -25,6 +26,18 @@ TestCase {
         width: 1280
         height: 800
         visible: true
+    }
+
+    // A popup over the middle of the window, where the Picture panel sits (WI-A.400 popup rule).
+    Component {
+        id: popupComponent
+
+        Popup {
+            x: 400
+            y: 300
+            width: 200
+            height: 150
+        }
     }
 
     Component {
@@ -116,6 +129,72 @@ TestCase {
             compare(Platform.widthDp, 1300)
         } finally {
             Platform.widthDp = 1280
+        }
+    }
+
+    // WI-A.400 (chapter 11 §11.5.5 items 1 and 3), desktop half of acceptance test 1: the root reports the Picture
+    // panel's picture area in window pixels, follows a resize, and hides the sibling while a popup overlaps it. The
+    // emulator half (the SurfaceView follows within 1 px on every frame) is HdrSurfaceGeometryTest.
+    function expectedGeometry(shell) {
+        const panel = shell.picturePanel()
+        verify(panel !== null, "the Picture panel exists")
+        const area = panel.pictureArea
+        const dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+        const p = area.mapToItem(null, 0, 0)
+        const x = Math.round(p.x * dpr)
+        const y = Math.round(p.y * dpr)
+        return [x, y, Math.round((p.x + area.width) * dpr) - x, Math.round((p.y + area.height) * dpr) - y]
+    }
+
+    function reported(shell) {
+        return shell.pictureGeometry.split(",").map(Number)
+    }
+
+    function test_pictureSurfaceFollowsThePanel() {
+        const shell = createShell()
+        const spy = createTemporaryObject(signalSpyComponent, testCase, {"target": shell})
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "the sibling is reported visible")
+        verify(spy.count > 0)
+        compare(spy.signalArguments[spy.count - 1][0], shell.pictureGeometry)
+        let r = reported(shell)
+        compare(r.slice(0, 4), expectedGeometry(shell))
+        verify(r[2] > 0 && r[3] > 0)
+        // The area lies inside the window.
+        verify(r[0] >= 0 && r[1] >= 0 && r[0] + r[2] <= shell.width && r[1] + r[3] <= shell.height)
+
+        // A narrower root moves or shrinks the panel; the report follows.
+        const before = shell.pictureGeometry
+        shell.width = 1000
+        tryVerify(function () { return shell.pictureGeometry !== before }, 5000, "a new geometry after the resize")
+        tryVerify(function () {
+            const now = reported(shell)
+            return JSON.stringify(now.slice(0, 4)) === JSON.stringify(expectedGeometry(shell))
+        }, 5000, "the reported rect equals the panel's")
+        verify(reported(shell)[0] + reported(shell)[2] <= 1000)
+        shell.width = 1280
+    }
+
+    function test_popupOverThePictureHidesTheSibling() {
+        const shell = createShell()
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "the sibling is reported visible")
+        const r = reported(shell)
+        const popup = createTemporaryObject(popupComponent, shell, {
+            "x": r[0] + r[2] / 4, "y": r[1] + r[3] / 4, "width": r[2] / 2, "height": r[3] / 2
+        })
+        popup.open()
+        tryVerify(function () { return reported(shell)[4] === 0 }, 5000, "hidden while the popup is open")
+        compare(reported(shell).slice(0, 4), r.slice(0, 4))  // the rect is kept for when it shows again
+        popup.close()
+        tryVerify(function () { return reported(shell)[4] === 1 }, 5000, "shown again after the popup closed")
+    }
+
+    Component {
+        id: signalSpyComponent
+
+        SignalSpy {
+            signalName: "pictureSurfaceChanged"
         }
     }
 }
