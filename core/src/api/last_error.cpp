@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <exception>
 #include <new>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,7 +38,7 @@ constexpr std::string_view kRule8 = "chapter 12 §12.3.1 rule 8";
 
 struct LastError {
   std::vector<std::uint8_t> diagnostic;  // a finished ovt.fb.Diagnostic, empty when there is none
-  std::string json = "null";
+  std::string json;                      // its JSON text; empty means "null" (default construction is noexcept)
 };
 
 LastError& slot() noexcept {
@@ -54,17 +55,15 @@ void record(std::string_view code, std::string_view message, std::string_view sp
     const auto message_off = fbb.CreateString(message.data(), message.size());
     const auto spec_off = fbb.CreateString(spec_ref.data(), spec_ref.size());
     fbb.Finish(fb::CreateDiagnostic(fbb, fb::Severity::Error, code_off, message_off, span, spec_off));
-    std::vector<std::uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
+    const std::span<const std::uint8_t> built(fbb.GetBufferPointer(), fbb.GetSize());
+    std::vector<std::uint8_t> bytes(built.begin(), built.end());
     std::string json = model::to_json(bytes, model::SchemaId::Model, "ovt.fb.Diagnostic");
     e.diagnostic = std::move(bytes);
     e.json = std::move(json);
   } catch (...) {
     // Out of memory while describing an error: the detail is dropped rather than left stale (rule 3b).
     e.diagnostic.clear();
-    try {
-      e.json = "null";
-    } catch (...) {  // NOLINT(bugprone-empty-catch): "null" fits every std::string's inline buffer
-    }
+    e.json.clear();
   }
 }
 
@@ -80,10 +79,7 @@ void log_debug(std::string_view module, const char* what) noexcept {
 void clear_last_error() noexcept {
   LastError& e = slot();
   e.diagnostic.clear();
-  try {
-    e.json = "null";
-  } catch (...) {  // NOLINT(bugprone-empty-catch): "null" fits every std::string's inline buffer
-  }
+  e.json.clear();
 }
 
 void set_last_error(std::string_view code, std::string_view message, std::string_view spec_ref) noexcept {
@@ -138,7 +134,8 @@ OVT_API ovt_Buffer ovt_last_error(void) {
 }
 
 OVT_API const char* ovt_last_error_json(void) {
-  return ovt::api::slot().json.c_str();
+  const ovt::api::LastError& e = ovt::api::slot();
+  return e.json.empty() ? "null" : e.json.c_str();
 }
 
 }  // extern "C"
