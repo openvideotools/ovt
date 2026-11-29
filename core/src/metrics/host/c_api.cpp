@@ -17,6 +17,7 @@
 #include <flatbuffers/flatbuffers.h>
 
 #include "api/buffer.hpp"
+#include "api/last_error.hpp"
 #include "metrics/host/metric_job.h"
 #include "metrics/host/plugin_registry.h"
 #include "metrics/jobspec_json.h"
@@ -42,18 +43,10 @@ namespace {
 
 constexpr std::string_view kModule = "metrics";
 
+// Runs `fn` and turns any exception into an ovt_status, recording it as the thread's last error (§12.3.3).
 template <class F>
 ovt_status guarded(F&& fn) noexcept {
-  try {
-    return fn();
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (const std::exception& e) {
-    OVT_LOG(ovt::log::Level::Error, kModule, "metrics C API: {}", e.what());
-    return OVT_E_INTERNAL;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  return ovt::api::guarded(kModule, std::forward<F>(fn));
 }
 
 // The user's callback runs inside a noexcept shim: a throw terminates (§12.3.1 rule 8).
