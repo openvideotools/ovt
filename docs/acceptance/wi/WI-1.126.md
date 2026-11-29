@@ -9,12 +9,11 @@
 | 2. one bit-position mismatch: exit 1, element and both positions named | `tools/tests/test_trace_diff.py::test_one_bit_position_mismatch_exits_1_and_names_element_and_both_positions` |
 | 3. `ctest -R syntax_trace_golden` on the `fast` corpora | `golden_syntax_trace_golden_<id>`, 59 tests (19 H.264, 40 HEVC), skipped (exit 77) where the corpus file is not fetched, failing under `OVT_REQUIRE_CORPORA=1`; run in hosted CI after `fetch_corpora.py --tags fast` |
 
-Step 2 (names): `test_every_mapped_name_exists_in_the_spec`, `test_byte_arrays_are_names_cbs_prints`. Step 3 (report,
-first 20 mismatches): `test_report_is_limited_to_20_mismatches`.
-Step 4 (OVT normaliser into the `syntax-elements` family): `test_ovt_trace_aligns_to_the_ffmpeg_golden_exactly`
+Step 2 (names): `test_every_mapped_name_exists_in_the_spec`, `test_byte_arrays_are_names_cbs_prints`; step 3 (report):
+`test_report_is_limited_to_20_mismatches`. Step 4 (OVT normaliser): `test_ovt_trace_aligns_to_the_ffmpeg_golden_exactly`
 (a committed one-picture stream), `test_av1_offsets_move_to_the_first_payload_bit`,
 `test_pictures_cuts_before_the_prefix_of_picture_n_plus_1`.
-Step 5 glue: `ovt_golden_run` reads `.json.gz` goldens (`golden_isobmff_min_structural_gz`).
+Step 5: `ovt_golden_run` reads `.json.gz` goldens (`golden_isobmff_min_structural_gz`).
 
 ## Deviations / assumptions (#908)
 
