@@ -88,7 +88,8 @@ target_link_libraries(
           ovt::core
           "$<BUILD_INTERFACE:ovt_schemas>"
           ovt::flags
-          ${Catch2_TARGET})
+          ${Catch2_TARGET}
+          ovt_test_support)
 target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS)
 ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)

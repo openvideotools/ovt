@@ -5,7 +5,8 @@
 // and the glossary sentence of the tooltip. The filter (acceptance test 2) is WI-1.457b.
 //
 // Acceptance test 1 names the SPS of `syn_h264_epb_dense`. That corpus file is not in the fast-tag corpora the GUI
-// lane fetches, so the [needs-corpus] case runs it where the corpus exists (OVT_CORPORA_DIR) and skips otherwise;
+// lane fetches, so the [needs-corpus] case runs it where the corpus exists (corpus_or_skip: skips, or fails with
+// OVT_REQUIRE_CORPORA=1; the record is docs/acceptance/wi/WI-1.457.md);
 // the always-run case writes a High-profile SPS with emulation-prevention bytes to a file and takes its tree from the
 // real parser through the C API (ovt_stream_unit_syntax), as the panel will.
 
@@ -15,6 +16,7 @@
 #include <QStringList>
 #include <QTemporaryDir>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -31,6 +33,7 @@
 #include "ovt/io.h"
 #include "ovt_model_generated.h"
 #include "qt_test_app.h"
+#include "test_support/corpus.h"
 
 namespace {
 
@@ -201,6 +204,25 @@ void check_sps_rows(const std::vector<std::uint8_t>& bytes) {
   CHECK(model.node_count() == expected.size());
   CHECK(shown.size() == expected.size());
   CHECK(shown == expected);
+
+  // AT3 on the same parsed High-profile SPS: chroma_format_idc's tooltip is its spec_ref, its descriptor ue(v) and
+  // the glossary sentence, nothing more.
+  const auto& rows = model.tree()->rows();
+  const auto it = std::find_if(rows.begin(), rows.end(), [](const SyntaxTree::Row& r) {
+    return r.node->name()->string_view() == "chroma_format_idc";
+  });
+  REQUIRE(it != rows.end());
+  REQUIRE(it->node->descriptor() != nullptr);
+  CHECK(it->node->descriptor()->string_view() == "ue(v)");
+  QStringList head;
+  if (it->node->spec_ref() != nullptr) {
+    head << QString::fromStdString(it->node->spec_ref()->str());
+  }
+  head << QStringLiteral("ue(v)");
+  const QString sentence = SyntaxGlossary::embedded().sentence(u"chroma_format_idc");
+  REQUIRE_FALSE(sentence.isEmpty());
+  const QModelIndex idx = model.indexOfRow(static_cast<int>(it - rows.begin()));
+  CHECK(model.toolTip(idx) == head.join(QStringLiteral(" · ")) + QLatin1Char('\n') + sentence);
 }
 
 }  // namespace
@@ -219,12 +241,7 @@ TEST_CASE("SyntaxTreeModel: AT1 rows of a parsed High-profile SPS equal its node
 }
 
 TEST_CASE("SyntaxTreeModel: AT1 on the SPS of syn_h264_epb_dense", "[gui][syntax][needs-corpus]") {
-  const QByteArray env = qgetenv("OVT_CORPORA_DIR");
-  const std::filesystem::path file = std::filesystem::path(env.isEmpty() ? std::string(".") : env.toStdString()) /
-                                     "syn_h264_epb_dense" / "syn_h264_epb_dense.264";
-  if (!std::filesystem::exists(file)) {
-    SKIP("corpus syn_h264_epb_dense not present");
-  }
+  const std::filesystem::path file = ovt::test::corpus_or_skip("syn_h264_epb_dense");
   check_sps_rows(sps_syntax_of(file.string()));
 }
 
@@ -276,6 +293,8 @@ TEST_CASE("SyntaxTreeModel: columns, hex values, paths and Selection.setField", 
   CHECK(model.selectByPath(QStringLiteral("units[4]/seq_parameter_set_rbsp/num_ref_frames")));
   CHECK(selection.bit_range() == ovt::app::BitSpan{47, 5});
   CHECK_FALSE(model.selectByPath(QStringLiteral("seq_parameter_set_rbsp/nothing")));
+  CHECK_FALSE(model.selectByPath(QStringLiteral("units[")));
+  CHECK_FALSE(model.selectByPath(QStringLiteral("units[4/seq_parameter_set_rbsp")));
 
   CHECK(model.rowText(model.index(0, 0, top)).startsWith("profile_idc\t0x64\tu(8)\t0:8"));
   const QString json = model.subtreeJson(arr_idx);

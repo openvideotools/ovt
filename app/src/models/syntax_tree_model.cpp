@@ -478,8 +478,12 @@ QModelIndex SyntaxTreeModel::indexOfPath(const QString& path) const {
 
 bool SyntaxTreeModel::selectByPath(const QString& path) {
   if (path.startsWith(QLatin1String("units["))) {
+    const qsizetype close = path.indexOf(QLatin1Char(']'));
+    if (close < 0) {
+      return false;  // "units[" without its ']'
+    }
     bool ok = false;
-    const int unit = path.sliced(6, path.indexOf(QLatin1Char(']')) - 6).toInt(&ok);
+    const int unit = path.sliced(6, close - 6).toInt(&ok);
     if (ok && unit != unit_) {
       set_unit_index(unit);
     }
