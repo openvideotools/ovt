@@ -198,7 +198,7 @@ def av1_payload_start(unit: OvtUnit) -> int:
     fields = {name: (pos, bits, value) for pos, name, bits, value in unit.elements}
     if "obu_extension_flag" not in fields:
         raise canon.NormalizeError("AV1 unit without obu_extension_flag")
-    start = 8 * (1 + fields["obu_extension_flag"][2])
+    start = 8 * (1 + (fields["obu_extension_flag"][2] or 0))
     if fields.get("obu_has_size_field", (0, "", 0))[2] and "obu_size" in fields:
         pos, bits, _ = fields["obu_size"]
         start = pos + len(bits)
