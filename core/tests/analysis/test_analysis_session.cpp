@@ -127,6 +127,7 @@ struct ScriptFrame {
   int show_existing_of = -1;
   bool shown = true;
   uint8_t first_byte = 0x01;  // 0xFF makes the mock's push return OVT_E_CORRUPT
+  uint8_t layer_id = 0;
 };
 
 // A file holding every unit's bytes back to back and the StreamIndex that describes it. Parameter-set units (all
@@ -188,6 +189,7 @@ std::unique_ptr<Script> make_script(ovt::fb::Codec codec, const std::vector<Scri
     f->is_rap = sf.rap;
     f->shown = sf.shown;
     f->show_existing_of = sf.show_existing_of;
+    f->layer_id = sf.layer_id;
     f->pts = static_cast<int64_t>(d) * 1000;
     f->size_bytes = payload.size();
     f->units = {u};
@@ -443,6 +445,26 @@ TEST_CASE("H.265 RASL pictures after a CRA start are skipped", "[analysis][sessi
   CHECK(hints().front() == 0);
   CHECK(hints().back() == 12);
   CHECK(as_fa(out)->frame()->id()->decode_index() == 12);
+}
+
+TEST_CASE("WI-4.111: H.264 enhancement-layer frames are skipped with ANA-0012", "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  // 0 base IDR, 1 layer-1 picture marked RAP (an MVC anchor view component), 2 base P, 3 layer-1 picture.
+  std::vector<ScriptFrame> frames(4);
+  frames[0] = {.rap = true, .vcl_type = 5};
+  frames[1] = {.rap = true, .vcl_type = 20, .layer_id = 1};
+  frames[3] = {.vcl_type = 20, .layer_id = 1};
+  auto s = make_script(ovt::fb::Codec::H264, frames, {{7, {0x67, 0x42}}, {8, {0x68, 0xCE}}});
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  // The base picture decodes from the base IDR, and the layer-1 picture between them is never pushed.
+  REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+  CHECK(hints() == std::vector<int32_t>{0, 2});
+  CHECK(as_fa(out)->frame()->id()->decode_index() == 2);
+  g_spy.clear_calls();
+  CHECK(session.frame(3, 0, nullptr, out) == OVT_E_UNSUPPORTED);
+  CHECK(has_diag(session, "ANA-0012"));
+  CHECK(g_spy.pushes.empty());
 }
 
 namespace {

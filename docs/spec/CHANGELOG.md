@@ -2,6 +2,24 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc55 — 2026-11-29
+
+PATCH-level: spec-amendment pass 35 (one accepted `spec-question` answer, raised by WI-4.112 part b, and one citation fix). No new code, no public header, FlatBuffers schema, plugin ABI or CLI grammar change.
+
+- 07 §7.4.8 Inputs, WI-4.112 notes — the HRD trace models the base layer only (H.264 Annex C): a frame whose VCL units are only NAL 20/21 is left out of the trace without a diagnostic; NAL 14/20/21 inside a base-layer access unit count towards `b(n)`; the SVC/MVC operating-point HRDs of Annex G/H are out of scope — WI-4.112 (#864)
+- 07 §7.3.4 rows 1 and 22, §7.9.7 `SYN-H264-0071` — the 3D-AVC clauses (`nal_unit_header_3davc_extension()`, `seq_parameter_set_3davc_extension()`) are cited as Annex J of H.264 (08/2021); Annex I is MVCD — review nit on PR #863
+
+## 1.0.0-rc54 — 2026-11-29
+
+PATCH-level: spec-amendment pass 34 (five accepted `spec-question` answers, raised by WI-4.111 part a, WI-4.112 and WI-1.457, plus one #849 wording follow-up for WI-A.400). WI-1.459 grows from S to M and takes FR-SYN-015's cross-unit half (§16.2.5). One new diagnostic code (`ANA-0012`) and one new §16.4 row (`WI-4.111b`); no public header, FlatBuffers schema, plugin ABI or CLI grammar change.
+
+- 07 WI-4.111 Produces, step 4, AT1 — AT1 runs on `jvt_MVCNV_1` (`MVCDS1` is not in the corpus) with GStreamer `gst_h264_parser_parse_slice_hdr()` as the NAL 20 oracle, recorded once as `tests/golden/h264/jvt_MVCNV_1.gst-slices.txt.gz` (FFmpeg `trace_headers` does not decompose NAL 14/15/20) — WI-4.111 (#851)
+- 07 §7.9.7 `ANA-0012`, §7.3.9 H.264 layer pictures, §7.3.4 rows 1 and 24, WI-4.111 step 3 — `ANA-0012` Info for an analysis target with `layer_id > 0` (`OVT_E_UNSUPPORTED`, never pushed to the plugin); SVC `dependency_id > 0` and MVC VOIdx > 0 slices start layer pictures compared within their own layer (`quality_id > 0` never compared, `dependency_id == 0` joins the base picture) with `shown = false`, their own POC chain and no base DPB run; a prefix NAL has `layer_id 0` and gives the following base slice its `temporal_id`; an unlisted `view_id` is kept; `disable_deblocking_filter_idc` is 0..6 in `slice_header_in_scalable_extension()` — WI-4.111 (#852)
+- 07 WI-4.111 steps 1a/1b, notes, new `### WI-4.111b` block; 16 §16.4 row `WI-4.111b`; §7.9.7 `SYN-H264-0070`/`0071` rows — WI-4.111 is split per §16.2.6: part a SVC/MVC (AT1, AT2), part b 3D-AVC (`seq_parameter_set_3davc_extension()`, `slice_header_in_3davc_extension()`, J.7.3 of H.264 (08/2021)) with new AT3, a synthetic-writer round trip, since no stream or oracle exists — WI-4.111 (#853)
+- 07 §7.4.8 Inputs and Output, §7.9.4 `DEC-HRD-0002` — an access unit inside a buffering period (or the first of a subsequent period) without a `pic_timing` SEI while `CpbDpbDelaysPresentFlag == 1` has no `cpb_removal_delay`: it is left out of the trace and reported once per run of consecutive such access units as `DEC-HRD-0002` with a second message template; later access units with a `pic_timing` continue from the period's `n_b`; `HrdTrace` has one `HrdPoint` per access unit that carries a `pic_timing` SEI — WI-4.112 (#858)
+- 13 §13.4.4 JNI block — `ovt_jni_surface_stats` is compiled into the single `libovt_jni.so` the Qt Gradle plugin builds for both variants, declared on `OvtNativeTest` in the debug/androidTest source set and registered by `JNI_OnLoad` only when that class is present (release has no `OvtNativeTest`), replacing the "compiled only in debug" reading — WI-A.400 (#849 follow-up)
+- 11 §11.3.4, §11.3.6, WI-1.457 AT3 and notes, WI-1.459 (Goal, Depends on, Produces, Interface, step 4, AT3, size M); 16 §16.4 row `WI-1.459`; 04 FR-SYN-015 acceptance line and §4 mapping row — the Syntax panel filter covers the shown unit (substring or `name op literal` per §12.2.3.2); the tooltip glossary sentence comes from an embedded `02-glossary.md` by exact/alias match or `_`-boundary prefix with a backticked name, first sentence only, none when no entry exists; the cross-unit search of FR-SYN-015 is WI-1.459's *Search all units* job over the WI-1.504 engine (Reviewer C's condition: the GUI half must have a named Phase 1 owner) — WI-1.457 (#848)
+
 ## 1.0.0-rc53 — 2026-11-29
 
 PATCH-level: spec-amendment pass 33 (two accepted `spec-question` answers, raised by WI-A.400 and WI-3.311). Internal behaviour, Android app glue and test wording only: no public header, FlatBuffers schema, plugin ABI or CLI grammar change (the `ovt_jni_*` functions are not part of the C API, §13.4.4).

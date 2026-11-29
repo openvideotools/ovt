@@ -209,7 +209,7 @@ Session::Session(const ovt::io::RandomAccessFile& file, std::span<const uint8_t>
   rap_before_.resize(n, -1);
   int last = -1;
   for (uint32_t d = 0; d < n; ++d) {
-    if (index_->frames()->Get(d)->is_rap()) {
+    if (index_->frames()->Get(d)->is_rap() && !enhancement_layer(d)) {
       last = static_cast<int>(d);
     }
     rap_before_[d] = last;
@@ -315,8 +315,20 @@ ovt_status Session::frame_impl(int t, uint32_t stage_mask, const ovt::jobs::Canc
   return OVT_OK;
 }
 
+bool Session::enhancement_layer(uint32_t d) const {
+  return index().codec() == Codec::H264 && index().frames()->Get(d)->layer_id() > 0;
+}
+
 ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
                                   std::vector<uint8_t>& out, FrameRequest request) {
+  // WI-4.111: the decoder plugins decode the H.264 base layer / base view only (§7.3.4 row 22, "headers-only").
+  // SPEC-ASSUMPTION(#852): Info ANA-0012 for a target in a layer above 0.
+  if (enhancement_layer(static_cast<uint32_t>(t))) {
+    diag(Severity::Info, "ANA-0012",
+         fmt::format("frame {} is in layer {}; block analysis covers the base layer only", t,
+                     index().frames()->Get(static_cast<uint32_t>(t))->layer_id()));
+    return OVT_E_UNSUPPORTED;
+  }
   if (index().frames()->Get(static_cast<uint32_t>(t))->type() == ovt::fb::FrameType::Unknown) {
     diag(Severity::Error, "ANA-0007", fmt::format("frame {} has no parameter sets", t));
     return OVT_E_UNSUPPORTED;
@@ -384,6 +396,10 @@ ovt_status Session::decode_range(int rap, int t, uint32_t stage_mask, const ovt:
         return OVT_E_UNSUPPORTED;
       }
       last_decoded_ = d;
+      continue;
+    }
+    if (enhancement_layer(static_cast<uint32_t>(d))) {
+      last_decoded_ = d;  // never pushed: the plugin would drop its NAL units and output nothing for it
       continue;
     }
     const auto* fd = index().frames()->Get(static_cast<uint32_t>(d));
