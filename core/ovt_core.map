@@ -36,6 +36,7 @@ OVT_1.0 {
     ovt_container_box_at;
     ovt_container_bytes;
     ovt_container_close;
+    ovt_container_demux_check;
     ovt_container_encryption;
     ovt_container_expand;
     ovt_container_expand_all;
