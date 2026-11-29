@@ -7,17 +7,15 @@
 // at that unit), the raw/RBSP bytes (ovt_stream_unit_bytes) or the trace text of §12.2.3.1 (ovt_syntax_trace), then
 // the unit's own diagnostics, as text, json, csv or fb. `ovt units FILE` is `ovt syntax FILE --list`.
 //
-// SPEC-ASSUMPTION(#823): `--type` matches Unit.type_name case-insensitively, the number, or a short alias:
+// §12.2.3 (#823): `--type` matches Unit.type_name case-insensitively, the number, or a short alias:
 // H.265 names without `_NUT` (`SPS`, `IDR_W_RADL`) and SEI_PREFIX / SEI_SUFFIX for PREFIX_SEI_NUT /
 // SUFFIX_SEI_NUT; H.264 Table 7-1 short names (SLICE, DPA, DPB, DPC, IDR, SEI, SPS, PPS, AUD, EOSEQ, EOSTREAM, FILLER,
 // SPS_EXT, PREFIX, SUBSET_SPS, DPS, AUX_SLICE, SLICE_EXT, SLICE_EXT_3D), and SEI_PREFIX for the H.264 SEI.
-// SPEC-ASSUMPTION(#824): with --hex, JSON units (and the --unit SyntaxNode result) carry the extra members
-// raw_hex, rbsp_hex (base64, as §12.2.3 says) and epb_positions, which the generated schemas do not list yet.
-// SPEC-ASSUMPTION(#823): different selector flags intersect, repeats of one flag unite; one --unit and no
+// §12.2.3 (#824): with --hex, JSON units (and the --unit SyntaxNode result) carry the CLI-only members raw_hex,
+// rbsp_hex (base64) and epb_positions; for AV1 rbsp_hex equals raw_hex.
+// §12.2.3 (#823): different selector flags intersect, repeats of one flag unite; one --unit and no
 // other selector gives the single SyntaxNode result, anything else a StreamIndex. --frame matches
 // Unit.frame.display_index (decode_index with --order decode).
-// WI-1.504 is split (§16.2.6): part a shipped --trace, part b the list, the trees and the selectors in text and
-// json, part c the rest. The trace goldens of step 6 wait on #842.
 
 #include "cmd/syntax.h"
 
@@ -876,7 +874,7 @@ std::optional<UsageIssue> parse_options(const SyntaxArgs& args, const std::strin
   return std::nullopt;
 }
 
-// The selector flags of one run (SPEC-ASSUMPTION(#823): different flags intersect, repeats of one flag unite).
+// The selector flags of one run (§12.2.3, #823: different flags intersect, repeats of one flag unite).
 struct Filter {
   std::set<long long> units;
   std::set<long long> frames;
@@ -1049,7 +1047,7 @@ void add_syntax_command(Cli& cli, SyntaxArgs& args) {
                "SyntaxNode members to print: name,descriptor,value,enum_name,span,spec_ref,children,diagnostics");
   a.add_flag("--all-units", args.all_units, "Header tree of every unit");
 
-  // SPEC-ASSUMPTION(#845): `ovt units` takes the global --format values like `ovt syntax`; there is no `table`.
+  // `ovt units` takes the global --format values like `ovt syntax` (§12.2.3, #845).
   args.units = cli.app().add_subcommand("units", "Unit list (same as `syntax --list`)");
   args.units->add_option("file", args.file, "Input file")->required();
   args.units->add_option("-t,--track", args.track, "Track index as listed by `ovt info`");

@@ -29,6 +29,7 @@
 #include "container/format.hpp"
 #include "container/ivf.hpp"
 #include "container/obu.hpp"
+#include "index/hrd_model.h"
 #include "index/lazy_syntax.h"
 #include "index/source_hash.h"
 #include "io/ovt_file.hpp"
@@ -37,6 +38,7 @@
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/jobs.hpp"
 #include "ovt/cxx/syntax/unit_scan.hpp"
+#include "ovt/hrd.h"
 #include "ovt/index.h"
 #include "ovt_model_generated.h"
 
@@ -472,6 +474,43 @@ OVT_API ovt_status ovt_stream_min_cvs_units(ovt_Stream* stream, int decode_index
   (void)decode_index;
   (void)with_sei;
   return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.130
+}
+
+// ---- ovt/hrd.h (WI-4.112)
+// --------------------------------------------------------------------------------------------
+
+OVT_API ovt_status ovt_index_hrd_trace(ovt_Stream* stream, const ovt_HrdOptions* opts, ovt_Buffer* out) {
+  if (out != nullptr) {
+    *out = ovt_Buffer{nullptr, 0};
+  }
+  if (stream == nullptr || out == nullptr || !stream->built) {
+    return OVT_E_INVALID_ARG;
+  }
+  idx::HrdOptions options;
+  if (opts != nullptr) {
+    // D4 d: the first version of the struct is the whole struct; a reader compares struct_size before an appended
+    // field. A caller from an older header passes a smaller struct_size, which is refused.
+    if (opts->struct_size < sizeof(ovt_HrdOptions) || opts->sched_sel_idx < 0 ||
+        opts->initial_removal_delay_override < -1) {
+      return OVT_E_INVALID_ARG;
+    }
+    options.sched_sel_idx = opts->sched_sel_idx;
+    options.nal_hrd = opts->nal_hrd != 0;
+    options.initial_removal_delay_override = opts->initial_removal_delay_override;
+  }
+  if (stream->codec == fb::Codec::AV1) {
+    return OVT_E_UNSUPPORTED;  // DEC-HRD-0001 (chapter 7 §7.4.8)
+  }
+  try {
+    const fb::StreamIndex& index = *flatbuffers::GetRoot<fb::StreamIndex>(stream->index.data());
+    const std::vector<uint8_t> trace = idx::build_hrd_trace(index, *stream->container->file->file, options,
+                                                            stream->framing == ovt::api::Framing::AnnexB);
+    return ovt::api::make_buffer(trace.data(), trace.size(), out);
+  } catch (const idx::HrdUnsupported&) {
+    return OVT_E_UNSUPPORTED;  // SYN-HRD-0001
+  } catch (...) {
+    return status_of_current_exception();
+  }
 }
 
 OVT_API void ovt_stream_close(ovt_Stream* stream) {
