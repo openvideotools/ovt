@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "api/buffer.hpp"
+#include "api/last_error.hpp"
 #include "api/stream_internal.hpp"
 #include "container/byte_service.h"
 #include "container/container.hpp"
@@ -59,18 +60,9 @@ namespace idx = ovt::index;
 namespace syn = ovt::syntax;
 using ovt::io::RandomAccessFile;
 
+// Inside a catch handler: the status of the exception in flight, recorded as the thread's last error (§12.3.3).
 ovt_status status_of_current_exception() noexcept {
-  try {
-    throw;
-  } catch (const ovt::io::IoError& e) {
-    return e.code;
-  } catch (const idx::UnsupportedCodec&) {
-    return OVT_E_UNSUPPORTED;
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  return ovt::api::record_current_exception("index");
 }
 
 // H.264 or H.265: the format sniffer looks at the first NAL unit only and often cannot tell (§8.6.1 step 8), so
