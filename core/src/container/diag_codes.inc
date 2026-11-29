@@ -245,6 +245,15 @@ X(CNT_HLS_0009, "CNT-HLS-0009", Warning, "playlist mixes master and media tags; 
 X(CNT_HLS_0010, "CNT-HLS-0010", Warning, "`#EXTINF` duration rounds above `#EXT-X-TARGETDURATION`",
   "RFC 8216 §4.3.3.1")
 
+// WI-1.232 (track ↔ stream matching, §8.1.4, §8.7.3).
+X(CNT_0901, "CNT-0901", Warning,
+  "libavformat stream and container track differ (`item`: codec type, extradata or frame count); never raised for `vpcC`",
+  "")
+X(CNT_0902, "CNT-0902", Info, "track matched to a libavformat stream by order within its media type", "")
+X(CNT_0903, "CNT-0903", Info, "libavformat stream with no container track", "")
+X(CNT_0904, "CNT-0904", Info,
+  "packets of a stream could not be mapped to container samples by position or DTS (`sample_index = -1`)", "")
+
 // WI-1.231 (unit splitter, §8.7.4). CNT-9001 is raised as a Warning for a zero-length NAL (§8.7.4 rule 1).
 X(CNT_9001, "CNT-9001", Error,
   "sample bytes do not split into units cleanly (NAL length exceeds sample, OBU size overrun)",
