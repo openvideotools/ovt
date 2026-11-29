@@ -1,8 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// FFmpeg scdet re-implementation (chapter 9 §9.8.2; WI-3.311), written from §9.8.2 and FFmpeg 7.1's vf_scdet.c
-// config_input()/get_scene_score()/activate(). See scene_cut.h.
+// FFmpeg scdet re-implementation (chapter 9 §9.8.2; WI-3.311) from §9.8.2 and vf_scdet.c. See scene_cut.h.
 
 #include "metrics/pool/scene_cut.h"
 
@@ -28,7 +27,6 @@ struct PlaneView {
   [[nodiscard]] std::span<const uint8_t> row(uint32_t y) const { return bytes.subspan(y * stride, row_bytes); }
 };
 
-// std::nullopt unless plane `p` has data, a non-zero size and a stride covering a row.
 std::optional<PlaneView> plane_view(const ovt_MetricPlanes& f, size_t p) {
   PlaneView v;
   const uint8_t* data = std::to_array(f.data).at(p);
@@ -44,7 +42,6 @@ std::optional<PlaneView> plane_view(const ovt_MetricPlanes& f, size_t p) {
   return v;
 }
 
-// The frame-level checks; plane_view() checks each plane.
 bool frame_ok(const ovt_MetricPlanes& f) noexcept {
   return f.struct_size >= sizeof(ovt_MetricPlanes) && (f.planes == 1 || f.planes == 3) &&
          f.sample_format == OVT_METRIC_SAMPLE_UINT && f.bit_depth >= 8 && f.bit_depth <= 16 &&
@@ -70,10 +67,8 @@ uint64_t row_sad(std::span<const uint8_t> a, std::span<const uint8_t> b, uint32_
   return sad;
 }
 
-// SPEC-ASSUMPTION(#850): the planes scdet sums. vf_scdet.c config_input() sets nb_planes = 1 for a planar
-// non-RGB format with >= 3 components (YUV: luma only) and av_pix_fmt_count_planes() otherwise (gray: 1, planar
-// RGB: all three). §9.8.2 and D31 say "all planes", which FFmpeg 6.1 and 7.1.1 do not do, and acceptance test 2
-// compares with FFmpeg. Three planes count as RGB when the colour description is set and says MatrixCoefficients 0.
+// SPEC-ASSUMPTION(#850): like vf_scdet.c config_input(), sum luma only for planar YUV and every plane for gray or
+// planar RGB. Three planes count as RGB when the colour description is set and says MatrixCoefficients 0.
 size_t sad_planes(const ovt_MetricPlanes& f) noexcept {
   const bool rgb = f.color.struct_size != 0 && f.color.matrix == 0;
   return f.planes == 3 && rgb ? 3 : 1;
