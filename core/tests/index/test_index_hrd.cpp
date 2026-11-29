@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// WI-4.112a: HRD buffer model and HrdTrace builder (chapter 7 §7.4.8; C API ovt_index_hrd_trace() of ovt/hrd.h).
-// Acceptance tests 1, 3, 4, 5, 6 and 7; test 2 (x265) is WI-4.112b. `ovt hrd` (chapter 12 §12.2.21) is WI-4.543, so
-// tests 1, 5 and 6 run through the C API. Spec questions: #858 (missing pic_timing), #859 (the mutator of test 4).
+// WI-4.112: HRD buffer model and HrdTrace builder (chapter 7 §7.4.8; C API ovt_index_hrd_trace() of ovt/hrd.h).
+// Acceptance tests 1–7; the `ovt hrd` wrapper (chapter 12 §12.2.21) is WI-4.543, so tests 1, 2, 5 and 6 run through
+// the C API with the options its flags map onto. Spec questions: #858 (missing pic_timing), #859 (test 4 mutator).
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
@@ -26,7 +26,11 @@
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/container.h"
+#include "ovt/cxx/bitreader.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
+#include "ovt/cxx/syntax/h265/nal_header.hpp"
+#include "ovt/cxx/syntax/h265/sps.hpp"
+#include "ovt/cxx/syntax/syntax_builder.hpp"
 #include "ovt/hrd.h"
 #include "ovt/index.h"
 #include "ovt/io.h"
@@ -392,9 +396,13 @@ TEST_CASE("hrd: muldiv64 is exact with 128-bit intermediates and rounds to neare
   CHECK(idx::muldiv64(300000, 90000, 2000000) == 13500);
   CHECK(idx::muldiv64(1, 90000, 60) == 1500);
   CHECK(idx::muldiv64(1001, 90000, 60000) == 1502);  // 1501.5 rounds up
+  CHECK(idx::muldiv64(1, 1, 3) == 0);
+  CHECK(idx::muldiv64(2, 1, 3) == 1);
   CHECK(idx::muldiv64(UINT64_C(0xFFFFFFFFFFFFFFFF), 90000, 90000) == UINT64_C(0xFFFFFFFFFFFFFFFF));
   CHECK(idx::muldiv64(UINT64_C(1) << 40, UINT64_C(1) << 40, UINT64_C(1) << 40) == (UINT64_C(1) << 40));
   CHECK(idx::muldiv64_ceil(1, 1, 3) == 1);
+  CHECK(idx::muldiv64_ceil(3, 1, 3) == 1);
+  CHECK(idx::muldiv64_ceil(0, 7, 3) == 0);
   CHECK(idx::muldiv64_ceil(40750, 30, 90000) == 14);  // 13.58 frames of 3000 ticks
 }
 
@@ -448,7 +456,70 @@ TEST_CASE("hrd: the 5-access-unit hand trace is reproduced tick for tick", "[ind
   CHECK(r.diagnostics.size() == r.underflow_count + r.overflow_count);
 }
 
-// ---- the model over hand-made inputs ---------------------------------------------------------------------------
+// ---- the model over hand-made inputs
+// ---------------------------------------------------------------------------------
+
+TEST_CASE("hrd: cpb_removal_delay unwraps modulo 2^length and the override replaces the initial delay",
+          "[index][hrd][fast]") {
+  idx::HrdParams params;
+  params.bit_rate = kBitRate;
+  params.cpb_size = kCpbSize;
+  params.cbr = true;
+  params.num_units_in_tick = 1;
+  params.time_scale = kTimeScale;
+  params.cpb_removal_delay_bits = 4;  // wraps at 16
+  idx::HrdModel model(/*initial_removal_delay_override=*/9000);
+  idx::HrdAuInput au;
+  au.params = params;
+  au.bits = 8000;
+  au.buffering_period = true;
+  au.initial_cpb_removal_delay = 45000;
+  au.pic_timing = true;
+  model.add(au);
+  au.buffering_period = false;
+  for (uint32_t d = 1; d <= 20; ++d) {
+    au.decode_index = d;
+    au.cpb_removal_delay = d % 16;
+    model.add(au);
+  }
+  const idx::HrdResult r = model.finish();
+  REQUIRE(r.points.size() == 21);
+  CHECK(r.points[0].removal_time_90k == 9000);  // the override, not 45000
+  for (uint32_t d = 1; d <= 20; ++d) {
+    INFO("access unit " << d);
+    CHECK(r.points[d].removal_time_90k == 9000 + d * kTc);  // 17 .. 20 unwrapped past the 4-bit wrap
+  }
+  CHECK(r.underflow_count == 0);
+  CHECK(r.overflow_count == 0);
+}
+
+TEST_CASE("hrd: low_delay_hrd_flag delays a big picture's removal by whole ticks instead of underflowing",
+          "[index][hrd][fast]") {
+  idx::HrdParams params;
+  params.bit_rate = kBitRate;
+  params.cpb_size = kCpbSize;
+  params.cbr = false;
+  params.low_delay = true;
+  params.num_units_in_tick = 1;
+  params.time_scale = kTimeScale;
+  idx::HrdModel model;
+  idx::HrdAuInput au;
+  au.params = params;
+  au.bits = 1000000;  // 45000 ticks of arrival at 2 Mbit/s
+  au.buffering_period = true;
+  au.initial_cpb_removal_delay = 20000;
+  au.initial_cpb_removal_delay_offset = 1000;
+  au.pic_timing = true;
+  model.add(au);
+  const idx::HrdResult r = model.finish();
+  REQUIRE(r.points.size() == 1);
+  CHECK(r.points[0].final_arrival_time_90k == 45000);
+  // t_r = t_r,n + tc * Ceil((t_af - t_r,n) / tc) = 20000 + 3000 * Ceil(25000 / 3000) = 20000 + 27000
+  CHECK(r.points[0].removal_time_90k == 47000);
+  CHECK_FALSE(r.points[0].underflow);
+  CHECK(r.underflow_count == 0);
+  CHECK(r.diagnostics.empty());
+}
 
 TEST_CASE("hrd: a pic_timing before the first buffering_period is DEC-HRD-0002 and the trace starts at the period",
           "[index][hrd][fast]") {
@@ -478,6 +549,36 @@ TEST_CASE("hrd: a pic_timing before the first buffering_period is DEC-HRD-0002 a
   REQUIRE(r.diagnostics.size() == 1);  // once for the gap, not per access unit
   CHECK(r.diagnostics[0].code == "DEC-HRD-0002");
   CHECK(r.diagnostics[0].severity == fb::Severity::Error);
+}
+
+TEST_CASE("hrd: H.265 AuCpbRemovalDelayVal is au_cpb_removal_delay_minus1 + 1 and sub-picture HRD is DEC-HRD-0003",
+          "[index][hrd][fast]") {
+  idx::HrdParams params;
+  params.bit_rate = kBitRate;
+  params.cpb_size = kCpbSize;
+  params.cbr = true;
+  params.num_units_in_tick = 1;
+  params.time_scale = kTimeScale;
+  params.sub_pic_hrd = true;
+  idx::HrdModel model;
+  idx::HrdAuInput au;
+  au.params = params;
+  au.bits = 8000;
+  au.buffering_period = true;
+  au.initial_cpb_removal_delay = 30000;
+  au.pic_timing = true;
+  au.cpb_removal_delay_is_minus1 = true;
+  model.add(au);
+  au.buffering_period = false;
+  au.decode_index = 1;
+  au.cpb_removal_delay = 0;  // AuCpbRemovalDelayVal 1
+  model.add(au);
+  const idx::HrdResult r = model.finish();
+  REQUIRE(r.points.size() == 2);
+  CHECK(r.points[1].removal_time_90k == 30000 + kTc);
+  REQUIRE(r.diagnostics.size() == 1);
+  CHECK(r.diagnostics[0].code == "DEC-HRD-0003");
+  CHECK(r.diagnostics[0].severity == fb::Severity::Info);
 }
 
 // ---- the C API over the synthetic H.264 stream -----------------------------------------------------------------
@@ -530,6 +631,76 @@ TEST_CASE("hrd: acceptance test 7 — the first access unit of a subsequent peri
   CHECK(trace_of(o.stream, nullptr) == trace);
 }
 
+TEST_CASE("hrd: type I counts VCL and filler units only and needs the VCL HRD", "[index][hrd][fast]") {
+  SECTION("NAL HRD only: --type vcl is SYN-HRD-0001 (OVT_E_UNSUPPORTED)") {
+    const Bytes stream = synthetic_h264(two_periods());
+    Opened o(stream, "nal_only.h264");
+    const ovt_HrdOptions vcl = options(0, false);
+    (void)trace_of(o.stream, &vcl, OVT_E_UNSUPPORTED);
+  }
+  SECTION("both HRDs: type I counts the slice NAL units without start codes") {
+    const Bytes stream = synthetic_h264(two_periods(), true, true);
+    Opened o(stream, "both.h264");
+    const ovt_HrdOptions vcl = options(0, false);
+    const Bytes trace = trace_of(o.stream, &vcl);
+    const fb::HrdTrace& t = hrd(trace);
+    CHECK_FALSE(t.nal_hrd());
+    CHECK(t.conformance_type() == 1);
+    REQUIRE(t.frame()->size() == 8);
+    for (uint32_t n = 0; n < 8; ++n) {
+      const fb::HrdPoint* p = t.frame()->Get(n);
+      CHECK(p->final_arrival_time_90k() - p->init_arrival_time_90k() ==
+            idx::muldiv64(uint64_t{200} * 8, 90000, kBitRate));
+    }
+  }
+}
+
+TEST_CASE("hrd: --initial-removal-delay replaces every buffering period's initial_cpb_removal_delay",
+          "[index][hrd][fast]") {
+  const Bytes stream = synthetic_h264(two_periods());
+  Opened o(stream, "override.h264");
+  const ovt_HrdOptions opts = options(0, true, 9000);
+  const Bytes trace = trace_of(o.stream, &opts);
+  const fb::HrdTrace& t = hrd(trace);
+  REQUIRE(t.frame()->size() == 8);
+  CHECK(t.frame()->Get(0)->removal_time_90k() == 9000);
+  CHECK(t.frame()->Get(5)->removal_time_90k() == 9000 + 10 * kTc);
+}
+
+// The size mutator of acceptance test 4: b(0) raised above CpbSize (SPEC-ASSUMPTION(#859): doubling the first
+// access unit of the x264 VBR encode leaves it far below CpbSize and its final arrival far before its removal, so
+// nothing is violated; the mutation that provokes a report is one past the CPB size).
+void raise_first_above_cpb(std::vector<uint64_t>& bits) {
+  bits.at(0) = std::max(bits.at(0) * 2, kCpbSizeOf + 8);
+}
+
+TEST_CASE("hrd: a first access unit raised above CpbSize in a VBR stream is reported for that access unit",
+          "[index][hrd][fast]") {
+  std::vector<SyntheticAu> aus = two_periods();
+  aus[0].slice_bytes = 100000;  // 0.8 Mbit: within CpbSize and arrived (36000 ticks) before its removal at 45000
+  const Bytes stream = synthetic_h264(aus, /*cbr=*/false);
+  Opened o(stream, "vbr.h264");
+  const fb::StreamIndex& index = o.root();
+  const idx::HrdOptions opts;
+  const Bytes plain = idx::build_hrd_trace(index, o.raf(), opts, true);
+  CHECK_FALSE(hrd(plain).cbr());
+  CHECK(hrd(plain).overflow_count() == 0);
+  CHECK(hrd(plain).underflow_count() == 0);
+  kCpbSizeOf = hrd(plain).cpb_size_bits();
+  const Bytes mutated = idx::build_hrd_trace(index, o.raf(), opts, true, raise_first_above_cpb);
+  const fb::HrdTrace& t = hrd(mutated);
+  const std::vector<std::string> c = codes(t);
+  REQUIRE_FALSE(c.empty());
+  CHECK((c[0] == "DEC-HRD-0010" || c[0] == "DEC-HRD-0011"));
+  // The first report names access unit 0, the mutated one (the CPB state carries over to the following access
+  // units, which are flagged as the model finds them).
+  CHECK(t.diagnostics()->Get(0)->message()->str().find("access unit 0") != std::string::npos);
+  // 2 Mbit + 8 bits take 90000 ticks to arrive at 2 Mbit/s, past the removal at 45000: an underflow.
+  CHECK(t.frame()->Get(0)->underflow());
+  CHECK(c[0] == "DEC-HRD-0011");
+  CHECK(t.overflow_count() + t.underflow_count() == c.size());
+}
+
 TEST_CASE("hrd: ovt_index_hrd_trace argument checks", "[index][hrd][fast]") {
   const Bytes stream = synthetic_h264(two_periods());
   Opened o(stream, "args.h264");
@@ -556,6 +727,25 @@ TEST_CASE("hrd: ovt_index_hrd_trace argument checks", "[index][hrd][fast]") {
 
 // ---- committed seeds: x264 CBR with filler, AV1, H.264 without HRD -------------------------------------------------
 
+TEST_CASE("hrd: the x264 CBR seed with filler data gives a clean type II trace", "[index][hrd][fast]") {
+  const Bytes stream = seed("seed_s_h264_cbr_hrd_filler.bin");
+  Opened o(stream, "cbr_filler.h264");
+  const ovt_HrdOptions opts = options();
+  const Bytes trace = trace_of(o.stream, &opts);
+  const fb::HrdTrace& t = hrd(trace);
+  REQUIRE(t.frame() != nullptr);
+  CHECK(t.frame()->size() == o.root().frames()->size());
+  CHECK(t.cbr());
+  CHECK(t.bit_rate_bps() == 99968);  // 100 kbit/s quantised to the bit_rate_scale step: (1561 + 1) << 6
+  CHECK(t.overflow_count() == 0);
+  CHECK(t.underflow_count() == 0);
+  for (uint32_t n = 1; n < t.frame()->size(); ++n) {
+    CHECK(t.frame()->Get(n)->init_arrival_time_90k() == t.frame()->Get(n - 1)->final_arrival_time_90k());
+    CHECK(t.frame()->Get(n)->removal_time_90k() > t.frame()->Get(n - 1)->removal_time_90k());
+  }
+  CHECK(trace_of(o.stream, &opts) == trace);
+}
+
 TEST_CASE(
     "hrd: AV1 is OVT_E_UNSUPPORTED (DEC-HRD-0001) and an H.264 stream without hrd_parameters is "
     "OVT_E_UNSUPPORTED (SYN-HRD-0001)",
@@ -572,7 +762,7 @@ TEST_CASE(
   }
 }
 
-// ---- acceptance tests 1, 4, 5 and 6 over the synthetic corpus -------------------------------------------------------
+// ---- acceptance tests 1, 2, 4, 5 and 6 over the synthetic corpus ---------------------------------------------------
 
 TEST_CASE("hrd: acceptance test 1 — x264 --nal-hrd cbr: no overflow, no underflow, back-to-back arrival",
           "[index][hrd][fast][needs-corpus]") {
@@ -592,10 +782,34 @@ TEST_CASE("hrd: acceptance test 1 — x264 --nal-hrd cbr: no overflow, no underf
   }
 }
 
-// The size mutator of acceptance test 4: b(0) raised above CpbSize. SPEC-ASSUMPTION(#859): doubling b(0) of the x264
-// VBR encode leaves it far below CpbSize and fully arrived before its removal, so nothing is violated.
-void raise_first_above_cpb(std::vector<uint64_t>& bits) {
-  bits.at(0) = std::max(bits.at(0) * 2, kCpbSizeOf + 8);
+TEST_CASE("hrd: acceptance test 2 — x265 --hrd CBR: no overflow, no underflow, 3 Mbit/s within the scale step",
+          "[index][hrd][fast][needs-corpus]") {
+  Opened o(ovt::test::corpus_or_skip("syn_h265_hrd_cbr"));
+  const ovt_HrdOptions opts = options();
+  const Bytes trace = trace_of(o.stream, &opts);
+  const fb::HrdTrace& t = hrd(trace);
+  REQUIRE(t.frame() != nullptr);
+  CHECK(t.frame()->size() == o.root().frames()->size());
+  CHECK(t.overflow_count() == 0);
+  CHECK(t.underflow_count() == 0);
+  // bit_rate_scale from the first SPS of the stream (hrd_parameters() of its VUI).
+  const fb::StreamIndex& index = o.root();
+  const auto sps_unit = std::ranges::find_if(*index.units(), [](const fb::Unit* u) { return u->type() == 33; });
+  REQUIRE(sps_unit != index.units()->end());
+  ovt_Buffer rbsp{nullptr, 0};
+  REQUIRE(ovt_stream_unit_bytes(o.stream, (*sps_unit)->index(), nullptr, &rbsp) == OVT_OK);
+  const Bytes sps_rbsp = take(rbsp);
+  ovt::BitReader br(sps_rbsp);
+  ovt::syntax::SyntaxBuilder sb(br);
+  sb.set_recording(false);
+  const auto nal = ovt::syntax::h265::parse_nal_header(br, sb);
+  const ovt::syntax::h265::Sps sps = ovt::syntax::h265::parse_sps(br, sb, nal.nuh_layer_id);
+  REQUIRE(sps.vui.has_value());
+  REQUIRE(sps.vui->hrd_parameters.has_value());
+  const uint64_t step = uint64_t{1} << (6U + sps.vui->hrd_parameters->bit_rate_scale);
+  const auto rate = static_cast<int64_t>(t.bit_rate_bps());
+  INFO("bit_rate_bps " << rate << " step " << step);
+  CHECK(std::abs(rate - 3000000) <= static_cast<int64_t>(step));
 }
 
 TEST_CASE(
