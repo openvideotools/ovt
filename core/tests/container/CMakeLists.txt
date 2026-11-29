@@ -17,6 +17,7 @@ add_executable(
   decoders_encryption_test.cpp
   decoders_movie_test.cpp
   decoders_sample_entries_test.cpp
+  decoders_sample_groups_test.cpp
   decoders_sample_tables_test.cpp
   diag_coverage_test.cpp
   edit_list_test.cpp

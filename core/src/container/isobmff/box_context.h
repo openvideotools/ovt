@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -70,6 +71,23 @@ struct SampleTableState {
   bool has_sdtp = false;
 };
 
+// What `sgpd` and `sbgp` tell each other (chapter 08 §8.3.4, WI-1.210): the facts finish_sample_groups() needs. Like
+// SampleTableState it is per child list (a fresh state in every `stbl` and `traf`).
+struct SampleGroupState {
+  struct Sgpd {
+    std::string grouping_type;
+    uint64_t entries = 0;
+  };
+  struct Sbgp {
+    std::string grouping_type;
+    uint64_t total_samples = 0;
+    uint32_t max_index = 0;  // highest group_description_index below 0x10001
+    uint32_t max_local = 0;  // highest traf-local index (index - 0x10000), traf only
+  };
+  std::vector<Sgpd> sgpd;
+  std::vector<Sbgp> sbgp;
+};
+
 struct BoxContext {
   std::vector<FourCC> ancestors;  // ["moov","trak","mdia"] innermost last
   FourCC handler_type{};          // hdlr.handler_type of the enclosing trak, or all zero
@@ -85,6 +103,7 @@ struct BoxContext {
   uint8_t per_sample_iv_size = 0xFF;   // 0xFF = unknown
   uint64_t moof_offset = 0;            // enclosing moof start (trun data_offset base)
   uint64_t file_size = 0;              // total size of the file being walked (0 = unknown)
+  SampleGroupState groups;             // filled by the sgpd / sbgp decoders for their later siblings
   SampleTableState stbl;               // filled by the stsd / stts / ... decoders for their later siblings
   PagedSpan* payload_pages = nullptr;  // the whole payload of a box a windowed decoder reads; null outside the walker
   // null until the walk creates it (a test context without one simply keeps no track state)

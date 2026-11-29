@@ -21,6 +21,7 @@
 #include "container/isobmff/decoders/sample_entries.h"
 #include "container/isobmff/field_builder.h"
 #include "container/isobmff/paged_span.h"
+#include "container/isobmff/sample_groups.h"
 #include "container/isobmff/sample_tables.h"
 
 namespace ovt::container::isobmff {
@@ -506,6 +507,7 @@ BoxNodes walk_children(WalkState& st, uint64_t parent_offset, uint64_t parent_pa
     pos = end;  // 2.14
   }
   finish_sample_tables(out, sib_ctx);
+  finish_sample_groups(out, sib_ctx);
   return out;
 }
 

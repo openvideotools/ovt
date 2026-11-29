@@ -123,6 +123,8 @@ X(CNT_1021, "CNT-1021", Error, "`av1C.configOBUs` contains an OBU other than seq
   "AV1-ISOBMFF §2.3.4")
 X(CNT_1022, "CNT-1022", Warning, "`vpcC.codecIntializationDataSize` ≠ 0 for VP8/VP9", "VP-ISOBMFF §2.3")
 
+X(CNT_1030, "CNT-1030", Info, "deprecated / legacy box present (`stsh`)", "14496-12 §8.6.3")
+
 // WI-1.209 (sample tables, §8.3.4 and §8.4.1; the box-level checks of the group D decoders).
 X(CNT_2001, "CNT-2001", Warning, "`stts.sample_delta == 0` for a non-last sample", "14496-12 §8.6.1.2")
 X(CNT_2002, "CNT-2002", Warning, "`ctts` v0 offset ≥ 2^31 treated as negative", "14496-12 §8.6.1.3")
@@ -143,7 +145,9 @@ X(CNT_2014, "CNT-2014", Warning, "`stsc`/`stco` describe more samples than `stsz
 X(CNT_2015, "CNT-2015", Error, "samples without a chunk", "14496-12 §8.7.4")
 X(CNT_2018, "CNT-2018", Info, "`sdtp` says I-picture but not in `stss` (open GOP)", "14496-12 §8.6.4")
 X(CNT_2019, "CNT-2019", Warning, "`stss` present but lists every sample (should be omitted)", "14496-12 §8.6.2")
+X(CNT_2020, "CNT-2020", Error, "`sgpd` v0 with unknown grouping type (entry length unknown)", "14496-12 §8.9.3")
 X(CNT_2021, "CNT-2021", Error, "`sbgp` index without matching `sgpd` entry", "14496-12 §8.9.2")
+X(CNT_2022, "CNT-2022", Warning, "`sbgp` sample total ≠ sample count", "14496-12 §8.9.2")
 X(CNT_2030, "CNT-2030", Error, "64-bit overflow while summing durations/offsets", "")
 X(CNT_2031, "CNT-2031", Error, "sample count > 50 000 000, table truncated", "")
 

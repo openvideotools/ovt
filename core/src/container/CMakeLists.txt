@@ -22,6 +22,7 @@ target_sources(
           isobmff/decoders/movie.cpp
           isobmff/decoders/pssh_systems.cpp
           isobmff/decoders/sample_entries.cpp
+          isobmff/decoders/sample_groups.cpp
           isobmff/decoders/sample_tables.cpp
           isobmff/edit_list.cpp
           isobmff/field_builder.cpp

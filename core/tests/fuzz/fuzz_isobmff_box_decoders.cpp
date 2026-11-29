@@ -127,6 +127,15 @@ constexpr auto kCases = std::to_array<Case>({
     {"tenc", "schi", true},
     {"senc", "traf", true},
     {"pssh", "moov", true},
+    // WI-1.210 group D part 2: sample groups, subsamples and auxiliary information.
+    {"sgpd", "stbl", true},
+    {"sbgp", "stbl", true},
+    {"subs", "stbl", true},
+    {"saiz", "stbl", true},
+    {"saio", "traf", true},
+    {"padb", "stbl", true},
+    {"stdp", "stbl", true},
+    {"stsh", "stbl", true},
 });
 
 void require(bool ok) {
