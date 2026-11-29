@@ -68,7 +68,12 @@ OVT_API const ovt_AnalysisCaps* ovt_analysis_caps(const ovt_Analysis* analysis);
 OVT_API ovt_status ovt_analysis_frame(ovt_Analysis* analysis, int decode_index, uint32_t plane_stage_mask, ovt_Job* job,
                                       ovt_Buffer* out);
 
-/** Range callback of ovt_analysis_range(): a non-zero return stops the range with OVT_E_CANCELLED. */
+/**
+ * Per-frame callback of ovt_analysis_range(): @p frame_analysis is a FrameAnalysis FlatBuffer owned by the
+ * library and valid only during the call (copy it to keep it). Called in decode order on the calling thread.
+ * Return 0 to continue; any other value stops the range with OVT_E_CANCELLED. MUST NOT throw into the library
+ * (§12.3.1 rule 8) and MUST NOT call back into OVT on the same handle.
+ */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */
 typedef int (*ovt_analysis_frame_fn)(const ovt_Buffer* frame_analysis, void* user);
 /**
