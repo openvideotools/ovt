@@ -140,6 +140,10 @@ target_include_directories(ovt_core_objects PUBLIC "$<BUILD_INTERFACE:${CMAKE_CU
                                                    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>")
 # size_t/off_t are 64-bit everywhere (chapter 7 WI-1.100 notes).
 target_compile_definitions(ovt_core_objects PUBLIC "$<$<PLATFORM_ID:Linux>:_FILE_OFFSET_BITS=64>")
+# The fuzz build lowers the container sample-count bound (core/src/container/isobmff/sample_table.h, WI-1.238).
+if(OVT_ENABLE_FUZZ)
+  target_compile_definitions(ovt_core_objects PUBLIC OVT_ENABLE_FUZZ=1)
+endif()
 find_package(Threads REQUIRED)
 target_link_libraries(ovt_core_objects PUBLIC Threads::Threads PRIVATE ovt::flags)
 # The module headers use fmt (ovt/cxx/log.hpp, WI-1.512), so module code and the tests that link the objects

@@ -48,6 +48,7 @@ ovt_add_fuzz_target(container_sniff fuzz_container_sniff.cpp)
 ovt_add_fuzz_target(isobmff_box_decoders fuzz_isobmff_box_decoders.cpp) # WI-1.205: ISOBMFF hand box decoders
 ovt_add_fuzz_target(isobmff_tree fuzz_isobmff_tree.cpp) # WI-1.204: ISOBMFF open + tree + expand of every box
 ovt_add_fuzz_target(isobmff_fragments fuzz_isobmff_fragments.cpp) # WI-1.219: FragmentTimeline builder
+ovt_add_fuzz_target(isobmff_sample_table fuzz_isobmff_sample_table.cpp) # WI-1.238: moov SampleTable expansion + slices
 ovt_add_fuzz_target(isobmff_hdr_summary fuzz_isobmff_hdr_summary.cpp) # WI-1.223: HdrMetadata summary and probe
 ovt_add_fuzz_target(ivf fuzz_ivf.cpp)
 ovt_add_fuzz_target(m3u8 fuzz_m3u8.cpp) # WI-4.209: the HLS M3U8 parser
@@ -101,6 +102,36 @@ ovt_add_fuzz_target(h264_slice fuzz_h264_slice.cpp)
 ovt_add_fuzz_target(h264_sei fuzz_h264_sei.cpp)
 # WI-1.111: the H.264 index chain (ActiveSets with the PPS re-parse, frame boundary, POC) over Annex B bytes.
 ovt_add_fuzz_target(h264_index fuzz_h264_index.cpp)
+
+# WI-1.238: one target per hand box decoder row (fuzz_box_cases.inc), written by tools/gen_fuzz_targets.py into gen/.
+# Seeds: corpus/box_<name>/ (tools/extract_box_payloads.py). SPEC-ASSUMPTION(#880): the per-box executables
+# are opt-in (OVT_FUZZ_PER_BOX, default OFF). With ~80 rows they add ~160 sanitizer executables of ~170 MB each, which
+# would multiply the fuzz-smoke build, its binary cache and its 60 s per target; fuzz_isobmff_box_decoders already
+# runs every row from the same seeds (selector byte) in the default lane and on every platform's regress replay.
+option(OVT_FUZZ_PER_BOX "Build the generated one-executable-per-box fuzz targets (core/tests/fuzz/gen)" OFF)
+if(OVT_FUZZ_PER_BOX)
+  file(GLOB _gen_box_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/gen/fuzz_box_*.cpp")
+  foreach(_src IN LISTS _gen_box_sources)
+    get_filename_component(_stem "${_src}" NAME_WE)
+    string(REGEX REPLACE "^fuzz_" "" _name "${_stem}")
+    ovt_add_fuzz_target(${_name} "${_src}")
+    foreach(_target ovt_fuzz_${_name}_regress ovt_fuzz_${_name})
+      if(TARGET ${_target})
+        target_include_directories(${_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+      endif()
+    endforeach()
+  endforeach()
+  unset(_gen_box_sources)
+endif()
+# Generated files and seeds stay in step with the decoder registrations and the committed multiplexed seeds.
+find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME fuzz_box_gen_check COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/gen_fuzz_targets.py"
+                                           --check)
+  add_test(NAME fuzz_box_seeds_check COMMAND "${Python3_EXECUTABLE}" -I
+                                             "${PROJECT_SOURCE_DIR}/tools/extract_box_payloads.py" --check)
+  set_tests_properties(fuzz_box_gen_check fuzz_box_seeds_check PROPERTIES LABELS "fast;fuzz-regress")
+endif()
 
 # WI-2.583: push() of ovt-plugin-ffmpeg (chapter 14 §14.7.1). The source lives with the plugin; the target loads the built
 # plugin module from its output directory, so it follows the plugin's own option.
