@@ -290,6 +290,7 @@ dependencies {
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
+    androidTestImplementation(libs.leakcanary.android.instrumentation)
     // The AAR of the Qt build. Qt writes it next to the ovt_studio target, in app/android-build-ovt_studio/ of the
     // build tree, not at the top where the plugin's own dependency looks (SPEC-ASSUMPTION(#355)). A
     // fileTree is resolved when the classpath is, after preBuild -> QtBuildTask has produced the file.

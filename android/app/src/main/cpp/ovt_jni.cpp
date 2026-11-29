@@ -5,8 +5,8 @@
 // org.openvideotools.studio.OvtNative from JNI_OnLoad; they are internal to the app, live in no public header and
 // call only the C API of chapter 12. Every body is noexcept: errors are returned, never thrown into the JVM.
 // WI-0.050 provides ovt_jni_version; WI-0.051 adds open_fd/close (plus ovt_jni_info_json and ovt_jni_file_size,
-// additive helpers of the debug overlay and of the 64-bit size check); WI-0.052 (surface, headroom, display) and
-// WI-0.053 (plugin paths) add the rest of the block.
+// additive helpers of the debug overlay and of the 64-bit size check); WI-0.052 (surface, headroom, display), WI-A.400
+// (resize, visibility, surface stats) and WI-0.053 (plugin paths) add the rest of the block.
 
 #include <android/log.h>
 #include <android/native_window_jni.h>
@@ -29,6 +29,8 @@ namespace {
 
 constexpr const char* kLogTag = "OVT";
 constexpr const char* kNativeClass = "org/openvideotools/studio/OvtNative";
+// Debug builds only (android/app/src/debug): the test hooks of the instrumentation tests (#849).
+constexpr const char* kTestClass = "org/openvideotools/studio/OvtNativeTest";
 
 // One opened file: the descriptor-backed ovt_File and the container sniffed on it (the container must be closed
 // first, ovt_file_close() documents the order). The jlong handed to Kotlin is a pointer to this.
@@ -192,9 +194,11 @@ static jstring ovt_jni_info_json(JNIEnv* env, jclass /*clazz*/, jlong session) n
   }
 }
 
-// WI-0.052: HdrSurfaceView's Surface → ANativeWindow → dataspace, EGL surface and PQ test pattern (hdr_surface.cpp),
-// which logs `OVT_HDR dataspace=<name>` whenever it sets the dataspace. `session` is unused until WI-0.051 brings
-// sessions: phase 0 has one picture surface per process.
+// WI-0.052, WI-A.400: HdrSurfaceView's SurfaceHolder callbacks (Kotlin OvtNative.nativeSurfaceCreated/Changed/
+// Destroyed and nativeSetVisible; SPEC-ASSUMPTION(#849): the WI-A.400 names are the Kotlin side of
+// ovt_jni_surface_attach/_detach and of the new ovt_jni_surface_resize and ovt_jni_set_visible). The Surface becomes
+// an ANativeWindow with dataspace, EGL surface and PQ test pattern (hdr_surface.cpp), which logs
+// `OVT_HDR dataspace=<name>` whenever it sets the dataspace. `session` is unused: one picture surface per process.
 static jboolean ovt_jni_surface_attach(JNIEnv* env, jclass /*clazz*/, jlong /*session*/, jobject surface) noexcept {
   if (surface == nullptr) {
     return JNI_FALSE;
@@ -203,8 +207,39 @@ static jboolean ovt_jni_surface_attach(JNIEnv* env, jclass /*clazz*/, jlong /*se
   return ovt::android_shell::hdr_surface_attach(window) ? JNI_TRUE : JNI_FALSE;
 }
 
+static jboolean ovt_jni_surface_resize(JNIEnv* /*env*/, jclass /*clazz*/, jlong /*session*/, jint width,
+                                       jint height) noexcept {
+  return ovt::android_shell::hdr_surface_resize(width, height) ? JNI_TRUE : JNI_FALSE;
+}
+
 static void ovt_jni_surface_detach(JNIEnv* /*env*/, jclass /*clazz*/, jlong /*session*/) noexcept {
   ovt::android_shell::hdr_surface_detach();
+}
+
+static void ovt_jni_set_visible(JNIEnv* /*env*/, jclass /*clazz*/, jlong /*session*/, jboolean visible) noexcept {
+  ovt::android_shell::hdr_set_visible(visible == JNI_TRUE);
+}
+
+// Test hook of HdrSurfaceGeometryTest (WI-A.400 AT2; registered on OvtNativeTest in debug builds only): the window
+// bookkeeping of hdr_surface.cpp as [held, acquired, released, inits, failures, resizes, width, height, visible,
+// ready], or null when out of memory.
+static jlongArray ovt_jni_surface_stats(JNIEnv* env, jclass /*clazz*/) noexcept {
+  const ovt::android_shell::SurfaceLifecycle::Stats s = ovt::android_shell::hdr_surface_stats();
+  const std::array<jlong, 10> values{s.held,
+                                     static_cast<jlong>(s.acquired),
+                                     static_cast<jlong>(s.released),
+                                     static_cast<jlong>(s.inits),
+                                     static_cast<jlong>(s.failures),
+                                     static_cast<jlong>(s.resizes),
+                                     s.width,
+                                     s.height,
+                                     s.visible ? 1 : 0,
+                                     s.ready ? 1 : 0};
+  jlongArray out = env->NewLongArray(static_cast<jsize>(values.size()));
+  if (out != nullptr) {
+    env->SetLongArrayRegion(out, 0, static_cast<jsize>(values.size()), values.data());
+  }
+  return out;
 }
 
 static void ovt_jni_set_headroom(JNIEnv* /*env*/, jclass /*clazz*/, jlong /*session*/, jfloat hdr_sdr_ratio) noexcept {
@@ -240,14 +275,16 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
     return JNI_ERR;
   }
   // Kotlin name, JNI signature, function (§13.4.4 JNI block).
-  const std::array<JNINativeMethod, 9> methods{{
+  const std::array<JNINativeMethod, 11> methods{{
       {"version", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_version)},
       {"openFd", "(IJLjava/lang/String;)J", reinterpret_cast<void*>(&ovt_jni_open_fd)},
       {"close", "(J)V", reinterpret_cast<void*>(&ovt_jni_close)},
       {"fileSize", "(J)J", reinterpret_cast<void*>(&ovt_jni_file_size)},
       {"infoJson", "(J)Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_info_json)},
-      {"surfaceAttach", "(JLandroid/view/Surface;)Z", reinterpret_cast<void*>(&ovt_jni_surface_attach)},
-      {"surfaceDetach", "(J)V", reinterpret_cast<void*>(&ovt_jni_surface_detach)},
+      {"nativeSurfaceCreated", "(JLandroid/view/Surface;)Z", reinterpret_cast<void*>(&ovt_jni_surface_attach)},
+      {"nativeSurfaceChanged", "(JII)Z", reinterpret_cast<void*>(&ovt_jni_surface_resize)},
+      {"nativeSurfaceDestroyed", "(J)V", reinterpret_cast<void*>(&ovt_jni_surface_detach)},
+      {"nativeSetVisible", "(JZ)V", reinterpret_cast<void*>(&ovt_jni_set_visible)},
       {"setHeadroom", "(JF)V", reinterpret_cast<void*>(&ovt_jni_set_headroom)},
       {"setDisplayCaps", "(J[IFFFFI)V", reinterpret_cast<void*>(&ovt_jni_set_display_caps)},
   }};
@@ -256,6 +293,23 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
   if (registered != JNI_OK) {
     __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni: RegisterNatives failed (%d)", registered);
     return JNI_ERR;
+  }
+  // The test hooks exist only where the debug source set put OvtNativeTest into the APK.
+  jclass test_class = env->FindClass(kTestClass);
+  if (test_class == nullptr) {
+    env->ExceptionClear();  // a release build: no test hooks
+  } else {
+    const std::array<JNINativeMethod, 1> test_methods{{
+        {"surfaceStats", "()[J", reinterpret_cast<void*>(&ovt_jni_surface_stats)},
+    }};
+    const jint test_registered =
+        env->RegisterNatives(test_class, test_methods.data(), static_cast<jint>(test_methods.size()));
+    env->DeleteLocalRef(test_class);
+    if (test_registered != JNI_OK) {
+      __android_log_print(ANDROID_LOG_ERROR, kLogTag, "ovt_jni: RegisterNatives(%s) failed (%d)", kTestClass,
+                          test_registered);
+      return JNI_ERR;
+    }
   }
   __android_log_print(ANDROID_LOG_INFO, kLogTag, "ovt_jni loaded, core %s", ovt_version_string());
   return JNI_VERSION_1_6;
