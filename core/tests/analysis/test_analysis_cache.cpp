@@ -71,7 +71,7 @@ std::vector<uint8_t> frame_of(uint32_t decode_index, bool with_plane = false, co
 
 // A 64 x 32 8-bit Y plane (the geometry of FrameSpec::with_recon_y_ref) with stride padding.
 struct TestPlane {
-  explicit TestPlane(uint32_t decode_index) : bytes(static_cast<size_t>(64) * 32 + 32 * 16) {
+  explicit TestPlane(uint32_t decode_index) : bytes(static_cast<size_t>(64) * 32 + static_cast<size_t>(32) * 16) {
     for (uint32_t y = 0; y < 32; ++y) {
       for (uint32_t x = 0; x < 64; ++x) {
         bytes[static_cast<size_t>(y) * 80 + x] = static_cast<uint8_t>(x + 3 * y + decode_index);
