@@ -201,7 +201,7 @@
 - Acceptance: Given `corpus/syn_h264_epb_dense` opened in `ovt-studio`, when the user clicks `pic_order_cnt_lsb` in the first slice header, then the Hex panel scrolls to and highlights exactly the bytes containing that element's bits, and pressing `Ctrl+B` switches to binary with the same bits highlighted (`ui-test:HexHighlightEpb`).
 
 **FR-SYN-015** (Phase 1) — The syntax panel MUST support filtering nodes by element-name substring and by value (`name == value`, `name > value`), MUST search across all units of the stream, and MUST return results within 500 ms for a `StreamIndex` with 100 000 units on the M1 reference.
-- Acceptance: Given `corpus/syn_h264_1h_1080p` opened in `ovt-studio`, when the user types `slice_qp_delta > 10` in the Syntax filter box, then the result list appears in ≤ 500 ms and contains exactly the units listed by `ovt syntax --filter "slice_qp_delta > 10" --json`.
+- Acceptance: Given `corpus/syn_h264_1h_1080p` opened in `ovt-studio`, when the user searches `slice_qp_delta > 10` across all units (Unit list *Search all units*, chapter 11 §11.3.6; the Syntax panel's own filter box covers the shown unit, #848), then the result list appears in ≤ 500 ms and contains exactly the units listed by `ovt syntax --filter "slice_qp_delta > 10" --json`.
 
 **FR-SYN-016** (Phase 1) — The header-only parse of all non-VCL units plus slice/frame headers for a 1-hour 1080p H.264 stream (≈ 86 400 frames) MUST complete in ≤ 2 s on the M1 reference (chapter 0 §0.7.4).
 - Acceptance: Given `corpus/syn_h264_1h_1080p`, when `ovt index --time` runs, then `index_ms ≤ 2000` (`test:PerfIndexH264`, 20 % tolerance against baseline).
@@ -1135,7 +1135,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | SYN | FR-SYN-012 | 1 | must | WI-1.110, WI-1.114 |
 | SYN | FR-SYN-013 | 1 | must | WI-1.102, WI-1.106, WI-0.086 |
 | SYN | FR-SYN-014 | 1 | must | WI-1.130, WI-1.458 |
-| SYN | FR-SYN-015 | 1 | must | WI-1.457 |
+| SYN | FR-SYN-015 | 1 | must | WI-1.457, WI-1.459 |
 | SYN | FR-SYN-016 | 1 | must | WI-0.560, WI-1.125 |
 | SYN | FR-SYN-017 | 2 | should | WI-1.457 |
 | SYN | FR-SYN-018 | 1 | must | WI-1.508 |
