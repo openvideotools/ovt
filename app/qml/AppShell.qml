@@ -139,7 +139,8 @@ Item {
             actions: actions
             panelComponents: ({"picture": pictureComponent, "diagnostics": diagnosticsComponent,
                                "bookmarks": bookmarksComponent, "hdr": hdrComponent,
-                               "display_caps": displayCapsComponent, "hex": hexComponent})
+                               "display_caps": displayCapsComponent, "hex": hexComponent,
+                               "syntax": syntaxComponent})
         }
     }
 
@@ -185,5 +186,12 @@ Item {
         HexPanel {
             shellActions: actions
         }
+    }
+
+    // The Syntax panel (§11.3.4, WI-1.457): the selected unit's header syntax; a click highlights the bits in Hex.
+    Component {
+        id: syntaxComponent
+
+        SyntaxPanel {}
     }
 }

@@ -5,7 +5,7 @@
 //
 // SyntaxTree flattens a SyntaxNode tree once (parent rows before child rows; each row keeps the node pointer, its
 // parent row, its child rows and its path) without copying any value: the cells are read from the FlatBuffer when
-// shown. The same flat list feeds the panel filter (WI-1.457b, off-thread) and the Hex panel's byte → field lookup
+// shown. The same flat list feeds the filter (SyntaxFilterProxy, off-thread) and the Hex panel's byte → field lookup
 // (HexModel:: setFieldProvider, #704). Columns: Name · Value · Descriptor · Bits (off:len) · Derived / enum · Spec. A
 // click calls Selection.setField with the row's path and bit span; Hex then highlights the bits.
 //

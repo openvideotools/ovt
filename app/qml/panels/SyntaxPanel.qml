@@ -1,0 +1,297 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Syntax panel (chapter 11 §11.3.4, WI-1.457): the header syntax of the selected unit as a tree with spec names,
+// values (Dec|Hex), descriptors, bit spans, derived values and spec references. The filter box filters off-thread
+// (SyntaxFilterProxy, 150 ms debounce; matches are expanded); Expand all / Collapse all / Expand to level N; a click
+// sets Selection.setField so that Hex highlights the bits; right-click copies the value, the row or the subtree as
+// JSON. Keys: ←/→ collapse/expand, `*` expands the subtree, Ctrl+F focuses the filter. Labels are SyntaxNode.name,
+// untranslated (FR-GUI-102). The TreeView is virtualised (FR-GUI-013). All of it is computed in the models.
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import OvtStudio
+
+Item {
+    id: panel
+
+    // The StreamIndexModel of the open file (null: empty panel).
+    property var streamIndex: null
+    property string panelId: "syntax"
+    readonly property alias syntaxTree: syntaxTree
+    readonly property alias filter: filter
+    readonly property alias tree: tree
+
+    objectName: "syntaxPanel"
+    implicitHeight: 300
+    Accessible.name: "Syntax"
+
+    readonly property var columnWidths: [260, 110, 64, 96, 200, 120]
+    readonly property var severityIcon: ["", "⚠", "✖", "✖"]
+
+    SyntaxTreeModel {
+        id: syntaxTree
+
+        objectName: "syntaxTree"
+        streamIndex: panel.streamIndex
+        selection: Selection
+    }
+
+    SyntaxFilterProxy {
+        id: filter
+
+        tree: syntaxTree
+        // Matches are expanded automatically (§11.3.4).
+        onFilterApplied: if (filterText.length > 0) tree.expandRecursively()
+    }
+
+    function sourceAt(row) {
+        return filter.sourceIndex(tree.modelIndex(Qt.point(0, row)))
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: OvtStyle.spacing
+
+        RowLayout {
+            Layout.fillWidth: true
+            spacing: OvtStyle.spacing
+
+            Label {
+                objectName: "syntaxUnit"
+                text: syntaxTree.unitIndex < 0 ? qsTr("Unit: none") : qsTr("Unit: %1").arg(syntaxTree.unitLabel)
+            }
+            SpinBox {
+                objectName: "syntaxUnitSpin"
+                from: 0
+                to: Math.max(0, syntaxTree.unitCount - 1)
+                enabled: syntaxTree.unitCount > 0
+                value: Math.max(0, syntaxTree.unitIndex)
+                editable: true
+                onValueModified: Selection.selectUnit(value, panel.panelId)
+                Accessible.name: "Unit"
+            }
+            TextField {
+                id: filterField
+
+                objectName: "syntaxFilter"
+                Layout.fillWidth: true
+                placeholderText: qsTr("Filter: name, value or name == value")
+                onTextChanged: filter.filterText = text
+                Accessible.name: "Syntax filter"
+            }
+            Button {
+                text: qsTr("Expand all")
+                onClicked: tree.expandRecursively()
+            }
+            Button {
+                text: qsTr("Collapse all")
+                onClicked: tree.collapseRecursively()
+            }
+            SpinBox {
+                id: levelSpin
+
+                objectName: "syntaxLevel"
+                from: 1
+                to: 16
+                value: 2
+                Accessible.name: "Expand to level"
+            }
+            Button {
+                text: qsTr("Expand to level")
+                onClicked: {
+                    tree.collapseRecursively()
+                    tree.expandRecursively(-1, levelSpin.value)
+                }
+            }
+            Button {
+                objectName: "syntaxHex"
+                text: syntaxTree.hexValues ? "Hex" : "Dec"
+                checkable: true
+                checked: syntaxTree.hexValues
+                onToggled: syntaxTree.hexValues = checked
+                Accessible.name: "Show values in hexadecimal"
+            }
+            Button {
+                text: qsTr("Copy JSON")
+                enabled: syntaxTree.nodeCount > 0
+                onClicked: panel.copy(syntaxTree.subtreeJson(syntaxTree.indexOfRow(0)))
+            }
+        }
+
+        HorizontalHeaderView {
+            Layout.fillWidth: true
+            syncView: tree
+            clip: true
+            model: ["Name", "Value", "Descr", "Bits (off:len)", "Derived / enum", "Spec"]
+        }
+
+        Label {
+            visible: syntaxTree.nodeCount === 0
+            text: syntaxTree.unitIndex < 0 ? qsTr("Select a unit to see its syntax") : qsTr("This unit records no syntax")
+            color: OvtStyle.textMuted
+            Layout.alignment: Qt.AlignHCenter
+        }
+
+        TreeView {
+            id: tree
+
+            objectName: "syntaxTreeView"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            reuseItems: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: filter
+            focus: true
+            columnWidthProvider: column => panel.columnWidths[column]
+            rowHeightProvider: () => OvtStyle.minHitTarget
+            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.horizontal: ScrollBar {}
+
+            property int activeRow: -1
+
+            delegate: Rectangle {
+                id: cell
+
+                required property TreeView treeView
+                required property bool expanded
+                required property bool hasChildren
+                required property int depth
+                required property int row
+                required property int column
+                required property string display
+                required property string toolTip
+                required property string path
+                required property int severity
+                required property string diagnosticText
+
+                readonly property bool selected: path === Selection.fieldPath && path.length > 0
+                implicitWidth: 80
+                implicitHeight: OvtStyle.minHitTarget
+                // Diagnostics tint the row (§11.4.5).
+                color: selected ? OvtStyle.highlight
+                       : severity >= 2 ? Qt.rgba(0.85, 0.2, 0.2, 0.15)
+                       : severity === 1 ? Qt.rgba(0.95, 0.7, 0.1, 0.15) : "transparent"
+
+                Row {
+                    anchors.fill: parent
+                    anchors.leftMargin: cell.column === 0 ? 4 + cell.depth * 14 : 4
+                    spacing: 2
+
+                    Label {
+                        width: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: cell.column === 0
+                        text: cell.hasChildren ? (cell.expanded ? "▾" : "▸") : ""
+                        color: OvtStyle.textMuted
+                        TapHandler {
+                            onTapped: cell.treeView.toggleExpanded(cell.row)
+                        }
+                    }
+                    Label {
+                        objectName: "syntaxDiagnosticIcon"
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: cell.column === 0 && cell.severity >= 1
+                        text: panel.severityIcon[Math.max(0, cell.severity)]
+                        color: cell.severity >= 2 ? OvtStyle.error : "#c58a00"
+                        HoverHandler {
+                            id: iconHover
+                        }
+                        ToolTip.visible: iconHover.hovered
+                        ToolTip.text: cell.diagnosticText
+                    }
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 32
+                        elide: Text.ElideRight
+                        text: cell.display
+                        color: cell.selected ? OvtStyle.highlightedText : OvtStyle.text
+                    }
+                }
+                HoverHandler {
+                    id: hover
+                }
+                // FR-SYN-017: spec_ref, descriptor and the glossary sentence; nothing else.
+                readonly property bool tipVisible: hover.hovered && toolTip.length > 0 && !iconHover.hovered
+                ToolTip.visible: tipVisible
+                ToolTip.delay: 500
+                ToolTip.text: cell.toolTip
+                TapHandler {
+                    onTapped: {
+                        tree.activeRow = cell.row
+                        tree.forceActiveFocus()
+                        syntaxTree.select(panel.sourceAt(cell.row), panel.panelId)
+                    }
+                    onDoubleTapped: cell.treeView.toggleExpanded(cell.row)
+                }
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: rowMenu.openFor(cell.row)
+                }
+            }
+
+            Keys.onPressed: event => {
+                if (activeRow < 0)
+                    return
+                if (event.key === Qt.Key_Left) {
+                    collapse(activeRow)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_Right) {
+                    expand(activeRow)
+                    event.accepted = true
+                } else if (event.text === "*") {
+                    expandRecursively(activeRow)
+                    event.accepted = true
+                }
+            }
+        }
+    }
+
+    Menu {
+        id: rowMenu
+
+        property int row: -1
+
+        function openFor(r) {
+            row = r
+            popup()
+        }
+
+        MenuItem {
+            text: qsTr("Copy value")
+            onTriggered: panel.copy(syntaxTree.valueText(panel.sourceAt(rowMenu.row)))
+        }
+        MenuItem {
+            text: qsTr("Copy row")
+            onTriggered: panel.copy(syntaxTree.rowText(panel.sourceAt(rowMenu.row)))
+        }
+        MenuItem {
+            text: qsTr("Copy subtree JSON")
+            onTriggered: panel.copy(syntaxTree.subtreeJson(panel.sourceAt(rowMenu.row)))
+        }
+        MenuItem {
+            text: qsTr("Show in Hex")
+            onTriggered: syntaxTree.select(panel.sourceAt(rowMenu.row), panel.panelId)
+        }
+    }
+
+    function copy(text) {
+        copyBuffer.text = text
+        copyBuffer.selectAll()
+        copyBuffer.copy()
+    }
+
+    TextEdit {
+        id: copyBuffer
+
+        visible: false
+    }
+
+    Shortcut {
+        sequence: StandardKey.Find
+        enabled: panel.activeFocus || tree.activeFocus || filterField.activeFocus
+        onActivated: filterField.forceActiveFocus()
+    }
+}

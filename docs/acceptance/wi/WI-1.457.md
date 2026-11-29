@@ -1,6 +1,6 @@
 # WI-1.457 acceptance record
 
-Parts: a (#857) and b (to follow). Spec version: 1.0-rc54.
+Parts: a (#857, merged) and b. Spec version: 1.0-rc54.
 
 Every acceptance line is an automated test (see the PR bodies). The AT1 case on `syn_h264_epb_dense` is tagged
 `needs-corpus` and skips in CI, because the stream is a generated corpus file (recipe 22) that the fast-tag

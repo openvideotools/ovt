@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Tests of the Syntax panel's models (WI-1.457a; chapter 11 §11.3.4): SyntaxTreeModel over a SyntaxNode FlatBuffer
-// and the glossary sentence of the tooltip. The filter (acceptance test 2) is WI-1.457b.
+// Tests of the Syntax panel's models (WI-1.457a/b; chapter 11 §11.3.4): SyntaxTreeModel over a SyntaxNode FlatBuffer,
+// SyntaxFilterProxy and the glossary sentence of the tooltip.
 //
 // Acceptance test 1 names the SPS of `syn_h264_epb_dense`. That corpus file is not in the fast-tag corpora the GUI
 // lane fetches, so the [needs-corpus] case runs it where the corpus exists (corpus_or_skip: skips, or fails with
@@ -12,7 +12,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QElapsedTimer>
 #include <QFile>
+#include <QSignalSpy>
 #include <QStringList>
 #include <QTemporaryDir>
 
@@ -26,6 +28,7 @@
 
 #include "models/hex_model.h"
 #include "models/selection_model.h"
+#include "models/syntax_filter_proxy.h"
 #include "models/syntax_glossary.h"
 #include "models/syntax_tree_model.h"
 #include "ovt/container.h"
@@ -37,6 +40,7 @@
 
 namespace {
 
+using ovt::app::SyntaxFilterProxy;
 using ovt::app::SyntaxGlossary;
 using ovt::app::SyntaxTree;
 using ovt::app::SyntaxTreeModel;
@@ -305,6 +309,71 @@ TEST_CASE("SyntaxTreeModel: columns, hex values, paths and Selection.setField", 
   const std::vector<ovt::app::HexField> fields = model.fieldsOfUnit(4);
   REQUIRE(fields.size() == 4);
   CHECK(fields[2].path == "seq_parameter_set_rbsp/offset_for_ref_frame[2]");
+}
+
+TEST_CASE("SyntaxFilterProxy: matches, ancestors and comparisons", "[fast][gui][syntax]") {
+  fb::SyntaxNodeT root;
+  root.name = "seq_parameter_set_rbsp";
+  auto vui = node("vui_parameters", 0, "", 100, 40);
+  vui->kind = fb::SyntaxValueKind::None;
+  vui->children.push_back(node("log2_max_mv_length_horizontal", 15, "ue(v)", 120, 9));
+  root.children.push_back(node("log2_max_frame_num_minus4", 0, "ue(v)", 40, 1));
+  root.children.push_back(node("pic_order_cnt_type", 2, "ue(v)", 41, 3));
+  root.children.push_back(std::move(vui));
+  const auto tree = SyntaxTree::from_bytes(pack(root));
+  REQUIRE(tree);
+  // Rows are numbered parent before child: root 0, its three children 1..3, the VUI child 4.
+  CHECK(ovt::app::syntax_filter_keep(*tree, QStringLiteral("LOG2")) == std::vector<std::uint8_t>{1, 2, 0, 1, 2});
+  CHECK(ovt::app::syntax_filter_keep(*tree, QStringLiteral("pic_order_cnt_type > 1")) ==
+        std::vector<std::uint8_t>{1, 0, 2, 0, 0});
+  CHECK(ovt::app::syntax_filter_keep(*tree, QStringLiteral("pic_order_cnt_type == 0x3")) ==
+        std::vector<std::uint8_t>(5, 0));
+  CHECK(ovt::app::syntax_filter_keep(*tree, QStringLiteral("   ")).empty());
+}
+
+TEST_CASE("SyntaxFilterProxy: AT2 a 50k-node tree filters within 200 ms", "[fast][gui][syntax]") {
+  // An AV1-sized frame header: 50 000 nodes in groups of 100 under the root, one in 50 named *log2*.
+  fb::SyntaxNodeT root;
+  root.name = "frame_header_obu";
+  for (int g = 0; g < 500; ++g) {
+    auto group = node("loop_filter_params", 0, "", 0, 0);
+    group->kind = fb::SyntaxValueKind::None;
+    group->array_index = g;
+    for (int k = 0; k < 99; ++k) {
+      auto leaf = node(k % 50 == 0 ? "log2_tile_cols" : "loop_filter_ref_deltas", static_cast<std::uint64_t>(k),
+                       "su(1+6)", static_cast<std::uint64_t>(g) * 700U + static_cast<std::uint64_t>(k) * 7U, 7);
+      leaf->array_index = k;
+      group->children.push_back(std::move(leaf));
+    }
+    root.children.push_back(std::move(group));
+  }
+  SyntaxTreeModel model;
+  model.setTree(SyntaxTree::from_bytes(pack(root)));
+  REQUIRE(model.node_count() == 50001);
+  SyntaxFilterProxy proxy;
+  proxy.set_tree(&model);
+  proxy.set_debounce_ms(0);
+  QSignalSpy applied(&proxy, &SyntaxFilterProxy::filterApplied);
+
+  QElapsedTimer clock;
+  clock.start();
+  proxy.set_filter_text(QStringLiteral("log2"));
+  REQUIRE(ovt::app::testing::spin_until([&] { return !applied.isEmpty() && !proxy.busy(); },
+                                        std::chrono::milliseconds(5000)));
+  const qint64 elapsed = clock.elapsed();
+  INFO("filter took " << elapsed << " ms");
+  CHECK(elapsed < 200);
+  CHECK(proxy.match_count() == 1000);
+  const QModelIndex top = proxy.index(0, 0);
+  REQUIRE(proxy.rowCount(top) == 500);
+  const QModelIndex group = proxy.index(0, 0, top);
+  REQUIRE(proxy.rowCount(group) == 2);
+  CHECK(proxy.data(proxy.index(1, 0, group)).toString() == "log2_tile_cols[50]");
+  CHECK(model.data(proxy.sourceIndex(proxy.index(0, 0, group))).toString() == "log2_tile_cols[0]");
+
+  proxy.set_filter_text(QString());
+  REQUIRE(ovt::app::testing::spin_until([&] { return !proxy.busy(); }, std::chrono::milliseconds(5000)));
+  CHECK(proxy.rowCount(proxy.index(0, 0, proxy.index(0, 0))) == 99);
 }
 
 TEST_CASE("SyntaxGlossary: entries, aliases, prefix rule and the first sentence", "[fast][gui][syntax]") {
