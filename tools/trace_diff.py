@@ -26,9 +26,10 @@ Every trace format is turned into the ``syntax-elements`` family of chapter 14 ย
 * ``--golden G`` (``normalise --format ovt`` and ``ovt``): align OVT's elements to the committed golden under the
   ยง14.4.1 rules and print them under the golden's spelling, so that ``ovt_golden_run``'s exact comparison with ``G``
   reports every difference. Names are compared as base names (subscripts removed, #603) after ``cbs_name_map.json``
-  ``rename``; elements named in ``trace_headers_ignore.txt`` and the byte arrays of ``trace_names.json``
-  (``--`` lines, which carry no per-byte bit string; ``ovt syntax --format json`` and the WI-1.572 driver compare
-  them) are not compared and are echoed from the golden; a CBS element split in two reads (``..._35bits``) is
+  ``rename``; elements named in ``trace_headers_ignore.txt`` are not compared. A byte array of ``trace_names.json``
+  (a ``--`` line; the golden holds one element per byte) is compared as one collapsed element on name, first bit and
+  total length, its length being the distance to the next line's offset; the bytes themselves stay with the WI-1.572
+  driver and are echoed from the golden; a CBS element split in two reads (``..._35bits``) is
   matched against OVT's single element. A golden element OVT does not print gets the value ``"<missing in ovt trace>"``;
   an OVT element the golden lacks is appended under its own name.
 * ``diff``: ``A`` and ``B`` are normalised JSON (``.json`` or ``.json.gz``) or, with ``--format-a/-b``, raw traces.
@@ -73,6 +74,9 @@ SLICE_TYPES = {"h264": {1, 2, 3, 4, 5}, "h265": {*range(0, 10), *range(16, 22)}}
 
 SUBSCRIPT_RE = re.compile(r"\[\d+\]")
 OVT_UNIT_RE = re.compile(r"^\[ovt\] Unit (\d+)\s+type (\d+)\b")
+OVT_BYTES_RE = re.compile(r"^\[ovt\]\s+(\d+)\s+(\S+)\s+--\s+=\s+\S+")
+OVT_OFFSET_RE = re.compile(r"^\[ovt\]\s+(\d+)\s")
+BYTES_VALUE = "<bytes>"
 OVT_ELEMENT_RE = re.compile(r"^\[ovt\]\s+(\d+)\s+(\S+)\s+([01]+)\s+=\s+(-?\d+)(?:\s.*)?$")
 JM_UNIT_RE = re.compile(r"^Annex B NALU\b.*\bnal_unit_type (\d+)")
 JM_ELEMENT_RE = re.compile(r"^@(\d+)\s+(\S.*?)\s+([01]+)\s+\(\s*(-?\d+)\)\s*$")
@@ -113,20 +117,38 @@ def load_names(file_name: str) -> dict[str, Any]:
 
 class OvtUnit(NamedTuple):
     nal_type: int
-    elements: list[tuple[int, str, str, int]]  # (offset, name, bits, value) in print order
+    elements: list[tuple[int, str, str, int | None]]  # (offset, name, bits, value) in print order
 
 
 def parse_ovt(text: str) -> list[OvtUnit]:
-    """Split ``ovt syntax --trace`` output into units with their element lines."""
+    """Split ``ovt syntax --trace`` output into units with their element lines.
+
+    A byte array (``name -- = <hex>`` or ``-- = --``) has no bit string; its length is the distance to the offset of
+    the next line of the unit, and it is kept with ``bits`` of that many ``x`` and the value ``None``.
+    """
     units: list[OvtUnit] = []
+    open_bytes: int | None = None  # index in units[-1].elements of a byte array waiting for its end offset
     for raw in text.splitlines():
         u = OVT_UNIT_RE.match(raw)
         if u:
             units.append(OvtUnit(int(u.group(2)), []))
+            open_bytes = None
+            continue
+        if open_bytes is not None and units:
+            nxt = OVT_OFFSET_RE.match(raw)
+            if nxt:
+                pos, name, _bits, _value = units[-1].elements[open_bytes]
+                if int(nxt.group(1)) > pos:
+                    units[-1].elements[open_bytes] = (pos, name, "x" * (int(nxt.group(1)) - pos), None)
+                open_bytes = None
+        b = OVT_BYTES_RE.match(raw)
+        if b and units:
+            units[-1].elements.append((int(b.group(1)), b.group(2), "", None))
+            open_bytes = len(units[-1].elements) - 1
             continue
         e = OVT_ELEMENT_RE.match(raw)
         if not e:
-            continue  # structure headers, derived (->), byte (--) and diagnostic (!!) lines
+            continue  # structure headers, derived (->) and diagnostic (!!) lines
         if not units:
             raise canon.NormalizeError(f"syntax element {e.group(2)!r} before the first Unit line")
         units[-1].elements.append((int(e.group(1)), e.group(2), e.group(3), int(e.group(4))))
@@ -186,7 +208,11 @@ def av1_payload_start(unit: OvtUnit) -> int:
 def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
     names = load_names("trace_names.json")["ovt"].get(codec, {})
     ignore = canon.load_list("trace_headers_ignore.txt")
-    units = parse_ovt(text)
+    arrays = set(load_names("trace_names.json")["byte_arrays"].get(codec, []))
+    units = [
+        OvtUnit(u.nal_type, [x for x in u.elements if x[3] is not None or (base_name(x[1]) in arrays and x[2])])
+        for u in parse_ovt(text)
+    ]
     if pictures:
         units = cut_pictures(codec, units, pictures)
     out: list[Element] = []
@@ -199,7 +225,7 @@ def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
                 names.get(base_name(n), base_name(n)) + n[len(base_name(n)) :],
                 pos - shift,
                 len(bits),
-                value,
+                BYTES_VALUE if value is None else value,
             )
             for pos, n, bits, value in unit.elements
             if base_name(n) not in ignore
@@ -224,12 +250,29 @@ def canonical_name(name: str, rename: dict[str, str]) -> str:
     return rename.get(base, base)
 
 
+def collapse_byte_arrays(golden: list[Element], arrays: set[str]) -> list[list[Element]]:
+    """Golden elements in groups: a run of contiguous elements of one byte-array name is one group, others stand alone."""
+    groups: list[list[Element]] = []
+    for g in golden:
+        last = groups[-1] if groups else None
+        if (
+            last
+            and base_name(g.name) in arrays
+            and last[-1].unit == g.unit
+            and base_name(last[-1].name) == base_name(g.name)
+            and last[-1].bit_offset + last[-1].bit_length == g.bit_offset
+        ):
+            last.append(g)
+        else:
+            groups.append([g])
+    return groups
+
+
 def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -> list[Element]:
     """OVT's elements in the golden's spelling (see the module docstring, ``--golden``)."""
     cbs = canon.load_map("cbs_name_map")["rename"].get(codec, {})
-    skip = canon.load_list("trace_headers_ignore.txt") | set(
-        load_names("trace_names.json")["byte_arrays"].get(codec, [])
-    )
+    skip = canon.load_list("trace_headers_ignore.txt")
+    arrays = set(load_names("trace_names.json")["byte_arrays"].get(codec, []))
 
     def key(e: Element) -> str:
         return canonical_name(e.name, cbs)
@@ -240,9 +283,18 @@ def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -
             by_unit.setdefault(e.unit, []).append(e)
     used: set[tuple[int, int, str]] = set()
     out: list[Element] = []
-    for g in golden:
+    for group in collapse_byte_arrays(golden, arrays):
+        g = group[0]
         if base_name(g.name) in skip or key(g) in skip:
-            out.append(g)
+            out.extend(group)
+            continue
+        if base_name(g.name) in arrays:  # one collapsed element: name, first bit and total length (values: WI-1.572)
+            total = sum(x.bit_length for x in group)
+            hit = next((o for o in by_unit.get(g.unit, []) if key(o) == key(g) and o.bit_offset == g.bit_offset), None)
+            if hit is not None:
+                used.add((hit.unit, hit.bit_offset, hit.name))
+            ok = hit is not None and hit.bit_length == total
+            out.extend(group if ok else [Element(g.unit, g.name, g.bit_offset, g.bit_length, MISSING), *group[1:]])
             continue
         want = key(g)
         hit = next(
@@ -259,22 +311,12 @@ def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -
             out.append(Element(g.unit, g.name, g.bit_offset, g.bit_length, MISSING))
             continue
         used.add((hit.unit, hit.bit_offset, hit.name))
-        if (hit.bit_offset, hit.bit_length) == (
-            g.bit_offset,
-            g.bit_length,
-        ) or not isinstance(hit.value, int):
+        if (hit.bit_offset, hit.bit_length) == (g.bit_offset, g.bit_length) or not isinstance(hit.value, int):
             out.append(Element(g.unit, g.name, hit.bit_offset, hit.bit_length, hit.value))
         else:  # one OVT read of a CBS read that was split in two (more than 32 bits)
             shift = hit.bit_offset + hit.bit_length - (g.bit_offset + g.bit_length)
-            out.append(
-                Element(
-                    g.unit,
-                    g.name,
-                    g.bit_offset,
-                    g.bit_length,
-                    (hit.value >> shift) & ((1 << g.bit_length) - 1),
-                )
-            )
+            value = (hit.value >> shift) & ((1 << g.bit_length) - 1)
+            out.append(Element(g.unit, g.name, g.bit_offset, g.bit_length, value))
     for unit, elements in by_unit.items():
         out.extend(o for o in elements if (unit, o.bit_offset, o.name) not in used)
     return sort_elements(out)

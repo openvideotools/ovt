@@ -1,5 +1,5 @@
 {
- "_comment": "Names of the syntax-trace normaliser tools/trace_diff.py (chapter 7 WI-1.126). ovt: per codec, an OVT trace name (subscripts removed) -> the spec name the goldens use, for names where ovt syntax --trace differs from the spec; CBS names are mapped by tests/oracles/normalize/cbs_name_map.json. byte_arrays: elements ovt syntax --trace prints as '--' (no bit string, §12.2.3.1), which the trace-level test cannot compare; the WI-1.572 driver compares them from the RBSP. Every spec name here must exist in the spec (tools/tests/test_trace_diff.py).",
+ "_comment": "Names of the syntax-trace normaliser tools/trace_diff.py (chapter 7 WI-1.126). ovt: per codec, an OVT trace name (subscripts removed) -> the spec name the goldens use, for names where ovt syntax --trace differs from the spec; CBS names are mapped by tests/oracles/normalize/cbs_name_map.json. byte_arrays: elements ovt syntax --trace prints as '--' (no bit string, §12.2.3.1); the trace-level test compares each as one collapsed element on name, first bit and total length, and the WI-1.572 driver compares the bytes from the RBSP (#908). Every spec name here must exist in the spec (tools/tests/test_trace_diff.py).",
  "byte_arrays": {
   "h264": [
    "payload_byte",

@@ -262,12 +262,33 @@ def test_subscripts_and_cbs_renames_match_by_base_name() -> None:
     assert trace_diff.project_onto_golden(ovt, golden, "h264") == golden
 
 
-def test_byte_arrays_are_echoed_from_the_golden() -> None:
+def test_byte_array_is_one_collapsed_element_compared_on_offset_and_length() -> None:
     golden = [
-        e(0, "uuid_iso_iec_11578[3]", 64, 8, 9),
-        e(0, "user_data_payload_byte", 200, 8, 1),
+        e(0, "uuid_iso_iec_11578[0]", 64, 8, 9),
+        e(0, "uuid_iso_iec_11578[1]", 72, 8, 7),
+        e(0, "x_flag", 80, 1, 1),
     ]
-    assert trace_diff.project_onto_golden([], golden, "h264") == golden
+    same = [e(0, "uuid_iso_iec_11578[0]", 64, 16, trace_diff.BYTES_VALUE), e(0, "x_flag", 80, 1, 1)]
+    assert trace_diff.project_onto_golden(same, golden, "h264") == golden
+    short = [e(0, "uuid_iso_iec_11578[0]", 64, 8, trace_diff.BYTES_VALUE), e(0, "x_flag", 80, 1, 1)]
+    out = trace_diff.project_onto_golden(short, golden, "h264")
+    assert out[0].value == trace_diff.MISSING
+    assert trace_diff.project_onto_golden([golden[2]], golden, "h264")[0].value == trace_diff.MISSING
+
+
+def test_ovt_byte_array_length_is_the_distance_to_the_next_line() -> None:
+    text = "\n".join(
+        [
+            "[ovt] Unit 0  type 6 (sei_rbsp)  offset 0x0  length 1  temporal_id 0",
+            "[ovt]     40  uuid_iso_iec_11578[0]                                           -- = dc45 (x264)",
+            "[ovt]    168  -> DC45",
+            "[ovt]    168  user_data_payload_byte[0]                                       -- = --",
+            "[ovt]    200  rbsp_stop_one_bit                                                1 = 1",
+            "[ovt]    201  slice_data                                                      -- = --",
+        ]
+    )
+    got = [(x.name, x.bit_offset, x.bit_length) for x in trace_diff.normalise_ovt(text, "h264")]
+    assert got == [("uuid_iso_iec_11578[0]", 40, 128), ("user_data_payload_byte[0]", 168, 32)]
 
 
 def test_a_wrong_position_is_reported_with_both_positions(tmp_path: Path) -> None:
