@@ -263,7 +263,7 @@ AvcMbInfo mb_info(const AVH264MacroblockParams& p, uint32_t addr, uint16_t slice
   m.mb_type_raw = raw_mb_type(m.mb_type, slice_type, m.skip);
   m.mb_skip_flag = m.skip ? 1 : 0;
   // 0/1 as libavcodec reports it for every macroblock of an interlaced frame; apply_frame_structure() and
-  // extract_field() (WI-4.110) reduce it to MBAFF frames (255 elsewhere, SPEC-ASSUMPTION(#902)).
+  // extract_field() (WI-4.110) reduce it to MBAFF frames (255 elsewhere).
   m.mb_field_decoding_flag = interlaced ? p.mb_field_decoding_flag : kNone;
   // Not signalled for I_16x16, I_PCM and skipped macroblocks (inferred 0).
   const bool t8_present = cls != kI16x16 && cls != kIPcm && !m.skip;

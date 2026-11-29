@@ -721,7 +721,7 @@ json avc_view(const Mb& m) {
 // block. WI-4.110: the rect of a field macroblock of an MBAFF pair is the 16x32 pair rect (both macroblocks of the pair
 // carry it) while its cells stay with its own table row (chapter 06 §6.2.4); a field picture is a picture of its own,
 // in field coordinates, so this holds for each field.
-// SPEC-ASSUMPTION(#901): the grid of a field macroblock pair is assigned by frame row (top half to the top-field
+// The grid of a field macroblock pair is assigned by frame row (top half to the top-field
 // macroblock), as chapter 06 §6.2.4 says, not interleaved as the notes of WI-4.110 say.
 // Whether cell (bx, by) of macroblock `m` (Block `b`, index `i`) is as the macroblock says.
 bool grid_cell_ok(const ovt::fb::CellGrid& g, const Mb& m, const ovt::fb::Block& b, size_t i, int bx, int by) {

@@ -420,7 +420,7 @@ ovt_status H264Analysis::receive_all() {
 // the pair. False, nothing queued, when the layout cannot be split (then the caller keeps the frame whole).
 bool H264Analysis::emit_fields(const PictureInfo& pic, const SideData& side, const BlockParams& blocks, Pending& p) {
   const int first_parity = pic.structure == PicStructure::BottomField ? 1 : 0;
-  // SPEC-ASSUMPTION(#902): the second field is the access unit pushed right after the first, when it pairs with it.
+  // The second field is the access unit pushed right after the first, when it pairs with it.
   const int32_t second = structure_.second_field_of(p.info.decode_index);
   std::array<Pending, 2> out;
   const size_t count = second >= 0 ? 2 : 1;

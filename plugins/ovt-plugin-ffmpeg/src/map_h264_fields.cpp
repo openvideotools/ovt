@@ -89,7 +89,7 @@ void apply_frame_structure(PicStructure s, SideData* side, BlockParams* blocks) 
     return;
   }
   // MBAFF: a pair is two table rows 2k and 2k + 1 of one column.
-  // SPEC-ASSUMPTION(#901): the cells stay with the macroblock of their table row (chapter 06 §6.2.4 item 2), not
+  // The cells stay with the macroblock of their table row (chapter 06 §6.2.4 item 2), not
   // interleaved, and the vector rects are not stretched x2 (V-015 would fail); only Block.rect becomes the pair rect.
   for (size_t i = 0; i < blocks->mbs.size(); ++i) {
     const size_t row = i / columns;
@@ -186,13 +186,13 @@ bool extract_field(const SideData& side, const BlockParams& blocks, int parity, 
   BlockParams b;
   if (blocks.valid) {
     b.valid = true;
-    // SPEC-ASSUMPTION(#902): both fields of a pair share the slot table of the frame; usage_cells is counted per field.
+    // Both fields of a pair share the slot table of the frame; usage_cells is counted per field.
     b.ref_slots = blocks.ref_slots;
     b.mbs.reserve(field_mbs);
     for (size_t fi = 0; fi < field_mbs; ++fi) {
       AvcMbInfo m = blocks.mbs[frame_mb(fi)];
       m.mb_addr = static_cast<uint32_t>(fi);
-      m.mb_field_decoding_flag = kNone;  // SPEC-ASSUMPTION(#902): 255 outside MBAFF, field pictures included
+      m.mb_field_decoding_flag = kNone;  // 255 outside MBAFF, field pictures included
       m.slice_index = static_cast<uint16_t>(m.slice_index / 2);
       b.mbs.push_back(std::move(m));
     }
