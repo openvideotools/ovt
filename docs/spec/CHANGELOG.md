@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc58 — 2026-11-29
+
+MINOR-level: one additive FlatBuffers table in `ovt_model.fbs` (`DiagnosticList`, identifier `"OVTD"`; no field renumbering, generated code only grows) and the accepted answers of `spec-question` issues #893 and #894 (WI-1.232b). No plugin ABI or CLI grammar change; the public C function `ovt_container_demux_check` was declared in rc57 and is implemented by WI-1.232b under the Fable reviewer's approval.
+
+- 06 §6.1.1, §6.3 — `table DiagnosticList { diagnostics:[Diagnostic]; }` appended to the CLI/API report tables, a secondary root table with identifier `"OVTD"`, the out-buffer of `ovt_container_demux_check`, `ovt_container_validate`, `ovt_validate_*` and `ovt_BdResult.diagnostics` (not size-prefixed across the C ABI). The same line as PR #691 (#674); whichever merges second drops its duplicate — WI-1.232b, WI-0.086, WI-1.509 (#674)
+- 08 `### WI-1.232b` steps and acceptance test 1 — `ovt_container_demux_check` runs `match_tracks`, hands every matched track its `SampleMap` and reads every packet of the matched streams once, so the `CNT-0904` rows of the signature are produced; acceptance test 1 compares against `match_tracks` followed by that pass — WI-1.232b (#893)
+- 08 `### WI-1.232b` acceptance test 3 — the raw file is opened with `--raw-format` (§12.1.5; `--raw` is the `dump` output flag); the core half (`OVT_E_UNSUPPORTED` from `ovt_container_demux_check`) is tested at the C API and the CLI half (`CLI-0012` naming the format) once `--raw-format` reaches `ovt probe` — WI-1.232b (#894)
+
 ## 1.0.0-rc57 — 2026-11-29
 
 PATCH-level: spec-amendment pass 37 (seven accepted `spec-question` answers, raised by WI-1.212, WI-1.210, WI-4.111b and WI-1.238, Reviewer C's rulings on PR #867, and one coordinator ruling: a follow-up work item). Adds one public C function to the chapter 12 §12.3.7 / backbone §0.6.1 listing (`ovt_container_demux_check`, reviewed by the Fable reviewer under the 2026-11-09 ruling); no FlatBuffers schema, plugin ABI or CLI grammar change.
