@@ -189,11 +189,11 @@ runs:
         # is verified against its VERSIONS.md SHA-256 (tools/third_party_offline.py). Best effort: if this still
         # fails, configure downloads (and retries) by itself and gives the authoritative error. The cache is saved
         # only when every archive was fetched, so a partial set never becomes the entry for this key.
+        # Not the prebuilt ONNX Runtime archives: CI configures with OVT_ONNXRUNTIME_PREBUILT=OFF, so configure never
+        # reads them, and their v1.20.1 release URLs answer HTTP 404 (seen 2026-11-29), which left this pre-fetch
+        # incomplete and the cache below never saved, so every run downloaded every archive again.
         deps="ffmpeg libaom dav1d libde265 libvmaf libplacebo"
-        case "$RUNNER_OS" in
-          Linux) deps="$deps onnx_runtime" ;;
-          macOS) deps="$deps moltenvk onnx_runtime_osx_arm64" ;;
-        esac
+        if [ "$RUNNER_OS" = macOS ]; then deps="$deps moltenvk"; fi
         # shellcheck disable=SC2086
         if python -I tools/third_party_offline.py --out build/third_party/downloads --only $deps; then
           echo "complete=true" >> "$GITHUB_OUTPUT"
@@ -311,12 +311,27 @@ runs:
         path: build/corpora
         key: ${{ steps.corpora-cache.outputs.cache-primary-key }}
 
+    - name: ffmpeg container image cache (Linux)
+      id: ffmpeg-image-cache
+      # The image that tools/ci/ffmpeg-container-image.sh built and saved on main, so other runs need neither Docker
+      # Hub nor an Ubuntu mirror (archive.ubuntu.com and security.ubuntu.com were down for hours on 2026-11-29) and all
+      # run the same ffmpeg build. Only refs/heads/main saves (the step after the next), and every branch can read it.
+      # Exact key only: editing the Dockerfile, its apt script or the image script builds and pins a new image.
+      if: inputs.ffmpeg-container == 'true' && runner.os == 'Linux'
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/ovt-ffmpeg-image
+        key: ffmpeg-image-${{ runner.os }}-${{ hashFiles('tools/ci/ffmpeg-container/**', 'tools/ci/ffmpeg-container-image.sh') }}
+
     - name: ffmpeg 6.1 in a container (tools_pytest)
+      id: ffmpeg-container
       if: inputs.ffmpeg-container == 'true' && runner.os == 'Linux'
       shell: bash
       run: |
         # After the corpora fetch on purpose: the corpus post steps keep using the archive's ffmpeg.
-        docker build -t ovt-ffmpeg-container tools/ci/ffmpeg-container
+        # Loads the cached image, or builds it with retries and an Ubuntu mirror fallback.
+        tools/ci/ffmpeg-container-image.sh "${RUNNER_TEMP}/ovt-ffmpeg-image"
+        if [ -f "${RUNNER_TEMP}/ovt-ffmpeg-image/complete" ]; then echo "image=complete" >> "$GITHUB_OUTPUT"; fi
         wrapper="${RUNNER_TEMP}/ffmpeg-container/ffmpeg"
         mkdir -p "$(dirname "$wrapper")"
         cat > "$wrapper" <<EOF
@@ -330,3 +345,13 @@ runs:
         "$wrapper" -hide_banner -version | head -1
         "$wrapper" -hide_banner -encoders | grep libx265
         echo "$(dirname "$wrapper")" >> "$GITHUB_PATH"
+
+    - name: Save the ffmpeg container image cache (main only)
+      if: >-
+        inputs.ffmpeg-container == 'true' && runner.os == 'Linux' && github.ref == 'refs/heads/main' &&
+        steps.ffmpeg-image-cache.outputs.cache-hit != 'true' && steps.ffmpeg-container.outputs.image == 'complete'
+      continue-on-error: true # build-linux-x64 and asan-ubsan of one main run race for the key; one save is enough
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/ovt-ffmpeg-image
+        key: ${{ steps.ffmpeg-image-cache.outputs.cache-primary-key }}
