@@ -2,7 +2,7 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
-## 1.0.0-rc58 — 2026-11-29
+## 1.0.0-rc59 — 2026-11-29
 
 MINOR-level: one additive FlatBuffers table in `ovt_model.fbs` (`DiagnosticList`, identifier `"OVTD"`; no field renumbering, generated code only grows) and the accepted answers of `spec-question` issues #893 and #894 (WI-1.232b). No plugin ABI or CLI grammar change; the public C function `ovt_container_demux_check` was declared in rc57 and is implemented by WI-1.232b under the Fable reviewer's approval.
 
