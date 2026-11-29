@@ -380,7 +380,7 @@ TEST_CASE("syntax list mode: CSV columns, text table and the units alias", "[cli
   CHECK(syntax_json(s, {}).at("result").at("units")[0].count("header") == 0);
 }
 
-TEST_CASE("syntax --fields and the CSV tree", "[cli][syntax][fast]") {
+TEST_CASE("syntax --fields", "[cli][syntax][fast]") {
   const Stream s(kHevc, "h265");
   const json node = syntax_json(s, {"--unit", "2", "--fields", "name,children"}).at("result");
   CHECK(node.size() == 2);
@@ -391,6 +391,10 @@ TEST_CASE("syntax --fields and the CSV tree", "[cli][syntax][fast]") {
     }
   }
   CHECK(keys == std::set<std::string>{"name", "children"});
+}
+
+TEST_CASE("syntax CSV tree with the unit container row", "[cli][syntax][fast]") {
+  const Stream s(kHevc, "h265");
   const Result csv = syntax(s, {"--unit", "2", "-f", "csv"});
   REQUIRE(csv.code == 0);
   const auto ls = lines(csv.out);
