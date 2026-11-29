@@ -82,4 +82,20 @@ cd android && ./gradlew :app:connectedFossDebugAndroidTest \
 adb logcat -d -s OVT OVT_HDR | grep -E "hdr_surface|dataspace="
 ```
 
-Result: owed.
+### Mac Mini run 1 (2026-11-29, PR head ec45322)
+
+The run used the API 36 arm64 phone AVD with `-gpu host`, overridden to 2560x1600 at density 320 (1280 dp,
+three-pane), because an x86_64 image does not run accelerated on Apple silicon.
+
+- `recreationReleasesThePreviousWindowAndInitialisesTheNewOne`: PASS (53 s).
+- `rotationKeepsExactlyOneWindowAndAReadySurface`: FAIL, no configuration change. An app that targets API 36 on a
+  large screen (sw ≥ 600 dp) has `requestedOrientation` ignored. Fixed: the test rotates the display through
+  `UiAutomation.setRotation`.
+- `surfaceFollowsThePanelOnEveryFrameDuringASplitterDrag`: FAIL, the injected touch drag did not move the splitter
+  (one picture area, 1459x968). Fixed: the test now tries both possible handle centres, first with a mouse drag
+  (as on ChromeOS) and then with a finger, and logs each attempt under tag `OVT`.
+- The test APK's own process (not the app process the tests run in) crashed twice in LeakCanary's
+  `LeakCanaryFileProvider` with `NoClassDefFoundError: kotlin/jvm/internal/Intrinsics`. AGP leaves kotlin-stdlib
+  out of the test APK because the app APK already has it. The test results do not depend on that process.
+
+Result: run 2 owed.

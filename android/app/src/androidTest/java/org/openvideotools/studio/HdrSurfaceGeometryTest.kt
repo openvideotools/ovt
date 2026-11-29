@@ -3,10 +3,10 @@
 
 package org.openvideotools.studio
 
-import android.content.pm.ActivityInfo
-import android.content.res.Configuration
+import android.app.UiAutomation
 import android.graphics.Rect
 import android.os.SystemClock
+import android.util.Log
 import android.view.Choreographer
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -54,8 +54,7 @@ class HdrSurfaceGeometryTest {
             val recorder = FrameRecorder(activity, frames)
             onMain { Choreographer.getInstance().postFrameCallback(recorder) }
             try {
-                drag(activity, start)
-                SystemClock.sleep(SETTLE_MS)
+                dragSplitter(activity, start)
             } finally {
                 onMain { recorder.stop() }
             }
@@ -89,15 +88,14 @@ class HdrSurfaceGeometryTest {
             waitForVisibleSibling(activity)
             waitUntil("the native surface is ready") { stats().ready }
             val before = stats()
-            val portrait = onMain { activity.resources.configuration.orientation } == Configuration.ORIENTATION_PORTRAIT
-            val target = if (portrait) Configuration.ORIENTATION_LANDSCAPE else Configuration.ORIENTATION_PORTRAIT
+            val orientation = onMain { activity.resources.configuration.orientation }
+            val rotation = onMain { activity.hdrSurfaceView.display.rotation }
             try {
-                onMain {
-                    activity.requestedOrientation =
-                        if (portrait) ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-                }
+                // A quarter turn of the display itself: an app targeting API 36 on a large screen (sw >= 600 dp) has
+                // its requestedOrientation ignored, so the display is rotated through UiAutomation instead.
+                assertTrue("rotate the display", instrumentation.uiAutomation.setRotation((rotation + 1) % 4))
                 waitUntil("the configuration change completed") {
-                    onMain { activity.resources.configuration.orientation } == target
+                    onMain { activity.resources.configuration.orientation } != orientation
                 }
                 waitUntil("the surface was resized or recreated and is ready") {
                     val now = stats()
@@ -107,7 +105,7 @@ class HdrSurfaceGeometryTest {
                 assertSurfaceMatchesReport(activity)
                 assertTrue("still the same Activity (no recreation)", resumedMainActivity() === activity)
             } finally {
-                onMain { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+                instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
             }
         }
         waitUntil("the window is released after the Activity finished") { stats().held == 0L }
@@ -185,12 +183,32 @@ class HdrSurfaceGeometryTest {
         abs(a.bottom - b.bottom) <= TOLERANCE_PX
 
     /**
-     * Drags the splitter handle next to the picture area [area]: the vertical handle on its right (two- and three-pane
-     * layouts) or left, else the horizontal one below it (stacked layouts). One move per frame, as a finger does.
+     * Drags the splitter handle next to the picture area [area] until the area changes: the vertical handle on its right
+     * (two- and three-pane layouts) or left, else the horizontal one below it (stacked layouts). The handle is
+     * DockWorkspace.handleSize (12) QML units wide beside the group's 1-unit border, and a QML unit is one device pixel
+     * or 1/density of one depending on the Qt build, so both handle centres are tried, first with a mouse (as on
+     * ChromeOS), then with a finger. One move per frame. The frames of every attempt are recorded and checked.
      */
+    private fun dragSplitter(
+        activity: MainActivity,
+        area: PictureGeometry,
+    ) {
+        val density = activity.resources.displayMetrics.density
+        val offsets = listOf(1 + HANDLE_UNITS / 2, (1 + HANDLE_UNITS / 2) * density.toInt()).distinct()
+        for (source in listOf(InputDevice.SOURCE_MOUSE, InputDevice.SOURCE_TOUCHSCREEN)) {
+            for (offset in offsets) {
+                drag(activity, area, offset, source)
+                SystemClock.sleep(SETTLE_MS)
+                if (activity.reportedPictureGeometry != area) return
+            }
+        }
+    }
+
     private fun drag(
         activity: MainActivity,
         area: PictureGeometry,
+        offset: Int,
+        source: Int,
     ) {
         val (rootWidth, rootHeight, originX, originY) =
             onMain {
@@ -199,17 +217,17 @@ class HdrSurfaceGeometryTest {
                 origin.getLocationOnScreen(location)
                 listOf(origin.width, origin.height, location[0], location[1])
             }
-        val handle = (HANDLE_DP * activity.resources.displayMetrics.density / 2).toInt()
         val midY = area.y + area.height / 2
         val (fromX, fromY, dx, dy) =
             when {
-                area.x + area.width + 2 * handle < rootWidth -> listOf(area.x + area.width + handle, midY, -DRAG_PX, 0)
-                area.x > 2 * handle -> listOf(area.x - handle, midY, DRAG_PX, 0)
-                else -> listOf(area.x + area.width / 2, area.y + area.height + handle, 0, -DRAG_PX)
+                area.x + area.width + 2 * offset < rootWidth -> listOf(area.x + area.width + offset, midY, -DRAG_PX, 0)
+                area.x > 2 * offset -> listOf(area.x - offset, midY, DRAG_PX, 0)
+                else -> listOf(area.x + area.width / 2, area.y + area.height + offset, 0, -DRAG_PX)
             }
         assertTrue("a splitter handle inside the window", fromX in 0 until rootWidth && fromY in 0 until rootHeight)
+        Log.i(TAG, "drag from $fromX,$fromY by $dx,$dy (source $source) next to $area")
         val downTime = SystemClock.uptimeMillis()
-        inject(downTime, MotionEvent.ACTION_DOWN, originX + fromX, originY + fromY)
+        inject(downTime, MotionEvent.ACTION_DOWN, originX + fromX, originY + fromY, source)
         for (step in 1..DRAG_STEPS) {
             SystemClock.sleep(FRAME_MS)
             inject(
@@ -217,19 +235,51 @@ class HdrSurfaceGeometryTest {
                 MotionEvent.ACTION_MOVE,
                 originX + fromX + dx * step / DRAG_STEPS,
                 originY + fromY + dy * step / DRAG_STEPS,
+                source,
             )
         }
-        inject(downTime, MotionEvent.ACTION_UP, originX + fromX + dx, originY + fromY + dy)
+        inject(downTime, MotionEvent.ACTION_UP, originX + fromX + dx, originY + fromY + dy, source)
     }
 
+    /** One pointer event; a mouse carries the primary button while it is down. */
     private fun inject(
         downTime: Long,
         action: Int,
         x: Int,
         y: Int,
+        source: Int,
     ) {
-        val event = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), action, x.toFloat(), y.toFloat(), 0)
-        event.source = InputDevice.SOURCE_TOUCHSCREEN
+        val mouse = source == InputDevice.SOURCE_MOUSE
+        val properties =
+            MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = if (mouse) MotionEvent.TOOL_TYPE_MOUSE else MotionEvent.TOOL_TYPE_FINGER
+            }
+        val coords =
+            MotionEvent.PointerCoords().apply {
+                this.x = x.toFloat()
+                this.y = y.toFloat()
+                pressure = 1f
+                size = 1f
+            }
+        val buttons = if (mouse && action != MotionEvent.ACTION_UP) MotionEvent.BUTTON_PRIMARY else 0
+        val event =
+            MotionEvent.obtain(
+                downTime,
+                SystemClock.uptimeMillis(),
+                action,
+                1,
+                arrayOf(properties),
+                arrayOf(coords),
+                0,
+                buttons,
+                1f,
+                1f,
+                0,
+                0,
+                source,
+                0,
+            )
         try {
             assertTrue("inject $action at $x,$y", instrumentation.uiAutomation.injectInputEvent(event, true))
         } finally {
@@ -314,7 +364,8 @@ class HdrSurfaceGeometryTest {
         const val FRAME_MS = 16L
         const val DRAG_STEPS = 40
         const val DRAG_PX = 240
-        const val HANDLE_DP = 12f // DockWorkspace.handleSize on Android (§11.2.2: 12 dip touch area)
+        const val HANDLE_UNITS = 12 // DockWorkspace.handleSize on Android (§11.2.2: 12 dip touch area)
+        const val TAG = "OVT"
         const val TOLERANCE_PX = 1 // acceptance test 1
         const val LATENCY_FRAMES = 2 // the frame of the report and the frame after it
         const val MIN_AREAS = 5
