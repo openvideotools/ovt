@@ -38,7 +38,8 @@ using ovt::fb::FieldT;
 Bytes be(uint64_t v, unsigned nbytes) {
   Bytes b;
   for (unsigned i = nbytes; i > 0; --i) {
-    b.push_back(static_cast<uint8_t>(v >> (8U * (i - 1U))));
+    const unsigned shift = 8U * (i - 1U);
+    b.push_back(shift < 64U ? static_cast<uint8_t>(v >> shift) : uint8_t{0});  // zero padding past 8 bytes
   }
   return b;
 }
