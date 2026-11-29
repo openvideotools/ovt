@@ -4,7 +4,9 @@ Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
 ## 1.0.0-rc53 — 2026-11-29
 
-PATCH-level: spec-amendment pass 33 (one accepted `spec-question` answer, raised by WI-A.400). Internal Android app glue and test wording only: no public header, FlatBuffers schema, plugin ABI or CLI grammar change (the `ovt_jni_*` functions are not part of the C API, §13.4.4).
+PATCH-level: spec-amendment pass 33 (two accepted `spec-question` answers, raised by WI-A.400 and WI-3.311). Internal behaviour, Android app glue and test wording only: no public header, FlatBuffers schema, plugin ABI or CLI grammar change (the `ovt_jni_*` functions are not part of the C API, §13.4.4).
+
+- 00 D31; 04 FR-VQ-021 and its acceptance line; 09 §9.8.2, WI-3.311 AT2, glossary line; 14 recipe 59 — scene detection follows `vf_scdet.c`'s plane rule: SAD over the **luma** plane only for planar YUV and 4:0:0 (`count = W · H`), all planes for planar RGB; the former "all planes" wording made the FFmpeg oracle unreachable (`netflix_src01_hrc00_576x324` frame 1: luma-only 3.98347 = `lavfi.scd.mafd=3.983`, all planes 2.85135). Data fact: `syn_scenes_5cuts` yields 7 cuts under FFmpeg n7.1.1 (the 5 designed plus frames 82 and 101) and `scenes_expected.json` records 7 — WI-3.311 (#850)
 
 - 13 §13.4.4 JNI block; 10 WI-A.400 Interface, AT2 and notes; 11 §11.5.5 rules 1–3 — the WI-A.400 `nativeSurface*`/`nativeSetVisible` names are the Kotlin `external fun`s with `session` first, backed by `ovt_jni_surface_attach`, the new `ovt_jni_surface_resize`, `ovt_jni_surface_detach`, the new `ovt_jni_set_visible` and a test-only `ovt_jni_surface_stats`; §11.5.5 rule 2 now matches #436 (default z-order below the Qt UI, no `setZOrderMediaOverlay`); AT2 asserts one live window reference after a `configChanges` rotation and a leak-free `Activity.recreate()` (LeakCanary, `androidTestImplementation` only); the QML → Kotlin geometry crosses as one `pictureSurfaceChanged(string)` signal; window focus is ignored in the visibility rule (#702) — WI-A.400 (#849)
 
