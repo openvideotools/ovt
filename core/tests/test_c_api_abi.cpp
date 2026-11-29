@@ -70,7 +70,9 @@ TEST_CASE("c api: version macros and runtime version agree", "[fast][api]") {
   REQUIRE(ovt_check_version(OVT_API_VERSION) == OVT_OK);
   REQUIRE(ovt_check_version(((OVT_API_VERSION_MAJOR + 1) << 16)) == OVT_E_UNSUPPORTED);
   REQUIRE(std::string_view{ovt_status_string(OVT_E_CORRUPT)} == "OVT_E_CORRUPT");
-  REQUIRE(std::string_view{ovt_status_string(static_cast<ovt_status>(99))} == "OVT_E_UNKNOWN");
+  // A value outside the enum, through a variable: GCC 13 -Wconversion rejects the constant cast (OVT_WERROR).
+  int unknown = 99;
+  REQUIRE(std::string_view{ovt_status_string(static_cast<ovt_status>(unknown))} == "OVT_E_UNKNOWN");
   int major = -1;
   ovt_version(&major, nullptr, nullptr);
   REQUIRE(major >= 0);
