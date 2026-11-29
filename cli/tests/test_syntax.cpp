@@ -164,7 +164,7 @@ TEST_CASE("syntax AT1: --type SPS -f json gives the SPS tree with sps_video_para
   REQUIRE(units.size() == 1);
   CHECK(units[0].at("type") == 33);
   const json& header = units[0].at("header");
-  // SPEC-ASSUMPTION(#825): the root is nal_unit with the children nal_unit_header and seq_parameter_set_rbsp
+  // WI-1.504 AT1 (#825): the root is nal_unit with the children nal_unit_header and seq_parameter_set_rbsp
   // (WI-1.106/WI-1.112), so the element is one level below the header's children.
   std::vector<std::string> names;
   for (const json& c : header.at("children")) {
@@ -438,7 +438,7 @@ TEST_CASE("syntax --diagnostics-only", "[cli][syntax][fast]") {
 
 TEST_CASE("syntax filter grammar: accepted expressions", "[cli][syntax][fast]") {
   std::string error;
-  for (const char* good : {"a", "a == 1", "a[3] != -0x10", "!a && (b || c > 2)", "x == 'P'", "x == P", "a<=b"}) {
+  for (const char* good : {"a", "a == 1", "a[3] != -0x10", "!a && (b || c > 2)", "x == 'P'", "x == P", "a<=-1"}) {
     CAPTURE(good);
     CHECK(ovt::cli::SyntaxFilter::parse(good, error).has_value());
   }
@@ -450,12 +450,15 @@ TEST_CASE("syntax filter grammar: accepted expressions", "[cli][syntax][fast]") 
 
 TEST_CASE("syntax filter grammar: rejected expressions", "[cli][syntax][fast]") {
   std::string error;
-  for (const char* bad : {"", "a ==", "(a", "a b", "a[x]", "== 1", "a == \"x", "a == 99999999999999999999"}) {
+  for (const char* bad :
+       {"", "a ==", "(a", "a b", "a[x]", "== 1", "a == \"x", "a == 99999999999999999999", "a<=b", "a > 'x'"}) {
     CAPTURE(bad);
     error.clear();
     CHECK_FALSE(ovt::cli::SyntaxFilter::parse(bad, error).has_value());
-    CHECK(!error.empty());
+    CHECK(error.find("at column ") != std::string::npos);
   }
+  CHECK_FALSE(ovt::cli::SyntaxFilter::parse("slice_type >= P", error).has_value());  // §12.2.3.2
+  CHECK(error == "ordering operator with a text value at column 15");
 }
 
 TEST_CASE("syntax hex text marks emulation-prevention bytes", "[cli][syntax][fast]") {

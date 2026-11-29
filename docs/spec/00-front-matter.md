@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc52 (2026-11-29) |
+| **Version** | 1.0-rc53 (2026-11-29) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -107,3 +107,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc50 (2026-11-28) | Spec-amendment pass 30: accepted answers of `spec-question` issues #835 and #837 (probe/syntax CSV `bit_offset` origin per row kind; `--expand N` counts depth from the `--offset` box; `--tracks` CSV column derivation; `--fragments` CSV `earliest_dts`); see `CHANGELOG.md`. |
 | 1.0-rc51 (2026-11-29) | Spec-amendment pass 31: accepted answer of `spec-question` issue #842 (the `ovt syntax --trace` vs `trace_headers` golden comparison moves from WI-1.504 step 6 to WI-1.126, whose block is aligned with its §16.3 reduction); see `CHANGELOG.md`. |
 | 1.0-rc52 (2026-11-29) | Spec-amendment pass 32: accepted answers of `spec-question` issues #823, #824, #825, #826, #845 (`ovt syntax` `--type` aliases and selector combination, `--list` with a selector is `CLI-0006`, new §12.2.3.2 `--filter` grammar, WI-1.504 AT1 wording; `--hex` JSON members `raw_hex`/`rbsp_hex`/`epb_positions` and the `syntax` generator rule; no `table` format for `ovt units`); see `CHANGELOG.md`. |
+| 1.0-rc53 (2026-11-29) | Spec-amendment pass 33: accepted answers of `spec-question` issues #849 and #850 (scdet sums the luma plane only for YUV, as `vf_scdet.c` does; `syn_scenes_5cuts` records 7 cuts; WI-A.400 Android glue: JNI names mapped onto §13.4.4 with `ovt_jni_surface_resize`, `ovt_jni_set_visible` and test-only `ovt_jni_surface_stats`; §11.5.5 z-order aligned with #436; AT2 under `configChanges`; one-string geometry signal); see `CHANGELOG.md`. |
