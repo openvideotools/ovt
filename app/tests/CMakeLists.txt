@@ -35,6 +35,9 @@ add_executable(
   models/test_android_state.cpp
   ../src/platform/android_state.cpp
   models/test_hex_model.cpp
+  models/test_syntax_tree_model.cpp
+  ../src/models/syntax_glossary.cpp
+  ../src/models/syntax_tree_model.cpp
   ../src/picture_controller.cpp
   ../src/compare_controller.cpp
   ../src/models/hdr_metadata_model.cpp
@@ -70,6 +73,10 @@ qt_add_resources(
   FILES
   "${PROJECT_SOURCE_DIR}/docs/spec/schemas/settings.schema.json"
   "${PROJECT_SOURCE_DIR}/docs/spec/schemas/ovtproj.schema.json")
+# The Syntax panel's glossary (WI-1.457), at the path the application module gives it.
+set_source_files_properties("${PROJECT_SOURCE_DIR}/docs/spec/02-glossary.md" PROPERTIES QT_RESOURCE_ALIAS glossary.md)
+qt_add_resources(ovt_tests_app_models glossary PREFIX /qt/qml/OvtStudio FILES
+                 "${PROJECT_SOURCE_DIR}/docs/spec/02-glossary.md")
 target_include_directories(ovt_tests_app_models PRIVATE ../src ../src/platform models . ../../core/src)
 target_link_libraries(
   ovt_tests_app_models
