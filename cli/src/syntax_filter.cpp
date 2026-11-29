@@ -101,10 +101,7 @@ bool test_node(const fb::SyntaxNode& n, const SyntaxFilter::Node& c) {
     const auto v = number_of(n);
     return v ? v->magnitude != 0 : n.kind() != fb::SyntaxValueKind::None;
   }
-  if (c.literal.is_text) {
-    if (c.op != SyntaxFilter::Op::Eq && c.op != SyntaxFilter::Op::Ne) {
-      return false;
-    }
+  if (c.literal.is_text) {  // the parser allows only == and != here
     const std::string_view value = n.enum_name() != nullptr ? sv(n.enum_name()) : sv(n.svalue());
     return (value == c.literal.text) == (c.op == SyntaxFilter::Op::Eq);
   }
@@ -330,8 +327,15 @@ class FilterParser {
     }
     if (const auto o = op()) {
       n.op = *o;
+      skip_space();
+      const std::size_t lit_at = pos_;
       auto lit = literal();
       if (!lit) {
+        return -1;
+      }
+      // §12.2.3.2: a text literal compares only with == and !=.
+      if (lit->is_text && n.op != Op::Eq && n.op != Op::Ne) {
+        fail(fmt::format("ordering operator with a text value at column {}", lit_at + 1));
         return -1;
       }
       n.literal = std::move(*lit);
