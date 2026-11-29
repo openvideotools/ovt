@@ -9,11 +9,13 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdlib>
 #include <exception>
 #include <limits>
 #include <new>
 #include <string>
 #include <utility>
+#include <vector>
 
 extern "C" {
 #include <libavcodec/codec_id.h>
@@ -22,7 +24,10 @@ extern "C" {
 #include <libavformat/avformat.h>
 #include <libavutil/dict.h>
 #include <libavutil/error.h>
+#include <libavutil/mathematics.h>
 }
+
+#include "container/diagnostics.h"
 
 namespace ovt::demux {
 
@@ -344,6 +349,9 @@ ovt::Result<std::optional<Packet>> Demuxer::read_packet() {
     p.duration = pkt_->duration;
     p.file_pos = pkt_->pos;
     p.keyframe = (static_cast<unsigned>(pkt_->flags) & static_cast<unsigned>(AV_PKT_FLAG_KEY)) != 0U;
+    if (const auto it = maps_.find(idx); it != maps_.end()) {
+      p.sample_index = map_sample_index(it->second, streams_[static_cast<size_t>(idx)], *pkt_);
+    }
     if (pkt_->data != nullptr && pkt_->size > 0) {
       p.data = std::span<const uint8_t>(pkt_->data, static_cast<size_t>(pkt_->size));
     }
@@ -364,6 +372,124 @@ Status Demuxer::seek_to_time(int avstream_index, int64_t ts, bool backward) {
     const ovt_status s = avio_->io_failed() ? OVT_E_IO : rc == AVERROR(ENOMEM) ? OVT_E_NOMEM : OVT_E_UNSUPPORTED;
     return Status::error(s, "demux: seek failed: " + av_error_text(rc));
   }
+  return Status::ok();
+}
+
+SampleMap sample_map_from(const ovt::fb::SampleTableT& table) {
+  SampleMap m;
+  m.offset = table.offset;
+  m.dts = table.dts;
+  m.timescale = table.timescale;
+  // `count` is authoritative when a table was truncated (CNT-2031); the vectors are never longer.
+  const size_t n = std::min<size_t>(table.count, m.offset.size());
+  m.offset.resize(n);
+  if (m.dts.size() < n || m.timescale == 0) {
+    m.dts.clear();
+    m.timescale = 0;
+  } else {
+    m.dts.resize(n);
+  }
+  return m;
+}
+
+void Demuxer::set_sample_map(int avstream_index, SampleMap map) {
+  if (avstream_index < 0 || static_cast<size_t>(avstream_index) >= streams_.size()) {
+    return;
+  }
+  StreamMapState st;
+  st.map = std::move(map);
+  maps_[avstream_index] = std::move(st);
+}
+
+// §8.7.3 steps 1 and 2: by file offset (binary search; the cursor's successor first), then by DTS within one tick.
+int64_t Demuxer::map_sample_index(StreamMapState& st, const StreamInfo& info, const AVPacket& pkt) {
+  const SampleMap& m = st.map;
+  const auto n = static_cast<int64_t>(m.offset.size());
+  int64_t found = -1;
+  if (pkt.pos >= 0 && n > 0) {
+    const auto pos = static_cast<uint64_t>(pkt.pos);
+    const int64_t next = st.cursor + 1;
+    if (next < n && m.offset[static_cast<size_t>(next)] == pos) {
+      found = next;
+    } else {
+      const auto it = std::ranges::lower_bound(m.offset, pos);
+      if (it != m.offset.end() && *it == pos) {
+        found = it - m.offset.begin();
+      }
+    }
+  }
+  if (found < 0 && pkt.dts != AV_NOPTS_VALUE && !m.dts.empty()) {
+    // Binary search on the DTS rescaled to the stream time base; the candidate and its neighbour are checked
+    // against the ±1 tick tolerance.
+    const AVRational track_tb{1, static_cast<int>(m.timescale)};
+    const auto scaled = [&](size_t i) { return av_rescale_q(m.dts[i], track_tb, info.time_base); };
+    size_t lo = 0;
+    size_t hi = m.dts.size();
+    while (lo < hi) {
+      const size_t mid = lo + (hi - lo) / 2;
+      if (scaled(mid) < pkt.dts) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    for (const size_t cand : {lo, lo == 0 ? lo : lo - 1}) {
+      if (cand < m.dts.size() && std::abs(scaled(cand) - pkt.dts) <= 1) {
+        found = static_cast<int64_t>(cand);
+        break;
+      }
+    }
+  }
+  if (found < 0) {
+    if (!st.unmapped_reported) {
+      st.unmapped_reported = true;
+      const auto& d = container::diag(container::DiagCode::CNT_0904);
+      ovt::fb::DiagnosticT diag;
+      diag.severity = static_cast<ovt::fb::Severity>(d.severity);
+      diag.code = std::string(d.code);
+      diag.message = "stream " + std::to_string(info.avstream_index) + ": packet at position " +
+                     std::to_string(pkt.pos) + " has no container sample (sample_index = -1)";
+      diag.spec_ref = std::string(d.spec_ref);
+      diagnostics_.push_back(std::move(diag));
+    }
+    return -1;
+  }
+  st.cursor = found;
+  return found;
+}
+
+Status Demuxer::seek_to_sample(int avstream_index, int64_t sample_index) {
+  if (avstream_index < 0 || static_cast<size_t>(avstream_index) >= streams_.size()) {
+    return Status::error(OVT_E_INVALID_ARG, "demux: stream index out of range");
+  }
+  const auto it = maps_.find(avstream_index);
+  if (it == maps_.end()) {
+    return Status::error(OVT_E_UNSUPPORTED, "demux: no sample map for the stream");
+  }
+  StreamMapState& st = it->second;
+  const SampleMap& m = st.map;
+  if (sample_index < 0 || static_cast<uint64_t>(sample_index) >= m.offset.size()) {
+    return Status::error(OVT_E_INVALID_ARG, "demux: sample index out of range");
+  }
+  const auto idx = static_cast<size_t>(sample_index);
+  st.cursor = -1;
+  if (!m.dts.empty()) {
+    // §8.7.5: ts = dts[i] rescaled to the stream time base, backward seek to the sync sample at or before it.
+    const int64_t ts = av_rescale_q(m.dts[idx], AVRational{1, static_cast<int>(m.timescale)},
+                                    streams_[static_cast<size_t>(avstream_index)].time_base);
+    Status s = seek_to_time(avstream_index, ts, true);
+    if (s.has_value() || s.status() != OVT_E_UNSUPPORTED) {
+      return s;
+    }
+  }
+  // Elementary streams (or an input libavformat cannot seek by time): jump the AVIOContext to the sample's offset
+  // (OVT owns it, §8.7.5) and flush libavformat's parser state. The next packet starts at that sample.
+  av_packet_unref(pkt_);
+  if (avio_seek(fmt_->pb, static_cast<int64_t>(m.offset[idx]), SEEK_SET) < 0) {
+    return Status::error(avio_->io_failed() ? OVT_E_IO : OVT_E_UNSUPPORTED, "demux: seek to the sample offset failed");
+  }
+  avformat_flush(fmt_);
+  st.cursor = sample_index - 1;
   return Status::ok();
 }
 
