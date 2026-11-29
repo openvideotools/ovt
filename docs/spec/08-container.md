@@ -90,7 +90,7 @@ The derived views (`SampleTable`, `EditList`, `FragmentTimeline`, `EncryptionInf
 
 ### 8.1.4 Matching `TrackInfo` to libavformat streams
 
-libavformat's mov demuxer sets `AVStream.id` to `tkhd.track_ID` (source: `libavformat/mov.c`, `mov_read_tkhd`: `st->id = avio_rb32(pb)`). It skips some tracks (e.g. hint tracks, tracks with unsupported `hdlr` types) and may create streams the ISOBMFF reader does not call tracks (none for MP4; for Matroska, attachments are streams). The matching algorithm run by `ovt::demux::match_tracks(const ContainerTree&, AVFormatContext*)`:
+libavformat's mov demuxer sets `AVStream.id` to `tkhd.track_ID` (source: `libavformat/mov.c`, `mov_read_tkhd`: `st->id = avio_rb32(pb)`). It skips some tracks (e.g. hint tracks, tracks with unsupported `hdlr` types) and may create streams the ISOBMFF reader does not call tracks (none for MP4; for Matroska, attachments are streams). The matching algorithm run by `ovt::demux::match_tracks(std::vector<std::unique_ptr<ovt::fb::TrackInfoT>>& tracks, const Demuxer&)` (the vector `build_tracks` returns; `avstream_index` is written into those `TrackInfoT`s; #870):
 
 1. For each `AVStream s` (index `i`), look up the unique `TrackInfo t` with `t.track_id == s->id`. If exactly one exists and `t.avstream_index == -1`, set `t.avstream_index = i` and continue.
 2. If no `TrackInfo` has that id (libavformat renumbered, or the container is not ISOBMFF): fall back to **order matching within media type**: the k-th `AVStream` with `codecpar->codec_type == AVMEDIA_TYPE_VIDEO` is matched to the k-th `TrackInfo` with `handler == Video`, likewise for audio (`soun`) and subtitles (`subt`/`sbtl`/`text`). Emit `CNT-0902` (Info) naming the fallback.
@@ -1280,22 +1280,26 @@ class Demuxer {
 public:
   // Opens through a custom AVIOContext over the RandomAccessFile (§8.7.2). hint_format: ContainerTree.format or "" (lets libavformat probe, but only among the §8.7.2 rule 5 demuxers; any other pick is OVT_E_UNSUPPORTED, #759).
   static ovt::Result<std::unique_ptr<Demuxer>> open(std::shared_ptr<ovt::io::RandomAccessFile> file, std::string_view hint_format,
-                                                     const ovt::fb::ContainerTree* tree /* nullable; enables sample_index mapping */);
+                                                     const ovt::fb::ContainerTree* tree /* nullable; format hint and matching context only — a ContainerTree carries no SampleTable, the sample_index mapping comes from set_sample_map() (#870) */);
   ~Demuxer();
   const std::vector<StreamInfo>& streams() const noexcept;
   // Selects the streams whose packets read_packet() returns (others are discarded with AVDISCARD_ALL).
   void select_streams(std::span<const int> avstream_indices);
+  // sample_index mapping (§8.7.3, #870): the caller installs one SampleMap per stream, built from the track's SampleTable (chapter 06 §6.4) or, for an Annex B / OBU elementary stream, from the StreamIndex unit offsets (dts empty).
+  struct SampleMap { std::vector<uint64_t> offset; std::vector<int64_t> dts; uint32_t timescale; };
+  static SampleMap sample_map_from(const ovt::fb::SampleTableT&);
+  void set_sample_map(int avstream_index, SampleMap map);
   // Returns the next packet of a selected stream; an ok Result holding std::nullopt means end of stream. Never throws; libavformat errors → OVT_E_IO / OVT_E_CORRUPT / OVT_E_NOMEM.
   ovt::Result<std::optional<Packet>> read_packet();
-  // Seeks so that the next packet of avstream_index is the sample with the given container index (requires tree) ...
+  // Seeks so that the next packet of avstream_index is the sync sample at or before the given container index (requires a SampleMap; §8.7.5, #870) — the caller reads forward to the index ...
   ovt::Status seek_to_sample(int avstream_index, int64_t sample_index);
   // ... or the last sync sample at or before time (stream time_base), backwards flag like AVSEEK_FLAG_BACKWARD.
   ovt::Status seek_to_time(int avstream_index, int64_t ts, bool backward = true);
   AVFormatContext* raw() noexcept;   // for the playback decoder (chapter 7); never exposed through the C API
 };
 
-// Matching per §8.1.4; writes TrackInfo.avstream_index into a mutable copy of the tree's tracks and returns diagnostics.
-std::vector<ovt::fb::DiagnosticT> match_tracks(std::vector<ovt::fb::TrackInfoT>& tracks, const Demuxer&);
+// Matching per §8.1.4; writes TrackInfo.avstream_index into the TrackInfoT vector build_tracks returned and returns diagnostics (#870).
+std::vector<ovt::fb::DiagnosticT> match_tracks(std::vector<std::unique_ptr<ovt::fb::TrackInfoT>>& tracks, const Demuxer&);
 }
 ```
 
@@ -1318,8 +1322,8 @@ After open, `streams()` is filled from `fmt->streams[i]` (`id`, `codecpar`, `tim
 
 `Packet.sample_index` (needed so `Unit.sample_index` and the hex view agree with the container tree):
 
-1. If a `ContainerTree` with a `SampleTable` for the matched track exists: find the sample with `offset == pkt->pos` (binary search over `SampleTable.offset`, which is monotonic within a track for all real muxers; keep a per-stream cursor and try `cursor+1` first). Exact match required; libavformat's `mov` demuxer sets `pkt->pos` to the sample's file offset (`mov_read_packet`: `pkt->pos = sample->pos`).
-2. If no match (edit-list-trimmed packets, `pos == -1` for TS/Matroska lacing): match by `dts` (`SampleTable.dts` rescaled to the stream time_base, tolerance ±1 tick); still none → `-1` and `CNT-0904` Info once per stream.
+1. If a `SampleMap` is installed for the stream (`set_sample_map`, built with `sample_map_from(SampleTable)` or from `StreamIndex` offsets for an elementary stream, #870): find the sample with `offset == pkt->pos` (binary search over `SampleMap.offset`, which is monotonic within a track for all real muxers; keep a per-stream cursor and try `cursor+1` first). Exact match required; libavformat's `mov` demuxer sets `pkt->pos` to the sample's file offset (`mov_read_packet`: `pkt->pos = sample->pos`).
+2. If no match (edit-list-trimmed packets, `pos == -1` for TS/Matroska lacing): match by `dts` (`SampleMap.dts` rescaled from `SampleMap.timescale` to the stream time_base, tolerance ±1 tick; skipped when the map has no `dts`); still none → `-1` and `CNT-0904` Info once per stream.
 3. Matroska: `pkt->pos` is the position of the `SimpleBlock`/`Block` element, not the frame; use the EBML `SampleTable` whose `offset` is defined identically (phase 4).
 
 ### 8.7.4 Unit splitting (`unit_split.cpp`)
@@ -1349,9 +1353,9 @@ Rules:
 
 ### 8.7.5 Seeking
 
-- `seek_to_sample(stream, i)`: requires `tree`; `ts = SampleTable.dts[i]` rescaled from track timescale to `AVStream.time_base` (`av_rescale_q`); `avformat_seek_file(fmt, stream, INT64_MIN, ts, ts, AVSEEK_FLAG_BACKWARD)`; `avcodec_flush_buffers` is the decoder's job (chapter 7); then read packets, discarding until `Packet.sample_index == i` (or `dts ≥ ts` when `sample_index == -1`). libavformat seeks to a keyframe at or before `ts`; the analysis path relies on that to start at a RAP. Returns `OVT_E_INVALID_ARG` if `i ≥ count`.
+- `seek_to_sample(stream, i)`: requires a `SampleMap` for the stream (#870); `ts = SampleMap.dts[i]` rescaled from `SampleMap.timescale` to `AVStream.time_base` (`av_rescale_q`); `avformat_seek_file(fmt, stream, INT64_MIN, ts, ts, AVSEEK_FLAG_BACKWARD)`; `avcodec_flush_buffers` is the decoder's job (chapter 7). libavformat seeks to a keyframe at or before `ts`, so the **next packet is the sync sample at or before `i`** (`sample_index ≤ i`, `keyframe == true`); the demuxer discards nothing, because a decoder has to start at that random access point, and the caller reads forward until `Packet.sample_index == i` (or `dts ≥ ts` when `sample_index == -1`) (WI-1.232 AT3, #870). Returns `OVT_E_INVALID_ARG` if `i ≥ count`.
 - `seek_to_time(stream, ts, backward)`: `avformat_seek_file` with `AVSEEK_FLAG_BACKWARD` when `backward`; else flags 0.
-- For fragmented MP4 libavformat uses `sidx`/`mfra` or scans `moof`s; OVT does not help it. For Annex B/OBU elementary streams libavformat cannot seek by time without an index; `seek_to_sample` therefore uses the OVT `StreamIndex` (chapter 7) to find the file offset of the unit and performs `avio_seek(fmt->pb, offset, SEEK_SET)` followed by `avformat_flush` — allowed because OVT owns the `AVIOContext`.
+- For fragmented MP4 libavformat uses `sidx`/`mfra` or scans `moof`s; OVT does not help it. For Annex B/OBU elementary streams libavformat cannot seek by time without an index; `seek_to_sample` therefore uses a `SampleMap` built by the caller from the OVT `StreamIndex` offsets (chapter 7; no `dts`) to find the file offset of the unit and performs `avio_seek(fmt->pb, offset, SEEK_SET)` followed by `avformat_flush` — allowed because OVT owns the `AVIOContext`.
 
 ### 8.7.6 `codec_private` extraction for plugin `create()`
 
@@ -1806,11 +1810,11 @@ Common conventions for every WI below: all code is C++20 under `core/src/contain
 **Goal:** Tie Role B packets to Role A samples and tracks.
 **Depends on:** WI-1.230, WI-1.231, WI-1.218, WI-1.219.
 **Produces:** `core/src/demux/match_tracks.cpp`, additions to `demuxer.cpp`; tests `core/tests/demux/match_tracks_test.cpp`; core function behind `ovt probe --demux-check` (chapter 12 §12.2.2).
-**Interface:** §8.1.4 algorithm; §8.7.3 mapping; §8.7.5 `seek_to_sample`.
+**Interface:** §8.1.4 algorithm (`match_tracks(std::vector<std::unique_ptr<TrackInfoT>>&, const Demuxer&)`); §8.7.1 `SampleMap`, `sample_map_from`, `set_sample_map`; §8.7.3 mapping; §8.7.5 `seek_to_sample` (#870).
 **Steps:** 1. `match_tracks` steps 1–6 with diagnostics. 2. `sample_index` by `pos` then `dts`. 3. `seek_to_sample` incl. ES path through `StreamIndex` offsets. 4. `--demux-check` printing matches and mismatches. 5. Tests over all corpora.
-**Acceptance tests:** 1. Given every corpus MP4, When `ovt probe --demux-check` runs, Then all `vide/soun/subt` tracks have `avstream_index ≥ 0` or a `CNT-0901` names them, and `codec_private` byte comparison passes for `avcC/hvcC/av1C/vpcC` (`[demux][match]`). 2. Given `cmaf_video.cmfv`, When reading all packets, Then `sample_index` is `0,1,2,…` without gaps. 3. Given `seek_to_sample(stream, 500)`, When it is called, Then the first returned packet has `sample_index ≤ 500`, `keyframe == true`, and subsequent packets reach 500 without skipping.
+**Acceptance tests:** 1. Given every corpus MP4, When `ovt probe --demux-check` runs, Then all `vide/soun/subt` tracks have `avstream_index ≥ 0` or a `CNT-0901` names them, and the §8.1.4 step 4 `codec_private` byte comparison passes for `avcC/hvcC/av1C` (`[demux][match]`). 2. Given `cmaf_video.cmfv`, When reading all packets, Then `sample_index` is `0,1,2,…` without gaps. 3. Given `seek_to_sample(stream, 500)`, When it is called, Then the first returned packet has `sample_index ≤ 500`, `keyframe == true`, and subsequent packets reach 500 without skipping.
 **Size:** S.
-**Notes / pitfalls:** libavformat may drop the first packets of a track trimmed by `elst` — keep `advanced_editlist` off; `AVStream.id` for MP4 is `track_ID`, for TS the PID.
+**Notes / pitfalls:** libavformat may drop the first packets of a track trimmed by `elst` — keep `advanced_editlist` off; `AVStream.id` for MP4 is `track_ID`, for TS the PID. `seek_to_sample` leaves the sync sample at or before `i` as the next packet; reading forward to `i` is the caller's job (§8.7.5). The `esds` DecoderSpecificInfo comparison and the `vpcC` derived-field comparison of §8.1.4 step 4(b) are deferred (`esds` to the first audio-decoding WI, `vpcC` to the first VP9 WI that consumes it); neither raises `CNT-0901` until then, and `Opus` is skipped as §8.1.4 says (#870). `CNT-0901..0904` are added to `diag_codes.inc` with the §8.5 severities and messages.
 
 ### WI-1.233 — Extract `codec_private` for plugin `create()` and integrate with the plugin host
 **Goal:** Deliver `avcC/hvcC/av1C` bytes (or `nullptr` for Annex B) to `ovt_AnalysisDecoderApi::create` for both unit-source policies.
