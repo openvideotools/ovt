@@ -69,7 +69,7 @@ class BitWriter {
 
  private:
   void bit(bool b) {
-    cur_ = static_cast<uint8_t>((cur_ << 1U) | (b ? 1U : 0U));
+    cur_ = static_cast<uint8_t>((static_cast<unsigned>(cur_) << 1U) | (b ? 1U : 0U));
     if (++fill_ == 8) {
       bytes_.push_back(cur_);
       cur_ = 0;
@@ -128,7 +128,7 @@ std::vector<uint8_t> slice(uint32_t pps_id, uint32_t frame_num, bool has_field_b
     }
   }
   w.ue(1).u(1, 0);  // whatever follows is not read
-  return w.nal(static_cast<uint8_t>((nal_ref_idc << 5U) | 1U));
+  return w.nal(static_cast<uint8_t>((static_cast<unsigned>(nal_ref_idc) << 5U) | 1U));
 }
 
 }  // namespace
