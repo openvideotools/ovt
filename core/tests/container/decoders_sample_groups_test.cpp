@@ -528,3 +528,66 @@ TEST_CASE("mpegff_video_cenc_roll_frag1s: every sample group box decodes without
   }
   CHECK(seen > 0);
 }
+
+namespace {
+
+struct RapBoxes {
+  std::vector<const BoxNodeT*> sgpd;
+  std::vector<const BoxNodeT*> sbgp;
+};
+
+RapBoxes find_rap_boxes(const iso::WalkResult& r) {
+  RapBoxes out;
+  const auto visit = [&](const auto& self, const BoxNodeT& n) -> void {
+    const FieldT* type = field(n.fields, "grouping_type");
+    if (type != nullptr && type->svalue == "rap ") {
+      (n.fourcc == "sgpd" ? out.sgpd : out.sbgp).push_back(&n);
+    }
+    for (const auto& c : n.children) {
+      self(self, *c);
+    }
+  };
+  for (const auto& top : r.top_level) {
+    visit(visit, *top);
+  }
+  return out;
+}
+
+using Runs = std::vector<std::pair<uint64_t, uint64_t>>;  // {sample_count, group_description_index}
+
+// The `rap ` values of MP4Box -diso (MPEG FileFormatConformance, *_gpac.json): one sgpd entry with
+// num_leading_samples_known = no, and the sbgp runs.
+void check_rap_file(std::string_view id, const Runs& runs) {
+  const auto path = ovt::test::corpus_or_skip(id);
+  const auto file = ovt::io::RandomAccessFile::open(path.string());
+  const iso::WalkResult r = iso::walk(*file);
+  const RapBoxes rap = find_rap_boxes(r);
+  REQUIRE(rap.sgpd.size() == 1);
+  REQUIRE(rap.sbgp.size() == 1);
+  CHECK(rap.sgpd[0]->diagnostics.empty());
+  CHECK(rap.sbgp[0]->diagnostics.empty());
+  const FieldT& e0 = entry(*rap.sgpd[0], "entries", "entry", 0);
+  CHECK(need(e0.children, "num_leading_samples_known").uvalue == 0);
+  CHECK(need(e0.children, "num_leading_samples").uvalue == 0);
+  for (size_t i = 0; i < runs.size(); ++i) {
+    const FieldT& run = entry(*rap.sbgp[0], "entries", "entry", i);
+    CHECK(need(run.children, "sample_count").uvalue == runs[i].first);
+    CHECK(need(run.children, "group_description_index").uvalue == runs[i].second);
+  }
+}
+
+}  // namespace
+
+// WI-1.210 AT2 (rap half): HEVC files with a `rap ` sample group, against MP4Box -diso. (`roll` has no public HEVC
+// file; its test above is synthetic, SPEC-ASSUMPTION(#878).)
+TEST_CASE("mpegff_alst_hvc1: sgpd and sbgp of 'rap ' equal the MP4Box values",
+          "[container][decoders][sgpd][needs-corpus]") {
+  check_rap_file(
+      "mpegff_alst_hvc1",
+      {{25, 0}, {1, 1}, {31, 0}, {1, 1}, {31, 0}, {1, 1}, {31, 0}, {1, 1}, {31, 0}, {1, 1}, {31, 0}, {1, 1}, {14, 0}});
+}
+
+TEST_CASE("mpegff_subs_slice_hvc1: sgpd and sbgp of 'rap ' equal the MP4Box values",
+          "[container][decoders][sgpd][needs-corpus]") {
+  check_rap_file("mpegff_subs_slice_hvc1", {{25, 0}, {1, 1}, {38, 0}});
+}

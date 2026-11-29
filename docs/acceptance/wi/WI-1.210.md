@@ -29,4 +29,13 @@ Cross-check, `MP4Box -diso` (GPAC 2.4, oracle image): the `seig` entry shows `Is
 KID="0xFEDCBA98..." constant_IV_size="16" constant_IV="0x0A610676CB88F3020A610676CB88F302"`, and both recipe-68 KIDs
 appear in the file.
 
-AT2 stays held (#878).
+## AT2
+
+`rap ` half, a real HEVC file against MP4Box: `mpegff_alst_hvc1` and `mpegff_subs_slice_hvc1` (MPEG FileFormatConformance
+rev 767a5bc). Expected values are those of the `*_gpac.json` MP4Box `-diso` dumps in that repository: one `sgpd` v1
+entry with `num_leading_samples_known = no`, and the `sbgp` runs. Tests: `mpegff_alst_hvc1: sgpd and sbgp of 'rap '
+equal the MP4Box values` and the `mpegff_subs_slice_hvc1` twin. Both pass locally on the corpus files (sha256 equals the
+manifest), 189 assertions. A Mac Mini run with `MP4Box -diso` as the oracle is to be added below.
+
+`roll` half: no public HEVC file has `sgpd(roll)`, so the test is synthetic (`SPEC-ASSUMPTION(#878)`); the narrowing is
+put to Karl.
