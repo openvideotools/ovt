@@ -14,10 +14,13 @@
 // ovt_version*() report the product version (VERSION file); OVT_API_VERSION_* is the independent C API
 // version (1.0.0) and sets the SONAME (chapter 12 §12.3.2).
 
-/** Version of the C API these headers describe (semantic versioning, chapter 12 §12.3.2 policy). */
+/** Major version of the C API these headers describe (semantic versioning, chapter 12 §12.3.2 policy). */
 #define OVT_API_VERSION_MAJOR 1
+/** Minor version of the C API: new functions, enum values and structs only. */
 #define OVT_API_VERSION_MINOR 0
+/** Patch version of the C API: no header change. */
 #define OVT_API_VERSION_PATCH 0
+/** The three parts packed as (major << 16) | (minor << 8) | patch, for ovt_check_version(). */
 #define OVT_API_VERSION ((OVT_API_VERSION_MAJOR << 16) | (OVT_API_VERSION_MINOR << 8) | OVT_API_VERSION_PATCH)
 
 #ifdef __cplusplus

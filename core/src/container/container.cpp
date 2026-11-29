@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "api/buffer.hpp"
+#include "api/last_error.hpp"
 #include "container/isobmff/hdr_summary.h"
 #include "container/isobmff/lazy.h"
 #include "container/ivf.hpp"
@@ -111,15 +112,8 @@ ovt_status make_container(ovt_File* file, Format f, ovt_Container** out) {
 }  // namespace
 
 ovt_status status_of_current_exception() noexcept {
-  try {
-    throw;
-  } catch (const io::IoError& e) {
-    return e.code;
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  // Also records the exception as the thread's last error (chapter 12 §12.3.3, WI-1.511).
+  return ovt::api::record_current_exception("container");
 }
 
 }  // namespace ovt::container

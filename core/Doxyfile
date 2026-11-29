@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# Doxygen configuration of the C API (chapter 12 §12.3.1 rule 9, chapter 04 FR-API-001; WI-1.511): every function of
+# core/include/ovt/*.h carries a comment that states the ownership of every pointer. `doxygen -q core/Doxyfile` is a
+# lint step of CI; WARN_AS_ERROR turns a missing or malformed comment into a failure. Nothing is generated: the
+# published API reference (the `docs` job, chapter 13 §13.7.1) uses its own configuration. Run from the repository root.
+PROJECT_NAME           = "OVT C API"
+OUTPUT_DIRECTORY       = build/doxygen
+INPUT                  = core/include/ovt
+FILE_PATTERNS          = *.h
+RECURSIVE              = YES
+EXCLUDE                = core/include/ovt/cxx
+# The include-guard style macros that let two headers define one type (OVT_STATUS_TYPES_DEFINED, …).
+EXCLUDE_SYMBOLS        = OVT_*_DEFINED
+OPTIMIZE_OUTPUT_FOR_C  = YES
+EXTRACT_ALL            = NO
+EXTRACT_STATIC         = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = OVT_API= __attribute__(x)= __cplusplus
+QUIET                  = YES
+WARNINGS               = YES
+WARN_IF_UNDOCUMENTED   = YES
+WARN_IF_DOC_ERROR      = YES
+WARN_NO_PARAMDOC       = NO
+WARN_AS_ERROR          = YES
+GENERATE_HTML          = NO
+GENERATE_XML           = YES
+XML_PROGRAMLISTING     = NO
+GENERATE_LATEX         = NO
