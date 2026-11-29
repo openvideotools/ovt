@@ -15,7 +15,10 @@ SOURCE = bytes(range(256)) * 4
 
 def _run(src: Path, out: Path, *extra: str) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-I", str(SCRIPT), str(src), str(out), *extra], capture_output=True, text=True, check=False
+        [sys.executable, "-I", str(SCRIPT), str(src), str(out), *extra],
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
 
@@ -36,9 +39,10 @@ def test_deterministic_and_damaged(tmp_path: Path) -> None:
 def test_seed_changes_output(tmp_path: Path) -> None:
     src = tmp_path / "s.bin"
     src.write_bytes(SOURCE)
-    assert _run(src, tmp_path / "a", "--count", "8", "--seed", "1").stdout != _run(
-        src, tmp_path / "b", "--count", "8", "--seed", "2"
-    ).stdout
+    assert (
+        _run(src, tmp_path / "a", "--count", "8", "--seed", "1").stdout
+        != _run(src, tmp_path / "b", "--count", "8", "--seed", "2").stdout
+    )
 
 
 def test_keep_head_and_modes(tmp_path: Path) -> None:
@@ -46,13 +50,20 @@ def test_keep_head_and_modes(tmp_path: Path) -> None:
     src.write_bytes(SOURCE)
     for mode in ("bitflip", "truncate", "mixed"):
         out = tmp_path / mode
-        assert _run(src, out, "--count", "30", "--mode", mode, "--keep-head", "16").returncode == 0
+        assert (
+            _run(
+                src, out, "--count", "30", "--mode", mode, "--keep-head", "16"
+            ).returncode
+            == 0
+        )
         for f in out.iterdir():
             assert f.read_bytes()[:16] == SOURCE[:16]
     flips = [f.read_bytes() for f in (tmp_path / "bitflip").iterdir()]
     assert all(len(d) == len(SOURCE) for d in flips)
     cuts = [f.read_bytes() for f in (tmp_path / "truncate").iterdir()]
-    assert all(len(d) <= len(SOURCE) for d in cuts) and any(len(d) < len(SOURCE) for d in cuts)
+    assert all(len(d) <= len(SOURCE) for d in cuts) and any(
+        len(d) < len(SOURCE) for d in cuts
+    )
 
 
 def test_bad_input(tmp_path: Path) -> None:
