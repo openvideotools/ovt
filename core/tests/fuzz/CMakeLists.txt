@@ -104,7 +104,7 @@ ovt_add_fuzz_target(h264_sei fuzz_h264_sei.cpp)
 ovt_add_fuzz_target(h264_index fuzz_h264_index.cpp)
 
 # WI-1.238: one target per hand box decoder row (fuzz_box_cases.inc), written by tools/gen_fuzz_targets.py into gen/.
-# Seeds: corpus/box_<name>/ (tools/extract_box_payloads.py). SPEC-ASSUMPTION(#880): the per-box executables
+# Seeds: corpus/box_<name>/ (tools/extract_box_payloads.py). Ruled in #880: the per-box executables
 # are opt-in (OVT_FUZZ_PER_BOX, default OFF). With ~80 rows they add ~160 sanitizer executables of ~170 MB each, which
 # would multiply the fuzz-smoke build, its binary cache and its 60 s per target; fuzz_isobmff_box_decoders already
 # runs every row from the same seeds (selector byte) in the default lane and on every platform's regress replay.

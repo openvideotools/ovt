@@ -17,7 +17,7 @@ One target per row. The name is the fourcc in lower case with the non-alphanumer
 more than one row, or by two fourccs differing only in case, gets `_<parent>` appended (case-insensitive file systems).
 CMake (core/tests/fuzz/CMakeLists.txt) globs gen/*.cpp and registers each file with ovt_add_fuzz_target as
 `box_<name>`, seeds in corpus/box_<name>/ (tools/extract_box_payloads.py), only with OVT_FUZZ_PER_BOX=ON.
-SPEC-ASSUMPTION(#880): the file names, the opt-in build and `corpus/` instead of `seeds/`.
+Ruled in #880: the file names, the opt-in build and `corpus/` instead of `seeds/`.
 
 Deterministic; standard library only.
 """
