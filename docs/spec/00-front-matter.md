@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc50 (2026-11-28) |
+| **Version** | 1.0-rc51 (2026-11-29) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -105,3 +105,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc48 (2026-11-28) | Spec-amendment pass 28: accepted answers of `spec-question` issues #806 (§14.3.3 `mp4_muxer: MP4Box` wrap for recipe 3, so the MP4 carries `ctts` for WI-1.220 AT1) and #812 (§8.4.4 `CNT-6007` threshold counts the whole NAL header: 2 bytes for `hvcC`); see `CHANGELOG.md`. |
 | 1.0-rc49 (2026-11-28) | Spec-amendment pass 29: accepted answer of `spec-question` issue #829 (`ovt probe` result shape with view flags is the `ContainerRoot` image, `CLI-0012` for unavailable views, transitional `--list-diagnostics` and `--validate-level`, `--expand N` depth origin, AT1 on the concatenated segment set, AT3 on `hdr[].diagnostics`, WI-1.503 split a/b/c; `ContainerRoot` named as the `OVTC` root); see `CHANGELOG.md`. |
 | 1.0-rc50 (2026-11-28) | Spec-amendment pass 30: accepted answers of `spec-question` issues #835 and #837 (probe/syntax CSV `bit_offset` origin per row kind; `--expand N` counts depth from the `--offset` box; `--tracks` CSV column derivation; `--fragments` CSV `earliest_dts`); see `CHANGELOG.md`. |
+| 1.0-rc51 (2026-11-29) | Spec-amendment pass 31: accepted answer of `spec-question` issue #842 (the `ovt syntax --trace` vs `trace_headers` golden comparison moves from WI-1.504 step 6 to WI-1.126, whose block is aligned with its §16.3 reduction); see `CHANGELOG.md`. |

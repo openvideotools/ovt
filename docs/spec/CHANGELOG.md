@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc51 — 2026-11-29
+
+PATCH-level: spec-amendment pass 31 (one accepted `spec-question` answer, raised by the WI-1.504 part c thread, issue #842). No public header, schema, plugin ABI or CLI grammar change.
+
+- 12 WI-1.504 Produces and steps, 07 WI-1.126 Produces, steps 4–5 and AT3 — the golden comparison of `ovt syntax --trace` against the committed `tests/golden/<codec>/<id>.trace_headers.json(.gz)` is WI-1.126 step 5 (registered with `ovt_add_golden_test`, §14.4.1 rules), not WI-1.504 step 6; `cli/tests/golden/syntax/*.trace` and `tools/normalize_ffmpeg_trace.sed` are no longer produced; WI-1.126's `regen_golden.py` and `ovt_add_trace_golden_test` leftovers removed per §16.3 — WI-1.504, WI-1.126 (#842)
+
 ## 1.0.0-rc50 — 2026-11-28
 
 PATCH-level: spec-amendment pass 30 (two accepted `spec-question` answers from the WI-1.503 reviews, PRs #830 and #836).

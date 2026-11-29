@@ -564,7 +564,7 @@ int dispatch_probe(const Cli& cli, const Globals& g, Context& ctx) {
     report(ctx, g, *d);
     return static_cast<int>(ExitCode::Io);
   }
-  const cmd::ProbeOutcome outcome = cmd::run_probe(cli.probe(), g, target.stream());
+  const cmd::ProbeOutcome outcome = cmd::run_probe(cli.probe(), g, target.stream(), ctx.err);
   if (outcome.usage) {
     static_cast<void>(target.close(ExitCode::Usage));
     if (g.output != "-") {

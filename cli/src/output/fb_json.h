@@ -43,10 +43,13 @@ class ContainerJson {
 
   // Writes the table at `table` (a root or nested table of type `type`, e.g. "ovt.fb.TrackInfo") as one JSON object.
   // `box_depth` is the depth of `table` when it is a BoxNode. Throws std::invalid_argument for an unknown type.
-  void write(JsonWriter& w, const void* table, std::string_view type, int box_depth = 1) const;
+  void write(JsonWriter& w, const void* table, std::string_view type, int box_depth = 1,
+             const std::function<void(JsonWriter&)>& tail = {}) const;
 
-  // Convenience for a finished buffer whose root is `type`.
-  void write_root(JsonWriter& w, const std::uint8_t* buf, std::string_view type) const;
+  // Convenience for a finished buffer whose root is `type`. `tail`, when set, writes extra keys before the root object
+  // closes (the CLI-only `bitrate` of `ovt probe`).
+  void write_root(JsonWriter& w, const std::uint8_t* buf, std::string_view type,
+                  const std::function<void(JsonWriter&)>& tail = {}) const;
 
  private:
   void write_field(JsonWriter& w, const flatbuffers::Table& t, const reflection::Field& f, int box_depth) const;
