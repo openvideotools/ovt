@@ -322,11 +322,32 @@ uint64_t decode_sgpd(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
     if (version == 1 && length > br.bits_left() / 8U) {
       throw ParseError("BR-0001", "sgpd description_length beyond the box", br.bit_pos());
     }
-    // A version 1 entry shorter than its type needs is kept as raw bytes (its length says where it ends).
-    const bool known = version == 1 ? length > 0 && decode_group_entry(e, type) : decode_group_entry(e, type);
-    if (!known) {
+    if (version == 1 && length > 0) {
+      // The entry is read from a reader of exactly description_length bytes, so a wrong length cannot shift the
+      // entries after it (14496-12 §8.9.3).
+      BitReader sub(br.bytes(br.bit_pos() / 8U, length));
+      fb.rebind(sub, begin);
+      const Rd s{fb, sub, mat};
+      bool known_type = true;
+      bool overrun = false;
+      try {
+        known_type = decode_group_entry(s, type);
+      } catch (const ParseError&) {
+        overrun = true;
+        fb.diag(Severity::Error, "CNT-1014",
+                "sgpd '" + type + "' entry " + std::to_string(i) + " needs more than its description_length of " +
+                    std::to_string(length) + " bytes");
+      }
+      if (!known_type) {
+        static_cast<void>(s.bytes("description", length));
+      } else if (!overrun && sub.bits_left() >= 8U) {
+        static_cast<void>(s.bytes("padding", sub.bits_left() / 8U));
+      }
+      br.skip_bytes(length);
+      fb.rebind(br, begin + length);
+    } else if (!decode_group_entry(e, type)) {
       if (version == 1) {
-        static_cast<void>(e.bytes("description", length));
+        static_cast<void>(e.bytes("description", 0));  // description_length 0: nothing to keep
       } else {
         fb.diag(Severity::Error, "CNT-2020",
                 "sgpd version " + std::to_string(version) + " with unknown grouping type '" + type +
@@ -335,16 +356,6 @@ uint64_t decode_sgpd(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
           fb.end();
         }
         break;
-      }
-    }
-    if (version == 1 && length > 0) {
-      const uint64_t used = fb.bytes_consumed() - begin;
-      if (used > length) {
-        fb.diag(Severity::Error, "CNT-1014",
-                "sgpd '" + type + "' entry " + std::to_string(i) + " needs " + std::to_string(used) +
-                    " bytes, description_length is " + std::to_string(length));
-      } else if (used < length) {
-        static_cast<void>(e.bytes("padding", length - used));
       }
     }
     if (mat) {
@@ -363,6 +374,9 @@ uint64_t decode_sgpd(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
 
 uint64_t decode_sbgp(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   const SpecRefScope scope(fb, kRefSbgp);
+  // The slot is reserved before anything can fail, so finish_sample_groups() pairs the states with the nodes by order.
+  ctx.groups.sbgp.emplace_back();
+  const size_t slot = ctx.groups.sbgp.size() - 1U;
   if (!known_version(fb, 1)) {
     return 0;
   }
@@ -373,7 +387,7 @@ uint64_t decode_sbgp(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   const uint32_t declared = fb.u32("entry_count");
   const uint32_t count = fit_entries(fb, declared, 8, bytes_left(ctx, br, fb));
   const bool in_traf = ctx.parent_is("traf");
-  SampleGroupState::Sbgp seen{type, 0, 0, 0};
+  SampleGroupState::Sbgp seen{type, 0, 0, 0, true};
   walk_fixed(ctx, br, fb, count, 8, "entries", "entry", [&](const Rd& e, uint64_t /*i*/) {
     seen.total_samples += e.u32("sample_count");
     const uint32_t index = e.u32("group_description_index");
@@ -387,7 +401,7 @@ uint64_t decode_sbgp(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   });
   derived_sibling(fb, "entries.derived",
                   std::to_string(seen.total_samples) + " samples in " + std::to_string(count) + " runs");
-  ctx.groups.sbgp.push_back(seen);
+  ctx.groups.sbgp[slot] = seen;
   if (declared == count) {
     check_trailing(fb, bytes_left(ctx, br, fb) - std::min(bytes_left(ctx, br, fb), uint64_t{count} * 8U));
   }
@@ -517,7 +531,7 @@ uint64_t decode_saio(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   const uint64_t base = in_traf ? ctx.moof_offset : 0;
   walk_fixed(ctx, br, fb, count, width, "offsets", "offset", [&](const Rd& e, uint64_t /*i*/) {
     const uint64_t off = wide ? e.u("offset", 64) : e.u32("offset");
-    e.derived(in_traf ? "absolute " + std::to_string(base + off) : std::to_string(off));
+    e.derived(in_traf ? "absolute " + std::to_string(base + off) + " (base: moof start)" : std::to_string(off));
   });
   if (declared == count) {
     check_trailing(fb, bytes_left(ctx, br, fb) - std::min(bytes_left(ctx, br, fb), uint64_t{count} * width));
@@ -627,10 +641,14 @@ void finish_sample_groups(std::vector<std::unique_ptr<fb::BoxNodeT>>& children, 
     if (node == nullptr) {
       continue;
     }
-    if (have_expected && g.total_samples != expected) {
+    if (!g.valid) {
+      continue;
+    }
+    // 14496-12 §8.9.2: fewer samples than the track has are allowed (the rest belong to no group); more are not.
+    if (have_expected && g.total_samples > expected) {
       report_box_diag(*node, "CNT-2022",
                       "sbgp '" + g.grouping_type + "' covers " + std::to_string(g.total_samples) +
-                          " samples, the sample count is " + std::to_string(expected),
+                          " samples, more than the sample count of " + std::to_string(expected),
                       "entry_count");
     }
     const auto sgpd =

@@ -143,6 +143,15 @@ bool has(const BoxNodeT& n, std::string_view code) {
   return std::ranges::any_of(n.diagnostics, [&](const auto& d) { return d->code == code; });
 }
 
+std::string hex(const std::vector<uint8_t>& b) {
+  std::string out;
+  for (const uint8_t v : b) {
+    out += "0123456789abcdef"[v >> 4U];
+    out += "0123456789abcdef"[v & 15U];
+  }
+  return out;
+}
+
 const Bytes kKid = {0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff};
 
 Bytes seig_entry(uint8_t crypt, uint8_t skip, uint8_t is_protected, uint8_t iv_size, const Bytes& constant_iv = {}) {
@@ -180,6 +189,7 @@ TEST_CASE("sgpd(seig) v1: pattern, IV size and KID of every entry", "[container]
   CHECK(need(e0.children, "constant_IV").bytes.size() == 16);
 }
 
+// SPEC-ASSUMPTION(#878): AT2 is covered by synthetic roll/rap entries only until the owner rules on its oracle.
 TEST_CASE("sgpd v1 with default_length: roll, rap and the pre-roll text", "[container][decoders][sgpd]") {
   const Bytes data = stbl_file({full("sgpd", 1, 0, cat({str("roll"), u32s({2, 2}), be(0xFFFF, 2), be(5, 2)})),
                                 full("sgpd", 1, 0, cat({str("rap "), u32s({1, 2}), Bytes{0x80 | 3}, Bytes{0x00}})),
@@ -259,7 +269,7 @@ TEST_CASE("sgpd: a description_length beyond the box is truncation; an entry lon
                                 full("sgpd", 1, 0, cat({str("roll"), u32s({0, 50000})}))});
   const Walked w = walk_stbl(data);
   CHECK(has(*w.parent->children[0], "CNT-1002"));
-  CHECK(has(*w.parent->children[1], "CNT-1002"));
+  CHECK(has(*w.parent->children[1], "CNT-1014"));
   const BoxNodeT& padded = *w.parent->children[2];
   CHECK(need(entry(padded, "entries", "entry", 0).children, "padding").bytes.size() == 2);
   CHECK((has(*w.parent->children[3], "CNT-1002") || has(*w.parent->children[3], "CNT-1014")));
@@ -296,7 +306,31 @@ TEST_CASE("sbgp: the run total must equal the sample count (CNT-2022), whatever 
       stbl_file({full("sbgp", 0, 0, cat({str("roll"), u32s({1, 9, 0})})),
                  full("sgpd", 1, 0, cat({str("roll"), u32s({2, 1}), be(1, 2)})), full("stsz", 0, 0, u32s({0, 10}))});
   const Walked w = walk_stbl(data);
-  CHECK(has(*w.parent->children[0], "CNT-2022"));
+  CHECK_FALSE(has(*w.parent->children[0], "CNT-2022"));  // 9 of 10 samples: allowed (§8.9.2)
+
+  const Bytes more =
+      stbl_file({full("sbgp", 0, 0, cat({str("roll"), u32s({1, 11, 0})})), full("stsz", 0, 0, u32s({0, 10}))});
+  CHECK(has(*walk_stbl(more).parent->children[0], "CNT-2022"));
+}
+
+TEST_CASE("sgpd v1: an entry longer than description_length does not shift the next one",
+          "[container][decoders][sgpd]") {
+  // First entry: roll needs 2 bytes, the length says 1; second entry is a good one.
+  const Bytes data =
+      stbl_file({full("sgpd", 1, 0, cat({str("roll"), u32s({0, 2}), u32s({1}), Bytes{7}, u32s({2}), be(0xFFFE, 2)}))});
+  const Walked w = walk_stbl(data);
+  const BoxNodeT& g = *w.parent->children[0];
+  CHECK(has(g, "CNT-1014"));
+  CHECK_FALSE(has(g, "CNT-1002"));
+  CHECK(need(entry(g, "entries", "entry", 1).children, "roll_distance").ivalue == -2);
+}
+
+TEST_CASE("sbgp states pair with their boxes when an earlier sbgp stops early", "[container][decoders][sbgp]") {
+  const Bytes data = stbl_file({full("stsz", 0, 0, u32s({0, 10})), full("sbgp", 5, 0, u32s({0})),
+                                full("sbgp", 0, 0, cat({str("roll"), u32s({1, 20, 0})}))});
+  const Walked w = walk_stbl(data);
+  CHECK_FALSE(has(*w.parent->children[1], "CNT-2022"));
+  CHECK(has(*w.parent->children[2], "CNT-2022"));
 }
 
 TEST_CASE("sbgp: an index above the entries of the sgpd is CNT-2021", "[container][decoders][sbgp]") {
@@ -406,6 +440,7 @@ TEST_CASE("saio: v0 and v1 offsets, absolute in a traf", "[container][decoders][
   const FieldT& off = need(need(need(b.fields, "offsets").children, "offset[0]").children, "offset");
   CHECK(off.uvalue == 40);
   CHECK(off.svalue.starts_with("absolute "));
+  CHECK(off.svalue.ends_with(" (base: moof start)"));
 }
 
 TEST_CASE("padb, stdp and stsh", "[container][decoders][stdp]") {
@@ -448,7 +483,12 @@ TEST_CASE("cenc_cbcs_keyrotation: sgpd(seig) shows crypt 1, skip 9 and a KID per
       for (const auto& e : entries.children) {
         CHECK(need(e->children, "crypt_byte_block").uvalue == 1);
         CHECK(need(e->children, "skip_byte_block").uvalue == 9);
-        CHECK(need(e->children, "KID").svalue.size() == 32);
+        const std::string kid = need(e->children, "KID").svalue;  // recipe 68: two keys, rotated every 60 samples
+        CHECK((kid == "0123456789abcdef0123456789abcdef" || kid == "fedcba9876543210fedcba9876543210"));
+        CHECK(need(e->children, "isProtected").uvalue == 1);
+        CHECK(need(e->children, "Per_Sample_IV_Size").uvalue == 0);
+        CHECK(need(e->children, "constant_IV_size").uvalue == 16);
+        CHECK(hex(need(e->children, "constant_IV").bytes) == "0a610676cb88f3020a610676cb88f302");
         ++seen;
       }
     }

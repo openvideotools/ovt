@@ -83,6 +83,7 @@ struct SampleGroupState {
     uint64_t total_samples = 0;
     uint32_t max_index = 0;  // highest group_description_index below 0x10001
     uint32_t max_local = 0;  // highest traf-local index (index - 0x10000), traf only
+    bool valid = false;      // false for an sbgp whose decode ended early (its slot only keeps the order)
   };
   std::vector<Sgpd> sgpd;
   std::vector<Sbgp> sbgp;
