@@ -5,7 +5,7 @@
 // syntax element, for the Syntax panel's tooltip. The source is docs/spec/02-glossary.md, embedded in the app as
 // the resource glossary.md; each `- **Term** (aliases) — definition. [Spec: …]` line is one entry.
 //
-// SPEC-ASSUMPTION(#848): which entry belongs to an element and what "one sentence" is. An element gets an entry when
+// The lookup rule of §11.3.4 ("Tooltip glossary lookup", #848). An element gets an entry when
 // (a) the term or one of its aliases equals the name, or else (b) the term, lower-cased with spaces and '-' as '_',
 // is a prefix of the name at a '_' boundary and the definition names the element in backticks (`chroma_format_idc`
 // → "Chroma format"). The sentence is the definition up to the first ". " or "; " outside backticks (or the
