@@ -625,7 +625,7 @@ TEST_CASE("h264_layers: MVC non-base views get layer_id = view order index", "[i
 
 namespace {
 
-// One slice header as a line of wi4111-gst-slice-probe.c (GStreamer's GstH264SliceHdr), without its epb count.
+// A wi4111-gst-slice-probe.c line without epb; GStreamer zero-fills the num_ref_idx of lists the slice type lacks.
 std::string gst_line(uint32_t unit, const h264::NalHeader& h, const h264::SliceHeader& sh) {
   const uint64_t nal_header_bits = h.nal_unit_type == 20 ? 32 : 8;
   return fmt::format(
@@ -635,9 +635,11 @@ std::string gst_line(uint32_t unit, const h264::NalHeader& h, const h264::SliceH
       unit, h.nal_unit_type, h.has_mvc_extension ? h.mvc.view_id : 0, sh.first_mb_in_slice, sh.slice_type,
       sh.pic_parameter_set_id, sh.frame_num, sh.field_pic_flag, sh.bottom_field_flag, sh.idr_pic_id,
       sh.pic_order_cnt_lsb, sh.delta_pic_order_cnt_bottom, sh.delta_pic_order_cnt[0], sh.delta_pic_order_cnt[1],
-      sh.redundant_pic_cnt, sh.direct_spatial_mv_pred_flag, sh.num_ref_idx_l0_active_minus1,
-      sh.num_ref_idx_l1_active_minus1, sh.slice_qp_delta, sh.disable_deblocking_filter_idc,
-      sh.slice_alpha_c0_offset_div2, sh.slice_beta_offset_div2, sh.header_bits - nal_header_bits);
+      sh.redundant_pic_cnt, sh.direct_spatial_mv_pred_flag,
+      sh.slice_type_mod5 == h264::kSliceI || sh.slice_type_mod5 == h264::kSliceSI ? 0 : sh.num_ref_idx_l0_active_minus1,
+      sh.slice_type_mod5 == h264::kSliceB ? sh.num_ref_idx_l1_active_minus1 : 0, sh.slice_qp_delta,
+      sh.disable_deblocking_filter_idc, sh.slice_alpha_c0_offset_div2, sh.slice_beta_offset_div2,
+      sh.header_bits - nal_header_bits);
 }
 
 std::string strip_epb(std::string_view line) {
@@ -650,8 +652,7 @@ TEST_CASE("h264_layers: AT1 jvt_MVCNV_1 NAL 20 headers equal GStreamer's", "[syn
   // tests/golden/h264/jvt_MVCNV_1.gst-slices.txt.gz: /mnt/project-files/wi-4.111/wi4111-gst-slice-probe.c run with
   // GStreamer 1.24 on the Mac Mini. FFmpeg's trace_headers, which the work item names, does not decompose NAL 14, 15
   // or 20 (FFmpeg 6.1.1), so GStreamer is the open oracle for MVC slice headers (SPEC-ASSUMPTION(#851)).
-  const auto path = ovt::test::corpus_or_skip("jvt_MVCNV_1");
-  std::ifstream in(path, std::ios::binary);
+  std::ifstream in(ovt::test::corpus_or_skip("jvt_MVCNV_1"), std::ios::binary);
   REQUIRE(in.good());
   const std::vector<uint8_t> data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   std::vector<std::string> ours;
