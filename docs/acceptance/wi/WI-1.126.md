@@ -18,7 +18,8 @@ Step 5 glue: `ovt_golden_run` reads `.json.gz` goldens (`golden_isobmff_min_stru
 
 ## Deviations / assumptions (#908)
 
-- A byte array (`ovt syntax --trace` prints `--`, with no per-byte data) is compared as one collapsed element on name, first bit and total length (#908); the bytes themselves stay with the WI-1.572 driver.
+- A byte array (`ovt syntax --trace` prints `--`, with no per-byte data) is compared as one collapsed element on
+  name, first bit and total length (#908); the bytes themselves stay with the WI-1.572 driver.
 - Names are compared as base names (subscripts removed) after `cbs_name_map.json` `rename` and
   `trace_headers_ignore.txt`, as WI-1.572 does (#603). A CBS read split in two (`general_reserved_zero_35bits`) matches
   OVT's single element.
