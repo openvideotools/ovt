@@ -134,6 +134,22 @@ constexpr auto kCases = std::to_array<Case>({
     {"ssix", "", true},
     {"prft", "", true},
     {"emsg", "", true},
+    // WI-1.214 group F: metadata and HEIF item boxes.
+    {"pitm", "meta", true},
+    {"iinf", "meta", true},
+    {"infe", "iinf", true},
+    {"iloc", "meta", true},
+    {"ipma", "iprp", true},
+    {"dimg", "iref", false},
+    {"ispe", "ipco", true},
+    {"pixi", "ipco", true},
+    {"irot", "ipco", false},
+    {"imir", "ipco", false},
+    {"auxC", "ipco", true},
+    {"rloc", "ipco", true},
+    {"lsel", "ipco", false},
+    {"a1op", "ipco", false},
+    {"a1lx", "ipco", false},
 });
 
 void require(bool ok) {

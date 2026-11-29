@@ -83,6 +83,7 @@ def convert(args: argparse.Namespace) -> list[dict[str, Any]]:
                 else:
                     value = canon.map_fields(child.attrib.items(), spec["fields"], args.keep_unmapped)
                 fields.setdefault(spec["array"], []).append(value)
+                collect(child, [], fields, fourcc, depth)  # entries nested in an entry (ItemLocationEntry/ItemExtentEntry)
             else:
                 collect(child, raw, fields, fourcc, depth)  # wrappers GPAC adds around boxes
 
