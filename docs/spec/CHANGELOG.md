@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc58 — 2026-11-29
+
+PATCH-level: spec-amendment pass 38 folds in the accepted answer of `spec-question` issue #886 from WI-1.457 part b (PR #867). No requirement text changes.
+
+- 11 §11.3.4 Spec column, §11.3.9 *Explain* entry, §11.3.16 Interactions, WI-1.453 and WI-1.457 notes, new `### WI-1.467` block; 16 §16.4 row `WI-1.467` and milestone M1.4; 04 FR-GUI-026 mapping row — the "spec reference help" opened by the Syntax Spec column click, *Go to spec ref* and the Diagnostics spec-reference click is a small reusable popup (the Selection Info *Explain* entry of §11.3.9 calls it from WI-2.482, only when the ext-table row carries a `spec_ref`) (reference text, Copy, Open link to the standard's landing page where known, the URL table being code data in `app/src/spec_ref.cpp`; never the standards' text) built by the new milestone-1 work item WI-1.467 (S, after WI-1.466); WI-1.453 and WI-1.457 show `spec_ref` as text — WI-1.457 part b (#886)
+
 ## 1.0.0-rc57 — 2026-11-29
 
 PATCH-level: spec-amendment pass 37 (seven accepted `spec-question` answers, raised by WI-1.212, WI-1.210, WI-4.111b and WI-1.238, Reviewer C's rulings on PR #867, and one coordinator ruling: a follow-up work item). Adds one public C function to the chapter 12 §12.3.7 / backbone §0.6.1 listing (`ovt_container_demux_check`, reviewed by the Fable reviewer under the 2026-11-09 ruling); no FlatBuffers schema, plugin ABI or CLI grammar change.
