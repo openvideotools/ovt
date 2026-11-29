@@ -36,6 +36,7 @@
 #include "ovt/io.h"
 #include "ovt_model_generated.h"
 #include "qt_test_app.h"
+#include "synthetic_index.h"
 #include "test_support/corpus.h"
 
 namespace {
@@ -311,6 +312,22 @@ TEST_CASE("SyntaxTreeModel: columns, hex values, paths and Selection.setField", 
   CHECK(fields[2].path == "seq_parameter_set_rbsp/offset_for_ref_frame[2]");
 }
 
+TEST_CASE("SyntaxTreeModel: double-click on the unit seeks to a VCL unit's frame", "[fast][gui][syntax]") {
+  // Frame i has unit 2i (AUD, non-VCL) and unit 2i+1 (a slice).
+  const auto bytes = ovt::app::testing::build_index(ovt::app::testing::gop60(3, 1000), 1, 1000);
+  ovt::app::SelectionModel selection;
+  SyntaxTreeModel model;
+  model.set_selection(&selection);
+  model.setHandle(ovt::app::StreamIndexHandle::adopt(bytes));
+  model.set_unit_index(5);
+  REQUIRE(model.seekToFrame());
+  CHECK(selection.frame_decode_index() == 2);
+  CHECK(selection.origin() == "syntax");
+  model.set_unit_index(2);
+  CHECK_FALSE(model.seekToFrame());  // an AUD belongs to no frame
+  CHECK(selection.frame_decode_index() == 2);
+}
+
 TEST_CASE("SyntaxFilterProxy: matches, ancestors and comparisons", "[fast][gui][syntax]") {
   fb::SyntaxNodeT root;
   root.name = "seq_parameter_set_rbsp";
@@ -329,10 +346,30 @@ TEST_CASE("SyntaxFilterProxy: matches, ancestors and comparisons", "[fast][gui][
   CHECK(ovt::app::syntax_filter_keep(*tree, QStringLiteral("pic_order_cnt_type == 0x3")) ==
         std::vector<std::uint8_t>(5, 0));
   CHECK(ovt::app::syntax_filter_keep(*tree, QStringLiteral("   ")).empty());
+
+  // true and false are 1 and 0 (§12.2.3.2), against Bool and numeric nodes alike.
+  fb::SyntaxNodeT flags;
+  flags.name = "pic_parameter_set_rbsp";
+  auto on = node("entropy_coding_mode_flag", 0, "u(1)", 0, 1);
+  on->kind = fb::SyntaxValueKind::Bool;
+  on->bvalue = true;
+  flags.children.push_back(std::move(on));
+  flags.children.push_back(node("bottom_field_pic_order_in_frame_present_flag", 0, "u(1)", 1, 1));
+  const auto flag_tree = SyntaxTree::from_bytes(pack(flags));
+  REQUIRE(flag_tree);
+  CHECK(ovt::app::syntax_filter_keep(*flag_tree, QStringLiteral("entropy_coding_mode_flag == true")) ==
+        std::vector<std::uint8_t>{1, 2, 0});
+  CHECK(ovt::app::syntax_filter_keep(*flag_tree,
+                                     QStringLiteral("bottom_field_pic_order_in_frame_present_flag == false")) ==
+        std::vector<std::uint8_t>{1, 0, 2});
+  CHECK(ovt::app::syntax_filter_keep(*flag_tree, QStringLiteral("entropy_coding_mode_flag != true")) ==
+        std::vector<std::uint8_t>(3, 0));
 }
 
-TEST_CASE("SyntaxFilterProxy: AT2 a 50k-node tree filters within 200 ms", "[fast][gui][syntax]") {
-  // An AV1-sized frame header: 50 000 nodes in groups of 100 under the root, one in 50 named *log2*.
+// An AV1-sized frame header for AT2: 50 000 nodes in groups of 100 under the root, one in 50 named *log2*.
+namespace {
+
+std::shared_ptr<const SyntaxTree> at2_tree() {
   fb::SyntaxNodeT root;
   root.name = "frame_header_obu";
   for (int g = 0; g < 500; ++g) {
@@ -347,8 +384,14 @@ TEST_CASE("SyntaxFilterProxy: AT2 a 50k-node tree filters within 200 ms", "[fast
     }
     root.children.push_back(std::move(group));
   }
+  return SyntaxTree::from_bytes(pack(root));
+}
+
+}  // namespace
+
+TEST_CASE("SyntaxFilterProxy: AT2 a 50k-node tree filters within 200 ms", "[fast][gui][syntax]") {
   SyntaxTreeModel model;
-  model.setTree(SyntaxTree::from_bytes(pack(root)));
+  model.setTree(at2_tree());
   REQUIRE(model.node_count() == 50001);
   SyntaxFilterProxy proxy;
   proxy.set_tree(&model);
@@ -374,6 +417,47 @@ TEST_CASE("SyntaxFilterProxy: AT2 a 50k-node tree filters within 200 ms", "[fast
   proxy.set_filter_text(QString());
   REQUIRE(ovt::app::testing::spin_until([&] { return !proxy.busy(); }, std::chrono::milliseconds(5000)));
   CHECK(proxy.rowCount(proxy.index(0, 0, proxy.index(0, 0))) == 99);
+}
+
+// The AT2 record (docs/acceptance/wi/WI-1.457.md): the default 150 ms debounce, timed from the last keystroke to the
+// applied filter. Hidden from CI ([.]): the CI case above checks the filter itself with the debounce at 0.
+TEST_CASE("SyntaxFilterProxy: AT2 record, keystroke to applied with the default debounce",
+          "[.][gui][syntax][at2-record]") {
+  SyntaxTreeModel model;
+  model.setTree(at2_tree());
+  REQUIRE(model.node_count() == 50001);
+  SyntaxFilterProxy proxy;
+  proxy.set_tree(&model);
+  REQUIRE(proxy.debounce_ms() == 150);
+  QSignalSpy applied(&proxy, &SyntaxFilterProxy::filterApplied);
+
+  constexpr int kRuns = 10;
+  qint64 worst = 0;
+  for (int run = 0; run < kRuns; ++run) {
+    proxy.set_filter_text(QString());
+    REQUIRE(ovt::app::testing::spin_until([&] { return !proxy.busy(); }, std::chrono::milliseconds(5000)));
+    applied.clear();
+    // Type "log2" at 60 ms a key; the clock starts at the last key.
+    const QString word = QStringLiteral("log2");
+    QElapsedTimer clock;
+    for (qsizetype k = 1; k <= word.size(); ++k) {
+      if (k > 1) {
+        (void)ovt::app::testing::spin_until([] { return false; }, std::chrono::milliseconds(60));
+      }
+      clock.start();
+      proxy.set_filter_text(word.first(k));
+    }
+    REQUIRE(ovt::app::testing::spin_until([&] { return !applied.isEmpty() && !proxy.busy(); },
+                                          std::chrono::milliseconds(5000)));
+    const qint64 elapsed = clock.elapsed();
+    CHECK(applied.size() == 1);  // the debounce coalesced the four keys
+    CHECK(proxy.match_count() == 1000);
+    worst = std::max(worst, elapsed);
+    WARN("run " << run << ": keystroke to applied " << elapsed << " ms (filter "
+                << applied.constFirst().at(1).toLongLong() << " ms)");
+  }
+  WARN("worst of " << kRuns << ": " << worst << " ms");
+  CHECK(worst < 200);
 }
 
 TEST_CASE("SyntaxGlossary: entries, aliases, prefix rule and the first sentence", "[fast][gui][syntax]") {

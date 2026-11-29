@@ -44,3 +44,34 @@ All tests passed (15 assertions in 1 test case)
 
 The SPS has 84 nodes. The model shows 84 rows, and their Name texts equal an independent preorder walk of the
 `ovt_stream_unit_syntax` FlatBuffer.
+
+## AT2 with the default 150 ms debounce (part b)
+
+AT2: Given a 50k-node AV1 frame header, When filtering "log2", Then the result appears within 200 ms. The CI case
+`SyntaxFilterProxy: AT2 a 50k-node tree filters within 200 ms` (`[fast][gui][syntax]`) times the filter itself
+with the debounce at 0. This record times what the user sees: the default debounce of 150 ms, from the last
+keystroke to the applied filter. "log2" is typed at 60 ms a key, so the debounce coalesces the four keys into one
+filter run. There are 10 runs. Automated as the hidden case
+`SyntaxFilterProxy: AT2 record, keystroke to applied with the default debounce` (`[.][gui][syntax][at2-record]`).
+
+Date: 2026-11-29 10:40 UTC. Machine: cloud container, 4 vCPU Intel Xeon @ 2.30 GHz, Linux 6.18 x86_64,
+Ubuntu 24.04, GCC 13.3, Qt 6.4.2. Preset: `linux-x64-debug` (unoptimized) with system dependencies.
+
+```console
+$ QT_QPA_PLATFORM=offscreen build/linux-x64-debug/app/tests/ovt_tests_app_models "[at2-record]"
+  run 0: keystroke to applied 184 ms (filter 25 ms)
+  run 1: keystroke to applied 191 ms (filter 25 ms)
+  run 2: keystroke to applied 171 ms (filter 26 ms)
+  run 3: keystroke to applied 185 ms (filter 26 ms)
+  run 4: keystroke to applied 188 ms (filter 28 ms)
+  run 5: keystroke to applied 170 ms (filter 24 ms)
+  run 6: keystroke to applied 184 ms (filter 25 ms)
+  run 7: keystroke to applied 184 ms (filter 25 ms)
+  run 8: keystroke to applied 184 ms (filter 38 ms)
+  run 9: keystroke to applied 184 ms (filter 25 ms)
+  worst of 10: 191 ms
+All tests passed (43 assertions in 1 test case)
+```
+
+The worst run is 191 ms, within the 200 ms budget, in a debug build. The 150 ms is the debounce wait; the filter
+itself takes 24 to 38 ms over the 50 001 nodes, and the remainder is the event loop and the proxy refresh.

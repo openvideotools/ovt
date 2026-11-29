@@ -61,6 +61,11 @@ Item {
             Label {
                 objectName: "syntaxUnit"
                 text: syntaxTree.unitIndex < 0 ? qsTr("Unit: none") : qsTr("Unit: %1").arg(syntaxTree.unitLabel)
+
+                // §11.3.4: double-click a VCL unit → seek to its frame.
+                TapHandler {
+                    onDoubleTapped: syntaxTree.seekToFrame()
+                }
             }
             SpinBox {
                 objectName: "syntaxUnitSpin"

@@ -38,6 +38,11 @@ void parse_literal(QString lit, Compare& c) {
     c.number = negative ? -v : v;
     return;
   }
+  // §12.2.3.2: the unquoted literals true and false are 1 and 0.
+  if (lit == QLatin1String("true") || lit == QLatin1String("false")) {
+    c.number = lit == QLatin1String("true") ? 1 : 0;
+    return;
+  }
   if (lit.size() >= 2 && (lit.front() == QLatin1Char('"') || lit.front() == QLatin1Char('\'')) &&
       lit.back() == lit.front()) {
     lit = lit.sliced(1, lit.size() - 2);

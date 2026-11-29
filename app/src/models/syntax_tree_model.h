@@ -178,6 +178,9 @@ class SyntaxTreeModel : public QAbstractItemModel {
   Q_INVOKABLE void select(const QModelIndex& index, const QString& origin);
   // Selects the node with this path (optionally "units[N]/…"); false when there is none. Used by the test IPC.
   Q_INVOKABLE bool selectByPath(const QString& path);
+  // Double-click on the unit selector: Selection.selectFrame with the shown unit's frame. False for a non-VCL unit
+  // (frame.decode_index -1) or without an index.
+  Q_INVOKABLE bool seekToFrame();
   Q_INVOKABLE [[nodiscard]] QModelIndex indexOfPath(const QString& path) const;
   // Context menu texts (§11.3.4): value, the tab-separated cells, the subtree as JSON.
   Q_INVOKABLE [[nodiscard]] QString valueText(const QModelIndex& index) const;
