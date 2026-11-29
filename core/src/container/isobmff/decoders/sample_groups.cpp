@@ -319,6 +319,48 @@ void decode_bounded_entry(FieldBuilder& fb, BitReader& br, const BoundedEntry& b
   fb.rebind(br, be.begin + be.length);
 }
 
+struct SgpdParams {
+  const std::string& type;
+  uint8_t version;
+  uint32_t default_length;
+  bool length_each;
+};
+
+struct EntryPos {
+  uint32_t index;
+  bool mat;
+};
+
+// One sgpd entry, inside the open "entry" node when materialised; false when decoding must stop (CNT-2020).
+bool decode_sgpd_entry(FieldBuilder& fb, BitReader& br, const SgpdParams& sp, const EntryPos& pos) {
+  const Rd e{fb, br, pos.mat};
+  uint64_t length = sp.default_length;  // 0 = not given (version 1 with a per-entry length, or version != 1)
+  if (sp.length_each) {
+    length = e.u32("description_length");
+  }
+  const uint64_t begin = fb.bytes_consumed();
+  if (sp.version == 1 && length > br.bits_left() / 8U) {
+    throw ParseError("BR-0001", "sgpd description_length beyond the box", br.bit_pos());
+  }
+  bool keep_going = true;
+  if (sp.version == 1 && length > 0) {
+    decode_bounded_entry(fb, br, {sp.type, pos.index, length, begin, pos.mat});
+  } else if (!decode_group_entry(e, sp.type)) {
+    if (sp.version == 1) {
+      static_cast<void>(e.bytes("description", 0));  // description_length 0: nothing to keep
+    } else {
+      fb.diag(Severity::Error, "CNT-2020",
+              "sgpd version " + std::to_string(sp.version) + " with unknown grouping type '" + sp.type +
+                  "': the entry length is not known");
+      keep_going = false;
+    }
+  }
+  if (pos.mat) {
+    fb.end();
+  }
+  return keep_going;
+}
+
 uint64_t decode_sgpd(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   const SpecRefScope scope(fb, kRefSgpd);
   if (!known_version(fb, 2)) {
@@ -341,6 +383,7 @@ uint64_t decode_sgpd(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   // materialised (§8.2.5) are visited.
   const bool empty_entries = !length_each && version != 1 &&
                              (type == "tsas" || type == "stsa" || type == "av1m" || type == "av1s" || type == "av1M");
+  const SgpdParams sp{type, version, default_length, length_each};
   ctx.groups.sgpd.push_back({type, count});
   fb.array("entries", count);
   for (uint32_t i = 0; i < count; ++i) {
@@ -348,32 +391,8 @@ uint64_t decode_sgpd(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
     if (mat) {
       fb.array_element("entry", i);
     }
-    const Rd e{fb, br, mat};
-    uint64_t length = default_length;  // 0 = not given (version 1 with a per-entry length, or version != 1)
-    if (length_each) {
-      length = e.u32("description_length");
-    }
-    const uint64_t begin = fb.bytes_consumed();
-    if (version == 1 && length > br.bits_left() / 8U) {
-      throw ParseError("BR-0001", "sgpd description_length beyond the box", br.bit_pos());
-    }
-    if (version == 1 && length > 0) {
-      decode_bounded_entry(fb, br, {type, i, length, begin, mat});
-    } else if (!decode_group_entry(e, type)) {
-      if (version == 1) {
-        static_cast<void>(e.bytes("description", 0));  // description_length 0: nothing to keep
-      } else {
-        fb.diag(Severity::Error, "CNT-2020",
-                "sgpd version " + std::to_string(version) + " with unknown grouping type '" + type +
-                    "': the entry length is not known");
-        if (mat) {
-          fb.end();
-        }
-        break;
-      }
-    }
-    if (mat) {
-      fb.end();
+    if (!decode_sgpd_entry(fb, br, sp, {i, mat})) {
+      break;
     }
     if (empty_entries && i == 63 && count > 1024) {
       i = count - 17;  // the next entry is the first of the last 16
