@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # Doxygen configuration of the C API (chapter 12 §12.3.1 rule 9, chapter 04 FR-API-001; WI-1.511): every function of
-# core/include/ovt/*.h carries a comment that states the ownership of every pointer. `doxygen -q core/Doxyfile` is a
+# core/include/ovt/*.h carries a comment that states the ownership of every pointer. `doxygen core/Doxyfile` (QUIET set here; 1.9.1 has no -q) is a
 # lint step of CI; WARN_AS_ERROR turns a missing or malformed comment into a failure. Nothing is generated: the
 # published API reference (the `docs` job, chapter 13 §13.7.1) uses its own configuration. Run from the repository root.
 PROJECT_NAME           = "OVT C API"
