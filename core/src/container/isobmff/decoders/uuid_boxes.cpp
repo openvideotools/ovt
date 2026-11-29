@@ -333,7 +333,8 @@ bool looks_like_xmp(std::span<const uint8_t> payload) {
   while (i < payload.size() && (payload[i] == ' ' || payload[i] == '\t' || payload[i] == '\r' || payload[i] == '\n')) {
     ++i;
   }
-  const std::string_view head(reinterpret_cast<const char*>(payload.data()) + i, payload.size() - i);
+  const std::span<const uint8_t> tail = payload.subspan(i);
+  const std::string_view head(reinterpret_cast<const char*>(tail.data()), tail.size());
   return head.starts_with("<?xpacket") || head.starts_with("<x:xmpmeta");
 }
 
