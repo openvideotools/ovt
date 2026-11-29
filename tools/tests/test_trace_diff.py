@@ -347,8 +347,9 @@ def spec_words() -> set[str]:
     words = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
     for stem, first, last, tail in re.findall(r"\b([a-z_]+?)(\d)\.\.(\d)(_[a-z_]+)", text):
         words |= {f"{stem}{n}{tail}" for n in range(int(first), int(last) + 1)}
-    for head, tail in re.findall(r"\b([a-z_]+)_l0/l1(_[a-z_0-9]+)", text):
+    for head, tail in re.findall(r"\b([a-z_]+)_l0/l1((?:_[a-z_0-9]+)?)", text):
         words |= {f"{head}_l0{tail}", f"{head}_l1{tail}"}
+    words |= {w[:-2] + "l1" for w in words if w.endswith("_l0")}  # the spec writes the l1 twin of a list-0 element once
     return words
 
 

@@ -205,6 +205,24 @@ def av1_payload_start(unit: OvtUnit) -> int:
     return start
 
 
+def merge_byte_elements(elements: list[Element], arrays: set[str]) -> list[Element]:
+    """One element per byte array: ovt prints ``name[0]``, ``name[1]`` as separate lines when it reads them one by one."""
+    out: list[Element] = []
+    for e in elements:
+        last = out[-1] if out else None
+        if (
+            last
+            and base_name(e.name) in arrays
+            and (last.unit, base_name(last.name), subscript_prefix(last.name))
+            == (e.unit, base_name(e.name), subscript_prefix(e.name))
+            and last.bit_offset + last.bit_length == e.bit_offset
+        ):
+            out[-1] = last._replace(bit_length=last.bit_length + e.bit_length)
+        else:
+            out.append(e)
+    return out
+
+
 def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
     names = load_names("trace_names.json")["ovt"].get(codec, {})
     ignore = canon.load_list("trace_headers_ignore.txt")
@@ -233,7 +251,7 @@ def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
         if unit.elements:
             index += 1
             out.extend(kept)
-    return sort_elements(out)
+    return merge_byte_elements(sort_elements(out), arrays)
 
 
 # ------------------------------------------------------------------------------------------------ golden alignment
