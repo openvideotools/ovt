@@ -94,6 +94,7 @@ std::vector<ovt::fb::DiagnosticT> match_and_map(Demuxer& d, RoleA& a) {
 
 std::vector<std::string> codes(const std::vector<ovt::fb::DiagnosticT>& diags) {
   std::vector<std::string> out;
+  out.reserve(diags.size());
   for (const auto& d : diags) {
     out.push_back(d.code);
   }

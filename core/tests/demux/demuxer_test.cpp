@@ -46,18 +46,10 @@ using Bytes = std::vector<uint8_t>;
 
 // ---- builders ----------------------------------------------------------------------------------------------------
 
-using ovt::test::demux_fixture::box;
-using ovt::test::demux_fixture::cat;
 using ovt::test::demux_fixture::make_mp4;
 using ovt::test::demux_fixture::Mp4;
 using ovt::test::demux_fixture::put;
-using ovt::test::demux_fixture::put16;
-using ovt::test::demux_fixture::put16le;
-using ovt::test::demux_fixture::put32;
 using ovt::test::demux_fixture::put32le;
-using ovt::test::demux_fixture::put32s;
-using ovt::test::demux_fixture::put8;
-using ovt::test::demux_fixture::zeros;
 
 // A 16x16 4:2:0 8-bit Y4M at `fps` frames per second (1/1 time base for fps == 1). Every frame is a key frame.
 struct Y4m {

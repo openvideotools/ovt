@@ -410,44 +410,50 @@ void Demuxer::set_sample_map(int avstream_index, SampleMap map) {
   maps_[avstream_index] = std::move(st);
 }
 
-// §8.7.3 steps 1 and 2: by file offset (binary search; the cursor's successor first), then by DTS within one tick.
-int64_t Demuxer::map_sample_index(StreamMapState& st, const StreamInfo& info, const AVPacket& pkt) {
-  const SampleMap& m = st.map;
-  const auto n = static_cast<int64_t>(m.offset.size());
-  int64_t found = -1;
-  if (pkt.pos >= 0 && n > 0) {
-    const auto pos = static_cast<uint64_t>(pkt.pos);
-    const int64_t next = st.cursor + 1;
-    if (next < n && m.offset[static_cast<size_t>(next)] == pos) {
-      found = next;
-    } else {
-      const auto it = std::ranges::lower_bound(m.offset, pos);
-      if (it != m.offset.end() && *it == pos) {
-        found = it - m.offset.begin();
-      }
+namespace {
+
+// §8.7.3 step 1: the sample whose offset is `pos`; the cursor's successor is tried first. -1 if none.
+int64_t find_by_offset(const SampleMap& m, int64_t cursor, int64_t pos) {
+  if (pos < 0 || m.offset.empty()) {
+    return -1;
+  }
+  const auto upos = static_cast<uint64_t>(pos);
+  const auto next = static_cast<size_t>(cursor + 1);
+  if (next < m.offset.size() && m.offset[next] == upos) {
+    return static_cast<int64_t>(next);
+  }
+  const auto it = std::ranges::lower_bound(m.offset, upos);
+  return it != m.offset.end() && *it == upos ? it - m.offset.begin() : -1;
+}
+
+// §8.7.3 step 2: the sample whose DTS, rescaled to the stream time base, is within one tick of `dts`. av_rescale_q
+// saturates to INT64_MIN on overflow, which never matches. -1 if none.
+int64_t find_by_dts(const SampleMap& m, AVRational time_base, int64_t dts) {
+  if (dts == AV_NOPTS_VALUE || m.dts.empty() || time_base.num <= 0 || time_base.den <= 0) {
+    return -1;
+  }
+  const AVRational track_tb{1, static_cast<int>(m.timescale)};
+  const auto scaled = [&](size_t i) { return av_rescale_q(m.dts[i], track_tb, time_base); };
+  size_t lo = 0;
+  size_t hi = m.dts.size();
+  while (lo < hi) {
+    const size_t mid = lo + (hi - lo) / 2;
+    (scaled(mid) < dts ? lo : hi) = scaled(mid) < dts ? mid + 1 : mid;
+  }
+  for (const size_t cand : {lo, lo == 0 ? lo : lo - 1}) {
+    if (cand < m.dts.size() && within_one_tick(scaled(cand), dts)) {
+      return static_cast<int64_t>(cand);
     }
   }
-  if (found < 0 && pkt.dts != AV_NOPTS_VALUE && !m.dts.empty() && info.time_base.num > 0 && info.time_base.den > 0) {
-    // Binary search on the DTS rescaled to the stream time base; the candidate and its neighbour are checked
-    // against the ±1 tick tolerance. av_rescale_q saturates to INT64_MIN on overflow, which never matches.
-    const AVRational track_tb{1, static_cast<int>(m.timescale)};
-    const auto scaled = [&](size_t i) { return av_rescale_q(m.dts[i], track_tb, info.time_base); };
-    size_t lo = 0;
-    size_t hi = m.dts.size();
-    while (lo < hi) {
-      const size_t mid = lo + (hi - lo) / 2;
-      if (scaled(mid) < pkt.dts) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    for (const size_t cand : {lo, lo == 0 ? lo : lo - 1}) {
-      if (cand < m.dts.size() && within_one_tick(scaled(cand), pkt.dts)) {
-        found = static_cast<int64_t>(cand);
-        break;
-      }
-    }
+  return -1;
+}
+
+}  // namespace
+
+int64_t Demuxer::map_sample_index(StreamMapState& st, const StreamInfo& info, const AVPacket& pkt) {
+  int64_t found = find_by_offset(st.map, st.cursor, pkt.pos);
+  if (found < 0) {
+    found = find_by_dts(st.map, info.time_base, pkt.dts);
   }
   if (found < 0) {
     if (!st.unmapped_reported) {

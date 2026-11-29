@@ -99,98 +99,120 @@ std::vector<fb::DiagnosticT> verify_pair(const fb::TrackInfoT& t, const StreamIn
   return out;
 }
 
+// The state of one match_tracks() run; the steps of §8.1.4 are its member functions.
+class Matcher {
+ public:
+  Matcher(std::vector<TrackPtr>& tracks, const std::vector<StreamInfo>& streams)
+      : tracks_(tracks), streams_(streams), stream_matched_(streams.size(), false) {
+    for (auto& t : tracks_) {
+      if (t) {
+        t->avstream_index = -1;
+      }
+    }
+  }
+
+  std::vector<fb::DiagnosticT> run() {
+    match_by_id();
+    match_by_order();
+    report_unmatched_streams();
+    report_unmatched_tracks();
+    return std::move(diags_);
+  }
+
+ private:
+  [[nodiscard]] bool track_free(size_t ti) const { return tracks_[ti] && tracks_[ti]->avstream_index == -1; }
+
+  void pair_up(size_t track, size_t stream) {
+    tracks_[track]->avstream_index = streams_[stream].avstream_index;
+    stream_matched_[stream] = true;
+    for (auto& d : verify_pair(*tracks_[track], streams_[stream])) {
+      tracks_[track]->diagnostics.push_back(std::make_unique<fb::DiagnosticT>(d));
+      diags_.push_back(std::move(d));
+    }
+  }
+
+  // The first track that has the stream's id and no stream yet (steps 1 and 3), or nullopt.
+  [[nodiscard]] std::optional<size_t> free_track_with_id(int id) const {
+    for (size_t ti = 0; id >= 0 && ti < tracks_.size(); ++ti) {
+      if (track_free(ti) && tracks_[ti]->track_id == static_cast<uint32_t>(id)) {
+        return ti;
+      }
+    }
+    return std::nullopt;
+  }
+
+  // Steps 1 and 3. A stream without an id (IVF, Annex B, Y4M) or without a free track goes to step 2.
+  void match_by_id() {
+    for (size_t si = 0; si < streams_.size(); ++si) {
+      if (const auto ti = free_track_with_id(streams_[si].container_track_id)) {
+        pair_up(*ti, si);
+      }
+    }
+  }
+
+  // Step 2: order matching within the media type, over what step 1 left. One track and one stream (IVF, Annex B, OBU,
+  // Y4M: track_id 1, stream 0) is the trivial mapping and raises nothing.
+  void match_by_order() {
+    for (const AVMediaType type : {AVMEDIA_TYPE_VIDEO, AVMEDIA_TYPE_AUDIO, AVMEDIA_TYPE_SUBTITLE}) {
+      std::vector<size_t> free_tracks;
+      for (size_t ti = 0; ti < tracks_.size(); ++ti) {
+        if (track_free(ti) && media_type_of(tracks_[ti]->handler) == type) {
+          free_tracks.push_back(ti);
+        }
+      }
+      size_t next = 0;
+      for (size_t si = 0; si < streams_.size() && next < free_tracks.size(); ++si) {
+        if (stream_matched_[si] || streams_[si].media_type != type) {
+          continue;
+        }
+        const size_t ti = free_tracks[next++];
+        const bool trivial = streams_.size() == 1 && tracks_.size() == 1 && streams_[si].container_track_id < 0;
+        pair_up(ti, si);
+        if (!trivial) {
+          diags_.push_back(make_diag(DiagCode::CNT_0902, "track_ID " + std::to_string(tracks_[ti]->track_id) +
+                                                             " matched to stream " + std::to_string(si) +
+                                                             " by order within " + media_name(type) + " streams"));
+        }
+      }
+    }
+  }
+
+  // Step 5.
+  void report_unmatched_streams() {
+    for (size_t si = 0; si < streams_.size(); ++si) {
+      if (!stream_matched_[si]) {
+        diags_.push_back(make_diag(
+            DiagCode::CNT_0903, "libavformat stream " + std::to_string(si) + " has no container track; playback only"));
+      }
+    }
+  }
+
+  // Step 6. A track_ID shared with another track (the reader's CNT-1012) explains why the track has no stream (step 3).
+  void report_unmatched_tracks() {
+    for (size_t ti = 0; ti < tracks_.size(); ++ti) {
+      if (!track_free(ti) || !expects_stream(tracks_[ti]->handler)) {
+        continue;
+      }
+      const auto id = tracks_[ti]->track_id;
+      const bool shared =
+          std::ranges::count_if(tracks_, [id](const TrackPtr& o) { return o && o->track_id == id; }) > 1;
+      const std::string why = shared ? " is used by more than one track; the trak at index " +
+                                           std::to_string(tracks_[ti]->index) + " is not matched"
+                                     : " not exposed by libavformat";
+      diags_.push_back(make_diag(DiagCode::CNT_0901, "track_ID " + std::to_string(id) + why));
+    }
+  }
+
+  std::vector<TrackPtr>& tracks_;
+  const std::vector<StreamInfo>& streams_;
+  std::vector<bool> stream_matched_;
+  std::vector<fb::DiagnosticT> diags_;
+};
+
 }  // namespace
 
 std::vector<fb::DiagnosticT> match_tracks(std::vector<TrackPtr>& tracks, const Demuxer& demuxer) {
-  std::vector<fb::DiagnosticT> diags;
-  const std::vector<StreamInfo>& streams = demuxer.streams();
-  std::vector<bool> stream_matched(streams.size(), false);
-
-  for (auto& t : tracks) {
-    if (t) {
-      t->avstream_index = -1;
-    }
-  }
-  const auto pair_up = [&](size_t track, size_t stream) {
-    tracks[track]->avstream_index = streams[stream].avstream_index;
-    stream_matched[stream] = true;
-    for (auto& d : verify_pair(*tracks[track], streams[stream])) {
-      auto copy = std::make_unique<fb::DiagnosticT>(d);
-      tracks[track]->diagnostics.push_back(std::move(copy));
-      diags.push_back(std::move(d));
-    }
-  };
-
-  // Steps 1 and 3: by id. Only a track whose id the stream carries; a stream without an id (IVF, Annex B, Y4M)
-  // goes to step 2.
-  std::vector<size_t> by_order;  // streams left for step 2
-  for (size_t si = 0; si < streams.size(); ++si) {
-    const int id = streams[si].container_track_id;
-    std::vector<size_t> candidates;
-    for (size_t ti = 0; ti < tracks.size(); ++ti) {
-      if (tracks[ti] && id >= 0 && tracks[ti]->track_id == static_cast<uint32_t>(id)) {
-        candidates.push_back(ti);
-      }
-    }
-    const auto first_free =
-        std::ranges::find_if(candidates, [&](size_t ti) { return tracks[ti]->avstream_index == -1; });
-    if (first_free == candidates.end()) {
-      by_order.push_back(si);
-      continue;
-    }
-    pair_up(*first_free, si);
-  }
-
-  // Step 2: order matching within the media type, over the streams and tracks the id step left over. One track and
-  // one stream of a kind (IVF, Annex B, OBU, Y4M: track_id 1, stream 0) is the trivial mapping and raises nothing.
-  for (const AVMediaType type : {AVMEDIA_TYPE_VIDEO, AVMEDIA_TYPE_AUDIO, AVMEDIA_TYPE_SUBTITLE}) {
-    std::vector<size_t> free_streams;
-    for (const size_t si : by_order) {
-      if (streams[si].media_type == type) {
-        free_streams.push_back(si);
-      }
-    }
-    std::vector<size_t> free_tracks;
-    for (size_t ti = 0; ti < tracks.size(); ++ti) {
-      if (tracks[ti] && tracks[ti]->avstream_index == -1 && media_type_of(tracks[ti]->handler) == type) {
-        free_tracks.push_back(ti);
-      }
-    }
-    const size_t n = std::min(free_streams.size(), free_tracks.size());
-    for (size_t k = 0; k < n; ++k) {
-      const size_t si = free_streams[k];
-      const size_t ti = free_tracks[k];
-      const bool trivial = streams.size() == 1 && tracks.size() == 1 && streams[si].container_track_id < 0;
-      pair_up(ti, si);
-      if (!trivial) {
-        diags.push_back(make_diag(DiagCode::CNT_0902, "track_ID " + std::to_string(tracks[ti]->track_id) +
-                                                          " matched to stream " + std::to_string(si) +
-                                                          " by order within " + media_name(type) + " streams"));
-      }
-    }
-  }
-
-  // Step 5: streams left over.
-  for (size_t si = 0; si < streams.size(); ++si) {
-    if (!stream_matched[si]) {
-      diags.push_back(make_diag(DiagCode::CNT_0903,
-                                "libavformat stream " + std::to_string(si) + " has no container track; playback only"));
-    }
-  }
-  // Step 6: tracks left over.
-  for (size_t ti = 0; ti < tracks.size(); ++ti) {
-    if (tracks[ti] && tracks[ti]->avstream_index == -1 && expects_stream(tracks[ti]->handler)) {
-      // Step 3: a track_ID shared with another track (the reader's CNT-1012) explains why it has no stream.
-      const auto id = tracks[ti]->track_id;
-      const bool shared = std::ranges::count_if(tracks, [id](const TrackPtr& o) { return o && o->track_id == id; }) > 1;
-      diags.push_back(
-          make_diag(DiagCode::CNT_0901, "track_ID " + std::to_string(id) +
-                                            (shared ? " is used by more than one track; the trak at index " +
-                                                          std::to_string(tracks[ti]->index) + " is not matched"
-                                                    : " not exposed by libavformat")));
-    }
-  }
-  return diags;
+  return Matcher(tracks, demuxer.streams()).run();
 }
 
 std::string describe_matches(const std::vector<TrackPtr>& tracks, const Demuxer& demuxer,
