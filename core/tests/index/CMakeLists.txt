@@ -57,3 +57,14 @@ target_compile_definitions(
           "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"" "OVT_TEST_BINARY_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
 ovt_set_license(ovt_tests_index_builder "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_index_builder)
+
+# WI-4.112: HRD buffer model (§7.4.8) and ovt_index_hrd_trace() (ovt/hrd.h); golden in core/tests/golden/hrd.
+add_executable(ovt_tests_index_hrd test_index_hrd.cpp)
+target_link_libraries(ovt_tests_index_hrd PRIVATE ovt_core_objects ovt_test_support ovt::flags ${Catch2_TARGET})
+target_include_directories(ovt_tests_index_hrd PRIVATE "${PROJECT_SOURCE_DIR}/core/src"
+                                                       "${PROJECT_SOURCE_DIR}/core/tests")
+target_compile_definitions(
+  ovt_tests_index_hrd PRIVATE OVT_INDEX_BUILDER_SEEDS="${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder"
+                              OVT_GOLDEN_HRD_DIR="${PROJECT_SOURCE_DIR}/core/tests/golden/hrd")
+ovt_set_license(ovt_tests_index_hrd "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_index_hrd)
