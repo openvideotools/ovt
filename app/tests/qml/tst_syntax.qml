@@ -66,7 +66,7 @@ TestCase {
         mouseMove(item, item.width / 2, item.height / 2)
         tryVerify(() => item.tipVisible, 3000)
         const lines = item.toolTip.split("\n")
-        compare(lines[0], "H.264 7.4.2.1.1 · ue(v)")
+        compare(lines[0], "H.264 7.3.2.1.1 · ue(v)")
         verify(lines[1].startsWith("the subsampling of Cb/Cr"))
         compare(lines.length, 2)
     }
