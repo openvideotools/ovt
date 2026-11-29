@@ -41,3 +41,73 @@ target_include_directories(ovt_tests_analysis_c_api PRIVATE "${PROJECT_SOURCE_DI
 set_target_properties(ovt_tests_analysis_c_api PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 ovt_set_license(ovt_tests_analysis_c_api "LGPL-2.1-or-later")
 add_dependencies(ovt_tests_analysis_api ovt_tests_analysis_c_api)
+
+# WI-2.153: the plugin conformance harness (chapter 7 §7.8), parameterised through the environment (see
+# plugin_conformance.cpp). Each registered run is one plugin over its streams in its own process, because the plugin
+# registry scans $OVT_PLUGIN_PATH once. A product plugin WI registers its own run with ovt_add_plugin_conformance().
+add_executable(ovt_tests_plugin_conformance plugin_conformance.cpp)
+target_include_directories(ovt_tests_plugin_conformance PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
+target_link_libraries(ovt_tests_plugin_conformance PRIVATE ovt_core_objects ovt::flags ${Catch2_TARGET})
+add_dependencies(ovt_tests_plugin_conformance ${_ovt_mock_plugins})
+ovt_set_license(ovt_tests_plugin_conformance "LGPL-2.1-or-later")
+
+find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+
+# ovt_add_plugin_conformance(<name> [STRICT_FRAMEINFO] PLUGIN_DIR <dir> [PLUGIN <id>] STREAMS <entry>... [CORRUPT_COUNT <n>]
+#                            [LABELS <label>...])
+# <entry> is "path|skip_bytes|format|codec" (plugin_conformance.cpp). With CORRUPT_COUNT the first stream is
+# damaged <n> times by tools/corrupt_stream.py in a fixture and every variant is analysed (acceptance test 2).
+function(ovt_add_plugin_conformance name)
+  cmake_parse_arguments(arg "STRICT_FRAMEINFO" "PLUGIN_DIR;PLUGIN;CORRUPT_COUNT" "STREAMS;LABELS" ${ARGN})
+  list(JOIN arg_STREAMS ";" _streams)
+  set(_env "OVT_CONFORMANCE_PLUGIN_DIR=${arg_PLUGIN_DIR}" "OVT_CONFORMANCE_PLUGIN=${arg_PLUGIN}"
+           "OVT_CONFORMANCE_STREAMS=${_streams}")
+  if(arg_STRICT_FRAMEINFO)
+    list(APPEND _env "OVT_CONFORMANCE_STRICT_FRAMEINFO=1")
+  endif()
+  add_test(NAME conformance_${name} COMMAND ovt_tests_plugin_conformance "~[corrupt]")
+  set_tests_properties(conformance_${name} PROPERTIES LABELS "fast;analysis;${arg_LABELS}" ENVIRONMENT "${_env}")
+  if(arg_CORRUPT_COUNT AND Python3_Interpreter_FOUND)
+    list(GET arg_STREAMS 0 _first)
+    string(REPLACE "|" ";" _parts "${_first}")
+    list(GET _parts 0 _path)
+    list(LENGTH _parts _n)
+    set(_skip 0)
+    set(_format "")
+    set(_codec "")
+    if(_n GREATER 1)
+      list(GET _parts 1 _skip)
+    endif()
+    if(_n GREATER 2)
+      list(GET _parts 2 _format)
+    endif()
+    if(_n GREATER 3)
+      list(GET _parts 3 _codec)
+    endif()
+    set(_dir "${CMAKE_CURRENT_BINARY_DIR}/corrupt_${name}")
+    add_test(NAME conformance_${name}_corrupt_gen
+             COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/corrupt_stream.py" --count
+                     ${arg_CORRUPT_COUNT} --drop-head ${_skip} --keep-head 8 "${_path}" "${_dir}")
+    set_tests_properties(conformance_${name}_corrupt_gen PROPERTIES LABELS "fast;analysis;${arg_LABELS}" FIXTURES_SETUP
+                                                                    conformance_${name}_variants)
+    add_test(NAME conformance_${name}_corrupt COMMAND ovt_tests_plugin_conformance "[corrupt]")
+    set_tests_properties(
+      conformance_${name}_corrupt
+      PROPERTIES LABELS "fast;analysis;${arg_LABELS}" FIXTURES_REQUIRED conformance_${name}_variants ENVIRONMENT
+                 "${_env};OVT_CONFORMANCE_CORRUPT_DIRS=${_dir}|0|${_format}|${_codec}")
+  endif()
+endfunction()
+
+set(_ovt_seeds "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder")
+ovt_add_plugin_conformance(
+  mock_h264
+  PLUGIN_DIR
+  "${OVT_MOCK_PLUGIN_ROOT}/planes"
+  PLUGIN
+  mockplanes
+  STREAMS
+  "${_ovt_seeds}/seed_s_h264_baseline.bin|1|annexb|h264"
+  "${_ovt_seeds}/seed_2_h264_bframes.bin|1|annexb|h264"
+  "${_ovt_seeds}/seed_s_h264_high_bpyramid.bin|1|annexb|h264"
+  CORRUPT_COUNT
+  1000)
