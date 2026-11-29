@@ -32,3 +32,9 @@ target_compile_definitions(
           OVT_INDEX_BUILDER_SEEDS="${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder")
 ovt_set_license(ovt_tests_syntax_h264_svc_mvc "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_syntax_h264_svc_mvc)
+
+# WI-4.111b: 3D-AVC subset SPS extension and NAL 21 slice header, 3D-AVC view components in the index.
+add_executable(ovt_tests_syntax_h264_3davc test_syntax_h264_3davc.cpp)
+target_link_libraries(ovt_tests_syntax_h264_3davc PRIVATE ovt_core_objects ovt_test_support ovt::flags ${Catch2_TARGET})
+ovt_set_license(ovt_tests_syntax_h264_3davc "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_syntax_h264_3davc)
