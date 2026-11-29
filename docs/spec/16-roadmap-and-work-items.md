@@ -623,7 +623,7 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-1.456 | 11 §11.10 | Picture panel (EMBEDDED mode): zoom/pan, planes, probe, selection rect | L | 1 | M1.3 | WI-1.405, WI-1.452 | FR-DEC-009, FR-DEC-014, FR-GUI-007, FR-GUI-009, FR-HDR-007, FR-PLN-004, FR-PLN-006 |
 | WI-1.457 | 11 §11.10 | Syntax tree panel | M | 1 | M1.3 | WI-1.452, WI-1.130, WI-1.108, WI-1.112, WI-1.116 | FR-GUI-012, FR-GUI-013, FR-GUI-102, FR-SYN-015, FR-SYN-017 |
 | WI-1.458 | 11 §11.10 | Hex view panel | M | 1 | M1.3 | WI-1.452, WI-1.101, WI-1.234 | FR-GUI-014, FR-SYN-014 |
-| WI-1.459 | 11 §11.10 | Unit list panel | S | 1 | M1.3 | WI-1.455 | — |
+| WI-1.459 | 11 §11.10 | Unit list panel and *Search all units* job (FR-SYN-015 cross-unit half, #848) | M | 1 | M1.3 | WI-1.455, WI-1.504, WI-1.130 | FR-SYN-015 |
 | WI-1.460 | 11 §11.10 | Container tree panel with derived tabs | L | 1 | M1.3 | WI-1.452, WI-1.218, WI-1.219, WI-1.220, WI-1.221, WI-1.223 | FR-GUI-013, FR-GUI-015 |
 | WI-1.461 | 11 §11.10 | Stream Info panel | S | 1 | M1.4 | WI-1.455, WI-1.460 | FR-BLK-021 |
 | WI-1.462 | 11 §11.10 | HDR panel skeleton (Metadata + Display tabs) and Display Capabilities panel | M | 1 | M1.4 | WI-1.456, WI-1.407, WI-1.411 | FR-GUI-016, FR-HDR-002, FR-HDR-005 |
@@ -751,6 +751,7 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-4.109 | 7 §7.8 | Decoded-picture-hash and level-limit conformance checks in the index/analysis | S | 4 | M4.1 | WI-1.114, WI-2.164, WI-2.156 | FR-SYN-019, FR-SYN-020 |
 | WI-4.110 | 7 §7.8 | H.264 field/MBAFF completeness: field ref lists, PAFF pairing, MBAFF grid mapping | M | 4 | M4.1 | WI-1.122, WI-4.102 | — |
 | WI-4.111 | 7 §7.8 | SVC/MVC headers-only completeness and multi-layer indexing | M | 4 | M4.1 | WI-1.109, WI-1.121 | — |
+| WI-4.111b | 7 §7.8 | 3D-AVC subset SPS extension and NAL 21 slice header (split from WI-4.111, §16.2.6) | S | 4 | M4.1 | WI-4.111 | — |
 | WI-4.112 | 7 §7.8 | HRD buffer model and `HrdTrace` builder | M | 4 | M4.1 | WI-1.121, WI-1.108, WI-1.112, WI-1.110, WI-1.114 | FR-DEC-013, FR-GUI-032 |
 | WI-4.200 | 8 §8.10 | Generate the EBML/Matroska schema tables | S | 4 | M4.2 | WI-1.203 | FR-CNT-015 |
 | WI-4.201 | 8 §8.10 | Implement the EBML reader core | M | 4 | M4.2 | WI-4.200 | — |
