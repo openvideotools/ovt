@@ -107,8 +107,8 @@ void HrdModel::add(const HrdAuInput& au) {  // NOLINT(readability-function-cogni
         diag(fb::Severity::Error, "DEC-HRD-0002", "pic_timing SEI without preceding buffering_period SEI",
              std::string(kSpecRefTiming));
       } else {
-        // SPEC-ASSUMPTION(#858): §7.4.8 names only the pic_timing-without-buffering_period case; an access unit
-        // without a pic_timing SEI inside a buffering period gets the same code and is left out of the trace.
+        // §7.4.8 (rc54): a run of access units without a pic_timing SEI inside a buffering period is left out of
+        // the trace with one DEC-HRD-0002; the following access units continue from the period's n_b.
         diag(fb::Severity::Error, "DEC-HRD-0002",
              fmt::format("access unit {} carries no pic_timing SEI; left out of the trace", au.decode_index),
              std::string(kSpecRefTiming));
