@@ -298,7 +298,7 @@ const RegistryEntry* registry_row(const BoxNodeT& n, const FourCC& type, const B
     if (const RegistryEntry* known = lookup_uuid(usertype); known != nullptr) {
       return known;
     }
-    return lookup("uuid", ctx);  // §8.3.9 heuristics for an unknown usertype (SPEC-ASSUMPTION(#898): no CNT-1001)
+    return lookup("uuid", ctx);  // §8.3.9 heuristics for an unknown usertype
   }
   return lookup(sv(type), ctx);
 }

@@ -9,11 +9,10 @@
 // Contract as in movie.cpp: the walker has read FullBox version/flags (the generated rows mark the PIFF boxes as
 // FullBoxes) and `br` starts at the first field after the 16-byte usertype.
 //
-// SPEC-ASSUMPTION(#898): the derived video offset of a Motion Photo is `MicroVideoOffset` bytes counted back from the
-// end of the file, shown as the absolute file offset `file_size - MicroVideoOffset` when the file size is known
-// (Google's "Motion Photo format" documents the offset from the end of the file); the spec's "mdat-relative" is read
-// as that absolute offset. `tfxd` / `tfrf` times are in `track_timescale` when the context knows it, else 10 MHz (the
-// Smooth Streaming default). An unknown usertype gets description "unknown uuid" and no CNT-1001.
+// The derived video offset of a Motion Photo is `MicroVideoOffset` bytes counted back from the end of the file, shown
+// as the absolute file offset `file_size - MicroVideoOffset` when the file size is known. `tfxd` / `tfrf` times are in
+// `track_timescale` when the context knows it, else in the Smooth Streaming default of 10 MHz (flagged in the text).
+// An unknown usertype gets description "unknown uuid" and no CNT-1001 (spec rc60, #898).
 
 #include <algorithm>
 #include <array>
