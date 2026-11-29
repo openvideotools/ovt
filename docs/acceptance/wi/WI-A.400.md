@@ -9,8 +9,8 @@ on the Mac Mini, still owed (see below). Date: 2026-11-29. Spec version: 1.0-rc5
   window, hands every reference back for release exactly once, and keeps the visibility flag.
   `hdr_surface.cpp` follows what it returns.
 - JNI (`ovt_jni.cpp`, Kotlin `OvtNative`): `nativeSurfaceCreated` / `nativeSurfaceChanged` / `nativeSurfaceDestroyed`
-  / `nativeSetVisible`, plus the test hook `OvtNativeTest.surfaceStats` (debug builds only). Issue #849 records how these map onto the
-  §13.4.4 block.
+  / `nativeSetVisible`, plus the test hook `OvtNativeTest.surfaceStats` (debug builds only). Issue #849 records how
+  these map onto the §13.4.4 block.
 - `HdrSurfaceView.kt`: `onPictureRectChanged(x, y, w, h)` and `setPictureVisible(visible)`. Both can be called from
   any thread and are applied once per frame on the UI thread, clipped to the window. The view is `GONE` while hidden.
   It keeps the default z-order with no `setZOrderMediaOverlay` call (#436).
