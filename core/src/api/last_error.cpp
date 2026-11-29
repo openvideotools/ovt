@@ -5,9 +5,9 @@
 // by value (rule 3b: library-owned, valid until the next API call on this thread) and its JSON text. The two C
 // entry points live here, next to the storage; status.cpp keeps ovt_buffer_free().
 //
-// SPEC-ASSUMPTION(#881): the boundary codes API-0001 (internal), API-0002 (out of memory), API-0003 (reserved for
-// a corrupt input without a parser code) and API-0004 (a library error carrying its own ovt_status) and the
-// `API` family they belong to; a ParseError keeps its own code (BR-*, SYN-*) and bit offset.
+// The codes are the `API` family of chapter 12 §12.3.3 (spec 1.0-rc57, #881): API-0001 (any other exception,
+// OVT_E_INTERNAL), API-0002 (std::bad_alloc, OVT_E_NOMEM), API-0003 (reserved: corrupt input without a parser code)
+// and API-0004 (a library error type carrying its own ovt_status); a ParseError keeps its own code and bit span.
 
 #include "api/last_error.hpp"
 
