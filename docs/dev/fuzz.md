@@ -189,3 +189,40 @@ The largest remaining gaps:
 - `h265/ref_pic_lists_modification.cpp`: no encoder sets `lists_modification_present_flag`, so no context has
   it. `fuzz_h265_slice`, which mutates the PPS too, is the target that reaches it.
 - `h265/active_sets.cpp`: the paths for a PPS replaced while a picture is open need two units in one input.
+
+## Fuzzing the container parsers (WI-1.238)
+
+FR-CNT-106 asks for a libFuzzer target for every container parser (chapter 8 §8.9.4). They are all registered with
+`ovt_add_fuzz_target`, so each also has a `fuzz_<name>_regress` ctest entry that replays `regressions/<name>/` and
+`corpus/<name>/` on every compiler.
+
+| Target | Input | What runs |
+|---|---|---|
+| `isobmff_tree` | the whole file | open, tree, expand of every box, track info, sample table, fragments, HDR, edit list, validation, brands |
+| `isobmff_sample_table` | the whole file | `expand_sample_table()` per `trak` (twice, byte-identical), `slice_sample_table()` with clamped ranges, column lengths against `count` |
+| `isobmff_fragments`, `isobmff_hdr_summary` | the whole file | `FragmentTimeline` builder; HdrMetadata summary and probe |
+| `isobmff_box_decoders` | selector byte, version, flags, context bits, payload | one hand box decoder (a row of `fuzz_box_cases.inc`) on a bare payload |
+| `annexb_split`, `obu_split`, `unit_split`, `ivf`, `y4m`, `raw_format_string`, `container_sniff`, `mpegts`, `m3u8`, `mpd`, `demuxer_open` | bytes | the splitters, the sniffer, the format parsers and the libavformat adapter |
+
+The `OVT_ENABLE_FUZZ` build lowers `kMaxSamples` (`core/src/container/isobmff/sample_table.h`) from 50 M to 1 M: a
+20-byte `stsz` may claim 2^32 samples, and one input has to stay fast under ASan.
+
+### One target per box decoder
+
+`tools/gen_fuzz_targets.py` writes `core/tests/fuzz/gen/fuzz_box_<name>.cpp` for every row of
+`core/tests/fuzz/fuzz_box_cases.inc`, and refuses (also with `--check`) an `OVT_BOX_DECODER(...)` registration that has
+no row. A decoder work item appends its rows to the `.inc` (append only: the seeds of `isobmff_box_decoders` are
+indexed by position), then runs both tools:
+
+```sh
+python3 -I tools/gen_fuzz_targets.py                 # gen/*.cpp
+python3 -I tools/extract_box_payloads.py             # corpus/box_<name>/ from corpus/isobmff_box_decoders/
+python3 -I tools/extract_box_payloads.py clip.mp4 --out /tmp/box-corpus   # payloads of a file, for a local corpus
+```
+
+The ctest entries `fuzz_box_gen_check` and `fuzz_box_seeds_check` (label `fast`) run both with `--check`.
+
+The generated executables are off by default. About 80 of them, with their regression twins, are 160 sanitizer
+binaries of about 170 MB each, which is more than the `fuzz-smoke` binary cache and its 60 s per target can carry. Turn
+them on with `-DOVT_FUZZ_PER_BOX=ON`; they then build as `ovt_fuzz_box_<name>` (for instance `ovt_fuzz_box_avcc`) next
+to the others. Without the option the same cases run through `ovt_fuzz_isobmff_box_decoders`.

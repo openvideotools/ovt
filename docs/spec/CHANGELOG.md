@@ -2,13 +2,23 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
-## 1.0.0-rc59 — 2026-11-29
+## 1.0.0-rc60 — 2026-11-29
 
 MINOR-level: one additive FlatBuffers table in `ovt_model.fbs` (`DiagnosticList`, identifier `"OVTD"`; no field renumbering, generated code only grows) and the accepted answers of `spec-question` issues #893 and #894 (WI-1.232b). No plugin ABI or CLI grammar change; the public C function `ovt_container_demux_check` was declared in rc57 and is implemented by WI-1.232b under the Fable reviewer's approval.
 
 - 06 §6.1.1, §6.3 — `table DiagnosticList { diagnostics:[Diagnostic]; }` appended to the CLI/API report tables, a secondary root table with identifier `"OVTD"`, the out-buffer of `ovt_container_demux_check`, `ovt_container_validate`, `ovt_validate_*` and `ovt_BdResult.diagnostics` (not size-prefixed across the C ABI). The same line as PR #691 (#674); whichever merges second drops its duplicate — WI-1.232b, WI-0.086, WI-1.509 (#674)
 - 08 `### WI-1.232b` steps and acceptance test 1 — `ovt_container_demux_check` runs `match_tracks`, hands every matched track its `SampleMap` and reads every packet of the matched streams once, so the `CNT-0904` rows of the signature are produced; acceptance test 1 compares against `match_tracks` followed by that pass — WI-1.232b (#893)
 - 08 `### WI-1.232b` acceptance test 3 — the raw file is opened with `--raw-format` (§12.1.5; `--raw` is the `dump` output flag); the core half (`OVT_E_UNSUPPORTED` from `ovt_container_demux_check`) is tested at the C API and the CLI half (`CLI-0012` naming the format) once `--raw-format` reaches `ovt probe` — WI-1.232b (#894)
+
+## 1.0.0-rc59 — 2026-11-29
+
+PATCH-level: spec-amendment pass 39 folds in editorial fixes raised on the pass-38 review (PR #891) retires two diagnostic codes whose last emitter was removed by WI-4.111b (PR #883), and folds in the accepted answers of `spec-question` issues #901 and #902 from WI-4.110 (PR #906). No requirement text changes.
+
+- 11 WI-1.467 Produces — `action.help.spec_ref` is an action id following the §11.4.3 pattern with no default key (context-menu only), not a row of the §11.4.3 key table — Fable reviewer on PR #891
+- 07 §7.9.3 rows `SYN-H264-0070`, `SYN-H264-0071`; §7.3.4 row 22; WI-1.109 steps and notes; WI-4.111b Interface — both Info codes are marked retired (numbers reserved, never reused): WI-4.111 (part a) and WI-4.111b parse the NAL 20/21 enhancement-layer slice headers and `seq_parameter_set_3davc_extension()`, so nothing raises them since PR #883; `corrupt_conditions.json` keeps its `not_in_table` reasons — WI-4.111b (Fable reviewer, 2026-11-29)
+- 06 §6.2.4 item 2; 07 WI-4.110 step 3 and notes — MBAFF field MB pairs: grid cells are assigned by frame row (the table row of each MB owns its 16 cells, the interleave recoverable from `pair_parity`); `MotionVector.rect` of a field-MB partition stays within the cells its MB owns and is not stretched ×2, so V-015 holds; the WI note's "interleaved" wording is replaced — WI-4.110 (#901)
+- 06 §6.2.4; 07 §7.6.3 mapping limits, WI-4.110 notes — `AvcMb.mb_field_decoding_flag` is 0/1 only in MBAFF frames and 255 in field pictures, PAFF frame pictures and progressive frames (the #395 interim ends); both fields of a complementary field pair carry the same `refs[]` slot table (n over both fields, `usage_cells` per field); the second field is paired by the §7.3.9 rule — WI-4.110 (#902)
+
 ## 1.0.0-rc58 — 2026-11-29
 
 PATCH-level: spec-amendment pass 38 folds in the accepted answer of `spec-question` issue #886 from WI-1.457 part b (PR #867). No requirement text changes.
