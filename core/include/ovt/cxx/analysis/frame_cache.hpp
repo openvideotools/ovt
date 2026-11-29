@@ -36,8 +36,8 @@ struct CacheKey {
   std::string plugin_id;                       ///< ovt_AnalysisCaps.id
   std::string plugin_version;                  ///< ovt_AnalysisCaps.version
   std::uint32_t decode_index = 0;
-  // SPEC-ASSUMPTION(#899): §7.5.5 lists no codec in the key, but Cache::open_entry() needs the stream's codec to
-  // apply rule I4 to an index.fb already in the entry, so the key carries it; it does not take part in the lookup.
+  /// The stream's codec (StreamIndex.codec), passed to Cache::open_entry() for chapter 6 §6.7.3 I4; not part of the
+  /// lookup identity (#899).
   fb::Codec codec = fb::Codec::Unknown;
 };
 

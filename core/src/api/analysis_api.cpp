@@ -119,7 +119,7 @@ ovt::model::PictureStore::Limits store_limits() noexcept {
   return limits;
 }
 
-// SPEC-ASSUMPTION(#899): chapter 6 §6.6.3 "cache planes" has no API setting yet; desktop on, Android off.
+// Chapter 6 §6.6.3 "cache planes" until a setting exists (#899): desktop on, Android off.
 #ifdef __ANDROID__
 constexpr bool kCachePlanes = false;
 #else
