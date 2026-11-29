@@ -270,8 +270,7 @@ def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
 MISSING = "<missing in ovt trace>"
 
 
-# Spec ruling (chapter 7, #908): byte arrays are compared as one collapsed element on name, first bit and total
-# length; names are compared as base names; only Annex B goldens are registered (WI-1.126a).
+# Spec ruling (chapter 7, #908): byte arrays compare as one collapsed element on name, first bit and total length.
 
 
 def canonical_name(name: str, rename: dict[str, str]) -> str:
