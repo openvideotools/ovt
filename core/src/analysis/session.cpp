@@ -438,7 +438,6 @@ bool Session::enhancement_layer(uint32_t d) const {
 ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
                                   std::vector<uint8_t>& out, FrameRequest request) {
   // WI-4.111: the decoder plugins decode the H.264 base layer / base view only (§7.3.4 row 22, "headers-only").
-  // SPEC-ASSUMPTION(#852): Info ANA-0012 for a target in a layer above 0.
   if (enhancement_layer(static_cast<uint32_t>(t))) {
     diag(Severity::Info, "ANA-0012",
          fmt::format("frame {} is in layer {}; block analysis covers the base layer only", t,

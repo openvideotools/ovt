@@ -5,7 +5,8 @@
 // Input: byte 0 = SPS length, byte 1 = PPS length, then the SPS NAL unit, the PPS NAL unit and one more NAL unit
 // (headers included, emulation prevention bytes present). When the SPS and PPS parse they seed a fresh
 // ParameterSets (the SPS in both the SPS and the subset SPS table, so NAL 20 / 21 reach the slice header too, the
-// subset copy with an SVC extension for slice_header_in_scalable_extension(), WI-4.111); the
+// subset copy with an SVC or, by level_idc bit 5, a 3D-AVC extension for slice_header_in_scalable_extension() and
+// slice_header_in_3davc_extension(), WI-4.111); the
 // third unit is dispatched on its nal_unit_type: slices and partition A through the slice header, partitions B / C,
 // AUD, end of sequence / stream, SPS extension, prefix NAL, subset SPS and filler data. Invariants, each an abort when
 // violated: only ovt::ParseError escapes; two parses of the same bytes give the same JSON (determinism, §0.7.5); a
@@ -150,12 +151,20 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   if (!pps) {
     return 0;
   }
-  // WI-4.111: the subset SPS table holds a copy of the SPS with an SVC extension whose flags come from level_idc, so
-  // that NAL 20 units with the SVC header reach slice_header_in_scalable_extension() and all its branches.
+  // WI-4.111: the subset SPS table holds a copy of the SPS with an SVC or (level_idc bit 5, WI-4.111b) a 3D-AVC
+  // extension whose flags come from level_idc, so that NAL 20 units with the SVC header and NAL 21 units with the
+  // 3D-AVC header reach every branch of their slice headers.
   auto subset = std::make_shared<h264::SubsetSps>();
   subset->sps = *sps;
-  subset->extension = h264::SubsetSpsExtension::Svc;
   const uint32_t knobs = sps->level_idc;
+  if ((knobs & 32U) != 0) {
+    subset->extension = h264::SubsetSpsExtension::Mvcd3dAvc;
+    subset->avc_3d.acquisition_idc = (knobs >> 1U) % 3U;
+    subset->avc_3d.slice_header_prediction_flag = (knobs & 64U) != 0;
+    subset->avc_3d.seq_view_synthesis_flag = (knobs & 128U) != 0;
+  } else {
+    subset->extension = h264::SubsetSpsExtension::Svc;
+  }
   subset->svc.inter_layer_deblocking_filter_control_present_flag = (knobs & 1U) != 0;
   subset->svc.extended_spatial_scalability_idc = (knobs >> 1U) % 3U;
   subset->svc.adaptive_tcoeff_level_prediction_flag = (knobs & 8U) != 0;
