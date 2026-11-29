@@ -591,6 +591,7 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-1.230 | 8 §8.10 | Implement the libavformat `Demuxer` with the custom `AVIOContext` | M | 1 | M1.2 | WI-1.200, WI-0.012 | — |
 | WI-1.231 | 8 §8.10 | Implement the unit splitter (length-prefixed, Annex B, AV1 OBU) | S | 1 | M1.1 | WI-1.226, WI-1.227 | FR-CNT-007 |
 | WI-1.232 | 8 §8.10 | Implement track ↔ stream matching, `sample_index` mapping and `seek_to_sample` | S | 1 | M1.3 | WI-1.230, WI-1.231, WI-1.218, WI-1.219 | FR-CNT-103, FR-GEN-005 |
+| WI-1.232b | 8 §8.10 | Expose track ↔ stream matching through `ovt_container_demux_check` and wire `ovt probe --demux-check` (follow-up to WI-1.232, §16.2.6) | S | 1 | M1.3 | WI-1.232, WI-1.503 | FR-CNT-103 |
 | WI-1.233 | 8 §8.10 | Extract `codec_private` for plugin `create()` and integrate with the plugin host | S | 1 | M1.3 | WI-1.232, WI-2.150 | — |
 | WI-1.234 | 8 §8.10 | Implement the byte service: page cache, `ovt_container_bytes`, `ovt_container_box_at` and the unit-bytes path | S | 1 | M1.3 | WI-1.204, WI-1.231 | FR-CNT-104 |
 | WI-1.235 | 8 §8.10 | Add `ovt probe` container subcommand hooks (reduced, §16.3) | S | 1 | M1.3 | WI-1.224, WI-1.232, WI-1.234, WI-1.500 | — |
@@ -643,7 +644,8 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-1.508 | 12 §12.6 | `ovt extract` | M | 1 | M1.3 | WI-1.505 | FR-CLI-013, FR-SYN-018 |
 | WI-1.509 | 12 §12.6 | `ovt cache` | S | 1 | M1.3 | WI-1.500, WI-0.091, WI-0.092, WI-0.088 | — |
 | WI-1.510 | 12 §12.6 | CLI golden-test harness and determinism check | S | 1 | M1.4 | WI-1.502, WI-1.509, WI-1.503, WI-1.504, WI-1.505, WI-1.506, WI-1.507, WI-1.508 | FR-CLI-004, FR-CLI-104, FR-GEN-009, NFR-017 |
-| WI-1.511 | 12 §12.6 | C API headers, visibility, version script and `api_example.c` | M | 1 | M1.4 | WI-1.130, WI-1.224, WI-1.234, WI-1.512 | FR-API-001, FR-API-002, FR-API-003, FR-API-005, FR-API-009, FR-API-010, FR-GEN-001, NFR-011, NFR-027 |
+| WI-1.511 | 12 §12.6 | C API headers, visibility, version script and `api_example.c` (part a, §16.2.6, #882) | M | 1 | M1.4 | WI-1.130, WI-1.224, WI-1.234, WI-1.512 | FR-API-001, FR-API-002, FR-API-003, FR-API-005, FR-API-009, FR-API-010, FR-GEN-001, NFR-011, NFR-027 |
+| WI-1.511b | 12 §12.6 | `OVT_NOEXCEPT` on every C declaration, boundary-guard sweep and the `check_c_api.py --sources` lint (follow-up to WI-1.511, §16.2.6) | S | 1 | M1.4 | WI-1.511 | FR-API-002, FR-API-005, NFR-011 |
 | WI-1.512 | 12 §12.6 | `ovt_Job` implementation and cancellation plumbing (reduced, §16.3) | S | 0 (numbered 1) | M0.2 | WI-0.000 | FR-API-004, FR-API-006, FR-CLI-011, NFR-007, NFR-011 |
 | WI-1.570 | 14 §14.12 | Golden suite: BitReader and splitters | M | 1 | M1.3 | WI-0.556, WI-0.557, WI-1.107, WI-1.226, WI-1.227, WI-1.231 | FR-SYN-001 |
 | WI-1.571 | 14 §14.12 | Golden suite: ISOBMFF reader | L | 1 | M1.4 | WI-0.564, WI-1.221, WI-1.224 | FR-CNT-003 |
