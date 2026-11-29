@@ -45,8 +45,8 @@ SpecRef SpecRef::parse(const QString& text) {
     clause_tokens = 2;
   }
   const qsizetype split = tokens.size() - clause_tokens;
-  ref.standard = QStringList(tokens.first(split)).join(QLatin1Char(' '));
-  ref.clause = QStringList(tokens.last(clause_tokens)).join(QLatin1Char(' '));
+  ref.standard = tokens.first(split).join(QLatin1Char(' '));
+  ref.clause = tokens.last(clause_tokens).join(QLatin1Char(' '));
   return ref;
 }
 
