@@ -67,7 +67,7 @@ uint64_t row_sad(std::span<const uint8_t> a, std::span<const uint8_t> b, uint32_
   return sad;
 }
 
-// SPEC-ASSUMPTION(#850): like vf_scdet.c config_input(), sum luma only for planar YUV and every plane for gray or
+// §9.8.2: like vf_scdet.c config_input(), sum luma only for planar YUV and every plane for gray or
 // planar RGB. Three planes count as RGB when the colour description is set and says MatrixCoefficients 0.
 size_t sad_planes(const ovt_MetricPlanes& f) noexcept {
   const bool rgb = f.color.struct_size != 0 && f.color.matrix == 0;
