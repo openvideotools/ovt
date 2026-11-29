@@ -474,8 +474,8 @@ uint64_t decode_subs(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
       static_cast<void>(s.u("subsample_size", wide ? 32 : 16));
       s.u8("subsample_priority");
       s.u8("discardable");
-      // SPEC-ASSUMPTION(#876): the 14496-15 bit layout of codec_specific_parameters is not in public text this
-      // decoder may use, so the value is shown as is; `flags` says what a subsample is (0 = NAL unit / OBU).
+      // The 14496-15 bit layout of codec_specific_parameters is not in public text this decoder may use (#876, spec
+      // rc57), so the value is shown as is; `flags` says what a subsample is (0 = NAL unit / OBU).
       s.u32("codec_specific_parameters");
       if (mat_sub) {
         fb.end();
@@ -559,7 +559,7 @@ uint64_t decode_saio(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   const unsigned width = wide ? 8U : 4U;
   const uint32_t count = fit_entries(fb, declared, width, bytes_left(ctx, br, fb));
   // In a traf the offsets are relative to the base data offset, which is the start of the moof unless the tfhd
-  // says otherwise. SPEC-ASSUMPTION(#877): the moof start stands for the base (default-base-is-moof).
+  // says otherwise; the moof start stands for the base (default-base-is-moof; #877, spec rc57).
   const bool in_traf = ctx.parent_is("traf");
   const uint64_t base = in_traf ? ctx.moof_offset : 0;
   walk_fixed(ctx, br, fb, count, width, "offsets", "offset", [&](const Rd& e, uint64_t /*i*/) {

@@ -127,6 +127,13 @@ constexpr auto kCases = std::to_array<Case>({
     {"tenc", "schi", true},
     {"senc", "traf", true},
     {"pssh", "moov", true},
+    // WI-1.212 group E part 2: random access and segment index boxes.
+    {"tfra", "mfra", true},
+    {"mfro", "mfra", true},
+    {"sidx", "", true},
+    {"ssix", "", true},
+    {"prft", "", true},
+    {"emsg", "", true},
     // WI-1.210 group D part 2: sample groups, subsamples and auxiliary information.
     {"sgpd", "stbl", true},
     {"sbgp", "stbl", true},

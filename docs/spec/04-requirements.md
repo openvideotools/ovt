@@ -1117,7 +1117,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CNT | FR-CNT-018 | 1 | must | WI-1.239 |
 | CNT | FR-CNT-101 | 1 | must | WI-1.201, WI-1.224 |
 | CNT | FR-CNT-102 | 1 | must | WI-1.223 |
-| CNT | FR-CNT-103 | 1 | must | WI-1.232 |
+| CNT | FR-CNT-103 | 1 | must | WI-1.232, WI-1.232b |
 | CNT | FR-CNT-104 | 1 | must | WI-1.234 |
 | CNT | FR-CNT-105 | 1 | must | WI-1.229 |
 | CNT | FR-CNT-106 | 1 | must | WI-1.238 |
@@ -1256,7 +1256,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-023 | 1 | must | WI-1.450, WI-1.466 |
 | GUI | FR-GUI-024 | 1 | must | WI-1.466, WI-A.453 |
 | GUI | FR-GUI-025 | 1 | must | WI-1.450 |
-| GUI | FR-GUI-026 | 1 | must | WI-1.453 |
+| GUI | FR-GUI-026 | 1 | must | WI-1.453, WI-1.467 |
 | GUI | FR-GUI-027 | 1 | must | WI-1.454 |
 | GUI | FR-GUI-028 | 2 | should | WI-2.488 |
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
@@ -1292,10 +1292,10 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-108 | 1 | must | WI-0.034, WI-1.500 |
 | CLI | FR-CLI-109 | 1 | must | WI-1.500 |
 | API | FR-API-001 | 1 | must | WI-1.511, WI-4.540 |
-| API | FR-API-002 | 1 | must | WI-1.511, WI-4.541 |
+| API | FR-API-002 | 1 | must | WI-1.511, WI-1.511b, WI-4.541 |
 | API | FR-API-003 | 1 | must | WI-1.511 |
 | API | FR-API-004 | 1 | must | WI-1.512, WI-4.542 |
-| API | FR-API-005 | 1 | must | WI-1.511 |
+| API | FR-API-005 | 1 | must | WI-1.511, WI-1.511b |
 | API | FR-API-006 | 1 | must | WI-1.512 |
 | API | FR-API-007 | 4 | nice | WI-4.540, WI-4.542 |
 | API | FR-API-008 | 4 | nice | WI-4.540 |
@@ -1351,7 +1351,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | NFR | NFR-008 | 1 | must | WI-0.560, WI-1.450 |
 | NFR | NFR-009 | 1 | must | WI-0.087, WI-0.560 |
 | NFR | NFR-010 | 1 | must | WI-0.091, WI-0.092 |
-| NFR | NFR-011 | 1 | must | WI-1.511, WI-1.512 |
+| NFR | NFR-011 | 1 | must | WI-1.511, WI-1.511b, WI-1.512 |
 | NFR | NFR-012 | 0 | must | WI-0.033, WI-0.557 |
 | NFR | NFR-013 | 1 | must | WI-0.557, WI-1.224 |
 | NFR | NFR-014 | 2 | should | WI-2.151, WI-2.152 |
