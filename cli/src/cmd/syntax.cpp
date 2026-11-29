@@ -529,9 +529,18 @@ bool write_csv(std::FILE* out, const std::vector<Selected>& sel, const Plan& pla
     return csv.finish();
   }
   csv.row({"depth", "path", "name", "descriptor", "value", "bit_offset", "bit_length", "spec_ref"});
+  // §12.1.4: each unit is a container row with its file_span in absolute bits; its tree follows one level down,
+  // with the RBSP-relative spans the JSON prints. --depth counts from the tree root, as in json and text.
+  const int max_depth = args.depth < 0 ? -1 : args.depth + 1;
   for (const Selected& s : sel) {
+    const fb::Unit& u = *s.unit;
+    const std::uint64_t off = u.file_span() == nullptr ? 0 : u.file_span()->offset();
+    const std::uint64_t len = u.file_span() == nullptr ? 0 : u.file_span()->length();
+    const std::string path = fmt::format("units[{}]", u.index());
+    csv.row({"0", path, std::string(sv(u.type_name())), "unit", std::to_string(len), std::to_string(off * 8),
+             std::to_string(len * 8), ""});
     if (s.tree() != nullptr) {
-      csv_rows(csv, *s.tree(), fmt::format("units[{}]", s.unit->index()), 0, args.depth);
+      csv_rows(csv, *s.tree(), path + "/" + std::string(sv(s.tree()->name())), 1, max_depth);
     }
   }
   return csv.finish();
@@ -754,7 +763,8 @@ void pack_single(flatbuffers::FlatBufferBuilder& fbb, const Selected& s) {
   fbb.FinishSizePrefixed(fb::SyntaxNode::Pack(fbb, &node), "OVTS");
 }
 
-// The StreamIndex of the selected units, with header trees when they are printed.
+// The StreamIndex of the selected units, with header trees when they are printed: the same projection as the JSON
+// result (units filtered, frames and the other StreamIndex vectors left empty).
 void pack_index(flatbuffers::FlatBufferBuilder& fbb, const fb::StreamIndex& index, const std::vector<Selected>& sel,
                 const Plan& plan) {
   fb::StreamIndexT root;
@@ -837,6 +847,9 @@ std::optional<UsageIssue> check_args(const SyntaxArgs& args, const std::string& 
   }
   if (args.trace && g.format_from_flag && g.format != Format::Text) {
     return exclusive("--trace", "--format " + std::string(format_name(g.format)));
+  }
+  if (args.hex && (g.format == Format::Csv || g.format == Format::Fb)) {  // the bytes have no csv or fb form
+    return exclusive("--hex", "--format " + std::string(format_name(g.format)));
   }
   if (args.depth < -1) {
     return UsageIssue{"CLI-0001", fmt::format("bad value '{}' for --depth (0 or more; -1 = unlimited)", args.depth),
@@ -959,6 +972,22 @@ ovt_status open_stream(const SyntaxArgs& args, Opened& o) {
   return st;
 }
 
+// --hex: the raw and RBSP bytes of unit `i`. A stream without emulation prevention (AV1) has no separate RBSP
+// form; its RBSP is the raw bytes (#824).
+void fetch_bytes(const Opened& opened, flatbuffers::uoffset_t i, Selected& s, std::vector<Diagnostic>& diags) {
+  ovt_Buffer raw{nullptr, 0};
+  ovt_Buffer rbsp{nullptr, 0};
+  const ovt_status st = ovt_stream_unit_bytes(opened.stream.get(), i, &raw, &rbsp);
+  s.raw = take(raw);
+  s.rbsp = take(rbsp);
+  if (st != OVT_OK) {
+    diags.push_back(
+        make_diag("Warning", "CLI-0009", fmt::format("unit {}: bytes not available ({})", i, ovt_status_string(st))));
+  } else if (s.rbsp.empty()) {
+    s.rbsp = s.raw;
+  }
+}
+
 // The units the selectors, --diagnostics-only and --filter keep, with their trees and --hex bytes.
 std::vector<Selected> select_units(const SyntaxArgs& args, const Plan& plan, const Opened& opened,
                                    std::vector<Diagnostic>& diags) {
@@ -986,11 +1015,7 @@ std::vector<Selected> select_units(const SyntaxArgs& args, const Plan& plan, con
       continue;
     }
     if (args.hex) {
-      ovt_Buffer raw{nullptr, 0};
-      ovt_Buffer rbsp{nullptr, 0};
-      static_cast<void>(ovt_stream_unit_bytes(opened.stream.get(), i, &raw, &rbsp));
-      s.raw = take(raw);
-      s.rbsp = take(rbsp);
+      fetch_bytes(opened, i, s, diags);
     }
     if (!plan.tree) {
       s.header.clear();
@@ -1024,6 +1049,7 @@ void add_syntax_command(Cli& cli, SyntaxArgs& args) {
                "SyntaxNode members to print: name,descriptor,value,enum_name,span,spec_ref,children,diagnostics");
   a.add_flag("--all-units", args.all_units, "Header tree of every unit");
 
+  // SPEC-ASSUMPTION(#845): `ovt units` takes the global --format values like `ovt syntax`; there is no `table`.
   args.units = cli.app().add_subcommand("units", "Unit list (same as `syntax --list`)");
   args.units->add_option("file", args.file, "Input file")->required();
   args.units->add_option("-t,--track", args.track, "Track index as listed by `ovt info`");

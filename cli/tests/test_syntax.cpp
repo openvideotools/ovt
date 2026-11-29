@@ -203,6 +203,11 @@ TEST_CASE("syntax AT2: --unit N --hex: rbsp_hex is shorter than raw_hex iff epb_
     CHECK(at2_violations(s, with_epb).empty());
     CHECK(with_epb != 0);
   }
+  // AV1 has no emulation prevention: rbsp_hex equals raw_hex and epb_positions is empty (#824).
+  const Stream av1(kAv1, "obu");
+  std::size_t with_epb = 0;
+  CHECK(at2_violations(av1, with_epb).empty());
+  CHECK(with_epb == 0);
 }
 
 TEST_CASE("syntax AT3: every --trace line starts with [ovt]", "[cli][syntax][fast]") {
@@ -306,6 +311,9 @@ TEST_CASE("syntax usage errors", "[cli][syntax][fast]") {
   CHECK(r.err.find("CLI-0001") != std::string::npos);
   r = syntax(s, {"--fields", "name,bogus"});
   CHECK(r.code == 2);
+  r = syntax(s, {"--unit", "2", "--hex", "-f", "csv"});
+  CHECK(r.code == 2);
+  CHECK(r.err.find("CLI-0006") != std::string::npos);
   r = syntax(s, {"--unit", "2", "--depth", "-2"});
   CHECK(r.code == 2);
   CHECK(r.err.find("--depth") != std::string::npos);
@@ -387,9 +395,14 @@ TEST_CASE("syntax --fields and the CSV tree", "[cli][syntax][fast]") {
   REQUIRE(csv.code == 0);
   const auto ls = lines(csv.out);
   CHECK(ls[0] == "depth,path,name,descriptor,value,bit_offset,bit_length,spec_ref");
-  CHECK(std::find(ls.begin(), ls.end(),
-                  "2,units[2]/pic_parameter_set_rbsp/pps_pic_parameter_set_id,pps_pic_parameter_set_id,ue(v),0,16,1,"
-                  "H.265 7.3.2.3.1") != ls.end());
+  // §12.1.4: the unit container row (file_span in absolute bits, value = length in bytes), then the tree.
+  CHECK(ls[1] == "0,units[2],PPS_NUT,unit,7,608,56,");
+  CHECK(ls[2] == "1,units[2]/nal_unit,nal_unit,,,0,56,");
+  CHECK(
+      std::find(ls.begin(), ls.end(),
+                "3,units[2]/nal_unit/pic_parameter_set_rbsp/pps_pic_parameter_set_id,pps_pic_parameter_set_id,ue(v),0,"
+                "16,1,H.265 7.3.2.3.1") != ls.end());
+  CHECK(lines(syntax(s, {"--unit", "2", "-f", "csv", "--depth", "0"}).out).size() == 3);
 }
 
 TEST_CASE("syntax --filter", "[cli][syntax][fast]") {
