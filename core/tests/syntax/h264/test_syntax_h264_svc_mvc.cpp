@@ -651,7 +651,7 @@ std::string strip_epb(std::string_view line) {
 TEST_CASE("h264_layers: AT1 jvt_MVCNV_1 NAL 20 headers equal GStreamer's", "[syntax][h264][mvc][slow][needs-corpus]") {
   // tests/golden/h264/jvt_MVCNV_1.gst-slices.txt.gz: /mnt/project-files/wi-4.111/wi4111-gst-slice-probe.c run with
   // GStreamer 1.24 on the Mac Mini. FFmpeg's trace_headers, which the work item names, does not decompose NAL 14, 15
-  // or 20 (FFmpeg 6.1.1), so GStreamer is the open oracle for MVC slice headers (SPEC-ASSUMPTION(#851)).
+  // or 20 (FFmpeg 6.1.1), so GStreamer is the open oracle for MVC slice headers (#851).
   std::ifstream in(ovt::test::corpus_or_skip("jvt_MVCNV_1"), std::ios::binary);
   REQUIRE(in.good());
   const std::vector<uint8_t> data{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};

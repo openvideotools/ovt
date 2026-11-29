@@ -1329,9 +1329,10 @@ TEST_CASE("h264_slice_header_errors", "[syntax][h264][fast]") {
     REQUIRE_FALSE(u.error.has_value());
     CHECK(diag_codes(u.tree.root()).size() == 2);
   }
-  SECTION("3D-AVC slice extension: kept as bytes with SYN-H264-0070 (WI-4.111 part b, #529)") {
-    // nal_unit_header_3davc_extension() is 15 bits of zero-valid fields. SVC slices (NAL 20) are parsed since
-    // WI-4.111a (test_syntax_h264_svc_mvc.cpp); parse_slice_header() still rejects them below.
+  SECTION("SVC and 3D-AVC slice extensions take their own slice headers (WI-4.111, #529)") {
+    // nal_unit_header_3davc_extension() is 15 bits of zero-valid fields. SVC (NAL 20) and 3D-AVC (NAL 21) slice
+    // headers are parsed since WI-4.111a/b (test_syntax_h264_svc_mvc.cpp, test_syntax_h264_3davc.cpp);
+    // parse_slice_header() still rejects them below.
     for (const auto& [type, ext_bits, ext_value] : {std::tuple{20U, 23U, 3U}, std::tuple{21U, 15U, 0U}}) {
       BitWriter w;
       w.nal(3, type);
@@ -1340,18 +1341,9 @@ TEST_CASE("h264_slice_header_errors", "[syntax][h264][fast]") {
       w.ue(0);
       const Unit u = s.parse(slice_end(w));
       CAPTURE(type);
-      if (type == 20) {
-        // slice_header_in_scalable_extension() reads it, and this stream has no PPS 0.
-        REQUIRE(u.error.has_value());
-        CHECK(u.error->code == "SYN-H264-0010");
-      } else {
-        REQUIRE_FALSE(u.error.has_value());
-        CHECK_FALSE(u.slice.has_value());
-        CHECK(u.node("slice_layer_extension_bytes") != nullptr);
-        CHECK(u.node("slice_header") == nullptr);
-        CHECK(diag_codes(u.tree.root()) == std::vector<std::string>{"SYN-H264-0070"});
-        CHECK(s.activations.empty());
-      }
+      // Their slice headers read it, and this stream has no PPS 0.
+      REQUIRE(u.error.has_value());
+      CHECK(u.error->code == "SYN-H264-0010");
       // parse_slice_header() itself throws SYN-H264-0002 for these units (§7.9 table).
       const auto rbsp = ovt::rbsp_from_nal(slice_end(w)).rbsp;
       BitReader br(rbsp);
@@ -1606,7 +1598,6 @@ constexpr std::string_view kSvcMonoSubsetSps = "6f56001ef3a0507e156448";
 constexpr std::string_view kMfcSubsetSps = "6f86001e2ace814104aa5ae510a9021234f4a8a2331e204af4ae24";
 constexpr std::string_view kMfcReservedSubsetSps = "6f86001e32ce8141f955f288a42880";
 constexpr std::string_view kMvcdSubsetSps = "6f8a001e10b3a0507e5f2269512b3395cd27c9a8000003000800000301907314";
-constexpr std::string_view k3dAvcSubsetSps = "6f8b001e12b3a0507e5f2269512b3395cd264c20";
 
 using Refs = std::vector<std::vector<uint32_t>>;
 
@@ -1887,19 +1878,6 @@ TEST_CASE("h264_subset_sps_svc_mvcd_unit", "[syntax][h264][fast]") {
     CHECK(s.mvc_vui[0].view_id == std::vector<uint32_t>{0});
     CHECK(s.mvc_vui[0].pic_struct_present_flag);
     CHECK_FALSE(s.additional_extension2_flag);
-  }
-  SECTION("3D-AVC (139): the MVCD extension is parsed and the 3D-AVC extension kept as bytes (#552)") {
-    h264::SubsetSps s;
-    const auto p = parse_plain(from_hex(k3dAvcSubsetSps), [&](BitReader& br, SyntaxBuilder& b, const h264::NalHeader&) {
-      s = h264::parse_subset_sps(br, b);
-    });
-    CHECK(s.extension == h264::SubsetSpsExtension::Mvcd3dAvc);
-    CHECK(s.mvc.view_id == std::vector<uint32_t>{0, 3, 5});
-    CHECK(s.mvc.level_values.at(0).ops.at(0).num_depth_views == 2);
-    CHECK_FALSE(s.mvcd_vui_parameters_present_flag);
-    CHECK_FALSE(s.texture_vui_parameters_present_flag);
-    CHECK(diag_codes(p.tree.root()) == std::vector<std::string>{"SYN-H264-0071"});
-    CHECK(find_node(p.tree.root(), "subset_sps_extension") != nullptr);
   }
 }
 
