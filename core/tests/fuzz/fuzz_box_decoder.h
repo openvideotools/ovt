@@ -115,8 +115,8 @@ inline std::vector<uint8_t> decode_once(const Case& c, uint8_t version, uint32_t
       (*ctx.enc_for_track)[1] = iso::TrackEncryption{8, true};
     }
   }
-  const iso::RegistryEntry* e = c.fourcc.starts_with("uuid:") ? iso::lookup_uuid(uuid_of(c.fourcc))
-                                                               : iso::lookup(c.fourcc, ctx);
+  const iso::RegistryEntry* e =
+      c.fourcc.starts_with("uuid:") ? iso::lookup_uuid(uuid_of(c.fourcc)) : iso::lookup(c.fourcc, ctx);
   require(e != nullptr && e->decoder != nullptr);
 
   ovt::fb::BoxNodeT node;
