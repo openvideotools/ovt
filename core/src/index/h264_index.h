@@ -130,21 +130,51 @@ class FrameBoundary {
 /// subset SPS `subset`, or -1 when the subset SPS has no such view.
 [[nodiscard]] int32_t view_order_index(const syntax::h264::SubsetSps& subset, uint32_t view_id) noexcept;
 
-/// Picture detection for the slices of a layer > 0 (SVC dependency_id, MVC view order index). The first slice of a
-/// layer after on_access_unit() starts its picture; a later one starts another only when rules 1–9 fire against the
-/// previous slice of that layer. An SVC slice with quality_id > 0 refines its layer's picture and is never compared.
+/// Picture detection for the slices of a layer > 0 (SVC dependency_id, MVC / 3D-AVC view order index). The first slice
+/// of a layer after on_access_unit() starts its picture; a later one starts another only when rules 1–9 fire against
+/// the previous slice of that layer with the same DepthFlag. An SVC slice with quality_id > 0 refines its layer's
+/// picture and a predicted 3D-AVC slice header (pre_slice_header_src 1..3) lacks the compared fields: neither is
+/// compared. The texture and depth view components of a view (NAL 21, WI-4.111b) form one picture: the first slice of
+/// the other DepthFlag continues it.
 class LayerPictures {
  public:
   /// A new access unit started (FrameBoundary's starts_access_unit, or an end of sequence / stream).
-  void on_access_unit() noexcept { open_.fill(false); }
-  /// The slice `sh` of layer `layer` (1..255). Returns the §7.3.9 rules that start a new picture: {0} for the first
-  /// slice of the layer in the access unit, empty when the slice continues the layer's open picture.
-  [[nodiscard]] std::vector<uint8_t> on_slice(uint32_t layer, const syntax::h264::NalHeader& nal,
+  void on_access_unit() noexcept {
+    for (auto& o : open_) {
+      o.fill(false);
+    }
+    last_ = {};
+    voidx0_ = {};
+  }
+  /// The slice `sh` of layer `layer` (1..255) with DepthFlag `depth`. Returns the §7.3.9 rules that start a new
+  /// picture: {0} for the first slice of the layer in the access unit, empty when the slice continues the layer's
+  /// open picture.
+  [[nodiscard]] std::vector<uint8_t> on_slice(uint32_t layer, bool depth, const syntax::h264::NalHeader& nal,
                                               const syntax::h264::SliceHeader& sh, uint32_t pic_order_cnt_type);
+  /// Records the slice `sh` of layer `layer` (0 for the base view) as a Table J-2 source.
+  void note(uint32_t layer, bool depth, const syntax::h264::SliceHeader& sh) noexcept;
+  /// A predicted 3D-AVC slice header `sh` of layer `layer`: copies the picture fields of Table J-1 (frame_num … the
+  /// picture order count fields, and the derived structure) from the Table J-2 source slice seen in this access unit.
+  /// Returns false and leaves `sh` unchanged when the source was not seen.
+  bool fill_predicted(uint32_t layer, bool depth, syntax::h264::SliceHeader& sh) const noexcept;
 
  private:
-  std::array<bool, 256> open_{};
-  std::array<PictureKey, 256> prev_{};
+  struct Source {
+    bool valid = false;
+    uint32_t layer = 0;
+    uint32_t frame_num = 0;
+    bool field_pic_flag = false;
+    bool bottom_field_flag = false;
+    uint32_t idr_pic_id = 0;
+    uint32_t pic_order_cnt_lsb = 0;
+    int32_t delta_pic_order_cnt_bottom = 0;
+    std::array<int32_t, 2> delta_pic_order_cnt{};
+    PictureStructure structure = PictureStructure::Frame;
+  };
+  std::array<std::array<bool, 256>, 2> open_{};
+  std::array<std::array<PictureKey, 256>, 2> prev_{};
+  std::array<Source, 2> last_{};    // the latest slice of each DepthFlag (Table J-2 values 1 and 2)
+  std::array<Source, 2> voidx0_{};  // the first slice of view order index 0 of each DepthFlag (value 3)
 };
 
 // ---- POC (§7.3.10.1, H.264 §8.2.1) -----------------------------------------------------------------------------
