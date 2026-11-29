@@ -309,7 +309,10 @@ class H264Collector {
 
  private:
   void collect_frame(const fb::FrameInfo& frame, Collected& out) {
-    if (frame.units() == nullptr || frame.id() == nullptr) {
+    // SPEC-ASSUMPTION(#864): the trace is the base-layer HRD of Annex C; an enhancement-layer frame (layer_id > 0,
+    // WI-4.111 / H.265 nuh_layer_id) is left out without a diagnostic, and NAL 14 / 20 / 21 units inside a base-layer
+    // access unit count towards b(n). The operating-point HRDs of Annex G / H and SHVC are not modelled.
+    if (frame.units() == nullptr || frame.id() == nullptr || frame.layer_id() != 0) {
       return;
     }
     std::vector<uint32_t> sei_units;
@@ -344,10 +347,6 @@ class H264Collector {
           break;
       }
     }
-    // SPEC-ASSUMPTION(#864): the trace is the base-layer HRD of Annex C. An access unit whose VCL units
-    // are only NAL 20 / 21 (an enhancement-layer frame of WI-4.111) activates no base SPS and is left out; NAL 20 /
-    // 21 units inside a base-layer access unit count towards b(n) like any VCL unit. The SVC / MVC operating-point
-    // HRD (H.264 Annex G / H) is not modelled.
     if (!have_vcl || active == nullptr) {
       return;
     }
@@ -562,7 +561,10 @@ class H265Collector {
   }
 
   void collect_frame(const fb::FrameInfo& frame, Collected& out) {
-    if (frame.units() == nullptr || frame.id() == nullptr) {
+    // SPEC-ASSUMPTION(#864): the trace is the base-layer HRD of Annex C; an enhancement-layer frame (layer_id > 0,
+    // WI-4.111 / H.265 nuh_layer_id) is left out without a diagnostic, and NAL 14 / 20 / 21 units inside a base-layer
+    // access unit count towards b(n). The operating-point HRDs of Annex G / H and SHVC are not modelled.
+    if (frame.units() == nullptr || frame.id() == nullptr || frame.layer_id() != 0) {
       return;
     }
     std::vector<uint32_t> sei_units;
@@ -628,6 +630,9 @@ class H265Collector {
       syntax::SyntaxBuilder sb(br);
       sb.set_recording(false);
       const h265::NalHeader nal = h265::parse_nal_header(br, sb);
+      if (nal.nuh_layer_id != 0) {
+        return nullptr;  // #864: parameter sets of an enhancement layer share the id space; base layer only
+      }
       return std::make_unique<T>(parse(br, sb, nal));
     } catch (const ParseError&) {
       return nullptr;
@@ -673,7 +678,11 @@ class H265Collector {
     const Rbsp rbsp = rbsp_from_nal(raw);
     try {
       BitReader br(rbsp.rbsp);
-      br.skip_bits(16);  // nal_unit_header
+      syntax::SyntaxBuilder sb(br);
+      sb.set_recording(false);
+      if (h265::parse_nal_header(br, sb).nuh_layer_id != 0) {
+        return;  // #864
+      }
       const uint32_t pps_id = br.ue();
       const uint32_t sps_id = br.ue();
       if (pps_id < pps_to_sps_.size() && sps_id < sps_.size()) {
