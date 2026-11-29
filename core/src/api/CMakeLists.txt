@@ -9,3 +9,6 @@ target_sources(ovt_core_objects PRIVATE buffer.cpp cache_api.cpp file_api.cpp jo
 
 # WI-1.121: ovt/index.h (§12.3.8), the ovt_Stream handle and ovt_stream_build_index().
 target_sources(ovt_core_objects PRIVATE stream_api.cpp)
+
+# WI-2.151b: ovt/analysis.h (§12.3.10), the ovt_Analysis handle over the analysis Session.
+target_sources(ovt_core_objects PRIVATE analysis_api.cpp)

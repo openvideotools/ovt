@@ -12,6 +12,7 @@
 #include <array>
 #include <cstddef>
 #include <exception>
+#include <iterator>
 #include <map>
 #include <new>
 #include <optional>
@@ -23,6 +24,8 @@
 
 #include "fb_rewrite.hpp"
 #include "ovt/cxx/log.hpp"
+#include "ovt/cxx/model/plane.hpp"
+#include "ovt/cxx/model/units.hpp"
 
 namespace ovt::analysis {
 namespace {
@@ -37,6 +40,8 @@ constexpr uint8_t kH265FirstNonVcl = 32;
 constexpr uint8_t kAv1SequenceHeader = 1;
 constexpr uint8_t kObuExtensionFlag = 0x04;
 constexpr uint8_t kObuHasSizeField = 0x02;
+constexpr std::size_t kSourceHashBytes = 32;
+constexpr int kAv1Slots = 8;
 
 using ovt::fb::Codec;
 using ovt::fb::Severity;
@@ -170,6 +175,113 @@ std::vector<uint32_t> qp_hist_of(const flatbuffers::Vector<int16_t>& qp, bool av
   return hist;
 }
 
+// The nested FlatBuffer `bytes` as a verified `Table`, or nullptr.
+template <class Table>
+const Table* nested_root(const flatbuffers::Vector<uint8_t>* bytes) {
+  if (bytes == nullptr || bytes->empty()) {
+    return nullptr;
+  }
+  flatbuffers::Verifier verifier(bytes->data(), bytes->size());
+  return verifier.VerifyBuffer<Table>(nullptr) ? flatbuffers::GetRoot<Table>(bytes->data()) : nullptr;
+}
+
+// FrameInfo.ref_state as the codec table `Table` when ref_state_type names it (chapter 6 §6.3).
+template <class Table>
+const Table* ref_state_as(const ovt::fb::FrameInfo& f, std::string_view type_name) {
+  if (f.ref_state_type() == nullptr || f.ref_state_type()->string_view() != type_name) {
+    return nullptr;
+  }
+  return nested_root<Table>(f.ref_state());
+}
+
+// The lower-case hex of a 32-byte source hash (§6.6.2 source-hash); empty when the index carries none.
+std::string source_hash_hex(const ovt::fb::StreamIndex& index) {
+  const auto* hash = index.source_hash();
+  if (hash == nullptr || hash->size() != kSourceHashBytes) {
+    return {};
+  }
+  std::string hex;
+  for (const uint8_t b : *hash) {
+    fmt::format_to(std::back_inserter(hex), "{:02x}", b);
+  }
+  return hex;
+}
+
+// "L0[i]" / "L1[i]" (§6.3.1 H.26x RefSlot names; the "S<slice>:" forms of later slices are not resolved) → (list, i).
+std::optional<std::pair<int, uint32_t>> parse_list_entry(std::string_view name) {
+  if (name.size() < 5 || name[0] != 'L' || (name[1] != '0' && name[1] != '1') || name[2] != '[' || name.back() != ']') {
+    return std::nullopt;
+  }
+  uint32_t i = 0;
+  for (const char c : name.substr(3, name.size() - 4)) {
+    if (c < '0' || c > '9' || i > 1000) {
+      return std::nullopt;
+    }
+    i = i * 10 + static_cast<uint32_t>(c - '0');
+  }
+  return std::make_pair(name[1] - '0', i);
+}
+
+// FrameId of decode index `d` of the index, or nullopt when it names no frame.
+std::optional<ovt::fb::FrameId> frame_id_of(const ovt::fb::StreamIndex& index, int d) {
+  if (d < 0 || static_cast<uint32_t>(d) >= index.frames()->size()) {
+    return std::nullopt;
+  }
+  const auto* id = index.frames()->Get(static_cast<uint32_t>(d))->id();
+  return ovt::fb::FrameId(d, id != nullptr ? id->display_index() : -1);
+}
+
+// The AV1 DPB slot of RefSlot `slot` of frame `f`: its own `slot` field, else ref_frame_idx[index - 1] of the frame's
+// Av1RefState; -1 for the INTRA placeholder (index 0), an intra frame or an unknown slot.
+int av1_slot_of(const ovt::fb::RefSlot& slot, const ovt::fb::FrameInfo& f) {
+  if (slot.index() == 0 || slot.index() > 7) {
+    return -1;
+  }
+  const auto raw = static_cast<unsigned char>(slot.slot());  // byte: -1 (0xFF) = not mapped
+  int s = raw < kAv1Slots ? raw : -1;
+  if (s < 0) {
+    if (const auto* st = ref_state_as<ovt::fb::Av1RefState>(f, "Av1RefState");
+        st != nullptr && st->ref_frame_idx() != nullptr && st->ref_frame_idx()->size() == 7) {
+      s = st->ref_frame_idx()->Get(slot.index() - 1U);
+    }
+  }
+  return s < kAv1Slots ? s : -1;
+}
+
+// The frame a "L0[i]" / "L1[i]" RefSlot of the H.26x frame `f` names, through the index's first-slice lists
+// (§7.4.4: H.264 lists index AvcRefMarking.dpb_after, H.265 lists carry the frame); nullptr when unresolved.
+const ovt::fb::FrameId* h26x_list_entry(const ovt::fb::RefSlot& slot, const ovt::fb::FrameInfo& f) {
+  const auto entry = slot.name() != nullptr ? parse_list_entry(slot.name()->string_view()) : std::nullopt;
+  if (!entry) {
+    return nullptr;
+  }
+  const auto [list, i] = *entry;
+  if (const auto* m = ref_state_as<ovt::fb::AvcRefMarking>(f, "AvcRefMarking"); m != nullptr) {
+    const auto* pics = list == 0 ? m->RefPicList0() : m->RefPicList1();
+    if (pics == nullptr || i >= pics->size() || m->dpb_after() == nullptr) {
+      return nullptr;
+    }
+    const auto e = static_cast<unsigned char>(pics->Get(i));  // byte: -1 (0xFF) = no reference picture
+    return e < m->dpb_after()->size() ? m->dpb_after()->Get(e)->frame() : nullptr;
+  }
+  if (const auto* r = ref_state_as<ovt::fb::HevcRps>(f, "HevcRps"); r != nullptr) {
+    const auto* pics = list == 0 ? r->RefPicList0() : r->RefPicList1();
+    return pics != nullptr && i < pics->size() ? pics->Get(i)->frame() : nullptr;
+  }
+  return nullptr;
+}
+
+ovt::model::SampleFormat sample_format_of(const ovt::fb::PlaneRef& p) {
+  switch (p.sample_bytes()) {
+    case 1:
+      return ovt::model::SampleFormat::U8;
+    case 2:
+      return p.is_signed() ? ovt::model::SampleFormat::S16LE : ovt::model::SampleFormat::U16LE;
+    default:
+      return ovt::model::SampleFormat::S32LE;
+  }
+}
+
 }  // namespace
 
 std::vector<uint8_t> av1_obu_with_size_field(std::span<const uint8_t> obu) {
@@ -243,6 +355,10 @@ ovt_status Session::frame(int decode_index, uint32_t plane_stage_mask, const ovt
     return frame_impl(decode_index, plane_stage_mask, cancel, out, request);
   } catch (const std::bad_alloc&) {
     destroy_decoder();
+    return OVT_E_NOMEM;
+  } catch (const ovt::model::NoMemError& e) {
+    destroy_decoder();  // §6.6.3: the planes do not fit the store's hard cap; the GOP is decoded again on demand
+    diag(Severity::Error, "ANA-0008", e.what());
     return OVT_E_NOMEM;
   } catch (const ovt::io::IoError& e) {
     destroy_decoder();
@@ -374,7 +490,7 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
     }
   }
   // A6, A7
-  if (const ovt_status st = post_process(t, stage_mask, result.fb); st != OVT_OK) {
+  if (const ovt_status st = post_process(t, stage_mask, result); st != OVT_OK) {
     return st;
   }
   out = std::move(result.fb);
@@ -548,12 +664,102 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
       const std::span<const uint8_t> bytes(fb.data, fb.size);
       result.fb.assign(bytes.begin(), bytes.end());
       result.have = true;
-      // WI-2.151b copies the PlaneRef planes into the PictureStore here: they are valid only until release().
+      // The planes are valid only until release(): copy them into the store now (§7.5.3 A4).
+      if (const ovt_status cst = copy_planes(*fa, result); cst != OVT_OK) {
+        plugin_.api->release(dec_, fb);
+        destroy_decoder();
+        return cst;
+      }
     } else if (idx >= 0 && idx < target && options_.cache != nullptr) {
       options_.cache->store(static_cast<uint32_t>(idx), {fb.data, fb.size}, 0);
     }
     plugin_.api->release(dec_, fb);
   }
+}
+
+ovt_status Session::copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result) {
+  result.blob_ids.clear();
+  const std::string hash = source_hash_hex(index());
+  if (fa.planes() == nullptr || hash.empty()) {
+    return OVT_OK;  // nothing to copy, or an index without a source hash: the plugin-local ids stay
+  }
+  for (const ovt::fb::PlaneRef* p : *fa.planes()) {
+    // §6.6.2: the plugin emits the plugin-local form "<decode-index>/<stage>/<plane>"; the host prefixes the source
+    // hash and rejects anything else.
+    const std::string full = fmt::format("{}/{}", hash, p->blob_id() != nullptr ? p->blob_id()->string_view() : "");
+    ovt::model::BlobIdParts parts;
+    const bool well_formed = ovt::model::parse_blob_id(full, parts) && parts.kind == ovt::model::BlobKind::Plane &&
+                             parts.stage == p->stage() && parts.plane == p->plane();
+    const ovt_status st = well_formed ? store_plane(*p, full) : OVT_E_PLUGIN;
+    if (st != OVT_OK) {
+      diag(Severity::Error, "ANA-0009", fmt::format("plugin {} returned an invalid FrameAnalysis", plugin_.id));
+      return st;
+    }
+    result.blob_ids.push_back(full);
+  }
+  return OVT_OK;
+}
+
+ovt_status Session::store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id) {
+  if (options_.store == nullptr) {
+    return OVT_OK;
+  }
+  const uint8_t* data = nullptr;
+  std::size_t size = 0;
+  const ovt_status st = plugin_.api->plane(dec_, p.blob_id()->c_str(), &data, &size);
+  const std::size_t stride = p.stride_bytes();
+  const std::size_t needed =
+      p.height() == 0 ? 0 : stride * (p.height() - 1) + static_cast<std::size_t>(p.width()) * p.sample_bytes();
+  if (st != OVT_OK) {
+    return st == OVT_E_CORRUPT ? OVT_E_PLUGIN : st;
+  }
+  if ((needed > 0 && data == nullptr) || size < needed) {
+    return OVT_E_PLUGIN;  // WI-2.158 step 4: size >= stride × (height − 1) + width × sample_bytes
+  }
+  ovt::model::PlaneView view;
+  view.data = data;
+  view.width = p.width();
+  view.height = p.height();
+  view.stride_bytes = p.stride_bytes();
+  view.bit_depth = p.bit_depth();
+  view.sample_bytes = p.sample_bytes();
+  view.format = sample_format_of(p);
+  view.plane = p.plane();
+  view.stage = static_cast<uint8_t>(p.stage());
+  try {
+    options_.store->put(full_id, view);  // copies; NoMemError propagates to frame()
+  } catch (const std::invalid_argument&) {
+    return OVT_E_PLUGIN;  // a malformed PlaneRef (check_plane_view)
+  }
+  return OVT_OK;
+}
+
+std::shared_ptr<const ovt::model::PlaneBlob> Session::plane(std::string_view blob_id) const {
+  return options_.store != nullptr ? options_.store->get(blob_id) : nullptr;
+}
+
+std::optional<ovt::fb::FrameId> Session::ref_slot_frame(const ovt::fb::RefSlot& slot, int t) const {
+  const ovt::fb::FrameInfo& f = *index().frames()->Get(static_cast<uint32_t>(t));
+  if (index().codec() == Codec::AV1) {
+    // §6.3.1: refs[1..7] name LAST..ALTREF; the frame is the one in DPB slot ref_frame_idx[index - 1] before T,
+    // i.e. the nearest earlier frame's dpb_after[slot] (§7.5.3 A6). refs[0] is the INTRA placeholder.
+    const int s = av1_slot_of(slot, f);
+    if (s < 0) {
+      return std::nullopt;
+    }
+    for (int d = t - 1; d >= 0; --d) {
+      const auto* dpb = index().frames()->Get(static_cast<uint32_t>(d))->dpb_after();
+      if (dpb != nullptr && dpb->size() == kAv1Slots) {
+        return frame_id_of(index(), dpb->Get(static_cast<uint32_t>(s)));
+      }
+    }
+    return std::nullopt;
+  }
+  const ovt::fb::FrameId* ref = h26x_list_entry(slot, f);
+  if (ref == nullptr || ref->decode_index() < 0) {
+    return std::nullopt;
+  }
+  return *ref;
 }
 
 bool Session::is_rasl_of(int d, int rap) const {
@@ -580,7 +786,47 @@ bool Session::is_rasl_of(int d, int rap) const {
   return type == kH265RaslN || type == kH265RaslR;
 }
 
-ovt_status Session::post_process(int t, uint32_t stage_mask, std::vector<uint8_t>& fb) {
+// PlaneRef.blob_id in the full §6.6.2 form the planes were stored under (copy_planes).
+void Session::rewrite_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa,
+                             const std::vector<std::string>& blob_ids, FieldOverrides& root) {
+  if (fa.planes() == nullptr || blob_ids.empty() || blob_ids.size() != fa.planes()->size()) {
+    return;
+  }
+  std::vector<flatbuffers::Offset<flatbuffers::Table>> planes;
+  planes.reserve(blob_ids.size());
+  for (uint32_t i = 0; i < fa.planes()->size(); ++i) {
+    FieldOverrides ov;
+    ov.offsets["blob_id"] = fbb.CreateString(blob_ids[i]).o;
+    planes.emplace_back(copy_table_with(fbb, model_object("ovt.fb.PlaneRef"), as_table(fa.planes()->Get(i)), ov));
+  }
+  root.offsets["planes"] = fbb.CreateVector(planes).o;
+}
+
+// RefSlot.frame from the host's DPB model where the plugin only gave names / slots (§6.3.1, A6).
+void Session::rewrite_refs(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa, int t,
+                           FieldOverrides& root) const {
+  if (fa.refs() == nullptr) {
+    return;
+  }
+  std::vector<flatbuffers::Offset<flatbuffers::Table>> refs;
+  refs.reserve(fa.refs()->size());
+  bool changed = false;
+  for (const ovt::fb::RefSlot* slot : *fa.refs()) {
+    FieldOverrides ov;
+    const bool unset = slot->frame() == nullptr || slot->frame()->decode_index() < 0;
+    if (const auto id = unset ? ref_slot_frame(*slot, t) : std::nullopt) {
+      ov.set_struct("frame", *id);
+      changed = true;
+    }
+    refs.emplace_back(copy_table_with(fbb, model_object("ovt.fb.RefSlot"), as_table(slot), ov));
+  }
+  if (changed) {
+    root.offsets["refs"] = fbb.CreateVector(refs).o;
+  }
+}
+
+ovt_status Session::post_process(int t, uint32_t stage_mask, Pulled& result) {
+  std::vector<uint8_t>& fb = result.fb;
   const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
   if (fa->frame() == nullptr || fa->frame()->id() == nullptr || fa->frame()->id()->decode_index() != t) {
     destroy_decoder();
@@ -590,7 +836,8 @@ ovt_status Session::post_process(int t, uint32_t stage_mask, std::vector<uint8_t
   flatbuffers::FlatBufferBuilder fbb(fb.size() + 1024);
   FieldOverrides root;
   root.offsets["frame"] = rebuild_frame_info(fbb, *fa->frame(), *index().frames()->Get(static_cast<uint32_t>(t)), t);
-  // SPEC-ASSUMPTION(#253): RefSlot.frame from the DPB model waits for the WI-1.121 reference maps (WI-2.151b).
+  rewrite_planes(fbb, *fa, result.blob_ids, root);
+  rewrite_refs(fbb, *fa, t, root);
   if (is_empty(fa->qp_hist()) && fa->grid() != nullptr && !is_empty(fa->grid()->qp())) {
     root.offsets["qp_hist"] = fbb.CreateVector(qp_hist_of(*fa->grid()->qp(), index().codec() == Codec::AV1)).o;
   }

@@ -1,0 +1,100 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: LGPL-2.1-or-later
+/**
+ * @file ovt/analysis.h
+ * @brief Block-level analysis C API: one GOP-local analysis session per stream and plugin (chapter 12 §12.3.10,
+ *        chapter 07 §7.5, backbone §0.6.1).
+ *
+ * WI-2.151 declares the whole `ovt_Analysis` block of §12.3.10 and implements ovt_analysis_open(),
+ * ovt_analysis_plugin_id(), ovt_analysis_caps(), ovt_analysis_frame(), ovt_analysis_plane(),
+ * ovt_analysis_plane_copy() and ovt_analysis_close(). ovt_analysis_range() returns OVT_E_UNSUPPORTED until
+ * WI-2.523 lands. Plugin discovery (ovt/plugins.h, §12.3.11) is WI-2.520; until then the search path is
+ * $OVT_PLUGIN_PATH and the platform defaults of chapter 07 §7.5.1.
+ *
+ * Ownership (chapter 12 §12.3.1 rule 3): the FrameAnalysis of ovt_analysis_frame() and the copy of
+ * ovt_analysis_plane_copy() are owned by the caller and released with ovt_buffer_free(). The memory an
+ * ovt_PlaneView of ovt_analysis_plane() points to is owned by the handle and stays valid until the next
+ * ovt_analysis_frame() / ovt_analysis_range() call on that handle or ovt_analysis_close() (chapter 06 §6.6.3: a
+ * plane LRU of 4 frames per open stream). Thread-safety (rule 4, FR-API-005): an ovt_Analysis is used by one
+ * thread at a time; a concurrent call aborts in debug builds with "ovt_Analysis used from two threads" and
+ * returns OVT_E_INVALID_ARG in release builds.
+ */
+#ifndef OVT_ANALYSIS_H
+#define OVT_ANALYSIS_H
+
+#include <stddef.h> /* NOLINT(modernize-deprecated-headers): a C11 header */
+#include <stdint.h> /* NOLINT(modernize-deprecated-headers): a C11 header */
+
+#include "ovt/abi/analysis_decoder_v1.h"
+#include "ovt/decode.h"
+#include "ovt/index.h"
+#include "ovt/jobs.h"
+#include "ovt/status.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** Opaque analysis handle: bound to one stream and one plugin. Released with ovt_analysis_close(). */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef struct ovt_Analysis ovt_Analysis;
+
+/**
+ * Opens an analysis session on @p stream, whose StreamIndex must have been built (ovt_stream_build_index());
+ * OVT_E_INVALID_ARG otherwise. @p plugin_id names a registered plugin whose codec is the stream's, or is NULL for
+ * the default plugin of the codec (chapter 07 §7.5.1 default_for; OVT_E_UNSUPPORTED with DEC-PLUGIN-0001 logged
+ * when none is registered; an unknown id or a plugin for another codec is OVT_E_INVALID_ARG). The session owns
+ * the stream's PictureStore (chapter 06 §6.6.3 budgets are per open stream). @p stream must outlive the session.
+ */
+OVT_API ovt_status ovt_analysis_open(ovt_Stream* stream, const char* plugin_id, ovt_Analysis** out);
+/** The id of the plugin the session uses (handle-owned string); NULL for NULL. */
+OVT_API const char* ovt_analysis_plugin_id(const ovt_Analysis* analysis);
+/** The plugin's capabilities (owned by the plugin for the life of the process); NULL for NULL. */
+OVT_API const ovt_AnalysisCaps* ovt_analysis_caps(const ovt_Analysis* analysis);
+
+/**
+ * Decodes from the nearest random access point up to @p decode_index (GOP-local, ADR-009), reusing the warm
+ * decoder when the request continues the current GOP (chapter 07 §7.5.3), and returns that frame's FrameAnalysis
+ * (not size-prefixed) in *@p out, caller-owned. @p plane_stage_mask has one bit per ovt.fb.PlaneStage value; the
+ * delivered planes are listed in FrameAnalysis.planes[] with the blob ids of chapter 06 §6.6.2 and are read with
+ * ovt_analysis_plane(); a requested stage the plugin cannot deliver adds the Info diagnostic ANA-0001. @p job is
+ * nullable; cancellation is observed between frames and returns OVT_E_CANCELLED with the decoder kept for reuse.
+ * Errors: OVT_E_INVALID_ARG for a decode index outside the index; OVT_E_UNSUPPORTED with ANA-0005/0006/0007/0012
+ * (no RAP, RASL after a CRA, no parameter sets, enhancement layer); OVT_E_CORRUPT with ANA-0003/0004 (the plugin
+ * failed or produced nothing); OVT_E_PLUGIN with ANA-0009 (the plugin broke the FrameAnalysis contract);
+ * OVT_E_NOMEM when the planes do not fit the store's hard cap. The diagnostics are logged under the `analysis`
+ * module (chapter 07 §7.9.5).
+ */
+OVT_API ovt_status ovt_analysis_frame(ovt_Analysis* analysis, int decode_index, uint32_t plane_stage_mask, ovt_Job* job,
+                                      ovt_Buffer* out);
+
+/** Range callback of ovt_analysis_range(): a non-zero return stops the range with OVT_E_CANCELLED. */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef int (*ovt_analysis_frame_fn)(const ovt_Buffer* frame_analysis, void* user);
+/**
+ * Range variant: one callback per frame of [first, last] in decode order (WI-2.523). Returns OVT_E_UNSUPPORTED
+ * until that work item lands; OVT_E_INVALID_ARG for a NULL handle or callback.
+ */
+OVT_API ovt_status ovt_analysis_range(ovt_Analysis* analysis, int first_decode_index, int last_decode_index,
+                                      uint32_t plane_stage_mask, ovt_Job* job, ovt_analysis_frame_fn cb, void* user);
+
+/**
+ * The plane @p blob_id (a FrameAnalysis.planes[].blob_id of this session) as a read-only view into the handle's
+ * store; *@p out is fully written (struct_size included). OVT_E_INVALID_ARG when the id is unknown or no longer
+ * resident (evicted by a later ovt_analysis_frame(); WI-2.523 adds the ANA-LRU-0001 diagnostic).
+ */
+OVT_API ovt_status ovt_analysis_plane(ovt_Analysis* analysis, const char* blob_id, ovt_PlaneView* out);
+/**
+ * Like ovt_analysis_plane() but returns a caller-owned, tightly packed copy (stride = width * sample_bytes,
+ * rows back to back, little-endian samples) in *@p out.
+ */
+OVT_API ovt_status ovt_analysis_plane_copy(ovt_Analysis* analysis, const char* blob_id, ovt_Buffer* out);
+
+/** Destroys the decoder instance and the plane store, then frees the handle. NULL is a no-op. */
+OVT_API void ovt_analysis_close(ovt_Analysis* analysis);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif /* OVT_ANALYSIS_H */
