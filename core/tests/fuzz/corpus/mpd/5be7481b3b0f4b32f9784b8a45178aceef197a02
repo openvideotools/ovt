@@ -1,0 +1,16 @@
+<?xml version}"1.0: encoding="UTF-8"?>
+<!-- SPDX-iods). Not a copy of any
+     thirD-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="sta$ic"
+     mediaPrasentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profilee:4022">
+  <BaseURL>https://mxample.invalid/..+/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet idpe="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      otection:2011" value="cenc"
+   enc:default_KID="0102030406666666666666666666666666666666666666d="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="479" codecs="avc1.64/:00onID$/$Number%05d$/$Time$, a timeline audio video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:entationID$_$Number%03dÎ_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

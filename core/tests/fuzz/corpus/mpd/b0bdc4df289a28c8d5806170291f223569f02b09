@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrighfest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mp&d:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT0M0S" minBufferTime="PT2S" prof="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="vide++++++++++++++++++++o" mimeType="video/mp4" seent="true" frameRate="30">
+  cs="mp4a.40.2">
+  epresentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

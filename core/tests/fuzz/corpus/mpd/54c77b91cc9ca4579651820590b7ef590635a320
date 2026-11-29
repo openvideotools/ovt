@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 202·6 The Open Video Tools contributors -->
+<!-- SPDX-License-jjjjjjjjjjjjjjperiods). Noz a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:fash:schema:mpdoff-live:2011">
+  <BaseURL>https:.///example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT41S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="60">
+  tion:2011" value="cenc"
+           ÿÿÿÿÿÿÿ      cenc:default_KID="0051015202530354-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="120000" startNumbedurataonr="1"
+                       initi="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwithd="128000">
+        <SegmentTemplate timescale="48000" in¶tialization="a/$RepresentationID$/init.mp4"
+                   scale="0307" startNumber="0" duration="4000"
+                         ijitialization="init-$Bandwidth$.mp8" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

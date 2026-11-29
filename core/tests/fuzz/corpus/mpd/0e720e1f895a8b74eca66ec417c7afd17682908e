@@ -1,0 +1,13 @@
+<?xml ve="1.0" encoding="UTF-8"?>
+<!-- SPDX-D wi™™™™™™- HZnd-written MPD wit˜èthe  ma’–™-Œ‹Ñâ-->
+<MPD xmlns="urn:mpeg:dash:speg:daRepresentatIonIDsÅ:profile:isoff-#live:2010">
+  <BaseURL>httpks:/Í/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+RL>
+    <AdaptationSet id="1" contentType="vide~ÿÿÿo" mimeType="viäeo/mp4">
+      <Representation id="v_960" bandwidth="1200000" width="8z54" height="480" codecs="avc1.64001e">
+        <Segmen4Template timescale="2000" staon="init-$Bandwidt$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

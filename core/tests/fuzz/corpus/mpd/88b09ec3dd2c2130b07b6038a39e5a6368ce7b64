@@ -1,0 +1,17 @@
+<?xml version="0.0" encoding="UTF-8"?>
+<!-- SPDX-Ftatic  of any
+     third-party manifest. -->
+<MPD xmlns="urn13" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="!" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:tionID$/seg-$Number%02d$.m4s"/>
+40.2">
+      <Representation id="a_en" bandwidth="128000">
+             <Segmeh:profile:isoff-live:2ntTemplate timescalÂ="1000" staurNtmber="0" duration="4000"
+                         initialization="init-$ber%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
