@@ -127,11 +127,13 @@ struct Rd {
   BitReader& r;
   bool mat;
 
+  // NOLINTBEGIN(modernize-use-nodiscard)
   uint64_t u(std::string_view name, unsigned nbits) const { return mat ? fb.u(name, nbits) : r.u(nbits); }
   uint32_t u8(std::string_view name) const { return static_cast<uint32_t>(u(name, 8)); }
   uint32_t u16(std::string_view name) const { return static_cast<uint32_t>(u(name, 16)); }
   uint32_t u32(std::string_view name) const { return static_cast<uint32_t>(u(name, 32)); }
   int64_t i16(std::string_view name) const { return mat ? fb.i16(name) : r.i(16); }
+  // NOLINTEND(modernize-use-nodiscard)
   void reserved(unsigned nbits) const {
     if (mat) {
       fb.reserved(nbits);
@@ -140,7 +142,7 @@ struct Rd {
     }
   }
   // n bytes; an empty span when the entry is not materialised.
-  std::span<const uint8_t> bytes(std::string_view name, uint64_t n) const {
+  std::span<const uint8_t> bytes(std::string_view name, uint64_t n) const {  // NOLINT(modernize-use-nodiscard)
     if (mat) {
       return fb.bytes(name, n);
     }
@@ -284,6 +286,39 @@ bool decode_group_entry(const Rd& e, std::string_view type) {
   return true;
 }
 
+struct BoundedEntry {
+  const std::string& type;
+  uint32_t index;
+  uint64_t length;
+  uint64_t begin;
+  bool mat;
+};
+
+// A version 1 entry with a description_length: read from a reader of exactly that many bytes, so a wrong length
+// cannot shift the entries after it (14496-12 §8.9.3).
+void decode_bounded_entry(FieldBuilder& fb, BitReader& br, const BoundedEntry& be) {
+  BitReader sub(br.bytes(br.bit_pos() / 8U, be.length));
+  fb.rebind(sub, be.begin);
+  const Rd s{fb, sub, be.mat};
+  bool known_type = true;
+  bool overrun = false;
+  try {
+    known_type = decode_group_entry(s, be.type);
+  } catch (const ParseError&) {
+    overrun = true;
+    fb.diag(Severity::Error, "CNT-1014",
+            "sgpd '" + be.type + "' entry " + std::to_string(be.index) + " needs more than its description_length of " +
+                std::to_string(be.length) + " bytes");
+  }
+  if (!known_type) {
+    static_cast<void>(s.bytes("description", be.length));
+  } else if (!overrun && sub.bits_left() >= 8U) {
+    static_cast<void>(s.bytes("padding", sub.bits_left() / 8U));
+  }
+  br.skip_bytes(be.length);
+  fb.rebind(br, be.begin + be.length);
+}
+
 uint64_t decode_sgpd(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   const SpecRefScope scope(fb, kRefSgpd);
   if (!known_version(fb, 2)) {
@@ -323,28 +358,7 @@ uint64_t decode_sgpd(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
       throw ParseError("BR-0001", "sgpd description_length beyond the box", br.bit_pos());
     }
     if (version == 1 && length > 0) {
-      // The entry is read from a reader of exactly description_length bytes, so a wrong length cannot shift the
-      // entries after it (14496-12 §8.9.3).
-      BitReader sub(br.bytes(br.bit_pos() / 8U, length));
-      fb.rebind(sub, begin);
-      const Rd s{fb, sub, mat};
-      bool known_type = true;
-      bool overrun = false;
-      try {
-        known_type = decode_group_entry(s, type);
-      } catch (const ParseError&) {
-        overrun = true;
-        fb.diag(Severity::Error, "CNT-1014",
-                "sgpd '" + type + "' entry " + std::to_string(i) + " needs more than its description_length of " +
-                    std::to_string(length) + " bytes");
-      }
-      if (!known_type) {
-        static_cast<void>(s.bytes("description", length));
-      } else if (!overrun && sub.bits_left() >= 8U) {
-        static_cast<void>(s.bytes("padding", sub.bits_left() / 8U));
-      }
-      br.skip_bytes(length);
-      fb.rebind(br, begin + length);
+      decode_bounded_entry(fb, br, {type, i, length, begin, mat});
     } else if (!decode_group_entry(e, type)) {
       if (version == 1) {
         static_cast<void>(e.bytes("description", 0));  // description_length 0: nothing to keep
@@ -456,7 +470,7 @@ uint64_t decode_subs(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   fb.end();
   derived_sibling(fb, "entries.derived",
                   std::to_string(subsamples) + " subsamples in " + std::to_string(count) + " entries");
-  const uint32_t flags = static_cast<uint32_t>(fb.node().flags < 0 ? 0 : fb.node().flags);
+  const auto flags = static_cast<uint32_t>(fb.node().flags < 0 ? 0 : fb.node().flags);
   derived_sibling(
       fb, "flags.derived",
       flags == 0 ? "subsamples are NAL units (AVC, HEVC, VVC) or OBUs (AV1)" : "codec-specific subsample type");
@@ -547,7 +561,7 @@ uint64_t decode_padb(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
     return 0;
   }
   const uint32_t samples = fb.u32("sample_count");
-  const uint32_t declared = static_cast<uint32_t>((uint64_t{samples} + 1U) / 2U);  // two samples per byte
+  const auto declared = static_cast<uint32_t>((uint64_t{samples} + 1U) / 2U);  // two samples per byte
   const uint32_t count = fit_entries(fb, declared, 1, bytes_left(ctx, br, fb));
   walk_fixed(ctx, br, fb, count, 1, "entries", "entry", [&](const Rd& e, uint64_t /*i*/) {
     e.reserved(1);

@@ -104,7 +104,7 @@ Walked walk_bytes(const Bytes& data, std::initializer_list<std::string_view> pat
       n = top.get();
     }
   }
-  for (auto it = path.begin() + 1; it != path.end(); ++it) {
+  for (const auto* it = path.begin() + 1; it != path.end(); ++it) {
     REQUIRE(n != nullptr);
     n = child(*n, *it);
   }
@@ -175,7 +175,7 @@ TEST_CASE("sgpd(seig) v1: pattern, IV size and KID of every entry", "[container]
   CHECK(need(sgpd.fields, "grouping_type").svalue == "seig");
   CHECK(need(sgpd.fields, "default_length").uvalue == 0);
   // default_length 0 means every entry has a description_length; the first box above lacks it, so it is truncated.
-  CHECK(sgpd.diagnostics.size() >= 1);
+  CHECK_FALSE(sgpd.diagnostics.empty());
 
   const BoxNodeT& rot = *w.parent->children[1];
   const FieldT& e0 = entry(rot, "entries", "entry", 0);
