@@ -134,6 +134,22 @@ constexpr auto kCases = std::to_array<Case>({
     {"ssix", "", true},
     {"prft", "", true},
     {"emsg", "", true},
+    // WI-1.216 groups K and M: `uuid` boxes (the usertype is in `fourcc`; "uuid" = unknown usertype) and QuickTime.
+    {"uuid:8974dbce-7be7-4c51-84f9-7148f9882554", "schi", true},
+    {"uuid:a2394f52-5a9b-4f14-a244-6c427c648df4", "traf", true},
+    {"uuid:6d1d9b05-42d5-44e6-80e2-141daff757b2", "traf", true},
+    {"uuid:d4807ef2-ca39-4695-8e54-26cb9e46a79f", "traf", true},
+    {"uuid:d08a4f18-10f3-4a82-b6c8-32d8aba183d3", "moov", true},
+    {"uuid:be7acfcb-97a9-42e8-9c71-999491e3afac", "", false},
+    {"uuid", "", false},
+    {"clef", "tapt", true},
+    {"prof", "tapt", true},
+    {"enof", "tapt", true},
+    {"gmin", "gmhd", true},
+    {"text", "gmhd", false},
+    {"mp4a", "wave", false},
+    {"enda", "wave", false},
+    {"chan", "mp4a", true, "stsd"},
 });
 
 void require(bool ok) {
@@ -146,6 +162,31 @@ iso::FourCC cc_of(std::string_view s) {
   iso::FourCC cc{};
   std::memcpy(cc.data(), s.data(), cc.size());
   return cc;
+}
+
+// "uuid:8974dbce-7be7-4c51-84f9-7148f9882554" -> the 16 usertype bytes.
+std::array<uint8_t, 16> uuid_of(std::string_view s) {
+  std::array<uint8_t, 16> out{};
+  size_t n = 0;
+  int hi = -1;
+  for (const char ch : s.substr(5)) {
+    int v = -1;
+    if (ch >= '0' && ch <= '9') {
+      v = ch - '0';
+    } else if (ch >= 'a' && ch <= 'f') {
+      v = ch - 'a' + 10;
+    }
+    if (v < 0) {
+      continue;
+    }
+    if (hi < 0) {
+      hi = v;
+    } else if (n < out.size()) {
+      out.at(n++) = static_cast<uint8_t>((hi << 4) | v);
+      hi = -1;
+    }
+  }
+  return out;
 }
 
 std::vector<uint8_t> decode_once(const Case& c, uint8_t version, uint32_t flags, uint8_t ctx_bits,
@@ -174,11 +215,16 @@ std::vector<uint8_t> decode_once(const Case& c, uint8_t version, uint32_t flags,
       (*ctx.enc_for_track)[1] = iso::TrackEncryption{8, true};
     }
   }
-  const iso::RegistryEntry* e = iso::lookup(c.fourcc, ctx);
+  const iso::RegistryEntry* e = nullptr;
+  if (c.fourcc.starts_with("uuid:")) {
+    e = iso::lookup_uuid(uuid_of(c.fourcc));
+  } else {
+    e = iso::lookup(c.fourcc, ctx);
+  }
   require(e != nullptr && e->decoder != nullptr);
 
   ovt::fb::BoxNodeT node;
-  node.fourcc = std::string(c.fourcc);
+  node.fourcc = c.fourcc.starts_with("uuid") ? "uuid" : std::string(c.fourcc);
   node.header_length = 8;
   const uint64_t extra = c.fullbox ? 4U : 0U;
   node.file_span = std::make_unique<ovt::fb::ByteSpan>(0, 8 + extra + payload.size());

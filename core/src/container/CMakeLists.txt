@@ -22,8 +22,10 @@ target_sources(
           isobmff/decoders/encryption.cpp
           isobmff/decoders/movie.cpp
           isobmff/decoders/pssh_systems.cpp
+          isobmff/decoders/quicktime.cpp
           isobmff/decoders/sample_entries.cpp
           isobmff/decoders/sample_tables.cpp
+          isobmff/decoders/uuid_boxes.cpp
           isobmff/edit_list.cpp
           isobmff/field_builder.cpp
           isobmff/fragments.cpp
