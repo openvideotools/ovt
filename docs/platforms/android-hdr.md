@@ -41,7 +41,8 @@ Start-up order:
    pattern. `surfaceChanged` (`nativeSurfaceChanged`) keeps the EGL surface and redraws at the new size,
    `surfaceRedrawNeeded` redraws, and `surfaceDestroyed` (`nativeSurfaceDestroyed`) releases everything, including
    the window reference `ANativeWindow_fromSurface` added. `surface_lifecycle.h` keeps that bookkeeping (at most
-   one window held), and `OvtNative.surfaceStats()` exposes it to the instrumentation tests.
+   one window held), and `OvtNativeTest.surfaceStats()` (debug builds only) exposes it to the
+   instrumentation tests.
 5. On API 34+ an `HdrSdrRatioChangedListener` forwards the live headroom with `OvtNative.setHeadroom()`.
 
 | Encoding | Dataspace (field constants) | NDK name | Log line |

@@ -86,13 +86,6 @@ object OvtNative {
         visible: Boolean,
     )
 
-    /**
-     * `ovt_jni_surface_stats`, a test hook (HdrSurfaceGeometryTest): the native window bookkeeping as
-     * `[held, acquired, released, inits, failures, resizes, width, height, visible, ready]` (see [SurfaceStats]).
-     */
-    @JvmStatic
-    external fun surfaceStats(): LongArray?
-
     /** `ovt_jni_set_headroom`: the live `Display.hdrSdrRatio` (API 34+) for `DisplayTarget.headroom`. */
     @JvmStatic
     external fun setHeadroom(

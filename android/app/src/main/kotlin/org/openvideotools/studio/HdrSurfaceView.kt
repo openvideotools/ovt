@@ -208,31 +208,6 @@ class HdrSurfaceView
         }
     }
 
-/** The native window bookkeeping of WI-A.400 (`OvtNative.surfaceStats`), for the instrumentation tests. */
-data class SurfaceStats(
-    val held: Long,
-    val acquired: Long,
-    val released: Long,
-    val inits: Long,
-    val failures: Long,
-    val resizes: Long,
-    val width: Long,
-    val height: Long,
-    val visible: Boolean,
-    val ready: Boolean,
-) {
-    companion object {
-        /** Reads `OvtNative.surfaceStats()`; null when the native side could not allocate the array. */
-        fun read(): SurfaceStats? {
-            val v = OvtNative.surfaceStats() ?: return null
-            if (v.size < FIELDS) return null
-            return SurfaceStats(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8] != 0L, v[9] != 0L)
-        }
-
-        private const val FIELDS = 10
-    }
-}
-
 /**
  * What the QML root's `pictureSurfaceChanged(string)` signal carries (WI-A.400): the picture area in window pixels and
  * the visibility rule's verdict, as `"x,y,width,height,visible"` with visible 0 or 1. SPEC-ASSUMPTION(#849): one
