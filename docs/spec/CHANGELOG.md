@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc53 — 2026-11-29
+
+PATCH-level: spec-amendment pass 33 (one accepted `spec-question` answer, raised by WI-A.400). Internal Android app glue and test wording only: no public header, FlatBuffers schema, plugin ABI or CLI grammar change (the `ovt_jni_*` functions are not part of the C API, §13.4.4).
+
+- 13 §13.4.4 JNI block; 10 WI-A.400 Interface, AT2 and notes; 11 §11.5.5 rules 1–3 — the WI-A.400 `nativeSurface*`/`nativeSetVisible` names are the Kotlin `external fun`s with `session` first, backed by `ovt_jni_surface_attach`, the new `ovt_jni_surface_resize`, `ovt_jni_surface_detach`, the new `ovt_jni_set_visible` and a test-only `ovt_jni_surface_stats`; §11.5.5 rule 2 now matches #436 (default z-order below the Qt UI, no `setZOrderMediaOverlay`); AT2 asserts one live window reference after a `configChanges` rotation and a leak-free `Activity.recreate()` (LeakCanary, `androidTestImplementation` only); the QML → Kotlin geometry crosses as one `pictureSurfaceChanged(string)` signal; window focus is ignored in the visibility rule (#702) — WI-A.400 (#849)
+
 ## 1.0.0-rc52 — 2026-11-29
 
 PATCH-level: spec-amendment pass 32 (five accepted `spec-question` answers from the WI-1.504 reviews, Fable-triaged). No public header, FlatBuffers schema, plugin ABI or CLI grammar change; two new `CLI-0006` cases.
