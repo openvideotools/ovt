@@ -32,7 +32,7 @@ ovt_catch_discover_tests(ovt_tests_syntax_trace)
 add_subdirectory(av1)
 # H.265 parameter-set parsers (WI-1.112).
 add_subdirectory(h265)
+# WI-1.572: the header-parser golden suite; before h264, whose svc_mvc test links ovt_syntax_golden (licence manifest).
+add_subdirectory(golden)
 # H.264 header parsers (WI-1.108 onward).
 add_subdirectory(h264)
-# WI-1.572: the header-parser golden suite (trace_headers / gstparse goldens of every codec).
-add_subdirectory(golden)

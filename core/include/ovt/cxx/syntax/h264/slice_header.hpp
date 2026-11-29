@@ -3,7 +3,8 @@
 //
 // H.264 slice_header() (§7.3.3), ref_pic_list_modification() / ref_pic_list_mvc_modification() (§7.3.3.1,
 // H.7.3.3.1.1), pred_weight_table() (§7.3.3.2) and dec_ref_pic_marking() (§7.3.3.3) with their derived variables:
-// chapter 7 §7.3.4 rows 24–27 and §7.3.7, WI-1.109. C++ helper header (D22): semi-public, no ABI promise.
+// chapter 7 §7.3.4 rows 24–27 and §7.3.7, WI-1.109; slice_header_in_scalable_extension() (G.7.3.3.4, row 22),
+// WI-4.111. C++ helper header (D22): semi-public, no ABI promise.
 
 #ifndef OVT_CXX_SYNTAX_H264_SLICE_HEADER_HPP
 #define OVT_CXX_SYNTAX_H264_SLICE_HEADER_HPP
@@ -18,6 +19,7 @@
 #include "ovt/cxx/bitreader.hpp"
 #include "ovt/cxx/syntax/h264/nal_header.hpp"
 #include "ovt/cxx/syntax/h264/pps.hpp"
+#include "ovt/cxx/syntax/h264/prefix_nal.hpp"
 #include "ovt/cxx/syntax/h264/sps.hpp"
 #include "ovt/cxx/syntax/syntax_builder.hpp"
 
@@ -124,6 +126,41 @@ struct DecRefPicMarking {
   BitSpan span{0, 0};
 };
 
+/// The SVC elements of slice_header_in_scalable_extension() (G.7.3.3.4 of H.264 (08/2021)), WI-4.111. Absent ones
+/// hold their G.7.4.3.4 inferred values where the subset SPS gives them (chroma phases, scaled offsets for ESS idc 1,
+/// tcoeff_level_prediction_flag), scan_idx_end 15, else 0.
+struct SvcSliceHeaderExtension {  // NOLINT(clang-analyzer-optin.performance.Padding): syntax-table order
+  bool base_pred_weight_table_flag = false;
+  bool store_ref_base_pic_flag = false;
+  bool has_dec_ref_base_pic_marking = false;
+  DecRefBasePicMarking dec_ref_base_pic_marking;
+  bool has_ref_layer_dq_id = false;  // !no_inter_layer_pred_flag && quality_id == 0
+  uint32_t ref_layer_dq_id = 0;
+  uint32_t disable_inter_layer_deblocking_filter_idc = 0;
+  int32_t inter_layer_slice_alpha_c0_offset_div2 = 0;
+  int32_t inter_layer_slice_beta_offset_div2 = 0;
+  bool constrained_intra_resampling_flag = false;
+  bool ref_layer_chroma_phase_x_plus1_flag = true;
+  uint32_t ref_layer_chroma_phase_y_plus1 = 1;
+  int32_t scaled_ref_layer_left_offset = 0;
+  int32_t scaled_ref_layer_top_offset = 0;
+  int32_t scaled_ref_layer_right_offset = 0;
+  int32_t scaled_ref_layer_bottom_offset = 0;
+  bool slice_skip_flag = false;
+  uint32_t num_mbs_in_slice_minus1 = 0;
+  bool adaptive_base_mode_flag = false;
+  bool default_base_mode_flag = false;
+  bool adaptive_motion_prediction_flag = false;
+  bool default_motion_prediction_flag = false;
+  bool adaptive_residual_prediction_flag = false;
+  bool default_residual_prediction_flag = false;
+  bool tcoeff_level_prediction_flag = false;
+  uint32_t scan_idx_start = 0;
+  uint32_t scan_idx_end = 15;
+  // derived
+  uint32_t DQId = 0;  // (dependency_id << 4) + quality_id (G.7.4.1.1)
+};
+
 /// PictureStructure of the slice (chapter 6 FrameInfo.structure).
 enum class PictureStructure : uint8_t { Frame = 0, TopField = 1, BottomField = 2, Mbaff = 3 };
 
@@ -176,6 +213,11 @@ struct SliceHeader {  // NOLINT(clang-analyzer-optin.performance.Padding)
   uint32_t slice_group_change_cycle_bits =
       0;  // the u(v) width, Ceil(Log2(PicSizeInMapUnits ÷ SliceGroupChangeRate + 1))
   PictureStructure structure = PictureStructure::Frame;
+  /// slice_header_in_scalable_extension() (nal_unit_type 20 with svc_extension_flag 1): the SVC elements. The fields
+  /// above hold the elements it shares with slice_header(); for quality_id > 0 the ones it does not read keep the
+  /// defaults of this struct (the inference from the quality_id 0 slice, G.7.4.3.4, is not applied).
+  bool svc = false;
+  SvcSliceHeaderExtension svc_ext;
   uint64_t header_bits = 0;  // bit offset of slice_data() in the RBSP (the NAL header included)
   BitSpan span{0, 0};
   const SyntaxNodeBuffer* tree = nullptr;
@@ -200,14 +242,20 @@ DecRefPicMarking parse_dec_ref_pic_marking(BitReader& br, SyntaxBuilder& b, bool
 /// header (H.7.3.3.4: the same syntax with the subset SPS as the active SPS). The reader stands after the NAL
 /// header; the RBSP remainder is recorded as the opaque `slice_data` node by the caller (parse_slice_layer()).
 /// Throws ParseError SYN-H264-0010 when the PPS or its (subset) SPS is missing, SYN-H264-0002 on a range violation
-/// and for an SVC / 3D-AVC enhancement-layer slice (WI-4.111, #529).
+/// and for an SVC / 3D-AVC enhancement-layer slice (#529; those take parse_slice_header_in_scalable_extension()).
 SliceHeader parse_slice_header(BitReader& br, SyntaxBuilder& b, const NalHeader& nal, const ParameterSets& sets);
+
+/// Row 22: slice_header_in_scalable_extension() (G.7.3.3.4) of an SVC NAL 20 unit, with Sps::subset of the active
+/// subset SPS. Throws ParseError SYN-H264-0010 when the PPS or subset SPS is missing, SYN-H264-0002 on a range
+/// violation, an SP / SI slice_type, a non-SVC unit or a subset SPS without the SVC extension (WI-4.111).
+SliceHeader parse_slice_header_in_scalable_extension(BitReader& br, SyntaxBuilder& b, const NalHeader& nal,
+                                                     const ParameterSets& sets);
 
 /// slice_layer_without_partitioning_rbsp() (§7.3.2.8) and slice_layer_extension_rbsp() (§7.3.2.13): node
 /// `slice_layer_without_partitioning_rbsp` / `slice_layer_extension_rbsp` holding `slice_header` and the opaque
-/// `slice_data`. A NAL 20 unit with svc_extension_flag = 1 or a NAL 21 unit with avc_3d_extension_flag = 1 is kept
-/// as the opaque `slice_layer_extension_bytes` with Info SYN-H264-0070 and returns std::nullopt: its
-/// slice_header_in_scalable_extension() is WI-4.111's (§7.9 table, #529).
+/// `slice_data`. A NAL 20 unit with svc_extension_flag = 1 holds slice_header_in_scalable_extension() (WI-4.111). A
+/// NAL 21 unit with avc_3d_extension_flag = 1 is kept as the opaque `slice_layer_extension_bytes` with Info
+/// SYN-H264-0070 and returns std::nullopt: its slice_header_in_3davc_extension() is WI-4.111 part b's (§7.9 table).
 std::optional<SliceHeader> parse_slice_layer(BitReader& br, SyntaxBuilder& b, const NalHeader& nal,
                                              const ParameterSets& sets);
 
