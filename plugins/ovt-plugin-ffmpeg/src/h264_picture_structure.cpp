@@ -115,8 +115,8 @@ bool high_profile(uint32_t profile_idc) {
 
 }  // namespace
 
-void PictureStructureTracker::parse_sps(
-    std::span<const uint8_t> rbsp) {  // NOLINT(readability-function-cognitive-complexity)
+void PictureStructureTracker::parse_sps(  // NOLINT(readability-function-cognitive-complexity)
+    std::span<const uint8_t> rbsp) {
   Bits b(rbsp);
   const uint32_t profile = b.u(8);
   b.u(16);  // constraint flags, level_idc
