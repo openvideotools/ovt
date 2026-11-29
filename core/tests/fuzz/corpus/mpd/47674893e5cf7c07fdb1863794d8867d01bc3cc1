@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyr(SegmentTemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline aud   third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2010" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresemtationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:adsh:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PTÖS" duration="PT80S">
+    <AdaptationSet id="0" contentType="video" mimeType="video/mp4" seRgmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2102015202530354-090a0b0c0d0e0f10"/>
+     4" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" ban¤wieth="1280p0">
+        <Segm                     initialization="initsentatiµonID$_$Number03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
