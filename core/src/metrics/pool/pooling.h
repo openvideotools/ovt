@@ -50,7 +50,7 @@ struct PooledStats {
 // One ovt.fb.PoolingMethod over the values of one component (NaN already removed). `percentile` is 0..100 and only
 // read for Percentile. GeometricMean is NaN when a value is not positive. PerScene has no single-series meaning and
 // gives NaN here; per-scene rows come from pooling_results() and the scene groups of grouping.h.
-[[nodiscard]] double pool_one(std::span<const double> v, ovt::fb::PoolingMethod method, float percentile) noexcept;
+[[nodiscard]] double pool_one(std::span<const double> v, ovt::fb::PoolingMethod method, float percentile);
 
 // The six fixed statistics over `frames` (each FrameScore's `values`). The component count is the largest
 // `values` length; a frame with fewer values counts as NaN for the missing components. A component whose values

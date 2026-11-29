@@ -109,7 +109,7 @@ double population_std(std::span<const double> v) noexcept {
   return std::sqrt(mean_of(v, [m](double x) { return (x - m) * (x - m); }));
 }
 
-double pool_one(std::span<const double> v, ovt::fb::PoolingMethod method, float percentile) noexcept {
+double pool_one(std::span<const double> v, ovt::fb::PoolingMethod method, float percentile) {
   if (v.empty()) {
     return kNaN;
   }
