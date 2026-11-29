@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // `ovt probe` (chapter 12 §12.2.2, WI-1.503): the container box tree with every decoded field, plus the derived views
-// of chapter 08 on request. Parts a and b: the tree with --expand and --offset, --tracks, --fragments, --bytes and
-// --list-diagnostics.
+// of chapter 08 on request.
 
 #ifndef OVT_CLI_CMD_PROBE_H
 #define OVT_CLI_CMD_PROBE_H
@@ -36,8 +35,18 @@ struct ProbeArgs {
   bool tree = false;  // alias of --boxes --expand all
   std::optional<std::uint64_t> offset;
   bool tracks = false;
+  CLI::Option* samples_opt = nullptr;
+  std::string samples;  // empty with samples_opt given = all
   bool fragments = false;
-  std::optional<int> track;  // the track of --fragments (default: the first video track)
+  bool hdr = false;
+  bool edits = false;
+  bool enc = false;
+  bool brands = false;
+  std::string bitrate;
+  bool demux_check = false;
+  bool validate = false;
+  std::string validate_level = "standard";
+  std::optional<int> track;  // the track of the per-track views (default: the first video track)
   std::string bytes;         // OFFSET:LEN
   bool list_diagnostics = false;
 };
@@ -55,8 +64,9 @@ struct ProbeOutcome {
   bool write_failed = false;
 };
 
-// Runs the parsed subcommand, writing its result to `out`.
-[[nodiscard]] ProbeOutcome run_probe(const ProbeArgs& args, const Globals& g, std::FILE* out);
+// Runs the parsed subcommand, writing its result to `out`; warnings that are not diagnostics (the > 100k rows note of
+// --samples) go to `err` unless quiet.
+[[nodiscard]] ProbeOutcome run_probe(const ProbeArgs& args, const Globals& g, std::FILE* out, std::FILE* err);
 
 }  // namespace ovt::cli::cmd
 
