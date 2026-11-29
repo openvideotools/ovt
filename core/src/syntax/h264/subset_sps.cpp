@@ -33,6 +33,8 @@ constexpr int64_t kMaxLevelValuesMinus1 = 63;
 constexpr int64_t kMaxInterViewRefs = 15;
 // G.7.4.2.1.4: seq_scaled_ref_layer_*_offset in -2^15..2^15-1.
 constexpr int64_t kMaxScaledOffset = 32767;
+// J.7.3.2.13.1: depth_ranges() reads its 3dv_acquisition_element() exponents with expLen 7.
+constexpr unsigned kAcquisitionExpLen = 7;
 
 enum class Ext { Svc, Mvc, Mvcd };
 
@@ -307,6 +309,151 @@ void parse_mvc_extension(BitReader& br, SyntaxBuilder& b, const Sps& sps, bool m
   }
 }
 
+// 3dv_acquisition_element() with predDirection 2 and expLen 7 (J.7.3.2.13.2), as depth_ranges() calls it in the
+// subset SPS. Only the depth parameter set (nal_unit_type 16) uses the predicted form.
+AcquisitionElement read_acquisition_element(SyntaxBuilder& b, uint32_t num_views) {
+  auto scope = b.scoped("3dv_acquisition_element", "H.264 J.7.3.2.13.2");
+  AcquisitionElement e;
+  if (num_views > 1) {
+    e.element_equal_flag = b.read_flag("element_equal_flag");
+  }
+  const uint32_t values = e.element_equal_flag ? 1 : num_views;
+  for (uint32_t i = 0; i < values; ++i) {
+    b.begin_array_element("3dv_acquisition_element", static_cast<int>(i));
+    if (i == 0) {
+      e.mantissa_len_minus1 = static_cast<uint32_t>(b.read_u("mantissa_len_minus1", 5));
+    }
+    e.sign0.push_back(b.read_flag("sign0"));
+    e.exponent0.push_back(static_cast<uint32_t>(b.read_u("exponent0", kAcquisitionExpLen)));
+    b.set_descriptor_text("u(v)");
+    if (e.exponent0.back() == (1U << kAcquisitionExpLen) - 1) {
+      // J.7.4.2.13.2: 2^expLen - 1 is reserved and means an unspecified value.
+      detail::warn_reserved(b, "exponent0", e.exponent0.back(), "H.264 J.7.4.2.13.2");
+    }
+    e.mantissa0.push_back(static_cast<uint32_t>(b.read_u("mantissa0", e.mantissa_len_minus1 + 1)));
+    b.set_descriptor_text("u(v)");
+    b.end_array_element();
+  }
+  return e;
+}
+
+// vsp_param( numViews, 2, 0 ) (J.7.3.2.13.3).
+std::vector<VspParamEntry> read_vsp_param(SyntaxBuilder& b, uint32_t num_views) {
+  auto scope = b.scoped("vsp_param", "H.264 J.7.3.2.13.3");
+  std::vector<VspParamEntry> entries;
+  for (uint32_t i = 0; i < num_views; ++i) {
+    for (uint32_t j = 0; j < i; ++j) {
+      b.begin_array_element("vsp_param", static_cast<int>(i));
+      b.begin_array_element("vsp_param", static_cast<int>(j));
+      VspParamEntry v{.i = i, .j = j};
+      v.disparity_diff_wji = b.read_ue("disparity_diff_wji");
+      v.disparity_diff_oji = b.read_ue("disparity_diff_oji");
+      v.disparity_diff_wij = b.read_ue("disparity_diff_wij");
+      v.disparity_diff_oij = b.read_ue("disparity_diff_oij");
+      b.end_array_element();
+      b.end_array_element();
+      entries.push_back(v);
+    }
+  }
+  return entries;
+}
+
+// The NumDepthViews > 0 part of seq_parameter_set_3davc_extension() from reduced_resolution_flag to
+// seq_view_synthesis_flag.
+void read_depth_geometry(BitReader& br, SyntaxBuilder& b, Sps3dAvcExtension& x) {
+  x.reduced_resolution_flag = b.read_flag("reduced_resolution_flag");
+  if (x.reduced_resolution_flag) {
+    x.depth_pic_width_in_mbs_minus1 = b.read_ue("depth_pic_width_in_mbs_minus1");
+    x.depth_pic_height_in_map_units_minus1 = b.read_ue("depth_pic_height_in_map_units_minus1");
+    // J.7.4.2.1.5: the multipliers are 0..1023, the shifts 0..31.
+    const auto bounded = [&b](std::string_view n, int64_t hi) {
+      const uint32_t v = b.read_ue(n);
+      detail::check_range(b, n, v, 0, hi, "H.264 J.7.4.2.1.5");
+      return v;
+    };
+    x.depth_hor_mult_minus1 = bounded("depth_hor_mult_minus1", kMaxViewIndex);
+    x.depth_ver_mult_minus1 = bounded("depth_ver_mult_minus1", kMaxViewIndex);
+    x.depth_hor_rsh = bounded("depth_hor_rsh", 31);
+    x.depth_ver_rsh = bounded("depth_ver_rsh", 31);
+  }
+  x.depth_frame_cropping_flag = b.read_flag("depth_frame_cropping_flag");
+  if (x.depth_frame_cropping_flag) {
+    x.depth_frame_crop_left_offset = b.read_ue("depth_frame_crop_left_offset");
+    x.depth_frame_crop_right_offset = b.read_ue("depth_frame_crop_right_offset");
+    x.depth_frame_crop_top_offset = b.read_ue("depth_frame_crop_top_offset");
+    x.depth_frame_crop_bottom_offset = b.read_ue("depth_frame_crop_bottom_offset");
+  }
+  const uint32_t grid_views = b.read_ue("grid_pos_num_views");
+  detail::require_range(br, "grid_pos_num_views", grid_views, 0, kMaxViewIndex + 1);
+  for (uint32_t i = 0; i < grid_views; ++i) {
+    const auto idx = static_cast<int>(i);
+    x.grid_pos_view_id.push_back(detail::read_ue_at(b, "grid_pos_view_id", idx));
+    x.grid_pos_x.push_back(detail::read_se_at(b, "grid_pos_x", idx));
+    x.grid_pos_y.push_back(detail::read_se_at(b, "grid_pos_y", idx));
+  }
+  x.slice_header_prediction_flag = b.read_flag("slice_header_prediction_flag");
+  x.seq_view_synthesis_flag = b.read_flag("seq_view_synthesis_flag");
+}
+
+// seq_parameter_set_3davc_extension() (J.7.3.2.1.5) after the MVCD extension `m`.
+void parse_3davc_extension(BitReader& br, SyntaxBuilder& b, const MvcSpsExtension& m, Sps3dAvcExtension& x) {
+  auto scope = b.scoped("seq_parameter_set_3davc_extension", "H.264 J.7.3.2.1.5");
+  const uint32_t depth_views = m.NumDepthViews;
+  if (depth_views > 0) {
+    x.acquisition_idc = b.read_ue("3dv_acquisition_idc");
+    if (x.acquisition_idc > 2) {
+      detail::warn_reserved(b, "3dv_acquisition_idc", x.acquisition_idc, "H.264 J.7.4.2.1.5");
+    }
+    for (uint32_t i = 0; i < depth_views; ++i) {
+      x.view_id.push_back(detail::read_ue_at(b, "view_id_3dv", static_cast<int>(i)));
+    }
+    if (x.acquisition_idc != 0) {
+      {
+        auto ranges = b.scoped("depth_ranges", "H.264 J.7.3.2.13.1");
+        x.z_near_flag = b.read_flag("z_near_flag");
+        x.z_far_flag = b.read_flag("z_far_flag");
+        if (x.z_near_flag) {
+          x.z_near = read_acquisition_element(b, depth_views);
+        }
+        if (x.z_far_flag) {
+          x.z_far = read_acquisition_element(b, depth_views);
+        }
+      }
+      x.vsp_param = read_vsp_param(b, depth_views);
+    }
+    read_depth_geometry(br, b, x);
+  }
+  x.alc_sps_enable_flag = b.read_flag("alc_sps_enable_flag");
+  x.enable_rle_skip_flag = b.read_flag("enable_rle_skip_flag");
+  for (uint32_t i = 1; i <= m.num_views_minus1; ++i) {
+    x.AllViewsPairedFlag = x.AllViewsPairedFlag && m.depth_view_present_flag[i] && m.texture_view_present_flag[i];
+  }
+  b.derived("AllViewsPairedFlag", x.AllViewsPairedFlag ? 1 : 0);
+  // J.7.4.2.1.5: absent texture reference lists equal the MVCD extension's.
+  x.anchor_ref_l0 = m.anchor_ref_l0;
+  x.anchor_ref_l1 = m.anchor_ref_l1;
+  x.non_anchor_ref_l0 = m.non_anchor_ref_l0;
+  x.non_anchor_ref_l1 = m.non_anchor_ref_l1;
+  if (x.AllViewsPairedFlag) {
+    return;
+  }
+  const uint32_t n = m.num_views_minus1;
+  for (uint32_t i = 1; i <= n; ++i) {
+    if (m.texture_view_present_flag[i]) {
+      const auto idx = static_cast<int>(i);
+      x.anchor_ref_l0[i] = read_ref_list(br, b, "num_anchor_refs_l0", "anchor_ref_l0", idx, n);
+      x.anchor_ref_l1[i] = read_ref_list(br, b, "num_anchor_refs_l1", "anchor_ref_l1", idx, n);
+    }
+  }
+  for (uint32_t i = 1; i <= n; ++i) {
+    if (m.texture_view_present_flag[i]) {
+      const auto idx = static_cast<int>(i);
+      x.non_anchor_ref_l0[i] = read_ref_list(br, b, "num_non_anchor_refs_l0", "non_anchor_ref_l0", idx, n);
+      x.non_anchor_ref_l1[i] = read_ref_list(br, b, "num_non_anchor_refs_l1", "non_anchor_ref_l1", idx, n);
+    }
+  }
+}
+
 // additional_extension2_flag; if set, while (more_rbsp_data()) additional_extension2_data_flag; rbsp_trailing_bits().
 void read_extension2_and_trailing_bits(BitReader& br, SyntaxBuilder& b, SubsetSps& s) {
   s.additional_extension2_flag = b.read_flag("additional_extension2_flag");
@@ -361,11 +508,7 @@ SubsetSps parse_subset_sps(BitReader& br, SyntaxBuilder& b) {
       }
     }
     if (profile == 139) {
-      // SPEC-ASSUMPTION(#552): seq_parameter_set_3davc_extension() (J.7.3.2.1.5) stays bytes; it moves to the
-      // enhancement-layer slice work (WI-4.111) with slice_header_in_3davc_extension(), not to a WI-1.109 part e.
-      detail::keep_as_bytes(b, "subset_sps_extension", "H.264 J.7.3.2.1.5");
-      s.span = br.span_since(start);
-      return s;
+      parse_3davc_extension(br, b, s.mvc, s.avc_3d);
     }
   }
   read_extension2_and_trailing_bits(br, b, s);
