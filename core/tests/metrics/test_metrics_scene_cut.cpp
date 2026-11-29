@@ -220,7 +220,6 @@ TEST_CASE("scene cut: invalid frames are rejected", "[metrics][pool][fast]") {
   pool::SceneCutDetector d;
   Flat a(8, 4, 8, 0, 0, 0);
   pool::SceneFrame out;
-  // NOLINTBEGIN(cppcoreguidelines-pro-bounds-constant-array-index)
   const std::array<void (*)(ovt_MetricPlanes&), 6> breakers = {
       [](ovt_MetricPlanes& p) { p.planes = 2; },
       [](ovt_MetricPlanes& p) { p.sample_format = OVT_METRIC_SAMPLE_FLOAT32; },
@@ -228,7 +227,6 @@ TEST_CASE("scene cut: invalid frames are rejected", "[metrics][pool][fast]") {
       [](ovt_MetricPlanes& p) { p.data[1] = nullptr; },
       [](ovt_MetricPlanes& p) { p.stride_bytes[0] = 4; },  // shorter than a row
       [](ovt_MetricPlanes& p) { p.struct_size = 8; }};
-  // NOLINTEND(cppcoreguidelines-pro-bounds-constant-array-index)
   for (auto* breaker : breakers) {
     ovt_MetricPlanes p = a.pic.planes;
     breaker(p);

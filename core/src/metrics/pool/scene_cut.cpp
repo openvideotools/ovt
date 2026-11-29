@@ -10,44 +10,61 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <optional>
+#include <span>
 #include <string>
 
 namespace ovt::metrics::pool {
 
 namespace {
 
-bool frame_ok(const ovt_MetricPlanes& f) noexcept {
-  if (f.struct_size < sizeof(ovt_MetricPlanes) || (f.planes != 1 && f.planes != 3) ||
-      f.sample_format != OVT_METRIC_SAMPLE_UINT || f.bit_depth < 8 || f.bit_depth > 16 ||
-      f.sample_bytes != (f.bit_depth > 8 ? 2 : 1)) {
-    return false;
+// One plane of a frame: its bytes from the first row to the end of the last (stride·(h − 1) + row bytes).
+struct PlaneView {
+  std::span<const uint8_t> bytes;
+  size_t stride = 0;
+  size_t row_bytes = 0;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  [[nodiscard]] std::span<const uint8_t> row(uint32_t y) const { return bytes.subspan(y * stride, row_bytes); }
+};
+
+// std::nullopt unless plane `p` has data, a non-zero size and a stride covering a row.
+std::optional<PlaneView> plane_view(const ovt_MetricPlanes& f, size_t p) {
+  PlaneView v;
+  const uint8_t* data = std::to_array(f.data).at(p);
+  const int32_t stride = std::to_array(f.stride_bytes).at(p);
+  v.width = std::to_array(f.width).at(p);
+  v.height = std::to_array(f.height).at(p);
+  v.row_bytes = static_cast<size_t>(v.width) * f.sample_bytes;
+  if (data == nullptr || v.width == 0 || v.height == 0 || stride < 0 || static_cast<size_t>(stride) < v.row_bytes) {
+    return std::nullopt;
   }
-  for (size_t p = 0; p < f.planes; ++p) {
-    // NOLINTBEGIN(cppcoreguidelines-pro-bounds-constant-array-index)
-    const auto row_bytes = static_cast<int64_t>(f.width[p]) * f.sample_bytes;
-    if (f.data[p] == nullptr || f.width[p] == 0 || f.height[p] == 0 || f.stride_bytes[p] < row_bytes) {
-      return false;
-    }
-    // NOLINTEND(cppcoreguidelines-pro-bounds-constant-array-index)
-  }
-  return true;
+  v.stride = static_cast<size_t>(stride);
+  v.bytes = std::span<const uint8_t>(data, (v.stride * (v.height - 1)) + v.row_bytes);
+  return v;
 }
 
-// Σ |a − b| over one row of `n` samples.
-uint64_t row_sad(const uint8_t* a, const uint8_t* b, size_t n, uint32_t sample_bytes) noexcept {
+// The frame-level checks; plane_view() checks each plane.
+bool frame_ok(const ovt_MetricPlanes& f) noexcept {
+  return f.struct_size >= sizeof(ovt_MetricPlanes) && (f.planes == 1 || f.planes == 3) &&
+         f.sample_format == OVT_METRIC_SAMPLE_UINT && f.bit_depth >= 8 && f.bit_depth <= 16 &&
+         f.sample_bytes == (f.bit_depth > 8 ? 2 : 1);
+}
+
+// Σ |a − b| over one row (equal sizes, 1-byte samples or 2-byte little-endian samples).
+uint64_t row_sad(std::span<const uint8_t> a, std::span<const uint8_t> b, uint32_t sample_bytes) noexcept {
   uint64_t sad = 0;
   if (sample_bytes == 1) {
-    for (size_t x = 0; x < n; ++x) {
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    for (size_t x = 0; x < a.size(); ++x) {
       sad += static_cast<uint64_t>(std::abs(static_cast<int>(a[x]) - static_cast<int>(b[x])));
     }
     return sad;
   }
-  for (size_t x = 0; x < n; ++x) {
+  for (size_t x = 0; x + 1 < a.size(); x += 2) {
     uint16_t va = 0;
     uint16_t vb = 0;
-    std::memcpy(&va, a + (2 * x), sizeof va);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
-    std::memcpy(&vb, b + (2 * x), sizeof vb);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    std::memcpy(&va, a.subspan(x, 2).data(), sizeof va);
+    std::memcpy(&vb, b.subspan(x, 2).data(), sizeof vb);
     sad += static_cast<uint64_t>(std::abs(static_cast<int>(va) - static_cast<int>(vb)));
   }
   return sad;
@@ -75,10 +92,17 @@ ovt_status SceneCutDetector::push(const ovt_MetricPlanes& frame, SceneFrame& out
   if (!frame_ok(frame)) {
     return OVT_E_INVALID_ARG;
   }
+  std::array<PlaneView, 3> views{};
+  for (size_t p = 0; p < frame.planes; ++p) {
+    const std::optional<PlaneView> v = plane_view(frame, p);
+    if (!v) {
+      return OVT_E_INVALID_ARG;
+    }
+    views.at(p) = *v;
+  }
   bool same_shape = have_prev_ && frame.planes == planes_ && frame.bit_depth == bit_depth_;
   for (size_t p = 0; same_shape && p < frame.planes; ++p) {
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-constant-array-index)
-    same_shape = frame.width[p] == prev_.at(p).width && frame.height[p] == prev_.at(p).height;
+    same_shape = views.at(p).width == prev_.at(p).width && views.at(p).height == prev_.at(p).height;
   }
 
   double score = 0.0;
@@ -87,12 +111,10 @@ ovt_status SceneCutDetector::push(const ovt_MetricPlanes& frame, SceneFrame& out
     uint64_t count = 0;
     for (size_t p = 0; p < sad_planes(frame); ++p) {
       const Plane& prev = prev_.at(p);
-      const size_t row_bytes = static_cast<size_t>(prev.width) * sample_bytes_;
+      const PlaneView& cur = views.at(p);
+      const std::span<const uint8_t> prev_bytes(prev.samples);
       for (uint32_t y = 0; y < prev.height; ++y) {
-        // NOLINTBEGIN(cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-bounds-pointer-arithmetic)
-        const uint8_t* cur = frame.data[p] + (static_cast<ptrdiff_t>(y) * frame.stride_bytes[p]);
-        sad += row_sad(prev.samples.data() + (y * row_bytes), cur, prev.width, sample_bytes_);
-        // NOLINTEND(cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        sad += row_sad(prev_bytes.subspan(y * cur.row_bytes, cur.row_bytes), cur.row(y), sample_bytes_);
       }
       count += static_cast<uint64_t>(prev.width) * prev.height;
     }
@@ -111,15 +133,14 @@ ovt_status SceneCutDetector::push(const ovt_MetricPlanes& frame, SceneFrame& out
   sample_bytes_ = frame.sample_bytes;
   for (size_t p = 0; p < frame.planes; ++p) {
     Plane& dst = prev_.at(p);
-    dst.width = frame.width[p];    // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index)
-    dst.height = frame.height[p];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index)
-    const size_t row_bytes = static_cast<size_t>(dst.width) * sample_bytes_;
-    dst.samples.resize(row_bytes * dst.height);
+    const PlaneView& src = views.at(p);
+    dst.width = src.width;
+    dst.height = src.height;
+    dst.samples.resize(src.row_bytes * src.height);
+    const std::span<uint8_t> dst_bytes(dst.samples);
     for (uint32_t y = 0; y < dst.height; ++y) {
-      // NOLINTBEGIN(cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-bounds-pointer-arithmetic)
-      std::memcpy(dst.samples.data() + (y * row_bytes),
-                  frame.data[p] + (static_cast<ptrdiff_t>(y) * frame.stride_bytes[p]), row_bytes);
-      // NOLINTEND(cppcoreguidelines-pro-bounds-constant-array-index,cppcoreguidelines-pro-bounds-pointer-arithmetic)
+      const std::span<const uint8_t> row = src.row(y);
+      std::copy(row.begin(), row.end(), dst_bytes.subspan(y * src.row_bytes, src.row_bytes).begin());
     }
   }
   for (size_t p = frame.planes; p < prev_.size(); ++p) {
