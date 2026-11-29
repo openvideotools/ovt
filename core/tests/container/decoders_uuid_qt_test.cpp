@@ -192,10 +192,11 @@ TEST_CASE("tfxd and tfrf decode times in the 10 MHz default timescale", "[contai
   REQUIRE(nodes.size() == 2);
   CHECK(!has_code(*nodes[0], "CNT-6010"));
   CHECK(field(*nodes[0], "fragment_absolute_time").uvalue == 25'000'000);
-  CHECK(field(*nodes[0], "fragment_absolute_time").svalue == "2.500 s");
-  CHECK(field(*nodes[0], "fragment_duration").svalue == "2.000 s");
+  CHECK(field(*nodes[0], "fragment_absolute_time").svalue == "2.500 s (assumed 10 MHz timescale)");
+  CHECK(field(*nodes[0], "fragment_duration").svalue == "2.000 s (assumed 10 MHz timescale)");
   CHECK(field(*nodes[1], "fragment_count").uvalue == 2);
-  CHECK(field(*nodes[1], "fragments/fragment[1]/fragment_absolute_time").svalue == "6.500 s");
+  CHECK(field(*nodes[1], "fragments/fragment[1]/fragment_absolute_time").svalue ==
+        "6.500 s (assumed 10 MHz timescale)");
 }
 
 TEST_CASE("an XMP uuid detects a Google MicroVideo and derives the video offset", "[container][decoders][uuid][fast]") {

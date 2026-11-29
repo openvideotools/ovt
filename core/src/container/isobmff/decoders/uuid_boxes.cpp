@@ -153,14 +153,14 @@ uint64_t decode_piff_pssh(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
 // ---- Smooth Streaming tfxd / tfrf (MS-SSTR §2.2.4.4 / §2.2.4.5) ---------------------------------------------
 
 // "12.345 s" for `value` ticks of `timescale`, in integer arithmetic.
-std::string seconds_text(uint64_t value, uint32_t timescale) {
+std::string seconds_text(uint64_t value, uint32_t timescale, bool assumed = false) {
   if (timescale == 0) {
     return "unknown";
   }
   const uint64_t ms = (value % timescale) * 1000U / timescale;
   std::string frac = std::to_string(ms);
   frac.insert(0, 3U - frac.size(), '0');
-  return std::to_string(value / timescale) + "." + frac + " s";
+  return std::to_string(value / timescale) + "." + frac + " s" + (assumed ? " (assumed 10 MHz timescale)" : "");
 }
 
 uint32_t smooth_timescale(const BoxContext& ctx) {
@@ -175,10 +175,11 @@ uint64_t decode_tfxd(BoxContext& ctx, BitReader& /*br*/, FieldBuilder& fb) {
   }
   const bool wide = fb.node().version == 1;
   const uint32_t ts = smooth_timescale(ctx);
+  const bool assumed = ctx.track_timescale == 0;
   const uint64_t time = fb.u32or64("fragment_absolute_time", wide);
-  fb.derived(seconds_text(time, ts));
+  fb.derived(seconds_text(time, ts, assumed));
   const uint64_t duration = fb.u32or64("fragment_duration", wide);
-  fb.derived(seconds_text(duration, ts));
+  fb.derived(seconds_text(duration, ts, assumed));
   check_trailing(fb);
   stamp_spec_ref(fb, std::string(kSstrRef) + " §2.2.4.4", first);
   return 0;
@@ -192,14 +193,15 @@ uint64_t decode_tfrf(BoxContext& ctx, BitReader& /*br*/, FieldBuilder& fb) {
   }
   const bool wide = fb.node().version == 1;
   const uint32_t ts = smooth_timescale(ctx);
+  const bool assumed = ctx.track_timescale == 0;
   const uint8_t count = fb.u8("fragment_count");
   fb.array("fragments", count);
   for (uint32_t i = 0; i < count; ++i) {
     fb.array_element("fragment", i);
     const uint64_t time = fb.u32or64("fragment_absolute_time", wide);
-    fb.derived(seconds_text(time, ts));
+    fb.derived(seconds_text(time, ts, assumed));
     const uint64_t duration = fb.u32or64("fragment_duration", wide);
-    fb.derived(seconds_text(duration, ts));
+    fb.derived(seconds_text(duration, ts, assumed));
     fb.end();
   }
   fb.end();
