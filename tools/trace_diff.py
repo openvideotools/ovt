@@ -250,6 +250,11 @@ def canonical_name(name: str, rename: dict[str, str]) -> str:
     return rename.get(base, base)
 
 
+def subscript_prefix(name: str) -> str:
+    """All subscripts but the last: ``picture_md5[1][4]`` -> ``[1]``."""
+    return "".join(SUBSCRIPT_RE.findall(name)[:-1])
+
+
 def collapse_byte_arrays(golden: list[Element], arrays: set[str]) -> list[list[Element]]:
     """Golden elements in groups: a run of contiguous elements of one byte-array name is one group, others stand alone."""
     groups: list[list[Element]] = []
@@ -260,6 +265,7 @@ def collapse_byte_arrays(golden: list[Element], arrays: set[str]) -> list[list[E
             and base_name(g.name) in arrays
             and last[-1].unit == g.unit
             and base_name(last[-1].name) == base_name(g.name)
+            and subscript_prefix(last[-1].name) == subscript_prefix(g.name)
             and last[-1].bit_offset + last[-1].bit_length == g.bit_offset
         ):
             last.append(g)
@@ -270,7 +276,10 @@ def collapse_byte_arrays(golden: list[Element], arrays: set[str]) -> list[list[E
 
 def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -> list[Element]:
     """OVT's elements in the golden's spelling (see the module docstring, ``--golden``)."""
-    cbs = canon.load_map("cbs_name_map")["rename"].get(codec, {})
+    cbs = {
+        **canon.load_map("cbs_name_map")["rename"].get(codec, {}),
+        **load_names("trace_names.json")["cbs"].get(codec, {}),
+    }
     skip = canon.load_list("trace_headers_ignore.txt")
     arrays = set(load_names("trace_names.json")["byte_arrays"].get(codec, []))
 
@@ -463,6 +472,10 @@ def load_side(path: str, fmt: str | None, codec: str, pictures: int) -> list[Ele
     return normalise(fmt, text, codec, pictures)
 
 
+class MismatchError(Exception):
+    """The aligned trace differs from the golden; the report is already on stderr (exit 1)."""
+
+
 def align(elements: list[Element], golden_path: str | None, codec: str) -> list[Element]:
     if not golden_path:
         return elements
@@ -476,6 +489,7 @@ def align(elements: list[Element], golden_path: str | None, codec: str) -> list[
         )
         for line in problems[:20]:
             print(f"  {line}", file=sys.stderr)
+        raise MismatchError
     return projected
 
 
@@ -585,6 +599,8 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
         return int(args.func(args))
+    except MismatchError:
+        return EXIT_DIFF
     except canon.NormalizeError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return EXIT_INPUT

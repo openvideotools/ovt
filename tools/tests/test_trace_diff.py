@@ -305,9 +305,8 @@ def test_a_wrong_position_is_reported_with_both_positions(tmp_path: Path) -> Non
         "-",
         stdin=text,
     )
-    assert proc.returncode == 0  # the projection prints; ovt_golden_run does the comparing
+    assert proc.returncode == 1  # a mismatch is reported on stderr and fails the test
     assert "profile_idc" in proc.stderr
-    assert "<missing in ovt trace>" in proc.stdout or "profile_idc @9" in proc.stderr
 
 
 # ------------------------------------------------------------------------------------------ other formats
@@ -360,6 +359,7 @@ def test_every_mapped_name_exists_in_the_spec() -> None:
     ovt = json.loads((TOOLS / "trace_names.json").read_text(encoding="utf-8"))
     jm = json.loads((TOOLS / "trace_names_jm.json").read_text(encoding="utf-8"))
     mapped = {n for per_codec in ovt["ovt"].values() for n in per_codec.values()}
+    mapped |= {n for per_codec in ovt["cbs"].values() for n in per_codec.values()}
     mapped |= set(jm["names"].values())
     assert mapped
     assert sorted(n for n in mapped if n not in words) == []
@@ -376,7 +376,7 @@ def test_byte_arrays_are_names_cbs_prints(codec: str) -> None:
 
 def test_name_tables_have_the_documented_shape() -> None:
     ovt = json.loads((TOOLS / "trace_names.json").read_text(encoding="utf-8"))
-    assert set(ovt["ovt"]) == set(ovt["byte_arrays"]) == {"h264", "h265", "av1"}
+    assert set(ovt["ovt"]) == set(ovt["byte_arrays"]) == set(ovt["cbs"]) == {"h264", "h265", "av1"}
     jm = json.loads((TOOLS / "trace_names_jm.json").read_text(encoding="utf-8"))
     assert all(re.match(r"^(SPS|PPS|SH): ", label) for label in jm["names"])
 
@@ -387,3 +387,14 @@ def test_byte_array_names_are_not_cbs_renames(codec: str) -> None:
     cbs = json.loads((REPO / "tests" / "oracles" / "normalize" / "cbs_name_map.json").read_text(encoding="utf-8"))
     ovt = json.loads((TOOLS / "trace_names.json").read_text(encoding="utf-8"))
     assert not set(ovt["byte_arrays"][codec]) & set(cbs["rename"].get(codec, {}))
+
+
+def test_byte_arrays_split_where_the_first_subscript_changes_and_cbs_extra_renames_apply() -> None:
+    golden = [e(0, f"picture_md5[{c}][{i}]", 40 + 128 * c + 8 * i, 8, i) for c in range(2) for i in range(16)]
+    golden.append(e(0, "scaling_list_delta_coeff[0][0][0]", 400, 7, -7))
+    ovt = [
+        e(0, "picture_md5[0]", 40, 128, trace_diff.BYTES_VALUE),
+        e(0, "picture_md5[1]", 168, 128, trace_diff.BYTES_VALUE),
+        e(0, "scaling_list_delta_coef[0][0][0]", 400, 7, -7),
+    ]
+    assert trace_diff.project_onto_golden(ovt, golden, "h265") == golden

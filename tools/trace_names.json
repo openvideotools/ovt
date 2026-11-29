@@ -1,5 +1,5 @@
 {
- "_comment": "Names of the syntax-trace normaliser tools/trace_diff.py (chapter 7 WI-1.126). ovt: per codec, an OVT trace name (subscripts removed) -> the spec name the goldens use, for names where ovt syntax --trace differs from the spec; CBS names are mapped by tests/oracles/normalize/cbs_name_map.json. byte_arrays: elements ovt syntax --trace prints as '--' (no bit string, §12.2.3.1); the trace-level test compares each as one collapsed element on name, first bit and total length, and the WI-1.572 driver compares the bytes from the RBSP (#908). Every spec name here must exist in the spec (tools/tests/test_trace_diff.py).",
+ "_comment": "Names of the syntax-trace normaliser tools/trace_diff.py (chapter 7 WI-1.126). ovt: per codec, an OVT trace name (subscripts removed) -> the spec name the goldens use, for names where ovt syntax --trace differs from the spec; CBS names are mapped by tests/oracles/normalize/cbs_name_map.json. byte_arrays: elements ovt syntax --trace prints as '--' (no bit string, §12.2.3.1); the trace-level test compares each as one collapsed element on name, first bit and total length, and the WI-1.572 driver compares the bytes from the RBSP (#908). Every spec name here must exist in the spec (tools/tests/test_trace_diff.py). cbs: CBS names (per codec) that cbs_name_map.json does not rename and that differ from the spec name; applied on top of it.",
  "byte_arrays": {
   "h264": [
    "payload_byte",
@@ -10,6 +10,7 @@
    "extension_data",
    "itu_t_t35_payload_byte",
    "payload_byte",
+   "picture_md5",
    "slice_segment_header_extension_data_byte",
    "user_data_payload_byte",
    "uuid_iso_iec_11578"
@@ -19,6 +20,13 @@
  "ovt": {
   "h264": {},
   "h265": {},
+  "av1": {}
+ },
+ "cbs": {
+  "h264": {},
+  "h265": {
+   "scaling_list_delta_coeff": "scaling_list_delta_coef"
+  },
   "av1": {}
  }
 }
