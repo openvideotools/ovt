@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc60 — 2026-11-29
+
+PATCH-level: spec-amendment pass 40 folds in the accepted answers of `spec-question` issues #899 from WI-2.152 (cache integration for `FrameAnalysis` and planes) #908 from WI-1.126 (PR #909, `trace_headers` golden tests) and #898 from WI-1.216 (PR #910, `uuid` and QuickTime hand decoders). No requirement text changes.
+
+- 07 §7.5.5 `CacheKey`, `CacheHit`, `FrameCache::lookup_plane`, A1/A6 rows; 06 §6.6.3 planes row — `CacheKey` gains `ovt::fb::Codec codec` (the stream's codec, passed to `Cache::open_entry()` for I4; not part of the lookup identity; C++ helper header `frame_cache.hpp`, D22); `lookup_plane()` returns a non-owning view into the in-memory plane LRU valid until the next `lookup_plane()`/`store()` on that `FrameCache`; `CacheHit.stage_mask` on a disk hit is the set of stages whose every `PlaneRef` has a plane file (the stored mask is not persisted); "cache planes" is a compile-time default (on for desktop, off on Android) until the chapter 11 setting and a CLI flag exist, with no internal-drive check — WI-2.152 (#899)
+- 07 WI-1.126 block (Split line, Produces, steps 2 and 5, AT3 note), new `### WI-1.126b` block; 14 §14.4.1 Tolerance row; 16 §16.4 rows — at trace level a CBS byte-per-element array is collapsed to one element (first byte's `bit_offset`, `bit_length = 8 × count`) and compared on (unit, base name, `bit_offset`, `bit_length`), its values staying with the §14.4.1 value-level test; step 5 cites §14.4.1 Tolerance instead of restating "exact on `name`"; the name-table unit test checks chapter 7 and Appendix C together with `0..5` and `l0`/`l1` expanded; WI-1.126 split per §16.2.6 into part a (PR #909, 59 Annex B goldens) and WI-1.126b (container-carried and AV1 streams after WI-1.572's mapping and `gen_av1.py` goldens), AT3 owned by both — WI-1.126 (#908, Fable reviewer; not a narrowing)
+- 08 §8.2 step 10, §8.3.9 dispatch text, `tfxd`/`tfrf` and XMP rows, WI-1.216 AT2 — an unknown usertype under `uuid` is a described box ("unknown uuid") and raises no `CNT-1001`; `tfxd`/`tfrf` times use the track timescale when the `moov` precedes the fragment, else 10 MHz with the derived text saying the fallback is assumed; Google Motion Photo `MicroVideoOffset` counts bytes back from the end of the file, so the derived text is the XMP value verbatim plus `video starts at file offset <file_size − n>`, and AT2 verifies `file_size − n` against the fixture's layout (AT premise corrected, not narrowed) — WI-1.216 (#898)
+- 00 front matter — rc59 history row punctuation — Fable reviewer on PR #907
+
 ## 1.0.0-rc59 — 2026-11-29
 
 PATCH-level: spec-amendment pass 39 folds in editorial fixes raised on the pass-38 review (PR #891) retires two diagnostic codes whose last emitter was removed by WI-4.111b (PR #883), and folds in the accepted answers of `spec-question` issues #901 and #902 from WI-4.110 (PR #906). No requirement text changes.
