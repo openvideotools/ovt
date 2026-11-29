@@ -2,9 +2,20 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc61 — 2026-11-29
+
+PATCH-level: spec-amendment pass 41 folds in the coordinator-ruled answers of `spec-question` issues #904, #905 and #911 from WI-1.214 and #916 from WI-1.467, and the §7.5.3 wording that PR #887 (WI-2.151 part b) made current. No requirement text changes.
+
+- 08 §8.2.3, §8.5 `CNT-0004` row, WI-1.214 notes — a top-level `meta` with a `pitm` child is the content of a HEIF/AVIF still image, so no `CNT-0004` (Error, no `moov`/`moof`) is raised for it; files with neither a movie, a fragment nor a primary item keep the Error — WI-1.214 (#911)
+- 08 WI-1.214 AT1 and notes; 14 §14.3 corpus row `heif_heic_grid` — the corpus id maps to Nokia `C007.heic` (`grid` item `1009` over four `hvc1` tiles); the manifest's `C001.heic` has one `hvc1` item and no `grid`/`dimg`, so AT1 could not pass on it (oracle file substitution, same source and licence) — WI-1.214 (#904)
+- 08 WI-1.214 AT3 — WI-1.214 asserts the `meta` half (QuickTime `meta` detection, `CNT-1006`, `hdlr(mdta)`/`keys`/`ilst` walked as children) on a synthetic `meta` plus a corpus check when an iPhone `.mov` entry exists; the renaming of `ilst` children by key string is delivered and tested by WI-1.215 step 5 / AT1 — WI-1.214 (#905)
+- 11 WI-1.467 AT2 — the popup shows `H.264 7.3.2.1.1`, the SPS syntax clause the parser sets as scope `spec_ref` (FR-SYN-007), not the semantics clause 7.4.2.1.1 — WI-1.467 (#916)
+- 07 §7.5.3 A6 — `RefSlot.frame` is filled from the host's DPB model for all three codecs: AV1 from `frames[T−1].dpb_after[slot]` (WI-2.151), H.264/H.265 `L0[i]`/`L1[i]` from the index's `RefPicList0/1` of frame T (WI-2.151 part b, PR #887); the "waits for WI-1.121" wording is gone — Fable reviewer FYI (#253)
+- `CHANGELOG.md` rc60 lead sentence punctuation — Fable reviewer on PR #915
+
 ## 1.0.0-rc60 — 2026-11-29
 
-PATCH-level: spec-amendment pass 40 folds in the accepted answers of `spec-question` issues #899 from WI-2.152 (cache integration for `FrameAnalysis` and planes) #908 from WI-1.126 (PR #909, `trace_headers` golden tests) and #898 from WI-1.216 (PR #910, `uuid` and QuickTime hand decoders). No requirement text changes.
+PATCH-level: spec-amendment pass 40 folds in the accepted answers of `spec-question` issues #899 from WI-2.152 (cache integration for `FrameAnalysis` and planes), #908 from WI-1.126 (PR #909, `trace_headers` golden tests) and #898 from WI-1.216 (PR #910, `uuid` and QuickTime hand decoders). No requirement text changes.
 
 - 07 §7.5.5 `CacheKey`, `CacheHit`, `FrameCache::lookup_plane`, A1/A6 rows; 06 §6.6.3 planes row — `CacheKey` gains `ovt::fb::Codec codec` (the stream's codec, passed to `Cache::open_entry()` for I4; not part of the lookup identity; C++ helper header `frame_cache.hpp`, D22); `lookup_plane()` returns a non-owning view into the in-memory plane LRU valid until the next `lookup_plane()`/`store()` on that `FrameCache`; `CacheHit.stage_mask` on a disk hit is the set of stages whose every `PlaneRef` has a plane file (the stored mask is not persisted); "cache planes" is a compile-time default (on for desktop, off on Android) until the chapter 11 setting and a CLI flag exist, with no internal-drive check — WI-2.152 (#899)
 - 07 WI-1.126 block (Split line, Produces, steps 2 and 5, AT3 note), new `### WI-1.126b` block; 14 §14.4.1 Tolerance row; 16 §16.4 rows — at trace level a CBS byte-per-element array is collapsed to one element (first byte's `bit_offset`, `bit_length = 8 × count`) and compared on (unit, base name, `bit_offset`, `bit_length`), its values staying with the §14.4.1 value-level test; step 5 cites §14.4.1 Tolerance instead of restating "exact on `name`"; the name-table unit test checks chapter 7 and Appendix C together with `0..5` and `l0`/`l1` expanded; WI-1.126 split per §16.2.6 into part a (PR #909, 59 Annex B goldens) and WI-1.126b (container-carried and AV1 streams after WI-1.572's mapping and `gen_av1.py` goldens), AT3 owned by both — WI-1.126 (#908, Fable reviewer; not a narrowing)
