@@ -767,7 +767,8 @@ void check_grid_in_frame_coordinates(const ovt::fb::FrameAnalysis& fa, const Fra
 // and of each vector names the slot "L<list>[ref_idx]" of the AvcMb of its 8x8 (acceptance test 2's slot part).
 // WI-4.110: the plugin reports each field of a field pair as a picture of its own (field coordinates); they are lifted
 // back into the frame the oracle and JM describe: macroblock row 2k + parity of the frame for row k of a field.
-std::vector<Frame> frames_from_plugin(const std::filesystem::path& path, int threads, int* checked_refs) {
+std::vector<Frame> frames_from_plugin(  // NOLINT(readability-function-cognitive-complexity): one validator
+    const std::filesystem::path& path, int threads, int* checked_refs) {
   std::vector<Frame> frames;
   size_t open = frames.max_size();  // the frame whose first field has been lifted and awaits the second
   int open_parity = -1;

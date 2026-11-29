@@ -355,7 +355,7 @@ ovt_status H264Analysis::send(const AVPacket* pkt) {
   return st != OVT_OK ? st : received;
 }
 
-ovt_status H264Analysis::receive_all() {
+ovt_status H264Analysis::receive_all() {  // NOLINT(readability-function-cognitive-complexity)
   for (;;) {
     const int err = avcodec_receive_frame(ctx_, frame_);
     if (err == AVERROR(EAGAIN) || err == AVERROR_EOF) {

@@ -111,8 +111,8 @@ void apply_frame_structure(PicStructure s, SideData* side, BlockParams* blocks) 
   rebuild_slices(*side, blocks);
 }
 
-bool extract_field(const SideData& side, const BlockParams& blocks, int parity, SideData* out_side,
-                   BlockParams* out_blocks) {
+bool extract_field(  // NOLINT(readability-function-cognitive-complexity): one mapping of every per-cell table
+    const SideData& side, const BlockParams& blocks, int parity, SideData* out_side, BlockParams* out_blocks) {
   const int32_t mb_w = mb_columns(side);
   const int32_t mb_h = mb_rows(side);
   if (!side.valid || mb_w <= 0 || mb_h <= 0 || (mb_h % 2) != 0 || (parity != 0 && parity != 1) ||
