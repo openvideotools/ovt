@@ -9,7 +9,6 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <cstdlib>
 #include <exception>
 #include <limits>
 #include <new>
@@ -64,6 +63,15 @@ constexpr std::array<std::string_view, 2> kAnnexBProbe{"h264", "hevc"};
 constexpr std::array<std::string_view, 10> kOpenProbe{kMovNames,       "ivf",    "obu", "av1",  "yuv4mpegpipe",
                                                       "matroska,webm", "mpegts", "mxf", "h264", "hevc"};
 constexpr int64_t kIsobmffProbeSize = int64_t{5} << 20U;  // §8.7.2 rule 4
+
+// |a - b| <= 1 without signed overflow (the rescaled DTS of a hostile table can be INT64_MIN or INT64_MAX).
+bool within_one_tick(int64_t a, int64_t b) {
+  int64_t diff = 0;
+  if (__builtin_sub_overflow(a, b, &diff)) {
+    return false;
+  }
+  return diff >= -1 && diff <= 1;
+}
 
 std::string av_error_text(int rc) {
   std::array<char, AV_ERROR_MAX_STRING_SIZE> buf{};
@@ -383,7 +391,8 @@ SampleMap sample_map_from(const ovt::fb::SampleTableT& table) {
   // `count` is authoritative when a table was truncated (CNT-2031); the vectors are never longer.
   const size_t n = std::min<size_t>(table.count, m.offset.size());
   m.offset.resize(n);
-  if (m.dts.size() < n || m.timescale == 0) {
+  // A timescale above INT32_MAX does not fit AVRational::den; such a table maps by offset only.
+  if (m.dts.size() < n || m.timescale == 0 || m.timescale > static_cast<uint32_t>(std::numeric_limits<int>::max())) {
     m.dts.clear();
     m.timescale = 0;
   } else {
@@ -418,9 +427,9 @@ int64_t Demuxer::map_sample_index(StreamMapState& st, const StreamInfo& info, co
       }
     }
   }
-  if (found < 0 && pkt.dts != AV_NOPTS_VALUE && !m.dts.empty()) {
+  if (found < 0 && pkt.dts != AV_NOPTS_VALUE && !m.dts.empty() && info.time_base.num > 0 && info.time_base.den > 0) {
     // Binary search on the DTS rescaled to the stream time base; the candidate and its neighbour are checked
-    // against the ±1 tick tolerance.
+    // against the ±1 tick tolerance. av_rescale_q saturates to INT64_MIN on overflow, which never matches.
     const AVRational track_tb{1, static_cast<int>(m.timescale)};
     const auto scaled = [&](size_t i) { return av_rescale_q(m.dts[i], track_tb, info.time_base); };
     size_t lo = 0;
@@ -434,7 +443,7 @@ int64_t Demuxer::map_sample_index(StreamMapState& st, const StreamInfo& info, co
       }
     }
     for (const size_t cand : {lo, lo == 0 ? lo : lo - 1}) {
-      if (cand < m.dts.size() && std::abs(scaled(cand) - pkt.dts) <= 1) {
+      if (cand < m.dts.size() && within_one_tick(scaled(cand), pkt.dts)) {
         found = static_cast<int64_t>(cand);
         break;
       }
@@ -473,13 +482,15 @@ Status Demuxer::seek_to_sample(int avstream_index, int64_t sample_index) {
   }
   const auto idx = static_cast<size_t>(sample_index);
   st.cursor = -1;
-  if (!m.dts.empty()) {
+  const AVRational tb = streams_[static_cast<size_t>(avstream_index)].time_base;
+  if (!m.dts.empty() && tb.num > 0 && tb.den > 0) {
     // §8.7.5: ts = dts[i] rescaled to the stream time base, backward seek to the sync sample at or before it.
-    const int64_t ts = av_rescale_q(m.dts[idx], AVRational{1, static_cast<int>(m.timescale)},
-                                    streams_[static_cast<size_t>(avstream_index)].time_base);
-    Status s = seek_to_time(avstream_index, ts, true);
-    if (s.has_value() || s.status() != OVT_E_UNSUPPORTED) {
-      return s;
+    const int64_t ts = av_rescale_q(m.dts[idx], AVRational{1, static_cast<int>(m.timescale)}, tb);
+    if (ts != std::numeric_limits<int64_t>::min()) {  // av_rescale_q saturates to INT64_MIN on overflow
+      Status s = seek_to_time(avstream_index, ts, true);
+      if (s.has_value() || s.status() != OVT_E_UNSUPPORTED) {
+        return s;
+      }
     }
   }
   // Elementary streams (or an input libavformat cannot seek by time): jump the AVIOContext to the sample's offset

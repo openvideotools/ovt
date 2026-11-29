@@ -13,6 +13,8 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -478,43 +480,68 @@ TEST_CASE("match: every corpus MP4 matches all vide/soun/subt tracks (acceptance
   }
 }
 
-TEST_CASE("sample_index: cmaf_video.cmfv reads 0,1,2,... without gaps (acceptance test 2)",
-          "[demux][match][needs-corpus][slow]") {
-  const auto path = ovt::test::corpus_or_skip("cta_cmaf_video_cmfv");
+TEST_CASE("sample_index: a fragmented MP4 reads 0,1,2,... without gaps (acceptance test 2)",
+          "[demux][match][needs-corpus]") {
+  // mpegff_10_fragments: a fragmented container-smoke file (cta_cmaf_video_cmfv stays unverified until #517).
+  const auto path = ovt::test::corpus_or_skip("mpegff_10_fragments");
   RoleA a = role_a(ovt::io::RandomAccessFile::open(path.string()));
   auto r = Demuxer::open(ovt::io::RandomAccessFile::open(path.string()), "isobmff");
   REQUIRE(r.has_value());
   match_and_map(*r.value(), a);
   const auto got = read_all(*r.value());
-  REQUIRE_FALSE(got.empty());
-  for (size_t i = 0; i < got.size(); ++i) {
-    REQUIRE(got[i].sample_index == static_cast<int64_t>(i));
+  REQUIRE(got.size() > 10);
+  std::map<int, int64_t> next;  // per stream: the file may interleave audio and video
+  for (const auto& p : got) {
+    REQUIRE(p.sample_index == next[p.avstream_index]++);
   }
 }
 
-TEST_CASE("seek_to_sample: sample 500 of a corpus MP4 starts at a sync sample at or before it (acceptance test 3)",
-          "[demux][match][needs-corpus][slow]") {
-  const auto path = ovt::test::corpus_or_skip("cta_cmaf_video_cmfv");
-  RoleA a = role_a(ovt::io::RandomAccessFile::open(path.string()));
-  auto r = Demuxer::open(ovt::io::RandomAccessFile::open(path.string()), "isobmff");
-  REQUIRE(r.has_value());
-  Demuxer& d = *r.value();
-  match_and_map(d, a);
-  const int stream = a.tracks.at(0)->avstream_index;
-  REQUIRE(stream >= 0);
-  const int64_t target = std::min<int64_t>(500, static_cast<int64_t>(a.tables.at(0)->count) - 1);
-  REQUIRE(d.seek_to_sample(stream, target).has_value());
-  auto first = d.read_packet();
+TEST_CASE("seek_to_sample: sample 500 starts at a sync sample at or before it (acceptance test 3)",
+          "[demux][match][fast]") {
+  const Mp4 m = make_mp4(620);  // sync samples every 5th
+  RoleA a = role_a(m.bytes);
+  REQUIRE(a.tables.at(0)->count > 500);
+  auto d = open_demuxer(m.bytes, "isobmff");
+  match_and_map(*d, a);
+  REQUIRE(d->seek_to_sample(0, 503).has_value());
+  auto first = d->read_packet();
   REQUIRE(first.has_value());
   REQUIRE(first.value().has_value());
   CHECK(first.value()->keyframe);
   int64_t next = first.value()->sample_index;
-  CHECK(next <= target);
-  while (next < target) {
-    auto p = d.read_packet();
+  CHECK(next == 500);
+  while (next < 503) {
+    auto p = d->read_packet();
     REQUIRE(p.has_value());
     REQUIRE(p.value().has_value());
     ++next;
     REQUIRE(p.value()->sample_index == next);
+  }
+  REQUIRE(d->seek_to_sample(0, 500).has_value());
+  CHECK(d->read_packet().value()->sample_index == 500);
+}
+
+TEST_CASE("sample_map_from: a timescale above INT32_MAX or a hostile dts never overflows", "[demux][match][fast]") {
+  const Mp4 m = make_mp4();
+  RoleA a = role_a(m.bytes);
+  auto d = open_demuxer(m.bytes, "isobmff");
+  match_and_map(*d, a);
+  SECTION("timescale above INT32_MAX") {
+    a.tables[0]->timescale = 0x90000000U;
+    CHECK(sample_map_from(*a.tables[0]).dts.empty());
+  }
+  SECTION("extreme dts") {
+    ovt::demux::SampleMap map = sample_map_from(*a.tables[0]);
+    for (auto& o : map.offset) {
+      o += 1;
+    }
+    for (auto& t : map.dts) {
+      t = std::numeric_limits<int64_t>::max();
+    }
+    d->set_sample_map(0, map);
+    for (const auto& p : read_all(*d)) {
+      CHECK(p.sample_index == -1);
+    }
+    CHECK(d->seek_to_sample(0, 3).has_value());  // the rescale saturates; the offsets path answers
   }
 }

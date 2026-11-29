@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -106,7 +105,6 @@ std::vector<fb::DiagnosticT> match_tracks(std::vector<TrackPtr>& tracks, const D
   std::vector<fb::DiagnosticT> diags;
   const std::vector<StreamInfo>& streams = demuxer.streams();
   std::vector<bool> stream_matched(streams.size(), false);
-  std::set<size_t> reported_tracks;  // tracks that already have a CNT-0901 (step 3), so step 6 does not repeat it
 
   for (auto& t : tracks) {
     if (t) {
@@ -141,16 +139,6 @@ std::vector<fb::DiagnosticT> match_tracks(std::vector<TrackPtr>& tracks, const D
       continue;
     }
     pair_up(*first_free, si);
-    if (candidates.size() > 1) {
-      // Step 3: two TrackInfos share the track_ID; the first unmatched one took the stream, the others are named.
-      for (const size_t ti : candidates) {
-        if (ti != *first_free && reported_tracks.insert(ti).second) {
-          diags.push_back(make_diag(DiagCode::CNT_0901, "track_ID " + std::to_string(id) +
-                                                            " is used by more than one track; the trak at index " +
-                                                            std::to_string(tracks[ti]->index) + " is not matched"));
-        }
-      }
-    }
   }
 
   // Step 2: order matching within the media type, over the streams and tracks the id step left over. One track and
@@ -191,10 +179,15 @@ std::vector<fb::DiagnosticT> match_tracks(std::vector<TrackPtr>& tracks, const D
   }
   // Step 6: tracks left over.
   for (size_t ti = 0; ti < tracks.size(); ++ti) {
-    if (tracks[ti] && tracks[ti]->avstream_index == -1 && expects_stream(tracks[ti]->handler) &&
-        !reported_tracks.contains(ti)) {
-      diags.push_back(make_diag(DiagCode::CNT_0901,
-                                "track_ID " + std::to_string(tracks[ti]->track_id) + " not exposed by libavformat"));
+    if (tracks[ti] && tracks[ti]->avstream_index == -1 && expects_stream(tracks[ti]->handler)) {
+      // Step 3: a track_ID shared with another track (the reader's CNT-1012) explains why it has no stream.
+      const auto id = tracks[ti]->track_id;
+      const bool shared = std::ranges::count_if(tracks, [id](const TrackPtr& o) { return o && o->track_id == id; }) > 1;
+      diags.push_back(
+          make_diag(DiagCode::CNT_0901, "track_ID " + std::to_string(id) +
+                                            (shared ? " is used by more than one track; the trak at index " +
+                                                          std::to_string(tracks[ti]->index) + " is not matched"
+                                                    : " not exposed by libavformat")));
     }
   }
   return diags;

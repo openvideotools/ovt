@@ -128,7 +128,8 @@ class Demuxer {
   // the caller reads on until Packet::sample_index == sample_index without skipping. With a map that has `dts`, it
   // seeks by time like seek_to_time(); with offsets only (Annex B / OBU elementary streams, where libavformat
   // cannot seek) it jumps the AVIOContext to the sample's offset and flushes libavformat. OVT_E_INVALID_ARG for a bad
-  // stream or sample index, OVT_E_UNSUPPORTED without a map for the stream.
+  // stream or sample index, OVT_E_UNSUPPORTED without a map for the stream. On the offsets-only path libavformat
+  // cannot look for a sync sample, so the caller passes the index of a random access point (StreamIndex RAP map).
   // SPEC-ASSUMPTION(#870): §8.7.1 / §8.7.5 say the next packet is sample i, acceptance test 3 of WI-1.232 says the
   // first packet is a key frame with sample_index <= i. This follows the acceptance test: a decoder has to start at
   // a random access point anyway.
