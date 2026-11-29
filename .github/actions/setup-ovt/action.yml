@@ -330,7 +330,7 @@ runs:
       run: |
         # After the corpora fetch on purpose: the corpus post steps keep using the archive's ffmpeg.
         # Loads the cached image, or builds it with retries and an Ubuntu mirror fallback.
-        OVT_UBUNTU_MIRRORS="http://mirror.invalid/ubuntu http://azure.archive.ubuntu.com/ubuntu" tools/ci/ffmpeg-container-image.sh "${RUNNER_TEMP}/ovt-ffmpeg-image"
+        tools/ci/ffmpeg-container-image.sh "${RUNNER_TEMP}/ovt-ffmpeg-image"
         if [ -f "${RUNNER_TEMP}/ovt-ffmpeg-image/complete" ]; then echo "image=complete" >> "$GITHUB_OUTPUT"; fi
         wrapper="${RUNNER_TEMP}/ffmpeg-container/ffmpeg"
         mkdir -p "$(dirname "$wrapper")"
