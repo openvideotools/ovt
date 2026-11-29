@@ -4,19 +4,29 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 -->
 # WI-1.210 acceptance record
 
-## AT1: `sgpd(seig)` of the key-rotation file (manual run, hosted CI skips `syn_*`)
+## AT1: `sgpd(seig)` of the key-rotation file (hosted CI skips `syn_*`)
 
-- Date: 2026-11-29. Machine: Linux x86-64 cloud container (not the oracle image).
-- File: built with `MP4Box -for-test -crypt tests/corpora/synthetic/drm_cbcs_keyrot.xml` (recipe 68) from a 150-frame
-  320x180 x264 stream (keyint 60) with ffmpeg 6.1.1, x264 via ffmpeg, GPAC 2.2.1. The pinned tools (GPAC 2.4,
-  ffmpeg n7.1.1, x264 0.164) are not installed here, so the file is not byte-identical to the manifest entry
-  `syn_mp4_cbcs_keyrot`; the crypt XML is the same, so the KIDs, pattern and constant IV are.
-- Command: `OVT_CORPORA_DIR=/tmp/corp ./ovt_tests_container "cenc_cbcs_keyrotation*"` with the file placed as
-  `/tmp/corp/syn_mp4_cbcs_keyrot/syn_mp4_cbcs_keyrot.mp4`.
-- Output: `All tests passed (16 assertions in 1 test case)`: every `seig` entry has `crypt_byte_block 1`,
-  `skip_byte_block 9`, `isProtected 1`, `Per_Sample_IV_Size 0`, `constant_IV_size 16`,
-  `constant_IV 0a610676cb88f3020a610676cb88f302` and a KID in {`0123456789abcdef0123456789abcdef`,
-  `fedcba9876543210fedcba9876543210`}.
-- `mp4ff-info -l all:1` (v0.48.0) on the same file prints `cryptByteBlock: 1`, `skipByteBlock: 9`, the same KID
-  and `constantIV: 0a610676cb88f3020a610676cb88f302` for the `sgpd` entry.
-- To do on the oracle image: repeat with the manifest file `syn_mp4_cbcs_keyrot.mp4` (hosted CI skips it).
+- Date: 2026-11-29. Machine: Apple M4 (arm64) build host, macOS 15.8.2, preset `macos-arm64-debug`. Tested head: `cda5f83`.
+- The file is `syn_mp4_cbcs_keyrot` (recipe 68), generated in the pinned oracle image; `generate.py --check` returned
+  rc=0, so its SHA-256 equals the manifest (`bfcf88d3575cb688c61aeb5f07bc46ea19527b803e9ef2b43132c3a6e3184750`).
+
+Commands (`CORP` is a fresh corpus cache directory):
+
+    tools/fetch_corpora.py --cache-dir $CORP --ids mpegff_video_cenc_roll_frag1s
+    docker run --rm --platform linux/amd64 -v "$PWD:/repo:ro" -v "$CORP:/corpora" -w /repo -e HOME=/tmp \
+      ovt-oracles:local python3 -I tests/corpora/synthetic/generate.py --only syn_mp4_cbcs_keyrot --out /corpora --check
+    cmake --preset macos-arm64-debug && cmake --build --preset macos-arm64-debug --target ovt_tests_container
+    OVT_CORPORA_DIR=$CORP OVT_REQUIRE_CORPORA=1 ctest --preset macos-arm64-debug \
+      -R 'cenc_cbcs_keyrotation|mpegff_video_cenc_roll_frag1s' --output-on-failure
+
+Output: `100% tests passed out of 2`; a direct run of `cenc_cbcs_keyrotation*` printed
+`All tests passed (16 assertions in 1 test case)`. Every `sgpd(seig)` entry has `crypt_byte_block 1`,
+`skip_byte_block 9`, `isProtected 1`, `Per_Sample_IV_Size 0`, `constant_IV 0a610676cb88f3020a610676cb88f302` and a
+KID in {`0123456789abcdef0123456789abcdef`, `fedcba9876543210fedcba9876543210`}; `mpegff_video_cenc_roll_frag1s`
+decodes every sample group box without a finding.
+
+Cross-check, `MP4Box -diso` (GPAC 2.4, oracle image): the `seig` entry shows `IsEncrypted="1" IV_size="0"
+KID="0xFEDCBA98..." constant_IV_size="16" constant_IV="0x0A610676CB88F3020A610676CB88F302"`, and both recipe-68 KIDs
+appear in the file.
+
+AT2 stays held (#878).
