@@ -629,7 +629,8 @@ TEST_CASE("FrameAnalysis rewrite copies every field and applies overrides", "[an
                                    reinterpret_cast<const flatbuffers::Table*>(fa),  // NOLINT(*-reinterpret-cast)
                                    root);
   ovt::fb::FinishFrameAnalysisBuffer(fbb, flatbuffers::Offset<ovt::fb::FrameAnalysis>(off));
-  const std::vector<uint8_t> out(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());  // NOLINT
+  const std::span<const uint8_t> built(fbb.GetBufferPointer(), fbb.GetSize());
+  const std::vector<uint8_t> out(built.begin(), built.end());
   const auto* copy = as_fa(out);
   CHECK(copy->plugin_id()->str() == "mock");
   CHECK((copy->frame()->id()->decode_index() == 7 && copy->frame()->type() == ovt::fb::FrameType::B));

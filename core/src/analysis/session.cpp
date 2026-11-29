@@ -101,7 +101,8 @@ ParameterSetKey parameter_set_key(const ovt::fb::Unit& unit, bool av1, const ovt
   const auto* span = unit.file_span();
   std::string bytes(span != nullptr ? span->length() : 0U, '\0');
   if (!bytes.empty()) {
-    bytes.resize(file.read(span->offset(), bytes.size(), reinterpret_cast<uint8_t*>(bytes.data())));  // NOLINT
+    auto* dst = reinterpret_cast<uint8_t*>(bytes.data());  // NOLINT(*-pro-type-reinterpret-cast)
+    bytes.resize(file.read(span->offset(), bytes.size(), dst));
   }
   return {unit.type(), std::nullopt, std::move(bytes)};
 }
