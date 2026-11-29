@@ -2,6 +2,13 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc55 — 2026-11-29
+
+PATCH-level: spec-amendment pass 35 (one accepted `spec-question` answer, raised by WI-4.112 part b, and one citation fix). No new code, no public header, FlatBuffers schema, plugin ABI or CLI grammar change.
+
+- 07 §7.4.8 Inputs, WI-4.112 notes — the HRD trace models the base layer only (H.264 Annex C): a frame whose VCL units are only NAL 20/21 is left out of the trace without a diagnostic; NAL 14/20/21 inside a base-layer access unit count towards `b(n)`; the SVC/MVC operating-point HRDs of Annex G/H are out of scope — WI-4.112 (#864)
+- 07 §7.3.4 rows 1 and 22, §7.9.7 `SYN-H264-0071` — the 3D-AVC clauses (`nal_unit_header_3davc_extension()`, `seq_parameter_set_3davc_extension()`) are cited as Annex J of H.264 (08/2021); Annex I is MVCD — review nit on PR #863
+
 ## 1.0.0-rc54 — 2026-11-29
 
 PATCH-level: spec-amendment pass 34 (five accepted `spec-question` answers, raised by WI-4.111 part a, WI-4.112 and WI-1.457, plus one #849 wording follow-up for WI-A.400). WI-1.459 grows from S to M and takes FR-SYN-015's cross-unit half (§16.2.5). One new diagnostic code (`ANA-0012`) and one new §16.4 row (`WI-4.111b`); no public header, FlatBuffers schema, plugin ABI or CLI grammar change.
