@@ -49,8 +49,8 @@ struct CachedAnalysis {
 };
 
 // The cache seam of §7.5.5. The key's source hash and plugin id/version are fixed per Session, so only the decode
-// index varies; WI-2.152 implements this over FrameCache. Implementations never throw: a failure is a miss
-// (lookup) or a logged no-op (store).
+// index varies; SessionFrameCache (analysis_cache.hpp, WI-2.152) implements it over FrameCache. Implementations never
+// throw: a failure is a miss (lookup, lookup_plane) or a logged no-op (store).
 class SessionCache {
  public:
   SessionCache() = default;
@@ -60,7 +60,14 @@ class SessionCache {
   SessionCache& operator=(SessionCache&&) = delete;
   virtual ~SessionCache() = default;
   virtual std::optional<CachedAnalysis> lookup(uint32_t decode_index) noexcept = 0;
-  virtual void store(uint32_t decode_index, std::span<const uint8_t> frame_analysis, uint32_t stage_mask) noexcept = 0;
+  // One cached plane of a frame (§6.7.3 I6). The view's memory belongs to the cache and stays valid until the next
+  // lookup_plane() or store() call; the Session copies it into the PictureStore at once.
+  virtual std::optional<ovt::model::PlaneView> lookup_plane(uint32_t decode_index, ovt::fb::PlaneStage stage,
+                                                            uint8_t plane) noexcept = 0;
+  // `planes` are the views of the frame's planes as the PictureStore holds them (empty for intermediate frames and
+  // when the Session has no store); each carries its stage and plane.
+  virtual void store(uint32_t decode_index, std::span<const uint8_t> frame_analysis, uint32_t stage_mask,
+                     std::span<const ovt::model::PlaneView> planes) noexcept = 0;
 };
 
 struct SessionOptions {
@@ -138,6 +145,14 @@ class Session {
   void rewrite_refs(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa, int t,
                     detail::FieldOverrides& root) const;
   [[nodiscard]] bool is_rasl_of(int d, int rap) const;
+  // A1 on a cache hit: every plane of `fa` whose stage is in `stage_mask` is in the store, or is fetched from the
+  // cache into it. false (treat the hit as a miss) when one cannot be had or `fa` does not verify.
+  [[nodiscard]] bool restore_planes(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;
+  // One plane of restore_planes(): true when it is resident or was copied from the cache into the store.
+  [[nodiscard]] bool restore_plane(uint32_t t, const ovt::fb::PlaneRef& p) const;
+  // A4/A6: `fa` (the finished buffer of frame `t`) and, when the store holds them, the planes it names go to the
+  // cache. A no-op without a cache.
+  void cache_store(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;
   ovt_status post_process(int t, uint32_t stage_mask, Pulled& result);
   // A6: RefSlot.frame from the index's reference lists / slot state when the plugin only gave names (§6.3.1).
   [[nodiscard]] std::optional<ovt::fb::FrameId> ref_slot_frame(const ovt::fb::RefSlot& slot, int t) const;
