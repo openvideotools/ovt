@@ -1,13 +1,15 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// WI-1.503 parts a and b: `ovt probe` (chapter 12 §12.2.2) run in-process through ovt::cli::run(). The fast cases use
-// a fragmented MP4 built here (no corpus media is committed); the [needs-corpus] cases run acceptance tests 1 and 4 on
-// the corpus files they name. Acceptance tests 1, 2, 4 and 5 are here; 3 (--hdr) is part c.
+// WI-1.503: `ovt probe` (chapter 12 §12.2.2) run in-process through ovt::cli::run(). The fast cases use a fragmented
+// MP4 built here (no corpus media is committed); the [needs-corpus] cases run acceptance tests 1, 3 and 4 and the
+// step 7 MP4Box -diso parity on the corpus files they name.
 // Goldens: cli/tests/golden/probe/ (OVT_UPDATE_GOLDEN=1 rewrites them).
 
 #include <unistd.h>
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -19,6 +21,7 @@
 #include <functional>
 #include <initializer_list>
 #include <iterator>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -281,6 +284,20 @@ TEST_CASE("probe AT2: --expand 1 leaves every box below level 1 without fields",
   check_golden("syn_frag3.expand1.json", r.dump(2) + "\n");
 }
 
+TEST_CASE("probe AT3: --hdr flags the colr vs SPS VUI mismatch with a CNT-50xx finding", "[cli][probe][needs-corpus]") {
+  // #829: HdrMetadata has no `conflicts`; a container vs bitstream disagreement is box_vs_bitstream_mismatch plus one
+  // CNT-5001..CNT-5006 row in hdr[].diagnostics (§8.4.6 rule 4).
+  const fs::path file = ovt::test::corpus_or_skip("syn_h265_main10_pq_hdr_mismatch");
+  const json hdr = run_json(file, {"--hdr"}).at("result").at("hdr");
+  REQUIRE(hdr.size() == 1);
+  CHECK(hdr[0].at("box_vs_bitstream_mismatch") == true);
+  const json& diags = hdr[0].value("diagnostics", json::array());
+  CHECK(std::any_of(diags.begin(), diags.end(), [](const json& d) {
+    const std::string code = d.at("code").get<std::string>();
+    return code >= "CNT-5001" && code <= "CNT-5006";
+  }));
+}
+
 TEST_CASE("probe AT4: -f json is byte-identical across runs", "[cli][probe][fast]") {
   const TempFile f(fragmented_mp4(4));
   for (const std::vector<std::string>& extra :
@@ -393,7 +410,10 @@ TEST_CASE("probe: usage errors", "[cli][probe][fast]") {
   CHECK(bad.code == 2);
   CHECK(bad.err.find("CLI-0001") != std::string::npos);
   CHECK(invoke({f.path.string(), "--expand", "moov,,trak"}).code == 2);
-  CHECK(invoke({f.path.string(), "--hdr"}).code == 2);  // part c
+  CHECK(invoke({f.path.string(), "--samples", "9-3"}).code == 2);
+  CHECK(invoke({f.path.string(), "--bitrate", "0s"}).code == 2);
+  CHECK(invoke({f.path.string(), "--hdr", "-f", "csv"}).code == 2);
+  CHECK(invoke({f.path.string(), "--bytes", "0:4", "--brands"}).code == 2);
   CHECK(invoke({f.path.string(), "--tracks", "--fragments", "-f", "csv"}).code == 2);
   CHECK(invoke({f.path.string(), "--bytes", "0:4", "--tracks"}).code == 2);  // standalone result (#829)
   CHECK(invoke({f.path.string(), "--list-diagnostics", "--bytes", "0:4"}).code == 2);
@@ -441,6 +461,168 @@ TEST_CASE("probe: -f fb writes the envelope and a ContainerRoot record", "[cli][
   REQUIRE(b.size() > 32);
   CHECK(std::string_view(reinterpret_cast<const char*>(b.data()), 6) == "OVTFBS");
   CHECK(std::string(b.begin(), b.end()).find("OVTC") != std::string::npos);
+}
+
+// --bitrate windows are parsed with integer from_chars only (floating-point from_chars is unavailable in Apple libc++
+// before macOS 26, and the presets target 13.0).
+namespace {
+
+std::vector<std::string> windows_with_exit(const fs::path& file, std::initializer_list<const char*> windows, int code) {
+  std::vector<std::string> out;
+  for (const char* w : windows) {
+    if (invoke({file.string(), "--bitrate", w, "-f", "json"}).code == code) {
+      out.emplace_back(w);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("probe: --bitrate window parsing", "[cli][probe][fast]") {
+  const TempFile f(fragmented_mp4(3));
+  const auto good = {"2.5s", ".5s", "250ms", "1.5ms", "3"};
+  const auto bad = {"1.s", ".s", "-1s", "+1s", "1e3ms", "0.0001s", "1.2.3s", "abc", "0.1234567890s"};
+  CHECK(windows_with_exit(f.path, good, 0).size() == good.size());
+  CHECK(windows_with_exit(f.path, bad, 2).size() == bad.size());
+  const json half = run_json(f.path, {"--bitrate", "0.25s"}).at("result").at("bitrate");
+  REQUIRE_FALSE(half.empty());
+  CHECK(half.at(0).at("t_ms") == 0);
+  CHECK((half.size() == 1 || half.at(1).at("t_ms") == 250));
+}
+
+TEST_CASE("probe: samples, brands and bitrate views", "[cli][probe][fast]") {
+  const TempFile f(fragmented_mp4(3));
+  const json r = run_json(f.path, {"--samples", "rap", "--brands", "--bitrate", "1s"}).at("result");
+  CHECK(r.at("sample_tables").at(0).at("count") == 3);  // one sync sample per fragment
+  CHECK(r.at("brands") == json::array({"iso6", "iso6", "mp41"}));
+  CHECK(r.at("bitrate").at(0).at("t_ms") == 0);
+  CHECK_FALSE(r.at("tree").contains("root"));  // a view flag without --boxes
+  const Result csv = invoke({f.path.string(), "--samples", "4-5", "-f", "csv"});
+  REQUIRE(csv.code == 0);
+  const std::vector<std::string> rows = lines(csv.out);
+  REQUIRE(rows.size() == 3);
+  CHECK(rows[0] == "index,offset,size,dts,pts,duration,sync,chunk,sample_group_flags");
+  CHECK(rows[1].starts_with("4,"));
+  CHECK(rows[2].starts_with("5,"));
+}
+
+TEST_CASE("probe: --hdr adds hdr[], unavailable views are left out with CLI-0012", "[cli][probe][fast]") {
+  const TempFile f(fragmented_mp4(1));
+  const json env = run_json(f.path, {"--hdr", "--edits", "--demux-check"});
+  CHECK(env.at("result").contains("hdr"));
+  CHECK_FALSE(env.at("result").at("hdr").at(0).contains("conflicts"));  // #829: no such field
+  std::vector<std::string> codes;
+  for (const json& d : env.at("diagnostics")) {
+    codes.push_back(d.at("code").get<std::string>());
+  }
+  CHECK(std::count(codes.begin(), codes.end(), "CLI-0012") == 2);  // --edits and --demux-check
+  CHECK_FALSE(env.at("result").contains("edit_lists"));
+}
+
+TEST_CASE("probe: --validate puts its findings in the result and exits 5 on an Error", "[cli][probe][fast]") {
+  Bytes mp4 = fragmented_mp4(1);
+  const TempFile ok(mp4);
+  CHECK(invoke({ok.path.string(), "--validate", "-f", "json"}).code == 0);
+  mp4.resize(mp4.size() - 10);  // the last mdat now runs past the end of the file
+  const TempFile cut(mp4);
+  const Result r = invoke({cut.path.string(), "--validate", "-f", "json"});
+  CHECK(r.code == 5);
+  const json j = json::parse(r.out);
+  CHECK(j.at("status") == "CORRUPT");
+  CHECK_FALSE(j.at("result").at("diagnostics").empty());
+  CHECK(invoke({cut.path.string(), "-f", "json"}).code == 0);  // without --validate the findings do not fail
+}
+
+namespace {
+
+// fnmatch with `*` and `?` only (the KNOWN_DIFFS.md patterns).
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the pattern length
+bool matches(std::string_view pat, std::string_view s) {
+  if (pat.empty()) {
+    return s.empty();
+  }
+  if (pat.front() == '*') {
+    return matches(pat.substr(1), s) || (!s.empty() && matches(pat, s.substr(1)));
+  }
+  return !s.empty() && (pat.front() == '?' || pat.front() == s.front()) && matches(pat.substr(1), s.substr(1));
+}
+
+// The KNOWN_DIFFS.md rows (id, path) that excuse an mp4box-diso box or size disagreement.
+std::vector<std::pair<std::string, std::string>> diso_known_diffs(const fs::path& md) {
+  std::vector<std::pair<std::string, std::string>> rows;
+  std::ifstream in(md);
+  for (std::string line; std::getline(in, line);) {
+    std::vector<std::string> cells;
+    for (std::size_t at = line.find('|'); at != std::string::npos && at + 1 < line.size();) {
+      const std::size_t next = line.find('|', at + 1);
+      std::string c = line.substr(at + 1, next - at - 1);
+      std::erase_if(c, [](char ch) { return ch == '`' || ch == ' '; });
+      cells.push_back(c);
+      at = next;
+    }
+    if (cells.size() >= 3 && (cells[1].ends_with(":mp4box-diso") || cells[1] == "size")) {
+      rows.emplace_back(cells[0], cells[2]);
+    }
+  }
+  return rows;
+}
+
+// The `box-tree` paths (1-based `[n]` only among same-fourcc siblings, chapter 14 §14.4.0) and sizes, in file order.
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the box depth
+void box_paths(const json& boxes, const std::string& parent, std::vector<std::pair<std::string, std::uint64_t>>& out) {
+  std::map<std::string, int> count;
+  std::map<std::string, int> seen;
+  for (const json& b : boxes) {
+    ++count[b.at("fourcc").get<std::string>()];
+  }
+  for (const json& b : boxes) {
+    const std::string cc = b.at("fourcc").get<std::string>();
+    std::string path = parent.empty() ? cc : std::string(parent).append("/").append(cc);
+    if (count[cc] > 1) {
+      path.append("[").append(std::to_string(++seen[cc])).append("]");
+    }
+    out.emplace_back(path, b.at("file_span").at("length").get<std::uint64_t>());
+    if (b.contains("children")) {
+      box_paths(b.at("children"), path, out);
+    }
+  }
+}
+
+std::vector<std::string> diso_ids() {
+  std::vector<std::string> ids;
+  for (const auto& e : fs::directory_iterator(fs::path(OVT_CLI_TEST_GOLDEN_DIR) / "../../../tests/golden/isobmff")) {
+    const std::string name = e.path().filename().string();
+    if (const std::size_t at = name.find(".mp4box-diso.json"); at != std::string::npos) {
+      ids.push_back(name.substr(0, at));
+    }
+  }
+  std::sort(ids.begin(), ids.end());
+  return ids;
+}
+
+}  // namespace
+
+TEST_CASE("probe step 7: box paths, order and sizes match the MP4Box -diso goldens", "[cli][probe][needs-corpus]") {
+  // Fields are compared by the ISOBMFF golden suite (WI-1.571) through the GPAC field map; here the tree itself.
+  const fs::path dir = fs::path(OVT_CLI_TEST_GOLDEN_DIR) / "../../../tests/golden/isobmff";
+  const std::string id = GENERATE(Catch::Generators::from_range(diso_ids()));
+  INFO(id);
+  const fs::path file = ovt::test::corpus_or_skip(id);
+  std::vector<std::pair<std::string, std::uint64_t>> ours;
+  box_paths(run_json(file, {"--expand", "all"}).at("result").at("root"), "", ours);
+  const auto known = diso_known_diffs(dir / "KNOWN_DIFFS.md");
+  const auto excused = [&](const std::string& path) {
+    return std::ranges::any_of(known, [&](const auto& k) { return matches(k.first, id) && matches(k.second, path); });
+  };
+  std::vector<std::pair<std::string, std::uint64_t>> theirs;
+  std::ifstream in(dir / (id + ".mp4box-diso.json"));
+  for (const json& b : json::parse(in)) {
+    theirs.emplace_back(b.at("path").get<std::string>(), b.at("size").get<std::uint64_t>());
+  }
+  std::erase_if(ours, [&](const auto& b) { return excused(b.first); });
+  std::erase_if(theirs, [&](const auto& b) { return excused(b.first); });
+  CHECK(ours == theirs);
 }
 
 TEST_CASE("probe: json keys follow the schema field order (§6.8.1)", "[cli][probe][fast]") {
