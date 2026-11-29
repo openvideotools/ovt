@@ -6,7 +6,7 @@
 //
 // WI-1.230 delivers open / streams / select_streams / read_packet / seek_to_time / raw and the custom
 // AVIOContext over ovt::io::RandomAccessFile (§8.7.2). Packet::units and unit_bytes() arrive with the unit
-// splitter (WI-1.231); Packet::sample_index, seek_to_sample() and match_tracks() with WI-1.232.
+// splitter (WI-1.231). WI-1.232 adds Packet::sample_index, seek_to_sample() and match_tracks() (match_tracks.cpp).
 //
 // Thread-safety: one Demuxer per thread (backbone §0.7.2). The RandomAccessFile may be shared.
 
@@ -14,6 +14,7 @@
 #define OVT_DEMUX_DEMUXER_H
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -54,7 +55,7 @@ struct StreamInfo {
 
 struct Packet {
   int avstream_index = -1;
-  int64_t sample_index = -1;     // container sample index; always -1 until WI-1.232 (§8.7.3)
+  int64_t sample_index = -1;     // container sample index (§8.7.3); -1 when no sample map or no match
   int64_t pts = AV_NOPTS_VALUE;  // AVPacket values, stream time_base
   int64_t dts = AV_NOPTS_VALUE;
   int64_t duration = 0;
@@ -74,6 +75,18 @@ struct Packet {
 namespace detail {
 class AvioAdapter;
 }
+
+// The per-stream data of the `sample_index` mapping (§8.7.3) and of seek_to_sample() (§8.7.5): one entry per container
+// sample (or, for an elementary stream, per access unit) in decode order. Built from a Role A SampleTable by
+// sample_map_from(), or by the caller for an elementary stream (offsets from the StreamIndex, `dts` empty).
+struct SampleMap {
+  std::vector<uint64_t> offset;  // absolute file offset of each sample; monotonic within a track
+  std::vector<int64_t> dts;      // decode time in `timescale` units; empty when unknown
+  uint32_t timescale = 0;        // 0 when `dts` is empty
+};
+
+// SampleTable.offset / dts / timescale as a SampleMap (§8.7.3).
+[[nodiscard]] SampleMap sample_map_from(const ovt::fb::SampleTableT& table);
 
 class Demuxer {
  public:
@@ -106,6 +119,24 @@ class Demuxer {
   // For the playback decoder (chapter 7); never exposed through the C API.
   AVFormatContext* raw() noexcept { return fmt_; }
 
+  // Gives read_packet() the data to fill Packet::sample_index (§8.7.3) and seek_to_sample() its targets (§8.7.5) for
+  // one stream. Replaces an earlier map of that stream; an index outside streams() is ignored. Call before reading.
+  // Spec (§8.7, #870): §8.7.1 says `open(tree)` "enables sample_index mapping", but a ContainerTree holds no
+  // SampleTable (chapter 06 §6.4: derived tables are fetched separately), so the caller passes the maps.
+  void set_sample_map(int avstream_index, SampleMap map);
+  // Seeks so that the next packet of avstream_index is the sync sample at or before sample `sample_index` (§8.7.5):
+  // the caller reads on until Packet::sample_index == sample_index without skipping. With a map that has `dts`, it
+  // seeks by time like seek_to_time(); with offsets only (Annex B / OBU elementary streams, where libavformat
+  // cannot seek) it jumps the AVIOContext to the sample's offset and flushes libavformat. OVT_E_INVALID_ARG for a bad
+  // stream or sample index, OVT_E_UNSUPPORTED without a map for the stream. On the offsets-only path libavformat
+  // cannot look for a sync sample, so the caller passes the index of a random access point (StreamIndex RAP map).
+  // Spec (§8.7, #870): §8.7.1 / §8.7.5 say the next packet is sample i, acceptance test 3 of WI-1.232 says the
+  // first packet is a key frame with sample_index <= i. This follows the acceptance test: a decoder has to start at
+  // a random access point anyway.
+  Status seek_to_sample(int avstream_index, int64_t sample_index);
+  // Diagnostics the demuxer raised while reading: CNT-0904 (once per stream whose packets could not be mapped).
+  [[nodiscard]] const std::vector<ovt::fb::DiagnosticT>& diagnostics() const noexcept { return diagnostics_; }
+
  private:
   Demuxer();
 
@@ -116,7 +147,34 @@ class Demuxer {
   const ovt::fb::ContainerTree* tree_ = nullptr;
   std::vector<StreamInfo> streams_;
   std::vector<bool> selected_;
+
+  // The sample_index mapping of one stream (§8.7.3): its map, the cursor of the last match and whether CNT-0904
+  // was raised.
+  struct StreamMapState {
+    SampleMap map;
+    int64_t cursor = -1;
+    bool unmapped_reported = false;
+  };
+  std::map<int, StreamMapState> maps_;
+  std::vector<ovt::fb::DiagnosticT> diagnostics_;
+
+  [[nodiscard]] int64_t map_sample_index(StreamMapState& st, const StreamInfo& info, const AVPacket& pkt);
 };
+
+// §8.1.4: matches the TrackInfos of a ContainerTree to the streams of an opened Demuxer (steps 1-6). Sets
+// TrackInfoT::avstream_index (-1 when unmatched) and returns the CNT-0901..0903 diagnostics; every CNT-0901 about a
+// matched pair is also appended to that TrackInfo's `diagnostics`. Deterministic; never throws for odd input.
+// Spec (§8.7, #870): §8.1.4 names `match_tracks(const ContainerTree&, AVFormatContext*)` and §8.7.1 names
+// `match_tracks(std::vector<TrackInfoT>&, const Demuxer&)`; this is the second. The byte comparison covers
+// avcC/hvcC/av1C (the fourccs StreamInfo carries); `esds`, Opus and vpcC are not compared.
+std::vector<ovt::fb::DiagnosticT> match_tracks(std::vector<std::unique_ptr<ovt::fb::TrackInfoT>>& tracks,
+                                               const Demuxer& demuxer);
+
+// The text `ovt probe --demux-check` prints (chapter 12 §12.2.2): one line per track (`track_ID N (hdlr) -> stream
+// I` or `-> unmatched`), one per stream without a track, then every diagnostic as `SEVERITY CODE message`.
+[[nodiscard]] std::string describe_matches(const std::vector<std::unique_ptr<ovt::fb::TrackInfoT>>& tracks,
+                                           const Demuxer& demuxer,
+                                           const std::vector<ovt::fb::DiagnosticT>& diagnostics);
 
 namespace detail {
 

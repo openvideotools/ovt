@@ -13,8 +13,13 @@
 #include <QTemporaryDir>
 #include <QtGlobal>
 
+#include <cstdint>
+#include <memory>
+#include <vector>
+
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
+#include "ovt_model_generated.h"
 #include "platform/platform.h"
 #include "project.h"
 #include "synthetic_index.h"
@@ -31,6 +36,9 @@ class Setup : public QObject {
     index_model_.setIndex(StreamIndexHandle::adopt(build_index(gop60(300, 1500), 1, 90000)));
     engine_ = engine;
     engine->rootContext()->setContextProperty(QStringLiteral("testIndex"), &index_model_);
+    // The Syntax panel test (tst_syntax.qml): unit 1 of a two-frame index carries an SPS-like header tree.
+    syntax_model_.setIndex(StreamIndexHandle::adopt(syntax_index()));
+    engine->rootContext()->setContextProperty(QStringLiteral("testSyntaxIndex"), &syntax_model_);
     engine->rootContext()->setContextProperty(QStringLiteral("testSetup"), this);
   }
 
@@ -55,9 +63,38 @@ class Setup : public QObject {
   }
 
  private:
+  static std::vector<std::uint8_t> syntax_index() {
+    using namespace ovt::fb;
+    const std::vector<std::uint8_t> bytes = ovt::app::testing::build_index(ovt::app::testing::gop60(2, 1500), 1, 90000);
+    std::unique_ptr<StreamIndexT> index(flatbuffers::GetRoot<StreamIndex>(bytes.data())->UnPack());
+    auto leaf = [](const char* name, std::uint64_t value, std::uint64_t bit, std::uint32_t len) {
+      auto n = std::make_unique<SyntaxNodeT>();
+      n->name = name;
+      n->kind = SyntaxValueKind::UInt;
+      n->uvalue = value;
+      n->descriptor = "ue(v)";
+      n->spec_ref = "H.264 7.4.2.1.1";
+      n->span = std::make_unique<BitSpan>(bit, len);
+      return n;
+    };
+    auto root = std::make_unique<SyntaxNodeT>();
+    root->name = "seq_parameter_set_data";
+    root->span = std::make_unique<BitSpan>(8, 64);
+    root->children.push_back(leaf("seq_parameter_set_id", 0, 32, 1));
+    root->children.push_back(leaf("chroma_format_idc", 1, 33, 3));
+    root->children.push_back(leaf("log2_max_frame_num_minus4", 0, 36, 1));
+    root->children.push_back(leaf("log2_max_pic_order_cnt_lsb_minus4", 2, 37, 5));
+    index->units[1]->header = std::move(root);
+    flatbuffers::FlatBufferBuilder fbb;
+    fbb.Finish(StreamIndex::Pack(fbb, index.get()));
+    const auto span = fbb.GetBufferSpan();
+    return {span.begin(), span.end()};
+  }
+
   QTemporaryDir config_dir_;
   QQmlEngine* engine_ = nullptr;
   ovt::app::StreamIndexModel index_model_;
+  ovt::app::StreamIndexModel syntax_model_;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(tst_main, Setup)
