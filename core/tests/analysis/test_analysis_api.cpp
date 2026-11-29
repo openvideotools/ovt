@@ -174,7 +174,8 @@ TEST_CASE("ovt_analysis_frame: a caller-owned FrameAnalysis whose planes resolve
     REQUIRE(view.data != nullptr);
     for (uint32_t y = 0; y < view.height; ++y) {
       for (uint32_t x = 0; x < view.width; ++x) {
-        REQUIRE(view.data[y * view.stride_bytes + x] == mock_sample(t, view.stage, view.plane, x, y));  // NOLINT
+        const uint8_t sample = view.data[y * view.stride_bytes + x];  // NOLINT(*-pro-bounds-pointer-arithmetic)
+        REQUIRE(sample == mock_sample(t, view.stage, view.plane, x, y));
       }
     }
     // The copy is tightly packed, row by row.

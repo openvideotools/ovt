@@ -682,7 +682,8 @@ TEST_CASE("plane path: the target's planes are copied into the store under §6.6
     CHECK(v.stride_bytes != p->stride_bytes());
     for (uint32_t y = 0; y < v.height; ++y) {
       for (uint32_t x = 0; x < v.width; ++x) {
-        REQUIRE(v.data[y * v.stride_bytes + x] == mock_sample(5, v.stage, v.plane, x, y));  // NOLINT
+        const uint8_t sample = v.data[y * v.stride_bytes + x];  // NOLINT(*-pro-bounds-pointer-arithmetic)
+        REQUIRE(sample == mock_sample(5, v.stage, v.plane, x, y));
       }
     }
   }
