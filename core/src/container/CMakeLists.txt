@@ -17,6 +17,7 @@ target_sources(
           isobmff/brands.cpp
           isobmff/brands_samples.cpp
           isobmff/decoders/fragment_boxes.cpp
+          isobmff/decoders/index_boxes.cpp
           isobmff/decoders/codec_config.cpp
           isobmff/decoders/colour_hdr.cpp
           isobmff/decoders/encryption.cpp

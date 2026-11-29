@@ -9,6 +9,11 @@ MINOR-level: one additive FlatBuffers table in `ovt_model.fbs` (`DiagnosticList`
 - 06 §6.1.1, §6.3 — `table DiagnosticList { diagnostics:[Diagnostic]; }` appended to the CLI/API report tables, a secondary root table with identifier `"OVTD"`, the out-buffer of `ovt_container_demux_check`, `ovt_container_validate`, `ovt_validate_*` and `ovt_BdResult.diagnostics` (not size-prefixed across the C ABI). The same line as PR #691 (#674); whichever merges second drops its duplicate — WI-1.232b, WI-0.086, WI-1.509 (#674)
 - 08 `### WI-1.232b` steps and acceptance test 1 — `ovt_container_demux_check` runs `match_tracks`, hands every matched track its `SampleMap` and reads every packet of the matched streams once, so the `CNT-0904` rows of the signature are produced; acceptance test 1 compares against `match_tracks` followed by that pass — WI-1.232b (#893)
 - 08 `### WI-1.232b` acceptance test 3 — the raw file is opened with `--raw-format` (§12.1.5; `--raw` is the `dump` output flag); the core half (`OVT_E_UNSUPPORTED` from `ovt_container_demux_check`) is tested at the C API and the CLI half (`CLI-0012` naming the format) once `--raw-format` reaches `ovt probe` — WI-1.232b (#894)
+## 1.0.0-rc58 — 2026-11-29
+
+PATCH-level: spec-amendment pass 38 folds in the accepted answer of `spec-question` issue #886 from WI-1.457 part b (PR #867). No requirement text changes.
+
+- 11 §11.3.4 Spec column, §11.3.9 *Explain* entry, §11.3.16 Interactions, WI-1.453 and WI-1.457 notes, new `### WI-1.467` block; 16 §16.4 row `WI-1.467` and milestone M1.4; 04 FR-GUI-026 mapping row — the "spec reference help" opened by the Syntax Spec column click, *Go to spec ref* and the Diagnostics spec-reference click is a small reusable popup (the Selection Info *Explain* entry of §11.3.9 calls it from WI-2.482, only when the ext-table row carries a `spec_ref`) (reference text, Copy, Open link to the standard's landing page where known, the URL table being code data in `app/src/spec_ref.cpp`; never the standards' text) built by the new milestone-1 work item WI-1.467 (S, after WI-1.466); WI-1.453 and WI-1.457 show `spec_ref` as text — WI-1.457 part b (#886)
 
 ## 1.0.0-rc57 — 2026-11-29
 
