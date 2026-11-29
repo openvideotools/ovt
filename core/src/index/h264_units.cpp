@@ -281,12 +281,12 @@ class H264Dispatch final : public CodecDispatch {
     const Pps* pps = sh ? ps.pps.find(sh->pic_parameter_set_id) : nullptr;
     const Sps* sps =
         pps == nullptr ? nullptr : (t == 20 || t == 21 ? ps.subset_sps : ps.sps).find(pps->seq_parameter_set_id);
-    if (!sh || sps == nullptr) {  // a 3D-AVC slice (kept opaque until WI-4.111 part b)
+    if (!sh || sps == nullptr) {
       (void)boundary_.on_slice_without_header(h);
       join(core, unit);
       return;
     }
-    if (t == 20) {
+    if (t == 20 || t == 21) {
       layer_slice(core, unit, h, *sh, *sps);
       return;
     }
@@ -298,6 +298,7 @@ class H264Dispatch final : public CodecDispatch {
     if (first) {
       layers_.on_access_unit();  // every primary coded picture is an access unit of its own
     }
+    layers_.note(0, false, *sh);  // a Table J-2 source of 3D-AVC slice header prediction
     const std::optional<Activation> act = sets_.activate(h, *sh, first, set_diags_);
     if (!act) {
       return;  // parse_slice_header() found the sets, so this does not happen; the unit stays outside any frame
@@ -358,14 +359,14 @@ class H264Dispatch final : public CodecDispatch {
     recovery_point_.reset();
   }
 
-  // WI-4.111: a parsed NAL 20 slice. Its layer (§7.3.4 row 1) is the SVC dependency_id or the MVC view order index.
-  // Layer 0 continues the base picture; any other layer gets its own frame per access unit (§7.3.9), not shown in the
-  // base display order (like H.265 nuh_layer_id > 0), outside the base POC chain and DPB model, with its own POC chain.
-  // SPEC-ASSUMPTION(#852): layer pictures, their FrameInfo fields and the prefix NAL's temporal_id.
+  // WI-4.111: a parsed NAL 20 / 21 slice. Its layer (§7.3.4 row 1) is the SVC dependency_id or the MVC / 3D-AVC view
+  // order index. Layer 0 continues the base picture; any other layer gets its own frame per access unit (§7.3.9), not
+  // shown in the base display order (like H.265 nuh_layer_id > 0), outside the base POC chain and DPB model, with its
+  // own POC chain. The texture and depth view components of a view share the frame (WI-4.111b).
+  // SPEC-ASSUMPTION(#874): NAL 21 slices as layer slices, view component pairs, predicted slice headers.
   void layer_slice(BuilderCore& core, uint32_t unit, const NalHeader& h, const SliceHeader& sh, const Sps& sps) {
     uint32_t layer = h.layer_id;
     if (h.has_mvc_extension && sps.subset != nullptr) {
-      // SPEC-ASSUMPTION(#852): a view_id missing from the subset SPS keeps the header's view_id as its layer.
       if (const int32_t voidx = h264::view_order_index(*sps.subset, h.mvc.view_id); voidx >= 0) {
         layer = static_cast<uint32_t>(voidx);
       }
@@ -373,22 +374,31 @@ class H264Dispatch final : public CodecDispatch {
     layer = std::min<uint32_t>(layer, 255);
     core.units[unit].layer_id = static_cast<uint8_t>(layer);
     (void)boundary_.on_slice_without_header(h);
+    const bool depth = h.nal_unit_type == 21 && (!h.has_3davc_extension || h.avc_3d.depth_flag);  // DepthFlag (7-2)
+    SliceHeader filled;
+    const SliceHeader* cur = &sh;
+    if (sh.avc_3d && sh.avc_3d_ext.predicted) {
+      filled = sh;
+      (void)layers_.fill_predicted(layer, depth, filled);
+      cur = &filled;
+    }
     if (layer == 0) {
+      layers_.note(0, depth, *cur);
       join(core, unit);
       return;
     }
-    const std::vector<uint8_t> rules = layers_.on_slice(layer, h, sh, sps.pic_order_cnt_type);
+    const std::vector<uint8_t> rules = layers_.on_slice(layer, depth, h, *cur, sps.pic_order_cnt_type);
     if (const FrameRec* open = core.open_frame(); rules.empty() && open != nullptr && open->layer_id == layer) {
       join(core, unit);
-      vote(core, sh);
+      vote(core, *cur);
       return;
     }
     FrameRec& f = core.start_frame(unit);
     unknown_open_ = false;
     h264::BoundaryDecision bd;
-    bd.structure = sh.structure;
-    const h264::PocResult poc = layer_poc_[layer].step(h, sh, sps);
-    classify_h264(f, h, sh, sps, bd, poc);
+    bd.structure = cur->structure;
+    const h264::PocResult poc = layer_poc_[layer].step(h, *cur, sps);
+    classify_h264(f, h, *cur, sps, bd, poc);
     f.layer_id = static_cast<uint8_t>(layer);
     f.shown = false;
     f.slice_count = 1;

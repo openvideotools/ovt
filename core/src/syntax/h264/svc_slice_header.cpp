@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// H.264 slice_header_in_scalable_extension() (G.7.3.3.4 of H.264 (08/2021)): chapter 7 §7.3.4 row 22, WI-4.111.
-// Element order follows the syntax table line by line; the elements it shares with slice_header() (§7.3.3) are read
-// by the helpers of slice_header.cpp. Slice types are EP, EB and EI (slice_type 0, 1, 2, 5, 6, 7; G.7.4.3).
+// H.264 slice_header_in_scalable_extension() (G.7.3.3.4 of H.264 (08/2021)): chapter 7 §7.3.4 row 22, WI-4.111; and
+// slice_header_in_3davc_extension() (J.7.3.3.4), WI-4.111b. Element order follows the syntax tables line by line; the
+// elements they share with slice_header() (§7.3.3) are read by the helpers of slice_header.cpp. SVC slice types are
+// EP, EB and EI (slice_type 0, 1, 2, 5, 6, 7; G.7.4.3).
 
 #include <fmt/format.h>
 
@@ -129,6 +130,99 @@ const SvcSpsExtension& svc_extension_of(const BitReader& br, const Sps& sps) {
   return sps.subset->svc;
 }
 
+// first_mb_in_slice, slice_type and pic_parameter_set_id with the J.7.4.3.4 (§7.4.3) IDR check, then activation.
+detail::Active read_3davc_slice_start(BitReader& br, SyntaxBuilder& b, const NalHeader& nal, const ParameterSets& sets,
+                                      SliceHeader& sh) {
+  sh.first_mb_in_slice = b.read_ue("first_mb_in_slice");
+  sh.slice_type = b.read_ue("slice_type");
+  detail::require_range(br, "slice_type", sh.slice_type, 0, 9);
+  sh.slice_type_mod5 = static_cast<SliceType>(sh.slice_type % 5);
+  sh.slice_type_name = slice_type_name(sh.slice_type);
+  b.set_enum(sh.slice_type_name);
+  if (sh.IdrPicFlag && sh.slice_type_mod5 != kSliceI && sh.slice_type_mod5 != kSliceSI) {
+    b.diag(Severity::Error, detail::kRangeCode,
+           fmt::format("slice_type = {} ({}) in an IDR picture", sh.slice_type, sh.slice_type_name), "H.264 7.4.3",
+           true);
+  }
+  sh.pic_parameter_set_id = b.read_ue("pic_parameter_set_id");
+  return detail::activate(br, b, nal, sets, sh);
+}
+
+// pre_<name>_src u(2) of the predicted branch.
+uint32_t read_pre_src(SyntaxBuilder& b, std::string_view name) {
+  return static_cast<uint32_t>(b.read_u(name, 2));
+}
+
+// The `avc_3d_extension_flag && slice_header_prediction_flag != 0` branch of J.7.3.3.4: the elements of Table J-1
+// whose pre_*_src is not 0 come from another slice (Table J-2) and keep their defaults here.
+void read_predicted_3davc(BitReader& br, SyntaxBuilder& b, const NalHeader& nal, const detail::Active& a,
+                          SliceHeader& sh) {
+  Avc3dSliceHeaderExtension& e = sh.avc_3d_ext;
+  e.predicted = true;
+  e.pre_slice_header_src = read_pre_src(b, "pre_slice_header_src");
+  // J.7.4.3.4: pre_slice_header_src shall not be 0.
+  detail::check_range(b, "pre_slice_header_src", e.pre_slice_header_src, 1, 3, "H.264 J.7.4.3.4");
+  const uint32_t t = sh.slice_type_mod5;
+  if (t == kSliceP || t == kSliceSP || t == kSliceB) {
+    e.pre_ref_lists_src = read_pre_src(b, "pre_ref_lists_src");
+    if (e.pre_ref_lists_src == 0) {
+      sh.num_ref_idx_l0_active_minus1 = a.pps.num_ref_idx_l0_default_active_minus1;
+      sh.num_ref_idx_l1_active_minus1 = a.pps.num_ref_idx_l1_default_active_minus1;
+      sh.num_ref_idx_active_override_flag = b.read_flag("num_ref_idx_active_override_flag");
+      if (sh.num_ref_idx_active_override_flag) {
+        sh.num_ref_idx_l0_active_minus1 = b.read_ue("num_ref_idx_l0_active_minus1");
+        detail::require_range(br, "num_ref_idx_l0_active_minus1", sh.num_ref_idx_l0_active_minus1, 0, kMaxRefIdx - 1);
+        if (t == kSliceB) {
+          sh.num_ref_idx_l1_active_minus1 = b.read_ue("num_ref_idx_l1_active_minus1");
+          detail::require_range(br, "num_ref_idx_l1_active_minus1", sh.num_ref_idx_l1_active_minus1, 0, kMaxRefIdx - 1);
+        }
+      }
+      sh.ref_pic_list_modification = parse_ref_pic_list_modification(
+          br, b, sh.slice_type, sh.num_ref_idx_l0_active_minus1, sh.num_ref_idx_l1_active_minus1, true);
+    }
+  }
+  if ((a.pps.weighted_pred_flag && (t == kSliceP || t == kSliceSP)) ||
+      (a.pps.weighted_bipred_idc == 1 && t == kSliceB)) {
+    e.pre_pred_weight_table_src = read_pre_src(b, "pre_pred_weight_table_src");
+    if (e.pre_pred_weight_table_src == 0) {
+      sh.has_pred_weight_table = true;
+      sh.pred_weight_table = parse_pred_weight_table(br, b, sh.slice_type, a.sps.ChromaArrayType,
+                                                     sh.num_ref_idx_l0_active_minus1, sh.num_ref_idx_l1_active_minus1);
+    }
+  }
+  // SPEC-ASSUMPTION(#873): the weighted-prediction block closes before `if( nal_ref_idc != 0 )`; the J.7.3.3.4 table
+  // lacks that closing brace.
+  if (nal.nal_ref_idc != 0) {
+    e.pre_dec_ref_pic_marking_src = read_pre_src(b, "pre_dec_ref_pic_marking_src");
+    if (e.pre_dec_ref_pic_marking_src == 0) {
+      sh.has_dec_ref_pic_marking = true;
+      sh.dec_ref_pic_marking = parse_dec_ref_pic_marking(br, b, sh.IdrPicFlag, a.sps.max_num_ref_frames);
+    }
+  }
+  sh.slice_qp_delta = b.read_se("slice_qp_delta");
+  const int64_t qp = 26 + int64_t{a.pps.pic_init_qp_minus26} + sh.slice_qp_delta;
+  detail::require_range(br, "SliceQPY", qp, -static_cast<int64_t>(a.sps.QpBdOffsetY), 51);
+  sh.SliceQPY = static_cast<int32_t>(qp);
+  b.derived("SliceQPY", sh.SliceQPY);
+}
+
+// depth_weighted_pred_flag … dps_id: the nal_unit_type 21 tail of the non-predicted branch (P, B, SP slices).
+void read_3davc_tail(BitReader& br, SyntaxBuilder& b, const Sps3dAvcExtension& x, SliceHeader& sh) {
+  Avc3dSliceHeaderExtension& e = sh.avc_3d_ext;
+  if (e.DepthFlag) {
+    e.depth_weighted_pred_flag = b.read_flag("depth_weighted_pred_flag");
+  } else {
+    e.dmvp_flag = b.read_flag("dmvp_flag");
+    if (x.seq_view_synthesis_flag) {
+      e.slice_vsp_flag = b.read_flag("slice_vsp_flag");
+    }
+  }
+  if (x.acquisition_idc != 1 && (e.depth_weighted_pred_flag || e.dmvp_flag)) {
+    e.dps_id = b.read_ue("dps_id");
+    detail::require_range(br, "dps_id", e.dps_id, 0, 63);
+  }
+}
+
 }  // namespace
 
 SliceHeader parse_slice_header_in_scalable_extension(BitReader& br, SyntaxBuilder& b, const NalHeader& nal,
@@ -184,7 +278,7 @@ SliceHeader parse_slice_header_in_scalable_extension(BitReader& br, SyntaxBuilde
   if (quality0) {
     read_quality0_block(br, b, nal, a, x.slice_header_restriction_flag, sh);
   }
-  // SPEC-ASSUMPTION(#852): G.7.4.3.4 allows disable_deblocking_filter_idc 0..6 in an SVC slice.
+  // G.7.4.3.4 allows disable_deblocking_filter_idc 0..6 in an SVC slice.
   detail::read_qp_and_filter(br, b, a, sh, 6);
   const bool inter_layer = !nal.svc.no_inter_layer_pred_flag;
   if (inter_layer && quality0) {
@@ -198,6 +292,57 @@ SliceHeader parse_slice_header_in_scalable_extension(BitReader& br, SyntaxBuilde
     e.scan_idx_end = static_cast<uint32_t>(b.read_u("scan_idx_end", 4));
     // G.7.4.3.4: scan_idx_end >= scan_idx_start.
     detail::check_range(b, "scan_idx_end", e.scan_idx_end, e.scan_idx_start, 15, "H.264 G.7.4.3.4");
+  }
+  sh.header_bits = br.bit_pos();
+  sh.span = br.span_since(start);
+  return sh;
+}
+
+SliceHeader parse_slice_header_in_3davc_extension(BitReader& br, SyntaxBuilder& b, const NalHeader& nal,
+                                                  const ParameterSets& sets) {
+  if (nal.nal_unit_type != 21 || !nal.has_3davc_extension) {
+    throw ParseError{std::string{detail::kRangeCode},
+                     fmt::format("slice_header_in_3davc_extension() is not defined for nal_unit_type {} without the "
+                                 "3D-AVC extension header",
+                                 nal.nal_unit_type),
+                     br.bit_pos()};
+  }
+  SliceHeader sh;
+  sh.avc_3d = true;
+  Avc3dSliceHeaderExtension& e = sh.avc_3d_ext;
+  e.DepthFlag = nal.avc_3d.depth_flag;       // (7-2)
+  sh.IdrPicFlag = !nal.avc_3d.non_idr_flag;  // J.7.4.1.1: the semantics of the MVC non_idr_flag
+  const auto start = br.mark();
+  auto scope = b.scoped("slice_header_in_3davc_extension", "H.264 J.7.3.3.4");
+  b.derived("DepthFlag", e.DepthFlag ? 1 : 0);
+  const detail::Active a = read_3davc_slice_start(br, b, nal, sets, sh);
+  static const Sps3dAvcExtension kAbsent;
+  const Sps3dAvcExtension& x = a.sps.subset != nullptr && a.sps.subset->extension == SubsetSpsExtension::Mvcd3dAvc
+                                   ? a.sps.subset->avc_3d
+                                   : kAbsent;
+  if (x.slice_header_prediction_flag) {
+    read_predicted_3davc(br, b, nal, a, sh);
+  } else {
+    detail::read_picture_id(br, b, a, sh);
+    detail::derive_picture(b, a.sps, sh);
+    detail::read_ref_idx_counts(br, b, a, sh);
+    sh.ref_pic_list_modification = parse_ref_pic_list_modification(
+        br, b, sh.slice_type, sh.num_ref_idx_l0_active_minus1, sh.num_ref_idx_l1_active_minus1, true);
+    const uint32_t t = sh.slice_type_mod5;
+    sh.has_pred_weight_table = (a.pps.weighted_pred_flag && (t == kSliceP || t == kSliceSP)) ||
+                               (a.pps.weighted_bipred_idc == 1 && t == kSliceB);
+    if (sh.has_pred_weight_table) {
+      sh.pred_weight_table = parse_pred_weight_table(br, b, sh.slice_type, a.sps.ChromaArrayType,
+                                                     sh.num_ref_idx_l0_active_minus1, sh.num_ref_idx_l1_active_minus1);
+    }
+    sh.has_dec_ref_pic_marking = nal.nal_ref_idc != 0;
+    if (sh.has_dec_ref_pic_marking) {
+      sh.dec_ref_pic_marking = parse_dec_ref_pic_marking(br, b, sh.IdrPicFlag, a.sps.max_num_ref_frames);
+    }
+    detail::read_qp_and_filter(br, b, a, sh, 2);
+    if (t != kSliceI && t != kSliceSI) {
+      read_3davc_tail(br, b, x, sh);
+    }
   }
   sh.header_bits = br.bit_pos();
   sh.span = br.span_since(start);
