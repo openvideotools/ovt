@@ -192,6 +192,18 @@ jobs:
       - name: no_direct_file_access
         run: python -I tools/lint_no_direct_file_access.py
 
+      # WI-1.511: the C API headers, core/ovt_core.map and core/ovt_core.exports name one symbol set (the built library
+      # is checked by the CTest c_api_export_list), and every function of core/include/ovt/*.h carries its Doxygen
+      # comment (chapter 12 §12.3.1 rule 9; WARN_AS_ERROR in core/Doxyfile). Doxygen comes from apt, hosted only.
+      - name: C API export lists
+        run: python -I tools/check_c_api.py
+      - name: C API Doxygen comments
+        if: runner.environment == 'github-hosted'
+        run: |
+          sudo apt-get install -y -q --no-install-recommends doxygen
+          mkdir -p build/doxygen  # 1.9.1 cannot create a nested OUTPUT_DIRECTORY itself
+          doxygen core/Doxyfile
+
       - name: Tool tests
         run: python -m pytest -q tools/tests
 
