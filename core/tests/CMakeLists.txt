@@ -74,6 +74,12 @@ add_executable(ovt_api_example api_example.c)
 target_link_libraries(ovt_api_example PRIVATE ovt::core ovt::flags)
 set_target_properties(ovt_api_example PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_compile_options(ovt_api_example PRIVATE -std=c11 -Wall -Werror -pedantic)
+# The one in-tree C consumer of libovt_core: like an installed C program it links with the C driver, which on Clang
+# leaves out the C++ parts of the sanitizer runtime (UBSan vptr checks) that the sanitized library calls, so it takes
+# the installed-consumer link flags (OVT_INSTALL_SANITIZER_LINK_FLAGS, cmake/OvtTesting.cmake); empty otherwise.
+if(OVT_INSTALL_SANITIZER_LINK_FLAGS)
+  target_link_options(ovt_api_example PRIVATE ${OVT_INSTALL_SANITIZER_LINK_FLAGS})
+endif()
 ovt_set_license(ovt_api_example "LGPL-2.1-or-later")
 add_test(NAME c_api_example COMMAND ovt_api_example "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/ivf/seed_0_av1_gop.ivf")
 set_tests_properties(c_api_example PROPERTIES LABELS "fast;api" PASS_REGULAR_EXPRESSION "^frames: ")
