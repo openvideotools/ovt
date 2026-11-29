@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc59 — 2026-11-29
+
+PATCH-level: spec-amendment pass 39 folds in editorial fixes raised on the pass-38 review (PR #891) retires two diagnostic codes whose last emitter was removed by WI-4.111b (PR #883), and folds in the accepted answers of `spec-question` issues #901 and #902 from WI-4.110 (PR #906). No requirement text changes.
+
+- 11 WI-1.467 Produces — `action.help.spec_ref` is an action id following the §11.4.3 pattern with no default key (context-menu only), not a row of the §11.4.3 key table — Fable reviewer on PR #891
+- 07 §7.9.3 rows `SYN-H264-0070`, `SYN-H264-0071`; §7.3.4 row 22; WI-1.109 steps and notes; WI-4.111b Interface — both Info codes are marked retired (numbers reserved, never reused): WI-4.111 (part a) and WI-4.111b parse the NAL 20/21 enhancement-layer slice headers and `seq_parameter_set_3davc_extension()`, so nothing raises them since PR #883; `corrupt_conditions.json` keeps its `not_in_table` reasons — WI-4.111b (Fable reviewer, 2026-11-29)
+- 06 §6.2.4 item 2; 07 WI-4.110 step 3 and notes — MBAFF field MB pairs: grid cells are assigned by frame row (the table row of each MB owns its 16 cells, the interleave recoverable from `pair_parity`); `MotionVector.rect` of a field-MB partition stays within the cells its MB owns and is not stretched ×2, so V-015 holds; the WI note's "interleaved" wording is replaced — WI-4.110 (#901)
+- 06 §6.2.4; 07 §7.6.3 mapping limits, WI-4.110 notes — `AvcMb.mb_field_decoding_flag` is 0/1 only in MBAFF frames and 255 in field pictures, PAFF frame pictures and progressive frames (the #395 interim ends); both fields of a complementary field pair carry the same `refs[]` slot table (n over both fields, `usage_cells` per field); the second field is paired by the §7.3.9 rule — WI-4.110 (#902)
+
 ## 1.0.0-rc58 — 2026-11-29
 
 PATCH-level: spec-amendment pass 38 folds in the accepted answer of `spec-question` issue #886 from WI-1.457 part b (PR #867). No requirement text changes.
