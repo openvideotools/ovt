@@ -3,8 +3,9 @@
 //
 // bench_container_open_moov_1h: ovt_container_open + ovt_container_tree of a one-hour, `moov`-first MP4 with a
 // multi-GiB `mdat` (chapter 14 §14.9.3, chapter 08 §8.2.4, WI-1.204). The input is the corpus file
-// `syn_h264_1h_1080p.mp4` (recipe 27) when it is in $OVT_CORPORA_DIR; otherwise a sparse stand-in of the same shape:
-// `ftyp`, a `moov` whose sample tables have the recipe's 108 000 entries, and a 6 GiB `mdat` that is never written.
+// `syn_h264_1h_1080p.mp4` (recipe 27) when it is fetched (OVT_CORPORA_DIR, cache layout of tools/fetch_corpora.py);
+// otherwise a sparse stand-in of the same shape: `ftyp`, a `moov` whose sample tables have the recipe's 108 000
+// entries, and a 6 GiB `mdat` that is never written.
 
 #include <benchmark/benchmark.h>
 
@@ -16,6 +17,7 @@
 #include <string_view>
 #include <vector>
 
+#include "mp4_stand_in.hpp"
 #include "ovt/container.h"
 #include "ovt/io.h"
 #include "ovt_perf.hpp"
@@ -74,23 +76,14 @@ std::string synthetic_file() {
   return ec ? std::string{} : path.string();
 }
 
-std::string input_path() {
-  const char* dir = std::getenv("OVT_CORPORA_DIR");  // NOLINT(concurrency-mt-unsafe): read once, before any thread
-  if (dir != nullptr) {
-    const fs::path p = fs::path(dir) / "syn_h264_1h_1080p.mp4";
-    if (fs::exists(p)) {
-      return p.string();
-    }
-  }
-  return synthetic_file();
-}
-
 void bench_container_open_moov_1h(benchmark::State& state) {
-  static const std::string path = input_path();
-  if (path.empty()) {
-    state.SkipWithError("cannot create the sparse stand-in file");
+  static const ovt::perf::mp4::Input input = ovt::perf::mp4::make_input("syn_h264_1h_1080p", synthetic_file);
+  if (!input.error.empty()) {
+    state.SkipWithError(input.error.c_str());
     return;
   }
+  const std::string& path = input.path;
+  state.counters["corpus"] = input.corpus ? 1.0 : 0.0;  // 0: a stand-in, not the budget input
   ovt_File* file = nullptr;
   if (ovt_file_open(path.c_str(), &file) != OVT_OK) {
     state.SkipWithError("cannot open the input file");
