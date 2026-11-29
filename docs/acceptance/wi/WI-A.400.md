@@ -109,4 +109,14 @@ The same mouse drag through QtTest moves the splitter on the desktop
 Since then, when no drag moves the splitter, the test narrows the Qt view one step per frame (free-form window
 resizing, §11.5.3), so the per-frame check of the SurfaceView against the reported area still runs.
 
-Result: run 3 owed.
+### Mac Mini run 3 (2026-11-29, PR head ae3b3b3)
+
+Same AVD and override. All 3 tests PASS (BUILD SUCCESSFUL, 4 min 49 s):
+
+- `surfaceFollowsThePanelOnEveryFrameDuringASplitterDrag`: PASS. The injected drag again did not move the splitter
+  (#862), so the per-frame Qt-view resize ran: `hdr_surface` resized 1459 → 1455 → 1451 … and every frame matched.
+- `rotationKeepsExactlyOneWindowAndAReadySurface`: PASS (surface 1598x1110 → 902x1413).
+- `recreationReleasesThePreviousWindowAndInitialisesTheNewOne`: PASS.
+
+The LeakCanary `NoClassDefFoundError` in the test APK's own process appears again and does not affect the results.
+Files: `/mnt/project-files/wiA400-pr854-ae3b3b3-*`.
