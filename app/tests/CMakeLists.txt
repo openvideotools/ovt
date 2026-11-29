@@ -38,6 +38,7 @@ add_executable(
   models/test_syntax_tree_model.cpp
   ../src/models/syntax_glossary.cpp
   ../src/models/syntax_tree_model.cpp
+  ../src/models/syntax_filter_proxy.cpp
   ../src/picture_controller.cpp
   ../src/compare_controller.cpp
   ../src/models/hdr_metadata_model.cpp
