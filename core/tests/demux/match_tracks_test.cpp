@@ -479,7 +479,7 @@ TEST_CASE("match: every corpus MP4 matches all vide/soun/subt tracks (acceptance
 }
 
 TEST_CASE("sample_index: cmaf_video.cmfv reads 0,1,2,... without gaps (acceptance test 2)",
-          "[demux][match][needs-corpus]") {
+          "[demux][match][needs-corpus][slow]") {
   const auto path = ovt::test::corpus_or_skip("cta_cmaf_video_cmfv");
   RoleA a = role_a(ovt::io::RandomAccessFile::open(path.string()));
   auto r = Demuxer::open(ovt::io::RandomAccessFile::open(path.string()), "isobmff");
@@ -493,7 +493,7 @@ TEST_CASE("sample_index: cmaf_video.cmfv reads 0,1,2,... without gaps (acceptanc
 }
 
 TEST_CASE("seek_to_sample: sample 500 of a corpus MP4 starts at a sync sample at or before it (acceptance test 3)",
-          "[demux][match][needs-corpus]") {
+          "[demux][match][needs-corpus][slow]") {
   const auto path = ovt::test::corpus_or_skip("cta_cmaf_video_cmfv");
   RoleA a = role_a(ovt::io::RandomAccessFile::open(path.string()));
   auto r = Demuxer::open(ovt::io::RandomAccessFile::open(path.string()), "isobmff");
