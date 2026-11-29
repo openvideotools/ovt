@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.Choreographer
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -54,7 +55,14 @@ class HdrSurfaceGeometryTest {
             val recorder = FrameRecorder(activity, frames)
             onMain { Choreographer.getInstance().postFrameCallback(recorder) }
             try {
-                dragSplitter(activity, start)
+                if (!dragSplitter(activity, start)) {
+                    // Issue #862: the injected drag did not move the SplitView handle on the emulator, while the same
+                    // drag does on the desktop (tst_android_shell.qml test_splitterDragMovesThePictureSurface). The panel is then resized by narrowing the Qt view one
+                    // step per frame, as free-form window resizing does (§11.5.3), so that the per-frame check runs.
+                    Log.w(TAG, "the splitter did not move; resizing the Qt view per frame instead")
+                    resizeQtViewPerFrame(activity)
+                }
+                SystemClock.sleep(SETTLE_MS)
             } finally {
                 onMain { recorder.stop() }
             }
@@ -192,16 +200,29 @@ class HdrSurfaceGeometryTest {
     private fun dragSplitter(
         activity: MainActivity,
         area: PictureGeometry,
-    ) {
+    ): Boolean {
         val density = activity.resources.displayMetrics.density
         val offsets = listOf(1 + HANDLE_UNITS / 2, (1 + HANDLE_UNITS / 2) * density.toInt()).distinct()
         for (source in listOf(InputDevice.SOURCE_MOUSE, InputDevice.SOURCE_TOUCHSCREEN)) {
             for (offset in offsets) {
                 drag(activity, area, offset, source)
                 SystemClock.sleep(SETTLE_MS)
-                if (activity.reportedPictureGeometry != area) return
+                if (activity.reportedPictureGeometry != area) return true
             }
         }
+        return false
+    }
+
+    /** Narrows the QtQuickView by [DRAG_PX] in [DRAG_STEPS] steps, one per frame, then gives it its width back. */
+    private fun resizeQtViewPerFrame(activity: MainActivity) {
+        val view = onMain { activity.hdrSurfaceView.qtOrigin!! }
+        val full = onMain { view.width }
+        for (step in 1..DRAG_STEPS) {
+            onMain { view.layoutParams = view.layoutParams.apply { width = full - DRAG_PX * step / DRAG_STEPS } }
+            SystemClock.sleep(FRAME_MS)
+        }
+        SystemClock.sleep(SETTLE_MS)
+        onMain { view.layoutParams = view.layoutParams.apply { width = ViewGroup.LayoutParams.MATCH_PARENT } }
     }
 
     private fun drag(

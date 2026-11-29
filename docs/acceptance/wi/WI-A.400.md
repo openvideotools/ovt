@@ -26,6 +26,8 @@ on the Mac Mini, still owed (see below). Date: 2026-11-29. Spec version: 1.0-rc5
 
 - `app/tests/qml/tst_android_shell.qml` `test_pictureSurfaceFollowsThePanel`: the reported rect equals the picture
   area's `mapToItem(null)` × DPR, lies inside the window and follows a resize of the root.
+- `test_splitterDragMovesThePictureSurface`: a mouse drag on the splitter right of the picture narrows the area, and
+  the report follows each move.
 - `test_popupOverThePictureHidesTheSibling`: a popup over the picture reports visible 0 with the rect kept, and
   closing it reports 1.
 
@@ -98,4 +100,13 @@ three-pane), because an x86_64 image does not run accelerated on Apple silicon.
   `LeakCanaryFileProvider` with `NoClassDefFoundError: kotlin/jvm/internal/Intrinsics`. AGP leaves kotlin-stdlib
   out of the test APK because the app APK already has it. The test results do not depend on that process.
 
-Result: run 2 owed.
+### Mac Mini run 2 (2026-11-29, PR head 10884fd)
+
+Same AVD and override. Recreation and rotation PASS. The drag test FAILs: four injected drags (mouse and finger, at
+x = 1940 and 1947, inside the 13 px handle gap that the layout screenshot shows) left the picture area at 1459x968.
+The same mouse drag through QtTest moves the splitter on the desktop
+(`tst_android_shell.qml` `test_splitterDragMovesThePictureSurface`). Issue #862 tracks the Android input side.
+Since then, when no drag moves the splitter, the test narrows the Qt view one step per frame (free-form window
+resizing, §11.5.3), so the per-frame check of the SurfaceView against the reported area still runs.
+
+Result: run 3 owed.

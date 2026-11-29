@@ -175,6 +175,28 @@ TestCase {
         shell.width = 1280
     }
 
+    // Dragging the splitter on the picture's right edge resizes the picture area, and the report follows each move.
+    function test_splitterDragMovesThePictureSurface() {
+        const shell = createShell()
+        tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
+                  5000, "the sibling is reported visible")
+        const r = reported(shell)
+        // The handle sits beyond the group's 1-unit border: DockWorkspace.handleSize wide (6 here, 12 on Android).
+        const x = r[0] + r[2] + 1 + shell.shellItem.dockWorkspace.handleSize / 2
+        const y = r[1] + r[3] / 2
+        const spy = createTemporaryObject(signalSpyComponent, testCase, {"target": shell})
+        mousePress(host.contentItem, x, y)
+        for (let i = 1; i <= 12; ++i) {
+            mouseMove(host.contentItem, x - 10 * i, y)
+            wait(20)
+        }
+        mouseRelease(host.contentItem, x - 120, y)
+        tryVerify(function () { return reported(shell)[2] < r[2] - 60 }, 5000,
+                  "the picture area narrowed: " + shell.pictureGeometry + " from " + r)
+        verify(spy.count >= 2, "one report per move, got " + spy.count)
+        compare(reported(shell).slice(0, 4), expectedGeometry(shell))
+    }
+
     function test_popupOverThePictureHidesTheSibling() {
         const shell = createShell()
         tryVerify(function () { return shell.pictureGeometry !== "" && reported(shell)[4] === 1 },
