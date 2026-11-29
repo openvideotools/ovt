@@ -70,7 +70,13 @@ uint64_t HrdModel::init_delay(const HrdAuInput& au) const {
 
 // tc × units in 90 kHz ticks: units × num_units_in_tick × 90000 / time_scale (one rounding).
 uint64_t HrdModel::tc_ticks(const HrdParams& p, uint64_t units) {
-  return muldiv64(units * p.num_units_in_tick, kTicksPerSecond, p.time_scale);
+  return muldiv64(units, uint64_t{p.num_units_in_tick} * kTicksPerSecond, p.time_scale);
+}
+
+// a + b, saturating at UINT64_MAX: muldiv64 saturates too, so a hostile stream (a 2^32 delay with tc = 2^32 / 1 s)
+// pins the times at the ceiling instead of wrapping them around and running the arrivals backwards.
+uint64_t sat_add(uint64_t a, uint64_t b) {
+  return a > std::numeric_limits<uint64_t>::max() - b ? std::numeric_limits<uint64_t>::max() : a + b;
 }
 
 namespace {
@@ -83,8 +89,8 @@ uint64_t unwrap_delay(uint32_t raw, uint64_t prev, uint32_t bits) {
   }
   const uint64_t mod = uint64_t{1} << bits;
   const uint64_t base = prev - (prev % mod);
-  const uint64_t v = base + raw;
-  return v < prev ? v + mod : v;
+  const uint64_t v = sat_add(base, raw);
+  return v < prev ? sat_add(v, mod) : v;
 }
 
 }  // namespace
@@ -150,16 +156,16 @@ void HrdModel::add(const HrdAuInput& au) {  // NOLINT(readability-function-cogni
     if (au.concatenation_flag) {
       base = have_non_discardable_ ? t_rn_non_discardable_ : t_rn_nb_;
       const uint64_t lower = uint64_t{au.au_cpb_removal_delay_delta_minus1} + 1;
-      const uint64_t drained = init_delay(au) + prev_t_af_;
+      const uint64_t drained = sat_add(init_delay(au), prev_t_af_);
       uint64_t needed = 0;
       if (drained > prev_t_rn_) {
         needed = muldiv64_ceil(drained - prev_t_rn_, p.time_scale, kTicksPerSecond * p.num_units_in_tick);
       }
       tmp = std::max(lower, needed);
     }
-    t_rn = base + tc_ticks(p, tmp);
+    t_rn = sat_add(base, tc_ticks(p, tmp));
   } else {
-    t_rn = t_rn_nb_ + tc_ticks(p, delay_val);
+    t_rn = sat_add(t_rn_nb_, tc_ticks(p, delay_val));
   }
   if (au.buffering_period) {
     t_rn_nb_prev_ = t_rn_nb_;
@@ -178,12 +184,13 @@ void HrdModel::add(const HrdAuInput& au) {  // NOLINT(readability-function-cogni
       t_ai = prev_t_af_;
     } else {
       // t_ai,earliest: the offset is left out for the first access unit of a subsequent buffering period.
-      const uint64_t window = au.buffering_period ? period_init_delay_ : period_init_delay_ + period_init_offset_;
+      const uint64_t window =
+          au.buffering_period ? period_init_delay_ : sat_add(period_init_delay_, period_init_offset_);
       const uint64_t earliest = t_rn > window ? t_rn - window : 0;
       t_ai = std::max(prev_t_af_, earliest);
     }
   }
-  const uint64_t t_af = t_ai + muldiv64(au.bits, kTicksPerSecond, p.bit_rate);
+  const uint64_t t_af = sat_add(t_ai, muldiv64(au.bits, kTicksPerSecond, p.bit_rate));
 
   // ---- item 5: removal time; item 6: fullness, overflow, underflow -----------------------------------------
   uint64_t t_r = t_rn;
@@ -191,7 +198,7 @@ void HrdModel::add(const HrdAuInput& au) {  // NOLINT(readability-function-cogni
   if (t_rn < t_af) {
     if (p.low_delay) {
       const uint64_t k = muldiv64_ceil(t_af - t_rn, p.time_scale, kTicksPerSecond * p.num_units_in_tick);
-      t_r = t_rn + tc_ticks(p, k);
+      t_r = sat_add(t_rn, tc_ticks(p, k));
     } else {
       underflow = true;
       ++result_.underflow_count;
@@ -205,7 +212,7 @@ void HrdModel::add(const HrdAuInput& au) {  // NOLINT(readability-function-cogni
   std::erase_if(pending_, [t_af](const Point& m) { return m.removal <= t_af; });
   uint64_t fullness = 0;
   for (const Point& m : pending_) {
-    fullness += m.bits;
+    fullness = sat_add(fullness, m.bits);
   }
   const bool overflow = fullness > p.cpb_size;
   if (overflow) {
@@ -904,7 +911,13 @@ std::vector<uint8_t> build_hrd_trace(const fb::StreamIndex& index, const io::Ran
   for (const HrdAuInput& au : c.aus) {
     model.add(au);
   }
-  return serialise(model.finish(), opts);
+  HrdResult r = model.finish();
+  if (!r.has_params && !c.aus.empty()) {
+    // No access unit was modelled (no buffering_period SEI, say): the trace is empty but still names the schedule.
+    r.params = c.aus.front().params;
+    r.has_params = true;
+  }
+  return serialise(r, opts);
 }
 
 }  // namespace ovt::index
