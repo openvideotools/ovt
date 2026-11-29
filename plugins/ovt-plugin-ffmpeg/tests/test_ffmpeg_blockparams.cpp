@@ -624,10 +624,16 @@ void partitions_from_avc(const ovt::fb::AvcMb& e, Mb* out) {
 
 // The export's record of one macroblock rebuilt from the plugin's AvcMb (chapter 06 §6.4 sentinels -> the export's
 // zeros), so that the WI-4.101 comparison applies unchanged.
-Mb mb_from_avc(const ovt::fb::Block& b, const ovt::fb::AvcMb& e) {
+Mb mb_from_avc(const ovt::fb::Block& b, const ovt::fb::AvcMb& e, bool mbaff, int width_mbs) {
   Mb m;
   m.x = b.rect()->x() / 16;
   m.y = b.rect()->y() / 16;
+  if (mbaff) {  // WI-4.110: mb_addr = 2 * pair + bottom; a field macroblock's rect is its pair's, so the row is the
+                // address's
+    const int pair = static_cast<int>(e.mb_addr()) / 2;
+    m.x = pair % width_mbs;
+    m.y = ((pair / width_mbs) * 2) + (static_cast<int>(e.mb_addr()) % 2);
+  }
   const int t = static_cast<int>(e.mb_type());
   if (t == 255) {
     return m;  // cls 255: not decoded
@@ -710,10 +716,13 @@ json avc_view(const Mb& m) {
 }
 
 // WI-4.595 AT2: the cell grid is in coded-picture (frame) coordinates (backbone §0.1.9): 4x4 cells, `cells_w =
-// ceil(coded_w / 4)`, and macroblock n of the frame's raster order (the Block of index n + 1, whose rect is the 16x16
-// at its frame position, also for a field macroblock of an MBAFF pair) owns the 16 cells at its position. Each of
-// them carries the macroblock's block_id and QP, its transform size and (I_NxN) the mode of its 4x4 block.
-// SPEC-ASSUMPTION(#395): the 16x32 pair rects and AvcMb.pair_parity of chapter 06 §6.2.4 wait for WI-4.110.
+// ceil(coded_w / 4)`, and macroblock n of the frame's raster order (the Block of index n + 1) owns the 16 cells at its
+// position. Each of them carries the macroblock's block_id and QP, its transform size and (I_NxN) the mode of its 4x4
+// block. WI-4.110: the rect of a field macroblock of an MBAFF pair is the 16x32 pair rect (both macroblocks of the pair
+// carry it) while its cells stay with its own table row (chapter 06 §6.2.4); a field picture is a picture of its own,
+// in field coordinates, so this holds for each field.
+// SPEC-ASSUMPTION(#901): the grid of a field macroblock pair is assigned by frame row (top half to the top-field
+// macroblock), as chapter 06 §6.2.4 says, not interleaved as the notes of WI-4.110 say.
 // Whether cell (bx, by) of macroblock `m` (Block `b`, index `i`) is as the macroblock says.
 bool grid_cell_ok(const ovt::fb::CellGrid& g, const Mb& m, const ovt::fb::Block& b, size_t i, int bx, int by) {
   const size_t cells_w = g.cells_w();
@@ -730,7 +739,7 @@ bool grid_cell_ok(const ovt::fb::CellGrid& g, const Mb& m, const ovt::fb::Block&
   return m.cls != 0 || g.intra_mode_y() == nullptr || get_at(g.intra_mode_y(), cell, -2) == cell_mode(m, bx, by);
 }
 
-void check_grid_in_frame_coordinates(const ovt::fb::FrameAnalysis& fa, const Frame& f) {
+void check_grid_in_frame_coordinates(const ovt::fb::FrameAnalysis& fa, const Frame& f, bool mbaff) {
   const ovt::fb::CellGrid* g = fa.grid();
   REQUIRE(g != nullptr);
   CHECK(g->cells_w() == static_cast<uint32_t>((fa.frame()->coded_size()->w() + 3) / 4));
@@ -740,8 +749,9 @@ void check_grid_in_frame_coordinates(const ovt::fb::FrameAnalysis& fa, const Fra
   for (size_t i = 0; i < f.mbs.size(); ++i) {
     const Mb& m = f.mbs[i];
     const ovt::fb::Block* b = fa.blocks()->Get(static_cast<flatbuffers::uoffset_t>(i + 1));
-    const bool placed = b->rect()->w() == 16 && b->rect()->h() == 16 && b->rect()->x() == m.x * 16 &&
-                        b->rect()->y() == m.y * 16 &&
+    const bool pair = mbaff && m.field != 0;
+    const bool placed = b->rect()->w() == 16 && b->rect()->h() == (pair ? 32 : 16) && b->rect()->x() == m.x * 16 &&
+                        b->rect()->y() == (pair ? (m.y & ~1) : m.y) * 16 &&
                         (static_cast<size_t>(m.y) * static_cast<size_t>(f.w)) + static_cast<size_t>(m.x) == i;
     for (int cell = 0; cell < 16; ++cell) {
       if (!placed || !grid_cell_ok(*g, m, *b, i, cell % 4, cell / 4)) {
@@ -755,9 +765,18 @@ void check_grid_in_frame_coordinates(const ovt::fb::FrameAnalysis& fa, const Fra
 
 // The frames the plugin reports for @p path (decoding order), checking on the way that every reference of the grid
 // and of each vector names the slot "L<list>[ref_idx]" of the AvcMb of its 8x8 (acceptance test 2's slot part).
+// WI-4.110: the plugin reports each field of a field pair as a picture of its own (field coordinates); they are lifted
+// back into the frame the oracle and JM describe: macroblock row 2k + parity of the frame for row k of a field.
 std::vector<Frame> frames_from_plugin(const std::filesystem::path& path, int threads, int* checked_refs) {
   std::vector<Frame> frames;
+  size_t open = frames.max_size();  // the frame whose first field has been lifted and awaits the second
+  int open_parity = -1;
   ovt_ffmpeg_test::for_each_frame(ovt_ffmpeg_test::read_file(path), threads, [&](const ovt::fb::FrameAnalysis* fa) {
+    const ovt::fb::PictureStructure structure = fa->frame()->structure();
+    const bool mbaff = structure == ovt::fb::PictureStructure::Mbaff;
+    const bool field =
+        structure == ovt::fb::PictureStructure::TopField || structure == ovt::fb::PictureStructure::BottomField;
+    const int parity = structure == ovt::fb::PictureStructure::BottomField ? 1 : 0;
     Frame f;
     f.idx = fa->frame()->id()->decode_index();
     f.w = fa->frame()->coded_size()->w() / 16;
@@ -771,11 +790,11 @@ std::vector<Frame> frames_from_plugin(const std::filesystem::path& path, int thr
     for (uint32_t i = 1; i < blocks->size(); ++i) {
       const ovt::fb::Block* b = blocks->Get(i);
       REQUIRE(b->ext() != nullptr);
-      f.mbs.push_back(mb_from_avc(*b, *flatbuffers::GetRoot<ovt::fb::AvcMb>(b->ext()->data())));
+      f.mbs.push_back(mb_from_avc(*b, *flatbuffers::GetRoot<ovt::fb::AvcMb>(b->ext()->data()), mbaff, f.w));
     }
     const ovt::fb::CellGrid* g = fa->grid();
     const uint32_t cells_w = g->cells_w();
-    check_grid_in_frame_coordinates(*fa, f);
+    check_grid_in_frame_coordinates(*fa, f, mbaff);
     size_t bad = 0;
     for (const auto& [vec, list] : {std::pair{g->ref0(), 0}, std::pair{g->ref1(), 1}}) {
       for (uint32_t c = 0; vec != nullptr && c < vec->size(); ++c) {
@@ -798,7 +817,31 @@ std::vector<Frame> frames_from_plugin(const std::filesystem::path& path, int thr
       }
     }
     CHECK(bad == 0);
-    frames.push_back(std::move(f));
+    if (!field) {
+      open = frames.max_size();
+      frames.push_back(std::move(f));
+      return;
+    }
+    size_t at = open;
+    if (open != frames.max_size() && open_parity != parity) {  // the second field of the open frame
+      open = frames.max_size();
+    } else {  // a first field, or an unpaired one before it
+      Frame lifted;
+      lifted.idx = f.idx;
+      lifted.w = f.w;
+      lifted.h = 2 * f.h;
+      lifted.mbs.assign(static_cast<size_t>(lifted.w) * static_cast<size_t>(lifted.h), Mb{});
+      frames.push_back(std::move(lifted));
+      at = frames.size() - 1;
+      open = at;
+      open_parity = parity;
+    }
+    Frame& target = frames[at];
+    for (Mb m : f.mbs) {
+      m.y = (2 * m.y) + parity;
+      m.field = 1;  // the export marks every macroblock of a field picture
+      target.mbs[(static_cast<size_t>(m.y) * static_cast<size_t>(f.w)) + static_cast<size_t>(m.x)] = m;
+    }
   });
   std::stable_sort(frames.begin(), frames.end(), [](const Frame& a, const Frame& b) { return a.idx < b.idx; });
   return frames;
@@ -1076,4 +1119,57 @@ TEST_CASE("ffmpeg plugin: ffmpeg_avcmb_vs_jm on the MBAFF streams", "[slow][thir
   CHECK(c.field_flags > 0);
   CHECK(c.field_macroblocks > 0);  // a golden without a single field macroblock would not exercise the flag
   CHECK(c.intra_modes > 0);        // MBAFF intra modes are compared now
+}
+
+TEST_CASE("ffmpeg plugin: h264_mbaff_pairs_vs_jm: field macroblock pairs sit on the pair's rows",
+          "[slow][third_party][needs-corpus]") {
+  // WI-4.110 AT2: in CAMA1_Sony_C (MBAFF) the Mbaff frames carry the pair geometry of chapter 06 §6.2.4: a field pair's
+  // two macroblocks share the 16x32 pair rect and have pair_parity 0 (top-field macroblock) and 1; a frame pair's are
+  // 16x16 on their own rows without parity; mb_addr is 2 * pair + bottom. The macroblock types at those positions equal
+  // JM's (compare_plugin_with_jm above places every macroblock by mb_addr and compares it with JM's own address).
+  const std::filesystem::path path = ovt::test::corpus_or_skip("jvt_CAMA1_Sony_C");
+  size_t field_pairs = 0;
+  size_t frame_pairs = 0;
+  ovt_ffmpeg_test::for_each_frame(ovt_ffmpeg_test::read_file(path), 1, [&](const ovt::fb::FrameAnalysis* fa) {
+    REQUIRE(fa->frame()->structure() == ovt::fb::PictureStructure::Mbaff);
+    const int w = fa->frame()->coded_size()->w() / 16;
+    const auto* blocks = fa->blocks();
+    REQUIRE(blocks != nullptr);
+    for (uint32_t i = 1; i + static_cast<uint32_t>(w) < blocks->size(); ++i) {
+      const size_t n = i - 1;  // table position: row n / w, column n % w
+      if ((n / static_cast<size_t>(w)) % 2 != 0) {
+        continue;  // visit each pair once, from its top macroblock
+      }
+      const ovt::fb::Block* top = blocks->Get(i);
+      const ovt::fb::Block* bottom = blocks->Get(i + static_cast<uint32_t>(w));
+      const auto* t = flatbuffers::GetRoot<ovt::fb::AvcMb>(top->ext()->data());
+      const auto* b = flatbuffers::GetRoot<ovt::fb::AvcMb>(bottom->ext()->data());
+      const int x = top->rect()->x();
+      const int pair_y = static_cast<int>(n / static_cast<size_t>(w)) * 16;
+      CHECK(t->mb_addr() % 2 == 0);
+      CHECK(b->mb_addr() == t->mb_addr() + 1);
+      if (t->mb_field_decoding_flag() == 1) {
+        ++field_pairs;
+        CHECK(b->mb_field_decoding_flag() == 1);
+        for (const ovt::fb::Block* m : {top, bottom}) {
+          CHECK(m->rect()->x() == x);
+          CHECK(m->rect()->y() == pair_y);
+          CHECK(m->rect()->w() == 16);
+          CHECK(m->rect()->h() == 32);
+        }
+        CHECK(t->pair_parity() == 0);
+        CHECK(b->pair_parity() == 1);
+      } else {
+        ++frame_pairs;
+        CHECK(top->rect()->y() == pair_y);
+        CHECK(bottom->rect()->y() == pair_y + 16);
+        CHECK(top->rect()->h() == 16);
+        CHECK(bottom->rect()->h() == 16);
+        CHECK(t->pair_parity() == 255);
+        CHECK(b->pair_parity() == 255);
+      }
+    }
+  });
+  CHECK(field_pairs > 0);  // a stream without a field pair would not exercise the geometry
+  INFO("frame pairs: " << frame_pairs);
 }

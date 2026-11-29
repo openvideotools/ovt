@@ -154,19 +154,27 @@ const AVH264MacroblockParams* mb_params(AVVideoBlockParamsHeader* par, unsigned 
   return static_cast<const AVH264MacroblockParams*>(av_video_block_params_block(par, i));
 }
 
+// The key of a record's slice: slice_id, or 2 * slice_id + table row parity when the table holds the two fields of a
+// picture pair interleaved (their slice_id counts restart per field).
+uint16_t slice_key(const AVH264MacroblockParams& p, bool interleaved_fields) {
+  return interleaved_fields ? static_cast<uint16_t>((2U * p.slice_id) + static_cast<uint16_t>((p.src_y / kMbSize) & 1))
+                            : static_cast<uint16_t>(p.slice_id);
+}
+
 // The H.264 slice_type of each slice index, inferred from its macroblocks: B with a B macroblock, P with a P one,
 // otherwise I. SPEC-ASSUMPTION(#395): an all-intra P or B slice reads as I (the side data carries no slice_type).
-std::vector<uint8_t> slice_types(AVVideoBlockParamsHeader* par) {
+std::vector<uint8_t> slice_types(AVVideoBlockParamsHeader* par, bool interleaved_fields) {
   std::vector<uint8_t> types;
   for (unsigned i = 0; i < par->nb_blocks; ++i) {
     const AVH264MacroblockParams& p = *mb_params(par, i);
     if (p.mb_type_class == kNone) {
       continue;
     }
-    if (types.size() <= p.slice_id) {
-      types.resize(size_t{p.slice_id} + 1, kSliceI);
+    const uint16_t key = slice_key(p, interleaved_fields);
+    if (types.size() <= key) {
+      types.resize(size_t{key} + 1, kSliceI);
     }
-    uint8_t& t = types[p.slice_id];
+    uint8_t& t = types[key];
     if (is_b(p.mb_type_class)) {
       t = kSliceB;
     } else if (is_p(p.mb_type_class) && t != kSliceB) {
@@ -239,7 +247,8 @@ void fill_inter(const AVH264MacroblockParams& p, AvcMbInfo* m) {
 }
 
 // The AvcMb fields of one macroblock.
-AvcMbInfo mb_info(const AVH264MacroblockParams& p, uint32_t addr, uint8_t slice_type, bool interlaced) {
+AvcMbInfo mb_info(const AVH264MacroblockParams& p, uint32_t addr, uint16_t slice_index, uint8_t slice_type,
+                  bool interlaced) {
   AvcMbInfo m;
   m.mb_addr = addr;
   const int cls = p.mb_type_class;
@@ -247,14 +256,14 @@ AvcMbInfo mb_info(const AVH264MacroblockParams& p, uint32_t addr, uint8_t slice_
     return m;  // not decoded (255), or a class this mapping does not know
   }
   m.decoded = true;
-  m.slice_index = p.slice_id;
+  m.slice_index = slice_index;
   const std::array<uint8_t, 4> dir = {p.pred_dir[0], p.pred_dir[1], p.pred_dir[2], p.pred_dir[3]};
   m.mb_type = avc_mb_type(cls, dir, p.intra16x16_pred_mode, p.cbp);
   m.skip = is_skip(cls);
   m.mb_type_raw = raw_mb_type(m.mb_type, slice_type, m.skip);
   m.mb_skip_flag = m.skip ? 1 : 0;
-  // SPEC-ASSUMPTION(#395): 0/1 in every macroblock of an interlaced frame (MBAFF and field pictures alike; the side
-  // data does not tell them apart, WI-4.110), 255 in progressive frames.
+  // 0/1 as libavcodec reports it for every macroblock of an interlaced frame; apply_frame_structure() and
+  // extract_field() (WI-4.110) reduce it to MBAFF frames (255 elsewhere, SPEC-ASSUMPTION(#902)).
   m.mb_field_decoding_flag = interlaced ? p.mb_field_decoding_flag : kNone;
   // Not signalled for I_16x16, I_PCM and skipped macroblocks (inferred 0).
   const bool t8_present = cls != kI16x16 && cls != kIPcm && !m.skip;
@@ -615,7 +624,8 @@ bool block_params_available() {
   return OVT_FFMPEG_BLOCK_PARAMS != 0;
 }
 
-BlockParams map_h264_blockparams(const AVFrame* frame, int bit_depth_chroma, SideData* side, std::vector<Diag>* diags) {
+BlockParams map_h264_blockparams(const AVFrame* frame, int bit_depth_chroma, SideData* side, std::vector<Diag>* diags,
+                                 bool interleaved_fields) {
   BlockParams out;
 #if OVT_FFMPEG_BLOCK_PARAMS
   const AVFrameSideData* sd = av_frame_get_side_data(frame, AV_FRAME_DATA_VIDEO_BLOCK_PARAMS);
@@ -641,12 +651,13 @@ BlockParams map_h264_blockparams(const AVFrame* frame, int bit_depth_chroma, Sid
 #else
   const bool interlaced = frame->interlaced_frame != 0;  // FFmpeg 6.0
 #endif
-  const std::vector<uint8_t> types = slice_types(par);
+  const std::vector<uint8_t> types = slice_types(par, interleaved_fields);
   out.mbs.reserve(n_mbs);
   for (size_t mb = 0; mb < n_mbs; ++mb) {
     const AVH264MacroblockParams& p = *mb_params(par, record_of[mb]);
-    const uint8_t type = p.slice_id < types.size() ? types[p.slice_id] : kSliceI;
-    out.mbs.push_back(mb_info(p, static_cast<uint32_t>(mb), type, interlaced));
+    const uint16_t key = slice_key(p, interleaved_fields);
+    const uint8_t type = key < types.size() ? types[key] : kSliceI;
+    out.mbs.push_back(mb_info(p, static_cast<uint32_t>(mb), key, type, interlaced));
   }
   if (std::none_of(out.mbs.begin(), out.mbs.end(), [](const AvcMbInfo& m) { return m.decoded; })) {
     return BlockParams{};
