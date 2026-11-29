@@ -68,7 +68,7 @@ endfunction()
 # files sit in app/qml/ (chapter 0 §0.4), but the aliases put them at the module root, so Main.qml is
 # qrc:/qt/qml/OvtStudio/Main.qml on every Qt version (RESOURCE_PREFIX is explicit because the /qt/qml default is
 # policy QTP0001 of Qt 6.5+, and the pinned Qt is 6.8 while distro builds may be older). OvtStyle.qml is a
-# singleton; the schema is the one spec file (docs/spec/schemas) that the program embeds.
+# singleton; the schemas (docs/spec/schemas) and the glossary chapter are the spec files the program embeds.
 function(ovt_studio_add_qml_module target)
   # Absolute paths: the function is also called from app/tests/qml.
   set(app_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
@@ -135,6 +135,9 @@ function(ovt_studio_add_qml_module target)
   set_source_files_properties("${schema}" PROPERTIES QT_RESOURCE_ALIAS settings.schema.json)
   set(project_schema "${PROJECT_SOURCE_DIR}/docs/spec/schemas/ovtproj.schema.json")
   set_source_files_properties("${project_schema}" PROPERTIES QT_RESOURCE_ALIAS ovtproj.schema.json)
+  # The glossary chapter gives the Syntax panel's tooltips their one-sentence definitions (FR-SYN-017, WI-1.457).
+  set(glossary "${PROJECT_SOURCE_DIR}/docs/spec/02-glossary.md")
+  set_source_files_properties("${glossary}" PROPERTIES QT_RESOURCE_ALIAS glossary.md)
   # qt_add_qml_module generates the QML type registration from moc's metatypes.
   set_target_properties(${target} PROPERTIES AUTOMOC ON)
   qt_add_qml_module(
@@ -207,13 +210,18 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/native_surface_host.cpp"
     "${app_dir}/src/models/hex_model.h"
     "${app_dir}/src/models/hex_model.cpp"
+    "${app_dir}/src/models/syntax_glossary.h"
+    "${app_dir}/src/models/syntax_glossary.cpp"
+    "${app_dir}/src/models/syntax_tree_model.h"
+    "${app_dir}/src/models/syntax_tree_model.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
     "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
     ${picture_sources}
     RESOURCES
     "${app_dir}/resources/icons/ovt-studio.svg"
     "${schema}"
-    "${project_schema}")
+    "${project_schema}"
+    "${glossary}")
   # src/platform too: the generated type registration includes the headers by file name.
   target_include_directories(${target} PRIVATE "${app_dir}/src" "${app_dir}/src/platform" "${app_dir}/src/models"
                                                "${app_dir}/src/dock" "${app_dir}/src/items")
