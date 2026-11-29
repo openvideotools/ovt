@@ -35,7 +35,7 @@ appear in the file.
 rev 767a5bc). Expected values are those of the `*_gpac.json` MP4Box `-diso` dumps in that repository: one `sgpd` v1
 entry with `num_leading_samples_known = no`, and the `sbgp` runs. Tests: `mpegff_alst_hvc1: sgpd and sbgp of 'rap '
 equal the MP4Box values` and the `mpegff_subs_slice_hvc1` twin. Both pass locally on the corpus files (sha256 equals the
-manifest), 189 assertions. 
+manifest), 189 assertions.
 
 Mac Mini record, 2026-11-29 12:50 UTC, Apple M4 (arm64), macOS 15.8.2, preset `macos-arm64-debug`, PR head 7909511.
 Result: PASS.
