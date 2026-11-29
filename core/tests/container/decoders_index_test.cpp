@@ -512,29 +512,80 @@ TEST_CASE("tfra and mfro match the MP4Box golden of mpegff_fragment_random_acces
   CHECK(compared >= 2);
 }
 
+namespace {
+
+// The acceptance-test-1 oracle: follows the type-1 references of the first top-level sidx into the child sidx boxes
+// (which are top-level boxes too), collects the absolute offsets of every media reference in order and compares them
+// with the moof offsets the walker found; every media reference must also end where a top-level box starts, or at the
+// end of the file.
+void check_sidx_matches_moofs(iso::WalkResult& w, uint64_t file_size) {
+  std::map<uint64_t, const BoxNodeT*> sidx_at;
+  std::vector<uint64_t> starts;
+  std::vector<uint64_t> moofs;
+  const BoxNodeT* root = nullptr;
+  for (const auto& b : w.top_level) {
+    starts.push_back(b->file_span->offset());
+    if (b->fourcc == "moof") {
+      moofs.push_back(b->file_span->offset());
+    } else if (b->fourcc == "sidx") {
+      sidx_at[b->file_span->offset()] = b.get();
+      root = root != nullptr ? root : b.get();
+    }
+  }
+  REQUIRE(root != nullptr);
+  std::vector<uint64_t> media;
+  const auto visit = [&](const auto& self, const BoxNodeT& sidx, unsigned depth) -> void {
+    REQUIRE(depth < 8);
+    const uint64_t count = field(sidx, "references").uvalue;
+    REQUIRE(count <= 1024);
+    for (uint64_t k = 0; k < count; ++k) {
+      INFO("reference " << k << " of the sidx at " << sidx.file_span->offset());
+      const std::string r = "references/reference[" + std::to_string(k) + "]/";
+      const uint64_t at = field(sidx, r + "absolute_offset").uvalue;
+      if (field(sidx, r + "reference_type").uvalue == 1) {
+        REQUIRE(sidx_at.contains(at));
+        self(self, *sidx_at.at(at), depth + 1);
+        continue;
+      }
+      media.push_back(at);
+      const uint64_t end = field(sidx, r + "absolute_end").uvalue;
+      CHECK((end == file_size || std::ranges::find(starts, end) != starts.end()));
+    }
+  };
+  visit(visit, *root, 0);
+  CHECK(media == moofs);
+}
+
+}  // namespace
+
+TEST_CASE("a hierarchical sidx resolves to the moofs through its child sidx boxes",
+          "[container][decoders][sidx][fast]") {
+  const auto ref = [](uint64_t type, uint64_t size) {
+    return cat({be((type << 31U) | size, 4), be(1000, 4), be(0, 4)});
+  };
+  const auto sidx_box = [](const Bytes& refs, unsigned n) {
+    return box("sidx", full(0, 0, cat({be(1, 4), be(1000, 4), be(0, 4), be(0, 4), be(0, 2), be(n, 2), refs})));
+  };
+  const Bytes moof1 = box("moof", box("mfhd", full(0, 0, be(1, 4))));
+  const Bytes mdat1 = box("mdat", Bytes(10, 1));
+  const Bytes moof2 = box("moof", box("mfhd", full(0, 0, be(2, 4))));
+  const Bytes mdat2 = box("mdat", Bytes(20, 2));
+  const Bytes child1 = sidx_box(ref(0, moof1.size() + mdat1.size()), 1);
+  const Bytes child2 = sidx_box(ref(0, moof2.size() + mdat2.size()), 1);
+  const Bytes top_sidx = sidx_box(
+      cat({ref(1, child1.size() + moof1.size() + mdat1.size()), ref(1, child2.size() + moof2.size() + mdat2.size())}),
+      2);
+  const Bytes data = cat({ftyp(), top_sidx, child1, moof1, mdat1, child2, moof2, mdat2});
+  iso::WalkResult w = walk_bytes(data);
+  check_sidx_matches_moofs(w, data.size());
+}
+
 TEST_CASE("dashif_sidx_m4s: sidx absolute offsets are the moof offsets the walker finds",
           "[container][decoders][sidx][slow][needs-corpus]") {
-  // Acceptance test 1.
+  // Acceptance test 1. The file is an OnDemand profile one: a top sidx whose type-1 references lead to child sidx
+  // boxes (Mac Mini record of 2026-11-29), so the oracle follows the hierarchy.
   const auto path = ovt::test::corpus_or_skip("dashif_sidx_m4s");
   const auto file = ovt::io::RandomAccessFile::open(path.string());
   iso::WalkResult w = iso::walk(*file);
-  std::vector<uint64_t> moofs;
-  for (const auto& b : w.top_level) {
-    if (b->fourcc == "moof") {
-      moofs.push_back(b->file_span->offset());
-    }
-  }
-  const BoxNodeT& sidx = top(w, "sidx");
-  const uint64_t count = field(sidx, "references").uvalue;
-  REQUIRE(count > 0);
-  REQUIRE(moofs.size() >= count);
-  for (uint64_t k = 0; k < std::min<uint64_t>(count, 64); ++k) {
-    INFO("reference " << k);
-    const std::string r = "references/reference[" + std::to_string(k) + "]/";
-    CHECK(field(sidx, r + "reference_type").uvalue == 0);
-    CHECK(field(sidx, r + "absolute_offset").uvalue == moofs.at(k));
-    if (k + 1 < moofs.size()) {
-      CHECK(field(sidx, r + "referenced_size").uvalue == moofs.at(k + 1) - moofs.at(k));
-    }
-  }
+  check_sidx_matches_moofs(w, file->size());
 }
