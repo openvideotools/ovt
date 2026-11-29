@@ -54,35 +54,13 @@
 [ovt]    152  log2_max_mv_length_vertical                                0001001 = 8
 [ovt]    159  max_num_reorder_frames                                           1 = 0
 [ovt]    160  max_dec_frame_buffering                                      00100 = 3
-[ovt]    165  -> CpbDpbDelaysPresentFlag = 0
-[ovt]    165  -> ChromaArrayType = 1
-[ovt]    165  -> SubWidthC = 2
-[ovt]    165  -> SubHeightC = 2
-[ovt]    165  -> BitDepthY = 8
-[ovt]    165  -> BitDepthC = 8
-[ovt]    165  -> QpBdOffsetY = 0
-[ovt]    165  -> QpBdOffsetC = 0
-[ovt]    165  -> MaxFrameNum = 16
-[ovt]    165  -> PicWidthInMbs = 2
-[ovt]    165  -> PicWidthInSamplesL = 32
-[ovt]    165  -> PicHeightInMapUnits = 2
-[ovt]    165  -> PicSizeInMapUnits = 4
-[ovt]    165  -> FrameHeightInMbs = 2
-[ovt]    165  -> CropUnitX = 2
-[ovt]    165  -> CropUnitY = 2
-[ovt]    165  -> crop_rect = 32x32 at (0,0)
-[ovt]    165  -> MaxDpbMbs = 396
-[ovt]    165  -> MaxDpbFrames = 16
 [ovt] ---- rbsp_trailing_bits ----  (H.264 7.3.2.11)
 [ovt]    165  rbsp_stop_one_bit                                                1 = 1
-[ovt]    166  rbsp_alignment_zero_bit                                          0 = 0
-[ovt]    167  rbsp_alignment_zero_bit                                          0 = 0
 [ovt] Unit 1  type 8 (pic_parameter_set_rbsp)  offset 0x0000001E  length 6  temporal_id 0
 [ovt] ---- NAL unit header ----  (H.264 7.3.1)
 [ovt]      0  forbidden_zero_bit                                               0 = 0
 [ovt]      1  nal_ref_idc                                                     11 = 3
 [ovt]      3  nal_unit_type                                                01000 = 8 (pic_parameter_set_rbsp)
-[ovt]      8  -> IdrPicFlag = 0
 [ovt] ---- Picture Parameter Set ----  (H.264 7.3.2.2)
 [ovt]      8  pic_parameter_set_id                                             1 = 0
 [ovt]      9  seq_parameter_set_id                                             1 = 0
@@ -104,41 +82,23 @@
 [ovt]     36  second_chroma_qp_index_offset                                00101 = -2
 [ovt] ---- rbsp_trailing_bits ----  (H.264 7.3.2.11)
 [ovt]     41  rbsp_stop_one_bit                                                1 = 1
-[ovt]     42  rbsp_alignment_zero_bit                                          0 = 0
-[ovt]     43  rbsp_alignment_zero_bit                                          0 = 0
-[ovt]     44  rbsp_alignment_zero_bit                                          0 = 0
-[ovt]     45  rbsp_alignment_zero_bit                                          0 = 0
-[ovt]     46  rbsp_alignment_zero_bit                                          0 = 0
-[ovt]     47  rbsp_alignment_zero_bit                                          0 = 0
 [ovt] Unit 2  type 5 (slice_layer_without_partitioning_rbsp (IDR))  offset 0x00000027  length 385  temporal_id 0
 [ovt] ---- NAL unit header ----  (H.264 7.3.1)
 [ovt]      0  forbidden_zero_bit                                               0 = 0
 [ovt]      1  nal_ref_idc                                                     11 = 3
 [ovt]      3  nal_unit_type                                                00101 = 5 (slice_layer_without_partitioning_rbsp (IDR))
-[ovt]      8  -> IdrPicFlag = 1
 [ovt] ---- slice_layer_without_partitioning_rbsp ----  (H.264 7.3.2.8)
 [ovt] ---- Slice Header ----  (H.264 7.3.3)
 [ovt]      8  first_mb_in_slice                                                1 = 0
 [ovt]      9  slice_type                                                 0001000 = 7 (I)
 [ovt]     16  pic_parameter_set_id                                             1 = 0
-[ovt]     17  -> active parameter sets = PPS 0 -> SPS 0
 [ovt]     17  frame_num                                                     0000 = 0
 [ovt]     21  idr_pic_id                                                       1 = 0
-[ovt]     22  -> MbaffFrameFlag = 0
-[ovt]     22  -> PicHeightInMbs = 2
-[ovt]     22  -> PicSizeInMbs = 4
-[ovt]     22  -> MaxPicNum = 16
-[ovt]     22  -> CurrPicNum = 0
-[ovt]     22  -> Frame
 [ovt] ---- dec_ref_pic_marking ----  (H.264 7.3.3.3)
 [ovt]     22  no_output_of_prior_pics_flag                                     0 = 0
 [ovt]     23  long_term_reference_flag                                         0 = 0
-[ovt]     24  -> MaxLongTermFrameIdx = no long-term frame indices
 [ovt]     24  slice_qp_delta                                             0001010 = 5
-[ovt]     31  -> SliceQPY = 28
 [ovt]     31  disable_deblocking_filter_idc                                    1 = 0
 [ovt]     32  slice_alpha_c0_offset_div2                                       1 = 0
 [ovt]     33  slice_beta_offset_div2                                           1 = 0
-[ovt]     34  -> FilterOffsetA = 0
-[ovt]     34  -> FilterOffsetB = 0
 [ovt]     34  slice_data                                                      -- = --

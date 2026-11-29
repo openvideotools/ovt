@@ -223,6 +223,17 @@ def merge_byte_elements(elements: list[Element], arrays: set[str]) -> list[Eleme
     return out
 
 
+def respell_byte_arrays(elements: list[Element], arrays: set[str]) -> list[Element]:
+    """ovt indexes ``picture_md5[payload][component]``; the CBS goldens spell ``picture_md5[component][byte]``."""
+    out: list[Element] = []
+    for e in elements:
+        subs = SUBSCRIPT_RE.findall(e.name)
+        if base_name(e.name) in arrays and len(subs) == 2:
+            e = e._replace(name=f"{base_name(e.name)}{subs[1]}[0]")
+        out.append(e)
+    return out
+
+
 def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
     names = load_names("trace_names.json")["ovt"].get(codec, {})
     ignore = canon.load_list("trace_headers_ignore.txt")
@@ -251,7 +262,7 @@ def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
         if unit.elements:
             index += 1
             out.extend(kept)
-    return merge_byte_elements(sort_elements(out), arrays)
+    return merge_byte_elements(respell_byte_arrays(sort_elements(out), arrays), arrays)
 
 
 # ------------------------------------------------------------------------------------------------ golden alignment

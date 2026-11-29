@@ -399,3 +399,11 @@ def test_byte_arrays_split_where_the_first_subscript_changes_and_cbs_extra_renam
         e(0, "scaling_list_delta_coef[0][0][0]", 400, 7, -7),
     ]
     assert trace_diff.project_onto_golden(ovt, golden, "h265") == golden
+
+
+def test_ovt_picture_md5_is_spelled_like_the_goldens() -> None:
+    lines = ["[ovt] Unit 0  type 39 (prefix_sei)  offset 0x00000004  length 60  temporal_id 0"]
+    lines += [f"[ovt]  {40 + 128 * c:4}  picture_md5[0][{c}]    -- = " + "00" * 16 for c in range(3)]
+    lines.append("[ovt]    424  rbsp_stop_one_bit    1 = 1")
+    names = [e.name for e in trace_diff.normalise_ovt("\n".join(lines), "h265")]
+    assert names[:3] == ["picture_md5[0][0]", "picture_md5[1][0]", "picture_md5[2][0]"]
