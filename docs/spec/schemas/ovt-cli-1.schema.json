@@ -191,10 +191,10 @@
               {
                 "anyOf": [
                   {
-                    "$ref": "#/$defs/StreamIndex"
+                    "$ref": "#/$defs/SyntaxStreamIndex"
                   },
                   {
-                    "$ref": "#/$defs/SyntaxNode"
+                    "$ref": "#/$defs/SyntaxUnitNode"
                   }
                 ]
               },
@@ -8901,6 +8901,204 @@
         "data"
       ],
       "additionalProperties": false
+    },
+    "SyntaxUnit": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "index": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "file_span": {
+          "$ref": "#/$defs/ByteSpan"
+        },
+        "prefix_span": {
+          "$ref": "#/$defs/ByteSpan"
+        },
+        "type": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "type_name": {
+          "type": "string"
+        },
+        "layer_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "temporal_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 255
+        },
+        "epb_positions": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        },
+        "frame": {
+          "$ref": "#/$defs/FrameId"
+        },
+        "header": {
+          "$ref": "#/$defs/SyntaxNode"
+        },
+        "sample_index": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "raw_hex": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+        },
+        "rbsp_hex": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+        }
+      }
+    },
+    "SyntaxStreamIndex": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "codec": {
+          "$ref": "#/$defs/Codec"
+        },
+        "schema_version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "source_hash": {
+          "$ref": "#/$defs/_Hex"
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SyntaxUnit"
+          }
+        },
+        "frames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FrameInfo"
+          }
+        },
+        "display_order": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          }
+        },
+        "parameter_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Unit"
+          }
+        },
+        "sei": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Unit"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        }
+      }
+    },
+    "SyntaxUnitNode": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "descriptor": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/SyntaxValueKind"
+        },
+        "uvalue": {
+          "$ref": "#/$defs/_UInt64"
+        },
+        "ivalue": {
+          "$ref": "#/$defs/_Int64"
+        },
+        "bvalue": {
+          "$ref": "#/$defs/_Bool"
+        },
+        "bytes": {
+          "$ref": "#/$defs/_Hex"
+        },
+        "svalue": {
+          "type": "string"
+        },
+        "enum_name": {
+          "type": "string"
+        },
+        "derived": {
+          "type": "string"
+        },
+        "span": {
+          "$ref": "#/$defs/BitSpan"
+        },
+        "spec_ref": {
+          "type": "string"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SyntaxNode"
+          }
+        },
+        "array_index": {
+          "type": "integer",
+          "minimum": -2147483648,
+          "maximum": 2147483647
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "raw_hex": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+        },
+        "rbsp_hex": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9+/]*={0,2}$"
+        },
+        "epb_positions": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        }
+      }
     }
   }
 }

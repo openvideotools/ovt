@@ -31,6 +31,7 @@ add_library(
   src/cmd/info.cpp
   src/cmd/probe.cpp
   src/cmd/syntax.cpp
+  src/syntax_filter.cpp
   src/output/json_writer.cpp
   src/output/fb_json.cpp
   src/output/fb_writer.cpp
