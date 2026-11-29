@@ -45,7 +45,7 @@ Preset `macos-arm64-debug`, `OVT_BUILD_PLUGIN_FFMPEG=ON`, FFmpeg n7.1.1 patched 
 `0001-h264-export-mb-params.patch` and `0002-hevc-export-mvs-venc-params.patch`, the committed JM 19.0 goldens, all 38
 `jvt_*` streams (verified by `tools/fetch_corpora.py`), `OVT_REQUIRE_CORPORA=1` so a missing stream fails.
 
-```
+```sh
 OVT_REQUIRE_CORPORA=1 OVT_CORPORA_DIR=<corpora> ctest --preset macos-arm64-debug \
   -R 'mbaff_pairs_vs_jm|avcmb_vs_jm on the MBAFF|mbparams_vs_jm on CAMA1|ref_idx on CAPAMA3|qp_vs_jm on the MBAFF'
 ```
