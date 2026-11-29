@@ -16,6 +16,9 @@ target_sources(ovt_core_objects PRIVATE h264_frame_boundary.cpp h264_poc.cpp)
 # WI-1.122: H.264 DPB simulation (§7.4.4: reference lists, sliding window, MMCO, frame_num gaps).
 target_sources(ovt_core_objects PRIVATE h264_dpb.cpp)
 
+# WI-4.111: H.264 SVC / MVC layer pictures (§7.3.9 per dependency_id / view order index).
+target_sources(ovt_core_objects PRIVATE h264_layers.cpp)
+
 # WI-1.121: StreamIndex builder (§7.4.2): core state machine, AV1 dispatch, classification and display order.
 target_sources(ovt_core_objects PRIVATE stream_index_builder.cpp av1_units.cpp h264_units.cpp h265_units.cpp
                                         frame_classify.cpp display_order.cpp rap_map.cpp source_hash.cpp)

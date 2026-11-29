@@ -4,7 +4,8 @@
 // Fuzz target of the H.264 slice-level parsers (chapter 7 §7.3.4 rows 19–28, chapter 14 §14.7.1, WI-1.109a–c).
 // Input: byte 0 = SPS length, byte 1 = PPS length, then the SPS NAL unit, the PPS NAL unit and one more NAL unit
 // (headers included, emulation prevention bytes present). When the SPS and PPS parse they seed a fresh
-// ParameterSets (the SPS in both the SPS and the subset SPS table, so NAL 20 / 21 reach the slice header too); the
+// ParameterSets (the SPS in both the SPS and the subset SPS table, so NAL 20 / 21 reach the slice header too, the
+// subset copy with an SVC extension for slice_header_in_scalable_extension(), WI-4.111); the
 // third unit is dispatched on its nal_unit_type: slices and partition A through the slice header, partitions B / C,
 // AUD, end of sequence / stream, SPS extension, prefix NAL, subset SPS and filler data. Invariants, each an abort when
 // violated: only ovt::ParseError escapes; two parses of the same bytes give the same JSON (determinism, §0.7.5); a
@@ -14,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -148,9 +150,21 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   if (!pps) {
     return 0;
   }
+  // WI-4.111: the subset SPS table holds a copy of the SPS with an SVC extension whose flags come from level_idc, so
+  // that NAL 20 units with the SVC header reach slice_header_in_scalable_extension() and all its branches.
+  auto subset = std::make_shared<h264::SubsetSps>();
+  subset->sps = *sps;
+  subset->extension = h264::SubsetSpsExtension::Svc;
+  const uint32_t knobs = sps->level_idc;
+  subset->svc.inter_layer_deblocking_filter_control_present_flag = (knobs & 1U) != 0;
+  subset->svc.extended_spatial_scalability_idc = (knobs >> 1U) % 3U;
+  subset->svc.adaptive_tcoeff_level_prediction_flag = (knobs & 8U) != 0;
+  subset->svc.slice_header_restriction_flag = (knobs & 16U) != 0;
+  h264::Sps subset_sps = *sps;
+  subset_sps.subset = subset;
   h264::ParameterSets sets;
   sets.sps = sps_table;
-  sets.subset_sps = sps_table;
+  sets.subset_sps.entries[subset_sps.seq_parameter_set_id] = &subset_sps;
   sets.pps.entries[pps->pic_parameter_set_id] = &*pps;
   const std::span<const uint8_t> nal = all.subspan(2 + sps_len + pps_len);
   if (nal.empty()) {

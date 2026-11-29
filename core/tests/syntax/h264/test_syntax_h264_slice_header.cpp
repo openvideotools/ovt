@@ -1329,9 +1329,9 @@ TEST_CASE("h264_slice_header_errors", "[syntax][h264][fast]") {
     REQUIRE_FALSE(u.error.has_value());
     CHECK(diag_codes(u.tree.root()).size() == 2);
   }
-  SECTION("SVC / 3D-AVC slice extension: kept as bytes with SYN-H264-0070 (WI-4.111, #529)") {
-    // nal_unit_header_svc_extension() ends with reserved_three_2bits = 3; nal_unit_header_3davc_extension() is 15
-    // bits of zero-valid fields.
+  SECTION("3D-AVC slice extension: kept as bytes with SYN-H264-0070 (WI-4.111 part b, #529)") {
+    // nal_unit_header_3davc_extension() is 15 bits of zero-valid fields. SVC slices (NAL 20) are parsed since
+    // WI-4.111a (test_syntax_h264_svc_mvc.cpp); parse_slice_header() still rejects them below.
     for (const auto& [type, ext_bits, ext_value] : {std::tuple{20U, 23U, 3U}, std::tuple{21U, 15U, 0U}}) {
       BitWriter w;
       w.nal(3, type);
@@ -1340,12 +1340,18 @@ TEST_CASE("h264_slice_header_errors", "[syntax][h264][fast]") {
       w.ue(0);
       const Unit u = s.parse(slice_end(w));
       CAPTURE(type);
-      REQUIRE_FALSE(u.error.has_value());
-      CHECK_FALSE(u.slice.has_value());
-      CHECK(u.node("slice_layer_extension_bytes") != nullptr);
-      CHECK(u.node("slice_header") == nullptr);
-      CHECK(diag_codes(u.tree.root()) == std::vector<std::string>{"SYN-H264-0070"});
-      CHECK(s.activations.empty());
+      if (type == 20) {
+        // slice_header_in_scalable_extension() reads it, and this stream has no PPS 0.
+        REQUIRE(u.error.has_value());
+        CHECK(u.error->code == "SYN-H264-0010");
+      } else {
+        REQUIRE_FALSE(u.error.has_value());
+        CHECK_FALSE(u.slice.has_value());
+        CHECK(u.node("slice_layer_extension_bytes") != nullptr);
+        CHECK(u.node("slice_header") == nullptr);
+        CHECK(diag_codes(u.tree.root()) == std::vector<std::string>{"SYN-H264-0070"});
+        CHECK(s.activations.empty());
+      }
       // parse_slice_header() itself throws SYN-H264-0002 for these units (§7.9 table).
       const auto rbsp = ovt::rbsp_from_nal(slice_end(w)).rbsp;
       BitReader br(rbsp);
