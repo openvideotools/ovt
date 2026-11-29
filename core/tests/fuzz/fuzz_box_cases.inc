@@ -93,5 +93,12 @@
     {"tenc", "schi", true},
     {"senc", "traf", true},
     {"pssh", "moov", true},
+    // WI-1.212 group E part 2: random access and segment index boxes.
+    {"tfra", "mfra", true},
+    {"mfro", "mfra", true},
+    {"sidx", "", true},
+    {"ssix", "", true},
+    {"prft", "", true},
+    {"emsg", "", true},
     // WI-1.238 gap audit: registered in colour_hdr.cpp but missing from the table above.
     {"dvwC", "hvc1", false, "stsd"},

@@ -103,6 +103,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/HdrPanel.qml"
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
+      "${app_dir}/qml/panels/SyntaxPanel.qml"
       "${app_dir}/qml/controls/BitRibbon.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
@@ -214,6 +215,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/syntax_glossary.cpp"
     "${app_dir}/src/models/syntax_tree_model.h"
     "${app_dir}/src/models/syntax_tree_model.cpp"
+    "${app_dir}/src/models/syntax_filter_proxy.h"
+    "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
     "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
     ${picture_sources}
