@@ -1,0 +1,65 @@
+{
+ "cuts": [],
+ "frames": [
+  {
+   "i": 0,
+   "mafd": 0.0,
+   "score": 0.0
+  },
+  {
+   "i": 1,
+   "mafd": 1.093,
+   "score": 1.093
+  },
+  {
+   "i": 2,
+   "mafd": 1.119,
+   "score": 0.026
+  },
+  {
+   "i": 3,
+   "mafd": 1.129,
+   "score": 0.01
+  },
+  {
+   "i": 4,
+   "mafd": 1.09,
+   "score": 0.039
+  },
+  {
+   "i": 5,
+   "mafd": 1.1,
+   "score": 0.009
+  },
+  {
+   "i": 6,
+   "mafd": 1.131,
+   "score": 0.032
+  },
+  {
+   "i": 7,
+   "mafd": 1.089,
+   "score": 0.042
+  },
+  {
+   "i": 8,
+   "mafd": 1.054,
+   "score": 0.035
+  },
+  {
+   "i": 9,
+   "mafd": 1.048,
+   "score": 0.007
+  }
+ ],
+ "input": {
+  "corpus": "aom_av1_1_b10_23_film_grain_50",
+  "file": "av1-1-b10-23-film_grain-50.ivf",
+  "frames": 10,
+  "height": 288,
+  "pix_fmt": "yuv420p10le",
+  "width": 352
+ },
+ "oracle": "ffmpeg n7.1.1 scdet",
+ "threshold": 10.0
+}

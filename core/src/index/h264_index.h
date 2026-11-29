@@ -5,7 +5,8 @@
 // H.264 §7.4.1.2.4, complementary field pairing, and the picture order count state machine for pic_order_cnt_type 0,
 // 1 and 2 (H.264 §8.2.1) including memory_management_control_operation 5. They are plain state machines over the
 // parsed headers of WI-1.108/1.109 so that WI-1.121 can wire them into the StreamIndex builder. WI-1.122 adds the
-// reference model of §7.4.4 (H.264 §8.2.4 reference lists, §8.2.5 marking). Module-internal, not installed.
+// reference model of §7.4.4 (H.264 §8.2.4 reference lists, §8.2.5 marking). WI-4.111 adds the pictures of SVC
+// enhancement layers and MVC non-base views (h264_layers.cpp). Module-internal, not installed.
 
 #pragma once
 
@@ -17,6 +18,7 @@
 #include "ovt/cxx/syntax/h264/nal_header.hpp"
 #include "ovt/cxx/syntax/h264/slice_header.hpp"
 #include "ovt/cxx/syntax/h264/sps.hpp"
+#include "ovt/cxx/syntax/h264/subset_sps.hpp"
 #include "ovt/cxx/syntax/syntax_builder.hpp"
 
 namespace ovt::index::h264 {
@@ -68,6 +70,28 @@ struct BoundaryDecision {
   std::vector<IndexDiagnostic> diagnostics;
 };
 
+/// What rules 1–9 of §7.3.9 compare between two slices.
+struct PictureKey {
+  uint32_t frame_num = 0;
+  uint32_t pic_parameter_set_id = 0;
+  bool field_pic_flag = false;
+  bool bottom_field_flag = false;
+  bool reference = false;
+  uint32_t pic_order_cnt_type = 0;
+  uint32_t pic_order_cnt_lsb = 0;
+  int32_t delta_pic_order_cnt_bottom = 0;
+  std::array<int32_t, 2> delta_pic_order_cnt{};
+  bool idr = false;
+  uint32_t idr_pic_id = 0;
+
+  /// The key of the slice `sh` of a unit with header `nal`; `pic_order_cnt_type` is the active SPS's.
+  [[nodiscard]] static PictureKey of(const syntax::h264::NalHeader& nal, const syntax::h264::SliceHeader& sh,
+                                     uint32_t pic_order_cnt_type) noexcept;
+};
+
+/// The numbers (1..9) of the §7.3.9 rules under which `cur` starts a new picture after `prev`.
+[[nodiscard]] std::vector<uint8_t> picture_rules(const PictureKey& prev, const PictureKey& cur);
+
 class FrameBoundary {
  public:
   /// A non-VCL unit (nal_unit_type not in is_vcl()).
@@ -80,19 +104,6 @@ class FrameBoundary {
   [[nodiscard]] BoundaryDecision on_slice_without_header(const syntax::h264::NalHeader& nal) const;
 
  private:
-  struct Key {
-    uint32_t frame_num = 0;
-    uint32_t pic_parameter_set_id = 0;
-    bool field_pic_flag = false;
-    bool bottom_field_flag = false;
-    bool reference = false;
-    uint32_t pic_order_cnt_type = 0;
-    uint32_t pic_order_cnt_lsb = 0;
-    int32_t delta_pic_order_cnt_bottom = 0;
-    std::array<int32_t, 2> delta_pic_order_cnt{};
-    bool idr = false;
-    uint32_t idr_pic_id = 0;
-  };
   struct LastPicture {
     bool valid = false;
     int32_t index = -1;
@@ -108,9 +119,32 @@ class FrameBoundary {
   bool rule10_since_vcl_ = false;  // a rule-10 unit was seen since the last VCL unit of the open picture
   bool au_started_ = false;        // starts_access_unit was already reported for the access unit being collected
   bool after_end_of_seq_ = false;  // an end of sequence / stream closed the picture; its access unit is still open
-  Key prev_{};
+  PictureKey prev_{};
   LastPicture last_{};
   int32_t next_index_ = 0;
+};
+
+// ---- Layer pictures (§7.3.9 per layer), WI-4.111 ---------------------------------------------------------------
+
+/// The view order index of `view_id` (H.7.4.2.1.4: its position in view_id[] of the MVC / MVCD extension) in the
+/// subset SPS `subset`, or -1 when the subset SPS has no such view.
+[[nodiscard]] int32_t view_order_index(const syntax::h264::SubsetSps& subset, uint32_t view_id) noexcept;
+
+/// Picture detection for the slices of a layer > 0 (SVC dependency_id, MVC view order index). The first slice of a
+/// layer after on_access_unit() starts its picture; a later one starts another only when rules 1–9 fire against the
+/// previous slice of that layer. An SVC slice with quality_id > 0 refines its layer's picture and is never compared.
+class LayerPictures {
+ public:
+  /// A new access unit started (FrameBoundary's starts_access_unit, or an end of sequence / stream).
+  void on_access_unit() noexcept { open_.fill(false); }
+  /// The slice `sh` of layer `layer` (1..255). Returns the §7.3.9 rules that start a new picture: {0} for the first
+  /// slice of the layer in the access unit, empty when the slice continues the layer's open picture.
+  [[nodiscard]] std::vector<uint8_t> on_slice(uint32_t layer, const syntax::h264::NalHeader& nal,
+                                              const syntax::h264::SliceHeader& sh, uint32_t pic_order_cnt_type);
+
+ private:
+  std::array<bool, 256> open_{};
+  std::array<PictureKey, 256> prev_{};
 };
 
 // ---- POC (§7.3.10.1, H.264 §8.2.1) -----------------------------------------------------------------------------

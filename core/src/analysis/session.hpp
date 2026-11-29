@@ -106,6 +106,9 @@ class Session {
                            FrameRequest request);
   ovt_status decode_range(int rap, int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel, Pulled& result);
   [[nodiscard]] int rap_for(int t, bool from_previous_rap) const;
+  /// WI-4.111: an H.264 frame of an SVC enhancement layer or MVC non-base view (layer_id > 0), which is never pushed
+  /// to the plugin and is not a random access point for the base layer.
+  [[nodiscard]] bool enhancement_layer(uint32_t d) const;
   ovt_status create_decoder(int rap, uint32_t stage_mask);
   void destroy_decoder() noexcept;
   ovt_status feed_parameter_sets(int rap);
