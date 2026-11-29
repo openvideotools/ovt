@@ -35,7 +35,18 @@ appear in the file.
 rev 767a5bc). Expected values are those of the `*_gpac.json` MP4Box `-diso` dumps in that repository: one `sgpd` v1
 entry with `num_leading_samples_known = no`, and the `sbgp` runs. Tests: `mpegff_alst_hvc1: sgpd and sbgp of 'rap '
 equal the MP4Box values` and the `mpegff_subs_slice_hvc1` twin. Both pass locally on the corpus files (sha256 equals the
-manifest), 189 assertions. A Mac Mini run with `MP4Box -diso` as the oracle is to be added below.
+manifest), 189 assertions. 
+
+Mac Mini record, 2026-11-29 12:50 UTC, Apple M4 (arm64), macOS 15.8.2, preset `macos-arm64-debug`, PR head 7909511.
+Result: PASS.
+
+1. `tools/fetch_corpora.py --cache-dir <dir> --ids mpegff_alst_hvc1,mpegff_subs_slice_hvc1`: both `ok`, sha256 equal to the
+   manifest (`7e41104a...2e8c` and `c9ecfa42...c819`).
+2. Pinned `MP4Box -diso` (GPAC 2.4-rev0-g5d70253-HEAD, oracle image): `sgpd rap ` has 1 entry, `num_leading_samples_known="no"`
+   (raw entry byte 0x00). `sbgp rap ` runs: alst_hvc1 `25/0,1/1,31/0,1/1,31/0,1/1,31/0,1/1,31/0,1/1,31/0,1/1,14/0`
+   (200 samples); subs_slice_hvc1 `25/0,1/1,38/0` (64 samples). Both equal the test's values.
+3. `OVT_CORPORA_DIR=<dir> OVT_REQUIRE_CORPORA=1 ctest --preset macos-arm64-debug -R "mpegff_(alst|subs_slice)_hvc1"`:
+   2 of 2 passed.
 
 `roll` half: no public HEVC file has `sgpd(roll)`, so the test is synthetic (`SPEC-ASSUMPTION(#878)`); the narrowing is
 put to Karl.
