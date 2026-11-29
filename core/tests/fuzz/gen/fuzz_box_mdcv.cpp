@@ -8,7 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "fuzz_box_decoder.h"
+#include "../fuzz_box_decoder.h"
 
 namespace {
 constexpr ovt::fuzz::box::Case kCase{"mdcv", "hvc1", false, "stsd"};
