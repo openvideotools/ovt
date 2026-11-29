@@ -22,3 +22,12 @@ add_executable(ovt_tests_syntax_h264_sei test_syntax_h264_sei.cpp)
 target_link_libraries(ovt_tests_syntax_h264_sei PRIVATE ovt_core_objects ovt_test_support ovt::flags ${Catch2_TARGET})
 ovt_set_license(ovt_tests_syntax_h264_sei "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_syntax_h264_sei)
+
+# WI-4.111a: SVC slice header, MVC slice headers against the subset SPS, SVC / MVC layer indexing.
+add_executable(ovt_tests_syntax_h264_svc_mvc test_syntax_h264_svc_mvc.cpp)
+target_link_libraries(ovt_tests_syntax_h264_svc_mvc PRIVATE ovt_syntax_golden ovt::flags ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_syntax_h264_svc_mvc
+                           PRIVATE OVT_GOLDEN_H264_DIR="${PROJECT_SOURCE_DIR}/tests/golden/h264"
+                                   OVT_INDEX_BUILDER_SEEDS="${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder")
+ovt_set_license(ovt_tests_syntax_h264_svc_mvc "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_syntax_h264_svc_mvc)
