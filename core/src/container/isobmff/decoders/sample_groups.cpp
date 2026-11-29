@@ -127,11 +127,11 @@ struct Rd {
   BitReader& r;
   bool mat;
 
-  [[nodiscard]] uint64_t u(std::string_view name, unsigned nbits) const { return mat ? fb.u(name, nbits) : r.u(nbits); }
-  [[nodiscard]] uint32_t u8(std::string_view name) const { return static_cast<uint32_t>(u(name, 8)); }
-  [[nodiscard]] uint32_t u16(std::string_view name) const { return static_cast<uint32_t>(u(name, 16)); }
-  [[nodiscard]] uint32_t u32(std::string_view name) const { return static_cast<uint32_t>(u(name, 32)); }
-  [[nodiscard]] int64_t i16(std::string_view name) const { return mat ? fb.i16(name) : r.i(16); }
+  uint64_t u(std::string_view name, unsigned nbits) const { return mat ? fb.u(name, nbits) : r.u(nbits); }
+  uint32_t u8(std::string_view name) const { return static_cast<uint32_t>(u(name, 8)); }
+  uint32_t u16(std::string_view name) const { return static_cast<uint32_t>(u(name, 16)); }
+  uint32_t u32(std::string_view name) const { return static_cast<uint32_t>(u(name, 32)); }
+  int64_t i16(std::string_view name) const { return mat ? fb.i16(name) : r.i(16); }
   void reserved(unsigned nbits) const {
     if (mat) {
       fb.reserved(nbits);
