@@ -3,9 +3,10 @@
 //
 // bench_container_fragments_3600: ovt_container_fragments, the FragmentTimeline build of §8.4.3 over the 3 600 `moof`s
 // of a one-hour fragmented MP4 (chapter 14 §14.9.3, chapter 08 §8.4.3, WI-1.219 / WI-1.239). The open is not timed.
-// The input is the corpus file `syn_mp4_frag_3600.mp4` (recipe 31) when it is in $OVT_CORPORA_DIR; otherwise a
-// stand-in of the same shape: `ftyp`, a `moov` with one track and a `trex`, then 3 600 `moof` + `mdat` pairs of 30
-// samples each (one second at 30 fps; a `tfdt` per fragment, per-sample sizes in the `trun`).
+// The input is the corpus file `syn_mp4_frag_3600.mp4` (recipe 31) when it is fetched (OVT_CORPORA_DIR, cache layout of
+// tools/fetch_corpora.py); otherwise a stand-in of the same shape: `ftyp`, a `moov` with one track and a `trex`, then 3
+// 600 `moof` + `mdat` pairs of 30 samples each (one second at 30 fps; a `tfdt` per fragment, per-sample sizes in the
+// `trun`).
 
 #include <benchmark/benchmark.h>
 
@@ -80,17 +81,14 @@ std::string synthetic_file() {
   return out ? path.string() : std::string{};
 }
 
-std::string input_path() {
-  std::string p = ovt::perf::mp4::corpus_file("syn_mp4_frag_3600.mp4");
-  return p.empty() ? synthetic_file() : p;
-}
-
 void bench_container_fragments_3600(benchmark::State& state) {
-  static const std::string path = input_path();
-  if (path.empty()) {
-    state.SkipWithError("cannot create the stand-in file");
+  static const ovt::perf::mp4::Input input = ovt::perf::mp4::make_input("syn_mp4_frag_3600", synthetic_file);
+  if (!input.error.empty()) {
+    state.SkipWithError(input.error.c_str());
     return;
   }
+  const std::string& path = input.path;
+  state.counters["corpus"] = input.corpus ? 1.0 : 0.0;  // 0: a stand-in, not the budget input
   ovt_File* file = nullptr;
   if (ovt_file_open(path.c_str(), &file) != OVT_OK) {
     state.SkipWithError("cannot open the input file");

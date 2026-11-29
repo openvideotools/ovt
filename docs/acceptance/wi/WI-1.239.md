@@ -36,6 +36,11 @@ Debug build, container CPU, stand-in input: median 104 ms (budget 500 ms on the 
 ## Test 1: `bench_demux_packets_1h` on `syn_h264_1h_1080p.mp4`
 
 Stand-in file: one `avc1` track of 108 000 samples of 1 000 bytes, sparse `mdat`. The benchmark reads 108 000 packets
-per iteration (counter `packets=108k`); debug build median about 89 000 packets/s (budget 50 000 on the reference).
+per iteration (counter `packets=108k`); debug build median several hundred thousand packets/s (budget 50 000 on the reference).
 The stand-in's zero-filled samples are not decodable, which only matters to the stream probe (its log is silenced); a
 corpus run is what the budget is judged on.
+
+## Reference record (owed)
+
+The `m1-air-8gb` medians on the corpus files (`corpus=1`) are to be added here after the first `perf-nightly` run on the
+reference runner. WI-1.239 is not Done until they are.

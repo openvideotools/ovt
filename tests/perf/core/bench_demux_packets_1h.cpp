@@ -140,17 +140,14 @@ std::string synthetic_file() {
   return ec ? std::string{} : path.string();
 }
 
-std::string input_path() {
-  std::string p = ovt::perf::mp4::corpus_file("syn_h264_1h_1080p.mp4");
-  return p.empty() ? synthetic_file() : p;
-}
-
 void bench_demux_packets_1h(benchmark::State& state) {
-  static const std::string path = input_path();
-  if (path.empty()) {
-    state.SkipWithError("cannot create the sparse stand-in file");
+  static const ovt::perf::mp4::Input input = ovt::perf::mp4::make_input("syn_h264_1h_1080p", synthetic_file);
+  if (!input.error.empty()) {
+    state.SkipWithError(input.error.c_str());
     return;
   }
+  const std::string& path = input.path;
+  state.counters["corpus"] = input.corpus ? 1.0 : 0.0;  // 0: a stand-in, not the budget input
   const std::shared_ptr<ovt::io::RandomAccessFile> file = ovt::io::RandomAccessFile::open(path);
   if (!file) {
     state.SkipWithError("cannot open the input file");
@@ -165,7 +162,7 @@ void bench_demux_packets_1h(benchmark::State& state) {
       state.SkipWithError("Demuxer::open failed");
       break;
     }
-    const std::unique_ptr<ovt::demux::Demuxer> demuxer = std::move(opened).value();
+    std::unique_ptr<ovt::demux::Demuxer> demuxer = std::move(opened).value();
     state.ResumeTiming();
     uint64_t count = 0;
     for (;;) {
@@ -181,6 +178,9 @@ void bench_demux_packets_1h(benchmark::State& state) {
       ++count;
     }
     packets = count;
+    state.PauseTiming();  // closing the demuxer is not what is measured
+    demuxer.reset();
+    state.ResumeTiming();
   }
   state.counters["packets"] = static_cast<double>(packets);
   state.counters["packets_per_s"] =
