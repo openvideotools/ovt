@@ -10,6 +10,14 @@
  * (`--write` regenerates both lists). */
 OVT_1.0 {
   global:
+    ovt_analysis_caps;
+    ovt_analysis_close;
+    ovt_analysis_frame;
+    ovt_analysis_open;
+    ovt_analysis_plane;
+    ovt_analysis_plane_copy;
+    ovt_analysis_plugin_id;
+    ovt_analysis_range;
     ovt_buffer_free;
     ovt_build_info_json;
     ovt_cache_clear;
