@@ -8,7 +8,7 @@ PATCH-level: spec-amendment pass 36 (one accepted `spec-question` answer with th
 
 - 08 §8.7.1 `Demuxer`, §8.7.5, WI-1.232 Interface and notes — `seek_to_sample(stream, i)` leaves the sync sample at or before `i` as the next packet and discards nothing; the caller reads forward to `i` (a decoder must start at that random access point) — WI-1.232 (#870 item 1)
 - 08 §8.7.1 `Demuxer`, §8.7.3 steps 1–2, §8.7.5 — a `ContainerTree` carries no `SampleTable`, so the mapping source is a per-stream `SampleMap{offset[], dts[], timescale}` installed with `set_sample_map()`, built by `sample_map_from(SampleTable)` or by the caller from `StreamIndex` offsets for an elementary stream (no `dts`); `open()`'s `tree` stays a format/matching hint — WI-1.232 (#870 item 2)
-- 08 §8.1.4, §8.7.1, WI-1.232 AT1 and notes — `match_tracks(std::vector<std::unique_ptr<TrackInfoT>>&, const Demuxer&)` is the one signature; AT1 names the §8.1.4 step 4 comparison (bytes for `avcC`/`hvcC`/`av1C`, derived fields for `vpcC`); the `esds` DecoderSpecificInfo comparison is deferred to the first audio-decoding WI; `CNT-0901..0904` added to `diag_codes.inc` — WI-1.232 (#870 items 3–4)
+- 08 §8.1.4, §8.7.1, WI-1.232 AT1 and notes — `match_tracks(std::vector<std::unique_ptr<TrackInfoT>>&, const Demuxer&)` is the one signature; AT1 names the §8.1.4 step 4 byte comparison for `avcC`/`hvcC`/`av1C` only; the `esds` DecoderSpecificInfo and `vpcC` derived-field comparisons are deferred (first audio-decoding WI, first VP9 WI); `CNT-0901..0904` added to `diag_codes.inc` — WI-1.232 (#870 items 3–4)
 - 07 §7.4.8 Inputs — the layered-streams rule names H.265 (`nuh_layer_id > 0`, base-layer `TargetOlsIdx`) beside H.264 Annex C — review nit on PR #866
 
 ## 1.0.0-rc55 — 2026-11-29
