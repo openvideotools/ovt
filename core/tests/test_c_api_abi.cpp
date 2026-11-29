@@ -70,8 +70,10 @@ TEST_CASE("c api: version macros and runtime version agree", "[fast][api]") {
   REQUIRE(ovt_check_version(OVT_API_VERSION) == OVT_OK);
   REQUIRE(ovt_check_version(((OVT_API_VERSION_MAJOR + 1) << 16)) == OVT_E_UNSUPPORTED);
   REQUIRE(std::string_view{ovt_status_string(OVT_E_CORRUPT)} == "OVT_E_CORRUPT");
-  // A value outside the enum, through a variable: GCC 13 -Wconversion rejects the constant cast (OVT_WERROR).
-  int unknown = 99;
+  // A value that is no enumerator, through a variable: GCC 13 -Wconversion rejects the constant cast (OVT_WERROR).
+  // 15 stays inside the enumeration's range of values (0..15 for enumerators 0..8, [dcl.enum]), so the load in
+  // ovt_status_string is defined; UBSan (-fsanitize=enum) rejects a value such as 99 outside it.
+  int unknown = 15;
   REQUIRE(std::string_view{ovt_status_string(static_cast<ovt_status>(unknown))} == "OVT_E_UNKNOWN");
   int major = -1;
   ovt_version(&major, nullptr, nullptr);
