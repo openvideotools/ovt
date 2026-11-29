@@ -190,7 +190,7 @@ The largest remaining gaps:
   it. `fuzz_h265_slice`, which mutates the PPS too, is the target that reaches it.
 - `h265/active_sets.cpp`: the paths for a PPS replaced while a picture is open need two units in one input.
 
-# Fuzzing the container parsers (WI-1.238)
+## Fuzzing the container parsers (WI-1.238)
 
 FR-CNT-106 asks for a libFuzzer target for every container parser (chapter 8 §8.9.4). They are all registered with
 `ovt_add_fuzz_target`, so each also has a `fuzz_<name>_regress` ctest entry that replays `regressions/<name>/` and
@@ -207,7 +207,7 @@ FR-CNT-106 asks for a libFuzzer target for every container parser (chapter 8 §8
 The `OVT_ENABLE_FUZZ` build lowers `kMaxSamples` (`core/src/container/isobmff/sample_table.h`) from 50 M to 1 M: a
 20-byte `stsz` may claim 2^32 samples, and one input has to stay fast under ASan.
 
-## One target per box decoder
+### One target per box decoder
 
 `tools/gen_fuzz_targets.py` writes `core/tests/fuzz/gen/fuzz_box_<name>.cpp` for every row of
 `core/tests/fuzz/fuzz_box_cases.inc`, and refuses (also with `--check`) an `OVT_BOX_DECODER(...)` registration that has
