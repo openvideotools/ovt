@@ -114,7 +114,7 @@ Bytes tfra_entry(uint64_t time, uint64_t moof, bool wide, uint64_t traf, uint64_
 
 }  // namespace
 
-TEST_CASE("tfra reads variable-width traf, trun and sample numbers", "[container][decoders][tfra]") {
+TEST_CASE("tfra reads variable-width traf, trun and sample numbers", "[container][decoders][tfra][fast]") {
   // length_size fields 0, 1, 2 -> 1, 2 and 3 bytes.
   const Bytes entries = cat(
       {tfra_entry(900, 60187, false, 1, 3, 1, 1, 2, 3), tfra_entry(1800, 122019, false, 2, 0x0102, 0x010203, 1, 2, 3)});
@@ -137,7 +137,7 @@ TEST_CASE("tfra reads variable-width traf, trun and sample numbers", "[container
   CHECK_FALSE(has_code(t, "CNT-1015"));
 }
 
-TEST_CASE("tfra version 1 uses 64-bit times and offsets", "[container][decoders][tfra]") {
+TEST_CASE("tfra version 1 uses 64-bit times and offsets", "[container][decoders][tfra][fast]") {
   const Bytes e = tfra_entry(0x1'0000'0000ULL, 0x2'0000'0010ULL, true, 1, 1, 1, 1, 1, 1);
   const Bytes tfra = box("tfra", full(1, 0, cat({be(1, 4), be(0, 4), be(1, 4), e})));
   iso::WalkResult w = walk_bytes(cat({ftyp(), box("mfra", tfra)}));
@@ -146,7 +146,8 @@ TEST_CASE("tfra version 1 uses 64-bit times and offsets", "[container][decoders]
   CHECK(field(t, "entries/entry[0]/moof_offset").uvalue == 0x2'0000'0010ULL);
 }
 
-TEST_CASE("tfra with more entries than bytes keeps what is there and raises CNT-1014", "[container][decoders][tfra]") {
+TEST_CASE("tfra with more entries than bytes keeps what is there and raises CNT-1014",
+          "[container][decoders][tfra][fast]") {
   const Bytes e = tfra_entry(5, 6, false, 1, 1, 1, 1, 1, 1);
   const Bytes tfra = box("tfra", full(0, 0, cat({be(1, 4), be(0, 4), be(0xFFFFFFFFU, 4), e})));
   iso::WalkResult w = walk_bytes(cat({ftyp(), box("mfra", tfra)}));
@@ -156,7 +157,7 @@ TEST_CASE("tfra with more entries than bytes keeps what is there and raises CNT-
   CHECK(field(t, "entries/entry[0]/time").uvalue == 5);
 }
 
-TEST_CASE("an mfra at the end of the file: mfro.size equals the mfra size", "[container][decoders][mfra]") {
+TEST_CASE("an mfra at the end of the file: mfro.size equals the mfra size", "[container][decoders][mfra][fast]") {
   // Acceptance test 3.
   const Bytes tfra = box("tfra", full(0, 0, cat({be(1, 4), be(0, 4), be(0, 4)})));
   const uint64_t mfra_size = 8 + tfra.size() + 16;
@@ -172,7 +173,7 @@ TEST_CASE("an mfra at the end of the file: mfro.size equals the mfra size", "[co
   CHECK_FALSE(has_code(m, "CNT-1003"));
 }
 
-TEST_CASE("sidx derives absolute byte and time ranges that match the moofs", "[container][decoders][sidx]") {
+TEST_CASE("sidx derives absolute byte and time ranges that match the moofs", "[container][decoders][sidx][fast]") {
   // Acceptance test 1 on a synthetic segment: sidx, then two fragments, each moof + mdat.
   const Bytes moof1 = box("moof", box("mfhd", full(0, 0, be(1, 4))));
   const Bytes mdat1 = box("mdat", Bytes(40, 0xAA));
@@ -215,7 +216,7 @@ TEST_CASE("sidx derives absolute byte and time ranges that match the moofs", "[c
   CHECK_FALSE(has_code(sidx, "CNT-1014"));
 }
 
-TEST_CASE("sidx version 1 adds first_offset and marks hierarchical references", "[container][decoders][sidx]") {
+TEST_CASE("sidx version 1 adds first_offset and marks hierarchical references", "[container][decoders][sidx][fast]") {
   const auto ref = [](uint64_t type, uint64_t size, uint32_t duration) {
     return cat({be((type << 31U) | size, 4), be(duration, 4), be(0, 4)});
   };
@@ -234,7 +235,7 @@ TEST_CASE("sidx version 1 adds first_offset and marks hierarchical references", 
   CHECK(field(s, "summary").svalue.find("1 media, 1 sidx") != std::string::npos);
 }
 
-TEST_CASE("sidx with a huge reference_count and no data raises CNT-1014", "[container][decoders][sidx]") {
+TEST_CASE("sidx with a huge reference_count and no data raises CNT-1014", "[container][decoders][sidx][fast]") {
   const Bytes body = cat({be(1, 4), be(1000, 4), be(0, 4), be(0, 4), be(0, 2), be(0xFFFF, 2)});
   iso::WalkResult w = walk_bytes(cat({ftyp(), box("sidx", full(0, 0, body))}));
   const BoxNodeT& s = top(w, "sidx");
@@ -242,7 +243,7 @@ TEST_CASE("sidx with a huge reference_count and no data raises CNT-1014", "[cont
   CHECK(field(s, "references").uvalue == 0);
 }
 
-TEST_CASE("sidx offsets that overflow 64 bits are left out", "[container][decoders][sidx]") {
+TEST_CASE("sidx offsets that overflow 64 bits are left out", "[container][decoders][sidx][fast]") {
   const Bytes ref = cat({be(100, 4), be(10, 4), be(0, 4)});
   const Bytes body = cat({be(1, 4), be(1000, 4), be(0, 8), be(0xFFFFFFFFFFFFFFFFULL, 8), be(0, 2), be(1, 2), ref});
   iso::WalkResult w = walk_bytes(cat({ftyp(), box("sidx", full(1, 0, body))}));
@@ -252,7 +253,7 @@ TEST_CASE("sidx offsets that overflow 64 bits are left out", "[container][decode
   CHECK(child(r.children, "start_time") != nullptr);
 }
 
-TEST_CASE("ssix lists the byte ranges per level", "[container][decoders][ssix]") {
+TEST_CASE("ssix lists the byte ranges per level", "[container][decoders][ssix][fast]") {
   const auto range = [](uint8_t level, uint32_t size) { return cat({be(level, 1), be(size, 3)}); };
   const Bytes body = cat({be(2, 4), be(2, 4), range(0, 100), range(1, 40), be(1, 4), range(0, 60)});
   iso::WalkResult w = walk_bytes(cat({ftyp(), box("ssix", full(0, 0, body))}));
@@ -268,14 +269,14 @@ TEST_CASE("ssix lists the byte ranges per level", "[container][decoders][ssix]")
   CHECK_FALSE(has_code(s, "CNT-1015"));
 }
 
-TEST_CASE("ssix counts larger than the box are clamped", "[container][decoders][ssix]") {
+TEST_CASE("ssix counts larger than the box are clamped", "[container][decoders][ssix][fast]") {
   const Bytes body = cat({be(0xFFFFFFFFU, 4), be(0xFFFFFFFFU, 4), be(0, 1), be(10, 3)});
   iso::WalkResult w = walk_bytes(cat({ftyp(), box("ssix", full(0, 0, body))}));
   const BoxNodeT& s = top(w, "ssix");
   CHECK(has_code(s, "CNT-1014"));
 }
 
-TEST_CASE("prft converts the NTP timestamp to ISO 8601 and names the flags", "[container][decoders][prft]") {
+TEST_CASE("prft converts the NTP timestamp to ISO 8601 and names the flags", "[container][decoders][prft][fast]") {
   // 2021-01-01T00:00:00.5Z is Unix 1609459200; NTP seconds add 2208988800.
   const uint64_t ntp = ((1609459200ULL + 2208988800ULL) << 32U) | 0x80000000ULL;
   const Bytes body = cat({be(1, 4), be(ntp, 8), be(90000, 4)});
@@ -289,7 +290,7 @@ TEST_CASE("prft converts the NTP timestamp to ISO 8601 and names the flags", "[c
   CHECK_FALSE(has_code(p, "CNT-1015"));
 }
 
-TEST_CASE("prft version 1 has a 64-bit media_time and a 1970 timestamp", "[container][decoders][prft]") {
+TEST_CASE("prft version 1 has a 64-bit media_time and a 1970 timestamp", "[container][decoders][prft][fast]") {
   const uint64_t ntp = 2208988800ULL << 32U;
   const Bytes body = cat({be(2, 4), be(ntp, 8), be(0x1'0000'0000ULL, 8)});
   iso::WalkResult w = walk_bytes(cat({ftyp(), box("prft", full(1, 0, body))}));
@@ -317,7 +318,7 @@ Bytes id3_tag(unsigned major, const std::vector<std::pair<std::string, Bytes>>& 
 
 }  // namespace
 
-TEST_CASE("emsg version 1 with the ID3 scheme lists the frame ids", "[container][decoders][emsg]") {
+TEST_CASE("emsg version 1 with the ID3 scheme lists the frame ids", "[container][decoders][emsg][fast]") {
   // Acceptance test 2.
   const Bytes tag =
       id3_tag(4, {{"TXXX", cat({be(3, 1), cstr("key"), cstr("value")})}, {"PRIV", cat({cstr("owner"), be(1, 1)})}}, 6);
@@ -338,7 +339,7 @@ TEST_CASE("emsg version 1 with the ID3 scheme lists the frame ids", "[container]
   CHECK(field(e, "message_preview").svalue == "ID3v2.4.0 frames: TXXX, PRIV");
 }
 
-TEST_CASE("emsg version 0 with ID3v2.3 frames", "[container][decoders][emsg]") {
+TEST_CASE("emsg version 0 with ID3v2.3 frames", "[container][decoders][emsg][fast]") {
   const Bytes tag = id3_tag(3, {{"TIT2", Bytes(5, 'x')}, {"APIC", Bytes(300, 0)}});
   const Bytes payload = cat({be(0, 4), cstr("https://developer.apple.com/streaming/emsg-id3"), cstr(""), be(1000, 4),
                              be(500, 4), be(2000, 4), be(9, 4), tag});
@@ -349,7 +350,7 @@ TEST_CASE("emsg version 0 with ID3v2.3 frames", "[container][decoders][emsg]") {
   CHECK(field(e, "message_preview").svalue == "ID3v2.3.0 frames: TIT2, APIC");
 }
 
-TEST_CASE("emsg SCTE 35 shows the splice_command_type", "[container][decoders][emsg]") {
+TEST_CASE("emsg SCTE 35 shows the splice_command_type", "[container][decoders][emsg][fast]") {
   // table_id 0xFC, section_length, protocol_version, encryption, pts_adjustment (5 bytes), cw_index, tier +
   // splice_command_length (3 bytes), splice_command_type 5 (splice_insert).
   const Bytes section =
@@ -361,7 +362,7 @@ TEST_CASE("emsg SCTE 35 shows the splice_command_type", "[container][decoders][e
   CHECK(field(e, "message_preview").svalue == "splice_command_type=5 (splice_insert)");
 }
 
-TEST_CASE("emsg DASH event 1, unknown schemes and unknown versions", "[container][decoders][emsg]") {
+TEST_CASE("emsg DASH event 1, unknown schemes and unknown versions", "[container][decoders][emsg][fast]") {
   const Bytes dash = cat(
       {be(0, 4), cstr("urn:mpeg:dash:event:2012"), cstr("1"), be(1, 4), be(0, 4), be(0, 4), be(1, 4), text("<MPD/>")});
   iso::WalkResult w = walk_bytes(cat({ftyp(), box("emsg", dash)}));
@@ -380,7 +381,7 @@ TEST_CASE("emsg DASH event 1, unknown schemes and unknown versions", "[container
   CHECK(child(v2.fields, "scheme_id_uri") == nullptr);
 }
 
-TEST_CASE("emsg with a truncated payload reports CNT-1002 and never overreads", "[container][decoders][emsg]") {
+TEST_CASE("emsg with a truncated payload reports CNT-1002 and never overreads", "[container][decoders][emsg][fast]") {
   const Bytes cut = cat({be(0, 4), text("urn:no-terminator")});
   iso::WalkResult w = walk_bytes(cat({ftyp(), box("emsg", cut)}));
   CHECK(has_code(top(w, "emsg"), "CNT-1002"));
@@ -389,7 +390,7 @@ TEST_CASE("emsg with a truncated payload reports CNT-1002 and never overreads", 
   CHECK(has_code(top(w1, "emsg"), "CNT-1002"));
 }
 
-TEST_CASE("emsg ID3 preview survives a bad tag", "[container][decoders][emsg]") {
+TEST_CASE("emsg ID3 preview survives a bad tag", "[container][decoders][emsg][fast]") {
   // Frame size past the end of the tag, a v2.5 tag, and a payload that is no ID3 tag at all.
   Bytes tag = id3_tag(4, {{"TXXX", Bytes(4, 0)}});
   tag[tag.size() - 5] = 0x7F;  // the frame size now points past the tag
@@ -505,7 +506,7 @@ size_t compare_with_golden(std::string_view id) {
 }  // namespace
 
 TEST_CASE("tfra and mfro match the MP4Box golden of mpegff_fragment_random_access_2",
-          "[container][decoders][tfra][golden][needs-corpus]") {
+          "[container][decoders][tfra][golden][needs-corpus][fast]") {
   // Outside CHECK: a missing corpus file SKIPs the test case, and a SKIP inside a CHECK expression is a failure.
   const size_t compared = compare_with_golden("mpegff_fragment_random_access_2");
   CHECK(compared >= 2);
