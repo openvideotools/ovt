@@ -4,7 +4,8 @@
 // H.264 slice_header() (§7.3.3), ref_pic_list_modification() / ref_pic_list_mvc_modification() (§7.3.3.1,
 // H.7.3.3.1.1), pred_weight_table() (§7.3.3.2) and dec_ref_pic_marking() (§7.3.3.3) with their derived variables:
 // chapter 7 §7.3.4 rows 24–27 and §7.3.7, WI-1.109; slice_header_in_scalable_extension() (G.7.3.3.4, row 22),
-// WI-4.111. C++ helper header (D22): semi-public, no ABI promise.
+// WI-4.111; slice_header_in_3davc_extension() (J.7.3.3.4), WI-4.111b. C++ helper header (D22): semi-public, no ABI
+// promise.
 
 #ifndef OVT_CXX_SYNTAX_H264_SLICE_HEADER_HPP
 #define OVT_CXX_SYNTAX_H264_SLICE_HEADER_HPP
@@ -161,6 +162,22 @@ struct SvcSliceHeaderExtension {  // NOLINT(clang-analyzer-optin.performance.Pad
   uint32_t DQId = 0;  // (dependency_id << 4) + quality_id (G.7.4.1.1)
 };
 
+/// The 3D-AVC elements of slice_header_in_3davc_extension() (J.7.3.3.4 of H.264 (08/2021)), WI-4.111b. With
+/// slice_header_prediction_flag set in the subset SPS a pre_*_src value 1..3 means that the elements of Table J-1 are
+/// taken from another slice (Table J-2); the parser cannot see that slice, so they keep the SliceHeader defaults.
+struct Avc3dSliceHeaderExtension {
+  bool predicted = false;  // the pre_slice_header_src branch was read
+  uint32_t pre_slice_header_src = 0;
+  uint32_t pre_ref_lists_src = 0;
+  uint32_t pre_pred_weight_table_src = 0;
+  uint32_t pre_dec_ref_pic_marking_src = 0;
+  bool depth_weighted_pred_flag = false;
+  bool dmvp_flag = false;
+  bool slice_vsp_flag = false;
+  uint32_t dps_id = 0;
+  bool DepthFlag = false;  // derived (7-2): depth_flag of the NAL unit header
+};
+
 /// PictureStructure of the slice (chapter 6 FrameInfo.structure).
 enum class PictureStructure : uint8_t { Frame = 0, TopField = 1, BottomField = 2, Mbaff = 3 };
 
@@ -218,6 +235,10 @@ struct SliceHeader {  // NOLINT(clang-analyzer-optin.performance.Padding)
   /// defaults of this struct (the inference from the quality_id 0 slice, G.7.4.3.4, is not applied).
   bool svc = false;
   SvcSliceHeaderExtension svc_ext;
+  /// slice_header_in_3davc_extension() (nal_unit_type 21 with avc_3d_extension_flag 1). In its predicted branch the
+  /// fields above that it does not read keep their defaults (MbaffFrameFlag … PictureStructure are not derived).
+  bool avc_3d = false;
+  Avc3dSliceHeaderExtension avc_3d_ext;
   uint64_t header_bits = 0;  // bit offset of slice_data() in the RBSP (the NAL header included)
   BitSpan span{0, 0};
   const SyntaxNodeBuffer* tree = nullptr;
@@ -242,7 +263,8 @@ DecRefPicMarking parse_dec_ref_pic_marking(BitReader& br, SyntaxBuilder& b, bool
 /// header (H.7.3.3.4: the same syntax with the subset SPS as the active SPS). The reader stands after the NAL
 /// header; the RBSP remainder is recorded as the opaque `slice_data` node by the caller (parse_slice_layer()).
 /// Throws ParseError SYN-H264-0010 when the PPS or its (subset) SPS is missing, SYN-H264-0002 on a range violation
-/// and for an SVC / 3D-AVC enhancement-layer slice (#529; those take parse_slice_header_in_scalable_extension()).
+/// and for an SVC or 3D-AVC slice (#529; those take parse_slice_header_in_scalable_extension() and
+/// parse_slice_header_in_3davc_extension()).
 SliceHeader parse_slice_header(BitReader& br, SyntaxBuilder& b, const NalHeader& nal, const ParameterSets& sets);
 
 /// Row 22: slice_header_in_scalable_extension() (G.7.3.3.4) of an SVC NAL 20 unit, with Sps::subset of the active
@@ -251,11 +273,17 @@ SliceHeader parse_slice_header(BitReader& br, SyntaxBuilder& b, const NalHeader&
 SliceHeader parse_slice_header_in_scalable_extension(BitReader& br, SyntaxBuilder& b, const NalHeader& nal,
                                                      const ParameterSets& sets);
 
+/// slice_header_in_3davc_extension() (J.7.3.3.4) of a NAL 21 unit with avc_3d_extension_flag 1, with Sps::subset of
+/// the active subset SPS (profile_idc 139 gives slice_header_prediction_flag, seq_view_synthesis_flag and
+/// 3dv_acquisition_idc; any other subset SPS reads as if they were 0). Throws ParseError SYN-H264-0010 when the PPS or
+/// subset SPS is missing, SYN-H264-0002 on a range violation or a unit without the 3D-AVC extension header (WI-4.111b).
+SliceHeader parse_slice_header_in_3davc_extension(BitReader& br, SyntaxBuilder& b, const NalHeader& nal,
+                                                  const ParameterSets& sets);
+
 /// slice_layer_without_partitioning_rbsp() (§7.3.2.8) and slice_layer_extension_rbsp() (§7.3.2.13): node
 /// `slice_layer_without_partitioning_rbsp` / `slice_layer_extension_rbsp` holding `slice_header` and the opaque
-/// `slice_data`. A NAL 20 unit with svc_extension_flag = 1 holds slice_header_in_scalable_extension() (WI-4.111). A
-/// NAL 21 unit with avc_3d_extension_flag = 1 is kept as the opaque `slice_layer_extension_bytes` with Info
-/// SYN-H264-0070 and returns std::nullopt: its slice_header_in_3davc_extension() is WI-4.111 part b's (§7.9 table).
+/// `slice_data`. A NAL 20 unit with svc_extension_flag = 1 holds slice_header_in_scalable_extension() (WI-4.111), a
+/// NAL 21 unit with avc_3d_extension_flag = 1 slice_header_in_3davc_extension() (WI-4.111b).
 std::optional<SliceHeader> parse_slice_layer(BitReader& br, SyntaxBuilder& b, const NalHeader& nal,
                                              const ParameterSets& sets);
 
