@@ -34,14 +34,14 @@ extern "C" {
 OVT_API void ovt_version(int* out_major, int* out_minor, int* out_patch);
 
 /**
- * The product version of the loaded library as "<major>.<minor>.<patch>[<suffix>]", without the git
+ * The product version of the loaded library as `<major>.<minor>.<patch>[<suffix>]`, without the git
  * sha (e.g. "0.1.0"). Never fails. Static string owned by the library; MUST NOT be freed.
  */
 OVT_API const char* ovt_version_string(void);
 
 /**
  * Build information as a JSON object:
- * {"commit":"<sha>","profile":"<debug|release|...>","platform":"<os>-<arch>","features":[...]}.
+ * `{"commit":"<sha>","profile":"<debug|release|...>","platform":"<os>-<arch>","features":[...]}`.
  * Never fails. Static string owned by the library; MUST NOT be freed.
  */
 OVT_API const char* ovt_build_info_json(void);

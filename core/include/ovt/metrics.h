@@ -57,9 +57,11 @@ OVT_API ovt_status ovt_metrics_list_descriptors(ovt_Buffer* out_descriptors_json
 
 /**
  * Creates a job from a MetricsJobSpec JSON object (§12.3.13):
- * `{"reference": "<path>", "distorted": ["<path>"], "metrics": [{"id": "psnr", "options": {...}}, "ssim"],
- *   "normalize": {NormalizationConfig, §9.2.4}, "align": "auto" | <int> | "none", "maps": false,
- *   "subsample": 1, "max_frames": 0, "frames": "0-299", "threads": 0}`.
+ * @code
+ * {"reference": "<path>", "distorted": ["<path>"], "metrics": [{"id": "psnr", "options": {...}}, "ssim"],
+ *  "normalize": {NormalizationConfig, §9.2.4}, "align": "auto" | <int> | "none", "maps": false,
+ *  "subsample": 1, "max_frames": 0, "frames": "0-299", "threads": 0}
+ * @endcode
  * Parsed strictly: an unknown key, a wrong type or an invalid NormalizationConfig is OVT_E_INVALID_ARG, and the
  * message naming the offending path is logged (ovt/log.h, module "metrics"). @p on_event (nullable) and
  * @p user are not owned by the
