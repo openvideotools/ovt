@@ -81,6 +81,9 @@ set_target_properties(
              VERSION "${OVT_API_VERSION_MAJOR}.${OVT_API_VERSION_MINOR}.${OVT_API_VERSION_PATCH}"
              SOVERSION "${OVT_API_VERSION_MAJOR}")
 ovt_set_license(ovt_core "${OVT_CORE_LICENSE}")
+# The C API is the whole export set (chapter 12 §12.3.2, WI-1.511): core/ovt_core.map on ELF, core/ovt_core.exports
+# on Mach-O, both kept equal to the headers by tools/check_c_api.py (the CTest c_api_export_list).
+ovt_core_apply_export_list(ovt_core)
 
 # Dependencies from the vcpkg manifest (WI-0.002, chapter 13 §13.3.2). The triplets build them as static
 # libraries that ovt_core absorbs, so they stay PRIVATE: a downstream find_package(ovt) never sees them
