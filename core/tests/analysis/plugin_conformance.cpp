@@ -231,6 +231,7 @@ std::vector<std::string> check_frame_analysis(const Bytes& buf, const ovt::fb::S
   std::vector<std::string> problems;
   const auto violations = ovt::model::validate_frame_analysis(
       std::span<const uint8_t>(buf), std::span<const uint8_t, 32>(index.source_hash()->data(), 32));
+  problems.reserve(violations.size());
   for (const auto& v : violations) {
     problems.push_back(v.rule + " " + v.path + ": " + v.message);
   }
@@ -242,7 +243,7 @@ std::vector<std::string> check_frame_analysis(const Bytes& buf, const ovt::fb::S
   if (fa->blocks() != nullptr) {
     for (const auto* b : *fa->blocks()) {
       const std::string_view name = b->ext_type() != nullptr ? b->ext_type()->string_view() : std::string_view();
-      if (allowed.count(name) == 0) {
+      if (!allowed.contains(name)) {
         problems.push_back("Block " + std::to_string(b->id()) + " has ext_type \"" + std::string(name) + "\"");
       }
     }
@@ -345,7 +346,7 @@ TEST_CASE("conformance: decode_index and FrameInfo agree with the index; every F
     Session s;
     REQUIRE(s.open(spec, read_file(spec.path, spec.skip), nullptr) == OVT_OK);
     const auto& index = s.index();
-    REQUIRE(index.frames()->size() > 0);
+    REQUIRE_FALSE(index.frames()->empty());
     const auto frame_count = static_cast<int>(index.frames()->size());
     for (int t = 0; t < frame_count; ++t) {
       CAPTURE(t);
@@ -381,63 +382,89 @@ TEST_CASE("conformance: decode_index and FrameInfo agree with the index; every F
   }
 }
 
+namespace {
+
+bool is_data_error(ovt_status st) {
+  return st == OVT_OK || st == OVT_E_CORRUPT || st == OVT_E_UNSUPPORTED;
+}
+
+// The first frames and the last: every GOP-local decode path of the host over damaged data. Returns the number of
+// frames analysed.
+std::size_t analyse_variant_frames(Session& s, ovt_Job* job, Watchdog& dog) {
+  std::size_t analysed = 0;
+  const auto& index = s.index();
+  const int n = static_cast<int>(index.frames()->size());
+  for (const int t : {0, std::min(1, n - 1), n / 2, n - 1}) {
+    if (t < 0 || t >= n) {
+      continue;
+    }
+    CAPTURE(t);
+    ovt_Buffer buf{nullptr, 0};
+    const ovt_status st = ovt_analysis_frame(s.analysis, t, 0x3U, job, &buf);
+    REQUIRE_FALSE(dog.timed_out());
+    INFO("frame status " << ovt_status_string(st));
+    CHECK(is_data_error(st));
+    if (st != OVT_OK) {
+      CHECK(buf.data == nullptr);
+      continue;
+    }
+    ++analysed;
+    const auto problems = check_frame_analysis(take(buf), index);
+    INFO(describe(problems));
+    CHECK(problems.empty());
+  }
+  return analysed;
+}
+
+// One damaged stream through the whole host chain under the per-stream limit; returns the frames analysed.
+std::size_t analyse_variant(const StreamSpec& spec, const fs::path& file) {
+  ovt_Job* job = nullptr;
+  REQUIRE(ovt_job_create(&job) == OVT_OK);
+  std::size_t analysed = 0;
+  {
+    Watchdog dog(job, time_limit());
+    Session s;
+    StreamSpec one = spec;
+    one.path = file;
+    const ovt_status opened = s.open(one, read_file(file, 0), job);
+    INFO("open status " << ovt_status_string(opened));
+    REQUIRE_FALSE(dog.timed_out());
+    // A damaged stream may fail anywhere along the chain, but only as a data error. OVT_OK from the index build is
+    // the documented answer for damage (findings are Diagnostics); the others come from the container sniffer.
+    CHECK(is_data_error(opened));
+    if (opened == OVT_OK) {
+      analysed = analyse_variant_frames(s, job, dog);
+    }
+  }
+  ovt_job_free(job);
+  return analysed;
+}
+
+std::vector<fs::path> sorted_files(const fs::path& dir) {
+  std::vector<fs::path> files;
+  for (const auto& e : fs::directory_iterator(dir)) {
+    if (e.is_regular_file()) {
+      files.push_back(e.path());
+    }
+  }
+  std::sort(files.begin(), files.end());  // directory order is unspecified; the run must be reproducible
+  return files;
+}
+
+}  // namespace
+
 TEST_CASE("conformance: damaged streams never crash and fail only as OVT_E_CORRUPT",
           "[conformance][analysis][corrupt]") {
   REQUIRE(g_plugin_path_set);
   std::size_t variants = 0;
   std::size_t analysed = 0;
   for (const auto& spec : specs_of("OVT_CONFORMANCE_CORRUPT_DIRS")) {
-    std::vector<fs::path> files;
-    for (const auto& e : fs::directory_iterator(spec.path)) {
-      if (e.is_regular_file()) {
-        files.push_back(e.path());
-      }
-    }
-    std::sort(files.begin(), files.end());  // directory order is unspecified; the run must be reproducible
+    const auto files = sorted_files(spec.path);
     REQUIRE_FALSE(files.empty());
     for (const auto& file : files) {
       CAPTURE(file.string());
       ++variants;
-      ovt_Job* job = nullptr;
-      REQUIRE(ovt_job_create(&job) == OVT_OK);
-      {
-        Watchdog dog(job, time_limit());
-        Session s;
-        StreamSpec one = spec;
-        one.path = file;
-        const ovt_status opened = s.open(one, read_file(file, 0), job);
-        INFO("open status " << ovt_status_string(opened));
-        REQUIRE_FALSE(dog.timed_out());
-        // A damaged stream may fail anywhere along the chain, but only as a data error. OVT_OK from the index build
-        // is the documented answer for damage (findings are Diagnostics); the others are the container sniffer.
-        CHECK((opened == OVT_OK || opened == OVT_E_CORRUPT || opened == OVT_E_UNSUPPORTED));
-        if (opened == OVT_OK) {
-          const auto& index = s.index();
-          const int n = static_cast<int>(index.frames()->size());
-          // The first frames and the last: every GOP-local decode path of the host over damaged data.
-          for (const int t : {0, std::min(1, n - 1), n / 2, n - 1}) {
-            if (t < 0 || t >= n) {
-              continue;
-            }
-            CAPTURE(t);
-            ovt_Buffer buf{nullptr, 0};
-            const ovt_status st = ovt_analysis_frame(s.analysis, t, 0x3U, job, &buf);
-            REQUIRE_FALSE(dog.timed_out());
-            INFO("frame status " << ovt_status_string(st));
-            CHECK((st == OVT_OK || st == OVT_E_CORRUPT || st == OVT_E_UNSUPPORTED));
-            if (st == OVT_OK) {
-              ++analysed;
-              const Bytes bytes = take(buf);
-              const auto problems = check_frame_analysis(bytes, index);
-              INFO(describe(problems));
-              CHECK(problems.empty());
-            } else {
-              CHECK(buf.data == nullptr);
-            }
-          }
-        }
-      }
-      ovt_job_free(job);
+      analysed += analyse_variant(spec, file);
     }
   }
   REQUIRE(variants > 0);
