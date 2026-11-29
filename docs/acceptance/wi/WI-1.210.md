@@ -42,8 +42,8 @@ Result: PASS.
 
 1. `tools/fetch_corpora.py --cache-dir <dir> --ids mpegff_alst_hvc1,mpegff_subs_slice_hvc1`: both `ok`, sha256 equal to the
    manifest (`7e41104a...2e8c` and `c9ecfa42...c819`).
-2. Pinned `MP4Box -diso` (GPAC 2.4-rev0-g5d70253-HEAD, oracle image): `sgpd rap ` has 1 entry, `num_leading_samples_known="no"`
-   (raw entry byte 0x00). `sbgp rap ` runs: alst_hvc1 `25/0,1/1,31/0,1/1,31/0,1/1,31/0,1/1,31/0,1/1,31/0,1/1,14/0`
+2. Pinned `MP4Box -diso` (GPAC 2.4-rev0-g5d70253-HEAD, oracle image): `sgpd` of grouping type `rap` has 1 entry, `num_leading_samples_known="no"`
+   (raw entry byte 0x00). `sbgp` of grouping type `rap` runs: alst_hvc1 `25/0,1/1,31/0,1/1,31/0,1/1,31/0,1/1,31/0,1/1,31/0,1/1,14/0`
    (200 samples); subs_slice_hvc1 `25/0,1/1,38/0` (64 samples). Both equal the test's values.
 3. `OVT_CORPORA_DIR=<dir> OVT_REQUIRE_CORPORA=1 ctest --preset macos-arm64-debug -R "mpegff_(alst|subs_slice)_hvc1"`:
    2 of 2 passed.
