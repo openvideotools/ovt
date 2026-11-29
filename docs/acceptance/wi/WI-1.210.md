@@ -31,7 +31,7 @@ appear in the file.
 
 ## AT2
 
-`rap`  half, a real HEVC file against MP4Box: `mpegff_alst_hvc1` and `mpegff_subs_slice_hvc1` (MPEG FileFormatConformance
+`rap` group half, a real HEVC file against MP4Box: `mpegff_alst_hvc1` and `mpegff_subs_slice_hvc1` (MPEG FileFormatConformance
 rev 767a5bc). Expected values are those of the `*_gpac.json` MP4Box `-diso` dumps in that repository: one `sgpd` v1
 entry with `num_leading_samples_known = no`, and the `sbgp` runs. Tests: `mpegff_alst_hvc1: sgpd and sbgp of 'rap '
 equal the MP4Box values` and the `mpegff_subs_slice_hvc1` twin. Both pass locally on the corpus files (sha256 equals the

@@ -581,13 +581,13 @@ void check_rap_file(std::string_view id, const Runs& runs) {
 // WI-1.210 AT2 (rap half): HEVC files with a `rap ` sample group, against MP4Box -diso. (`roll` has no public HEVC
 // file; its test above is synthetic, SPEC-ASSUMPTION(#878).)
 TEST_CASE("mpegff_alst_hvc1: sgpd and sbgp of 'rap ' equal the MP4Box values",
-          "[container][decoders][sgpd][needs-corpus]") {
+          "[container][decoders][sgpd][needs-corpus][slow]") {
   check_rap_file(
       "mpegff_alst_hvc1",
       {{25, 0}, {1, 1}, {31, 0}, {1, 1}, {31, 0}, {1, 1}, {31, 0}, {1, 1}, {31, 0}, {1, 1}, {31, 0}, {1, 1}, {14, 0}});
 }
 
 TEST_CASE("mpegff_subs_slice_hvc1: sgpd and sbgp of 'rap ' equal the MP4Box values",
-          "[container][decoders][sgpd][needs-corpus]") {
+          "[container][decoders][sgpd][needs-corpus][slow]") {
   check_rap_file("mpegff_subs_slice_hvc1", {{25, 0}, {1, 1}, {38, 0}});
 }
