@@ -569,7 +569,7 @@ void check_rap_file(std::string_view id, const Runs& runs) {
   const FieldT& e0 = entry(*rap.sgpd[0], "entries", "entry", 0);
   CHECK(need(e0.children, "num_leading_samples_known").uvalue == 0);
   CHECK(need(e0.children, "num_leading_samples").uvalue == 0);
-  for (size_t i = 0; i < runs.size(); ++i) {
+  for (uint32_t i = 0; i < runs.size(); ++i) {
     const FieldT& run = entry(*rap.sbgp[0], "entries", "entry", i);
     CHECK(need(run.children, "sample_count").uvalue == runs[i].first);
     CHECK(need(run.children, "group_description_index").uvalue == runs[i].second);
