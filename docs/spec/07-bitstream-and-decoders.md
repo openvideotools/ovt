@@ -1093,16 +1093,17 @@ struct CacheKey {
   std::array<uint8_t, 32> source_hash;   // chapter 6 §6.2.8
   std::string plugin_id, plugin_version;  // from the plugin caps
   uint32_t    decode_index;
+  ovt::fb::Codec codec;                   // the stream's codec (StreamIndex.codec), passed to Cache::open_entry() for chapter 6 §6.7.3 I4; not part of the lookup identity (#899)
 };
 struct CacheHit {
   std::vector<uint8_t> frame_analysis;    // verified FrameAnalysis buffer, not size-prefixed
-  uint32_t             stage_mask;        // PlaneStage bits whose planes are also on disk for this frame
+  uint32_t             stage_mask;        // PlaneStage bits whose planes are also on disk for this frame: the stages whose every PlaneRef of the stored FrameAnalysis has a plane file (0 for intermediate frames and frames stored without planes); the mask a frame was stored with is not persisted, so a frame whose stage the plugin could not deliver (ANA-0001) re-decodes once per process (#899)
 };
 class FrameCache {
 public:
   explicit FrameCache(ovt::cache::Cache* cache);   // nullptr = caching disabled (--no-cache): lookups miss, stores are no-ops
   std::optional<CacheHit> lookup(const CacheKey&) const;   // applies chapter 6 §6.7.3 I5; any failure is a miss
-  std::optional<ovt::model::PlaneView> lookup_plane(const CacheKey&, uint8_t stage, uint8_t plane) const;   // I6
+  std::optional<ovt::model::PlaneView> lookup_plane(const CacheKey&, uint8_t stage, uint8_t plane) const;   // I6; non-owning view into the FrameCache's in-memory plane LRU (§0.7.3), valid until the next lookup_plane()/store() on this FrameCache: the Session copies it into the stream's PictureStore at once (#899)
   void store(const CacheKey&, std::span<const uint8_t> frame_analysis, uint32_t stage_mask,
              std::span<const ovt::model::PlaneView> planes = {});   // atomic per file; I/O errors are logged (warn), never thrown
 };
@@ -1111,9 +1112,9 @@ public:
 
 | When | Action |
 |---|---|
-| Before decoding (A1) | `lookup({source_hash, plugin_id, plugin_version, T})` → `CacheHit` (FlatBuffer + stage mask); on a hit whose `stage_mask` covers the requested stages the request is answered without decoding. Frames R..T−1 are **not** looked up (decoding must restart from R anyway). |
+| Before decoding (A1) | `lookup({source_hash, plugin_id, plugin_version, T, codec})` → `CacheHit` (FlatBuffer + stage mask); on a hit whose `stage_mask` covers the requested stages the request is answered without decoding. Frames R..T−1 are **not** looked up (decoding must restart from R anyway). |
 | After each intermediate frame (A4) | `store({…, idx}, fb, stage_mask = 0)` — zstd-compressed FlatBuffer (grids compress 5–20×, Appendix D.8). |
-| After the target (A6) | `store({…, T}, fb, stage_mask, planes)` with the plane views of the requested stages (written only when "cache planes" is on, chapter 6 §6.6.3). |
+| After the target (A6) | `store({…, T}, fb, stage_mask, planes)` with the plane views of the requested stages (written only when "cache planes" is on, chapter 6 §6.6.3; until the chapter 11 setting and a CLI flag exist, `ovt_analysis_open` uses the compile-time default of §6.6.3: on for desktop, off on Android, #899). |
 | Invalidation | key includes `plugin_version` (so a plugin upgrade re-analyses) and `schema_version`; `source_hash` changes when the file changes. |
 
 ---
@@ -1698,13 +1699,24 @@ All WIs use the §0.1.6 template. Oracle names refer to §7.7; corpus names to �
 
 ### WI-1.126 — `trace_headers` diff tool and golden-test infrastructure
 **Goal:** `tools/trace_diff.py` and the CMake/CTest glue for all `*_trace_golden` tests.
+**Split (§16.2.6, #908):** part a (this block, PR #909) delivers the tool, the tables and the `syntax_trace_golden_<id>` tests for the 59 Annex B `trace_headers` goldens (`jvt_*`, `jctvc_*`, Annex B `syn_*`); part b (WI-1.126b, below) registers the container-carried and AV1 streams once WI-1.572's container unit mapping and the `gen_av1.py` trace goldens exist. AT3 is owned by both parts and the WI is Done only when it holds for every `fast` stream as written.
 **Depends on:** WI-1.106, WI-1.504 (`ovt syntax --trace`), WI-0.555 (oracle normaliser framework).
-**Produces:** `tools/trace_diff.py`, `tools/trace_names.json`, `tools/trace_names_jm.json`, the `syntax_trace_golden_<id>` entries in `tests/golden/CMakeLists.txt` (registered with `ovt_add_golden_test` of WI-0.556; no `regen_golden.py`, no `ovt_add_trace_golden_test`, §16.3 and #842).
+**Produces:** `tools/trace_diff.py`, `tools/trace_names.json` (incl. the `byte_arrays` list, #908), `tools/trace_names_jm.json`, the `syntax_trace_golden_<id>` entries in `tests/golden/CMakeLists.txt` (registered with `ovt_add_golden_test` of WI-0.556; no `regen_golden.py`, no `ovt_add_trace_golden_test`, §16.3 and #842).
 **Interface:** §7.7.1, §7.7.3.
-**Steps:** 1. Normalisers for FFmpeg, JM, OVT formats. 2. Name mapping tables with a unit test that every mapped name exists in the spec cross-reference appendix. 3. Diff + report (first 20 mismatches with bit positions). 4. OVT-trace normaliser: `tools/trace_diff.py` parses the `ovt syntax --trace` text (§7.7.1 line format) into the `syntax-elements` family of WI-0.555. 5. CTest integration (moved from WI-1.504 step 6, #842): for every `fast` H.264/HEVC/AV1 corpus stream, one `syntax_trace_golden_<id>` test runs `ovt syntax <in> --trace`, normalises it with step 4 and compares it with the committed `tests/golden/<codec>/<id>.trace_headers.json(.gz)` under the §14.4.1 rules (exact on `name`, `bit_offset`, `bit_length`, `value` after `cbs_name_map.json` and `trace_headers_ignore.txt`; the first VCL unit of each frame and every non-VCL unit); no oracle binary is needed and the goldens are regenerated only in the oracle image (WI-0.554, WI-0.567).
-**Acceptance tests:** 1. Given identical traces, When diffed, Then exit code 0. 2. Given one bit-position mismatch, When diffed, Then exit code 1 and the report names the element and both positions. 3. Given the `fast` corpora, When `ctest -R syntax_trace_golden` runs, Then green: for every stream the `ovt syntax --trace` elements equal the `trace_headers` golden on (unit, `name`, `bit_offset`, `bit_length`, `value`) (#842; replaces the `regen_golden.py` test, which §16.3 removed).
+**Steps:** 1. Normalisers for FFmpeg, JM, OVT formats. 2. Name mapping tables with a unit test that every mapped name exists in chapter 7 or Appendix C (checked together, with the spec's `0..5` and `l0`/`l1` shorthands expanded; Appendix C alone lists element groups, #908). 3. Diff + report (first 20 mismatches with bit positions). 4. OVT-trace normaliser: `tools/trace_diff.py` parses the `ovt syntax --trace` text (§7.7.1 line format) into the `syntax-elements` family of WI-0.555. 5. CTest integration (moved from WI-1.504 step 6, #842): for every `fast` H.264/HEVC/AV1 corpus stream, one `syntax_trace_golden_<id>` test runs `ovt syntax <in> --trace`, normalises it with step 4 and compares it with the committed `tests/golden/<codec>/<id>.trace_headers.json(.gz)` under the chapter 14 §14.4.1 Tolerance rules (names as base names after `cbs_name_map.json` and `trace_headers_ignore.txt`, each element matched on (unit, `bit_offset`, `bit_length`, `value`); byte arrays as one element on (unit, base name, `bit_offset`, `bit_length = 8 × count`), their per-byte values being the §14.4.1 value-level test's, #908; the first VCL unit of each frame and every non-VCL unit); no oracle binary is needed and the goldens are regenerated only in the oracle image (WI-0.554, WI-0.567).
+**Acceptance tests:** 1. Given identical traces, When diffed, Then exit code 0. 2. Given one bit-position mismatch, When diffed, Then exit code 1 and the report names the element and both positions. 3. Given the `fast` corpora, When `ctest -R syntax_trace_golden` runs, Then green: for every stream the `ovt syntax --trace` elements equal the `trace_headers` golden on (unit, `name`, `bit_offset`, `bit_length`, `value`) (#842; replaces the `regen_golden.py` test, which §16.3 removed; held by parts a and b together, #908).
 **Size:** M.
 **Notes / pitfalls:** `trace_headers` prints with `-loglevel trace` only; capture stderr. **Overlap:** this WI delivers only `tools/trace_names*.json` and `tools/trace_diff.py` as a normaliser consumed by WI-0.555's `syntax-elements` family; the CTest glue is `ovt_add_golden_test` of WI-0.556 and goldens are regenerated in the oracle image (WI-0.554, WI-0.567) — no `regen_golden.py`. See chapter 16 §16.3.
+
+### WI-1.126b — `syntax_trace_golden` for container-carried and AV1 streams (follow-up to WI-1.126, §16.2.6)
+**Goal:** Register the `syntax_trace_golden_<id>` tests that part a could not: the 29 `trace_headers` goldens traced from the `h264_mp4toannexb`/`hevc_mp4toannexb` filter output of MP4, Matroska and generated streams, and the AV1 streams, so that WI-1.126 AT3 holds for every `fast` stream (#908).
+**Depends on:** WI-1.126 (part a), WI-1.572 (container unit mapping for the `trace_headers` family, #603), `gen_av1.py` AV1 trace goldens (WI-1.572 part c, #603 point 4).
+**Produces:** the remaining `syntax_trace_golden_<id>` entries in `tests/golden/CMakeLists.txt`; the container-input path of `tools/trace_diff.py` (unit sequence of the demuxed stream matched to the filter-output golden through WI-1.572's mapping); no new goldens of its own.
+**Interface:** §7.7.1, §7.7.3; chapter 14 §14.4.1 Tolerance; WI-1.572 container mapping.
+**Steps:** 1. Container streams: run `ovt syntax <container> --trace`, map units through WI-1.572's container mapping, compare under §14.4.1. 2. AV1 streams once their `trace_headers` goldens exist. 3. Register every remaining `fast` stream.
+**Acceptance tests:** 1. Given every `fast` container-carried H.264/HEVC stream with a `trace_headers` golden, When `ctest -R syntax_trace_golden` runs, Then green under the WI-1.126 AT3 rule. 2. Given the `fast` AV1 streams with trace goldens, When the same runs, Then green. 3. Given the full `fast` set, When `ctest -R syntax_trace_golden` runs, Then no `fast` stream with a golden is unregistered (a CMake check lists them).
+**Size:** S.
+**Notes / pitfalls:** do not regenerate the container goldens from `ovt`'s own output; they stay oracle-traced (WI-0.567). Part b, not a narrowing: WI-1.126 is Done only when both parts are (#908, Fable ruling 2026-11-29).
 
 ### WI-1.127 — GStreamer codecparsers cross-check harness (optional test dependency)
 **Goal:** §7.7.2 value-level comparison for all three codecs.
