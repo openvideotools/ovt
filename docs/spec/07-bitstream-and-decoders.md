@@ -1699,7 +1699,7 @@ All WIs use the §0.1.6 template. Oracle names refer to §7.7; corpus names to �
 
 ### WI-1.126 — `trace_headers` diff tool and golden-test infrastructure
 **Goal:** `tools/trace_diff.py` and the CMake/CTest glue for all `*_trace_golden` tests.
-**Split (§16.2.6, #908):** part a (this block, PR #909) delivers the tool, the tables and the `syntax_trace_golden_<id>` tests for the 59 Annex B `trace_headers` goldens (`jvt_*`, `jctvc_*`, Annex B `syn_*`); part b (WI-1.126b, below) registers the container-carried and AV1 streams once WI-1.572's container unit mapping and the `gen_av1.py` trace goldens exist. AT3 is owned by both parts and the WI is Done only when it holds for every `fast` stream as written.
+**Split (§16.2.6, #908):** part a (this block, PR #909) delivers the tool, the tables and the `syntax_trace_golden_<id>` tests for the 59 Annex B `trace_headers` goldens (`jvt_*`, `jctvc_*`, Annex B `syn_*`); part b (WI-1.126b, below) registers the 11 generated Annex B `syn_*` streams the manifest lists outside the Annex B set; part c (WI-1.126c) the 17 container-carried streams plus the two `gop60_1080p` pairs once `ovt syntax` maps container units; part d (WI-1.126d) the AV1 streams once the `gen_av1.py` trace goldens exist (#921). AT3 is owned by all parts and the WI is Done only when it holds for every `fast` stream as written.
 **Depends on:** WI-1.106, WI-1.504 (`ovt syntax --trace`), WI-0.555 (oracle normaliser framework).
 **Produces:** `tools/trace_diff.py`, `tools/trace_names.json` (incl. the `byte_arrays` list, #908), `tools/trace_names_jm.json`, the `syntax_trace_golden_<id>` entries in `tests/golden/CMakeLists.txt` (registered with `ovt_add_golden_test` of WI-0.556; no `regen_golden.py`, no `ovt_add_trace_golden_test`, §16.3 and #842).
 **Interface:** §7.7.1, §7.7.3.
@@ -1708,15 +1708,35 @@ All WIs use the §0.1.6 template. Oracle names refer to §7.7; corpus names to �
 **Size:** M.
 **Notes / pitfalls:** `trace_headers` prints with `-loglevel trace` only; capture stderr. **Overlap:** this WI delivers only `tools/trace_names*.json` and `tools/trace_diff.py` as a normaliser consumed by WI-0.555's `syntax-elements` family; the CTest glue is `ovt_add_golden_test` of WI-0.556 and goldens are regenerated in the oracle image (WI-0.554, WI-0.567) — no `regen_golden.py`. See chapter 16 §16.3.
 
-### WI-1.126b — `syntax_trace_golden` for container-carried and AV1 streams (follow-up to WI-1.126, §16.2.6)
-**Goal:** Register the `syntax_trace_golden_<id>` tests that part a could not: the 29 `trace_headers` goldens traced from the `h264_mp4toannexb`/`hevc_mp4toannexb` filter output of MP4, Matroska and generated streams, and the AV1 streams, so that WI-1.126 AT3 holds for every `fast` stream (#908).
-**Depends on:** WI-1.126 (part a), WI-1.572 (container unit mapping for the `trace_headers` family, #603), `gen_av1.py` AV1 trace goldens (WI-1.572 part c, #603 point 4).
-**Produces:** the remaining `syntax_trace_golden_<id>` entries in `tests/golden/CMakeLists.txt`; the container-input path of `tools/trace_diff.py` (unit sequence of the demuxed stream matched to the filter-output golden through WI-1.572's mapping); no new goldens of its own.
-**Interface:** §7.7.1, §7.7.3; chapter 14 §14.4.1 Tolerance; WI-1.572 container mapping.
-**Steps:** 1. Container streams: run `ovt syntax <container> --trace`, map units through WI-1.572's container mapping, compare under §14.4.1. 2. AV1 streams once their `trace_headers` goldens exist. 3. Register every remaining `fast` stream.
-**Acceptance tests:** 1. Given every `fast` container-carried H.264/HEVC stream with a `trace_headers` golden, When `ctest -R syntax_trace_golden` runs, Then green under the WI-1.126 AT3 rule. 2. Given the `fast` AV1 streams with trace goldens, When the same runs, Then green. 3. Given the full `fast` set, When `ctest -R syntax_trace_golden` runs, Then no `fast` stream with a golden is unregistered (a CMake check lists them).
+### WI-1.126b — `syntax_trace_golden` for the generated Annex B `syn_*` streams (follow-up to WI-1.126, §16.2.6)
+**Goal:** Register the `syntax_trace_golden_<id>` tests for the 11 generated Annex B streams whose `trace_headers` goldens part a left out because the manifest lists them outside the Annex B set: `syn_h264_epb_dense`, `syn_h264_hrd_cbr`, `syn_h264_hrd_vbr`, `syn_h265_amp_sao_on`, `syn_h265_bpyramid`, `syn_h265_crop_1080_in_1088`, `syn_h265_hrd_cbr`, `syn_h265_hrd_vbr`, `syn_h265_multi_pps`, `syn_h265_pq_sei_only`, `syn_h265_sei_unknown_200` (#908, #921). They need no container mapping.
+**Depends on:** WI-1.126 (part a).
+**Produces:** those 11 `syntax_trace_golden_<id>` entries in `tests/golden/CMakeLists.txt`; no new goldens, no tool changes beyond fixes the registration needs.
+**Interface:** §7.7.1, §7.7.3; chapter 14 §14.4.1 Tolerance.
+**Steps:** 1. Register the 11 streams with `ovt_add_golden_test` (WI-0.556) like part a's Annex B entries. 2. Run them under the WI-1.126 AT3 rule and fix the registration, never the golden, when one fails.
+**Acceptance tests:** 1. Given the 11 generated Annex B streams, When `ctest -R syntax_trace_golden` runs, Then green under the WI-1.126 AT3 rule. 2. Given the `fast` set, When `ctest -R syntax_trace_golden` runs, Then no `fast` Annex B stream with a golden is unregistered (a CMake check lists them; container and AV1 streams are listed as pending for parts c and d).
 **Size:** S.
-**Notes / pitfalls:** do not regenerate the container goldens from `ovt`'s own output; they stay oracle-traced (WI-0.567). Part b, not a narrowing: WI-1.126 is Done only when both parts are (#908, Fable ruling 2026-11-29).
+**Notes / pitfalls:** the goldens stay oracle-traced (WI-0.567). Parts b, c and d are a split, not a narrowing: WI-1.126 is Done only when all of them are (#908, Fable ruling 2026-11-29; #921, coordinator ruling 2026-11-30).
+
+### WI-1.126c — `syntax_trace_golden` for container-carried H.264/HEVC streams (follow-up to WI-1.126, §16.2.6)
+**Goal:** Register the `syntax_trace_golden_<id>` tests for the 17 container-carried (`isobmff`, `mp4`, `mkv`) H.264/HEVC streams whose `trace_headers` goldens were traced from the `h264_mp4toannexb`/`hevc_mp4toannexb` filter output, plus `syn_h264_gop60_1080p` and `syn_h265_gop60_1080p`, which ship both an elementary file and an `.mp4` (#921).
+**Depends on:** WI-1.126 (part a), WI-1.126b, WI-1.572 (container unit mapping for the `trace_headers` family, #603), container-to-unit mapping in `ovt syntax` (today `ovt syntax <container>` exits with `CLI-0009`; the mapping lives only in the C++ golden driver `core/tests/syntax/golden/syntax_golden.cpp`, H.264 only).
+**Produces:** those `syntax_trace_golden_<id>` entries in `tests/golden/CMakeLists.txt`; the container-input path of `tools/trace_diff.py` (unit sequence of the demuxed stream matched to the filter-output golden through the core mapping); no Python demuxer in `tools/trace_diff.py` (it would duplicate core container code); no new goldens of its own.
+**Interface:** §7.7.1, §7.7.3; chapter 14 §14.4.1 Tolerance; WI-1.572 container mapping; chapter 12 `ovt syntax` on container input.
+**Steps:** 1. Record, from the oracle image, which of the two `gop60_1080p` files each golden was traced from (WI-0.567) and register that file. 2. Container streams: run `ovt syntax <container> --trace`, map units through the core mapping, compare under §14.4.1. 3. Register every remaining `fast` container stream.
+**Acceptance tests:** 1. Given every `fast` container-carried H.264/HEVC stream with a `trace_headers` golden, When `ctest -R syntax_trace_golden` runs, Then green under the WI-1.126 AT3 rule. 2. Given the two `gop60_1080p` streams, When the same runs, Then green against the file the oracle traced. 3. Given the `fast` set, When `ctest -R syntax_trace_golden` runs, Then no `fast` H.264/HEVC stream with a golden is unregistered.
+**Size:** S.
+**Notes / pitfalls:** do not regenerate the container goldens from `ovt`'s own output; they stay oracle-traced (WI-0.567). Part of the WI-1.126 split (#908, #921).
+
+### WI-1.126d — `syntax_trace_golden` for AV1 streams (follow-up to WI-1.126, §16.2.6)
+**Goal:** Register the `syntax_trace_golden_<id>` tests for the `fast` AV1 streams once their `trace_headers` goldens exist, so that WI-1.126 AT3 holds for every `fast` stream (#908, #921).
+**Depends on:** WI-1.126 (part a), WI-1.126b, WI-1.572 (part c: the `gen_av1.py` AV1 trace goldens run in the oracle image, #603 point 4; no `tests/golden/av1/*.trace_headers.json.gz` exists yet).
+**Produces:** the AV1 `syntax_trace_golden_<id>` entries in `tests/golden/CMakeLists.txt`; no new goldens of its own.
+**Interface:** §7.7.1, §7.7.3; chapter 14 §14.4.1 Tolerance.
+**Steps:** 1. After the oracle run lands the AV1 goldens, register every `fast` AV1 stream. 2. Run under the WI-1.126 AT3 rule.
+**Acceptance tests:** 1. Given the `fast` AV1 streams with trace goldens, When `ctest -R syntax_trace_golden` runs, Then green under the WI-1.126 AT3 rule. 2. Given the `fast` set, When `ctest -R syntax_trace_golden` runs, Then no `fast` stream with a golden is unregistered (closes the WI-1.126 AT3 check).
+**Size:** S.
+**Notes / pitfalls:** the goldens stay oracle-traced (WI-0.567). Part of the WI-1.126 split (#908, #921).
 
 ### WI-1.127 — GStreamer codecparsers cross-check harness (optional test dependency)
 **Goal:** §7.7.2 value-level comparison for all three codecs.

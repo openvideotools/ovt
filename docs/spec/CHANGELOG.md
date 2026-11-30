@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc62 — 2026-11-30
+
+PATCH-level: spec-amendment pass 42 folds in the coordinator-ruled answer of `spec-question` issue #921 from the WI-1.126 thread. No requirement text changes.
+
+- 07 WI-1.126 Split line, WI-1.126b block, new WI-1.126c and WI-1.126d blocks; 16 §16.4 rows — neither dependency of the former WI-1.126b exists on main (`ovt syntax <container>` exits with `CLI-0009`; no AV1 `trace_headers` goldens), so the follow-up splits: b registers the 11 generated Annex B `syn_*` streams (no mapping needed, depends on part a only); c the 17 container-carried H.264/HEVC streams plus `syn_h264_gop60_1080p`/`syn_h265_gop60_1080p` (which file the oracle traced is recorded first), depending on container-to-unit mapping in `ovt syntax` and WI-1.572, with no Python demuxer in `tools/trace_diff.py`; d the AV1 streams, depending on the `gen_av1.py` oracle run (WI-1.572 part c). WI-1.126 is Done only when b, c and d are (split, not a narrowing) — WI-1.126 (#921)
+
 ## 1.0.0-rc61 — 2026-11-29
 
 PATCH-level: spec-amendment pass 41 folds in the coordinator-ruled answers of `spec-question` issues #904, #905 and #911 from WI-1.214 and #916 from WI-1.467, and the §7.5.3 wording that PR #887 (WI-2.151 part b) made current. No requirement text changes.
