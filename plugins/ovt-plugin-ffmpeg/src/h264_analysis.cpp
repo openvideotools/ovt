@@ -441,6 +441,9 @@ bool H264Analysis::emit_fields(const PictureInfo& pic, const SideData& side, con
     f.parity = parity;
   }
   out[0].info.diagnostics = std::move(p.info.diagnostics);
+  if (count == 1) {
+    out[0].info.diagnostics.push_back(unpaired_field_diag(first_parity));
+  }
   if (count == 2) {
     if (const auto it = pts_.find(second); it != pts_.end()) {
       out[1].info.pts = it->second;
