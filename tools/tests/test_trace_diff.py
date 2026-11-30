@@ -239,6 +239,13 @@ def test_split_cbs_read_matches_one_ovt_element() -> None:
     assert trace_diff.project_onto_golden(ovt, golden, "h265") == golden
 
 
+def test_a_wider_ovt_read_that_the_golden_does_not_tile_is_a_mismatch() -> None:
+    """Only a read the golden's elements tile exactly is a split; a 35-bit read over one 24-bit element is not."""
+    golden = [e(0, "general_reserved_zero_35bits", 124, 24, 0)]
+    ovt = [e(0, "general_reserved_zero_35bits", 124, 35, 5)]
+    assert trace_diff.project_onto_golden(ovt, golden, "h265") == [e(0, "general_reserved_zero_35bits", 124, 35, 5)]
+
+
 def test_missing_and_extra_elements_make_the_projection_differ() -> None:
     golden = [e(0, "a_flag", 0, 1, 1), e(0, "b_flag", 1, 1, 0)]
     ovt = [e(0, "a_flag", 0, 1, 1), e(0, "c_flag", 5, 1, 1)]

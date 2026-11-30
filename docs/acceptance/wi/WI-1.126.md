@@ -21,7 +21,8 @@ Step 5: `ovt_golden_run` reads `.json.gz` goldens (`golden_isobmff_min_structura
   bytes stay with the WI-1.572 driver.
 - Names compare as base names after `cbs_name_map.json` `rename` and `trace_headers_ignore.txt`, as WI-1.572 does
   (#603); a CBS read split in two (`general_reserved_zero_35bits`) matches OVT's single element.
-- Only the 59 Annex B goldens are registered; the other 29 and AV1 (no golden) are WI-1.126b.
+- Part a registers the 59 Annex B goldens; part b so far adds the 11 generated Annex B streams (`syn_*.264/.265`, 70
+  tests). Containers (no `ovt syntax` unit map yet; WI-1.126c) and AV1 (no golden yet; WI-1.126d) wait, #921.
 - `--pictures N` cuts OVT's trace like `gen_h26x.py` (`h26x-index.json`); all slices of those pictures are compared,
   which is stricter than the WI text.
 - `tools/trace_names_jm.json` is written from the WI-0.555 JM fixture; no JM `trace_dec.txt` was available here.

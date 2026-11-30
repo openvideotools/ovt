@@ -320,6 +320,27 @@ def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -
             by_unit.setdefault(e.unit, []).append(e)
     used: set[tuple[int, int, str]] = set()
     out: list[Element] = []
+    golden_by_unit: dict[int, list[Element]] = {}
+    for e in golden:
+        golden_by_unit.setdefault(e.unit, []).append(e)
+
+    def split_read(hit: Element) -> bool:
+        """True when the golden's elements of this name inside ``hit`` tile it exactly (a CBS read split in two)."""
+        parts = sorted(
+            (
+                x
+                for x in golden_by_unit.get(hit.unit, [])
+                if key(x) == key(hit) and hit.bit_offset <= x.bit_offset < hit.bit_offset + hit.bit_length
+            ),
+            key=lambda x: x.bit_offset,
+        )
+        position = hit.bit_offset
+        for x in parts:
+            if x.bit_offset != position:
+                return False
+            position += x.bit_length
+        return position == hit.bit_offset + hit.bit_length
+
     for group in collapse_byte_arrays(golden, arrays):
         g = group[0]
         if base_name(g.name) in skip or key(g) in skip:
@@ -348,7 +369,9 @@ def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -
             out.append(Element(g.unit, g.name, g.bit_offset, g.bit_length, MISSING))
             continue
         used.add((hit.unit, hit.bit_offset, hit.name))
-        if (hit.bit_offset, hit.bit_length) == (g.bit_offset, g.bit_length) or not isinstance(hit.value, int):
+        if (hit.bit_offset, hit.bit_length) == (g.bit_offset, g.bit_length) or not (
+            isinstance(hit.value, int) and split_read(hit)
+        ):
             out.append(Element(g.unit, g.name, hit.bit_offset, hit.bit_length, hit.value))
         else:  # one OVT read of a CBS read that was split in two (more than 32 bits)
             shift = hit.bit_offset + hit.bit_length - (g.bit_offset + g.bit_length)
