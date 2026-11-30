@@ -136,6 +136,37 @@ bool any_code(const iso::WalkResult& w, std::string_view code) {
   return std::ranges::any_of(all, [&](const BoxNodeT* n) { return has_code(*n, code); });
 }
 
+// Every `xmp.derived` String sibling of the node (one per finding, §8.3.9).
+std::vector<std::string> derived_of(const BoxNodeT& n) {
+  std::vector<std::string> out;
+  for (const auto& f : n.fields) {
+    if (f->name == "xmp.derived") {
+      out.push_back(f->svalue);
+    }
+  }
+  return out;
+}
+
+bool has_derived(const BoxNodeT& n, std::string_view text) {
+  const auto all = derived_of(n);
+  return std::ranges::find(all, text) != all.end();
+}
+
+bool has_derived_containing(const BoxNodeT& n, std::string_view part) {
+  const auto all = derived_of(n);
+  return std::ranges::any_of(all, [&](const std::string& d) { return d.find(part) != std::string::npos; });
+}
+
+// The `GCamera:MicroVideoOffset` value written in an XMP packet; 0 when absent.
+uint64_t xmp_micro_video_offset(const std::string& xmp) {
+  constexpr std::string_view key = "GCamera:MicroVideoOffset=\"";
+  const size_t at = xmp.find(key);
+  if (at == std::string::npos) {
+    return 0;
+  }
+  return std::stoull(xmp.substr(at + key.size()));
+}
+
 iso::WalkResult walk_bytes(const Bytes& bytes) {
   const ovt::io::MemoryFile mem(bytes);
   return iso::walk(mem);
@@ -200,27 +231,36 @@ TEST_CASE("tfxd and tfrf decode times in the 10 MHz default timescale", "[contai
 }
 
 TEST_CASE("an XMP uuid detects a Google MicroVideo and derives the video offset", "[container][decoders][uuid][fast]") {
+  // The embedded video is appended last: an `ftyp` box and a `free` box of 1000 bytes. MicroVideoOffset counts back
+  // from the end of the file to the start of its `ftyp`.
+  const Bytes video =
+      cat({box("ftyp", cat({str("mp42"), be(0, 4), str("mp42"), str("isom")})), box("free", filled(1000, 0))});
+  const uint64_t n = video.size();
   const std::string xmp =
       "<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?><x:xmpmeta xmlns:x='adobe:ns:meta/'>"
       "<rdf:Description xmlns:GCamera='http://ns.google.com/photos/1.0/camera/' GCamera:MicroVideo=\"1\" "
-      "GCamera:MicroVideoVersion=\"1\" GCamera:MicroVideoOffset=\"12345\" "
-      "GCamera:MicroVideoPresentationTimestampUs=\"1500000\"/></x:xmpmeta><?xpacket end='w'?>";
+      "GCamera:MicroVideoVersion=\"1\" GCamera:MicroVideoOffset=\"" +
+      std::to_string(n) + "\" GCamera:MicroVideoPresentationTimestampUs=\"1500000\"/></x:xmpmeta><?xpacket end='w'?>";
   const Bytes xmp_box = uuid_box(kXmp, str(xmp));
   const Bytes mdat = box("mdat", filled(30000, 0));
-  const Bytes file = cat({xmp_box, mdat});
+  const Bytes file = cat({xmp_box, mdat, video});
   const iso::WalkResult w = walk_bytes(file);
   const auto nodes = uuid_nodes(w);
   REQUIRE(nodes.size() == 1);
   CHECK(nodes[0]->description == "XMP packet (Adobe uuid)");
   CHECK(field(*nodes[0], "xmp").svalue == xmp);
-  const std::string& derived = field(*nodes[0], "xmp.derived").svalue;
-  CHECK(derived.find("Google Motion Photo (MicroVideo)") != std::string::npos);
-  CHECK(derived.find("MicroVideoOffset=12345") != std::string::npos);
-  // The offset counts back from the end of the file: the video starts inside the 30000-byte mdat.
-  const uint64_t start = file.size() - 12345;
-  CHECK(derived.find("video starts at file offset " + std::to_string(start)) != std::string::npos);
+  CHECK(has_derived(*nodes[0], "Google Motion Photo (MicroVideo)"));
+  // AT2: n equals the value written in the XMP ...
+  CHECK(xmp_micro_video_offset(field(*nodes[0], "xmp").svalue) == n);
+  CHECK(has_derived(*nodes[0], "MicroVideoOffset=" + std::to_string(n)));
+  // ... and file_size - n is the start of the embedded video: an `ftyp` box, named by its own derived text.
+  const uint64_t start = file.size() - n;
+  REQUIRE(start + 8 <= file.size());
+  CHECK(std::string(file.begin() + static_cast<std::ptrdiff_t>(start) + 4,
+                    file.begin() + static_cast<std::ptrdiff_t>(start) + 8) == "ftyp");
   CHECK(start > xmp_box.size() + 8);
-  CHECK(derived.find("MicroVideoPresentationTimestampUs=1500000") != std::string::npos);
+  CHECK(has_derived(*nodes[0], "video starts at file offset " + std::to_string(start)));
+  CHECK(has_derived_containing(*nodes[0], "MicroVideoPresentationTimestampUs=1500000"));
 }
 
 TEST_CASE("an XMP uuid detects the Motion Photo container directory, Samsung motion photos and GSpherical",
@@ -235,11 +275,10 @@ TEST_CASE("an XMP uuid detects the Motion Photo container directory, Samsung mot
   const iso::WalkResult w = walk_bytes(uuid_box(kXmp, str(xmp)));
   const auto nodes = uuid_nodes(w);
   REQUIRE(nodes.size() == 1);
-  const std::string& derived = field(*nodes[0], "xmp.derived").svalue;
-  CHECK(derived.find("Google Motion Photo (Container directory)") != std::string::npos);
-  CHECK(derived.find("MotionPhoto Item:Length=4096") != std::string::npos);
-  CHECK(derived.find("Samsung Motion Photo") != std::string::npos);
-  CHECK(derived.find("spherical video (GSpherical)") != std::string::npos);
+  CHECK(has_derived(*nodes[0], "Google Motion Photo (Container directory)"));
+  CHECK(has_derived(*nodes[0], "MotionPhoto Item:Length=4096"));
+  CHECK(has_derived_containing(*nodes[0], "Samsung Motion Photo"));
+  CHECK(has_derived(*nodes[0], "spherical video (GSpherical)"));
 }
 
 TEST_CASE("an XMP packet without markers has no derived text", "[container][decoders][uuid][fast]") {
@@ -266,7 +305,7 @@ TEST_CASE("an unknown usertype is described, not flagged as an unknown box", "[c
     const auto nodes = uuid_nodes(w);
     REQUIRE(nodes.size() == 1);
     CHECK(nodes[0]->description == "XMP (non-standard uuid)");
-    CHECK(field(*nodes[0], "xmp.derived").svalue.find("MicroVideoOffset=7") != std::string::npos);
+    CHECK(has_derived(*nodes[0], "MicroVideoOffset=7"));
   }
   SECTION("an empty payload") {
     const iso::WalkResult w = walk_bytes(uuid_box(kOther, {}));
@@ -401,13 +440,23 @@ TEST_CASE("misc_pixel_motion_photo: the XMP uuid derives the video offset",
   const auto path = ovt::test::corpus_or_skip("misc_pixel_motion_photo");
   const auto file = ovt::io::RandomAccessFile::open(path.string());
   const iso::WalkResult w = iso::walk(*file);
-  bool found = false;
+  const BoxNodeT* xmp_node = nullptr;
   for (const BoxNodeT* n : uuid_nodes(w)) {
-    if (const FieldT* d = child(n->fields, "xmp.derived"); d != nullptr) {
-      found = found || d->svalue.find("MicroVideoOffset=") != std::string::npos;
+    if (!derived_of(*n).empty() && child(n->fields, "xmp") != nullptr) {
+      xmp_node = n;
     }
   }
-  CHECK(found);
+  REQUIRE(xmp_node != nullptr);
+  // AT2: n equals the value written in the XMP, and file_size - n is the start of the embedded video (an `ftyp`).
+  const uint64_t n = xmp_micro_video_offset(field(*xmp_node, "xmp").svalue);
+  REQUIRE(n > 0);
+  REQUIRE(n <= file->size());
+  CHECK(has_derived(*xmp_node, "MicroVideoOffset=" + std::to_string(n)));
+  const uint64_t start = file->size() - n;
+  CHECK(has_derived(*xmp_node, "video starts at file offset " + std::to_string(start)));
+  std::array<uint8_t, 8> head{};
+  REQUIRE(file->read(start, head.size(), head.data()) == head.size());
+  CHECK(std::string(head.begin() + 4, head.end()) == "ftyp");
 }
 
 TEST_CASE("misc_iphone_hevc_mov: tapt/clef and wave children", "[container][decoders][qt][needs-corpus][slow]") {
@@ -419,4 +468,10 @@ TEST_CASE("misc_iphone_hevc_mov: tapt/clef and wave children", "[container][deco
   REQUIRE(clef != nullptr);
   REQUIRE(tkhd != nullptr);
   CHECK(field(*clef, "width").svalue == field(*tkhd, "width").svalue);
+  // AT3, second half: `wave` children include `frma` and `enda`. A capture without `wave` fails here and becomes a
+  // spec-question with the data fact (review of #910).
+  const BoxNodeT* wave = find_box(w.top_level, "wave");
+  REQUIRE(wave != nullptr);
+  CHECK(find_box(wave->children, "frma") != nullptr);
+  CHECK(find_box(wave->children, "enda") != nullptr);
 }

@@ -23,6 +23,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "container/diagnostics.h"
 #include "container/isobmff/box_context.h"
@@ -266,24 +267,20 @@ std::string_view motion_photo_item_length(std::string_view xml) {
   return attribute_value(xml.substr(open, close - open), "Item:Length");
 }
 
-std::string offset_text(uint64_t from_end, uint64_t file_size) {
-  std::string out = "MicroVideoOffset=" + std::to_string(from_end);
-  if (file_size != 0 && from_end <= file_size) {
-    out += " (video starts at file offset " + std::to_string(file_size - from_end) + ")";
-  }
-  return out;
-}
-
-// The derived text of an XMP packet: what the Motion Photo / spherical markers say, or empty.
-std::string xmp_summary(std::string_view xml, uint64_t file_size) {
-  std::string out;
-  const auto add = [&](const std::string& part) { out += (out.empty() ? "" : "; ") + part; };
+// The derived texts of an XMP packet, one per finding (each becomes an `xmp.derived` sibling field, §8.3.9).
+std::vector<std::string> xmp_findings(std::string_view xml, uint64_t file_size) {
+  std::vector<std::string> out;
+  const auto add = [&](std::string part) { out.push_back(std::move(part)); };
   const std::string_view micro = attribute_value(xml, "GCamera:MicroVideoOffset");
   if (!attribute_value(xml, "GCamera:MicroVideo").empty() || !micro.empty()) {
     add("Google Motion Photo (MicroVideo)");
   }
   if (is_decimal(micro)) {
-    add(offset_text(to_u64(micro), file_size));
+    const uint64_t from_end = to_u64(micro);
+    add("MicroVideoOffset=" + std::to_string(from_end));
+    if (file_size != 0 && from_end <= file_size) {
+      add("video starts at file offset " + std::to_string(file_size - from_end));
+    }
   }
   if (const std::string_view v = attribute_value(xml, "GCamera:MicroVideoPresentationTimestampUs"); is_decimal(v)) {
     add("MicroVideoPresentationTimestampUs=" + std::string(v));
@@ -308,9 +305,8 @@ void decode_xmp_text(BoxContext& ctx, FieldBuilder& fb) {
   const std::span<const uint8_t> rest = fb.reader().remaining_bytes();
   const auto n = static_cast<uint32_t>(std::min<size_t>(rest.size(), kMaxXmpScan));
   const std::string xml = fb.str_fixed("xmp", n);
-  const std::string summary = xmp_summary(xml, ctx.file_size);
-  if (!summary.empty()) {
-    derived_sibling(fb, "xmp.derived", summary);
+  for (const std::string& finding : xmp_findings(xml, ctx.file_size)) {
+    derived_sibling(fb, "xmp.derived", finding);
   }
 }
 
