@@ -20,5 +20,6 @@ Owed once the captures are placed in the corpus cache: run
   --output-on-failure`.
 - Result: `syn_mp4_piff: the PIFF uuid nodes carry their descriptions and CNT-6010` Passed 1/1 (2 assertions).
   Full log: `mini-910-wi1216-at1-20261130T000636Z.txt` (project files).
-- The test was strengthened afterwards (no Error diagnostics on any PIFF node, `default_IV_size` in {8, 16}, KID text,
-  `sample_count > 0`); a rerun at the head that carries that change is requested.
+- Rerun at b09f723 (2026-11-30 00:07 UTC, same machine and corpus) after the test was strengthened (no Error
+  diagnostics on any PIFF node, `default_IV_size` in {8, 16}, KID text, `sample_count > 0`): Passed 1/1 under
+  `OVT_REQUIRE_CORPORA=1`, 31 assertions. Log: `mini-910-wi1216-at1-rerun-20261130T000750Z.txt` (project files).
