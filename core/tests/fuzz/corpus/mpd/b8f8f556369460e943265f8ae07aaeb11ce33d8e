@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?> -->
+<MPD xmiaPresentationDuration="PT0M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>htt+ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿs://examp.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT1S" duration="PT80S">
+    <AdaptationSet id="1" contentType="video" mimeType="vide.40.2">
+     <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/init.mp4"
+                     initializtiaon="init-$Bandwidth$.mp4" mediw="$RepresentationID$_$Number%01d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

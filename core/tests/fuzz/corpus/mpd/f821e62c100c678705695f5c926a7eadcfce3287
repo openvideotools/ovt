@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 TIdentifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of a SA-H IFDon-demand-styleest. -->
+<MPD xmlnsonDuration="PT10S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duvation="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      er="1"
+                       initializatio media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+      <Representation id="r_1080" bandwidth="4500000" width="1920" height="1666666666666666666‰66eURL>h666666666666666666666080" codecs="avc1.640028"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio¯mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="4800s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
