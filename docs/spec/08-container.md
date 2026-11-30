@@ -222,7 +222,7 @@ Definitions: a *box header* is `size (u32) + type (4CC)`, optionally `largesize 
    14. `pos = end`; push `n`.
 3. Return the vector.
 
-**Top level:** `walk_children(0, 0, file.size(), 0, root_ctx)`. After it returns: if no `ftyp`/`styp` at index 0 → `CNT-0002` (Warning; QuickTime files without `ftyp` are legal, so Warning not Error, and `ctx.quicktime = true` is set when the first box is `moov`/`mdat`/`wide`/`free` and no `ftyp` exists). If no `moov` and no `moof` → `CNT-0004` (Error, "no movie or fragment"). If `moof` exists without `moov` → `ctx.fragment_only = true` and `CNT-0005` (Info, "fragment-only stream; open with an initialisation segment to get tracks").
+**Top level:** `walk_children(0, 0, file.size(), 0, root_ctx)`. After it returns: if no `ftyp`/`styp` at index 0 → `CNT-0002` (Warning; QuickTime files without `ftyp` are legal, so Warning not Error, and `ctx.quicktime = true` is set when the first box is `moov`/`mdat`/`wide`/`free` and no `ftyp` exists). If no `moov` and no `moof` → `CNT-0004` (Error, "no movie or fragment"), unless a top-level `meta` has a `pitm` child: that file's content is an item (HEIF/AVIF still image, §8.4.5), not a movie, and no `CNT-0004` is raised (#911). If `moof` exists without `moov` → `ctx.fragment_only = true` and `CNT-0005` (Info, "fragment-only stream; open with an initialisation segment to get tracks").
 
 **Truncated files:** the root `parent_end` is the real file size; step 2.8 therefore converts a `moov` whose declared size exceeds the file into a truncated node and continues decoding, so a partially downloaded file still shows what it has. Step 2.1 produces the "trailing bytes" node. A truncated `mdat` yields `CNT-0108` on `mdat` and later `CNT-2007` for every chunk offset beyond EOF.
 
@@ -865,7 +865,7 @@ All codes are stable identifiers (backbone §0.7.6). Format of the ISOBMFF famil
 | CNT-0001 | Info | unit source policy for this stream (own reader vs libavformat) | §8.2.3 box walk / §8.2.4 lazy expansion | — |
 | CNT-0002 | Warning | first box is not `ftyp`/`styp` (QuickTime without `ftyp` is legal) | §8.2.3 box walk / §8.2.4 lazy expansion | 14496-12 §4.3 |
 | CNT-0003 | Info | `moov` after `mdat` (not progressive/fast-start) | §8.2.3 box walk / §8.2.4 lazy expansion | — |
-| CNT-0004 | Error | no `moov` and no `moof` | §8.2.3 box walk / §8.2.4 lazy expansion | 14496-12 §8.2.1 |
+| CNT-0004 | Error | no `moov` and no `moof` (not raised when a top-level `meta` has a `pitm`, #911) | §8.2.3 box walk / §8.2.4 lazy expansion | 14496-12 §8.2.1 |
 | CNT-0005 | Info | fragment-only stream without `moov` (needs init segment) | §8.2.3 box walk / §8.2.4 lazy expansion | 23000-19 |
 | CNT-0006 | Fatal | file shorter than 8 bytes or first 8 bytes not a plausible box header after sniffing as ISOBMFF | §8.2.3 box walk / §8.2.4 lazy expansion | — |
 | CNT-0007 | Info | box at offset `o` not yet expanded (lazy; call `ovt_container_expand`) — carried on the unexpanded `BoxNode.diagnostics` only, never counted as a validation finding | §8.2.4 lazy traversal, `ovt_container_tree` | — |
@@ -1622,9 +1622,9 @@ Common conventions for every WI below: all code is C++20 under `core/src/contain
 **Produces:** `core/src/container/isobmff/decoders/meta_items.cpp`; tests `core/tests/container/decoders_heif_test.cpp`.
 **Interface:** §8.3 group F rows; `meta` detection rule §8.2.6(4).
 **Steps:** 1. `meta` dialect detection. 2. `iinf/infe` all versions and `fdel` extension. 3. `iloc` with variable field sizes and absolute extent spans. 4. `ipco` property set (`ispe pixi irot imir auxC rloc lsel a1op a1lx clap pasp colr hvcC av1C`), `ipma` with 7/15-bit indices, `iref` typed references, `pitm`. 5. Tests over Nokia HEIF conformance and AVIF test files.
-**Acceptance tests:** 1. Given `heif_heic_grid.heic`, When decoded, Then `pitm.item_ID`, `iloc` extents and `ipma` associations match `MP4Box -diso` golden and every `dimg` reference resolves (`[container][decoders][heif]`). 2. Given `avif_10bit.avif`, When it is parsed, Then `ipco/av1C.high_bitdepth == 1` and `ispe` dimensions match `ffprobe`. 3. Given an iPhone `.mov` with QuickTime `meta/keys/ilst`, When it is parsed, Then `CNT-1006` Info and the `ilst` children are renamed by key string.
+**Acceptance tests:** 1. Given `heif_heic_grid.heic` (Nokia conformance `C007.heic`: `grid` item `1009` over four `hvc1` tiles, #904), When decoded, Then `pitm.item_ID`, `iloc` extents and `ipma` associations match `MP4Box -diso` golden and every `dimg` reference resolves (`[container][decoders][heif]`). 2. Given `avif_10bit.avif`, When it is parsed, Then `ipco/av1C.high_bitdepth == 1` and `ispe` dimensions match `ffprobe`. 3. Given a QuickTime `meta` (synthetic, no version/flags; plus an iPhone `.mov` when a corpus entry exists), When it is parsed, Then `CNT-1006` Info and `hdlr(mdta)`, `keys` and `ilst` are walked as children starting at the payload begin (§8.2.6 rule 4); the renaming of `ilst` children by key string is WI-1.215's (step 5, its AT1; #905).
 **Size:** M.
-**Notes / pitfalls:** `iloc` v0 has no `construction_method` (file offsets only); `ipma` indices are 1-based with 0 = none.
+**Notes / pitfalls:** `iloc` v0 has no `construction_method` (file offsets only); `ipma` indices are 1-based with 0 = none. `heif_heic_grid` maps to Nokia `C007.heic` (the manifest's earlier `C001.heic` has one `hvc1` item and no `grid`/`dimg`, #904); a HEIF/AVIF still image raises no `CNT-0004` (§8.2.3, #911).
 
 ### WI-1.215 — Hand decoders, group G (user data, iTunes `ilst`, QuickTime `keys`, `©xyz`, `chpl`, `kind`)
 **Goal:** Decode `udta` children incl. iTunes and QuickTime metadata and location.
