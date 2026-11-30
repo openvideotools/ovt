@@ -553,7 +553,9 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-1.124 | 7 §7.8 | AV1 slot model integration (hidden frames, show_existing, operating points) | M | 1 | M1.2 | WI-1.121, WI-1.119 | FR-DEC-004 |
 | WI-1.125 | 7 §7.8 | Incremental/cancellable indexing, lazy header trees, performance test | M | 1 | M1.2 | WI-1.121, WI-1.512 | FR-SYN-016, NFR-001 |
 | WI-1.126 | 7 §7.8 | `trace_headers` diff tool and golden-test infrastructure (reduced, §16.3; part a, §16.2.6, #908) | M | 1 | M1.3 | WI-1.106, WI-1.504, WI-0.555 | — |
-| WI-1.126b | 7 §7.8 | `syntax_trace_golden` for container-carried and AV1 streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126, WI-1.572 | — |
+| WI-1.126b | 7 §7.8 | `syntax_trace_golden` for the generated Annex B `syn_*` streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126 | — |
+| WI-1.126c | 7 §7.8 | `syntax_trace_golden` for container-carried H.264/HEVC streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126, WI-1.126b, WI-1.572 | — |
+| WI-1.126d | 7 §7.8 | `syntax_trace_golden` for AV1 streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126, WI-1.126b, WI-1.572 | — |
 | WI-1.127 | 7 §7.8 | GStreamer codecparsers cross-check harness (optional test dependency) (superseded by WI-0.562, WI-1.572) | M | 1 | M1.3 | WI-1.109, WI-1.113, WI-1.118 | — |
 | WI-1.128 | 7 §7.8 | CLI hooks: `ovt units`, `ovt syntax`, `ovt index` (superseded by WI-1.504/WI-1.505; see chapter 16 §16.3) | M | 1 | M1.3 | WI-1.121, WI-1.125, WI-1.500 | — |
 | WI-1.129 | 7 §7.8 | Fuzz targets for the H.264, H.265 and AV1 header parsers | S | 1 | M1.2 | WI-1.121 | — |
