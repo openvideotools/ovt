@@ -769,7 +769,7 @@ bool Session::restore_planes(uint32_t t, const std::vector<uint8_t>& fa_bytes, u
     return true;  // nothing to restore, or nowhere to put it (plane() answers nullptr either way)
   }
   return std::ranges::all_of(*fa->planes(), [&](const ovt::fb::PlaneRef* p) {
-    return (stage_mask & (1U << static_cast<uint8_t>(p->stage()))) == 0 || restore_plane(t, *p);
+    return (stage_mask & ovt::model::stage_bit(p->stage())) == 0 || restore_plane(t, *p);
   });
 }
 

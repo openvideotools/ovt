@@ -22,7 +22,8 @@ namespace ovt::analysis {
 class SessionFrameCache final : public SessionCache {
  public:
   /// @p cache is not owned and must outlive this object. @p base supplies every key field but the decode index.
-  /// @p cache_planes is the "cache planes" setting of chapter 6 §6.6.3: when false, store() writes no planes.
+  /// @p cache_planes is the "cache planes" setting of chapter 6 §6.6.3: when false, store() writes no planes and
+  /// records every frame with stage mask 0.
   SessionFrameCache(FrameCache& cache, CacheKey base, bool cache_planes) noexcept;
 
   std::optional<CachedAnalysis> lookup(std::uint32_t decode_index) noexcept override;
