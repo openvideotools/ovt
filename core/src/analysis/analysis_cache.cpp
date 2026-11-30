@@ -53,10 +53,6 @@ const fb::FrameAnalysis* verified(std::span<const std::uint8_t> buffer, std::uin
   return fa;
 }
 
-std::uint32_t stage_bit(std::uint8_t stage) noexcept {
-  return 1U << stage;
-}
-
 }  // namespace
 
 struct FrameCache::Impl {
@@ -115,7 +111,7 @@ struct FrameCache::Impl {
     std::uint32_t missing = 0;
     if (fa.planes() != nullptr) {
       for (const fb::PlaneRef* p : *fa.planes()) {
-        const auto bit = stage_bit(static_cast<std::uint8_t>(p->stage()));
+        const auto bit = ovt::model::stage_bit(p->stage());  // 0 for a stage outside the enum: neither side
         if (entry.has_plane(decode_index, p->stage(), p->plane())) {
           present |= bit;
         } else {
@@ -293,9 +289,9 @@ void FrameCache::store(const CacheKey& key, std::span<const std::uint8_t> frame_
     entry->put_frame(key.decode_index, frame_analysis);  // zstd-compressed, atomic per file (§6.7.2)
     if (stage_mask != 0) {                               // §7.5.5: plane blobs of intermediate frames are never stored
       for (const ovt::model::PlaneView& view : planes) {
-        if ((stage_bit(view.stage) & stage_mask) != 0 &&
-            !ovt::model::stage_token(static_cast<fb::PlaneStage>(view.stage)).empty()) {
-          entry->put_plane(key.decode_index, static_cast<fb::PlaneStage>(view.stage), view.plane, view);
+        const auto stage = static_cast<fb::PlaneStage>(view.stage);
+        if ((ovt::model::stage_bit(stage) & stage_mask) != 0) {  // 0 for a stage outside the enum
+          entry->put_plane(key.decode_index, stage, view.plane, view);
         }
       }
     }
@@ -341,7 +337,9 @@ std::optional<ovt::model::PlaneView> SessionFrameCache::lookup_plane(std::uint32
 void SessionFrameCache::store(std::uint32_t decode_index, std::span<const std::uint8_t> frame_analysis,
                               std::uint32_t stage_mask, std::span<const ovt::model::PlaneView> planes) noexcept {
   try {
-    cache_.store(key_of(decode_index), frame_analysis, stage_mask,
+    // "cache planes" off: the record is stored as plane-less (stage mask 0) in memory and on disk alike, so a later
+    // lookup never claims planes that were not written.
+    cache_.store(key_of(decode_index), frame_analysis, cache_planes_ ? stage_mask : 0U,
                  cache_planes_ ? planes : std::span<const ovt::model::PlaneView>{});
   } catch (...) {
     // std::bad_alloc while copying: the frame is simply not cached

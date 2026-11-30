@@ -33,6 +33,7 @@
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/model/picture_store.hpp"
 #include "ovt/cxx/model/plane.hpp"
+#include "ovt/cxx/model/units.hpp"
 #include "ovt_model_generated.h"
 
 using ovt::analysis::CacheKey;
@@ -175,6 +176,40 @@ TEST_CASE("FrameCache: intermediate frames store no planes; a foreign buffer is 
   CHECK(cache.stats().store_failures == 1);
   CHECK_FALSE(cache.lookup(key_of(9)).has_value());
   CHECK_FALSE(entry->get_frame(9).has_value());
+}
+
+TEST_CASE("FrameCache: a PlaneRef stage outside the enum counts for no stage and never shifts",
+          "[analysis][cache][fast]") {
+  using ovt::fb::PlaneStage;
+  CHECK(ovt::model::stage_bit(PlaneStage::Reconstruction) == 1U);
+  CHECK(ovt::model::stage_bit(PlaneStage::Coefficients) == 64U);
+  CHECK(ovt::model::stage_bit(static_cast<PlaneStage>(7)) == 0U);
+  CHECK(ovt::model::stage_bit(static_cast<PlaneStage>(40)) == 0U);   // would shift by >= 32
+  CHECK(ovt::model::stage_bit(static_cast<PlaneStage>(200)) == 0U);  // a corrupt or future record
+
+  const TempRoot root("analysis_cache_badstage");
+  const auto disk = ovt::cache::Cache::open(root.path());
+  FrameCache cache(disk.get());
+  // A FrameAnalysis whose PlaneRef names stage 200: the FlatBuffers verifier accepts it, the enum does not.
+  ovt::cache::test::FrameSpec spec;
+  spec.decode_index = 7;
+  spec.with_recon_y_ref = true;
+  spec.recon_stage = static_cast<PlaneStage>(200);
+  const auto fa = ovt::cache::test::make_frame(spec);
+  TestPlane plane(7);
+  plane.view.stage = 200;
+  cache.store(key_of(7), fa, kRecon | (1U << 31U), std::array{plane.view});
+  const auto entry = disk->entry(key_of(7).source_hash);
+  CHECK(entry->get_frame(7).has_value());
+  CHECK(cache.stats().store_failures == 0);
+  CHECK_FALSE(cache.lookup_plane(key_of(7), 200, 0).has_value());
+  CHECK_FALSE(cache.lookup_plane(key_of(7), 40, 0).has_value());
+  // Read back from disk, the record's stage mask ignores the unknown stage instead of shifting by 200.
+  FrameCache fresh(disk.get());
+  const auto hit = fresh.lookup(key_of(7));
+  REQUIRE(hit.has_value());
+  CHECK(hit->stage_mask == 0);
+  CHECK(hit->frame_analysis == fa);
 }
 
 TEST_CASE("AT3: 70 frames analysed keep at most 64 grids and 4 plane frames resident", "[analysis][cache][fast]") {
@@ -425,8 +460,13 @@ TEST_CASE("Session: cache planes off keeps planes out of the disk cache; a hit w
   const auto entry = disk->entry(session_key("1.0.0").source_hash);
   CHECK(entry->get_frame(5).has_value());
   CHECK_FALSE(entry->has_plane(5, ovt::fb::PlaneStage::Reconstruction, 0));
-  // Same process, the planes are still resident in the first store but not in a new Session's: the memory record
-  // covers the stage, the planes are nowhere to be had, so the Session decodes.
+  // The memory record agrees with the disk: it was stored with stage mask 0 and claims no planes.
+  CacheKey k5 = session_key("1.0.0");
+  k5.decode_index = 5;
+  REQUIRE(cache.lookup(k5).has_value());
+  CHECK(cache.lookup(k5)->stage_mask == 0);
+  // Same process, the planes are still resident in the first store but not in a new Session's: the record covers no
+  // plane stage, so the Session decodes.
   g_spy.pushes = 0;
   Served b(*script, plugin, &seam);
   REQUIRE(b.session->frame(5, kRecon, nullptr, b.out) == OVT_OK);
