@@ -232,8 +232,6 @@ void check_sps_rows(const std::vector<std::uint8_t>& bytes) {
 
   // WI-1.467 AT2 on the same parsed SPS: the Spec cell of log2_max_frame_num_minus4 carries the reference the popup
   // shows, and it splits into the standard and the clause the Open link needs.
-  // SPEC-ASSUMPTION(#916): the parser's scope reference is "H.264 7.3.2.1.1" (FR-SYN-007), not the "7.4.2.1.1" of
-  // the WI text.
   const auto log2 = std::find_if(rows.begin(), rows.end(), [](const SyntaxTree::Row& r) {
     return r.node->name()->string_view() == "log2_max_frame_num_minus4";
   });

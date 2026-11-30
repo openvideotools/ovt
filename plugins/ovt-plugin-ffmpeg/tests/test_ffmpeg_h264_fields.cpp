@@ -465,3 +465,13 @@ TEST_CASE("h264 fields: apply_frame_structure leaves a layout without block para
   CHECK(l.side.mbs[0].rect == before.mbs[0].rect);
   CHECK(l.side.mvs.size() == before.mvs.size());
 }
+
+TEST_CASE("h264 fields: an unpaired field is reported with a warning that names its parity", "[fast]") {
+  const ovt::ffmpeg::Diag top = ovt::ffmpeg::unpaired_field_diag(0);
+  const ovt::ffmpeg::Diag bottom = ovt::ffmpeg::unpaired_field_diag(1);
+  CHECK(top.severity == 1);  // ovt.fb.Severity.Warning
+  CHECK(top.code.empty());
+  CHECK(top.message.find("top field") == 0);
+  CHECK(bottom.message.find("bottom field") == 0);
+  CHECK(top.message.find("unpaired") != std::string::npos);
+}

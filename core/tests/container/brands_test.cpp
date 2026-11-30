@@ -486,8 +486,11 @@ TEST_CASE("mif1 files need hdlr pict, pitm, iinf, iloc and iprp in meta", "[cont
   const auto meta = [&](const Bytes& kids) {
     return cat({types("mif1", {"heic"}), box("meta", cat({full(0, 0), kids}))});
   };
-  const Bytes complete = cat({hdlr, box("pitm", full(0, 0, Bytes{0, 1})), box("iinf", full(0, 0, Bytes{0, 0})),
-                              box("iloc", full(0, 0, Bytes{0x44, 0, 0, 0})), box("iprp")});
+  // One `hvc1` item 1, so that `pitm` names an item the `iinf` declares (CNT-8005, WI-1.214).
+  const Bytes item = box("infe", full(2, 0, Bytes{0, 1, 0, 0, 'h', 'v', 'c', '1', 0}));
+  const Bytes complete =
+      cat({hdlr, box("pitm", full(0, 0, Bytes{0, 1})), box("iinf", full(0, 0, cat({Bytes{0, 1}, item}))),
+           box("iloc", full(0, 0, Bytes{0x44, 0, 0, 0})), box("iprp")});
   CHECK(codes(meta(complete)).empty());
   CHECK(has(codes(meta(cat({hdlr, box("iinf", full(0, 0, Bytes{0, 0}))}))), "CNT-8010"));
   CHECK(has(codes(meta(box("pitm", full(0, 0, Bytes{0, 1})))), "CNT-8010"));

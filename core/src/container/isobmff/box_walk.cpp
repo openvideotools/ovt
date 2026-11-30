@@ -18,6 +18,7 @@
 #include "container/diagnostics.h"
 #include "container/isobmff/box_registry.h"
 #include "container/isobmff/decoders/fragment_boxes.h"
+#include "container/isobmff/decoders/meta_items.h"
 #include "container/isobmff/decoders/sample_entries.h"
 #include "container/isobmff/field_builder.h"
 #include "container/isobmff/paged_span.h"
@@ -282,6 +283,15 @@ uint64_t read_meta_prefix(const io::RandomAccessFile& file, BoxNodeT& n, uint64_
   return payload_begin;
 }
 
+// §8.2.3: a HEIF/AVIF still image has a top-level `meta` with a `pitm` and no `moov`/`moof`; its content
+// is an item, so CNT-0004 does not apply to it (§8.2.3).
+bool has_primary_item(const BoxNodes& top_level) {
+  return std::ranges::any_of(top_level, [](const auto& b) {
+    return b && b->fourcc == "meta" &&
+           std::ranges::any_of(b->children, [](const auto& c) { return c && c->fourcc == "pitm"; });
+  });
+}
+
 // Step 2.10: the registry row of a box; nullptr for an unknown (or implausible) type.
 const RegistryEntry* registry_row(const BoxNodeT& n, const FourCC& type, const BoxContext& ctx) {
   if (!plausible_type(type, ctx)) {
@@ -385,12 +395,13 @@ void defer_moof(WalkState& st, BoxNodeT& n, uint64_t children_begin, uint64_t en
   st.deferred->push_back(DeferredBox{pos, ctx});
 }
 
-// Checks that need a node's children: CNT-1010 on a decoded `stsd` (§8.3.2, SPEC-ASSUMPTION(#592)) and CNT-1011 on a
-// `moof` / `traf` (§8.3.5, SPEC-ASSUMPTION(#671)).
+// Checks that need a node's children: CNT-1010 on a decoded `stsd` (§8.3.2, SPEC-ASSUMPTION(#592)), CNT-1011 on a
+// `moof` / `traf` (§8.3.5, SPEC-ASSUMPTION(#671)) and CNT-8001/8003/8004/8005 on `iinf` / `iprp` / `meta` (§8.3.6).
 void check_after_children(BoxNodeT& n, const FourCC& type, bool decoded) {
   if (decoded && sv(type) == "stsd") {
     check_stsd_entry_count(n);
   }
+  check_item_boxes(n);  // §8.3.6, WI-1.214: acts on iinf, iprp and meta only
   check_fragment_children(n);
 }
 
@@ -556,7 +567,9 @@ WalkResult walk(const io::RandomAccessFile& file, std::vector<DeferredBox>* defe
   r.root_ctx.saw_moov = st.saw_moov;
   r.root_ctx.mdat_before_moov = st.mdat_before_moov;
   if (!st.saw_moov && !st.saw_moof) {
-    r.diagnostics.push_back(make_diag(DiagCode::CNT_0004, "no movie or fragment (`moov`/`moof`)", 0));
+    if (!has_primary_item(r.top_level)) {
+      r.diagnostics.push_back(make_diag(DiagCode::CNT_0004, "no movie or fragment (`moov`/`moof`)", 0));
+    }
   } else if (!st.saw_moov && st.saw_moof) {
     r.root_ctx.fragment_only = true;
     r.diagnostics.push_back(

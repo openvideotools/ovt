@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -223,6 +224,12 @@ bool extract_field(  // NOLINT(readability-function-cognitive-complexity): one m
   *out_side = std::move(s);
   *out_blocks = std::move(b);
   return true;
+}
+
+Diag unpaired_field_diag(int parity) {
+  return Diag{1, "",  // ovt.fb.Severity.Warning
+              std::string(parity == 0 ? "top" : "bottom") +
+                  " field has no second field of the same frame in the stream; reported as an unpaired field"};
 }
 
 }  // namespace ovt::ffmpeg
