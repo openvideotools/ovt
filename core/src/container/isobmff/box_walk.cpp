@@ -389,14 +389,14 @@ void defer_moof(WalkState& st, BoxNodeT& n, uint64_t children_begin, uint64_t en
                                  child_context(ctx, FourCC{'m', 'o', 'o', 'f'}, n), n.diagnostics);
     }
   }
-  check_fragment_children(n);  // SPEC-ASSUMPTION(#671)
+  check_fragment_children(n);  // CNT-1011, spec §8.3.5
   add_diag(n, DiagCode::CNT_0007,
            "box at offset " + std::to_string(pos) + " not yet expanded (lazy; call ovt_container_expand)", pos);
   st.deferred->push_back(DeferredBox{pos, ctx});
 }
 
-// Checks that need a node's children: CNT-1010 on a decoded `stsd` (§8.3.2, SPEC-ASSUMPTION(#592)), CNT-1011 on a
-// `moof` / `traf` (§8.3.5, SPEC-ASSUMPTION(#671)) and CNT-8001/8003/8004/8005 on `iinf` / `iprp` / `meta` (§8.3.6).
+// Checks that need a node's children: CNT-1010 on a decoded `stsd` (§8.3.2), CNT-1011 on a
+// `moof` / `traf` (§8.3.5) and CNT-8001/8003/8004/8005 on `iinf` / `iprp` / `meta` (§8.3.6).
 void check_after_children(BoxNodeT& n, const FourCC& type, bool decoded) {
   if (decoded && sv(type) == "stsd") {
     check_stsd_entry_count(n);
@@ -586,7 +586,7 @@ void expand_node(const io::RandomAccessFile& file, fb::BoxNodeT& node, const Box
   st.file = &file;
   node.children = walk_children(st, pos, pos + node.header_length, end, 1,
                                 child_context(ctx, FourCC{'m', 'o', 'o', 'f'}, node), node.diagnostics);
-  check_fragment_children(node);  // SPEC-ASSUMPTION(#671)
+  check_fragment_children(node);  // CNT-1011, spec §8.3.5
 }
 
 // Chapter 8 §8.2.4 rule 4 (issue #631): the located offset is a hint the container reader keeps only if the top-level
