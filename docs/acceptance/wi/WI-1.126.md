@@ -32,3 +32,9 @@ Step 5: `ovt_golden_run` reads `.json.gz` goldens (`golden_isobmff_min_structura
 2026-11-29, macOS 15.8.2 on an Apple M4, `macos-arm64-debug`, PR head 4f59d3b, 38 JVT streams,
 `OVT_REQUIRE_CORPORA=1 ctest -R golden_syntax_trace_golden_jvt_CA(MA1_Sony_C|PAMA3_Sand_F)`:
 2 of 2 passed, 0 skipped (0.67 s and 0.71 s).
+
+## Record: WI-1.126b generated streams (hosted CI has no `syn_*` corpus, so these skip there)
+
+2026-11-30, macOS 15.8.2 on an Apple M4, `macos-arm64-debug`, PR head 71ee1b7, the 11 `syn_*` streams regenerated in the
+oracle image (sha256 equal to the manifest), `OVT_REQUIRE_CORPORA=1 ctest -R syntax_trace_golden_syn_`: 11 of 11 passed,
+0 skipped (WI-1.126b block, `docs/spec/07-bitstream-and-decoders.md`).
