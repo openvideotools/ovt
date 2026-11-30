@@ -16738,10 +16738,10 @@
       "licence": "Nokia HEIF conformance files: free for testing, not redistributable",
       "licence_spdx": "LicenseRef-Nokia-HEIF-Conformance",
       "redistributable": false,
-      "url": "https://raw.githubusercontent.com/nokiatech/heif_conformance/6ff1e33481d325296d8a787432453ef3fa91f591/conformance_files/C001.heic",
-      "sha256": "b0ea1bcca6f4a1317b7a513bbf23f279e3b47dc6c6ba22031d8939cceb341456",
-      "size_bytes": 893729,
-      "upstream_path": "conformance_files/C001.heic",
+      "url": "https://raw.githubusercontent.com/nokiatech/heif_conformance/6ff1e33481d325296d8a787432453ef3fa91f591/conformance_files/C007.heic",
+      "sha256": "789ef64b3dfc7d39c38c407da8329642dcccb90473228c04ab6826c390ca4345",
+      "size_bytes": 535814,
+      "upstream_path": "conformance_files/C007.heic",
       "codecs": [
         "h265"
       ],
@@ -16750,8 +16750,7 @@
       ],
       "tags": [
         "fast"
-      ],
-      "note": "SPEC-ASSUMPTION: C001.heic is a grid image per the conformance listing; verify with ovt once WI-1.214 lands"
+      ]
     },
     {
       "id": "ts_h264_dvb",

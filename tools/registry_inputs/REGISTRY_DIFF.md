@@ -5,7 +5,7 @@
 Chapter 08 §8.2.10 step 6. Regenerated with the registry; CI fails when the error list is not empty.
 A space in a fourcc is written `$20`.
 
-Registry rows: 615; fourccs: 587.
+Registry rows: 617; fourccs: 589.
 
 ## In MP4RA but in no conformance JSON or extra entry (generic shell only)
 
@@ -27,7 +27,7 @@ Registry rows: 615; fourccs: 587.
 MP4RA registers the name only; the extra entry stays while it carries type, container or version
 information the conformance JSON lacks.
 
-`emsg`, `pssh`, `senc`, `sidx`, `ssix`, `tenc`, `wide`
+`emsg`, `ipma`, `pssh`, `senc`, `sidx`, `ssix`, `tenc`, `wide`
 
 ## Errors: hand decoders (`OVT_BOX_DECODER`) with no registry entry
 
