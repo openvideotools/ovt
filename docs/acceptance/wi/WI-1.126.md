@@ -21,7 +21,8 @@ Step 5: `ovt_golden_run` reads `.json.gz` goldens (`golden_isobmff_min_structura
   bytes stay with the WI-1.572 driver.
 - Names compare as base names after `cbs_name_map.json` `rename` and `trace_headers_ignore.txt`, as WI-1.572 does
   (#603); a CBS read split in two (`general_reserved_zero_35bits`) matches OVT's single element.
-- Only the 59 Annex B goldens are registered; the other 29 and AV1 (no golden) are WI-1.126b.
+- Part a registers the 59 Annex B goldens; part b so far adds the 11 generated Annex B streams (`syn_*.264/.265`, 70
+  tests). Containers (no `ovt syntax` unit map yet; WI-1.126c) and AV1 (no golden yet; WI-1.126d) wait, #921.
 - `--pictures N` cuts OVT's trace like `gen_h26x.py` (`h26x-index.json`); all slices of those pictures are compared,
   which is stricter than the WI text.
 - `tools/trace_names_jm.json` is written from the WI-0.555 JM fixture; no JM `trace_dec.txt` was available here.
@@ -31,3 +32,9 @@ Step 5: `ovt_golden_run` reads `.json.gz` goldens (`golden_isobmff_min_structura
 2026-11-29, macOS 15.8.2 on an Apple M4, `macos-arm64-debug`, PR head 4f59d3b, 38 JVT streams,
 `OVT_REQUIRE_CORPORA=1 ctest -R golden_syntax_trace_golden_jvt_CA(MA1_Sony_C|PAMA3_Sand_F)`:
 2 of 2 passed, 0 skipped (0.67 s and 0.71 s).
+
+## Record: WI-1.126b generated streams (hosted CI has no `syn_*` corpus, so these skip there)
+
+2026-11-30, macOS 15.8.2 on an Apple M4, `macos-arm64-debug`, PR head 71ee1b7, the 11 `syn_*` streams regenerated in the
+oracle image (sha256 equal to the manifest), `OVT_REQUIRE_CORPORA=1 ctest -R syntax_trace_golden_syn_`: 11 of 11 passed,
+0 skipped (WI-1.126b block, `docs/spec/07-bitstream-and-decoders.md`).
