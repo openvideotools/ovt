@@ -236,10 +236,18 @@ def respell_byte_arrays(elements: list[Element], arrays: set[str]) -> list[Eleme
 
 def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
     names = load_names("trace_names.json")["ovt"].get(codec, {})
+    names = {**names, **dict.fromkeys(load_names("trace_names.json")["opaque_sei"].get(codec, []), "payload_byte")}
     ignore = canon.load_list("trace_headers_ignore.txt")
     arrays = set(load_names("trace_names.json")["byte_arrays"].get(codec, []))
     units = [
-        OvtUnit(u.nal_type, [x for x in u.elements if x[3] is not None or (base_name(x[1]) in arrays and x[2])])
+        OvtUnit(
+            u.nal_type,
+            [
+                x
+                for x in u.elements
+                if x[3] is not None or (names.get(base_name(x[1]), base_name(x[1])) in arrays and x[2])
+            ],
+        )
         for u in parse_ovt(text)
     ]
     if pictures:
