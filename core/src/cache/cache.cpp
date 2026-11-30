@@ -1024,6 +1024,14 @@ std::optional<PlaneData> Entry::get_plane(std::uint32_t decode_index, fb::PlaneS
   return counted(get_plane_uncounted(decode_index, stage, plane));
 }
 
+bool Entry::has_plane(std::uint32_t decode_index, fb::PlaneStage stage, std::uint8_t plane) const noexcept {
+  if (model::stage_token(stage).empty() || plane >= kPlaneLetters.size()) {
+    return false;
+  }
+  std::error_code ec;
+  return fs::is_regular_file(impl_->plane_path(decode_index, stage, plane), ec);
+}
+
 std::optional<PlaneData> Entry::get_plane_uncounted(std::uint32_t decode_index, fb::PlaneStage stage,
                                                     std::uint8_t plane) const {
   if (model::stage_token(stage).empty() || plane >= kPlaneLetters.size()) {

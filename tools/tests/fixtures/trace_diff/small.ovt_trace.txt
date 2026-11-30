@@ -1,0 +1,104 @@
+[ovt] Unit 0  type 7 (seq_parameter_set_rbsp)  offset 0x00000004  length 22  temporal_id 0
+[ovt] ---- NAL unit header ----  (H.264 7.3.1)
+[ovt]      0  forbidden_zero_bit                                               0 = 0
+[ovt]      1  nal_ref_idc                                                     11 = 3
+[ovt]      3  nal_unit_type                                                00111 = 7 (seq_parameter_set_rbsp)
+[ovt]      8  -> IdrPicFlag = 0
+[ovt] ---- Sequence Parameter Set ----  (H.264 7.3.2.1)
+[ovt] ---- Sequence Parameter Set ----  (H.264 7.3.2.1.1)
+[ovt]      8  profile_idc                                               01100100 = 100
+[ovt]     16  constraint_set0_flag                                             0 = 0
+[ovt]     17  constraint_set1_flag                                             0 = 0
+[ovt]     18  constraint_set2_flag                                             0 = 0
+[ovt]     19  constraint_set3_flag                                             0 = 0
+[ovt]     20  constraint_set4_flag                                             0 = 0
+[ovt]     21  constraint_set5_flag                                             0 = 0
+[ovt]     22  reserved_zero_2bits                                             00 = 0
+[ovt]     24  level_idc                                                 00001010 = 10 (1.0)
+[ovt]     32  -> profile = High (100)
+[ovt]     32  seq_parameter_set_id                                             1 = 0
+[ovt]     33  chroma_format_idc                                              010 = 1 (4:2:0)
+[ovt]     36  bit_depth_luma_minus8                                            1 = 0
+[ovt]     37  bit_depth_chroma_minus8                                          1 = 0
+[ovt]     38  qpprime_y_zero_transform_bypass_flag                             0 = 0
+[ovt]     39  seq_scaling_matrix_present_flag                                  0 = 0
+[ovt]     40  log2_max_frame_num_minus4                                        1 = 0
+[ovt]     41  pic_order_cnt_type                                             011 = 2
+[ovt]     44  max_num_ref_frames                                           00100 = 3
+[ovt]     49  gaps_in_frame_num_value_allowed_flag                             0 = 0
+[ovt]     50  pic_width_in_mbs_minus1                                        010 = 1
+[ovt]     53  pic_height_in_map_units_minus1                                 010 = 1
+[ovt]     56  frame_mbs_only_flag                                              1 = 1
+[ovt]     57  direct_8x8_inference_flag                                        1 = 1
+[ovt]     58  frame_cropping_flag                                              0 = 0
+[ovt]     59  vui_parameters_present_flag                                      1 = 1
+[ovt] ---- VUI Parameters ----  (H.264 E.1.1)
+[ovt]     60  aspect_ratio_info_present_flag                                   1 = 1
+[ovt]     61  aspect_ratio_idc                                          00000001 = 1 (1:1)
+[ovt]     69  overscan_info_present_flag                                       0 = 0
+[ovt]     70  video_signal_type_present_flag                                   0 = 0
+[ovt]     71  chroma_loc_info_present_flag                                     0 = 0
+[ovt]     72  timing_info_present_flag                                         1 = 1
+[ovt]     73  num_units_in_tick                                 00000000000000000000000000000001 = 1
+[ovt]    105  time_scale                                        00000000000000000000000000001010 = 10
+[ovt]    137  fixed_frame_rate_flag                                            0 = 0
+[ovt]    138  -> frame_rate = 5 fps
+[ovt]    138  nal_hrd_parameters_present_flag                                  0 = 0
+[ovt]    139  vcl_hrd_parameters_present_flag                                  0 = 0
+[ovt]    140  pic_struct_present_flag                                          0 = 0
+[ovt]    141  bitstream_restriction_flag                                       1 = 1
+[ovt]    142  motion_vectors_over_pic_boundaries_flag                          1 = 1
+[ovt]    143  max_bytes_per_pic_denom                                          1 = 0
+[ovt]    144  max_bits_per_mb_denom                                            1 = 0
+[ovt]    145  log2_max_mv_length_horizontal                              0001001 = 8
+[ovt]    152  log2_max_mv_length_vertical                                0001001 = 8
+[ovt]    159  max_num_reorder_frames                                           1 = 0
+[ovt]    160  max_dec_frame_buffering                                      00100 = 3
+[ovt] ---- rbsp_trailing_bits ----  (H.264 7.3.2.11)
+[ovt]    165  rbsp_stop_one_bit                                                1 = 1
+[ovt] Unit 1  type 8 (pic_parameter_set_rbsp)  offset 0x0000001E  length 6  temporal_id 0
+[ovt] ---- NAL unit header ----  (H.264 7.3.1)
+[ovt]      0  forbidden_zero_bit                                               0 = 0
+[ovt]      1  nal_ref_idc                                                     11 = 3
+[ovt]      3  nal_unit_type                                                01000 = 8 (pic_parameter_set_rbsp)
+[ovt] ---- Picture Parameter Set ----  (H.264 7.3.2.2)
+[ovt]      8  pic_parameter_set_id                                             1 = 0
+[ovt]      9  seq_parameter_set_id                                             1 = 0
+[ovt]     10  entropy_coding_mode_flag                                         1 = 1 (CABAC)
+[ovt]     11  bottom_field_pic_order_in_frame_present_flag                     0 = 0
+[ovt]     12  num_slice_groups_minus1                                          1 = 0
+[ovt]     13  num_ref_idx_l0_default_active_minus1                           011 = 2
+[ovt]     16  num_ref_idx_l1_default_active_minus1                             1 = 0
+[ovt]     17  weighted_pred_flag                                               1 = 1
+[ovt]     18  weighted_bipred_idc                                             00 = 0 (default)
+[ovt]     20  pic_init_qp_minus26                                          00111 = -3
+[ovt]     25  pic_init_qs_minus26                                              1 = 0
+[ovt]     26  chroma_qp_index_offset                                       00101 = -2
+[ovt]     31  deblocking_filter_control_present_flag                           1 = 1
+[ovt]     32  constrained_intra_pred_flag                                      0 = 0
+[ovt]     33  redundant_pic_cnt_present_flag                                   0 = 0
+[ovt]     34  transform_8x8_mode_flag                                          1 = 1
+[ovt]     35  pic_scaling_matrix_present_flag                                  0 = 0
+[ovt]     36  second_chroma_qp_index_offset                                00101 = -2
+[ovt] ---- rbsp_trailing_bits ----  (H.264 7.3.2.11)
+[ovt]     41  rbsp_stop_one_bit                                                1 = 1
+[ovt] Unit 2  type 5 (slice_layer_without_partitioning_rbsp (IDR))  offset 0x00000027  length 385  temporal_id 0
+[ovt] ---- NAL unit header ----  (H.264 7.3.1)
+[ovt]      0  forbidden_zero_bit                                               0 = 0
+[ovt]      1  nal_ref_idc                                                     11 = 3
+[ovt]      3  nal_unit_type                                                00101 = 5 (slice_layer_without_partitioning_rbsp (IDR))
+[ovt] ---- slice_layer_without_partitioning_rbsp ----  (H.264 7.3.2.8)
+[ovt] ---- Slice Header ----  (H.264 7.3.3)
+[ovt]      8  first_mb_in_slice                                                1 = 0
+[ovt]      9  slice_type                                                 0001000 = 7 (I)
+[ovt]     16  pic_parameter_set_id                                             1 = 0
+[ovt]     17  frame_num                                                     0000 = 0
+[ovt]     21  idr_pic_id                                                       1 = 0
+[ovt] ---- dec_ref_pic_marking ----  (H.264 7.3.3.3)
+[ovt]     22  no_output_of_prior_pics_flag                                     0 = 0
+[ovt]     23  long_term_reference_flag                                         0 = 0
+[ovt]     24  slice_qp_delta                                             0001010 = 5
+[ovt]     31  disable_deblocking_filter_idc                                    1 = 0
+[ovt]     32  slice_alpha_c0_offset_div2                                       1 = 0
+[ovt]     33  slice_beta_offset_div2                                           1 = 0
+[ovt]     34  slice_data                                                      -- = --

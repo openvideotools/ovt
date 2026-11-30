@@ -22,6 +22,7 @@
 #include "index/h265_index.h"
 #include "index/lazy_syntax.h"
 #include "ovt/cxx/syntax/h265/active_sets.hpp"
+#include "ovt/cxx/syntax/h265/aud.hpp"
 #include "ovt/cxx/syntax/h265/nal_header.hpp"
 #include "ovt/cxx/syntax/h265/pps.hpp"
 #include "ovt/cxx/syntax/h265/sei.hpp"
@@ -209,8 +210,20 @@ class H265Dispatch final : public CodecDispatch {
         buffering_period_sps_id_ = ctx.buffering_period_sps_id;
         break;
       }
+      case kAudNut:
+        (void)parse_access_unit_delimiter(br, sb);
+        break;
+      case kEosNut:
+        (void)parse_end_of_seq(br, sb);
+        break;
+      case kEobNut:
+        (void)parse_end_of_bitstream(br, sb);
+        break;
+      case kFdNut:
+        (void)parse_filler_data(br, sb);
+        break;
       default:
-        break;  // AUD, EOS, EOB, filler data and the reserved / unspecified types stay opaque (S4 "other")
+        break;  // the reserved / unspecified types stay opaque (S4 "other")
     }
   }
 
