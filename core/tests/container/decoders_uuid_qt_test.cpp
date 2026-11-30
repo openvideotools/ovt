@@ -433,6 +433,27 @@ TEST_CASE("syn_mp4_piff: the PIFF uuid nodes carry their descriptions and CNT-60
   };
   CHECK(described("PIFF TrackEncryptionBox"));
   CHECK(described("PIFF SampleEncryptionBox"));
+  // Every PIFF node decodes without an Error, and the fields carry real values.
+  bool tenc_seen = false;
+  bool senc_seen = false;
+  for (const BoxNodeT* n : uuids) {
+    for (const auto& d : n->diagnostics) {
+      INFO(n->description << ": " << d->code << " " << d->message);
+      CHECK(d->severity != ovt::fb::Severity::Error);
+    }
+    if (n->description == "PIFF TrackEncryptionBox") {
+      tenc_seen = true;
+      const uint64_t iv = field(*n, "default_IV_size").uvalue;
+      CHECK((iv == 8 || iv == 16));
+      CHECK(field(*n, "default_KID").svalue.size() == 36);
+    } else if (n->description == "PIFF SampleEncryptionBox") {
+      senc_seen = true;
+      CHECK(field(*n, "sample_count").uvalue > 0);
+      CHECK(!has_code(*n, "CNT-6001"));
+    }
+  }
+  CHECK(tenc_seen);
+  CHECK(senc_seen);
 }
 
 TEST_CASE("misc_pixel_motion_photo: the XMP uuid derives the video offset",
