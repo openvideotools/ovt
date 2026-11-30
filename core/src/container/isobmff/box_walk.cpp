@@ -283,7 +283,7 @@ uint64_t read_meta_prefix(const io::RandomAccessFile& file, BoxNodeT& n, uint64_
   return payload_begin;
 }
 
-// SPEC-ASSUMPTION(#911): a HEIF/AVIF still image has a top-level `meta` with a `pitm` and no `moov`/`moof`; its content
+// §8.2.3: a HEIF/AVIF still image has a top-level `meta` with a `pitm` and no `moov`/`moof`; its content
 // is an item, so CNT-0004 does not apply to it (§8.2.3).
 bool has_primary_item(const BoxNodes& top_level) {
   return std::ranges::any_of(top_level, [](const auto& b) {
@@ -567,7 +567,7 @@ WalkResult walk(const io::RandomAccessFile& file, std::vector<DeferredBox>* defe
   r.root_ctx.saw_moov = st.saw_moov;
   r.root_ctx.mdat_before_moov = st.mdat_before_moov;
   if (!st.saw_moov && !st.saw_moof) {
-    if (!has_primary_item(r.top_level)) {  // SPEC-ASSUMPTION(#911)
+    if (!has_primary_item(r.top_level)) {
       r.diagnostics.push_back(make_diag(DiagCode::CNT_0004, "no movie or fragment (`moov`/`moof`)", 0));
     }
   } else if (!st.saw_moov && st.saw_moof) {

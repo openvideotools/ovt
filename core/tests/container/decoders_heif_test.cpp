@@ -152,8 +152,7 @@ TEST_CASE("meta: ISO FullBox and QuickTime dialects (AT3, CNT-1006)", "[containe
   CHECK(has_code(meta, "CNT-1006"));
   CHECK(meta.version == -1);
   REQUIRE(node_at(meta, "hdlr") != nullptr);
-  // SPEC-ASSUMPTION(#905): the renaming of `ilst` children by their `keys` entry is WI-1.215; AT3 asserts CNT-1006
-  // here.
+  // The renaming of `ilst` children by their `keys` entry is WI-1.215; AT3 asserts CNT-1006 here (spec pass 41).
 }
 
 TEST_CASE("pitm: item_ID of 16 and 32 bits", "[container][decoders][heif][fast]") {
@@ -380,7 +379,7 @@ TEST_CASE("heif_heic_grid matches the MP4Box golden and every dimg reference res
   for (const char* code : {"CNT-8001", "CNT-8002", "CNT-8003", "CNT-8004", "CNT-8005"}) {
     CHECK_FALSE(any_code(*meta, code));  // CNT-8005: every `dimg` and `pitm` reference resolves
   }
-  // SPEC-ASSUMPTION(#911): a still image has no `moov`, and that is not an error.
+  // A still image has no `moov`, and that is not an error (§8.2.3).
   CHECK(std::ranges::none_of(walked.diagnostics, [](const auto& d) { return d->code == "CNT-0004"; }));
 
   std::ifstream gf(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "tests/golden/heif/heif_heic_grid.mp4box-diso.json");
