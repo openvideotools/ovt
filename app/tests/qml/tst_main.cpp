@@ -94,7 +94,6 @@ class Setup : public QObject {
       n->kind = SyntaxValueKind::UInt;
       n->uvalue = value;
       n->descriptor = "ue(v)";
-      // SPEC-ASSUMPTION(#916): the parser's SPS scope reference, as the real parser emits it (FR-SYN-007).
       n->spec_ref = "H.264 7.3.2.1.1";
       n->span = std::make_unique<BitSpan>(bit, len);
       return n;
