@@ -102,6 +102,22 @@
     {"emsg", "", true},
     // WI-1.238 gap audit: registered in colour_hdr.cpp but missing from the table above.
     {"dvwC", "hvc1", false, "stsd"},
+    // WI-1.214 group F: metadata and HEIF item boxes.
+    {"pitm", "meta", true},
+    {"iinf", "meta", true},
+    {"infe", "iinf", true},
+    {"iloc", "meta", true},
+    {"ipma", "iprp", true},
+    {"dimg", "iref", false},
+    {"ispe", "ipco", true},
+    {"pixi", "ipco", true},
+    {"irot", "ipco", false},
+    {"imir", "ipco", false},
+    {"auxC", "ipco", true},
+    {"rloc", "ipco", true},
+    {"lsel", "ipco", false},
+    {"a1op", "ipco", false},
+    {"a1lx", "ipco", false},
     // WI-1.216 groups K and M: `uuid` boxes (the usertype is in `fourcc`; "uuid" = unknown usertype) and QuickTime.
     {"uuid:8974dbce-7be7-4c51-84f9-7148f9882554", "schi", true},
     {"uuid:a2394f52-5a9b-4f14-a244-6c427c648df4", "traf", true},

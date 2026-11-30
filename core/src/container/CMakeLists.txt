@@ -20,6 +20,7 @@ target_sources(
           isobmff/decoders/codec_config.cpp
           isobmff/decoders/colour_hdr.cpp
           isobmff/decoders/encryption.cpp
+          isobmff/decoders/meta_items.cpp
           isobmff/decoders/movie.cpp
           isobmff/decoders/pssh_systems.cpp
           isobmff/decoders/quicktime.cpp

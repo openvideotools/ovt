@@ -36,7 +36,13 @@
     "tfdt": {"baseMediaDecodeTime": "baseMediaDecodeTime"},
     "trun": {"SampleCount": "sample_count", "DataOffset": "data_offset"},
     "mfro": {"container_size": "size"},
-    "tfra": {"TrackId": "track_ID", "number_of_entries": "number_of_entry"}
+    "tfra": {"TrackId": "track_ID", "number_of_entries": "number_of_entry"},
+    "pitm": {"item_ID": "item_ID"},
+    "iloc": {"offset_size": "offset_size", "length_size": "length_size", "base_offset_size": "base_offset_size",
+             "index_size": "index_size"},
+    "ipma": {"entry_count": "entry_count"},
+    "ispe": {"image_width": "image_width", "image_height": "image_height"},
+    "dimg": {"from_item_id": "from_item_ID"}
   },
   "records": {"AVCDecoderConfigurationRecord": true},
   "entries": {
@@ -59,6 +65,14 @@
                                                     "CTSOffset": "sample_composition_time_offset"}},
     "RandomAccessEntry": {"array": "entries", "fields": {"time": "time", "moof_offset": "moof_offset",
                                                         "traf": "traf_number", "trun": "trun_number",
-                                                        "sample": "sample_number"}}
+                                                        "sample": "sample_number"}},
+    "ItemLocationEntry": {"array": "items", "fields": {"item_ID": "item_ID", "data_reference_index": "data_reference_index",
+                                                       "base_offset": "base_offset",
+                                                       "construction_method": "construction_method"}},
+    "ItemExtentEntry": {"array": "extents", "fields": {"extent_index": "extent_index", "extent_offset": "extent_offset",
+                                                       "extent_length": "extent_length"}},
+    "AssociationEntry": {"array": "entries", "fields": {"item_ID": "item_ID", "association_count": "association_count"}},
+    "Property": {"array": "associations", "fields": {"index": "property_index", "essential": "essential"}},
+    "ItemReferenceBoxEntry": {"array": "to_item_IDs", "value": "ItemID"}
   }
 }

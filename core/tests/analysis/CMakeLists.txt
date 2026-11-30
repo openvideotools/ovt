@@ -30,7 +30,8 @@ target_link_libraries(ovt_tests_analysis_api PRIVATE ovt_core_objects ovt::flags
 target_compile_definitions(
   ovt_tests_analysis_api
   PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
-          "OVT_INDEX_BUILDER_SEEDS=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+          "OVT_INDEX_BUILDER_SEEDS=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\""
+          "OVT_TEST_BINARY_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
 add_dependencies(ovt_tests_analysis_api ${_ovt_mock_plugins})
 ovt_set_license(ovt_tests_analysis_api "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_analysis_api)
@@ -41,3 +42,15 @@ target_include_directories(ovt_tests_analysis_c_api PRIVATE "${PROJECT_SOURCE_DI
 set_target_properties(ovt_tests_analysis_c_api PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 ovt_set_license(ovt_tests_analysis_c_api "LGPL-2.1-or-later")
 add_dependencies(ovt_tests_analysis_api ovt_tests_analysis_c_api)
+
+# WI-2.152: the FrameCache adapter (chapter 7 §7.5.5) over a temporary disk cache, and the Session served from it.
+add_executable(ovt_tests_analysis_cache test_analysis_cache.cpp)
+target_include_directories(ovt_tests_analysis_cache PRIVATE "${PROJECT_SOURCE_DIR}/core/src"
+                                                            "${PROJECT_SOURCE_DIR}/core/tests")
+target_link_libraries(ovt_tests_analysis_cache PRIVATE ovt_core_objects ovt::flags ${flatbuffers_TARGET}
+                                                       ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_analysis_cache PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+                                                            "OVT_TEST_BINARY_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
+add_dependencies(ovt_tests_analysis_cache ${_ovt_mock_plugins})
+ovt_set_license(ovt_tests_analysis_cache "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_analysis_cache)

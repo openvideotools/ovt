@@ -63,6 +63,9 @@
     {"fourcc": "sidx", "type": "FullBox", "description": "Segment index", "containers": ["file"], "spec_ref": "ISO/IEC 14496-12:2022", "versions": [0, 1]},
     {"fourcc": "ssix", "type": "FullBox", "description": "Subsegment index", "containers": ["file"], "spec_ref": "ISO/IEC 14496-12:2022", "versions": [0]},
     {"fourcc": "emsg", "type": "FullBox", "description": "Event message", "containers": ["file"], "spec_ref": "ISO/IEC 23009-1", "versions": [0, 1]},
-    {"fourcc": "uuid:d4807ef2-ca39-4695-8e54-26cb9e46a79f", "type": "FullBox", "description": "Smooth Streaming next fragments (tfrf)", "containers": ["traf"], "spec_ref": "MS-SSTR §2.2.4.5", "versions": [0, 1]}
+    {"fourcc": "uuid:d4807ef2-ca39-4695-8e54-26cb9e46a79f", "type": "FullBox", "description": "Smooth Streaming next fragments (tfrf)", "containers": ["traf"], "spec_ref": "MS-SSTR §2.2.4.5", "versions": [0, 1]},
+    {"fourcc": "ipma", "type": "FullBox", "description": "ItemPropertyAssociation", "containers": ["iprp"], "spec_ref": "ISO/IEC 14496-12:2022 §8.11.14.3", "versions": [0, 1], "flags": [{"name": "LargePropertyIndex", "value": "0x000001"}], "kind": "Leaf"},
+    {"fourcc": "a1op", "type": "Box", "description": "AV1 operating point selector", "containers": ["ipco"], "spec_ref": "AV1-AVIF §2.3.2.1.1"},
+    {"fourcc": "a1lx", "type": "Box", "description": "AV1 layered image indexing", "containers": ["ipco"], "spec_ref": "AV1-AVIF §2.3.2.1.2"}
   ]
 }

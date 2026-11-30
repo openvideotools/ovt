@@ -521,7 +521,12 @@ struct FakeCache final : ovt::analysis::SessionCache {
     auto it = entries.find(decode_index);
     return it == entries.end() ? std::nullopt : std::optional(it->second);
   }
-  void store(uint32_t decode_index, std::span<const uint8_t> fa, uint32_t stage_mask) noexcept override {
+  std::optional<ovt::model::PlaneView> lookup_plane(uint32_t /*decode_index*/, ovt::fb::PlaneStage /*stage*/,
+                                                    uint8_t /*plane*/) noexcept override {
+    return std::nullopt;
+  }
+  void store(uint32_t decode_index, std::span<const uint8_t> fa, uint32_t stage_mask,
+             std::span<const ovt::model::PlaneView> /*planes*/) noexcept override {
     entries[decode_index] = {{fa.begin(), fa.end()}, stage_mask};
   }
 };
