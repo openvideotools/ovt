@@ -231,7 +231,7 @@ void check_sps_rows(const std::vector<std::uint8_t>& bytes) {
   CHECK(model.toolTip(idx) == head.join(QStringLiteral(" · ")) + QLatin1Char('\n') + sentence);
 
   // WI-1.467 AT2 on the same parsed SPS: the Spec cell of log2_max_frame_num_minus4 carries the reference the popup
-  // the WI text.
+  // shows, and it splits into the standard and the clause the Open link needs.
   const auto log2 = std::find_if(rows.begin(), rows.end(), [](const SyntaxTree::Row& r) {
     return r.node->name()->string_view() == "log2_max_frame_num_minus4";
   });
