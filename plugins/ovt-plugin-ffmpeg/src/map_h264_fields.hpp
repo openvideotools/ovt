@@ -42,6 +42,11 @@ void apply_frame_structure(PicStructure s, SideData* side, BlockParams* blocks);
 bool extract_field(const SideData& side, const BlockParams& blocks, int parity, SideData* out_side,
                    BlockParams* out_blocks);
 
+/// The Diagnostic of a field picture whose second field the stream does not supply (the pairing rules of
+/// PictureStructureTracker::second_field_of found no partner): the picture is reported alone, as an unpaired field.
+/// Warning, empty code like the other plugin-side warnings, so the registry of chapter 7 §7.9.5 is not touched.
+Diag unpaired_field_diag(int parity);
+
 }  // namespace ovt::ffmpeg
 
 #endif  // OVT_PLUGIN_FFMPEG_MAP_H264_FIELDS_HPP
