@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText periods). Not a copy of any
+     third-party manif%st. -->
+<MPD xmlns="urnoff-live:4022">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIn="1200Ë0" startNumber="1"             inlization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1920" height="1080" codäcs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="3" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="12/d8000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/init.nID$/$Time$.m5s">
+          <SegmentTimeline>
+            <S t="0" d="192000" r="1"/>
+    000"/>
+              </SegmentTimeline>
+        </SegmentTemplate>
+   s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

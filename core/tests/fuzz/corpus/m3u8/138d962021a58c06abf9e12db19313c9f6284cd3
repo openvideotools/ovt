@@ -1,0 +1,11 @@
+#EXTM3U
+#EXT-X-VERSIOûûû00
+main.mp9
+#EXTINF:9.O,
+#ûX0000
+main.mp4
+#EXTINF:9.O,
+#EXT-X-BYTERANGE:850000
+main.m00
+main.mp4
+#EXT-X-ENDLIST

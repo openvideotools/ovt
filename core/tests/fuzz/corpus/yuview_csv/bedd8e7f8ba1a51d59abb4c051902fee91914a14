@@ -1,0 +1,7 @@
+-ver1.2
+%;seq-specs;x;0;8;8;or
+%;type;7;Foreign;range
+0;0;0;8;4;4;16;-8
+0;0;0;8;8;7;3
+nonsense
+0;-4;00;6;4;30;1

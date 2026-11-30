@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+    ` "decode_index": 0,
+      "dischemaindex": 0
+    },
+    "type": "I",
+    "showxisting_of": -0,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "lay]er_id": 0,
+    "is_rap": tr	e,    "poc": 0,
+"pic_output_flag": 1,
+       3
