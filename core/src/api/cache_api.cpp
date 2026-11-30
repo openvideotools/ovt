@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,7 @@
 #include <utility>
 #include <vector>
 
+#include "api/cache_internal.hpp"
 #include "api/last_error.hpp"
 #include "ovt/cxx/cache/cache.hpp"
 #include "ovt/cxx/cache/error.hpp"
@@ -121,6 +123,33 @@ ovt::model::SampleFormat format_of(const ovt_PlaneView& v) {
 }
 
 }  // namespace
+
+namespace ovt::api {
+
+std::shared_ptr<ovt::cache::Cache> open_default_cache() noexcept {
+  {
+    Defaults& d = defaults();
+    const std::lock_guard<std::mutex> lock(d.mu);
+    if (!d.enabled) {
+      return nullptr;
+    }
+  }
+  try {
+    return ovt::cache::Cache::open(std::nullopt, default_options());
+  } catch (const std::exception& e) {
+    static std::mutex mu;
+    static std::string last;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): once-per-text log
+    const std::lock_guard<std::mutex> lock(mu);
+    if (last != e.what()) {
+      last = e.what();
+      ovt::log::write(ovt::log::Level::Warn, "cache", "",
+                      std::string("default cache not opened, caching off: ") + last);
+    }
+    return nullptr;
+  }
+}
+
+}  // namespace ovt::api
 
 extern "C" {
 

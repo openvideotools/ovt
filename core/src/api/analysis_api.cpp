@@ -5,6 +5,9 @@
 // ovt_Stream to one plugin, owns the stream's PictureStore (chapter 6 §6.6.2: per-stream budgets) and drives the
 // GOP-local Session of core/src/analysis/session.cpp under the caller's ovt_Job. ovt_analysis_range() is WI-2.523.
 
+#include <flatbuffers/flatbuffers.h>
+
+#include <algorithm>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -19,25 +22,34 @@
 #include <utility>
 #include <vector>
 
+#include "analysis/analysis_cache.hpp"
 #include "analysis/session.hpp"
 #include "api/buffer.hpp"
+#include "api/cache_internal.hpp"
 #include "api/stream_internal.hpp"
 #include "container/container.hpp"
 #include "io/ovt_file.hpp"
 #include "jobs/job_internal.hpp"
 #include "ovt/analysis.h"
 #include "ovt/cxx/analysis/decoder_plugin_registry.hpp"
+#include "ovt/cxx/analysis/frame_cache.hpp"
+#include "ovt/cxx/cache/cache.hpp"
 #include "ovt/cxx/jobs.hpp"
 #include "ovt/cxx/log.hpp"
 #include "ovt/cxx/model/picture_store.hpp"
 #include "ovt/cxx/model/plane.hpp"
 #include "ovt/decode.h"
 #include "ovt/status.h"
+#include "ovt_model_generated.h"
 
 struct ovt_Analysis {
   ovt_Stream* stream = nullptr;                         // not owned; outlives the handle
   const ovt::analysis::LoadedPlugin* plugin = nullptr;  // owned by the process registry
   std::unique_ptr<ovt::model::PictureStore> store;      // declared before the session, which points to it
+  // WI-2.152: the disk cache behind the session (chapter 7 §7.5.5), all three null when caching is off.
+  std::shared_ptr<ovt::cache::Cache> cache;
+  std::unique_ptr<ovt::analysis::FrameCache> frame_cache;
+  std::unique_ptr<ovt::analysis::SessionFrameCache> session_cache;
   std::unique_ptr<ovt::analysis::Session> session;
   std::atomic<bool> busy{false};  // §12.3.1 rule 4: one thread at a time
 };
@@ -107,6 +119,38 @@ ovt::model::PictureStore::Limits store_limits() noexcept {
   return limits;
 }
 
+// Chapter 6 §6.6.3 "cache planes" until a setting exists (#899): desktop on, Android off.
+#ifdef __ANDROID__
+constexpr bool kCachePlanes = false;
+#else
+constexpr bool kCachePlanes = true;
+#endif
+
+// Attaches the default disk cache to `handle` (§7.5.5) when it is enabled and the index carries a source hash.
+void attach_cache(ovt_Analysis& handle, ovt::analysis::SessionOptions& options) {
+  flatbuffers::Verifier verifier(handle.stream->index.data(), handle.stream->index.size());
+  if (!verifier.VerifyBuffer<ovt::fb::StreamIndex>(nullptr)) {
+    return;
+  }
+  const auto* hash = flatbuffers::GetRoot<ovt::fb::StreamIndex>(handle.stream->index.data())->source_hash();
+  if (hash == nullptr || hash->size() != 32) {
+    return;
+  }
+  handle.cache = ovt::api::open_default_cache();
+  if (handle.cache == nullptr) {
+    return;
+  }
+  ovt::analysis::CacheKey base;
+  std::copy_n(hash->data(), base.source_hash.size(), base.source_hash.begin());
+  base.plugin_id = handle.plugin->caps->id;
+  base.plugin_version = handle.plugin->caps->version;
+  base.codec = handle.stream->codec;
+  handle.frame_cache = std::make_unique<ovt::analysis::FrameCache>(handle.cache.get());
+  handle.session_cache =
+      std::make_unique<ovt::analysis::SessionFrameCache>(*handle.frame_cache, std::move(base), kCachePlanes);
+  options.cache = handle.session_cache.get();
+}
+
 void fill_view(const ovt::model::PlaneView& v, ovt_PlaneView& out) noexcept {
   out = ovt_PlaneView{};
   out.struct_size = sizeof(ovt_PlaneView);
@@ -156,6 +200,7 @@ OVT_API ovt_status ovt_analysis_open(ovt_Stream* stream, const char* plugin_id, 
     handle->store = std::make_unique<ovt::model::PictureStore>(store_limits());
     ovt::analysis::SessionOptions options;
     options.store = handle->store.get();  // elementary streams only (§7.4): no codec_private; threads = default
+    attach_cache(*handle, options);
     handle->session = std::make_unique<ovt::analysis::Session>(*stream->container->file->file, stream->index, *plugin,
                                                                std::move(options));
     *out = handle.release();

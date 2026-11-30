@@ -6,6 +6,7 @@
 // would find it (chapter 7 §7.5.1). The GOP-local algorithm itself is covered by test_analysis_session.cpp.
 
 #include <flatbuffers/flatbuffers.h>
+#include <unistd.h>
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -17,6 +18,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "io/memory_file.hpp"
@@ -33,9 +35,25 @@ namespace {
 using Bytes = std::vector<uint8_t>;
 
 // The process registry scans $OVT_PLUGIN_PATH on first use: point it at the plane-emitting mock before any test runs.
+// WI-2.152: ovt_analysis_open attaches the default disk cache, so it is pointed at a directory of this process's
+// own, removed at exit (CTest runs the test cases as parallel processes, so a shared directory would race).
+struct CacheDir {
+  std::string path = std::string(OVT_TEST_BINARY_DIR) + "/api_cache/" + std::to_string(::getpid());
+  ~CacheDir() {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+  }
+  CacheDir() = default;
+  CacheDir(const CacheDir&) = delete;
+  CacheDir& operator=(const CacheDir&) = delete;
+  CacheDir(CacheDir&&) = delete;
+  CacheDir& operator=(CacheDir&&) = delete;
+};
+const CacheDir g_cache_dir;
 const bool g_plugin_path_set = [] {
   const std::string dir = std::string(OVT_MOCK_PLUGIN_ROOT) + "/planes";
-  return ::setenv("OVT_PLUGIN_PATH", dir.c_str(), 1) == 0;  // NOLINT(concurrency-mt-unsafe): before main()
+  return ::setenv("OVT_PLUGIN_PATH", dir.c_str(), 1) == 0 &&           // NOLINT(concurrency-mt-unsafe): before main()
+         ::setenv("OVT_CACHE_DIR", g_cache_dir.path.c_str(), 1) == 0;  // NOLINT(concurrency-mt-unsafe)
 }();
 
 Bytes seed(std::string_view name) {
@@ -205,6 +223,27 @@ TEST_CASE("ovt_analysis_frame: a caller-owned FrameAnalysis whose planes resolve
   take(buf);
   REQUIRE(ovt_analysis_frame(o.analysis, t, 0x3U, nullptr, &buf) == OVT_OK);
   CHECK(take(buf) == first);
+
+  // WI-2.152: the frame and its planes went to the default disk cache ($OVT_CACHE_DIR here), and a second handle on
+  // the stream is answered from it with the planes resolving (chapter 7 §7.5.5).
+  const std::filesystem::path entry = std::filesystem::path(g_cache_dir.path) / hex_of(*index.source_hash());
+  CHECK(std::filesystem::is_regular_file(entry / "frames" / "00000001.fa.zst"));
+  CHECK(std::filesystem::is_regular_file(entry / "planes" / "00000001" / "recon-y.pl.zst"));
+  ovt_Analysis* again = nullptr;
+  REQUIRE(ovt_analysis_open(o.stream, nullptr, &again) == OVT_OK);
+  REQUIRE(ovt_analysis_frame(again, t, 0x3U, nullptr, &buf) == OVT_OK);
+  CHECK(take(buf) == first);
+  ovt_PlaneView restored{};
+  REQUIRE(ovt_analysis_plane(again, (prefix + "pred/u").c_str(), &restored) == OVT_OK);
+  REQUIRE(restored.data != nullptr);
+  REQUIRE(restored.width > 0);
+  for (uint32_t y = 0; y < restored.height; ++y) {
+    for (uint32_t x = 0; x < restored.width; ++x) {
+      const uint8_t sample = restored.data[y * restored.stride_bytes + x];  // NOLINT(*-pro-bounds-pointer-arithmetic)
+      REQUIRE(sample == mock_sample(t, 1, 1, x, y));
+    }
+  }
+  ovt_analysis_close(again);
 }
 
 TEST_CASE("ovt_analysis_frame: argument errors, cancellation through the job, the WI-2.523 stub",
