@@ -240,7 +240,7 @@ TEST_CASE("an XMP uuid detects a Google MicroVideo and derives the video offset"
       "<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?><x:xmpmeta xmlns:x='adobe:ns:meta/'>"
       "<rdf:Description xmlns:GCamera='http://ns.google.com/photos/1.0/camera/' GCamera:MicroVideo=\"1\" "
       "GCamera:MicroVideoVersion=\"1\" GCamera:MicroVideoOffset=\"" +
-      std::to_string(n) + "\" GCamera:MicroVideoPresentationTimestampUs=\"1500000\"/></x:xmpmeta><?xpacket end='w'?>";
+      std::to_string(n) + R"(" GCamera:MicroVideoPresentationTimestampUs="1500000"/></x:xmpmeta><?xpacket end='w'?>)";
   const Bytes xmp_box = uuid_box(kXmp, str(xmp));
   const Bytes mdat = box("mdat", filled(30000, 0));
   const Bytes file = cat({xmp_box, mdat, video});
