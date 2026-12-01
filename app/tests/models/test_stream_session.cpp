@@ -347,7 +347,10 @@ TEST_CASE("StreamSession: AT2 the first H264/H265/AV1 track is chosen and the tr
   CHECK(fx.core->live() == 0);
 }
 
-TEST_CASE("StreamSession: AT2 over the library on a two-video-track file", "[gui][open][needs-corpus]") {
+// SPEC-ASSUMPTION(#160): the manifest's mpegff_hevc_dual_track stands in with the single-track hvc1_only.mp4 until the
+// MP4Box mux step exists, so this case checks the library's TrackInfo path (every track listed, the first eligible one
+// chosen) and asserts two video tracks only once the real file is there; the stub case above covers two tracks.
+TEST_CASE("StreamSession: AT2 over the library on an ISOBMFF file's TrackInfo", "[gui][open][needs-corpus]") {
   const std::filesystem::path clip = ovt::test::corpus_or_skip("mpegff_hevc_dual_track");
   Fixture fx(ovt::app::coreStreamApi());
   fx.project.openFile(QString::fromStdString(clip.string()));
@@ -363,8 +366,9 @@ TEST_CASE("StreamSession: AT2 over the library on a two-video-track file", "[gui
       first_video = first_video < 0 ? track.index : first_video;
     }
   }
-  CHECK(video >= 2);
+  CHECK(video >= (clip.filename() == "hvc1_only.mp4" ? 1 : 2));
   CHECK(session->trackIndex() == first_video);
+  CHECK_FALSE(session->tracks().front().elementary);  // read from TrackInfo, not the elementary-stream fallback
   CHECK(session->trackList().size() == static_cast<qsizetype>(session->tracks().size()));
   fx.project.closeAll();
 }
