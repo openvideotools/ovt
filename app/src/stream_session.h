@@ -128,8 +128,7 @@ class StreamSession : public QObject {
   [[nodiscard]] int trackIndex() const { return track_; }
   [[nodiscard]] const std::vector<TrackEntry>& tracks() const { return tracks_; }
   // The track list for QML: {index, label, video, eligible, chosen} per track.
-  // SPEC-ASSUMPTION(#955): this is the "Open-as track list" of WI-2.490 AT2; no dialog shows it yet (the Container
-  // panel's Tracks tab of §11.3.7 will).
+  // WI-2.490 AT2: the list the Tracks tab of §11.3.7 reads; no dialog shows it yet.
   [[nodiscard]] QVariantList trackList() const;
   [[nodiscard]] QString trackText() const;
   [[nodiscard]] StreamIndexModel* indexModel() const { return index_model_; }
