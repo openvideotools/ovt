@@ -35,5 +35,5 @@ on the device; `app/tests/a11y/test_a11y.cpp` does not exist yet, so the check l
 ## Owed
 
 - WI-A.453b: the 48 dp scan over every other panel once `app/tests/a11y/test_a11y.cpp` exists, and touch gestures for the panels that get wheel zoom. Test 3 belongs to both parts; WI-A.453 is Done only when every panel passes.
-- Emulator and Chromebook runs of the pinch, long-press and two-finger tap with real touch input.
+- Owed hardware evidence: emulator and Chromebook runs of the pinch, long-press and two-finger tap with real touch input.
 - A mouse right-click on a Chromebook (test 2).
