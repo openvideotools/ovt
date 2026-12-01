@@ -31,7 +31,7 @@ def walk(n):
     if isinstance(n, dict):
         if "fourcc" in n:
             cc = n["fourcc"]
-            if cc not in ("\x00\x00\x00\x00", "") and not set(
+            if cc not in ("\x00\x00\x00\x00", "\\x00\\x00\\x00\\x00", "") and not set(
                 kinds.get(cc, {"?"})
             ).isdisjoint(COUNTED | {"?"}):
                 total += 1

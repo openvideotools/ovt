@@ -16,7 +16,7 @@ The registry kind is not in the probe JSON, so `wi_4214_at3_count.py` reads it f
 tmp=$(mktemp -d)
 i=0
 for f in "$OVT_CORPORA_DIR"/*/*.{mp4,m4a,m4v,mov,3gp,heic,avif,cmfv,cmfa}; do
-  [ -f "$f" ] && ovt probe "$f" --format json > "$tmp/$((i++)).json"
+  [ -f "$f" ] && ovt probe "$f" --format json > "$tmp/$i.json"; i=$((i + 1))
 done
 python3 -I "$REPO/tools/wi_4214_at3_count.py" "$REPO" "$tmp"/*.json
 ```
@@ -29,7 +29,15 @@ Record the command, output, date and machine here.
   4970 of 6650 = 74.7 %. Log: `mini-947-wi4214-at3-20261201T193450Z.txt` (project files). Below target only because pure
   containers and payload boxes counted; that is why #954 was raised.
 - The 21 nodes with fourcc `\x00\x00\x00\x00` are the QuickTime `wave` terminator (§8.3.10), now excluded by the rule.
-- Re-run against the amended count: owed (Mini run of the command above on the current head of #947).
+- Re-run against the amended count: Mac Mini, 2026-12-01 22:37 UTC, head 74c9d5ae, 269 files, log
+  `mini-947-wi4214-at3-amended-20261201T223743Z.txt` (project files). Script output 4909 of 4963 (98.91 %), which still
+  counted the 21 `wave` terminators because the JSON spells their fourcc as the literal text `\x00\x00\x00\x00`
+  (the script now matches that spelling too). Without them: **4909 of 4942 = 99.33 %**, at or above the 99 % target.
+- Leftovers (33 undecoded counted nodes): unknown to the registry table the script reads: `©too` 13, `av01` 6,
+  `mp4a` 3, `mp4s` 2, `mp4v` 1, `mpod` 1, `©nam` 1, `©ART` 1, `trkn` 1, `fred` 1; registered Leaf boxes without
+  fields: `iods` 9, `lhvC` 4, `tyco` 2, `loci` 1 (`loci` is part b). `©too`/`©nam`/`©ART`/`trkn` are iTunes/QuickTime items
+  and `av01`/`mp4a`/`mp4s`/`mp4v` are sample entries, which have their own tables rather than box rows, so the script
+  counts them as unknown; whether the 13 `©too` nodes are really undecoded in those contexts is for WI-4.214b to check.
 
 ## AT1 and AT2
 
