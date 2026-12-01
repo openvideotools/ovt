@@ -182,6 +182,8 @@ ovt_add_fuzz_target(index_builder fuzz_index_builder.cpp)
 # WI-1.121: the Stream C API (bytes -> ovt_container_open -> ovt_stream_open -> ovt_stream_build_index); WI-1.125
 # adds the lazy-tree threshold and ovt_stream_unit_syntax() to it.
 ovt_add_fuzz_target(stream_api fuzz_stream_api.cpp)
+# WI-1.131: the container-backed Stream (ISOBMFF bytes -> SampleTable walk -> split_units -> index -> unit bytes).
+ovt_add_fuzz_target(container_stream fuzz_container_stream.cpp)
 # WI-1.125: lazy EPB stripping in chunks against rbsp_from_nal().
 ovt_add_fuzz_target(lazy_rbsp fuzz_lazy_rbsp.cpp)
 # WI-4.112: the HRD buffer model over a built index (bytes -> index -> ovt_index_hrd_trace, twice, verified).

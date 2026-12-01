@@ -45,6 +45,8 @@ bool has_reader(Format f) noexcept {
     case Format::Raw:
     case Format::Mpegts:
     case Format::Mxf:  // libavformat-backed placeholder (WI-4.211)
+    // SPEC-ASSUMPTION(#953): Matroska opens with the empty-tree stub so that ovt_stream_open reaches libavformat.
+    case Format::Ebml:  // stub until WI-4.202: the analysis path reads Matroska through libavformat (WI-1.131)
       return true;
     default:  // phase 4 formats and unknown
       return false;
@@ -68,6 +70,7 @@ std::unique_ptr<Reader> make_reader(Format f, const io::RandomAccessFile& file, 
       return isobmff::make_reader(file, why);
     case Format::AnnexB:
     case Format::Obu:
+    case Format::Ebml:
       return std::make_unique<Reader>();  // stub until the format's reader lands
     case Format::Raw:
       if (why != nullptr) {
