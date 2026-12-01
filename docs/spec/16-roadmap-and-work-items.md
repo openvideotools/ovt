@@ -662,7 +662,7 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-2.150 | 7 §7.8 | Plugin discovery, loading and ABI check (reduced, §16.3) | M | 1 (numbered 2) | M1.1 | WI-0.000, WI-1.100 | FR-BLK-001, FR-GEN-007 |
 | WI-2.151 | 7 §7.8 | GOP-local analysis driver (`ovt_analysis_open/frame/plane/close`) | L | 2 | M2.1 | WI-2.150, WI-1.121, WI-1.124, WI-0.091 | FR-BLK-016, FR-DEC-010, NFR-004, NFR-014 |
 | WI-2.152 | 7 §7.8 | Cache integration for `FrameAnalysis` and planes | M | 2 | M2.1 | WI-2.151, WI-0.091, WI-0.092 | FR-DEC-010, NFR-014 |
-| WI-2.153 | 7 §7.8 | Plugin conformance harness (reduced, §16.3) | M | 2 | M2.1 | WI-2.151 | FR-BLK-001 |
+| WI-2.153 | 7 §7.8 | Plugin conformance harness (reduced, §16.3; §14.6.2 driver and `test_xplugin_index_consistency`, #927) | M | 2 | M2.1 | WI-2.151 | FR-BLK-001 |
 | WI-2.154 | 7 §7.8 | `third_party/libaom.cmake` with inspection build (reduced, §16.3) | S | 2 | M2.1 | WI-0.013, WI-0.010 | — |
 | WI-2.155 | 7 §7.8 | `ovt-plugin-aom` skeleton: ABI glue, temporal-unit batching, callback plumbing | M | 2 | M2.1 | WI-2.154, WI-2.150 | — |
 | WI-2.156 | 7 §7.8 | `ovt-plugin-aom`: `insp_mi_data` → CellGrid / Block tree / MotionVector / RefSlot | L | 2 | M2.1 | WI-2.155 | FR-BLK-006, FR-BLK-007, FR-BLK-011, FR-BLK-012, FR-BLK-013 |
@@ -820,7 +820,8 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-A.450 | 11 §11.10 | Gradle project with `QtQuickView` embedding (reduced, §16.3) | M | A | MA.1 | WI-1.450, WI-0.050 | FR-AND-001 |
 | WI-A.451 | 11 §11.10 | `Platform` singleton on Android and breakpoint layouts | M | A | MA.1 | WI-A.450, WI-1.451 | FR-AND-008, FR-AND-012 |
 | WI-A.452 | 11 §11.10 | Storage Access Framework open/recent/export (reduced, §16.3) | M | A | MA.1 | WI-A.450, WI-1.454, WI-0.051 | FR-AND-005, FR-AND-006, FR-AND-017 |
-| WI-A.453 | 11 §11.10 | Touch, hover, right-click and keyboard parity | M | A | MA.1 | WI-A.451, WI-1.456 | FR-AND-009, FR-AND-010, FR-AND-011, FR-GUI-024 |
+| WI-A.453 | 11 §11.10 | Touch, hover, right-click and keyboard parity (part a, §16.2.6, PR #931) | M | A | MA.1 | WI-A.451, WI-1.456 | FR-AND-009, FR-AND-010, FR-AND-011, FR-GUI-024 |
+| WI-A.453b | 11 §11.10 | Touch targets and gestures on the remaining panels (follow-up to WI-A.453, §16.2.6) | S | A | MA.1 | WI-A.453 | FR-AND-011 |
 | WI-A.454 | 11 §11.10 | HDR `SurfaceView` sibling integration in the Picture panel | M | A | MA.1 | WI-A.400, WI-A.401, WI-1.456 | — |
 | WI-A.455 | 11 §11.10 | State preservation and lifecycle | S | A | MA.1 | WI-A.450, WI-1.454 | FR-AND-007 |
 | WI-A.456 | 11 §11.10 | Play / F-Droid packaging hooks for the GUI (icons, adaptive icon, splash, about/licences) | S | A | MA.1 | WI-A.450, WI-0.603, WI-0.606, WI-0.056 | FR-AND-016, FR-AND-018 |
