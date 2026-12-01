@@ -201,6 +201,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/bookmarks_model.cpp"
     "${app_dir}/src/models/frame_analysis_store.h"
     "${app_dir}/src/models/frame_analysis_store.cpp"
+    "${app_dir}/src/models/analysis_host.h"
+    "${app_dir}/src/models/analysis_host.cpp"
     "${app_dir}/src/dock/dock_model.h"
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"

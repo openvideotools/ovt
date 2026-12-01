@@ -13,18 +13,47 @@
 #include <QTemporaryDir>
 #include <QtGlobal>
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <vector>
 
+#include "models/analysis_host.h"
 #include "models/diagnostics_model.h"
+#include "models/frame_analysis_store.h"
+#include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
 #include "ovt_model_generated.h"
 #include "platform/platform.h"
 #include "project.h"
 #include "synthetic_index.h"
+
+// A FrameAnalyzer that delivers a minimal FrameAnalysis, held back while `hold` is set (tst_analysis_band.qml).
+class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
+ public:
+  std::atomic<bool> hold{false};
+
+  ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) override {
+    while (hold.load()) {
+      if (ovt_job_is_cancelled(job) != 0) {
+        return OVT_E_CANCELLED;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    flatbuffers::FlatBufferBuilder builder;
+    const auto version = builder.CreateString(std::to_string(decode_index));
+    ovt::fb::FrameAnalysisBuilder analysis(builder);
+    analysis.add_schema_version(1);
+    analysis.add_plugin_version(version);
+    builder.Finish(analysis.Finish());
+    out.assign(builder.GetBufferPointer(), builder.GetBufferPointer() + builder.GetSize());
+    return OVT_OK;
+  }
+};
 
 class Setup : public QObject {
   Q_OBJECT
@@ -72,6 +101,30 @@ class Setup : public QObject {
     model->setSource(QStringLiteral("test/specref"), std::move(entries));
   }
 
+  // Called by tst_analysis_band.qml: gives the Picture panel an analysis store over a fake analyzer; `hold` keeps
+  // the first job running until releaseAnalysis().
+  void attachAnalysis(bool hold) {
+    analyzer_.hold = hold;
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    const int host_id = qmlTypeId("OvtStudio", 1, 0, "AnalysisHost");
+    auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id);
+    if (auto* host = engine_->singletonInstance<ovt::app::AnalysisHost*>(host_id)) {
+      host->attach(jobs, &analyzer_, QStringLiteral("test/analysis"));
+    }
+  }
+  void releaseAnalysis() { analyzer_.hold = false; }
+  void detachAnalysis() {
+    analyzer_.hold = false;
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    const int host_id = qmlTypeId("OvtStudio", 1, 0, "AnalysisHost");
+    if (auto* host = engine_->singletonInstance<ovt::app::AnalysisHost*>(host_id)) {
+      host->detach();
+    }
+    if (auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id)) {
+      jobs->cancelOwner(QStringLiteral("test/analysis"));
+    }
+  }
+
   void applicationAvailable() {
     if (config_dir_.isValid()) {
       qputenv("OVT_CONFIG_DIR", config_dir_.path().toLocal8Bit());
@@ -112,6 +165,7 @@ class Setup : public QObject {
     return {span.begin(), span.end()};
   }
 
+  FakeAnalyzer analyzer_;
   QTemporaryDir config_dir_;
   QQmlEngine* engine_ = nullptr;
   ovt::app::StreamIndexModel index_model_;

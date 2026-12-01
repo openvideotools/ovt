@@ -75,6 +75,10 @@ class FrameAnalysisStore : public QObject {
   Q_PROPERTY(int etaSeconds READ etaSeconds NOTIFY pendingChanged)
   Q_PROPERTY(QString text READ text NOTIFY pendingChanged)
   // Preferences ▸ Decoding ▸ "Auto-analyse on overlay mode" (§11.4.2): requestIfAuto() does nothing when off.
+  // The decode index of the frame on screen (-1: none); the band reports on it.
+  Q_PROPERTY(int currentDecodeIndex READ currentDecodeIndex WRITE setCurrentDecodeIndex NOTIFY pendingChanged)
+  // An overlay mode needing block data is on (§11.4.2): the band shows "press A" before any job exists.
+  Q_PROPERTY(bool overlaysRequested READ overlaysRequested WRITE setOverlaysRequested NOTIFY pendingChanged)
   Q_PROPERTY(bool autoAnalyse READ autoAnalyse WRITE setAutoAnalyse NOTIFY autoAnalyseChanged)
 
  public:
@@ -99,6 +103,7 @@ class FrameAnalysisStore : public QObject {
   // cancelAll() (an arrival may evict it); copy what must outlive that.
   [[nodiscard]] const fb::FrameAnalysis* get(FrameId frame);
   [[nodiscard]] bool contains(FrameId frame) const;
+  Q_INVOKABLE [[nodiscard]] bool hasAnalysis(int decode_index) const { return grids_.contains(decode_index); }
   // Cancels running jobs and drops every queued request. Resident grids are kept.
   void cancelAll();
   // Drops everything (the stream was closed or re-indexed).
@@ -107,6 +112,8 @@ class FrameAnalysisStore : public QObject {
   // The frame the band reports on (the one on screen); pending is true while it has no grid and a request is
   // queued or running for it.
   void setCurrentFrame(FrameId frame);
+  [[nodiscard]] int currentDecodeIndex() const { return current_.decode_index; }
+  void setCurrentDecodeIndex(int decode_index);
 
   [[nodiscard]] bool pending() const;
   [[nodiscard]] double progress() const { return progress_; }
@@ -114,6 +121,8 @@ class FrameAnalysisStore : public QObject {
   [[nodiscard]] QString text() const { return text_; }
   [[nodiscard]] bool autoAnalyse() const { return auto_analyse_; }
   void setAutoAnalyse(bool on);
+  [[nodiscard]] bool overlaysRequested() const { return overlays_requested_; }
+  void setOverlaysRequested(bool on);
   [[nodiscard]] std::size_t size() const { return grids_.size(); }
   // Jobs started since construction (the acceptance test of the coalescing).
   [[nodiscard]] int jobsStarted() const { return jobs_started_; }
@@ -151,6 +160,7 @@ class FrameAnalysisStore : public QObject {
   FrameId current_;
   int jobs_started_ = 0;
   bool auto_analyse_ = true;
+  bool overlays_requested_ = false;
   double progress_ = -1.0;
   int eta_seconds_ = -1;
   QString text_;

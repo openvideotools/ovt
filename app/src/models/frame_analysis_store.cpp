@@ -199,12 +199,23 @@ void FrameAnalysisStore::setCurrentFrame(FrameId frame) {
   refresh_progress();
 }
 
+void FrameAnalysisStore::setCurrentDecodeIndex(int decode_index) {
+  FrameId frame;
+  frame.decode_index = decode_index;
+  setCurrentFrame(frame);
+}
+
 bool FrameAnalysisStore::pending() const {
   const int index = current_.decode_index;
   if (index < 0 || grids_.contains(index)) {
     return false;
   }
-  return running_frame_.contains(index) || std::ranges::find(queued_, index) != queued_.end();
+  return overlays_requested_ || running_frame_.contains(index) || std::ranges::find(queued_, index) != queued_.end();
+}
+
+void FrameAnalysisStore::setOverlaysRequested(bool on) {
+  overlays_requested_ = on;
+  refresh_progress();
 }
 
 void FrameAnalysisStore::setAutoAnalyse(bool on) {

@@ -192,3 +192,20 @@ TEST_CASE("FrameAnalysisStore: auto-analyse off ignores requestIfAuto; a corrupt
   CHECK(status == OVT_E_CORRUPT);
   CHECK_FALSE(store.contains(frame(2)));
 }
+
+TEST_CASE("FrameAnalysisStore: a requested overlay shows the band before any job (press A)", "[fast][gui][analysis]") {
+  ovt::app::testing::qt_app();
+  JobsModel jobs(2, nullptr);
+  FakeAnalyzer analyzer;
+  FrameAnalysisStore store(&jobs, &analyzer);
+  store.setAutoAnalyse(false);
+  store.setCurrentDecodeIndex(9);
+  CHECK_FALSE(store.pending());
+  store.setOverlaysRequested(true);
+  CHECK(store.pending());
+  CHECK(store.text().contains(QStringLiteral("press A")));
+  CHECK(store.jobsStarted() == 0);
+  store.request(frame(9), true);
+  REQUIRE(spin_until([&] { return store.contains(frame(9)); }, 3s));
+  CHECK_FALSE(store.pending());
+}
