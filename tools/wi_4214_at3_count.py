@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """WI-4.214 AT3 box-coverage count (spec 08 WI-4.214 AT3, #954).
 
-usage: WI-4.214-at3.py <repo-root> <probe.json>...   (each file: `ovt probe X --format json` output)
+usage: wi_4214_at3_count.py <repo-root> <probe.json>...   (each file: `ovt probe X --format json` output)
 
 Denominator: walked boxes whose registry kind is Leaf or ContainerWithPrefix (box_registry.gen.cpp), plus unknown
 fourccs (no registry row, counted as undecoded). Container/Opaque boxes and the zero-type `wave` terminator are left

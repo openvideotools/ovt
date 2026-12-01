@@ -8,7 +8,7 @@ whose registry kind is `Leaf` or `ContainerWithPrefix`, plus unknown fourccs (`C
 `Container` and `Opaque` boxes and the zero-type `wave` terminator (§8.3.10) are left out of both counts. Part a
 (WI-4.214a, PR #947) records an interim figure; WI-4.214b records the final one.
 
-The registry kind is not in the probe JSON, so `WI-4.214-at3.py` reads it from `box_registry.gen.cpp`. Mini command
+The registry kind is not in the probe JSON, so `wi_4214_at3_count.py` reads it from `box_registry.gen.cpp`. Mini command
 (corpus in `$OVT_CORPORA_DIR`, repo checkout at `$REPO` on the head under test, any `ovt` build; the script's
 `unknown_fourcc` field must be checked by eye, a nonzero count that is only the synthetic root node is expected to be 0):
 
@@ -18,7 +18,7 @@ i=0
 for f in "$OVT_CORPORA_DIR"/*/*.{mp4,m4a,m4v,mov,3gp,heic,avif,cmfv,cmfa}; do
   [ -f "$f" ] && ovt probe "$f" --format json > "$tmp/$((i++)).json"
 done
-python3 -I "$REPO/docs/acceptance/wi/WI-4.214-at3.py" "$REPO" "$tmp"/*.json
+python3 -I "$REPO/tools/wi_4214_at3_count.py" "$REPO" "$tmp"/*.json
 ```
 
 Record the command, output, date and machine here.
