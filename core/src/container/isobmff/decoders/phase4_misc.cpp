@@ -327,10 +327,10 @@ uint64_t decode_chnl(BoxContext& ctx, BitReader& /*br*/, FieldBuilder& fb) {
   return 0;
 }
 
-// ---- ccst (23008-12 CodingConstraintsBox; clause number pending #959) ------------------------------------------
+// ---- ccst (23008-12 §7.2.3 Coding Constraints box) -------------------------------------------------------------
 
 uint64_t decode_ccst(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
-  const SpecRefScope scope(fb, "ISO/IEC 23008-12:2022 CodingConstraintsBox");
+  const SpecRefScope scope(fb, "ISO/IEC 23008-12:2022 §7.2.3");
   if (!known_version(fb, 0)) {
     return 0;
   }
