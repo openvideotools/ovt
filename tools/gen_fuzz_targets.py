@@ -57,9 +57,17 @@ class Case:
         return "/".join(x for x in (self.outer, self.parent) if x)
 
 
+def unescape_octal(s: str) -> str:
+    """`\\251nam` (the source spelling of the Latin-1 fourcc `\xa9nam`) to the string with that character."""
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
+
+
 def read_cases(path: Path = CASES) -> list[Case]:
     text = re.sub(r"//[^\n]*", "", path.read_text(encoding="utf-8"))
-    cases = [Case(i, m[0], m[1], m[2] == "true", m[3] or "") for i, m in enumerate(ROW.findall(text))]
+    cases = [
+        Case(i, unescape_octal(m[0]), unescape_octal(m[1]), m[2] == "true", unescape_octal(m[3] or ""))
+        for i, m in enumerate(ROW.findall(text))
+    ]
     assign_names(cases)
     return cases
 
@@ -89,7 +97,7 @@ def read_registrations() -> list[tuple[str, str, str, str]]:
     out = []
     for p in sorted(DECODERS.glob("*.cpp")):
         for m in REGISTRATION.finditer(p.read_text(encoding="utf-8")):
-            out.append((m[1], m[2], m[3], p.name))
+            out.append((unescape_octal(m[1]), m[2], m[3], p.name))
     return out
 
 
@@ -109,7 +117,15 @@ def uncovered(cases: list[Case], regs: list[tuple[str, str, str, str]]) -> list[
 
 
 def c_string(s: str) -> str:
-    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    out = []
+    for ch in s:
+        if ch in '"\\':
+            out.append("\\" + ch)
+        elif 0x20 <= ord(ch) < 0x7F:
+            out.append(ch)
+        else:
+            out.append(f"\\{ord(ch):03o}")  # `\251`: Latin-1 fourcc characters such as the copyright sign
+    return '"' + "".join(out) + '"'
 
 
 def render(c: Case) -> str:
