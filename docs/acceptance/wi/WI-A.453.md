@@ -1,4 +1,4 @@
-# WI-A.453 acceptance record
+# WI-A.453a acceptance record (part a of the §16.2.6 split of WI-A.453)
 
 Machines: cloud container (Linux x86_64, Ubuntu 24.04, Qt 6.4.2 from apt, `QT_QPA_PLATFORM=offscreen`).
 Date: 2026-12-01. The device halves are owed (see the end).
@@ -26,7 +26,7 @@ Owed on a Chromebook with a mouse (neither the test IPC nor `adb shell input` ca
 the picture and record the result here. The menu's "Details" entry is disabled until blocks can be hit-tested
 (SPEC-ASSUMPTION #929).
 
-## Test 3: every touch target is at least 48 dp at 900 dp width
+## Test 3: every touch target is at least 48 dp at 900 dp width (Picture panel only in part a)
 
 Automated: `tst_touch.qml::test_at3_touchTargets48dip` runs the Picture panel with `OvtStyle.touch = true` and
 `Platform.widthDp = 900` and checks every visible button and combo box. The shell-wide scan (every panel open) is owed
@@ -34,5 +34,6 @@ on the device; `app/tests/a11y/test_a11y.cpp` does not exist yet, so the check l
 
 ## Owed
 
+- WI-A.453b: the 48 dp scan over every other panel once `app/tests/a11y/test_a11y.cpp` exists, and touch gestures for the panels that get wheel zoom. Test 3 belongs to both parts; WI-A.453 is Done only when every panel passes.
 - Emulator and Chromebook runs of the pinch, long-press and two-finger tap with real touch input.
 - A mouse right-click on a Chromebook (test 2).

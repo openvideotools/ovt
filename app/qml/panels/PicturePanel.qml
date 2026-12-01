@@ -339,7 +339,7 @@ Rectangle {
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("Picture")
 
-            function dx(v) { return v * canvas.dpr }
+            function toDevice(v) { return v * canvas.dpr }
 
             onPressed: function (mouse) {
                 forceActiveFocus()
@@ -349,13 +349,13 @@ Rectangle {
                 } else if (mouse.button === Qt.MiddleButton
                            || (mouse.button === Qt.LeftButton && spaceHeld)) {
                     mode = 1
-                    controller.beginPan(dx(mouse.x), dx(mouse.y))
+                    controller.beginPan(toDevice(mouse.x), toDevice(mouse.y))
                 } else if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.ShiftModifier)) {
                     mode = 2
-                    controller.beginRect(dx(mouse.x), dx(mouse.y))
+                    controller.beginRect(toDevice(mouse.x), toDevice(mouse.y))
                 } else if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.ControlModifier)) {
                     mode = 0
-                    controller.toggleProbe(dx(mouse.x), dx(mouse.y))
+                    controller.toggleProbe(toDevice(mouse.x), toDevice(mouse.y))
                 } else if (mouse.button === Qt.LeftButton) {
                     // A left drag on an empty area pans; a click selects a block once FrameAnalysis overlays exist.
                     mode = 3
@@ -367,15 +367,15 @@ Rectangle {
                 }
             }
             onPositionChanged: function (mouse) {
-                controller.hoverAt(dx(mouse.x), dx(mouse.y))
+                controller.hoverAt(toDevice(mouse.x), toDevice(mouse.y))
                 if (mode === 3 && (Math.abs(mouse.x - pressAt.x) + Math.abs(mouse.y - pressAt.y)) >= 3) {
                     mode = 1
-                    controller.beginPan(dx(pressAt.x), dx(pressAt.y))
+                    controller.beginPan(toDevice(pressAt.x), toDevice(pressAt.y))
                 }
                 if (mode === 1)
-                    controller.movePan(dx(mouse.x), dx(mouse.y))
+                    controller.movePan(toDevice(mouse.x), toDevice(mouse.y))
                 else if (mode === 2)
-                    controller.moveRect(dx(mouse.x), dx(mouse.y))
+                    controller.moveRect(toDevice(mouse.x), toDevice(mouse.y))
             }
             onReleased: function (mouse) {
                 if (mode === 1)
@@ -395,7 +395,7 @@ Rectangle {
                     controller.fitToView()
             }
             onWheel: function (wheel) {
-                controller.wheel(dx(wheel.x), dx(wheel.y), wheel.angleDelta.y)
+                controller.wheel(toDevice(wheel.x), toDevice(wheel.y), wheel.angleDelta.y)
                 wheel.accepted = true
             }
 
@@ -456,9 +456,9 @@ Rectangle {
             objectName: "pictureTouch"
             anchors.fill: parent
             gesturesEnabled: controller.hasPicture
-            onPinchZoom: function (factor, x, y) { controller.zoomAbout(controller.zoom * factor, input.dx(x), input.dx(y)) }
-            onPinchPan: function (dx, dy) { controller.panBy(input.dx(dx), input.dx(dy)) }
-            onLongPressed: function (x, y) { controller.toggleProbe(input.dx(x), input.dx(y)) }
+            onPinchZoom: function (factor, x, y) { controller.zoomAbout(controller.zoom * factor, input.toDevice(x), input.toDevice(y)) }
+            onPinchPan: function (dx, dy) { controller.panBy(input.toDevice(dx), input.toDevice(dy)) }
+            onLongPressed: function (x, y) { controller.toggleProbe(input.toDevice(x), input.toDevice(y)) }
             onTwoFingerTapped: function (x, y) { panel.openContextMenu(x, y) }
         }
     }
