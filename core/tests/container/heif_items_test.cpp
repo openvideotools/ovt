@@ -336,14 +336,14 @@ TEST_CASE("items: argument errors and items without a payload", "[container][hei
   CHECK(ovt_container_item_bytes(o.container, 1, nullptr) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_item_bytes(o.container, 999, &out.buf) == OVT_E_INVALID_ARG);
 
-  // An item whose extent leaves the file has no usable payload (CNT-8003 reports it).
+  // An item whose extent leaves the file is corrupt (CNT-8003 reports it; #930 item 5).
   Spec s = grid_spec();
   Bytes file = build(s);
   const size_t at = file.size() - 8 - 64;  // the mdat payload (4 tiles x 16 bytes) is the end of the file
   file.resize(at + 8);                     // cut the mdat short: the last tiles lie beyond the end
   Opened cut(file);
   Owned bytes;
-  CHECK(ovt_container_item_bytes(cut.container, 4, &bytes.buf) == OVT_E_UNSUPPORTED);
+  CHECK(ovt_container_item_bytes(cut.container, 4, &bytes.buf) == OVT_E_CORRUPT);
   CHECK(bytes.buf.size == 0);
 }
 

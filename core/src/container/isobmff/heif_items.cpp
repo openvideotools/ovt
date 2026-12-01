@@ -154,7 +154,7 @@ IlocParse parse_iloc(std::span<const uint8_t> p) {
     return out;  // CNT-8002 / CNT-1003 report it
   }
   const uint64_t declared = version < 2 ? c.u(2) : c.u(4);
-  const size_t id_bytes = version < 2 ? 2 : 4;
+  const unsigned id_bytes = version < 2 ? 2U : 4U;
   const size_t min_item = id_bytes + (version >= 1 ? 2U : 0U) + 2U + base_size + 2U;
   for (uint64_t i = 0; i < declared && c.ok() && c.left() >= min_item && out.items.size() < kMaxItems; ++i) {
     const auto id = static_cast<uint32_t>(c.u(id_bytes));
@@ -298,7 +298,10 @@ std::vector<fb::ByteSpan> resolve_extents(const IlocItem& item, uint64_t file_si
     const uint64_t length = e.length != 0 ? e.length : (start < resource_size ? resource_size - start : 0);
     const uint64_t end = add_sat(start, length);
     if (end > resource_size || start == UINT64_MAX) {
-      return {};  // an extent outside the resource (CNT-8003): the item has no usable payload
+      // An extent outside the resource (CNT-8003). It stays in the list as a span that starts at the end of the file,
+      // so that ovt_container_item_bytes answers OVT_E_CORRUPT (#930 item 5, ruled) instead of reading other boxes.
+      out.emplace_back(file_size, std::max<uint64_t>(length, 1));
+      continue;
     }
     out.emplace_back(origin + start, length);
   }

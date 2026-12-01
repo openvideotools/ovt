@@ -52,8 +52,8 @@ using ItemList = std::vector<std::unique_ptr<fb::ItemInfoT>>;
 
 // The items of the first top-level `meta` that has an `iinf`; empty when the file has none. Items come in `infe`
 // order; a repeated item_ID keeps its first `infe`. Extents are absolute file spans (construction method 0 and 1;
-// method 2, external data references and extents that leave the file or the `idat` are left out; CNT-8003 reports
-// them). Throws io::IoError on an I/O failure.
+// method 2 and external data references give no extents). An extent that leaves the file or the `idat` (CNT-8003) is
+// kept as a span that starts at the end of the file, so that reading it fails. Throws io::IoError on an I/O failure.
 [[nodiscard]] ItemList build_item_index(const io::RandomAccessFile& file, const BoxNodes& top_level);
 
 // `items` as a ContainerRoot buffer that carries only the `items` vector.

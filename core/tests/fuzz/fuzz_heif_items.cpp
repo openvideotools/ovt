@@ -5,7 +5,8 @@
 // item index is built (iloc, iinf/infe, iref, iprp/ipco/ipma, pitm, idat), the `grid` and `iovl` payload decoders run
 // on the head of the input, and the file is opened through the C API so that ovt_container_items and
 // ovt_container_item_bytes run for every item. Invariants, each an abort when violated: no exception escapes; the
-// items buffer verifies; no extent lies outside the file; the item bytes have the length of the extents.
+// items buffer verifies; every extent starts inside the file or at its end; the item bytes have the length of the
+// extents.
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -40,7 +41,7 @@ void check_items(const uint8_t* data, size_t size) {
   const iso::ItemList items = iso::build_item_index(file, walked.top_level);
   for (const auto& i : items) {
     for (const ovt::fb::ByteSpan& e : i->extents) {
-      require(e.offset() <= size && e.length() <= size - e.offset());
+      require(e.offset() <= size);  // an extent outside the file starts at its end
     }
   }
   const std::vector<uint8_t> buf = iso::serialise_items(items);

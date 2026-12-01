@@ -16,6 +16,7 @@
 #include <new>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "api/buffer.hpp"
@@ -366,7 +367,8 @@ OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out
 }
 
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out) {
-  // SPEC-ASSUMPTION(#930): statuses for an unknown item, an item without resolvable extents and a short file.
+  // SPEC-ASSUMPTION(#930): statuses for an unknown item, an item without extents and an extent outside the file
+  // (OVT_E_CORRUPT, ruled).
   if (container == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -379,25 +381,36 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
     if (items.empty()) {
       return OVT_E_UNSUPPORTED;
     }
+    // The extents of the item as (offset, length) pairs. Copied out of the buffer with every pointer checked.
+    std::vector<std::pair<uint64_t, uint64_t>> extents;
+    bool found = false;
     const auto* root = flatbuffers::GetRoot<ovt::fb::ContainerRoot>(items.data());
-    const ovt::fb::ItemInfo* item = nullptr;
-    if (root->items() != nullptr) {
-      for (const ovt::fb::ItemInfo* i : *root->items()) {
-        if (i->item_id() == item_id) {
-          item = i;
-          break;
-        }
+    const auto* list = root != nullptr ? root->items() : nullptr;
+    for (flatbuffers::uoffset_t k = 0; list != nullptr && k < list->size(); ++k) {
+      const ovt::fb::ItemInfo* i = list->Get(k);
+      if (i == nullptr || i->item_id() != item_id) {
+        continue;
       }
+      found = true;
+      const auto* spans = i->extents();
+      for (flatbuffers::uoffset_t j = 0; spans != nullptr && j < spans->size(); ++j) {
+        extents.emplace_back(spans->Get(j)->offset(), spans->Get(j)->length());
+      }
+      break;
     }
-    if (item == nullptr) {
+    if (!found) {
       return OVT_E_INVALID_ARG;
     }
-    if (item->extents() == nullptr || item->extents()->empty()) {
-      return OVT_E_UNSUPPORTED;  // method 2, an external data reference, or an extent outside the file
+    if (extents.empty()) {
+      return OVT_E_UNSUPPORTED;  // construction method 2 or an external data reference
     }
+    const uint64_t file_size = container->file->file->size();
     uint64_t total = 0;
-    for (const ovt::fb::ByteSpan* e : *item->extents()) {
-      total += e->length();
+    for (const auto& e : extents) {
+      if (e.first > file_size || e.second > file_size - e.first) {
+        return OVT_E_CORRUPT;  // the extent leaves the file or the idat (CNT-8003)
+      }
+      total += e.second;
       if (total > ovt::container::kMaxItemBytes) {
         return OVT_E_UNSUPPORTED;
       }
@@ -405,9 +418,10 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
     ovt::container::PageCache& cache = container->bytes.cache(*container->file->file);
     std::vector<uint8_t> bytes(static_cast<size_t>(total));
     size_t at = 0;
-    for (const ovt::fb::ByteSpan* e : *item->extents()) {
-      const auto length = static_cast<size_t>(e->length());
-      if (cache.read(e->offset(), length, bytes.data() + at) != length) {
+    for (const auto& e : extents) {
+      const uint64_t wide = e.second;  // a variable: -Wuseless-cast flags a cast of a prvalue of the same type
+      const auto length = static_cast<size_t>(wide);
+      if (cache.read(e.first, length, bytes.data() + at) != length) {
         return OVT_E_CORRUPT;  // the file is shorter than the item says
       }
       at += length;
