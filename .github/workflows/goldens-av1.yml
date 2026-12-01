@@ -18,6 +18,14 @@ on:
       - "tools/goldens/av1_skips.json"
       - "tests/oracles/normalize/aom_inspect*"
       - "tests/oracles/normalize/canon.py"
+      - "tests/oracles/normalize/trace_headers*"
+      - "tests/oracles/normalize/cbs_name_map.json"
+      - "tests/oracles/normalize/gstparse*"
+      - "tests/oracles/normalize/gst_ignore.txt"
+      - "tests/oracles/gst_parse_oracle.c"
+      - "tests/oracles/gst_fields.h"
+      - "tests/golden/av1/**"
+      - "tests/golden/av1-index.json"
       - "tests/corpora/manifest.json" # a changed corpus input changes the goldens
       - ".github/workflows/goldens-av1.yml"
   workflow_dispatch:
