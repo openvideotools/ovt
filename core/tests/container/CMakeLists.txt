@@ -12,6 +12,7 @@ add_executable(
   byte_service_test.cpp
   c_api_test.cpp
   decoders_fragment_boxes_test.cpp
+  decoders_heif_test.cpp
   decoders_index_test.cpp
   decoders_codec_config_test.cpp
   decoders_colour_test.cpp

@@ -22,12 +22,15 @@ Item {
     readonly property alias syntaxTree: syntaxTree
     readonly property alias filter: filter
     readonly property alias tree: tree
+    readonly property alias rowMenu: rowMenu
 
     objectName: "syntaxPanel"
     implicitHeight: 300
     Accessible.name: "Syntax"
 
     readonly property var columnWidths: [260, 110, 64, 96, 200, 120]
+    // SyntaxTreeModel::ColSpec.
+    readonly property int specColumn: 5
     readonly property var severityIcon: ["", "⚠", "✖", "✖"]
 
     SyntaxTreeModel {
@@ -169,6 +172,7 @@ Item {
                 required property string display
                 required property string toolTip
                 required property string path
+                required property string specRef
                 required property int severity
                 required property string diagnosticText
 
@@ -228,12 +232,15 @@ Item {
                         tree.activeRow = cell.row
                         tree.forceActiveFocus()
                         syntaxTree.select(panel.sourceAt(cell.row), panel.panelId)
+                        // The Spec column opens the spec reference popup (§11.3.4, WI-1.467).
+                        if (cell.column === panel.specColumn)
+                            specRefPopup.open(cell.specRef, cell)
                     }
                     onDoubleTapped: cell.treeView.toggleExpanded(cell.row)
                 }
                 TapHandler {
                     acceptedButtons: Qt.RightButton
-                    onTapped: rowMenu.openFor(cell.row)
+                    onTapped: panel.openRowMenu(cell.row, cell)
                 }
             }
 
@@ -258,9 +265,13 @@ Item {
         id: rowMenu
 
         property int row: -1
+        property string specRef: ""
+        property Item anchorCell: null
 
-        function openFor(r) {
+        function openFor(r, ref, cell) {
             row = r
+            specRef = ref
+            anchorCell = cell
             popup()
         }
 
@@ -280,6 +291,20 @@ Item {
             text: qsTr("Show in Hex")
             onTriggered: syntaxTree.select(panel.sourceAt(rowMenu.row), panel.panelId)
         }
+        MenuItem {
+            objectName: "goToSpecRef"
+            text: qsTr("Go to spec ref")
+            enabled: rowMenu.specRef.length > 0
+            onTriggered: specRefPopup.open(rowMenu.specRef, rowMenu.anchorCell)
+        }
+    }
+
+    SpecRefPopup {
+        id: specRefPopup
+    }
+
+    function openRowMenu(row, cell) {
+        rowMenu.openFor(row, cell.specRef, cell)
     }
 
     function copy(text) {

@@ -190,8 +190,7 @@ void read_predicted_3davc(BitReader& br, SyntaxBuilder& b, const NalHeader& nal,
                                                      sh.num_ref_idx_l0_active_minus1, sh.num_ref_idx_l1_active_minus1);
     }
   }
-  // SPEC-ASSUMPTION(#873): the weighted-prediction block closes before `if( nal_ref_idc != 0 )`; the J.7.3.3.4 table
-  // lacks that closing brace.
+  // The weighted-prediction block closes before `if( nal_ref_idc != 0 )`; the J.7.3.3.4 table lacks that brace (#873).
   if (nal.nal_ref_idc != 0) {
     e.pre_dec_ref_pic_marking_src = read_pre_src(b, "pre_dec_ref_pic_marking_src");
     if (e.pre_dec_ref_pic_marking_src == 0) {

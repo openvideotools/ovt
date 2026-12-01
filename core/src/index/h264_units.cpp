@@ -363,7 +363,7 @@ class H264Dispatch final : public CodecDispatch {
   // order index. Layer 0 continues the base picture; any other layer gets its own frame per access unit (§7.3.9), not
   // shown in the base display order (like H.265 nuh_layer_id > 0), outside the base POC chain and DPB model, with its
   // own POC chain. The texture and depth view components of a view share the frame (WI-4.111b).
-  // SPEC-ASSUMPTION(#874): NAL 21 slices as layer slices, view component pairs, predicted slice headers.
+  // NAL 21 slices, view component pairs and predicted slice headers follow §7.3.9 (#874).
   void layer_slice(BuilderCore& core, uint32_t unit, const NalHeader& h, const SliceHeader& sh, const Sps& sps) {
     uint32_t layer = h.layer_id;
     if (h.has_mvc_extension && sps.subset != nullptr) {

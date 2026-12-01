@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // ovt::analysis::Session: the GOP-local analysis driver behind one ovt_Analysis handle (chapter 7 §7.5.2–§7.5.4,
-// WI-2.151). Internal to libovt-core. WI-2.151b adds the C entry points of §0.6.1 (core/src/api/analysis_api.cpp)
-// once ovt_Stream exists, with the plane path (PlaneRef planes copied into the PictureStore, ovt_analysis_plane).
+// WI-2.151). Internal to libovt-core; the C entry points of §12.3.10 are core/src/api/analysis_api.cpp (WI-2.151b),
+// which also owns the stream's PictureStore the plane path copies into.
 //
 // SPEC-ASSUMPTION(#253): the Session reads the StreamIndex FlatBuffer (ovt.fb.StreamIndex) and the stream's file
 // instead of the index module's C++ objects, so the ActiveSets snapshot at R is derived from
@@ -13,17 +13,22 @@
 #ifndef OVT_SRC_ANALYSIS_SESSION_HPP
 #define OVT_SRC_ANALYSIS_SESSION_HPP
 
+#include <flatbuffers/flatbuffers.h>
+
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "fb_rewrite.hpp"
 #include "ovt/abi/analysis_decoder_v1.h"
 #include "ovt/cxx/analysis/decoder_plugin_registry.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/jobs.hpp"
+#include "ovt/cxx/model/picture_store.hpp"
 #include "ovt/status.h"
 #include "ovt_model_generated.h"
 
@@ -44,8 +49,8 @@ struct CachedAnalysis {
 };
 
 // The cache seam of §7.5.5. The key's source hash and plugin id/version are fixed per Session, so only the decode
-// index varies; WI-2.152 implements this over FrameCache. Implementations never throw: a failure is a miss
-// (lookup) or a logged no-op (store).
+// index varies; SessionFrameCache (analysis_cache.hpp, WI-2.152) implements it over FrameCache. Implementations never
+// throw: a failure is a miss (lookup, lookup_plane) or a logged no-op (store).
 class SessionCache {
  public:
   SessionCache() = default;
@@ -55,13 +60,23 @@ class SessionCache {
   SessionCache& operator=(SessionCache&&) = delete;
   virtual ~SessionCache() = default;
   virtual std::optional<CachedAnalysis> lookup(uint32_t decode_index) noexcept = 0;
-  virtual void store(uint32_t decode_index, std::span<const uint8_t> frame_analysis, uint32_t stage_mask) noexcept = 0;
+  // One cached plane of a frame (§6.7.3 I6). The view's memory belongs to the cache and stays valid until the next
+  // lookup_plane() or store() call; the Session copies it into the PictureStore at once.
+  virtual std::optional<ovt::model::PlaneView> lookup_plane(uint32_t decode_index, ovt::fb::PlaneStage stage,
+                                                            uint8_t plane) noexcept = 0;
+  // `planes` are the views of the frame's planes as the PictureStore holds them (empty for intermediate frames and
+  // when the Session has no store); each carries its stage and plane.
+  virtual void store(uint32_t decode_index, std::span<const uint8_t> frame_analysis, uint32_t stage_mask,
+                     std::span<const ovt::model::PlaneView> planes) noexcept = 0;
 };
 
 struct SessionOptions {
   std::vector<uint8_t> codec_private;  // avcC/hvcC/av1C from the container; empty for elementary streams
   int threads = 0;                     // 0 = min(4, hardware threads) (2 on Android), §7.5.3 A3
   SessionCache* cache = nullptr;       // not owned; nullptr = no caching (--no-cache)
+  // Not owned; receives the target frame's planes under their §6.6.2 blob ids (§7.5.3 A4 "copied into the Picture
+  // store"). nullptr: PlaneRef.blob_id is still rewritten to the full form but no plane bytes are kept.
+  ovt::model::PictureStore* store = nullptr;
 };
 
 struct FrameRequest {
@@ -87,6 +102,10 @@ class Session {
   ovt_status frame(int decode_index, uint32_t plane_stage_mask, const ovt::jobs::Cancel* cancel,
                    std::vector<uint8_t>& out, FrameRequest request = {});
 
+  // §7.5.2 plane(): the plane blob `blob_id` (full §6.6.2 form) if it is resident in the store; nullptr when the
+  // Session has no store or the blob was never stored or has been evicted.
+  [[nodiscard]] std::shared_ptr<const ovt::model::PlaneBlob> plane(std::string_view blob_id) const;
+
   // Diagnostics raised by the last frame() call, in order.
   [[nodiscard]] const std::vector<HostDiagnostic>& diagnostics() const noexcept { return diagnostics_; }
 
@@ -96,7 +115,8 @@ class Session {
 
  private:
   struct Pulled {
-    std::vector<uint8_t> fb;  // the target's FrameAnalysis bytes, copied before release()
+    std::vector<uint8_t> fb;            // the target's FrameAnalysis bytes, copied before release()
+    std::vector<std::string> blob_ids;  // full §6.6.2 id of planes[i], copied into the store before release()
     bool have = false;
   };
 
@@ -114,8 +134,28 @@ class Session {
   ovt_status feed_parameter_sets(int rap);
   ovt_status push_unit(uint32_t unit_index, int32_t decode_index, int64_t pts);
   ovt_status drain(int target, uint32_t stage_mask, Pulled& result);
+  // A4: copies the planes of the target's FrameAnalysis `fa` (still owned by the plugin) into the store under
+  // their full blob ids, which it appends to `result.blob_ids`. Throws ovt::model::NoMemError.
+  ovt_status copy_planes(const ovt::fb::FrameAnalysis& fa, Pulled& result);
+  // One plane of copy_planes: read through api->plane and put into the store under `full_id` (no-op without a
+  // store). OVT_E_PLUGIN when the plugin's answer does not match the PlaneRef.
+  ovt_status store_plane(const ovt::fb::PlaneRef& p, const std::string& full_id);
+  static void rewrite_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa,
+                             const std::vector<std::string>& blob_ids, detail::FieldOverrides& root);
+  void rewrite_refs(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa, int t,
+                    detail::FieldOverrides& root) const;
   [[nodiscard]] bool is_rasl_of(int d, int rap) const;
-  ovt_status post_process(int t, uint32_t stage_mask, std::vector<uint8_t>& fb);
+  // A1 on a cache hit: every plane of `fa` whose stage is in `stage_mask` is in the store, or is fetched from the
+  // cache into it. false (treat the hit as a miss) when one cannot be had or `fa` does not verify.
+  [[nodiscard]] bool restore_planes(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;
+  // One plane of restore_planes(): true when it is resident or was copied from the cache into the store.
+  [[nodiscard]] bool restore_plane(uint32_t t, const ovt::fb::PlaneRef& p) const;
+  // A4/A6: `fa` (the finished buffer of frame `t`) and, when the store holds them, the planes it names go to the
+  // cache. A no-op without a cache.
+  void cache_store(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;
+  ovt_status post_process(int t, uint32_t stage_mask, Pulled& result);
+  // A6: RefSlot.frame from the index's reference lists / slot state when the plugin only gave names (§6.3.1).
+  [[nodiscard]] std::optional<ovt::fb::FrameId> ref_slot_frame(const ovt::fb::RefSlot& slot, int t) const;
   void diag(ovt::fb::Severity severity, std::string code, std::string message);
   [[nodiscard]] const ovt::fb::StreamIndex& index() const noexcept { return *index_; }
 

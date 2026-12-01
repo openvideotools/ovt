@@ -341,6 +341,13 @@ X(CNT_7050, "CNT-7050", Info,
   "iTunes brand (`M4A `/`M4V `/`M4P `/`M4B `) without `ilst`", "")
 X(CNT_8010, "CNT-8010", Error,
   "`mif1` file: `meta` lacks required child `box` (`hdlr == pict`, `pitm`, `iinf`, `iloc`, `iprp`)", "23008-12 §10")
+// WI-1.214 (group F: metadata and HEIF item boxes, §8.3.6).
+X(CNT_8001, "CNT-8001", Error, "`iinf.entry_count` ≠ number of `infe`", "14496-12 §8.11.6")
+X(CNT_8002, "CNT-8002", Error, "`iloc` size field ∉ {0,4,8}", "14496-12 §8.11.3")
+X(CNT_8003, "CNT-8003", Error, "`iloc` extent outside file/`idat`", "14496-12 §8.11.3")
+X(CNT_8004, "CNT-8004", Error, "`ipma` property index out of range", "14496-12 §8.11.14.3")
+X(CNT_8005, "CNT-8005", Error, "`iref`/`pitm` references non-existent item", "14496-12 §8.11.12")
+
 // WI-1.222b: the Deep rows that read sample bytes.
 X(CNT_7004, "CNT-7004", Warning,
   "SPS/PPS NAL unit inside an `avc1` sample (parameter sets must be out of band)", "14496-15 §5.3.4")

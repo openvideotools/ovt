@@ -8,6 +8,12 @@
 //  - grid: cells_w = 1 + (total bytes % 16), cells_h = unit count, qp[i] = (total + i) % 52, Σ bits_x8 = total × 8;
 //  - no planes. Knobs for the test variants: OVT_MOCK_ID, OVT_MOCK_VERSION, OVT_MOCK_ABI_VERSION, OVT_MOCK_CODEC,
 //    OVT_MOCK_API_SIZE (struct_size), OVT_MOCK_NULL_FLUSH (a NULL flush entry).
+//  - OVT_MOCK_PLANES (WI-2.151b): Reconstruction and Prediction planes (Y, U, V of a 4:2:0 picture of cells_w*4 ×
+//    cells_h*4) for the stages any pull() requested so far (#449 standing request), 8-bit with a 16-byte row
+//    padding, sample (x, y) = (x + 2y + decode_index + 7*stage + 13*plane) & 0xFF, under the plugin-local blob ids
+//    "<decode_index>/<stage>/<plane>" (chapter 6 §6.6.2); OVT_MOCK_BAD_BLOB_ID emits "<stage>-<plane>" instead.
+//  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1): AV1 the eight slots of §6.3.1 with
+//    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]".
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -17,6 +23,7 @@
 #include <map>
 #include <memory>
 #include <new>
+#include <string>
 #include <vector>
 
 #include "ovt/abi/analysis_decoder_v1.h"
@@ -44,8 +51,13 @@ struct ovt_AnalysisDecoder {
     int64_t pts = 0;
     std::vector<std::size_t> unit_sizes;
   };
-  std::deque<Frame> pending;                                                      // completed frames not yet pulled
-  std::map<const uint8_t*, std::unique_ptr<flatbuffers::FlatBufferBuilder>> out;  // pulled, not yet released
+  struct Out {
+    std::unique_ptr<flatbuffers::FlatBufferBuilder> fbb;
+    std::map<std::string, std::vector<uint8_t>> planes;  // blob_id → sample rows (valid until release())
+  };
+  std::deque<Frame> pending;          // completed frames not yet pulled
+  std::map<const uint8_t*, Out> out;  // pulled, not yet released
+  uint32_t requested_stages = 0;      // union of every pull() mask (#449)
 };
 
 namespace {
@@ -53,7 +65,11 @@ namespace {
 const ovt_AnalysisCaps kCaps = {
     sizeof(ovt_AnalysisCaps),
     static_cast<uint8_t>(OVT_MOCK_CODEC),
-    0U,                              // plane_stages: none
+#ifdef OVT_MOCK_PLANES
+    0x3U,  // plane_stages: Reconstruction, Prediction
+#else
+    0U,  // plane_stages: none
+#endif
     OVT_GRID_QP | OVT_GRID_BITS_X8,  // grid_fields
     0,                               // has_symbol_accounting
     1,                               // bit_exact: synthetic output is deterministic
@@ -95,7 +111,70 @@ ovt_status mock_push(ovt_AnalysisDecoder* dec, const uint8_t* unit, size_t len, 
   return OVT_OK;
 }
 
-std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder::Frame& f) {
+#ifdef OVT_MOCK_PLANES
+constexpr uint32_t kPlanePadding = 16;
+constexpr const char* kStageNames[] = {"recon", "pred"};  // NOLINT(*-avoid-c-arrays)
+constexpr const char* kPlaneNames[] = {"y", "u", "v"};    // NOLINT(*-avoid-c-arrays)
+
+// Appends the PlaneRefs of the requested stages to `refs` and their sample rows to `out.planes`.
+void add_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt_AnalysisDecoder::Frame& f, uint32_t cells_w,
+                uint32_t cells_h, uint32_t stages, ovt_AnalysisDecoder::Out& out,
+                std::vector<flatbuffers::Offset<ovt::fb::PlaneRef>>& refs) {
+  for (uint32_t stage = 0; stage < 2; ++stage) {
+    if ((stages & (1U << stage)) == 0) {
+      continue;
+    }
+    for (uint8_t plane = 0; plane < 3; ++plane) {
+      const uint32_t w = plane == 0 ? cells_w * 4 : (cells_w * 4 + 1) / 2;
+      const uint32_t h = plane == 0 ? cells_h * 4 : (cells_h * 4 + 1) / 2;
+      const uint32_t stride = w + kPlanePadding;
+      std::vector<uint8_t> rows(static_cast<std::size_t>(stride) * (h - 1) + w);
+      for (uint32_t y = 0; y < h; ++y) {
+        for (uint32_t x = 0; x < w; ++x) {
+          rows[static_cast<std::size_t>(y) * stride + x] = static_cast<uint8_t>(
+              (x + 2 * y + static_cast<uint32_t>(f.decode_index) + 7 * stage + 13 * plane) & 0xFFU);
+        }
+      }
+#ifdef OVT_MOCK_BAD_BLOB_ID
+      const std::string id = std::string(kStageNames[stage]) + "-" + kPlaneNames[plane];
+#else
+      const std::string id = std::to_string(f.decode_index) + "/" + kStageNames[stage] + "/" + kPlaneNames[plane];
+#endif
+      refs.push_back(ovt::fb::CreatePlaneRef(fbb, static_cast<ovt::fb::PlaneStage>(stage), plane, w, h, stride, 8, 1,
+                                             false, fbb.CreateString(id)));
+      out.planes.emplace(id, std::move(rows));
+    }
+  }
+}
+#endif
+
+#ifdef OVT_MOCK_REFS
+flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<ovt::fb::RefSlot>>> build_refs(
+    flatbuffers::FlatBufferBuilder& fbb) {
+  const ovt::fb::FrameId none(-1, -1);
+  std::vector<flatbuffers::Offset<ovt::fb::RefSlot>> refs;
+  refs.reserve(8);
+#if OVT_MOCK_CODEC == 3
+  constexpr const char* kNames[] = {"INTRA",  "LAST",   "LAST2",   "LAST3",  // NOLINT(*-avoid-c-arrays)
+                                    "GOLDEN", "BWDREF", "ALTREF2", "ALTREF"};
+  for (uint8_t t = 0; t < 8; ++t) {
+    // slot = ref_frame_idx[t - 1]: slots 0..5 for LAST..ALTREF2 and slot 7 for ALTREF; -1 for the INTRA placeholder.
+    refs.push_back(ovt::fb::CreateRefSlot(fbb, t, &none, fbb.CreateString(kNames[t]), false, 0,
+                                          static_cast<int8_t>(t == 0 ? -1 : (t == 7 ? 7 : t - 1))));
+  }
+#else
+  constexpr const char* kNames[] = {"L0[0]", "L0[1]", "L1[0]", "S1:L0[0]"};  // NOLINT(*-avoid-c-arrays)
+  for (uint8_t i = 0; i < 4; ++i) {
+    refs.push_back(ovt::fb::CreateRefSlot(fbb, i, &none, fbb.CreateString(kNames[i]), false, 0, -1));
+  }
+#endif
+  return fbb.CreateVector(refs);
+}
+#endif
+
+std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder::Frame& f,
+                                                      [[maybe_unused]] uint32_t stages,
+                                                      [[maybe_unused]] ovt_AnalysisDecoder::Out& out) {
   std::size_t total = 0;
   for (std::size_t s : f.unit_sizes) {
     total += s;
@@ -131,37 +210,59 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
 
   const auto plugin_id = fbb->CreateString(kCaps.id);
   const auto plugin_version = fbb->CreateString(kCaps.version);
+#ifdef OVT_MOCK_PLANES
+  std::vector<flatbuffers::Offset<ovt::fb::PlaneRef>> plane_refs;
+  add_planes(*fbb, f, cells_w, cells_h, stages, out, plane_refs);
+  const auto planes_off = fbb->CreateVector(plane_refs);
+#endif
+#ifdef OVT_MOCK_REFS
+  const auto refs_off = build_refs(*fbb);
+#endif
   ovt::fb::FrameAnalysisBuilder fa(*fbb);
   fa.add_schema_version(1);
   fa.add_plugin_id(plugin_id);
   fa.add_plugin_version(plugin_version);
   fa.add_frame(info_off);
   fa.add_grid(grid_off);
+#ifdef OVT_MOCK_PLANES
+  fa.add_planes(planes_off);
+#endif
+#ifdef OVT_MOCK_REFS
+  fa.add_refs(refs_off);
+#endif
   ovt::fb::FinishFrameAnalysisBuffer(*fbb, fa.Finish());
   return fbb;
 }
 
-ovt_status mock_pull(ovt_AnalysisDecoder* dec, uint32_t /*plane_stage_mask*/, ovt_Buffer* out_fb) noexcept {
+ovt_status mock_pull(ovt_AnalysisDecoder* dec, uint32_t plane_stage_mask, ovt_Buffer* out_fb) noexcept {
   *out_fb = ovt_Buffer{nullptr, 0};
+  dec->requested_stages |= plane_stage_mask;
   if (dec->pending.empty()) {
     return OVT_OK;
   }
   try {
-    auto fbb = build(dec->pending.front());
+    ovt_AnalysisDecoder::Out out;
+    out.fbb = build(dec->pending.front(), dec->requested_stages & kCaps.plane_stages, out);
     dec->pending.pop_front();
-    *out_fb = ovt_Buffer{fbb->GetBufferPointer(), fbb->GetSize()};
-    dec->out.emplace(out_fb->data, std::move(fbb));
+    *out_fb = ovt_Buffer{out.fbb->GetBufferPointer(), out.fbb->GetSize()};
+    dec->out.emplace(out_fb->data, std::move(out));
   } catch (...) {
     return OVT_E_NOMEM;
   }
   return OVT_OK;
 }
 
-ovt_status mock_plane(ovt_AnalysisDecoder* /*dec*/, const char* /*blob_id*/, const uint8_t** data,
-                      size_t* size) noexcept {
+ovt_status mock_plane(ovt_AnalysisDecoder* dec, const char* blob_id, const uint8_t** data, size_t* size) noexcept {
   *data = nullptr;
   *size = 0;
-  return OVT_E_INVALID_ARG;  // the mock exports no planes
+  for (const auto& [ptr, out] : dec->out) {
+    if (const auto it = out.planes.find(blob_id); it != out.planes.end()) {
+      *data = it->second.data();
+      *size = it->second.size();  // stride × (height − 1) + width × sample_bytes (WI-2.158 step 4)
+      return OVT_OK;
+    }
+  }
+  return OVT_E_INVALID_ARG;  // not a plane of a pulled, unreleased frame (none at all without OVT_MOCK_PLANES)
 }
 
 void mock_release(ovt_AnalysisDecoder* dec, ovt_Buffer fb) noexcept {

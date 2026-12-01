@@ -26,6 +26,7 @@ add_executable(
   ../src/project.cpp
   models/test_keymap.cpp
   models/test_goto_parser.cpp
+  models/test_spec_ref.cpp
   models/test_dock_model.cpp
   models/test_bookmarks_model.cpp
   models/test_sample_streams.cpp
@@ -47,6 +48,7 @@ add_executable(
   ../src/settings.cpp
   ../src/keymap.cpp
   ../src/goto_parser.cpp
+  ../src/spec_ref.cpp
   ../src/platform/platform.cpp
   ../src/models/jobs_model.cpp
   ../src/models/sample_streams.cpp
