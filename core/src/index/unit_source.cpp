@@ -393,7 +393,9 @@ class PacketSource final : public UnitSource {
       }
       const std::optional<uint64_t> at =
           p.file_pos >= 0 ? locate(file, static_cast<uint64_t>(p.file_pos), kPacketSearchWindow, p.data) : std::nullopt;
-      unlocated += at.has_value() ? 0 : 1;
+      if (!at.has_value()) {
+        ++unlocated;
+      }
       SampleTiming timing;
       const bool timed = packet_timing(p, info.time_base, timing);
       const int64_t sample = p.sample_index >= 0 ? p.sample_index : ordinal;

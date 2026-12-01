@@ -344,8 +344,8 @@ TEST_CASE("container stream: a NAL length that overruns its sample is CNT-9001",
   ovt_container_close(c);
   ovt_file_close(f);
   const fb::SampleTable& t = *flatbuffers::GetRoot<fb::SampleTable>(table.data());
-  const uint32_t last = t.count() - 1;
-  bytes.at(static_cast<size_t>(t.offset()->Get(last))) = 0x7F;  // the first length prefix of the last sample
+  const auto last = static_cast<flatbuffers::uoffset_t>(t.count() - 1);
+  bytes.at(t.offset()->Get(last)) = 0x7F;  // the first length prefix of the last sample
   const auto broken = std::filesystem::temp_directory_path() / "ovt_wi1131_overrun.mp4";
   {
     std::ofstream o(broken, std::ios::binary | std::ios::trunc);
