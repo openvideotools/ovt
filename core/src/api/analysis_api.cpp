@@ -33,6 +33,7 @@
 
 #include "analysis/analysis_cache.hpp"
 #include "analysis/session.hpp"
+#include "api/analysis_internal.hpp"
 #include "api/buffer.hpp"
 #include "api/cache_internal.hpp"
 #include "api/last_error.hpp"
@@ -253,6 +254,14 @@ void fill_view(const ovt::model::PlaneView& v, ovt_PlaneView& out) noexcept {
 }
 
 }  // namespace
+
+namespace ovt::api {
+
+ovt::model::PictureStore::Stats analysis_store_stats(const ovt_Analysis& analysis) {
+  return analysis.store->stats();
+}
+
+}  // namespace ovt::api
 
 extern "C" {
 

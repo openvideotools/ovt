@@ -399,11 +399,9 @@ TEST_CASE("syn_m4a_itunes: ©nam is Title with well_known_type 1 (AT1)",
   REQUIRE(nam->children.size() == 1);
   CHECK(field(*nam->children[0], "value").svalue == "Title");
   CHECK(field(*nam->children[0], "well_known_type").uvalue == 1);
-  // SPEC-ASSUMPTION(#936): recipe 70 writes no track tag, so the corpus file has no `trkn`; when a regenerated file has
-  // one it reads 3/12 (the hand-built ilst test above covers the derivation).
-  if (const BoxNodeT* trkn = child_named(*ilst, "trkn")) {
-    CHECK(field(*trkn->children.at(0), "value").svalue == "3/12");
-  }
+  const BoxNodeT* trkn = child_named(*ilst, "trkn");
+  REQUIRE(trkn != nullptr);
+  CHECK(field(*trkn->children.at(0), "value").svalue == "3/12");
 }
 
 TEST_CASE("syn_mp4_nero_chapters: chpl start times match ffprobe's chapters (AT3)",

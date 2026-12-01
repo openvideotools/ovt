@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc64 — 2026-12-01
+
+PATCH-level: the answer of `spec-question` issue #936 from the WI-1.215 thread. No requirement text changes.
+
+- 14 §14.2 recipe 70 — the `ffmpeg` command for `syn_m4a_itunes` adds `-metadata track=3/12`, so the file carries a `trkn` item and WI-1.215 AT1 can read "3/12" from the corpus file (the manifest `sha256` and `size_bytes` change with it) — WI-1.215 (#936)
+
 ## 1.0.0-rc63 — 2026-12-01
 
 PATCH-level: spec-amendment pass 43 folds in the WI-A.453 split ruled by the coordinator on 2026-12-01 after the PR #931 review, the Reviewer C-accepted answers of `spec-question` issues #929 (WI-A.453) and #932 (WI-2.480), the spec-thread rulings on #927 (WI-2.153) and #930 item 1 (WI-4.213), and the Fable reviewer's editorial nit on PR #923. No requirement text changes; no schema, public header signature, plugin ABI or CLI grammar change.
