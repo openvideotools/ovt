@@ -50,9 +50,11 @@ retry() {
 . "$root/scripts/vcpkg-tool-metadata.txt"
 release="https://github.com/microsoft/vcpkg-tool/releases/download/$VCPKG_TOOL_RELEASE_TAG"
 
-if [ -x "$root/vcpkg" ]; then
-  echo "vcpkg tool from the cache: $("$root/vcpkg" version --disable-metrics | head -n 1)"
+# A tool restored from the cache that does not run (a truncated or wrong-platform entry) is bootstrapped again.
+if [ -x "$root/vcpkg" ] && version=$("$root/vcpkg" version --disable-metrics 2>&1); then
+  echo "vcpkg tool from the cache: $(echo "$version" | head -n 1)"
 else
+  rm -f "$root/vcpkg"
   retry "vcpkg bootstrap" "$release/vcpkg-glibc" "$root/bootstrap-vcpkg.sh" -disableMetrics
 fi
 # bootstrap-vcpkg.sh -disableMetrics writes this marker; a tool restored from the cache skipped it.
