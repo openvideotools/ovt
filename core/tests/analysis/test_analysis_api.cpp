@@ -119,7 +119,7 @@ class BitWriter {
     for (std::size_t i = 0; i < bits_.size(); i += 8) {
       uint8_t byte = 0;
       for (std::size_t b = 0; b < 8 && i + b < bits_.size(); ++b) {
-        byte = static_cast<uint8_t>((byte << 1U) | (bits_[i + b] ? 1U : 0U));
+        byte = static_cast<uint8_t>((static_cast<unsigned>(byte) << 1U) | (bits_[i + b] ? 1U : 0U));
       }
       if (zeros >= 2 && byte <= 3) {
         out.push_back(3);
