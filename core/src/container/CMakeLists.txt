@@ -26,6 +26,7 @@ target_sources(
           isobmff/decoders/quicktime.cpp
           isobmff/decoders/sample_entries.cpp
           isobmff/decoders/sample_tables.cpp
+          isobmff/decoders/udta.cpp
           isobmff/decoders/uuid_boxes.cpp
           isobmff/edit_list.cpp
           isobmff/field_builder.cpp
