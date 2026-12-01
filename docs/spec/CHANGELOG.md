@@ -2,6 +2,17 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc63 — 2026-12-01
+
+PATCH-level: spec-amendment pass 43 folds in the WI-A.453 split ruled by the coordinator on 2026-12-01 after the PR #931 review, the Reviewer C-accepted answers of `spec-question` issues #929 (WI-A.453) and #932 (WI-2.480), the spec-thread rulings on #927 (WI-2.153) and #930 item 1 (WI-4.213), and the Fable reviewer's editorial nit on PR #923. No requirement text changes; no schema, public header signature, plugin ABI or CLI grammar change.
+
+- 11 WI-A.453 Split line, AT3, notes; new WI-A.453b block; 16 §16.4 rows; 04 FR-AND-011 mapping row — part a (PR #931) delivers `TouchHandlers.qml`, the Picture panel gestures and context menu and the Picture half of AT3; part b creates `app/tests/a11y/test_a11y.cpp` with the every-panel 48 dp scan and the remaining panels' touch gestures. AT3 belongs to both parts; WI-A.453 is Done only when every panel passes (split, not a narrowing) — WI-A.453 (#931 review, coordinator ruling)
+- 11 §11.4.4 right-click row, §11.5.3 touch bullet, WI-A.453 notes — until the Picture panel can hit-test blocks (WI-2.436 overlays), right-click and two-finger tap open the context menu with "Details" disabled and long-press (600 ms) pins/unpins the pixel probe; afterwards long-press over a block opens the menu with "Details" enabled and long-press over empty area keeps pinning — WI-A.453 (#929)
+- 11 WI-2.480 Interface — `FrameAnalysisStore.request(FrameId)` takes the frame only; the store is bound to its stream through its `FrameAnalyzer` at construction and WI-2.489 constructs one store per stream — WI-2.480 (#932)
+- 07 WI-2.153 Overlap, 16 §16.4 row; 14 §14.6.2 ownership paragraph, WI-2.581/2.582/2.583/4.596 Goals — WI-2.153 delivers the parameterised cross-plugin driver and `test_xplugin_index_consistency`, the one row without an oracle; the five oracle rows are registered by the golden-suite WI that brings the oracle (aom → WI-2.581, de265 vs `hm_cu_dump` → WI-2.582 and vs `ovt-plugin-hm` → WI-4.596, ffmpeg vs JM → WI-2.583 and WI-4.595, `recon_equal` per plugin → WI-2.581/2.582/2.583, YUView → WI-2.584); no row is dropped — WI-2.153 (#927)
+- 12 §12.3.7 `ovt_container_items` — the buffer is a `ContainerRoot` (identifier `OVTC`) carrying only `items:[ItemInfo]`, since no `ItemInfoList` table exists; `items` is empty for an ISOBMFF file without HEIF items and `OVT_E_UNSUPPORTED` for other formats; no schema change (the matching doc comment in `core/include/ovt/container.h` is WI-4.213's) — WI-4.213 (#930 item 1; items 2 to 5 stay open)
+- 07 WI-1.126 Split line, WI-1.126c Goal — the container-carried set is 16 streams (88 `trace_headers` goldens minus 59 `jvt_*`/`jctvc_*`, 11 Annex B `syn_*` and the 2 `gop60_1080p` streams), and the Split line names the two `gop60_1080p` streams, not "pairs" — Fable reviewer on PR #923 (#921)
+
 ## 1.0.0-rc62 — 2026-11-30
 
 PATCH-level: spec-amendment pass 42 folds in the coordinator-ruled answer of `spec-question` issue #921 from the WI-1.126 thread. No requirement text changes.
