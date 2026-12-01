@@ -28,3 +28,6 @@ target_sources(ovt_core_objects PRIVATE lazy_syntax.cpp)
 
 # WI-4.112: HRD buffer model (§7.4.8), the HrdTrace builder behind ovt_index_hrd_trace() (ovt/hrd.h).
 target_sources(ovt_core_objects PRIVATE hrd_model.cpp)
+
+# WI-1.131: container-backed unit sources of ovt_Stream (ISOBMFF SampleTable walk, libavformat packets; #942).
+target_sources(ovt_core_objects PRIVATE unit_source.cpp)
