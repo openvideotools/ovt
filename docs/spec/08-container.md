@@ -1577,11 +1577,11 @@ Common conventions for every WI below: all code is C++20 under `core/src/contain
 **Notes / pitfalls:** `stz2` 4-bit entries: high nibble first; `stss` is absent when all samples are sync — do not invent one.
 
 ### WI-1.210 — Hand decoders, group D part 2 (sample groups, subsamples, auxiliary info)
-**Goal:** Decode `sgpd` (all listed grouping types incl. `seig`), `sbgp`, `subs`, `saiz`, `saio`, `padb`, `stdp`, `stsh` with context awareness (`stbl` vs `traf`).
+**Goal:** Decode `sgpd` (all listed grouping types incl. `seig`), `sbgp`, `subs`, `saiz`, `saio` with context awareness (`stbl` vs `traf`). `padb`, `stdp` and `stsh` are phase-4 rows and belong to WI-4.214 part a (PR #947; #945 ruling).
 **Depends on:** WI-1.209.
 **Produces:** `core/src/container/isobmff/decoders/sample_groups.cpp`; tests `core/tests/container/decoders_sample_groups_test.cpp`.
 **Interface:** §8.3 group D rows 12–20.
-**Steps:** 1. `sgpd` versions 0/1/2 with per-type entry decoders and `default_length` logic. 2. `sbgp` v0/v1. 3. `subs` v0/v1 (`codec_specific_parameters` raw `u32`, #876). 4. `saiz/saio` with `aux_info_type` names. 5. `padb/stdp/stsh`.
+**Steps:** 1. `sgpd` versions 0/1/2 with per-type entry decoders and `default_length` logic. 2. `sbgp` v0/v1. 3. `subs` v0/v1 (`codec_specific_parameters` raw `u32`, #876). 4. `saiz/saio` with `aux_info_type` names.
 **Acceptance tests:** 1. Given `syn_mp4_cbcs_keyrot` (`cenc_cbcs_keyrotation.mp4`, chapter 14 §14.3.3 recipe 68), When decoded, Then every `sgpd(seig)` entry shows `crypt_byte_block == 1`, `skip_byte_block == 9`, `constant_IV == 0a610676cb88f3020a610676cb88f302` and a KID equal to the two values of the recipe's crypt XML (`0123456789abcdef0123456789abcdef`, `fedcba9876543210fedcba9876543210`, rotating every 60 samples) — the generator inputs are the oracle; an mp4ff golden is optional once `tests/oracles/normalize/mp4ff_field_map.json` maps `sgpd` entries (`[container][decoders][sgpd]`, #878). 2. Given an HEVC file with `sgpd(roll)` and `sgpd(rap )`, When it is parsed, Then `roll_distance` and `num_leading_samples` equal MP4Box golden. 3. Given `sgpd` v0 with grouping type `zzzz`, When it is parsed, Then `CNT-2020`.
 **Size:** M.
 **Notes / pitfalls:** In `traf`, `sbgp.group_description_index ≥ 0x10001` indexes the traf-local `sgpd` (index − 0x10000); `saiz.default_sample_info_size == 0` means per-sample sizes follow. `saio` in `traf`: derived text uses the moof start as base (#877). `subs.codec_specific_parameters` stays a raw `u32` (#876). The existing MP4Box and mp4ff goldens carry no `sgpd` entry fields (the mp4ff normaliser has no `sgpd` mapping yet) and no corpus file carries `roll`/`rap ` groups (`mpegff_video_cenc_roll_frag1s` has only `seig`); AT1 therefore compares against the recipe 68 inputs; AT2's oracle question is open on #878 (held for the owner).
@@ -1632,7 +1632,7 @@ Common conventions for every WI below: all code is C++20 under `core/src/contain
 **Produces:** `core/src/container/isobmff/decoders/udta.cpp`; tests `core/tests/container/decoders_udta_test.cpp`.
 **Interface:** §8.3 group G rows.
 **Steps:** 1. `cprt`, `kind`, `chpl`, `name`. 2. `©xyz` ISO 6709 parsing to decimal degrees. 3. QuickTime international text list atoms. 4. `ilst/*` + `data` type table + `----/mean/name`. 5. `keys` + numeric-fourcc renaming. 6. Tests on iTunes `.m4a`, Android camera `.mp4` (`com.android.version`), iPhone `.mov`.
-**Acceptance tests:** 1. Given `itunes_tagged.m4a`, When decoded, Then `ilst/©nam/data.value == "Title"` with `well_known_type == 1` and `trkn` derived `"3/12"` (`[container][decoders][udta]`). 2. Given `pixel_camera.mp4`, When it is parsed, Then `©xyz` derived latitude/longitude equal `ffprobe` `location` tag to 4 decimals. 3. Given `nero_chapters.mp4`, When it is parsed, Then `chpl` start times derived seconds match `MP4Box -info` chapters.
+**Acceptance tests:** 1. Given `itunes_tagged.m4a`, When decoded, Then `ilst/©nam/data.value == "Title"` with `well_known_type == 1` and `trkn` derived `"3/12"` (recipe 70 sets `track=3/12`, #936, PR #943; until the corpus file is regenerated the `trkn` half holds on a hand-built `ilst` in the fast lane and on the corpus file whenever it carries a `trkn`) (`[container][decoders][udta]`). 2. Given `pixel_camera.mp4`, When it is parsed, Then `©xyz` derived latitude/longitude equal `ffprobe` `location` tag to 4 decimals. 3. Given `nero_chapters.mp4`, When it is parsed, Then `chpl` start times derived seconds match `MP4Box -info` chapters.
 **Size:** M.
 **Notes / pitfalls:** `data.type_indicator` first byte is a version byte (0); the type is the low 24 bits; `©xyz` strings end with `/`.
 
@@ -2040,13 +2040,24 @@ Common conventions for every WI below: all code is C++20 under `core/src/contain
 
 ### WI-4.214 — Phase-4 hand decoders (rows marked phase 4 in §8.3.1–§8.3.10)
 **Goal:** Add the remaining decoders: `trgr`, `elng`, `hmhd`, `pdin`, `text` (QT), `dfLa`, `dac3/dec3`, `st3d/sv3d`, `ccst`, `chnl`, `padb`, `stdp`, `stsh`, `leva`, `grpl`, `xml /bxml`, `ipro`, 3GPP asset boxes, `tcmi`, `load`, `clip/crgn`, `matt/kmat`, `glbl`, Sony/Canon uuids.
+**Split (§16.2.6, PR #947):** part a (this block) delivers `dfLa`, `dac3/dec3`, `chnl`, `ccst`, `st3d/sv3d/proj`, `padb`, `stdp`, `stsh`, the `grpl` entity groups, `ipro`, `xml /bxml` and the walker's descent into `trgr` (`elng`, `hmhd`, `pdin` and `leva` were decoded by earlier WIs); part b (WI-4.214b, below) delivers the 3GPP asset boxes, the QuickTime `text`, `tcmi`, `load`, `clip/crgn`, `matt/kmat` and `glbl` boxes and the Sony/Canon uuids (`MTDT`). AT3 is owned by both parts and the WI is Done only when it holds over the whole corpus. `padb`, `stdp` and `stsh` are this WI's (their §8.3 rows are phase 4); WI-1.210 no longer lists them (#945 ruling 2026-12-01).
 **Depends on:** WI-1.216.
 **Produces:** `core/src/container/isobmff/decoders/phase4_misc.cpp`; tests `core/tests/container/phase4_decoders_test.cpp`; goldens under `tests/golden/isobmff/`.
 **Interface:** §8.3 rows with Phase 4.
 **Steps:** 1. Audio codec configs (`dfLa`, `dac3/dec3`, `chnl`). 2. Spatial media and 3GPP. 3. Rare ISO boxes. 4. QuickTime leftovers. 5. Goldens vs MP4Box/mp4ff.
-**Acceptance tests:** 1. Given a `dec3` box built by the test from the ETSI TS 102 366 Annex F layout (`data_rate`, `num_ind_sub` = 1, one dependent substream, `flag_ec3_extension_type_a` = 1; the GPAC test suite has no E-AC-3 JOC file, #517), When probed, Then `dec3.data_rate`, `num_ind_sub` and the Atmos flag equal the values the box was built from. 2. Given a 360° MP4 with `sv3d`, When probed, Then `proj/equi` bounds decode. 3. Given the conformance corpus, When the box-coverage report (WI-1.224) runs, Then ≥ 99 % of its boxes are decoded by a hand decoder.
+**Acceptance tests:** 1. Given a `dec3` box built by the test from the ETSI TS 102 366 Annex F layout (`data_rate`, `num_ind_sub` = 1, one dependent substream, `flag_ec3_extension_type_a` = 1; the GPAC test suite has no E-AC-3 JOC file, #517), When probed, Then `dec3.data_rate`, `num_ind_sub` and the Atmos flag equal the values the box was built from. 2. Given a 360° MP4 with `sv3d`, When probed, Then `proj/equi` bounds decode. 3. Given the conformance corpus on the Mac Mini, When the box-coverage count is taken (the fraction of walked boxes whose registry row has a hand decoder, from `ovt probe --format json` over every corpus file, recorded as a manual record in `docs/acceptance/wi/WI-4.214.md` with the command, output, date and machine until a WI delivers a reusable report; #945), Then ≥ 99 % of the boxes are decoded by a hand decoder (held by parts a and b together; part a records its interim figure).
 **Size:** M.
-**Notes / pitfalls:** `dec3.chan_loc` exists only when `num_dep_sub > 0`.
+**Notes / pitfalls:** `dec3.chan_loc` exists only when `num_dep_sub > 0`. `dec3`'s substream loop runs `num_ind_sub + 1` times (ETSI TS 102 366 F.6.2.1 defines the field as count minus one).
+
+### WI-4.214b — Phase-4 hand decoders: 3GPP asset, QuickTime and vendor boxes (follow-up to WI-4.214, §16.2.6)
+**Goal:** The decoders part a left out: the 3GPP asset boxes of the §8.3.7 row (`titl`, `dscp`, `perf`, `auth`, `gnre`, `albm`, `kywd`, `loci`, `rtng`, `clsf`, `yrrc`), the QuickTime `text` sample entry and `tcmi`, `load`, `clip/crgn`, `matt/kmat`, `glbl`, and the Sony/Canon uuids (`MTDT`), with their registry rows and fuzz targets (#945).
+**Depends on:** WI-4.214 (part a), WI-1.216.
+**Produces:** the remaining decoders in `core/src/container/isobmff/decoders/phase4_misc.cpp` (or a sibling file), registry rows in `tools/registry_inputs/ovt_extra_boxes.json`, generated fuzz targets, tests in `core/tests/container/phase4_decoders_test.cpp`, goldens under `tests/golden/isobmff/`, and the final AT3 figure in `docs/acceptance/wi/WI-4.214.md`.
+**Interface:** §8.3 rows with Phase 4 (3GPP TS 26.244 §8, QTFF, vendor uuids).
+**Steps:** 1. 3GPP asset boxes. 2. QuickTime leftovers. 3. Vendor uuids. 4. Goldens vs MP4Box/mp4ff. 5. AT3 record over the whole corpus.
+**Acceptance tests:** 1. Given a 3GPP file with `titl` and `loci` (`syn_m4a_itunes` carries a `loci`, chapter 14 §14.3.3 recipe 70), When probed, Then the strings and the location decode with the language tag. 2. Given a QuickTime file with a `text` track, When probed, Then the `text` sample entry fields decode. 3. The WI-4.214 AT3 rule over the whole corpus (≥ 99 %), recorded in `docs/acceptance/wi/WI-4.214.md`.
+**Size:** S.
+**Notes / pitfalls:** part b of a split, not a narrowing: WI-4.214 is Done only when both parts are (#945, coordinator ruling 2026-12-01).
 
 ### WI-4.215 — TS and Matroska demux (Role B) integration for the analysis path
 **Goal:** Make `unit_source_policy` return `OwnReader` for `ebml`/`mpegts` and wire their `SampleTable`s into the analysis path.
