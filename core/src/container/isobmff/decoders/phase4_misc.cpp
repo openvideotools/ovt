@@ -8,8 +8,6 @@
 // and `leva` were decoded in phase 1 (movie.cpp, fragment_boxes.cpp); the walker now also descends into `trgr`, `grpl`
 // and `ipro`.
 //
-// SPEC-ASSUMPTION(#945): AT3 needs a box-coverage report no WI provides; see docs/acceptance/wi/WI-4.214.md.
-//
 // Contract as in movie.cpp: the walker has read FullBox version/flags and `br` starts at the first field.
 
 #include <algorithm>
