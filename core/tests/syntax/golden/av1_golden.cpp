@@ -199,6 +199,51 @@ void add_sequence_derived(const av1::SequenceHeader& seq, Derived& d) {
   d["initial_display_delay_minus_1"] = delay;
 }
 
+// GStreamer's global-motion members: gm_params, then is_global / is_rot_zoom / is_translation / gm_type.
+void add_global_motion_derived(const av1::FrameHeader& fh, Derived& d) {
+  const auto flag = [](bool b) { return int64_t{b ? 1 : 0}; };
+  // gm_params[8][6] of global_motion_params (row INTRA_FRAME zero, as GStreamer leaves it), then the 48 values of
+  // ref_global_motion_params.
+  std::vector<int64_t> gm;
+  for (size_t ref = 0; ref < fh.state.gm_params.size(); ++ref) {
+    for (const int32_t v : fh.state.gm_params[ref]) {
+      gm.push_back(ref == 0 ? 0 : v);
+    }
+  }
+  gm.resize(gm.size() * 2, 0);
+  d["gm_params"] = gm;
+  // is_global / is_rot_zoom / is_translation / gm_type per reference, entry 0 (INTRA_FRAME) IDENTITY.
+  std::vector<int64_t> is_global;
+  std::vector<int64_t> is_rot_zoom;
+  std::vector<int64_t> is_translation;
+  std::vector<int64_t> gm_type;
+  for (size_t ref = 0; ref < fh.global_motion_params.GmType.size(); ++ref) {
+    const auto t = ref == 0 ? av1::GlobalMotionType::Identity : fh.global_motion_params.GmType[ref];
+    is_global.push_back(flag(t != av1::GlobalMotionType::Identity));
+    is_rot_zoom.push_back(flag(t == av1::GlobalMotionType::RotZoom));
+    is_translation.push_back(flag(t == av1::GlobalMotionType::Translation));
+    gm_type.push_back(static_cast<int64_t>(t));
+  }
+  d["is_global"] = is_global;
+  d["is_rot_zoom"] = is_rot_zoom;
+  d["is_translation"] = is_translation;
+  d["gm_type"] = gm_type;
+}
+
+void add_increment_tile_rows_derived(const av1::TileInfo& ti, Derived& d) {
+  // GStreamer keeps one increment_tile_rows_log2 member (it has none for columns): the last bit of the unary run
+  // (AV1 §5.9.15), 0 when the run stopped below maxLog2TileRows, 1 when it reached it; no bit is read when
+  // minLog2TileRows equals maxLog2TileRows.
+  if (ti.uniform_tile_spacing_flag) {
+    const int64_t min_log2_tile_rows = std::max<int64_t>(int64_t{ti.minLog2Tiles} - ti.TileColsLog2, 0);
+    if (ti.TileRowsLog2 < ti.maxLog2TileRows) {
+      d["increment_tile_rows_log2"] = {0};
+    } else if (ti.TileRowsLog2 > min_log2_tile_rows) {
+      d["increment_tile_rows_log2"] = {1};
+    }
+  }
+}
+
 // GstAV1FrameHeaderOBU values OVT infers or derives (sizes, tile layout, inferred flags, filter tables after the
 // defaults and the loads of AV1 §7.20 / §7.21).
 void add_frame_derived(const av1::FrameHeader& fh, Derived& d) {
@@ -222,17 +267,7 @@ void add_frame_derived(const av1::FrameHeader& fh, Derived& d) {
   d["tile_cols_log2"] = {ti.TileColsLog2};
   d["tile_rows_log2"] = {ti.TileRowsLog2};
   d["mi_col_starts"] = ints(ti.MiColStarts);
-  // GStreamer keeps one increment_tile_rows_log2 member (it has none for columns): the last bit of the unary run
-  // (AV1 §5.9.15), 0 when the run stopped below maxLog2TileRows, 1 when it reached it; no bit is read when
-  // minLog2TileRows equals maxLog2TileRows.
-  if (ti.uniform_tile_spacing_flag) {
-    const int64_t min_log2_tile_rows = std::max<int64_t>(int64_t{ti.minLog2Tiles} - ti.TileColsLog2, 0);
-    if (ti.TileRowsLog2 < ti.maxLog2TileRows) {
-      d["increment_tile_rows_log2"] = {0};
-    } else if (ti.TileRowsLog2 > min_log2_tile_rows) {
-      d["increment_tile_rows_log2"] = {1};
-    }
-  }
+  add_increment_tile_rows_derived(ti, d);
   d["mi_row_starts"] = ints(ti.MiRowStarts);
   // GStreamer stores TileSizeBytes only when tile_size_bytes_minus_1 is coded (more than one tile), 0 otherwise.
   d["tile_size_bytes"] = {ti.TileColsLog2 > 0 || ti.TileRowsLog2 > 0 ? ti.TileSizeBytes : 0};
@@ -280,32 +315,7 @@ void add_frame_derived(const av1::FrameHeader& fh, Derived& d) {
   d["interpolation_filter"] = {static_cast<int64_t>(fh.interpolation_filter)};
   d["showable_frame"] = {flag(fh.showable_frame)};
 
-  // gm_params[8][6] of global_motion_params (row INTRA_FRAME zero, as GStreamer leaves it), then the 48 values of
-  // ref_global_motion_params.
-  std::vector<int64_t> gm;
-  for (size_t ref = 0; ref < fh.state.gm_params.size(); ++ref) {
-    for (const int32_t v : fh.state.gm_params[ref]) {
-      gm.push_back(ref == 0 ? 0 : v);
-    }
-  }
-  gm.resize(gm.size() * 2, 0);
-  d["gm_params"] = gm;
-  // is_global / is_rot_zoom / is_translation / gm_type per reference, entry 0 (INTRA_FRAME) IDENTITY.
-  std::vector<int64_t> is_global;
-  std::vector<int64_t> is_rot_zoom;
-  std::vector<int64_t> is_translation;
-  std::vector<int64_t> gm_type;
-  for (size_t ref = 0; ref < fh.global_motion_params.GmType.size(); ++ref) {
-    const auto t = ref == 0 ? av1::GlobalMotionType::Identity : fh.global_motion_params.GmType[ref];
-    is_global.push_back(flag(t != av1::GlobalMotionType::Identity));
-    is_rot_zoom.push_back(flag(t == av1::GlobalMotionType::RotZoom));
-    is_translation.push_back(flag(t == av1::GlobalMotionType::Translation));
-    gm_type.push_back(static_cast<int64_t>(t));
-  }
-  d["is_global"] = is_global;
-  d["is_rot_zoom"] = is_rot_zoom;
-  d["is_translation"] = is_translation;
-  d["gm_type"] = gm_type;
+  add_global_motion_derived(fh, d);
 
   d["update_grain"] = {flag(fh.state.film_grain_params.update_grain)};
 }
