@@ -16,6 +16,7 @@
 #include <new>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "api/buffer.hpp"
@@ -34,6 +35,10 @@
 #include "ovt_container_generated.h"
 
 namespace ovt::container {
+
+namespace {
+constexpr uint64_t kMaxItemBytes = uint64_t{1} << 30;  // ovt_container_item_bytes: one item at most 1 GiB
+}  // namespace
 
 bool has_reader(Format f) noexcept {
   switch (f) {
@@ -346,13 +351,96 @@ OVT_API ovt_status ovt_container_hdr_metadata(ovt_Container* container, int trac
   });
 }
 
+namespace {
+
+// The (offset, length) pairs of item `item_id` in the ContainerRoot buffer `items`, copied out with every pointer
+// checked. False when the buffer does not list the item.
+bool item_extents(const std::vector<uint8_t>& items, uint32_t item_id,
+                  std::vector<std::pair<uint64_t, uint64_t>>& extents) {
+  const auto* root = flatbuffers::GetRoot<ovt::fb::ContainerRoot>(items.data());
+  const auto* list = root != nullptr ? root->items() : nullptr;
+  for (flatbuffers::uoffset_t k = 0; list != nullptr && k < list->size(); ++k) {
+    const ovt::fb::ItemInfo* i = list->Get(k);
+    if (i == nullptr || i->item_id() != item_id) {
+      continue;
+    }
+    const auto* spans = i->extents();
+    for (flatbuffers::uoffset_t j = 0; spans != nullptr && j < spans->size(); ++j) {
+      extents.emplace_back(spans->Get(j)->offset(), spans->Get(j)->length());
+    }
+    return true;
+  }
+  return false;
+}
+
+// The argument rules shared by the two item entry points: OVT_E_INVALID_ARG for a NULL handle or output, else *out is
+// cleared and OVT_E_UNSUPPORTED means a handle without a reader (or file).
+ovt_status begin_items(ovt_Container* container, ovt_Buffer* out) {
+  if (container == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  return !container->reader || container->file == nullptr || container->file->file == nullptr ? OVT_E_UNSUPPORTED
+                                                                                              : OVT_OK;
+}
+
+}  // namespace
+
 OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out) {
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // phase 4
+  if (const ovt_status st = begin_items(container, out); st != OVT_OK) {
+    return st;
+  }
+  try {
+    const std::vector<uint8_t> items = container->reader->items();
+    return items.empty() ? OVT_E_UNSUPPORTED  // formats without HEIF items
+                         : ovt::api::make_buffer(items.data(), items.size(), out);
+  } catch (...) {
+    return ovt::container::status_of_current_exception();
+  }
 }
 
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out) {
-  (void)item_id;
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // phase 4
+  if (const ovt_status st = begin_items(container, out); st != OVT_OK) {
+    return st;
+  }
+  try {
+    const std::vector<uint8_t> items = container->reader->items();
+    if (items.empty()) {
+      return OVT_E_UNSUPPORTED;
+    }
+    std::vector<std::pair<uint64_t, uint64_t>> extents;
+    if (!item_extents(items, item_id, extents)) {
+      return OVT_E_INVALID_ARG;
+    }
+    if (extents.empty()) {
+      return OVT_E_UNSUPPORTED;  // construction method 2 or an external data reference
+    }
+    const uint64_t file_size = container->file->file->size();
+    uint64_t total = 0;
+    for (const auto& e : extents) {
+      if (e.first > file_size || e.second > file_size - e.first) {
+        return OVT_E_CORRUPT;  // the extent leaves the file or the idat (CNT-8003)
+      }
+      total += e.second;
+      if (total > ovt::container::kMaxItemBytes) {
+        return OVT_E_UNSUPPORTED;
+      }
+    }
+    ovt::container::PageCache& cache = container->bytes.cache(*container->file->file);
+    std::vector<uint8_t> bytes(static_cast<size_t>(total));
+    const std::span<uint8_t> all(bytes);
+    size_t at = 0;
+    for (const auto& e : extents) {
+      const size_t length = e.second;  // size_t is 64 bits on every supported target
+      if (cache.read(e.first, length, all.subspan(at).data()) != length) {
+        return OVT_E_IO;  // a read error inside a valid extent
+      }
+      at += length;
+    }
+    return ovt::api::make_buffer(bytes.data(), bytes.size(), out);
+  } catch (...) {
+    return ovt::container::status_of_current_exception();
+  }
 }
 
 OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) {
