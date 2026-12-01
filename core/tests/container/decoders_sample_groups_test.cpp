@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Tests of the group D part 2 hand decoders (chapter 08 §8.3.4, WI-1.210): `sgpd`, `sbgp`, `subs`, `saiz`, `saio`,
-// `padb`, `stdp`, `stsh` and the checks between `sgpd`, `sbgp` and the sample count (CNT-2020, CNT-2021, CNT-2022).
+// Tests of the group D part 2 hand decoders (chapter 08 §8.3.4, WI-1.210): `sgpd`, `sbgp`, `subs`, `saiz` and `saio`,
+// and the checks between `sgpd`, `sbgp` and the sample count (CNT-2020, CNT-2021, CNT-2022).
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -443,26 +443,9 @@ TEST_CASE("saio: v0 and v1 offsets, absolute in a traf", "[container][decoders][
   CHECK(off.svalue.ends_with(" (base: moof start)"));
 }
 
-TEST_CASE("padb, stdp and stsh", "[container][decoders][stdp]") {
-  const Bytes data = stbl_file({full("padb", 0, 0, cat({u32s({3}), Bytes{0x35, 0x40}})),
-                                full("stdp", 0, 0, cat({be(7, 2), be(9, 2), be(11, 2)})),
-                                full("stsh", 0, 0, cat({u32s({1}), u32s({5, 2})}))});
-  const Walked w = walk_stbl(data);
-  const FieldT& p = entry(*w.parent->children[0], "entries", "entry", 0);
-  CHECK(need(p.children, "pad1").uvalue == 3);
-  CHECK(need(p.children, "pad2").uvalue == 5);
-  CHECK(need(entry(*w.parent->children[0], "entries", "entry", 1).children, "pad1").uvalue == 4);
-  CHECK(w.parent->children[0]->diagnostics.empty());
-  CHECK(need(need(need(w.parent->children[1]->fields, "priorities").children, "priority[2]").children, "priority")
-            .uvalue == 11);
-  const BoxNodeT& stsh = *w.parent->children[2];
-  CHECK(need(entry(stsh, "entries", "entry", 0).children, "sync_sample_number").uvalue == 2);
-  CHECK(has(stsh, "CNT-1030"));
-}
-
 TEST_CASE("unknown versions leave the payload undecoded (CNT-1003)", "[container][decoders][sgpd]") {
   const Bytes data = stbl_file({full("sgpd", 3, 0, cat({str("roll"), u32s({0, 0})})), full("sbgp", 2, 0, u32s({0})),
-                                full("saio", 2, 0, u32s({0})), full("padb", 1, 0, u32s({0}))});
+                                full("saio", 2, 0, u32s({0})), full("subs", 2, 0, u32s({0}))});
   const Walked w = walk_stbl(data);
   for (const auto& b : w.parent->children) {
     CHECK(has(*b, "CNT-1003"));

@@ -123,7 +123,6 @@ X(CNT_1021, "CNT-1021", Error, "`av1C.configOBUs` contains an OBU other than seq
   "AV1-ISOBMFF §2.3.4")
 X(CNT_1022, "CNT-1022", Warning, "`vpcC.codecIntializationDataSize` ≠ 0 for VP8/VP9", "VP-ISOBMFF §2.3")
 
-X(CNT_1030, "CNT-1030", Info, "deprecated / legacy box present (`stsh`)", "14496-12 §8.6.3")
 
 // WI-1.209 (sample tables, §8.3.4 and §8.4.1; the box-level checks of the group D decoders).
 X(CNT_2001, "CNT-2001", Warning, "`stts.sample_delta == 0` for a non-last sample", "14496-12 §8.6.1.2")

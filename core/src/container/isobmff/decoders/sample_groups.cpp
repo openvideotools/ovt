@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // Hand decoders, group D part 2: sample groups, subsamples and auxiliary information (chapter 08 §8.3.4, WI-1.210):
-// `sgpd`, `sbgp`, `subs`, `saiz`, `saio`, `padb`, `stdp` and `stsh`. The contract is that of sample_tables.cpp
+// `sgpd`, `sbgp`, `subs`, `saiz` and `saio`. The contract is that of sample_tables.cpp
 // (§8.2.9): the walker has read version/flags; the fixed-size tables are read window by window from the PagedSpan of
 // the payload; the variable-size entries of `sgpd` and `subs` are read from the decoder's own reader (the first 1 MiB
 // of the payload; an entry that crosses the end of it ends the decode with CNT-1002).
@@ -14,7 +14,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <memory>
 #include <span>
 #include <string>
@@ -42,9 +41,6 @@ constexpr std::string_view kRefSbgp = "ISO/IEC 14496-12:2022 §8.9.2";
 constexpr std::string_view kRefSubs = "ISO/IEC 14496-12:2022 §8.7.7";
 constexpr std::string_view kRefSaiz = "ISO/IEC 14496-12:2022 §8.7.8";
 constexpr std::string_view kRefSaio = "ISO/IEC 14496-12:2022 §8.7.9";
-constexpr std::string_view kRefPadb = "ISO/IEC 14496-12:2022 §8.7.6";
-constexpr std::string_view kRefStdp = "ISO/IEC 14496-12:2022 §8.5.3";
-constexpr std::string_view kRefStsh = "ISO/IEC 14496-12:2022 §8.6.3";
 constexpr uint32_t kLocalIndexBase = 0x10000;  // 14496-12 §8.9.2: sbgp indices above it name the traf-local sgpd
 
 // Stamps `spec_ref` on every top-level field a decoder adds, also when the decoder throws (CNT-1002).
@@ -572,59 +568,6 @@ uint64_t decode_saio(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   return 0;
 }
 
-// ---- padb, stdp, stsh (14496-12 §8.7.6, §8.5.3, §8.6.3) ----------------------------------------------------------
-
-uint64_t decode_padb(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
-  const SpecRefScope scope(fb, kRefPadb);
-  if (!known_version(fb, 0)) {
-    return 0;
-  }
-  const uint32_t samples = fb.u32("sample_count");
-  const auto declared = static_cast<uint32_t>((uint64_t{samples} + 1U) / 2U);  // two samples per byte
-  const uint32_t count = fit_entries(fb, declared, 1, bytes_left(ctx, br, fb));
-  walk_fixed(ctx, br, fb, count, 1, "entries", "entry", [&](const Rd& e, uint64_t /*i*/) {
-    e.reserved(1);
-    e.u("pad1", 3);
-    e.reserved(1);
-    e.u("pad2", 3);
-  });
-  if (declared == count) {
-    check_trailing(fb, bytes_left(ctx, br, fb) - std::min(bytes_left(ctx, br, fb), uint64_t{count}));
-  }
-  return 0;
-}
-
-uint64_t decode_stdp(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
-  const SpecRefScope scope(fb, kRefStdp);
-  if (!known_version(fb, 0)) {
-    return 0;
-  }
-  // One u16 per sample; the sample count is that of stsz / stz2, so the payload length gives it here.
-  const uint64_t pairs = bytes_left(ctx, br, fb) / 2U;
-  const auto count = static_cast<uint32_t>(std::min<uint64_t>(pairs, std::numeric_limits<uint32_t>::max()));
-  walk_fixed(ctx, br, fb, count, 2, "priorities", "priority", [&](const Rd& e, uint64_t /*i*/) { e.u16("priority"); });
-  check_trailing(fb, bytes_left(ctx, br, fb) - std::min(bytes_left(ctx, br, fb), uint64_t{count} * 2U));
-  return 0;
-}
-
-uint64_t decode_stsh(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
-  const SpecRefScope scope(fb, kRefStsh);
-  if (!known_version(fb, 0)) {
-    return 0;
-  }
-  const uint32_t declared = fb.u32("entry_count");
-  const uint32_t count = fit_entries(fb, declared, 8, bytes_left(ctx, br, fb));
-  walk_fixed(ctx, br, fb, count, 8, "entries", "entry", [&](const Rd& e, uint64_t /*i*/) {
-    e.u32("shadowed_sample_number");
-    e.u32("sync_sample_number");
-  });
-  fb.diag(Severity::Info, "CNT-1030", "stsh is a rarely used shadow sync table");
-  if (declared == count) {
-    check_trailing(fb, bytes_left(ctx, br, fb) - std::min(bytes_left(ctx, br, fb), uint64_t{count} * 8U));
-  }
-  return 0;
-}
-
 // ---- the checks between boxes ---------------------------------------------------------------------------------
 
 fb::BoxNodeT* find_child(std::vector<std::unique_ptr<fb::BoxNodeT>>& children, std::string_view fourcc,
@@ -704,8 +647,5 @@ OVT_BOX_DECODER("sbgp", "*", &decode_sbgp)
 OVT_BOX_DECODER("subs", "*", &decode_subs)
 OVT_BOX_DECODER("saiz", "*", &decode_saiz)
 OVT_BOX_DECODER("saio", "*", &decode_saio)
-OVT_BOX_DECODER("padb", "*", &decode_padb)
-OVT_BOX_DECODER("stdp", "*", &decode_stdp)
-OVT_BOX_DECODER("stsh", "*", &decode_stsh)
 
 }  // namespace ovt::container::isobmff

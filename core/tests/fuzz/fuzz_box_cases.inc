@@ -164,6 +164,3 @@
     {"subs", "stbl", true},
     {"saiz", "stbl", true},
     {"saio", "traf", true},
-    {"padb", "stbl", true},
-    {"stdp", "stbl", true},
-    {"stsh", "stbl", true},
