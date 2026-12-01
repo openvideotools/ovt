@@ -37,7 +37,7 @@ TEST_CASE("libplacebo creates a Vulkan device", "[fast][third_party][vulkan]") {
   if (vk == nullptr) {
     pl_log_destroy(&log);
     // CI (tools/linux/check_runtime_deps.sh, setup-ovt) installs lavapipe and sets this: no device is then a failure.
-    if (std::getenv("OVT_REQUIRE_VULKAN") != nullptr) {
+    if (std::getenv("OVT_REQUIRE_VULKAN") != nullptr) {  // NOLINT(concurrency-mt-unsafe): test setup
       FAIL("OVT_REQUIRE_VULKAN is set but libplacebo found no Vulkan device");
     }
     SKIP("no Vulkan device available on this host");
