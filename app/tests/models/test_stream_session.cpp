@@ -284,14 +284,18 @@ TEST_CASE("StreamSession: AT1 the index reaches the Timeline model and the statu
   CHECK(fx.host.store() == nullptr);
 }
 
+// In-tree container fixtures of WI-1.131 (64x48 testsrc2 clips; core/tests/data/container_stream).
+QString container_fixture(const char* name) {
+  return QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/") + QString::fromLatin1(name);
+}
+
 // AT1 over the library: `ovt-studio <clip>` opens the clip, the Timeline model has the index's frames within 2 s and
 // the status bar names the track.
-void open_corpus_clip(const char* corpus_id, const QString& track_text) {
-  const std::filesystem::path clip = ovt::test::corpus_or_skip(corpus_id);
+void open_library_clip(const QString& path, const QString& track_text) {
   Fixture fx(ovt::app::coreStreamApi());
   QElapsedTimer clock;
   clock.start();
-  StreamSession* session = fx.open_ready(QString::fromStdString(clip.string()), 10s);
+  StreamSession* session = fx.open_ready(path, 10s);
   REQUIRE(session != nullptr);
   CHECK(clock.elapsed() < 2000);
   const auto* frames = session->index()->index().frames();
@@ -304,6 +308,15 @@ void open_corpus_clip(const char* corpus_id, const QString& track_text) {
   CHECK((hash.isEmpty() || hash.size() == 64));  // StreamIndex.source_hash as hex, when the core fills it
   fx.project.closeAll();
   CHECK(fx.sessions->activeIndex() == nullptr);
+}
+
+void open_corpus_clip(const char* corpus_id, const QString& track_text) {
+  const std::filesystem::path clip = ovt::test::corpus_or_skip(corpus_id);
+  open_library_clip(QString::fromStdString(clip.string()), track_text);
+}
+
+TEST_CASE("StreamSession: AT1 over the library on an .mp4", "[fast][gui][open]") {
+  open_library_clip(container_fixture("hevc.mp4"), QStringLiteral("Track 0 · H.265 (hvc1) · 64×48"));
 }
 
 TEST_CASE("StreamSession: AT1 over the library on an H.265 Annex B clip", "[gui][open][needs-corpus]") {
@@ -347,29 +360,20 @@ TEST_CASE("StreamSession: AT2 the first H264/H265/AV1 track is chosen and the tr
   CHECK(fx.core->live() == 0);
 }
 
-// SPEC-ASSUMPTION(#960): the manifest's mpegff_hevc_dual_track stands in with the single-track hvc1_only.mp4 until the
-// MP4Box mux step exists, so this case checks the library's TrackInfo path (every track listed, the first eligible one
-// chosen) and asserts two video tracks only once the real file is there; the stub case above covers two tracks.
-TEST_CASE("StreamSession: AT2 over the library on an ISOBMFF file's TrackInfo", "[gui][open][needs-corpus]") {
-  const std::filesystem::path clip = ovt::test::corpus_or_skip("mpegff_hevc_dual_track");
+TEST_CASE("StreamSession: AT2 over the library on a two-video-track .mp4", "[fast][gui][open]") {
   Fixture fx(ovt::app::coreStreamApi());
-  fx.project.openFile(QString::fromStdString(clip.string()));
-  StreamSession* session = fx.sessions->session(fx.project.activeFile());
+  // three_tracks.mp4: track 0 AAC, track 1 H.264, track 2 H.265.
+  StreamSession* session = fx.open_ready(container_fixture("three_tracks.mp4"), 10s);
   REQUIRE(session != nullptr);
-  REQUIRE(spin_until([&] { return session->state() != StreamSession::State::Indexing; }, 10s));
-  // The track choice holds whether or not the container's stream opens yet (WI-1.131 adds ISOBMFF unit maps).
-  int video = 0;
-  int first_video = -1;
-  for (const TrackEntry& track : session->tracks()) {
-    if (track.eligible()) {
-      ++video;
-      first_video = first_video < 0 ? track.index : first_video;
-    }
-  }
-  CHECK(video >= (clip.filename() == "hvc1_only.mp4" ? 1 : 2));
-  CHECK(session->trackIndex() == first_video);
-  CHECK_FALSE(session->tracks().front().elementary);  // read from TrackInfo, not the elementary-stream fallback
-  CHECK(session->trackList().size() == static_cast<qsizetype>(session->tracks().size()));
+  CHECK(session->trackIndex() == 1);
+  const QVariantList list = fx.sessions->tracks();
+  REQUIRE(list.size() == 3);
+  CHECK_FALSE(list[0].toMap().value(QStringLiteral("eligible")).toBool());
+  CHECK(list[1].toMap().value(QStringLiteral("chosen")).toBool());
+  CHECK(list[2].toMap().value(QStringLiteral("eligible")).toBool());
+  CHECK(list[2].toMap().value(QStringLiteral("label")).toString() == QStringLiteral("Track 2 · H.265 (hvc1) · 64×48"));
+  CHECK(fx.sessions->trackText() == QStringLiteral("Track 1 · H.264 (avc1) · 64×48"));
+  CHECK(fx.sessions->activeIndex()->frame_count() == 12);
   fx.project.closeAll();
 }
 

@@ -7,7 +7,8 @@
 //                         --names <cbs_name_map.json> --ignore <trace_headers_ignore.txt> --map <gst_map.json>
 //                         [--pictures <n>] (--corpus <id> | --input <file>) [--dump <file>]
 //
-// Parses the corpus file with OVT's header parsers (cut to the first <n> pictures, the cut the golden was made from)
+// Parses the corpus file with OVT's header parsers (cut to the first <n> pictures, or for AV1 the first <n> temporal
+// units, the cut the golden was made from)
 // and compares OVT's trees with the golden: trace_headers element by element (§14.4.1), gstparse member values
 // (§14.4.2). --dump writes OVT's syntax elements as JSON for debugging.
 // SPEC-ASSUMPTION(#603): this driver stands in for `ovt syntax` (WI-1.504) until it exists.
@@ -26,6 +27,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "syntax_golden.h"
@@ -108,6 +110,9 @@ nlohmann::json to_json(const std::vector<sg::Element>& elements) {
 
 // The units of the stream as the oracle saw them, parsed by OVT.
 std::vector<sg::ParsedUnit> parse_input(const std::filesystem::path& input, sg::Codec codec, unsigned pictures) {
+  if (codec == sg::Codec::kAv1) {
+    return sg::parse_av1(sg::av1_temporal_units(input, pictures));
+  }
   const std::string text = sg::read_text(input);
   std::vector<uint8_t> stream(text.begin(), text.end());
   if (!sg::looks_like_annexb(stream)) {
@@ -142,7 +147,7 @@ int run(const Args& a) {
       (a.corpus.empty() == a.input.empty())) {
     return usage("missing argument");
   }
-  if (*codec != sg::Codec::kH264) {
+  if (*codec == sg::Codec::kH265) {
     return usage("codec not supported yet: " + a.codec);
   }
   std::filesystem::path input = a.input;
@@ -156,14 +161,25 @@ int run(const Args& a) {
   }
 
   const auto parsed = parse_input(input, *codec, a.pictures);
-  const auto ovt = sg::ovt_elements(parsed, sg::read_list(a.ignore), sg::read_known(a.names, *codec));
+  const bool av1 = *codec == sg::Codec::kAv1;
+  auto ignored = sg::read_list(a.ignore);
+  if (av1) {
+    ignored.merge(sg::av1_ignored_names());
+  }
+  auto ovt = sg::ovt_elements(parsed, ignored, sg::read_known(a.names, *codec), av1);
+  if (av1) {
+    ovt = sg::av1_adapt_ovt(ovt, parsed);
+  }
   if (!a.dump.empty()) {
     std::ofstream(a.dump) << to_json(ovt).dump(1) << "\n";
   }
   const auto golden_doc = nlohmann::json::parse(sg::read_text(a.golden));
   std::vector<std::string> diffs;
   if (trace) {
-    const auto golden = sg::golden_elements(golden_doc, sg::read_rename(a.names, *codec));
+    auto golden = sg::golden_elements(golden_doc, sg::read_rename(a.names, *codec));
+    if (av1) {
+      golden = sg::av1_adapt_golden(std::move(golden));
+    }
     diffs = sg::compare_elements(golden, ovt);
     std::cout << fmt::format("{}: {} units parsed, {} golden elements, {} OVT elements\n", input.filename().string(),
                              parsed.size(), golden.size(), ovt.size());

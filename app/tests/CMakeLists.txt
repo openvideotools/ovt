@@ -101,7 +101,7 @@ target_link_libraries(
           ovt::flags
           ${Catch2_TARGET}
           ovt_test_support)
-target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS)
+target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)
 ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui)
