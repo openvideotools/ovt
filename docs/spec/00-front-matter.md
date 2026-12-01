@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc66 (2026-12-01) |
+| **Version** | 1.0-rc67 (2026-12-01) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -121,3 +121,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc64 (2026-12-01) | Recipe 70 sets `-metadata track=3/12` so `syn_m4a_itunes` carries a `trkn` item (`spec-question` #936, WI-1.215); see `CHANGELOG.md`. |
 | 1.0-rc65 (2026-12-01) | Spec-amendment pass 44: accepted answers of `spec-question` issue #930 items 2 to 5 (WI-4.213: derived-item size fallback, MIAF row scope and image-item definition, `CNT-8014` exemptions, `ovt_container_item_bytes` statuses); see `CHANGELOG.md`. |
 | 1.0-rc66 (2026-12-01) | Spec-amendment pass 45: accepted answers of `spec-question` issues #941 (new WI-2.490, the app file-open chain that calls `AnalysisHost::attach()`) and #942 (new WI-1.131, container-backed `ovt_Stream` so `ovt syntax <container>` no longer exits `CLI-0009`) and the WI-1.215 AT1 note for #936 (recipe 70 sets `track=3/12` in PR #943); WI-4.214 split (part a PR #947, new WI-4.214b) with #945 (AT3 box-coverage count as a manual record) and `padb`/`stdp`/`stsh` assigned to WI-4.214; WI-2.485 split (part a PR #948, new WI-2.485b for the Qt Graphs 2D charts); see `CHANGELOG.md`. |
+| 1.0-rc67 (2026-12-01) | Spec-amendment pass 46: accepted answers of `spec-question` issues #954 (WI-4.214 AT3 counts hand-decoder coverage over `Leaf`/`ContainerWithPrefix` boxes only), #955 (WI-2.490 AT2 names `StreamSession::tracks()` instead of an "Open-as track list"), #953 (WI-1.131: parameter sets fed once, Role B track numbers and spans, `ebml` stub reader, `CNT-0001` scope in §8.1.1 rule 4, `unit_source_policy` home shared with WI-1.233, `add_source_diagnostic`) #935 (WI-2.523 Produces names `core/src/api/analysis_api.cpp`) and #959 (WI-4.214 AT2 on hand-built `sv3d` boxes in part a and the `syn_mp4_sv3d_equi` corpus file of recipe 79 in part b; `ccst` is 23008-12:2022 §7.2.3); see `CHANGELOG.md`. |
