@@ -132,7 +132,7 @@ ovt_status resolve(ovt_Container& container, int track_index, ovt_Stream& stream
       return OVT_OK;
     }
     default: {
-      // SPEC-ASSUMPTION(#953): only these container-backed streams report CNT-0001; the elementary ones above keep
+      // Spec (#953): only these container-backed streams report CNT-0001; the elementary ones above keep
       // their StreamIndex bytes.
       auto source = idx::open_unit_source(container, track_index);
       if (!source) {

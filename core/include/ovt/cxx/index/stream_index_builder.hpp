@@ -93,7 +93,7 @@ class StreamIndexBuilder {
 
   /// A stream-level finding of a container unit source (WI-1.131): CNT-0001 (the unit-source policy, chapter 08
   /// §8.1.1 rule 4) and the CNT-9001..9003 findings of the unit splitter (§8.7.4), whose severity depends on the
-  /// case (a zero-length NAL is a Warning CNT-9001). Kept with the severity given. SPEC-ASSUMPTION(#953).
+  /// case (a zero-length NAL is a Warning CNT-9001). Kept with the severity given. (#953).
   void add_source_diagnostic(fb::Severity severity, std::string_view code, std::string message);
 
   /// §7.4.2 S8–S10: closes the open frame, assigns the display order and the fallback time base, and returns

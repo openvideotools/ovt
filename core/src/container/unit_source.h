@@ -22,7 +22,7 @@ enum class UnitSourcePolicy : uint8_t {
   None,         // no coded units: Y4M and raw YUV, manifests, unknown
 };
 
-// SPEC-ASSUMPTION(#953): WI-1.131 delivers this function at WI-1.233's path; WI-1.233 reuses it.
+// Spec (#953): WI-1.131 delivers this function at WI-1.233's path; WI-1.233 reuses it.
 [[nodiscard]] UnitSourcePolicy unit_source_policy(Format format) noexcept;
 
 // "own reader" / "libavformat" / "none": the words CNT-0001 uses.

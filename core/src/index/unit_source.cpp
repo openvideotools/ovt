@@ -146,7 +146,7 @@ void feed_sample(std::span<const uint8_t> sample, uint64_t file_base, int64_t sa
     diag(SourceDiagnostic{d.severity, d.code,
                           fmt::format("sample {} (file offset {}): {}", sample_index, file_base, d.message)});
   }
-  // SPEC-ASSUMPTION(#953): the record's sets are fed once, before the first sample, unless it carries its own.
+  // Spec (#953): the record's sets are fed once, before the first sample, unless it carries its own.
   if (first && config.out_of_band_parameter_sets && !config.parameter_sets.empty() &&
       !carries_parameter_sets(config.codec, sample, split.units)) {
     feed_parameter_sets(config, sample_index, timing, unit);
@@ -404,7 +404,7 @@ class PacketSource final : public UnitSource {
       ++ordinal;
     }
     if (unlocated > 0) {
-      // SPEC-ASSUMPTION(#953): §8.7 has no code for a packet whose bytes are not contiguous in the file (Matroska
+      // Spec (#953): §8.7 has no code for a packet whose bytes are not contiguous in the file (Matroska
       // lacing or header stripping, MPEG-TS PES payloads); its units keep the packet position as file_span.offset.
       diag(SourceDiagnostic{fb::Severity::Info, "CNT-0001",
                             fmt::format("{} of {} packets are not stored contiguously in the file: their units' "
@@ -446,7 +446,7 @@ class PacketSource final : public UnitSource {
   std::string demuxer_name_;
 };
 
-// SPEC-ASSUMPTION(#953): Role B tracks are libavformat stream indices (no TrackInfo before WI-4.215); a packet's
+// Spec (#953): Role B tracks are libavformat stream indices (no TrackInfo before WI-4.215); a packet's
 // sample index is its ordinal when the demuxer has no SampleMap for it.
 ovt::Result<std::unique_ptr<UnitSource>> open_packets(ovt_Container& c, int track_index) {
   using R = ovt::Result<std::unique_ptr<UnitSource>>;

@@ -50,7 +50,7 @@ bool has_reader(Format f) noexcept {
     case Format::Raw:
     case Format::Mpegts:
     case Format::Mxf:  // libavformat-backed placeholder (WI-4.211)
-    // SPEC-ASSUMPTION(#953): Matroska opens with the empty-tree stub so that ovt_stream_open reaches libavformat.
+    // Spec (#953): Matroska opens with the empty-tree stub so that ovt_stream_open reaches libavformat.
     case Format::Ebml:  // stub until WI-4.202: the analysis path reads Matroska through libavformat (WI-1.131)
       return true;
     default:  // phase 4 formats and unknown
