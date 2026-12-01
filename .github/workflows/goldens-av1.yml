@@ -95,11 +95,14 @@ jobs:
           fi
           if [ -f tests/golden/av1-index.json ]; then cmp tests/golden/av1-index.json "${RUNNER_TEMP}/out1/av1-index.json"; fi
 
-      - name: print the index and the generated syn_* goldens (to commit by hand without the artifact)
+      - name: print the index and the generated syn_* and header goldens (to commit by hand without the artifact)
         if: always()
         run: |
           cat "${RUNNER_TEMP}/out1/av1-index.json" || true
-          for f in "${RUNNER_TEMP}"/out1/av1/syn_*; do [ -f "$f" ] && { echo "== $(basename "$f")"; base64 -w0 "$f"; echo; }; done || true
+          for f in "${RUNNER_TEMP}"/out1/av1/*.json.gz; do
+            case "$(basename "$f")" in syn_* | *.trace_headers.json.gz | *.gstparse.json.gz) ;; *) continue ;; esac
+            echo "== $(basename "$f")"; base64 -w0 "$f"; echo
+          done || true
 
       - name: summary
         if: always()
@@ -110,11 +113,13 @@ jobs:
           if not idx.is_file():
               raise SystemExit
           doc = json.loads(idx.read_text())
-          print("| id | goldens | failed | skipped | TUs / frames / hidden |\n|---|---|---|---|---|")
+          print("| id | goldens | failed | skipped | TUs / frames / hidden | header TUs (trace / gst) |")
+          print("|---|---|---|---|---|---|")
           for cid, e in doc["entries"].items():
               g = e["goldens"].get("aom-inspect", {})
               shape = f"{g['temporal_units']} / {g['frames']} / {g['hidden']}" if g else ""
-              print(f"| {cid} | {len(e['goldens'])} | {e['failed'] or ''} | {e['skipped'] or ''} | {shape} |")
+              tus = " / ".join(str(e["goldens"].get(o, {}).get("temporal_units", "-")) for o in ("trace_headers", "gstparse"))
+              print(f"| {cid} | {len(e['goldens'])} | {e['failed'] or ''} | {e['skipped'] or ''} | {shape} | {tus} |")
           PY
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
