@@ -13,6 +13,7 @@
 #include <chrono>
 #include <cstdint>
 #include <mutex>
+#include <span>
 #include <thread>
 #include <vector>
 
@@ -64,7 +65,8 @@ class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
     analysis.add_schema_version(1);
     analysis.add_plugin_version(version);
     builder.Finish(analysis.Finish());
-    out.assign(builder.GetBufferPointer(), builder.GetBufferPointer() + builder.GetSize());
+    const std::span<const std::uint8_t> bytes(builder.GetBufferPointer(), builder.GetSize());
+    out.assign(bytes.begin(), bytes.end());
     return OVT_OK;
   }
 

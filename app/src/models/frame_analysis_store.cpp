@@ -7,6 +7,8 @@
 #include <QVariant>
 
 #include <algorithm>
+#include <ranges>
+#include <span>
 #include <utility>
 
 #include "flatbuffers/flatbuffers.h"
@@ -29,7 +31,8 @@ ovt_status CoreFrameAnalyzer::analyse(int decode_index, ovt_Job* job, std::vecto
     return status;
   }
   if (buffer.data != nullptr && buffer.size > 0) {
-    out.assign(buffer.data, buffer.data + buffer.size);
+    const std::span<const std::uint8_t> bytes(buffer.data, buffer.size);
+    out.assign(bytes.begin(), bytes.end());
   }
   ovt_buffer_free(&buffer);
   return out.empty() ? OVT_E_CORRUPT : OVT_OK;
@@ -116,9 +119,9 @@ void FrameAnalysisStore::flush() {
   // Newest first: the last frame requested is the one on screen, so its job is first in line for the analyzer.
   std::vector<int> batch;
   batch.swap(queued_);
-  for (auto it = batch.rbegin(); it != batch.rend(); ++it) {
-    if (!grids_.contains(*it) && !running_frame_.contains(*it)) {
-      start_job(*it);
+  for (const int index : std::views::reverse(batch)) {
+    if (!grids_.contains(index) && !running_frame_.contains(index)) {
+      start_job(index);
     }
   }
   refresh_progress();
