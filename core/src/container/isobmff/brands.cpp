@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "container/diagnostics.h"
+#include "container/isobmff/heif_items.h"
 
 namespace ovt::container::isobmff {
 namespace {
@@ -21,6 +22,7 @@ using fb::BoxNodeT;
 
 constexpr size_t kMaxRead = size_t{1} << 20;  // payload bytes read from any one box
 constexpr unsigned kMaxUnreferenced = 32;     // CNT-7032 findings per file
+constexpr unsigned kMaxItemFindings = 32;     // findings per MIAF row (CNT-8011..8014) per file
 constexpr uint32_t kDefaultBaseIsMoof = 0x020000;
 
 uint32_t be32(std::span<const uint8_t> p, size_t at) {
@@ -630,6 +632,85 @@ void check_mif1(Run& r, std::string_view /*brand*/) {
   }
 }
 
+// The image items MIAF puts its property rows on: coded images and the derived images (23000-22 §7.3.6).
+bool is_image_item(std::string_view type) {
+  static constexpr std::array kTypes = {"hvc1", "hev1", "avc1", "av01", "vvc1", "jpeg",
+                                        "j2k1", "grid", "iovl", "iden", "tmap"};
+  return std::ranges::any_of(kTypes, [&](std::string_view t) { return t == type; });
+}
+
+bool has_property(const fb::ItemInfoT& item, std::string_view type) {
+  return std::ranges::find(item.properties, type) != item.properties.end();
+}
+
+// `clap` before `irot` before `imir` (23000-22 §7.3.6): the transformative properties as they are associated.
+bool transforms_in_order(const fb::ItemInfoT& item) {
+  int last = -1;
+  for (const std::string& p : item.properties) {
+    const int rank = p == "clap" ? 0 : (p == "irot" ? 1 : (p == "imir" ? 2 : -1));
+    if (rank < 0) {
+      continue;
+    }
+    if (rank < last) {
+      return false;
+    }
+    last = rank;
+  }
+  return true;
+}
+
+// WI-4.213: the MIAF item rows CNT-8011..8014, on the `meta` box. SPEC-ASSUMPTION(#930): the brand set, the image item
+// types and the `colr` exemptions below. Auxiliary images (`auxl`) and the tiles a derived
+// image reads (`dimg` targets) are not asked for `colr`: it sits on the image a reader displays.
+void check_miaf(Run& r, std::string_view /*brand*/) {
+  BoxNodeT* meta = nullptr;
+  for (auto& n : r.top) {
+    if (n && n->fourcc == "meta" && child(*n, "iinf") != nullptr) {
+      meta = n.get();
+      break;
+    }
+  }
+  if (meta == nullptr) {
+    return;  // a miaf file without items is CNT-8010's business (mif1)
+  }
+  const ItemList items = build_item_index(r.file, r.top);
+  std::set<uint32_t> tiles;
+  std::set<uint32_t> auxiliary;
+  for (const auto& i : items) {
+    tiles.insert(i->derived_of.begin(), i->derived_of.end());
+    for (const auto& ref : i->references) {
+      if (ref->type == "auxl") {
+        auxiliary.insert(i->item_id);
+      }
+    }
+  }
+  unsigned counts[4] = {0, 0, 0, 0};
+  const auto flag = [&](unsigned row, DiagCode code, std::string message) {
+    if (++counts[row] <= kMaxItemFindings) {
+      r.flag(*meta, code, std::move(message));
+    }
+  };
+  for (const auto& i : items) {
+    const std::string id = num(i->item_id);
+    if (!is_image_item(i->type)) {
+      continue;
+    }
+    if (!has_property(*i, "ispe")) {
+      flag(0, DiagCode::CNT_8011, "MIAF image item " + id + " (" + i->type + ") has no ispe");
+    }
+    if (i->is_primary && !has_property(*i, "pixi")) {
+      flag(1, DiagCode::CNT_8012, "MIAF primary item " + id + " (" + i->type + ") has no pixi");
+    }
+    if (!transforms_in_order(*i)) {
+      flag(2, DiagCode::CNT_8013, "item " + id + ": clap, irot and imir are not in that order");
+    }
+    if (!has_property(*i, "colr") && !tiles.contains(i->item_id) && !auxiliary.contains(i->item_id) &&
+        !has_property(*i, "auxC")) {
+      flag(3, DiagCode::CNT_8014, "MIAF image item " + id + " (" + i->type + ") has no colr");
+    }
+  }
+}
+
 void check_hls(Run& r) {
   if (!r.options.hls_context) {
     return;
@@ -661,6 +742,7 @@ constexpr std::array kBrandChecks = {
     BrandCheck{"lmsg", &check_lmsg},
     BrandCheck{"M4A ,M4V ,M4P ,M4B ", &check_itunes},
     BrandCheck{"mif1", &check_mif1},
+    BrandCheck{"miaf,MA1A,MA1B,avif", &check_miaf},
 };
 
 // First brand of the comma-separated `list` that the file declares, or empty.

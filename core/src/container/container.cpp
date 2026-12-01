@@ -35,6 +35,10 @@
 
 namespace ovt::container {
 
+namespace {
+constexpr uint64_t kMaxItemBytes = uint64_t{1} << 30;  // ovt_container_item_bytes: one item at most 1 GiB
+}  // namespace
+
 bool has_reader(Format f) noexcept {
   switch (f) {
     case Format::Isobmff:
@@ -344,12 +348,74 @@ OVT_API ovt_status ovt_container_hdr_metadata(ovt_Container* container, int trac
 }
 
 OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out) {
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // phase 4
+  // SPEC-ASSUMPTION(#930): "ItemInfoList" is a ContainerRoot buffer that carries only `items`.
+  if (container == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  if (!container->reader) {
+    return OVT_E_UNSUPPORTED;
+  }
+  try {
+    const std::vector<uint8_t> items = container->reader->items();
+    return items.empty() ? OVT_E_UNSUPPORTED  // formats without HEIF items
+                         : ovt::api::make_buffer(items.data(), items.size(), out);
+  } catch (...) {
+    return ovt::container::status_of_current_exception();
+  }
 }
 
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out) {
-  (void)item_id;
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // phase 4
+  // SPEC-ASSUMPTION(#930): statuses for an unknown item, an item without resolvable extents and a short file.
+  if (container == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  if (!container->reader || container->file == nullptr || container->file->file == nullptr) {
+    return OVT_E_UNSUPPORTED;
+  }
+  try {
+    const std::vector<uint8_t> items = container->reader->items();
+    if (items.empty()) {
+      return OVT_E_UNSUPPORTED;
+    }
+    const auto* root = flatbuffers::GetRoot<ovt::fb::ContainerRoot>(items.data());
+    const ovt::fb::ItemInfo* item = nullptr;
+    if (root->items() != nullptr) {
+      for (const ovt::fb::ItemInfo* i : *root->items()) {
+        if (i->item_id() == item_id) {
+          item = i;
+          break;
+        }
+      }
+    }
+    if (item == nullptr) {
+      return OVT_E_INVALID_ARG;
+    }
+    if (item->extents() == nullptr || item->extents()->empty()) {
+      return OVT_E_UNSUPPORTED;  // method 2, an external data reference, or an extent outside the file
+    }
+    uint64_t total = 0;
+    for (const ovt::fb::ByteSpan* e : *item->extents()) {
+      total += e->length();
+      if (total > ovt::container::kMaxItemBytes) {
+        return OVT_E_UNSUPPORTED;
+      }
+    }
+    ovt::container::PageCache& cache = container->bytes.cache(*container->file->file);
+    std::vector<uint8_t> bytes(static_cast<size_t>(total));
+    size_t at = 0;
+    for (const ovt::fb::ByteSpan* e : *item->extents()) {
+      const auto length = static_cast<size_t>(e->length());
+      if (cache.read(e->offset(), length, bytes.data() + at) != length) {
+        return OVT_E_CORRUPT;  // the file is shorter than the item says
+      }
+      at += length;
+    }
+    return ovt::api::make_buffer(bytes.data(), bytes.size(), out);
+  } catch (...) {
+    return ovt::container::status_of_current_exception();
+  }
 }
 
 OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) {
