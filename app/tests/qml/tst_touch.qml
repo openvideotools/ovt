@@ -184,7 +184,7 @@ TestCase {
     }
 
     // AT2: Given a mouse, When the picture is right-clicked, Then the context menu opens (ChromeOS delivers the
-    // right button as a mouse event). Its "Details" entry waits for block hit-testing (SPEC-ASSUMPTION #929).
+    // right button as a mouse event). Its "Details" entry waits for block hit-testing (§11.4.4 / §11.5.3, rc63).
     function test_at2_rightClickOpensContextMenu() {
         const panel = openPanel()
         const input = findByName(panel, "pictureInput")

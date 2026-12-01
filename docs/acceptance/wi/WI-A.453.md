@@ -24,7 +24,7 @@ Automated: `tst_touch.qml::test_at2_rightClickOpensContextMenu` (right button), 
 `app/tests/scripts/test_desktop_idioms.py` (`OVT_IDIOMS_TARGET=adb`).
 Owed on a Chromebook with a mouse (neither the test IPC nor `adb shell input` can press the secondary button): right-click
 the picture and record the result here. The menu's "Details" entry is disabled until blocks can be hit-tested
-(SPEC-ASSUMPTION #929).
+(§11.4.4 / §11.5.3, rc63).
 
 ## Test 3: every touch target is at least 48 dp at 900 dp width (Picture panel only in part a)
 

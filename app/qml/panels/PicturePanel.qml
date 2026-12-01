@@ -508,7 +508,7 @@ Rectangle {
         }
         MenuSeparator {}
         // Block under the pointer: needs FrameAnalysis overlays (WI-2.436) to know what a block is.
-        // SPEC-ASSUMPTION(#929): "Details" is present but disabled until block hit-testing exists.
+        // §11.4.4 / §11.5.3 (rc63): "Details" is present but disabled until block hit-testing exists; long-press pins the probe.
         MenuItem {
             objectName: "pictureMenuDetails"
             text: qsTr("Details")
