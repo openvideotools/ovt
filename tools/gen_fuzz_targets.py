@@ -127,7 +127,6 @@ def c_string(s: str) -> str:
     return '"' + "".join(out) + '"'
 
 
-
 def render(c: Case) -> str:
     full = "true" if c.fullbox else "false"
     row = ", ".join((c_string(c.fourcc), c_string(c.parent), full, c_string(c.outer)))
