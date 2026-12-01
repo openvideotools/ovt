@@ -371,6 +371,9 @@ BoxContext child_context(const BoxContext& ctx, const FourCC& type, const BoxNod
   if (sv(type) == "moof") {
     c.moof_offset = n.file_span->offset();
   }
+  if (sv(type) == "meta") {
+    c.meta_keys.reset();  // the keys of an outer `meta` do not name the items of this one
+  }
   return c;
 }
 
@@ -439,8 +442,11 @@ void fill_payload(WalkState& st, BoxNodeT& n, const FourCC& type, unsigned depth
   // that returns a children offset inside the payload is walked whatever the row's kind: a "<parent>/*" decoder
   // (the `stsd/*` sample entries) reaches unlisted fourccs through a row that has no kind of its own.
   const bool prefix_children = dec != nullptr && children_begin > payload_begin && children_begin < end;
+  // An `ilst` item (`©nam`, `trkn`, `----`, or a numeric key) holds `data` atoms whatever its registry row says
+  // (§8.3.7).
+  const bool ilst_item = decode && ctx.parent_is("ilst");
   const bool walk = decode && (kind == BoxKind::Container || (kind == BoxKind::ContainerWithPrefix && dec != nullptr) ||
-                               prefix_children);
+                               prefix_children || ilst_item);
   if (walk && depth == 0 && st.deferred != nullptr && sv(type) == "moof") {
     defer_moof(st, n, children_begin, end, ctx);
   } else if (walk) {
