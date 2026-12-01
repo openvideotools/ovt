@@ -174,8 +174,10 @@ TestCase {
         const cy = 300 / dpr
         const before = c.pick(400, 300)
         verify(before.x >= 0)
+        const touch = findByName(panel, "pictureTouch")
         pinchOut(input, cx, cy, 40, 120)
-        verify(c.zoom > 1.8)
+        verify(c.zoom > 1.8, "zoom " + c.zoom + " pinching " + touch.pinching + " enabled " + touch.gesturesEnabled
+               + " dpr " + dpr + " size " + input.width + "x" + input.height)
         const after = c.pick(400, 300)
         verify(Math.abs(after.x - before.x) <= 1)
         verify(Math.abs(after.y - before.y) <= 1)
