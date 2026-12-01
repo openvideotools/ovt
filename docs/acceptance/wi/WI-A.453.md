@@ -1,0 +1,38 @@
+# WI-A.453 acceptance record
+
+Machines: cloud container (Linux x86_64, Ubuntu 24.04, Qt 6.4.2 from apt, `QT_QPA_PLATFORM=offscreen`).
+Date: 2026-12-01. The device halves are owed (see the end).
+
+## Test 1: a pinch on a frame zooms about the centroid
+
+Automated: `app/tests/qml/tst_touch.qml::test_at1_pinchZoomsAboutCentroid` (synthetic two-finger touch events on the
+Picture panel; the image point under the centroid moves by at most 1 pixel) and the `TouchHandlers` unit tests
+(`test_handlers_pinchReportsZoomAboutCentroid`, `_longPress600ms`, `_shortTapIsNoLongPress`, `_twoFingerTap`).
+The `TouchHandlers.qml` handler tests were also run on their own in this container against Qt 6.4.2:
+
+```console
+$ QT_QPA_PLATFORM=offscreen qmltestrunner -input tst_touchhandlers.qml -import <dir with TouchHandlers.qml>
+Totals: 6 passed, 0 failed, 0 skipped, 0 blacklisted   (twice)
+```
+
+The panel tests need the full `OvtStudio` module and run in `ctest --preset pr -R ovt_tests_app_qml` in CI.
+
+## Test 2: a right-click on the picture opens the context menu
+
+Automated: `tst_touch.qml::test_at2_rightClickOpensContextMenu` (right button), `test_twoFingerTapOpensContextMenu`,
+`test_shiftF10OpensContextMenu` (keyboard), `test_menuProbeEntryPinsProbe`; device keyboard route:
+`app/tests/scripts/test_desktop_idioms.py` (`OVT_IDIOMS_TARGET=adb`).
+Owed on a Chromebook with a mouse (neither the test IPC nor `adb shell input` can press the secondary button): right-click
+the picture and record the result here. The menu's "Details" entry is disabled until blocks can be hit-tested
+(SPEC-ASSUMPTION #929).
+
+## Test 3: every touch target is at least 48 dp at 900 dp width
+
+Automated: `tst_touch.qml::test_at3_touchTargets48dip` runs the Picture panel with `OvtStyle.touch = true` and
+`Platform.widthDp = 900` and checks every visible button and combo box. The shell-wide scan (every panel open) is owed
+on the device; `app/tests/a11y/test_a11y.cpp` does not exist yet, so the check lives in the QML test.
+
+## Owed
+
+- Emulator and Chromebook runs of the pinch, long-press and two-finger tap with real touch input.
+- A mouse right-click on a Chromebook (test 2).
