@@ -11,7 +11,7 @@
 
 namespace ovt::container::isobmff {
 
-// The checks that need the decoded children of a box (SPEC-ASSUMPTION(#592): a decoder cannot see its siblings, so the
+// The checks that need the decoded children of a box (spec §8.3.2: a decoder cannot see its siblings, so the
 // walker calls this once `node.children` is filled): `iinf` CNT-8001; `iprp` CNT-8004 plus the resolved property list
 // of every `ipma` entry and the 1-based index in each `ipco` child's description; `meta` CNT-8005 (`pitm`/`iref` naming
 // an item no `infe` declares) and CNT-8003 for `idat` extents. The `meta` checks visit only the elements the decoders

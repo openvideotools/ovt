@@ -239,6 +239,13 @@ def test_split_cbs_read_matches_one_ovt_element() -> None:
     assert trace_diff.project_onto_golden(ovt, golden, "h265") == golden
 
 
+def test_a_wider_ovt_read_that_the_golden_does_not_tile_is_a_mismatch() -> None:
+    """Only a read the golden's elements tile exactly is a split; a 35-bit read over one 24-bit element is not."""
+    golden = [e(0, "general_reserved_zero_35bits", 124, 24, 0)]
+    ovt = [e(0, "general_reserved_zero_35bits", 124, 35, 5)]
+    assert trace_diff.project_onto_golden(ovt, golden, "h265") == [e(0, "general_reserved_zero_35bits", 124, 35, 5)]
+
+
 def test_missing_and_extra_elements_make_the_projection_differ() -> None:
     golden = [e(0, "a_flag", 0, 1, 1), e(0, "b_flag", 1, 1, 0)]
     ovt = [e(0, "a_flag", 0, 1, 1), e(0, "c_flag", 5, 1, 1)]
@@ -362,6 +369,7 @@ def test_every_mapped_name_exists_in_the_spec() -> None:
     mapped = {n for per_codec in ovt["ovt"].values() for n in per_codec.values()}
     mapped |= {n for per_codec in ovt["cbs"].values() for n in per_codec.values()}
     mapped |= set(jm["names"].values())
+    mapped |= {n for names in ovt["opaque_sei"].values() for n in names}
     assert mapped
     assert sorted(n for n in mapped if n not in words) == []
 
@@ -407,3 +415,14 @@ def test_ovt_picture_md5_is_spelled_like_the_goldens() -> None:
     lines.append("[ovt]    424  rbsp_stop_one_bit    1 = 1")
     names = [e.name for e in trace_diff.normalise_ovt("\n".join(lines), "h265")]
     assert names[:3] == ["picture_md5[0][0]", "picture_md5[1][0]", "picture_md5[2][0]"]
+
+
+def test_an_opaque_sei_manifest_matches_the_goldens_payload_bytes() -> None:
+    """CBS does not know SEI type 200 and prints payload_byte[i]; ovt prints the spec name sei_manifest as one array."""
+    lines = ["[ovt] Unit 0  type 39 (PREFIX_SEI_NUT)  offset 0x00000004  length 22  temporal_id 0"]
+    lines += ["[ovt]     32  sei_manifest[0]    -- = " + "a6" * 17, "[ovt]    168  rbsp_stop_one_bit    1 = 1"]
+    golden = [e(0, f"payload_byte[{i}]", 32 + 8 * i, 8, 166) for i in range(17)]
+    ovt = trace_diff.normalise_ovt("\n".join(lines), "h265")
+    out = trace_diff.project_onto_golden(ovt, golden, "h265")
+    assert [x for x in out if x.unit == 0 and x.bit_offset == 32][0].value == 166
+    assert not [x for x in out if x.value == trace_diff.MISSING]
