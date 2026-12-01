@@ -347,7 +347,7 @@ TEST_CASE("StreamSession: AT2 the first H264/H265/AV1 track is chosen and the tr
   CHECK(fx.core->live() == 0);
 }
 
-// SPEC-ASSUMPTION(#160): the manifest's mpegff_hevc_dual_track stands in with the single-track hvc1_only.mp4 until the
+// SPEC-ASSUMPTION(#960): the manifest's mpegff_hevc_dual_track stands in with the single-track hvc1_only.mp4 until the
 // MP4Box mux step exists, so this case checks the library's TrackInfo path (every track listed, the first eligible one
 // chosen) and asserts two video tracks only once the real file is there; the stub case above covers two tracks.
 TEST_CASE("StreamSession: AT2 over the library on an ISOBMFF file's TrackInfo", "[gui][open][needs-corpus]") {
