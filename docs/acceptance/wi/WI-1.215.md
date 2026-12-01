@@ -9,8 +9,8 @@ maintainer capture with no file in the manifest yet, so the test skips everywher
 the corpus cache: run `ovt_tests_container "misc_pixel_motion_photo*"` with `OVT_REQUIRE_CORPORA=1` and record the
 command, output, date and machine here.
 
-AT1 `trkn` "3/12" on `syn_m4a_itunes` waits on spec question #936 (recipe 70 sets no track tag). The `trkn`
-derivation is asserted on a hand-built `ilst` on every CI platform.
+AT1 `trkn` "3/12" on `syn_m4a_itunes`: recipe 70 now sets `-metadata track=3/12` (#936), and the corpus test asserts it.
+The derivation is also asserted on a hand-built `ilst` on every CI platform.
 
 ## Mini commands (manual, corpus lanes skip in hosted CI)
 
