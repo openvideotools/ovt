@@ -1032,7 +1032,7 @@ ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_Buffer* o
    Both are declared in ovt/syntax.h, created with these two functions only; ovt_syntax_* arrive with their WIs (#674). */
 
 typedef struct ovt_Stream ovt_Stream;
-ovt_status ovt_stream_open(ovt_Container*, int track_index, ovt_Stream** out);
+ovt_status ovt_stream_open(ovt_Container*, int track_index, ovt_Stream** out);   /* annexb/obu/ivf: WI-1.121; ISOBMFF and Role B formats: WI-1.131 (#942); track_index −1 = FR-GEN-005 default */
 uint8_t    ovt_stream_codec(const ovt_Stream*);                                  /* ovt.fb.Codec */
 typedef enum ovt_IndexFlags { OVT_INDEX_ALLOW_PARTIAL = 1 } ovt_IndexFlags;    /* stream options for build_index (#710) */
 ovt_status ovt_stream_set_index_flags(ovt_Stream*, uint32_t flags);              /* ovt_IndexFlags bits; applies to the next build_index; chapter 07 §7.4.6 */

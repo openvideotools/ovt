@@ -554,12 +554,13 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-1.125 | 7 §7.8 | Incremental/cancellable indexing, lazy header trees, performance test | M | 1 | M1.2 | WI-1.121, WI-1.512 | FR-SYN-016, NFR-001 |
 | WI-1.126 | 7 §7.8 | `trace_headers` diff tool and golden-test infrastructure (reduced, §16.3; part a, §16.2.6, #908) | M | 1 | M1.3 | WI-1.106, WI-1.504, WI-0.555 | — |
 | WI-1.126b | 7 §7.8 | `syntax_trace_golden` for the generated Annex B `syn_*` streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126 | — |
-| WI-1.126c | 7 §7.8 | `syntax_trace_golden` for container-carried H.264/HEVC streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126, WI-1.126b, WI-1.572 | — |
+| WI-1.126c | 7 §7.8 | `syntax_trace_golden` for container-carried H.264/HEVC streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126, WI-1.126b, WI-1.572, WI-1.131 | — |
 | WI-1.126d | 7 §7.8 | `syntax_trace_golden` for AV1 streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126, WI-1.126b, WI-1.572 | — |
 | WI-1.127 | 7 §7.8 | GStreamer codecparsers cross-check harness (optional test dependency) (superseded by WI-0.562, WI-1.572) | M | 1 | M1.3 | WI-1.109, WI-1.113, WI-1.118 | — |
 | WI-1.128 | 7 §7.8 | CLI hooks: `ovt units`, `ovt syntax`, `ovt index` (superseded by WI-1.504/WI-1.505; see chapter 16 §16.3) | M | 1 | M1.3 | WI-1.121, WI-1.125, WI-1.500 | — |
 | WI-1.129 | 7 §7.8 | Fuzz targets for the H.264, H.265 and AV1 header parsers | S | 1 | M1.2 | WI-1.121 | — |
 | WI-1.130 | 7 §7.8 | C API for unit bytes and on-demand syntax; Python/CLI smoke (reduced, §16.3) | S | 1 | M1.3 | WI-1.125 | FR-SYN-014 |
+| WI-1.131 | 7 §7.8 | Container-backed `ovt_Stream`: sample-to-unit mapping for ISOBMFF and Role B formats | M | 1 | M1.3 | WI-1.121, WI-1.217, WI-1.218, WI-1.219, WI-1.231, WI-1.226 | FR-CNT-007, FR-GEN-005 |
 | WI-1.200 | 8 §8.10 | Create the container module skeleton and format sniffer | M | 1 | M1.1 | WI-1.100, WI-1.102, WI-0.083, WI-1.512 | FR-GEN-004 |
 | WI-1.201 | 8 §8.10 | Implement the ISOBMFF box header walk with spans and truncation handling | M | 1 | M1.1 | WI-1.200, WI-0.553 | FR-CNT-001, FR-CNT-101 |
 | WI-1.202 | 8 §8.10 | Implement `FieldBuilder`, `BoxContext` propagation and the decoder registration macro | M | 1 | M1.1 | WI-1.201 | — |
@@ -699,11 +700,13 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-2.482 | 11 §11.10 | Selection Info panel with reflection-based extension display and level cycling | M | 2 | M2.2 | WI-2.480, WI-0.083 | FR-BLK-019, FR-GUI-009, FR-GUI-011, FR-GUI-102 |
 | WI-2.483 | 11 §11.10 | Block Samples panel | M | 2 | M2.3 | WI-2.482, WI-2.523, WI-2.158, WI-2.166 | FR-BLK-023, FR-GUI-010 |
 | WI-2.484 | 11 §11.10 | Reference / GOP graph panel | M | 2 | M2.3 | WI-1.455 | FR-DEC-011, FR-GUI-018 |
-| WI-2.485 | 11 §11.10 | Statistics panel (Qt Graphs 2D) | M | 2 | M2.3 | WI-2.480 | FR-BLK-020, FR-BLK-021, FR-GUI-031 |
+| WI-2.485 | 11 §11.10 | Statistics panel (Qt Graphs 2D) (part a, §16.2.6, PR #948) | M | 2 | M2.3 | WI-2.480 | FR-BLK-020, FR-BLK-021, FR-GUI-031 |
+| WI-2.485b | 11 §11.10 | Statistics panel charts (Qt Graphs 2D) (follow-up to WI-2.485, §16.2.6) | S | 2 | M2.3 | WI-2.485 | FR-GUI-031 |
 | WI-2.486 | 11 §11.10 | Compare modes UI and B-side selection | M | 2 | M2.3 | WI-1.410, WI-1.456 | FR-PLN-009 |
 | WI-2.487 | 11 §11.10 | Bookmarks & Comments panel | S | 2 | M2.3 | WI-1.454, WI-1.455 | FR-GUI-103 |
 | WI-2.488 | 11 §11.10 | Export menu (PNG/PGM/Y4M/CSV/JSON/unit bytes) and Copy-as-JSON everywhere | S | 2 | M2.3 | WI-1.412, WI-0.088, WI-0.089, WI-1.508, WI-2.485 | FR-AND-017, FR-GUI-028 |
 | WI-2.489 | 11 §11.10 | Dual view (two `VideoSurface` instances, synchronised and unlockable) | M | 2 | M2.3 | WI-2.486, WI-2.481, WI-1.405 | FR-GUI-021 |
+| WI-2.490 | 11 §11.10 | App file-open chain: container → track → index → analysis session | M | 2 | M2.1 | WI-1.454, WI-1.217, WI-1.121, WI-1.131, WI-1.453, WI-2.151, WI-2.480 | FR-GUI-027, FR-GEN-005 |
 | WI-2.520 | 12 §12.6 | `ovt plugins` and plugin search-path implementation | M | 2 | M2.1 | WI-1.511, WI-2.150 | FR-API-009 |
 | WI-2.521 | 12 §12.6 | `ovt analyze` and `ovt dump` non-recon stages | L | 2 | M2.2 | WI-2.520, WI-1.507, WI-2.151, WI-2.523, WI-0.089, WI-0.090 | FR-BLK-022, FR-BLK-024, FR-CLI-007, FR-CLI-008 |
 | WI-2.522 | 12 §12.6 | "Copy as command" in the GUI | S | 2 | M2.3 | WI-2.481, WI-2.482, WI-2.521 | — |
@@ -773,7 +776,8 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-4.211 | 8 §8.10 | MXF: libavformat-only placeholder and deferred KLV reader decision record | S | 4 | M4.2 | WI-1.230 | — |
 | WI-4.212 | 8 §8.10 | CENC detail: `cbcs` pattern view, PlayReady/Widevine payload decoders in CLI, PIFF parity | S | 4 | M4.2 | WI-1.221, WI-1.216 | — |
 | WI-4.213 | 8 §8.10 | HEIF derived items, MIAF checks and item payload view | M | 4 | M4.2 | WI-1.214, WI-1.222 | — |
-| WI-4.214 | 8 §8.10 | Phase-4 hand decoders (rows marked phase 4 in §8.3.1–§8.3.10) | M | 4 | M4.2 | WI-1.216 | — |
+| WI-4.214 | 8 §8.10 | Phase-4 hand decoders (rows marked phase 4 in §8.3.1–§8.3.10) (part a, §16.2.6, PR #947) | M | 4 | M4.2 | WI-1.216 | — |
+| WI-4.214b | 8 §8.10 | Phase-4 hand decoders: 3GPP asset, QuickTime and vendor boxes (follow-up to WI-4.214, §16.2.6) | S | 4 | M4.2 | WI-4.214, WI-1.216 | — |
 | WI-4.215 | 8 §8.10 | TS and Matroska demux (Role B) integration for the analysis path | S | 4 | M4.2 | WI-4.202, WI-4.206, WI-1.233 | — |
 | WI-4.216 | 8 §8.10 | Container panel exports and Python bindings for container views (reduced, §16.3) | S | 4 | M4.3 | WI-1.235, WI-1.503, WI-4.540 | — |
 | WI-4.300 | 9 §9.12 | Port XPSNR as a separately built plugin | M | 4 | M4.4 | WI-3.306, WI-3.318 | FR-VQ-020 |
