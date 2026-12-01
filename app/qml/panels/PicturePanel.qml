@@ -64,9 +64,21 @@ Rectangle {
         function onActivated(id) {
             if (!panel.showsPicture)
                 return
+            if (id === "analysis.frame") {
+                AnalysisHost.analyseFrame(Selection.frameDecodeIndex)
+                return
+            }
             if (!controller.handleAction(id))
                 compare.handleAction(id)
         }
+    }
+
+    // Which frame the "analysis pending" band reports on follows the Selection (WI-2.480).
+    Binding {
+        target: AnalysisHost.store
+        property: "currentDecodeIndex"
+        value: Selection.frameDecodeIndex
+        when: AnalysisHost.store !== null
     }
 
     WelcomePage {
@@ -313,6 +325,15 @@ Rectangle {
             visible: compare.kind !== 0 && compare.bEmpty
             text: qsTr("B: no frame")
             color: "#FB8C00"
+        }
+
+        // Block data is missing for the frame shown (§11.3.2 States): "press A", a ring or progress while it runs.
+        AnalysisPendingBand {
+            id: analysisBand
+
+            anchors { left: parent.left; right: parent.right; top: parent.top }
+            z: 20
+            store: AnalysisHost.store
         }
 
         EmptyState {
