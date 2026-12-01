@@ -7,6 +7,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLatin1Char>
+#include <QMetaObject>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -353,20 +354,21 @@ void StreamSession::close() {
     return;
   }
   // A job did not stop within the wait (GUI-JOB-0001): it still uses the handles, so they close once it returns.
-  auto* keeper = new QObject(jobs_);
+  // The connection goes once it has fired (or with JobsModel, whose pool has then waited for every job).
   std::shared_ptr<StreamHandles> held(std::move(handles_));
-  connect(
-      jobs_, &JobsModel::ownerIdle, keeper,
-      [keeper, held, owner = owner_, self = QPointer<StreamSession>(this), id = file_id_](const QString& idle) mutable {
-        if (idle != owner) {
-          return;
-        }
-        held.reset();
-        if (self != nullptr) {
-          Q_EMIT self->closed(id);
-        }
-        keeper->deleteLater();
-      });
+  auto connection = std::make_shared<QMetaObject::Connection>();
+  *connection = connect(jobs_, &JobsModel::ownerIdle, jobs_,
+                        [connection, held, owner = owner_, self = QPointer<StreamSession>(this),
+                         id = file_id_](const QString& idle) mutable {
+                          if (idle != owner) {
+                            return;
+                          }
+                          held.reset();
+                          if (self != nullptr) {
+                            Q_EMIT self->closed(id);
+                          }
+                          QObject::disconnect(*connection);
+                        });
 }
 
 QVariantList StreamSession::trackList() const {
@@ -454,7 +456,7 @@ void StreamSessions::on_index_ready(const QString& id) {
   }
   if (project_ != nullptr) {
     const auto* hash = session->index()->index().source_hash();
-    if (hash != nullptr && hash->size() > 0) {
+    if (hash != nullptr && !hash->empty()) {
       QString hex;
       for (const std::uint8_t byte : *hash) {
         hex += QStringLiteral("%1").arg(byte, 2, 16, QLatin1Char('0'));

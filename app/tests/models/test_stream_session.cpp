@@ -296,7 +296,7 @@ void open_corpus_clip(const char* corpus_id, const QString& track_text) {
   CHECK(clock.elapsed() < 2000);
   const auto* frames = session->index()->index().frames();
   REQUIRE(frames != nullptr);
-  CHECK(frames->size() > 0);
+  CHECK_FALSE(frames->empty());
   CHECK(fx.sessions->activeIndex()->frame_count() == static_cast<int>(frames->size()));
   CHECK(fx.sessions->trackText() == track_text);
   CHECK((fx.host.store() != nullptr) == session->hasAnalysis());
