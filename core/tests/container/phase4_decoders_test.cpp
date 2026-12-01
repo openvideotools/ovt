@@ -274,6 +274,7 @@ TEST_CASE("chnl: defined layout, explicit speakers and objects", "[container][de
 
 // ---- spatial media --------------------------------------------------------------------------------------------
 
+// SPEC-ASSUMPTION(#959): AT2 says "a 360° MP4 with sv3d" but no corpus entry has one; boxes are hand-built per Google Spatial Media.
 TEST_CASE("sv3d: proj/equi bounds decode, st3d names the stereo mode (AT2)", "[container][decoders][phase4][fast]") {
   const Bytes equi = full("equi", cat({be(0, 4), be(0, 4), be(0x40000000, 4), be(0x40000000, 4)}));
   const Bytes proj = box("proj", cat({full("prhd", cat({be(0x00100000, 4), be(0, 4), be(0xFFF00000, 4)})), equi}));
