@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
 """WI-4.214 AT3 box-coverage count (spec 08 WI-4.214 AT3, #954).
 
 usage: WI-4.214-at3.py <repo-root> <probe.json>...   (each file: `ovt probe X --format json` output)
