@@ -100,6 +100,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/TimelinePanel.qml"
       "${app_dir}/qml/panels/RefGraphPanel.qml"
       "${app_dir}/qml/panels/BookmarksPanel.qml"
+      "${app_dir}/qml/panels/StatisticsPanel.qml"
       "${app_dir}/qml/panels/PicturePanel.qml"
       "${app_dir}/qml/panels/HdrPanel.qml"
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
@@ -203,6 +204,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/frame_analysis_store.cpp"
     "${app_dir}/src/models/analysis_host.h"
     "${app_dir}/src/models/analysis_host.cpp"
+    "${app_dir}/src/models/stats_aggregator.h"
+    "${app_dir}/src/models/stats_aggregator.cpp"
     "${app_dir}/src/dock/dock_model.h"
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"
@@ -227,6 +230,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
     "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
+    # The YUView statistics exporter of the Statistics panel's CSV export (WI-0.089), likewise compiled in.
+    "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
     ${picture_sources}
     RESOURCES
     "${app_dir}/resources/icons/ovt-studio.svg"
