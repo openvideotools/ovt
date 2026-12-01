@@ -59,6 +59,11 @@ bool printable_byte(uint8_t b) {
   return b >= 0x20 && b <= 0x7E;
 }
 
+// The terminator box of a QuickTime `wave` (type 0x00000000, size 8): legal only inside `wave` (chapter 08 §8.3.10).
+bool is_wave_terminator(const FourCC& t, const BoxContext& ctx) {
+  return ctx.parent_is("wave") && t == FourCC{'\0', '\0', '\0', '\0'};
+}
+
 // §8.2.3 step 2.9: four printable ASCII bytes, or a QuickTime `©xxx` (first byte 0xA9), or an `ilst` numeric key.
 bool plausible_type(const FourCC& t, const BoxContext& ctx) {
   const std::array<uint8_t, 4> u{static_cast<uint8_t>(t[0]), static_cast<uint8_t>(t[1]), static_cast<uint8_t>(t[2]),
@@ -67,7 +72,7 @@ bool plausible_type(const FourCC& t, const BoxContext& ctx) {
   if (tail_ok && (printable_byte(u[0]) || u[0] == 0xA9)) {
     return true;
   }
-  return ctx.parent_is("ilst") && u[0] == 0 && u[1] == 0 && u[2] == 0;
+  return (ctx.parent_is("ilst") && u[0] == 0 && u[1] == 0 && u[2] == 0) || is_wave_terminator(t, ctx);
 }
 
 // Display form of a fourcc: ISO-8859-1 to UTF-8 (so `©nam` shows), or `\xNN\xNN\xNN\xNN` when not plausible.
@@ -232,7 +237,7 @@ std::unique_ptr<BoxNodeT> build_node(const Header& h, Span hdr, uint64_t pos, ui
     add_diag(*n, h.finding, h.finding_msg, pos);
   }
   const bool plausible = plausible_type(h.type, ctx);
-  n->fourcc = display_fourcc(h.type, plausible);
+  n->fourcc = display_fourcc(h.type, plausible && !is_wave_terminator(h.type, ctx));
   if (truncated) {
     n->description = "[truncated]";
     add_diag(*n, DiagCode::CNT_0108,
@@ -294,13 +299,16 @@ bool has_primary_item(const BoxNodes& top_level) {
 
 // Step 2.10: the registry row of a box; nullptr for an unknown (or implausible) type.
 const RegistryEntry* registry_row(const BoxNodeT& n, const FourCC& type, const BoxContext& ctx) {
-  if (!plausible_type(type, ctx)) {
-    return nullptr;  // never decode junk types (step 2.9)
+  if (!plausible_type(type, ctx) || is_wave_terminator(type, ctx)) {
+    return nullptr;  // never decode junk types (step 2.9); the `wave` terminator has no row
   }
   if (sv(type) == "uuid") {
     std::array<uint8_t, 16> usertype{};
     std::copy_n(n.uuid.begin(), std::min(n.uuid.size(), usertype.size()), usertype.begin());
-    return lookup_uuid(usertype);
+    if (const RegistryEntry* known = lookup_uuid(usertype); known != nullptr) {
+      return known;
+    }
+    return lookup("uuid", ctx);  // §8.3.9 heuristics for an unknown usertype
   }
   return lookup(sv(type), ctx);
 }
@@ -359,6 +367,8 @@ void apply_registry_metadata(BoxNodeT& n, const RegistryEntry* entry, const Four
   if (entry != nullptr) {
     n.spec_ref = entry->spec_ref;
     n.description = std::string(entry->description) + (truncated ? " [truncated]" : "");
+  } else if (is_wave_terminator(type, ctx)) {
+    n.description = truncated ? "wave terminator [truncated]" : "wave terminator";
   } else if (plausible_type(type, ctx)) {
     n.description = truncated ? "unknown [truncated]" : "unknown";
     add_diag(n, DiagCode::CNT_1001, "unknown box type " + n.fourcc + at(pos), pos);
