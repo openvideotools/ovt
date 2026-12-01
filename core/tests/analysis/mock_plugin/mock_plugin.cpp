@@ -12,6 +12,8 @@
 //    cells_h*4) for the stages any pull() requested so far (#449 standing request), 8-bit with a 16-byte row
 //    padding, sample (x, y) = (x + 2y + decode_index + 7*stage + 13*plane) & 0xFF, under the plugin-local blob ids
 //    "<decode_index>/<stage>/<plane>" (chapter 6 §6.6.2); OVT_MOCK_BAD_BLOB_ID emits "<stage>-<plane>" instead.
+//    The environment variable OVT_MOCK_PLANE_SIZE=<width>x<height> (WI-2.523, read at every pull) replaces the luma
+//    size, so a test can make the mock emit 4K planes over a tiny stream for the memory-budget checks.
 //  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1): AV1 the eight slots of §6.3.1 with
 //    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]".
 
@@ -19,6 +21,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <deque>
 #include <map>
 #include <memory>
@@ -116,23 +119,48 @@ constexpr uint32_t kPlanePadding = 16;
 constexpr const char* kStageNames[] = {"recon", "pred"};  // NOLINT(*-avoid-c-arrays)
 constexpr const char* kPlaneNames[] = {"y", "u", "v"};    // NOLINT(*-avoid-c-arrays)
 
+// The luma size of the emitted planes: $OVT_MOCK_PLANE_SIZE ("<w>x<h>", both 1..16384) when set, else the grid's
+// cells_w*4 × cells_h*4. Read at every call so a test can set it around one request.
+struct LumaSize {
+  uint32_t width = 0;
+  uint32_t height = 0;
+};
+LumaSize luma_size(uint32_t cells_w, uint32_t cells_h) {
+  const char* text = std::getenv("OVT_MOCK_PLANE_SIZE");  // NOLINT(concurrency-mt-unsafe): tests set it before the call
+  if (text != nullptr) {
+    char* end = nullptr;
+    const unsigned long w = std::strtoul(text, &end, 10);  // NOLINT(google-runtime-int): strtoul's type
+    if (end != text && *end == 'x') {
+      const char* h_text = end + 1;                             // NOLINT(*-pro-bounds-pointer-arithmetic): past 'x'
+      const unsigned long h = std::strtoul(h_text, &end, 10);  // NOLINT(google-runtime-int): strtoul's type
+      if (end != h_text && *end == '\0' && w > 0 && h > 0 && w <= 16384 && h <= 16384) {
+        return LumaSize{static_cast<uint32_t>(w), static_cast<uint32_t>(h)};
+      }
+    }
+  }
+  return LumaSize{cells_w * 4, cells_h * 4};
+}
+
 // Appends the PlaneRefs of the requested stages to `refs` and their sample rows to `out.planes`.
 void add_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt_AnalysisDecoder::Frame& f, uint32_t cells_w,
                 uint32_t cells_h, uint32_t stages, ovt_AnalysisDecoder::Out& out,
                 std::vector<flatbuffers::Offset<ovt::fb::PlaneRef>>& refs) {
+  const LumaSize luma = luma_size(cells_w, cells_h);
   for (uint32_t stage = 0; stage < 2; ++stage) {
     if ((stages & (1U << stage)) == 0) {
       continue;
     }
     for (uint8_t plane = 0; plane < 3; ++plane) {
-      const uint32_t w = plane == 0 ? cells_w * 4 : (cells_w * 4 + 1) / 2;
-      const uint32_t h = plane == 0 ? cells_h * 4 : (cells_h * 4 + 1) / 2;
+      const uint32_t w = plane == 0 ? luma.width : (luma.width + 1) / 2;
+      const uint32_t h = plane == 0 ? luma.height : (luma.height + 1) / 2;
       const uint32_t stride = w + kPlanePadding;
       std::vector<uint8_t> rows(static_cast<std::size_t>(stride) * (h - 1) + w);
       for (uint32_t y = 0; y < h; ++y) {
+        // sample(x, y) = (x + 2y + decode_index + 7 stage + 13 plane) & 0xFF: a per-row ramp the compiler vectorises.
+        const uint32_t base = 2 * y + static_cast<uint32_t>(f.decode_index) + 7 * stage + 13 * plane;
+        uint8_t* row = rows.data() + static_cast<std::size_t>(y) * stride;  // NOLINT(*-pro-bounds-pointer-arithmetic)
         for (uint32_t x = 0; x < w; ++x) {
-          rows[static_cast<std::size_t>(y) * stride + x] = static_cast<uint8_t>(
-              (x + 2 * y + static_cast<uint32_t>(f.decode_index) + 7 * stage + 13 * plane) & 0xFFU);
+          row[x] = static_cast<uint8_t>((x + base) & 0xFFU);  // NOLINT(*-pro-bounds-pointer-arithmetic)
         }
       }
 #ifdef OVT_MOCK_BAD_BLOB_ID
