@@ -16,9 +16,7 @@ import sys
 from pathlib import Path
 
 root = sys.argv[1]
-src = Path(f"{root}/core/src/container/isobmff/box_registry.gen.cpp").read_text(
-    encoding="utf-8"
-)
+src = Path(f"{root}/core/src/container/isobmff/box_registry.gen.cpp").read_text(encoding="utf-8")
 kinds: dict[str, set[str]] = {}  # fourcc -> kinds over all context rows
 for m in re.finditer(r'\{"((?:[^"\\]|\\.)*)","[^"]*",BoxKind::(\w+)', src):
     kinds.setdefault(m.group(1), set()).add(m.group(2))
@@ -31,9 +29,9 @@ def walk(n):
     if isinstance(n, dict):
         if "fourcc" in n:
             cc = n["fourcc"]
-            if cc not in ("\x00\x00\x00\x00", "\\x00\\x00\\x00\\x00", "") and not set(
-                kinds.get(cc, {"?"})
-            ).isdisjoint(COUNTED | {"?"}):
+            if cc not in ("\x00\x00\x00\x00", "\\x00\\x00\\x00\\x00", "") and not set(kinds.get(cc, {"?"})).isdisjoint(
+                COUNTED | {"?"}
+            ):
                 total += 1
                 unknown += cc not in kinds
                 decoded += bool(n.get("fields"))
