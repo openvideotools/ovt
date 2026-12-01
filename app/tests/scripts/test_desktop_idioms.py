@@ -68,13 +68,9 @@ ADB_KEYS = {
 class AdbBackend:
     def adb(self, *args: str) -> str:
         base = ["adb"] + (["-s", SERIAL] if SERIAL else [])
-        done = subprocess.run(
-            base + list(args), capture_output=True, text=True, timeout=60, check=False
-        )
+        done = subprocess.run(base + list(args), capture_output=True, text=True, timeout=60, check=False)
         if done.returncode != 0:
-            raise RuntimeError(
-                f"adb {' '.join(args)}: {done.stderr.strip() or done.stdout.strip()}"
-            )
+            raise RuntimeError(f"adb {' '.join(args)}: {done.stderr.strip() or done.stdout.strip()}")
         return done.stdout
 
     def key(self, sequence: str) -> None:
@@ -151,7 +147,5 @@ def test_shift_f10_opens_the_context_menu(backend: Backend) -> None:
 
 def test_logcat_marker_format() -> None:
     """The marker the device run greps for is the one the QML writes (no device needed)."""
-    qml = (REPO / "app" / "qml" / "panels" / "PicturePanel.qml").read_text(
-        encoding="utf-8"
-    )
+    qml = (REPO / "app" / "qml" / "panels" / "PicturePanel.qml").read_text(encoding="utf-8")
     assert re.search(r'console\.log\("' + re.escape(OPENED) + r'"\)', qml)
