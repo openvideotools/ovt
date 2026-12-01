@@ -10,8 +10,8 @@
 // progress, ETA) and are serialised by the analyzer, because an ovt_Analysis is used by one thread at a time
 // (FR-API-005). The LRU counts grids (one FrameAnalysis each), not frames or bytes.
 //
-// SPEC-ASSUMPTION(#932): §16.4 writes request(FrameId, stream); the store is bound to its stream through its
-// FrameAnalyzer at construction ("the store is per stream"), so request() takes the frame only.
+// Chapter 11 WI-2.480 Interface: the store is bound to its stream through its FrameAnalyzer at construction, so
+// request() takes the frame only (#932).
 
 #ifndef OVT_APP_MODELS_FRAME_ANALYSIS_STORE_H
 #define OVT_APP_MODELS_FRAME_ANALYSIS_STORE_H
