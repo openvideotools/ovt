@@ -17,17 +17,13 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "linux" / "check_runtime_deps.sh"
 
-pytestmark = pytest.mark.skipif(
-    sys.platform != "linux", reason="Linux packaging script"
-)
+pytestmark = pytest.mark.skipif(sys.platform != "linux", reason="Linux packaging script")
 
 CC = shutil.which("cc") or shutil.which("gcc")
 
 
 def _run(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        ["sh", str(SCRIPT), *args], capture_output=True, text=True, check=False
-    )
+    return subprocess.run(["sh", str(SCRIPT), *args], capture_output=True, text=True, check=False)
 
 
 @pytest.fixture
@@ -35,6 +31,7 @@ def binaries(tmp_path: Path) -> tuple[Path, Path]:
     cc = CC
     if cc is None or shutil.which("objdump") is None:
         pytest.skip("needs a C compiler and objdump")
+    assert cc is not None  # pytest.skip is untyped under the pre-commit mypy
     src = tmp_path / "a.c"
     src.write_text("#include <math.h>\nint main(void){return (int)sqrt(4.0);}\n")
     ok, bad = tmp_path / "ok", tmp_path / "bad"
