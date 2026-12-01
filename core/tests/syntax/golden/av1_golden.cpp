@@ -531,8 +531,8 @@ class Av1Walk {
 
 std::vector<std::vector<uint8_t>> av1_temporal_units(const std::filesystem::path& path, unsigned temporal_units) {
   const std::string text = read_text(path);
-  const std::span<const uint8_t> data(reinterpret_cast<const uint8_t*>(text.data()),  // NOLINT: byte view of the text
-                                      text.size());
+  const std::vector<uint8_t> bytes(text.begin(), text.end());
+  const std::span<const uint8_t> data(bytes);
   if (data.size() >= kIvfHeader && data[0] == 'D' && data[1] == 'K' && data[2] == 'I' && data[3] == 'F') {
     return ivf_units(data, temporal_units);
   }
