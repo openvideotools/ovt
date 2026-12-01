@@ -70,6 +70,9 @@ class Reader {
     (void)cancel;
     return {};
   }
+  // HEIF/AVIF items as a ContainerRoot FlatBuffer that carries only `items` (chapter 08 §8.3.6, WI-4.213); empty when
+  // the format has no items. Throws io::IoError on an I/O failure.
+  [[nodiscard]] virtual std::vector<uint8_t> items() const { return {}; }
   // TsTiming FlatBuffer (MPEG-TS reader); empty otherwise.
   [[nodiscard]] virtual std::vector<uint8_t> ts_timing() const { return {}; }
   // TsReport FlatBuffer (TR 101 290 priority 1 and 2 checks, MPEG-TS reader); empty otherwise.

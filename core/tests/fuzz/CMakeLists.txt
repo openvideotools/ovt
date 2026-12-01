@@ -50,6 +50,7 @@ ovt_add_fuzz_target(isobmff_tree fuzz_isobmff_tree.cpp) # WI-1.204: ISOBMFF open
 ovt_add_fuzz_target(isobmff_fragments fuzz_isobmff_fragments.cpp) # WI-1.219: FragmentTimeline builder
 ovt_add_fuzz_target(isobmff_sample_table fuzz_isobmff_sample_table.cpp) # WI-1.238: moov SampleTable expansion + slices
 ovt_add_fuzz_target(isobmff_hdr_summary fuzz_isobmff_hdr_summary.cpp) # WI-1.223: HdrMetadata summary and probe
+ovt_add_fuzz_target(heif_items fuzz_heif_items.cpp) # WI-4.213: HEIF/AVIF item index, grid/iovl payloads, item bytes
 ovt_add_fuzz_target(ivf fuzz_ivf.cpp)
 ovt_add_fuzz_target(m3u8 fuzz_m3u8.cpp) # WI-4.209: the HLS M3U8 parser
 ovt_add_fuzz_target(mpd fuzz_mpd.cpp) # WI-4.208: the DASH MPD parser
