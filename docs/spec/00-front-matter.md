@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc62 (2026-11-30) |
+| **Version** | 1.0-rc63 (2026-12-01) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -117,3 +117,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc60 (2026-11-29) | Spec-amendment pass 40: accepted answer of `spec-question` issue #899 (WI-2.152: `CacheKey.codec` for I4, "cache planes" compile-time default, `lookup_plane` view lifetime, `CacheHit.stage_mask` on disk hits), #908 (WI-1.126: trace-level byte arrays as one element, step 5 points at §14.4.1 Tolerance, name-table test over chapter 7 + Appendix C, a/b split with new WI-1.126b and its §16.4 row), #898 (WI-1.216: Motion Photo `MicroVideoOffset` counts from the end of the file, `tfxd`/`tfrf` timescale fallback, unknown `uuid` usertypes raise no `CNT-1001`) and an editorial fix to the rc59 history row; see `CHANGELOG.md`. |
 | 1.0-rc61 (2026-11-29) | Spec-amendment pass 41: accepted answers of `spec-question` issues #904, #905, #911 (WI-1.214: `heif_heic_grid` is Nokia `C007.heic`, QuickTime `keys`/`ilst` renaming stays with WI-1.215, no `CNT-0004` for HEIF/AVIF still images) and #916 (WI-1.467 AT2 `spec_ref` `H.264 7.3.2.1.1`); §7.5.3 A6 names the H.264/H.265 `RefSlot.frame` fill of WI-2.151 part b; rc60 CHANGELOG punctuation; see `CHANGELOG.md`. |
 | 1.0-rc62 (2026-11-30) | Spec-amendment pass 42: accepted answer of `spec-question` issue #921 (WI-1.126b split into b: 11 generated Annex B `syn_*` streams, c: 17 container-carried H.264/HEVC streams plus the `gop60_1080p` pair, d: AV1 streams; new WI-1.126c and WI-1.126d blocks and §16.4 rows); see `CHANGELOG.md`. |
+| 1.0-rc63 (2026-12-01) | Spec-amendment pass 43: WI-A.453 split (part a PR #931, new WI-A.453b for the every-panel 48 dp scan); accepted answers of `spec-question` issues #929 (Picture context menu before block hit-testing), #932 (`FrameAnalysisStore.request(FrameId)`), #927 (§14.6.2 rows run in the golden-suite WI that brings their oracle; WI-2.153 keeps the driver and `test_xplugin_index_consistency`) and #930 item 1 (`ovt_container_items` returns a `ContainerRoot` carrying only `items`); WI-1.126c count 16; see `CHANGELOG.md`. |

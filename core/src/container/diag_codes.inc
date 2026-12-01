@@ -207,6 +207,9 @@ X(CNT_6004, "CNT-6004", Error, "`pssh.DataSize` inconsistent with box size", "23
 X(CNT_6009, "CNT-6009", Warning, "`pssh` with unknown SystemID", "")
 X(CNT_6014, "CNT-6014", Info, "`senc` IV size inferred from the box size (no `tenc` known)", "23001-7 §7.2")
 
+// WI-1.216 (group K: `uuid` boxes, §8.3.9).
+X(CNT_6010, "CNT-6010", Info, "PIFF (pre-CENC) encryption boxes", "PIFF 1.3 §5.3")
+
 // WI-4.208 (DASH MPD parser, §8.10). SPEC-ASSUMPTION(#349): §8.5 has no DASH family; CNT-DASH-0001..0009 are the
 // proposed rows.
 X(CNT_DASH_0001, "CNT-DASH-0001", Info,

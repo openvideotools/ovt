@@ -1317,7 +1317,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | AND | FR-AND-008 | A/1 | must | WI-A.451 |
 | AND | FR-AND-009 | A/1 | must | WI-A.453 |
 | AND | FR-AND-010 | A/1 | must | WI-A.453 |
-| AND | FR-AND-011 | A/1 | must | WI-A.453 |
+| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b |
 | AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451 |
 | AND | FR-AND-013 | A/1 | must | WI-0.087, WI-1.577 |
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577 |
