@@ -2,6 +2,30 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc66 — 2026-12-01
+
+PATCH-level: spec-amendment pass 45 closes two ownership gaps the coordinator raised on 2026-12-01, ruled by the spec thread on the owner's behalf, folds in the accepted answer of `spec-question` issue #936 from WI-1.215, and records the coordinator-ruled WI-4.214 and WI-2.485 splits (with the #945 ruling). No requirement text changes; no schema, public header signature, plugin ABI or CLI grammar change.
+
+- 07 new WI-1.131 block after WI-1.130, WI-1.121 Produces, WI-1.126c Depends; 12 §12.3.8 `ovt_stream_open` comment; 16 §16.4 rows (new WI-1.131; WI-1.126c gains the dependency); 04 FR-CNT-007 and FR-GEN-005 rows — no WI owned the sample-to-unit mapping behind `ovt_stream_open` for container files (`resolve()` returns `OVT_E_UNSUPPORTED`, `ovt syntax <container>` exits `CLI-0009`). WI-1.131 (M, phase 1, M1.3) adds a `UnitSource` over Role A's `SampleTable`/`FragmentTimeline` for ISOBMFF and the Role B packet path for Matroska and the rest, chosen by `unit_source_policy`, with `Unit.sample_index`, `CNT-0001`, `track_index` selection, tests and a fuzz target; unblocks WI-1.126c and WI-2.490 — (#942)
+- 11 new WI-2.490 block after WI-2.489, WI-1.454 step 1, WI-2.480 notes; 16 §16.4 row; 04 FR-GUI-027 and FR-GEN-005 rows — no WI owned the app file-open chain after `Project::fileOpened(id)`. WI-2.490 (M, phase 2, M2.1) owns container open → track choice (FR-GEN-005) → index job through `JobsModel` → `indexReady` to the models → `ovt_Analysis` session and `AnalysisHost::attach()`, with reverse teardown on close, and drops `SPEC-ASSUMPTION(#243)` from `app/src/project.h`; WI-1.454 stays Done as written — (#941)
+- 08 WI-1.215 AT1 — notes that recipe 70 sets `-metadata track=3/12` (edited with the fixture regeneration in PR #943, so `syn_m4a_itunes` carries a `trkn` item derived `3/12`; data fact) and that until the regenerated file is in the manifest the `trkn` half of AT1 holds on a hand-built `ilst` and on the corpus file whenever it carries a `trkn` — WI-1.215 (#936)
+- 08 WI-4.214 Split line, AT3, notes; new WI-4.214b block; WI-1.210 Goal and steps; 16 §16.4 rows — part a (PR #947) delivers `dfLa`, `dac3/dec3`, `chnl`, `ccst`, `st3d/sv3d/proj`, `padb`/`stdp`/`stsh`, `grpl`, `ipro`, `xml /bxml` and the `trgr` descent; part b the 3GPP asset boxes, the QuickTime `text`/`tcmi`/`load`/`clip`/`matt`/`glbl` boxes and the Sony/Canon uuids; AT3's "box-coverage report (WI-1.224)" never existed, so the count is taken from `ovt probe --format json` over the Mini corpus and recorded as a manual record in `docs/acceptance/wi/WI-4.214.md`, same ≥ 99 % threshold, held by both parts; `padb`, `stdp` and `stsh` (phase-4 rows) belong to WI-4.214 part a, not WI-1.210, whose PR #879 drops its copies — WI-4.214, WI-1.210 (#945, coordinator ruling)
+- 11 WI-2.485 Split line, AT2, notes; new WI-2.485b block; 16 §16.4 rows; 04 FR-GUI-031 row — part a (PR #948) delivers the aggregator, the Frame/Selection/Range scopes, the table and the CSV export; part b the Qt Graphs 2D charts behind `OVT_STUDIO_GRAPHS`; both test on in-memory `FrameAnalysis` buffers until WI-2.490 exists; AT2's chart half is part b's (split, not a narrowing) — WI-2.485 (PR #948, coordinator ruling)
+
+## 1.0.0-rc65 — 2026-12-01
+
+PATCH-level: spec-amendment pass 44 folds in the Fable reviewer's rulings on `spec-question` issue #930 items 2 to 5 from WI-4.213 (item 1 went in with pass 43). No requirement text changes; no schema, public header signature, plugin ABI or CLI grammar change (the `ovt_container_item_bytes` doc comment in `core/include/ovt/container.h` is WI-4.213's to update, covered by the ruling).
+
+- 08 §8.4.5 MIAF brand row — the MIAF rows run when `ftyp` carries `miaf`, `MA1A`, `MA1B` or `avif`; an image item is a coded image (`hvc1`, `hev1`, `avc1`, `av01`, `vvc1`, `jpeg`, `j2k1`) or a derived image (`grid`, `iovl`, `iden`, `tmap`); findings sit on the `meta` box with the item id, at most 32 per code per file; `CNT-8014` exempts `dimg` tiles and auxiliary images (`auxl`/`auxC`) — WI-4.213 (#930 items 3 and 4)
+- 08 WI-4.213 Interface — `ItemInfo.width/height` come from `ispe`, else from the `grid`/`iovl` payload's `output_width/height`; `iden` and coded items without `ispe` stay 0; the matching `ovt_container.fbs` and chapter 06 comment ("0 otherwise") waits for the next schema PR with the owner's OK — WI-4.213 (#930 item 2)
+- 12 §12.3.7 `ovt_container_item_bytes` — statuses: `OVT_E_INVALID_ARG` (NULL arg, unknown item id), `OVT_E_UNSUPPORTED` (construction method 2, non-self-contained data reference, over 1 GiB), `OVT_E_CORRUPT` with last-error `CNT-8003` (extent outside the file or `idat`; the proposal's `OVT_E_UNSUPPORTED` for that case corrected), `OVT_E_IO` (read error inside a valid extent); a zero-length item is `OVT_OK` with an empty buffer — WI-4.213 (#930 item 5)
+
+## 1.0.0-rc64 — 2026-12-01
+
+PATCH-level: the answer of `spec-question` issue #936 from the WI-1.215 thread. No requirement text changes.
+
+- 14 §14.2 recipe 70 — the `ffmpeg` command for `syn_m4a_itunes` adds `-metadata track=3/12`, so the file carries a `trkn` item and WI-1.215 AT1 can read "3/12" from the corpus file (the manifest `sha256` and `size_bytes` change with it) — WI-1.215 (#936)
+
 ## 1.0.0-rc63 — 2026-12-01
 
 PATCH-level: spec-amendment pass 43 folds in the WI-A.453 split ruled by the coordinator on 2026-12-01 after the PR #931 review, the Reviewer C-accepted answers of `spec-question` issues #929 (WI-A.453) and #932 (WI-2.480), the spec-thread rulings on #927 (WI-2.153) and #930 item 1 (WI-4.213), and the Fable reviewer's editorial nit on PR #923. No requirement text changes; no schema, public header signature, plugin ABI or CLI grammar change.

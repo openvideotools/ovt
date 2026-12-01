@@ -94,3 +94,62 @@ def test_gz_bytes_matches_write_gz(tmp_path: Path) -> None:
     text = '{"frames": []}\n' * 50
     gen.common.write_gz(tmp_path / "a.gz", text)
     assert (tmp_path / "a.gz").read_bytes() == gen.gz_bytes(text)
+
+
+def test_oracles_argument() -> None:
+    assert gen.parse_args([]).oracles == list(gen.ALL_ORACLES)
+    assert gen.parse_args(["--oracles", "trace_headers"]).oracles == ["trace_headers"]
+    with pytest.raises(SystemExit):
+        gen.parse_args(["--oracles", "trace_headers,nope"])
+
+
+def test_header_oracles_write_goldens_and_halve_when_too_large(tmp_path: Path, monkeypatch: Any) -> None:
+    # Fake oracles: the trace golden grows with the number of temporal units, so a byte limit halves the cut.
+    seen: dict[str, list[int]] = {"trace_headers": [], "gstparse": []}
+
+    def fake(oracle: str) -> Any:
+        def run(cut: Path, work: Path) -> str:
+            tus = len(gen.ivf_frames(cut.read_bytes()))
+            seen[oracle].append(tus)
+            return '{"x": "' + "y" * (2000 * tus if oracle == "trace_headers" else 1) + '"}\n'
+
+        return run
+
+    monkeypatch.setitem(gen.RUNNERS, "trace_headers", fake("trace_headers"))
+    monkeypatch.setitem(gen.RUNNERS, "gstparse", fake("gstparse"))
+    corpora = tmp_path / "corpora"
+    (corpora / "aom_fast").mkdir(parents=True)
+    (corpora / "aom_fast" / "s.ivf").write_bytes(ivf([b"a", b"b", b"c", b"d", b"e"]))
+    (corpora / "aom_fast" / ".ok").write_text('{"primary": "s.ivf"}')
+    args = gen.parse_args(
+        ["--out", str(tmp_path / "out"), "--corpora-dir", str(corpora), "--oracles", "trace_headers,gstparse",
+         "--max-raw-bytes", "5000"]
+    )  # fmt: skip
+    record = gen.process({"id": "aom_fast"}, args, {}, tmp_path / "work")
+    assert record["failed"] == {} and record["skipped"] == {}
+    assert seen == {"trace_headers": [5, 2], "gstparse": [5]}
+    assert record["goldens"] == {
+        "trace_headers": {"file": "av1/aom_fast.trace_headers.json.gz", "temporal_units": 2},
+        "gstparse": {"file": "av1/aom_fast.gstparse.json.gz", "temporal_units": 5},
+    }
+    assert (tmp_path / "out" / "av1" / "aom_fast.gstparse.json.gz").is_file()
+
+
+def test_a_failing_oracle_does_not_stop_the_others(tmp_path: Path, monkeypatch: Any) -> None:
+    def boom(cut: Path, work: Path) -> str:
+        raise gen.StepError("gst_parse_oracle exited 3")
+
+    monkeypatch.setitem(gen.RUNNERS, "trace_headers", lambda cut, work: "[]\n")
+    monkeypatch.setitem(gen.RUNNERS, "gstparse", boom)
+    corpora = tmp_path / "corpora"
+    (corpora / "aom_fast").mkdir(parents=True)
+    (corpora / "aom_fast" / "s.ivf").write_bytes(ivf([b"a"]))
+    (corpora / "aom_fast" / ".ok").write_text('{"primary": "s.ivf"}')
+    args = gen.parse_args(
+        ["--out", str(tmp_path / "out"), "--corpora-dir", str(corpora), "--oracles", "trace_headers,gstparse"]
+    )
+    record = gen.process({"id": "aom_fast"}, args, {"aom_fast:x": "unused"}, tmp_path / "work")
+    assert list(record["goldens"]) == ["trace_headers"]
+    assert record["failed"] == {"gstparse": "gst_parse_oracle exited 3"}
+    skipped = gen.process({"id": "aom_fast"}, args, {"aom_fast:gstparse": "known"}, tmp_path / "work")
+    assert skipped["skipped"] == {"gstparse": "known"} and skipped["failed"] == {}
