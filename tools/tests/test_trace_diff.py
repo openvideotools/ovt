@@ -1,0 +1,428 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""Tests of tools/trace_diff.py (chapter 7 WI-1.126): the OVT, FFmpeg and JM trace normalisers, the diff and the
+alignment to a golden that the `syntax_trace_golden_*` CTest entries use."""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO = Path(__file__).resolve().parents[2]
+TOOLS = REPO / "tools"
+FIX = Path(__file__).resolve().parent / "fixtures"
+TRACE = FIX / "trace_diff"
+sys.path.insert(0, str(TOOLS))
+
+import trace_diff  # noqa: E402
+from trace_diff import Element  # noqa: E402
+
+
+def run(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [sys.executable, "-I", str(TOOLS / "trace_diff.py"), *args],
+        capture_output=True,
+        text=True,
+        input=stdin,
+        check=False,
+    )
+
+
+def golden_from_ffmpeg(tmp_path: Path) -> Path:
+    out = tmp_path / "golden.json"
+    proc = run(
+        "normalise",
+        "--format",
+        "ffmpeg",
+        "--codec",
+        "h264",
+        str(TRACE / "small.trace_headers.txt"),
+        "-o",
+        str(out),
+    )
+    assert proc.returncode == 0, proc.stderr
+    return out
+
+
+# --------------------------------------------------------------------------------- acceptance tests 1 and 2
+
+
+def test_identical_traces_exit_0(tmp_path: Path) -> None:
+    golden = golden_from_ffmpeg(tmp_path)
+    proc = run("diff", "--codec", "h264", str(golden), str(golden))
+    assert proc.returncode == 0
+    assert proc.stdout == ""
+
+
+def test_one_bit_position_mismatch_exits_1_and_names_element_and_both_positions(
+    tmp_path: Path,
+) -> None:
+    golden = golden_from_ffmpeg(tmp_path)
+    doc = json.loads(golden.read_text())
+    victim = next(e for e in doc if e["name"] == "frame_num" and e["unit"] == 2)
+    original = victim["bit_offset"]
+    victim["bit_offset"] = original + 1
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps(doc))
+    proc = run("diff", "--codec", "h264", str(golden), str(other))
+    assert proc.returncode == 1
+    assert f"frame_num: bit_offset {original} (A) vs {original + 1} (B)" in proc.stdout
+    assert "unit 2" in proc.stdout
+
+
+def test_report_is_limited_to_20_mismatches(tmp_path: Path) -> None:
+    golden = golden_from_ffmpeg(tmp_path)
+    doc = json.loads(golden.read_text())
+    for e in doc[:30]:
+        e["value"] += 1
+    other = tmp_path / "other.json"
+    other.write_text(json.dumps(doc))
+    proc = run("diff", str(golden), str(other), "--codec", "h264")
+    assert proc.returncode == 1
+    assert proc.stdout.splitlines()[0].startswith("30 mismatch(es)")
+    assert len(proc.stdout.splitlines()) == 21
+    assert len(run("diff", "--limit", "3", "--codec", "h264", str(golden), str(other)).stdout.splitlines()) == 4
+
+
+def test_unreadable_input_is_exit_3(tmp_path: Path) -> None:
+    assert (
+        run(
+            "diff",
+            "--codec",
+            "h264",
+            str(tmp_path / "missing.json"),
+            str(tmp_path / "missing.json"),
+        ).returncode
+        == 3
+    )
+
+
+# ------------------------------------------------------------------------------------------ OVT normaliser
+
+
+def test_ovt_trace_aligns_to_the_ffmpeg_golden_exactly(tmp_path: Path) -> None:
+    """The committed one-picture stream: OVT's trace under the golden's spelling is the golden, byte for byte."""
+    golden = golden_from_ffmpeg(tmp_path)
+    proc = run(
+        "normalise",
+        "--format",
+        "ovt",
+        "--codec",
+        "h264",
+        "--golden",
+        str(golden),
+        str(TRACE / "small.ovt_trace.txt"),
+    )
+    assert proc.returncode == 0, proc.stderr
+    assert proc.stdout == golden.read_text()
+    assert "mismatch" not in proc.stderr
+
+
+def test_ovt_trace_without_golden_keeps_ovt_names_and_drops_derived_lines() -> None:
+    text = (TRACE / "small.ovt_trace.txt").read_text()
+    elements = trace_diff.normalise_ovt(text, "h264")
+    names = {e.name for e in elements}
+    assert "profile_idc" in names
+    assert not any(n.startswith("->") or "IdrPicFlag" in n for n in names)
+    assert [e.unit for e in elements] == sorted(e.unit for e in elements)
+    assert max(e.unit for e in elements) == 2  # SPS, PPS, IDR slice
+
+
+def test_pictures_cuts_before_the_prefix_of_picture_n_plus_1() -> None:
+    text = (TRACE / "small.ovt_trace.txt").read_text()
+    assert max(e.unit for e in trace_diff.normalise_ovt(text + text, "h264")) == 5
+    assert max(e.unit for e in trace_diff.normalise_ovt(text + text, "h264", pictures=1)) == 2
+
+
+def units(codec: str, spec: list[tuple[int, dict[str, int]]]) -> list[trace_diff.OvtUnit]:
+    return [
+        trace_diff.OvtUnit(
+            t,
+            [(i * 8, n, "1", v) for i, (n, v) in enumerate({"nal_unit_type": t, **fields}.items())],
+        )
+        for t, fields in spec
+    ]
+
+
+def test_cut_pictures_keeps_the_access_unit_prefix_of_the_next_picture_out_h264() -> None:
+    seq = units(
+        "h264",
+        [(9, {}), (7, {}), (8, {}), (5, {"first_mb_in_slice": 0}), (1, {"first_mb_in_slice": 4}), (6, {}),
+         (1, {"first_mb_in_slice": 0}), (9, {}), (1, {"first_mb_in_slice": 0})],
+    )  # fmt: skip
+    assert len(trace_diff.cut_pictures("h264", seq, 1)) == 5  # the AUD..SEI of picture 2 and its slice are cut
+    assert len(trace_diff.cut_pictures("h264", seq, 2)) == 7  # AUD before picture 3 is cut
+    assert len(trace_diff.cut_pictures("h264", seq, 3)) == 9  # fewer pictures than asked: everything
+
+
+def test_cut_pictures_h265() -> None:
+    seq = units(
+        "h265",
+        [(32, {}), (33, {}), (34, {}), (19, {"first_slice_segment_in_pic_flag": 1}),
+         (19, {"first_slice_segment_in_pic_flag": 0}), (35, {}), (1, {"first_slice_segment_in_pic_flag": 1})],
+    )  # fmt: skip
+    assert len(trace_diff.cut_pictures("h265", seq, 1)) == 5
+
+
+def test_av1_offsets_move_to_the_first_payload_bit() -> None:
+    text = "\n".join(
+        [
+            "[ovt] Unit 0  type 1 (OBU_SEQUENCE_HEADER)  offset 0x00000002  length 12  temporal_id 0",
+            "[ovt] ---- OBU header ----  (AV1 5.3.2)",
+            "[ovt]      0  obu_forbidden_bit                                                0 = 0",
+            "[ovt]      1  obu_type                                                      0001 = 1 (OBU_SEQUENCE_HEADER)",
+            "[ovt]      5  obu_extension_flag                                               0 = 0",
+            "[ovt]      6  obu_has_size_field                                               1 = 1",
+            "[ovt]      7  obu_reserved_1bit                                                0 = 0",
+            "[ovt]      8  obu_size                                                  00001010 = 10",
+            "[ovt]     16  seq_profile                                                   000 = 0",
+        ]
+    )
+    by_name = {e.name: e.bit_offset for e in trace_diff.normalise_ovt(text, "av1")}
+    assert by_name == {
+        "obu_forbidden_bit": -16,
+        "obu_type": -15,
+        "obu_extension_flag": -11,
+        "obu_has_size_field": -10,
+        "obu_reserved_1bit": -9,
+        "obu_size": -8,
+        "seq_profile": 0,
+    }
+
+
+def test_ovt_names_in_the_ignore_list_and_unrecognised_lines_are_dropped() -> None:
+    text = "\n".join(
+        [
+            "[ovt] Unit 0  type 1 (x)  offset 0x0  length 1  temporal_id 0",
+            "[ovt]      0  forbidden_zero_bit                                               0 = 0",
+            "[ovt]      1  rbsp_stop_one_bit                                                1 = 1",
+            "[ovt]      2  slice_data                                                      -- = --",
+            "[ovt] !! WARN SYN-H264-0007 something",
+            "[ovt]      2  -> Derived = 3",
+        ]
+    )
+    assert [e.name for e in trace_diff.normalise_ovt(text, "h264")] == ["forbidden_zero_bit"]
+
+
+def test_element_before_the_first_unit_is_an_error() -> None:
+    proc = run(
+        "normalise",
+        "--format",
+        "ovt",
+        "--codec",
+        "h264",
+        "-",
+        stdin="[ovt]      0  forbidden_zero_bit  0 = 0\n",
+    )
+    assert proc.returncode == 3
+    assert "before the first Unit" in proc.stderr
+
+
+# --------------------------------------------------------------------------------------- golden alignment
+
+
+def e(unit: int, name: str, offset: int, length: int, value: object) -> Element:
+    return Element(unit, name, offset, length, value)
+
+
+def test_split_cbs_read_matches_one_ovt_element() -> None:
+    golden = [
+        e(0, "general_reserved_zero_35bits", 124, 24, 0),
+        e(0, "general_reserved_zero_35bits", 148, 11, 5),
+    ]
+    ovt = [e(0, "general_reserved_zero_35bits", 124, 35, 5)]
+    assert trace_diff.project_onto_golden(ovt, golden, "h265") == golden
+
+
+def test_a_wider_ovt_read_that_the_golden_does_not_tile_is_a_mismatch() -> None:
+    """Only a read the golden's elements tile exactly is a split; a 35-bit read over one 24-bit element is not."""
+    golden = [e(0, "general_reserved_zero_35bits", 124, 24, 0)]
+    ovt = [e(0, "general_reserved_zero_35bits", 124, 35, 5)]
+    assert trace_diff.project_onto_golden(ovt, golden, "h265") == [e(0, "general_reserved_zero_35bits", 124, 35, 5)]
+
+
+def test_missing_and_extra_elements_make_the_projection_differ() -> None:
+    golden = [e(0, "a_flag", 0, 1, 1), e(0, "b_flag", 1, 1, 0)]
+    ovt = [e(0, "a_flag", 0, 1, 1), e(0, "c_flag", 5, 1, 1)]
+    out = trace_diff.project_onto_golden(ovt, golden, "h264")
+    assert out == [
+        golden[0],
+        e(0, "b_flag", 1, 1, trace_diff.MISSING),
+        e(0, "c_flag", 5, 1, 1),
+    ]
+
+
+def test_subscripts_and_cbs_renames_match_by_base_name() -> None:
+    golden = [
+        e(0, "gaps_in_frame_num_allowed_flag", 9, 1, 0),
+        e(0, "offset_for_ref_frame[1]", 10, 3, 4),
+    ]
+    ovt = [
+        e(0, "gaps_in_frame_num_value_allowed_flag", 9, 1, 0),
+        e(0, "offset_for_ref_frame[0]", 10, 3, 4),
+    ]
+    assert trace_diff.project_onto_golden(ovt, golden, "h264") == golden
+
+
+def test_byte_array_is_one_collapsed_element_compared_on_offset_and_length() -> None:
+    golden = [
+        e(0, "uuid_iso_iec_11578[0]", 64, 8, 9),
+        e(0, "uuid_iso_iec_11578[1]", 72, 8, 7),
+        e(0, "x_flag", 80, 1, 1),
+    ]
+    same = [e(0, "uuid_iso_iec_11578[0]", 64, 16, trace_diff.BYTES_VALUE), e(0, "x_flag", 80, 1, 1)]
+    assert trace_diff.project_onto_golden(same, golden, "h264") == golden
+    short = [e(0, "uuid_iso_iec_11578[0]", 64, 8, trace_diff.BYTES_VALUE), e(0, "x_flag", 80, 1, 1)]
+    out = trace_diff.project_onto_golden(short, golden, "h264")
+    assert out[0].value == trace_diff.MISSING
+    assert trace_diff.project_onto_golden([golden[2]], golden, "h264")[0].value == trace_diff.MISSING
+
+
+def test_ovt_byte_array_length_is_the_distance_to_the_next_line() -> None:
+    text = "\n".join(
+        [
+            "[ovt] Unit 0  type 6 (sei_rbsp)  offset 0x0  length 1  temporal_id 0",
+            "[ovt]     40  uuid_iso_iec_11578[0]                                           -- = dc45 (x264)",
+            "[ovt]    168  -> DC45",
+            "[ovt]    168  user_data_payload_byte[0]                                       -- = --",
+            "[ovt]    200  rbsp_stop_one_bit                                                1 = 1",
+            "[ovt]    201  slice_data                                                      -- = --",
+        ]
+    )
+    got = [(x.name, x.bit_offset, x.bit_length) for x in trace_diff.normalise_ovt(text, "h264")]
+    assert got == [("uuid_iso_iec_11578[0]", 40, 128), ("user_data_payload_byte[0]", 168, 32)]
+
+
+def test_a_wrong_position_is_reported_with_both_positions(tmp_path: Path) -> None:
+    golden = golden_from_ffmpeg(tmp_path)
+    text = (TRACE / "small.ovt_trace.txt").read_text().replace("      8  profile_idc ", "      9  profile_idc ", 1)
+    proc = run(
+        "normalise",
+        "--format",
+        "ovt",
+        "--codec",
+        "h264",
+        "--golden",
+        str(golden),
+        "-",
+        stdin=text,
+    )
+    assert proc.returncode == 1  # a mismatch is reported on stderr and fails the test
+    assert "profile_idc" in proc.stderr
+
+
+# ------------------------------------------------------------------------------------------ other formats
+
+
+def test_jm_trace_adds_8_and_maps_names() -> None:
+    text = (FIX / "oracles" / "jm_trace_skip.txt").read_text()
+    elements = trace_diff.normalise_jm(text, "h264")
+    first = elements[0]
+    assert (
+        first.unit,
+        first.name,
+        first.bit_offset,
+        first.bit_length,
+        first.value,
+    ) == (0, "profile_idc", 8, 8, 66)
+    assert any(x.name == "constraint_set0_flag" and x.bit_offset == 16 for x in elements)  # JM's constrained_set0_flag
+    assert any(x.name == "first_mb_in_slice" and x.unit == 2 and x.bit_offset == 8 for x in elements)
+    assert not any(x.name in ("mb_type", "mb_skip_flag") for x in elements)
+
+
+def test_ffmpeg_normaliser_is_the_wi_0_555_one() -> None:
+    elements = trace_diff.normalise_ffmpeg((FIX / "oracles" / "trace_headers_h264.txt").read_text(), "h264")
+    assert elements[0].name == "forbidden_zero_bit"
+    assert {e.unit for e in elements} >= {0, 1}
+
+
+# ------------------------------------------------------------------------------------------- name tables
+
+
+def spec_words() -> set[str]:
+    """Every identifier of chapter 7 and Appendix C, with the spec's shorthands expanded: `constraint_set0..5_flag`
+    and `num_ref_idx_l0/l1_default_active_minus1`."""
+    text = "".join(
+        (REPO / "docs" / "spec" / f).read_text(encoding="utf-8")
+        for f in ("07-bitstream-and-decoders.md", "90-appendices.md")
+    )
+    words = set(re.findall(r"[A-Za-z_][A-Za-z0-9_]*", text))
+    for stem, first, last, tail in re.findall(r"\b([a-z_]+?)(\d)\.\.(\d)(_[a-z_]+)", text):
+        words |= {f"{stem}{n}{tail}" for n in range(int(first), int(last) + 1)}
+    for head, tail in re.findall(r"\b([a-z_]+)_l0/l1((?:_[a-z_0-9]+)?)", text):
+        words |= {f"{head}_l0{tail}", f"{head}_l1{tail}"}
+    words |= {w[:-2] + "l1" for w in words if w.endswith("_l0")}  # the spec writes the l1 twin of a list-0 element once
+    return words
+
+
+def test_every_mapped_name_exists_in_the_spec() -> None:
+    """Acceptance of WI-1.126 step 2: a name the tables map to must be a spec name (chapter 7 or Appendix C), so a
+    typo cannot hide a parser difference."""
+    words = spec_words()
+    ovt = json.loads((TOOLS / "trace_names.json").read_text(encoding="utf-8"))
+    jm = json.loads((TOOLS / "trace_names_jm.json").read_text(encoding="utf-8"))
+    mapped = {n for per_codec in ovt["ovt"].values() for n in per_codec.values()}
+    mapped |= {n for per_codec in ovt["cbs"].values() for n in per_codec.values()}
+    mapped |= set(jm["names"].values())
+    mapped |= {n for names in ovt["opaque_sei"].values() for n in names}
+    assert mapped
+    assert sorted(n for n in mapped if n not in words) == []
+
+
+@pytest.mark.parametrize("codec", ["h264", "h265", "av1"])
+def test_byte_arrays_are_names_cbs_prints(codec: str) -> None:
+    """The byte arrays are matched on the golden's (CBS) spelling, so each must be a name CBS can print."""
+    cbs = json.loads((REPO / "tests" / "oracles" / "normalize" / "cbs_name_map.json").read_text(encoding="utf-8"))
+    ovt = json.loads((TOOLS / "trace_names.json").read_text(encoding="utf-8"))
+    known = set(cbs["known"][codec]) | set(cbs["rename"].get(codec, {}))
+    assert sorted(n for n in ovt["byte_arrays"][codec] if n not in known) == []
+
+
+def test_name_tables_have_the_documented_shape() -> None:
+    ovt = json.loads((TOOLS / "trace_names.json").read_text(encoding="utf-8"))
+    assert set(ovt["ovt"]) == set(ovt["byte_arrays"]) == set(ovt["cbs"]) == {"h264", "h265", "av1"}
+    jm = json.loads((TOOLS / "trace_names_jm.json").read_text(encoding="utf-8"))
+    assert all(re.match(r"^(SPS|PPS|SH): ", label) for label in jm["names"])
+
+
+@pytest.mark.parametrize("codec", ["h264", "h265"])
+def test_byte_array_names_are_not_cbs_renames(codec: str) -> None:
+    """A byte-array name that cbs_name_map.json renames would be skipped under the wrong spelling."""
+    cbs = json.loads((REPO / "tests" / "oracles" / "normalize" / "cbs_name_map.json").read_text(encoding="utf-8"))
+    ovt = json.loads((TOOLS / "trace_names.json").read_text(encoding="utf-8"))
+    assert not set(ovt["byte_arrays"][codec]) & set(cbs["rename"].get(codec, {}))
+
+
+def test_byte_arrays_split_where_the_first_subscript_changes_and_cbs_extra_renames_apply() -> None:
+    golden = [e(0, f"picture_md5[{c}][{i}]", 40 + 128 * c + 8 * i, 8, i) for c in range(2) for i in range(16)]
+    golden.append(e(0, "scaling_list_delta_coeff[0][0][0]", 400, 7, -7))
+    ovt = [
+        e(0, "picture_md5[0]", 40, 128, trace_diff.BYTES_VALUE),
+        e(0, "picture_md5[1]", 168, 128, trace_diff.BYTES_VALUE),
+        e(0, "scaling_list_delta_coef[0][0][0]", 400, 7, -7),
+    ]
+    assert trace_diff.project_onto_golden(ovt, golden, "h265") == golden
+
+
+def test_ovt_picture_md5_is_spelled_like_the_goldens() -> None:
+    lines = ["[ovt] Unit 0  type 39 (prefix_sei)  offset 0x00000004  length 60  temporal_id 0"]
+    lines += [f"[ovt]  {40 + 128 * c:4}  picture_md5[0][{c}]    -- = " + "00" * 16 for c in range(3)]
+    lines.append("[ovt]    424  rbsp_stop_one_bit    1 = 1")
+    names = [e.name for e in trace_diff.normalise_ovt("\n".join(lines), "h265")]
+    assert names[:3] == ["picture_md5[0][0]", "picture_md5[1][0]", "picture_md5[2][0]"]
+
+
+def test_an_opaque_sei_manifest_matches_the_goldens_payload_bytes() -> None:
+    """CBS does not know SEI type 200 and prints payload_byte[i]; ovt prints the spec name sei_manifest as one array."""
+    lines = ["[ovt] Unit 0  type 39 (PREFIX_SEI_NUT)  offset 0x00000004  length 22  temporal_id 0"]
+    lines += ["[ovt]     32  sei_manifest[0]    -- = " + "a6" * 17, "[ovt]    168  rbsp_stop_one_bit    1 = 1"]
+    golden = [e(0, f"payload_byte[{i}]", 32 + 8 * i, 8, 166) for i in range(17)]
+    ovt = trace_diff.normalise_ovt("\n".join(lines), "h265")
+    out = trace_diff.project_onto_golden(ovt, golden, "h265")
+    assert [x for x in out if x.unit == 0 and x.bit_offset == 32][0].value == 166
+    assert not [x for x in out if x.value == trace_diff.MISSING]

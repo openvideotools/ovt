@@ -30,7 +30,8 @@ target_link_libraries(ovt_tests_analysis_api PRIVATE ovt_core_objects ovt::flags
 target_compile_definitions(
   ovt_tests_analysis_api
   PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
-          "OVT_INDEX_BUILDER_SEEDS=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+          "OVT_INDEX_BUILDER_SEEDS=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\""
+          "OVT_TEST_BINARY_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
 add_dependencies(ovt_tests_analysis_api ${_ovt_mock_plugins})
 ovt_set_license(ovt_tests_analysis_api "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_analysis_api)
@@ -93,8 +94,14 @@ function(ovt_add_plugin_conformance name)
     add_test(NAME conformance_${name}_corrupt COMMAND ovt_tests_plugin_conformance "[corrupt]")
     set_tests_properties(
       conformance_${name}_corrupt
-      PROPERTIES LABELS "fast;analysis;${arg_LABELS}" FIXTURES_REQUIRED conformance_${name}_variants ENVIRONMENT
-                 "${_env};OVT_CONFORMANCE_CORRUPT_DIRS=${_dir}|0|${_format}|${_codec}")
+      PROPERTIES
+        LABELS
+        "fast;analysis;${arg_LABELS}"
+        FIXTURES_REQUIRED
+        conformance_${name}_variants
+        ENVIRONMENT
+        "${_env};OVT_CONFORMANCE_CORRUPT_DIRS=${_dir}|0|${_format}|${_codec};OVT_CONFORMANCE_CORRUPT_COUNT=${arg_CORRUPT_COUNT}"
+    )
   endif()
 endfunction()
 
@@ -109,5 +116,19 @@ ovt_add_plugin_conformance(
   "${_ovt_seeds}/seed_s_h264_baseline.bin|1|annexb|h264"
   "${_ovt_seeds}/seed_2_h264_bframes.bin|1|annexb|h264"
   "${_ovt_seeds}/seed_s_h264_high_bpyramid.bin|1|annexb|h264"
+  "${_ovt_seeds}/seed_s_h264_cavlc_open_gop.bin|1|annexb|h264"
+  "${_ovt_seeds}/seed_s_h264_mbaff.bin|1|annexb|h264"
   CORRUPT_COUNT
   1000)
+
+# WI-2.152: the FrameCache adapter (chapter 7 §7.5.5) over a temporary disk cache, and the Session served from it.
+add_executable(ovt_tests_analysis_cache test_analysis_cache.cpp)
+target_include_directories(ovt_tests_analysis_cache PRIVATE "${PROJECT_SOURCE_DIR}/core/src"
+                                                            "${PROJECT_SOURCE_DIR}/core/tests")
+target_link_libraries(ovt_tests_analysis_cache PRIVATE ovt_core_objects ovt::flags ${flatbuffers_TARGET}
+                                                       ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_analysis_cache PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+                                                            "OVT_TEST_BINARY_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
+add_dependencies(ovt_tests_analysis_cache ${_ovt_mock_plugins})
+ovt_set_license(ovt_tests_analysis_cache "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_analysis_cache)

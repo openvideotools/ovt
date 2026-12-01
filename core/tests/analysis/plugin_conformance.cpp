@@ -10,7 +10,8 @@
 //      Block carries an ext_type of the codec's allowed set;
 //   4. corrupted variants of the streams (tools/corrupt_stream.py) never crash and fail only with OVT_E_CORRUPT or
 //      OVT_E_UNSUPPORTED, each analysed output is still valid, and no stream takes more than the per-stream limit.
-// The oracle comparisons of §14.6.2 (HM, libaom inspect, JM, FFmpeg) belong to the plugin WIs that bring the oracles.
+// SPEC-ASSUMPTION(#927): the oracle rows of §14.6.2 (HM, libaom inspect, JM, FFmpeg, YUView) need plugins and oracles
+// that do not exist at this WI's dependencies; the plugin WI that brings each oracle adds its row on this driver.
 //
 // Parameters (environment, because the plugin registry scans $OVT_PLUGIN_PATH once per process):
 //   OVT_CONFORMANCE_PLUGIN_DIR   directory of plugin libraries, becomes $OVT_PLUGIN_PATH (required)
@@ -19,6 +20,7 @@
 //                                format/codec as ovt_container_open_format(), empty = sniff)
 //   OVT_CONFORMANCE_CORRUPT_DIRS ';'-separated entries "dir|skip_bytes|format|codec" of corrupted variants
 //   OVT_CONFORMANCE_STRICT_FRAMEINFO 1 = also compare type, poc, shown, show_existing_of, declared_refs with the index
+//   OVT_CONFORMANCE_CORRUPT_COUNT the number of variants every corrupted directory must hold (default: at least 1)
 //   OVT_CONFORMANCE_FRAME        the frame of the determinism check (default 10, clamped to the last frame)
 //   OVT_CONFORMANCE_TIMEOUT_S    per-stream limit in seconds (default 60)
 
@@ -461,6 +463,9 @@ TEST_CASE("conformance: damaged streams never crash and fail only as OVT_E_CORRU
   for (const auto& spec : specs_of("OVT_CONFORMANCE_CORRUPT_DIRS")) {
     const auto files = sorted_files(spec.path);
     REQUIRE_FALSE(files.empty());
+    if (const std::string want = env("OVT_CONFORMANCE_CORRUPT_COUNT"); !want.empty()) {
+      REQUIRE(files.size() == std::stoul(want));  // a short fixture run would pass the 1 000 variants vacuously
+    }
     for (const auto& file : files) {
       CAPTURE(file.string());
       ++variants;

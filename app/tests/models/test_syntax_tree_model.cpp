@@ -36,6 +36,7 @@
 #include "ovt/io.h"
 #include "ovt_model_generated.h"
 #include "qt_test_app.h"
+#include "spec_ref.h"
 #include "synthetic_index.h"
 #include "test_support/corpus.h"
 
@@ -228,6 +229,20 @@ void check_sps_rows(const std::vector<std::uint8_t>& bytes) {
   REQUIRE_FALSE(sentence.isEmpty());
   const QModelIndex idx = model.indexOfRow(static_cast<int>(it - rows.begin()));
   CHECK(model.toolTip(idx) == head.join(QStringLiteral(" · ")) + QLatin1Char('\n') + sentence);
+
+  // WI-1.467 AT2 on the same parsed SPS: the Spec cell of log2_max_frame_num_minus4 carries the reference the popup
+  // shows, and it splits into the standard and the clause the Open link needs.
+  const auto log2 = std::find_if(rows.begin(), rows.end(), [](const SyntaxTree::Row& r) {
+    return r.node->name()->string_view() == "log2_max_frame_num_minus4";
+  });
+  REQUIRE(log2 != rows.end());
+  const QModelIndex log2_idx = model.indexOfRow(static_cast<int>(log2 - rows.begin()));
+  const QString spec = model.data(log2_idx, SyntaxTreeModel::SpecRefRole).toString();
+  CHECK(spec == QStringLiteral("H.264 7.3.2.1.1"));
+  const ovt::app::SpecRef ref = ovt::app::SpecRef::parse(spec);
+  CHECK(ref.standard == QStringLiteral("H.264"));
+  CHECK(ref.clause == QStringLiteral("7.3.2.1.1"));
+  CHECK_FALSE(ref.url().isEmpty());
 }
 
 }  // namespace

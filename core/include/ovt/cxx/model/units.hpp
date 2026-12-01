@@ -76,6 +76,10 @@ struct BlobIdParts {
 /// for a value outside the enum.
 [[nodiscard]] std::string_view stage_token(fb::PlaneStage stage) noexcept;
 
+/// The PlaneStage bit of @p stage (`1 << stage`, the bits of a stage mask); 0 for a value outside the enum, so a
+/// stage read from an untrusted record (a cache file) never shifts by 32 or more.
+[[nodiscard]] std::uint32_t stage_bit(fb::PlaneStage stage) noexcept;
+
 /// `<64 lower-hex>/<decode_index>/<stage token>/<y|u|v|a>` (§6.6.2). Throws std::invalid_argument when
 /// @p decode_index is negative, @p plane is not 0..3 or @p stage is outside the enum.
 [[nodiscard]] std::string blob_id(std::span<const std::uint8_t, 32> hash, int decode_index, fb::PlaneStage stage,

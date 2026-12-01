@@ -13,7 +13,7 @@ namespace ovt::container::isobmff {
 
 // CNT-1010 (Error) on a decoded `stsd` node whose `entry_count` differs from the number of sample-entry children
 // the walk found. A decoder cannot count its own children, so the walker (or the §8.5 validation driver) calls this
-// once `node.children` is filled (SPEC-ASSUMPTION(#592)). A node without an `entry_count` field (undecoded) is left
+// once `node.children` is filled (spec §8.3.2, `stsd` row). A node without an `entry_count` field (undecoded) is left
 // alone.
 void check_stsd_entry_count(fb::BoxNodeT& stsd);
 

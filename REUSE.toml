@@ -113,9 +113,10 @@ SPDX-FileCopyrightText = "2026 The Open Video Tools contributors"
 SPDX-License-Identifier = "CC0-1.0"
 
 # Oracle output snippets for the normaliser tests (WI-0.555): captured or reconstructed oracle text kept
-# byte-exact, so no header line inside them.
+# byte-exact, so no header line inside them (trace_diff/: WI-1.126, FFmpeg and OVT traces of one 32x32 one-picture
+# libx264 stream with its SEI removed).
 [[annotations]]
-path = ["tools/tests/fixtures/oracles/**"]
+path = ["tools/tests/fixtures/oracles/**", "tools/tests/fixtures/trace_diff/**"]
 SPDX-FileCopyrightText = "2026 The Open Video Tools contributors"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 
