@@ -10,9 +10,9 @@
 //      Block carries an ext_type of the codec's allowed set;
 //   4. corrupted variants of the streams (tools/corrupt_stream.py) never crash and fail only with OVT_E_CORRUPT or
 //      OVT_E_UNSUPPORTED, each analysed output is still valid, and no stream takes more than the per-stream limit.
-// SPEC-ASSUMPTION(#927): the oracle rows of §14.6.2 (HM, libaom inspect, JM, FFmpeg, YUView) need plugins and oracles
-// that do not exist at this WI's dependencies; the golden-suite WIs 2.581, 2.582/4.596, 2.583/4.595 and 2.584 add
-// their rows on this driver.
+// Ownership of the other §14.6.2 rows (HM, libaom inspect, JM, FFmpeg decode, YUView): chapter 14 §14.6.2 "Ownership
+// (#927)". Each is registered on this driver by the WI that brings its oracle; this file holds the index-consistency
+// row.
 //
 // Parameters (environment, because the plugin registry scans $OVT_PLUGIN_PATH once per process):
 //   OVT_CONFORMANCE_PLUGIN_DIR   directory of plugin libraries, becomes $OVT_PLUGIN_PATH (required)
