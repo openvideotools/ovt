@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "api/analysis_internal.hpp"
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/analysis.h"
@@ -494,10 +495,23 @@ TEST_CASE(
     CHECK(c.order[static_cast<size_t>(d)] == d);
   }
   CHECK(c.blob_ids.size() == static_cast<size_t>(kGopFrames) * 6);
-  // 60 frames × 2 stages of 4K 4:2:0 8-bit planes are ~1.5 GB; the 4-frame LRU keeps ~100 MB (§0.7 rule 3, D5).
+  // 60 frames × 2 stages of 4K 4:2:0 8-bit planes are ~1.5 GB; the 4-frame LRU keeps the last four frames (24
+  // blobs, ~100 MB) resident and evicted the other 56 (§0.7 rule 3, D5). The store's own statistics are the
+  // deterministic check of that budget.
+  const auto stats = ovt::api::analysis_store_stats(*o.analysis);
+  CHECK(stats.plane_frames == 4);
+  CHECK(stats.plane_blobs == 24);
+  CHECK(stats.evictions == kGopFrames - 4);
+  CHECK(stats.plane_bytes > 80ULL * 1024 * 1024);
+  CHECK(stats.plane_bytes < 120ULL * 1024 * 1024);
+  // The spec's AT1 line: total RSS stays under 1 GB. The peak RSS the range adds is far above the ~100 MB resident
+  // because the allocator keeps freed 8-25 MB plane buffers for reuse, and it is noisy: measured 296 MiB (Linux x64
+  // debug), 295-305 MiB (Linux x64 release), 379 and 638 MiB (macOS arm64 debug, two runs), 734 MiB (macOS arm64
+  // release, under CI load). The delta bound is therefore 900 MiB for every build: still below the ~1.5 GB an
+  // unbounded store would add, while the store statistics above carry the precise check.
   const uint64_t after = peak_rss_bytes();
   CHECK(after < 1024ULL * 1024 * 1024);
-  CHECK(after - before < 600ULL * 1024 * 1024);
+  CHECK(after - before < 900ULL * 1024 * 1024);
   // The last frame's planes are resident at the 4K size.
   ovt_PlaneView view{};
   REQUIRE(ovt_analysis_plane(o.analysis, c.blob_ids.back().c_str(), &view) == OVT_OK);
