@@ -47,18 +47,18 @@ Both lists of chapter start times must agree with the `chapters/chapter[i]/start
   Ending 1.600 s. Full log: `mini-938-wi1215-at-20261201T092242Z.txt` (project files).
   (That file had no `trkn`; it is the file before recipe 70 gained `track=3/12`, #936.)
 
-## Mini record (regenerated `syn_m4a_itunes` with `trkn`, #936): generation PASS, ctest PENDING
+## Mini record (regenerated `syn_m4a_itunes` with `trkn`, #936): PASS
 
-- Date 2026-12-01 11:06 UTC, head 4a67f0be, Mac Mini, Apple M4 (arm64), macOS 15.8.2; `generate.py`, `MP4Box` (GPAC 2.4)
-  and `ffprobe` (n7.1.1) ran in the pinned oracle image. Source: `mini-936-syn-m4a-itunes-20261201T110626Z.txt`
-  (project files).
+- Generation, 2026-12-01 11:06 UTC, head 4a67f0be, Mac Mini, Apple M4 (arm64), macOS 15.8.2; `generate.py`, `MP4Box`
+  (GPAC 2.4) and `ffprobe` (n7.1.1) ran in the pinned oracle image. Source:
+  `mini-936-syn-m4a-itunes-20261201T110626Z.txt` (project files).
 - `syn_m4a_itunes.m4a` sha256
   `b779db9e39ba48fa1a2dc5d31cd2846a6dd8aba133c0d74d4586344ec22ea052`,
   45354 bytes (32 more than the file above).
   `MP4Box -info` shows "tracknum: 3 / 12" and `ffprobe -show_format` shows "TAG:track=3/12".
-- Still owed: `OVT_REQUIRE_CORPORA=1` ctest pass of the now-unconditional `trkn` assertion, recorded below when run:
-
-```sh
-python3 -I tests/corpora/synthetic/generate.py --only syn_m4a_itunes --out ~/wi1215/corp --check
-OVT_REQUIRE_CORPORA=1 OVT_CORPORA_DIR=~/wi1215/corp ctest --preset macos-arm64-debug -R "syn_m4a_itunes" --output-on-failure
-```
+- Test run, 2026-12-01 13:03 UTC, head ce2031cd (the later commit f087e16e only wraps a line in this file), same Mini,
+  preset `macos-arm64-debug`, `OVT_REQUIRE_CORPORA=1`: `generate.py --check` rc 0 with the sha256 above equal to the
+  manifest; ctest 1 of 1 passed. Source: `mini-943-syn-m4a-itunes-20261201T130354Z.txt` (project files).
+- The one test case `syn_m4a_itunes: ©nam is Title with well_known_type 1 (AT1)` also holds the unconditional
+  `REQUIRE(trkn != nullptr)` and `trkn` value "3/12" assertions (the end of the same `TEST_CASE`), so the pass covers
+  them. The test name only mentions ©nam.
