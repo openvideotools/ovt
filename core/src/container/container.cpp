@@ -384,7 +384,6 @@ ovt_status begin_items(ovt_Container* container, ovt_Buffer* out) {
 }  // namespace
 
 OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out) {
-  // SPEC-ASSUMPTION(#930): "ItemInfoList" is a ContainerRoot buffer that carries only `items`.
   if (const ovt_status st = begin_items(container, out); st != OVT_OK) {
     return st;
   }
@@ -398,7 +397,6 @@ OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out
 }
 
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out) {
-  // SPEC-ASSUMPTION(#930): the statuses for an unknown item and an item without extents.
   if (const ovt_status st = begin_items(container, out); st != OVT_OK) {
     return st;
   }
@@ -432,7 +430,7 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
     for (const auto& e : extents) {
       const size_t length = e.second;  // size_t is 64 bits on every supported target
       if (cache.read(e.first, length, all.subspan(at).data()) != length) {
-        return OVT_E_CORRUPT;  // the file is shorter than the item says
+        return OVT_E_IO;  // a read error inside a valid extent
       }
       at += length;
     }

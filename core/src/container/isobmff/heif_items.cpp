@@ -461,8 +461,7 @@ void add_references(const std::vector<const Ref*>& group, fb::ItemInfoT& item) {
   }
 }
 
-// A derived image without `ispe` takes the size its payload declares (SPEC-ASSUMPTION(#930): the schema says "0
-// otherwise", but a `grid`/`iovl` item names its output size in its own payload).
+// A `grid`/`iovl` item without `ispe` takes the output size its own payload declares (08 §8.3.6, #930).
 void size_from_payload(const io::RandomAccessFile& file, fb::ItemInfoT& item) {
   if (item.width != 0 || item.height != 0 || (item.type != "grid" && item.type != "iovl")) {
     return;

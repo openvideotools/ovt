@@ -659,9 +659,9 @@ bool transforms_in_order(const fb::ItemInfoT& item) {
   return true;
 }
 
-// WI-4.213: the MIAF item rows CNT-8011..8014, on the `meta` box. SPEC-ASSUMPTION(#930): the brand set, the image item
-// types and the `colr` exemptions: `dimg` tiles and auxiliary images are not asked for `colr` (a reader displays the
-// derived image).
+// WI-4.213: the MIAF item rows CNT-8011..8014, on the `meta` box (scope and exemptions: 08 §8.4.5, #930): the brand
+// set, the image item types and the `colr` exemptions: `dimg` tiles and auxiliary images are not asked for `colr` (a
+// reader displays the derived image).
 std::set<uint32_t> colr_exempt(const ItemList& items) {
   std::set<uint32_t> out;
   for (const auto& i : items) {

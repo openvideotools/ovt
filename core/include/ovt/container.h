@@ -87,8 +87,8 @@ OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out
 /** Phase 4 (WI-4.213): the bytes of one HEIF/AVIF item (its extents, concatenated); *@p out is caller-owned.
  *  OVT_OK; OVT_E_INVALID_ARG for a NULL argument or an @p item_id the file does not list; OVT_E_UNSUPPORTED for a
  *  format without items, an item with no extents (construction method 2, an external data reference) or an item
- *  over 1 GiB; OVT_E_CORRUPT when an extent lies outside the file or the `idat` (CNT-8003). I/O and allocation
- *  failures give OVT_E_IO and OVT_E_NOMEM. */
+ *  over 1 GiB; OVT_E_CORRUPT when an extent lies outside the file or the `idat` (CNT-8003). A zero-length item is
+ *  OVT_OK with an empty buffer; a read error gives OVT_E_IO, an allocation failure OVT_E_NOMEM. */
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out);
 /** Validation findings as a DiagnosticList; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out);
