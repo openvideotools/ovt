@@ -67,6 +67,20 @@ runs:
           echo "CXX=g++-13"
         } >> "$GITHUB_ENV"
 
+    - name: Vulkan (lavapipe) check (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        # WI-0.073: mesa-vulkan-drivers (tools/apt-packages.txt) gives the render tests a CPU Vulkan device. Pin the
+        # ICD so a stray host driver is never used (chapter 13 §13.7), check that it enumerates, and make
+        # ovt_tests_placebo_probe fail instead of skip when it does not.
+        icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
+        echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+        VK_ICD_FILENAMES="$icd" vulkaninfo --summary | tee "${RUNNER_TEMP}/vulkaninfo.txt"
+        grep -q llvmpipe "${RUNNER_TEMP}/vulkaninfo.txt" || { echo "::error::vulkaninfo lists no llvmpipe device"; exit 1; }
+        echo "OVT_REQUIRE_VULKAN=1" >> "$GITHUB_ENV"
+        sh tools/linux/check_runtime_deps.sh --probe || true
+
     - name: Save the GCC 13 packages cache (main only)
       if: >-
         runner.os == 'Linux' && github.ref == 'refs/heads/main' &&
