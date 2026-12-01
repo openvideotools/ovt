@@ -368,7 +368,8 @@ Rectangle {
             }
             onPositionChanged: function (mouse) {
                 controller.hoverAt(toDevice(mouse.x), toDevice(mouse.y))
-                if (mode === 3 && (Math.abs(mouse.x - pressAt.x) + Math.abs(mouse.y - pressAt.y)) >= 3) {
+                if (mode === 3 && !touchGestures.multiTouch
+                        && (Math.abs(mouse.x - pressAt.x) + Math.abs(mouse.y - pressAt.y)) >= 3) {
                     mode = 1
                     controller.beginPan(toDevice(pressAt.x), toDevice(pressAt.y))
                 }
@@ -453,6 +454,8 @@ Rectangle {
         // Ctrl+click (pin the probe; on a block it will be the right-click, see the menu), two-finger tap = right-click.
         // One-finger drag, tap and double-tap reach `input` as the synthesized mouse events and need nothing here.
         TouchHandlers {
+            id: touchGestures
+
             objectName: "pictureTouch"
             anchors.fill: parent
             gesturesEnabled: controller.hasPicture

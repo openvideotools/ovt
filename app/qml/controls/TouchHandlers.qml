@@ -26,6 +26,10 @@ Item {
     property bool gesturesEnabled: true
 
     readonly property bool pinching: pinch.active
+    // Two or more fingers are down: a panel's one-finger pan (the synthesized mouse drag) must not start, the
+    // two-finger gestures own the touch.
+    readonly property bool multiTouch: touchPoints >= 2
+    property int touchPoints: 0
 
     // The zoom factor since the previous signal (> 1 zooms in) and the centroid it applies to.
     signal pinchZoom(real factor, real x, real y)
@@ -106,6 +110,7 @@ Item {
         function onGrabChanged(transition, point) {
             if (transition === PointerDevice.GrabPassive) {
                 pointsDown += 1
+                root.touchPoints = pointsDown
                 if (pointsDown === 2) {
                     downAt = Date.now()
                     downCentroid = pinch.centroid.position
@@ -120,6 +125,7 @@ Item {
                     root.twoFingerTapped(c.x, c.y)
                 }
                 pointsDown = Math.max(0, pointsDown - 1)
+                root.touchPoints = pointsDown
             }
         }
     }
