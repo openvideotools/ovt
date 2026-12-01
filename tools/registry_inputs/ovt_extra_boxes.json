@@ -65,6 +65,8 @@
     {"fourcc": "name", "type": "FullBox", "description": "iTunes reverse-DNS name", "containers": ["*"], "spec_ref": "iTunes metadata", "versions": [0]},
     {"fourcc": "name", "type": "Box", "description": "QuickTime user data name", "containers": ["udta"], "spec_ref": "QTFF", "kind": "Leaf"},
     {"fourcc": "mpvd", "type": "Box", "description": "Google motion photo video data", "containers": ["file"], "spec_ref": "Google motion photo", "kind": "Opaque"},
+    {"fourcc": "uuid:be7acfcb-97a9-42e8-9c71-999491e3afac", "type": "Box", "description": "Adobe XMP packet", "containers": ["moov", "trak", "udta", "meta"], "spec_ref": "XMP Specification Part 3 §1.2.5"},
+    {"fourcc": "text", "type": "Box", "description": "QuickTime text media information", "containers": ["gmhd"], "spec_ref": "QTFF"},
     {"fourcc": "uuid:a2394f52-5a9b-4f14-a244-6c427c648df4", "type": "FullBox", "description": "PIFF sample encryption", "containers": ["traf"], "spec_ref": "PIFF 1.3 §5.3.2", "versions": [0], "flags": [{"name": "OverrideTrackEncryptionBoxParameters", "value": "0x000001"}, {"name": "UseSubSampleEncryption", "value": "0x000002"}]},
     {"fourcc": "uuid:8974dbce-7be7-4c51-84f9-7148f9882554", "type": "FullBox", "description": "PIFF track encryption", "containers": ["schi"], "spec_ref": "PIFF 1.3 §5.3.1", "versions": [0]},
     {"fourcc": "uuid:d08a4f18-10f3-4a82-b6c8-32d8aba183d3", "type": "FullBox", "description": "PIFF protection system specific header", "containers": ["moov"], "spec_ref": "PIFF 1.3 §5.3.3", "versions": [0]},
