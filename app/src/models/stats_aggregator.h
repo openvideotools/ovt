@@ -140,6 +140,8 @@ class StatisticsModel : public QObject {
   Q_PROPERTY(int framesInScope READ framesInScope NOTIFY resultChanged)
   Q_PROPERTY(int framesAnalysed READ framesAnalysed NOTIFY resultChanged)
   Q_PROPERTY(bool analysing READ analysing NOTIFY resultChanged)
+  // Qt Graphs 2D is linked (Qt >= 6.8); without it the panel shows the table only.
+  Q_PROPERTY(bool graphsAvailable READ graphsAvailable CONSTANT)
 
  public:
   enum Scope { Frame = 0, Selection = 1, Range = 2 };
@@ -188,6 +190,7 @@ class StatisticsModel : public QObject {
   [[nodiscard]] int framesInScope() const { return in_scope_; }
   [[nodiscard]] int framesAnalysed() const { return analysed_; }
   [[nodiscard]] bool analysing() const { return !requested_.empty(); }
+  [[nodiscard]] static bool graphsAvailable();
 
   // The StreamIndex the CSV export needs; the file-open chain sets it with the store.
   void setIndex(std::shared_ptr<const StreamIndexHandle> index) { index_ = std::move(index); }

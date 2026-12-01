@@ -306,6 +306,14 @@ std::vector<ScatterBin> StatsAggregator::scatter() const {
 
 StatisticsModel::StatisticsModel(QObject* parent) : QObject(parent) {}
 
+bool StatisticsModel::graphsAvailable() {
+#if defined(OVT_HAVE_QT_GRAPHS)
+  return true;
+#else
+  return false;
+#endif
+}
+
 void StatisticsModel::setStore(FrameAnalysisStore* store) {
   if (store == store_.data()) {
     return;

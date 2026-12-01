@@ -3,7 +3,7 @@
 //
 // Statistics panel (chapter 11 §11.3.12, WI-2.485): distributions of block sizes, prediction kinds, modes, QP, transform
 // sizes and types, reference usage, partitions and motion vectors over a frame, the Selection rectangle or a range of
-// frames, as the table of class, count and shares (the Qt Graphs 2D charts are WI-2.485b). All numbers
+// frames, as a chart (Qt Graphs 2D, StatisticsCharts.qml, where the module exists) and the table beside it. All numbers
 // come from StatisticsModel (C++ StatsAggregator over the FrameAnalysis grids); the CSV is the core's YUView exporter.
 // Frames without an analysis are analysed first, one job at a time, and the table follows each arrival.
 
@@ -19,6 +19,8 @@ Item {
     // Set by the dock workspace when it creates the panel item (it passes {"panelId": id}).
     property string panelId: "statistics"
     property alias model: stats
+    readonly property bool histogram: stats.chart === StatisticsModel.QpHistogram
+                                      || stats.chart === StatisticsModel.MvMagnitude
 
     objectName: "statisticsPanel"
     implicitWidth: 520
@@ -110,6 +112,14 @@ Item {
                 Accessible.name: "Normalisation"
                 onActivated: stats.normalisation = currentIndex
             }
+            ComboBox {
+                id: kindBox
+
+                objectName: "chartKindBox"
+                model: [qsTr("Bar"), qsTr("Pie")]
+                enabled: !panel.histogram && stats.chart !== StatisticsModel.MvScatter
+                Accessible.name: "Chart type"
+            }
             Button {
                 objectName: "analyseButton"
                 text: qsTr("Analyse")
@@ -165,6 +175,21 @@ Item {
             text: panel.statusText()
             color: OvtStyle.textMuted
             elide: Text.ElideRight
+        }
+
+        Loader {
+            id: charts
+
+            objectName: "chartsLoader"
+            Layout.fillWidth: true
+            Layout.preferredHeight: 200
+            active: stats.graphsAvailable && stats.available
+            visible: active
+            source: "StatisticsCharts.qml"
+            onLoaded: {
+                item.model = stats
+                item.pie = Qt.binding(() => kindBox.currentIndex === 1)
+            }
         }
 
         Label {
