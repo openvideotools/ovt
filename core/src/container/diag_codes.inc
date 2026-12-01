@@ -284,7 +284,7 @@ X(CNT_5012, "CNT-5012", Info, "PQ without static metadata", "")
 X(CNT_5021, "CNT-5021", Warning, "`dv_bl_signal_compatibility_id` contradicts `colr`", "DV-ISOBMFF §2.2")
 X(CNT_5022, "CNT-5022", Info, "sample entry `dvh1`/`dvhe` (non-cross-compatible) vs `hvc1`+`dvvC`", "DV-ISOBMFF §3")
 
-// WI-1.222 (brand and profile checks, §8.4.5). CNT-8011..8014 (MIAF item properties) come with WI-4.213.
+// WI-1.222 (brand and profile checks, §8.4.5). CNT-8011..8014 (MIAF item properties) are WI-4.213's, below CNT-8010.
 X(CNT_7001, "CNT-7001", Warning,
   "`default-base-is-moof`/`tfdt` used but no `iso5`+/`cmfc`/`dash`/`msdh` brand declares them", "14496-12 Annex E")
 X(CNT_7002, "CNT-7002", Warning,
@@ -345,6 +345,12 @@ X(CNT_7050, "CNT-7050", Info,
   "iTunes brand (`M4A `/`M4V `/`M4P `/`M4B `) without `ilst`", "")
 X(CNT_8010, "CNT-8010", Error,
   "`mif1` file: `meta` lacks required child `box` (`hdlr == pict`, `pitm`, `iinf`, `iloc`, `iprp`)", "23008-12 §10")
+// WI-4.213 (MIAF item property rows, §8.4.5).
+X(CNT_8011, "CNT-8011", Error, "MIAF image item `item_ID` without `ispe`", "23000-22 §7.3.6")
+X(CNT_8012, "CNT-8012", Error, "MIAF primary item `item_ID` without `pixi`", "23000-22 §7.3.6")
+X(CNT_8013, "CNT-8013", Warning,
+  "transformative properties not in the order `clap`, `irot`, `imir` for item `item_ID`", "23000-22 §7.3.6")
+X(CNT_8014, "CNT-8014", Info, "MIAF image item `item_ID` without `colr`", "23000-22 §7.3.6")
 // WI-1.214 (group F: metadata and HEIF item boxes, §8.3.6).
 X(CNT_8001, "CNT-8001", Error, "`iinf.entry_count` ≠ number of `infe`", "14496-12 §8.11.6")
 X(CNT_8002, "CNT-8002", Error, "`iloc` size field ∉ {0,4,8}", "14496-12 §8.11.3")
