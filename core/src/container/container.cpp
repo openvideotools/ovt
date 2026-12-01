@@ -370,16 +370,23 @@ bool item_extents(const std::vector<uint8_t>& items, uint32_t item_id,
   return false;
 }
 
-}  // namespace
-
-OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out) {
-  // SPEC-ASSUMPTION(#930): "ItemInfoList" is a ContainerRoot buffer that carries only `items`.
+// The argument rules shared by the two item entry points: OVT_E_INVALID_ARG for a NULL handle or output, else *out is
+// cleared and OVT_E_UNSUPPORTED means a handle without a reader (or file).
+ovt_status begin_items(ovt_Container* container, ovt_Buffer* out) {
   if (container == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
   *out = ovt_Buffer{nullptr, 0};
-  if (!container->reader) {
-    return OVT_E_UNSUPPORTED;
+  return !container->reader || container->file == nullptr || container->file->file == nullptr ? OVT_E_UNSUPPORTED
+                                                                                              : OVT_OK;
+}
+
+}  // namespace
+
+OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out) {
+  // SPEC-ASSUMPTION(#930): "ItemInfoList" is a ContainerRoot buffer that carries only `items`.
+  if (const ovt_status st = begin_items(container, out); st != OVT_OK) {
+    return st;
   }
   try {
     const std::vector<uint8_t> items = container->reader->items();
@@ -391,14 +398,9 @@ OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out
 }
 
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out) {
-  // SPEC-ASSUMPTION(#930): statuses for an unknown item, an item without extents and an extent outside the file
-  // (OVT_E_CORRUPT, ruled).
-  if (container == nullptr || out == nullptr) {
-    return OVT_E_INVALID_ARG;
-  }
-  *out = ovt_Buffer{nullptr, 0};
-  if (!container->reader || container->file == nullptr || container->file->file == nullptr) {
-    return OVT_E_UNSUPPORTED;
+  // SPEC-ASSUMPTION(#930): the statuses for an unknown item and an item without extents.
+  if (const ovt_status st = begin_items(container, out); st != OVT_OK) {
+    return st;
   }
   try {
     const std::vector<uint8_t> items = container->reader->items();
@@ -428,8 +430,7 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
     const std::span<uint8_t> all(bytes);
     size_t at = 0;
     for (const auto& e : extents) {
-      const uint64_t wide = e.second;  // a variable: -Wuseless-cast flags a cast of a prvalue of the same type
-      const auto length = static_cast<size_t>(wide);
+      const size_t length = e.second;  // size_t is 64 bits on every supported target
       if (cache.read(e.first, length, all.subspan(at).data()) != length) {
         return OVT_E_CORRUPT;  // the file is shorter than the item says
       }

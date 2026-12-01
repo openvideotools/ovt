@@ -35,7 +35,6 @@ class Cursor {
   explicit Cursor(std::span<const uint8_t> d) : d_(d) {}
   [[nodiscard]] bool ok() const noexcept { return ok_; }
   [[nodiscard]] size_t left() const noexcept { return d_.size() - at_; }
-  [[nodiscard]] size_t at() const noexcept { return at_; }
 
   uint64_t u(unsigned bytes) {
     if (bytes > 8 || left() < bytes) {
@@ -134,9 +133,7 @@ struct IlocItem {
   std::vector<IlocExtent> extents;
 };
 
-struct IlocParse {
-  std::map<uint32_t, IlocItem> items;
-};
+using IlocItems = std::map<uint32_t, IlocItem>;
 
 struct IlocSizes {
   unsigned offset = 0;  // bytes
@@ -146,7 +143,7 @@ struct IlocSizes {
   uint8_t version = 0;
 };
 
-// One item of an `iloc`: its fields and extents. False when the data ran out.
+// False when the data ran out.
 bool read_iloc_item(Cursor& c, const IlocSizes& z, uint32_t& id, IlocItem& item) {
   id = static_cast<uint32_t>(c.u(z.version < 2 ? 2 : 4));
   if (z.version >= 1) {
@@ -168,8 +165,8 @@ bool read_iloc_item(Cursor& c, const IlocSizes& z, uint32_t& id, IlocItem& item)
   return c.ok();
 }
 
-IlocParse parse_iloc(std::span<const uint8_t> p) {
-  IlocParse out;
+IlocItems parse_iloc(std::span<const uint8_t> p) {
+  IlocItems out;
   Cursor c(p);
   IlocSizes z;
   z.version = static_cast<uint8_t>(c.u(1));
@@ -186,11 +183,11 @@ IlocParse parse_iloc(std::span<const uint8_t> p) {
   }
   const uint64_t declared = z.version < 2 ? c.u(2) : c.u(4);
   const size_t min_item = (z.version < 2 ? 2U : 4U) + (z.version >= 1 ? 2U : 0U) + 2U + z.base + 2U;
-  for (uint64_t i = 0; i < declared && c.ok() && c.left() >= min_item && out.items.size() < kMaxItems; ++i) {
+  for (uint64_t i = 0; i < declared && c.ok() && c.left() >= min_item && out.size() < kMaxItems; ++i) {
     uint32_t id = 0;
     IlocItem item;
     if (read_iloc_item(c, z, id, item)) {
-      out.items.try_emplace(id, std::move(item));  // a repeated item_ID keeps the first
+      out.try_emplace(id, std::move(item));  // a repeated item_ID keeps the first
     }
   }
   return out;
@@ -295,7 +292,6 @@ bool is_derived_type(std::string_view type) {
   return type == "grid" || type == "iovl" || type == "iden";
 }
 
-// The resolved extents of one item as absolute file spans.
 std::vector<fb::ByteSpan> resolve_extents(const IlocItem& item, uint64_t file_size, uint64_t idat_begin,
                                           uint64_t idat_size, bool has_idat) {
   std::vector<fb::ByteSpan> out;
@@ -319,7 +315,6 @@ std::vector<fb::ByteSpan> resolve_extents(const IlocItem& item, uint64_t file_si
   return out;
 }
 
-// Up to `cap` bytes of the item payload (its extents in order).
 std::vector<uint8_t> read_extents(const io::RandomAccessFile& file, const std::vector<fb::ByteSpan>& extents,
                                   size_t cap) {
   std::vector<uint8_t> out;
@@ -386,7 +381,7 @@ namespace {
 struct MetaData {
   uint32_t primary = 0;
   std::vector<Infe> infes;
-  IlocParse iloc;
+  IlocItems iloc;
   std::vector<Ref> refs;
   Associations associations;
   std::vector<Property> properties;
@@ -520,7 +515,7 @@ ItemList build_item_index(const io::RandomAccessFile& file, const BoxNodes& top_
     if (const auto group = refs_by_item.find(infe.id); group != refs_by_item.end()) {
       add_references(group->second, *item);
     }
-    if (const auto l = m.iloc.items.find(infe.id); l != m.iloc.items.end()) {
+    if (const auto l = m.iloc.find(infe.id); l != m.iloc.end()) {
       item->extents = resolve_extents(l->second, file.size(), m.idat_begin, m.idat_size, m.has_idat);
     }
     out.push_back(std::move(item));

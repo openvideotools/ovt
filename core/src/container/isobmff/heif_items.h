@@ -2,11 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // HEIF/AVIF item index (chapter 08 §8.3.6, WI-4.213): the `ItemInfo` table of `ContainerRoot.items`, built from the
-// `meta` box of a file (`pitm`, `iinf`/`infe`, `iloc`, `iref`, `iprp`/`ipco`/`ipma`, `idat`), the payload decoders of
-// the derived items `grid` and `iovl`, and the item payload view behind ovt_container_item_bytes.
-//
-// The index reads the boxes' bytes itself instead of the decoded fields of the tree: the field decoders materialise
-// only some elements of a long table (§8.2.5), the index needs all of them.
+// `meta` box (`pitm`, `iinf`, `iloc`, `iref`, `iprp`, `idat`), and the payload decoders of `grid` and `iovl`.
+// The index reads the boxes' bytes itself: the field decoders materialise only some elements of a long table (§8.2.5).
 
 #ifndef OVT_CONTAINER_ISOBMFF_HEIF_ITEMS_H
 #define OVT_CONTAINER_ISOBMFF_HEIF_ITEMS_H

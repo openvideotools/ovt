@@ -89,27 +89,18 @@ struct Spec {
 Bytes ispe(uint32_t w, uint32_t h) {
   return full("ispe", 0, 0, cat({be(w, 4), be(h, 4)}));
 }
-Bytes pixi() {
-  return full("pixi", 0, 0, Bytes{3, 8, 8, 8});
-}
-Bytes colr() {
-  return box("colr", cat({text("nclx"), be(1, 2), be(13, 2), be(6, 2), Bytes{0x80}}));
-}
-Bytes irot() {
-  return box("irot", Bytes{1});
-}
-Bytes clap() {
-  return box("clap", Bytes(32, 0));
-}
-Bytes imir() {
-  return box("imir", Bytes{0});
+Bytes prop(std::string_view type) {
+  if (type == "pixi") {
+    return full("pixi", 0, 0, Bytes{3, 8, 8, 8});
+  }
+  return box(type, type == "colr" ? cat({text("nclx"), be(1, 2), be(13, 2), be(6, 2), Bytes{0x80}})
+                                  : Bytes(type == "clap" ? 32 : 1, 0));
 }
 
 Bytes ftyp_of(const Spec& s) {
-  Bytes p = text(s.major);
-  p = cat({p, be(0, 4)});
+  Bytes p = cat({text(s.major), be(0, 4)});
   for (const std::string& c : s.compat) {
-    p = cat({p, text(c)});
+    p.insert(p.end(), c.begin(), c.end());
   }
   return box("ftyp", p);
 }
@@ -137,10 +128,11 @@ void append(Bytes& to, const Bytes& more) {
   to.insert(to.end(), more.begin(), more.end());
 }
 
-Bytes infe_boxes(const Spec& s) {
+template <class T, class F>
+Bytes join(const std::vector<T>& v, F f) {
   Bytes out;
-  for (const Item& i : s.items) {
-    append(out, full("infe", 2, i.hidden ? 1U : 0U, cat({be(i.id, 2), be(0, 2), text(i.type), Bytes{0}})));
+  for (const T& x : v) {
+    append(out, f(x));
   }
   return out;
 }
@@ -155,44 +147,32 @@ Bytes iloc_entries(const Spec& s, const Layout& l, uint64_t mdat_start) {
   return out;
 }
 
-Bytes iref_children(const Spec& s) {
-  Bytes out;
-  for (const Ref& r : s.refs) {
-    Bytes to;
-    for (const uint32_t t : r.to) {
-      append(to, be(t, 2));
-    }
-    append(out, box(r.type, cat({be(r.from, 2), be(r.to.size(), 2), to})));
-  }
-  return out;
-}
-
-Bytes ipma_entries(const Spec& s) {
-  Bytes out;
-  for (const Item& i : s.items) {
-    append(out, cat({be(i.id, 2), be(i.props.size(), 1)}));
-    for (const uint8_t p : i.props) {
-      append(out, be(p, 1));
-    }
-  }
-  return out;
-}
-
 Bytes meta_box(const Spec& s, const Layout& l, uint64_t mdat_start) {
-  Bytes ipco;
-  for (const Bytes& p : s.properties) {
-    append(ipco, p);
-  }
+  const Bytes ipco = join(s.properties, [](const Bytes& p) { return p; });
   const Bytes hdlr = full("hdlr", 0, 0, cat({be(0, 4), text("pict"), Bytes(12, 0), Bytes{0}}));
   const Bytes iloc =
       full("iloc", 1, 0, cat({Bytes{0x44, 0x00}, be(s.items.size(), 2), iloc_entries(s, l, mdat_start)}));
-  Bytes kids = cat({hdlr, full("pitm", 0, 0, be(s.primary, 2)),
-                    full("iinf", 0, 0, cat({be(s.items.size(), 2), infe_boxes(s)})), iloc});
+  Bytes kids =
+      cat({hdlr, full("pitm", 0, 0, be(s.primary, 2)),
+           full("iinf", 0, 0,
+                cat({be(s.items.size(), 2), join(s.items,
+                                                 [](const Item& i) {
+                                                   return full("infe", 2, i.hidden ? 1U : 0U,
+                                                               cat({be(i.id, 2), be(0, 2), text(i.type), Bytes{0}}));
+                                                 })})),
+           iloc});
   if (!s.refs.empty()) {
-    append(kids, full("iref", 0, 0, iref_children(s)));
+    append(kids, full("iref", 0, 0, join(s.refs, [](const Ref& r) {
+                        return box(r.type, cat({be(r.from, 2), be(r.to.size(), 2),
+                                                join(r.to, [](uint32_t t) { return be(t, 2); })}));
+                      })));
   }
   append(kids,
-         box("iprp", cat({box("ipco", ipco), full("ipma", 0, 0, cat({be(s.items.size(), 4), ipma_entries(s)}))})));
+         box("iprp", cat({box("ipco", ipco),
+                          full("ipma", 0, 0, cat({be(s.items.size(), 4), join(s.items, [](const Item& i) {
+                                                    return cat({be(i.id, 2), be(i.props.size(), 1),
+                                                                join(i.props, [](uint8_t p) { return be(p, 1); })});
+                                                  })}))})));
   if (!l.idat.empty()) {
     append(kids, box("idat", l.idat));
   }
@@ -224,13 +204,18 @@ Bytes grid_payload(uint8_t rows, uint8_t columns, uint32_t w, uint32_t h, bool w
 Spec grid_spec() {
   Spec s;
   s.primary = 5;
-  s.properties = {ispe(64, 32), ispe(128, 64), pixi(), colr()};
+  s.properties = {ispe(64, 32), ispe(128, 64), prop("pixi"), prop("colr")};
   for (uint32_t t = 1; t <= 4; ++t) {
     s.items.push_back(Item{t, "hvc1", true, {1, 3}, Bytes(16, static_cast<uint8_t>(0xA0 + t)), false});
   }
   s.items.push_back(Item{5, "grid", false, {2, 3, 4}, grid_payload(2, 2, 128, 64), true});
   s.refs = {Ref{"dimg", 5, {1, 2, 3, 4}}};
   return s;
+}
+
+iso::ItemList index_of(const Bytes& file) {
+  const ovt::io::MemoryFile f(file);
+  return iso::build_item_index(f, iso::walk(f).top_level);
 }
 
 const ovt::fb::ItemInfo* item_of(const ovt::fb::ContainerRoot* root, uint32_t id) {
@@ -313,7 +298,6 @@ TEST_CASE("grid: the primary item is a grid of rows x columns hvc1 tiles whose s
   CHECK(grid->references()->Get(0)->type()->string_view() == "dimg");
   CHECK(grid->references()->Get(2)->to_item_id() == 3);
 
-  // rows x columns tiles, all `hvc1`, in row-major order, and the output size equals the primary's ispe.
   Owned payload;
   REQUIRE(ovt_container_item_bytes(o.container, 5, &payload.buf) == OVT_OK);
   const auto g = iso::decode_grid(payload.bytes());
@@ -331,7 +315,6 @@ TEST_CASE("grid: the primary item is a grid of rows x columns hvc1 tiles whose s
     CHECK(tile->derived_of() == nullptr);
   }
 
-  // Extents are absolute file spans: tiles in the mdat, the grid payload in the idat.
   const ovt::fb::ItemInfo* tile3 = item_of(root, 3);
   REQUIRE(tile3->extents()->size() == 1);
   CHECK(tile3->extents()->Get(0)->offset() == starts[2]);
@@ -352,7 +335,6 @@ TEST_CASE("items: the buffer is deterministic and non-HEIF files have none", "[c
   REQUIRE(ovt_container_items(b.container, &y.buf) == OVT_OK);
   CHECK(x.bytes() == y.bytes());
 
-  // An ISOBMFF file without `meta`: an empty item list, not an error.
   Opened plain(cat({box("ftyp", cat({text("isom"), be(0, 4)})), box("free")}));
   Owned none;
   REQUIRE(ovt_container_items(plain.container, &none.buf) == OVT_OK);
@@ -370,23 +352,18 @@ TEST_CASE("items: argument errors and items without a payload", "[container][hei
   CHECK(ovt_container_item_bytes(o.container, 999, &out.buf) == OVT_E_INVALID_ARG);
 
   // An item whose extent leaves the file is corrupt (CNT-8003 reports it; #930 item 5).
-  Spec s = grid_spec();
-  Bytes file = build(s);
+  Bytes file = build(grid_spec());
   const size_t at = file.size() - 8 - 64;  // the mdat payload (4 tiles x 16 bytes) is the end of the file
   file.resize(at + 8);                     // cut the mdat short: the last tiles lie beyond the end
   Opened cut(file);
   Owned bytes;
   CHECK(ovt_container_item_bytes(cut.container, 4, &bytes.buf) == OVT_E_CORRUPT);
   CHECK(bytes.buf.size == 0);
-}
 
-TEST_CASE("items: an ISOBMFF file with moov and no meta, and an IVF file", "[container][heif][items][fast]") {
-  Bytes ivf = text("DKIF");
-  ivf = cat({ivf, be(0, 2), Bytes{32, 0}, text("VP80"), Bytes(20, 0)});
+  const Bytes ivf = cat({text("DKIF"), be(0, 2), Bytes{32, 0}, text("VP80"), Bytes(20, 0)});
   ovt_File handle{std::make_unique<ovt::io::MemoryFile>(ivf)};
   ovt_Container* c = nullptr;
   if (ovt_container_open(&handle, &c) == OVT_OK) {
-    Owned out;
     CHECK(ovt_container_items(c, &out.buf) == OVT_E_UNSUPPORTED);
     CHECK(ovt_container_item_bytes(c, 1, &out.buf) == OVT_E_UNSUPPORTED);
     ovt_container_close(c);
@@ -397,15 +374,13 @@ TEST_CASE("items: idat extents, derived_of only for derived items, hidden and th
           "[container][heif][items][fast]") {
   Spec s;
   s.primary = 1;
-  s.properties = {ispe(32, 16), pixi()};
+  s.properties = {ispe(32, 16), prop("pixi")};
   s.items.push_back(Item{1, "hvc1", false, {1, 2}, Bytes(8, 0x11), false});
   s.items.push_back(Item{2, "hvc1", true, {1}, Bytes(4, 0x22), false});
   s.items.push_back(Item{3, "Exif", false, {}, Bytes{1, 2, 3}, true});
   s.refs = {Ref{"thmb", 2, {1}}, Ref{"cdsc", 3, {1}}};
   const Bytes file = build(s);
-  const ovt::io::MemoryFile f(file);
-  const auto walked = iso::walk(f);
-  const iso::ItemList items = iso::build_item_index(f, walked.top_level);
+  const iso::ItemList items = index_of(file);
   REQUIRE(items.size() == 3);
   CHECK(items[0]->is_primary);
   CHECK(items[1]->is_hidden);
@@ -415,7 +390,6 @@ TEST_CASE("items: idat extents, derived_of only for derived items, hidden and th
   CHECK(items[2]->type == "Exif");
   CHECK(items[2]->width == 0);
   REQUIRE(items[2]->extents.size() == 1);
-  // idat payload begins after the box header of the `idat` box: the three bytes sit at the end of `meta`.
   CHECK(file[items[2]->extents[0].offset()] == 1);
   CHECK(file[items[2]->extents[0].offset() + 2] == 3);
 }
@@ -425,9 +399,7 @@ TEST_CASE("grid without ispe takes the size of its payload; 32-bit sizes", "[con
   s.items[4].props = {3};  // no ispe on the grid
   s.items[4].data = grid_payload(2, 2, 70000, 40000, true);
   const Bytes file = build(s);
-  const ovt::io::MemoryFile f(file);
-  const auto walked = iso::walk(f);
-  const iso::ItemList items = iso::build_item_index(f, walked.top_level);
+  const iso::ItemList items = index_of(file);
   REQUIRE(items.size() == 5);
   CHECK(items[4]->width == 70000);
   CHECK(items[4]->height == 40000);
@@ -448,7 +420,6 @@ TEST_CASE("decode_grid and decode_overlay", "[container][heif][items][fast]") {
   CHECK_FALSE(iso::decode_grid(cat({Bytes{1, 0, 0, 0}, be(1, 2), be(1, 2)})).has_value());  // version 1
   CHECK_FALSE(iso::decode_grid(cat({Bytes{0, 1, 0, 0}, be(1, 2), be(1, 2)})).has_value());  // 32-bit sizes cut
 
-  // iovl: canvas_fill_value x4, 16-bit output size, two signed offset pairs.
   const Bytes iovl = cat({Bytes{0, 0}, be(0xFFFF, 2), be(0, 2), be(0, 2), be(0xFFFF, 2), be(200, 2), be(100, 2),
                           be(0, 2), be(0, 2), be(0xFFF6, 2), be(30, 2)});
   const auto o = iso::decode_overlay(iovl, 2);
@@ -471,16 +442,14 @@ TEST_CASE("decode_grid and decode_overlay", "[container][heif][items][fast]") {
 TEST_CASE("an iovl item reads its size from its payload", "[container][heif][items][fast]") {
   Spec s;
   s.primary = 3;
-  s.properties = {ispe(50, 50), pixi()};
+  s.properties = {ispe(50, 50), prop("pixi")};
   s.items.push_back(Item{1, "hvc1", true, {1, 2}, Bytes(4, 1), false});
   s.items.push_back(Item{2, "hvc1", true, {1, 2}, Bytes(4, 2), false});
   const Bytes iovl = cat({Bytes{0, 0}, Bytes(8, 0), be(80, 2), be(60, 2), be(0, 2), be(0, 2), be(30, 2), be(10, 2)});
   s.items.push_back(Item{3, "iovl", false, {2}, iovl, true});
   s.refs = {Ref{"dimg", 3, {1, 2}}};
   const Bytes file = build(s);
-  const ovt::io::MemoryFile f(file);
-  const auto walked = iso::walk(f);
-  const iso::ItemList items = iso::build_item_index(f, walked.top_level);
+  const iso::ItemList items = index_of(file);
   REQUIRE(items.size() == 3);
   CHECK(items[2]->derived_of == std::vector<uint32_t>{1, 2});
   CHECK(items[2]->width == 80);
@@ -496,7 +465,7 @@ TEST_CASE("MIAF: an AVIF primary item without pixi is CNT-8012 (AT2)", "[contain
   s.major = "avif";
   s.compat = {"mif1", "miaf"};
   s.primary = 1;
-  s.properties = {ispe(64, 64), pixi(), colr()};
+  s.properties = {ispe(64, 64), prop("pixi"), prop("colr")};
   s.items.push_back(Item{1, "av01", false, {1, 3}, Bytes(8, 7), false});  // no pixi
   CHECK(miaf_codes(build(s)) == std::set<std::string>{"CNT-8012"});
   s.items[0].props = {1, 2, 3};
@@ -506,7 +475,7 @@ TEST_CASE("MIAF: an AVIF primary item without pixi is CNT-8012 (AT2)", "[contain
 TEST_CASE("MIAF: ispe, transform order and colr", "[container][heif][miaf][fast]") {
   Spec s;
   s.primary = 1;
-  s.properties = {ispe(64, 64), pixi(), colr(), clap(), irot(), imir()};
+  s.properties = {ispe(64, 64), prop("pixi"), prop("colr"), prop("clap"), prop("irot"), prop("imir")};
   s.items.push_back(Item{1, "hvc1", false, {1, 2, 3, 4, 5, 6}, Bytes(8, 7), false});
   CHECK(miaf_codes(build(s)).empty());
   s.items[0].props = {1, 2, 3, 6, 5};  // imir before irot
@@ -517,8 +486,8 @@ TEST_CASE("MIAF: ispe, transform order and colr", "[container][heif][miaf][fast]
   CHECK(miaf_codes(build(s)) == std::set<std::string>{"CNT-8014"});
   // A secondary item without pixi is fine (the row is about the primary item); an Exif item is not an image item.
   s.items[0].props = {1, 2, 3};
-  s.items.push_back(Item{2, "hvc1", true, {1, 3}, Bytes(8, 8), false});
-  s.items.push_back(Item{3, "Exif", false, {}, Bytes(4, 9), false});
+  s.items.insert(s.items.end(),
+                 {Item{2, "hvc1", true, {1, 3}, Bytes(8, 8), false}, Item{3, "Exif", false, {}, Bytes(4, 9), false}});
   CHECK(miaf_codes(build(s)).empty());
 }
 

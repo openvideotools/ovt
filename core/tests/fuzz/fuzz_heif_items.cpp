@@ -1,12 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Fuzz target of the HEIF/AVIF item index (chapter 08 §8.3.6, WI-4.213). The whole input is the file: it is walked, the
-// item index is built (iloc, iinf/infe, iref, iprp/ipco/ipma, pitm, idat), the `grid` and `iovl` payload decoders run
-// on the head of the input, and the file is opened through the C API so that ovt_container_items and
-// ovt_container_item_bytes run for every item. Invariants, each an abort when violated: no exception escapes; the
-// items buffer verifies; every extent starts inside the file or at its end; the item bytes have the length of the
-// extents.
+// Fuzz target of the HEIF/AVIF item index (chapter 08 §8.3.6, WI-4.213): the whole input is the file. It builds the
+// item index, runs the grid/overlay decoders and opens the file through the C API for ovt_container_items and
+// ovt_container_item_bytes. Aborts when an exception escapes, the buffer does not verify or an extent starts outside.
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -60,20 +57,18 @@ void check_c_api(const uint8_t* data, size_t size) {
   }
   ovt_Buffer items{nullptr, 0};
   if (ovt_container_items(container, &items) == OVT_OK) {
-    const auto* root = flatbuffers::GetRoot<ovt::fb::ContainerRoot>(items.data);
-    if (root->items() != nullptr) {
-      for (const ovt::fb::ItemInfo* i : *root->items()) {
-        ovt_Buffer bytes{nullptr, 0};
-        const ovt_status st = ovt_container_item_bytes(container, i->item_id(), &bytes);
-        if (st == OVT_OK) {
-          uint64_t total = 0;
-          for (const ovt::fb::ByteSpan* e : *i->extents()) {
-            total += e->length();
-          }
-          require(bytes.size == total);
+    const auto* list = flatbuffers::GetRoot<ovt::fb::ContainerRoot>(items.data)->items();
+    for (flatbuffers::uoffset_t k = 0; list != nullptr && k < list->size(); ++k) {
+      const ovt::fb::ItemInfo* i = list->Get(k);
+      ovt_Buffer bytes{nullptr, 0};
+      if (ovt_container_item_bytes(container, i->item_id(), &bytes) == OVT_OK) {
+        uint64_t total = 0;
+        for (const ovt::fb::ByteSpan* e : *i->extents()) {
+          total += e->length();
         }
-        delete[] bytes.data;  // NOLINT(cppcoreguidelines-owning-memory): new[] allocator of caller-owned buffers
+        require(bytes.size == total);
       }
+      delete[] bytes.data;  // NOLINT(cppcoreguidelines-owning-memory): new[] allocator of caller-owned buffers
     }
   }
   delete[] items.data;  // NOLINT(cppcoreguidelines-owning-memory)
