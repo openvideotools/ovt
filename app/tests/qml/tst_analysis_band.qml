@@ -41,6 +41,13 @@ TestCase {
         id: bandComponent
 
         AnalysisPendingBand {
+            // Shown only when the whole parent chain is: give it a visible window.
+            property Window stage: Window {
+                width: 420
+                height: 100
+                visible: true
+            }
+            parent: stage.contentItem
             width: 400
             store: fakeStore
         }
