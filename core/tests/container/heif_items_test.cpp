@@ -10,8 +10,12 @@
 #include <flatbuffers/flatbuffers.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <set>
 #include <string>
@@ -522,4 +526,51 @@ TEST_CASE("heif_heic_grid: the Nokia grid image lists a grid over four hvc1 tile
   }
   CHECK(grid.width != 0);
   CHECK(grid.height != 0);
+}
+
+TEST_CASE("item index: many items and many references stay linear", "[container][heif][items][fast]") {
+  // 60 000 items with one `thmb` reference each: a scan of every reference per item would take ~3.6e9 steps.
+  constexpr uint32_t kItems = 60000;
+  Bytes infes;
+  Bytes refs;
+  for (uint32_t id = 1; id <= kItems; ++id) {
+    const Bytes infe = full("infe", 2, 0, cat({be(id, 2), be(0, 2), text("hvc1"), Bytes{0}}));
+    infes.insert(infes.end(), infe.begin(), infe.end());
+    const Bytes ref = box("thmb", cat({be(id, 2), be(1, 2), be(id == 1 ? 2 : 1, 2)}));
+    refs.insert(refs.end(), ref.begin(), ref.end());
+  }
+  const Bytes meta =
+      full("meta", 0, 0, cat({full("iinf", 0, 0, cat({be(kItems, 2), infes})), full("iref", 0, 0, refs)}));
+  const Bytes file = cat({box("ftyp", cat({text("heic"), be(0, 4), text("miaf")})), meta});
+  const ovt::io::MemoryFile f(file);
+  const auto walked = iso::walk(f);
+  const auto start = std::chrono::steady_clock::now();
+  const iso::ItemList items = iso::build_item_index(f, walked.top_level);
+  const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start);
+  REQUIRE(items.size() == kItems);
+  CHECK(items[0]->references.size() == 1);
+  CHECK(items[kItems - 1]->references[0]->to_item_id == 1);
+  CHECK(elapsed.count() < 3000);
+}
+
+TEST_CASE("the committed fuzz seeds are HEIF files the index reads", "[container][heif][items][fast]") {
+  const std::filesystem::path dir = std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/fuzz/corpus/heif_items";
+  size_t seeds = 0;
+  for (const auto& entry : std::filesystem::directory_iterator(dir)) {
+    std::ifstream in(entry.path(), std::ios::binary);
+    const Bytes file((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const ovt::io::MemoryFile f(file);
+    const auto walked = iso::walk(f);
+    const iso::ItemList items = iso::build_item_index(f, walked.top_level);
+    REQUIRE(items.size() == 5);
+    const auto& derived = *items[4];
+    CHECK((derived.type == "grid" || derived.type == "iovl"));
+    CHECK(derived.derived_of == std::vector<uint32_t>{1, 2, 3, 4});
+    CHECK(derived.width != 0);
+    CHECK(derived.extents.size() == 1);
+    CHECK(items[0]->extents.size() == 1);
+    CHECK(miaf_codes(file).empty());
+    ++seeds;
+  }
+  CHECK(seeds == 2);
 }

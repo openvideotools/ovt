@@ -428,6 +428,13 @@ ItemList build_item_index(const io::RandomAccessFile& file, const BoxNodes& top_
     idat_size = has_idat ? idat->file_span->length() - idat->header_length : 0;
   }
 
+  // The `iref` entries by `from_item_ID`, so the item loop is linear in items + references (a crafted file holds up to
+  // ~700 000 entries and 131 072 items).
+  std::map<uint32_t, std::vector<const Ref*>> refs_by_item;
+  for (const Ref& r : refs) {
+    refs_by_item[r.from].push_back(&r);
+  }
+
   std::set<uint32_t> seen;
   for (const Infe& infe : infes) {
     if (!seen.insert(infe.id).second) {
@@ -452,17 +459,16 @@ ItemList build_item_index(const io::RandomAccessFile& file, const BoxNodes& top_
         }
       }
     }
-    for (const Ref& r : refs) {
-      if (r.from != infe.id) {
-        continue;
-      }
-      for (const uint32_t to : r.to) {
-        auto ref = std::make_unique<fb::ItemReferenceT>();
-        ref->type = r.type;
-        ref->to_item_id = to;
-        item->references.push_back(std::move(ref));
-        if (r.type == "dimg" && is_derived_type(infe.type)) {
-          item->derived_of.push_back(to);
+    if (const auto group = refs_by_item.find(infe.id); group != refs_by_item.end()) {
+      for (const Ref* r : group->second) {
+        for (const uint32_t to : r->to) {
+          auto ref = std::make_unique<fb::ItemReferenceT>();
+          ref->type = r->type;
+          ref->to_item_id = to;
+          item->references.push_back(std::move(ref));
+          if (r->type == "dimg" && is_derived_type(infe.type)) {
+            item->derived_of.push_back(to);
+          }
         }
       }
     }
