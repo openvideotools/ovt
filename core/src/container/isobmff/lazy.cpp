@@ -21,6 +21,7 @@
 #include "container/isobmff/brands.h"
 #include "container/isobmff/fragments.h"
 #include "container/isobmff/hdr_summary.h"
+#include "container/isobmff/heif_items.h"
 #include "container/isobmff/sample_table.h"
 #include "container/isobmff/tracks.h"
 #include "ovt_container_generated.h"
@@ -119,6 +120,14 @@ std::vector<uint8_t> IsobmffReader::hdr_metadata(int track_index, jobs::Cancel& 
       build_hdr_metadata(*trak, tree_.tracks[ordinal]->track_id, *t, file_, HdrProbeOptions{}, cancel);
   const std::span<const uint8_t> bytes(buf.data(), buf.size());
   return {bytes.begin(), bytes.end()};
+}
+
+std::vector<uint8_t> IsobmffReader::items() const {
+  const std::lock_guard lock(items_mutex_);
+  if (!items_) {
+    items_ = serialise_items(build_item_index(file_, tree_.root));
+  }
+  return *items_;
 }
 
 std::vector<uint8_t> IsobmffReader::fragments(int track_index, jobs::Cancel& cancel) const {
