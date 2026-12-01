@@ -1,0 +1,164 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// FrameAnalysisStore (chapter 11 §11.3.2 "analysis pending", chapter 0 §0.7.3; WI-2.480): the GUI-side LRU of
+// FrameAnalysis FlatBuffers of ONE stream (Dual view has one store per side, WI-2.489), the GOP-local analysis jobs
+// that fill it, and the state behind the "analysis pending" band of the Picture panel.
+//
+// Requests are coalesced: every request() restarts a kCoalesceMs timer and keeps only the last kMaxStarted distinct
+// frames, so a scrub of 30 frames starts at most two jobs (the last two). Jobs run on the JobsModel (cancellation,
+// progress, ETA) and are serialised by the analyzer, because an ovt_Analysis is used by one thread at a time
+// (FR-API-005). The LRU counts grids (one FrameAnalysis each), not frames or bytes.
+//
+// SPEC-ASSUMPTION(#932): §16.4 writes request(FrameId, stream); the store is bound to its stream through its
+// FrameAnalyzer at construction ("the store is per stream"), so request() takes the frame only.
+
+#ifndef OVT_APP_MODELS_FRAME_ANALYSIS_STORE_H
+#define OVT_APP_MODELS_FRAME_ANALYSIS_STORE_H
+
+#include <QtQml/qqmlregistration.h>
+#include <QObject>
+#include <QString>
+#include <QTimer>
+#include <QtGlobal>
+
+#include <cstdint>
+#include <list>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+#include "models/jobs_model.h"
+#include "models/selection_model.h"
+#include "ovt/analysis.h"
+#include "ovt/status.h"
+#include "ovt_model_generated.h"
+
+namespace ovt::app {
+
+// Produces the FrameAnalysis bytes of one frame of one stream. Called from job threads, one call at a time per
+// store (the store serialises them); must observe `job` for cancellation.
+class FrameAnalyzer {
+ public:
+  FrameAnalyzer() = default;
+  FrameAnalyzer(const FrameAnalyzer&) = delete;
+  FrameAnalyzer& operator=(const FrameAnalyzer&) = delete;
+  FrameAnalyzer(FrameAnalyzer&&) = delete;
+  FrameAnalyzer& operator=(FrameAnalyzer&&) = delete;
+  virtual ~FrameAnalyzer() = default;
+
+  virtual ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) = 0;
+};
+
+// The production analyzer: ovt_analysis_frame() on an open session (not owned; must outlive the analyzer).
+class CoreFrameAnalyzer final : public FrameAnalyzer {
+ public:
+  explicit CoreFrameAnalyzer(ovt_Analysis* analysis, std::uint32_t plane_stage_mask = 0)
+      : analysis_(analysis), plane_stage_mask_(plane_stage_mask) {}
+
+  ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) override;
+
+ private:
+  ovt_Analysis* analysis_;
+  std::uint32_t plane_stage_mask_;
+};
+
+class FrameAnalysisStore : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_UNCREATABLE("Created by the application for each open stream")
+  // The Picture panel's band: shown while the current frame has no FrameAnalysis (§11.3.2 States).
+  Q_PROPERTY(bool pending READ pending NOTIFY pendingChanged)
+  // 0..1 of the running job, -1 when indeterminate; ETA in seconds, -1 when unknown.
+  Q_PROPERTY(double progress READ progress NOTIFY pendingChanged)
+  Q_PROPERTY(int etaSeconds READ etaSeconds NOTIFY pendingChanged)
+  Q_PROPERTY(QString text READ text NOTIFY pendingChanged)
+  // Preferences ▸ Decoding ▸ "Auto-analyse on overlay mode" (§11.4.2): requestIfAuto() does nothing when off.
+  Q_PROPERTY(bool autoAnalyse READ autoAnalyse WRITE setAutoAnalyse NOTIFY autoAnalyseChanged)
+
+ public:
+  static constexpr int kCoalesceMs = 200;  // scrub requests settle for this long before a job starts
+  static constexpr int kMaxStarted = 2;    // jobs started for one burst of requests: the last two frames
+  static constexpr std::size_t kMaxGrids = 64;
+
+  // `jobs` and `analyzer` must outlive the store. `owner` is the JobsModel owner string of the open file.
+  FrameAnalysisStore(JobsModel* jobs, FrameAnalyzer* analyzer, QString owner = QString(), QObject* parent = nullptr);
+  ~FrameAnalysisStore() override;
+  FrameAnalysisStore(const FrameAnalysisStore&) = delete;
+  FrameAnalysisStore& operator=(const FrameAnalysisStore&) = delete;
+  FrameAnalysisStore(FrameAnalysisStore&&) = delete;
+  FrameAnalysisStore& operator=(FrameAnalysisStore&&) = delete;
+
+  // Asks for the analysis of `frame` (by decode index). Does nothing for a resident frame (it becomes the most
+  // recently used). With `immediate` (the `A` key) the coalescing wait is skipped.
+  void request(FrameId frame, bool immediate = false);
+  // As request(), when Auto-analyse is on.
+  void requestIfAuto(FrameId frame);
+  // The resident FrameAnalysis of `frame`, or nullptr. The pointer is valid until the next request(), arrival or
+  // cancelAll() (an arrival may evict it); copy what must outlive that.
+  [[nodiscard]] const fb::FrameAnalysis* get(FrameId frame);
+  [[nodiscard]] bool contains(FrameId frame) const;
+  // Cancels running jobs and drops every queued request. Resident grids are kept.
+  void cancelAll();
+  // Drops everything (the stream was closed or re-indexed).
+  void clear();
+
+  // The frame the band reports on (the one on screen); pending is true while it has no grid and a request is
+  // queued or running for it.
+  void setCurrentFrame(FrameId frame);
+
+  [[nodiscard]] bool pending() const;
+  [[nodiscard]] double progress() const { return progress_; }
+  [[nodiscard]] int etaSeconds() const { return eta_seconds_; }
+  [[nodiscard]] QString text() const { return text_; }
+  [[nodiscard]] bool autoAnalyse() const { return auto_analyse_; }
+  void setAutoAnalyse(bool on);
+  [[nodiscard]] std::size_t size() const { return grids_.size(); }
+  // Jobs started since construction (the acceptance test of the coalescing).
+  [[nodiscard]] int jobsStarted() const { return jobs_started_; }
+
+ Q_SIGNALS:
+  void arrived(ovt::app::FrameId frame);
+  void failed(ovt::app::FrameId frame, int status);
+  void pendingChanged();
+  void autoAnalyseChanged();
+
+ private:
+  struct Result;
+  struct Grid {
+    std::vector<std::uint8_t> bytes;
+    std::list<int>::iterator lru;
+  };
+
+  void flush();
+  void start_job(int decode_index);
+  void on_job_finished(quint64 job_id, int status);
+  void refresh_progress();
+  void insert(int decode_index, std::vector<std::uint8_t> bytes);
+  void touch(Grid& grid);
+
+  JobsModel* jobs_;
+  FrameAnalyzer* analyzer_;
+  QString owner_;
+  QTimer coalesce_;
+  std::shared_ptr<std::mutex> analyzer_mutex_;          // one analyser call at a time; shared with the job bodies
+  std::vector<int> queued_;                             // distinct decode indices, oldest first, at most kMaxStarted
+  std::map<quint64, std::shared_ptr<Result>> running_;  // job id → its result slot
+  std::map<int, quint64> running_frame_;                // decode index → job id
+  std::map<int, Grid> grids_;
+  std::list<int> lru_;  // most recently used first
+  FrameId current_;
+  int jobs_started_ = 0;
+  bool auto_analyse_ = true;
+  double progress_ = -1.0;
+  int eta_seconds_ = -1;
+  QString text_;
+  bool last_pending_ = false;
+};
+
+}  // namespace ovt::app
+
+Q_DECLARE_METATYPE(ovt::app::FrameId)
+
+#endif  // OVT_APP_MODELS_FRAME_ANALYSIS_STORE_H
