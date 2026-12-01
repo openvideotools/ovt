@@ -40,6 +40,7 @@ class Backend(Protocol):
     def key(self, sequence: str) -> None: ...
     def context_menu_opened(self) -> bool: ...
     def plane_mode(self) -> int | None: ...
+    def focus_picture(self) -> bool: ...
 
 
 class IpcBackend:
@@ -55,6 +56,13 @@ class IpcBackend:
 
     def plane_mode(self) -> int | None:
         return int(self.studio.get("pictureController.planeMode"))
+
+    def focus_picture(self) -> bool:
+        """Click the picture so the keys reach it; False when no picture was decoded (the menu needs one)."""
+        if not self.studio.get("pictureController.hasPicture"):
+            return False
+        self.studio.click("pictureInput")
+        return True
 
 
 # Android key codes of the sequences used here (KeyEvent.KEYCODE_*); `input keycombination` needs API 34+.
@@ -91,6 +99,9 @@ class AdbBackend:
 
     def plane_mode(self) -> int | None:
         return None  # not readable without the test IPC
+
+    def focus_picture(self) -> bool:
+        return True
 
 
 @pytest.fixture
@@ -141,6 +152,8 @@ def test_plane_keys_reach_the_controller(backend: Backend) -> None:
 
 def test_shift_f10_opens_the_context_menu(backend: Backend) -> None:
     """AT2, keyboard route: Shift+F10 opens the Picture panel's context menu (the mouse route is tst_touch.qml)."""
+    if not backend.focus_picture():
+        pytest.skip("no picture was decoded (the decoder path of WI-2.171 is not in this build)")
     backend.key("Shift+F10")
     assert backend.context_menu_opened()
 
