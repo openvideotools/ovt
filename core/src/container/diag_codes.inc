@@ -108,6 +108,11 @@ X(CNT_1024, "CNT-1024", Info,
   "`tkhd.matrix` is neither identity nor a 90°/180°/270° rotation; `TrackInfo.rotation = 0`", "14496-12 §8.3.2")
 X(CNT_1032, "CNT-1032", Warning, "`mdhd.timescale == 0` or `mvhd.timescale == 0`", "14496-12 §8.4.2")
 
+// WI-4.214 (phase-4 hand decoders, §8.3): the legacy-box Info of the `stsh` decoder; the PIFF, `nclc`, `esds` and
+// `hint` conditions of the same code belong to the §8.5 validation driver.
+X(CNT_1030, "CNT-1030", Info, "deprecated / legacy box present: `stsh` (further cases: §8.5 validation driver)",
+  "14496-12 §8.6.3")
+
 // WI-1.203 (generated registry wired into the walk, §8.2.3 step 2.10).
 X(CNT_1001, "CNT-1001", Info, "unknown fourcc (not in MP4RA/conformance/extra registry)", "")
 
