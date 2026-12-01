@@ -19,7 +19,7 @@ ovt_set_license(ovt_syntax_golden_run "LGPL-2.1-or-later")
 set(_sg_golden_dir "${PROJECT_SOURCE_DIR}/tests/golden")
 set(_sg_normalize "${PROJECT_SOURCE_DIR}/tests/oracles/normalize")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_sg_golden_dir}/h26x-index.json"
-                                             "${_sg_golden_dir}/av1-index.json")
+                                       "${_sg_golden_dir}/av1-index.json")
 
 # Manifest tags per corpus id (`<id>|<tag>,...`); an id the index does not list (a generated syn_* stream) counts as
 # fast: it is skipped when it is absent, like every other corpus.
