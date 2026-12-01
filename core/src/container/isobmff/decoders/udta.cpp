@@ -12,7 +12,6 @@
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -168,19 +167,25 @@ void text_field(FieldBuilder& fb, std::string_view name, uint64_t n, bool utf16_
   }
 }
 
+// Fixed-point text of `v` with `max_decimals` places, trailing zeros trimmed down to `min_decimals` (std::to_chars
+// for floating point is not available before macOS 13.3). Values are bounded (degrees, metres, float32/64 items);
+// anything that does not fit 18 digits is shown as "out of range".
 std::string two_or_more_decimals(double v, int max_decimals, size_t min_decimals) {
-  std::array<char, 48> buf{};
-  const auto r = std::to_chars(buf.data(), buf.data() + buf.size(), v, std::chars_format::fixed, max_decimals);
-  std::string s(buf.data(), r.ptr);
-  const size_t dot = s.find('.');
-  if (dot != std::string::npos) {
-    size_t end = s.size();
-    while (end > dot + 1 + min_decimals && s[end - 1] == '0') {
-      --end;
-    }
-    s.resize(end);
+  uint64_t scale = 1;
+  for (int i = 0; i < max_decimals; ++i) {
+    scale *= 10U;
   }
-  return s;
+  const double scaled = std::abs(v) * static_cast<double>(scale);
+  if (!(scaled < 1e18)) {
+    return "out of range";
+  }
+  const auto r = static_cast<uint64_t>(std::llround(scaled));
+  std::string frac = std::to_string(r % scale);
+  frac.insert(0, static_cast<size_t>(max_decimals) - frac.size(), '0');
+  while (frac.size() > min_decimals && frac.back() == '0') {
+    frac.pop_back();
+  }
+  return std::string(v < 0 && r != 0 ? "-" : "") + std::to_string(r / scale) + "." + frac;
 }
 
 // ---- cprt (§8.10.2) and kind (§8.10.4) -----------------------------------------------------------------------
