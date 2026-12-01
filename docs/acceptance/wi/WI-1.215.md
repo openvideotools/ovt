@@ -39,9 +39,24 @@ Both lists of chapter start times must agree with the `chapters/chapter[i]/start
 - Date 2026-12-01 09:22 UTC, head 57df000 (PR #938), Mac Mini, Apple M4 (arm64), macOS 15.8.2, preset `macos-arm64-debug`.
   `generate.py`, `MP4Box` (GPAC 2.4) and `ffprobe` (n7.1.1) ran in the pinned oracle image.
 - Corpora generated with `--check` (rc 0), SHA-256 equal to the manifest: `syn_m4a_itunes`
-  `b779db9e39ba48fa1a2dc5d31cd2846a6dd8aba133c0d74d4586344ec22ea052`, `syn_mp4_nero_chapters`
+  `6d2969572447fface970681797301857abf9a6b7fe63d813d2fe6ebf2e048114`, `syn_mp4_nero_chapters`
   `5ab80ab883b7d9d4c697327cb263d2fdec9c353fdd2e2889ca2a22e9acf74a35`.
 - ctest 2 of 2 passed: `syn_m4a_itunes: ©nam is Title with well_known_type 1 (AT1)` and
   `syn_mp4_nero_chapters: chpl start times match ffprobe's chapters (AT3)`.
 - `MP4Box -info` and `ffprobe -show_chapters` agree on the chapter starts: Opening 0.000 s, Middle 1.000 s,
   Ending 1.600 s. Full log: `mini-938-wi1215-at-20261201T092242Z.txt` (project files).
+  (That file had no `trkn`; it is the file before recipe 70 gained `track=3/12`, #936.)
+
+## Mini record (regenerated `syn_m4a_itunes` with `trkn`, #936): generation PASS, ctest PENDING
+
+- Date 2026-12-01 11:06 UTC, head 4a67f0be, Mac Mini, Apple M4 (arm64), macOS 15.8.2; `generate.py`, `MP4Box` (GPAC 2.4)
+  and `ffprobe` (n7.1.1) ran in the pinned oracle image. Source: `mini-936-syn-m4a-itunes-20261201T110626Z.txt`
+  (project files).
+- `syn_m4a_itunes.m4a` sha256 `b779db9e39ba48fa1a2dc5d31cd2846a6dd8aba133c0d74d4586344ec22ea052`, 45354 bytes (32 more than the file above).
+  `MP4Box -info` shows "tracknum: 3 / 12" and `ffprobe -show_format` shows "TAG:track=3/12".
+- Still owed: `OVT_REQUIRE_CORPORA=1` ctest pass of the now-unconditional `trkn` assertion, recorded below when run:
+
+```sh
+python3 -I tests/corpora/synthetic/generate.py --only syn_m4a_itunes --out ~/wi1215/corp --check
+OVT_REQUIRE_CORPORA=1 OVT_CORPORA_DIR=~/wi1215/corp ctest --preset macos-arm64-debug -R "syn_m4a_itunes" --output-on-failure
+```
