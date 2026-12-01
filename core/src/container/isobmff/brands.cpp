@@ -662,6 +662,19 @@ bool transforms_in_order(const fb::ItemInfoT& item) {
 // WI-4.213: the MIAF item rows CNT-8011..8014, on the `meta` box. SPEC-ASSUMPTION(#930): the brand set, the image item
 // types and the `colr` exemptions below. Auxiliary images (`auxl`) and the tiles a derived
 // image reads (`dimg` targets) are not asked for `colr`: it sits on the image a reader displays.
+// The ids that the MIAF `colr` row does not ask: tiles a derived image reads and auxiliary images.
+std::set<uint32_t> colr_exempt(const ItemList& items) {
+  std::set<uint32_t> out;
+  for (const auto& i : items) {
+    out.insert(i->derived_of.begin(), i->derived_of.end());
+    const bool auxiliary = std::ranges::any_of(i->references, [](const auto& ref) { return ref->type == "auxl"; });
+    if (auxiliary || has_property(*i, "auxC")) {
+      out.insert(i->item_id);
+    }
+  }
+  return out;
+}
+
 void check_miaf(Run& r, std::string_view /*brand*/) {
   BoxNodeT* meta = nullptr;
   for (auto& n : r.top) {
@@ -674,19 +687,10 @@ void check_miaf(Run& r, std::string_view /*brand*/) {
     return;  // a miaf file without items is CNT-8010's business (mif1)
   }
   const ItemList items = build_item_index(r.file, r.top);
-  std::set<uint32_t> tiles;
-  std::set<uint32_t> auxiliary;
-  for (const auto& i : items) {
-    tiles.insert(i->derived_of.begin(), i->derived_of.end());
-    for (const auto& ref : i->references) {
-      if (ref->type == "auxl") {
-        auxiliary.insert(i->item_id);
-      }
-    }
-  }
-  unsigned counts[4] = {0, 0, 0, 0};
-  const auto flag = [&](unsigned row, DiagCode code, std::string message) {
-    if (++counts[row] <= kMaxItemFindings) {
+  const std::set<uint32_t> exempt = colr_exempt(items);
+  std::array<unsigned, 4> counts{};
+  const auto flag = [&](size_t row, DiagCode code, std::string message) {
+    if (++counts.at(row) <= kMaxItemFindings) {
       r.flag(*meta, code, std::move(message));
     }
   };
@@ -695,18 +699,18 @@ void check_miaf(Run& r, std::string_view /*brand*/) {
     if (!is_image_item(i->type)) {
       continue;
     }
+    const std::string what = id + " (" + i->type + ")";
     if (!has_property(*i, "ispe")) {
-      flag(0, DiagCode::CNT_8011, "MIAF image item " + id + " (" + i->type + ") has no ispe");
+      flag(0, DiagCode::CNT_8011, "MIAF image item " + what + " has no ispe");
     }
     if (i->is_primary && !has_property(*i, "pixi")) {
-      flag(1, DiagCode::CNT_8012, "MIAF primary item " + id + " (" + i->type + ") has no pixi");
+      flag(1, DiagCode::CNT_8012, "MIAF primary item " + what + " has no pixi");
     }
     if (!transforms_in_order(*i)) {
       flag(2, DiagCode::CNT_8013, "item " + id + ": clap, irot and imir are not in that order");
     }
-    if (!has_property(*i, "colr") && !tiles.contains(i->item_id) && !auxiliary.contains(i->item_id) &&
-        !has_property(*i, "auxC")) {
-      flag(3, DiagCode::CNT_8014, "MIAF image item " + id + " (" + i->type + ") has no colr");
+    if (!has_property(*i, "colr") && !exempt.contains(i->item_id)) {
+      flag(3, DiagCode::CNT_8014, "MIAF image item " + what + " has no colr");
     }
   }
 }

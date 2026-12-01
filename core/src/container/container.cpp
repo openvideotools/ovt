@@ -348,6 +348,30 @@ OVT_API ovt_status ovt_container_hdr_metadata(ovt_Container* container, int trac
   });
 }
 
+namespace {
+
+// The (offset, length) pairs of item `item_id` in the ContainerRoot buffer `items`, copied out with every pointer
+// checked. False when the buffer does not list the item.
+bool item_extents(const std::vector<uint8_t>& items, uint32_t item_id,
+                  std::vector<std::pair<uint64_t, uint64_t>>& extents) {
+  const auto* root = flatbuffers::GetRoot<ovt::fb::ContainerRoot>(items.data());
+  const auto* list = root != nullptr ? root->items() : nullptr;
+  for (flatbuffers::uoffset_t k = 0; list != nullptr && k < list->size(); ++k) {
+    const ovt::fb::ItemInfo* i = list->Get(k);
+    if (i == nullptr || i->item_id() != item_id) {
+      continue;
+    }
+    const auto* spans = i->extents();
+    for (flatbuffers::uoffset_t j = 0; spans != nullptr && j < spans->size(); ++j) {
+      extents.emplace_back(spans->Get(j)->offset(), spans->Get(j)->length());
+    }
+    return true;
+  }
+  return false;
+}
+
+}  // namespace
+
 OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out) {
   // SPEC-ASSUMPTION(#930): "ItemInfoList" is a ContainerRoot buffer that carries only `items`.
   if (container == nullptr || out == nullptr) {
@@ -381,24 +405,8 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
     if (items.empty()) {
       return OVT_E_UNSUPPORTED;
     }
-    // The extents of the item as (offset, length) pairs. Copied out of the buffer with every pointer checked.
     std::vector<std::pair<uint64_t, uint64_t>> extents;
-    bool found = false;
-    const auto* root = flatbuffers::GetRoot<ovt::fb::ContainerRoot>(items.data());
-    const auto* list = root != nullptr ? root->items() : nullptr;
-    for (flatbuffers::uoffset_t k = 0; list != nullptr && k < list->size(); ++k) {
-      const ovt::fb::ItemInfo* i = list->Get(k);
-      if (i == nullptr || i->item_id() != item_id) {
-        continue;
-      }
-      found = true;
-      const auto* spans = i->extents();
-      for (flatbuffers::uoffset_t j = 0; spans != nullptr && j < spans->size(); ++j) {
-        extents.emplace_back(spans->Get(j)->offset(), spans->Get(j)->length());
-      }
-      break;
-    }
-    if (!found) {
+    if (!item_extents(items, item_id, extents)) {
       return OVT_E_INVALID_ARG;
     }
     if (extents.empty()) {
@@ -417,11 +425,12 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
     }
     ovt::container::PageCache& cache = container->bytes.cache(*container->file->file);
     std::vector<uint8_t> bytes(static_cast<size_t>(total));
+    const std::span<uint8_t> all(bytes);
     size_t at = 0;
     for (const auto& e : extents) {
       const uint64_t wide = e.second;  // a variable: -Wuseless-cast flags a cast of a prvalue of the same type
       const auto length = static_cast<size_t>(wide);
-      if (cache.read(e.first, length, bytes.data() + at) != length) {
+      if (cache.read(e.first, length, all.subspan(at).data()) != length) {
         return OVT_E_CORRUPT;  // the file is shorter than the item says
       }
       at += length;

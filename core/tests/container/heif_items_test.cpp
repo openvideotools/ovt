@@ -114,71 +114,104 @@ Bytes ftyp_of(const Spec& s) {
   return box("ftyp", p);
 }
 
+// Where the data of each item sits: the `idat` and `mdat` payloads and each item's offset in its own.
+struct Layout {
+  Bytes idat;
+  Bytes mdat;
+  std::vector<uint64_t> idat_off;
+  std::vector<uint64_t> mdat_off;
+};
+
+Layout layout_of(const Spec& s) {
+  Layout l;
+  for (const Item& i : s.items) {
+    l.idat_off.push_back(l.idat.size());
+    l.mdat_off.push_back(l.mdat.size());
+    Bytes& target = i.in_idat ? l.idat : l.mdat;
+    target.insert(target.end(), i.data.begin(), i.data.end());
+  }
+  return l;
+}
+
+void append(Bytes& to, const Bytes& more) {
+  to.insert(to.end(), more.begin(), more.end());
+}
+
+Bytes infe_boxes(const Spec& s) {
+  Bytes out;
+  for (const Item& i : s.items) {
+    append(out, full("infe", 2, i.hidden ? 1U : 0U, cat({be(i.id, 2), be(0, 2), text(i.type), Bytes{0}})));
+  }
+  return out;
+}
+
+Bytes iloc_entries(const Spec& s, const Layout& l, uint64_t mdat_start) {
+  Bytes out;
+  for (size_t k = 0; k < s.items.size(); ++k) {
+    const Item& i = s.items[k];
+    const uint64_t at = i.in_idat ? l.idat_off[k] : mdat_start + l.mdat_off[k];
+    append(out, cat({be(i.id, 2), be(i.in_idat ? 1 : 0, 2), be(0, 2), be(1, 2), be(at, 4), be(i.data.size(), 4)}));
+  }
+  return out;
+}
+
+Bytes iref_children(const Spec& s) {
+  Bytes out;
+  for (const Ref& r : s.refs) {
+    Bytes to;
+    for (const uint32_t t : r.to) {
+      append(to, be(t, 2));
+    }
+    append(out, box(r.type, cat({be(r.from, 2), be(r.to.size(), 2), to})));
+  }
+  return out;
+}
+
+Bytes ipma_entries(const Spec& s) {
+  Bytes out;
+  for (const Item& i : s.items) {
+    append(out, cat({be(i.id, 2), be(i.props.size(), 1)}));
+    for (const uint8_t p : i.props) {
+      append(out, be(p, 1));
+    }
+  }
+  return out;
+}
+
+Bytes meta_box(const Spec& s, const Layout& l, uint64_t mdat_start) {
+  Bytes ipco;
+  for (const Bytes& p : s.properties) {
+    append(ipco, p);
+  }
+  const Bytes hdlr = full("hdlr", 0, 0, cat({be(0, 4), text("pict"), Bytes(12, 0), Bytes{0}}));
+  const Bytes iloc =
+      full("iloc", 1, 0, cat({Bytes{0x44, 0x00}, be(s.items.size(), 2), iloc_entries(s, l, mdat_start)}));
+  Bytes kids = cat({hdlr, full("pitm", 0, 0, be(s.primary, 2)),
+                    full("iinf", 0, 0, cat({be(s.items.size(), 2), infe_boxes(s)})), iloc});
+  if (!s.refs.empty()) {
+    append(kids, full("iref", 0, 0, iref_children(s)));
+  }
+  append(kids,
+         box("iprp", cat({box("ipco", ipco), full("ipma", 0, 0, cat({be(s.items.size(), 4), ipma_entries(s)}))})));
+  if (!l.idat.empty()) {
+    append(kids, box("idat", l.idat));
+  }
+  return full("meta", 0, 0, kids);
+}
+
 // ftyp, `meta` (hdlr, pitm, iinf, iloc v1, iref, iprp, idat) and an `mdat` that holds the data of the items that are
 // not in `idat`. `starts` receives the absolute offset of each mdat item in `s.items` order.
 Bytes build(const Spec& s, std::vector<uint64_t>* starts = nullptr) {
-  Bytes idat_data;
-  Bytes mdat_data;
-  std::vector<uint64_t> mdat_off;
-  std::vector<uint64_t> idat_off;
-  for (const Item& i : s.items) {
-    idat_off.push_back(idat_data.size());
-    mdat_off.push_back(mdat_data.size());
-    (i.in_idat ? idat_data : mdat_data) = cat({i.in_idat ? idat_data : mdat_data, i.data});
-  }
-  const auto meta_with = [&](uint64_t mdat_start) {
-    Bytes infes;
-    for (const Item& i : s.items) {
-      infes = cat({infes, full("infe", 2, i.hidden ? 1U : 0U, cat({be(i.id, 2), be(0, 2), text(i.type), Bytes{0}}))});
-    }
-    Bytes locs;
-    for (size_t k = 0; k < s.items.size(); ++k) {
-      const Item& i = s.items[k];
-      const uint64_t at = i.in_idat ? idat_off[k] : mdat_start + mdat_off[k];
-      locs = cat({locs, be(i.id, 2), be(i.in_idat ? 1 : 0, 2), be(0, 2), be(1, 2), be(at, 4), be(i.data.size(), 4)});
-    }
-    Bytes irefs;
-    for (const Ref& r : s.refs) {
-      Bytes to;
-      for (const uint32_t t : r.to) {
-        to = cat({to, be(t, 2)});
-      }
-      irefs = cat({irefs, box(r.type, cat({be(r.from, 2), be(r.to.size(), 2), to}))});
-    }
-    Bytes ipco;
-    for (const Bytes& p : s.properties) {
-      ipco = cat({ipco, p});
-    }
-    Bytes ipma;
-    for (const Item& i : s.items) {
-      Bytes assoc;
-      for (const uint8_t p : i.props) {
-        assoc = cat({assoc, be(p, 1)});
-      }
-      ipma = cat({ipma, be(i.id, 2), be(i.props.size(), 1), assoc});
-    }
-    const Bytes hdlr = full("hdlr", 0, 0, cat({be(0, 4), text("pict"), Bytes(12, 0), Bytes{0}}));
-    Bytes kids =
-        cat({hdlr, full("pitm", 0, 0, be(s.primary, 2)), full("iinf", 0, 0, cat({be(s.items.size(), 2), infes})),
-             full("iloc", 1, 0, cat({Bytes{0x44, 0x00}, be(s.items.size(), 2), locs}))});
-    if (!s.refs.empty()) {
-      kids = cat({kids, full("iref", 0, 0, irefs)});
-    }
-    kids = cat({kids, box("iprp", cat({box("ipco", ipco), full("ipma", 0, 0, cat({be(s.items.size(), 4), ipma}))}))});
-    if (!idat_data.empty()) {
-      kids = cat({kids, box("idat", idat_data)});
-    }
-    return full("meta", 0, 0, kids);
-  };
+  const Layout l = layout_of(s);
   const Bytes ftyp = ftyp_of(s);
-  const uint64_t mdat_start = ftyp.size() + meta_with(0).size() + 8;
+  const uint64_t mdat_start = ftyp.size() + meta_box(s, l, 0).size() + 8;
   if (starts != nullptr) {
     starts->clear();
-    for (const uint64_t o : mdat_off) {
+    for (const uint64_t o : l.mdat_off) {
       starts->push_back(mdat_start + o);
     }
   }
-  return cat({ftyp, meta_with(mdat_start), box("mdat", mdat_data)});
+  return cat({ftyp, meta_box(s, l, mdat_start), box("mdat", l.mdat)});
 }
 
 Bytes grid_payload(uint8_t rows, uint8_t columns, uint32_t w, uint32_t h, bool wide = false) {
