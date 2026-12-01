@@ -105,7 +105,8 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
       "${app_dir}/qml/panels/SyntaxPanel.qml"
-      "${app_dir}/qml/controls/BitRibbon.qml")
+      "${app_dir}/qml/controls/BitRibbon.qml"
+      "${app_dir}/qml/controls/AnalysisPendingBand.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
@@ -198,6 +199,10 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/unit_list_model.cpp"
     "${app_dir}/src/models/bookmarks_model.h"
     "${app_dir}/src/models/bookmarks_model.cpp"
+    "${app_dir}/src/models/frame_analysis_store.h"
+    "${app_dir}/src/models/frame_analysis_store.cpp"
+    "${app_dir}/src/models/analysis_host.h"
+    "${app_dir}/src/models/analysis_host.cpp"
     "${app_dir}/src/dock/dock_model.h"
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"
