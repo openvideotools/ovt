@@ -768,6 +768,8 @@ Any rule chapter 06 adds is picked up automatically because the tests iterate th
 | `test_xplugin_index_consistency` | `StreamIndex` vs plugin output | `FrameInfo` in `FrameAnalysis.frame` equals the index's `FrameInfo` for that `decode_index` (type, poc, shown, refs declared) | exact, except `dpb_after` which the plugin may fill when the index could not |
 | `test_xplugin_yuview_csv` | `ovt analyze --format yuview` (chapter 12 §12.1.4; `yuview-csv` is an accepted alias) vs YUView's own CSV for the same stream (committed from YUView 2.x `File → Export statistics` on `syn_h265_amp_sao_on` using its libde265 decoder) | block rectangles and values for the statistic types both tools have (`PredMode`, `IntraDir`, `MV0/1`, `TU depth`); the OVT file also passes `tools/yuview_csv_lint.py` (WI-2.584) | exact (YUView CSV values are integers) |
 
+Ownership (#927): WI-2.153 delivers the parameterised driver (`core/tests/analysis/plugin_conformance.cpp`) and `test_xplugin_index_consistency`, the one row that needs no oracle. Each other row is registered, as a call of the same driver, by the WI that brings its oracle: `test_xplugin_av1_aom_vs_inspect` by WI-2.581; `test_xplugin_hevc_de265_vs_hm` by WI-2.582 (`hm_cu_dump`, phase 2) and WI-4.596 (`ovt-plugin-hm`, phase 4); `test_xplugin_h264_ffmpeg_vs_jm` by WI-2.583 (phase 2 fields) and WI-4.595 (all `AvcMb` fields); `test_xplugin_recon_equal` per plugin by WI-2.581, WI-2.582 and WI-2.583; `test_xplugin_yuview_csv` by WI-2.584. No row is dropped; each runs where its oracle exists.
+
 ---
 
 ## 14.7 Fuzzing
@@ -1356,7 +1358,7 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 **Notes / pitfalls:** superseded WI: the rule implementations and negative tests belong to chapter 06 WI-0.086; this WI only keeps the golden sweep so that a rule added later cannot silently break the phase-2 goldens.
 
 ### WI-2.581 — Golden suite: `ovt-plugin-aom` vs `inspect`
-**Goal:** §14.4.5 and `test_xplugin_av1_aom_vs_inspect` green on the `aom` fast subset and `syn_av1_*`.
+**Goal:** §14.4.5 and `test_xplugin_av1_aom_vs_inspect` green on the `aom` fast subset and `syn_av1_*`; `test_xplugin_recon_equal` for `ovt-plugin-aom` (§14.6.2 ownership, #927).
 **Depends on:** WI-0.566, WI-0.086 (validator), WI-2.157 (`ovt-plugin-aom` with accounting).
 **Produces:** golden entries, `plugins/ovt-plugin-aom/tests/test_aom_*.cpp`, `fuzz_plugin_push_aom`.
 **Interface:** `ovt analyze <in> --plugin aom --all --order decode --format json` (§14.4.5) vs `<id>.aom-inspect.json`; until `ovt analyze --plugin aom` exists the suite loads the plugin through `PluginRegistry`, pushes one OBU per call like the host and converts the `FrameAnalysis` in the test — a follow-up swaps the driver, the name map stays (#499). IVF and Section 5 OBU files only; Annex B and container-wrapped entries (`aom_av1_1_b8_03_size{up,down}.mkv`, `syn_av1_annexb*`) need the host demuxer and wait for that driver.
@@ -1366,7 +1368,7 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 **Notes / pitfalls:** `bits_x8` per block must be summed from the oracle's symbols; the oracle has no per-block total.
 
 ### WI-2.582 — Golden suite: `ovt-plugin-de265` vs HM grid
-**Goal:** §14.4.4 and `test_xplugin_hevc_de265_vs_hm` green on the `jctvc` Main/Main10 fast subset.
+**Goal:** §14.4.4 and `test_xplugin_hevc_de265_vs_hm` (the `hm_cu_dump` half) green on the `jctvc` Main/Main10 fast subset; `test_xplugin_recon_equal` for `ovt-plugin-de265` (§14.6.2 ownership, #927).
 **Depends on:** WI-0.567, WI-0.563 (`hm_cu_dump`), WI-0.086 (validator), WI-2.164 (`ovt-plugin-de265`).
 **Produces:** golden entries, `plugins/ovt-plugin-de265/tests/*.cpp`, `fuzz_plugin_push_de265`, recon equality test vs FFmpeg.
 **Interface:** `ovt analyze <in> --plugin de265 --all --format json --fields …` (§14.4.4) vs `<id>.hm-grid.json`.
@@ -1376,7 +1378,7 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 **Notes / pitfalls:** HM MVs are 1/4-pel; the ×4 conversion lives in the normaliser.
 
 ### WI-2.583 — Golden suite: `ovt-plugin-ffmpeg` (H.264 MVs/QP) vs `ffmpeg_mvs` and JM QP
-**Goal:** phase-2 H.264 parity per §14.4.3/14.4.3a.
+**Goal:** phase-2 H.264 parity per §14.4.3/14.4.3a: `test_xplugin_h264_ffmpeg_vs_jm` (phase-2 fields) and `test_xplugin_recon_equal` for `ovt-plugin-ffmpeg` (§14.6.2 ownership, #927).
 **Depends on:** WI-0.567, WI-0.086 (validator), WI-2.170 (`ovt-plugin-ffmpeg` side data mapping).
 **Produces:** golden entries, `plugins/ovt-plugin-ffmpeg/tests/*.cpp`, `fuzz_plugin_push_ffmpeg`.
 **Interface:** `ovt analyze <in> --plugin ffmpeg --all --order decode --format json` (§14.4.3) vs `<id>.ffmpeg-mvs.json` and `<id>.jm-trace.json`.
@@ -1457,7 +1459,7 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 **Notes / pitfalls:** JM traces skipped MBs implicitly; the normaliser synthesises them (§14.4.3).
 
 ### WI-4.596 — Golden suite: `ovt-plugin-hm` and `ovt verify --hash-sei`
-**Goal:** HM plugin equals `hm_cu_dump` incl. RExt; picture-hash verification tested per §14.5.4.
+**Goal:** HM plugin equals `hm_cu_dump` incl. RExt (the `ovt-plugin-hm` half of `test_xplugin_hevc_de265_vs_hm`, §14.6.2 ownership, #927); picture-hash verification tested per §14.5.4.
 **Depends on:** WI-0.563, WI-4.105, WI-4.106, WI-0.553 (`tools/corrupt.py`).
 **Produces:** golden entries for `jctvc` incl. `RExt`, `tests/golden/h265/corrupt/*.bit` (generated with `tools/corrupt.py` of WI-0.553), `core/tests/verify/test_verify_picture_hash.cpp`.
 **Interface:** `ovt verify <in> --hash-sei [--plugin hm]` (chapter 12 §12.2.12; `--picture-hash` alias) → per-picture `match|mismatch` report with `DEC-H265-0001`.

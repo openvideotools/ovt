@@ -999,7 +999,7 @@ ovt_status ovt_container_sample_table(ovt_Container*, int track_index, uint32_t 
 ovt_status ovt_container_fragments(ovt_Container*, int track_index, ovt_Job* job, ovt_Buffer* out /* FragmentTimeline */);
 ovt_status ovt_container_encryption(ovt_Container*, int track_index, uint64_t first, uint64_t count /*0 = all*/, ovt_Buffer* out /* EncryptionInfo */);
 ovt_status ovt_container_hdr_metadata(ovt_Container*, int track_index, ovt_Job* job, ovt_Buffer* out /* HdrMetadata */, ovt_ColorDescription* out_color /*nullable*/);
-ovt_status ovt_container_items(ovt_Container*, ovt_Buffer* out /* ContainerRoot.items as ItemInfoList */);           /* phase 4, HEIF/AVIF (WI-4.213) */
+ovt_status ovt_container_items(ovt_Container*, ovt_Buffer* out /* a ContainerRoot (identifier OVTC) carrying only items:[ItemInfo]; empty for an ISOBMFF file without HEIF items, OVT_E_UNSUPPORTED for other formats (#930) */);           /* phase 4, HEIF/AVIF (WI-4.213) */
 ovt_status ovt_container_item_bytes(ovt_Container*, uint32_t item_id, ovt_Buffer* out);                              /* phase 4 */
 ovt_status ovt_container_validate(ovt_Container*, ovt_Buffer* out /* [Diagnostic] as DiagnosticList */);
 ovt_status ovt_container_demux_check(ovt_Container*, ovt_Buffer* out /* DiagnosticList: the CNT-0901..0904 findings of the track ↔ stream matching, chapter 08 §8.1.4; opens the libavformat Demuxer over the container's file (chapter 08 §8.7) and runs match_tracks; `ovt probe --demux-check` (WI-1.232b) */);
