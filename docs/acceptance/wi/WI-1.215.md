@@ -33,3 +33,15 @@ ffprobe -v error -show_chapters -of csv=p=0 -show_entries chapter=start_time \
 ```
 
 Both lists of chapter start times must agree with the `chapters/chapter[i]/start_time` fields (100 ns ticks / 1e7).
+
+## Mini record (AT1 and AT3 on the generated corpora): PASS
+
+- Date 2026-12-01 09:22 UTC, head 57df000 (PR #938), Mac Mini, Apple M4 (arm64), macOS 15.8.2, preset `macos-arm64-debug`.
+  `generate.py`, `MP4Box` (GPAC 2.4) and `ffprobe` (n7.1.1) ran in the pinned oracle image.
+- Corpora generated with `--check` (rc 0), SHA-256 equal to the manifest: `syn_m4a_itunes`
+  `6d2969572447fface970681797301857abf9a6b7fe63d813d2fe6ebf2e048114`, `syn_mp4_nero_chapters`
+  `5ab80ab883b7d9d4c697327cb263d2fdec9c353fdd2e2889ca2a22e9acf74a35`.
+- ctest 2 of 2 passed: `syn_m4a_itunes: ©nam is Title with well_known_type 1 (AT1)` and
+  `syn_mp4_nero_chapters: chpl start times match ffprobe's chapters (AT3)`.
+- `MP4Box -info` and `ffprobe -show_chapters` agree on the chapter starts: Opening 0.000 s, Middle 1.000 s,
+  Ending 1.600 s. Full log: `mini-938-wi1215-at-20261201T092242Z.txt` (project files).
