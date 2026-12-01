@@ -165,6 +165,7 @@ struct StreamHandles {
   ovt_Stream* stream = nullptr;
   ovt_Analysis* analysis = nullptr;
   std::unique_ptr<FrameAnalyzer> analyzer;  // over `analysis`
+  bool leak = false;  // set when a job may still use the handles and the deferred close could not be set up
 
   explicit StreamHandles(std::shared_ptr<StreamCoreApi> core) : api(std::move(core)) {}
   StreamHandles(const StreamHandles&) = delete;
@@ -172,6 +173,10 @@ struct StreamHandles {
   StreamHandles(StreamHandles&&) = delete;
   StreamHandles& operator=(StreamHandles&&) = delete;
   ~StreamHandles() {
+    if (leak) {  // never close under a running job: leaking at out-of-memory is the lesser harm
+      [[maybe_unused]] const FrameAnalyzer* leaked = analyzer.release();
+      return;
+    }
     analyzer.reset();
     if (analysis != nullptr) {
       api->analysis_close(analysis);
@@ -281,7 +286,10 @@ StreamSession::StreamSession(QString file_id, QString path, int stored_track, Jo
 }
 
 StreamSession::~StreamSession() {
-  close();
+  try {
+    close();
+  } catch (...) {  // out of memory while closing: close() leaves the handles open rather than unsafe
+  }
 }
 
 void StreamSession::open() {
@@ -355,20 +363,33 @@ void StreamSession::close() {
   }
   // A job did not stop within the wait (GUI-JOB-0001): it still uses the handles, so they close once it returns.
   // The connection goes once it has fired (or with JobsModel, whose pool has then waited for every job).
-  std::shared_ptr<StreamHandles> held(std::move(handles_));
-  auto connection = std::make_shared<QMetaObject::Connection>();
-  *connection = connect(jobs_, &JobsModel::ownerIdle, jobs_,
-                        [connection, held, owner = owner_, self = QPointer<StreamSession>(this),
-                         id = file_id_](const QString& idle) mutable {
-                          if (idle != owner) {
-                            return;
-                          }
-                          held.reset();
-                          if (self != nullptr) {
-                            Q_EMIT self->closed(id);
-                          }
-                          QObject::disconnect(*connection);
-                        });
+  // Until the connection holds them, the handles must not close (also not while unwinding from bad_alloc).
+  StreamHandles* handles = handles_.get();
+  if (handles != nullptr) {
+    handles->leak = true;
+  }
+  try {
+    std::shared_ptr<StreamHandles> held(std::move(handles_));
+    auto connection = std::make_shared<QMetaObject::Connection>();
+    *connection = connect(jobs_, &JobsModel::ownerIdle, jobs_,
+                          [connection, held, owner = owner_, self = QPointer<StreamSession>(this),
+                           id = file_id_](const QString& idle) mutable {
+                            if (idle != owner) {
+                              return;
+                            }
+                            held.reset();
+                            if (self != nullptr) {
+                              Q_EMIT self->closed(id);
+                            }
+                            QObject::disconnect(*connection);
+                          });
+    if (handles != nullptr) {
+      handles->leak = false;  // the connection owns them now and closes them once the job has returned
+    }
+  } catch (...) {
+    handles_.reset();  // leaks them (leak is still set)
+    throw;
+  }
 }
 
 QVariantList StreamSession::trackList() const {
@@ -399,7 +420,10 @@ StreamSessions::~StreamSessions() {
   const QList<StreamSession*> open = sessions_.values();
   sessions_.clear();
   for (StreamSession* session : open) {
-    session->close();
+    try {
+      session->close();
+    } catch (...) {  // as ~StreamSession
+    }
   }
 }
 
