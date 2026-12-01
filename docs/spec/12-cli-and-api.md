@@ -1636,7 +1636,7 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 ### WI-2.523 — `ovt_analysis_range` callback API and LRU plane store exposure
 **Goal:** Implement the range API and `ovt_analysis_plane(_copy)` with the 4-frame plane LRU of §0.7 rule 3.
 **Depends on:** WI-2.151, WI-2.152 (analysis host).
-**Produces:** `core/src/analysis/c_api.cpp`, tests.
+**Produces:** `core/src/api/analysis_api.cpp` (extended: `ovt_analysis_range`, `ANA-LRU-0001`; the home of every `ovt_analysis_*` entry point per §12.3.1 rule 8 and WI-2.151 — the former `core/src/analysis/c_api.cpp` was a stale name, #935), `core/tests/analysis/test_analysis_api.cpp` (range and eviction tests), `core/tests/analysis/mock_plugin/mock_plugin.cpp` (`OVT_MOCK_PLANE_SIZE` knob).
 **Interface:** §12.3.10.
 **Steps:** 1. `ovt_analysis_range`: iterate decode indices through the analysis host, invoking the callback inside a `noexcept` wrapper (rule 8) and translating a non-zero return into `OVT_E_CANCELLED`; 2. `blob_id` → `PictureStore` lookup (chapter 06 §6.6) for `ovt_analysis_plane`, tightly packed copy for `_plane_copy`; 3. LRU of 4 frames with `ANA-LRU-0001` on a miss; 4. tests with the 60-frame synthetic GOP and RSS measurement.
 **Acceptance tests:** 1. Given a 60-frame GOP, When `ovt_analysis_range(0,59)`, Then callback invoked 60 times in decode order and RSS stays < 1 GB at 4K. 2. Given a `blob_id` of a frame evicted from the LRU, When `ovt_analysis_plane` is called with it, Then `ovt_analysis_plane` returns `OVT_E_INVALID_ARG` with diagnostic `ANA-LRU-0001`.
