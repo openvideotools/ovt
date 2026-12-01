@@ -426,7 +426,7 @@ uint64_t decode_padb(BoxContext& /*ctx*/, BitReader& br, FieldBuilder& fb) {
     return 0;
   }
   const uint32_t sample_count = fb.u32("sample_count");
-  const uint32_t declared = static_cast<uint32_t>((uint64_t{sample_count} + 1U) / 2U);
+  const auto declared = static_cast<uint32_t>((uint64_t{sample_count} + 1U) / 2U);
   const uint32_t entries = fitting_entries(fb, declared, 1);
   fb.array("entries", entries);
   for (uint32_t i = 0; i < entries; ++i) {

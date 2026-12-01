@@ -78,8 +78,6 @@ Bytes bits(std::initializer_list<std::pair<uint64_t, unsigned>> fields) {
   return out;
 }
 
-constexpr uint32_t kEng = 0x15C7;  // the packed language code of "eng"
-
 Bytes ftyp() {
   return box("ftyp", cat({text("isom"), be(0, 4), text("isom")}));
 }
