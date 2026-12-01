@@ -352,8 +352,8 @@ OVT_API ovt_status ovt_analysis_range(ovt_Analysis* analysis, int first_decode_i
     for (int t = first_decode_index; t <= last_decode_index; ++t) {
       // Each frame decodes under the job (a cancelled job is OVT_E_CANCELLED before the next frame, §7.5.3 A4) and
       // its planes enter the store's plane LRU; the callback then runs on this, the calling, thread.
-      const ovt_status st = ovt::jobs::run(
-          job, "analysis", [&](ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink&) {
+      const ovt_status st =
+          ovt::jobs::run(job, "analysis", [&](ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink&) {
             fb.clear();
             return analysis->session->frame(t, plane_stage_mask, &cancel, fb);
           });
@@ -362,8 +362,8 @@ OVT_API ovt_status ovt_analysis_range(ovt_Analysis* analysis, int first_decode_i
       }
       note_delivered_planes(*analysis, fb);
       if (job != nullptr) {
-        ovt::jobs::report(*job, ovt::jobs::Progress{static_cast<uint64_t>(t - first_decode_index) + 1, total,
-                                                    "analysis"});
+        ovt::jobs::report(*job,
+                          ovt::jobs::Progress{static_cast<uint64_t>(t - first_decode_index) + 1, total, "analysis"});
       }
       const ovt_Buffer view{fb.data(), fb.size()};
       if (invoke_frame_callback(cb, view, user) != 0) {

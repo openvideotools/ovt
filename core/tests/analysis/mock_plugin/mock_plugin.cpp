@@ -131,7 +131,7 @@ LumaSize luma_size(uint32_t cells_w, uint32_t cells_h) {
     char* end = nullptr;
     const unsigned long w = std::strtoul(text, &end, 10);  // NOLINT(google-runtime-int): strtoul's type
     if (end != text && *end == 'x') {
-      const char* h_text = end + 1;                             // NOLINT(*-pro-bounds-pointer-arithmetic): past 'x'
+      const char* h_text = end + 1;                            // NOLINT(*-pro-bounds-pointer-arithmetic): past 'x'
       const unsigned long h = std::strtoul(h_text, &end, 10);  // NOLINT(google-runtime-int): strtoul's type
       if (end != h_text && *end == '\0' && w > 0 && h > 0 && w <= 16384 && h <= 16384) {
         return LumaSize{static_cast<uint32_t>(w), static_cast<uint32_t>(h)};

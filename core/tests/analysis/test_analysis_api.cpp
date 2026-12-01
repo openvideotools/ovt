@@ -148,8 +148,8 @@ Bytes synthetic_h264(int frames) {
   sps.ue(2);     // pic_order_cnt_type 2: output order = decode order
   sps.ue(1);     // max_num_ref_frames
   sps.flag(false);
-  sps.ue(0);  // pic_width_in_mbs_minus1
-  sps.ue(0);  // pic_height_in_map_units_minus1
+  sps.ue(0);        // pic_width_in_mbs_minus1
+  sps.ue(0);        // pic_height_in_map_units_minus1
   sps.flag(true);   // frame_mbs_only_flag
   sps.flag(false);  // direct_8x8_inference_flag
   sps.flag(false);  // frame_cropping_flag
@@ -158,8 +158,8 @@ Bytes synthetic_h264(int frames) {
   sps.emit(out);
   BitWriter pps;
   pps.nal(3, 8);
-  pps.ue(0);  // pic_parameter_set_id
-  pps.ue(0);  // seq_parameter_set_id
+  pps.ue(0);        // pic_parameter_set_id
+  pps.ue(0);        // seq_parameter_set_id
   pps.flag(false);  // entropy_coding_mode_flag (CAVLC)
   pps.flag(false);  // bottom_field_pic_order_in_frame_present_flag
   pps.ue(0);        // num_slice_groups_minus1
@@ -179,9 +179,9 @@ Bytes synthetic_h264(int frames) {
     const bool idr = n == 0;
     BitWriter slice;
     slice.nal(idr ? 3 : 2, idr ? 5 : 1);
-    slice.ue(0);            // first_mb_in_slice
-    slice.ue(idr ? 7 : 5);  // slice_type: I / P (all slices of the picture)
-    slice.ue(0);            // pic_parameter_set_id
+    slice.ue(0);                                 // first_mb_in_slice
+    slice.ue(idr ? 7 : 5);                       // slice_type: I / P (all slices of the picture)
+    slice.ue(0);                                 // pic_parameter_set_id
     slice.u(8, static_cast<uint64_t>(n % 256));  // frame_num
     if (idr) {
       slice.ue(0);  // idr_pic_id
@@ -377,8 +377,7 @@ TEST_CASE("ovt_analysis_frame: a caller-owned FrameAnalysis whose planes resolve
   ovt_analysis_close(again);
 }
 
-TEST_CASE("ovt_analysis_frame: argument errors, cancellation through the job",
-          "[analysis][api][fast]") {
+TEST_CASE("ovt_analysis_frame: argument errors, cancellation through the job", "[analysis][api][fast]") {
   Opened o;
   REQUIRE(ovt_analysis_open(o.stream, nullptr, &o.analysis) == OVT_OK);
   ovt_Buffer buf{nullptr, 0};
@@ -399,7 +398,6 @@ TEST_CASE("ovt_analysis_frame: argument errors, cancellation through the job",
   REQUIRE(ovt_analysis_frame(o.analysis, 0, 0, job, &buf) == OVT_OK);
   CHECK(as_fa(take(buf))->frame()->id()->decode_index() == 0);
   ovt_job_free(job);
-
 }
 
 // ---- WI-2.523: ovt_analysis_range and the plane LRU ------------------------------------------------------------
@@ -436,7 +434,9 @@ int collect(const ovt_Buffer* fa, void* user) {
   return c.stop_after > 0 && n >= c.stop_after ? 1 : 0;
 }
 
-std::string last_error() { return ovt_last_error_json(); }
+std::string last_error() {
+  return ovt_last_error_json();
+}
 
 // Peak resident set size of this process so far, in bytes.
 uint64_t peak_rss_bytes() {
@@ -474,9 +474,10 @@ TEST_CASE("the synthetic 60-frame GOP indexes as one RAP and 59 P frames", "[ana
   }
 }
 
-TEST_CASE("WI-2.523 AT1: ovt_analysis_range(0, 59) invokes the callback 60 times in decode order and the planes of"
-          " a 4K GOP stay under 1 GB",
-          "[analysis][api][fast]") {
+TEST_CASE(
+    "WI-2.523 AT1: ovt_analysis_range(0, 59) invokes the callback 60 times in decode order and the planes of"
+    " a 4K GOP stay under 1 GB",
+    "[analysis][api][fast]") {
   // The disk cache would otherwise compress 60 frames of 4K planes (chapter 7 §7.5.5); this test is about the
   // in-memory plane LRU.
   REQUIRE(ovt_cache_set_enabled(0) == OVT_OK);
