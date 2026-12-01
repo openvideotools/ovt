@@ -222,6 +222,17 @@ void add_frame_derived(const av1::FrameHeader& fh, Derived& d) {
   d["tile_cols_log2"] = {ti.TileColsLog2};
   d["tile_rows_log2"] = {ti.TileRowsLog2};
   d["mi_col_starts"] = ints(ti.MiColStarts);
+  // GStreamer keeps one increment_tile_rows_log2 member (it has none for columns): the last bit of the unary run
+  // (AV1 §5.9.15), 0 when the run stopped below maxLog2TileRows, 1 when it reached it; no bit is read when
+  // minLog2TileRows equals maxLog2TileRows.
+  if (ti.uniform_tile_spacing_flag) {
+    const int64_t min_log2_tile_rows = std::max<int64_t>(int64_t{ti.minLog2Tiles} - ti.TileColsLog2, 0);
+    if (ti.TileRowsLog2 < ti.maxLog2TileRows) {
+      d["increment_tile_rows_log2"] = {0};
+    } else if (ti.TileRowsLog2 > min_log2_tile_rows) {
+      d["increment_tile_rows_log2"] = {1};
+    }
+  }
   d["mi_row_starts"] = ints(ti.MiRowStarts);
   // GStreamer stores TileSizeBytes only when tile_size_bytes_minus_1 is coded (more than one tile), 0 otherwise.
   d["tile_size_bytes"] = {ti.TileColsLog2 > 0 || ti.TileRowsLog2 > 0 ? ti.TileSizeBytes : 0};
@@ -346,6 +357,10 @@ void add_show_existing_derived(const av1::FrameState& s, Derived& d) {
 // `origin_bytes`: the OBU header and obu_size field, which OVT's byte offsets count and GStreamer's do not.
 void add_tile_group_derived(const av1::TileGroup& tg, uint32_t num_tiles, uint64_t origin_bytes, Derived& d) {
   d["num_tiles"] = {num_tiles};
+  // tg_start / tg_end are 0 and NumTiles - 1 when tile_start_and_end_present_flag is 0 (AV1 §5.11.1); GStreamer
+  // stores them either way.
+  d["tg_start"] = {tg.tg_start};
+  d["tg_end"] = {tg.tg_end};
   std::vector<int64_t> offset(num_tiles, 0);
   std::vector<int64_t> size(num_tiles, 0);
   std::vector<int64_t> row(num_tiles, 0);
