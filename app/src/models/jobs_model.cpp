@@ -129,8 +129,12 @@ quint64 JobsModel::enqueue(const QString& name, JobBody body, const QString& own
       shared->phase = kFinished;
     });
   }
-  if (!timer_.isActive()) {
+  // The timer idles at 1 s while only finished entries linger (tick()); a new job needs the fast tick at once, or
+  // its completion would be seen up to a second late (WI-2.480: the analysis band waits for the arrival).
+  if (timer_.interval() != kTickMs) {
     timer_.setInterval(kTickMs);
+  }
+  if (!timer_.isActive()) {
     timer_.start();
   }
   Q_EMIT changed();

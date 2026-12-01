@@ -363,7 +363,7 @@
       {"cmd": ["mp4encrypt", "--method", "PIFF-CTR", "--key", "1:00112233445566778899aabbccddeeff:0a610676cb88f302", "--property", "1:KID:0123456789abcdef0123456789abcdef", "f_piff.mp4", "e_piff.ismv"]},
       {"cmd": ["{python}", "{repo}/tools/mp4_pin_times.py", "e_piff.ismv", "syn_mp4_piff.ismv"]}]},
     {"recipe": "70", "id": "syn_m4a_itunes", "features": ["ilst"], "tags": ["fast"], "files": ["syn_m4a_itunes.m4a"], "aliases": ["itunes_tagged.m4a"], "steps": [
-      {"cmd": ["ffmpeg", "-f", "lavfi", "-i", "sine=f=440:d=5", "-c:a", "aac", "-metadata", "title=Title", "-metadata", "artist=Artist", "-metadata", "location=+48.8584+002.2945/", "-f", "ipod", "syn_m4a_itunes.m4a"]}]},
+      {"cmd": ["ffmpeg", "-f", "lavfi", "-i", "sine=f=440:d=5", "-c:a", "aac", "-metadata", "title=Title", "-metadata", "artist=Artist", "-metadata", "track=3/12", "-metadata", "location=+48.8584+002.2945/", "-f", "ipod", "syn_m4a_itunes.m4a"]}]},
     {"recipe": "70", "id": "syn_mp4_nero_chapters", "features": ["chpl"], "tags": ["fast"], "needs": ["syn_h264_multislice_cavlc"], "files": ["syn_mp4_nero_chapters.mp4"], "aliases": ["nero_chapters.mp4"], "steps": [
       {"cmd": ["MP4Box", "-for-test", "-add", "syn_h264_multislice_cavlc.264:fps=30", "-chap", "{repo}/tests/corpora/synthetic/chapters.txt", "-new", "syn_mp4_nero_chapters.mp4"]}]},
     {"recipe": "70", "id": "syn_avif_10bit", "features": ["avif"], "tags": ["fast"], "needs": ["src_1080p_10bit.y4m"], "files": ["syn_avif_10bit.avif"], "aliases": ["avif_10bit.avif"], "steps": [

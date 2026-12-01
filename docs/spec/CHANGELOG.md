@@ -2,13 +2,19 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
-## 1.0.0-rc64 — 2026-12-01
+## 1.0.0-rc65 — 2026-12-01
 
 PATCH-level: spec-amendment pass 44 folds in the Fable reviewer's rulings on `spec-question` issue #930 items 2 to 5 from WI-4.213 (item 1 went in with pass 43). No requirement text changes; no schema, public header signature, plugin ABI or CLI grammar change (the `ovt_container_item_bytes` doc comment in `core/include/ovt/container.h` is WI-4.213's to update, covered by the ruling).
 
 - 08 §8.4.5 MIAF brand row — the MIAF rows run when `ftyp` carries `miaf`, `MA1A`, `MA1B` or `avif`; an image item is a coded image (`hvc1`, `hev1`, `avc1`, `av01`, `vvc1`, `jpeg`, `j2k1`) or a derived image (`grid`, `iovl`, `iden`, `tmap`); findings sit on the `meta` box with the item id, at most 32 per code per file; `CNT-8014` exempts `dimg` tiles and auxiliary images (`auxl`/`auxC`) — WI-4.213 (#930 items 3 and 4)
 - 08 WI-4.213 Interface — `ItemInfo.width/height` come from `ispe`, else from the `grid`/`iovl` payload's `output_width/height`; `iden` and coded items without `ispe` stay 0; the matching `ovt_container.fbs` and chapter 06 comment ("0 otherwise") waits for the next schema PR with the owner's OK — WI-4.213 (#930 item 2)
 - 12 §12.3.7 `ovt_container_item_bytes` — statuses: `OVT_E_INVALID_ARG` (NULL arg, unknown item id), `OVT_E_UNSUPPORTED` (construction method 2, non-self-contained data reference, over 1 GiB), `OVT_E_CORRUPT` with last-error `CNT-8003` (extent outside the file or `idat`; the proposal's `OVT_E_UNSUPPORTED` for that case corrected), `OVT_E_IO` (read error inside a valid extent); a zero-length item is `OVT_OK` with an empty buffer — WI-4.213 (#930 item 5)
+
+## 1.0.0-rc64 — 2026-12-01
+
+PATCH-level: the answer of `spec-question` issue #936 from the WI-1.215 thread. No requirement text changes.
+
+- 14 §14.2 recipe 70 — the `ffmpeg` command for `syn_m4a_itunes` adds `-metadata track=3/12`, so the file carries a `trkn` item and WI-1.215 AT1 can read "3/12" from the corpus file (the manifest `sha256` and `size_bytes` change with it) — WI-1.215 (#936)
 
 ## 1.0.0-rc63 — 2026-12-01
 

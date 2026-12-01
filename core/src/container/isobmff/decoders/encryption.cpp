@@ -28,6 +28,7 @@
 #include "container/diagnostics.h"
 #include "container/isobmff/box_context.h"
 #include "container/isobmff/box_registry.h"
+#include "container/isobmff/decoders/encryption.h"
 #include "container/isobmff/decoders/pb_lite.h"
 #include "container/isobmff/decoders/pssh_systems.h"
 #include "container/isobmff/field_builder.h"
@@ -837,6 +838,14 @@ uint64_t decode_pssh(BoxContext& /*ctx*/, BitReader& br, FieldBuilder& fb) {
 }
 
 }  // namespace
+
+uint64_t decode_senc_fields(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
+  return decode_senc(ctx, br, fb);
+}
+
+uint64_t decode_pssh_fields(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
+  return decode_pssh(ctx, br, fb);
+}
 
 // One registration per §8.3.8 row with fields (`sinf` and `schi` are containers).
 OVT_BOX_DECODER("frma", "*", &decode_frma)

@@ -29,6 +29,8 @@ add_executable(
   models/test_spec_ref.cpp
   models/test_dock_model.cpp
   models/test_bookmarks_model.cpp
+  models/test_frame_analysis_store.cpp
+  models/test_stats_aggregator.cpp
   models/test_sample_streams.cpp
   models/test_picture_controller.cpp
   models/test_compare_controller.cpp
@@ -64,6 +66,9 @@ add_executable(
   ../src/models/ref_graph_layout.cpp
   ../src/models/unit_list_model.cpp
   ../src/models/bookmarks_model.cpp
+  ../src/models/frame_analysis_store.cpp
+  ../src/models/stats_aggregator.cpp
+  ../../core/src/model/yuview_csv.cpp
   ../src/dock/dock_model.cpp)
 set_target_properties(ovt_tests_app_models PROPERTIES AUTOMOC ON)
 qt_add_resources(
