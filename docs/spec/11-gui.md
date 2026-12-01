@@ -576,7 +576,7 @@ The map is user-editable (`keymap.json` in the settings directory of §11.2.5: `
 | Left click | Tap | Picture | Select block at cycle level; repeated → cycle |
 | Shift+drag | Long-press then drag | Picture | Selection rectangle |
 | Ctrl+click | Long-press (600 ms) | Picture | Pin/unpin pixel probe |
-| Right-click | Long-press (600 ms) on a block / two-finger tap | all | Context menu ("Details") |
+| Right-click | Long-press (600 ms) on a block / two-finger tap | all | Context menu ("Details"; until block hit-testing exists in the Picture panel, "Details" is disabled there, two-finger tap opens the menu and long-press pins the probe, #929) |
 | Double-click | Double-tap | Picture | Reset zoom to fit |
 | Double-click | Double-tap | Timeline / Ref graph / Units / Diagnostics | Navigate (seek / jump) |
 | Drag | Drag | Timeline | Range selection; dragging the divider in Split compare moves it |
@@ -633,7 +633,7 @@ Layout switches on `widthDp` change without losing state (§11.5.7). Dock drag-a
 - Resizable windows (ChromeOS, Android 15 QPR1+/16 desktop windowing): handled by the breakpoint table; `onConfigurationChanged` → QML re-layout ≤ 1 frame; no `Activity` recreation.
 - Keyboard: the full desktop map (§11.4.3) applies; `Ctrl` is used as on Linux. Hardware keyboard presence (`Configuration.keyboard == KEYBOARD_QWERTY`) hides on-screen helper buttons (zoom ±, Analyse) that exist for pure-touch devices.
 - Mouse: hover (`Platform.hasHover` from `InputDevice` sources containing `SOURCE_MOUSE`) enables tooltips and hover outlines; right-click = context menu; wheel = zoom/scroll as desktop; `Ctrl+wheel` zoom is the same.
-- Touch: table of §11.4.4; two-finger tap = right-click; long-press = right-click/pin.
+- Touch: table of §11.4.4; two-finger tap = right-click; long-press over a block = right-click ("Details"), long-press over empty area = pin/unpin the pixel probe; while the Picture panel has no block hit-testing, long-press always pins (#929).
 - Stylus: treated as mouse with hover (S Pen / USI).
 
 ### 11.5.4 Touch targets and density
@@ -929,7 +929,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Goal:** GUI-side LRU of `FrameAnalysis` per frame with GOP-local analysis jobs and the "analysis pending" affordance.
 **Depends on:** WI-2.150, WI-2.151, WI-2.152 (plugin host and analysis session), WI-1.453.
 **Produces:** `app/src/models/frame_analysis_store.{h,cpp}`, `app/qml/controls/AnalysisPendingBand.qml`, `app/tests/models/test_frame_analysis_store.cpp`.
-**Interface:** `FrameAnalysisStore { request(FrameId, stream), get(FrameId) -> const FrameAnalysis*, cancelAll() }`; signal `arrived(FrameId)`.
+**Interface:** `FrameAnalysisStore { request(FrameId), get(FrameId) -> const FrameAnalysis*, cancelAll() }`; signal `arrived(FrameId)`. The store is bound to its stream through its `FrameAnalyzer` (the `ovt_Analysis` session) at construction, so `request` takes the frame only; WI-2.489 constructs one store per stream (#932).
 **Steps:** 1. Request/cancel per frame; coalesce scrub requests (200 ms). 2. LRU 64 grids (§0.7.3). 3. Pending band + ETA. 4. Auto-analyse preference.
 **Acceptance tests:** 1. Given a file open, When 30 frames are sought in rapid succession, Then at most 2 analysis jobs are started (last two). 2. Given an unanalysed frame, When `A` is pressed, Then the band shows progress and disappears when the FlatBuffer arrives.
 **Size:** M.
@@ -1105,13 +1105,24 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 
 ### WI-A.453 — Touch, hover, right-click and keyboard parity
 **Goal:** §11.4.4 touch column and §11.5.3/11.5.4.
+**Split (§16.2.6, PR #931):** part a (this block) delivers `TouchHandlers.qml`, the Picture panel gestures and context menu, the parity script and the Picture-panel half of AT3; part b (WI-A.453b, below) delivers the `test_a11y` 48 dp scan over every other panel and the other panels' touch gestures once they have wheel zoom to mirror. AT3 is owned by both parts and the WI is Done only when every panel passes.
 **Depends on:** WI-A.451, WI-1.456.
 **Produces:** `app/qml/controls/TouchHandlers.qml` (pinch/long-press/two-finger tap), hit-area adjustments, `app/tests/scripts/test_desktop_idioms.py` run on Android/ChromeOS.
 **Interface:** §11.4.4 gesture table; §11.5.3–11.5.4 rules.
 **Steps:** 1. `PinchHandler`/`TapHandler` set. 2. Hover detection. 3. Hit-area expansion. 4. Parity script.
-**Acceptance tests:** 1. Given a frame on the emulator, When a pinch is performed, Then zoom changes about the centroid. 2. Given a ChromeOS device with a mouse, When a block is right-clicked, Then the context menu opens. 3. Given every panel open at 900 dp width, When the automated `test_a11y` check runs, Then all touch targets are ≥ 48 dp.
+**Acceptance tests:** 1. Given a frame on the emulator, When a pinch is performed, Then zoom changes about the centroid. 2. Given a ChromeOS device with a mouse, When a block is right-clicked, Then the context menu opens. 3. Given every panel open at 900 dp width, When the automated `test_a11y` check runs, Then all touch targets are ≥ 48 dp (part a: the Picture panel in `tst_touch.qml` with `OvtStyle.touch = true`; part b: every other panel in `test_a11y.cpp`).
 **Size:** M.
-**Notes / pitfalls:** stylus hover arrives as `SOURCE_STYLUS`, treat like mouse hover.
+**Notes / pitfalls:** stylus hover arrives as `SOURCE_STYLUS`, treat like mouse hover. Until block hit-testing exists (WI-2.436 overlays), right-click and two-finger tap open the Picture context menu (Pin probe, Fit, Actual size, a disabled "Details") and long-press (600 ms) pins/unpins the pixel probe; when hit-testing lands, long-press over a block opens the menu with "Details" enabled and long-press over empty area keeps pinning the probe (#929).
+
+### WI-A.453b — Touch targets and gestures on the remaining panels (follow-up to WI-A.453, §16.2.6)
+**Goal:** The `test_a11y` 48 dp scan of §11.5.4 over every panel the shell can open, and the §11.4.4 touch gestures of the Timeline, Ref graph and scope panels once they have a wheel zoom to mirror.
+**Depends on:** WI-A.453 (part a).
+**Produces:** `app/tests/a11y/test_a11y.cpp` (the accessibility test file §11.6 names; no earlier WI produces it) with the every-panel case (900 dp, `OvtStyle.touch = true`, every visible control ≥ 48 × 48 dp), hit-area fixes in the panels that fail, pinch/two-finger pan on the panels that have wheel zoom.
+**Interface:** §11.4.4 gesture table; §11.5.4 rules.
+**Steps:** 1. Loop over the dock registry at 900 dp with `OvtStyle.touch = true` and assert every visible control is ≥ 48 × 48 dp. 2. Fix the hit areas that fail. 3. Mirror wheel zoom with pinch and Shift+wheel with two-finger pan on the panels that have them.
+**Acceptance tests:** 1. Given every panel open at 900 dp width, When the automated `test_a11y` check runs, Then all touch targets are ≥ 48 dp (the WI-A.453 AT3 rule over every panel). 2. Given a Timeline with wheel zoom, When a pinch is performed on a touch device, Then zoom changes about the centroid.
+**Size:** S.
+**Notes / pitfalls:** every test that sets `OvtStyle.touch` resets it in `cleanup()`. Part b, not a narrowing: WI-A.453 is Done only when both parts are (#931 review, coordinator ruling 2026-12-01).
 
 ### WI-A.454 — HDR `SurfaceView` sibling integration in the Picture panel
 **Goal:** §11.5.5 rules incl. the popup rule.
