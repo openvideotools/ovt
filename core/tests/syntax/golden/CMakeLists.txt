@@ -3,11 +3,12 @@
 #
 # Header-parser golden suite (chapter 14 §14.4.1, §14.4.2, WI-1.572): one CTest per committed oracle golden
 # `tests/golden/<codec>/<id>.<oracle>.json.gz` (oracle trace_headers or gstparse), named
-# `syntax_golden_<codec>_<oracle>_<id>` (`ctest -R syntax_golden`). The goldens and the number of pictures each covers come from
-# tests/golden/h26x-index.json (WI-0.567). A test whose corpus file has not been fetched is skipped (exit 77), and
-# fails under OVT_REQUIRE_CORPORA=1.
+# `syntax_golden_<codec>_<oracle>_<id>` (`ctest -R syntax_golden`). The goldens and the number of pictures (AV1:
+# temporal units) each covers come from tests/golden/h26x-index.json (WI-0.567) and tests/golden/av1-index.json
+# (WI-1.572c). A test whose corpus file has not been fetched is skipped (exit 77), and fails under
+# OVT_REQUIRE_CORPORA=1.
 
-add_library(ovt_syntax_golden STATIC syntax_golden.cpp h264_derived.cpp)
+add_library(ovt_syntax_golden STATIC syntax_golden.cpp h264_derived.cpp av1_golden.cpp)
 target_link_libraries(ovt_syntax_golden PUBLIC ovt_core_objects ovt_test_support ovt::flags ${nlohmann_json_TARGET})
 ovt_set_license(ovt_syntax_golden "LGPL-2.1-or-later")
 
@@ -17,7 +18,8 @@ ovt_set_license(ovt_syntax_golden_run "LGPL-2.1-or-later")
 
 set(_sg_golden_dir "${PROJECT_SOURCE_DIR}/tests/golden")
 set(_sg_normalize "${PROJECT_SOURCE_DIR}/tests/oracles/normalize")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_sg_golden_dir}/h26x-index.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_sg_golden_dir}/h26x-index.json"
+                                             "${_sg_golden_dir}/av1-index.json")
 
 # Manifest tags per corpus id (`<id>|<tag>,...`); an id the index does not list (a generated syn_* stream) counts as
 # fast: it is skipped when it is absent, like every other corpus.
@@ -46,7 +48,11 @@ function(ovt_add_syntax_golden_tests codec oracle index_file)
     if(no_golden OR NOT file MATCHES "^${codec}/")
       continue()
     endif()
-    string(JSON pictures GET "${entries}" "${id}" goldens ${oracle} pictures)
+    if(codec STREQUAL "av1")
+      string(JSON pictures GET "${entries}" "${id}" goldens ${oracle} temporal_units)
+    else()
+      string(JSON pictures GET "${entries}" "${id}" goldens ${oracle} pictures)
+    endif()
     set(labels "golden;needs_corpus;syntax_golden")
     set(line ${_sg_index_lines})
     list(FILTER line INCLUDE REGEX "^${id}\\|")
@@ -68,4 +74,5 @@ endfunction()
 
 foreach(oracle trace_headers gstparse)
   ovt_add_syntax_golden_tests(h264 ${oracle} "${_sg_golden_dir}/h26x-index.json")
+  ovt_add_syntax_golden_tests(av1 ${oracle} "${_sg_golden_dir}/av1-index.json")
 endforeach()
