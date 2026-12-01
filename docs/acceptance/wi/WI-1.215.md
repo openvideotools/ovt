@@ -52,7 +52,9 @@ Both lists of chapter start times must agree with the `chapters/chapter[i]/start
 - Date 2026-12-01 11:06 UTC, head 4a67f0be, Mac Mini, Apple M4 (arm64), macOS 15.8.2; `generate.py`, `MP4Box` (GPAC 2.4)
   and `ffprobe` (n7.1.1) ran in the pinned oracle image. Source: `mini-936-syn-m4a-itunes-20261201T110626Z.txt`
   (project files).
-- `syn_m4a_itunes.m4a` sha256 `b779db9e39ba48fa1a2dc5d31cd2846a6dd8aba133c0d74d4586344ec22ea052`, 45354 bytes (32 more than the file above).
+- `syn_m4a_itunes.m4a` sha256
+  `b779db9e39ba48fa1a2dc5d31cd2846a6dd8aba133c0d74d4586344ec22ea052`,
+  45354 bytes (32 more than the file above).
   `MP4Box -info` shows "tracknum: 3 / 12" and `ffprobe -show_format` shows "TAG:track=3/12".
 - Still owed: `OVT_REQUIRE_CORPORA=1` ctest pass of the now-unconditional `trkn` assertion, recorded below when run:
 
