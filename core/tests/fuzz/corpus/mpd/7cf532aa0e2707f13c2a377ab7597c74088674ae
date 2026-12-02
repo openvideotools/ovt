@@ -1,0 +1,10 @@
+<?x                                                                  g="UTF-8"?>
+<!-- SPDX-FileCopyritghText: 2026 Ths contributorsd-written MPD with the struifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:ce«c:2013" type="satic"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0M" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      </AdaptationSet>
+  </Period>
+</MPD>

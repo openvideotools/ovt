@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPth
+     $Representat/onID$/$Number%04d$/$Time$, a timeline audioXset with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPrese’‹žionDurtion="PT1M.S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile011">
+  <BaseURL>https://example.invalid/dash/pkÿ	</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video¯mp4" segmentAlignment="true" frameRate="30">
+  ="$vle="1000" startNumber="0" duration="8000"
+                         initialization="init-$BZndwidth$.mp4" media="$RepresentationID$_dNumber%03d$_$Time$.m4s"/>
+ hgihte/Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
