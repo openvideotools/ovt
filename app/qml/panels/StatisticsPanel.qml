@@ -35,6 +35,7 @@ Item {
         store: AnalysisHost.store
         frame: Selection.frameDecodeIndex
         selectionRect: Selection.selectionRect
+        Component.onCompleted: bindSessions(StreamSessions)
     }
 
     function statusText() {

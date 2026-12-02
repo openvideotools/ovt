@@ -196,6 +196,8 @@ class StatisticsModel : public QObject {
   void setIndex(std::shared_ptr<const StreamIndexHandle> index) { index_ = std::move(index); }
   [[nodiscard]] const StatsAggregator& aggregate() const { return aggregate_; }
 
+  // Follows the active file of StreamSessions: its StreamIndex feeds the CSV export (QML passes the singleton).
+  Q_INVOKABLE void bindSessions(QObject* sessions);
   // Analyses the missing frames of the Frame / Selection scope (Range does it by itself).
   Q_INVOKABLE void analyseScope();
   Q_INVOKABLE void refresh();
