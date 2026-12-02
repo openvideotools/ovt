@@ -50,23 +50,24 @@ Record the command, output, date and machine here.
   fourcc 14, at or above the 99 % target. Leftovers: `iods` in `moov` 9, `lhvC` in `ipco` 4, `tyco` in `etyp` 2,
   `fred` in `ipco` 1 (`iods`, `lhvC` and `tyco` are registered Leaf boxes without a decoder yet; `fred` is unknown).
 
-## AT1 and AT2 on real files (part b): owed Mini rerun on the spec recipe
+## AT1 and AT2 on real files (part b): PASS
 
 `syn_3gp_asset` (`ffmpeg -f 3gp`, recipe 80, carries `perf titl gnre albm yrrc loci`) and `syn_mov_text_chapters`
 (`ffmpeg -f mov` over `syn_h264_multislice_cavlc.264` with `tests/corpora/synthetic/chapters.ffmeta`, which adds a
-`text` chapter track). The first Mini run (2026-12-02 03:24 UTC, head 85f3ce00, log
-`mini-965-wi4214b-85f3ce0-20261202T032455Z.txt`) passed both tests (2 cases, 30 assertions) on an earlier,
-audio-only form of the two recipes; rc68 fixed recipe 80 as written in chapter 14 (video input for the mov, aliases
-`asset_3gpp.3gp` and `text_chapters.mov`), so the manifest entries are `unverified` again and the Mini reruns:
+`text` chapter track). Mac Mini, 2026-12-02 04:51 UTC, head 29e49542, log `mini-965-wi4214b-29e4954-20261202T045123Z.txt`,
+rc68 recipe 80, generated with the pinned oracle image: `syn_3gp_asset` sha256
+`546ba01cdbab23b2ca61aebbb737da21df9b22303ff2191708095ef7af5ea46d` (18819 bytes) and `syn_mov_text_chapters` sha256
+`8da7a0e78d7dc88b77f36c86435877c22cbebe3402ad8fab144d5f55638a3856` (868875 bytes), both committed to the manifest.
+(An earlier run, 03:24 UTC at 85f3ce00, passed on the audio-only form of the recipes before rc68 fixed them.)
 
 ```sh
 python3 -I tests/corpora/synthetic/generate.py --only syn_3gp_asset,syn_mov_text_chapters --update-manifest
 OVT_REQUIRE_CORPORA=1 ovt_tests_container "[needs-corpus][phase4]"
 ```
 
-Both tests also pass here on files made with the recipe-80 commands (local FFmpeg). The `text` entry FFmpeg writes has
-the 3GPP tx3g layout under the `text` fourcc, so `CNT-1007` (reserved field) appears on it; the AT2 test allows exactly
-that code (#966). Record the command, output, date, machine, sha256 and size here.
+Result: 2 test cases, 30 assertions, none skipped (`syn_3gp_asset: ... (AT1)`, `syn_mov_text_chapters: ... (AT2)`).
+The `text` entry FFmpeg writes has the 3GPP tx3g layout under the `text` fourcc, so `CNT-1007` (reserved field) appears on
+it; the AT2 test allows exactly that code (#966).
 
 ## AT4 (`syn_mp4_sv3d_equi`, part b): PASS
 
