@@ -67,8 +67,8 @@ OVT_REQUIRE_CORPORA=1 ovt_tests_container "[needs-corpus][phase4]"
 ```
 
 Result: 2 test cases, 30 assertions, none skipped (`syn_3gp_asset: ... (AT1)`, `syn_mov_text_chapters: ... (AT2)`).
-The `text` entry FFmpeg writes has the 3GPP tx3g layout under the `text` fourcc, so `CNT-1007` (reserved field) appears on
-it; the AT2 test allows exactly that code (#966).
+The `text` entry FFmpeg writes has the 3GPP tx3g layout under the `text` fourcc, so `CNT-1007` (reserved field)
+appears on it; the AT2 test allows exactly that code (#966).
 
 ## AT4 (`syn_mp4_sv3d_equi`, part b): PASS
 
