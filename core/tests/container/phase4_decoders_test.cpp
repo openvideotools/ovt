@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // Tests of the phase-4 hand decoders (chapter 08 §8.3, WI-4.214): the audio codec configurations `dfLa`, `dac3`,
-// `dec3` and `chnl`, the spatial-media boxes, the rare ISO boxes, . All inputs are built in memory and walked through
-// the whole walker, so the registry rows, the container kinds and the decoders are exercised together.
+// `dec3` and `chnl`, the spatial-media boxes, the rare ISO boxes, the 3GPP asset boxes, the QuickTime leftovers and
+// the Sony/Canon `MTDT` table. All inputs are built in memory and walked through the whole walker, so the registry
+// rows, the container kinds and the decoders are exercised together.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -77,6 +78,8 @@ Bytes bits(std::initializer_list<std::pair<uint64_t, unsigned>> fields) {
   }
   return out;
 }
+
+constexpr uint32_t kEng = 0x15C7;  // the packed language code of "eng"
 
 Bytes ftyp() {
   return box("ftyp", cat({text("isom"), be(0, 4), text("isom")}));
@@ -390,6 +393,145 @@ TEST_CASE("xml and bxml: the text, a preview past 256 characters, the binary pay
   CHECK(field(*meta->children[2], "data").bytes == Bytes{1, 2, 3});
 }
 
+// ---- 3GPP asset boxes -----------------------------------------------------------------------------------------
+
+TEST_CASE("3GPP asset boxes: language and strings, UTF-16 with a byte order mark",
+          "[container][decoders][phase4][fast]") {
+  const Bytes utf16 = cat({be(0xFEFF, 2), be('H', 2), be(0xE9, 2), be(0xD83D, 2), be(0xDE00, 2), be(0, 2)});
+  const Bytes loci = cat({be(kEng, 2), cstr("Home"), be(1, 1), be(0x00020000, 4), be(0xFFFF0000, 4), be(0x000A8000, 4),
+                          cstr("Earth"), cstr("note")});
+  auto w =
+      walk_bytes(cat({ftyp(), box("moov", box("udta", cat({full("titl", cat({be(kEng, 2), cstr("My Title")})),
+                                                           full("dscp", cat({be(kEng, 2), utf16})),
+                                                           full("albm", cat({be(kEng, 2), cstr("Album"), be(4, 1)})),
+                                                           full("yrrc", be(2026, 2)), full("loci", loci)})))}));
+  BoxNodeT* udta = node_at(w, "moov/udta");
+  REQUIRE(udta != nullptr);
+  REQUIRE(udta->children.size() == 5);
+  CHECK(field(*udta->children[0], "language").svalue == "eng");
+  CHECK(field(*udta->children[0], "title").svalue == "My Title");
+  CHECK(field(*udta->children[1], "description").svalue == "H\xC3\xA9\xF0\x9F\x98\x80");
+  CHECK(field(*udta->children[2], "album_title").svalue == "Album");
+  CHECK(field(*udta->children[2], "track_number").uvalue == 4);
+  CHECK(field(*udta->children[3], "recording_year").uvalue == 2026);
+  const BoxNodeT& l = *udta->children[4];
+  CHECK(field(l, "name").svalue == "Home");
+  CHECK(field(l, "role").svalue == "real location");
+  CHECK(field(l, "longitude").svalue == "2.0");
+  CHECK(field(l, "latitude").svalue == "-1.0");
+  CHECK(field(l, "altitude").svalue == "10.5");
+  CHECK(field(l, "astronomical_body").svalue == "Earth");
+  CHECK(field(l, "additional_notes").svalue == "note");
+  for (const auto& c : udta->children) {
+    CHECK(c->diagnostics.empty());
+  }
+}
+
+TEST_CASE("3GPP kywd, rtng and clsf", "[container][decoders][phase4][fast]") {
+  const Bytes kywd = cat({be(kEng, 2), be(2, 1), be(4, 1), cstr("one"), be(4, 1), cstr("two")});
+  auto w = walk_bytes(cat(
+      {ftyp(), box("moov", box("udta", cat({full("kywd", kywd),
+                                            full("rtng", cat({text("ESRB"), text("crit"), be(kEng, 2), cstr("E")})),
+                                            full("clsf", cat({text("ENT1"), be(3, 2), be(kEng, 2), cstr("x")}))})))}));
+  BoxNodeT* udta = node_at(w, "moov/udta");
+  REQUIRE(udta != nullptr);
+  REQUIRE(udta->children.size() == 3);
+  CHECK(field(*udta->children[0], "keywords/keyword[1]/keyword_info").svalue == "two");
+  CHECK(field(*udta->children[1], "rating_entity").svalue == "ESRB");
+  CHECK(field(*udta->children[1], "rating_info").svalue == "E");
+  CHECK(field(*udta->children[2], "classification_table").uvalue == 3);
+  CHECK(field(*udta->children[2], "classification_info").svalue == "x");
+}
+
+TEST_CASE("an iTunes gnre item keeps its data atom and is not read as a 3GPP FullBox",
+          "[container][decoders][phase4][fast]") {
+  const Bytes data = box("data", cat({be(0, 4), be(0, 4), be(0x0015, 2)}));
+  auto w = walk_bytes(cat(
+      {ftyp(), box("moov", box("udta", box("meta", cat({be(0, 4), hdlr("mdir"), box("ilst", box("gnre", data))}))))}));
+  BoxNodeT* gnre = node_at(w, "moov/udta/meta/ilst/gnre");
+  REQUIRE(gnre != nullptr);
+  CHECK(find_field(gnre->fields, "language") == nullptr);
+  CHECK(child_named(*gnre, "data") != nullptr);
+}
+
+// ---- QuickTime leftovers --------------------------------------------------------------------------------------
+
+TEST_CASE("QuickTime text sample entry", "[container][decoders][phase4][fast]") {
+  const Bytes body =
+      cat({sample_prefix(), be(0x4000, 4), be(1, 4),      be(0xFFFF, 2), be(0, 2), be(0, 2),      be(0, 2),
+           be(0, 2),        be(480, 2),    be(640, 2),    zeros(8),      be(3, 2), be(1, 2),      be(0, 1),
+           be(0, 2),        be(0x1111, 2), be(0x2222, 2), be(0x3333, 2), be(4, 1), text("Geneva")});
+  auto w = walk_bytes(file_with_entry("text", "text", body));
+  BoxNodeT* t = node_at(w, std::string(kStsd) + "text");
+  REQUIRE(t != nullptr);
+  CHECK(field(*t, "display_flags").uvalue == 0x4000);
+  CHECK(field(*t, "text_justification").svalue == "center");
+  CHECK(field(*t, "background_color/background_color[0]").uvalue == 0xFFFF);
+  CHECK(field(*t, "default_text_box/bottom").ivalue == 480);
+  CHECK(field(*t, "font_number").uvalue == 3);
+  CHECK(field(*t, "foreground_color/foreground_color[2]").uvalue == 0x3333);
+  CHECK(field(*t, "text_name_length").uvalue == 4);
+  CHECK(field(*t, "text_name").svalue == "Gene");
+}
+
+TEST_CASE("tcmi, load, clip/crgn, matt/kmat and glbl", "[container][decoders][phase4][fast]") {
+  const Bytes tcmi = full("tcmi", cat({be(1, 2), be(2, 2), be(12, 2), be(1, 2), be(2, 2), be(3, 2), be(4, 2), be(5, 2),
+                                       be(6, 2), be(4, 1), text("Mono")}));
+  const Bytes gmhd = box("gmhd", box("tmcd", tcmi));
+  const Bytes load = box("load", cat({be(0xFFFFFFFF, 4), be(500, 4), be(1, 4), be(0x20, 4)}));
+  const Bytes clip =
+      box("clip", box("crgn", cat({be(14, 2), be(1, 2), be(2, 2), be(3, 2), be(4, 2), Bytes{9, 8, 7, 6}})));
+  const Bytes matt = box("matt", full("kmat", Bytes{5, 5, 5}));
+  auto w = walk_bytes(cat({ftyp(), box("moov", box("trak", cat({load, clip, matt, box("mdia", box("minf", gmhd))})))}));
+  const std::string trak = "moov/trak/";
+  BoxNodeT* t = node_at(w, trak + "mdia/minf/gmhd/tmcd/tcmi");
+  REQUIRE(t != nullptr);
+  CHECK(field(*t, "text_size").uvalue == 12);
+  CHECK(field(*t, "background_color/background_color[2]").uvalue == 6);
+  CHECK(field(*t, "font_name").svalue == "Mono");
+  BoxNodeT* l = node_at(w, trak + "load");
+  REQUIRE(l != nullptr);
+  CHECK(field(*l, "preload_duration").ivalue == 500);
+  CHECK(field(*l, "preload_flags").svalue == "preload always");
+  BoxNodeT* c = node_at(w, trak + "clip/crgn");
+  REQUIRE(c != nullptr);
+  CHECK(field(*c, "region_size").uvalue == 14);
+  CHECK(field(*c, "region_boundary_box/right").ivalue == 4);
+  CHECK(field(*c, "clip_region_data").bytes == Bytes{9, 8, 7, 6});
+  CHECK(c->diagnostics.empty());
+  BoxNodeT* k = node_at(w, trak + "matt/kmat");
+  REQUIRE(k != nullptr);
+  CHECK(field(*k, "matte_data").bytes == Bytes{5, 5, 5});
+
+  Entry g = walk_entry("vide", "avc1", visual_entry_body(), box("glbl", Bytes{1, 2, 3, 4}));
+  CHECK(field(*child_named(*g.node, "glbl"), "global_header").bytes == Bytes{1, 2, 3, 4});
+}
+
+// ---- Sony / Canon ---------------------------------------------------------------------------------------------
+
+TEST_CASE("USMT uuid container holds an MTDT table", "[container][decoders][phase4][fast]") {
+  const Bytes usertype = {0x55, 0x53, 0x4D, 0x54, 0x21, 0xD2, 0x4F, 0xCE,
+                          0xBB, 0x88, 0x69, 0x5C, 0xFA, 0xC9, 0xC7, 0x40};
+  const Bytes entries = cat({be(2, 2), be(8 + 3, 2), be(0x15C7, 2), be(1, 2), be(0, 2), text("abc"), be(8 + 1, 2),
+                             be(0, 2), be(0, 2), be(2, 2), Bytes{0x7F}});
+  auto w = walk_bytes(cat({ftyp(), box("moov", box("uuid", cat({usertype, box("MTDT", entries)})))}));
+  BoxNodeT* mtdt = node_at(w, "moov/uuid/MTDT");
+  REQUIRE(mtdt != nullptr);
+  CHECK(field(*mtdt, "entry_count").uvalue == 2);
+  CHECK(field(*mtdt, "entries/entry[0]/language").uvalue == 0x15C7);
+  CHECK(field(*mtdt, "entries/entry[0]/value").bytes == text("abc"));
+  CHECK(field(*mtdt, "entries/entry[1]/type").uvalue == 2);
+  CHECK(mtdt->diagnostics.empty());
+}
+
+TEST_CASE("MTDT: an entry larger than the box is CNT-1014", "[container][decoders][phase4][fast]") {
+  const Bytes usertype = {0x55, 0x53, 0x4D, 0x54, 0x21, 0xD2, 0x4F, 0xCE,
+                          0xBB, 0x88, 0x69, 0x5C, 0xFA, 0xC9, 0xC7, 0x40};
+  auto w = walk_bytes(
+      cat({ftyp(), box("moov", box("uuid", cat({usertype, box("MTDT", cat({be(1, 2), be(500, 2), zeros(6)}))})))}));
+  CHECK(has_code(*node_at(w, "moov/uuid/MTDT"), "CNT-1014"));
+}
+
 // ---- registry --------------------------------------------------------------------------------------------------
 
 TEST_CASE("every phase-4 fourcc has a hand decoder in its context", "[container][decoders][phase4][fast]") {
@@ -403,18 +545,36 @@ TEST_CASE("every phase-4 fourcc has a hand decoder in its context", "[container]
       {"dec3", {"stsd", "ec-3"}},
       {"chnl", {"stsd", "mp4a"}},
       {"ccst", {"meta", "iprp", "ipco"}},
-      {"padb", {"stbl"}},
-      {"stdp", {"stbl"}},
-      {"stsh", {"stbl"}},
       {"st3d", {"stsd", "avc1"}},
       {"svhd", {"stsd", "avc1", "sv3d"}},
       {"prhd", {"avc1", "sv3d", "proj"}},
       {"equi", {"avc1", "sv3d", "proj"}},
       {"cbmp", {"avc1", "sv3d", "proj"}},
+      {"padb", {"stbl"}},
+      {"stdp", {"stbl"}},
+      {"stsh", {"stbl"}},
       {"altr", {"meta", "grpl"}},
       {"ipro", {"meta"}},
       {"xml ", {"meta"}},
       {"bxml", {"meta"}},
+      {"titl", {"moov", "udta"}},
+      {"dscp", {"moov", "udta"}},
+      {"perf", {"moov", "udta"}},
+      {"auth", {"moov", "udta"}},
+      {"gnre", {"moov", "udta"}},
+      {"albm", {"moov", "udta"}},
+      {"yrrc", {"moov", "udta"}},
+      {"kywd", {"moov", "udta"}},
+      {"rtng", {"moov", "udta"}},
+      {"clsf", {"moov", "udta"}},
+      {"loci", {"moov", "udta"}},
+      {"text", {"stsd"}},
+      {"tcmi", {"gmhd", "tmcd"}},
+      {"load", {"trak"}},
+      {"crgn", {"trak", "clip"}},
+      {"kmat", {"trak", "matt"}},
+      {"glbl", {"stsd", "avc1"}},
+      {"MTDT", {"moov", "uuid"}},
       {"msrc", {"trak", "trgr"}},
   };
   for (const Row& r : rows) {

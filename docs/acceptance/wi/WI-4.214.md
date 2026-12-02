@@ -39,6 +39,23 @@ Record the command, output, date and machine here.
   and `av01`/`mp4a`/`mp4s`/`mp4v` are sample entries, which have their own tables rather than box rows, so the script
   counts them as unknown; whether the 13 `©too` nodes are really undecoded in those contexts is for WI-4.214b to check.
 
+## AT4 (`syn_mp4_sv3d_equi`, part b): owed Mini record
+
+`tools/inject_sv3d.py` (recipe 79) writes the fields below into the `avc1` entry of `syn_h264_multislice_cavlc_mp4`
+and prints them as JSON. The record compares what `ovt probe` decodes with what the injector wrote.
+
+```sh
+python3 -I tests/corpora/synthetic/generate.py --only syn_mp4_sv3d_equi --update-manifest   # also fills sha256 / size_bytes
+f=$(ls "$OVT_CORPORA_DIR"/*/syn_mp4_sv3d_equi.mp4)
+python3 -I tools/inject_sv3d.py "$OVT_CORPORA_DIR"/*/syn_h264_multislice_cavlc.mp4 /dev/null   # the expected values
+ovt probe "$f" --format json | jq '[.result.root | .. | objects | select(.fourcc? | IN("st3d","svhd","prhd","equi"))
+  | {fourcc, fields: [.fields[]? | {name, value: (.svalue // .uvalue // .ivalue)}]}]'
+```
+
+Expected: `st3d.stereo_mode` 0, `svhd.metadata_source` `OVT inject_sv3d`, `prhd` yaw, pitch and roll 0, and `equi`
+`projection_bounds_top/bottom/left/right` = 0.0625, 0.125, 0.03125, 0.09375 (0x10000000, 0x20000000, 0x08000000,
+0x18000000 over 2^32). Record the command, output, date and machine here; not yet run (no Mini access from this thread).
+
 ## AT1 and AT2
 
 Both run on hand-built boxes on every CI platform in `core/tests/container/phase4_decoders_test.cpp`

@@ -20913,6 +20913,26 @@
       }
     },
     {
+      "id": "syn_mp4_sv3d_equi",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "79",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "unverified": true,
+      "features": [
+        "sv3d",
+        "spherical"
+      ],
+      "tags": [
+        "fast"
+      ],
+      "aliases": [
+        "spherical_equi.mp4"
+      ]
+    },
+    {
       "id": "syn_avif_10bit",
       "source": "syn",
       "kind": "stream",

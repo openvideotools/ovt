@@ -2,11 +2,12 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // Hand decoders, the rows of chapter 08 §8.3.1-§8.3.10 marked phase 4 (WI-4.214): the audio codec configurations
-// `dfLa`, `dac3`, `dec3` and `chnl`; the spatial-media boxes `st3d`, `svhd`, `prhd`, `equi` and `cbmp`; and the rare
-// ISO boxes `ccst`, `padb`, `stdp`, `stsh`, `ipro`, `xml `, `bxml` and the entity groups of `grpl` (WI-4.214a; the 3GPP
-// asset boxes, the QuickTime leftovers and the Sony/Canon boxes follow in WI-4.214b). `trgr`, `elng`, `hmhd`, `pdin`
-// and `leva` were decoded in phase 1 (movie.cpp, fragment_boxes.cpp); the walker now also descends into `trgr`, `grpl`
-// and `ipro`.
+// `dfLa`, `dac3`, `dec3` and `chnl`; the spatial-media boxes `st3d`, `svhd`, `prhd`, `equi` and `cbmp`; the 3GPP asset
+// boxes; the rare ISO boxes `ccst`, `padb`, `stdp`, `stsh`, `ipro`, `xml `, `bxml` and the entity groups of `grpl`;
+// the QuickTime leftovers (`text` sample entry, `tcmi`, `load`, `crgn`, `kmat`, `glbl`); and the Sony/Canon `MTDT`
+// metadata table. `trgr`, `elng`, `hmhd`, `pdin` and `leva` were decoded in phase 1 (movie.cpp, fragment_boxes.cpp);
+// the walker now also descends into `trgr`, `grpl`, `ipro`, `clip` and `matt`. The Samsung `SEFT` trailer is not a box
+// and has no decoder.
 //
 // Contract as in movie.cpp: the walker has read FullBox version/flags and `br` starts at the first field.
 
@@ -22,6 +23,7 @@
 #include "container/diagnostics.h"
 #include "container/isobmff/box_context.h"
 #include "container/isobmff/box_registry.h"
+#include "container/isobmff/decoders/sample_entries.h"
 #include "container/isobmff/field_builder.h"
 #include "ovt/cxx/bitreader.hpp"
 
@@ -544,6 +546,314 @@ uint64_t decode_bxml(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
   return 0;
 }
 
+// ---- 3GPP asset boxes (TS 26.244 §8) -----------------------------------------------------------------------------
+
+constexpr std::string_view k3gppRef = "3GPP TS 26.244 §8";
+
+// UTF-16 text with a byte order mark (the 3GPP strings are UTF-8 or UTF-16) as UTF-8; stops at a NUL unit.
+std::string utf16_to_utf8(std::span<const uint8_t> bytes) {
+  const bool big = bytes.size() >= 2 && bytes[0] == 0xFE;
+  std::string out;
+  const auto unit = [&](size_t i) {
+    return static_cast<uint32_t>(big ? (bytes[i] << 8U) | bytes[i + 1] : (bytes[i + 1] << 8U) | bytes[i]);
+  };
+  for (size_t i = 2; i + 1 < bytes.size(); i += 2) {
+    uint32_t cp = unit(i);
+    if (cp == 0) {
+      break;
+    }
+    if (cp >= 0xD800 && cp < 0xDC00 && i + 3 < bytes.size() && unit(i + 2) >= 0xDC00 && unit(i + 2) < 0xE000) {
+      cp = 0x10000U + ((cp - 0xD800U) << 10U) + (unit(i + 2) - 0xDC00U);
+      i += 2;
+    }
+    if (cp < 0x80) {
+      out += static_cast<char>(cp);
+    } else if (cp < 0x800) {
+      out += static_cast<char>(0xC0U | (cp >> 6U));
+      out += static_cast<char>(0x80U | (cp & 0x3FU));
+    } else if (cp < 0x10000) {
+      out += static_cast<char>(0xE0U | (cp >> 12U));
+      out += static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU));
+      out += static_cast<char>(0x80U | (cp & 0x3FU));
+    } else {
+      out += static_cast<char>(0xF0U | (cp >> 18U));
+      out += static_cast<char>(0x80U | ((cp >> 12U) & 0x3FU));
+      out += static_cast<char>(0x80U | ((cp >> 6U) & 0x3FU));
+      out += static_cast<char>(0x80U | (cp & 0x3FU));
+    }
+  }
+  return out;
+}
+
+// One NUL-terminated string field; a UTF-16 string (byte order mark FE FF or FF FE, NUL unit) is a Bytes field whose
+// derived text is the UTF-8 conversion.
+void string_field(FieldBuilder& fb, std::string_view name) {
+  const std::span<const uint8_t> rest = fb.reader().remaining_bytes();
+  if (rest.size() >= 2 && ((rest[0] == 0xFE && rest[1] == 0xFF) || (rest[0] == 0xFF && rest[1] == 0xFE))) {
+    size_t n = 2;
+    while (n + 1 < rest.size() && (rest[n] != 0 || rest[n + 1] != 0)) {
+      n += 2;
+    }
+    n = std::min(rest.size(), n + 2);
+    const std::span<const uint8_t> raw = rest.first(n);
+    const std::string text = utf16_to_utf8(raw);
+    fb.bytes(name, n);
+    fb.derived(text);
+    return;
+  }
+  fb.str_nul(name, rest.size());
+}
+
+uint64_t decode_3gpp_text(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
+  const SpecRefScope scope(fb, k3gppRef);
+  if (!known_version(fb, 0)) {
+    return 0;
+  }
+  const std::string& cc = fb.node().fourcc;
+  fb.lang_packed("language");
+  if (cc == "titl") {
+    string_field(fb, "title");
+  } else if (cc == "dscp") {
+    string_field(fb, "description");
+  } else if (cc == "perf") {
+    string_field(fb, "performer");
+  } else if (cc == "auth") {
+    string_field(fb, "author");
+  } else if (cc == "gnre") {
+    string_field(fb, "genre");
+  } else {  // albm
+    string_field(fb, "album_title");
+    if (fb.reader().bits_left() >= 8) {
+      fb.u8("track_number");
+    }
+  }
+  check_trailing(fb);
+  return 0;
+}
+
+uint64_t decode_yrrc(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
+  const SpecRefScope scope(fb, k3gppRef);
+  if (!known_version(fb, 0)) {
+    return 0;
+  }
+  fb.u16("recording_year");
+  check_trailing(fb);
+  return 0;
+}
+
+uint64_t decode_kywd(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
+  const SpecRefScope scope(fb, k3gppRef);
+  if (!known_version(fb, 0)) {
+    return 0;
+  }
+  fb.lang_packed("language");
+  const uint8_t count = fb.u8("keyword_count");
+  fb.array("keywords", count);
+  for (uint32_t i = 0; i < count; ++i) {
+    fb.array_element("keyword", i);
+    const uint8_t size = fb.u8("keyword_size");
+    fb.str_fixed("keyword_info", size);
+    fb.end();
+  }
+  fb.end();
+  check_trailing(fb);
+  return 0;
+}
+
+// `rtng` (entity, criteria) and `clsf` (entity, table) differ only in the two leading fields.
+uint64_t decode_rtng_clsf(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
+  const SpecRefScope scope(fb, k3gppRef);
+  if (!known_version(fb, 0)) {
+    return 0;
+  }
+  const bool rating = fb.node().fourcc == "rtng";
+  fb.fourcc(rating ? "rating_entity" : "classification_entity");
+  if (rating) {
+    fb.fourcc("rating_criteria");
+  } else {
+    fb.u16("classification_table");
+  }
+  fb.lang_packed("language");
+  string_field(fb, rating ? "rating_info" : "classification_info");
+  check_trailing(fb);
+  return 0;
+}
+
+uint64_t decode_loci(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
+  const SpecRefScope scope(fb, k3gppRef);
+  if (!known_version(fb, 0)) {
+    return 0;
+  }
+  fb.lang_packed("language");
+  string_field(fb, "name");
+  const uint8_t role = fb.u8("role");
+  constexpr auto kRoles = std::to_array<std::string_view>({"shooting location", "real location", "fictional location"});
+  if (const std::string_view name = name_at(kRoles, role); !name.empty()) {
+    fb.derived(name);
+  }
+  fb.fixed16_16("longitude");
+  fb.fixed16_16("latitude");
+  fb.fixed16_16("altitude");
+  string_field(fb, "astronomical_body");
+  string_field(fb, "additional_notes");
+  check_trailing(fb);
+  return 0;
+}
+
+// ---- QuickTime leftovers -------------------------------------------------------------------------------------------
+
+constexpr std::string_view kQtff = "QTFF";
+
+uint64_t decode_text_entry(BoxContext& ctx, BitReader& /*br*/, FieldBuilder& fb) {
+  read_sample_entry_prefix(ctx, fb);
+  const SpecRefScope scope(fb, "QTFF Text Sample Description");
+  fb.u32("display_flags");
+  const int32_t justification = fb.i32("text_justification");
+  fb.derived(justification == 0 ? "left" : justification == 1 ? "center" : justification == -1 ? "right" : "");
+  fb.array("background_color", 3);
+  for (int i = 0; i < 3; ++i) {
+    fb.u16("background_color[" + std::to_string(i) + "]");
+  }
+  fb.end();
+  fb.group("default_text_box");
+  fb.i16("top");
+  fb.i16("left");
+  fb.i16("bottom");
+  fb.i16("right");
+  fb.end();
+  fb.reserved(64);
+  fb.u16("font_number");
+  fb.u16("font_face");
+  fb.reserved(8);
+  fb.reserved(16);
+  fb.array("foreground_color", 3);
+  for (int i = 0; i < 3; ++i) {
+    fb.u16("foreground_color[" + std::to_string(i) + "]");
+  }
+  fb.end();
+  if (fb.reader().bits_left() >= 8) {
+    fb.str_fixed("text_name", fb.u8("text_name_length"));
+  }
+  return fb.bytes_consumed();
+}
+
+uint64_t decode_tcmi(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
+  const SpecRefScope scope(fb, kQtff);
+  if (!known_version(fb, 0)) {
+    return 0;
+  }
+  fb.u16("text_font");
+  fb.u16("text_face");
+  fb.u16("text_size");
+  for (const char* group : {"text_color", "background_color"}) {
+    fb.array(group, 3);
+    for (int i = 0; i < 3; ++i) {
+      fb.u16(std::string(group) + "[" + std::to_string(i) + "]");
+    }
+    fb.end();
+  }
+  fb.str_fixed("font_name", fb.u8("font_name_length"));
+  check_trailing(fb);
+  return 0;
+}
+
+uint64_t decode_load(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
+  const SpecRefScope scope(fb, kQtff);
+  fb.i32("preload_start_time");
+  fb.i32("preload_duration");
+  const uint32_t flags = fb.u32("preload_flags");
+  if ((flags & 3U) != 0) {
+    fb.derived((flags & 1U) != 0 ? "preload always" : "preload only if the track is enabled");
+  }
+  fb.u32("default_hints");
+  check_trailing(fb);
+  return 0;
+}
+
+uint64_t decode_crgn(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
+  const SpecRefScope scope(fb, kQtff);
+  const uint16_t size = fb.u16("region_size");
+  fb.group("region_boundary_box");
+  fb.i16("top");
+  fb.i16("left");
+  fb.i16("bottom");
+  fb.i16("right");
+  fb.end();
+  // region_size counts itself and the box: the clip region data is the rest of the region.
+  constexpr uint32_t kRegionHeader = 10;
+  const uint64_t available = fb.reader().bits_left() / 8U;
+  const uint64_t declared = size > kRegionHeader ? size - kRegionHeader : 0;
+  if (declared > available) {
+    fb.diag(Severity::Error, "CNT-1014",
+            "region_size " + std::to_string(size) + " is larger than the box (" + std::to_string(available) +
+                " bytes of region data present)");
+  }
+  if (const uint64_t n = std::min(declared, available); n > 0) {
+    fb.bytes("clip_region_data", n);
+  }
+  check_trailing(fb);
+  return 0;
+}
+
+uint64_t decode_kmat(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
+  const SpecRefScope scope(fb, kQtff);
+  if (!known_version(fb, 0)) {
+    return 0;
+  }
+  if (const uint64_t n = fb.reader().bits_left() / 8U; n > 0) {
+    fb.bytes("matte_data", n);  // a matte image description followed by the compressed matte
+  }
+  return 0;
+}
+
+uint64_t decode_glbl(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
+  const SpecRefScope scope(fb, "FFmpeg / QTFF global codec header");
+  if (const uint64_t n = fb.reader().bits_left() / 8U; n > 0) {
+    fb.bytes("global_header", n);
+  }
+  return 0;
+}
+
+// ---- Sony / Canon MTDT (inside the USMT uuid box) ------------------------------------------------------------------
+
+uint64_t decode_mtdt(BoxContext& /*ctx*/, BitReader& br, FieldBuilder& fb) {
+  const SpecRefScope scope(fb, "Sony/Canon USMT metadata");
+  const uint16_t declared = fb.u16("entry_count");
+  fb.array("entries", declared);
+  constexpr uint32_t kEntryHeader = 8;
+  for (uint32_t i = 0; i < declared; ++i) {
+    if (br.bits_left() < uint64_t{kEntryHeader} * 8U) {
+      fb.diag(Severity::Error, "CNT-1014",
+              "MTDT declares " + std::to_string(declared) + " entries; " + std::to_string(i) + " fit in the box");
+      break;
+    }
+    const bool shown = FieldBuilder::materialise(i, declared);
+    if (shown) {
+      fb.array_element("entry", i);
+    }
+    const uint16_t size = shown ? fb.u16("size") : static_cast<uint16_t>(br.u(16));
+    if (size < kEntryHeader || uint64_t{size} - 2U > br.bits_left() / 8U) {
+      if (shown) {
+        fb.diag(Severity::Error, "CNT-1014", "MTDT entry size " + std::to_string(size) + " does not fit the box");
+        fb.end();
+      }
+      break;
+    }
+    if (!shown) {
+      br.skip_bytes(size - 2U);
+      continue;
+    }
+    fb.u16("language");
+    fb.u16("encoding");
+    fb.u16("type");
+    fb.bytes("value", size - kEntryHeader);
+    fb.end();
+  }
+  fb.end();
+  check_trailing(fb);
+  return 0;
+}
+
 }  // namespace
 
 OVT_BOX_DECODER("dfLa", "*", &decode_dfla)
@@ -563,5 +873,23 @@ OVT_BOX_DECODER("grpl/*", "*/grpl", &decode_entity_group)
 OVT_BOX_DECODER("ipro", "*", &decode_ipro)
 OVT_BOX_DECODER("xml ", "*", &decode_xml)
 OVT_BOX_DECODER("bxml", "*", &decode_bxml)
+OVT_BOX_DECODER("titl", "*/udta", &decode_3gpp_text)
+OVT_BOX_DECODER("dscp", "*/udta", &decode_3gpp_text)
+OVT_BOX_DECODER("perf", "*/udta", &decode_3gpp_text)
+OVT_BOX_DECODER("auth", "*/udta", &decode_3gpp_text)
+OVT_BOX_DECODER("gnre", "*/udta", &decode_3gpp_text)
+OVT_BOX_DECODER("albm", "*/udta", &decode_3gpp_text)
+OVT_BOX_DECODER("yrrc", "*/udta", &decode_yrrc)
+OVT_BOX_DECODER("kywd", "*/udta", &decode_kywd)
+OVT_BOX_DECODER("rtng", "*/udta", &decode_rtng_clsf)
+OVT_BOX_DECODER("clsf", "*/udta", &decode_rtng_clsf)
+OVT_BOX_DECODER("loci", "*/udta", &decode_loci)
+OVT_BOX_DECODER("text", "*/stsd", &decode_text_entry)
+OVT_BOX_DECODER("tcmi", "*", &decode_tcmi)
+OVT_BOX_DECODER("load", "*", &decode_load)
+OVT_BOX_DECODER("crgn", "*", &decode_crgn)
+OVT_BOX_DECODER("kmat", "*/matt", &decode_kmat)
+OVT_BOX_DECODER("glbl", "*", &decode_glbl)
+OVT_BOX_DECODER("MTDT", "*", &decode_mtdt)
 
 }  // namespace ovt::container::isobmff
