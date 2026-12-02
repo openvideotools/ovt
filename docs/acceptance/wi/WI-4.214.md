@@ -37,7 +37,11 @@ Record the command, output, date and machine here.
   `mp4a` 3, `mp4s` 2, `mp4v` 1, `mpod` 1, `©nam` 1, `©ART` 1, `trkn` 1, `fred` 1; registered Leaf boxes without
   fields: `iods` 9, `lhvC` 4, `tyco` 2, `loci` 1 (`loci` is part b). `©too`/`©nam`/`©ART`/`trkn` are iTunes/QuickTime items
   and `av01`/`mp4a`/`mp4s`/`mp4v` are sample entries, which have their own tables rather than box rows, so the script
-  counts them as unknown; whether the 13 `©too` nodes are really undecoded in those contexts is for WI-4.214b to check.
+  counts them as unknown. Checked in part b: the `ilst` item wrappers (16 nodes) are decoded by the wildcard
+  `ilst/*` decoder, which sets only the description, while their `data` children carry the fields; the sample-entry
+  nodes (13) are resolved through the sample-entry tables. Whether either group should count is spec question #964;
+  the script and the 99 % rule are unchanged until it is ruled.
+- Part b final figure: owed, a straight run of `tools/wi_4214_at3_count.py` on the Mini at the head of the part-b PR.
 
 ## AT4 (`syn_mp4_sv3d_equi`, part b): owed Mini record
 
