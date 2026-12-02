@@ -20913,6 +20913,48 @@
       }
     },
     {
+      "id": "syn_3gp_asset",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "70",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "unverified": true,
+      "features": [
+        "3gp",
+        "udta",
+        "loci"
+      ],
+      "tags": [
+        "fast"
+      ],
+      "aliases": [
+        "asset_3gp.3gp"
+      ]
+    },
+    {
+      "id": "syn_mov_text_chapters",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "70",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "unverified": true,
+      "features": [
+        "mov",
+        "quicktime",
+        "text_track"
+      ],
+      "tags": [
+        "fast"
+      ],
+      "aliases": [
+        "qt_chapters.mov"
+      ]
+    },
+    {
       "id": "syn_mp4_sv3d_equi",
       "source": "syn",
       "kind": "stream",
@@ -20920,7 +20962,6 @@
       "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
       "licence_spdx": "CC0-1.0",
       "redistributable": true,
-      "unverified": true,
       "features": [
         "sv3d",
         "spherical"
@@ -20930,7 +20971,12 @@
       ],
       "aliases": [
         "spherical_equi.mp4"
-      ]
+      ],
+      "sha256": "1edfc631c14d9eeee60fc7a32b3ead2b12440ea12bc6f63f2255bbbf356b820a",
+      "size_bytes": 868379,
+      "files": {
+        "syn_mp4_sv3d_equi.mp4": "1edfc631c14d9eeee60fc7a32b3ead2b12440ea12bc6f63f2255bbbf356b820a"
+      }
     },
     {
       "id": "syn_avif_10bit",

@@ -565,6 +565,8 @@ std::string utf16_to_utf8(std::span<const uint8_t> bytes) {
     if (cp >= 0xD800 && cp < 0xDC00 && i + 3 < bytes.size() && unit(i + 2) >= 0xDC00 && unit(i + 2) < 0xE000) {
       cp = 0x10000U + ((cp - 0xD800U) << 10U) + (unit(i + 2) - 0xDC00U);
       i += 2;
+    } else if (cp >= 0xD800 && cp < 0xE000) {
+      cp = 0xFFFD;  // an unpaired surrogate is not a scalar value
     }
     if (cp < 0x80) {
       out += static_cast<char>(cp);
@@ -585,11 +587,15 @@ std::string utf16_to_utf8(std::span<const uint8_t> bytes) {
   return out;
 }
 
+bool has_utf16_bom(std::span<const uint8_t> b) {
+  return b.size() >= 2 && ((b[0] == 0xFE && b[1] == 0xFF) || (b[0] == 0xFF && b[1] == 0xFE));
+}
+
 // One NUL-terminated string field; a UTF-16 string (byte order mark FE FF or FF FE, NUL unit) is a Bytes field whose
 // derived text is the UTF-8 conversion.
 void string_field(FieldBuilder& fb, std::string_view name) {
   const std::span<const uint8_t> rest = fb.reader().remaining_bytes();
-  if (rest.size() >= 2 && ((rest[0] == 0xFE && rest[1] == 0xFF) || (rest[0] == 0xFF && rest[1] == 0xFE))) {
+  if (has_utf16_bom(rest)) {
     size_t n = 2;
     while (n + 1 < rest.size() && (rest[n] != 0 || rest[n + 1] != 0)) {
       n += 2;
@@ -652,7 +658,14 @@ uint64_t decode_kywd(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& fb) {
   for (uint32_t i = 0; i < count; ++i) {
     fb.array_element("keyword", i);
     const uint8_t size = fb.u8("keyword_size");
-    fb.str_fixed("keyword_info", size);
+    if (const std::span<const uint8_t> rest = fb.reader().remaining_bytes();
+        has_utf16_bom(rest) && rest.size() >= size) {
+      const std::string text = utf16_to_utf8(rest.first(size));  // a UTF-16 keyword: Bytes plus the UTF-8 text
+      fb.bytes("keyword_info", size);
+      fb.derived(text);
+    } else {
+      fb.str_fixed("keyword_info", size);
+    }
     fb.end();
   }
   fb.end();

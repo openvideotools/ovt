@@ -107,7 +107,15 @@ def inject(data: bytes) -> bytes:
 
 
 def is_video(data: bytes, trak_pos: int, trak_size: int) -> bool:
-    return b"hdlr" in data[trak_pos : trak_pos + trak_size] and b"vide" in data[trak_pos : trak_pos + trak_size]
+    """True when the track's ``mdia/hdlr`` has handler type ``vide``."""
+    for mpos, msize, mcc in children(data, trak_pos + 8, trak_pos + trak_size):
+        if mcc != b"mdia":
+            continue
+        for hpos, hsize, hcc in children(data, mpos + 8, mpos + msize):
+            # hdlr: size, type, version/flags (4), pre_defined (4), handler_type (4)
+            if hcc == b"hdlr" and hsize >= 20:
+                return data[hpos + 16 : hpos + 20] == b"vide"
+    return False
 
 
 def shift_chunk_offsets(out: bytearray, moov_pos: int, insert_at: int, delta: int) -> None:

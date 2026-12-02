@@ -41,25 +41,43 @@ Record the command, output, date and machine here.
   applies; part a's 99.33 % stands. Sample-entry nodes without fields stay counted (a bare one is a decoder gap).
   Likely causes to check on the Mini: the `av01` leftovers are `pict`-handler sample entries that the `vide`-keyed
   VisualSampleEntry decoder does not reach, and `mp4s` entries have no decoder.
-- Part b final figure: owed, a straight run of `tools/wi_4214_at3_count.py` on the Mini at the head of the part-b PR;
-  the record lists every leftover by fourcc, parent and track handler (the script's `leftovers` field).
+- Part b run at b6228556 (Mini, 2026-12-02 03:19 UTC, log `mini-965-wi4214b-at3-20261202T031908Z.txt`): the script crashed on
+  `result.root` being a list; with that one-line patch, 269 files: total 4926, decoded 4910, unknown 14, **99.68 %**.
+  Leftovers: `iods` in `moov` 9, `lhvC` in `ipco` 4, `tyco` in `etyp` 2, `fred` in `ipco` 1. The `av01`/`mp4a`/`mp4s`/`©too`
+  leftovers of part a are gone (rule #964 plus the part-b decoders).
+- Part b final figure: owed, a straight run of the fixed `tools/wi_4214_at3_count.py` (it now accepts the list) on the
+  Mini at the head of the part-b PR; the record lists every leftover by fourcc, parent and track handler.
 
-## AT4 (`syn_mp4_sv3d_equi`, part b): owed Mini record
+## AT1 and AT2 on real files (part b): owed Mini record
 
-`tools/inject_sv3d.py` (recipe 79) writes the fields below into the `avc1` entry of `syn_h264_multislice_cavlc_mp4`
-and prints them as JSON. The record compares what `ovt probe` decodes with what the injector wrote.
+`syn_3gp_asset` (`ffmpeg -f 3gp`, recipe 70, carries `perf titl gnre albm yrrc loci`) and `syn_mov_text_chapters`
+(`ffmpeg -f mov` with `tests/corpora/synthetic/chapters.ffmeta`, carries a `text` track) are `unverified` manifest
+entries until the Mini generates them and fills sha256 and size. Both run as `needs-corpus` tests in
+`core/tests/container/phase4_decoders_test.cpp` (`syn_3gp_asset: ... (AT1)`, `syn_mov_text_chapters: ... (AT2)`):
 
 ```sh
-python3 -I tests/corpora/synthetic/generate.py --only syn_mp4_sv3d_equi --update-manifest   # also fills sha256 / size_bytes
+python3 -I tests/corpora/synthetic/generate.py --only syn_3gp_asset,syn_mov_text_chapters --update-manifest
+OVT_REQUIRE_CORPORA=1 ctest --preset pr-macos -R "syn_3gp_asset|syn_mov_text_chapters"    # or ovt_tests_container "[needs-corpus][phase4]"
+```
+
+The `text` entry FFmpeg writes has the 3GPP tx3g layout under the `text` fourcc, so `CNT-1007` (reserved field) appears on
+it; the AT2 test allows exactly that code (#966). Record the command, output, date and machine here.
+
+## AT4 (`syn_mp4_sv3d_equi`, part b): PASS
+
+Mac Mini (Apple M4, macOS 15.8.2), 2026-12-02 03:19 UTC, head b6228556, log `mini-965-wi4214b-at4-20261202T031908Z.txt`:
+`syn_mp4_sv3d_equi` sha256 `1edfc631c14d9eeee60fc7a32b3ead2b12440ea12bc6f63f2255bbbf356b820a`, 868379 bytes (committed to the
+manifest). `ovt probe` decoded `st3d` monoscopic, `svhd` `OVT inject_sv3d`, `prhd` 0/0/0 and `equi` 0.0625 / 0.125 /
+0.03125 / 0.09375, equal to the values `tools/inject_sv3d.py` wrote.
+
+Command, for the record:
+
+```sh
+python3 -I tests/corpora/synthetic/generate.py --only syn_mp4_sv3d_equi --update-manifest
 f=$(ls "$OVT_CORPORA_DIR"/*/syn_mp4_sv3d_equi.mp4)
-python3 -I tools/inject_sv3d.py "$OVT_CORPORA_DIR"/*/syn_h264_multislice_cavlc.mp4 /dev/null   # the expected values
 ovt probe "$f" --format json | jq '[.result.root | .. | objects | select(.fourcc? | IN("st3d","svhd","prhd","equi"))
   | {fourcc, fields: [.fields[]? | {name, value: (.svalue // .uvalue // .ivalue)}]}]'
 ```
-
-Expected: `st3d.stereo_mode` 0, `svhd.metadata_source` `OVT inject_sv3d`, `prhd` yaw, pitch and roll 0, and `equi`
-`projection_bounds_top/bottom/left/right` = 0.0625, 0.125, 0.03125, 0.09375 (0x10000000, 0x20000000, 0x08000000,
-0x18000000 over 2^32). Record the command, output, date and machine here; not yet run (no Mini access from this thread).
 
 ## AT1 and AT2
 

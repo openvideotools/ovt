@@ -10,8 +10,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
+#include <fstream>
 #include <initializer_list>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -20,6 +23,7 @@
 #include "container/isobmff/box_registry.h"
 #include "container/isobmff/box_walk.h"
 #include "io/memory_file.hpp"
+#include "test_support/corpus.h"
 
 namespace {
 
@@ -443,6 +447,32 @@ TEST_CASE("3GPP kywd, rtng and clsf", "[container][decoders][phase4][fast]") {
   CHECK(field(*udta->children[2], "classification_info").svalue == "x");
 }
 
+TEST_CASE("3GPP UTF-16 text: unpaired surrogates become U+FFFD, kywd keywords may be UTF-16",
+          "[container][decoders][phase4][fast]") {
+  // Little endian with a byte order mark: a lone low surrogate, a high surrogate not followed by a low one, then "A".
+  const Bytes lone = cat({Bytes{0xFF, 0xFE}, Bytes{0x00, 0xDE}, Bytes{0x3D, 0xD8}, Bytes{0x41, 0x00}, Bytes{0, 0}});
+  // A high surrogate followed by a plain letter must not swallow the letter.
+  const Bytes high_then_a = cat({be(0xFEFF, 2), be(0xD83D, 2), be('B', 2), be(0, 2)});
+  const Bytes utf16_keyword = cat({be(0xFEFF, 2), be('k', 2), be(0xE9, 2)});
+  const Bytes kywd = cat({be(kEng, 2), be(1, 1), be(6, 1), utf16_keyword});
+  auto w = walk_bytes(cat(
+      {ftyp(), box("moov", box("udta", cat({full("titl", cat({be(kEng, 2), lone})),
+                                            full("dscp", cat({be(kEng, 2), high_then_a})), full("kywd", kywd)})))}));
+  BoxNodeT* udta = node_at(w, "moov/udta");
+  REQUIRE(udta != nullptr);
+  REQUIRE(udta->children.size() == 3);
+  CHECK(field(*udta->children[0], "title").svalue ==
+        "\xEF\xBF\xBD\xEF\xBF\xBD"
+        "A");
+  CHECK(field(*udta->children[1], "description").svalue ==
+        "\xEF\xBF\xBD"
+        "B");
+  CHECK(field(*udta->children[2], "keywords/keyword[0]/keyword_info").svalue == "k\xC3\xA9");
+  for (const auto& c : udta->children) {
+    CHECK(c->diagnostics.empty());
+  }
+}
+
 TEST_CASE("an iTunes gnre item keeps its data atom and is not read as a 3GPP FullBox",
           "[container][decoders][phase4][fast]") {
   const Bytes data = box("data", cat({be(0, 4), be(0, 4), be(0x0015, 2)}));
@@ -588,5 +618,72 @@ TEST_CASE("every phase-4 fourcc has a hand decoder in its context", "[container]
     INFO(r.fourcc);
     REQUIRE(e != nullptr);
     CHECK(e->decoder != nullptr);
+  }
+}
+
+// ---- corpus files (needs-corpus: skipped when the Mini cache lacks them)
+// ----------------------------------------------
+
+namespace {
+
+Bytes read_corpus_file(const std::string& id) {
+  const auto path = ovt::test::corpus_or_skip(id);
+  std::ifstream in(path, std::ios::binary);
+  return Bytes(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+// Every node named `name` anywhere under `n`.
+void collect(BoxNodeT& n, std::string_view name, std::vector<BoxNodeT*>& out) {
+  if (n.fourcc == name) {
+    out.push_back(&n);
+  }
+  for (const auto& c : n.children) {
+    collect(*c, name, out);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("syn_3gp_asset: a real 3GP file's titl and loci decode with the language tag (AT1)",
+          "[container][decoders][phase4][needs-corpus][fast]") {
+  auto w = walk_bytes(read_corpus_file("syn_3gp_asset"));
+  std::vector<BoxNodeT*> titl;
+  std::vector<BoxNodeT*> loci;
+  for (const auto& top : w.top_level) {
+    collect(*top, "titl", titl);
+    collect(*top, "loci", loci);
+  }
+  REQUIRE(titl.size() == 1);
+  REQUIRE(loci.size() == 1);
+  CHECK(field(*titl[0], "title").svalue == "Title");
+  CHECK_FALSE(field(*titl[0], "language").svalue.empty());
+  CHECK_FALSE(field(*loci[0], "language").svalue.empty());
+  CHECK(std::abs(std::stod(field(*loci[0], "latitude").svalue) - 48.8584) < 1e-3);
+  CHECK(std::abs(std::stod(field(*loci[0], "longitude").svalue) - 2.2945) < 1e-3);
+  CHECK(titl[0]->diagnostics.empty());
+  CHECK(loci[0]->diagnostics.empty());
+}
+
+TEST_CASE("syn_mov_text_chapters: the QuickTime text sample entry decodes (AT2)",
+          "[container][decoders][phase4][needs-corpus][fast]") {
+  auto w = walk_bytes(read_corpus_file("syn_mov_text_chapters"));
+  std::vector<BoxNodeT*> stsds;
+  for (const auto& top : w.top_level) {
+    collect(*top, "stsd", stsds);
+  }
+  BoxNodeT* text = nullptr;
+  for (BoxNodeT* stsd : stsds) {
+    if (BoxNodeT* t = child_named(*stsd, "text")) {
+      text = t;
+    }
+  }
+  REQUIRE(text != nullptr);
+  CHECK(field(*text, "data_reference_index").uvalue == 1);
+  CHECK(field(*text, "display_flags").uvalue == 1);
+  CHECK(find_field(text->fields, "default_text_box") != nullptr);
+  // FFmpeg's chapter track writes a 3GPP timed-text (tx3g) layout under the `text` fourcc, so the reserved fields of
+  // the QTFF layout read non-zero (CNT-1007): the fields decode, the diagnostics are expected for this producer.
+  for (const auto& d : text->diagnostics) {
+    CHECK(d->code == "CNT-1007");
   }
 }
