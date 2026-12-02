@@ -65,8 +65,8 @@ def walk(n: dict[str, Any], parent: str, handler: str | None) -> None:
 
 
 for p in sys.argv[2:]:
-    root = json.loads(Path(p).read_text(encoding="utf-8"))["result"]["root"]
-    for top in root if isinstance(root, list) else [root]:  # `result.root` is the list of top-level boxes
+    tree = json.loads(Path(p).read_text(encoding="utf-8"))["result"]["root"]
+    for top in tree if isinstance(tree, list) else [tree]:  # `result.root` is the list of top-level boxes
         walk(top, "", None)
 print(
     json.dumps(

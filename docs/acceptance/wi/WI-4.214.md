@@ -45,23 +45,28 @@ Record the command, output, date and machine here.
   `result.root` being a list; with that one-line patch, 269 files: total 4926, decoded 4910, unknown 14, **99.68 %**.
   Leftovers: `iods` in `moov` 9, `lhvC` in `ipco` 4, `tyco` in `etyp` 2, `fred` in `ipco` 1. The `av01`/`mp4a`/`mp4s`/`©too`
   leftovers of part a are gone (rule #964 plus the part-b decoders).
-- Part b final figure: owed, a straight run of the fixed `tools/wi_4214_at3_count.py` (it now accepts the list) on the
-  Mini at the head of the part-b PR; the record lists every leftover by fourcc, parent and track handler.
+- **Part b final figure** (straight run of the fixed `tools/wi_4214_at3_count.py`, Mini, 2026-12-02 03:24 UTC, head 85f3ce00,
+  269 files, log `mini-965-wi4214b-85f3ce0-20261202T032455Z.txt`): **4910 of 4926 = 99.68 %**, unknown fourcc 14, at or
+  above the 99 % target. Leftovers: `iods` in `moov` 9, `lhvC` in `ipco` 4, `tyco` in `etyp` 2, `fred` in `ipco` 1
+  (`iods`, `lhvC` and `tyco` are registered Leaf boxes without a decoder yet; `fred` is unknown).
 
-## AT1 and AT2 on real files (part b): owed Mini record
+## AT1 and AT2 on real files (part b): PASS
 
 `syn_3gp_asset` (`ffmpeg -f 3gp`, recipe 70, carries `perf titl gnre albm yrrc loci`) and `syn_mov_text_chapters`
-(`ffmpeg -f mov` with `tests/corpora/synthetic/chapters.ffmeta`, carries a `text` track) are `unverified` manifest
-entries until the Mini generates them and fills sha256 and size. Both run as `needs-corpus` tests in
-`core/tests/container/phase4_decoders_test.cpp` (`syn_3gp_asset: ... (AT1)`, `syn_mov_text_chapters: ... (AT2)`):
+(`ffmpeg -f mov` with `tests/corpora/synthetic/chapters.ffmeta`, carries a `text` track). Mac Mini, 2026-12-02 03:24 UTC, head
+85f3ce00, log `mini-965-wi4214b-85f3ce0-20261202T032455Z.txt`. Generated with the pinned oracle image:
+`syn_3gp_asset` sha256 `7606ef22e4d366b2a38d410ef3903d4d9d778fa49211df11e8247d3a9e59d52b` (27666 bytes) and
+`syn_mov_text_chapters` sha256 `42dc25efba7232ecd4b13bd0b978ee7d093aec934ee90b6e2554e233c7ec4ebb` (28335 bytes); both
+committed to the manifest.
 
 ```sh
 python3 -I tests/corpora/synthetic/generate.py --only syn_3gp_asset,syn_mov_text_chapters --update-manifest
-OVT_REQUIRE_CORPORA=1 ctest --preset pr-macos -R "syn_3gp_asset|syn_mov_text_chapters"    # or ovt_tests_container "[needs-corpus][phase4]"
+OVT_REQUIRE_CORPORA=1 ovt_tests_container "[needs-corpus][phase4]"
 ```
 
+Result: 2 test cases, 30 assertions, none skipped (`syn_3gp_asset: ... (AT1)`, `syn_mov_text_chapters: ... (AT2)`).
 The `text` entry FFmpeg writes has the 3GPP tx3g layout under the `text` fourcc, so `CNT-1007` (reserved field) appears on
-it; the AT2 test allows exactly that code (#966). Record the command, output, date and machine here.
+it; the AT2 test allows exactly that code (#966).
 
 ## AT4 (`syn_mp4_sv3d_equi`, part b): PASS
 

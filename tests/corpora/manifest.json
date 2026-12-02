@@ -20920,7 +20920,6 @@
       "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
       "licence_spdx": "CC0-1.0",
       "redistributable": true,
-      "unverified": true,
       "features": [
         "3gp",
         "udta",
@@ -20931,7 +20930,12 @@
       ],
       "aliases": [
         "asset_3gp.3gp"
-      ]
+      ],
+      "sha256": "7606ef22e4d366b2a38d410ef3903d4d9d778fa49211df11e8247d3a9e59d52b",
+      "size_bytes": 27666,
+      "files": {
+        "syn_3gp_asset.3gp": "7606ef22e4d366b2a38d410ef3903d4d9d778fa49211df11e8247d3a9e59d52b"
+      }
     },
     {
       "id": "syn_mov_text_chapters",
@@ -20941,7 +20945,6 @@
       "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
       "licence_spdx": "CC0-1.0",
       "redistributable": true,
-      "unverified": true,
       "features": [
         "mov",
         "quicktime",
@@ -20952,7 +20955,12 @@
       ],
       "aliases": [
         "qt_chapters.mov"
-      ]
+      ],
+      "sha256": "42dc25efba7232ecd4b13bd0b978ee7d093aec934ee90b6e2554e233c7ec4ebb",
+      "size_bytes": 28335,
+      "files": {
+        "syn_mov_text_chapters.mov": "42dc25efba7232ecd4b13bd0b978ee7d093aec934ee90b6e2554e233c7ec4ebb"
+      }
     },
     {
       "id": "syn_mp4_sv3d_equi",
