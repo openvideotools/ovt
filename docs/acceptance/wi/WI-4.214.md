@@ -54,11 +54,12 @@ Record the command, output, date and machine here.
 
 `syn_3gp_asset` (`ffmpeg -f 3gp`, recipe 80, carries `perf titl gnre albm yrrc loci`) and `syn_mov_text_chapters`
 (`ffmpeg -f mov` over `syn_h264_multislice_cavlc.264` with `tests/corpora/synthetic/chapters.ffmeta`, which adds a
-`text` chapter track). Mac Mini, 2026-12-02 04:51 UTC, head 29e49542, log `mini-965-wi4214b-29e4954-20261202T045123Z.txt`,
-rc68 recipe 80, generated with the pinned oracle image: `syn_3gp_asset` sha256
-`546ba01cdbab23b2ca61aebbb737da21df9b22303ff2191708095ef7af5ea46d` (18819 bytes) and `syn_mov_text_chapters` sha256
-`8da7a0e78d7dc88b77f36c86435877c22cbebe3402ad8fab144d5f55638a3856` (868875 bytes), both committed to the manifest.
-(An earlier run, 03:24 UTC at 85f3ce00, passed on the audio-only form of the recipes before rc68 fixed them.)
+`text` chapter track). Mac Mini, 2026-12-02 04:51 UTC, head 29e49542, log
+`mini-965-wi4214b-29e4954-20261202T045123Z.txt`, rc68 recipe 80, generated with the pinned oracle image:
+`syn_3gp_asset` sha256 `546ba01cdbab23b2ca61aebbb737da21df9b22303ff2191708095ef7af5ea46d` (18819 bytes) and
+`syn_mov_text_chapters` sha256 `8da7a0e78d7dc88b77f36c86435877c22cbebe3402ad8fab144d5f55638a3856` (868875 bytes), both
+committed to the manifest. (An earlier run, 03:24 UTC at 85f3ce00, passed on the audio-only form of the recipes before
+rc68 fixed them.)
 
 ```sh
 python3 -I tests/corpora/synthetic/generate.py --only syn_3gp_asset,syn_mov_text_chapters --update-manifest
