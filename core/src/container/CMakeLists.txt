@@ -22,6 +22,7 @@ target_sources(
           isobmff/decoders/encryption.cpp
           isobmff/decoders/meta_items.cpp
           isobmff/decoders/movie.cpp
+          isobmff/decoders/phase4_misc.cpp
           isobmff/decoders/pssh_systems.cpp
           isobmff/decoders/quicktime.cpp
           isobmff/decoders/sample_entries.cpp
