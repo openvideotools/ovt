@@ -50,23 +50,23 @@ Record the command, output, date and machine here.
   fourcc 14, at or above the 99 % target. Leftovers: `iods` in `moov` 9, `lhvC` in `ipco` 4, `tyco` in `etyp` 2,
   `fred` in `ipco` 1 (`iods`, `lhvC` and `tyco` are registered Leaf boxes without a decoder yet; `fred` is unknown).
 
-## AT1 and AT2 on real files (part b): PASS
+## AT1 and AT2 on real files (part b): owed Mini rerun on the spec recipe
 
 `syn_3gp_asset` (`ffmpeg -f 3gp`, recipe 80, carries `perf titl gnre albm yrrc loci`) and `syn_mov_text_chapters`
-(`ffmpeg -f mov` with `tests/corpora/synthetic/chapters.ffmeta`, carries a `text` track). Mac Mini, 2026-12-02 03:24
-UTC, head 85f3ce00, log `mini-965-wi4214b-85f3ce0-20261202T032455Z.txt`. Generated with the pinned oracle image:
-`syn_3gp_asset` sha256 `7606ef22e4d366b2a38d410ef3903d4d9d778fa49211df11e8247d3a9e59d52b` (27666 bytes) and
-`syn_mov_text_chapters` sha256 `42dc25efba7232ecd4b13bd0b978ee7d093aec934ee90b6e2554e233c7ec4ebb` (28335 bytes); both
-committed to the manifest.
+(`ffmpeg -f mov` over `syn_h264_multislice_cavlc.264` with `tests/corpora/synthetic/chapters.ffmeta`, which adds a
+`text` chapter track). The first Mini run (2026-12-02 03:24 UTC, head 85f3ce00, log
+`mini-965-wi4214b-85f3ce0-20261202T032455Z.txt`) passed both tests (2 cases, 30 assertions) on an earlier,
+audio-only form of the two recipes; rc68 fixed recipe 80 as written in chapter 14 (video input for the mov, aliases
+`asset_3gpp.3gp` and `text_chapters.mov`), so the manifest entries are `unverified` again and the Mini reruns:
 
 ```sh
 python3 -I tests/corpora/synthetic/generate.py --only syn_3gp_asset,syn_mov_text_chapters --update-manifest
 OVT_REQUIRE_CORPORA=1 ovt_tests_container "[needs-corpus][phase4]"
 ```
 
-Result: 2 test cases, 30 assertions, none skipped (`syn_3gp_asset: ... (AT1)`, `syn_mov_text_chapters: ... (AT2)`).
-The `text` entry FFmpeg writes has the 3GPP tx3g layout under the `text` fourcc, so `CNT-1007` (reserved field)
-appears on it; the AT2 test allows exactly that code (#966).
+Both tests also pass here on files made with the recipe-80 commands (local FFmpeg). The `text` entry FFmpeg writes has
+the 3GPP tx3g layout under the `text` fourcc, so `CNT-1007` (reserved field) appears on it; the AT2 test allows exactly
+that code (#966). Record the command, output, date, machine, sha256 and size here.
 
 ## AT4 (`syn_mp4_sv3d_equi`, part b): PASS
 
