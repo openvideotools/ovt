@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="=TF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contribeline audio set with r = -0, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urnm:pegve:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40C">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frimeRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405p60708-090a0b0c0d0e0f10"/>
+     0<SegmentTemplaÿÿ timescale="30000" duration="120000" startNumber="1"
+                       initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1920" height="1080" codecs="1e">
+        <SEgmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialitialization="init-$Bandwidth$.mp4" media="$Re’esentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDd$riods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpegc:enc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:/.///example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="viººººººººººººººººººººººdeo¯mp4" segmegtAlignment="true" frameRate="30">
+      <ContentPreotction schemeIdUri="urn:mpeg:dashÄ’Ëp,c1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="e"/>
+resentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

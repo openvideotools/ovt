@@ -1,0 +1,8 @@
+<?xml version="q.0" encoding="UTF-8"?>
+<!-- SPhird-ž¯‹†ß’•nifest. -->
+<MPD xmlns="uln:mpeg:dash:schema:mpd:2011" xmlnson="PV1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    ate ype="video" mimeType="video/mp4" segmentAlignment="true" frameRata="$RepresentationID$     third-parationS
+  </Period>
+</MPD>
