@@ -2,6 +2,13 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc68 — 2026-12-02
+
+PATCH-level: spec-amendment pass 47 folds the accepted answers of two `spec-question` issues raised by the WI-4.214 part a and part b implementations, ruled by the spec thread on the owner's behalf. Acceptance-test clarifications and a §16.2.6 split; no requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 08 WI-4.214 AT3, WI-4.214b step 7 — the `ilst` item wrappers (each "a container of `data`" per the §8.3 iTunes row, named by the `ilst/*` wildcard decoder) and the 4-zero-byte `mp4a` placeholder inside `wave` leave both counts of the hand-decoder figure; a sample entry without `fields` stays counted as undecoded (a decoder gap, which is what AT3 measures) and the Mini record lists every leftover by fourcc and context; threshold and part a's 99.33 % unchanged — WI-4.214 (#964)
+- 08 WI-4.214b Produces, step 4, AT1, AT2, notes; new WI-4.214c block; `text` sample-entry row note; 14 §14.3.3 recipe 80, derived-fixture row, §14.3.5 alias rows; 16 §16.4 row — the MP4Box/mp4ff goldens of the phase-4 decoders move to WI-4.214c (S, M4.2, depends on parts a and b, `[needs-oracle:MP4Box]`; scheduled once MP4Box is on the Mac Mini), so WI-4.214 is Done on parts a and b and the DoD golden rule applies through 4.214c (split, not a narrowing); `syn_3gp_asset` (3GPP asset boxes) and `syn_mov_text_chapters` (a `text` chapter track) are recipe 80, cited by WI-4.214b AT1 and AT2; FFmpeg writes the 3GPP `tx3g` layout under the QuickTime `text` fourcc, so `CNT-1007` Info is expected for that producer — WI-4.214b, WI-4.214c (#966)
+
 ## 1.0.0-rc67 — 2026-12-01
 
 PATCH-level: spec-amendment pass 46 folds the accepted answers of five `spec-question` issues raised by the WI-4.214, WI-2.490, WI-1.131 and WI-2.523 implementations, ruled by the spec thread and the Fable reviewer on the owner's behalf. Clarifications of acceptance-test metrics and file paths; no requirement text, schema, public header signature, plugin ABI or CLI grammar change.
