@@ -9,8 +9,7 @@ whose registry kind is `Leaf` or `ContainerWithPrefix`, plus unknown fourccs (`C
 (WI-4.214a, PR #947) records an interim figure; WI-4.214b records the final one.
 
 The registry kind is not in the probe JSON, so `wi_4214_at3_count.py` reads it from `box_registry.gen.cpp`. Mini command
-(corpus in `$OVT_CORPORA_DIR`, repo checkout at `$REPO` on the head under test, any `ovt` build; the script's
-`unknown_fourcc` field must be checked by eye, a nonzero count that is only the synthetic root node is expected to be 0):
+(corpus in `$OVT_CORPORA_DIR`, repo checkout at `$REPO` on the head under test, any `ovt` build):
 
 ```sh
 tmp=$(mktemp -d)
@@ -37,11 +36,13 @@ Record the command, output, date and machine here.
   `mp4a` 3, `mp4s` 2, `mp4v` 1, `mpod` 1, `©nam` 1, `©ART` 1, `trkn` 1, `fred` 1; registered Leaf boxes without
   fields: `iods` 9, `lhvC` 4, `tyco` 2, `loci` 1 (`loci` is part b). `©too`/`©nam`/`©ART`/`trkn` are iTunes/QuickTime items
   and `av01`/`mp4a`/`mp4s`/`mp4v` are sample entries, which have their own tables rather than box rows, so the script
-  counts them as unknown. Checked in part b: the `ilst` item wrappers (16 nodes) are decoded by the wildcard
-  `ilst/*` decoder, which sets only the description, while their `data` children carry the fields; the sample-entry
-  nodes (13) are resolved through the sample-entry tables. Whether either group should count is spec question #964;
-  the script and the 99 % rule are unchanged until it is ruled.
-- Part b final figure: owed, a straight run of `tools/wi_4214_at3_count.py` on the Mini at the head of the part-b PR.
+  counts them as unknown. Ruled in #964 (part b onward): the `ilst` item wrappers (their `data` children carry the
+  fields) and the `mp4a` placeholder inside `wave` are left out of both counts, which `tools/wi_4214_at3_count.py` now
+  applies; part a's 99.33 % stands. Sample-entry nodes without fields stay counted (a bare one is a decoder gap).
+  Likely causes to check on the Mini: the `av01` leftovers are `pict`-handler sample entries that the `vide`-keyed
+  VisualSampleEntry decoder does not reach, and `mp4s` entries have no decoder.
+- Part b final figure: owed, a straight run of `tools/wi_4214_at3_count.py` on the Mini at the head of the part-b PR;
+  the record lists every leftover by fourcc, parent and track handler (the script's `leftovers` field).
 
 ## AT4 (`syn_mp4_sv3d_equi`, part b): owed Mini record
 
