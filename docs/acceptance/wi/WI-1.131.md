@@ -23,7 +23,7 @@ Date: 2026-12-01 23:57 UTC. Commit: main at 578d1d7b9927e5f09d2a630940edd03f017d
 All 12 "container stream" cases passed and none were skipped. Setting `OVT_REQUIRE_CORPORA=1` makes a missing corpus
 file fail instead of skip.
 
-```
+```text
 $ OVT_CORPORA_DIR=<corpus dir> OVT_REQUIRE_CORPORA=1 ctest --preset macos-arm64-debug -R "container stream" --output-on-failure
  1/12 Test #1069: container stream: the unit count is the nal_count sum plus the sample-entry parameter sets .............   Passed    0.02 sec
  2/12 Test #1072: container stream: Matroska goes through libavformat and equals its twin (acceptance test 3, fixture) ...   Passed    0.04 sec
