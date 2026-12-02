@@ -52,7 +52,7 @@ Record the command, output, date and machine here.
 
 ## AT1 and AT2 on real files (part b): PASS
 
-`syn_3gp_asset` (`ffmpeg -f 3gp`, recipe 70, carries `perf titl gnre albm yrrc loci`) and `syn_mov_text_chapters`
+`syn_3gp_asset` (`ffmpeg -f 3gp`, recipe 80, carries `perf titl gnre albm yrrc loci`) and `syn_mov_text_chapters`
 (`ffmpeg -f mov` with `tests/corpora/synthetic/chapters.ffmeta`, carries a `text` track). Mac Mini, 2026-12-02 03:24 UTC, head
 85f3ce00, log `mini-965-wi4214b-85f3ce0-20261202T032455Z.txt`. Generated with the pinned oracle image:
 `syn_3gp_asset` sha256 `7606ef22e4d366b2a38d410ef3903d4d9d778fa49211df11e8247d3a9e59d52b` (27666 bytes) and
