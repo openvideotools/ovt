@@ -30,6 +30,9 @@ add_executable(
   models/test_dock_model.cpp
   models/test_bookmarks_model.cpp
   models/test_frame_analysis_store.cpp
+  models/test_stream_session.cpp
+  ../src/stream_session.cpp
+  ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_sample_streams.cpp
   models/test_picture_controller.cpp
@@ -98,7 +101,7 @@ target_link_libraries(
           ovt::flags
           ${Catch2_TARGET}
           ovt_test_support)
-target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS)
+target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)
 ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui)

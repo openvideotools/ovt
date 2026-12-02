@@ -48,7 +48,6 @@
 #include "ovt/io.h"
 #include "ovt/status.h"
 #include "ovt/syntax.h"
-#include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
 #include "syntax_filter.h"
 
@@ -813,22 +812,6 @@ ExitCode open_failure(ovt_status st, const std::string& path, std::vector<Diagno
   return from_status(st);
 }
 
-int first_video_track(ovt_Container* c) {
-  const int count = ovt_container_track_count(c);
-  for (int i = 0; i < count; ++i) {
-    ovt_Buffer b{nullptr, 0};
-    if (ovt_container_track_info(c, i, &b) != OVT_OK) {
-      ovt_buffer_free(&b);
-      continue;
-    }
-    const Bytes info = take(b);
-    if (flatbuffers::GetRoot<fb::TrackInfo>(info.data())->handler() == fb::HandlerType::Video) {
-      return i;
-    }
-  }
-  return 0;
-}
-
 std::optional<UsageIssue> check_args(const SyntaxArgs& args, const std::string& cmd, const Globals& g) {
   const auto exclusive = [&](std::string_view a, std::string_view b) {
     return UsageIssue{"CLI-0006", fmt::format("options {} and {} are mutually exclusive", a, b), cmd};
@@ -959,7 +942,8 @@ ovt_status open_stream(const SyntaxArgs& args, Opened& o) {
   }
   o.container.reset(c);
   ovt_Stream* s = nullptr;
-  const int track = args.track >= 0 ? args.track : first_video_track(o.container.get());
+  // No --track: -1 lets the library pick the first H264/H265/AV1 video track (FR-GEN-005, WI-1.131).
+  const int track = args.track >= 0 ? args.track : -1;
   if (const ovt_status st = ovt_stream_open(o.container.get(), track, &s); st != OVT_OK) {
     return st;
   }

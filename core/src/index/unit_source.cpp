@@ -1,0 +1,540 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: LGPL-2.1-or-later
+//
+// Container-backed unit sources (WI-1.131, #942): the Role A sample walk over a track's SampleTable and the Role B
+// packet path of chapter 08 §8.7. See unit_source.h.
+
+#include "index/unit_source.h"
+
+#include <fmt/format.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <flatbuffers/flatbuffers.h>
+
+#include "container/container.hpp"
+#include "container/format.hpp"
+#include "container/unit_source.h"
+#include "demux/demuxer.h"
+#include "demux/unit_split.h"
+#include "io/ovt_file.hpp"
+#include "ovt_container_generated.h"
+#include "ovt_model_generated.h"
+
+namespace ovt::index {
+namespace {
+
+constexpr size_t kAvcCFixed = 6;       // configurationVersion .. numOfSequenceParameterSets
+constexpr size_t kHvcCFixed = 23;      // configurationVersion .. numOfArrays
+constexpr uint8_t kAv1CMarker = 0x81;  // marker = 1, version = 1
+constexpr int32_t kMaxTimebase = std::numeric_limits<int32_t>::max();
+
+// Role B: how far past AVPacket::pos the packet bytes may start in the file. Matroska puts pos on the SimpleBlock /
+// BlockGroup element: its ID (1-4 bytes), size (1-8), the track number (1-8), the 16-bit timecode and the flags byte
+// precede the frame, plus the Block element header inside a BlockGroup.
+constexpr uint64_t kPacketSearchWindow = 64;
+// Role B: where a Matroska CodecPrivate is looked for (the Tracks element is near the start of the file).
+constexpr uint64_t kRecordSearchWindow = uint64_t{4} << 20U;
+
+uint32_t be16(std::span<const uint8_t> b, size_t pos) {
+  return (uint32_t{b[pos]} << 8U) | b[pos + 1];
+}
+
+bool is_video_codec(fb::Codec c) {
+  return c == fb::Codec::H264 || c == fb::Codec::H265 || c == fb::Codec::AV1;
+}
+
+// The `count` length-prefixed (16-bit) NAL units at `pos`; false when the list overruns the record.
+bool read_nal_list(std::span<const uint8_t> rec, size_t& pos, unsigned count, uint64_t payload_offset,
+                   std::vector<ConfigUnit>& out) {
+  for (unsigned k = 0; k < count; ++k) {
+    if (pos + 2 > rec.size()) {
+      return false;
+    }
+    const uint32_t len = be16(rec, pos);
+    pos += 2;
+    if (pos + len > rec.size()) {
+      return false;
+    }
+    if (len > 0) {
+      out.push_back(ConfigUnit{payload_offset + pos, static_cast<uint32_t>(pos), len});
+    }
+    pos += len;
+  }
+  return true;
+}
+
+// ISO/IEC 14496-15 §5.3.3.1: version, profile, compatibility, level, lengthSizeMinusOne, the SPS and PPS lists.
+bool parse_avcc(std::span<const uint8_t> rec, uint64_t payload_offset, SampleEntryConfig& c) {
+  if (rec.size() < kAvcCFixed || rec[0] != 1) {
+    return false;
+  }
+  c.nal_length_size = static_cast<uint8_t>((rec[4] & 0x03U) + 1U);
+  size_t pos = 5;
+  const unsigned sps = rec[pos++] & 0x1FU;
+  if (!read_nal_list(rec, pos, sps, payload_offset, c.parameter_sets)) {
+    return false;
+  }
+  if (pos == rec.size()) {
+    return true;
+  }
+  const unsigned pps = rec[pos++];
+  return read_nal_list(rec, pos, pps, payload_offset, c.parameter_sets);
+}
+
+// ISO/IEC 14496-15 §8.3.3.1: 22 fixed bytes (lengthSizeMinusOne in byte 21), numOfArrays, then the NAL arrays.
+bool parse_hvcc(std::span<const uint8_t> rec, uint64_t payload_offset, SampleEntryConfig& c) {
+  if (rec.size() < kHvcCFixed || rec[0] != 1) {
+    return false;
+  }
+  c.nal_length_size = static_cast<uint8_t>((rec[21] & 0x03U) + 1U);
+  size_t pos = kHvcCFixed;
+  const unsigned arrays = rec[kHvcCFixed - 1];
+  for (unsigned a = 0; a < arrays; ++a) {
+    if (pos + 3 > rec.size()) {
+      return false;
+    }
+    const unsigned nalus = be16(rec, pos + 1);
+    pos += 3;
+    if (!read_nal_list(rec, pos, nalus, payload_offset, c.parameter_sets)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool out_of_band(std::string_view sample_entry) {
+  static constexpr std::array<std::string_view, 5> kOutOfBand = {"avc1", "avc2", "hvc1", "dvh1", "dva1"};
+  return std::ranges::find(kOutOfBand, sample_entry) != kOutOfBand.end();
+}
+
+const SampleTiming* timing_or_null(const SampleTiming& t, bool valid) {
+  return valid ? &t : nullptr;
+}
+
+// The parameter-set units of `config` as the builder takes them, all attributed to sample `sample_index`.
+void feed_parameter_sets(const SampleEntryConfig& config, int64_t sample_index, const SampleTiming* timing,
+                         const SourceUnitCallback& unit) {
+  const std::span<const uint8_t> rec(config.record);
+  for (const ConfigUnit& cu : config.parameter_sets) {
+    syntax::ScannedUnit u;
+    u.file_offset = cu.file_offset;
+    u.bytes = rec.subspan(cu.offset_in_record, cu.length);
+    u.prefix_span = syntax::ByteRange{cu.file_offset - 2, 2};
+    u.container_sample_index = sample_index;
+    unit(u, timing);
+  }
+}
+
+// Splits one sample (or packet) and feeds its units. `file_base` is the file offset of sample[0].
+void feed_sample(std::span<const uint8_t> sample, uint64_t file_base, int64_t sample_index, const SampleTiming* timing,
+                 const SampleEntryConfig& config, bool first, std::vector<uint8_t>& scratch,
+                 const SourceUnitCallback& unit, const SourceDiagnosticCallback& diag) {
+  const demux::SplitResult split = demux::split_units(sample, config.framing, config.nal_length_size, scratch);
+  for (const fb::DiagnosticT& d : split.diagnostics) {
+    diag(SourceDiagnostic{d.severity, d.code,
+                          fmt::format("sample {} (file offset {}): {}", sample_index, file_base, d.message)});
+  }
+  // Spec (#953): the record's sets are fed once, before the first sample, unless it carries its own.
+  if (first && config.out_of_band_parameter_sets && !config.parameter_sets.empty() &&
+      !carries_parameter_sets(config.codec, sample, split.units)) {
+    feed_parameter_sets(config, sample_index, timing, unit);
+  }
+  for (const demux::UnitSpan& span : split.units) {
+    if (span.length == 0) {
+      continue;
+    }
+    syntax::ScannedUnit u;
+    u.file_offset = file_base + span.offset_in_packet;
+    // The original bytes, never the size-field rewrite of an unsized last AV1 OBU: Unit.file_span is what the
+    // index re-reads (ovt_stream_unit_syntax), and the AV1 header parser takes an OBU that runs to its end.
+    u.bytes = sample.subspan(static_cast<size_t>(span.offset_in_packet), span.length);
+    u.prefix_span = syntax::ByteRange{u.file_offset - span.prefix_length, span.prefix_length};
+    u.container_sample_index = sample_index;
+    unit(u, timing);
+  }
+}
+
+// ---- Role A: isobmff SampleTable -----------------------------------------------------------------------------
+
+class SampleTableSource final : public UnitSource {
+ public:
+  SampleTableSource(ovt_Container& c, int track, uint32_t track_id, SampleEntryConfig config)
+      : container_(&c), track_(track), track_id_(track_id), config_(std::move(config)) {}
+
+  [[nodiscard]] fb::Codec codec() const noexcept override { return config_.codec; }
+  [[nodiscard]] int track_index() const noexcept override { return track_; }
+
+  void run(const SourceUnitCallback& unit, const SourceDiagnosticCallback& diag) const override {
+    diag(SourceDiagnostic{
+        fb::Severity::Info, "CNT-0001",
+        fmt::format("unit source: own reader (isobmff SampleTable of track {}, track_ID {})", track_, track_id_)});
+    const std::vector<uint8_t> bytes = container_->reader->sample_table(track_, 0, 0);
+    if (bytes.empty()) {
+      return;  // the builder reports the empty stream
+    }
+    const fb::SampleTable& t = *flatbuffers::GetRoot<fb::SampleTable>(bytes.data());
+    if (t.offset() == nullptr || t.size() == nullptr) {
+      return;
+    }
+    const io::RandomAccessFile& file = *container_->file->file;
+    const auto n = std::min<uint64_t>({t.count(), t.offset()->size(), t.size()->size()});
+    const bool timed = t.dts() != nullptr && t.dts()->size() >= n && t.timescale() != 0 &&
+                       t.timescale() <= static_cast<uint32_t>(kMaxTimebase);
+    const bool has_cts = t.cts_offset() != nullptr && t.cts_offset()->size() >= n;
+    std::vector<uint8_t> scratch;
+    for (uint64_t i = 0; i < n; ++i) {
+      const auto k = static_cast<flatbuffers::uoffset_t>(i);
+      const uint64_t offset = t.offset()->Get(k);
+      const uint32_t size = t.size()->Get(k);
+      SampleTiming timing;
+      if (timed) {
+        timing.dts = t.dts()->Get(k);
+        timing.pts = timing.dts + (has_cts ? t.cts_offset()->Get(k) : 0);
+        timing.timebase_num = 1;
+        timing.timebase_den = static_cast<int32_t>(t.timescale());
+      }
+      const uint64_t available = offset >= file.size() ? 0 : std::min<uint64_t>(size, file.size() - offset);
+      if (available < size) {
+        diag(SourceDiagnostic{fb::Severity::Error, "IO-0001",
+                              fmt::format("unexpected end of file at offset {} ({} bytes requested) in sample {}",
+                                          file.size(), size, i)});
+      }
+      if (available == 0) {
+        continue;
+      }
+      const io::RandomAccessFile::Holder h = file.view(offset, static_cast<size_t>(available));
+      feed_sample(h.bytes, offset, static_cast<int64_t>(i), timing_or_null(timing, timed), config_, i == 0, scratch,
+                  unit, diag);
+    }
+  }
+
+ private:
+  ovt_Container* container_;  // not owned; outlives the stream
+  int track_;
+  uint32_t track_id_;
+  SampleEntryConfig config_;
+};
+
+// The file offset of the payload of the box at `box_offset` (8- or 16-byte header).
+std::optional<uint64_t> box_payload_offset(const io::RandomAccessFile& file, uint64_t box_offset) {
+  std::array<uint8_t, 4> size{};
+  if (file.read(box_offset, size.size(), size.data()) != size.size()) {
+    return std::nullopt;
+  }
+  const bool large = size[0] == 0 && size[1] == 0 && size[2] == 0 && size[3] == 1;
+  return box_offset + (large ? 16U : 8U);
+}
+
+// The TrackInfo of the first video track whose codec has a unit map (FR-GEN-005); its index goes to `track_index`.
+std::vector<uint8_t> default_track(const container::Reader& reader, int& track_index) {
+  for (int i = 0; i < reader.track_count(); ++i) {
+    std::vector<uint8_t> b = reader.track_info(i);
+    if (b.empty()) {
+      continue;
+    }
+    const fb::TrackInfo& ti = *flatbuffers::GetRoot<fb::TrackInfo>(b.data());
+    if (ti.handler() == fb::HandlerType::Video && is_video_codec(ti.codec())) {
+      track_index = i;
+      return b;
+    }
+  }
+  return {};
+}
+
+// The first avcC / hvcC / av1C record of the track that fits its codec; nullptr when there is none.
+const fb::CodecPrivate* record_of(const fb::TrackInfo& ti, std::string_view wanted) {
+  if (ti.codec_private() == nullptr) {
+    return nullptr;
+  }
+  for (const fb::CodecPrivate* cp : *ti.codec_private()) {
+    if (cp->fourcc() != nullptr && cp->fourcc()->string_view() == wanted && cp->bytes() != nullptr) {
+      return cp;
+    }
+  }
+  return nullptr;
+}
+
+// The sample entry type that decides where the parameter sets are: frma's original format when encrypted.
+std::string_view entry_fourcc(const fb::TrackInfo& ti) {
+  if (ti.original_format() != nullptr && !ti.original_format()->string_view().empty()) {
+    return ti.original_format()->string_view();
+  }
+  return ti.sample_entry_fourcc() != nullptr ? ti.sample_entry_fourcc()->string_view() : std::string_view{};
+}
+
+ovt::Result<std::unique_ptr<UnitSource>> open_isobmff(ovt_Container& c, int track_index) {
+  using R = ovt::Result<std::unique_ptr<UnitSource>>;
+  const int count = c.reader ? c.reader->track_count() : 0;
+  if (track_index >= count) {
+    return R::error(OVT_E_INVALID_ARG, fmt::format("track {} does not exist ({} tracks)", track_index, count));
+  }
+  const std::vector<uint8_t> info_bytes =
+      track_index < 0 ? default_track(*c.reader, track_index) : c.reader->track_info(track_index);
+  if (info_bytes.empty()) {
+    return R::error(OVT_E_UNSUPPORTED, track_index < 0 ? std::string("no H264, H265 or AV1 video track (FR-GEN-005)")
+                                                       : fmt::format("track {} has no TrackInfo", track_index));
+  }
+  const fb::TrackInfo& ti = *flatbuffers::GetRoot<fb::TrackInfo>(info_bytes.data());
+  if (!is_video_codec(ti.codec())) {
+    return R::error(OVT_E_UNSUPPORTED, fmt::format("track {}: codec has no unit map", track_index));
+  }
+  using namespace std::string_view_literals;
+  const std::string_view wanted = ti.codec() == fb::Codec::H264   ? "avcC"sv
+                                  : ti.codec() == fb::Codec::H265 ? "hvcC"sv
+                                                                  : "av1C"sv;
+  const fb::CodecPrivate* record = record_of(ti, wanted);
+  const std::optional<uint64_t> payload =
+      record != nullptr ? box_payload_offset(*c.file->file, record->box_offset()) : std::nullopt;
+  std::optional<SampleEntryConfig> config;
+  if (payload.has_value()) {
+    config = parse_sample_entry_config(ti.codec(), entry_fourcc(ti), {record->bytes()->data(), record->bytes()->size()},
+                                       *payload);
+  }
+  if (!config.has_value()) {
+    return R::error(OVT_E_CORRUPT,
+                    fmt::format("track {}: no usable {} record in the sample entry", track_index, wanted));
+  }
+  return R::ok(std::make_unique<SampleTableSource>(c, track_index, ti.track_id(), std::move(*config)));
+}
+
+// ---- Role B: libavformat packets ------------------------------------------------------------------------------
+
+// The demuxer wants shared ownership; the container lends the file for the lifetime of the stream. Demuxer only calls
+// the const read() / size() members, so the non-owning alias is safe.
+std::shared_ptr<io::RandomAccessFile> borrow(ovt_Container& c) {
+  return {std::shared_ptr<void>{}, c.file->file.get()};
+}
+
+ovt::Result<std::unique_ptr<demux::Demuxer>> open_demuxer(ovt_Container& c) {
+  return demux::Demuxer::open(borrow(c), container::format_name(c.format));
+}
+
+// The offset at which `needle` starts within [from, from + window + needle.size()) of the file; nullopt if absent.
+std::optional<uint64_t> locate(const io::RandomAccessFile& file, uint64_t from, uint64_t window,
+                               std::span<const uint8_t> needle) {
+  if (needle.empty() || from >= file.size()) {
+    return std::nullopt;
+  }
+  const uint64_t len = std::min<uint64_t>(file.size() - from, window + needle.size());
+  if (len > std::numeric_limits<size_t>::max() || len < needle.size()) {
+    return std::nullopt;
+  }
+  const io::RandomAccessFile::Holder h = file.view(from, static_cast<size_t>(len));
+  const auto it = std::search(h.bytes.begin(), h.bytes.end(), needle.begin(), needle.end());
+  if (it == h.bytes.end()) {
+    return std::nullopt;
+  }
+  return from + static_cast<uint64_t>(it - h.bytes.begin());
+}
+
+// The timing of a packet in its stream's time base; false when it has none.
+bool packet_timing(const demux::Packet& p, AVRational time_base, SampleTiming& out) {
+  const int64_t dts = p.dts != AV_NOPTS_VALUE ? p.dts : p.pts;
+  const int64_t pts = p.pts != AV_NOPTS_VALUE ? p.pts : p.dts;
+  if (dts == AV_NOPTS_VALUE || time_base.num <= 0 || time_base.den <= 0) {
+    return false;
+  }
+  out = SampleTiming{pts, dts, time_base.num, time_base.den};
+  return true;
+}
+
+class PacketSource final : public UnitSource {
+ public:
+  PacketSource(ovt_Container& c, int stream, fb::Codec codec, std::string demuxer_name)
+      : container_(&c), stream_(stream), codec_(codec), demuxer_name_(std::move(demuxer_name)) {}
+
+  [[nodiscard]] fb::Codec codec() const noexcept override { return codec_; }
+  [[nodiscard]] int track_index() const noexcept override { return stream_; }
+
+  void run(const SourceUnitCallback& unit, const SourceDiagnosticCallback& diag) const override {
+    diag(SourceDiagnostic{fb::Severity::Info, "CNT-0001",
+                          fmt::format("unit source: libavformat ({} demuxer, stream {})", demuxer_name_, stream_)});
+    auto opened = open_demuxer(*container_);
+    if (!opened) {
+      throw io::IoError(opened.status(), 0, opened.message());  // it opened in ovt_stream_open: the file changed
+    }
+    demux::Demuxer& demuxer = *opened.value();
+    const io::RandomAccessFile& file = *container_->file->file;
+    const demux::StreamInfo& info = demuxer.streams().at(static_cast<size_t>(stream_));
+    const SampleEntryConfig config = config_of(info, file);
+    demuxer.select_streams(std::span<const int>(&stream_, 1));
+    std::vector<uint8_t> scratch;
+    int64_t ordinal = 0;
+    uint64_t unlocated = 0;
+    for (;;) {
+      auto r = demuxer.read_packet();
+      if (!r) {
+        if (r.status() == OVT_E_IO) {
+          throw io::IoError(OVT_E_IO, 0, r.message());
+        }
+        diag(SourceDiagnostic{fb::Severity::Error, "CNT-0001",
+                              fmt::format("libavformat stopped after {} packets: {}", ordinal, r.message())});
+        break;
+      }
+      const std::optional<demux::Packet>& got = r.value();
+      if (!got.has_value()) {
+        break;
+      }
+      const demux::Packet& p = *got;
+      if (p.avstream_index != stream_ || p.data.empty()) {
+        continue;
+      }
+      const std::optional<uint64_t> at =
+          p.file_pos >= 0 ? locate(file, static_cast<uint64_t>(p.file_pos), kPacketSearchWindow, p.data) : std::nullopt;
+      if (!at.has_value()) {
+        ++unlocated;
+      }
+      SampleTiming timing;
+      const bool timed = packet_timing(p, info.time_base, timing);
+      const int64_t sample = p.sample_index >= 0 ? p.sample_index : ordinal;
+      const uint64_t base = at.value_or(p.file_pos >= 0 ? static_cast<uint64_t>(p.file_pos) : 0);
+      feed_sample(p.data, base, sample, timing_or_null(timing, timed), config, ordinal == 0, scratch, unit, diag);
+      ++ordinal;
+    }
+    if (unlocated > 0) {
+      // Spec (#953): §8.7 has no code for a packet whose bytes are not contiguous in the file (Matroska
+      // lacing or header stripping, MPEG-TS PES payloads); its units keep the packet position as file_span.offset.
+      diag(SourceDiagnostic{fb::Severity::Info, "CNT-0001",
+                            fmt::format("{} of {} packets are not stored contiguously in the file: their units' "
+                                        "file_span starts at the packet position, not at the unit bytes",
+                                        unlocated, ordinal)});
+    }
+  }
+
+ private:
+  // The framing and parameter sets of the stream from its StreamInfo (§8.7.6): length-prefixed with avcC / hvcC,
+  // AV1 OBUs, or Annex B.
+  [[nodiscard]] SampleEntryConfig config_of(const demux::StreamInfo& info, const io::RandomAccessFile& file) const {
+    SampleEntryConfig config;
+    config.codec = codec_;
+    if (codec_ == fb::Codec::AV1) {
+      config.framing = demux::Framing::Av1Obu;
+      return config;
+    }
+    if (!info.length_prefixed) {
+      config.framing = demux::Framing::AnnexB;
+      return config;
+    }
+    const std::optional<uint64_t> at = locate(file, 0, kRecordSearchWindow, info.codec_private);
+    const std::string_view entry = codec_ == fb::Codec::H264 ? "avc1" : "hvc1";
+    if (auto parsed = parse_sample_entry_config(codec_, entry, info.codec_private, at.value_or(0)); parsed) {
+      if (!at) {
+        parsed->parameter_sets.clear();  // without file offsets the units could not be re-read
+      }
+      return std::move(*parsed);
+    }
+    config.framing = demux::Framing::LengthPrefixed;
+    config.nal_length_size = info.nal_length_size;
+    return config;
+  }
+
+  ovt_Container* container_;  // not owned; outlives the stream
+  int stream_;
+  fb::Codec codec_;
+  std::string demuxer_name_;
+};
+
+// Spec (#953): Role B tracks are libavformat stream indices (no TrackInfo before WI-4.215); a packet's
+// sample index is its ordinal when the demuxer has no SampleMap for it.
+ovt::Result<std::unique_ptr<UnitSource>> open_packets(ovt_Container& c, int track_index) {
+  using R = ovt::Result<std::unique_ptr<UnitSource>>;
+  auto opened = open_demuxer(c);
+  if (!opened) {
+    return R::error(opened.status(), opened.message());
+  }
+  const std::vector<demux::StreamInfo>& streams = opened.value()->streams();
+  if (track_index >= static_cast<int>(streams.size())) {
+    return R::error(OVT_E_INVALID_ARG,
+                    fmt::format("stream {} does not exist ({} streams)", track_index, streams.size()));
+  }
+  if (track_index < 0) {
+    const auto it = std::ranges::find_if(streams, [](const demux::StreamInfo& s) {
+      return s.media_type == AVMEDIA_TYPE_VIDEO && is_video_codec(s.codec);
+    });
+    if (it == streams.end()) {
+      return R::error(OVT_E_UNSUPPORTED, "no H264, H265 or AV1 video stream (FR-GEN-005)");
+    }
+    track_index = it->avstream_index;
+  }
+  const demux::StreamInfo& s = streams.at(static_cast<size_t>(track_index));
+  if (s.media_type != AVMEDIA_TYPE_VIDEO || !is_video_codec(s.codec)) {
+    return R::error(OVT_E_UNSUPPORTED, fmt::format("stream {}: codec has no unit map", track_index));
+  }
+  const char* name = opened.value()->raw()->iformat != nullptr ? opened.value()->raw()->iformat->name : "unknown";
+  return R::ok(std::make_unique<PacketSource>(c, track_index, s.codec, std::string(name)));
+}
+
+}  // namespace
+
+std::optional<SampleEntryConfig> parse_sample_entry_config(fb::Codec codec, std::string_view sample_entry,
+                                                           std::span<const uint8_t> payload, uint64_t payload_offset) {
+  SampleEntryConfig c;
+  c.codec = codec;
+  c.record.assign(payload.begin(), payload.end());
+  c.out_of_band_parameter_sets = codec != fb::Codec::AV1 && out_of_band(sample_entry);
+  const std::span<const uint8_t> rec(c.record);
+  bool ok = false;
+  switch (codec) {
+    case fb::Codec::AV1:
+      c.framing = demux::Framing::Av1Obu;
+      ok = !rec.empty() && rec[0] == kAv1CMarker;
+      break;
+    case fb::Codec::H264:
+      ok = parse_avcc(rec, payload_offset, c);
+      break;
+    case fb::Codec::H265:
+      ok = parse_hvcc(rec, payload_offset, c);
+      break;
+    default:
+      break;
+  }
+  if (!ok || c.nal_length_size == 3) {
+    return std::nullopt;  // lengthSizeMinusOne 2 is reserved
+  }
+  return c;
+}
+
+bool carries_parameter_sets(fb::Codec codec, std::span<const uint8_t> sample,
+                            std::span<const demux::UnitSpan> units) noexcept {
+  return std::ranges::any_of(units, [&](const demux::UnitSpan& u) {
+    if (u.length == 0 || u.offset_in_packet >= sample.size()) {
+      return false;
+    }
+    const uint8_t b0 = sample[static_cast<size_t>(u.offset_in_packet)];
+    if (codec == fb::Codec::H264) {
+      const unsigned type = b0 & 0x1FU;
+      return type == 7 || type == 8;
+    }
+    const unsigned type = (b0 >> 1U) & 0x3FU;
+    return codec == fb::Codec::H265 && type >= 32 && type <= 34;
+  });
+}
+
+ovt::Result<std::unique_ptr<UnitSource>> open_unit_source(ovt_Container& container, int track_index) {
+  using R = ovt::Result<std::unique_ptr<UnitSource>>;
+  if (container.file == nullptr || container.file->file == nullptr || track_index < -1) {
+    return R::error(OVT_E_INVALID_ARG, "no file or a negative track index");
+  }
+  const container::UnitSourcePolicy policy = container::unit_source_policy(container.format);
+  if (container.format == container::Format::Isobmff) {
+    return open_isobmff(container, track_index);
+  }
+  if (policy == container::UnitSourcePolicy::Libavformat) {
+    return open_packets(container, track_index);
+  }
+  return R::error(OVT_E_UNSUPPORTED, "no container unit source for this format");
+}
+
+}  // namespace ovt::index

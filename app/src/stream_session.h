@@ -1,0 +1,225 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The app file-open chain (chapter 11 WI-2.490, #941): after Project emits fileOpened(id), a StreamSession opens the
+// container, chooses the track (FR-GEN-005), builds the StreamIndex as a cancellable JobsModel job, hands the index to
+// the models and opens the ovt_Analysis session that AnalysisHost::attach() takes (WI-2.480). Closing tears it down in
+// reverse: JobsModel::cancelOwner and wait until no job of the session runs (no ovt_* call in flight), then detach
+// AnalysisHost -> ovt_analysis_close -> ovt_stream_close -> ovt_container_close -> ovt_file_close.
+//
+// Every ovt_* call of the chain runs inside the session's job, on a worker thread; the close calls run on the GUI
+// thread once JobsModel reports the session's jobs finished. A job that ignores cancellation for longer than the §11.7
+// wait (2 s) is detached; the session's handles then stay open until JobsModel::ownerIdle() says it has returned, and
+// are closed in the same order.
+
+#ifndef OVT_APP_STREAM_SESSION_H
+#define OVT_APP_STREAM_SESSION_H
+
+#include <QtQml/qqmlregistration.h>
+#include <QHash>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QVariantList>
+#include <QtGlobal>
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "models/analysis_host.h"
+#include "models/frame_analysis_store.h"
+#include "models/jobs_model.h"
+#include "models/selection_model.h"
+#include "models/stream_index_adapter.h"
+#include "models/stream_index_model.h"
+#include "ovt/analysis.h"
+#include "ovt/container.h"
+#include "ovt/index.h"
+#include "ovt/io.h"
+#include "ovt/status.h"
+#include "project.h"
+
+namespace ovt::app {
+
+// The ovt_* calls of the chain behind an interface, so that the tests can record their order, hold a call back and
+// count open handles (acceptance test 3). coreStreamApi() is the library.
+class StreamCoreApi {
+ public:
+  StreamCoreApi() = default;
+  StreamCoreApi(const StreamCoreApi&) = delete;
+  StreamCoreApi& operator=(const StreamCoreApi&) = delete;
+  StreamCoreApi(StreamCoreApi&&) = delete;
+  StreamCoreApi& operator=(StreamCoreApi&&) = delete;
+  virtual ~StreamCoreApi() = default;
+
+  virtual ovt_status file_open(const QString& path, ovt_File** out) = 0;
+  virtual ovt_status container_open(ovt_File* file, ovt_Container** out) = 0;
+  virtual int track_count(ovt_Container* container) = 0;
+  // The TrackInfo FlatBuffer of one track; OVT_E_UNSUPPORTED for a format without one (elementary streams).
+  virtual ovt_status track_info(ovt_Container* container, int track_index, std::vector<std::uint8_t>& out) = 0;
+  virtual ovt_status stream_open(ovt_Container* container, int track_index, ovt_Stream** out) = 0;
+  virtual std::uint8_t stream_codec(ovt_Stream* stream) = 0;
+  virtual ovt_status build_index(ovt_Stream* stream, ovt_Job* job, std::vector<std::uint8_t>& out) = 0;
+  virtual ovt_status analysis_open(ovt_Stream* stream, ovt_Analysis** out) = 0;
+  virtual std::unique_ptr<FrameAnalyzer> make_analyzer(ovt_Analysis* analysis) = 0;
+  virtual void analysis_close(ovt_Analysis* analysis) = 0;
+  virtual void stream_close(ovt_Stream* stream) = 0;
+  virtual void container_close(ovt_Container* container) = 0;
+  virtual void file_close(ovt_File* file) = 0;
+  // The calling thread's last error as "CODE: message" (the core Diagnostic); empty without detail.
+  virtual QString last_error() = 0;
+};
+
+[[nodiscard]] std::shared_ptr<StreamCoreApi> coreStreamApi();
+
+// One track of the open file, as the track list shows it.
+struct TrackEntry {
+  int index = 0;
+  bool video = false;
+  bool elementary = false;  // an elementary stream (Annex B, OBU, IVF): one track, no TrackInfo
+  std::uint8_t codec = 0;   // ovt.fb.Codec
+  QString fourcc;           // sample entry ("avc1", "hvc1", "av01", "mp4a"); empty for an elementary stream
+  int width = 0;
+  int height = 0;
+
+  // An H.264, H.265 or AV1 video track (FR-GEN-005); an elementary stream is one by construction.
+  [[nodiscard]] bool eligible() const;
+  [[nodiscard]] QString label() const;  // "Track 1 · H.264 (avc1) · 1280×720"
+};
+
+// FR-GEN-005: `stored` when it names an eligible track, else the first eligible track; -1 when there is none.
+[[nodiscard]] int chooseTrack(const std::vector<TrackEntry>& tracks, int stored);
+// The display name of an ovt.fb.Codec value ("H.264", "H.265", "AV1", ...; "unknown codec" for 0).
+[[nodiscard]] QString codecName(std::uint8_t codec);
+
+struct StreamHandles;
+
+class StreamSession : public QObject {
+  Q_OBJECT
+
+ public:
+  enum class State : std::uint8_t { Idle, Indexing, Ready, Failed, Closed };
+
+  // `owner` is the JobsModel owner of every job of the session (unique per session; file ids repeat across
+  // projects). `stored_track` is the project's track_index.
+  StreamSession(QString file_id, QString path, int stored_track, JobsModel* jobs, std::shared_ptr<StreamCoreApi> api,
+                QObject* parent = nullptr);
+  ~StreamSession() override;
+  StreamSession(const StreamSession&) = delete;
+  StreamSession& operator=(const StreamSession&) = delete;
+  StreamSession(StreamSession&&) = delete;
+  StreamSession& operator=(StreamSession&&) = delete;
+
+  // Steps 1 and 2: queues the open/index job ("Indexing", status-bar progress).
+  void open();
+  // Step 4 teardown; idempotent. Emits closed() once the handles are closed (at once, or after a detached job).
+  void close();
+  // Step 4: hands the analysis session to `host` (no-op until Ready or without an analysis plugin). The session
+  // detaches it again on close() unless releaseAnalysis() said another session took the host over.
+  void attachAnalysis(AnalysisHost* host);
+  void releaseAnalysis() { attached_host_ = nullptr; }
+  [[nodiscard]] bool analysisAttached() const { return attached_host_ != nullptr; }
+
+  [[nodiscard]] const QString& fileId() const { return file_id_; }
+  [[nodiscard]] const QString& owner() const { return owner_; }
+  [[nodiscard]] State state() const { return state_; }
+  [[nodiscard]] int trackIndex() const { return track_; }
+  [[nodiscard]] const std::vector<TrackEntry>& tracks() const { return tracks_; }
+  // The track list for QML: {index, label, video, eligible, chosen} per track.
+  // WI-2.490 AT2: the list the Tracks tab of §11.3.7 reads; no dialog shows it yet.
+  [[nodiscard]] QVariantList trackList() const;
+  [[nodiscard]] QString trackText() const;
+  [[nodiscard]] StreamIndexModel* indexModel() const { return index_model_; }
+  [[nodiscard]] const std::shared_ptr<const StreamIndexHandle>& index() const { return index_; }
+  [[nodiscard]] QString errorMessage() const { return error_; }
+  [[nodiscard]] bool hasAnalysis() const;
+  // The §11.7 close wait (tests shorten it).
+  void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
+
+ Q_SIGNALS:
+  void indexReady(const QString& id);
+  void failed(const QString& id, int code);
+  void closed(const QString& id);
+
+ public:
+  struct Result;  // what the job hands back to the GUI thread (stream_session.cpp)
+
+ private:
+  void on_job_finished(quint64 job_id, int status);
+
+  QString file_id_;
+  QString path_;
+  QString owner_;
+  int stored_track_;
+  QPointer<JobsModel> jobs_;
+  std::shared_ptr<StreamCoreApi> api_;
+  std::unique_ptr<StreamHandles> handles_;
+  std::shared_ptr<Result> result_;
+  quint64 job_id_ = 0;
+  State state_ = State::Idle;
+  int track_ = -1;
+  std::vector<TrackEntry> tracks_;
+  std::shared_ptr<const StreamIndexHandle> index_;
+  StreamIndexModel* index_model_ = nullptr;  // child of this session
+  QPointer<AnalysisHost> attached_host_;
+  QString error_;
+  std::chrono::milliseconds cancel_wait_ = JobsModel::kCancelWait;
+};
+
+// The sessions of the open project (QML singleton "StreamSessions"): one per readable, non-raw file, created on
+// Project::fileOpened and closed on Project::fileClosing. The active file's session feeds SelectionModel, the panels
+// (activeIndex) and AnalysisHost; the status bar shows trackText.
+class StreamSessions : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_SINGLETON
+  Q_PROPERTY(ovt::app::StreamIndexModel* activeIndex READ activeIndex NOTIFY activeChanged)
+  Q_PROPERTY(QString trackText READ trackText NOTIFY activeChanged)
+  Q_PROPERTY(QVariantList tracks READ tracks NOTIFY activeChanged)
+
+ public:
+  StreamSessions();
+  explicit StreamSessions(std::shared_ptr<StreamCoreApi> api, QObject* parent = nullptr);
+  ~StreamSessions() override;
+  StreamSessions(const StreamSessions&) = delete;
+  StreamSessions& operator=(const StreamSessions&) = delete;
+  StreamSessions(StreamSessions&&) = delete;
+  StreamSessions& operator=(StreamSessions&&) = delete;
+
+  // Connects to the application's singletons (Main.qml, before the first file opens). Arguments are QObject* so QML
+  // can pass the singletons; `selection` and `host` may be null.
+  Q_INVOKABLE void bind(QObject* project, QObject* jobs, QObject* host, QObject* selection);
+
+  [[nodiscard]] StreamSession* session(const QString& file_id) const { return sessions_.value(file_id); }
+  [[nodiscard]] StreamIndexModel* activeIndex() const;
+  [[nodiscard]] QString trackText() const;
+  [[nodiscard]] QVariantList tracks() const;
+  void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
+
+ Q_SIGNALS:
+  void activeChanged();
+  void indexReady(const QString& id);
+  void failed(const QString& id, int code);
+
+ private:
+  void on_file_opened(const QString& id);
+  void on_file_closing(const QString& id);
+  void on_index_ready(const QString& id);
+  void on_failed(const QString& id, int code);
+  void update_active();
+
+  std::shared_ptr<StreamCoreApi> api_;
+  QPointer<Project> project_;
+  QPointer<JobsModel> jobs_;
+  QPointer<AnalysisHost> host_;
+  QPointer<SelectionModel> selection_;
+  QHash<QString, StreamSession*> sessions_;  // children
+  QPointer<StreamSession> active_;
+  std::chrono::milliseconds cancel_wait_ = JobsModel::kCancelWait;
+};
+
+}  // namespace ovt::app
+
+#endif  // OVT_APP_STREAM_SESSION_H

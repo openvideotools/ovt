@@ -32,6 +32,7 @@ target_sources(
           isobmff/field_builder.cpp
           isobmff/fragments.cpp
           isobmff/hdr_summary.cpp
+          isobmff/heif_items.cpp
           isobmff/lazy.cpp
           isobmff/paged_span.cpp
           isobmff/sample_table.cpp
@@ -53,6 +54,7 @@ target_sources(
           page_cache.cpp
           pix_fmt_grammar.cpp
           rawyuv.cpp
+          unit_source.cpp
           virtual_file/m3u8.cpp
           virtual_file/mpd.cpp
           y4m.cpp)

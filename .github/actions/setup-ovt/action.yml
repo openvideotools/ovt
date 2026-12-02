@@ -156,16 +156,49 @@ runs:
         echo "VIRTUAL_ENV=${RUNNER_TEMP}/ovt-venv" >> "$GITHUB_ENV"
         echo "Python3_ROOT_DIR=${RUNNER_TEMP}/ovt-venv" >> "$GITHUB_ENV"
 
-    - name: vcpkg checkout and bootstrap
+    - name: vcpkg checkout
+      id: vcpkg-checkout
       shell: bash
       run: |
         git submodule update --init --depth 1 third_party/vcpkg
-        if [ ! -x third_party/vcpkg/vcpkg ]; then
-          third_party/vcpkg/bootstrap-vcpkg.sh -disableMetrics
-        fi
+        echo "tool-key=vcpkg-tool-${RUNNER_OS}-${RUNNER_ARCH}-$(git rev-parse HEAD:third_party/vcpkg)" >> "$GITHUB_OUTPUT"
+
+    - name: vcpkg tool cache
+      id: vcpkg-tool-cache
+      # The vcpkg binary and the cmake/ninja archives that tools/ci/vcpkg-bootstrap.sh fetched on main, so other runs
+      # need no GitHub release download (they failed intermittently with HTTP 618 for hours on 2026-12-01). Only
+      # refs/heads/main saves (the step after the next), and every branch can read it. The key names the submodule
+      # commit, which pins the tool release and the tool versions.
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: |
+          third_party/vcpkg/vcpkg
+          third_party/vcpkg/downloads
+          !third_party/vcpkg/downloads/tools
+        key: ${{ steps.vcpkg-checkout.outputs.tool-key }}
+
+    - name: vcpkg bootstrap
+      id: vcpkg-bootstrap
+      shell: bash
+      run: |
+        tools/ci/vcpkg-bootstrap.sh
+        echo "complete=true" >> "$GITHUB_OUTPUT"
         mkdir -p build/vcpkg-archives build/third_party/downloads
         # vcpkg's x-gha binary provider was removed in 2025; a files cache saved by actions/cache replaces it.
         echo "VCPKG_BINARY_SOURCES=clear;files,${GITHUB_WORKSPACE}/build/vcpkg-archives,readwrite" >> "$GITHUB_ENV"
+
+    - name: vcpkg tool cache (save)
+      if: >-
+        github.ref == 'refs/heads/main' && steps.vcpkg-tool-cache.outputs.cache-hit != 'true' &&
+        steps.vcpkg-bootstrap.outputs.complete == 'true'
+      continue-on-error: true # parallel main jobs race to save the same key
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: |
+          third_party/vcpkg/vcpkg
+          third_party/vcpkg/downloads
+          !third_party/vcpkg/downloads/tools
+        key: ${{ steps.vcpkg-checkout.outputs.tool-key }}
 
     - name: vcpkg binary cache
       uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3

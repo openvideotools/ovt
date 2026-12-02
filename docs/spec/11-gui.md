@@ -776,7 +776,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Depends on:** WI-1.452, WI-1.217 (`ovt_container_open` / `TrackInfo`), WI-1.121 (`ovt_stream_build_index`).
 **Produces:** `app/src/project.{h,cpp}`, `docs/spec/schemas/ovtproj.schema.json`, `app/qml/dialogs/{OpenAsDialog,RawFormatDialog}.qml`, `app/tests/models/test_project.cpp`.
 **Interface:** §11.2.6, §11.8 second-file dialog.
-**Steps:** 1. Open → container → track choice (first video track default) → index job (`Project` records the file and emits `fileOpened(id)`; the container → track → index chain attaches to that signal once WI-1.217 and WI-1.121 land; `track_index` and `source_hash` are stored and validated). 2. Raw YUV dialog. 3. Roles (§11.8). 4. Project JSON + validation + relative paths; `recent_files.json` (§11.2.5). 5. Autosave/recovery. File chooser dialogs (`QtQuick.Dialogs`) are a follow-up after the CI image is checked; this WI covers the command line, drag-and-drop, Open-as and Raw format dialogs.
+**Steps:** 1. Open → container → track choice (first video track default) → index job (`Project` records the file and emits `fileOpened(id)`; the container → track → index chain attaches to that signal in WI-2.490 (#941); `track_index` and `source_hash` are stored and validated). 2. Raw YUV dialog. 3. Roles (§11.8). 4. Project JSON + validation + relative paths; `recent_files.json` (§11.2.5). 5. Autosave/recovery. File chooser dialogs (`QtQuick.Dialogs`) are a follow-up after the CI image is checked; this WI covers the command line, drag-and-drop, Open-as and Raw format dialogs.
 **Acceptance tests:** 1. Given a saved project with two files and bookmarks, When reopened, Then files, roles, layout, view and bookmarks are restored (test compares states). 2. Given a saved project whose file path no longer exists, When it is opened, Then the project opens with the file in error state (`GUI-PROJ-0003`). 3. Given a raw `.yuv` file, When the Raw format dialog changes width/height/bit depth, Then the preview frame updates within 200 ms and a size mismatch shows `GUI-RAW-0001`. 4. Given no running instance, When `ovt-studio clip.mp4` is run, Then the file opens; given that window, When a second file is dropped on it, Then the Open-as dialog of §11.8 appears.
 **Size:** M.
 **Notes / pitfalls:** store `content://` URIs verbatim on Android; relative paths only when the file is under the project directory.
@@ -933,7 +933,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Steps:** 1. Request/cancel per frame; coalesce scrub requests (200 ms). 2. LRU 64 grids (§0.7.3). 3. Pending band + ETA. 4. Auto-analyse preference.
 **Acceptance tests:** 1. Given a file open, When 30 frames are sought in rapid succession, Then at most 2 analysis jobs are started (last two). 2. Given an unanalysed frame, When `A` is pressed, Then the band shows progress and disappears when the FlatBuffer arrives.
 **Size:** M.
-**Notes / pitfalls:** the store is per stream (A and B have separate stores in Dual view, WI-2.489); the LRU cap counts grids, not frames.
+**Notes / pitfalls:** the store is per stream (A and B have separate stores in Dual view, WI-2.489); the LRU cap counts grids, not frames. `AnalysisHost::attach()` is called by the file-open chain of WI-2.490 (#941); until then the band is hidden and `A` is disabled.
 
 ### WI-2.481 — Overlay modes F1–F12, toggles, Legend panel
 **Goal:** §11.4.2 presets → `OverlayConfig`; §11.3.3 Legend.
@@ -977,13 +977,24 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 
 ### WI-2.485 — Statistics panel (Qt Graphs 2D)
 **Goal:** §11.3.12.
+**Split (§16.2.6, PR #948):** part a (this block) delivers the aggregator, the Frame/Selection/Range scopes with incremental analysis, the table panel and the CSV export; part b (WI-2.485b, below) delivers the Qt Graphs 2D charts (`StatisticsCharts.qml`, the `OVT_STUDIO_GRAPHS` CMake switch for Qt ≥ 6.8, the chart loader and the Bar/Pie combo). Both parts test AT1 and AT2 on in-memory `FrameAnalysis` buffers of the `syn_h265_gop60_1080p` shape (480 × 270 cells) with a fake analyzer until the file-open chain of WI-2.490 (#941) exists; AT2's chart half is part b's.
 **Depends on:** WI-2.480.
 **Produces:** `app/src/models/stats_aggregator.{h,cpp}`, `app/qml/panels/StatisticsPanel.qml`, `app/tests/models/test_stats_aggregator.cpp`.
 **Interface:** §11.3.12; scope {Frame, Range, Selection}; CSV via the core exporter of WI-0.089.
 **Steps:** 1. Aggregator over `FrameAnalysis` grids. 2. Charts (Qt Graphs 2D). 3. Scope handling and incremental analysis. 4. Export.
-**Acceptance tests:** 1. Given an analysed frame of `syn_h265_gop60_1080p`, When the Statistics panel shows it, Then "Pred kind by area" percentages equal the per-cell counts/total (unit test). 2. Given 10 frames of which 4 are unanalysed, When the scope is set to Range over them, Then analysis jobs run and the chart updates incrementally.
+**Acceptance tests:** 1. Given an analysed frame of `syn_h265_gop60_1080p`, When the Statistics panel shows it, Then "Pred kind by area" percentages equal the per-cell counts/total (unit test). 2. Given 10 frames of which 4 are unanalysed, When the scope is set to Range over them, Then analysis jobs run and the table (part a) and the chart (part b) update incrementally.
 **Size:** M.
-**Notes / pitfalls:** percentages are by area (cells), not by block count, unless the chart says so.
+**Notes / pitfalls:** percentages are by area (cells), not by block count, unless the chart says so. "Count" is the number of leaf blocks, each counted once at its first cell in raster order with that cell's class.
+
+### WI-2.485b — Statistics panel charts (Qt Graphs 2D) (follow-up to WI-2.485, §16.2.6)
+**Goal:** The Qt Graphs 2D charts of §11.3.12 over the aggregator of part a: `StatisticsCharts.qml`, the `OVT_STUDIO_GRAPHS` CMake switch (Qt ≥ 6.8; the table stays the fallback below it), the chart loader and the Bar/Pie combo.
+**Depends on:** WI-2.485 (part a).
+**Produces:** `app/qml/panels/StatisticsCharts.qml`, the `OVT_STUDIO_GRAPHS` option in `app/CMakeLists.txt`, the chart loader in `app/qml/panels/StatisticsPanel.qml`, `app/tests/qml/tst_statistics_charts.qml`.
+**Interface:** §11.3.12 charts; `StatsAggregator` series of part a.
+**Steps:** 1. Chart loader behind `OVT_STUDIO_GRAPHS`. 2. Bar and Pie series bound to the aggregator. 3. Incremental refresh on `framesAnalysed`. 4. QML tests and the §11.6 screenshot scene.
+**Acceptance tests:** 1. Given an analysed frame, When the Statistics panel shows the "Pred kind by area" chart, Then the bar values equal the aggregator's percentages (QML test over the in-memory buffers until WI-2.490). 2. The chart half of WI-2.485 AT2: given 10 frames of which 4 are unanalysed, When the scope is Range, Then the chart updates after each arrival.
+**Size:** S.
+**Notes / pitfalls:** part b of a split, not a narrowing: WI-2.485 is Done only when both parts are (#948, coordinator ruling 2026-12-01).
 
 ### WI-2.486 — Compare modes UI and B-side selection
 **Goal:** Compare combo, divider drag, gain, A/B swap, `SelectionB`, memory snapshot ("Set as B").
@@ -1024,6 +1035,16 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Acceptance tests:** 1. Given `syn_metrics_1080p_pair` (chapter 14 §14.3.3) open in Dual view, When the left surface is panned by (100, 50) device px, Then the right surface's `ViewState.pan` changes identically; When "unlock pan" is enabled and the left surface is panned again, Then the right `pan` is unchanged (FR-GUI-021 acceptance). 2. Given Dual view with overlay unlocked, When `F3` is set on A and `F5` on B, Then the two surfaces show different overlays from their own `FrameAnalysis`. 3. Given Split compare active, When Dual view is enabled, Then `CompareMode == Single` and the Compare combo is disabled.
 **Size:** M.
 **Notes / pitfalls:** two surfaces double GPU memory — B uses the same decoder cache limits (§0.7.3); NATIVE HDR applies to A only; keep one `render()` per vsync for both surfaces.
+
+### WI-2.490 — App file-open chain: container → track → index → analysis session
+**Goal:** Own the chain that WI-1.454 step 1 left to a later WI: after `Project` emits `fileOpened(id)`, open the container, choose the track, build the `StreamIndex` as a job, hand it to the models, create the `ovt_Analysis` session and call `AnalysisHost::attach()` (WI-2.480); tear everything down in reverse on close (#941).
+**Depends on:** WI-1.454, WI-1.217 (`ovt_container_open`/`TrackInfo`), WI-1.121 (`ovt_stream_build_index`), WI-1.131 (container-backed `ovt_Stream`), WI-1.453 (`JobsModel`), WI-2.151 (`ovt_Analysis`), WI-2.480 (`AnalysisHost`).
+**Produces:** `app/src/stream_session.{h,cpp}` (one `StreamSession` per open file id: `ovt_Container`, chosen `track_index`, `ovt_Stream`, `StreamIndex` buffer, `ovt_Analysis`; `tracks()` — every track of the file as index, label, `video`, `eligible` (H.264/H.265/AV1 video) and `chosen`, for the Tracks tab of §11.3.7 (#955); signals `indexReady(id)`, `failed(id, code)`), the `fileOpened(id)` slot in `Project`, the track-choice step, the index job through `JobsModel`, the `AnalysisHost::attach()` call with `JobsModel::cancelOwner` before close, `app/tests/models/test_stream_session.cpp`; drops `SPEC-ASSUMPTION(#243)` from `app/src/project.h`.
+**Interface:** §11.2.6; chapter 12 §12.3.7 `ovt_container_open`, §12.3.8 `ovt_stream_open`/`ovt_stream_build_index`, §12.3.9 `ovt_analysis_*`; WI-2.480 `AnalysisHost::attach()`; §11.7 jobs.
+**Steps:** 1. `fileOpened(id)` → `ovt_container_open` → `TrackInfo` → the stored `track_index` when valid, else the first H264/H265/AV1 video track (FR-GEN-005). 2. `ovt_stream_open` + `ovt_stream_build_index` as a cancellable `JobsModel` job with status-bar progress; a failure puts the file in the `GUI-PROJ-0003` error state with the core `Diagnostic`. 3. `indexReady(id)` → `SelectionModel` and the panels take the `StreamIndex` (Timeline, Units, Syntax). 4. Create the `ovt_Analysis` session over the stream and `AnalysisHost::attach()`; on close `JobsModel::cancelOwner` and wait until every job of this session has finished (no `ovt_*` call may be in flight), then detach `AnalysisHost` → `ovt_analysis_close` → `ovt_stream_close` → `ovt_container_close`.
+**Acceptance tests:** 1. Given `ovt-studio clip.mp4`, When the window opens, Then within 2 s the Timeline shows `frames.size()` frames of the index and the status bar names the track (`app/tests/models/test_stream_session.cpp` with the fast corpus; `[gui][open]`). 2. Given a two-video-track file, When opened, Then the first H264/H265/AV1 video track is chosen (FR-GEN-005) and the track list the session exposes for the GUI (`StreamSession::tracks()`) holds both; the Tracks tab's "Open as stream" button (§11.3.7) reads that list when it lands, and WI-2.490 adds no dialog (#955). 3. Given an open file, When it is closed while the index job runs, Then `cancelOwner` is called and waited for before any handle is closed (the job stub records the order: cancel, finished, detach, close), no `ovt_*` handle leaks and `AnalysisHost` is detached before the session closes.
+**Size:** M.
+**Notes / pitfalls:** phase-1 panels get a real index only when this WI lands; WI-1.454 stays Done as written (it never promised the chain). App-side C++ only, no public interface change.
 
 ### Phase 3 — metrics panel
 
