@@ -4,10 +4,10 @@
 // AnalysisHost (WI-2.480): the QML-facing owner of the FrameAnalysisStore of the stream on screen. The Picture panel
 // shows the "analysis pending" band from `store`, and the `A` action (analysis.frame) calls analyseFrame().
 //
-// The store needs a FrameAnalyzer for the stream, i.e. an open ovt_Analysis. The app does not open streams yet
-// (Project records the file only, SPEC-ASSUMPTION(#243) in project.h), so nothing in the application attaches one:
-// the file-open chain that creates the ovt_Stream, the index and the session calls attach() with a CoreFrameAnalyzer
-// when it lands. Until then `store` is null, the band is hidden and `A` is disabled. The tests attach a fake analyzer.
+// The store needs a FrameAnalyzer for the stream, i.e. an open ovt_Analysis. The file-open chain (StreamSessions,
+// stream_session.h, WI-2.490) attaches the active file's CoreFrameAnalyzer once its index is built and detaches it on
+// close, after JobsModel::cancelOwner. While no stream has a session (or no plugin serves the codec) `store` is null,
+// the band is hidden and `A` is disabled. The tests attach a fake analyzer.
 
 #ifndef OVT_APP_MODELS_ANALYSIS_HOST_H
 #define OVT_APP_MODELS_ANALYSIS_HOST_H
