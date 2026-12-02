@@ -272,6 +272,10 @@ void StreamIndexBuilder::add_scan_diagnostic(const syntax::ScanDiagnostic& d) {
                                fmt::format("{} (file offset {})", d.message, d.file_offset));
 }
 
+void StreamIndexBuilder::add_source_diagnostic(fb::Severity severity, std::string_view code, std::string message) {
+  impl_->core.index_diagnostic(static_cast<Severity>(severity), code, std::move(message));
+}
+
 std::vector<uint8_t> StreamIndexBuilder::finish(std::span<const uint8_t, 32> source_hash) {
   BuilderCore& core = impl_->core;
   impl_->dispatch->end_of_stream(core);  // S8

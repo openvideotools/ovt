@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// The ovt_Stream handle behind ovt/index.h (WI-1.121, WI-1.125). Module-internal: tests that link the module objects
-// include it to read the handle's state or to lower the lazy-tree threshold (chapter 7 §7.4.5) on a short stream.
+// The ovt_Stream handle behind ovt/index.h (WI-1.121, WI-1.125, WI-1.131). Module-internal: tests that link the module
+// objects include it to read the handle's state or to lower the lazy-tree threshold (chapter 7 §7.4.5) on a short
+// stream.
 
 #ifndef OVT_SRC_API_STREAM_INTERNAL_HPP
 #define OVT_SRC_API_STREAM_INTERNAL_HPP
@@ -12,13 +13,15 @@
 #include <vector>
 
 #include "index/rap_map.h"
+#include "index/unit_source.h"
 #include "ovt/cxx/index/stream_index_builder.hpp"
 #include "ovt/index.h"
 #include "ovt_model_generated.h"
 
 namespace ovt::api {
 
-enum class Framing : uint8_t { AnnexB, ObuSection5, ObuAnnexB, Ivf };
+// Container: the units come from a container unit source (ISOBMFF samples or libavformat packets, WI-1.131).
+enum class Framing : uint8_t { AnnexB, ObuSection5, ObuAnnexB, Ivf, Container };
 
 /// §7.4.5 default: VCL units of frames from this decode index on get no header tree.
 inline constexpr uint32_t kDefaultLazyAfterFrames = 10000;
@@ -43,6 +46,7 @@ struct ovt_Stream {
   uint32_t index_flags = 0;                                        // ovt_IndexFlags
   uint32_t lazy_after_frames = ovt::api::kDefaultLazyAfterFrames;  // BuilderOptions.lazy_after_frames
   std::unique_ptr<ovt::api::ResumeState> resume;                   // set after a partial index
+  std::unique_ptr<ovt::index::UnitSource> source;                  // Framing::Container only
 };
 
 #endif  // OVT_SRC_API_STREAM_INTERNAL_HPP
