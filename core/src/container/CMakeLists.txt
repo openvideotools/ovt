@@ -22,6 +22,7 @@ target_sources(
           isobmff/decoders/encryption.cpp
           isobmff/decoders/meta_items.cpp
           isobmff/decoders/movie.cpp
+          isobmff/decoders/phase4_misc.cpp
           isobmff/decoders/pssh_systems.cpp
           isobmff/decoders/quicktime.cpp
           isobmff/decoders/sample_entries.cpp
@@ -54,6 +55,7 @@ target_sources(
           page_cache.cpp
           pix_fmt_grammar.cpp
           rawyuv.cpp
+          unit_source.cpp
           virtual_file/m3u8.cpp
           virtual_file/mpd.cpp
           y4m.cpp)

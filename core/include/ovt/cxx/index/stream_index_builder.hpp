@@ -19,6 +19,8 @@
 #include <memory>
 #include <span>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "ovt/cxx/syntax/unit_scan.hpp"
@@ -88,6 +90,11 @@ class StreamIndexBuilder {
   /// A finding of the unit scanner that fed the builder (IO-0001, SYN-GEN-0105, SYN-AV1-0001, BR-*): becomes a
   /// stream-level Diagnostic with the registry severity of its code.
   void add_scan_diagnostic(const syntax::ScanDiagnostic& d);
+
+  /// A stream-level finding of a container unit source (WI-1.131): CNT-0001 (the unit-source policy, chapter 08
+  /// §8.1.1 rule 4) and the CNT-9001..9003 findings of the unit splitter (§8.7.4), whose severity depends on the
+  /// case (a zero-length NAL is a Warning CNT-9001). Kept with the severity given. (#953).
+  void add_source_diagnostic(fb::Severity severity, std::string_view code, std::string message);
 
   /// §7.4.2 S8–S10: closes the open frame, assigns the display order and the fallback time base, and returns
   /// the finished StreamIndex buffer (root table ovt.fb.StreamIndex, no file identifier). Deterministic

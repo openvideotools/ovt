@@ -77,6 +77,13 @@
     {"fourcc": "uuid:d4807ef2-ca39-4695-8e54-26cb9e46a79f", "type": "FullBox", "description": "Smooth Streaming next fragments (tfrf)", "containers": ["traf"], "spec_ref": "MS-SSTR §2.2.4.5", "versions": [0, 1]},
     {"fourcc": "ipma", "type": "FullBox", "description": "ItemPropertyAssociation", "containers": ["iprp"], "spec_ref": "ISO/IEC 14496-12:2022 §8.11.14.3", "versions": [0, 1], "flags": [{"name": "LargePropertyIndex", "value": "0x000001"}], "kind": "Leaf"},
     {"fourcc": "a1op", "type": "Box", "description": "AV1 operating point selector", "containers": ["ipco"], "spec_ref": "AV1-AVIF §2.3.2.1.1"},
-    {"fourcc": "a1lx", "type": "Box", "description": "AV1 layered image indexing", "containers": ["ipco"], "spec_ref": "AV1-AVIF §2.3.2.1.2"}
+    {"fourcc": "a1lx", "type": "Box", "description": "AV1 layered image indexing", "containers": ["ipco"], "spec_ref": "AV1-AVIF §2.3.2.1.2"},
+    {"fourcc": "st3d", "type": "FullBox", "description": "Stereoscopic 3D video", "containers": ["VisualSampleEntry"], "spec_ref": "Google Spatial Media (Stereoscopic 3D)", "versions": [0]},
+    {"fourcc": "sv3d", "type": "Box", "description": "Spherical video", "containers": ["VisualSampleEntry"], "spec_ref": "Google Spatial Media (Spherical Video V2)", "kind": "Container"},
+    {"fourcc": "svhd", "type": "FullBox", "description": "Spherical video header", "containers": ["sv3d"], "spec_ref": "Google Spatial Media (Spherical Video V2)", "versions": [0]},
+    {"fourcc": "proj", "type": "Box", "description": "Spherical video projection", "containers": ["sv3d"], "spec_ref": "Google Spatial Media (Spherical Video V2)", "kind": "Container"},
+    {"fourcc": "prhd", "type": "FullBox", "description": "Projection header (pose)", "containers": ["proj"], "spec_ref": "Google Spatial Media (Spherical Video V2)", "versions": [0]},
+    {"fourcc": "equi", "type": "FullBox", "description": "Equirectangular projection bounds", "containers": ["proj"], "spec_ref": "Google Spatial Media (Spherical Video V2)", "versions": [0]},
+    {"fourcc": "cbmp", "type": "FullBox", "description": "Cubemap projection", "containers": ["proj"], "spec_ref": "Google Spatial Media (Spherical Video V2)", "versions": [0]}
   ]
 }
