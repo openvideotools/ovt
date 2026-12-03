@@ -330,6 +330,13 @@ void build_grid_tree(const ovt::fb::FrameAnalysis* fa, OverlaySet& set) {
   }
 }
 
+// Block label strings (WI-2.433, §10.5.5) when the Labels layer is on and the CellGrid sized the set.
+void maybe_build_block_labels(const ovt::fb::FrameAnalysis& fa, const OverlayConfig& cfg, OverlaySet& set) {
+  if ((cfg.layers & static_cast<uint32_t>(OverlayLayer::Labels)) != 0 && set.cells_w > 0) {
+    detail::build_block_labels(fa, cfg.label, label_codec(fa, is_av1_frame(fa)), set);
+  }
+}
+
 }  // namespace
 
 namespace detail {
@@ -385,9 +392,7 @@ std::unique_ptr<OverlaySet> build_overlay_set(const ovt::fb::FrameAnalysis* fa, 
   }
   // WI-2.434: MV arrow and intra stroke instances (MotionVector list and CellGrid.intra_mode_y).
   detail::build_arrow_instances(*fa, cfg, set->arrows, set->diagnostics);
-  if ((cfg.layers & static_cast<uint32_t>(OverlayLayer::Labels)) != 0 && set->cells_w > 0) {
-    detail::build_block_labels(*fa, cfg.label, label_codec(*fa, is_av1_frame(*fa)), *set);  // WI-2.433
-  }
+  maybe_build_block_labels(*fa, cfg, *set);
   return set;
 }
 
