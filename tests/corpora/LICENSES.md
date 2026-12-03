@@ -711,6 +711,7 @@ the licence gate fails when this file is stale.
 | mpegff_vvc_substitute_subpictures_track | mpegff | BSD-3-Clause-Clear repository; MPEG conformance media, not redistributable outside the repo | LicenseRef-MPEG-Conformance | no |
 | netflix_src01_hrc00_576x324 | netflix | BSD-2-Clause-Patent (vmaf repository) | BSD-2-Clause-Patent | yes |
 | netflix_src01_hrc01_576x324 | netflix | BSD-2-Clause-Patent (vmaf repository) | BSD-2-Clause-Patent | yes |
+| syn_3gp_asset | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_align_drop7 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_av1_10min_1080p | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_av1_444_422_profile2 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
@@ -818,6 +819,7 @@ the licence gate fails when this file is stale.
 | syn_mkv_dv_p5 | syn | Remux of the hdr_dovi_p5 corpus entry; same terms as hdr_dovi_p5 | LicenseRef-hdr-dovi-p5-terms | no |
 | syn_mkv_h264 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mkv_hdr10 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mov_text_chapters | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_cmfc_two_tracks | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_ctts_v0_negative | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_dup_stts | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
@@ -841,6 +843,7 @@ the licence gate fails when this file is stale.
 | syn_mp4_frag_cmaf | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_nero_chapters | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_piff | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_sv3d_equi | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mxf_op1a_xdcam | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_pat_hlg_patches | syn | OVT-owned generated test pattern (tools/gen_hdr_patterns.py), CC0 per chapter 14 section 14.3.2 | CC0-1.0 | yes |
 | syn_pat_p3_saturation | syn | OVT-owned generated test pattern (tools/gen_hdr_patterns.py), CC0 per chapter 14 section 14.3.2 | CC0-1.0 | yes |
