@@ -63,6 +63,16 @@
           "minProperties": 1,
           "properties": {
             "ffmpeg_trim_seconds": { "type": "integer", "minimum": 1 },
+            "mp4box_dv_remux": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["dv_profile"],
+              "description": "WI-1.223 (#769): the HEVC stream, HDR10+ injected from this repository-relative JSON when hdr10plus_inject is given, remuxed by MP4Box -add <stream>:dv-profile=<dv_profile> into <id>.mp4",
+              "properties": {
+                "dv_profile": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+)?$" },
+                "hdr10plus_inject": { "$ref": "#/$defs/relpath" }
+              }
+            },
             "wrap_y4m": {
               "type": "object",
               "additionalProperties": false,
@@ -89,7 +99,17 @@
             "format": { "enum": ["isobmff", "ivf", "annexb", "obu", "y4m", "matroska", "mpegts"] },
             "codec": { "type": "string" },
             "hdr_kind": { "enum": ["Unknown", "SDR", "HDR10", "HDR10Plus", "HLG", "DolbyVision", "PQ_NoStatic"] },
-            "diagnostics": { "type": "array", "items": { "type": "string", "pattern": "^CNT-[0-9]{4}$" } }
+            "diagnostics": { "type": "array", "items": { "type": "string", "pattern": "^CNT-[0-9]{4}$" } },
+            "demux": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["packets", "error"],
+              "description": "#558: the pinned libavformat cannot read this file to the end. The Demuxer (08-container.md section 8.7, WI-1.230 acceptance test 1) delivers exactly `packets` packets, whose positions equal ffprobe's, then fails with this error class",
+              "properties": {
+                "packets": { "type": "integer", "minimum": 0 },
+                "error": { "enum": ["corrupt", "io", "unsupported"] }
+              }
+            }
           }
         },
         "upstream_path": { "type": "string", "description": "path of the file inside the origin repository or bucket (informational)" },

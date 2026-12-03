@@ -13,6 +13,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <string_view>
 #include <vector>
 
@@ -25,6 +26,8 @@ class SyntaxNodeBuffer;
 }
 
 namespace ovt::syntax::h264 {
+
+struct SubsetSps;
 
 /// scaling_list(scalingList, sizeOfScalingList, useDefaultScalingMatrixFlag) (§7.3.2.1.1.1), row 3.
 struct ScalingList {
@@ -166,6 +169,10 @@ struct Sps {
   uint32_t MaxDpbMbs = 0;                    // Table A-1; 0 for an unlisted level_idc
   uint32_t MaxDpbFrames = 0;                 // Min(MaxDpbMbs / (PicWidthInMbs * FrameHeightInMbs), 16)
   ovt_ColorDescription color_description{};  // row 4 candidate: primaries/transfer/matrix/range/siting + format/depth
+  /// For the seq_parameter_set_data() of a subset SPS (nal_unit_type 15): the whole subset_seq_parameter_set_rbsp(),
+  /// so that an SVC slice header reads its seq_parameter_set_svc_extension() flags and the index maps an MVC view_id
+  /// to its view order index (WI-4.111). Null for a plain SPS. Set by the caller of parse_subset_sps().
+  std::shared_ptr<const SubsetSps> subset;
   BitSpan span{0, 0};
   const SyntaxNodeBuffer* tree = nullptr;
 };

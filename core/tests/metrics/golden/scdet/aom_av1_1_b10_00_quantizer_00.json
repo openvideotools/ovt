@@ -1,0 +1,25 @@
+{
+ "cuts": [],
+ "frames": [
+  {
+   "i": 0,
+   "mafd": 0.0,
+   "score": 0.0
+  },
+  {
+   "i": 1,
+   "mafd": 2.985,
+   "score": 2.985
+  }
+ ],
+ "input": {
+  "corpus": "aom_av1_1_b10_00_quantizer_00",
+  "file": "av1-1-b10-00-quantizer-00.ivf",
+  "frames": 2,
+  "height": 360,
+  "pix_fmt": "yuv420p10le",
+  "width": 640
+ },
+ "oracle": "ffmpeg n7.1.1 scdet",
+ "threshold": 10.0
+}

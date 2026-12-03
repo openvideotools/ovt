@@ -12,6 +12,14 @@
      "show_existing": 0,
      "shown": 2,
      "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b10_00_quantizer_00.gstparse.json.gz",
+     "temporal_units": 2
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b10_00_quantizer_00.trace_headers.json.gz",
+     "temporal_units": 2
     }
    },
    "input_sha256": "fe6053ce4ee20a1c0ec6f7fe35db097e92ad25d8a3505598bd89162c74d7944f",
@@ -28,6 +36,14 @@
      "hidden": 0,
      "show_existing": 0,
      "shown": 2,
+     "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b10_00_quantizer_10.gstparse.json.gz",
+     "temporal_units": 2
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b10_00_quantizer_10.trace_headers.json.gz",
      "temporal_units": 2
     }
    },
@@ -46,6 +62,14 @@
      "show_existing": 0,
      "shown": 2,
      "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b10_00_quantizer_30.gstparse.json.gz",
+     "temporal_units": 2
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b10_00_quantizer_30.trace_headers.json.gz",
+     "temporal_units": 2
     }
    },
    "input_sha256": "73892f9d9251eae73c226faea7ca1911d5c51a7fc8e8bcdadf4a87b497d5f279",
@@ -62,6 +86,14 @@
      "hidden": 0,
      "show_existing": 0,
      "shown": 2,
+     "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b10_00_quantizer_63.gstparse.json.gz",
+     "temporal_units": 2
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b10_00_quantizer_63.trace_headers.json.gz",
      "temporal_units": 2
     }
    },
@@ -80,6 +112,14 @@
      "show_existing": 3,
      "shown": 5,
      "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b10_23_film_grain_50.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b10_23_film_grain_50.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "c36cf5ab6a2e9e27c212c06863759b60791e3fa681a0800b5d57fd4192ef29cb",
@@ -96,6 +136,14 @@
      "hidden": 0,
      "show_existing": 0,
      "shown": 2,
+     "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_01_size_16x16.gstparse.json.gz",
+     "temporal_units": 2
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_01_size_16x16.trace_headers.json.gz",
      "temporal_units": 2
     }
    },
@@ -114,6 +162,14 @@
      "show_existing": 0,
      "shown": 2,
      "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_01_size_16x18.gstparse.json.gz",
+     "temporal_units": 2
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_01_size_16x18.trace_headers.json.gz",
+     "temporal_units": 2
     }
    },
    "input_sha256": "b857b0a4b0d54bb0df6b237164217beb6027d6ec685b12f6f88cf5fd5d544394",
@@ -130,6 +186,14 @@
      "hidden": 0,
      "show_existing": 0,
      "shown": 2,
+     "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_01_size_196x196.gstparse.json.gz",
+     "temporal_units": 2
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_01_size_196x196.trace_headers.json.gz",
      "temporal_units": 2
     }
    },
@@ -148,6 +212,14 @@
      "show_existing": 0,
      "shown": 2,
      "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_01_size_226x226.gstparse.json.gz",
+     "temporal_units": 2
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_01_size_226x226.trace_headers.json.gz",
+     "temporal_units": 2
     }
    },
    "input_sha256": "b5d9a30f24e33f8fa6a655961645650542dc2545fb7d557e2d55a043dac69f50",
@@ -164,6 +236,14 @@
      "hidden": 0,
      "show_existing": 0,
      "shown": 2,
+     "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_01_size_66x66.gstparse.json.gz",
+     "temporal_units": 2
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_01_size_66x66.trace_headers.json.gz",
      "temporal_units": 2
     }
    },
@@ -182,6 +262,14 @@
      "show_existing": 0,
      "shown": 8,
      "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_02_allintra.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_02_allintra.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "5fcd265fd9f9bdd0d3179340b4c4532f1422ca5e5d97741c7481b84cb5dc122f",
@@ -198,6 +286,14 @@
      "hidden": 4,
      "show_existing": 3,
      "shown": 5,
+     "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_03_sizedown.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_03_sizedown.trace_headers.json.gz",
      "temporal_units": 8
     }
    },
@@ -216,6 +312,14 @@
      "show_existing": 3,
      "shown": 5,
      "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_03_sizeup.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_03_sizeup.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "919bc6e93d1127a6bd98d413dd6c3a227bd2f4f6149ea32a2b455eec380b2b9f",
@@ -232,6 +336,14 @@
      "hidden": 0,
      "show_existing": 0,
      "shown": 2,
+     "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_04_cdfupdate.gstparse.json.gz",
+     "temporal_units": 2
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_04_cdfupdate.trace_headers.json.gz",
      "temporal_units": 2
     }
    },
@@ -250,6 +362,14 @@
      "show_existing": 1,
      "shown": 3,
      "temporal_units": 4
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_05_mv.gstparse.json.gz",
+     "temporal_units": 4
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_05_mv.trace_headers.json.gz",
+     "temporal_units": 4
     }
    },
    "input_sha256": "222a9050059b254dab17cfb802ff829c778e3f93af18961a622c8268576c1395",
@@ -266,6 +386,14 @@
      "hidden": 0,
      "show_existing": 0,
      "shown": 4,
+     "temporal_units": 4
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_06_mfmv.gstparse.json.gz",
+     "temporal_units": 4
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_06_mfmv.trace_headers.json.gz",
      "temporal_units": 4
     }
    },
@@ -284,6 +412,14 @@
      "show_existing": 0,
      "shown": 2,
      "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_16_intra_only_intrabc_extreme_dv.gstparse.json.gz",
+     "temporal_units": 2
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_16_intra_only_intrabc_extreme_dv.trace_headers.json.gz",
+     "temporal_units": 2
     }
    },
    "input_sha256": "0252716fe7a7c7f1ebb1eb23920a6737f45c10dfba942304bd339ae42b5c576c",
@@ -300,6 +436,14 @@
      "hidden": 0,
      "show_existing": 0,
      "shown": 8,
+     "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_22_svc_L1T2.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_22_svc_L1T2.trace_headers.json.gz",
      "temporal_units": 8
     }
    },
@@ -318,6 +462,14 @@
      "show_existing": 0,
      "shown": 8,
      "temporal_units": 4
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_22_svc_L2T1.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_22_svc_L2T1.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "d65824e8e7c19bc958db810d728b2132b513b5a93cb5f99ca3d7995e19a226e1",
@@ -334,6 +486,14 @@
      "hidden": 0,
      "show_existing": 0,
      "shown": 16,
+     "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_22_svc_L2T2.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_22_svc_L2T2.trace_headers.json.gz",
      "temporal_units": 8
     }
    },
@@ -352,6 +512,14 @@
      "show_existing": 3,
      "shown": 5,
      "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/aom_av1_1_b8_23_film_grain_50.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/aom_av1_1_b8_23_film_grain_50.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "ba3edd82a58414f009e1c821b947ec8de4e0420f33803ca7bfea39af6aeea155",
@@ -368,6 +536,14 @@
      "hidden": 4,
      "show_existing": 2,
      "shown": 6,
+     "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_444_422_profile2.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_444_422_profile2.trace_headers.json.gz",
      "temporal_units": 8
     }
    },
@@ -386,6 +562,14 @@
      "show_existing": 3,
      "shown": 5,
      "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_annexb.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_annexb.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "2dd3fa7cb9fb332541dd6256056ebba7dcb3a9a79c53d9a6be01aa30b198206b",
@@ -402,6 +586,14 @@
      "hidden": 4,
      "show_existing": 3,
      "shown": 5,
+     "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_annexb_obu_split.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_annexb_obu_split.trace_headers.json.gz",
      "temporal_units": 8
     }
    },
@@ -420,6 +612,14 @@
      "show_existing": 1,
      "shown": 3,
      "temporal_units": 4
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_deltaq.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_deltaq.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "2c89d9b8c5f122b5113530a4558a97198073f45acac137049cc511065e07123c",
@@ -437,6 +637,14 @@
      "show_existing": 0,
      "shown": 1,
      "temporal_units": 1
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_filmgrain_10bit.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_filmgrain_10bit.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "5199f44e2cc5a72056a8ecd6335711526842be30e4796bb7d158995b8728b418",
@@ -453,6 +661,14 @@
      "hidden": 0,
      "show_existing": 0,
      "shown": 8,
+     "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_globalmotion.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_globalmotion.trace_headers.json.gz",
      "temporal_units": 8
     }
    },
@@ -471,6 +687,14 @@
      "show_existing": 0,
      "shown": 2,
      "temporal_units": 2
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_gop60_1080p.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_gop60_1080p.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "afbd6ce55571036e3c8b97e94f24e6bd7f8bfb4f1cf882788494a82ba3ea8024",
@@ -488,6 +712,14 @@
      "show_existing": 1,
      "shown": 3,
      "temporal_units": 4
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_hidden_altref_showexisting.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_hidden_altref_showexisting.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "a49b89402254a6a58599375710af910b24596049642352a7a0dbb1b45b573a29",
@@ -505,6 +737,14 @@
      "show_existing": 0,
      "shown": 1,
      "temporal_units": 1
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_hlg_metadata.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_hlg_metadata.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "e49ca11034346a120d141b4595b59b0c1a5c63c20c8c8470c79bec0630143217",
@@ -522,6 +762,14 @@
      "show_existing": 1,
      "shown": 3,
      "temporal_units": 4
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_intra_only_sframe_svc.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_intra_only_sframe_svc.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "1107fe73652993b5995149a640a841c7b1e48251db2b6a3b48d5f0f5d60f34ad",
@@ -538,6 +786,14 @@
      "hidden": 4,
      "show_existing": 3,
      "shown": 5,
+     "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_lowoverhead.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_lowoverhead.trace_headers.json.gz",
      "temporal_units": 8
     }
    },
@@ -556,6 +812,14 @@
      "show_existing": 1,
      "shown": 3,
      "temporal_units": 4
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_palette.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_palette.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "8082f45bb0a30887e584de460a3addb15f1b25516ddd3fb22423472636e2a4ef",
@@ -573,6 +837,14 @@
      "show_existing": 0,
      "shown": 1,
      "temporal_units": 1
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_pq_hdr_obu.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_pq_hdr_obu.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "582b01fbcdf1d02fcc443e6a3bd53fdadf1817c4d9ae9a15a21fe03b69741b95",
@@ -589,6 +861,14 @@
      "hidden": 5,
      "show_existing": 3,
      "shown": 5,
+     "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_superres_scaled_refs.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_superres_scaled_refs.trace_headers.json.gz",
      "temporal_units": 8
     }
    },
@@ -607,6 +887,14 @@
      "show_existing": 0,
      "shown": 8,
      "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_tiles_cdef_lr.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_tiles_cdef_lr.trace_headers.json.gz",
+     "temporal_units": 8
     }
    },
    "input_sha256": "e4a672f9aea6cad954f358148a705b721714a03fdd3930ad96b63530f34ce49d",
@@ -623,6 +911,14 @@
      "hidden": 5,
      "show_existing": 3,
      "shown": 5,
+     "temporal_units": 8
+    },
+    "gstparse": {
+     "file": "av1/syn_av1_tools_all.gstparse.json.gz",
+     "temporal_units": 8
+    },
+    "trace_headers": {
+     "file": "av1/syn_av1_tools_all.trace_headers.json.gz",
      "temporal_units": 8
     }
    },

@@ -15,7 +15,7 @@ Item {
 
     // The StreamIndexModel of the open file; the panel is empty without one.
     property StreamIndexModel index: null
-    readonly property string panelId: "timeline"
+    property string panelId: "timeline"
     property alias chart: chart
 
     implicitWidth: 640

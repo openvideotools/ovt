@@ -4,8 +4,8 @@
  * @file ovt/status.h
  * @brief Status codes, caller-owned buffers and the per-thread last error (chapter 12 §12.3.3).
  *
- * Stub created by WI-0.000: the declarations are final; ovt_last_error() returns an empty buffer until
- * the Diagnostic FlatBuffer exists (chapter 06).
+ * Created by WI-0.000; WI-1.511 implements the thread-local last error. OVT_API marks the exported functions;
+ * the export set is closed by core/ovt_core.map (ELF) and core/ovt_core.exports (Mach-O), chapter 12 §12.3.2.
  */
 #ifndef OVT_STATUS_H
 #define OVT_STATUS_H
@@ -47,8 +47,8 @@ typedef enum ovt_status {
 
 /** A byte span. Exempt from the struct_size rule (chapter 12 §12.3.1 rule 7); never extended. */
 typedef struct ovt_Buffer {
-  const uint8_t* data;
-  size_t size;
+  const uint8_t* data; /**< First byte; NULL when size is 0. */
+  size_t size;         /**< Length in bytes. */
 } ovt_Buffer;
 /* NOLINTEND(modernize-use-using) */
 #endif /* OVT_STATUS_TYPES_DEFINED */
@@ -68,9 +68,11 @@ OVT_API const char* ovt_status_string(ovt_status status);
 OVT_API void ovt_buffer_free(ovt_Buffer* buf);
 
 /**
- * Last error detail for the calling thread as a Diagnostic FlatBuffer, cleared by every API call.
- * By-value return: owned by the library (rule 12.3.1.3b), valid until the next API call on this
- * thread; MUST NOT be freed.
+ * Last error detail for the calling thread as a Diagnostic FlatBuffer (code, message, spec_ref; a span for
+ * parser errors). Set by a call that fails with detail, and cleared on entry by every call that passes through
+ * the boundary guard of rule 12.3.1.8 (the exception-converting entry points); an empty buffer means "no detail".
+ * By-value return: owned by the library (rule 12.3.1.3b), valid until the next API call on this thread; MUST
+ * NOT be freed.
  */
 OVT_API ovt_Buffer ovt_last_error(void);
 

@@ -30,6 +30,9 @@ class MemoryFile final : public RandomAccessFile {
       return 0;
     }
     const size_t n = std::min<size_t>(len, data_.size() - static_cast<size_t>(offset));
+    if (n == 0) {
+      return 0;  // `dst` is nullptr for an empty vector's data(): memcpy(nullptr, ..., 0) is undefined (WI-1.238)
+    }
     std::memcpy(dst, std::span<const uint8_t>(data_).subspan(static_cast<size_t>(offset), n).data(), n);
     return n;
   }

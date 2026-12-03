@@ -81,6 +81,9 @@ set_target_properties(
              VERSION "${OVT_API_VERSION_MAJOR}.${OVT_API_VERSION_MINOR}.${OVT_API_VERSION_PATCH}"
              SOVERSION "${OVT_API_VERSION_MAJOR}")
 ovt_set_license(ovt_core "${OVT_CORE_LICENSE}")
+# The C API is the whole export set (chapter 12 §12.3.2, WI-1.511): core/ovt_core.map on ELF, core/ovt_core.exports
+# on Mach-O, both kept equal to the headers by tools/check_c_api.py (the CTest c_api_export_list).
+ovt_core_apply_export_list(ovt_core)
 
 # Dependencies from the vcpkg manifest (WI-0.002, chapter 13 §13.3.2). The triplets build them as static
 # libraries that ovt_core absorbs, so they stay PRIVATE: a downstream find_package(ovt) never sees them
@@ -140,6 +143,10 @@ target_include_directories(ovt_core_objects PUBLIC "$<BUILD_INTERFACE:${CMAKE_CU
                                                    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>")
 # size_t/off_t are 64-bit everywhere (chapter 7 WI-1.100 notes).
 target_compile_definitions(ovt_core_objects PUBLIC "$<$<PLATFORM_ID:Linux>:_FILE_OFFSET_BITS=64>")
+# The fuzz build lowers the container sample-count bound (core/src/container/isobmff/sample_table.h, WI-1.238).
+if(OVT_ENABLE_FUZZ)
+  target_compile_definitions(ovt_core_objects PUBLIC OVT_ENABLE_FUZZ=1)
+endif()
 find_package(Threads REQUIRED)
 target_link_libraries(ovt_core_objects PUBLIC Threads::Threads PRIVATE ovt::flags)
 # The module headers use fmt (ovt/cxx/log.hpp, WI-1.512), so module code and the tests that link the objects

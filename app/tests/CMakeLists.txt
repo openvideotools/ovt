@@ -26,12 +26,34 @@ add_executable(
   ../src/project.cpp
   models/test_keymap.cpp
   models/test_goto_parser.cpp
+  models/test_spec_ref.cpp
   models/test_dock_model.cpp
   models/test_bookmarks_model.cpp
+  models/test_frame_analysis_store.cpp
+  models/test_stream_session.cpp
+  ../src/stream_session.cpp
+  ../src/models/analysis_host.cpp
+  models/test_stats_aggregator.cpp
   models/test_sample_streams.cpp
+  models/test_picture_controller.cpp
+  models/test_compare_controller.cpp
+  models/test_hdr_metadata_model.cpp
+  models/test_android_state.cpp
+  ../src/platform/android_state.cpp
+  models/test_hex_model.cpp
+  models/test_syntax_tree_model.cpp
+  ../src/models/syntax_glossary.cpp
+  ../src/models/syntax_tree_model.cpp
+  ../src/models/syntax_filter_proxy.cpp
+  ../src/picture_controller.cpp
+  ../src/compare_controller.cpp
+  ../src/models/hdr_metadata_model.cpp
+  ../src/models/hex_model.cpp
+  ../../core/src/syntax/common/h273_names.cpp
   ../src/settings.cpp
   ../src/keymap.cpp
   ../src/goto_parser.cpp
+  ../src/spec_ref.cpp
   ../src/platform/platform.cpp
   ../src/models/jobs_model.cpp
   ../src/models/sample_streams.cpp
@@ -47,6 +69,9 @@ add_executable(
   ../src/models/ref_graph_layout.cpp
   ../src/models/unit_list_model.cpp
   ../src/models/bookmarks_model.cpp
+  ../src/models/frame_analysis_store.cpp
+  ../src/models/stats_aggregator.cpp
+  ../../core/src/model/yuview_csv.cpp
   ../src/dock/dock_model.cpp)
 set_target_properties(ovt_tests_app_models PROPERTIES AUTOMOC ON)
 qt_add_resources(
@@ -59,7 +84,11 @@ qt_add_resources(
   FILES
   "${PROJECT_SOURCE_DIR}/docs/spec/schemas/settings.schema.json"
   "${PROJECT_SOURCE_DIR}/docs/spec/schemas/ovtproj.schema.json")
-target_include_directories(ovt_tests_app_models PRIVATE ../src ../src/platform models .)
+# The Syntax panel's glossary (WI-1.457), at the path the application module gives it.
+set_source_files_properties("${PROJECT_SOURCE_DIR}/docs/spec/02-glossary.md" PROPERTIES QT_RESOURCE_ALIAS glossary.md)
+qt_add_resources(ovt_tests_app_models glossary PREFIX /qt/qml/OvtStudio FILES
+                 "${PROJECT_SOURCE_DIR}/docs/spec/02-glossary.md")
+target_include_directories(ovt_tests_app_models PRIVATE ../src ../src/platform models . ../../core/src)
 target_link_libraries(
   ovt_tests_app_models
   PRIVATE Qt6::Core
@@ -70,11 +99,28 @@ target_link_libraries(
           ovt::core
           "$<BUILD_INTERFACE:ovt_schemas>"
           ovt::flags
-          ${Catch2_TARGET})
-target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS)
+          ${Catch2_TARGET}
+          ovt_test_support)
+target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)
 ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui)
+
+# ---- Test IPC (WI-1.465): the command dispatch and the socket server against a small QML scene -----------------
+# Only with OVT_ENABLE_TEST_IPC (app/CMakeLists.txt). Its own executable: it needs a QGuiApplication on the offscreen platform, the model tests a QCoreApplication.
+if(OVT_ENABLE_TEST_IPC)
+  add_executable(ovt_tests_app_testipc testipc/test_test_ipc.cpp ../src/testipc/command_dispatch.cpp
+                                       ../src/testipc/test_ipc_server.cpp)
+  set_target_properties(ovt_tests_app_testipc PROPERTIES AUTOMOC ON)
+  target_include_directories(ovt_tests_app_testipc PRIVATE ../src)
+  target_link_libraries(ovt_tests_app_testipc PRIVATE Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Test ovt::flags
+                                                      ${Catch2_TARGET})
+  target_compile_definitions(ovt_tests_app_testipc PRIVATE QT_NO_KEYWORDS)
+  ovt_set_license(ovt_tests_app_testipc "GPL-3.0-or-later")
+  _ovt_studio_describe_qt(ovt_tests_app_testipc)
+  ovt_catch_discover_tests(ovt_tests_app_testipc EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
+                           "QT_QPA_PLATFORM=set:offscreen")
+endif()
 
 # ---- QML: tst_main.qml runs against the same module as the application ---------------------------------------
 qt_add_executable(ovt_tests_app_qml MANUAL_FINALIZATION qml/tst_main.cpp)
@@ -88,6 +134,48 @@ ovt_studio_silence_generated(ovt_tests_app_qml)
 _ovt_studio_describe_qt(ovt_tests_app_qml)
 add_test(NAME ovt_tests_app_qml COMMAND ovt_tests_app_qml)
 set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# ---- NativeSurfaceHost (WI-1.463): child window lifecycle, geometry sync and the popup rule, on the offscreen platform
+# with a test backend (a QGuiApplication, so not in ovt_tests_app_models) ----------------------------------------
+add_executable(ovt_tests_app_native_host models/test_native_surface_host.cpp)
+set_target_properties(ovt_tests_app_native_host PROPERTIES AUTOMOC ON)
+ovt_studio_add_native_host(ovt_tests_app_native_host)
+target_include_directories(ovt_tests_app_native_host PRIVATE ../src)
+target_link_libraries(ovt_tests_app_native_host PRIVATE Qt6::Core Qt6::Gui Qt6::Quick Qt6::Test ovt::flags
+                                                        ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_app_native_host PRIVATE QT_NO_KEYWORDS)
+ovt_set_license(ovt_tests_app_native_host "GPL-3.0-or-later")
+_ovt_studio_describe_qt(ovt_tests_app_native_host)
+ovt_catch_discover_tests(ovt_tests_app_native_host EXTRA_LABELS gui)
+
+# ---- PictureHost (WI-1.405): the item on a real RHI through QQuickRenderControl ---------------------------------
+# Vulkan on Linux needs an X display for Qt's Vulkan instance (the offscreen platform has none), so the test runs
+# under xvfb-run where it exists and skips (Catch2 exit code 4) without a display; macOS renders Metal on the
+# offscreen platform. Built only where the item is (OVT_STUDIO_PICTURE_HOST, app/CMakeLists.txt).
+if(OVT_STUDIO_PICTURE_HOST)
+  add_executable(ovt_tests_app_picture picture/test_picture_host.cpp ../src/picture_host.cpp ../src/picture_host.h
+                                       ../src/render_stub.cpp)
+  set_target_properties(ovt_tests_app_picture PROPERTIES AUTOMOC ON)
+  ovt_studio_add_native_host(ovt_tests_app_picture) # PictureHost follows a NativeSurfaceHost (WI-1.463)
+  ovt_studio_add_picture_shaders(ovt_tests_app_picture)
+  target_include_directories(ovt_tests_app_picture PRIVATE ../src "${PROJECT_SOURCE_DIR}/render/src")
+  target_link_libraries(ovt_tests_app_picture PRIVATE Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Quick ovt::render
+                                                      ovt::flags ${Catch2_TARGET})
+  target_compile_definitions(ovt_tests_app_picture
+                             PRIVATE QT_NO_KEYWORDS "OVT_PATTERNS_DIR=\"${PROJECT_SOURCE_DIR}/tests/corpora/patterns\"")
+  ovt_set_license(ovt_tests_app_picture "GPL-3.0-or-later")
+  _ovt_studio_describe_qt(ovt_tests_app_picture)
+  set(_ovt_picture_cmd "$<TARGET_FILE:ovt_tests_app_picture>")
+  if(NOT APPLE)
+    find_program(OVT_XVFB_RUN xvfb-run)
+    if(OVT_XVFB_RUN)
+      set(_ovt_picture_cmd "${OVT_XVFB_RUN}" -a -s "-screen 0 1920x1080x24" "$<TARGET_FILE:ovt_tests_app_picture>")
+    endif()
+  endif()
+  add_test(NAME ovt_tests_app_picture COMMAND ${_ovt_picture_cmd})
+  set_tests_properties(ovt_tests_app_picture PROPERTIES LABELS "fast;gui" TIMEOUT 120 SKIP_RETURN_CODE 4)
+  unset(_ovt_picture_cmd)
+endif()
 
 # Screenshot harness (chapter 14 §14.10.2, WI-0.568): its own directory, because a QML module needs its own output
 # directory.
@@ -103,7 +191,7 @@ if(Python3_Interpreter_FOUND)
     add_test(
       NAME gui_scripts_pytest
       COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider "${CMAKE_CURRENT_SOURCE_DIR}/scripts"
-              --ovt-studio-screenshots "$<TARGET_FILE:ovt_studio_screenshots>"
+              --ovt-studio-screenshots "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_scripts_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
   else()

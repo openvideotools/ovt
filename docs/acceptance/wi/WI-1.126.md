@@ -1,0 +1,40 @@
+# WI-1.126 acceptance record
+
+`tools/trace_diff.py`, its name tables and the `syntax_trace_golden_<id>` tests of `tests/golden/CMakeLists.txt`
+(registered with `ovt_add_golden_test`; no `regen_golden.py`, #842).
+
+| Acceptance test | Automated test |
+|---|---|
+| 1. identical traces, diffed, exit code 0 | `tools/tests/test_trace_diff.py::test_identical_traces_exit_0` |
+| 2. one bit-position mismatch: exit 1, element and both positions named | `tools/tests/test_trace_diff.py::test_one_bit_position_mismatch_exits_1_and_names_element_and_both_positions` |
+| 3. `ctest -R syntax_trace_golden` on the `fast` corpora | `golden_syntax_trace_golden_<id>`, 59 tests (19 H.264, 40 HEVC), skipped (exit 77) where the corpus file is not fetched, failing under `OVT_REQUIRE_CORPORA=1`; run in hosted CI after `fetch_corpora.py --tags fast` |
+
+Step 2 (names): `test_every_mapped_name_exists_in_the_spec`, `test_byte_arrays_are_names_cbs_prints`; step 3 (report):
+`test_report_is_limited_to_20_mismatches`. Step 4 (OVT normaliser): `test_ovt_trace_aligns_to_the_ffmpeg_golden_exactly`
+(a committed one-picture stream), `test_av1_offsets_move_to_the_first_payload_bit`,
+`test_pictures_cuts_before_the_prefix_of_picture_n_plus_1`.
+Step 5: `ovt_golden_run` reads `.json.gz` goldens (`golden_isobmff_min_structural_gz`).
+
+## Deviations / assumptions (#908)
+
+- A byte array (printed as `--`) is compared as one collapsed element on name, first bit and total length (#908); the
+  bytes stay with the WI-1.572 driver.
+- Names compare as base names after `cbs_name_map.json` `rename` and `trace_headers_ignore.txt`, as WI-1.572 does
+  (#603); a CBS read split in two (`general_reserved_zero_35bits`) matches OVT's single element.
+- Part a registers the 59 Annex B goldens; part b so far adds the 11 generated Annex B streams (`syn_*.264/.265`, 70
+  tests). Containers (no `ovt syntax` unit map yet; WI-1.126c) and AV1 (no golden yet; WI-1.126d) wait, #921.
+- `--pictures N` cuts OVT's trace like `gen_h26x.py` (`h26x-index.json`); all slices of those pictures are compared,
+  which is stricter than the WI text.
+- `tools/trace_names_jm.json` is written from the WI-0.555 JM fixture; no JM `trace_dec.txt` was available here.
+
+## Record: slow trace tests (CI skips them)
+
+2026-11-29, macOS 15.8.2 on an Apple M4, `macos-arm64-debug`, PR head 4f59d3b, 38 JVT streams,
+`OVT_REQUIRE_CORPORA=1 ctest -R golden_syntax_trace_golden_jvt_CA(MA1_Sony_C|PAMA3_Sand_F)`:
+2 of 2 passed, 0 skipped (0.67 s and 0.71 s).
+
+## Record: WI-1.126b generated streams (hosted CI has no `syn_*` corpus, so these skip there)
+
+2026-11-30, macOS 15.8.2 on an Apple M4, `macos-arm64-debug`, PR head 71ee1b7, the 11 `syn_*` streams regenerated in the
+oracle image (sha256 equal to the manifest), `OVT_REQUIRE_CORPORA=1 ctest -R syntax_trace_golden_syn_`: 11 of 11 passed,
+0 skipped (WI-1.126b block, `docs/spec/07-bitstream-and-decoders.md`).

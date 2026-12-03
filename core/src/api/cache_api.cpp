@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <filesystem>
 #include <memory>
 #include <mutex>
@@ -25,6 +26,8 @@
 #include <utility>
 #include <vector>
 
+#include "api/cache_internal.hpp"
+#include "api/last_error.hpp"
 #include "ovt/cxx/cache/cache.hpp"
 #include "ovt/cxx/cache/error.hpp"
 #include "ovt/cxx/log.hpp"
@@ -44,22 +47,10 @@ struct ovt_CacheEntry {
 
 namespace {
 
-// Runs `fn` and turns any exception into an ovt_status.
+// Runs `fn` and turns any exception into an ovt_status, recording it as the thread's last error (§12.3.3).
 template <class Fn>
 ovt_status guarded(Fn&& fn) noexcept {
-  try {
-    return std::forward<Fn>(fn)();
-  } catch (const ovt::cache::CacheError& e) {
-    try {
-      OVT_LOG(ovt::log::Level::Debug, "cache", "{}", e.what());
-    } catch (...) {  // NOLINT(bugprone-empty-catch): logging must not change the status
-    }
-    return e.code;
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  return ovt::api::guarded("cache", std::forward<Fn>(fn));
 }
 
 void zero(ovt_Buffer* out) noexcept {
@@ -132,6 +123,33 @@ ovt::model::SampleFormat format_of(const ovt_PlaneView& v) {
 }
 
 }  // namespace
+
+namespace ovt::api {
+
+std::shared_ptr<ovt::cache::Cache> open_default_cache() noexcept {
+  {
+    Defaults& d = defaults();
+    const std::lock_guard<std::mutex> lock(d.mu);
+    if (!d.enabled) {
+      return nullptr;
+    }
+  }
+  try {
+    return ovt::cache::Cache::open(std::nullopt, default_options());
+  } catch (const std::exception& e) {
+    static std::mutex mu;
+    static std::string last;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): once-per-text log
+    const std::lock_guard<std::mutex> lock(mu);
+    if (last != e.what()) {
+      last = e.what();
+      ovt::log::write(ovt::log::Level::Warn, "cache", "",
+                      std::string("default cache not opened, caching off: ") + last);
+    }
+    return nullptr;
+  }
+}
+
+}  // namespace ovt::api
 
 extern "C" {
 
