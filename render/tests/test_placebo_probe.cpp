@@ -5,6 +5,8 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <cstdlib>
+
 #include <libplacebo/config.h>
 #include <libplacebo/log.h>
 #include <libplacebo/vulkan.h>
@@ -34,6 +36,10 @@ TEST_CASE("libplacebo creates a Vulkan device", "[fast][third_party][vulkan]") {
   pl_vulkan vk = pl_vulkan_create(log, &vk_params);
   if (vk == nullptr) {
     pl_log_destroy(&log);
+    // CI (tools/linux/check_runtime_deps.sh, setup-ovt) installs lavapipe and sets this: no device is then a failure.
+    if (std::getenv("OVT_REQUIRE_VULKAN") != nullptr) {  // NOLINT(concurrency-mt-unsafe): test setup
+      FAIL("OVT_REQUIRE_VULKAN is set but libplacebo found no Vulkan device");
+    }
     SKIP("no Vulkan device available on this host");
   }
   CHECK(vk->gpu != nullptr);

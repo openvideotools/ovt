@@ -18,7 +18,9 @@
 #include <string>
 #include <vector>
 
+#include "h264_picture_structure.hpp"
 #include "map_h264_blockparams.hpp"
+#include "map_h264_fields.hpp"
 #include "map_h264_sidedata.hpp"
 #include "map_hevc_sidedata.hpp"
 #include "ovt/abi/analysis_decoder_v1.h"
@@ -42,6 +44,7 @@ struct Plane {
 struct Frame {
   int32_t decode_index = -1;
   int64_t pts = 0;
+  uint8_t structure = 0;   // ovt.fb.PictureStructure (PicStructure): a field of a field pair is a picture of its own
   uint8_t frame_type = 7;  // ovt.fb.FrameType: 0 I, 1 P, 2 B, 7 Unknown
   bool is_rap = false;
   int32_t coded_w = 0;
@@ -114,8 +117,10 @@ class H264Analysis {
  private:
   struct Pending {
     Frame info;
-    std::unique_ptr<AVFrame, AVFrameDeleter> frame;
+    std::shared_ptr<AVFrame> frame;  // shared by the two fields of a field pair
+    int parity = -1;                 // 0 / 1: the field of `frame` this picture is; -1 the whole frame
   };
+  bool emit_fields(const PictureInfo& pic, const SideData& side, const BlockParams& blocks, Pending& p);
   ovt_status send_access_unit();
   ovt_status send(const AVPacket* pkt);
   ovt_status receive_all();
@@ -131,9 +136,10 @@ class H264Analysis {
   bool has_au_ = false;
   bool flushed_ = false;
   std::deque<Pending> frames_;
-  std::vector<Diag> pending_diags_;  // attached to the next frame that comes out
-  std::map<int32_t, int64_t> pts_;   // decode index -> host pts; AUs libavcodec drops leave entries (bounded)
-  std::deque<int32_t> pts_order_;    // decode indices in push order: the oldest go first when pts_ is full
+  std::vector<Diag> pending_diags_;    // attached to the next frame that comes out
+  std::map<int32_t, int64_t> pts_;     // decode index -> host pts; AUs libavcodec drops leave entries (bounded)
+  PictureStructureTracker structure_;  // frame / field / MBAFF per access unit (H.264 only)
+  std::deque<int32_t> pts_order_;      // decode indices in push order: the oldest go first when pts_ is full
 };
 
 }  // namespace ovt::ffmpeg

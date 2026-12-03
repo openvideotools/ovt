@@ -18,6 +18,7 @@
 #include "container/diagnostics.h"
 #include "container/isobmff/box_registry.h"
 #include "container/isobmff/decoders/fragment_boxes.h"
+#include "container/isobmff/decoders/meta_items.h"
 #include "container/isobmff/decoders/sample_entries.h"
 #include "container/isobmff/field_builder.h"
 #include "container/isobmff/paged_span.h"
@@ -58,6 +59,11 @@ bool printable_byte(uint8_t b) {
   return b >= 0x20 && b <= 0x7E;
 }
 
+// The terminator box of a QuickTime `wave` (type 0x00000000, size 8): legal only inside `wave` (chapter 08 §8.3.10).
+bool is_wave_terminator(const FourCC& t, const BoxContext& ctx) {
+  return ctx.parent_is("wave") && t == FourCC{'\0', '\0', '\0', '\0'};
+}
+
 // §8.2.3 step 2.9: four printable ASCII bytes, or a QuickTime `©xxx` (first byte 0xA9), or an `ilst` numeric key.
 bool plausible_type(const FourCC& t, const BoxContext& ctx) {
   const std::array<uint8_t, 4> u{static_cast<uint8_t>(t[0]), static_cast<uint8_t>(t[1]), static_cast<uint8_t>(t[2]),
@@ -66,7 +72,7 @@ bool plausible_type(const FourCC& t, const BoxContext& ctx) {
   if (tail_ok && (printable_byte(u[0]) || u[0] == 0xA9)) {
     return true;
   }
-  return ctx.parent_is("ilst") && u[0] == 0 && u[1] == 0 && u[2] == 0;
+  return (ctx.parent_is("ilst") && u[0] == 0 && u[1] == 0 && u[2] == 0) || is_wave_terminator(t, ctx);
 }
 
 // Display form of a fourcc: ISO-8859-1 to UTF-8 (so `©nam` shows), or `\xNN\xNN\xNN\xNN` when not plausible.
@@ -231,7 +237,7 @@ std::unique_ptr<BoxNodeT> build_node(const Header& h, Span hdr, uint64_t pos, ui
     add_diag(*n, h.finding, h.finding_msg, pos);
   }
   const bool plausible = plausible_type(h.type, ctx);
-  n->fourcc = display_fourcc(h.type, plausible);
+  n->fourcc = display_fourcc(h.type, plausible && !is_wave_terminator(h.type, ctx));
   if (truncated) {
     n->description = "[truncated]";
     add_diag(*n, DiagCode::CNT_0108,
@@ -282,15 +288,27 @@ uint64_t read_meta_prefix(const io::RandomAccessFile& file, BoxNodeT& n, uint64_
   return payload_begin;
 }
 
+// §8.2.3: a HEIF/AVIF still image has a top-level `meta` with a `pitm` and no `moov`/`moof`; its content
+// is an item, so CNT-0004 does not apply to it (§8.2.3).
+bool has_primary_item(const BoxNodes& top_level) {
+  return std::ranges::any_of(top_level, [](const auto& b) {
+    return b && b->fourcc == "meta" &&
+           std::ranges::any_of(b->children, [](const auto& c) { return c && c->fourcc == "pitm"; });
+  });
+}
+
 // Step 2.10: the registry row of a box; nullptr for an unknown (or implausible) type.
 const RegistryEntry* registry_row(const BoxNodeT& n, const FourCC& type, const BoxContext& ctx) {
-  if (!plausible_type(type, ctx)) {
-    return nullptr;  // never decode junk types (step 2.9)
+  if (!plausible_type(type, ctx) || is_wave_terminator(type, ctx)) {
+    return nullptr;  // never decode junk types (step 2.9); the `wave` terminator has no row
   }
   if (sv(type) == "uuid") {
     std::array<uint8_t, 16> usertype{};
     std::copy_n(n.uuid.begin(), std::min(n.uuid.size(), usertype.size()), usertype.begin());
-    return lookup_uuid(usertype);
+    if (const RegistryEntry* known = lookup_uuid(usertype); known != nullptr) {
+      return known;
+    }
+    return lookup("uuid", ctx);  // §8.3.9 heuristics for an unknown usertype
   }
   return lookup(sv(type), ctx);
 }
@@ -349,6 +367,8 @@ void apply_registry_metadata(BoxNodeT& n, const RegistryEntry* entry, const Four
   if (entry != nullptr) {
     n.spec_ref = entry->spec_ref;
     n.description = std::string(entry->description) + (truncated ? " [truncated]" : "");
+  } else if (is_wave_terminator(type, ctx)) {
+    n.description = truncated ? "wave terminator [truncated]" : "wave terminator";
   } else if (plausible_type(type, ctx)) {
     n.description = truncated ? "unknown [truncated]" : "unknown";
     add_diag(n, DiagCode::CNT_1001, "unknown box type " + n.fourcc + at(pos), pos);
@@ -360,6 +380,9 @@ BoxContext child_context(const BoxContext& ctx, const FourCC& type, const BoxNod
   BoxContext c = ctx.push(type, &n);
   if (sv(type) == "moof") {
     c.moof_offset = n.file_span->offset();
+  }
+  if (sv(type) == "meta") {
+    c.meta_keys.reset();  // the keys of an outer `meta` do not name the items of this one
   }
   return c;
 }
@@ -379,18 +402,19 @@ void defer_moof(WalkState& st, BoxNodeT& n, uint64_t children_begin, uint64_t en
                                  child_context(ctx, FourCC{'m', 'o', 'o', 'f'}, n), n.diagnostics);
     }
   }
-  check_fragment_children(n);  // SPEC-ASSUMPTION(#671)
+  check_fragment_children(n);  // CNT-1011, spec §8.3.5
   add_diag(n, DiagCode::CNT_0007,
            "box at offset " + std::to_string(pos) + " not yet expanded (lazy; call ovt_container_expand)", pos);
   st.deferred->push_back(DeferredBox{pos, ctx});
 }
 
-// Checks that need a node's children: CNT-1010 on a decoded `stsd` (§8.3.2, SPEC-ASSUMPTION(#592)) and CNT-1011 on a
-// `moof` / `traf` (§8.3.5, SPEC-ASSUMPTION(#671)).
+// Checks that need a node's children: CNT-1010 on a decoded `stsd` (§8.3.2), CNT-1011 on a
+// `moof` / `traf` (§8.3.5) and CNT-8001/8003/8004/8005 on `iinf` / `iprp` / `meta` (§8.3.6).
 void check_after_children(BoxNodeT& n, const FourCC& type, bool decoded) {
   if (decoded && sv(type) == "stsd") {
     check_stsd_entry_count(n);
   }
+  check_item_boxes(n);  // §8.3.6, WI-1.214: acts on iinf, iprp and meta only
   check_fragment_children(n);
 }
 
@@ -428,8 +452,11 @@ void fill_payload(WalkState& st, BoxNodeT& n, const FourCC& type, unsigned depth
   // that returns a children offset inside the payload is walked whatever the row's kind: a "<parent>/*" decoder
   // (the `stsd/*` sample entries) reaches unlisted fourccs through a row that has no kind of its own.
   const bool prefix_children = dec != nullptr && children_begin > payload_begin && children_begin < end;
+  // An `ilst` item (`©nam`, `trkn`, `----`, or a numeric key) holds `data` atoms whatever its registry row says
+  // (§8.3.7).
+  const bool ilst_item = decode && ctx.parent_is("ilst");
   const bool walk = decode && (kind == BoxKind::Container || (kind == BoxKind::ContainerWithPrefix && dec != nullptr) ||
-                               prefix_children);
+                               prefix_children || ilst_item);
   if (walk && depth == 0 && st.deferred != nullptr && sv(type) == "moof") {
     defer_moof(st, n, children_begin, end, ctx);
   } else if (walk) {
@@ -525,6 +552,7 @@ WalkResult walk(const io::RandomAccessFile& file, std::vector<DeferredBox>* defe
   }
 
   r.root_ctx.trex_for_track = std::make_shared<std::map<uint32_t, TrackFragmentInfo>>();  // SPEC-ASSUMPTION(#670)
+  r.root_ctx.enc_for_track = std::make_shared<std::map<uint32_t, TrackEncryption>>();     // SPEC-ASSUMPTION(#794)
   WalkState st;
   st.file = &file;
   st.deferred = deferred;
@@ -555,7 +583,9 @@ WalkResult walk(const io::RandomAccessFile& file, std::vector<DeferredBox>* defe
   r.root_ctx.saw_moov = st.saw_moov;
   r.root_ctx.mdat_before_moov = st.mdat_before_moov;
   if (!st.saw_moov && !st.saw_moof) {
-    r.diagnostics.push_back(make_diag(DiagCode::CNT_0004, "no movie or fragment (`moov`/`moof`)", 0));
+    if (!has_primary_item(r.top_level)) {
+      r.diagnostics.push_back(make_diag(DiagCode::CNT_0004, "no movie or fragment (`moov`/`moof`)", 0));
+    }
   } else if (!st.saw_moov && st.saw_moof) {
     r.root_ctx.fragment_only = true;
     r.diagnostics.push_back(
@@ -572,7 +602,7 @@ void expand_node(const io::RandomAccessFile& file, fb::BoxNodeT& node, const Box
   st.file = &file;
   node.children = walk_children(st, pos, pos + node.header_length, end, 1,
                                 child_context(ctx, FourCC{'m', 'o', 'o', 'f'}, node), node.diagnostics);
-  check_fragment_children(node);  // SPEC-ASSUMPTION(#671)
+  check_fragment_children(node);  // CNT-1011, spec §8.3.5
 }
 
 // Chapter 8 §8.2.4 rule 4 (issue #631): the located offset is a hint the container reader keeps only if the top-level

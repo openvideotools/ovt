@@ -151,6 +151,9 @@ TEST_CASE("ovt_json_to_fb / ovt_fb_to_json status codes and zeroed outputs", "[m
   CHECK(out.size == 0);
   CHECK(ovt_json_to_fb("{\"source_hash\": \"abc\"}", "StreamIndex", &out) == OVT_E_CORRUPT);  // odd hex
   CHECK(ovt_json_to_fb("[1, 2]", "FrameAnalysis", &out) == OVT_E_CORRUPT);
+  // The rejection is the thread-local last error API-0003 (chapter 12 §12.3.3).
+  CHECK(std::string_view{ovt_last_error_json()}.find("API-0003") != std::string_view::npos);
+  CHECK(std::string_view{ovt_last_error_json()}.find("corrupt input: ") != std::string_view::npos);
 
   const Bytes fa = fixture("tiny16_hevc.fa");
   out = {reinterpret_cast<const std::uint8_t*>("x"), 1};

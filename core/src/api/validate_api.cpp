@@ -3,16 +3,15 @@
 //
 // ovt/validate.h entry points (chapter 12 §12.3.8, chapter 06 §6.9, WI-0.086 step 7): thin wrappers of
 // ovt::model::validate_frame_analysis / validate_stream_index that return the violations as a DiagnosticList
-// FlatBuffer (identifier "OVTD"). No exception crosses the ABI (§12.3.1 rule 8): std::bad_alloc becomes
-// OVT_E_NOMEM, anything else OVT_E_INTERNAL. Caller-owned buffers come from ovt::api::make_buffer (rule 3a).
+// FlatBuffer (identifier "OVTD"). No exception crosses the ABI (§12.3.1 rule 8): the shared boundary guard of
+// api/last_error.hpp (WI-1.511) classifies them (std::bad_alloc = OVT_E_NOMEM, anything else OVT_E_INTERNAL) and
+// records the last error. Caller-owned buffers come from ovt::api::make_buffer (rule 3a).
 // SPEC-ASSUMPTION(#674): the table, the Diagnostic form of a Violation and the status semantics.
 
 #include <flatbuffers/flatbuffers.h>
 
 #include <cstddef>
 #include <cstdint>
-#include <exception>
-#include <new>
 #include <optional>
 #include <span>
 #include <string>
@@ -20,7 +19,7 @@
 #include <vector>
 
 #include "api/buffer.hpp"
-#include "ovt/cxx/log.hpp"
+#include "api/last_error.hpp"
 #include "ovt/cxx/model/validator.hpp"
 #include "ovt/status.h"
 #include "ovt/validate.h"
@@ -75,21 +74,10 @@ ovt_status give_list(const std::vector<Violation>& violations, ovt_Buffer* out) 
   return ovt::api::make_buffer(builder.GetBufferPointer(), builder.GetSize(), out);
 }
 
+// The one boundary guard of rule 8 (api/last_error.hpp): clears the last error, runs `fn`, classifies a throw.
 template <class Fn>
-ovt_status guarded(const char* what, Fn&& fn) noexcept {
-  try {
-    return std::forward<Fn>(fn)();
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (const std::exception& e) {
-    try {
-      OVT_LOG(ovt::log::Level::Debug, "api", "{}: {}", what, e.what());
-    } catch (...) {  // NOLINT(bugprone-empty-catch): logging must not change the status
-    }
-    return OVT_E_INTERNAL;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+ovt_status guarded(Fn&& fn) noexcept {
+  return ovt::api::guarded("api", std::forward<Fn>(fn));
 }
 
 // The validator reads the buffer through FlatBuffers accessors, whose alignment checks are relative to the buffer
@@ -129,7 +117,7 @@ OVT_API ovt_status ovt_validate_frame_analysis(const uint8_t* fb_bytes, size_t l
   if (codec_override < -1 || codec_override > static_cast<int>(fb::Codec::MAX)) {
     return OVT_E_INVALID_ARG;
   }
-  return guarded("ovt_validate_frame_analysis", [&]() -> ovt_status {
+  return guarded([&]() -> ovt_status {
     const AlignedInput input(fb_bytes, len);
     const std::span<const std::uint8_t> buffer = input.view;
     const std::optional<fb::Codec> codec =
@@ -148,7 +136,7 @@ OVT_API ovt_status ovt_validate_stream_index(const uint8_t* fb_bytes, size_t len
   if (fb_bytes == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
-  return guarded("ovt_validate_stream_index", [&]() -> ovt_status {
+  return guarded([&]() -> ovt_status {
     const AlignedInput input(fb_bytes, len);
     return give_list(ovt::model::validate_stream_index(input.view), out);
   });

@@ -170,8 +170,9 @@ Frame describe(const AVFrame* f) {
   return out;
 }
 
-// Copies the colour planes of a planar frame into tightly packed plugin buffers.
-void copy_planes(const AVFrame* f, Frame* out) {
+// Copies the colour planes of a planar frame into tightly packed plugin buffers; @p parity 0 / 1 copies only the lines
+// of that field (half the height), -1 the whole frame.
+void copy_planes(const AVFrame* f, Frame* out, int parity) {
   const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(f->format));
   if (d == nullptr || (d->flags & AV_PIX_FMT_FLAG_HWACCEL) != 0) {
     return;
@@ -186,9 +187,14 @@ void copy_planes(const AVFrame* f, Frame* out) {
     const int shift_h = c == 0 ? 0 : d->log2_chroma_h;
     p.width = static_cast<uint32_t>(AV_CEIL_RSHIFT(f->width, shift_w));
     p.height = static_cast<uint32_t>(AV_CEIL_RSHIFT(f->height, shift_h));
+    const int step = parity < 0 ? 1 : 2;  // a field is every second line
+    if (parity >= 0) {
+      p.height /= 2;
+    }
     const int row = static_cast<int>(p.width * p.sample_bytes);
     p.data.resize(static_cast<size_t>(row) * p.height);
-    av_image_copy_plane(p.data.data(), row, f->data[c], f->linesize[c], row, static_cast<int>(p.height));
+    const uint8_t* src = f->data[c] + (parity > 0 ? f->linesize[c] : 0);  // NOLINT(*-pro-bounds-pointer-arithmetic)
+    av_image_copy_plane(p.data.data(), row, src, f->linesize[c] * step, row, static_cast<int>(p.height));
   }
 }
 
@@ -282,6 +288,9 @@ ovt_status H264Analysis::push(const uint8_t* unit, size_t len, int32_t decode_in
       pts_order_.pop_front();
     }
   }
+  if (codec_ == Codec::H264) {
+    structure_.feed(std::span<const uint8_t>(unit, len), decode_index_hint);
+  }
   append_annexb(&au_, std::span<const uint8_t>(unit, len));
   return st;
 }
@@ -346,7 +355,7 @@ ovt_status H264Analysis::send(const AVPacket* pkt) {
   return st != OVT_OK ? st : received;
 }
 
-ovt_status H264Analysis::receive_all() {
+ovt_status H264Analysis::receive_all() {  // NOLINT(readability-function-cognitive-complexity)
   for (;;) {
     const int err = avcodec_receive_frame(ctx_, frame_);
     if (err == AVERROR(EAGAIN) || err == AVERROR_EOF) {
@@ -376,20 +385,75 @@ ovt_status H264Analysis::receive_all() {
                "libavcodec concealed errors in this frame (decode_error_flags " +
                    std::to_string(frame_->decode_error_flags) + ")");
     }
-    p.info.side = codec_ == Codec::H265 ? map_hevc_sidedata(frame_, &pending_diags_)
-                                        : map_h264_sidedata(frame_, p.info.bit_depth_luma, &pending_diags_);
+    SideData side = codec_ == Codec::H265 ? map_hevc_sidedata(frame_, &pending_diags_)
+                                          : map_h264_sidedata(frame_, p.info.bit_depth_luma, &pending_diags_);
+    PictureInfo pic;
     if (codec_ == Codec::H264) {
-      p.info.blocks = map_h264_blockparams(frame_, p.info.bit_depth_chroma, &p.info.side, &pending_diags_);
+      pic = structure_.info(p.info.decode_index);
+    }
+    const bool field = pic.known && is_field(pic.structure);
+    BlockParams blocks;
+    if (codec_ == Codec::H264) {
+      blocks = map_h264_blockparams(frame_, p.info.bit_depth_chroma, &side, &pending_diags_, field);
     }
     p.info.diagnostics = std::move(pending_diags_);
     pending_diags_.clear();
-    p.frame.reset(av_frame_alloc());
+    p.frame.reset(av_frame_alloc(), AVFrameDeleter{});
     if (p.frame == nullptr) {
       throw std::bad_alloc();
     }
     av_frame_move_ref(p.frame.get(), frame_);
-    frames_.push_back(std::move(p));
+    if (!field || !emit_fields(pic, side, blocks, p)) {
+      if (pic.known && !field) {
+        apply_frame_structure(pic.structure, &side, &blocks);
+        p.info.structure = static_cast<uint8_t>(pic.structure);
+      }
+      p.info.side = std::move(side);
+      p.info.blocks = std::move(blocks);
+      frames_.push_back(std::move(p));
+    }
   }
+}
+
+// The two fields of a field pair (or the one field of an unpaired field) as pictures of their own, half the height
+// (chapter 06 §6.2.4): the first with the decode index of @p p, the second with that of the access unit that completes
+// the pair. False, nothing queued, when the layout cannot be split (then the caller keeps the frame whole).
+bool H264Analysis::emit_fields(const PictureInfo& pic, const SideData& side, const BlockParams& blocks, Pending& p) {
+  const int first_parity = pic.structure == PicStructure::BottomField ? 1 : 0;
+  // The second field is the access unit pushed right after the first, when it pairs with it.
+  const int32_t second = structure_.second_field_of(p.info.decode_index);
+  std::array<Pending, 2> out;
+  const size_t count = second >= 0 ? 2 : 1;
+  for (size_t k = 0; k < count; ++k) {
+    Pending& f = out.at(k);
+    const int parity = k == 0 ? first_parity : 1 - first_parity;
+    f.info = p.info;  // planes are not copied yet: pop() does that
+    f.info.decode_index = k == 0 ? p.info.decode_index : second;
+    f.info.structure = static_cast<uint8_t>(parity == 0 ? PicStructure::TopField : PicStructure::BottomField);
+    f.info.coded_h /= 2;
+    f.info.crop_y /= 2;
+    f.info.crop_h /= 2;
+    f.info.diagnostics.clear();
+    if (!extract_field(side, blocks, parity, &f.info.side, &f.info.blocks)) {
+      return false;
+    }
+    f.frame = p.frame;
+    f.parity = parity;
+  }
+  out[0].info.diagnostics = std::move(p.info.diagnostics);
+  if (count == 1) {
+    out[0].info.diagnostics.push_back(unpaired_field_diag(first_parity));
+  }
+  if (count == 2) {
+    if (const auto it = pts_.find(second); it != pts_.end()) {
+      out[1].info.pts = it->second;
+      pts_.erase(it);
+    }
+  }
+  for (size_t k = 0; k < count; ++k) {
+    frames_.push_back(std::move(out.at(k)));
+  }
+  return true;
 }
 
 bool H264Analysis::pop(Frame* out, bool want_planes) {
@@ -399,7 +463,7 @@ bool H264Analysis::pop(Frame* out, bool want_planes) {
   Pending p = std::move(frames_.front());
   frames_.pop_front();
   if (want_planes) {
-    copy_planes(p.frame.get(), &p.info);
+    copy_planes(p.frame.get(), &p.info, p.parity);
   }
   *out = std::move(p.info);
   return true;

@@ -26,5 +26,48 @@
    "pps.num_ref_idx_l1_active_minus1": "num_ref_idx_l1_default_active_minus1"
   },
   "skip": {}
+ },
+ "av1": {
+  "by_unit_index": true,
+  "zero_padded_arrays": true,
+  "structs": {
+   "obu_header": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ],
+   "sequence_header": [
+    1
+   ],
+   "frame_header": [
+    3,
+    6,
+    7
+   ],
+   "tile_group": [
+    4,
+    6
+   ]
+  },
+  "qualified_parents": [],
+  "rename": {
+   "obu_header.obu_extention_flag": "obu_extension_flag",
+   "obu_header.obu_temporal_id": "temporal_id",
+   "obu_header.obu_spatial_id": "spatial_id"
+  },
+  "skip": {}
  }
 }

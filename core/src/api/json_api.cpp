@@ -3,8 +3,9 @@
 //
 // ovt/syntax.h JSON entry points (chapter 12 §12.3.8): ovt_fb_to_json and ovt_json_to_fb are thin wrappers of
 // ovt::model::to_json / from_json (chapter 06 §6.8.1, WI-0.088). No exception crosses the ABI (§12.3.1 rule 8):
-// std::invalid_argument (the two helpers' only exception) becomes OVT_E_CORRUPT, std::bad_alloc OVT_E_NOMEM,
-// anything else OVT_E_INTERNAL; the reason goes to the debug log. Caller-owned buffers come from
+// std::invalid_argument (the two helpers' only exception) becomes OVT_E_CORRUPT with the last error API-0003
+// (§12.3.3); everything else is classified by the shared boundary guard (api/last_error.hpp, WI-1.511); the
+// reason also goes to the debug log. Caller-owned buffers come from
 // ovt::api::make_buffer (rule 3a). SPEC-ASSUMPTION(#674): the root-type lookup and the status codes.
 
 #include <flatbuffers/reflection.h>
@@ -13,8 +14,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <exception>
-#include <new>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -24,6 +23,7 @@
 #include <vector>
 
 #include "api/buffer.hpp"
+#include "api/last_error.hpp"
 #include "ovt/cxx/log.hpp"
 #include "ovt/cxx/model/json.hpp"
 #include "ovt/cxx/model/schema_id.hpp"
@@ -78,8 +78,8 @@ std::optional<ResolvedRoot> resolve(std::string_view root_type) {
   return std::nullopt;
 }
 
-// The reason of a failed call goes to the debug log (ovt_last_error is still a stub, status.cpp); logging must not
-// change the status, so a throw from the logger is swallowed.
+// The reason of a failed call goes to the debug log as well as to the last error; logging must not change the
+// status, so a throw from the logger is swallowed.
 void log_failure(const char* what, const char* why) noexcept {
   try {
     OVT_LOG(ovt::log::Level::Debug, "api", "{}: {}", what, why);
@@ -87,21 +87,32 @@ void log_failure(const char* what, const char* why) noexcept {
   }
 }
 
-// Runs `fn` (which returns an ovt_status) and turns any exception into a status.
+// Records the rejection of the input as API-0003 (chapter 12 §12.3.3, message "corrupt input: {what}"); when even
+// the message cannot be built the bare reason is recorded.
+void record_corrupt_input(const char* why) noexcept {
+  constexpr std::string_view kRule8 = "chapter 12 §12.3.1 rule 8";
+  try {
+    const std::string message = std::string("corrupt input: ") + why;
+    ovt::api::set_last_error("API-0003", message, kRule8);
+  } catch (...) {
+    ovt::api::set_last_error("API-0003", why, kRule8);
+  }
+}
+
+// Runs `fn` (which returns an ovt_status) between clear_last_error() and the rule 8 classification. The helpers'
+// std::invalid_argument is the rejection of the input (OVT_E_CORRUPT, API-0003); everything else goes through
+// ovt::api::record_current_exception (bad_alloc = OVT_E_NOMEM, the rest OVT_E_INTERNAL).
 template <class Fn>
 ovt_status guarded(const char* what, Fn&& fn) noexcept {
+  ovt::api::clear_last_error();
   try {
     return std::forward<Fn>(fn)();
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
   } catch (const std::invalid_argument& e) {
     log_failure(what, e.what());
+    record_corrupt_input(e.what());
     return OVT_E_CORRUPT;
-  } catch (const std::exception& e) {
-    log_failure(what, e.what());
-    return OVT_E_INTERNAL;
   } catch (...) {
-    return OVT_E_INTERNAL;
+    return ovt::api::record_current_exception("api");
   }
 }
 
