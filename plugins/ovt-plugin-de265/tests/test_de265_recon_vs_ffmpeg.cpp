@@ -260,12 +260,14 @@ std::vector<Picture> plugin_pictures(const std::vector<uint8_t>& bytes, int thre
   };
   int pic = -1;
   for (const auto& [offset, length] : annexb_nals(bytes)) {
-    if (length < 3) {
+    // End of sequence and end of bitstream units are the two-byte header alone; they must reach the decoder, which
+    // sets NoRaslOutputFlag of the next CRA from them (H.265 8.1.3; NoOutPrior_A and RAP_B carry them).
+    if (length < 2) {
       continue;
     }
     const uint8_t* nal = bytes.data() + offset;  // NOLINT(*-pro-bounds-pointer-arithmetic)
     const int type = (nal[0] >> 1) & 0x3F;
-    if (type < 32 && (nal[2] & 0x80) != 0) {  // first_slice_segment_in_pic_flag opens the next picture
+    if (type < 32 && length > 2 && (nal[2] & 0x80) != 0) {  // first_slice_segment_in_pic_flag opens a picture
       ++pic;
     }
     // An error here (an unsupported or corrupt unit) would show as a missing or different picture below.

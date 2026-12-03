@@ -29,7 +29,11 @@ picture in output order, one MD5 per plane, plus 1 thread against 4 threads. Sam
 Every stream, NoOutPrior_A and RAP_B included, must give the same sequence (owner decision on #590, 2026-12-03:
 the checks stay strict). libde265 1.0.15 output 10 surplus pictures on NoOutPrior_A (#619) because it flushes, instead
 of discarding, the pictures waiting for output at an IRAP whose NoOutputOfPriorPicsFlag is 1 (H.265 C.5.2.2); patch
-0004 (`plugins/ovt-plugin-de265/patches/0004-de265-no-output-of-prior-pics.patch`) fixes that in the decoder. On a
+0004 (`plugins/ovt-plugin-de265/patches/0004-de265-no-output-of-prior-pics.patch`, compiled with DE265_INTERNALS only,
+so `ovt_plugin_de265_internals_abi` still finds the OFF library identical to upstream) fixes that in the decoder. CI's
+listing also showed the test driver skipped two-byte NAL units, so the end-of-sequence units of NoOutPrior_A and RAP_B
+never reached libde265 and their CRAs were decoded as mid-stream CRAs (RASL pictures output); the driver now pushes
+them. On a
 size mismatch the test prints both output orders (plugin POC and decode index, luma MD5 prefix).
 
 ```text
