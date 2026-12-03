@@ -76,7 +76,7 @@ std::vector<std::string> top_level_fourccs(const Bytes& tree) {
 
 }  // namespace
 
-TEST_CASE("parse_sidx reads version 0 and 1 boxes", "[container][virtual_file]") {
+TEST_CASE("parse_sidx reads version 0 and 1 boxes", "[container][virtual_file][fast]") {
   Bytes p0;
   put32(p0, 0);           // version 0 + flags
   put32(p0, 1);           // reference_ID
@@ -122,7 +122,7 @@ TEST_CASE("parse_sidx reads version 0 and 1 boxes", "[container][virtual_file]")
 }
 
 TEST_CASE("a DASH package opens as one virtual file whose tree equals the concatenated file's",
-          "[container][virtual_file]") {
+          "[container][virtual_file][fast]") {
   const TempDir t("dash");
   const Bytes all = write_dash_package(t.path);
   const TempDir cache_dir("dashcache");
@@ -167,7 +167,7 @@ TEST_CASE("a DASH package opens as one virtual file whose tree equals the concat
   ovt_container_close(c);
 }
 
-TEST_CASE("variant selection of a DASH manifest", "[container][virtual_file]") {
+TEST_CASE("variant selection of a DASH manifest", "[container][virtual_file][fast]") {
   const TempDir t("select");
   write_dash_package(t.path);
   const TempDir cache_dir("selectcache");
@@ -187,7 +187,7 @@ TEST_CASE("variant selection of a DASH manifest", "[container][virtual_file]") {
   CHECK(vf::open_manifest_with("", nullptr, opts, &c) == OVT_E_INVALID_ARG);
 }
 
-TEST_CASE("an HLS fMP4 variant opens through its master playlist", "[container][virtual_file]") {
+TEST_CASE("an HLS fMP4 variant opens through its master playlist", "[container][virtual_file][fast]") {
   const TempDir t("hls");
   Bytes all = init_segment();
   write_file(t.path / "v0" / "init.mp4", all);
@@ -243,7 +243,7 @@ TEST_CASE("an HLS fMP4 variant opens through its master playlist", "[container][
   CHECK(vf::open_manifest_with((t.path / "master.m3u8").string(), "3", opts, &c) == OVT_E_INVALID_ARG);
 }
 
-TEST_CASE("a DASH package served over HTTP opens like the local one", "[container][virtual_file][http]") {
+TEST_CASE("a DASH package served over HTTP opens like the local one", "[container][virtual_file][fast][http]") {
   unsetenv("OVT_OFFLINE");  // NOLINT(concurrency-mt-unsafe): single-threaded test
   const TempDir t("http");
   const Bytes all = write_dash_package(t.path);
@@ -280,7 +280,7 @@ TEST_CASE("a DASH package served over HTTP opens like the local one", "[containe
   ovt_container_close(c);
 }
 
-TEST_CASE("the C entry point opens a manifest and honours OVT_OFFLINE", "[container][virtual_file][http]") {
+TEST_CASE("the C entry point opens a manifest and honours OVT_OFFLINE", "[container][virtual_file][fast][http]") {
   const TempDir t("capi");
   const Bytes all = write_dash_package(t.path);
   const TempDir cache_dir("capicache");

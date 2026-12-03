@@ -3,7 +3,7 @@
 //
 // ovt_container_open_manifest (chapter 12 §12.3.7, chapter 08 §8.6.7, WI-4.210): fetch and parse a DASH MPD or HLS
 // playlist, select one Representation / variant, and open its segments as one VirtualFile behind an ovt_Container.
-// SPEC-ASSUMPTION(#629): `variant_selector` is NULL/empty (first video Representation; HLS: the highest-bandwidth
+// `variant_selector` is NULL/empty (first video Representation; HLS: the highest-bandwidth
 // non-I-frame variant), a Representation id (DASH), or a zero-based decimal index into the Representations
 // (DASH, across all periods in document order) or the non-I-frame variants (HLS master).
 
