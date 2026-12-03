@@ -156,7 +156,8 @@ TEST_CASE("a DASH package opens as one virtual file whose tree equals the concat
   ovt_Buffer json{nullptr, 0};
   REQUIRE(ovt_container_segment_for_offset(c, map[3].logical_offset + 9, &json) == OVT_OK);
   const auto j = nlohmann::json::parse(std::string(reinterpret_cast<const char*>(json.data), json.size));
-  ovt_buffer_free(&json);
+  delete[] json.data;  // NOLINT(cppcoreguidelines-owning-memory): ovt_buffer_free() is in the shared library; rule 3a
+                       // buffers are new[]
   CHECK(j["segment_index"] == 3);
   CHECK(j["offset_in_segment"] == 9);
   CHECK(j["url"].get<std::string>().ends_with("seg3.m4s"));
@@ -267,7 +268,8 @@ TEST_CASE("a DASH package served over HTTP opens like the local one", "[containe
   ovt_Buffer json{nullptr, 0};
   REQUIRE(ovt_container_segment_for_offset(c, vfile->segment_map()[3].logical_offset + 1, &json) == OVT_OK);
   const auto j = nlohmann::json::parse(std::string(reinterpret_cast<const char*>(json.data), json.size));
-  ovt_buffer_free(&json);
+  delete[] json.data;  // NOLINT(cppcoreguidelines-owning-memory): ovt_buffer_free() is in the shared library; rule 3a
+                       // buffers are new[]
   CHECK(j["segment_index"] == 3);
   CHECK(j["url"] == server.base() + "seg3.m4s");
 
