@@ -1,0 +1,105 @@
+{
+  "_comment": [
+    "WI-4.112 acceptance test 3: a hand-computed 5-access-unit CBR trace that pins the arithmetic of chapter 7 \u00a77.4.8 (H.264 \u00a7C.1.1 / \u00a7C.1.2).",
+    "Derivation (90 kHz ticks, tc = num_units_in_tick * 90000 / time_scale = 3000):",
+    "AU0: t_ai = 0; t_af = 300000 * 90000 / 2000000 = 13500; t_r,n = initial_cpb_removal_delay = 20000; fullness = 300000.",
+    "AU1: t_r,n = 20000 + 1 * 3000 = 23000; t_ai = t_af(0) = 13500 (cbr); t_af = 13500 + 150000 * 90000 / 2000000 = 20250; AU0 (t_r 20000 <= 20250) has left: fullness = 150000.",
+    "AU2: t_r,n = 26000; t_ai = 20250; t_af = 20250 + 4500 = 24750; AU1 (23000) has left: fullness = 100000.",
+    "AU3: t_r,n = 29000; t_ai = 24750; t_af = 24750 + 45000 = 69750 > t_r,n: underflow by 40750 ticks (low_delay_hrd_flag 0, so t_r = t_r,n); AU2 and AU3 have left by 69750: fullness = 0.",
+    "AU4: t_r,n = 32000; t_ai = 69750; t_af = 69750 + 1800 = 71550 > t_r,n: underflow by 39550 ticks; fullness = 0.",
+    "cpb_removal_delay of AU0 is unused (the access unit initialises the HRD). No access unit exceeds CpbSize: overflow_count = 0."
+  ],
+  "hrd_parameters": {
+    "bit_rate_bps": 2000000,
+    "cpb_size_bits": 2000000,
+    "cbr": true,
+    "low_delay_hrd": false,
+    "num_units_in_tick": 1,
+    "time_scale": 30,
+    "cpb_removal_delay_length_minus1": 23,
+    "initial_cpb_removal_delay_length_minus1": 23
+  },
+  "access_units": [
+    {
+      "decode_index": 0,
+      "bits": 300000,
+      "buffering_period": true,
+      "initial_cpb_removal_delay": 20000,
+      "initial_cpb_removal_delay_offset": 0,
+      "cpb_removal_delay": 0
+    },
+    {
+      "decode_index": 1,
+      "bits": 150000,
+      "buffering_period": false,
+      "cpb_removal_delay": 1
+    },
+    {
+      "decode_index": 2,
+      "bits": 100000,
+      "buffering_period": false,
+      "cpb_removal_delay": 2
+    },
+    {
+      "decode_index": 3,
+      "bits": 1000000,
+      "buffering_period": false,
+      "cpb_removal_delay": 3
+    },
+    {
+      "decode_index": 4,
+      "bits": 40000,
+      "buffering_period": false,
+      "cpb_removal_delay": 4
+    }
+  ],
+  "trace": [
+    {
+      "decode_index": 0,
+      "init_arrival_time_90k": 0,
+      "final_arrival_time_90k": 13500,
+      "removal_time_90k": 20000,
+      "cpb_fullness_bits": 300000,
+      "overflow": false,
+      "underflow": false
+    },
+    {
+      "decode_index": 1,
+      "init_arrival_time_90k": 13500,
+      "final_arrival_time_90k": 20250,
+      "removal_time_90k": 23000,
+      "cpb_fullness_bits": 150000,
+      "overflow": false,
+      "underflow": false
+    },
+    {
+      "decode_index": 2,
+      "init_arrival_time_90k": 20250,
+      "final_arrival_time_90k": 24750,
+      "removal_time_90k": 26000,
+      "cpb_fullness_bits": 100000,
+      "overflow": false,
+      "underflow": false
+    },
+    {
+      "decode_index": 3,
+      "init_arrival_time_90k": 24750,
+      "final_arrival_time_90k": 69750,
+      "removal_time_90k": 29000,
+      "cpb_fullness_bits": 0,
+      "overflow": false,
+      "underflow": true
+    },
+    {
+      "decode_index": 4,
+      "init_arrival_time_90k": 69750,
+      "final_arrival_time_90k": 71550,
+      "removal_time_90k": 32000,
+      "cpb_fullness_bits": 0,
+      "overflow": false,
+      "underflow": true
+    }
+  ],
+  "underflow_count": 2,
+  "overflow_count": 0
+}

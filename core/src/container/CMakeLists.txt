@@ -16,17 +16,24 @@ target_sources(
           isobmff/brands.cpp
           isobmff/brands_samples.cpp
           isobmff/decoders/fragment_boxes.cpp
+          isobmff/decoders/index_boxes.cpp
           isobmff/decoders/codec_config.cpp
           isobmff/decoders/colour_hdr.cpp
           isobmff/decoders/encryption.cpp
+          isobmff/decoders/meta_items.cpp
           isobmff/decoders/movie.cpp
+          isobmff/decoders/phase4_misc.cpp
           isobmff/decoders/pssh_systems.cpp
+          isobmff/decoders/quicktime.cpp
           isobmff/decoders/sample_entries.cpp
           isobmff/decoders/sample_tables.cpp
+          isobmff/decoders/udta.cpp
+          isobmff/decoders/uuid_boxes.cpp
           isobmff/edit_list.cpp
           isobmff/field_builder.cpp
           isobmff/fragments.cpp
           isobmff/hdr_summary.cpp
+          isobmff/heif_items.cpp
           isobmff/lazy.cpp
           isobmff/paged_span.cpp
           isobmff/sample_table.cpp
@@ -35,6 +42,7 @@ target_sources(
           diagnostics.cpp
           format_sniff.cpp
           hex_dump.cpp
+          hex_format.cpp
           ivf.cpp
           mpegts/descriptors.cpp
           mpegts/pes.cpp
@@ -47,6 +55,7 @@ target_sources(
           page_cache.cpp
           pix_fmt_grammar.cpp
           rawyuv.cpp
+          unit_source.cpp
           virtual_file/m3u8.cpp
           virtual_file/mpd.cpp
           y4m.cpp)

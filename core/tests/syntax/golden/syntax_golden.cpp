@@ -7,6 +7,7 @@
 
 #include "h264_derived.h"
 #include "h265_derived.h"
+#include "unit_tree.h"
 
 #include <fmt/format.h>
 
@@ -69,15 +70,19 @@ void collect_diagnostics(const SyntaxNodeData& node, std::vector<UnitDiagnostic>
   }
 }
 
-void finish_unit(SyntaxBuilder& b, ParsedUnit& unit) {
+}  // namespace
+
+void finish_unit(SyntaxBuilder& b, ParsedUnit& unit, std::string_view root_name) {
   SyntaxNodeBuffer tree = b.finish();
   if (tree.empty()) {
     return;
   }
-  tree.set_root_name("nal_unit");
+  tree.set_root_name(root_name);
   collect_diagnostics(*tree.root(), unit.diagnostics);
   unit.tree = tree.to_flatbuffer();
 }
+
+namespace {
 
 uint32_t h26x_type(std::span<const uint8_t> unit, Codec codec) {
   if (unit.empty()) {
@@ -150,6 +155,7 @@ struct Collect {
   const std::set<std::string>& ignored;
   const std::set<std::string>& byte_arrays;
   std::vector<Element>& out;
+  bool skip_valued_parents = false;
 };
 
 bool ignored_name(const Collect& c, const std::string& name) {
@@ -158,29 +164,41 @@ bool ignored_name(const Collect& c, const std::string& name) {
 
 // Parameter-set extensions OVT keeps opaque in phase 1 (chapter 7 §7.3.5 rows 2 and 4) that CBS reads as a run of
 // one-bit `extension_data` elements up to the rbsp_stop_one_bit (H.265 vps/sps/pps_extension_data_flag).
-// SPEC-ASSUMPTION(#603): compared bit by bit, so OVT's opaque span must cover exactly the bits CBS reads.
+// Chapter 14 §14.4.1 (#663): compared bit by bit, read from the RBSP up to the rbsp_stop_one_bit.
 const std::set<std::string, std::less<>> kOpaqueExtensions = {"vps_extension", "sps_extension_data_flag",
                                                               "pps_extension_data_flag"};
 
-void push_extension_bits(const Collect& c, uint64_t begin, uint64_t end) {
-  const auto& rbsp = c.unit.rbsp;
-  // The rbsp_stop_one_bit is the last 1 bit of the RBSP; the extension bits end before it.
-  uint64_t stop = 0;
-  for (size_t i = rbsp.size(); i-- > 0;) {
-    if (rbsp[i] != 0) {
-      stop = (i * 8U) + 7U - static_cast<uint64_t>(std::countr_zero(rbsp[i]));
-      break;
+// A tree bit offset relative to the unit's origin (the element offsets the goldens use; negative for AV1 OBU header
+// fields).
+int64_t relative(const Collect& c, uint64_t bit) {
+  return static_cast<int64_t>(bit) - static_cast<int64_t>(c.unit.origin_bits);
+}
+
+// Bit position of the rbsp_stop_one_bit: the last 1 bit of the RBSP.
+uint64_t stop_bit(const ParsedUnit& u) {
+  for (size_t i = u.rbsp.size(); i-- > 0;) {
+    if (u.rbsp[i] != 0) {
+      return (i * 8U) + 7U - static_cast<uint64_t>(std::countr_zero(u.rbsp[i]));
     }
   }
+  return 0;
+}
+
+void push_extension_bits(const Collect& c, uint64_t begin, uint64_t end) {
+  const auto& rbsp = c.unit.rbsp;
+  // The extension bits end before the rbsp_stop_one_bit.
+  const uint64_t stop = stop_bit(c.unit);
   for (uint64_t bit = begin; bit < std::min(end, stop); ++bit) {
     const unsigned v = (rbsp.at(bit / 8) >> (7U - (bit % 8))) & 1U;
-    c.out.push_back({c.unit.index, "extension_data", bit, 1, v});
+    c.out.push_back({c.unit.index, "extension_data", relative(c, bit), 1, v});
   }
 }
 
-// Extensions §7.3.5 keeps opaque in phase 1 that CBS parses element by element. SPEC-ASSUMPTION(#663): compared for
-// coverage only; OVT's opaque node must start at the first golden element of the extension and hold every golden
-// element that follows in the unit. The marker element carries kOpaquePrefix + the node name.
+// Extensions §7.3.5 keeps opaque in phase 1 that CBS parses element by element: compared for coverage only
+// (chapter 14 §14.4.1, #663). The marker element is named kOpaquePrefix + the node name (kNoDiagnostic appended
+// when the unit lacks SYN-H265-0004) and holds the unit-relative position of the rbsp_stop_one_bit as its value.
+constexpr std::string_view kOpaqueCode = "SYN-H265-0004";
+constexpr std::string_view kNoDiagnostic = " (no SYN-H265-0004)";
 const std::set<std::string, std::less<>> kCoverageOnly = {"pps_multilayer_extension", "pps_3d_extension",
                                                           "sps_3d_extension"};
 
@@ -207,7 +225,7 @@ void push_bytes(const Collect& c, const std::string& name, uint64_t offset, uint
     return;
   }
   for (uint64_t bit = offset; bit < offset + length; bit += 8) {
-    c.out.push_back({c.unit.index, name, bit, 8, c.unit.rbsp.at(bit / 8)});
+    c.out.push_back({c.unit.index, name, relative(c, bit), 8, c.unit.rbsp.at(bit / 8)});
   }
 }
 
@@ -224,14 +242,21 @@ void collect_elements(const fb::SyntaxNode& n, const Collect& c) {
     } else if (kOpaqueExtensions.contains(name)) {
       push_extension_bits(c, offset, offset + length);
     } else if (kCoverageOnly.contains(name)) {
-      c.out.push_back({c.unit.index, std::string(kOpaquePrefix) + name, offset, length, nullptr});
+      const bool reported = std::any_of(c.unit.diagnostics.begin(), c.unit.diagnostics.end(),
+                                        [](const UnitDiagnostic& d) { return d.code == kOpaqueCode; });
+      std::string marker = std::string(kOpaquePrefix) + name;
+      if (!reported) {
+        marker += kNoDiagnostic;
+      }
+      c.out.push_back({c.unit.index, std::move(marker), relative(c, offset), length, relative(c, stop_bit(c.unit))});
     } else if (sei_payload_names().contains(name)) {
       push_bytes(c, "payload_byte", offset, length);
     }
   } else if (kT35PayloadFields.contains(name)) {
     push_bytes(c, "itu_t_t35_payload_byte", offset, length);
-  } else if (kind != fb::SyntaxValueKind::None && !ignored_name(c, name)) {
-    c.out.push_back({c.unit.index, name, offset, length, node_value(n)});
+  } else if (kind != fb::SyntaxValueKind::None && !ignored_name(c, name) &&
+             (!c.skip_valued_parents || n.children() == nullptr || n.children()->empty())) {
+    c.out.push_back({c.unit.index, name, relative(c, offset), length, node_value(n)});
   }
   if (n.children() != nullptr) {
     for (const fb::SyntaxNode* child : *n.children()) {
@@ -246,7 +271,8 @@ void collect_elements(const fb::SyntaxNode& n, const Collect& c) {
 bool continues_split_read(const Element& head, const Element& next) {
   static const std::regex kWidth("_([0-9]+)bits$");
   std::smatch m;
-  if (head.unit != next.unit || head.name != next.name || head.bit_offset + head.bit_length != next.bit_offset ||
+  if (head.unit != next.unit || head.name != next.name ||
+      head.bit_offset + static_cast<int64_t>(head.bit_length) != next.bit_offset ||
       !std::regex_search(head.name, m, kWidth)) {
     return false;
   }
@@ -495,6 +521,13 @@ std::string golden_structure(const nlohmann::json& unit, const GstMap& map) {
   return {};
 }
 
+// True when `ovt` is a prefix of `golden` and the rest of `golden` is zeros.
+bool zero_padded(const std::vector<int64_t>& golden, const std::vector<int64_t>& ovt) {
+  return ovt.size() < golden.size() && std::equal(ovt.begin(), ovt.end(), golden.begin()) &&
+         std::all_of(
+             golden.begin() + static_cast<std::ptrdiff_t>(ovt.size()), golden.end(), [](int64_t v) { return v == 0; });
+}
+
 template <class Note>
 void compare_unit(const std::string& unit_key, const std::string& structure, const nlohmann::json& golden,
                   const ParsedUnit& u, const GstMap& map, const Note& note) {
@@ -525,7 +558,7 @@ void compare_unit(const std::string& unit_key, const std::string& structure, con
         note(
             fmt::format("golden unit {} {}: {} = {} | OVT has no {}", unit_key, structure, raw_key, join(values), key));
       }
-    } else if (it->second != values) {
+    } else if (it->second != values && !(map.zero_padded_arrays && zero_padded(values, it->second))) {
       note(fmt::format("golden unit {} {}: {} = {} | OVT {} = {}", unit_key, structure, raw_key, join(values), key,
                        join(it->second)));
     }
@@ -713,7 +746,7 @@ std::vector<ParsedUnit> parse_h264(std::span<const std::span<const uint8_t>> uni
       unit.parse_error = true;
       unit.diagnostics.push_back({e.code, "Error", e.bit_offset, 0});
     }
-    finish_unit(b, unit);
+    finish_unit(b, unit, "nal_unit");
     out.push_back(std::move(unit));
   }
   return out;
@@ -826,20 +859,21 @@ std::vector<ParsedUnit> parse_h265(std::span<const std::span<const uint8_t>> uni
       unit.parse_error = true;
       unit.diagnostics.push_back({e.code, "Error", e.bit_offset, 0});
     }
-    finish_unit(b, unit);
+    finish_unit(b, unit, "nal_unit");
     out.push_back(std::move(unit));
   }
   return out;
 }
 
 std::vector<Element> ovt_elements(std::span<const ParsedUnit> units, const std::set<std::string>& ignored,
-                                  const std::set<std::string>& byte_arrays) {
+                                  const std::set<std::string>& byte_arrays, bool skip_valued_parents) {
   std::vector<Element> out;
   for (const ParsedUnit& u : units) {
     if (u.tree.empty()) {
       continue;
     }
-    collect_elements(*flatbuffers::GetRoot<fb::SyntaxNode>(u.tree.data()), Collect{u, ignored, byte_arrays, out});
+    collect_elements(*flatbuffers::GetRoot<fb::SyntaxNode>(u.tree.data()),
+                     Collect{u, ignored, byte_arrays, out, skip_valued_parents});
   }
   sort_elements(out);
   return out;
@@ -855,7 +889,7 @@ std::vector<Element> golden_elements(const nlohmann::json& golden, const std::ma
     if (const auto it = rename.find(name); it != rename.end()) {
       name = it->second;
     }
-    Element el{e.at("unit").get<uint32_t>(), std::move(name), e.at("bit_offset").get<uint64_t>(),
+    Element el{e.at("unit").get<uint32_t>(), std::move(name), e.at("bit_offset").get<int64_t>(),
                e.at("bit_length").get<uint64_t>(), e.at("value")};
     if (!out.empty() && raw == prev_raw && continues_split_read(out.back(), el)) {
       Element& head = out.back();
@@ -870,19 +904,34 @@ std::vector<Element> golden_elements(const nlohmann::json& golden, const std::ma
   return out;
 }
 
-// SPEC-ASSUMPTION(#663): a coverage-only span must start at a golden element, and the golden elements from there to
-// the end of the unit must all lie inside it. Returns the index of the first golden element after the span.
+// A coverage-only span (chapter 14 §14.4.1, #663): OVT's opaque node, reported with SYN-H265-0004, must start at a
+// golden element and end at the next golden element after the ones it holds, or at the rbsp_stop_one_bit (with the
+// rbsp_trailing_bits() of the byte it ends in) when none follows in the unit. The golden elements inside it are not
+// compared. Returns the index of the first golden element after the span.
 template <typename Note>
 size_t skip_opaque_span(const std::vector<Element>& golden, size_t i, const Element& o, const Note& note) {
-  const uint64_t end = o.bit_offset + o.bit_length;
+  const int64_t end = o.bit_offset + static_cast<int64_t>(o.bit_length);
+  if (o.name.ends_with(kNoDiagnostic)) {
+    note(fmt::format("unit {}: ovt {} has no {} diagnostic", o.unit, o.name, kOpaqueCode));
+  }
   if (i >= golden.size() || golden[i].unit != o.unit || golden[i].bit_offset != o.bit_offset) {
     note(fmt::format("unit {}: ovt {} [{}+{}] does not start at a golden element", o.unit, o.name, o.bit_offset,
                      o.bit_length));
   }
-  for (; i < golden.size() && golden[i].unit == o.unit && golden[i].bit_offset >= o.bit_offset; ++i) {
-    if (golden[i].bit_offset + golden[i].bit_length > end) {
+  for (; i < golden.size() && golden[i].unit == o.unit && golden[i].bit_offset < end; ++i) {
+    if (golden[i].bit_offset + static_cast<int64_t>(golden[i].bit_length) > end) {
       note(fmt::format("unit {}: golden {} lies beyond ovt {}", o.unit, describe(golden[i]), o.name));
     }
+  }
+  if (i < golden.size() && golden[i].unit == o.unit) {
+    if (golden[i].bit_offset != end) {
+      note(fmt::format("unit {}: ovt {} ends at {}, the next golden element {} starts at {}", o.unit, o.name, end,
+                       golden[i].name, golden[i].bit_offset));
+    }
+  } else if (const auto stop = o.value.get<int64_t>(); end < stop || end > stop + 8) {
+    // OVT keeps the rest of the RBSP as whole bytes, so the node may also hold the rbsp_trailing_bits() after the
+    // stop bit (the stop bit and at most 7 alignment zeros), which trace_headers does not print.
+    note(fmt::format("unit {}: ovt {} ends at {}, not at the rbsp_stop_one_bit ({})", o.unit, o.name, end, stop));
   }
   return i;
 }
@@ -1003,12 +1052,38 @@ GstMap read_gst_map(const std::filesystem::path& path, Codec codec) {
   for (const auto& [k, v] : rename.items()) {
     map.rename.emplace(k, v.get<std::string>());
   }
+  map.by_unit_index = c.value("by_unit_index", false);
+  map.zero_padded_arrays = c.value("zero_padded_arrays", false);
   const auto skip = c.value("skip", nlohmann::json::object());
   for (const auto& [k, v] : skip.items()) {
     map.skip.emplace(k, v.get<std::string>());
   }
   return map;
 }
+
+namespace {
+
+// AV1 (GstMap::by_unit_index): the golden's unit keys are OVT's unit indices, and a unit may carry several
+// structures (an OBU header beside its payload structure).
+template <class Note>
+void compare_by_unit_index(const nlohmann::json& golden, std::span<const ParsedUnit> units, const GstMap& map,
+                           const Note& note) {
+  for (const auto& [unit_key, unit] : golden.items()) {
+    const auto index = static_cast<uint32_t>(std::stoull(unit_key));
+    const auto it = std::find_if(units.begin(), units.end(), [&](const ParsedUnit& u) { return u.index == index; });
+    if (it == units.end()) {
+      note(fmt::format("golden unit {}: OVT has no unit {}", unit_key, index));
+      continue;
+    }
+    for (const auto& [k, v] : unit.items()) {
+      if (map.structs.contains(k)) {
+        compare_unit(unit_key, k, v, *it, map, note);
+      }
+    }
+  }
+}
+
+}  // namespace
 
 std::vector<std::string> gst_compare(const nlohmann::json& golden, std::span<const ParsedUnit> units, const GstMap& map,
                                      size_t max_lines) {
@@ -1025,6 +1100,13 @@ std::vector<std::string> gst_compare(const nlohmann::json& golden, std::span<con
       return std::find(kv.second.begin(), kv.second.end(), u.type) != kv.second.end();
     });
   };
+  if (map.by_unit_index) {
+    compare_by_unit_index(golden, units, map, note);
+    if (differences > max_lines) {
+      lines.push_back(fmt::format("... and {} more differences", differences - max_lines));
+    }
+    return lines;
+  }
   size_t next = 0;  // next OVT unit to match
   for (const auto& [unit_key, unit] : golden.items()) {
     const auto structure = golden_structure(unit, map);

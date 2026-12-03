@@ -56,8 +56,8 @@ typedef struct ovt_PlaneView {
  */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */
 typedef struct ovt_FrameId {
-  int32_t decode_index;
-  int32_t display_index;
+  int32_t decode_index;  /**< 0-based position in decode order. */
+  int32_t display_index; /**< 0-based position in display order; -1 when never shown. */
 } ovt_FrameId;
 #endif /* OVT_FRAME_ID_DEFINED */
 

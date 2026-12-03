@@ -1,5 +1,5 @@
 {
- "_comment": "Test-side map between the gstparse goldens (GStreamer codecparsers struct members, chapter 14 §14.4.2) and OVT's syntax trees, used by ovt_syntax_golden_run --oracle gstparse (WI-1.572). structs: golden structure key -> unit types that carry it. qualified_parents: members whose leaves are keyed '<parent>.<leaf>' (the same leaf name occurs under several parents). rename: '<structure>.<key>' -> OVT key, for GStreamer names that tools/gen_gst_fields.py RENAMES does not map. skip: '<structure>.<key>' -> why the member is not compared.",
+ "_comment": "Test-side map between the gstparse goldens (GStreamer codecparsers struct members, chapter 14 \u00a714.4.2) and OVT's syntax trees, used by ovt_syntax_golden_run --oracle gstparse (WI-1.572). structs: golden structure key -> unit types that carry it. qualified_parents: members whose leaves are keyed '<parent>.<leaf>' (the same leaf name occurs under several parents). rename: '<structure>.<key>' -> OVT key, for GStreamer names that tools/gen_gst_fields.py RENAMES does not map. skip: '<structure>.<key>' -> why the member is not compared.",
  "h264": {
   "structs": {
    "sps": [
@@ -147,5 +147,48 @@
    "sps.par_d": "GStreamer derives the pixel aspect ratio from aspect_ratio_idc; not a syntax element",
    "sps.parsed": "GStreamer bookkeeping flag, not a syntax element"
   }
+ },
+ "av1": {
+  "by_unit_index": true,
+  "zero_padded_arrays": true,
+  "structs": {
+   "obu_header": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+   ],
+   "sequence_header": [
+    1
+   ],
+   "frame_header": [
+    3,
+    6,
+    7
+   ],
+   "tile_group": [
+    4,
+    6
+   ]
+  },
+  "qualified_parents": [],
+  "rename": {
+   "obu_header.obu_extention_flag": "obu_extension_flag",
+   "obu_header.obu_temporal_id": "temporal_id",
+   "obu_header.obu_spatial_id": "spatial_id"
+  },
+  "skip": {}
  }
 }

@@ -16738,10 +16738,10 @@
       "licence": "Nokia HEIF conformance files: free for testing, not redistributable",
       "licence_spdx": "LicenseRef-Nokia-HEIF-Conformance",
       "redistributable": false,
-      "url": "https://raw.githubusercontent.com/nokiatech/heif_conformance/6ff1e33481d325296d8a787432453ef3fa91f591/conformance_files/C001.heic",
-      "sha256": "b0ea1bcca6f4a1317b7a513bbf23f279e3b47dc6c6ba22031d8939cceb341456",
-      "size_bytes": 893729,
-      "upstream_path": "conformance_files/C001.heic",
+      "url": "https://raw.githubusercontent.com/nokiatech/heif_conformance/6ff1e33481d325296d8a787432453ef3fa91f591/conformance_files/C007.heic",
+      "sha256": "789ef64b3dfc7d39c38c407da8329642dcccb90473228c04ab6826c390ca4345",
+      "size_bytes": 535814,
+      "upstream_path": "conformance_files/C007.heic",
       "codecs": [
         "h265"
       ],
@@ -16750,8 +16750,7 @@
       ],
       "tags": [
         "fast"
-      ],
-      "note": "SPEC-ASSUMPTION: C001.heic is a grid image per the conformance listing; verify with ovt once WI-1.214 lands"
+      ]
     },
     {
       "id": "ts_h264_dvb",
@@ -20884,10 +20883,10 @@
       "aliases": [
         "itunes_tagged.m4a"
       ],
-      "sha256": "6d2969572447fface970681797301857abf9a6b7fe63d813d2fe6ebf2e048114",
-      "size_bytes": 45322,
+      "sha256": "b779db9e39ba48fa1a2dc5d31cd2846a6dd8aba133c0d74d4586344ec22ea052",
+      "size_bytes": 45354,
       "files": {
-        "syn_m4a_itunes.m4a": "6d2969572447fface970681797301857abf9a6b7fe63d813d2fe6ebf2e048114"
+        "syn_m4a_itunes.m4a": "b779db9e39ba48fa1a2dc5d31cd2846a6dd8aba133c0d74d4586344ec22ea052"
       }
     },
     {
@@ -20911,6 +20910,78 @@
       "size_bytes": 867750,
       "files": {
         "syn_mp4_nero_chapters.mp4": "5ab80ab883b7d9d4c697327cb263d2fdec9c353fdd2e2889ca2a22e9acf74a35"
+      }
+    },
+    {
+      "id": "syn_3gp_asset",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "80",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "3gp",
+        "udta"
+      ],
+      "tags": [
+        "fast"
+      ],
+      "aliases": [
+        "asset_3gpp.3gp"
+      ],
+      "sha256": "546ba01cdbab23b2ca61aebbb737da21df9b22303ff2191708095ef7af5ea46d",
+      "size_bytes": 18819,
+      "files": {
+        "syn_3gp_asset.3gp": "546ba01cdbab23b2ca61aebbb737da21df9b22303ff2191708095ef7af5ea46d"
+      }
+    },
+    {
+      "id": "syn_mov_text_chapters",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "80",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "mov",
+        "text"
+      ],
+      "tags": [
+        "fast"
+      ],
+      "aliases": [
+        "text_chapters.mov"
+      ],
+      "sha256": "8da7a0e78d7dc88b77f36c86435877c22cbebe3402ad8fab144d5f55638a3856",
+      "size_bytes": 868875,
+      "files": {
+        "syn_mov_text_chapters.mov": "8da7a0e78d7dc88b77f36c86435877c22cbebe3402ad8fab144d5f55638a3856"
+      }
+    },
+    {
+      "id": "syn_mp4_sv3d_equi",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "79",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "sv3d",
+        "spherical"
+      ],
+      "tags": [
+        "fast"
+      ],
+      "aliases": [
+        "spherical_equi.mp4"
+      ],
+      "sha256": "1edfc631c14d9eeee60fc7a32b3ead2b12440ea12bc6f63f2255bbbf356b820a",
+      "size_bytes": 868379,
+      "files": {
+        "syn_mp4_sv3d_equi.mp4": "1edfc631c14d9eeee60fc7a32b3ead2b12440ea12bc6f63f2255bbbf356b820a"
       }
     },
     {

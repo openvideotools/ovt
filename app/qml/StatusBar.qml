@@ -27,6 +27,13 @@ ToolBar {
             color: OvtStyle.textMuted
             objectName: "statusFile"
         }
+        // The open stream's track (WI-2.490): "Track 1 · H.264 (avc1) · 1280×720".
+        Label {
+            objectName: "statusTrack"
+            visible: text !== ""
+            text: StreamSessions.trackText
+            color: OvtStyle.textMuted
+        }
         Item { Layout.fillWidth: true }
         Label { text: "100 %"; color: OvtStyle.textMuted; objectName: "statusZoom" }
         // The display's HDR capability (FR-GUI-016): "SDR", "HDR headroom 4.0×" or "PQ pass-through".

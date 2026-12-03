@@ -246,8 +246,9 @@ Common rules for every panel: (a) title bar with name, context menu (Detach / Cl
 └───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Columns: Name (`SyntaxNode.name` + `[array_index]`), Value ⓗ (`uvalue/ivalue/bvalue/svalue`, bytes as `hex…` truncated, `enum_name` appended), Descriptor, Bits (`span.bit_offset:bit_length`), Derived (`derived` text), Spec (`spec_ref`, click opens the spec reference help). Diagnostics render as ⚠/✖ icons with tooltip and tint the row (§11.4.5).
-**Interactions.** Unit combo (synced with Unit list and Selection); filter box filters by name/value substring (background thread over the flattened tree, debounce 150 ms, results swapped in as a new proxy model; matches expanded automatically); Expand all / Collapse all / Expand to level N; click row → `Selection.field_path` + `Selection.bit_range` → Hex highlights the bits (EPB-aware mapping §11.3.5); double-click a VCL unit's row in the unit combo → seek to that frame; right-click → {Copy value, Copy row, Copy subtree JSON, Show in Hex, Go to spec ref, Add comment}; keyboard ←/→ collapse/expand, `*` expand subtree, `Ctrl+F` focus filter.
+Columns: Name (`SyntaxNode.name` + `[array_index]`), Value ⓗ (`uvalue/ivalue/bvalue/svalue`, bytes as `hex…` truncated, `enum_name` appended), Descriptor, Bits (`span.bit_offset:bit_length`), Derived (`derived` text), Spec (`spec_ref`, click opens the spec reference popup of WI-1.467; until it lands the cell shows the text only). Diagnostics render as ⚠/✖ icons with tooltip and tint the row (§11.4.5).
+**Interactions.** Unit combo (synced with Unit list and Selection); filter box filters the shown unit's flattened tree (background thread, debounce 150 ms, the keep flags are computed off the GUI thread and swapped in with one `invalidateFilter()` on the same proxy, so the view keeps its model (#867); matching rows and their ancestors kept, matches expanded automatically): plain text matches a case-insensitive substring of the name or of the shown value, and `name op literal` (`op` ∈ `== != < <= > >=`, literal as in chapter 12 §12.2.3.2) keeps the nodes of that name whose value satisfies it (#848); the cross-unit search of FR-SYN-015 is the Unit list's *Search all units* job (§11.3.6, WI-1.459), reached from the Syntax panel through the filter box's *Search all units* button, which WI-1.459 adds together with its job (#867); Expand all / Collapse all / Expand to level N; click row → `Selection.field_path` + `Selection.bit_range` → Hex highlights the bits (EPB-aware mapping §11.3.5); double-click a VCL unit's row in the unit combo → seek to that frame; right-click → {Copy value, Copy row, Copy subtree JSON, Show in Hex, Go to spec ref, Add comment}; keyboard ←/→ collapse/expand, `*` expand subtree, `Ctrl+F` focus filter.
+**Tooltip glossary lookup (FR-SYN-017, #848).** The app embeds `docs/spec/02-glossary.md` and indexes every `- **Term** (aliases) — definition` entry. A node `name` (array suffix ignored) gets an entry when (a) the term or one of its comma-separated aliases equals `name` exactly, or else (b) the term, lower-cased with spaces and `-` turned into `_`, is a prefix of `name` at a `_` boundary **and** the definition names `name` in backticks (so `chroma_format_idc` → *Chroma format*, `level_idc` → *Level*; *Syntax element* and *ChromaArrayType* do not match). The sentence is the definition's first sentence (up to the first `. ` or `; ` outside backticks, or the `[Spec:`/`[OVT:` bracket) with markdown markup removed. No match → no glossary line; the tooltip shows `spec_ref` and the descriptor only.
 **States.** Empty; loading (unit parse pending: skeleton rows); partial (parser stopped at an error → tree truncated with a red ✖ node "parse error SYN-… at bit N"); error.
 **Performance.** `QAbstractItemModel` over the FlatBuffer (no copying; nodes addressed by pointer + child index), `TreeView` virtualised; SPS trees are small (< 5 k nodes) but AV1 frame headers with large arrays (`loop_filter_ref_deltas`, CDF-free) stay < 50 k nodes; filtering off-thread.
 
@@ -278,7 +279,7 @@ Rows of 16 bytes: offset (8 hex digits, 16 for files > 4 GiB), 16 byte cells gro
 **Purpose.** Table of NAL units / OBUs / raw samples in decode order.
 **Data source.** `StreamIndex.units[]`, `frames[]`.
 **Layout.** Columns: # · Type (`type_name`, tinted by class: VCL grey, parameter set blue, SEI/metadata green, AUD/filler light) · L/T (`layer_id`/`temporal_id`) · Offset ⓗ · Size ⓗ · Frame (`decode#/display#`, blank for non-VCL) · Sample (`sample_index`) · Flags (RAP, ⚠ diagnostics count). Filter chips: VCL / non-VCL / SEI / errors only / type text.
-**Interactions.** Click → `Selection.unit_index` (+ frame if VCL); double-click a VCL unit → seek frame; right-click → {Show in Hex, Show syntax, Export unit bytes (raw / RBSP), Copy row}; `Ctrl+F` filter; sortable columns (stable sort in C++).
+**Interactions.** Click → `Selection.unit_index` (+ frame if VCL); double-click a VCL unit → seek frame; right-click → {Show in Hex, Show syntax, Export unit bytes (raw / RBSP), Copy row}; `Ctrl+F` filter; sortable columns (stable sort in C++); **Search all units** (FR-SYN-015, #848): a filter expression per chapter 12 §12.2.3.2 (`name op literal`, `&&`, `||`, `!`, parentheses), typed in the filter box with the `expr:` prefix or sent from the Syntax panel's *Search all units* button, runs as a job over every unit's header tree through the same engine as `ovt syntax --filter` (WI-1.504) and replaces the list with the units whose tree satisfies it, within 500 ms for 100 000 units on the M1 reference; `Esc` restores the full list.
 **States.** Loading (rows appear incrementally during indexing); error.
 **Performance.** `QAbstractTableModel` over the FlatBuffer vector; 10⁶ rows fine; sorting uses an index permutation.
 
@@ -339,7 +340,7 @@ Derived tabs: **Tracks** (id, handler, codec fourcc + profile string, dimensions
 ```
 
 **Cycle semantics per codec** (`Tab`, repeated click). The first click at a position selects the **coarsest** level (`level = 0`: MB/CTU/SB); each further click at the same position (± 2 device px) or `Tab` descends one level and wraps to the coarsest after the leaf; `Shift+Tab` ascends. H.264 `MB → SubMB` (partitions; MBs without sub-partitions have one level) `→ (transform 4×4/8×8 as TU level when `AvcMb.transform_size_8x8_flag` present)`; HEVC `CTU → CU → PU → TU`; AV1 `SB → Block → TXB` (no PU level; the "PU" step is skipped). The level persists across clicks on other blocks; the breadcrumb is clickable. The Picture outlines the block at the current level (`OverlayConfig.selected_block`).
-**Interactions.** Click MV row → `Selection.mv_index` (arrow highlighted) and "Follow" button seeks to the reference frame with the probe displaced by the MV; click a ref → selects that frame in the Ref graph; right-click field → {Copy value, Show in Syntax (for fields with a `BitSpan` in the ext table, e.g. CU-level syntax when the plugin records spans), Explain (opens spec ref)}.
+**Interactions.** Click MV row → `Selection.mv_index` (arrow highlighted) and "Follow" button seeks to the reference frame with the probe displaced by the MV; click a ref → selects that frame in the Ref graph; right-click field → {Copy value, Show in Syntax (for fields with a `BitSpan` in the ext table, e.g. CU-level syntax when the plugin records spans), Explain (opens the spec reference popup of WI-1.467 when the ext table row carries a `spec_ref`, otherwise disabled; wired by WI-2.482)}.
 **States.** "No selection" hint; "Analysis pending" with an Analyse button; partial (field vectors empty → rows "n/a (plugin ovt-plugin-ffmpeg does not export intra modes)").
 **Performance.** Reflection decoding of one block ≤ 1 ms; the panel re-renders only on selection change.
 
@@ -431,7 +432,7 @@ Row modes: temporal layers (default), decode-vs-display (two rows with crossing 
 **Purpose.** All `Diagnostic`s (families of D2: `CNT-*`, `SYN-*`, `DEC-*`, `ANA-*`, `VQ-*`, `RND-*`, `GUI-*`, …) and the log stream, with jump-to.
 **Data source.** `*.diagnostics[]` vectors from every FlatBuffer, `ovt_set_logger` callback (ring buffer 10 000 lines).
 **Layout.** Tabs **Errors** (table: severity icon, code, message, location (`unit #412 bit 102` / `box moov/trak[1]/stsz` / `frame #1203 block 37` / `file offset`), spec ref; filter by severity/module/text; count badge on the tab turns red when Errors > 0) and **Log** (level filter, module filter, text search, pause/follow, Save…).
-**Interactions.** Double-click an error → navigates: unit/bit → Syntax + Hex; box → Container + Hex; frame/block → Picture selection; `VQ-DIFF-0001` → seek + pinned probe at (x, y); click spec ref → help. Right-click → Copy, Copy all as text, Report bundle (zips log + diagnostics JSON + stream summary, never the media).
+**Interactions.** Double-click an error → navigates: unit/bit → Syntax + Hex; box → Container + Hex; frame/block → Picture selection; `VQ-DIFF-0001` → seek + pinned probe at (x, y); click spec ref → spec reference popup (WI-1.467; text only until it lands). Right-click → Copy, Copy all as text, Report bundle (zips log + diagnostics JSON + stream summary, never the media).
 **States.** Empty ("No diagnostics"); "N more…" when > 10 000 (oldest dropped).
 **Performance.** Diagnostics model merges vectors lazily; log appends in batches every 100 ms.
 
@@ -575,7 +576,7 @@ The map is user-editable (`keymap.json` in the settings directory of §11.2.5: `
 | Left click | Tap | Picture | Select block at cycle level; repeated → cycle |
 | Shift+drag | Long-press then drag | Picture | Selection rectangle |
 | Ctrl+click | Long-press (600 ms) | Picture | Pin/unpin pixel probe |
-| Right-click | Long-press (600 ms) on a block / two-finger tap | all | Context menu ("Details") |
+| Right-click | Long-press (600 ms) on a block / two-finger tap | all | Context menu ("Details"; until block hit-testing exists in the Picture panel, "Details" is disabled there, two-finger tap opens the menu and long-press pins the probe, #929) |
 | Double-click | Double-tap | Picture | Reset zoom to fit |
 | Double-click | Double-tap | Timeline / Ref graph / Units / Diagnostics | Navigate (seek / jump) |
 | Drag | Drag | Timeline | Range selection; dragging the divider in Split compare moves it |
@@ -632,7 +633,7 @@ Layout switches on `widthDp` change without losing state (§11.5.7). Dock drag-a
 - Resizable windows (ChromeOS, Android 15 QPR1+/16 desktop windowing): handled by the breakpoint table; `onConfigurationChanged` → QML re-layout ≤ 1 frame; no `Activity` recreation.
 - Keyboard: the full desktop map (§11.4.3) applies; `Ctrl` is used as on Linux. Hardware keyboard presence (`Configuration.keyboard == KEYBOARD_QWERTY`) hides on-screen helper buttons (zoom ±, Analyse) that exist for pure-touch devices.
 - Mouse: hover (`Platform.hasHover` from `InputDevice` sources containing `SOURCE_MOUSE`) enables tooltips and hover outlines; right-click = context menu; wheel = zoom/scroll as desktop; `Ctrl+wheel` zoom is the same.
-- Touch: table of §11.4.4; two-finger tap = right-click; long-press = right-click/pin.
+- Touch: table of §11.4.4; two-finger tap = right-click; long-press over a block = right-click ("Details"), long-press over empty area = pin/unpin the pixel probe; while the Picture panel has no block hit-testing, long-press always pins (#929).
 - Stylus: treated as mouse with hover (S Pen / USI).
 
 ### 11.5.4 Touch targets and density
@@ -641,9 +642,9 @@ All interactive controls ≥ 48×48 dp hit area (Material guideline); visual siz
 
 ### 11.5.5 HDR `SurfaceView` sibling positioning rules
 
-1. The QML `PicturePanel` emits `pictureRectChanged(x, y, w, h)` in window pixels (`mapToItem(null)` × `Screen.devicePixelRatio`) on every geometry/visibility change; the shell sets `hdrSurface.layoutParams` margins/size accordingly on the UI thread (`post`ed, coalesced per frame).
-2. `hdrSurface.setZOrderMediaOverlay(true)`: it composites above `QtQuickView`'s surface. Because QML items cannot draw above it, **overlays are drawn by `libovt-render`** (Chapter 10 R-ARCH-1) and the legend/probe read-outs live outside the picture rect.
-3. **Popup rule.** When any QML `Popup`/`Menu`/`Dialog` opens (tracked by a global `Overlay.overlay` child-count watcher) or the Picture panel is not fully visible (tab not current, drawer open, window not focused), the shell calls `nativeSetVisible(false)` → `hdrSurface.visibility = GONE` and the Picture shows the EMBEDDED SDR texture (Chapter 10 R-ARCH-3). On close, the sibling is shown again. The brightness change during a popup is accepted behaviour and documented in Help.
+1. The QML `PicturePanel` emits `pictureRectChanged(x, y, w, h)` in window pixels (`mapToItem(null)` × `Screen.devicePixelRatio`) on every geometry/visibility change; on Android the `AndroidShell.qml` root forwards it to Kotlin as one `pictureSurfaceChanged(string)` signal carrying `"x,y,w,h,visible"`, since a `QtQuickView` listener takes a single argument (chapter 10 WI-A.400, #849); the shell sets `hdrSurface.layoutParams` margins/size accordingly on the UI thread (`post`ed, coalesced per frame).
+2. The `SurfaceView` sits **below** `QtQuickView`'s surface at the default z-order (no `setZOrderMediaOverlay` call, which is deprecated in API 36; chapter 4 FR-AND-002, chapter 13 §13.4.4 item 1, #436, #849); the Qt picture area is a transparent hole, and Qt UI drawn over the picture rectangle (popups) covers the sibling. **Overlays are still drawn by `libovt-render`** (Chapter 10 R-ARCH-1) and the legend/probe read-outs live outside the picture rect.
+3. **Popup rule.** When any QML `Popup`/`Menu`/`Dialog` opens (tracked by a global `Overlay.overlay` child-count watcher) or the Picture panel is not fully visible (tab not current, drawer open, rectangle empty; window focus is ignored, #702, #849), the shell calls `nativeSetVisible(false)` → `hdrSurface.visibility = GONE` and the Picture shows the EMBEDDED SDR texture (Chapter 10 R-ARCH-3). On close, the sibling is shown again. The brightness change during a popup is accepted behaviour and documented in Help.
 4. Scroll/resize: during a `SplitView` drag the sibling follows per frame; the `SurfaceView` resize causes `surfaceChanged` → `VideoSurface::resize` (no re-init).
 5. Multi-window / picture-in-picture: PiP is not supported (`supportsPictureInPicture=false`); in split-screen the rules above apply unchanged.
 6. On `onPause` the sibling is hidden and `VideoSurface` keeps its state; on `surfaceDestroyed` → `retarget()` to offscreen; on `surfaceCreated` → `retarget()` back.
@@ -768,14 +769,14 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Steps:** 1. Job wrapper (name, progress, cancel) over the exported C `ovt_Job` API with the model's own `QThreadPool` (`ovt::jobs::Pool` is not reachable from the app). 2. Status bar + popover. 3. Diagnostics merge + jump-to via Selection. 4. Log ring buffer.
 **Acceptance tests:** 1. Given a running job, When it reports progress, Then the status bar shows `%` within 100 ms. 2. Given a `Diagnostic` with a `BitSpan`, When double-clicked, Then the `NavigationSink` receives `setUnit(unit_index, bit_range)` (asserted on a fake sink; on `Selection.unit_index`/`bit_range` once `SelectionModel` implements the sink). 3. Given a `VQ-DIFF-0001` diagnostic, When double-clicked, Then the sink receives `setFrameProbe` with its fields (then `Selection.frame` and `Selection.probe`).
 **Size:** M.
-**Notes / pitfalls:** `GUI-*` codes come from the registry in §11.7; core codes are shown verbatim and never re-numbered.
+**Notes / pitfalls:** `GUI-*` codes come from the registry in §11.7; core codes are shown verbatim and never re-numbered. The spec-reference click of §11.3.16 is WI-1.467's (#886); this WI shows `spec_ref` as text.
 
 ### WI-1.454 — File open flow, project model and `.ovtproj`
 **Goal:** Open/Recent/roles/second-file dialog, project save/load with schema validation and autosave.
 **Depends on:** WI-1.452, WI-1.217 (`ovt_container_open` / `TrackInfo`), WI-1.121 (`ovt_stream_build_index`).
 **Produces:** `app/src/project.{h,cpp}`, `docs/spec/schemas/ovtproj.schema.json`, `app/qml/dialogs/{OpenAsDialog,RawFormatDialog}.qml`, `app/tests/models/test_project.cpp`.
 **Interface:** §11.2.6, §11.8 second-file dialog.
-**Steps:** 1. Open → container → track choice (first video track default) → index job (`Project` records the file and emits `fileOpened(id)`; the container → track → index chain attaches to that signal once WI-1.217 and WI-1.121 land; `track_index` and `source_hash` are stored and validated). 2. Raw YUV dialog. 3. Roles (§11.8). 4. Project JSON + validation + relative paths; `recent_files.json` (§11.2.5). 5. Autosave/recovery. File chooser dialogs (`QtQuick.Dialogs`) are a follow-up after the CI image is checked; this WI covers the command line, drag-and-drop, Open-as and Raw format dialogs.
+**Steps:** 1. Open → container → track choice (first video track default) → index job (`Project` records the file and emits `fileOpened(id)`; the container → track → index chain attaches to that signal in WI-2.490 (#941); `track_index` and `source_hash` are stored and validated). 2. Raw YUV dialog. 3. Roles (§11.8). 4. Project JSON + validation + relative paths; `recent_files.json` (§11.2.5). 5. Autosave/recovery. File chooser dialogs (`QtQuick.Dialogs`) are a follow-up after the CI image is checked; this WI covers the command line, drag-and-drop, Open-as and Raw format dialogs.
 **Acceptance tests:** 1. Given a saved project with two files and bookmarks, When reopened, Then files, roles, layout, view and bookmarks are restored (test compares states). 2. Given a saved project whose file path no longer exists, When it is opened, Then the project opens with the file in error state (`GUI-PROJ-0003`). 3. Given a raw `.yuv` file, When the Raw format dialog changes width/height/bit depth, Then the preview frame updates within 200 ms and a size mismatch shows `GUI-RAW-0001`. 4. Given no running instance, When `ovt-studio clip.mp4` is run, Then the file opens; given that window, When a second file is dropped on it, Then the Open-as dialog of §11.8 appears.
 **Size:** M.
 **Notes / pitfalls:** store `content://` URIs verbatim on Android; relative paths only when the file is under the project directory.
@@ -806,9 +807,9 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Produces:** `app/src/models/syntax_tree_model.{h,cpp}`, `app/src/models/syntax_filter_proxy.{h,cpp}`, `app/qml/panels/SyntaxPanel.qml`, tests.
 **Interface:** `SyntaxNode` FlatBuffer; `Selection.setField`; the per-unit flattened `[{path, BitSpan}]` list (built once per unit for the filter) also feeds `HexModel::setFieldProvider` (#704).
 **Steps:** 1. Model over FlatBuffer. 2. Columns + hex/dec. 3. Filter off-thread. 4. Expand/collapse. 5. Diagnostics icons. 6. Context menu + JSON copy (via FlatBuffers reflection → JSON).
-**Acceptance tests:** 1. Given the SPS of `syn_h264_epb_dense`, When it is selected, Then row count equals the node count and `name` texts match. 2. Given that SPS shown, When the filter "log2" is typed, Then only matching rows (and ancestors) remain within 200 ms for a 50 k-node tree. 3. Given the same SPS, When the pointer hovers a `ue(v)` node, Then the tooltip shows its `spec_ref`, its descriptor `ue(v)` and the one-sentence glossary definition from `docs/spec/02-glossary.md` (FR-SYN-017), and no tooltip text is longer than that sentence plus the two fields.
+**Acceptance tests:** 1. Given the SPS of `syn_h264_epb_dense`, When it is selected, Then row count equals the node count and `name` texts match. 2. Given that SPS shown, When the filter "log2" is typed, Then only matching rows (and ancestors) remain within 200 ms for a 50 k-node tree. 3. Given a High-profile SPS, When the pointer hovers its `chroma_format_idc` (`ue(v)`) node, Then the tooltip shows its `spec_ref`, its descriptor `ue(v)` and the first sentence of the glossary entry *Chroma format* found by the §11.3.4 lookup rule (FR-SYN-017), no tooltip text is longer than that sentence plus the two fields, and a node without a glossary entry shows the two fields only (#848).
 **Size:** M.
-**Notes / pitfalls:** labels are `SyntaxNode.name` untranslated (FR-GUI-102); never materialise more than visible + 200 rows (FR-GUI-013).
+**Notes / pitfalls:** labels are `SyntaxNode.name` untranslated (FR-GUI-102); never materialise more than visible + 200 rows (FR-GUI-013). The Spec column click and *Go to spec ref* are WI-1.467's (#886); this WI shows `spec_ref` as text. The filter covers the shown unit only (§11.3.4, AT2); the cross-unit half of FR-SYN-015 (search across all units within 500 ms) is owned by WI-1.459 (*Search all units* job, §11.3.6), and the CLI half by WI-1.504 `--filter` (#848).
 
 ### WI-1.458 — Hex view panel
 **Goal:** §11.3.5 incl. bands, bit ribbon, goto, byte search, EPB mapping.
@@ -821,14 +822,14 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Notes / pitfalls:** EPB mapping is the normative algorithm of §11.3.5; search runs over the mmap in a job. Container fields (`BoxNode.file_span.offset + bit_offset/8`) have no reverse lookup yet and `Selection` does not yet tell a box field from a unit field; WI-1.460 settles that (#704).
 
 ### WI-1.459 — Unit list panel
-**Goal:** §11.3.6.
-**Depends on:** WI-1.455 (index model).
-**Produces:** `app/src/models/unit_list_model.{h,cpp}`, `app/qml/panels/UnitListPanel.qml`, `app/tests/models/test_unit_list_model.cpp`.
-**Interface:** §11.3.6 columns; `Selection.setUnit`.
-**Steps:** 1. Proxy model over the index model. 2. Type filter. 3. Double-click navigation.
-**Acceptance tests:** 1. Given `syn_sei_h264_ga94_cc` open, When the filter "SEI" is typed, Then only SEI units are listed. 2. Given the unit list, When a VCL unit is double-clicked, Then `Selection.frame` changes to its frame.
-**Size:** S.
-**Notes / pitfalls:** unit types are shown with their spec names (`nal_unit_type` names, OBU type names).
+**Goal:** §11.3.6, including the cross-unit *Search all units* job of FR-SYN-015 (#848).
+**Depends on:** WI-1.455 (index model), WI-1.504 (`--filter` expression engine, chapter 12 §12.2.3.2), WI-1.130 (`ovt_stream_unit_syntax`).
+**Produces:** `app/src/models/unit_list_model.{h,cpp}`, `app/src/models/unit_search_job.{h,cpp}`, `app/qml/panels/UnitListPanel.qml`, `app/tests/models/test_unit_list_model.cpp`.
+**Interface:** §11.3.6 columns; `Selection.setUnit`; the §12.2.3.2 filter engine shared with `ovt syntax --filter`; the Syntax panel's *Search all units* button, added by this WI together with the job (WI-1.457 part b ships without it, #867).
+**Steps:** 1. Proxy model over the index model. 2. Type filter. 3. Double-click navigation. 4. *Search all units* job: evaluate the expression over every unit's header tree off-thread, replace the list with the matching units, `Esc` restores it.
+**Acceptance tests:** 1. Given `syn_sei_h264_ga94_cc` open, When the filter "SEI" is typed, Then only SEI units are listed. 2. Given the unit list, When a VCL unit is double-clicked, Then `Selection.frame` changes to its frame. 3. Given `corpus/syn_h264_1h_1080p` open, When `slice_qp_delta > 10` is searched across all units, Then the result list appears within 500 ms on the M1 reference and lists exactly the units of `ovt syntax --filter "slice_qp_delta > 10" --json` (FR-SYN-015).
+**Size:** M (was S; step 4 and AT3 added by #848).
+**Notes / pitfalls:** unit types are shown with their spec names (`nal_unit_type` names, OBU type names). The search job reuses the WI-1.504 engine; do not write a second expression parser: move `cli/src/syntax_filter.{h,cpp}` (`SyntaxFilter`, §12.2.3.2) to a place `app/` can link (for example `core/src/syntax/filter/` behind the C++ API, or a small shared library under `cli/`) and switch the Syntax panel's own `name op literal` comparison parser (WI-1.457 part b, #867) to it in the same PR.
 
 ### WI-1.460 — Container tree panel with derived tabs
 **Goal:** §11.3.7.
@@ -912,6 +913,15 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Acceptance tests:** 1. Given `keymap.json` rebinding `action.navigate.next` to `J`, When `J` is pressed, Then a frame advances and the Keyboard map dialog shows it; given a binding already used in the same scope (`L` while the legend toggle keeps it), When the file loads, Then `GUI-KEY-0001` and the conflicting entry is rejected. 2. Given a file open, When `Ctrl+G` "@0x1A3F40" is entered, Then Hex scrolls there and the containing unit is selected; given no frame with POC 9999, When `poc9999` is entered, Then "no frame" and the current frame is unchanged. 3. Given `tst_Shortcuts.qml`, When it sends each key of the §11.4.3 table, Then every row triggers its action exactly once.
 **Size:** S.
 **Notes / pitfalls:** the §11.4.3 table is the only source of defaults; chapter 3/4 bindings are not consulted.
+### WI-1.467 — Spec reference popup (Syntax + Diagnostics)
+**Goal:** Give the Syntax panel's Spec column click, its *Go to spec ref* context action, the Diagnostics panel's spec-reference click (§11.3.4, §11.3.16) one small, reusable popup that the Selection Info *Explain* entry (§11.3.9, WI-2.482) calls later, since no earlier WI builds the "spec reference help" those sections name (#886). The ITU-T and AOM texts cannot be bundled, so the popup shows the reference, a Copy button and, where a public landing page is known, an Open link.
+**Depends on:** WI-1.457, WI-1.453, WI-1.466.
+**Produces:** `app/src/spec_ref.{h,cpp}` (`SpecRef::parse(QString) → {standard, clause}`; `SpecRef::url()` from a static standard → landing-page table that lives in `spec_ref.cpp` as code data, not in this spec; landing pages only, no clause-level URLs), `app/qml/dialogs/SpecRefPopup.qml`, `app/tests/models/test_spec_ref.cpp`, `app/tests/qml/tst_SpecRefPopup.qml`, the `action.help.spec_ref` action id (§11.4.3 pattern, no default key; context-menu only).
+**Interface:** `spec_ref` strings of chapter 06 (`"H.265 7.3.2.2.1"`, `"AV1 5.9.2"`, `"ISO/IEC 14496-12 8.6.1.2"`), §11.3.4 Spec column and context menu, §11.3.16 Interactions, §11.4.3 action registry (WI-1.466).
+**Steps:** 1. `SpecRef::parse` (standard token up to the first clause digit; the rest is the clause; unknown standards keep `url()` empty). 2. `SpecRefPopup.qml` anchored at the clicked cell: reference text, Copy (clipboard), Open (`Qt.openUrlExternally`, hidden when `url()` is empty). 3. Wire the Syntax Spec column click, *Go to spec ref*, the Diagnostics spec-reference click to it; expose `SpecRefPopup.open(spec_ref, anchorItem)` so WI-2.482 can call it from the Selection Info *Explain* entry. 4. Tests.
+**Acceptance tests:** 1. Given `spec_ref` strings `H.264 7.4.2.1.1`, `AV1 5.9.2`, `ISO/IEC 14496-12 8.6.1.2` and `Foo 1.2`, When parsed, Then standard/clause split as stated and the last yields an unknown standard with empty `url()` (`test_spec_ref.cpp`; the landing-page values themselves are not asserted). 2. Given the SPS of `syn_h264_epb_dense` in the Syntax panel, When the Spec cell of `log2_max_frame_num_minus4` is clicked, Then the popup shows `H.264 7.3.2.1.1` (the SPS syntax clause the parser sets as scope `spec_ref` and every leaf inherits, FR-SYN-007; #916) with Copy and Open, and Copy puts exactly that text on the clipboard (`tst_SpecRefPopup.qml`). 3. Given a Diagnostics row with a `spec_ref`, When its spec reference is clicked, Then the same popup opens; given a row without one, Then nothing opens.
+**Size:** S.
+**Notes / pitfalls:** no network access from the app beyond `Qt.openUrlExternally`; never embed or fetch the standards' text (licensing); `url()` returns landing pages only, so a wrong clause URL cannot be shown. The Selection Info *Explain* caller (§11.3.9) is WI-2.482's: it opens this popup only when the ext-table row carries a `spec_ref` (#886).
 
 ### Phase 2 — selection info, overlay modes, block samples, ref graph, statistics
 
@@ -919,11 +929,11 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Goal:** GUI-side LRU of `FrameAnalysis` per frame with GOP-local analysis jobs and the "analysis pending" affordance.
 **Depends on:** WI-2.150, WI-2.151, WI-2.152 (plugin host and analysis session), WI-1.453.
 **Produces:** `app/src/models/frame_analysis_store.{h,cpp}`, `app/qml/controls/AnalysisPendingBand.qml`, `app/tests/models/test_frame_analysis_store.cpp`.
-**Interface:** `FrameAnalysisStore { request(FrameId, stream), get(FrameId) -> const FrameAnalysis*, cancelAll() }`; signal `arrived(FrameId)`.
+**Interface:** `FrameAnalysisStore { request(FrameId), get(FrameId) -> const FrameAnalysis*, cancelAll() }`; signal `arrived(FrameId)`. The store is bound to its stream through its `FrameAnalyzer` (the `ovt_Analysis` session) at construction, so `request` takes the frame only; WI-2.489 constructs one store per stream (#932).
 **Steps:** 1. Request/cancel per frame; coalesce scrub requests (200 ms). 2. LRU 64 grids (§0.7.3). 3. Pending band + ETA. 4. Auto-analyse preference.
 **Acceptance tests:** 1. Given a file open, When 30 frames are sought in rapid succession, Then at most 2 analysis jobs are started (last two). 2. Given an unanalysed frame, When `A` is pressed, Then the band shows progress and disappears when the FlatBuffer arrives.
 **Size:** M.
-**Notes / pitfalls:** the store is per stream (A and B have separate stores in Dual view, WI-2.489); the LRU cap counts grids, not frames.
+**Notes / pitfalls:** the store is per stream (A and B have separate stores in Dual view, WI-2.489); the LRU cap counts grids, not frames. `AnalysisHost::attach()` is called by the file-open chain of WI-2.490 (#941); until then the band is hidden and `A` is disabled.
 
 ### WI-2.481 — Overlay modes F1–F12, toggles, Legend panel
 **Goal:** §11.4.2 presets → `OverlayConfig`; §11.3.3 Legend.
@@ -943,7 +953,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Steps:** 1. Cycle chains per codec. 2. Cell/Block/ext/MV sections. 3. Reflection decode of `ext` by `ext_type`. 4. Probe section. 5. Follow-MV action.
 **Acceptance tests:** 1. Given an analysed frame of `syn_h265_gop60_1080p`, When a CU is selected, Then every `HevcCu` schema field appears with its name and value. 2. Given no selection, When the same point is clicked three times, Then `level` reads 0, 1, 2 and the breadcrumb header reads CTU, CU, PU in turn; a fourth click reads TU and a fifth wraps to CTU.
 **Size:** M.
-**Notes / pitfalls:** reflection uses the `ovt_model.bfbs` resource of WI-0.083, so new `ext` tables appear without GUI changes.
+**Notes / pitfalls:** reflection uses the `ovt_model.bfbs` resource of WI-0.083, so new `ext` tables appear without GUI changes. The *Explain* context entry (§11.3.9) opens WI-1.467's `SpecRefPopup` and is enabled only when the ext-table row carries a `spec_ref` (#886).
 
 ### WI-2.483 — Block Samples panel
 **Goal:** §11.3.10.
@@ -967,13 +977,24 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 
 ### WI-2.485 — Statistics panel (Qt Graphs 2D)
 **Goal:** §11.3.12.
+**Split (§16.2.6, PR #948):** part a (this block) delivers the aggregator, the Frame/Selection/Range scopes with incremental analysis, the table panel and the CSV export; part b (WI-2.485b, below) delivers the Qt Graphs 2D charts (`StatisticsCharts.qml`, the `OVT_STUDIO_GRAPHS` CMake switch for Qt ≥ 6.8, the chart loader and the Bar/Pie combo). Both parts test AT1 and AT2 on in-memory `FrameAnalysis` buffers of the `syn_h265_gop60_1080p` shape (480 × 270 cells) with a fake analyzer until the file-open chain of WI-2.490 (#941) exists; AT2's chart half is part b's.
 **Depends on:** WI-2.480.
 **Produces:** `app/src/models/stats_aggregator.{h,cpp}`, `app/qml/panels/StatisticsPanel.qml`, `app/tests/models/test_stats_aggregator.cpp`.
 **Interface:** §11.3.12; scope {Frame, Range, Selection}; CSV via the core exporter of WI-0.089.
 **Steps:** 1. Aggregator over `FrameAnalysis` grids. 2. Charts (Qt Graphs 2D). 3. Scope handling and incremental analysis. 4. Export.
-**Acceptance tests:** 1. Given an analysed frame of `syn_h265_gop60_1080p`, When the Statistics panel shows it, Then "Pred kind by area" percentages equal the per-cell counts/total (unit test). 2. Given 10 frames of which 4 are unanalysed, When the scope is set to Range over them, Then analysis jobs run and the chart updates incrementally.
+**Acceptance tests:** 1. Given an analysed frame of `syn_h265_gop60_1080p`, When the Statistics panel shows it, Then "Pred kind by area" percentages equal the per-cell counts/total (unit test). 2. Given 10 frames of which 4 are unanalysed, When the scope is set to Range over them, Then analysis jobs run and the table (part a) and the chart (part b) update incrementally.
 **Size:** M.
-**Notes / pitfalls:** percentages are by area (cells), not by block count, unless the chart says so.
+**Notes / pitfalls:** percentages are by area (cells), not by block count, unless the chart says so. "Count" is the number of leaf blocks, each counted once at its first cell in raster order with that cell's class.
+
+### WI-2.485b — Statistics panel charts (Qt Graphs 2D) (follow-up to WI-2.485, §16.2.6)
+**Goal:** The Qt Graphs 2D charts of §11.3.12 over the aggregator of part a: `StatisticsCharts.qml`, the `OVT_STUDIO_GRAPHS` CMake switch (Qt ≥ 6.8; the table stays the fallback below it), the chart loader and the Bar/Pie combo.
+**Depends on:** WI-2.485 (part a).
+**Produces:** `app/qml/panels/StatisticsCharts.qml`, the `OVT_STUDIO_GRAPHS` option in `app/CMakeLists.txt`, the chart loader in `app/qml/panels/StatisticsPanel.qml`, `app/tests/qml/tst_statistics_charts.qml`.
+**Interface:** §11.3.12 charts; `StatsAggregator` series of part a.
+**Steps:** 1. Chart loader behind `OVT_STUDIO_GRAPHS`. 2. Bar and Pie series bound to the aggregator. 3. Incremental refresh on `framesAnalysed`. 4. QML tests and the §11.6 screenshot scene.
+**Acceptance tests:** 1. Given an analysed frame, When the Statistics panel shows the "Pred kind by area" chart, Then the bar values equal the aggregator's percentages (QML test over the in-memory buffers until WI-2.490). 2. The chart half of WI-2.485 AT2: given 10 frames of which 4 are unanalysed, When the scope is Range, Then the chart updates after each arrival.
+**Size:** S.
+**Notes / pitfalls:** part b of a split, not a narrowing: WI-2.485 is Done only when both parts are (#948, coordinator ruling 2026-12-01).
 
 ### WI-2.486 — Compare modes UI and B-side selection
 **Goal:** Compare combo, divider drag, gain, A/B swap, `SelectionB`, memory snapshot ("Set as B").
@@ -1014,6 +1035,16 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Acceptance tests:** 1. Given `syn_metrics_1080p_pair` (chapter 14 §14.3.3) open in Dual view, When the left surface is panned by (100, 50) device px, Then the right surface's `ViewState.pan` changes identically; When "unlock pan" is enabled and the left surface is panned again, Then the right `pan` is unchanged (FR-GUI-021 acceptance). 2. Given Dual view with overlay unlocked, When `F3` is set on A and `F5` on B, Then the two surfaces show different overlays from their own `FrameAnalysis`. 3. Given Split compare active, When Dual view is enabled, Then `CompareMode == Single` and the Compare combo is disabled.
 **Size:** M.
 **Notes / pitfalls:** two surfaces double GPU memory — B uses the same decoder cache limits (§0.7.3); NATIVE HDR applies to A only; keep one `render()` per vsync for both surfaces.
+
+### WI-2.490 — App file-open chain: container → track → index → analysis session
+**Goal:** Own the chain that WI-1.454 step 1 left to a later WI: after `Project` emits `fileOpened(id)`, open the container, choose the track, build the `StreamIndex` as a job, hand it to the models, create the `ovt_Analysis` session and call `AnalysisHost::attach()` (WI-2.480); tear everything down in reverse on close (#941).
+**Depends on:** WI-1.454, WI-1.217 (`ovt_container_open`/`TrackInfo`), WI-1.121 (`ovt_stream_build_index`), WI-1.131 (container-backed `ovt_Stream`), WI-1.453 (`JobsModel`), WI-2.151 (`ovt_Analysis`), WI-2.480 (`AnalysisHost`).
+**Produces:** `app/src/stream_session.{h,cpp}` (one `StreamSession` per open file id: `ovt_Container`, chosen `track_index`, `ovt_Stream`, `StreamIndex` buffer, `ovt_Analysis`; `tracks()` — every track of the file as index, label, `video`, `eligible` (H.264/H.265/AV1 video) and `chosen`, for the Tracks tab of §11.3.7 (#955); signals `indexReady(id)`, `failed(id, code)`), the `fileOpened(id)` slot in `Project`, the track-choice step, the index job through `JobsModel`, the `AnalysisHost::attach()` call with `JobsModel::cancelOwner` before close, `app/tests/models/test_stream_session.cpp`; drops `SPEC-ASSUMPTION(#243)` from `app/src/project.h`.
+**Interface:** §11.2.6; chapter 12 §12.3.7 `ovt_container_open`, §12.3.8 `ovt_stream_open`/`ovt_stream_build_index`, §12.3.9 `ovt_analysis_*`; WI-2.480 `AnalysisHost::attach()`; §11.7 jobs.
+**Steps:** 1. `fileOpened(id)` → `ovt_container_open` → `TrackInfo` → the stored `track_index` when valid, else the first H264/H265/AV1 video track (FR-GEN-005). 2. `ovt_stream_open` + `ovt_stream_build_index` as a cancellable `JobsModel` job with status-bar progress; a failure puts the file in the `GUI-PROJ-0003` error state with the core `Diagnostic`. 3. `indexReady(id)` → `SelectionModel` and the panels take the `StreamIndex` (Timeline, Units, Syntax). 4. Create the `ovt_Analysis` session over the stream and `AnalysisHost::attach()`; on close `JobsModel::cancelOwner` and wait until every job of this session has finished (no `ovt_*` call may be in flight), then detach `AnalysisHost` → `ovt_analysis_close` → `ovt_stream_close` → `ovt_container_close`.
+**Acceptance tests:** 1. Given `ovt-studio clip.mp4`, When the window opens, Then within 2 s the Timeline shows `frames.size()` frames of the index and the status bar names the track (`app/tests/models/test_stream_session.cpp` with the fast corpus; `[gui][open]`). 2. Given a two-video-track file, When opened, Then the first H264/H265/AV1 video track is chosen (FR-GEN-005) and the track list the session exposes for the GUI (`StreamSession::tracks()`) holds both; the Tracks tab's "Open as stream" button (§11.3.7) reads that list when it lands, and WI-2.490 adds no dialog (#955). 3. Given an open file, When it is closed while the index job runs, Then `cancelOwner` is called and waited for before any handle is closed (the job stub records the order: cancel, finished, detach, close), no `ovt_*` handle leaks and `AnalysisHost` is detached before the session closes.
+**Size:** M.
+**Notes / pitfalls:** phase-1 panels get a real index only when this WI lands; WI-1.454 stays Done as written (it never promised the chain). App-side C++ only, no public interface change.
 
 ### Phase 3 — metrics panel
 
@@ -1095,13 +1126,24 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 
 ### WI-A.453 — Touch, hover, right-click and keyboard parity
 **Goal:** §11.4.4 touch column and §11.5.3/11.5.4.
+**Split (§16.2.6, PR #931):** part a (this block) delivers `TouchHandlers.qml`, the Picture panel gestures and context menu, the parity script and the Picture-panel half of AT3; part b (WI-A.453b, below) delivers the `test_a11y` 48 dp scan over every other panel and the other panels' touch gestures once they have wheel zoom to mirror. AT3 is owned by both parts and the WI is Done only when every panel passes.
 **Depends on:** WI-A.451, WI-1.456.
 **Produces:** `app/qml/controls/TouchHandlers.qml` (pinch/long-press/two-finger tap), hit-area adjustments, `app/tests/scripts/test_desktop_idioms.py` run on Android/ChromeOS.
 **Interface:** §11.4.4 gesture table; §11.5.3–11.5.4 rules.
 **Steps:** 1. `PinchHandler`/`TapHandler` set. 2. Hover detection. 3. Hit-area expansion. 4. Parity script.
-**Acceptance tests:** 1. Given a frame on the emulator, When a pinch is performed, Then zoom changes about the centroid. 2. Given a ChromeOS device with a mouse, When a block is right-clicked, Then the context menu opens. 3. Given every panel open at 900 dp width, When the automated `test_a11y` check runs, Then all touch targets are ≥ 48 dp.
+**Acceptance tests:** 1. Given a frame on the emulator, When a pinch is performed, Then zoom changes about the centroid. 2. Given a ChromeOS device with a mouse, When a block is right-clicked, Then the context menu opens. 3. Given every panel open at 900 dp width, When the automated `test_a11y` check runs, Then all touch targets are ≥ 48 dp (part a: the Picture panel in `tst_touch.qml` with `OvtStyle.touch = true`; part b: every other panel in `test_a11y.cpp`).
 **Size:** M.
-**Notes / pitfalls:** stylus hover arrives as `SOURCE_STYLUS`, treat like mouse hover.
+**Notes / pitfalls:** stylus hover arrives as `SOURCE_STYLUS`, treat like mouse hover. Until block hit-testing exists (WI-2.436 overlays), right-click and two-finger tap open the Picture context menu (Pin probe, Fit, Actual size, a disabled "Details") and long-press (600 ms) pins/unpins the pixel probe; when hit-testing lands, long-press over a block opens the menu with "Details" enabled and long-press over empty area keeps pinning the probe (#929).
+
+### WI-A.453b — Touch targets and gestures on the remaining panels (follow-up to WI-A.453, §16.2.6)
+**Goal:** The `test_a11y` 48 dp scan of §11.5.4 over every panel the shell can open, and the §11.4.4 touch gestures of the Timeline, Ref graph and scope panels once they have a wheel zoom to mirror.
+**Depends on:** WI-A.453 (part a).
+**Produces:** `app/tests/a11y/test_a11y.cpp` (the accessibility test file §11.6 names; no earlier WI produces it) with the every-panel case (900 dp, `OvtStyle.touch = true`, every visible control ≥ 48 × 48 dp), hit-area fixes in the panels that fail, pinch/two-finger pan on the panels that have wheel zoom.
+**Interface:** §11.4.4 gesture table; §11.5.4 rules.
+**Steps:** 1. Loop over the dock registry at 900 dp with `OvtStyle.touch = true` and assert every visible control is ≥ 48 × 48 dp. 2. Fix the hit areas that fail. 3. Mirror wheel zoom with pinch and Shift+wheel with two-finger pan on the panels that have them.
+**Acceptance tests:** 1. Given every panel open at 900 dp width, When the automated `test_a11y` check runs, Then all touch targets are ≥ 48 dp (the WI-A.453 AT3 rule over every panel). 2. Given a Timeline with wheel zoom, When a pinch is performed on a touch device, Then zoom changes about the centroid.
+**Size:** S.
+**Notes / pitfalls:** every test that sets `OvtStyle.touch` resets it in `cleanup()`. Part b, not a narrowing: WI-A.453 is Done only when both parts are (#931 review, coordinator ruling 2026-12-01).
 
 ### WI-A.454 — HDR `SurfaceView` sibling integration in the Picture panel
 **Goal:** §11.5.5 rules incl. the popup rule.

@@ -68,7 +68,7 @@ endfunction()
 # files sit in app/qml/ (chapter 0 §0.4), but the aliases put them at the module root, so Main.qml is
 # qrc:/qt/qml/OvtStudio/Main.qml on every Qt version (RESOURCE_PREFIX is explicit because the /qt/qml default is
 # policy QTP0001 of Qt 6.5+, and the pinned Qt is 6.8 while distro builds may be older). OvtStyle.qml is a
-# singleton; the schema is the one spec file (docs/spec/schemas) that the program embeds.
+# singleton; the schemas (docs/spec/schemas) and the glossary chapter are the spec files the program embeds.
 function(ovt_studio_add_qml_module target)
   # Absolute paths: the function is also called from app/tests/qml.
   set(app_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
@@ -86,6 +86,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/ShortcutLayer.qml"
       "${app_dir}/qml/Dialogs.qml"
       "${app_dir}/qml/dialogs/GotoDialog.qml"
+      "${app_dir}/qml/dialogs/SpecRefPopup.qml"
       "${app_dir}/qml/dialogs/PreferencesDialog.qml"
       "${app_dir}/qml/dialogs/KeymapDialog.qml"
       "${app_dir}/qml/dialogs/OpenAsDialog.qml"
@@ -99,11 +100,14 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/TimelinePanel.qml"
       "${app_dir}/qml/panels/RefGraphPanel.qml"
       "${app_dir}/qml/panels/BookmarksPanel.qml"
+      "${app_dir}/qml/panels/StatisticsPanel.qml"
       "${app_dir}/qml/panels/PicturePanel.qml"
       "${app_dir}/qml/panels/HdrPanel.qml"
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
-      "${app_dir}/qml/controls/BitRibbon.qml")
+      "${app_dir}/qml/panels/SyntaxPanel.qml"
+      "${app_dir}/qml/controls/BitRibbon.qml"
+      "${app_dir}/qml/controls/AnalysisPendingBand.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
@@ -135,6 +139,9 @@ function(ovt_studio_add_qml_module target)
   set_source_files_properties("${schema}" PROPERTIES QT_RESOURCE_ALIAS settings.schema.json)
   set(project_schema "${PROJECT_SOURCE_DIR}/docs/spec/schemas/ovtproj.schema.json")
   set_source_files_properties("${project_schema}" PROPERTIES QT_RESOURCE_ALIAS ovtproj.schema.json)
+  # The glossary chapter gives the Syntax panel's tooltips their one-sentence definitions (FR-SYN-017, WI-1.457).
+  set(glossary "${PROJECT_SOURCE_DIR}/docs/spec/02-glossary.md")
+  set_source_files_properties("${glossary}" PROPERTIES QT_RESOURCE_ALIAS glossary.md)
   # qt_add_qml_module generates the QML type registration from moc's metatypes.
   set_target_properties(${target} PROPERTIES AUTOMOC ON)
   qt_add_qml_module(
@@ -161,6 +168,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/keymap.cpp"
     "${app_dir}/src/goto_parser.h"
     "${app_dir}/src/goto_parser.cpp"
+    "${app_dir}/src/spec_ref.h"
+    "${app_dir}/src/spec_ref.cpp"
     "${app_dir}/src/models/sample_streams.h"
     "${app_dir}/src/models/sample_streams.cpp"
     "${app_dir}/src/models/jobs_model.h"
@@ -191,6 +200,14 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/unit_list_model.cpp"
     "${app_dir}/src/models/bookmarks_model.h"
     "${app_dir}/src/models/bookmarks_model.cpp"
+    "${app_dir}/src/models/frame_analysis_store.h"
+    "${app_dir}/src/models/frame_analysis_store.cpp"
+    "${app_dir}/src/models/analysis_host.h"
+    "${app_dir}/src/models/analysis_host.cpp"
+    "${app_dir}/src/stream_session.h"
+    "${app_dir}/src/stream_session.cpp"
+    "${app_dir}/src/models/stats_aggregator.h"
+    "${app_dir}/src/models/stats_aggregator.cpp"
     "${app_dir}/src/dock/dock_model.h"
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"
@@ -207,13 +224,22 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/native_surface_host.cpp"
     "${app_dir}/src/models/hex_model.h"
     "${app_dir}/src/models/hex_model.cpp"
+    "${app_dir}/src/models/syntax_glossary.h"
+    "${app_dir}/src/models/syntax_glossary.cpp"
+    "${app_dir}/src/models/syntax_tree_model.h"
+    "${app_dir}/src/models/syntax_tree_model.cpp"
+    "${app_dir}/src/models/syntax_filter_proxy.h"
+    "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
     "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
+    # The YUView statistics exporter of the Statistics panel's CSV export (WI-0.089), likewise compiled in.
+    "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
     ${picture_sources}
     RESOURCES
     "${app_dir}/resources/icons/ovt-studio.svg"
     "${schema}"
-    "${project_schema}")
+    "${project_schema}"
+    "${glossary}")
   # src/platform too: the generated type registration includes the headers by file name.
   target_include_directories(${target} PRIVATE "${app_dir}/src" "${app_dir}/src/platform" "${app_dir}/src/models"
                                                "${app_dir}/src/dock" "${app_dir}/src/items")

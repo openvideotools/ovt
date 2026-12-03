@@ -108,6 +108,11 @@ X(CNT_1024, "CNT-1024", Info,
   "`tkhd.matrix` is neither identity nor a 90°/180°/270° rotation; `TrackInfo.rotation = 0`", "14496-12 §8.3.2")
 X(CNT_1032, "CNT-1032", Warning, "`mdhd.timescale == 0` or `mvhd.timescale == 0`", "14496-12 §8.4.2")
 
+// WI-4.214 (phase-4 hand decoders, §8.3): the legacy-box Info of the `stsh` decoder; the PIFF, `nclc`, `esds` and
+// `hint` conditions of the same code belong to the §8.5 validation driver.
+X(CNT_1030, "CNT-1030", Info, "deprecated / legacy box present: `stsh` (further cases: §8.5 validation driver)",
+  "14496-12 §8.6.3")
+
 // WI-1.203 (generated registry wired into the walk, §8.2.3 step 2.10).
 X(CNT_1001, "CNT-1001", Info, "unknown fourcc (not in MP4RA/conformance/extra registry)", "")
 
@@ -203,6 +208,9 @@ X(CNT_6004, "CNT-6004", Error, "`pssh.DataSize` inconsistent with box size", "23
 X(CNT_6009, "CNT-6009", Warning, "`pssh` with unknown SystemID", "")
 X(CNT_6014, "CNT-6014", Info, "`senc` IV size inferred from the box size (no `tenc` known)", "23001-7 §7.2")
 
+// WI-1.216 (group K: `uuid` boxes, §8.3.9).
+X(CNT_6010, "CNT-6010", Info, "PIFF (pre-CENC) encryption boxes", "PIFF 1.3 §5.3")
+
 // WI-4.208 (DASH MPD parser, §8.10). SPEC-ASSUMPTION(#349): §8.5 has no DASH family; CNT-DASH-0001..0009 are the
 // proposed rows.
 X(CNT_DASH_0001, "CNT-DASH-0001", Info,
@@ -245,6 +253,15 @@ X(CNT_HLS_0009, "CNT-HLS-0009", Warning, "playlist mixes master and media tags; 
 X(CNT_HLS_0010, "CNT-HLS-0010", Warning, "`#EXTINF` duration rounds above `#EXT-X-TARGETDURATION`",
   "RFC 8216 §4.3.3.1")
 
+// WI-1.232 (track ↔ stream matching, §8.1.4, §8.7.3).
+X(CNT_0901, "CNT-0901", Warning,
+  "libavformat stream and container track differ (`item`: codec type, extradata or frame count); never raised for `vpcC`",
+  "")
+X(CNT_0902, "CNT-0902", Info, "track matched to a libavformat stream by order within its media type", "")
+X(CNT_0903, "CNT-0903", Info, "libavformat stream with no container track", "")
+X(CNT_0904, "CNT-0904", Info,
+  "packets of a stream could not be mapped to container samples by position or DTS (`sample_index = -1`)", "")
+
 // WI-1.231 (unit splitter, §8.7.4). CNT-9001 is raised as a Warning for a zero-length NAL (§8.7.4 rule 1).
 X(CNT_9001, "CNT-9001", Error,
   "sample bytes do not split into units cleanly (NAL length exceeds sample, OBU size overrun)",
@@ -267,7 +284,7 @@ X(CNT_5012, "CNT-5012", Info, "PQ without static metadata", "")
 X(CNT_5021, "CNT-5021", Warning, "`dv_bl_signal_compatibility_id` contradicts `colr`", "DV-ISOBMFF §2.2")
 X(CNT_5022, "CNT-5022", Info, "sample entry `dvh1`/`dvhe` (non-cross-compatible) vs `hvc1`+`dvvC`", "DV-ISOBMFF §3")
 
-// WI-1.222 (brand and profile checks, §8.4.5). CNT-8011..8014 (MIAF item properties) come with WI-4.213.
+// WI-1.222 (brand and profile checks, §8.4.5). CNT-8011..8014 (MIAF item properties) are WI-4.213's, below CNT-8010.
 X(CNT_7001, "CNT-7001", Warning,
   "`default-base-is-moof`/`tfdt` used but no `iso5`+/`cmfc`/`dash`/`msdh` brand declares them", "14496-12 Annex E")
 X(CNT_7002, "CNT-7002", Warning,
@@ -328,6 +345,19 @@ X(CNT_7050, "CNT-7050", Info,
   "iTunes brand (`M4A `/`M4V `/`M4P `/`M4B `) without `ilst`", "")
 X(CNT_8010, "CNT-8010", Error,
   "`mif1` file: `meta` lacks required child `box` (`hdlr == pict`, `pitm`, `iinf`, `iloc`, `iprp`)", "23008-12 §10")
+// WI-4.213 (MIAF item property rows, §8.4.5).
+X(CNT_8011, "CNT-8011", Error, "MIAF image item `item_ID` without `ispe`", "23000-22 §7.3.6")
+X(CNT_8012, "CNT-8012", Error, "MIAF primary item `item_ID` without `pixi`", "23000-22 §7.3.6")
+X(CNT_8013, "CNT-8013", Warning,
+  "transformative properties not in the order `clap`, `irot`, `imir` for item `item_ID`", "23000-22 §7.3.6")
+X(CNT_8014, "CNT-8014", Info, "MIAF image item `item_ID` without `colr`", "23000-22 §7.3.6")
+// WI-1.214 (group F: metadata and HEIF item boxes, §8.3.6).
+X(CNT_8001, "CNT-8001", Error, "`iinf.entry_count` ≠ number of `infe`", "14496-12 §8.11.6")
+X(CNT_8002, "CNT-8002", Error, "`iloc` size field ∉ {0,4,8}", "14496-12 §8.11.3")
+X(CNT_8003, "CNT-8003", Error, "`iloc` extent outside file/`idat`", "14496-12 §8.11.3")
+X(CNT_8004, "CNT-8004", Error, "`ipma` property index out of range", "14496-12 §8.11.14.3")
+X(CNT_8005, "CNT-8005", Error, "`iref`/`pitm` references non-existent item", "14496-12 §8.11.12")
+
 // WI-1.222b: the Deep rows that read sample bytes.
 X(CNT_7004, "CNT-7004", Warning,
   "SPS/PPS NAL unit inside an `avc1` sample (parameter sets must be out of band)", "14496-15 §5.3.4")

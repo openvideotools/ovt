@@ -106,13 +106,15 @@ void write_struct(JsonWriter& w, const reflection::Object& so, const flatbuffers
 
 ContainerJson::ContainerJson(BoxFilter filter) : filter_(std::move(filter)) {}
 
-void ContainerJson::write_root(JsonWriter& w, const std::uint8_t* buf, std::string_view type) const {
-  write(w, flatbuffers::GetRoot<flatbuffers::Table>(buf), type);
+void ContainerJson::write_root(JsonWriter& w, const std::uint8_t* buf, std::string_view type,
+                               const std::function<void(JsonWriter&)>& tail) const {
+  write(w, flatbuffers::GetRoot<flatbuffers::Table>(buf), type, 1, tail);
 }
 
 // Nesting is bounded by the box tree depth (kMaxBoxDepth in the reader) and the Field children depth.
 // NOLINTNEXTLINE(misc-no-recursion)
-void ContainerJson::write(JsonWriter& w, const void* table, std::string_view type, int box_depth) const {
+void ContainerJson::write(JsonWriter& w, const void* table, std::string_view type, int box_depth,
+                          const std::function<void(JsonWriter&)>& tail) const {
   const reflection::Object* obj = schema().objects()->LookupByKey(std::string(type).c_str());
   if (obj == nullptr) {
     throw std::invalid_argument("unknown table " + std::string(type));
@@ -134,6 +136,9 @@ void ContainerJson::write(JsonWriter& w, const void* table, std::string_view typ
       w.key(name);
       write_field(w, t, *f, box && name == "children" ? box_depth + 1 : box_depth);
     }
+  }
+  if (tail) {
+    tail(w);
   }
   w.end_object();
 }

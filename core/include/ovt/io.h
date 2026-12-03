@@ -46,7 +46,7 @@ OVT_API ovt_status ovt_file_open(const char* path, ovt_File** out);
  * call, so @p fd is also closed when this function fails. @p take_ownership = 0: the library duplicates
  * @p fd and the caller keeps (and closes) the original.
  *
- * @p display_name (nullable, UTF-8) is what ovt_file_display_name() returns; NULL or "" gives "fd:<fd>".
+ * @p display_name (nullable, UTF-8) is what ovt_file_display_name() returns; NULL or "" gives `fd:<fd>`.
  *
  * @return OVT_OK; OVT_E_INVALID_ARG for @p fd < 0, a NULL @p out, a directory, a descriptor not open for
  *         reading, or an unknown @p size that fstat(2) cannot supply (not a regular file, or empty);
@@ -70,7 +70,7 @@ OVT_API uint64_t ovt_file_size(const ovt_File* file);
 OVT_API ovt_status ovt_file_read(ovt_File* file, uint64_t offset, uint8_t* dst, size_t len, size_t* out_read);
 
 /**
- * The path given to ovt_file_open(), or the display name given to ovt_file_open_fd() ("fd:<n>" by default).
+ * The path given to ovt_file_open(), or the display name given to ovt_file_open_fd() (`fd:<n>` by default).
  * Owned by the handle and valid until ovt_file_close(); NULL for a NULL @p file.
  */
 OVT_API const char* ovt_file_display_name(const ovt_File* file);

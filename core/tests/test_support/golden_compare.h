@@ -56,6 +56,9 @@ CompareOptions load_compare_options(const std::filesystem::path& file);
 /// is right. Run on both the golden and the OVT output so a malformed golden cannot pass silently.
 std::optional<std::string> check_family_shape(Family family, const nlohmann::json& document);
 
+/// The text of a golden file; a ".gz" golden is decompressed. False when the file is missing, empty or unreadable.
+bool read_golden_text(const std::filesystem::path& path, std::string& out);
+
 /// Unified diff (3 lines of context) of two texts, "" when they are equal.
 std::string unified_diff(std::string_view expected, std::string_view actual, std::string_view expected_label = "golden",
                          std::string_view actual_label = "actual");
