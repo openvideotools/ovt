@@ -195,7 +195,7 @@ TEST_CASE("an HLS fMP4 variant opens through its master playlist", "[container][
   std::string media =
       "#EXTM3U\n#EXT-X-VERSION:7\n#EXT-X-TARGETDURATION:1\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-MAP:URI=\"init.mp4\"\n";
   for (uint32_t n = 1; n <= kSegments; ++n) {
-    const Bytes seg = media_segment(n, 64 * n);
+    const Bytes seg = media_segment(n, size_t{64} * n);
     write_file(t.path / "v0" / ("s" + std::to_string(n) + ".m4s"), seg);
     all.insert(all.end(), seg.begin(), seg.end());
     media += "#EXTINF:1.0,\ns" + std::to_string(n) + ".m4s\n";

@@ -61,6 +61,7 @@ struct DashPick {
   const mpd::Representation* rep = nullptr;
 };
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one flat selection over periods, sets and representations
 std::optional<std::vector<SegmentSpec>> select_dash(const mpd::Manifest& m, std::string_view selector) {
   std::vector<DashPick> all;
   for (const auto& p : m.periods) {
@@ -200,9 +201,11 @@ std::vector<uint8_t> annotate_segments(std::span<const uint8_t> tree, const Virt
   }
   flatbuffers::FlatBufferBuilder fbb;
   fbb.Finish(fb::ContainerTree::Pack(fbb, unpacked.get()));
-  return {fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize()};
+  const std::span<const uint8_t> out(fbb.GetBufferPointer(), fbb.GetSize());
+  return {out.begin(), out.end()};
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the open sequence, one step per try block
 ovt_status open_manifest_with(std::string_view url_or_path, const char* variant_selector, const OpenOptions& options,
                               ovt_Container** out) {
   if (out != nullptr) {
@@ -308,7 +311,8 @@ ovt_status open_manifest_with(std::string_view url_or_path, const char* variant_
       flatbuffers::FlatBufferBuilder fbb;
       const auto name = fbb.CreateString(std::string(format_name(format)));
       fbb.Finish(ovt::fb::CreateContainerTree(fbb, name));
-      tree.assign(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
+      const std::span<const uint8_t> built(fbb.GetBufferPointer(), fbb.GetSize());
+      tree.assign(built.begin(), built.end());
     }
     *out = new ovt_Container{file.get(), format, std::move(reader), std::move(tree), {}, false, file, vfp};
     return OVT_OK;
@@ -322,7 +326,7 @@ ovt_status open_manifest_default(const char* url_or_path, const char* variant_se
     namespace fs = std::filesystem;
     const char* cache_root = ovt_cache_dir();
     const fs::path root =
-        cache_root != nullptr && cache_root[0] != '\0' ? fs::path(cache_root) : fs::temp_directory_path() / "ovt-cache";
+        cache_root != nullptr && *cache_root != '\0' ? fs::path(cache_root) : fs::temp_directory_path() / "ovt-cache";
     OpenOptions options;
     options.fetcher = make_default_fetcher();
     options.cache = std::make_shared<SegmentCache>(root / "segments");
