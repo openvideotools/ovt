@@ -1,0 +1,10 @@
+#EXTM3U
+#EXTVF
+#EXTINF:5.5Û
+seg1Y
+#EXT-X-MAP:URI="init_b.mp4",BTERANGE="440@0"
+#EXTI:
+seg103.m4s
+#EXTINF:3.003,
+seg104.m4s
+#EXT-X-ENDLIST
