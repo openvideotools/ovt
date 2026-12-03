@@ -1,0 +1,191 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The Open Video Tools contributors <noreply@ovt.dev>
+Date: 2026-12-03
+Subject: [PATCH] Discard prior pictures when NoOutputOfPriorPicsFlag is 1
+
+At an IRAP picture with NoRaslOutputFlag = 1, libde265 1.0.15 outputs every picture still
+waiting in its reorder buffer (decode_some() calls flush_reorder_buffer()). H.265 C.5.2.2
+says that when such a picture is not picture 0, NoOutputOfPriorPicsFlag is 1 for a CRA
+picture and no_output_of_prior_pics_flag otherwise, and that with NoOutputOfPriorPicsFlag
+= 1 those pictures are emptied from the DPB without output. libde265 ignores both, so
+NoOutPrior_A_Qualcomm_1 gives 10 pictures more than HM and FFmpeg (OVT issue #619).
+
+process_picture_order_count() now records the C.5.2.2 decision with the existing flush flag
+of the slice unit; decode_some() then calls the new
+decoded_picture_buffer::discard_reorder_buffer(), which clears PicOutputFlag of every
+waiting picture (its DPB slot is freed once it is unused for reference) and empties the
+reorder buffer, instead of flushing it. Pictures already handed to the output queue are
+output, as before. The change applies with DE265_INTERNALS on and off: it is a conformance
+fix, not an internals hook. Every modified upstream file carries a dated modification
+notice (GPL-3.0 section 5(a), through LGPL-3.0).
+
+Upstream-Status: Pending [to be offered to strukturag/libde265 with patch 0001, WI-2.167]
+Issue: #619
+SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+SPDX-License-Identifier: LGPL-3.0-or-later
+Rationale: the output process is inside the decoder; no public API can drop pictures from
+  the reorder buffer (chapter 07 section 7.6.2).
+---
+ libde265/decctx.cc | 22 +++++++++++++++++++++-
+ libde265/decctx.h  |  5 +++++
+ libde265/dpb.cc    | 16 ++++++++++++++++
+ libde265/dpb.h     |  7 +++++++
+ 4 files changed, 49 insertions(+), 1 deletion(-)
+
+diff --git a/libde265/decctx.cc b/libde265/decctx.cc
+index 05bfe28..9c48225 100644
+--- a/libde265/decctx.cc
++++ b/libde265/decctx.cc
+@@ -21,6 +21,11 @@
+  * PU/TU syntax): initialises internals_keep_syntax and sets up the syntax
+  * store of each picture when DE265_INTERNALS is defined.
+  *
++ * Modified 2026-12-03 by The Open Video Tools contributors (OVT patch 0004,
++ * output of prior pictures): at an IRAP picture with NoRaslOutputFlag that
++ * is not the first picture, discards the pictures waiting for output when
++ * NoOutputOfPriorPicsFlag is 1 (H.265 C.5.2.2) instead of outputting them.
++ *
+  * Modified 2026-11-14 by The Open Video Tools contributors (OVT patch 0003,
+  * plane snapshots): calls the snapshot hooks at the start of a picture
+  * and before each in-loop filter when DE265_INTERNALS is defined; with
+@@ -161,6 +166,7 @@ slice_unit::slice_unit(decoder_context* decctx)
+     shdr(NULL),
+     imgunit(NULL),
+     flush_reorder_buffer(false),
++    discard_reorder_buffer(false),
+     nThreads(0),
+     first_decoded_CTB_RS(-1),
+     last_decoded_CTB_RS(-1),
+@@ -710,6 +716,7 @@ de265_error decoder_context::read_slice_NAL(bitreader& reader, NAL_unit* nal, na
+     sliceunit->reader = reader;
+ 
+     sliceunit->flush_reorder_buffer = flush_reorder_buffer_at_this_frame;
++    sliceunit->discard_reorder_buffer = discard_reorder_buffer_at_this_frame;
+ 
+ 
+     image_units.back()->slice_units.push_back(sliceunit);
+@@ -751,7 +758,10 @@ de265_error decoder_context::decode_some(bool* did_work)
+ 
+       //pop_front(imgunit->slice_units);
+ 
+-      if (sliceunit->flush_reorder_buffer) {
++      if (sliceunit->discard_reorder_buffer) {
++        dpb.discard_reorder_buffer();
++      }
++      else if (sliceunit->flush_reorder_buffer) {
+         dpb.flush_reorder_buffer();
+       }
+ 
+@@ -1402,6 +1412,15 @@ void decoder_context::process_picture_order_count(slice_segment_header* hdr)
+ 
+       flush_reorder_buffer_at_this_frame = true;
+       //ctx->dpb.flush_reorder_buffer();
++
++      /* H.265 C.5.2.2: for an IRAP picture with NoRaslOutputFlag = 1 that is not picture 0,
++         NoOutputOfPriorPicsFlag is 1 for a CRA picture and no_output_of_prior_pics_flag
++         otherwise; when it is 1, the pictures waiting for output are emptied from the DPB
++         without output. Only then are the others output ("flushed"). */
++      if (!first_decoded_picture &&
++          (nal_unit_type == NAL_UNIT_CRA_NUT || hdr->no_output_of_prior_pics_flag)) {
++        discard_reorder_buffer_at_this_frame = true;
++      }
+     }
+   else
+     {
+@@ -2036,6 +2055,7 @@ bool decoder_context::process_slice_segment_header(slice_segment_header* hdr,
+   *err = DE265_OK;
+ 
+   flush_reorder_buffer_at_this_frame = false;
++  discard_reorder_buffer_at_this_frame = false;
+ 
+ 
+   // get PPS and SPS for this slice
+diff --git a/libde265/decctx.h b/libde265/decctx.h
+index 67df9bd..bca675c 100644
+--- a/libde265/decctx.h
++++ b/libde265/decctx.h
+@@ -24,6 +24,9 @@
+  * Modified 2026-11-14 by The Open Video Tools contributors (OVT patch 0003,
+  * plane snapshots): adds the internals_snapshots flag and the snapshot
+  * memory counters, only when DE265_INTERNALS is defined.
++ *
++ * Modified 2026-12-03 by The Open Video Tools contributors (OVT patch 0004,
++ * output of prior pictures): adds the discard_reorder_buffer flags (H.265 C.5.2.2).
+  */
+ 
+ #ifndef DE265_DECCTX_H
+@@ -172,6 +175,7 @@ public:
+   image_unit* imgunit;
+ 
+   bool flush_reorder_buffer;
++  bool discard_reorder_buffer;  // OVT patch 0004: H.265 C.5.2.2 NoOutputOfPriorPicsFlag
+ 
+ 
+   // decoding status
+@@ -530,6 +534,7 @@ class decoder_context : public base_context {
+   std::vector<image_unit*> image_units;
+ 
+   bool flush_reorder_buffer_at_this_frame;
++  bool discard_reorder_buffer_at_this_frame;  // OVT patch 0004
+ 
+  private:
+   void init_thread_context(thread_context* tctx);
+diff --git a/libde265/dpb.cc b/libde265/dpb.cc
+index e5d617b..d4ff9c4 100644
+--- a/libde265/dpb.cc
++++ b/libde265/dpb.cc
+@@ -16,6 +16,9 @@
+  *
+  * You should have received a copy of the GNU Lesser General Public License
+  * along with libde265.  If not, see <http://www.gnu.org/licenses/>.
++ *
++ * Modified 2026-12-03 by The Open Video Tools contributors (OVT patch 0004,
++ * output of prior pictures): adds discard_reorder_buffer() (H.265 C.5.2.2).
+  */
+ 
+ #include "dpb.h"
+@@ -171,6 +174,19 @@ void decoded_picture_buffer::output_next_picture_in_reorder_buffer()
+ }
+ 
+ 
++bool decoded_picture_buffer::discard_reorder_buffer()
++{
++  if (reorder_output_queue.empty()) return false;
++
++  for (size_t i=0;i<reorder_output_queue.size();i++) {
++    reorder_output_queue[i]->PicOutputFlag = false;  // the slot is free once unused for reference
++  }
++  reorder_output_queue.clear();
++
++  return true;
++}
++
++
+ bool decoded_picture_buffer::flush_reorder_buffer()
+ {
+   // return 'false' when there are no pictures in reorder buffer
+diff --git a/libde265/dpb.h b/libde265/dpb.h
+index 781ac3a..a46d073 100644
+--- a/libde265/dpb.h
++++ b/libde265/dpb.h
+@@ -16,6 +16,9 @@
+  *
+  * You should have received a copy of the GNU Lesser General Public License
+  * along with libde265.  If not, see <http://www.gnu.org/licenses/>.
++ *
++ * Modified 2026-12-03 by The Open Video Tools contributors (OVT patch 0004,
++ * output of prior pictures): declares discard_reorder_buffer() (H.265 C.5.2.2).
+  */
+ 
+ #ifndef DE265_DPB_H
+@@ -86,6 +89,10 @@ public:
+   // Move all pictures in reorder buffer to output buffer. Return true if there were any pictures.
+   bool flush_reorder_buffer();
+ 
++  // OVT patch 0004: drop all pictures in the reorder buffer without output (H.265 C.5.2.2,
++  // NoOutputOfPriorPicsFlag = 1). Return true if there were any pictures.
++  bool discard_reorder_buffer();
++
+ 
+   // --- output buffer ---
+ 

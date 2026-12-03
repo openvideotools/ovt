@@ -13,12 +13,12 @@ grid test now runs every `jctvc` fast stream that has an `hm-grid` golden (30 st
 `SLIST_A_Sony_5` (libde265 mis-decodes it, #254) and `MVCLIP_A_qualcomm_3` (nightly tier, as before). Per 4x4 cell:
 `pred, qp, intra_mode_y/c, mv0/1_x/y (after the ±32767 clamp), ref0/1, tx_log2_w, tx_log2_h (new), cbf` bit 0. The CU
 tree (AMP_A) and the SAO parameters (SAO_A) compare against the two `hm-cutree` goldens as before.
-Found on CI's first run and handled in the test (each is a plugin or libde265 behaviour, listed in #589): with no worker
-threads a conformance window makes the plugin report the cropped picture, so `CONFWIN_A` runs with one thread; RPS_C and
-CONFWIN_A raise mapping warnings with an empty Diagnostic code (V-029, SPEC-ASSUMPTION #261), which the plugin runs now
-allow as the one validator finding (RPS_C and CONFWIN_A only). Not compared, issue #589: `cbf` Cb/Cr (patch 0002),
-`partition_id` and the block
-tree on the other streams (no HM data).
+Found on CI's first run (listed in #589): with no worker threads a conformance window makes the plugin report the
+cropped picture (a documented libde265 limit), so `CONFWIN_A` runs with one thread. RPS_C and CONFWIN_A gave
+Diagnostics with an empty code (V-029); the plugin now uses `DEC-H265-0002` for libde265 warnings (chapter 07 §7.9.4)
+and `DEC-H265-0003` / `DEC-H265-0004` for its own block-mapping warning and snapshot note (SPEC-ASSUMPTION #973), and
+the validator check is strict on every stream (owner decision on #590, 2026-12-03). Not compared, issue #589: `cbf`
+Cb/Cr (patch 0002), `partition_id` and the block tree on the other streams (no HM data).
 Local run: skipped (no corpus); compiled and linked clean under `-Werror`.
 
 ## Test 2: reconstruction equals the FFmpeg hevc software decode
@@ -26,10 +26,11 @@ Local run: skipped (no corpus); compiled and linked clean under `-Werror`.
 `ctest -R de265_recon_vs_ffmpeg` (`ovt_plugin_de265_recon_tests`, `test_de265_recon_vs_ffmpeg.cpp`): the plugin's
 `PlaneStage::Reconstruction` planes against libavcodec's `hevc` decoder (one thread, `apply_cropping = 0`), picture by
 picture in output order, one MD5 per plane, plus 1 thread against 4 threads. Same stream list as test 1 plus AMP_A.
-`NoOutPrior_A` is compared as a subsequence: libde265 outputs 10
-pictures there that FFmpeg drops (no_output_of_prior_pics, #619); exactly 10 extra; every FFmpeg picture must
-still
-equal a plugin picture in order. All other streams must give the same sequence.
+Every stream, NoOutPrior_A and RAP_B included, must give the same sequence (owner decision on #590, 2026-12-03:
+the checks stay strict). libde265 1.0.15 output 10 surplus pictures on NoOutPrior_A (#619) because it flushes, instead
+of discarding, the pictures waiting for output at an IRAP whose NoOutputOfPriorPicsFlag is 1 (H.265 C.5.2.2); patch
+0004 (`plugins/ovt-plugin-de265/patches/0004-de265-no-output-of-prior-pics.patch`) fixes that in the decoder. On a
+size mismatch the test prints both output orders (plugin POC and decode index, luma MD5 prefix).
 
 ```text
 OVT_CORPORA_DIR=<stand-ins> ovt_plugin_de265_recon_tests
@@ -49,7 +50,3 @@ Not done in this PR. The budget row exists in `tests/perf/budgets.json`, but the
 `fuzz_plugin_push_de265` (`plugins/ovt-plugin-de265/tests/fuzz/`), seeds in `core/tests/fuzz/corpus/plugin_push_de265/`:
 `ctest -R fuzz_plugin_push_de265_regress` passes; 600 randomly mutated seeds replayed without a crash or contract
 violation. The 60 s libFuzzer run belongs to CI (`OVT_ENABLE_FUZZ`).
-
-`RAP_B_Bossen_2` is not in the recon list: on CI FFmpeg's output picture 69 of 80 equals no libde265
-picture (the stream has end-of-sequence CRAs with RASL pictures). Which decoder is wrong is open (#620); its HM
-grid comparison passes.
