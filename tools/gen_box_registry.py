@@ -49,10 +49,10 @@ DECODER_DIRS = [ROOT / "core" / "src" / "container" / "isobmff"]
 # §8.2.10 step 4: the hand-maintained kind lists.
 K_CONTAINERS = set(
     "moov trak edts mdia minf dinf stbl mvex moof traf mfra udta meta ipco iprp sinf schi tref iref ilst wave gmhd "
-    "tapt strk strd".split()
+    "tapt strk strd trgr grpl clip matt".split()
 )
 K_OPAQUE = set("mdat idat free skip wide".split())
-K_CONTAINER_WITH_PREFIX = set("stsd dref iinf ipma meta".split())
+K_CONTAINER_WITH_PREFIX = set("stsd dref iinf ipma meta ipro".split())
 # Boxes whose payload may legitimately end with bytes the syntax does not describe (avcC: the profile-dependent
 # extension is often missing or padded).
 K_TRAILING_DATA_OK = {"avcC"}

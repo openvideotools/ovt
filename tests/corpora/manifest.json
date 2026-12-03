@@ -20913,6 +20913,78 @@
       }
     },
     {
+      "id": "syn_3gp_asset",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "80",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "3gp",
+        "udta"
+      ],
+      "tags": [
+        "fast"
+      ],
+      "aliases": [
+        "asset_3gpp.3gp"
+      ],
+      "sha256": "546ba01cdbab23b2ca61aebbb737da21df9b22303ff2191708095ef7af5ea46d",
+      "size_bytes": 18819,
+      "files": {
+        "syn_3gp_asset.3gp": "546ba01cdbab23b2ca61aebbb737da21df9b22303ff2191708095ef7af5ea46d"
+      }
+    },
+    {
+      "id": "syn_mov_text_chapters",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "80",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "mov",
+        "text"
+      ],
+      "tags": [
+        "fast"
+      ],
+      "aliases": [
+        "text_chapters.mov"
+      ],
+      "sha256": "8da7a0e78d7dc88b77f36c86435877c22cbebe3402ad8fab144d5f55638a3856",
+      "size_bytes": 868875,
+      "files": {
+        "syn_mov_text_chapters.mov": "8da7a0e78d7dc88b77f36c86435877c22cbebe3402ad8fab144d5f55638a3856"
+      }
+    },
+    {
+      "id": "syn_mp4_sv3d_equi",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "79",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "sv3d",
+        "spherical"
+      ],
+      "tags": [
+        "fast"
+      ],
+      "aliases": [
+        "spherical_equi.mp4"
+      ],
+      "sha256": "1edfc631c14d9eeee60fc7a32b3ead2b12440ea12bc6f63f2255bbbf356b820a",
+      "size_bytes": 868379,
+      "files": {
+        "syn_mp4_sv3d_equi.mp4": "1edfc631c14d9eeee60fc7a32b3ead2b12440ea12bc6f63f2255bbbf356b820a"
+      }
+    },
+    {
       "id": "syn_avif_10bit",
       "source": "syn",
       "kind": "stream",
