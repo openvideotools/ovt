@@ -2,6 +2,22 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc70 — 2026-12-03
+
+MINOR-level (FlatBuffers schema, additive): WI-1.235 (part b) folds in the accepted answer of `spec-question` #763. One additive table in `ovt_container.fbs`; no field renumbering, no public C header, plugin ABI or CLI grammar change (the signature of `ovt_container_list_diagnostics` is unchanged, it stops returning `OVT_E_UNSUPPORTED`).
+
+- 6 §6.1.1, §6.4 — `table DiagnosticRegistry { family:string; entries:[Diagnostic]; }` before `ContainerRoot`: the `CNT-*` registry of chapter 08 §8.5, one `Diagnostic` per `diag_codes.inc` row in file order (message template as `message`, spec reference as `spec_ref`, `span` unset), finished without a file identifier and not size-prefixed across the C ABI; the §6.4 table list gains the name — WI-1.235 (part b) (#763)
+- 8 WI-1.200 Interface, WI-1.235 AT2 — `ovt_container_list_diagnostics` returns that table; AT2 restated as "every code of `diag_codes.inc` exactly once, in file order, with severity, message template and spec reference, count equal to the registry size" (the earlier "≥ 150 codes" figure assumed the complete §8.5 table; completeness is WI-1.234 AT1, checked when the last container work item has merged) — WI-1.235 (part b) (#763)
+- 12 §12.2.2 cross-reference, 16 §16.3.8 `ovt probe` row — `--list-diagnostics` is that C function; the row's "test 3" wording follows AT2 — WI-1.235 (part b) (#763)
+PATCH-level: spec-amendment pass 48 records the owner's 2026-12-03 decisions on five held `spec-question` issues (acceptance-test and process clarifications) and fixes a stale count in chapter 16. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 08 WI-1.210 AT2 — split into two checks: (a) `sgpd(rap )`/`sbgp` of the real HEVC corpus files `mpegff_alst_hvc1` and `mpegff_subs_slice_hvc1` against the MP4Box `-diso` values, recorded on the Mac Mini; (b) `roll` on a synthetic `sgpd` v1 with `default_length`, since no public HEVC file carries `sgpd(roll)` and MP4Box prints no `sgpd` entry fields for it; a real-file `roll` check follows as its own WI once a corpus file carries one. PR #879 drops its `SPEC-ASSUMPTION(#878)` marker — WI-1.210 (#878)
+- 08 WI-1.211 AT1, WI-4.214c Produces and Interface — no mp4box.js golden exists for `cta_cmaf_video_cmfv`; AT1 uses the self-consistency check (first sample starts where the `mdat` payload does) until WI-4.214c records `tests/golden/isobmff/cta_cmaf_video_cmfv.mp4boxjs.json`, which then replaces it — WI-1.211, WI-4.214c (#925)
+- 16 §16.2 PR-size row — vendored third-party sources copied unmodified from a pinned upstream commit (`third_party/VERSIONS.md` row, README with the commit) are excluded from the 1 500-line cap like generated code; reviewers diff them against upstream; first case `third_party/lodepng/` (zlib) — chapter 16 (#638)
+- 14 §14.4.1 Tolerance, 07 §7.3.5 row 8 — `trace_headers` handles the H.265 extensions §7.3.5 keeps opaque: CBS one-bit `extension_data` elements are expanded from OVT's opaque span and matched exactly; elements CBS parses by name inside the span (`pps_multilayer_extension()`, `pps_3d_extension()`, `sps_3d_extension()`, multilayer SPS) are compared for coverage only, the opaque node with `SYN-H265-0004` lining up with the golden; unblocks the `mpegff_hvc1_only` and `mpegff_hevc_dual_track` goldens, #665 and WI-1.126c — chapter 14 (#663)
+- 08 §8.2.10 `BoxRegistryRow.description`, step 1 — MP4RA box descriptions are not copied into the registry; the box tree links an MP4RA-registered fourcc to its mp4ra.org entry and MP4RA-only rows keep the MP4RA short name as `spec_ref` — chapter 8 (#574)
+- 16 §16.4 preamble — "380 rows" replaced by a pointer to the per-phase count line below it, which `tools/check_wi_refs.py --table` prints (Fable reviewer nit on PR #967) — chapter 16
+
 ## 1.0.0-rc68 — 2026-12-02
 
 PATCH-level: spec-amendment pass 47 folds the accepted answers of two `spec-question` issues raised by the WI-4.214 part a and part b implementations, ruled by the spec thread on the owner's behalf. Acceptance-test clarifications and a §16.2.6 split; no requirement text, schema, public header signature, plugin ABI or CLI grammar change.
