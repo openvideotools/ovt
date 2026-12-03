@@ -24,11 +24,12 @@ namespace {
 
 constexpr uint64_t kMaxManifestBytes = 16ULL << 20;  // a playlist larger than this is not a playlist
 
-uint32_t be32(const uint8_t* p) {
+uint32_t be32(std::span<const uint8_t> b, size_t at) {
+  const auto p = b.subspan(at, 4);
   return (uint32_t{p[0]} << 24) | (uint32_t{p[1]} << 16) | (uint32_t{p[2]} << 8) | uint32_t{p[3]};
 }
-uint64_t be64(const uint8_t* p) {
-  return (uint64_t{be32(p)} << 32) | be32(p + 4);
+uint64_t be64(std::span<const uint8_t> b, size_t at) {
+  return (uint64_t{be32(b, at)} << 32) | be32(b, at + 4);
 }
 
 std::string fetch_text(Fetcher& fetcher, const std::string& url) {
@@ -44,8 +45,10 @@ std::string fetch_text(Fetcher& fetcher, const std::string& url) {
 
 std::optional<size_t> parse_index(std::string_view s) {
   size_t v = 0;
-  const auto [ptr, ec] = std::from_chars(s.data(), s.data() + s.size(), v);
-  if (s.empty() || ec != std::errc() || ptr != s.data() + s.size()) {
+  const char* const end =
+      s.data() + s.size();  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): from_chars range
+  const auto [ptr, ec] = std::from_chars(s.data(), end, v);
+  if (s.empty() || ec != std::errc() || ptr != end) {
     return std::nullopt;
   }
   return v;
@@ -145,7 +148,7 @@ class SegmentAnnotatingReader final : public Reader {
 }  // namespace
 
 std::optional<mpd::SidxIndex> parse_sidx(std::span<const uint8_t> bytes) {
-  if (bytes.size() < 12 || std::string_view(reinterpret_cast<const char*>(bytes.data() + 4), 4) != "sidx") {
+  if (bytes.size() < 12 || std::string_view(reinterpret_cast<const char*>(bytes.subspan(4, 4).data()), 4) != "sidx") {
     return std::nullopt;
   }
   const uint8_t version = bytes[8];
@@ -158,15 +161,15 @@ std::optional<mpd::SidxIndex> parse_sidx(std::span<const uint8_t> bytes) {
   }
   mpd::SidxIndex out;
   size_t p = 16;  // after the full-box header and reference_ID
-  out.timescale = be32(&bytes[p]);
+  out.timescale = be32(bytes, p);
   p += 4;
   if (version == 0) {
-    out.earliest_presentation_time = be32(&bytes[p]);
-    out.first_offset = be32(&bytes[p + 4]);
+    out.earliest_presentation_time = be32(bytes, p);
+    out.first_offset = be32(bytes, p + 4);
     p += 8;
   } else {
-    out.earliest_presentation_time = be64(&bytes[p]);
-    out.first_offset = be64(&bytes[p + 8]);
+    out.earliest_presentation_time = be64(bytes, p);
+    out.first_offset = be64(bytes, p + 8);
     p += 16;
   }
   p += 2;  // reserved
@@ -176,7 +179,7 @@ std::optional<mpd::SidxIndex> parse_sidx(std::span<const uint8_t> bytes) {
     return std::nullopt;
   }
   for (size_t i = 0; i < count; ++i, p += 12) {
-    out.references.push_back({be32(&bytes[p]) & 0x7FFFFFFFU, be32(&bytes[p + 4])});
+    out.references.push_back({be32(bytes, p) & 0x7FFFFFFFU, be32(bytes, p + 4)});
   }
   return out;
 }
