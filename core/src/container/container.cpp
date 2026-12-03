@@ -105,7 +105,7 @@ ovt_status finish_container(ovt_File* file, Format f, std::unique_ptr<Reader> re
   if (tree.empty()) {
     tree = empty_tree(f);
   }
-  *out = new ovt_Container{file, f, std::move(reader), std::move(tree), {}, false};
+  *out = new ovt_Container{file, f, std::move(reader), std::move(tree), {}, false, {}, nullptr};
   return OVT_OK;
 }
 
