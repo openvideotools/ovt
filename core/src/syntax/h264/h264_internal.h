@@ -32,15 +32,6 @@ void require_range(const BitReader& br, std::string_view name, T value, int64_t 
   }
 }
 
-// Info for a payload recorded as opaque bytes until its syntax is parsed (#552: the 3D-AVC subset SPS extension).
-inline constexpr std::string_view kKeptAsBytesCode = "SYN-H264-0071";
-
-/// Records the rest of the RBSP as the opaque node `name` with Info SYN-H264-0071 "<name> kept as bytes".
-inline void keep_as_bytes(SyntaxBuilder& b, std::string_view name, std::string_view spec_ref) {
-  b.opaque_rest(name);
-  b.diag(Severity::Info, kKeptAsBytesCode, fmt::format("{} kept as bytes", name), spec_ref, true);
-}
-
 /// Diagnostic Warning SYN-H264-0003 on the last emitted node.
 template <class T>
 void warn_reserved(SyntaxBuilder& b, std::string_view name, T value, std::string_view spec_ref = {}) {

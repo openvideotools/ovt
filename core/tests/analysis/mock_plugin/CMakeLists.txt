@@ -41,3 +41,47 @@ ovt_add_mock_plugin(ovt_plugin_mock_av1 DIR av1 ID mockav1 DEFINES "OVT_MOCK_ID=
 ovt_add_mock_plugin(ovt_plugin_mock_small DIR bad_size ID small DEFINES "OVT_MOCK_ID=\"small\"" OVT_MOCK_API_SIZE=16)
 ovt_add_mock_plugin(ovt_plugin_mock_null DIR bad_null ID nullentry DEFINES "OVT_MOCK_ID=\"nullentry\""
                     OVT_MOCK_NULL_FLUSH)
+# WI-2.151b: plane-emitting variants (planes + name-only RefSlots) for the plane path and the A6 RefSlot fill, per
+# codec, and one whose blob ids break the §6.6.2 plugin-local form.
+ovt_add_mock_plugin(
+  ovt_plugin_mock_planes
+  DIR
+  planes
+  ID
+  mockplanes
+  DEFINES
+  "OVT_MOCK_ID=\"mockplanes\""
+  OVT_MOCK_PLANES
+  OVT_MOCK_REFS)
+ovt_add_mock_plugin(
+  ovt_plugin_mock_hevc_planes
+  DIR
+  hevc_planes
+  ID
+  mockhevcp
+  DEFINES
+  "OVT_MOCK_ID=\"mockhevcp\""
+  OVT_MOCK_CODEC=2
+  OVT_MOCK_PLANES
+  OVT_MOCK_REFS)
+ovt_add_mock_plugin(
+  ovt_plugin_mock_av1_planes
+  DIR
+  av1_planes
+  ID
+  mockav1p
+  DEFINES
+  "OVT_MOCK_ID=\"mockav1p\""
+  OVT_MOCK_CODEC=3
+  OVT_MOCK_PLANES
+  OVT_MOCK_REFS)
+ovt_add_mock_plugin(
+  ovt_plugin_mock_bad_blob
+  DIR
+  bad_blob
+  ID
+  mockbadblob
+  DEFINES
+  "OVT_MOCK_ID=\"mockbadblob\""
+  OVT_MOCK_PLANES
+  OVT_MOCK_BAD_BLOB_ID)

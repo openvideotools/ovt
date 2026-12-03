@@ -46,6 +46,11 @@ ovt_add_fuzz_target(bitreader fuzz_bitreader.cpp)
 ovt_add_fuzz_target(canonical fuzz_canonical.cpp) # WI-0.085: canonicalize / structural_diff
 ovt_add_fuzz_target(container_sniff fuzz_container_sniff.cpp)
 ovt_add_fuzz_target(isobmff_box_decoders fuzz_isobmff_box_decoders.cpp) # WI-1.205: ISOBMFF hand box decoders
+ovt_add_fuzz_target(isobmff_tree fuzz_isobmff_tree.cpp) # WI-1.204: ISOBMFF open + tree + expand of every box
+ovt_add_fuzz_target(isobmff_fragments fuzz_isobmff_fragments.cpp) # WI-1.219: FragmentTimeline builder
+ovt_add_fuzz_target(isobmff_sample_table fuzz_isobmff_sample_table.cpp) # WI-1.238: moov SampleTable expansion + slices
+ovt_add_fuzz_target(isobmff_hdr_summary fuzz_isobmff_hdr_summary.cpp) # WI-1.223: HdrMetadata summary and probe
+ovt_add_fuzz_target(heif_items fuzz_heif_items.cpp) # WI-4.213: HEIF/AVIF item index, grid/iovl payloads, item bytes
 ovt_add_fuzz_target(ivf fuzz_ivf.cpp)
 ovt_add_fuzz_target(m3u8 fuzz_m3u8.cpp) # WI-4.209: the HLS M3U8 parser
 ovt_add_fuzz_target(mpd fuzz_mpd.cpp) # WI-4.208: the DASH MPD parser
@@ -62,7 +67,9 @@ ovt_add_fuzz_target(cache_meta fuzz_cache_meta.cpp)
 # WI-1.230: the libavformat Demuxer over the custom AVIOContext (byte 0 picks the hint_format).
 ovt_add_fuzz_target(demuxer_open fuzz_demuxer_open.cpp)
 ovt_add_fuzz_target(yuview_csv fuzz_yuview_csv.cpp) # WI-0.089: the YUView CSV importer
-ovt_add_fuzz_target(json_export fuzz_json_export.cpp) # WI-0.088: the JSON exporter (untrusted stored records)
+# WI-0.088: the JSON importer (untrusted text) and the JSON exporter (untrusted stored records).
+ovt_add_fuzz_target(json_import fuzz_json_import.cpp)
+ovt_add_fuzz_target(json_export fuzz_json_export.cpp)
 # WI-1.116: the AV1 OBU header, sequence header, metadata, tile list, padding and temporal delimiter parsers.
 ovt_add_fuzz_target(syntax_av1 fuzz_syntax_av1.cpp)
 # WI-1.117: the AV1 uncompressed_header() sub-structure parsers (part a: frame size, tile_info); the selector byte
@@ -70,12 +77,16 @@ ovt_add_fuzz_target(syntax_av1 fuzz_syntax_av1.cpp)
 ovt_add_fuzz_target(syntax_av1_frame_header fuzz_syntax_av1_frame_header.cpp)
 # WI-1.118: the uncompressed_header() rows 20–27 parsers (loop filter … film grain) and tile_group_obu(), in order.
 ovt_add_fuzz_target(syntax_av1_frame_header2 fuzz_syntax_av1_frame_header2.cpp)
+# WI-1.504a: ovt_syntax_trace (verifier on raw bytes; rebuilt bits on SyntaxBuilder trees).
+ovt_add_fuzz_target(syntax_trace fuzz_syntax_trace.cpp)
 # WI-1.112: H.265 header parsers (the selector byte grows with each part of the work item).
 ovt_add_fuzz_target(h265_ps fuzz_h265_ps.cpp)
 # WI-1.113: H.265 slice_segment_header(), ref_pic_lists_modification(), pred_weight_table() and entry points.
 ovt_add_fuzz_target(h265_slice fuzz_h265_slice.cpp)
 # WI-1.114: the H.265 SEI framing and payload parsers.
 ovt_add_fuzz_target(h265_sei fuzz_h265_sei.cpp)
+# WI-1.112 follow-up: the H.265 AUD, end of sequence / bitstream and filler data parsers (byte 0 selects the parser).
+ovt_add_fuzz_target(h265_aud fuzz_h265_aud.cpp)
 # WI-3.300: the two JSON option parsers of the metrics module (chapter 14 §14.1.2 item 3).
 ovt_add_fuzz_target(normalization_config fuzz_normalization_config.cpp)
 ovt_add_fuzz_target(metrics_jobspec fuzz_metrics_jobspec.cpp)
@@ -92,6 +103,36 @@ ovt_add_fuzz_target(h264_slice fuzz_h264_slice.cpp)
 ovt_add_fuzz_target(h264_sei fuzz_h264_sei.cpp)
 # WI-1.111: the H.264 index chain (ActiveSets with the PPS re-parse, frame boundary, POC) over Annex B bytes.
 ovt_add_fuzz_target(h264_index fuzz_h264_index.cpp)
+
+# WI-1.238: one target per hand box decoder row (fuzz_box_cases.inc), written by tools/gen_fuzz_targets.py into gen/.
+# Seeds: corpus/box_<name>/ (tools/extract_box_payloads.py). Ruled in #880: the per-box executables
+# are opt-in (OVT_FUZZ_PER_BOX, default OFF). With ~80 rows they add ~160 sanitizer executables of ~170 MB each, which
+# would multiply the fuzz-smoke build, its binary cache and its 60 s per target; fuzz_isobmff_box_decoders already
+# runs every row from the same seeds (selector byte) in the default lane and on every platform's regress replay.
+option(OVT_FUZZ_PER_BOX "Build the generated one-executable-per-box fuzz targets (core/tests/fuzz/gen)" OFF)
+if(OVT_FUZZ_PER_BOX)
+  file(GLOB _gen_box_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/gen/fuzz_box_*.cpp")
+  foreach(_src IN LISTS _gen_box_sources)
+    get_filename_component(_stem "${_src}" NAME_WE)
+    string(REGEX REPLACE "^fuzz_" "" _name "${_stem}")
+    ovt_add_fuzz_target(${_name} "${_src}")
+    foreach(_target ovt_fuzz_${_name}_regress ovt_fuzz_${_name})
+      if(TARGET ${_target})
+        target_include_directories(${_target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+      endif()
+    endforeach()
+  endforeach()
+  unset(_gen_box_sources)
+endif()
+# Generated files and seeds stay in step with the decoder registrations and the committed multiplexed seeds.
+find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME fuzz_box_gen_check COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/gen_fuzz_targets.py"
+                                           --check)
+  add_test(NAME fuzz_box_seeds_check COMMAND "${Python3_EXECUTABLE}" -I
+                                             "${PROJECT_SOURCE_DIR}/tools/extract_box_payloads.py" --check)
+  set_tests_properties(fuzz_box_gen_check fuzz_box_seeds_check PROPERTIES LABELS "fast;fuzz-regress")
+endif()
 
 # WI-2.583: push() of ovt-plugin-ffmpeg (chapter 14 §14.7.1). The source lives with the plugin; the target loads the built
 # plugin module from its output directory, so it follows the plugin's own option.
@@ -119,8 +160,40 @@ if(OVT_BUILD_PLUGIN_AOM AND NOT OVT_SYSTEM_LIBAOM)
   endforeach()
 endif()
 
+# Issue #649 (WI-2.434 follow-up): the overlay builder's CPU side over untrusted FrameAnalysis bytes. The libovt-render
+# builder files are compiled in directly (they need FlatBuffers only, no libplacebo), so the target exists in the
+# linux-x64-fuzz preset, which sets OVT_BUILD_RENDER=OFF.
+set(_render_dir "${PROJECT_SOURCE_DIR}/render")
+ovt_add_fuzz_target(overlay_builder fuzz_overlay_builder.cpp)
+foreach(_target ovt_fuzz_overlay_builder_regress ovt_fuzz_overlay_builder)
+  if(TARGET ${_target})
+    target_sources(
+      ${_target} PRIVATE "${_render_dir}/src/overlay/builder.cpp" "${_render_dir}/src/overlay/heatmap_source.cpp"
+                         "${_render_dir}/src/overlay/arrow_instances.cpp")
+    target_include_directories(${_target} PRIVATE "${_render_dir}/src" "${_render_dir}/include")
+  endif()
+endforeach()
+unset(_render_dir)
+
 # WI-1.119: AV1 frame-header peek, frame / temporal-unit grouping and the slot model over a Section 5 OBU stream.
 ovt_add_fuzz_target(av1_frame_boundary fuzz_av1_frame_boundary.cpp)
+
+# WI-1.121: the StreamIndex builder end to end (unit scan -> add_unit -> finish -> validate_stream_index).
+ovt_add_fuzz_target(index_builder fuzz_index_builder.cpp)
+# WI-1.121: the Stream C API (bytes -> ovt_container_open -> ovt_stream_open -> ovt_stream_build_index); WI-1.125
+# adds the lazy-tree threshold and ovt_stream_unit_syntax() to it.
+ovt_add_fuzz_target(stream_api fuzz_stream_api.cpp)
+# WI-1.131: the container-backed Stream (ISOBMFF bytes -> SampleTable walk -> split_units -> index -> unit bytes).
+ovt_add_fuzz_target(container_stream fuzz_container_stream.cpp)
+# WI-1.125: lazy EPB stripping in chunks against rbsp_from_nal().
+ovt_add_fuzz_target(lazy_rbsp fuzz_lazy_rbsp.cpp)
+# WI-4.112: the HRD buffer model over a built index (bytes -> index -> ovt_index_hrd_trace, twice, verified).
+ovt_add_fuzz_target(hrd_trace fuzz_hrd_trace.cpp)
+# WI-1.129: one unit through every header parser that accepts its type, against fresh canned contexts
+# (fuzz_unit_contexts.inc, generated by tools/fuzz_seed.py --contexts). The index target of WI-1.129 is index_builder.
+ovt_add_fuzz_target(h264_units fuzz_h264_units.cpp)
+ovt_add_fuzz_target(h265_units fuzz_h265_units.cpp)
+ovt_add_fuzz_target(av1_obus fuzz_av1_obus.cpp)
 
 # The canary (WI-0.033): inert unless OVT_FUZZ_CANARY is set, then it aborts on its seed. fuzz_canary_trips passes
 # only if that replay crashes (expect_crash.cmake; WILL_FAIL cannot invert a signal). Label `canary`: no lane runs it.

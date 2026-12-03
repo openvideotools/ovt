@@ -9,20 +9,36 @@
 
 #include <flatbuffers/flatbuffers.h>
 
+#include <algorithm>
+#include <cstdint>
 #include <memory>
+#include <mutex>
 #include <new>
+#include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
+#include "api/buffer.hpp"
+#include "api/last_error.hpp"
+#include "container/isobmff/hdr_summary.h"
+#include "container/isobmff/lazy.h"
 #include "container/ivf.hpp"
 #include "container/mpegts/ts_packets.hpp"
 #include "container/mxf_placeholder.hpp"
 #include "container/rawyuv.hpp"
 #include "container/y4m.hpp"
 #include "io/ovt_file.hpp"
+#include "jobs/job_internal.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
+#include "ovt/cxx/jobs.hpp"
 #include "ovt_container_generated.h"
 
 namespace ovt::container {
+
+namespace {
+constexpr uint64_t kMaxItemBytes = uint64_t{1} << 30;  // ovt_container_item_bytes: one item at most 1 GiB
+}  // namespace
 
 bool has_reader(Format f) noexcept {
   switch (f) {
@@ -34,6 +50,8 @@ bool has_reader(Format f) noexcept {
     case Format::Raw:
     case Format::Mpegts:
     case Format::Mxf:  // libavformat-backed placeholder (WI-4.211)
+    // Spec (#953): Matroska opens with the empty-tree stub so that ovt_stream_open reaches libavformat.
+    case Format::Ebml:  // stub until WI-4.202: the analysis path reads Matroska through libavformat (WI-1.131)
       return true;
     default:  // phase 4 formats and unknown
       return false;
@@ -54,8 +72,10 @@ std::unique_ptr<Reader> make_reader(Format f, const io::RandomAccessFile& file, 
     case Format::Mxf:
       return mxf::make_reader(file, why);
     case Format::Isobmff:
+      return isobmff::make_reader(file, why);
     case Format::AnnexB:
     case Format::Obu:
+    case Format::Ebml:
       return std::make_unique<Reader>();  // stub until the format's reader lands
     case Format::Raw:
       if (why != nullptr) {
@@ -83,7 +103,7 @@ ovt_status finish_container(ovt_File* file, Format f, std::unique_ptr<Reader> re
   if (tree.empty()) {
     tree = empty_tree(f);
   }
-  *out = new ovt_Container{file, f, std::move(reader), std::move(tree)};
+  *out = new ovt_Container{file, f, std::move(reader), std::move(tree), {}, false};
   return OVT_OK;
 }
 
@@ -97,19 +117,13 @@ ovt_status make_container(ovt_File* file, Format f, ovt_Container** out) {
   return finish_container(file, f, std::move(reader), out);
 }
 
+}  // namespace
+
 ovt_status status_of_current_exception() noexcept {
-  try {
-    throw;
-  } catch (const io::IoError& e) {
-    return e.code;
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  // Also records the exception as the thread's last error (chapter 12 §12.3.3, WI-1.511).
+  return ovt::api::record_current_exception("container");
 }
 
-}  // namespace
 }  // namespace ovt::container
 
 extern "C" {
@@ -191,32 +205,38 @@ OVT_API ovt_Buffer ovt_container_tree(ovt_Container* container) {
   if (container == nullptr) {
     return ovt_Buffer{nullptr, 0};
   }
-  return ovt_Buffer{container->tree.data(), container->tree.size()};
+  try {
+    const std::lock_guard lock(container->bytes.tree_mutex());
+    ovt::container::refresh_tree(*container);
+    return ovt_Buffer{container->tree.data(), container->tree.size()};
+  } catch (...) {
+    return ovt_Buffer{nullptr, 0};  // only std::bad_alloc while serialising
+  }
 }
 
 OVT_API ovt_status ovt_container_expand(ovt_Container* container, uint64_t box_offset) {
   if (container == nullptr) {
     return OVT_E_INVALID_ARG;
   }
-  if (!container->reader) {
-    return OVT_E_UNSUPPORTED;
-  }
   try {
-    const ovt_status st = container->reader->expand(box_offset);  // ISOBMFF: WI-1.204
-    if (st == OVT_OK) {
-      if (auto tree = container->reader->tree(); !tree.empty()) {
-        container->tree = std::move(tree);  // buffers are immutable: a new tree after every expand
-      }
-    }
-    return st;
+    return ovt::container::expand_box(*container, box_offset);
   } catch (...) {
     return ovt::container::status_of_current_exception();
   }
 }
 
 OVT_API ovt_status ovt_container_expand_all(ovt_Container* container, ovt_Job* job) {
-  (void)job;
-  return container == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.204
+  if (container == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  if (!container->reader) {
+    return OVT_E_UNSUPPORTED;
+  }
+  // jobs::run maps ovt::Cancelled to OVT_E_CANCELLED and std::bad_alloc to OVT_E_NOMEM; the reader's own statuses
+  // keep their codes.
+  return ovt::jobs::run(job, "expand", [&](ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink& sink) {
+    return ovt::container::expand_all(*container, cancel, sink);
+  });
 }
 
 OVT_API int ovt_container_track_count(const ovt_Container* container) {
@@ -224,22 +244,68 @@ OVT_API int ovt_container_track_count(const ovt_Container* container) {
 }
 
 OVT_API ovt_status ovt_container_track_info(ovt_Container* container, int track_index, ovt_Buffer* out) {
-  (void)track_index;
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.217
+  if (container == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  if (!container->reader) {
+    return OVT_E_UNSUPPORTED;
+  }
+  try {
+    if (track_index < 0 || track_index >= container->reader->track_count()) {
+      return OVT_E_INVALID_ARG;
+    }
+    const std::vector<uint8_t> info = container->reader->track_info(track_index);
+    return info.empty() ? OVT_E_UNSUPPORTED
+                        : ovt::api::make_buffer(info.data(), info.size(), out);  // other formats: later
+  } catch (...) {
+    return ovt::container::status_of_current_exception();
+  }
 }
 
 OVT_API ovt_status ovt_container_sample_table(ovt_Container* container, int track_index, uint32_t first, uint32_t count,
                                               ovt_Buffer* out) {
-  (void)track_index;
-  (void)first;
-  (void)count;
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.2xx
+  if (container == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  if (!container->reader) {
+    return OVT_E_UNSUPPORTED;
+  }
+  try {
+    if (track_index < 0 || track_index >= container->reader->track_count()) {
+      return OVT_E_INVALID_ARG;
+    }
+    const std::vector<uint8_t> table = container->reader->sample_table(track_index, first, count);
+    return table.empty() ? OVT_E_UNSUPPORTED  // other formats: later
+                         : ovt::api::make_buffer(table.data(), table.size(), out);
+  } catch (...) {
+    return ovt::container::status_of_current_exception();
+  }
 }
 
 OVT_API ovt_status ovt_container_fragments(ovt_Container* container, int track_index, ovt_Job* job, ovt_Buffer* out) {
-  (void)track_index;
-  (void)job;
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;
+  if (container == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  if (!container->reader) {
+    return OVT_E_UNSUPPORTED;
+  }
+  if (track_index < 0 || track_index >= container->reader->track_count()) {
+    return OVT_E_INVALID_ARG;
+  }
+  // jobs::run maps ovt::Cancelled to OVT_E_CANCELLED and std::bad_alloc to OVT_E_NOMEM; an I/O error keeps its code.
+  return ovt::jobs::run(job, "fragments",
+                        [&](ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink& /*sink*/) {
+                          try {
+                            const std::vector<uint8_t> timeline = container->reader->fragments(track_index, cancel);
+                            return timeline.empty() ? OVT_E_UNSUPPORTED  // other formats
+                                                    : ovt::api::make_buffer(timeline.data(), timeline.size(), out);
+                          } catch (const ovt::io::IoError& e) {
+                            return e.code;
+                          }
+                        });
 }
 
 OVT_API ovt_status ovt_container_encryption(ovt_Container* container, int track_index, uint64_t first, uint64_t count,
@@ -252,19 +318,129 @@ OVT_API ovt_status ovt_container_encryption(ovt_Container* container, int track_
 
 OVT_API ovt_status ovt_container_hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job, ovt_Buffer* out,
                                               ovt_ColorDescription* out_color) {
-  (void)track_index;
-  (void)job;
-  (void)out_color;
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;
+  if (container == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  if (!container->reader) {
+    return OVT_E_UNSUPPORTED;
+  }
+  if (track_index < 0 || track_index >= container->reader->track_count()) {
+    return OVT_E_INVALID_ARG;
+  }
+  // jobs::run maps ovt::Cancelled to OVT_E_CANCELLED; I/O and allocation failures keep their codes here.
+  return ovt::jobs::run(job, "hdr_metadata", [&](ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink&) {
+    std::vector<uint8_t> meta;
+    try {
+      meta = container->reader->hdr_metadata(track_index, cancel);
+    } catch (const ovt::Cancelled&) {
+      throw;
+    } catch (...) {
+      return ovt::container::status_of_current_exception();
+    }
+    if (meta.empty()) {
+      return OVT_E_UNSUPPORTED;  // other formats: later
+    }
+    if (out_color != nullptr) {
+      const auto* m = flatbuffers::GetRoot<ovt::fb::HdrMetadata>(meta.data());
+      const std::vector<uint8_t> image =
+          m->color() != nullptr ? std::vector<uint8_t>(m->color()->begin(), m->color()->end()) : std::vector<uint8_t>{};
+      *out_color = ovt::container::isobmff::color_from_image(image);
+    }
+    return ovt::api::make_buffer(meta.data(), meta.size(), out);
+  });
 }
 
+namespace {
+
+// The (offset, length) pairs of item `item_id` in the ContainerRoot buffer `items`, copied out with every pointer
+// checked. False when the buffer does not list the item.
+bool item_extents(const std::vector<uint8_t>& items, uint32_t item_id,
+                  std::vector<std::pair<uint64_t, uint64_t>>& extents) {
+  const auto* root = flatbuffers::GetRoot<ovt::fb::ContainerRoot>(items.data());
+  const auto* list = root != nullptr ? root->items() : nullptr;
+  for (flatbuffers::uoffset_t k = 0; list != nullptr && k < list->size(); ++k) {
+    const ovt::fb::ItemInfo* i = list->Get(k);
+    if (i == nullptr || i->item_id() != item_id) {
+      continue;
+    }
+    const auto* spans = i->extents();
+    for (flatbuffers::uoffset_t j = 0; spans != nullptr && j < spans->size(); ++j) {
+      extents.emplace_back(spans->Get(j)->offset(), spans->Get(j)->length());
+    }
+    return true;
+  }
+  return false;
+}
+
+// The argument rules shared by the two item entry points: OVT_E_INVALID_ARG for a NULL handle or output, else *out is
+// cleared and OVT_E_UNSUPPORTED means a handle without a reader (or file).
+ovt_status begin_items(ovt_Container* container, ovt_Buffer* out) {
+  if (container == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  return !container->reader || container->file == nullptr || container->file->file == nullptr ? OVT_E_UNSUPPORTED
+                                                                                              : OVT_OK;
+}
+
+}  // namespace
+
 OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out) {
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // phase 4
+  if (const ovt_status st = begin_items(container, out); st != OVT_OK) {
+    return st;
+  }
+  try {
+    const std::vector<uint8_t> items = container->reader->items();
+    return items.empty() ? OVT_E_UNSUPPORTED  // formats without HEIF items
+                         : ovt::api::make_buffer(items.data(), items.size(), out);
+  } catch (...) {
+    return ovt::container::status_of_current_exception();
+  }
 }
 
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out) {
-  (void)item_id;
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // phase 4
+  if (const ovt_status st = begin_items(container, out); st != OVT_OK) {
+    return st;
+  }
+  try {
+    const std::vector<uint8_t> items = container->reader->items();
+    if (items.empty()) {
+      return OVT_E_UNSUPPORTED;
+    }
+    std::vector<std::pair<uint64_t, uint64_t>> extents;
+    if (!item_extents(items, item_id, extents)) {
+      return OVT_E_INVALID_ARG;
+    }
+    if (extents.empty()) {
+      return OVT_E_UNSUPPORTED;  // construction method 2 or an external data reference
+    }
+    const uint64_t file_size = container->file->file->size();
+    uint64_t total = 0;
+    for (const auto& e : extents) {
+      if (e.first > file_size || e.second > file_size - e.first) {
+        return OVT_E_CORRUPT;  // the extent leaves the file or the idat (CNT-8003)
+      }
+      total += e.second;
+      if (total > ovt::container::kMaxItemBytes) {
+        return OVT_E_UNSUPPORTED;
+      }
+    }
+    ovt::container::PageCache& cache = container->bytes.cache(*container->file->file);
+    std::vector<uint8_t> bytes(static_cast<size_t>(total));
+    const std::span<uint8_t> all(bytes);
+    size_t at = 0;
+    for (const auto& e : extents) {
+      const size_t length = e.second;  // size_t is 64 bits on every supported target
+      if (cache.read(e.first, length, all.subspan(at).data()) != length) {
+        return OVT_E_IO;  // a read error inside a valid extent
+      }
+      at += length;
+    }
+    return ovt::api::make_buffer(bytes.data(), bytes.size(), out);
+  } catch (...) {
+    return ovt::container::status_of_current_exception();
+  }
 }
 
 OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) {
@@ -273,21 +449,8 @@ OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* 
 
 OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out) {
   // The DiagnosticRegistry table is not in ovt_container.fbs yet (#138); the data source is all_diagnostics().
+  // SPEC-ASSUMPTION(#763): stays unsupported until the table lands (schema change, owner approval).
   return out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;
-}
-
-OVT_API ovt_status ovt_container_bytes(ovt_Container* container, uint64_t offset, uint32_t len, ovt_Buffer* out) {
-  (void)offset;
-  (void)len;
-  return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.234
-}
-
-OVT_API ovt_status ovt_container_box_at(ovt_Container* container, uint64_t offset,
-                                        uint64_t* out_box_offset,  // NOLINT(readability-non-const-parameter): stub
-                                        int* out_depth) {          // NOLINT(readability-non-const-parameter): stub
-  (void)offset;
-  return container == nullptr || out_box_offset == nullptr || out_depth == nullptr ? OVT_E_INVALID_ARG
-                                                                                   : OVT_E_UNSUPPORTED;
 }
 
 OVT_API ovt_status ovt_container_segment_for_offset(ovt_Container* container, uint64_t offset, ovt_Buffer* out_json) {
@@ -302,12 +465,108 @@ OVT_API uint64_t ovt_container_size(const ovt_Container* container) {
   return container->file->file->size();
 }
 
-OVT_API ovt_status ovt_container_stats_json(ovt_Container* container, ovt_Buffer* out_json) {
-  return container == nullptr || out_json == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;
-}
-
 OVT_API void ovt_container_close(ovt_Container* container) {
   delete container;
 }
 
 }  // extern "C"
+
+namespace ovt::container {
+
+ovt_status expand_box(ovt_Container& c, uint64_t box_offset) {
+  if (!c.reader) {
+    return OVT_E_UNSUPPORTED;
+  }
+  // Held across the reader's expand: ovt_container_box_at (thread-safe, §8.8) may serialise the reader's tree.
+  const std::lock_guard lock(c.bytes.tree_mutex());
+  const std::optional<uint64_t> before = c.reader->tree_revision();
+  const ovt_status st = c.reader->expand(box_offset);  // ISOBMFF: WI-1.204
+  // The tree is re-serialised on its next read, not here: a run of expands (fuzz_isobmff_tree expands every box)
+  // re-serialised the whole tree each time, quadratic in the number of boxes. A no-op expand leaves it as it is.
+  if (st == OVT_OK && (!before || c.reader->tree_revision() != before)) {
+    c.tree_stale = true;
+  }
+  return st;
+}
+
+namespace {
+
+// True when `n` carries the CNT-0007 "not yet expanded" diagnostic.
+bool is_unexpanded(const fb::BoxNode& n) {
+  if (n.diagnostics() == nullptr) {
+    return false;
+  }
+  return std::ranges::any_of(*n.diagnostics(), [](const fb::Diagnostic* d) {
+    return d->code() != nullptr && d->code()->string_view() == "CNT-0007";
+  });
+}
+
+// Offsets of every box of the current tree that is still unexpanded (carries CNT-0007), `mdat` excluded: its payload is
+// never walked (§8.2.4). Parents come before children; the walk is iterative so a deep tree cannot exhaust the stack.
+std::vector<uint64_t> unexpanded_offsets(ovt_Container& c) {
+  using Nodes = flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>;
+  std::vector<uint64_t> out;
+  const std::lock_guard lock(c.bytes.tree_mutex());
+  refresh_tree(c);
+  if (c.tree.empty()) {
+    return out;
+  }
+  const auto* tree = flatbuffers::GetRoot<fb::ContainerTree>(c.tree.data());
+  std::vector<const Nodes*> stack;
+  if (tree->root() != nullptr) {
+    stack.push_back(tree->root());
+  }
+  while (!stack.empty()) {
+    const Nodes* nodes = stack.back();
+    stack.pop_back();
+    for (const fb::BoxNode* n : *nodes) {
+      if (n->fourcc() != nullptr && n->fourcc()->string_view() == "mdat") {
+        continue;
+      }
+      if (n->file_span() != nullptr && is_unexpanded(*n)) {
+        out.push_back(n->file_span()->offset());
+      }
+      if (n->children() != nullptr) {
+        stack.push_back(n->children());
+      }
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+ovt_status expand_all(ovt_Container& c, jobs::Cancel& cancel, const jobs::Pool::ProgressSink& sink) {
+  // Expanding a box can reveal new unexpanded boxes (a lazy IVF/Y4M root materialises its children in batches), so the
+  // walk repeats until a pass finds none. A pass that leaves the tree as it was (a reader that cannot expand, or one
+  // that keeps the marker) ends the loop instead of spinning.
+  uint64_t done = 0;
+  std::vector<uint64_t> previous;
+  for (;;) {
+    const std::vector<uint64_t> todo = unexpanded_offsets(c);
+    if (todo.empty() || todo == previous) {
+      return OVT_OK;
+    }
+    for (const uint64_t offset : todo) {
+      cancel.throw_if_requested();  // one box per check: a single expand is far below 50 ms
+      const ovt_status st = expand_box(c, offset);
+      if (st != OVT_OK) {
+        return st;
+      }
+      sink(jobs::Progress{++done, 0, "expand"});
+    }
+    previous = todo;
+  }
+}
+
+void refresh_tree(ovt_Container& c) {
+  if (!c.tree_stale) {
+    return;
+  }
+  if (auto tree = c.reader->tree(); !tree.empty()) {
+    c.tree = std::move(tree);  // buffers are immutable: a new one after every change
+  }
+  c.tree_stale = false;
+}
+
+}  // namespace ovt::container

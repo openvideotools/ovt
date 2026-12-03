@@ -3,7 +3,7 @@
 #
 # The `metrics` module of libovt-core (chapter 0 §0.3, chapter 9 §9.2.1). WI-3.300: the plugin registry, the
 # MetricJob state machine, the NormalizationConfig resolver, the JobSpec parser and the ovt/metrics.h entry
-# points. Sources go into ovt_core_objects, which ovt_core absorbs. Later work items add their directories here
+# points. WI-3.311: pool/ (pooling, scene detection, frame-type grouping). Sources go into ovt_core_objects, which ovt_core absorbs. Later work items add their directories here
 # (normalize/, align/, kernels/, vmaf/, uvq/, sidecar/, pool/, bd/, export/).
 
 # The NormalizationConfig JSON Schema (core/schema/normalization_config.schema.json) is embedded as a string
@@ -31,6 +31,9 @@ target_sources(
           kernels/ssim_scalar.cpp
           kernels/ssim_x264.cpp
           normalize/normalization_config.cpp
+          pool/grouping.cpp
+          pool/pooling.cpp
+          pool/scene_cut.cpp
           vmaf/vmaf_host.cpp)
 # The ssim kernels promise bit-identical scalar and SIMD results: no fused multiply-add (WI-3.307). ssim_x264's float
 # branch (bit depth > 9) must be bit-identical across architectures (chapter 9 §9.4.1, WI-3.590 acceptance test 4):
