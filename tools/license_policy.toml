@@ -44,7 +44,7 @@ ids = [
   # Owner approval 2026-11-16 (#574).
   "BSD-3-Clause-Clear",
   # DejaVu Sans Mono glyph outlines behind render/fonts/dejavu_sans_mono_sdf.h (WI-2.433); permissive font licence.
-  # PENDING OWNER APPROVAL: new licence type.
+  # Owner approval 2026-12-03 (Karl, decision on WI-2.433 / PR #653): DejaVu Sans Mono SDF atlas.
   "Bitstream-Vera",
 ]
 
