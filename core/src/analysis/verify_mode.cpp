@@ -233,11 +233,13 @@ void compare_planes(const FrameInput& primary, const FrameAnalysis* fa, const Fr
   const MapGeometry geo = map_geometry(fa, a[0].has_value() ? a[0] : b[0]);
   PlaneCompare pc{options, geo, r, {}, options.mismatch_map && geo.cells_w > 0 && geo.cells_h > 0};
   for (uint8_t p = 0; p < 3; ++p) {
-    if (!a[p].has_value() || !b[p].has_value()) {
+    const std::optional<ovt::model::PlaneView>& pa = a[p];
+    const std::optional<ovt::model::PlaneView>& pb = b[p];
+    if (!pa.has_value() || !pb.has_value()) {
       continue;
     }
     r.planes_compared_mask |= static_cast<uint8_t>(1U << p);
-    compare_one_plane(pc, p, *a[p], *b[p]);
+    compare_one_plane(pc, p, *pa, *pb);
   }
   if (!pc.map.empty()) {
     r.mismatch_map = std::move(pc.map);
@@ -354,7 +356,7 @@ std::map<Leaf, uint32_t> leaves_of(const FrameAnalysis* fa) {
     return out;
   }
   for (const ovt::fb::Block* b : *fa->blocks()) {
-    if (b == nullptr || (b->children() != nullptr && b->children()->size() > 0) || b->rect() == nullptr) {
+    if (b == nullptr || (b->children() != nullptr && !b->children()->empty()) || b->rect() == nullptr) {
       continue;
     }
     const ovt::fb::Rect* rc = b->rect();
@@ -424,8 +426,9 @@ void check_picture_hash(const FrameInput& input, const ovt::syntax::h265::Decode
   if (!kind.has_value()) {
     return;  // reserved hash_type: nothing to compare
   }
-  const uint32_t components = std::clamp<uint32_t>(sei.num_components, 1, 3);
+  const auto components = static_cast<uint8_t>(std::clamp<uint32_t>(sei.num_components, 1, 3));
   std::vector<ovt::model::PlaneView> planes;
+  planes.reserve(components);
   for (uint8_t p = 0; p < components; ++p) {
     std::optional<ovt::model::PlaneView> view = resolve_plane(input, fa, p);
     if (!view.has_value()) {

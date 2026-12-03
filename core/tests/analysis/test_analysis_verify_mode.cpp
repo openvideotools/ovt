@@ -199,6 +199,7 @@ std::vector<uint8_t> build(const Spec& s) {
   std::vector<flatbuffers::Offset<ovt::fb::Block>> blocks;
   {
     std::vector<uint32_t> child_ids;
+    child_ids.reserve(s.leaves.size());
     for (uint32_t i = 0; i < s.leaves.size(); ++i) {
       child_ids.push_back(i + 1);
     }
