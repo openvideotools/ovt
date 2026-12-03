@@ -273,6 +273,22 @@ jobs:
             fi
           done
 
+      # The reproducers also go to the log as base64: a session that can read job logs but not artifact downloads
+      # (the artifact blob host is not reachable from every agent container) can still replay them. Only small
+      # units (the max_len above caps fuzzer inputs at 1 MiB; larger files are skipped).
+      - name: Print reproducers
+        if: failure()
+        shell: bash
+        run: |
+          shopt -s nullglob
+          for f in fuzz-artifacts/crash-* fuzz-artifacts/leak-* fuzz-artifacts/timeout-* fuzz-artifacts/oom-* fuzz-artifacts/slow-unit-*; do
+            n=$(stat -c %s "$f")
+            if [ "$n" -gt 1048576 ]; then echo "$f: $n bytes, too large to print"; continue; fi
+            echo "::group::$f ($n bytes, base64)"
+            base64 -w 0 "$f"; echo
+            echo "::endgroup::"
+          done
+
       - name: Upload reproducers
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
