@@ -21,8 +21,13 @@ Item {
 
     objectName: "statisticsCharts"
 
+    // The bar values and the number of rebuilds (one per result change), read by tst_statistics_charts.qml.
+    readonly property var barValues: barSet.values
+    property int rebuilds: 0
+
     function rebuild() {
-        bars.clear()
+        ++rebuilds
+        // The BarSet is declared below and only its values change: BarSeries.clear() would delete it.
         pieSeries.clear()
         for (let i = 0; i < density.length; ++i)
             density[i].clear()
@@ -34,7 +39,7 @@ Item {
             for (const b of bins)
                 peak = Math.max(peak, b.count)
             for (const b of bins) {
-                const level = Math.min(3, Math.floor(4 * Math.log(1 + b.count) / Math.log(1 + peak + 1)))
+                const level = Math.min(3, Math.floor(4 * Math.log(1 + b.count) / Math.log(1 + peak)))
                 density[level].append(b.x, b.y)
             }
             return

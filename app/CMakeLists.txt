@@ -33,7 +33,7 @@ endif()
 # 6.4 builds and Android without the module get the panel with its table only.
 set(OVT_STUDIO_GRAPHS OFF)
 if(NOT ANDROID AND Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
-  find_package(Qt6 COMPONENTS Graphs QUIET)
+  find_package(Qt6 COMPONENTS Graphs)
   if(TARGET Qt6::Graphs)
     set(OVT_STUDIO_GRAPHS ON)
   else()
