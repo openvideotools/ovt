@@ -1,7 +1,7 @@
 # WI-1.235 acceptance record
 
 Machine: cloud container, Linux x86_64, GCC 13, `linux-x64-debug` with system dependencies. Date: 2026-11-21.
-Spec version: 1.0-rc69 (part b).
+Spec version: 1.0-rc70 (part b).
 
 This WI is reduced (chapter 16 §16.3.8): it delivers the core functions behind `ovt probe`. Tests of the subcommand
 are WI-1.503.
