@@ -189,7 +189,7 @@ TEST_CASE("sgpd(seig) v1: pattern, IV size and KID of every entry", "[container]
   CHECK(need(e0.children, "constant_IV").bytes.size() == 16);
 }
 
-// WI-1.210 AT2 (b): synthetic roll/rap entries; no public HEVC file carries sgpd(roll) (spec rc67, #878).
+// WI-1.210 AT2 (b): synthetic roll/rap entries; no public HEVC file carries sgpd(roll) (spec rc69, #878).
 TEST_CASE("sgpd v1 with default_length: roll, rap and the pre-roll text", "[container][decoders][sgpd]") {
   const Bytes data = stbl_file({full("sgpd", 1, 0, cat({str("roll"), u32s({2, 2}), be(0xFFFF, 2), be(5, 2)})),
                                 full("sgpd", 1, 0, cat({str("rap "), u32s({1, 2}), Bytes{0x80 | 3}, Bytes{0x00}})),
