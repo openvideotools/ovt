@@ -48,5 +48,5 @@ Result: PASS.
 3. `OVT_CORPORA_DIR=<dir> OVT_REQUIRE_CORPORA=1 ctest --preset macos-arm64-debug -R "mpegff_(alst|subs_slice)_hvc1"`:
    2 of 2 passed.
 
-`roll` half: no public HEVC file has `sgpd(roll)`, so the test is synthetic (`SPEC-ASSUMPTION(#878)`); the narrowing is
-put to Karl.
+`roll` check (AT2 b): no public HEVC file has `sgpd(roll)`, so the test is synthetic. Spec rc67 amends AT2 to this split
+(#878, owner decision 2026-12-03); a real-file `roll` check follows as its own WI once a corpus file exists.

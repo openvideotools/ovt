@@ -189,7 +189,7 @@ TEST_CASE("sgpd(seig) v1: pattern, IV size and KID of every entry", "[container]
   CHECK(need(e0.children, "constant_IV").bytes.size() == 16);
 }
 
-// SPEC-ASSUMPTION(#878): AT2 is covered by synthetic roll/rap entries only until the owner rules on its oracle.
+// WI-1.210 AT2 (b): synthetic roll/rap entries; no public HEVC file carries sgpd(roll) (spec rc67, #878).
 TEST_CASE("sgpd v1 with default_length: roll, rap and the pre-roll text", "[container][decoders][sgpd]") {
   const Bytes data = stbl_file({full("sgpd", 1, 0, cat({str("roll"), u32s({2, 2}), be(0xFFFF, 2), be(5, 2)})),
                                 full("sgpd", 1, 0, cat({str("rap "), u32s({1, 2}), Bytes{0x80 | 3}, Bytes{0x00}})),
@@ -561,8 +561,8 @@ void check_rap_file(std::string_view id, const Runs& runs) {
 
 }  // namespace
 
-// WI-1.210 AT2 (rap half): HEVC files with a `rap ` sample group, against MP4Box -diso. (`roll` has no public HEVC
-// file; its test above is synthetic, SPEC-ASSUMPTION(#878).)
+// WI-1.210 AT2 (a): HEVC files with a `rap ` sample group, against MP4Box -diso (the synthetic `roll` check, AT2 (b),
+// is the test above).
 TEST_CASE("mpegff_alst_hvc1: sgpd and sbgp of 'rap ' equal the MP4Box values",
           "[container][decoders][sgpd][needs-corpus][slow]") {
   check_rap_file(
