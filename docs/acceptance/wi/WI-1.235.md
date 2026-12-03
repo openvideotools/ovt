@@ -14,5 +14,6 @@ are WI-1.503.
 Command: `ovt_tests_container "probe*"` → all tests passed (334 assertions in 7 test cases). Determinism: `probe:
 expand_all is deterministic` compares two runs byte for byte.
 
-Part b (WI-1.235 part b, 2026-11-21, rebased onto main 2026-12-03): `ovt_tests_container "probe*"` → see the PR body for the run; determinism:
-`probe: ovt_container_list_diagnostics is deterministic and rejects a null out` compares two buffers byte for byte.
+Part b (WI-1.235 part b, 2026-11-21, rebased onto main 2026-12-03): `ovt_tests_container "probe*"` → all tests
+passed (2504 assertions in 9 test cases) on the rebased head. Determinism: `probe: ovt_container_list_diagnostics is
+deterministic and rejects a null out` compares two buffers byte for byte.
