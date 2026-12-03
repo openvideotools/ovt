@@ -92,6 +92,12 @@ A `block-grid` document carries about 25 per-4×4-cell arrays, so one 352×288 f
 is at most 2 MB gzip-compressed (CLAUDE.md §5) and 40 MB of JSON, and records a stream that does not fit under `skipped`
 in `av1-index.json`. `aomdec --summary` runs with `--all-layers` because `inspect` lists the frame of every spatial layer.
 
+`av1/<id>.trace_headers.json.gz` (`syntax-elements`, §14.4.1) and `av1/<id>.gstparse.json.gz` (`header-struct`, §14.4.2)
+are the AV1 header goldens of WI-1.572 part c, written by the same `gen_av1.py` run from the same IVF file cut to at most
+8 temporal units: FFmpeg `-bsf:v trace_headers` through `normalize/trace_headers.py --codec av1` (bit offsets relative to
+the OBU payload, OBU header fields negative) and `gst_parse_oracle --codec av1 --ivf` through `normalize/gstparse.py`.
+`av1-index.json` records the temporal units each covers. `--oracles` selects a subset of the three oracles.
+
 ## Metric oracle goldens (WI-0.565)
 
 `metrics/` is written by `tools/goldens/gen_metrics.py` in the oracle image (workflow `goldens-metrics`), never by hand.

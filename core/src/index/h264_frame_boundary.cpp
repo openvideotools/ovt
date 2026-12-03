@@ -21,14 +21,59 @@ constexpr const char* kFirstMbZero = "SYN-H264-0060";
 
 }  // namespace
 
+PictureKey PictureKey::of(const syntax::h264::NalHeader& nal, const syntax::h264::SliceHeader& sh,
+                          uint32_t pic_order_cnt_type) noexcept {
+  PictureKey k;
+  k.frame_num = sh.frame_num;
+  k.pic_parameter_set_id = sh.pic_parameter_set_id;
+  k.field_pic_flag = sh.field_pic_flag;
+  k.bottom_field_flag = sh.bottom_field_flag;
+  k.reference = nal.nal_ref_idc != 0;
+  k.pic_order_cnt_type = pic_order_cnt_type;
+  k.pic_order_cnt_lsb = sh.pic_order_cnt_lsb;
+  k.delta_pic_order_cnt_bottom = sh.delta_pic_order_cnt_bottom;
+  k.delta_pic_order_cnt = sh.delta_pic_order_cnt;
+  k.idr = sh.IdrPicFlag;
+  k.idr_pic_id = sh.idr_pic_id;
+  return k;
+}
+
+std::vector<uint8_t> picture_rules(const PictureKey& p, const PictureKey& cur) {
+  std::vector<uint8_t> rules;
+  auto rule = [&rules](bool fired, uint8_t n) {
+    if (fired) {
+      rules.push_back(n);
+    }
+  };
+  rule(cur.frame_num != p.frame_num, 1);
+  rule(cur.pic_parameter_set_id != p.pic_parameter_set_id, 2);
+  rule(cur.field_pic_flag != p.field_pic_flag, 3);
+  rule(cur.field_pic_flag && p.field_pic_flag && cur.bottom_field_flag != p.bottom_field_flag, 4);
+  rule(cur.reference != p.reference, 5);
+  rule(cur.pic_order_cnt_type == 0 && p.pic_order_cnt_type == 0 &&
+           (cur.pic_order_cnt_lsb != p.pic_order_cnt_lsb ||
+            cur.delta_pic_order_cnt_bottom != p.delta_pic_order_cnt_bottom),
+       6);
+  rule(cur.pic_order_cnt_type == 1 && p.pic_order_cnt_type == 1 &&
+           (cur.delta_pic_order_cnt[0] != p.delta_pic_order_cnt[0] ||
+            cur.delta_pic_order_cnt[1] != p.delta_pic_order_cnt[1]),
+       7);
+  rule(cur.idr != p.idr, 8);
+  rule(cur.idr && p.idr && cur.idr_pic_id != p.idr_pic_id, 9);
+  return rules;
+}
+
 BoundaryDecision FrameBoundary::on_non_vcl(const syntax::h264::NalHeader& nal) {
   BoundaryDecision d;
   const uint32_t t = nal.nal_unit_type;
   if (rule10_type(t)) {
     d.role = UnitRole::Preceding;
-    if (picture_open_ && !au_started_) {
+    // After an end of sequence / stream the picture is closed, but its access unit is still being collected: the
+    // first rule-10 unit starts the next one, so a parameter set there is not taken as part of the old picture.
+    if ((picture_open_ || after_end_of_seq_) && !au_started_) {
       d.starts_access_unit = true;
       au_started_ = true;
+      after_end_of_seq_ = false;
     }
     rule10_since_vcl_ = picture_open_;
     return d;
@@ -42,6 +87,7 @@ BoundaryDecision FrameBoundary::on_non_vcl(const syntax::h264::NalHeader& nal) {
     picture_open_ = false;
     rule10_since_vcl_ = false;
     au_started_ = false;
+    after_end_of_seq_ = true;
     last_ = {};
   }
   return d;
@@ -60,48 +106,21 @@ BoundaryDecision FrameBoundary::on_slice(const syntax::h264::NalHeader& nal, con
     return on_slice_without_header(nal);
   }
   BoundaryDecision d;
-  Key cur;
-  cur.frame_num = sh.frame_num;
-  cur.pic_parameter_set_id = sh.pic_parameter_set_id;
-  cur.field_pic_flag = sh.field_pic_flag;
-  cur.bottom_field_flag = sh.bottom_field_flag;
-  cur.reference = nal.nal_ref_idc != 0;
-  cur.pic_order_cnt_type = pic_order_cnt_type;
-  cur.pic_order_cnt_lsb = sh.pic_order_cnt_lsb;
-  cur.delta_pic_order_cnt_bottom = sh.delta_pic_order_cnt_bottom;
-  cur.delta_pic_order_cnt = sh.delta_pic_order_cnt;
-  cur.idr = sh.IdrPicFlag;
-  cur.idr_pic_id = sh.idr_pic_id;
+  const PictureKey cur = PictureKey::of(nal, sh, pic_order_cnt_type);
 
   if (picture_open_) {
-    // A redundant coded picture belongs to its primary coded picture and is never compared (§7.4.1.2.4).
-    if (sh.redundant_pic_cnt > 0) {
+    // A redundant coded picture belongs to its primary coded picture and is never compared (§7.4.1.2.4), unless a
+    // rule-10 unit already started the next access unit: a redundant picture follows its primary picture inside one
+    // access unit, so after an AUD / SEI / SPS / PPS it cannot join the open picture (fuzz-nightly 2026-11-21, #767).
+    if (sh.redundant_pic_cnt > 0 && !rule10_since_vcl_) {
       d.role = UnitRole::RedundantSlice;
       d.picture_index = next_index_ - 1;
       return d;
     }
-    const Key& p = prev_;
-    auto rule = [&d](bool fired, uint8_t n) {
-      if (fired) {
-        d.rules.push_back(n);
-      }
-    };
-    rule(cur.frame_num != p.frame_num, 1);
-    rule(cur.pic_parameter_set_id != p.pic_parameter_set_id, 2);
-    rule(cur.field_pic_flag != p.field_pic_flag, 3);
-    rule(cur.field_pic_flag && p.field_pic_flag && cur.bottom_field_flag != p.bottom_field_flag, 4);
-    rule(cur.reference != p.reference, 5);
-    rule(cur.pic_order_cnt_type == 0 && p.pic_order_cnt_type == 0 &&
-             (cur.pic_order_cnt_lsb != p.pic_order_cnt_lsb ||
-              cur.delta_pic_order_cnt_bottom != p.delta_pic_order_cnt_bottom),
-         6);
-    rule(cur.pic_order_cnt_type == 1 && p.pic_order_cnt_type == 1 &&
-             (cur.delta_pic_order_cnt[0] != p.delta_pic_order_cnt[0] ||
-              cur.delta_pic_order_cnt[1] != p.delta_pic_order_cnt[1]),
-         7);
-    rule(cur.idr != p.idr, 8);
-    rule(cur.idr && p.idr && cur.idr_pic_id != p.idr_pic_id, 9);
-    rule(rule10_since_vcl_, 10);
+    d.rules = picture_rules(prev_, cur);
+    if (rule10_since_vcl_) {
+      d.rules.push_back(10);
+    }
     if (d.rules.empty()) {
       d.role = UnitRole::NextSlice;
       d.picture_index = next_index_ - 1;
@@ -138,6 +157,7 @@ BoundaryDecision FrameBoundary::on_slice(const syntax::h264::NalHeader& nal, con
   picture_open_ = true;
   rule10_since_vcl_ = false;
   au_started_ = false;
+  after_end_of_seq_ = false;
   return d;
 }
 

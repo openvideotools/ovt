@@ -8,10 +8,11 @@
  * work item (§16.2.6): ovt_metrics_list_descriptors with WI-3.300b (the plugin registry) and the
  * ovt_metrics_job_* functions with WI-3.300c (the job state machine). The job runs its state machine
  * (§9.2.3) and validates its inputs, but no metric is scored before the normalisation (WI-3.301) and
- * kernel (WI-3.306) work items land. The remaining §9.10 entry points arrive with their work items and are not declared
- * yet: ovt_metrics_job_set_alignment (WI-4.309); ovt_MapView, ovt_PlanePair, ovt_metrics_job_planes and ovt_metrics_map
- * (WI-3.316); ovt_metrics_push / ovt_metrics_finish (WI-3.533); the ovt_metrics_export_* functions (WI-3.312);
- * ovt_metrics_bd and ovt_BdResult (WI-3.313, WI-3.531).
+ * kernel (WI-3.306) work items land. WI-1.511 adds the public-layout structs ovt_MapView, ovt_PlanePair and
+ * ovt_BdResult. The remaining §9.10 entry points are declared, and added to core/ovt_core.map, by the work items
+ * that implement them, so that no header declares a symbol the library does not export: ovt_metrics_job_set_alignment
+ * (WI-4.309); ovt_metrics_job_planes and ovt_metrics_map (WI-3.316); ovt_metrics_push / ovt_metrics_finish
+ * (WI-3.533); the ovt_metrics_export_* functions (WI-3.312); ovt_metrics_bd and ovt_bdrate (WI-3.313, WI-3.531).
  *
  * Threading (§12.3.1 rule 4): an ovt_MetricsJob handle is not thread-safe; ovt_metrics_job_run blocks and is
  * called from a worker thread; the event callback runs on that thread.
@@ -22,6 +23,7 @@
 #include <stddef.h> /* NOLINT(modernize-deprecated-headers): a C11 header */
 #include <stdint.h> /* NOLINT(modernize-deprecated-headers): a C11 header */
 
+#include "ovt/decode.h"
 #include "ovt/jobs.h"
 #include "ovt/status.h"
 
@@ -55,9 +57,11 @@ OVT_API ovt_status ovt_metrics_list_descriptors(ovt_Buffer* out_descriptors_json
 
 /**
  * Creates a job from a MetricsJobSpec JSON object (§12.3.13):
- * `{"reference": "<path>", "distorted": ["<path>"], "metrics": [{"id": "psnr", "options": {...}}, "ssim"],
- *   "normalize": {NormalizationConfig, §9.2.4}, "align": "auto" | <int> | "none", "maps": false,
- *   "subsample": 1, "max_frames": 0, "frames": "0-299", "threads": 0}`.
+ * @code
+ * {"reference": "<path>", "distorted": ["<path>"], "metrics": [{"id": "psnr", "options": {...}}, "ssim"],
+ *  "normalize": {NormalizationConfig, §9.2.4}, "align": "auto" | <int> | "none", "maps": false,
+ *  "subsample": 1, "max_frames": 0, "frames": "0-299", "threads": 0}
+ * @endcode
  * Parsed strictly: an unknown key, a wrong type or an invalid NormalizationConfig is OVT_E_INVALID_ARG, and the
  * message naming the offending path is logged (ovt/log.h, module "metrics"). @p on_event (nullable) and
  * @p user are not owned by the
@@ -93,6 +97,54 @@ OVT_API ovt_status ovt_metrics_job_alignment(const ovt_MetricsJob* job, ovt_Buff
 
 /** Releases a job created by ovt_metrics_job_create(). The job MUST NOT be running. NULL is ignored. */
 OVT_API void ovt_metrics_job_release(ovt_MetricsJob* job);
+
+/** Header of a per-frame quality map blob (chapter 9 §9.7); opaque here, read through the chapter 9 layout. */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef struct ovt_MapBlobHeader ovt_MapBlobHeader;
+
+/**
+ * A per-frame quality map (§12.3.13; filled by ovt_metrics_map). Rule 7: the library sets struct_size; @c header
+ * and @c values point into the storage buffer the call hands out and stay valid as long as it does.
+ */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef struct ovt_MapView {
+  uint32_t struct_size;            /**< sizeof(ovt_MapView), set by the library. */
+  const ovt_MapBlobHeader* header; /**< MapBlobHeader of chapter 9 §9.7. */
+  const float* values;             /**< Row-major map values, header->width * header->height of them. */
+} ovt_MapView;
+
+/**
+ * The normalised reference and distorted planes of one frame (§12.3.13; filled by ovt_metrics_job_planes). Rule 7:
+ * the library sets struct_size. The embedded ovt_PlaneView is frozen (it cannot grow; rule 7).
+ */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef struct ovt_PlanePair {
+  uint32_t struct_size; /**< sizeof(ovt_PlanePair), set by the library. */
+  ovt_PlaneView ref;    /**< Reference plane. */
+  ovt_PlaneView dist;   /**< Distorted plane. */
+} ovt_PlanePair;
+
+/**
+ * Plain-C mirror of BdRateResult (chapter 06 §6.5; filled by ovt_bdrate, WI-3.531). Rule 7: the caller sets
+ * struct_size to sizeof(ovt_BdResult) before the call. @c range_mode is a static string owned by the library;
+ * @c anchor_name and @c test_name point into the caller's input strings; @c diagnostics is a caller-owned
+ * DiagnosticList (rule 3a) released with ovt_buffer_free(), also when the call did not return OVT_OK.
+ */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef struct ovt_BdResult {
+  uint32_t struct_size;    /**< sizeof(ovt_BdResult), set by the caller. */
+  double bd_rate_percent;  /**< BD-rate of the test curve against the anchor, in percent. */
+  double bd_quality;       /**< BD-quality (the metric's unit). */
+  double overlap_low;      /**< Lower end of the integration range (metric value). */
+  double overlap_high;     /**< Upper end of the integration range. */
+  double overlap_fraction; /**< Fraction of the anchor's range covered by both curves. */
+  int interpolator;        /**< ovt.fb.Interpolator value used. */
+  int log_base_bitrate;    /**< 1 when integrated over log10(bitrate). */
+  const char* range_mode;  /**< "overlap" or "anchor"; static string. */
+  const char* anchor_name; /**< The caller's anchor name. */
+  const char* test_name;   /**< The caller's test name. */
+  ovt_Buffer diagnostics;  /**< DiagnosticList (VQ-BD-0002..0004); caller-owned. */
+} ovt_BdResult;
 
 #ifdef __cplusplus
 }

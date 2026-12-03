@@ -29,6 +29,24 @@ elseif(NOT ANDROID)
   message(STATUS "OVT Studio builds without the PictureHost item (needs Qt >= 6.7 and OVT_BUILD_RENDER)")
 endif()
 
+# The NATIVE-mode host (WI-1.463, §11.2.1): portable in native_surface_host.cpp; the macOS backend (child
+# QWindow(MetalSurface) -> CAMetalLayer) is Objective-C++ with ARC. Other desktops have no backend in phase 1 (the
+# Linux host is WI-4.450). Also used by app/tests.
+if(APPLE)
+  enable_language(OBJCXX)
+endif()
+function(ovt_studio_add_native_host target)
+  set(app_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
+  target_sources(${target} PRIVATE "${app_dir}/src/native_surface_host.h" "${app_dir}/src/native_surface_host.cpp")
+  if(APPLE)
+    set(mm "${app_dir}/src/platform/mac_native_host.mm")
+    target_sources(${target} PRIVATE "${mm}")
+    set_source_files_properties("${mm}" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+    set_target_properties(${target} PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
+    target_link_libraries(${target} PRIVATE "-framework AppKit" "-framework QuartzCore")
+  endif()
+endfunction()
+
 # The passthrough shaders of PictureHost as resources under the module prefix
 # (:/qt/qml/OvtStudio/shaders/picture_quad.{vert,frag}.qsb). Also called by app/tests for the PictureHost test.
 function(ovt_studio_add_picture_shaders target)
@@ -50,12 +68,16 @@ endfunction()
 # files sit in app/qml/ (chapter 0 §0.4), but the aliases put them at the module root, so Main.qml is
 # qrc:/qt/qml/OvtStudio/Main.qml on every Qt version (RESOURCE_PREFIX is explicit because the /qt/qml default is
 # policy QTP0001 of Qt 6.5+, and the pinned Qt is 6.8 while distro builds may be older). OvtStyle.qml is a
-# singleton; the schema is the one spec file (docs/spec/schemas) that the program embeds.
+# singleton; the schemas (docs/spec/schemas) and the glossary chapter are the spec files the program embeds.
 function(ovt_studio_add_qml_module target)
   # Absolute paths: the function is also called from app/tests/qml.
   set(app_dir "${CMAKE_CURRENT_FUNCTION_LIST_DIR}")
   set(qml_files
       "${app_dir}/qml/Main.qml"
+      "${app_dir}/qml/AppShell.qml"
+      "${app_dir}/qml/MainToolBar.qml"
+      "${app_dir}/qml/StatusBar.qml"
+      "${app_dir}/qml/AndroidShell.qml"
       "${app_dir}/qml/Actions.qml"
       "${app_dir}/qml/OvtMenu.qml"
       "${app_dir}/qml/OvtMenuBar.qml"
@@ -64,6 +86,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/ShortcutLayer.qml"
       "${app_dir}/qml/Dialogs.qml"
       "${app_dir}/qml/dialogs/GotoDialog.qml"
+      "${app_dir}/qml/dialogs/SpecRefPopup.qml"
       "${app_dir}/qml/dialogs/PreferencesDialog.qml"
       "${app_dir}/qml/dialogs/KeymapDialog.qml"
       "${app_dir}/qml/dialogs/OpenAsDialog.qml"
@@ -77,7 +100,14 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/TimelinePanel.qml"
       "${app_dir}/qml/panels/RefGraphPanel.qml"
       "${app_dir}/qml/panels/BookmarksPanel.qml"
-      "${app_dir}/qml/panels/PicturePanel.qml")
+      "${app_dir}/qml/panels/StatisticsPanel.qml"
+      "${app_dir}/qml/panels/PicturePanel.qml"
+      "${app_dir}/qml/panels/HdrPanel.qml"
+      "${app_dir}/qml/panels/DisplayCapsPanel.qml"
+      "${app_dir}/qml/panels/HexPanel.qml"
+      "${app_dir}/qml/panels/SyntaxPanel.qml"
+      "${app_dir}/qml/controls/BitRibbon.qml"
+      "${app_dir}/qml/controls/AnalysisPendingBand.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
@@ -85,16 +115,17 @@ function(ovt_studio_add_qml_module target)
     set(picture_sources "${app_dir}/src/picture_frame.h" "${app_dir}/src/picture_host.h"
                         "${app_dir}/src/picture_host.cpp")
   endif()
+  # Android reads its Configuration, input devices and windowing mode in platform_android.cpp (WI-A.451).
+  set(platform_sources "")
+  if(ANDROID)
+    set(platform_sources "${app_dir}/src/platform/platform_android.cpp")
+  endif()
   # The dock manager (WI-1.451). Floating windows are compiled out of Android builds, not just hidden (§11.5.2).
-  foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator)
+  foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)
     list(APPEND qml_files "${app_dir}/qml/dock/${name}.qml")
   endforeach()
   if(NOT ANDROID)
     list(APPEND qml_files "${app_dir}/qml/dock/DockFloatingWindow.qml")
-  endif()
-  # The root item that QtQuickView loads on Android (WI-0.050), which cannot take the desktop ApplicationWindow.
-  if(ANDROID)
-    list(APPEND qml_files "${app_dir}/qml/AndroidShell.qml")
   endif()
   foreach(file IN LISTS qml_files)
     get_filename_component(alias "${file}" NAME)
@@ -108,6 +139,9 @@ function(ovt_studio_add_qml_module target)
   set_source_files_properties("${schema}" PROPERTIES QT_RESOURCE_ALIAS settings.schema.json)
   set(project_schema "${PROJECT_SOURCE_DIR}/docs/spec/schemas/ovtproj.schema.json")
   set_source_files_properties("${project_schema}" PROPERTIES QT_RESOURCE_ALIAS ovtproj.schema.json)
+  # The glossary chapter gives the Syntax panel's tooltips their one-sentence definitions (FR-SYN-017, WI-1.457).
+  set(glossary "${PROJECT_SOURCE_DIR}/docs/spec/02-glossary.md")
+  set_source_files_properties("${glossary}" PROPERTIES QT_RESOURCE_ALIAS glossary.md)
   # qt_add_qml_module generates the QML type registration from moc's metatypes.
   set_target_properties(${target} PROPERTIES AUTOMOC ON)
   qt_add_qml_module(
@@ -123,6 +157,7 @@ function(ovt_studio_add_qml_module target)
     SOURCES
     "${app_dir}/src/platform/platform.h"
     "${app_dir}/src/platform/platform.cpp"
+    ${platform_sources}
     "${app_dir}/src/settings.h"
     "${app_dir}/src/settings.cpp"
     "${app_dir}/src/models/diagnostics_model.h"
@@ -133,6 +168,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/keymap.cpp"
     "${app_dir}/src/goto_parser.h"
     "${app_dir}/src/goto_parser.cpp"
+    "${app_dir}/src/spec_ref.h"
+    "${app_dir}/src/spec_ref.cpp"
     "${app_dir}/src/models/sample_streams.h"
     "${app_dir}/src/models/sample_streams.cpp"
     "${app_dir}/src/models/jobs_model.h"
@@ -163,16 +200,51 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/unit_list_model.cpp"
     "${app_dir}/src/models/bookmarks_model.h"
     "${app_dir}/src/models/bookmarks_model.cpp"
+    "${app_dir}/src/models/frame_analysis_store.h"
+    "${app_dir}/src/models/frame_analysis_store.cpp"
+    "${app_dir}/src/models/analysis_host.h"
+    "${app_dir}/src/models/analysis_host.cpp"
+    "${app_dir}/src/stream_session.h"
+    "${app_dir}/src/stream_session.cpp"
+    "${app_dir}/src/models/stats_aggregator.h"
+    "${app_dir}/src/models/stats_aggregator.cpp"
     "${app_dir}/src/dock/dock_model.h"
     "${app_dir}/src/dock/dock_model.cpp"
+    "${app_dir}/src/picture_controller.h"
+    "${app_dir}/src/picture_controller.cpp"
+    "${app_dir}/src/platform/android_state.h"
+    "${app_dir}/src/platform/android_state.cpp"
+    "${app_dir}/src/compare_controller.h"
+    "${app_dir}/src/compare_controller.cpp"
+    "${app_dir}/src/render_stub.h"
+    "${app_dir}/src/render_stub.cpp"
+    "${app_dir}/src/models/hdr_metadata_model.h"
+    "${app_dir}/src/models/hdr_metadata_model.cpp"
+    "${app_dir}/src/native_surface_host.h"
+    "${app_dir}/src/native_surface_host.cpp"
+    "${app_dir}/src/models/hex_model.h"
+    "${app_dir}/src/models/hex_model.cpp"
+    "${app_dir}/src/models/syntax_glossary.h"
+    "${app_dir}/src/models/syntax_glossary.cpp"
+    "${app_dir}/src/models/syntax_tree_model.h"
+    "${app_dir}/src/models/syntax_tree_model.cpp"
+    "${app_dir}/src/models/syntax_filter_proxy.h"
+    "${app_dir}/src/models/syntax_filter_proxy.cpp"
+    # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
+    "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
+    # The YUView statistics exporter of the Statistics panel's CSV export (WI-0.089), likewise compiled in.
+    "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
     ${picture_sources}
     RESOURCES
     "${app_dir}/resources/icons/ovt-studio.svg"
     "${schema}"
-    "${project_schema}")
+    "${project_schema}"
+    "${glossary}")
   # src/platform too: the generated type registration includes the headers by file name.
   target_include_directories(${target} PRIVATE "${app_dir}/src" "${app_dir}/src/platform" "${app_dir}/src/models"
                                                "${app_dir}/src/dock" "${app_dir}/src/items")
+  # core/src for syntax/common/h273_names.h only (see the source list).
+  target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
   # ovt::core for ovt/jobs.h and ovt/log.h (the models use the exported C API only, see jobs_model.h).
   # ovt_schemas: ovt_model_generated.h and the FlatBuffers runtime for the index adapter (WI-1.455a; build tree only,
   # as for the core module objects).
@@ -180,6 +252,9 @@ function(ovt_studio_add_qml_module target)
                                           "$<BUILD_INTERFACE:ovt_schemas>" ovt::flags)
   # No QSettings anywhere in app/ (D8) and no Qt keyword macros (the headers use Q_SIGNALS).
   target_compile_definitions(${target} PRIVATE QT_NO_KEYWORDS)
+  if(APPLE)
+    ovt_studio_add_native_host(${target}) # the .mm backend; the portable part is in SOURCES above
+  endif()
   if(OVT_STUDIO_PICTURE_HOST)
     # render/src for the exported download helper of the Interop::None row (surface/output_download.h).
     # QRhi's headers (<rhi/qrhi.h>, semi-public since Qt 6.6) are on Qt6::GuiPrivate's include path.
@@ -210,6 +285,23 @@ add_dependencies(ovt_studio ovt_version_header)
 # Every user-visible product name derives from OVT_PRODUCT_NAME (chapter 15 §15.7.4).
 target_compile_definitions(ovt_studio PRIVATE "OVT_PRODUCT_NAME_VALUE=\"${OVT_PRODUCT_NAME}\"" QT_NO_KEYWORDS)
 ovt_set_license(ovt_studio "GPL-3.0-or-later")
+
+# The test IPC (chapter 14 §14.10.3, WI-1.465) is GPL app code for test lanes only: OVT_ENABLE_TEST_IPC is OFF by
+# default, so no preset and no packaging build (the macOS bundle, dist archives) contains it, and `--test-ipc` is not a
+# known option there. The `gui` CI job and local GUI test runs turn it on with -DOVT_ENABLE_TEST_IPC=ON. Even then
+# main.cpp starts the socket server only when the flag is given. Mouse and key events go through QTest, so Qt6::Test is
+# linked.
+option(OVT_ENABLE_TEST_IPC "Compile the test IPC server into ovt_studio (tests only, never for release)" OFF)
+if(OVT_ENABLE_TEST_IPC AND NOT OVT_BUILD_TESTS)
+  message(WARNING "OVT_ENABLE_TEST_IPC=ON needs OVT_BUILD_TESTS=ON: the test IPC is not built.")
+endif()
+if(OVT_ENABLE_TEST_IPC AND OVT_BUILD_TESTS AND NOT ANDROID)
+  find_package(Qt6 6.4 REQUIRED COMPONENTS Test)
+  target_sources(ovt_studio PRIVATE src/testipc/command_dispatch.h src/testipc/command_dispatch.cpp
+                                    src/testipc/test_ipc_server.h src/testipc/test_ipc_server.cpp)
+  target_link_libraries(ovt_studio PRIVATE Qt6::Test)
+  target_compile_definitions(ovt_studio PRIVATE OVT_ENABLE_TEST_IPC=1)
+endif()
 
 # Qt comes from tools/install_qt.py (aqtinstall, pinned in third_party/VERSIONS.md) or, for distro and
 # Flatpak builds, from the system; the licence manifest records it either way (chapter 15 §15.4). Walks the
