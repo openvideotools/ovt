@@ -12,10 +12,7 @@
 // thread, no cropping so that the picture is the decoded picture of H.265 D.3.19, which the plugin's planes are too).
 // Each picture is compared as one MD5 per plane, so a failure names the picture and the plane.
 //
-// SLIST_A_Sony_5 is left out: libde265 1.0.15 mis-decodes it (#254, the same exclusion as the SEI test). RAP_B_Bossen_2
-// is left out too: on CI FFmpeg outputs a picture (output index 69 of 80) that no libde265 picture equals, after the
-// end-of-sequence CRA with RASL pictures, and without the stream here which of the two decoders is right is open
-// (#620); the HM grid test still covers its decode.
+// SLIST_A_Sony_5 is left out: libde265 1.0.15 mis-decodes it (#254, the same exclusion as the SEI test).
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
 #include <catch2/generators/catch_generators_range.hpp>
@@ -61,6 +58,10 @@ struct Picture {
   int sample_bytes = 0;
   std::vector<Md5> planes;
 
+  // The plugin's PicOrderCntVal and decode index, for the listing a failure prints (FFmpeg's stay -1: not compared).
+  int64_t poc = -1;
+  int32_t decode_index = -1;
+
   bool operator==(const Picture& o) const {
     return width == o.width && height == o.height && sample_bytes == o.sample_bytes && planes == o.planes;
   }
@@ -69,6 +70,27 @@ struct Picture {
 std::string describe(const Picture& p) {
   return std::to_string(p.width) + "x" + std::to_string(p.height) + ", " + std::to_string(p.sample_bytes) +
          " byte samples, " + std::to_string(p.planes.size()) + " planes";
+}
+
+// One line per picture: output index, plugin POC and decode index when known, and the first bytes of the luma MD5.
+std::string listing(const std::vector<Picture>& pics) {
+  static constexpr std::string_view kHex = "0123456789abcdef";
+  std::string out;
+  for (size_t i = 0; i < pics.size(); ++i) {
+    out += "\n  " + std::to_string(i);
+    if (pics[i].decode_index >= 0) {
+      out += " poc " + std::to_string(pics[i].poc) + " dec " + std::to_string(pics[i].decode_index);
+    }
+    out += " Y ";
+    if (!pics[i].planes.empty()) {
+      for (size_t b = 0; b < 4; ++b) {
+        const auto byte = static_cast<size_t>(pics[i].planes[0][b]);
+        out += kHex[byte >> 4U];
+        out += kHex[byte & 0xFU];
+      }
+    }
+  }
+  return out;
 }
 
 struct FormatContextDeleter {
@@ -196,6 +218,9 @@ std::vector<std::pair<size_t, size_t>> annexb_nals(const std::vector<uint8_t>& s
 // The Reconstruction planes of one pull()ed FrameAnalysis, hashed the way picture_of() does.
 Picture plugin_picture(const ovt_AnalysisDecoderApi& api, ovt_AnalysisDecoder* dec, const ovt::fb::FrameAnalysis& fa) {
   Picture p;
+  REQUIRE(fa.frame() != nullptr);
+  p.poc = fa.frame()->poc();
+  p.decode_index = fa.frame()->id() != nullptr ? fa.frame()->id()->decode_index() : -1;
   REQUIRE(fa.planes() != nullptr);
   for (const ovt::fb::PlaneRef* ref : *fa.planes()) {
     REQUIRE(ref->stage() == ovt::fb::PlaneStage::Reconstruction);
@@ -263,37 +288,21 @@ void compare_with_ffmpeg(std::string_view id) {
   const std::vector<Picture> got = plugin_pictures(bytes, 1);
   REQUIRE(!ref.empty());
   INFO("FFmpeg output " << ref.size() << " pictures, ovt-plugin-de265 " << got.size());
-  // libde265 outputs 10 pictures of NoOutPrior_A that no_output_of_prior_pics_flag discards (H.265 C.5.2.2) and FFmpeg
-  // drops, a plugin output bug tracked in #619. On that stream every FFmpeg picture must still equal a plugin picture,
-  // in order, and the plugin has exactly 10 more; everywhere else the two outputs must be the same sequence.
-  std::vector<size_t> match(ref.size());
-  if (id == "jctvc_NoOutPrior_A_Qualcomm_1") {
-    REQUIRE(got.size() == ref.size() + 10);  // #619
-    size_t g = 0;
-    for (size_t i = 0; i < ref.size(); ++i, ++g) {
-      while (g < got.size() && !(got[g] == ref[i])) {
-        ++g;
-      }
-      INFO("FFmpeg picture " << i << " has no equal plugin picture after plugin picture " << (g == got.size() ? 0 : g));
-      REQUIRE(g < got.size());
-      match[i] = g;
-    }
-  } else {
+  if (got.size() != ref.size()) {
+    INFO("FFmpeg output order:" << listing(ref));
+    INFO("plugin output order:" << listing(got));
     REQUIRE(got.size() == ref.size());
-    for (size_t i = 0; i < ref.size(); ++i) {
-      match[i] = i;
-    }
   }
   for (size_t i = 0; i < ref.size(); ++i) {
-    const Picture& a = got[match[i]];
     INFO("picture " << i << " (output order)");
-    REQUIRE(a.width == ref[i].width);
-    REQUIRE(a.height == ref[i].height);
-    REQUIRE(a.sample_bytes == ref[i].sample_bytes);
-    REQUIRE(a.planes.size() == ref[i].planes.size());
+    REQUIRE(got[i].width == ref[i].width);
+    REQUIRE(got[i].height == ref[i].height);
+    REQUIRE(got[i].sample_bytes == ref[i].sample_bytes);
+    REQUIRE(got[i].planes.size() == ref[i].planes.size());
     for (size_t plane = 0; plane < ref[i].planes.size(); ++plane) {
       INFO("plane " << plane << " of " << describe(ref[i]));
-      CHECK(a.planes[plane] == ref[i].planes[plane]);
+      INFO("plugin POC " << got[i].poc << ", decode index " << got[i].decode_index);
+      CHECK(got[i].planes[plane] == ref[i].planes[plane]);
     }
   }
   // Frame threads and slice threads must not change a sample.
@@ -308,22 +317,38 @@ void compare_with_ffmpeg(std::string_view id) {
 // The `jctvc` Main / Main 10 fast subset: every stream with an HM grid golden (tests/golden/h265/<id>.hm-grid.json.gz,
 // which is what test_de265_map.cpp compares) and AMP_A (hm-cutree golden), less SLIST_A_Sony_5 (#254) and
 // MVCLIP_A_qualcomm_3 (nightly).
-constexpr std::array<std::string_view, 30> kStreams = {
-    "jctvc_AMP_A_Samsung_7",         "jctvc_CAINIT_A_SHARP_4",
-    "jctvc_CONFWIN_A_Sony_1",        "jctvc_EXT_A_ericsson_4",
-    "jctvc_FILLER_A_Sony_1",         "jctvc_HRD_A_Fujitsu_3",
-    "jctvc_MAXBINS_A_TI_5",          "jctvc_MERGE_B_TI_3",
-    "jctvc_MVEDGE_A_qualcomm_3",     "jctvc_NUT_A_ericsson_5",
-    "jctvc_NoOutPrior_A_Qualcomm_1", "jctvc_OPFLAG_A_Qualcomm_1",
-    "jctvc_PMERGE_A_TI_3",           "jctvc_POC_A_Bossen_3",
-    "jctvc_PPS_A_qualcomm_7",        "jctvc_RAP_A_docomo_6",
-    "jctvc_RPS_A_docomo_5",          "jctvc_RPS_B_qualcomm_5",
-    "jctvc_RPS_C_ericsson_5",        "jctvc_RPS_D_ericsson_6",
-    "jctvc_RPS_E_qualcomm_5",        "jctvc_RPS_F_docomo_2",
-    "jctvc_SAO_A_MediaTek_4",        "jctvc_STRUCT_B_Samsung_7",
-    "jctvc_TSCL_A_VIDYO_5",          "jctvc_VPSID_A_VIDYO_2",
-    "jctvc_WPP_A_ericsson_MAIN10_2", "jctvc_WPP_A_ericsson_MAIN_2",
-    "jctvc_WP_A_Toshiba_3",          "jctvc_ipcm_A_NEC_3",
+constexpr std::array<std::string_view, 31> kStreams = {
+    "jctvc_AMP_A_Samsung_7",
+    "jctvc_CAINIT_A_SHARP_4",
+    "jctvc_CONFWIN_A_Sony_1",
+    "jctvc_EXT_A_ericsson_4",
+    "jctvc_FILLER_A_Sony_1",
+    "jctvc_HRD_A_Fujitsu_3",
+    "jctvc_MAXBINS_A_TI_5",
+    "jctvc_MERGE_B_TI_3",
+    "jctvc_MVEDGE_A_qualcomm_3",
+    "jctvc_NUT_A_ericsson_5",
+    "jctvc_NoOutPrior_A_Qualcomm_1",
+    "jctvc_OPFLAG_A_Qualcomm_1",
+    "jctvc_PMERGE_A_TI_3",
+    "jctvc_POC_A_Bossen_3",
+    "jctvc_PPS_A_qualcomm_7",
+    "jctvc_RAP_A_docomo_6",
+    "jctvc_RAP_B_Bossen_2",
+    "jctvc_RPS_A_docomo_5",
+    "jctvc_RPS_B_qualcomm_5",
+    "jctvc_RPS_C_ericsson_5",
+    "jctvc_RPS_D_ericsson_6",
+    "jctvc_RPS_E_qualcomm_5",
+    "jctvc_RPS_F_docomo_2",
+    "jctvc_SAO_A_MediaTek_4",
+    "jctvc_STRUCT_B_Samsung_7",
+    "jctvc_TSCL_A_VIDYO_5",
+    "jctvc_VPSID_A_VIDYO_2",
+    "jctvc_WPP_A_ericsson_MAIN10_2",
+    "jctvc_WPP_A_ericsson_MAIN_2",
+    "jctvc_WP_A_Toshiba_3",
+    "jctvc_ipcm_A_NEC_3",
 };
 
 }  // namespace
