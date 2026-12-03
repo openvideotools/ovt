@@ -32,6 +32,22 @@ step() { printf '\n==> %s\n' "$*"; }
 warn() { printf 'warning: %s\n' "$*" >&2; }
 die()  { printf 'error: %s\n' "$*" >&2; exit 1; }
 
+# retry <command...>: up to 5 attempts, 20/40/80/160 s apart. GitHub release downloads (vcpkg's tool binary, cmake
+# and ninja) failed intermittently with HTTP 618 for hours on 2026-12-01, and neither curl --retry nor vcpkg retries
+# a 6xx status.
+retry() {
+  local delay=20 attempt=1
+  until "$@"; do
+    if [ "$attempt" -ge 5 ]; then
+      return 1
+    fi
+    warn "attempt $attempt of '$*' failed; retrying in ${delay}s"
+    sleep "$delay"
+    attempt=$((attempt + 1))
+    delay=$((delay * 2))
+  done
+}
+
 # version_ge <have> <want>: true when dotted version have >= want.
 version_ge() {
   local IFS=.
@@ -287,10 +303,14 @@ cd "$OVT_ROOT"
 if [ -f .gitmodules ] && grep -q 'third_party/vcpkg' .gitmodules; then
   git submodule update --init third_party/vcpkg
   if [ ! -x third_party/vcpkg/vcpkg ]; then
-    third_party/vcpkg/bootstrap-vcpkg.sh -disableMetrics
+    retry third_party/vcpkg/bootstrap-vcpkg.sh -disableMetrics
   else
     say "vcpkg already bootstrapped"
   fi
+  # vcpkg downloads these on first use when the host's are older than it requires; fetching them here retries.
+  for tool in cmake ninja; do
+    retry third_party/vcpkg/vcpkg fetch "$tool" --disable-metrics >/dev/null
+  done
 else
   warn "no third_party/vcpkg submodule in this checkout; skipped"
 fi

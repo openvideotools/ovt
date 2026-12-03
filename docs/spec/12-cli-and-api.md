@@ -1000,7 +1000,7 @@ ovt_status ovt_container_fragments(ovt_Container*, int track_index, ovt_Job* job
 ovt_status ovt_container_encryption(ovt_Container*, int track_index, uint64_t first, uint64_t count /*0 = all*/, ovt_Buffer* out /* EncryptionInfo */);
 ovt_status ovt_container_hdr_metadata(ovt_Container*, int track_index, ovt_Job* job, ovt_Buffer* out /* HdrMetadata */, ovt_ColorDescription* out_color /*nullable*/);
 ovt_status ovt_container_items(ovt_Container*, ovt_Buffer* out /* a ContainerRoot (identifier OVTC) carrying only items:[ItemInfo]; empty for an ISOBMFF file without HEIF items, OVT_E_UNSUPPORTED for other formats (#930) */);           /* phase 4, HEIF/AVIF (WI-4.213) */
-ovt_status ovt_container_item_bytes(ovt_Container*, uint32_t item_id, ovt_Buffer* out);                              /* phase 4 */
+ovt_status ovt_container_item_bytes(ovt_Container*, uint32_t item_id, ovt_Buffer* out /* the item's bytes; OVT_E_INVALID_ARG for a NULL arg or an item_id not in iinf; OVT_E_UNSUPPORTED for construction_method 2, an extent whose data_reference_index is not the self-contained url entry, or more than 1 GiB in total; OVT_E_CORRUPT (last-error Diagnostic CNT-8003 with the item id) for an extent outside the file or idat; OVT_E_IO for a read error inside a valid extent; a zero-length item is OVT_OK with an empty buffer (#930) */);   /* phase 4 (WI-4.213) */
 ovt_status ovt_container_validate(ovt_Container*, ovt_Buffer* out /* [Diagnostic] as DiagnosticList */);
 ovt_status ovt_container_demux_check(ovt_Container*, ovt_Buffer* out /* DiagnosticList: the CNT-0901..0904 findings of the track ↔ stream matching, chapter 08 §8.1.4; opens the libavformat Demuxer over the container's file (chapter 08 §8.7) and runs match_tracks; `ovt probe --demux-check` (WI-1.232b) */);
 ovt_status ovt_container_list_diagnostics(ovt_Buffer* out /* DiagnosticRegistry: the CNT-* table of chapter 08 §8.5 */);   /* no handle; `ovt probe --list-diagnostics` */
@@ -1032,7 +1032,7 @@ ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_Buffer* o
    Both are declared in ovt/syntax.h, created with these two functions only; ovt_syntax_* arrive with their WIs (#674). */
 
 typedef struct ovt_Stream ovt_Stream;
-ovt_status ovt_stream_open(ovt_Container*, int track_index, ovt_Stream** out);
+ovt_status ovt_stream_open(ovt_Container*, int track_index, ovt_Stream** out);   /* annexb/obu/ivf: WI-1.121; ISOBMFF and Role B formats: WI-1.131 (#942); track_index −1 = FR-GEN-005 default */
 uint8_t    ovt_stream_codec(const ovt_Stream*);                                  /* ovt.fb.Codec */
 typedef enum ovt_IndexFlags { OVT_INDEX_ALLOW_PARTIAL = 1 } ovt_IndexFlags;    /* stream options for build_index (#710) */
 ovt_status ovt_stream_set_index_flags(ovt_Stream*, uint32_t flags);              /* ovt_IndexFlags bits; applies to the next build_index; chapter 07 §7.4.6 */
@@ -1636,7 +1636,7 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 ### WI-2.523 — `ovt_analysis_range` callback API and LRU plane store exposure
 **Goal:** Implement the range API and `ovt_analysis_plane(_copy)` with the 4-frame plane LRU of §0.7 rule 3.
 **Depends on:** WI-2.151, WI-2.152 (analysis host).
-**Produces:** `core/src/analysis/c_api.cpp`, tests.
+**Produces:** `core/src/api/analysis_api.cpp` (extended: `ovt_analysis_range`, `ANA-LRU-0001`; the home of every `ovt_analysis_*` entry point per §12.3.1 rule 8 and WI-2.151 — the former `core/src/analysis/c_api.cpp` was a stale name, #935), `core/tests/analysis/test_analysis_api.cpp` (range and eviction tests), `core/tests/analysis/mock_plugin/mock_plugin.cpp` (`OVT_MOCK_PLANE_SIZE` knob).
 **Interface:** §12.3.10.
 **Steps:** 1. `ovt_analysis_range`: iterate decode indices through the analysis host, invoking the callback inside a `noexcept` wrapper (rule 8) and translating a non-zero return into `OVT_E_CANCELLED`; 2. `blob_id` → `PictureStore` lookup (chapter 06 §6.6) for `ovt_analysis_plane`, tightly packed copy for `_plane_copy`; 3. LRU of 4 frames with `ANA-LRU-0001` on a miss; 4. tests with the 60-frame synthetic GOP and RSS measurement.
 **Acceptance tests:** 1. Given a 60-frame GOP, When `ovt_analysis_range(0,59)`, Then callback invoked 60 times in decode order and RSS stays < 1 GB at 4K. 2. Given a `blob_id` of a frame evicted from the LRU, When `ovt_analysis_plane` is called with it, Then `ovt_analysis_plane` returns `OVT_E_INVALID_ARG` with diagnostic `ANA-LRU-0001`.

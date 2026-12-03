@@ -627,6 +627,10 @@ uint64_t decode_tmcd_name(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& 
 
 }  // namespace
 
+void read_sample_entry_prefix(BoxContext& ctx, FieldBuilder& fb) {
+  sample_entry_prefix(ctx, fb);
+}
+
 void check_stsd_entry_count(fb::BoxNodeT& stsd) {
   const auto count = std::ranges::find_if(stsd.fields, [](const auto& f) { return f && f->name == "entry_count"; });
   if (count == stsd.fields.end()) {

@@ -6,6 +6,7 @@
 #include "syntax_golden.h"
 
 #include "h264_derived.h"
+#include "unit_tree.h"
 
 #include <fmt/format.h>
 
@@ -57,15 +58,19 @@ void collect_diagnostics(const SyntaxNodeData& node, std::vector<UnitDiagnostic>
   }
 }
 
-void finish_unit(SyntaxBuilder& b, ParsedUnit& unit) {
+}  // namespace
+
+void finish_unit(SyntaxBuilder& b, ParsedUnit& unit, std::string_view root_name) {
   SyntaxNodeBuffer tree = b.finish();
   if (tree.empty()) {
     return;
   }
-  tree.set_root_name("nal_unit");
+  tree.set_root_name(root_name);
   collect_diagnostics(*tree.root(), unit.diagnostics);
   unit.tree = tree.to_flatbuffer();
 }
+
+namespace {
 
 uint32_t h26x_type(std::span<const uint8_t> unit, Codec codec) {
   if (unit.empty()) {
@@ -132,6 +137,7 @@ struct Collect {
   const std::set<std::string>& ignored;
   const std::set<std::string>& byte_arrays;
   std::vector<Element>& out;
+  bool skip_valued_parents = false;
 };
 
 bool ignored_name(const Collect& c, const std::string& name) {
@@ -144,16 +150,18 @@ void collect_elements(const fb::SyntaxNode& n, const Collect& c) {
   const fb::BitSpan* span = n.span();
   const uint64_t offset = span != nullptr ? span->bit_offset() : 0U;
   const uint64_t length = span != nullptr ? span->bit_length() : 0U;
+  const auto origin = static_cast<int64_t>(c.unit.origin_bits);
   if (kind == fb::SyntaxValueKind::Bytes) {
     // Byte-aligned byte arrays only; the bytes come from the RBSP (the tree keeps a copy only up to 256 bytes).
     if (c.byte_arrays.contains(name) && offset % 8 == 0 && length % 8 == 0 &&
         (offset + length) / 8 <= c.unit.rbsp.size()) {
       for (uint64_t bit = offset; bit < offset + length; bit += 8) {
-        c.out.push_back({c.unit.index, name, bit, 8, c.unit.rbsp.at(bit / 8)});
+        c.out.push_back({c.unit.index, name, static_cast<int64_t>(bit) - origin, 8, c.unit.rbsp.at(bit / 8)});
       }
     }
-  } else if (kind != fb::SyntaxValueKind::None && !ignored_name(c, name)) {
-    c.out.push_back({c.unit.index, name, offset, length, node_value(n)});
+  } else if (kind != fb::SyntaxValueKind::None && !ignored_name(c, name) &&
+             (!c.skip_valued_parents || n.children() == nullptr || n.children()->empty())) {
+    c.out.push_back({c.unit.index, name, static_cast<int64_t>(offset) - origin, length, node_value(n)});
   }
   if (n.children() != nullptr) {
     for (const fb::SyntaxNode* child : *n.children()) {
@@ -342,6 +350,13 @@ std::string golden_structure(const nlohmann::json& unit, const GstMap& map) {
   return {};
 }
 
+// True when `ovt` is a prefix of `golden` and the rest of `golden` is zeros.
+bool zero_padded(const std::vector<int64_t>& golden, const std::vector<int64_t>& ovt) {
+  return ovt.size() < golden.size() && std::equal(ovt.begin(), ovt.end(), golden.begin()) &&
+         std::all_of(
+             golden.begin() + static_cast<std::ptrdiff_t>(ovt.size()), golden.end(), [](int64_t v) { return v == 0; });
+}
+
 template <class Note>
 void compare_unit(const std::string& unit_key, const std::string& structure, const nlohmann::json& golden,
                   const ParsedUnit& u, const GstMap& map, const Note& note) {
@@ -372,7 +387,7 @@ void compare_unit(const std::string& unit_key, const std::string& structure, con
         note(
             fmt::format("golden unit {} {}: {} = {} | OVT has no {}", unit_key, structure, raw_key, join(values), key));
       }
-    } else if (it->second != values) {
+    } else if (it->second != values && !(map.zero_padded_arrays && zero_padded(values, it->second))) {
       note(fmt::format("golden unit {} {}: {} = {} | OVT {} = {}", unit_key, structure, raw_key, join(values), key,
                        join(it->second)));
     }
@@ -547,20 +562,21 @@ std::vector<ParsedUnit> parse_h264(std::span<const std::span<const uint8_t>> uni
       unit.parse_error = true;
       unit.diagnostics.push_back({e.code, "Error", e.bit_offset, 0});
     }
-    finish_unit(b, unit);
+    finish_unit(b, unit, "nal_unit");
     out.push_back(std::move(unit));
   }
   return out;
 }
 
 std::vector<Element> ovt_elements(std::span<const ParsedUnit> units, const std::set<std::string>& ignored,
-                                  const std::set<std::string>& byte_arrays) {
+                                  const std::set<std::string>& byte_arrays, bool skip_valued_parents) {
   std::vector<Element> out;
   for (const ParsedUnit& u : units) {
     if (u.tree.empty()) {
       continue;
     }
-    collect_elements(*flatbuffers::GetRoot<fb::SyntaxNode>(u.tree.data()), Collect{u, ignored, byte_arrays, out});
+    collect_elements(*flatbuffers::GetRoot<fb::SyntaxNode>(u.tree.data()),
+                     Collect{u, ignored, byte_arrays, out, skip_valued_parents});
   }
   sort_elements(out);
   return out;
@@ -574,7 +590,7 @@ std::vector<Element> golden_elements(const nlohmann::json& golden, const std::ma
     if (const auto it = rename.find(name); it != rename.end()) {
       name = it->second;
     }
-    out.push_back({e.at("unit").get<uint32_t>(), std::move(name), e.at("bit_offset").get<uint64_t>(),
+    out.push_back({e.at("unit").get<uint32_t>(), std::move(name), e.at("bit_offset").get<int64_t>(),
                    e.at("bit_length").get<uint64_t>(), e.at("value")});
   }
   sort_elements(out);
@@ -694,12 +710,38 @@ GstMap read_gst_map(const std::filesystem::path& path, Codec codec) {
   for (const auto& [k, v] : rename.items()) {
     map.rename.emplace(k, v.get<std::string>());
   }
+  map.by_unit_index = c.value("by_unit_index", false);
+  map.zero_padded_arrays = c.value("zero_padded_arrays", false);
   const auto skip = c.value("skip", nlohmann::json::object());
   for (const auto& [k, v] : skip.items()) {
     map.skip.emplace(k, v.get<std::string>());
   }
   return map;
 }
+
+namespace {
+
+// AV1 (GstMap::by_unit_index): the golden's unit keys are OVT's unit indices, and a unit may carry several
+// structures (an OBU header beside its payload structure).
+template <class Note>
+void compare_by_unit_index(const nlohmann::json& golden, std::span<const ParsedUnit> units, const GstMap& map,
+                           const Note& note) {
+  for (const auto& [unit_key, unit] : golden.items()) {
+    const auto index = static_cast<uint32_t>(std::stoull(unit_key));
+    const auto it = std::find_if(units.begin(), units.end(), [&](const ParsedUnit& u) { return u.index == index; });
+    if (it == units.end()) {
+      note(fmt::format("golden unit {}: OVT has no unit {}", unit_key, index));
+      continue;
+    }
+    for (const auto& [k, v] : unit.items()) {
+      if (map.structs.contains(k)) {
+        compare_unit(unit_key, k, v, *it, map, note);
+      }
+    }
+  }
+}
+
+}  // namespace
 
 std::vector<std::string> gst_compare(const nlohmann::json& golden, std::span<const ParsedUnit> units, const GstMap& map,
                                      size_t max_lines) {
@@ -716,6 +758,13 @@ std::vector<std::string> gst_compare(const nlohmann::json& golden, std::span<con
       return std::find(kv.second.begin(), kv.second.end(), u.type) != kv.second.end();
     });
   };
+  if (map.by_unit_index) {
+    compare_by_unit_index(golden, units, map, note);
+    if (differences > max_lines) {
+      lines.push_back(fmt::format("... and {} more differences", differences - max_lines));
+    }
+    return lines;
+  }
   size_t next = 0;  // next OVT unit to match
   for (const auto& [unit_key, unit] : golden.items()) {
     const auto structure = golden_structure(unit, map);

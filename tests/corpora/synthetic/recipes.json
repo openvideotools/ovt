@@ -363,9 +363,15 @@
       {"cmd": ["mp4encrypt", "--method", "PIFF-CTR", "--key", "1:00112233445566778899aabbccddeeff:0a610676cb88f302", "--property", "1:KID:0123456789abcdef0123456789abcdef", "f_piff.mp4", "e_piff.ismv"]},
       {"cmd": ["{python}", "{repo}/tools/mp4_pin_times.py", "e_piff.ismv", "syn_mp4_piff.ismv"]}]},
     {"recipe": "70", "id": "syn_m4a_itunes", "features": ["ilst"], "tags": ["fast"], "files": ["syn_m4a_itunes.m4a"], "aliases": ["itunes_tagged.m4a"], "steps": [
-      {"cmd": ["ffmpeg", "-f", "lavfi", "-i", "sine=f=440:d=5", "-c:a", "aac", "-metadata", "title=Title", "-metadata", "artist=Artist", "-metadata", "location=+48.8584+002.2945/", "-f", "ipod", "syn_m4a_itunes.m4a"]}]},
+      {"cmd": ["ffmpeg", "-f", "lavfi", "-i", "sine=f=440:d=5", "-c:a", "aac", "-metadata", "title=Title", "-metadata", "artist=Artist", "-metadata", "track=3/12", "-metadata", "location=+48.8584+002.2945/", "-f", "ipod", "syn_m4a_itunes.m4a"]}]},
     {"recipe": "70", "id": "syn_mp4_nero_chapters", "features": ["chpl"], "tags": ["fast"], "needs": ["syn_h264_multislice_cavlc"], "files": ["syn_mp4_nero_chapters.mp4"], "aliases": ["nero_chapters.mp4"], "steps": [
       {"cmd": ["MP4Box", "-for-test", "-add", "syn_h264_multislice_cavlc.264:fps=30", "-chap", "{repo}/tests/corpora/synthetic/chapters.txt", "-new", "syn_mp4_nero_chapters.mp4"]}]},
+    {"recipe": "80", "id": "syn_3gp_asset", "features": ["3gp", "udta"], "tags": ["fast"], "files": ["syn_3gp_asset.3gp"], "aliases": ["asset_3gpp.3gp"], "steps": [
+      {"cmd": ["ffmpeg", "-f", "lavfi", "-i", "sine=f=440:d=2", "-c:a", "aac", "-metadata", "title=Title", "-metadata", "artist=Artist", "-metadata", "genre=Genre", "-metadata", "album=Album", "-metadata", "date=2026", "-metadata", "location=+48.8584+002.2945/", "-f", "3gp", "syn_3gp_asset.3gp"]}]},
+    {"recipe": "80", "id": "syn_mov_text_chapters", "features": ["mov", "text"], "tags": ["fast"], "needs": ["syn_h264_multislice_cavlc"], "files": ["syn_mov_text_chapters.mov"], "aliases": ["text_chapters.mov"], "steps": [
+      {"cmd": ["ffmpeg", "-i", "syn_h264_multislice_cavlc.264", "-i", "{repo}/tests/corpora/synthetic/chapters.ffmeta", "-map_metadata", "1", "-c", "copy", "-f", "mov", "syn_mov_text_chapters.mov"]}]},
+    {"recipe": "79", "id": "syn_mp4_sv3d_equi", "features": ["sv3d", "spherical"], "tags": ["fast"], "needs": ["syn_h264_multislice_cavlc_mp4"], "files": ["syn_mp4_sv3d_equi.mp4"], "aliases": ["spherical_equi.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/inject_sv3d.py", "syn_h264_multislice_cavlc.mp4", "syn_mp4_sv3d_equi.mp4"]}]},
     {"recipe": "70", "id": "syn_avif_10bit", "features": ["avif"], "tags": ["fast"], "needs": ["src_1080p_10bit.y4m"], "files": ["syn_avif_10bit.avif"], "aliases": ["avif_10bit.avif"], "steps": [
       {"cmd": ["ffmpeg", "-i", "src_1080p_10bit.y4m", "-frames:v", "1", "-c:v", "libaom-av1", "-threads", "1", "-pix_fmt", "yuv420p10le", "-still-picture", "1", "-f", "avif", "syn_avif_10bit.avif"]}]},
     {"recipe": "71", "id": "syn_mkv_h264", "features": ["mkv"], "tags": ["fast"], "needs": ["syn_h264_multislice_cavlc_mp4"], "files": ["syn_mkv_h264.mkv"], "steps": [

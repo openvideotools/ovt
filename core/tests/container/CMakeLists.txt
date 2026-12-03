@@ -13,11 +13,13 @@ add_executable(
   c_api_test.cpp
   decoders_fragment_boxes_test.cpp
   decoders_heif_test.cpp
+  heif_items_test.cpp
   decoders_index_test.cpp
   decoders_codec_config_test.cpp
   decoders_colour_test.cpp
   decoders_encryption_test.cpp
   decoders_movie_test.cpp
+  phase4_decoders_test.cpp
   decoders_sample_entries_test.cpp
   decoders_sample_groups_test.cpp
   decoders_sample_tables_test.cpp

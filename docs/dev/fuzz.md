@@ -201,6 +201,7 @@ FR-CNT-106 asks for a libFuzzer target for every container parser (chapter 8 §8
 | `isobmff_tree` | the whole file | open, tree, expand of every box, track info, sample table, fragments, HDR, edit list, validation, brands |
 | `isobmff_sample_table` | the whole file | `expand_sample_table()` per `trak` (twice, byte-identical), `slice_sample_table()` with clamped ranges, column lengths against `count` |
 | `isobmff_fragments`, `isobmff_hdr_summary` | the whole file | `FragmentTimeline` builder; HdrMetadata summary and probe |
+| `heif_items` | the whole file | item index (`iloc`, `iinf`, `iref`, `ipma`), `grid`/`iovl` payload decoders, `ovt_container_items`, `ovt_container_item_bytes` |
 | `isobmff_box_decoders` | selector byte, version, flags, context bits, payload | one hand box decoder (a row of `fuzz_box_cases.inc`) on a bare payload |
 | `annexb_split`, `obu_split`, `unit_split`, `ivf`, `y4m`, `raw_format_string`, `container_sniff`, `mpegts`, `m3u8`, `mpd`, `demuxer_open` | bytes | the splitters, the sniffer, the format parsers and the libavformat adapter |
 

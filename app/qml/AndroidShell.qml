@@ -181,6 +181,8 @@ Page {
     // joins the saved state (it is created with the dock, before this runs).
     Component.onCompleted: {
         Bookmarks.attach(Project, Selection)
+        // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
+        StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
         uiState.picture = root.pictureController()
     }
 }
