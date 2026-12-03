@@ -37,6 +37,7 @@ include(OvtOptions) # all options of §13.2.2 and their validation
 include(OvtCorpora) # OVT_CORPORA_DIR consumers: tagged-subset gate, skip-not-fail (WI-0.040)
 include(OvtVersion) # OVT_VERSION_FULL = <VERSION>[<suffix>]+<git sha> (FR-GEN-010)
 include(OvtCompilerFlags) # ovt::flags (§13.2.5)
+include(OvtExport) # ovt_core_apply_export_list(<target>): version script / exported-symbols list (§12.3.2)
 include(OvtLicenseTags) # ovt_set_license(<target> <SPDX>) and the ovt_license_manifest target
 include(OvtThirdParty) # dispatches to third_party/*.cmake unless OVT_SYSTEM_* (§13.3)
 include(OvtFlatBuffers) # ovt_add_flatbuffers_schema(<target> <fbs>...) (WI-0.003)
@@ -57,7 +58,8 @@ endif()
 if(OVT_BUILD_GUI)
   add_subdirectory(app)
 endif()
-if(OVT_BUILD_PYTHON)
+if(OVT_BUILD_PYTHON OR OVT_BUILD_TESTS
+)# python/ registers the pure-Python model tests (WI-0.095); ovt_py needs OVT_BUILD_PYTHON
   add_subdirectory(python)
 endif()
 if(OVT_BUILD_TESTS)

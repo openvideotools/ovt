@@ -106,16 +106,17 @@ SPDX-FileCopyrightText = "2026 The Open Video Tools contributors"
 SPDX-License-Identifier = "CC0-1.0"
 
 # Inputs of the synthetic corpus recipes (WI-0.553; chapter 14 section 14.3.3) whose formats have no comment
-# syntax: the Widevine pssh payload, x265's HDR10+ JSON and MP4Box's chapter list. Generated test inputs are CC0.
+# syntax: the Widevine pssh payload, x265's HDR10+ JSON and MP4Box's chapter list and FFmpeg's chapters.ffmeta. Generated test inputs are CC0.
 [[annotations]]
-path = ["tests/corpora/synthetic/widevine_pssh.bin", "tests/corpora/synthetic/hdr10plus_metadata.json", "tests/corpora/synthetic/chapters.txt"]
+path = ["tests/corpora/synthetic/widevine_pssh.bin", "tests/corpora/synthetic/hdr10plus_metadata.json", "tests/corpora/synthetic/chapters.txt", "tests/corpora/synthetic/chapters.ffmeta"]
 SPDX-FileCopyrightText = "2026 The Open Video Tools contributors"
 SPDX-License-Identifier = "CC0-1.0"
 
 # Oracle output snippets for the normaliser tests (WI-0.555): captured or reconstructed oracle text kept
-# byte-exact, so no header line inside them.
+# byte-exact, so no header line inside them (trace_diff/: WI-1.126, FFmpeg and OVT traces of one 32x32 one-picture
+# libx264 stream with its SEI removed).
 [[annotations]]
-path = ["tools/tests/fixtures/oracles/**"]
+path = ["tools/tests/fixtures/oracles/**", "tools/tests/fixtures/trace_diff/**"]
 SPDX-FileCopyrightText = "2026 The Open Video Tools contributors"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 
@@ -237,3 +238,28 @@ SPDX-License-Identifier = "LGPL-2.1-or-later"
 path = "android/gradle/wrapper/gradle-wrapper.jar"
 SPDX-FileCopyrightText = "2015-2021 the original authors of Gradle"
 SPDX-License-Identifier = "Apache-2.0"
+
+# Upstream spdlog commits vendored as patches in the spdlog overlay port (third_party/vcpkg-overlays/spdlog/README.md).
+# They are `git format-patch` output with a header added to the commit message; spdlog is MIT.
+[[annotations]]
+path = ["third_party/vcpkg-overlays/spdlog/patches/*.patch"]
+SPDX-FileCopyrightText = "2016-present Gabi Melman and spdlog contributors"
+SPDX-License-Identifier = "MIT"
+
+# vcpkg's own port files (manifest, usage) copied unchanged from the pinned baseline; MIT (microsoft/vcpkg).
+[[annotations]]
+path = ["third_party/vcpkg-overlays/spdlog/usage", "third_party/vcpkg-overlays/spdlog/vcpkg.json"]
+SPDX-FileCopyrightText = "Microsoft Corporation and contributors"
+SPDX-License-Identifier = "MIT"
+
+# Upstream fmt commit vendored as a patch in the fmt overlay port (third_party/vcpkg-overlays/fmt/README.md); fmt is MIT.
+[[annotations]]
+path = ["third_party/vcpkg-overlays/fmt/patches/*.patch"]
+SPDX-FileCopyrightText = "2012-present Victor Zverovich and fmt contributors"
+SPDX-License-Identifier = "MIT"
+
+# vcpkg's own port files copied unchanged from the pinned baseline; MIT (microsoft/vcpkg).
+[[annotations]]
+path = ["third_party/vcpkg-overlays/fmt/usage", "third_party/vcpkg-overlays/fmt/vcpkg.json"]
+SPDX-FileCopyrightText = "Microsoft Corporation and contributors"
+SPDX-License-Identifier = "MIT"

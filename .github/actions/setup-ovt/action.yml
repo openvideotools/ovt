@@ -35,23 +35,60 @@ inputs:
 runs:
   using: composite
   steps:
+    - name: GCC 13 packages cache (Linux)
+      id: gcc13-cache
+      # The PPA's .debs that tools/ci/install-gcc13.sh installed on main, so other runs need neither the PPA nor
+      # Launchpad. Only refs/heads/main saves (the step after "Host packages (Linux)"), and every branch can read that.
+      # The script's hash names the package list; editing the script starts a new entry.
+      if: runner.os == 'Linux'
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/ovt-gcc13-debs
+        key: gcc13-debs-${{ runner.os }}-${{ hashFiles('tools/ci/install-gcc13.sh') }}
+
     - name: Host packages (Linux)
+      id: host-packages
       if: runner.os == 'Linux'
       shell: bash
       run: |
-        # GCC 13 is not in the ubuntu-22.04 archive (chapter 13 §13.1); take it from the toolchain PPA,
-        # like tools/bootstrap.sh prints for 22.04 hosts.
-        sudo add-apt-repository -y ppa:ubuntu-toolchain-r/test
-        sudo apt-get update -q
-        grep -v '^\s*#' tools/apt-packages.txt | xargs sudo apt-get install -y -q --no-install-recommends gcc-13 g++-13
+        # GCC 13 is not in the ubuntu-22.04 archive (chapter 13 §13.1); the script takes it from the toolchain PPA,
+        # like tools/bootstrap.sh prints for 22.04 hosts, and falls back to the PPA's files on Launchpad when the
+        # PPA host is down (503s for hours on 2026-11-17).
+        tools/ci/install-gcc13.sh "${RUNNER_TEMP}/ovt-gcc13-debs"
+        if [ -f "${RUNNER_TEMP}/ovt-gcc13-debs/complete" ]; then echo "gcc13-debs=complete" >> "$GITHUB_OUTPUT"; fi
+        grep -v '^\s*#' tools/apt-packages.txt |
+          xargs sudo apt-get install -y -q -o Acquire::Retries=3 --no-install-recommends
         # ffmpeg runs the corpora `post` steps (tools/fetch_corpora.py wrap_y4m / ffmpeg_trim_seconds, chapter 14 §14.2.4);
         # without it the fast-lane netflix_* entries are unavailable and the fetch fails. The raw-to-Y4M wrap and the
         # stream-copy trim do not depend on the FFmpeg version, so the archive's build is enough.
-        sudo apt-get install -y -q --no-install-recommends ffmpeg
+        sudo apt-get install -y -q -o Acquire::Retries=3 --no-install-recommends ffmpeg
         {
           echo "CC=gcc-13"
           echo "CXX=g++-13"
         } >> "$GITHUB_ENV"
+
+    - name: Vulkan (lavapipe) check (Linux)
+      if: runner.os == 'Linux'
+      shell: bash
+      run: |
+        # WI-0.073: mesa-vulkan-drivers (tools/apt-packages.txt) gives the render tests a CPU Vulkan device. Pin the
+        # ICD so a stray host driver is never used (chapter 13 §13.7), check that it enumerates, and make
+        # ovt_tests_placebo_probe fail instead of skip when it does not.
+        icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
+        echo "VK_ICD_FILENAMES=$icd" >> "$GITHUB_ENV"
+        VK_ICD_FILENAMES="$icd" vulkaninfo --summary | tee "${RUNNER_TEMP}/vulkaninfo.txt"
+        grep -q llvmpipe "${RUNNER_TEMP}/vulkaninfo.txt" || { echo "::error::vulkaninfo lists no llvmpipe device"; exit 1; }
+        echo "OVT_REQUIRE_VULKAN=1" >> "$GITHUB_ENV"
+        sh tools/linux/check_runtime_deps.sh --probe || true
+
+    - name: Save the GCC 13 packages cache (main only)
+      if: >-
+        runner.os == 'Linux' && github.ref == 'refs/heads/main' &&
+        steps.gcc13-cache.outputs.cache-hit != 'true' && steps.host-packages.outputs.gcc13-debs == 'complete'
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/ovt-gcc13-debs
+        key: ${{ steps.gcc13-cache.outputs.cache-primary-key }}
 
     - name: Host tools (macOS)
       if: runner.os == 'macOS'
@@ -119,16 +156,49 @@ runs:
         echo "VIRTUAL_ENV=${RUNNER_TEMP}/ovt-venv" >> "$GITHUB_ENV"
         echo "Python3_ROOT_DIR=${RUNNER_TEMP}/ovt-venv" >> "$GITHUB_ENV"
 
-    - name: vcpkg checkout and bootstrap
+    - name: vcpkg checkout
+      id: vcpkg-checkout
       shell: bash
       run: |
         git submodule update --init --depth 1 third_party/vcpkg
-        if [ ! -x third_party/vcpkg/vcpkg ]; then
-          third_party/vcpkg/bootstrap-vcpkg.sh -disableMetrics
-        fi
+        echo "tool-key=vcpkg-tool-${RUNNER_OS}-${RUNNER_ARCH}-$(git rev-parse HEAD:third_party/vcpkg)" >> "$GITHUB_OUTPUT"
+
+    - name: vcpkg tool cache
+      id: vcpkg-tool-cache
+      # The vcpkg binary and the cmake/ninja archives that tools/ci/vcpkg-bootstrap.sh fetched on main, so other runs
+      # need no GitHub release download (they failed intermittently with HTTP 618 for hours on 2026-12-01). Only
+      # refs/heads/main saves (the step after the next), and every branch can read it. The key names the submodule
+      # commit, which pins the tool release and the tool versions.
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: |
+          third_party/vcpkg/vcpkg
+          third_party/vcpkg/downloads
+          !third_party/vcpkg/downloads/tools
+        key: ${{ steps.vcpkg-checkout.outputs.tool-key }}
+
+    - name: vcpkg bootstrap
+      id: vcpkg-bootstrap
+      shell: bash
+      run: |
+        tools/ci/vcpkg-bootstrap.sh
+        echo "complete=true" >> "$GITHUB_OUTPUT"
         mkdir -p build/vcpkg-archives build/third_party/downloads
         # vcpkg's x-gha binary provider was removed in 2025; a files cache saved by actions/cache replaces it.
         echo "VCPKG_BINARY_SOURCES=clear;files,${GITHUB_WORKSPACE}/build/vcpkg-archives,readwrite" >> "$GITHUB_ENV"
+
+    - name: vcpkg tool cache (save)
+      if: >-
+        github.ref == 'refs/heads/main' && steps.vcpkg-tool-cache.outputs.cache-hit != 'true' &&
+        steps.vcpkg-bootstrap.outputs.complete == 'true'
+      continue-on-error: true # parallel main jobs race to save the same key
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: |
+          third_party/vcpkg/vcpkg
+          third_party/vcpkg/downloads
+          !third_party/vcpkg/downloads/tools
+        key: ${{ steps.vcpkg-checkout.outputs.tool-key }}
 
     - name: vcpkg binary cache
       uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -166,11 +236,11 @@ runs:
         # is verified against its VERSIONS.md SHA-256 (tools/third_party_offline.py). Best effort: if this still
         # fails, configure downloads (and retries) by itself and gives the authoritative error. The cache is saved
         # only when every archive was fetched, so a partial set never becomes the entry for this key.
+        # Not the prebuilt ONNX Runtime archives: CI configures with OVT_ONNXRUNTIME_PREBUILT=OFF, so configure never
+        # reads them, and their v1.20.1 release URLs answer HTTP 404 (seen 2026-11-29), which left this pre-fetch
+        # incomplete and the cache below never saved, so every run downloaded every archive again.
         deps="ffmpeg libaom dav1d libde265 libvmaf libplacebo"
-        case "$RUNNER_OS" in
-          Linux) deps="$deps onnx_runtime" ;;
-          macOS) deps="$deps moltenvk onnx_runtime_osx_arm64" ;;
-        esac
+        if [ "$RUNNER_OS" = macOS ]; then deps="$deps moltenvk"; fi
         # shellcheck disable=SC2086
         if python -I tools/third_party_offline.py --out build/third_party/downloads --only $deps; then
           echo "complete=true" >> "$GITHUB_OUTPUT"
@@ -191,6 +261,15 @@ runs:
     # so they must not pile up: no timestamp suffix and a per-day key, so that the first main build of the day saves one
     # entry per preset and every later run of that day hits it exactly and saves nothing. Pull requests only restore
     # (the newest main entry through the prefix); their own entries were duplicates that no other branch can read.
+    # The three self-hosted macOS runners run as one user and used to share one CCACHE_DIR (~/.ccache, set in each
+    # runner's .env). Every job's ccache-action then extracted its tarball into the shared dir and rewrote the shared
+    # ccache.conf, so a read-only PR job made the cache read-only for the others and nothing was ever evicted.
+    # A directory beside the runner's own _work folder gives each runner its own cache. Hosted runners are untouched.
+    - name: ccache dir (per self-hosted runner)
+      if: runner.environment == 'self-hosted' && runner.os == 'macOS'
+      shell: bash
+      run: echo "CCACHE_DIR=$(dirname "$RUNNER_WORKSPACE")/.ccache" >> "$GITHUB_ENV"
+
     - name: ccache day
       id: ccacheday
       shell: bash
@@ -279,12 +358,27 @@ runs:
         path: build/corpora
         key: ${{ steps.corpora-cache.outputs.cache-primary-key }}
 
+    - name: ffmpeg container image cache (Linux)
+      id: ffmpeg-image-cache
+      # The image that tools/ci/ffmpeg-container-image.sh built and saved on main, so other runs need neither Docker
+      # Hub nor an Ubuntu mirror (archive.ubuntu.com and security.ubuntu.com were down for hours on 2026-11-29) and all
+      # run the same ffmpeg build. Only refs/heads/main saves (the step after the next), and every branch can read it.
+      # Exact key only: editing the Dockerfile, its apt script or the image script builds and pins a new image.
+      if: inputs.ffmpeg-container == 'true' && runner.os == 'Linux'
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/ovt-ffmpeg-image
+        key: ffmpeg-image-${{ runner.os }}-${{ hashFiles('tools/ci/ffmpeg-container/**', 'tools/ci/ffmpeg-container-image.sh') }}
+
     - name: ffmpeg 6.1 in a container (tools_pytest)
+      id: ffmpeg-container
       if: inputs.ffmpeg-container == 'true' && runner.os == 'Linux'
       shell: bash
       run: |
         # After the corpora fetch on purpose: the corpus post steps keep using the archive's ffmpeg.
-        docker build -t ovt-ffmpeg-container tools/ci/ffmpeg-container
+        # Loads the cached image, or builds it with retries and an Ubuntu mirror fallback.
+        tools/ci/ffmpeg-container-image.sh "${RUNNER_TEMP}/ovt-ffmpeg-image"
+        if [ -f "${RUNNER_TEMP}/ovt-ffmpeg-image/complete" ]; then echo "image=complete" >> "$GITHUB_OUTPUT"; fi
         wrapper="${RUNNER_TEMP}/ffmpeg-container/ffmpeg"
         mkdir -p "$(dirname "$wrapper")"
         cat > "$wrapper" <<EOF
@@ -298,3 +392,13 @@ runs:
         "$wrapper" -hide_banner -version | head -1
         "$wrapper" -hide_banner -encoders | grep libx265
         echo "$(dirname "$wrapper")" >> "$GITHUB_PATH"
+
+    - name: Save the ffmpeg container image cache (main only)
+      if: >-
+        inputs.ffmpeg-container == 'true' && runner.os == 'Linux' && github.ref == 'refs/heads/main' &&
+        steps.ffmpeg-image-cache.outputs.cache-hit != 'true' && steps.ffmpeg-container.outputs.image == 'complete'
+      continue-on-error: true # build-linux-x64 and asan-ubsan of one main run race for the key; one save is enough
+      uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/ovt-ffmpeg-image
+        key: ${{ steps.ffmpeg-image-cache.outputs.cache-primary-key }}
