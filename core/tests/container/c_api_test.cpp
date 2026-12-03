@@ -65,7 +65,7 @@ TEST_CASE("container C API: NULL handles and outputs are OVT_E_INVALID_ARG", "[c
   CHECK(ovt_container_open(nullptr, &c) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_open_manifest("https://example.invalid/a.mpd", nullptr, nullptr) == OVT_E_INVALID_ARG);
   c = reinterpret_cast<ovt_Container*>(0x1);
-  CHECK(ovt_container_open_manifest("/nonexistent/ovt-test/a.mpd", nullptr, &c) == OVT_E_IO);  // WI-4.210b: unreadable manifest
+  CHECK(ovt_container_open_manifest("/nonexistent/ovt-test/a.mpd", nullptr, &c) == OVT_E_IO);
   CHECK(c == nullptr);
   CHECK(std::string(ovt_container_format(nullptr)) == "unknown");
   CHECK(ovt_container_tree(nullptr).data == nullptr);
