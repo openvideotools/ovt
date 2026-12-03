@@ -169,7 +169,7 @@ foreach(_target ovt_fuzz_overlay_builder_regress ovt_fuzz_overlay_builder)
   if(TARGET ${_target})
     target_sources(
       ${_target} PRIVATE "${_render_dir}/src/overlay/builder.cpp" "${_render_dir}/src/overlay/heatmap_source.cpp"
-                         "${_render_dir}/src/overlay/arrow_instances.cpp")
+                         "${_render_dir}/src/overlay/arrow_instances.cpp" "${_render_dir}/src/overlay/label_text.cpp")
     target_include_directories(${_target} PRIVATE "${_render_dir}/src" "${_render_dir}/include")
   endif()
 endforeach()
