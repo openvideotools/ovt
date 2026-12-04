@@ -45,12 +45,19 @@ class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
+    // A 16 x 1 cell grid whose first (decode_index % 16 + 1) cells are Intra and the rest Inter, so that the
+    // Statistics charts (tst_statistics_charts.qml) change with every frame that arrives.
+    ovt::fb::FrameAnalysisT fa;
+    fa.schema_version = 1;
+    fa.plugin_version = std::to_string(decode_index);
+    fa.grid = std::make_unique<ovt::fb::CellGridT>();
+    fa.grid->cells_w = 16;
+    fa.grid->cells_h = 1;
+    for (int i = 0; i < 16; ++i) {
+      fa.grid->pred.push_back(i <= decode_index % 16 ? 1 : 2);
+    }
     flatbuffers::FlatBufferBuilder builder;
-    const auto version = builder.CreateString(std::to_string(decode_index));
-    ovt::fb::FrameAnalysisBuilder analysis(builder);
-    analysis.add_schema_version(1);
-    analysis.add_plugin_version(version);
-    builder.Finish(analysis.Finish());
+    builder.Finish(ovt::fb::FrameAnalysis::Pack(builder, &fa));
     const std::span<const std::uint8_t> bytes(builder.GetBufferPointer(), builder.GetSize());
     out.assign(bytes.begin(), bytes.end());
     return OVT_OK;

@@ -303,7 +303,7 @@ ovt info --all-tracks movie.mp4 -f csv            # exit 2: csv unsupported; use
 | `--brands` | flag | off | Include `brands` (`ftyp`/`styp` major and compatible brands) and the brand-rule findings of chapter 08 §8.3.1 as `diagnostics[]`; with `-f csv`: one row per brand (`position,brand,known`). |
 | `--bitrate <window>` | duration (`100ms`, `1s`) | | Add `bitrate[]`: one `{t_ms, bps}` row per window over the track's sample sizes and decode times (chapter 04 FR-CNT-004 `ovt probe --bitrate 100ms`); needs `--track`. |
 | `--bytes <offset>:<len>` | `uint64:uint32` | | Print `len` bytes at `offset` as a hex dump (text) / base64 (json) through the container byte service (`ovt_container_bytes`, §12.3.7); `len` ≤ 1 MiB. Used by the GUI hex view's "copy as command". |
-| `--demux-check` | flag | off | Also open the file through the libavformat demuxer (chapter 08 §8.7) via `ovt_container_demux_check` (§12.3.7, WI-1.232b) and report the track ↔ stream matching findings of chapter 08 §8.1.4 (`CNT-0901` mismatches, `CNT-0902` order fallback, `CNT-0903` unmatched stream, `CNT-0904` unmapped packets) in `diagnostics`; until WI-1.232b is merged the flag yields `CLI-0012`. |
+| `--demux-check` | flag | off | Also open the file through the libavformat demuxer (chapter 08 §8.7) via `ovt_container_demux_check` (§12.3.7, WI-1.232b) and report the track ↔ stream matching findings of chapter 08 §8.1.4 (`CNT-0901` mismatches, `CNT-0902` order fallback, `CNT-0903` unmatched stream, `CNT-0904` unmapped packets) in `diagnostics` (WI-1.232b; a format without a libavformat demuxer yields one `CLI-0012` naming it, #894). |
 | `--list-diagnostics` | flag | off | Print the container diagnostic registry (chapter 08 §8.5: code, severity, message template, spec reference) as the result (`DiagnosticRegistry`) and exit 0; no input file is required. Until `ovt_container_list_diagnostics` returns the `DiagnosticRegistry` table (WI-1.235 part b, PR #772) the CLI compiles the registry source and prints `all_diagnostics()` with the same rows (#829). |
 | `--validate` | flag | off | Run the chapter 08 validation rules and populate `diagnostics[]` (exit 5 on Error severity). |
 | `--validate-level <l>` | enum `quick\|standard\|deep` | `standard` | Depth of `--validate`: `quick` = structural rules only (chapter 08 §8.5 group 0/1), `standard` = all rules that need no sample reads, `deep` = also reads the first and last sample of every chunk and every `sidx` target (chapter 08 WI-1.224). `ovt_container_validate` (§12.3.7) takes no level yet, so the CLI filters the returned diagnostics by level; a level parameter on the C API is a public-header change left to the owner (#829). |
@@ -858,7 +858,7 @@ ovt render clip.hevc --frame 0 --overlays F4 --plane y --out mv_overlay.png
 | `ovt/jobs.h` | `ovt_Job` | |
 | `ovt/io.h` | `ovt_File` | |
 | `ovt/container.h` | `ovt_Container` | |
-| `ovt/syntax.h` | `ovt_syntax_*` stateless parsing / trace | |
+| `ovt/syntax.h` | `ovt_syntax_*` stateless parsing / trace; `ovt_fb_to_json`, `ovt_json_to_fb` (§12.3.8; the two JSON functions landed first, #674) | |
 | `ovt/index.h` | `ovt_Stream` | |
 | `ovt/validate.h` | `ovt_validate_frame_analysis`, `ovt_validate_stream_index` (chapter 06 §6.9 rules) | |
 | `ovt/hrd.h` | `ovt_HrdOptions`, `ovt_index_hrd_trace` (chapter 07 §7.4.8) | |
@@ -924,7 +924,7 @@ const char* ovt_last_error_json(void);
 |---|---|---|---|---|
 | `API-0001` | Error | `{what}` (the exception text, or `unknown exception at the C API boundary`) | any exception other than the ones below reaches an entry point; the call returns `OVT_E_INTERNAL` | §12.3.1 rule 8 |
 | `API-0002` | Error | `out of memory` | `std::bad_alloc` at the boundary; the call returns `OVT_E_NOMEM` | §12.3.1 rule 8 |
-| `API-0003` | Error | `corrupt input: {what}` | reserved: a corrupt-input failure that carries no parser code; the call returns `OVT_E_CORRUPT` (nothing raises it yet) | §12.3.1 rule 8 |
+| `API-0003` | Error | `corrupt input: {what}` | a corrupt-input failure that carries no parser code: `ovt_json_to_fb` / `ovt_fb_to_json` when the chapter 06 §6.8.1 helpers reject the text or buffer (`std::invalid_argument`); the call returns `OVT_E_CORRUPT` | §12.3.1 rule 8 |
 | `API-0004` | Error | `{what}` | a library error type that carries its own `ovt_status` (`ovt::io::IoError`, `ovt::cache::CacheError`, `ovt::index::UnsupportedCodec`); the call returns that status | §12.3.1 rule 8 |
 
 ### 12.3.4 `ovt/log.h`
@@ -1052,7 +1052,7 @@ ovt_status ovt_stream_min_cvs_units(ovt_Stream*, int decode_index, int with_sei,
 void       ovt_stream_close(ovt_Stream*);
 
 /* ovt/validate.h — chapter 06 §6.9 rules (WI-0.086 implements; this is the exported signature). Violations come back as a
-   DiagnosticList with code "MDL-VAL-0nnn" (the three digits of V-nnn), severity as the validator reports it, message "V-nnn: <rule message>" followed
+   DiagnosticList (ovt_model.fbs, identifier "OVTD", chapter 06 §6.1.1; not size-prefixed) with code "MDL-VAL-0nnn" (the three digits of V-nnn), severity as the validator reports it, message "V-nnn: <rule message>" followed
    by " (at <path>)" when the path is not empty (FlatBuffers locator syntax, "grid.qp[1234]"), spec_ref "chapter 06 §6.9", no span. Both return
    OVT_OK whenever the arguments are valid; the findings, V-001 included, are the list (empty = valid). OVT_E_INVALID_ARG only for a NULL pointer,
    a codec_override outside -1..ovt.fb.Codec or out == NULL (#674). */
