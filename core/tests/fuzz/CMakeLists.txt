@@ -194,6 +194,7 @@ ovt_add_fuzz_target(hrd_trace fuzz_hrd_trace.cpp)
 ovt_add_fuzz_target(h264_units fuzz_h264_units.cpp)
 ovt_add_fuzz_target(h265_units fuzz_h265_units.cpp)
 ovt_add_fuzz_target(av1_obus fuzz_av1_obus.cpp)
+ovt_add_fuzz_target(sidx fuzz_sidx.cpp) # WI-4.210b: sidx reader of DASH SegmentBase resolution
 
 # The canary (WI-0.033): inert unless OVT_FUZZ_CANARY is set, then it aborts on its seed. fuzz_canary_trips passes
 # only if that replay crashes (expect_crash.cmake; WILL_FAIL cannot invert a signal). Label `canary`: no lane runs it.

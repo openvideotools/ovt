@@ -30,7 +30,7 @@ using namespace ovt::test::vfile;  // NOLINT(google-build-using-namespace): the 
 
 }  // namespace
 
-TEST_CASE("sha256_hex matches the FIPS 180-4 vectors", "[container][virtual_file]") {
+TEST_CASE("sha256_hex matches the FIPS 180-4 vectors", "[container][virtual_file][fast]") {
   CHECK(vf::sha256_hex("") == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
   CHECK(vf::sha256_hex("abc") == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   CHECK(vf::sha256_hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq") ==
@@ -40,7 +40,7 @@ TEST_CASE("sha256_hex matches the FIPS 180-4 vectors", "[container][virtual_file
         "cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0");
 }
 
-TEST_CASE("SegmentCache keys on the URL and evicts the least recently used file", "[container][virtual_file]") {
+TEST_CASE("SegmentCache keys on the URL and evicts the least recently used file", "[container][virtual_file][fast]") {
   CHECK(vf::SegmentCache::key("http://x/a", {}) == vf::sha256_hex("http://x/a"));
   CHECK(vf::SegmentCache::key("http://x/a", {10, 20}) != vf::SegmentCache::key("http://x/a", {10, 21}));
 
@@ -62,7 +62,7 @@ TEST_CASE("SegmentCache keys on the URL and evicts the least recently used file"
   CHECK_FALSE(cache.lookup("never stored"));
 }
 
-TEST_CASE("VirtualFile lays segments out and reads across their boundaries", "[container][virtual_file]") {
+TEST_CASE("VirtualFile lays segments out and reads across their boundaries", "[container][virtual_file][fast]") {
   const TempDir t("layout");
   const Bytes all = write_dash_package(t.path);
   std::vector<vf::SegmentSpec> specs{{(t.path / "init.mp4").string(), {}, true, "p0", 0}};
@@ -117,7 +117,7 @@ TEST_CASE("VirtualFile lays segments out and reads across their boundaries", "[c
   CHECK(nlohmann::json::parse(file->segment_map_json()).size() == 5);
 }
 
-TEST_CASE("VirtualFile honours byte ranges and fetches segments of unknown size", "[container][virtual_file]") {
+TEST_CASE("VirtualFile honours byte ranges and fetches segments of unknown size", "[container][virtual_file][fast]") {
   const TempDir t("ranges");
   Bytes whole(1000);
   for (size_t i = 0; i < whole.size(); ++i) {
@@ -136,14 +136,14 @@ TEST_CASE("VirtualFile honours byte ranges and fetches segments of unknown size"
   CHECK(file->segment_map()[2].length == 600);
 }
 
-TEST_CASE("VirtualFile reports a missing segment as an I/O error", "[container][virtual_file]") {
+TEST_CASE("VirtualFile reports a missing segment as an I/O error", "[container][virtual_file][fast]") {
   const TempDir t("missing");
   CHECK_THROWS_AS(vf::VirtualFile::create({{(t.path / "nope.m4s").string(), {}, false, "", 0}},
                                           std::shared_ptr<vf::Fetcher>(vf::make_local_fetcher()), fresh_cache(t), "x"),
                   ovt::io::IoError);
 }
 
-TEST_CASE("OVT_OFFLINE=1 refuses http fetches", "[container][virtual_file]") {
+TEST_CASE("OVT_OFFLINE=1 refuses http fetches", "[container][virtual_file][fast]") {
 #ifndef _WIN32
   setenv("OVT_OFFLINE", "1", 1);  // NOLINT(concurrency-mt-unsafe): single-threaded test
   auto fetcher = vf::make_default_fetcher();
@@ -155,7 +155,7 @@ TEST_CASE("OVT_OFFLINE=1 refuses http fetches", "[container][virtual_file]") {
   CHECK(vf::local_path_of("file:///tmp/a.mpd") == "/tmp/a.mpd");
 }
 
-TEST_CASE("the HTTP fetcher serves whole files, byte ranges and sizes", "[container][virtual_file][http]") {
+TEST_CASE("the HTTP fetcher serves whole files, byte ranges and sizes", "[container][virtual_file][fast][http]") {
   unsetenv("OVT_OFFLINE");  // NOLINT(concurrency-mt-unsafe): single-threaded test
   const TempDir t("http");
   const Bytes all = write_dash_package(t.path);
