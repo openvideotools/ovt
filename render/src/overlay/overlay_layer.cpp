@@ -85,6 +85,7 @@ OverlayLayerGpu::~OverlayLayerGpu() {
   marks_.destroy(gpu_);
   passes_.destroy(gpu_);
   lines_.destroy(gpu_);
+  labels_.destroy(gpu_);
   pl_tex_destroy(gpu_, &layer_);
   pl_tex_destroy(gpu_, &palette_);
   pl_tex_destroy(gpu_, &halo_);
@@ -269,6 +270,19 @@ ArrowPassConstants arrow_constants(const CellPassConstants& pc, float min_px) {
   return apc;
 }
 
+// The pass 11 view (WI-2.433): the cell passes' mapping and clip rect.
+LabelGeometry label_geometry(const ViewState& view, int w, int h, const CellPassConstants& pc) {
+  LabelGeometry geo;
+  geo.viewport_w = static_cast<float>(w);
+  geo.viewport_h = static_cast<float>(h);
+  geo.zoom = static_cast<float>(view.zoom);
+  geo.pan_x = static_cast<float>(view.pan_x);
+  geo.pan_y = static_cast<float>(view.pan_y);
+  geo.dpr = pc.dpr;
+  geo.clip = pc.clip;
+  return geo;
+}
+
 }  // namespace
 
 // The id buffer of §10.5.6: the id-only run of pass 3 (block_id + 1, even when no fill layer is on), then pass 9's
@@ -305,14 +319,20 @@ MarkView OverlayLayerGpu::update_marks(const CellPassConstants& pc) {
   mv.zoom = pc.zoom;
   mv.dpr = pc.dpr;
   mark_rects_.clear();
+  mark_rects_top_.clear();
   if (set_ != nullptr) {
-    build_marks(*set_, cfg_, mv, mark_rects_);
+    // Pass 10 under the labels (pass 11), pass 12 over them (§10.5.6).
+    constexpr uint32_t kTop = bit(OverlayLayer::Probe) | bit(OverlayLayer::SelectionRect);
+    OverlayConfig cfg = cfg_;
+    cfg.layers = cfg_.layers & ~kTop;
+    build_marks(*set_, cfg, mv, mark_rects_);
+    cfg.layers = cfg_.layers & kTop;
+    build_marks(*set_, cfg, mv, mark_rects_top_);
   }
   return mv;
 }
 
-// 7 deblocking edges, 8 intra direction strokes, 9 MV arrows (L1, L0, bi), 10 selection outline, 12 probe crosshair
-// and selection rectangle (11, labels, is not drawn yet).
+// 7 deblocking edges, 8 intra direction strokes, 9 MV arrows (L1, L0, bi), 10 selection outline.
 bool OverlayLayerGpu::draw_upper(const CellPassConstants& pc, bool deblock, bool arrows, const MarkView& mv,
                                  std::string& err) {
   if (deblock && !passes_.run(gpu_, CellPass::Deblock, layer_, pc, {deblock_, palette_, halo_}, err)) {
@@ -328,6 +348,25 @@ bool OverlayLayerGpu::draw_upper(const CellPassConstants& pc, bool deblock, bool
   return marks_.run(gpu_, layer_, mark_rects_, mv, err);
 }
 
+// Lays out pass 11 for this view: the block label glyphs (into glyphs_) and the sample-value plan.
+SampleTextPlan OverlayLayerGpu::layout_text(const ViewState& view, const LabelGeometry& geo,
+                                            const SamplePlanes* planes) {
+  glyphs_.clear();
+  if (set_ != nullptr && (cfg_.layers & bit(OverlayLayer::Labels)) != 0 && cfg_.label != LabelContent::None) {
+    layout_block_labels(set_->block_labels, cfg_.label_zoom_threshold, geo, glyphs_);
+  }
+  return planes != nullptr ? plan_sample_text(view, geo, *planes) : SampleTextPlan{};
+}
+
+// 11: sample values (R-ZOOM-3), then block labels on top (§10.5.5).
+bool OverlayLayerGpu::draw_text(const SampleTextPlan& samples, const SamplePlanes* planes, const LabelGeometry& geo,
+                                std::string& err) {
+  if (samples.draw && planes != nullptr && !labels_.draw_samples(gpu_, layer_, samples, *planes, geo, err)) {
+    return false;
+  }
+  return labels_.draw_labels(gpu_, layer_, glyphs_, palette_, geo, err);
+}
+
 void OverlayLayerGpu::end_frame() {
   if (ids_drawn_) {
     ids_.readback();
@@ -338,7 +377,7 @@ void OverlayLayerGpu::end_frame() {
 }
 
 bool OverlayLayerGpu::draw(const ViewState& view, int w, int h, float dpr, const pl_rect2df& picture,
-                           struct pl_overlay& out, std::string& err) {
+                           const SamplePlanes* planes, struct pl_overlay& out, std::string& err) {
   const uint32_t layers = cfg_.layers;
   CellPassConstants pc;
   pc.viewport_half = {static_cast<float>(w) / 2.0F, static_cast<float>(h) / 2.0F};
@@ -365,10 +404,14 @@ bool OverlayLayerGpu::draw(const ViewState& view, int w, int h, float dpr, const
   const bool arrows = arrows_.has_work(layers);
   const bool deblock = deblock_visible(pc);
   const MarkView mv = update_marks(pc);
-  if (!heatmap && !fill && !hatch && !lines && !deblock && !arrows && mark_rects_.empty()) {
+  const LabelGeometry geo = label_geometry(view, w, h, pc);
+  const SampleTextPlan samples = layout_text(view, geo, planes);
+  const bool text = !glyphs_.empty() || samples.draw;
+  if (!heatmap && !fill && !hatch && !lines && !deblock && !arrows && !text && mark_rects_.empty() &&
+      mark_rects_top_.empty()) {
     return false;
   }
-  if (!ensure_layer(w, h, err)) {
+  if (!ensure_layer(w, h, err) || !ensure_static(err)) {  // the labels need the palette without a set
     return false;
   }
   pl_tex_clear_ex(gpu_, layer_, pl_clear_color{});  // transparent
@@ -389,7 +432,8 @@ bool OverlayLayerGpu::draw(const ViewState& view, int w, int h, float dpr, const
   if (lines && !run_lines(pc, err)) {
     return false;
   }
-  if (!draw_upper(pc, deblock, arrows, mv, err)) {
+  if (!draw_upper(pc, deblock, arrows, mv, err) || !draw_text(samples, planes, geo, err) ||
+      !marks_.run(gpu_, layer_, mark_rects_top_, mv, err)) {  // 12: probe crosshair, selection rectangle
     return false;
   }
 
