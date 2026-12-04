@@ -462,7 +462,7 @@ jobs:
       !cancelled() && vars.OVT_HOSTED_RUNNERS != 'off' &&
       (github.event_name != 'pull_request' || needs.build-linux-x64.result == 'success')
     runs-on: ubuntu-22.04
-    timeout-minutes: 90
+    timeout-minutes: 100 # build step 70 + test step 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -488,7 +488,7 @@ jobs:
         run: cmake --preset linux-x64-asan-ubsan
 
       - name: Build (sanitizers)
-        timeout-minutes: 55
+        timeout-minutes: 70
         run: cmake --build --preset linux-x64-asan-ubsan
 
       - name: Test (sanitizers)

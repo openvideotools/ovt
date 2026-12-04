@@ -12,7 +12,7 @@
 // `hdr[].box_vs_bitstream_mismatch` with the CNT-50xx rows of `hdr[].diagnostics` (§8.4.6 rule 4); --bitrate adds the
 // CLI-only key `bitrate`; --brands, --validate and --demux-check findings go to the root `diagnostics`.
 // §12.2.2 (#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, the
-// ovt_container_validate rules until WI-1.224b) or has no C entry point (--edits, --demux-check until WI-1.232) is left
+// ovt_container_validate rules until WI-1.224b) or has no C entry point (--edits) is left
 // out with one CLI-0012 Info; --validate then reports the findings already on the box tree, and --validate-level quick
 // keeps the §8.5 group 0 and 1 codes (CNT-0xxx, CNT-1xxx) only.
 
@@ -29,12 +29,14 @@
 #include <iterator>
 #include <map>
 #include <memory>
+#include <optional>
 #include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "app.h"
@@ -51,6 +53,7 @@
 #include "ovt/jobs.h"
 #include "ovt/status.h"
 #include "ovt_container_generated.h"
+#include "ovt_model_generated.h"
 
 namespace ovt::cli::cmd {
 
@@ -307,7 +310,7 @@ struct Probe {
   std::vector<std::uint8_t> hdr;
   std::vector<BitrateRow> bitrate;
   std::vector<std::pair<std::string, bool>> brands;  // brand, known
-  std::vector<Diagnostic> findings;                  // --brands and --validate: the root `diagnostics`
+  std::vector<Diagnostic> findings;                  // --brands, --validate, --demux-check: the root `diagnostics`
   std::vector<std::uint8_t> bytes;
   std::uint64_t bytes_offset = 0;
 };
@@ -540,6 +543,44 @@ void compute_bitrate(Probe& p, std::uint64_t window_ms) {
   }
 }
 
+// --demux-check (§12.2.2, WI-1.232b): the CNT-0901..0904 findings of ovt_container_demux_check go to the root
+// `diagnostics` like the --validate findings. A format without a libavformat demuxer (OVT_E_UNSUPPORTED) is one
+// CLI-0012 naming the format; any other failure is one CLI-0012 naming the status. Neither changes the exit code.
+// SPEC-ASSUMPTION(#894): the raw case (acceptance test 3) reaches this code only once `--raw-format` is wired into
+// `ovt probe`; until then the C API test covers it.
+void demux_check(Probe& p, std::vector<Diagnostic>& diags) {
+  ovt_Buffer b{nullptr, 0};
+  const ovt_status st = ovt_container_demux_check(p.c, &b);
+  const std::vector<std::uint8_t> list = take(b);
+  if (st == OVT_E_UNSUPPORTED) {
+    diags.push_back(
+        not_available("--demux-check", fmt::format("the '{}' format has no libavformat demuxer", p.format)));
+    return;
+  }
+  if (st != OVT_OK) {
+    diags.push_back(
+        not_available("--demux-check", fmt::format("ovt_container_demux_check returned {}", ovt_status_string(st))));
+    return;
+  }
+  flatbuffers::Verifier verifier(list.data(), list.size());
+  if (!verifier.VerifyBuffer<fb::DiagnosticList>("OVTD")) {
+    diags.push_back(not_available("--demux-check", "ovt_container_demux_check returned a malformed DiagnosticList"));
+    return;
+  }
+  const auto* root = flatbuffers::GetRoot<fb::DiagnosticList>(list.data());
+  if (root->diagnostics() == nullptr) {
+    return;
+  }
+  for (const fb::Diagnostic* d : *root->diagnostics()) {
+    std::optional<std::pair<std::uint64_t, std::uint32_t>> span;
+    if (d->span() != nullptr) {
+      span = std::pair{d->span()->bit_offset(), d->span()->bit_length()};
+    }
+    p.findings.push_back(Diagnostic{fb::EnumNameSeverity(d->severity()), std::string(sv(d->code())),
+                                    std::string(sv(d->message())), span, std::string(sv(d->spec_ref()))});
+  }
+}
+
 // Reads the tracks and the views asked for. An unavailable view adds a CLI-0012 and stays empty.
 // The default track of the per-track views: the first video track, else track 0.
 int first_video(const Probe& p) {
@@ -559,7 +600,7 @@ ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Di
     diags.push_back(not_available("edit_lists", "no C entry point exposes the EditList view yet"));
   }
   if (a.demux_check) {
-    diags.push_back(not_available("--demux-check", "the track to stream matching (WI-1.232) is not in this build"));
+    demux_check(p, diags);
   }
   const bool per_track = a.samples_opt->count() > 0 || a.fragments || a.hdr || a.enc || !a.bitrate.empty();
   if (!per_track) {

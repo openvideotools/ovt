@@ -438,7 +438,11 @@ int64_t find_by_dts(const SampleMap& m, AVRational time_base, int64_t dts) {
   size_t hi = m.dts.size();
   while (lo < hi) {
     const size_t mid = lo + (hi - lo) / 2;
-    (scaled(mid) < dts ? lo : hi) = scaled(mid) < dts ? mid + 1 : mid;
+    if (scaled(mid) < dts) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
   }
   for (const size_t cand : {lo, lo == 0 ? lo : lo - 1}) {
     if (cand < m.dts.size() && within_one_tick(scaled(cand), dts)) {
