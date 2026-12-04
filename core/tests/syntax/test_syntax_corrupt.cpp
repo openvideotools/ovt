@@ -10,10 +10,9 @@
 //   and a span inside the unit;
 // - the stream is still indexed (chapter 7 §7.2.4: the unit gets the Diagnostic, indexing continues with the next
 //   unit) and the units after the cut one have their trees.
-// SPEC-ASSUMPTION(#982): the AT2 code pattern SYN-H26[45]-dddd|SYN-AV1-dddd holds for H.265, whose truncated SPS is
-// SYN-H265-0003 (table 7.9); H.264 and AV1 have no such code, so their cut unit keeps the BitReader's BR-0001
-// (§7.2.4: a ParseError keeps its own code). ovt_stream_unit_syntax() returns OVT_OK with the partial tree and its
-// Error Diagnostic, as the CLI and the GUI expect.
+// Per AT2 (chapter 14, as amended for #982): the code is SYN-H265-0003 for H.265 (table 7.9) and the BitReader's
+// BR-0001 for H.264 and AV1, which have no truncated-header code; ovt_stream_unit_syntax() returns OVT_OK with the
+// partial tree, the Diagnostic being on the unit in the index.
 
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>

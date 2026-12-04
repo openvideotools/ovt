@@ -20,6 +20,7 @@
 #include <span>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "ovt/cxx/bitreader.hpp"
@@ -81,10 +82,11 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     }
   } catch (const ovt::ParseError&) {
     std::abort();  // the driver records a ParseError on its unit; one that escapes is a finding
-  } catch (const std::runtime_error&) {
-    // The driver refuses a temporal unit whose OBU framing it cannot split (an obu_size past the end that the
-    // scanner cut short, section5_obus()): the golden suite only feeds it the oracle's well-framed streams.
-    if (selector >= 2) {
+  } catch (const std::runtime_error& e) {
+    // The driver refuses a temporal unit whose OBU framing it cannot split (section5_obus(): an obu_size past the
+    // end that the scanner cut short, or a header cut short); the golden suite only feeds it well-framed streams.
+    const std::string_view what = e.what();
+    if (selector >= 2 || (what != "bad obu_size" && what != "truncated OBU header")) {
       std::abort();
     }
   }
