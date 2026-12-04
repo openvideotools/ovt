@@ -347,9 +347,7 @@ void emit_derived(SyntaxBuilder& b, const Sps& sps) {
   b.derived("sps_max_dec_pic_buffering_minus1[HighestTid]", sps.MaxDpbSizeMinus1);
 }
 
-}  // namespace
-
-Sps parse_sps(BitReader& br, SyntaxBuilder& b, uint8_t nuh_layer_id) {
+Sps parse_sps_rbsp(BitReader& br, SyntaxBuilder& b, uint8_t nuh_layer_id) {
   Sps sps;
   const uint64_t start = br.bit_pos();
   auto s = b.scoped("seq_parameter_set_rbsp", "H.265 7.3.2.2.1");
@@ -401,6 +399,23 @@ Sps parse_sps(BitReader& br, SyntaxBuilder& b, uint8_t nuh_layer_id) {
   }
   sps.span = BitSpan{start, static_cast<uint32_t>(br.bit_pos() - start)};
   return sps;
+}
+
+}  // namespace
+
+Sps parse_sps(BitReader& br, SyntaxBuilder& b, uint8_t nuh_layer_id) {
+  try {
+    return parse_sps_rbsp(br, b, nuh_layer_id);
+  } catch (const ParseError& e) {
+    // SPEC-ASSUMPTION(#982), table 7.9: a read the SPS cannot complete (the BitReader's BR-* codes: past the end of the
+    // unit, an over-long Exp-Golomb code, a wrong trailing bit) is SYN-H265-0003; the parser's own SYN-* codes stay.
+    if (!e.code.starts_with("BR-")) {
+      throw;
+    }
+    throw ParseError{"SYN-H265-0003",
+                     fmt::format("truncated or malformed SPS (parse error at bit {}: {})", e.bit_offset, e.what()),
+                     e.bit_offset};
+  }
 }
 
 }  // namespace ovt::syntax::h265
