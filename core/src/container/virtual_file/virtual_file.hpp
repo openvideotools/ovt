@@ -4,7 +4,7 @@
 // VirtualFile (chapter 08 §8.6.7, WI-4.210): the init segment and the media segments of one DASH Representation or
 // HLS variant as one RandomAccessFile, with the SegmentMap that says which segment every logical byte came from.
 // The ISOBMFF and MPEG-TS readers run on it unchanged. Segments are fetched on demand and kept in a SegmentCache.
-// SPEC-ASSUMPTION(#629): segment_index is 0 for an init segment and 1, 2, ... for the media segments in order, so
+// segment_index is 0 for an init segment and 1, 2, ... for the media segments in order, so
 // "the third media segment" is segment_index 3 whether or not an init segment exists.
 
 #ifndef OVT_CONTAINER_VIRTUAL_FILE_VIRTUAL_FILE_HPP
