@@ -33,6 +33,7 @@ add_executable(
   lazy_test.cpp
   m3u8_robustness_test.cpp
   m3u8_test.cpp
+  manifest_open_test.cpp
   mpd_test.cpp
   mxf_placeholder_test.cpp
   obu_robustness_test.cpp

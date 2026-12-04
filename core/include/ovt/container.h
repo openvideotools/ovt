@@ -49,7 +49,12 @@ OVT_API ovt_status ovt_container_open(ovt_File* file, ovt_Container** out);
 OVT_API ovt_status ovt_container_open_format(ovt_File* file, const char* format, const char* raw_format,
                                              const char* codec_hint, ovt_Container** out);
 
-/** Phase 4 (WI-4.210): DASH MPD / HLS playlist. Returns OVT_E_UNSUPPORTED. */
+/** Phase 4 (WI-4.210): opens a DASH MPD or HLS playlist (local path, file:// or http(s) URL) as one virtual file of its
+ * init and media segments. @p variant_selector is NULL (first video Representation; HLS: the highest-bandwidth
+ * variant), a Representation id or a zero-based index. Returns OVT_E_INVALID_ARG for a NULL argument or an unknown
+ * selector, OVT_E_IO when the manifest or a segment cannot be fetched (including any http(s) fetch under
+ * OVT_OFFLINE=1), and OVT_E_CORRUPT when the manifest does not parse,
+ * and OVT_E_UNSUPPORTED when the segments are neither ISOBMFF nor MPEG-TS. */
 OVT_API ovt_status ovt_container_open_manifest(const char* url_or_path, const char* variant_selector,
                                                ovt_Container** out);
 
