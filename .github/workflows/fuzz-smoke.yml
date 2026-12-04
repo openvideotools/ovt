@@ -118,7 +118,8 @@ jobs:
           set -eo pipefail
           mapfile -t eps < <(ninja -C "build/$PRESET" -t targets all | sed -n 's/^\(tp_[A-Za-z0-9_]*\): phony$/\1/p' | sort -u)
           echo "building ${#eps[@]} third_party targets: ${eps[*]}"
-          if [ ${#eps[@]} -gt 0 ]; then cmake --build --preset "$PRESET" --target "${eps[@]}"; fi
+          [ ${#eps[@]} -gt 0 ] || { echo "::error::no tp_ targets found in build/$PRESET"; exit 1; }
+          cmake --build --preset "$PRESET" --target "${eps[@]}"
 
       - name: Save third_party prefix cache
         if: >-
