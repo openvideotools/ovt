@@ -8,7 +8,7 @@
 # (WI-1.572c). A test whose corpus file has not been fetched is skipped (exit 77), and fails under
 # OVT_REQUIRE_CORPORA=1.
 
-add_library(ovt_syntax_golden STATIC syntax_golden.cpp h264_derived.cpp av1_golden.cpp)
+add_library(ovt_syntax_golden STATIC syntax_golden.cpp h264_derived.cpp h265_derived.cpp av1_golden.cpp)
 target_link_libraries(ovt_syntax_golden PUBLIC ovt_core_objects ovt_test_support ovt::flags ${nlohmann_json_TARGET})
 ovt_set_license(ovt_syntax_golden "LGPL-2.1-or-later")
 
@@ -74,5 +74,6 @@ endfunction()
 
 foreach(oracle trace_headers gstparse)
   ovt_add_syntax_golden_tests(h264 ${oracle} "${_sg_golden_dir}/h26x-index.json")
+  ovt_add_syntax_golden_tests(h265 ${oracle} "${_sg_golden_dir}/h26x-index.json")
   ovt_add_syntax_golden_tests(av1 ${oracle} "${_sg_golden_dir}/av1-index.json")
 endforeach()
