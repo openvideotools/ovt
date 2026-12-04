@@ -87,6 +87,9 @@ target_sources(ovt_render PRIVATE src/overlay/overlay_cache.cpp)
 target_sources(ovt_render PRIVATE src/overlay/idbuffer.cpp src/color/cpu_convert.cpp)
 # WI-2.436: deblocking edges (cell pass 7, src/shaders/deblock.glsl) and the selection / probe / rectangle marks (§10.5.6).
 target_sources(ovt_render PRIVATE src/overlay/pass_misc.cpp)
+# WI-2.433a: block label strings (§10.5.5) for the label pass; the SDF atlas render/fonts/dejavu_sans_mono_sdf.h comes
+# from tools/gen_sdf_atlas.py (Bitstream Vera licence in render/fonts/LICENSE.DejaVu).
+target_sources(ovt_render PRIVATE src/overlay/label_text.cpp)
 foreach(shader IN ITEMS arrows deblock diff fill hatch heatmap lines)
   set(shader_src "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/${shader}.glsl")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${shader_src}")

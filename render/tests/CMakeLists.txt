@@ -120,6 +120,8 @@ target_sources(ovt_tests_render PRIVATE test_plane_views.cpp)
 target_compile_definitions(ovt_tests_render
                            PRIVATE "OVT_RENDER_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/render\"")
 
+# WI-2.433a: SDF atlas layout and block label strings (§10.5.1, §10.5.5).
+target_sources(ovt_tests_render PRIVATE test_labels.cpp)
 # WI-2.439: colour tables, legend data, contrast/halo rule and colour-blind simulation (§10.5.2). CPU only.
 target_sources(ovt_tests_render PRIVATE test_overlay_legend.cpp test_overlay_contrast.cpp)
 
