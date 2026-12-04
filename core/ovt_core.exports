@@ -38,6 +38,7 @@ _ovt_check_version
 _ovt_container_box_at
 _ovt_container_bytes
 _ovt_container_close
+_ovt_container_demux_check
 _ovt_container_encryption
 _ovt_container_expand
 _ovt_container_expand_all
