@@ -102,9 +102,10 @@ if(OVT_BUILD_TESTS)
                                               ${nlohmann_json_TARGET} ${Catch2_TARGET})
   target_include_directories(ovt_tests_cli PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
   target_compile_definitions(
-    ovt_tests_cli PRIVATE "OVT_CLI_TEST_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/golden\""
-    "OVT_CLI_TEST_CORE_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/golden\""
-                          "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+    ovt_tests_cli
+    PRIVATE "OVT_CLI_TEST_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/golden\""
+            "OVT_CLI_TEST_CORE_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/golden\""
+            "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
   ovt_set_license(ovt_tests_cli "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli)
 
