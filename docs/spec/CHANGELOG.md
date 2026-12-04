@@ -2,6 +2,13 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc73 — 2026-12-04
+
+PATCH-level: the accepted answers of `spec-question` issues #893 and #894 (WI-1.232b acceptance-test clarifications). No schema, public header signature, plugin ABI or CLI grammar change; the `DiagnosticList` table this work item uses landed in rc72 (#674, PR #691) and the public C function `ovt_container_demux_check` was declared in rc57 and is implemented by WI-1.232b under the Fable reviewer's approval.
+
+- 08 `### WI-1.232b` steps and acceptance test 1 — `ovt_container_demux_check` runs `match_tracks`, hands every matched track its `SampleMap` and reads every packet of the matched streams once, so the `CNT-0904` rows of the signature are produced; acceptance test 1 compares against `match_tracks` followed by that pass — WI-1.232b (#893)
+- 08 `### WI-1.232b` acceptance test 3 — the raw file is opened with `--raw-format` (§12.1.5; `--raw` is the `dump` output flag); the core half (`OVT_E_UNSUPPORTED` from `ovt_container_demux_check`) is tested at the C API and the CLI half (`CLI-0012` naming the format) once `--raw-format` reaches `ovt probe` — WI-1.232b (#894)
+
 ## 1.0.0-rc72 — 2026-12-03
 
 MINOR-level: the accepted answer of `spec-question` issue #674 (found while adding the C entry points of #673 point 1). One additive FlatBuffers table in `ovt_model.fbs`; no field renumbering, no plugin ABI or CLI grammar change. Two new public C headers under `core/include/ovt/` (`validate.h`, `syntax.h`), reviewed on the implementing PR under the Fable reviewer's approval.
