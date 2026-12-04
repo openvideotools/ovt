@@ -116,6 +116,11 @@ if(OVT_BUILD_TESTS)
   add_test(NAME cli_no_args COMMAND "${CMAKE_COMMAND}" -DOVT_EXE=$<TARGET_FILE:ovt_cli> -P
                                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_no_args.cmake")
   set_tests_properties(cli_no_args PROPERTIES LABELS "fast;unit;cli")
+  # WI-1.232b acceptance test 2: `ovt probe --demux-check` on a fragmented corpus MP4 exits 0 without CLI-0012. Skips
+  # (77) when the corpus file is not in the cache.
+  add_test(NAME cli_probe_demux_check COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/probe_demux_check_test.sh"
+                                              $<TARGET_FILE:ovt_cli> "${OVT_CORPORA_DIR}")
+  set_tests_properties(cli_probe_demux_check PROPERTIES LABELS "fast;cli;needs-corpus" SKIP_RETURN_CODE 77)
 endif()
 
 # ---- JSON Schemas of the -f json output (chapter 12 §12.6, WI-1.501) -----------------------------------
