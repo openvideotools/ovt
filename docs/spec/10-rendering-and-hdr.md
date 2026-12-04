@@ -1205,7 +1205,7 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 ### WI-2.433 — SDF glyph atlas and label pass
 **Goal:** Labels and sample-value text per §10.5.5 and R-ZOOM-3.
 **Depends on:** WI-2.431.
-**Produces:** `tools/gen_sdf_atlas.py` (Pillow + NumPy distance transform), `render/fonts/dejavu_sans_mono_sdf.h`, `render/src/overlay/pass_labels.cpp`, `render/src/shaders/sdf_text.glsl`, golden `labels_zoom32.png`.
+**Produces:** `tools/gen_sdf_atlas.py` (Pillow + NumPy distance transform), `render/fonts/dejavu_sans_mono_sdf.h`; `render/src/overlay/pass_labels.cpp`, `render/src/shaders/sdf_text.glsl` and the golden `labels_zoom32.png` are part b's (WI-2.433b, below).
 **Interface:** `LabelContent`, `label_zoom_threshold`.
 **Steps:** 1. Atlas generation (checked in; licence file for DejaVu; 1024 px wide, height as needed, issue #648). 2. Glyph instance texture builder with string formatting per §10.5.5. 3. SDF fragment shader with outline. 4. Auto-contrast for sample values. 5. Sample-value text at zoom ≥ 24 (moved here from WI-1.409). 6. Goldens.
 **Acceptance tests:** 1. Given `label_zoom_threshold = 24` and zoom 5 (cell = 20 px), When built, Then zero glyphs. 2. Given zoom 8 and `LabelContent::QP`, When rendered, Then one string per leaf block (issue #648) and golden match. 3. Given zoom 32 on an 8-bit frame, When rendered, Then OCR-free golden match of `labels_zoom32.png` (sample-value text).
