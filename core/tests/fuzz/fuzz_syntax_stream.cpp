@@ -8,8 +8,9 @@
 // (fuzz_h264_units, fuzz_h265_units, fuzz_av1_obus) parse one unit against canned contexts; this one keeps the
 // cross-unit state. Byte 0 selects the codec as in fuzz_index_builder (low two bits: 0 AV1 Section 5, 2 H.264
 // Annex B, 3 H.265 Annex B; 1 is read as AV1), so its seeds are the index_builder seeds. Invariants, each an abort:
-// only ovt::ParseError is thrown inside the driver (it records it on the unit), every element lies inside its
-// unit's bits, and a second run gives the same elements.
+// only ovt::ParseError is thrown inside the driver (it records it on the unit; for AV1 the driver may also refuse
+// an OBU framing it cannot split), every element lies inside its unit's bits, and a second run gives the same
+// elements.
 
 #include <cstddef>
 #include <cstdint>
@@ -17,9 +18,11 @@
 #include <map>
 #include <set>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
+#include "ovt/cxx/bitreader.hpp"
 #include "ovt/cxx/syntax/unit_scan.hpp"
 #include "syntax_golden.h"
 
@@ -72,8 +75,18 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   }
   const unsigned selector = data[0] & 3U;
   const std::span<const uint8_t> stream(data + 1, size - 1);
-  if (elements(selector, stream) != elements(selector, stream)) {
-    std::abort();
+  try {
+    if (elements(selector, stream) != elements(selector, stream)) {
+      std::abort();
+    }
+  } catch (const ovt::ParseError&) {
+    std::abort();  // the driver records a ParseError on its unit; one that escapes is a finding
+  } catch (const std::runtime_error&) {
+    // The driver refuses a temporal unit whose OBU framing it cannot split (an obu_size past the end that the
+    // scanner cut short, section5_obus()): the golden suite only feeds it the oracle's well-framed streams.
+    if (selector >= 2) {
+      std::abort();
+    }
   }
   return 0;
 }
