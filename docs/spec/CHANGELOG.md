@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc74 — 2026-12-04
+
+PATCH-level: spec-amendment pass 49 records two §16.2.6 size splits already carried out in code and one build-dependency fix. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 10 `### WI-2.433` Split line, new `### WI-2.433b`, 16 §16.4 rows, 04 FR-PLN-003 mapping — WI-2.433 is an a/b split: part a (PR #653, merged 8638a95) delivered steps 1–2 (atlas generator, checked-in atlas, label strings); part b (WI-2.433b, PR #978) delivers steps 3–6 (`pass_labels.cpp`, `sdf_text.glsl`, auto-contrast, R-ZOOM-3 sample values) and the goldens `labels_qp_zoom8.png`, `labels_zoom32.png`, `labels_zoom48_yuv.png`, exercising all three acceptance tests plus a zoom-48 Y/U/V sample-value golden; a split, not a narrowing (coordinator and Reviewer C ruling on PR #978, 2026-12-04) — WI-2.433, WI-2.433b
+- 11 `### WI-2.485` Split line, 16 §16.4 WI-2.485b row — part b landed as PR #970 (merged) — WI-2.485, WI-2.485b
+- 13 §13.3.1 aqt module list, 15 Qt 6 LGPL row — `qtquick3d` added to the installed modules: the Qt 6 Graphs CMake package requires it; same licence as the other Qt modules (PR #970) — chapter 13, chapter 15
+- 16 §16.4 preamble — phase counts refreshed: 2 → 52, total 396 rows — chapter 16
+
 ## 1.0.0-rc73 — 2026-12-04
 
 PATCH-level: the accepted answers of `spec-question` issues #893 and #894 (WI-1.232b acceptance-test clarifications). No schema, public header signature, plugin ABI or CLI grammar change; the `DiagnosticList` table this work item uses landed in rc72 (#674, PR #691) and the public C function `ovt_container_demux_check` was declared in rc57 and is implemented by WI-1.232b under the Fable reviewer's approval.
