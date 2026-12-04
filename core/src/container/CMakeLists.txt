@@ -60,6 +60,7 @@ target_sources(
           virtual_file/fetcher.cpp
           virtual_file/http_fetcher.cpp
           virtual_file/m3u8.cpp
+          virtual_file/manifest_open.cpp
           virtual_file/mpd.cpp
           virtual_file/segment_cache.cpp
           virtual_file/virtual_file.cpp

@@ -17,8 +17,10 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <memory>
 #include <span>
 #include <sstream>
@@ -26,13 +28,18 @@
 #include <vector>
 
 #include "flatbuffers/flatbuffers.h"
+#include "models/analysis_host.h"
 #include "models/frame_analysis_store.h"
 #include "models/jobs_model.h"
+#include "models/selection_model.h"
 #include "models/stats_aggregator.h"
 #include "models/stream_index_adapter.h"
 #include "ovt/cxx/model/yuview_csv.hpp"
 #include "ovt_model_generated.h"
+#include "project.h"
 #include "qt_test_app.h"
+#include "stream_session.h"
+#include "test_support/corpus.h"
 
 namespace {
 
@@ -371,4 +378,55 @@ TEST_CASE("StatisticsModel: CSV export is the core's YUView exporter", "[fast][g
   const std::string actual{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   CHECK(actual == expected.str());
   CHECK(actual.starts_with("%;"));
+}
+
+TEST_CASE("StatisticsModel: AT1 and AT2 on syn_h265_gop60_1080p through the file-open chain",
+          "[gui][stats][needs-corpus]") {
+  ovt::app::testing::qt_app();
+  const std::filesystem::path clip = ovt::test::corpus_or_skip("syn_h265_gop60_1080p");
+  const QTemporaryDir dir;
+  ovt::app::Project project{dir.filePath(QStringLiteral("cfg"))};
+  JobsModel jobs{2};
+  ovt::app::AnalysisHost host{nullptr};
+  ovt::app::SelectionModel selection;
+  ovt::app::StreamSessions sessions(ovt::app::coreStreamApi());
+  sessions.bind(&project, &jobs, &host, &selection);
+  project.openFile(QString::fromStdString(clip.string()));
+  auto* session = sessions.session(project.activeFile());
+  REQUIRE(session != nullptr);
+  REQUIRE(spin_until([&] { return session->state() != ovt::app::StreamSession::State::Indexing; }, 60s));
+  REQUIRE(session->state() == ovt::app::StreamSession::State::Ready);
+  if (host.store() == nullptr) {
+    SKIP("no analysis plugin for H.265 in this build");
+  }
+
+  ovt::app::StatisticsModel model;
+  model.bindSessions(&sessions);
+  model.setStore(host.store());
+  model.setFrame(0);  // Auto-analyse is on: the frame is analysed
+  REQUIRE(spin_until([&] { return model.framesAnalysed() == 1; }, 120s));
+  const ovt::fb::FrameAnalysis* analysis = host.store()->get(frame_id(0));
+  REQUIRE(analysis != nullptr);
+  REQUIRE(analysis->grid() != nullptr);
+  REQUIRE(analysis->grid()->pred() != nullptr);
+  std::map<int, std::uint64_t> cells;
+  for (const std::uint8_t kind : *analysis->grid()->pred()) {
+    ++cells[kind];
+  }
+  const auto table = model.aggregate().table(StatsChart::PredKind);
+  REQUIRE(table.available);
+  for (const auto& [kind, n] : cells) {  // AT1: percentages by area are per-cell counts over the total
+    const auto& row = row_of(table, kind);
+    CHECK(row.area_cells == n);
+    CHECK(table.percent(row, StatsNorm::Area) ==
+          Approx(100.0 * static_cast<double>(n) / static_cast<double>(analysis->grid()->pred()->size())));
+  }
+
+  model.setRangeFirst(0);  // AT2: the missing frames of the range are analysed, one job at a time
+  model.setRangeLast(9);
+  model.setScope(ovt::app::StatisticsModel::Range);
+  REQUIRE(spin_until([&] { return model.framesAnalysed() == 10; }, 300s));
+  const QString csv = dir.filePath(QStringLiteral("stats.csv"));
+  CHECK(model.exportCsv(csv, QStringLiteral("syn_h265_gop60_1080p"), 30.0));
+  project.closeAll();
 }

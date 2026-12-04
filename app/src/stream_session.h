@@ -196,6 +196,10 @@ class StreamSessions : public QObject {
   [[nodiscard]] StreamIndexModel* activeIndex() const;
   [[nodiscard]] QString trackText() const;
   [[nodiscard]] QVariantList tracks() const;
+  // The StreamIndex of the active file (null while none is ready): what the Statistics CSV export needs.
+  [[nodiscard]] std::shared_ptr<const StreamIndexHandle> activeHandle() const {
+    return active_ != nullptr ? active_->index() : nullptr;
+  }
   void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
 
  Q_SIGNALS:

@@ -3,7 +3,7 @@
 //
 // The on-disk segment cache of the DASH/HLS virtual file (chapter 08 §8.6.7, WI-4.210): one file per fetched
 // segment under `<cache root>/segments/<sha256(url)>`, evicted least-recently-used once the total passes the cap.
-// SPEC-ASSUMPTION(#629): a byte-range segment is stored under sha256(url + "\n" + offset + "-" + length), so two
+// a byte-range segment is stored under sha256(url + "\n" + offset + "-" + length), so two
 // ranges of one resource never share a file; a whole-resource segment uses sha256(url) exactly as the spec says.
 
 #ifndef OVT_CONTAINER_VIRTUAL_FILE_SEGMENT_CACHE_HPP
