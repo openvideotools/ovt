@@ -60,6 +60,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: linux-x64-fuzz
           triplet: x64-linux-ovt
@@ -127,6 +128,20 @@ jobs:
         with:
           path: ${{ steps.ccachedir.outputs.dir }}
           key: fuzz-ccache-${{ steps.ccachedir.outputs.day }}
+
+      # setup-ovt's third_party prefix cache is saved only after a green job, and any change under third_party/ or
+      # plugins/*/patches/ makes it cold (about 22 minutes). A job that times out then starts cold again on every rerun.
+      # Save it as soon as the build step ends, on main pushes and on same-repository pull requests only. Harmless when
+      # the key already exists.
+      - name: Save third_party prefix cache
+        if: >-
+          always() && steps.configure.outcome == 'success' && steps.build.outcome != 'skipped' &&
+          (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/${{ env.PRESET }}
+          key: ${{ steps.setup.outputs.tp-key }}
 
       - name: Replay regressions
         run: ctest --test-dir "build/$PRESET" -L fuzz-regress --output-on-failure
