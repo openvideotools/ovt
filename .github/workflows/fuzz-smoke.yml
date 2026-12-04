@@ -54,7 +54,8 @@ jobs:
     # The owner's switch for when GitHub-hosted runners are unavailable (ci.yml header).
     if: vars.OVT_HOSTED_RUNNERS != 'off'
     runs-on: ubuntu-22.04
-    timeout-minutes: 45
+    # A cold ccache needs about 40 minutes for the build plus 7 for the pack (PRs #590, #643, #653 hit 45).
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -89,8 +90,25 @@ jobs:
           path: build/vcpkg-archives
           key: vcpkg-${{ runner.os }}-x64-linux-ovt-${{ hashFiles('vcpkg.json', 'third_party/vcpkg-triplets/**', 'third_party/vcpkg-overlays/**') }}
 
+      # setup-ovt's ccache entry is saved only after a green job, so a main run that timed out left every pull request
+      # cold (0 hits in 3039 compiles). Keep a fuzz-only entry of our own: main saves it as soon as the build step ends,
+      # pull requests only restore the newest one through the prefix.
+      - name: ccache dir
+        id: ccachedir
+        run: |
+          echo "dir=$(ccache -k cache_dir)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore fuzz ccache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ steps.ccachedir.outputs.dir }}
+          key: fuzz-ccache-${{ steps.ccachedir.outputs.day }}
+          restore-keys: fuzz-ccache-
+
       # Only the fuzz executables and their regression-replay twins: the unit tests are other jobs' work.
       - name: Build fuzz targets
+        id: build
         shell: bash
         run: |
           set -eo pipefail
@@ -101,6 +119,14 @@ jobs:
           fi
           echo "building ${#targets[@]} targets: ${targets[*]}"
           cmake --build --preset "$PRESET" --target "${targets[@]}"
+
+      - name: Save fuzz ccache
+        if: always() && github.event_name != 'pull_request' && steps.build.outcome != 'skipped'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ steps.ccachedir.outputs.dir }}
+          key: fuzz-ccache-${{ steps.ccachedir.outputs.day }}
 
       - name: Replay regressions
         run: ctest --test-dir "build/$PRESET" -L fuzz-regress --output-on-failure
