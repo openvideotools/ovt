@@ -710,9 +710,14 @@ std::vector<ParsedUnit> parse_h264(std::span<const std::span<const uint8_t>> uni
           add_h264_sps_derived(*s, unit);
           const uint32_t id = s->seq_parameter_set_id;
           if (id < sps.size()) {
+            // The SEI context's active SPS follows the replacement; it must not point at the freed set.
+            const bool active = sei_ctx.active_sps != nullptr && sei_ctx.active_sps == sps.at(id).get();
             sps.at(id) = std::move(s);
             sets.sps.entries.at(id) = sps.at(id).get();
             sps_by_id.at(id) = sps.at(id).get();
+            if (active) {
+              sei_ctx.active_sps = sps.at(id).get();
+            }
           }
           break;
         }
@@ -843,7 +848,13 @@ std::vector<ParsedUnit> parse_h265(std::span<const std::span<const uint8_t>> uni
       } else if (type == 33) {
         auto s = std::make_unique<h265::Sps>(h265::parse_sps(br, b, h.nuh_layer_id));
         add_h265_sps_derived(*s, unit);
+        const uint32_t id = s->sps_seq_parameter_set_id;
+        // The SEI context's active SPS follows the replacement; it must not point at the freed set.
+        const bool active = sei_ctx.active_sps != nullptr && sei_ctx.active_sps == sets.sps(id);
         sets.put(std::move(s));
+        if (active) {
+          sei_ctx.active_sps = sets.sps(id);
+        }
       } else if (type == 34) {
         auto p = std::make_unique<h265::Pps>(h265::parse_pps(br, b));
         add_h265_pps_derived(*p, sets.sps(p->pps_seq_parameter_set_id), unit);
