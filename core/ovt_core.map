@@ -65,6 +65,7 @@ OVT_1.0 {
     ovt_container_track_info;
     ovt_container_tree;
     ovt_container_validate;
+    ovt_fb_to_json;
     ovt_file_close;
     ovt_file_display_name;
     ovt_file_open;
@@ -79,6 +80,7 @@ OVT_1.0 {
     ovt_job_progress;
     ovt_job_reset;
     ovt_job_set_progress_callback;
+    ovt_json_to_fb;
     ovt_last_error;
     ovt_last_error_json;
     ovt_metrics_job_alignment;
@@ -110,6 +112,8 @@ OVT_1.0 {
     ovt_stream_unit_syntax;
     ovt_syntax_trace;
     ovt_thread_count;
+    ovt_validate_frame_analysis;
+    ovt_validate_stream_index;
     ovt_version;
     ovt_version_string;
   local:

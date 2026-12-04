@@ -14,13 +14,16 @@
 #include <exception>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <new>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "fb_rewrite.hpp"
 #include "ovt/cxx/log.hpp"
@@ -426,9 +429,7 @@ ovt_status Session::frame_impl(int t, uint32_t stage_mask, const ovt::jobs::Canc
   FieldOverrides root;
   root.offsets["frame"] = copy_table_with(fbb, model_object("ovt.fb.FrameInfo"), as_table(fa->frame()), info);
   finish_rewrite(fbb, *fa, root, out);
-  if (options_.cache != nullptr) {
-    options_.cache->store(static_cast<uint32_t>(t), out, stage_mask);
-  }
+  cache_store(static_cast<uint32_t>(t), out, stage_mask);
   return OVT_OK;
 }
 
@@ -452,7 +453,8 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
   // A1
   if (options_.cache != nullptr) {
     if (auto hit = options_.cache->lookup(static_cast<uint32_t>(t));
-        hit && (hit->stage_mask & stage_mask) == stage_mask) {
+        hit && (hit->stage_mask & stage_mask) == stage_mask &&
+        restore_planes(static_cast<uint32_t>(t), hit->frame_analysis, stage_mask)) {
       out = std::move(hit->frame_analysis);
       return OVT_OK;
     }
@@ -494,9 +496,7 @@ ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::C
     return st;
   }
   out = std::move(result.fb);
-  if (options_.cache != nullptr) {
-    options_.cache->store(static_cast<uint32_t>(t), out, stage_mask);
-  }
+  cache_store(static_cast<uint32_t>(t), out, stage_mask);
   return OVT_OK;
 }
 
@@ -671,7 +671,7 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
         return cst;
       }
     } else if (idx >= 0 && idx < target && options_.cache != nullptr) {
-      options_.cache->store(static_cast<uint32_t>(idx), {fb.data, fb.size}, 0);
+      options_.cache->store(static_cast<uint32_t>(idx), {fb.data, fb.size}, 0, {});  // A4: no planes
     }
     plugin_.api->release(dec_, fb);
   }
@@ -736,6 +736,65 @@ ovt_status Session::store_plane(const ovt::fb::PlaneRef& p, const std::string& f
 
 std::shared_ptr<const ovt::model::PlaneBlob> Session::plane(std::string_view blob_id) const {
   return options_.store != nullptr ? options_.store->get(blob_id) : nullptr;
+}
+
+bool Session::restore_plane(uint32_t t, const ovt::fb::PlaneRef& p) const {
+  if (p.blob_id() == nullptr) {
+    return true;
+  }
+  const std::string_view blob_id = p.blob_id()->string_view();
+  if (options_.store->get(blob_id) != nullptr) {
+    return true;  // still resident from the first analysis
+  }
+  const auto view = options_.cache->lookup_plane(t, p.stage(), p.plane());
+  if (!view || view->width != p.width() || view->height != p.height() || view->sample_bytes != p.sample_bytes() ||
+      view->plane != p.plane() || view->stage != static_cast<uint8_t>(p.stage())) {
+    return false;  // not on disk (or not what the PlaneRef describes): decode again
+  }
+  try {
+    options_.store->put(std::string(blob_id), *view);
+  } catch (const std::exception&) {
+    return false;  // NoMemError or a malformed id: decode again (and report through that path)
+  }
+  return true;
+}
+
+bool Session::restore_planes(uint32_t t, const std::vector<uint8_t>& fa_bytes, uint32_t stage_mask) const {
+  flatbuffers::Verifier verifier(fa_bytes.data(), fa_bytes.size());
+  if (!ovt::fb::VerifyFrameAnalysisBuffer(verifier)) {
+    return false;
+  }
+  const auto* fa = ovt::fb::GetFrameAnalysis(fa_bytes.data());
+  if (fa->planes() == nullptr || options_.store == nullptr) {
+    return true;  // nothing to restore, or nowhere to put it (plane() answers nullptr either way)
+  }
+  return std::ranges::all_of(*fa->planes(), [&](const ovt::fb::PlaneRef* p) {
+    return (stage_mask & ovt::model::stage_bit(p->stage())) == 0 || restore_plane(t, *p);
+  });
+}
+
+void Session::cache_store(uint32_t t, const std::vector<uint8_t>& fa_bytes, uint32_t stage_mask) const {
+  if (options_.cache == nullptr) {
+    return;
+  }
+  std::vector<std::shared_ptr<const ovt::model::PlaneBlob>> blobs;  // keep the views alive across store()
+  std::vector<ovt::model::PlaneView> views;
+  flatbuffers::Verifier verifier(fa_bytes.data(), fa_bytes.size());
+  if (options_.store != nullptr && stage_mask != 0 && ovt::fb::VerifyFrameAnalysisBuffer(verifier)) {
+    const auto* fa = ovt::fb::GetFrameAnalysis(fa_bytes.data());
+    if (fa->planes() != nullptr) {
+      for (const ovt::fb::PlaneRef* p : *fa->planes()) {
+        if (p->blob_id() == nullptr) {
+          continue;
+        }
+        if (auto blob = options_.store->get(p->blob_id()->string_view()); blob != nullptr) {
+          views.push_back(blob->view());
+          blobs.push_back(std::move(blob));
+        }
+      }
+    }
+  }
+  options_.cache->store(t, fa_bytes, stage_mask, views);
 }
 
 std::optional<ovt::fb::FrameId> Session::ref_slot_frame(const ovt::fb::RefSlot& slot, int t) const {

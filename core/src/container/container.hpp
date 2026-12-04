@@ -72,6 +72,9 @@ class Reader {
     (void)cancel;
     return {};
   }
+  // HEIF/AVIF items as a ContainerRoot FlatBuffer that carries only `items` (chapter 08 §8.3.6, WI-4.213); empty when
+  // the format has no items. Throws io::IoError on an I/O failure.
+  [[nodiscard]] virtual std::vector<uint8_t> items() const { return {}; }
   // TsTiming FlatBuffer (MPEG-TS reader); empty otherwise.
   [[nodiscard]] virtual std::vector<uint8_t> ts_timing() const { return {}; }
   // TsReport FlatBuffer (TR 101 290 priority 1 and 2 checks, MPEG-TS reader); empty otherwise.
@@ -93,6 +96,10 @@ ovt_status status_of_current_exception() noexcept;
 }  // namespace ovt::container
 
 struct ovt_Container;
+struct ovt_File;
+namespace ovt::container::vfile {
+class VirtualFile;
+}
 namespace ovt::container {
 // Re-serialises the handle's tree when an expand marked it stale; a no-op otherwise. The caller holds
 // bytes.tree_mutex(). Throws what Reader::tree() throws (std::bad_alloc).
@@ -124,6 +131,12 @@ struct ovt_Container {
   // An expand changed the reader's tree since `tree` was serialised. Guarded by bytes.tree_mutex(), like `tree`.
   // Serialising lazily keeps a run of expands linear: each one used to re-serialise the whole tree.
   bool tree_stale = false;
+  // Set by ovt_container_open_manifest (WI-4.210b): the handle owns the ovt_File that wraps the virtual file, and
+  // `virtual_file` points into it (null for every other container).
+  std::shared_ptr<ovt_File> owned_file;
+  const ovt::container::vfile::VirtualFile* virtual_file = nullptr;
+
+  ~ovt_Container() { reader.reset(); }  // the reader may hold a reference into owned_file, which is destroyed after it
 };
 
 #endif  // OVT_CONTAINER_CONTAINER_HPP

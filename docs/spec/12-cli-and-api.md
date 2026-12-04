@@ -322,7 +322,7 @@ moov   @24 +34567
     creation_time = 3786096823 ("2023-12-25T10:13:43Z")
 ```
 
-**Core functions behind the flags (chapter 08 WI-1.235).** `--expand all` is `ovt_container_expand_all` (a depth-first walk that expands every box carrying `CNT-0007` except `mdat`, checking its `ovt_Job` before each box). `--bytes OFFSET:LEN` prints the bytes returned by `ovt_container_bytes` in the layout of the internal `ovt::container::format_hex_dump`: 16 bytes per row, rows starting at `OFFSET` (not aligned), the offset in hex (at least 8 digits), two groups of 8 bytes, then the ASCII column between `|` with `.` for bytes outside `0x20..0x7e`, e.g. `00000000  66 74 79 70 69 73 6f 6d  00 00 02 00 69 73 6f 6d  |ftypisom....isom|`. `--list-diagnostics` reads `ovt::container::all_diagnostics()`; the C function `ovt_container_list_diagnostics` stays `OVT_E_UNSUPPORTED` until the `DiagnosticRegistry` table is added to `ovt_container.fbs`.
+**Core functions behind the flags (chapter 08 WI-1.235).** `--expand all` is `ovt_container_expand_all` (a depth-first walk that expands every box carrying `CNT-0007` except `mdat`, checking its `ovt_Job` before each box). `--bytes OFFSET:LEN` prints the bytes returned by `ovt_container_bytes` in the layout of the internal `ovt::container::format_hex_dump`: 16 bytes per row, rows starting at `OFFSET` (not aligned), the offset in hex (at least 8 digits), two groups of 8 bytes, then the ASCII column between `|` with `.` for bytes outside `0x20..0x7e`, e.g. `00000000  66 74 79 70 69 73 6f 6d  00 00 02 00 69 73 6f 6d  |ftypisom....isom|`. `--list-diagnostics` is `ovt_container_list_diagnostics`: a `DiagnosticRegistry` buffer (chapter 06 §6.4; `family` `"CNT"`, one `Diagnostic` per `diag_codes.inc` row in file order with the message template as `message`, the spec reference as `spec_ref` and no `span`; not size-prefixed, no file identifier) built from `ovt::container::all_diagnostics()`.
 
 **Examples.**
 
@@ -858,7 +858,7 @@ ovt render clip.hevc --frame 0 --overlays F4 --plane y --out mv_overlay.png
 | `ovt/jobs.h` | `ovt_Job` | |
 | `ovt/io.h` | `ovt_File` | |
 | `ovt/container.h` | `ovt_Container` | |
-| `ovt/syntax.h` | `ovt_syntax_*` stateless parsing / trace | |
+| `ovt/syntax.h` | `ovt_syntax_*` stateless parsing / trace; `ovt_fb_to_json`, `ovt_json_to_fb` (§12.3.8; the two JSON functions landed first, #674) | |
 | `ovt/index.h` | `ovt_Stream` | |
 | `ovt/validate.h` | `ovt_validate_frame_analysis`, `ovt_validate_stream_index` (chapter 06 §6.9 rules) | |
 | `ovt/hrd.h` | `ovt_HrdOptions`, `ovt_index_hrd_trace` (chapter 07 §7.4.8) | |
@@ -924,7 +924,7 @@ const char* ovt_last_error_json(void);
 |---|---|---|---|---|
 | `API-0001` | Error | `{what}` (the exception text, or `unknown exception at the C API boundary`) | any exception other than the ones below reaches an entry point; the call returns `OVT_E_INTERNAL` | §12.3.1 rule 8 |
 | `API-0002` | Error | `out of memory` | `std::bad_alloc` at the boundary; the call returns `OVT_E_NOMEM` | §12.3.1 rule 8 |
-| `API-0003` | Error | `corrupt input: {what}` | reserved: a corrupt-input failure that carries no parser code; the call returns `OVT_E_CORRUPT` (nothing raises it yet) | §12.3.1 rule 8 |
+| `API-0003` | Error | `corrupt input: {what}` | a corrupt-input failure that carries no parser code: `ovt_json_to_fb` / `ovt_fb_to_json` when the chapter 06 §6.8.1 helpers reject the text or buffer (`std::invalid_argument`); the call returns `OVT_E_CORRUPT` | §12.3.1 rule 8 |
 | `API-0004` | Error | `{what}` | a library error type that carries its own `ovt_status` (`ovt::io::IoError`, `ovt::cache::CacheError`, `ovt::index::UnsupportedCodec`); the call returns that status | §12.3.1 rule 8 |
 
 ### 12.3.4 `ovt/log.h`
@@ -999,8 +999,8 @@ ovt_status ovt_container_sample_table(ovt_Container*, int track_index, uint32_t 
 ovt_status ovt_container_fragments(ovt_Container*, int track_index, ovt_Job* job, ovt_Buffer* out /* FragmentTimeline */);
 ovt_status ovt_container_encryption(ovt_Container*, int track_index, uint64_t first, uint64_t count /*0 = all*/, ovt_Buffer* out /* EncryptionInfo */);
 ovt_status ovt_container_hdr_metadata(ovt_Container*, int track_index, ovt_Job* job, ovt_Buffer* out /* HdrMetadata */, ovt_ColorDescription* out_color /*nullable*/);
-ovt_status ovt_container_items(ovt_Container*, ovt_Buffer* out /* ContainerRoot.items as ItemInfoList */);           /* phase 4, HEIF/AVIF (WI-4.213) */
-ovt_status ovt_container_item_bytes(ovt_Container*, uint32_t item_id, ovt_Buffer* out);                              /* phase 4 */
+ovt_status ovt_container_items(ovt_Container*, ovt_Buffer* out /* a ContainerRoot (identifier OVTC) carrying only items:[ItemInfo]; empty for an ISOBMFF file without HEIF items, OVT_E_UNSUPPORTED for other formats (#930) */);           /* phase 4, HEIF/AVIF (WI-4.213) */
+ovt_status ovt_container_item_bytes(ovt_Container*, uint32_t item_id, ovt_Buffer* out /* the item's bytes; OVT_E_INVALID_ARG for a NULL arg or an item_id not in iinf; OVT_E_UNSUPPORTED for construction_method 2, an extent whose data_reference_index is not the self-contained url entry, or more than 1 GiB in total; OVT_E_CORRUPT (last-error Diagnostic CNT-8003 with the item id) for an extent outside the file or idat; OVT_E_IO for a read error inside a valid extent; a zero-length item is OVT_OK with an empty buffer (#930) */);   /* phase 4 (WI-4.213) */
 ovt_status ovt_container_validate(ovt_Container*, ovt_Buffer* out /* [Diagnostic] as DiagnosticList */);
 ovt_status ovt_container_demux_check(ovt_Container*, ovt_Buffer* out /* DiagnosticList: the CNT-0901..0904 findings of the track ↔ stream matching, chapter 08 §8.1.4; opens the libavformat Demuxer over the container's file (chapter 08 §8.7) and runs match_tracks; `ovt probe --demux-check` (WI-1.232b) */);
 ovt_status ovt_container_list_diagnostics(ovt_Buffer* out /* DiagnosticRegistry: the CNT-* table of chapter 08 §8.5 */);   /* no handle; `ovt probe --list-diagnostics` */
@@ -1032,7 +1032,7 @@ ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_Buffer* o
    Both are declared in ovt/syntax.h, created with these two functions only; ovt_syntax_* arrive with their WIs (#674). */
 
 typedef struct ovt_Stream ovt_Stream;
-ovt_status ovt_stream_open(ovt_Container*, int track_index, ovt_Stream** out);
+ovt_status ovt_stream_open(ovt_Container*, int track_index, ovt_Stream** out);   /* annexb/obu/ivf: WI-1.121; ISOBMFF and Role B formats: WI-1.131 (#942); track_index −1 = FR-GEN-005 default */
 uint8_t    ovt_stream_codec(const ovt_Stream*);                                  /* ovt.fb.Codec */
 typedef enum ovt_IndexFlags { OVT_INDEX_ALLOW_PARTIAL = 1 } ovt_IndexFlags;    /* stream options for build_index (#710) */
 ovt_status ovt_stream_set_index_flags(ovt_Stream*, uint32_t flags);              /* ovt_IndexFlags bits; applies to the next build_index; chapter 07 §7.4.6 */
@@ -1052,7 +1052,7 @@ ovt_status ovt_stream_min_cvs_units(ovt_Stream*, int decode_index, int with_sei,
 void       ovt_stream_close(ovt_Stream*);
 
 /* ovt/validate.h — chapter 06 §6.9 rules (WI-0.086 implements; this is the exported signature). Violations come back as a
-   DiagnosticList with code "MDL-VAL-0nnn" (the three digits of V-nnn), severity as the validator reports it, message "V-nnn: <rule message>" followed
+   DiagnosticList (ovt_model.fbs, identifier "OVTD", chapter 06 §6.1.1; not size-prefixed) with code "MDL-VAL-0nnn" (the three digits of V-nnn), severity as the validator reports it, message "V-nnn: <rule message>" followed
    by " (at <path>)" when the path is not empty (FlatBuffers locator syntax, "grid.qp[1234]"), spec_ref "chapter 06 §6.9", no span. Both return
    OVT_OK whenever the arguments are valid; the findings, V-001 included, are the list (empty = valid). OVT_E_INVALID_ARG only for a NULL pointer,
    a codec_override outside -1..ovt.fb.Codec or out == NULL (#674). */
@@ -1636,7 +1636,7 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 ### WI-2.523 — `ovt_analysis_range` callback API and LRU plane store exposure
 **Goal:** Implement the range API and `ovt_analysis_plane(_copy)` with the 4-frame plane LRU of §0.7 rule 3.
 **Depends on:** WI-2.151, WI-2.152 (analysis host).
-**Produces:** `core/src/analysis/c_api.cpp`, tests.
+**Produces:** `core/src/api/analysis_api.cpp` (extended: `ovt_analysis_range`, `ANA-LRU-0001`; the home of every `ovt_analysis_*` entry point per §12.3.1 rule 8 and WI-2.151 — the former `core/src/analysis/c_api.cpp` was a stale name, #935), `core/tests/analysis/test_analysis_api.cpp` (range and eviction tests), `core/tests/analysis/mock_plugin/mock_plugin.cpp` (`OVT_MOCK_PLANE_SIZE` knob).
 **Interface:** §12.3.10.
 **Steps:** 1. `ovt_analysis_range`: iterate decode indices through the analysis host, invoking the callback inside a `noexcept` wrapper (rule 8) and translating a non-zero return into `OVT_E_CANCELLED`; 2. `blob_id` → `PictureStore` lookup (chapter 06 §6.6) for `ovt_analysis_plane`, tightly packed copy for `_plane_copy`; 3. LRU of 4 frames with `ANA-LRU-0001` on a miss; 4. tests with the 60-frame synthetic GOP and RSS measurement.
 **Acceptance tests:** 1. Given a 60-frame GOP, When `ovt_analysis_range(0,59)`, Then callback invoked 60 times in decode order and RSS stays < 1 GB at 4K. 2. Given a `blob_id` of a frame evicted from the LRU, When `ovt_analysis_plane` is called with it, Then `ovt_analysis_plane` returns `OVT_E_INVALID_ARG` with diagnostic `ANA-LRU-0001`.

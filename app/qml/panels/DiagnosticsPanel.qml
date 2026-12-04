@@ -117,13 +117,30 @@ Item {
 
                         width: ListView.view.width
                         height: 24
-                        text: [["Info", "Warning", "Error", "Fatal"][severity], code, message, location, specRef]
+                        text: [["Info", "Warning", "Error", "Fatal"][severity], code, message, location]
                                   .filter(s => s.length > 0).join(" · ")
                         onDoubleClicked: panel.diagnostics.activate(index)
-                        contentItem: Label {
-                            text: errorRow.text
-                            elide: Text.ElideRight
-                            color: errorRow.severity >= 2 ? "#ff6b6b" : (errorRow.severity === 1 ? "#f2c037" : OvtStyle.text)
+                        contentItem: RowLayout {
+                            spacing: OvtStyle.spacing
+
+                            Label {
+                                text: errorRow.text
+                                elide: Text.ElideRight
+                                Layout.fillWidth: true
+                                color: errorRow.severity >= 2 ? "#ff6b6b" : (errorRow.severity === 1 ? "#f2c037" : OvtStyle.text)
+                            }
+                            // The spec reference opens the spec reference popup (§11.3.16, WI-1.467); a row without
+                            // one shows no such label.
+                            Label {
+                                objectName: "diagnosticSpecRef"
+                                visible: errorRow.specRef.length > 0
+                                text: errorRow.specRef
+                                font.underline: true
+                                color: OvtStyle.textMuted
+                                TapHandler {
+                                    onTapped: specRefPopup.open(errorRow.specRef, parent)
+                                }
+                            }
                         }
                     }
                 }
@@ -186,6 +203,10 @@ Item {
                 }
             }
         }
+    }
+
+    SpecRefPopup {
+        id: specRefPopup
     }
 
     // "Save…" writes the lines the Log filter shows (LogSink::save, format of ovt::log::format_line). A path field

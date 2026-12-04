@@ -50,6 +50,7 @@ ovt_add_fuzz_target(isobmff_tree fuzz_isobmff_tree.cpp) # WI-1.204: ISOBMFF open
 ovt_add_fuzz_target(isobmff_fragments fuzz_isobmff_fragments.cpp) # WI-1.219: FragmentTimeline builder
 ovt_add_fuzz_target(isobmff_sample_table fuzz_isobmff_sample_table.cpp) # WI-1.238: moov SampleTable expansion + slices
 ovt_add_fuzz_target(isobmff_hdr_summary fuzz_isobmff_hdr_summary.cpp) # WI-1.223: HdrMetadata summary and probe
+ovt_add_fuzz_target(heif_items fuzz_heif_items.cpp) # WI-4.213: HEIF/AVIF item index, grid/iovl payloads, item bytes
 ovt_add_fuzz_target(ivf fuzz_ivf.cpp)
 ovt_add_fuzz_target(m3u8 fuzz_m3u8.cpp) # WI-4.209: the HLS M3U8 parser
 ovt_add_fuzz_target(mpd fuzz_mpd.cpp) # WI-4.208: the DASH MPD parser
@@ -69,6 +70,14 @@ ovt_add_fuzz_target(yuview_csv fuzz_yuview_csv.cpp) # WI-0.089: the YUView CSV i
 # WI-0.088: the JSON importer (untrusted text) and the JSON exporter (untrusted stored records).
 ovt_add_fuzz_target(json_import fuzz_json_import.cpp)
 ovt_add_fuzz_target(json_export fuzz_json_export.cpp)
+# #673 / #674: the C wrappers of the importer, exporter and validator (ovt/syntax.h, ovt/validate.h; byte 0 selects).
+ovt_add_fuzz_target(c_api_model fuzz_c_api_model.cpp)
+# ovt_buffer_free is defined in ovt_core itself (core/src/status.cpp), not in the module objects, so this one target
+# also links the shared library; the module code it calls still resolves to the objects linked above.
+target_link_libraries(ovt_fuzz_c_api_model_regress PRIVATE ovt::core)
+if(TARGET ovt_fuzz_c_api_model)
+  target_link_libraries(ovt_fuzz_c_api_model PRIVATE ovt::core)
+endif()
 # WI-1.116: the AV1 OBU header, sequence header, metadata, tile list, padding and temporal delimiter parsers.
 ovt_add_fuzz_target(syntax_av1 fuzz_syntax_av1.cpp)
 # WI-1.117: the AV1 uncompressed_header() sub-structure parsers (part a: frame size, tile_info); the selector byte
@@ -168,7 +177,7 @@ foreach(_target ovt_fuzz_overlay_builder_regress ovt_fuzz_overlay_builder)
   if(TARGET ${_target})
     target_sources(
       ${_target} PRIVATE "${_render_dir}/src/overlay/builder.cpp" "${_render_dir}/src/overlay/heatmap_source.cpp"
-                         "${_render_dir}/src/overlay/arrow_instances.cpp")
+                         "${_render_dir}/src/overlay/arrow_instances.cpp" "${_render_dir}/src/overlay/label_text.cpp")
     target_include_directories(${_target} PRIVATE "${_render_dir}/src" "${_render_dir}/include")
   endif()
 endforeach()
@@ -182,6 +191,8 @@ ovt_add_fuzz_target(index_builder fuzz_index_builder.cpp)
 # WI-1.121: the Stream C API (bytes -> ovt_container_open -> ovt_stream_open -> ovt_stream_build_index); WI-1.125
 # adds the lazy-tree threshold and ovt_stream_unit_syntax() to it.
 ovt_add_fuzz_target(stream_api fuzz_stream_api.cpp)
+# WI-1.131: the container-backed Stream (ISOBMFF bytes -> SampleTable walk -> split_units -> index -> unit bytes).
+ovt_add_fuzz_target(container_stream fuzz_container_stream.cpp)
 # WI-1.125: lazy EPB stripping in chunks against rbsp_from_nal().
 ovt_add_fuzz_target(lazy_rbsp fuzz_lazy_rbsp.cpp)
 # WI-4.112: the HRD buffer model over a built index (bytes -> index -> ovt_index_hrd_trace, twice, verified).
@@ -191,6 +202,7 @@ ovt_add_fuzz_target(hrd_trace fuzz_hrd_trace.cpp)
 ovt_add_fuzz_target(h264_units fuzz_h264_units.cpp)
 ovt_add_fuzz_target(h265_units fuzz_h265_units.cpp)
 ovt_add_fuzz_target(av1_obus fuzz_av1_obus.cpp)
+ovt_add_fuzz_target(sidx fuzz_sidx.cpp) # WI-4.210b: sidx reader of DASH SegmentBase resolution
 
 # The canary (WI-0.033): inert unless OVT_FUZZ_CANARY is set, then it aborts on its seed. fuzz_canary_trips passes
 # only if that replay crashes (expect_crash.cmake; WILL_FAIL cannot invert a signal). Label `canary`: no lane runs it.

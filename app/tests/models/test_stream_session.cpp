@@ -1,0 +1,473 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Tests of the app file-open chain (WI-2.490, chapter 11): Project::fileOpened -> container -> track choice -> index
+// job -> models -> analysis session -> AnalysisHost, and the teardown on close. Most cases run the chain over a stub
+// of the ovt_* calls (FakeCore) that records the order of cancel, finished, detach and the close calls and counts the
+// open handles; the [needs-corpus] cases run it over the library and the fast corpus.
+//
+// Acceptance test 1: "AT1 ..." (stub and corpus). Acceptance test 2: "AT2 ...". Acceptance test 3: "AT3 ...".
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <QElapsedTimer>
+#include <QFile>
+#include <QObject>
+#include <QTemporaryDir>
+
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <mutex>
+#include <span>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "flatbuffers/flatbuffers.h"
+#include "models/analysis_host.h"
+#include "models/jobs_model.h"
+#include "models/selection_model.h"
+#include "models/stream_index_model.h"
+#include "ovt_container_generated.h"
+#include "ovt_model_generated.h"
+#include "project.h"
+#include "qt_test_app.h"
+#include "stream_session.h"
+#include "synthetic_index.h"
+#include "test_support/corpus.h"
+
+namespace {
+
+using namespace std::chrono_literals;
+using ovt::app::AnalysisHost;
+using ovt::app::JobsModel;
+using ovt::app::Project;
+using ovt::app::SelectionModel;
+using ovt::app::StreamSession;
+using ovt::app::StreamSessions;
+using ovt::app::TrackEntry;
+using ovt::app::testing::spin_until;
+using Events = std::vector<std::string>;
+
+std::vector<std::uint8_t> track_info(ovt::fb::HandlerType handler, ovt::fb::Codec codec, const char* fourcc,
+                                     std::uint32_t width = 0, std::uint32_t height = 0) {
+  ovt::fb::TrackInfoT info;
+  info.handler = handler;
+  info.codec = codec;
+  info.sample_entry_fourcc = fourcc;
+  info.coded_width = width;
+  info.coded_height = height;
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(ovt::fb::TrackInfo::Pack(fbb, &info));
+  const auto bytes = fbb.GetBufferSpan();
+  return {bytes.begin(), bytes.end()};
+}
+
+std::vector<std::uint8_t> frame_analysis(int decode_index) {
+  flatbuffers::FlatBufferBuilder builder;
+  const auto version = builder.CreateString(std::to_string(decode_index));
+  ovt::fb::FrameAnalysisBuilder analysis(builder);
+  analysis.add_schema_version(1);
+  analysis.add_plugin_version(version);
+  builder.Finish(analysis.Finish());
+  const std::span<const std::uint8_t> bytes(builder.GetBufferPointer(), builder.GetSize());
+  return {bytes.begin(), bytes.end()};
+}
+
+// The ovt_* calls of the chain, recorded. Handles are distinct addresses inside the stub, never dereferenced.
+class FakeCore final : public ovt::app::StreamCoreApi {
+ public:
+  enum class Mode : std::uint8_t { Ok, HoldUntilCancelled, IgnoreCancelUntilReleased };
+
+  std::atomic<Mode> index_mode{Mode::Ok};
+  std::atomic<bool> analysis_hold{false};
+  std::atomic<bool> release{false};
+  std::atomic<bool> index_started{false};
+  std::atomic<bool> analysis_started{false};
+  std::vector<std::vector<std::uint8_t>> tracks;  // TrackInfo per track; empty = an elementary stream
+  ovt_status stream_open_status = OVT_OK;
+  bool analysis_available = true;
+  int frames = 120;
+
+  void record(std::string event) {
+    const std::scoped_lock lock(mutex_);
+    events_.push_back(std::move(event));
+  }
+  [[nodiscard]] Events events() const {
+    const std::scoped_lock lock(mutex_);
+    return events_;
+  }
+  [[nodiscard]] int live() const { return live_.load(); }
+  [[nodiscard]] int opened() const { return opened_.load(); }
+
+  ovt_status file_open(const QString& /*path*/, ovt_File** out) override {
+    *out = handle<ovt_File>(0);
+    return opened_one();
+  }
+  ovt_status container_open(ovt_File* /*file*/, ovt_Container** out) override {
+    *out = handle<ovt_Container>(1);
+    return opened_one();
+  }
+  int track_count(ovt_Container* /*container*/) override { return static_cast<int>(tracks.size()); }
+  ovt_status track_info(ovt_Container* /*container*/, int track_index, std::vector<std::uint8_t>& out) override {
+    out = tracks.at(static_cast<std::size_t>(track_index));
+    return OVT_OK;
+  }
+  ovt_status stream_open(ovt_Container* /*container*/, int track_index, ovt_Stream** out) override {
+    record("stream_open " + std::to_string(track_index));
+    if (stream_open_status != OVT_OK) {
+      return stream_open_status;
+    }
+    *out = handle<ovt_Stream>(2);
+    return opened_one();
+  }
+  std::uint8_t stream_codec(ovt_Stream* /*stream*/) override { return 2; }  // H.265
+  ovt_status build_index(ovt_Stream* /*stream*/, ovt_Job* job, std::vector<std::uint8_t>& out) override {
+    index_started = true;
+    const ovt_status held = hold(job, index_mode.load());
+    if (held != OVT_OK) {
+      return held;
+    }
+    out = ovt::app::testing::build_index(ovt::app::testing::gop60(static_cast<std::size_t>(frames), 1), 1, 25);
+    return OVT_OK;
+  }
+  ovt_status analysis_open(ovt_Stream* /*stream*/, ovt_Analysis** out) override {
+    if (!analysis_available) {
+      return OVT_E_UNSUPPORTED;
+    }
+    *out = handle<ovt_Analysis>(3);
+    return opened_one();
+  }
+  std::unique_ptr<ovt::app::FrameAnalyzer> make_analyzer(ovt_Analysis* /*analysis*/) override {
+    return std::make_unique<Analyzer>(*this);
+  }
+  void analysis_close(ovt_Analysis* /*analysis*/) override { closed_one("close analysis"); }
+  void stream_close(ovt_Stream* /*stream*/) override { closed_one("close stream"); }
+  void container_close(ovt_Container* /*container*/) override { closed_one("close container"); }
+  void file_close(ovt_File* /*file*/) override { closed_one("close file"); }
+  QString last_error() override {
+    return stream_open_status != OVT_OK ? QStringLiteral("CNT-0003: no unit map") : QString();
+  }
+
+ private:
+  class Analyzer final : public ovt::app::FrameAnalyzer {
+   public:
+    explicit Analyzer(FakeCore& core) : core_(core) {}
+    ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) override {
+      core_.analysis_started = true;
+      if (core_.analysis_hold.load()) {
+        return core_.hold(job, Mode::HoldUntilCancelled);
+      }
+      out = frame_analysis(decode_index);
+      return OVT_OK;
+    }
+
+   private:
+    FakeCore& core_;
+  };
+
+  // Holds a call back as the mode says; records "cancel" when it sees the cancellation and "finished" when it
+  // returns from a held call.
+  ovt_status hold(ovt_Job* job, Mode mode) {
+    if (mode == Mode::Ok) {
+      return OVT_OK;
+    }
+    bool seen = false;
+    while (mode == Mode::HoldUntilCancelled ? !seen : !release.load()) {
+      if (!seen && ovt_job_is_cancelled(job) != 0) {
+        seen = true;
+        record("cancel");
+      }
+      std::this_thread::sleep_for(1ms);
+    }
+    record("finished");
+    return OVT_E_CANCELLED;
+  }
+  template <typename Handle>
+  Handle* handle(std::size_t slot) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): opaque handles of the stub, never dereferenced
+    return reinterpret_cast<Handle*>(&tokens_.at(slot));
+  }
+  ovt_status opened_one() {
+    ++live_;
+    ++opened_;
+    return OVT_OK;
+  }
+  void closed_one(const char* event) {
+    --live_;
+    record(event);
+  }
+
+  mutable std::mutex mutex_;
+  Events events_;
+  std::array<int, 4> tokens_{};
+  std::atomic<int> live_{0};
+  std::atomic<int> opened_{0};
+};
+
+// A project, the jobs, the host and the selection, bound as Main.qml binds them.
+struct Fixture {
+  QTemporaryDir dir;
+  std::shared_ptr<FakeCore> core = std::make_shared<FakeCore>();
+  Project project{dir.filePath(QStringLiteral("cfg"))};
+  JobsModel jobs{2};
+  AnalysisHost host{nullptr};
+  SelectionModel selection;
+  std::unique_ptr<StreamSessions> sessions;
+
+  explicit Fixture(std::shared_ptr<ovt::app::StreamCoreApi> api = {}) {
+    sessions = std::make_unique<StreamSessions>(api ? std::move(api) : core);
+    sessions->setCancelWait(2s);
+    sessions->bind(&project, &jobs, &host, &selection);
+    QObject::connect(&host, &AnalysisHost::storeChanged, &host, [this] {
+      if (host.store() == nullptr) {
+        core->record("detach");
+      }
+    });
+  }
+
+  [[nodiscard]] QString file(const char* name) const {
+    const QString path = dir.filePath(QString::fromLatin1(name));
+    QFile out(path);
+    REQUIRE(out.open(QIODevice::WriteOnly));
+    out.write("x");
+    return path;
+  }
+
+  // Opens `path` and waits for the index; the session, or nullptr when it failed or timed out.
+  StreamSession* open_ready(const QString& path, std::chrono::milliseconds limit = 5s) {
+    project.openFile(path);
+    StreamSession* session = sessions->session(project.activeFile());
+    REQUIRE(session != nullptr);
+    const bool settled = spin_until([&] { return session->state() != StreamSession::State::Indexing; }, limit);
+    return settled && session->state() == StreamSession::State::Ready ? session : nullptr;
+  }
+};
+
+TEST_CASE("StreamSession: FR-GEN-005 track choice", "[fast][gui][open]") {
+  std::vector<TrackEntry> tracks(3);
+  tracks[0] = {0, false, false, 0, QStringLiteral("mp4a")};
+  tracks[1] = {1, true, false, 2, QStringLiteral("hvc1"), 1920, 1080};
+  tracks[2] = {2, true, false, 1, QStringLiteral("avc1"), 1280, 720};
+  CHECK(ovt::app::chooseTrack(tracks, 0) == 1);  // stored track is audio: first H.264/H.265/AV1 video track
+  CHECK(ovt::app::chooseTrack(tracks, 2) == 2);  // the stored track when it is valid
+  CHECK(ovt::app::chooseTrack(tracks, 7) == 1);  // out of range
+  tracks[1].codec = 4;                           // VP9 is not an analysis codec
+  CHECK(ovt::app::chooseTrack(tracks, 0) == 2);
+  CHECK(ovt::app::chooseTrack({tracks[0]}, 0) == -1);
+  CHECK(tracks[2].label() == QStringLiteral("Track 2 · H.264 (avc1) · 1280×720"));
+}
+
+TEST_CASE("StreamSession: AT1 the index reaches the Timeline model and the status bar names the track",
+          "[fast][gui][open]") {
+  Fixture fx;
+  QElapsedTimer clock;
+  clock.start();
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  CHECK(clock.elapsed() < 2000);
+  REQUIRE(fx.sessions->activeIndex() != nullptr);
+  CHECK(fx.sessions->activeIndex()->frame_count() == 120);
+  CHECK(fx.sessions->activeIndex()->frame_count() == static_cast<int>(session->index()->index().frames()->size()));
+  CHECK(fx.sessions->trackText() == QStringLiteral("Track 0 · H.265"));  // an elementary stream: its codec only
+  CHECK(fx.host.store() != nullptr);                                     // step 4: the analysis session is attached
+  CHECK(fx.project.files().constFirst().source_hash.isEmpty());          // the synthetic index has no source hash
+  CHECK(fx.core->live() == 4);
+  fx.project.closeAll();
+  CHECK(fx.core->live() == 0);
+  CHECK(fx.sessions->activeIndex() == nullptr);
+  CHECK(fx.host.store() == nullptr);
+}
+
+// In-tree container fixtures of WI-1.131 (64x48 testsrc2 clips; core/tests/data/container_stream).
+QString container_fixture(const char* name) {
+  return QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/") + QString::fromLatin1(name);
+}
+
+// AT1 over the library: `ovt-studio <clip>` opens the clip, the Timeline model has the index's frames within 2 s and
+// the status bar names the track.
+void open_library_clip(const QString& path, const QString& track_text) {
+  Fixture fx(ovt::app::coreStreamApi());
+  QElapsedTimer clock;
+  clock.start();
+  StreamSession* session = fx.open_ready(path, 10s);
+  REQUIRE(session != nullptr);
+  CHECK(clock.elapsed() < 2000);
+  const auto* frames = session->index()->index().frames();
+  REQUIRE(frames != nullptr);
+  CHECK_FALSE(frames->empty());
+  CHECK(fx.sessions->activeIndex()->frame_count() == static_cast<int>(frames->size()));
+  CHECK(fx.sessions->trackText() == track_text);
+  CHECK((fx.host.store() != nullptr) == session->hasAnalysis());
+  const QString hash = fx.project.files().constFirst().source_hash;
+  CHECK((hash.isEmpty() || hash.size() == 64));  // StreamIndex.source_hash as hex, when the core fills it
+  fx.project.closeAll();
+  CHECK(fx.sessions->activeIndex() == nullptr);
+}
+
+void open_corpus_clip(const char* corpus_id, const QString& track_text) {
+  const std::filesystem::path clip = ovt::test::corpus_or_skip(corpus_id);
+  open_library_clip(QString::fromStdString(clip.string()), track_text);
+}
+
+TEST_CASE("StreamSession: AT1 over the library on an .mp4", "[fast][gui][open]") {
+  open_library_clip(container_fixture("hevc.mp4"), QStringLiteral("Track 0 · H.265 (hvc1) · 64×48"));
+}
+
+TEST_CASE("StreamSession: AT1 over the library on an H.265 Annex B clip", "[gui][open][needs-corpus]") {
+  open_corpus_clip("jctvc_POC_A_Bossen_3", QStringLiteral("Track 0 · H.265"));
+}
+
+TEST_CASE("StreamSession: AT1 over the library on an AV1 IVF clip", "[gui][open][needs-corpus]") {
+  open_corpus_clip("aom_av1_1_b8_01_size_66x66", QStringLiteral("Track 0 · AV1"));
+}
+
+TEST_CASE("StreamSession: AT2 the first H264/H265/AV1 track is chosen and the track list shows both",
+          "[fast][gui][open]") {
+  Fixture fx;
+  fx.core->tracks = {track_info(ovt::fb::HandlerType::Audio, ovt::fb::Codec::Unknown, "mp4a"),
+                     track_info(ovt::fb::HandlerType::Video, ovt::fb::Codec::H265, "hvc1", 1920, 1080),
+                     track_info(ovt::fb::HandlerType::Video, ovt::fb::Codec::H264, "avc1", 1280, 720)};
+  StreamSession* session = fx.open_ready(fx.file("two_video.mp4"));
+  REQUIRE(session != nullptr);
+  CHECK(session->trackIndex() == 1);
+  CHECK(fx.core->events().front() == "stream_open 1");
+  const QVariantList list = fx.sessions->tracks();
+  REQUIRE(list.size() == 3);
+  CHECK(list[1].toMap().value(QStringLiteral("chosen")).toBool());
+  CHECK(list[1].toMap().value(QStringLiteral("label")).toString() ==
+        QStringLiteral("Track 1 · H.265 (hvc1) · 1920×1080"));
+  CHECK(list[2].toMap().value(QStringLiteral("eligible")).toBool());
+  CHECK_FALSE(list[0].toMap().value(QStringLiteral("eligible")).toBool());
+  CHECK(fx.sessions->trackText() == QStringLiteral("Track 1 · H.265 (hvc1) · 1920×1080"));
+  CHECK(fx.project.files().constFirst().track_index == 1);  // the choice is stored in the project
+
+  // A project that stored the second video track opens it.
+  CHECK(fx.project.setTrackIndex(fx.project.activeFile(), 2));
+  const QString saved = fx.dir.filePath(QStringLiteral("two.ovtproj"));
+  REQUIRE(fx.project.saveAs(saved));
+  REQUIRE(fx.project.load(saved));
+  StreamSession* reloaded = fx.sessions->session(fx.project.activeFile());
+  REQUIRE(reloaded != nullptr);
+  REQUIRE(spin_until([&] { return reloaded->state() == StreamSession::State::Ready; }, 5s));
+  CHECK(reloaded->trackIndex() == 2);
+  fx.project.closeAll();
+  CHECK(fx.core->live() == 0);
+}
+
+TEST_CASE("StreamSession: AT2 over the library on a two-video-track .mp4", "[fast][gui][open]") {
+  Fixture fx(ovt::app::coreStreamApi());
+  // three_tracks.mp4: track 0 AAC, track 1 H.264, track 2 H.265.
+  StreamSession* session = fx.open_ready(container_fixture("three_tracks.mp4"), 10s);
+  REQUIRE(session != nullptr);
+  CHECK(session->trackIndex() == 1);
+  const QVariantList list = fx.sessions->tracks();
+  REQUIRE(list.size() == 3);
+  CHECK_FALSE(list[0].toMap().value(QStringLiteral("eligible")).toBool());
+  CHECK(list[1].toMap().value(QStringLiteral("chosen")).toBool());
+  CHECK(list[2].toMap().value(QStringLiteral("eligible")).toBool());
+  CHECK(list[2].toMap().value(QStringLiteral("label")).toString() == QStringLiteral("Track 2 · H.265 (hvc1) · 64×48"));
+  CHECK(fx.sessions->trackText() == QStringLiteral("Track 1 · H.264 (avc1) · 64×48"));
+  CHECK(fx.sessions->activeIndex()->frame_count() == 12);
+  fx.project.closeAll();
+}
+
+TEST_CASE("StreamSession: AT3 closing during the index job cancels and waits before any handle closes",
+          "[fast][gui][open]") {
+  Fixture fx;
+  fx.core->index_mode = FakeCore::Mode::HoldUntilCancelled;
+  fx.project.openFile(fx.file("clip.265"));
+  StreamSession* session = fx.sessions->session(fx.project.activeFile());
+  REQUIRE(session != nullptr);
+  REQUIRE(spin_until([&] { return fx.core->index_started.load(); }, 5s));
+  QStringList closed;
+  QObject::connect(session, &StreamSession::closed, session, [&closed](const QString& id) { closed << id; });
+  fx.project.closeAll();  // fileClosing -> StreamSession::close
+  CHECK(fx.core->events() ==
+        Events{"stream_open 0", "cancel", "finished", "close stream", "close container", "close file"});
+  CHECK(closed.size() == 1);
+  CHECK(fx.core->live() == 0);
+  CHECK(fx.core->opened() == 3);
+  CHECK_FALSE(fx.jobs.ownerBusy(session->owner()));
+}
+
+TEST_CASE("StreamSession: AT3 closing during an analysis job detaches AnalysisHost before the session closes",
+          "[fast][gui][open]") {
+  Fixture fx;
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  REQUIRE(fx.host.store() != nullptr);
+  fx.core->analysis_hold = true;
+  fx.host.analyseFrame(0);  // `A`: a job on the session's analysis handle
+  REQUIRE(spin_until([&] { return fx.core->analysis_started.load(); }, 5s));
+  fx.project.removeFile(fx.project.activeFile());
+  CHECK(fx.core->events() == Events{"stream_open 0", "cancel", "finished", "detach", "close analysis", "close stream",
+                                    "close container", "close file"});
+  CHECK(fx.host.store() == nullptr);
+  CHECK(fx.core->live() == 0);
+}
+
+TEST_CASE("StreamSession: a job that outlives the close wait keeps the handles open until it returns",
+          "[fast][gui][open]") {
+  Fixture fx;
+  fx.sessions->setCancelWait(30ms);
+  fx.core->index_mode = FakeCore::Mode::IgnoreCancelUntilReleased;
+  fx.project.openFile(fx.file("clip.265"));
+  StreamSession* session = fx.sessions->session(fx.project.activeFile());
+  REQUIRE(session != nullptr);
+  const QString owner = session->owner();
+  REQUIRE(spin_until([&] { return fx.core->index_started.load(); }, 5s));
+  fx.project.closeAll();  // detached after 30 ms (GUI-JOB-0001)
+  CHECK(fx.core->live() == 3);
+  CHECK(fx.jobs.ownerBusy(owner));
+  fx.core->release = true;
+  REQUIRE(spin_until([&] { return fx.core->live() == 0; }, 5s));
+  CHECK(fx.core->events() ==
+        Events{"stream_open 0", "cancel", "finished", "close stream", "close container", "close file"});
+  CHECK_FALSE(fx.jobs.ownerBusy(owner));
+}
+
+TEST_CASE("StreamSession: an index failure puts the file in the GUI-PROJ-0003 error state with the core diagnostic",
+          "[fast][gui][open]") {
+  Fixture fx;
+  fx.core->stream_open_status = OVT_E_UNSUPPORTED;
+  QStringList failed;
+  QObject::connect(fx.sessions.get(), &StreamSessions::failed, fx.sessions.get(),
+                   [&failed](const QString& id, int /*code*/) { failed << id; });
+  CHECK(fx.open_ready(fx.file("clip.mkv")) == nullptr);
+  REQUIRE(failed.size() == 1);
+  const ovt::app::ProjectFile& file = fx.project.files().constFirst();
+  CHECK(file.error_code == QStringLiteral("GUI-PROJ-0003"));
+  CHECK(file.error_message.contains(QStringLiteral("CNT-0003: no unit map")));
+  CHECK(fx.project.fileCount() == 1);  // the project stays open
+  CHECK(fx.core->live() == 0);         // nothing stays open for a failed file
+  CHECK(fx.sessions->activeIndex() == nullptr);
+  CHECK(fx.host.store() == nullptr);
+}
+
+TEST_CASE("StreamSession: no session for raw YUV or a missing file; the active file feeds the host",
+          "[fast][gui][open]") {
+  Fixture fx;
+  fx.core->analysis_available = false;
+  fx.project.openFile(fx.dir.filePath(QStringLiteral("missing.mp4")));
+  CHECK(fx.sessions->session(fx.project.activeFile()) == nullptr);
+  fx.project.closeAll();
+  fx.project.addRaw(fx.file("frames.yuv"), 16, 16, QStringLiteral("420"), 8, 25.0);
+  CHECK(fx.sessions->session(fx.project.activeFile()) == nullptr);
+  fx.project.closeAll();
+
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));  // no analysis plugin for the codec
+  REQUIRE(session != nullptr);
+  CHECK_FALSE(session->hasAnalysis());
+  CHECK(fx.host.store() == nullptr);
+  CHECK(fx.sessions->activeIndex() == session->indexModel());
+  fx.project.closeAll();
+  CHECK(fx.core->live() == 0);
+}
+
+}  // namespace

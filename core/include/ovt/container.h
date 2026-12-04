@@ -49,7 +49,12 @@ OVT_API ovt_status ovt_container_open(ovt_File* file, ovt_Container** out);
 OVT_API ovt_status ovt_container_open_format(ovt_File* file, const char* format, const char* raw_format,
                                              const char* codec_hint, ovt_Container** out);
 
-/** Phase 4 (WI-4.210): DASH MPD / HLS playlist. Returns OVT_E_UNSUPPORTED. */
+/** Phase 4 (WI-4.210): opens a DASH MPD or HLS playlist (local path, file:// or http(s) URL) as one virtual file of its
+ * init and media segments. @p variant_selector is NULL (first video Representation; HLS: the highest-bandwidth
+ * variant), a Representation id or a zero-based index. Returns OVT_E_INVALID_ARG for a NULL argument or an unknown
+ * selector, OVT_E_IO when the manifest or a segment cannot be fetched (including any http(s) fetch under
+ * OVT_OFFLINE=1), and OVT_E_CORRUPT when the manifest does not parse,
+ * and OVT_E_UNSUPPORTED when the segments are neither ISOBMFF nor MPEG-TS. */
 OVT_API ovt_status ovt_container_open_manifest(const char* url_or_path, const char* variant_selector,
                                                ovt_Container** out);
 
@@ -81,9 +86,14 @@ OVT_API ovt_status ovt_container_encryption(ovt_Container* container, int track_
 /** HdrMetadata FlatBuffer; @p job and @p out_color may be NULL; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job, ovt_Buffer* out,
                                               ovt_ColorDescription* out_color);
-/** Phase 4 (WI-4.213): HEIF/AVIF items as ItemInfoList; *@p out is caller-owned. */
+/** Phase 4 (WI-4.213): HEIF/AVIF items. *@p out is a ContainerRoot FlatBuffer that carries only `items` (the ItemInfo
+ *  table; empty for an ISOBMFF file without HEIF items); OVT_E_UNSUPPORTED for other formats. Caller-owned. */
 OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out);
-/** Phase 4: the bytes of one HEIF/AVIF item; *@p out is caller-owned. */
+/** Phase 4 (WI-4.213): the bytes of one HEIF/AVIF item (its extents, concatenated); *@p out is caller-owned.
+ *  OVT_OK; OVT_E_INVALID_ARG for a NULL argument or an @p item_id the file does not list; OVT_E_UNSUPPORTED for a
+ *  format without items, an item with no extents (construction method 2, an external data reference) or an item
+ *  over 1 GiB; OVT_E_CORRUPT when an extent lies outside the file or the `idat` (CNT-8003). A zero-length item is
+ *  OVT_OK with an empty buffer; a read error gives OVT_E_IO, an allocation failure OVT_E_NOMEM. */
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out);
 /** Validation findings as a DiagnosticList; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out);

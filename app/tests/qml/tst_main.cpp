@@ -13,16 +13,56 @@
 #include <QTemporaryDir>
 #include <QtGlobal>
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <memory>
+#include <span>
+#include <thread>
+#include <utility>
 #include <vector>
 
+#include "models/analysis_host.h"
+#include "models/diagnostics_model.h"
+#include "models/frame_analysis_store.h"
+#include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
 #include "ovt_model_generated.h"
 #include "platform/platform.h"
 #include "project.h"
 #include "synthetic_index.h"
+
+// A FrameAnalyzer that delivers a minimal FrameAnalysis, held back while `hold` is set (tst_analysis_band.qml).
+class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
+ public:
+  std::atomic<bool> hold{false};
+
+  ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) override {
+    while (hold.load()) {
+      if (ovt_job_is_cancelled(job) != 0) {
+        return OVT_E_CANCELLED;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    // A 16 x 1 cell grid whose first (decode_index % 16 + 1) cells are Intra and the rest Inter, so that the
+    // Statistics charts (tst_statistics_charts.qml) change with every frame that arrives.
+    ovt::fb::FrameAnalysisT fa;
+    fa.schema_version = 1;
+    fa.plugin_version = std::to_string(decode_index);
+    fa.grid = std::make_unique<ovt::fb::CellGridT>();
+    fa.grid->cells_w = 16;
+    fa.grid->cells_h = 1;
+    for (int i = 0; i < 16; ++i) {
+      fa.grid->pred.push_back(i <= decode_index % 16 ? 1 : 2);
+    }
+    flatbuffers::FlatBufferBuilder builder;
+    builder.Finish(ovt::fb::FrameAnalysis::Pack(builder, &fa));
+    const std::span<const std::uint8_t> bytes(builder.GetBufferPointer(), builder.GetSize());
+    out.assign(bytes.begin(), bytes.end());
+    return OVT_OK;
+  }
+};
 
 class Setup : public QObject {
   Q_OBJECT
@@ -51,6 +91,49 @@ class Setup : public QObject {
     }
   }
 
+  // Called by tst_SpecRefPopup.qml: one Errors-tab row, with or without a spec_ref (DiagnosticsModel::addGui has none).
+  void setDiagnostics(const QStringList& spec_refs) {
+    const int type_id = qmlTypeId("OvtStudio", 1, 0, "DiagnosticsModel");
+    auto* model = engine_->singletonInstance<ovt::app::DiagnosticsModel*>(type_id);
+    if (model == nullptr) {
+      return;
+    }
+    std::vector<ovt::app::DiagnosticEntry> entries;
+    for (qsizetype i = 0; i < spec_refs.size(); ++i) {
+      ovt::app::DiagnosticEntry entry;
+      entry.severity = ovt::app::DiagSeverity::Error;
+      entry.code = QStringLiteral("SYN-H264-%1").arg(i + 1, 4, 10, QLatin1Char('0'));
+      entry.message = QStringLiteral("test row %1").arg(i);
+      entry.spec_ref = spec_refs.at(i);
+      entries.push_back(entry);
+    }
+    model->setSource(QStringLiteral("test/specref"), std::move(entries));
+  }
+
+  // Called by tst_analysis_band.qml: gives the Picture panel an analysis store over a fake analyzer; `hold` keeps
+  // the first job running until releaseAnalysis().
+  void attachAnalysis(bool hold) {
+    analyzer_.hold = hold;
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    const int host_id = qmlTypeId("OvtStudio", 1, 0, "AnalysisHost");
+    auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id);
+    if (auto* host = engine_->singletonInstance<ovt::app::AnalysisHost*>(host_id)) {
+      host->attach(jobs, &analyzer_, QStringLiteral("test/analysis"));
+    }
+  }
+  void releaseAnalysis() { analyzer_.hold = false; }
+  void detachAnalysis() {
+    analyzer_.hold = false;
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    const int host_id = qmlTypeId("OvtStudio", 1, 0, "AnalysisHost");
+    if (auto* host = engine_->singletonInstance<ovt::app::AnalysisHost*>(host_id)) {
+      host->detach();
+    }
+    if (auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id)) {
+      jobs->cancelOwner(QStringLiteral("test/analysis"));
+    }
+  }
+
   void applicationAvailable() {
     if (config_dir_.isValid()) {
       qputenv("OVT_CONFIG_DIR", config_dir_.path().toLocal8Bit());
@@ -73,7 +156,7 @@ class Setup : public QObject {
       n->kind = SyntaxValueKind::UInt;
       n->uvalue = value;
       n->descriptor = "ue(v)";
-      n->spec_ref = "H.264 7.4.2.1.1";
+      n->spec_ref = "H.264 7.3.2.1.1";
       n->span = std::make_unique<BitSpan>(bit, len);
       return n;
     };
@@ -91,6 +174,7 @@ class Setup : public QObject {
     return {span.begin(), span.end()};
   }
 
+  FakeAnalyzer analyzer_;
   QTemporaryDir config_dir_;
   QQmlEngine* engine_ = nullptr;
   ovt::app::StreamIndexModel index_model_;
