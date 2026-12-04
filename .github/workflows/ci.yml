@@ -488,7 +488,7 @@ jobs:
         run: cmake --preset linux-x64-asan-ubsan
 
       - name: Build (sanitizers)
-        timeout-minutes: 55
+        timeout-minutes: 70
         run: cmake --build --preset linux-x64-asan-ubsan
 
       - name: Test (sanitizers)
