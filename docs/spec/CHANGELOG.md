@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc75 — 2026-12-04
+
+PATCH-level: spec-amendment pass 50 folds the accepted answer of `spec-question` issue #982 (Fable reviewer ruling 2026-12-04 under the owner's standing delegation; docs reconcile with the reviewed public header `core/include/ovt/index.h`) and one follow-up nit from the pass-49 review. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 07 §7.2.4 — a `ParseError` raised while indexing or re-parsing a unit becomes an Error `Diagnostic` on that unit's entry in the index; the unit keeps its partial tree, `ovt_stream_build_index` returns `OVT_OK` and continues with the next unit, and `ovt_stream_unit_syntax` returns the partial tree with `OVT_OK`; `OVT_E_CORRUPT` is the status only where a `ParseError` escapes a C function with no unit to attach it to (§12.3.1 rule 8 guard, `ovt_last_error()` carrying code and span), for example `ovt_syntax_trace` on raw bytes — chapter 7 (#982)
+- 07 table 7.9 `SYN-H265-0003` — the unit keeps its partial tree instead of "becomes kind Bytes"; `parse_sps` re-raises a BitReader `BR-*` error with this code at the same bit offset — chapter 7 (#982)
+- 14 `### WI-1.572` acceptance test 2 — reworded per codec with the real `tools/corrupt.py` edits (`--truncate-nal sps --keep-bytes <half>`, `--codec av1 --truncate-obu 1`) and both observation points (index: `OVT_OK` + Diagnostic with `SYN-H265-0003` for H.265, `BR-0001` for H.264 and AV1; guarded entry point: `OVT_E_CORRUPT` + `ovt_last_error()`); no new diagnostic codes — WI-1.572 (#982)
+- 10 `### WI-2.433` Produces — `pass_labels.cpp`, `sdf_text.glsl` and `labels_zoom32.png` noted as part b's (WI-2.433b), Fable reviewer nit on PR #980 — WI-2.433
+
 ## 1.0.0-rc74 — 2026-12-04
 
 PATCH-level: spec-amendment pass 49 records two §16.2.6 size splits already carried out in code and one build-dependency fix. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
