@@ -407,7 +407,7 @@ Sps parse_sps(BitReader& br, SyntaxBuilder& b, uint8_t nuh_layer_id) {
   try {
     return parse_sps_rbsp(br, b, nuh_layer_id);
   } catch (const ParseError& e) {
-    // SPEC-ASSUMPTION(#982), table 7.9: a read the SPS cannot complete (the BitReader's BR-* codes: past the end of the
+    // Table 7.9 (SYN-H265-0003): a read the SPS cannot complete (the BitReader's BR-* codes: past the end of the
     // unit, an over-long Exp-Golomb code, a wrong trailing bit) is SYN-H265-0003; the parser's own SYN-* codes stay.
     if (!e.code.starts_with("BR-")) {
       throw;
