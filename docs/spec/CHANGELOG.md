@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc72 — 2026-12-03
+
+MINOR-level: the accepted answer of `spec-question` issue #674 (found while adding the C entry points of #673 point 1). One additive FlatBuffers table in `ovt_model.fbs`; no field renumbering, no plugin ABI or CLI grammar change. Two new public C headers under `core/include/ovt/` (`validate.h`, `syntax.h`), reviewed on the implementing PR under the Fable reviewer's approval.
+
+- 6 §6.1.1, §6.3 — `table DiagnosticList { diagnostics:[Diagnostic]; }` appended to the CLI/API report tables, a secondary root table with identifier `"OVTD"`, the out-buffer of `ovt_validate_*`, `ovt_container_validate` and `ovt_BdResult.diagnostics` (not size-prefixed across the C ABI) — WI-0.086, WI-1.509 (#674)
+- 12 §12.3.8 `ovt/validate.h` comment — names the `DiagnosticList` table, its identifier and the no-size-prefix rule for the out-buffer; the Diagnostic form, the status semantics and the `ovt_fb_to_json` / `ovt_json_to_fb` lookup and status codes are pass 21's wording (rc41) — WI-0.086, WI-1.509 (#674)
+- 12 §12.3.3 `API-0003` row — raised by `ovt_json_to_fb` / `ovt_fb_to_json` when the §6.8.1 helpers reject the input (`std::invalid_argument`, no parser code); no longer "nothing raises it yet" — WI-1.509 (#674)
+
 ## 1.0.0-rc70 — 2026-12-03
 
 MINOR-level (FlatBuffers schema, additive): WI-1.235 (part b) folds in the accepted answer of `spec-question` #763. One additive table in `ovt_container.fbs`; no field renumbering, no public C header, plugin ABI or CLI grammar change (the signature of `ovt_container_list_diagnostics` is unchanged, it stops returning `OVT_E_UNSUPPORTED`).
