@@ -10,7 +10,7 @@
 #if defined(OVT_LABEL_VS) || defined(OVT_SAMPLE_VS)
 
 layout(location = 0) in float corner;
-layout(location = 0) out vec2 v_uv;
+layout(location = 0) flat out vec4 v_glyph;  // top-left of the glyph's cell on screen (device px), cell origin (atlas px)
 layout(location = 1) flat out vec4 v_fill;
 layout(location = 2) flat out vec4 v_outline;
 layout(location = 3) flat out float v_scale;
@@ -27,13 +27,13 @@ void emit_glyph(vec2 top_left, vec2 cell_uv, float scale) {
   vec2 cell = vec2(OVT_CELL_W, OVT_CELL_H);
   vec2 p = top_left + k * cell * scale;
   gl_Position = vec4(p / pc.viewport * 2.0 - 1.0, 0.0, 1.0);  // Vulkan clip space: y = -1 is the top row
-  v_uv = (cell_uv + k * cell) / vec2(OVT_ATLAS_W, OVT_ATLAS_H);
+  v_glyph = vec4(top_left, cell_uv);
   v_scale = scale;
 }
 
 void emit_nothing() {
   gl_Position = vec4(-2.0, -2.0, 0.0, 1.0);  // every corner identical: a degenerate, culled triangle
-  v_uv = vec2(0.0);
+  v_glyph = vec4(0.0);
   v_fill = vec4(0.0);
   v_outline = vec4(0.0);
   v_scale = 1.0;
@@ -112,12 +112,29 @@ void main() {
 #endif
 
 #ifdef OVT_SDF_FS
-layout(location = 0) in vec2 v_uv;
+layout(location = 0) flat in vec4 v_glyph;
 layout(location = 1) flat in vec4 v_fill;
 layout(location = 2) flat in vec4 v_outline;
 layout(location = 3) flat in float v_scale;
 layout(location = 0) out vec4 out_color;
 
+// Bilinear SDF value at atlas position `uv` (atlas px), within the cell starting at `cell`. Filtered here with
+// texelFetch rather than by the sampler, and positioned from gl_FragCoord rather than an interpolated varying: the
+// hardware's sub-texel weight precision and varying interpolation differ between Vulkan drivers (lavapipe, MoltenVK),
+// which moved anti-aliased edge pixels by more than the golden tolerance.
+float sdf_at(vec2 uv, vec2 cell) {
+  vec2 t = uv - 0.5;
+  vec2 f = fract(t);
+  ivec2 lo = ivec2(cell);
+  ivec2 hi = lo + ivec2(OVT_CELL_W - 1, OVT_CELL_H - 1);
+  ivec2 i0 = clamp(ivec2(floor(t)), lo, hi);
+  ivec2 i1 = clamp(ivec2(floor(t)) + 1, lo, hi);
+  float a = texelFetch(atlas, ivec2(i0.x, i0.y), 0).r;
+  float b = texelFetch(atlas, ivec2(i1.x, i0.y), 0).r;
+  float c = texelFetch(atlas, ivec2(i0.x, i1.y), 0).r;
+  float d = texelFetch(atlas, ivec2(i1.x, i1.y), 0).r;
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
 void main() {
   vec2 p = gl_FragCoord.xy;
   if (p.x < pc.clip.x || p.y < pc.clip.y || p.x >= pc.clip.z || p.y >= pc.clip.w) {
@@ -125,7 +142,8 @@ void main() {
   }
   // Distance to the outline in device px (> 0 outside). Measuring in device px keeps the anti-aliased edge one
   // device pixel wide at every size; the outline is 1 px x dpr, so HiDPI text does not turn bold.
-  float d = (0.5 - texture(atlas, v_uv).r) * 2.0 * float(OVT_SPREAD) * v_scale;
+  vec2 uv = v_glyph.zw + (p - v_glyph.xy) / v_scale;
+  float d = (0.5 - sdf_at(uv, v_glyph.zw)) * 2.0 * float(OVT_SPREAD) * v_scale;
   float fa = clamp(0.5 - d, 0.0, 1.0) * v_fill.a;
   float oa = clamp(0.5 - (d - pc.dpr), 0.0, 1.0) * v_outline.a * (1.0 - fa);
   float a = fa + oa;
