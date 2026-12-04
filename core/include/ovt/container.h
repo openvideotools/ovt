@@ -49,7 +49,12 @@ OVT_API ovt_status ovt_container_open(ovt_File* file, ovt_Container** out);
 OVT_API ovt_status ovt_container_open_format(ovt_File* file, const char* format, const char* raw_format,
                                              const char* codec_hint, ovt_Container** out);
 
-/** Phase 4 (WI-4.210): DASH MPD / HLS playlist. Returns OVT_E_UNSUPPORTED. */
+/** Phase 4 (WI-4.210): opens a DASH MPD or HLS playlist (local path, file:// or http(s) URL) as one virtual file of its
+ * init and media segments. @p variant_selector is NULL (first video Representation; HLS: the highest-bandwidth
+ * variant), a Representation id or a zero-based index. Returns OVT_E_INVALID_ARG for a NULL argument or an unknown
+ * selector, OVT_E_IO when the manifest or a segment cannot be fetched (including any http(s) fetch under
+ * OVT_OFFLINE=1), and OVT_E_CORRUPT when the manifest does not parse,
+ * and OVT_E_UNSUPPORTED when the segments are neither ISOBMFF nor MPEG-TS. */
 OVT_API ovt_status ovt_container_open_manifest(const char* url_or_path, const char* variant_selector,
                                                ovt_Container** out);
 
@@ -92,6 +97,16 @@ OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out);
 /** Validation findings as a DiagnosticList; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out);
+/**
+ * Track ↔ stream matching check (chapter 08 §8.1.4; `ovt probe --demux-check`, WI-1.232b). Opens the libavformat
+ * demuxer over the container's file for the duration of the call, matches its streams to the tracks and reads the
+ * packets of the matched streams against the sample tables; the CNT-0901..0904 findings come back as a DiagnosticList
+ * (root identifier "OVTD", not size-prefixed), empty when everything matches. *@p out is caller-owned. Returns
+ * OVT_E_UNSUPPORTED when the format has no libavformat demuxer (headerless raw video), OVT_E_CORRUPT when libavformat
+ * rejects the bytes. Not thread-safe with other calls on @p container (chapter 12 §12.3.1 rule 4): the call shares the
+ * handle's file.
+ */
+OVT_API ovt_status ovt_container_demux_check(ovt_Container* container, ovt_Buffer* out);
 /** The CNT-* registry of chapter 08 §8.5; no handle needed; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out);
 
