@@ -565,6 +565,19 @@ void compare_unit(const std::string& unit_key, const std::string& structure, con
   }
 }
 
+// Whether `stored`, a set about to be replaced, is the SEI context's active one.
+template <typename T>
+bool is_active(const T* active, const T* stored) {
+  return active != nullptr && active == stored;
+}
+
+// The SEI context's active set after a replacement: the replacing set if the replaced one was active, so that it
+// never points at the freed set.
+template <typename T>
+const T* after_replace(const T* active, bool was_active, const T* replacing) {
+  return was_active ? replacing : active;
+}
+
 }  // namespace
 
 std::optional<Codec> codec_from_name(std::string_view name) {
@@ -710,14 +723,11 @@ std::vector<ParsedUnit> parse_h264(std::span<const std::span<const uint8_t>> uni
           add_h264_sps_derived(*s, unit);
           const uint32_t id = s->seq_parameter_set_id;
           if (id < sps.size()) {
-            // The SEI context's active SPS follows the replacement; it must not point at the freed set.
-            const bool active = sei_ctx.active_sps != nullptr && sei_ctx.active_sps == sps.at(id).get();
+            const bool active = is_active(sei_ctx.active_sps, sps.at(id).get());
             sps.at(id) = std::move(s);
             sets.sps.entries.at(id) = sps.at(id).get();
             sps_by_id.at(id) = sps.at(id).get();
-            if (active) {
-              sei_ctx.active_sps = sps.at(id).get();
-            }
+            sei_ctx.active_sps = after_replace(sei_ctx.active_sps, active, sps.at(id).get());
           }
           break;
         }
@@ -849,12 +859,9 @@ std::vector<ParsedUnit> parse_h265(std::span<const std::span<const uint8_t>> uni
         auto s = std::make_unique<h265::Sps>(h265::parse_sps(br, b, h.nuh_layer_id));
         add_h265_sps_derived(*s, unit);
         const uint32_t id = s->sps_seq_parameter_set_id;
-        // The SEI context's active SPS follows the replacement; it must not point at the freed set.
-        const bool active = sei_ctx.active_sps != nullptr && sei_ctx.active_sps == sets.sps(id);
+        const bool active = is_active(sei_ctx.active_sps, sets.sps(id));
         sets.put(std::move(s));
-        if (active) {
-          sei_ctx.active_sps = sets.sps(id);
-        }
+        sei_ctx.active_sps = after_replace(sei_ctx.active_sps, active, sets.sps(id));
       } else if (type == 34) {
         auto p = std::make_unique<h265::Pps>(h265::parse_pps(br, b));
         add_h265_pps_derived(*p, sets.sps(p->pps_seq_parameter_set_id), unit);
