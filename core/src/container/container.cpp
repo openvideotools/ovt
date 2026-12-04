@@ -21,12 +21,15 @@
 
 #include "api/buffer.hpp"
 #include "api/last_error.hpp"
+#include "container/diagnostics.h"
 #include "container/isobmff/hdr_summary.h"
 #include "container/isobmff/lazy.h"
 #include "container/ivf.hpp"
 #include "container/mpegts/ts_packets.hpp"
 #include "container/mxf_placeholder.hpp"
 #include "container/rawyuv.hpp"
+#include "container/virtual_file/manifest_open.hpp"
+#include "container/virtual_file/virtual_file.hpp"
 #include "container/y4m.hpp"
 #include "io/ovt_file.hpp"
 #include "jobs/job_internal.hpp"
@@ -103,7 +106,7 @@ ovt_status finish_container(ovt_File* file, Format f, std::unique_ptr<Reader> re
   if (tree.empty()) {
     tree = empty_tree(f);
   }
-  *out = new ovt_Container{file, f, std::move(reader), std::move(tree), {}, false};
+  *out = new ovt_Container{file, f, std::move(reader), std::move(tree), {}, false, {}, nullptr};
   return OVT_OK;
 }
 
@@ -188,12 +191,13 @@ OVT_API ovt_status ovt_container_open_format(ovt_File* file, const char* format,
 
 OVT_API ovt_status ovt_container_open_manifest(const char* url_or_path, const char* variant_selector,
                                                ovt_Container** out) {
-  (void)url_or_path;
-  (void)variant_selector;
   if (out != nullptr) {
     *out = nullptr;
   }
-  return out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // phase 4 (WI-4.210)
+  if (url_or_path == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  return ovt::container::vfile::open_manifest_default(url_or_path, variant_selector, out);
 }
 
 OVT_API const char* ovt_container_format(const ovt_Container* container) {
@@ -448,14 +452,50 @@ OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* 
 }
 
 OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out) {
-  // The DiagnosticRegistry table is not in ovt_container.fbs yet (#138); the data source is all_diagnostics().
-  // SPEC-ASSUMPTION(#763): stays unsupported until the table lands (schema change, owner approval).
-  return out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;
+  if (out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  try {
+    // One DiagnosticRegistry entry per diag_codes.inc row, in file order (WI-1.235 step 2, #763). The message is
+    // the template and `span` stays unset: the registry describes codes, not findings. No file identifier (§6.1.1).
+    flatbuffers::FlatBufferBuilder fbb;
+    std::vector<flatbuffers::Offset<ovt::fb::Diagnostic>> entries;
+    const std::span<const ovt::container::DiagInfo> all = ovt::container::all_diagnostics();
+    entries.reserve(all.size());
+    for (const ovt::container::DiagInfo& d : all) {
+      const auto code = fbb.CreateString(d.code.data(), d.code.size());
+      const auto message = fbb.CreateString(d.message.data(), d.message.size());
+      const auto spec_ref = fbb.CreateString(d.spec_ref.data(), d.spec_ref.size());
+      ovt::fb::DiagnosticBuilder b(fbb);
+      b.add_severity(static_cast<ovt::fb::Severity>(d.severity));
+      b.add_code(code);
+      b.add_message(message);
+      b.add_spec_ref(spec_ref);
+      entries.push_back(b.Finish());
+    }
+    const auto family = fbb.CreateString("CNT");
+    const auto vec = fbb.CreateVector(entries);
+    fbb.Finish(ovt::fb::CreateDiagnosticRegistry(fbb, family, vec));
+    return ovt::api::make_buffer(fbb.GetBufferPointer(), fbb.GetSize(), out);
+  } catch (...) {
+    return ovt::container::status_of_current_exception();
+  }
 }
 
 OVT_API ovt_status ovt_container_segment_for_offset(ovt_Container* container, uint64_t offset, ovt_Buffer* out_json) {
-  (void)offset;
-  return container == nullptr || out_json == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;
+  if (container == nullptr || out_json == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out_json = ovt_Buffer{nullptr, 0};
+  if (container->virtual_file == nullptr) {
+    return OVT_E_UNSUPPORTED;  // not a DASH/HLS virtual file: there are no segments
+  }
+  const auto json = container->virtual_file->provenance_json(offset);
+  if (!json) {
+    return OVT_E_INVALID_ARG;  // at or past the end of the virtual file
+  }
+  return ovt::api::make_buffer(json->data(), json->size(), out_json);
 }
 
 OVT_API uint64_t ovt_container_size(const ovt_Container* container) {

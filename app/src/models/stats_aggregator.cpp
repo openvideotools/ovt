@@ -13,6 +13,7 @@
 #include <unordered_map>
 
 #include "ovt/cxx/model/yuview_csv.hpp"
+#include "stream_session.h"
 
 namespace ovt::app {
 
@@ -306,6 +307,14 @@ std::vector<ScatterBin> StatsAggregator::scatter() const {
 
 StatisticsModel::StatisticsModel(QObject* parent) : QObject(parent) {}
 
+bool StatisticsModel::graphsAvailable() {
+#if defined(OVT_HAVE_QT_GRAPHS)
+  return true;
+#else
+  return false;
+#endif
+}
+
 void StatisticsModel::setStore(FrameAnalysisStore* store) {
   if (store == store_.data()) {
     return;
@@ -395,6 +404,15 @@ void StatisticsModel::refresh() {
   frame_cache_.clear();
   failed_.clear();
   recompute();
+}
+
+void StatisticsModel::bindSessions(QObject* sessions) {
+  auto* hub = qobject_cast<StreamSessions*>(sessions);
+  if (hub == nullptr) {
+    return;
+  }
+  setIndex(hub->activeHandle());
+  connect(hub, &StreamSessions::activeChanged, this, [this, hub] { setIndex(hub->activeHandle()); });
 }
 
 void StatisticsModel::analyseScope() {

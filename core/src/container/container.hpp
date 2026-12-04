@@ -94,6 +94,10 @@ ovt_status status_of_current_exception() noexcept;
 }  // namespace ovt::container
 
 struct ovt_Container;
+struct ovt_File;
+namespace ovt::container::vfile {
+class VirtualFile;
+}
 namespace ovt::container {
 // Re-serialises the handle's tree when an expand marked it stale; a no-op otherwise. The caller holds
 // bytes.tree_mutex(). Throws what Reader::tree() throws (std::bad_alloc).
@@ -115,6 +119,12 @@ struct ovt_Container {
   // An expand changed the reader's tree since `tree` was serialised. Guarded by bytes.tree_mutex(), like `tree`.
   // Serialising lazily keeps a run of expands linear: each one used to re-serialise the whole tree.
   bool tree_stale = false;
+  // Set by ovt_container_open_manifest (WI-4.210b): the handle owns the ovt_File that wraps the virtual file, and
+  // `virtual_file` points into it (null for every other container).
+  std::shared_ptr<ovt_File> owned_file;
+  const ovt::container::vfile::VirtualFile* virtual_file = nullptr;
+
+  ~ovt_Container() { reader.reset(); }  // the reader may hold a reference into owned_file, which is destroyed after it
 };
 
 #endif  // OVT_CONTAINER_CONTAINER_HPP

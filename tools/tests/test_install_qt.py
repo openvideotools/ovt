@@ -73,7 +73,7 @@ def test_aqt_command_passes_only_addon_modules(tmp_path):
     cmd = install_qt.aqt_command(tmp_path, "linux", "desktop", "linux_gcc_64")
     assert cmd[1:5] == ["-m", "aqt", "install-qt", "linux"]
     mods = cmd[cmd.index("-m", 3) + 1 :]
-    assert mods == ["qtshadertools", "qtgraphs", "qtimageformats"]
+    assert mods == ["qtshadertools", "qtquick3d", "qtgraphs", "qtimageformats"]
     assert not {"qtbase", "qtdeclarative", "qtsvg"} & set(mods)
 
 
@@ -122,7 +122,7 @@ def test_install_then_skip(tmp_path, fake):
         assert q.stdout.strip() == "6.8.3"
     lines = fake.read_text().splitlines()
     assert len(lines) == 3
-    assert lines[0].endswith("qtshadertools qtgraphs qtimageformats")
+    assert lines[0].endswith("qtshadertools qtquick3d qtgraphs qtimageformats")
 
     t0 = time.monotonic()
     r2 = run(*args)
