@@ -516,8 +516,26 @@ TEST_CASE("probe: --hdr adds hdr[], unavailable views are left out with CLI-0012
   for (const json& d : env.at("diagnostics")) {
     codes.push_back(d.at("code").get<std::string>());
   }
-  CHECK(std::count(codes.begin(), codes.end(), "CLI-0012") == 2);  // --edits and --demux-check
+  CHECK(std::count(codes.begin(), codes.end(), "CLI-0012") == 1);  // --edits only: --demux-check is WI-1.232b
   CHECK_FALSE(env.at("result").contains("edit_lists"));
+}
+
+// WI-1.232b: --demux-check runs ovt_container_demux_check; its CNT-09xx findings go to the root `diagnostics` and the
+// exit code stays 0 without --validate (§12.1.3).
+TEST_CASE("probe: --demux-check reports the track-to-stream findings, not CLI-0012", "[cli][probe][fast]") {
+  const TempFile f(fragmented_mp4(2));
+  const Result r = invoke({f.path.string(), "--demux-check", "-f", "json"});
+  REQUIRE(r.code == 0);
+  const json env = json::parse(r.out);
+  for (const json& d : env.at("diagnostics")) {
+    CHECK(d.at("code").get<std::string>() != "CLI-0012");
+  }
+  // The synthetic file's one track (track_ID 1, avc1) matches libavformat's one stream: no finding at all.
+  CHECK_FALSE(env.at("result").contains("diagnostics"));
+  // Text mode prints a finding line per root diagnostic and nothing for a clean match.
+  const Result text = invoke({f.path.string(), "--demux-check", "-f", "text"});
+  CHECK(text.code == 0);
+  CHECK(text.out.find("CLI-0012") == std::string::npos);
 }
 
 TEST_CASE("probe: --validate puts its findings in the result and exits 5 on an Error", "[cli][probe][fast]") {
