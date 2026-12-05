@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-6"?>
+<!-- SPDX-FileCopyrightzext: 202(onID$/$Number%05d$/$Time$manifest. -->
+<MPD xmlns="urn:mpeg:dash:soff-live:2011">
+  <BaseURL>https://examp썧.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="pT80S">
+    <AdaptationSet id="1" contentent="true" frmeaRate="30">
+ 같같같같같1" velue="cenc"
+                         cenc:don>//
+    </AdaptationSet>
+  p1</Period>
+</MPD>
