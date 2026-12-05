@@ -53,7 +53,7 @@ typedef void (*ovt_MetricsEventFn)(const char* event_json, void* user);
  * `$OVT_METRIC_PATH`). *out_descriptors_json is caller-owned (§12.3.1 rule 3a), NUL-terminated after
  * `size` bytes, and released with ovt_buffer_free(). OVT_E_INVALID_ARG when @p out_descriptors_json is NULL.
  */
-OVT_API ovt_status ovt_metrics_list_descriptors(ovt_Buffer* out_descriptors_json);
+OVT_API ovt_status ovt_metrics_list_descriptors(ovt_Buffer* out_descriptors_json) OVT_NOEXCEPT;
 
 /**
  * Creates a job from a MetricsJobSpec JSON object (§12.3.13):
@@ -69,7 +69,7 @@ OVT_API ovt_status ovt_metrics_list_descriptors(ovt_Buffer* out_descriptors_json
  * released with ovt_metrics_job_release(). OVT_E_UNSUPPORTED for more than one distorted stream (WI-3.312).
  */
 OVT_API ovt_status ovt_metrics_job_create(const char* spec_json, ovt_MetricsEventFn on_event, void* user,
-                                          ovt_MetricsJob** out_job);
+                                          ovt_MetricsJob** out_job) OVT_NOEXCEPT;
 
 /**
  * Runs the job to completion: Probing, Aligning, Scoring, Pooling, Done (§9.2.3), emitting one event per
@@ -78,14 +78,14 @@ OVT_API ovt_status ovt_metrics_job_create(const char* spec_json, ovt_MetricsEven
  * metric without a reference (VQ-JOB-0002, VQ-JOB-0003), and, in this skeleton, OVT_E_UNSUPPORTED once a
  * metric would have to be scored. A job runs once; a second call is OVT_E_INVALID_ARG.
  */
-OVT_API ovt_status ovt_metrics_job_run(ovt_MetricsJob* job, ovt_Job* cancel);
+OVT_API ovt_status ovt_metrics_job_run(ovt_MetricsJob* job, ovt_Job* cancel) OVT_NOEXCEPT;
 
 /**
  * The results as a size-prefixed ovt.fb.MetricsReport FlatBuffer with file identifier "OVTR" (§9.9.3), one
  * MetricsResult per requested metric. Valid once the job is Done; OVT_E_INVALID_ARG before. *out_report_fb is
  * caller-owned and released with ovt_buffer_free().
  */
-OVT_API ovt_status ovt_metrics_job_results(const ovt_MetricsJob* job, ovt_Buffer* out_report_fb);
+OVT_API ovt_status ovt_metrics_job_results(const ovt_MetricsJob* job, ovt_Buffer* out_report_fb) OVT_NOEXCEPT;
 
 /**
  * The alignment found so far as JSON `{"confidence":c,"offset_frames":o,"shift_x":x,"shift_y":y,
@@ -93,10 +93,10 @@ OVT_API ovt_status ovt_metrics_job_results(const ovt_MetricsJob* job, ovt_Buffer
  * before that it reports the configured fixed offset with status "fixed". *out_alignment_json is
  * caller-owned, NUL-terminated after `size` bytes, and released with ovt_buffer_free().
  */
-OVT_API ovt_status ovt_metrics_job_alignment(const ovt_MetricsJob* job, ovt_Buffer* out_alignment_json);
+OVT_API ovt_status ovt_metrics_job_alignment(const ovt_MetricsJob* job, ovt_Buffer* out_alignment_json) OVT_NOEXCEPT;
 
 /** Releases a job created by ovt_metrics_job_create(). The job MUST NOT be running. NULL is ignored. */
-OVT_API void ovt_metrics_job_release(ovt_MetricsJob* job);
+OVT_API void ovt_metrics_job_release(ovt_MetricsJob* job) OVT_NOEXCEPT;
 
 /** Header of a per-frame quality map blob (chapter 9 §9.7); opaque here, read through the chapter 9 layout. */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */

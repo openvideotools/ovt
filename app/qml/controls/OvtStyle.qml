@@ -41,5 +41,8 @@ QtObject {
     readonly property int spacing: 6
     readonly property int radius: 3
     readonly property int fontSize: 13
-    readonly property int minHitTarget: Qt.platform.os === "android" ? 48 : 24
+    // §11.5.4: 48 dip hit areas on touch, 24 dip with a mouse. `touch` follows the platform; tests set it to run the
+    // touch layout on a desktop.
+    property bool touch: Qt.platform.os === "android"
+    readonly property int minHitTarget: touch ? 48 : 24
 }

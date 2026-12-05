@@ -7,7 +7,7 @@ Every trace format is turned into the ``syntax-elements`` family of chapter 14 �
 ``{unit, name, bit_offset, bit_length, value}`` sorted by ``(unit, bit_offset)``, and two such lists are diffed.
 
     trace_diff.py normalise --format ovt|ffmpeg|jm --codec h264|h265|av1 [--pictures N] [FILE|-]
-    trace_diff.py ovt --codec CODEC [--pictures N] -- ovt syntax <file> --trace
+    trace_diff.py ovt --codec CODEC [--pictures N] [--golden G [--container]] -- ovt syntax <file> --trace
     trace_diff.py diff [--format-a F] [--format-b F] [--codec CODEC] [--limit N] A B
 
 * ``ovt``: the text of ``ovt syntax --trace`` (chapter 12 §12.2.3.1): ``[ovt] <bit offset> <name> <bits> = <value>``
@@ -15,9 +15,10 @@ Every trace format is turned into the ``syntax-elements`` family of chapter 14 �
   structure (``----``) lines are not elements. Units are renumbered 0.. in the order they print at least one
   element, which is how the FFmpeg normaliser counts the units CBS decomposes. ``--pictures N`` keeps the units of
   the first N pictures, cut where ``tools/goldens/gen_h26x.py`` cuts the stream the golden was traced from: before the
-  parameter sets, SEI and delimiters that precede the first slice of picture N + 1. AV1 offsets count from the OBU
-  header in the trace; they are moved to the first OBU payload bit as ``tests/oracles/normalize/trace_headers.py``
-  does (OBU header fields keep negative offsets).
+  parameter sets, SEI and delimiters that precede the first slice of picture N + 1; for AV1, N counts temporal units
+  and the cut is before temporal delimiter N + 1, where ``tools/goldens/gen_av1.py`` cuts its IVF file. AV1 offsets
+  count from the OBU header in the trace; they are moved to the first OBU payload bit as
+  ``tests/oracles/normalize/trace_headers.py`` does (OBU header fields keep negative offsets).
 * ``ffmpeg``: the stderr of ``-bsf:v trace_headers`` at ``-loglevel trace``, through the WI-0.555 normaliser
   ``tests/oracles/normalize/trace_headers.py`` (``cbs_name_map.json``, ``trace_headers_ignore.txt``).
 * ``jm``: ``trace_dec.txt`` of JM ``ldecod -DTRACE`` (§7.7.3); positions count from after the NAL header byte, so
@@ -32,6 +33,16 @@ Every trace format is turned into the ``syntax-elements`` family of chapter 14 �
   driver and are echoed from the golden; a CBS element split in two reads (``..._35bits``) is
   matched against OVT's single element. A golden element OVT does not print gets the value ``"<missing in ovt trace>"``;
   an OVT element the golden lacks is appended under its own name.
+* ``--container`` (with ``--golden``, WI-1.126c): the trace is ``ovt syntax <container> --trace``, whose units come
+  from the core container mapping (WI-1.131), and the golden was traced from the ``h264_mp4toannexb`` /
+  ``hevc_mp4toannexb`` output of the same file. OVT's units are matched to the golden's in order; a golden
+  unit the sample entry's record may carry (parameter sets, hvcC SEI) that repeats another golden unit exactly is
+  matched by the single OVT copy (#953 item 1) and echoed. There is no demuxer here: the units are the core's.
+* AV1 (WI-1.126d): a trace with no temporal delimiter (Matroska or MP4 samples) gets one before every sample, as the
+  FFmpeg IVF copy the golden was traced from has; OVT's elements are spelled as CBS traces them, following the WI-1.572
+  driver (``core/tests/syntax/golden/av1_golden.cpp``): unary runs folded, ``lr_unit_shift`` as CBS values it,
+  ``tx_mode_select`` as CBS's ``tx_mode``; ``zero_bit``, ``trailing_zero_bits`` and ``tile_size_minus_1`` are not
+  compared (see ``av1_cbs_spelling``).
 * ``diff``: ``A`` and ``B`` are normalised JSON (``.json`` or ``.json.gz``) or, with ``--format-a/-b``, raw traces.
   Exit 0 when identical, 1 when they differ (the first ``--limit`` mismatches, default 20, are printed with both bit
   positions), 2 on usage errors, 3 on unreadable input.
@@ -71,11 +82,17 @@ AU_PREFIX = {
 }
 # H.264 slice NAL types 1-5, HEVC 0-9 and 16-21 (VCL, not the reserved 10-15).
 SLICE_TYPES = {"h264": {1, 2, 3, 4, 5}, "h265": {*range(0, 10), *range(16, 22)}}
+AV1_OBU_TEMPORAL_DELIMITER = 2
 
 SUBSCRIPT_RE = re.compile(r"\[\d+\]")
-OVT_UNIT_RE = re.compile(r"^\[ovt\] Unit (\d+)\s+type (\d+)\b")
+OVT_UNIT_RE = re.compile(r"^\[ovt\] Unit (\d+)\s+type (\d+)\b(?:.*?\boffset 0x([0-9A-Fa-f]+)\s+length (\d+))?")
+OVT_DERIVED_RE = re.compile(r"^\[ovt\]\s+\d+\s+->\s(.*)$")
+OVT_DERIVED_VALUE_RE = re.compile(r"\b(\w+) = (-?\d+)\b")
 OVT_BYTES_RE = re.compile(r"^\[ovt\]\s+(\d+)\s+(\S+)\s+--\s+=\s+\S+")
 OVT_OFFSET_RE = re.compile(r"^\[ovt\]\s+(\d+)\s")
+# Chapter 14 §14.4.1 (#663): H.265 extensions chapter 7 §7.3.5 keeps opaque (SYN-H265-0004).
+OPAQUE_CODE = "SYN-H265-0004"
+NO_OPAQUE_CODE = " (no SYN-H265-0004)"
 BYTES_VALUE = "<bytes>"
 OVT_ELEMENT_RE = re.compile(r"^\[ovt\]\s+(\d+)\s+(\S+)\s+([01]+)\s+=\s+(-?\d+)(?:\s.*)?$")
 JM_UNIT_RE = re.compile(r"^Annex B NALU\b.*\bnal_unit_type (\d+)")
@@ -118,6 +135,9 @@ def load_names(file_name: str) -> dict[str, Any]:
 class OvtUnit(NamedTuple):
     nal_type: int
     elements: list[tuple[int, str, str, int | None]]  # (offset, name, bits, value) in print order
+    offset: int | None = None  # byte offset and length of the unit in the file (the Unit line)
+    length: int | None = None
+    derived: dict[str, int] = {}  # noqa: RUF012  (NamedTuple default, never mutated) ``-> Name = value`` pairs
 
 
 def parse_ovt(text: str) -> list[OvtUnit]:
@@ -128,10 +148,27 @@ def parse_ovt(text: str) -> list[OvtUnit]:
     """
     units: list[OvtUnit] = []
     open_bytes: int | None = None  # index in units[-1].elements of a byte array waiting for its end offset
+    unit_bits = 0  # 8 x the NAL unit length of the Unit line: the end of a byte array that is the unit's last line
+
+    def close_at_unit_end() -> None:
+        if open_bytes is not None and units and unit_bits:
+            pos, name, _bits, _value = units[-1].elements[open_bytes]
+            if unit_bits > pos:
+                units[-1].elements[open_bytes] = (
+                    pos,
+                    name,
+                    "x" * (unit_bits - pos),
+                    None,
+                )
+
     for raw in text.splitlines():
         u = OVT_UNIT_RE.match(raw)
         if u:
-            units.append(OvtUnit(int(u.group(2)), []))
+            close_at_unit_end()
+            offset = int(u.group(3), 16) if u.group(3) else None
+            length = int(u.group(4)) if u.group(4) else None
+            units.append(OvtUnit(int(u.group(2)), [], offset, length, {}))
+            unit_bits = 8 * length if length else 0
             open_bytes = None
             continue
         if open_bytes is not None and units:
@@ -139,19 +176,30 @@ def parse_ovt(text: str) -> list[OvtUnit]:
             if nxt:
                 pos, name, _bits, _value = units[-1].elements[open_bytes]
                 if int(nxt.group(1)) > pos:
-                    units[-1].elements[open_bytes] = (pos, name, "x" * (int(nxt.group(1)) - pos), None)
+                    units[-1].elements[open_bytes] = (
+                        pos,
+                        name,
+                        "x" * (int(nxt.group(1)) - pos),
+                        None,
+                    )
                 open_bytes = None
         b = OVT_BYTES_RE.match(raw)
         if b and units:
             units[-1].elements.append((int(b.group(1)), b.group(2), "", None))
             open_bytes = len(units[-1].elements) - 1
             continue
+        d = OVT_DERIVED_RE.match(raw)
+        if d and units:
+            for key, value in OVT_DERIVED_VALUE_RE.findall(d.group(1)):
+                units[-1].derived.setdefault(key, int(value))
+            continue
         e = OVT_ELEMENT_RE.match(raw)
         if not e:
-            continue  # structure headers, derived (->) and diagnostic (!!) lines
+            continue  # structure headers and diagnostic (!!) lines
         if not units:
             raise canon.NormalizeError(f"syntax element {e.group(2)!r} before the first Unit line")
         units[-1].elements.append((int(e.group(1)), e.group(2), e.group(3), int(e.group(4))))
+    close_at_unit_end()
     return units
 
 
@@ -163,7 +211,7 @@ def element_value(unit: OvtUnit, name: str) -> int | None:
 
 
 def nal_type_of(codec: str, unit: OvtUnit) -> int:
-    value = element_value(unit, "nal_unit_type")
+    value = element_value(unit, "obu_type" if codec == "av1" else "nal_unit_type")
     return unit.nal_type if value is None else value
 
 
@@ -176,8 +224,22 @@ def starts_picture(codec: str, unit: OvtUnit) -> bool:
     return element_value(unit, "first_slice_segment_in_pic_flag") == 1
 
 
+def cut_temporal_units(units: list[OvtUnit], count: int) -> list[OvtUnit]:
+    """AV1: the units before temporal delimiter ``count + 1``, as gen_av1.py keeps the first ``count`` IVF frames."""
+    seen = 0
+    for i, unit in enumerate(units):
+        if nal_type_of("av1", unit) == AV1_OBU_TEMPORAL_DELIMITER:
+            seen += 1
+            if seen == count + 1:
+                return units[:i]
+    return units
+
+
 def cut_pictures(codec: str, units: list[OvtUnit], pictures: int) -> list[OvtUnit]:
-    """The units before the access unit of picture ``pictures + 1`` (gen_h26x.py ``truncate``)."""
+    """The units before the access unit of picture ``pictures + 1`` (gen_h26x.py ``truncate``); AV1 counts temporal
+    units instead (``av1-index.json`` ``temporal_units``)."""
+    if codec == "av1" and pictures > 0:
+        return cut_temporal_units(units, pictures)
     if codec not in AU_PREFIX or pictures <= 0:
         return units
     count = 0
@@ -203,6 +265,96 @@ def av1_payload_start(unit: OvtUnit) -> int:
         pos, bits, _ = fields["obu_size"]
         start = pos + len(bits)
     return start
+
+
+# SPEC-ASSUMPTION(#990): chapter 14 §14.4.1 does not spell out the AV1 rules below; they follow the WI-1.572 driver.
+# AV1 rules of the WI-1.572 driver (core/tests/syntax/golden/av1_golden.cpp av1_ignored_names, av1_adapt_golden,
+# av1_adapt_ovt), applied here in the golden's (CBS) spelling because ovt_golden_run compares with the golden as
+# committed: CBS byte_alignment() bits (zero_bit) and OVT's trailing_zero_bits / tile_size_minus_1 are not compared.
+AV1_NOT_COMPARED = {"zero_bit", "trailing_zero_bits", "tile_size_minus_1"}
+AV1_TEMPORAL_DELIMITER = [  # obu_header() of a temporal delimiter with obu_size = 0 (bytes 12 00)
+    (0, "obu_forbidden_bit", "0", 0),
+    (1, "obu_type", "0010", AV1_OBU_TEMPORAL_DELIMITER),
+    (5, "obu_extension_flag", "0", 0),
+    (6, "obu_has_size_field", "1", 1),
+    (7, "obu_reserved_1bit", "0", 0),
+    (8, "obu_size", "00000000", 0),
+]
+
+
+def av1_add_temporal_delimiters(units: list[OvtUnit]) -> list[OvtUnit]:
+    """A temporal delimiter before every container sample when the trace has none.
+
+    Matroska and MP4 samples carry no temporal delimiter; ``gen_av1.py`` copies them to IVF with FFmpeg, which inserts
+    one per packet, and the WI-1.572 driver does the same (``container_units``). A sample starts where a unit does not
+    follow the previous one in the file (the Unit lines' offset and length).
+    """
+    if any(nal_type_of("av1", u) == AV1_OBU_TEMPORAL_DELIMITER for u in units):
+        return units
+    out: list[OvtUnit] = []
+    previous: OvtUnit | None = None
+    for unit in units:
+        if unit.offset is None or unit.length is None:
+            return units  # no file positions: the samples cannot be told apart
+        if previous is None or previous.offset + previous.length != unit.offset:  # type: ignore[operator]
+            out.append(OvtUnit(AV1_OBU_TEMPORAL_DELIMITER, list(AV1_TEMPORAL_DELIMITER)))
+        out.append(unit)
+        previous = unit
+    return out
+
+
+def av1_cbs_spelling(units: list[OvtUnit]) -> list[OvtUnit]:
+    """OVT's AV1 elements as CBS traces them (the inverse of the WI-1.572 driver's golden/OVT adaptation).
+
+    * a unary run of ``increment_tile_{cols,rows}_log2`` bits is one element ``tile_{cols,rows}_log2`` whose value is
+      the derived ``TileColsLog2`` / ``TileRowsLog2``; a run of ``subexp_more_bits`` is one element valued by its
+      1 bits; a run ends after its first 0 bit;
+    * ``lr_unit_shift`` followed by ``lr_unit_extra_shift`` is one element valued by their sum, otherwise the shift + 1
+      when ``use_128x128_superblock`` is 1;
+    * ``tx_mode_select`` is CBS's one-bit ``tx_mode``, valued ``tx_mode_select + 1`` (TX_MODE_LARGEST 1, SELECT 2).
+    """
+    use_128 = 0
+    out: list[OvtUnit] = []
+    for unit in units:
+        el = unit.elements
+        kept: list[tuple[int, str, str, int | None]] = []
+        i = 0
+        while i < len(el):
+            pos, name, bits, value = el[i]
+            base = base_name(name)
+            if base == "use_128x128_superblock" and value is not None:
+                use_128 = value
+            if base in ("increment_tile_cols_log2", "increment_tile_rows_log2", "subexp_more_bits"):
+                ones = value or 0
+                while (
+                    i + 1 < len(el)
+                    and el[i + 1][1] == name
+                    and el[i + 1][0] == pos + len(bits)
+                    and el[i][3]  # the run ends after its first 0 bit
+                ):
+                    i += 1
+                    bits += el[i][2]
+                    ones += el[i][3] or 0
+                if base == "subexp_more_bits":
+                    kept.append((pos, name, bits, ones))
+                else:
+                    cbs = base[len("increment_") :]
+                    derived = "TileColsLog2" if cbs == "tile_cols_log2" else "TileRowsLog2"
+                    kept.append((pos, cbs, bits, unit.derived.get(derived, ones)))
+            elif base == "lr_unit_shift" and value is not None:
+                nxt = el[i + 1] if i + 1 < len(el) else None
+                if nxt and base_name(nxt[1]) == "lr_unit_extra_shift" and nxt[0] == pos + len(bits):
+                    kept.append((pos, name, bits + nxt[2], value + (nxt[3] or 0)))
+                    i += 1
+                else:
+                    kept.append((pos, name, bits, value + 1 if use_128 else value))
+            elif base == "tx_mode_select" and value is not None:
+                kept.append((pos, "tx_mode", bits, value + 1))
+            else:
+                kept.append(el[i])
+            i += 1
+        out.append(unit._replace(elements=kept))
+    return out
 
 
 def merge_byte_elements(elements: list[Element], arrays: set[str]) -> list[Element]:
@@ -235,14 +387,18 @@ def respell_byte_arrays(elements: list[Element], arrays: set[str]) -> list[Eleme
 
 
 def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
-    names = load_names("trace_names.json")["ovt"].get(codec, {})
-    names = {**names, **dict.fromkeys(load_names("trace_names.json")["opaque_sei"].get(codec, []), "payload_byte")}
-    ignore = canon.load_list("trace_headers_ignore.txt")
-    arrays = set(load_names("trace_names.json")["byte_arrays"].get(codec, []))
+    tables = load_names("trace_names.json")
+    names = tables["ovt"].get(codec, {})
+    names = {**names, **dict.fromkeys(tables["opaque_sei"].get(codec, []), "payload_byte")}
+    extensions = tables["opaque_extensions"].get(codec, {})
+    names = {**names, **dict.fromkeys(extensions.get("bits", []), "extension_data")}
+    coverage = set(extensions.get("coverage", []))
+    ignore = canon.load_list("trace_headers_ignore.txt") | (AV1_NOT_COMPARED if codec == "av1" else set())
+    arrays = set(tables["byte_arrays"].get(codec, [])) | coverage
+    flagged = [OPAQUE_CODE in block for block in re.split(r"(?m)^(?=\[ovt\] Unit \d)", text)[1:]]
     units = [
-        OvtUnit(
-            u.nal_type,
-            [
+        u._replace(
+            elements=[
                 x
                 for x in u.elements
                 if x[3] is not None or (names.get(base_name(x[1]), base_name(x[1])) in arrays and x[2])
@@ -250,8 +406,22 @@ def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
         )
         for u in parse_ovt(text)
     ]
+    # A coverage-only node must come with SYN-H265-0004 in its unit; one without it keeps a name nothing matches.
+    units = [
+        u._replace(
+            elements=[
+                (pos, n + NO_OPAQUE_CODE, bits, v) if base_name(n) in coverage and not flag else (pos, n, bits, v)
+                for pos, n, bits, v in u.elements
+            ]
+        )
+        for u, flag in zip(units, flagged + [False] * (len(units) - len(flagged)))
+    ]
+    if codec == "av1":
+        units = av1_add_temporal_delimiters(units)
     if pictures:
         units = cut_pictures(codec, units, pictures)
+    if codec == "av1":
+        units = av1_cbs_spelling(units)
     out: list[Element] = []
     index = 0
     for unit in units:
@@ -276,6 +446,10 @@ def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
 # ------------------------------------------------------------------------------------------------ golden alignment
 
 MISSING = "<missing in ovt trace>"
+# Parameter sets, and the units an avcC / hvcC record may carry (ISO/IEC 14496-15: SPS, PPS, SPS extension; VPS,
+# SPS, PPS, prefix and suffix SEI), which the *_mp4toannexb filters copy before IDR/IRAP pictures (WI-1.126c, #953).
+PARAMETER_SETS = {"h264": {7, 8}, "h265": {32, 33, 34}}
+RECORD_UNITS = {"h264": {7, 8, 13}, "h265": {32, 33, 34, 39, 40}}
 
 
 # Spec ruling (chapter 7, #908): byte arrays compare as one collapsed element on name, first bit and total length.
@@ -316,8 +490,9 @@ def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -
         **canon.load_map("cbs_name_map")["rename"].get(codec, {}),
         **load_names("trace_names.json")["cbs"].get(codec, {}),
     }
-    skip = canon.load_list("trace_headers_ignore.txt")
+    skip = canon.load_list("trace_headers_ignore.txt") | (AV1_NOT_COMPARED if codec == "av1" else set())
     arrays = set(load_names("trace_names.json")["byte_arrays"].get(codec, []))
+    coverage = set(load_names("trace_names.json")["opaque_extensions"].get(codec, {}).get("coverage", []))
 
     def key(e: Element) -> str:
         return canonical_name(e.name, cbs)
@@ -331,6 +506,32 @@ def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -
     golden_by_unit: dict[int, list[Element]] = {}
     for e in golden:
         golden_by_unit.setdefault(e.unit, []).append(e)
+    # Coverage-only spans (§14.4.1, #663): the golden elements inside OVT's opaque node are echoed, not compared.
+    spans = [o for o in ovt if base_name(o.name) in coverage]
+
+    def covering(g: Element) -> Element | None:
+        return next(
+            (
+                o
+                for o in spans
+                if o.unit == g.unit
+                and o.bit_offset <= g.bit_offset
+                and g.bit_offset + g.bit_length <= o.bit_offset + o.bit_length
+            ),
+            None,
+        )
+
+    def last_in_unit(g: Element) -> bool:
+        return all(x.bit_offset < g.bit_offset or x is g for x in golden_by_unit.get(g.unit, []))
+
+    # SPEC-ASSUMPTION(#992): at trace level an opaque extension is compared on start and length (item 2).
+    def length_ok(hit: Element, group: list[Element], total: int) -> bool:
+        """Equal lengths; an opaque extension (``extension_data``) that ends both units may be longer: OVT's node
+        also holds the ``rbsp_trailing_bits()`` that trace_headers does not print, and the trace gives no RBSP end
+        but the NAL unit length. The WI-1.572 driver compares its bits up to the rbsp_stop_one_bit (#663)."""
+        if hit.bit_length == total:
+            return True
+        return base_name(group[0].name) == "extension_data" and last_in_unit(group[-1]) and hit.bit_length > total
 
     def split_read(hit: Element) -> bool:
         """True when the golden's elements of this name inside ``hit`` tile it exactly (a CBS read split in two)."""
@@ -354,13 +555,29 @@ def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -
         if base_name(g.name) in skip or key(g) in skip:
             out.extend(group)
             continue
+        span = covering(g)
+        if span is not None:
+            if g.bit_offset == span.bit_offset:  # the node starts at a golden element
+                used.add((span.unit, span.bit_offset, span.name))
+            out.extend(group)
+            continue
         if base_name(g.name) in arrays:  # one collapsed element: name, first bit and total length (values: WI-1.572)
             total = sum(x.bit_length for x in group)
-            hit = next((o for o in by_unit.get(g.unit, []) if key(o) == key(g) and o.bit_offset == g.bit_offset), None)
+            hit = next(
+                (o for o in by_unit.get(g.unit, []) if key(o) == key(g) and o.bit_offset == g.bit_offset),
+                None,
+            )
             if hit is not None:
                 used.add((hit.unit, hit.bit_offset, hit.name))
-            ok = hit is not None and hit.bit_length == total
-            out.extend(group if ok else [Element(g.unit, g.name, g.bit_offset, g.bit_length, MISSING), *group[1:]])
+            ok = hit is not None and length_ok(hit, group, total)
+            out.extend(
+                group
+                if ok
+                else [
+                    Element(g.unit, g.name, g.bit_offset, g.bit_length, MISSING),
+                    *group[1:],
+                ]
+            )
             continue
         want = key(g)
         hit = next(
@@ -388,6 +605,88 @@ def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -
     for unit, elements in by_unit.items():
         out.extend(o for o in elements if (unit, o.bit_offset, o.name) not in used)
     return sort_elements(out)
+
+
+def units_of(elements: list[Element]) -> dict[int, list[Element]]:
+    out: dict[int, list[Element]] = {}
+    for e in elements:
+        out.setdefault(e.unit, []).append(e)
+    return out
+
+
+def unit_nal_type(elements: list[Element]) -> int | None:
+    return next((e.value for e in elements if e.name == "nal_unit_type"), None)
+
+
+def unit_signature(elements: list[Element]) -> tuple[tuple[str, int, int, Any], ...]:
+    return tuple((base_name(e.name), e.bit_offset, e.bit_length, e.value) for e in elements)
+
+
+# SPEC-ASSUMPTION(#992): parameter-set order inside one access-unit prefix is not compared (item 1).
+def prefix_sets_first(units: dict[int, list[Element]], codec: str) -> list[int]:
+    """Unit ids in order, the parameter sets of each run of non-VCL units moved (stably) to the front of the run.
+
+    ``h264_mp4toannexb`` puts the ``avcC`` sets right before the IDR slice, after the SEI of the same sample, while
+    WI-1.131 feeds them before the sample; only the unit order inside one access-unit prefix differs.
+    """
+    out: list[int] = []
+    run: list[int] = []
+    sets = PARAMETER_SETS.get(codec, set())
+    for u in sorted(units):
+        nal_type = unit_nal_type(units[u])
+        run.append(u)
+        if nal_type in SLICE_TYPES.get(codec, set()):
+            out += sorted(run, key=lambda x: unit_nal_type(units[x]) not in sets)
+            run = []
+    return out + sorted(run, key=lambda x: unit_nal_type(units[x]) not in sets)
+
+
+def match_container_units(ovt: list[Element], golden: list[Element], codec: str) -> tuple[dict[int, int], set[int]]:
+    """Map the units of ``ovt syntax <container> --trace`` onto the units of a golden traced from filter output.
+
+    The golden was traced from ``h264_mp4toannexb``/``hevc_mp4toannexb`` output, which copies the sample entry's
+    parameter sets (all hvcC arrays, SEI included) before IDR/IRAP pictures; WI-1.131 feeds them once (#953 item 1).
+    A golden unit of a type the record may carry (``RECORD_UNITS``) that is an exact copy (names, positions, lengths
+    and values) of another golden unit may stay unmatched: it is a repeated copy, matched by the single OVT copy,
+    provided an identical golden unit is matched to an OVT unit. Every other unit is matched in order and must have
+    the same ``nal_unit_type``; inside one run of non-VCL units the parameter sets are compared first
+    (``prefix_sets_first``). Returns ``(ovt unit -> golden unit, repeated golden units)``; when no such alignment
+    exists, OVT unit ``k`` maps to golden unit ``k`` so the diff shows where the sequences part.
+    """
+    g_units, o_units = units_of(golden), units_of(ovt)
+    identity: tuple[dict[int, int], set[int]] = ({u: u for u in o_units}, set())
+    g_ids, o_ids = prefix_sets_first(g_units, codec), prefix_sets_first(o_units, codec)
+    g_types = [unit_nal_type(g_units[u]) for u in g_ids]
+    o_types = [unit_nal_type(o_units[u]) for u in o_ids]
+    signatures = [unit_signature(g_units[u]) for u in g_ids]
+    copies: dict[tuple[tuple[str, int, int, Any], ...], int] = {}
+    for sig in signatures:
+        copies[sig] = copies.get(sig, 0) + 1
+    repeatable = [t in RECORD_UNITS.get(codec, set()) and copies[s] > 1 for t, s in zip(g_types, signatures)]
+    n, m = len(g_ids), len(o_ids)
+    # reach[i][j]: golden units i.. and OVT units j.. align (every OVT unit matched, golden units matched or repeats)
+    reach = [[False] * (m + 1) for _ in range(n + 1)]
+    reach[n][m] = True
+    for i in range(n - 1, -1, -1):
+        for j in range(m, -1, -1):
+            matched = j < m and g_types[i] is not None and g_types[i] == o_types[j] and reach[i + 1][j + 1]
+            reach[i][j] = matched or (repeatable[i] and reach[i + 1][j])
+    if not reach[0][0]:
+        return identity
+    mapping: dict[int, int] = {}
+    repeats: set[int] = set()
+    i = j = 0
+    while i < n:
+        if j < m and g_types[i] == o_types[j] and reach[i + 1][j + 1]:
+            mapping[o_ids[j]] = g_ids[i]
+            j += 1
+        else:
+            repeats.add(g_ids[i])
+        i += 1
+    matched_signatures = {signatures[k] for k in range(n) if g_ids[k] not in repeats}
+    if any(signatures[k] not in matched_signatures for k in range(n) if g_ids[k] in repeats):
+        return identity
+    return mapping, repeats
 
 
 # --------------------------------------------------------------------------------------------- other formats
@@ -535,11 +834,24 @@ class MismatchError(Exception):
     """The aligned trace differs from the golden; the report is already on stderr (exit 1)."""
 
 
-def align(elements: list[Element], golden_path: str | None, codec: str) -> list[Element]:
+def align(
+    elements: list[Element],
+    golden_path: str | None,
+    codec: str,
+    container: bool = False,
+) -> list[Element]:
     if not golden_path:
         return elements
     golden = load_side(golden_path, None, codec, 0)
-    projected = project_onto_golden(elements, golden, codec)
+    if container:
+        mapping, repeats = match_container_units(elements, golden, codec)
+        renumbered = [e._replace(unit=mapping.get(e.unit, e.unit)) for e in elements]
+        kept = [g for g in golden if g.unit not in repeats]
+        projected = sort_elements(
+            project_onto_golden(renumbered, kept, codec) + [g for g in golden if g.unit in repeats]
+        )
+    else:
+        projected = project_onto_golden(elements, golden, codec)
     problems = diff_elements(golden, projected)
     if problems:  # ovt_golden_run prints the whole JSON diff; this is the part a person reads first
         print(
@@ -566,7 +878,7 @@ def emit(elements: list[Element], output: str | None) -> None:
 
 def cmd_normalise(args: argparse.Namespace) -> int:
     elements = normalise(args.format, read_input(args.input), args.codec, args.pictures)
-    emit(align(elements, args.golden, args.codec), args.output)
+    emit(align(elements, args.golden, args.codec, args.container), args.output)
     return 0
 
 
@@ -590,6 +902,7 @@ def cmd_ovt(args: argparse.Namespace) -> int:
             normalise_ovt(proc.stdout, args.codec, args.pictures),
             args.golden,
             args.codec,
+            args.container,
         ),
         args.output,
     )
@@ -623,11 +936,16 @@ def build_parser() -> argparse.ArgumentParser:
             "--pictures",
             type=int,
             default=0,
-            help="ovt format: keep the units of the first N pictures",
+            help="ovt format: keep the units of the first N pictures (AV1: N temporal units)",
         )
         p.add_argument(
             "--golden",
             help="ovt format: align to this golden (.json or .json.gz), see the module docstring",
+        )
+        p.add_argument(
+            "--container",
+            action="store_true",
+            help="with --golden: the input is a container and the golden was traced from *_mp4toannexb output",
         )
 
     n = sub.add_parser("normalise", help="convert one trace to the syntax-elements JSON")

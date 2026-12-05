@@ -216,6 +216,10 @@ jobs:
       # comment (chapter 12 §12.3.1 rule 9; WARN_AS_ERROR in core/Doxyfile). Doxygen comes from apt, hosted only.
       - name: C API export lists
         run: python -I tools/check_c_api.py
+      # WI-1.511b (#882): rule 8 of chapter 12 §12.3.1. Every OVT_API declaration ends with OVT_NOEXCEPT, and every
+      # definition under core/src/ is noexcept and either trivial or entered through ovt::api::guarded().
+      - name: C API boundary (noexcept and guard)
+        run: python -I tools/check_c_api.py --sources
       - name: C API Doxygen comments
         if: runner.environment == 'github-hosted'
         run: |
