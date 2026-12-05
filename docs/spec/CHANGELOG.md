@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc77 — 2026-12-05
+
+PATCH-level: spec-amendment pass 52 folds the accepted answers of `spec-question` issues #990 and #992 (WI-1.126c/d trace-level comparison and the WI-1.131 unit source; coordinator rulings 2026-12-05 under the owner's standing delegation). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 14 §14.4.1 Tolerance — AV1 trace-level rules: OVT's unary runs (`increment_tile_{cols,rows}_log2`, `subexp_more_bits`), `lr_unit_shift` (+ extra shift, or + 1 with 128×128 superblocks) and `tx_mode_select` are compared in CBS's form; CBS `zero_bit`, OVT `trailing_zero_bits` and `tile_size_minus_1` are not compared; streams without temporal delimiters get one per sample and the test cuts at the golden's `temporal_units` — WI-1.126d, WI-1.572 (#990)
+- 07 `### WI-1.126c` Notes — parameter sets of each run of non-VCL units are matched first (order inside one access-unit prefix not compared), every other unit in order by `nal_unit_type`; a golden parameter set that duplicates another golden unit may stay unmatched only if an identical golden unit is matched — WI-1.126c (#992 item 1)
+- 14 §14.4.1 Tolerance — at trace level the opaque H.265 `extension_data` run is one collapsed element compared on start and length (an OVT node ending the unit may be longer); bit values and the stop-bit end stay with the value-level test; coverage-only nodes carry `SYN-H265-0004` and start at a golden element — WI-1.126c (#992 item 2)
+- 07 `### WI-1.131` step 3 — when the whole packet is not found after `AVPacket::pos`, the packet minus its first k bytes (1 ≤ k ≤ NAL length size, ≥ 16 bytes left) is looked for and located at offset − k, so every unit's `file_span` is exact and only the first unit's `prefix_span` covers the stripped bytes (Matroska `ContentCompSettings`, `mkv_test3`); deeper header stripping stays unlocated with `CNT-0001` — WI-1.131 (#992 item 3)
+
 ## 1.0.0-rc76 — 2026-12-05
 
 PATCH-level: spec-amendment pass 51 records a CI capacity decision and two wording nits from the pass-50 review. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
