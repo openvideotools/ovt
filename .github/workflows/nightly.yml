@@ -357,14 +357,14 @@ jobs:
           path: build/linux-x64-release/junit-corpora.xml
           if-no-files-found: warn
 
-  # Long fuzz lane (chapter 13 §13.7.1, chapter 14 §14.7): 20 minutes per target in six shards (target i runs in
-  # shard i mod 6; four shards with about 15 targets each overran the 350-minute job timeout, #987). fuzz-smoke.yml
-  # keeps four shards, so the two no longer share a shard split, and this job keeps its own per-shard corpus cache
+  # Long fuzz lane (chapter 13 §13.7.1, chapter 14 §14.7): 20 minutes per target in six shards (target i runs in shard
+  # i mod 6; four shards with about 15 targets each overran the 350-minute job timeout, #987). fuzz-smoke.yml keeps
+  # four shards, so the two no longer share a shard split, and this job keeps its own per-shard corpus cache
   # (fuzz-nightly-corpus-<shard>). New coverage is merged into the cached corpus (`-merge=1`), the entries the
-  # committed seeds lack are staged as an artefact, and the job below turns them into a pull request. A crash is minimised, uploaded as `crash-*` and fails the shard, but
-  # the remaining targets of the shard still run. The canary target is not run here. Raise the shard count (here
-  # and in chapter 13 §13.7.1) when the targets outgrow a 6 h shard: the budget check in the fuzz step names the
-  # targets a shard had no time for.
+  # committed seeds lack are staged as an artefact, and the job below turns them into a pull request. A crash is
+  # minimised, uploaded as `crash-*` and fails the shard, but the remaining targets of the shard still run. The canary
+  # target is not run here. Raise the shard count (here and in chapter 13 §13.7.1) when the targets outgrow a 6 h
+  # shard: the budget check in the fuzz step names the targets a shard had no time for.
   fuzz-nightly:
     if: vars.OVT_HOSTED_RUNNERS != 'off'
     runs-on: ubuntu-22.04
