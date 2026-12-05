@@ -25,6 +25,7 @@ add_executable(
   decoders_sample_tables_test.cpp
   decoders_udta_test.cpp
   decoders_uuid_qt_test.cpp
+  demux_check_test.cpp
   diag_coverage_test.cpp
   edit_list_test.cpp
   field_builder_test.cpp

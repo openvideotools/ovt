@@ -97,6 +97,16 @@ OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out
 OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out);
 /** Validation findings as a DiagnosticList; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out);
+/**
+ * Track ↔ stream matching check (chapter 08 §8.1.4; `ovt probe --demux-check`, WI-1.232b). Opens the libavformat
+ * demuxer over the container's file for the duration of the call, matches its streams to the tracks and reads the
+ * packets of the matched streams against the sample tables; the CNT-0901..0904 findings come back as a DiagnosticList
+ * (root identifier "OVTD", not size-prefixed), empty when everything matches. *@p out is caller-owned. Returns
+ * OVT_E_UNSUPPORTED when the format has no libavformat demuxer (headerless raw video), OVT_E_CORRUPT when libavformat
+ * rejects the bytes. Not thread-safe with other calls on @p container (chapter 12 §12.3.1 rule 4): the call shares the
+ * handle's file.
+ */
+OVT_API ovt_status ovt_container_demux_check(ovt_Container* container, ovt_Buffer* out);
 /** The CNT-* registry of chapter 08 §8.5; no handle needed; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out);
 

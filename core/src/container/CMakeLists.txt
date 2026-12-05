@@ -9,6 +9,7 @@ target_sources(
   ovt_core_objects
   PRIVATE annexb.cpp
           byte_service.cpp
+          c_api.cpp
           container.cpp
           isobmff/box_registry.cpp
           isobmff/box_registry.gen.cpp

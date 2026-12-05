@@ -17,6 +17,8 @@
 #include "ovt/container.h"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/jobs.hpp"
+#include "ovt/cxx/result.hpp"
+#include "ovt_model_generated.h"
 
 namespace ovt::container {
 
@@ -108,6 +110,16 @@ ovt_status expand_box(ovt_Container& c, uint64_t box_offset);
 // Body of ovt_container_expand_all (WI-1.235): expands every box except `mdat` payloads, checking `cancel` before each
 // box (throws ovt::Cancelled) and reporting progress to `sink`. OVT_OK once no unexpanded box is left.
 ovt_status expand_all(ovt_Container& c, jobs::Cancel& cancel, const jobs::Pool::ProgressSink& sink);
+// Body of ovt_container_demux_check (WI-1.232b, c_api.cpp): opens the libavformat Demuxer over the handle's file for
+// the duration of the call, runs match_tracks() (chapter 08 §8.1.4), hands every matched stream its sample map and
+// reads the packets, and returns the CNT-0901..0904 findings. OVT_E_UNSUPPORTED without a reader or a libavformat
+// demuxer for the format; the Demuxer's open status otherwise (OVT_E_CORRUPT, OVT_E_IO, OVT_E_NOMEM). May throw
+// (std::bad_alloc).
+ovt::Result<std::vector<fb::DiagnosticT>> demux_check(ovt_Container& c);
+// A DiagnosticList FlatBuffer (ovt_model.fbs; root identifier "OVTD", not size-prefixed) holding `diagnostics`.
+std::vector<uint8_t> pack_diagnostic_list(const std::vector<fb::DiagnosticT>& diagnostics);
+// The root identifier of the DiagnosticList table (chapter 06 §6.1.1).
+inline constexpr const char* kDiagnosticListIdentifier = "OVTD";
 }  // namespace ovt::container
 
 struct ovt_Container {

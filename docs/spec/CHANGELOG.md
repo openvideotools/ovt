@@ -2,6 +2,31 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc75 — 2026-12-04
+
+PATCH-level: spec-amendment pass 50 folds the accepted answer of `spec-question` issue #982 (Fable reviewer ruling 2026-12-04 under the owner's standing delegation; docs reconcile with the reviewed public header `core/include/ovt/index.h`) and one follow-up nit from the pass-49 review. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 07 §7.2.4 — a `ParseError` raised while indexing or re-parsing a unit becomes an Error `Diagnostic` on that unit's entry in the index; the unit keeps its partial tree, `ovt_stream_build_index` returns `OVT_OK` and continues with the next unit, and `ovt_stream_unit_syntax` returns the partial tree with `OVT_OK`; `OVT_E_CORRUPT` is the status only where a `ParseError` escapes a C function with no unit to attach it to (§12.3.1 rule 8 guard, `ovt_last_error()` carrying code and span), for example `ovt_syntax_trace` on raw bytes — chapter 7 (#982)
+- 07 table 7.9 `SYN-H265-0003` — the unit keeps its partial tree instead of "becomes kind Bytes"; `parse_sps` re-raises a BitReader `BR-*` error with this code at the same bit offset — chapter 7 (#982)
+- 14 `### WI-1.572` acceptance test 2 — reworded per codec with the real `tools/corrupt.py` edits (`--truncate-nal sps --keep-bytes <half>`, `--codec av1 --truncate-obu 1`) and both observation points (index: `OVT_OK` + Diagnostic with `SYN-H265-0003` for H.265, `BR-0001` for H.264 and AV1; guarded entry point: `OVT_E_CORRUPT` + `ovt_last_error()`); no new diagnostic codes — WI-1.572 (#982)
+- 10 `### WI-2.433` Produces — `pass_labels.cpp`, `sdf_text.glsl` and `labels_zoom32.png` noted as part b's (WI-2.433b), Fable reviewer nit on PR #980 — WI-2.433
+
+## 1.0.0-rc74 — 2026-12-04
+
+PATCH-level: spec-amendment pass 49 records two §16.2.6 size splits already carried out in code and one build-dependency fix. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 10 `### WI-2.433` Split line, new `### WI-2.433b`, 16 §16.4 rows, 04 FR-PLN-003 mapping — WI-2.433 is an a/b split: part a (PR #653, merged 8638a95) delivered steps 1–2 (atlas generator, checked-in atlas, label strings); part b (WI-2.433b, PR #978) delivers steps 3–6 (`pass_labels.cpp`, `sdf_text.glsl`, auto-contrast, R-ZOOM-3 sample values) and the goldens `labels_qp_zoom8.png`, `labels_zoom32.png`, `labels_zoom48_yuv.png`, exercising all three acceptance tests plus a zoom-48 Y/U/V sample-value golden; a split, not a narrowing (coordinator and Reviewer C ruling on PR #978, 2026-12-04) — WI-2.433, WI-2.433b
+- 11 `### WI-2.485` Split line, 16 §16.4 WI-2.485b row — part b landed as PR #970 (merged) — WI-2.485, WI-2.485b
+- 13 §13.3.1 aqt module list, 15 Qt 6 LGPL row — `qtquick3d` added to the installed modules: the Qt 6 Graphs CMake package requires it; same licence as the other Qt modules (PR #970) — chapter 13, chapter 15
+- 16 §16.4 preamble — phase counts refreshed: 2 → 52, total 396 rows — chapter 16
+
+## 1.0.0-rc73 — 2026-12-04
+
+PATCH-level: the accepted answers of `spec-question` issues #893 and #894 (WI-1.232b acceptance-test clarifications). No schema, public header signature, plugin ABI or CLI grammar change; the `DiagnosticList` table this work item uses landed in rc72 (#674, PR #691) and the public C function `ovt_container_demux_check` was declared in rc57 and is implemented by WI-1.232b under the Fable reviewer's approval.
+
+- 08 `### WI-1.232b` steps and acceptance test 1 — `ovt_container_demux_check` runs `match_tracks`, hands every matched track its `SampleMap` and reads every packet of the matched streams once, so the `CNT-0904` rows of the signature are produced; acceptance test 1 compares against `match_tracks` followed by that pass — WI-1.232b (#893)
+- 08 `### WI-1.232b` acceptance test 3 — the raw file is opened with `--raw-format` (§12.1.5; `--raw` is the `dump` output flag); the core half (`OVT_E_UNSUPPORTED` from `ovt_container_demux_check`) is tested at the C API and the CLI half (`CLI-0012` naming the format) once `--raw-format` reaches `ovt probe` — WI-1.232b (#894)
+
 ## 1.0.0-rc72 — 2026-12-03
 
 MINOR-level: the accepted answer of `spec-question` issue #674 (found while adding the C entry points of #673 point 1). One additive FlatBuffers table in `ovt_model.fbs`; no field renumbering, no plugin ABI or CLI grammar change. Two new public C headers under `core/include/ovt/` (`validate.h`, `syntax.h`), reviewed on the implementing PR under the Fable reviewer's approval.

@@ -8,9 +8,17 @@
 # (WI-1.572c). A test whose corpus file has not been fetched is skipped (exit 77), and fails under
 # OVT_REQUIRE_CORPORA=1.
 
-add_library(ovt_syntax_golden STATIC syntax_golden.cpp h264_derived.cpp av1_golden.cpp)
+add_library(ovt_syntax_golden STATIC syntax_golden.cpp h264_derived.cpp h265_derived.cpp av1_golden.cpp)
 target_link_libraries(ovt_syntax_golden PUBLIC ovt_core_objects ovt_test_support ovt::flags ${nlohmann_json_TARGET})
 ovt_set_license(ovt_syntax_golden "LGPL-2.1-or-later")
+
+# WI-1.572 part d: hand tests of the driver itself.
+add_executable(ovt_tests_syntax_golden_driver test_syntax_golden_driver.cpp)
+target_link_libraries(ovt_tests_syntax_golden_driver PRIVATE ovt_syntax_golden ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_syntax_golden_driver
+                           PRIVATE OVT_INDEX_BUILDER_SEEDS="${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder")
+ovt_set_license(ovt_tests_syntax_golden_driver "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_syntax_golden_driver)
 
 add_executable(ovt_syntax_golden_run syntax_golden_main.cpp)
 target_link_libraries(ovt_syntax_golden_run PRIVATE ovt_syntax_golden)
@@ -74,5 +82,6 @@ endfunction()
 
 foreach(oracle trace_headers gstparse)
   ovt_add_syntax_golden_tests(h264 ${oracle} "${_sg_golden_dir}/h26x-index.json")
+  ovt_add_syntax_golden_tests(h265 ${oracle} "${_sg_golden_dir}/h26x-index.json")
   ovt_add_syntax_golden_tests(av1 ${oracle} "${_sg_golden_dir}/av1-index.json")
 endforeach()
