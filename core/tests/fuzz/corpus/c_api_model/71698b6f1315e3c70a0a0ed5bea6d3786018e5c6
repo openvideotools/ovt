@@ -1,0 +1,45 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": "3b424950575e65 0,
+        "CuQpOffsetCr": 0,
+        "quant_group_x": 8,
+        "quant_group_y": 0,
+        "intra_chroma_pred_mode": [
+          4
+        ],
+        "IntraPredModeC": [
+          26
+        ],
+        "bit_count_x8": 288
+      }
+    },
+"   {
+      "id": 6,
+      "parent": 5,
+      "kind": "PU",
+      "rect": {
+        "x": 8,
+        "y
+ _th_luma": 0,
+      "bit_depth_chr ],
+      "frame_num": -1,
+      "slice_ÿÿÿÿÿÿÿÿÿÿÿÿcount": 0
+    }
+  ],
+  "display_order": [
+    0,
+    1
+  ],
+  "diagnostics": [
+    {
+          0,
+      0,
+      2,
+      0,
+      0,
+     007",
+      "message": "tab\there, quote \" and Âµ"
+    }
+  ]
+}

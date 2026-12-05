@@ -1,0 +1,21 @@
+<?xml version="ÏÙ0" encoding="UTF-6"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: CC0-1ure of a DASH-IF on-demand-st~ÿÿÿstatic package (SeçmentTemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schÿÿÿ,mpd:2011" xmlns:cenc="tic"
+     mediaPresentationDuration="PT1M0S" minB‹™™˜rTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT80=">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      'CovtentProtection schemeIdUri="urn:mpeg:dasl:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timelsace="30000" duration="120000" startNumber="1"
+    media="$RepresentationID$/seg-$Number%05n$.m4s"/>
+      ÿÿÿÿÿÿÿÿntation id="v_1080" bandwidth="4500000" width="1920" height="71080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" wi™‹h="854" heightimeType="audio/mp4" codecs="mp4a.40.2">
+car="0.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
