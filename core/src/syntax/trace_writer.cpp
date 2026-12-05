@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "api/buffer.hpp"
+#include "api/last_error.hpp"
 #include "ovt/status.h"
 #include "ovt/syntax.h"
 #include "ovt_model_generated.h"
@@ -334,7 +335,8 @@ std::string trace_text(const fb::SyntaxNode& root) {
 
 }  // namespace ovt::syntax
 
-OVT_API ovt_status ovt_syntax_trace(const uint8_t* syntax_node_fb, size_t len, ovt_Buffer* out_text) {
+OVT_API ovt_status ovt_syntax_trace(const uint8_t* syntax_node_fb, size_t len, ovt_Buffer* out_text) noexcept {
+  ovt::api::clear_last_error();
   if (out_text != nullptr) {
     *out_text = ovt_Buffer{nullptr, 0};
   }
@@ -351,9 +353,7 @@ OVT_API ovt_status ovt_syntax_trace(const uint8_t* syntax_node_fb, size_t len, o
     }
     const std::string text = ovt::syntax::trace_text(*flatbuffers::GetRoot<ovt::fb::SyntaxNode>(syntax_node_fb));
     return ovt::api::make_buffer(text, out_text);
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
   } catch (...) {
-    return OVT_E_INTERNAL;
+    return ovt::api::record_current_exception("syntax");  // std::bad_alloc is OVT_E_NOMEM (API-0002)
   }
 }

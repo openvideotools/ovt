@@ -131,7 +131,8 @@ ovt_status status_of_current_exception() noexcept {
 
 extern "C" {
 
-OVT_API ovt_status ovt_container_open(ovt_File* file, ovt_Container** out) {
+OVT_API ovt_status ovt_container_open(ovt_File* file, ovt_Container** out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = nullptr;
   }
@@ -150,7 +151,8 @@ OVT_API ovt_status ovt_container_open(ovt_File* file, ovt_Container** out) {
 }
 
 OVT_API ovt_status ovt_container_open_format(ovt_File* file, const char* format, const char* raw_format,
-                                             const char* codec_hint, ovt_Container** out) {
+                                             const char* codec_hint, ovt_Container** out) noexcept {
+  ovt::api::clear_last_error();
   (void)codec_hint;  // used by the Annex B reader (WI-1.226)
   if (out != nullptr) {
     *out = nullptr;
@@ -190,22 +192,27 @@ OVT_API ovt_status ovt_container_open_format(ovt_File* file, const char* format,
 }
 
 OVT_API ovt_status ovt_container_open_manifest(const char* url_or_path, const char* variant_selector,
-                                               ovt_Container** out) {
+                                               ovt_Container** out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = nullptr;
   }
   if (url_or_path == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
-  return ovt::container::vfile::open_manifest_default(url_or_path, variant_selector, out);
+  return ovt::api::guarded(
+      "container", [&] { return ovt::container::vfile::open_manifest_default(url_or_path, variant_selector, out); });
 }
 
-OVT_API const char* ovt_container_format(const ovt_Container* container) {
+OVT_API const char* ovt_container_format(const ovt_Container* container) noexcept {
   // format_name returns views of string literals, so data() is NUL-terminated.
-  return container == nullptr ? "unknown" : ovt::container::format_name(container->format).data();
+  return ovt::api::guarded_or("container", "unknown", [&] {
+    return container == nullptr ? "unknown" : ovt::container::format_name(container->format).data();
+  });
 }
 
-OVT_API ovt_Buffer ovt_container_tree(ovt_Container* container) {
+OVT_API ovt_Buffer ovt_container_tree(ovt_Container* container) noexcept {
+  ovt::api::clear_last_error();
   if (container == nullptr) {
     return ovt_Buffer{nullptr, 0};
   }
@@ -214,11 +221,13 @@ OVT_API ovt_Buffer ovt_container_tree(ovt_Container* container) {
     ovt::container::refresh_tree(*container);
     return ovt_Buffer{container->tree.data(), container->tree.size()};
   } catch (...) {
-    return ovt_Buffer{nullptr, 0};  // only std::bad_alloc while serialising
+    (void)ovt::container::status_of_current_exception();  // only std::bad_alloc while serialising
+    return ovt_Buffer{nullptr, 0};
   }
 }
 
-OVT_API ovt_status ovt_container_expand(ovt_Container* container, uint64_t box_offset) {
+OVT_API ovt_status ovt_container_expand(ovt_Container* container, uint64_t box_offset) noexcept {
+  ovt::api::clear_last_error();
   if (container == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -229,7 +238,8 @@ OVT_API ovt_status ovt_container_expand(ovt_Container* container, uint64_t box_o
   }
 }
 
-OVT_API ovt_status ovt_container_expand_all(ovt_Container* container, ovt_Job* job) {
+OVT_API ovt_status ovt_container_expand_all(ovt_Container* container, ovt_Job* job) noexcept {
+  ovt::api::clear_last_error();
   if (container == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -243,11 +253,12 @@ OVT_API ovt_status ovt_container_expand_all(ovt_Container* container, ovt_Job* j
   });
 }
 
-OVT_API int ovt_container_track_count(const ovt_Container* container) {
+OVT_API int ovt_container_track_count(const ovt_Container* container) noexcept {
   return container == nullptr || !container->reader ? 0 : container->reader->track_count();
 }
 
-OVT_API ovt_status ovt_container_track_info(ovt_Container* container, int track_index, ovt_Buffer* out) {
+OVT_API ovt_status ovt_container_track_info(ovt_Container* container, int track_index, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (container == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -268,7 +279,8 @@ OVT_API ovt_status ovt_container_track_info(ovt_Container* container, int track_
 }
 
 OVT_API ovt_status ovt_container_sample_table(ovt_Container* container, int track_index, uint32_t first, uint32_t count,
-                                              ovt_Buffer* out) {
+                                              ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (container == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -288,7 +300,9 @@ OVT_API ovt_status ovt_container_sample_table(ovt_Container* container, int trac
   }
 }
 
-OVT_API ovt_status ovt_container_fragments(ovt_Container* container, int track_index, ovt_Job* job, ovt_Buffer* out) {
+OVT_API ovt_status ovt_container_fragments(ovt_Container* container, int track_index, ovt_Job* job,
+                                           ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (container == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -313,7 +327,8 @@ OVT_API ovt_status ovt_container_fragments(ovt_Container* container, int track_i
 }
 
 OVT_API ovt_status ovt_container_encryption(ovt_Container* container, int track_index, uint64_t first, uint64_t count,
-                                            ovt_Buffer* out) {
+                                            ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   (void)track_index;
   (void)first;
   (void)count;
@@ -321,7 +336,8 @@ OVT_API ovt_status ovt_container_encryption(ovt_Container* container, int track_
 }
 
 OVT_API ovt_status ovt_container_hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job, ovt_Buffer* out,
-                                              ovt_ColorDescription* out_color) {
+                                              ovt_ColorDescription* out_color) noexcept {
+  ovt::api::clear_last_error();
   if (container == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -390,7 +406,8 @@ ovt_status begin_items(ovt_Container* container, ovt_Buffer* out) {
 
 }  // namespace
 
-OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out) {
+OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (const ovt_status st = begin_items(container, out); st != OVT_OK) {
     return st;
   }
@@ -403,7 +420,8 @@ OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out
   }
 }
 
-OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out) {
+OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (const ovt_status st = begin_items(container, out); st != OVT_OK) {
     return st;
   }
@@ -447,11 +465,13 @@ OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t i
   }
 }
 
-OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) {
+OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   return container == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;
 }
 
-OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out) {
+OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -483,7 +503,9 @@ OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out) {
   }
 }
 
-OVT_API ovt_status ovt_container_segment_for_offset(ovt_Container* container, uint64_t offset, ovt_Buffer* out_json) {
+OVT_API ovt_status ovt_container_segment_for_offset(ovt_Container* container, uint64_t offset,
+                                                    ovt_Buffer* out_json) noexcept {
+  ovt::api::clear_last_error();
   if (container == nullptr || out_json == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -491,21 +513,23 @@ OVT_API ovt_status ovt_container_segment_for_offset(ovt_Container* container, ui
   if (container->virtual_file == nullptr) {
     return OVT_E_UNSUPPORTED;  // not a DASH/HLS virtual file: there are no segments
   }
-  const auto json = container->virtual_file->provenance_json(offset);
-  if (!json) {
-    return OVT_E_INVALID_ARG;  // at or past the end of the virtual file
-  }
-  return ovt::api::make_buffer(json->data(), json->size(), out_json);
+  return ovt::api::guarded("container", [&] {
+    const auto json = container->virtual_file->provenance_json(offset);
+    if (!json) {
+      return OVT_E_INVALID_ARG;  // at or past the end of the virtual file
+    }
+    return ovt::api::make_buffer(json->data(), json->size(), out_json);
+  });
 }
 
-OVT_API uint64_t ovt_container_size(const ovt_Container* container) {
+OVT_API uint64_t ovt_container_size(const ovt_Container* container) noexcept {
   if (container == nullptr || container->file == nullptr || container->file->file == nullptr) {
     return 0;
   }
   return container->file->file->size();
 }
 
-OVT_API void ovt_container_close(ovt_Container* container) {
+OVT_API void ovt_container_close(ovt_Container* container) noexcept {
   delete container;
 }
 
