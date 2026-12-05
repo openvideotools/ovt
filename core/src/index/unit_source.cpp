@@ -339,6 +339,27 @@ std::optional<uint64_t> locate(const io::RandomAccessFile& file, uint64_t from, 
   return from + static_cast<uint64_t>(it - h.bytes.begin());
 }
 
+// Matroska header stripping (ContentCompAlgo 3) leaves a fixed prefix of every frame out of the file, and
+// libavformat puts it back into the packet, so the packet is not found as a whole. When the rest of the packet is
+// found and the stripped bytes lie inside the first unit's length field, every unit's bytes are in the file: the
+// packet is located at the found offset minus the prefix (the first unit's prefix_span is then partly outside the
+// file's bytes). SPEC-ASSUMPTION(#992): WI-1.131 step 3 lists header stripping among the unlocated packets; locating
+// them makes `ovt syntax` read the units' own bytes (mkv_test3, WI-1.126c).
+std::optional<uint64_t> locate_stripped(const io::RandomAccessFile& file, uint64_t from,
+                                        std::span<const uint8_t> packet, const SampleEntryConfig& config) {
+  constexpr size_t kMinMatch = 16;  // the part found must be long enough not to match by chance
+  if (config.framing != demux::Framing::LengthPrefixed) {
+    return std::nullopt;
+  }
+  for (size_t k = 1; k <= config.nal_length_size && k + kMinMatch <= packet.size(); ++k) {
+    const std::optional<uint64_t> at = locate(file, from, kPacketSearchWindow, packet.subspan(k));
+    if (at.has_value() && *at >= k) {
+      return *at - k;
+    }
+  }
+  return std::nullopt;
+}
+
 // The timing of a packet in its stream's time base; false when it has none.
 bool packet_timing(const demux::Packet& p, AVRational time_base, SampleTiming& out) {
   const int64_t dts = p.dts != AV_NOPTS_VALUE ? p.dts : p.pts;
@@ -391,8 +412,14 @@ class PacketSource final : public UnitSource {
       if (p.avstream_index != stream_ || p.data.empty()) {
         continue;
       }
-      const std::optional<uint64_t> at =
-          p.file_pos >= 0 ? locate(file, static_cast<uint64_t>(p.file_pos), kPacketSearchWindow, p.data) : std::nullopt;
+      std::optional<uint64_t> at;
+      if (p.file_pos >= 0) {
+        const auto pos = static_cast<uint64_t>(p.file_pos);
+        at = locate(file, pos, kPacketSearchWindow, p.data);
+        if (!at.has_value()) {
+          at = locate_stripped(file, pos, p.data, config);
+        }
+      }
       if (!at.has_value()) {
         ++unlocated;
       }
@@ -405,7 +432,8 @@ class PacketSource final : public UnitSource {
     }
     if (unlocated > 0) {
       // Spec (#953): §8.7 has no code for a packet whose bytes are not contiguous in the file (Matroska
-      // lacing or header stripping, MPEG-TS PES payloads); its units keep the packet position as file_span.offset.
+      // lacing or header stripping beyond the first length field, MPEG-TS PES payloads); its units keep the packet
+      // position as file_span.offset.
       diag(SourceDiagnostic{fb::Severity::Info, "CNT-0001",
                             fmt::format("{} of {} packets are not stored contiguously in the file: their units' "
                                         "file_span starts at the packet position, not at the unit bytes",
