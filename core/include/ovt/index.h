@@ -42,9 +42,9 @@ typedef struct ovt_Stream ovt_Stream;
  * (WI-1.131). A track that does not exist is OVT_E_INVALID_ARG; a track or format without a unit map (audio, VP9,
  * Y4M, raw YUV) is OVT_E_UNSUPPORTED. @p container must outlive the stream.
  */
-OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ovt_Stream** out);
+OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ovt_Stream** out) OVT_NOEXCEPT;
 /** The stream's codec as an ovt.fb.Codec value; 0 (Unknown) for NULL. */
-OVT_API uint8_t ovt_stream_codec(const ovt_Stream* stream);
+OVT_API uint8_t ovt_stream_codec(const ovt_Stream* stream) OVT_NOEXCEPT;
 /**
  * Options of ovt_stream_build_index() (chapter 07 §7.4.6), set per stream with ovt_stream_set_index_flags().
  * SPEC-ASSUMPTION(#710): §7.4.6 places OVT_INDEX_ALLOW_PARTIAL on the call's "job options", which ovt/jobs.h does not
@@ -63,7 +63,7 @@ typedef enum ovt_IndexFlags {
 
 /** Sets the ovt_IndexFlags of @p stream for its next ovt_stream_build_index() calls (default 0). OVT_E_INVALID_ARG
  *  for a NULL stream or a bit that is not an ovt_IndexFlags value. */
-OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags);
+OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags) OVT_NOEXCEPT;
 /**
  * Builds the StreamIndex (chapter 07 §7.4.2) into *@p out_index (caller-owned) and keeps a copy for
  * ovt_stream_index(). A damaged or truncated stream still returns OVT_OK: the findings are Diagnostics of the
@@ -74,16 +74,16 @@ OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags
  * the stream usable, or the partial index when OVT_INDEX_ALLOW_PARTIAL is set. Slice headers of frames beyond
  * the first 10 000 are indexed without a header tree (§7.4.5); ovt_stream_unit_syntax() rebuilds one on demand.
  */
-OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_Buffer* out_index);
+OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_Buffer* out_index) OVT_NOEXCEPT;
 /** The last built StreamIndex. Owned by the handle (rule 3b), valid until the next ovt_stream_build_index() or
  *  ovt_stream_close(); .data == NULL before ovt_stream_build_index(). */
-OVT_API ovt_Buffer ovt_stream_index(ovt_Stream* stream);
+OVT_API ovt_Buffer ovt_stream_index(ovt_Stream* stream) OVT_NOEXCEPT;
 /** IndexSummary of the built index in *@p out (caller-owned). */
-OVT_API ovt_status ovt_stream_index_summary(ovt_Stream* stream, ovt_Buffer* out);
+OVT_API ovt_status ovt_stream_index_summary(ovt_Stream* stream, ovt_Buffer* out) OVT_NOEXCEPT;
 /** The bytes of unit @p unit_index as stored (@p out_raw) and without emulation prevention (@p out_rbsp); either
  *  may be NULL. */
 OVT_API ovt_status ovt_stream_unit_bytes(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out_raw,
-                                         ovt_Buffer* out_rbsp);
+                                         ovt_Buffer* out_rbsp) OVT_NOEXCEPT;
 /**
  * SyntaxNode of unit @p unit_index in *@p out (caller-owned, root table ovt.fb.SyntaxNode, no file identifier);
  * re-parses lazy trees (chapter 07 §7.4.5). Every unit is re-parsed from the file with the parameter sets and
@@ -91,27 +91,28 @@ OVT_API ovt_status ovt_stream_unit_bytes(ovt_Stream* stream, uint32_t unit_index
  * A unit that records nothing (an unparsed unit without diagnostics) gives an empty buffer with OVT_OK.
  * OVT_E_INVALID_ARG before ovt_stream_build_index() or for an index at or beyond the unit count.
  */
-OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out);
+OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out) OVT_NOEXCEPT;
 /** FrameInfo of frame @p decode_index in *@p out. */
-OVT_API ovt_status ovt_stream_frame_info(ovt_Stream* stream, int decode_index, ovt_Buffer* out);
+OVT_API ovt_status ovt_stream_frame_info(ovt_Stream* stream, int decode_index, ovt_Buffer* out) OVT_NOEXCEPT;
 /** Number of frames of the built index; -1 before ovt_stream_build_index(). */
-OVT_API int ovt_stream_frame_count(const ovt_Stream* stream);
+OVT_API int ovt_stream_frame_count(const ovt_Stream* stream) OVT_NOEXCEPT;
 /** Decode index of the frame shown at @p display_index; -1 if invalid. */
-OVT_API int ovt_stream_display_to_decode(const ovt_Stream* stream, int display_index);
+OVT_API int ovt_stream_display_to_decode(const ovt_Stream* stream, int display_index) OVT_NOEXCEPT;
 /** Display index of frame @p decode_index; -1 if hidden. */
-OVT_API int ovt_stream_decode_to_display(const ovt_Stream* stream, int decode_index);
+OVT_API int ovt_stream_decode_to_display(const ovt_Stream* stream, int decode_index) OVT_NOEXCEPT;
 /** Decode index of the nearest random access point at or before @p decode_index; -1 when there is none, the index
  *  is not built or @p decode_index is out of range. */
-OVT_API int ovt_stream_rap_before(const ovt_Stream* stream, int decode_index);
+OVT_API int ovt_stream_rap_before(const ovt_Stream* stream, int decode_index) OVT_NOEXCEPT;
 /** Merged container and bitstream colour description; conflicts are logged. */
-OVT_API ovt_status ovt_stream_color(ovt_Stream* stream, ovt_ColorDescription* out);
+OVT_API ovt_status ovt_stream_color(ovt_Stream* stream, ovt_ColorDescription* out) OVT_NOEXCEPT;
 /** The units @p unit_indices re-framed as @p to_format ("annexb", "obu", "ivf") in *@p out_bytes. */
 OVT_API ovt_status ovt_stream_extract(ovt_Stream* stream, const uint32_t* unit_indices, size_t count,
-                                      const char* to_format, ovt_Buffer* out_bytes);
+                                      const char* to_format, ovt_Buffer* out_bytes) OVT_NOEXCEPT;
 /** UIntList of the unit indices of the smallest decodable sequence that contains frame @p decode_index. */
-OVT_API ovt_status ovt_stream_min_cvs_units(ovt_Stream* stream, int decode_index, int with_sei, ovt_Buffer* out);
+OVT_API ovt_status ovt_stream_min_cvs_units(ovt_Stream* stream, int decode_index, int with_sei,
+                                            ovt_Buffer* out) OVT_NOEXCEPT;
 /** Releases the stream. A NULL pointer is ignored. */
-OVT_API void ovt_stream_close(ovt_Stream* stream);
+OVT_API void ovt_stream_close(ovt_Stream* stream) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }

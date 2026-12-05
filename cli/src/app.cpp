@@ -24,6 +24,7 @@
 #include <tuple>
 #include <utility>
 
+#include "cmd/record_io_c.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
 #include "ovt/log.h"
@@ -484,7 +485,7 @@ int dispatch_cache(const Cli& cli, const Globals& g, Context& ctx) {
                           ctx.stdin_tty,
                           ctx.stderr_tty,
                           g.color == ColorMode::Always || (g.color == ColorMode::Auto && ctx.stdout_tty),
-                          ctx.record_io};
+                          ctx.record_io != nullptr ? ctx.record_io : &cmd::c_api_record_io()};
   OutputTarget target(ctx, g);
   if (auto d = target.open()) {
     report(ctx, g, *d);

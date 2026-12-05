@@ -1,5 +1,5 @@
 {
- "_comment": "Names of the syntax-trace normaliser tools/trace_diff.py (chapter 7 WI-1.126). ovt: per codec, an OVT trace name (subscripts removed) -> the spec name the goldens use, for names where ovt syntax --trace differs from the spec; CBS names are mapped by tests/oracles/normalize/cbs_name_map.json. byte_arrays: elements ovt syntax --trace prints as '--' (no bit string, \u00a712.2.3.1); the trace-level test compares each as one collapsed element on name, first bit and total length, and the WI-1.572 driver compares the bytes from the RBSP (#908). Every spec name here must exist in the spec (tools/tests/test_trace_diff.py). cbs: CBS names (per codec) that cbs_name_map.json does not rename and that differ from the spec name; applied on top of it. opaque_sei: SEI payloads ovt names by their spec name but keeps opaque (kind Bytes, chapter 7 \u00a77.7.1 row 14) where CBS does not know the type and prints payload_byte.",
+ "_comment": "Names of the syntax-trace normaliser tools/trace_diff.py (chapter 7 WI-1.126). ovt: per codec, an OVT trace name (subscripts removed) -> the spec name the goldens use, for names where ovt syntax --trace differs from the spec; CBS names are mapped by tests/oracles/normalize/cbs_name_map.json. byte_arrays: elements ovt syntax --trace prints as '--' (no bit string, \u00a712.2.3.1); the trace-level test compares each as one collapsed element on name, first bit and total length, and the WI-1.572 driver compares the bytes from the RBSP (#908). Every spec name here must exist in the spec (tools/tests/test_trace_diff.py). cbs: CBS names (per codec) that cbs_name_map.json does not rename and that differ from the spec name; applied on top of it. opaque_sei: SEI payloads ovt names by their spec name but keeps opaque (kind Bytes, chapter 7 \u00a77.7.1 row 14) where CBS does not know the type and prints payload_byte. opaque_extensions: H.265 extensions chapter 7 \u00a77.3.5 keeps opaque (SYN-H265-0004, chapter 14 \u00a714.4.1, #663); bits: nodes CBS prints as one-bit extension_data elements, compared as one collapsed extension_data element that may also hold the rbsp_trailing_bits() when it ends the unit (the bit values are the WI-1.572 driver's); coverage: nodes CBS parses by name, whose golden elements are echoed when they lie inside the node and the node starts at one of them (WI-1.126c).",
  "byte_arrays": {
   "h264": ["payload_byte", "user_data_payload_byte", "uuid_iso_iec_11578"],
   "h265": ["extension_data", "ff_byte", "itu_t_t35_payload_byte", "payload_byte", "picture_md5", "slice_segment_header_extension_data_byte", "user_data_payload_byte", "uuid_iso_iec_11578"],
@@ -13,6 +13,11 @@
  "cbs": {
   "h264": {},
   "h265": {"scaling_list_delta_coeff": "scaling_list_delta_coef", "bit_equal_to_one": "payload_bit_equal_to_one", "bit_equal_to_zero": "payload_bit_equal_to_zero", "chroma_offset_l0": "delta_chroma_offset_l0", "chroma_offset_l1": "delta_chroma_offset_l1"},
+  "av1": {"tile_size_bytes_minus1": "tile_size_bytes_minus_1"}
+ },
+ "opaque_extensions": {
+  "h264": {},
+  "h265": {"bits": ["vps_extension", "sps_extension_data_flag", "pps_extension_data_flag"], "coverage": ["pps_multilayer_extension", "pps_3d_extension", "sps_3d_extension", "seq_parameter_set_rbsp_multilayer"]},
   "av1": {}
  },
  "opaque_sei": {

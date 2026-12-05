@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc76 — 2026-12-05
+
+PATCH-level: spec-amendment pass 51 records a CI capacity decision and two wording nits from the pass-50 review. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 13 §13.7.1 `fuzz-nightly` row — 6 shards instead of 4 (target i in shard i mod 6); the per-PR `fuzz-smoke` keeps 4, so the two no longer share one shard split. Reason: about 15 targets per shard at 20 min plus the build overran the 350-minute job limit and the 12-03 to 12-05 nightlies ended cancelled (#987; the workflow change is PR #988) — chapter 13 (#987)
+- 07 §7.2.4 — the Error `Diagnostic` of a failed unit sits in `Unit.diagnostics` and is mirrored, prefixed `unit N:`, in `StreamIndex.diagnostics` (Fable reviewer note on PR #984, matches `BuilderCore::unit_diagnostic`) — chapter 7
+- 14 `### WI-1.572` Interface — `tools/corrupt.py --truncate <pct>|--flip <n>` replaced by the script's real modes (`--truncate-nal TYPE --keep-bytes N`, `--codec av1 --truncate-obu TYPE`, `--byte-xor OFFSET`, `--flip-slice-data`) — WI-1.572
+
 ## 1.0.0-rc75 — 2026-12-04
 
 PATCH-level: spec-amendment pass 50 folds the accepted answer of `spec-question` issue #982 (Fable reviewer ruling 2026-12-04 under the owner's standing delegation; docs reconcile with the reviewed public header `core/include/ovt/index.h`) and one follow-up nit from the pass-49 review. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
