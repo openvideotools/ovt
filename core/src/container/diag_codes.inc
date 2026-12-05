@@ -148,7 +148,9 @@ X(CNT_2014, "CNT-2014", Warning, "`stsc`/`stco` describe more samples than `stsz
 X(CNT_2015, "CNT-2015", Error, "samples without a chunk", "14496-12 §8.7.4")
 X(CNT_2018, "CNT-2018", Info, "`sdtp` says I-picture but not in `stss` (open GOP)", "14496-12 §8.6.4")
 X(CNT_2019, "CNT-2019", Warning, "`stss` present but lists every sample (should be omitted)", "14496-12 §8.6.2")
+X(CNT_2020, "CNT-2020", Error, "`sgpd` v0 with unknown grouping type (entry length unknown)", "14496-12 §8.9.3")
 X(CNT_2021, "CNT-2021", Error, "`sbgp` index without matching `sgpd` entry", "14496-12 §8.9.2")
+X(CNT_2022, "CNT-2022", Warning, "`sbgp` sample total ≠ sample count", "14496-12 §8.9.2")
 X(CNT_2030, "CNT-2030", Error, "64-bit overflow while summing durations/offsets", "")
 X(CNT_2031, "CNT-2031", Error, "sample count > 50 000 000, table truncated", "")
 

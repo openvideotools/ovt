@@ -39,13 +39,28 @@ Step 5: `ovt_golden_run` reads `.json.gz` goldens (`golden_isobmff_min_structura
 oracle image (sha256 equal to the manifest), `OVT_REQUIRE_CORPORA=1 ctest -R syntax_trace_golden_syn_`: 11 of 11 passed,
 0 skipped (WI-1.126b block, `docs/spec/07-bitstream-and-decoders.md`).
 
+## Record: WI-1.126d AV1 streams
+
+37 `syntax_trace_golden_<id>` tests, one per `trace_headers` golden of `tests/golden/av1-index.json` (21 `aom_*`
+conformance streams, 16 `syn_av1_*`; the 9 `syn_av1_*` not tagged `fast` are `SLOW`), plus
+`golden_syntax_trace_golden_all_registered` (WI-1.126d AT2: no `fast` stream with a golden is unregistered; the 18
+container-carried H.264/HEVC streams are reported as pending WI-1.126c). AV1 rules (#990): `--pictures` counts temporal
+units; a trace without temporal delimiters (Matroska) gets one per sample; unary runs, `lr_unit_shift` and
+`tx_mode_select` are compared in CBS's form; `zero_bit`, `trailing_zero_bits` and `tile_size_minus_1` are not
+compared (unit tests `test_av1_*` in `tools/tests/test_trace_diff.py`).
+
+2026-12-05, Ubuntu 24.04 x86_64 cloud container, GCC 13.3, `linux-x64-debug` (system dependencies), base main 5d48dab,
+`tools/fetch_corpora.py --sources aom --tags fast`, `ctest -R "syntax_trace_golden_(aom|syn_av1)|all_registered"`:
+22 of 22 run passed (21 `aom_*`, the registration check), 16 `syn_av1_*` skipped (generated corpus not available here).
+Output of `aom_av1_1_b8_05_mv` identical over two runs (sha256 `db7a687c…`).
+
 ## WI-1.126c: container-carried H.264/HEVC streams
 
 | Acceptance test | Automated test |
 |---|---|
 | 1. every `fast` container-carried H.264/HEVC stream with a `trace_headers` golden is green | `golden_syntax_trace_golden_<id>` × 16: `mkv_test3`, `mkv_test5`, `mpegff_hevc_dual_track`, `mpegff_hvc1_only`, `ytugc_clip01`, `ytugc_clip03`, `syn_h264_multislice_cavlc_mp4`, `syn_h265_hdr10plus`, `syn_h265_main10_hev1`, `syn_h265_main10_pq_hdr`, `syn_h265_pq_colr_only`, `syn_pat_{hlg_patches,p3_saturation,pq_patches_1000,sdr709_ramp,siting_checker}` (run with `--container`) |
 | 2. the two `gop60_1080p` streams green against the file the oracle traced | `golden_syntax_trace_golden_syn_h264_gop60_1080p`, `golden_syntax_trace_golden_syn_h265_gop60_1080p` |
-| 3. no `fast` H.264/HEVC stream with a golden is unregistered | configure-time check in `tests/golden/CMakeLists.txt` (`_tg_unregistered`, FATAL_ERROR); `ctest -N -R syntax_trace_golden` lists 88 tests (59 + 11 + 18) |
+| 3. no `fast` H.264/HEVC stream with a golden is unregistered | `golden_syntax_trace_golden_all_registered` (WI-1.126d's check; nothing is pending any more); 88 H.264/HEVC `syntax_trace_golden_<id>` tests (59 + 11 + 18) |
 
 Step 1: both `gop60_1080p` goldens were traced from the `.mp4`: `h26x-index.json` `input_sha256` is the manifest's
 `.mp4` hash (`7293709b…` H.264, `16175b03…` HEVC), and the `.mp4` is the entry's primary file, which `@CORPUS@` resolves
