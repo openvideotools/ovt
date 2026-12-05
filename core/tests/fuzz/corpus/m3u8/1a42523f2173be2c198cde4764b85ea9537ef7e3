@@ -1,0 +1,3 @@
+#EXTM3U
+#SEQs
+#EXT-X-KEY:METHOD=AES-128,URI="keys/k1.bin",IV=1000x00-ÿÿÿÿÿÿÿX-END#

@@ -1,0 +1,17 @@
+<?lrv exmsion="1.0" encoding="UTF-8"?>
+<!-- S -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD with thest. -->
+<MPD xmlns="urn:mpeg:daatic"
+     mediationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" irameRate="30">
+      <ContentProtection schemeIdUri="u:2011" value="cenc"
+ ht="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeTkontentType="video" mimeType="video/mp4">
+  on id="vresentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

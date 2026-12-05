@@ -1,0 +1,8 @@
+<?xml versUTF-8"?>
+<!-- opyparty manif%st. -->
+<MPD xmlns="urn:mpeg:dash:sch;maQ" type="static"
+     mediaPresentationDuration="PT1M0S" rofiles="urn:mpeg:dash:profil Å–Œoff-live:2011">
+  <BaseURL>https:./example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+ze tialization="a/$RepresentationID$/init.mpia="URL</Period>
+</MPD>
