@@ -87,11 +87,13 @@ TestCase {
         return text
     }
 
-    function scan(component, name) {
+    function scan(component, name, prepare) {
         const stage = createTemporaryObject(stageComponent, null)
         verify(stage !== null)
         const panel = component.createObject(stage.contentItem, {width: 900, height: 700})
         verify(panel !== null, name + " did not load: " + component.errorString())
+        if (prepare)
+            prepare(panel)
         waitForRendering(panel)
         wait(50)
         const found = []
@@ -112,7 +114,11 @@ TestCase {
             {tag: "diagnostics", component: diagnostics},
             {tag: "display_caps", component: displayCaps},
             {tag: "hdr", component: hdr},
-            {tag: "hex", component: hex},
+            {tag: "hex", component: hex, prepare: function (panel) {
+                // The controls of the Hex panel show once it has bytes (hex.hasSource).
+                panel.hex.openBytes("hex panel a11y scan, some bytes to show\n".repeat(40))
+                tryVerify(function () { return panel.table.visible })
+            }},
             {tag: "ref_graph", component: refGraph},
             {tag: "statistics", component: statistics},
             {tag: "syntax", component: syntax},
@@ -123,6 +129,6 @@ TestCase {
 
     function test_at1_every_panel_has_48dip_targets(data) {
         compare(OvtStyle.minHitTarget, 48)
-        scan(data.component, data.tag)
+        scan(data.component, data.tag, data.prepare)
     }
 }
