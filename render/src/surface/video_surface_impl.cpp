@@ -209,7 +209,9 @@ class VideoSurfaceImpl final : public VideoSurface {
 
   // Switches between EMBEDDED (OffscreenTexture) and NATIVE targets, or updates the current one (size, format,
   // encoding, headroom), on the same pl_gpu: uploaded pictures and overlays are kept (§10.2.7). An OffscreenTexture
-  // target keeps the interop of init(); a NATIVE target needs the surface's own Vulkan device.
+  // target keeps the interop of init(); a NATIVE target needs the surface's own Vulkan device. A switch of target or
+  // encoding starts with no error, so that last_error() afterwards tells whether it worked (the PictureHost of
+  // WI-1.463 goes back to EMBEDDED on RND-0002); a headroom or size update keeps RND-0040.
   void retarget(const DisplayTarget& target) override {
     if (gpu_ == nullptr) {
       fail("retarget", "surface is not initialised");
@@ -224,6 +226,7 @@ class VideoSurfaceImpl final : public VideoSurface {
         fail("retarget", "an OffscreenTexture target keeps the interop of init()");
         return;
       }
+      error_.clear();
       close_native();
       target_ = target;
       active_ = detail::target_encoding(target_);
@@ -238,19 +241,25 @@ class VideoSurfaceImpl final : public VideoSurface {
       const bool size_changed = target.width != target_.width || target.height != target_.height;
       target_ = target;
       if (encoding_changed) {
+        error_.clear();
         open_native();  // a new swapchain: libplacebo reads the surface formats only when it creates one
       } else if (size_changed) {
         resize_swapchain();
       }
       return;
     }
+    error_.clear();
     const detail::NativeProvider& provider = detail::native_provider();
     if (provider.create == nullptr) {
       fail("retarget", "no NATIVE target of this kind on this platform");
       return;
     }
-    if (vk_ == nullptr || offscreen_.interop() != DisplayTarget::Interop::None) {
-      fail("retarget", "a NATIVE target needs a surface initialised with Interop::None");
+    // SPEC-ASSUMPTION(#702): the swapchain presents from the surface's own Vulkan device: Interop::None (tests, CLI)
+    // and MetalTexture (the macOS PictureHost, whose NATIVE mode is WI-1.463) render on it; a host's shared device or
+    // GL context does not.
+    const DisplayTarget::Interop own = offscreen_.interop();
+    if (vk_ == nullptr || (own != DisplayTarget::Interop::None && own != DisplayTarget::Interop::MetalTexture)) {
+      fail("retarget", "a NATIVE target needs a surface on its own Vulkan device (Interop::None or MetalTexture)");
       return;
     }
     std::string why;
@@ -671,16 +680,27 @@ class VideoSurfaceImpl final : public VideoSurface {
     // WI-2.431: the overlay layer, composited by libplacebo after the picture (§10.5, §10.5.6 step 1). It describes
     // slot A in the full viewport: drawn only where A is (Single, Flicker's A phase; SPEC-ASSUMPTION(#478)).
     // WI-1.409: the 1-px sample grid of R-ZOOM-4 goes first, under the overlay layer.
+    // WI-2.433: the slot's planes feed the sample-value text (R-ZOOM-3).
     std::array<struct pl_overlay, 2> overlays = {};
     int num_overlays = 0;
     std::string overlay_err;
+    detail::SamplePlanes planes;
+    planes.tex = slot.tex;
+    planes.width = static_cast<int>(slot.coded_width);
+    planes.height = static_cast<int>(slot.coded_height);
+    planes.sub_x = slot.chroma_format == 1 || slot.chroma_format == 2 ? 2 : 1;
+    planes.sub_y = slot.chroma_format == 1 ? 2 : 1;
+    planes.bit_depth = slot.bit_depth;
+    if (slot.chroma_format == 0) {
+      planes.tex[1] = planes.tex[2] = nullptr;  // a 4:2:0 picture uploaded earlier may have left its textures
+    }
     if (with_overlays) {
       if (sample_grid_.draw(gpu_, view, target_.width, target_.height, src_full, unclipped, overlays.at(0),
                             overlay_err)) {
         ++num_overlays;
       }
       if (overlay_gpu_ != nullptr && overlay_err.empty() &&
-          overlay_gpu_->draw(view, target_.width, target_.height, target_.device_pixel_ratio, unclipped,
+          overlay_gpu_->draw(view, target_.width, target_.height, target_.device_pixel_ratio, unclipped, &planes,
                              overlays.at(static_cast<size_t>(num_overlays)), overlay_err)) {
         ++num_overlays;
       }

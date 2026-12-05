@@ -4,11 +4,13 @@
 // H.264 dispatch of the StreamIndex builder (chapter 7 §7.4.2 S2–S6, WI-1.121): one NAL unit at a time through
 // the §7.3.4 parsers, the parameter-set activation of §7.3.8, the frame-boundary rules of §7.3.9 and the picture
 // order count of §7.3.10.1. WI-1.122 adds the DPB model of §7.4.4 (declared_refs, dpb_after). WI-1.125 adds the
-// lazy trees of §7.4.5 and the lazy EPB stripping of §7.4.6.
+// lazy trees of §7.4.5 and the lazy EPB stripping of §7.4.6. WI-4.111 gives the pictures of SVC enhancement layers and
+// MVC non-base views their own frames with layer_id, and the base-layer slice the temporal_id of its prefix NAL.
 
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -234,12 +236,21 @@ class H264Dispatch final : public CodecDispatch {
         (void)parse_sps_extension(br, sb);
         break;
       case 14:
+        // The prefix belongs to the base-layer / base-view slice that follows it (G.7.4.1.2.1, H.7.4.1.2.1): layer 0.
+        u.layer_id = 0;
+        prefix_ = h;
+        prefix_unit_ = unit;
         (void)parse_prefix_nal_unit(br, sb, h);
         break;
-      case 15:
+      case 15: {
         u.parameter_set = true;
-        sets_.put_subset_sps(parse_subset_sps(br, sb).sps, rbsp, unit, set_diags_);
+        // The SVC slice header reads the extension flags and the index maps MVC view_ids through Sps::subset.
+        auto subset = std::make_shared<SubsetSps>(parse_subset_sps(br, sb));
+        Sps sps = subset->sps;
+        sps.subset = std::move(subset);
+        sets_.put_subset_sps(std::move(sps), rbsp, unit, set_diags_);
         break;
+      }
       default:
         break;  // opaque (S4 "other")
     }
@@ -248,6 +259,10 @@ class H264Dispatch final : public CodecDispatch {
   // S4 "VCL" and S5.
   void slice(BuilderCore& core, uint32_t unit, BitReader& br, syntax::SyntaxBuilder& sb, const NalHeader& h) {
     const uint32_t t = h.nal_unit_type;
+    if ((t == 1 || t == 5) && prefix_ && prefix_unit_ + 1 == unit) {
+      // WI-4.111 acceptance test 2: a base-layer slice carries the temporal_id of its prefix NAL (G.7.4.1.1).
+      core.units[unit].temporal_id = static_cast<uint8_t>(prefix_->temporal_id);
+    }
     if (t == 3 || t == 4) {
       (void)boundary_.on_slice_without_header(h);
       join(core, unit);
@@ -266,9 +281,13 @@ class H264Dispatch final : public CodecDispatch {
     const Pps* pps = sh ? ps.pps.find(sh->pic_parameter_set_id) : nullptr;
     const Sps* sps =
         pps == nullptr ? nullptr : (t == 20 || t == 21 ? ps.subset_sps : ps.sps).find(pps->seq_parameter_set_id);
-    if (!sh || sps == nullptr) {  // an SVC / 3D-AVC layer slice (kept opaque until WI-4.111)
+    if (!sh || sps == nullptr) {
       (void)boundary_.on_slice_without_header(h);
       join(core, unit);
+      return;
+    }
+    if (t == 20 || t == 21) {
+      layer_slice(core, unit, h, *sh, *sps);
       return;
     }
     h264::BoundaryDecision bd = boundary_.on_slice(h, *sh, sps->pic_order_cnt_type);
@@ -276,6 +295,10 @@ class H264Dispatch final : public CodecDispatch {
       core.unit_diagnostic(unit, DiagRec{d.severity, std::move(d.code), std::move(d.message), BitSpan{0, 0}});
     }
     const bool first = bd.role == h264::UnitRole::FirstSlice;
+    if (first) {
+      layers_.on_access_unit();  // every primary coded picture is an access unit of its own
+    }
+    layers_.note(0, false, *sh);  // a Table J-2 source of 3D-AVC slice header prediction
     const std::optional<Activation> act = sets_.activate(h, *sh, first, set_diags_);
     if (!act) {
       return;  // parse_slice_header() found the sets, so this does not happen; the unit stays outside any frame
@@ -300,7 +323,8 @@ class H264Dispatch final : public CodecDispatch {
     open_pps_ = act.pps;
     last_sps_ = act.sps;
     const h264::PocResult poc = poc_.step(h, sh, *act.sps);
-    classify_h264(f, h, sh, *act.sps, bd, poc);  // S6
+    classify_h264(f, h, sh, *act.sps, bd, poc);    // S6
+    f.temporal_id = core.units[unit].temporal_id;  // the prefix NAL's in an SVC / MVC stream
     f.slice_count = 1;
     // S9 sorts by POC inside a coded video sequence. An IDR picture starts one; a picture with
     // memory_management_control_operation 5 ends one, because the order counts restart after it (H.264 §8.2.1).
@@ -335,6 +359,52 @@ class H264Dispatch final : public CodecDispatch {
       f.is_rap = true;
     }
     recovery_point_.reset();
+  }
+
+  // WI-4.111: a parsed NAL 20 / 21 slice. Its layer (§7.3.4 row 1) is the SVC dependency_id or the MVC / 3D-AVC view
+  // order index. Layer 0 continues the base picture; any other layer gets its own frame per access unit (§7.3.9), not
+  // shown in the base display order (like H.265 nuh_layer_id > 0), outside the base POC chain and DPB model, with its
+  // own POC chain. The texture and depth view components of a view share the frame (WI-4.111b).
+  // NAL 21 slices, view component pairs and predicted slice headers follow §7.3.9 (#874).
+  void layer_slice(BuilderCore& core, uint32_t unit, const NalHeader& h, const SliceHeader& sh, const Sps& sps) {
+    uint32_t layer = h.layer_id;
+    if (h.has_mvc_extension && sps.subset != nullptr) {
+      if (const int32_t voidx = h264::view_order_index(*sps.subset, h.mvc.view_id); voidx >= 0) {
+        layer = static_cast<uint32_t>(voidx);
+      }
+    }
+    layer = std::min<uint32_t>(layer, 255);
+    core.units[unit].layer_id = static_cast<uint8_t>(layer);
+    (void)boundary_.on_slice_without_header(h);
+    const bool depth = h.nal_unit_type == 21 && (!h.has_3davc_extension || h.avc_3d.depth_flag);  // DepthFlag (7-2)
+    SliceHeader filled;
+    const SliceHeader* cur = &sh;
+    if (sh.avc_3d && sh.avc_3d_ext.predicted) {
+      filled = sh;
+      (void)layers_.fill_predicted(layer, depth, filled);
+      cur = &filled;
+    }
+    if (layer == 0) {
+      layers_.note(0, depth, *cur);
+      join(core, unit);
+      return;
+    }
+    const std::vector<uint8_t> rules = layers_.on_slice(layer, depth, h, *cur, sps.pic_order_cnt_type);
+    if (const FrameRec* open = core.open_frame(); rules.empty() && open != nullptr && open->layer_id == layer) {
+      join(core, unit);
+      vote(core, *cur);
+      return;
+    }
+    FrameRec& f = core.start_frame(unit);
+    unknown_open_ = false;
+    h264::BoundaryDecision bd;
+    bd.structure = cur->structure;
+    const h264::PocResult poc = layer_poc_[layer].step(h, *cur, sps);
+    classify_h264(f, h, *cur, sps, bd, poc);
+    f.layer_id = static_cast<uint8_t>(layer);
+    f.shown = false;
+    f.slice_count = 1;
+    f.sequence = sequence_;
   }
 
   // A VCL unit that continues the open picture; without one it belongs to no frame.
@@ -386,6 +456,7 @@ class H264Dispatch final : public CodecDispatch {
   }
 
   void end_access_unit(BuilderCore& core) {
+    layers_.on_access_unit();
     sets_.end_picture();
     core.finish_frame();
     unknown_open_ = false;
@@ -399,6 +470,10 @@ class H264Dispatch final : public CodecDispatch {
   h264::FrameBoundary boundary_;
   h264::PocState poc_;
   h264::Dpb dpb_;
+  h264::LayerPictures layers_;                    // WI-4.111: pictures of layers > 0
+  std::map<uint32_t, h264::PocState> layer_poc_;  // their POC chains, by layer
+  std::optional<NalHeader> prefix_;               // the last prefix NAL (14) and its unit index
+  uint32_t prefix_unit_ = 0;
   std::optional<ListParams> first_lists_;  // of the open picture's first slice
   bool lists_differ_ = false;              // SYN-H264-0107 already raised for the open picture
   std::vector<SetDiagnostic> set_diags_;

@@ -217,6 +217,14 @@ void add_diagnostics(bool interlaced, bool inferred_intra, const Counts& counts,
 
 }  // namespace
 
+std::vector<uint32_t> qp_histogram(const std::vector<int16_t>& qp) {
+  std::vector<uint32_t> hist(kQpHistBins, 0);
+  for (const int16_t q : qp) {
+    ++hist[static_cast<size_t>(std::clamp<int32_t>(q + kQpHistBias, 0, kQpHistBins - 1))];
+  }
+  return hist;
+}
+
 SideData map_h264_sidedata(const AVFrame* frame, int bit_depth_luma, std::vector<Diag>* diags) {
   SideData out;
   const int32_t w = frame->width;
@@ -244,10 +252,7 @@ SideData map_h264_sidedata(const AVFrame* frame, int bit_depth_luma, std::vector
   const bool inferred_intra = classify(&out, qp_known);
   fill_cells(&out, mb_w);
   if (std::find(qp_known.begin(), qp_known.end(), uint8_t{1}) != qp_known.end()) {
-    out.qp_hist.assign(kQpHistBins, 0);
-    for (const int16_t q : out.qp) {
-      ++out.qp_hist[static_cast<size_t>(std::clamp<int32_t>(q + kQpHistBias, 0, kQpHistBins - 1))];
-    }
+    out.qp_hist = qp_histogram(out.qp);
   }
   add_diagnostics(interlaced, inferred_intra, counts, diags);
   return out;

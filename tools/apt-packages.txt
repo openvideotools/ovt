@@ -32,6 +32,7 @@ python3-venv
 # Window system and GPU headers (render/, app/; chapter 13 §13.1)
 libvulkan-dev
 mesa-vulkan-drivers
+vulkan-tools
 libwayland-dev
 libxkbcommon-dev
 libxkbcommon-x11-dev

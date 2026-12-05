@@ -6,3 +6,8 @@
 
 ovt_add_benchmark(core bench_smoke LIBRARIES ovt_core_objects)
 ovt_add_benchmark(core bench_container_open_moov_1h LIBRARIES ovt_core_objects)
+ovt_add_benchmark(core bench_container_sample_table_1h LIBRARIES ovt_core_objects)
+ovt_add_benchmark(core bench_container_fragments_3600 LIBRARIES ovt_core_objects)
+# The demuxer is a module class (not exported by ovt_core), so the benchmark links the module objects and their
+# generated schema headers like the demux unit tests do.
+ovt_add_benchmark(core bench_demux_packets_1h LIBRARIES ovt_core_objects ovt_schemas)

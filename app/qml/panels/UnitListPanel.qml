@@ -15,7 +15,7 @@ Item {
     // The StreamIndexModel of the open file (null: empty panel).
     property var streamIndex: null
     readonly property alias units: units
-    readonly property string panelId: "units"
+    property string panelId: "units"
 
     objectName: "unitListPanel"
     implicitHeight: 260

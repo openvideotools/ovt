@@ -210,3 +210,115 @@ set_tests_properties(corpus_gate_runs_command_when_complete PROPERTIES PASS_REGU
 # A failing wrapped command must fail the gate (a gate that never runs its command would pass vacuously).
 _ovt_gate_test(propagates_command_failure "${_gate_dir}/complete" 1 ${CMAKE_COMMAND} -E cat "${_gate_dir}/no_such_file")
 set_tests_properties(corpus_gate_propagates_command_failure PROPERTIES WILL_FAIL TRUE)
+
+# A gzip-compressed golden (`<id>.<oracle>.json.gz`, the form of the H.264/HEVC goldens of WI-0.567) is decompressed by
+# ovt_golden_run; the fixture is the gzip -9n of the golden above.
+ovt_add_golden_test(
+  NAME
+  isobmff_min_structural_gz
+  GOLDEN
+  "${CMAKE_CURRENT_SOURCE_DIR}/isobmff/ovt_min_structural.pybox.json.gz"
+  FAMILY
+  box-tree
+  CMD
+  $<TARGET_FILE:ovt_golden_box_tree>
+  "${CMAKE_CURRENT_SOURCE_DIR}/isobmff/ovt_min_structural.mp4")
+
+# ---- `ovt syntax --trace` against the trace_headers goldens (WI-1.126 step 5, #842) -------------------------------
+# `ctest -R syntax_trace_golden`: for every H.264/HEVC trace_headers golden of h26x-index.json whose corpus file is a
+# plain Annex B stream, `ovt syntax <in> --trace` is normalised by tools/trace_diff.py into the syntax-elements family,
+# cut to the pictures the golden covers, aligned to the golden (--golden: base names, cbs_name_map.json, the ignore list,
+# byte arrays echoed; see the tool) and compared with it by ovt_golden_run. No oracle binary is needed. Container
+# corpora (isobmff, matroska, mp4) are not registered yet: their goldens come from a bitstream filter's output.
+# The goldens are regenerated only in the oracle image (WI-0.554, WI-0.567); there is no regen script here.
+if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
+  ovt_corpora_index(_tg_corpora_index)
+  file(STRINGS "${_tg_corpora_index}" _tg_index_lines)
+  file(READ "${PROJECT_SOURCE_DIR}/tests/corpora/manifest.json" _tg_manifest)
+  string(JSON _tg_entries GET "${_tg_manifest}" entries)
+  string(JSON _tg_count LENGTH "${_tg_entries}")
+  set(_tg_annexb "")
+  math(EXPR _tg_last "${_tg_count} - 1")
+  foreach(i RANGE ${_tg_last})
+    string(JSON _tg_entry GET "${_tg_entries}" ${i})
+    string(JSON _tg_container_count ERROR_VARIABLE _tg_err LENGTH "${_tg_entry}" containers)
+    set(_tg_container "")
+    if(NOT _tg_err AND _tg_container_count EQUAL 1)
+      string(JSON _tg_container GET "${_tg_entry}" containers 0)
+    endif()
+    set(_tg_raw "")
+    if(_tg_container STREQUAL "")
+      # generated streams (syn_*) name no container: a lone .264/.265 file is an Annex B elementary stream
+      string(JSON _tg_files_count ERROR_VARIABLE _tg_err LENGTH "${_tg_entry}" files)
+      if(NOT _tg_err AND _tg_files_count EQUAL 1)
+        string(JSON _tg_file_name MEMBER "${_tg_entry}" files 0)
+        if(_tg_file_name MATCHES "\\.26[45]$")
+          set(_tg_raw TRUE)
+        endif()
+      endif()
+    endif()
+    if(_tg_container STREQUAL "annexb" OR _tg_raw)
+      string(JSON _tg_id GET "${_tg_entry}" id)
+      list(APPEND _tg_annexb "${_tg_id}")
+    endif()
+  endforeach()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/h26x-index.json")
+
+  file(READ "${CMAKE_CURRENT_SOURCE_DIR}/h26x-index.json" _tg_text)
+  string(JSON _tg_index_entries GET "${_tg_text}" entries)
+  string(JSON _tg_index_count LENGTH "${_tg_index_entries}")
+  math(EXPR _tg_index_last "${_tg_index_count} - 1")
+  foreach(i RANGE ${_tg_index_last})
+    string(JSON _tg_id MEMBER "${_tg_index_entries}" ${i})
+    string(
+      JSON
+      _tg_file
+      ERROR_VARIABLE
+      _tg_none
+      GET
+      "${_tg_index_entries}"
+      "${_tg_id}"
+      goldens
+      trace_headers
+      file)
+    if(_tg_none OR NOT _tg_id IN_LIST _tg_annexb)
+      continue()
+    endif()
+    string(JSON _tg_pictures GET "${_tg_index_entries}" "${_tg_id}" goldens trace_headers pictures)
+    string(JSON _tg_codec GET "${_tg_index_entries}" "${_tg_id}" codec)
+    set(_tg_line ${_tg_index_lines})
+    list(FILTER _tg_line INCLUDE REGEX "^${_tg_id}\\|")
+    set(_tg_speed "")
+    if(_tg_line AND NOT _tg_line MATCHES "[|,]fast(,|$)")
+      set(_tg_speed SLOW)
+    endif()
+    ovt_add_golden_test(
+      NAME
+      syntax_trace_golden_${_tg_id}
+      GOLDEN
+      "${CMAKE_CURRENT_SOURCE_DIR}/${_tg_file}"
+      FAMILY
+      syntax-elements
+      CORPUS
+      ${_tg_id}
+      ${_tg_speed}
+      LABELS
+      syntax_trace_golden
+      CMD
+      "${Python3_EXECUTABLE}"
+      -I
+      "${PROJECT_SOURCE_DIR}/tools/trace_diff.py"
+      ovt
+      --codec
+      ${_tg_codec}
+      --pictures
+      ${_tg_pictures}
+      --golden
+      "${CMAKE_CURRENT_SOURCE_DIR}/${_tg_file}"
+      --
+      $<TARGET_FILE:ovt_cli>
+      syntax
+      @CORPUS@
+      --trace)
+  endforeach()
+endif()

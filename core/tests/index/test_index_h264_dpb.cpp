@@ -500,12 +500,19 @@ void check_reflist_vs_jm(std::string_view id) {
   const std::vector<JmPicture> jm =
       parse_golden(read_gz(std::filesystem::path(OVT_GOLDEN_H264_DIR) / (std::string(id) + ".jm-reflist.txt.gz")));
   const std::unique_ptr<Indexed> ix = index_file(stream);
-  const std::vector<idx::FrameRec>& frames = ix->core.frames;
+  // JM decodes the base layer / base view only (DecodeAllLayers=0); since WI-4.111 the index also holds the frames of
+  // SVC enhancement layers and MVC non-base views (layer_id > 0), which have no JM line.
+  std::vector<const idx::FrameRec*> frames;
+  for (const idx::FrameRec& f : ix->core.frames) {
+    if (f.layer_id == 0) {
+      frames.push_back(&f);
+    }
+  }
   INFO(id);
   CHECK(frames.size() == jm.size());
   size_t differ = 0;
   for (size_t i = 0; i < frames.size() && i < jm.size(); ++i) {
-    const idx::FrameRec& f = frames[i];
+    const idx::FrameRec& f = *frames[i];
     std::array<std::vector<int64_t>, 2> ours;
     std::vector<int32_t> stores;
     for (size_t x = 0; x < 2; ++x) {
