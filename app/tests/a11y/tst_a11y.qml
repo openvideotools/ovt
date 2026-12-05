@@ -59,11 +59,18 @@ TestCase {
         OvtStyle.touch = Qt.platform.os === "android"
     }
 
+    // By properties, not instanceof: a style's Button is a Button_QMLTYPE that "instanceof AbstractButton" does not match
+    // in every Qt version. AbstractButton: checkable + down; ComboBox: popup; SpinBox: stepSize + editable; TextField:
+    // placeholderText.
+    function isControl(item) {
+        return (item.checkable !== undefined && item.down !== undefined) || item.popup !== undefined
+                || (item.stepSize !== undefined && item.editable !== undefined) || item.placeholderText !== undefined
+    }
+
     function collectControls(item, found) {
         if (!item.visible)
             return
-        if (item instanceof AbstractButton || item instanceof ComboBox || item instanceof SpinBox
-                || item instanceof TextField)
+        if (isControl(item))
             found.push(item)
         for (let i = 0; i < item.children.length; ++i)
             collectControls(item.children[i], found)
