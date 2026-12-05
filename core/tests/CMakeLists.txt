@@ -108,6 +108,8 @@ add_subdirectory(bitreader)
 add_subdirectory(cache)
 add_subdirectory(container)
 add_subdirectory(demux) # WI-1.230: the libavformat Demuxer; WI-1.231: the unit splitter
+# Before fuzz: fuzz_syntax_stream links ovt_syntax_golden, which the licence manifest must know when fuzz/ ends.
+add_subdirectory(syntax)
 add_subdirectory(fuzz) # WI-0.557: libFuzzer targets and their replay tests
 add_subdirectory(golden) # WI-0.093: hand-built FrameAnalysis fixtures and their generator
 add_subdirectory(index) # WI-1.119: AV1 reference slot model and frame boundaries
@@ -115,7 +117,6 @@ add_subdirectory(jobs)
 add_subdirectory(log)
 add_subdirectory(metrics)
 add_subdirectory(model)
-add_subdirectory(syntax)
 
 # ---- Schema code generation (WI-0.003) ---------------------------------------------------------------
 add_subdirectory(schema)

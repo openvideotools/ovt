@@ -21,6 +21,7 @@
 #include "overlay/overlay_set_impl.h"
 #include "overlay/pass_arrows.h"
 #include "overlay/pass_fill.h"
+#include "overlay/pass_labels.h"
 #include "overlay/pass_lines.h"
 #include "overlay/pass_misc.h"
 #include "ovt/render/overlay_set.h"
@@ -49,11 +50,13 @@ class OverlayLayerGpu {
   // The arrow/stroke pass state (WI-2.434), for tests and the overlay benchmarks.
   [[nodiscard]] const ArrowPass& arrows() const { return arrows_; }
 
-  // Draws passes 2-10 and 12 into a w x h layer for `view`, limited to `picture` (device-px rect of the drawn picture),
-  // and fills `out` for pl_frame.overlays. Returns false when there is nothing to draw (no set, no enabled layer with
-  // data) or on error (`err` set). The id buffer is drawn first, whether or not any layer is visible (WI-2.435).
-  bool draw(const ViewState& view, int w, int h, float dpr, const pl_rect2df& picture, struct pl_overlay& out,
-            std::string& err);
+  // Draws passes 2-12 into a w x h layer for `view`, limited to `picture` (device-px rect of the drawn picture), and
+  // fills `out` for pl_frame.overlays. `planes` (may be null) feeds the sample-value text of R-ZOOM-3 (WI-2.433),
+  // which is drawn with or without an overlay set. Returns false when there is nothing to draw (no enabled layer with
+  // data, no sample text) or on error (`err` set). The id buffer is drawn first, whether or not any layer is visible
+  // (WI-2.435).
+  bool draw(const ViewState& view, int w, int h, float dpr, const pl_rect2df& picture, const SamplePlanes* planes,
+            struct pl_overlay& out, std::string& err);
 
   // After the frame: reads back the id buffer if this frame drew it, otherwise forgets the previous ids.
   void end_frame();
@@ -70,6 +73,9 @@ class OverlayLayerGpu {
   [[nodiscard]] bool deblock_visible(const CellPassConstants& pc) const;  // WI-2.436
   MarkView update_marks(const CellPassConstants& pc);                     // WI-2.436
   bool draw_upper(const CellPassConstants& pc, bool deblock, bool arrows, const MarkView& mv, std::string& err);
+  SampleTextPlan layout_text(const ViewState& view, const LabelGeometry& geo, const SamplePlanes* planes);
+  bool draw_text(const SampleTextPlan& samples, const SamplePlanes* planes, const LabelGeometry& geo,
+                 std::string& err);  // WI-2.433, pass 11
   void drop_set();
 
   pl_gpu gpu_;
@@ -90,8 +96,11 @@ class OverlayLayerGpu {
   GridLineCache grid_cache_;         // WI-2.432: culled line list and its rebuild triggers
   LinePass lines_;
   ArrowPass arrows_;
-  MarkPass marks_;  // WI-2.436: selection outline, probe crosshair, selection rectangle
-  std::vector<MarkRect> mark_rects_;
+  MarkPass marks_;                        // WI-2.436: selection outline, probe crosshair, selection rectangle
+  std::vector<MarkRect> mark_rects_;      // pass 10 (selection, hover)
+  std::vector<MarkRect> mark_rects_top_;  // pass 12 (probe crosshair, selection rectangle), drawn over the labels
+  LabelPasses labels_;                    // WI-2.433: pass 11, block labels and sample-value text
+  std::vector<GlyphInstance> glyphs_;     // laid out per draw from set_->block_labels
   IdBuffer ids_;
   pl_tex block_ids_ = nullptr;  // R32UI CellGrid.block_id for the id-only fill pass
   bool ids_drawn_ = false;      // this frame's id passes ran

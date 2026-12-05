@@ -1181,7 +1181,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-024 | 2 | should | WI-0.089, WI-2.521 |
 | PLN | FR-PLN-001 | 1 | must | WI-1.408 |
 | PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-2.435 |
-| PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433 |
+| PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433, WI-2.433b |
 | PLN | FR-PLN-004 | 1 | must | WI-1.456 |
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
 | PLN | FR-PLN-006 | 1 | must | WI-1.456, WI-4.452 |
