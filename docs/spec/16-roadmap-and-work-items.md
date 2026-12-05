@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 90, 1 → 128, 2 → 51, 3 → 30, 4 → 66, A → 30 (total 395 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-02 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 90, 1 → 128, 2 → 52, 3 → 30, 4 → 66, A → 30 (total 396 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-04 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -688,7 +688,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.430 | 10 §10.11 | `OverlayBuilder` CPU side: cell attribute, heatmap and partition data | M | 2 | M2.1 | WI-1.401, WI-0.083 | FR-BLK-017 |
 | WI-2.431 | 10 §10.11 | Overlay layer, LUTs and the heatmap/fill/hatch passes | M | 2 | M2.1 | WI-2.430, WI-1.403 | FR-HDR-014 |
 | WI-2.432 | 10 §10.11 | Grid line pass with viewport/level culling | M | 2 | M2.1 | WI-2.431 | — |
-| WI-2.433 | 10 §10.11 | SDF glyph atlas and label pass | M | 2 | M2.1 | WI-2.431 | FR-PLN-003 |
+| WI-2.433 | 10 §10.11 | SDF glyph atlas and label pass (part a, §16.2.6, PR #653) | M | 2 | M2.1 | WI-2.431 | FR-PLN-003 |
+| WI-2.433b | 10 §10.11 | SDF glyph atlas and label pass: label pass, sample values, goldens (follow-up to WI-2.433, §16.2.6) | S | 2 | M2.1 | WI-2.433 | FR-PLN-003 |
 | WI-2.434 | 10 §10.11 | MV arrow pass (vertex pulling) and intra direction strokes | L | 2 | M2.2 | WI-2.431 | FR-BLK-018 |
 | WI-2.435 | 10 §10.11 | Id buffer and `pick()` | M | 2 | M2.2 | WI-2.434 | FR-PLN-002 |
 | WI-2.436 | 10 §10.11 | Deblocking-edge, ref-index fill and selection/probe passes | S | 2 | M2.2 | WI-2.432 | — |
@@ -701,7 +702,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.483 | 11 §11.10 | Block Samples panel | M | 2 | M2.3 | WI-2.482, WI-2.523, WI-2.158, WI-2.166 | FR-BLK-023, FR-GUI-010 |
 | WI-2.484 | 11 §11.10 | Reference / GOP graph panel | M | 2 | M2.3 | WI-1.455 | FR-DEC-011, FR-GUI-018 |
 | WI-2.485 | 11 §11.10 | Statistics panel (Qt Graphs 2D) (part a, §16.2.6, PR #948) | M | 2 | M2.3 | WI-2.480 | FR-BLK-020, FR-BLK-021, FR-GUI-031 |
-| WI-2.485b | 11 §11.10 | Statistics panel charts (Qt Graphs 2D) (follow-up to WI-2.485, §16.2.6) | S | 2 | M2.3 | WI-2.485 | FR-GUI-031 |
+| WI-2.485b | 11 §11.10 | Statistics panel charts (Qt Graphs 2D) (follow-up to WI-2.485, §16.2.6, PR #970) | S | 2 | M2.3 | WI-2.485 | FR-GUI-031 |
 | WI-2.486 | 11 §11.10 | Compare modes UI and B-side selection | M | 2 | M2.3 | WI-1.410, WI-1.456 | FR-PLN-009 |
 | WI-2.487 | 11 §11.10 | Bookmarks & Comments panel | S | 2 | M2.3 | WI-1.454, WI-1.455 | FR-GUI-103 |
 | WI-2.488 | 11 §11.10 | Export menu (PNG/PGM/Y4M/CSV/JSON/unit bytes) and Copy-as-JSON everywhere | S | 2 | M2.3 | WI-1.412, WI-0.088, WI-0.089, WI-1.508, WI-2.485 | FR-AND-017, FR-GUI-028 |

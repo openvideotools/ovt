@@ -312,7 +312,7 @@ The computation of `L`/`T` is done once in the constructor (`stop_bit_pos_`), so
 | `BR-0010` | `L(n)` called | `"L(n) requires the AV1 symbol decoder"` |
 | `BR-0011` | `me(v)` codeNum outside Table 9-4 (≥ 48 for ChromaArrayType 1/2, ≥ 16 for 0/3); the position is left unchanged (issue #67) | `"coded_block_pattern codeNum %u out of range [0,%u] at bit %llu"` |
 
-At the module boundary (`ovt_stream_build_index`, `ovt_stream_unit_syntax`) a `ParseError` becomes `OVT_E_CORRUPT` and a `Diagnostic{Severity::Error, code, message, span{bit_offset, 0}, spec_ref}` attached to the unit's `SyntaxNode.diagnostics`; indexing continues with the next unit (§0.7.1, 7.4.6).
+A `ParseError` raised while indexing or re-parsing a unit becomes `Diagnostic{Severity::Error, code, message, span{bit_offset, 0}, spec_ref}` on that unit's entry in the index (the `Diagnostics` of the index, `index.h`); the unit keeps the partial tree, `ovt_stream_build_index` returns `OVT_OK` and indexing continues with the next unit, and `ovt_stream_unit_syntax` returns the partial tree with `OVT_OK` (§0.7.1, 7.4.6; `core/include/ovt/index.h`). `OVT_E_CORRUPT` is the status only where a `ParseError` escapes a C function that has no unit to attach it to (chapter 12 §12.3.1 rule 8 boundary guard, `ovt_last_error()` carrying the code and span), for example `ovt_syntax_trace` on raw bytes (#982).
 
 ### 7.2.5 Emulation-prevention removal and offset mapping (`core/include/ovt/cxx/rbsp.hpp`)
 
@@ -2231,7 +2231,7 @@ The `BR-0001 … BR-0011` table of §7.2.4 is the registry; every `BR` code has 
 | `SYN-H264-0106` | Error | `"DPB overflow"` | §7.4.4; oldest short-term dropped | H.264 §8.2.5.3 |
 | `SYN-H264-0107` | Info | `"slice reference lists differ from the first slice; declared_refs follow the first slice"` | §7.4.4; at most once per picture, on the first later slice whose list parameters differ (#736) | H.264 §8.2.4 |
 | `SYN-H265-0001` | Error | `"nuh_temporal_id_plus1 == 0"` | §7.3.5 row 1 (ParseError) | H.265 §7.4.2.2 |
-| `SYN-H265-0003` | Error | `"truncated or malformed SPS (parse error at bit %llu: %s)"` | SPS parse failure (§7.3.5 row 3); the unit becomes kind Bytes | H.265 §7.3.2.2 |
+| `SYN-H265-0003` | Error | `"truncated or malformed SPS (parse error at bit %llu: %s)"` | SPS parse failure (§7.3.5 row 3), including a BitReader `BR-*` error inside `parse_sps` re-raised with this code at the same bit offset; the unit keeps its partial tree (#982) | H.265 §7.3.2.2 |
 | `SYN-H265-0004` | Warning | `"%s not parsed in phase 1; remaining bits kept as opaque bytes"` | multilayer SPS (`nuh_layer_id > 0`), `sps_3d_extension()`, `sps_extension_data_flag`, `pps_multilayer_extension()`, `pps_3d_extension()`, `pps_extension_data_flag` (§7.3.5 rows 4 and 8); the stream is conformant, OVT does not interpret the bits yet; may later cover SEI payloads left opaque (issue #327) | H.265 Annex F/G/I |
 | `SYN-H265-0007` | Error | `"%s out of range (%s = %lld, allowed %s)"` | generic range violation in any H.265 header element (the example code of §0.1 rule 6) | per element |
 | `SYN-H265-0010` | Error | `"pps_pic_parameter_set_id out of range [0,63]"` | §7.3.5 row 4 (ParseError) | H.265 §7.4.3.3.1 |

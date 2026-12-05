@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // Block label strings of chapter 10 §10.5.5 (WI-2.433 step 2): one string per leaf block for OverlayConfig.label,
-// built on the CPU by OverlayBuilder and laid out as glyphs by the label pass (WI-2.433b). Internal to libovt-render.
+// built on the CPU by OverlayBuilder and laid out as glyphs at draw time (pass_labels.h). Internal to libovt-render.
 
 #ifndef OVT_RENDER_SRC_OVERLAY_LABEL_TEXT_H
 #define OVT_RENDER_SRC_OVERLAY_LABEL_TEXT_H
