@@ -38,8 +38,8 @@ PictureKey PictureKey::of(const syntax::h264::NalHeader& nal, const syntax::h264
   return k;
 }
 
-std::vector<uint8_t> picture_rules(const PictureKey& p, const PictureKey& cur) {
-  std::vector<uint8_t> rules;
+RuleList picture_rules(const PictureKey& p, const PictureKey& cur) {
+  RuleList rules;
   auto rule = [&rules](bool fired, uint8_t n) {
     if (fired) {
       rules.push_back(n);

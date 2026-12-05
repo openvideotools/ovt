@@ -117,7 +117,7 @@ struct PictureKey {
 };
 
 /// The numbers (1..9) of the §7.3.9 rules under which `cur` starts a new picture after `prev`.
-[[nodiscard]] std::vector<uint8_t> picture_rules(const PictureKey& prev, const PictureKey& cur);
+[[nodiscard]] RuleList picture_rules(const PictureKey& prev, const PictureKey& cur);
 
 class FrameBoundary {
  public:
