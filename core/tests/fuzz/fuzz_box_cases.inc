@@ -194,3 +194,9 @@
     {"kmat", "matt", true},
     {"glbl", "avc1", false, "stsd"},
     {"MTDT", "uuid", false},
+    // WI-1.210 group D part 2: sample groups, subsamples and auxiliary information.
+    {"sgpd", "stbl", true},
+    {"sbgp", "stbl", true},
+    {"subs", "stbl", true},
+    {"saiz", "stbl", true},
+    {"saio", "traf", true},

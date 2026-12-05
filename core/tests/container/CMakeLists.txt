@@ -21,6 +21,7 @@ add_executable(
   decoders_movie_test.cpp
   phase4_decoders_test.cpp
   decoders_sample_entries_test.cpp
+  decoders_sample_groups_test.cpp
   decoders_sample_tables_test.cpp
   decoders_udta_test.cpp
   decoders_uuid_qt_test.cpp

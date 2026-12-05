@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc75 (2026-12-04) |
+| **Version** | 1.0-rc76 (2026-12-05) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -129,3 +129,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc73 (2026-12-04) | WI-1.232b: acceptance tests 1 and 3 of the `### WI-1.232b` block clarified per the accepted answers of `spec-question` issues #893 (`ovt_container_demux_check` hands every matched track its `SampleMap` and reads the matched streams once, so `CNT-0904` is produced) and #894 (acceptance test 3 opens the raw file with `--raw-format`; the raw case is tested at the C API); chapter 12 `--demux-check` row follows; the `DiagnosticList` table itself landed in rc72 (#691); see `CHANGELOG.md`. |
 | 1.0-rc74 (2026-12-04) | Spec-amendment pass 49: WI-2.433 recorded as an a/b split (part a PR #653 merged, part b WI-2.433b PR #978; coordinator and Reviewer C ruling 2026-12-04), new `### WI-2.433b` block and §16.4 row; WI-2.485 split cites PR #970; §13.3.1 aqt module list and chapter 15 Qt row add `qtquick3d` (Qt Graphs CMake dependency, PR #970); §16.4 phase counts refreshed; see `CHANGELOG.md`. |
 | 1.0-rc75 (2026-12-04) | Spec-amendment pass 50: the accepted answer of `spec-question` issue #982 (a `ParseError` while indexing keeps the partial tree and returns `OVT_OK` with the Diagnostic on the unit in the index; `OVT_E_CORRUPT` only at a guarded C function with no unit; `SYN-H265-0003` keeps the partial tree; WI-1.572 AT2 reworded per codec with the real `corrupt.py` edits); WI-2.433 part a Produces line trimmed to part a; see `CHANGELOG.md`. |
+| 1.0-rc76 (2026-12-05) | Spec-amendment pass 51: `fuzz-nightly` runs in 6 shards instead of 4 (§13.7.1; #987, PR #988; coordinator ruling 2026-12-05); §7.2.4 notes the `unit N:` mirror of unit diagnostics in `StreamIndex.diagnostics`; WI-1.572 Interface names the real `tools/corrupt.py` modes; see `CHANGELOG.md`. |

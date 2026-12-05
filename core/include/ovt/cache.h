@@ -48,30 +48,30 @@ typedef struct ovt_CacheEntry ovt_CacheEntry;
  * passes `Context.getCacheDir()/ovt`). Call it before any stream is opened; later calls affect only caches
  * opened afterwards. Never fails for a non-NULL path; it is not created until a cache opens.
  */
-OVT_API ovt_status ovt_cache_set_dir(const char* dir);
+OVT_API ovt_status ovt_cache_set_dir(const char* dir) OVT_NOEXCEPT;
 
 /**
  * The root the default cache would use now (UTF-8). Owned by the library (§12.3.1 rule 3b): valid until the
  * next ovt_cache_set_dir() or ovt_cache_dir() call on any thread; MUST NOT be freed. "" when the rule yields
  * no directory (HOME unset, or Android without ovt_cache_set_dir()).
  */
-OVT_API const char* ovt_cache_dir(void);
+OVT_API const char* ovt_cache_dir(void) OVT_NOEXCEPT;
 
 /** Enables (1) or disables (0) the default cache for streams opened afterwards. Enabled by default. */
-OVT_API ovt_status ovt_cache_set_enabled(int enabled);
+OVT_API ovt_status ovt_cache_set_enabled(int enabled) OVT_NOEXCEPT;
 
 /** Whether the default cache is enabled: 1 or 0. */
-OVT_API int ovt_cache_enabled(void);
+OVT_API int ovt_cache_enabled(void) OVT_NOEXCEPT;
 
 /**
  * Size cap of the default cache in bytes (chapter 06 §6.7.4, NFR-010): default 20 GiB on desktop, 2 GiB
  * on Android. Recorded in `cache.json` by the next ovt_cache_open() of the default root, which evicts down to
  * it. 0 withdraws the setting: the default cache then keeps the cap its `cache.json` records.
  */
-OVT_API ovt_status ovt_cache_set_max_bytes(uint64_t max_bytes);
+OVT_API ovt_status ovt_cache_set_max_bytes(uint64_t max_bytes) OVT_NOEXCEPT;
 
 /** The cap set by ovt_cache_set_max_bytes(), or the platform default when none is set. */
-OVT_API uint64_t ovt_cache_max_bytes(void);
+OVT_API uint64_t ovt_cache_max_bytes(void) OVT_NOEXCEPT;
 
 /**
  * Opens the cache at @p root (UTF-8; NULL = the default root of ovt_cache_dir()), creating the directory
@@ -85,7 +85,7 @@ OVT_API uint64_t ovt_cache_max_bytes(void);
  *         member of the wrong type; OVT_E_IO when the root cannot be created or read, or when no default
  *         root exists; OVT_E_CORRUPT when `cache.json` cannot be rebuilt. *@p out is NULL on failure.
  */
-OVT_API ovt_status ovt_cache_open(const char* root, const char* opts_json, ovt_Cache** out);
+OVT_API ovt_status ovt_cache_open(const char* root, const char* opts_json, ovt_Cache** out) OVT_NOEXCEPT;
 
 /**
  * The entry of @p source_hash (32 bytes, chapter 06 §6.7.1 source hash), creating `<root>/<hex>/` and a
@@ -97,7 +97,7 @@ OVT_API ovt_status ovt_cache_open(const char* root, const char* opts_json, ovt_C
  *         `meta.json` or `index.fb` is malformed or names another source; OVT_E_IO on a file-system failure.
  *         *@p out is NULL on failure.
  */
-OVT_API ovt_status ovt_cache_entry(ovt_Cache* cache, const uint8_t source_hash[32], ovt_CacheEntry** out);
+OVT_API ovt_status ovt_cache_entry(ovt_Cache* cache, const uint8_t source_hash[32], ovt_CacheEntry** out) OVT_NOEXCEPT;
 
 /**
  * Stores the StreamIndex @p stream_index_fb (@p len bytes, root type `ovt.fb.StreamIndex`, identifier
@@ -107,7 +107,7 @@ OVT_API ovt_status ovt_cache_entry(ovt_Cache* cache, const uint8_t source_hash[3
  * @return OVT_OK; OVT_E_INVALID_ARG for a NULL handle or buffer, a buffer that does not verify, or another
  *         source hash; OVT_E_UNSUPPORTED on a read-only cache; OVT_E_IO on a file-system failure.
  */
-OVT_API ovt_status ovt_cache_put_index(ovt_CacheEntry* entry, const uint8_t* stream_index_fb, size_t len);
+OVT_API ovt_status ovt_cache_put_index(ovt_CacheEntry* entry, const uint8_t* stream_index_fb, size_t len) OVT_NOEXCEPT;
 
 /**
  * The stored StreamIndex, as put (no size prefix). *@p out is owned by the caller and released with
@@ -116,7 +116,7 @@ OVT_API ovt_status ovt_cache_put_index(ovt_CacheEntry* entry, const uint8_t* str
  * @return OVT_OK; OVT_E_INVALID_ARG for a NULL handle or @p out; OVT_E_IO when the entry has no index;
  *         OVT_E_CORRUPT when `index.fb` does not verify. *@p out is zeroed on failure.
  */
-OVT_API ovt_status ovt_cache_get_index(ovt_CacheEntry* entry, ovt_Buffer* out);
+OVT_API ovt_status ovt_cache_get_index(ovt_CacheEntry* entry, ovt_Buffer* out) OVT_NOEXCEPT;
 
 /**
  * Stores the FrameAnalysis @p frame_analysis_fb (@p len bytes, identifier "OVTA", not size-prefixed, its
@@ -129,7 +129,7 @@ OVT_API ovt_status ovt_cache_get_index(ovt_CacheEntry* entry, ovt_Buffer* out);
  *         a file-system failure.
  */
 OVT_API ovt_status ovt_cache_put_frame(ovt_CacheEntry* entry, uint32_t decode_index, const uint8_t* frame_analysis_fb,
-                                       size_t len);
+                                       size_t len) OVT_NOEXCEPT;
 
 /**
  * The stored FrameAnalysis of @p decode_index, as put. *@p out is owned by the caller and released with
@@ -139,7 +139,7 @@ OVT_API ovt_status ovt_cache_put_frame(ovt_CacheEntry* entry, uint32_t decode_in
  *         OVT_E_CORRUPT when the file does not decompress or verify, or holds another decode_index. *@p out
  *         is zeroed on failure.
  */
-OVT_API ovt_status ovt_cache_get_frame(ovt_CacheEntry* entry, uint32_t decode_index, ovt_Buffer* out);
+OVT_API ovt_status ovt_cache_get_frame(ovt_CacheEntry* entry, uint32_t decode_index, ovt_Buffer* out) OVT_NOEXCEPT;
 
 /**
  * Stores the plane @p view (chapter 12 §12.3.9 layout: rows `stride_bytes` apart) of frame @p decode_index,
@@ -153,7 +153,7 @@ OVT_API ovt_status ovt_cache_get_frame(ovt_CacheEntry* entry, uint32_t decode_in
  *         not 1, 2 or 4); OVT_E_UNSUPPORTED on a read-only cache; OVT_E_IO on a file-system failure.
  */
 OVT_API ovt_status ovt_cache_put_plane(ovt_CacheEntry* entry, uint32_t decode_index, uint8_t stage, uint8_t plane,
-                                       const ovt_PlaneView* view);
+                                       const ovt_PlaneView* view) OVT_NOEXCEPT;
 
 /**
  * The stored plane. The geometry comes from the frame's `FrameAnalysis.planes` PlaneRef (§6.7.1), so the
@@ -166,7 +166,7 @@ OVT_API ovt_status ovt_cache_put_plane(ovt_CacheEntry* entry, uint32_t decode_in
  *         out-parameters are zeroed on failure.
  */
 OVT_API ovt_status ovt_cache_get_plane(ovt_CacheEntry* entry, uint32_t decode_index, uint8_t stage, uint8_t plane,
-                                       ovt_Buffer* out_storage, ovt_PlaneView* out_view);
+                                       ovt_Buffer* out_storage, ovt_PlaneView* out_view) OVT_NOEXCEPT;
 
 /**
  * Stores the opaque FlatBuffer @p fb (@p len bytes) of @p kind ("metrics", "hdr", "verify", ...; matches
@@ -176,7 +176,8 @@ OVT_API ovt_status ovt_cache_get_plane(ovt_CacheEntry* entry, uint32_t decode_in
  * @return OVT_OK; OVT_E_INVALID_ARG for a NULL handle, kind or buffer, an empty buffer or a kind outside the
  *         pattern; OVT_E_UNSUPPORTED on a read-only cache; OVT_E_IO on a file-system failure.
  */
-OVT_API ovt_status ovt_cache_put_report(ovt_CacheEntry* entry, const char* kind, const uint8_t* fb, size_t len);
+OVT_API ovt_status ovt_cache_put_report(ovt_CacheEntry* entry, const char* kind, const uint8_t* fb,
+                                        size_t len) OVT_NOEXCEPT;
 
 /**
  * The stored report of @p kind, as put. *@p out is owned by the caller and released with ovt_buffer_free().
@@ -185,7 +186,7 @@ OVT_API ovt_status ovt_cache_put_report(ovt_CacheEntry* entry, const char* kind,
  *         OVT_E_IO when no report of that kind exists; OVT_E_CORRUPT when the file does not decompress.
  *         *@p out is zeroed on failure.
  */
-OVT_API ovt_status ovt_cache_get_report(ovt_CacheEntry* entry, const char* kind, ovt_Buffer* out);
+OVT_API ovt_status ovt_cache_get_report(ovt_CacheEntry* entry, const char* kind, ovt_Buffer* out) OVT_NOEXCEPT;
 
 /**
  * A `CacheReport` (chapter 06 §6.3, `ovt_model.fbs`; root table without file identifier, not size-prefixed)
@@ -199,7 +200,7 @@ OVT_API ovt_status ovt_cache_get_report(ovt_CacheEntry* entry, const char* kind,
  * @return OVT_OK; OVT_E_INVALID_ARG for a NULL @p out; OVT_E_IO when no default root exists or it cannot be
  *         read. *@p out is zeroed on failure.
  */
-OVT_API ovt_status ovt_cache_report(ovt_Buffer* out);
+OVT_API ovt_status ovt_cache_report(ovt_Buffer* out) OVT_NOEXCEPT;
 
 /**
  * Deletes entries of the default cache, as `ovt cache clear` (§12.2.13). Filters combine; NULL / 0 match
@@ -212,19 +213,19 @@ OVT_API ovt_status ovt_cache_report(ovt_Buffer* out);
  *         OVT_E_UNSUPPORTED for a non-NULL @p source_path until the source hasher of chapter 06 §6.2.8 is in
  *         the library; OVT_E_IO when no default root exists or a file-system call fails.
  */
-OVT_API ovt_status ovt_cache_clear(const char* kind, const char* source_path, int older_than_days);
+OVT_API ovt_status ovt_cache_clear(const char* kind, const char* source_path, int older_than_days) OVT_NOEXCEPT;
 
 /**
  * Releases @p entry (NULL is ignored), writing `meta.json` when it changed and the entry's `cache.json`
  * record. The directory stays on disk.
  */
-OVT_API void ovt_cache_entry_release(ovt_CacheEntry* entry);
+OVT_API void ovt_cache_entry_release(ovt_CacheEntry* entry) OVT_NOEXCEPT;
 
 /**
  * Releases @p cache (NULL is ignored), writing `cache.json` when it changed. Entries obtained from it must
  * have been released first; an entry still alive keeps the shared state until its own release.
  */
-OVT_API void ovt_cache_close(ovt_Cache* cache);
+OVT_API void ovt_cache_close(ovt_Cache* cache) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }
