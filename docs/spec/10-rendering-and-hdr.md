@@ -1205,12 +1205,23 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 ### WI-2.433 — SDF glyph atlas and label pass
 **Goal:** Labels and sample-value text per §10.5.5 and R-ZOOM-3.
 **Depends on:** WI-2.431.
-**Produces:** `tools/gen_sdf_atlas.py` (Pillow + NumPy distance transform), `render/fonts/dejavu_sans_mono_sdf.h`, `render/src/overlay/pass_labels.cpp`, `render/src/shaders/sdf_text.glsl`, golden `labels_zoom32.png`.
+**Produces:** `tools/gen_sdf_atlas.py` (Pillow + NumPy distance transform), `render/fonts/dejavu_sans_mono_sdf.h`; `render/src/overlay/pass_labels.cpp`, `render/src/shaders/sdf_text.glsl` and the golden `labels_zoom32.png` are part b's (WI-2.433b, below).
 **Interface:** `LabelContent`, `label_zoom_threshold`.
 **Steps:** 1. Atlas generation (checked in; licence file for DejaVu; 1024 px wide, height as needed, issue #648). 2. Glyph instance texture builder with string formatting per §10.5.5. 3. SDF fragment shader with outline. 4. Auto-contrast for sample values. 5. Sample-value text at zoom ≥ 24 (moved here from WI-1.409). 6. Goldens.
 **Acceptance tests:** 1. Given `label_zoom_threshold = 24` and zoom 5 (cell = 20 px), When built, Then zero glyphs. 2. Given zoom 8 and `LabelContent::QP`, When rendered, Then one string per leaf block (issue #648) and golden match. 3. Given zoom 32 on an 8-bit frame, When rendered, Then OCR-free golden match of `labels_zoom32.png` (sample-value text).
 **Size:** M.
 **Notes / pitfalls:** the SDF atlas is generated at build time from DejaVu Sans Mono (Bitstream Vera licence file committed next to it); SDF edge width must be scaled by `dpr` or text looks bold on HiDPI.
+**Split (§16.2.6, PR #653 merged 8638a95; part b PR #978):** part a (this block) delivers steps 1–2: `tools/gen_sdf_atlas.py`, the checked-in atlas `render/fonts/dejavu_sans_mono_sdf.h` with its licence file and the `LabelContent` string formatting of §10.5.5; part b (WI-2.433b, below) delivers steps 3–6: `pass_labels.cpp` (overlay pass 11), the SDF shader with outline, auto-contrast, the R-ZOOM-3 sample-value text and the goldens. The three acceptance tests are exercised by part b; the WI is Done only when both parts are.
+
+### WI-2.433b — SDF glyph atlas and label pass: label pass, sample values, goldens (follow-up to WI-2.433, §16.2.6)
+**Goal:** The label pass part a left out: overlay pass 11 of §10.5.6 drawing the §10.5.5 label strings and the R-ZOOM-3 sample-value text from the atlas of part a, with the SDF outline shader, auto-contrast and the goldens.
+**Depends on:** WI-2.433 (part a).
+**Produces:** `render/src/overlay/pass_labels.cpp`, `render/src/shaders/sdf_text.glsl`, goldens `labels_qp_zoom8.png`, `labels_zoom32.png`, `labels_zoom48_yuv.png`.
+**Interface:** `LabelContent`, `label_zoom_threshold` (part a); §10.5.5, §10.5.6 pass 11, R-ZOOM-3.
+**Steps:** 1. SDF fragment shader with outline (WI-2.433 step 3). 2. Auto-contrast for sample values (step 4). 3. Sample-value text at zoom ≥ 24 (step 5). 4. Goldens (step 6): `labels_qp_zoom8.png` (AT2), `labels_zoom32.png` (AT3) and `labels_zoom48_yuv.png` (R-ZOOM-3 three-line Y/U/V sample values at zoom ≥ 48 in plane mode 0, 10-bit planes).
+**Acceptance tests:** the three acceptance tests of WI-2.433 (zero glyphs below the threshold; one QP string per leaf block and golden match at zoom 8; OCR-free golden match of `labels_zoom32.png` at zoom 32), plus 4. Given zoom 48 in plane mode 0 on a 10-bit 4:2:0 frame, When rendered, Then each cell shows three Y/U/V lines per R-ZOOM-3 and golden match of `labels_zoom48_yuv.png`.
+**Size:** S.
+**Notes / pitfalls:** part b of a split, not a narrowing: WI-2.433 is Done only when both parts are (coordinator and Reviewer C ruling on PR #978, 2026-12-04); SDF edge width scaled by `dpr` as in part a.
 
 ### WI-2.434 — MV arrow pass (vertex pulling) and intra direction strokes
 **Goal:** Passes 8–9 of §10.5.6 per §10.5.4 at FR-BLK-018 scale (518 400 arrows at 4K).

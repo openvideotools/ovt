@@ -7,17 +7,18 @@
  *
  * WI-2.151 declares the whole `ovt_Analysis` block of §12.3.10 and implements ovt_analysis_open(),
  * ovt_analysis_plugin_id(), ovt_analysis_caps(), ovt_analysis_frame(), ovt_analysis_plane(),
- * ovt_analysis_plane_copy() and ovt_analysis_close(). ovt_analysis_range() returns OVT_E_UNSUPPORTED until
- * WI-2.523 lands. Plugin discovery (ovt/plugins.h, §12.3.11) is WI-2.520; until then the search path is
- * $OVT_PLUGIN_PATH and the platform defaults of chapter 07 §7.5.1.
+ * ovt_analysis_plane_copy() and ovt_analysis_close(). WI-2.523 implements ovt_analysis_range() and the
+ * ANA-LRU-0001 diagnostic of the plane LRU. Plugin discovery (ovt/plugins.h, §12.3.11) is WI-2.520; until then the
+ * search path is $OVT_PLUGIN_PATH and the platform defaults of chapter 07 §7.5.1.
  *
  * Ownership (chapter 12 §12.3.1 rule 3): the FrameAnalysis of ovt_analysis_frame() and the copy of
  * ovt_analysis_plane_copy() are owned by the caller and released with ovt_buffer_free(). The memory an
  * ovt_PlaneView of ovt_analysis_plane() points to is owned by the handle and stays valid until the next
- * ovt_analysis_frame() / ovt_analysis_range() call on that handle or ovt_analysis_close() (chapter 06 §6.6.3: a
- * plane LRU of 4 frames per open stream). Thread-safety (rule 4, FR-API-005): an ovt_Analysis is used by one
- * thread at a time; a concurrent call aborts in debug builds with "ovt_Analysis used from two threads" and
- * returns OVT_E_INVALID_ARG in release builds.
+ * ovt_analysis_frame() / ovt_analysis_range() call on that handle or ovt_analysis_close() (chapter 06 §6.6.3 and
+ * backbone §0.7 rule 3: a plane LRU of 4 frames per open stream, 2 on Android, evicted frame by frame, so the
+ * blob ids of one frame are all resident or all evicted). Thread-safety (rule 4, FR-API-005): an ovt_Analysis is
+ * used by one thread at a time; a concurrent call aborts in debug builds with "ovt_Analysis used from two threads"
+ * and returns OVT_E_INVALID_ARG in release builds.
  */
 #ifndef OVT_ANALYSIS_H
 #define OVT_ANALYSIS_H
@@ -69,16 +70,27 @@ OVT_API ovt_status ovt_analysis_frame(ovt_Analysis* analysis, int decode_index, 
                                       ovt_Buffer* out);
 
 /**
- * Per-frame callback of ovt_analysis_range(): @p frame_analysis is a FrameAnalysis FlatBuffer owned by the
- * library and valid only during the call (copy it to keep it). Called in decode order on the calling thread.
- * Return 0 to continue; any other value stops the range with OVT_E_CANCELLED. MUST NOT throw into the library
- * (§12.3.1 rule 8) and MUST NOT call back into OVT on the same handle.
+ * Per-frame callback of ovt_analysis_range(): @p frame_analysis is a FrameAnalysis FlatBuffer (not size-prefixed)
+ * owned by the library and valid only during the call (copy it to keep it). Called in decode order on the thread
+ * that called ovt_analysis_range(), also when a job is given. Return 0 to continue; any other value stops the
+ * range with OVT_E_CANCELLED. MUST NOT throw into the library (§12.3.1 rule 8: the library invokes it inside a
+ * `noexcept` wrapper, so a C++ exception thrown from it terminates the process) and MUST NOT call back into OVT
+ * on the same handle (its planes are read after ovt_analysis_range() returns, while they are resident).
  */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */
 typedef int (*ovt_analysis_frame_fn)(const ovt_Buffer* frame_analysis, void* user);
 /**
- * Range variant: one callback per frame of [first, last] in decode order (WI-2.523). Returns OVT_E_UNSUPPORTED
- * until that work item lands; OVT_E_INVALID_ARG for a NULL handle or callback.
+ * Range variant of ovt_analysis_frame() (WI-2.523): decodes decode indices @p first_decode_index to
+ * @p last_decode_index (inclusive) through the analysis host, GOP-locally from the nearest random access point,
+ * and invokes @p cb once per frame of the range in decode order with that frame's FrameAnalysis. The planes each
+ * frame delivers (per @p plane_stage_mask) enter the handle's plane LRU as the frame is delivered, so after the call
+ * the planes of the last 4 frames of the range (2 on Android) are resident for ovt_analysis_plane(), and the blob
+ * ids of earlier frames answer OVT_E_INVALID_ARG with ANA-LRU-0001. Returns OVT_OK after the last frame;
+ * OVT_E_CANCELLED when @p cb returned non-zero or @p job (nullable) was cancelled, which is observed between frames
+ * with the decoder kept for reuse; OVT_E_INVALID_ARG for a NULL handle or callback, a negative first index, a last
+ * index below the first or outside the index; otherwise the status of the frame that failed, with the diagnostics
+ * of ovt_analysis_frame(), after the callbacks of the frames before it. @p job reports progress as frames of the
+ * range done (FR-API-004).
  */
 OVT_API ovt_status ovt_analysis_range(ovt_Analysis* analysis, int first_decode_index, int last_decode_index,
                                       uint32_t plane_stage_mask, ovt_Job* job, ovt_analysis_frame_fn cb, void* user);
@@ -86,7 +98,10 @@ OVT_API ovt_status ovt_analysis_range(ovt_Analysis* analysis, int first_decode_i
 /**
  * The plane @p blob_id (a FrameAnalysis.planes[].blob_id of this session) as a read-only view into the handle's
  * store; *@p out is fully written (struct_size included). OVT_E_INVALID_ARG when the id is unknown or no longer
- * resident (evicted by a later ovt_analysis_frame(); WI-2.523 adds the ANA-LRU-0001 diagnostic).
+ * resident: a blob id this handle delivered whose frame a later ovt_analysis_frame() / ovt_analysis_range() call
+ * evicted from the plane LRU sets the thread-local last error (ovt_last_error_json()) to the Error diagnostic
+ * ANA-LRU-0001 "plane blob '<blob_id>' is no longer resident (evicted from the <n>-frame plane LRU)" (§12.3.10
+ * registry); a blob id this handle never delivered leaves no last error.
  */
 OVT_API ovt_status ovt_analysis_plane(ovt_Analysis* analysis, const char* blob_id, ovt_PlaneView* out);
 /**

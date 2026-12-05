@@ -129,6 +129,19 @@ jobs:
           echo "from=$from" >> "$GITHUB_OUTPUT"
           echo "Linting the files changed in $from..HEAD"
 
+      # shellcheck-py builds when pre-commit installs it and downloads the shellcheck binary from GitHub releases,
+      # which failed intermittently with HTTP 618 for hours on 2026-12-01 (pip does not retry it). When shell scripts
+      # changed, install that hook first, with retries; run on a file of another type, the hook checks nothing.
+      - name: pre-commit shellcheck hook (install with retries)
+        run: |
+          if ! git diff --name-only "${{ steps.range.outputs.from }}" HEAD -- '*.sh' | grep -q .; then exit 0; fi
+          for delay in 20 40 80 160; do
+            pre-commit run shellcheck --files .pre-commit-config.yaml && exit 0
+            echo "::warning::installing the shellcheck hook failed; retrying in ${delay}s"
+            sleep "$delay"
+          done
+          pre-commit run shellcheck --files .pre-commit-config.yaml
+
       # Formatters, ruff, mypy, reuse-lint-file, shellcheck, ktlint, the SPDX and VERSIONS.md hooks
       # (.pre-commit-config.yaml, WI-0.007). Only the changed files: the files that predate WI-0.007 are not
       # reformatted yet (docs/dev/getting-started.md).
@@ -449,7 +462,7 @@ jobs:
       !cancelled() && vars.OVT_HOSTED_RUNNERS != 'off' &&
       (github.event_name != 'pull_request' || needs.build-linux-x64.result == 'success')
     runs-on: ubuntu-22.04
-    timeout-minutes: 90
+    timeout-minutes: 100 # build step 70 + test step 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -475,7 +488,7 @@ jobs:
         run: cmake --preset linux-x64-asan-ubsan
 
       - name: Build (sanitizers)
-        timeout-minutes: 55
+        timeout-minutes: 70
         run: cmake --build --preset linux-x64-asan-ubsan
 
       - name: Test (sanitizers)

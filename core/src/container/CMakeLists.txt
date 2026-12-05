@@ -9,6 +9,7 @@ target_sources(
   ovt_core_objects
   PRIVATE annexb.cpp
           byte_service.cpp
+          c_api.cpp
           container.cpp
           isobmff/box_registry.cpp
           isobmff/box_registry.gen.cpp
@@ -22,6 +23,7 @@ target_sources(
           isobmff/decoders/encryption.cpp
           isobmff/decoders/meta_items.cpp
           isobmff/decoders/movie.cpp
+          isobmff/decoders/phase4_misc.cpp
           isobmff/decoders/pssh_systems.cpp
           isobmff/decoders/quicktime.cpp
           isobmff/decoders/sample_entries.cpp
@@ -32,6 +34,7 @@ target_sources(
           isobmff/field_builder.cpp
           isobmff/fragments.cpp
           isobmff/hdr_summary.cpp
+          isobmff/heif_items.cpp
           isobmff/lazy.cpp
           isobmff/paged_span.cpp
           isobmff/sample_table.cpp
@@ -53,8 +56,14 @@ target_sources(
           page_cache.cpp
           pix_fmt_grammar.cpp
           rawyuv.cpp
+          unit_source.cpp
+          virtual_file/fetcher.cpp
+          virtual_file/http_fetcher.cpp
           virtual_file/m3u8.cpp
+          virtual_file/manifest_open.cpp
           virtual_file/mpd.cpp
+          virtual_file/segment_cache.cpp
+          virtual_file/virtual_file.cpp
           y4m.cpp)
 # ovt_schemas orders the build after flatc and puts ovt_container_generated.h on the include path.
 target_link_libraries(ovt_core_objects PRIVATE ovt_schemas)
@@ -62,3 +71,6 @@ target_link_libraries(ovt_core_objects PRIVATE ovt_schemas)
 target_link_libraries(ovt_core_objects PRIVATE "$<BUILD_INTERFACE:${nlohmann_json_TARGET}>")
 # The DASH MPD parser (WI-4.208) reads XML with pugixml (MIT); the target is found in core/CMakeLists.txt.
 target_link_libraries(ovt_core_objects PRIVATE "$<BUILD_INTERFACE:${pugixml_TARGET}>")
+# The HTTP(S) fetcher of the DASH/HLS virtual file (WI-4.210) uses libcurl (curl licence).
+target_link_libraries(ovt_core_objects PRIVATE "$<BUILD_INTERFACE:${CURL_TARGET}>")
+target_compile_definitions(ovt_core_objects PRIVATE OVT_HAVE_CURL=1)
