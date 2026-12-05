@@ -22,6 +22,7 @@
 #include "container/isobmff/cenc.h"
 #include "container/isobmff/fragments.h"
 #include "container/isobmff/hdr_summary.h"
+#include "container/isobmff/heif_items.h"
 #include "container/isobmff/sample_table.h"
 #include "container/isobmff/tracks.h"
 #include "ovt_container_generated.h"
@@ -136,6 +137,14 @@ std::vector<uint8_t> IsobmffReader::encryption(int track_index, uint64_t first, 
       serialise(*build_encryption_map(file_, tree_.root, ordinal, *t, first, count, cancel));
   const std::span<const uint8_t> bytes(buf.data(), buf.size());
   return {bytes.begin(), bytes.end()};
+}
+
+std::vector<uint8_t> IsobmffReader::items() const {
+  const std::lock_guard lock(items_mutex_);
+  if (!items_) {
+    items_ = serialise_items(build_item_index(file_, tree_.root));
+  }
+  return *items_;
 }
 
 std::vector<uint8_t> IsobmffReader::fragments(int track_index, jobs::Cancel& cancel) const {

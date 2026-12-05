@@ -9,7 +9,7 @@
   --target android   `android_arm64_v8a` and `android_x86_64`, plus the host kit (Qt needs it as QT_HOST_PATH).
   --dest DIR         install root; default ~/Qt/ovt.
 
-One `aqt install-qt` runs per kit, with `-m qtshadertools qtgraphs qtimageformats` (add-on modules only:
+One `aqt install-qt` runs per kit, with `-m qtshadertools qtquick3d qtgraphs qtimageformats` (add-on modules only:
 qtbase, qtdeclarative and qtsvg are implicit and aqt rejects them). A kit whose
 `<dest>/6.8.3/<kit>/bin/qmake -query QT_VERSION` already prints 6.8.3 is skipped, so a re-run is fast.
 The last stdout line is `QT_ROOT_DIR=<dest>/6.8.3`; CMakePresets.json appends `/<kit>` to it.
@@ -28,6 +28,7 @@ from pathlib import Path
 QT_VERSION = "6.8.3"
 MODULES = (
     "qtshadertools",
+    "qtquick3d",  # Qt6Graphs' CMake package needs Qt6Quick3D; without it find_package(Qt6 Graphs) fails (WI-2.485b)
     "qtgraphs",
     "qtimageformats",
 )  # add-on modules only (§13.3.1)

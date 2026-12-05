@@ -47,6 +47,9 @@ class IsobmffReader final : public Reader {
   // HdrMetadata FlatBuffer (§8.4.6, WI-1.223): the box level plus the probe of the first sync samples of the track's
   // SampleTable (default HdrProbeOptions). An unknown track yields an empty vector.
   [[nodiscard]] std::vector<uint8_t> hdr_metadata(int track_index, jobs::Cancel& cancel) const override;
+  // The `ItemInfo` index of the file's `meta` (WI-4.213), built on first use; a ContainerRoot buffer with an empty
+  // `items` vector for a file without HEIF items.
+  [[nodiscard]] std::vector<uint8_t> items() const override;
   // §8.2.4 rule 6: OVT_E_INVALID_ARG when `box_offset` is no box; OK and a no-op for a box that is complete.
   ovt_status expand(uint64_t box_offset) override;
   // Bumped by each expand() that decodes a deferred box; a no-op expand leaves it, and the tree, unchanged.
@@ -77,6 +80,8 @@ class IsobmffReader final : public Reader {
   std::unordered_set<uint64_t> offsets_;  // file offset of every box in the tree
   std::optional<uint64_t> mfra_offset_;
   uint64_t revision_ = 0;
+  mutable std::mutex items_mutex_;
+  mutable std::optional<std::vector<uint8_t>> items_;  // serialised ContainerRoot.items, built once
   mutable std::mutex tables_mutex_;
   mutable std::map<size_t, std::shared_ptr<const fb::SampleTableT>> tables_;  // by trak ordinal
   // By trak ordinal. `samples` is moved into tables_ once the track's SampleTable is built; the timeline stays.

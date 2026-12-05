@@ -11,7 +11,7 @@
 
 namespace ovt::container::isobmff {
 
-// SPEC-ASSUMPTION(#671): for a `moof`, raises CNT-1011 (Error) when its first child is not `mfhd` and puts the
+// Spec §8.3.5 (Group E, step 4): for a `moof`, raises CNT-1011 (Error) when its first child is not `mfhd` and puts the
 // `mfhd.sequence_number` in the node description; for a `traf`, raises CNT-1011 when it has no `tfhd`. Other boxes are
 // left alone. Idempotent: a diagnostic already on the node is not added twice.
 void check_fragment_children(fb::BoxNodeT& node);

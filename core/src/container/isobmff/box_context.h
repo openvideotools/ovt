@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -90,6 +91,10 @@ struct BoxContext {
   // null until the walk creates it (a test context without one simply keeps no track state)
   std::shared_ptr<std::map<uint32_t, TrackFragmentInfo>> trex_for_track;
   std::shared_ptr<std::map<uint32_t, TrackEncryption>> enc_for_track;  // SPEC-ASSUMPTION(#794), as trex_for_track
+  // The key strings of the QuickTime `keys` box of the enclosing `meta` (1-based index = position + 1), for the
+  // `ilst` that follows it (§8.3.7, WI-1.215); null outside such a `meta`. Set by the `keys` decoder on the sibling
+  // context and dropped when the walk enters another `meta`.
+  std::shared_ptr<const std::vector<std::string>> meta_keys;
   const fb::BoxNodeT* parent = nullptr;
 
   [[nodiscard]] bool in(std::string_view fourcc) const noexcept {
