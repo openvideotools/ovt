@@ -35,9 +35,12 @@ extern "C" {
 typedef struct ovt_Stream ovt_Stream;
 
 /**
- * Opens video track @p track_index of @p container. On success *@p out is owned by the caller. The formats with a
- * unit map today are "annexb" (H.264, H.265), "obu" and "ivf" (AV1), each with the single track 0; any other
- * format returns OVT_E_UNSUPPORTED. @p container must outlive the stream.
+ * Opens video track @p track_index of @p container; -1 picks the first video track whose codec is H.264, H.265 or
+ * AV1 (FR-GEN-005). On success *@p out is owned by the caller. "annexb" (H.264, H.265), "obu" and "ivf" (AV1) have
+ * the single track 0. "isobmff" tracks are numbered as ovt_container_track_info() numbers them and read through the
+ * sample tables; "ebml", "mpegts" and "mxf" are read through libavformat, their tracks being its stream indices
+ * (WI-1.131). A track that does not exist is OVT_E_INVALID_ARG; a track or format without a unit map (audio, VP9,
+ * Y4M, raw YUV) is OVT_E_UNSUPPORTED. @p container must outlive the stream.
  */
 OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ovt_Stream** out);
 /** The stream's codec as an ovt.fb.Codec value; 0 (Unknown) for NULL. */

@@ -13,6 +13,8 @@ target_sources(ovt_core_objects PRIVATE common/unit_scan.cpp)
 # WI-1.106: SyntaxBuilder, the arena tree SyntaxNodeBuffer with its ovt.fb.SyntaxNode conversion, and the JSON and
 # trace writers.
 target_sources(ovt_core_objects PRIVATE common/syntax_builder.cpp common/syntax_node_buffer.cpp common/syntax_dump.cpp)
+# WI-1.504: ovt_syntax_trace (ovt/syntax.h), the `ovt syntax --trace` text of chapter 12 §12.2.3.1.
+target_sources(ovt_core_objects PRIVATE trace_writer.cpp)
 # common/syntax_node_buffer.h includes the generated ovt_model_generated.h, and the module tests include that
 # header, so the generated include directory and flatbuffers are PUBLIC on the objects, inside BUILD_INTERFACE
 # (core-objects rule 1, #62).
@@ -67,6 +69,8 @@ target_sources(ovt_core_objects PRIVATE h264/slice_header.cpp h264/ref_pic_list_
 target_sources(ovt_core_objects PRIVATE h264/aud.cpp h264/data_partition.cpp)
 # WI-1.109c: H.264 SPS extension, subset SPS (MVC extension) and prefix NAL (chapter 7 §7.3.4 rows 21–23).
 target_sources(ovt_core_objects PRIVATE h264/sps_ext.cpp h264/subset_sps.cpp h264/prefix_nal.cpp)
+# WI-4.111: H.264 slice_header_in_scalable_extension() (chapter 7 §7.3.4 row 22, G.7.3.3.4).
+target_sources(ovt_core_objects PRIVATE h264/svc_slice_header.cpp)
 # WI-1.110: SEI framing shared by H.264 and H.265, and the H.264 SEI payload parsers (chapter 7 §7.3.4 rows 7–18).
 target_sources(ovt_core_objects PRIVATE common/sei_framing.cpp h264/sei.cpp h264/sei_timing.cpp h264/sei_picture.cpp
                                         h264/sei_user_data.cpp)

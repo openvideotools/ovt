@@ -20,6 +20,7 @@
 #include <string>
 #include <utility>
 
+#include "api/last_error.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/log.hpp"
@@ -28,22 +29,10 @@
 
 namespace {
 
-// Runs `fn` and turns any exception into an ovt_status.
+// Runs `fn` and turns any exception into an ovt_status, recording it as the thread's last error (§12.3.3).
 template <class Fn>
 ovt_status guarded(Fn&& fn) noexcept {
-  try {
-    return std::forward<Fn>(fn)();
-  } catch (const ovt::io::IoError& e) {
-    try {
-      OVT_LOG(ovt::log::Level::Debug, "io", "{}", e.what());
-    } catch (...) {  // NOLINT(bugprone-empty-catch): logging must not change the status
-    }
-    return e.code;
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  return ovt::api::guarded("io", std::forward<Fn>(fn));
 }
 
 void close_fd(int fd) noexcept {

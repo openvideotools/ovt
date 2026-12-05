@@ -150,8 +150,13 @@ void parse_non_vcl(BitReader& br, SyntaxBuilder& b, const h264::NalHeader& h, st
     case 14:
       (void)h264::parse_prefix_nal_unit(br, b, h);
       break;
-    case 15:
-      ctx.sets.put_subset_sps(h264::parse_subset_sps(br, b).sps, rbsp, 9, ctx.diags);
+    case 15: {
+      // As the index does (WI-4.111): the subset SPS carries its whole RBSP for the SVC slice header.
+      auto subset = std::make_shared<h264::SubsetSps>(h264::parse_subset_sps(br, b));
+      h264::Sps sps = subset->sps;
+      sps.subset = std::move(subset);
+      ctx.sets.put_subset_sps(std::move(sps), rbsp, 9, ctx.diags);
+    }
       (void)ctx.sets.parameter_sets(ctx.diags);
       break;
     default:

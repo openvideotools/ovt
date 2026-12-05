@@ -398,7 +398,7 @@ void Decoder::collect_warnings() {
     if (w == DE265_OK) {
       return;
     }
-    add_diag(kWarning, "", std::string("libde265: ") + de265_get_error_text(w));
+    add_diag(kWarning, "DEC-H265-0002", std::string("libde265: ") + de265_get_error_text(w));  // chapter 07 §7.9.4
   }
 }
 
@@ -703,8 +703,9 @@ void Decoder::copy_picture(const de265_image* img, Frame* frame) {
 #ifdef OVT_DE265_INTERNALS
   read_internals(img, frame);
   if (!copy_snapshots(img, snapshot_stages_, frame)) {  // also frees libde265's snapshots of the picture
-    add_diag(kInfo, "",
-             "libde265: plane snapshots left out: only the cropped picture is available without worker threads");
+    // SPEC-ASSUMPTION(#973): DEC-H265-0004 "plane snapshots left out: %s".
+    add_diag(kInfo, "DEC-H265-0004",
+             "plane snapshots left out: only the cropped picture is available without worker threads");
   }
   copy_blocks(img, *frame, &frame->blocks);
 #endif
