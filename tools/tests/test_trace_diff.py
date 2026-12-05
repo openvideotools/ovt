@@ -275,9 +275,15 @@ def test_byte_array_is_one_collapsed_element_compared_on_offset_and_length() -> 
         e(0, "uuid_iso_iec_11578[1]", 72, 8, 7),
         e(0, "x_flag", 80, 1, 1),
     ]
-    same = [e(0, "uuid_iso_iec_11578[0]", 64, 16, trace_diff.BYTES_VALUE), e(0, "x_flag", 80, 1, 1)]
+    same = [
+        e(0, "uuid_iso_iec_11578[0]", 64, 16, trace_diff.BYTES_VALUE),
+        e(0, "x_flag", 80, 1, 1),
+    ]
     assert trace_diff.project_onto_golden(same, golden, "h264") == golden
-    short = [e(0, "uuid_iso_iec_11578[0]", 64, 8, trace_diff.BYTES_VALUE), e(0, "x_flag", 80, 1, 1)]
+    short = [
+        e(0, "uuid_iso_iec_11578[0]", 64, 8, trace_diff.BYTES_VALUE),
+        e(0, "x_flag", 80, 1, 1),
+    ]
     out = trace_diff.project_onto_golden(short, golden, "h264")
     assert out[0].value == trace_diff.MISSING
     assert trace_diff.project_onto_golden([golden[2]], golden, "h264")[0].value == trace_diff.MISSING
@@ -295,7 +301,10 @@ def test_ovt_byte_array_length_is_the_distance_to_the_next_line() -> None:
         ]
     )
     got = [(x.name, x.bit_offset, x.bit_length) for x in trace_diff.normalise_ovt(text, "h264")]
-    assert got == [("uuid_iso_iec_11578[0]", 40, 128), ("user_data_payload_byte[0]", 168, 32)]
+    assert got == [
+        ("uuid_iso_iec_11578[0]", 40, 128),
+        ("user_data_payload_byte[0]", 168, 32),
+    ]
 
 
 def test_a_wrong_position_is_reported_with_both_positions(tmp_path: Path) -> None:
@@ -420,9 +429,183 @@ def test_ovt_picture_md5_is_spelled_like_the_goldens() -> None:
 def test_an_opaque_sei_manifest_matches_the_goldens_payload_bytes() -> None:
     """CBS does not know SEI type 200 and prints payload_byte[i]; ovt prints the spec name sei_manifest as one array."""
     lines = ["[ovt] Unit 0  type 39 (PREFIX_SEI_NUT)  offset 0x00000004  length 22  temporal_id 0"]
-    lines += ["[ovt]     32  sei_manifest[0]    -- = " + "a6" * 17, "[ovt]    168  rbsp_stop_one_bit    1 = 1"]
+    lines += [
+        "[ovt]     32  sei_manifest[0]    -- = " + "a6" * 17,
+        "[ovt]    168  rbsp_stop_one_bit    1 = 1",
+    ]
     golden = [e(0, f"payload_byte[{i}]", 32 + 8 * i, 8, 166) for i in range(17)]
     ovt = trace_diff.normalise_ovt("\n".join(lines), "h265")
     out = trace_diff.project_onto_golden(ovt, golden, "h265")
     assert [x for x in out if x.unit == 0 and x.bit_offset == 32][0].value == 166
     assert not [x for x in out if x.value == trace_diff.MISSING]
+
+
+# ---- WI-1.126c: container input, golden traced from *_mp4toannexb output (#953 item 1)
+
+
+def nal(unit: int, nal_type: int, *payload: tuple[str, int, int, int]) -> list[Element]:
+    """One H.265 unit: its nal_unit_type element and payload elements (name, offset, length, value)."""
+    return [
+        e(unit, "nal_unit_type", 1, 6, nal_type),
+        *(e(unit, n, o, ln, v) for n, o, ln, v in payload),
+    ]
+
+
+VPS = (("vps_video_parameter_set_id", 16, 4, 0),)
+SPS = (("sps_seq_parameter_set_id", 16, 1, 0),)
+PPS = (("pps_pic_parameter_set_id", 16, 1, 0),)
+IDR = (("first_slice_segment_in_pic_flag", 16, 1, 1),)
+TRAIL = (
+    ("first_slice_segment_in_pic_flag", 16, 1, 1),
+    ("slice_pic_order_cnt_lsb", 20, 8, 1),
+)
+
+
+def test_repeated_sample_entry_parameter_sets_match_the_single_ovt_copy(
+    tmp_path: Path,
+) -> None:
+    """hvc1: the filter repeats the hvcC sets before the second IRAP; ovt syntax <mp4> prints them once."""
+    golden_units = [
+        (32, VPS),
+        (33, SPS),
+        (34, PPS),
+        (19, IDR),
+        (1, TRAIL),
+        (32, VPS),
+        (33, SPS),
+        (34, PPS),
+        (19, IDR),
+    ]
+    golden = [x for u, (t, p) in enumerate(golden_units) for x in nal(u, t, *p)]
+    ovt_units = [(32, VPS), (33, SPS), (34, PPS), (19, IDR), (1, TRAIL), (19, IDR)]
+    ovt = [x for u, (t, p) in enumerate(ovt_units) for x in nal(u, t, *p)]
+    mapping, repeats = trace_diff.match_container_units(ovt, golden, "h265")
+    assert repeats == {5, 6, 7}
+    assert mapping == {0: 0, 1: 1, 2: 2, 3: 3, 4: 4, 5: 8}
+    path = tmp_path / "golden.json"
+    path.write_text(json.dumps(trace_diff.to_document(golden)), encoding="utf-8")
+    assert trace_diff.align(ovt, str(path), "h265", container=True) == golden
+
+
+def test_hev1_sample_entry_copy_before_in_band_sets_is_a_repeat() -> None:
+    """hev1: the filter puts the hvcC sets before the sample, which carries the same sets in band (unit 3..5)."""
+    golden_units = [
+        (32, VPS),
+        (33, SPS),
+        (34, PPS),
+        (39, ()),
+        (32, VPS),
+        (33, SPS),
+        (34, PPS),
+        (19, IDR),
+    ]
+    golden = [x for u, (t, p) in enumerate(golden_units) for x in nal(u, t, *p)]
+    ovt_units = [(39, ()), (32, VPS), (33, SPS), (34, PPS), (19, IDR)]
+    ovt = [x for u, (t, p) in enumerate(ovt_units) for x in nal(u, t, *p)]
+    mapping, repeats = trace_diff.match_container_units(ovt, golden, "h265")
+    assert repeats == {
+        4,
+        5,
+        6,
+    }  # the in-band copies; the hvcC copies match OVT's in-band sets, all identical
+    assert mapping == {0: 3, 1: 0, 2: 1, 3: 2, 4: 7}
+
+
+def test_avcc_sets_after_the_sei_of_the_first_sample_match_ovt_sets_before_it() -> None:
+    """h264_mp4toannexb puts the avcC sets right before the IDR slice, after the sample's SEI; ovt feeds them first."""
+    sei = (("last_payload_type_byte", 8, 8, 5),)
+    sps = (("seq_parameter_set_id", 32, 1, 0),)
+    pps = (("pic_parameter_set_id", 8, 1, 0),)
+    idr = (("first_mb_in_slice", 8, 1, 0),)
+    golden = [x for u, (t, p) in enumerate([(6, sei), (7, sps), (8, pps), (5, idr)]) for x in nal(u, t, *p)]
+    ovt = [x for u, (t, p) in enumerate([(7, sps), (8, pps), (6, sei), (5, idr)]) for x in nal(u, t, *p)]
+    mapping, repeats = trace_diff.match_container_units(ovt, golden, "h264")
+    assert repeats == set()
+    assert mapping == {0: 1, 1: 2, 2: 0, 3: 3}
+
+
+def test_a_repeat_must_be_an_exact_copy_of_a_matched_unit(tmp_path: Path) -> None:
+    """A second SPS that differs from the first is not a repeat: the alignment falls back to unit order and fails."""
+    other_sps = (("sps_seq_parameter_set_id", 16, 1, 1),)
+    golden_units = [
+        (32, VPS),
+        (33, SPS),
+        (34, PPS),
+        (19, IDR),
+        (33, other_sps),
+        (19, IDR),
+    ]
+    golden = [x for u, (t, p) in enumerate(golden_units) for x in nal(u, t, *p)]
+    ovt_units = [(32, VPS), (33, SPS), (34, PPS), (19, IDR), (19, IDR)]
+    ovt = [x for u, (t, p) in enumerate(ovt_units) for x in nal(u, t, *p)]
+    mapping, repeats = trace_diff.match_container_units(ovt, golden, "h265")
+    assert repeats == set()
+    assert mapping == {u: u for u in range(5)}
+    path = tmp_path / "golden.json"
+    path.write_text(json.dumps(trace_diff.to_document(golden)), encoding="utf-8")
+    with pytest.raises(trace_diff.MismatchError):
+        trace_diff.align(ovt, str(path), "h265", container=True)
+
+
+def test_a_slice_is_never_a_repeat() -> None:
+    """Only parameter sets may stay unmatched: an extra golden slice makes the alignment fail."""
+    golden = [x for u, (t, p) in enumerate([(19, IDR), (19, IDR), (1, TRAIL)]) for x in nal(u, t, *p)]
+    ovt = [x for u, (t, p) in enumerate([(19, IDR), (1, TRAIL)]) for x in nal(u, t, *p)]
+    _mapping, repeats = trace_diff.match_container_units(ovt, golden, "h265")
+    assert repeats == set()
+
+
+def test_container_flag_is_accepted_by_the_ovt_command() -> None:
+    proc = run("ovt", "--codec", "h265", "--container", "--", sys.executable, "-c", "print('')")
+    assert proc.returncode == 0, proc.stderr
+    assert json.loads(proc.stdout) == []
+
+
+# ---- WI-1.126c: H.265 extensions chapter 7 §7.3.5 keeps opaque (chapter 14 §14.4.1, #663, #992 item 2)
+
+
+def test_vps_extension_bits_are_one_collapsed_element_that_may_end_with_the_trailing_bits() -> None:
+    """CBS prints vps_extension() as one-bit extension_data elements; ovt prints one opaque node to the unit's end."""
+    lines = [
+        "[ovt] Unit 0  type 32 (VPS_NUT)  offset 0x0  length 6  temporal_id 0",
+        "[ovt]     16  vps_extension_flag                                               1 = 1",
+        "[ovt]     17  vps_extension                                                   -- = --",
+    ]
+    golden = [e(0, "vps_extension_flag", 16, 1, 1)] + [e(0, "extension_data", 17 + i, 1, i % 2) for i in range(20)]
+    ovt = trace_diff.normalise_ovt("\n".join(lines), "h265")
+    assert ovt[-1] == e(0, "extension_data", 17, 31, trace_diff.BYTES_VALUE)  # 48 bits of NAL unit, from bit 17
+    assert trace_diff.project_onto_golden(ovt, golden, "h265") == golden
+    shorter = [e(0, "vps_extension_flag", 16, 1, 1)] + [e(0, "extension_data", 17 + i, 1, 0) for i in range(40)]
+    assert trace_diff.project_onto_golden(ovt, shorter, "h265") != shorter  # ovt's node must cover the run
+
+
+def coverage_trace(diagnostic: bool) -> str:
+    lines = [
+        "[ovt] Unit 0  type 34 (PPS_NUT)  offset 0x0  length 9  temporal_id 0",
+        "[ovt]     49  pps_extension_present_flag                                       1 = 1",
+        "[ovt]     50  pps_multilayer_extension                                        -- = --",
+        "[ovt]     64  -> Log2ParMrgLevel = 2",
+    ]
+    if diagnostic:
+        lines.append("[ovt] !! WARN SYN-H265-0004 pps_multilayer_extension() (F.7.3.2.3.4) not parsed in phase 1")
+    return "\n".join(lines)
+
+
+COVERAGE_GOLDEN = [
+    e(0, "pps_extension_present_flag", 49, 1, 1),
+    e(0, "poc_reset_info_present_flag", 50, 1, 1),
+    e(0, "pps_infer_scaling_list_flag", 51, 1, 0),
+    e(0, "num_ref_loc_offsets", 52, 1, 0),
+]
+
+
+def test_a_coverage_only_extension_echoes_the_golden_elements_inside_it() -> None:
+    ovt = trace_diff.normalise_ovt(coverage_trace(True), "h265")
+    assert trace_diff.project_onto_golden(ovt, COVERAGE_GOLDEN, "h265") == COVERAGE_GOLDEN
+    late = [COVERAGE_GOLDEN[0], *(x._replace(bit_offset=x.bit_offset + 1) for x in COVERAGE_GOLDEN[1:])]
+    assert trace_diff.project_onto_golden(ovt, late, "h265") != late  # the node must start at a golden element
+
+
+def test_a_coverage_only_extension_needs_syn_h265_0004() -> None:
+    ovt = trace_diff.normalise_ovt(coverage_trace(False), "h265")
+    assert trace_diff.project_onto_golden(ovt, COVERAGE_GOLDEN, "h265") != COVERAGE_GOLDEN

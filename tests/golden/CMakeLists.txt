@@ -229,8 +229,14 @@ ovt_add_golden_test(
 # plain Annex B stream, `ovt syntax <in> --trace` is normalised by tools/trace_diff.py into the syntax-elements family,
 # cut to the pictures the golden covers, aligned to the golden (--golden: base names, cbs_name_map.json, the ignore list,
 # byte arrays echoed; see the tool) and compared with it by ovt_golden_run. No oracle binary is needed. Container
-# corpora (isobmff, matroska, mp4) are not registered yet: their goldens come from a bitstream filter's output.
-# The goldens are regenerated only in the oracle image (WI-0.554, WI-0.567); there is no regen script here.
+# corpora (isobmff, matroska, mp4; WI-1.126c) run `ovt syntax <container> --trace`, whose units come from the core
+# container mapping (WI-1.131), and trace_diff.py --container matches them to the golden traced from the
+# *_mp4toannexb output, a repeated sample-entry parameter set in the golden matching OVT's single copy (#953 item 1).
+# A generated stream that ships an elementary file and an .mp4 (syn_*_gop60_1080p, ...) was traced from the .mp4,
+# its primary file (h26x-index.json input_sha256 equals the manifest's .mp4 sha256), which @CORPUS@ resolves to.
+# Every H.264/HEVC trace_headers golden is registered; an entry that is neither Annex B nor a known container stops
+# the configure (WI-1.126c AT3). The goldens are regenerated only in the oracle image (WI-0.554, WI-0.567); there is
+# no regen script here.
 if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
   ovt_corpora_index(_tg_corpora_index)
   file(STRINGS "${_tg_corpora_index}" _tg_index_lines)
@@ -238,6 +244,7 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
   string(JSON _tg_entries GET "${_tg_manifest}" entries)
   string(JSON _tg_count LENGTH "${_tg_entries}")
   set(_tg_annexb "")
+  set(_tg_containers "")
   math(EXPR _tg_last "${_tg_count} - 1")
   foreach(i RANGE ${_tg_last})
     string(JSON _tg_entry GET "${_tg_entries}" ${i})
@@ -247,19 +254,28 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
       string(JSON _tg_container GET "${_tg_entry}" containers 0)
     endif()
     set(_tg_raw "")
+    set(_tg_mp4 "")
     if(_tg_container STREQUAL "")
-      # generated streams (syn_*) name no container: a lone .264/.265 file is an Annex B elementary stream
+      # generated streams (syn_*) name no container: a lone .264/.265 file is an Annex B elementary stream; with an
+      # .mp4 among the files, the .mp4 is the primary file the oracle traced
       string(JSON _tg_files_count ERROR_VARIABLE _tg_err LENGTH "${_tg_entry}" files)
-      if(NOT _tg_err AND _tg_files_count EQUAL 1)
-        string(JSON _tg_file_name MEMBER "${_tg_entry}" files 0)
-        if(_tg_file_name MATCHES "\\.26[45]$")
-          set(_tg_raw TRUE)
-        endif()
+      if(NOT _tg_err AND _tg_files_count GREATER 0)
+        math(EXPR _tg_files_last "${_tg_files_count} - 1")
+        foreach(k RANGE ${_tg_files_last})
+          string(JSON _tg_file_name MEMBER "${_tg_entry}" files ${k})
+          if(_tg_file_name MATCHES "\\.mp4$")
+            set(_tg_mp4 TRUE)
+          elseif(_tg_files_count EQUAL 1 AND _tg_file_name MATCHES "\\.26[45]$")
+            set(_tg_raw TRUE)
+          endif()
+        endforeach()
       endif()
     endif()
+    string(JSON _tg_id GET "${_tg_entry}" id)
     if(_tg_container STREQUAL "annexb" OR _tg_raw)
-      string(JSON _tg_id GET "${_tg_entry}" id)
       list(APPEND _tg_annexb "${_tg_id}")
+    elseif(_tg_container MATCHES "^(isobmff|matroska|mp4)$" OR _tg_mp4)
+      list(APPEND _tg_containers "${_tg_id}")
     endif()
   endforeach()
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/h26x-index.json")
@@ -268,6 +284,7 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
   string(JSON _tg_index_entries GET "${_tg_text}" entries)
   string(JSON _tg_index_count LENGTH "${_tg_index_entries}")
   math(EXPR _tg_index_last "${_tg_index_count} - 1")
+  set(_tg_unregistered "")
   foreach(i RANGE ${_tg_index_last})
     string(JSON _tg_id MEMBER "${_tg_index_entries}" ${i})
     string(
@@ -281,11 +298,20 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
       goldens
       trace_headers
       file)
-    if(_tg_none OR NOT _tg_id IN_LIST _tg_annexb)
+    if(_tg_none)
+      continue()
+    endif()
+    string(JSON _tg_codec GET "${_tg_index_entries}" "${_tg_id}" codec)
+    set(_tg_mode "")
+    if(_tg_id IN_LIST _tg_containers)
+      set(_tg_mode --container)
+    elseif(NOT _tg_id IN_LIST _tg_annexb)
+      if(_tg_codec MATCHES "^h26[45]$")
+        list(APPEND _tg_unregistered "${_tg_id}")
+      endif()
       continue()
     endif()
     string(JSON _tg_pictures GET "${_tg_index_entries}" "${_tg_id}" goldens trace_headers pictures)
-    string(JSON _tg_codec GET "${_tg_index_entries}" "${_tg_id}" codec)
     set(_tg_line ${_tg_index_lines})
     list(FILTER _tg_line INCLUDE REGEX "^${_tg_id}\\|")
     set(_tg_speed "")
@@ -315,10 +341,15 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
       ${_tg_pictures}
       --golden
       "${CMAKE_CURRENT_SOURCE_DIR}/${_tg_file}"
+      ${_tg_mode}
       --
       $<TARGET_FILE:ovt_cli>
       syntax
       @CORPUS@
       --trace)
   endforeach()
+  if(_tg_unregistered)
+    message(FATAL_ERROR "syntax_trace_golden: H.264/HEVC trace_headers goldens with neither an Annex B nor a known "
+                        "container corpus (WI-1.126c AT3): ${_tg_unregistered}")
+  endif()
 endif()
