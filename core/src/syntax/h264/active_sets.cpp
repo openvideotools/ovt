@@ -84,6 +84,21 @@ ScalingMatrices flat_matrices() {
   return m;
 }
 
+// The caller parsed a first slice's header against the tables as they stand, before end_picture() lets the held-back
+// sets take effect. SPS entries are only ever replaced, so the one thing that can make the header unresolvable
+// afterwards is a held-back PPS that moves to an SPS id with no entry. Such a PPS is dropped: the picture keeps the
+// PPS its slice header was parsed with. (Found by ovt_fuzz_h264_index; the callers rely on activate() succeeding.)
+template <typename PendingPps, typename SpsTable>
+void drop_unresolvable_pending_pps(PendingPps& pending, const SpsTable& sps_table, uint32_t pps_id) {
+  if (pps_id >= pending.size() || !pending[pps_id].value) {
+    return;
+  }
+  const unsigned sps_id = pending[pps_id].value->seq_parameter_set_id;
+  if (sps_id >= sps_table.size() || !sps_table[sps_id].value) {
+    pending[pps_id] = {};
+  }
+}
+
 }  // namespace
 
 ScalingMatrices resolve_scaling_matrices(const Sps& sps, const Pps& pps) {
@@ -225,19 +240,9 @@ const ParameterSets& ActiveSets::parameter_sets(std::vector<SetDiagnostic>& diag
 std::optional<Activation> ActiveSets::activate(const NalHeader& nal, const SliceHeader& sh, bool starts_picture,
                                                std::vector<SetDiagnostic>& diags) {
   const uint32_t pps_id = sh.pic_parameter_set_id;
+  const bool subset = nal.nal_unit_type == 20 || nal.nal_unit_type == 21;
   if (starts_picture) {
-    // The caller parsed `sh` against the tables as they stand, before end_picture() lets the held-back sets take
-    // effect. SPS entries are only ever replaced, so the one thing that can make the header unresolvable afterwards
-    // is a held-back PPS that moves to an SPS id with no entry. Such a PPS is dropped: the picture keeps the PPS its
-    // slice header was parsed with. (Found by ovt_fuzz_h264_index; the callers rely on activate() succeeding.)
-    if (pps_id < kMaxPps && pps_pending_[pps_id].value) {
-      const unsigned pending_sps_id = pps_pending_[pps_id].value->seq_parameter_set_id;
-      const bool subset_slice = nal.nal_unit_type == 20 || nal.nal_unit_type == 21;
-      const auto& tbl = subset_slice ? subset_sps_ : sps_;
-      if (pending_sps_id >= kMaxSps || !tbl[pending_sps_id].value) {
-        pps_pending_[pps_id] = {};
-      }
-    }
+    drop_unresolvable_pending_pps(pps_pending_, subset ? subset_sps_ : sps_, pps_id);
     end_picture();
   }
   if (pps_id >= kMaxPps || !pps_[pps_id].value) {
@@ -249,7 +254,6 @@ std::optional<Activation> ActiveSets::activate(const NalHeader& nal, const Slice
   }
   PpsEntry& pe = pps_[pps_id];
   const unsigned sps_id = pe.value->seq_parameter_set_id;
-  const bool subset = nal.nal_unit_type == 20 || nal.nal_unit_type == 21;
   const auto& table = subset ? subset_sps_ : sps_;
   if (sps_id >= kMaxSps || !table[sps_id].value) {
     diags.push_back(
