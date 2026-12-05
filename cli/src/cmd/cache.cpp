@@ -3,7 +3,7 @@
 //
 // `ovt cache` (chapter 12 §12.2.13, WI-1.509) over the cache C API of ovt/cache.h (§12.3.14).
 //
-// SPEC-ASSUMPTION(#673): (1) import goes through the RecordIo seam until the C API wrappers exist; (2) a
+// SPEC-ASSUMPTION(#673): (1) import goes through the RecordIo seam (record_io_c.cpp: the C API); (2) a
 // FrameAnalysis names its entry through the envelope's input.source_hash or its PlaneRef blob ids (else exit 2); (3)
 // every `clear` needs --yes or a TTY answer. (4) Library failures are reported as CLI-0009 diagnostics (no cache code
 // is registered for the CLI).

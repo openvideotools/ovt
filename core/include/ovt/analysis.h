@@ -47,11 +47,11 @@ typedef struct ovt_Analysis ovt_Analysis;
  * when none is registered; an unknown id or a plugin for another codec is OVT_E_INVALID_ARG). The session owns
  * the stream's PictureStore (chapter 06 §6.6.3 budgets are per open stream). @p stream must outlive the session.
  */
-OVT_API ovt_status ovt_analysis_open(ovt_Stream* stream, const char* plugin_id, ovt_Analysis** out);
+OVT_API ovt_status ovt_analysis_open(ovt_Stream* stream, const char* plugin_id, ovt_Analysis** out) OVT_NOEXCEPT;
 /** The id of the plugin the session uses (handle-owned string); NULL for NULL. */
-OVT_API const char* ovt_analysis_plugin_id(const ovt_Analysis* analysis);
+OVT_API const char* ovt_analysis_plugin_id(const ovt_Analysis* analysis) OVT_NOEXCEPT;
 /** The plugin's capabilities (owned by the plugin for the life of the process); NULL for NULL. */
-OVT_API const ovt_AnalysisCaps* ovt_analysis_caps(const ovt_Analysis* analysis);
+OVT_API const ovt_AnalysisCaps* ovt_analysis_caps(const ovt_Analysis* analysis) OVT_NOEXCEPT;
 
 /**
  * Decodes from the nearest random access point up to @p decode_index (GOP-local, ADR-009), reusing the warm
@@ -67,7 +67,7 @@ OVT_API const ovt_AnalysisCaps* ovt_analysis_caps(const ovt_Analysis* analysis);
  * module (chapter 07 §7.9.5).
  */
 OVT_API ovt_status ovt_analysis_frame(ovt_Analysis* analysis, int decode_index, uint32_t plane_stage_mask, ovt_Job* job,
-                                      ovt_Buffer* out);
+                                      ovt_Buffer* out) OVT_NOEXCEPT;
 
 /**
  * Per-frame callback of ovt_analysis_range(): @p frame_analysis is a FrameAnalysis FlatBuffer (not size-prefixed)
@@ -93,7 +93,8 @@ typedef int (*ovt_analysis_frame_fn)(const ovt_Buffer* frame_analysis, void* use
  * range done (FR-API-004).
  */
 OVT_API ovt_status ovt_analysis_range(ovt_Analysis* analysis, int first_decode_index, int last_decode_index,
-                                      uint32_t plane_stage_mask, ovt_Job* job, ovt_analysis_frame_fn cb, void* user);
+                                      uint32_t plane_stage_mask, ovt_Job* job, ovt_analysis_frame_fn cb,
+                                      void* user) OVT_NOEXCEPT;
 
 /**
  * The plane @p blob_id (a FrameAnalysis.planes[].blob_id of this session) as a read-only view into the handle's
@@ -103,15 +104,15 @@ OVT_API ovt_status ovt_analysis_range(ovt_Analysis* analysis, int first_decode_i
  * ANA-LRU-0001 "plane blob '<blob_id>' is no longer resident (evicted from the <n>-frame plane LRU)" (§12.3.10
  * registry); a blob id this handle never delivered leaves no last error.
  */
-OVT_API ovt_status ovt_analysis_plane(ovt_Analysis* analysis, const char* blob_id, ovt_PlaneView* out);
+OVT_API ovt_status ovt_analysis_plane(ovt_Analysis* analysis, const char* blob_id, ovt_PlaneView* out) OVT_NOEXCEPT;
 /**
  * Like ovt_analysis_plane() but returns a caller-owned, tightly packed copy (stride = width * sample_bytes,
  * rows back to back, little-endian samples) in *@p out.
  */
-OVT_API ovt_status ovt_analysis_plane_copy(ovt_Analysis* analysis, const char* blob_id, ovt_Buffer* out);
+OVT_API ovt_status ovt_analysis_plane_copy(ovt_Analysis* analysis, const char* blob_id, ovt_Buffer* out) OVT_NOEXCEPT;
 
 /** Destroys the decoder instance and the plane store, then frees the handle. NULL is a no-op. */
-OVT_API void ovt_analysis_close(ovt_Analysis* analysis);
+OVT_API void ovt_analysis_close(ovt_Analysis* analysis) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }
