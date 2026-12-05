@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--ols contributors -->
+<!-- SPDX-License-Idenwith r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2104" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/.ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" milignment="t]rue" fri“¡Rate="30">
+      <ContentProtection schemeIdUri="urdash:mp4protection:2011" value="cenc"
+               on="120000" startNumber="1"
+                       initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+         aptationSet id="2" lang="en" mimeType="audio/mp4" cdecs="mp4a.40.2">>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplatetem sciale="1000" startNumber="0" duration="40%0"
+                    />
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
