@@ -129,8 +129,12 @@ quint64 JobsModel::enqueue(const QString& name, JobBody body, const QString& own
       shared->phase = kFinished;
     });
   }
-  if (!timer_.isActive()) {
+  // The timer idles at 1 s while only finished entries linger (tick()); a new job needs the fast tick at once, or
+  // its completion would be seen up to a second late (WI-2.480: the analysis band waits for the arrival).
+  if (timer_.interval() != kTickMs) {
     timer_.setInterval(kTickMs);
+  }
+  if (!timer_.isActive()) {
     timer_.start();
   }
   Q_EMIT changed();
@@ -161,7 +165,7 @@ void JobsModel::cancelAll() {
   }
 }
 
-void JobsModel::cancelOwner(const QString& owner, std::chrono::milliseconds wait) {
+bool JobsModel::cancelOwner(const QString& owner, std::chrono::milliseconds wait) {
   for (const auto& entry : entries_) {
     if (entry->owner == owner && entry->active()) {
       ovt_job_cancel(entry->shared->job.get());
@@ -177,17 +181,30 @@ void JobsModel::cancelOwner(const QString& owner, std::chrono::milliseconds wait
     QThread::msleep(5);
   }
   tick();
+  bool all_finished = true;
   for (int row = static_cast<int>(entries_.size()) - 1; row >= 0; --row) {
     const auto& entry = entries_[static_cast<std::size_t>(row)];
     if (entry->owner == owner && entry->active()) {  // detach: the worker still holds the shared state
       const QString name = entry->name;
+      detached_.emplace_back(owner, entry->shared);
       beginRemoveRows({}, row, row);
       entries_.erase(entries_.begin() + row);
       endRemoveRows();
       Q_EMIT jobDetached(name);
+      all_finished = false;
     }
   }
+  if (!all_finished && !timer_.isActive()) {
+    timer_.start();
+  }
   Q_EMIT changed();
+  return all_finished && !ownerBusy(owner);
+}
+
+bool JobsModel::ownerBusy(const QString& owner) const {
+  return std::ranges::any_of(entries_, [&](const auto& e) { return e->owner == owner && e->active(); }) ||
+         std::ranges::any_of(detached_,
+                             [&](const auto& d) { return d.first == owner && d.second->phase != kFinished; });
 }
 
 void JobsModel::clearFinished() {
@@ -275,13 +292,29 @@ void JobsModel::tick() {
   for (const auto& [id, status] : finished) {
     Q_EMIT jobFinished(id, status);
   }
+  // Detached jobs: an owner is idle once the last of its detached jobs has returned from its body.
+  std::vector<QString> idle;
+  for (auto it = detached_.begin(); it != detached_.end();) {
+    if (it->second->phase.load() == kFinished) {
+      QString owner = it->first;
+      it = detached_.erase(it);
+      if (std::ranges::none_of(detached_, [&](const auto& d) { return d.first == owner; })) {
+        idle.push_back(std::move(owner));
+      }
+    } else {
+      ++it;
+    }
+  }
   prune(std::chrono::steady_clock::now());
-  const int wanted = activeCount() > 0 ? kTickMs : 1000;
+  const int wanted = activeCount() > 0 || !detached_.empty() ? kTickMs : 1000;
   if (timer_.interval() != wanted) {
     timer_.setInterval(wanted);
   }
-  if (entries_.empty()) {
+  if (entries_.empty() && detached_.empty()) {
     timer_.stop();
+  }
+  for (const QString& owner : idle) {
+    Q_EMIT ownerIdle(owner);
   }
 }
 

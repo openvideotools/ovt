@@ -49,10 +49,10 @@ DECODER_DIRS = [ROOT / "core" / "src" / "container" / "isobmff"]
 # §8.2.10 step 4: the hand-maintained kind lists.
 K_CONTAINERS = set(
     "moov trak edts mdia minf dinf stbl mvex moof traf mfra udta meta ipco iprp sinf schi tref iref ilst wave gmhd "
-    "tapt strk strd".split()
+    "tapt strk strd trgr grpl clip matt".split()
 )
 K_OPAQUE = set("mdat idat free skip wide".split())
-K_CONTAINER_WITH_PREFIX = set("stsd dref iinf ipma meta".split())
+K_CONTAINER_WITH_PREFIX = set("stsd dref iinf ipma meta ipro".split())
 # Boxes whose payload may legitimately end with bytes the syntax does not describe (avcC: the profile-dependent
 # extension is often missing or padded).
 K_TRAILING_DATA_OK = {"avcC"}
@@ -554,13 +554,18 @@ def render_cpp(rows: list[Row], tables: dict[str, list], inputs: Path) -> str:
 DECODER_RE = re.compile(r'OVT_BOX_DECODER\(\s*"([^"]*)"')
 
 
+def unescape_octal(s: str) -> str:
+    """`\\251nam` (the source spelling of a Latin-1 fourcc such as `©nam`) to the string with that byte."""
+    return re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), s)
+
+
 def hand_decoders() -> list[tuple[str, str]]:
     """(fourcc, file) of every OVT_BOX_DECODER( registration under core/src/container/isobmff (step 6)."""
     found = []
     for d in DECODER_DIRS:
         for path in sorted(d.rglob("*.cpp")):
             for m in DECODER_RE.finditer(path.read_text("utf-8")):
-                found.append((m.group(1), path.relative_to(ROOT).as_posix()))
+                found.append((unescape_octal(m.group(1)), path.relative_to(ROOT).as_posix()))
     return found
 
 

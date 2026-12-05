@@ -26,8 +26,14 @@ add_executable(
   ../src/project.cpp
   models/test_keymap.cpp
   models/test_goto_parser.cpp
+  models/test_spec_ref.cpp
   models/test_dock_model.cpp
   models/test_bookmarks_model.cpp
+  models/test_frame_analysis_store.cpp
+  models/test_stream_session.cpp
+  ../src/stream_session.cpp
+  ../src/models/analysis_host.cpp
+  models/test_stats_aggregator.cpp
   models/test_sample_streams.cpp
   models/test_picture_controller.cpp
   models/test_compare_controller.cpp
@@ -35,6 +41,10 @@ add_executable(
   models/test_android_state.cpp
   ../src/platform/android_state.cpp
   models/test_hex_model.cpp
+  models/test_syntax_tree_model.cpp
+  ../src/models/syntax_glossary.cpp
+  ../src/models/syntax_tree_model.cpp
+  ../src/models/syntax_filter_proxy.cpp
   ../src/picture_controller.cpp
   ../src/compare_controller.cpp
   ../src/models/hdr_metadata_model.cpp
@@ -43,6 +53,7 @@ add_executable(
   ../src/settings.cpp
   ../src/keymap.cpp
   ../src/goto_parser.cpp
+  ../src/spec_ref.cpp
   ../src/platform/platform.cpp
   ../src/models/jobs_model.cpp
   ../src/models/sample_streams.cpp
@@ -58,6 +69,9 @@ add_executable(
   ../src/models/ref_graph_layout.cpp
   ../src/models/unit_list_model.cpp
   ../src/models/bookmarks_model.cpp
+  ../src/models/frame_analysis_store.cpp
+  ../src/models/stats_aggregator.cpp
+  ../../core/src/model/yuview_csv.cpp
   ../src/dock/dock_model.cpp)
 set_target_properties(ovt_tests_app_models PROPERTIES AUTOMOC ON)
 qt_add_resources(
@@ -70,6 +84,10 @@ qt_add_resources(
   FILES
   "${PROJECT_SOURCE_DIR}/docs/spec/schemas/settings.schema.json"
   "${PROJECT_SOURCE_DIR}/docs/spec/schemas/ovtproj.schema.json")
+# The Syntax panel's glossary (WI-1.457), at the path the application module gives it.
+set_source_files_properties("${PROJECT_SOURCE_DIR}/docs/spec/02-glossary.md" PROPERTIES QT_RESOURCE_ALIAS glossary.md)
+qt_add_resources(ovt_tests_app_models glossary PREFIX /qt/qml/OvtStudio FILES
+                 "${PROJECT_SOURCE_DIR}/docs/spec/02-glossary.md")
 target_include_directories(ovt_tests_app_models PRIVATE ../src ../src/platform models . ../../core/src)
 target_link_libraries(
   ovt_tests_app_models
@@ -81,11 +99,15 @@ target_link_libraries(
           ovt::core
           "$<BUILD_INTERFACE:ovt_schemas>"
           ovt::flags
-          ${Catch2_TARGET})
-target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS)
+          ${Catch2_TARGET}
+          ovt_test_support)
+target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)
-ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui)
+# OVT_PLUGIN_PATH: the [needs-corpus] cases of the Statistics panel and the file-open chain analyse real frames with the
+# plugins built into this tree (plugins/lib), as the Mini run of WI-2.485 needed.
+ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
+                         "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
 
 # ---- Test IPC (WI-1.465): the command dispatch and the socket server against a small QML scene -----------------
 # Only with OVT_ENABLE_TEST_IPC (app/CMakeLists.txt). Its own executable: it needs a QGuiApplication on the offscreen platform, the model tests a QCoreApplication.

@@ -13,11 +13,56 @@
 #include <QTemporaryDir>
 #include <QtGlobal>
 
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <thread>
+#include <utility>
+#include <vector>
+
+#include "models/analysis_host.h"
+#include "models/diagnostics_model.h"
+#include "models/frame_analysis_store.h"
+#include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
+#include "ovt_model_generated.h"
 #include "platform/platform.h"
 #include "project.h"
 #include "synthetic_index.h"
+
+// A FrameAnalyzer that delivers a minimal FrameAnalysis, held back while `hold` is set (tst_analysis_band.qml).
+class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
+ public:
+  std::atomic<bool> hold{false};
+
+  ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) override {
+    while (hold.load()) {
+      if (ovt_job_is_cancelled(job) != 0) {
+        return OVT_E_CANCELLED;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    // A 16 x 1 cell grid whose first (decode_index % 16 + 1) cells are Intra and the rest Inter, so that the
+    // Statistics charts (tst_statistics_charts.qml) change with every frame that arrives.
+    ovt::fb::FrameAnalysisT fa;
+    fa.schema_version = 1;
+    fa.plugin_version = std::to_string(decode_index);
+    fa.grid = std::make_unique<ovt::fb::CellGridT>();
+    fa.grid->cells_w = 16;
+    fa.grid->cells_h = 1;
+    for (int i = 0; i < 16; ++i) {
+      fa.grid->pred.push_back(i <= decode_index % 16 ? 1 : 2);
+    }
+    flatbuffers::FlatBufferBuilder builder;
+    builder.Finish(ovt::fb::FrameAnalysis::Pack(builder, &fa));
+    const std::span<const std::uint8_t> bytes(builder.GetBufferPointer(), builder.GetSize());
+    out.assign(bytes.begin(), bytes.end());
+    return OVT_OK;
+  }
+};
 
 class Setup : public QObject {
   Q_OBJECT
@@ -31,6 +76,9 @@ class Setup : public QObject {
     index_model_.setIndex(StreamIndexHandle::adopt(build_index(gop60(300, 1500), 1, 90000)));
     engine_ = engine;
     engine->rootContext()->setContextProperty(QStringLiteral("testIndex"), &index_model_);
+    // The Syntax panel test (tst_syntax.qml): unit 1 of a two-frame index carries an SPS-like header tree.
+    syntax_model_.setIndex(StreamIndexHandle::adopt(syntax_index()));
+    engine->rootContext()->setContextProperty(QStringLiteral("testSyntaxIndex"), &syntax_model_);
     engine->rootContext()->setContextProperty(QStringLiteral("testSetup"), this);
   }
 
@@ -40,6 +88,49 @@ class Setup : public QObject {
     const int type_id = qmlTypeId("OvtStudio", 1, 0, "Selection");
     if (auto* selection = engine_->singletonInstance<ovt::app::SelectionModel*>(type_id)) {
       selection->setIndex(index_model_.selectionIndex());
+    }
+  }
+
+  // Called by tst_SpecRefPopup.qml: one Errors-tab row, with or without a spec_ref (DiagnosticsModel::addGui has none).
+  void setDiagnostics(const QStringList& spec_refs) {
+    const int type_id = qmlTypeId("OvtStudio", 1, 0, "DiagnosticsModel");
+    auto* model = engine_->singletonInstance<ovt::app::DiagnosticsModel*>(type_id);
+    if (model == nullptr) {
+      return;
+    }
+    std::vector<ovt::app::DiagnosticEntry> entries;
+    for (qsizetype i = 0; i < spec_refs.size(); ++i) {
+      ovt::app::DiagnosticEntry entry;
+      entry.severity = ovt::app::DiagSeverity::Error;
+      entry.code = QStringLiteral("SYN-H264-%1").arg(i + 1, 4, 10, QLatin1Char('0'));
+      entry.message = QStringLiteral("test row %1").arg(i);
+      entry.spec_ref = spec_refs.at(i);
+      entries.push_back(entry);
+    }
+    model->setSource(QStringLiteral("test/specref"), std::move(entries));
+  }
+
+  // Called by tst_analysis_band.qml: gives the Picture panel an analysis store over a fake analyzer; `hold` keeps
+  // the first job running until releaseAnalysis().
+  void attachAnalysis(bool hold) {
+    analyzer_.hold = hold;
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    const int host_id = qmlTypeId("OvtStudio", 1, 0, "AnalysisHost");
+    auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id);
+    if (auto* host = engine_->singletonInstance<ovt::app::AnalysisHost*>(host_id)) {
+      host->attach(jobs, &analyzer_, QStringLiteral("test/analysis"));
+    }
+  }
+  void releaseAnalysis() { analyzer_.hold = false; }
+  void detachAnalysis() {
+    analyzer_.hold = false;
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    const int host_id = qmlTypeId("OvtStudio", 1, 0, "AnalysisHost");
+    if (auto* host = engine_->singletonInstance<ovt::app::AnalysisHost*>(host_id)) {
+      host->detach();
+    }
+    if (auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id)) {
+      jobs->cancelOwner(QStringLiteral("test/analysis"));
     }
   }
 
@@ -55,9 +146,39 @@ class Setup : public QObject {
   }
 
  private:
+  static std::vector<std::uint8_t> syntax_index() {
+    using namespace ovt::fb;
+    const std::vector<std::uint8_t> bytes = ovt::app::testing::build_index(ovt::app::testing::gop60(2, 1500), 1, 90000);
+    std::unique_ptr<StreamIndexT> index(flatbuffers::GetRoot<StreamIndex>(bytes.data())->UnPack());
+    auto leaf = [](const char* name, std::uint64_t value, std::uint64_t bit, std::uint32_t len) {
+      auto n = std::make_unique<SyntaxNodeT>();
+      n->name = name;
+      n->kind = SyntaxValueKind::UInt;
+      n->uvalue = value;
+      n->descriptor = "ue(v)";
+      n->spec_ref = "H.264 7.3.2.1.1";
+      n->span = std::make_unique<BitSpan>(bit, len);
+      return n;
+    };
+    auto root = std::make_unique<SyntaxNodeT>();
+    root->name = "seq_parameter_set_data";
+    root->span = std::make_unique<BitSpan>(8, 64);
+    root->children.push_back(leaf("seq_parameter_set_id", 0, 32, 1));
+    root->children.push_back(leaf("chroma_format_idc", 1, 33, 3));
+    root->children.push_back(leaf("log2_max_frame_num_minus4", 0, 36, 1));
+    root->children.push_back(leaf("log2_max_pic_order_cnt_lsb_minus4", 2, 37, 5));
+    index->units[1]->header = std::move(root);
+    flatbuffers::FlatBufferBuilder fbb;
+    fbb.Finish(StreamIndex::Pack(fbb, index.get()));
+    const auto span = fbb.GetBufferSpan();
+    return {span.begin(), span.end()};
+  }
+
+  FakeAnalyzer analyzer_;
   QTemporaryDir config_dir_;
   QQmlEngine* engine_ = nullptr;
   ovt::app::StreamIndexModel index_model_;
+  ovt::app::StreamIndexModel syntax_model_;
 };
 
 QUICK_TEST_MAIN_WITH_SETUP(tst_main, Setup)

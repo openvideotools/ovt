@@ -218,6 +218,9 @@ class Entry {
   /// deleted instead (I6), and the result is std::nullopt.
   [[nodiscard]] std::optional<PlaneData> get_plane(std::uint32_t decode_index, fb::PlaneStage stage,
                                                    std::uint8_t plane) const;
+  /// Whether a plane file for (@p decode_index, @p stage, @p plane) is present (a stat, no read and no I6 check;
+  /// WI-2.152 derives a disk record's stage mask from it). false for a stage or plane outside the enum.
+  [[nodiscard]] bool has_plane(std::uint32_t decode_index, fb::PlaneStage stage, std::uint8_t plane) const noexcept;
 
   /// reports/<kind>.fb.zst (zstd level 3), an opaque FlatBuffer ("metrics", "hdr", "verify", ...). @p kind
   /// matches [A-Za-z0-9_-]{1,32}, else CacheError(OVT_E_INVALID_ARG).
