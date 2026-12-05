@@ -70,6 +70,16 @@ TestCase {
     }
 
 
+    // A short outline of the item tree (class, visibility, size) for the failure message.
+    function describe(item, depth) {
+        let text = "\n" + " ".repeat(depth) + item + " v=" + item.visible + " " + item.width + "x" + item.height
+        if (depth < 4) {
+            for (let i = 0; i < item.children.length && i < 8; ++i)
+                text += describe(item.children[i], depth + 1)
+        }
+        return text
+    }
+
     function scan(component, name) {
         const stage = createTemporaryObject(stageComponent, null)
         verify(stage !== null)
@@ -79,7 +89,7 @@ TestCase {
         wait(50)
         const found = []
         collectControls(panel, found)
-        verify(found.length > 0, name + " has no controls")
+        verify(found.length > 0, name + " has no controls; " + describe(panel, 0))
         for (const control of found) {
             verify(control.height >= 48, name + " " + control + " " + control.objectName + " " + control.text + " height "
                    + control.height)
