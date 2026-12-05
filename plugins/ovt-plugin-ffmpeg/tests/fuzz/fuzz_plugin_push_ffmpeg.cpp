@@ -6,13 +6,17 @@
 // split at Annex B start codes (the whole rest is one unit without a start code) and pushed unit by unit, one access
 // unit per VCL unit. Every status must be OVT_OK or OVT_E_CORRUPT (a decoder error is OVT_E_CORRUPT), and every
 // FrameAnalysis the plugin returns must pass the FlatBuffers verifier; anything else, like a crash or a sanitizer
-// report, is a finding. A crash inside FFmpeg itself is reported upstream and the input kept under
-// core/tests/fuzz/regressions/plugin_push_ffmpeg/ with the replay marked [xfail-upstream] (§14.7.1).
+// report, is a finding. Work per input is bounded, because every access unit after an SPS of a giant picture decodes
+// a whole concealed picture (nightly timeout of 2026-12-05): the plugin's fuzzing build allows pictures of at most
+// 921 600 luma samples (1280x720), and once the frames pulled reach kSampleBudget samples no further unit is pushed
+// and the decoder is destroyed without a flush. A crash inside FFmpeg itself is reported upstream and the input kept
+// under core/tests/fuzz/regressions/plugin_push_ffmpeg/ with the replay marked [xfail-upstream] (§14.7.1).
 // Seeds: core/tests/fuzz/corpus/plugin_push_ffmpeg/ (hand-made I_PCM pictures of tests/h264_synth.hpp and two 32x16
 // x264 clips, one CAVLC baseline, one CABAC main with P and B pictures).
 
 #include <flatbuffers/flatbuffers.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -26,6 +30,10 @@
 namespace {
 
 constexpr uint32_t kReconMask = 1U << 0;  // ovt.fb.PlaneStage.Reconstruction
+// Luma samples of the frames pulled after which an input stops: 16 pictures of the fuzzing build's largest size
+// (H264Analysis::kFuzzMaxPictureSamples). libavcodec holds at most 16 decoded frames for reordering, so at most
+// 33 such pictures are decoded per input.
+constexpr uint64_t kSampleBudget = uint64_t{16} * 3600 * 256;
 
 // A finding that is not a crash of the decoder: the plugin broke its own contract.
 [[noreturn]] void contract_violation() {
@@ -48,7 +56,8 @@ void expect_ok_or_corrupt(ovt_status st) {
   }
 }
 
-void drain(const ovt_AnalysisDecoderApi& api, ovt_AnalysisDecoder* dec, uint32_t planes) {
+// Pulls every ready frame; adds the luma samples of each to *samples.
+void drain(const ovt_AnalysisDecoderApi& api, ovt_AnalysisDecoder* dec, uint32_t planes, uint64_t* samples) {
   for (;;) {
     ovt_Buffer fb{};
     if (api.pull(dec, planes, &fb) != OVT_OK || fb.data == nullptr) {
@@ -57,6 +66,11 @@ void drain(const ovt_AnalysisDecoderApi& api, ovt_AnalysisDecoder* dec, uint32_t
     flatbuffers::Verifier verifier(fb.data, fb.size);
     if (!ovt::fb::VerifyFrameAnalysisBuffer(verifier)) {
       contract_violation();
+    }
+    const ovt::fb::FrameAnalysis* fa = ovt::fb::GetFrameAnalysis(fb.data);
+    if (fa->frame() != nullptr && fa->frame()->coded_size() != nullptr) {
+      const ovt::fb::Rect* coded = fa->frame()->coded_size();
+      *samples += static_cast<uint64_t>(std::max(coded->w(), 0)) * static_cast<uint64_t>(std::max(coded->h(), 0));
     }
     api.release(dec, fb);
   }
@@ -106,7 +120,12 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
   std::vector<std::pair<size_t, size_t>> units;
   split_units(data + 1, size - 1, &units);  // NOLINT(*-pro-bounds-pointer-arithmetic)
   int au = 0;
+  uint64_t samples = 0;
   for (const auto& [offset, length] : units) {
+    if (samples >= kSampleBudget) {
+      api.destroy(dec);  // the frames libavcodec still holds are already decoded: skip the flush
+      return 0;
+    }
     if (length == 0) {
       continue;
     }
@@ -116,10 +135,10 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       ++au;  // first_mb_in_slice == 0: a new access unit, as the host's splitter counts them
     }
     expect_ok_or_corrupt(api.push(dec, nal, length, au, 1000 + au));
-    drain(api, dec, planes);
+    drain(api, dec, planes, &samples);
   }
   expect_ok_or_corrupt(api.flush(dec));
-  drain(api, dec, planes);
+  drain(api, dec, planes, &samples);
   api.destroy(dec);
   return 0;
 }

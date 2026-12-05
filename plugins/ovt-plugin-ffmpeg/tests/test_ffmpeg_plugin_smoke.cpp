@@ -354,6 +354,44 @@ TEST_CASE("ffmpeg plugin: malformed avcC and arguments are rejected", "[fast][th
   CHECK(api.push(in.dec, pps.data(), pps.size(), 1, 0) == OVT_E_INVALID_ARG);  // never pushed to after flush
 }
 
+TEST_CASE("ffmpeg plugin: pictures above Level 6.2 MaxFS are rejected, not decoded", "[fast][third_party]") {
+  // 16384x8192 (524 288 macroblocks, almost four times Level 6.2 MaxFS): libavcodec would allocate, conceal and
+  // export every macroblock of it for each access unit (2026-12-05 nightly fuzz timeout). The plugin's
+  // AVCodecContext.max_pixels rejects it as corrupt; the next valid picture still decodes.
+  const std::vector<uint8_t> giant_sps = pcm_sps(1024, 512);
+  for (size_t i = 0; i + 2 < giant_sps.size(); ++i) {
+    REQUIRE((giant_sps[i] != 0 || giant_sps[i + 1] != 0 || giant_sps[i + 2] > 3));  // no emulation prevention needed
+  }
+  const ovt_AnalysisDecoderApi& api = plugin_api();
+  Instance in(api, 1);
+  REQUIRE(in.status == OVT_OK);
+  const std::vector<uint8_t> sps = pcm_sps();
+  const std::vector<uint8_t> pps = pcm_pps();
+  int corrupt = 0;
+  const auto push = [&](const std::vector<uint8_t>& unit, int au) {
+    const ovt_status st = api.push(in.dec, unit.data(), unit.size(), au, au);
+    CHECK((st == OVT_OK || st == OVT_E_CORRUPT));
+    corrupt += st == OVT_E_CORRUPT ? 1 : 0;
+  };
+  std::vector<OutFrame> out;
+  push(giant_sps, 0);
+  push(pps, 0);
+  push(pcm_idr(0), 0);
+  drain(in, &out);
+  push(sps, 1);  // sends access unit 0
+  push(pps, 1);
+  push(pcm_idr(1), 1);
+  drain(in, &out);
+  const ovt_status st = api.flush(in.dec);
+  CHECK((st == OVT_OK || st == OVT_E_CORRUPT));
+  corrupt += st == OVT_E_CORRUPT ? 1 : 0;
+  drain(in, &out);
+  CHECK(corrupt >= 1);
+  REQUIRE(out.size() == 1);
+  CHECK(out[0].decode_index == 1);
+  CHECK(out[0].planes[0] == pcm_plane(1, 0));
+}
+
 TEST_CASE("ffmpeg plugin: garbage units never crash the plugin", "[fast][third_party]") {
   const ovt_AnalysisDecoderApi& api = plugin_api();
   const Instance in(api, 2);
