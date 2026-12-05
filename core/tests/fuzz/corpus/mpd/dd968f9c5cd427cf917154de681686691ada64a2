@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FiightText: 2026 The Open Video Tools coifier: CCDASH--->
+Ô<MPD xmlns="urn:mpeg:dash:scema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/damimeTg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PTû40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtectio                        cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      entation>
+    </AdaptationSet>
+  </Period>
+</MPD>
