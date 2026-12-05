@@ -374,12 +374,33 @@ jobs:
     env:
       PRESET: linux-x64-fuzz
     steps:
+      # The fuzz loop below stops starting targets when one more would not leave time for the minimisation and upload
+      # steps: a job cancelled by its timeout uploads nothing and stages no corpus.
+      - name: Job start
+        run: echo "OVT_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/setup-ovt
         with:
           preset: linux-x64-fuzz
           triplet: x64-linux-ovt
+
+      # setup-ovt's ccache entry for this preset is gone by the next night (10 GB cap), so the build ran cold (32 to 59
+      # minutes). fuzz-smoke.yml saves a fuzz-only entry on every push to main; same preset and workspace path, so its
+      # objects hit here. Restore only: this job never saves it.
+      - name: ccache dir
+        id: ccachedir
+        run: |
+          echo "dir=$(ccache -k cache_dir)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore fuzz ccache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ steps.ccachedir.outputs.dir }}
+          key: fuzz-ccache-${{ steps.ccachedir.outputs.day }}
+          restore-keys: fuzz-ccache-
 
       # Same toolchain as fuzz-smoke.yml: the preset names clang-16 and jammy has up to clang-15. Bounded: on 12-04 an
       # apt.llvm.org download stalled here for 5 h 40 min until the job timeout cancelled the shard.
@@ -431,11 +452,19 @@ jobs:
           fi
           status=0
           i=0
+          # 350-minute job timeout less 25 minutes for minimisation, staging and uploads.
+          deadline=$((OVT_JOB_START + (350 - 25) * 60))
+          not_run=()
           for bin in "${bins[@]}"; do
             t="${bin##*/ovt_fuzz_}"
             [ "$t" != canary ] || continue
             [ $((i % 4)) -eq "$SHARD" ] || { i=$((i + 1)); continue; }
             i=$((i + 1))
+            # 20 minutes of fuzzing plus up to 10 minutes of crash minimisation.
+            if [ $(($(date +%s) + 1800)) -gt "$deadline" ]; then
+              not_run+=("$t")
+              continue
+            fi
             mkdir -p "corpus_cache/$t"
             echo "::group::$t"
             rc=0
@@ -459,6 +488,10 @@ jobs:
               echo "::error::$t runs without coverage instrumentation (OVT_SANITIZER must be fuzz)"
             fi
           done
+          if [ ${#not_run[@]} -gt 0 ]; then
+            status=1
+            echo "::error::shard $SHARD ran out of its time budget; not run: ${not_run[*]} (raise the shard count, chapter 13 §13.7.1)"
+          fi
           exit $status
 
       # Corpus minimisation: keep only the units of the union (cache + committed seeds) that add coverage, so the
