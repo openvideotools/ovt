@@ -224,10 +224,22 @@ const ParameterSets& ActiveSets::parameter_sets(std::vector<SetDiagnostic>& diag
 
 std::optional<Activation> ActiveSets::activate(const NalHeader& nal, const SliceHeader& sh, bool starts_picture,
                                                std::vector<SetDiagnostic>& diags) {
+  const uint32_t pps_id = sh.pic_parameter_set_id;
   if (starts_picture) {
+    // The caller parsed `sh` against the tables as they stand, before end_picture() lets the held-back sets take
+    // effect. SPS entries are only ever replaced, so the one thing that can make the header unresolvable afterwards
+    // is a held-back PPS that moves to an SPS id with no entry. Such a PPS is dropped: the picture keeps the PPS its
+    // slice header was parsed with. (Found by ovt_fuzz_h264_index; the callers rely on activate() succeeding.)
+    if (pps_id < kMaxPps && pps_pending_[pps_id].value) {
+      const unsigned pending_sps_id = pps_pending_[pps_id].value->seq_parameter_set_id;
+      const bool subset_slice = nal.nal_unit_type == 20 || nal.nal_unit_type == 21;
+      const auto& tbl = subset_slice ? subset_sps_ : sps_;
+      if (pending_sps_id >= kMaxSps || !tbl[pending_sps_id].value) {
+        pps_pending_[pps_id] = {};
+      }
+    }
     end_picture();
   }
-  const uint32_t pps_id = sh.pic_parameter_set_id;
   if (pps_id >= kMaxPps || !pps_[pps_id].value) {
     diags.push_back({Severity::Error, kMissingSets, fmt::format("slice references missing PPS {}", pps_id)});
     return std::nullopt;
