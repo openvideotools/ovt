@@ -38,3 +38,18 @@ Step 5: `ovt_golden_run` reads `.json.gz` goldens (`golden_isobmff_min_structura
 2026-11-30, macOS 15.8.2 on an Apple M4, `macos-arm64-debug`, PR head 71ee1b7, the 11 `syn_*` streams regenerated in the
 oracle image (sha256 equal to the manifest), `OVT_REQUIRE_CORPORA=1 ctest -R syntax_trace_golden_syn_`: 11 of 11 passed,
 0 skipped (WI-1.126b block, `docs/spec/07-bitstream-and-decoders.md`).
+
+## Record: WI-1.126d AV1 streams
+
+37 `syntax_trace_golden_<id>` tests, one per `trace_headers` golden of `tests/golden/av1-index.json` (21 `aom_*`
+conformance streams, 16 `syn_av1_*`; the 9 `syn_av1_*` not tagged `fast` are `SLOW`), plus
+`golden_syntax_trace_golden_all_registered` (WI-1.126d AT2: no `fast` stream with a golden is unregistered; the 18
+container-carried H.264/HEVC streams are reported as pending WI-1.126c). AV1 rules (#990): `--pictures` counts temporal
+units; a trace without temporal delimiters (Matroska) gets one per sample; unary runs, `lr_unit_shift` and
+`tx_mode_select` are compared in CBS's form; `zero_bit`, `trailing_zero_bits` and `tile_size_minus_1` are not
+compared (unit tests `test_av1_*` in `tools/tests/test_trace_diff.py`).
+
+2026-12-05, Ubuntu 24.04 x86_64 cloud container, GCC 13.3, `linux-x64-debug` (system dependencies), base main 5d48dab,
+`tools/fetch_corpora.py --sources aom --tags fast`, `ctest -R "syntax_trace_golden_(aom|syn_av1)|all_registered"`:
+22 of 22 run passed (21 `aom_*`, the registration check), 16 `syn_av1_*` skipped (generated corpus not available here).
+Output of `aom_av1_1_b8_05_mv` identical over two runs (sha256 `db7a687c…`).
