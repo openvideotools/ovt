@@ -29,6 +29,11 @@ add_executable(
   models/test_spec_ref.cpp
   models/test_dock_model.cpp
   models/test_bookmarks_model.cpp
+  models/test_frame_analysis_store.cpp
+  models/test_stream_session.cpp
+  ../src/stream_session.cpp
+  ../src/models/analysis_host.cpp
+  models/test_stats_aggregator.cpp
   models/test_sample_streams.cpp
   models/test_picture_controller.cpp
   models/test_compare_controller.cpp
@@ -64,6 +69,9 @@ add_executable(
   ../src/models/ref_graph_layout.cpp
   ../src/models/unit_list_model.cpp
   ../src/models/bookmarks_model.cpp
+  ../src/models/frame_analysis_store.cpp
+  ../src/models/stats_aggregator.cpp
+  ../../core/src/model/yuview_csv.cpp
   ../src/dock/dock_model.cpp)
 set_target_properties(ovt_tests_app_models PROPERTIES AUTOMOC ON)
 qt_add_resources(
@@ -93,10 +101,13 @@ target_link_libraries(
           ovt::flags
           ${Catch2_TARGET}
           ovt_test_support)
-target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS)
+target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)
-ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui)
+# OVT_PLUGIN_PATH: the [needs-corpus] cases of the Statistics panel and the file-open chain analyse real frames with the
+# plugins built into this tree (plugins/lib), as the Mini run of WI-2.485 needed.
+ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
+                         "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
 
 # ---- Test IPC (WI-1.465): the command dispatch and the socket server against a small QML scene -----------------
 # Only with OVT_ENABLE_TEST_IPC (app/CMakeLists.txt). Its own executable: it needs a QGuiApplication on the offscreen platform, the model tests a QCoreApplication.

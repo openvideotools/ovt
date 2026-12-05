@@ -55,6 +55,9 @@ QtObject {
         // Every panel but the Picture can be closed and re-opened (FR-GUI-001).
         if (id.indexOf("view.panels.") === 0)
             return id !== "view.panels.picture"
+        // Analyse frame (A, WI-2.480) needs a stream with an analysis session (AnalysisHost.store).
+        if (id === "analysis.frame")
+            return AnalysisHost.store !== null
         // NATIVE (HDR) output needs an HDR-capable display (R-ARCH-2, §11.2.4).
         if (id === "view.hdrOutput")
             return DisplayCaps.hdrCapable

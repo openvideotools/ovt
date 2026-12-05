@@ -140,7 +140,8 @@ Item {
             panelComponents: ({"picture": pictureComponent, "diagnostics": diagnosticsComponent,
                                "bookmarks": bookmarksComponent, "hdr": hdrComponent,
                                "display_caps": displayCapsComponent, "hex": hexComponent,
-                               "syntax": syntaxComponent})
+                               "syntax": syntaxComponent, "statistics": statisticsComponent,
+                               "timeline": timelineComponent, "units": unitsComponent})
         }
     }
 
@@ -193,5 +194,24 @@ Item {
         id: syntaxComponent
 
         SyntaxPanel {}
+    }
+
+    // The Timeline (§11.3.1, WI-1.455) and Unit list (§11.3.6, WI-1.459) panels, fed by the file-open chain (WI-2.490).
+    Component {
+        id: timelineComponent
+
+        TimelinePanel {}
+    }
+    Component {
+        id: unitsComponent
+
+        UnitListPanel {}
+    }
+
+    // The Statistics panel (§11.3.12, WI-2.485): distributions over a frame, the selection or a range.
+    Component {
+        id: statisticsComponent
+
+        StatisticsPanel {}
     }
 }

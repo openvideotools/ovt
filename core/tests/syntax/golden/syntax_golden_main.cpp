@@ -7,11 +7,13 @@
 //                         --names <cbs_name_map.json> --ignore <trace_headers_ignore.txt> --map <gst_map.json>
 //                         [--pictures <n>] (--corpus <id> | --input <file>) [--dump <file>]
 //
-// Parses the corpus file with OVT's header parsers (cut to the first <n> pictures, the cut the golden was made from)
+// Parses the corpus file with OVT's header parsers (cut to the first <n> pictures, or for AV1 the first <n> temporal
+// units, the cut the golden was made from)
 // and compares OVT's trees with the golden: trace_headers element by element (§14.4.1), gstparse member values
 // (§14.4.2). --dump writes OVT's syntax elements as JSON for debugging.
 // SPEC-ASSUMPTION(#603): this driver stands in for `ovt syntax` (WI-1.504) until it exists.
-// Exit: 0 equal, 1 different, 2 usage or input error, 77 skipped (corpus not fetched and OVT_REQUIRE_CORPORA unset).
+// Exit: 0 equal, 1 different (or a unit OVT could not parse), 2 usage or input error, 77 skipped (corpus not fetched
+// and OVT_REQUIRE_CORPORA unset).
 
 #include <fmt/format.h>
 
@@ -26,6 +28,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "syntax_golden.h"
@@ -108,25 +111,32 @@ nlohmann::json to_json(const std::vector<sg::Element>& elements) {
 
 // The units of the stream as the oracle saw them, parsed by OVT.
 std::vector<sg::ParsedUnit> parse_input(const std::filesystem::path& input, sg::Codec codec, unsigned pictures) {
+  if (codec == sg::Codec::kAv1) {
+    return sg::parse_av1(sg::av1_temporal_units(input, pictures));
+  }
   const std::string text = sg::read_text(input);
   std::vector<uint8_t> stream(text.begin(), text.end());
   if (!sg::looks_like_annexb(stream)) {
-    stream = sg::h264_container_to_annexb(input, kContainerPackets);
+    stream = sg::container_to_annexb(input, codec, kContainerPackets);
   }
   const auto all = sg::annexb_units(stream);
   const auto units = sg::cut_to_pictures(all, codec, pictures);
-  return sg::parse_h264(units);
+  return codec == sg::Codec::kH264 ? sg::parse_h264(units) : sg::parse_h265(units);
 }
 
-void print_parse_errors(const std::vector<sg::ParsedUnit>& parsed) {
+// Prints the diagnostics of the units whose parser stopped; true when there is any.
+bool print_parse_errors(const std::vector<sg::ParsedUnit>& parsed) {
+  bool any = false;
   for (const auto& u : parsed) {
     if (!u.parse_error) {
       continue;
     }
+    any = true;
     for (const auto& d : u.diagnostics) {
       std::cout << fmt::format("unit {} (type {}): parse error {} at bit {}\n", u.index, u.type, d.code, d.bit_offset);
     }
   }
+  return any;
 }
 
 int run(const Args& a) {
@@ -142,9 +152,6 @@ int run(const Args& a) {
       (a.corpus.empty() == a.input.empty())) {
     return usage("missing argument");
   }
-  if (*codec != sg::Codec::kH264) {
-    return usage("codec not supported yet: " + a.codec);
-  }
   std::filesystem::path input = a.input;
   if (!a.corpus.empty()) {
     const auto path = ovt::test::corpus_path(a.corpus);
@@ -156,14 +163,25 @@ int run(const Args& a) {
   }
 
   const auto parsed = parse_input(input, *codec, a.pictures);
-  const auto ovt = sg::ovt_elements(parsed, sg::read_list(a.ignore), sg::read_known(a.names, *codec));
+  const bool av1 = *codec == sg::Codec::kAv1;
+  auto ignored = sg::read_list(a.ignore);
+  if (av1) {
+    ignored.merge(sg::av1_ignored_names());
+  }
+  auto ovt = sg::ovt_elements(parsed, ignored, sg::read_known(a.names, *codec), av1);
+  if (av1) {
+    ovt = sg::av1_adapt_ovt(ovt, parsed);
+  }
   if (!a.dump.empty()) {
     std::ofstream(a.dump) << to_json(ovt).dump(1) << "\n";
   }
   const auto golden_doc = nlohmann::json::parse(sg::read_text(a.golden));
   std::vector<std::string> diffs;
   if (trace) {
-    const auto golden = sg::golden_elements(golden_doc, sg::read_rename(a.names, *codec));
+    auto golden = sg::golden_elements(golden_doc, sg::read_rename(a.names, *codec));
+    if (av1) {
+      golden = sg::av1_adapt_golden(std::move(golden));
+    }
     diffs = sg::compare_elements(golden, ovt);
     std::cout << fmt::format("{}: {} units parsed, {} golden elements, {} OVT elements\n", input.filename().string(),
                              parsed.size(), golden.size(), ovt.size());
@@ -172,7 +190,11 @@ int run(const Args& a) {
     std::cout << fmt::format("{}: {} units parsed, {} golden units\n", input.filename().string(), parsed.size(),
                              golden_doc.size());
   }
-  print_parse_errors(parsed);
+  // A unit OVT could not parse fails the test even when the values it did read match: gstparse compares only the
+  // members the golden holds, so a parser that stops early can otherwise pass on zero-filled members.
+  if (print_parse_errors(parsed) && diffs.empty()) {
+    diffs.emplace_back("OVT stopped parsing at least one unit (see the parse errors above)");
+  }
   if (diffs.empty()) {
     std::cout << (trace ? "syntax elements equal\n" : "header values equal\n");
     return 0;

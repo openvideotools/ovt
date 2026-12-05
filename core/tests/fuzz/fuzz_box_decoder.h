@@ -64,6 +64,31 @@ inline iso::FourCC cc_of(std::string_view s) {
   return cc;
 }
 
+// "uuid:8974dbce-7be7-4c51-84f9-7148f9882554" -> the 16 usertype bytes.
+inline std::array<uint8_t, 16> uuid_of(std::string_view s) {
+  std::array<uint8_t, 16> out{};
+  size_t n = 0;
+  int hi = -1;
+  for (const char ch : s.substr(5)) {
+    int v = -1;
+    if (ch >= '0' && ch <= '9') {
+      v = ch - '0';
+    } else if (ch >= 'a' && ch <= 'f') {
+      v = ch - 'a' + 10;
+    }
+    if (v < 0) {
+      continue;
+    }
+    if (hi < 0) {
+      hi = v;
+    } else if (n < out.size()) {
+      out.at(n++) = static_cast<uint8_t>((hi << 4) | v);
+      hi = -1;
+    }
+  }
+  return out;
+}
+
 inline std::vector<uint8_t> decode_once(const Case& c, uint8_t version, uint32_t flags, uint8_t ctx_bits,
                                         std::span<const uint8_t> payload) {
   iso::BoxContext ctx;
@@ -90,11 +115,12 @@ inline std::vector<uint8_t> decode_once(const Case& c, uint8_t version, uint32_t
       (*ctx.enc_for_track)[1] = iso::TrackEncryption{8, true};
     }
   }
-  const iso::RegistryEntry* e = iso::lookup(c.fourcc, ctx);
+  const iso::RegistryEntry* e =
+      c.fourcc.starts_with("uuid:") ? iso::lookup_uuid(uuid_of(c.fourcc)) : iso::lookup(c.fourcc, ctx);
   require(e != nullptr && e->decoder != nullptr);
 
   ovt::fb::BoxNodeT node;
-  node.fourcc = std::string(c.fourcc);
+  node.fourcc = c.fourcc.starts_with("uuid") ? "uuid" : std::string(c.fourcc);
   node.header_length = 8;
   const uint64_t extra = c.fullbox ? 4U : 0U;
   node.file_span = std::make_unique<ovt::fb::ByteSpan>(0, 8 + extra + payload.size());

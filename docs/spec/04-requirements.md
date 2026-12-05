@@ -1081,7 +1081,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GEN | FR-GEN-002 | 0 | must | WI-0.000 |
 | GEN | FR-GEN-003 | 0 | must | WI-0.080, WI-1.106 |
 | GEN | FR-GEN-004 | 1 | must | WI-1.200 |
-| GEN | FR-GEN-005 | 1 | must | WI-1.217, WI-1.232 |
+| GEN | FR-GEN-005 | 1 | must | WI-1.217, WI-1.232, WI-1.131, WI-2.490 |
 | GEN | FR-GEN-006 | 1 | must | WI-1.224, WI-1.453, WI-1.500 |
 | GEN | FR-GEN-007 | 1 | must | WI-0.557, WI-2.150 |
 | GEN | FR-GEN-008 | 0 | must | WI-0.001, WI-0.030, WI-0.036 |
@@ -1103,7 +1103,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CNT | FR-CNT-004 | 1 | must | WI-1.204 |
 | CNT | FR-CNT-005 | 1 | must | WI-1.217 |
 | CNT | FR-CNT-006 | 1 | must | WI-1.218, WI-1.219 |
-| CNT | FR-CNT-007 | 1 | must | WI-1.231 |
+| CNT | FR-CNT-007 | 1 | must | WI-1.231, WI-1.131 |
 | CNT | FR-CNT-008 | 1 | must | WI-1.213, WI-1.221 |
 | CNT | FR-CNT-009 | 1 | must | WI-1.224 |
 | CNT | FR-CNT-010 | 1 | must | WI-1.225 |
@@ -1181,7 +1181,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-024 | 2 | should | WI-0.089, WI-2.521 |
 | PLN | FR-PLN-001 | 1 | must | WI-1.408 |
 | PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-2.435 |
-| PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433 |
+| PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433, WI-2.433b |
 | PLN | FR-PLN-004 | 1 | must | WI-1.456 |
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
 | PLN | FR-PLN-006 | 1 | must | WI-1.456, WI-4.452 |
@@ -1257,11 +1257,11 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-024 | 1 | must | WI-1.466, WI-A.453 |
 | GUI | FR-GUI-025 | 1 | must | WI-1.450 |
 | GUI | FR-GUI-026 | 1 | must | WI-1.453, WI-1.467 |
-| GUI | FR-GUI-027 | 1 | must | WI-1.454 |
+| GUI | FR-GUI-027 | 1 | must | WI-1.454, WI-2.490 |
 | GUI | FR-GUI-028 | 2 | should | WI-2.488 |
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
 | GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405 |
-| GUI | FR-GUI-031 | 2 | must | WI-2.485 |
+| GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
 | GUI | FR-GUI-032 | 4 | nice | WI-4.112, WI-4.470 |
 | GUI | FR-GUI-101 | 1 | must | WI-1.452, WI-1.576 |
 | GUI | FR-GUI-102 | 1 | must | WI-1.457, WI-2.482 |

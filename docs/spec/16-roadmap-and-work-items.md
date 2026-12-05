@@ -236,7 +236,7 @@ CI enforces chapter 14 items 1–5, 7 and 8 mechanically; the reviewer checks it
 | Branch name | `wi/<phase>.<nnn>-<kebab-slug>`, e.g. `wi/1.121-stream-index-builder`. One branch per WI. A split WI (§16.2.6) uses `wi/1.121a-…`, `wi/1.121b-…`. |
 | Base branch | `main` (always releasable; chapter 13 §13.8). Never branch from another WI branch unless the dependency is still open — then rebase onto `main` once it merges, before review. |
 | Commit message | First line ≤ 72 chars, starts with the WI id: `WI-1.121: build StreamIndex frame table`. Body explains *why*. `Signed-off-by:` trailer (DCO, chapter 15 §15.7). The `tools/check_wi_refs.py` hook rejects commits without a `WI-` or `#issue` reference. |
-| PR size | ≤ 1 500 changed lines excluding generated code, goldens, patches under `third_party/patches/` and `plugins/*/patches/`. A WI of size L whose diff exceeds this MUST be split (§16.2.6) or delivered as a stack of ≤ 3 PRs merged in order, each green on CI. |
+| PR size | ≤ 1 500 changed lines excluding generated code, goldens, patches under `third_party/patches/` and `plugins/*/patches/`, and vendored third-party sources copied unmodified from a pinned upstream commit (a row in `third_party/VERSIONS.md` and a README in the vendored directory recording the commit and any local marker lines; reviewers diff them against upstream instead of reading them line by line; first case `third_party/lodepng/`, zlib licence, owner decision 2026-12-03, #638). A WI of size L whose diff exceeds this MUST be split (§16.2.6) or delivered as a stack of ≤ 3 PRs merged in order, each green on CI. |
 | PR title | `WI-<phase>.<nnn>: <imperative title from the chapter>` (or `WI-1.121 (1/3): …` for a stack). |
 | PR body | Template: Goal (copied), Acceptance tests table (test name or manual record per line), Deviations from the spec (or "none"), Spec questions raised (issue links), `changelog.d/<pr>.<type>.md` added. |
 | Review | ≥ 1 maintainer approval; 2 for `core/include/ovt/abi/`, `core/schema/`, `LICENSES/`, `tools/license_policy.toml` (chapter 15 §15.7.3, WI-0.605). Squash or rebase merge, linear history. |
@@ -365,7 +365,7 @@ Chapter 12 owns the `ovt` grammar (chapter 0 §0.10). Subcommand sources live in
 
 | Subcommand / API | Primary | Secondary → resolution |
 |---|---|---|
-| `ovt probe` | **WI-1.503** (ch 12) | **WI-1.235** (ch 08) reduced to the core functions the CLI calls (`ovt_container_expand_all`, diagnostics-registry dump, `--bytes` hex helper of the byte service) and the `docs/spec` cross-reference; tests 1–2 move to WI-1.503, test 3 (`≥ 150 codes`) stays on the core function. |
+| `ovt probe` | **WI-1.503** (ch 12) | **WI-1.235** (ch 08) reduced to the core functions the CLI calls (`ovt_container_expand_all`, diagnostics-registry dump, `--bytes` hex helper of the byte service) and the `docs/spec` cross-reference; tests 1–2 move to WI-1.503, test 3 (every `diag_codes.inc` code once, count equal to the registry size; #763) stays on the core function. |
 | `ovt units`, `ovt syntax`, `ovt index` | **WI-1.504**, **WI-1.505** (ch 12) | **WI-1.128** (ch 07) superseded. `ovt units` does not exist in §12.2; its content is `ovt syntax` list mode (`-f csv|json` without a tree). Tests 1–3 of WI-1.128 move to WI-1.504/1.505. WI-1.126 depends on WI-1.504. |
 | `ovt analyze`, `ovt plugins` | **WI-2.521**, **WI-2.520** (ch 12) | **WI-2.174** (ch 07) superseded; the YUView CSV writer is WI-0.089 (ch 06), not `core/src/export/yuview_csv.cpp`. |
 | `ovt metrics` | **WI-3.530** (ch 12) | **WI-3.312** (ch 09) reduced to `core/src/metrics/export/{csv,json,fb}.cpp` and the `JobSpec` JSON parser; the grammar of §12.2.9 wins over the grammar block in WI-3.312 (contradiction resolved in editing: WI-3.312 no longer carries a grammar; chapter 12 §12.2.9 gained `--opt`, `--group-by`, `--display-model`, `--frames`). **Cycle removed:** WI-3.310 depended on WI-3.312 which depended on WI-3.310; WI-3.310 now depends on WI-3.530. |
@@ -430,9 +430,9 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 ## 16.4 Resolved dependency table
 
-One row per work item (380 rows, including WI-4.470 added under §16.2.6). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
+One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A → 29 (total 380 including WI-4.470; 14 superseded, 56 reduced). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 90, 1 → 128, 2 → 52, 3 → 30, 4 → 66, A → 30 (total 396 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-04 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -554,12 +554,13 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-1.125 | 7 §7.8 | Incremental/cancellable indexing, lazy header trees, performance test | M | 1 | M1.2 | WI-1.121, WI-1.512 | FR-SYN-016, NFR-001 |
 | WI-1.126 | 7 §7.8 | `trace_headers` diff tool and golden-test infrastructure (reduced, §16.3; part a, §16.2.6, #908) | M | 1 | M1.3 | WI-1.106, WI-1.504, WI-0.555 | — |
 | WI-1.126b | 7 §7.8 | `syntax_trace_golden` for the generated Annex B `syn_*` streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126 | — |
-| WI-1.126c | 7 §7.8 | `syntax_trace_golden` for container-carried H.264/HEVC streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126, WI-1.126b, WI-1.572 | — |
+| WI-1.126c | 7 §7.8 | `syntax_trace_golden` for container-carried H.264/HEVC streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126, WI-1.126b, WI-1.572, WI-1.131 | — |
 | WI-1.126d | 7 §7.8 | `syntax_trace_golden` for AV1 streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126, WI-1.126b, WI-1.572 | — |
 | WI-1.127 | 7 §7.8 | GStreamer codecparsers cross-check harness (optional test dependency) (superseded by WI-0.562, WI-1.572) | M | 1 | M1.3 | WI-1.109, WI-1.113, WI-1.118 | — |
 | WI-1.128 | 7 §7.8 | CLI hooks: `ovt units`, `ovt syntax`, `ovt index` (superseded by WI-1.504/WI-1.505; see chapter 16 §16.3) | M | 1 | M1.3 | WI-1.121, WI-1.125, WI-1.500 | — |
 | WI-1.129 | 7 §7.8 | Fuzz targets for the H.264, H.265 and AV1 header parsers | S | 1 | M1.2 | WI-1.121 | — |
 | WI-1.130 | 7 §7.8 | C API for unit bytes and on-demand syntax; Python/CLI smoke (reduced, §16.3) | S | 1 | M1.3 | WI-1.125 | FR-SYN-014 |
+| WI-1.131 | 7 §7.8 | Container-backed `ovt_Stream`: sample-to-unit mapping for ISOBMFF and Role B formats | M | 1 | M1.3 | WI-1.121, WI-1.217, WI-1.218, WI-1.219, WI-1.231, WI-1.226 | FR-CNT-007, FR-GEN-005 |
 | WI-1.200 | 8 §8.10 | Create the container module skeleton and format sniffer | M | 1 | M1.1 | WI-1.100, WI-1.102, WI-0.083, WI-1.512 | FR-GEN-004 |
 | WI-1.201 | 8 §8.10 | Implement the ISOBMFF box header walk with spans and truncation handling | M | 1 | M1.1 | WI-1.200, WI-0.553 | FR-CNT-001, FR-CNT-101 |
 | WI-1.202 | 8 §8.10 | Implement `FieldBuilder`, `BoxContext` propagation and the decoder registration macro | M | 1 | M1.1 | WI-1.201 | — |
@@ -687,7 +688,8 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-2.430 | 10 §10.11 | `OverlayBuilder` CPU side: cell attribute, heatmap and partition data | M | 2 | M2.1 | WI-1.401, WI-0.083 | FR-BLK-017 |
 | WI-2.431 | 10 §10.11 | Overlay layer, LUTs and the heatmap/fill/hatch passes | M | 2 | M2.1 | WI-2.430, WI-1.403 | FR-HDR-014 |
 | WI-2.432 | 10 §10.11 | Grid line pass with viewport/level culling | M | 2 | M2.1 | WI-2.431 | — |
-| WI-2.433 | 10 §10.11 | SDF glyph atlas and label pass | M | 2 | M2.1 | WI-2.431 | FR-PLN-003 |
+| WI-2.433 | 10 §10.11 | SDF glyph atlas and label pass (part a, §16.2.6, PR #653) | M | 2 | M2.1 | WI-2.431 | FR-PLN-003 |
+| WI-2.433b | 10 §10.11 | SDF glyph atlas and label pass: label pass, sample values, goldens (follow-up to WI-2.433, §16.2.6) | S | 2 | M2.1 | WI-2.433 | FR-PLN-003 |
 | WI-2.434 | 10 §10.11 | MV arrow pass (vertex pulling) and intra direction strokes | L | 2 | M2.2 | WI-2.431 | FR-BLK-018 |
 | WI-2.435 | 10 §10.11 | Id buffer and `pick()` | M | 2 | M2.2 | WI-2.434 | FR-PLN-002 |
 | WI-2.436 | 10 §10.11 | Deblocking-edge, ref-index fill and selection/probe passes | S | 2 | M2.2 | WI-2.432 | — |
@@ -699,11 +701,13 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-2.482 | 11 §11.10 | Selection Info panel with reflection-based extension display and level cycling | M | 2 | M2.2 | WI-2.480, WI-0.083 | FR-BLK-019, FR-GUI-009, FR-GUI-011, FR-GUI-102 |
 | WI-2.483 | 11 §11.10 | Block Samples panel | M | 2 | M2.3 | WI-2.482, WI-2.523, WI-2.158, WI-2.166 | FR-BLK-023, FR-GUI-010 |
 | WI-2.484 | 11 §11.10 | Reference / GOP graph panel | M | 2 | M2.3 | WI-1.455 | FR-DEC-011, FR-GUI-018 |
-| WI-2.485 | 11 §11.10 | Statistics panel (Qt Graphs 2D) | M | 2 | M2.3 | WI-2.480 | FR-BLK-020, FR-BLK-021, FR-GUI-031 |
+| WI-2.485 | 11 §11.10 | Statistics panel (Qt Graphs 2D) (part a, §16.2.6, PR #948) | M | 2 | M2.3 | WI-2.480 | FR-BLK-020, FR-BLK-021, FR-GUI-031 |
+| WI-2.485b | 11 §11.10 | Statistics panel charts (Qt Graphs 2D) (follow-up to WI-2.485, §16.2.6, PR #970) | S | 2 | M2.3 | WI-2.485 | FR-GUI-031 |
 | WI-2.486 | 11 §11.10 | Compare modes UI and B-side selection | M | 2 | M2.3 | WI-1.410, WI-1.456 | FR-PLN-009 |
 | WI-2.487 | 11 §11.10 | Bookmarks & Comments panel | S | 2 | M2.3 | WI-1.454, WI-1.455 | FR-GUI-103 |
 | WI-2.488 | 11 §11.10 | Export menu (PNG/PGM/Y4M/CSV/JSON/unit bytes) and Copy-as-JSON everywhere | S | 2 | M2.3 | WI-1.412, WI-0.088, WI-0.089, WI-1.508, WI-2.485 | FR-AND-017, FR-GUI-028 |
 | WI-2.489 | 11 §11.10 | Dual view (two `VideoSurface` instances, synchronised and unlockable) | M | 2 | M2.3 | WI-2.486, WI-2.481, WI-1.405 | FR-GUI-021 |
+| WI-2.490 | 11 §11.10 | App file-open chain: container → track → index → analysis session | M | 2 | M2.1 | WI-1.454, WI-1.217, WI-1.121, WI-1.131, WI-1.453, WI-2.151, WI-2.480 | FR-GUI-027, FR-GEN-005 |
 | WI-2.520 | 12 §12.6 | `ovt plugins` and plugin search-path implementation | M | 2 | M2.1 | WI-1.511, WI-2.150 | FR-API-009 |
 | WI-2.521 | 12 §12.6 | `ovt analyze` and `ovt dump` non-recon stages | L | 2 | M2.2 | WI-2.520, WI-1.507, WI-2.151, WI-2.523, WI-0.089, WI-0.090 | FR-BLK-022, FR-BLK-024, FR-CLI-007, FR-CLI-008 |
 | WI-2.522 | 12 §12.6 | "Copy as command" in the GUI | S | 2 | M2.3 | WI-2.481, WI-2.482, WI-2.521 | — |
@@ -773,7 +777,9 @@ Scheduled WIs per phase: 0 → 90, 1 → 119, 2 → 49, 3 → 30, 4 → 63, A �
 | WI-4.211 | 8 §8.10 | MXF: libavformat-only placeholder and deferred KLV reader decision record | S | 4 | M4.2 | WI-1.230 | — |
 | WI-4.212 | 8 §8.10 | CENC detail: `cbcs` pattern view, PlayReady/Widevine payload decoders in CLI, PIFF parity | S | 4 | M4.2 | WI-1.221, WI-1.216 | — |
 | WI-4.213 | 8 §8.10 | HEIF derived items, MIAF checks and item payload view | M | 4 | M4.2 | WI-1.214, WI-1.222 | — |
-| WI-4.214 | 8 §8.10 | Phase-4 hand decoders (rows marked phase 4 in §8.3.1–§8.3.10) | M | 4 | M4.2 | WI-1.216 | — |
+| WI-4.214 | 8 §8.10 | Phase-4 hand decoders (rows marked phase 4 in §8.3.1–§8.3.10) (part a, §16.2.6, PR #947) | M | 4 | M4.2 | WI-1.216 | — |
+| WI-4.214b | 8 §8.10 | Phase-4 hand decoders: 3GPP asset, QuickTime and vendor boxes (follow-up to WI-4.214, §16.2.6) | S | 4 | M4.2 | WI-4.214, WI-1.216 | — |
+| WI-4.214c | 8 §8.10 | Phase-4 hand decoders: MP4Box/mp4ff goldens (follow-up to WI-4.214, §16.2.6; needs MP4Box on the Mini) | S | 4 | M4.2 | WI-4.214, WI-4.214b | — |
 | WI-4.215 | 8 §8.10 | TS and Matroska demux (Role B) integration for the analysis path | S | 4 | M4.2 | WI-4.202, WI-4.206, WI-1.233 | — |
 | WI-4.216 | 8 §8.10 | Container panel exports and Python bindings for container views (reduced, §16.3) | S | 4 | M4.3 | WI-1.235, WI-1.503, WI-4.540 | — |
 | WI-4.300 | 9 §9.12 | Port XPSNR as a separately built plugin | M | 4 | M4.4 | WI-3.306, WI-3.318 | FR-VQ-020 |

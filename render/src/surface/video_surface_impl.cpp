@@ -680,16 +680,27 @@ class VideoSurfaceImpl final : public VideoSurface {
     // WI-2.431: the overlay layer, composited by libplacebo after the picture (§10.5, §10.5.6 step 1). It describes
     // slot A in the full viewport: drawn only where A is (Single, Flicker's A phase; SPEC-ASSUMPTION(#478)).
     // WI-1.409: the 1-px sample grid of R-ZOOM-4 goes first, under the overlay layer.
+    // WI-2.433: the slot's planes feed the sample-value text (R-ZOOM-3).
     std::array<struct pl_overlay, 2> overlays = {};
     int num_overlays = 0;
     std::string overlay_err;
+    detail::SamplePlanes planes;
+    planes.tex = slot.tex;
+    planes.width = static_cast<int>(slot.coded_width);
+    planes.height = static_cast<int>(slot.coded_height);
+    planes.sub_x = slot.chroma_format == 1 || slot.chroma_format == 2 ? 2 : 1;
+    planes.sub_y = slot.chroma_format == 1 ? 2 : 1;
+    planes.bit_depth = slot.bit_depth;
+    if (slot.chroma_format == 0) {
+      planes.tex[1] = planes.tex[2] = nullptr;  // a 4:2:0 picture uploaded earlier may have left its textures
+    }
     if (with_overlays) {
       if (sample_grid_.draw(gpu_, view, target_.width, target_.height, src_full, unclipped, overlays.at(0),
                             overlay_err)) {
         ++num_overlays;
       }
       if (overlay_gpu_ != nullptr && overlay_err.empty() &&
-          overlay_gpu_->draw(view, target_.width, target_.height, target_.device_pixel_ratio, unclipped,
+          overlay_gpu_->draw(view, target_.width, target_.height, target_.device_pixel_ratio, unclipped, &planes,
                              overlays.at(static_cast<size_t>(num_overlays)), overlay_err)) {
         ++num_overlays;
       }

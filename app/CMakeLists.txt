@@ -29,6 +29,18 @@ elseif(NOT ANDROID)
   message(STATUS "OVT Studio builds without the PictureHost item (needs Qt >= 6.7 and OVT_BUILD_RENDER)")
 endif()
 
+# The Statistics panel's charts (WI-2.485) are Qt Graphs 2D, a GPL module that arrives with Qt 6.8 (the pin); distro Qt
+# 6.4 builds and Android without the module get the panel with its table only.
+set(OVT_STUDIO_GRAPHS OFF)
+if(NOT ANDROID AND Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
+  find_package(Qt6 COMPONENTS Graphs)
+  if(TARGET Qt6::Graphs)
+    set(OVT_STUDIO_GRAPHS ON)
+  else()
+    message(STATUS "Qt Graphs not found: the Statistics panel shows its table without charts")
+  endif()
+endif()
+
 # The NATIVE-mode host (WI-1.463, §11.2.1): portable in native_surface_host.cpp; the macOS backend (child
 # QWindow(MetalSurface) -> CAMetalLayer) is Objective-C++ with ARC. Other desktops have no backend in phase 1 (the
 # Linux host is WI-4.450). Also used by app/tests.
@@ -100,18 +112,25 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/TimelinePanel.qml"
       "${app_dir}/qml/panels/RefGraphPanel.qml"
       "${app_dir}/qml/panels/BookmarksPanel.qml"
+      "${app_dir}/qml/panels/StatisticsPanel.qml"
       "${app_dir}/qml/panels/PicturePanel.qml"
       "${app_dir}/qml/panels/HdrPanel.qml"
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
       "${app_dir}/qml/panels/SyntaxPanel.qml"
-      "${app_dir}/qml/controls/BitRibbon.qml")
+      "${app_dir}/qml/controls/BitRibbon.qml"
+      "${app_dir}/qml/controls/AnalysisPendingBand.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
     list(APPEND qml_files "${app_dir}/qml/panels/PictureView.qml")
     set(picture_sources "${app_dir}/src/picture_frame.h" "${app_dir}/src/picture_host.h"
                         "${app_dir}/src/picture_host.cpp")
+  endif()
+  # The Statistics panel's charts are Qt Graphs 2D (GraphsView, Qt >= 6.8); StatisticsCharts.qml exists only where the
+  # module does (the panel loads it by URL and shows the table alone otherwise).
+  if(OVT_STUDIO_GRAPHS)
+    list(APPEND qml_files "${app_dir}/qml/panels/StatisticsCharts.qml")
   endif()
   # Android reads its Configuration, input devices and windowing mode in platform_android.cpp (WI-A.451).
   set(platform_sources "")
@@ -198,6 +217,14 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/unit_list_model.cpp"
     "${app_dir}/src/models/bookmarks_model.h"
     "${app_dir}/src/models/bookmarks_model.cpp"
+    "${app_dir}/src/models/frame_analysis_store.h"
+    "${app_dir}/src/models/frame_analysis_store.cpp"
+    "${app_dir}/src/models/analysis_host.h"
+    "${app_dir}/src/models/analysis_host.cpp"
+    "${app_dir}/src/stream_session.h"
+    "${app_dir}/src/stream_session.cpp"
+    "${app_dir}/src/models/stats_aggregator.h"
+    "${app_dir}/src/models/stats_aggregator.cpp"
     "${app_dir}/src/dock/dock_model.h"
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"
@@ -222,6 +249,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
     "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
+    # The YUView statistics exporter of the Statistics panel's CSV export (WI-0.089), likewise compiled in.
+    "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
     ${picture_sources}
     RESOURCES
     "${app_dir}/resources/icons/ovt-studio.svg"
@@ -242,6 +271,10 @@ function(ovt_studio_add_qml_module target)
   target_compile_definitions(${target} PRIVATE QT_NO_KEYWORDS)
   if(APPLE)
     ovt_studio_add_native_host(${target}) # the .mm backend; the portable part is in SOURCES above
+  endif()
+  if(OVT_STUDIO_GRAPHS)
+    target_link_libraries(${target} PRIVATE Qt6::Graphs)
+    target_compile_definitions(${target} PRIVATE OVT_HAVE_QT_GRAPHS=1)
   endif()
   if(OVT_STUDIO_PICTURE_HOST)
     # render/src for the exported download helper of the Interop::None row (surface/output_download.h).
