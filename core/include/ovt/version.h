@@ -31,27 +31,27 @@ extern "C" {
  * Writes the product version of the loaded library (the VERSION file, e.g. 0.1.0). Never fails. Any
  * out-pointer may be NULL, in which case that component is not written.
  */
-OVT_API void ovt_version(int* out_major, int* out_minor, int* out_patch);
+OVT_API void ovt_version(int* out_major, int* out_minor, int* out_patch) OVT_NOEXCEPT;
 
 /**
  * The product version of the loaded library as `<major>.<minor>.<patch>[<suffix>]`, without the git
  * sha (e.g. "0.1.0"). Never fails. Static string owned by the library; MUST NOT be freed.
  */
-OVT_API const char* ovt_version_string(void);
+OVT_API const char* ovt_version_string(void) OVT_NOEXCEPT;
 
 /**
  * Build information as a JSON object:
  * `{"commit":"<sha>","profile":"<debug|release|...>","platform":"<os>-<arch>","features":[...]}`.
  * Never fails. Static string owned by the library; MUST NOT be freed.
  */
-OVT_API const char* ovt_build_info_json(void);
+OVT_API const char* ovt_build_info_json(void) OVT_NOEXCEPT;
 
 /**
  * Returns OVT_OK if the running library is ABI-compatible with @p header_api_version (pass
  * OVT_API_VERSION): same major and a minor not newer than the library's. Otherwise returns
  * OVT_E_UNSUPPORTED.
  */
-OVT_API ovt_status ovt_check_version(uint32_t header_api_version);
+OVT_API ovt_status ovt_check_version(uint32_t header_api_version) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }

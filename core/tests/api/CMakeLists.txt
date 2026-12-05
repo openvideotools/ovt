@@ -10,3 +10,10 @@ target_compile_definitions(ovt_tests_api_stream
                            PRIVATE OVT_INDEX_BUILDER_SEEDS="${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder")
 ovt_set_license(ovt_tests_api_stream "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_api_stream)
+
+# WI-1.511b acceptance test 3: the boundary guard records API-0004 and every guarded entry point clears the thread's
+# last error on entry. Links libovt_core alone (the exported C API).
+add_executable(ovt_tests_api_last_error last_error_test.cpp)
+target_link_libraries(ovt_tests_api_last_error PRIVATE ovt::core ovt::flags ${Catch2_TARGET})
+ovt_set_license(ovt_tests_api_last_error "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_api_last_error)
