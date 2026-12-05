@@ -21,9 +21,27 @@ endif()
 ovt_find_package(zstd SPDX "BSD-3-Clause OR GPL-2.0-only" TARGETS ${_ovt_zstd_targets})
 unset(_ovt_zstd_targets)
 
-add_library(ovt_cli_lib STATIC src/app.cpp src/cmd/cache.cpp src/output/json_writer.cpp src/output/fb_writer.cpp
-                               src/output/csv_writer.cpp src/output/text_writer.cpp)
-target_include_directories(ovt_cli_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${OVT_GENERATED_DIR}")
+# `ovt probe` (WI-1.503) compiles two self-contained core sources: the CNT-* registry of --list-diagnostics (until
+# ovt_container_list_diagnostics returns the DiagnosticRegistry table, #772, #829) and the hex layout of --bytes. They
+# read no core state; the shared library keeps its own hidden copies.
+add_library(
+  ovt_cli_lib STATIC
+  src/app.cpp
+  src/cmd/cache.cpp
+  src/cmd/info.cpp
+  src/cmd/probe.cpp
+  src/cmd/syntax.cpp
+  src/syntax_filter.cpp
+  src/output/json_writer.cpp
+  src/output/fb_json.cpp
+  src/output/fb_writer.cpp
+  src/output/csv_writer.cpp
+  src/output/text_writer.cpp
+  src/output/tree_flatten.cpp
+  "${PROJECT_SOURCE_DIR}/core/src/container/diagnostics.cpp"
+  "${PROJECT_SOURCE_DIR}/core/src/container/hex_format.cpp")
+target_include_directories(ovt_cli_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${OVT_GENERATED_DIR}"
+                           PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
 target_link_libraries(ovt_cli_lib PUBLIC ovt::core ${CLI11_TARGET} ${fmt_TARGET} ${flatbuffers_TARGET}
                       PRIVATE ovt::flags ovt_schemas ${nlohmann_json_TARGET} ${zstd_TARGET})
 target_compile_definitions(ovt_cli_lib PUBLIC "OVT_CLI_NAME_VALUE=\"${OVT_CLI_NAME}\""
@@ -76,10 +94,15 @@ ovt_set_license(ovt_cli "GPL-3.0-or-later")
 
 if(OVT_BUILD_TESTS)
   ovt_find_package(Catch2 SPDX "BSL-1.0" TARGETS Catch2::Catch2WithMain)
-  add_executable(ovt_tests_cli tests/test_globals.cpp tests/test_writers.cpp tests/test_cache_cmd.cpp
-                               $<TARGET_OBJECTS:ovt_cli_completions>)
-  target_link_libraries(ovt_tests_cli PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${nlohmann_json_TARGET}
-                                              ${Catch2_TARGET})
+  add_executable(
+    ovt_tests_cli tests/test_globals.cpp tests/test_writers.cpp tests/test_cache_cmd.cpp tests/test_info.cpp
+                  tests/test_probe.cpp tests/test_syntax.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+  target_link_libraries(ovt_tests_cli PRIVATE ovt_cli_lib ovt::flags ovt_schemas ovt_test_support
+                                              ${nlohmann_json_TARGET} ${Catch2_TARGET})
+  target_include_directories(ovt_tests_cli PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
+  target_compile_definitions(
+    ovt_tests_cli PRIVATE "OVT_CLI_TEST_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/golden\""
+                          "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
   ovt_set_license(ovt_tests_cli "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli)
 
@@ -90,6 +113,11 @@ if(OVT_BUILD_TESTS)
   add_test(NAME cli_no_args COMMAND "${CMAKE_COMMAND}" -DOVT_EXE=$<TARGET_FILE:ovt_cli> -P
                                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_no_args.cmake")
   set_tests_properties(cli_no_args PROPERTIES LABELS "fast;unit;cli")
+  # WI-1.232b acceptance test 2: `ovt probe --demux-check` on a fragmented corpus MP4 exits 0 without CLI-0012. Skips
+  # (77) when the corpus file is not in the cache.
+  add_test(NAME cli_probe_demux_check COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/probe_demux_check_test.sh"
+                                              $<TARGET_FILE:ovt_cli> "${OVT_CORPORA_DIR}")
+  set_tests_properties(cli_probe_demux_check PROPERTIES LABELS "fast;cli;needs-corpus" SKIP_RETURN_CODE 77)
 endif()
 
 # ---- JSON Schemas of the -f json output (chapter 12 §12.6, WI-1.501) -----------------------------------

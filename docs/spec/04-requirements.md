@@ -201,7 +201,7 @@
 - Acceptance: Given `corpus/syn_h264_epb_dense` opened in `ovt-studio`, when the user clicks `pic_order_cnt_lsb` in the first slice header, then the Hex panel scrolls to and highlights exactly the bytes containing that element's bits, and pressing `Ctrl+B` switches to binary with the same bits highlighted (`ui-test:HexHighlightEpb`).
 
 **FR-SYN-015** (Phase 1) — The syntax panel MUST support filtering nodes by element-name substring and by value (`name == value`, `name > value`), MUST search across all units of the stream, and MUST return results within 500 ms for a `StreamIndex` with 100 000 units on the M1 reference.
-- Acceptance: Given `corpus/syn_h264_1h_1080p` opened in `ovt-studio`, when the user types `slice_qp_delta > 10` in the Syntax filter box, then the result list appears in ≤ 500 ms and contains exactly the units listed by `ovt syntax --filter "slice_qp_delta > 10" --json`.
+- Acceptance: Given `corpus/syn_h264_1h_1080p` opened in `ovt-studio`, when the user searches `slice_qp_delta > 10` across all units (Unit list *Search all units*, chapter 11 §11.3.6; the Syntax panel's own filter box covers the shown unit, #848), then the result list appears in ≤ 500 ms and contains exactly the units listed by `ovt syntax --filter "slice_qp_delta > 10" --json`.
 
 **FR-SYN-016** (Phase 1) — The header-only parse of all non-VCL units plus slice/frame headers for a 1-hour 1080p H.264 stream (≈ 86 400 frames) MUST complete in ≤ 2 s on the M1 reference (chapter 0 §0.7.4).
 - Acceptance: Given `corpus/syn_h264_1h_1080p`, when `ovt index --time` runs, then `index_ms ≤ 2000` (`test:PerfIndexH264`, 20 % tolerance against baseline).
@@ -503,8 +503,8 @@
 **FR-VQ-020** (Phase 4) — The following metrics MUST be added through the plugin ABI without core changes: `xpsnr` (port of the FFmpeg ≥ 7.1 filter, with its patent note in `license`), `de_itp` (ΔE-ITP per BT.2124 on `ICtCp` domain with map output), `pu21_psnr`/`pu21_ssim` (PU21 encoding on `LinearLight` with display model), `wpsnr` (JVET HDR CTC), `si_ti` (ITU-T P.910 2008 and 2023 definitions, `Bitstream`-free, no-reference).
 - Acceptance: Given `corpus/syn_metrics_pq_1080p_pair`, when `ovt metrics --metric de_itp,pu21_psnr,wpsnr --format json` runs, then values equal the reference implementations listed in `tests/vq/hdr_reference.json` within 0.01; given `corpus/syn_metrics_1080p_pair` (reference), when `ovt metrics --metric si_ti --format json` runs, then `si`/`ti` equal `siti-tools` output within 0.01.
 
-**FR-VQ-021** (Phase 4) — Scene-change detection MUST be exactly the FFmpeg `scdet` filter (D31; chapter 9 §9.8.2): SAD between consecutive frames summed over **all** planes at their own dimensions, `mafd = sad · 100 / (count · 2^bitdepth)` with `count` the total sample count of all planes, score = `clip(min(mafd_t, |mafd_t − mafd_{t−1}|), 0, 100)`, threshold default 10.0 on the 0–100 scale, no downscaling, so that `-vf scdet=threshold=10` is a bit-exact oracle, plus the libvmaf motion score when VMAF is computed, MUST produce a scene list JSON, and per-scene pooling MUST use it automatically when no `--scenes` file is given.
-- Acceptance: Given `corpus/syn_scenes_5cuts`, when `ovt scenes <file> --format json` runs, then it lists exactly the 5 cut frames in `tests/corpora/scenes_expected.json` (±1 frame).
+**FR-VQ-021** (Phase 4) — Scene-change detection MUST be exactly the FFmpeg `scdet` filter (D31; chapter 9 §9.8.2): SAD between consecutive frames summed over the planes `vf_scdet.c` sums (the **luma** plane for planar YUV and 4:0:0, all planes for planar RGB, #850) at their own dimensions, `mafd = sad · 100 / (count · 2^bitdepth)` with `count` the sample count of the summed planes, score = `clip(min(mafd_t, |mafd_t − mafd_{t−1}|), 0, 100)`, threshold default 10.0 on the 0–100 scale, no downscaling, so that `-vf scdet=threshold=10` is a bit-exact oracle, plus the libvmaf motion score when VMAF is computed, MUST produce a scene list JSON, and per-scene pooling MUST use it automatically when no `--scenes` file is given.
+- Acceptance: Given `corpus/syn_scenes_5cuts`, when `ovt scenes <file> --format json` runs, then it lists exactly the cut frames in `tests/corpora/scenes_expected.json` (±1 frame; under FFmpeg n7.1.1 these are 7: the 5 designed cuts at frames 20, 40, 60, 80, 100 plus frames 82 and 101, where the generated content itself crosses the threshold, #850).
 
 **FR-VQ-022** (Phase 3) — The per-block metric heat map MUST be alignable to the codec block grid of the current `FrameAnalysis` (per-CTU/SB/MB when `--map codec` is selected) so that quality can be read per coding block in the Selection Info panel.
 - Acceptance: Given `corpus/syn_metrics_1080p_dist` (HEVC, CTU 64) with analysis at frame 10 and PSNR map `codec`, when the tester clicks the CTU at (128, 64), then Selection Info shows `PSNR-Y (block) = <value>` equal to the 64×64 block PSNR from `tests/vq/block_psnr.py --block 64 --x 128 --y 64`.
@@ -1081,7 +1081,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GEN | FR-GEN-002 | 0 | must | WI-0.000 |
 | GEN | FR-GEN-003 | 0 | must | WI-0.080, WI-1.106 |
 | GEN | FR-GEN-004 | 1 | must | WI-1.200 |
-| GEN | FR-GEN-005 | 1 | must | WI-1.217, WI-1.232 |
+| GEN | FR-GEN-005 | 1 | must | WI-1.217, WI-1.232, WI-1.131, WI-2.490 |
 | GEN | FR-GEN-006 | 1 | must | WI-1.224, WI-1.453, WI-1.500 |
 | GEN | FR-GEN-007 | 1 | must | WI-0.557, WI-2.150 |
 | GEN | FR-GEN-008 | 0 | must | WI-0.001, WI-0.030, WI-0.036 |
@@ -1103,7 +1103,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CNT | FR-CNT-004 | 1 | must | WI-1.204 |
 | CNT | FR-CNT-005 | 1 | must | WI-1.217 |
 | CNT | FR-CNT-006 | 1 | must | WI-1.218, WI-1.219 |
-| CNT | FR-CNT-007 | 1 | must | WI-1.231 |
+| CNT | FR-CNT-007 | 1 | must | WI-1.231, WI-1.131 |
 | CNT | FR-CNT-008 | 1 | must | WI-1.213, WI-1.221 |
 | CNT | FR-CNT-009 | 1 | must | WI-1.224 |
 | CNT | FR-CNT-010 | 1 | must | WI-1.225 |
@@ -1117,7 +1117,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CNT | FR-CNT-018 | 1 | must | WI-1.239 |
 | CNT | FR-CNT-101 | 1 | must | WI-1.201, WI-1.224 |
 | CNT | FR-CNT-102 | 1 | must | WI-1.223 |
-| CNT | FR-CNT-103 | 1 | must | WI-1.232 |
+| CNT | FR-CNT-103 | 1 | must | WI-1.232, WI-1.232b |
 | CNT | FR-CNT-104 | 1 | must | WI-1.234 |
 | CNT | FR-CNT-105 | 1 | must | WI-1.229 |
 | CNT | FR-CNT-106 | 1 | must | WI-1.238 |
@@ -1135,7 +1135,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | SYN | FR-SYN-012 | 1 | must | WI-1.110, WI-1.114 |
 | SYN | FR-SYN-013 | 1 | must | WI-1.102, WI-1.106, WI-0.086 |
 | SYN | FR-SYN-014 | 1 | must | WI-1.130, WI-1.458 |
-| SYN | FR-SYN-015 | 1 | must | WI-1.457 |
+| SYN | FR-SYN-015 | 1 | must | WI-1.457, WI-1.459 |
 | SYN | FR-SYN-016 | 1 | must | WI-0.560, WI-1.125 |
 | SYN | FR-SYN-017 | 2 | should | WI-1.457 |
 | SYN | FR-SYN-018 | 1 | must | WI-1.508 |
@@ -1181,7 +1181,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-024 | 2 | should | WI-0.089, WI-2.521 |
 | PLN | FR-PLN-001 | 1 | must | WI-1.408 |
 | PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-2.435 |
-| PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433 |
+| PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433, WI-2.433b |
 | PLN | FR-PLN-004 | 1 | must | WI-1.456 |
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
 | PLN | FR-PLN-006 | 1 | must | WI-1.456, WI-4.452 |
@@ -1256,12 +1256,12 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-023 | 1 | must | WI-1.450, WI-1.466 |
 | GUI | FR-GUI-024 | 1 | must | WI-1.466, WI-A.453 |
 | GUI | FR-GUI-025 | 1 | must | WI-1.450 |
-| GUI | FR-GUI-026 | 1 | must | WI-1.453 |
-| GUI | FR-GUI-027 | 1 | must | WI-1.454 |
+| GUI | FR-GUI-026 | 1 | must | WI-1.453, WI-1.467 |
+| GUI | FR-GUI-027 | 1 | must | WI-1.454, WI-2.490 |
 | GUI | FR-GUI-028 | 2 | should | WI-2.488 |
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
 | GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405 |
-| GUI | FR-GUI-031 | 2 | must | WI-2.485 |
+| GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
 | GUI | FR-GUI-032 | 4 | nice | WI-4.112, WI-4.470 |
 | GUI | FR-GUI-101 | 1 | must | WI-1.452, WI-1.576 |
 | GUI | FR-GUI-102 | 1 | must | WI-1.457, WI-2.482 |
@@ -1292,10 +1292,10 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-108 | 1 | must | WI-0.034, WI-1.500 |
 | CLI | FR-CLI-109 | 1 | must | WI-1.500 |
 | API | FR-API-001 | 1 | must | WI-1.511, WI-4.540 |
-| API | FR-API-002 | 1 | must | WI-1.511, WI-4.541 |
+| API | FR-API-002 | 1 | must | WI-1.511, WI-1.511b, WI-4.541 |
 | API | FR-API-003 | 1 | must | WI-1.511 |
 | API | FR-API-004 | 1 | must | WI-1.512, WI-4.542 |
-| API | FR-API-005 | 1 | must | WI-1.511 |
+| API | FR-API-005 | 1 | must | WI-1.511, WI-1.511b |
 | API | FR-API-006 | 1 | must | WI-1.512 |
 | API | FR-API-007 | 4 | nice | WI-4.540, WI-4.542 |
 | API | FR-API-008 | 4 | nice | WI-4.540 |
@@ -1317,7 +1317,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | AND | FR-AND-008 | A/1 | must | WI-A.451 |
 | AND | FR-AND-009 | A/1 | must | WI-A.453 |
 | AND | FR-AND-010 | A/1 | must | WI-A.453 |
-| AND | FR-AND-011 | A/1 | must | WI-A.453 |
+| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b |
 | AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451 |
 | AND | FR-AND-013 | A/1 | must | WI-0.087, WI-1.577 |
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577 |
@@ -1351,7 +1351,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | NFR | NFR-008 | 1 | must | WI-0.560, WI-1.450 |
 | NFR | NFR-009 | 1 | must | WI-0.087, WI-0.560 |
 | NFR | NFR-010 | 1 | must | WI-0.091, WI-0.092 |
-| NFR | NFR-011 | 1 | must | WI-1.511, WI-1.512 |
+| NFR | NFR-011 | 1 | must | WI-1.511, WI-1.511b, WI-1.512 |
 | NFR | NFR-012 | 0 | must | WI-0.033, WI-0.557 |
 | NFR | NFR-013 | 1 | must | WI-0.557, WI-1.224 |
 | NFR | NFR-014 | 2 | should | WI-2.151, WI-2.152 |

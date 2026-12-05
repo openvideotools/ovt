@@ -66,13 +66,50 @@ add_test(
     "${CMAKE_CURRENT_SOURCE_DIR}/check_catch_discovery.cmake")
 set_tests_properties(catch_discovery_registers_every_test_case PROPERTIES LABELS "fast;unit")
 
+# ---- C API surface (WI-1.511) ---------------------------------------------------------------------
+# The §12.3.15 example as C11 with -Wall -Werror -pedantic (acceptance test 2), linked against libovt_core alone so
+# that a symbol missing from core/ovt_core.map fails the link. The test runs it on the AV1 IVF seed of the fuzz corpus;
+# the printed count is -1 until WI-1.125 implements ovt_stream_frame_count(), so only the prefix is checked.
+add_executable(ovt_api_example api_example.c)
+target_link_libraries(ovt_api_example PRIVATE ovt::core ovt::flags)
+set_target_properties(ovt_api_example PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
+target_compile_options(ovt_api_example PRIVATE -std=c11 -Wall -Werror -pedantic)
+# The one in-tree C consumer of libovt_core: like an installed C program it links with the C driver, which on Clang
+# leaves out the C++ parts of the sanitizer runtime (UBSan vptr checks) that the sanitized library calls, so it takes
+# the installed-consumer link flags (OVT_INSTALL_SANITIZER_LINK_FLAGS, cmake/OvtTesting.cmake); empty otherwise.
+if(OVT_INSTALL_SANITIZER_LINK_FLAGS)
+  target_link_options(ovt_api_example PRIVATE ${OVT_INSTALL_SANITIZER_LINK_FLAGS})
+endif()
+ovt_set_license(ovt_api_example "LGPL-2.1-or-later")
+add_test(NAME c_api_example COMMAND ovt_api_example "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/ivf/seed_0_av1_gop.ivf")
+set_tests_properties(c_api_example PROPERTIES LABELS "fast;api" PASS_REGULAR_EXPRESSION "^frames: ")
+
+# ABI facts (rule 7 static asserts, recorded struct sizes, the thread-local last error); includes ovt/ovt.h as C++
+# under ovt::flags (acceptance test 3) and links libovt_core alone.
+add_executable(ovt_tests_c_api_abi test_c_api_abi.cpp)
+target_link_libraries(ovt_tests_c_api_abi PRIVATE ovt::core ovt::flags ${Catch2_TARGET})
+ovt_set_license(ovt_tests_c_api_abi "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_c_api_abi)
+
+# Acceptance test 1: every exported symbol of libovt_core begins with ovt_, and the headers, core/ovt_core.map and
+# core/ovt_core.exports name exactly that set (tools/check_c_api.py).
+find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME c_api_export_list COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/check_c_api.py"
+                                          --source-dir "${PROJECT_SOURCE_DIR}" --library "$<TARGET_FILE:ovt_core>")
+  set_tests_properties(c_api_export_list PROPERTIES LABELS "fast;api")
+endif()
+
 # ---- Module tests ---------------------------------------------------------------------------------
 add_subdirectory(io)
 add_subdirectory(analysis)
+add_subdirectory(api) # WI-1.130: ovt_stream_unit_bytes
 add_subdirectory(bitreader)
 add_subdirectory(cache)
 add_subdirectory(container)
 add_subdirectory(demux) # WI-1.230: the libavformat Demuxer; WI-1.231: the unit splitter
+# Before fuzz: fuzz_syntax_stream links ovt_syntax_golden, which the licence manifest must know when fuzz/ ends.
+add_subdirectory(syntax)
 add_subdirectory(fuzz) # WI-0.557: libFuzzer targets and their replay tests
 add_subdirectory(golden) # WI-0.093: hand-built FrameAnalysis fixtures and their generator
 add_subdirectory(index) # WI-1.119: AV1 reference slot model and frame boundaries
@@ -80,7 +117,6 @@ add_subdirectory(jobs)
 add_subdirectory(log)
 add_subdirectory(metrics)
 add_subdirectory(model)
-add_subdirectory(syntax)
 
 # ---- Schema code generation (WI-0.003) ---------------------------------------------------------------
 add_subdirectory(schema)

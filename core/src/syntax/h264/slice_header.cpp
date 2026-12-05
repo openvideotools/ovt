@@ -2,8 +2,9 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // H.264 slice_header() (§7.3.3) with PPS → SPS activation and the derived variables of §7.4.3, and the
-// slice_layer_without_partitioning_rbsp() / MVC slice_layer_extension_rbsp() wrappers: chapter 7 §7.3.4 row 24,
-// WI-1.109. Element order follows H.264 (08/2021) §7.3.3 line by line.
+// slice_layer_without_partitioning_rbsp() / slice_layer_extension_rbsp() wrappers: chapter 7 §7.3.4 row 24,
+// WI-1.109. Element order follows H.264 (08/2021) §7.3.3 line by line. The helpers in namespace detail are shared
+// with slice_header_in_scalable_extension() and slice_header_in_3davc_extension() (svc_slice_header.cpp, WI-4.111).
 
 #include "ovt/cxx/syntax/h264/slice_header.hpp"
 
@@ -22,13 +23,13 @@
 #include "ovt/cxx/syntax/h264/sps.hpp"
 #include "ovt/cxx/syntax/syntax_builder.hpp"
 #include "syntax/h264/h264_internal.h"
+#include "syntax/h264/slice_header_internal.h"
 
 namespace ovt::syntax::h264 {
 
 namespace {
 
 constexpr std::string_view kMissingParameterSet = "SYN-H264-0010";
-constexpr std::string_view kEnhancementLayerKept = "SYN-H264-0070";
 
 // nal_unit_type 20 / 21 whose header carries the MVC extension: H.7.3.3.4 reads slice_header() with the subset SPS.
 bool is_mvc_slice(const NalHeader& nal) noexcept {
@@ -52,10 +53,9 @@ uint32_t ceil_log2_u64(uint64_t n) noexcept {
   return bits;
 }
 
-struct Active {
-  const Pps& pps;
-  const Sps& sps;
-};
+}  // namespace
+
+namespace detail {
 
 // §7.3.8: pic_parameter_set_id selects the PPS, its seq_parameter_set_id the SPS (the subset SPS for NAL 20 / 21).
 Active activate(BitReader& br, SyntaxBuilder& b, const NalHeader& nal, const ParameterSets& sets, SliceHeader& sh) {
@@ -166,7 +166,8 @@ void read_ref_idx_counts(BitReader& br, SyntaxBuilder& b, const Active& a, Slice
 }
 
 // cabac_init_idc … slice_group_change_cycle (the part after dec_ref_pic_marking()).
-void read_qp_and_filter(BitReader& br, SyntaxBuilder& b, const Active& a, SliceHeader& sh) {
+void read_qp_and_filter(BitReader& br, SyntaxBuilder& b, const Active& a, SliceHeader& sh,
+                        uint32_t max_disable_deblocking_filter_idc) {
   const Pps& pps = a.pps;
   const uint32_t t = sh.slice_type_mod5;
   if (pps.entropy_coding_mode_flag && t != kSliceI && t != kSliceSI) {
@@ -190,7 +191,8 @@ void read_qp_and_filter(BitReader& br, SyntaxBuilder& b, const Active& a, SliceH
   }
   if (pps.deblocking_filter_control_present_flag) {
     sh.disable_deblocking_filter_idc = b.read_ue("disable_deblocking_filter_idc");
-    detail::require_range(br, "disable_deblocking_filter_idc", sh.disable_deblocking_filter_idc, 0, 2);
+    detail::require_range(br, "disable_deblocking_filter_idc", sh.disable_deblocking_filter_idc, 0,
+                          max_disable_deblocking_filter_idc);
     if (sh.disable_deblocking_filter_idc != 1) {
       sh.slice_alpha_c0_offset_div2 = b.read_se("slice_alpha_c0_offset_div2");
       detail::require_range(br, "slice_alpha_c0_offset_div2", sh.slice_alpha_c0_offset_div2, -6, 6);
@@ -219,7 +221,9 @@ void read_qp_and_filter(BitReader& br, SyntaxBuilder& b, const Active& a, SliceH
   }
 }
 
+namespace {
 constexpr std::array<std::string_view, 4> kStructureNames{"Frame", "TopField", "BottomField", "Mbaff"};
+}  // namespace
 
 // MbaffFrameFlag … CurrPicNum and PictureStructure (§7.4.3), emitted after field_pic_flag is known.
 void derive_picture(SyntaxBuilder& b, const Sps& sps, SliceHeader& sh) {
@@ -249,7 +253,7 @@ void derive_picture(SyntaxBuilder& b, const Sps& sps, SliceHeader& sh) {
   }
 }
 
-}  // namespace
+}  // namespace detail
 
 std::string_view slice_type_name(uint32_t slice_type) noexcept {
   constexpr std::array<std::string_view, 5> kNames{"P", "B", "I", "SP", "SI"};  // Table 7-6
@@ -259,8 +263,8 @@ std::string_view slice_type_name(uint32_t slice_type) noexcept {
 SliceHeader parse_slice_header(BitReader& br, SyntaxBuilder& b, const NalHeader& nal, const ParameterSets& sets) {
   const uint32_t nut = nal.nal_unit_type;
   if (nut != 1 && nut != 2 && nut != 5 && !is_mvc_slice(nal)) {
-    // §7.9 table: SVC (G.7.3.3.4) and 3D-AVC (J.7.3.3.4) slice headers are WI-4.111's (#529); parse_slice_layer()
-    // keeps those NAL units as bytes with SYN-H264-0070 instead of calling this function.
+    // §7.9 table: SVC (G.7.3.3.4) and 3D-AVC (J.7.3.3.4) slice headers take parse_slice_header_in_scalable_extension()
+    // and parse_slice_header_in_3davc_extension() (#529).
     throw ParseError{std::string{detail::kRangeCode},
                      fmt::format("slice_header() is not defined for nal_unit_type {} with this extension header", nut),
                      br.bit_pos()};
@@ -282,10 +286,10 @@ SliceHeader parse_slice_header(BitReader& br, SyntaxBuilder& b, const NalHeader&
            true);
   }
   sh.pic_parameter_set_id = b.read_ue("pic_parameter_set_id");
-  const Active a = activate(br, b, nal, sets, sh);
-  read_picture_id(br, b, a, sh);
-  derive_picture(b, a.sps, sh);
-  read_ref_idx_counts(br, b, a, sh);
+  const detail::Active a = detail::activate(br, b, nal, sets, sh);
+  detail::read_picture_id(br, b, a, sh);
+  detail::derive_picture(b, a.sps, sh);
+  detail::read_ref_idx_counts(br, b, a, sh);
   sh.ref_pic_list_modification = parse_ref_pic_list_modification(br, b, sh.slice_type, sh.num_ref_idx_l0_active_minus1,
                                                                  sh.num_ref_idx_l1_active_minus1, is_mvc_slice(nal));
   const uint32_t t = sh.slice_type_mod5;
@@ -299,7 +303,7 @@ SliceHeader parse_slice_header(BitReader& br, SyntaxBuilder& b, const NalHeader&
   if (sh.has_dec_ref_pic_marking) {
     sh.dec_ref_pic_marking = parse_dec_ref_pic_marking(br, b, sh.IdrPicFlag, a.sps.max_num_ref_frames);
   }
-  read_qp_and_filter(br, b, a, sh);
+  detail::read_qp_and_filter(br, b, a, sh, 2);
   sh.header_bits = br.bit_pos();
   sh.span = br.span_since(start);
   return sh;
@@ -310,15 +314,14 @@ std::optional<SliceHeader> parse_slice_layer(BitReader& br, SyntaxBuilder& b, co
   const bool ext = nal.nal_unit_type == 20 || nal.nal_unit_type == 21;
   auto scope = b.scoped(ext ? "slice_layer_extension_rbsp" : "slice_layer_without_partitioning_rbsp",
                         ext ? "H.264 7.3.2.13" : "H.264 7.3.2.8");
-  if (ext && !is_mvc_slice(nal)) {
-    // §7.9 table, SYN-H264-0070 (#529): slice_header_in_scalable_extension() is WI-4.111's.
-    b.opaque_rest("slice_layer_extension_bytes");
-    b.diag(Severity::Info, kEnhancementLayerKept,
-           fmt::format("enhancement-layer slice header of nal_unit_type {} kept as bytes", nal.nal_unit_type),
-           nal.nal_unit_type == 20 ? "H.264 G.7.3.3.4" : "H.264 J.7.3.3.4", true);
-    return std::nullopt;
+  SliceHeader sh;
+  if (nal.nal_unit_type == 20 && nal.has_svc_extension) {
+    sh = parse_slice_header_in_scalable_extension(br, b, nal, sets);
+  } else if (nal.nal_unit_type == 21 && nal.has_3davc_extension) {
+    sh = parse_slice_header_in_3davc_extension(br, b, nal, sets);
+  } else {
+    sh = parse_slice_header(br, b, nal, sets);
   }
-  SliceHeader sh = parse_slice_header(br, b, nal, sets);
   b.opaque_rest("slice_data");
   return sh;
 }

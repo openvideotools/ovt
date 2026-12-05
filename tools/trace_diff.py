@@ -1,0 +1,669 @@
+#!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+"""Syntax-trace normalisers and diff for the ``syntax_trace_golden_*`` tests (chapter 7 §7.7.1, §7.7.3; WI-1.126).
+
+Every trace format is turned into the ``syntax-elements`` family of chapter 14 §14.4.0, a list of
+``{unit, name, bit_offset, bit_length, value}`` sorted by ``(unit, bit_offset)``, and two such lists are diffed.
+
+    trace_diff.py normalise --format ovt|ffmpeg|jm --codec h264|h265|av1 [--pictures N] [FILE|-]
+    trace_diff.py ovt --codec CODEC [--pictures N] -- ovt syntax <file> --trace
+    trace_diff.py diff [--format-a F] [--format-b F] [--codec CODEC] [--limit N] A B
+
+* ``ovt``: the text of ``ovt syntax --trace`` (chapter 12 §12.2.3.1): ``[ovt] <bit offset> <name> <bits> = <value>``
+  lines under ``[ovt] Unit <n>  type <t> ...`` lines. Derived (``->``), ``--`` (byte), diagnostic (``!!``) and
+  structure (``----``) lines are not elements. Units are renumbered 0.. in the order they print at least one
+  element, which is how the FFmpeg normaliser counts the units CBS decomposes. ``--pictures N`` keeps the units of
+  the first N pictures, cut where ``tools/goldens/gen_h26x.py`` cuts the stream the golden was traced from: before the
+  parameter sets, SEI and delimiters that precede the first slice of picture N + 1. AV1 offsets count from the OBU
+  header in the trace; they are moved to the first OBU payload bit as ``tests/oracles/normalize/trace_headers.py``
+  does (OBU header fields keep negative offsets).
+* ``ffmpeg``: the stderr of ``-bsf:v trace_headers`` at ``-loglevel trace``, through the WI-0.555 normaliser
+  ``tests/oracles/normalize/trace_headers.py`` (``cbs_name_map.json``, ``trace_headers_ignore.txt``).
+* ``jm``: ``trace_dec.txt`` of JM ``ldecod -DTRACE`` (§7.7.3); positions count from after the NAL header byte, so
+  8 is added; names go through ``tools/trace_names_jm.json`` and unmapped lines are dropped (JM traces the macroblock
+  layer, which §7.7.3 does not compare here).
+* ``--golden G`` (``normalise --format ovt`` and ``ovt``): align OVT's elements to the committed golden under the
+  §14.4.1 rules and print them under the golden's spelling, so that ``ovt_golden_run``'s exact comparison with ``G``
+  reports every difference. Names are compared as base names (subscripts removed, #603) after ``cbs_name_map.json``
+  ``rename``; elements named in ``trace_headers_ignore.txt`` are not compared. A byte array of ``trace_names.json``
+  (a ``--`` line; the golden holds one element per byte) is compared as one collapsed element on name, first bit and
+  total length, its length being the distance to the next line's offset; the bytes themselves stay with the WI-1.572
+  driver and are echoed from the golden; a CBS element split in two reads (``..._35bits``) is
+  matched against OVT's single element. A golden element OVT does not print gets the value ``"<missing in ovt trace>"``;
+  an OVT element the golden lacks is appended under its own name.
+* ``diff``: ``A`` and ``B`` are normalised JSON (``.json`` or ``.json.gz``) or, with ``--format-a/-b``, raw traces.
+  Exit 0 when identical, 1 when they differ (the first ``--limit`` mismatches, default 20, are printed with both bit
+  positions), 2 on usage errors, 3 on unreadable input.
+
+``tools/trace_names.json`` maps OVT trace names to the spec names the goldens use. A bit-position mismatch is a
+parser bug and is never mapped away (chapter 7 §7.7.1).
+"""
+
+from __future__ import annotations
+
+import argparse
+import difflib
+import gzip
+import json
+import re
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, NamedTuple
+
+REPO = Path(__file__).resolve().parents[1]
+NORMALIZE = REPO / "tests" / "oracles" / "normalize"
+sys.path.insert(0, str(NORMALIZE))
+import canon  # noqa: E402
+
+CODECS = ("h264", "h265", "av1")
+ALIASES = {"avc": "h264", "hevc": "h265", "264": "h264", "265": "h265"}
+FORMATS = ("ovt", "ffmpeg", "jm")
+EXIT_DIFF = 1
+EXIT_INPUT = canon.EXIT_INPUT
+
+# Units that begin a new access unit before its first slice (gen_h26x.py AU_PREFIX): H.264 6-9, 14, 15;
+# HEVC 32-35, 39, 41-44, 48-55.
+AU_PREFIX = {
+    "h264": {6, 7, 8, 9, 14, 15},
+    "h265": {32, 33, 34, 35, 39, 41, 42, 43, 44, *range(48, 56)},
+}
+# H.264 slice NAL types 1-5, HEVC 0-9 and 16-21 (VCL, not the reserved 10-15).
+SLICE_TYPES = {"h264": {1, 2, 3, 4, 5}, "h265": {*range(0, 10), *range(16, 22)}}
+
+SUBSCRIPT_RE = re.compile(r"\[\d+\]")
+OVT_UNIT_RE = re.compile(r"^\[ovt\] Unit (\d+)\s+type (\d+)\b")
+OVT_BYTES_RE = re.compile(r"^\[ovt\]\s+(\d+)\s+(\S+)\s+--\s+=\s+\S+")
+OVT_OFFSET_RE = re.compile(r"^\[ovt\]\s+(\d+)\s")
+BYTES_VALUE = "<bytes>"
+OVT_ELEMENT_RE = re.compile(r"^\[ovt\]\s+(\d+)\s+(\S+)\s+([01]+)\s+=\s+(-?\d+)(?:\s.*)?$")
+JM_UNIT_RE = re.compile(r"^Annex B NALU\b.*\bnal_unit_type (\d+)")
+JM_ELEMENT_RE = re.compile(r"^@(\d+)\s+(\S.*?)\s+([01]+)\s+\(\s*(-?\d+)\)\s*$")
+
+
+class Element(NamedTuple):
+    unit: int
+    name: str
+    bit_offset: int
+    bit_length: int
+    value: Any
+
+    def key(self) -> tuple[str, int, int, Any]:
+        return (self.name, self.bit_offset, self.bit_length, self.value)
+
+    def describe(self) -> str:
+        return f"{self.name} @{self.bit_offset} len {self.bit_length} = {self.value}"
+
+
+def base_name(name: str) -> str:
+    return SUBSCRIPT_RE.sub("", name)
+
+
+def canonical_codec(name: str) -> str:
+    return ALIASES.get(name, name)
+
+
+def load_names(file_name: str) -> dict[str, Any]:
+    path = Path(__file__).resolve().parent / file_name
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise canon.NormalizeError(f"cannot read {path}: {exc}") from exc
+
+
+# ---------------------------------------------------------------------------------------------- OVT trace
+
+
+class OvtUnit(NamedTuple):
+    nal_type: int
+    elements: list[tuple[int, str, str, int | None]]  # (offset, name, bits, value) in print order
+
+
+def parse_ovt(text: str) -> list[OvtUnit]:
+    """Split ``ovt syntax --trace`` output into units with their element lines.
+
+    A byte array (``name -- = <hex>`` or ``-- = --``) has no bit string; its length is the distance to the offset of
+    the next line of the unit, and it is kept with ``bits`` of that many ``x`` and the value ``None``.
+    """
+    units: list[OvtUnit] = []
+    open_bytes: int | None = None  # index in units[-1].elements of a byte array waiting for its end offset
+    for raw in text.splitlines():
+        u = OVT_UNIT_RE.match(raw)
+        if u:
+            units.append(OvtUnit(int(u.group(2)), []))
+            open_bytes = None
+            continue
+        if open_bytes is not None and units:
+            nxt = OVT_OFFSET_RE.match(raw)
+            if nxt:
+                pos, name, _bits, _value = units[-1].elements[open_bytes]
+                if int(nxt.group(1)) > pos:
+                    units[-1].elements[open_bytes] = (pos, name, "x" * (int(nxt.group(1)) - pos), None)
+                open_bytes = None
+        b = OVT_BYTES_RE.match(raw)
+        if b and units:
+            units[-1].elements.append((int(b.group(1)), b.group(2), "", None))
+            open_bytes = len(units[-1].elements) - 1
+            continue
+        e = OVT_ELEMENT_RE.match(raw)
+        if not e:
+            continue  # structure headers, derived (->) and diagnostic (!!) lines
+        if not units:
+            raise canon.NormalizeError(f"syntax element {e.group(2)!r} before the first Unit line")
+        units[-1].elements.append((int(e.group(1)), e.group(2), e.group(3), int(e.group(4))))
+    return units
+
+
+def element_value(unit: OvtUnit, name: str) -> int | None:
+    for _pos, element, _bits, value in unit.elements:
+        if element == name:
+            return value
+    return None
+
+
+def nal_type_of(codec: str, unit: OvtUnit) -> int:
+    value = element_value(unit, "nal_unit_type")
+    return unit.nal_type if value is None else value
+
+
+def starts_picture(codec: str, unit: OvtUnit) -> bool:
+    """True when the unit is the first slice (segment) of a picture."""
+    if nal_type_of(codec, unit) not in SLICE_TYPES.get(codec, ()):
+        return False
+    if codec == "h264":
+        return element_value(unit, "first_mb_in_slice") == 0
+    return element_value(unit, "first_slice_segment_in_pic_flag") == 1
+
+
+def cut_pictures(codec: str, units: list[OvtUnit], pictures: int) -> list[OvtUnit]:
+    """The units before the access unit of picture ``pictures + 1`` (gen_h26x.py ``truncate``)."""
+    if codec not in AU_PREFIX or pictures <= 0:
+        return units
+    count = 0
+    for i, unit in enumerate(units):
+        if not starts_picture(codec, unit):
+            continue
+        count += 1
+        if count == pictures + 1:
+            j = i
+            while j > 0 and nal_type_of(codec, units[j - 1]) in AU_PREFIX[codec]:
+                j -= 1
+            return units[:j]
+    return units
+
+
+def av1_payload_start(unit: OvtUnit) -> int:
+    """Bit position of the first OBU payload bit: after the OBU header and, if present, ``obu_size``."""
+    fields = {name: (pos, bits, value) for pos, name, bits, value in unit.elements}
+    if "obu_extension_flag" not in fields:
+        raise canon.NormalizeError("AV1 unit without obu_extension_flag")
+    start = 8 * (1 + (fields["obu_extension_flag"][2] or 0))
+    if fields.get("obu_has_size_field", (0, "", 0))[2] and "obu_size" in fields:
+        pos, bits, _ = fields["obu_size"]
+        start = pos + len(bits)
+    return start
+
+
+def merge_byte_elements(elements: list[Element], arrays: set[str]) -> list[Element]:
+    """One element per byte array: ovt prints ``name[0]``, ``name[1]`` as separate lines when it reads them one by one."""
+    out: list[Element] = []
+    for e in elements:
+        last = out[-1] if out else None
+        if (
+            last
+            and base_name(e.name) in arrays
+            and (last.unit, base_name(last.name), subscript_prefix(last.name))
+            == (e.unit, base_name(e.name), subscript_prefix(e.name))
+            and last.bit_offset + last.bit_length == e.bit_offset
+        ):
+            out[-1] = last._replace(bit_length=last.bit_length + e.bit_length)
+        else:
+            out.append(e)
+    return out
+
+
+def respell_byte_arrays(elements: list[Element], arrays: set[str]) -> list[Element]:
+    """ovt indexes ``picture_md5[payload][component]``; the CBS goldens spell ``picture_md5[component][byte]``."""
+    out: list[Element] = []
+    for e in elements:
+        subs = SUBSCRIPT_RE.findall(e.name)
+        if base_name(e.name) in arrays and len(subs) == 2:
+            e = e._replace(name=f"{base_name(e.name)}{subs[1]}[0]")
+        out.append(e)
+    return out
+
+
+def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
+    names = load_names("trace_names.json")["ovt"].get(codec, {})
+    names = {**names, **dict.fromkeys(load_names("trace_names.json")["opaque_sei"].get(codec, []), "payload_byte")}
+    ignore = canon.load_list("trace_headers_ignore.txt")
+    arrays = set(load_names("trace_names.json")["byte_arrays"].get(codec, []))
+    units = [
+        OvtUnit(
+            u.nal_type,
+            [
+                x
+                for x in u.elements
+                if x[3] is not None or (names.get(base_name(x[1]), base_name(x[1])) in arrays and x[2])
+            ],
+        )
+        for u in parse_ovt(text)
+    ]
+    if pictures:
+        units = cut_pictures(codec, units, pictures)
+    out: list[Element] = []
+    index = 0
+    for unit in units:
+        shift = av1_payload_start(unit) if codec == "av1" and unit.elements else 0
+        kept = [
+            Element(
+                index,
+                names.get(base_name(n), base_name(n)) + n[len(base_name(n)) :],
+                pos - shift,
+                len(bits),
+                BYTES_VALUE if value is None else value,
+            )
+            for pos, n, bits, value in unit.elements
+            if base_name(n) not in ignore
+        ]
+        if unit.elements:
+            index += 1
+            out.extend(kept)
+    return merge_byte_elements(respell_byte_arrays(sort_elements(out), arrays), arrays)
+
+
+# ------------------------------------------------------------------------------------------------ golden alignment
+
+MISSING = "<missing in ovt trace>"
+
+
+# Spec ruling (chapter 7, #908): byte arrays compare as one collapsed element on name, first bit and total length.
+
+
+def canonical_name(name: str, rename: dict[str, str]) -> str:
+    base = base_name(name)
+    return rename.get(base, base)
+
+
+def subscript_prefix(name: str) -> str:
+    """All subscripts but the last: ``picture_md5[1][4]`` -> ``[1]``."""
+    return "".join(SUBSCRIPT_RE.findall(name)[:-1])
+
+
+def collapse_byte_arrays(golden: list[Element], arrays: set[str]) -> list[list[Element]]:
+    """Golden elements in groups: a run of contiguous elements of one byte-array name is one group, others stand alone."""
+    groups: list[list[Element]] = []
+    for g in golden:
+        last = groups[-1] if groups else None
+        if (
+            last
+            and base_name(g.name) in arrays
+            and last[-1].unit == g.unit
+            and base_name(last[-1].name) == base_name(g.name)
+            and subscript_prefix(last[-1].name) == subscript_prefix(g.name)
+            and last[-1].bit_offset + last[-1].bit_length == g.bit_offset
+        ):
+            last.append(g)
+        else:
+            groups.append([g])
+    return groups
+
+
+def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -> list[Element]:
+    """OVT's elements in the golden's spelling (see the module docstring, ``--golden``)."""
+    cbs = {
+        **canon.load_map("cbs_name_map")["rename"].get(codec, {}),
+        **load_names("trace_names.json")["cbs"].get(codec, {}),
+    }
+    skip = canon.load_list("trace_headers_ignore.txt")
+    arrays = set(load_names("trace_names.json")["byte_arrays"].get(codec, []))
+
+    def key(e: Element) -> str:
+        return canonical_name(e.name, cbs)
+
+    by_unit: dict[int, list[Element]] = {}
+    for e in ovt:
+        if base_name(e.name) not in skip and key(e) not in skip:
+            by_unit.setdefault(e.unit, []).append(e)
+    used: set[tuple[int, int, str]] = set()
+    out: list[Element] = []
+    golden_by_unit: dict[int, list[Element]] = {}
+    for e in golden:
+        golden_by_unit.setdefault(e.unit, []).append(e)
+
+    def split_read(hit: Element) -> bool:
+        """True when the golden's elements of this name inside ``hit`` tile it exactly (a CBS read split in two)."""
+        parts = sorted(
+            (
+                x
+                for x in golden_by_unit.get(hit.unit, [])
+                if key(x) == key(hit) and hit.bit_offset <= x.bit_offset < hit.bit_offset + hit.bit_length
+            ),
+            key=lambda x: x.bit_offset,
+        )
+        position = hit.bit_offset
+        for x in parts:
+            if x.bit_offset != position:
+                return False
+            position += x.bit_length
+        return position == hit.bit_offset + hit.bit_length
+
+    for group in collapse_byte_arrays(golden, arrays):
+        g = group[0]
+        if base_name(g.name) in skip or key(g) in skip:
+            out.extend(group)
+            continue
+        if base_name(g.name) in arrays:  # one collapsed element: name, first bit and total length (values: WI-1.572)
+            total = sum(x.bit_length for x in group)
+            hit = next((o for o in by_unit.get(g.unit, []) if key(o) == key(g) and o.bit_offset == g.bit_offset), None)
+            if hit is not None:
+                used.add((hit.unit, hit.bit_offset, hit.name))
+            ok = hit is not None and hit.bit_length == total
+            out.extend(group if ok else [Element(g.unit, g.name, g.bit_offset, g.bit_length, MISSING), *group[1:]])
+            continue
+        want = key(g)
+        hit = next(
+            (
+                o
+                for o in by_unit.get(g.unit, [])
+                if key(o) == want
+                and o.bit_offset <= g.bit_offset
+                and o.bit_offset + o.bit_length >= g.bit_offset + g.bit_length
+            ),
+            None,
+        )
+        if hit is None:
+            out.append(Element(g.unit, g.name, g.bit_offset, g.bit_length, MISSING))
+            continue
+        used.add((hit.unit, hit.bit_offset, hit.name))
+        if (hit.bit_offset, hit.bit_length) == (g.bit_offset, g.bit_length) or not (
+            isinstance(hit.value, int) and split_read(hit)
+        ):
+            out.append(Element(g.unit, g.name, hit.bit_offset, hit.bit_length, hit.value))
+        else:  # one OVT read of a CBS read that was split in two (more than 32 bits)
+            shift = hit.bit_offset + hit.bit_length - (g.bit_offset + g.bit_length)
+            value = (hit.value >> shift) & ((1 << g.bit_length) - 1)
+            out.append(Element(g.unit, g.name, g.bit_offset, g.bit_length, value))
+    for unit, elements in by_unit.items():
+        out.extend(o for o in elements if (unit, o.bit_offset, o.name) not in used)
+    return sort_elements(out)
+
+
+# --------------------------------------------------------------------------------------------- other formats
+
+
+def normalise_ffmpeg(text: str, codec: str) -> list[Element]:
+    """FFmpeg ``trace_headers`` through the WI-0.555 normaliser (names via ``cbs_name_map.json``)."""
+    import trace_headers  # noqa: PLC0415  (tests/oracles/normalize, on sys.path above)
+
+    args = argparse.Namespace(codec=codec, include_extradata=False, epb_offsets=None, input="-")
+    saved = canon.read_text
+    canon.read_text = lambda _path: text  # type: ignore[assignment]
+    try:
+        raw = trace_headers.convert(args)
+    finally:
+        canon.read_text = saved  # type: ignore[assignment]
+    return sort_elements([Element(e["unit"], e["name"], e["bit_offset"], e["bit_length"], e["value"]) for e in raw])
+
+
+def normalise_jm(text: str, codec: str) -> list[Element]:
+    """JM ``trace_dec.txt`` (H.264 only): one unit per ``Annex B NALU`` line; positions + 8 (§7.7.3)."""
+    if codec != "h264":
+        raise canon.NormalizeError("JM traces H.264 only")
+    mapping: dict[str, str] = load_names("trace_names_jm.json")["names"]
+    out: list[Element] = []
+    unit = -1
+    for raw in text.splitlines():
+        if JM_UNIT_RE.match(raw):
+            unit += 1
+            continue
+        e = JM_ELEMENT_RE.match(raw)
+        if not e:
+            continue
+        label = e.group(2).strip()
+        spec = mapping.get(label)
+        if spec is None:
+            continue
+        if unit < 0:
+            raise canon.NormalizeError(f"JM element {label!r} before the first NALU line")
+        out.append(Element(unit, spec, int(e.group(1)) + 8, len(e.group(3)), int(e.group(4))))
+    return sort_elements(out)
+
+
+def sort_elements(elements: list[Element]) -> list[Element]:
+    return sorted(elements, key=lambda e: (e.unit, e.bit_offset))  # stable: print order breaks ties
+
+
+def normalise(fmt: str, text: str, codec: str, pictures: int = 0) -> list[Element]:
+    if fmt == "ovt":
+        return normalise_ovt(text, codec, pictures)
+    if fmt == "ffmpeg":
+        return normalise_ffmpeg(text, codec)
+    if fmt == "jm":
+        return normalise_jm(text, codec)
+    raise canon.NormalizeError(f"unknown trace format {fmt!r}")
+
+
+def to_document(elements: list[Element]) -> list[dict[str, Any]]:
+    return [
+        {
+            "unit": e.unit,
+            "name": e.name,
+            "bit_offset": e.bit_offset,
+            "bit_length": e.bit_length,
+            "value": e.value,
+        }
+        for e in elements
+    ]
+
+
+def from_document(doc: Any) -> list[Element]:
+    errors = canon.validate(doc, "syntax-elements")
+    if errors:
+        raise canon.NormalizeError("not a syntax-elements document: " + "; ".join(errors[:3]))
+    return [Element(e["unit"], e["name"], e["bit_offset"], e["bit_length"], e["value"]) for e in doc]
+
+
+# ------------------------------------------------------------------------------------------------------ diff
+
+
+def diff_elements(a: list[Element], b: list[Element]) -> list[str]:
+    """Human-readable mismatches between two element lists, per unit, in unit order."""
+    problems: list[str] = []
+    units = sorted({e.unit for e in a} | {e.unit for e in b})
+    for unit in units:
+        ua = [e for e in a if e.unit == unit]
+        ub = [e for e in b if e.unit == unit]
+        matcher = difflib.SequenceMatcher(None, [e.key() for e in ua], [e.key() for e in ub], autojunk=False)
+        for tag, i1, i2, j1, j2 in matcher.get_opcodes():
+            if tag == "equal":
+                continue
+            left, right = ua[i1:i2], ub[j1:j2]
+            for k in range(max(len(left), len(right))):
+                x = left[k] if k < len(left) else None
+                y = right[k] if k < len(right) else None
+                problems.append(describe_mismatch(unit, x, y))
+    return problems
+
+
+def describe_mismatch(unit: int, x: Element | None, y: Element | None) -> str:
+    if x is None and y is not None:
+        return f"unit {unit}: only in B: {y.describe()}"
+    if y is None and x is not None:
+        return f"unit {unit}: only in A: {x.describe()}"
+    assert x is not None
+    assert y is not None
+    if x.name == y.name:
+        parts = []
+        if x.bit_offset != y.bit_offset:
+            parts.append(f"bit_offset {x.bit_offset} (A) vs {y.bit_offset} (B)")
+        if x.bit_length != y.bit_length:
+            parts.append(f"bit_length {x.bit_length} (A) vs {y.bit_length} (B)")
+        if x.value != y.value:
+            parts.append(f"value {x.value} (A) vs {y.value} (B)")
+        return f"unit {unit}: {x.name}: " + ", ".join(parts)
+    return f"unit {unit}: A has {x.describe()}, B has {y.describe()}"
+
+
+# ------------------------------------------------------------------------------------------------------ CLI
+
+
+def read_input(path: str) -> str:
+    if path == "-":
+        return sys.stdin.read()
+    p = Path(path)
+    try:
+        if p.name.endswith(".gz"):
+            return gzip.decompress(p.read_bytes()).decode("utf-8")
+        return p.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        raise canon.NormalizeError(f"cannot read {path}: {exc}") from exc
+
+
+def load_side(path: str, fmt: str | None, codec: str, pictures: int) -> list[Element]:
+    text = read_input(path)
+    if fmt is None:
+        try:
+            return from_document(json.loads(text))
+        except ValueError as exc:
+            raise canon.NormalizeError(f"{path}: not JSON ({exc}); give --format-a/--format-b for a raw trace") from exc
+    return normalise(fmt, text, codec, pictures)
+
+
+class MismatchError(Exception):
+    """The aligned trace differs from the golden; the report is already on stderr (exit 1)."""
+
+
+def align(elements: list[Element], golden_path: str | None, codec: str) -> list[Element]:
+    if not golden_path:
+        return elements
+    golden = load_side(golden_path, None, codec, 0)
+    projected = project_onto_golden(elements, golden, codec)
+    problems = diff_elements(golden, projected)
+    if problems:  # ovt_golden_run prints the whole JSON diff; this is the part a person reads first
+        print(
+            f"trace_diff: {len(problems)} mismatch(es), golden (A) vs ovt trace (B); first 20:",
+            file=sys.stderr,
+        )
+        for line in problems[:20]:
+            print(f"  {line}", file=sys.stderr)
+        raise MismatchError
+    return projected
+
+
+def emit(elements: list[Element], output: str | None) -> None:
+    doc = to_document(elements)
+    errors = canon.validate(doc, "syntax-elements")
+    if errors:
+        raise canon.NormalizeError("output does not match the syntax-elements schema: " + "; ".join(errors[:3]))
+    text = canon.dumps(doc)
+    if output:
+        Path(output).write_text(text, encoding="utf-8")
+    else:
+        sys.stdout.write(text)
+
+
+def cmd_normalise(args: argparse.Namespace) -> int:
+    elements = normalise(args.format, read_input(args.input), args.codec, args.pictures)
+    emit(align(elements, args.golden, args.codec), args.output)
+    return 0
+
+
+def cmd_ovt(args: argparse.Namespace) -> int:
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    if not command:
+        print(
+            "error: give the `ovt syntax <file> --trace` command after --",
+            file=sys.stderr,
+        )
+        return 2
+    try:
+        proc = subprocess.run(command, capture_output=True, text=True, check=False)  # noqa: S603
+    except OSError as exc:
+        raise canon.NormalizeError(f"cannot run {command[0]}: {exc}") from exc
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stderr)
+        raise canon.NormalizeError(f"{command[0]} exited with {proc.returncode}")
+    emit(
+        align(
+            normalise_ovt(proc.stdout, args.codec, args.pictures),
+            args.golden,
+            args.codec,
+        ),
+        args.output,
+    )
+    return 0
+
+
+def cmd_diff(args: argparse.Namespace) -> int:
+    a = load_side(args.a, args.format_a, args.codec, args.pictures)
+    b = load_side(args.b, args.format_b, args.codec, args.pictures)
+    problems = diff_elements(a, b)
+    if not problems:
+        return 0
+    print(f"{len(problems)} mismatch(es) between A={args.a} and B={args.b}; first {min(args.limit, len(problems))}:")
+    for line in problems[: args.limit]:
+        print(f"  {line}")
+    return EXIT_DIFF
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="command_name", required=True)
+
+    def common(p: argparse.ArgumentParser) -> None:
+        p.add_argument(
+            "--codec",
+            required=True,
+            choices=sorted(CODECS + tuple(ALIASES)),
+            type=canonical_codec,
+        )
+        p.add_argument(
+            "--pictures",
+            type=int,
+            default=0,
+            help="ovt format: keep the units of the first N pictures",
+        )
+        p.add_argument(
+            "--golden",
+            help="ovt format: align to this golden (.json or .json.gz), see the module docstring",
+        )
+
+    n = sub.add_parser("normalise", help="convert one trace to the syntax-elements JSON")
+    common(n)
+    n.add_argument("--format", required=True, choices=FORMATS)
+    n.add_argument("-o", "--output")
+    n.add_argument("input", nargs="?", default="-")
+    n.set_defaults(func=cmd_normalise)
+
+    o = sub.add_parser("ovt", help="run `ovt syntax <file> --trace` and print its syntax-elements JSON")
+    common(o)
+    o.add_argument("-o", "--output")
+    o.add_argument("command", nargs=argparse.REMAINDER)
+    o.set_defaults(func=cmd_ovt)
+
+    d = sub.add_parser("diff", help="diff two normalised traces")
+    common(d)
+    d.add_argument("--format-a", choices=FORMATS)
+    d.add_argument("--format-b", choices=FORMATS)
+    d.add_argument("--limit", type=int, default=20)
+    d.add_argument("a")
+    d.add_argument("b")
+    d.set_defaults(func=cmd_diff)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        return int(args.func(args))
+    except MismatchError:
+        return EXIT_DIFF
+    except canon.NormalizeError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return EXIT_INPUT
+
+
+if __name__ == "__main__":
+    sys.exit(main())

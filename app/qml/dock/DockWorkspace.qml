@@ -55,6 +55,12 @@ Item {
         if (!item) {
             const component = panelComponents[id] ?? placeholder
             item = component.createObject(parking, {"panelId": id})
+            // The active file's StreamIndex (WI-2.490): Timeline and Ref graph name it `index`, the others
+            // `streamIndex`.
+            if (item.streamIndex !== undefined)
+                item.streamIndex = Qt.binding(() => StreamSessions.activeIndex)
+            else if (item.index !== undefined)
+                item.index = Qt.binding(() => StreamSessions.activeIndex)
             panelItems[id] = item
         }
         return item

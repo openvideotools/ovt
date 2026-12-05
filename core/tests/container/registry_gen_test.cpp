@@ -202,6 +202,21 @@ TEST_CASE("MP4RA name tables", "[container][registry][fast]") {
   }
 }
 
+// Replaces each \ooo octal escape of a source literal by its byte (the generated rows spell `©` as `\251`).
+std::string unescape_octal(const std::string& in) {
+  const auto is_octal = [](char c) { return c >= '0' && c <= '7'; };
+  std::string out;
+  for (size_t i = 0; i < in.size(); ++i) {
+    if (in[i] == '\\' && i + 3 < in.size() && is_octal(in[i + 1]) && is_octal(in[i + 2]) && is_octal(in[i + 3])) {
+      out += static_cast<char>(((in[i + 1] - '0') << 6) | ((in[i + 2] - '0') << 3) | (in[i + 3] - '0'));
+      i += 3;
+    } else {
+      out += in[i];
+    }
+  }
+  return out;
+}
+
 TEST_CASE("every fourcc a hand decoder registers has a registry row", "[container][registry][fast]") {
   const std::filesystem::path dir = std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/src/container/isobmff";
   const std::regex reg(R"re(OVT_BOX_DECODER\(\s*"([^"]+)")re");
@@ -212,8 +227,9 @@ TEST_CASE("every fourcc a hand decoder registers has a registry row", "[containe
     std::ifstream in(f.path());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     for (auto it = std::sregex_iterator(text.begin(), text.end(), reg); it != std::sregex_iterator(); ++it) {
-      const std::string cc = (*it)[1];
+      std::string cc = (*it)[1];
       CAPTURE(f.path().string(), cc);
+      cc = unescape_octal(cc);  // `"\251nam"` is the Latin-1 fourcc of `©nam`
       const std::string base = cc.ends_with("/*") ? cc.substr(0, cc.size() - 2) : cc;
       const bool listed = std::ranges::any_of(
           iso::generated_entries(), [&](const iso::RegistryEntry& e) { return std::string_view(e.fourcc) == base; });
