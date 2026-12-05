@@ -296,9 +296,12 @@ std::string describe(const std::vector<std::string>& problems) {
   return out;
 }
 
+int wanted_frame() {
+  return std::stoi(env("OVT_CONFORMANCE_FRAME", "10"));
+}
+
 int target_frame(const ovt::fb::StreamIndex& index) {
-  const int want = std::stoi(env("OVT_CONFORMANCE_FRAME", "10"));
-  return std::clamp(want, 0, static_cast<int>(index.frames()->size()) - 1);
+  return std::clamp(wanted_frame(), 0, static_cast<int>(index.frames()->size()) - 1);
 }
 
 std::chrono::seconds time_limit() {
@@ -320,6 +323,7 @@ TEST_CASE("conformance: frame N analysed twice is byte-identical (§0.7.5)", "[c
     REQUIRE(s.open(spec, read_file(spec.path, spec.skip), nullptr) == OVT_OK);
     const int t = target_frame(s.index());
     CAPTURE(t);
+    CHECK(t == wanted_frame());  // a stream shorter than the frame asked for would silently test another frame
 
     ovt_Buffer buf{nullptr, 0};
     REQUIRE(ovt_analysis_frame(s.analysis, t, 0x3U, nullptr, &buf) == OVT_OK);
