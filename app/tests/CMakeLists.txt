@@ -138,6 +138,20 @@ _ovt_studio_describe_qt(ovt_tests_app_qml)
 add_test(NAME ovt_tests_app_qml COMMAND ovt_tests_app_qml)
 set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# ---- Accessibility scan (chapter 11 §11.6, WI-A.453b): every panel at 900 dp with the touch layout -------------------
+qt_add_executable(ovt_tests_app_a11y MANUAL_FINALIZATION a11y/test_a11y.cpp)
+set_target_properties(ovt_tests_app_a11y PROPERTIES AUTOMOC ON)
+ovt_studio_add_qml_module(ovt_tests_app_a11y)
+target_include_directories(ovt_tests_app_a11y PRIVATE . ../src)
+target_link_libraries(ovt_tests_app_a11y PRIVATE Qt6::QuickTest)
+target_compile_definitions(ovt_tests_app_a11y PRIVATE "QUICK_TEST_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/a11y\"")
+ovt_set_license(ovt_tests_app_a11y "GPL-3.0-or-later")
+qt_finalize_executable(ovt_tests_app_a11y)
+ovt_studio_silence_generated(ovt_tests_app_a11y)
+_ovt_studio_describe_qt(ovt_tests_app_a11y)
+add_test(NAME ovt_tests_app_a11y COMMAND ovt_tests_app_a11y)
+set_tests_properties(ovt_tests_app_a11y PROPERTIES LABELS "fast;gui" TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 # ---- NativeSurfaceHost (WI-1.463): child window lifecycle, geometry sync and the popup rule, on the offscreen platform
 # with a test backend (a QGuiApplication, so not in ovt_tests_app_models) ----------------------------------------
 add_executable(ovt_tests_app_native_host models/test_native_surface_host.cpp)
