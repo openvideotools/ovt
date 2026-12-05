@@ -9,6 +9,7 @@ import json
 import re
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
@@ -426,3 +427,97 @@ def test_an_opaque_sei_manifest_matches_the_goldens_payload_bytes() -> None:
     out = trace_diff.project_onto_golden(ovt, golden, "h265")
     assert [x for x in out if x.unit == 0 and x.bit_offset == 32][0].value == 166
     assert not [x for x in out if x.value == trace_diff.MISSING]
+
+
+# ------------------------------------------------------------------------------------------------ AV1 (WI-1.126d)
+
+AV1_HEADER = [
+    "[ovt]      0  obu_forbidden_bit                                                0 = 0",
+    "[ovt]      1  obu_type                                                      {t:04b} = {t}",
+    "[ovt]      5  obu_extension_flag                                               0 = 0",
+    "[ovt]      6  obu_has_size_field                                               1 = 1",
+    "[ovt]      7  obu_reserved_1bit                                                0 = 0",
+    "[ovt]      8  obu_size                                                  00000000 = 0",
+]
+
+
+def av1_unit(index: int, obu_type: int, offset: int, length: int, body: list[str] | None = None) -> list[str]:
+    names = {1: "OBU_SEQUENCE_HEADER", 2: "OBU_TEMPORAL_DELIMITER", 3: "OBU_FRAME_HEADER", 6: "OBU_FRAME"}
+    head = f"[ovt] Unit {index}  type {obu_type} ({names[obu_type]})  offset 0x{offset:08X}  length {length}"
+    return [head, *(line.format(t=obu_type) for line in AV1_HEADER), *(body or [])]
+
+
+def test_av1_pictures_counts_temporal_units() -> None:
+    lines: list[str] = []
+    for tu in range(3):
+        lines += av1_unit(2 * tu, 2, 100 * tu, 2) + av1_unit(2 * tu + 1, 6, 100 * tu + 2, 10)
+    text = "\n".join(lines)
+    assert max(e.unit for e in trace_diff.normalise_ovt(text, "av1")) == 5
+    assert max(e.unit for e in trace_diff.normalise_ovt(text, "av1", pictures=2)) == 3  # cut before TD 3
+    assert max(e.unit for e in trace_diff.normalise_ovt(text, "av1", pictures=5)) == 5  # fewer TUs: everything
+
+
+def test_av1_temporal_delimiter_added_per_sample_when_the_trace_has_none() -> None:
+    # Matroska samples: SH + frame in sample 1 (contiguous), a frame header and a frame in samples 2 and 3 (gaps).
+    lines = av1_unit(0, 1, 0x299, 13) + av1_unit(1, 6, 0x2A6, 100) + av1_unit(2, 3, 0x311, 3) + av1_unit(3, 6, 0x320, 5)
+    units = trace_diff.av1_add_temporal_delimiters(trace_diff.parse_ovt("\n".join(lines)))
+    assert [trace_diff.nal_type_of("av1", u) for u in units] == [2, 1, 6, 2, 3, 2, 6]
+    elements = trace_diff.normalise_ovt("\n".join(lines), "av1", pictures=2)
+    assert max(e.unit for e in elements) == 4  # TD SH F | TD FH ; the third sample is cut
+    td = [e for e in elements if e.unit == 0]
+    assert [(e.name, e.bit_offset, e.value) for e in td][1] == ("obu_type", -15, 2)
+
+
+def test_av1_trace_with_temporal_delimiters_is_left_alone() -> None:
+    lines = av1_unit(0, 2, 0, 2) + av1_unit(1, 6, 10, 10) + av1_unit(2, 6, 40, 10)
+    units = trace_diff.parse_ovt("\n".join(lines))
+    assert trace_diff.av1_add_temporal_delimiters(units) == units
+
+
+def test_av1_unit_line_offsets_and_derived_values_are_parsed() -> None:
+    body = [
+        "[ovt]     49  increment_tile_cols_log2                                         0 = 0",
+        "[ovt]     51  -> TileCols = 1, TileRows = 1, TileColsLog2 = 0, TileRowsLog2 = 0, NumTiles = 1",
+    ]
+    (unit,) = trace_diff.parse_ovt("\n".join(av1_unit(0, 6, 0x2C, 75, body)))
+    assert (unit.offset, unit.length) == (0x2C, 75)
+    assert unit.derived["TileColsLog2"] == 0 and unit.derived["NumTiles"] == 1
+
+
+def spelled(elements: Sequence[tuple[int, str, str, int | None]], derived: dict[str, int] | None = None) -> list[tuple]:
+    unit = trace_diff.OvtUnit(6, list(elements), 0, 10, derived or {})
+    return trace_diff.av1_cbs_spelling([unit])[0].elements
+
+
+def test_av1_unary_runs_are_one_cbs_element() -> None:
+    tiles = [(49, "increment_tile_cols_log2", "1", 1), (50, "increment_tile_cols_log2", "0", 0),
+             (51, "increment_tile_rows_log2", "0", 0)]  # fmt: skip
+    assert spelled(tiles, {"TileColsLog2": 2, "TileRowsLog2": 1}) == [
+        (49, "tile_cols_log2", "10", 2),
+        (51, "tile_rows_log2", "0", 1),
+    ]
+    subexp = [(257, "subexp_more_bits[1][2]", "1", 1), (258, "subexp_more_bits[1][2]", "1", 1),
+              (259, "subexp_more_bits[1][2]", "0", 0), (260, "subexp_more_bits[1][3]", "0", 0)]  # fmt: skip
+    assert spelled(subexp) == [(257, "subexp_more_bits[1][2]", "110", 2), (260, "subexp_more_bits[1][3]", "0", 0)]
+
+
+def test_av1_lr_unit_shift_and_tx_mode_follow_cbs() -> None:
+    assert spelled([(198, "lr_unit_shift", "1", 1), (199, "lr_unit_extra_shift", "1", 1)]) == [
+        (198, "lr_unit_shift", "11", 2)
+    ]
+    seq = trace_diff.OvtUnit(1, [(62, "use_128x128_superblock", "1", 1)], 0, 10, {})
+    frame = trace_diff.OvtUnit(6, [(198, "lr_unit_shift", "0", 0), (200, "tx_mode_select", "1", 1)], 10, 10, {})
+    assert trace_diff.av1_cbs_spelling([seq, frame])[1].elements == [
+        (198, "lr_unit_shift", "0", 1),
+        (200, "tx_mode", "1", 2),
+    ]
+
+
+def test_av1_byte_alignment_and_trailing_bits_are_not_compared() -> None:
+    golden = [Element(0, "tx_mode", 120, 1, 2), Element(0, "zero_bit", 121, 1, 0), Element(0, "zero_bit", 122, 1, 0)]
+    ovt = [Element(0, "tx_mode", 120, 1, 2)]
+    assert trace_diff.project_onto_golden(ovt, golden, "av1") == golden
+    text = "\n".join(
+        av1_unit(0, 1, 0, 3, ["[ovt]     16  trailing_zero_bits                                      0000000 = 0"])
+    )
+    assert "trailing_zero_bits" not in {e.name for e in trace_diff.normalise_ovt(text, "av1")}
