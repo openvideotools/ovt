@@ -1,7 +1,7 @@
 # WI-1.412 acceptance record
 
-Spec version: 1.0-rc37. Spec questions: #637 (mDCV/cLLi, lodepng's native chunk fields, null view, ViewPng8 alpha,
-AT2 reference), #638 (PR size with vendored lodepng).
+Spec version: 1.0-rc69. Spec questions #637 (mDCV/cLLi, lodepng's native chunk fields, null view, ViewPng8 alpha,
+AT2 reference) and #638 (PR size with vendored lodepng) are answered and folded into chapters 10 and 16.
 
 ## Test 1: `pq_patches_1000`, `HdrPng16` → `cICP = 09 10 00 01`, 1000-nit patch within ±32/65535 of 0.7518
 

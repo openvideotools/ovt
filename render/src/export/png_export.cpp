@@ -64,8 +64,7 @@ ExportTarget export_target(ExportKind kind, const struct pl_color_space& source)
   return t;
 }
 
-// SPEC-ASSUMPTION(#637): §10.8 names only cICP; mDCV/cLLi (PNG Third Edition) carry the source's static metadata, set
-// through lodepng's native fields rather than lodepng_chunk_create.
+// §10.8: mDCV/cLLi (PNG Third Edition) carry the source's static metadata, set through lodepng's native fields.
 PngHdrChunks hdr_chunks(const struct pl_hdr_metadata& hdr) {
   PngHdrChunks c;
   const struct pl_raw_primaries& p = hdr.prim;
