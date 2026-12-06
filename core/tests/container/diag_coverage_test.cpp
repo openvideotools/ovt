@@ -8,7 +8,6 @@
 // sample-layout codes (CNT-2xxx) and the registry-wide ledger: every code of diag_codes.inc is either emitted by a
 // committed file or listed, with its owner, in diag_coverage_pending.txt (a shrinking list: a listed code that a file
 // now covers fails the test, so the entry is removed in the PR that adds the file).
-// SPEC-ASSUMPTION(#1007): acceptance test 1 of WI-1.224 is met in parts; the ledger tracks what part c still owes.
 
 #include <catch2/catch_test_macros.hpp>
 
