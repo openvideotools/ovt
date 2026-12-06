@@ -524,7 +524,7 @@ def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -
     def last_in_unit(g: Element) -> bool:
         return all(x.bit_offset < g.bit_offset or x is g for x in golden_by_unit.get(g.unit, []))
 
-    # SPEC-ASSUMPTION(#992): at trace level an opaque extension is compared on start and length (item 2).
+    # Chapter 14 §14.4.1 Tolerance (#992 item 2): at trace level an opaque extension is compared on start and length.
     def length_ok(hit: Element, group: list[Element], total: int) -> bool:
         """Equal lengths; an opaque extension (``extension_data``) that ends both units may be longer: OVT's node
         also holds the ``rbsp_trailing_bits()`` that trace_headers does not print, and the trace gives no RBSP end
@@ -622,7 +622,7 @@ def unit_signature(elements: list[Element]) -> tuple[tuple[str, int, int, Any], 
     return tuple((base_name(e.name), e.bit_offset, e.bit_length, e.value) for e in elements)
 
 
-# SPEC-ASSUMPTION(#992): parameter-set order inside one access-unit prefix is not compared (item 1).
+# Chapter 7 WI-1.126c Notes (#992 item 1): parameter-set order inside one access-unit prefix is not compared.
 def prefix_sets_first(units: dict[int, list[Element]], codec: str) -> list[int]:
     """Unit ids in order, the parameter sets of each run of non-VCL units moved (stably) to the front of the run.
 
