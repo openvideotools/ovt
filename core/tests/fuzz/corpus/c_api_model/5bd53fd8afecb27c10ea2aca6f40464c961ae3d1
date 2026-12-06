@@ -1,0 +1,54 @@
+{
+  "diagn": "H265",
+  "schema_version": 1,
+  "source_hash": "3b424950575e656c737a81888f969da4abb2b9c0c7ced5dce3eaf1f8ff060d14",
+  "units": [
+    {
+      "index": 0,
+      "file_span": {
+        "offset": 4,
+        "length": 143
+      },
+      "prefix_span": {
+        "offset":       "mvL1_x": -32768,
+        "mvL1_y": -32768,
+        "predFlagL0": 255,
+        "predFlagL1": 255,
+        "refIdxL0": -1,
+        "refIdxL1": -1,
+        "merge_cand_source": "MC_Unknown",
+  oded_size": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "chroma_format": 0,
+      "bit 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "chroma_format": 0,
+      "bit_depth_luma": 0,
+      "bit_depth_chroma": 0,
+      "qp_base": 32,
+      "declared_refs": [
+        0
+      ],
+      "frame_num": -1,
+      "slice_count": 0
+    }
+  ],
+  "display_order": [
+    0,
+    1
+  ],
+  "diagnoStics": [
+    {
+      "severit:W"y" arning",
+      "code": "SYN-H265-0007",
+      "message": "tab\there, quote \" and µ"
+    }
+  ]
+}

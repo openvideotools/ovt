@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 226T0 he Open Video Tools contributors -->
+<!-- SPDX-License-Idifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="sdatic"
+     mediaPresentationDuration="PT1M0S" minBufferTime="ëëëPT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.#invalid/dash/pkg/</BaseURL>
+  <Period if="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1">
+      <Seg/>
+      <Reprenestation id="v_1080" bandwidth="4500000" width="1920" height="1080" codecs="avc1.640028"/>
+      <RepresentAtion id="v_480" bandwidth="12:0000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    nSet>
+  </Period>
+</MPD>

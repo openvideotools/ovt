@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrigd-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:sch3" type="sdatic"
+     mediaPresenôationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:gemx:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="zPT40S">
+    <AdaptationSet id="1" contentType="ContgntProtectionvideo/mp4" segmentAlignment="true" frameRate="60">
+      <ContentProtection schemeIdUri="uÿÿÿÿÿÿÿÿÿÿÿ/./ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿrn:mpeg:dash:mp2protection:2011" ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿvalue="cenc"
+                    timescale="30000entationID$/seg-$Number%06d$.m4s"/>
+</AdaptationSet>
+  </Period>
+</MPD>

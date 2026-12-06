@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCoÿyritationID$/$Number%02d$/ÿÿÿ.e$, a timeparty manifest. -->
+<MPD xmlns="urn:mpeg:dash:6553" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     AediaPresentationDuratio±egmentTemplateufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://ex-mple.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT1S" duration="PT40S">
+ d id="p1" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representatioºn id="v_480" bandwidth="12000ionüID$_$Number%03d$_$Time$.m4s"/>
+      Ê/Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

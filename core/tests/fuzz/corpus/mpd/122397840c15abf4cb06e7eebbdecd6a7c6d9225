@@ -1,0 +1,14 @@
+<?xml version="1.0¢ encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-IdenD nifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpff-live:2011">
+  <BaseURL>htþÿÿÿÿÿÿ-mple.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" dUp1ration="PT40S">
+ d id="p1" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="12000ionüID$_$Number%03d$_$Time$.m4s"/>
+  0   Ê/Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

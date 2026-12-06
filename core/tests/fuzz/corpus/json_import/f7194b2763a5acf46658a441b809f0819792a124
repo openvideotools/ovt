@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temp/ral_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "timebase_num": 1,
+    "timebase_den": 25,
+   {
+  "schema_version": 1,
+  "plugin_id":block_id": [
+      4,
+       0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+         "QpC_cr_prime": 31,
+        "cu_chroma_qp_offset_flag": 255,
+        "cu_chroma_qp_offset_idx": 2": false,
+      "merge_or_direct": false,
+      "qp": 33,
+      "bits_x8": 24,
+      "ext_e,
+      "qp": 32,
+      "bitype":+s
