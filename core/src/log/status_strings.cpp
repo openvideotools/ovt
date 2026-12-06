@@ -8,7 +8,7 @@
 
 extern "C" {
 
-OVT_API const char* ovt_status_string(ovt_status status) {
+OVT_API const char* ovt_status_string(ovt_status status) noexcept {
   switch (status) {
     case OVT_OK:
       return "OVT_OK";

@@ -47,6 +47,19 @@ ovt_status guarded(std::string_view module, Fn&& fn) noexcept {
   }
 }
 
+// guarded() for an entry point that returns something other than an ovt_status (a string, a count, a buffer):
+// `fn` returns the value, and `fallback` is returned when it throws, after the exception is recorded (WI-1.511b).
+template <class T, class Fn>
+T guarded_or(std::string_view module, T fallback, Fn&& fn) noexcept {
+  clear_last_error();
+  try {
+    return fn();
+  } catch (...) {
+    (void)record_current_exception(module);
+    return fallback;
+  }
+}
+
 }  // namespace ovt::api
 
 #endif  // OVT_SRC_API_LAST_ERROR_HPP
