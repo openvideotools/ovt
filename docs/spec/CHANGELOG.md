@@ -2,6 +2,16 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc78 — 2026-12-06
+
+PATCH-level: spec-amendment pass 53 folds the accepted answer of `spec-question` issue #989 (Fable reviewer ruling 2026-12-05 under the owner's standing delegation; lint-rule wording that the merged WI-1.511b code and `tools/check_c_api.py --sources` already enforce) and records the WI-1.122b follow-up. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 12 `### WI-1.511b` steps 2–3 — "routed through `ovt::api::guarded()`" defined by shape: a definition is *trivial* (returns no `ovt_status`, no `new`, no throw, no `try`, calls only argument-less handle members and the last-error helpers; `delete` of a handle allowed) or *guarded* (first statement enters `guarded`/`guarded_or`/a wrapper, or `clear_last_error();` followed by a trivial rest or one exception-converting guard); a trivial-shaped function that returns `ovt_status` still clears on entry; the exempt kinds are listed in `ovt/status.h`, with close and free functions exempt only when they do nothing but delete the handle (PR #994 review) — WI-1.511b (#989)
+- 12 §12.3.3 `ovt_last_error` comment — the last error is cleared on entry by every API call except the trivial ones that return no `ovt_status` — chapter 12 (#989)
+- 12 `### WI-1.512` Notes — follow-up: an exception converted inside `ovt::jobs::run` yields a status without a last-error `Diagnostic` (the conversion may run on a pool thread); `jobs::run` should record it on the calling thread before returning — WI-1.512 (#989)
+- 07 `### WI-1.126c` Notes — the #992 item 1 rule covers every record unit the `*_mp4toannexb` filter copies from the sample entry, the `hvcC` SEI of types 39/40 included, not only parameter sets (`RECORD_UNITS` in `tools/trace_diff.py`; PR #1005 note) — WI-1.126c (#992)
+- 07 `### WI-1.122` follow-up line, new `### WI-1.122b`, 16 §16.4 row — WI-1.122b (PR #777, merged dd6aa05) makes `h264::Dpb::step()` allocation-free in steady state (scratch members, insertion sort for ≤ 64 stores, `RefArena` for the per-frame record vectors of the three builders) so the §7.4.6 allocation audit of WI-1.125 holds; byte-identical output; recorded at Reviewer D's request; phase counts 1 → 129, total 397 — WI-1.122, WI-1.122b
+
 ## 1.0.0-rc77 — 2026-12-05
 
 PATCH-level: spec-amendment pass 52 folds the accepted answers of `spec-question` issues #990 and #992 (WI-1.126c/d trace-level comparison and the WI-1.131 unit source; coordinator rulings 2026-12-05 under the owner's standing delegation). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
