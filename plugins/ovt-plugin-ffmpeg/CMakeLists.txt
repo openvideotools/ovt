@@ -24,6 +24,10 @@ function(ovt_ffmpeg_plugin_module target)
   target_link_libraries(${target} PRIVATE tp::ffmpeg_plugin ovt_schemas ovt::flags)
   target_compile_definitions(${target} PRIVATE "OVT_FFMPEG_HEVC_ENC_PARAMS=${OVT_FFMPEG_HEVC_ENC_PARAMS}"
                                                "OVT_FFMPEG_PLUGIN_HEVC=$<BOOL:${arg_HEVC}>")
+  # Fuzzing builds cap the picture size lower (H264Analysis::kFuzzMaxPictureSamples); OSS-Fuzz sets the macro itself.
+  if(OVT_ENABLE_FUZZ)
+    target_compile_definitions(${target} PRIVATE FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
+  endif()
   set_target_properties(
     ${target} PROPERTIES PREFIX "lib" OUTPUT_NAME "${target}" SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}"
                          LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/plugins/lib")
