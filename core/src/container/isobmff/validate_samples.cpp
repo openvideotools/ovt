@@ -91,7 +91,7 @@ std::vector<Span> collect_spans(const io::RandomAccessFile& file, const BoxNodes
     if (has_external_data(*trak)) {
       continue;
     }
-    const uint64_t n = std::min<uint64_t>({table->count, table->offset.size(), table->size.size()});
+    const uint64_t n = std::min({uint64_t{table->count}, uint64_t{table->offset.size()}, uint64_t{table->size.size()}});
     for (uint64_t s = 0; s < n && spans.size() < kMaxLayoutSamples; ++s) {
       if (table->size[s] != 0) {
         spans.push_back({table->offset[s], table->offset[s] + table->size[s], static_cast<uint32_t>(i), s});
