@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Registry codes that no committed isobmff-broken file emits yet (diag_coverage_test.cpp, WI-1.224b).
 # One code per line; the comment names who covers it. A code leaves this list in the PR that adds its file.
 
