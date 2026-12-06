@@ -107,6 +107,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/WelcomePage.qml"
       "${app_dir}/qml/FirstRunBanner.qml"
       "${app_dir}/qml/controls/EmptyState.qml"
+      "${app_dir}/qml/controls/TouchHandlers.qml"
       "${app_dir}/qml/panels/DiagnosticsPanel.qml"
       "${app_dir}/qml/panels/UnitListPanel.qml"
       "${app_dir}/qml/panels/TimelinePanel.qml"

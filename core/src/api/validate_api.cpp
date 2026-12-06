@@ -109,7 +109,8 @@ void zero(ovt_Buffer* out) noexcept {
 extern "C" {
 
 OVT_API ovt_status ovt_validate_frame_analysis(const uint8_t* fb_bytes, size_t len, const uint8_t* expected_source_hash,
-                                               int codec_override, ovt_Buffer* out) {
+                                               int codec_override, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   zero(out);
   if (fb_bytes == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
@@ -131,7 +132,8 @@ OVT_API ovt_status ovt_validate_frame_analysis(const uint8_t* fb_bytes, size_t l
   });
 }
 
-OVT_API ovt_status ovt_validate_stream_index(const uint8_t* fb_bytes, size_t len, ovt_Buffer* out) {
+OVT_API ovt_status ovt_validate_stream_index(const uint8_t* fb_bytes, size_t len, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   zero(out);
   if (fb_bytes == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;

@@ -617,6 +617,10 @@ void add_box_diag(fb::BoxNodeT& node, std::string_view code, std::string message
 
 }  // namespace
 
+void report_box_diag(fb::BoxNodeT& node, std::string_view code, std::string message, std::string_view field) {
+  add_box_diag(node, code, std::move(message), field);
+}
+
 void finish_sample_tables(std::vector<std::unique_ptr<fb::BoxNodeT>>& children, const BoxContext& ctx) {
   if (!ctx.parent_is("stbl")) {
     return;

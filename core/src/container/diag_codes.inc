@@ -148,7 +148,9 @@ X(CNT_2014, "CNT-2014", Warning, "`stsc`/`stco` describe more samples than `stsz
 X(CNT_2015, "CNT-2015", Error, "samples without a chunk", "14496-12 §8.7.4")
 X(CNT_2018, "CNT-2018", Info, "`sdtp` says I-picture but not in `stss` (open GOP)", "14496-12 §8.6.4")
 X(CNT_2019, "CNT-2019", Warning, "`stss` present but lists every sample (should be omitted)", "14496-12 §8.6.2")
+X(CNT_2020, "CNT-2020", Error, "`sgpd` v0 with unknown grouping type (entry length unknown)", "14496-12 §8.9.3")
 X(CNT_2021, "CNT-2021", Error, "`sbgp` index without matching `sgpd` entry", "14496-12 §8.9.2")
+X(CNT_2022, "CNT-2022", Warning, "`sbgp` sample total ≠ sample count", "14496-12 §8.9.2")
 X(CNT_2030, "CNT-2030", Error, "64-bit overflow while summing durations/offsets", "")
 X(CNT_2031, "CNT-2031", Error, "sample count > 50 000 000, table truncated", "")
 
@@ -207,6 +209,13 @@ X(CNT_6003, "CNT-6003", Error, "`tenc` IV size ∉ {0,8,16}", "23001-7 §8.2")
 X(CNT_6004, "CNT-6004", Error, "`pssh.DataSize` inconsistent with box size", "23001-7 §8.1")
 X(CNT_6009, "CNT-6009", Warning, "`pssh` with unknown SystemID", "")
 X(CNT_6014, "CNT-6014", Info, "`senc` IV size inferred from the box size (no `tenc` known)", "23001-7 §7.2")
+
+// WI-1.221 (CENC per-sample map, §8.4.4); CNT-6015 was added by the amendment of #808.
+X(CNT_6002, "CNT-6002", Error, "subsample clear+protected ≠ sample size", "23001-7 §7.2")
+X(CNT_6006, "CNT-6006", Info, "encrypted track with all samples unprotected", "23001-7")
+X(CNT_6007, "CNT-6007", Warning, "subsample protects NAL length/header bytes", "23001-7 §9")
+X(CNT_6008, "CNT-6008", Info, "`cbcs` with per-sample IV", "23000-19 §8.2.2")
+X(CNT_6015, "CNT-6015", Warning, "per-sample encryption record missing or truncated", "23001-7 §7.2")
 
 // WI-1.216 (group K: `uuid` boxes, §8.3.9).
 X(CNT_6010, "CNT-6010", Info, "PIFF (pre-CENC) encryption boxes", "PIFF 1.3 §5.3")

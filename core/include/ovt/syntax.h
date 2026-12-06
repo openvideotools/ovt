@@ -39,7 +39,7 @@ extern "C" {
  *         OVT_E_INTERNAL.
  */
 OVT_API ovt_status ovt_fb_to_json(const uint8_t* fb, size_t len, const char* root_type, int pretty,
-                                  ovt_Buffer* out_text);
+                                  ovt_Buffer* out_text) OVT_NOEXCEPT;
 
 /**
  * The reverse of ovt_fb_to_json(): parses JSON text (either layout, numbers plain or quoted, hashes as hex
@@ -56,7 +56,7 @@ OVT_API ovt_status ovt_fb_to_json(const uint8_t* fb, size_t len, const char* roo
  *         importer rejects the text (the reason, with line and column, goes to the debug log); OVT_E_NOMEM;
  *         OVT_E_INTERNAL.
  */
-OVT_API ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_Buffer* out_fb);
+OVT_API ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_Buffer* out_fb) OVT_NOEXCEPT;
 
 /**
  * The trace text of chapter 12 §12.2.3.1 for one parsed unit: one `[ovt]` line per syntax element (bit offset from
@@ -78,7 +78,7 @@ OVT_API ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_B
  * @return OVT_OK; OVT_E_INVALID_ARG for a NULL pointer; OVT_E_CORRUPT when the buffer does not verify as a
  *         SyntaxNode; OVT_E_NOMEM; OVT_E_INTERNAL.
  */
-OVT_API ovt_status ovt_syntax_trace(const uint8_t* syntax_node_fb, size_t len, ovt_Buffer* out_text);
+OVT_API ovt_status ovt_syntax_trace(const uint8_t* syntax_node_fb, size_t len, ovt_Buffer* out_text) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }
