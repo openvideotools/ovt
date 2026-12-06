@@ -55,6 +55,8 @@ WI-1.224b adds the sample-table and sample-layout modes (each file is the base f
 * ``--stss-out-of-range``: an ``stss`` entry 99 for a 30-sample track (``CNT-2009``);
 * ``--sdtp-short``: an ``sdtp`` with 5 entries for 30 samples (``CNT-2010``);
 * ``--ctts-short``: a ``ctts`` covering 10 of the 30 samples (``CNT-2011``);
+* ``--co64-near-max``: the chunk offsets are a ``co64`` of values just below 2^64, so ``offset + size`` wraps
+  (``CNT-2017``; a regression file for the layout check's saturating sum);
 * ``--stsz-zero-size``: an ``stsz`` table in which sample 5 has size 0 (``CNT-2013``).
 
 Exit 0 ok, 2 usage.
@@ -232,6 +234,9 @@ def progressive(mode: str, inject: bytes = b"", moov_first: bool = True) -> byte
 
     def moov(offsets: list[int]) -> bytes:
         stco = full(b"stco", 0, 0, struct.pack(">I", len(offsets)), *(struct.pack(">I", o) for o in offsets))
+        if mode == "co64-near-max":
+            near = [2**64 - 700 + 10 * i for i in range(len(offsets))]
+            stco = full(b"co64", 0, 0, struct.pack(">I", len(near)), *(struct.pack(">Q", o) for o in near))
         body = [mvhd(2)]
         if mode == "box-size-7":
             body.append(struct.pack(">I", 7) + b"free")  # size 7 < 8: an impossible box header
@@ -363,6 +368,7 @@ def main(argv: list[str] | None = None) -> int:
         "sdtp-short",
         "ctts-short",
         "stsz-zero-size",
+        "co64-near-max",
     ):
         mode.add_argument(f"--{flag}", action="store_true")
     mode.add_argument("--box-size", type=lambda v: int(v, 0), choices=(0, 1, 7, 0xFFFFFFFF))
@@ -428,6 +434,7 @@ def main(argv: list[str] | None = None) -> int:
                 "sdtp_short",
                 "ctts_short",
                 "stsz_zero_size",
+                "co64_near_max",
             )
             if getattr(args, f)
         )

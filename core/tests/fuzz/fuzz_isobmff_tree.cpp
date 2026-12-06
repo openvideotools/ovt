@@ -149,6 +149,9 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
         static_cast<void>(iso::sample_presentation_time(*built.list, *table, i, built.movie_timescale, &pts));
       }
     }
+    // WI-1.224b: the sample-layout rows (CNT-2016/2017) over hostile offsets and sizes are idempotent as well.
+    iso::check_sample_layout(file, walked.top_level, ValidationLevel::Standard, ovt::jobs::Cancel::never());
+    require(iso::check_sample_layout(file, walked.top_level, ValidationLevel::Deep, ovt::jobs::Cancel::never()) == 0);
     // The brand checks (WI-1.222) read hvcC, av1C, sidx and the like straight from the file: idempotent as well.
     ovt::container::isobmff::check_brands(file, walked.top_level, ValidationLevel::Standard);
     // Deep adds the sample-byte rows (WI-1.222b): the first run may find more, the second finds nothing new.

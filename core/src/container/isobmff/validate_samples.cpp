@@ -66,11 +66,17 @@ std::string where(const Span& s) {
   return "sample " + std::to_string(s.sample) + " of track " + std::to_string(s.track);
 }
 
+// offset + size, saturating at 2^64 - 1: a hostile table may hold offsets near the top of the range.
+uint64_t saturating_end(uint64_t offset, uint64_t size) {
+  return size > UINT64_MAX - offset ? UINT64_MAX : offset + size;
+}
+
 std::vector<Payload> mdat_payloads(const BoxNodes& top_level) {
   std::vector<Payload> payloads;
   for (const auto& b : top_level) {
     if (b && b->fourcc == "mdat" && b->file_span) {
-      payloads.push_back({b->file_span->offset() + b->header_length, b->file_span->offset() + b->file_span->length()});
+      payloads.push_back({saturating_end(b->file_span->offset(), b->header_length),
+                          saturating_end(b->file_span->offset(), b->file_span->length())});
     }
   }
   std::ranges::sort(payloads, {}, &Payload::begin);
@@ -94,7 +100,8 @@ std::vector<Span> collect_spans(const io::RandomAccessFile& file, const BoxNodes
     const uint64_t n = std::min({uint64_t{table->count}, uint64_t{table->offset.size()}, uint64_t{table->size.size()}});
     for (uint64_t s = 0; s < n && spans.size() < kMaxLayoutSamples; ++s) {
       if (table->size[s] != 0) {
-        spans.push_back({table->offset[s], table->offset[s] + table->size[s], static_cast<uint32_t>(i), s});
+        spans.push_back(
+            {table->offset[s], saturating_end(table->offset[s], table->size[s]), static_cast<uint32_t>(i), s});
       }
     }
   }

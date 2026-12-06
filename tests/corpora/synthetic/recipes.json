@@ -399,6 +399,8 @@
       {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--sdtp-short", "-o", "sdtp_short.mp4"]}]},
     {"recipe": "72", "id": "syn_mp4_broken_ctts_short", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2011"]}, "files": ["ctts_short.mp4"], "aliases": ["ctts_short.mp4"], "steps": [
       {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--ctts-short", "-o", "ctts_short.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_co64_near_max", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2017"]}, "files": ["co64_near_max.mp4"], "aliases": ["co64_near_max.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--co64-near-max", "-o", "co64_near_max.mp4"]}]},
     {"recipe": "72", "id": "syn_mp4_broken_stsz_zero_size", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2013"]}, "files": ["stsz_zero_size.mp4"], "aliases": ["stsz_zero_size.mp4"], "steps": [
       {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--stsz-zero-size", "-o", "stsz_zero_size.mp4"]}]},
     {"recipe": "72", "id": "syn_mp4_broken_ctts_v0_negative", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2002"]}, "files": ["ctts_v0_negative.mp4"], "aliases": ["ctts_v0_negative.mp4"], "steps": [

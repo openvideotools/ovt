@@ -152,7 +152,7 @@ TEST_CASE("diag_coverage: every registry code is emitted by a committed file or 
       CHECK(pending.contains(code));  // add a file under isobmff-broken/ (tools/make_broken.py), or list the owner
     }
   }
-  CHECK(covered >= 35);
+  CHECK(covered >= 36);
 }
 
 TEST_CASE("diag_coverage: the uncorrupted base file raises no error at the Standard level",
@@ -211,4 +211,12 @@ TEST_CASE("diag_coverage: no clean ISOBMFF corpus file raises an Error at the St
   if (checked == 0) {
     SKIP("no ISOBMFF corpus file fetched (tools/fetch_corpora.py --tags container-smoke)");
   }
+}
+
+TEST_CASE("diag_coverage: chunk offsets near 2^64 neither wrap nor look like an overlap",
+          "[container][isobmff][diag_coverage][fast]") {
+  const auto codes = emitted_codes(std::filesystem::path(OVT_TEST_SOURCE_DIR) /
+                                   "tests/corpora/synthetic/isobmff-broken/co64_near_max.mp4");
+  CHECK(codes.contains("CNT-2017"));
+  CHECK_FALSE(codes.contains("CNT-2016"));
 }

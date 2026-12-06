@@ -7,7 +7,7 @@ Small ISOBMFF files (about 20 KiB each, 450 KiB in all) with one deliberate defe
 in the sample tables, are used by `core/tests/container/decoders_sample_tables_test.cpp` (WI-1.209); the six
 before the `syn_mp4_broken_*` files, with a defect in the box rules of chapter 8 §8.5, are used by
 `core/tests/container/diag_coverage_test.cpp` (WI-1.224a); the three `syn_mp4_broken_*` files (recipes 35 to 37, a
-defect the brand checks of §8.4.5 find) are used by the same test (WI-1.222a); the eight sample-table and sample-layout
+defect the brand checks of §8.4.5 find) are used by the same test (WI-1.222a); the nine sample-table and sample-layout
 files at the end of the table (WI-1.224b) are used by it too, and every file counts towards the registry ledger of that
 test (`core/tests/container/diag_coverage_pending.txt`).
 Each is the base file of `tools/make_broken.py` (the fragmented file for `traf_no_tfhd.mp4`) with one change;
@@ -46,6 +46,7 @@ regenerate a file with the command in the table (the output is byte-for-byte rep
 | `sdtp_short.mp4` | `--sdtp-short` | `CNT-2010` |
 | `ctts_short.mp4` | `--ctts-short` | `CNT-2011` |
 | `stsz_zero_size.mp4` | `--stsz-zero-size` | `CNT-2013` |
+| `co64_near_max.mp4` | `--co64-near-max` | `CNT-2017` (and `CNT-2030`) |
 | `syn_mp4_broken_cmfc_two_tracks.mp4` | `--cmfc-two-tracks` | `CNT-7010` |
 | `syn_mp4_broken_msix_without_sidx.mp4` | `--msix-no-sidx` | `CNT-7031` |
 | `syn_mp4_broken_hvc1_no_ps.mp4` | `--hvc1-strip-ps` | `CNT-7005` |

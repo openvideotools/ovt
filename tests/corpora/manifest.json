@@ -21336,6 +21336,36 @@
       }
     },
     {
+      "id": "syn_mp4_broken_co64_near_max",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "co64_near_max.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2017"
+        ]
+      },
+      "sha256": "f2a9e4c6602df3bafada126f79c68522e8468ee443dccbde36c938e3673f5583",
+      "size_bytes": 19877,
+      "files": {
+        "co64_near_max.mp4": "f2a9e4c6602df3bafada126f79c68522e8468ee443dccbde36c938e3673f5583"
+      }
+    },
+    {
       "id": "syn_mp4_broken_stsz_zero_size",
       "source": "syn",
       "kind": "stream",
