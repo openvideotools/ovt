@@ -30,9 +30,11 @@ using Bytes = std::vector<uint8_t>;
 
 constexpr uint64_t kMaxPayload = uint64_t{256} << 20U;  // largest box payload read (a senc of 16 Mi samples)
 constexpr uint64_t kCancelEvery = 4096;                 // samples between two cancel checks
+constexpr uint32_t kLocalIndexBase = 0x10001;           // first fragment-local group_description_index (§8.9.4)
 constexpr uint64_t kBlock = 16;                         // AES block
 constexpr size_t kMaxNalWalk = size_t{1} << 20U;        // NAL length prefixes read per sample for CNT-6007
 constexpr uint32_t kMaxGroupEntries = 1U << 20U;
+constexpr uint32_t kSencSubsamples = 0x2;
 
 // ---- reading -------------------------------------------------------------------------------------------------
 
@@ -85,7 +87,8 @@ class Cursor {
   bool ok_ = true;
 };
 
-// One box header read straight from the file (the sgpd that a GroupMembership points at).
+// One box header found by a scan of a moof / traf (the same scan as fragments.cpp; both stop at the first header that
+// does not fit, the walk reports those).
 struct Hdr {
   std::string type;
   uint64_t offset = 0;
@@ -120,6 +123,19 @@ std::optional<Hdr> read_hdr(const io::RandomAccessFile& file, uint64_t pos, uint
     return std::nullopt;
   }
   return h;
+}
+
+std::vector<Hdr> scan(const io::RandomAccessFile& file, uint64_t begin, uint64_t end) {
+  std::vector<Hdr> out;
+  for (uint64_t pos = begin; pos < end;) {
+    std::optional<Hdr> h = read_hdr(file, pos, end);
+    if (!h) {
+      break;
+    }
+    pos += h->size;
+    out.push_back(std::move(*h));
+  }
+  return out;
 }
 
 Bytes payload(const io::RandomAccessFile& file, const Hdr& h) {
@@ -219,6 +235,7 @@ struct EntryInfo {
   bool has_tenc = false;
   Params defaults;
   uint8_t nal_length_size = 0;  // avcC / hvcC lengthSizeMinusOne + 1; 0 for other codecs
+  uint8_t nal_header_size = 0;  // 1 for AVC, 2 for HEVC (the NAL unit header the clear bytes must cover)
 };
 
 EntryInfo read_entry(const io::RandomAccessFile& file, const fb::BoxNodeT& entry) {
@@ -226,9 +243,11 @@ EntryInfo read_entry(const io::RandomAccessFile& file, const fb::BoxNodeT& entry
   if (const fb::BoxNodeT* avcc = child(&entry, "avcC")) {
     const Bytes p = payload(file, avcc);
     e.nal_length_size = p.size() > 4 ? static_cast<uint8_t>((p[4] & 3U) + 1U) : 0;
+    e.nal_header_size = 1;
   } else if (const fb::BoxNodeT* hvcc = child(&entry, "hvcC")) {
     const Bytes p = payload(file, hvcc);
     e.nal_length_size = p.size() > 21 ? static_cast<uint8_t>((p[21] & 3U) + 1U) : 0;
+    e.nal_header_size = 2;
   }
   // A PIFF-signalled entry carries two `sinf` (piff and cenc); the CENC-family one is the one with the tenc.
   const fb::BoxNodeT* sinf = nullptr;
@@ -384,30 +403,122 @@ bool parse_record(Cursor& c, uint8_t iv_size, bool with_subs, Raw& r) {
   return c.ok();
 }
 
+// The `senc` of one traf, read in sample order (the record sizes depend on the IV size of each sample).
+class Senc {
+ public:
+  Senc() = default;
+  Senc(Bytes data, uint64_t payload_offset) : data_(std::move(data)), payload_offset_(payload_offset) {
+    Cursor c(data_);
+    flags_ = c.u32() & 0xFFFFFFU;
+    count_ = c.u32();
+    valid_ = c.ok();
+    pos_ = 8;
+  }
+  [[nodiscard]] bool valid() const noexcept { return valid_; }
+  [[nodiscard]] bool with_subs() const noexcept { return (flags_ & kSencSubsamples) != 0; }
+  [[nodiscard]] uint32_t count() const noexcept { return count_; }
+
+  // The IV size that makes every record fit exactly (§8.3.8 inference: 8, 16, then 0 with subsamples).
+  [[nodiscard]] std::optional<uint8_t> infer_iv_size() const {
+    if (!valid_ || count_ == 0) {
+      return std::nullopt;
+    }
+    for (const uint8_t candidate : {uint8_t{8}, uint8_t{16}, uint8_t{0}}) {
+      if (candidate == 0 && !with_subs()) {
+        continue;
+      }
+      Cursor c(std::span<const uint8_t>(data_).subspan(8));
+      bool fits = true;
+      for (uint32_t i = 0; i < count_ && fits; ++i) {
+        Raw r;
+        fits = parse_record(c, candidate, with_subs(), r);
+      }
+      if (fits && c.remaining() == 0) {
+        return candidate;
+      }
+    }
+    return std::nullopt;
+  }
+
+  // Record `index` (0-based within the traf); `iv_size_of(j)` gives the IV size of record j for the records skipped.
+  template <typename IvSizeOf>
+  Raw record(uint64_t index, IvSizeOf iv_size_of) {
+    Raw out;
+    if (!valid_ || index >= count_) {
+      return out;
+    }
+    if (index < next_) {
+      next_ = 0;
+      pos_ = 8;
+    }
+    while (next_ <= index) {
+      Cursor c(std::span<const uint8_t>(data_).subspan(pos_));
+      Raw r;
+      r.offset = payload_offset_ + pos_;
+      if (!parse_record(c, iv_size_of(next_), with_subs(), r)) {
+        valid_ = false;  // truncated: the rest of the box is unusable
+        return out;
+      }
+      pos_ += c.pos();
+      if (next_++ == index) {
+        r.ok = true;
+        out = std::move(r);
+      }
+    }
+    return out;
+  }
+
+ private:
+  Bytes data_;
+  uint64_t payload_offset_ = 0;
+  uint32_t flags_ = 0;
+  uint32_t count_ = 0;
+  bool valid_ = false;
+  size_t pos_ = 8;
+  uint64_t next_ = 0;
+};
+
+// One traf of the timeline with what is read from its moof on first use.
+struct TrafCtx {
+  const fb::TrafInfoT* info = nullptr;
+  size_t fragment = 0;
+  size_t index = 0;    // among the fragment's trafs of this track
+  uint64_t first = 0;  // first fragment-sample index (0 = first sample after the moov part)
+  uint64_t count = 0;  // Σ trun.sample_count
+  uint64_t moof_offset = 0;
+  bool loaded = false;
+  std::vector<Params> seig;
+  std::optional<Senc> senc;
+  std::optional<AuxLocator> aux;
+  bool has_source = false;  // senc or saio/saiz present
+  std::optional<uint8_t> inferred_iv;
+};
+
 // ---- the builder ----------------------------------------------------------------------------------------------
 
 class Builder {
  public:
   Builder(const io::RandomAccessFile& file, const BoxNodes& top_level, size_t trak_ordinal,
-          const fb::SampleTableT& table, jobs::Cancel& cancel)
+          const fb::SampleTableT& table, const fb::FragmentTimelineT* timeline, jobs::Cancel& cancel)
       : file_(file),
         top_level_(top_level),
         trak_(find_trak(top_level, trak_ordinal)),
         table_(table),
+        timeline_(timeline),
         cancel_(cancel),
         info_(std::make_unique<fb::EncryptionInfoT>()) {}
 
   std::unique_ptr<fb::EncryptionInfoT> run(uint64_t first, uint64_t count) {
     info_->track_id = table_.track_id;
     read_entries();
-    count_moov_samples();
+    index_trafs();
     if (!track_encrypted()) {
       return std::move(info_);
     }
     fill_track();
     load_groups();
     load_moov_aux();
-    const uint64_t total = moov_count_;
+    const uint64_t total = table_.dts.size();
     const uint64_t last = count == 0 || count > total - std::min(first, total) ? total : first + count;
     for (uint64_t i = first; i < last; ++i) {
       if (i % kCancelEvery == 0) {
@@ -424,6 +535,7 @@ class Builder {
   const BoxNodes& top_level_;
   const fb::BoxNodeT* trak_;
   const fb::SampleTableT& table_;
+  const fb::FragmentTimelineT* timeline_;
   jobs::Cancel& cancel_;
   std::unique_ptr<fb::EncryptionInfoT> info_;
   std::vector<EntryInfo> entries_;
@@ -432,7 +544,9 @@ class Builder {
   uint64_t moov_count_ = 0;
   std::optional<AuxLocator> moov_aux_;
   bool moov_has_source_ = false;
+  std::vector<TrafCtx> trafs_;
   std::map<std::string, uint64_t> found_;
+  bool inference_reported_ = false;
 
   void diag(std::string_view code, std::string message, uint64_t offset) {
     if (++found_[std::string(code)] > kMaxListedCencFindings) {
@@ -476,17 +590,37 @@ class Builder {
     }
   }
 
-  // The samples of the moov part: the table's leading samples without a fragment (WI-1.221b adds the fragment part).
-  void count_moov_samples() {
+  void index_trafs() {
     moov_count_ = table_.dts.size();
+    if (timeline_ == nullptr) {
+      return;
+    }
     const auto it = std::ranges::find_if(table_.fragment_index, [](int32_t f) { return f >= 0; });
     if (it != table_.fragment_index.end()) {
       moov_count_ = static_cast<uint64_t>(it - table_.fragment_index.begin());
     }
+    uint64_t cum = 0;
+    for (size_t f = 0; f < timeline_->fragments.size(); ++f) {
+      const fb::FragmentInfoT& fi = *timeline_->fragments[f];
+      for (size_t t = 0; t < fi.trafs.size(); ++t) {
+        TrafCtx ctx;
+        ctx.info = fi.trafs[t].get();
+        ctx.fragment = f;
+        ctx.index = t;
+        ctx.first = cum;
+        ctx.moof_offset = fi.moof_offset;
+        for (const auto& run : ctx.info->truns) {
+          ctx.count += run->sample_count;
+        }
+        cum += ctx.count;
+        trafs_.push_back(std::move(ctx));
+      }
+    }
   }
 
   [[nodiscard]] bool track_encrypted() const {
-    return std::ranges::any_of(entries_, [](const EntryInfo& e) { return e.encrypted; });
+    return std::ranges::any_of(entries_, [](const EntryInfo& e) { return e.encrypted; }) ||
+           std::ranges::any_of(trafs_, [](const TrafCtx& t) { return t.info->senc_offset != 0; });
   }
 
   [[nodiscard]] const EntryInfo* entry_of(uint64_t i) const {
@@ -611,8 +745,93 @@ class Builder {
     moov_aux_.emplace(std::move(*saiz), std::move(*saio), std::move(run_first));
   }
 
+  // The traf that holds fragment sample `i` (binary search); nullptr when the timeline does not cover it.
+  TrafCtx* traf_of(uint64_t i) {
+    if (i < moov_count_ || trafs_.empty()) {
+      return nullptr;
+    }
+    const uint64_t local = i - moov_count_;
+    const auto it = std::ranges::upper_bound(trafs_, local, {}, &TrafCtx::first);
+    if (it == trafs_.begin()) {
+      return nullptr;
+    }
+    TrafCtx& t = trafs_[static_cast<size_t>(it - trafs_.begin()) - 1];
+    if (local - t.first >= t.count) {
+      return nullptr;
+    }
+    load(t);
+    return &t;
+  }
+
+  // Reads the senc, saiz and seig sgpd of the traf from its moof (header-only in a lazily walked tree).
+  void load(TrafCtx& t) {
+    if (t.loaded) {
+      return;
+    }
+    t.loaded = true;
+    const std::optional<Hdr> moof_hdr = read_hdr(file_, t.moof_offset, file_.size());
+    if (!moof_hdr) {
+      return;
+    }
+    size_t seen = 0;
+    for (const Hdr& traf : scan(file_, moof_hdr->payload(), moof_hdr->end())) {
+      if (traf.type != "traf") {
+        continue;
+      }
+      const std::vector<Hdr> kids = scan(file_, traf.payload(), traf.end());
+      const auto tfhd = std::ranges::find_if(kids, [](const Hdr& k) { return k.type == "tfhd"; });
+      if (tfhd == kids.end()) {
+        continue;
+      }
+      const Bytes tfhd_bytes = payload(file_, *tfhd);
+      Cursor c(tfhd_bytes);
+      c.u32();
+      if (c.u32() != table_.track_id) {
+        continue;
+      }
+      if (seen++ == t.index) {
+        load_kids(t, kids);
+        return;
+      }
+    }
+  }
+
+  void load_kids(TrafCtx& t, const std::vector<Hdr>& kids) {
+    std::optional<Saiz> saiz;
+    for (const Hdr& k : kids) {
+      if (k.type == "sgpd" && t.seig.empty()) {
+        t.seig = parse_seig_sgpd(payload(file_, k));
+      } else if (k.type == "saiz" && !saiz) {
+        saiz = parse_saiz(payload(file_, k));
+      }
+    }
+    if (t.info->senc_offset != 0) {
+      if (const std::optional<Hdr> h = read_hdr(file_, t.info->senc_offset, file_.size())) {
+        t.senc.emplace(payload(file_, *h), h->payload());
+        t.has_source = true;
+        t.inferred_iv = t.senc->infer_iv_size();
+        return;
+      }
+    }
+    if (saiz && !t.info->saio_resolved.empty()) {
+      t.has_source = true;
+      std::vector<uint64_t> run_first{0};
+      if (t.info->saio_resolved.size() > 1) {  // one entry per trun
+        uint64_t at = 0;
+        run_first.clear();
+        for (const auto& run : t.info->truns) {
+          run_first.push_back(at);
+          at += run->sample_count;
+        }
+      }
+      if (run_first.size() == t.info->saio_resolved.size()) {
+        t.aux.emplace(std::move(*saiz), t.info->saio_resolved, std::move(run_first));
+      }
+    }
+  }
+
   // §8.4.4 step 1: the seig entry of the sample, else the tenc defaults of its sample entry.
-  [[nodiscard]] Params params_for(uint64_t i) const {
+  [[nodiscard]] Params params_for(uint64_t i, const TrafCtx* t) const {
     const EntryInfo* e = entry_of(i);
     Params p = e != nullptr ? e->defaults : Params{};
     if (e == nullptr || !e->has_tenc) {
@@ -624,20 +843,57 @@ class Builder {
       return p;
     }
     const uint32_t index = seig_group_->description_index[i];
-    return index - 1 < global_seig_.size() ? global_seig_[index - 1] : p;
+    const std::vector<Params>& list = index >= kLocalIndexBase ? (t != nullptr ? t->seig : global_seig_) : global_seig_;
+    const size_t at = index >= kLocalIndexBase ? index - kLocalIndexBase : index - 1;
+    return at < list.size() ? list[at] : p;
+  }
+
+  // The IV size of sample `i` for reading its record: the parameters', else the one inferred from the senc.
+  [[nodiscard]] uint8_t iv_size_for(uint64_t i, const TrafCtx* t) const {
+    const Params p = params_for(i, t);
+    if (p.iv_known) {
+      return p.iv_size;
+    }
+    return t != nullptr && t->inferred_iv ? *t->inferred_iv : 0;
+  }
+
+  Raw fetch_fragment(uint64_t i, TrafCtx& t, const Params& p) {
+    const uint64_t local = i - moov_count_ - t.first;
+    Raw r;
+    if (t.senc && t.senc->valid()) {
+      if (!p.iv_known) {
+        if (!t.inferred_iv) {
+          diag("CNT-6001", "senc IV size of track " + std::to_string(table_.track_id) + " is unknown and not inferable",
+               t.info->senc_offset);
+          return r;
+        }
+        if (!inference_reported_) {
+          inference_reported_ = true;
+          diag("CNT-6014", "senc IV size inferred as " + std::to_string(*t.inferred_iv) + " bytes (no tenc known)",
+               t.info->senc_offset);
+        }
+      }
+      return t.senc->record(local, [&](uint64_t j) { return iv_size_for(i - local + j, &t); });
+    }
+    if (t.aux) {
+      if (const std::optional<AuxLocator::Where> w = t.aux->locate(local)) {
+        return read_aux(*w, p, t.inferred_iv);
+      }
+    }
+    return r;
   }
 
   Raw fetch_moov(uint64_t i, const Params& p) {
     if (moov_aux_) {
       if (const std::optional<AuxLocator::Where> w = moov_aux_->locate(i)) {
-        return read_aux(*w, p);
+        return read_aux(*w, p, std::nullopt);
       }
     }
     return {};
   }
 
   // A record of saiz-sized auxiliary data: the IV, then subsamples when the size says there is more.
-  Raw read_aux(const AuxLocator::Where& w, const Params& p) {
+  Raw read_aux(const AuxLocator::Where& w, const Params& p, std::optional<uint8_t> inferred) {
     Raw r;
     r.offset = w.offset;
     Bytes b(w.size);
@@ -645,14 +901,15 @@ class Builder {
     if (b.size() != w.size) {
       return {};
     }
-    const uint8_t iv_size = p.iv_known ? p.iv_size : (w.size <= 16 ? static_cast<uint8_t>(w.size) : uint8_t{8});
+    const uint8_t iv_size = p.iv_known ? p.iv_size : inferred.value_or(w.size <= 16 ? static_cast<uint8_t>(w.size) : 8);
     Cursor c(b);
     r.ok = parse_record(c, iv_size, w.size > iv_size, r);
     return r;
   }
 
   std::unique_ptr<fb::SampleEncryptionT> one(uint64_t i) {
-    const Params p = params_for(i);
+    TrafCtx* t = traf_of(i);
+    const Params p = params_for(i, t);
     auto rec = std::make_unique<fb::SampleEncryptionT>();
     rec->sample_index = i;
     rec->is_protected = p.is_protected;
@@ -660,12 +917,14 @@ class Builder {
     rec->scheme = info_->scheme_type;
     rec->crypt_byte_block = p.crypt;
     rec->skip_byte_block = p.skip;
-    const Raw raw = fetch_moov(i, p);
+    const bool fragment = i >= moov_count_;
+    const bool has_source = fragment ? (t != nullptr && t->has_source) : moov_has_source_;
+    const Raw raw = fragment ? (t != nullptr ? fetch_fragment(i, *t, p) : Raw{}) : fetch_moov(i, p);
     if (!p.is_protected) {
       return rec;
     }
     const bool needs_record = !p.iv_known || p.iv_size != 0;
-    if (!raw.ok && (needs_record || moov_has_source_)) {
+    if (!raw.ok && (needs_record || has_source)) {
       diag("CNT-6015",
            "no encryption record for sample " + std::to_string(i) + " of track " + std::to_string(table_.track_id),
            i < table_.offset.size() ? table_.offset[i] : 0);
@@ -724,7 +983,8 @@ class Builder {
       const auto at = std::ranges::lower_bound(nals, start);
       const bool starts_nal = at != nals.end() && *at == start;
       const bool legal_zero = pattern && s->clear_bytes == 0;
-      if (starts_nal && s->clear_bytes < e->nal_length_size + 1U && !legal_zero) {
+      // SPEC-ASSUMPTION(#812): the clear bytes cover the length field and the whole NAL header (2 bytes for HEVC).
+      if (starts_nal && s->clear_bytes < e->nal_length_size + e->nal_header_size && !legal_zero) {
         diag("CNT-6007",
              "subsample protects NAL length/header bytes of NAL " + std::to_string(at - nals.begin()) + " of sample " +
                  std::to_string(i),
@@ -758,8 +1018,9 @@ class Builder {
 
 std::unique_ptr<fb::EncryptionInfoT> build_encryption_map(const io::RandomAccessFile& file, const BoxNodes& top_level,
                                                           size_t trak_ordinal, const fb::SampleTableT& table,
-                                                          uint64_t first, uint64_t count, jobs::Cancel& cancel) {
-  Builder b(file, top_level, trak_ordinal, table, cancel);
+                                                          const fb::FragmentTimelineT* timeline, uint64_t first,
+                                                          uint64_t count, jobs::Cancel& cancel) {
+  Builder b(file, top_level, trak_ordinal, table, timeline, cancel);
   return b.run(first, count);
 }
 
