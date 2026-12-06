@@ -41,7 +41,7 @@ extern "C" {
  *         or @p out or a bad @p codec_override, OVT_E_NOMEM, OVT_E_INTERNAL.
  */
 OVT_API ovt_status ovt_validate_frame_analysis(const uint8_t* fb, size_t len, const uint8_t* expected_source_hash,
-                                               int codec_override, ovt_Buffer* out);
+                                               int codec_override, ovt_Buffer* out) OVT_NOEXCEPT;
 
 /**
  * Validates one `StreamIndex` buffer (plain or size-prefixed, with or without the cache's "OVTI" identifier)
@@ -55,7 +55,7 @@ OVT_API ovt_status ovt_validate_frame_analysis(const uint8_t* fb, size_t len, co
  * @return OVT_OK when the validator ran (also when it found violations), OVT_E_INVALID_ARG for a NULL @p fb
  *         or @p out, OVT_E_NOMEM, OVT_E_INTERNAL.
  */
-OVT_API ovt_status ovt_validate_stream_index(const uint8_t* fb, size_t len, ovt_Buffer* out);
+OVT_API ovt_status ovt_validate_stream_index(const uint8_t* fb, size_t len, ovt_Buffer* out) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }

@@ -107,13 +107,7 @@ class BusyGuard {
 };
 
 ovt_status status_of_current_exception() noexcept {
-  try {
-    throw;
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  return ovt::api::record_current_exception("analysis");
 }
 
 const char* codec_name(ovt::fb::Codec codec) noexcept {
@@ -265,7 +259,8 @@ ovt::model::PictureStore::Stats analysis_store_stats(const ovt_Analysis& analysi
 
 extern "C" {
 
-OVT_API ovt_status ovt_analysis_open(ovt_Stream* stream, const char* plugin_id, ovt_Analysis** out) {
+OVT_API ovt_status ovt_analysis_open(ovt_Stream* stream, const char* plugin_id, ovt_Analysis** out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = nullptr;
   }
@@ -310,16 +305,17 @@ OVT_API ovt_status ovt_analysis_open(ovt_Stream* stream, const char* plugin_id, 
   }
 }
 
-OVT_API const char* ovt_analysis_plugin_id(const ovt_Analysis* analysis) {
+OVT_API const char* ovt_analysis_plugin_id(const ovt_Analysis* analysis) noexcept {
   return analysis == nullptr ? nullptr : analysis->plugin->id.c_str();
 }
 
-OVT_API const ovt_AnalysisCaps* ovt_analysis_caps(const ovt_Analysis* analysis) {
+OVT_API const ovt_AnalysisCaps* ovt_analysis_caps(const ovt_Analysis* analysis) noexcept {
   return analysis == nullptr ? nullptr : analysis->plugin->caps;
 }
 
 OVT_API ovt_status ovt_analysis_frame(ovt_Analysis* analysis, int decode_index, uint32_t plane_stage_mask, ovt_Job* job,
-                                      ovt_Buffer* out) {
+                                      ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = ovt_Buffer{nullptr, 0};
   }
@@ -344,7 +340,9 @@ OVT_API ovt_status ovt_analysis_frame(ovt_Analysis* analysis, int decode_index, 
 }
 
 OVT_API ovt_status ovt_analysis_range(ovt_Analysis* analysis, int first_decode_index, int last_decode_index,
-                                      uint32_t plane_stage_mask, ovt_Job* job, ovt_analysis_frame_fn cb, void* user) {
+                                      uint32_t plane_stage_mask, ovt_Job* job, ovt_analysis_frame_fn cb,
+                                      void* user) noexcept {
+  ovt::api::clear_last_error();
   if (analysis == nullptr || cb == nullptr || first_decode_index < 0 || last_decode_index < first_decode_index) {
     return OVT_E_INVALID_ARG;
   }
@@ -383,7 +381,8 @@ OVT_API ovt_status ovt_analysis_range(ovt_Analysis* analysis, int first_decode_i
   });
 }
 
-OVT_API ovt_status ovt_analysis_plane(ovt_Analysis* analysis, const char* blob_id, ovt_PlaneView* out) {
+OVT_API ovt_status ovt_analysis_plane(ovt_Analysis* analysis, const char* blob_id, ovt_PlaneView* out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = ovt_PlaneView{};
     out->struct_size = sizeof(ovt_PlaneView);
@@ -408,7 +407,8 @@ OVT_API ovt_status ovt_analysis_plane(ovt_Analysis* analysis, const char* blob_i
   });
 }
 
-OVT_API ovt_status ovt_analysis_plane_copy(ovt_Analysis* analysis, const char* blob_id, ovt_Buffer* out) {
+OVT_API ovt_status ovt_analysis_plane_copy(ovt_Analysis* analysis, const char* blob_id, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = ovt_Buffer{nullptr, 0};
   }
@@ -439,7 +439,7 @@ OVT_API ovt_status ovt_analysis_plane_copy(ovt_Analysis* analysis, const char* b
   });
 }
 
-OVT_API void ovt_analysis_close(ovt_Analysis* analysis) {
+OVT_API void ovt_analysis_close(ovt_Analysis* analysis) noexcept {
   delete analysis;  // NOLINT(cppcoreguidelines-owning-memory): the handle was released to the C caller
 }
 

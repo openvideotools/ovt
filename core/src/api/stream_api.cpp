@@ -328,7 +328,8 @@ ovt_status install(ovt_Stream& stream, std::vector<uint8_t> index, ovt_Buffer* o
 
 extern "C" {
 
-OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ovt_Stream** out) {
+OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ovt_Stream** out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = nullptr;
   }
@@ -350,11 +351,12 @@ OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ov
   }
 }
 
-OVT_API uint8_t ovt_stream_codec(const ovt_Stream* stream) {
+OVT_API uint8_t ovt_stream_codec(const ovt_Stream* stream) noexcept {
   return stream == nullptr ? uint8_t{0} : static_cast<uint8_t>(stream->codec);
 }
 
-OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags) {
+OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags) noexcept {
+  ovt::api::clear_last_error();
   if (stream == nullptr || (flags & ~kKnownIndexFlags) != 0) {
     return OVT_E_INVALID_ARG;
   }
@@ -362,7 +364,8 @@ OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags
   return OVT_OK;
 }
 
-OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_Buffer* out_index) {
+OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_Buffer* out_index) noexcept {
+  ovt::api::clear_last_error();
   if (out_index != nullptr) {
     *out_index = ovt_Buffer{nullptr, 0};
   }
@@ -382,19 +385,21 @@ OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_
   });
 }
 
-OVT_API ovt_Buffer ovt_stream_index(ovt_Stream* stream) {
+OVT_API ovt_Buffer ovt_stream_index(ovt_Stream* stream) noexcept {
   if (stream == nullptr || !stream->built) {
     return ovt_Buffer{nullptr, 0};
   }
   return ovt_Buffer{stream->index.data(), stream->index.size()};
 }
 
-OVT_API ovt_status ovt_stream_index_summary(ovt_Stream* stream, ovt_Buffer* out) {
+OVT_API ovt_status ovt_stream_index_summary(ovt_Stream* stream, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.125
 }
 
 OVT_API ovt_status ovt_stream_unit_bytes(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out_raw,
-                                         ovt_Buffer* out_rbsp) {
+                                         ovt_Buffer* out_rbsp) noexcept {
+  ovt::api::clear_last_error();
   if (out_raw != nullptr) {
     *out_raw = ovt_Buffer{nullptr, 0};
   }
@@ -435,7 +440,8 @@ OVT_API ovt_status ovt_stream_unit_bytes(ovt_Stream* stream, uint32_t unit_index
   }
 }
 
-OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out) {
+OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = ovt_Buffer{nullptr, 0};
   }
@@ -454,45 +460,51 @@ OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_inde
   }
 }
 
-OVT_API ovt_status ovt_stream_frame_info(ovt_Stream* stream, int decode_index, ovt_Buffer* out) {
+OVT_API ovt_status ovt_stream_frame_info(ovt_Stream* stream, int decode_index, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   (void)decode_index;
   return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.125
 }
 
-OVT_API int ovt_stream_frame_count(const ovt_Stream* stream) {
+OVT_API int ovt_stream_frame_count(const ovt_Stream* stream) noexcept {
   (void)stream;
   return -1;  // WI-1.125
 }
 
-OVT_API int ovt_stream_display_to_decode(const ovt_Stream* stream, int display_index) {
+OVT_API int ovt_stream_display_to_decode(const ovt_Stream* stream, int display_index) noexcept {
   (void)stream;
   (void)display_index;
   return -1;  // WI-1.125
 }
 
-OVT_API int ovt_stream_decode_to_display(const ovt_Stream* stream, int decode_index) {
+OVT_API int ovt_stream_decode_to_display(const ovt_Stream* stream, int decode_index) noexcept {
   (void)stream;
   (void)decode_index;
   return -1;  // WI-1.125
 }
 
-OVT_API int ovt_stream_rap_before(const ovt_Stream* stream, int decode_index) {
-  return stream == nullptr || !stream->built ? -1 : stream->raps.rap_before(decode_index);
+OVT_API int ovt_stream_rap_before(const ovt_Stream* stream, int decode_index) noexcept {
+  return ovt::api::guarded_or(
+      "index", -1, [&] { return stream == nullptr || !stream->built ? -1 : stream->raps.rap_before(decode_index); });
 }
 
-OVT_API ovt_status ovt_stream_color(ovt_Stream* stream, ovt_ColorDescription* out) {
+OVT_API ovt_status ovt_stream_color(ovt_Stream* stream, ovt_ColorDescription* out) noexcept {
+  ovt::api::clear_last_error();
   return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // chapter 10
 }
 
 OVT_API ovt_status ovt_stream_extract(ovt_Stream* stream, const uint32_t* unit_indices, size_t count,
-                                      const char* to_format, ovt_Buffer* out_bytes) {
+                                      const char* to_format, ovt_Buffer* out_bytes) noexcept {
+  ovt::api::clear_last_error();
   (void)unit_indices;
   (void)count;
   (void)to_format;
   return stream == nullptr || out_bytes == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.130
 }
 
-OVT_API ovt_status ovt_stream_min_cvs_units(ovt_Stream* stream, int decode_index, int with_sei, ovt_Buffer* out) {
+OVT_API ovt_status ovt_stream_min_cvs_units(ovt_Stream* stream, int decode_index, int with_sei,
+                                            ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   (void)decode_index;
   (void)with_sei;
   return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.130
@@ -501,7 +513,8 @@ OVT_API ovt_status ovt_stream_min_cvs_units(ovt_Stream* stream, int decode_index
 // ---- ovt/hrd.h (WI-4.112)
 // --------------------------------------------------------------------------------------------
 
-OVT_API ovt_status ovt_index_hrd_trace(ovt_Stream* stream, const ovt_HrdOptions* opts, ovt_Buffer* out) {
+OVT_API ovt_status ovt_index_hrd_trace(ovt_Stream* stream, const ovt_HrdOptions* opts, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = ovt_Buffer{nullptr, 0};
   }
@@ -535,7 +548,7 @@ OVT_API ovt_status ovt_index_hrd_trace(ovt_Stream* stream, const ovt_HrdOptions*
   }
 }
 
-OVT_API void ovt_stream_close(ovt_Stream* stream) {
+OVT_API void ovt_stream_close(ovt_Stream* stream) noexcept {
   delete stream;  // NOLINT(cppcoreguidelines-owning-memory): the handle was released to the C caller
 }
 
