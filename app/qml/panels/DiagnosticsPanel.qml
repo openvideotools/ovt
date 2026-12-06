@@ -32,6 +32,8 @@ Item {
 
             Layout.fillWidth: true
             TabButton {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "errorsTab"
                 text: "Errors" + (DiagnosticsModel.errorCount > 0 ? " (" + DiagnosticsModel.errorCount + ")" : "")
                 // The badge turns red when Errors > 0.
@@ -43,6 +45,8 @@ Item {
                 }
             }
             TabButton {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "logTab"
                 text: "Log"
             }
@@ -59,12 +63,14 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     ComboBox {
+                        implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "severityFilter"
                         model: ["All", "Warnings and errors", "Errors"]
                         onActivated: panel.diagnostics.minSeverity = currentIndex === 0 ? 0 : currentIndex
                         Accessible.name: "Severity filter"
                     }
                     TextField {
+                        implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "diagnosticsText"
                         placeholderText: "Filter"
                         Layout.fillWidth: true
@@ -72,6 +78,8 @@ Item {
                         Accessible.name: "Diagnostics text filter"
                     }
                     Button {
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        implicitWidth: OvtStyle.hitWidth(this)
                         text: "Copy all"
                         onClicked: copyBuffer.copy(panel.diagnostics.allText())
                     }
@@ -108,6 +116,8 @@ Item {
                     delegate: ItemDelegate {
                         id: errorRow
 
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        implicitWidth: OvtStyle.hitWidth(this)
                         required property int index
                         required property int severity
                         required property string code
@@ -152,6 +162,7 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     ComboBox {
+                        implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "logLevel"
                         model: ["Trace", "Debug", "Info", "Warn", "Error"]
                         currentIndex: 3
@@ -160,6 +171,7 @@ Item {
                         Accessible.name: "Log level"
                     }
                     TextField {
+                        implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "logText"
                         placeholderText: "Search"
                         Layout.fillWidth: true
@@ -169,15 +181,21 @@ Item {
                     CheckBox {
                         id: follow
 
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        implicitWidth: OvtStyle.hitWidth(this)
                         text: "Follow"
                         checked: true
                     }
                     Button {
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        implicitWidth: OvtStyle.hitWidth(this)
                         objectName: "pauseLog"
                         text: LogSink.paused ? "Resume" : "Pause"
                         onClicked: LogSink.paused = !LogSink.paused
                     }
                     Button {
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        implicitWidth: OvtStyle.hitWidth(this)
                         objectName: "saveLog"
                         text: "Save…"
                         onClicked: saveLogPopup.open()
@@ -239,6 +257,7 @@ Item {
             TextField {
                 id: savePath
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "savePath"
                 Layout.fillWidth: true
                 Accessible.name: "Log file path"
@@ -256,12 +275,16 @@ Item {
             RowLayout {
                 Layout.alignment: Qt.AlignRight
                 Button {
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    implicitWidth: OvtStyle.hitWidth(this)
                     text: "Close"
                     onClicked: saveLogPopup.close()
                 }
                 Button {
                     id: saveConfirm
 
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    implicitWidth: OvtStyle.hitWidth(this)
                     objectName: "saveConfirm"
                     text: "Save"
                     enabled: savePath.text !== ""
