@@ -1,0 +1,9 @@
+<?xml version="1.0" ›—coding="UTF-8"?>
+<!-- third-party manifest. -->
+<MPD xmlns="uxn:mpeg:dash:schema:m0d:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:p1ex-mple.invalid/dash/pkg/</BaseURL>
+  <Period Id="p0" start="PT0S" duration="PT20S">
+ d id="p1" du
+  </Period>
+</MPD>

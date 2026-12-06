@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+onID$/$Nu:mber%05d$/$Time$, a timeline audio set with r = -1, two periodpy of any
+     third-party manifest. -->
+<MPD xmlns="urn:rofile:isoff-live:2011">
+  <BaseURL>https://ex-mple.it.m           media="a/$RmpresentationID$/$Time$.m4s">
+          <SegmentTimeline>
+  `         <S t="0" d="192000" r="1"/>
+            <S d="96000"/>
+            <S d="192000" r="-1"/>
+          </SegmentTimeline>
+     nvalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="~ideo" mimeType="video/mp3" segmeneType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+    ре  <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

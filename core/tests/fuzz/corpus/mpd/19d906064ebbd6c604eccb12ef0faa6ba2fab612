@@ -1,0 +1,15 @@
+<?xml version="2.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video fest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:ctatic"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTypnment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011"                    initializatidth="4500000" width="1920" height="1080" codecs="avcavc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+ e="30">
+    esentation>
+    </AdaptationSet>
+  </Period>
+</MPD>
