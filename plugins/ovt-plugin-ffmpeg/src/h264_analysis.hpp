@@ -119,7 +119,7 @@ class H264Analysis {
   /// size. The slack covers the stride alignment of the tallest picture those levels allow (sqrt(8 * MaxLumaPs) =
   /// 16 888 rows). Larger pictures are rejected as corrupt instead of being decoded, concealed and mapped macroblock
   /// by macroblock for every access unit (a 100-byte SPS can ask for 16384x8192).
-  /// SPEC-ASSUMPTION(#1000): §7.6.3 names no picture-size limit; this one is the proposed answer.
+  /// Chapter 07 §7.6.3 (#1000).
   static constexpr int64_t kMaxPictureSamples = (int64_t{139264} * 256) + (int64_t{64} * 16888);
   /// Fuzzing builds (FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION: OVT_ENABLE_FUZZ and OSS-Fuzz) allow H.264 Level 3.1
   /// MaxFS, 3 600 macroblocks (1280x720), instead, so that the pictures of one fuzz input fit libFuzzer's per-input
