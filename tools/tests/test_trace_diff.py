@@ -308,6 +308,34 @@ def test_ovt_byte_array_length_is_the_distance_to_the_next_line() -> None:
     ]
 
 
+def test_t35_terminal_provider_codes_join_the_itu_t_t35_payload_byte_array() -> None:
+    # syn_h265_hdr10plus unit 5: ovt reads the provider codes out of the leading payload bytes (WI-1.120); CBS
+    # prints every byte after the country code as itu_t_t35_payload_byte (nightly 47640836069).
+    text = "\n".join(
+        [
+            "[ovt] Unit 0  type 39 (prefix_sei_rbsp)  offset 0x0  length 69  temporal_id 0",
+            "[ovt]     16  last_payload_type_byte                                   00000100 = 4",
+            "[ovt]     24  last_payload_size_byte                                   01000000 = 64",
+            "[ovt]     32  itu_t_t35_country_code                                   10110101 = 181",
+            "[ovt]     40  itu_t_t35_terminal_provider_code                 0000000000111100 = 60",
+            "[ovt]     56  itu_t_t35_terminal_provider_oriented_code        0000000000000001 = 1",
+            "[ovt]     72  itu_t_t35_payload_byte[0]                                      -- = --",
+            "[ovt]    544  rbsp_stop_one_bit                                               1 = 1",
+        ]
+    )
+    ovt = trace_diff.normalise_ovt(text, "h265")
+    assert [(trace_diff.base_name(x.name), x.bit_offset, x.bit_length) for x in ovt][3:] == [
+        ("itu_t_t35_payload_byte", 40, 504)
+    ]
+    golden = [
+        e(0, "last_payload_type_byte", 16, 8, 4),
+        e(0, "last_payload_size_byte", 24, 8, 64),
+        e(0, "itu_t_t35_country_code", 32, 8, 181),
+        *(e(0, f"itu_t_t35_payload_byte[{i}]", 32 + 8 * i, 8, i) for i in range(1, 64)),
+    ]
+    assert trace_diff.project_onto_golden(ovt, golden, "h265") == golden
+
+
 def test_a_wrong_position_is_reported_with_both_positions(tmp_path: Path) -> None:
     golden = golden_from_ffmpeg(tmp_path)
     text = (TRACE / "small.ovt_trace.txt").read_text().replace("      8  profile_idc ", "      9  profile_idc ", 1)
