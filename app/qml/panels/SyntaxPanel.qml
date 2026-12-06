@@ -71,6 +71,7 @@ Item {
                 }
             }
             SpinBox {
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "syntaxUnitSpin"
                 from: 0
                 to: Math.max(0, syntaxTree.unitCount - 1)
@@ -83,6 +84,7 @@ Item {
             TextField {
                 id: filterField
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "syntaxFilter"
                 Layout.fillWidth: true
                 placeholderText: qsTr("Filter: name, value or name == value")
@@ -90,16 +92,21 @@ Item {
                 Accessible.name: "Syntax filter"
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 text: qsTr("Expand all")
                 onClicked: tree.expandRecursively()
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 text: qsTr("Collapse all")
                 onClicked: tree.collapseRecursively()
             }
             SpinBox {
                 id: levelSpin
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "syntaxLevel"
                 from: 1
                 to: 16
@@ -107,6 +114,8 @@ Item {
                 Accessible.name: "Expand to level"
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 text: qsTr("Expand to level")
                 onClicked: {
                     tree.collapseRecursively()
@@ -114,6 +123,8 @@ Item {
                 }
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "syntaxHex"
                 text: syntaxTree.hexValues ? "Hex" : "Dec"
                 checkable: true
@@ -122,6 +133,8 @@ Item {
                 Accessible.name: "Show values in hexadecimal"
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 text: qsTr("Copy JSON")
                 enabled: syntaxTree.nodeCount > 0
                 onClicked: panel.copy(syntaxTree.subtreeJson(syntaxTree.indexOfRow(0)))

@@ -79,4 +79,26 @@ TestCase {
         Selection.selectFrame(3, -1, "test")
         verify(panel.dpbText().indexOf("not derivable") >= 0)
     }
+
+    // Two fingers moving from +-`from` to +-`to` about (cx, cy) while the pair drifts by `shift` pixels, in 10 timed steps.
+    function twoFingers(item, cx, cy, from, to, shift) {
+        const t = touchEvent(item)
+        t.press(0, item, cx - from, cy).press(1, item, cx + from, cy).commit()
+        for (let i = 1; i <= 10; ++i) {
+            wait(20)
+            const d = from + (to - from) * i / 10
+            const s = shift * i / 10
+            t.move(0, item, cx - d + s, cy).move(1, item, cx + d + s, cy).commit()
+        }
+        t.release(0, item, cx - to + shift, cy).release(1, item, cx + to + shift, cy).commit()
+    }
+
+    // WI-A.453b: the two-finger drag scrolls the window like the wheel (fingers moving left show later frames).
+    function test_twoFingerDragScrolls() {
+        const panel = createPanel()
+        const graph = panel.graph
+        const before = JSON.stringify(graph.nodes()[0])
+        twoFingers(graph, graph.width / 2, graph.height / 2, 40, 40, -200)
+        verify(JSON.stringify(graph.nodes()[0]) !== before)
+    }
 }

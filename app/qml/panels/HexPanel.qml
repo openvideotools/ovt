@@ -85,6 +85,7 @@ Item {
             TextField {
                 id: gotoField
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "hexGoto"
                 placeholderText: qsTr("goto: 0x1A3F40")
                 Layout.preferredWidth: 150
@@ -103,6 +104,7 @@ Item {
             TextField {
                 id: findField
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "hexFind"
                 placeholderText: qsTr("find bytes: 00 00 01")
                 Layout.preferredWidth: 190
@@ -122,6 +124,8 @@ Item {
                 ToolTip.text: findError
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "hexPrev"
                 text: "◀"
                 enabled: hex.matchCount > 0
@@ -129,6 +133,8 @@ Item {
                 Accessible.name: "Previous match"
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "hexNext"
                 text: "▶"
                 enabled: hex.matchCount > 0
@@ -148,6 +154,7 @@ Item {
                 color: OvtStyle.textMuted
             }
             ComboBox {
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "hexScope"
                 model: [qsTr("File"), qsTr("Unit"), qsTr("Box")]
                 currentIndex: hex.scope

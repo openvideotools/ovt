@@ -42,19 +42,23 @@ Item {
         RowLayout {
             Layout.fillWidth: true
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "addBookmarkButton"
                 text: qsTr("Add bookmark")
                 onClicked: Bookmarks.addBookmark()
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "addCommentButton"
                 text: qsTr("Add comment")
                 onClicked: panel.openCommentEditor()
             }
             Item { Layout.fillWidth: true }
-            Button { text: qsTr("Export JSON"); onClicked: pathPopup.openFor("json") }
-            Button { text: qsTr("Export CSV"); onClicked: pathPopup.openFor("csv") }
-            Button { text: qsTr("Import"); onClicked: pathPopup.openFor("import") }
+            Button { implicitHeight: OvtStyle.hitHeight(this); implicitWidth: OvtStyle.hitWidth(this); text: qsTr("Export JSON"); onClicked: pathPopup.openFor("json") }
+            Button { implicitHeight: OvtStyle.hitHeight(this); implicitWidth: OvtStyle.hitWidth(this); text: qsTr("Export CSV"); onClicked: pathPopup.openFor("csv") }
+            Button { implicitHeight: OvtStyle.hitHeight(this); implicitWidth: OvtStyle.hitWidth(this); text: qsTr("Import"); onClicked: pathPopup.openFor("import") }
         }
 
         RowLayout {
@@ -66,6 +70,7 @@ Item {
             TextField {
                 id: commentText
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "commentText"
                 Layout.fillWidth: true
                 placeholderText: qsTr("Comment on the current selection")
@@ -76,6 +81,8 @@ Item {
             Button {
                 id: save
 
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 text: qsTr("Save")
                 onClicked: {
                     if (Bookmarks.addComment(commentText.text) !== "") {
@@ -100,6 +107,8 @@ Item {
             delegate: ItemDelegate {
                 id: row
 
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 required property int index
                 required property string id
                 required property string name
@@ -129,6 +138,7 @@ Item {
                     TextField {
                         id: nameEdit
 
+                        implicitHeight: OvtStyle.hitHeight(this)
                         visible: false
                         text: row.name
                         Layout.fillWidth: true
@@ -187,6 +197,8 @@ Item {
             delegate: ItemDelegate {
                 id: crow
 
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 required property string id
                 required property string name
                 required property string anchorKind
@@ -260,6 +272,7 @@ Item {
             TextField {
                 id: path
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "pathField"
                 Layout.fillWidth: true
                 Accessible.name: "File path"
@@ -276,10 +289,12 @@ Item {
             }
             RowLayout {
                 Layout.alignment: Qt.AlignRight
-                Button { text: qsTr("Close"); onClicked: pathPopup.close() }
+                Button { implicitHeight: OvtStyle.hitHeight(this); implicitWidth: OvtStyle.hitWidth(this); text: qsTr("Close"); onClicked: pathPopup.close() }
                 Button {
                     id: go
 
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    implicitWidth: OvtStyle.hitWidth(this)
                     text: pathPopup.mode === "import" ? qsTr("Import") : qsTr("Export")
                     onClicked: {
                         if (pathPopup.mode === "import") {

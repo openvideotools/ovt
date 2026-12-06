@@ -2,6 +2,13 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc79 — 2026-12-06
+
+PATCH-level: spec-amendment pass 54 folds the accepted answer of `spec-question` issue #1007 (Reviewer C ruling 2026-12-06 on PR #1008; low risk, no public interface change). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 08 `### WI-1.224` acceptance test 1 — applies to the codes the ISOBMFF reader emits: every such code in `diag_codes.inc` (except `CNT-TS-*`/`CNT-EBML-*`) is emitted by an `isobmff-broken` file; the `CNT-IVF/ESB/OBU/Y4M/RAW` and DASH/HLS manifest families are covered by the emitting test of their own parser WI, named per family in the ledger `core/tests/container/diag_coverage_pending.txt`; a code is either emitted by a committed file or listed with its owner WI and test file, and a listed code a file now covers fails the test — WI-1.224 (#1007)
+- 08 `### WI-1.224` Notes, new `### WI-1.224c`, 16 §16.4 rows — the split gains part b (PR #1008: `CNT-2016`/`2017`, the 18 registry rows without emitters as rows only, each on the ledger under its owner, the ledger test, first extra files) and part c (WI-1.224c: the remaining ISOBMFF numeric codes, M, M1.3); WI-1.224 is Done only when the ledger's ISOBMFF section is empty except for codes owned by another open WI (the WI-1.221 fragment part, PR #1003), which stay listed under that WI; phase counts 1 → 130, total 398 — WI-1.224, WI-1.224c (#1007)
+
 ## 1.0.0-rc78 — 2026-12-06
 
 PATCH-level: spec-amendment pass 53 folds the accepted answer of `spec-question` issue #989 (Fable reviewer ruling 2026-12-05 under the owner's standing delegation; lint-rule wording that the merged WI-1.511b code and `tools/check_c_api.py --sources` already enforce) and records the WI-1.122b follow-up. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
