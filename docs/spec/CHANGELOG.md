@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc81 — 2026-12-06
+
+PATCH-level: spec-amendment pass 56 folds the accepted answer of `spec-question` issue #1017 (Reviewer C triage 2026-12-06; low risk, no public interface change). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 14 §14.4.1 Tolerance, AV1 sentence — an OBU without `obu_size` (Annex B, or the last OBU of a sample) is compared as re-framed with `obu_has_size_field = 1` and the shortest `obu_size`, as the WI-1.572 driver's `reframe_annexb_obu` does, because the golden traces the FFmpeg IVF copy where every OBU carries `obu_size`; a sample is a unit's `sample_index` — WI-1.126d, WI-1.572 (#1017)
+
 ## 1.0.0-rc80 — 2026-12-06
 
 PATCH-level: spec-amendment pass 55 records the §16.2.6 split of WI-1.221 (coordinator ruling 2026-12-06 on PRs #809 and #1003) and folds the accepted answer of `spec-question` issue #1000 (Reviewer D ruling 2026-12-06 on PR #1001); both low risk, no public interface change. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
