@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc80 (2026-12-06) |
+| **Version** | 1.0-rc81 (2026-12-06) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -134,3 +134,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc78 (2026-12-06) | Spec-amendment pass 53: accepted answer of `spec-question` issue #989 (WI-1.511b trivial/guarded definitions by shape, when the thread-local last error is cleared, WI-1.512 `jobs::run` follow-up); WI-1.122b recorded as a follow-up to WI-1.122 (allocation-free `Dpb::step()`, PR #777); see `CHANGELOG.md`. |
 | 1.0-rc79 (2026-12-06) | Spec-amendment pass 54: accepted answer of `spec-question` issue #1007 (WI-1.224 AT1 scoped to the codes the ISOBMFF reader emits, the coverage ledger, part c split WI-1.224c for the remaining ISOBMFF numeric codes); see `CHANGELOG.md`. |
 | 1.0-rc80 (2026-12-06) | Spec-amendment pass 55: WI-1.221 split record (part a PR #809, part b WI-1.221b PR #1003); accepted answer of `spec-question` issue #1000 (`ovt-plugin-ffmpeg` picture-size cap: Level 6.2 MaxFS plus stride slack, Level 3.1 MaxFS in fuzz builds); see `CHANGELOG.md`. |
+| 1.0-rc81 (2026-12-06) | Spec-amendment pass 56: accepted answer of `spec-question` issue #1017 (AV1 trace level: Annex B OBUs compared re-framed with `obu_size`, samples by `sample_index`, §14.4.1); see `CHANGELOG.md`. |
