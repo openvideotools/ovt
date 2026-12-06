@@ -59,7 +59,8 @@ std::set<std::string> emitted_codes(const std::filesystem::path& path) {
   ovt::jobs::Cancel cancel;
   iso::check_sample_layout(file, r.top_level, iso::ValidationLevel::Standard, cancel);
   std::set<std::string> codes;
-  for (size_t i = 0; const auto* trak = iso::find_trak(r.top_level, i); ++i) {
+  for (size_t i = 0; iso::find_trak(r.top_level, i) != nullptr; ++i) {
+    const auto* trak = iso::find_trak(r.top_level, i);
     const auto table = iso::expand_sample_table(file, *trak, cancel);
     for (const auto& d : table->diagnostics) {
       codes.insert(d->code);
