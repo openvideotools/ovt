@@ -165,7 +165,7 @@ bool add_finding(fb::BoxNodeT& n, DiagCode code, std::string message) {
 }
 
 size_t validate(BoxNodes& top_level, ValidationLevel level) {
-  static_cast<void>(level);  // Quick, Standard and Deep run the same rules until WI-1.224b adds the sample-level ones
+  static_cast<void>(level);  // the tree rules are the same at every level; the sample rules are check_sample_layout()
   bool damaged = false;
   return visit(nullptr, top_level, "file", damaged);
 }
