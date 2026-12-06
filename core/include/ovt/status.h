@@ -80,9 +80,10 @@ OVT_API void ovt_buffer_free(ovt_Buffer* buf) OVT_NOEXCEPT;
 /**
  * Last error detail for the calling thread as a Diagnostic FlatBuffer (code, message, spec_ref; a span for
  * parser errors). Set by a call that fails with detail, and cleared on entry by every other call, except the
- * trivial ones that return no ovt_status (handle accessors, close and free functions, ovt_job_cancel, version
- * strings, ovt_status_string and the two last-error readers; rule 12.3.1.8, WI-1.511b); an empty buffer means
- * "no detail".
+ * trivial ones that return no ovt_status: handle accessors, close and free functions that only delete the handle
+ * (ovt_cache_close and ovt_cache_entry_release flush, so they clear), ovt_job_cancel and ovt_job_is_cancelled,
+ * version strings, ovt_status_string and the two last-error readers (rule 12.3.1.8, WI-1.511b); an empty buffer
+ * means "no detail".
  * By-value return: owned by the library (rule 12.3.1.3b), valid until the next API call on this thread; MUST
  * NOT be freed.
  */
