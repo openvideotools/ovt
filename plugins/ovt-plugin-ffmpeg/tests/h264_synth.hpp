@@ -53,13 +53,14 @@ class BitWriter {
   int n_ = 0;
 };
 
-// Constrained Baseline, level 1.0, 32x16 luma (two macroblocks), POC type 2, no VUI.
-inline std::vector<uint8_t> pcm_sps() {
+// Constrained Baseline, level 1.0, 32x16 luma (two macroblocks), POC type 2, no VUI. Other sizes (in macroblocks)
+// are for the picture-size limit; the caller checks that they need no emulation prevention.
+inline std::vector<uint8_t> pcm_sps(uint32_t width_mbs = 2, uint32_t height_mbs = 1) {
   BitWriter w;
-  w.bits(0x6742C00AU, 32);       // SPS NAL (nal_ref_idc 3), profile_idc 66, constraint_set0/1, level_idc 10
-  w.ue(0).ue(0).ue(2).ue(1);     // sps id, log2_max_frame_num_minus4, pic_order_cnt_type 2, max_num_ref_frames
-  w.bits(0, 1).ue(1).ue(0);      // no frame_num gaps; 2x1 macroblocks
-  w.bits(0b1100, 4).trailing();  // frame_mbs_only, direct_8x8_inference, no cropping, no VUI
+  w.bits(0x6742C00AU, 32);    // SPS NAL (nal_ref_idc 3), profile_idc 66, constraint_set0/1, level_idc 10
+  w.ue(0).ue(0).ue(2).ue(1);  // sps id, log2_max_frame_num_minus4, pic_order_cnt_type 2, max_num_ref_frames
+  w.bits(0, 1).ue(width_mbs - 1).ue(height_mbs - 1);  // no frame_num gaps; picture size in macroblocks
+  w.bits(0b1100, 4).trailing();                       // frame_mbs_only, direct_8x8_inference, no cropping, no VUI
   return w.take();
 }
 

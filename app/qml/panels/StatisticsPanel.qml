@@ -67,6 +67,7 @@ Item {
             ComboBox {
                 id: scopeBox
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "scopeBox"
                 model: [qsTr("Frame"), qsTr("Selection"), qsTr("Range")]
                 currentIndex: stats.scope
@@ -74,6 +75,7 @@ Item {
                 onActivated: stats.scope = currentIndex
             }
             SpinBox {
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "rangeFirstBox"
                 visible: stats.scope === StatisticsModel.Range
                 from: 0
@@ -84,6 +86,7 @@ Item {
                 onValueModified: stats.rangeFirst = value
             }
             SpinBox {
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "rangeLastBox"
                 visible: stats.scope === StatisticsModel.Range
                 from: 0
@@ -96,6 +99,7 @@ Item {
             ComboBox {
                 id: chartBox
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "chartBox"
                 model: [qsTr("Block size"), qsTr("Pred kind"), qsTr("Intra mode Y"), qsTr("Intra mode C"),
                         qsTr("QP histogram"), qsTr("TX size"), qsTr("TX type"), qsTr("Ref index usage"),
@@ -107,6 +111,7 @@ Item {
             ComboBox {
                 id: normBox
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "normBox"
                 model: [qsTr("Count"), qsTr("Area (cells)"), qsTr("Bits")]
                 currentIndex: stats.normalisation
@@ -116,12 +121,15 @@ Item {
             ComboBox {
                 id: kindBox
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "chartKindBox"
                 model: [qsTr("Bar"), qsTr("Pie")]
                 enabled: !panel.histogram && stats.chart !== StatisticsModel.MvScatter
                 Accessible.name: "Chart type"
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "analyseButton"
                 text: qsTr("Analyse")
                 enabled: AnalysisHost.store !== null && !stats.analysing
@@ -129,6 +137,8 @@ Item {
                 onClicked: stats.analyseScope()
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "exportCsvButton"
                 text: qsTr("Export CSV")
                 enabled: stats.framesAnalysed > 0
@@ -147,6 +157,7 @@ Item {
             TextField {
                 id: path
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "exportPathField"
                 Layout.fillWidth: true
                 placeholderText: qsTr("YUView statistics CSV file")
@@ -158,6 +169,8 @@ Item {
             Button {
                 id: go
 
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "exportGo"
                 text: qsTr("Save")
                 onClicked: result.text = stats.exportCsv(path.text) ? qsTr("Saved.") : qsTr("Nothing to export.")
