@@ -919,7 +919,7 @@ class Builder {
     rec->skip_byte_block = p.skip;
     const bool fragment = i >= moov_count_;
     const bool has_source = fragment ? (t != nullptr && t->has_source) : moov_has_source_;
-    Raw raw = fragment ? (t != nullptr ? fetch_fragment(i, *t, p) : Raw{}) : fetch_moov(i, p);
+    const Raw raw = fragment ? (t != nullptr ? fetch_fragment(i, *t, p) : Raw{}) : fetch_moov(i, p);
     if (!p.is_protected) {
       return rec;
     }
