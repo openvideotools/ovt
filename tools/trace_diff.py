@@ -333,7 +333,7 @@ def leb128_length(value: int) -> int:
     return n
 
 
-# SPEC-ASSUMPTION(#1017): chapter 14 §14.4.1 does not say how an OBU without obu_size is compared.
+# Chapter 14 §14.4.1 Tolerance (AV1, #1017): an OBU without obu_size is compared re-framed with the shortest one.
 def av1_with_size_fields(units: list[OvtUnit]) -> list[OvtUnit]:
     """Every OBU as it is with ``obu_has_size_field = 1`` and a shortest ``obu_size``.
 
