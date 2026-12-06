@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 90, 1 → 130, 2 → 52, 3 → 30, 4 → 66, A → 30 (total 398 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 90, 1 → 131, 2 → 52, 3 → 30, 4 → 66, A → 30 (total 399 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -583,7 +583,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.218 | 8 §8.10 | Implement `SampleTable` expansion for `moov` tables | M | 1 | M1.3 | WI-1.217 | FR-CNT-006 |
 | WI-1.219 | 8 §8.10 | Implement `FragmentTimeline` and fragment sample appending | L | 1 | M1.3 | WI-1.218, WI-1.211, WI-1.212 | FR-CNT-006 |
 | WI-1.220 | 8 §8.10 | Implement `EditList` and the `elst ↔ tfdt` sanity check | S | 1 | M1.3 | WI-1.219 | — |
-| WI-1.221 | 8 §8.10 | Implement the CENC per-sample encryption map and hex shading ranges | M | 1 | M1.3 | WI-1.213, WI-1.219 | FR-CNT-008 |
+| WI-1.221 | 8 §8.10 | Implement the CENC per-sample encryption map and hex shading ranges (part a, §16.2.6, PR #809) | M | 1 | M1.3 | WI-1.213, WI-1.219 | FR-CNT-008 |
+| WI-1.221b | 8 §8.10 | CENC encryption map: fragment samples (follow-up to WI-1.221, §16.2.6) | S | 1 | M1.3 | WI-1.221, WI-1.219 | FR-CNT-008 |
 | WI-1.222 | 8 §8.10 | Implement brand and profile checks | M | 1 | M1.3 | WI-1.220, WI-1.221 | — |
 | WI-1.222b | 8 §8.10 | Deep brand checks on sample bytes (split from WI-1.222, §16.2.6) | S | 1 | M1.3 | WI-1.222, WI-1.231 | — |
 | WI-1.223 | 8 §8.10 | Implement `HdrMetadata` (box-level + bitstream probe) | M | 1 | M1.3 | WI-1.208, WI-1.218, WI-1.231, WI-1.110, WI-1.114, WI-1.116 | FR-CNT-102, FR-HDR-001 |

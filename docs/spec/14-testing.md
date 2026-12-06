@@ -801,7 +801,7 @@ All targets live in `core/tests/fuzz/fuzz_<name>.cpp` (backbone §0.4) and build
 | `fuzz_import_yuview_csv` | YUView statistics CSV importer (chapter 06 export format read back) | 6 CSVs | `yuview.dict` |
 | `fuzz_metrics_options_json` | `ovt::metrics::parse_options(json)` and `NormalizationConfig::from_json` | 10 JSON docs | `json.dict` |
 | `fuzz_cache_blob` | on-disk cache record reader (zstd frame + FlatBuffer verify) | 6 blobs | — |
-| `fuzz_plugin_push_<aom\|de265\|ffmpeg>` (`plugins/*/tests/fuzz/`) | `push()` of each analysis plugin with a canned valid parameter-set prefix; asserts `OVT_E_CORRUPT` or `OVT_OK`, never a crash — third-party decoder crashes are reported upstream and the input is kept as a regression with the test marked `[xfail-upstream]` | 10 `syn_*` streams | — |
+| `fuzz_plugin_push_<aom\|de265\|ffmpeg>` (`plugins/*/tests/fuzz/`) | `push()` of each analysis plugin with a canned valid parameter-set prefix; asserts `OVT_E_CORRUPT` or `OVT_OK`, never a crash — third-party decoder crashes are reported upstream and the input is kept as a regression with the test marked `[xfail-upstream]`; the ffmpeg target runs under the fuzz-build picture cap of §7.6.3 (Level 3.1 MaxFS) and a per-input budget of 16 pictures at that cap, #1000 | 10 `syn_*` streams | — |
 
 ### 14.7.2 Corpus seeding
 
