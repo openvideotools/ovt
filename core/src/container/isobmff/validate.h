@@ -3,7 +3,7 @@
 //
 // The ISOBMFF validation driver (chapter 08 §8.5, WI-1.224a): the structural CNT-1011..CNT-1013 rules that need the
 // whole box tree. CNT-1014 and CNT-1015 are raised by the hand decoders when they see the payload; the driver does not
-// repeat them. The cross-track and sample-level rules (CNT-2016, CNT-2017, the Deep level) are WI-1.224b.
+// repeat them. The cross-track sample-layout rules (CNT-2016, CNT-2017) are check_sample_layout() below (WI-1.224b).
 
 #ifndef OVT_CONTAINER_ISOBMFF_VALIDATE_H
 #define OVT_CONTAINER_ISOBMFF_VALIDATE_H
@@ -14,11 +14,13 @@
 
 #include "container/diagnostics.h"
 #include "container/isobmff/box_walk.h"
+#include "ovt/cxx/io/random_access_file.hpp"
+#include "ovt/cxx/jobs.hpp"
 
 namespace ovt::container::isobmff {
 
 // `quick` runs the structural rules only (§8.5 groups 0 and 1). `standard` adds every rule that needs no sample reads.
-// `deep` also reads samples; until WI-1.224b it runs the same rules as `standard`.
+// `deep` also reads sample bytes (the brand rows of brands.h, CNT-7004/7008/7009).
 enum class ValidationLevel : uint8_t { Quick, Standard, Deep };
 
 // Required, duplicate and wrong-parent box rules over `top_level` (the file-order top-level boxes of a walk). Findings
@@ -31,6 +33,15 @@ enum class ValidationLevel : uint8_t { Quick, Standard, Deep };
 bool add_finding(fb::BoxNodeT& n, DiagCode code, std::string message);
 
 size_t validate(BoxNodes& top_level, ValidationLevel level);
+
+// The sample-layout rows (§8.4.1 step 6, WI-1.224b): CNT-2016 (two samples of the file overlap, within or across
+// tracks; first 16 listed, then a count) and CNT-2017 (a sample outside every top-level `mdat` payload). They expand
+// the sample table of every `trak` of the first `moov`, so they run at Standard and Deep (Quick returns 0). A file with
+// a `rmra` reference movie is skipped, and so is a track whose `dref` names an external file. Findings go to the `trak`
+// of the sample. Throws ovt::Cancelled when `cancel` is requested and io::IoError on a failed read. Returns the number
+// of diagnostics added.
+size_t check_sample_layout(const io::RandomAccessFile& file, BoxNodes& top_level, ValidationLevel level,
+                           jobs::Cancel& cancel);
 
 }  // namespace ovt::container::isobmff
 

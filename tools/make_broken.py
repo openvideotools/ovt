@@ -45,6 +45,18 @@ fragmented file for ``--traf-no-tfhd``, with one change):
 * ``--stts-count-overflow``: ``stts.entry_count`` 1000000 with one entry in the box (``CNT-1014``);
 * ``--tkhd-padded``: four bytes after the last field of ``tkhd`` (``CNT-1015``).
 
+WI-1.224b adds the sample-table and sample-layout modes (each file is the base file with one change):
+
+* ``--samples-overlap``: the second chunk starts inside the first, so two samples share bytes (``CNT-2016``);
+* ``--sample-outside-mdat``: the first chunk starts in the ``ftyp``/``moov`` bytes before the ``mdat`` payload
+  (``CNT-2017``, with ``CNT-2016`` where it reaches the second chunk);
+* ``--stsz-count-short``: ``stsz.sample_count`` 29 against 30 samples in ``stts`` (``CNT-2005``, ``CNT-2014``);
+* ``--stz2-bad-field-size``: a ``stz2`` with ``field_size`` 3 in place of ``stsz`` (``CNT-2006``);
+* ``--stss-out-of-range``: an ``stss`` entry 99 for a 30-sample track (``CNT-2009``);
+* ``--sdtp-short``: an ``sdtp`` with 5 entries for 30 samples (``CNT-2010``);
+* ``--ctts-short``: a ``ctts`` covering 10 of the 30 samples (``CNT-2011``);
+* ``--stsz-zero-size``: an ``stsz`` table in which sample 5 has size 0 (``CNT-2013``).
+
 Exit 0 ok, 2 usage.
 """
 
@@ -192,12 +204,25 @@ def progressive(mode: str, inject: bytes = b"", moov_first: bool = True) -> byte
     if mode == "stts-count-overflow":
         stts = full(b"stts", 0, 0, struct.pack(">III", 1000000, SAMPLES, 1000))
     stsz = full(b"stsz", 0, 0, struct.pack(">II", SAMPLE_SIZE, SAMPLES))
+    if mode == "stsz-count-short":
+        stsz = full(b"stsz", 0, 0, struct.pack(">II", SAMPLE_SIZE, SAMPLES - 1))
+    elif mode == "stsz-zero-size":
+        sizes = [0 if n == 5 else SAMPLE_SIZE for n in range(SAMPLES)]
+        stsz = full(b"stsz", 0, 0, struct.pack(">II", 0, SAMPLES), *(struct.pack(">I", z) for z in sizes))
+    elif mode == "stz2-bad-field-size":
+        stsz = full(b"stz2", 0, 0, bytes([0, 0, 0, 3]), struct.pack(">I", SAMPLES), bytes(SAMPLES * 3 // 8 + 1))
     if mode == "stsc-descending":
         entries = [struct.pack(">III", c, 10, 1) for c in (1, 3, 2)]  # first_chunk 1, then 3 > 2: not increasing
         stsc = full(b"stsc", 0, 0, struct.pack(">I", 3), *entries)
     else:
         stsc = full(b"stsc", 0, 0, struct.pack(">I", 1), struct.pack(">III", 1, 10, 1))
     extra = []
+    if mode == "stss-out-of-range":
+        extra = [full(b"stss", 0, 0, struct.pack(">III", 2, 1, 99))]
+    elif mode == "sdtp-short":
+        extra = [full(b"sdtp", 0, 0, bytes(5))]
+    elif mode == "ctts-short":
+        extra = [full(b"ctts", 0, 0, struct.pack(">III", 1, 10, 0))]
     if mode == "ctts-v0-negative":
         extra = [
             full(
@@ -234,6 +259,10 @@ def progressive(mode: str, inject: bytes = b"", moov_first: bool = True) -> byte
         mdat = box(b"mdat", b"".join(sample_bytes(mode, n) for n in range(SAMPLES)))
     if mode == "stco-beyond-eof":
         offsets[-1] = data_start + len(mdat) + 4096
+    elif mode == "samples-overlap":
+        offsets[1] = offsets[0] + SAMPLE_SIZE
+    elif mode == "sample-outside-mdat":
+        offsets[0] = len(ftyp) + 8  # inside moov
     return ftyp + moov(offsets) + mdat if moov_first else ftyp + mdat + moov(offsets)
 
 
@@ -326,6 +355,14 @@ def main(argv: list[str] | None = None) -> int:
         "elst-in-moov",
         "stts-count-overflow",
         "tkhd-padded",
+        "samples-overlap",
+        "sample-outside-mdat",
+        "stsz-count-short",
+        "stz2-bad-field-size",
+        "stss-out-of-range",
+        "sdtp-short",
+        "ctts-short",
+        "stsz-zero-size",
     ):
         mode.add_argument(f"--{flag}", action="store_true")
     mode.add_argument("--box-size", type=lambda v: int(v, 0), choices=(0, 1, 7, 0xFFFFFFFF))
@@ -383,6 +420,14 @@ def main(argv: list[str] | None = None) -> int:
                 "elst_in_moov",
                 "stts_count_overflow",
                 "tkhd_padded",
+                "samples_overlap",
+                "sample_outside_mdat",
+                "stsz_count_short",
+                "stz2_bad_field_size",
+                "stss_out_of_range",
+                "sdtp_short",
+                "ctts_short",
+                "stsz_zero_size",
             )
             if getattr(args, f)
         )
