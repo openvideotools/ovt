@@ -2,6 +2,25 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc78 — 2026-12-06
+
+PATCH-level: spec-amendment pass 53 folds the accepted answer of `spec-question` issue #989 (Fable reviewer ruling 2026-12-05 under the owner's standing delegation; lint-rule wording that the merged WI-1.511b code and `tools/check_c_api.py --sources` already enforce) and records the WI-1.122b follow-up. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 12 `### WI-1.511b` steps 2–3 — "routed through `ovt::api::guarded()`" defined by shape: a definition is *trivial* (returns no `ovt_status`, no `new`, no throw, no `try`, calls only argument-less handle members and the last-error helpers; `delete` of a handle allowed) or *guarded* (first statement enters `guarded`/`guarded_or`/a wrapper, or `clear_last_error();` followed by a trivial rest or one exception-converting guard); a trivial-shaped function that returns `ovt_status` still clears on entry; the exempt kinds are listed in `ovt/status.h`, with close and free functions exempt only when they do nothing but delete the handle (PR #994 review) — WI-1.511b (#989)
+- 12 §12.3.3 `ovt_last_error` comment — the last error is cleared on entry by every API call except the trivial ones that return no `ovt_status` — chapter 12 (#989)
+- 12 `### WI-1.512` Notes — follow-up: an exception converted inside `ovt::jobs::run` yields a status without a last-error `Diagnostic` (the conversion may run on a pool thread); `jobs::run` should record it on the calling thread before returning — WI-1.512 (#989)
+- 07 `### WI-1.126c` Notes — the #992 item 1 rule covers every record unit the `*_mp4toannexb` filter copies from the sample entry, the `hvcC` SEI of types 39/40 included, not only parameter sets (`RECORD_UNITS` in `tools/trace_diff.py`; PR #1005 note) — WI-1.126c (#992)
+- 07 `### WI-1.122` follow-up line, new `### WI-1.122b`, 16 §16.4 row — WI-1.122b (PR #777, merged dd6aa05) makes `h264::Dpb::step()` allocation-free in steady state (scratch members, insertion sort for ≤ 64 stores, `RefArena` for the per-frame record vectors of the three builders) so the §7.4.6 allocation audit of WI-1.125 holds; byte-identical output; recorded at Reviewer D's request; phase counts 1 → 129, total 397 — WI-1.122, WI-1.122b
+
+## 1.0.0-rc77 — 2026-12-05
+
+PATCH-level: spec-amendment pass 52 folds the accepted answers of `spec-question` issues #990 and #992 (WI-1.126c/d trace-level comparison and the WI-1.131 unit source; coordinator rulings 2026-12-05 under the owner's standing delegation). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 14 §14.4.1 Tolerance — AV1 trace-level rules: OVT's unary runs (`increment_tile_{cols,rows}_log2`, `subexp_more_bits`), `lr_unit_shift` (+ extra shift, or + 1 with 128×128 superblocks) and `tx_mode_select` are compared in CBS's form; CBS `zero_bit`, OVT `trailing_zero_bits` and `tile_size_minus_1` are not compared; streams without temporal delimiters get one per sample and the test cuts at the golden's `temporal_units` — WI-1.126d, WI-1.572 (#990)
+- 07 `### WI-1.126c` Notes — parameter sets of each run of non-VCL units are matched first (order inside one access-unit prefix not compared), every other unit in order by `nal_unit_type`; a golden parameter set that duplicates another golden unit may stay unmatched only if an identical golden unit is matched — WI-1.126c (#992 item 1)
+- 14 §14.4.1 Tolerance — at trace level the opaque H.265 `extension_data` run is one collapsed element compared on start and length (an OVT node ending the unit may be longer); bit values and the stop-bit end stay with the value-level test; coverage-only nodes carry `SYN-H265-0004` and start at a golden element — WI-1.126c (#992 item 2)
+- 07 `### WI-1.131` step 3 — when the whole packet is not found after `AVPacket::pos`, the packet minus its first k bytes (1 ≤ k ≤ NAL length size, ≥ 16 bytes left) is looked for and located at offset − k, so every unit's `file_span` is exact and only the first unit's `prefix_span` covers the stripped bytes (Matroska `ContentCompSettings`, `mkv_test3`); deeper header stripping stays unlocated with `CNT-0001` — WI-1.131 (#992 item 3)
+
 ## 1.0.0-rc76 — 2026-12-05
 
 PATCH-level: spec-amendment pass 51 records a CI capacity decision and two wording nits from the pass-50 review. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.

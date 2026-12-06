@@ -321,6 +321,25 @@ TEST_CASE("h264_active_sets: every PPS a picture's slices use is fixed until the
   CHECK(a->pps_unit == 3);
 }
 
+TEST_CASE("h264_active_sets: a held-back PPS that moves to a missing SPS does not unresolve the next first slice",
+          "[index][h264][fast]") {
+  // ovt_fuzz_h264_index found this: the slice header is parsed against the tables before end_picture() applies the
+  // held-back PPS, so activate() must still resolve what the header was parsed with.
+  h264::ActiveSets sets;
+  std::vector<h264::SetDiagnostic> diags;
+  const auto sps = sps_bytes(0, 1);
+  sets.put_sps(parse_sps_bytes(sps), sps, 0, diags);
+  const auto pps_old = pps_bytes(0, 0, 2);
+  const auto pps_moved = pps_bytes(0, 1, -2);  // SPS 1 does not exist
+  sets.put_pps(parse_pps_bytes(pps_old, sets.parameter_sets(diags).sps), pps_old, 1, diags);
+  REQUIRE(sets.activate(make_nal(5, 3), slice_with_pps(0), true, diags).has_value());
+  sets.put_pps(parse_pps_bytes(pps_moved, sets.parameter_sets(diags).sps), pps_moved, 2, diags);
+  const auto a = sets.activate(make_nal(1, 2), slice_with_pps(0), true, diags);
+  REQUIRE(a.has_value());
+  CHECK(a->pps->pic_init_qp_minus26 == 2);
+  CHECK(a->pps_unit == 1);
+}
+
 TEST_CASE("h264_scaling: Table 7-2 fall-back rules A and B", "[index][h264][fast]") {
   h264::Sps sps;
   h264::Pps pps;
