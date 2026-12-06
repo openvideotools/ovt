@@ -15,6 +15,7 @@ target_sources(
           isobmff/box_registry.gen.cpp
           isobmff/box_walk.cpp
           isobmff/brands.cpp
+          isobmff/cenc.cpp
           isobmff/brands_samples.cpp
           isobmff/decoders/fragment_boxes.cpp
           isobmff/decoders/index_boxes.cpp

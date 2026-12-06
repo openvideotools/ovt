@@ -11,6 +11,7 @@ add_executable(
   brands_test.cpp
   byte_service_test.cpp
   c_api_test.cpp
+  cenc_test.cpp
   decoders_fragment_boxes_test.cpp
   decoders_heif_test.cpp
   heif_items_test.cpp
