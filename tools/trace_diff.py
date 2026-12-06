@@ -89,6 +89,10 @@ OVT_UNIT_RE = re.compile(r"^\[ovt\] Unit (\d+)\s+type (\d+)\b(?:.*?\boffset 0x([
 OVT_DERIVED_RE = re.compile(r"^\[ovt\]\s+\d+\s+->\s(.*)$")
 OVT_DERIVED_VALUE_RE = re.compile(r"\b(\w+) = (-?\d+)\b")
 OVT_BYTES_RE = re.compile(r"^\[ovt\]\s+(\d+)\s+(\S+)\s+--\s+=\s+\S+")
+# A scalar printed without its bits (`ns(n)`, chapter 12 §12.2.3.1 rebuilds no code word for it): `name -- = 281`.
+# The ns(n) reads of the AV1 parsers (core/src/syntax/av1); a new one must be listed here or it stays a missing element.
+UNBUILT_SCALARS = {"subexp_final_bits", "width_in_sbs_minus_1", "height_in_sbs_minus_1"}
+OVT_UNBUILT_SCALAR_RE = re.compile(r"^\[ovt\]\s+\d+\s+\S+\s+--\s+=\s+(-?\d+)(?:\s.*)?$")
 OVT_OFFSET_RE = re.compile(r"^\[ovt\]\s+(\d+)\s")
 # Chapter 14 §14.4.1 (#663): H.265 extensions chapter 7 §7.3.5 keeps opaque (SYN-H265-0004).
 OPAQUE_CODE = "SYN-H265-0004"
@@ -138,13 +142,16 @@ class OvtUnit(NamedTuple):
     offset: int | None = None  # byte offset and length of the unit in the file (the Unit line)
     length: int | None = None
     derived: dict[str, int] = {}  # noqa: RUF012  (NamedTuple default, never mutated) ``-> Name = value`` pairs
+    number: int | None = None  # the n of ``Unit <n>``
 
 
 def parse_ovt(text: str) -> list[OvtUnit]:
     """Split ``ovt syntax --trace`` output into units with their element lines.
 
     A byte array (``name -- = <hex>`` or ``-- = --``) has no bit string; its length is the distance to the offset of
-    the next line of the unit, and it is kept with ``bits`` of that many ``x`` and the value ``None``.
+    the next line of the unit, and it is kept with ``bits`` of that many ``x`` and the value ``None``. A scalar the
+    trace prints without bits (an ``ns(n)`` read of ``UNBUILT_SCALARS``: ``name -- = 281``) gets its length the same
+    way and keeps its value; any other ``--`` line is a byte array (its hex may be all digits).
     """
     units: list[OvtUnit] = []
     open_bytes: int | None = None  # index in units[-1].elements of a byte array waiting for its end offset
@@ -152,13 +159,13 @@ def parse_ovt(text: str) -> list[OvtUnit]:
 
     def close_at_unit_end() -> None:
         if open_bytes is not None and units and unit_bits:
-            pos, name, _bits, _value = units[-1].elements[open_bytes]
+            pos, name, _bits, value = units[-1].elements[open_bytes]
             if unit_bits > pos:
                 units[-1].elements[open_bytes] = (
                     pos,
                     name,
                     "x" * (unit_bits - pos),
-                    None,
+                    value,
                 )
 
     for raw in text.splitlines():
@@ -167,31 +174,33 @@ def parse_ovt(text: str) -> list[OvtUnit]:
             close_at_unit_end()
             offset = int(u.group(3), 16) if u.group(3) else None
             length = int(u.group(4)) if u.group(4) else None
-            units.append(OvtUnit(int(u.group(2)), [], offset, length, {}))
+            units.append(OvtUnit(int(u.group(2)), [], offset, length, {}, int(u.group(1))))
             unit_bits = 8 * length if length else 0
             open_bytes = None
             continue
         if open_bytes is not None and units:
             nxt = OVT_OFFSET_RE.match(raw)
             if nxt:
-                pos, name, _bits, _value = units[-1].elements[open_bytes]
+                pos, name, _bits, value = units[-1].elements[open_bytes]
                 if int(nxt.group(1)) > pos:
                     units[-1].elements[open_bytes] = (
                         pos,
                         name,
                         "x" * (int(nxt.group(1)) - pos),
-                        None,
+                        value,
                     )
                 open_bytes = None
         b = OVT_BYTES_RE.match(raw)
         if b and units:
-            units[-1].elements.append((int(b.group(1)), b.group(2), "", None))
+            scalar = OVT_UNBUILT_SCALAR_RE.match(raw)
+            keep = int(scalar.group(1)) if scalar and base_name(b.group(2)) in UNBUILT_SCALARS else None
+            units[-1].elements.append((int(b.group(1)), b.group(2), "", keep))
             open_bytes = len(units[-1].elements) - 1
             continue
         d = OVT_DERIVED_RE.match(raw)
         if d and units:
-            for key, value in OVT_DERIVED_VALUE_RE.findall(d.group(1)):
-                units[-1].derived.setdefault(key, int(value))
+            for key, text_value in OVT_DERIVED_VALUE_RE.findall(d.group(1)):
+                units[-1].derived.setdefault(key, int(text_value))
             continue
         e = OVT_ELEMENT_RE.match(raw)
         if not e:
@@ -282,24 +291,82 @@ AV1_TEMPORAL_DELIMITER = [  # obu_header() of a temporal delimiter with obu_size
 ]
 
 
-def av1_add_temporal_delimiters(units: list[OvtUnit]) -> list[OvtUnit]:
+def av1_add_temporal_delimiters(units: list[OvtUnit], samples: dict[int, int] | None = None) -> list[OvtUnit]:
     """A temporal delimiter before every container sample when the trace has none.
 
     Matroska and MP4 samples carry no temporal delimiter; ``gen_av1.py`` copies them to IVF with FFmpeg, which inserts
-    one per packet, and the WI-1.572 driver does the same (``container_units``). A sample starts where a unit does not
-    follow the previous one in the file (the Unit lines' offset and length).
+    one per packet, and the WI-1.572 driver does the same (``container_units``). ``samples`` maps a unit's ``Unit <n>``
+    to its ``sample_index`` (``ovt syntax --list --json``, see ``cmd_ovt``); a sample starts where that changes. Without
+    it, a sample starts where a unit does not follow the previous one in the file (Matroska block headers sit between
+    samples; MP4 samples can be back to back in ``mdat``, so MP4 needs ``samples``).
     """
     if any(nal_type_of("av1", u) == AV1_OBU_TEMPORAL_DELIMITER for u in units):
         return units
+    if samples is not None and all(u.number in samples for u in units):
+
+        def new_sample(previous: OvtUnit, unit: OvtUnit) -> bool:
+            return samples[unit.number] != samples[previous.number]  # type: ignore[index]
+
+    elif all(u.offset is not None and u.length is not None for u in units):
+
+        def new_sample(previous: OvtUnit, unit: OvtUnit) -> bool:
+            return previous.offset + previous.length != unit.offset  # type: ignore[operator]
+
+    else:
+        return units  # neither sample indices nor file positions: the samples cannot be told apart
     out: list[OvtUnit] = []
     previous: OvtUnit | None = None
     for unit in units:
-        if unit.offset is None or unit.length is None:
-            return units  # no file positions: the samples cannot be told apart
-        if previous is None or previous.offset + previous.length != unit.offset:  # type: ignore[operator]
+        if previous is None or new_sample(previous, unit):
             out.append(OvtUnit(AV1_OBU_TEMPORAL_DELIMITER, list(AV1_TEMPORAL_DELIMITER)))
         out.append(unit)
         previous = unit
+    return out
+
+
+def leb128_length(value: int) -> int:
+    """Bytes of the shortest leb128() code of ``value`` (AV1 §4.10.5)."""
+    n = 1
+    while value >= 0x80:
+        value >>= 7
+        n += 1
+    return n
+
+
+# SPEC-ASSUMPTION(#1017): chapter 14 §14.4.1 does not say how an OBU without obu_size is compared.
+def av1_with_size_fields(units: list[OvtUnit]) -> list[OvtUnit]:
+    """Every OBU as it is with ``obu_has_size_field = 1`` and a shortest ``obu_size``.
+
+    Annex B OBUs (and the last OBU of a sample, which may omit it) carry no ``obu_size``; the IVF copy that
+    ``gen_av1.py`` traces has one on every OBU, as the WI-1.572 driver's ``reframe_annexb_obu`` writes it. The payload
+    moves back by the size field and keeps its bits; ``obu_size`` is the unit length minus the header.
+    """
+    out: list[OvtUnit] = []
+    for unit in units:
+        fields = {name: (pos, value) for pos, name, _bits, value in unit.elements}
+        has_size = fields.get("obu_has_size_field", (0, None))[1]
+        ext = fields.get("obu_extension_flag", (0, None))[1]
+        if has_size != 0 or ext is None or unit.length is None:
+            out.append(unit)
+            continue
+        header_bits = 8 * (1 + ext)
+        payload = unit.length - header_bits // 8
+        size_bits = 8 * leb128_length(payload)
+        elements: list[tuple[int, str, str, int | None]] = []
+        for pos, name, bits, value in unit.elements:
+            if name == "obu_has_size_field":
+                elements.append((pos, name, "1", 1))
+            elif pos >= header_bits:
+                elements.append((pos + size_bits, name, bits, value))
+            else:
+                elements.append((pos, name, bits, value))
+        at = (
+            next(i for i, e in enumerate(elements) if e[0] >= header_bits)
+            if any(e[0] >= header_bits for e in elements)
+            else len(elements)
+        )
+        elements.insert(at, (header_bits, "obu_size", "x" * size_bits, payload))
+        out.append(unit._replace(elements=elements))
     return out
 
 
@@ -386,7 +453,7 @@ def respell_byte_arrays(elements: list[Element], arrays: set[str]) -> list[Eleme
     return out
 
 
-def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
+def normalise_ovt(text: str, codec: str, pictures: int = 0, samples: dict[int, int] | None = None) -> list[Element]:
     tables = load_names("trace_names.json")
     names = tables["ovt"].get(codec, {})
     names = {**names, **dict.fromkeys(tables["opaque_sei"].get(codec, []), "payload_byte")}
@@ -417,7 +484,7 @@ def normalise_ovt(text: str, codec: str, pictures: int = 0) -> list[Element]:
         for u, flag in zip(units, flagged + [False] * (len(units) - len(flagged)))
     ]
     if codec == "av1":
-        units = av1_add_temporal_delimiters(units)
+        units = av1_add_temporal_delimiters(av1_with_size_fields(units), samples)
     if pictures:
         units = cut_pictures(codec, units, pictures)
     if codec == "av1":
@@ -882,6 +949,22 @@ def cmd_normalise(args: argparse.Namespace) -> int:
     return 0
 
 
+def av1_sample_indices(command: list[str]) -> dict[int, int] | None:
+    """``Unit <n>`` -> ``sample_index``: the same ``ovt syntax`` run with ``--list --json`` (None when unavailable)."""
+    if "--trace" not in command:
+        return None
+    listing = [*(a for a in command if a != "--trace"), "--list", "--json"]
+    try:
+        proc = subprocess.run(listing, capture_output=True, text=True, check=False)  # noqa: S603
+        units = json.loads(proc.stdout)["result"]["units"] if proc.returncode == 0 else None
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    if not isinstance(units, list):
+        return None
+    out = {u["index"]: u["sample_index"] for u in units if isinstance(u, dict) and "sample_index" in u}
+    return out if out and min(out.values()) >= 0 else None
+
+
 def cmd_ovt(args: argparse.Namespace) -> int:
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
     if not command:
@@ -897,9 +980,10 @@ def cmd_ovt(args: argparse.Namespace) -> int:
     if proc.returncode != 0:
         sys.stderr.write(proc.stderr)
         raise canon.NormalizeError(f"{command[0]} exited with {proc.returncode}")
+    samples = av1_sample_indices(command) if args.codec == "av1" else None
     emit(
         align(
-            normalise_ovt(proc.stdout, args.codec, args.pictures),
+            normalise_ovt(proc.stdout, args.codec, args.pictures, samples),
             args.golden,
             args.codec,
             args.container,
