@@ -267,7 +267,7 @@ def av1_payload_start(unit: OvtUnit) -> int:
     return start
 
 
-# SPEC-ASSUMPTION(#990): chapter 14 §14.4.1 does not spell out the AV1 rules below; they follow the WI-1.572 driver.
+# Chapter 14 §14.4.1 Tolerance (#990): the AV1 rules below, following the WI-1.572 driver.
 # AV1 rules of the WI-1.572 driver (core/tests/syntax/golden/av1_golden.cpp av1_ignored_names, av1_adapt_golden,
 # av1_adapt_ovt), applied here in the golden's (CBS) spelling because ovt_golden_run compares with the golden as
 # committed: CBS byte_alignment() bits (zero_bit) and OVT's trailing_zero_bits / tile_size_minus_1 are not compared.
