@@ -343,8 +343,7 @@ std::optional<uint64_t> locate(const io::RandomAccessFile& file, uint64_t from, 
 // libavformat puts it back into the packet, so the packet is not found as a whole. When the rest of the packet is
 // found and the stripped bytes lie inside the first unit's length field, every unit's bytes are in the file: the
 // packet is located at the found offset minus the prefix (the first unit's prefix_span is then partly outside the
-// file's bytes). SPEC-ASSUMPTION(#992): WI-1.131 step 3 lists header stripping among the unlocated packets; locating
-// them makes `ovt syntax` read the units' own bytes (mkv_test3, WI-1.126c).
+// file's bytes). Chapter 7 WI-1.131 step 3 (#992 item 3); stripping deeper than the length field stays unlocated.
 std::optional<uint64_t> locate_stripped(const io::RandomAccessFile& file, uint64_t from,
                                         std::span<const uint8_t> packet, const SampleEntryConfig& config) {
   constexpr size_t kMinMatch = 16;  // the part found must be long enough not to match by chance

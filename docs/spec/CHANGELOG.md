@@ -2,6 +2,30 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc80 — 2026-12-06
+
+PATCH-level: spec-amendment pass 55 records the §16.2.6 split of WI-1.221 (coordinator ruling 2026-12-06 on PRs #809 and #1003) and folds the accepted answer of `spec-question` issue #1000 (Reviewer D ruling 2026-12-06 on PR #1001); both low risk, no public interface change. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 08 `### WI-1.221` Notes, new `### WI-1.221b`, 16 §16.4 rows, 04 §4.17 `FR-CNT-008` row — part a (PR #809, merged) is the `moov` samples (`sinf`/`tenc` defaults, `stbl` `seig`, `saiz`/`saio`, constant IV for `cbcs`, `sample_clear_protected_ranges`, `Reader::encryption`, `ovt_container_encryption`, `moov` `pssh` list, one fuzz seed, `CNT-6002`/`6006`/`6007` (AVC)/`6008`/`6015`); acceptance test 1 runs on the 50 samples the corpus file holds, test 2 is the Mini record plus an in-memory `cbcs` test, test 3 on AVC; part b WI-1.221b (S, M1.3, PR #1003) is the fragment samples: `traf` `senc`/`saio`/`saiz`, fragment-local `seig`, `build_encryption_map` with a `FragmentTimeline*`, `CNT-6001`, `CNT-6014` IV-size inference, `CNT-6007` on HEVC (#812), two fragment fuzz seeds, corpus test `mpegff_video_cenc_roll_frag1s`; the WI-1.224 and WI-1.224c texts of rc79 now cite WI-1.221b; phase counts 1 → 131, total 399 — WI-1.221, WI-1.221b
+- 07 §7.6.3 `create`, 14 §14.7.1 fuzz table — `ctx->max_pixels = 35 651 584 + 64 × 16 888` luma samples (H.264 Level 6.2 MaxFS = H.265 Level 6.2 MaxLumaPs, plus libavcodec stride-alignment slack over the tallest 16 888-row picture); a larger picture is rejected with `OVT_E_CORRUPT` and no frame; builds with `FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION` (`OVT_ENABLE_FUZZ`, OSS-Fuzz) use Level 3.1 MaxFS (921 600) and the `fuzz_plugin_push_ffmpeg` harness stops after a per-input budget of 16 pictures at that cap, keeping one input under the 10 s limit — WI-2.583 (#1000)
+
+## 1.0.0-rc79 — 2026-12-06
+
+PATCH-level: spec-amendment pass 54 folds the accepted answer of `spec-question` issue #1007 (Reviewer C ruling 2026-12-06 on PR #1008; low risk, no public interface change). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 08 `### WI-1.224` acceptance test 1 — applies to the codes the ISOBMFF reader emits: every such code in `diag_codes.inc` (except `CNT-TS-*`/`CNT-EBML-*`) is emitted by an `isobmff-broken` file; the `CNT-IVF/ESB/OBU/Y4M/RAW` and DASH/HLS manifest families are covered by the emitting test of their own parser WI, named per family in the ledger `core/tests/container/diag_coverage_pending.txt`; a code is either emitted by a committed file or listed with its owner WI and test file, and a listed code a file now covers fails the test — WI-1.224 (#1007)
+- 08 `### WI-1.224` Notes, new `### WI-1.224c`, 16 §16.4 rows — the split gains part b (PR #1008: `CNT-2016`/`2017`, the 18 registry rows without emitters as rows only, each on the ledger under its owner, the ledger test, first extra files) and part c (WI-1.224c: the remaining ISOBMFF numeric codes, M, M1.3); WI-1.224 is Done only when the ledger's ISOBMFF section is empty except for codes owned by another open WI (the WI-1.221 fragment part, PR #1003), which stay listed under that WI; phase counts 1 → 130, total 398 — WI-1.224, WI-1.224c (#1007)
+
+## 1.0.0-rc78 — 2026-12-06
+
+PATCH-level: spec-amendment pass 53 folds the accepted answer of `spec-question` issue #989 (Fable reviewer ruling 2026-12-05 under the owner's standing delegation; lint-rule wording that the merged WI-1.511b code and `tools/check_c_api.py --sources` already enforce) and records the WI-1.122b follow-up. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 12 `### WI-1.511b` steps 2–3 — "routed through `ovt::api::guarded()`" defined by shape: a definition is *trivial* (returns no `ovt_status`, no `new`, no throw, no `try`, calls only argument-less handle members and the last-error helpers; `delete` of a handle allowed) or *guarded* (first statement enters `guarded`/`guarded_or`/a wrapper, or `clear_last_error();` followed by a trivial rest or one exception-converting guard); a trivial-shaped function that returns `ovt_status` still clears on entry; the exempt kinds are listed in `ovt/status.h`, with close and free functions exempt only when they do nothing but delete the handle (PR #994 review) — WI-1.511b (#989)
+- 12 §12.3.3 `ovt_last_error` comment — the last error is cleared on entry by every API call except the trivial ones that return no `ovt_status` — chapter 12 (#989)
+- 12 `### WI-1.512` Notes — follow-up: an exception converted inside `ovt::jobs::run` yields a status without a last-error `Diagnostic` (the conversion may run on a pool thread); `jobs::run` should record it on the calling thread before returning — WI-1.512 (#989)
+- 07 `### WI-1.126c` Notes — the #992 item 1 rule covers every record unit the `*_mp4toannexb` filter copies from the sample entry, the `hvcC` SEI of types 39/40 included, not only parameter sets (`RECORD_UNITS` in `tools/trace_diff.py`; PR #1005 note) — WI-1.126c (#992)
+- 07 `### WI-1.122` follow-up line, new `### WI-1.122b`, 16 §16.4 row — WI-1.122b (PR #777, merged dd6aa05) makes `h264::Dpb::step()` allocation-free in steady state (scratch members, insertion sort for ≤ 64 stores, `RefArena` for the per-frame record vectors of the three builders) so the §7.4.6 allocation audit of WI-1.125 holds; byte-identical output; recorded at Reviewer D's request; phase counts 1 → 129, total 397 — WI-1.122, WI-1.122b
+
 ## 1.0.0-rc77 — 2026-12-05
 
 PATCH-level: spec-amendment pass 52 folds the accepted answers of `spec-question` issues #990 and #992 (WI-1.126c/d trace-level comparison and the WI-1.131 unit source; coordinator rulings 2026-12-05 under the owner's standing delegation). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.

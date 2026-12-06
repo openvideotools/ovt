@@ -277,7 +277,7 @@ def av1_payload_start(unit: OvtUnit) -> int:
     return start
 
 
-# SPEC-ASSUMPTION(#990): chapter 14 §14.4.1 does not spell out the AV1 rules below; they follow the WI-1.572 driver.
+# Chapter 14 §14.4.1 Tolerance (#990): the AV1 rules below, following the WI-1.572 driver.
 # AV1 rules of the WI-1.572 driver (core/tests/syntax/golden/av1_golden.cpp av1_ignored_names, av1_adapt_golden,
 # av1_adapt_ovt), applied here in the golden's (CBS) spelling because ovt_golden_run compares with the golden as
 # committed: CBS byte_alignment() bits (zero_bit) and OVT's trailing_zero_bits / tile_size_minus_1 are not compared.
@@ -592,7 +592,7 @@ def project_onto_golden(ovt: list[Element], golden: list[Element], codec: str) -
     def last_in_unit(g: Element) -> bool:
         return all(x.bit_offset < g.bit_offset or x is g for x in golden_by_unit.get(g.unit, []))
 
-    # SPEC-ASSUMPTION(#992): at trace level an opaque extension is compared on start and length (item 2).
+    # Chapter 14 §14.4.1 Tolerance (#992 item 2): at trace level an opaque extension is compared on start and length.
     def length_ok(hit: Element, group: list[Element], total: int) -> bool:
         """Equal lengths; an opaque extension (``extension_data``) that ends both units may be longer: OVT's node
         also holds the ``rbsp_trailing_bits()`` that trace_headers does not print, and the trace gives no RBSP end
@@ -690,7 +690,7 @@ def unit_signature(elements: list[Element]) -> tuple[tuple[str, int, int, Any], 
     return tuple((base_name(e.name), e.bit_offset, e.bit_length, e.value) for e in elements)
 
 
-# SPEC-ASSUMPTION(#992): parameter-set order inside one access-unit prefix is not compared (item 1).
+# Chapter 7 WI-1.126c Notes (#992 item 1): parameter-set order inside one access-unit prefix is not compared.
 def prefix_sets_first(units: dict[int, list[Element]], codec: str) -> list[int]:
     """Unit ids in order, the parameter sets of each run of non-VCL units moved (stably) to the front of the run.
 

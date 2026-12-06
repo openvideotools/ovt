@@ -113,6 +113,18 @@ class H264Analysis {
   static constexpr size_t kMaxPendingDiags = 64;
   /// Attempts at one avcodec_send_packet() while the decoder answers EAGAIN (its output is read in between).
   static constexpr int kMaxSendAttempts = 4;
+  /// The largest picture libavcodec may allocate (AVCodecContext.max_pixels: luma samples of the coded picture, its
+  /// width rounded up to libavcodec's stride alignment of at most 64). No conforming stream is larger: H.264 Level 6.2
+  /// MaxFS is 139 264 macroblocks (Table A-1) and H.265 Level 6.2 MaxLumaPs 35 651 584 samples (Table A.8), the same
+  /// size. The slack covers the stride alignment of the tallest picture those levels allow (sqrt(8 * MaxLumaPs) =
+  /// 16 888 rows). Larger pictures are rejected as corrupt instead of being decoded, concealed and mapped macroblock
+  /// by macroblock for every access unit (a 100-byte SPS can ask for 16384x8192).
+  /// Chapter 07 §7.6.3 (#1000).
+  static constexpr int64_t kMaxPictureSamples = (int64_t{139264} * 256) + (int64_t{64} * 16888);
+  /// Fuzzing builds (FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION: OVT_ENABLE_FUZZ and OSS-Fuzz) allow H.264 Level 3.1
+  /// MaxFS, 3 600 macroblocks (1280x720), instead, so that the pictures of one fuzz input fit libFuzzer's per-input
+  /// time limit (chapter 14 §14.7.1). The code paths are the same; only the pictures are smaller.
+  static constexpr int64_t kFuzzMaxPictureSamples = int64_t{3600} * 256;
 
  private:
   struct Pending {
