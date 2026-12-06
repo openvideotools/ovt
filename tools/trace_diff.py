@@ -90,6 +90,8 @@ OVT_DERIVED_RE = re.compile(r"^\[ovt\]\s+\d+\s+->\s(.*)$")
 OVT_DERIVED_VALUE_RE = re.compile(r"\b(\w+) = (-?\d+)\b")
 OVT_BYTES_RE = re.compile(r"^\[ovt\]\s+(\d+)\s+(\S+)\s+--\s+=\s+\S+")
 # A scalar printed without its bits (`ns(n)`, chapter 12 §12.2.3.1 rebuilds no code word for it): `name -- = 281`.
+# The ns(n) reads of the AV1 parsers (core/src/syntax/av1); a new one must be listed here or it stays a missing element.
+UNBUILT_SCALARS = {"subexp_final_bits", "width_in_sbs_minus_1", "height_in_sbs_minus_1"}
 OVT_UNBUILT_SCALAR_RE = re.compile(r"^\[ovt\]\s+\d+\s+\S+\s+--\s+=\s+(-?\d+)(?:\s.*)?$")
 OVT_OFFSET_RE = re.compile(r"^\[ovt\]\s+(\d+)\s")
 # Chapter 14 §14.4.1 (#663): H.265 extensions chapter 7 §7.3.5 keeps opaque (SYN-H265-0004).
@@ -148,12 +150,9 @@ def parse_ovt(text: str) -> list[OvtUnit]:
 
     A byte array (``name -- = <hex>`` or ``-- = --``) has no bit string; its length is the distance to the offset of
     the next line of the unit, and it is kept with ``bits`` of that many ``x`` and the value ``None``. A scalar the
-    trace prints without bits (``ns(n)``: ``name -- = 281``) gets its length the same way and keeps its value; a name
-    of ``trace_names.json`` ``byte_arrays`` or ``opaque_sei`` is always a byte array (its hex may be all digits).
+    trace prints without bits (an ``ns(n)`` read of ``UNBUILT_SCALARS``: ``name -- = 281``) gets its length the same
+    way and keeps its value; any other ``--`` line is a byte array (its hex may be all digits).
     """
-    tables = load_names("trace_names.json")
-    byte_names = {n for names in tables["byte_arrays"].values() for n in names}
-    byte_names |= {n for names in tables["opaque_sei"].values() for n in names}
     units: list[OvtUnit] = []
     open_bytes: int | None = None  # index in units[-1].elements of a byte array waiting for its end offset
     unit_bits = 0  # 8 x the NAL unit length of the Unit line: the end of a byte array that is the unit's last line
@@ -194,7 +193,7 @@ def parse_ovt(text: str) -> list[OvtUnit]:
         b = OVT_BYTES_RE.match(raw)
         if b and units:
             scalar = OVT_UNBUILT_SCALAR_RE.match(raw)
-            keep = int(scalar.group(1)) if scalar and base_name(b.group(2)) not in byte_names else None
+            keep = int(scalar.group(1)) if scalar and base_name(b.group(2)) in UNBUILT_SCALARS else None
             units[-1].elements.append((int(b.group(1)), b.group(2), "", keep))
             open_bytes = len(units[-1].elements) - 1
             continue
