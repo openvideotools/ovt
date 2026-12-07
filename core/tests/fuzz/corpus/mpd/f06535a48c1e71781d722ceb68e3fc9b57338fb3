@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributorsy manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenC="urn:mpeg:cenc:2013" type="static"
+     mediaPresenŒž‹–‘»…ration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff1live:2011">
+  <BaseURL>https://example.invalid/dash/.pkg/</BaseURL>
+  <Period id="p0" statr="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+       codecs="avc1.640028"/>
+ tationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+               initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03dSt9type_info$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

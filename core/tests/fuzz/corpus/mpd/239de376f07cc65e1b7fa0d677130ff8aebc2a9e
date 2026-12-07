@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 fest. -->
+<MPD xmlns="urn:mpeg:da/s sh:schema11" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     media种种种种种种种种PresentationDuration="PT1M0S" minBufferTime="PT(S" profiles="urn:mpeg:ile:isoff-live:2011">
+  
+</MPD>

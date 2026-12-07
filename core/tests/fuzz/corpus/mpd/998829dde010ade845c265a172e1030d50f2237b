@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open V‘deo Tools contributors -->
+<!-- SPDX-Lit with r =  any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="statiÿB@c"
+     mediaPresentationDuyation="PT1M0S" minBufferTime="PT2S" profiles="urn:mpzg:ive:2011">J  <BaseURL>/s ps://exampsh/pkg/</BaseURL>
+  <Period id="p§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§§0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="0" conteentAlignmenameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeationID$/init.mp5" media="$RepresentationID$/seg-$Numbe/%02d$.m4s"/>
+      </AdaptationSet>
+  </Period>
+</MPD>
