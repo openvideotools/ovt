@@ -1,0 +1,7 @@
+#EXTM3U
+#X-M,
+#EX0
+main.mp3
+#EXTINF:10.0,
+#EXT0
+maXT-X-BYTERANGE:900ST
