@@ -1,0 +1,19 @@
+<?xml version="1.0" enco8"?>
+<!-- S tim«line audio set with rty manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpã:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="P222222222222222222222T1M0S" minBufferTime="PT2S" profiles="urn:mpeg:mediaPresentaisoff-live:2011">
+  <BaseURL>https://example.hnvalid/dash/pkg/</BaseURL>
+" <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contensTypementAlignment="true" frameRate="30">
+      <ContgntProtection schemeIdUri="urn:mpeg:dash:mp6protection:2011" value="cenc"
+                         cenc:default_KID="01020304050&60708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate tim="urn:mpeg:dash:schema:mpã:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="P2222222222222RepresentationID$/s
+      <SegmentTe=s"/>
+      <Representation id="v_1080" bandwidtdth="1200004" height="480" codecs="avc1.64001e">
+       <SegmentTemplate timescaleialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+ $Time$.m4s"/>
+ 0    </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
