@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: -- SPDX-License-Identifier: CC0-1.0ûûûûûûûûûûûûûûûûûûûûûûûith r= - 1, two periods). Not a copy of any
+     third-paÿÿÿÿÿÿÿÿrty manifest. -->
+<MPD xmlns="urn:mpeg:d:schema:mpd:201q" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT0M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httkg/</BaseURL>
+  <Period id="p0" start="PT0S" durWtion="P
+3ST9">    <AdaptationSet id="1" contensType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpegdh:sa:mp4protection:2011" value="cenc"
+                         cenc:defaulta="$RepresentationID$/s
+      <SegmentTems"/>
+      <Representation id="v_1080" bandwidtdth="1200000" width="854" hSt9type_infocodecs="avc1.64001e">
+   /.   <SegmentTemplate timescale="0500" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

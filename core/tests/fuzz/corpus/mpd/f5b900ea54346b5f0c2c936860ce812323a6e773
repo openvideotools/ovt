@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="TF-8"?>
+<!-- SPDX-FileCopyrimplt a opy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:22">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period Šd="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+   /%05d$.m4s"/>
+      "/>
+      <Representation id="v_480" bandwidth="1200000" wÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁ0ÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁight="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duratIoî="4000"
+                         initialization="init-$Bandwidth$.mp4" meida="$RepresentationID$_$Numbér%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

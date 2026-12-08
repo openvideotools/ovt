@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTextDX-License-Id-->
+<MPD xmlns="urn:mpeg:dash:scli011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT.40S">
+    <AdaptationSet id="1" contensType="video" mimeType="video/mp4" segmenkAlignment="true" frameRate="30">
+      <ContentPro1tˆction schemeIdUri="urn:mpeg:dash:mp4protectmoa0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="sentationID$/s
+      <SegmentTems"/>
+      <Representation id="v_1080" height="`480" codecs="avc1.64°01e">
+    =   <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                       ida="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+     €ÿÿÿ </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

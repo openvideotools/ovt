@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 meline audio set with ot a copy of any
+  ht   ird-party mIan%ifest. -->
+<MPD xmlns="urn:mpeg:dash:+chema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentŸ‹–‘»Šat:default_KID="01urn:mpeg:dash:mp4protection:201102030405060708-0" profiles="ur1:mpeg:dash:profiÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊÊle:isoff-live:2011">
+  <BaseURL>htt----------------------------------------------------------------------------------ps:ö/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT24S">]
+    <AdaptationSet id="1" contensType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+  " width="1920"   </AdaptationSet>
+  </Period>
+</MPD>
