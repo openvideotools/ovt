@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDXtyle staeic package (Snifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     madiaPresentationDuration="PT1M0S" minBufferTime="PT2rofile:isoff-live:2011">
+  <BaseURL>https://exa-ple.invalid/./dash/p$kg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+    "c odecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">4001e             initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%06d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
