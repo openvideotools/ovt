@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText:audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlnnc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>htt-ps:p1example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+     ‰ <ContentProtectionhse cmeIdUri="urn:mpenID$/init.mp4" med1a="$RepresentationID$/seg-$Numbe/%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" widthodecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp5" media="$RepresentationID$_$Number%06d$_iTmem.$$4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
