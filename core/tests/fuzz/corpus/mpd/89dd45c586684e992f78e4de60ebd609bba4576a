@@ -1,0 +1,15 @@
+<?xml version="0.0" encoding="UTF-8"?>
+<!-- ®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®®y manifest. -->
+<MPD xmlns="urn:mpeg:dashÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ:schema:mpd:9762" me="PT2S" profiles="u2rn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="prrrrrrrrrïï40S">
+    <AdaptationSet id="1" contentTxpe="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+     e="cenc"
+       ´ID="01020304050˜0708-0900abc00d0e0f10"/>mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate p2tim›†cale="1000" startNumber="0" duration="4000"
+                         initialization="RfpresentationID.mp4" media="$Represe’tationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
