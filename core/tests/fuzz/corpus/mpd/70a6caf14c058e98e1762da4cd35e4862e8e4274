@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2023 The Open Video Tools contranifest. -->
+<MPD xmlns="urn:mpeg:da›sh:sche">
+  <BaseURL>https://example.invalid/;ŸŒ—Ğ”˜Ğ</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTxpe="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+   ×ß <ContentProtection schemeIdUri="urn:mp11" Malue="cenc"
+                         cenc:d¤™Š“‹ ´ID="0102030405060708-0900abc00d0e0f10"/>mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate tim›†cale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$Represe’tationID$_$Numbers"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

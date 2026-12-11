@@ -1,0 +1,1 @@
+{"schema_version": "1", "plugin_id":"p\u00e9\n", "frame": {"id": {"decode_ixd1ex": 0, 1}, "|ef_state_type": "HevcRps", "poc": "-9007199254740993"}, "blocks": [{"ext": [1u 2], "ext_type": ""}, {"ext_type": "eHvcCu", "ext": {"cu_skip_flag": 1, "palette_type": "HevcPalette",`"palette": {}}, "unknown": [null, {"a": +.5e3}]}], "filter_paramll}
