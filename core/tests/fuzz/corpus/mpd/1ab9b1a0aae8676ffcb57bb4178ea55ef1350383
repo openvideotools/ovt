@@ -1,0 +1,15 @@
+="1.0" encoding="UTF-8"?>
+<!-- SPDX-Fit. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2010" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urnive:2011">
+mediaPresentatps://example.invalid/dash/pkg/5/BaseURL>
+  <Period id="p0" start="PT0S" dura="p0" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+   #<AdaptationSet id="1" contentType="video" mimeType="video/mp4?">
+      <Representation id="v_480" bandwidth="12001e">
+   0000" width"1" contentTÿB@"video" mimeType="video/mp4" segmentAlignmen">
+      <ContentProtection schemeIdUri="uroÿB@nID$_$Nuiber%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

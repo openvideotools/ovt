@@ -1,0 +1,15 @@
+<?xml vg="UTF-8"?>
+<!-- SPD²Ò¹–“š¼copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:20ÿÿÿÿÿÿÿÿÿÿÿ" profiles="urn:mpeg:dash:profile:isoff-live:4022">
+  <BaseURL>https://exam</BaseURL>
+  <Period Šd="`0" startJJJJJJJJJJJJJJJJJJJJJJJJJ="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg4500000" width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁight="480" codecs="avc1.64001e">
+  ="1000" startNumber="0" duratIon="4000"
+            a="$RepresentationID$_$N4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

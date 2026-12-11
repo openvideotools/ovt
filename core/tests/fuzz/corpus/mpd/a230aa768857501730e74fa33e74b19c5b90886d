@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCÿkopyrightTextDX-License-Id-->
+<MPD xmlns="urn:mpeg:dash:sclive:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contensType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentPro1tˆction schemeIdUri="urn:mpeg:dash:mp4p011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="3000M0" duration="120000" startNumber="1"
+                       initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/s
+      <SegmentTems"/>
+      <Representation id="v_1080" bandwidtdth="1200000" width="854" height="480" codecs="avc1.64°01e">
+    =   <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$." meida="$RepresentationID$_$Num4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
