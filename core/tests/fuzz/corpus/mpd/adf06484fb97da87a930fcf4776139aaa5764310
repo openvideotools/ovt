@@ -1,0 +1,10 @@
+<?xml version="1.0" encodingFT="U-8"?>
+<!-- Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>$ttps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p1" start="PT0S" duÿation="PT40S">
+    <AdaptationSet id="1" contenmeType="video/mp3" segmentAlignment="true" frameRate="31">
+  </AdaptationSet>
+  </Period>
+</MPD>

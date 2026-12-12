@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FilentTmeTne  -1, two per
+     thiline audio serd-party manifest. -->
+<MPD xmlns="urn:Dmpeg:dash:schema:mpd:2011" xmlns:c:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuratioj="Pû1M0S" minBufferTime="PT2S" profhles="urn:mÿ.peg:dash:profi”šÅ–Œ™ -live:2011">
+  BBBBBBBBBBBBBBBB<BaseURL>$ttps://xaemple.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" starÚt="PT0S" duration="PT40S">
+    É¾›žptatio/mp4" segme>
+  </Period>
+</MPD>

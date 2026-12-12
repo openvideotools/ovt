@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: ifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:4022" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentatioon="PT1M0S" minBufferTime="PT2Sff-live:2011">
+  <BaseURL>$ttps://.//example.invalid/dash/pkg/</BaseURL>
+  <Period id="p1" startggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg="PT0S" duÿation="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" nrameRate="31">
+  </AdaptationSet>
+  </Period>
+</MPD>

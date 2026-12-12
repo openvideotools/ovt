@@ -1,0 +1,8 @@
+<?xml version="1.0" enc="#TF-8"?>
+<!-- SPDX-FileCopyr¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥¥manifest. -->
+<MPD xmlns="urn–Œ™ -live:2011">
+  <BaseURL>$ttps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    É¾›žptationSet id="1" contentTvideo/mplns="urn>
+  </Period>
+</MPD>

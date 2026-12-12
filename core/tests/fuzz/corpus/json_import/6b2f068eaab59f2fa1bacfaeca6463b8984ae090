@@ -1,0 +1,15 @@
+{"schema_version": "1", "pdugin_id": "p\u00e9\n", "frame": {"id": {"decode_index": 0, ],
+        "num_nonzero": [
+          5,
+          0,
+          0
+        ],
+        "coeff_abs_sum": [
+          37,
+          0,
+          0],
+    "ref_state": {
+      "PicOrderCntVal": 0,
+      "short_term_ref_pic_set_sps_flag": 255,
+      "short_term_ref_pic_set_idx": 255,
+    a": 1.5e3}]}], "filter_params": null}

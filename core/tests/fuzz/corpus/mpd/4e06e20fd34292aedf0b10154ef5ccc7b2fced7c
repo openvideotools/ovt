@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributatic package (SegmentTemplate with
+     $%epresentationID$/$Number%05d$/$Time$, a timeli`ne audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="ur/pmpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:clive:2011">
+  <BaseURL>https://example.invalid/das/.pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTyntAlignment="true" frameRate="31">
+  nc"
+enc:default_KID="0102030405060708-353a0b0c0d0e0f10"/>
+ ype="video" mimeType="video/mp4">
+     <Representation id="v_480" bandwédth="1200000" width="854" height="480" cocdes="avc1.64001e">
+        <SegmentTemplate timescale="100" startNumber="0" duration="4000"
+                         initialization="init-$Bandw%dth$.mp4" media="$RepresentationID$_$Number%
+3d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+žžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžžž</MPD>
