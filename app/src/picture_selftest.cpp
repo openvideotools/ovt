@@ -245,6 +245,27 @@ class Harness {
   QSize size_;
 };
 
+// The first bad frame of AT2: three RGBA samples of each render, so a log tells a blank, shifted or mis-converted
+// picture apart.
+void log_first_bad(int f, const std::vector<std::uint8_t>& shown, const std::vector<std::uint8_t>& expected,
+                   const QString& error) {
+  const auto texel = [](const std::vector<std::uint8_t>& px, int x, int y) {
+    const std::size_t i = ((static_cast<std::size_t>(y) * kAt2Width) + static_cast<std::size_t>(x)) * 4U;
+    if (i + 3 >= px.size()) {
+      return QStringLiteral("-");
+    }
+    return QStringLiteral("%1,%2,%3,%4").arg(px[i]).arg(px[i + 1]).arg(px[i + 2]).arg(px[i + 3]);
+  };
+  QString line;
+  for (const auto& [x, y] :
+       {std::pair{0, 0}, std::pair{kAt2Width / 2, kAt2Height / 2}, std::pair{kAt2Width - 1, kAt2Height - 1}}) {
+    line +=
+        QStringLiteral(" (%1,%2) shown=%3 expected=%4").arg(x).arg(y).arg(texel(shown, x, y), texel(expected, x, y));
+  }
+  qInfo("OVT: picture-selftest AT2 first_bad=%d shown_bytes=%zu expected_bytes=%zu error=\"%s\"%s", f, shown.size(),
+        expected.size(), qPrintable(error), qPrintable(line));
+}
+
 void fail(int at, const std::string& why) {
   qInfo("OVT: picture-selftest AT%d result=FAIL reason=\"%s\"", at, why.c_str());
 }
@@ -307,6 +328,9 @@ void run_at2() {
     const std::size_t differ = expected.empty() ? shown.size() / 4 : differing_pixels(shown, expected);
     if (shown.empty() || differ != 0) {
       ++bad;
+      if (first_bad < 0) {
+        log_first_bad(f, shown, expected, harness.host().last_error());
+      }
       first_bad = first_bad < 0 ? f : first_bad;
       worst = differ > worst ? differ : worst;
     } else if (shown == expected) {
