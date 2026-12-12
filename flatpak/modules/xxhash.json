@@ -1,0 +1,27 @@
+{
+  "builddir": true,
+  "buildsystem": "cmake-ninja",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DXXHASH_BUILD_XXHSUM=OFF"
+  ],
+  "name": "xxhash",
+  "sources": [
+    {
+      "sha512": "1585ae3f3feded2492e43f4dd5dd43183329c57ffe92afa907f71eb26deaf34beab4434458a2d87e8795a4226339c5b0b493bd8a9186bb6f0c752fa1fdef10e3",
+      "type": "archive",
+      "url": "https://github.com/Cyan4973/xxHash/archive/v0.8.4.tar.gz"
+    }
+  ],
+  "subdir": "build/cmake"
+}

@@ -101,6 +101,12 @@ repos:
         language: system
         files: ^(third_party/|tools/versions_to_cmake\.py|tools/check_versions_md\.py)
         pass_filenames: false
+      - id: gen-flatpak-sources
+        name: Flatpak module files match third_party/VERSIONS.md (tools/gen_flatpak_sources.py)
+        entry: python3 -I tools/gen_flatpak_sources.py --check
+        language: system
+        files: ^(flatpak/|third_party/VERSIONS\.md|third_party/vcpkg-overlays/|tools/gen_flatpak_sources\.py|plugins/ovt-plugin-aom/patches/)
+        pass_filenames: false
       - id: check-patches
         name: decoder patch headers and Upstream-Status ageing (tools/check_patches.py)
         entry: python3 -I tools/check_patches.py
