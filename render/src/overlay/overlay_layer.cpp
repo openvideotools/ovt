@@ -114,7 +114,7 @@ namespace {
 
 // One RGBA8 texel per table row (0xRRGGBBAA words), as the palette and halo textures.
 pl_tex rgba_row_texture(pl_gpu gpu, const std::array<uint32_t, 33>& rows, std::string& err) {
-  std::array<uint8_t, 33 * 4> bytes{};
+  std::array<uint8_t, size_t{33} * 4> bytes{};
   for (size_t i = 0; i < rows.size(); ++i) {
     for (size_t c = 0; c < 4; ++c) {
       bytes.at((i * 4) + c) = static_cast<uint8_t>(rows.at(i) >> (24U - (8U * c)));
