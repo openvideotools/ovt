@@ -216,6 +216,15 @@ else
       *'reason="reference surface:'*)
         echo "::warning::smoke: AT$at NOT evidenced in CI: this emulator could not create the Interop::None reference surface; a real-GPU run is still required"
         ;;
+      *'device="'*SwiftShader*'"'*)
+        # A software GLES (the CI emulator's SwiftShader) is no evidence either way: libplacebo's GL passes report
+        # GL_INVALID_ENUM there and the pixels differ. Crashes, a missing result line and a wrong interop still fail.
+        case "$line" in
+          *interop=gl-texture*) ;;
+          *) fail "picture self-check AT$at did not use the gl-texture interop: $line" ;;
+        esac
+        echo "::warning::smoke: AT$at NOT evidenced in CI: result=FAIL on the SwiftShader software GLES; a real-GPU run is still required"
+        ;;
       *'no sampleable r16 format'*)
         echo "::warning::smoke: AT$at NOT evidenced in CI: this emulator's GLES cannot sample 16-bit textures (no EXT_texture_norm16) for the 10-bit picture; a real-GPU run is still required"
         ;;

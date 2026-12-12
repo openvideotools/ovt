@@ -13,7 +13,15 @@ acceptance evidence, and the real-GPU run on the Mac Mini (`-gpu host`) below st
 
 The SwiftShader GLES of that emulator has no `EXT_texture_norm16`, so PictureHost rejects the 10-bit picture of
 test 1 there (`RND-0001 ... no sampleable r16 format`) and the step reports test 1 as not evidenced. Test 2 uses
-8-bit pictures, which every GLES 3.0 GPU samples; the fence path does not depend on the bit depth.
+8-bit pictures, which every GLES 3.0 GPU samples; the fence path does not depend on the bit depth. On the
+SwiftShader GLES libplacebo's GL passes report `GL_INVALID_ENUM` and the presented pixels differ from the reference,
+so the step reports a failed test there (the log names the GL renderer) as not evidenced as well; a crash, a missing
+result line or an interop other than `gl-texture` still fails the job. In short: on the CI emulator neither test is
+evidenced, and both are owed by a real-GPU run.
+
+The CI runs did find one bug of the GLES path, fixed in this PR: the plane textures were created host-readable,
+which libplacebo's OpenGL backend cannot offer on GLES, so every picture was rejected (`cannot allocate the texture
+of plane 0`).
 
 ## Automated checks that do run
 

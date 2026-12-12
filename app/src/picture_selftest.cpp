@@ -236,6 +236,10 @@ class Harness {
   [[nodiscard]] QString backend() const {
     return rhi_ != nullptr ? QString::fromLatin1(rhi_->backendName()) : QString();
   }
+  // GL_RENDERER on the GLES backend; tells a software rasteriser (SwiftShader) from a GPU in the log.
+  [[nodiscard]] QString device() const {
+    return rhi_ != nullptr ? QString::fromUtf8(rhi_->driverInfo().deviceName) : QString();
+  }
 
  private:
   QQuickRenderControl control_;
@@ -326,17 +330,16 @@ void run_at1() {
   const std::size_t differ = differing_pixels(shown, expected);
   const bool pass = !shown.empty() && !expected.empty() && interop == QStringLiteral("gl-texture") &&
                     harness.host().last_error().isEmpty() && differ * 1000 <= total;
-  qInfo("OVT: picture-selftest AT1 backend=%s interop=%s size=%dx%d differ=%zu/%zu error=\"%s\" result=%s",
-        qPrintable(harness.backend()), qPrintable(interop), w, h, differ, total,
-        qPrintable(harness.host().last_error()), pass ? "PASS" : "FAIL");
+  qInfo(
+      "OVT: picture-selftest AT1 backend=%s device=\"%s\" interop=%s size=%dx%d differ=%zu/%zu error=\"%s\" "
+      "result=%s",
+      qPrintable(harness.backend()), qPrintable(harness.device()), qPrintable(interop), w, h, differ, total,
+      qPrintable(harness.host().last_error()), pass ? "PASS" : "FAIL");
 }
 
 // AT2: 300 pictures through the fence path; every presented frame equals its Interop::None render (dither off in
 // both, so the two renders are deterministic).
 void run_at2() {
-  // libplacebo's debug messages for AT2's surfaces (read at VideoSurface::init), to show which GL call fails where a
-  // GLES driver rejects one; stderr reaches logcat through route_stderr_to_logcat().
-  qputenv("OVT_RENDER_DEBUG", "1");
   Harness harness;
   std::string why;
   if (!harness.init(QSize(kAt2Width, kAt2Height), why)) {
@@ -373,10 +376,10 @@ void run_at2() {
   const QString interop = harness.host().interop();
   const bool pass = bad == 0 && interop == QStringLiteral("gl-texture");
   qInfo(
-      "OVT: picture-selftest AT2 interop=%s frames=%d rendered=%d bad=%d first_bad=%d worst_differ=%zu exact=%d "
-      "gl_finish=%s result=%s",
-      qPrintable(interop), kAt2Frames, harness.host().frames_rendered(), bad, first_bad, worst, exact,
-      qEnvironmentVariableIsSet("OVT_RENDER_GL_FINISH") ? "1" : "0", pass ? "PASS" : "FAIL");
+      "OVT: picture-selftest AT2 device=\"%s\" interop=%s frames=%d rendered=%d bad=%d first_bad=%d worst_differ=%zu "
+      "exact=%d gl_finish=%s result=%s",
+      qPrintable(harness.device()), qPrintable(interop), kAt2Frames, harness.host().frames_rendered(), bad, first_bad,
+      worst, exact, qEnvironmentVariableIsSet("OVT_RENDER_GL_FINISH") ? "1" : "0", pass ? "PASS" : "FAIL");
 }
 
 }  // namespace
