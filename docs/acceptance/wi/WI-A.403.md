@@ -11,6 +11,10 @@ renders through SwiftShader (`-gpu swiftshader_indirect`). If it cannot create t
 (libplacebo's Vulkan backend), the step only prints a warning that AT1/AT2 are not evidenced; such a run is not
 acceptance evidence, and the real-GPU run on the Mac Mini (`-gpu host`) below stays required.
 
+The SwiftShader GLES of that emulator has no `EXT_texture_norm16`, so PictureHost rejects the 10-bit picture of
+test 1 there (`RND-0001 ... no sampleable r16 format`) and the step reports test 1 as not evidenced. Test 2 uses
+8-bit pictures, which every GLES 3.0 GPU samples; the fence path does not depend on the bit depth.
+
 ## Automated checks that do run
 
 CTest `ovt_tests_android_gl_share` (label `fast`, built on non-Android configurations whose host has EGL and GLES;
@@ -69,7 +73,7 @@ Result: CI (`android-emulator-smoke` step 5) and Mac Mini run, recorded below wh
 ## Test 2: 300 frames with the fence path show no partially rendered texture
 
 Host half above. Self-check line: `OVT: picture-selftest AT2 interop=gl-texture frames=300 ... bad=0 ...
-result=PASS`. It presents 300 different 320x180 pictures (moving diagonal stripes) one after another, with
+result=PASS`. It presents 300 different 8-bit 320x180 pictures (moving diagonal stripes) one after another, with
 dithering off in both renders, and a frame is bad when any pixel differs from its `Interop::None` render by more
 than 1 per channel. A frame sampled before the surface finished it would show the previous picture there. The ±1
 tolerance replaces "checksum equal" because the GL and Vulkan backends of libplacebo may round differently; `exact`

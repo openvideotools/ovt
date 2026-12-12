@@ -17,6 +17,7 @@
 #      runs acceptance tests AT1 and AT2 in the app and both print result=PASS. If the emulator cannot create the
 #      Interop::None reference surface (libplacebo's Vulkan backend; SwiftShader may have none), the step prints a
 #      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
+#      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
 #      OVT_SMOKE_PICTURE_SELFTEST=0 skips the step.
 # The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. No secrets,
 # no network.
@@ -203,6 +204,9 @@ else
       *result=PASS*) echo "AT$at: PASS" ;;
       *'reason="reference surface:'*)
         echo "::warning::smoke: AT$at NOT evidenced in CI: this emulator could not create the Interop::None reference surface; a real-GPU run is still required"
+        ;;
+      *'no sampleable r16 format'*)
+        echo "::warning::smoke: AT$at NOT evidenced in CI: this emulator's GLES cannot sample 16-bit textures (no EXT_texture_norm16) for the 10-bit picture; a real-GPU run is still required"
         ;;
       *) fail "picture self-check AT$at did not pass: ${line:-no result line}" ;;
     esac

@@ -58,9 +58,9 @@ bool enabled() {
   return info.isValid() && (info.getField<jint>("flags") & kFlagDebuggable) != 0;
 }
 
-ovt_ColorDescription bt709_limited_10bit_420() {
+ovt_ColorDescription bt709_limited_420(std::uint8_t bit_depth) {
   ovt_ColorDescription color{};
-  color.bit_depth = 10;
+  color.bit_depth = bit_depth;
   color.chroma_format = 1;
   color.primaries = 1;
   color.transfer = 1;
@@ -70,21 +70,22 @@ ovt_ColorDescription bt709_limited_10bit_420() {
   return color;
 }
 
-// A 10-bit 4:2:0 limited BT.709 picture with luma luma(x, y) and Cb = Cr = 512.
+// A 4:2:0 limited BT.709 picture of the given bit depth with luma luma(x, y) and neutral chroma.
 template <typename Luma>
-std::shared_ptr<PictureFrame> make_frame(int w, int h, Luma luma) {
+std::shared_ptr<PictureFrame> make_frame(int w, int h, std::uint8_t bit_depth, Luma luma) {
   auto frame =
-      make_picture_frame(static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), bt709_limited_10bit_420());
+      make_picture_frame(static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h), bt709_limited_420(bit_depth));
   for (std::uint32_t y = 0; y < static_cast<std::uint32_t>(h); ++y) {
     for (std::uint32_t x = 0; x < static_cast<std::uint32_t>(w); ++x) {
       frame->set(0, x, y, luma(x, y));
     }
   }
+  const std::uint32_t neutral = 1U << (bit_depth - 1U);
   for (std::size_t plane = 1; plane < 3; ++plane) {
     const ovt::render::PlaneData& p = frame->picture.planes[plane];
     for (std::uint32_t y = 0; y < p.height; ++y) {
       for (std::uint32_t x = 0; x < p.width; ++x) {
-        frame->set(plane, x, y, 512);
+        frame->set(plane, x, y, neutral);
       }
     }
   }
@@ -94,16 +95,17 @@ std::shared_ptr<PictureFrame> make_frame(int w, int h, Luma luma) {
 // Frame 0 of sdr709_ramp.mp4 (tests/corpora/patterns/sdr709_ramp.expected.json, which the APK does not carry):
 // 1920x1080, code(x) = round(876 * x / 1919 + 64) on every row.
 std::shared_ptr<PictureFrame> sdr709_ramp_frame0() {
-  return make_frame(1920, 1080, [](std::uint32_t x, std::uint32_t /*y*/) {
+  return make_frame(1920, 1080, 10, [](std::uint32_t x, std::uint32_t /*y*/) {
     return static_cast<std::uint32_t>(std::lround((876.0 * x / 1919.0) + 64.0));
   });
 }
 
-// Picture `f` of AT2: diagonal stripes that move with f, so every picture differs from the one before everywhere
-// along the stripes.
+// Picture `f` of AT2: 8-bit diagonal stripes that move with f, so every picture differs from the one before
+// everywhere along the stripes. 8-bit, because the fence path does not depend on the bit depth and GLES 3.0 GPUs
+// without EXT_texture_norm16 (the SwiftShader emulator of CI among them) cannot sample 10-bit planes.
 std::shared_ptr<PictureFrame> at2_frame(int f) {
-  return make_frame(kAt2Width, kAt2Height, [f](std::uint32_t x, std::uint32_t y) {
-    return 64U + (((x * 3U) + (y * 5U) + (static_cast<std::uint32_t>(f) * 29U)) % 877U);
+  return make_frame(kAt2Width, kAt2Height, 8, [f](std::uint32_t x, std::uint32_t y) {
+    return 16U + (((x * 3U) + (y * 5U) + (static_cast<std::uint32_t>(f) * 29U)) % 220U);
   });
 }
 
