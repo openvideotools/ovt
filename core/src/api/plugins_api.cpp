@@ -4,10 +4,6 @@
 // ovt/plugins.h entry points (chapter 12 §12.3.11, WI-2.520): thin noexcept wrappers over the plugin host of
 // core/src/analysis/plugin_registry.cpp. A rejected plugin file leaves its ANA-PLG-* / VQ-PLUG-* Diagnostic as the
 // thread's last error, which is how `ovt plugins --check` (WI-2.520b) reports it.
-//
-// SPEC-ASSUMPTION(#1043): the WI's Produces line names core/src/analysis/plugin_registry.cpp as the home of these
-// functions; §12.3.1 rule 8 wants every exported entry point under core/src/api/. The entry points live here and
-// the host logic in core/src/analysis/plugin_registry.cpp.
 
 #include "ovt/plugins.h"
 

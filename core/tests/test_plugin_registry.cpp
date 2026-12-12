@@ -199,9 +199,19 @@ TEST_CASE("a directory added through the API is scanned and the mock plugin is l
   CHECK(ovt_plugins_list(nullptr) == OVT_E_INVALID_ARG);
 }
 
-TEST_CASE("load_file rejects the fake plugin with ANA-PLG-0001 and reports the reason as the last error",
+// WI-2.520 acceptance test 1 (part a).
+TEST_CASE("the fake plugin on an added directory is rejected with ANA-PLG-0001 and the directory is listed first",
           "[api][plugins][fast]") {
-  const std::string fake = std::string(OVT_FAKE_PLUGIN_DIR) + "/libovt_plugin_fake" + kExt;
+  const std::string fake_dir = OVT_FAKE_PLUGIN_DIR;
+  const std::string fake = fake_dir + "/libovt_plugin_fake" + kExt;
+  REQUIRE(ovt_plugins_add_search_path(fake_dir.c_str()) == OVT_OK);
+  REQUIRE(ovt_plugins_scan() == OVT_OK);  // the scan rejects the fake plugin too, and still succeeds
+  {
+    Buffer buf;
+    const std::vector<std::string> paths = strings(list(buf)->search_paths());
+    REQUIRE_FALSE(paths.empty());
+    CHECK(paths.front() == fake_dir);  // API-added directories precede OVT_PLUGIN_PATH and the platform defaults
+  }
   Buffer out;
   REQUIRE(ovt_plugins_load_file(fake.c_str(), &out.b) == OVT_E_PLUGIN);
   CHECK(out.b.data == nullptr);
