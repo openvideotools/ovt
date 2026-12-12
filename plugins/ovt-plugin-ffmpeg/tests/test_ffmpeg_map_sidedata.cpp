@@ -111,7 +111,7 @@ Frame read_frame(  // NOLINT(readability-function-cognitive-complexity): one val
   // MBAFF (chapter 06 §6.2.4 item 2): macroblocks come in vertical pairs; a field MB pair has two 16×32 rects, and
   // mb_addr is 2 * pairAddr + (bottom ? 1 : 0) (V-022, schema comment of AvcMb.mb_addr).
   const bool mbaff = fa->frame()->structure() == ovt::fb::PictureStructure::Mbaff;
-  const uint32_t mbs_w = (fa->frame()->coded_size()->w() + 15) / 16;
+  const auto mbs_w = static_cast<uint32_t>((fa->frame()->coded_size()->w() + 15) / 16);
   for (uint32_t i = 1; i < blocks->size(); ++i) {  // V-005, V-006, V-008, V-009, V-021
     const ovt::fb::Block* b = blocks->Get(i);
     CHECK((b->id() == i && b->parent() == 0 && b->kind() == ovt::fb::BlockKind::MB && b->level() == 1));
@@ -131,7 +131,8 @@ Frame read_frame(  // NOLINT(readability-function-cognitive-complexity): one val
         CHECK(mb->mb_field_decoding_flag() <= 1);
         CHECK((field_pair ? mb->pair_parity() <= 1 : mb->pair_parity() == 255));
         const uint32_t pair_addr = (static_cast<uint32_t>(r->y()) / 32 * mbs_w) + (static_cast<uint32_t>(r->x()) / 16);
-        const uint32_t bottom = field_pair ? mb->pair_parity() : (static_cast<uint32_t>(r->y()) / 16) % 2;
+        const uint32_t bottom =
+            field_pair ? static_cast<uint32_t>(mb->pair_parity()) : (static_cast<uint32_t>(r->y()) / 16) % 2;
         CHECK(mb->mb_addr() == (2 * pair_addr) + bottom);
       } else {
         CHECK(mb->mb_addr() == ((static_cast<uint32_t>(r->y()) / 16) * mbs_w) + (static_cast<uint32_t>(r->x()) / 16));
