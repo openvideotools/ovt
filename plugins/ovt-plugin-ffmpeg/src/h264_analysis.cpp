@@ -240,6 +240,11 @@ ovt_status H264Analysis::create(Codec codec_id, const uint8_t* codec_private, si
   ctx->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
   ctx->flags2 |= AV_CODEC_FLAG2_SHOW_ALL;
   ctx->apply_cropping = 0;  // planes in coded-picture coordinates, like the grid; the crop rect goes to FrameInfo
+#ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
+  ctx->max_pixels = kFuzzMaxPictureSamples;
+#else
+  ctx->max_pixels = kMaxPictureSamples;
+#endif
   // No extradata and no hwaccel, ever (§7.6.3).
   const int err = avcodec_open2(ctx, codec, nullptr);
   if (err == AVERROR(ENOMEM)) {

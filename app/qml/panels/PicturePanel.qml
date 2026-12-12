@@ -29,6 +29,7 @@ Rectangle {
     readonly property var host: pictureView.item ? pictureView.item.host : null
     readonly property alias controller: controller
     readonly property alias compare: compare
+    readonly property alias contextMenu: contextMenu
     readonly property bool showsPicture: Project.fileCount > 0
 
     color: OvtStyle.panel
@@ -37,6 +38,7 @@ Rectangle {
     PictureController {
         id: controller
 
+        objectName: "pictureController"
         selection: Selection
         origin: panel.panelId
         viewportWidth: canvas.width * canvas.dpr
@@ -119,7 +121,7 @@ Rectangle {
                 enabled: compare.enabled && panel.host !== null && panel.host.hasPicture
                 focusPolicy: Qt.NoFocus
                 implicitHeight: OvtStyle.minHitTarget
-                ToolTip.visible: hovered
+                ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
                 ToolTip.text: qsTr("Snapshot the picture shown as slot B (Picture \u25B8 Set as B from memory)")
                 onClicked: compare.setAsBFromMemory()
             }
@@ -130,7 +132,7 @@ Rectangle {
                 enabled: compare.enabled
                 focusPolicy: Qt.NoFocus
                 implicitHeight: OvtStyle.minHitTarget
-                ToolTip.visible: hovered
+                ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
                 ToolTip.text: qsTr("Swap A and B (X)")
                 onClicked: compare.swapAB()
             }
@@ -206,7 +208,7 @@ Rectangle {
                         focusPolicy: Qt.NoFocus
                         implicitHeight: OvtStyle.minHitTarget
                         implicitWidth: Math.max(OvtStyle.minHitTarget, implicitContentWidth + 12)
-                        ToolTip.visible: hovered
+                        ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
                         ToolTip.text: qsTr("Plane %1 (%2)").arg(modelData).arg(index + 1)
                         onClicked: controller.planeMode = index
                     }
@@ -273,7 +275,8 @@ Rectangle {
 
                 MouseArea {
                     anchors.fill: parent
-                    anchors.margins: -6
+                    // 12 dip hit area with a mouse, 48 dip on touch (§11.5.4)
+                    anchors.margins: -Math.max(6, (OvtStyle.minHitTarget - 2) / 2)
                     cursorShape: splitDivider.vertical ? Qt.SplitHCursor : Qt.SplitVCursor
                     onPositionChanged: function (mouse) {
                         if (!pressed)
@@ -302,8 +305,9 @@ Rectangle {
                 objectName: "compareDividerTrack"
                 x: 0
                 y: 0
-                width: splitDivider.vertical ? splitDivider.width : 14
-                height: splitDivider.vertical ? 14 : splitDivider.height
+                readonly property real thickness: Math.max(14, OvtStyle.minHitTarget)
+                width: splitDivider.vertical ? splitDivider.width : thickness
+                height: splitDivider.vertical ? thickness : splitDivider.height
                 cursorShape: splitDivider.vertical ? Qt.SplitHCursor : Qt.SplitVCursor
                 function move(mouse) {
                     compare.dragDivider(splitDivider.vertical ? mouse.x : mouse.y,
@@ -338,7 +342,7 @@ Rectangle {
             text: qsTr("This build cannot show pictures: it needs Qt 6.7 or later and the renderer.")
         }
 
-        // The gesture table of §11.4.4 for the mouse. Touch (pinch, long-press) is WI-A.450's.
+        // The gesture table of §11.4.4 for the mouse; the touch column is TouchHandlers below (WI-A.453).
         MouseArea {
             id: input
 
@@ -356,7 +360,7 @@ Rectangle {
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("Picture")
 
-            function dx(v) { return v * canvas.dpr }
+            function toDevice(v) { return v * canvas.dpr }
 
             onPressed: function (mouse) {
                 forceActiveFocus()
@@ -366,30 +370,34 @@ Rectangle {
                 } else if (mouse.button === Qt.MiddleButton
                            || (mouse.button === Qt.LeftButton && spaceHeld)) {
                     mode = 1
-                    controller.beginPan(dx(mouse.x), dx(mouse.y))
+                    controller.beginPan(toDevice(mouse.x), toDevice(mouse.y))
                 } else if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.ShiftModifier)) {
                     mode = 2
-                    controller.beginRect(dx(mouse.x), dx(mouse.y))
+                    controller.beginRect(toDevice(mouse.x), toDevice(mouse.y))
                 } else if (mouse.button === Qt.LeftButton && (mouse.modifiers & Qt.ControlModifier)) {
                     mode = 0
-                    controller.toggleProbe(dx(mouse.x), dx(mouse.y))
+                    controller.toggleProbe(toDevice(mouse.x), toDevice(mouse.y))
                 } else if (mouse.button === Qt.LeftButton) {
                     // A left drag on an empty area pans; a click selects a block once FrameAnalysis overlays exist.
                     mode = 3
+                } else if (mouse.button === Qt.RightButton) {
+                    mode = 0
+                    panel.openContextMenu(mouse.x, mouse.y)  // §11.4.4: right-click = context menu
                 } else {
                     mode = 0
                 }
             }
             onPositionChanged: function (mouse) {
-                controller.hoverAt(dx(mouse.x), dx(mouse.y))
-                if (mode === 3 && (Math.abs(mouse.x - pressAt.x) + Math.abs(mouse.y - pressAt.y)) >= 3) {
+                controller.hoverAt(toDevice(mouse.x), toDevice(mouse.y))
+                if (mode === 3 && !touchGestures.multiTouch
+                        && (Math.abs(mouse.x - pressAt.x) + Math.abs(mouse.y - pressAt.y)) >= 3) {
                     mode = 1
-                    controller.beginPan(dx(pressAt.x), dx(pressAt.y))
+                    controller.beginPan(toDevice(pressAt.x), toDevice(pressAt.y))
                 }
                 if (mode === 1)
-                    controller.movePan(dx(mouse.x), dx(mouse.y))
+                    controller.movePan(toDevice(mouse.x), toDevice(mouse.y))
                 else if (mode === 2)
-                    controller.moveRect(dx(mouse.x), dx(mouse.y))
+                    controller.moveRect(toDevice(mouse.x), toDevice(mouse.y))
             }
             onReleased: function (mouse) {
                 if (mode === 1)
@@ -409,11 +417,18 @@ Rectangle {
                     controller.fitToView()
             }
             onWheel: function (wheel) {
-                controller.wheel(dx(wheel.x), dx(wheel.y), wheel.angleDelta.y)
+                controller.wheel(toDevice(wheel.x), toDevice(wheel.y), wheel.angleDelta.y)
                 wheel.accepted = true
             }
 
+            // The menu key and Shift+F10 open the same menu at the probe (keyboard parity, §11.5.3).
+            Keys.onMenuPressed: panel.openContextMenuAtProbe()
             Keys.onPressed: function (event) {
+                if (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier)) {
+                    panel.openContextMenuAtProbe()
+                    event.accepted = true
+                    return
+                }
                 if (event.key === Qt.Key_Space && !event.isAutoRepeat) {
                     spaceHeld = true
                     event.accepted = true
@@ -454,6 +469,71 @@ Rectangle {
                     event.accepted = true
                 }
             }
+        }
+
+        // Touch column of §11.4.4. Pinch = wheel (centroid = cursor), two-finger drag always pans, long-press (600 ms) =
+        // Ctrl+click (pin the probe; on a block it will be the right-click, see the menu), two-finger tap = right-click.
+        // One-finger drag, tap and double-tap reach `input` as the synthesized mouse events and need nothing here.
+        TouchHandlers {
+            id: touchGestures
+
+            objectName: "pictureTouch"
+            anchors.fill: parent
+            gesturesEnabled: controller.hasPicture
+            onPinchZoom: function (factor, x, y) { controller.zoomAbout(controller.zoom * factor, input.toDevice(x), input.toDevice(y)) }
+            onPinchPan: function (dx, dy) { controller.panBy(input.toDevice(dx), input.toDevice(dy)) }
+            onLongPressed: function (x, y) { controller.toggleProbe(input.toDevice(x), input.toDevice(y)) }
+            onTwoFingerTapped: function (x, y) { panel.openContextMenu(x, y) }
+        }
+    }
+
+    // ---- Touch and context menu (§11.4.4 touch column, §11.5.3; WI-A.453) -------------------------------------------
+    // The mouse path above and these handlers end in the same controller calls.
+    function openContextMenu(x, y) {
+        if (!controller.hasPicture)
+            return
+        contextMenu.pointer = Qt.point(x, y)
+        contextMenu.popup(canvas, x, y)
+    }
+    function openContextMenuAtProbe() {
+        const p = controller.hasPicture && controller.probe.x >= 0 ? controller.devicePoint(controller.probe.x + 0.5,
+                                                                                            controller.probe.y + 0.5)
+                                                                    : Qt.point(canvas.width * canvas.dpr / 2,
+                                                                               canvas.height * canvas.dpr / 2)
+        openContextMenu(p.x / canvas.dpr, p.y / canvas.dpr)
+    }
+
+    Menu {
+        id: contextMenu
+
+        objectName: "pictureContextMenu"
+        property point pointer
+
+        // For the device record of test_desktop_idioms.py (logcat tag `qml`): which route opened the menu.
+        onOpened: console.log("OVT: idiom pictureContextMenu opened")
+
+        MenuItem {
+            objectName: "pictureMenuProbe"
+            text: qsTr("Pin pixel probe here")
+            onTriggered: controller.toggleProbe(contextMenu.pointer.x * canvas.dpr, contextMenu.pointer.y * canvas.dpr)
+        }
+        MenuItem {
+            objectName: "pictureMenuFit"
+            text: qsTr("Fit to window")
+            onTriggered: controller.fitToView()
+        }
+        MenuItem {
+            objectName: "pictureMenuActualSize"
+            text: qsTr("Actual size (100 %)")
+            onTriggered: controller.zoomTo(1)
+        }
+        MenuSeparator {}
+        // Block under the pointer: needs FrameAnalysis overlays (WI-2.436) to know what a block is.
+        // §11.4.4 / §11.5.3 (rc63): "Details" is present but disabled until block hit-testing exists; long-press pins the probe.
+        MenuItem {
+            objectName: "pictureMenuDetails"
+            text: qsTr("Details")
+            enabled: false
         }
     }
 

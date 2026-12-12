@@ -37,7 +37,7 @@ typedef struct ovt_Container ovt_Container;
  * Returns OVT_E_UNSUPPORTED when the format is unknown or not yet readable, and OVT_E_INVALID_ARG for a NULL
  * argument or for a headerless raw file (use ovt_container_open_format()). @p file must outlive the container.
  */
-OVT_API ovt_status ovt_container_open(ovt_File* file, ovt_Container** out);
+OVT_API ovt_status ovt_container_open(ovt_File* file, ovt_Container** out) OVT_NOEXCEPT;
 
 /**
  * Opens @p file as @p format ("isobmff", "ivf", "annexb", "obu", "y4m", "raw"; phase 4: "ts", "mkv") without
@@ -47,7 +47,7 @@ OVT_API ovt_status ovt_container_open(ovt_File* file, ovt_Container** out);
  * ("h264", "h265", "av1") may be NULL. Strings are borrowed for the call.
  */
 OVT_API ovt_status ovt_container_open_format(ovt_File* file, const char* format, const char* raw_format,
-                                             const char* codec_hint, ovt_Container** out);
+                                             const char* codec_hint, ovt_Container** out) OVT_NOEXCEPT;
 
 /** Phase 4 (WI-4.210): opens a DASH MPD or HLS playlist (local path, file:// or http(s) URL) as one virtual file of its
  * init and media segments. @p variant_selector is NULL (first video Representation; HLS: the highest-bandwidth
@@ -56,47 +56,48 @@ OVT_API ovt_status ovt_container_open_format(ovt_File* file, const char* format,
  * OVT_OFFLINE=1), and OVT_E_CORRUPT when the manifest does not parse,
  * and OVT_E_UNSUPPORTED when the segments are neither ISOBMFF nor MPEG-TS. */
 OVT_API ovt_status ovt_container_open_manifest(const char* url_or_path, const char* variant_selector,
-                                               ovt_Container** out);
+                                               ovt_Container** out) OVT_NOEXCEPT;
 
 /** The format name ("isobmff", "ivf", "annexb", "obu", "y4m", "raw"). Static string, never NULL for a valid handle. */
-OVT_API const char* ovt_container_format(const ovt_Container* container);
+OVT_API const char* ovt_container_format(const ovt_Container* container) OVT_NOEXCEPT;
 
 /**
  * The ContainerTree FlatBuffer. By-value return: owned by the handle, valid until the next expand or close;
  * MUST NOT be freed. Unexpanded boxes carry CNT-0007 (chapter 08 §8.5).
  */
-OVT_API ovt_Buffer ovt_container_tree(ovt_Container* container);
+OVT_API ovt_Buffer ovt_container_tree(ovt_Container* container) OVT_NOEXCEPT;
 
 /** Decodes the fields and children of the box at @p box_offset. Invalidates the tree buffer. */
-OVT_API ovt_status ovt_container_expand(ovt_Container* container, uint64_t box_offset);
+OVT_API ovt_status ovt_container_expand(ovt_Container* container, uint64_t box_offset) OVT_NOEXCEPT;
 /** Expands everything except mdat payloads. @p job may be NULL. */
-OVT_API ovt_status ovt_container_expand_all(ovt_Container* container, ovt_Job* job);
+OVT_API ovt_status ovt_container_expand_all(ovt_Container* container, ovt_Job* job) OVT_NOEXCEPT;
 /** Number of tracks (0 until the readers land). */
-OVT_API int ovt_container_track_count(const ovt_Container* container);
+OVT_API int ovt_container_track_count(const ovt_Container* container) OVT_NOEXCEPT;
 /** TrackInfo FlatBuffer of one track; *@p out is caller-owned. */
-OVT_API ovt_status ovt_container_track_info(ovt_Container* container, int track_index, ovt_Buffer* out);
+OVT_API ovt_status ovt_container_track_info(ovt_Container* container, int track_index, ovt_Buffer* out) OVT_NOEXCEPT;
 /** SampleTable FlatBuffer; @p count 0 = all; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_sample_table(ovt_Container* container, int track_index, uint32_t first, uint32_t count,
-                                              ovt_Buffer* out);
+                                              ovt_Buffer* out) OVT_NOEXCEPT;
 /** FragmentTimeline FlatBuffer; @p job may be NULL; *@p out is caller-owned. */
-OVT_API ovt_status ovt_container_fragments(ovt_Container* container, int track_index, ovt_Job* job, ovt_Buffer* out);
+OVT_API ovt_status ovt_container_fragments(ovt_Container* container, int track_index, ovt_Job* job,
+                                           ovt_Buffer* out) OVT_NOEXCEPT;
 /** EncryptionInfo FlatBuffer; @p count 0 = all; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_encryption(ovt_Container* container, int track_index, uint64_t first, uint64_t count,
-                                            ovt_Buffer* out);
+                                            ovt_Buffer* out) OVT_NOEXCEPT;
 /** HdrMetadata FlatBuffer; @p job and @p out_color may be NULL; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job, ovt_Buffer* out,
-                                              ovt_ColorDescription* out_color);
+                                              ovt_ColorDescription* out_color) OVT_NOEXCEPT;
 /** Phase 4 (WI-4.213): HEIF/AVIF items. *@p out is a ContainerRoot FlatBuffer that carries only `items` (the ItemInfo
  *  table; empty for an ISOBMFF file without HEIF items); OVT_E_UNSUPPORTED for other formats. Caller-owned. */
-OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out);
+OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out) OVT_NOEXCEPT;
 /** Phase 4 (WI-4.213): the bytes of one HEIF/AVIF item (its extents, concatenated); *@p out is caller-owned.
  *  OVT_OK; OVT_E_INVALID_ARG for a NULL argument or an @p item_id the file does not list; OVT_E_UNSUPPORTED for a
  *  format without items, an item with no extents (construction method 2, an external data reference) or an item
  *  over 1 GiB; OVT_E_CORRUPT when an extent lies outside the file or the `idat` (CNT-8003). A zero-length item is
  *  OVT_OK with an empty buffer; a read error gives OVT_E_IO, an allocation failure OVT_E_NOMEM. */
-OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out);
+OVT_API ovt_status ovt_container_item_bytes(ovt_Container* container, uint32_t item_id, ovt_Buffer* out) OVT_NOEXCEPT;
 /** Validation findings as a DiagnosticList; *@p out is caller-owned. */
-OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out);
+OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* out) OVT_NOEXCEPT;
 /**
  * Track ↔ stream matching check (chapter 08 §8.1.4; `ovt probe --demux-check`, WI-1.232b). Opens the libavformat
  * demuxer over the container's file for the duration of the call, matches its streams to the tracks and reads the
@@ -106,24 +107,26 @@ OVT_API ovt_status ovt_container_validate(ovt_Container* container, ovt_Buffer* 
  * rejects the bytes. Not thread-safe with other calls on @p container (chapter 12 §12.3.1 rule 4): the call shares the
  * handle's file.
  */
-OVT_API ovt_status ovt_container_demux_check(ovt_Container* container, ovt_Buffer* out);
+OVT_API ovt_status ovt_container_demux_check(ovt_Container* container, ovt_Buffer* out) OVT_NOEXCEPT;
 /** The CNT-* registry of chapter 08 §8.5; no handle needed; *@p out is caller-owned. */
-OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out);
+OVT_API ovt_status ovt_container_list_diagnostics(ovt_Buffer* out) OVT_NOEXCEPT;
 
 /** Byte service (chapter 08 §8.8): copies up to @p len (at most 1 MiB) bytes at @p offset; *@p out is caller-owned. */
-OVT_API ovt_status ovt_container_bytes(ovt_Container* container, uint64_t offset, uint32_t len, ovt_Buffer* out);
+OVT_API ovt_status ovt_container_bytes(ovt_Container* container, uint64_t offset, uint32_t len,
+                                       ovt_Buffer* out) OVT_NOEXCEPT;
 /** Maps a file offset to the innermost box containing it. */
 OVT_API ovt_status ovt_container_box_at(ovt_Container* container, uint64_t offset, uint64_t* out_box_offset,
-                                        int* out_depth);
+                                        int* out_depth) OVT_NOEXCEPT;
 /** Which segment a logical offset belongs to; JSON in *@p out_json (caller-owned). */
-OVT_API ovt_status ovt_container_segment_for_offset(ovt_Container* container, uint64_t offset, ovt_Buffer* out_json);
+OVT_API ovt_status ovt_container_segment_for_offset(ovt_Container* container, uint64_t offset,
+                                                    ovt_Buffer* out_json) OVT_NOEXCEPT;
 /** File size in bytes; 0 for a NULL handle. Never fails. */
-OVT_API uint64_t ovt_container_size(const ovt_Container* container);
+OVT_API uint64_t ovt_container_size(const ovt_Container* container) OVT_NOEXCEPT;
 /** Page-cache and parse statistics as JSON in *@p out_json (caller-owned). */
-OVT_API ovt_status ovt_container_stats_json(ovt_Container* container, ovt_Buffer* out_json);
+OVT_API ovt_status ovt_container_stats_json(ovt_Container* container, ovt_Buffer* out_json) OVT_NOEXCEPT;
 
 /** Releases the container. A NULL pointer is ignored. Only after every stream opened on it is closed. */
-OVT_API void ovt_container_close(ovt_Container* container);
+OVT_API void ovt_container_close(ovt_Container* container) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }

@@ -213,10 +213,13 @@ jobs:
   # of the oracle image (chapter 14 §14.3.3), as the goldens workflows do. This job generates them (or restores them
   # from its cache) and hands them to corpora-macos as a one-day artifact of the run (the Mini has no Docker).
   # packages: read pulls the private image.
+  # 300 minutes: the syn_* cache entry is evicted before the next night (the repository's caches are over the 10 GB cap),
+  # so most nights regenerate the streams (about 2 h 20 min) and then build from a cold ccache (about 40 min); at 180
+  # minutes the job was cancelled before or just after the tests started (12-03 to 12-05). Hosted jobs stop at 360.
   corpora-linux:
     if: vars.OVT_HOSTED_RUNNERS != 'off'
     runs-on: ubuntu-22.04
-    timeout-minutes: 180
+    timeout-minutes: 300
     permissions:
       contents: read
       packages: read
@@ -354,12 +357,14 @@ jobs:
           path: build/linux-x64-release/junit-corpora.xml
           if-no-files-found: warn
 
-  # Long fuzz lane (chapter 13 §13.7.1, chapter 14 §14.7): 20 minutes per target in four shards (target i runs in
-  # shard i mod 4, the split fuzz-smoke.yml uses, so both share one corpus cache per shard). New coverage is merged
-  # into the cached corpus (`-merge=1`), the entries the committed seeds lack are staged as an artefact, and the
-  # job below turns them into a pull request. A crash is minimised, uploaded as `crash-*` and fails the shard, but
-  # the remaining targets of the shard still run. The canary target is not run here. Raise the shard count (and
-  # fuzz-smoke.yml's) when the targets outgrow a 6 h shard.
+  # Long fuzz lane (chapter 13 §13.7.1, chapter 14 §14.7): 20 minutes per target in six shards (target i runs in shard
+  # i mod 6; four shards with about 15 targets each overran the 350-minute job timeout, #987). fuzz-smoke.yml keeps
+  # four shards, so the two no longer share a shard split, and this job keeps its own per-shard corpus cache
+  # (fuzz-nightly-corpus-<shard>). New coverage is merged into the cached corpus (`-merge=1`), the entries the
+  # committed seeds lack are staged as an artefact, and the job below turns them into a pull request. A crash is
+  # minimised, uploaded as `crash-*` and fails the shard, but the remaining targets of the shard still run. The canary
+  # target is not run here. Raise the shard count (here and in chapter 13 §13.7.1) when the targets outgrow a 6 h
+  # shard: the budget check in the fuzz step names the targets a shard had no time for.
   fuzz-nightly:
     if: vars.OVT_HOSTED_RUNNERS != 'off'
     runs-on: ubuntu-22.04
@@ -367,10 +372,15 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [0, 1, 2, 3]
+        shard: [0, 1, 2, 3, 4, 5]
     env:
       PRESET: linux-x64-fuzz
     steps:
+      # The fuzz loop below stops starting targets when one more would not leave time for the minimisation and upload
+      # steps: a job cancelled by its timeout uploads nothing and stages no corpus.
+      - name: Job start
+        run: echo "OVT_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
+
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/setup-ovt
@@ -378,8 +388,26 @@ jobs:
           preset: linux-x64-fuzz
           triplet: x64-linux-ovt
 
-      # Same toolchain as fuzz-smoke.yml: the preset names clang-16 and jammy has up to clang-15.
+      # setup-ovt's ccache entry for this preset is gone by the next night (10 GB cap), so the build ran cold (32 to 59
+      # minutes). fuzz-smoke.yml saves a fuzz-only entry on every push to main; same preset and workspace path, so its
+      # objects hit here. Restore only: this job never saves it.
+      - name: ccache dir
+        id: ccachedir
+        run: |
+          echo "dir=$(ccache -k cache_dir)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore fuzz ccache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ steps.ccachedir.outputs.dir }}
+          key: fuzz-ccache-${{ steps.ccachedir.outputs.day }}
+          restore-keys: fuzz-ccache-
+
+      # Same toolchain as fuzz-smoke.yml: the preset names clang-16 and jammy has up to clang-15. Bounded: on 12-04 an
+      # apt.llvm.org download stalled here for 5 h 40 min until the job timeout cancelled the shard.
       - name: Clang 16
+        timeout-minutes: 20
         run: |
           sudo install -d -m 0755 /etc/apt/keyrings
           curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/apt.llvm.org.gpg
@@ -388,17 +416,27 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends clang-16 libclang-rt-16-dev
 
+      # Only the fuzz executables, as fuzz-smoke.yml's fuzz-build job: the whole tree (every unit test) took 50 to 55
+      # minutes from a cold ccache, which with 14 targets of 20 minutes left a shard no slack under its timeout.
       - name: Configure and build
+        shell: bash
         run: |
+          set -eo pipefail
           cmake --preset "$PRESET"
-          cmake --build --preset "$PRESET"
+          mapfile -t targets < <(ninja -C "build/$PRESET" -t targets all | sed -n 's/^\(ovt_fuzz_[A-Za-z0-9_]*\): phony$/\1/p' | sort -u)
+          if [ ${#targets[@]} -eq 0 ]; then
+            echo "::error::no ovt_fuzz_* targets in build/$PRESET (OVT_ENABLE_FUZZ off or not Clang?)"
+            exit 1
+          fi
+          echo "building ${#targets[@]} targets: ${targets[*]}"
+          cmake --build --preset "$PRESET" --target "${targets[@]}"
 
       - name: Restore corpus cache
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: corpus_cache
-          key: fuzz-corpus-${{ matrix.shard }}-${{ github.run_id }}
-          restore-keys: fuzz-corpus-${{ matrix.shard }}-
+          key: fuzz-nightly-corpus-${{ matrix.shard }}-${{ github.run_id }}
+          restore-keys: fuzz-nightly-corpus-${{ matrix.shard }}-
 
       - name: Fuzz 20 min per target
         id: fuzz
@@ -416,11 +454,19 @@ jobs:
           fi
           status=0
           i=0
+          # 350-minute job timeout less 25 minutes for minimisation, staging and uploads.
+          deadline=$((OVT_JOB_START + (350 - 25) * 60))
+          not_run=()
           for bin in "${bins[@]}"; do
             t="${bin##*/ovt_fuzz_}"
             [ "$t" != canary ] || continue
-            [ $((i % 4)) -eq "$SHARD" ] || { i=$((i + 1)); continue; }
+            [ $((i % 6)) -eq "$SHARD" ] || { i=$((i + 1)); continue; }
             i=$((i + 1))
+            # 20 minutes of fuzzing plus up to 10 minutes of crash minimisation.
+            if [ $(($(date +%s) + 1800)) -gt "$deadline" ]; then
+              not_run+=("$t")
+              continue
+            fi
             mkdir -p "corpus_cache/$t"
             echo "::group::$t"
             rc=0
@@ -430,10 +476,13 @@ jobs:
             if [ "$rc" -ne 0 ]; then
               status=1
               echo "::error::$t failed (exit $rc)"
-              # A reproducer is minimised before anyone commits it to regressions/ (chapter 14 §14.7.5).
+              # A reproducer is minimised before anyone commits it to regressions/ (chapter 14 §14.7.5). Bounded to
+              # 5 minutes (10 as a hard stop): a timeout-* input costs up to 10 s per run, and the unbounded 100 000
+              # runs on an mpd timeout held shards for hours until the job timeout cancelled them (12-03, 12-04), so
+              # no artefact was uploaded and the shard's remaining targets never ran.
               for crash in fuzz-artifacts/crash-* fuzz-artifacts/oom-* fuzz-artifacts/timeout-*; do
                 [ -f "$crash" ] || continue
-                "$bin" -minimize_crash=1 -runs=100000 -timeout=10 -rss_limit_mb=2048 \
+                timeout 600 "$bin" -minimize_crash=1 -runs=100000 -max_total_time=300 -timeout=10 -rss_limit_mb=2048 \
                   -exact_artifact_path="fuzz-artifacts/minimized-$t-${crash##*/}" "$crash" >/dev/null 2>&1 || true
               done
             elif ! grep -q "inline 8-bit counters" "fuzz-artifacts/$t.log" || grep -q "Is the code instrumented for coverage" "fuzz-artifacts/$t.log"; then
@@ -441,6 +490,10 @@ jobs:
               echo "::error::$t runs without coverage instrumentation (OVT_SANITIZER must be fuzz)"
             fi
           done
+          if [ ${#not_run[@]} -gt 0 ]; then
+            status=1
+            echo "::error::shard $SHARD ran out of its time budget; not run: ${not_run[*]} (raise the shard count, chapter 13 §13.7.1)"
+          fi
           exit $status
 
       # Corpus minimisation: keep only the units of the union (cache + committed seeds) that add coverage, so the
@@ -458,7 +511,7 @@ jobs:
           for bin in "build/$PRESET"/fuzz/ovt_fuzz_*; do
             t="${bin##*/ovt_fuzz_}"
             [ "$t" != canary ] || continue
-            [ $((i % 4)) -eq "$SHARD" ] || { i=$((i + 1)); continue; }
+            [ $((i % 6)) -eq "$SHARD" ] || { i=$((i + 1)); continue; }
             i=$((i + 1))
             [ -d "corpus_cache/$t" ] || continue
             mkdir -p "corpus_min/$t"

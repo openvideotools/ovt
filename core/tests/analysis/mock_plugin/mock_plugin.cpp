@@ -234,7 +234,18 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
   info.add_pts(f.pts);
   info.add_coded_size(&coded);
   info.add_crop(&coded);
+  info.add_chroma_format(1);  // WI-2.153: a record the validator accepts (V-002, V-023)
+  info.add_bit_depth_luma(8);
+  info.add_bit_depth_chroma(8);
   const auto info_off = info.Finish();
+
+  ovt::fb::BlockBuilder root(*fbb);  // blocks[0], the whole picture (V-004)
+  root.add_id(0);
+  root.add_parent(-1);
+  root.add_kind(ovt::fb::BlockKind::Other);
+  root.add_rect(&coded);
+  const auto root_off = root.Finish();
+  const auto blocks_v = fbb->CreateVector(&root_off, 1);
 
   const auto plugin_id = fbb->CreateString(kCaps.id);
   const auto plugin_version = fbb->CreateString(kCaps.version);
@@ -252,6 +263,7 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
   fa.add_plugin_version(plugin_version);
   fa.add_frame(info_off);
   fa.add_grid(grid_off);
+  fa.add_blocks(blocks_v);
 #ifdef OVT_MOCK_PLANES
   fa.add_planes(planes_off);
 #endif

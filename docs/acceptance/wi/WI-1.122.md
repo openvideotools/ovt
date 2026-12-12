@@ -73,3 +73,9 @@ ctest --preset linux-x64-debug -R "h264_dpb|h264_reflist_vs_jm" --output-on-fail
 The ctest names are the Catch2 names (`h264_dpb: …`, `h264_reflist_vs_jm: …`), not the executable name
 `ovt_tests_index_h264_dpb`. The corpus cases need `OVT_CORPORA_DIR`; until #738 (V-031) merges, apply its
 `core/src/model/validator.cpp` change.
+
+## WI-1.122b re-run (#777)
+
+- 2026-11-21, Mac Mini (Apple M4, macOS 15.8.2), `macos-arm64-debug`, at e04802c, all 38 JVT corpora with
+  `OVT_REQUIRE_CORPORA=1`: `ctest --preset macos-arm64-debug -R "h264_dpb|h264_reflist_vs_jm" --output-on-failure`
+  passed 15 of 15 tests (20 864 assertions), and the 4 `needs-corpus` cases ran rather than skipped.

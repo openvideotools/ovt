@@ -74,7 +74,7 @@ struct Context {
   // `ovt cache` (WI-1.509): the answer source of the confirmation prompt, and the record codecs of `import`.
   std::FILE* in = stdin;
   bool stdin_tty = false;
-  const cmd::RecordIo* record_io = nullptr;  // null = unavailable (#673)
+  const cmd::RecordIo* record_io = nullptr;  // null = the C API (tests inject fakes)
 };
 
 // The CLI11 tree with its bound variables. gen_completions (cli/tools/) walks app() at build time.

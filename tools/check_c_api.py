@@ -4,6 +4,7 @@
 """Check the exported symbol set of libovt_core against the C API headers (chapter 12 §12.3.2, WI-1.511).
 
     check_c_api.py [--source-dir .] [--library <libovt_core.so|dylib>] [--nm nm] [--write]
+    check_c_api.py --sources [--source-dir .]
 
 Three lists must name the same functions, and nothing else may leave the library:
 
@@ -16,6 +17,22 @@ With `--library`, the dynamic symbol table of a built `libovt_core` (read with `
 those functions: every exported symbol begins with `ovt_` (WI-1.511 acceptance test 1) and every declared
 function is exported. `--write` regenerates the two lists from the headers instead of checking them, for the
 work item that adds a function; the lists stay sorted, one symbol per line.
+
+`--sources` checks the boundary rule of §12.3.1 rule 8 instead (WI-1.511b, #882): every `OVT_API` declaration
+ends with `OVT_NOEXCEPT`, and every definition of a declared function under `core/src/` is spelled `noexcept` and
+is either trivial or guarded:
+
+- trivial (only for a function that does not return `ovt_status`: one that can fail must clear the last error):
+  the body allocates nothing (`new`), throws nothing, has no `try`, and calls nothing but argument-less
+  member functions of the handle (`h->x.size()`, accessors) and the helpers of `ovt::api::` (the last-error slot);
+  `delete` of a handle is trivial (destructors are noexcept);
+- guarded: the first statement enters the boundary guard of `core/src/api/last_error.hpp`, either
+  `return <...>guarded<...>(...)` / `(void)<...>guarded<...>(...)` (ovt::api::guarded, ovt::api::guarded_or or a
+  file-local wrapper of them), or `ovt::api::clear_last_error();` followed by a trivial rest or by a guard that
+  converts exceptions: a call to `<...>guarded<...>(`, the job boundary `jobs::run(` (WI-1.512), or a `catch (...)`
+  handler calling `record_current_exception` / `status_of_current_exception`.
+
+Each finding is printed as `path:line: ovt_name: reason`.
 
 Exit 0 when the lists agree (or were written), 1 naming every difference, 2 when an input cannot be read.
 Run with `python -I`; the standard library only.
@@ -121,12 +138,111 @@ def report(label: str, names: set[str]) -> int:
     return len(names)
 
 
+# --sources (WI-1.511b): definitions of the declared functions and the shape of their bodies.
+# SPEC-ASSUMPTION(#989): the guard forms accepted below and the trivial rule (no ovt_status return).
+_DEF = re.compile(r"^[^\n;{}()#/]*?\b(ovt_[a-z0-9_]+)\s*\(", re.MULTILINE)
+_STRIP = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.DOTALL)
+_CALL = re.compile(r"(\.|->|::)?\s*\b([A-Za-z_]\w*)\s*\(")
+_NOT_CALLS = {"if", "for", "while", "switch", "return", "sizeof", "alignof", "decltype", "noexcept", "catch", "delete"}
+_GUARD_CALL = re.compile(r"\b(?:\w*guarded\w*|jobs::run)\s*\(")
+_ENTRY = re.compile(
+    r"^(?:return\s+|\(void\)\s*)(?:[\w:]+::)?\w*guarded\w*\s*\(|^(?:ovt::)?api::clear_last_error\(\)\s*;"
+)
+_CATCH_ALL = re.compile(
+    r"catch\s*\(\s*\.\.\.\s*\)\s*\{[^{}]*\b(?:record_current_exception|status_of_current_exception)\s*\("
+)
+_DECL_END = re.compile(r"^OVT_API\s[^()]*?\b(ovt_[a-z0-9_]+)\s*\(", re.MULTILINE)
+
+
+def _blank(match: re.Match[str]) -> str:
+    """Comments and literals replaced by spaces, newlines kept, so offsets and line numbers stay valid."""
+    return "".join(ch if ch == "\n" else " " for ch in match.group(0))
+
+
+def _close(text: str, start: int, open_ch: str, close_ch: str) -> int:
+    """Index just past the bracket that closes the one opened before `start`."""
+    depth, i = 1, start
+    while depth and i < len(text):
+        depth += text[i] == open_ch
+        depth -= text[i] == close_ch
+        i += 1
+    return i
+
+
+def _is_trivial(body: str) -> bool:
+    if re.search(r"\b(new|throw|try)\b", body):
+        return False
+    for m in _CALL.finditer(body):
+        prefix, name = m.group(1), m.group(2)
+        if name in _NOT_CALLS or name.endswith("_cast"):
+            continue
+        if prefix in {".", "->"} and re.match(r"\s*\)", body[m.end() :]):
+            continue  # an argument-less accessor of the handle
+        before = body[max(0, m.start(2) - 12) : m.start(2)]
+        if before.endswith(("ovt::api::", " api::")):
+            continue
+        return False
+    return True
+
+
+def _is_guarded(body: str) -> bool:
+    first = body.strip()
+    if not _ENTRY.match(first):
+        return False
+    if first.startswith(("return", "(void)")):
+        return True
+    rest = first[first.index(";") + 1 :]
+    return bool(_GUARD_CALL.search(rest) or _CATCH_ALL.search(rest) or _is_trivial(rest))
+
+
+def check_sources(source_dir: Path, declared: set[str]) -> list[str]:
+    """Findings of the rule 8 lint, `path:line: name: reason`, in file order."""
+    findings: list[str] = []
+    for header in sorted((source_dir / HEADER_DIR).glob("*.h")):
+        text = header.read_text(encoding="utf-8")
+        for m in _DECL_END.finditer(text):
+            end = _close(text, m.end(), "(", ")")
+            if not re.match(r"\s*OVT_NOEXCEPT\s*;", text[end:]):
+                line = text.count("\n", 0, m.start()) + 1
+                rel = header.relative_to(source_dir)
+                findings.append(f"{rel}:{line}: {m.group(1)}: declaration does not end with OVT_NOEXCEPT")
+    defined: set[str] = set()
+    for src in sorted((source_dir / "core" / "src").rglob("*.cpp")):
+        text = _STRIP.sub(_blank, src.read_text(encoding="utf-8"))
+        rel = src.relative_to(source_dir)
+        for m in _DEF.finditer(text):
+            name = m.group(1)
+            if name not in declared:
+                continue
+            params_end = _close(text, m.end(), "(", ")")
+            spec = re.match(r"\s*(noexcept\b)?\s*([{;])", text[params_end:])
+            if spec is None or spec.group(2) == ";":
+                continue  # a call or a declaration, not a definition
+            defined.add(name)
+            line = text.count("\n", 0, m.start()) + 1
+            if spec.group(1) is None:
+                findings.append(f"{rel}:{line}: {name}: definition is not noexcept")
+                continue
+            body_start = params_end + spec.end()
+            body = text[body_start : _close(text, body_start, "{", "}") - 1]
+            returns_status = re.search(r"\bovt_status\b", m.group(0)) is not None
+            if (returns_status or not _is_trivial(body)) and not _is_guarded(body):
+                findings.append(
+                    f"{rel}:{line}: {name}: neither trivial nor guarded (first statement must enter "
+                    "ovt::api::guarded() or call ovt::api::clear_last_error(), see --help)"
+                )
+    for name in sorted(declared - defined):
+        findings.append(f"{HEADER_DIR}: {name}: declared but no definition found under core/src/")
+    return findings
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", maxsplit=1)[0])
     parser.add_argument("--source-dir", type=Path, default=Path("."))
     parser.add_argument("--library", type=Path, help="a built libovt_core to compare with the headers")
     parser.add_argument("--nm", default=shutil.which("nm") or "nm")
     parser.add_argument("--write", action="store_true", help="regenerate ovt_core.map and ovt_core.exports")
+    parser.add_argument("--sources", action="store_true", help="check rule 8 (noexcept, guard) on core/src/")
     args = parser.parse_args(argv)
     src: Path = args.source_dir
     try:
@@ -135,6 +251,14 @@ def main(argv: list[str] | None = None) -> int:
         if not declared:
             print(f"no OVT_API declaration found under {src / HEADER_DIR}", file=sys.stderr)
             return 2
+        if args.sources:
+            findings = check_sources(src, declared)
+            for f in findings:
+                print(f)
+            if findings:
+                return 1
+            print(f"{len(declared)} C API definitions: noexcept, and trivial or guarded")
+            return 0
         if args.write:
             (src / MAP_FILE).write_text(render_map(declared, version), encoding="utf-8")
             (src / EXPORTS_FILE).write_text(render_exports(declared), encoding="utf-8")

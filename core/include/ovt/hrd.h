@@ -54,7 +54,7 @@ typedef struct ovt_HrdOptions {
  *         parameter sets carry no hrd_parameters() of the requested kind (SYN-HRD-0001), and when sched_sel_idx
  *         exceeds cpb_cnt_minus1; OVT_E_IO when the file no longer holds the units; OVT_E_NOMEM; OVT_E_INTERNAL.
  */
-OVT_API ovt_status ovt_index_hrd_trace(ovt_Stream* stream, const ovt_HrdOptions* opts, ovt_Buffer* out);
+OVT_API ovt_status ovt_index_hrd_trace(ovt_Stream* stream, const ovt_HrdOptions* opts, ovt_Buffer* out) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }

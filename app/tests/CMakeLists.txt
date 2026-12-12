@@ -138,6 +138,10 @@ _ovt_studio_describe_qt(ovt_tests_app_qml)
 add_test(NAME ovt_tests_app_qml COMMAND ovt_tests_app_qml)
 set_tests_properties(ovt_tests_app_qml PROPERTIES LABELS "fast;gui" TIMEOUT 60 ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
+# ---- Accessibility scan (chapter 11 §11.6, WI-A.453b): every panel at 900 dp with the touch layout -------------------
+# Its own directory, because a QML module needs its own output directory.
+add_subdirectory(a11y)
+
 # ---- NativeSurfaceHost (WI-1.463): child window lifecycle, geometry sync and the popup rule, on the offscreen platform
 # with a test backend (a QGuiApplication, so not in ovt_tests_app_models) ----------------------------------------
 add_executable(ovt_tests_app_native_host models/test_native_surface_host.cpp)

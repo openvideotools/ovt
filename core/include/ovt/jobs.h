@@ -47,23 +47,23 @@ typedef void (*ovt_progress_fn)(const ovt_JobProgress* p, void* user);
  * Creates a job. On success *@p out receives a job owned by the caller, released with ovt_job_free().
  * Returns OVT_E_INVALID_ARG when @p out is NULL and OVT_E_NOMEM when allocation fails.
  */
-OVT_API ovt_status ovt_job_create(ovt_Job** out);
+OVT_API ovt_status ovt_job_create(ovt_Job** out) OVT_NOEXCEPT;
 
 /**
  * Sets (or, with @p fn NULL, clears) the progress callback of @p job (chapter 04 FR-API-004). @p user is
  * not owned by the library. Only when no call is using the job. A NULL @p job is ignored.
  */
-OVT_API void ovt_job_set_progress_callback(ovt_Job* job, ovt_progress_fn fn, void* user);
+OVT_API void ovt_job_set_progress_callback(ovt_Job* job, ovt_progress_fn fn, void* user) OVT_NOEXCEPT;
 
 /**
  * Requests cancellation. Thread-safe and idempotent; only sets an atomic flag, so it may be called from a
  * signal handler. The running call returns OVT_E_CANCELLED within 50 ms of work (NFR-007). A NULL
  * @p job is ignored.
  */
-OVT_API void ovt_job_cancel(ovt_Job* job);
+OVT_API void ovt_job_cancel(ovt_Job* job) OVT_NOEXCEPT;
 
 /** Returns 1 once ovt_job_cancel() was called (until ovt_job_reset()), else 0; 0 for NULL. Thread-safe. */
-OVT_API int ovt_job_is_cancelled(const ovt_Job* job);
+OVT_API int ovt_job_is_cancelled(const ovt_Job* job) OVT_NOEXCEPT;
 
 /**
  * Writes a thread-safe snapshot of the job's progress to *@p out, which the caller owns; out->stage is
@@ -74,23 +74,23 @@ OVT_API int ovt_job_is_cancelled(const ovt_Job* job);
  * smaller of the caller's value and its own sizeof. A struct_size below the first version (the size of
  * the struct as of v1) writes nothing.
  */
-OVT_API void ovt_job_progress(const ovt_Job* job, ovt_JobProgress* out);
+OVT_API void ovt_job_progress(const ovt_Job* job, ovt_JobProgress* out) OVT_NOEXCEPT;
 
 /** Clears the cancelled flag and the progress. Only when no call is using the job. NULL is ignored. */
-OVT_API void ovt_job_reset(ovt_Job* job);
+OVT_API void ovt_job_reset(ovt_Job* job) OVT_NOEXCEPT;
 
 /** Releases a job created by ovt_job_create(). The job MUST NOT be in use by a running call. NULL is ignored. */
-OVT_API void ovt_job_free(ovt_Job* job);
+OVT_API void ovt_job_free(ovt_Job* job) OVT_NOEXCEPT;
 
 /**
  * Sets the size of the process-wide worker pool used by all handles. 0 = hardware concurrency capped
  * at 16. Call before creating handles: once the pool has started, a different count returns
  * OVT_E_INVALID_ARG and the pool keeps its size. A count below 0 or above 256 returns OVT_E_INVALID_ARG.
  */
-OVT_API ovt_status ovt_set_thread_count(int threads);
+OVT_API ovt_status ovt_set_thread_count(int threads) OVT_NOEXCEPT;
 
 /** Returns the worker count the pool has, or will have once it starts. Never fails. */
-OVT_API int ovt_thread_count(void);
+OVT_API int ovt_thread_count(void) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }

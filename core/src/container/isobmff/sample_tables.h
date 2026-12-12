@@ -7,6 +7,8 @@
 #define OVT_CONTAINER_ISOBMFF_SAMPLE_TABLES_H
 
 #include <memory>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include "container/isobmff/box_context.h"
@@ -19,6 +21,10 @@ namespace ovt::container::isobmff {
 // step 3): CNT-2005 (`stts` vs `stsz`/`stz2`), CNT-2008 (`stco` and `co64`), CNT-2009 (`stss`/`stps` past the sample
 // count), CNT-2010 (`sdtp` length), CNT-2011 (`ctts` vs sample count), CNT-2019 (`stss` lists every sample).
 void finish_sample_tables(std::vector<std::unique_ptr<fb::BoxNodeT>>& children, const BoxContext& ctx);
+
+// Appends the diagnostic `code` to `node` (severity and spec_ref from the registry), spanning its top-level field
+// `field` when it has one, else the end of the header. Used by the second-pass checks (here and sample_groups.h).
+void report_box_diag(fb::BoxNodeT& node, std::string_view code, std::string message, std::string_view field);
 
 }  // namespace ovt::container::isobmff
 

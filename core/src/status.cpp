@@ -9,7 +9,7 @@
 
 extern "C" {
 
-OVT_API void ovt_buffer_free(ovt_Buffer* buf) {
+OVT_API void ovt_buffer_free(ovt_Buffer* buf) noexcept {
   if (buf == nullptr) {
     return;
   }
