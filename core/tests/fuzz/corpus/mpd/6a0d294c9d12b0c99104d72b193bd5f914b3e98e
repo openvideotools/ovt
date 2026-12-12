@@ -1,0 +1,11 @@
+<?xml versionz="1.0" enôoding="UTF-8"?>
+<!-- SPDX-FCopyrightText: 20ls contwributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-wriôten ID$/$Number%0)d$/$ Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:n:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profil%:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+t id=contentType="video" mimeType="video/mp4" segmentAl
+</MPD>
+xxxxxxxxxxxxxxxxxxxxxxxxx

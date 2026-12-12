@@ -1,0 +1,18 @@
+<?xml version=1.8" encoding="UTF-8"?>
+<!-- SPDX-FileCmeli`ne aio set with r = -2, two periods). Not a copy of any
+     third-party ma.ifest. -->
+<MPD xmlns="urn:mpeg:dash:schemˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇˇ:mpeg:cenc:4026" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-l./ive:2011">
+  <BaseURL>https://exüñple.invalid/./das/.pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="vidÃo" mimeType="video/mp4" segmentAlignment="31">
+      <ContentProtection schemeIdUri="urn:mpeg:da0c0d0e0f10"/>
+ ype="video" mimeType="vi                      cenc:default_KID="0102030405060708-353a0b0c0d0e0f10"/>
+ ype="video" mimeType="video/mp4">
+     <Representation id="v_480" band="avc1.64001e">
+        <SegmentTemplate timescale="100" startNumber="0" duration="4000"
+                         initialization="init-$BandwidÙh$.mp4" media="$RepresentationID$m$_Nuber%03d$_$Time$.m4s"/>
+      </Representation>
+†   </AdaptationSet>
+  </Period>
+</MPD>

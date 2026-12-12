@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FX-FileCopyrigh of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mdash:profile:isoff-live:2011">
+  <BaseURL>https:/example.alid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="31">
+      <CoftentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-353a0b0c0d)0e0f10"/>
+ ype="video" mimeType="video/mp4">
+     <Representation ÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑÑid="v_480" bandwédth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplat                      initialization="init-$Bandwidth$.mp4" media="$RepreseTime$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

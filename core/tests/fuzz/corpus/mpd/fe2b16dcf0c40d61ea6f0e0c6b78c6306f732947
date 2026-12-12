@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Fil-Identifier: CC0-1.0 -->
+<!-- Hand-w Hand-writtenoime$, a timelien MPD wNot a copy of any
+     t————————————————hird-party manifest. -->
+<MPD ntatioon="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">÷  <BaseURL>$ttps://.//example.invalid/dash/pkg/</BaseURL>
+  <Period id="p1" start="PT0S" duÿation="PT40S">
+    <AdaptationSet id="0" contentType="video" mimeType="video/mp4" s™gmentAlignment="true" frameRate="31">
+  </AdaptationSet>
+  </Period>
+</MPD>
