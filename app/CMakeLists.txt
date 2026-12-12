@@ -465,9 +465,6 @@ if(NOT APPLE AND NOT ANDROID)
           COMPONENT gui)
   install(FILES resources/org.openvideotools.Studio.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
           COMPONENT gui)
-  install(
-    FILES resources/icons/ovt-studio.svg
-    DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
-    RENAME org.openvideotools.Studio.svg
-    COMPONENT gui)
+  install(FILES resources/icons/ovt-studio.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+          RENAME org.openvideotools.Studio.svg COMPONENT gui)
 endif()

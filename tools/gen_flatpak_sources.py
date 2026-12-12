@@ -194,9 +194,7 @@ class GenError(Exception):
 def read_versions(root: Path) -> dict[str, dict]:
     """Rows of third_party/VERSIONS.md keyed by lower-cased name."""
     rows: dict[str, dict] = {}
-    for line in (
-        (root / "third_party/VERSIONS.md").read_text(encoding="utf-8").splitlines()
-    ):
+    for line in (root / "third_party/VERSIONS.md").read_text(encoding="utf-8").splitlines():
         if not line.startswith("|") or line.startswith(("|---", "| Name")):
             continue
         cells = [c.strip() for c in line.strip().strip("|").split("|")]
@@ -205,11 +203,7 @@ def read_versions(root: Path) -> dict[str, dict]:
         rows[cells[0].lower()] = {
             "version": cells[1].strip("`"),
             "url": cells[3].strip("<>"),
-            "patches": [
-                p.strip().strip("`")
-                for p in cells[4].split(",")
-                if p.strip() not in ("", "–")
-            ],
+            "patches": [p.strip().strip("`") for p in cells[4].split(",") if p.strip() not in ("", "–")],
             "sha256": cells[5].strip("`"),
         }
     return rows
@@ -227,9 +221,7 @@ def row_source(rows: dict[str, dict], name: str) -> dict:
     if row is None:
         raise GenError(f"third_party/VERSIONS.md has no '{name}' row")
     if not re.fullmatch(r"[0-9a-f]{64}", row["sha256"]):
-        raise GenError(
-            f"the '{name}' row of VERSIONS.md has no SHA-256 (got '{row['sha256']}')"
-        )
+        raise GenError(f"the '{name}' row of VERSIONS.md has no SHA-256 (got '{row['sha256']}')")
     return {"type": "archive", "url": row["url"], "sha256": row["sha256"]}
 
 
@@ -277,25 +269,19 @@ def resolve_port(root: Path, baseline: str, port: str, baseline_versions: dict) 
     overlay = root / "third_party/vcpkg-overlays" / port
     if (overlay / "portfile.cmake").is_file():
         text = (overlay / "portfile.cmake").read_text(encoding="utf-8")
-        version = overlay_version(
-            json.loads((overlay / "vcpkg.json").read_text(encoding="utf-8"))
-        )
+        version = overlay_version(json.loads((overlay / "vcpkg.json").read_text(encoding="utf-8")))
         origin = "overlay"
     else:
         entry = baseline_versions.get(port)
         if entry is None:
             raise GenError(f"vcpkg baseline {baseline[:12]} has no port '{port}'")
         version = entry["baseline"]
-        text = fetch(
-            VCPKG_RAW.format(baseline=baseline, path=f"ports/{port}/portfile.cmake")
-        ).decode("utf-8")
+        text = fetch(VCPKG_RAW.format(baseline=baseline, path=f"ports/{port}/portfile.cmake")).decode("utf-8")
         origin = "vcpkg"
     fields = parse_from_github(text)
     ref = fields["REF"].replace("${VERSION}", version)
     if "$" in ref or "$" in fields["REPO"]:
-        raise GenError(
-            f"port {port}: cannot resolve REF/REPO '{fields['REF']}' (extend gen_flatpak_sources.py)"
-        )
+        raise GenError(f"port {port}: cannot resolve REF/REPO '{fields['REF']}' (extend gen_flatpak_sources.py)")
     return {
         "version": version,
         "repo": fields["REPO"],
@@ -308,9 +294,7 @@ def resolve_port(root: Path, baseline: str, port: str, baseline_versions: dict) 
 def update_lock(root: Path) -> None:
     rows = read_versions(root)
     baseline = vcpkg_baseline(rows)
-    versions = json.loads(
-        fetch(VCPKG_RAW.format(baseline=baseline, path="versions/baseline.json"))
-    )["default"]
+    versions = json.loads(fetch(VCPKG_RAW.format(baseline=baseline, path="versions/baseline.json")))["default"]
     old = load_lock(root, required=False)
     ports = {}
     for spec in VCPKG_MODULES:
@@ -318,9 +302,7 @@ def update_lock(root: Path) -> None:
         ports[port] = resolve_port(root, baseline, port, versions)
         previous = old.get("ports", {}).get(port, {})
         if previous.get("sha512") == ports[port]["sha512"] and "sha256" in previous:
-            ports[port]["sha256"] = previous[
-                "sha256"
-            ]  # same archive: keep the recorded hash
+            ports[port]["sha256"] = previous["sha256"]  # same archive: keep the recorded hash
     write_json(root / MODULES_REL / LOCK_NAME, {"baseline": baseline, "ports": ports})
 
 
@@ -342,9 +324,7 @@ def load_lock(root: Path, required: bool = True) -> dict:
     path = root / MODULES_REL / LOCK_NAME
     if not path.is_file():
         if required:
-            raise GenError(
-                f"{MODULES_REL}/{LOCK_NAME} is missing: run gen_flatpak_sources.py --update-lock"
-            )
+            raise GenError(f"{MODULES_REL}/{LOCK_NAME} is missing: run gen_flatpak_sources.py --update-lock")
         return {}
     return json.loads(path.read_text(encoding="utf-8"))
 
@@ -366,17 +346,12 @@ def overlay_patches(root: Path, port: str) -> list[str]:
     folder = root / "third_party/vcpkg-overlays" / port / "patches"
     if not folder.is_dir():
         return []
-    return [
-        f"third_party/vcpkg-overlays/{port}/patches/{p.name}"
-        for p in sorted(folder.glob("*.patch"))
-    ]
+    return [f"third_party/vcpkg-overlays/{port}/patches/{p.name}" for p in sorted(folder.glob("*.patch"))]
 
 
 def vcpkg_module(root: Path, spec: dict, entry: dict) -> dict:
     source = {"type": "archive", "url": archive_url(entry)}
-    source["sha256" if "sha256" in entry else "sha512"] = entry.get(
-        "sha256", entry["sha512"]
-    )
+    source["sha256" if "sha256" in entry else "sha512"] = entry.get("sha256", entry["sha512"])
     patches = overlay_patches(root, spec["port"]) + spec.get("patches", [])
     module: dict = {
         "name": spec["port"],
@@ -409,14 +384,10 @@ def build_modules(root: Path) -> dict[str, dict]:
     for spec in VCPKG_MODULES:
         entry = lock["ports"].get(spec["port"])
         if entry is None:
-            raise GenError(
-                f"{LOCK_NAME} has no port '{spec['port']}': run gen_flatpak_sources.py --update-lock"
-            )
+            raise GenError(f"{LOCK_NAME} has no port '{spec['port']}': run gen_flatpak_sources.py --update-lock")
         if entry.get("origin") == "overlay":
             overlay = root / "third_party/vcpkg-overlays" / spec["port"]
-            current = overlay_version(
-                json.loads((overlay / "vcpkg.json").read_text(encoding="utf-8"))
-            )
+            current = overlay_version(json.loads((overlay / "vcpkg.json").read_text(encoding="utf-8")))
             if current != entry["version"]:
                 raise GenError(
                     f"overlay {spec['port']} is {current}, the lock has {entry['version']}: "
@@ -432,9 +403,7 @@ def build_modules(root: Path) -> dict[str, dict]:
         "config-opts": CMAKE_COMMON + AOM_OPTS,
         "cleanup": CLEANUP,
         "sources": [row_source(rows, "libaom")]
-        + patch_sources(
-            [f"plugins/ovt-plugin-aom/patches/{p.name}" for p in aom_patches]
-        ),
+        + patch_sources([f"plugins/ovt-plugin-aom/patches/{p.name}" for p in aom_patches]),
     }
     out["libvmaf.json"] = {
         "name": "libvmaf",
@@ -449,8 +418,7 @@ def build_modules(root: Path) -> dict[str, dict]:
         "buildsystem": "meson",
         "config-opts": PLACEBO_OPTS,
         "cleanup": CLEANUP,
-        "sources": [row_source(rows, "libplacebo")]
-        + patch_sources(rows["libplacebo"]["patches"]),
+        "sources": [row_source(rows, "libplacebo")] + patch_sources(rows["libplacebo"]["patches"]),
     }
     out["libde265.json"] = {
         "name": "libde265",
@@ -458,15 +426,11 @@ def build_modules(root: Path) -> dict[str, dict]:
         "builddir": True,
         "config-opts": CMAKE_COMMON + DE265_OPTS,
         "cleanup": CLEANUP,
-        "sources": [row_source(rows, "libde265")]
-        + patch_sources(rows["libde265"]["patches"]),
+        "sources": [row_source(rows, "libde265")] + patch_sources(rows["libde265"]["patches"]),
     }
     for name, module in out.items():
         for source in module["sources"]:
-            if (
-                source["type"] == "patch"
-                and not (root / MODULES_REL / source["path"]).resolve().is_file()
-            ):
+            if source["type"] == "patch" and not (root / MODULES_REL / source["path"]).resolve().is_file():
                 raise GenError(f"{name}: patch {source['path']} does not exist")
     return out
 
@@ -483,9 +447,7 @@ def write_json(path: Path, doc: dict) -> None:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--root", type=Path, default=REPO_ROOT)
-    ap.add_argument(
-        "--check", action="store_true", help="fail when the module files are stale"
-    )
+    ap.add_argument("--check", action="store_true", help="fail when the module files are stale")
     ap.add_argument(
         "--update-lock",
         action="store_true",
@@ -496,9 +458,7 @@ def main(argv: list[str]) -> int:
         action="store_true",
         help="record SHA-256 of the vcpkg archives (network)",
     )
-    ap.add_argument(
-        "--downloads", type=Path, help="with --update-sha256: keep the archives here"
-    )
+    ap.add_argument("--downloads", type=Path, help="with --update-sha256: keep the archives here")
     args = ap.parse_args(argv)
     root = args.root.resolve()
     try:
@@ -514,14 +474,9 @@ def main(argv: list[str]) -> int:
             stale = [
                 n
                 for n, doc in sorted(modules.items())
-                if not (folder / n).is_file()
-                or (folder / n).read_text(encoding="utf-8") != render(doc)
+                if not (folder / n).is_file() or (folder / n).read_text(encoding="utf-8") != render(doc)
             ]
-            extra = [
-                p.name
-                for p in sorted(folder.glob("*.json"))
-                if p.name not in modules and p.name != LOCK_NAME
-            ]
+            extra = [p.name for p in sorted(folder.glob("*.json")) if p.name not in modules and p.name != LOCK_NAME]
             for name in stale:
                 print(
                     f"gen_flatpak_sources: {MODULES_REL}/{name} is out of date",

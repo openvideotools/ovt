@@ -107,9 +107,9 @@ def test_manifests_list_every_generated_module() -> None:
     codecs = set(manifest_modules(f"{APP_ID}.Codecs.yml"))
     for module in main | codecs:
         assert (REPO / "flatpak" / module).is_file(), module
-    generated = {
-        f"modules/{p.name}" for p in (REPO / "flatpak/modules").glob("*.json")
-    } - {"modules/vcpkg-ports.lock.json"}
+    generated = {f"modules/{p.name}" for p in (REPO / "flatpak/modules").glob("*.json")} - {
+        "modules/vcpkg-ports.lock.json"
+    }
     assert generated == main | codecs
     assert "modules/libde265.json" in codecs and "modules/libde265.json" not in main
     text = (REPO / "flatpak" / f"{APP_ID}.yml").read_text(encoding="utf-8")
@@ -120,7 +120,7 @@ def test_manifests_list_every_generated_module() -> None:
 def test_metainfo_and_desktop_agree() -> None:
     meta = ET.parse(REPO / "app/resources" / f"{APP_ID}.metainfo.xml").getroot()
     assert meta.findtext("id") == APP_ID
-    assert meta.find("launchable").text == f"{APP_ID}.desktop"
+    assert meta.findtext("launchable") == f"{APP_ID}.desktop"
     desktop = (REPO / "app/resources" / f"{APP_ID}.desktop").read_text(encoding="utf-8")
     assert f"Icon={APP_ID}\n" in desktop
     assert "Exec=ovt-studio %F\n" in desktop
