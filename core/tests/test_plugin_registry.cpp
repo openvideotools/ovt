@@ -125,24 +125,27 @@ ovt_AnalysisDecoderApi static_api(uint32_t abi_version) {
                                 s_flush};
 }
 
+// Built once at start-up so that the noexcept ABI callback below cannot throw (bugprone-exception-escape).
+std::vector<uint8_t> build_metric_descriptor() {
+  flatbuffers::FlatBufferBuilder fbb;
+  const auto id = fbb.CreateString("cmetric");
+  const auto name = fbb.CreateString("C API test metric");
+  const auto version = fbb.CreateString("0.2");
+  const auto license = fbb.CreateString("MIT");
+  ovt::fb::MetricDescriptorBuilder d(fbb);
+  d.add_id(id);
+  d.add_display_name(name);
+  d.add_version(version);
+  d.add_license(license);
+  d.add_kind(ovt::fb::MetricKind::NoReference);
+  d.add_domain(ovt::fb::WorkingDomain::PU21);
+  fbb.Finish(d.Finish());
+  return std::vector<uint8_t>(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
+}
+const std::vector<uint8_t> kMetricDescriptor = build_metric_descriptor();
+
 ovt_Buffer m_descriptor() noexcept {
-  static const std::vector<uint8_t> bytes = [] {
-    flatbuffers::FlatBufferBuilder fbb;
-    const auto id = fbb.CreateString("cmetric");
-    const auto name = fbb.CreateString("C API test metric");
-    const auto version = fbb.CreateString("0.2");
-    const auto license = fbb.CreateString("MIT");
-    ovt::fb::MetricDescriptorBuilder d(fbb);
-    d.add_id(id);
-    d.add_display_name(name);
-    d.add_version(version);
-    d.add_license(license);
-    d.add_kind(ovt::fb::MetricKind::NoReference);
-    d.add_domain(ovt::fb::WorkingDomain::PU21);
-    fbb.Finish(d.Finish());
-    return std::vector<uint8_t>(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
-  }();
-  return ovt_Buffer{bytes.data(), bytes.size()};
+  return ovt_Buffer{kMetricDescriptor.data(), kMetricDescriptor.size()};
 }
 ovt_status m_create(const char* /*unused*/, ovt_Metric** /*unused*/) noexcept {
   return OVT_E_UNSUPPORTED;
