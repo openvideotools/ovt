@@ -7,7 +7,7 @@
 // Fixtures: the SPS/PPS NAL units of streams encoded with x264 (FFmpeg 6.1 libx264, 2026-11-08) from an
 // lavfi testsrc2 source; the expected values are hard-coded from `ffmpeg -i <stream> -c copy -bsf:v
 // trace_headers -f null -` of the same files and cited per test. The acceptance-test streams of the WI
-// (`syn_h264_gop60_1080p`, `CAPAMA3_Sand_F`, `HPCV_BRCM_A`) are read from the corpus cache when present
+// (`syn_h264_gop60_1080p`, `FM1_BT_B`, `HPCV_BRCM_A`) are read from the corpus cache when present
 // ([needs-corpus], skipped otherwise; the JVT streams may not be mirrored). FMO map types and the error paths
 // use hand-written bit strings.
 
@@ -770,7 +770,7 @@ std::vector<uint8_t> fmo_pps(uint32_t num_slice_groups_minus1, uint32_t map_type
 
 }  // namespace
 
-// Acceptance test 2 on a hand-made PPS (CAPAMA3_Sand_F itself is checked below when the corpus is present):
+// Acceptance test 2 on a hand-made PPS (FM1_BT_B itself is checked below when the corpus is present):
 // slice_group_map_type 6 with 3 slice groups → slice_group_id is u(2) and has pic_size_in_map_units_minus1 + 1 entries.
 TEST_CASE("h264_pps_fmo_types", "[syntax][h264][fast]") {
   SECTION("type 6 explicit") {
@@ -1103,19 +1103,52 @@ TEST_CASE("h264_sps_unit_corpus_gop60", "[syntax][h264][fast][needs-corpus]") {
   CHECK(id->span.bit_offset == 32);
 }
 
-// Acceptance test 2: CAPAMA3_Sand_F uses FMO map type 6.
-TEST_CASE("h264_pps_corpus_capama3_fmo", "[syntax][h264][slow][needs-corpus]") {
-  const auto ps = first_parameter_sets("jvt_CAPAMA3_Sand_F");
-  const auto sps = parse_nal(ps.sps);
-  REQUIRE(sps.sps.has_value());
+// Acceptance test 2: FM1_BT_B (Baseline, FMO) carries a PPS with slice_group_map_type 6; its first PPS is type 0, so
+// the test selects pic_parameter_set_id 7.
+// SPEC-ASSUMPTION(#1028): WI-1.108 AT2 named CAPAMA3_Sand_F, a Main-profile stream without slice groups (A.2.2);
+// the ruling on #1028 names FM1_BT_B PPS 7 (spec pass 57, #1030).
+TEST_CASE("h264_pps_corpus_fm1_bt_b_fmo6", "[syntax][h264][slow][needs-corpus]") {
+  const auto path = ovt::test::corpus_or_skip("jvt_FM1_BT_B");
+  const auto file = ovt::io::RandomAccessFile::open(path.string());
+  std::vector<std::vector<uint8_t>> sps_units;
+  std::vector<std::vector<uint8_t>> pps_units;
+  ovt::syntax::scan_annexb(*file, [&](const ovt::syntax::ScannedUnit& u) {
+    if (u.bytes.empty()) {
+      return;
+    }
+    const unsigned type = u.bytes[0] & 0x1FU;
+    if (type == 7) {
+      sps_units.emplace_back(u.bytes.begin(), u.bytes.end());
+    } else if (type == 8) {
+      pps_units.emplace_back(u.bytes.begin(), u.bytes.end());
+    }
+  });
+  REQUIRE_FALSE(sps_units.empty());
+  std::vector<Parsed> sps_parsed;
+  sps_parsed.reserve(sps_units.size());  // the table points into this vector
   SpsTable table;
-  table.entries.at(sps.sps->seq_parameter_set_id) = &*sps.sps;
-  const auto p = parse_nal(ps.pps, table);
-  REQUIRE_FALSE(p.error.has_value());
-  REQUIRE(p.pps.has_value());
-  CHECK(p.pps->slice_group_map_type == 6);
-  CHECK(p.pps->slice_group_id.size() == p.pps->pic_size_in_map_units_minus1 + 1);
-  CHECK(p.pps->slice_group_id.size() == sps.sps->PicSizeInMapUnits);
+  for (const auto& unit : sps_units) {
+    sps_parsed.push_back(parse_nal(unit));
+    REQUIRE(sps_parsed.back().sps.has_value());
+    table.entries.at(sps_parsed.back().sps->seq_parameter_set_id) = &*sps_parsed.back().sps;
+  }
+  bool found = false;
+  for (const auto& unit : pps_units) {
+    const auto p = parse_nal(unit, table);
+    REQUIRE_FALSE(p.error.has_value());
+    REQUIRE(p.pps.has_value());
+    if (p.pps->pic_parameter_set_id != 7) {
+      continue;
+    }
+    found = true;
+    const auto* sps = table.entries.at(p.pps->seq_parameter_set_id);
+    REQUIRE(sps != nullptr);
+    CHECK(p.pps->slice_group_map_type == 6);
+    CHECK(p.pps->slice_group_id.size() == p.pps->pic_size_in_map_units_minus1 + 1);
+    CHECK(p.pps->slice_group_id.size() == sps->PicSizeInMapUnits);
+    break;
+  }
+  CHECK(found);
 }
 
 // Acceptance test 3: HPCV_BRCM_A (High, 8x8 transform) has transform_8x8_mode_flag = 1 and reads 8 scaling lists
