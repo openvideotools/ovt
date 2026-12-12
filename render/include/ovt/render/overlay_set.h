@@ -68,7 +68,6 @@ struct OverlayConfig {
   float line_px = 1.0F;                // grid line width in device pixels (scaled by device_pixel_ratio)
   // WI-2.481 (the `K` toggle): draw with the colour-blind-safe palette (kOverlayColorsCvd / kOverlayHaloCvd). Part of
   // the WI-2.437 cache key, so a palette switch rebuilds the set rather than re-colouring a cached one.
-  // SPEC-ASSUMPTION(#1034): §10.2.5 lists no such field yet; the GUI WI-2.481 adds it.
   bool cvd_palette = false;
   uint32_t selected_block = 0xFFFFFFFFU;
   int32_t selected_mv = -1;  // selected_mv outlines MotionVector.rect with row 15 (#746)
