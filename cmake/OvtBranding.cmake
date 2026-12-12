@@ -5,8 +5,7 @@
 # Every user-visible product name, bundle id and CLI name derives from the variables set here, so a rename
 # before 1.0 is one change. Included by cmake/OvtOptions.cmake; do not hard-code the names elsewhere.
 #
-# Cache variables. Chapter 13 §13.2.2 gives defaults only for OVT_PRODUCT_NAME and OVT_CLI_NAME; the others are
-# SPEC-ASSUMPTION(#1047): OVT_SHORT_NAME, OVT_ORG_DOMAIN, OVT_BUNDLE_ID_PREFIX defaults and the slug rule below.
+# Cache variables (defaults and the bundle-id rule: chapter 13 §13.2.2, spec rc84, #1047):
 #   OVT_PRODUCT_NAME       "OVT Studio"          product name shown to users, macOS bundle name
 #   OVT_SHORT_NAME         "OVT"                 short form used in titles and logs
 #   OVT_CLI_NAME           "ovt"                 command-line executable name
@@ -16,8 +15,8 @@
 #   OVT_PRODUCT_SLUG       "studio"              lower-case identifier part of the product name
 #   OVT_BUNDLE_ID          "org.openvideotools.studio"  macOS bundle id and Android applicationId
 #
-# SPEC-ASSUMPTION(#1046): this is WI-0.606a only. WI-0.606: generation of app/qml/Branding.qml and of the android/gradle.properties
-# keys (ovt.productName, ovt.applicationId) and tools/rename_dry_run.sh follow in separate pull requests.
+# This file is WI-0.606a (spec rc84, #1046). WI-0.606b adds the generation of app/qml/Branding.qml and of the
+# android/gradle.properties keys (ovt.productName, ovt.applicationId) and tools/rename_dry_run.sh.
 
 set(OVT_PRODUCT_NAME "OVT Studio" CACHE STRING "Product name compiled into the GUI/CLI")
 set(OVT_SHORT_NAME "OVT" CACHE STRING "Short product name used in titles and logs")
@@ -36,9 +35,18 @@ endif()
 
 # Slug: drop a leading short name when something follows it ("OVT Studio" -> "Studio"), lower-case, keep [a-z0-9].
 set(_ovt_slug "${OVT_PRODUCT_NAME}")
-if(_ovt_slug MATCHES "^${OVT_SHORT_NAME}[ \t]+(.+)$")
-  set(_ovt_slug "${CMAKE_MATCH_1}")
+# Plain string comparison, so a short name with regex metacharacters is safe.
+string(LENGTH "${OVT_SHORT_NAME}" _ovt_short_len)
+if(NOT _ovt_short_len EQUAL 0)
+  string(SUBSTRING "${_ovt_slug}" 0 ${_ovt_short_len} _ovt_head)
+  string(SUBSTRING "${_ovt_slug}" ${_ovt_short_len} -1 _ovt_rest)
+  if(_ovt_head STREQUAL "${OVT_SHORT_NAME}" AND _ovt_rest MATCHES "^[ \t]+[^ \t]")
+    string(STRIP "${_ovt_rest}" _ovt_slug)
+  endif()
+  unset(_ovt_head)
+  unset(_ovt_rest)
 endif()
+unset(_ovt_short_len)
 string(TOLOWER "${_ovt_slug}" _ovt_slug)
 string(REGEX REPLACE "[^a-z0-9]" "" OVT_PRODUCT_SLUG "${_ovt_slug}")
 unset(_ovt_slug)
