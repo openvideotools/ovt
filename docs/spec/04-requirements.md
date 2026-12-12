@@ -1104,7 +1104,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CNT | FR-CNT-005 | 1 | must | WI-1.217 |
 | CNT | FR-CNT-006 | 1 | must | WI-1.218, WI-1.219 |
 | CNT | FR-CNT-007 | 1 | must | WI-1.231, WI-1.131 |
-| CNT | FR-CNT-008 | 1 | must | WI-1.213, WI-1.221 |
+| CNT | FR-CNT-008 | 1 | must | WI-1.213, WI-1.221, WI-1.221b |
 | CNT | FR-CNT-009 | 1 | must | WI-1.224 |
 | CNT | FR-CNT-010 | 1 | must | WI-1.225 |
 | CNT | FR-CNT-011 | 1 | must | WI-1.226 |
