@@ -8,10 +8,11 @@
 #include <flatbuffers/reflection_generated.h>
 
 #include <algorithm>
-#include <cinttypes>
-#include <cstdio>
 #include <cstring>
+#include <iomanip>
+#include <sstream>
 #include <string>
+#include <type_traits>
 
 #include "ovt/cxx/model/schema_id.hpp"
 
@@ -63,14 +64,14 @@ struct Ctx {
   return std::to_string(v);
 }
 [[nodiscard]] std::string hex_u(std::uint64_t v) {
-  char tmp[24];
-  std::snprintf(tmp, sizeof tmp, "0x%" PRIX64, v);
-  return tmp;
+  std::ostringstream os;
+  os << "0x" << std::uppercase << std::hex << v;
+  return os.str();
 }
 [[nodiscard]] std::string fmt_f(double v) {
-  char tmp[40];
-  std::snprintf(tmp, sizeof tmp, "%.9g", v);
-  return tmp;
+  std::ostringstream os;
+  os << std::setprecision(9) << v;
+  return os.str();
 }
 
 [[nodiscard]] bool is_integer(reflection::BaseType t) {
@@ -123,69 +124,47 @@ struct Scalar {
   double f = 0;
 };
 
+template <typename T>
+[[nodiscard]] bool read_int(const Buf& buf, std::uint64_t pos, Scalar& s) {
+  T v{};
+  if (!buf.read(pos, v)) {
+    return false;
+  }
+  if constexpr (std::is_signed_v<T>) {
+    s.i = std::int64_t{v};
+    s.u = static_cast<std::uint64_t>(s.i);
+  } else {
+    s.u = static_cast<std::uint64_t>(v);
+    s.i = static_cast<std::int64_t>(s.u);
+  }
+  return true;
+}
+
 [[nodiscard]] bool read_scalar(const Buf& buf, std::uint64_t pos, reflection::BaseType t, Scalar& s) {
   switch (t) {
     case reflection::Bool:
-    case reflection::UByte: {
-      std::uint8_t v = 0;
-      if (!buf.read(pos, v)) return false;
-      s.u = v;
-      s.i = v;
-      return true;
-    }
-    case reflection::Byte: {
-      std::int8_t v = 0;
-      if (!buf.read(pos, v)) return false;
-      s.i = v;
-      s.u = static_cast<std::uint64_t>(static_cast<std::int64_t>(v));
-      return true;
-    }
-    case reflection::Short: {
-      std::int16_t v = 0;
-      if (!buf.read(pos, v)) return false;
-      s.i = v;
-      s.u = static_cast<std::uint64_t>(static_cast<std::int64_t>(v));
-      return true;
-    }
-    case reflection::UShort: {
-      std::uint16_t v = 0;
-      if (!buf.read(pos, v)) return false;
-      s.u = v;
-      s.i = v;
-      return true;
-    }
-    case reflection::Int: {
-      std::int32_t v = 0;
-      if (!buf.read(pos, v)) return false;
-      s.i = v;
-      s.u = static_cast<std::uint64_t>(static_cast<std::int64_t>(v));
-      return true;
-    }
-    case reflection::UInt: {
-      std::uint32_t v = 0;
-      if (!buf.read(pos, v)) return false;
-      s.u = v;
-      s.i = v;
-      return true;
-    }
-    case reflection::Long: {
-      std::int64_t v = 0;
-      if (!buf.read(pos, v)) return false;
-      s.i = v;
-      s.u = static_cast<std::uint64_t>(v);
-      return true;
-    }
-    case reflection::ULong: {
-      std::uint64_t v = 0;
-      if (!buf.read(pos, v)) return false;
-      s.u = v;
-      s.i = static_cast<std::int64_t>(v);
-      return true;
-    }
+    case reflection::UByte:
+      return read_int<std::uint8_t>(buf, pos, s);
+    case reflection::Byte:
+      return read_int<std::int8_t>(buf, pos, s);
+    case reflection::Short:
+      return read_int<std::int16_t>(buf, pos, s);
+    case reflection::UShort:
+      return read_int<std::uint16_t>(buf, pos, s);
+    case reflection::Int:
+      return read_int<std::int32_t>(buf, pos, s);
+    case reflection::UInt:
+      return read_int<std::uint32_t>(buf, pos, s);
+    case reflection::Long:
+      return read_int<std::int64_t>(buf, pos, s);
+    case reflection::ULong:
+      return read_int<std::uint64_t>(buf, pos, s);
     case reflection::Float: {
       float v = 0;
-      if (!buf.read(pos, v)) return false;
-      s.f = v;
+      if (!buf.read(pos, v)) {
+        return false;
+      }
+      s.f = static_cast<double>(v);
       return true;
     }
     case reflection::Double:
@@ -233,9 +212,13 @@ struct Scalar {
   std::string out;
   if (f.documentation() != nullptr) {
     for (const auto* line : *f.documentation()) {
-      if (!out.empty()) out += ' ';
+      if (!out.empty()) {
+        out += ' ';
+      }
       out += str(line);
-      while (!out.empty() && out.back() == ' ') out.pop_back();
+      while (!out.empty() && out.back() == ' ') {
+        out.pop_back();
+      }
     }
   }
   return out;
@@ -263,7 +246,7 @@ struct Text {
   }
   Text out;
   out.dec = is_signed(t) ? fmt_i(s.i) : fmt_u(s.u);
-  const std::uint64_t bits = scalar_size(t) * 8U;
+  const std::uint64_t bits = static_cast<std::uint64_t>(scalar_size(t)) * 8U;
   const std::uint64_t mask = bits >= 64 ? ~0ULL : ((1ULL << bits) - 1U);
   out.hex = hex_u(s.u & mask);
   if (const auto* e = enum_of(schema, *f.type()); e != nullptr) {
@@ -276,6 +259,7 @@ struct Text {
   return out;
 }
 
+// NOLINTNEXTLINE(misc-no-recursion)
 void decode_object(Ctx& ctx, const reflection::Object& obj, std::uint64_t table_pos, const std::string& prefix,
                    int depth);
 
@@ -323,6 +307,66 @@ void add_row(Ctx& ctx, std::string name, Text text, const reflection::Field& f, 
                      [&](const reflection::Field* o) { return o->name() != nullptr && o->name()->str() == want; });
 }
 
+[[nodiscard]] const reflection::Object* sub_object(const Ctx& ctx, const reflection::Field& f) {
+  const auto* objects = ctx.schema.objects();
+  if (objects == nullptr || f.type()->index() < 0 ||
+      static_cast<flatbuffers::uoffset_t>(f.type()->index()) >= objects->size()) {
+    return nullptr;
+  }
+  return objects->Get(static_cast<flatbuffers::uoffset_t>(f.type()->index()));
+}
+
+// A vector of scalars (shown as a short list), or of bytes of a nested buffer (shown as its size).
+void decode_scalar_vector(Ctx& ctx, const reflection::Field& f, const std::string& name, std::uint64_t data,
+                          std::uint32_t count, bool has_type_sibling) {
+  const auto elem = f.type()->element();
+  const std::uint32_t size = scalar_size(elem);
+  if (size == 0 || !ctx.buf.has(data, static_cast<std::uint64_t>(count) * size)) {
+    ctx.ok = false;
+    return;
+  }
+  // A [ubyte] that holds a nested FlatBuffer (attribute nested_flatbuffer, or an `X_type` sibling) shows its size
+  // only.
+  if ((elem == reflection::UByte || elem == reflection::Byte) &&
+      (!attribute(f, "nested_flatbuffer").empty() || has_type_sibling)) {
+    const std::string v = "[" + fmt_u(count) + " bytes]";
+    add_row(ctx, name, {v, v}, f, true);
+    return;
+  }
+  std::string dec = "[";
+  std::string hex = "[";
+  const std::uint32_t shown = std::min(count, kMaxScalarElements);
+  for (std::uint32_t i = 0; i < shown; ++i) {
+    Scalar s;
+    (void)read_scalar(ctx.buf, data + static_cast<std::uint64_t>(i) * size, elem, s);
+    const Text part = scalar_text(ctx.schema, f, elem, s);
+    dec += (i != 0 ? ", " : "") + part.dec;
+    hex += (i != 0 ? ", " : "") + part.hex;
+  }
+  const std::string tail = count > shown ? " … (" + fmt_u(count) + ")]" : "]";
+  add_row(ctx, name, {dec + tail, hex + tail}, f, true);
+}
+
+// A vector of tables: the count, then the first entries expanded as "name[i].field".
+// NOLINTNEXTLINE(misc-no-recursion)
+void decode_table_vector(Ctx& ctx, const reflection::Field& f, const std::string& name, std::uint64_t data,
+                         std::uint32_t count, int depth) {
+  const std::string v = "[" + fmt_u(count) + " entries]";
+  add_row(ctx, name, {v, v}, f, true);
+  const auto* sub = sub_object(ctx, f);
+  if (depth + 1 >= kMaxDepth || sub == nullptr || sub->is_struct() ||
+      !ctx.buf.has(data, static_cast<std::uint64_t>(count) * 4U)) {
+    return;
+  }
+  for (std::uint32_t i = 0; i < std::min(count, kMaxTableElements); ++i) {
+    const std::uint64_t at = data + static_cast<std::uint64_t>(i) * 4U;
+    std::uint32_t off = 0;
+    (void)ctx.buf.read(at, off);
+    decode_object(ctx, *sub, at + off, name + "[" + fmt_u(i) + "].", depth + 1);
+  }
+}
+
+// NOLINTNEXTLINE(misc-no-recursion)
 void decode_vector(Ctx& ctx, const reflection::Field& f, std::uint64_t slot_pos, const std::string& name, int depth,
                    bool has_type_sibling) {
   std::uint32_t rel = 0;
@@ -336,86 +380,104 @@ void decode_vector(Ctx& ctx, const reflection::Field& f, std::uint64_t slot_pos,
   const auto elem = f.type()->element();
   const std::uint64_t data = vec + 4;
   if (is_integer(elem) || elem == reflection::Float || elem == reflection::Double) {
-    const std::uint32_t size = scalar_size(elem);
-    if (size == 0 || !ctx.buf.has(data, static_cast<std::uint64_t>(count) * size)) {
+    decode_scalar_vector(ctx, f, name, data, count, has_type_sibling);
+  } else if (elem == reflection::Obj) {
+    decode_table_vector(ctx, f, name, data, count, depth);
+  } else {
+    const std::string v = "[" + fmt_u(count) + (elem == reflection::String ? " strings]" : " entries]");
+    add_row(ctx, name, {v, v}, f, true);
+  }
+}
+
+// A scalar field: the stored value, or the schema default when the slot is absent.
+void decode_scalar_field(Ctx& ctx, const reflection::Field& f, const std::string& name, std::uint64_t slot,
+                         std::uint64_t pos) {
+  const auto t = f.type()->base_type();
+  Scalar s;
+  if (slot != 0) {
+    if (!read_scalar(ctx.buf, pos, t, s)) {
       ctx.ok = false;
       return;
     }
-    // A [ubyte] that holds a nested FlatBuffer (attribute nested_flatbuffer, or an `X_type` sibling) shows its size
-    // only.
-    if ((elem == reflection::UByte || elem == reflection::Byte) &&
-        (!attribute(f, "nested_flatbuffer").empty() || has_type_sibling)) {
-      const std::string v = "[" + fmt_u(count) + " bytes]";
-      add_row(ctx, name, {v, v}, f, true);
-      return;
-    }
-    std::string dec = "[";
-    std::string hex = "[";
-    const std::uint32_t shown = std::min(count, kMaxScalarElements);
-    for (std::uint32_t i = 0; i < shown; ++i) {
-      Scalar s;
-      (void)read_scalar(ctx.buf, data + static_cast<std::uint64_t>(i) * size, elem, s);
-      const Text part = scalar_text(ctx.schema, f, elem, s);
-      dec += (i != 0 ? ", " : "") + part.dec;
-      hex += (i != 0 ? ", " : "") + part.hex;
-    }
-    const std::string tail = count > shown ? " … (" + fmt_u(count) + ")]" : "]";
-    add_row(ctx, name, {dec + tail, hex + tail}, f, true);
-    return;
+  } else if (t == reflection::Float || t == reflection::Double) {
+    s.f = f.default_real();
+  } else {
+    s.i = f.default_integer();
+    s.u = static_cast<std::uint64_t>(s.i);
   }
-  if (elem == reflection::String) {
-    const std::string v = "[" + fmt_u(count) + " strings]";
-    add_row(ctx, name, {v, v}, f, true);
-    return;
+  if (is_not_signalled(f, s)) {
+    add_row(ctx, name, {"—", "—"}, f, slot != 0);
+  } else {
+    add_row(ctx, name, scalar_text(ctx.schema, f, t, s), f, slot != 0);
   }
-  if (elem == reflection::Obj) {
-    const std::string v = "[" + fmt_u(count) + " entries]";
-    add_row(ctx, name, {v, v}, f, true);
-    const auto* objects = ctx.schema.objects();
-    if (depth + 1 >= kMaxDepth || objects == nullptr || f.type()->index() < 0 ||
-        static_cast<flatbuffers::uoffset_t>(f.type()->index()) >= objects->size()) {
-      return;
-    }
-    const auto& sub = *objects->Get(static_cast<flatbuffers::uoffset_t>(f.type()->index()));
-    if (sub.is_struct() || !ctx.buf.has(data, static_cast<std::uint64_t>(count) * 4U)) {
-      return;
-    }
-    for (std::uint32_t i = 0; i < std::min(count, kMaxTableElements); ++i) {
-      const std::uint64_t at = data + static_cast<std::uint64_t>(i) * 4U;
-      std::uint32_t off = 0;
-      (void)ctx.buf.read(at, off);
-      decode_object(ctx, sub, at + off, name + "[" + fmt_u(i) + "].", depth + 1);
-    }
-    return;
-  }
-  ctx.out.rows.push_back(Row{name, "[" + fmt_u(count) + " entries]", "[" + fmt_u(count) + " entries]", {}, {}, true});
 }
 
-void decode_object(Ctx& ctx, const reflection::Object& obj, std::uint64_t table_pos, const std::string& prefix,
-                   int depth) {
+void decode_string_field(Ctx& ctx, const reflection::Field& f, const std::string& name, std::uint64_t slot,
+                         std::uint64_t pos) {
+  std::string v = "—";
+  if (slot != 0) {
+    std::uint32_t rel = 0;
+    std::uint32_t len = 0;
+    if (!ctx.buf.read(pos, rel) || !ctx.buf.read(pos + rel, len) || !ctx.buf.has(pos + rel + 4U, len)) {
+      ctx.ok = false;
+      return;
+    }
+    v = std::string(reinterpret_cast<const char*>(ctx.buf.at(pos + rel + 4U)), len);
+  }
+  add_row(ctx, name, {v, v}, f, slot != 0);
+}
+
+// A struct (inline, shown as a tuple) or a nested table (expanded as "name.field").
+// NOLINTNEXTLINE(misc-no-recursion)
+void decode_obj_field(Ctx& ctx, const reflection::Field& f, const std::string& name, std::uint64_t slot,
+                      std::uint64_t pos, int depth) {
+  const auto* sub = sub_object(ctx, f);
+  if (sub == nullptr) {
+    return;
+  }
+  if (slot == 0) {
+    add_row(ctx, name, {"—", "—"}, f, false);
+  } else if (sub->is_struct()) {
+    add_row(ctx, name, struct_text(ctx, *sub, pos), f, true);
+  } else if (depth + 1 < kMaxDepth) {
+    std::uint32_t rel = 0;
+    if (!ctx.buf.read(pos, rel)) {
+      ctx.ok = false;
+      return;
+    }
+    decode_object(ctx, *sub, pos + rel, name + ".", depth + 1);
+  } else {
+    add_row(ctx, name, {"{…}", "{…}"}, f, true);
+  }
+}
+
+// The start of the vtable of the table at `table_pos`, or 0 (and ok = false) when it does not lie in the buffer.
+[[nodiscard]] std::uint64_t vtable_of(Ctx& ctx, std::uint64_t table_pos, std::uint16_t& vt_size) {
   std::int32_t soff = 0;
-  if (!ctx.buf.read(table_pos, soff)) {
+  if (!ctx.buf.read(table_pos, soff) || static_cast<std::int64_t>(table_pos) - soff < 0) {
     ctx.ok = false;
-    return;
+    return 0;
   }
-  const std::int64_t vt_signed = static_cast<std::int64_t>(table_pos) - soff;
-  if (vt_signed < 0) {
-    ctx.ok = false;
-    return;
-  }
-  const auto vt = static_cast<std::uint64_t>(vt_signed);
-  std::uint16_t vt_size = 0;
+  const auto vt = static_cast<std::uint64_t>(static_cast<std::int64_t>(table_pos) - soff);
   if (!ctx.buf.read(vt, vt_size) || vt_size < 4 || !ctx.buf.has(vt, vt_size)) {
     ctx.ok = false;
-    return;
+    return 0;
   }
-  if (obj.fields() == nullptr) {
+  return vt;
+}
+
+// NOLINTNEXTLINE(misc-no-recursion)
+void decode_object(Ctx& ctx, const reflection::Object& obj, std::uint64_t table_pos, const std::string& prefix,
+                   int depth) {
+  std::uint16_t vt_size = 0;
+  const std::uint64_t vt = vtable_of(ctx, table_pos, vt_size);
+  if (vt == 0 || obj.fields() == nullptr) {
     return;
   }
   std::vector<const reflection::Field*> fields(obj.fields()->begin(), obj.fields()->end());
   std::sort(fields.begin(), fields.end(), [](const auto* a, const auto* b) { return a->id() < b->id(); });
   for (const auto* f : fields) {
-    if (f->deprecated()) {
+    if (f->deprecated() || !ctx.ok) {
       continue;
     }
     const std::string name = prefix + str(f->name());
@@ -430,35 +492,9 @@ void decode_object(Ctx& ctx, const reflection::Object& obj, std::uint64_t table_
       return;
     }
     if (is_integer(t) || t == reflection::Float || t == reflection::Double) {
-      Scalar s;
-      if (slot != 0) {
-        if (!read_scalar(ctx.buf, pos, t, s)) {
-          ctx.ok = false;
-          return;
-        }
-      } else if (t == reflection::Float || t == reflection::Double) {
-        s.f = f->default_real();
-      } else {
-        s.i = f->default_integer();
-        s.u = static_cast<std::uint64_t>(s.i);
-      }
-      if (is_not_signalled(*f, s)) {
-        add_row(ctx, name, {"—", "—"}, *f, slot != 0);
-      } else {
-        add_row(ctx, name, scalar_text(ctx.schema, *f, t, s), *f, slot != 0);
-      }
+      decode_scalar_field(ctx, *f, name, slot, pos);
     } else if (t == reflection::String) {
-      std::string v = "—";
-      if (slot != 0) {
-        std::uint32_t rel = 0;
-        std::uint32_t len = 0;
-        if (!ctx.buf.read(pos, rel) || !ctx.buf.read(pos + rel, len) || !ctx.buf.has(pos + rel + 4U, len)) {
-          ctx.ok = false;
-          return;
-        }
-        v = std::string(reinterpret_cast<const char*>(ctx.buf.at(pos + rel + 4U)), len);
-      }
-      add_row(ctx, name, {v, v}, *f, slot != 0);
+      decode_string_field(ctx, *f, name, slot, pos);
     } else if (t == reflection::Vector) {
       if (slot == 0) {
         add_row(ctx, name, {"[]", "[]"}, *f, false);
@@ -466,26 +502,7 @@ void decode_object(Ctx& ctx, const reflection::Object& obj, std::uint64_t table_
         decode_vector(ctx, *f, pos, name, depth, has_sibling(obj, *f));
       }
     } else if (t == reflection::Obj) {
-      const auto* objects = ctx.schema.objects();
-      if (objects == nullptr || f->type()->index() < 0 ||
-          static_cast<flatbuffers::uoffset_t>(f->type()->index()) >= objects->size()) {
-        continue;
-      }
-      const auto& sub = *objects->Get(static_cast<flatbuffers::uoffset_t>(f->type()->index()));
-      if (slot == 0) {
-        add_row(ctx, name, {"—", "—"}, *f, false);
-      } else if (sub.is_struct()) {
-        add_row(ctx, name, struct_text(ctx, sub, pos), *f, true);
-      } else if (depth + 1 < kMaxDepth) {
-        std::uint32_t rel = 0;
-        if (!ctx.buf.read(pos, rel)) {
-          ctx.ok = false;
-          return;
-        }
-        decode_object(ctx, sub, pos + rel, name + ".", depth + 1);
-      } else {
-        add_row(ctx, name, {"{…}", "{…}"}, *f, true);
-      }
+      decode_obj_field(ctx, *f, name, slot, pos, depth);
     }
   }
 }
@@ -510,7 +527,9 @@ Decoded decode_table(const reflection::Schema& schema, std::string_view table_na
   const reflection::Object* object = nullptr;
   if (schema.objects() != nullptr) {
     for (const auto* o : *schema.objects()) {
-      if (o->name() == nullptr) continue;
+      if (o->name() == nullptr) {
+        continue;
+      }
       const std::string_view full = o->name()->string_view();
       if (full == table_name || (full.size() > out.table.size() && full.ends_with(out.table) &&
                                  full[full.size() - out.table.size() - 1] == '.')) {
