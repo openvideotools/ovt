@@ -85,7 +85,7 @@ TEST_CASE("fbr: every HevcCu schema field appears with its name and value", "[fa
   // 255 is "not signalled" in the schema; a field that was never set shows its default and is marked absent.
   CHECK(find(decoded, "palette_mode_flag")->value == "—");
   CHECK_FALSE(find(decoded, "palette_mode_flag")->present);
-  // No ext field carries a spec_ref attribute yet (#1032): Explain stays disabled.
+  // No ext field carries a spec_ref attribute yet (§11.3.9): Explain stays disabled.
   for (const auto& r : decoded.rows) {
     CHECK(r.spec_ref.empty());
   }

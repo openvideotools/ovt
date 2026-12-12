@@ -9,9 +9,8 @@
 // and the nested buffer is not part of the verifier pass over FrameAnalysis), and never throws: a damaged buffer
 // yields the rows read so far and `ok == false`.
 //
-// SPEC-ASSUMPTION(#1032): the schema carries no per-field `spec_ref` attribute yet, so a row has a spec reference
-// only when its field has a `spec_ref: "..."` attribute in the .bfbs; until the schema adds them, Explain stays
-// disabled.
+// §11.3.9 (1.0-rc83): a row has a spec reference only when its field has a `spec_ref: "..."` attribute in the .bfbs
+// (none do yet, so Explain stays disabled on every ext row).
 
 #ifndef OVT_APP_FB_REFLECTION_H
 #define OVT_APP_FB_REFLECTION_H
