@@ -22,7 +22,8 @@ set(OVT_PRODUCT_NAME "OVT Studio" CACHE STRING "Product name compiled into the G
 set(OVT_SHORT_NAME "OVT" CACHE STRING "Short product name used in titles and logs")
 set(OVT_CLI_NAME "ovt" CACHE STRING "CLI name compiled into the GUI/CLI")
 set(OVT_ORG_DOMAIN "openvideotools.org" CACHE STRING "Organisation domain; its reverse is the default bundle id prefix")
-set(OVT_BUNDLE_ID_PREFIX "" CACHE STRING "Reverse-DNS prefix of bundle and application ids; empty derives it from OVT_ORG_DOMAIN")
+set(OVT_BUNDLE_ID_PREFIX ""
+    CACHE STRING "Reverse-DNS prefix of bundle and application ids; empty derives it from OVT_ORG_DOMAIN")
 
 # Reverse the domain labels: openvideotools.org -> org.openvideotools.
 if(OVT_BUNDLE_ID_PREFIX STREQUAL "")
