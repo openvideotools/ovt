@@ -60,7 +60,8 @@ fail() {
 # The part of logcat that explains a failure: the app's own lines (by pid and by tag) and every crash banner, without
 # the uiautomator launcher chatter that each dump writes. Also the window dump and the focused window.
 excerpt() {
-  adb logcat -d > "$out/logcat.txt" 2>&1 || true
+  # Keep the last good log when the device is gone (the step-5 stream holds what it printed until then).
+  if adb logcat -d > "$out/logcat.dump" 2>/dev/null; then mv "$out/logcat.dump" "$out/logcat.txt"; else rm -f "$out/logcat.dump"; fi
   adb exec-out screencap -p > "$out/screenshot.png" 2>/dev/null || true
   local pid
   pid="$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' | awk '{print $1}')" || pid=""
@@ -163,21 +164,35 @@ echo "== 5. picture self-check (WI-A.403 AT1, AT2)"
 if [ "${OVT_SMOKE_PICTURE_SELFTEST:-1}" = 0 ]; then
   echo "OVT_SMOKE_PICTURE_SELFTEST=0: skipped"
 else
-  # The app reads the property once at start, so restart it with the property set.
+  # The app reads the property once at start, so restart it with the property set. logcat is streamed to the output
+  # file so that it keeps what the device printed even if the emulator drops off adb.
   adb shell setprop debug.ovt.picture_selftest 1
   adb shell am force-stop "$PKG"
   adb logcat -c
-  adb shell am start -W -n "$ACTIVITY" || fail "am start (self-check) failed"
-  done_line=0
+  adb logcat -v threadtime > "$out/logcat.txt" 2>&1 &
+  logcat_pid=$!
+  stop_stream() { kill "$logcat_pid" 2> /dev/null || true; wait "$logcat_pid" 2> /dev/null || true; }
+  adb shell am start -W -n "$ACTIVITY" || { stop_stream; fail "am start (self-check) failed"; }
+  done_line=0 offline=0
   for _ in $(seq 1 90); do
-    adb logcat -d > "$out/logcat.txt" 2>&1 || true
     if grep -q 'OVT: picture-selftest done' "$out/logcat.txt"; then done_line=1; break; fi
-    if ! adb shell pidof "$PKG" > /dev/null; then break; fi
+    if [ "$(adb get-state 2> /dev/null || true)" != device ]; then offline=1; break; fi
+    if ! adb shell pidof "$PKG" > /dev/null; then sleep 2; break; fi
     sleep 2
   done
-  adb shell setprop debug.ovt.picture_selftest 0
+  stop_stream
   grep -o 'OVT: picture-selftest.*' "$out/logcat.txt" > "$out/selftest.txt" || true
   cat "$out/selftest.txt"
+  if [ "$offline" = 1 ]; then
+    echo "---- the emulator dropped off adb during the self-check; waiting up to 90 s for it ----"
+    if timeout 90 adb wait-for-device; then
+      adb shell 'cat /proc/uptime; getprop sys.boot_completed' || true
+    fi
+    echo "---- last 60 lines streamed before the drop ----"
+    tail -n 60 "$out/logcat.txt"
+    fail "the emulator went offline during the picture self-check (last self-check line: $(tail -n 1 "$out/selftest.txt"))"
+  fi
+  adb shell setprop debug.ovt.picture_selftest 0 || true
   if grep -q 'FATAL EXCEPTION' "$out/logcat.txt" || grep -Fq ">>> $PKG <<<" "$out/logcat.txt"; then
     fail "the app crashed during the picture self-check"
   fi
