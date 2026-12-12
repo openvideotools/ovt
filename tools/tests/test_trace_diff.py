@@ -732,3 +732,66 @@ def test_av1_byte_alignment_and_trailing_bits_are_not_compared() -> None:
         av1_unit(0, 1, 0, 3, ["[ovt]     16  trailing_zero_bits                                      0000000 = 0"])
     )
     assert "trailing_zero_bits" not in {e.name for e in trace_diff.normalise_ovt(text, "av1")}
+
+
+# ------------------------------------------------------------- AV1 follow-up: nightly syn_av1 failures of #991
+
+
+def test_an_ns_scalar_printed_without_bits_keeps_its_value_and_length() -> None:
+    body = [
+        "[ovt]     16  subexp_more_bits[1][2]                                           1 = 1",
+        "[ovt]     17  subexp_final_bits[1][2]                                         -- = 281",
+        "[ovt]     27  subexp_more_bits[1][3]                                           0 = 0",
+    ]
+    elements = trace_diff.normalise_ovt("\n".join(av1_unit(0, 6, 0, 40, body)), "av1")
+    final = next(e for e in elements if e.name.startswith("subexp_final_bits"))
+    assert (final.bit_offset, final.bit_length, final.value) == (17 - 16, 10, 281)
+
+
+def test_a_byte_array_with_an_all_digit_hex_value_stays_a_byte_array() -> None:
+    text = "\n".join(
+        [
+            "[ovt] Unit 0  type 6 (sei_rbsp)  offset 0x0  length 8  temporal_id 0",
+            "[ovt]     40  user_data_payload_byte[0]                                       -- = 1234",
+            "[ovt]     56  rbsp_stop_one_bit                                                1 = 1",
+        ]
+    )
+    (unit,) = trace_diff.parse_ovt(text)
+    assert unit.elements[0] == (40, "user_data_payload_byte[0]", "x" * 16, None)
+
+
+def test_av1_mp4_samples_back_to_back_take_their_temporal_units_from_the_sample_index() -> None:
+    # MP4: contiguous samples (no gaps), so only the sample index tells TU 1 (SH, frame) from TU 2 (frame).
+    lines = av1_unit(0, 1, 0x30, 13) + av1_unit(1, 6, 0x3D, 100) + av1_unit(2, 6, 0xA1, 50)
+    units = trace_diff.parse_ovt("\n".join(lines))
+    assert [u.number for u in units] == [0, 1, 2]
+    by_offsets = trace_diff.av1_add_temporal_delimiters(units)
+    assert [trace_diff.nal_type_of("av1", u) for u in by_offsets] == [2, 1, 6, 6]  # one sample: wrong for MP4
+    by_samples = trace_diff.av1_add_temporal_delimiters(units, {0: 0, 1: 0, 2: 1})
+    assert [trace_diff.nal_type_of("av1", u) for u in by_samples] == [2, 1, 6, 2, 6]
+
+
+def test_av1_obu_without_size_field_is_compared_with_one() -> None:
+    # Annex B: an OBU_FRAME with obu_has_size_field 0 and 200 payload bytes (Unit length 201) -> obu_size 2 bytes.
+    head = "[ovt] Unit 0  type 6 (OBU_FRAME)  offset 0x00000003  length 201  temporal_id 0"
+    lines = [
+        head,
+        "[ovt]      0  obu_forbidden_bit                                                0 = 0",
+        "[ovt]      1  obu_type                                                      0110 = 6",
+        "[ovt]      5  obu_extension_flag                                               0 = 0",
+        "[ovt]      6  obu_has_size_field                                               0 = 0",
+        "[ovt]      7  obu_reserved_1bit                                                0 = 0",
+        "[ovt]      8  show_existing_frame                                              0 = 0",
+    ]
+    elements = trace_diff.normalise_ovt("\n".join(lines), "av1")  # unit 0 is the temporal delimiter added
+    got = [(e.name, e.bit_offset, e.bit_length, e.value) for e in elements if e.unit == 1]
+    assert got == [
+        ("obu_forbidden_bit", -24, 1, 0),
+        ("obu_type", -23, 4, 6),
+        ("obu_extension_flag", -19, 1, 0),
+        ("obu_has_size_field", -18, 1, 1),
+        ("obu_reserved_1bit", -17, 1, 0),
+        ("obu_size", -16, 16, 200),
+        ("show_existing_frame", 0, 1, 0),
+    ]
+    assert trace_diff.leb128_length(127) == 1 and trace_diff.leb128_length(128) == 2

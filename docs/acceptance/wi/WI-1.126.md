@@ -54,6 +54,14 @@ compared (unit tests `test_av1_*` in `tools/tests/test_trace_diff.py`).
 22 of 22 run passed (21 `aom_*`, the registration check), 16 `syn_av1_*` skipped (generated corpus not available here).
 Output of `aom_av1_1_b8_05_mv` identical over two runs (sha256 `db7a687c…`).
 
+2026-12-07, GitHub-hosted `ubuntu-22.04` runner (image 20261129.378.1), nightly run 47816803885, job `corpora-linux`,
+main 745d657 (after #1018), `linux-x64-release`, generated `syn-streams` corpus, `OVT_REQUIRE_CORPORA=1`,
+`ctest -L "needs_corpus|slow" -LE needs_corpus_demo`: all 16 `golden_syntax_trace_golden_syn_av1_*` passed, 0 skipped
+(the 7 `fast` streams and the 9 `SLOW` ones, including `syn_av1_annexb`, `syn_av1_annexb_obu_split` and
+`syn_av1_lowoverhead`). The 6 that failed in nightly run 47640836069 (MP4 sample layout, Annex B without
+`obu_size`, ns() values) now pass. None of the job's 26 failures is a `syntax_trace_golden` test; all 26 also failed in
+run 47640836069.
+
 ## WI-1.126c: container-carried H.264/HEVC streams
 
 | Acceptance test | Automated test |
