@@ -279,6 +279,8 @@ struct OverlayConfig {
   float line_px = 1.0f;                            // grid line width in device pixels (scaled by device_pixel_ratio)
   uint32_t selected_block = 0xFFFFFFFFu; int32_t selected_mv = -1;  // selected_mv outlines MotionVector.rect with row 15 (#746)
   uint32_t hovered_block = 0xFFFFFFFFu;            // row-16 hover outline, drawn before the selection outline; set by the chapter 11 §11.3.2 hover wiring; draw-time uniform, not in the WI-2.437 cache key (#746)
+  bool cvd_palette = false;                        // colour-blind-safe palette: the palette and halo textures come from `kOverlayColorsCvd`/`kOverlayHaloCvd` (§10.5.2); set by the `K` toggle of chapter 11 §11.4.2; part of the WI-2.437 cache key (#1034)
+  uint8_t highlight_class = 0xFF;                  // §10.5.2 colour-table row of the legend entry under the mouse (chapter 11 §11.3.3); 0xFF = none; draw-time uniform, not in the cache key; the fill passes dim blocks of every other class to 20 % (WI-2.431b, #1034)
   ovt::fb::Rect selection_rect{};                  // zero w/h = none
   int probe_x = -1, probe_y = -1;                  // image coordinates of the pixel probe; -1 none
 };
@@ -1190,7 +1192,17 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 **Steps:** 1. LUT generator + 5 textures. 2. Overlay RGBA8 layer + `pl_overlay` wiring. 3. Fill pass (one full-viewport quad, `texelFetch` on cell attributes). 4. Hatch procedural. 5. Heatmap pass. 6. Goldens, including an HDR target check that overlay white equals 203 nits: on the `ScRgbLinear16F` and `Pq10` offscreen targets here, and in `M` once WI-4.452 creates it (#466).
 **Acceptance tests:** 1. Given the synthetic fixture with QP heatmap, When rendered, Then golden match. 2. Given a PQ target, When the overlay layer contains white, Then the `ScRgbLinear16F` offscreen target reads 1.0 ± 0.005 at that pixel (linear BT.709 with libplacebo's `PL_COLOR_SDR_WHITE` normalisation, the same as `M`'s) and the `Pq10` target's code values decode through the ST 2084 EOTF to 203 cd/m² ± 1 %; the literal `M` readout of this pixel is WI-4.452 AT3, because `M` (§10.7.1) does not exist before that work item (#466, owner OK 2026-11-14).
 **Size:** M.
-**Notes / pitfalls:** the overlay passes write straight-alpha fragments and blend "over" (`src_rgb = SRC_ALPHA, dst_rgb = ONE_MINUS_SRC_ALPHA, src_alpha = ONE, dst_alpha = ONE_MINUS_SRC_ALPHA`) into a layer cleared to transparent, so the layer holds **premultiplied** colour as §10.5 declares (`pl_blend_params` has no blend equation; this is the only portable "over" for stacking several passes); set `overlay.repr.alpha = PL_ALPHA_PREMULTIPLIED` and `overlay.color` to sRGB BT.709 so white lands at reference white, and libplacebo composites in the target's colour space (#467).
+**Notes / pitfalls:** the overlay passes write straight-alpha fragments and blend "over" (`src_rgb = SRC_ALPHA, dst_rgb = ONE_MINUS_SRC_ALPHA, src_alpha = ONE, dst_alpha = ONE_MINUS_SRC_ALPHA`) into a layer cleared to transparent, so the layer holds **premultiplied** colour as §10.5 declares (`pl_blend_params` has no blend equation; this is the only portable "over" for stacking several passes); set `overlay.repr.alpha = PL_ALPHA_PREMULTIPLIED` and `overlay.color` to sRGB BT.709 so white lands at reference white, and libplacebo composites in the target's colour space (#467). The `highlight_class` dimming of chapter 11 §11.3.3 is WI-2.431b (#1034).
+
+### WI-2.431b — Fill passes: `highlight_class` dimming (follow-up to WI-2.431, §16.2.6)
+**Goal:** The chapter 11 §11.3.3 legend hover on the Picture: when `OverlayConfig::highlight_class` names a §10.5.2 colour row, the fill passes (`PredFill`, `RefIdxFill`) draw blocks of every other class at 20 % of their alpha, so the hovered class stands out (#1034).
+**Depends on:** WI-2.431, WI-2.436, WI-2.481.
+**Produces:** a `highlight_class` uniform in `render/src/overlay/pass_fill.cpp` and `render/src/shaders/fill.glsl` (and the ref-index fill of WI-2.436), golden `predfill_highlight_intra.png`, a test in `render/tests/`; the Legend hover in `app/qml/panels/LegendPanel.qml` writes `OverlayConfig::highlight_class` instead of the app-side `OverlayModes.highlightClass`.
+**Interface:** §10.2.5 `OverlayConfig::highlight_class`; §10.5.2 colour rows; chapter 11 §11.3.3.
+**Steps:** 1. Draw-time uniform plumbing (no cache rebuild, WI-2.437). 2. Fill shaders scale alpha by 0.2 for cells whose class row differs from `highlight_class`. 3. Golden. 4. Legend hover writes the field.
+**Acceptance tests:** 1. Given a `PredFill` overlay and `highlight_class` = the intra row, When rendered, Then intra blocks keep their alpha and every other fill has alpha × 0.2 (golden `predfill_highlight_intra.png`). 2. Given `highlight_class = 0xFF`, When rendered, Then the output equals the WI-2.431 golden. 3. Given the Legend panel, When an entry is hovered and then left, Then `highlight_class` is that entry's row and then `0xFF`, without an overlay cache rebuild.
+**Size:** S.
+**Notes / pitfalls:** a follow-up, not a narrowing: the §11.3.3 dimming was never in WI-2.481's Produces or acceptance tests, so it gets its own render-side item (ruling on #1034, 2026-12-12); changing `highlight_class` must not invalidate the WI-2.437 cache.
 
 ### WI-2.432 — Grid line pass with viewport/level culling
 **Goal:** Partition grids per §10.5.3 with R-GRID-1.
@@ -1261,7 +1273,7 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 **Steps:** 1. Frame fingerprint and hash of the `OverlayConfig` fields that affect built data (not selection/probe). 2. LRU of built CPU arrays with byte budget (256 MB desktop, 64 MB Android); `set_overlays()` uploads the GPU textures (≤ 1.0 ms, §10.5.8) and keeps them when the new handle shares arrays already on the GPU. 3. Eviction tests.
 **Acceptance tests:** 1. Given 10 frames built in sequence, When frame 1 is requested again, Then it is rebuilt (evicted) and frame 10 is a hit.
 **Size:** S.
-**Notes / pitfalls:** draw-time uniforms are *not* part of the cache key: the selection/probe/selection-rect bits, `selected_block`, `selected_mv`, `selection_rect`, `probe_x/y`, `heatmap_alpha`, `lut`, `label_zoom_threshold`, `mv_min_px`, `line_px` (#706); `mv_scale` is, because the instance arrays bake it in.
+**Notes / pitfalls:** draw-time uniforms are *not* part of the cache key: the selection/probe/selection-rect bits, `selected_block`, `selected_mv`, `selection_rect`, `probe_x/y`, `heatmap_alpha`, `lut`, `label_zoom_threshold`, `mv_min_px`, `line_px` (#706), `highlight_class` (#1034); `mv_scale` is, because the instance arrays bake it in, and so is `cvd_palette`, because the palette and halo textures are built from it (#1034).
 
 ### WI-2.438 — Overlay performance benchmarks (`bench_overlay_*`) and budget enforcement
 **Goal:** Extend WI-1.415 with overlay fixtures and the §10.5.8 step table.

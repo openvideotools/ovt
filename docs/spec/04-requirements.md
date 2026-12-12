@@ -1173,7 +1173,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-016 | 2 | should | WI-0.084, WI-2.151 |
 | BLK | FR-BLK-017 | 2 | must | WI-2.430, WI-2.437 |
 | BLK | FR-BLK-018 | 2 | should | WI-2.434, WI-2.437, WI-2.438 |
-| BLK | FR-BLK-019 | 2 | must | WI-2.482 |
+| BLK | FR-BLK-019 | 2 | must | WI-2.482, WI-2.482b |
 | BLK | FR-BLK-020 | 2 | must | WI-2.485 |
 | BLK | FR-BLK-021 | 2 | must | WI-1.461, WI-2.485 |
 | BLK | FR-BLK-022 | 2 | must | WI-0.088, WI-0.089, WI-2.521 |
@@ -1239,9 +1239,9 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-006 | 1 | must | WI-1.466 |
 | GUI | FR-GUI-007 | 1 | must | WI-1.409, WI-1.456 |
 | GUI | FR-GUI-008 | 2 | must | WI-1.466 |
-| GUI | FR-GUI-009 | 2 | must | WI-1.456, WI-2.482 |
+| GUI | FR-GUI-009 | 2 | must | WI-1.456, WI-2.482, WI-2.482b |
 | GUI | FR-GUI-010 | 2 | must | WI-2.483 |
-| GUI | FR-GUI-011 | 2 | should | WI-1.452, WI-2.482 |
+| GUI | FR-GUI-011 | 2 | should | WI-1.452, WI-2.482, WI-2.482b |
 | GUI | FR-GUI-012 | 1 | must | WI-1.453, WI-1.457 |
 | GUI | FR-GUI-013 | 1 | must | WI-1.457, WI-1.460 |
 | GUI | FR-GUI-014 | 1 | must | WI-1.458 |
@@ -1264,7 +1264,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
 | GUI | FR-GUI-032 | 4 | nice | WI-4.112, WI-4.470 |
 | GUI | FR-GUI-101 | 1 | must | WI-1.452, WI-1.576 |
-| GUI | FR-GUI-102 | 1 | must | WI-1.457, WI-2.482 |
+| GUI | FR-GUI-102 | 1 | must | WI-1.457, WI-2.482, WI-2.482b |
 | GUI | FR-GUI-103 | 2 | should | WI-2.487 |
 | CLI | FR-CLI-001 | 1 | must | WI-1.500 |
 | CLI | FR-CLI-002 | 1 | must | WI-1.501 |
