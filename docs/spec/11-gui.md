@@ -222,7 +222,7 @@ Common rules for every panel: (a) title bar with name, context menu (Detach / Cl
 **Purpose.** Explain the colours/shapes of the active overlay mode; configure heatmap range and LUT.
 **Data source.** `ovt_render_legend(OverlayConfig)` (Chapter 10 WI-2.439), `OverlayConfig`.
 **Layout.** Vertical list `[swatch] name` (swatch kinds: fill, line, arrow, hatch); below, for heatmaps: LUT combo (viridis, cividis, turbo, jet, hot), range mode (auto / fixed with two spin boxes), gradient bar with min/max/unit labels (e.g. `QP 22 … 40`, `bits 64 … 8192 (log)`), alpha slider.
-**Interactions.** Clicking a legend entry toggles that layer; hovering highlights blocks of that class on the Picture (sets a `highlight_class` field in `OverlayConfig` — the fill pass dims other classes to 20 %).
+**Interactions.** Clicking a legend entry toggles that layer; hovering highlights blocks of that class on the Picture (sets `OverlayConfig::highlight_class`, chapter 10 §10.2.5; the fill passes dim other classes to 20 %, chapter 10 WI-2.431b; until that lands the hover state lives in the app's `OverlayModes`, #1034).
 **States.** Hidden when no overlays; shows "Analysis pending" when the mode needs block data that is missing.
 **Performance.** Trivial.
 
@@ -940,7 +940,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Depends on:** WI-2.480, WI-2.431, WI-2.432, WI-2.433, WI-2.434, WI-2.435, WI-2.436, WI-2.439.
 **Produces:** `app/src/overlay_modes.{h,cpp}`, `app/qml/panels/LegendPanel.qml`, `app/tests/models/test_overlay_modes.cpp`.
 **Interface:** §11.4.2 table → `OverlayConfig` (chapter 10 §10.2.3); `ovt_render_legend`.
-**Steps:** 1. Preset table. 2. Letter toggles with per-mode persistence. 3. Legend panel bound to `ovt_render_legend`. 4. Highlight-class hover.
+**Steps:** 1. Preset table. 2. Letter toggles with per-mode persistence. 3. Legend panel bound to `ovt_render_legend`. 4. Highlight-class hover (app-side state; `OverlayConfig::highlight_class` and the render-side dimming are WI-2.431b, #1034). The `K` toggle sets `OverlayConfig::cvd_palette` (chapter 10 §10.2.5).
 **Acceptance tests:** 1. Given an analysed frame, When `F3` then `M` are pressed, Then `layers` has no `Mv*` bits, and When `M` is pressed again, Then they are restored. 2. Given an analysed HEVC or AV1 frame, When `F5` is pressed, Then the legend shows the QP gradient 0–51 for HEVC and 0–255 for AV1.
 **Size:** M.
 **Notes / pitfalls:** presets are data, not code paths; a mode the plugin cannot serve shows "n/a (plugin)" instead of an empty picture.

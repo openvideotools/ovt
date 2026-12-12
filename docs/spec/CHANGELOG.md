@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc83 — 2026-12-12
+
+PATCH-level: spec-amendment pass 58 folds the accepted answers of `spec-question` issues #1033, #1034 and #1037 (rulings 2026-12-12 under the Level-3 rule; all low risk, no public C header, schema, plugin ABI or CLI grammar change; `OverlayConfig` is the `render/include` C++ struct). No requirement text change.
+
+- 13 §13.6.1 manifest block and Notes, `### WI-0.071` Notes — module paths are relative to the manifest (`modules/<dep>.json`); modules added for `pugixml`, `json-schema-validator`, `fast-float` and `vulkan-headers` (every `vcpkg.json` dependency the KDE 6.8 runtime lacks; `zstd`, `lcms2`, `curl` come from the runtime; `tools/gen_flatpak_sources.py` derives the set); the in-tree `sources:` entry is `type: dir` / `path: ..`, the Flathub copy swaps in `type: git` with tag and commit at release (WI-0.036) — WI-0.071 (#1033)
+- 10 §10.2.5 `OverlayConfig`, `### WI-2.437` Notes, new `### WI-2.431b`, 11 §11.3.3, `### WI-2.481` step 4, 16 §16.4 row — `bool cvd_palette` (palette and halo textures from `kOverlayColorsCvd`/`kOverlayHaloCvd`, set by `K`, in the WI-2.437 cache key) and `uint8_t highlight_class = 0xFF` (hovered legend row, draw-time uniform, not in the key); the 20 % dimming of other classes in the fill passes is the new follow-up WI-2.431b (S, M2.2, depends WI-2.431, WI-2.436, WI-2.481), WI-2.481 keeps the hover app-side until then — WI-2.481, WI-2.431b (#1034)
+- 14 `### WI-1.573` Produces/Interface/Steps/acceptance test 3/Notes, new `### WI-1.573b`, 16 §16.4 rows — the index is compared in-process with the committed oracle goldens (`test_index_golden.cpp` for the AV1 `inspect` parity; ffprobe, HM and JM parity in the existing index tests) and no `tests/golden/<codec>/<id>.ovt-index.json` is committed while `ovt index` (WI-1.505) does not exist; split per §16.2.6: part a PR #1039 (acceptance tests 1–2), part b WI-1.573b (S, M1.3, depends WI-1.573, WI-1.125): `bench_index_*` and acceptance test 3 with the M1 record; phase counts 1 → 132, 2 → 53, total 401 — WI-1.573, WI-1.573b (#1037)
+- 07 `### WI-1.108` acceptance test 2 — wording: "for which A.2.2 forbids slice groups" (reviewer nit on PR #1030)
+
 ## 1.0.0-rc82 — 2026-12-12
 
 PATCH-level: spec-amendment pass 57 folds the accepted answer of `spec-question` issue #1028 (ruling 2026-12-12 under the Level-3 rule; low risk, test-only consequence, no public interface change). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
