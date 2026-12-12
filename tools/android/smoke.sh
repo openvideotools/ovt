@@ -67,7 +67,7 @@ excerpt() {
   local pid
   pid="$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' | awk '{print $1}')" || pid=""
   echo "---- logcat excerpt (app pid '${pid:-none}', OVT, Qt, crash banners) ----"
-  { grep -E "OVT|Qt|FATAL|Fatal signal|DEBUG  |org.openvideotools" "$out/logcat.txt" || true
+  { grep -E "OVT|Qt|FATAL|AndroidRuntime|Fatal signal|DEBUG  |org.openvideotools" "$out/logcat.txt" || true
     if [ -n "$pid" ]; then grep -E "^[0-9-]+ [0-9:.]+ +$pid " "$out/logcat.txt" || true; fi
   } | grep -vE 'RuntimeInit|Using default boot image|Leaving lock profiling|Calling main entry|Shutting down VM|AppsFilter' |
     sort -u | tail -n 80 || true
