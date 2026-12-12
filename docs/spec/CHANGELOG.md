@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc82 — 2026-12-12
+
+PATCH-level: spec-amendment pass 57 folds the accepted answer of `spec-question` issue #1028 (ruling 2026-12-12 under the Level-3 rule; low risk, test-only consequence, no public interface change). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 07 `### WI-1.108` acceptance test 2 — the FMO stream is `FM1_BT_B` (Baseline, FMO and ASO, 176×144, already in the manifest and the `h264-ps-golden` list): the test selects its PPS with `pic_parameter_set_id == 7` (the first of its eight PPSs has map type 0) and expects `num_slice_groups_minus1 == 6`, `slice_group_map_type == 6` and 99 `slice_group_id` entries equal to `PicSizeInMapUnits`; `CAPAMA3_Sand_F` is Main profile (A.2.2 forbids slice groups) and reports map type 0, so it was the wrong stream; test `h264_pps_corpus_fm1_bt_b_fmo6` replaces `h264_pps_corpus_capama3_fmo` — WI-1.108 (#1028)
+
 ## 1.0.0-rc81 — 2026-12-06
 
 PATCH-level: spec-amendment pass 56 folds the accepted answer of `spec-question` issue #1017 (Reviewer C triage 2026-12-06; low risk, no public interface change). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
