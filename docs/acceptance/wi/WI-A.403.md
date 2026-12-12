@@ -5,7 +5,11 @@ Date: 2026-11-17. Spec version: 1.0-rc41. Commit: the head of the WI-A.403 pull 
 
 Both acceptance tests need the Android emulator (or a device) with the APK built by the `android-build` CI job, which
 the cloud container that implemented the WI does not have (no Android SDK, NDK or emulator can be downloaded there).
-They are owed until the emulator smoke of #487 lands, with the steps below.
+The CI job `android-emulator-smoke` (WI-0.035) runs them on every Android-touching pull request: step 5 of
+`tools/android/smoke.sh` starts the in-app self-check below and requires `result=PASS` for both. That emulator
+renders through SwiftShader (`-gpu swiftshader_indirect`). If it cannot create the `Interop::None` reference surface
+(libplacebo's Vulkan backend), the step only prints a warning that AT1/AT2 are not evidenced; such a run is not
+acceptance evidence, and the real-GPU run on the Mac Mini (`-gpu host`) below stays required.
 
 ## Automated checks that do run
 
@@ -60,7 +64,7 @@ Self-check line: `OVT: picture-selftest AT1 backend=OpenGL interop=gl-texture si
 ... result=PASS` (frame 0 of sdr709_ramp, built from its pattern definition; pass when at most 0.1 % of the pixels
 differ by more than 1 per channel, the interop is `gl-texture` and PictureHost reports no error).
 
-Result: owed (Mac Mini run).
+Result: CI (`android-emulator-smoke` step 5) and Mac Mini run, recorded below when available.
 
 ## Test 2: 300 frames with the fence path show no partially rendered texture
 
@@ -71,4 +75,4 @@ than 1 per channel. A frame sampled before the surface finished it would show th
 tolerance replaces "checksum equal" because the GL and Vulkan backends of libplacebo may round differently; `exact`
 counts the frames whose bytes are identical as well.
 
-Result: owed (Mac Mini run).
+Result: CI (`android-emulator-smoke` step 5) and Mac Mini run, recorded below when available.
