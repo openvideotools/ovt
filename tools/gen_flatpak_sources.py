@@ -58,7 +58,6 @@ CLEANUP = [
 # vcpkg ports built from source, in dependency order. `opts` mirror the vcpkg portfile options; patches of the
 # vcpkg port are used only where they matter on Linux (the overlays' patches are vendored in the repository, the
 # nlohmann-json fixes in flatpak/vcpkg-patches/).
-# SPEC-ASSUMPTION(#1033): pugixml, json-schema-validator, fast-float and vulkan-headers are added to the spec list.
 VCPKG_MODULES: list[dict] = [
     {"port": "fmt", "opts": ["-DFMT_TEST=OFF", "-DFMT_DOC=OFF"]},
     {
