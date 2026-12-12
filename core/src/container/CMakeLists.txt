@@ -15,6 +15,7 @@ target_sources(
           isobmff/box_registry.gen.cpp
           isobmff/box_walk.cpp
           isobmff/brands.cpp
+          isobmff/cenc.cpp
           isobmff/brands_samples.cpp
           isobmff/decoders/fragment_boxes.cpp
           isobmff/decoders/index_boxes.cpp
@@ -27,6 +28,7 @@ target_sources(
           isobmff/decoders/pssh_systems.cpp
           isobmff/decoders/quicktime.cpp
           isobmff/decoders/sample_entries.cpp
+          isobmff/decoders/sample_groups.cpp
           isobmff/decoders/sample_tables.cpp
           isobmff/decoders/udta.cpp
           isobmff/decoders/uuid_boxes.cpp

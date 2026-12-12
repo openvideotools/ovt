@@ -382,6 +382,20 @@ TEST_CASE("container stream: a Matroska H.264 corpus entry equals its Annex B tw
   std::filesystem::remove(twin);
 }
 
+TEST_CASE("container stream: a header-stripped Matroska corpus entry equals its Annex B twin (WI-1.126c, #992)",
+          "[index][container][fast][needs-corpus]") {
+  // test3.mkv strips the top two bytes of every frame's 4-byte NAL length (ContentCompSettings 00 00): the units
+  // are located after the stripped prefix and read back their own bytes.
+  const auto mkv = ovt::test::corpus_or_skip("mkv_test3");
+  const auto twin = annexb_twin(mkv, std::filesystem::temp_directory_path() / "ovt_wi1126c_mkv_test3.264");
+  check_twins(mkv, twin, fb::Codec::H264);
+  const Indexed x(mkv, -1);
+  CHECK(has_diag(x.si(), "CNT-0001", "libavformat"));
+  CHECK_FALSE(has_diag(x.si(), "CNT-0001", "not stored contiguously"));
+  check_units(x, mkv);
+  std::filesystem::remove(twin);
+}
+
 // ---- decoder configuration records ----------------------------------------------------------------------------
 
 TEST_CASE("container stream: avcC / hvcC / av1C records", "[index][container][fast]") {

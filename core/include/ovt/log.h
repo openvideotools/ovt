@@ -48,13 +48,13 @@ typedef void (*ovt_log_fn)(int level, const char* module, const char* msg, void*
  * delivered on another thread may still reach the previous logger after this returns, so keep the previous
  * @p user valid until no other thread can be logging. Never fails.
  */
-OVT_API void ovt_set_logger(ovt_log_fn fn, void* user);
+OVT_API void ovt_set_logger(ovt_log_fn fn, void* user) OVT_NOEXCEPT;
 
 /**
  * Sets the threshold: lines below @p level are not formatted at all. Values below 0 are treated as 0
  * and above OVT_LOG_OFF as OVT_LOG_OFF. The default is OVT_LOG_WARN. Thread-safe; never fails.
  */
-OVT_API void ovt_set_log_level(int level);
+OVT_API void ovt_set_log_level(int level) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "api/buffer.hpp"
+#include "api/last_error.hpp"
 #include "container/container.hpp"
 #include "container/format.hpp"
 #include "demux/demuxer.h"
@@ -114,7 +115,8 @@ std::vector<uint8_t> pack_diagnostic_list(const std::vector<fb::DiagnosticT>& di
 
 extern "C" {
 
-OVT_API ovt_status ovt_container_demux_check(ovt_Container* container, ovt_Buffer* out) {
+OVT_API ovt_status ovt_container_demux_check(ovt_Container* container, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (container == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }

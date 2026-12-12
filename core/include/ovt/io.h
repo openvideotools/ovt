@@ -33,7 +33,7 @@ typedef struct ovt_File ovt_File;
  *         or an empty file; OVT_E_IO when the operating system refuses the open or a read. *@p out is set to
  *         NULL on failure.
  */
-OVT_API ovt_status ovt_file_open(const char* path, ovt_File** out);
+OVT_API ovt_status ovt_file_open(const char* path, ovt_File** out) OVT_NOEXCEPT;
 
 /**
  * Opens an already-open, readable descriptor @p fd.
@@ -54,10 +54,10 @@ OVT_API ovt_status ovt_file_open(const char* path, ovt_File** out);
  *         failure.
  */
 OVT_API ovt_status ovt_file_open_fd(int fd, uint64_t size, int take_ownership, const char* display_name,
-                                    ovt_File** out);
+                                    ovt_File** out) OVT_NOEXCEPT;
 
 /** Size of the file in bytes; 0 for a NULL @p file. */
-OVT_API uint64_t ovt_file_size(const ovt_File* file);
+OVT_API uint64_t ovt_file_size(const ovt_File* file) OVT_NOEXCEPT;
 
 /**
  * Copies up to @p len bytes starting at @p offset into @p dst. *@p out_read (nullable) receives the number of
@@ -67,16 +67,17 @@ OVT_API uint64_t ovt_file_size(const ovt_File* file);
  * @return OVT_OK; OVT_E_INVALID_ARG for a NULL @p file, a NULL @p dst with @p len > 0, or @p len > 2^31;
  *         OVT_E_IO when the operating system reports a read error.
  */
-OVT_API ovt_status ovt_file_read(ovt_File* file, uint64_t offset, uint8_t* dst, size_t len, size_t* out_read);
+OVT_API ovt_status ovt_file_read(ovt_File* file, uint64_t offset, uint8_t* dst, size_t len,
+                                 size_t* out_read) OVT_NOEXCEPT;
 
 /**
  * The path given to ovt_file_open(), or the display name given to ovt_file_open_fd() (`fd:<n>` by default).
  * Owned by the handle and valid until ovt_file_close(); NULL for a NULL @p file.
  */
-OVT_API const char* ovt_file_display_name(const ovt_File* file);
+OVT_API const char* ovt_file_display_name(const ovt_File* file) OVT_NOEXCEPT;
 
 /** Closes @p file (NULL is a no-op). Call it only after every container opened on the file is closed. */
-OVT_API void ovt_file_close(ovt_File* file);
+OVT_API void ovt_file_close(ovt_File* file) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }

@@ -121,7 +121,8 @@ ovt_status guarded(const char* what, Fn&& fn) noexcept {
 extern "C" {
 
 OVT_API ovt_status ovt_fb_to_json(const uint8_t* fb, size_t len, const char* root_type, int pretty,
-                                  ovt_Buffer* out_text) {
+                                  ovt_Buffer* out_text) noexcept {
+  ovt::api::clear_last_error();
   zero(out_text);
   if (fb == nullptr || root_type == nullptr || out_text == nullptr) {
     return OVT_E_INVALID_ARG;
@@ -138,7 +139,8 @@ OVT_API ovt_status ovt_fb_to_json(const uint8_t* fb, size_t len, const char* roo
   });
 }
 
-OVT_API ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_Buffer* out_fb) {
+OVT_API ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_Buffer* out_fb) noexcept {
+  ovt::api::clear_last_error();
   zero(out_fb);
   if (json == nullptr || root_type == nullptr || out_fb == nullptr) {
     return OVT_E_INVALID_ARG;

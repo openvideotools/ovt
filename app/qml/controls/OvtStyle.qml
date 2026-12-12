@@ -41,5 +41,22 @@ QtObject {
     readonly property int spacing: 6
     readonly property int radius: 3
     readonly property int fontSize: 13
-    readonly property int minHitTarget: Qt.platform.os === "android" ? 48 : 24
+    // §11.5.4: 48 dip hit areas on touch, 24 dip with a mouse. `touch` follows the platform; tests set it to run the
+    // touch layout on a desktop.
+    property bool touch: Qt.platform.os === "android"
+    readonly property int minHitTarget: touch ? 48 : 24
+
+    // The implicit size of a control raised to the hit target (WI-A.453b): `implicitHeight: OvtStyle.hitHeight(this)`.
+    // Never smaller than the control's natural size (background, or content plus padding), so the mouse layout keeps
+    // its look and only a touch layout grows.
+    function hitHeight(c) {
+        const content = (c.implicitContentHeight !== undefined ? c.implicitContentHeight : c.contentHeight) || 0
+        return Math.max(minHitTarget, (c.implicitBackgroundHeight || 0) + (c.topInset || 0) + (c.bottomInset || 0),
+                        content + (c.topPadding || 0) + (c.bottomPadding || 0))
+    }
+    function hitWidth(c) {
+        const content = (c.implicitContentWidth !== undefined ? c.implicitContentWidth : c.contentWidth) || 0
+        return Math.max(minHitTarget, (c.implicitBackgroundWidth || 0) + (c.leftInset || 0) + (c.rightInset || 0),
+                        content + (c.leftPadding || 0) + (c.rightPadding || 0))
+    }
 }

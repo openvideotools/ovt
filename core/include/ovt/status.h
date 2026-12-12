@@ -24,6 +24,16 @@
 #endif
 /* clang-format on */
 
+/**
+ * Ends every OVT_API declaration (chapter 12 §12.3.1 rule 8, §12.3.3): `noexcept` in C++, so a definition that
+ * is not spelled `noexcept` fails to compile; empty in C, so C11 callers see no exception specification.
+ */
+#ifdef __cplusplus
+#define OVT_NOEXCEPT noexcept
+#else
+#define OVT_NOEXCEPT
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -58,29 +68,31 @@ typedef struct ovt_Buffer {
  * outside the enum. Never fails. The returned string is a static constant owned by the library and
  * MUST NOT be freed.
  */
-OVT_API const char* ovt_status_string(ovt_status status);
+OVT_API const char* ovt_status_string(ovt_status status) OVT_NOEXCEPT;
 
 /**
  * Releases a caller-owned buffer (one returned through an out-parameter, rule 12.3.1.3a) and zeroes
  * @p buf. A no-op on a zeroed buffer or a NULL pointer. MUST NOT be called on a buffer returned by
  * value, which the library owns.
  */
-OVT_API void ovt_buffer_free(ovt_Buffer* buf);
+OVT_API void ovt_buffer_free(ovt_Buffer* buf) OVT_NOEXCEPT;
 
 /**
  * Last error detail for the calling thread as a Diagnostic FlatBuffer (code, message, spec_ref; a span for
- * parser errors). Set by a call that fails with detail, and cleared on entry by every call that passes through
- * the boundary guard of rule 12.3.1.8 (the exception-converting entry points); an empty buffer means "no detail".
+ * parser errors). Set by a call that fails with detail, and cleared on entry by every other call, except the
+ * trivial ones that return no ovt_status (handle accessors, close and free functions, ovt_job_cancel, version
+ * strings, ovt_status_string and the two last-error readers; rule 12.3.1.8, WI-1.511b); an empty buffer means
+ * "no detail".
  * By-value return: owned by the library (rule 12.3.1.3b), valid until the next API call on this thread; MUST
  * NOT be freed.
  */
-OVT_API ovt_Buffer ovt_last_error(void);
+OVT_API ovt_Buffer ovt_last_error(void) OVT_NOEXCEPT;
 
 /**
  * The same last error as JSON, or "null" when the last call on this thread succeeded. Owned by the
  * library, valid until the next API call on this thread; MUST NOT be freed.
  */
-OVT_API const char* ovt_last_error_json(void);
+OVT_API const char* ovt_last_error_json(void) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }

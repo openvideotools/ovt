@@ -1,0 +1,281 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// WI-A.453: the touch column of the gesture table (chapter 11 §11.4.4), right-click and the keyboard route to the
+// context menu (§11.5.3), and the hit areas of §11.5.4. TouchHandlers is tested on its own with synthetic touch
+// events (pinch, long-press, two-finger tap); the Picture panel is tested with the same events and with a mouse.
+// Acceptance test 1 here uses a synthetic pinch on the panel (the emulator half is test_desktop_idioms.py on a
+// device), test 2 a right-click on the picture (the ChromeOS half is the same script), test 3 the touch-target
+// scan with OvtStyle.touch on at 900 dp.
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Window
+import QtTest
+import OvtStudio
+
+TestCase {
+    id: testCase
+
+    name: "Touch"
+    when: windowShown
+
+    property var zooms: []
+    property var presses: []
+    property var taps: []
+
+    QtObject {
+        id: fakeActions
+
+        signal activated(string id)
+
+        function isEnabled(id) { return false }
+        function shortcutText(id) { return "" }
+        function trigger(id) {}
+    }
+
+    Window {
+        id: handlerWindow
+
+        width: 600
+        height: 400
+        visible: true
+
+        TouchHandlers {
+            id: handlers
+
+            objectName: "handlers"
+            anchors.fill: parent
+            onPinchZoom: function (factor, x, y) { testCase.zooms.push([factor, x, y]) }
+            onLongPressed: function (x, y) { testCase.presses.push([x, y]) }
+            onTwoFingerTapped: function (x, y) { testCase.taps.push([x, y]) }
+        }
+    }
+
+    Component {
+        id: panelComponent
+
+        PicturePanel {
+            property Window stage: Window {
+                width: 900
+                height: 760
+                visible: true
+            }
+            parent: stage.contentItem
+            panelId: "picture"
+            shellActions: fakeActions
+            width: 900
+            height: 760
+        }
+    }
+
+    function init() {
+        zooms = []
+        presses = []
+        taps = []
+        Project.closeAll()
+        Selection.clearSelection("test")
+    }
+    function cleanup() {
+        Project.closeAll()
+        Selection.clearSelection("test")
+        OvtStyle.touch = Qt.platform.os === "android"
+    }
+
+    function findByName(item, objectName) {
+        if (item.objectName === objectName)
+            return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const found = findByName(item.children[i], objectName)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function openPanel() {
+        const panel = createTemporaryObject(panelComponent, testCase)
+        verify(panel !== null)
+        Project.openFile(Qt.resolvedUrl("tst_touch.qml"))
+        compare(Project.fileCount, 1)
+        tryVerify(function () { return findByName(panel, "pictureInput").visible })
+        if (Platform.pictureHostAvailable)
+            tryVerify(function () { return panel.host !== null })
+        waitForRendering(panel)
+        panel.controller.setPicture(1920, 1080, Qt.rect(0, 0, 0, 0))
+        verify(panel.controller.hasPicture)
+        return panel
+    }
+
+    // Two fingers moving apart in steps; the handler needs distinct timestamps to see each step.
+    function pinchOut(item, cx, cy, from, to) {
+        const t = touchEvent(item)
+        t.press(0, item, cx - from, cy).press(1, item, cx + from, cy).commit()
+        for (let i = 1; i <= 10; ++i) {
+            wait(20)
+            const d = from + (to - from) * i / 10
+            t.move(0, item, cx - d, cy).move(1, item, cx + d, cy).commit()
+        }
+        t.release(0, item, cx - to, cy).release(1, item, cx + to, cy).commit()
+    }
+
+    // ---- TouchHandlers on its own ------------------------------------------------------------------------------
+
+    function test_handlers_pinchReportsZoomAboutCentroid() {
+        pinchOut(handlers, 300, 200, 50, 150)
+        verify(zooms.length > 0)
+        let total = 1
+        for (const z of zooms)
+            total *= z[0]
+        verify(total > 1.8)
+        fuzzyCompare(zooms[zooms.length - 1][1], 300, 5)
+        fuzzyCompare(zooms[zooms.length - 1][2], 200, 5)
+    }
+
+    function test_handlers_longPress600ms() {
+        const t = touchEvent(handlers)
+        t.press(0, handlers, 100, 120).commit()
+        wait(750)
+        t.release(0, handlers, 100, 120).commit()
+        compare(presses.length, 1)
+        fuzzyCompare(presses[0][0], 100, 2)
+        fuzzyCompare(presses[0][1], 120, 2)
+    }
+
+    function test_handlers_shortTapIsNoLongPress() {
+        const t = touchEvent(handlers)
+        t.press(0, handlers, 100, 120).commit()
+        wait(100)
+        t.release(0, handlers, 100, 120).commit()
+        compare(presses.length, 0)
+    }
+
+    function test_handlers_twoFingerTap() {
+        const t = touchEvent(handlers)
+        t.press(0, handlers, 250, 200).press(1, handlers, 350, 200).commit()
+        wait(60)
+        t.release(0, handlers, 250, 200).release(1, handlers, 350, 200).commit()
+        compare(taps.length, 1)
+        fuzzyCompare(taps[0][0], 300, 5)
+        compare(zooms.length, 0)  // a tap is not a pinch
+    }
+
+    // ---- The Picture panel ---------------------------------------------------------------------------------------
+
+    // AT1 (panel half): Given a frame, When a pinch is performed, Then zoom changes about the centroid: the image
+    // point under the centroid stays within one image pixel.
+    function test_at1_pinchZoomsAboutCentroid() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        c.zoomTo(1)
+        const dpr = c.viewportWidth / input.width
+        const cx = 400 / dpr
+        const cy = 300 / dpr
+        const before = c.pick(400, 300)
+        verify(before.x >= 0)
+        const touch = findByName(panel, "pictureTouch")
+        pinchOut(input, cx, cy, 40, 120)
+        verify(c.zoom > 1.8, "zoom " + c.zoom + " pinching " + touch.pinching + " enabled " + touch.gesturesEnabled
+               + " dpr " + dpr + " size " + input.width + "x" + input.height)
+        const after = c.pick(400, 300)
+        verify(Math.abs(after.x - before.x) <= 1)
+        verify(Math.abs(after.y - before.y) <= 1)
+    }
+
+    // AT2: Given a mouse, When the picture is right-clicked, Then the context menu opens (ChromeOS delivers the
+    // right button as a mouse event). Its "Details" entry waits for block hit-testing (§11.4.4 / §11.5.3, rc63).
+    function test_at2_rightClickOpensContextMenu() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        verify(!panel.contextMenu.visible)
+        mouseClick(input, 200, 150, Qt.RightButton)
+        tryVerify(function () { return panel.contextMenu.visible })
+        verify(!findMenuItem(panel.contextMenu, "pictureMenuDetails").enabled)
+        panel.contextMenu.close()
+    }
+
+    function findMenuItem(menu, objectName) {
+        for (let i = 0; i < menu.count; ++i) {
+            if (menu.itemAt(i).objectName === objectName)
+                return menu.itemAt(i)
+        }
+        return null
+    }
+
+    function test_twoFingerTapOpensContextMenu() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const t = touchEvent(input)
+        t.press(0, input, 300, 300).press(1, input, 380, 300).commit()
+        wait(60)
+        t.release(0, input, 300, 300).release(1, input, 380, 300).commit()
+        tryVerify(function () { return panel.contextMenu.visible })
+        panel.contextMenu.close()
+    }
+
+    function test_longPressPinsProbe() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        c.zoomTo(1)
+        compare(c.probe.x, -1)
+        const t = touchEvent(input)
+        t.press(0, input, 300, 300).commit()
+        wait(750)
+        t.release(0, input, 300, 300).commit()
+        tryVerify(function () { return c.probe.x >= 0 })
+    }
+
+    // Keyboard parity: Shift+F10 opens the same menu (the Menu key does too, it cannot be sent to every platform).
+    function test_shiftF10OpensContextMenu() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        input.forceActiveFocus()
+        keyClick(Qt.Key_F10, Qt.ShiftModifier)
+        tryVerify(function () { return panel.contextMenu.visible })
+        panel.contextMenu.close()
+    }
+
+    function test_menuProbeEntryPinsProbe() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        mouseClick(input, 300, 300, Qt.RightButton)
+        tryVerify(function () { return panel.contextMenu.visible })
+        const entry = findMenuItem(panel.contextMenu, "pictureMenuProbe")
+        verify(entry.enabled)
+        entry.triggered()
+        verify(panel.controller.probe.x >= 0)
+        panel.contextMenu.close()
+    }
+
+    // ---- Hit areas (§11.5.4) -------------------------------------------------------------------------------------
+
+    // Controls whose hit area is the item itself: every visible one must be at least 48 dip on both axes.
+    function collectControls(item, found) {
+        if (!item.visible)
+            return
+        if (item instanceof AbstractButton || item instanceof ComboBox) {
+            found.push(item)
+        }
+        for (let i = 0; i < item.children.length; ++i)
+            collectControls(item.children[i], found)
+    }
+
+    // AT3 (panel half): Given the Picture panel at 900 dp width with the touch layout, Then all its controls are
+    // at least 48 x 48 dip. (The shell-wide scan runs on a device in test_desktop_idioms.py.)
+    function test_at3_touchTargets48dip() {
+        Platform.widthDp = 900
+        OvtStyle.touch = true
+        compare(OvtStyle.minHitTarget, 48)
+        const panel = openPanel()
+        const found = []
+        collectControls(panel, found)
+        verify(found.length > 0)
+        for (const control of found) {
+            verify(control.height >= 48, control.objectName + " height " + control.height)
+            verify(control.width >= 48, control.objectName + " width " + control.width)
+        }
+        Platform.widthDp = 1280
+    }
+}
