@@ -762,18 +762,23 @@ add-extensions:
 modules:
   # Dependencies that the KDE 6.8 runtime/SDK does not provide are built here from release tarballs (hashes generated from third_party/VERSIONS.md
   # and vcpkg's port versions by tools/gen_flatpak_sources.py). Flathub builds have no network: vcpkg is NOT used (OVT_USE_VCPKG=OFF).
-  - flatpak/modules/fmt.json
-  - flatpak/modules/spdlog.json
-  - flatpak/modules/flatbuffers.json
-  - flatpak/modules/highway.json
-  - flatpak/modules/cli11.json
-  - flatpak/modules/xxhash.json
-  - flatpak/modules/nlohmann-json.json
-  - flatpak/modules/glslang.json
-  - flatpak/modules/libplacebo.json      # Meson module with the options of §13.3.1 (the SDK's libplacebo lacks lcms/glslang settings OVT needs)
-  - flatpak/modules/libaom.json          # CMake module with CONFIG_INSPECTION=1 CONFIG_ACCOUNTING=1
-  - flatpak/modules/libvmaf.json
-  - flatpak/modules/zimg.json
+  # Paths are relative to the manifest (flatpak-builder resolves them that way), so `modules/`, not `flatpak/modules/` (#1033).
+  - modules/fmt.json
+  - modules/spdlog.json
+  - modules/flatbuffers.json
+  - modules/highway.json
+  - modules/cli11.json
+  - modules/xxhash.json
+  - modules/nlohmann-json.json
+  - modules/pugixml.json
+  - modules/json-schema-validator.json
+  - modules/fast-float.json
+  - modules/vulkan-headers.json       # zstd, lcms2 and curl come from the runtime and have no module
+  - modules/glslang.json
+  - modules/libplacebo.json      # Meson module with the options of §13.3.1 (the SDK's libplacebo lacks lcms/glslang settings OVT needs)
+  - modules/libaom.json          # CMake module with CONFIG_INSPECTION=1 CONFIG_ACCOUNTING=1
+  - modules/libvmaf.json
+  - modules/zimg.json
   - name: ovt
     buildsystem: cmake-ninja
     builddir: true
@@ -793,13 +798,11 @@ modules:
       - -DOVT_ENABLE_UVQ=OFF               # ONNX Runtime is not built in the Flatpak (chapter 17 open item)
       - -DOVT_ENABLE_LTO=ON
     sources:
-      - type: git
-        url: https://github.com/openvideotools/ovt.git
-        tag: v1.2.0
-        commit: <sha>
+      - type: dir                        # the in-tree manifest builds the working tree; the Flathub copy swaps in `type: git` with url, `tag: v<version>` and `commit` at release time (WI-0.036, #1033)
+        path: ..
 ```
 
-Notes: the KDE 6.8 runtime provides Qt 6.8 and an FFmpeg with AVC/HEVC enabled; since the runtime, not OVT, ships the decoders, the Flathub build uses system FFmpeg and the patent-codec split is realised through the `Codecs` extension only for `libde265`-based deep analysis. Flathub forbids network during build and requires every source to be declared with a hash, hence the generated per-dependency module files under `flatpak/modules/` (one `sources:` entry each, `type: archive` with `sha256`) and `OVT_USE_VCPKG=OFF`; `tools/gen_flatpak_sources.py` regenerates them from `third_party/VERSIONS.md` and the vcpkg baseline so the Flatpak uses the same pins as every other build. The `Codecs` extension is built from `flatpak/org.openvideotools.Studio.Codecs.yml` with a `libde265` module (patched, §13.3.6) and `-DOVT_BUILD_PLUGIN_DE265=ON` only. `--filesystem=host:ro` is justified in the Flathub submission by the analyzer use-case (same as MediaInfo, Kdenlive).
+Notes: the KDE 6.8 runtime provides Qt 6.8 and an FFmpeg with AVC/HEVC enabled; since the runtime, not OVT, ships the decoders, the Flathub build uses system FFmpeg and the patent-codec split is realised through the `Codecs` extension only for `libde265`-based deep analysis. Flathub forbids network during build and requires every source to be declared with a hash, hence the generated per-dependency module files under `flatpak/modules/` (one `sources:` entry each, `type: archive` with `sha256`) and `OVT_USE_VCPKG=OFF`; `tools/gen_flatpak_sources.py` regenerates them from `third_party/VERSIONS.md` and the vcpkg baseline so the Flatpak uses the same pins as every other build. The `Codecs` extension is built from `flatpak/org.openvideotools.Studio.Codecs.yml` with a `libde265` module (patched, §13.3.6) and `-DOVT_BUILD_PLUGIN_DE265=ON` only. `--filesystem=host:ro` is justified in the Flathub submission by the analyzer use-case (same as MediaInfo, Kdenlive). The module set is every `vcpkg.json` dependency the KDE 6.8 runtime does not provide, which is why `pugixml`, `json-schema-validator`, `fast-float` and `vulkan-headers` have modules while `zstd`, `lcms2` and `curl` do not; `tools/gen_flatpak_sources.py` derives the set from the vcpkg baseline, so a new dependency gets its module there, not by hand. Module paths are relative to the manifest, and the in-tree `sources:` entry is `type: dir` (`path: ..`) because no release tag exists before WI-0.036 (#1033).
 
 ### 13.6.2 AppImage (`tools/linux/appimage.sh`)
 
@@ -1367,7 +1370,7 @@ Numbering: WI-0.000–0.009 repository and build skeleton; 0.010–0.029 third_p
 **Steps:** 1. Per-dependency module files generated from the pins; 2. main module; 3. `Codecs` extension; 4. metainfo/desktop; 5. offline `flatpak-builder` test.
 **Acceptance tests:** 1. Given sources fetched with `--download-only`, When `flatpak-builder --user --install build-dir flatpak/org.openvideotools.Studio.yml` runs offline, Then it succeeds. 2. Given the installed Flatpak, When `flatpak run org.openvideotools.Studio --self-test` runs, Then it exits 0 and `appstreamcli validate` passes on the metainfo.
 **Size:** M.
-**Notes / pitfalls:** Flathub rejects `extra-data` for libraries and any network use; every tarball needs a `sha256`.
+**Notes / pitfalls:** Flathub rejects `extra-data` for libraries and any network use; every tarball needs a `sha256`. Module paths relative to the manifest, the four extra modules and the `type: dir` in-tree source are §13.6.1 as amended by #1033 (PR #1035).
 ### WI-0.072 — Distro packaging skeletons (Debian, Fedora/RPM Fusion, Arch)
 **Goal:** `packaging/debian/` (control, rules using `linux-x64-distro` preset, binary package split §13.6.3), `packaging/rpm/ovt.spec` + `ovt-codecs-freeworld.spec`, `packaging/arch/PKGBUILD`; documentation `docs/dev/packaging.md`.
 **Depends on:** WI-0.008 (install tree), WI-0.012.
