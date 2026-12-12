@@ -14,7 +14,7 @@
  * makes playback_decoder_v2.h (chapter 12 §12.3.2). Like the other ABI headers it is self-contained C11 and
  * BSD-2-Clause, so the plugin links no part of libovt-core (chapter 0 §0.6.2).
  *
- * Division of labour (SPEC-ASSUMPTION(#1040): the table takes packets instead of a stream, see below): the HOST owns
+ * Division of labour (chapter 7 §7.6.3, ruled in #1040: the table takes packets instead of a stream): the HOST owns
  * the container (its libavformat Demuxer of chapter 8 §8.7, the StreamIndex, seeking to the RAP of §7.6.3 and the
  * display_index ↔ pts resolution of `FrameId`); the DECODER owns the codec: it receives the packets of one video
  * stream as libavformat delivers them (length-prefixed with the `avcC`/`hvcC` extradata of `codec_private`, or
