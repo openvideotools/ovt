@@ -35,14 +35,20 @@ Item {
             objectName: "hdrTabs"
             Layout.fillWidth: true
             TabButton {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "metadataTab"
                 text: HdrMetadataModel.warningCount > 0 ? qsTr("Metadata ⚠") : qsTr("Metadata")
             }
             TabButton {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "measurementsTab"
                 text: qsTr("Measurements")
             }
             TabButton {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "displayTab"
                 text: qsTr("Display")
             }
@@ -162,6 +168,8 @@ Item {
                                                  : qsTr("Per-frame measurement and the range scan are not available yet.")
                 }
                 Button {
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    implicitWidth: OvtStyle.hitWidth(this)
                     objectName: "scanRangeButton"
                     text: qsTr("Scan range…")
                     enabled: false
@@ -190,6 +198,8 @@ Item {
                         Switch {
                             id: hdrOutputToggle
 
+                            implicitHeight: OvtStyle.hitHeight(this)
+                            implicitWidth: OvtStyle.hitWidth(this)
                             objectName: "hdrOutputToggle"
                             readonly property string toolTipText: DisplayCaps.hdrCapable ? qsTr("Show HDR on this display (NATIVE mode)")
                                                                                          : DisplayCaps.reason
@@ -207,6 +217,7 @@ Item {
 
                     Label { text: qsTr("Tone map") }
                     ComboBox {
+                        implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "toneMapCombo"
                         model: ["Auto", "BT.2390", "BT.2446a", "Spline", "Clip", "None"]
                         currentIndex: HdrView.toneMap
@@ -216,6 +227,7 @@ Item {
 
                     Label { text: qsTr("Clip at (cd/m²)") }
                     SpinBox {
+                        implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "clipNits"
                         from: 1
                         to: 10000
@@ -229,6 +241,7 @@ Item {
 
                     Label { text: qsTr("Gamut map") }
                     ComboBox {
+                        implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "gamutMapCombo"
                         model: ["Perceptual", "Relative", "Saturation", "Absolute", "Desaturate", "Darken", "Clip",
                                 "Highlight"]
@@ -239,6 +252,7 @@ Item {
 
                     Label { text: qsTr("Target peak (cd/m², 0 = display)") }
                     SpinBox {
+                        implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "targetPeak"
                         from: 0
                         to: 10000
@@ -253,18 +267,24 @@ Item {
                     ColumnLayout {
                         spacing: 0
                         CheckBox {
+                            implicitHeight: OvtStyle.hitHeight(this)
+                            implicitWidth: OvtStyle.hitWidth(this)
                             objectName: "falseColorToggle"
                             text: qsTr("False colour (F12)")
                             checked: HdrView.falseColor
                             onToggled: HdrView.falseColor = checked
                         }
                         CheckBox {
+                            implicitHeight: OvtStyle.hitHeight(this)
+                            implicitWidth: OvtStyle.hitWidth(this)
                             objectName: "gamutClipToggle"
                             text: qsTr("Gamut-clip overlay")
                             checked: HdrView.gamutClipOverlay
                             onToggled: HdrView.gamutClipOverlay = checked
                         }
                         CheckBox {
+                            implicitHeight: OvtStyle.hitHeight(this)
+                            implicitWidth: OvtStyle.hitWidth(this)
                             objectName: "ditherToggle"
                             text: qsTr("Dither")
                             checked: HdrView.dither
@@ -277,6 +297,7 @@ Item {
                         visible: Platform.isMacOS
                     }
                     ComboBox {
+                        implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "macEncodingCombo"
                         visible: Platform.isMacOS
                         model: ["scRGB (extended linear)", "System PQ"]
@@ -292,6 +313,8 @@ Item {
                     }
 
                     Button {
+                        implicitHeight: OvtStyle.hitHeight(this)
+                        implicitWidth: OvtStyle.hitWidth(this)
                         text: qsTr("Reset")
                         onClicked: HdrView.reset()
                     }

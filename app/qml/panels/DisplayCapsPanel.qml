@@ -36,6 +36,8 @@ Item {
             Layout.fillWidth: true
             Layout.margins: OvtStyle.spacing
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "reprobeButton"
                 text: qsTr("Re-probe")
                 enabled: !DisplayCaps.probing
@@ -49,6 +51,8 @@ Item {
                 Layout.preferredWidth: 24
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "testPatternButton"
                 text: qsTr("Show test pattern")
                 checkable: true
@@ -57,6 +61,8 @@ Item {
             }
             Item { Layout.fillWidth: true }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "copyReportButton"
                 text: qsTr("Copy report")
                 onClicked: DisplayCaps.copyReport()

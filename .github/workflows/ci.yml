@@ -290,10 +290,13 @@ jobs:
             exit 1
           }
 
+  # 80 minutes: the budget with a warm cache is 40 min (WI-0.030 acceptance test 2), but the repository's caches are over
+  # the 10 GB cap and get evicted within hours. A run that finds none of them (ccache, third_party prefix, Qt, corpora,
+  # ffmpeg image) needs about 57 min to build and 5 min to test, and 60 minutes cancelled it in the tests (#998, #1006).
   build-linux-x64:
     if: vars.OVT_HOSTED_RUNNERS != 'off' # the owner's switch; see the header
     runs-on: ubuntu-22.04
-    timeout-minutes: 60 # budget with a warm cache: 40 min (WI-0.030 acceptance test 2)
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
@@ -448,7 +451,7 @@ jobs:
       - name: Build the GUI targets
         run: >-
           cmake --build --preset linux-x64-release --target ovt_studio ovt_studio_screenshots ovt_tests_app_models
-          ovt_tests_app_testipc ovt_tests_app_qml ovt_tests_app_picture
+          ovt_tests_app_testipc ovt_tests_app_qml ovt_tests_app_a11y ovt_tests_app_picture
 
       # QT_QPA_PLATFORM=offscreen is set by the tests themselves; ovt-studio runs with OVT_RENDER_STUB=1 (conftest.py).
       - name: GUI tests (ctest -L gui)

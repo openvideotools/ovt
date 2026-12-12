@@ -2,6 +2,26 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc81 — 2026-12-06
+
+PATCH-level: spec-amendment pass 56 folds the accepted answer of `spec-question` issue #1017 (Reviewer C triage 2026-12-06; low risk, no public interface change). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 14 §14.4.1 Tolerance, AV1 sentence — an OBU without `obu_size` (Annex B, or the last OBU of a sample) is compared as re-framed with `obu_has_size_field = 1` and the shortest `obu_size`, as the WI-1.572 driver's `reframe_annexb_obu` does, because the golden traces the FFmpeg IVF copy where every OBU carries `obu_size`; a sample is a unit's `sample_index` — WI-1.126d, WI-1.572 (#1017)
+
+## 1.0.0-rc80 — 2026-12-06
+
+PATCH-level: spec-amendment pass 55 records the §16.2.6 split of WI-1.221 (coordinator ruling 2026-12-06 on PRs #809 and #1003) and folds the accepted answer of `spec-question` issue #1000 (Reviewer D ruling 2026-12-06 on PR #1001); both low risk, no public interface change. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 08 `### WI-1.221` Notes, new `### WI-1.221b`, 16 §16.4 rows, 04 §4.17 `FR-CNT-008` row — part a (PR #809, merged) is the `moov` samples (`sinf`/`tenc` defaults, `stbl` `seig`, `saiz`/`saio`, constant IV for `cbcs`, `sample_clear_protected_ranges`, `Reader::encryption`, `ovt_container_encryption`, `moov` `pssh` list, one fuzz seed, `CNT-6002`/`6006`/`6007` (AVC)/`6008`/`6015`); acceptance test 1 runs on the 50 samples the corpus file holds, test 2 is the Mini record plus an in-memory `cbcs` test, test 3 on AVC; part b WI-1.221b (S, M1.3, PR #1003) is the fragment samples: `traf` `senc`/`saio`/`saiz`, fragment-local `seig`, `build_encryption_map` with a `FragmentTimeline*`, `CNT-6001`, `CNT-6014` IV-size inference, `CNT-6007` on HEVC (#812), two fragment fuzz seeds, corpus test `mpegff_video_cenc_roll_frag1s`; the WI-1.224 and WI-1.224c texts of rc79 now cite WI-1.221b; phase counts 1 → 131, total 399 — WI-1.221, WI-1.221b
+- 07 §7.6.3 `create`, 14 §14.7.1 fuzz table — `ctx->max_pixels = 35 651 584 + 64 × 16 888` luma samples (H.264 Level 6.2 MaxFS = H.265 Level 6.2 MaxLumaPs, plus libavcodec stride-alignment slack over the tallest 16 888-row picture); a larger picture is rejected with `OVT_E_CORRUPT` and no frame; builds with `FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION` (`OVT_ENABLE_FUZZ`, OSS-Fuzz) use Level 3.1 MaxFS (921 600) and the `fuzz_plugin_push_ffmpeg` harness stops after a per-input budget of 16 pictures at that cap, keeping one input under the 10 s limit — WI-2.583 (#1000)
+
+## 1.0.0-rc79 — 2026-12-06
+
+PATCH-level: spec-amendment pass 54 folds the accepted answer of `spec-question` issue #1007 (Reviewer C ruling 2026-12-06 on PR #1008; low risk, no public interface change). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 08 `### WI-1.224` acceptance test 1 — applies to the codes the ISOBMFF reader emits: every such code in `diag_codes.inc` (except `CNT-TS-*`/`CNT-EBML-*`) is emitted by an `isobmff-broken` file; the `CNT-IVF/ESB/OBU/Y4M/RAW` and DASH/HLS manifest families are covered by the emitting test of their own parser WI, named per family in the ledger `core/tests/container/diag_coverage_pending.txt`; a code is either emitted by a committed file or listed with its owner WI and test file, and a listed code a file now covers fails the test — WI-1.224 (#1007)
+- 08 `### WI-1.224` Notes, new `### WI-1.224c`, 16 §16.4 rows — the split gains part b (PR #1008: `CNT-2016`/`2017`, the 18 registry rows without emitters as rows only, each on the ledger under its owner, the ledger test, first extra files) and part c (WI-1.224c: the remaining ISOBMFF numeric codes, M, M1.3); WI-1.224 is Done only when the ledger's ISOBMFF section is empty except for codes owned by another open WI (the WI-1.221 fragment part, PR #1003), which stay listed under that WI; phase counts 1 → 130, total 398 — WI-1.224, WI-1.224c (#1007)
+
 ## 1.0.0-rc78 — 2026-12-06
 
 PATCH-level: spec-amendment pass 53 folds the accepted answer of `spec-question` issue #989 (Fable reviewer ruling 2026-12-05 under the owner's standing delegation; lint-rule wording that the merged WI-1.511b code and `tools/check_c_api.py --sources` already enforce) and records the WI-1.122b follow-up. No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
