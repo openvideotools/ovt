@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 90, 1 → 131, 2 → 52, 3 → 30, 4 → 66, A → 30 (total 399 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 90, 1 → 132, 2 → 54, 3 → 30, 4 → 66, A → 30 (total 402 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -658,7 +658,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.570 | 14 §14.12 | Golden suite: BitReader and splitters | M | 1 | M1.3 | WI-0.556, WI-0.557, WI-1.107, WI-1.226, WI-1.227, WI-1.231 | FR-SYN-001 |
 | WI-1.571 | 14 §14.12 | Golden suite: ISOBMFF reader | L | 1 | M1.4 | WI-0.564, WI-1.221, WI-1.224 | FR-CNT-003 |
 | WI-1.572 | 14 §14.12 | Golden suite: H.264/HEVC/AV1 header parsers | L | 1 | M1.3 | WI-0.567, WI-0.566, WI-1.109, WI-1.110, WI-1.113, WI-1.114, WI-1.118, WI-1.120 | FR-SYN-007, FR-SYN-008 |
-| WI-1.573 | 14 §14.12 | Golden suite: StreamIndex | M | 1 | M1.3 | WI-1.572, WI-1.121, WI-1.122, WI-1.123, WI-1.124 | — |
+| WI-1.573 | 14 §14.12 | Golden suite: StreamIndex (part a, §16.2.6, PR #1039) | M | 1 | M1.3 | WI-1.572, WI-1.121, WI-1.122, WI-1.123, WI-1.124 | — |
+| WI-1.573b | 14 §14.12 | Golden suite: StreamIndex benchmarks `bench_index_*` (follow-up to WI-1.573, §16.2.6) | S | 1 | M1.3 | WI-1.573, WI-1.125 | — |
 | WI-1.574 | 14 §14.12 | Decoded-picture MD5 suite and HW/SW tests | M | 1 | M1.3 | WI-2.171, WI-0.552 | FR-DEC-007 |
 | WI-1.575 | 14 §14.12 | Render parity suite (mpv/libplacebo) and `measure()` tests | M | 1 | M1.4 | WI-1.403, WI-1.412, WI-1.413, WI-0.568 | FR-PLN-101 |
 | WI-1.576 | 14 §14.12 | GUI model tests, screenshots and interaction scripts (phase 1 scope) (reduced, §16.3) | L | 1 | M1.4 | WI-0.568, WI-1.465, WI-1.455, WI-1.457, WI-1.458, WI-1.460, WI-1.462 | FR-GUI-101 |
@@ -690,6 +691,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.174 | 7 §7.8 | CLI hooks: `ovt analyze` and `ovt plugins` (superseded by WI-2.520, WI-2.521) | M | 2 | M2.2 | WI-2.151, WI-2.152 | — |
 | WI-2.430 | 10 §10.11 | `OverlayBuilder` CPU side: cell attribute, heatmap and partition data | M | 2 | M2.1 | WI-1.401, WI-0.083 | FR-BLK-017 |
 | WI-2.431 | 10 §10.11 | Overlay layer, LUTs and the heatmap/fill/hatch passes | M | 2 | M2.1 | WI-2.430, WI-1.403 | FR-HDR-014 |
+| WI-2.431b | 10 §10.11 | Fill passes: `highlight_class` dimming (follow-up to WI-2.431, §16.2.6) | S | 2 | M2.2 | WI-2.431, WI-2.436, WI-2.481 | — |
 | WI-2.432 | 10 §10.11 | Grid line pass with viewport/level culling | M | 2 | M2.1 | WI-2.431 | — |
 | WI-2.433 | 10 §10.11 | SDF glyph atlas and label pass (part a, §16.2.6, PR #653) | M | 2 | M2.1 | WI-2.431 | FR-PLN-003 |
 | WI-2.433b | 10 §10.11 | SDF glyph atlas and label pass: label pass, sample values, goldens (follow-up to WI-2.433, §16.2.6) | S | 2 | M2.1 | WI-2.433 | FR-PLN-003 |
@@ -701,7 +703,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.439 | 10 §10.11 | Colour-blind-safe overlay palette and legend data export | S | 2 | M2.2 | WI-2.431 | FR-GUI-019, FR-GUI-020, NFR-023, NFR-024 |
 | WI-2.480 | 11 §11.10 | Analysis orchestration and `FrameAnalysisStore` | M | 2 | M2.1 | WI-2.150, WI-2.151, WI-2.152, WI-1.453 | FR-GUI-029, FR-PLN-005 |
 | WI-2.481 | 11 §11.10 | Overlay modes F1–F12, toggles, Legend panel | M | 2 | M2.2 | WI-2.480, WI-2.431, WI-2.432, WI-2.433, WI-2.434, WI-2.435, WI-2.436, WI-2.439 | FR-GUI-019 |
-| WI-2.482 | 11 §11.10 | Selection Info panel with reflection-based extension display and level cycling | M | 2 | M2.2 | WI-2.480, WI-0.083 | FR-BLK-019, FR-GUI-009, FR-GUI-011, FR-GUI-102 |
+| WI-2.482 | 11 §11.10 | Selection Info panel with reflection-based extension display and level cycling (part a, §16.2.6, PR #1041) | M | 2 | M2.2 | WI-2.480, WI-0.083 | FR-BLK-019, FR-GUI-009, FR-GUI-011, FR-GUI-102 |
+| WI-2.482b | 11 §11.10 | Selection Info panel: model, panel, cycle chains and probe (follow-up to WI-2.482, §16.2.6) | M | 2 | M2.2 | WI-2.482, WI-2.480, WI-0.083 | FR-BLK-019, FR-GUI-009, FR-GUI-011, FR-GUI-102 |
 | WI-2.483 | 11 §11.10 | Block Samples panel | M | 2 | M2.3 | WI-2.482, WI-2.523, WI-2.158, WI-2.166 | FR-BLK-023, FR-GUI-010 |
 | WI-2.484 | 11 §11.10 | Reference / GOP graph panel | M | 2 | M2.3 | WI-1.455 | FR-DEC-011, FR-GUI-018 |
 | WI-2.485 | 11 §11.10 | Statistics panel (Qt Graphs 2D) (part a, §16.2.6, PR #948) | M | 2 | M2.3 | WI-2.480 | FR-BLK-020, FR-BLK-021, FR-GUI-031 |
