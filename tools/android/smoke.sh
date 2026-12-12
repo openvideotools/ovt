@@ -169,6 +169,7 @@ else
   # file so that it keeps what the device printed even if the emulator drops off adb.
   adb shell setprop debug.ovt.picture_selftest 1
   adb shell am force-stop "$PKG"
+  adb logcat -G 16M || true # the self-check logs libplacebo's debug messages
   adb logcat -c
   adb logcat -v threadtime > "$out/logcat.txt" 2>&1 &
   logcat_pid=$!
@@ -185,7 +186,15 @@ else
   grep -o 'OVT: picture-selftest.*' "$out/logcat.txt" > "$out/selftest.txt" || true
   cat "$out/selftest.txt"
   echo "---- renderer messages (libplacebo via stderr) ----"
-  grep -o 'OVT-stderr: .*' "$out/logcat.txt" | tail -n 60 || true
+  # The debug lines before the first libplacebo error name the pass and the GL call that failed.
+  grep -o 'OVT-stderr: .*' "$out/logcat.txt" > "$out/stderr.txt" || true
+  first_err="$(grep -n 'libplacebo error' "$out/stderr.txt" | head -n 1 | cut -d: -f1)"
+  if [ -n "$first_err" ]; then
+    sed -n "$((first_err > 120 ? first_err - 120 : 1)),$((first_err + 5))p" "$out/stderr.txt"
+    echo "($(grep -c 'libplacebo error' "$out/stderr.txt") libplacebo error lines in all)"
+  else
+    tail -n 60 "$out/stderr.txt"
+  fi
   if [ "$offline" = 1 ]; then
     echo "---- the emulator dropped off adb during the self-check; waiting up to 90 s for it ----"
     if timeout 90 adb wait-for-device; then

@@ -334,6 +334,9 @@ void run_at1() {
 // AT2: 300 pictures through the fence path; every presented frame equals its Interop::None render (dither off in
 // both, so the two renders are deterministic).
 void run_at2() {
+  // libplacebo's debug messages for AT2's surfaces (read at VideoSurface::init), to show which GL call fails where a
+  // GLES driver rejects one; stderr reaches logcat through route_stderr_to_logcat().
+  qputenv("OVT_RENDER_DEBUG", "1");
   Harness harness;
   std::string why;
   if (!harness.init(QSize(kAt2Width, kAt2Height), why)) {
