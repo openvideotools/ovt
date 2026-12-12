@@ -118,10 +118,12 @@ Rows reference_rows(ovt_Container* c, std::unique_ptr<ovt::io::RandomAccessFile>
       d.set_sample_map(tracks[i]->avstream_index, ovt::demux::sample_map_from(*tables[i]));
     }
   }
+  // A read error ends the pass, as in ovt_container_demux_check (c_api.cpp read_all_packets): it is a demuxer finding
+  // of its own, not a matching one. libavformat stops early on mpegff_FX_VY_9436R_3_qhd ("hit EOF while reading
+  // sub-sample encryption info", spec question #558); the rows up to that point must still be equal.
   for (;;) {
     auto p = d.read_packet();
-    REQUIRE(p.has_value());
-    if (!p.value()) {
+    if (!p.has_value() || !p.value()) {
       break;
     }
   }

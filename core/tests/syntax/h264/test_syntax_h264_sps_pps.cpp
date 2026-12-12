@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <string>
@@ -1056,8 +1057,15 @@ struct FirstParameterSets {
   std::vector<uint8_t> pps;
 };
 
-FirstParameterSets first_parameter_sets(std::string_view corpus_id) {
-  const auto path = ovt::test::corpus_or_skip(corpus_id);
+// `annexb_name`: the Annex B file of a multi-file entry whose primary file is not Annex B (the primary of
+// syn_h264_gop60_1080p is its MP4, recipe 26 / generate.py "mp4"); empty for an entry whose primary is the stream.
+FirstParameterSets first_parameter_sets(std::string_view corpus_id, std::string_view annexb_name = {}) {
+  auto path = ovt::test::corpus_or_skip(corpus_id);
+  if (!annexb_name.empty()) {
+    path = path.parent_path() / annexb_name;
+    INFO(path);
+    REQUIRE(std::filesystem::is_regular_file(path));
+  }
   const auto file = ovt::io::RandomAccessFile::open(path.string());
   FirstParameterSets out;
   ovt::syntax::scan_annexb(*file, [&](const ovt::syntax::ScannedUnit& u) {
@@ -1079,7 +1087,7 @@ FirstParameterSets first_parameter_sets(std::string_view corpus_id) {
 }  // namespace
 
 TEST_CASE("h264_sps_unit_corpus_gop60", "[syntax][h264][fast][needs-corpus]") {
-  const auto ps = first_parameter_sets("syn_h264_gop60_1080p");
+  const auto ps = first_parameter_sets("syn_h264_gop60_1080p", "syn_h264_gop60_1080p.264");
   const auto p = parse_nal(ps.sps);
   REQUIRE_FALSE(p.error.has_value());
   REQUIRE(p.sps.has_value());
