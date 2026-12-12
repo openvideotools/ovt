@@ -8,6 +8,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <vector>
 
@@ -42,6 +43,15 @@ std::unique_ptr<ovt::fb::TrackInfoT> track_with(const std::string& fourcc, Bytes
   cp->bytes = std::move(bytes);
   t->codec_private.push_back(std::move(cp));
   return t;
+}
+
+// A named file of a corpus entry (the "primary" file of these synthetic entries can be the MP4 mux of the stream).
+std::filesystem::path corpus_sibling(std::string_view id, std::string_view file) {
+  const std::filesystem::path path = ovt::test::corpus_or_skip(id).parent_path() / file;
+  if (!std::filesystem::exists(path)) {
+    FAIL("corpus file missing: " << path.string());
+  }
+  return path;
 }
 
 }  // namespace
@@ -115,7 +125,7 @@ TEST_CASE("codec_private: H.264 Annex B extradata keeps SPS before PPS", "[demux
 
 TEST_CASE("codec_private: hev1_main10.mp4 yields the hvcC payload of the tree (acceptance test 1)",
           "[demux][codec_private][needs-corpus]") {
-  const auto path = ovt::test::corpus_or_skip("hev1_main10");
+  const auto path = ovt::test::corpus_or_skip("syn_h265_main10_hev1");
   ovt_File handle{ovt::io::RandomAccessFile::open(path.string())};
   ovt_Container* c = nullptr;
   REQUIRE(ovt_container_open(&handle, &c) == OVT_OK);
@@ -149,7 +159,7 @@ TEST_CASE(
     "codec_private: syn_h265_gop60_1080p.265 has no codec_private and VPS/SPS/PPS lead the stream "
     "(acceptance test 2)",
     "[demux][codec_private][needs-corpus]") {
-  const auto path = ovt::test::corpus_or_skip("syn_h265_gop60_1080p");
+  const auto path = corpus_sibling("syn_h265_gop60_1080p", "syn_h265_gop60_1080p.265");
   auto d = ovt::demux::Demuxer::open(ovt::io::RandomAccessFile::open(path.string()), "");
   REQUIRE(d.has_value());
   REQUIRE(d.value()->streams().size() == 1);
@@ -169,7 +179,7 @@ TEST_CASE(
 
 TEST_CASE("codec_private: syn_av1_gop60_1080p.ivf has fourcc none (acceptance test 3)",
           "[demux][codec_private][needs-corpus]") {
-  const auto path = ovt::test::corpus_or_skip("syn_av1_gop60_1080p");
+  const auto path = corpus_sibling("syn_av1_gop60_1080p", "syn_av1_gop60_1080p.ivf");
   auto d = ovt::demux::Demuxer::open(ovt::io::RandomAccessFile::open(path.string()), "ivf");
   REQUIRE(d.has_value());
   REQUIRE(d.value()->streams().size() == 1);
