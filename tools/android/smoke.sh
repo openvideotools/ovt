@@ -184,6 +184,8 @@ else
   stop_stream
   grep -o 'OVT: picture-selftest.*' "$out/logcat.txt" > "$out/selftest.txt" || true
   cat "$out/selftest.txt"
+  echo "---- renderer messages (libplacebo via stderr) ----"
+  grep -o 'OVT-stderr: .*' "$out/logcat.txt" | tail -n 60 || true
   if [ "$offline" = 1 ]; then
     echo "---- the emulator dropped off adb during the self-check; waiting up to 90 s for it ----"
     if timeout 90 adb wait-for-device; then

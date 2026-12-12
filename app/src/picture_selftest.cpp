@@ -10,6 +10,7 @@
 
 #include <rhi/qrhi.h>
 #include <sys/system_properties.h>
+#include <unistd.h>
 #include <QColor>
 #include <QCoreApplication>
 #include <QGuiApplication>
@@ -24,9 +25,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "ovt/render/video_surface.h"
@@ -266,6 +269,33 @@ void log_first_bad(int f, const std::vector<std::uint8_t>& shown, const std::vec
         expected.size(), qPrintable(error), qPrintable(line));
 }
 
+// libovt-render writes libplacebo's messages to stderr, which Android discards. The self-check routes them to logcat
+// (as "OVT-stderr: ..." lines) so a failed run says why.
+void route_stderr_to_logcat() {
+  std::array<int, 2> fds{};
+  if (pipe(fds.data()) != 0) {
+    return;
+  }
+  static_cast<void>(std::setvbuf(stderr, nullptr, _IOLBF, 0));
+  if (dup2(fds[1], STDERR_FILENO) < 0) {
+    close(fds[0]);
+    close(fds[1]);
+    return;
+  }
+  close(fds[1]);
+  std::thread([fd = fds[0]] {
+    std::array<char, 1024> buf{};
+    std::string pending;
+    for (ssize_t n = read(fd, buf.data(), buf.size()); n > 0; n = read(fd, buf.data(), buf.size())) {
+      pending.append(buf.data(), static_cast<std::size_t>(n));
+      for (std::size_t eol = pending.find('\n'); eol != std::string::npos; eol = pending.find('\n')) {
+        qInfo("OVT-stderr: %s", pending.substr(0, eol).c_str());
+        pending.erase(0, eol + 1);
+      }
+    }
+  }).detach();
+}
+
 void fail(int at, const std::string& why) {
   qInfo("OVT: picture-selftest AT%d result=FAIL reason=\"%s\"", at, why.c_str());
 }
@@ -352,6 +382,7 @@ void maybe_schedule_picture_selftest() {
   if (!enabled()) {
     return;
   }
+  route_stderr_to_logcat();
   qInfo("OVT: picture-selftest scheduled in %d ms", kStartDelayMs);
   QTimer::singleShot(kStartDelayMs, qApp, [] {
     run_at1();
