@@ -41,7 +41,8 @@ The record of this run belongs in `docs/acceptance/wi/WI-0.071.md`.
 ## Not done here (needs the owner)
 
 * Nothing is submitted to Flathub or published anywhere.
-* Distribution of H.264/H.265 code (the KDE runtime's FFmpeg and the `Codecs` extension) needs the owner's patent
-  check first (`docs/dev/packaging.md`, POL-PAT-2).
+* Distribution of H.264/H.265 code needs the owner's patent check first (`docs/dev/packaging.md`, POL-PAT-2). That
+  covers three places: the KDE runtime's FFmpeg, the `Codecs` extension (libde265), and the base app itself, which
+  is built with `OVT_PATENT_CODECS_IN_CORE=ON` and so carries the core H.264/H.265 parsers and decoders.
 * The Flathub copy of the manifest uses `type: git` with `tag` and `commit` instead of `type: dir path: ..`
   (release-time step of WI-0.036). Flathub also requires screenshots in the metainfo.
