@@ -97,7 +97,16 @@ std::pair<ovt_status, Bytes> demux_check(ovt_Container* c) {
 
 // What acceptance test 1 compares against: match_tracks() on the Role A tracks of the same file, then the sample maps
 // and a full packet read for the CNT-0904 half, as WI-1.232's own tests do (match_tracks_test.cpp).
-Rows reference_rows(ovt_Container* c, std::unique_ptr<ovt::io::RandomAccessFile> file, std::string_view hint) {
+// Corpus files on which libavformat's packet reading ends in an error before the end of the file. The C entry point
+// ends its pass there (c_api.cpp read_all_packets); the reference does the same for these files only, and checks that
+// the error still happens, so any other read error still fails the test.
+// FX-VY-9436R.3_qhd: "hit EOF while reading sub-sample encryption info" after 3 of 6 fragments (spec question #558).
+bool read_error_expected(std::string_view id) {
+  return id == "mpegff_FX_VY_9436R_3_qhd";
+}
+
+Rows reference_rows(ovt_Container* c, std::unique_ptr<ovt::io::RandomAccessFile> file, std::string_view hint,
+                    bool expect_read_error = false) {
   std::vector<std::unique_ptr<ovt::fb::TrackInfoT>> tracks;
   std::vector<std::unique_ptr<ovt::fb::SampleTableT>> tables;
   for (int i = 0; i < ovt_container_track_count(c); ++i) {
@@ -118,15 +127,19 @@ Rows reference_rows(ovt_Container* c, std::unique_ptr<ovt::io::RandomAccessFile>
       d.set_sample_map(tracks[i]->avstream_index, ovt::demux::sample_map_from(*tables[i]));
     }
   }
-  // A read error ends the pass, as in ovt_container_demux_check (c_api.cpp read_all_packets): it is a demuxer finding
-  // of its own, not a matching one. libavformat stops early on mpegff_FX_VY_9436R_3_qhd ("hit EOF while reading
-  // sub-sample encryption info", spec question #558); the rows up to that point must still be equal.
+  bool read_error = false;
   for (;;) {
     auto p = d.read_packet();
-    if (!p.has_value() || !p.value()) {
+    if (expect_read_error && !p.has_value()) {
+      read_error = true;  // see read_error_expected(): the pass ends here, as in ovt_container_demux_check
+      break;
+    }
+    REQUIRE(p.has_value());
+    if (!p.value()) {
       break;
     }
   }
+  CHECK(read_error == expect_read_error);  // an allow-listed file that now reads to the end leaves the list
   diags.insert(diags.end(), d.diagnostics().begin(), d.diagnostics().end());
   return rows(diags);
 }
@@ -215,7 +228,8 @@ TEST_CASE("demux_check: every corpus MP4 gives the diagnostics of match_tracks (
       CHECK(st != OVT_E_INVALID_ARG);
       continue;
     }
-    CHECK(rows(list) == reference_rows(o.c, ovt::io::RandomAccessFile::open(path->string()), "isobmff"));
+    CHECK(rows(list) ==
+          reference_rows(o.c, ovt::io::RandomAccessFile::open(path->string()), "isobmff", read_error_expected(id)));
     ++checked;
   }
   if (checked == 0) {
