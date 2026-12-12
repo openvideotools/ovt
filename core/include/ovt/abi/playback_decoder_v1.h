@@ -105,7 +105,7 @@ typedef struct ovt_ColorDescription {
 #define OVT_PLAYBACK_HW_VIDEOTOOLBOX (1u << 0) /**< macOS: AV_HWDEVICE_TYPE_VIDEOTOOLBOX */
 #define OVT_PLAYBACK_HW_MEDIACODEC (1u << 1)   /**< Android: the *_mediacodec decoders (NDK AMediaCodec) */
 #define OVT_PLAYBACK_HW_VAAPI (1u << 2)        /**< Linux: AV_HWDEVICE_TYPE_VAAPI on /dev/dri/renderD128 */
-#define OVT_PLAYBACK_HW_ALL 0xFFFFFFFFu
+#define OVT_PLAYBACK_HW_ALL 0xFFFFFFFFu        /**< every path this platform has (the normal value) */
 
 /* Bits of ovt_PlaybackDecoderApi.push() flags. */
 #define OVT_PLAYBACK_PKT_KEY (1u << 0) /**< the packet starts at a random access point (AV_PKT_FLAG_KEY) */
@@ -132,11 +132,11 @@ typedef struct ovt_PlaybackOpen {
   int32_t timebase_num;         /**< Time base of every pts/dts passed to push(): seconds per tick = num/den. */
   int32_t timebase_den;         /**< 0/0 when the stream has no timing (elementary streams count packets). */
   int32_t threads;              /**< Worker-thread budget of the software decoder; 0 = libavcodec's automatic choice. */
-  uint32_t coded_width;         /**< Hints from the StreamIndex / container (0 = unknown); only informative. */
-  uint32_t coded_height;
-  void* java_vm;           /**< Android: the JavaVM* MediaCodec needs (av_jni_set_java_vm); NULL elsewhere. */
-  ovt_playback_log_fn log; /**< Host logger for the "hardware path failed, falling back" lines; may be NULL. */
-  void* log_user;          /**< Passed to log(). */
+  uint32_t coded_width;         /**< Hint from the StreamIndex / container (0 = unknown); only informative. */
+  uint32_t coded_height;        /**< Hint like coded_width. */
+  void* java_vm;                /**< Android: the JavaVM* MediaCodec needs (av_jni_set_java_vm); NULL elsewhere. */
+  ovt_playback_log_fn log;      /**< Host logger for the "hardware path failed, falling back" lines; may be NULL. */
+  void* log_user;               /**< Passed to log(). */
 } ovt_PlaybackOpen;
 
 /**
@@ -164,13 +164,13 @@ typedef struct ovt_PlaybackFrame {
   uint8_t hw_decoded;     /**< 1 when a hardware decoder produced the samples (not bit-exact across devices). */
   uint8_t key_frame;      /**< AVFrame.flags & AV_FRAME_FLAG_KEY. */
   uint8_t reserved[2];    /**< Zero. */
-  uint32_t crop_left;     /**< Conformance window in luma samples (AVFrame.crop_*). */
-  uint32_t crop_top;
-  uint32_t crop_right;
-  uint32_t crop_bottom;
-  int64_t pts;     /**< Presentation time stamp of the packet that started this frame (push()'s pts). */
-  int64_t pkt_dts; /**< Decode time stamp of that packet (push()'s dts), INT64_MIN when none. */
-  int64_t opaque;  /**< push()'s opaque of that packet (the host's packet ordinal), via AV_CODEC_FLAG_COPY_OPAQUE. */
+  uint32_t crop_left;     /**< Conformance window in luma samples (AVFrame.crop_left). */
+  uint32_t crop_top;      /**< AVFrame.crop_top. */
+  uint32_t crop_right;    /**< AVFrame.crop_right. */
+  uint32_t crop_bottom;   /**< AVFrame.crop_bottom. */
+  int64_t pts;            /**< Presentation time stamp of the packet that started this frame (push()'s pts). */
+  int64_t pkt_dts;        /**< Decode time stamp of that packet (push()'s dts), INT64_MIN when none. */
+  int64_t opaque; /**< push()'s opaque of that packet (the host's packet ordinal), via AV_CODEC_FLAG_COPY_OPAQUE. */
   ovt_ColorDescription color; /**< Context and frame scalars (§7.6.3 colour table; WI-2.172 adds the side data). */
   void* ref;                  /**< The frame reference to pass to frame_release(); NULL when no frame was ready. */
 } ovt_PlaybackFrame;
