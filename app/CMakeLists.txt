@@ -453,3 +453,18 @@ if(OVT_BUILD_TESTS AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
                                                      "core [0-9][^\n]*\nQt [0-9]")
   add_subdirectory(tests)
 endif()
+
+# Linux desktop install (chapter 13 §13.6.1, WI-0.071): the executable, desktop entry, AppStream metainfo and icon, as the
+# Flatpak, the AppImage and distro packages expect them. The icon is named after the application id (Flatpak rule).
+# macOS bundles are assembled by tools/mac/bundle.sh and Android by Gradle.
+if(NOT APPLE AND NOT ANDROID)
+  include(GNUInstallDirs)
+  set_target_properties(ovt_studio PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+  install(TARGETS ovt_studio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT gui)
+  install(FILES resources/org.openvideotools.Studio.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+          COMPONENT gui)
+  install(FILES resources/org.openvideotools.Studio.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
+          COMPONENT gui)
+  install(FILES resources/icons/ovt-studio.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+          RENAME org.openvideotools.Studio.svg COMPONENT gui)
+endif()

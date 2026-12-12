@@ -1,0 +1,45 @@
+{
+  "builddir": true,
+  "buildsystem": "cmake-ninja",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DCONFIG_INSPECTION=1",
+    "-DCONFIG_ACCOUNTING=1",
+    "-DCONFIG_AV1_DECODER=1",
+    "-DCONFIG_AV1_ENCODER=0",
+    "-DCONFIG_MULTITHREAD=1",
+    "-DCONFIG_PIC=1",
+    "-DCONFIG_WEBM_IO=0",
+    "-DCONFIG_SVT_AV1=0",
+    "-DENABLE_EXAMPLES=0",
+    "-DENABLE_TESTS=0",
+    "-DENABLE_DOCS=0",
+    "-DENABLE_TOOLS=0"
+  ],
+  "name": "libaom",
+  "sources": [
+    {
+      "sha256": "9e9775180dec7dfd61a79e00bda3809d43891aee6b2e331ff7f26986207ea22e",
+      "type": "archive",
+      "url": "https://storage.googleapis.com/aom-releases/libaom-3.12.1.tar.gz"
+    },
+    {
+      "path": "../../plugins/ovt-plugin-aom/patches/0001-inspection-extend-mi-data.patch",
+      "type": "patch"
+    },
+    {
+      "path": "../../plugins/ovt-plugin-aom/patches/0002-inspection-frame-snapshots.patch",
+      "type": "patch"
+    }
+  ]
+}

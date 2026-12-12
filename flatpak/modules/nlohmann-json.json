@@ -1,0 +1,36 @@
+{
+  "builddir": true,
+  "buildsystem": "cmake-ninja",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DJSON_Install=ON",
+    "-DJSON_MultipleHeaders=ON",
+    "-DJSON_BuildTests=OFF"
+  ],
+  "name": "nlohmann-json",
+  "sources": [
+    {
+      "sha512": "6cc1e86261f8fac21cc17a33da3b6b3c3cd5c116755651642af3c9e99bb3538fd42c1bd50397a77c8fb6821bc62d90e6b91bcdde77a78f58f2416c62fc53b97d",
+      "type": "archive",
+      "url": "https://github.com/nlohmann/json/archive/v3.12.0.tar.gz"
+    },
+    {
+      "path": "../../flatpak/vcpkg-patches/nlohmann-json/fix-4736_char8_t.patch",
+      "type": "patch"
+    },
+    {
+      "path": "../../flatpak/vcpkg-patches/nlohmann-json/fix-4742_std_optional.patch",
+      "type": "patch"
+    }
+  ]
+}
