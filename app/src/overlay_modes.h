@@ -35,9 +35,9 @@ namespace ovt::app {
 enum class ModeStage : std::uint8_t { Recon, Residual, PreDeblock, PreSaoOrCdef };
 
 struct ModePreset {
-  int key;              // 1..12 (F1..F12)
-  const char* id;       // stable id, e.g. "coding_flow"
-  const char* name;     // the spec wording of §11.4.2
+  int key;               // 1..12 (F1..F12)
+  const char* id;        // stable id, e.g. "coding_flow"
+  const char* name;      // the spec wording of §11.4.2
   std::uint32_t layers;  // OverlayLayer bits
   ovt::render::HeatmapSource heatmap;
   ovt::render::LabelContent label;
@@ -53,14 +53,14 @@ class OverlayModes : public QObject {
   Q_OBJECT
   QML_NAMED_ELEMENT(OverlayModes)
   QML_SINGLETON
-  Q_PROPERTY(int mode READ mode WRITE setMode NOTIFY changed)  // 1..12
-  Q_PROPERTY(bool showPicture READ showPicture WRITE setShowPicture NOTIFY changed)  // P
+  Q_PROPERTY(int mode READ mode WRITE setMode NOTIFY changed)                              // 1..12
+  Q_PROPERTY(bool showPicture READ showPicture WRITE setShowPicture NOTIFY changed)        // P
   Q_PROPERTY(bool legendVisible READ legendVisible WRITE setLegendVisible NOTIFY changed)  // L
-  Q_PROPERTY(bool hex READ hex WRITE setHex NOTIFY changed)  // H (D is !hex)
-  Q_PROPERTY(bool cvdPalette READ cvdPalette WRITE setCvdPalette NOTIFY changed)  // K
-  Q_PROPERTY(bool falseColor READ falseColor NOTIFY changed)  // F12
-  Q_PROPERTY(int stage READ stage NOTIFY changed)  // ModeStage
-  Q_PROPERTY(int lut READ lut WRITE setLut NOTIFY changed)  // ovt::render::Lut
+  Q_PROPERTY(bool hex READ hex WRITE setHex NOTIFY changed)                                // H (D is !hex)
+  Q_PROPERTY(bool cvdPalette READ cvdPalette WRITE setCvdPalette NOTIFY changed)           // K
+  Q_PROPERTY(bool falseColor READ falseColor NOTIFY changed)                               // F12
+  Q_PROPERTY(int stage READ stage NOTIFY changed)                                          // ModeStage
+  Q_PROPERTY(int lut READ lut WRITE setLut NOTIFY changed)                                 // ovt::render::Lut
   Q_PROPERTY(double heatmapAlpha READ heatmapAlpha WRITE setHeatmapAlpha NOTIFY changed)
   Q_PROPERTY(bool heatmapAuto READ heatmapAuto WRITE setHeatmapAuto NOTIFY changed)
   Q_PROPERTY(double heatmapMin READ heatmapMin WRITE setHeatmapMin NOTIFY changed)
@@ -111,12 +111,12 @@ class OverlayModes : public QObject {
 
   // Letter toggles of §11.4.2. Each edits the active mode's copy; a second press restores the preset's bits.
   // Returns whether the toggle changed anything (T on a mode without a heatmap source does not).
-  Q_INVOKABLE bool toggleLabels();       // I
-  Q_INVOKABLE bool toggleGrid();         // G: all Grid* bits
-  Q_INVOKABLE bool toggleMotionVectors();  // M: all Mv* bits
-  Q_INVOKABLE bool toggleHeatmap();      // T
-  Q_INVOKABLE bool toggleDeblockEdges();  // E
-  Q_INVOKABLE bool toggleSkipHatch();    // S
+  Q_INVOKABLE bool toggleLabels();                  // I
+  Q_INVOKABLE bool toggleGrid();                    // G: all Grid* bits
+  Q_INVOKABLE bool toggleMotionVectors();           // M: all Mv* bits
+  Q_INVOKABLE bool toggleHeatmap();                 // T
+  Q_INVOKABLE bool toggleDeblockEdges();            // E
+  Q_INVOKABLE bool toggleSkipHatch();               // S
   Q_INVOKABLE bool toggleLayer(quint32 layer_bit);  // a clicked Legend entry
 
   // The menu / shortcut action ids of Actions.qml and the Keymap ("overlays.mode.f3", "overlays.grid", ...).

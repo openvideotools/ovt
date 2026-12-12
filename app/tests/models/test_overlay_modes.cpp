@@ -37,9 +37,8 @@ TEST_CASE("overlay_modes_presets: the table of §11.4.2 becomes OverlayConfig", 
   m.setHasAnalysis(true);
 
   m.setMode(1);
-  CHECK(m.config().layers ==
-        (bit(OverlayLayer::GridCTU) | bit(OverlayLayer::GridCU) | bit(OverlayLayer::GridPartition) |
-         bit(OverlayLayer::Labels)));
+  CHECK(m.config().layers == (bit(OverlayLayer::GridCTU) | bit(OverlayLayer::GridCU) |
+                              bit(OverlayLayer::GridPartition) | bit(OverlayLayer::Labels)));
   CHECK(m.config().label == LabelContent::BlockSize);
   CHECK(m.config().heatmap == HeatmapSource::None);
 
@@ -172,7 +171,8 @@ TEST_CASE("overlay_modes_toggles: P, L, H/D and K are global or per-mode as §11
   CHECK(OverlayModes::handles("overlays.mode.f12"));
 }
 
-TEST_CASE("overlay_modes_legend (AT2): F5 shows the QP gradient 0-51 for HEVC and 0-255 for AV1", "[fast][gui][overlay]") {
+TEST_CASE("overlay_modes_legend (AT2): F5 shows the QP gradient 0-51 for HEVC and 0-255 for AV1",
+          "[fast][gui][overlay]") {
   OverlayModes m;
   m.setHasAnalysis(true);
   REQUIRE(m.activate("overlays.mode.f5"));
@@ -299,8 +299,8 @@ TEST_CASE("overlay_modes_persistence: only what differs from the preset is writt
   other.fromJson(bad);
   CHECK(other.mode() == 12);
   other.setMode(1);
-  CHECK((other.config().layers & (bit(OverlayLayer::Selection) | bit(OverlayLayer::Probe) |
-                                  bit(OverlayLayer::SelectionRect))) == 0);
+  CHECK((other.config().layers &
+         (bit(OverlayLayer::Selection) | bit(OverlayLayer::Probe) | bit(OverlayLayer::SelectionRect))) == 0);
 }
 
 TEST_CASE("overlay_modes_signals: one changed() per effective change", "[fast][gui][overlay]") {

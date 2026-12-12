@@ -340,10 +340,10 @@ bool OverlayModes::toggleLayer(quint32 layer_bit) {
 }
 
 bool OverlayModes::handles(const QString& id) {
-  static const QStringList kIds = {"overlays.picture",     "overlays.info",   "overlays.grid",
-                                   "overlays.motionVectors", "overlays.heatmap", "overlays.legend",
-                                   "overlays.hex",         "overlays.dec",    "overlays.colourBlindSafe",
-                                   "overlays.deblockEdges", "overlays.skipHatch"};
+  static const QStringList kIds = {"overlays.picture",       "overlays.info",     "overlays.grid",
+                                   "overlays.motionVectors", "overlays.heatmap",  "overlays.legend",
+                                   "overlays.hex",           "overlays.dec",      "overlays.colourBlindSafe",
+                                   "overlays.deblockEdges",  "overlays.skipHatch"};
   return id.startsWith(mode_action_prefix()) || kIds.contains(id);
 }
 
@@ -443,7 +443,8 @@ QString OverlayModes::modeText(int key) const {
     return {};
   }
   const QString name = QString::fromLatin1(kPresets.at(static_cast<std::size_t>(key - 1)).name);
-  return modeAvailable(key) ? name : name + QStringLiteral(" — ") + QCoreApplication::translate("Legend", "n/a (plugin)");
+  return modeAvailable(key) ? name
+                            : name + QStringLiteral(" — ") + QCoreApplication::translate("Legend", "n/a (plugin)");
 }
 
 QVariantList OverlayModes::legend() const {
@@ -462,7 +463,7 @@ QVariantList OverlayModes::legend() const {
     QVariantMap m;
     m.insert(QStringLiteral("name"), legend_name(e.label_key));
     m.insert(QStringLiteral("color"), QColor(static_cast<int>(rgba >> 24U), static_cast<int>((rgba >> 16U) & 0xFFU),
-                                              static_cast<int>((rgba >> 8U) & 0xFFU), static_cast<int>(rgba & 0xFFU)));
+                                             static_cast<int>((rgba >> 8U) & 0xFFU), static_cast<int>(rgba & 0xFFU)));
     m.insert(QStringLiteral("shape"), shape_name(e.shape));
     m.insert(QStringLiteral("layer"), static_cast<quint32>(e.layer));
     m.insert(QStringLiteral("enabled"), (state().layers & static_cast<std::uint32_t>(e.layer)) != 0);
