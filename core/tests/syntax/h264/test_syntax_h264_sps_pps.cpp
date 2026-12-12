@@ -1105,8 +1105,8 @@ TEST_CASE("h264_sps_unit_corpus_gop60", "[syntax][h264][fast][needs-corpus]") {
 
 // Acceptance test 2: FM1_BT_B (Baseline, FMO) carries a PPS with slice_group_map_type 6; its first PPS is type 0, so
 // the test selects pic_parameter_set_id 7.
-// SPEC-ASSUMPTION(#1028): WI-1.108 AT2 named CAPAMA3_Sand_F, a Main-profile stream without slice groups (A.2.2);
-// the ruling on #1028 names FM1_BT_B PPS 7 (spec pass 57, #1030).
+// Spec 1.0-rc82 (#1028): WI-1.108 AT2 used to name CAPAMA3_Sand_F, a Main-profile stream without slice groups
+// (A.2.2).
 TEST_CASE("h264_pps_corpus_fm1_bt_b_fmo6", "[syntax][h264][slow][needs-corpus]") {
   const auto path = ovt::test::corpus_or_skip("jvt_FM1_BT_B");
   const auto file = ovt::io::RandomAccessFile::open(path.string());
