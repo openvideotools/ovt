@@ -70,7 +70,7 @@ target_compile_definitions(
 ovt_set_license(ovt_tests_index_hrd "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_index_hrd)
 
-# WI-1.573 (part a, #1037): the StreamIndex of corpus streams against the committed oracle goldens (libaom inspect for
+# WI-1.573 (part a, split note 1.0-rc83): the StreamIndex of corpus streams against the committed oracle goldens (libaom inspect for
 # AV1) and the acceptance tests on RAP / hidden-frame handling. HM and JM POC / reference-list parity lives in the
 # H.265 and H.264 DPB targets above.
 add_executable(ovt_tests_index_golden test_index_golden.cpp)

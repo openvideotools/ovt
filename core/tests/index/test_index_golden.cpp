@@ -12,7 +12,7 @@
 //  * H.265: POC lists of HM live in test_index_h265_rps.cpp, H.264 POC and reference lists of JM in
 //    test_index_h264_dpb.cpp; this file adds the stream-level acceptance test 1 (RASL pictures and RAP flags).
 //
-// SPEC-ASSUMPTION(#1037): WI-1.573 is split; part a is this file, part b (bench_index_*) follows. No ovt-index.json
+// WI-1.573 split note (1.0-rc83): part a is this file, part b (WI-1.573b, bench_index_*) follows. No ovt-index.json
 // files are committed: the index is built in-process and compared with the oracle goldens.
 //
 // Streams come from the corpus cache; a test whose stream is not fetched is skipped (failed under
