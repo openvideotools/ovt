@@ -1178,7 +1178,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 
 ### WI-A.456 — Play / F-Droid packaging hooks for the GUI (icons, adaptive icon, splash, about/licences)
 **Goal:** Store-ready presentation; licence texts (GPL-3, LGPL, AOM notice) in About.
-**Depends on:** WI-A.450, WI-0.603 (`THIRD_PARTY_NOTICES.md` generator), WI-0.606 (branding single source), WI-0.056 (signing and F-Droid metadata).
+**Depends on:** WI-A.450, WI-0.603 (`THIRD_PARTY_NOTICES.md` generator), WI-0.606b (branding generation, part b of WI-0.606), WI-0.056 (signing and F-Droid metadata).
 **Produces:** `android/app/src/main/res/` (icons, splash), `app/qml/dialogs/AboutDialog.qml` (shared with desktop).
 **Interface:** About dialog contents (§11.2.3 Help); `THIRD_PARTY_NOTICES.md` as a Qt resource.
 **Steps:** 1. Adaptive icon and splash. 2. About dialog reading the generated notices. 3. Store listing assets.
