@@ -111,12 +111,17 @@ void OverlayLayerGpu::drop_set() {
 }
 
 bool OverlayLayerGpu::ensure_static(std::string& err) {
+  // WI-2.481: the palette and the halo follow OverlayConfig::cvd_palette (the `K` toggle); a switch rebuilds both.
+  if (palette_ != nullptr && palette_cvd_ != cfg_.cvd_palette) {
+    pl_tex_destroy(gpu_, &palette_);
+    pl_tex_destroy(gpu_, &halo_);
+  }
+  const bool cvd = cfg_.cvd_palette;
   if (palette_ == nullptr) {
-    // The fill colours of §10.5.2 (WI-2.439). The palette is always the standard one: OverlayConfig has no
-    // colour-blind switch yet; the GUI work item for the K toggle adds it.
+    // The fill colours of §10.5.2 (WI-2.439), the colour-blind-safe variant when `cvd`.
     std::array<uint8_t, kOverlayColors.size() * 4> bytes{};
     for (size_t i = 0; i < kOverlayColors.size(); ++i) {
-      const uint32_t rgba = overlay_fill_rgba(i, false);
+      const uint32_t rgba = overlay_fill_rgba(i, cvd);
       for (size_t c = 0; c < 4; ++c) {
         bytes.at((i * 4) + c) = static_cast<uint8_t>(rgba >> (24U - (8U * c)));
       }
@@ -125,15 +130,17 @@ bool OverlayLayerGpu::ensure_static(std::string& err) {
     if (palette_ == nullptr) {
       return false;
     }
+    palette_cvd_ = cvd;
   }
   if (halo_ == nullptr) {  // WI-2.436: the 1-px halo of each row (kOverlayHalo, issue #633)
+    const auto& halo = cvd ? kOverlayHaloCvd : kOverlayHalo;
     std::array<uint8_t, kOverlayHalo.size() * 4> bytes{};
-    for (size_t i = 0; i < kOverlayHalo.size(); ++i) {
+    for (size_t i = 0; i < halo.size(); ++i) {
       for (size_t c = 0; c < 4; ++c) {
-        bytes.at((i * 4) + c) = static_cast<uint8_t>(kOverlayHalo.at(i) >> (24U - (8U * c)));
+        bytes.at((i * 4) + c) = static_cast<uint8_t>(halo.at(i) >> (24U - (8U * c)));
       }
     }
-    halo_ = make_texture(gpu_, "rgba8", static_cast<int>(kOverlayHalo.size()), 1, bytes.data(), bytes.size(), err);
+    halo_ = make_texture(gpu_, "rgba8", static_cast<int>(halo.size()), 1, bytes.data(), bytes.size(), err);
     if (halo_ == nullptr) {
       return false;
     }
@@ -156,7 +163,7 @@ bool OverlayLayerGpu::ensure_static(std::string& err) {
 bool OverlayLayerGpu::upload(const OverlaySet* handle, std::string& err) {
   // WI-2.437: a handle sharing the arrays already uploaded (the caller keeps the previous set alive meanwhile) changes
   // only uniforms: keep the textures, the arrow upload and the culled grid lines.
-  if (handle != nullptr && uploaded_ && &handle->data() == set_) {
+  if (handle != nullptr && uploaded_ && &handle->data() == set_ && handle->config.cvd_palette == cfg_.cvd_palette) {
     cfg_ = handle->config;
     return true;
   }
@@ -164,12 +171,12 @@ bool OverlayLayerGpu::upload(const OverlaySet* handle, std::string& err) {
   if (handle == nullptr) {
     return true;
   }
+  cfg_ = handle->config;  // before ensure_static(): the palette follows cfg_.cvd_palette (WI-2.481)
   if (!ensure_static(err)) {
     return false;
   }
   // The grid lines need only the block tree and the partition lines, not the cell grid.
   const OverlaySet* set = &handle->data();
-  cfg_ = handle->config;
   set_ = set;
   if (set->cells_w == 0 || set->cells_h == 0) {
     uploaded_ = true;
