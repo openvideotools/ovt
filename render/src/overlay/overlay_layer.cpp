@@ -110,37 +110,42 @@ void OverlayLayerGpu::drop_set() {
   grid_cache_.reset();
 }
 
+namespace {
+
+// One RGBA8 texel per table row (0xRRGGBBAA words), as the palette and halo textures.
+pl_tex rgba_row_texture(pl_gpu gpu, const std::array<uint32_t, 33>& rows, std::string& err) {
+  std::array<uint8_t, 33 * 4> bytes{};
+  for (size_t i = 0; i < rows.size(); ++i) {
+    for (size_t c = 0; c < 4; ++c) {
+      bytes.at((i * 4) + c) = static_cast<uint8_t>(rows.at(i) >> (24U - (8U * c)));
+    }
+  }
+  return make_texture(gpu, "rgba8", static_cast<int>(rows.size()), 1, bytes.data(), bytes.size(), err);
+}
+
+}  // namespace
+
 bool OverlayLayerGpu::ensure_static(std::string& err) {
   // WI-2.481: the palette and the halo follow OverlayConfig::cvd_palette (the `K` toggle); a switch rebuilds both.
-  if (palette_ != nullptr && palette_cvd_ != cfg_.cvd_palette) {
+  const bool cvd = cfg_.cvd_palette;
+  if (palette_ != nullptr && palette_cvd_ != cvd) {
     pl_tex_destroy(gpu_, &palette_);
     pl_tex_destroy(gpu_, &halo_);
   }
-  const bool cvd = cfg_.cvd_palette;
   if (palette_ == nullptr) {
     // The fill colours of §10.5.2 (WI-2.439), the colour-blind-safe variant when `cvd`.
-    std::array<uint8_t, kOverlayColors.size() * 4> bytes{};
-    for (size_t i = 0; i < kOverlayColors.size(); ++i) {
-      const uint32_t rgba = overlay_fill_rgba(i, cvd);
-      for (size_t c = 0; c < 4; ++c) {
-        bytes.at((i * 4) + c) = static_cast<uint8_t>(rgba >> (24U - (8U * c)));
-      }
+    std::array<uint32_t, kOverlayColors.size()> fills{};
+    for (size_t i = 0; i < fills.size(); ++i) {
+      fills.at(i) = overlay_fill_rgba(i, cvd);
     }
-    palette_ = make_texture(gpu_, "rgba8", static_cast<int>(kOverlayColors.size()), 1, bytes.data(), bytes.size(), err);
+    palette_ = rgba_row_texture(gpu_, fills, err);
     if (palette_ == nullptr) {
       return false;
     }
     palette_cvd_ = cvd;
   }
   if (halo_ == nullptr) {  // WI-2.436: the 1-px halo of each row (kOverlayHalo, issue #633)
-    const auto& halo = cvd ? kOverlayHaloCvd : kOverlayHalo;
-    std::array<uint8_t, kOverlayHalo.size() * 4> bytes{};
-    for (size_t i = 0; i < halo.size(); ++i) {
-      for (size_t c = 0; c < 4; ++c) {
-        bytes.at((i * 4) + c) = static_cast<uint8_t>(halo.at(i) >> (24U - (8U * c)));
-      }
-    }
-    halo_ = make_texture(gpu_, "rgba8", static_cast<int>(halo.size()), 1, bytes.data(), bytes.size(), err);
+    halo_ = rgba_row_texture(gpu_, cvd ? kOverlayHaloCvd : kOverlayHalo, err);
     if (halo_ == nullptr) {
       return false;
     }
