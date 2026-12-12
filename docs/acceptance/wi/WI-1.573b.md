@@ -34,4 +34,4 @@ bench_index_av1_10min_1080p/...                 SKIPPED: corpus entry syn_av1_10
 
 ## Mini record
 
-_pending_
+Pending: the run above is not yet recorded.
