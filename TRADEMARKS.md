@@ -5,8 +5,10 @@
 > statement about anyone else's marks.
 
 "Open Video Tools", "OVT", "OVT Studio" and the project logo are **placeholder names** (chapter 0 §0.0). The
-final name is not chosen, no mark is registered, and this policy will be re-issued under the final name. All
-user-visible strings come from `cmake/OvtBranding.cmake`, so the rename is a single change.
+final name is not chosen, no mark is registered, and this policy will be re-issued under the final name. The
+goal is that every user-visible string comes from `cmake/OvtBranding.cmake`, so a rename is a single change.
+That is not yet true: the module exists and sets the macOS bundle id, and the remaining strings are being moved
+over in follow-up work.
 
 ## 1. Marks covered
 
@@ -42,7 +44,7 @@ forks that present themselves as the official project.
 
 ## 6. Name change
 
-Product name, bundle ids (`org.openvideotools.*` today), package names and cask/formula names must derive from
+Product name, bundle ids (`org.openvideotools.*` today), package names and cask/formula names are to derive from
 `cmake/OvtBranding.cmake` (`OVT_PRODUCT_NAME`, `OVT_SHORT_NAME`, `OVT_BUNDLE_ID_PREFIX`, `OVT_CLI_NAME`,
 `OVT_ORG_DOMAIN`). Do not hard-code them in other files. Rename before the first public release:
 Android `applicationId` changes break upgrades for installed users.

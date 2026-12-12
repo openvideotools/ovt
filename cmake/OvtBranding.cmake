@@ -5,7 +5,8 @@
 # Every user-visible product name, bundle id and CLI name derives from the variables set here, so a rename
 # before 1.0 is one change. Included by cmake/OvtOptions.cmake; do not hard-code the names elsewhere.
 #
-# Cache variables (defaults in chapter 13 §13.2.2):
+# Cache variables. Chapter 13 §13.2.2 gives defaults only for OVT_PRODUCT_NAME and OVT_CLI_NAME; the others are
+# SPEC-ASSUMPTION(#1047): OVT_SHORT_NAME, OVT_ORG_DOMAIN, OVT_BUNDLE_ID_PREFIX defaults and the slug rule below.
 #   OVT_PRODUCT_NAME       "OVT Studio"          product name shown to users, macOS bundle name
 #   OVT_SHORT_NAME         "OVT"                 short form used in titles and logs
 #   OVT_CLI_NAME           "ovt"                 command-line executable name
@@ -15,7 +16,7 @@
 #   OVT_PRODUCT_SLUG       "studio"              lower-case identifier part of the product name
 #   OVT_BUNDLE_ID          "org.openvideotools.studio"  macOS bundle id and Android applicationId
 #
-# This file is DRAFT scope for WI-0.606: generation of app/qml/Branding.qml and of the android/gradle.properties
+# SPEC-ASSUMPTION(#1046): this is WI-0.606a only. WI-0.606: generation of app/qml/Branding.qml and of the android/gradle.properties
 # keys (ovt.productName, ovt.applicationId) and tools/rename_dry_run.sh follow in separate pull requests.
 
 set(OVT_PRODUCT_NAME "OVT Studio" CACHE STRING "Product name compiled into the GUI/CLI")

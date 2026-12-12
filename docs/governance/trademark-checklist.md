@@ -49,7 +49,7 @@ logo or wording in OVT's product, packaging or marketing.
 
 ## 5. Rename readiness
 
-- [ ] `cmake/OvtBranding.cmake` is the only place that sets the names.
+- [ ] `cmake/OvtBranding.cmake` is the only place that sets the names (not yet true; follow-up work).
 - [ ] `tools/rename_dry_run.sh` reports no hard-coded names (follow-up work item).
 - [ ] The rename happens before the first public release.
 
