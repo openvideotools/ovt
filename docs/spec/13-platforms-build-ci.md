@@ -109,6 +109,9 @@ Naming of module libraries follows ADR-015: `libovt_plugin_<id>` where `<id>` is
 | `OVT_CORPORA_DIR` | `build/corpora` | path: where `tools/fetch_corpora.py` put the corpora; tests skip (not fail) when a set is missing (WI-0.040, chapter 14 §14.2) |
 | `OVT_PLUGIN_DIR` | `${CMAKE_INSTALL_LIBDIR}/ovt/plugins` | install-time plugin directory, compiled into `ovt_core` as a default search path (chapter 12 §12.3.11) and exported in `ovt-config.cmake` |
 | `OVT_PRODUCT_NAME` / `OVT_CLI_NAME` | `OVT Studio` / `ovt` | branding strings compiled into the GUI/CLI (chapter 15 §15.7.4 name-change clause); every user-visible product-name string derives from them |
+| `OVT_SHORT_NAME` | `OVT` | short brand prefix; stripped from the front of `OVT_PRODUCT_NAME` when the bundle slug is derived (`cmake/OvtBranding.cmake`, WI-0.606; #1047) |
+| `OVT_ORG_DOMAIN` | `openvideotools.org` | organisation domain; reversed it is the default bundle-id prefix |
+| `OVT_BUNDLE_ID_PREFIX` | empty = reversed `OVT_ORG_DOMAIN` (`org.openvideotools`) | bundle-id prefix. **Bundle id** = prefix + `.` + slug, where the slug is `OVT_PRODUCT_NAME` with a leading `OVT_SHORT_NAME` (and following whitespace) removed, lower-cased, non-alphanumerics dropped: `OVT Studio` → `org.openvideotools.studio`, `Foo` + `example.org` → `org.example.foo`. The macOS `CFBundleIdentifier` (§13.5), the Android `applicationId`/`namespace` (§13.4.4) and the F-Droid id are this bundle id; the Flatpak app id (`org.openvideotools.Studio`, §13.6.1) keeps Flathub's capitalised last component and is not derived by this rule |
 | `OVT_BUILD_GUI_PYTHON` | OFF | embedded Python console (chapter 12 §12.5) |
 | `OVT_ANDROID_CODEC_PACK` | OFF | build the split "codec pack" module (§13.4.6) |
 | `OVT_UNIVERSAL` | OFF | macOS: `lipo` arm64+x86_64 artefacts (§13.5.1) |
