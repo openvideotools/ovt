@@ -227,7 +227,7 @@ TEST_CASE("overlay_modes_legend: entries come from ovt_render_legend and switch 
   OverlayModes m;
   m.setHasAnalysis(true);
   m.setMode(3);
-  QVariantList entries = m.legend();
+  const QVariantList entries = m.legend();
   REQUIRE_FALSE(entries.isEmpty());
   QVariantMap l0;
   for (const QVariant& e : entries) {
@@ -238,7 +238,7 @@ TEST_CASE("overlay_modes_legend: entries come from ovt_render_legend and switch 
   REQUIRE_FALSE(l0.isEmpty());
   CHECK(l0.value("shape").toString() == "arrow");
   CHECK(l0.value("enabled").toBool());
-  const QColor standard = l0.value("color").value<QColor>();
+  const auto standard = l0.value("color").value<QColor>();
 
   // A clicked entry toggles its layer; the entry stays listed, dimmed, so another click turns it back on.
   REQUIRE(m.toggleLayer(l0.value("layer").toUInt()));
@@ -266,7 +266,7 @@ TEST_CASE("overlay_modes_legend: entries come from ovt_render_legend and switch 
 
 TEST_CASE("overlay_modes_persistence: only what differs from the preset is written", "[fast][gui][overlay]") {
   OverlayModes m;
-  QJsonObject fresh = m.toJson();
+  const QJsonObject fresh = m.toJson();
   CHECK(fresh.value("modes").toObject().isEmpty());
 
   m.setMode(3);
@@ -305,7 +305,7 @@ TEST_CASE("overlay_modes_persistence: only what differs from the preset is writt
 
 TEST_CASE("overlay_modes_signals: one changed() per effective change", "[fast][gui][overlay]") {
   OverlayModes m;
-  QSignalSpy spy(&m, &OverlayModes::changed);
+  const QSignalSpy spy(&m, &OverlayModes::changed);
   m.setMode(1);  // already F1
   CHECK(spy.count() == 0);
   m.setMode(2);

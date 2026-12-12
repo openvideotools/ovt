@@ -77,7 +77,7 @@ class OverlayModes : public QObject {
 
   [[nodiscard]] int mode() const noexcept { return mode_; }
   void setMode(int key);
-  [[nodiscard]] bool showPicture() const noexcept { return state().picture; }
+  [[nodiscard]] bool showPicture() const { return state().picture; }
   void setShowPicture(bool on);
   [[nodiscard]] bool legendVisible() const noexcept { return legend_visible_; }
   void setLegendVisible(bool on);
@@ -85,8 +85,8 @@ class OverlayModes : public QObject {
   void setHex(bool on);
   [[nodiscard]] bool cvdPalette() const noexcept { return cvd_; }
   void setCvdPalette(bool on);
-  [[nodiscard]] bool falseColor() const noexcept;
-  [[nodiscard]] int stage() const noexcept;
+  [[nodiscard]] bool falseColor() const;
+  [[nodiscard]] int stage() const;
   [[nodiscard]] int lut() const noexcept { return static_cast<int>(lut_); }
   void setLut(int lut);
   [[nodiscard]] double heatmapAlpha() const noexcept { return static_cast<double>(heatmap_alpha_); }

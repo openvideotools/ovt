@@ -196,11 +196,11 @@ void OverlayModes::setCvdPalette(bool on) {
   }
 }
 
-bool OverlayModes::falseColor() const noexcept {
+bool OverlayModes::falseColor() const {
   return preset().false_color;
 }
 
-int OverlayModes::stage() const noexcept {
+int OverlayModes::stage() const {
   return static_cast<int>(preset().stage);
 }
 
