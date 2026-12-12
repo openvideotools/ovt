@@ -440,6 +440,22 @@ class Senc {
     return std::nullopt;
   }
 
+  // True when the records, read with the IV size `iv_size_of(j)` for record j, end exactly at the end of the box.
+  template <typename IvSizeOf>
+  [[nodiscard]] bool fits(IvSizeOf iv_size_of) const {
+    if (!valid_) {
+      return false;
+    }
+    Cursor c(std::span<const uint8_t>(data_).subspan(8));
+    for (uint32_t i = 0; i < count_; ++i) {
+      Raw r;
+      if (!parse_record(c, iv_size_of(i), with_subs(), r)) {
+        return false;
+      }
+    }
+    return c.remaining() == 0;
+  }
+
   // Record `index` (0-based within the traf); `iv_size_of(j)` gives the IV size of record j for the records skipped.
   template <typename IvSizeOf>
   Raw record(uint64_t index, IvSizeOf iv_size_of) {
@@ -492,6 +508,8 @@ struct TrafCtx {
   std::optional<AuxLocator> aux;
   bool has_source = false;  // senc or saio/saiz present
   std::optional<uint8_t> inferred_iv;
+  bool checked = false;                // the senc was compared with the tenc / seig IV sizes
+  std::optional<uint8_t> override_iv;  // the inferred IV size, used when the senc does not fit the tenc size
 };
 
 // ---- the builder ----------------------------------------------------------------------------------------------
@@ -850,6 +868,9 @@ class Builder {
 
   // The IV size of sample `i` for reading its record: the parameters', else the one inferred from the senc.
   [[nodiscard]] uint8_t iv_size_for(uint64_t i, const TrafCtx* t) const {
+    if (t != nullptr && t->override_iv) {
+      return *t->override_iv;
+    }
     const Params p = params_for(i, t);
     if (p.iv_known) {
       return p.iv_size;
@@ -861,6 +882,19 @@ class Builder {
     const uint64_t local = i - moov_count_ - t.first;
     Raw r;
     if (t.senc && t.senc->valid()) {
+      if (!t.checked) {
+        t.checked = true;
+        const uint64_t base = moov_count_ + t.first;
+        // §8.4.4 step 2: a senc that does not end at its box end with the tenc / seig IV sizes, but does with an
+        // inferred one, was written with that size: use it and say so (CNT-6014).
+        if (t.inferred_iv && !t.senc->fits([&](uint64_t j) { return iv_size_for(base + j, &t); })) {
+          t.override_iv = t.inferred_iv;
+          diag("CNT-6014",
+               "senc IV size inferred as " + std::to_string(*t.inferred_iv) +
+                   " bytes; the records do not fit the tenc size " + std::to_string(p.iv_known ? p.iv_size : 0),
+               t.info->senc_offset);
+        }
+      }
       if (!p.iv_known) {
         if (!t.inferred_iv) {
           diag("CNT-6001", "senc IV size of track " + std::to_string(table_.track_id) + " is unknown and not inferable",
@@ -923,7 +957,8 @@ class Builder {
     if (!p.is_protected) {
       return rec;
     }
-    const bool needs_record = !p.iv_known || p.iv_size != 0;
+    const bool overridden = t != nullptr && t->override_iv.has_value();
+    const bool needs_record = !p.iv_known || p.iv_size != 0 || overridden;
     if (!raw.ok && (needs_record || has_source)) {
       diag("CNT-6015",
            "no encryption record for sample " + std::to_string(i) + " of track " + std::to_string(table_.track_id),
@@ -934,7 +969,7 @@ class Builder {
       }
     }
     rec->senc_entry_offset = raw.offset;
-    rec->iv = p.iv_known && p.iv_size == 0 ? p.constant_iv : raw.iv;
+    rec->iv = p.iv_known && p.iv_size == 0 && !overridden ? p.constant_iv : raw.iv;
     for (const auto& [clear, prot] : raw.subs) {
       auto s = std::make_unique<fb::SubsampleRangeT>();
       s->clear_bytes = clear;
@@ -983,7 +1018,7 @@ class Builder {
       const auto at = std::ranges::lower_bound(nals, start);
       const bool starts_nal = at != nals.end() && *at == start;
       const bool legal_zero = pattern && s->clear_bytes == 0;
-      // SPEC-ASSUMPTION(#812): the clear bytes cover the length field and the whole NAL header (2 bytes for HEVC).
+      // §8.4.4 step 5: the clear bytes cover the length field and the whole NAL header (2 bytes for HEVC).
       if (starts_nal && s->clear_bytes < e->nal_length_size + e->nal_header_size && !legal_zero) {
         diag("CNT-6007",
              "subsample protects NAL length/header bytes of NAL " + std::to_string(at - nals.begin()) + " of sample " +
