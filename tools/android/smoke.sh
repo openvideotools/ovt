@@ -188,7 +188,7 @@ else
   echo "---- renderer messages (libplacebo via stderr) ----"
   # The debug lines before the first libplacebo error name the pass and the GL call that failed.
   grep -o 'OVT-stderr: .*' "$out/logcat.txt" > "$out/stderr.txt" || true
-  first_err="$(grep -n 'libplacebo error' "$out/stderr.txt" | head -n 1 | cut -d: -f1)"
+  first_err="$(awk '/libplacebo error/ { print NR; exit }' "$out/stderr.txt")" # no pipe: pipefail and SIGPIPE
   if [ -n "$first_err" ]; then
     sed -n "$((first_err > 120 ? first_err - 120 : 1)),$((first_err + 5))p" "$out/stderr.txt"
     echo "($(grep -c 'libplacebo error' "$out/stderr.txt") libplacebo error lines in all)"
@@ -210,7 +210,7 @@ else
   fi
   [ "$done_line" = 1 ] || fail "no 'OVT: picture-selftest done' within 180 s"
   for at in 1 2; do
-    line="$(grep -E "picture-selftest AT$at .*result=" "$out/selftest.txt" | tail -n 1)"
+    line="$(grep -E "picture-selftest AT$at .*result=" "$out/selftest.txt" | tail -n 1 || true)"
     case "$line" in
       *result=PASS*) echo "AT$at: PASS" ;;
       *'reason="reference surface:'*)
