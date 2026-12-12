@@ -38,3 +38,32 @@ on the device; `app/tests/a11y/test_a11y.cpp` does not exist yet, so the check l
   the panels that get wheel zoom. Test 3 belongs to both parts; WI-A.453 is Done only when every panel passes.
 - Owed hardware evidence: emulator and Chromebook runs of the pinch, long-press and two-finger tap with real touch input.
 - A mouse right-click on a Chromebook (test 2).
+
+## WI-A.453b acceptance record (part b of the §16.2.6 split of WI-A.453)
+
+Machines: cloud container (Linux x86_64, Ubuntu 24.04, Qt 6.4.2 from apt, `QT_QPA_PLATFORM=offscreen`).
+Date: 2026-12-05. Only `qmllint` (syntax) ran in this container: the application module needs the vcpkg dependencies,
+so the tests below ran in CI (`ctest --preset pr -R "ovt_tests_app_(qml|a11y)"`). The device halves are owed.
+
+### Test 1: every touch target is at least 48 dp at 900 dp width (every panel but Picture)
+
+Automated: `app/tests/a11y/tst_a11y.qml::test_at1_every_panel_has_48dip_targets` (runner `app/tests/a11y/test_a11y.cpp`,
+ctest `ovt_tests_app_a11y`). It opens each dock panel (Bookmarks, Diagnostics, Display caps, HDR, Hex, Ref graph,
+Statistics, Syntax, Timeline, Unit list) at 900 dp with `OvtStyle.touch = true` and checks every visible button, combo
+box, spin box and text field. The panels get their size from `OvtStyle.hitHeight()` / `hitWidth()`, which raise a
+control's implicit size to the hit target and never below its natural size. The Picture panel is `tst_touch.qml`
+(part a), so with this part AT3 of WI-A.453 covers every panel. Known limit: the scan opens the panels without a file,
+so list delegates are covered by their `hitHeight` rule and not by the scan.
+
+### Test 2: a pinch on the Timeline zooms about the centroid
+
+Automated: `tst_timeline.qml::test_at2_pinchZoomsAboutCentroid` (synthetic two-finger touch events; the frame under the
+centroid moves by at most 2 positions), `test_twoFingerDragPans` (two-finger drag = Shift+wheel) and
+`tst_ref_graph.qml::test_twoFingerDragScrolls` (the Ref graph has a wheel scroll and no zoom, so only the two-finger
+drag is mirrored). The Statistics charts and the other scope panels have no wheel zoom, so they get no gesture.
+
+### Owed (part b)
+
+- Emulator pinch run (Timeline, Ref graph drag) and Chromebook mouse right-click (WI-A.453 tests 1 and 2): need real touch
+  input and a mouse; not producible in the cloud.
+- Shell-wide 48 dp scan on the device with every panel open and a file loaded (`test_desktop_idioms.py`).

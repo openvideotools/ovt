@@ -117,4 +117,41 @@ TestCase {
         compare(chart.refArrows, true)
         waitForRendering(chart)
     }
+
+    // Two fingers moving from +-`from` to +-`to` about (cx, cy) while the pair drifts by `shift` pixels, in 10 timed steps.
+    function twoFingers(item, cx, cy, from, to, shift) {
+        const t = touchEvent(item)
+        t.press(0, item, cx - from, cy).press(1, item, cx + from, cy).commit()
+        for (let i = 1; i <= 10; ++i) {
+            wait(20)
+            const d = from + (to - from) * i / 10
+            const s = shift * i / 10
+            t.move(0, item, cx - d + s, cy).move(1, item, cx + d + s, cy).commit()
+        }
+        t.release(0, item, cx - to + shift, cy).release(1, item, cx + to + shift, cy).commit()
+    }
+
+    // WI-A.453b AT2: Given a Timeline with wheel zoom, When a pinch is performed on a touch device, Then zoom changes
+    // about the centroid: the frame under the centroid stays where it is.
+    function test_at2_pinchZoomsAboutCentroid() {
+        const panel = createPanel()
+        const chart = panel.chart
+        const cx = chart.width * (120.5 / 300)
+        const cy = chart.height / 2
+        const before = chart.viewCount
+        const frame = chart.positionAt(cx)
+        twoFingers(chart, cx, cy, 30, 120, 0)
+        verify(chart.viewCount < before / 1.5, "view " + chart.viewCount + " of " + before)
+        verify(Math.abs(chart.positionAt(cx) - frame) <= 2)
+    }
+
+    // WI-A.453b: the two-finger drag pans like Shift+wheel.
+    function test_twoFingerDragPans() {
+        const panel = createPanel()
+        const chart = panel.chart
+        mouseWheel(chart, 1, chart.height / 2, 0, 120 * 8)
+        const first = chart.viewFirst
+        twoFingers(chart, chart.width / 2, chart.height / 2, 40, 40, 100)  // fingers move right: earlier frames
+        verify(chart.viewFirst < first, "viewFirst " + chart.viewFirst + " from " + first)
+    }
 }

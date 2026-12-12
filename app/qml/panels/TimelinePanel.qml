@@ -50,17 +50,22 @@ Item {
             ComboBox {
                 id: seriesBox
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "seriesBox"
                 model: ["Bits", "QP", "Temporal id"]
                 Accessible.name: "Series"
                 onActivated: chart.series = currentIndex
             }
             CheckBox {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 text: "Mean line"
                 checked: chart.meanLine
                 onToggled: chart.meanLine = checked
             }
             CheckBox {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 text: "Reference arrows"
                 checked: chart.refArrows
                 onToggled: chart.refArrows = checked
@@ -75,6 +80,7 @@ Item {
             ComboBox {
                 id: orderBox
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "orderBox"
                 model: ["Decode", "Display"]
                 currentIndex: panel.index && panel.index.displayOrder ? 1 : 0
@@ -126,6 +132,19 @@ Item {
                 }
                 HoverHandler {
                     id: hoverHandler
+                }
+
+                // Touch column of §11.4.4 (WI-A.453b): pinch = wheel zoom about the centroid, two-finger drag = Shift+wheel pan.
+                // One-finger tap and drag arrive as the synthesized mouse events the chart already handles.
+                TouchHandlers {
+                    id: touchGestures
+
+                    objectName: "timelineTouch"
+                    anchors.fill: parent
+                    gesturesEnabled: panel.index !== null && panel.index.frameCount > 0
+                    // One wheel notch is a factor of kZoomPerNotch = 1.25 (TimelineViewport).
+                    onPinchZoom: (factor, x, y) => chart.zoomAbout(Math.log(factor) / Math.log(1.25), x)
+                    onPinchPan: (dx, dy) => chart.pan(-dx * chart.viewCount / Math.max(1, chart.width))
                 }
             }
 
