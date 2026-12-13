@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Desktop entry of OVT Studio (chapter 13 §13.6.1, WI-0.071). Shared by the Flatpak, the AppImage
+# (tools/linux/appimage.sh) and distro packages. The icon name is the application id, which Flatpak requires.
+[Desktop Entry]
+Type=Application
+Name=OVT Studio
+GenericName=Video analyzer
+Comment=Inspect video bitstreams, containers, motion vectors and quality metrics
+Exec=ovt-studio %F
+Icon=org.openvideotools.Studio
+Terminal=false
+StartupNotify=true
+StartupWMClass=ovt-studio
+Categories=AudioVideo;Video;Development;Qt;
+Keywords=video;bitstream;analyzer;H.264;H.265;HEVC;AV1;HDR;codec;MP4;
+MimeType=video/mp4;video/x-matroska;video/webm;video/mp2t;video/x-h264;video/x-h265;video/x-av1;video/quicktime;image/avif;image/heif;
