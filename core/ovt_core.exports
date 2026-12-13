@@ -12,6 +12,7 @@ _ovt_analysis_plane
 _ovt_analysis_plane_copy
 _ovt_analysis_plugin_id
 _ovt_analysis_range
+_ovt_analysis_rescan_plugins
 _ovt_buffer_free
 _ovt_build_info_json
 _ovt_cache_clear
@@ -83,6 +84,14 @@ _ovt_metrics_job_release
 _ovt_metrics_job_results
 _ovt_metrics_job_run
 _ovt_metrics_list_descriptors
+_ovt_plugins_add_search_path
+_ovt_plugins_default
+_ovt_plugins_list
+_ovt_plugins_load_file
+_ovt_plugins_register_analysis_decoder
+_ovt_plugins_register_metric
+_ovt_plugins_scan
+_ovt_plugins_set_default
 _ovt_set_log_level
 _ovt_set_logger
 _ovt_set_thread_count

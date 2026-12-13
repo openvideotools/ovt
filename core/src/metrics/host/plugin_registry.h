@@ -91,6 +91,12 @@ class PluginRegistry {
 
   // Adds a directory searched first, from the next scan()/rescan(). OVT_E_INVALID_ARG for an empty string.
   ovt_status add_search_path(std::string dir);
+
+  // Loads one file by path whether or not it lies on the search path (ovt_plugins_load_file, WI-2.520). The file
+  // name must be libovt_metric_<id>.<ext> (else OVT_E_INVALID_ARG, nothing recorded). A file already registered
+  // succeeds with that plugin; a rejected file is OVT_E_PLUGIN, its rejection appended to rejections() and copied to
+  // *rejection when given. Thread-safe.
+  ovt_status load_file(const std::string& path, const MetricPlugin** out, PluginRejection* rejection = nullptr);
   // The resolved search path, in order.
   [[nodiscard]] std::vector<std::string> search_paths() const;
 
