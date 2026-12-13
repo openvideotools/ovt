@@ -60,6 +60,13 @@ _ovt_container_track_count
 _ovt_container_track_info
 _ovt_container_tree
 _ovt_container_validate
+_ovt_decoder_close
+_ovt_decoder_frame
+_ovt_decoder_id
+_ovt_decoder_next
+_ovt_decoder_open
+_ovt_decoder_open_with
+_ovt_decoder_seek
 _ovt_fb_to_json
 _ovt_file_close
 _ovt_file_display_name
@@ -84,6 +91,8 @@ _ovt_metrics_job_release
 _ovt_metrics_job_results
 _ovt_metrics_job_run
 _ovt_metrics_list_descriptors
+_ovt_picture_ref
+_ovt_picture_release
 _ovt_plugins_add_search_path
 _ovt_plugins_default
 _ovt_plugins_list

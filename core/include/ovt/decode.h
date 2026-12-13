@@ -4,9 +4,10 @@
  * @file ovt/decode.h
  * @brief Decoded pictures and their plane views (chapter 12 §12.3.9, chapter 06 §6.6.1).
  *
- * WI-0.087 adds the view types ovt_PlaneView, ovt_FrameId and ovt_Picture. The reference counting of
- * ovt_Picture (ovt_picture_ref/ovt_picture_release, D4 b), the decoder handle (ovt_Decoder, ovt_decoder_*)
- * and ovt_picture_export_plane arrive with the work items that implement them.
+ * WI-0.087 adds the view types ovt_PlaneView, ovt_FrameId and ovt_Picture. WI-2.171c adds the reference
+ * counting of ovt_Picture (ovt_picture_ref/ovt_picture_release, D4 b) and the decoder handle (ovt_Decoder,
+ * ovt_decoder_*) over the playback decoder table of chapter 07 §7.6.3; ovt_picture_export_plane arrives with
+ * the work item that implements it.
  *
  * Plane memory rules (§6.6.1): planar only; 8-bit samples are one byte, 9–16-bit samples are little-endian
  * 16-bit words with the value in the low bit_depth bits; Residual samples are signed 16-bit, Coefficients
@@ -21,6 +22,7 @@
 #include <stdint.h> /* NOLINT(modernize-deprecated-headers): a C11 header */
 
 #include "ovt/color.h"
+#include "ovt/index.h"
 #include "ovt/status.h"
 
 #ifdef __cplusplus
@@ -86,6 +88,55 @@ typedef struct ovt_Picture {
 } ovt_Picture;
 
 /* NOLINTEND(modernize-avoid-c-arrays) */
+
+/** +1 on the picture's reference count. Thread-safe. NULL is a no-op. */
+OVT_API void ovt_picture_ref(ovt_Picture* picture) OVT_NOEXCEPT;
+/** -1; frees the planes and the struct when the count reaches 0. NULL is a no-op. Thread-safe. */
+OVT_API void ovt_picture_release(ovt_Picture* picture) OVT_NOEXCEPT;
+
+/**
+ * A playback decoder over one indexed stream (chapter 12 §12.3.9, chapter 07 §7.6.3). Created by
+ * ovt_decoder_open() / ovt_decoder_open_with(), released with ovt_decoder_close(). One thread at a time
+ * (§12.3.1 rule 4). Pictures it handed out stay valid after ovt_decoder_close(): they own their planes.
+ */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef struct ovt_Decoder ovt_Decoder;
+
+/**
+ * Opens a decoder for @p stream, whose index must have been built (ovt_stream_build_index()). @p prefer_hw is 0 for
+ * software only, 1 for the platform hardware path when it opens (else the software fallback, logged), 2 for
+ * hardware required. The decoder table is libovt-core's builtin copy when it supports the codec, else the one of
+ * the registered `ffmpeg` plugin; OVT_E_UNSUPPORTED with DEC-PLUGIN-0001 as the last error when neither has one.
+ * OVT_E_INVALID_ARG for a NULL or unindexed stream or a prefer_hw outside 0..2.
+ */
+OVT_API ovt_status ovt_decoder_open(ovt_Stream* stream, int prefer_hw, ovt_Decoder** out) OVT_NOEXCEPT;
+/**
+ * ovt_decoder_open() with the decoder named: "ffmpeg" or "ffmpeg:\<codec\>" (software),
+ * "ffmpeg:\<codec\>_videotoolbox", "ffmpeg:\<codec\>_mediacodec", "ffmpeg:\<codec\>_vaapi" (that hardware path,
+ * required) or "dav1d" (AV1 software).
+ * \<codec\> is h264, hevc, av1, vp9, vvc or mpeg2 and must match the stream. OVT_E_UNSUPPORTED for any other id.
+ */
+OVT_API ovt_status ovt_decoder_open_with(ovt_Stream* stream, const char* decoder_id, ovt_Decoder** out) OVT_NOEXCEPT;
+/** The decoder in use, in the form ovt_decoder_open_with() takes ("ffmpeg:h264", "ffmpeg:hevc_videotoolbox",
+ *  "dav1d"), for the status bar. Owned by the handle; "" for NULL. */
+OVT_API const char* ovt_decoder_id(const ovt_Decoder* decoder) OVT_NOEXCEPT;
+/**
+ * Positions the decoder so that the next ovt_decoder_next() returns the picture of @p display_index: decoding
+ * restarts at the random access point at or before it (§7.6.3 Seeking) and the pictures before the target are
+ * dropped. OVT_E_INVALID_ARG for a display index outside the stream; OVT_E_UNSUPPORTED (DEC-PLAY-0002) when no random
+ * access point precedes it.
+ */
+OVT_API ovt_status ovt_decoder_seek(ovt_Decoder* decoder, int display_index) OVT_NOEXCEPT;
+/**
+ * The next picture in display order; OVT_OK with *out == NULL at the end of the stream. *out carries one reference
+ * (ovt_picture_release()). A damaged access unit is logged once as DEC-PLAY-0001 (Warn) and decoding goes on;
+ * OVT_E_CORRUPT when the decoder rejected every access unit since the last random access point.
+ */
+OVT_API ovt_status ovt_decoder_next(ovt_Decoder* decoder, ovt_Picture** out) OVT_NOEXCEPT;
+/** ovt_decoder_seek() + ovt_decoder_next(); OVT_E_CORRUPT when the stream ends before the target. */
+OVT_API ovt_status ovt_decoder_frame(ovt_Decoder* decoder, int display_index, ovt_Picture** out) OVT_NOEXCEPT;
+/** Releases the decoder. Pictures still referenced by the caller remain valid. NULL is a no-op. */
+OVT_API void ovt_decoder_close(ovt_Decoder* decoder) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 } /* extern "C" */

@@ -187,6 +187,10 @@ ovt_status open_context(ovt_PlaybackDecoder& dec, const AVCodec* codec, const ov
   AVCodecContext* ctx = dec.ctx;
   ctx->opaque = &dec;
   ctx->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+  // After reset() at an open-GOP I picture (H.264 recovery point SEI), libavcodec marks the pictures it decodes before
+  // that I picture leaves its reorder queue as "not recovered" and would drop them, though they only reference the I
+  // picture; the host chooses the random access point and skips the leading pictures itself (§7.6.3 Seeking).
+  ctx->flags |= AV_CODEC_FLAG_OUTPUT_CORRUPT;
   ctx->apply_cropping = 0;  // the host crops: ovt_Picture carries the coded planes and the crop rectangle
   ctx->pkt_timebase = open.timebase_den > 0 ? AVRational{open.timebase_num, open.timebase_den} : AVRational{0, 1};
   ctx->thread_count = open.threads > 0 ? open.threads : 0;
