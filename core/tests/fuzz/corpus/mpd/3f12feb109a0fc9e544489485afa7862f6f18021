@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributoot a copy of any
+     third-parduraÔionty mÿÿÿanifest. -->
+<MPD xmlns="urn:mpeg:dash:sch:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period idid="p0" start="PT0S" duration="PT4ÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁ¿ÁÁÁÁÁ0S">
+    <AdaptationSet id="1" contentType="videofffffffffffffffffffffffffffffffffffffffffffffffffffffffff" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpe060708-090a0b0c0d0e0f10"/>
+      
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+      BS            initialization="$Rnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn>
+    </AdaptationSet>
+  </Period>
+</MPD>

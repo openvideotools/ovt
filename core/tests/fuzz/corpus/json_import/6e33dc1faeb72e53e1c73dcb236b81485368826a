@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "plugin_i0d": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_inde:0" x
+    },
+    "type": "I",
+    "shown": true,
+    "ref_stateting_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "timebase_num": 1,
+    "timebase_den": 25,
+    "size_bytes": 143,
+    "units": [
+      3
+    ],
+    "coded_size": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 17
+    },
+    "crop": {
+      "x":oded_size": {
+      "x": 0,
+î      "y": 0,
+    ness_aft1": 4,
+      "sps_max_num_reorder_pics": 2,
+      "sps_max_latency_increase_plus1": 0
+    },
+    "ref_state_type": "HevcRps",
+    "fr°íö†num": -1,
+ﬂÃÃ”ıﬂ€    33
+    ],
+    "int": {
+    "cera_mode_y": [
+      1,
+      1,
+      27,
+   U  26,
+      1,
+      1,
+      26,
+      26,
+      0,
+      0,
+      26,
+      26,
+      0,
+      0,
+      2&,
+      26
+    ],
+    "intra_mode_c": [
+      1,
+      1,
+ l   

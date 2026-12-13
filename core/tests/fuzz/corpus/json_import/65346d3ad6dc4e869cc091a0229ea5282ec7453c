@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_in          0,
+          0
+        ],
+        "dst_used": 0,
+        "scaling_list_used": 0,
+        "bit_count_x8": 272
+      }
+    },
+    {
+      "idpps_deblockits_x8": 1048,
+      "ext_type": "HevcCtu",
+      "ext": {
+        "CtbAddrInRs": 0,
+        "CtbAddrInTs": 0,
+        "slice_segment_idx": 0,
+        "tile_idx": 65535,
+        "end_of_slice_segment_flag": 1,
+        "sao_me     "rect": {
+      "  x": 0,
+        "y": 0,
+        "w""bit_length": 1
+            },
+            "spec_ref": "H.265 7.3.6.1",
+            "array_index": -1
+          }
+        ],
+        "array_index": -1
+      },
+      "slice_type-": 2,
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "first_block_addr": 0,
+      "block_count": 1,
+      "qp": 32,
+      "qp_delÄta": 6,
+      "deblocking_disable": 0,
+      "deblock_alpha_or_beta_offset_div2": 0,
+      "deblock_beta_or_tc_offset_div2": 0,
+      "loo  0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+   ‡œ”ıﬂﬂﬂ·0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,:    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ]
+}

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Filoot a cwpy of any
+     third-party mÿÿÿ/.nifest. -->
+<MPD mlns="urn:mpeg:dash:schema:mpd:rn:mpeg:dash:profile:isoff-live:5519">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="P" duration="PT4ÁÁÁÁÁT4ÁÁÁÁÁÁÁÁÁÁÁ0S">
+    <AdaptationSet id="1" contentType="vidf" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+ale="300000" startNumbzation="$Rnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnànnnnnnnnnnnnnn>
+    </AdaptationSet>
+  </Period>
+</MPD>

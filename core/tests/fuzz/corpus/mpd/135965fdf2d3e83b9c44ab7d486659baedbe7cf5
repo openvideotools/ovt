@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open ViHeo Tools contributors -->
+<!-- SPDX-Lice1.0 -->
+<!-- Hand-written MPD with ture of a DASH-IF on-demand-style static packagarty manifest. -->
+<MPD xmlns="urn:mpeg:dash">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" •‹žÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿt="PT0S" duration="PT40S">
+    <AdaptationSet id="1" conttpTnyee="video" mt="true" frameRate="30">
+4s"/>
+      <Representation id="v_1080" bandwidth="4500000" wieth="1920" height="1080" codecs="avc1.640028"/>
+      <Representatin id="v_480" bandwidta="1200000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeTypýe="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="24000" initialization="a/$RepresentationID$/init.mp4"
+                         media="a/d$_$Time4.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

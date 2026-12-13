@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPLLLLLLL a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" typÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿˆÿe="stati("
+     mediaPresentationDuration="!T1M0S" minBqfferTime="PT1S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:exp1//ample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTyprrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrre="video/mp4" segmentAlignment="true" frameRate="30">
+     áÃ¼‘‹š‘tProtection schemeIdUri="urn:mpeg:d.mp4" media="2" l <Representation id="a_en" bandwidth="597298">
+        <SegmentTemplate timescale="24000" initialization="a/$RepresentationID$/init.mp4"
+                         media="a3d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

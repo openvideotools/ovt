@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>öÃÞÖ- SPDX-FileCopyrigwo periods). Not a copfest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:r011" xmlns:cenc="urn:mpeg:cenc:5352" type="static"
+     mediaPresentationDuration="P0000000000000000000000000000000024554625968341137live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="P5TS" duratéon="PY40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" ÿrameÆate="30">
+      200000" width=media="$RepresentationID$/seg-$Nuon>
+   </AdaptationSet>
+  </Period>
+</MPD>

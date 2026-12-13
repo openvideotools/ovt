@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+"qp_base": 32,
+    "dpb_after": [
+      0
+    ],
+    "ref_state": {  
+    "PicOrderCntVal": 5,
+      "short_term_ref_pic_sePicOrderCntValt_sps_flag": 255,
+      "short_term_ref_pic_set_idx": 255,
+      "NumPicTotalCurr": 0,
+      "collocate": 1,
+      "sps_max_dec_pic_buffering_minus1": 4,
+      "sps_max_num_reorder_pics": 2,
+      "sps_max_latency_increase_plus1": 0
+    },
+    "ref_state_type": "HevcRps",
+    "frame_num": -1,
+    "slice_count": 1
+  },
+  "grid": {
+    "cells_w": 4,
+    "cells_h": 4,
+    "block_id": [
+      2,
+      2,
+      5,
+      5,
+      2,
+      2,
+      5,
+      5,
+      8,
+      8,
+      11,
+      11,
+      8,
+      8,
+ 
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+"qp_base": 32,
+    "dpb_after": [
+      0
+    ],
+    "ref_state": {  
+    "PicOrderCntVal": 5,
+      "short_term_ref_pic_sePicOrderCntValt_sps_flag": 255,
+      "short_term_ref_pic_set_idx": 255,
+      "NumPicTotalCurr": 0,
+      "collocate": 1,
+      "sps_max_dec_pic_buffering_minus1": 4,
+      "sps_max_num_reorder_pics": 2,
+      "sps_max_latency_increase_plus1": 0
+    },
+    "ref_state_type": "HevcRps",
+    "frame_num": -1,
+    "slice_count": 1
+  },
+  "grid": {
+    "cells_w": 4,
+    "cells_h": 4,
+    "block_id": [
+      2,
+      2,
+      5,
+      5,
+     
+    0,
+    0
+  ]
+}

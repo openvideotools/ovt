@@ -1,0 +1,11 @@
+<?xml ve0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTextÇ 2026 The Open Video Tools contributoot a copy of anyößßÛ  third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpurn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pAkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT4ÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁ0S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">schemeIdUri="urõn:mpeg:dash:mp4protr="1"
+                       initialization="$Rnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn>
+    </AdaptationSet>
+  </Period>
+/Period>
+</MPD>

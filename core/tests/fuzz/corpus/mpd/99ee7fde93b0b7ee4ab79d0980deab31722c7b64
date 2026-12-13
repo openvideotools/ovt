@@ -1,0 +1,14 @@
+<?xmlÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿF-8"?>
+<!-- SPDX-FileCopyrightText: 20ÎÇ The Open Video Tools contributors‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰‰). Not ! copy of any
+     third-party manifest. -->
+<MPD xfiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+   <Representation id="v_480" bandwidth="120p000" iwdth="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate times»cale="1000" startNumber="0777777777777777777777777777777ÉÂ7777777777700003152381509154082360" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="mber%03d$_$Tim(e$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

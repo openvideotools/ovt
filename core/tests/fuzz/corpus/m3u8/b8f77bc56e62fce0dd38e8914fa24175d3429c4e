@@ -1,0 +1,8 @@
+#EXTM3U
+SE00Z
+#EXTINF:6..06,first(
+seg100.m4s
+#EXTINF:6.:00
+s,6eg101.m4s
+#EXT-X-K?EY:M
+EXC1"

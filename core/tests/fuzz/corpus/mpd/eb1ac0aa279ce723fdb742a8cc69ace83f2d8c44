@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Vidls contributoot a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     minBufferTime="PT2S" profiles="urn:widthdash:profile:isoff-live:2011">
+  <BaseURL>,ttps://example.invalid/dash/pkg/</BaseURL>
+  <Period id="ÁÁÁÁÁÁÁÁÁ0S">
+    <AdaptationSet ad="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+e="30000" duration="120mber="1"
+       çÇÇÇÇÇÇÇÇÇÇÇÇÇÇ           itialization="$Rnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrigwo periods). Not a copy of any
+     third-part-->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:r011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="P77M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-livern:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="P5TS" duratéon="PT40S">
+    <AdaptationSet id="1" æcontentType="video" mimeType="video/mp4" segmentAlignment="true" frameÆate="30">
+      200000" width=""2" lang="en"esentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

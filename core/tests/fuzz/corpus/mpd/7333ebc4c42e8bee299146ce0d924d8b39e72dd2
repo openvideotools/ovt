@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Viutoot a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2010" xmlns:cenc="urn:mpeg:cdash:prÿÿÿÿÿÿÿÿoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="idp0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="vide*" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="tection:2011" value="cenc"
+                         cenc:default_KID="0102030405°60708-090a0b0c0d0e0f10"/>
+      BSegmentTemplateeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+ itialization="a/$Represen"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
