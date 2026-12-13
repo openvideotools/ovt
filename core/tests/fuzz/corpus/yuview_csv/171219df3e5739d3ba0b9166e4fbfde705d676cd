@@ -1,0 +1,5 @@
+%;syntax-version;v1.2
+%;seq-specs;tiny16:0;160;4;4;4;11;1
+;16o;1;6;cool
+%;type;15;OVT_PartitionId;rgnaRange0;8;0;8;8;28;1
+0;0;8;8;8;28;8;1
