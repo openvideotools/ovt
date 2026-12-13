@@ -1,0 +1,394 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package org.openvideotools.studio
+
+import android.app.UiAutomation
+import android.graphics.Rect
+import android.os.SystemClock
+import android.util.Log
+import android.view.Choreographer
+import android.view.InputDevice
+import android.view.MotionEvent
+import android.view.ViewGroup
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import leakcanary.DetectLeaksAfterTestSuccess
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import kotlin.math.abs
+
+/**
+ * Instrumentation tests of WI-A.400 (chapter 10 §10.11, chapter 11 §11.5.5): the HDR SurfaceView sibling follows the
+ * Picture panel's picture area, and its native window survives rotation and recreation without a leaked reference.
+ * Run from `android/` with `./gradlew :app:connectedFossDebugAndroidTest
+ * -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.HdrSurfaceGeometryTest` on the x86_64
+ * API 36 tablet emulator (`-gpu host`). The record is docs/acceptance/wi/WI-A.400.md until the emulator CI (#487) runs it.
+ *
+ * LeakCanary's [DetectLeaksAfterTestSuccess] fails a passing test when an Activity or View it watched (the replaced
+ * MainActivity, its HdrSurfaceView) is still reachable after the test; the native side's own window counts
+ * ([SurfaceStats]) cover the ANativeWindow references that LeakCanary cannot see.
+ */
+@RunWith(AndroidJUnit4::class)
+class HdrSurfaceGeometryTest {
+    @get:Rule
+    val leaks = DetectLeaksAfterTestSuccess()
+
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    // Acceptance test 1: while a splitter next to the Picture panel is dragged, the SurfaceView's bounds equal the
+    // picture area the QML root reports, within 1 px, on every frame. SPEC-ASSUMPTION(#849): the QML picture renders on
+    // Qt's thread, so a frame may show the area reported one frame earlier (the surface is laid out in the frame after
+    // the report); no frame shows anything else, and the last frame shows the final area.
+    @Test
+    fun surfaceFollowsThePanelOnEveryFrameDuringASplitterDrag() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val activity = activityOf(scenario)
+            val start = waitForVisibleSibling(activity)
+            val frames = mutableListOf<Frame>()
+            val recorder = FrameRecorder(activity, frames)
+            onMain { Choreographer.getInstance().postFrameCallback(recorder) }
+            try {
+                if (!dragSplitter(activity, start)) {
+                    // Issue #862: the injected drag did not move the SplitView handle on the emulator, while the same
+                    // drag does on the desktop (tst_android_shell.qml test_splitterDragMovesThePictureSurface). The panel is then resized by narrowing the Qt view one
+                    // step per frame, as free-form window resizing does (§11.5.3), so that the per-frame check runs.
+                    Log.w(TAG, "the splitter did not move; resizing the Qt view per frame instead")
+                    resizeQtViewPerFrame(activity)
+                }
+                SystemClock.sleep(SETTLE_MS)
+            } finally {
+                onMain { recorder.stop() }
+            }
+
+            val reports = frames.mapNotNull { it.report }.distinct()
+            assertTrue("the drag resized the picture area (${reports.size} distinct areas)", reports.size >= MIN_AREAS)
+            for (i in LATENCY_FRAMES until frames.size) {
+                val frame = frames[i]
+                if (!frame.laidOut) continue
+                val allowed = (i - LATENCY_FRAMES until i).mapNotNull { frames[it].report }
+                assertTrue(
+                    "frame $i: surface ${frame.bounds} matches none of the areas $allowed reported before it",
+                    allowed.any { near(frame.bounds, it.toRect()) },
+                )
+            }
+            val last = frames.last()
+            assertTrue(
+                "final surface ${last.bounds} vs final area ${last.report}",
+                last.report != null && near(last.bounds, last.report.toRect()),
+            )
+        }
+    }
+
+    // Acceptance test 2, rotation: the Activity handles the configuration change itself (manifest configChanges), so
+    // the SurfaceView may keep its Surface and only resize it. Either way the native side ends with exactly one window
+    // reference and a ready surface, and no initialisation failed (SPEC-ASSUMPTION(#849)).
+    @Test
+    fun rotationKeepsExactlyOneWindowAndAReadySurface() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val activity = activityOf(scenario)
+            waitForVisibleSibling(activity)
+            waitUntil("the native surface is ready") { stats().ready }
+            val before = stats()
+            val orientation = onMain { activity.resources.configuration.orientation }
+            val rotation = onMain { activity.hdrSurfaceView.display.rotation }
+            try {
+                // A quarter turn of the display itself: an app targeting API 36 on a large screen (sw >= 600 dp) has
+                // its requestedOrientation ignored, so the display is rotated through UiAutomation instead.
+                assertTrue("rotate the display", instrumentation.uiAutomation.setRotation((rotation + 1) % 4))
+                waitUntil("the configuration change completed") {
+                    onMain { activity.resources.configuration.orientation } != orientation
+                }
+                waitUntil("the surface was resized or recreated and is ready") {
+                    val now = stats()
+                    now.ready && (now.resizes > before.resizes || now.inits > before.inits)
+                }
+                assertOneWindow(stats(), before)
+                assertSurfaceMatchesReport(activity)
+                assertTrue("still the same Activity (no recreation)", resumedMainActivity() === activity)
+            } finally {
+                instrumentation.uiAutomation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+            }
+        }
+        waitUntil("the window is released after the Activity finished") { stats().held == 0L }
+        assertEquals(0L, stats().let { it.acquired - it.released })
+    }
+
+    // Acceptance test 2, recreation (the path of "Don't keep activities" and of a configuration the manifest does not
+    // handle): the surface is destroyed and created again, init() succeeds on the new window and the previous window's
+    // reference has been released.
+    @Test
+    fun recreationReleasesThePreviousWindowAndInitialisesTheNewOne() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val first = activityOf(scenario)
+            waitForVisibleSibling(first)
+            waitUntil("the native surface is ready") { stats().ready }
+            val before = stats()
+            scenario.recreate()
+            var second: MainActivity? = null
+            waitUntil("a new MainActivity is resumed", SHELL_TIMEOUT_MS) {
+                second = resumedMainActivity()
+                second != null && second !== first
+            }
+            waitForVisibleSibling(second!!)
+            waitUntil("the new surface is initialised") { stats().let { it.ready && it.inits > before.inits } }
+            val after = stats()
+            assertOneWindow(after, before)
+            assertTrue("the old window was released (${before.released} -> ${after.released})", after.released > before.released)
+            assertTrue("a new window was taken (${before.acquired} -> ${after.acquired})", after.acquired > before.acquired)
+            assertSurfaceMatchesReport(second!!)
+        }
+        waitUntil("the window is released after the Activity finished") { stats().held == 0L }
+        assertEquals(0L, stats().let { it.acquired - it.released })
+    }
+
+    // ---- helpers ------------------------------------------------------------------------------------------------
+
+    /** One Choreographer frame: the area reported by then and the surface's bounds as laid out (window pixels). */
+    private data class Frame(
+        val report: PictureGeometry?,
+        val bounds: Rect,
+        val laidOut: Boolean,
+    )
+
+    private class FrameRecorder(
+        private val activity: MainActivity,
+        private val frames: MutableList<Frame>,
+    ) : Choreographer.FrameCallback {
+        private var running = true
+
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!running) return
+            val view = activity.hdrSurfaceView
+            val origin = view.qtOrigin
+            val bounds =
+                Rect(view.left, view.top, view.right, view.bottom).apply {
+                    offset(-(origin?.left ?: 0), -(origin?.top ?: 0))
+                }
+            frames.add(Frame(activity.reportedPictureGeometry, bounds, view.isLaidOut && view.pictureVisible))
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+
+        fun stop() {
+            running = false
+        }
+    }
+
+    private fun PictureGeometry.toRect() = Rect(x, y, x + width, y + height)
+
+    private fun near(
+        a: Rect,
+        b: Rect,
+    ) = abs(a.left - b.left) <= TOLERANCE_PX &&
+        abs(a.top - b.top) <= TOLERANCE_PX &&
+        abs(a.right - b.right) <= TOLERANCE_PX &&
+        abs(a.bottom - b.bottom) <= TOLERANCE_PX
+
+    /**
+     * Drags the splitter handle next to the picture area [area] until the area changes: the vertical handle on its right
+     * (two- and three-pane layouts) or left, else the horizontal one below it (stacked layouts). The handle is
+     * DockWorkspace.handleSize (12) QML units wide beside the group's 1-unit border, and a QML unit is one device pixel
+     * or 1/density of one depending on the Qt build, so both handle centres are tried, first with a mouse (as on
+     * ChromeOS), then with a finger. One move per frame. The frames of every attempt are recorded and checked.
+     */
+    private fun dragSplitter(
+        activity: MainActivity,
+        area: PictureGeometry,
+    ): Boolean {
+        val density = activity.resources.displayMetrics.density
+        val offsets = listOf(1 + HANDLE_UNITS / 2, (1 + HANDLE_UNITS / 2) * density.toInt()).distinct()
+        for (source in listOf(InputDevice.SOURCE_MOUSE, InputDevice.SOURCE_TOUCHSCREEN)) {
+            for (offset in offsets) {
+                drag(activity, area, offset, source)
+                SystemClock.sleep(SETTLE_MS)
+                if (activity.reportedPictureGeometry != area) return true
+            }
+        }
+        return false
+    }
+
+    /** Narrows the QtQuickView by [DRAG_PX] in [DRAG_STEPS] steps, one per frame, then gives it its width back. */
+    private fun resizeQtViewPerFrame(activity: MainActivity) {
+        val view = onMain { activity.hdrSurfaceView.qtOrigin!! }
+        val full = onMain { view.width }
+        for (step in 1..DRAG_STEPS) {
+            onMain { view.layoutParams = view.layoutParams.apply { width = full - DRAG_PX * step / DRAG_STEPS } }
+            SystemClock.sleep(FRAME_MS)
+        }
+        SystemClock.sleep(SETTLE_MS)
+        onMain { view.layoutParams = view.layoutParams.apply { width = ViewGroup.LayoutParams.MATCH_PARENT } }
+    }
+
+    private fun drag(
+        activity: MainActivity,
+        area: PictureGeometry,
+        offset: Int,
+        source: Int,
+    ) {
+        val (rootWidth, rootHeight, originX, originY) =
+            onMain {
+                val origin = activity.hdrSurfaceView.qtOrigin!!
+                val location = IntArray(2)
+                origin.getLocationOnScreen(location)
+                listOf(origin.width, origin.height, location[0], location[1])
+            }
+        val midY = area.y + area.height / 2
+        val (fromX, fromY, dx, dy) =
+            when {
+                area.x + area.width + 2 * offset < rootWidth -> listOf(area.x + area.width + offset, midY, -DRAG_PX, 0)
+                area.x > 2 * offset -> listOf(area.x - offset, midY, DRAG_PX, 0)
+                else -> listOf(area.x + area.width / 2, area.y + area.height + offset, 0, -DRAG_PX)
+            }
+        assertTrue("a splitter handle inside the window", fromX in 0 until rootWidth && fromY in 0 until rootHeight)
+        Log.i(TAG, "drag from $fromX,$fromY by $dx,$dy (source $source) next to $area")
+        val downTime = SystemClock.uptimeMillis()
+        inject(downTime, MotionEvent.ACTION_DOWN, originX + fromX, originY + fromY, source)
+        for (step in 1..DRAG_STEPS) {
+            SystemClock.sleep(FRAME_MS)
+            inject(
+                downTime,
+                MotionEvent.ACTION_MOVE,
+                originX + fromX + dx * step / DRAG_STEPS,
+                originY + fromY + dy * step / DRAG_STEPS,
+                source,
+            )
+        }
+        inject(downTime, MotionEvent.ACTION_UP, originX + fromX + dx, originY + fromY + dy, source)
+    }
+
+    /** One pointer event; a mouse carries the primary button while it is down. */
+    private fun inject(
+        downTime: Long,
+        action: Int,
+        x: Int,
+        y: Int,
+        source: Int,
+    ) {
+        val mouse = source == InputDevice.SOURCE_MOUSE
+        val properties =
+            MotionEvent.PointerProperties().apply {
+                id = 0
+                toolType = if (mouse) MotionEvent.TOOL_TYPE_MOUSE else MotionEvent.TOOL_TYPE_FINGER
+            }
+        val coords =
+            MotionEvent.PointerCoords().apply {
+                this.x = x.toFloat()
+                this.y = y.toFloat()
+                pressure = 1f
+                size = 1f
+            }
+        val buttons = if (mouse && action != MotionEvent.ACTION_UP) MotionEvent.BUTTON_PRIMARY else 0
+        val event =
+            MotionEvent.obtain(
+                downTime,
+                SystemClock.uptimeMillis(),
+                action,
+                1,
+                arrayOf(properties),
+                arrayOf(coords),
+                0,
+                buttons,
+                1f,
+                1f,
+                0,
+                0,
+                source,
+                0,
+            )
+        try {
+            assertTrue("inject $action at $x,$y", instrumentation.uiAutomation.injectInputEvent(event, true))
+        } finally {
+            event.recycle()
+        }
+    }
+
+    private fun waitForVisibleSibling(activity: MainActivity): PictureGeometry {
+        waitUntil("the QML root is READY", SHELL_TIMEOUT_MS) { activity.isShellReady }
+        waitUntil("the QML root reports a visible picture area", SHELL_TIMEOUT_MS) {
+            activity.reportedPictureGeometry?.visible == true && onMain { activity.hdrSurfaceView.pictureVisible }
+        }
+        return activity.reportedPictureGeometry!!
+    }
+
+    /** The surface's laid-out bounds equal the last reported area within 1 px (the frame after the report). */
+    private fun assertSurfaceMatchesReport(activity: MainActivity) {
+        waitUntil("the surface bounds equal the reported area") {
+            onMain {
+                val view = activity.hdrSurfaceView
+                val origin = view.qtOrigin
+                val report = activity.reportedPictureGeometry ?: return@onMain false
+                val bounds =
+                    Rect(view.left, view.top, view.right, view.bottom).apply {
+                        offset(-(origin?.left ?: 0), -(origin?.top ?: 0))
+                    }
+                view.isLaidOut && near(bounds, report.toRect())
+            }
+        }
+    }
+
+    private fun assertOneWindow(
+        now: SurfaceStats,
+        before: SurfaceStats,
+    ) {
+        assertEquals("window references held: $now", 1L, now.held)
+        assertEquals("acquired - released: $now", 1L, now.acquired - now.released)
+        assertEquals("no failed initialisation: $now", before.failures, now.failures)
+        assertTrue("ready: $now", now.ready)
+    }
+
+    private fun stats(): SurfaceStats = SurfaceStats.read() ?: throw AssertionError("surfaceStats() returned null")
+
+    private fun activityOf(scenario: ActivityScenario<MainActivity>): MainActivity {
+        var activity: MainActivity? = null
+        scenario.onActivity { activity = it }
+        return activity!!
+    }
+
+    private fun resumedMainActivity(): MainActivity? =
+        onMain {
+            ActivityLifecycleMonitorRegistry
+                .getInstance()
+                .getActivitiesInStage(Stage.RESUMED)
+                .filterIsInstance<MainActivity>()
+                .firstOrNull()
+        }
+
+    private fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        instrumentation.runOnMainSync { result = runCatching(block) }
+        return result!!.getOrThrow()
+    }
+
+    private fun waitUntil(
+        what: String,
+        timeoutMs: Long = TIMEOUT_MS,
+        condition: () -> Boolean,
+    ) {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (!condition()) {
+            if (SystemClock.uptimeMillis() > deadline) throw AssertionError("timed out waiting until $what")
+            SystemClock.sleep(POLL_MS)
+        }
+    }
+
+    private companion object {
+        const val TIMEOUT_MS = 10_000L
+        const val SHELL_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
+        const val POLL_MS = 20L
+        const val SETTLE_MS = 500L
+        const val FRAME_MS = 16L
+        const val DRAG_STEPS = 40
+        const val DRAG_PX = 240
+        const val HANDLE_UNITS = 12 // DockWorkspace.handleSize on Android (§11.2.2: 12 dip touch area)
+        const val TAG = "OVT"
+        const val TOLERANCE_PX = 1 // acceptance test 1
+        const val LATENCY_FRAMES = 2 // the frame of the report and the frame after it
+        const val MIN_AREAS = 5
+    }
+}

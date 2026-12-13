@@ -27,6 +27,9 @@ Rectangle {
     property var shellActions: null
     // The PictureHost item once PictureView.qml is loaded, else null.
     readonly property var host: pictureView.item ? pictureView.item.host : null
+    // The picture area below the header and above the status strip: the rectangle the Android HDR sibling covers
+    // (AndroidShell.qml, WI-A.400; chapter 11 §11.5.5 item 1).
+    readonly property alias pictureArea: canvas
     readonly property alias controller: controller
     // The status-strip read-out of the probed sample (§11.3.2); the Selection Info probe row shows the same text.
     readonly property string readout: controller.readout
