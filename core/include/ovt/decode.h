@@ -121,10 +121,10 @@ OVT_API ovt_status ovt_decoder_open_with(ovt_Stream* stream, const char* decoder
  *  "dav1d"), for the status bar. Owned by the handle; "" for NULL. */
 OVT_API const char* ovt_decoder_id(const ovt_Decoder* decoder) OVT_NOEXCEPT;
 /**
- * Positions the decoder so that the next ovt_decoder_next() returns the picture of @p display_index: decoding
- * restarts at the random access point at or before it (§7.6.3 Seeking) and the pictures before the target are
- * dropped. OVT_E_INVALID_ARG for a display index outside the stream; OVT_E_UNSUPPORTED (DEC-PLAY-0002) when no random
- * access point precedes it.
+ * Positions the decoder so that the next ovt_decoder_next() returns the picture of @p display_index: decoding restarts
+ * at the random access point at or before it (§7.6.3 Seeking), the pictures before the target are dropped. A display
+ * index no picture carries (H.265 pictures discarded by NoOutputOfPriorPicsFlag = 1, C.5.2.2) positions on the next
+ * output picture. OVT_E_INVALID_ARG outside the stream; OVT_E_UNSUPPORTED (DEC-PLAY-0002) with no random access point.
  */
 OVT_API ovt_status ovt_decoder_seek(ovt_Decoder* decoder, int display_index) OVT_NOEXCEPT;
 /**

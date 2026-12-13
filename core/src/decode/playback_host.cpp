@@ -221,9 +221,8 @@ ovt_status PlaybackHost::open_table(const HostOptions& options, HostError* err) 
   return OVT_OK;
 }
 
-// True when frame `d` cannot be decoded by a decoder that starts at its own random access point `rap`: an H.265 RASL
-// picture (the index marks them) or an H.264 open-GOP leading picture (shown before the recovery-point I picture it
-// follows in decode order; unmarked, and referencing the GOP before).
+// True when frame `d` cannot be decoded from its own random access point `rap`: an H.265 RASL picture (marked by the
+// index) or an H.264 open-GOP leading picture (shown before the recovery-point I it follows in decode order).
 bool PlaybackHost::leads_rap(uint32_t d, int rap) const noexcept {
   if (rap < 0 || stream_->raps.rap_before(d) != rap) {
     return false;
@@ -527,8 +526,7 @@ ovt_status PlaybackHost::seek(int display_index, HostError* err) {
 }
 
 // Pushes the next frame of the feed (or flush() after the last one). Not pushed: the leading pictures of the random
-// access point the decode started at (undecodable without the pictures before it) and H.264 enhancement-layer frames
-// (SVC/MVC, base layer only), as the analysis Session does.
+// access point the decode started at and H.264 enhancement-layer frames (SVC/MVC), as the analysis Session does.
 ovt_status PlaybackHost::feed_next(HostError* err) {
   if (static_cast<uint32_t>(next_decode_) >= frame_count()) {
     if (const ovt_status st = api_->flush(dec_); st != OVT_OK) {

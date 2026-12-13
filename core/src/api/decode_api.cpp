@@ -1,9 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// ovt/decode.h entry points (chapter 12 §12.3.9, WI-2.171c): the ovt_Decoder handle over the playback host of
-// core/src/decode/playback_host.hpp and the reference count of ovt_Picture (D4 b). Every function goes through the
-// boundary guard of §12.3.1 rule 8; a diagnostic the host raised becomes the thread's last error (§12.3.3).
+// ovt/decode.h entry points (§12.3.9, WI-2.171c): the ovt_Decoder handle over core/src/decode/playback_host.hpp and
+// the ovt_Picture reference count (D4 b); every function goes through the §12.3.1 rule 8 guard, host diagnostics
+// become the thread's last error (§12.3.3).
 
 #include <atomic>
 #include <cstdio>

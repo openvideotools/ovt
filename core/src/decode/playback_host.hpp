@@ -6,12 +6,10 @@
 // ovt_Stream, and owns what the table never sees: the StreamIndex, seeking, FrameId resolution and the ovt_Picture
 // hand-out with its reference count. Internal header (not installed); core/src/api/decode_api.cpp wraps it.
 //
-// Spec §7.6.3 as ruled in #1055 (pass 61, 1.0-rc86): the table is fed from the StreamIndex, one push() per FrameInfo in
-// decode order with pts = dts = opaque = decode_index (the parameter sets of §7.5.3 A3 ahead of the random access
-// point), like the analysis Session; FrameId is exact from `opaque` for every framing. Unit bytes come from
-// Unit.file_span for elementary streams, Role A containers and contiguous Role B packets; a Role B stream whose packets
-// are not stored contiguously (Matroska lacing, MPEG-TS) is fed from the same Role B UnitSource packet walk through
-// the WI-1.230 Demuxer (UnitCursor), never a second parallel demuxer.
+// Spec §7.6.3 as ruled in #1055 (pass 61, 1.0-rc86): fed from the StreamIndex, one push() per FrameInfo in decode order
+// with pts = dts = opaque = decode_index after the §7.5.3 A3 parameter sets, so FrameId is exact; unit bytes from
+// Unit.file_span, or the Role B UnitSource packet walk (UnitCursor) where packets are not contiguous. No second
+// demuxer.
 
 #ifndef OVT_DECODE_PLAYBACK_HOST_HPP
 #define OVT_DECODE_PLAYBACK_HOST_HPP
