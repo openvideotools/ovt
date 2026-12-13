@@ -189,7 +189,7 @@ Common rules for every panel: (a) title bar with name, context menu (Detach / Cl
 ### 11.3.2 Picture
 
 **Purpose.** The canvas: decoded picture with overlays, zoom/pan, planes, compare, HDR, probe, selection rectangle.
-**Data source.** `ovt_decoder_next` → `Picture` (playback path) or `ovt_analysis_plane` (stage planes) → `VideoSurface::set_frame`; overlays from `FrameAnalysis` via `OverlayBuilder`; `Pick`/`Measurements` from the surface.
+**Data source.** `ovt_decoder_next` → `Picture` (playback path) or `ovt_analysis_plane` (stage planes) → `VideoSurface::set_frame`; overlays from `FrameAnalysis` via `OverlayBuilder` (the hand-over of `OverlayModes.config()` and the on-screen frame's `FrameAnalysis` to `PictureHost` is WI-2.481b, #1052); `Pick`/`Measurements` from the surface.
 **Layout.**
 
 ```
@@ -939,12 +939,42 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 ### WI-2.481 — Overlay modes F1–F12, toggles, Legend panel
 **Goal:** §11.4.2 presets → `OverlayConfig`; §11.3.3 Legend.
 **Depends on:** WI-2.480, WI-2.431, WI-2.432, WI-2.433, WI-2.434, WI-2.435, WI-2.436, WI-2.439.
-**Produces:** `app/src/overlay_modes.{h,cpp}`, `app/qml/panels/LegendPanel.qml`, `app/tests/models/test_overlay_modes.cpp`.
+**Produces:** `app/src/overlay_modes.{h,cpp}` (presets, toggles, the Legend data model), `app/tests/models/test_overlay_modes.cpp`; `app/qml/panels/LegendPanel.qml` moved to WI-2.481d (§16.2.6 size cap, PR #1036).
 **Interface:** §11.4.2 table → `OverlayConfig` (chapter 10 §10.2.3); `ovt_render_legend`.
-**Steps:** 1. Preset table. 2. Letter toggles with per-mode persistence. 3. Legend panel bound to `ovt_render_legend`. 4. Highlight-class hover (app-side state; `OverlayConfig::highlight_class` and the render-side dimming are WI-2.431b, #1034). The `K` toggle sets `OverlayConfig::cvd_palette` (chapter 10 §10.2.5).
+**Steps:** 1. Preset table. 2. Letter toggles with per-mode persistence. 3. Legend data model bound to `ovt_render_legend` (the `LegendPanel.qml` view with its shell, CMake and accessibility lines is WI-2.481d). 4. Highlight-class hover (app-side state; `OverlayConfig::highlight_class` and the render-side dimming are WI-2.431b, #1034). The `K` toggle sets `OverlayModes.cvdPalette`; the render side of `OverlayConfig::cvd_palette` (chapter 10 §10.2.5) is WI-2.481c.
 **Acceptance tests:** 1. Given an analysed frame, When `F3` then `M` are pressed, Then `layers` has no `Mv*` bits, and When `M` is pressed again, Then they are restored. 2. Given an analysed HEVC or AV1 frame, When `F5` is pressed, Then the legend shows the QP gradient 0–51 for HEVC and 0–255 for AV1.
 **Size:** M.
-**Notes / pitfalls:** presets are data, not code paths; a mode the plugin cannot serve shows "n/a (plugin)" instead of an empty picture.
+**Notes / pitfalls:** presets are data, not code paths; a mode the plugin cannot serve shows "n/a (plugin)" instead of an empty picture. This WI ends at `OverlayConfig`: handing `OverlayModes.config()` and the current frame's `FrameAnalysis` to `PictureHost` so the presets draw is WI-2.481b (#1052); until it lands F1–F10 select a preset and a legend but the picture shows no block overlays. **Size-cap split (PR #1036 comment 7669815241, §16.2.6, coordinator ruling 2026-12-13):** the render-side `cvd_palette` change is WI-2.481c and `LegendPanel.qml` (view, `overlay_legend` shell registration, CMake and accessibility scan entry) is WI-2.481d; the Legend data model, acceptance tests 1 and 2, the corpus tests and the pending Mini record stay here. WI-2.481 is Done when parts c and d are too; WI-2.481b (#1052) is the separate plumbing gap WI.
+
+### WI-2.481b — Picture overlay plumbing: `OverlayModes.config()` and `FrameAnalysis` to `PictureHost` (follow-up to WI-2.481)
+**Goal:** Close the gap #1052 found: `PictureHost` takes `OverlayModes.config()` and `FrameAnalysisStore::get(frame)` for the frame on screen, builds the `OverlaySet` through `OverlayBuilder` (cache of WI-2.437), merges its own draw-time fields (probe, selection, hover, `highlight_class`) and calls `VideoSurface::set_overlays`; shows the §11.3.2 "analysis pending" state while the `FrameAnalysis` is missing.
+**Depends on:** WI-2.481, WI-2.480, WI-2.490, WI-1.405, WI-2.437.
+**Produces:** overlay wiring in `app/src/picture_host.cpp` (drops its "No FrameAnalysis reaches the Picture panel yet" note), `app/tests/models/test_picture_overlays.cpp`.
+**Interface:** §11.2 Picture panel data source; chapter 10 §10.2.5 `OverlayBuilder`/`OverlayConfig`; WI-2.480 `FrameAnalysisStore::get`/`arrived`; WI-2.481 `OverlayModes.config()`.
+**Steps:** 1. Subscribe to `OverlayModes` config changes and `FrameAnalysisStore::arrived` for the on-screen `FrameId`. 2. On either, `request(frame)` when missing (pending band) else build + `set_overlays`; the host's draw-time fields are merged after the build so they never enter the cache key. 3. Clear overlays on frame change until the new frame's analysis is present (keep the picture). 4. Tests with a fake store and a recorded `set_overlays` call.
+**Acceptance tests:** 1. Given an analysed frame and `F3` pressed, When the frame is shown, Then `VideoSurface::set_overlays` receives a set whose `OverlayConfig` equals `OverlayModes.config()` with the host's probe/selection fields merged (`test_picture_overlays`). 2. Given a frame whose `FrameAnalysis` is missing, When an overlay mode is active, Then the "analysis pending" band of §11.3.2 shows, `request(frame)` is issued once, and the overlays appear on `arrived(frame)` without a further user action. 3. Given overlays shown, When `F1` (picture only) is pressed, Then `set_overlays` is called with an empty set within one frame.
+**Size:** M.
+**Notes / pitfalls:** a gap WI, not a split: WI-2.481 keeps its scope (presets, toggles, Legend data model, model bindings) and its acceptance tests (ruling on #1052, 2026-12-13); the size-cap parts of WI-2.481 are WI-2.481c and WI-2.481d below. Dual view (WI-2.489) repeats this per `PictureHost`.
+
+### WI-2.481c — Render-side `cvd_palette`: palette and halo rebuild, cache key (follow-up to WI-2.481, §16.2.6)
+**Goal:** The render half of the `K` toggle: `OverlayConfig::cvd_palette` at its §10.2.5 position, the colour-vision-deficiency palette and halo textures rebuilt from it, the WI-2.437 cache key covering it, and `cfg.cvd_palette = cvd_;` in `OverlayModes::config()`.
+**Depends on:** WI-2.481, WI-2.437.
+**Produces:** `render/src/overlay/` palette/halo build from `cvd_palette`, cache-key change in `render/src/overlay/overlay_cache.cpp`, the `config()` line in `app/src/overlay_modes.cpp`, test in `render/tests/test_overlay_cache.cpp` (patch `wi-2481b-render-cvd-palette.patch` of PR #1036).
+**Interface:** chapter 10 §10.2.5 `OverlayConfig::cvd_palette`; WI-2.437 cache key (`cvd_palette` is a key field, #1034).
+**Steps:** 1. Field and palette/halo rebuild. 2. Cache key. 3. `config()` wiring. 4. Cache test.
+**Acceptance tests:** 1. Given a built overlay set, When `cvd_palette` is switched, Then the next build is a WI-2.437 cache miss and switching back is a hit (`test_overlay_cache`).
+**Size:** S.
+**Notes / pitfalls:** part c of the WI-2.481 size-cap split (PR #1036 comment 7669815241), not a narrowing; parts c and d may land as one PR when the size allows.
+
+### WI-2.481d — Legend panel view (`LegendPanel.qml`) and its accessibility scan (follow-up to WI-2.481, §16.2.6)
+**Goal:** `LegendPanel.qml` over WI-2.481's Legend data model (`legend()`, `gradient()`), its `overlay_legend` shell registration, CMake entry and the 48 dp accessibility scan entry.
+**Depends on:** WI-2.481.
+**Produces:** `app/qml/panels/LegendPanel.qml`, shell registration, CMake and accessibility-scan entries (patch `wi-2481c-legend-panel.patch` of PR #1036).
+**Interface:** §11.3.3 Legend panel; WI-2.481 Legend data model; chapter 11 accessibility scan.
+**Steps:** 1. Panel QML bound to the model. 2. Shell registration and CMake. 3. Accessibility scan entry.
+**Acceptance tests:** 1. Given the Legend panel registered, When the 48 dp accessibility scan runs, Then every interactive element of `LegendPanel.qml` passes and the panel lists every row of the Legend data model in order with its colour swatch and label.
+**Size:** S.
+**Notes / pitfalls:** part d of the WI-2.481 size-cap split (PR #1036 comment 7669815241), not a narrowing; acceptance test 2 of WI-2.481 (legend content) stays with the model in WI-2.481.
 
 ### WI-2.482 — Selection Info panel with reflection-based extension display and level cycling
 **Goal:** §11.3.9.
@@ -952,9 +982,9 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Produces:** `app/src/models/selection_info_model.{h,cpp}`, `app/src/fb_reflection.{h,cpp}`, `app/qml/panels/SelectionInfoPanel.qml`, `app/tests/models/test_selection_info_model.cpp`.
 **Interface:** §11.3.9 sections; `SelectionModel.level` cycle rule (first click → level 0).
 **Steps:** 1. Cycle chains per codec. 2. Cell/Block/ext/MV sections. 3. Reflection decode of `ext` by `ext_type`. 4. Probe section. 5. Follow-MV action.
-**Acceptance tests:** 1. Given an analysed frame of `syn_h265_gop60_1080p`, When a CU is selected, Then every `HevcCu` schema field appears with its name and value (the reflection half, every field decoded with its schema name and value, is part a; the panel half, the rows shown, is part b). 2. (part b) Given no selection, When the same point is clicked three times, Then `level` reads 0, 1, 2 and the breadcrumb header reads CTU, CU, PU in turn; a fourth click reads TU and a fifth wraps to CTU.
+**Acceptance tests:** 1. Given an analysed frame of `syn_h265_gop60_1080p`, When a CU is selected, Then every `HevcCu` schema field appears with its name and value (part b, WI-2.482b). 2. (part b) Given no selection, When the same point is clicked three times, Then `level` reads 0, 1, 2 and the breadcrumb header reads CTU, CU, PU in turn; a fourth click reads TU and a fifth wraps to CTU. 3. (part a) Given the `ovt_model.bfbs` resource, When a `Block.ext` `HevcCu` table is decoded through reflection, Then every `HevcCu` field appears with its schema name and value, in schema order (`test_fb_reflection`).
 **Size:** M.
-**Notes / pitfalls:** reflection uses the `ovt_model.bfbs` resource of WI-0.083, so new `ext` tables appear without GUI changes. The *Explain* context entry (§11.3.9) opens WI-1.467's `SpecRefPopup` and is enabled only when the ext-table row carries a `spec_ref` (#886; the `spec_ref` schema attribute, #1032). The WI is split per §16.2.6: part a (PR #1041) the reflection decode of `Block.ext` (`app/src/fb_reflection.{h,cpp}`, step 3); part b (WI-2.482b, below) `SelectionInfoModel`, the panel, the cycle chains, the probe row and Follow-MV (steps 1, 2, 4, 5), acceptance test 1's panel half and acceptance test 2; WI-2.482 is Done only when both parts are.
+**Notes / pitfalls:** reflection uses the `ovt_model.bfbs` resource of WI-0.083, so new `ext` tables appear without GUI changes. The *Explain* context entry (§11.3.9) opens WI-1.467's `SpecRefPopup` and is enabled only when the ext-table row carries a `spec_ref` (#886; the `spec_ref` schema attribute, #1032). The WI is split per §16.2.6: part a (PR #1041) the reflection decode of `Block.ext` (`app/src/fb_reflection.{h,cpp}`, step 3) and acceptance test 3; part b (WI-2.482b, below) `SelectionInfoModel`, the panel, the cycle chains, the probe row and Follow-MV (steps 1, 2, 4, 5), acceptance tests 1 and 2; WI-2.482 is Done only when both parts are.
 
 ### WI-2.482b — Selection Info panel: model, panel, cycle chains and probe (follow-up to WI-2.482, §16.2.6)
 **Goal:** The §11.3.9 panel on top of part a's reflection decoder: `SelectionInfoModel`, `SelectionInfoPanel.qml`, the per-codec cycle chains with the #1032 chain construction, the Pixel probe row from `Pick`, and the Follow-MV action.
@@ -962,7 +992,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Produces:** `app/src/models/selection_info_model.{h,cpp}`, `app/qml/panels/SelectionInfoPanel.qml`, `app/tests/models/test_selection_info_model.cpp`.
 **Interface:** §11.3.9 sections, chain construction and Pixel probe row; `SelectionModel.level` cycle rule (first click → level 0); part a's `fb_reflection.h`.
 **Steps:** 1. Cycle chains per codec (§11.3.9 chain construction). 2. Cell/Block/ext/MV sections over part a's rows. 3. Probe section from `Pick` (read-out text until the host exposes `Pick`). 4. Follow-MV action. 5. Explain entry disabled while no field carries `spec_ref`.
-**Acceptance tests:** 1. Given an analysed frame of `syn_h265_gop60_1080p`, When a CU is selected, Then the HevcCu (ext) section shows every row part a decodes, in schema order (WI-2.482 acceptance test 1, panel half). 2. Given no selection, When the same point is clicked three times, Then `level` reads 0, 1, 2 and the breadcrumb header reads CTU, CU, PU in turn; a fourth click reads TU and a fifth wraps to CTU (WI-2.482 acceptance test 2). 3. Given a pinned probe, When the panel shows the Pixel probe row, Then its text equals the status-bar read-out for the same pixel.
+**Acceptance tests:** 1. Given an analysed frame of `syn_h265_gop60_1080p`, When a CU is selected, Then the HevcCu (ext) section shows every row part a decodes, in schema order (WI-2.482 acceptance test 1). 2. Given no selection, When the same point is clicked three times, Then `level` reads 0, 1, 2 and the breadcrumb header reads CTU, CU, PU in turn; a fourth click reads TU and a fifth wraps to CTU (WI-2.482 acceptance test 2). 3. Given a pinned probe, When the panel shows the Pixel probe row, Then its text equals the status-bar read-out for the same pixel.
 **Size:** M.
 **Notes / pitfalls:** part b of a split, not a narrowing: WI-2.482 is Done only when both parts are (coordinator ruling 2026-12-12, PR #1041); the panel computes no codec or colour data itself (FR-GUI-101).
 
