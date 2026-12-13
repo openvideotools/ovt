@@ -226,7 +226,7 @@ TEST_CASE("the fake plugin on an added directory is rejected with ANA-PLG-0001 a
   CHECK(ovt_plugins_load_file("/nonexistent/libovt_plugin_Bad.so", &out.b) == OVT_E_INVALID_ARG);
   CHECK(ovt_plugins_load_file(nullptr, &out.b) == OVT_E_INVALID_ARG);
   CHECK(ovt_plugins_load_file(fake.c_str(), nullptr) == OVT_E_INVALID_ARG);
-  REQUIRE(ovt_plugins_load_file("/nonexistent/libovt_plugin_missing.so", &out.b) == OVT_E_PLUGIN);
+  REQUIRE(ovt_plugins_load_file(("/nonexistent/libovt_plugin_missing" + kExt).c_str(), &out.b) == OVT_E_PLUGIN);
   CHECK(str(last_diagnostic()->code()).empty());
   CHECK(str(last_diagnostic()->message()).find("dlopen failed") != std::string::npos);
 }
