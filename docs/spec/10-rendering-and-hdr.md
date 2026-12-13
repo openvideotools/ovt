@@ -1400,6 +1400,16 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 **Size:** S.
 **Notes / pitfalls:** the checklist is the only place where absolute-luminance claims are verified with a colorimeter; CI cannot replace it.
 
+### WI-4.460 — GPU-resident playback frames (`pl_map_avframe`)
+**Goal:** Keep hardware-decoded playback frames on the GPU from decoder to `pl_frame`: `CVPixelBufferRef`/IOSurface on macOS, DRM-PRIME on Linux VA-API, through libplacebo `pl_map_avframe`, instead of the semi-planar read-back of chapter 7 §7.6.3.
+**Depends on:** WI-2.171 (all parts), WI-1.401.
+**Produces:** a GPU-handle extension of `ovt_Picture`/`Picture` (§10.2.1; its own chapter 6/§0.5 change, owner approval), `render/src/pipeline/frame_map_hw.cpp`, `render/tests/test_frame_map_hw.cpp`, Mini record `docs/acceptance/wi/WI-4.460.md`.
+**Interface:** §10.2.1 `Picture`, §10.3.1 `pl_frame`; chapter 7 §7.6.3 platform table (macOS and Linux rows).
+**Steps:** 1. Handle type and ownership rules in `Picture` (release on `generation` change). 2. `pl_map_avframe` path per platform with read-back fallback. 3. A/B, scopes and plane views still read pixels: map-then-download on demand. 4. Tests: mapped vs read-back frame renders identically (golden).
+**Acceptance tests:** 1. Given an H.264 stream decoded by VideoToolbox on the Mini, When rendered 1:1, Then the output equals the read-back path's output and no `av_hwframe_transfer_data` call occurs (counter). 2. Given a mapped frame, When a scope is opened, Then the pixel read-out equals the read-back path's values.
+**Size:** M.
+**Notes / pitfalls:** deferred out of WI-2.171 v1 (step 3's "where supported" clause; Fable ruling on #1040, 2026-12-12) because `ovt_Picture` has no GPU handle; a deferral, not a narrowing of an acceptance test. Hardware-bound (`needs-hardware:m1-air-8gb`).
+
 ### Phase A — Android
 
 ### WI-A.400 — HDR `SurfaceView` sibling in the Android shell

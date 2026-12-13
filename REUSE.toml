@@ -269,3 +269,10 @@ SPDX-License-Identifier = "MIT"
 path = ["third_party/vcpkg-overlays/fmt/usage", "third_party/vcpkg-overlays/fmt/vcpkg.json"]
 SPDX-FileCopyrightText = "Microsoft Corporation and contributors"
 SPDX-License-Identifier = "MIT"
+
+# vcpkg port patches of nlohmann-json 3.12.0, copied unchanged from the pinned vcpkg baseline for the Flatpak module
+# (flatpak/modules/nlohmann-json.json); nlohmann/json is MIT.
+[[annotations]]
+path = ["flatpak/vcpkg-patches/nlohmann-json/*.patch"]
+SPDX-FileCopyrightText = "2013-present Niels Lohmann and nlohmann/json contributors"
+SPDX-License-Identifier = "MIT"
