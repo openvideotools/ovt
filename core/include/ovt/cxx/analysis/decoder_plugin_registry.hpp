@@ -23,6 +23,7 @@
 #include <vector>
 
 #include "ovt/abi/analysis_decoder_v1.h"
+#include "ovt/abi/playback_decoder_v1.h"
 #include "ovt/cxx/log.hpp"
 #include "ovt/status.h"
 
@@ -37,6 +38,9 @@ struct LoadedPlugin {
   void* handle = nullptr;                       // dlopen() handle
   const ovt_AnalysisDecoderApi* api = nullptr;  // validated function table
   const ovt_AnalysisCaps* caps = nullptr;       // validated caps
+  // WI-2.171: the plugin's optional ovt_playback_decoder_v1 table (chapter 7 §7.6.3; ovt-plugin-ffmpeg exports it),
+  // resolved with dlsym and validated (struct_size, abi_version); nullptr when the plugin has none.
+  const ovt_PlaybackDecoderApi* playback = nullptr;
 };
 
 // A plugin file that was found but not registered, with the diagnostic code of chapter 7 §7.9.
