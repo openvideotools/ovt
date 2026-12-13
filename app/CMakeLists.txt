@@ -226,6 +226,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/stream_session.cpp"
     "${app_dir}/src/models/stats_aggregator.h"
     "${app_dir}/src/models/stats_aggregator.cpp"
+    "${app_dir}/src/fb_reflection.h"
+    "${app_dir}/src/fb_reflection.cpp"
     "${app_dir}/src/dock/dock_model.h"
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"
@@ -252,6 +254,8 @@ function(ovt_studio_add_qml_module target)
     "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
     # The YUView statistics exporter of the Statistics panel's CSV export (WI-0.089), likewise compiled in.
     "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
+    # The embedded ovt_model.bfbs of the Selection Info panel's reflection decode (WI-0.083), likewise compiled in.
+    "${PROJECT_SOURCE_DIR}/core/src/model/bfbs_resources.cpp"
     ${picture_sources}
     RESOURCES
     "${app_dir}/resources/icons/ovt-studio.svg"
@@ -452,4 +456,19 @@ if(OVT_BUILD_TESTS AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
   set_tests_properties(ovt_studio_version PROPERTIES LABELS "fast;gui" TIMEOUT 5 PASS_REGULAR_EXPRESSION
                                                      "core [0-9][^\n]*\nQt [0-9]")
   add_subdirectory(tests)
+endif()
+
+# Linux desktop install (chapter 13 §13.6.1, WI-0.071): the executable, desktop entry, AppStream metainfo and icon, as the
+# Flatpak, the AppImage and distro packages expect them. The icon is named after the application id (Flatpak rule).
+# macOS bundles are assembled by tools/mac/bundle.sh and Android by Gradle.
+if(NOT APPLE AND NOT ANDROID)
+  include(GNUInstallDirs)
+  set_target_properties(ovt_studio PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+  install(TARGETS ovt_studio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT gui)
+  install(FILES resources/org.openvideotools.Studio.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+          COMPONENT gui)
+  install(FILES resources/org.openvideotools.Studio.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
+          COMPONENT gui)
+  install(FILES resources/icons/ovt-studio.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+          RENAME org.openvideotools.Studio.svg COMPONENT gui)
 endif()
