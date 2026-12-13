@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc86 — 2026-12-13
+
+PATCH-level: records one accepted `spec-question` answer confirmed by the Fable reviewer and two §16.2.6 split records. No requirement, schema, CLI grammar or public C API signature changes; `ovt/decode.h` gains two diagnostic codes in comments.
+
+- #1055 (chapter 7 §7.6.3, §7.9.4, WI-2.171c): the playback host pushes one access unit per `FrameInfo` in decode order, read at the units' `file_span`s for elementary streams, Role A containers and contiguous Role B packets (start codes for H.26x; `obu_size` inserted and `obu_has_size_field` set for AV1 Annex B) and through WI-1.131's Role B `UnitSource` packet walk over the WI-1.230 `Demuxer` for streams that reported `CNT-0001`; `pts = dts = opaque = decode_index`; §7.5.3 A3 parameter sets first; RASL after CRA and enhancement layers not pushed; no libavformat demuxer of its own. Seek = `display_order → rap_before` + `reset()` + discard; `FrameId` exact from `opaque` (`show_existing_of` for AV1). New codes `DEC-PLAY-0001` Warning (rejected access unit; `OVT_E_CORRUPT` only when every unit since the last RAP was rejected) and `DEC-PLAY-0002` Error (no RAP before the seek target, `OVT_E_UNSUPPORTED`), module `decode`. WI-2.171c Depends, steps and Notes reworded.
+- WI-2.171e (chapter 7, §16.4): new part of the WI-2.171 split — index-side `UnitCursor`/`PacketCursor`/`units_at_file_span`, the Session's `parameter_set_units_before` export, MPEG-TS fixtures and `test_unit_cursor` (S, M1.3; depends WI-2.171b, WI-1.131, WI-1.230), ordered before part c; WI-2.171c now depends on WI-2.171e and WI-1.121; every acceptance test stays in exactly one part. Counts 1 → 136.
+- WI-2.481 (chapter 11, §16.4): size-cap split of PR #1036 (comment 7669815241) — new **WI-2.481c** render-side `cvd_palette` (palette/halo rebuild, WI-2.437 cache key, `config()` line; cache-key acceptance test) and new **WI-2.481d** `LegendPanel.qml` with its shell registration, CMake and 48 dp accessibility scan (scan acceptance test); WI-2.481 keeps presets, toggles, the Legend data model, acceptance tests 1 and 2, the corpus tests and the Mini record. WI-2.481b (#1052) is unchanged. Counts 2 → 58 (total 412).
+
 ## 1.0.0-rc85 — 2026-12-13
 
 PATCH-level: records one accepted `spec-question` answer as a new follow-up work item, and two cosmetic corrections from the pass 58/59 reviews. No requirement, schema, CLI grammar or public C API changes.
