@@ -32,7 +32,12 @@ QtObject {
         "view.focusPanel9",
         "view.plane.yuv", "view.plane.y", "view.plane.u", "view.plane.v", "view.plane.gray",
         "view.zoom.in", "view.zoom.out", "view.zoom.fit", "view.zoom.100", "view.zoom.200", "view.zoom.400",
-        "view.hdrOutput"]
+        "view.hdrOutput",
+        "overlays.mode.f1", "overlays.mode.f2", "overlays.mode.f3", "overlays.mode.f4", "overlays.mode.f5",
+        "overlays.mode.f6", "overlays.mode.f7", "overlays.mode.f8", "overlays.mode.f9", "overlays.mode.f10",
+        "overlays.mode.f11", "overlays.mode.f12", "overlays.picture", "overlays.info", "overlays.grid",
+        "overlays.motionVectors", "overlays.heatmap", "overlays.legend", "overlays.hex", "overlays.dec",
+        "overlays.colourBlindSafe", "overlays.deblockEdges", "overlays.skipHatch"]
 
     readonly property var presetIds: ({"view.layout.analyze": "Analyze", "view.layout.syntax": "Syntax",
                                        "view.layout.quality": "Quality", "view.layout.hdr": "HDR",
@@ -61,6 +66,9 @@ QtObject {
         // NATIVE (HDR) output needs an HDR-capable display (R-ARCH-2, §11.2.4).
         if (id === "view.hdrOutput")
             return DisplayCaps.hdrCapable
+        // Overlay modes the plugin cannot serve stay visible but disabled ("n/a (plugin)", WI-2.481).
+        if (id.indexOf("overlays.mode.f") === 0)
+            return OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
         return enabledIds.indexOf(id) >= 0
     }
 
@@ -73,6 +81,8 @@ QtObject {
             return DockModel.pictureOnly
         if (id === "view.hdrOutput")
             return HdrView.hdrOutput && DisplayCaps.hdrCapable
+        if (OverlayModes.handles(id))
+            return OverlayModes.isChecked(id)
         return false
     }
 
@@ -94,6 +104,8 @@ QtObject {
             DockModel.pictureOnly = !DockModel.pictureOnly
         else if (id === "view.hdrOutput")
             HdrView.hdrOutput = !HdrView.hdrOutput
+        else if (OverlayModes.handles(id))
+            OverlayModes.activate(id)
         else if (id === "view.area.left")
             DockModel.leftVisible = !DockModel.leftVisible
         else if (id === "view.area.right")

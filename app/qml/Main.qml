@@ -48,6 +48,7 @@ ApplicationWindow {
         Bookmarks.attach(Project, Selection)
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
+        OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
         if (initialFile !== "")
             Project.openFile(initialFile)
     }

@@ -235,6 +235,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"
     "${app_dir}/src/picture_controller.cpp"
+    "${app_dir}/src/overlay_modes.h"
+    "${app_dir}/src/overlay_modes.cpp"
     "${app_dir}/src/platform/android_state.h"
     "${app_dir}/src/platform/android_state.cpp"
     "${app_dir}/src/compare_controller.h"
@@ -283,6 +285,14 @@ function(ovt_studio_add_qml_module target)
   if(OVT_STUDIO_GRAPHS)
     target_link_libraries(${target} PRIVATE Qt6::Graphs)
     target_compile_definitions(${target} PRIVATE OVT_HAVE_QT_GRAPHS=1)
+  endif()
+  # OverlayModes (WI-2.481) reads ovt_render_legend; where libovt-render is not built (Android, OVT_BUILD_RENDER=OFF) the
+  # header-only parts still compile (render/include) and the Legend lists nothing.
+  if(TARGET ovt::render)
+    target_link_libraries(${target} PRIVATE ovt::render)
+    target_compile_definitions(${target} PRIVATE OVT_HAVE_RENDER=1)
+  else()
+    target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/render/include")
   endif()
   if(OVT_STUDIO_PICTURE_HOST)
     # render/src for the exported download helper of the Interop::None row (surface/output_download.h).
