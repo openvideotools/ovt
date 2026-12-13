@@ -205,13 +205,17 @@ def video_stream(src: Path, codec: str, work: Path) -> int:
     name = {"h264": "h264", "h265": "hevc"}[codec]
     out = subprocess.run(  # noqa: S603
         [tool("ffprobe"), "-v", "error", *PROBE, "-select_streams", "v", "-show_entries", "stream=index,codec_name",
-         "-of", "csv=p=0", str(src)],
+         "-of", "json", str(src)],
         cwd=work, capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL,
     )  # fmt: skip
-    for line in out.stdout.splitlines():
-        index, _, codec_name = line.partition(",")
-        if codec_name.strip() == name and index.strip().isdigit():
-            return int(index)
+    # JSON, not CSV: with mastering display or content light side data ffprobe appends those fields to the CSV line.
+    try:
+        streams = json.loads(out.stdout or "{}").get("streams", [])
+    except json.JSONDecodeError:
+        streams = []
+    for stream in streams:
+        if stream.get("codec_name") == name and isinstance(stream.get("index"), int):
+            return int(stream["index"])
     raise NoStream(f"no {name} video stream in {src.name}")
 
 
