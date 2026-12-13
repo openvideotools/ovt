@@ -13,7 +13,6 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <limits>
 #include <memory>
 #include <new>
@@ -86,11 +85,11 @@ void chroma_size(uint8_t chroma_format, uint32_t width, uint32_t height, uint32_
 
 }  // namespace
 
-bool parse_decoder_id(const char* id, uint8_t codec, HostOptions* out) noexcept {
+bool parse_decoder_id(const char* id, uint8_t codec, HostOptions* out) {
   if (id == nullptr || out == nullptr) {
     return false;
   }
-  const std::string_view s(id, std::strlen(id));  // libc++: only this constructor is noexcept
+  const std::string_view s(id);
   *out = HostOptions{};
   if (s == "dav1d") {
     out->want_dav1d = true;

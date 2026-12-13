@@ -48,7 +48,7 @@ struct HostOptions {
 
 // Parses an ovt_decoder_open_with() id ("ffmpeg", "ffmpeg:hevc_videotoolbox", "dav1d") for a stream of `codec`
 // (ovt.fb.Codec). False when the id is unknown or names another codec.
-[[nodiscard]] bool parse_decoder_id(const char* id, uint8_t codec, HostOptions* out) noexcept;
+[[nodiscard]] bool parse_decoder_id(const char* id, uint8_t codec, HostOptions* out);  // callers are guarded
 
 class PlaybackHost {
  public:
