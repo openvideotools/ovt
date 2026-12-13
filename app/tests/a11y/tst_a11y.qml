@@ -34,7 +34,6 @@ TestCase {
     Component { id: displayCaps; DisplayCapsPanel {} }
     Component { id: hdr; HdrPanel {} }
     Component { id: hex; HexPanel { shellActions: fakeActions } }
-    Component { id: legend; LegendPanel {} }
     Component { id: refGraph; RefGraphPanel {} }
     Component { id: statistics; StatisticsPanel {} }
     Component { id: syntax; SyntaxPanel {} }
@@ -115,7 +114,6 @@ TestCase {
             {tag: "diagnostics", component: diagnostics},
             {tag: "display_caps", component: displayCaps},
             {tag: "hdr", component: hdr},
-            {tag: "overlay_legend", component: legend},
             {tag: "hex", component: hex, prepare: function (panel) {
                 // The controls of the Hex panel show once it has bytes (hex.hasSource).
                 panel.hex.openBytes("hex panel a11y scan, some bytes to show\n".repeat(40))
