@@ -1,0 +1,27 @@
+{
+  "builddir": true,
+  "buildsystem": "cmake-ninja",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DJSON_VALIDATOR_BUILD_TESTS=OFF",
+    "-DJSON_VALIDATOR_BUILD_EXAMPLES=OFF"
+  ],
+  "name": "json-schema-validator",
+  "sources": [
+    {
+      "sha512": "67d7ffbee7fe0761171d021d66955c760ee02161a1fb3a3eb89e15cb3f320cb4646f5ae7f9c15ddf50b9ad4312dd03af4eb5c88f7427da9426f0ce4afb67ee59",
+      "type": "archive",
+      "url": "https://github.com/pboettch/json-schema-validator/archive/2.4.0.tar.gz"
+    }
+  ]
+}

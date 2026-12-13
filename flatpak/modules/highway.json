@@ -1,0 +1,29 @@
+{
+  "builddir": true,
+  "buildsystem": "cmake-ninja",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DHWY_ENABLE_INSTALL=ON",
+    "-DHWY_ENABLE_EXAMPLES=OFF",
+    "-DHWY_ENABLE_TESTS=OFF",
+    "-DBUILD_TESTING=OFF"
+  ],
+  "name": "highway",
+  "sources": [
+    {
+      "sha512": "819422857d6a74e3a936c402698e078db5b7b88fb43767e62429ec7bd954fe93b017e75029a4df4a1a97ef3a2486107eef5247da751eb487640dea409f3f2fa2",
+      "type": "archive",
+      "url": "https://github.com/google/highway/archive/1.4.0.tar.gz"
+    }
+  ]
+}

@@ -1,0 +1,31 @@
+{
+  "buildsystem": "meson",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-Ddefault_library=static",
+    "-Db_ndebug=true",
+    "-Denable_tests=false",
+    "-Denable_float=true",
+    "-Denable_avx512=true",
+    "-Dbuilt_in_models=true",
+    "-Denable_cuda=false",
+    "-Denable_nvtx=false",
+    "-Denable_docs=false"
+  ],
+  "name": "libvmaf",
+  "sources": [
+    {
+      "sha256": "7178c4833639e6b989ecae73131d02f70735fdb3fc2c7d84bc36c9c3461d93b1",
+      "type": "archive",
+      "url": "https://github.com/Netflix/vmaf/archive/refs/tags/v3.0.0.tar.gz"
+    }
+  ],
+  "subdir": "libvmaf"
+}
