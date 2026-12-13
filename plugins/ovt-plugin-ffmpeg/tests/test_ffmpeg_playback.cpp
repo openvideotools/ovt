@@ -12,14 +12,19 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
+#include <libavcodec/bsf.h>
 #include <libavutil/md5.h>
+#include <libavutil/opt.h>
+#include <unistd.h>
 }
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <set>
 #include <sstream>
@@ -367,6 +372,72 @@ TEST_CASE("ffmpeg playback: I_PCM pictures come out with exact samples, pts, opa
       }
     }
     api.frame_release(f.f.ref);
+  }
+}
+
+// The I_PCM pictures with a conformance window written into the SPS by libavcodec's h264_metadata filter.
+std::vector<std::vector<uint8_t>> cropped_pcm_packets(int pictures, const char* crop_left, const char* crop_right) {
+  const AVBitStreamFilter* filter = av_bsf_get_by_name("h264_metadata");
+  REQUIRE(filter != nullptr);
+  AVBSFContext* bsf = nullptr;
+  REQUIRE(av_bsf_alloc(filter, &bsf) >= 0);
+  bsf->par_in->codec_id = AV_CODEC_ID_H264;
+  REQUIRE(av_opt_set(bsf->priv_data, "crop_left", crop_left, 0) >= 0);
+  REQUIRE(av_opt_set(bsf->priv_data, "crop_right", crop_right, 0) >= 0);
+  REQUIRE(av_bsf_init(bsf) >= 0);
+  std::vector<std::vector<uint8_t>> out;
+  AVPacket* pkt = av_packet_alloc();
+  for (int pic = 0; pic < pictures; ++pic) {
+    const std::vector<uint8_t> in = pcm_packet(pic);
+    REQUIRE(av_new_packet(pkt, static_cast<int>(in.size())) >= 0);
+    std::copy(in.begin(), in.end(), pkt->data);
+    REQUIRE(av_bsf_send_packet(bsf, pkt) >= 0);
+    while (av_bsf_receive_packet(bsf, pkt) >= 0) {
+      out.emplace_back(pkt->data, pkt->data + pkt->size);  // NOLINT(*-pointer-arithmetic)
+      av_packet_unref(pkt);
+    }
+  }
+  av_packet_free(&pkt);
+  av_bsf_free(&bsf);
+  REQUIRE(out.size() == static_cast<size_t>(pictures));
+  return out;
+}
+
+TEST_CASE("ffmpeg playback: an unaligned conformance window hashes like ffmpeg -f framemd5", "[fast][third_party]") {
+  // CONFWIN-style streams: the plugin reports the crop rectangle and the reader crops exactly; the oracle must too
+  // (libavcodec's default cropping rounds crop_left down to the plane alignment and keeps the columns).
+  const std::vector<std::vector<uint8_t>> packets = cropped_pcm_packets(3, "8", "4");
+  const std::filesystem::path file =
+      std::filesystem::temp_directory_path() / ("ovt_playback_confwin_" + std::to_string(::getpid()) + ".264");
+  {
+    std::ofstream out(file, std::ios::binary);
+    for (const std::vector<uint8_t>& p : packets) {
+      out.write(reinterpret_cast<const char*>(p.data()), static_cast<std::streamsize>(p.size()));  // NOLINT
+    }
+  }
+  const std::vector<std::pair<int, std::string>> want = framemd5_oracle(file, "h264");
+  std::filesystem::remove(file);
+  REQUIRE(want.size() == packets.size());
+  const ovt_PlaybackDecoderApi& api = playback_api();
+  Decoder d(api, open_params(kH264));
+  REQUIRE(d.status == OVT_OK);
+  std::vector<Frame> got;
+  int64_t ordinal = 0;
+  for (const std::vector<uint8_t>& p : packets) {
+    REQUIRE(api.push(d.dec, p.data(), p.size(), ordinal, ordinal, ordinal, OVT_PLAYBACK_PKT_KEY) == OVT_OK);
+    ++ordinal;
+    drain(d, &got);
+  }
+  REQUIRE(api.flush(d.dec) == OVT_OK);
+  drain(d, &got);
+  REQUIRE(got.size() == want.size());
+  for (size_t i = 0; i < got.size(); ++i) {
+    CAPTURE(i);
+    CHECK(got[i].f.crop_left == 8);
+    CHECK(got[i].f.crop_right == 4);
+    CHECK(got[i].f.width == 32);
+    CHECK(got[i].f.opaque == want[i].first);
+    CHECK(got[i].cropped_md5 == want[i].second);
   }
 }
 

@@ -68,6 +68,11 @@ bool run(std::vector<uint8_t>& bytes, size_t data_size, AVCodecID codec_id) {
   AVCodecContext* ctx = codec != nullptr ? avcodec_alloc_context3(codec) : nullptr;
   AVPacket* pkt = av_packet_alloc();
   AVFrame* frame = av_frame_alloc();
+  if (ctx != nullptr) {
+    // Exact cropping, as `ffmpeg -f framemd5` crops (fftools, FFmpeg 7.1+): without this flag libavcodec rounds an
+    // unaligned crop_left down to the plane alignment and keeps the columns (CONFWIN-style conformance windows).
+    ctx->flags |= AV_CODEC_FLAG_UNALIGNED;
+  }
   bool ok = parser != nullptr && ctx != nullptr && pkt != nullptr && frame != nullptr &&
             avcodec_open2(ctx, codec, nullptr) >= 0;
   int64_t index = 0;
