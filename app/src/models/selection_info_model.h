@@ -11,7 +11,8 @@
 // then one entry per prediction/transform kind below it (H.264 MB → SubMB, HEVC CTU → CU → PU → TU, AV1 SB → Block →
 // TXB). The model installs the chain length into SelectionModel, which owns the level rule (first click → level 0).
 //
-// §11.3.9 (1.0-rc83): the chain construction, the spec_ref source and the probe row (the renderer's Pick, meanwhile the Picture read-out).
+// §11.3.9 (1.0-rc83): the chain construction, the spec_ref source and the probe row (the renderer's Pick, meanwhile the
+// Picture read-out).
 
 #ifndef OVT_APP_MODELS_SELECTION_INFO_MODEL_H
 #define OVT_APP_MODELS_SELECTION_INFO_MODEL_H
