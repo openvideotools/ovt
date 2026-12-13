@@ -18,6 +18,7 @@ OVT_1.0 {
     ovt_analysis_plane_copy;
     ovt_analysis_plugin_id;
     ovt_analysis_range;
+    ovt_analysis_rescan_plugins;
     ovt_buffer_free;
     ovt_build_info_json;
     ovt_cache_clear;
@@ -89,6 +90,14 @@ OVT_1.0 {
     ovt_metrics_job_results;
     ovt_metrics_job_run;
     ovt_metrics_list_descriptors;
+    ovt_plugins_add_search_path;
+    ovt_plugins_default;
+    ovt_plugins_list;
+    ovt_plugins_load_file;
+    ovt_plugins_register_analysis_decoder;
+    ovt_plugins_register_metric;
+    ovt_plugins_scan;
+    ovt_plugins_set_default;
     ovt_set_log_level;
     ovt_set_logger;
     ovt_set_thread_count;
