@@ -1,0 +1,31 @@
+{
+  "builddir": true,
+  "buildsystem": "cmake-ninja",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DFMT_TEST=OFF",
+    "-DFMT_DOC=OFF"
+  ],
+  "name": "fmt",
+  "sources": [
+    {
+      "sha512": "5ac2ba0f54a484999ed5407d82b77aad170cea49a267decd2c0eedadf3b14413e2a83fcc8e9ca9c16640595e019b8636e160f72314d8be50653324e82ac745eb",
+      "type": "archive",
+      "url": "https://github.com/fmtlib/fmt/archive/12.2.0.tar.gz"
+    },
+    {
+      "path": "../../third_party/vcpkg-overlays/fmt/patches/backport-4813-uint128-bitwise-not.patch",
+      "type": "patch"
+    }
+  ]
+}
