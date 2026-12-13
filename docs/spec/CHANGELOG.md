@@ -2,6 +2,17 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc84 — 2026-12-12
+
+PATCH-level: records four accepted `spec-question` answers and the work-item splits they imply. No requirement, schema, CLI grammar or public C API changes; the playback decoder table is OVT-private (#1040).
+
+- #1043 (chapter 12 §12.1.2, §12.2.14, WI-2.520): `--plugin-dir` calls `ovt_plugins_add_search_path()` and removes `OVT_PLUGIN_PATH` from the CLI process environment; `--check` exits 6 only on Error-severity codes (`ANA-PLG-0002` Warning does not); `--decoders` is empty with Info `CLI-0012` until WI-2.171; entry points in `core/src/api/plugins_api.cpp`. WI-2.520 split per §16.2.6: part a (PR #1044) C API, host, fake plugin, library tests with a new acceptance test 1; new **WI-2.520b** `ovt plugins` subcommand (acceptance tests 2 and 3). `ANA-PLG-0004` recorded as an open follow-up.
+- #1040 (chapter 7 §7.6.3, WI-2.171): the playback table is codec-only (`describe`, `supports`, `open`, `close`, `info`, `is_hardware`, `push`, `flush`, `reset`, `next`, `frame_release`; `struct_size` first); `playback.cpp`/`hwaccel_*.cpp` compile into the plugin as its third exported symbol and into `ovt_core_objects` as `ovt_playback_decoder_v1_builtin`, used first by `ovt_decoder_open`; hardware surfaces are handed over semi-planar and de-interleaved by the host `decode` module; the Seeking paragraph is the host algorithm in `playback_host.cpp`; the header may be edited within the WI until WI-2.171d merges. WI-2.171 split per §16.2.6: part a (PR #1045) header, resolution and contract test; new **WI-2.171b** (software path + fuzz target), **WI-2.171c** (host, acceptance tests 1 and 3), **WI-2.171d** (hardware paths, acceptance tests 2 and 4, Mini record). Chapter 4 §4.17 rows for FR-DEC-006/007/008/014, FR-AND-015, FR-MAC-004, FR-LNX-003, NFR-002/006 name the parts.
+- Chapter 10 §10.11: new **WI-4.460** GPU-resident playback frames (`pl_map_avframe`, `CVPixelBufferRef`, DRM-PRIME), the deferred "where supported" clause of WI-2.171 step 3 (a deferral, not a narrowing).
+- #1047 (chapter 13 §13.2.2): rows for `OVT_SHORT_NAME` (`OVT`), `OVT_ORG_DOMAIN` (`openvideotools.org`), `OVT_BUNDLE_ID_PREFIX` (empty = reversed domain) and the bundle-id derivation rule (`OVT Studio` → `org.openvideotools.studio`, `Foo` + `example.org` → `org.example.foo`); the Flatpak app id is not derived.
+- #1046 (chapter 15 WI-0.606): split per §16.2.6 — part a (PR #1031) `TRADEMARKS.md`, checklist, `cmake/OvtBranding.cmake` with a new acceptance test 3; new **WI-0.606b** generation, string replacement, `tools/rename_dry_run.sh` and the `lint` step (acceptance tests 1 and 2). WI-0.609 and WI-A.456 depend on WI-0.606b.
+- Chapter 16 §16.4: rows WI-2.520b, WI-2.171b/c/d, WI-4.460, WI-0.606b; WI-2.520, WI-2.171 and WI-0.606 rows marked part a; counts 0 → 91, 1 → 135, 2 → 55, 4 → 67 (total 408).
+
 ## 1.0.0-rc83 — 2026-12-12
 
 PATCH-level: spec-amendment pass 58 folds the accepted answers of `spec-question` issues #1033, #1034, #1037 and #1032 and records the WI-2.482 a/b split (rulings 2026-12-12 under the Level-3 rule; all low risk, no public C header, schema, plugin ABI or CLI grammar change; `OverlayConfig` is the `render/include` C++ struct). No requirement text change.

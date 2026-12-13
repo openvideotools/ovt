@@ -1,0 +1,96 @@
+{
+  "baseline": "9eec002df1cd109f8f104cd966a763daf9751489",
+  "ports": {
+    "cli11": {
+      "origin": "overlay",
+      "ref": "v2.7.2",
+      "repo": "CLIUtils/CLI11",
+      "sha512": "437cd9d704c1b0de0516bdc8cb115befb2e7170417375a64845a2bc2385fa07948c4af724ec615d27fbc102dbe13a7117f33873d6776fe9b17f293d42fe64dd9",
+      "version": "2.7.2"
+    },
+    "fast-float": {
+      "origin": "vcpkg",
+      "ref": "v8.3.1",
+      "repo": "fastfloat/fast_float",
+      "sha512": "e8d2776eee3c7a5445feebc489f222acc3b2ab6043689d1743e4af8e6a44ea09e84b20c226b364b61fc6e6871523402b95cfe36a8c354c558e3a68d052f936db",
+      "version": "8.3.1"
+    },
+    "flatbuffers": {
+      "origin": "vcpkg",
+      "ref": "v25.12.19",
+      "repo": "google/flatbuffers",
+      "sha512": "808c77536fbfb1c8a1145506873a2b4e5cb508e48bf35f8502a2d1349b64e7581bfe7ff2f587b3edb2642cc885c60c0170a8875fad245240a1288057f4c07a42",
+      "version": "25.12.19"
+    },
+    "fmt": {
+      "origin": "overlay",
+      "ref": "12.2.0",
+      "repo": "fmtlib/fmt",
+      "sha512": "5ac2ba0f54a484999ed5407d82b77aad170cea49a267decd2c0eedadf3b14413e2a83fcc8e9ca9c16640595e019b8636e160f72314d8be50653324e82ac745eb",
+      "version": "12.2.0"
+    },
+    "glslang": {
+      "origin": "vcpkg",
+      "ref": "16.4.0",
+      "repo": "KhronosGroup/glslang",
+      "sha512": "ef01dc652e5e6c4406cadf7de4b225c983fa9e3f0b74716844b8107b8ee87d1b80c1a039c47679302ce2244d4c44718e00b23429482bd1b51a3b29a6059358ca",
+      "version": "16.4.0"
+    },
+    "highway": {
+      "origin": "vcpkg",
+      "ref": "1.4.0",
+      "repo": "google/highway",
+      "sha512": "819422857d6a74e3a936c402698e078db5b7b88fb43767e62429ec7bd954fe93b017e75029a4df4a1a97ef3a2486107eef5247da751eb487640dea409f3f2fa2",
+      "version": "1.4.0"
+    },
+    "json-schema-validator": {
+      "origin": "vcpkg",
+      "ref": "2.4.0",
+      "repo": "pboettch/json-schema-validator",
+      "sha512": "67d7ffbee7fe0761171d021d66955c760ee02161a1fb3a3eb89e15cb3f320cb4646f5ae7f9c15ddf50b9ad4312dd03af4eb5c88f7427da9426f0ce4afb67ee59",
+      "version": "2.4.0"
+    },
+    "nlohmann-json": {
+      "origin": "vcpkg",
+      "ref": "v3.12.0",
+      "repo": "nlohmann/json",
+      "sha512": "6cc1e86261f8fac21cc17a33da3b6b3c3cd5c116755651642af3c9e99bb3538fd42c1bd50397a77c8fb6821bc62d90e6b91bcdde77a78f58f2416c62fc53b97d",
+      "version": "3.12.0"
+    },
+    "pugixml": {
+      "origin": "vcpkg",
+      "ref": "v1.16",
+      "repo": "zeux/pugixml",
+      "sha512": "a550e18c998d4eb7eaadcfe4db7e5616b95e04315fb571563625be1882a54a8e9ac710de79d9451f9dddea8600c898487f2d067d0916dd7abc6e3e29a1624e0b",
+      "version": "1.16"
+    },
+    "spdlog": {
+      "origin": "overlay",
+      "ref": "v1.17.0",
+      "repo": "gabime/spdlog",
+      "sha512": "8df117055d19ff21c9c9951881c7bdf27cc0866ea3a4aa0614b2c3939cedceab94ac9abaa63dc4312b51562b27d708cb2f014c68c603fd1c1051d3ed5c1c3087",
+      "version": "1.17.0"
+    },
+    "vulkan-headers": {
+      "origin": "vcpkg",
+      "ref": "vulkan-sdk-1.4.363.0",
+      "repo": "KhronosGroup/Vulkan-Headers",
+      "sha512": "262e4fabdcea0e13c18aac831b2ad6d99d17c83ae0e740d658792a5f48985befe128e9cd6e69309b21580eda17aecf564359379344300bf2a352a95830f9f944",
+      "version": "1.4.363.0"
+    },
+    "xxhash": {
+      "origin": "vcpkg",
+      "ref": "v0.8.4",
+      "repo": "Cyan4973/xxHash",
+      "sha512": "1585ae3f3feded2492e43f4dd5dd43183329c57ffe92afa907f71eb26deaf34beab4434458a2d87e8795a4226339c5b0b493bd8a9186bb6f0c752fa1fdef10e3",
+      "version": "0.8.4"
+    },
+    "zimg": {
+      "origin": "vcpkg",
+      "ref": "release-3.0.6",
+      "repo": "sekrit-twc/zimg",
+      "sha512": "98d7d65085530e0e1d3e25218608867f1e8d978fc759777efe2e6034baa31db10f1dda46ef8e00ec6f3c23b91aea839da076bfa4fcb75d98111a08513f45506d",
+      "version": "3.0.6"
+    }
+  }
+}

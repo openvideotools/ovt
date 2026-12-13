@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+SPDX-License-Identifier: CC0-1.0
+
+AppStream metainfo of the OVT Studio codec pack (Flatpak extension; chapter 13 §13.6.1, WI-0.071). The GUI's
+"Install codec pack" action opens appstream://org.openvideotools.Studio.Codecs.
+-->
+<component type="addon">
+  <id>org.openvideotools.Studio.Codecs</id>
+  <extends>org.openvideotools.Studio</extends>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>LGPL-3.0-or-later</project_license>
+  <name>OVT Studio codec pack</name>
+  <summary>H.265 deep-analysis plugin for OVT Studio</summary>
+  <developer id="org.openvideotools">
+    <name>The Open Video Tools contributors</name>
+  </developer>
+  <description>
+    <p>
+      Adds the libde265-based H.265/HEVC analysis plugin to OVT Studio: coding-tree structure, prediction and
+      transform units and per-block bit counts. H.265 is covered by patents in some countries; install the pack
+      only where that is allowed.
+    </p>
+  </description>
+  <url type="homepage">https://github.com/openvideotools/ovt</url>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-12" type="development"/>
+  </releases>
+</component>
