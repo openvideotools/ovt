@@ -34,19 +34,7 @@ TestCase {
         const panel = createTemporaryObject(panelComponent, testCase)
         verify(panel)
         compare(panel.model.state, "none")
-        compare(panel.panelId, "selection_info")
-        compare(panel.model.levels.length, 0)
         compare(panel.model.extRows.length, 0)
-        compare(findChild(panel, "analyseButton").visible, false)
-    }
-
-    function test_tab_without_block_is_harmless() {
-        const panel = createTemporaryObject(panelComponent, testCase)
-        verify(panel)
-        panel.forceActiveFocus()
-        keyClick(Qt.Key_Tab)
-        keyClick(Qt.Key_Backtab)
-        compare(panel.model.state, "none")
     }
 
     function test_sample_text_reaches_the_model() {

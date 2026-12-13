@@ -1,18 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Selection Info panel (chapter 11 §11.3.9; WI-2.482): everything about the selected block at the current level of
-// the block hierarchy. The model reads the FrameAnalysis of the selected frame from the FrameAnalysisStore and shows
-// four sections: the Block table, the cell grid at the probe cell, the codec extension table decoded by reflection
-// (fb_reflection.h) and the motion vectors of the block. It computes nothing the core knows (FR-GUI-101): names are
-// the schema's, values are the stored ones.
-//
-// The cycle chain per codec (`blockChain`): the coding-tree path to the block that contains the click position,
-// then one entry per prediction/transform kind below it (H.264 MB → SubMB, HEVC CTU → CU → PU → TU, AV1 SB → Block →
-// TXB). The model installs the chain length into SelectionModel, which owns the level rule (first click → level 0).
-//
-// §11.3.9 (1.0-rc83): the chain construction, the spec_ref source and the probe row (the renderer's Pick, meanwhile the
-// Picture read-out).
+// Selection Info panel (chapter 11 §11.3.9; WI-2.482b): the selected block at the current level of the hierarchy,
+// read from the FrameAnalysis of the selected frame: Block table, cell grid at the probe cell, the ext table decoded
+// by part a's reflection (fb_reflection.h) and the motion vectors. Names are the schema's, values the stored ones
+// (FR-GUI-101). The cycle chain (§11.3.9, 1.0-rc83) is installed into SelectionModel, which owns the level rule.
 
 #ifndef OVT_APP_MODELS_SELECTION_INFO_MODEL_H
 #define OVT_APP_MODELS_SELECTION_INFO_MODEL_H
@@ -46,12 +38,9 @@ class SelectionInfoModel : public QObject {
   QML_ELEMENT
   Q_PROPERTY(ovt::app::FrameAnalysisStore* store READ store WRITE setStore NOTIFY storeChanged)
   Q_PROPERTY(ovt::app::SelectionModel* selection READ selection WRITE setSelection NOTIFY selectionChanged)
-  // "none" (no block selected), "pending" (the frame has no analysis yet) or "ready".
   Q_PROPERTY(QString state READ state NOTIFY contentChanged)
   Q_PROPERTY(QString levelName READ levelName NOTIFY contentChanged)
-  // "CTU 37 (64×64 @ 1024,448) › CU 3 (32×32 @ 1056,480) › PU 0 (32×32)" up to the current level.
   Q_PROPERTY(QString breadcrumb READ breadcrumb NOTIFY contentChanged)
-  // {label, kind, blockId, current} per chain entry, e.g. CTU ▸ CU ▸ PU ▸ TU.
   Q_PROPERTY(QVariantList levels READ levels NOTIFY contentChanged)
   Q_PROPERTY(QVariantList blockRows READ blockRows NOTIFY contentChanged)
   Q_PROPERTY(QString cellTitle READ cellTitle NOTIFY contentChanged)
@@ -60,7 +49,6 @@ class SelectionInfoModel : public QObject {
   Q_PROPERTY(QVariantList extRows READ extRows NOTIFY contentChanged)
   Q_PROPERTY(QVariantList mvRows READ mvRows NOTIFY contentChanged)
   Q_PROPERTY(QString probeText READ probeText NOTIFY contentChanged)
-  // The Picture panel's read-out of the probed sample (PictureController.readout), passed in by the panel.
   Q_PROPERTY(QString sampleText READ sampleText WRITE setSampleText NOTIFY contentChanged)
   Q_PROPERTY(bool hex READ hex WRITE setHex NOTIFY contentChanged)
 

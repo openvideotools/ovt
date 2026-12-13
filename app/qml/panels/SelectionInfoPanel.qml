@@ -1,10 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Selection Info panel (chapter 11 §11.3.9, WI-2.482): the block selected in the Picture at the current level of the
-// hierarchy (level chips, Tab / Shift+Tab, breadcrumb), its Block fields, the cell grid at the probe, the codec
-// extension table decoded by FlatBuffers reflection (every schema field, spec names), the motion vectors of the block
-// and the pixel probe. All values come from SelectionInfoModel; the panel formats nothing and computes nothing.
+// Selection Info panel (chapter 11 §11.3.9, WI-2.482b): level chips, breadcrumb, Block / cell grid / ext / motion-vector
+// sections and the probe row, all from SelectionInfoModel; the panel formats and computes nothing.
 
 import QtQuick
 import QtQuick.Controls
@@ -163,7 +161,6 @@ Item {
                     checkable: true
                     checked: modelData.current
                     implicitHeight: OvtStyle.hitHeight(this)
-                    Accessible.name: qsTr("Level %1").arg(modelData.label)
                     onClicked: info.selectLevel(index)
                 }
             }
@@ -178,7 +175,6 @@ Item {
                 objectName: "hexToggle"
                 text: info.hex ? qsTr("Hex") : qsTr("Dec")
                 implicitHeight: OvtStyle.hitHeight(this)
-                Accessible.name: qsTr("Decimal or hexadecimal")
                 onClicked: info.hex = !info.hex
             }
             Button {
@@ -195,7 +191,6 @@ Item {
             text: info.breadcrumb
             color: OvtStyle.text
             elide: Text.ElideRight
-            Accessible.name: qsTr("Breadcrumb")
         }
 
         ScrollView {
@@ -269,8 +264,7 @@ Item {
                             Button {
                                 text: qsTr("Follow")
                                 implicitHeight: OvtStyle.hitHeight(this)
-                                Accessible.name: qsTr("Follow motion vector to reference frame")
-                                onClicked: info.followMv(mvItem.modelData.index)
+                                                onClicked: info.followMv(mvItem.modelData.index)
                             }
                         }
                     }

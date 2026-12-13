@@ -30,7 +30,6 @@ using fb::BlockKind;
 constexpr std::uint32_t kMaxChain = 8;
 constexpr std::uint32_t kMaxDepth = 16;  // nesting of same-kind blocks (quadtrees are at most 6 deep)
 
-// The kinds that sit below a coding block and are siblings of each other (PU and TU are both children of the CU).
 [[nodiscard]] bool is_leafish(BlockKind k) {
   return k == BlockKind::SubMB || k == BlockKind::PU || k == BlockKind::TU || k == BlockKind::TXB;
 }
@@ -81,7 +80,7 @@ constexpr std::uint32_t kMaxDepth = 16;  // nesting of same-kind blocks (quadtre
   return m;
 }
 
-// Motion vector components are stored in 1/16 sample; the panel shows quarter samples (§11.3.9 "mv (1/4)").
+// MV components are stored in 1/16 sample; the panel shows quarter samples.
 [[nodiscard]] QString quarter(int v16) {
   if (v16 % 4 == 0) {
     return QStringLiteral("%1%2").arg(v16 >= 0 ? "+" : "").arg(v16 / 4);
@@ -438,7 +437,6 @@ QString SelectionInfoModel::num(std::int64_t v) const {
 }
 
 void SelectionInfoModel::build_levels(const Shown& sh) {
-  // Levels, breadcrumb.
   QStringList crumbs;
   for (std::size_t i = 0; i < sh.chain.size(); ++i) {
     const auto* b = find_block(sh.a, sh.chain[i]);
@@ -462,33 +460,29 @@ void SelectionInfoModel::build_levels(const Shown& sh) {
 }
 
 void SelectionInfoModel::build_block(const Shown& sh) {
-  const QLocale en(QLocale::English);
-  // Block section.
-  block_rows_.push_back(row(QStringLiteral("kind"), level_name_));
-  block_rows_.push_back(row(QStringLiteral("id"), num(sh.block->id())));
-  block_rows_.push_back(row(QStringLiteral("level"), num(sh.level)));
-  block_rows_.push_back(row(QStringLiteral("rect"), sh.block->rect() != nullptr ? QStringLiteral("%1,%2 %3×%4")
-                                                                                      .arg(sh.block->rect()->x())
-                                                                                      .arg(sh.block->rect()->y())
-                                                                                      .arg(sh.block->rect()->w())
-                                                                                      .arg(sh.block->rect()->h())
-                                                                                : QStringLiteral("—")));
-  block_rows_.push_back(row(QStringLiteral("partition_type"), num(sh.block->partition_type())));
-  block_rows_.push_back(row(QStringLiteral("pred"), QString::fromUtf8(fb::EnumNamePredKind(sh.block->pred()))));
-  block_rows_.push_back(
-      row(QStringLiteral("skip"), sh.block->skip() ? QStringLiteral("true") : QStringLiteral("false")));
-  block_rows_.push_back(row(QStringLiteral("merge_or_direct"),
-                            sh.block->merge_or_direct() ? QStringLiteral("true") : QStringLiteral("false")));
-  block_rows_.push_back(row(QStringLiteral("qp"), num(sh.block->qp())));
-  block_rows_.push_back(
-      row(QStringLiteral("bits_x8"), QStringLiteral("%1 (%2 b)")
-                                         .arg(num(sh.block->bits_x8()))
-                                         .arg(en.toString(static_cast<qulonglong>(sh.block->bits_x8() / 8U)))));
+  const fb::Block& b = *sh.block;
+  const auto yes_no = [](bool v) { return v ? QStringLiteral("true") : QStringLiteral("false"); };
+  const QString bytes = QLocale(QLocale::English).toString(static_cast<qulonglong>(b.bits_x8() / 8U));
+  const std::vector<std::pair<QString, QString>> fields{
+      {QStringLiteral("kind"), level_name_},
+      {QStringLiteral("id"), num(b.id())},
+      {QStringLiteral("level"), num(sh.level)},
+      {QStringLiteral("rect"),
+       b.rect() != nullptr
+           ? QStringLiteral("%1,%2 %3").arg(b.rect()->x()).arg(b.rect()->y()).arg(rect_text(b.rect(), false))
+           : QStringLiteral("—")},
+      {QStringLiteral("partition_type"), num(b.partition_type())},
+      {QStringLiteral("pred"), QString::fromUtf8(fb::EnumNamePredKind(b.pred()))},
+      {QStringLiteral("skip"), yes_no(b.skip())},
+      {QStringLiteral("merge_or_direct"), yes_no(b.merge_or_direct())},
+      {QStringLiteral("qp"), num(b.qp())},
+      {QStringLiteral("bits_x8"), QStringLiteral("%1 (%2 b)").arg(num(b.bits_x8()), bytes)}};
+  for (const auto& [name, value] : fields) {
+    block_rows_.push_back(row(name, value));
+  }
 }
 
 void SelectionInfoModel::build_cells(const Shown& sh) {
-  const QLocale en(QLocale::English);
-  (void)en;
   // Cell grid at the probe cell. An empty vector is "not exported by the plugin" (P6), shown as a row, never as 0.
   const auto* g = sh.a.grid();
   const QString plugin = sh.a.plugin_id() != nullptr ? QString::fromUtf8(sh.a.plugin_id()->c_str()) : QString();
@@ -518,27 +512,17 @@ void SelectionInfoModel::build_cells(const Shown& sh) {
     add("qp", g->qp(), plain);
     add("intra_mode_y", g->intra_mode_y(), plain);
     add("intra_mode_c", g->intra_mode_c(), plain);
-    const bool has_mv0 =
-        g->mv0_x() != nullptr && g->mv0_y() != nullptr && g->mv0_x()->size() == total && g->mv0_y()->size() == total;
-    cell_rows_.push_back(row(QStringLiteral("mv0"),
-                             has_mv0 ? QStringLiteral("%1,%2 (1/16)").arg((*g->mv0_x())[idx]).arg((*g->mv0_y())[idx])
-                                     : n_a(QStringLiteral("mv0"))));
-    const bool has_mv1 =
-        g->mv1_x() != nullptr && g->mv1_y() != nullptr && g->mv1_x()->size() == total && g->mv1_y()->size() == total;
-    cell_rows_.push_back(row(QStringLiteral("mv1"),
-                             has_mv1 ? QStringLiteral("%1,%2 (1/16)").arg((*g->mv1_x())[idx]).arg((*g->mv1_y())[idx])
-                                     : n_a(QStringLiteral("mv1"))));
-    const bool has_ref =
-        g->ref0() != nullptr && g->ref1() != nullptr && g->ref0()->size() == total && g->ref1()->size() == total;
-    cell_rows_.push_back(row(
-        QStringLiteral("ref0/ref1"),
-        has_ref ? QStringLiteral("%1 / %2").arg(ref_text(sh.a, (*g->ref0())[idx]), ref_text(sh.a, (*g->ref1())[idx]))
-                : n_a(QStringLiteral("ref0/ref1"))));
-    const bool has_tx = g->tx_log2_w() != nullptr && g->tx_log2_h() != nullptr && g->tx_log2_w()->size() == total &&
-                        g->tx_log2_h()->size() == total;
-    cell_rows_.push_back(row(QStringLiteral("tx_log2"),
-                             has_tx ? QStringLiteral("%1×%2").arg((*g->tx_log2_w())[idx]).arg((*g->tx_log2_h())[idx])
-                                    : n_a(QStringLiteral("tx_log2"))));
+    const auto pair = [&](const char* name, auto* va, auto* vb, auto&& fmt) {
+      const QString field = QString::fromLatin1(name);
+      const bool ok = va != nullptr && vb != nullptr && va->size() == total && vb->size() == total;
+      cell_rows_.push_back(row(field, ok ? QString(fmt((*va)[idx], (*vb)[idx])) : n_a(field)));
+    };
+    const auto xy = [](auto x, auto y) { return QStringLiteral("%1,%2 (1/16)").arg(x).arg(y); };
+    pair("mv0", g->mv0_x(), g->mv0_y(), xy);
+    pair("mv1", g->mv1_x(), g->mv1_y(), xy);
+    pair("ref0/ref1", g->ref0(), g->ref1(),
+         [&](int r0, int r1) { return QStringLiteral("%1 / %2").arg(ref_text(sh.a, r0), ref_text(sh.a, r1)); });
+    pair("tx_log2", g->tx_log2_w(), g->tx_log2_h(), [](int w, int h) { return QStringLiteral("%1×%2").arg(w).arg(h); });
     add("tx_type", g->tx_type(), plain);
     add("cbf", g->cbf(), plain);
     add("deblock_bs_v", g->deblock_bs_v(), plain);
@@ -549,7 +533,6 @@ void SelectionInfoModel::build_cells(const Shown& sh) {
 
 void SelectionInfoModel::build_ext(const Shown& sh) {
   const QString plugin = sh.a.plugin_id() != nullptr ? QString::fromUtf8(sh.a.plugin_id()->c_str()) : QString();
-  // Extension table by reflection.
   const QString ext_type =
       sh.block->ext_type() != nullptr ? QString::fromUtf8(sh.block->ext_type()->c_str()) : QString();
   if (!ext_type.isEmpty() && sh.block->ext() != nullptr && !sh.block->ext()->empty()) {
@@ -572,7 +555,6 @@ void SelectionInfoModel::build_ext(const Shown& sh) {
 }
 
 void SelectionInfoModel::build_mvs(const Shown& sh) {
-  // Motion vectors of the block (prediction blocks inside its rectangle).
   if (sh.a.mvs() != nullptr) {
     for (flatbuffers::uoffset_t i = 0; i < sh.a.mvs()->size(); ++i) {
       const auto* mv = sh.a.mvs()->Get(i);
@@ -602,25 +584,21 @@ void SelectionInfoModel::build_mvs(const Shown& sh) {
 }
 
 QString SelectionInfoModel::blockJson() const {
-  QJsonObject root;
-  QJsonObject block;
-  for (const auto& v : block_rows_) {
-    const auto m = v.toMap();
-    block.insert(m.value(QStringLiteral("name")).toString(), m.value(QStringLiteral("value")).toString());
-  }
-  root.insert(QStringLiteral("block"), block);
-  QJsonObject ext;
-  for (const auto& v : ext_rows_) {
-    const auto m = v.toMap();
-    ext.insert(m.value(QStringLiteral("name")).toString(), m.value(QStringLiteral("value")).toString());
-  }
-  root.insert(QStringLiteral("ext_type"), ext_title_);
-  root.insert(QStringLiteral("ext"), ext);
+  const auto object = [](const QVariantList& rows) {
+    QJsonObject o;
+    for (const auto& v : rows) {
+      o.insert(v.toMap().value(QStringLiteral("name")).toString(), v.toMap().value(QStringLiteral("value")).toString());
+    }
+    return o;
+  };
   QJsonArray mvs;
   for (const auto& v : mv_rows_) {
     mvs.push_back(QJsonObject::fromVariantMap(v.toMap()));
   }
-  root.insert(QStringLiteral("mvs"), mvs);
+  const QJsonObject root{{QStringLiteral("block"), object(block_rows_)},
+                         {QStringLiteral("ext_type"), ext_title_},
+                         {QStringLiteral("ext"), object(ext_rows_)},
+                         {QStringLiteral("mvs"), mvs}};
   return QString::fromUtf8(QJsonDocument(root).toJson(QJsonDocument::Indented));
 }
 

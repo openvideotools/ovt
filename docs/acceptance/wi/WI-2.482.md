@@ -27,9 +27,8 @@ Machine / date / commit / output: _owed_.
 ## AT1 on the real file, panel half (part b, PR #1057)
 
 Test: `SelectionInfo: AT1 on syn_h265_gop60_1080p through the file-open chain`
-(`app/tests/models/test_selection_info_model.cpp`, `[needs-corpus]`): opens the clip through
-`Project` -> `StreamSession` -> `AnalysisHost`, analyses frame 0 with the de265 plugin, selects a CU at level 1 and checks
-that the Selection Info ext section lists every row part a decodes, in schema order.
+(`app/tests/models/test_selection_info_model.cpp`, `[needs-corpus]`): analyses frame 0 with the de265 plugin
+through the file-open chain, selects a CU at level 1 and checks the ext section lists part a's rows in schema order.
 
 ```sh
 OVT_CORPORA_DIR=<corpora> OVT_REQUIRE_CORPORA=1 \

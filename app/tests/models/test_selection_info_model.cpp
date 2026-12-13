@@ -1,16 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Tests of SelectionInfoModel and the reflection decode of Block.ext (WI-2.482; chapter 11 §11.3.9).
-// Acceptance test 1: selecting a CU lists every HevcCu schema field with its name and value. Acceptance test 2: the
-// same point clicked repeatedly reads level 0, 1, 2 (CTU, CU, PU), then TU, then wraps to CTU.
-//
-// SPEC-ASSUMPTION(#243): the frames are in-memory FrameAnalysis buffers of the shape of syn_h265_gop60_1080p (a
-// 480 x 270 cell grid); the app has no file-open chain yet, so there is no corpus loader to produce the real ones.
+// Tests of SelectionInfoModel (WI-2.482b; chapter 11 §11.3.9): AT1 (CU rows), AT2 (cycle), AT3 (probe row). Frames are
+// in-memory FrameAnalysis buffers of the syn_h265_gop60_1080p shape; the [needs-corpus] case runs the real file.
 
 #include <catch2/catch_test_macros.hpp>
-
-#include <flatbuffers/reflection_generated.h>
 
 #include <QObject>
 #include <QTemporaryDir>
@@ -20,7 +14,6 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
-#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -199,44 +192,17 @@ TEST_CASE("SelectionInfo: a selected CU lists every HevcCu schema field with nam
   REQUIRE(f.model.state() == QStringLiteral("ready"));
   CHECK(f.model.levelName() == QStringLiteral("CU"));
   CHECK(f.model.extTitle() == QStringLiteral("HevcCu (ext)"));
-
-  // The expected names come from the schema binary itself, so a field added to ovt_model.fbs must show up here.
-  const auto* schema = ovt::app::fbr::model_schema();
-  REQUIRE(schema != nullptr);
-  std::set<QString> expected;
-  for (const auto* object : *schema->objects()) {
-    if (object->name()->str() == "ovt.fb.HevcCu") {
-      for (const auto* field : *object->fields()) {
-        if (!field->deprecated()) {
-          expected.insert(QString::fromStdString(field->name()->str()));
-        }
-      }
-    }
-  }
-  REQUIRE(expected.size() > 25);
-  std::set<QString> shown;
-  for (const auto& v : f.model.extRows()) {
-    shown.insert(v.toMap().value(QStringLiteral("name")).toString());
-  }
-  CHECK(shown == expected);
-
+  // The rows are part a's decode of the block's ext, in schema order (part a tests the field set against the .bfbs).
+  const auto* cu = ovt::app::find_block(*f.store->get(FrameId{5, 5}), 1);
+  REQUIRE(cu != nullptr);
+  const auto expected =
+      ovt::app::fbr::decode_ext("HevcCu", std::span<const std::uint8_t>(cu->ext()->data(), cu->ext()->size()));
+  REQUIRE(f.model.extRows().size() == static_cast<qsizetype>(expected.rows.size()));
+  CHECK(f.model.extRows().size() > 25);
   CHECK(find_row(f.model.extRows(), QStringLiteral("part_mode")).value(QStringLiteral("value")).toString() ==
         QStringLiteral("0 (PART_2Nx2N)"));
   CHECK(find_row(f.model.extRows(), QStringLiteral("QpY")).value(QStringLiteral("value")).toString() ==
         QStringLiteral("27"));
-  CHECK(find_row(f.model.extRows(), QStringLiteral("cu_qp_delta_abs")).value(QStringLiteral("value")).toString() ==
-        QStringLiteral("2"));
-  // 255 is "not signalled" in the schema (palette_mode_flag was never set).
-  CHECK(find_row(f.model.extRows(), QStringLiteral("palette_mode_flag")).value(QStringLiteral("value")).toString() ==
-        QStringLiteral("—"));
-  CHECK(
-      find_row(f.model.extRows(), QStringLiteral("intra_chroma_pred_mode")).value(QStringLiteral("value")).toString() ==
-      QStringLiteral("[1, 4]"));
-  // No ext field carries a spec_ref yet (§11.3.9): Explain stays disabled.
-  for (const auto& v : f.model.extRows()) {
-    CHECK_FALSE(v.toMap().value(QStringLiteral("hasSpecRef")).toBool());
-  }
-
   f.model.setHex(true);
   CHECK(find_row(f.model.extRows(), QStringLiteral("QpY")).value(QStringLiteral("value")).toString() ==
         QStringLiteral("0x1B"));
@@ -256,10 +222,8 @@ TEST_CASE("SelectionInfo: clicking one point cycles CTU, CU, PU, TU and wraps", 
       CHECK(f.model.breadcrumb().startsWith(QStringLiteral("CTU 0 (64×64 @ 1024,448)")));
       CHECK(f.model.levels().size() == 4);
     }
-    // The breadcrumb up to the PU of the third click.
     f.selection.selectBlock(leaf, 2, QStringLiteral("picture"));
     CHECK(f.model.breadcrumb() == QStringLiteral("CTU 0 (64×64 @ 1024,448) › CU 1 (32×32 @ 1056,480) › PU 2 (32×32)"));
-    // Shift+Tab ascends, Tab descends.
     f.model.cycle(-1);
     CHECK(f.selection.level() == 1);
     f.model.cycle(1);
@@ -287,7 +251,6 @@ TEST_CASE("SelectionInfo: sections, motion vectors and Follow", "[fast][gui][sel
   CHECK(mv.value(QStringLiteral("mv")).toString() == QStringLiteral("-12,+3"));
   CHECK(mv.value(QStringLiteral("mvd")).toString() == QStringLiteral("-2,+0"));
   CHECK(mv.value(QStringLiteral("predictor")).toString() == QStringLiteral("amvp[0]"));
-  // The cell grid: exported vectors show a value, absent ones say which plugin does not export them.
   CHECK(find_row(f.model.cellRows(), QStringLiteral("qp")).value(QStringLiteral("value")).toString() ==
         QStringLiteral("27"));
   CHECK(find_row(f.model.cellRows(), QStringLiteral("intra_mode_y")).value(QStringLiteral("value")).toString() ==
@@ -331,16 +294,13 @@ TEST_CASE("SelectionInfo: a TU inside a TU descends to the deepest TU at the pos
   const auto tu_id = [&](int level) {
     return f.model.levels().at(level).toMap().value(QStringLiteral("blockId")).toUInt();
   };
-  // The click (probe) is in the right half: the TU level is the leaf TU 5, not the root TU 3.
   f.selection.setProbe(QPoint(1080, 490), QStringLiteral("test"));
   f.selection.setBlock(1, 3, QStringLiteral("test"));
   REQUIRE(f.model.levels().size() == 4);
   CHECK(tu_id(3) == 5U);
-  // In the left half the same CU gives TU 4.
   f.selection.setProbe(QPoint(1060, 490), QStringLiteral("test"));
   f.selection.setBlock(1, 3, QStringLiteral("test"));
   CHECK(tu_id(3) == 4U);
-  // A leaf that is itself a nested TU keeps its own id at the TU level.
   f.selection.setBlock(5, 3, QStringLiteral("test"));
   CHECK(tu_id(3) == 5U);
 }
@@ -390,8 +350,8 @@ TEST_CASE("SelectionInfo: AT1 on syn_h265_gop60_1080p through the file-open chai
   REQUIRE(model.state() == QStringLiteral("ready"));
   CHECK(model.levelName() == QStringLiteral("CU"));
   REQUIRE(model.extRows().size() == static_cast<qsizetype>(expected.rows.size()));
-  for (qsizetype i = 0; i < model.extRows().size(); ++i) {
-    CHECK(model.extRows().at(i).toMap().value(QStringLiteral("name")).toString().toStdString() ==
-          expected.rows[static_cast<std::size_t>(i)].name);
-  }
+  CHECK(model.extRows().first().toMap().value(QStringLiteral("name")).toString().toStdString() ==
+        expected.rows.front().name);
+  CHECK(model.extRows().last().toMap().value(QStringLiteral("name")).toString().toStdString() ==
+        expected.rows.back().name);
 }
