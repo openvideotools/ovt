@@ -110,7 +110,6 @@ uint64_t overlay_config_hash(const OverlayConfig& cfg) {
   h.value(g.heatmap_max);
   h.value(static_cast<uint8_t>(g.label));
   h.value(g.mv_scale);
-  h.value(static_cast<uint8_t>(g.cvd_palette ? 1 : 0));  // WI-2.481: the K toggle
   return h.get();
 }
 
@@ -118,8 +117,7 @@ bool OverlayCacheKey::same_as(const OverlayCacheKey& o) const {
   // Floats compare by value: a NaN mv_scale or range never matches, so such a set is rebuilt (and never wrong).
   return decode_index == o.decode_index && frame == o.frame && config == o.config && custom == o.custom &&
          gpu.layers == o.gpu.layers && gpu.heatmap == o.gpu.heatmap && gpu.heatmap_min == o.gpu.heatmap_min &&
-         gpu.heatmap_max == o.gpu.heatmap_max && gpu.label == o.gpu.label && gpu.mv_scale == o.gpu.mv_scale &&
-         gpu.cvd_palette == o.gpu.cvd_palette;
+         gpu.heatmap_max == o.gpu.heatmap_max && gpu.label == o.gpu.label && gpu.mv_scale == o.gpu.mv_scale;
 }
 
 bool overlay_cache_key(const ovt::fb::FrameAnalysis& fa, const OverlayConfig& cfg, const uint16_t* custom_cells,

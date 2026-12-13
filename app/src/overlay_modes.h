@@ -8,7 +8,7 @@
 // QML singleton `OverlayModes`; the Picture host reads `config()` (C++) and the Legend panel binds `legend()` and
 // `gradient()`, which come from `ovt_render_legend` (WI-2.439).
 //
-// `K` (colour-blind palette) sets OverlayConfig::cvd_palette (§10.2.5, 1.0-rc83), part of the WI-2.437 cache key.
+// `K` (colour-blind palette) is `cvdPalette` here; passing it on as OverlayConfig::cvd_palette (§10.2.5) is the render part.
 // The Legend's hover highlight stays app-side as `highlightClass` (the layer bit under the pointer, 0 = none) until
 // WI-2.431b adds the render-side dimming (§11.3.3, WI-2.481 step 4); the Picture host does not read it yet.
 

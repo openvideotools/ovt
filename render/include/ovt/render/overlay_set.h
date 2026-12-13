@@ -71,9 +71,6 @@ struct OverlayConfig {
   // Row-16 hover outline, drawn before the selection outline; set by the chapter 11 §11.3.2 hover wiring; draw-time
   // uniform, not in the WI-2.437 cache key (#746).
   uint32_t hovered_block = 0xFFFFFFFFU;
-  // WI-2.481 (the `K` toggle): draw with the colour-blind-safe palette (kOverlayColorsCvd / kOverlayHaloCvd). Part of
-  // the WI-2.437 cache key, so a palette switch rebuilds the set rather than re-colouring a cached one.
-  bool cvd_palette = false;
   ovt::fb::Rect selection_rect;    // zero w/h = none
   int probe_x = -1, probe_y = -1;  // image coordinates of the pixel probe; -1 none
 };

@@ -41,8 +41,8 @@ inline constexpr size_t kOverlayCacheBudgetBytes = size_t{256} << 20U;
 // `cfg` with every field that is a draw-time uniform reset to its default: Selection, Probe and SelectionRect layer
 // bits, selected_block, hovered_block, selected_mv, selection_rect, probe_x/y (WI-2.437 note), and heatmap_alpha, lut,
 // label_zoom_threshold, mv_min_px and line_px, which the passes read when drawing. What is left (the other layer
-// bits, heatmap source and range, label content, mv_scale, which the arrow instances bake in, and cvd_palette,
-// WI-2.481) decides the built data. A pass that bakes another field into OverlaySet must keep it here.
+// bits, heatmap source and range, label content, mv_scale, which the arrow instances bake in) decides the built data.
+// A pass that bakes another field into OverlaySet must keep it here.
 OVT_RENDER_API OverlayConfig gpu_relevant_config(const OverlayConfig& cfg);
 
 // 64-bit FNV-1a over gpu_relevant_config(cfg). Equal for configurations that differ only in uniforms.

@@ -81,7 +81,6 @@ class OverlayLayerGpu {
   pl_gpu gpu_;
   pl_tex layer_ = nullptr;
   pl_tex palette_ = nullptr;
-  bool palette_cvd_ = false;      // which palette palette_ and halo_ hold (OverlayConfig::cvd_palette, WI-2.481)
   pl_tex halo_ = nullptr;         // kOverlayHalo, one texel per §10.5.2 row (WI-2.436)
   std::array<pl_tex, 5> luts_{};  // Lut enum order: Viridis, Turbo, Cividis (= viridis, #471), Jet, Hot
   pl_tex attr_ = nullptr;

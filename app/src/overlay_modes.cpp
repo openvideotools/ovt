@@ -362,7 +362,6 @@ ovt::render::OverlayConfig OverlayModes::config() const {
   cfg.heatmap_alpha = heatmap_alpha_;
   cfg.heatmap_min = heatmap_auto_ ? 0.0F : heatmap_min_;
   cfg.heatmap_max = heatmap_auto_ ? 0.0F : heatmap_max_;
-  cfg.cvd_palette = cvd_;
   return cfg;
 }
 
