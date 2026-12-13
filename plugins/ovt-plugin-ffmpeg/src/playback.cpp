@@ -47,11 +47,9 @@ namespace {
 constexpr uint32_t kOpenV1Size = offsetof(ovt_PlaybackOpen, log_user) + sizeof(ovt_PlaybackOpen::log_user);
 constexpr uint32_t kFrameV1Size = offsetof(ovt_PlaybackFrame, ref) + sizeof(ovt_PlaybackFrame::ref);
 constexpr int kLogInfo = 2;  // chapter 0 §0.6.1 levels: 0 trace, 1 debug, 2 info, 3 warn, 4 error, 5 fatal
-constexpr int kLogDebug = 1;
 // The largest picture libavcodec may allocate, as the analysis decoder's (H264Analysis::kMaxPictureSamples, §7.6.3):
 // H.264 Level 6.2 MaxFS (= H.265 Level 6.2 MaxLumaPs) plus stride-alignment slack; fuzzing builds use Level 3.1.
 constexpr int64_t kMaxPictureSamples = (int64_t{139264} * 256) + (int64_t{64} * 16888);
-constexpr int64_t kFuzzMaxPictureSamples = int64_t{3600} * 256;
 // Frames queued for next() before push() refuses more input: libavcodec's own reordering delay is at most 16 frames
 // plus the frame threads; a host that never calls next() must not make the decoder hoard the whole stream.
 constexpr size_t kMaxQueuedFrames = 64;
@@ -195,6 +193,7 @@ ovt_status open_context(ovt_PlaybackDecoder& dec, const AVCodec* codec, const ov
   ctx->thread_type = FF_THREAD_FRAME;  // §7.6.3: slice threading brings nothing to playback
   ctx->get_format = choose_format;
 #if defined(FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
+  constexpr int64_t kFuzzMaxPictureSamples = int64_t{3600} * 256;
   ctx->max_pixels = kFuzzMaxPictureSamples;
 #else
   ctx->max_pixels = kMaxPictureSamples;

@@ -25,7 +25,6 @@ extern "C" {
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
-#include <limits>
 #include <set>
 #include <sstream>
 #include <string>
@@ -46,7 +45,6 @@ using ovt_ffmpeg_test::read_file;
 
 constexpr uint8_t kH264 = 1;  // ovt.fb.Codec
 constexpr uint8_t kH265 = 2;
-constexpr int64_t kNone = std::numeric_limits<int64_t>::min();
 
 const ovt_PlaybackDecoderApi& playback_api() {
   const ovt::analysis::LoadedPlugin& p = ovt_ffmpeg_test::plugin();
