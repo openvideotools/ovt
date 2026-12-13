@@ -13,14 +13,28 @@
 #include <QSignalSpy>
 #include <QVariantMap>
 
-#include <cstdint>
+#include <QTemporaryDir>
 
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
+#include <string>
+
+#include "models/analysis_host.h"
+#include "models/frame_analysis_store.h"
+#include "models/jobs_model.h"
 #include "models/qt_test_app.h"
+#include "models/selection_model.h"
 #include "overlay_modes.h"
+#include "project.h"
+#include "stream_session.h"
+#include "test_support/corpus.h"
 
 namespace {
 
+using namespace std::chrono_literals;
 using ovt::app::OverlayModes;
+using ovt::app::testing::spin_until;
 using ovt::render::HeatmapSource;
 using ovt::render::LabelContent;
 using ovt::render::OverlayLayer;
@@ -317,4 +331,55 @@ TEST_CASE("overlay_modes_signals: one changed() per effective change", "[fast][g
   CHECK(m.highlightClass() == bit(OverlayLayer::MvL0));
   m.setMode(3);  // a mode switch drops the hover highlight
   CHECK(m.highlightClass() == 0);
+}
+
+namespace {
+
+// Opens `clip_id` through the file-open chain (WI-2.490) with an OverlayModes bound to the application singletons, as
+// Main.qml binds them, selects frame 0 and runs F5 once the frame is analysed. Skips without a corpus or a plugin.
+void check_qp_legend(const char* clip_id, const QString& codec, double qp_max) {
+  ovt::app::testing::qt_app();
+  const std::filesystem::path clip = ovt::test::corpus_or_skip(clip_id);
+  const QTemporaryDir dir;
+  ovt::app::Project project{dir.filePath(QStringLiteral("cfg"))};
+  ovt::app::JobsModel jobs{2};
+  ovt::app::AnalysisHost host{nullptr};
+  ovt::app::SelectionModel selection;
+  ovt::app::StreamSessions sessions(ovt::app::coreStreamApi());
+  sessions.bind(&project, &jobs, &host, &selection);
+  OverlayModes modes;
+  modes.bind(&host, &selection, &sessions);
+  project.openFile(QString::fromStdString(clip.string()));
+  auto* session = sessions.session(project.activeFile());
+  REQUIRE(session != nullptr);
+  REQUIRE(spin_until([&] { return session->state() != ovt::app::StreamSession::State::Indexing; }, 60s));
+  REQUIRE(session->state() == ovt::app::StreamSession::State::Ready);
+  if (host.store() == nullptr) {
+    SKIP("no analysis plugin for this codec in this build");
+  }
+
+  REQUIRE(modes.activate("overlays.mode.f5"));
+  CHECK(modes.codec() == codec);
+  selection.selectFrame(0, 0, QStringLiteral("test"));
+  CHECK(modes.legendState() == "pending");  // the frame is not analysed yet
+  // The mode needs block data, Auto-analyse is on: the model asked the store for the frame.
+  REQUIRE(spin_until([&] { return modes.hasAnalysis(); }, 120s));
+  CHECK(modes.legendState() == "ready");
+  const QVariantMap g = modes.gradient();
+  CHECK(g.value("label").toString() == "QP");
+  CHECK(g.value("min").toDouble() == 0.0);
+  CHECK(g.value("max").toDouble() == qp_max);
+  project.closeAll();
+}
+
+}  // namespace
+
+TEST_CASE("OverlayModes: AT2 on syn_h265_gop60_1080p through the file-open chain (QP 0-51)",
+          "[gui][overlay][needs-corpus]") {
+  check_qp_legend("syn_h265_gop60_1080p", QStringLiteral("h265"), 51.0);
+}
+
+TEST_CASE("OverlayModes: AT2 on syn_av1_tiles_cdef_lr through the file-open chain (QP 0-255)",
+          "[gui][overlay][needs-corpus]") {
+  check_qp_legend("syn_av1_tiles_cdef_lr", QStringLiteral("av1"), 255.0);
 }

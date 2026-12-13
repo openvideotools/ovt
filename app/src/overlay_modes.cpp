@@ -5,6 +5,11 @@
 
 #include "overlay_modes.h"
 
+#include "models/analysis_host.h"
+#include "models/frame_analysis_store.h"
+#include "models/selection_model.h"
+#include "stream_session.h"
+
 #include <QColor>
 #include <QCoreApplication>
 #include <QJsonValue>
@@ -166,6 +171,7 @@ void OverlayModes::setMode(int key) {
   mode_ = key;
   highlight_class_ = 0;
   touch();
+  refresh_bindings();  // the new mode may need block data
 }
 
 void OverlayModes::setShowPicture(bool on) {
@@ -262,6 +268,73 @@ void OverlayModes::setHighlightClass(quint32 layer_bit) {
     highlight_class_ = layer_bit;
     touch();
   }
+}
+
+void OverlayModes::bind(QObject* host, QObject* selection, QObject* sessions) {
+  if (host_ != nullptr) {
+    disconnect(host_, nullptr, this, nullptr);
+  }
+  if (selection_ != nullptr) {
+    disconnect(selection_, nullptr, this, nullptr);
+  }
+  if (sessions_ != nullptr) {
+    disconnect(sessions_, nullptr, this, nullptr);
+  }
+  host_ = qobject_cast<AnalysisHost*>(host);
+  selection_ = qobject_cast<SelectionModel*>(selection);
+  sessions_ = qobject_cast<StreamSessions*>(sessions);
+  if (host_ != nullptr) {
+    connect(host_, &AnalysisHost::storeChanged, this, [this] { connect_store(); });
+  }
+  if (selection_ != nullptr) {
+    connect(selection_, &SelectionModel::changed, this, [this] { refresh_bindings(); });
+  }
+  if (sessions_ != nullptr) {
+    connect(sessions_, &StreamSessions::activeChanged, this, [this] { refresh_bindings(); });
+  }
+  connect_store();
+}
+
+void OverlayModes::connect_store() {
+  if (store_ != nullptr) {
+    disconnect(store_, nullptr, this, nullptr);
+  }
+  store_ = host_ != nullptr ? host_->store() : nullptr;
+  if (store_ != nullptr) {
+    connect(store_, &FrameAnalysisStore::arrived, this, [this] { refresh_bindings(); });
+  }
+  refresh_bindings();
+}
+
+// hasAnalysis: the frame on screen has a FrameAnalysis; codec: the open stream's. Also tells the store that an overlay
+// mode needing block data is on (the "press A" band) and, with Auto-analyse on, asks for the frame (§11.4.2).
+void OverlayModes::refresh_bindings() {
+  if (sessions_ != nullptr) {
+    switch (sessions_->activeCodec()) {  // ovt.fb.Codec
+      case 1:
+        setCodec(QStringLiteral("h264"));
+        break;
+      case 2:
+        setCodec(QStringLiteral("h265"));
+        break;
+      case 3:
+        setCodec(QStringLiteral("av1"));
+        break;
+      default:
+        break;  // unknown: keep the last (the QP range is only known per codec)
+    }
+  }
+  const int frame_index = selection_ != nullptr ? selection_->frame_decode_index() : -1;
+  const bool needs = preset().needs_analysis;
+  if (store_ != nullptr) {
+    store_->setOverlaysRequested(needs);
+    if (needs && frame_index >= 0) {
+      FrameId frame;
+      frame.decode_index = frame_index;
+      store_->requestIfAuto(frame);
+    }
+  }
+  setHasAnalysis(store_ != nullptr && frame_index >= 0 && store_->hasAnalysis(frame_index));
 }
 
 QString OverlayModes::modeName() const {

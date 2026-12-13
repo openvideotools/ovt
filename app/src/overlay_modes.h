@@ -18,6 +18,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QJsonObject>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
@@ -28,6 +29,11 @@
 #include "ovt/render/overlay_set.h"
 
 namespace ovt::app {
+
+class AnalysisHost;
+class FrameAnalysisStore;
+class SelectionModel;
+class StreamSessions;
 
 // The plane stage a mode shows (§11.4.2 "Stage"); Residual falls back to Recon where the plugin has no residual plane.
 enum class ModeStage : std::uint8_t { Recon, Residual, PreDeblock, PreSaoOrCdef };
@@ -104,6 +110,12 @@ class OverlayModes : public QObject {
   [[nodiscard]] QString modeName() const;
   [[nodiscard]] QString legendState() const;
 
+  // Connects the model to the application's singletons (Main.qml, after StreamSessions.bind): `hasAnalysis` follows the
+  // FrameAnalysisStore of `host` for the frame `selection` names, `codec` follows the active track of `sessions`, and
+  // a mode that needs block data asks the store for the frame (Preferences ▸ Decoding ▸ Auto-analyse, §11.4.2). Any
+  // argument may be null.
+  Q_INVOKABLE void bind(QObject* host, QObject* selection, QObject* sessions);
+
   // The OverlayConfig the Picture host passes to OverlayBuilder (selection, probe and hover are the host's).
   [[nodiscard]] ovt::render::OverlayConfig config() const;
 
@@ -152,6 +164,8 @@ class OverlayModes : public QObject {
   [[nodiscard]] const ModePreset& preset() const { return overlayPresets().at(static_cast<std::size_t>(mode_ - 1)); }
   bool toggleGroup(std::uint32_t group, std::uint32_t fallback);
   void touch() { Q_EMIT changed(); }
+  void refresh_bindings();
+  void connect_store();
 
   int mode_ = 1;
   std::array<ModeState, 12> states_ = initialStates();
@@ -168,6 +182,10 @@ class OverlayModes : public QObject {
   bool has_analysis_ = false;
   std::uint32_t highlight_class_ = 0;
   std::uint32_t unavailable_ = 0;
+  QPointer<AnalysisHost> host_;
+  QPointer<SelectionModel> selection_;
+  QPointer<StreamSessions> sessions_;
+  QPointer<FrameAnalysisStore> store_;
 };
 
 }  // namespace ovt::app
