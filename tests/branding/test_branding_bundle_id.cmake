@@ -18,3 +18,7 @@ check_id("org.openvideotools.studio")
 check_id("org.example.foo" -DOVT_PRODUCT_NAME=Foo -DOVT_ORG_DOMAIN=example.org)
 check_id("org.example.studio" -DOVT_ORG_DOMAIN=example.org)
 check_id("com.acme.foo" -DOVT_PRODUCT_NAME=Foo -DOVT_BUNDLE_ID_PREFIX=com.acme)
+# Product name shorter than, or equal to, the short name: no substring error, the whole name is the slug.
+check_id("org.openvideotools.qt" -DOVT_PRODUCT_NAME=Qt)
+check_id("org.openvideotools.ovt" -DOVT_PRODUCT_NAME=OVT)
+check_id("org.openvideotools.pro" "-DOVT_SHORT_NAME=O+T" "-DOVT_PRODUCT_NAME=O+T Pro")
