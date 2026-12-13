@@ -48,4 +48,11 @@ TestCase {
         keyClick(Qt.Key_Backtab)
         compare(panel.model.state, "none")
     }
+
+    function test_sample_text_reaches_the_model() {
+        const panel = createTemporaryObject(panelComponent, testCase)
+        verify(panel)
+        panel.sampleText = "Y 723 U 512 V 512"
+        compare(panel.model.sampleText, "Y 723 U 512 V 512")
+    }
 }

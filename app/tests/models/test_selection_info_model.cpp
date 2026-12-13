@@ -13,10 +13,12 @@
 #include <flatbuffers/reflection_generated.h>
 
 #include <QObject>
+#include <QTemporaryDir>
 #include <QVariantMap>
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <set>
 #include <span>
@@ -25,12 +27,16 @@
 
 #include "fb_reflection.h"
 #include "flatbuffers/flatbuffers.h"
+#include "models/analysis_host.h"
 #include "models/frame_analysis_store.h"
 #include "models/jobs_model.h"
 #include "models/selection_info_model.h"
 #include "models/selection_model.h"
 #include "ovt_model_generated.h"
+#include "project.h"
 #include "qt_test_app.h"
+#include "stream_session.h"
+#include "test_support/corpus.h"
 
 namespace {
 
@@ -117,6 +123,19 @@ Bytes hevc_frame() {
   mv->mvd_x = -8;
   mv->predictor = "amvp[0]";
   fa.mvs.push_back(std::move(mv));
+  return pack(fa);
+}
+
+// CTU 0 > CU 1 > PU 2, TU 3 (root of a split transform tree) > TU 4 (left half) and TU 5 (right half, x >= 1072).
+Bytes split_tu_frame() {
+  ovt::fb::FrameAnalysisT fa;
+  fa.schema_version = 1;
+  fa.blocks.push_back(make_block(0, -1, ovt::fb::BlockKind::CTU, 1024, 448, 64, 64, {1}));
+  fa.blocks.push_back(make_block(1, 0, ovt::fb::BlockKind::CU, 1056, 480, 32, 32, {2, 3}));
+  fa.blocks.push_back(make_block(2, 1, ovt::fb::BlockKind::PU, 1056, 480, 32, 32));
+  fa.blocks.push_back(make_block(3, 1, ovt::fb::BlockKind::TU, 1056, 480, 32, 32, {4, 5}));
+  fa.blocks.push_back(make_block(4, 3, ovt::fb::BlockKind::TU, 1056, 480, 16, 32));
+  fa.blocks.push_back(make_block(5, 3, ovt::fb::BlockKind::TU, 1072, 480, 16, 32));
   return pack(fa);
 }
 
@@ -305,4 +324,74 @@ TEST_CASE("SelectionInfo: the probe row carries the Picture read-out text for th
   f.model.setSampleText(readout);
   f.selection.setProbe(QPoint(1060, 484), QStringLiteral("test"));
   CHECK(f.model.probeText() == QStringLiteral("x 1060 y 484 · ") + readout);
+}
+
+TEST_CASE("SelectionInfo: a TU inside a TU descends to the deepest TU at the position", "[fast][gui][selection]") {
+  Fixture f(split_tu_frame());
+  const auto tu_id = [&](int level) {
+    return f.model.levels().at(level).toMap().value(QStringLiteral("blockId")).toUInt();
+  };
+  // The click (probe) is in the right half: the TU level is the leaf TU 5, not the root TU 3.
+  f.selection.setProbe(QPoint(1080, 490), QStringLiteral("test"));
+  f.selection.setBlock(1, 3, QStringLiteral("test"));
+  REQUIRE(f.model.levels().size() == 4);
+  CHECK(tu_id(3) == 5U);
+  // In the left half the same CU gives TU 4.
+  f.selection.setProbe(QPoint(1060, 490), QStringLiteral("test"));
+  f.selection.setBlock(1, 3, QStringLiteral("test"));
+  CHECK(tu_id(3) == 4U);
+  // A leaf that is itself a nested TU keeps its own id at the TU level.
+  f.selection.setBlock(5, 3, QStringLiteral("test"));
+  CHECK(tu_id(3) == 5U);
+}
+
+// AT1 on the real input: a CU of frame 0 of syn_h265_gop60_1080p analysed by the de265 plugin through the file-open
+// chain; the ext section shows every row part a decodes, in schema order. Skipped without corpus or plugin.
+TEST_CASE("SelectionInfo: AT1 on syn_h265_gop60_1080p through the file-open chain", "[gui][selection][needs-corpus]") {
+  ovt::app::testing::qt_app();
+  const std::filesystem::path clip = ovt::test::corpus_or_skip("syn_h265_gop60_1080p");
+  const QTemporaryDir dir;
+  ovt::app::Project project{dir.filePath(QStringLiteral("cfg"))};
+  JobsModel jobs{2};
+  ovt::app::AnalysisHost host{nullptr};
+  SelectionModel selection;
+  ovt::app::StreamSessions sessions(ovt::app::coreStreamApi());
+  sessions.bind(&project, &jobs, &host, &selection);
+  project.openFile(QString::fromStdString(clip.string()));
+  auto* session = sessions.session(project.activeFile());
+  REQUIRE(session != nullptr);
+  REQUIRE(spin_until([&] { return session->state() != ovt::app::StreamSession::State::Indexing; }, 60s));
+  REQUIRE(session->state() == ovt::app::StreamSession::State::Ready);
+  if (host.store() == nullptr) {
+    SKIP("no analysis plugin for H.265 in this build");
+  }
+  const FrameId frame{0, 0};
+  host.store()->request(frame, true);
+  REQUIRE(spin_until([&] { return host.store()->contains(frame); }, 120s));
+  const ovt::fb::FrameAnalysis* analysis = host.store()->get(frame);
+  REQUIRE(analysis != nullptr);
+  const ovt::fb::Block* cu = nullptr;
+  for (const auto* b : *analysis->blocks()) {
+    if (b->kind() == ovt::fb::BlockKind::CU && b->ext() != nullptr && !b->ext()->empty()) {
+      cu = b;
+      break;
+    }
+  }
+  REQUIRE(cu != nullptr);
+  const auto expected =
+      ovt::app::fbr::decode_ext("HevcCu", std::span<const std::uint8_t>(cu->ext()->data(), cu->ext()->size()));
+  REQUIRE(expected.ok);
+
+  SelectionInfoModel model;
+  model.setStore(host.store());
+  model.setSelection(&selection);
+  selection.setFrame(frame, QStringLiteral("test"));
+  selection.setBlock(cu->id(), 1, QStringLiteral("test"));  // level 1: CTU, CU
+  REQUIRE(model.state() == QStringLiteral("ready"));
+  CHECK(model.levelName() == QStringLiteral("CU"));
+  REQUIRE(model.extRows().size() == static_cast<qsizetype>(expected.rows.size()));
+  for (qsizetype i = 0; i < model.extRows().size(); ++i) {
+    CHECK(model.extRows().at(i).toMap().value(QStringLiteral("name")).toString().toStdString() ==
+          expected.rows[static_cast<std::size_t>(i)].name);
+  }
 }

@@ -28,6 +28,7 @@ namespace {
 using fb::BlockKind;
 
 constexpr std::uint32_t kMaxChain = 8;
+constexpr std::uint32_t kMaxDepth = 16;  // nesting of same-kind blocks (quadtrees are at most 6 deep)
 
 // The kinds that sit below a coding block and are siblings of each other (PU and TU are both children of the CU).
 [[nodiscard]] bool is_leafish(BlockKind k) {
@@ -135,6 +136,27 @@ const fb::Block* find_block(const fb::FrameAnalysis& analysis, std::uint32_t id)
 
 namespace {
 
+// The deepest block of the same kind under `b` that contains `pos` (a TU inside a TU of a split transform tree).
+const fb::Block* deepest_same_kind(const fb::FrameAnalysis& analysis, const fb::Block* b, QPoint pos) {
+  for (std::uint32_t guard = 0; guard < kMaxDepth; ++guard) {
+    const fb::Block* next = nullptr;
+    if (b->children() != nullptr) {
+      for (const auto id : *b->children()) {
+        const auto* child = find_block(analysis, id);
+        if (child != nullptr && child->kind() == b->kind() && contains(*child, pos)) {
+          next = child;
+          break;
+        }
+      }
+    }
+    if (next == nullptr) {
+      break;
+    }
+    b = next;
+  }
+  return b;
+}
+
 // The prediction / transform blocks under the coding block `base`, one per kind, in rank order. The click position
 // picks among siblings of the same kind; the selected leaf always counts.
 std::vector<std::uint32_t> leafish_levels(const fb::FrameAnalysis& analysis, const fb::Block& base,
@@ -159,9 +181,9 @@ std::vector<std::uint32_t> leafish_levels(const fb::FrameAnalysis& analysis, con
   std::vector<std::uint32_t> ids;
   BlockKind last = BlockKind::Other;
   for (const auto* b : below) {
-    if (b->kind() != last) {  // one level per kind
+    if (b->kind() != last) {  // one level per kind: the leaf itself, else the deepest block at the position
       last = b->kind();
-      ids.push_back(b->id());
+      ids.push_back((leaf.kind() == b->kind() ? &leaf : deepest_same_kind(analysis, b, pos))->id());
     }
   }
   return ids;

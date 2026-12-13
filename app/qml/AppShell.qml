@@ -16,6 +16,9 @@ import OvtStudio
 Item {
     id: shell
 
+    // The Picture panel's probe read-out, for the Selection Info probe row (§11.3.9).
+    property string pictureReadout: ""
+
     // Compact layouts of §11.5.2 (WI-A.451): on in the Android build, driven by `widthDp` (Platform.widthDp). The
     // properties exist so that tests can run the breakpoints against a mocked Platform on the desktop.
     property bool compactEnabled: Platform.isAndroid
@@ -152,6 +155,7 @@ Item {
 
         PicturePanel {
             shellActions: actions
+            onReadoutChanged: shell.pictureReadout = readout
         }
     }
 
@@ -213,7 +217,9 @@ Item {
     Component {
         id: selectionInfoComponent
 
-        SelectionInfoPanel {}
+        SelectionInfoPanel {
+            sampleText: shell.pictureReadout
+        }
     }
 
     // The Statistics panel (§11.3.12, WI-2.485): distributions over a frame, the selection or a range.

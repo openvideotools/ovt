@@ -23,3 +23,18 @@ It must report `1 tests passed, 0 skipped`. The test also skips with "no analysi
 the plugin is absent; a skip is not a pass, so check the plugin is in `plugins/lib`.
 
 Machine / date / commit / output: _owed_.
+
+## AT1 on the real file, panel half (part b, PR #1057)
+
+Test: `SelectionInfo: AT1 on syn_h265_gop60_1080p through the file-open chain`
+(`app/tests/models/test_selection_info_model.cpp`, `[needs-corpus]`): opens the clip through
+`Project` -> `StreamSession` -> `AnalysisHost`, analyses frame 0 with the de265 plugin, selects a CU at level 1 and checks
+that the Selection Info ext section lists every row part a decodes, in schema order.
+
+```sh
+OVT_CORPORA_DIR=<corpora> OVT_REQUIRE_CORPORA=1 \
+  ctest --preset macos-arm64-debug -R "SelectionInfo: AT1 on syn_h265_gop60_1080p" --output-on-failure
+```
+
+It must report `1 tests passed, 0 skipped` (a skip for a missing plugin is not a pass). Machine / date / commit /
+output: _owed_ (run both commands on the Mini after #1057 merges).
