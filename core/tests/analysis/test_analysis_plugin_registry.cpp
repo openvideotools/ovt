@@ -302,8 +302,9 @@ TEST_CASE("a plugin's playback table is resolved when it exports a v1 table", "[
 
 TEST_CASE("a playback table that is not v1 is ignored, the plugin stays registered", "[analysis][plugins][fast]") {
   LogCapture log;
-  PluginRegistry reg(only(plugin_dir("bad_playback") + ":" + plugin_dir("small_playback")));
-  for (const char* id : {"badplayback", "smallplayback"}) {
+  PluginRegistry reg(
+      only(plugin_dir("bad_playback") + ":" + plugin_dir("small_playback") + ":" + plugin_dir("tiny_playback")));
+  for (const char* id : {"badplayback", "smallplayback", "tinyplayback"}) {
     const LoadedPlugin* plugin = reg.find(id);
     REQUIRE(plugin != nullptr);
     CHECK(plugin->api != nullptr);  // analysis still works
@@ -312,6 +313,8 @@ TEST_CASE("a playback table that is not v1 is ignored, the plugin stays register
   CHECK(reg.rejections().empty());
   CHECK(log.contains("playback table ignored (struct_size 16, abi_version 1)"));
   CHECK(log.contains("abi_version 2)"));
+  // D4: a struct_size that does not reach abi_version is reported alone; abi_version is never read.
+  CHECK(log.contains("playback table ignored (struct_size 4)"));
 }
 
 TEST_CASE("the playback ABI header compiles as C11, alone and with every public header", "[analysis][plugins][fast]") {

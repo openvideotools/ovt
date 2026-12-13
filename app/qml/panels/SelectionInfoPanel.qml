@@ -161,6 +161,7 @@ Item {
                     checkable: true
                     checked: modelData.current
                     implicitHeight: OvtStyle.hitHeight(this)
+                    Accessible.name: qsTr("Level %1").arg(modelData.label)
                     onClicked: info.selectLevel(index)
                 }
             }
@@ -175,6 +176,7 @@ Item {
                 objectName: "hexToggle"
                 text: info.hex ? qsTr("Hex") : qsTr("Dec")
                 implicitHeight: OvtStyle.hitHeight(this)
+                Accessible.name: qsTr("Decimal or hexadecimal")
                 onClicked: info.hex = !info.hex
             }
             Button {
@@ -191,6 +193,7 @@ Item {
             text: info.breadcrumb
             color: OvtStyle.text
             elide: Text.ElideRight
+            Accessible.name: qsTr("Breadcrumb")
         }
 
         ScrollView {
@@ -264,7 +267,8 @@ Item {
                             Button {
                                 text: qsTr("Follow")
                                 implicitHeight: OvtStyle.hitHeight(this)
-                                                onClicked: info.followMv(mvItem.modelData.index)
+                                Accessible.name: qsTr("Follow motion vector to reference frame")
+                                onClicked: info.followMv(mvItem.modelData.index)
                             }
                         }
                     }
