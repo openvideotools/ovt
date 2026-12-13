@@ -334,7 +334,9 @@ void OverlayModes::refresh_bindings() {
       store_->requestIfAuto(frame);
     }
   }
-  setHasAnalysis(store_ != nullptr && frame_index >= 0 && store_->hasAnalysis(frame_index));
+  if (host_ != nullptr) {  // unbound (tests): the flag is the caller's
+    setHasAnalysis(store_ != nullptr && frame_index >= 0 && store_->hasAnalysis(frame_index));
+  }
 }
 
 QString OverlayModes::modeName() const {
