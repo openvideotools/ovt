@@ -2089,15 +2089,15 @@ Common conventions for every WI below: all code is C++20 under `core/src/contain
 **Size:** S.
 **Notes / pitfalls:** part c of the WI-4.214 split (#966); the DoD golden rule (chapter 14 §14.1.2 item 2) applies to these decoders through this WI, not through parts a and b.
 
-### WI-4.215 — TS and Matroska demux (Role B) integration for the analysis path
-**Goal:** Make `unit_source_policy` return `OwnReader` for `ebml`/`mpegts` and wire their `SampleTable`s into the analysis path.
+### WI-4.215 — Container-backed analysis path: Role B (TS, Matroska) integration and `codec_private` hand-over
+**Goal:** Make `unit_source_policy` return `OwnReader` for `ebml`/`mpegts` and wire their `SampleTable`s into the analysis path; and, for every container-backed analysis path (ISOBMFF and Role B alike), hand WI-1.233's `resolve_codec_private()` result to the plugin's `create()` (#1060).
 **Depends on:** WI-4.202, WI-4.206, WI-1.233.
-**Produces:** updates to `core/src/container/unit_source.cpp`, `core/src/demux/codec_private.cpp`; tests `core/tests/demux/role_equivalence_test.cpp` comparing Role A vs Role B unit streams on MKV/TS corpora.
-**Interface:** §8.1.1 rule 4; `CNT-0001`.
-**Steps:** 1. Policy switch. 2. Unit stream equivalence test (sequence of unit hashes from Role A equals Role B for the same track, after stripping libavformat-inserted parameter sets if any). 3. Seek-to-sample via Cues / PES index.
-**Acceptance tests:** 1. Given every MKV/TS corpus file, When units are produced by both roles, Then the SHA-256 of concatenated unit bytes match (`[demux][equivalence]`). 2. Given `seek_to_sample(…, 1000)` on an MKV, When it is called, Then it lands on a Cues-listed keyframe ≤ 1000.
+**Produces:** updates to `core/src/container/unit_source.cpp`, `core/src/demux/codec_private.cpp`, the container-backed session construction in `core/src/api/analysis_api.cpp` (`codec_private` option, `annexb` parameter-set pre-push); tests `core/tests/demux/role_equivalence_test.cpp` comparing Role A vs Role B unit streams on MKV/TS corpora, `core/tests/analysis/test_codec_private_create.cpp`.
+**Interface:** §8.1.1 rule 4; `CNT-0001`; WI-1.233 `resolve_codec_private()` / `annexb_parameter_sets()`; chapter 7 §7.5.3 A3 `create(codec_private, …)`.
+**Steps:** 1. Policy switch. 2. Unit stream equivalence test (sequence of unit hashes from Role A equals Role B for the same track, after stripping libavformat-inserted parameter sets if any). 3. Seek-to-sample via Cues / PES index. 4. Pass `resolve_codec_private(stream, track)` to the `AnalysisSession` options (`codec_private`) for every container-backed stream, and push `parameter_sets` before the first slice for `annexb` tracks (#1060; WI-1.233 delivers the extraction only).
+**Acceptance tests:** 1. Given every MKV/TS corpus file, When units are produced by both roles, Then the SHA-256 of concatenated unit bytes match (`[demux][equivalence]`). 2. Given `seek_to_sample(…, 1000)` on an MKV, When it is called, Then it lands on a Cues-listed keyframe ≤ 1000. 3. Given `syn_h265_main10_hev1.mp4` analysed with a plugin, When `create()` is called, Then it receives the `hvcC` payload (`test_codec_private_create`; a fake plugin records the bytes).
 **Size:** S.
-**Notes / pitfalls:** libavformat's Matroska demuxer may merge or split frames with lacing — compare at the unit level, not packet level.
+**Notes / pitfalls:** libavformat's Matroska demuxer may merge or split frames with lacing — compare at the unit level, not packet level. Step 4 and acceptance test 3 were assigned here by #1060 (Reviewer C, 2026-12-13): no WI owned handing the `codec_private` bytes to `create()` for container-backed streams; `analysis_api.cpp` built sessions for elementary streams only. No public interface change.
 
 ### WI-4.216 — Container panel exports and Python bindings for container views
 **Goal:** Expose `ContainerTree`, `SampleTable`, `FragmentTimeline`, `EditList`, `EncryptionInfo`, `HdrMetadata`, `TsTiming` in the Python module and as CSV exports.

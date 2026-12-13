@@ -22,3 +22,6 @@ ff -i h264.mp4 -c copy h264.mkv
 ff -i h264.mp4 -c copy -bsf:v h264_mp4toannexb h264.264
 ff -i hevc.mp4 -c copy -bsf:v hevc_mp4toannexb hevc.265
 ff -i av1.mp4 -c copy av1.ivf
+# WI-2.171e (#1055): MPEG-TS twins whose PES payloads span several 188-byte packets (units not at their file_span).
+ff -i h264.mp4 -c copy -f mpegts h264.mpegts
+ff -i hevc.mp4 -c copy -f mpegts hevc.mpegts

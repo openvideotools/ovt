@@ -23,6 +23,7 @@
 
 #include "cmd/cache.h"
 #include "cmd/info.h"
+#include "cmd/plugins.h"
 #include "cmd/probe.h"
 #include "cmd/syntax.h"
 #include "exit_codes.h"
@@ -45,8 +46,9 @@ struct Globals {
   std::string cache_dir;
   bool no_cache = false;
   std::vector<std::string> plugin_dirs;
-  unsigned threads = 0;  // 0 = hardware concurrency capped at 16 (effective_threads)
-  int log_level = 3;     // OVT_LOG_WARN; 6 = off
+  bool plugin_dirs_from_flag = false;  // --plugin-dir given: plugin_dirs replace $OVT_PLUGIN_PATH (§12.1.2)
+  unsigned threads = 0;                // 0 = hardware concurrency capped at 16 (effective_threads)
+  int log_level = 3;                   // OVT_LOG_WARN; 6 = off
   std::string log_file;
   bool partial_ok = false;
   bool progress = false;
@@ -56,6 +58,12 @@ struct Globals {
 };
 
 [[nodiscard]] unsigned effective_threads(const Globals& g) noexcept;
+
+// Hands the resolved --plugin-dir / $OVT_PLUGIN_PATH directories of `g` to the plugin host (ovt/plugins.h) before a
+// command's first use of plugins (WI-2.520): each directory goes to ovt_plugins_add_search_path(), and when they
+// came from --plugin-dir the OVT_PLUGIN_PATH variable is removed from the process environment so that the host's
+// own §12.3.11 order (added directories, $OVT_PLUGIN_PATH, platform defaults) is the §12.1.2 one. Idempotent.
+void apply_plugin_search_path(const Globals& g);
 
 struct CompletionScripts {
   std::string_view bash;
@@ -118,6 +126,7 @@ class Cli {
   [[nodiscard]] CLI::App* completion() const noexcept { return completion_; }
   [[nodiscard]] const cmd::CacheArgs& cache() const noexcept { return cache_; }
   [[nodiscard]] const cmd::InfoArgs& info() const noexcept { return info_; }
+  [[nodiscard]] const cmd::PluginsArgs& plugins() const noexcept { return plugins_; }
   [[nodiscard]] const cmd::ProbeArgs& probe() const noexcept { return probe_; }
   [[nodiscard]] const cmd::SyntaxArgs& syntax() const noexcept { return syntax_; }
 
@@ -131,6 +140,7 @@ class Cli {
   CLI::App* completion_ = nullptr;
   cmd::CacheArgs cache_;
   cmd::InfoArgs info_;
+  cmd::PluginsArgs plugins_;
   cmd::ProbeArgs probe_;
   cmd::SyntaxArgs syntax_;
   std::map<const CLI::Option*, std::vector<std::string>> choices_;

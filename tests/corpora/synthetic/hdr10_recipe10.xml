@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+     SPDX-License-Identifier: CC0-1.0
+     Chapter 14 §14.3.3 recipe 10 (#676): the mdcv and clli boxes MP4Box writes into syn_h265_main10_pq_hdr.mp4
+     (GPAC import option `:hdr=`). The values are the ones x265 writes into the MDCV and CLL SEIs of the same stream:
+     master-display G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(10000000,1), max-cll 1000,400.
+     Primaries in SEI order (0 = G, 1 = B, 2 = R), chromaticity in 0.00002 units, luminance in 0.0001 cd/m². -->
+<HDR>
+  <Track>
+    <mdcv display_primaries_0_x="13250" display_primaries_0_y="34500"
+          display_primaries_1_x="7500" display_primaries_1_y="3000"
+          display_primaries_2_x="34000" display_primaries_2_y="16000"
+          white_point_x="15635" white_point_y="16450"
+          max_display_mastering_luminance="10000000" min_display_mastering_luminance="1"/>
+    <clli max_content_light_level="1000" max_pic_average_light_level="400"/>
+  </Track>
+</HDR>

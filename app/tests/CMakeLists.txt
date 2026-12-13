@@ -35,10 +35,14 @@ add_executable(
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_fb_reflection.cpp
+  models/test_selection_info_model.cpp
+  ../src/models/selection_info_model.cpp
   ../src/fb_reflection.cpp
   ../../core/src/model/bfbs_resources.cpp
   models/test_sample_streams.cpp
   models/test_picture_controller.cpp
+  models/test_overlay_modes.cpp
+  ../src/overlay_modes.cpp
   models/test_compare_controller.cpp
   models/test_hdr_metadata_model.cpp
   models/test_android_state.cpp
@@ -105,6 +109,13 @@ target_link_libraries(
           ${Catch2_TARGET}
           ovt_test_support)
 target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+# OverlayModes (WI-2.481): the Legend data is ovt_render_legend of libovt-render, where it is built.
+if(TARGET ovt::render)
+  target_link_libraries(ovt_tests_app_models PRIVATE ovt::render)
+  target_compile_definitions(ovt_tests_app_models PRIVATE OVT_HAVE_RENDER=1)
+else()
+  target_include_directories(ovt_tests_app_models PRIVATE "${PROJECT_SOURCE_DIR}/render/include")
+endif()
 ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)
 # OVT_PLUGIN_PATH: the [needs-corpus] cases of the Statistics panel and the file-open chain analyse real frames with the

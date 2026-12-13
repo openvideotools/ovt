@@ -404,6 +404,11 @@ QVariantList StreamSession::trackList() const {
   return list;
 }
 
+std::uint8_t StreamSession::codec() const {
+  const auto chosen = std::ranges::find(tracks_, track_, &TrackEntry::index);
+  return chosen == tracks_.end() ? std::uint8_t{0} : chosen->codec;
+}
+
 QString StreamSession::trackText() const {
   const auto chosen = std::ranges::find(tracks_, track_, &TrackEntry::index);
   return chosen == tracks_.end() ? QString() : chosen->label();

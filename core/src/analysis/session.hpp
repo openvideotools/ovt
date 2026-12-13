@@ -174,6 +174,11 @@ class Session {
   std::vector<uint8_t> scratch_;  // unit bytes being pushed
 };
 
+// The parameter-set units a decoder starting at the unit `first_unit` needs (SPEC-ASSUMPTION(#253): the last one per
+// (type, id) before that unit; AV1: sequence headers only), as unit indices in stream order (WI-2.171c shares it).
+[[nodiscard]] std::vector<uint32_t> parameter_set_units_before(const ovt::fb::StreamIndex& index, uint32_t first_unit,
+                                                               const ovt::io::RandomAccessFile& file);
+
 // Rewrites one AV1 OBU without obu_has_size_field (Annex B) to the Section 5 form with obu_size (§7.5.3 A4);
 // returns the input unchanged when the field is already present. Exposed for the tests.
 [[nodiscard]] std::vector<uint8_t> av1_obu_with_size_field(std::span<const uint8_t> obu);
