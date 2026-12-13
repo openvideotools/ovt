@@ -954,7 +954,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Steps:** 1. Subscribe to `OverlayModes` config changes and `FrameAnalysisStore::arrived` for the on-screen `FrameId`. 2. On either, `request(frame)` when missing (pending band) else build + `set_overlays`; the host's draw-time fields are merged after the build so they never enter the cache key. 3. Clear overlays on frame change until the new frame's analysis is present (keep the picture). 4. Tests with a fake store and a recorded `set_overlays` call.
 **Acceptance tests:** 1. Given an analysed frame and `F3` pressed, When the frame is shown, Then `VideoSurface::set_overlays` receives a set whose `OverlayConfig` equals `OverlayModes.config()` with the host's probe/selection fields merged (`test_picture_overlays`). 2. Given a frame whose `FrameAnalysis` is missing, When an overlay mode is active, Then the "analysis pending" band of §11.3.2 shows, `request(frame)` is issued once, and the overlays appear on `arrived(frame)` without a further user action. 3. Given overlays shown, When `F1` (picture only) is pressed, Then `set_overlays` is called with an empty set within one frame.
 **Size:** M.
-**Notes / pitfalls:** a gap WI, not a split: WI-2.481 keeps its scope (presets, toggles, Legend, model bindings) and its acceptance tests (ruling on #1052, 2026-12-13). Dual view (WI-2.487) repeats this per `PictureHost`.
+**Notes / pitfalls:** a gap WI, not a split: WI-2.481 keeps its scope (presets, toggles, Legend, model bindings) and its acceptance tests (ruling on #1052, 2026-12-13). Dual view (WI-2.489) repeats this per `PictureHost`.
 
 ### WI-2.482 — Selection Info panel with reflection-based extension display and level cycling
 **Goal:** §11.3.9.
