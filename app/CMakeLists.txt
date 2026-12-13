@@ -227,6 +227,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/stream_session.cpp"
     "${app_dir}/src/models/stats_aggregator.h"
     "${app_dir}/src/models/stats_aggregator.cpp"
+    "${app_dir}/src/fb_reflection.h"
+    "${app_dir}/src/fb_reflection.cpp"
     "${app_dir}/src/dock/dock_model.h"
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"
@@ -255,6 +257,8 @@ function(ovt_studio_add_qml_module target)
     "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
     # The YUView statistics exporter of the Statistics panel's CSV export (WI-0.089), likewise compiled in.
     "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
+    # The embedded ovt_model.bfbs of the Selection Info panel's reflection decode (WI-0.083), likewise compiled in.
+    "${PROJECT_SOURCE_DIR}/core/src/model/bfbs_resources.cpp"
     ${picture_sources}
     RESOURCES
     "${app_dir}/resources/icons/ovt-studio.svg"
