@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc84 (2026-12-12) |
+| **Version** | 1.0-rc85 (2026-12-13) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -137,4 +137,5 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc81 (2026-12-06) | Spec-amendment pass 56: accepted answer of `spec-question` issue #1017 (AV1 trace level: Annex B OBUs compared re-framed with `obu_size`, samples by `sample_index`, §14.4.1); see `CHANGELOG.md`. |
 | 1.0-rc82 (2026-12-12) | Spec-amendment pass 57: accepted answer of `spec-question` issue #1028 (WI-1.108 acceptance test 2 names `FM1_BT_B` PPS 7 for FMO map type 6 instead of the Main-profile `CAPAMA3_Sand_F`); see `CHANGELOG.md`. |
 | 1.0-rc83 (2026-12-12) | Spec-amendment pass 58: accepted answers of `spec-question` issues #1033 (§13.6.1 Flatpak manifest: module paths, four missing modules, in-tree `type: dir` source), #1034 (`OverlayConfig::cvd_palette` and `highlight_class`, new WI-2.431b for the fill-pass dimming) and #1037 (WI-1.573 a/b split, new WI-1.573b `bench_index_*`, no committed `.ovt-index.json`) and #1032 (Selection Info: `spec_ref` attribute, chain construction, probe values from `Pick`); WI-2.482 a/b split recorded (new WI-2.482b); see `CHANGELOG.md`. |
-| 1.0-rc84 (2026-12-12) | Spec-question rulings #1043 (`ovt plugins` / `--plugin-dir` / `--check` / `--decoders`, WI-2.520 a/b split, new WI-2.520b) and #1040 (codec-only `ovt_PlaybackDecoderApi`, builtin-first resolution, semi-planar hand-off; WI-2.171 a/b/c/d split, new WI-2.171b/c/d; GPU-resident playback frames deferred to new WI-4.460); #1046 WI-0.606 a/b split (new WI-0.606b) and #1047 branding defaults and bundle-id rule (§13.2.2) |
+| 1.0-rc84 (2026-12-12) | Spec-amendment pass 59: accepted answers of `spec-question` issues #1043 (`ovt plugins` / `--plugin-dir` / `--check` / `--decoders`, WI-2.520 a/b split, new WI-2.520b) and #1040 (codec-only `ovt_PlaybackDecoderApi`, builtin-first resolution, semi-planar hand-off; WI-2.171 a/b/c/d split, new WI-2.171b/c/d; GPU-resident playback frames deferred to new WI-4.460); #1046 WI-0.606 a/b split (new WI-0.606b) and #1047 branding defaults and bundle-id rule (§13.2.2); see CHANGELOG.md |
+| 1.0-rc85 (2026-12-13) | Spec-amendment pass 60: accepted answer of `spec-question` issue #1052 (new WI-2.481b: `OverlayModes.config()` and the on-screen frame's `FrameAnalysis` handed to `PictureHost`; FR-BLK-017 row), WI-2.482 part a acceptance test 3 (reflection) with acceptance test 1 wholly in part b, and the rc84 history-row wording; see CHANGELOG.md |
