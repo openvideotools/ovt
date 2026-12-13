@@ -1,0 +1,46 @@
+{
+  "builddir": true,
+  "buildsystem": "cmake-ninja",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DENABLE_SDL=OFF",
+    "-DENABLE_DECODER=OFF",
+    "-DENABLE_ENCODER=OFF",
+    "-DDE265_INTERNALS=ON",
+    "-DCMAKE_POLICY_VERSION_MINIMUM=3.5"
+  ],
+  "name": "libde265",
+  "sources": [
+    {
+      "sha256": "00251986c29d34d3af7117ed05874950c875dd9292d016be29d3b3762666511d",
+      "type": "archive",
+      "url": "https://github.com/strukturag/libde265/releases/download/v1.0.15/libde265-1.0.15.tar.gz"
+    },
+    {
+      "path": "../../plugins/ovt-plugin-de265/patches/0001-de265-internals-api.patch",
+      "type": "patch"
+    },
+    {
+      "path": "../../plugins/ovt-plugin-de265/patches/0002-de265-persist-pu-tu-syntax.patch",
+      "type": "patch"
+    },
+    {
+      "path": "../../plugins/ovt-plugin-de265/patches/0003-de265-plane-snapshots.patch",
+      "type": "patch"
+    },
+    {
+      "path": "../../plugins/ovt-plugin-de265/patches/0004-de265-no-output-of-prior-pics.patch",
+      "type": "patch"
+    }
+  ]
+}
