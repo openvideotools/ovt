@@ -288,6 +288,30 @@ ovt::model::SampleFormat sample_format_of(const ovt::fb::PlaneRef& p) {
 
 }  // namespace
 
+std::vector<uint32_t> parameter_set_units_before(const ovt::fb::StreamIndex& index, uint32_t first_unit,
+                                                 const ovt::io::RandomAccessFile& file) {
+  const auto* sets = index.parameter_sets();
+  if (sets == nullptr) {
+    return {};
+  }
+  const bool av1 = index.codec() == Codec::AV1;
+  // key → unit index of the last occurrence; the value pushed in stream order.
+  std::map<ParameterSetKey, uint32_t> last;
+  for (const auto* unit : *sets) {
+    if (unit->index() >= first_unit || (av1 && unit->type() != kAv1SequenceHeader)) {
+      continue;
+    }
+    last[parameter_set_key(*unit, av1, file)] = unit->index();
+  }
+  std::vector<uint32_t> order;
+  order.reserve(last.size());
+  for (const auto& [key, idx] : last) {
+    order.push_back(idx);
+  }
+  std::sort(order.begin(), order.end());
+  return order;
+}
+
 std::vector<uint8_t> av1_obu_with_size_field(std::span<const uint8_t> obu) {
   if (obu.empty() || (obu[0] & kObuHasSizeField) != 0) {
     return {obu.begin(), obu.end()};
@@ -580,24 +604,7 @@ ovt_status Session::feed_parameter_sets(int rap) {
   if (first_it == f->units()->end()) {
     return OVT_OK;
   }
-  const uint32_t first = *first_it;
-  const bool av1 = index().codec() == Codec::AV1;
-  // key → unit index of the last occurrence; the value pushed in stream order.
-  std::map<ParameterSetKey, uint32_t> last;
-  for (const auto* unit : *sets) {
-    if (unit->index() >= first || (av1 && unit->type() != kAv1SequenceHeader)) {
-      continue;
-    }
-    const auto key = parameter_set_key(*unit, av1, file_);
-    last[key] = unit->index();
-  }
-  std::vector<uint32_t> order;
-  order.reserve(last.size());
-  for (const auto& [key, idx] : last) {
-    order.push_back(idx);
-  }
-  std::sort(order.begin(), order.end());
-  for (const uint32_t u : order) {
+  for (const uint32_t u : parameter_set_units_before(index(), *first_it, file_)) {
     if (const ovt_status st = push_unit(u, rap, index().frames()->Get(static_cast<uint32_t>(rap))->pts());
         st != OVT_OK) {
       return st;
