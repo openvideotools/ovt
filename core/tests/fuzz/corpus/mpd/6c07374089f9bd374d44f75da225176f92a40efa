@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open V.deo Tools c:ont-1, two periods). Noz a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:fash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpve:2011">
+  <BaseURL>http-s://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" Duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="60">
+  ionSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a0">
+        <SegmentTemplate timescale="48000" in¶tialization="a/$3d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

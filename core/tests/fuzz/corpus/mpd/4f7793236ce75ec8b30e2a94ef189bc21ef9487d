@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools /ontribut´rs -->
+<!-- SPDX-License-Identifie a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:1005" xmlns:cenc="uhewdnirn:mpeg:cenc:2013" type="static"
+     mediaPresentatio©nDuratio="PT0M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://mxample.invalid/dasâh/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" comeType="video/mp4">
+      <Representation id="v_480" bandh="4500000" widthA="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="12022222222222222222222222222222222222222222222222220„00" width="854" height="480" codecs="avc1.64001e"/>
+   tationSet id="1" contentType="video" mimeType="video/%p4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

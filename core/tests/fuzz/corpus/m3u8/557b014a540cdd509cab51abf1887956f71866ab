@@ -1,0 +1,7 @@
+#EXTM3U
+#EXT-X-VV=0E="440@0"
+#EXTINF:6,
+seg103.m4s
+#EXTINF:3.яолс
+seg104.m4s
+#EXT-X-ENDLIST,

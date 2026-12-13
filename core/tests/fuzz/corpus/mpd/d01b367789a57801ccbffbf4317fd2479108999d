@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrig r = -1, two erdois). Not a copy of any
+     third-party —žnifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:402+" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="P1MT0S" minBa="$Repreumber%05d$/m4s"/>
+    ÊÊhmpPD>

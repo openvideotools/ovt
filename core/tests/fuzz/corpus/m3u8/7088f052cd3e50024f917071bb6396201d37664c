@@ -1,0 +1,8 @@
+#EXTM3U
+#ECAPTIONS?"cc1"
+v8/prog_indm3eux.8
+#EXT-X-STREAM-INF:BANDWIDTH=9017310,AVERAGE0:00:0#.000irst
+seg1Î0.m4s
+#EXTINF:6.006,
+sen.mg101.m4s
+#-KEY:M
