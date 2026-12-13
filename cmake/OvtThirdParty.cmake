@@ -85,9 +85,9 @@ function(ovt_ffmpeg_hide_symbols target)
   endif()
   if(APPLE)
     target_link_options(${target} PRIVATE "LINKER:-exported_symbol,_ovt_analysis_decoder_v1"
-                        "LINKER:-exported_symbol,_ovt_plugin_describe")
+                        "LINKER:-exported_symbol,_ovt_playback_decoder_v1" "LINKER:-exported_symbol,_ovt_plugin_describe")
   else()
-    # The version script keeps the dynamic symbol table to the two entry points: hidden visibility does not cover
+    # The version script keeps the dynamic symbol table to the entry points: hidden visibility does not cover
     # the libstdc++ template instantiations of a C++ plugin (WI-2.169).
     target_link_options(${target} PRIVATE "LINKER:--exclude-libs,ALL" "LINKER:-Bsymbolic"
                         "LINKER:--version-script=${CMAKE_CURRENT_FUNCTION_LIST_DIR}/ovt_plugin_exports.map")

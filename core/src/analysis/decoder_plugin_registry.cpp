@@ -46,6 +46,8 @@ constexpr std::size_t kApiVersionEnd =
 constexpr std::size_t kCapsV1Size = offsetof(ovt_AnalysisCaps, notes) + sizeof(ovt_AnalysisCaps::notes);
 constexpr std::size_t kPlaybackV1Size =
     offsetof(ovt_PlaybackDecoderApi, frame_release) + sizeof(ovt_PlaybackDecoderApi::frame_release);
+constexpr std::size_t kPlaybackVersionEnd =
+    offsetof(ovt_PlaybackDecoderApi, abi_version) + sizeof(ovt_PlaybackDecoderApi::abi_version);
 
 using EntryPoint = const ovt_AnalysisDecoderApi* (*)();
 using PlaybackEntryPoint = const ovt_PlaybackDecoderApi* (*)();
@@ -324,6 +326,12 @@ ovt_status PluginRegistry::load_file_locked(const std::string& path, const std::
 // returns NULL, or the table is not a v1 table (struct_size below v1, another abi_version); the plugin stays
 // registered for analysis either way, so a mismatch is only logged.
 const ovt_PlaybackDecoderApi* playback_table_if_v1(const ovt_PlaybackDecoderApi* api, const std::string& path) {
+  // D4: abi_version is read only once struct_size shows it is there (as kApiVersionEnd for the analysis table).
+  if (api->struct_size < kPlaybackVersionEnd) {
+    OVT_LOG(ovt::log::Level::Warn, kModule, "plugin {}: playback table ignored (struct_size {})", path,
+            api->struct_size);
+    return nullptr;
+  }
   if (api->struct_size < kPlaybackV1Size || api->abi_version != OVT_PLAYBACK_ABI_VERSION) {
     OVT_LOG(ovt::log::Level::Warn, kModule, "plugin {}: playback table ignored (struct_size {}, abi_version {})", path,
             api->struct_size, api->abi_version);
