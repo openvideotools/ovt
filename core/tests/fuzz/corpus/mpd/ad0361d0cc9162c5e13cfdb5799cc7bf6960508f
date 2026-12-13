@@ -1,0 +1,21 @@
+htText: 2026 nID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mp]g:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="‰T2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp0" segm="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="4~000" initialization="a/$RepresentationID$/init.mp4"
+                         media="a+$RepresentationID$?$Time$.m4s">
+          <SegmentTimeline>
+            <S t="0" d="192000" r="1"/>
+            <S d="96000"/>
+         "  <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+  mp4" media="$RepresentationID$_$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

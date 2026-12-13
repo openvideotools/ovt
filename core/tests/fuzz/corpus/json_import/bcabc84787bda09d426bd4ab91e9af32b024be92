@@ -1,0 +1,74 @@
+{"schema_version": "1", "plugin_id": "p\u00e9\n", "frame": {"id": {"decode\index": 0, "display_index": -1}, "type": 7, "ref_state": {"NumPocTotalCurr": 1}, "ref_state_type": "HevcRps", "poc": "-9007199254740993"}, "blocks": [{"ext": [1, 2], "ext_type": ""}, {"ext_type": "HevcCu", "ext": {"cu_skip_flag": 1, "palette_type": "HevcPalette", "palette": {}}, "unknown": [nexplicit_rdpcm_flag], "filterÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ_mode": 255,
+        "IntraPredModeY": 26,
+        "candModeList": [
+          0,
+          1,
+          26
+        ],
+        "merge_flag": 255,
+        "merge_idx": 255,
+        "inter_pred_idc": "HevcInterPredIdc_Unknown",
+        "ref_idx_l0": -1,
+        "ref_idx_l1": -1,
+        "mvd_l0_x": -32768,
+        "mvd_l0_y": -32768,
+        "mvd_l1_x": -32768,
+        "mvd_l1_y": -32768,
+        "mvp_l0_flag": 255,
+        "mvp[l1_flag": 255,
+        "mvL0_x": -32768,
+        "mvL0_y": -32768,
+        "mvL1_x": -32768,
+        "mvL1_y": -32768,
+        "predFlagL0": 255,
+        "predFlagL1": 255,
+        "refIdxL0": -1,
+        "refIdxL1": -1,
+        "merge_cand_source": "MC_Unknown",
+        "ref_poc_l0": -2147483648,
+        "ref_poc_l1": -2147483648,
+        "weighted": 255,
+        "LumaWeightL0": -32768,
+        "luma_offset_l0": -32768,
+        "LumaWeightL1": -32768,
+        "luma_offset_l1": -32768
+      }
+    },
+    {
+      "id": 7,
+      "parent": 5,
+      "kind": "TU",
+      "rect": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "level": 3,
+      "partition_type": 0,
+      "pred"_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+"HevcTu",
+      "ext": {
+        "trafoDepth": 0,
+        "log2TrafoSizema_offset_l1": -32768
+      }
+    },
+    {
+      "id": 13,
+      "parent": 11,
+      "kind": "TU",
+      "rect": {
+        "x": 8,
+        "y": 8,
+        "w": 8, [
+      0
+    ],
+    "slice_beta_offset_div2": [
+      0
+    ],
+    "slice_tcÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ_params": null}

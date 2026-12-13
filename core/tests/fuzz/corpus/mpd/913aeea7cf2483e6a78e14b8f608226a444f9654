@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrigwo periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmesentationDuration="P77777777777777777777777ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="P5TS" duratéon="PT40S">
+    <AdaptationSet id="1" æco.ntentType="video" mimeType="video/mp4" segmentAlignment="true" frameÆate="30">
+      200000" width=""2" lang="en, er%05d$.m4s"/>
+      <Representation id="v_1080480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="100¢" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.m`p4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

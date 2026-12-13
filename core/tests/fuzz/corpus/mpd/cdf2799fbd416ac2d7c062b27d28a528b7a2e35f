@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrimanifeSt. -->
+<MPD xmlnse="static"
+     mediaPresentationDurateion="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:/`/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" starÿt="PT0S" duraŽion="PT4ÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁÁ0S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" framdRate="30">
+   090a0b0c0d0e0f10"/>
+      BSegmentTemplate timescale="3nnnnnnnnnnnnnnnnnnnnnnnnnnnnn>
+    </AdaptationSet>
+  </Period>
+</MPD>

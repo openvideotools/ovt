@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 8794 The Open Video Tio set with r = -1, two nifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" typÿÿÿÿÿÿÿÿÿe="" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:ex//ample.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">tationSet>
+  </Period>
+</MPD>

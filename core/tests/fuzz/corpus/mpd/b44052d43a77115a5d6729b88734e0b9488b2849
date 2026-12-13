@@ -1,0 +1,10 @@
+<?xml versiUTF-8"?>
+<!-- SPDX-FileCopyrightÔext $Represmber%0 -->
+<MPD xmlns="urnÿÿÿÿÿÿ:isoff-@live:2011">
+  <BaseURL>https://exal.mepinvalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="2" conteRate="30">
+ entation>
+    </AdaptationSet>
+  </Period>
+</MPD>

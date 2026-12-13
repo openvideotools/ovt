@@ -1,0 +1,79 @@
+{
+  "schema_version": 1,
+  "": [
+          0,
+          255,
+          255
+        ],
+        "last_sig_coeff_x": [
+          2,
+          255,
+          255
+        ],
+        "last_sig_coeff_y": [
+          1,
+          255,
+          255
+        ],
+        "num_nonzero": [
+          5,
+          0,
+          0
+        ],
+        "coeff_abs_sum": [
+          37,
+          0,
+          0
+        ],
+        "sign_data_hidip": false,
+      "merge_or_direct": false,
+      "qp": 32,
+      "bits_x8": 288,
+      "ext_type": "HevcCu",
+      "ext": {
+        "CtDepth": 1,
+        "log2CbSize": 3,
+        "cu_transquant_bypa   "pred": "Intra",
+      "skip": false,
+      "merge_or_direct": false,
+      "qp": 32,
+      "bits_x8": 24,
+      6
+        ],
+        "merge_flag": 255,
+        "merge_idx": 255,
+        "inter_pred_idc": "HevcInte 0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    Ÿ”ıﬂ   0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ]
+}
