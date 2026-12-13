@@ -1171,7 +1171,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-014 | 2 | must | WI-2.158, WI-2.166 |
 | BLK | FR-BLK-015 | 2 | must | WI-2.157, WI-2.165 |
 | BLK | FR-BLK-016 | 2 | should | WI-0.084, WI-2.151 |
-| BLK | FR-BLK-017 | 2 | must | WI-2.430, WI-2.437 |
+| BLK | FR-BLK-017 | 2 | must | WI-2.430, WI-2.437, WI-2.481b |
 | BLK | FR-BLK-018 | 2 | should | WI-2.434, WI-2.437, WI-2.438 |
 | BLK | FR-BLK-019 | 2 | must | WI-2.482, WI-2.482b |
 | BLK | FR-BLK-020 | 2 | must | WI-2.485 |
