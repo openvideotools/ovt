@@ -2213,12 +2213,12 @@
      "pictures": 6
     }
    },
-   "input_sha256": "bbc5a832dce68263dd94bb81003774c8b678e7f4b976799a9424f41dfaecf076",
+   "input_sha256": "120026c4c8d2d07da599400c9357b2533006d21294a2cf56efb4787044a5100f",
    "selfcheck": {
     "ambiguous": 0,
-    "compared": 207,
+    "compared": 150,
     "documented": 0,
-    "gst_only": 23869,
+    "gst_only": 13232,
     "problems": [],
     "undocumented": {}
    },
