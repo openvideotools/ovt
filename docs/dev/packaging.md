@@ -10,6 +10,7 @@ AUR, and submitting needs the owner's legal check (see "Patent-encumbered codecs
 | Fedora | `packaging/rpm/ovt.spec` | `ovt`, `ovt-libs`, `ovt-devel`, `python3-ovt`; built against `ffmpeg-free`, so no AVC/HEVC |
 | RPM Fusion | `packaging/rpm/ovt-codecs-freeworld.spec` | `ovt-codecs-freeworld` (also `Provides: ovt-plugins-freeworld`): the FFmpeg and libde265 plugins |
 | Arch / AUR | `packaging/arch/PKGBUILD` | single package `ovt` (an `ovt-git` variant changes only the source) |
+| Flatpak | `flatpak/` (WI-0.071; see `flatpak/README.md`) | app plus the `org.openvideotools.Studio.Codecs` extension (libde265 plugin); built without vcpkg, never submitted to Flathub without the owner |
 
 All of them configure with the `linux-x64-distro` preset (system libraries, no vcpkg) and install with
 `cmake --install`. The preset turns `OVT_PATENT_CODECS_IN_CORE` ON, which suits Debian and Arch, whose FFmpeg

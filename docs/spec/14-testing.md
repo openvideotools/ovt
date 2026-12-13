@@ -1304,12 +1304,22 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 ### WI-1.573 — Golden suite: StreamIndex
 **Goal:** `StreamIndex` frames/POC/RAP/refs/hidden frames verified.
 **Depends on:** WI-1.572, WI-1.121, WI-1.122, WI-1.123, WI-1.124 (index).
-**Produces:** `tests/golden/<codec>/<id>.ovt-index.json` compared with: `ffprobe -show_frames` (pict_type, key_frame, pts, coded_picture_number) for H.26x; `inspect` frame list for AV1; HM/JM decode order POC lists (`TAppDecoder -o` log with `POC` lines) for POC; `core/tests/index/*.cpp`.
-**Interface:** `ovt index <in> --format json [--with-units] [--refgraph]` (chapter 12 §12.2.4) → index JSON; `bench_index_*` of §14.9.3.
-**Steps:** 1. ffprobe normaliser; 2. wire goldens; 3. AV1 hidden/show-existing tests; 4. `bench_index_*` added to perf.
-**Acceptance tests:** 1. Given `jctvc_RAP_A_docomo_6`, When indexed, Then RASL frames after the CRA are marked non-decodable in `diagnostics` only when random access starts there, and `is_rap` is set on CRA. 2. Given `syn_av1_hidden_altref_showexisting`, When indexed, Then `display_order` length equals shown frame count and every `show_existing_of` points to an earlier `decode_index`. 3. Given the 1-hour file, When `bench_index_h264_1h_1080p`, Then ≤ 2 000 ms on M1.
+**Produces:** `core/tests/index/test_index_golden.cpp` and the other `core/tests/index/*.cpp`, which compare the in-process `StreamIndex` with the committed oracle goldens: `ffprobe -show_frames` (pict_type, key_frame, pts, coded_picture_number) for H.26x (`test_index_vs_ffprobe.cpp`, WI-1.121); the `inspect` frame list (frame type, shown, order hint) for every AV1 stream with an `aom-inspect` golden; HM/JM decode-order POC and reference lists (`TAppDecoder -o` log with `POC` lines; `test_index_h265_rps.cpp`, `test_index_h264_dpb.cpp`). No `tests/golden/<codec>/<id>.ovt-index.json` is committed: it would only duplicate the index the tests build, and `ovt index` (WI-1.505) does not exist yet (#1037).
+**Interface:** `StreamIndex` (chapter 7 §7.5), compared in-process; `ovt index <in> --format json [--with-units] [--refgraph]` (chapter 12 §12.2.4, WI-1.505) is a later consumer, not a dependency; `bench_index_*` of §14.9.3 (part b).
+**Steps:** 1. ffprobe normaliser; 2. wire goldens; 3. AV1 hidden/show-existing tests; 4. `bench_index_*` added to perf (part b, WI-1.573b).
+**Acceptance tests:** 1. Given `jctvc_RAP_A_docomo_6`, When indexed, Then RASL frames after the CRA are marked non-decodable in `diagnostics` only when random access starts there, and `is_rap` is set on CRA. 2. Given `syn_av1_hidden_altref_showexisting`, When indexed, Then `display_order` length equals shown frame count and every `show_existing_of` points to an earlier `decode_index`. 3. (part b, WI-1.573b) Given the 1-hour file, When `bench_index_h264_1h_1080p`, Then ≤ 2 000 ms on M1.
 **Size:** M.
-**Notes / pitfalls:** `ffprobe -show_frames` numbers frames in decode order per `coded_picture_number` only for H.264; use `pts` ordering for display order.
+**Notes / pitfalls:** `ffprobe -show_frames` numbers frames in decode order per `coded_picture_number` only for H.264; use `pts` ordering for display order. The WI is split per §16.2.6: part a (PR #1039) the golden parity tests and acceptance tests 1–2; part b (WI-1.573b, below) `bench_index_*` and acceptance test 3; WI-1.573 is Done only when both parts are (#1037).
+
+### WI-1.573b — Golden suite: StreamIndex benchmarks `bench_index_*` (follow-up to WI-1.573, §16.2.6)
+**Goal:** Step 4 and acceptance test 3 of WI-1.573: the `bench_index_*` benchmarks of §14.9.3 over the generated long streams, with the M1 record (#1037).
+**Depends on:** WI-1.573, WI-1.125.
+**Produces:** `tests/perf/core/bench_index.cpp` (`bench_index_h264_1h_1080p`, `bench_index_h265_10min_1080p`, `bench_index_av1_10min_1080p`); the Mac Mini record `docs/acceptance/wi/WI-1.573b.md`.
+**Interface:** `ovt_stream_build_index` header-only pass over a container-backed lazy index (WI-1.125); §14.9.3 budgets and `tests/perf/budgets.json`; recipes `syn_h264_1h_1080p`, `syn_h265_10min_1080p`, `syn_av1_10min_1080p`.
+**Steps:** 1. Benchmarks in the perf lane. 2. Budget enforcement per §14.9.3. 3. Mini run and record.
+**Acceptance tests:** 1. Given the 1-hour file, When `bench_index_h264_1h_1080p`, Then ≤ 2 000 ms on M1 (WI-1.573 acceptance test 3). 2. Given the 10-minute files, When `bench_index_h265_10min_1080p` and `bench_index_av1_10min_1080p` run, Then each is within its §14.9.3 budget.
+**Size:** S.
+**Notes / pitfalls:** part b of a split, not a narrowing: WI-1.573 is Done only when both parts and the M1 record exist (ruling on #1037, 2026-12-12); the 1-hour bench needs the lazy index of WI-1.125 and a 108 000-sample stand-in while `syn_h264_1h_1080p` is generated.
 
 ### WI-1.574 — Decoded-picture MD5 suite and HW/SW tests
 **Goal:** §14.5.2–14.5.5 tests for the playback software path.
