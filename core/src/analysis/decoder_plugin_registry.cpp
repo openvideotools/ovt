@@ -153,7 +153,7 @@ OpenedPlugin open_plugin(const std::string& path, std::string& error) {
 
 // Checks the function table and caps (D4 struct_size first, then §7.5.1 rules). Returns the caps, or nullptr
 // with `error` (and `code` for ANA-PLG-0001) set.
-const ovt_AnalysisCaps* validate_plugin(const ovt_AnalysisDecoderApi* api, const std::string& expected_id,
+const ovt_AnalysisCaps* validate_plugin(const ovt_AnalysisDecoderApi* api, const std::string* expected_id,
                                         std::string& code, std::string& error) {
   if (api->struct_size < kApiVersionEnd) {  // abi_version is read only once struct_size shows it is there
     error = "struct_size " + std::to_string(api->struct_size) + " too small for abi_version";
@@ -185,8 +185,8 @@ const ovt_AnalysisCaps* validate_plugin(const ovt_AnalysisDecoderApi* api, const
     error = "caps->codec " + std::to_string(caps->codec) + " is not an ovt.fb.Codec";
   } else if (caps->id == nullptr || !is_valid_plugin_id(caps->id)) {
     error = "caps->id is missing or not [a-z0-9_]{1,32}";
-  } else if (expected_id != caps->id) {
-    error = std::string("caps->id '") + caps->id + "' differs from the file name id '" + expected_id + "'";
+  } else if (expected_id != nullptr && *expected_id != caps->id) {
+    error = std::string("caps->id '") + caps->id + "' differs from the file name id '" + *expected_id + "'";
   } else if (caps->version == nullptr || caps->license == nullptr) {
     error = "caps->version and caps->license must be non-null";
   } else {
@@ -240,6 +240,32 @@ PluginRegistry::PluginRegistry() = default;
 
 PluginRegistry::PluginRegistry(Options options) : options_(std::move(options)) {}
 
+ovt_status PluginRegistry::register_builtin(const ovt_AnalysisDecoderApi* api, std::string origin) {
+  const std::lock_guard lock(mutex_);
+  if (api == nullptr) {
+    reject_locked(origin, "", "plugin " + origin + ": NULL function table", ovt::log::Level::Warn);
+    return OVT_E_INVALID_ARG;
+  }
+  return register_locked(api, std::string(), std::move(origin), nullptr, nullptr, nullptr);
+}
+
+ovt_status PluginRegistry::load_file(const std::string& path, const LoadedPlugin** out, PluginRejection* rejection) {
+  if (out != nullptr) {
+    *out = nullptr;
+  }
+  const std::optional<std::string> id = plugin_id_from_file_name(std::filesystem::path(path).filename().string());
+  if (!id) {
+    return OVT_E_INVALID_ARG;
+  }
+  const std::lock_guard lock(mutex_);
+  seen_files_.insert(path);  // the next scan() does not try it a second time
+  const ovt_status st = load_file_locked(path, *id, out);
+  if (st != OVT_OK && rejection != nullptr && !rejections_.empty()) {
+    *rejection = rejections_.back();
+  }
+  return st;
+}
+
 ovt_status PluginRegistry::add_search_path(std::string dir) {
   if (dir.empty()) {
     return OVT_E_INVALID_ARG;
@@ -288,7 +314,9 @@ ovt_status PluginRegistry::rescan() {
     scanned_ = false;
     seen_files_.clear();
     for (const auto& p : plugins_) {
-      seen_files_.insert(p->path);  // already loaded: not dlopen()ed a second time
+      if (!p->path.empty()) {
+        seen_files_.insert(p->path);  // already loaded: not dlopen()ed a second time
+      }
     }
   }
   return scan();
@@ -315,7 +343,8 @@ ovt_status PluginRegistry::load_file_locked(const std::string& path, const std::
     reject_locked(path, "", msg, ovt::log::Level::Warn);
     return OVT_E_PLUGIN;
   }
-  const ovt_status st = register_locked(opened.api, path, opened.handle, file_id, out);
+  const std::string origin = std::filesystem::path(path).parent_path().string();
+  const ovt_status st = register_locked(opened.api, path, origin, opened.handle, &file_id, out);
   if (st != OVT_OK) {
     dlclose(opened.handle);
   }
@@ -360,27 +389,38 @@ const ovt_PlaybackDecoderApi* resolve_playback(void* handle, const std::string& 
   return playback_table_if_v1(api, path);
 }
 
-ovt_status PluginRegistry::register_locked(const ovt_AnalysisDecoderApi* api, std::string path, void* handle,
-                                           const std::string& expected_id, const LoadedPlugin** out) {
+ovt_status PluginRegistry::register_locked(const ovt_AnalysisDecoderApi* api, std::string path, std::string origin,
+                                           void* handle, const std::string* expected_id, const LoadedPlugin** out) {
   std::string code;
   std::string error;
-  // caps->id equals the file name id, which load_file_locked() already found unregistered.
+  const std::string where = path.empty() ? origin : path;
+  // For a loaded file caps->id equals the file name id, which load_file_locked() already found unregistered.
   const ovt_AnalysisCaps* caps = validate_plugin(api, expected_id, code, error);
   if (caps == nullptr) {
     // The ANA-PLG-0001 text follows the chapter 7 §7.9 registry ("plugin %s rejected: ..."); logged at level 3.
-    const std::string msg = "plugin " + path + (code.empty() ? ": " : " ") + error;
-    reject_locked(std::move(path), std::move(code), msg, ovt::log::Level::Warn);
-    return OVT_E_PLUGIN;
+    const std::string msg = "plugin " + where + (code.empty() ? ": " : " ") + error;
+    reject_locked(where, std::move(code), msg, ovt::log::Level::Warn);
+    return path.empty() ? OVT_E_INVALID_ARG : OVT_E_PLUGIN;  // a built-in table that fails is the caller's error
+  }
+  if (expected_id == nullptr) {  // a built-in: its id was not checked against the registry yet
+    if (const LoadedPlugin* first = find_locked(caps->id); first != nullptr) {
+      const std::string from = first->path.empty() ? first->origin : first->path;
+      const std::string msg =
+          "plugin " + where + " ignored: id " + std::string(caps->id) + " already registered from " + from;
+      reject_locked(where, "ANA-PLG-0002", msg, ovt::log::Level::Debug);
+      return OVT_E_PLUGIN;
+    }
   }
   auto plugin = std::make_unique<LoadedPlugin>();
   plugin->id = caps->id;
   plugin->path = std::move(path);
+  plugin->origin = std::move(origin);
   plugin->handle = handle;
   plugin->api = api;
   plugin->caps = caps;
   plugin->playback = resolve_playback(handle, plugin->path);
   OVT_LOG(ovt::log::Level::Info, kModule, "plugin {} {} ({}) loaded from {}{}", plugin->id, caps->version,
-          caps->license, plugin->path, plugin->playback != nullptr ? ", with playback decoders" : "");
+          caps->license, where, plugin->playback != nullptr ? ", with playback decoders" : "");
   plugins_.push_back(std::move(plugin));
   if (out != nullptr) {
     *out = plugins_.back().get();

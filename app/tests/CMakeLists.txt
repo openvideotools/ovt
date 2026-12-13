@@ -34,6 +34,11 @@ add_executable(
   ../src/stream_session.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
+  models/test_fb_reflection.cpp
+  models/test_selection_info_model.cpp
+  ../src/models/selection_info_model.cpp
+  ../src/fb_reflection.cpp
+  ../../core/src/model/bfbs_resources.cpp
   models/test_sample_streams.cpp
   models/test_picture_controller.cpp
   models/test_compare_controller.cpp
