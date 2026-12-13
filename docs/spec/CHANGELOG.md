@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc87 — 2026-12-13
+
+PATCH-level: records one accepted `spec-question` answer and two wording corrections. No requirement, schema, CLI grammar or public C API changes.
+
+- #1060 (chapter 8 WI-4.215): retitled "Container-backed analysis path: Role B (TS, Matroska) integration and `codec_private` hand-over"; Goal widened to every container-backed analysis path; new step 4 passes `resolve_codec_private(stream, track)` to the `AnalysisSession` options and pushes `parameter_sets` before the first slice for `annexb`; Produces gains the `analysis_api.cpp` session construction and `test_codec_private_create.cpp`; new acceptance test 3 (`syn_h265_main10_hev1.mp4` → `create()` receives the `hvcC` payload). WI-1.233 stays Done at its extraction scope. §16.4 row title updated.
+- Chapter 7 §7.6.3: the table-shape paragraph now says Role B streams *that reported `CNT-0001`* go through WI-1.131's `UnitSource`, matching the feeding paragraph.
+- Chapter 7 WI-2.171e: the MPEG-TS fixtures are tiny synthetic generated files under the 2 MB gzip cap, never corpus media (chapter 14 §14.2).
+
 ## 1.0.0-rc86 — 2026-12-13
 
 PATCH-level: records one accepted `spec-question` answer confirmed by the Fable reviewer and two §16.2.6 split records. No requirement, schema, CLI grammar or public C API signature changes; `ovt/decode.h` gains two diagnostic codes in comments.
