@@ -212,6 +212,8 @@ TEST_CASE("SelectionInfo: clicking one point cycles CTU, CU, PU, TU and wraps", 
   for (const std::uint32_t leaf : {1U, 2U}) {  // the cell's leaf may be the CU or its PU
     Fixture f(hevc_frame());
     CHECK(f.model.state() == QStringLiteral("none"));
+    f.model.cycle(1);  // Tab with no selection does nothing
+    CHECK(f.model.state() == QStringLiteral("none"));
     const QStringList expected{QStringLiteral("CTU"), QStringLiteral("CU"), QStringLiteral("PU"), QStringLiteral("TU"),
                                QStringLiteral("CTU")};
     for (int click = 0; click < 5; ++click) {
@@ -350,8 +352,8 @@ TEST_CASE("SelectionInfo: AT1 on syn_h265_gop60_1080p through the file-open chai
   REQUIRE(model.state() == QStringLiteral("ready"));
   CHECK(model.levelName() == QStringLiteral("CU"));
   REQUIRE(model.extRows().size() == static_cast<qsizetype>(expected.rows.size()));
-  CHECK(model.extRows().first().toMap().value(QStringLiteral("name")).toString().toStdString() ==
-        expected.rows.front().name);
-  CHECK(model.extRows().last().toMap().value(QStringLiteral("name")).toString().toStdString() ==
-        expected.rows.back().name);
+  for (qsizetype i = 0; i < model.extRows().size(); ++i) {  // every row name, in schema order
+    CHECK(model.extRows().at(i).toMap().value(QStringLiteral("name")).toString().toStdString() ==
+          expected.rows[static_cast<std::size_t>(i)].name);
+  }
 }

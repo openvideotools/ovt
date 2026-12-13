@@ -155,6 +155,18 @@ if(OVT_BUILD_PLUGIN_FFMPEG)
   endforeach()
 endif()
 
+# WI-2.171: push()/next() of the playback decoder table of ovt-plugin-ffmpeg (chapter 7 §7.6.3, chapter 14 §14.7.1).
+# Same shape as plugin_push_ffmpeg above; input byte 0 picks the codec (H.264 or HEVC) and the thread count.
+if(OVT_BUILD_PLUGIN_FFMPEG)
+  ovt_add_fuzz_target(plugin_playback_ffmpeg "${_ffmpeg_plugin_tests}/fuzz/fuzz_plugin_playback_ffmpeg.cpp")
+  foreach(_target ovt_fuzz_plugin_playback_ffmpeg_regress ovt_fuzz_plugin_playback_ffmpeg)
+    if(TARGET ${_target})
+      target_compile_definitions(${_target} PRIVATE "OVT_FFMPEG_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_ffmpeg>\"")
+      add_dependencies(${_target} ovt_plugin_ffmpeg)
+    endif()
+  endforeach()
+endif()
+
 # WI-2.581: push() of ovt-plugin-aom (chapter 14 §14.7.1). Same shape as plugin_push_ffmpeg above; the plugin exists only
 # with the bundled libaom (OVT_SYSTEM_LIBAOM=OFF), so the target does too.
 if(OVT_BUILD_PLUGIN_AOM AND NOT OVT_SYSTEM_LIBAOM)
