@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <memory>
 #include <new>
@@ -89,7 +90,7 @@ bool parse_decoder_id(const char* id, uint8_t codec, HostOptions* out) noexcept 
   if (id == nullptr || out == nullptr) {
     return false;
   }
-  const std::string_view s(id);
+  const std::string_view s(id, std::strlen(id));  // libc++: only this constructor is noexcept
   *out = HostOptions{};
   if (s == "dav1d") {
     out->want_dav1d = true;
