@@ -141,6 +141,7 @@ Item {
                                "bookmarks": bookmarksComponent, "hdr": hdrComponent,
                                "display_caps": displayCapsComponent, "hex": hexComponent,
                                "syntax": syntaxComponent, "statistics": statisticsComponent,
+                               "selection_info": selectionInfoComponent,
                                "timeline": timelineComponent, "units": unitsComponent})
         }
     }
@@ -206,6 +207,13 @@ Item {
         id: unitsComponent
 
         UnitListPanel {}
+    }
+
+    // The Selection Info panel (§11.3.9, WI-2.482): the selected block, its extension table and motion vectors.
+    Component {
+        id: selectionInfoComponent
+
+        SelectionInfoPanel {}
     }
 
     // The Statistics panel (§11.3.12, WI-2.485): distributions over a frame, the selection or a range.
