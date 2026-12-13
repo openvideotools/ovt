@@ -333,6 +333,27 @@ ovt_status PluginRegistry::rescan() {
   return scan();
 }
 
+ovt_status PluginRegistry::load_file(const std::string& path, const MetricPlugin** out, PluginRejection* rejection) {
+  if (out != nullptr) {
+    *out = nullptr;
+  }
+  const std::optional<std::string> id =
+      metric_plugin_id_from_file_name(std::filesystem::path(path).filename().string());
+  if (!id) {
+    return OVT_E_INVALID_ARG;
+  }
+  const std::lock_guard lock(mutex_);
+  seen_files_.insert(path);  // the next scan() does not try it a second time
+  const ovt_status st = load_file_locked(path, *id);
+  if (st == OVT_OK && out != nullptr) {
+    *out = find_locked(*id);
+  }
+  if (st != OVT_OK && rejection != nullptr && !rejections_.empty()) {
+    *rejection = rejections_.back();
+  }
+  return st;
+}
+
 ovt_status PluginRegistry::load_file_locked(const std::string& path, const std::string& file_id) {
   if (const MetricPlugin* first = find_locked(file_id); first != nullptr) {
     if (first->path == path) {
