@@ -28,6 +28,7 @@
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
 #include "ovt/log.h"
+#include "ovt/plugins.h"
 #include "ovt/version.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
 
@@ -221,6 +222,7 @@ void resolve_paths(const Cli& cli, const Context& ctx, Globals& g) {
   g.no_cache = r.no_cache;
   if (cli.given("plugin-dir")) {  // #101 (accepted): the flag replaces OVT_PLUGIN_PATH
     g.plugin_dirs = r.plugin_dirs;
+    g.plugin_dirs_from_flag = true;
   } else if (const auto env = env_value(ctx, "OVT_PLUGIN_PATH")) {
     std::string_view rest(*env);
     while (!rest.empty()) {
@@ -551,6 +553,37 @@ int dispatch_info(const Cli& cli, const Globals& g, Context& ctx) {
   return static_cast<int>(code);
 }
 
+int dispatch_plugins(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "plugins", {Format::Text, Format::Json, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::PluginsOutcome outcome = cmd::run_plugins(cli.plugins(), g, target.stream());
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // json and fb carry the diagnostics in the envelope; text prints them on stderr.
+  if (g.format != Format::Json && g.format != Format::Fb) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
 int dispatch_probe(const Cli& cli, const Globals& g, Context& ctx) {
   if (const auto bad = check_format(g, "probe", {Format::Text, Format::Json, Format::Csv, Format::Fb})) {
     print_usage_error(ctx, *bad);
@@ -656,6 +689,9 @@ int dispatch(const Cli& cli, const Globals& g, Context& ctx) {
   if (!version && cli.cache().app->parsed()) {
     return dispatch_cache(cli, g, ctx);
   }
+  if (!version && cli.plugins().app->parsed()) {
+    return dispatch_plugins(cli, g, ctx);
+  }
   if (!version && !cli.completion()->parsed()) {
     print_usage_error(ctx, UsageError{"CLI-0001", "a subcommand is required", std::string(kName)});
     return static_cast<int>(ExitCode::Usage);
@@ -735,6 +771,17 @@ unsigned effective_threads(const Globals& g) noexcept {
   return std::clamp(std::thread::hardware_concurrency(), 1U, kMaxDefaultThreads);
 }
 
+void apply_plugin_search_path(const Globals& g) {
+  if (g.plugin_dirs_from_flag) {
+    // §12.1.2: the flag replaces the variable. The host reads the process environment, so the variable is removed
+    // before the first scan; the platform defaults follow the flag's directories (§12.3.11 with no variable set).
+    static_cast<void>(unsetenv("OVT_PLUGIN_PATH"));  // NOLINT(concurrency-mt-unsafe): before any worker thread
+  }
+  for (const std::string& dir : g.plugin_dirs) {
+    static_cast<void>(ovt_plugins_add_search_path(dir.c_str()));  // a repeated directory keeps its first position
+  }
+}
+
 CLI::Option* Cli::add_choice(CLI::App& app, const std::string& name, std::string& var, const std::string& help,
                              std::vector<std::string> canonical, std::vector<std::string> extra) {
   std::vector<std::string> accepted = canonical;
@@ -787,6 +834,7 @@ Cli::Cli()
 
   cmd::add_cache_command(*this, cache_);
   cmd::add_info_command(*this, info_);
+  cmd::add_plugins_command(*this, plugins_);
   cmd::add_probe_command(*this, probe_);
   cmd::add_syntax_command(*this, syntax_);
   completion_ = app_.add_subcommand("completion", "Shell completion scripts (bash, zsh, fish)");
