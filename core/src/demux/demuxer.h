@@ -49,6 +49,7 @@ struct StreamInfo {
   int64_t duration = AV_NOPTS_VALUE;          // in time_base; AV_NOPTS_VALUE if unknown
   std::string codec_private_fourcc = "none";  // "avcC","hvcC","av1C","vpcC","annexb","none" (§8.7.6)
   std::vector<uint8_t> codec_private;         // §8.7.6; empty for "annexb", "none" and "vpcC" (Role A supplies vpcC)
+  std::vector<uint8_t> annexb_extradata;      // H264/HEVC Annex B only: extradata that holds start-coded parameter sets
   uint8_t nal_length_size = 0;                // 1,2,4 for length-prefixed streams; 0 for Annex B; 0 for AV1
   bool length_prefixed = false;               // true for ISOBMFF/Matroska AVC/HEVC; false for Annex B (TS, .264)
 };

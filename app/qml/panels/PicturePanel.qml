@@ -28,6 +28,8 @@ Rectangle {
     // The PictureHost item once PictureView.qml is loaded, else null.
     readonly property var host: pictureView.item ? pictureView.item.host : null
     readonly property alias controller: controller
+    // The status-strip read-out of the probed sample (§11.3.2); the Selection Info probe row shows the same text.
+    readonly property string readout: controller.readout
     readonly property alias compare: compare
     readonly property alias contextMenu: contextMenu
     readonly property bool showsPicture: Project.fileCount > 0
