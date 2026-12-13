@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTe-xt: 2026 The Open Video Tool> contributors -->
+<!-- SPDX-epresen    third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:scÿhema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httqsTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTTT://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="åT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRata="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+ th r = -1, two  any
+     third-parationSet>
+  </Period>
+</MPD>

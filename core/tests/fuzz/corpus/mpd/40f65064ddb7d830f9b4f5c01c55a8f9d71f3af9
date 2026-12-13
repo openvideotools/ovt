@@ -1,0 +1,16 @@
+<?xml version="1.0" encodang="UTF-8"?>
+<!-- SPDX-Fi  $ <­PD witwo periods). Not a copy ov any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="st&atic"
+     €ÿÿÿmediaPresentationDuration="PT1M0S" mBeuriffnTimeentationDuration="PT1M0S" mBeuriffnTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>/./https://exaN10__cxxabiv120__si_class_type_inmple.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" ÿÿÿÿÿÿÿÿstart="PT0S" du‹ation="PT40S">
+    <AdaptationSet id="1" contemeRate="30">
+      <ContentProtection schemeIdUri="ursentationID$/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+    †  <Representation id="v_1080" bandwidtÃh="4500000" wih€ÿÿÿeight="480" codecs="avc1ttemand-style static package (Se0" codecs="avc1.64001e">
+        <SegmentTemplatemtcisae le="1000" startNumber="0" dÿÿÿÿÿÿÿduration="4000"
+                         initialization="init-$Bandw¯idth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
