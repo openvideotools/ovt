@@ -1,0 +1,27 @@
+{
+  "builddir": true,
+  "buildsystem": "cmake-ninja",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DFLATBUFFERS_BUILD_TESTS=OFF",
+    "-DFLATBUFFERS_BUILD_GRPCTEST=OFF"
+  ],
+  "name": "flatbuffers",
+  "sources": [
+    {
+      "sha512": "808c77536fbfb1c8a1145506873a2b4e5cb508e48bf35f8502a2d1349b64e7581bfe7ff2f587b3edb2642cc885c60c0170a8875fad245240a1288057f4c07a42",
+      "type": "archive",
+      "url": "https://github.com/google/flatbuffers/archive/v25.12.19.tar.gz"
+    }
+  ]
+}
