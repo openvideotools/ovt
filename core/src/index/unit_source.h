@@ -76,6 +76,28 @@ struct SampleEntryConfig {
 [[nodiscard]] bool carries_parameter_sets(fb::Codec codec, std::span<const uint8_t> sample,
                                           std::span<const demux::UnitSpan> units) noexcept;
 
+/// A pull-style walk over the units of a stream in index order (unit k of the walk is StreamIndex.units[k]), prefix
+/// excluded and unframed (the reader adds start codes / obu_size): the playback host (WI-2.171c, #1055) feeds a
+/// decoder from it. file_span_cursor() reads the units at their file_span; UnitSource::cursor() walks the packets of a
+/// Role B stream whose units are not stored contiguously in the file.
+class UnitCursor {
+ public:
+  UnitCursor() = default;
+  UnitCursor(const UnitCursor&) = delete;
+  UnitCursor& operator=(const UnitCursor&) = delete;
+  UnitCursor(UnitCursor&&) = delete;
+  UnitCursor& operator=(UnitCursor&&) = delete;
+  virtual ~UnitCursor() = default;
+  /// The next unit's bytes (prefix excluded, as Unit.file_span); false at the end. Throws io::IoError when the file
+  /// fails.
+  virtual bool next(std::vector<uint8_t>* bytes) = 0;
+};
+
+/// The cursor of a stream whose units are at their file_span (elementary streams, Role A containers, contiguous
+/// Role B packets): unit k of the walk is `index.units[k]` read from `file`.
+[[nodiscard]] std::unique_ptr<UnitCursor> file_span_cursor(const fb::StreamIndex& index,
+                                                           const io::RandomAccessFile& file);
+
 /// A unit source over one track of a container. One run() per index build; run() may be called again.
 class UnitSource {
  public:
@@ -92,6 +114,11 @@ class UnitSource {
   /// Feeds CNT-0001 first, then every unit in decode order. Throws io::IoError when the file fails and what the
   /// callbacks throw (ovt::Cancelled).
   virtual void run(const SourceUnitCallback& unit, const SourceDiagnosticCallback& diag) const = 0;
+  /// False when the last run() met packets whose bytes are not contiguous in the file (Matroska lacing, MPEG-TS):
+  /// their units' file_span starts at the packet position, so a reader has to take the units from cursor().
+  [[nodiscard]] virtual bool units_at_file_span() const noexcept { return true; }
+  /// A fresh walk from the first unit, for sources whose units are not at their file_span; nullptr for the others.
+  [[nodiscard]] virtual std::unique_ptr<UnitCursor> cursor() const { return nullptr; }
 };
 
 /// The unit source of track `track_index` of `container` (-1 = FR-GEN-005: the first video track whose codec is
