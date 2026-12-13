@@ -1,0 +1,8 @@
+nifest. -->
+<MPD xmlns="if-live:4635">
+  <BaseURL>https://example.invalid/da..sh/./pkg/YYYYYYYYYYYYYYYYYYYYYYYYY	YYYYYYYY/dYYYYYYYYYYYYYYY</BaseURL>
+  <Period id="p0" staÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿrt="PT0S" duravion="T40S">
+    <AdaptationSet id="1" contentType="video" mint="true" frameRate="30">
+  1nitialization="init-$Bandwidth$.mp4" me›–a="$sentat </AdaptationSet>
+  </Period>
+</MPD>

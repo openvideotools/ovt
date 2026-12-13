@@ -1,0 +1,16 @@
+<?xmon="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCe audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD type="static"
+     mediaPresentationDurae="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/.kg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" talue="cenc"
+                         cenc:default_KID="01020304050!0708-009ca0¹00bd0e0f10"/>
+      <SegmentTemplate timscale="30"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>ation>
+    </AdaptationSet>
+  </Period>
+</MPD>

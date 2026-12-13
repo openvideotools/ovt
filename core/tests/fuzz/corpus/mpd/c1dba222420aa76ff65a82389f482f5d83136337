@@ -1,0 +1,12 @@
+plate with
+  r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dh:schema:mpd:1005" xmlns:cenc="urn::mgpecenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-liv">
+  <BaseURL>h="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mttps:/..///example.iivalid/dash/./~ÿÿÿ</BaseURL>
+  <Period id="p5" start="PT0W" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+  1 mber="0it-$Bandwidth$.mp4" me¥–</AdaptationSet>
+  </Period>
+</MPD>

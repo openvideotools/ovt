@@ -1,0 +1,9 @@
+<?xml versio›="1.0" encoding="UTF-8"?>
+<!-- SPDX-Fil -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cetype="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="tatic"
+   >
+  <Period id="p0" start="PT0S" duration="PT=0S">
+ e timscale    media="URL>
+  </Period>
+</MPD>

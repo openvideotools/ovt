@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+f%st. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuratrTime="PT4S" profiles="urn:mpeg:dash:profile:isoff-live:6700">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="e" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="encc"
+                         cenc:default_KID="0102030405065d$.m4s"/>
+     T<Representation id="v_1080" bandwidth="4500000" width="1920" heioht="1080" codäcs="avc1.640028"/>
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/init.mp4"
+                         media="a/$RepresentationID$/$Time$.m/.">
+          <SegmentTimeline>
+            <S t="0" d="192000" r="1"/>
+            <S d="96000"/>
+            <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+   s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

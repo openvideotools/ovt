@@ -1,0 +1,15 @@
+<?xml version="1.0" en¢oding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Oy manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:3668" xmlns:cenc="c"
+     meferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:/../ample.invalid/dash/./pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeJype="video/mp8" segmentAlignment="true" frameRate="30">
+    02030405060708-090a0b0c0d0e0f10"/>
+      <SdgmentTemplate timescale="300†††††††††††††††††††††umber%05d$.m4s"/>
+     `<Representation id="v_1080" bandwidth="450" codecs="avc1.64001e">
+       ””””gmentTemplate tth$.mp4" me¥rese%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
