@@ -46,7 +46,15 @@ constexpr const char* kModule = "decode";
 constexpr std::array<uint8_t, 4> kStartCode{0, 0, 0, 1};
 constexpr uint8_t kCodecAv1 = static_cast<uint8_t>(ovt::fb::Codec::AV1);
 
-// The <codec> of a decoder id ("ffmpeg:<codec>"), by ovt.fb.Codec; "" for a codec the StreamIndex has no builder for.
+struct HwPathName {
+  std::string_view suffix;
+  uint32_t mask;
+};
+constexpr std::array<HwPathName, 3> kHwPaths{{{"_videotoolbox", OVT_PLAYBACK_HW_VIDEOTOOLBOX},
+                                              {"_mediacodec", OVT_PLAYBACK_HW_MEDIACODEC},
+                                              {"_vaapi", OVT_PLAYBACK_HW_VAAPI}}};
+
+// The <codec> of a decoder id ("ffmpeg:<codec>[_<path>]"), by ovt.fb.Codec; "" for a codec without an index builder.
 const char* codec_short_name(uint8_t codec) noexcept {
   using ovt::fb::Codec;
   const auto c = static_cast<Codec>(codec);
@@ -58,6 +66,7 @@ struct PictureBox {
   std::atomic<uint32_t> refs{1};
   const ovt_PlaybackDecoderApi* api = nullptr;  // static table, valid for the process
   void* ref = nullptr;                          // the decoder's frame reference (its sample memory)
+  std::vector<uint8_t> owned;                   // de-interleaved chroma planes of a semi-planar frame
   ovt_Picture picture{};
 };
 
@@ -108,7 +117,17 @@ bool parse_decoder_id(const char* id, uint8_t codec, HostOptions* out) {
     return false;
   }
   rest.remove_prefix(codec_name.size());
-  return rest.empty();  // "ffmpeg:<codec>": software; the "_<hardware path>" suffixes arrive with WI-2.171d
+  if (rest.empty()) {
+    return true;  // "ffmpeg:<codec>": software
+  }
+  // "ffmpeg:<codec>_<path>": that hardware path, required.
+  const auto* path = std::ranges::find_if(kHwPaths, [&](const HwPathName& p) { return rest == p.suffix; });
+  if (path == kHwPaths.end()) {
+    return false;
+  }
+  out->prefer_hw = OVT_PLAYBACK_REQUIRE_HW;
+  out->hw_mask = path->mask;
+  return true;
 }
 
 // ---- PlaybackHost -------------------------------------------------------------------------------------------------
@@ -180,8 +199,7 @@ ovt_status PlaybackHost::open_table(const HostOptions& options, HostError* err) 
   open.prefer_hw = options.prefer_hw;
   open.hw_mask = options.hw_mask;
   open.timebase_num = 1;  // pts = dts = opaque = decode_index (#1055); the real timing comes from the StreamIndex
-  // codec_private stays NULL: the packets are Annex B / size-field OBUs (push_units), and an avcC / hvcC record would
-  // switch libavcodec to length-prefixed parsing (§7.6.3 analysis note).
+  // codec_private stays NULL: an avcC / hvcC record would switch libavcodec to length-prefixed parsing (§7.6.3 note).
   open.timebase_den = 1;
   open.threads = options.threads;
   open.log = table_log;
@@ -440,15 +458,44 @@ bool PlaybackHost::wrap(const ovt_PlaybackFrame& frame, int decode_index, ovt_Pi
   uint32_t cw = 0;
   uint32_t ch = 0;
   chroma_size(frame.chroma_format, frame.width, frame.height, &cw, &ch);
-  // §6.6.1 rule 1: planar only. The hardware paths' NV12 / P010 frames are de-interleaved into planes the picture
-  // owns by WI-2.171d; the software path never produces them.
-  if (frame.semi_planar != 0 || frame.data[1] == nullptr || frame.data[2] == nullptr) {
-    return false;
+  if (frame.semi_planar == 0) {
+    if (frame.data[1] == nullptr || frame.data[2] == nullptr) {
+      return false;
+    }
+    plane_view(1, frame.data[1], cw, ch, frame.stride[1]);
+    plane_view(2, frame.data[2], cw, ch, frame.stride[2]);
+  } else {
+    // §6.6.1 rule 1: the hardware paths' NV12 / P010 frames are de-interleaved into planes the picture owns.
+    if (frame.data[1] == nullptr) {
+      return false;
+    }
+    deinterleave_semi_planar(frame.data[1], frame.stride[1], cw, ch, frame.sample_bytes, &box->owned);
+    const uint32_t plane_stride = cw * frame.sample_bytes;
+    plane_view(1, box->owned.data(), cw, ch, plane_stride);
+    plane_view(2, box->owned.data() + (static_cast<size_t>(plane_stride) * ch), cw, ch,  // NOLINT(*-arithmetic)
+               plane_stride);
   }
-  plane_view(1, frame.data[1], cw, ch, frame.stride[1]);
-  plane_view(2, frame.data[2], cw, ch, frame.stride[2]);
   *out = &box.release()->picture;
   return true;
+}
+
+void deinterleave_semi_planar(const uint8_t* interleaved, size_t stride, uint32_t width, uint32_t rows,
+                              uint32_t sample_bytes, std::vector<uint8_t>* out) {
+  const size_t plane_stride = static_cast<size_t>(width) * sample_bytes;
+  out->resize(plane_stride * rows * 2);
+  uint8_t* cb = out->data();
+  uint8_t* cr = cb + (plane_stride * rows);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+  for (uint32_t y = 0; y < rows; ++y) {
+    // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+    const uint8_t* row = interleaved + (static_cast<size_t>(y) * stride);
+    for (uint32_t x = 0; x < width; ++x) {
+      std::memcpy(cb + (y * plane_stride) + (static_cast<size_t>(x) * sample_bytes),
+                  row + (static_cast<size_t>(2 * x) * sample_bytes), sample_bytes);
+      std::memcpy(cr + (y * plane_stride) + (static_cast<size_t>(x) * sample_bytes),
+                  row + (static_cast<size_t>(2 * x + 1) * sample_bytes), sample_bytes);
+    }
+    // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+  }
 }
 
 // Moves every frame the table has ready into ready_, as pictures.
