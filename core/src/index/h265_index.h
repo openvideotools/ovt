@@ -159,6 +159,8 @@ class Dpb {
                      const syntax::h265::SliceSegmentHeader& sh, const syntax::h265::Sps& sps, const PocResult& poc,
                      DpbStepResult& out);
   bool bump_one();
+  void flush_at_irap(bool no_output, DpbStepResult& out);
+  void make_room(const syntax::h265::SubLayerOrderingInfo& info);
   [[nodiscard]] bool output_overfull(const syntax::h265::SubLayerOrderingInfo& info) const;
 
   std::vector<DpbPicture> dpb_;  // reference pictures only

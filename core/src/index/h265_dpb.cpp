@@ -235,37 +235,45 @@ bool Dpb::output_overfull(const syntax::h265::SubLayerOrderingInfo& info) const 
   return waiting > info.max_num_reorder_pics || late;
 }
 
+// C.5.2.2, IRAP picture with NoRaslOutputFlag = 1: the DPB is emptied, with output of the waiting pictures unless
+// NoOutputOfPriorPicsFlag is 1 (the coded flag for an IDR or BLA picture, 1 for a CRA picture).
+void Dpb::flush_at_irap(bool no_output, DpbStepResult& out) {
+  if (no_output) {
+    for (const OutPicture& p : out_) {
+      if (p.needed_for_output) {
+        out.discarded_by_no_output_of_prior_pics.push_back(p.decode_index);
+      }
+    }
+  } else {
+    while (bump_one()) {
+    }
+  }
+  out_.clear();
+}
+
+// C.5.2.2, any other picture: pictures the RPS dropped stop being references, pictures neither referenced nor waiting
+// leave the DPB, and bumping runs while the DPB is over a limit.
+void Dpb::make_room(const syntax::h265::SubLayerOrderingInfo& info) {
+  for (OutPicture& p : out_) {
+    p.is_reference =
+        std::any_of(dpb_.begin(), dpb_.end(), [&](const DpbPicture& r) { return r.decode_index == p.decode_index; });
+  }
+  std::erase_if(out_, [](const OutPicture& p) { return !p.needed_for_output && !p.is_reference; });
+  while (output_overfull(info) || out_.size() >= size_t{info.max_dec_pic_buffering_minus1} + 1U) {
+    if (!bump_one()) {
+      break;
+    }
+  }
+}
+
 void Dpb::update_output(int32_t decode_index, const syntax::h265::NalHeader& nal, const SliceSegmentHeader& sh,
                         const syntax::h265::Sps& sps, const PocResult& poc, DpbStepResult& out) {
   const auto highest = std::min<size_t>(sps.sps_max_sub_layers_minus1, sps.sub_layer_ordering_info.size() - 1);
   const syntax::h265::SubLayerOrderingInfo& info = sps.sub_layer_ordering_info.at(highest);
   if (nal.is_irap && poc.no_rasl_output_flag) {
-    // C.5.2.2: NoOutputOfPriorPicsFlag is the coded flag for an IDR or BLA picture and 1 for a CRA picture.
-    const bool no_output = nal.is_cra || sh.no_output_of_prior_pics_flag;
-    if (no_output) {
-      for (const OutPicture& p : out_) {
-        if (p.needed_for_output) {
-          out.discarded_by_no_output_of_prior_pics.push_back(p.decode_index);
-        }
-      }
-      out_.clear();
-    } else {
-      while (bump_one()) {
-      }
-      out_.clear();
-    }
+    flush_at_irap(nal.is_cra || sh.no_output_of_prior_pics_flag, out);
   } else {
-    // Pictures the RPS dropped stop being references; pictures neither referenced nor waiting leave the DPB.
-    for (OutPicture& p : out_) {
-      p.is_reference =
-          std::any_of(dpb_.begin(), dpb_.end(), [&](const DpbPicture& r) { return r.decode_index == p.decode_index; });
-    }
-    std::erase_if(out_, [](const OutPicture& p) { return !p.needed_for_output && !p.is_reference; });
-    while (output_overfull(info) || out_.size() >= size_t{info.max_dec_pic_buffering_minus1} + 1U) {
-      if (!bump_one()) {
-        break;
-      }
-    }
+    make_room(info);
   }
   // C.5.2.3: the current picture.
   const bool output = sh.pic_output_flag && !poc.rasl_skipped;
@@ -277,10 +285,7 @@ void Dpb::update_output(int32_t decode_index, const syntax::h265::NalHeader& nal
     }
   }
   out_.push_back({decode_index, poc.poc, output, true, 0});
-  while (output_overfull(info)) {
-    if (!bump_one()) {
-      break;
-    }
+  while (output_overfull(info) && bump_one()) {
   }
 }
 
