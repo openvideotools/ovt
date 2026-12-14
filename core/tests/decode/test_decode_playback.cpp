@@ -511,13 +511,14 @@ struct LogCapture {
   [[nodiscard]] bool contains(std::string_view needle) const {
     return std::ranges::any_of(lines, [&](const std::string& line) { return line.find(needle) != std::string::npos; });
   }
+  [[nodiscard]] std::string text() const { return fmt::format("log:\n{}", fmt::join(lines, "\n")); }
   std::vector<std::string> lines;
 };
 
 // prefer_hw = 1 over `bytes`: the decoder opens; on a hardware path every picture is hw_decoded with the oracle's
 // count and consecutive FrameIds, on the software fallback the pictures equal the oracle's. Returns the decoder id.
 std::string check_prefer_hw(const Bytes& bytes, const char* hint, const std::vector<std::string>& want,
-                            std::chrono::milliseconds* first_picture_after) {
+                            const LogCapture& log, std::chrono::milliseconds* first_picture_after) {
   Stream stream(bytes, hint);
   ovt_Decoder* raw_dec = nullptr;
   const auto opened = std::chrono::steady_clock::now();
@@ -543,6 +544,8 @@ std::string check_prefer_hw(const Bytes& bytes, const char* hint, const std::vec
     }
     ++display;
   }
+  const std::string lines = log.text();  // what the plugin and the host said, for a machine that misbehaves
+  INFO(lines);
   CHECK(display == static_cast<int>(want.size()));
   ovt_decoder_close(raw_dec);
   return id;
@@ -556,7 +559,7 @@ TEST_CASE("ovt_decoder: prefer_hw = 1 opens on every platform (hardware path or 
   const std::vector<std::string> want = oracle(bytes);
   LogCapture log;
   std::chrono::milliseconds first{0};
-  const std::string id = check_prefer_hw(bytes, "a.264", want, &first);
+  const std::string id = check_prefer_hw(bytes, "a.264", want, log, &first);
   CAPTURE(id, first.count());
   if (id == "ffmpeg:h264") {
     CHECK(log.contains("no hardware path for h264, using h264"));  // §7.6.3: the fallback is logged once
@@ -580,7 +583,7 @@ TEST_CASE("ovt_decoder: AT4 AV1 with prefer_hw = 1 falls back to libdav1d and de
   const std::vector<std::string> want = oracle(bytes);
   LogCapture log;
   std::chrono::milliseconds first{0};
-  const std::string id = check_prefer_hw(bytes, "a.obu", want, &first);
+  const std::string id = check_prefer_hw(bytes, "a.obu", want, log, &first);
   CAPTURE(id);
   if (id == "dav1d") {  // no hardware AV1 on this machine: the fallback line names libdav1d
     CHECK(log.contains("using libdav1d"));
@@ -592,6 +595,7 @@ TEST_CASE("ovt_decoder: AT4 AV1 with prefer_hw = 1 falls back to libdav1d and de
 TEST_CASE("ovt_decoder_open_with: a hardware path by name is required, not preferred", "[decode][fast][third_party]") {
   const Bytes bytes = seed("seed_s_h264_baseline.bin");
   Stream stream(bytes, "a.264");
+  LogCapture log;
   for (const char* id : {"ffmpeg:h264_videotoolbox", "ffmpeg:h264_mediacodec", "ffmpeg:h264_vaapi"}) {
     CAPTURE(id);
     ovt_Decoder* dec = nullptr;
@@ -601,6 +605,8 @@ TEST_CASE("ovt_decoder_open_with: a hardware path by name is required, not prefe
       ovt_Picture* pic = nullptr;
       REQUIRE(ovt_decoder_next(dec, &pic) == OVT_OK);
       const Picture first(pic);
+      const std::string lines = log.text();
+      INFO(lines);
       REQUIRE(first.get() != nullptr);
       CHECK(first->hw_decoded == 1);
     } else {
