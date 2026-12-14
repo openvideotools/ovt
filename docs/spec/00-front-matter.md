@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc87 (2026-12-13) |
+| **Version** | 1.0-rc88 (2026-12-14) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -141,3 +141,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc85 (2026-12-13) | Spec-amendment pass 60: accepted answer of `spec-question` issue #1052 (new WI-2.481b: `OverlayModes.config()` and the on-screen frame's `FrameAnalysis` handed to `PictureHost`; FR-BLK-017 row), WI-2.482 part a acceptance test 3 (reflection) with acceptance test 1 wholly in part b, and the rc84 history-row wording; see CHANGELOG.md |
 | 1.0-rc86 (2026-12-13) | Spec-amendment pass 61: accepted answer of `spec-question` issue #1055 (the playback host feeds the codec-only table from the `StreamIndex`, Role B streams through WI-1.131's `UnitSource`, no second demuxer; `DEC-PLAY-0001`/`0002`), the WI-2.171e split (index-side cursors and parameter-set export before part c), and the WI-2.481 size-cap split (new WI-2.481c render `cvd_palette`, new WI-2.481d `LegendPanel.qml`); see CHANGELOG.md |
 | 1.0-rc87 (2026-12-13) | Spec-amendment pass 62: accepted answer of `spec-question` issue #1060 (WI-4.215 widened to every container-backed analysis path: `resolve_codec_private()` handed to `create()`, `annexb` parameter-set pre-push, `hvcC` acceptance test) and two wording corrections from the pass 61 review (§7.6.3 `CNT-0001` Role B scope; WI-2.171e fixtures stay tiny synthetic files); see CHANGELOG.md |
+| 1.0-rc88 (2026-12-14) | Spec-amendment pass 63: WI-1.233 Goal/Notes point the `create()` hand-over of `codec_private` to WI-4.215 step 4 (#1060); WI-2.171e amended after PR #1064 (`UnitCursor` yields unframed unit bytes, the host frames them in WI-2.171c step 2; `session.{hpp,cpp}` and MPEG-TS remux fixtures in Produces; AT1 fixture set Annex B, ISOBMFF, Matroska, MPEG-TS); see CHANGELOG.md |
