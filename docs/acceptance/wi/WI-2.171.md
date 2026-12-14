@@ -10,9 +10,9 @@ needs VideoToolbox (`m1-air-8gb` class machine, chapter 14 §14.9.2): the Mac Mi
 
 Command (from a configured `macos-arm64-debug` build with `OVT_ENABLE_HW_DECODE=ON`, the default):
 
-```console
-$ cmake --build --preset macos-arm64-debug --target ovt_tests_decode
-$ build/macos-arm64-debug/core/tests/decode/ovt_tests_decode "ovt_decoder: prefer_hw = 1*" -s 2>&1 | grep -E "id :=|first.count|passed|failed"
+```sh
+cmake --build --preset macos-arm64-debug --target ovt_tests_decode
+build/macos-arm64-debug/core/tests/decode/ovt_tests_decode "ovt_decoder: prefer_hw = 1*" -s 2>&1 | grep -E "id :=|first.count|passed|failed"
 ```
 
 Expected: `id := "ffmpeg:h264_videotoolbox"`, `first.count() := <n>` with n ≤ 500, `All tests passed`. The test
@@ -21,7 +21,7 @@ SKIPs (not passes) when VideoToolbox does not open; a skip here is a failed acce
 Machine: _pending_ (Mac Mini, macOS version, chip).
 Date: _pending_. Spec version: 1.0-rc88. Commit: _pending_ (the WI-2.171d pull request head).
 
-```console
+```sh
 _output pending the Mini run_
 ```
 
