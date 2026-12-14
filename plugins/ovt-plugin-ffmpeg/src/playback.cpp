@@ -376,16 +376,14 @@ bool publish(ovt_PlaybackDecoder& dec, FramePtr frame, bool hw_decoded, ovt_Play
   if (frame->width <= 0 || frame->height <= 0) {
     return false;
   }
-  for (int i = 0; i < layout.planes; ++i) {
+  const int filled = layout.semi_planar ? 2 : layout.planes;  // NV12 / P010: Y and the CbCr plane, data[2] empty
+  for (int i = 0; i < filled; ++i) {
     out->data[i] = frame->data[i];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): i < 3
     out->stride[i] = frame->linesize[i] > 0 ? static_cast<uint32_t>(frame->linesize[i]) : 0;
     if (out->data[i] == nullptr || out->stride[i] == 0) {
+      dec.say(kLogInfo, "playback: dropped a frame with an empty plane " + std::to_string(i));
       return false;
     }
-  }
-  if (layout.semi_planar) {
-    out->data[2] = nullptr;
-    out->stride[2] = 0;
   }
   out->width = static_cast<uint32_t>(frame->width);
   out->height = static_cast<uint32_t>(frame->height);
