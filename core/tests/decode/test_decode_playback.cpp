@@ -226,8 +226,8 @@ std::string picture_md5(const ovt_Picture& pic) {
 
 // Acceptance test 1: next() from the start yields the oracle's frames in display order. Returns the display index of
 // every picture output; a picture the index counts as shown but no decoder outputs (waiting for output when an IRAP
-// with NoOutputOfPriorPicsFlag = 1 arrives, H.265 C.5.2.2: RAP_B_Bossen_2, NoOutPrior_A_Qualcomm_1) leaves a gap.
-// SPEC-ASSUMPTION(#1066): the index marks those pictures shown; the host returns what the decoder outputs.
+// with NoOutputOfPriorPicsFlag = 1 arrives, H.265 C.5.2.2: RAP_B_Bossen_2, NoOutPrior_A_Qualcomm_1) leaves a gap
+// until WI-1.123b marks them not shown (#1066, rc89); the host returns what the decoder outputs.
 std::vector<int> check_sequential(const Stream& stream, const std::vector<std::string>& want) {
   const Decoder d = open_software(stream.stream);
   std::vector<int> shown;
