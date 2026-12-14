@@ -378,8 +378,9 @@ TEST_CASE("ovt_decoder: AT1 + AT3 on container fixtures: Role A, contiguous Role
   const std::vector<std::string> want = oracle(read_file(path));
   REQUIRE(!want.empty());
   Stream stream(path);
-  // hevc_eos_cra.hevc: the two pictures waiting for output at its end of sequence are output by no decoder (C.5.2.2).
-  CHECK(stream.frames == static_cast<int>(want.size()) + (std::string_view(name).ends_with(".hevc") ? 2 : 0));
+  // hevc_eos_cra.hevc: the two pictures waiting for output at its end of sequence are output by no decoder (C.5.2.2),
+  // and since WI-1.123b the index does not show them either.
+  CHECK(stream.frames == static_cast<int>(want.size()));
   check_seeks(stream, want, check_sequential(stream, want), 1);
 }
 
