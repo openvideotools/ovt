@@ -1,0 +1,482 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: LGPL-2.1-or-later
+//
+// WI-2.171c: ovt/decode.h over the playback host (§12.3.9, §7.6.3). AT1: the cropped MD5 of every output picture equals
+// `ffmpeg -f framemd5` (in-test libavcodec oracle); AT3: seeks land on the FrameId asked for; then the handle rules.
+
+#include <fmt/format.h>
+#include <fmt/ranges.h>
+#include <catch2/catch_message.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <catch2/generators/catch_generators_range.hpp>
+
+extern "C" {
+#include <libavcodec/avcodec.h>
+#include <libavformat/avformat.h>
+#include <libavutil/frame.h>
+#include <libavutil/md5.h>
+#include <libavutil/pixdesc.h>
+}
+
+#include <unistd.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "io/memory_file.hpp"
+#include "io/ovt_file.hpp"
+#include "ovt/abi/playback_decoder_v1.h"
+#include "ovt/container.h"
+#include "ovt/decode.h"
+#include "ovt/index.h"
+#include "ovt/io.h"
+#include "ovt/status.h"
+#include "ovt_model_generated.h"
+#include "test_support/corpus.h"
+
+namespace {
+
+using Bytes = std::vector<uint8_t>;
+
+Bytes read_file(const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  REQUIRE(in.good());
+  return Bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+// A committed seed of the index_builder fuzz target without its selector byte.
+Bytes seed(std::string_view name) {
+  Bytes b = read_file(std::filesystem::path(OVT_INDEX_BUILDER_SEEDS) / name);
+  REQUIRE(b.size() > 1);
+  return Bytes(b.begin() + 1, b.end());
+}
+
+// ---- the oracle: libavformat + libavcodec over the same bytes, one cropped-plane MD5 per output frame ------------
+
+// framemd5's hash of one decoded (cropped) frame: the Y, U, V planes packed back to back, rows tightly.
+std::string frame_md5(const AVFrame& f) {
+  const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(f.format));
+  REQUIRE(desc != nullptr);
+  const int planes = (desc->flags & AV_PIX_FMT_FLAG_RGB) != 0 ? 3 : (desc->nb_components == 1 ? 1 : 3);
+  const int bytes = desc->comp[0].depth > 8 ? 2 : 1;
+  Bytes hashed;
+  for (int p = 0; p < planes; ++p) {
+    const int w = p == 0 ? f.width : AV_CEIL_RSHIFT(f.width, desc->log2_chroma_w);
+    const int h = p == 0 ? f.height : AV_CEIL_RSHIFT(f.height, desc->log2_chroma_h);
+    for (int y = 0; y < h; ++y) {
+      const uint8_t* row = f.data[p] + static_cast<ptrdiff_t>(y) * f.linesize[p];  // NOLINT(*-pointer-arithmetic)
+      hashed.insert(hashed.end(), row, row + static_cast<ptrdiff_t>(w) * bytes);   // NOLINT(*-pointer-arithmetic)
+    }
+  }
+  std::array<uint8_t, 16> md5{};
+  av_md5_sum(md5.data(), hashed.data(), hashed.size());
+  return fmt::format("{:02x}", fmt::join(md5, ""));
+}
+
+// What `ffmpeg -i <bytes> -f framemd5` hashes, in output order. libavformat reads a file, so the bytes go to one.
+std::vector<std::string> oracle(const Bytes& bytes) {
+  static int counter = 0;
+  const std::filesystem::path path =
+      std::filesystem::temp_directory_path() / fmt::format("ovt_decode_oracle_{}_{}.bin", ::getpid(), counter++);
+  REQUIRE(std::ofstream(path, std::ios::binary)
+              .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))  // NOLINT
+              .good());
+  std::vector<std::string> out;
+  AVFormatContext* fmt = nullptr;
+  REQUIRE(avformat_open_input(&fmt, path.string().c_str(), nullptr, nullptr) >= 0);
+  REQUIRE(avformat_find_stream_info(fmt, nullptr) >= 0);
+  const int video = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
+  REQUIRE(video >= 0);
+  const AVCodecParameters* par = fmt->streams[video]->codecpar;  // NOLINT(*-pointer-arithmetic)
+  const AVCodec* codec = avcodec_find_decoder(par->codec_id);
+  REQUIRE(codec != nullptr);
+  AVCodecContext* ctx = avcodec_alloc_context3(codec);
+  REQUIRE(ctx != nullptr);
+  REQUIRE(avcodec_parameters_to_context(ctx, par) >= 0);
+  ctx->thread_count = 1;
+  ctx->flags |= AV_CODEC_FLAG_UNALIGNED;  // crop exactly, as `ffmpeg -f framemd5` does (fftools 7.1+)
+  REQUIRE(avcodec_open2(ctx, codec, nullptr) >= 0);
+  AVPacket* pkt = av_packet_alloc();
+  AVFrame* frame = av_frame_alloc();
+  const auto drain = [&] {
+    while (avcodec_receive_frame(ctx, frame) == 0) {
+      out.push_back(frame_md5(*frame));
+      av_frame_unref(frame);
+    }
+  };
+  while (av_read_frame(fmt, pkt) >= 0) {
+    if (pkt->stream_index == video) {
+      static_cast<void>(avcodec_send_packet(ctx, pkt));  // a rejected packet is the decoder's business, as in ffmpeg
+      drain();
+    }
+    av_packet_unref(pkt);
+  }
+  static_cast<void>(avcodec_send_packet(ctx, nullptr));
+  drain();
+  av_frame_free(&frame);
+  av_packet_free(&pkt);
+  avcodec_free_context(&ctx);
+  avformat_close_input(&fmt);
+  std::filesystem::remove(path);
+  return out;
+}
+
+// An indexed ovt_Stream over bytes in memory (`name` hints the container sniffer) or over a file on disk.
+struct Stream {
+  Stream(const Bytes& bytes, const std::string& name) {
+    memory.file = std::make_unique<ovt::io::MemoryFile>(bytes, name);
+    REQUIRE(ovt_container_open(&memory, &container) == OVT_OK);
+    finish();
+  }
+  explicit Stream(const std::filesystem::path& path) {
+    REQUIRE(ovt_file_open(path.string().c_str(), &disk) == OVT_OK);
+    REQUIRE(ovt_container_open(disk, &container) == OVT_OK);
+    finish();
+  }
+  ~Stream() {
+    ovt_stream_close(stream);
+    ovt_container_close(container);
+    ovt_file_close(disk);
+  }
+  Stream(const Stream&) = delete;
+  Stream& operator=(const Stream&) = delete;
+  Stream(Stream&&) = delete;
+  Stream& operator=(Stream&&) = delete;
+
+  void finish() {
+    REQUIRE(ovt_stream_open(container, 0, &stream) == OVT_OK);
+    ovt_Buffer index{nullptr, 0};
+    REQUIRE(ovt_stream_build_index(stream, nullptr, &index) == OVT_OK);
+    delete[] index.data;  // NOLINT(cppcoreguidelines-owning-memory): the module objects link without ovt_buffer_free
+    const ovt_Buffer built = ovt_stream_index(stream);
+    REQUIRE(built.data != nullptr);
+    const auto* si = flatbuffers::GetRoot<ovt::fb::StreamIndex>(built.data);
+    REQUIRE(si->display_order() != nullptr);
+    display_order.assign(si->display_order()->begin(), si->display_order()->end());
+    frames = static_cast<int>(display_order.size());
+    REQUIRE(frames > 0);
+  }
+
+  ovt_File memory;
+  ovt_File* disk = nullptr;
+  ovt_Container* container = nullptr;
+  ovt_Stream* stream = nullptr;
+  std::vector<int32_t> display_order;  // decode index per display slot
+  int frames = 0;                      // shown frames
+};
+
+struct CloseDecoder {
+  void operator()(ovt_Decoder* d) const { ovt_decoder_close(d); }
+};
+using Decoder = std::unique_ptr<ovt_Decoder, CloseDecoder>;
+
+Decoder open_software(ovt_Stream* stream) {
+  ovt_Decoder* dec = nullptr;
+  REQUIRE(ovt_decoder_open(stream, OVT_PLAYBACK_SOFTWARE, &dec) == OVT_OK);
+  return Decoder(dec);
+}
+
+struct ReleasePicture {
+  void operator()(ovt_Picture* p) const { ovt_picture_release(p); }
+};
+using Picture = std::unique_ptr<ovt_Picture, ReleasePicture>;
+
+// framemd5's hash of an ovt_Picture: the conformance window of each plane, rows tightly packed.
+std::string picture_md5(const ovt_Picture& pic) {
+  REQUIRE(pic.struct_size == sizeof(ovt_Picture));
+  const uint32_t sub_x = (pic.chroma_format == 1 || pic.chroma_format == 2) ? 2U : 1U;
+  const uint32_t sub_y = pic.chroma_format == 1 ? 2U : 1U;
+  Bytes hashed;
+  for (int p = 0; p < (pic.chroma_format == 0 ? 1 : 3); ++p) {
+    const ovt_PlaneView& v = pic.planes[p];  // NOLINT(*-constant-array-index)
+    REQUIRE(v.data != nullptr);
+    const uint32_t sx = p == 0 ? 1U : sub_x;
+    const uint32_t sy = p == 0 ? 1U : sub_y;
+    const uint32_t x0 = static_cast<uint32_t>(pic.crop_x) / sx;
+    const uint32_t y0 = static_cast<uint32_t>(pic.crop_y) / sy;
+    const uint32_t w = (static_cast<uint32_t>(pic.crop_w) + sx - 1) / sx;
+    const uint32_t h = (static_cast<uint32_t>(pic.crop_h) + sy - 1) / sy;
+    REQUIRE(x0 + w <= v.width);
+    REQUIRE(y0 + h <= v.height);
+    for (uint32_t y = 0; y < h; ++y) {
+      const uint8_t* row = v.data + (static_cast<size_t>(y0 + y) * v.stride_bytes) +  // NOLINT(*-pointer-arithmetic)
+                           (static_cast<size_t>(x0) * v.sample_bytes);
+      hashed.insert(hashed.end(), row, row + (static_cast<size_t>(w) * v.sample_bytes));  // NOLINT(*-arithmetic)
+    }
+  }
+  std::array<uint8_t, 16> md5{};
+  av_md5_sum(md5.data(), hashed.data(), hashed.size());
+  return fmt::format("{:02x}", fmt::join(md5, ""));
+}
+
+// Acceptance test 1: next() from the start yields the oracle's frames in display order. Returns the display index of
+// every picture output; a picture the index counts as shown but no decoder outputs (waiting for output when an IRAP
+// with NoOutputOfPriorPicsFlag = 1 arrives, H.265 C.5.2.2: RAP_B_Bossen_2, NoOutPrior_A_Qualcomm_1) leaves a gap.
+// SPEC-ASSUMPTION(#1066): the index marks those pictures shown; the host returns what the decoder outputs.
+std::vector<int> check_sequential(const Stream& stream, const std::vector<std::string>& want) {
+  const Decoder d = open_software(stream.stream);
+  std::vector<int> shown;
+  int mismatches = 0;
+  for (;;) {
+    ovt_Picture* raw = nullptr;
+    REQUIRE(ovt_decoder_next(d.get(), &raw) == OVT_OK);
+    const Picture pic(raw);
+    if (pic.get() == nullptr) {
+      break;
+    }
+    const int display = pic->id.display_index;
+    CHECK(display > (shown.empty() ? -1 : shown.back()));
+    if (display >= 0 && display < stream.frames) {
+      CHECK(pic->id.decode_index == stream.display_order[static_cast<size_t>(display)]);
+    }
+    CHECK(pic->hw_decoded == 0);
+    const std::string got = picture_md5(*pic);
+    if (shown.size() >= want.size() || got != want[shown.size()]) {
+      ++mismatches;
+      UNSCOPED_INFO("picture " << shown.size() << " (display " << display << "): md5 " << got << ", framemd5 "
+                               << (shown.size() < want.size() ? want[shown.size()] : std::string("<none>")));
+    }
+    shown.push_back(display);
+  }
+  CHECK(shown.size() == want.size());
+  CHECK(mismatches == 0);
+  return shown;
+}
+
+// Acceptance test 3: every seek lands on the FrameId asked for, with the picture the oracle shows there. A seek to a
+// display index the decoder never outputs yields the next picture it does output.
+void check_seeks(const Stream& stream, const std::vector<std::string>& want, const std::vector<int>& shown, int step) {
+  const Decoder d = open_software(stream.stream);
+  const int n = static_cast<int>(shown.size());       // == want.size() after check_sequential
+  const auto expect = [&](ovt_Picture* raw, int i) {  // the i-th output picture
+    const Picture pic(raw);
+    REQUIRE(pic.get() != nullptr);
+    CHECK(pic->id.display_index == shown[static_cast<size_t>(i)]);
+    CHECK(picture_md5(*pic) == want[static_cast<size_t>(i)]);
+  };
+  const auto frame_at = [&](int target, int i) {
+    CAPTURE(target);
+    ovt_Picture* raw = nullptr;
+    const ovt_status st = ovt_decoder_frame(d.get(), target, &raw);
+    INFO(ovt_last_error_json());
+    REQUIRE(st == OVT_OK);
+    expect(raw, i);
+  };
+  for (int i = n - 1; i >= 0; i -= step) {
+    frame_at(shown[static_cast<size_t>(i)], i);
+  }
+  for (int i = 0; i < n; i += step) {
+    CAPTURE(i);
+    ovt_Picture* raw = nullptr;
+    REQUIRE(ovt_decoder_seek(d.get(), shown[static_cast<size_t>(i)]) == OVT_OK);
+    REQUIRE(ovt_decoder_next(d.get(), &raw) == OVT_OK);
+    expect(raw, i);
+  }
+  for (int i = 1; i < n; ++i) {  // the first gap, if any: a display index no picture carries
+    if (shown[static_cast<size_t>(i)] != shown[static_cast<size_t>(i - 1)] + 1) {
+      frame_at(shown[static_cast<size_t>(i - 1)] + 1, i);
+      break;
+    }
+  }
+}
+
+// index_builder seeds (core/tests/fuzz/corpus/index_builder); the container sniffer's hint comes from the name.
+constexpr std::array kH264Seeds = {
+    "seed_s_h264_baseline.bin",       "seed_s_h264_cavlc_open_gop.bin",
+    "seed_s_h264_cbr_hrd_filler.bin", "seed_s_h264_fake_interlaced.bin",
+    "seed_s_h264_high422_cqm.bin",    "seed_s_h264_high444_lossless.bin",
+    "seed_s_h264_high_bpyramid.bin",  "seed_s_h264_mbaff.bin",
+    "seed_s_h264_pq_cropped.bin",     "seed_s_h264_slices_aud_intra_refresh.bin",
+    "seed_2_h264_bframes.bin",        "seed_4_h264_pic_timing.bin",
+};
+constexpr std::array kH265Seeds = {
+    "seed_s_h265_422_10_intra_cropped.bin", "seed_s_h265_444_tskip.bin",        "seed_s_h265_hrd_aud.bin",
+    "seed_s_h265_main10_hdr10.bin",         "seed_s_h265_main_bframes.bin",     "seed_s_h265_md5_temporal_layers.bin",
+    "seed_s_h265_open_gop_cra_eos.bin",     "seed_s_h265_scaling_list_amp.bin", "seed_s_h265_weighted_fade.bin",
+    "seed_s_h265_wpp_slices.bin",           "seed_3_h265_open_gop.bin",
+};
+constexpr std::array kAv1Seeds = {"seed_s_av1_aom_10bit_screen_deltaq.bin",
+                                  "seed_s_av1_aom_420.bin",
+                                  "seed_s_av1_aom_444_restoration.bin",
+                                  "seed_s_av1_aom_film_grain.bin",
+                                  "seed_s_av1_aom_lossless.bin",
+                                  "seed_s_av1_aom_mono_sb128.bin",
+                                  "seed_s_av1_aom_pq_no_order_hint.bin",
+                                  "seed_s_av1_aom_tiles_error_resilient.bin",
+                                  "seed_s_av1_rav1e.bin",
+                                  "seed_s_av1_svt.bin",
+                                  "seed_0_altref_gop.bin"};
+
+void check_seed(const std::string_view file) {
+  CAPTURE(file);
+  const Bytes bytes = seed(file);
+  const std::vector<std::string> want = oracle(bytes);
+  REQUIRE(!want.empty());
+  std::string hint = "a.obu";  // the container sniffer's hint
+  if (file.find("h264") != std::string_view::npos) {
+    hint = "a.264";
+  } else if (file.find("h265") != std::string_view::npos) {
+    hint = "a.265";
+  }
+  Stream stream(bytes, hint);
+  CHECK(stream.frames == static_cast<int>(want.size()));
+  check_seeks(stream, want, check_sequential(stream, want), 1);
+}
+
+}  // namespace
+
+TEST_CASE("ovt_decoder: AT1 + AT3 on the H.264 index_builder seeds", "[decode][fast][third_party]") {
+  check_seed(GENERATE(from_range(kH264Seeds.begin(), kH264Seeds.end())));
+}
+
+TEST_CASE("ovt_decoder: AT1 + AT3 on the H.265 index_builder seeds", "[decode][fast][third_party]") {
+  check_seed(GENERATE(from_range(kH265Seeds.begin(), kH265Seeds.end())));
+}
+
+TEST_CASE("ovt_decoder: AT1 + AT3 on the AV1 index_builder seeds", "[decode][fast][third_party]") {
+  const char* file = GENERATE(from_range(kAv1Seeds.begin(), kAv1Seeds.end()));
+  if (avcodec_find_decoder(AV_CODEC_ID_AV1) == nullptr) {
+    SKIP("this libavcodec has no AV1 decoder");
+  }
+  check_seed(file);
+}
+
+TEST_CASE("ovt_decoder: AT1 on the fast JVT and JCT-VC conformance streams",
+          "[decode][fast][third_party][needs-corpus]") {
+  const std::string id = GENERATE(
+      as<std::string>{}, "jvt_BA1_Sony_D", "jvt_BA_MW_D", "jvt_CABA1_SVA_B", "jvt_CVWP1_TOSHIBA_E", "jvt_MR1_BT_A",
+      "jvt_CI1_FT_B", "jvt_NRF_MW_E", "jctvc_AMP_A_Samsung_7", "jctvc_CONFWIN_A_Sony_1", "jctvc_RAP_A_docomo_6",
+      "jctvc_RAP_B_Bossen_2", "jctvc_WPP_A_ericsson_MAIN10_2", "jctvc_Main_422_10_A_RExt_Sony_2",
+      "jctvc_GENERAL_444_8bit_RExt_Sony_2", "jctvc_NoOutPrior_A_Qualcomm_1");
+  CAPTURE(id);
+  const std::filesystem::path path = ovt::test::corpus_or_skip(id);
+  const std::vector<std::string> want = oracle(read_file(path));
+  REQUIRE(!want.empty());
+  Stream stream(path);
+  CHECK(stream.frames >= static_cast<int>(want.size()));
+  check_seeks(stream, want, check_sequential(stream, want), 7);  // AT3 on a real GOP structure: every 7th picture
+}
+
+TEST_CASE("ovt_decoder: AT1 + AT3 on container fixtures: Role A, contiguous Role B, MPEG-TS (#1055)",
+          "[decode][fast][third_party]") {
+  // h264.mpegts / hevc.mpegts: every PES payload spans several 188-byte packets, so the units are not at their
+  // file_span and the host feeds the decoder from the Role B unit walk; the others read the units at their file_span.
+  const char* name = GENERATE("h264.mp4", "hevc.mp4", "av1.mp4", "h264_frag.mp4", "h264.mkv", "h264.mpegts",
+                              "hevc.mpegts", "hevc_eos_cra.hevc");
+  CAPTURE(name);
+  const std::filesystem::path path =
+      std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/container_stream" / name;
+  const std::vector<std::string> want = oracle(read_file(path));
+  REQUIRE(!want.empty());
+  Stream stream(path);
+  // hevc_eos_cra.hevc: the two pictures waiting for output at its end of sequence are output by no decoder (C.5.2.2).
+  CHECK(stream.frames == static_cast<int>(want.size()) + (std::string_view(name).ends_with(".hevc") ? 2 : 0));
+  check_seeks(stream, want, check_sequential(stream, want), 1);
+}
+
+TEST_CASE("ovt_decoder: argument checks and decoder ids", "[decode][fast][third_party]") {
+  const Bytes bytes = seed("seed_s_h264_baseline.bin");
+  Stream stream(bytes, "a.264");
+  ovt_Decoder* dec = nullptr;
+  CHECK(ovt_decoder_open(nullptr, OVT_PLAYBACK_SOFTWARE, &dec) == OVT_E_INVALID_ARG);
+  CHECK(ovt_decoder_open(stream.stream, 3, &dec) == OVT_E_INVALID_ARG);
+  CHECK(ovt_decoder_open(stream.stream, -1, &dec) == OVT_E_INVALID_ARG);
+  CHECK(ovt_decoder_open(stream.stream, OVT_PLAYBACK_SOFTWARE, nullptr) == OVT_E_INVALID_ARG);
+  CHECK(dec == nullptr);
+  CHECK(std::string(ovt_decoder_id(nullptr)).empty());
+  CHECK(ovt_decoder_seek(nullptr, 0) == OVT_E_INVALID_ARG);
+  ovt_Picture* pic = nullptr;
+  CHECK(ovt_decoder_next(nullptr, &pic) == OVT_E_INVALID_ARG);
+  CHECK(ovt_decoder_frame(nullptr, 0, &pic) == OVT_E_INVALID_ARG);
+  ovt_decoder_close(nullptr);
+  ovt_picture_ref(nullptr);
+  ovt_picture_release(nullptr);
+
+  SECTION("an unindexed stream is refused") {
+    ovt_Stream* fresh = nullptr;
+    REQUIRE(ovt_stream_open(stream.container, 0, &fresh) == OVT_OK);
+    CHECK(ovt_decoder_open(fresh, OVT_PLAYBACK_SOFTWARE, &dec) == OVT_E_INVALID_ARG);
+    ovt_stream_close(fresh);
+  }
+  SECTION("ovt_decoder_open names the software path") {
+    const Decoder d = open_software(stream.stream);
+    CHECK(std::string(ovt_decoder_id(d.get())) == "ffmpeg:h264");
+  }
+  SECTION("ovt_decoder_open_with: ffmpeg, ffmpeg:<codec>, and the ids that do not fit the stream") {
+    REQUIRE(ovt_decoder_open_with(stream.stream, "ffmpeg", &dec) == OVT_OK);
+    CHECK(std::string(ovt_decoder_id(dec)) == "ffmpeg:h264");
+    ovt_decoder_close(dec);
+    REQUIRE(ovt_decoder_open_with(stream.stream, "ffmpeg:h264", &dec) == OVT_OK);
+    ovt_decoder_close(dec);
+    dec = nullptr;
+    for (const char* bad : {"ffmpeg:hevc", "dav1d", "ffmpeg:h264_nonsense", "", "elecard"}) {
+      CAPTURE(bad);
+      CHECK(ovt_decoder_open_with(stream.stream, bad, &dec) == OVT_E_UNSUPPORTED);
+      CHECK(dec == nullptr);
+      const std::string err(ovt_last_error_json());
+      CHECK(err.find("DEC-PLUGIN-0001") != std::string::npos);
+    }
+    CHECK(ovt_decoder_open_with(stream.stream, nullptr, &dec) == OVT_E_INVALID_ARG);
+  }
+  SECTION("seek outside the stream") {
+    const Decoder d = open_software(stream.stream);
+    CHECK(ovt_decoder_seek(d.get(), -1) == OVT_E_INVALID_ARG);
+    CHECK(ovt_decoder_seek(d.get(), stream.frames) == OVT_E_INVALID_ARG);
+    CHECK(ovt_decoder_frame(d.get(), stream.frames, &pic) == OVT_E_INVALID_ARG);
+    CHECK(pic == nullptr);
+    // The failed seeks changed nothing: the stream still plays from the start.
+    REQUIRE(ovt_decoder_next(d.get(), &pic) == OVT_OK);
+    const Picture first(pic);
+    REQUIRE(first.get() != nullptr);
+    CHECK(first->id.display_index == 0);
+  }
+  SECTION("the end of the stream is OVT_OK with a null picture, again and again") {
+    const Decoder d = open_software(stream.stream);
+    REQUIRE(ovt_decoder_seek(d.get(), stream.frames - 1) == OVT_OK);
+    REQUIRE(ovt_decoder_next(d.get(), &pic) == OVT_OK);
+    const Picture last(pic);
+    REQUIRE(last.get() != nullptr);
+    CHECK(last->id.display_index == stream.frames - 1);
+    for (int i = 0; i < 3; ++i) {
+      pic = nullptr;
+      CHECK(ovt_decoder_next(d.get(), &pic) == OVT_OK);
+      CHECK(pic == nullptr);
+    }
+  }
+}
+
+TEST_CASE("ovt_decoder: pictures outlive the decoder and the stream (D4 b)", "[decode][fast][third_party]") {
+  const Bytes bytes = seed("seed_s_h265_main_bframes.bin");
+  const std::vector<std::string> want = oracle(bytes);
+  REQUIRE(want.size() >= 2);
+  ovt_Picture* first = nullptr;
+  ovt_Picture* second = nullptr;
+  {
+    Stream stream(bytes, "a.265");
+    const Decoder d = open_software(stream.stream);
+    REQUIRE(ovt_decoder_next(d.get(), &first) == OVT_OK);
+    REQUIRE(ovt_decoder_next(d.get(), &second) == OVT_OK);
+    REQUIRE(first != nullptr);
+    REQUIRE(second != nullptr);
+    ovt_picture_ref(first);  // two references: one release below must leave it valid
+    CHECK(first->pts == 0);
+    CHECK(first->timebase_den > 0);
+    CHECK(first->crop_w > 0);
+    CHECK(first->crop_h > 0);
+  }
+  CHECK(picture_md5(*first) == want[0]);  // decoder, stream, container and file are gone
+  CHECK(picture_md5(*second) == want[1]);
+  ovt_picture_release(first);
+  CHECK(picture_md5(*first) == want[0]);
+  ovt_picture_release(first);
+  ovt_picture_release(second);
+}

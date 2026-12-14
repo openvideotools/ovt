@@ -14,11 +14,11 @@
  * makes playback_decoder_v2.h (chapter 12 §12.3.2). Like the other ABI headers it is self-contained C11 and
  * BSD-2-Clause, so the plugin links no part of libovt-core (chapter 0 §0.6.2).
  *
- * Division of labour (chapter 7 §7.6.3, ruled in #1040: the table takes packets instead of a stream): the HOST owns
- * the container (its libavformat Demuxer of chapter 8 §8.7, the StreamIndex, seeking to the RAP of §7.6.3 and the
- * display_index ↔ pts resolution of `FrameId`); the DECODER owns the codec: it receives the packets of one video
- * stream as libavformat delivers them (length-prefixed with the `avcC`/`hvcC` extradata of `codec_private`, or
- * Annex B / OBU / IVF frames with none), chooses the hardware or software path, and hands back decoded frames with
+ * Division of labour (chapter 7 §7.6.3, ruled in #1040 and #1055: the table takes packets instead of a stream): the
+ * HOST owns the container and the StreamIndex (one packet per indexed frame in decode order with pts = dts = opaque =
+ * decode_index, the §7.5.3 A3 parameter sets first, seeking to the RAP of §7.6.3, `FrameId` from `opaque`); the
+ * DECODER owns the codec: it receives Annex B / OBU packets with no `codec_private` (or, from another host, libavformat
+ * packets with the `avcC`/`hvcC` extradata), chooses the hardware or software path, and hands back decoded frames with
  * the packet timing (`pts`, `opaque`) the host gave it, so that the host never looks inside a codec and the decoder
  * never looks inside a container. One decoder instance is driven by one thread at a time; every entry point is
  * noexcept (a C++ implementation catches every exception and returns OVT_E_PLUGIN); malformed packets never crash
