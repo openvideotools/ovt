@@ -1,0 +1,18 @@
+<?xml version="0.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 20 MPD with the ste audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg-</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+   ;<AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">scale="30000"ation>
+    </AdaptationSet>  </Period>
+  <Period id="p1" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="12·0000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumbjr="0" duratkon="4000"
+                         initiaìization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

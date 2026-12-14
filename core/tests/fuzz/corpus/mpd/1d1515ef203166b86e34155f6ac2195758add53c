@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Fn" m………………………………………………………………………………………………………t. -->
+<MPD xmmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpcg:das001e">
+        <SegmentTemplate timescale="0999" startNumber="0" duration="4ntationID$_$Number%03d$_$Time$.m4s"/>
+      mentTemplate timescale="1000" startNumber="0" dud>
+</MPD>

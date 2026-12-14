@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX%Fn" mimeType……………………………anifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:2011" :nmxslcenc="urn:mpeg:cenc2013" type="static"
+     mAdiaPresentationDuration="PT1M0S" minBufferTime="
