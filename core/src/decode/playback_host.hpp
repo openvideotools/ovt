@@ -111,6 +111,12 @@ class PlaybackHost {
   uint32_t emitted_since_rap_ = 0;
 };
 
+// §6.6.1 rule 1: the interleaved Cb,Cr rows of a semi-planar (NV12 / P010) chroma plane, `rows` rows of `width`
+// pairs of `sample_bytes` each at `stride` bytes, split into the Cb plane followed by the Cr plane in `out`
+// (tightly packed, width * sample_bytes per row). Exposed for the tests (WI-2.171d).
+void deinterleave_semi_planar(const uint8_t* interleaved, size_t stride, uint32_t width, uint32_t rows,
+                              uint32_t sample_bytes, std::vector<uint8_t>* out);
+
 // The reference count of an ovt_Picture handed out by a host (ovt_picture_ref / ovt_picture_release).
 void picture_ref(ovt_Picture* picture) noexcept;
 void picture_release(ovt_Picture* picture) noexcept;

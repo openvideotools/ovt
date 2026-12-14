@@ -3,6 +3,8 @@
 //
 // WI-2.171c: ovt/decode.h over the playback host (§12.3.9, §7.6.3). AT1: the cropped MD5 of every output picture equals
 // `ffmpeg -f framemd5` (in-test libavcodec oracle); AT3: seeks land on the FrameId asked for; then the handle rules.
+// WI-2.171d adds the hardware cases: prefer_hw = 1 (acceptance test 2 on macOS, test 4 for AV1) and the semi-planar
+// de-interleave of §6.6.1 rule 1.
 
 #include <fmt/format.h>
 #include <fmt/ranges.h>
@@ -21,7 +23,9 @@ extern "C" {
 
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -32,6 +36,7 @@ extern "C" {
 #include <string_view>
 #include <vector>
 
+#include "decode/playback_host.hpp"
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/abi/playback_decoder_v1.h"
@@ -39,6 +44,7 @@ extern "C" {
 #include "ovt/decode.h"
 #include "ovt/index.h"
 #include "ovt/io.h"
+#include "ovt/log.h"
 #include "ovt/status.h"
 #include "ovt_model_generated.h"
 #include "test_support/corpus.h"
@@ -479,4 +485,140 @@ TEST_CASE("ovt_decoder: pictures outlive the decoder and the stream (D4 b)", "[d
   CHECK(picture_md5(*first) == want[0]);
   ovt_picture_release(first);
   ovt_picture_release(second);
+}
+
+// ---- WI-2.171d: the hardware paths ---------------------------------------------------------------------------------
+
+namespace {
+
+// Collects the library's log lines (every level) while alive.
+struct LogCapture {
+  LogCapture() {
+    ovt_set_logger(&receive, this);
+    ovt_set_log_level(OVT_LOG_TRACE);
+  }
+  ~LogCapture() {
+    ovt_set_log_level(OVT_LOG_WARN);
+    ovt_set_logger(nullptr, nullptr);
+  }
+  LogCapture(const LogCapture&) = delete;
+  LogCapture& operator=(const LogCapture&) = delete;
+  LogCapture(LogCapture&&) = delete;
+  LogCapture& operator=(LogCapture&&) = delete;
+  static void receive(int /*level*/, const char* /*module*/, const char* msg, void* user) {
+    static_cast<LogCapture*>(user)->lines.emplace_back(msg != nullptr ? msg : "");
+  }
+  [[nodiscard]] bool contains(std::string_view needle) const {
+    return std::ranges::any_of(lines, [&](const std::string& line) { return line.find(needle) != std::string::npos; });
+  }
+  std::vector<std::string> lines;
+};
+
+// prefer_hw = 1 over `bytes`: the decoder opens; on a hardware path every picture is hw_decoded with the oracle's
+// count and consecutive FrameIds, on the software fallback the pictures equal the oracle's. Returns the decoder id.
+std::string check_prefer_hw(const Bytes& bytes, const char* hint, const std::vector<std::string>& want,
+                            std::chrono::milliseconds* first_picture_after) {
+  Stream stream(bytes, hint);
+  ovt_Decoder* raw_dec = nullptr;
+  const auto opened = std::chrono::steady_clock::now();
+  REQUIRE(ovt_decoder_open(stream.stream, OVT_PLAYBACK_PREFER_HW, &raw_dec) == OVT_OK);
+  const std::string id = ovt_decoder_id(raw_dec);
+  const bool hardware = id.find('_') != std::string::npos;  // "ffmpeg:<codec>_<path>"
+  int display = 0;
+  for (;;) {
+    ovt_Picture* raw = nullptr;
+    REQUIRE(ovt_decoder_next(raw_dec, &raw) == OVT_OK);
+    const Picture pic(raw);
+    if (pic.get() == nullptr) {
+      break;
+    }
+    if (display == 0) {
+      *first_picture_after =
+          std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - opened);
+    }
+    CHECK(pic->id.display_index == display);
+    CHECK(pic->hw_decoded == (hardware ? 1 : 0));
+    if (!hardware && display < static_cast<int>(want.size())) {
+      CHECK(picture_md5(*pic) == want[static_cast<size_t>(display)]);
+    }
+    ++display;
+  }
+  CHECK(display == static_cast<int>(want.size()));
+  ovt_decoder_close(raw_dec);
+  return id;
+}
+
+}  // namespace
+
+TEST_CASE("ovt_decoder: prefer_hw = 1 opens on every platform (hardware path or software fallback)",
+          "[decode][fast][third_party]") {
+  const Bytes bytes = seed("seed_s_h264_high_bpyramid.bin");
+  const std::vector<std::string> want = oracle(bytes);
+  LogCapture log;
+  std::chrono::milliseconds first{0};
+  const std::string id = check_prefer_hw(bytes, "a.264", want, &first);
+  CAPTURE(id, first.count());
+  if (id == "ffmpeg:h264") {
+    CHECK(log.contains("no hardware path for h264, using h264"));  // §7.6.3: the fallback is logged once
+  } else {
+    CHECK(id.starts_with("ffmpeg:h264_"));
+  }
+#if defined(__APPLE__)
+  // WI-2.171 acceptance test 2: on macOS the path is VideoToolbox and the first picture arrives within 500 ms.
+  if (id != "ffmpeg:h264_videotoolbox") {
+    SKIP("VideoToolbox did not open on this macOS machine: " << id);
+  }
+  CHECK(first.count() <= 500);
+#endif
+}
+
+TEST_CASE("ovt_decoder: AT4 AV1 with prefer_hw = 1 falls back to libdav1d and decodes", "[decode][fast][third_party]") {
+  if (avcodec_find_decoder_by_name("libdav1d") == nullptr) {
+    SKIP("this libavcodec has no libdav1d");
+  }
+  const Bytes bytes = seed("seed_s_av1_aom_420.bin");
+  const std::vector<std::string> want = oracle(bytes);
+  LogCapture log;
+  std::chrono::milliseconds first{0};
+  const std::string id = check_prefer_hw(bytes, "a.obu", want, &first);
+  CAPTURE(id);
+  if (id == "dav1d") {  // no hardware AV1 on this machine: the fallback line names libdav1d
+    CHECK(log.contains("using libdav1d"));
+  } else {
+    CHECK(id.starts_with("ffmpeg:av1_"));
+  }
+}
+
+TEST_CASE("ovt_decoder_open_with: a hardware path by name is required, not preferred", "[decode][fast][third_party]") {
+  const Bytes bytes = seed("seed_s_h264_baseline.bin");
+  Stream stream(bytes, "a.264");
+  for (const char* id : {"ffmpeg:h264_videotoolbox", "ffmpeg:h264_mediacodec", "ffmpeg:h264_vaapi"}) {
+    CAPTURE(id);
+    ovt_Decoder* dec = nullptr;
+    const ovt_status st = ovt_decoder_open_with(stream.stream, id, &dec);
+    if (st == OVT_OK) {  // this machine has that path: the id is reported back and the pictures are hardware ones
+      CHECK(std::string(ovt_decoder_id(dec)) == id);
+      ovt_Picture* pic = nullptr;
+      REQUIRE(ovt_decoder_next(dec, &pic) == OVT_OK);
+      const Picture first(pic);
+      REQUIRE(first.get() != nullptr);
+      CHECK(first->hw_decoded == 1);
+    } else {
+      CHECK(st == OVT_E_UNSUPPORTED);
+      CHECK(dec == nullptr);
+    }
+    ovt_decoder_close(dec);
+  }
+}
+
+TEST_CASE("deinterleave_semi_planar: NV12 and P010 rows become Cb and Cr planes", "[decode][fast]") {
+  // 3 pairs per row, 2 rows, a 4-byte padding at the end of each interleaved row.
+  const Bytes nv12 = {1, 2, 3, 4, 5, 6, 0, 0, 0, 0, 7, 8, 9, 10, 11, 12, 0, 0, 0, 0};
+  Bytes out;
+  ovt::decode::deinterleave_semi_planar(nv12.data(), 10, 3, 2, 1, &out);
+  CHECK(out == Bytes{1, 3, 5, 7, 9, 11, 2, 4, 6, 8, 10, 12});
+  // P010: 16-bit little-endian samples, 2 pairs per row, 2 rows, no padding.
+  const Bytes p010 = {0x01, 0x10, 0x02, 0x20, 0x03, 0x30, 0x04, 0x40, 0x05, 0x50, 0x06, 0x60, 0x07, 0x70, 0x08, 0x80};
+  ovt::decode::deinterleave_semi_planar(p010.data(), 8, 2, 2, 2, &out);
+  CHECK(out == Bytes{0x01, 0x10, 0x03, 0x30, 0x05, 0x50, 0x07, 0x70, 0x02, 0x20, 0x04, 0x40, 0x06, 0x60, 0x08, 0x80});
 }
