@@ -164,6 +164,7 @@ DpbStepResult Dpb::step(int32_t decode_index, const syntax::h265::NalHeader& nal
   }
   if (nal.is_idr) {
     out.dpb_after = {decode_index};
+    update_output(decode_index, nal, sh, sps, poc, out);  // dpb_ is empty here: no picture stays a reference
     dpb_ = {{decode_index, poc.poc, false}};
     return out;
   }
@@ -182,8 +183,9 @@ DpbStepResult Dpb::step(int32_t decode_index, const syntax::h265::NalHeader& nal
       next.push_back(p);
     }
   }
-  next.push_back({decode_index, poc.poc, false});
   dpb_ = std::move(next);
+  update_output(decode_index, nal, sh, sps, poc, out);
+  dpb_.push_back({decode_index, poc.poc, false});
   for (const DpbPicture& p : dpb_) {
     out.dpb_after.push_back(p.decode_index);
   }
@@ -197,6 +199,89 @@ DpbStepResult Dpb::step(int32_t decode_index, const syntax::h265::NalHeader& nal
     out.diagnostics.push_back(std::move(d));
   }
   return out;
+}
+
+// Bumping (C.5.2.4): outputs the picture needed for output with the smallest POC; it leaves the DPB when it is no
+// longer a reference picture. Returns false when no picture waits for output.
+bool Dpb::bump_one() {
+  auto best = out_.end();
+  for (auto it = out_.begin(); it != out_.end(); ++it) {
+    if (it->needed_for_output && (best == out_.end() || it->poc < best->poc)) {
+      best = it;
+    }
+  }
+  if (best == out_.end()) {
+    return false;
+  }
+  best->needed_for_output = false;
+  if (!best->is_reference) {
+    out_.erase(best);
+  }
+  return true;
+}
+
+// The "additional bumping" conditions of C.5.2.3 (and the first two of C.5.2.2): more pictures wait for output than
+// sps_max_num_reorder_pics allows, or one has waited longer than SpsMaxLatencyPictures.
+bool Dpb::output_overfull(const syntax::h265::SubLayerOrderingInfo& info) const {
+  size_t waiting = 0;
+  bool late = false;
+  const uint64_t max_latency = uint64_t{info.max_num_reorder_pics} + info.max_latency_increase_plus1;
+  for (const OutPicture& p : out_) {
+    if (p.needed_for_output) {
+      ++waiting;
+      late = late || (info.max_latency_increase_plus1 != 0 && p.latency_count + 1 >= max_latency);
+    }
+  }
+  return waiting > info.max_num_reorder_pics || late;
+}
+
+void Dpb::update_output(int32_t decode_index, const syntax::h265::NalHeader& nal, const SliceSegmentHeader& sh,
+                        const syntax::h265::Sps& sps, const PocResult& poc, DpbStepResult& out) {
+  const auto highest = std::min<size_t>(sps.sps_max_sub_layers_minus1, sps.sub_layer_ordering_info.size() - 1);
+  const syntax::h265::SubLayerOrderingInfo& info = sps.sub_layer_ordering_info.at(highest);
+  if (nal.is_irap && poc.no_rasl_output_flag) {
+    // C.5.2.2: NoOutputOfPriorPicsFlag is the coded flag for an IDR or BLA picture and 1 for a CRA picture.
+    const bool no_output = nal.is_cra || sh.no_output_of_prior_pics_flag;
+    if (no_output) {
+      for (const OutPicture& p : out_) {
+        if (p.needed_for_output) {
+          out.discarded_by_no_output_of_prior_pics.push_back(p.decode_index);
+        }
+      }
+      out_.clear();
+    } else {
+      while (bump_one()) {
+      }
+      out_.clear();
+    }
+  } else {
+    // Pictures the RPS dropped stop being references; pictures neither referenced nor waiting leave the DPB.
+    for (OutPicture& p : out_) {
+      p.is_reference =
+          std::any_of(dpb_.begin(), dpb_.end(), [&](const DpbPicture& r) { return r.decode_index == p.decode_index; });
+    }
+    std::erase_if(out_, [](const OutPicture& p) { return !p.needed_for_output && !p.is_reference; });
+    while (output_overfull(info) || out_.size() >= size_t{info.max_dec_pic_buffering_minus1} + 1U) {
+      if (!bump_one()) {
+        break;
+      }
+    }
+  }
+  // C.5.2.3: the current picture.
+  const bool output = sh.pic_output_flag && !poc.rasl_skipped;
+  if (output) {
+    for (OutPicture& p : out_) {
+      if (p.needed_for_output && p.poc > poc.poc) {
+        ++p.latency_count;
+      }
+    }
+  }
+  out_.push_back({decode_index, poc.poc, output, true, 0});
+  while (output_overfull(info)) {
+    if (!bump_one()) {
+      break;
+    }
+  }
 }
 
 DpbStepResult Dpb::build_lists(const RefPicSets& sets, int32_t current_decode_index, int32_t current_poc,
