@@ -2,6 +2,13 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc88 — 2026-12-14
+
+PATCH-level: two follow-up amendments to already accepted rulings; no requirement, interface or schema changes.
+
+- `08-container.md` WI-1.233: Goal now names the extraction functions (`resolve_codec_private()`, `annexb_parameter_sets()`) and points the hand-over into the container-backed `AnalysisSession` at WI-4.215 step 4 (#1060); Notes record that WI-1.233 is Done at the extraction scope (PR #1038) and that the `create()` hand-over moved to WI-4.215 (phase 4 M4.2) with the rule that the `annexb` pre-push must not duplicate A3's parameter sets.
+- `07-bitstream-and-decoders.md` WI-2.171e (after PR #1064): `UnitCursor` yields the unframed unit bytes at `file_span` (prefix excluded as `Unit.file_span` is); the host frames them in `push_units()` (WI-2.171c step 2: start codes for H.26x, `obu_size` inserted and `obu_has_size_field` set for AV1 Annex B); Produces adds `session.{hpp,cpp}` and the tiny synthetic MPEG-TS remux fixtures `core/tests/data/container_stream/{h264,hevc}.mpegts`; AT1 compares Annex B, ISOBMFF, Matroska and MPEG-TS (`CNT-0001`) fixtures of the same stream; Notes say `mkv_test3` is not a `CNT-0001` case (WI-1.126c locates its stripped prefix).
+
 ## 1.0.0-rc87 — 2026-12-13
 
 PATCH-level: records one accepted `spec-question` answer and two wording corrections. No requirement, schema, CLI grammar or public C API changes.
