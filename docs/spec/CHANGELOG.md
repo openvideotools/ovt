@@ -2,6 +2,13 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc90 — 2026-12-14
+
+PATCH-level: follow-up wording after WI-1.123b (PR #1070) landed; no requirement, interface or schema changes.
+
+- `07-bitstream-and-decoders.md` §7.3.9 Notes (#1066): the C.5.2 output model is now in the WI-1.123 DPB model (WI-1.123b, PR #1070); `DpbStepResult::discarded_by_no_output_of_prior_pics` lists the decode indices of the pictures emptied without output at the IRAP (a list rather than a flag: they precede the picture that carries the flag) and the builder clears `shown` for them, so `display_order` and `ovt_stream_frame_count` match conforming-decoder output; `PicLatencyCount` increments only for waiting pictures that follow the current one in output order (C.5.2.3).
+- §7.3.10.2 and the WI-1.123b Produces line name the list; §7.6.3 Seeking and WI-2.171c acceptance test 1 drop the "until WI-1.123b lands" qualifier (the gap rule itself stays).
+
 ## 1.0.0-rc89 — 2026-12-14
 
 PATCH-level: one accepted `spec-question` answer with a new follow-up work item, and one wording nit; no public interface or schema changes.
