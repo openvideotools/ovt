@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 136, 2 → 58, 3 → 30, 4 → 67, A → 30 (total 412 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 137, 2 → 58, 3 → 30, 4 → 67, A → 30 (total 413 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -552,6 +552,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.122 | 7 §7.8 | H.264 DPB simulation (sliding window, MMCO, ref list init/modification) | L | 1 | M1.2 | WI-1.121 | FR-DEC-002 |
 | WI-1.122b | 7 §7.8 | H.264 DPB: allocation-free `Dpb::step()` (follow-up to WI-1.122, §16.2.6, PR #777) | S | 1 | M1.2 | WI-1.122, WI-1.125 | — |
 | WI-1.123 | 7 §7.8 | H.265 RPS/RefPicList integration into the index | M | 1 | M1.2 | WI-1.121, WI-1.115 | FR-DEC-003 |
+| WI-1.123b | 7 §7.8 | H.265 C.5.2 output model: pictures discarded by `NoOutputOfPriorPicsFlag` (follow-up to WI-1.123, §16.2.6, #1066) | S | 1 | M1.2 | WI-1.123 | — |
 | WI-1.124 | 7 §7.8 | AV1 slot model integration (hidden frames, show_existing, operating points) | M | 1 | M1.2 | WI-1.121, WI-1.119 | FR-DEC-004 |
 | WI-1.125 | 7 §7.8 | Incremental/cancellable indexing, lazy header trees, performance test | M | 1 | M1.2 | WI-1.121, WI-1.512 | FR-SYN-016, NFR-001 |
 | WI-1.126 | 7 §7.8 | `trace_headers` diff tool and golden-test infrastructure (reduced, §16.3; part a, §16.2.6, #908) | M | 1 | M1.3 | WI-1.106, WI-1.504, WI-0.555 | — |

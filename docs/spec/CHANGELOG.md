@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc89 — 2026-12-14
+
+PATCH-level: one accepted `spec-question` answer with a new follow-up work item, and one wording nit; no public interface or schema changes.
+
+- `07-bitstream-and-decoders.md` (#1066, Fable reviewer ruling): §7.3.9 S6 `shown` rule gains `&& !discarded_by_no_output_of_prior_pics` and S9 excludes those pictures from `display_order`; new §7.3.9 Notes say the index over-counts them (and `ovt_stream_frame_count` with it) until WI-1.123b lands; §7.3.10.2 gains the sentence next to the RASL one (H.265 C.5.2.2: coded `no_output_of_prior_pics_flag` for IDR/BLA, inferred 1 for a CRA with `NoRaslOutputFlag = 1`; `shown = false`, `display_index = −1`, no Diagnostic); §7.6.3 Seeking records that the playback host returns exactly what the decoder outputs and a seek to a display index no picture carries positions on the next output picture; WI-2.171c acceptance test 1 compares in output order and tolerates such gaps.
+- NEW `### WI-1.123b` (phase 1, S, depends on WI-1.123; §16.4 row, counts 1 → 137, total 413): H.265 C.5.2 output model in the WI-1.123 DPB model; acceptance tests over `jctvc_RAP_B_Bossen_2` (83 → 80 shown), `jctvc_NoOutPrior_A_Qualcomm_1` (43 → 40) and `core/tests/data/container_stream/hevc_eos_cra.hevc` (19 → 17), with the index goldens and `test_index_vs_ffprobe` expectations updated in the same PR.
+- `12-cli-and-api.md` §12.3.9: `ovt_decoder_seek()` comment records the gap rule (the `ovt/decode.h` wording of WI-2.171c).
+- `07-bitstream-and-decoders.md` WI-2.171e acceptance test 1: "identical across the four (access unit delimiters the TS muxer inserts set aside)".
+
 ## 1.0.0-rc88 — 2026-12-14
 
 PATCH-level: two follow-up amendments to already accepted rulings; no requirement, interface or schema changes.
