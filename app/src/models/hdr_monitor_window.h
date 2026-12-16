@@ -8,8 +8,7 @@
 //   1. Following: the main window's Picture panels register their PictureHost here (registerSource); `source` is the
 //      first one alive, and the monitor's PictureHost follows it (PictureHost.follow), so both windows show the same
 //      decoded picture, decoded once. The monitor's PictureController is bound to the same Selection.
-//      SPEC-ASSUMPTION(#1079): nothing feeds decoded frames to the main window's Picture yet; the monitor shows
-//      whatever the main window's host holds, so it follows as soon as that feed exists.
+//      The main window's host is fed by the Picture panel decode feed (WI-1.468, #1079); the monitor never decodes.
 //   2. HDR output per window: the monitor window has its own NativeSurfaceHost (PictureView.qml) whose request is
 //      `hdrOutput` here, not HdrView.hdrOutput, and its own display description `caps`, probed while the monitor window
 //      is the active window (display_probe() without a native target describes the screen of the key window on macOS,
