@@ -5,7 +5,7 @@
 // §7.6.3 merge of core/src/color/merge.cpp (frame side data > codec context > container > VUI, DEC-HDR-0001) and the
 // acceptance tests over the synthetic HDR fixtures of core/tests/data/hdr (make_hdr_fixtures.sh). Acceptance test 2
 // (Dolby Vision 8.1) and 3 (colr against the VUI) use hdr_pq.mp4 with a dvvC box added, or its colr rewritten, in
-// memory. SPEC-ASSUMPTION(#1081): the corpus assets hdr_hdr10plus_dv81 (manual download) and
+// memory. Per #1081 (rc92) the corpus assets hdr_hdr10plus_dv81 (manual download) and
 // syn_h265_main10_pq_hdr_mismatch (MP4Box) are replaced by these in-memory variants.
 
 #include <catch2/catch_test_macros.hpp>

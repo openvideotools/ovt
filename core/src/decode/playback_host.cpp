@@ -169,8 +169,8 @@ ovt_status PlaybackHost::open(ovt_Stream& stream, const HostOptions& options, st
 // WI-2.172 (§7.6.3 merge): the container's and the VUI's colour of the stream, from the track's HdrMetadata (WI-1.223:
 // colr/mdcv/clli/dvcC/dvvC boxes and the parameter sets of the sample entry). With a `colr` box the summary's triple is
 // the container's; without one it is the bitstream's VUI, which then only fills what the decoder leaves unspecified.
-// SPEC-ASSUMPTION(#1081): only Role A (ISOBMFF) tracks have a summary today; elsewhere the decoder's values stand
-// alone. Never fails: a summary that cannot be built leaves both sources absent.
+// §7.6.3 (#1081, rc92): only Role A (ISOBMFF) tracks have a summary today; elsewhere the decoder's values stand alone.
+// Never fails: a summary that cannot be built leaves both sources absent.
 void PlaybackHost::load_stream_color() noexcept {
   try {
     if (stream_->framing != ovt::api::Framing::Container || !stream_->source || !stream_->container->reader) {

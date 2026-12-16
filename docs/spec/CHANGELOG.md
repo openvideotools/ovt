@@ -2,6 +2,23 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc92 — 2026-12-16
+
+PATCH-level: four accepted `spec-question` answers with three new follow-up work items and one split; no public interface or schema changes.
+
+- `11-gui.md` (#1079): NEW `### WI-1.468` Picture panel decode feed and `Tone-mapped` badge (phase 1 M1.4, S, depends on WI-1.456, WI-2.171, WI-1.463; claims FR-HDR-007, chapter 4 claim list updated): listener for the WI-1.456 `frameWanted` hook through the WI-2.171 playback decoder (HW first) to `PictureHost::set_picture()`, and the FR-HDR-007 badge. WI-1.456 step 1 names it; WI-1.463b Notes record the interim (synthetic frame for acceptance test 1, badge half of acceptance test 2 deferred in the manual record).
+- `14-testing.md` (#1086): WI-1.574 split per §16.2.6: part a (PR #1087) is the two core tests over `ovt/decode.h`; NEW `### WI-1.574b` `ovt dump --md5` CLI test (phase 1 M1.3, S, depends on WI-1.574, WI-1.507); WI-1.574 is Done only when both parts are. §14.5.2: reference per manifest entry is `extract.md5_member`, else the committed per-frame list `tests/golden/md5/<id>.md5` (AOM lists verbatim), else the in-process FFmpeg `framemd5`; the AV1 row says the shipped `.md5` is a per-frame list and `aomdec --md5` one digest. §14.5.3: `test_decode_md5_corpus` covers the playback software path; plugin `Reconstruction` hashes stay with `test_xplugin_recon_equal` (WI-2.581–2.583).
+- `07-bitstream-and-decoders.md` (#1081): §7.6.3 colour table: HDR10+ is presence only (the payload reaches the HDR panel through `HdrMetadata`; anything beyond presence waits for the WI-4.455 ruling); the container source of the merge is the track's `HdrMetadata` read once at `ovt_decoder_open()`, MP4 tracks only for now (Matroska/MPEG-TS gap); Dolby Vision precedence: container `dvcC`/`dvvC`, then `coded_side_data`, else frame side-data presence; `DEC-HDR-0001` once per decoder. WI-2.172 acceptance tests 2 and 3 run on the committed `core/tests/data/hdr/hdr_pq.{mp4,265}` fixture with in-memory `dvvC` and `colr` variants; corpus runs are an optional later record.
+- `10-rendering-and-hdr.md` (#1089): §10.5.7 gains the GLES code-value rule (renderable copy read with `glReadPixels`, or a tiny pass into an `RGBA8`/`R32UI` target, mirroring the id-buffer 1×1 rule); NEW `### WI-A.407` GLES code-value probe path (Android) (phase A MA.2, S, depends on WI-A.403, WI-2.435; claims FR-PLN-002, chapter 4 claim list updated); WI-A.403 Notes record the Android gap until it lands.
+- `16-roadmap-and-work-items.md` §16.4: rows WI-1.468, WI-1.574b, WI-A.407; WI-1.574 title gains the part-a marker; counts 1 → 139, A → 31, total 417.
+
+## 1.0.0-rc91 — 2026-12-16
+
+PATCH-level: one accepted `spec-question` answer with a new follow-up work item; no public interface or schema changes.
+
+- `11-gui.md` §11.3.10 (#1082, coordinator ruling): new "Plane requests" paragraph: the GUI chooses `plane_stage_mask` for its `ovt_analysis_frame()` requests (`CoreFrameAnalyzer`, WI-2.480): all seven `PlaneStage` bits (intersected by the plugin with `ovt_AnalysisCaps.plane_stages`) only while the Block Samples panel is open, 0 otherwise; a frame analysed before the panel opened is re-analysed on demand by the panel's Analyse action; new requests carry 0 once it closes, but planes still standing in the plugin for the current decoder lifetime (§7.5.3) still arrive and are stored.
+- NEW `### WI-2.483b` (phase 2 M2.3, S, depends on WI-2.483 and WI-2.480; §16.4 row, counts 2 → 59, total 414): `FrameAnalysisStore::setPlaneStageMask()`, panel open/closed binding, Analyse re-request, tests. WI-2.483 Notes point at it; WI-2.483 is complete at the panel-and-model scope (PR #1083).
+
 ## 1.0.0-rc90 — 2026-12-14
 
 PATCH-level: follow-up wording after WI-1.123b (PR #1070) landed; no requirement, interface or schema changes.

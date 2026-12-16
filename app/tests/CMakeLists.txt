@@ -45,6 +45,8 @@ add_executable(
   ../src/overlay_modes.cpp
   models/test_compare_controller.cpp
   models/test_hdr_metadata_model.cpp
+  models/test_hdr_monitor_window.cpp
+  ../src/models/hdr_monitor_window.cpp
   models/test_android_state.cpp
   ../src/platform/android_state.cpp
   models/test_hex_model.cpp

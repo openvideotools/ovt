@@ -124,7 +124,7 @@ unsigned fill_color_description(const AVCodecContext& ctx, const AVFrame& frame,
     apply_content_light(payload<AVContentLightMetadata>(p->data), out);
   }
 
-  // HDR10+: presence only. SPEC-ASSUMPTION(#1081): the playback ABI has no channel for the AVDynamicHDRPlus payload;
+  // HDR10+: presence only (§7.6.3, #1081, rc92): the playback ABI has no channel for the AVDynamicHDRPlus payload;
   // the HDR panel gets HDR10+ details from HdrMetadata (WI-1.223).
   if (av_frame_get_side_data(&frame, AV_FRAME_DATA_DYNAMIC_HDR_PLUS) != nullptr) {
     out->has_hdr10plus = 1;
