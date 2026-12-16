@@ -41,9 +41,13 @@ ovt_catch_discover_tests(ovt_plugin_ffmpeg_internal_tests)
 # WI-2.583: test_ffmpeg_h264_goldens.cpp compares the plugin with the committed H.264 goldens (MVs, QP); it works against
 # a system FFmpeg too, as the side data it needs is public API.
 # WI-2.171: test_ffmpeg_playback.cpp drives the playback decoder table (ovt_playback_decoder_v1) of the loaded plugin.
+# WI-2.172: test_ffmpeg_color_description.cpp checks the §7.6.3 colour table (src/color_description.cpp, linked here
+# through libovt-core's builtin copy of the playback sources) and decodes the HDR fixture through the plugin.
 add_executable(
-  ovt_plugin_ffmpeg_smoke_tests test_ffmpeg_plugin_smoke.cpp test_ffmpeg_map_sidedata.cpp
-                                test_ffmpeg_map_blockparams.cpp test_ffmpeg_h264_goldens.cpp test_ffmpeg_playback.cpp)
+  ovt_plugin_ffmpeg_smoke_tests
+  test_ffmpeg_plugin_smoke.cpp test_ffmpeg_map_sidedata.cpp test_ffmpeg_map_blockparams.cpp
+  test_ffmpeg_h264_goldens.cpp test_ffmpeg_playback.cpp test_ffmpeg_color_description.cpp)
+target_include_directories(ovt_plugin_ffmpeg_smoke_tests PRIVATE ../src)
 target_link_libraries(
   ovt_plugin_ffmpeg_smoke_tests PRIVATE ovt_core_objects tp::ffmpeg_core ovt_schemas ovt_test_support ovt::flags
                                         ${nlohmann_json_TARGET} ${Catch2_TARGET})
@@ -54,7 +58,8 @@ target_compile_definitions(
   PRIVATE "OVT_FFMPEG_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_ffmpeg>\""
           "OVT_FFMPEG_FRAMEMD5=\"$<TARGET_FILE:ovt_plugin_ffmpeg_framemd5>\""
           "OVT_FFMPEG_SIDEDATA=\"$<TARGET_FILE:ovt_plugin_ffmpeg_sidedata>\""
-          "OVT_JM_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/h264\"")
+          "OVT_JM_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/h264\""
+          "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 add_dependencies(ovt_plugin_ffmpeg_smoke_tests ovt_plugin_ffmpeg ovt_plugin_ffmpeg_framemd5 ovt_plugin_ffmpeg_sidedata)
 ovt_set_license(ovt_plugin_ffmpeg_smoke_tests "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_plugin_ffmpeg_smoke_tests)
