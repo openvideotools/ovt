@@ -101,7 +101,7 @@ TEST_CASE("WI-1.463b AT2 (state): Ctrl+H in the monitor window toggles only the 
           "[fast][gui][hdr]") {
   ovt::app::testing::qt_app();
   HdrMonitorWindow monitor;
-  ovt::app::HdrViewSettings main_window;  // HdrView: the main window's request (its own Ctrl+H)
+  const ovt::app::HdrViewSettings main_window;  // HdrView: the main window's request (its own Ctrl+H)
   monitor.set_open(true);
 
   // An SDR display under the monitor window: R-ARCH-2 keeps it EMBEDDED.
@@ -201,8 +201,9 @@ TEST_CASE("WI-1.463b step 3: layouts without the monitor window keep their bytes
   CHECK(json.endsWith(",\"monitorWindow\":[-1920,0,800,450]}"));
   const std::optional<Layout> back = dock::fromJson(json, nullptr);
   REQUIRE(back.has_value());
-  CHECK(*back == placed);
-  CHECK(dock::toJson(*back) == json);
+  const Layout restored = back.value_or(Layout{});
+  CHECK(restored == placed);
+  CHECK(dock::toJson(restored) == json);
 
   // restoreJson of a layout that never placed the window keeps the window where it is.
   DockModel model(QString(), nullptr);
