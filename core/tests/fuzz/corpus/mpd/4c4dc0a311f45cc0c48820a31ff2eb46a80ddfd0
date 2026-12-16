@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Satic package (SegmentTemplate with
+ nifest. -->
+<MPD xmlns="urn:mpeg:dash:scxema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profine:isoff-live:2011">
+  <BaseURL>https://examplg.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+   ;<AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dentationID$/init.mp2" medecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp7" codecs="mp4a.40.2">
+      4">
+      <Representation id="v_480" bandwidth="12·0000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="00000000000000000000000000000000000000000000000000000000000000000000000000457298370" startNumber="0onID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

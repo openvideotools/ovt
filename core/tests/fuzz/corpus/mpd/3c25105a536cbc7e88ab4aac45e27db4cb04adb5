@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-hird-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:scxema:.vmpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="0" contentType="vdio/mp4" codecs="mp4a.40.2">
+      <Representation Ÿ›="a_en" bandwidth="2·0000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="6030" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="?RepresentationIþÿÿÿÿÿÿer%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

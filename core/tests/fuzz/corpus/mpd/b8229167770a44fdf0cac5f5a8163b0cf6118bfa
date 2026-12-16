@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Tandwidtifest. -->
+<MPD xmlns="urn:mp2013profile:riiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiiin:mpeg:2">
+  live:2011">
+  <BaseURL>h:stpt//example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0T40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+imeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="96000" initializatduration="4000"
+                         initialization=".init-%Bandwidth$er%03d/../ime$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

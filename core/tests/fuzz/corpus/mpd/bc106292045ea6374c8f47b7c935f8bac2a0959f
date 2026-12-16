@@ -1,0 +1,17 @@
+<?xml version="1.0" encodin"UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Not a rty manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cn:2ec013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://exampl#e.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT0S4">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="15">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="00" duration="120000" startNumber="1"
+                       initialization="$Represet.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+      <Representation id="w_1080" bandwidth="4500000" width="1920" height="1080" codecs="" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" sž‹Number="0" duration="4000"
+                         initoializatiol="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

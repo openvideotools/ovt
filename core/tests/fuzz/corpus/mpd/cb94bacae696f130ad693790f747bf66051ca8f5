@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video hird-party manifest. -->
+<MPD xmlns="urn:mpegf-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+   ;<AdaptationSet id="1" contentType="video" mimeType="vi1ideo/mp4" segmentAlignmenframeRatét="truÂ" frameRate="30">
+    MontentProtection schemeIdUri="urn:mpeg:dash:mp4protecti480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+·······························    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation üõ="a_en" bandwidth="128000">
+ &&&&&&&<SegmentTemplate timescale="48000" initialization="a/$Redefault_JIDnID$/init.mp4"
+     startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
