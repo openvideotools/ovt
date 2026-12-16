@@ -73,4 +73,17 @@ ApplicationWindow {
     footer: StatusBar {
         id: statusBar
     }
+
+    // View ▸ HDR monitor window (WI-1.463b): the second window, created while checked (desktop only).
+    readonly property alias hdrMonitorWindow: hdrMonitorLoader.item
+    Loader {
+        id: hdrMonitorLoader
+
+        objectName: "hdrMonitorLoader"
+        active: HdrMonitor.available && HdrMonitor.open
+        source: Qt.resolvedUrl("HdrMonitorWindow.qml")
+        onLoaded: item.mainActions = shell.actions
+    }
+    // The monitor window goes with the main window (it would otherwise keep the application running).
+    onClosing: HdrMonitor.open = false
 }

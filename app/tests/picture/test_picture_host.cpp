@@ -42,6 +42,7 @@
 #include <QString>
 #include <QVariantList>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -367,6 +368,82 @@ TEST_CASE("picture_host_resize_once_per_size_without_flicker", "[fast][gui]") {
     CHECK(harness.host().stats().surface_height == size.height());
   }
   CHECK(harness.host().last_error().isEmpty());
+}
+
+// WI-1.463b acceptance test 1 (chapter 11 §11.10): the HDR monitor window's PictureHost follows the main window's
+// (PictureHost.follow, bound in PictureView.qml), so a step in the main window (a new picture in its host; the
+// decode job that will put it there is issue #1079) shows in the monitor window on the monitor's next frame. Both
+// windows render through their own RHI here, as two windows on two displays would. The real-file run is recorded in
+// docs/acceptance/wi/WI-1.463b.md.
+// Catch2's REQUIRE/CHECK/INFO expand to branches; the test itself is straight-line.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.463b AT1: the HDR monitor window's host follows the main window's picture within one frame",
+          "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  const std::shared_ptr<PictureFrame> frame0 = sdr709_ramp_frame0();
+  // "Frame 1": the ramp mirrored, black on the right, so the step is visible at both ends of a row.
+  std::shared_ptr<PictureFrame> frame1 =
+      ovt::app::make_picture_frame(frame0->picture.coded_width, frame0->picture.coded_height, frame0->picture.color);
+  REQUIRE(frame1 != nullptr);
+  for (std::size_t plane = 0; plane < 3; ++plane) {  // into the buffers the frame's Picture points at
+    REQUIRE(frame1->planes.at(plane).size() == frame0->planes.at(plane).size());
+    std::copy(frame0->planes.at(plane).cbegin(), frame0->planes.at(plane).cend(), frame1->planes.at(plane).begin());
+  }
+  const ovt::render::PlaneData& luma = frame0->picture.planes[0];
+  for (std::uint32_t y = 0; y < luma.height; ++y) {
+    for (std::uint32_t x = 0; x < luma.width; ++x) {
+      const std::size_t at = (static_cast<std::size_t>(y) * luma.stride_bytes) +
+                             (static_cast<std::size_t>(luma.width - 1 - x) * luma.sample_bytes);
+      const std::vector<std::uint8_t>& src = frame0->planes.at(0);
+      frame1->set(0, x, y, static_cast<std::uint32_t>(src.at(at)) | (static_cast<std::uint32_t>(src.at(at + 1)) << 8U));
+    }
+  }
+
+  // 1:1, so the monitor's frame can be compared with the libplacebo download of the picture (as in the first test).
+  const QSize size(static_cast<int>(frame0->picture.coded_width), static_cast<int>(frame0->picture.coded_height));
+  Harness main_window;
+  Harness monitor_window;
+  REQUIRE(main_window.init(size).empty());
+  REQUIRE(monitor_window.init(size).empty());
+  main_window.host().set_picture(frame0);  // the file is open on frame 0
+
+  // View > HDR monitor window: the new window's host follows the main one and shows frame 0 at once.
+  int followed = 0;
+  QObject::connect(&monitor_window.host(), &PictureHost::followChanged, [&followed] { ++followed; });
+  monitor_window.host().set_follow(&main_window.host());
+  CHECK(followed == 1);
+  CHECK(monitor_window.host().picture() == frame0);
+  static_cast<void>(main_window.frame());
+  std::vector<std::uint8_t> shown = monitor_window.frame();
+  REQUIRE(monitor_window.host().last_error().isEmpty());
+  const std::size_t row = static_cast<std::size_t>(size.height() / 2) * static_cast<std::size_t>(size.width()) * 4;
+  const std::size_t last = static_cast<std::size_t>(size.width() - 1) * 4;
+  CHECK(shown[row] <= 1);
+  CHECK(shown[row + last] >= 254);
+
+  // Step (->) in the main window: its host takes frame 1, and the monitor's very next frame shows it: the same
+  // picture object (decoded once), rendered as the reference download of frame 1 up to dithering.
+  const int rendered = monitor_window.host().frames_rendered();
+  main_window.host().set_picture(frame1);
+  CHECK(monitor_window.host().picture() == frame1);
+  static_cast<void>(main_window.frame());
+  shown = monitor_window.frame();
+  monitor_window.host().update();  // the stats reach the item in the next synchronize()
+  static_cast<void>(monitor_window.frame());
+  CHECK(monitor_window.host().frames_rendered() > rendered);
+  CHECK(shown[row] >= 254);
+  CHECK(shown[row + last] <= 1);
+  const std::size_t total = static_cast<std::size_t>(size.width()) * static_cast<std::size_t>(size.height());
+  const std::size_t differ = differing_pixels(shown, reference_pixels(*frame1, size.width(), size.height()));
+  INFO(differ << " of " << total << " pixels differ from the reference");
+  CHECK(differ * 1000 <= total);
+
+  // The main window's Picture goes away (file closed): the monitor shows nothing rather than a stale frame.
+  monitor_window.host().set_follow(nullptr);
+  CHECK(monitor_window.host().picture() == nullptr);
+  CHECK(followed == 2);
 }
 
 // WI-1.456: the Picture panel's read-out and crop come from the frame the host shows, without the GPU.
