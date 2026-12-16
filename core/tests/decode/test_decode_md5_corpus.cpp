@@ -18,8 +18,8 @@
 // On a mismatch it names the first differing picture (per-frame references directly; for a whole-file hash through
 // the FFmpeg decode) and the plane, position and values of its first differing sample against FFmpeg's picture.
 // --list writes OVT's per-frame `<md5>  <decode_index>` lines and the sequence MD5 (the `ovt dump --md5` text layout).
-// SPEC-ASSUMPTION(#1086): the reference order above, and the playback path only (the analysis plugins' Reconstruction
-// hashes are WI-2.581..2.583); `ovt dump --md5` (cli/tests/test_dump_md5.py) waits for WI-1.507 as WI-1.574b.
+// The reference order is §14.5.2's (#1086); the analysis plugins' Reconstruction hashes are WI-2.581..2.583, and
+// `ovt dump --md5` (cli/tests/test_dump_md5.py) is WI-1.574b.
 // Exit: 0 equal, 1 different or undecodable, 2 usage, 77 skipped (corpus not fetched and OVT_REQUIRE_CORPORA unset,
 // or this libavcodec has no decoder for the codec).
 
