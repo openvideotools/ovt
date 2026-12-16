@@ -6,8 +6,8 @@ Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
 PATCH-level: one accepted `spec-question` answer with a new follow-up work item; no public interface or schema changes.
 
-- `11-gui.md` §11.3.10 (#1082, coordinator ruling): new "Plane requests" paragraph: the GUI chooses `plane_stage_mask` for its `ovt_analysis_frame()` requests (`CoreFrameAnalyzer`, WI-2.480): all seven `PlaneStage` bits (intersected by the plugin with `ovt_AnalysisCaps.plane_stages`) only while the Block Samples panel is open, 0 otherwise; a frame analysed before the panel opened is re-analysed on demand by the panel's Analyse action; plane LRU memory is used only while the panel is open.
-- NEW `### WI-2.483b` (phase 2 M2.3, S, depends on WI-2.483 and WI-2.480; §16.4 row, counts 2 → 59, total 414): `FrameAnalysisStore::setPlaneStageMask()`, panel open/closed binding, Analyse re-request, tests. WI-2.483 Notes point at it; WI-2.483 stays Done at the panel-and-model scope.
+- `11-gui.md` §11.3.10 (#1082, coordinator ruling): new "Plane requests" paragraph: the GUI chooses `plane_stage_mask` for its `ovt_analysis_frame()` requests (`CoreFrameAnalyzer`, WI-2.480): all seven `PlaneStage` bits (intersected by the plugin with `ovt_AnalysisCaps.plane_stages`) only while the Block Samples panel is open, 0 otherwise; a frame analysed before the panel opened is re-analysed on demand by the panel's Analyse action; new requests carry 0 once it closes, but planes still standing in the plugin for the current decoder lifetime (§7.5.3) still arrive and are stored.
+- NEW `### WI-2.483b` (phase 2 M2.3, S, depends on WI-2.483 and WI-2.480; §16.4 row, counts 2 → 59, total 414): `FrameAnalysisStore::setPlaneStageMask()`, panel open/closed binding, Analyse re-request, tests. WI-2.483 Notes point at it; WI-2.483 is complete at the panel-and-model scope (PR #1083).
 
 ## 1.0.0-rc90 — 2026-12-14
 
