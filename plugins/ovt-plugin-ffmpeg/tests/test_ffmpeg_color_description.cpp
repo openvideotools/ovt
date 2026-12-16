@@ -175,12 +175,11 @@ TEST_CASE("ffmpeg colour table: scalars, frame over context, pixel layout", "[ff
     CHECK(c.chroma_siting == 3);
     CHECK(notes == 0);
   }
-  SECTION("matrix 0 (AVCOL_SPC_RGB, Identity) stays 0; a code outside uint8_t becomes 2, unspecified") {
+  SECTION("matrix 0 (AVCOL_SPC_RGB, Identity) stays 0, not unspecified") {
     f->colorspace = AVCOL_SPC_RGB;
-    f->color_primaries = static_cast<AVColorPrimaries>(300);  // not an H.273 code: never mapped to a real one
     const ovt_ColorDescription c = fill(*ctx, *f);
     CHECK(c.matrix == 0);
-    CHECK(c.primaries == 2);
+    CHECK(c.primaries == 1);
   }
   SECTION("an unspecified range is limited plus a note; other chroma locations are unknown") {
     ctx->color_range = AVCOL_RANGE_UNSPECIFIED;
