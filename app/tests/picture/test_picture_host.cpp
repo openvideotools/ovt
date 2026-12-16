@@ -401,7 +401,8 @@ TEST_CASE("WI-1.463b AT1: the HDR monitor window's host follows the main window'
     }
   }
 
-  const QSize size(640, 360);
+  // 1:1, so the monitor's frame can be compared with the libplacebo download of the picture (as in the first test).
+  const QSize size(static_cast<int>(frame0->picture.coded_width), static_cast<int>(frame0->picture.coded_height));
   Harness main_window;
   Harness monitor_window;
   REQUIRE(main_window.init(size).empty());
@@ -422,12 +423,12 @@ TEST_CASE("WI-1.463b AT1: the HDR monitor window's host follows the main window'
   CHECK(shown[row] <= 1);
   CHECK(shown[row + last] >= 254);
 
-  // Step (->) in the main window: its host takes frame 1, and the monitor's very next frame shows it, the same
-  // picture object (decoded once) and the same pixels as the main window up to dithering.
+  // Step (->) in the main window: its host takes frame 1, and the monitor's very next frame shows it: the same
+  // picture object (decoded once), rendered as the reference download of frame 1 up to dithering.
   const int rendered = monitor_window.host().frames_rendered();
   main_window.host().set_picture(frame1);
   CHECK(monitor_window.host().picture() == frame1);
-  const std::vector<std::uint8_t> main_shown = main_window.frame();
+  static_cast<void>(main_window.frame());
   shown = monitor_window.frame();
   monitor_window.host().update();  // the stats reach the item in the next synchronize()
   static_cast<void>(monitor_window.frame());
@@ -435,7 +436,9 @@ TEST_CASE("WI-1.463b AT1: the HDR monitor window's host follows the main window'
   CHECK(shown[row] >= 254);
   CHECK(shown[row + last] <= 1);
   const std::size_t total = static_cast<std::size_t>(size.width()) * static_cast<std::size_t>(size.height());
-  CHECK(differing_pixels(shown, main_shown) * 1000 <= total);
+  const std::size_t differ = differing_pixels(shown, reference_pixels(*frame1, size.width(), size.height()));
+  INFO(differ << " of " << total << " pixels differ from the reference");
+  CHECK(differ * 1000 <= total);
 
   // The main window's Picture goes away (file closed): the monitor shows nothing rather than a stale frame.
   monitor_window.host().set_follow(nullptr);
