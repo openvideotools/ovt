@@ -103,7 +103,8 @@ void BlockGridModel::setSelection(SelectionModel* selection) {
   selection_ = selection;
   if (selection_ != nullptr) {
     connect(selection_, &SelectionModel::changed, this, [this](int mask) {
-      if ((mask & (SelectionModel::ChangeFrame | SelectionModel::ChangeBlock)) != 0) {
+      constexpr int kRelevant = SelectionModel::ChangeFrame | SelectionModel::ChangeBlock;
+      if ((mask & kRelevant) != 0) {
         refresh();
       }
     });
