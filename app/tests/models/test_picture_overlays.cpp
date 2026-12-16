@@ -85,11 +85,11 @@ class RecordingSurface final : public ovt::render::VideoSurface {
   };
   std::vector<Call> calls;
 
-  bool init(const ovt::render::DisplayTarget&) override { return true; }
-  bool resize(int, int) override { return true; }
-  void retarget(const ovt::render::DisplayTarget&) override {}
-  void set_frame(const ovt::render::Picture&) override {}
-  void set_compare(const ovt::render::Picture&, const ovt::render::CompareMode&) override {}
+  bool init(const ovt::render::DisplayTarget& /*target*/) override { return true; }
+  bool resize(int /*width*/, int /*height*/) override { return true; }
+  void retarget(const ovt::render::DisplayTarget& /*target*/) override {}
+  void set_frame(const ovt::render::Picture& /*a*/) override {}
+  void set_compare(const ovt::render::Picture& /*b*/, const ovt::render::CompareMode& /*mode*/) override {}
   void set_overlays(std::unique_ptr<ovt::render::OverlaySet> set) override {
     Call call;
     call.empty = set == nullptr;
@@ -98,11 +98,14 @@ class RecordingSurface final : public ovt::render::VideoSurface {
     }
     calls.push_back(call);
   }
-  void render(const ovt::render::ViewState&) override {}
+  void render(const ovt::render::ViewState& /*view*/) override {}
   [[nodiscard]] ovt::render::ExternalTexture output_texture() const override { return {}; }
-  [[nodiscard]] ovt::render::Pick pick(int, int) const override { return {}; }
+  [[nodiscard]] ovt::render::Pick pick(int /*px*/, int /*py*/) const override { return {}; }
   ovt::render::Measurements measure() override { return {}; }
-  bool export_png(const char*, ovt::render::ExportKind, const ovt::render::ViewState*) override { return false; }
+  bool export_png(const char* /*path*/, ovt::render::ExportKind /*kind*/,
+                  const ovt::render::ViewState* /*view*/) override {
+    return false;
+  }
   [[nodiscard]] ovt::render::DisplayTarget::OutputEncoding active_encoding() const override { return {}; }
   [[nodiscard]] const char* last_error() const override { return ""; }
 };
