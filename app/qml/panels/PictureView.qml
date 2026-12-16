@@ -48,6 +48,8 @@ Item {
         gamutClipOverlay: HdrView.gamutClipOverlay
         dither: HdrView.dither
         nativeHost: nativeHost
+        // The active overlay mode and the frame's FrameAnalysis (WI-2.481b).
+        overlaySource: overlayFeed
 
         compareKind: view.compare ? view.compare.kind : 0
         splitAxis: view.compare ? view.compare.splitAxis : 0
@@ -60,6 +62,15 @@ Item {
         onPictureChanged: view.pushPicture()
         // The Display Capabilities panel and the status bar show the encoding in use ("Srgb8" while EMBEDDED).
         onOutputEncodingChanged: DisplayCaps.outputEncoding = host.outputEncoding
+    }
+
+    // Follows OverlayModes, the analysis store and the frame on screen; asks for the analysis when a mode needs it.
+    PictureOverlayFeed {
+        id: overlayFeed
+
+        modes: OverlayModes
+        store: AnalysisHost.store
+        frameDecodeIndex: Selection.frameDecodeIndex
     }
 
     NativeSurfaceHost {

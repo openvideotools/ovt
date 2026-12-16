@@ -79,8 +79,16 @@ const fb::FrameAnalysis* FrameAnalysisStore::get(FrameId frame) {
     return nullptr;
   }
   touch(found->second);
-  const auto& bytes = found->second.bytes;
-  return flatbuffers::GetRoot<fb::FrameAnalysis>(bytes.data());
+  return flatbuffers::GetRoot<fb::FrameAnalysis>(found->second.bytes->data());
+}
+
+std::shared_ptr<const std::vector<std::uint8_t>> FrameAnalysisStore::bytes(FrameId frame) {
+  const auto found = grids_.find(frame.decode_index);
+  if (found == grids_.end()) {
+    return nullptr;
+  }
+  touch(found->second);
+  return found->second.bytes;
 }
 
 void FrameAnalysisStore::request(FrameId frame, bool immediate) {
@@ -172,7 +180,7 @@ void FrameAnalysisStore::on_job_finished(quint64 job_id, int status) {
 void FrameAnalysisStore::insert(int decode_index, std::vector<std::uint8_t> bytes) {
   lru_.push_front(decode_index);
   Grid grid;
-  grid.bytes = std::move(bytes);
+  grid.bytes = std::make_shared<const std::vector<std::uint8_t>>(std::move(bytes));
   grid.lru = lru_.begin();
   grids_[decode_index] = std::move(grid);
   while (grids_.size() > kMaxGrids) {

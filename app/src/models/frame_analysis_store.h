@@ -102,6 +102,9 @@ class FrameAnalysisStore : public QObject {
   // The resident FrameAnalysis of `frame`, or nullptr. The pointer is valid until the next request(), arrival or
   // cancelAll() (an arrival may evict it); copy what must outlive that.
   [[nodiscard]] const fb::FrameAnalysis* get(FrameId frame);
+  // The verified FlatBuffer bytes behind get(), shared so the render thread can build overlays from them after the
+  // store evicts the grid (WI-2.481b); nullptr when `frame` is not resident. Also makes it the most recently used.
+  [[nodiscard]] std::shared_ptr<const std::vector<std::uint8_t>> bytes(FrameId frame);
   [[nodiscard]] bool contains(FrameId frame) const;
   Q_INVOKABLE [[nodiscard]] bool hasAnalysis(int decode_index) const { return grids_.contains(decode_index); }
   // Cancels running jobs and drops every queued request. Resident grids are kept.
@@ -136,7 +139,7 @@ class FrameAnalysisStore : public QObject {
  private:
   struct Result;
   struct Grid {
-    std::vector<std::uint8_t> bytes;
+    std::shared_ptr<const std::vector<std::uint8_t>> bytes;  // shared with the renderer's overlay build (WI-2.481b)
     std::list<int>::iterator lru;
   };
 
