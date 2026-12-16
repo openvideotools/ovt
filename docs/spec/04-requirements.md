@@ -1146,15 +1146,15 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | DEC | FR-DEC-003 | 1 | must | WI-1.115, WI-1.123 |
 | DEC | FR-DEC-004 | 1 | must | WI-1.119, WI-1.124 |
 | DEC | FR-DEC-005 | 1 | must | WI-1.121 |
-| DEC | FR-DEC-006 | 1 | must | WI-2.171 |
-| DEC | FR-DEC-007 | 1 | must | WI-1.574, WI-2.171 |
-| DEC | FR-DEC-008 | 1 | must | WI-1.507, WI-2.171 |
+| DEC | FR-DEC-006 | 1 | must | WI-2.171, WI-2.171d |
+| DEC | FR-DEC-007 | 1 | must | WI-1.574, WI-2.171, WI-2.171b, WI-2.171c |
+| DEC | FR-DEC-008 | 1 | must | WI-1.507, WI-2.171, WI-2.171c |
 | DEC | FR-DEC-009 | 1 | must | WI-1.455, WI-1.456 |
 | DEC | FR-DEC-010 | 2 | should | WI-2.151, WI-2.152 |
 | DEC | FR-DEC-011 | 2 | must | WI-1.121, WI-2.484 |
 | DEC | FR-DEC-012 | 4 | must | WI-4.104, WI-4.105, WI-4.106 |
 | DEC | FR-DEC-013 | 4 | nice | WI-4.112 |
-| DEC | FR-DEC-014 | 1 | must | WI-1.456, WI-2.171 |
+| DEC | FR-DEC-014 | 1 | must | WI-1.456, WI-2.171, WI-2.171c |
 | BLK | FR-BLK-001 | 2 | should | WI-2.150, WI-2.153 |
 | BLK | FR-BLK-002 | 2 | should | WI-0.084, WI-0.086 |
 | BLK | FR-BLK-003 | 2 | should | WI-0.084, WI-0.086 |
@@ -1171,9 +1171,9 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-014 | 2 | must | WI-2.158, WI-2.166 |
 | BLK | FR-BLK-015 | 2 | must | WI-2.157, WI-2.165 |
 | BLK | FR-BLK-016 | 2 | should | WI-0.084, WI-2.151 |
-| BLK | FR-BLK-017 | 2 | must | WI-2.430, WI-2.437 |
+| BLK | FR-BLK-017 | 2 | must | WI-2.430, WI-2.437, WI-2.481b |
 | BLK | FR-BLK-018 | 2 | should | WI-2.434, WI-2.437, WI-2.438 |
-| BLK | FR-BLK-019 | 2 | must | WI-2.482 |
+| BLK | FR-BLK-019 | 2 | must | WI-2.482, WI-2.482b |
 | BLK | FR-BLK-020 | 2 | must | WI-2.485 |
 | BLK | FR-BLK-021 | 2 | must | WI-1.461, WI-2.485 |
 | BLK | FR-BLK-022 | 2 | must | WI-0.088, WI-0.089, WI-2.521 |
@@ -1239,9 +1239,9 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-006 | 1 | must | WI-1.466 |
 | GUI | FR-GUI-007 | 1 | must | WI-1.409, WI-1.456 |
 | GUI | FR-GUI-008 | 2 | must | WI-1.466 |
-| GUI | FR-GUI-009 | 2 | must | WI-1.456, WI-2.482 |
+| GUI | FR-GUI-009 | 2 | must | WI-1.456, WI-2.482, WI-2.482b |
 | GUI | FR-GUI-010 | 2 | must | WI-2.483 |
-| GUI | FR-GUI-011 | 2 | should | WI-1.452, WI-2.482 |
+| GUI | FR-GUI-011 | 2 | should | WI-1.452, WI-2.482, WI-2.482b |
 | GUI | FR-GUI-012 | 1 | must | WI-1.453, WI-1.457 |
 | GUI | FR-GUI-013 | 1 | must | WI-1.457, WI-1.460 |
 | GUI | FR-GUI-014 | 1 | must | WI-1.458 |
@@ -1264,7 +1264,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
 | GUI | FR-GUI-032 | 4 | nice | WI-4.112, WI-4.470 |
 | GUI | FR-GUI-101 | 1 | must | WI-1.452, WI-1.576 |
-| GUI | FR-GUI-102 | 1 | must | WI-1.457, WI-2.482 |
+| GUI | FR-GUI-102 | 1 | must | WI-1.457, WI-2.482, WI-2.482b |
 | GUI | FR-GUI-103 | 2 | should | WI-2.487 |
 | CLI | FR-CLI-001 | 1 | must | WI-1.500 |
 | CLI | FR-CLI-002 | 1 | must | WI-1.501 |
@@ -1299,7 +1299,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | API | FR-API-006 | 1 | must | WI-1.512 |
 | API | FR-API-007 | 4 | nice | WI-4.540, WI-4.542 |
 | API | FR-API-008 | 4 | nice | WI-4.540 |
-| API | FR-API-009 | 1 | must | WI-1.511, WI-2.520 |
+| API | FR-API-009 | 1 | must | WI-1.511, WI-2.520, WI-2.520b |
 | API | FR-API-010 | 1 | must | WI-1.511, WI-3.300, WI-4.540 |
 | API | FR-API-101 | 4 | nice | WI-4.540 |
 | API | FR-API-102 | 4 | nice | WI-4.541 |
@@ -1321,14 +1321,14 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451 |
 | AND | FR-AND-013 | A/1 | must | WI-0.087, WI-1.577 |
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577 |
-| AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171 |
+| AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |
 | AND | FR-AND-016 | A/1 | must | WI-0.053, WI-A.456 |
 | AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452 |
 | AND | FR-AND-018 | A/0 | must | WI-0.056, WI-A.456 |
 | MAC | FR-MAC-001 | 0 | must | WI-0.060, WI-0.063 |
 | MAC | FR-MAC-002 | 1 | must | WI-1.406 |
 | MAC | FR-MAC-003 | 1 | must | WI-1.406, WI-1.411 |
-| MAC | FR-MAC-004 | 1 | must | WI-2.171 |
+| MAC | FR-MAC-004 | 1 | must | WI-2.171, WI-2.171d |
 | MAC | FR-MAC-005 | 0 | must | WI-0.061 |
 | MAC | FR-MAC-006 | 0 | must | WI-0.061, WI-0.607 |
 | MAC | FR-MAC-007 | 0 | must | WI-0.062 |
@@ -1336,17 +1336,17 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | MAC | FR-MAC-009 | 1 | must | WI-1.402, WI-1.406 |
 | LNX | FR-LNX-001 | 0 | must | WI-0.073 |
 | LNX | FR-LNX-002 | 4 | nice | WI-4.450, WI-4.451 |
-| LNX | FR-LNX-003 | 1 | must | WI-2.171 |
+| LNX | FR-LNX-003 | 1 | must | WI-2.171, WI-2.171d |
 | LNX | FR-LNX-004 | 0 | must | WI-0.071, WI-0.072 |
 | LNX | FR-LNX-005 | 1 | must | WI-0.070, WI-0.072 |
 | LNX | FR-LNX-006 | 1 | must | WI-0.073, WI-1.405 |
 | LNX | FR-LNX-007 | 1 | must | WI-1.500 |
 | NFR | NFR-001 | 1 | must | WI-0.560, WI-1.125 |
-| NFR | NFR-002 | 1 | must | WI-0.560, WI-2.171 |
+| NFR | NFR-002 | 1 | must | WI-0.560, WI-2.171, WI-2.171d |
 | NFR | NFR-003 | 2 | should | WI-2.438 |
 | NFR | NFR-004 | 2 | should | WI-0.560, WI-2.151 |
 | NFR | NFR-005 | 3 | should | WI-3.317 |
-| NFR | NFR-006 | 1 | must | WI-0.560, WI-2.171 |
+| NFR | NFR-006 | 1 | must | WI-0.560, WI-2.171, WI-2.171c |
 | NFR | NFR-007 | 1 | must | WI-1.512 |
 | NFR | NFR-008 | 1 | must | WI-0.560, WI-1.450 |
 | NFR | NFR-009 | 1 | must | WI-0.087, WI-0.560 |

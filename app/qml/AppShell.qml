@@ -16,6 +16,9 @@ import OvtStudio
 Item {
     id: shell
 
+    // The Picture panel's probe read-out, for the Selection Info probe row (§11.3.9).
+    property string pictureReadout: ""
+
     // Compact layouts of §11.5.2 (WI-A.451): on in the Android build, driven by `widthDp` (Platform.widthDp). The
     // properties exist so that tests can run the breakpoints against a mocked Platform on the desktop.
     property bool compactEnabled: Platform.isAndroid
@@ -141,6 +144,7 @@ Item {
                                "bookmarks": bookmarksComponent, "hdr": hdrComponent,
                                "display_caps": displayCapsComponent, "hex": hexComponent,
                                "syntax": syntaxComponent, "statistics": statisticsComponent,
+                               "selection_info": selectionInfoComponent,
                                "timeline": timelineComponent, "units": unitsComponent})
         }
     }
@@ -151,6 +155,7 @@ Item {
 
         PicturePanel {
             shellActions: actions
+            onReadoutChanged: shell.pictureReadout = readout
         }
     }
 
@@ -206,6 +211,15 @@ Item {
         id: unitsComponent
 
         UnitListPanel {}
+    }
+
+    // The Selection Info panel (§11.3.9, WI-2.482): the selected block, its extension table and motion vectors.
+    Component {
+        id: selectionInfoComponent
+
+        SelectionInfoPanel {
+            sampleText: shell.pictureReadout
+        }
     }
 
     // The Statistics panel (§11.3.12, WI-2.485): distributions over a frame, the selection or a range.

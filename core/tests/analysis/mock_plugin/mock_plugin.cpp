@@ -14,6 +14,9 @@
 //    "<decode_index>/<stage>/<plane>" (chapter 6 §6.6.2); OVT_MOCK_BAD_BLOB_ID emits "<stage>-<plane>" instead.
 //    The environment variable OVT_MOCK_PLANE_SIZE=<width>x<height> (WI-2.523, read at every pull) replaces the luma
 //    size, so a test can make the mock emit 4K planes over a tiny stream for the memory-budget checks.
+//  - OVT_MOCK_PLAYBACK (WI-2.171): also exports ovt_playback_decoder_v1 with a table that supports no codec (every
+//    open() is OVT_E_UNSUPPORTED); OVT_MOCK_PLAYBACK_ABI_VERSION / OVT_MOCK_PLAYBACK_API_SIZE break it for the
+//    registry's "table ignored, plugin kept" test.
 //  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1): AV1 the eight slots of §6.3.1 with
 //    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]".
 
@@ -30,6 +33,7 @@
 #include <vector>
 
 #include "ovt/abi/analysis_decoder_v1.h"
+#include "ovt/abi/playback_decoder_v1.h"
 #include "ovt_model_generated.h"
 
 #ifndef OVT_MOCK_ID
@@ -335,3 +339,69 @@ const ovt_AnalysisDecoderApi kApi = {
 extern "C" OVT_PLUGIN_EXPORT const ovt_AnalysisDecoderApi* ovt_analysis_decoder_v1(void) {
   return &kApi;
 }
+
+#ifdef OVT_MOCK_PLAYBACK
+#ifndef OVT_MOCK_PLAYBACK_ABI_VERSION
+#define OVT_MOCK_PLAYBACK_ABI_VERSION OVT_PLAYBACK_ABI_VERSION
+#endif
+#ifndef OVT_MOCK_PLAYBACK_API_SIZE
+#define OVT_MOCK_PLAYBACK_API_SIZE sizeof(ovt_PlaybackDecoderApi)
+#endif
+struct ovt_PlaybackDecoder {};
+
+namespace {
+
+const char* mock_pb_describe() noexcept {
+  return "mock playback " OVT_MOCK_VERSION;
+}
+int mock_pb_supports(uint8_t /*codec*/) noexcept {
+  return 0;
+}
+ovt_status mock_pb_open(const ovt_PlaybackOpen* open, ovt_PlaybackDecoder** out) noexcept {
+  if (out == nullptr || open == nullptr || open->struct_size < sizeof(ovt_PlaybackOpen)) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = nullptr;
+  return OVT_E_UNSUPPORTED;  // no codec is supported; the host falls back to its builtin table
+}
+void mock_pb_close(ovt_PlaybackDecoder* /*dec*/) noexcept {}
+const char* mock_pb_info(const ovt_PlaybackDecoder* /*dec*/) noexcept {
+  return "mock / none";
+}
+int mock_pb_is_hardware(const ovt_PlaybackDecoder* /*dec*/) noexcept {
+  return 0;
+}
+ovt_status mock_pb_push(ovt_PlaybackDecoder* /*dec*/, const uint8_t* /*data*/, size_t /*size*/, int64_t /*pts*/,
+                        int64_t /*dts*/, int64_t /*opaque*/, uint32_t /*flags*/) noexcept {
+  return OVT_E_INVALID_ARG;
+}
+ovt_status mock_pb_flush_or_reset(ovt_PlaybackDecoder* /*dec*/) noexcept {
+  return OVT_E_INVALID_ARG;
+}
+ovt_status mock_pb_next(ovt_PlaybackDecoder* /*dec*/, ovt_PlaybackFrame* /*out*/) noexcept {
+  return OVT_E_INVALID_ARG;
+}
+void mock_pb_frame_release(void* /*ref*/) noexcept {}
+
+const ovt_PlaybackDecoderApi kPlaybackApi = {
+    static_cast<uint32_t>(OVT_MOCK_PLAYBACK_API_SIZE),
+    OVT_MOCK_PLAYBACK_ABI_VERSION,
+    mock_pb_describe,
+    mock_pb_supports,
+    mock_pb_open,
+    mock_pb_close,
+    mock_pb_info,
+    mock_pb_is_hardware,
+    mock_pb_push,
+    mock_pb_flush_or_reset,
+    mock_pb_flush_or_reset,
+    mock_pb_next,
+    mock_pb_frame_release,
+};
+
+}  // namespace
+
+extern "C" OVT_PLUGIN_EXPORT const ovt_PlaybackDecoderApi* ovt_playback_decoder_v1(void) {
+  return &kPlaybackApi;
+}
+#endif  // OVT_MOCK_PLAYBACK

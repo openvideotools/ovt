@@ -424,7 +424,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 | Zoom/pan vs label pass (D25) | WI-1.409 (M1.3) depends on WI-1.408 only; its step "value text at zoom ≥ 24" and the `labels_zoom32.png` golden move to WI-2.433 (M2.1). In phase 1 the sample value under the cursor is shown in the status bar / Selection Info (FR-PLN-003 is completed in M2.1). |
 | Jobs API tests (D25) | WI-1.512 (M0.2) tests cancellation with a synthetic `MockJob` (`core/tests/jobs/mock_job.cpp`), not with the index builder (WI-1.121, M1.2). |
 | `test_model_roundtrip` (D25) | Produced by WI-0.093 (chapter 06); §16.1.1 #10 and §16.6.1 #9 run it. |
-| Branding vs Android track | WI-0.606 (M0.4) does not depend on WI-0.050 (MA.0, parallel track): it generates the `android/gradle.properties` keys unconditionally and WI-A.456 (MA.1) verifies the Android branding. |
+| Branding vs Android track | WI-0.606/WI-0.606b (M0.4) do not depend on WI-0.050 (MA.0, parallel track): part b generates the `android/gradle.properties` keys unconditionally and WI-A.456 (MA.1) verifies the Android branding. |
 
 ---
 
@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 90, 1 → 131, 2 → 52, 3 → 30, 4 → 66, A → 30 (total 399 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 137, 2 → 58, 3 → 30, 4 → 67, A → 30 (total 413 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -522,10 +522,11 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-0.603 | 15 §15.9 | `tools/gen_notices.py` and `ovt_notices` target | M | 0 | M0.2 | WI-0.602, WI-0.010 | NFR-031, NFR-033 |
 | WI-0.604 | 15 §15.9 | `DCO`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, `SECURITY.md`, DCO CI check | S | 0 | M0.1 | WI-0.000 | — |
 | WI-0.605 | 15 §15.9 | `MAINTAINERS.md`, `CODEOWNERS`, branch protection and review rules | S | 0 | M0.3 | WI-0.604, WI-0.030 | FR-GEN-108 |
-| WI-0.606 | 15 §15.9 | Trademark checklist, branding single source and rename dry-run | S | 0 | M0.4 | WI-0.000, WI-0.019 | — |
+| WI-0.606 | 15 §15.9 | Trademark checklist, branding single source and rename dry-run (part a, §16.2.6, PR #1031) | S | 0 | M0.4 | WI-0.000, WI-0.019 | — |
+| WI-0.606b | 15 §15.9 | Branding generation, string replacement and rename dry-run (follow-up to WI-0.606, §16.2.6) | S | 0 | M0.4 | WI-0.606, WI-0.019 | — |
 | WI-0.607 | 15 §15.9 | Decoder patch header checker and plugin distribution manifest validation | S | 0 | M0.2 | WI-0.602 | FR-MAC-006, NFR-026 |
 | WI-0.608 | 15 §15.9 | `docs/licensing.md` "Plugins and the GPL" position paper and channel listings text | S | 0 | M0.1 | WI-0.600 | — |
-| WI-0.609 | 15 §15.9 | Legal review hand-off package | S | 0 | M0.5 | WI-0.600, WI-0.608, WI-0.601, WI-0.602, WI-0.603, WI-0.604, WI-0.605, WI-0.606, WI-0.607 | — |
+| WI-0.609 | 15 §15.9 | Legal review hand-off package | S | 0 | M0.5 | WI-0.600, WI-0.608, WI-0.601, WI-0.602, WI-0.603, WI-0.604, WI-0.605, WI-0.606, WI-0.607, WI-0.606b | — |
 | WI-1.100 | 7 §7.8 | Implement `ovt::io::RandomAccessFile` (mmap and pread backends) | M | 0 (numbered 1) | M0.2 | WI-0.000 | FR-GEN-011 |
 | WI-1.101 | 7 §7.8 | Add fd-based open and the Android content URI path (reduced, §16.3) | S | 0 (numbered 1) | M0.3 | WI-1.100 | FR-AND-005 |
 | WI-1.102 | 7 §7.8 | Implement `ovt::BitReader` core descriptors and `ParseError` | M | 0 (numbered 1) | M0.2 | none | FR-SYN-001, FR-SYN-002, FR-SYN-013, NFR-016 |
@@ -551,6 +552,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.122 | 7 §7.8 | H.264 DPB simulation (sliding window, MMCO, ref list init/modification) | L | 1 | M1.2 | WI-1.121 | FR-DEC-002 |
 | WI-1.122b | 7 §7.8 | H.264 DPB: allocation-free `Dpb::step()` (follow-up to WI-1.122, §16.2.6, PR #777) | S | 1 | M1.2 | WI-1.122, WI-1.125 | — |
 | WI-1.123 | 7 §7.8 | H.265 RPS/RefPicList integration into the index | M | 1 | M1.2 | WI-1.121, WI-1.115 | FR-DEC-003 |
+| WI-1.123b | 7 §7.8 | H.265 C.5.2 output model: pictures discarded by `NoOutputOfPriorPicsFlag` (follow-up to WI-1.123, §16.2.6, #1066) | S | 1 | M1.2 | WI-1.123 | — |
 | WI-1.124 | 7 §7.8 | AV1 slot model integration (hidden frames, show_existing, operating points) | M | 1 | M1.2 | WI-1.121, WI-1.119 | FR-DEC-004 |
 | WI-1.125 | 7 §7.8 | Incremental/cancellable indexing, lazy header trees, performance test | M | 1 | M1.2 | WI-1.121, WI-1.512 | FR-SYN-016, NFR-001 |
 | WI-1.126 | 7 §7.8 | `trace_headers` diff tool and golden-test infrastructure (reduced, §16.3; part a, §16.2.6, #908) | M | 1 | M1.3 | WI-1.106, WI-1.504, WI-0.555 | — |
@@ -658,7 +660,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.570 | 14 §14.12 | Golden suite: BitReader and splitters | M | 1 | M1.3 | WI-0.556, WI-0.557, WI-1.107, WI-1.226, WI-1.227, WI-1.231 | FR-SYN-001 |
 | WI-1.571 | 14 §14.12 | Golden suite: ISOBMFF reader | L | 1 | M1.4 | WI-0.564, WI-1.221, WI-1.224 | FR-CNT-003 |
 | WI-1.572 | 14 §14.12 | Golden suite: H.264/HEVC/AV1 header parsers | L | 1 | M1.3 | WI-0.567, WI-0.566, WI-1.109, WI-1.110, WI-1.113, WI-1.114, WI-1.118, WI-1.120 | FR-SYN-007, FR-SYN-008 |
-| WI-1.573 | 14 §14.12 | Golden suite: StreamIndex | M | 1 | M1.3 | WI-1.572, WI-1.121, WI-1.122, WI-1.123, WI-1.124 | — |
+| WI-1.573 | 14 §14.12 | Golden suite: StreamIndex (part a, §16.2.6, PR #1039) | M | 1 | M1.3 | WI-1.572, WI-1.121, WI-1.122, WI-1.123, WI-1.124 | — |
+| WI-1.573b | 14 §14.12 | Golden suite: StreamIndex benchmarks `bench_index_*` (follow-up to WI-1.573, §16.2.6) | S | 1 | M1.3 | WI-1.573, WI-1.125 | — |
 | WI-1.574 | 14 §14.12 | Decoded-picture MD5 suite and HW/SW tests | M | 1 | M1.3 | WI-2.171, WI-0.552 | FR-DEC-007 |
 | WI-1.575 | 14 §14.12 | Render parity suite (mpv/libplacebo) and `measure()` tests | M | 1 | M1.4 | WI-1.403, WI-1.412, WI-1.413, WI-0.568 | FR-PLN-101 |
 | WI-1.576 | 14 §14.12 | GUI model tests, screenshots and interaction scripts (phase 1 scope) (reduced, §16.3) | L | 1 | M1.4 | WI-0.568, WI-1.465, WI-1.455, WI-1.457, WI-1.458, WI-1.460, WI-1.462 | FR-GUI-101 |
@@ -684,12 +687,17 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.168 | 7 §7.8 | `ovt-plugin-de265`: Android/arm64 performance measurement and mitigations | M | A (numbered 2) | MA.2 | WI-2.164 | FR-AND-014 |
 | WI-2.169 | 7 §7.8 | `third_party/ffmpeg.cmake` and `ovt-plugin-ffmpeg` analysis skeleton (H.264) (reduced, §16.3) | M | 1 (numbered 2) | M1.2 | WI-0.012, WI-2.150 | FR-BLK-009 |
 | WI-2.170 | 7 §7.8 | `ovt-plugin-ffmpeg`: AVMotionVector / AVVideoEncParams → model, n/a handling | M | 2 | M2.1 | WI-2.169 | FR-BLK-009, FR-BLK-011, FR-BLK-012, FR-BLK-013 |
-| WI-2.171 | 7 §7.8 | `ovt-plugin-ffmpeg`: playback decoders with hwaccel selection and software fallback (reduced, §16.3) | L | 1 (numbered 2) | M1.3 | WI-2.169, WI-1.230, WI-1.232, WI-1.121 | FR-AND-015, FR-DEC-006, FR-DEC-007, FR-DEC-008, FR-DEC-014, FR-LNX-003, FR-MAC-004, NFR-002, NFR-006 |
+| WI-2.171 | 7 §7.8 | `ovt-plugin-ffmpeg`: playback decoders with hwaccel selection and software fallback (reduced, §16.3; part a, §16.2.6, PR #1045) | L | 1 (numbered 2) | M1.3 | WI-2.169, WI-1.230, WI-1.232, WI-1.121 | FR-AND-015, FR-DEC-006, FR-DEC-007, FR-DEC-008, FR-DEC-014, FR-LNX-003, FR-MAC-004, NFR-002, NFR-006 |
+| WI-2.171b | 7 §7.8 | Playback decoder: software path behind `ovt_playback_decoder_v1` (follow-up to WI-2.171, §16.2.6) | M | 1 (numbered 2) | M1.3 | WI-2.171, WI-2.169 | FR-DEC-007 |
+| WI-2.171c | 7 §7.8 | Playback host: `ovt_decoder_*` over the table, seek and `FrameId` (follow-up to WI-2.171, §16.2.6) | M | 1 (numbered 2) | M1.3 | WI-2.171e, WI-1.121 | FR-DEC-007, FR-DEC-008, FR-DEC-014, NFR-006 |
+| WI-2.171d | 7 §7.8 | Playback decoder: hardware paths and software fallback (follow-up to WI-2.171, §16.2.6) | M | 1 (numbered 2) | M1.3 | WI-2.171c | FR-AND-015, FR-DEC-006, FR-LNX-003, FR-MAC-004, NFR-002 |
+| WI-2.171e | 7 §7.8 | Playback host groundwork: index-side unit cursors and parameter-set export (follow-up to WI-2.171, §16.2.6) | S | 1 (numbered 2) | M1.3 | WI-2.171b, WI-1.131, WI-1.230 | — |
 | WI-2.172 | 7 §7.8 | `ovt-plugin-ffmpeg`: fill `ovt_ColorDescription` from context and side data (reduced, §16.3) | M | 1 (numbered 2) | M1.3 | WI-2.171 | FR-HDR-001 |
 | WI-2.173 | 7 §7.8 | `ovt-plugin-ffmpeg` golden tests vs ffprobe (superseded by WI-2.583) | S | 2 | M2.2 | WI-2.170 | — |
 | WI-2.174 | 7 §7.8 | CLI hooks: `ovt analyze` and `ovt plugins` (superseded by WI-2.520, WI-2.521) | M | 2 | M2.2 | WI-2.151, WI-2.152 | — |
 | WI-2.430 | 10 §10.11 | `OverlayBuilder` CPU side: cell attribute, heatmap and partition data | M | 2 | M2.1 | WI-1.401, WI-0.083 | FR-BLK-017 |
 | WI-2.431 | 10 §10.11 | Overlay layer, LUTs and the heatmap/fill/hatch passes | M | 2 | M2.1 | WI-2.430, WI-1.403 | FR-HDR-014 |
+| WI-2.431b | 10 §10.11 | Fill passes: `highlight_class` dimming (follow-up to WI-2.431, §16.2.6) | S | 2 | M2.2 | WI-2.431, WI-2.436, WI-2.481 | — |
 | WI-2.432 | 10 §10.11 | Grid line pass with viewport/level culling | M | 2 | M2.1 | WI-2.431 | — |
 | WI-2.433 | 10 §10.11 | SDF glyph atlas and label pass (part a, §16.2.6, PR #653) | M | 2 | M2.1 | WI-2.431 | FR-PLN-003 |
 | WI-2.433b | 10 §10.11 | SDF glyph atlas and label pass: label pass, sample values, goldens (follow-up to WI-2.433, §16.2.6) | S | 2 | M2.1 | WI-2.433 | FR-PLN-003 |
@@ -701,7 +709,11 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.439 | 10 §10.11 | Colour-blind-safe overlay palette and legend data export | S | 2 | M2.2 | WI-2.431 | FR-GUI-019, FR-GUI-020, NFR-023, NFR-024 |
 | WI-2.480 | 11 §11.10 | Analysis orchestration and `FrameAnalysisStore` | M | 2 | M2.1 | WI-2.150, WI-2.151, WI-2.152, WI-1.453 | FR-GUI-029, FR-PLN-005 |
 | WI-2.481 | 11 §11.10 | Overlay modes F1–F12, toggles, Legend panel | M | 2 | M2.2 | WI-2.480, WI-2.431, WI-2.432, WI-2.433, WI-2.434, WI-2.435, WI-2.436, WI-2.439 | FR-GUI-019 |
-| WI-2.482 | 11 §11.10 | Selection Info panel with reflection-based extension display and level cycling | M | 2 | M2.2 | WI-2.480, WI-0.083 | FR-BLK-019, FR-GUI-009, FR-GUI-011, FR-GUI-102 |
+| WI-2.481b | 11 §11.10 | Picture overlay plumbing: `OverlayModes.config()` and `FrameAnalysis` to `PictureHost` (follow-up to WI-2.481) | M | 2 | M2.2 | WI-2.481, WI-2.480, WI-2.490, WI-1.405, WI-2.437 | FR-BLK-017 |
+| WI-2.481c | 11 §11.10 | Render-side `cvd_palette`: palette and halo rebuild, cache key (follow-up to WI-2.481, §16.2.6) | S | 2 | M2.2 | WI-2.481, WI-2.437 | — |
+| WI-2.481d | 11 §11.10 | Legend panel view (`LegendPanel.qml`) and its accessibility scan (follow-up to WI-2.481, §16.2.6) | S | 2 | M2.2 | WI-2.481 | — |
+| WI-2.482 | 11 §11.10 | Selection Info panel with reflection-based extension display and level cycling (part a, §16.2.6, PR #1041) | M | 2 | M2.2 | WI-2.480, WI-0.083 | FR-BLK-019, FR-GUI-009, FR-GUI-011, FR-GUI-102 |
+| WI-2.482b | 11 §11.10 | Selection Info panel: model, panel, cycle chains and probe (follow-up to WI-2.482, §16.2.6) | M | 2 | M2.2 | WI-2.482, WI-2.480, WI-0.083 | FR-BLK-019, FR-GUI-009, FR-GUI-011, FR-GUI-102 |
 | WI-2.483 | 11 §11.10 | Block Samples panel | M | 2 | M2.3 | WI-2.482, WI-2.523, WI-2.158, WI-2.166 | FR-BLK-023, FR-GUI-010 |
 | WI-2.484 | 11 §11.10 | Reference / GOP graph panel | M | 2 | M2.3 | WI-1.455 | FR-DEC-011, FR-GUI-018 |
 | WI-2.485 | 11 §11.10 | Statistics panel (Qt Graphs 2D) (part a, §16.2.6, PR #948) | M | 2 | M2.3 | WI-2.480 | FR-BLK-020, FR-BLK-021, FR-GUI-031 |
@@ -711,7 +723,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.488 | 11 §11.10 | Export menu (PNG/PGM/Y4M/CSV/JSON/unit bytes) and Copy-as-JSON everywhere | S | 2 | M2.3 | WI-1.412, WI-0.088, WI-0.089, WI-1.508, WI-2.485 | FR-AND-017, FR-GUI-028 |
 | WI-2.489 | 11 §11.10 | Dual view (two `VideoSurface` instances, synchronised and unlockable) | M | 2 | M2.3 | WI-2.486, WI-2.481, WI-1.405 | FR-GUI-021 |
 | WI-2.490 | 11 §11.10 | App file-open chain: container → track → index → analysis session | M | 2 | M2.1 | WI-1.454, WI-1.217, WI-1.121, WI-1.131, WI-1.453, WI-2.151, WI-2.480 | FR-GUI-027, FR-GEN-005 |
-| WI-2.520 | 12 §12.6 | `ovt plugins` and plugin search-path implementation | M | 2 | M2.1 | WI-1.511, WI-2.150 | FR-API-009 |
+| WI-2.520 | 12 §12.6 | `ovt plugins` and plugin search-path implementation (part a, §16.2.6, PR #1044) | M | 2 | M2.1 | WI-1.511, WI-2.150 | FR-API-009 |
+| WI-2.520b | 12 §12.6 | `ovt plugins` subcommand (follow-up to WI-2.520, §16.2.6) | S | 2 | M2.1 | WI-2.520 | FR-API-009 |
 | WI-2.521 | 12 §12.6 | `ovt analyze` and `ovt dump` non-recon stages | L | 2 | M2.2 | WI-2.520, WI-1.507, WI-2.151, WI-2.523, WI-0.089, WI-0.090 | FR-BLK-022, FR-BLK-024, FR-CLI-007, FR-CLI-008 |
 | WI-2.522 | 12 §12.6 | "Copy as command" in the GUI | S | 2 | M2.3 | WI-2.481, WI-2.482, WI-2.521 | — |
 | WI-2.523 | 12 §12.6 | `ovt_analysis_range` callback API and LRU plane store exposure | S | 2 | M2.1 | WI-2.151, WI-2.152 | — |
@@ -783,7 +796,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.214 | 8 §8.10 | Phase-4 hand decoders (rows marked phase 4 in §8.3.1–§8.3.10) (part a, §16.2.6, PR #947) | M | 4 | M4.2 | WI-1.216 | — |
 | WI-4.214b | 8 §8.10 | Phase-4 hand decoders: 3GPP asset, QuickTime and vendor boxes (follow-up to WI-4.214, §16.2.6) | S | 4 | M4.2 | WI-4.214, WI-1.216 | — |
 | WI-4.214c | 8 §8.10 | Phase-4 hand decoders: MP4Box/mp4ff goldens (follow-up to WI-4.214, §16.2.6; needs MP4Box on the Mini) | S | 4 | M4.2 | WI-4.214, WI-4.214b | — |
-| WI-4.215 | 8 §8.10 | TS and Matroska demux (Role B) integration for the analysis path | S | 4 | M4.2 | WI-4.202, WI-4.206, WI-1.233 | — |
+| WI-4.215 | 8 §8.10 | Container-backed analysis path: Role B (TS, Matroska) integration and `codec_private` hand-over | S | 4 | M4.2 | WI-4.202, WI-4.206, WI-1.233 | — |
 | WI-4.216 | 8 §8.10 | Container panel exports and Python bindings for container views (reduced, §16.3) | S | 4 | M4.3 | WI-1.235, WI-1.503, WI-4.540 | — |
 | WI-4.300 | 9 §9.12 | Port XPSNR as a separately built plugin | M | 4 | M4.4 | WI-3.306, WI-3.318 | FR-VQ-020 |
 | WI-4.301 | 9 §9.12 | HDR domain metrics: PU21-PSNR/SSIM and ΔE-ITP with maps | M | 4 | M4.4 | WI-3.303, WI-3.306, WI-3.307 | — |
@@ -806,6 +819,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.457 | 10 §10.11 | Scope and HDR exports in the CLI (`ovt render`; `ovt hdr --measure` is WI-3.532) (reduced, §16.3) | M | 4 | M4.3 | WI-4.452, WI-1.412, WI-1.500, WI-3.532 | FR-HDR-006 |
 | WI-4.458 | 10 §10.11 | Android display-capability probe and headroom listener (reduced, §16.3) | S | A (numbered 4) | MA.1 | WI-A.401, WI-1.407 | FR-AND-003 |
 | WI-4.459 | 10 §10.11 | Manual HDR release checklist and documentation | S | 4 | M4.3 | WI-4.450, WI-1.406, WI-0.055 | — |
+| WI-4.460 | 10 §10.11 | GPU-resident playback frames (`pl_map_avframe`) | M | 4 | M4.3 | WI-2.171, WI-1.401 | — |
 | WI-4.470 | 11 §11.10 | HRD buffer graph panel (Buffer panel: CPB fullness curve, cursor sync, underflow/overflow marks) | M | 4 | M4.3 | WI-4.112, WI-1.455, WI-2.483 | FR-GUI-032 |
 | WI-4.540 | 12 §12.6 | Python package skeleton, pybind11 bindings, wheels (reduced, §16.3) | L | 4 | M4.3 | WI-1.511, WI-1.512 | FR-API-001, FR-API-007, FR-API-008, FR-API-010, FR-API-101, FR-API-103, FR-API-106 |
 | WI-4.541 | 12 §12.6 | Python analysis bindings (`FrameAnalysis`, zero-copy grids, planes, YUView export) | M | 4 | M4.3 | WI-4.540, WI-2.523 | FR-API-002, FR-API-102 |
@@ -833,7 +847,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-A.453b | 11 §11.10 | Touch targets and gestures on the remaining panels (follow-up to WI-A.453, §16.2.6) | S | A | MA.1 | WI-A.453 | FR-AND-011 |
 | WI-A.454 | 11 §11.10 | HDR `SurfaceView` sibling integration in the Picture panel | M | A | MA.1 | WI-A.400, WI-A.401, WI-1.456 | — |
 | WI-A.455 | 11 §11.10 | State preservation and lifecycle | S | A | MA.1 | WI-A.450, WI-1.454 | FR-AND-007 |
-| WI-A.456 | 11 §11.10 | Play / F-Droid packaging hooks for the GUI (icons, adaptive icon, splash, about/licences) | S | A | MA.1 | WI-A.450, WI-0.603, WI-0.606, WI-0.056 | FR-AND-016, FR-AND-018 |
+| WI-A.456 | 11 §11.10 | Play / F-Droid packaging hooks for the GUI (icons, adaptive icon, splash, about/licences) | S | A | MA.1 | WI-A.450, WI-0.603, WI-0.606b, WI-0.056 | FR-AND-016, FR-AND-018 |
 | WI-A.457 | 11 §11.10 | Android instrumentation CI (emulator) and perf run (superseded by WI-1.577) | S | A | MA.1 | WI-A.452, WI-A.453, WI-A.454, WI-A.455, WI-1.577 | — |
 
 ---

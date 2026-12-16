@@ -139,7 +139,6 @@ def report(label: str, names: set[str]) -> int:
 
 
 # --sources (WI-1.511b): definitions of the declared functions and the shape of their bodies.
-# SPEC-ASSUMPTION(#989): the guard forms accepted below and the trivial rule (no ovt_status return).
 _DEF = re.compile(r"^[^\n;{}()#/]*?\b(ovt_[a-z0-9_]+)\s*\(", re.MULTILINE)
 _STRIP = re.compile(r'//[^\n]*|/\*.*?\*/|"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'', re.DOTALL)
 _CALL = re.compile(r"(\.|->|::)?\s*\b([A-Za-z_]\w*)\s*\(")

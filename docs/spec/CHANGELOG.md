@@ -2,6 +2,80 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc90 — 2026-12-14
+
+PATCH-level: follow-up wording after WI-1.123b (PR #1070) landed; no requirement, interface or schema changes.
+
+- `07-bitstream-and-decoders.md` §7.3.9 Notes (#1066): the C.5.2 output model is now in the WI-1.123 DPB model (WI-1.123b, PR #1070); `DpbStepResult::discarded_by_no_output_of_prior_pics` lists the decode indices of the pictures emptied without output at the IRAP (a list rather than a flag: they precede the picture that carries the flag) and the builder clears `shown` for them, so `display_order` and `ovt_stream_frame_count` match conforming-decoder output; `PicLatencyCount` increments only for waiting pictures that follow the current one in output order (C.5.2.3).
+- §7.3.10.2 and the WI-1.123b Produces line name the list; §7.6.3 Seeking and WI-2.171c acceptance test 1 drop the "until WI-1.123b lands" qualifier (the gap rule itself stays).
+
+## 1.0.0-rc89 — 2026-12-14
+
+PATCH-level: one accepted `spec-question` answer with a new follow-up work item, and one wording nit; no public interface or schema changes.
+
+- `07-bitstream-and-decoders.md` (#1066, Fable reviewer ruling): §7.3.9 S6 `shown` rule gains `&& !discarded_by_no_output_of_prior_pics` and S9 excludes those pictures from `display_order`; new §7.3.9 Notes say the index over-counts them (and `ovt_stream_frame_count` with it) until WI-1.123b lands; §7.3.10.2 gains the sentence next to the RASL one (H.265 C.5.2.2: coded `no_output_of_prior_pics_flag` for IDR/BLA, inferred 1 for a CRA with `NoRaslOutputFlag = 1`; `shown = false`, `display_index = −1`, no Diagnostic); §7.6.3 Seeking records that the playback host returns exactly what the decoder outputs and a seek to a display index no picture carries positions on the next output picture; WI-2.171c acceptance test 1 compares in output order and tolerates such gaps.
+- NEW `### WI-1.123b` (phase 1, S, depends on WI-1.123; §16.4 row, counts 1 → 137, total 413): H.265 C.5.2 output model in the WI-1.123 DPB model; acceptance tests over `jctvc_RAP_B_Bossen_2` (83 → 80 shown), `jctvc_NoOutPrior_A_Qualcomm_1` (43 → 40) and `core/tests/data/container_stream/hevc_eos_cra.hevc` (19 → 17), with the index goldens and `test_index_vs_ffprobe` expectations updated in the same PR.
+- `12-cli-and-api.md` §12.3.9: `ovt_decoder_seek()` comment records the gap rule (the `ovt/decode.h` wording of WI-2.171c).
+- `07-bitstream-and-decoders.md` WI-2.171e acceptance test 1: "identical across the four (access unit delimiters the TS muxer inserts set aside)".
+
+## 1.0.0-rc88 — 2026-12-14
+
+PATCH-level: two follow-up amendments to already accepted rulings; no requirement, interface or schema changes.
+
+- `08-container.md` WI-1.233: Goal now names the extraction functions (`resolve_codec_private()`, `annexb_parameter_sets()`) and points the hand-over into the container-backed `AnalysisSession` at WI-4.215 step 4 (#1060); Notes record that WI-1.233 is Done at the extraction scope (PR #1038) and that the `create()` hand-over moved to WI-4.215 (phase 4 M4.2) with the rule that the `annexb` pre-push must not duplicate A3's parameter sets.
+- `07-bitstream-and-decoders.md` WI-2.171e (after PR #1064): `UnitCursor` yields the unframed unit bytes at `file_span` (prefix excluded as `Unit.file_span` is); the host frames them in `push_units()` (WI-2.171c step 2: start codes for H.26x, `obu_size` inserted and `obu_has_size_field` set for AV1 Annex B); Produces adds `session.{hpp,cpp}` and the tiny synthetic MPEG-TS remux fixtures `core/tests/data/container_stream/{h264,hevc}.mpegts`; AT1 compares Annex B, ISOBMFF, Matroska and MPEG-TS (`CNT-0001`) fixtures of the same stream; Notes say `mkv_test3` is not a `CNT-0001` case (WI-1.126c locates its stripped prefix).
+
+## 1.0.0-rc87 — 2026-12-13
+
+PATCH-level: records one accepted `spec-question` answer and two wording corrections. No requirement, schema, CLI grammar or public C API changes.
+
+- #1060 (chapter 8 WI-4.215): retitled "Container-backed analysis path: Role B (TS, Matroska) integration and `codec_private` hand-over"; Goal widened to every container-backed analysis path; new step 4 passes `resolve_codec_private(stream, track)` to the `AnalysisSession` options and pushes `parameter_sets` before the first slice for `annexb`; Produces gains the `analysis_api.cpp` session construction and `test_codec_private_create.cpp`; new acceptance test 3 (`syn_h265_main10_hev1.mp4` → `create()` receives the `hvcC` payload). WI-1.233 stays Done at its extraction scope. §16.4 row title updated.
+- Chapter 7 §7.6.3: the table-shape paragraph now says Role B streams *that reported `CNT-0001`* go through WI-1.131's `UnitSource`, matching the feeding paragraph.
+- Chapter 7 WI-2.171e: the MPEG-TS fixtures are tiny synthetic generated files under the 2 MB gzip cap, never corpus media (chapter 14 §14.2).
+
+## 1.0.0-rc86 — 2026-12-13
+
+PATCH-level: records one accepted `spec-question` answer confirmed by the Fable reviewer and two §16.2.6 split records. No requirement, schema, CLI grammar or public C API signature changes; `ovt/decode.h` gains two diagnostic codes in comments.
+
+- #1055 (chapter 7 §7.6.3, §7.9.4, WI-2.171c): the playback host pushes one access unit per `FrameInfo` in decode order, read at the units' `file_span`s for elementary streams, Role A containers and contiguous Role B packets (start codes for H.26x; `obu_size` inserted and `obu_has_size_field` set for AV1 Annex B) and through WI-1.131's Role B `UnitSource` packet walk over the WI-1.230 `Demuxer` for streams that reported `CNT-0001`; `pts = dts = opaque = decode_index`; §7.5.3 A3 parameter sets first; RASL after CRA and enhancement layers not pushed; no libavformat demuxer of its own. Seek = `display_order → rap_before` + `reset()` + discard; `FrameId` exact from `opaque` (`show_existing_of` for AV1). New codes `DEC-PLAY-0001` Warning (rejected access unit; `OVT_E_CORRUPT` only when every unit since the last RAP was rejected) and `DEC-PLAY-0002` Error (no RAP before the seek target, `OVT_E_UNSUPPORTED`), module `decode`. WI-2.171c Depends, steps and Notes reworded.
+- WI-2.171e (chapter 7, §16.4): new part of the WI-2.171 split — index-side `UnitCursor`/`PacketCursor`/`units_at_file_span`, the Session's `parameter_set_units_before` export, MPEG-TS fixtures and `test_unit_cursor` (S, M1.3; depends WI-2.171b, WI-1.131, WI-1.230), ordered before part c; WI-2.171c now depends on WI-2.171e and WI-1.121; every acceptance test stays in exactly one part. Counts 1 → 136.
+- WI-2.481 (chapter 11, §16.4): size-cap split of PR #1036 (comment 7669815241) — new **WI-2.481c** render-side `cvd_palette` (palette/halo rebuild, WI-2.437 cache key, `config()` line; cache-key acceptance test) and new **WI-2.481d** `LegendPanel.qml` with its shell registration, CMake and 48 dp accessibility scan (scan acceptance test); WI-2.481 keeps presets, toggles, the Legend data model, acceptance tests 1 and 2, the corpus tests and the Mini record. WI-2.481b (#1052) is unchanged. Counts 2 → 58 (total 412).
+
+## 1.0.0-rc85 — 2026-12-13
+
+PATCH-level: records one accepted `spec-question` answer as a new follow-up work item, and two cosmetic corrections from the pass 58/59 reviews. No requirement, schema, CLI grammar or public C API changes.
+
+- #1052 (chapter 11 §11.2, WI-2.481): new **WI-2.481b** — `PictureHost` takes `OverlayModes.config()` and `FrameAnalysisStore::get(frame)` for the frame on screen, builds the `OverlaySet` through `OverlayBuilder` (WI-2.437 cache), merges its draw-time fields after the build, calls `VideoSurface::set_overlays`, shows the §11.3.2 "analysis pending" band meanwhile (M, M2.2; depends WI-2.481, WI-2.480, WI-2.490, WI-1.405, WI-2.437). WI-2.481 keeps its scope; its Notes and the §11.2 "Data source" line record the hand-over as WI-2.481b. Chapter 4 FR-BLK-017 row and chapter 16 §16.4 row added; counts 2 → 56 (total 409).
+- WI-2.482 (chapter 11): part a gets acceptance test 3 (every `HevcCu` field decoded through reflection with its schema name and value, `test_fb_reflection`); acceptance test 1 is wholly part b (WI-2.482b); split note updated.
+- Front matter: the 1.0-rc84 history row gains the "Spec-amendment pass 59:" lead and the "see CHANGELOG.md" tail the other rows carry.
+
+## 1.0.0-rc84 — 2026-12-12
+
+PATCH-level: records four accepted `spec-question` answers and the work-item splits they imply. No requirement, schema, CLI grammar or public C API changes; the playback decoder table is OVT-private (#1040).
+
+- #1043 (chapter 12 §12.1.2, §12.2.14, WI-2.520): `--plugin-dir` calls `ovt_plugins_add_search_path()` and removes `OVT_PLUGIN_PATH` from the CLI process environment; `--check` exits 6 only on Error-severity codes (`ANA-PLG-0002` Warning does not); `--decoders` is empty with Info `CLI-0012` until WI-2.171; entry points in `core/src/api/plugins_api.cpp`. WI-2.520 split per §16.2.6: part a (PR #1044) C API, host, fake plugin, library tests with a new acceptance test 1; new **WI-2.520b** `ovt plugins` subcommand (acceptance tests 2 and 3). `ANA-PLG-0004` recorded as an open follow-up.
+- #1040 (chapter 7 §7.6.3, WI-2.171): the playback table is codec-only (`describe`, `supports`, `open`, `close`, `info`, `is_hardware`, `push`, `flush`, `reset`, `next`, `frame_release`; `struct_size` first); `playback.cpp`/`hwaccel_*.cpp` compile into the plugin as its third exported symbol and into `ovt_core_objects` as `ovt_playback_decoder_v1_builtin`, used first by `ovt_decoder_open`; hardware surfaces are handed over semi-planar and de-interleaved by the host `decode` module; the Seeking paragraph is the host algorithm in `playback_host.cpp`; the header may be edited within the WI until WI-2.171d merges. WI-2.171 split per §16.2.6: part a (PR #1045) header, resolution and contract test; new **WI-2.171b** (software path + fuzz target), **WI-2.171c** (host, acceptance tests 1 and 3), **WI-2.171d** (hardware paths, acceptance tests 2 and 4, Mini record). Chapter 4 §4.17 rows for FR-DEC-006/007/008/014, FR-AND-015, FR-MAC-004, FR-LNX-003, NFR-002/006 name the parts.
+- Chapter 10 §10.11: new **WI-4.460** GPU-resident playback frames (`pl_map_avframe`, `CVPixelBufferRef`, DRM-PRIME), the deferred "where supported" clause of WI-2.171 step 3 (a deferral, not a narrowing).
+- #1047 (chapter 13 §13.2.2): rows for `OVT_SHORT_NAME` (`OVT`), `OVT_ORG_DOMAIN` (`openvideotools.org`), `OVT_BUNDLE_ID_PREFIX` (empty = reversed domain) and the bundle-id derivation rule (`OVT Studio` → `org.openvideotools.studio`, `Foo` + `example.org` → `org.example.foo`); the Flatpak app id is not derived.
+- #1046 (chapter 15 WI-0.606): split per §16.2.6 — part a (PR #1031) `TRADEMARKS.md`, checklist, `cmake/OvtBranding.cmake` with a new acceptance test 3; new **WI-0.606b** generation, string replacement, `tools/rename_dry_run.sh` and the `lint` step (acceptance tests 1 and 2). WI-0.609 and WI-A.456 depend on WI-0.606b.
+- Chapter 16 §16.4: rows WI-2.520b, WI-2.171b/c/d, WI-4.460, WI-0.606b; WI-2.520, WI-2.171 and WI-0.606 rows marked part a; counts 0 → 91, 1 → 135, 2 → 55, 4 → 67 (total 408).
+
+## 1.0.0-rc83 — 2026-12-12
+
+PATCH-level: spec-amendment pass 58 folds the accepted answers of `spec-question` issues #1033, #1034, #1037 and #1032 and records the WI-2.482 a/b split (rulings 2026-12-12 under the Level-3 rule; all low risk, no public C header, schema, plugin ABI or CLI grammar change; `OverlayConfig` is the `render/include` C++ struct). No requirement text change.
+
+- 13 §13.6.1 manifest block and Notes, `### WI-0.071` Notes — module paths are relative to the manifest (`modules/<dep>.json`); modules added for `pugixml`, `json-schema-validator`, `fast-float` and `vulkan-headers` (every `vcpkg.json` dependency the KDE 6.8 runtime lacks; `zstd`, `lcms2`, `curl` come from the runtime; `tools/gen_flatpak_sources.py` derives the set); the in-tree `sources:` entry is `type: dir` / `path: ..`, the Flathub copy swaps in `type: git` with tag and commit at release (WI-0.036) — WI-0.071 (#1033)
+- 10 §10.2.5 `OverlayConfig`, `### WI-2.437` Notes, new `### WI-2.431b`, 11 §11.3.3, `### WI-2.481` step 4, 16 §16.4 row — `bool cvd_palette` (palette and halo textures from `kOverlayColorsCvd`/`kOverlayHaloCvd`, set by `K`, in the WI-2.437 cache key) and `uint8_t highlight_class = 0xFF` (hovered legend row, draw-time uniform, not in the key); the 20 % dimming of other classes in the fill passes is the new follow-up WI-2.431b (S, M2.2, depends WI-2.431, WI-2.436, WI-2.481), WI-2.481 keeps the hover app-side until then — WI-2.481, WI-2.431b (#1034)
+- 14 `### WI-1.573` Produces/Interface/Steps/acceptance test 3/Notes, new `### WI-1.573b`, 16 §16.4 rows — the index is compared in-process with the committed oracle goldens (`test_index_golden.cpp` for the AV1 `inspect` parity; ffprobe, HM and JM parity in the existing index tests) and no `tests/golden/<codec>/<id>.ovt-index.json` is committed while `ovt index` (WI-1.505) does not exist; split per §16.2.6: part a PR #1039 (acceptance tests 1–2), part b WI-1.573b (S, M1.3, depends WI-1.573, WI-1.125): `bench_index_*` and acceptance test 3 with the M1 record; phase counts 1 → 132, 2 → 53, total 401 — WI-1.573, WI-1.573b (#1037)
+- 07 `### WI-1.108` acceptance test 2 — wording: "for which A.2.2 forbids slice groups" (reviewer nit on PR #1030)
+- 11 §11.3.9 Interactions, Cycle semantics, new Pixel probe row paragraph, `### WI-2.482` acceptance tests/Notes, new `### WI-2.482b`, 16 §16.4 rows, 04 §4.17 rows `FR-BLK-019`, `FR-GUI-009`, `FR-GUI-011`, `FR-GUI-102` — an ext row carries a `spec_ref` when its field has the `spec_ref` attribute in `ovt_model.bfbs` (none yet, so Explain stays disabled until a schema WI adds it); the cycle chain is the coding-tree path to the deepest block containing the position plus one entry per sibling kind under it in rank order (PU, then TU), same-kind nesting descending to the deepest, the position being the click, else the pinned probe, else the leaf origin; the Pixel probe row shows the renderer's `Pick` as the Picture host hands it over (read-out text until then) and computes nothing (FR-GUI-101); WI-2.482 split per §16.2.6: part a PR #1041 (reflection decode of `Block.ext`), part b WI-2.482b (M, M2.2: model, panel, chains, probe, Follow-MV, acceptance test 1 panel half and test 2); phase counts 2 → 54, total 402 — WI-2.482, WI-2.482b (#1032)
+
+## 1.0.0-rc82 — 2026-12-12
+
+PATCH-level: spec-amendment pass 57 folds the accepted answer of `spec-question` issue #1028 (ruling 2026-12-12 under the Level-3 rule; low risk, test-only consequence, no public interface change). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.
+
+- 07 `### WI-1.108` acceptance test 2 — the FMO stream is `FM1_BT_B` (Baseline, FMO and ASO, 176×144, already in the manifest and the `h264-ps-golden` list): the test selects its PPS with `pic_parameter_set_id == 7` (the first of its eight PPSs has map type 0) and expects `num_slice_groups_minus1 == 6`, `slice_group_map_type == 6` and 99 `slice_group_id` entries equal to `PicSizeInMapUnits`; `CAPAMA3_Sand_F` is Main profile (A.2.2 forbids slice groups) and reports map type 0, so it was the wrong stream; test `h264_pps_corpus_fm1_bt_b_fmo6` replaces `h264_pps_corpus_capama3_fmo` — WI-1.108 (#1028)
+
 ## 1.0.0-rc81 — 2026-12-06
 
 PATCH-level: spec-amendment pass 56 folds the accepted answer of `spec-question` issue #1017 (Reviewer C triage 2026-12-06; low risk, no public interface change). No requirement text, schema, public header signature, plugin ABI or CLI grammar change.

@@ -95,13 +95,20 @@ TestCase {
         verify(!theme.itemAt(2).checked)
     }
 
-    // The §11.2.3 items without a feature yet are present and disabled.
-    function test_missingItemsPresent() {
+    // The overlay modes F1-F12 (WI-2.481) are in the menu; one the plugin cannot serve is present and disabled.
+    function test_overlayModesMenu() {
         const window = createMain()
         const overlays = window.menuBar.menuAt(3)
         compare(overlays.itemAt(0).subMenu.title, "Modes")
         compare(overlays.itemAt(0).subMenu.count, 12)
-        verify(!overlays.itemAt(0).subMenu.itemAt(0).enabled)
+        verify(overlays.itemAt(0).subMenu.itemAt(0).enabled)
+        OverlayModes.setUnavailableModes(1 << 1)
+        verify(!window.menuBar.actions.isEnabled("overlays.mode.f2"))
+        verify(window.menuBar.actions.isEnabled("overlays.mode.f1"))
+        OverlayModes.setUnavailableModes(0)
+        window.menuBar.actions.trigger("overlays.mode.f5")
+        compare(OverlayModes.mode, 5)
+        OverlayModes.mode = 1
     }
 
     // WI-1.463: View ▸ HDR output (Ctrl+H) and the toolbar toggle request NATIVE mode only on an HDR-capable display;

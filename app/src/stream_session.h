@@ -131,6 +131,8 @@ class StreamSession : public QObject {
   // WI-2.490 AT2: the list the Tracks tab of §11.3.7 reads; no dialog shows it yet.
   [[nodiscard]] QVariantList trackList() const;
   [[nodiscard]] QString trackText() const;
+  // The ovt.fb.Codec of the chosen track; 0 (Unknown) before the tracks are listed.
+  [[nodiscard]] std::uint8_t codec() const;
   [[nodiscard]] StreamIndexModel* indexModel() const { return index_model_; }
   [[nodiscard]] const std::shared_ptr<const StreamIndexHandle>& index() const { return index_; }
   [[nodiscard]] QString errorMessage() const { return error_; }
@@ -195,6 +197,8 @@ class StreamSessions : public QObject {
   [[nodiscard]] StreamSession* session(const QString& file_id) const { return sessions_.value(file_id); }
   [[nodiscard]] StreamIndexModel* activeIndex() const;
   [[nodiscard]] QString trackText() const;
+  // The ovt.fb.Codec of the active file's chosen track (0 without one): the Overlay Legend's QP range follows it.
+  [[nodiscard]] int activeCodec() const { return active_ != nullptr ? active_->codec() : 0; }
   [[nodiscard]] QVariantList tracks() const;
   // The StreamIndex of the active file (null while none is ready): what the Statistics CSV export needs.
   [[nodiscard]] std::shared_ptr<const StreamIndexHandle> activeHandle() const {

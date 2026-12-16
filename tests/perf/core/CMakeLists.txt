@@ -11,3 +11,6 @@ ovt_add_benchmark(core bench_container_fragments_3600 LIBRARIES ovt_core_objects
 # The demuxer is a module class (not exported by ovt_core), so the benchmark links the module objects and their
 # generated schema headers like the demux unit tests do.
 ovt_add_benchmark(core bench_demux_packets_1h LIBRARIES ovt_core_objects ovt_schemas)
+# WI-1.573b: ovt_stream_build_index() over a container-backed stream. It reads the schema headers of the StreamIndex
+# (frame count check), hence ovt_schemas.
+ovt_add_benchmark(core bench_index LIBRARIES ovt_core_objects ovt_schemas)

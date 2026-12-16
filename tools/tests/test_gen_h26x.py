@@ -323,6 +323,28 @@ def fake_tool(path: Path, body: str) -> Path:
     return path
 
 
+def test_video_stream_ignores_side_data(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """ffprobe lists mastering display / content light side data with the stream (recipe 10 since #1026)."""
+    probe = {
+        "streams": [
+            {"index": 0, "codec_name": "aac"},
+            {
+                "index": 1,
+                "codec_name": "hevc",
+                "side_data_list": [
+                    {"side_data_type": "Mastering display metadata", "red_x": "34000/50000"},
+                    {"side_data_type": "Content light level metadata", "max_content": 1000, "max_average": 400},
+                ],
+            },
+        ]
+    }
+    (tmp_path / "probe.json").write_text(json.dumps(probe), encoding="utf-8")
+    monkeypatch.setenv("OVT_ORACLE_FFPROBE", str(fake_tool(tmp_path / "ffprobe", f"cat '{tmp_path / 'probe.json'}'\n")))
+    assert gen.video_stream(tmp_path / "x.mp4", "h265", tmp_path) == 1
+    with pytest.raises(gen.NoStream):
+        gen.video_stream(tmp_path / "x.mp4", "h264", tmp_path)
+
+
 @pytest.fixture
 def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict:
     corpora = tmp_path / "corpora"

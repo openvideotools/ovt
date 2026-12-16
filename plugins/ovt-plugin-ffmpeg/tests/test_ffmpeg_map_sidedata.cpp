@@ -108,23 +108,43 @@ Frame read_frame(  // NOLINT(readability-function-cognitive-complexity): one val
   CHECK((root->parent() == -1 && root->kind() == ovt::fb::BlockKind::Other && root->level() == 0));
   CHECK((root->rect()->w() == fa->frame()->coded_size()->w() && root->rect()->h() == fa->frame()->coded_size()->h()));
   CHECK(root->children()->size() == blocks->size() - 1);
+  // MBAFF (chapter 06 §6.2.4 item 2): macroblocks come in vertical pairs; a field MB pair has two 16×32 rects, and
+  // mb_addr is 2 * pairAddr + (bottom ? 1 : 0) (V-022, schema comment of AvcMb.mb_addr).
+  const bool mbaff = fa->frame()->structure() == ovt::fb::PictureStructure::Mbaff;
+  const auto mbs_w = static_cast<uint32_t>((fa->frame()->coded_size()->w() + 15) / 16);
   for (uint32_t i = 1; i < blocks->size(); ++i) {  // V-005, V-006, V-008, V-009, V-021
     const ovt::fb::Block* b = blocks->Get(i);
     CHECK((b->id() == i && b->parent() == 0 && b->kind() == ovt::fb::BlockKind::MB && b->level() == 1));
-    if (bp) {  // V-021 / V-022: AvcMb, mb_addr = raster address of the rect
+    const ovt::fb::Rect* r = b->rect();
+    bool field_pair = false;  // a field MB of an MBAFF field pair: rect 16×32 at the pair's top row
+    if (bp) {  // V-021 / V-022: AvcMb, mb_addr = raster address of the rect, or the pair-derived one in MBAFF
       REQUIRE(b->ext_type() != nullptr);
       CHECK(b->ext_type()->str() == "AvcMb");
       REQUIRE(b->ext() != nullptr);
       flatbuffers::Verifier ext_verifier(b->ext()->data(), b->ext()->size());
       REQUIRE(ext_verifier.VerifyBuffer<ovt::fb::AvcMb>(nullptr));
       const auto* mb = flatbuffers::GetRoot<ovt::fb::AvcMb>(b->ext()->data());
-      CHECK(mb->mb_addr() ==
-            static_cast<uint32_t>((b->rect()->y() / 16) * ((fa->frame()->coded_size()->w() + 15) / 16) +
-                                  (b->rect()->x() / 16)));
+      if (mbaff) {
+        INFO("MBAFF MB at (" << r->x() << ", " << r->y() << "), mb_field_decoding_flag "
+                             << int{mb->mb_field_decoding_flag()} << ", pair_parity " << int{mb->pair_parity()});
+        field_pair = mb->mb_field_decoding_flag() == 1;
+        CHECK(mb->mb_field_decoding_flag() <= 1);
+        CHECK((field_pair ? mb->pair_parity() <= 1 : mb->pair_parity() == 255));
+        const uint32_t pair_addr = (static_cast<uint32_t>(r->y()) / 32 * mbs_w) + (static_cast<uint32_t>(r->x()) / 16);
+        const uint32_t bottom =
+            field_pair ? static_cast<uint32_t>(mb->pair_parity()) : (static_cast<uint32_t>(r->y()) / 16) % 2;
+        CHECK(mb->mb_addr() == (2 * pair_addr) + bottom);
+      } else {
+        CHECK(mb->mb_addr() == ((static_cast<uint32_t>(r->y()) / 16) * mbs_w) + (static_cast<uint32_t>(r->x()) / 16));
+      }
     } else {
       CHECK((b->ext_type() == nullptr || b->ext_type()->str().empty()));
     }
-    CHECK((b->rect()->w() == 16 && b->rect()->h() == 16 && b->rect()->x() % 16 == 0 && b->rect()->y() % 16 == 0));
+    if (field_pair || (mbaff && !bp && r->h() == 32)) {
+      CHECK((r->w() == 16 && r->h() == 32 && r->x() % 16 == 0 && r->y() % 32 == 0));
+    } else {
+      CHECK((r->w() == 16 && r->h() == 16 && r->x() % 16 == 0 && r->y() % 16 == 0));
+    }
     CHECK(root->children()->Get(i - 1) == i);
     f.mb_qp.push_back(b->qp());
     f.mb_pred.push_back(static_cast<uint8_t>(b->pred()));

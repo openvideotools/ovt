@@ -141,6 +141,7 @@ void fill_codec_private(StreamInfo& info, const AVCodecParameters* par) {
         info.length_prefixed = true;
       } else {
         info.codec_private_fourcc = "annexb";
+        info.annexb_extradata.assign(extra.begin(), extra.end());
       }
       break;
     case AV_CODEC_ID_HEVC:
@@ -152,6 +153,7 @@ void fill_codec_private(StreamInfo& info, const AVCodecParameters* par) {
         info.length_prefixed = true;
       } else {
         info.codec_private_fourcc = "annexb";
+        info.annexb_extradata.assign(extra.begin(), extra.end());
       }
       break;
     case AV_CODEC_ID_AV1:
