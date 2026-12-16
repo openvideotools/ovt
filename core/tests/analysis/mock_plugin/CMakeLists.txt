@@ -28,8 +28,40 @@ function(ovt_add_mock_plugin target)
   set_property(GLOBAL APPEND PROPERTY OVT_MOCK_PLUGIN_TARGETS ${target})
 endfunction()
 
-# Acceptance tests 1, 3 (same id, another version) and 2 (abi_version 2); also the GUI tests.
-ovt_add_mock_plugin(ovt_plugin_mock DIR mock ID mock)
+# Acceptance tests 1, 3 (same id, another version) and 2 (abi_version 2); also the GUI tests. The main mock also
+# exports the optional playback table of WI-2.171 (ovt_playback_decoder_v1); the registry keeps a plugin whose
+# playback table is not a v1 table (bad_playback) and resolves none for a plugin without the symbol (mock_dup).
+ovt_add_mock_plugin(ovt_plugin_mock DIR mock ID mock DEFINES OVT_MOCK_PLAYBACK)
+ovt_add_mock_plugin(
+  ovt_plugin_mock_bad_playback
+  DIR
+  bad_playback
+  ID
+  badplayback
+  DEFINES
+  "OVT_MOCK_ID=\"badplayback\""
+  OVT_MOCK_PLAYBACK
+  OVT_MOCK_PLAYBACK_ABI_VERSION=2)
+ovt_add_mock_plugin(
+  ovt_plugin_mock_small_playback
+  DIR
+  small_playback
+  ID
+  smallplayback
+  DEFINES
+  "OVT_MOCK_ID=\"smallplayback\""
+  OVT_MOCK_PLAYBACK
+  OVT_MOCK_PLAYBACK_API_SIZE=16)
+ovt_add_mock_plugin(
+  ovt_plugin_mock_tiny_playback
+  DIR
+  tiny_playback
+  ID
+  tinyplayback
+  DEFINES
+  "OVT_MOCK_ID=\"tinyplayback\""
+  OVT_MOCK_PLAYBACK
+  OVT_MOCK_PLAYBACK_API_SIZE=4)
 ovt_add_mock_plugin(ovt_plugin_mock_dup DIR mock_dup ID mock DEFINES "OVT_MOCK_VERSION=\"2.0.0-duplicate\"")
 ovt_add_mock_plugin(ovt_plugin_mock_abi2 DIR bad_abi ID abi2 DEFINES "OVT_MOCK_ID=\"abi2\"" OVT_MOCK_ABI_VERSION=2)
 # Rejected: wrong caps->id, bad codec, struct_size < v1, NULL entry. mock_hevc: an H265 id for default_for().

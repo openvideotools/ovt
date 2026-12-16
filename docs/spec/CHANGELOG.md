@@ -2,6 +2,53 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc90 — 2026-12-14
+
+PATCH-level: follow-up wording after WI-1.123b (PR #1070) landed; no requirement, interface or schema changes.
+
+- `07-bitstream-and-decoders.md` §7.3.9 Notes (#1066): the C.5.2 output model is now in the WI-1.123 DPB model (WI-1.123b, PR #1070); `DpbStepResult::discarded_by_no_output_of_prior_pics` lists the decode indices of the pictures emptied without output at the IRAP (a list rather than a flag: they precede the picture that carries the flag) and the builder clears `shown` for them, so `display_order` and `ovt_stream_frame_count` match conforming-decoder output; `PicLatencyCount` increments only for waiting pictures that follow the current one in output order (C.5.2.3).
+- §7.3.10.2 and the WI-1.123b Produces line name the list; §7.6.3 Seeking and WI-2.171c acceptance test 1 drop the "until WI-1.123b lands" qualifier (the gap rule itself stays).
+
+## 1.0.0-rc89 — 2026-12-14
+
+PATCH-level: one accepted `spec-question` answer with a new follow-up work item, and one wording nit; no public interface or schema changes.
+
+- `07-bitstream-and-decoders.md` (#1066, Fable reviewer ruling): §7.3.9 S6 `shown` rule gains `&& !discarded_by_no_output_of_prior_pics` and S9 excludes those pictures from `display_order`; new §7.3.9 Notes say the index over-counts them (and `ovt_stream_frame_count` with it) until WI-1.123b lands; §7.3.10.2 gains the sentence next to the RASL one (H.265 C.5.2.2: coded `no_output_of_prior_pics_flag` for IDR/BLA, inferred 1 for a CRA with `NoRaslOutputFlag = 1`; `shown = false`, `display_index = −1`, no Diagnostic); §7.6.3 Seeking records that the playback host returns exactly what the decoder outputs and a seek to a display index no picture carries positions on the next output picture; WI-2.171c acceptance test 1 compares in output order and tolerates such gaps.
+- NEW `### WI-1.123b` (phase 1, S, depends on WI-1.123; §16.4 row, counts 1 → 137, total 413): H.265 C.5.2 output model in the WI-1.123 DPB model; acceptance tests over `jctvc_RAP_B_Bossen_2` (83 → 80 shown), `jctvc_NoOutPrior_A_Qualcomm_1` (43 → 40) and `core/tests/data/container_stream/hevc_eos_cra.hevc` (19 → 17), with the index goldens and `test_index_vs_ffprobe` expectations updated in the same PR.
+- `12-cli-and-api.md` §12.3.9: `ovt_decoder_seek()` comment records the gap rule (the `ovt/decode.h` wording of WI-2.171c).
+- `07-bitstream-and-decoders.md` WI-2.171e acceptance test 1: "identical across the four (access unit delimiters the TS muxer inserts set aside)".
+
+## 1.0.0-rc88 — 2026-12-14
+
+PATCH-level: two follow-up amendments to already accepted rulings; no requirement, interface or schema changes.
+
+- `08-container.md` WI-1.233: Goal now names the extraction functions (`resolve_codec_private()`, `annexb_parameter_sets()`) and points the hand-over into the container-backed `AnalysisSession` at WI-4.215 step 4 (#1060); Notes record that WI-1.233 is Done at the extraction scope (PR #1038) and that the `create()` hand-over moved to WI-4.215 (phase 4 M4.2) with the rule that the `annexb` pre-push must not duplicate A3's parameter sets.
+- `07-bitstream-and-decoders.md` WI-2.171e (after PR #1064): `UnitCursor` yields the unframed unit bytes at `file_span` (prefix excluded as `Unit.file_span` is); the host frames them in `push_units()` (WI-2.171c step 2: start codes for H.26x, `obu_size` inserted and `obu_has_size_field` set for AV1 Annex B); Produces adds `session.{hpp,cpp}` and the tiny synthetic MPEG-TS remux fixtures `core/tests/data/container_stream/{h264,hevc}.mpegts`; AT1 compares Annex B, ISOBMFF, Matroska and MPEG-TS (`CNT-0001`) fixtures of the same stream; Notes say `mkv_test3` is not a `CNT-0001` case (WI-1.126c locates its stripped prefix).
+
+## 1.0.0-rc87 — 2026-12-13
+
+PATCH-level: records one accepted `spec-question` answer and two wording corrections. No requirement, schema, CLI grammar or public C API changes.
+
+- #1060 (chapter 8 WI-4.215): retitled "Container-backed analysis path: Role B (TS, Matroska) integration and `codec_private` hand-over"; Goal widened to every container-backed analysis path; new step 4 passes `resolve_codec_private(stream, track)` to the `AnalysisSession` options and pushes `parameter_sets` before the first slice for `annexb`; Produces gains the `analysis_api.cpp` session construction and `test_codec_private_create.cpp`; new acceptance test 3 (`syn_h265_main10_hev1.mp4` → `create()` receives the `hvcC` payload). WI-1.233 stays Done at its extraction scope. §16.4 row title updated.
+- Chapter 7 §7.6.3: the table-shape paragraph now says Role B streams *that reported `CNT-0001`* go through WI-1.131's `UnitSource`, matching the feeding paragraph.
+- Chapter 7 WI-2.171e: the MPEG-TS fixtures are tiny synthetic generated files under the 2 MB gzip cap, never corpus media (chapter 14 §14.2).
+
+## 1.0.0-rc86 — 2026-12-13
+
+PATCH-level: records one accepted `spec-question` answer confirmed by the Fable reviewer and two §16.2.6 split records. No requirement, schema, CLI grammar or public C API signature changes; `ovt/decode.h` gains two diagnostic codes in comments.
+
+- #1055 (chapter 7 §7.6.3, §7.9.4, WI-2.171c): the playback host pushes one access unit per `FrameInfo` in decode order, read at the units' `file_span`s for elementary streams, Role A containers and contiguous Role B packets (start codes for H.26x; `obu_size` inserted and `obu_has_size_field` set for AV1 Annex B) and through WI-1.131's Role B `UnitSource` packet walk over the WI-1.230 `Demuxer` for streams that reported `CNT-0001`; `pts = dts = opaque = decode_index`; §7.5.3 A3 parameter sets first; RASL after CRA and enhancement layers not pushed; no libavformat demuxer of its own. Seek = `display_order → rap_before` + `reset()` + discard; `FrameId` exact from `opaque` (`show_existing_of` for AV1). New codes `DEC-PLAY-0001` Warning (rejected access unit; `OVT_E_CORRUPT` only when every unit since the last RAP was rejected) and `DEC-PLAY-0002` Error (no RAP before the seek target, `OVT_E_UNSUPPORTED`), module `decode`. WI-2.171c Depends, steps and Notes reworded.
+- WI-2.171e (chapter 7, §16.4): new part of the WI-2.171 split — index-side `UnitCursor`/`PacketCursor`/`units_at_file_span`, the Session's `parameter_set_units_before` export, MPEG-TS fixtures and `test_unit_cursor` (S, M1.3; depends WI-2.171b, WI-1.131, WI-1.230), ordered before part c; WI-2.171c now depends on WI-2.171e and WI-1.121; every acceptance test stays in exactly one part. Counts 1 → 136.
+- WI-2.481 (chapter 11, §16.4): size-cap split of PR #1036 (comment 7669815241) — new **WI-2.481c** render-side `cvd_palette` (palette/halo rebuild, WI-2.437 cache key, `config()` line; cache-key acceptance test) and new **WI-2.481d** `LegendPanel.qml` with its shell registration, CMake and 48 dp accessibility scan (scan acceptance test); WI-2.481 keeps presets, toggles, the Legend data model, acceptance tests 1 and 2, the corpus tests and the Mini record. WI-2.481b (#1052) is unchanged. Counts 2 → 58 (total 412).
+
+## 1.0.0-rc85 — 2026-12-13
+
+PATCH-level: records one accepted `spec-question` answer as a new follow-up work item, and two cosmetic corrections from the pass 58/59 reviews. No requirement, schema, CLI grammar or public C API changes.
+
+- #1052 (chapter 11 §11.2, WI-2.481): new **WI-2.481b** — `PictureHost` takes `OverlayModes.config()` and `FrameAnalysisStore::get(frame)` for the frame on screen, builds the `OverlaySet` through `OverlayBuilder` (WI-2.437 cache), merges its draw-time fields after the build, calls `VideoSurface::set_overlays`, shows the §11.3.2 "analysis pending" band meanwhile (M, M2.2; depends WI-2.481, WI-2.480, WI-2.490, WI-1.405, WI-2.437). WI-2.481 keeps its scope; its Notes and the §11.2 "Data source" line record the hand-over as WI-2.481b. Chapter 4 FR-BLK-017 row and chapter 16 §16.4 row added; counts 2 → 56 (total 409).
+- WI-2.482 (chapter 11): part a gets acceptance test 3 (every `HevcCu` field decoded through reflection with its schema name and value, `test_fb_reflection`); acceptance test 1 is wholly part b (WI-2.482b); split note updated.
+- Front matter: the 1.0-rc84 history row gains the "Spec-amendment pass 59:" lead and the "see CHANGELOG.md" tail the other rows carry.
+
 ## 1.0.0-rc84 — 2026-12-12
 
 PATCH-level: records four accepted `spec-question` answers and the work-item splits they imply. No requirement, schema, CLI grammar or public C API changes; the playback decoder table is OVT-private (#1040).

@@ -268,6 +268,12 @@ class H265Dispatch final : public CodecDispatch {
     classify_h265(f, h, sh, *act->sps, poc);  // S6
     // §7.4.4 on the first slice segment of the picture; the diagnostics (SYN-H265-0102) go on that unit.
     h265::DpbStepResult step = dpb_.step(f.decode_index, h, sh, *act->sps, *act->pps, poc);
+    // C.5.2.2 (WI-1.123b, #1066): the pictures an IRAP with NoOutputOfPriorPicsFlag = 1 emptied without output.
+    for (const int32_t d : step.discarded_by_no_output_of_prior_pics) {
+      if (d >= 0 && static_cast<size_t>(d) < core.frames.size()) {
+        core.frames[static_cast<size_t>(d)].shown = false;
+      }
+    }
     h265::FrameRefs refs = h265::frame_refs(step, f.decode_index);
     f.declared_refs = core.refs.add(refs.declared_refs);
     f.dpb_after = core.refs.add(refs.dpb_after);

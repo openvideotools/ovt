@@ -173,21 +173,22 @@ void check_hidden_and_show_existing(const fb::StreamIndex& si) {
   }
 }
 
-// Compares the index of the first temporal units of `id` with its inspect golden; false when the stream is absent
-// or not IVF.
-bool compare_with_inspect(std::string_view id, const json& entry) {
+enum class Compared : uint8_t { Done, Absent, NotIvf };
+
+// Compares the index of the first temporal units of `id` with its inspect golden.
+Compared compare_with_inspect(std::string_view id, const json& entry) {
   const auto path = ovt::test::corpus_path(id);
   if (!path) {
     if (ovt::test::require_corpora()) {
       FAIL("corpus file missing: " << id);
     }
-    return false;
+    return Compared::Absent;
   }
   const json& golden_entry = entry.at("goldens").at("aom-inspect");
   const size_t tus = golden_entry.at("temporal_units").get<size_t>();
   const Bytes stream = ivf_prefix(*path, tus);
   if (stream.empty()) {
-    return false;
+    return Compared::NotIvf;
   }
   const json golden =
       json::parse(read_gz(std::filesystem::path(OVT_GOLDEN_AV1_DIR) / (std::string(id) + ".aom-inspect.json.gz")));
@@ -218,7 +219,7 @@ bool compare_with_inspect(std::string_view id, const json& entry) {
   // `inspect` does not list the show_existing_frame headers: the golden's own counts say how many there are.
   CHECK(si.frames()->size() - decoded.size() == golden_entry.at("show_existing").get<size_t>());
   check_hidden_and_show_existing(si);
-  return true;
+  return Compared::Done;
 }
 
 // ---- H.265 ---------------------------------------------------------------------------------------------------------
@@ -259,10 +260,17 @@ TEST_CASE("index_golden_av1: frames equal the libaom inspect golden", "[index][a
   const json entries = av1_index();
   size_t compared = 0;
   for (const auto& [id, entry] : entries.items()) {
-    if (entry.at("goldens").contains("aom-inspect") && compare_with_inspect(id, entry)) {
-      ++compared;
+    if (!entry.at("goldens").contains("aom-inspect")) {
+      continue;
     }
+    const Compared result = compare_with_inspect(id, entry);
+    CAPTURE(id);
+    // A fetched stream that is not IVF would otherwise go unchecked: only the two Matroska vectors may be skipped
+    // (the container-backed index is covered by container_stream_test.cpp, WI-1.131).
+    CHECK((result != Compared::NotIvf || id == "aom_av1_1_b8_03_sizedown" || id == "aom_av1_1_b8_03_sizeup"));
+    compared += result == Compared::Done ? 1U : 0U;
   }
+  WARN("compared " << compared << " AV1 streams with their inspect goldens");
   if (compared == 0) {
     SKIP("no AV1 corpus stream with an inspect golden is fetched");
   }
@@ -292,7 +300,7 @@ TEST_CASE("index_golden_av1: hidden altref and show_existing_frame", "[index][av
   CHECK(show_existing > 0);
   CHECK(si.display_order()->size() == shown);
   check_hidden_and_show_existing(si);
-  CHECK(compare_with_inspect(id, entries.at(std::string(id))));
+  CHECK(compare_with_inspect(id, entries.at(std::string(id))) == Compared::Done);
 }
 
 // Acceptance test 1: Given jctvc_RAP_A_docomo_6, When indexed, Then is_rap is set on every CRA, the RASL pictures of a

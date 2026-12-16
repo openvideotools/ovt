@@ -29,6 +29,7 @@ add_library(
   src/app.cpp
   src/cmd/cache.cpp
   src/cmd/info.cpp
+  src/cmd/plugins.cpp
   src/cmd/probe.cpp
   src/cmd/record_io_c.cpp
   src/cmd/syntax.cpp
@@ -108,6 +109,19 @@ if(OVT_BUILD_TESTS)
             "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
   ovt_set_license(ovt_tests_cli "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli)
+
+  # WI-2.520: `ovt plugins` over the mock plugins of core/tests/analysis/mock_plugin and the fake (abi_version 2)
+  # plugin of core/tests/plugins; its own executable because the plugin host is a process singleton that keeps every
+  # directory it was given.
+  add_executable(ovt_tests_cli_plugins tests/test_plugins_cmd.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+  target_link_libraries(ovt_tests_cli_plugins PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
+                                                      ${nlohmann_json_TARGET})
+  target_compile_definitions(ovt_tests_cli_plugins PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+                                                           "OVT_FAKE_PLUGIN_DIR=\"${OVT_FAKE_PLUGIN_DIR}\"")
+  get_property(_ovt_mock_plugins GLOBAL PROPERTY OVT_MOCK_PLUGIN_TARGETS)
+  add_dependencies(ovt_tests_cli_plugins ${_ovt_mock_plugins} ovt_plugin_fake)
+  ovt_set_license(ovt_tests_cli_plugins "GPL-3.0-or-later")
+  ovt_catch_discover_tests(ovt_tests_cli_plugins)
 
   # The real binary, for the acceptance lines that are about the process (exit status, stream contents).
   add_test(NAME cli_completion_zsh COMMAND ovt_cli completion zsh)
