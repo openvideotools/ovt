@@ -68,7 +68,8 @@ Model (`app/src/dock/dock_model.h`):
 enum class DockArea : uint8_t { Left, Center, Right, Bottom, Floating /* desktop only */ };
 struct DockGroup { DockArea area; QStringList panelIds; int currentIndex; qreal sizeFraction; /* of the area's split axis */ };
 struct Layout { QString name; QList<DockGroup> groups; bool leftVisible, rightVisible, bottomVisible;
-                qreal leftSize, rightSize, bottomSize; /* share of window width / centre-column height, 4 decimals, clamped 0.05–0.9; defaults 0.18 / 0.24 / 0.28 */ };
+                qreal leftSize, rightSize, bottomSize; /* share of window width / centre-column height, 4 decimals, clamped 0.05–0.9; defaults 0.18 / 0.24 / 0.28 */
+                QRect monitorWindow; /* HDR monitor window geometry, invalid = never placed (§11.2.6) */ };
 // Panel ids are the snake_case names of §11.3: timeline, picture, overlay_legend, syntax, hex, units, container, stream_info, selection_info,
 // block_samples, ref_graph, statistics, metrics, hdr, display_caps, diagnostics, bookmarks (the phase-4 Buffer panel adds `buffer`).
 // They are a file format (`.ovtproj` layout.groups, layouts.json); unknown ids in a loaded layout are dropped.
