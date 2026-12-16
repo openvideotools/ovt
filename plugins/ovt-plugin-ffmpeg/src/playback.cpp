@@ -16,6 +16,7 @@
 // flavour as the hidden ovt_playback_decoder_v1_builtin(), the table the host uses for every codec the core flavour
 // decodes.
 
+#include "color_description.hpp"
 #include "ovt/abi/playback_decoder_v1.h"
 #include "playback_hw.hpp"
 
@@ -143,6 +144,7 @@ struct ovt_PlaybackDecoder {
   AVPixelFormat hw_pix_fmt = AV_PIX_FMT_NONE;  // the format get_format() picks on a hardware path
   bool hw_active = false;                      // a hardware path is open (info() names it)
   bool hw_fell_back = false;                   // get_format() had to fall back to a software format mid-stream
+  bool range_noted = false;                    // the "colour range unspecified" Info line was logged (§7.6.3)
 
   ~ovt_PlaybackDecoder() {
     ready.clear();
@@ -340,29 +342,6 @@ bool describe_layout(AVPixelFormat fmt, Layout* out) noexcept {
   return describe_chroma(*d, step, out);
 }
 
-uint8_t h273(int value) noexcept {
-  return value >= 0 && value <= 255 ? static_cast<uint8_t>(value) : 0;
-}
-
-// The context and frame scalars of the §7.6.3 colour table (the frame value wins over the context when it is not
-// "unspecified"); the static and dynamic HDR side data is WI-2.172 (color_description.cpp).
-void fill_color(const AVCodecContext& ctx, const AVFrame& f, const Layout& layout, ovt_ColorDescription* out) noexcept {
-  *out = ovt_ColorDescription{};
-  out->struct_size = sizeof(ovt_ColorDescription);
-  const auto pick = [](int frame, int context) { return frame != AVCOL_PRI_UNSPECIFIED ? frame : context; };
-  out->primaries = h273(pick(f.color_primaries, ctx.color_primaries));
-  out->transfer = h273(pick(f.color_trc, ctx.color_trc));
-  out->matrix = h273(pick(f.colorspace, ctx.colorspace));
-  const int range = f.color_range != AVCOL_RANGE_UNSPECIFIED ? f.color_range : ctx.color_range;
-  out->full_range = range == AVCOL_RANGE_JPEG ? 1 : 0;
-  const int loc = f.chroma_location != AVCHROMA_LOC_UNSPECIFIED ? f.chroma_location : ctx.chroma_sample_location;
-  out->chroma_siting = (loc == AVCHROMA_LOC_LEFT || loc == AVCHROMA_LOC_CENTER || loc == AVCHROMA_LOC_TOPLEFT)
-                           ? static_cast<uint8_t>(loc)
-                           : 0;
-  out->chroma_format = layout.chroma_format;
-  out->bit_depth = layout.bit_depth;
-}
-
 // Fills `out` from a CPU frame and hands the frame over as out->ref. False when the layout is unsupported.
 bool publish(ovt_PlaybackDecoder& dec, FramePtr frame, bool hw_decoded, ovt_PlaybackFrame* out) {
   Layout layout;
@@ -406,7 +385,12 @@ bool publish(ovt_PlaybackDecoder& dec, FramePtr frame, bool hw_decoded, ovt_Play
   if (frame->opaque_ref != nullptr && frame->opaque_ref->size >= sizeof(int64_t)) {
     std::memcpy(&out->opaque, frame->opaque_ref->data, sizeof(int64_t));
   }
-  fill_color(*dec.ctx, *frame, layout, &out->color);
+  const unsigned notes =
+      ovt::playback::fill_color_description(*dec.ctx, *frame, layout.chroma_format, layout.bit_depth, &out->color);
+  if ((notes & ovt::playback::kColorRangeUnspecified) != 0 && !dec.range_noted) {
+    dec.range_noted = true;  // §7.6.3: UNSPECIFIED → 0 plus an Info line, once per decoder
+    dec.say(kLogInfo, "playback: colour range unspecified, limited range assumed");
+  }
   out->ref = frame.release();
   return true;
 }

@@ -19,6 +19,7 @@
 #include <deque>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -84,8 +85,9 @@ class PlaybackHost {
   ovt_status unit_bytes(uint32_t unit, std::vector<uint8_t>* out, HostError* err);
   ovt_status pull_ready(HostError* err);
   [[nodiscard]] int resolve_decode_index(const ovt_PlaybackFrame& frame) const noexcept;
-  [[nodiscard]] bool wrap(const ovt_PlaybackFrame& frame, int decode_index, ovt_Picture** out) const;
+  [[nodiscard]] bool wrap(const ovt_PlaybackFrame& frame, int decode_index, ovt_Picture** out);
   void drop_ready() noexcept;
+  void load_stream_color() noexcept;
 
   ovt_Stream* stream_ = nullptr;
   const ovt::io::RandomAccessFile* file_ = nullptr;
@@ -109,6 +111,10 @@ class PlaybackHost {
   uint32_t pushed_since_rap_ = 0;
   uint32_t rejected_since_rap_ = 0;
   uint32_t emitted_since_rap_ = 0;
+  // §7.6.3 colour merge (WI-2.172): the stream's container and VUI colour, absent when unknown.
+  std::optional<ovt_ColorDescription> container_color_;
+  std::optional<ovt_ColorDescription> vui_color_;
+  bool color_conflict_logged_ = false;  // DEC-HDR-0001 is logged once per decoder
 };
 
 // §6.6.1 rule 1: the interleaved Cb,Cr rows of a semi-planar (NV12 / P010) chroma plane, `rows` rows of `width`

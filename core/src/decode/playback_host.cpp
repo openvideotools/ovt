@@ -24,11 +24,14 @@
 
 #include "analysis/session.hpp"
 #include "api/stream_internal.hpp"
+#include "color/merge.hpp"
 #include "container/container.hpp"
+#include "container/isobmff/hdr_summary.h"
 #include "index/rap_map.h"
 #include "io/ovt_file.hpp"
 #include "ovt/abi/playback_decoder_v1.h"
 #include "ovt/cxx/analysis/decoder_plugin_registry.hpp"
+#include "ovt/cxx/jobs.hpp"
 #include "ovt/cxx/log.hpp"
 #include "ovt/decode.h"
 #include "ovt/status.h"
@@ -150,6 +153,7 @@ ovt_status PlaybackHost::open(ovt_Stream& stream, const HostOptions& options, st
   if (const ovt_status st = host->open_table(options, err); st != OVT_OK) {
     return st;
   }
+  host->load_stream_color();
   if (host->frame_count() > 0) {
     const int32_t first_rap = stream.raps.rap_before(0) >= 0 ? stream.raps.rap_before(0) : 0;
     if (const ovt_status st = host->restart_at(first_rap, err); st != OVT_OK) {
@@ -160,6 +164,40 @@ ovt_status PlaybackHost::open(ovt_Stream& stream, const HostOptions& options, st
   }
   *out = std::move(host);
   return OVT_OK;
+}
+
+// WI-2.172 (§7.6.3 merge): the container's and the VUI's colour of the stream, from the track's HdrMetadata (WI-1.223:
+// colr/mdcv/clli/dvcC/dvvC boxes and the parameter sets of the sample entry). With a `colr` box the summary's triple is
+// the container's; without one it is the bitstream's VUI, which then only fills what the decoder leaves unspecified.
+// SPEC-ASSUMPTION(#1081): only Role A (ISOBMFF) tracks have a summary today; elsewhere the decoder's values stand
+// alone. Never fails: a summary that cannot be built leaves both sources absent.
+void PlaybackHost::load_stream_color() noexcept {
+  try {
+    if (stream_->framing != ovt::api::Framing::Container || !stream_->source || !stream_->container->reader) {
+      return;
+    }
+    const std::vector<uint8_t> meta =
+        stream_->container->reader->hdr_metadata(stream_->source->track_index(), ovt::jobs::Cancel::never());
+    if (meta.empty()) {
+      return;
+    }
+    const auto* m = flatbuffers::GetRoot<ovt::fb::HdrMetadata>(meta.data());
+    if (m->color() == nullptr) {
+      return;
+    }
+    const ovt_ColorDescription color =
+        ovt::container::isobmff::color_from_image({m->color()->begin(), m->color()->end()});
+    bool colr = false;
+    if (const auto* signals = m->signals(); signals != nullptr) {
+      for (const auto* sig : *signals) {
+        colr = colr || (sig->present() && sig->source() != nullptr && sig->source()->string_view() == "colr");
+      }
+    }
+    (colr ? container_color_ : vui_color_) = color;
+  } catch (...) {  // the decoder's own values still describe the pictures
+    container_color_.reset();
+    vui_color_.reset();
+  }
 }
 
 PlaybackHost::~PlaybackHost() {
@@ -414,7 +452,7 @@ int PlaybackHost::resolve_decode_index(const ovt_PlaybackFrame& frame) const noe
   return d;
 }
 
-bool PlaybackHost::wrap(const ovt_PlaybackFrame& frame, int decode_index, ovt_Picture** out) const {
+bool PlaybackHost::wrap(const ovt_PlaybackFrame& frame, int decode_index, ovt_Picture** out) {
   const auto* info = index().frames()->Get(static_cast<uint32_t>(decode_index));
   if (frame.chroma_format > 3 || frame.width == 0 || frame.height == 0 || frame.data[0] == nullptr) {
     return false;
@@ -425,7 +463,14 @@ bool PlaybackHost::wrap(const ovt_PlaybackFrame& frame, int decode_index, ovt_Pi
   ovt_Picture& pic = box->picture;
   pic.struct_size = sizeof(ovt_Picture);
   pic.chroma_format = frame.chroma_format;
-  pic.color = frame.color;
+  // §7.6.3: frame side data > codec context (the decoder's frame.color) > container > VUI; DEC-HDR-0001 once.
+  const ovt::color::MergeResult merged = ovt::color::merge_color(
+      frame.color, {container_color_ ? &*container_color_ : nullptr, vui_color_ ? &*vui_color_ : nullptr});
+  pic.color = merged.color;
+  if (!merged.conflict.empty() && !color_conflict_logged_) {
+    color_conflict_logged_ = true;
+    ovt::log::write(ovt::log::Level::Warn, kModule, "DEC-HDR-0001", merged.conflict);
+  }
   pic.id = ovt_FrameId{decode_index, info->id() != nullptr ? info->id()->display_index() : -1};
   pic.pts = info->pts();
   pic.timebase_num = info->timebase_num();
