@@ -145,6 +145,7 @@ Item {
                                "display_caps": displayCapsComponent, "hex": hexComponent,
                                "syntax": syntaxComponent, "statistics": statisticsComponent,
                                "selection_info": selectionInfoComponent,
+                               "block_samples": blockSamplesComponent,
                                "timeline": timelineComponent, "units": unitsComponent})
         }
     }
@@ -234,5 +235,12 @@ Item {
         id: statisticsComponent
 
         StatisticsPanel {}
+    }
+
+    // The Block Samples panel (§11.3.10, WI-2.483): the sample grid of the selected block per stage and plane.
+    Component {
+        id: blockSamplesComponent
+
+        BlockSamplesPanel {}
     }
 }
