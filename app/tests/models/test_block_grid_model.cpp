@@ -44,17 +44,21 @@ constexpr int kStageResidual = 2;
 constexpr int kStageRecon = 0;
 constexpr int kStagePred = 1;
 
+std::size_t index(int a, int b) {
+  return static_cast<std::size_t>(a) * static_cast<std::size_t>(b);
+}
+
 // The residual plane: signed 16-bit, value (x * 7 + y * 13 + bias) % 201 - 100 (negative and positive, deterministic).
 std::int16_t residual_at(int x, int y, int bias) {
   return static_cast<std::int16_t>(((x * 7) + (y * 13) + bias) % 201 - 100);
 }
 
 Bytes residual_plane(int w, int h, int bias) {
-  Bytes bytes(static_cast<std::size_t>(w) * h * 2);
+  Bytes bytes(index(w, h) * 2);
   for (int y = 0; y < h; ++y) {
     for (int x = 0; x < w; ++x) {
       const auto v = static_cast<std::uint16_t>(residual_at(x, y, bias));
-      const std::size_t i = (static_cast<std::size_t>(y) * w + x) * 2;
+      const std::size_t i = (index(w, y) + static_cast<std::size_t>(x)) * 2;
       bytes[i] = static_cast<std::uint8_t>(v & 0xFF);
       bytes[i + 1] = static_cast<std::uint8_t>(v >> 8);
     }
@@ -67,10 +71,10 @@ std::uint8_t recon_at(int x, int y) {
 }
 
 Bytes recon_plane(int w, int h) {
-  Bytes bytes(static_cast<std::size_t>(w) * h);
+  Bytes bytes(index(w, h));
   for (int y = 0; y < h; ++y) {
     for (int x = 0; x < w; ++x) {
-      bytes[(static_cast<std::size_t>(y) * w) + x] = recon_at(x, y);
+      bytes[index(w, y) + static_cast<std::size_t>(x)] = recon_at(x, y);
     }
   }
   return bytes;
@@ -196,7 +200,7 @@ TEST_CASE("BlockGrid: a 32x32 CU in the Residual stage shows the 1024 signed pla
     for (int c = 0; c < 32; ++c) {
       // The expectation reads the blob bytes directly (little-endian int16 at the rect), not the generator.
       const Bytes& blob = f.analyzer.planes.at("a/resid/y");
-      const std::size_t i = ((static_cast<std::size_t>(480 + r) * kW) + 1056 + c) * 2;
+      const std::size_t i = (index(kW, 480 + r) + static_cast<std::size_t>(1056 + c)) * 2;
       const auto expected = static_cast<std::int16_t>(blob[i] | (blob[i + 1] << 8));
       CHECK(f.model.value(r, c) == expected);
       CHECK(f.model.data(f.model.index(r, c), Qt::DisplayRole).toString() == QString::number(expected));
