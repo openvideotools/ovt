@@ -23,7 +23,7 @@ ovt_catch_discover_tests(ovt_tests_decode)
 # (`ctest -R decode_md5`). The reference is the package hash fetched next to the stream (manifest
 # `extract.md5_member`), else the committed per-frame list tests/golden/md5/<id>.md5 (AOM test data), else the FFmpeg
 # decode (§14.5.2). Labels follow the entry's `fast` tag, like the syntax goldens; a stream not fetched is skipped (77),
-# and fails under OVT_REQUIRE_CORPORA=1. SPEC-ASSUMPTION(#1086): that reference order.
+# and fails under OVT_REQUIRE_CORPORA=1. The reference order is §14.5.2's (#1086).
 add_executable(ovt_decode_md5_run test_decode_md5_corpus.cpp md5_support.cpp)
 target_link_libraries(ovt_decode_md5_run PRIVATE ovt_core_objects ovt_test_support ovt::flags)
 ovt_set_license(ovt_decode_md5_run "LGPL-2.1-or-later")
