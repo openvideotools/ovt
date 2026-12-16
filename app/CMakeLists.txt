@@ -126,10 +126,10 @@ function(ovt_studio_add_qml_module target)
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
     list(APPEND qml_files "${app_dir}/qml/panels/PictureView.qml")
-    set(picture_sources "${app_dir}/src/picture_frame.h" "${app_dir}/src/picture_host.h"
-                        "${app_dir}/src/picture_host.cpp"
-                        "${app_dir}/src/picture_overlays.h" "${app_dir}/src/picture_overlays.cpp"
-                        "${app_dir}/src/picture_overlay_feed.h" "${app_dir}/src/picture_overlay_feed.cpp")
+    set(picture_sources
+        "${app_dir}/src/picture_frame.h" "${app_dir}/src/picture_host.h" "${app_dir}/src/picture_host.cpp"
+        "${app_dir}/src/picture_overlays.h" "${app_dir}/src/picture_overlays.cpp"
+        "${app_dir}/src/picture_overlay_feed.h" "${app_dir}/src/picture_overlay_feed.cpp")
   endif()
   # The Statistics panel's charts are Qt Graphs 2D (GraphsView, Qt >= 6.8); StatisticsCharts.qml exists only where the
   # module does (the panel loads it by URL and shows the table alone otherwise).
