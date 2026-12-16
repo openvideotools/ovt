@@ -3,10 +3,10 @@
 //
 // The playback decoders of ovt-plugin-ffmpeg (chapter 07 §7.6.3 "Playback decoders", WI-2.171): the
 // ovt_playback_decoder_v1 table of ovt/abi/playback_decoder_v1.h over libavcodec. One ovt_PlaybackDecoder drives one
-// AVCodecContext: the software decoder (`libdav1d` for AV1, the native decoders otherwise) with libavcodec's frame
-// threading; the hardware paths (VideoToolbox, MediaCodec, VA-API, hwaccel_*.cpp) are WI-2.171d and plug into
-// open() ahead of the software decoder, with get_format() and av_hwframe_transfer_data() picking up here
-// (FF_THREAD_FRAME: pixels are deterministic, only the side data of the analysis decoder is not, #302). Packets go in
+// AVCodecContext: a hardware path of playback_hw.hpp when the host prefers hardware and the platform has one for the
+// codec (VideoToolbox, MediaCodec, VA-API; hwaccel_*.cpp, WI-2.171d), else the software decoder (`libdav1d` for AV1,
+// the native decoders otherwise) with libavcodec's frame threading (FF_THREAD_FRAME: pixels are deterministic, only
+// the side data of the analysis decoder is not, #302). Packets go in
 // as libavformat delivers them (extradata set from the stream's codec_private, so length-prefixed and Annex B inputs
 // both work), frames come out in output order with the packet's pts and the host's opaque ordinal
 // (AV_CODEC_FLAG_COPY_OPAQUE), as an AVFrame reference the host releases independently of the decoder.
@@ -17,6 +17,7 @@
 // decodes.
 
 #include "ovt/abi/playback_decoder_v1.h"
+#include "playback_hw.hpp"
 
 extern "C" {
 #include <libavcodec/avcodec.h>
@@ -24,6 +25,7 @@ extern "C" {
 #include <libavutil/buffer.h>
 #include <libavutil/error.h>
 #include <libavutil/frame.h>
+#include <libavutil/hwcontext.h>
 #include <libavutil/mem.h>
 #include <libavutil/pixdesc.h>
 #include <libavutil/rational.h>
@@ -47,6 +49,7 @@ namespace {
 constexpr uint32_t kOpenV1Size = offsetof(ovt_PlaybackOpen, log_user) + sizeof(ovt_PlaybackOpen::log_user);
 constexpr uint32_t kFrameV1Size = offsetof(ovt_PlaybackFrame, ref) + sizeof(ovt_PlaybackFrame::ref);
 constexpr int kLogInfo = 2;  // chapter 0 §0.6.1 levels: 0 trace, 1 debug, 2 info, 3 warn, 4 error, 5 fatal
+constexpr int kLogDebug = 1;
 // The largest picture libavcodec may allocate, as the analysis decoder's (H264Analysis::kMaxPictureSamples, §7.6.3):
 // H.264 Level 6.2 MaxFS (= H.265 Level 6.2 MaxLumaPs) plus stride-alignment slack; fuzzing builds use Level 3.1.
 constexpr int64_t kMaxPictureSamples = (int64_t{139264} * 256) + (int64_t{64} * 16888);
@@ -136,11 +139,16 @@ struct ovt_PlaybackDecoder {
   bool ended = false;          // libavcodec returned EOF after the drain
   ovt_playback_log_fn log = nullptr;
   void* log_user = nullptr;
+  AVBufferRef* hw_device = nullptr;
+  AVPixelFormat hw_pix_fmt = AV_PIX_FMT_NONE;  // the format get_format() picks on a hardware path
+  bool hw_active = false;                      // a hardware path is open (info() names it)
+  bool hw_fell_back = false;                   // get_format() had to fall back to a software format mid-stream
 
   ~ovt_PlaybackDecoder() {
     ready.clear();
     av_packet_free(&pkt);
     avcodec_free_context(&ctx);
+    av_buffer_unref(&hw_device);
   }
 
   void say(int level, const std::string& msg) const noexcept {
@@ -164,10 +172,23 @@ std::span<const AVPixelFormat> offered_formats(const AVPixelFormat* fmts) noexce
   return {fmts, n};
 }
 
-// AVCodecContext.get_format: the first software format (WI-2.171d prefers the hardware format of an open hardware
-// path here and logs the "falls back once" of §7.6.3 when the stream rejects it).
-AVPixelFormat choose_format(AVCodecContext* /*ctx*/, const AVPixelFormat* fmts) {
+// AVCodecContext.get_format: the hardware pixel format when libavcodec offers it, else the first software format
+// (libavcodec then decodes in software with the same context: the "falls back once" of §7.6.3).
+AVPixelFormat choose_format(AVCodecContext* ctx, const AVPixelFormat* fmts) {
+  auto* dec = static_cast<ovt_PlaybackDecoder*>(ctx->opaque);
   const std::span<const AVPixelFormat> offered = offered_formats(fmts);
+  if (dec->hw_pix_fmt != AV_PIX_FMT_NONE) {
+    if (std::ranges::find(offered, dec->hw_pix_fmt) != offered.end()) {
+      return dec->hw_pix_fmt;
+    }
+    if (!dec->hw_fell_back) {
+      dec->hw_fell_back = true;
+      dec->hw_active = false;
+      dec->info = dec->codec_name + " / software (" + std::string(av_get_pix_fmt_name(dec->hw_pix_fmt)) +
+                  " rejected the stream)";
+      dec->say(kLogInfo, "playback: " + dec->info);
+    }
+  }
   for (const AVPixelFormat fmt : offered) {
     const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(fmt);
     if (d != nullptr && (d->flags & AV_PIX_FMT_FLAG_HWACCEL) == 0) {
@@ -177,9 +198,9 @@ AVPixelFormat choose_format(AVCodecContext* /*ctx*/, const AVPixelFormat* fmts) 
   return offered.empty() ? AV_PIX_FMT_NONE : offered.front();
 }
 
-// Allocates and opens the AVCodecContext of `codec` for `open`.
+// Allocates and opens the AVCodecContext of `codec` for `open`; `hw` is the prepared hardware path or nullptr.
 ovt_status open_context(ovt_PlaybackDecoder& dec, const AVCodec* codec, const ovt_PlaybackOpen& open,
-                        std::string* why) {
+                        ovt::playback::HwOpenResult* hw, std::string* why) {
   dec.ctx = avcodec_alloc_context3(codec);
   if (dec.ctx == nullptr) {
     return OVT_E_NOMEM;
@@ -187,6 +208,10 @@ ovt_status open_context(ovt_PlaybackDecoder& dec, const AVCodec* codec, const ov
   AVCodecContext* ctx = dec.ctx;
   ctx->opaque = &dec;
   ctx->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
+  // After reset() at an open-GOP I picture (H.264 recovery point SEI), libavcodec marks the pictures it decodes before
+  // that I picture leaves its reorder queue as "not recovered" and would drop them, though they only reference the I
+  // picture; the host chooses the random access point and skips the leading pictures itself (§7.6.3 Seeking).
+  ctx->flags |= AV_CODEC_FLAG_OUTPUT_CORRUPT;
   ctx->apply_cropping = 0;  // the host crops: ovt_Picture carries the coded planes and the crop rectangle
   ctx->pkt_timebase = open.timebase_den > 0 ? AVRational{open.timebase_num, open.timebase_den} : AVRational{0, 1};
   ctx->thread_count = open.threads > 0 ? open.threads : 0;
@@ -198,6 +223,15 @@ ovt_status open_context(ovt_PlaybackDecoder& dec, const AVCodec* codec, const ov
 #else
   ctx->max_pixels = kMaxPictureSamples;
 #endif
+  if (hw != nullptr) {
+    dec.hw_pix_fmt = hw->hw_pix_fmt;
+    if (hw->device != nullptr) {
+      ctx->hw_device_ctx = av_buffer_ref(hw->device);
+      if (ctx->hw_device_ctx == nullptr) {
+        return OVT_E_NOMEM;
+      }
+    }
+  }
   if (open.coded_width > 0 && open.coded_height > 0 &&
       open.coded_width <= static_cast<uint32_t>(std::numeric_limits<int>::max()) &&
       open.coded_height <= static_cast<uint32_t>(std::numeric_limits<int>::max())) {
@@ -342,16 +376,14 @@ bool publish(ovt_PlaybackDecoder& dec, FramePtr frame, bool hw_decoded, ovt_Play
   if (frame->width <= 0 || frame->height <= 0) {
     return false;
   }
-  for (int i = 0; i < layout.planes; ++i) {
+  const int filled = layout.semi_planar ? 2 : layout.planes;  // NV12 / P010: Y and the CbCr plane, data[2] empty
+  for (int i = 0; i < filled; ++i) {
     out->data[i] = frame->data[i];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index): i < 3
     out->stride[i] = frame->linesize[i] > 0 ? static_cast<uint32_t>(frame->linesize[i]) : 0;
     if (out->data[i] == nullptr || out->stride[i] == 0) {
+      dec.say(kLogInfo, "playback: dropped a frame with an empty plane " + std::to_string(i));
       return false;
     }
-  }
-  if (layout.semi_planar) {
-    out->data[2] = nullptr;
-    out->stride[2] = 0;
   }
   out->width = static_cast<uint32_t>(frame->width);
   out->height = static_cast<uint32_t>(frame->height);
@@ -388,13 +420,68 @@ const char* api_describe() noexcept {
   return text.c_str();
 }
 
+// A hardware frame copied to CPU memory (av_hwframe_transfer_data), properties kept; nullptr when the copy fails.
+FramePtr transfer_to_cpu(ovt_PlaybackDecoder& dec, const AVFrame& hw) {
+  FramePtr sw(av_frame_alloc());
+  if (!sw) {
+    return nullptr;
+  }
+  if (const int rc = av_hwframe_transfer_data(sw.get(), &hw, 0); rc < 0) {
+    dec.say(kLogInfo, "playback: av_hwframe_transfer_data failed: " + av_error_text(rc));
+    return nullptr;
+  }
+  if (av_frame_copy_props(sw.get(), &hw) < 0) {
+    return nullptr;
+  }
+  return sw;
+}
+
 int api_supports(uint8_t codec) noexcept {
   const AVCodecID id = codec_id_of(codec);
   if (id == AV_CODEC_ID_NONE) {
     return 0;
   }
-  // WI-2.171d adds the codecs a platform decodes in hardware only (av1 on a VA-API host without dav1d).
-  return software_decoder(id) != nullptr ? 1 : 0;
+  if (software_decoder(id) != nullptr) {
+    return 1;
+  }
+  // A platform may decode a codec in hardware only (av1 on a VA-API host without dav1d).
+  for (const ovt::playback::HwPath& path : ovt::playback::hw_paths()) {
+    ovt::playback::HwOpenResult probe;
+    std::string why;
+    if (path.prepare(id, nullptr, &probe, &why)) {
+      av_buffer_unref(&probe.device);
+      return 1;
+    }
+  }
+  return 0;
+}
+
+// Tries the hardware paths of hw_mask in order; true when one opened (dec.ctx is live, dec.info names the path).
+// A path that prepares but fails to open is logged at level 2 and the next one is tried (§7.6.3 "falls back").
+bool open_hardware(ovt_PlaybackDecoder& dec, AVCodecID id, const ovt_PlaybackOpen& open) {
+  std::string why;
+  for (const ovt::playback::HwPath& path : ovt::playback::hw_paths()) {
+    if ((open.hw_mask & path.mask_bit) == 0) {
+      continue;
+    }
+    ovt::playback::HwOpenResult hw;
+    if (!path.prepare(id, open.java_vm, &hw, &why)) {
+      dec.say(kLogDebug, "playback: " + std::string(path.name) + " unavailable for " + dec.codec_name + ": " + why);
+      continue;
+    }
+    const ovt_status st = open_context(dec, hw.codec, open, &hw, &why);
+    av_buffer_unref(&hw.device);
+    if (st == OVT_OK) {
+      dec.hw_active = true;
+      dec.info = dec.codec_name + " / " + hw.name;
+      return true;
+    }
+    dec.say(kLogInfo, "playback: " + std::string(path.name) + " failed to open for " + dec.codec_name + " (" + why +
+                          "), falling back");
+    avcodec_free_context(&dec.ctx);
+    dec.hw_pix_fmt = AV_PIX_FMT_NONE;
+  }
+  return false;
 }
 
 ovt_status api_open(const ovt_PlaybackOpen* open, ovt_PlaybackDecoder** out) noexcept {
@@ -420,11 +507,16 @@ ovt_status api_open(const ovt_PlaybackOpen* open, ovt_PlaybackDecoder** out) noe
       return OVT_E_NOMEM;
     }
     std::string why;
-    // 1. The hardware paths of this platform, in preference order (§7.6.3 table): WI-2.171d. Until then no path
-    //    exists, so REQUIRE_HW fails and PREFER_HW falls back to software with the §7.6.3 log line.
-    if (open->prefer_hw == OVT_PLAYBACK_REQUIRE_HW) {
-      dec->say(kLogInfo, "playback: no hardware decoder for " + dec->codec_name + " on this machine");
-      return OVT_E_UNSUPPORTED;
+    // 1. The hardware paths of this platform, in preference order (§7.6.3 table).
+    if (open->prefer_hw != OVT_PLAYBACK_SOFTWARE) {
+      if (open_hardware(*dec, id, *open)) {
+        *out = dec.release();
+        return OVT_OK;
+      }
+      if (open->prefer_hw == OVT_PLAYBACK_REQUIRE_HW) {
+        dec->say(kLogInfo, "playback: no hardware decoder for " + dec->codec_name + " on this machine");
+        return OVT_E_UNSUPPORTED;
+      }
     }
     // 2. The software decoder.
     const AVCodec* sw = software_decoder(id);
@@ -432,7 +524,7 @@ ovt_status api_open(const ovt_PlaybackOpen* open, ovt_PlaybackDecoder** out) noe
       dec->say(kLogInfo, "playback: no software decoder for " + dec->codec_name + " in this libavcodec build");
       return OVT_E_UNSUPPORTED;
     }
-    const ovt_status st = open_context(*dec, sw, *open, &why);
+    const ovt_status st = open_context(*dec, sw, *open, nullptr, &why);
     if (st != OVT_OK) {
       dec->say(kLogInfo, "playback: " + why);
       return st;
@@ -458,8 +550,8 @@ const char* api_info(const ovt_PlaybackDecoder* dec) noexcept {
   return dec != nullptr ? dec->info.c_str() : "";
 }
 
-int api_is_hardware(const ovt_PlaybackDecoder* /*dec*/) noexcept {
-  return 0;  // WI-2.171d: 1 while a hardware path is open
+int api_is_hardware(const ovt_PlaybackDecoder* dec) noexcept {
+  return dec != nullptr && dec->hw_active ? 1 : 0;
 }
 
 ovt_status api_push(ovt_PlaybackDecoder* dec, const uint8_t* data, size_t size, int64_t pts, int64_t dts,
@@ -606,8 +698,14 @@ ovt_status api_next(ovt_PlaybackDecoder* dec, ovt_PlaybackFrame* out) noexcept {
       }
       FramePtr frame = std::move(dec->ready.front());
       dec->ready.pop_front();
-      // WI-2.171d: a frame in the hardware format is copied to CPU memory (av_hwframe_transfer_data) first.
-      if (publish(*dec, std::move(frame), /*hw_decoded=*/false, out)) {
+      const bool hw = dec->hw_pix_fmt != AV_PIX_FMT_NONE && frame->format == dec->hw_pix_fmt;
+      if (hw) {
+        frame = transfer_to_cpu(*dec, *frame);
+        if (!frame) {
+          continue;  // the copy failed: this frame is lost, the stream goes on
+        }
+      }
+      if (publish(*dec, std::move(frame), hw, out)) {
         return OVT_OK;
       }
     }
@@ -649,5 +747,12 @@ extern "C" const ovt_PlaybackDecoderApi* ovt_playback_decoder_v1_builtin(void) {
 #else
 extern "C" OVT_PLUGIN_EXPORT const ovt_PlaybackDecoderApi* ovt_playback_decoder_v1(void) {
   return &kApi;
+}
+#endif
+
+#if !defined(OVT_PLAYBACK_HAVE_HW)
+// No hardware path compiled in (OVT_ENABLE_HW_DECODE=OFF or a platform without one): hwaccel_*.cpp define this.
+std::span<const ovt::playback::HwPath> ovt::playback::hw_paths() noexcept {
+  return {};
 }
 #endif

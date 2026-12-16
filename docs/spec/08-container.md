@@ -1847,14 +1847,14 @@ Common conventions for every WI below: all code is C++20 under `core/src/contain
 **Notes / pitfalls:** public C header: the signature follows `ovt_container_validate` (by-value `ovt_Buffer`, rule 3b) and needs the Fable reviewer's approval (Karl's 2026-11-09 ruling); do not add a second `Demuxer` lifetime to the handle, open and close it inside the call.
 
 ### WI-1.233 — Extract `codec_private` for plugin `create()` and integrate with the plugin host
-**Goal:** Deliver `avcC/hvcC/av1C` bytes (or `nullptr` for Annex B) to `ovt_AnalysisDecoderApi::create` for both unit-source policies.
+**Goal:** Extract the `avcC/hvcC/av1C` bytes (or `nullptr` for Annex B) for `ovt_AnalysisDecoderApi::create` for both unit-source policies (`resolve_codec_private()`, `annexb_parameter_sets()`); the hand-over itself into the container-backed `AnalysisSession` is WI-4.215 step 4 (#1060).
 **Depends on:** WI-1.232, WI-2.150 (plugin registry).
 **Produces:** `core/src/demux/codec_private.cpp`; reuses `unit_source_policy()` from `core/src/container/unit_source.cpp` (added by WI-1.131, #953); tests `codec_private_test.cpp`.
 **Interface:** §8.7.6 table; backbone §0.6.2 `create(codec_private, len, threads, out)`; `CNT-0001`.
 **Steps:** 1. Table rows for H264/HEVC/AV1/VP9 and Annex B detection. 2. Prefer `TrackInfo.codec_private[0]` when a tree exists. 3. Reuse `unit_source_policy(format)` and `CNT-0001` from WI-1.131 (#953). 4. Annex B parameter-set pre-push ordering helper for chapter 7. 5. Tests comparing Role A and Role B bytes.
 **Acceptance tests:** 1. Given `hev1_main10.mp4`, When extracted, Then `codec_private_fourcc == "hvcC"` and bytes equal the `hvcC` payload from the tree (`[demux][codec_private]`). 2. Given `syn_h265_gop60_1080p.265` (chapter 14 §14.3.3 recipe 26, Annex B), When the demuxer opens it, Then `codec_private` is empty and the first three units pushed are VPS/SPS/PPS. 3. Given `syn_av1_gop60_1080p.ivf` (chapter 14 §14.3.3 recipe 26), When the demuxer opens it, Then `fourcc == "none"`.
 **Size:** S.
-**Notes / pitfalls:** libavformat `extradata` for `mov` AVC is the `avcC` payload exactly; for Matroska it is `CodecPrivate` (same bytes).
+**Notes / pitfalls:** libavformat `extradata` for `mov` AVC is the `avcC` payload exactly; for Matroska it is `CodecPrivate` (same bytes). Done at the extraction scope (PR #1038); passing the bytes to `create()` for container-backed streams moved to WI-4.215 step 4 (#1060, phase 4 M4.2) — low impact because the FFmpeg plugin ignores `extradata` and the Session's §7.5.3 A3 step pushes the parameter sets from the index; the `annexb` pre-push there must not duplicate A3's sets.
 
 ### WI-1.234 — Implement the byte service: page cache, `ovt_container_bytes`, `ovt_container_box_at` and the unit-bytes path
 **Goal:** Provide the only byte-access path for the GUI/CLI/Python with a bounded LRU cache.

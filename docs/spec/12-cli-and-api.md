@@ -1108,7 +1108,7 @@ typedef struct ovt_Decoder ovt_Decoder;
 ovt_status ovt_decoder_open(ovt_Stream*, int prefer_hw /*0 software, 1 hw if available, 2 hw required*/, ovt_Decoder** out);
 ovt_status ovt_decoder_open_with(ovt_Stream*, const char* decoder_id /*"ffmpeg:hevc_videotoolbox","dav1d","ffmpeg:hevc"*/, ovt_Decoder** out);
 const char* ovt_decoder_id(const ovt_Decoder*);
-ovt_status ovt_decoder_seek(ovt_Decoder*, int display_index);          /* seeks to the RAP <= target; subsequent next() returns from target */
+ovt_status ovt_decoder_seek(ovt_Decoder*, int display_index);          /* seeks to the RAP <= target; subsequent next() returns from target; a display index no picture carries positions on the next output picture (§7.6.3 Seeking, #1066) */
 ovt_status ovt_decoder_next(ovt_Decoder*, ovt_Picture** out);          /* backbone §0.6.1 signature; OVT_OK with *out == NULL at end of stream; *out carries one reference owned by the caller (ovt_picture_release) */
 ovt_status ovt_decoder_frame(ovt_Decoder*, int display_index, ovt_Picture** out);  /* seek + decode shortcut; same ownership as ovt_decoder_next */
 void       ovt_decoder_close(ovt_Decoder*);   /* pictures still referenced by the caller remain valid (they own their planes) */

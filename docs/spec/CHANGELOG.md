@@ -2,6 +2,29 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc90 — 2026-12-14
+
+PATCH-level: follow-up wording after WI-1.123b (PR #1070) landed; no requirement, interface or schema changes.
+
+- `07-bitstream-and-decoders.md` §7.3.9 Notes (#1066): the C.5.2 output model is now in the WI-1.123 DPB model (WI-1.123b, PR #1070); `DpbStepResult::discarded_by_no_output_of_prior_pics` lists the decode indices of the pictures emptied without output at the IRAP (a list rather than a flag: they precede the picture that carries the flag) and the builder clears `shown` for them, so `display_order` and `ovt_stream_frame_count` match conforming-decoder output; `PicLatencyCount` increments only for waiting pictures that follow the current one in output order (C.5.2.3).
+- §7.3.10.2 and the WI-1.123b Produces line name the list; §7.6.3 Seeking and WI-2.171c acceptance test 1 drop the "until WI-1.123b lands" qualifier (the gap rule itself stays).
+
+## 1.0.0-rc89 — 2026-12-14
+
+PATCH-level: one accepted `spec-question` answer with a new follow-up work item, and one wording nit; no public interface or schema changes.
+
+- `07-bitstream-and-decoders.md` (#1066, Fable reviewer ruling): §7.3.9 S6 `shown` rule gains `&& !discarded_by_no_output_of_prior_pics` and S9 excludes those pictures from `display_order`; new §7.3.9 Notes say the index over-counts them (and `ovt_stream_frame_count` with it) until WI-1.123b lands; §7.3.10.2 gains the sentence next to the RASL one (H.265 C.5.2.2: coded `no_output_of_prior_pics_flag` for IDR/BLA, inferred 1 for a CRA with `NoRaslOutputFlag = 1`; `shown = false`, `display_index = −1`, no Diagnostic); §7.6.3 Seeking records that the playback host returns exactly what the decoder outputs and a seek to a display index no picture carries positions on the next output picture; WI-2.171c acceptance test 1 compares in output order and tolerates such gaps.
+- NEW `### WI-1.123b` (phase 1, S, depends on WI-1.123; §16.4 row, counts 1 → 137, total 413): H.265 C.5.2 output model in the WI-1.123 DPB model; acceptance tests over `jctvc_RAP_B_Bossen_2` (83 → 80 shown), `jctvc_NoOutPrior_A_Qualcomm_1` (43 → 40) and `core/tests/data/container_stream/hevc_eos_cra.hevc` (19 → 17), with the index goldens and `test_index_vs_ffprobe` expectations updated in the same PR.
+- `12-cli-and-api.md` §12.3.9: `ovt_decoder_seek()` comment records the gap rule (the `ovt/decode.h` wording of WI-2.171c).
+- `07-bitstream-and-decoders.md` WI-2.171e acceptance test 1: "identical across the four (access unit delimiters the TS muxer inserts set aside)".
+
+## 1.0.0-rc88 — 2026-12-14
+
+PATCH-level: two follow-up amendments to already accepted rulings; no requirement, interface or schema changes.
+
+- `08-container.md` WI-1.233: Goal now names the extraction functions (`resolve_codec_private()`, `annexb_parameter_sets()`) and points the hand-over into the container-backed `AnalysisSession` at WI-4.215 step 4 (#1060); Notes record that WI-1.233 is Done at the extraction scope (PR #1038) and that the `create()` hand-over moved to WI-4.215 (phase 4 M4.2) with the rule that the `annexb` pre-push must not duplicate A3's parameter sets.
+- `07-bitstream-and-decoders.md` WI-2.171e (after PR #1064): `UnitCursor` yields the unframed unit bytes at `file_span` (prefix excluded as `Unit.file_span` is); the host frames them in `push_units()` (WI-2.171c step 2: start codes for H.26x, `obu_size` inserted and `obu_has_size_field` set for AV1 Annex B); Produces adds `session.{hpp,cpp}` and the tiny synthetic MPEG-TS remux fixtures `core/tests/data/container_stream/{h264,hevc}.mpegts`; AT1 compares Annex B, ISOBMFF, Matroska and MPEG-TS (`CNT-0001`) fixtures of the same stream; Notes say `mkv_test3` is not a `CNT-0001` case (WI-1.126c locates its stripped prefix).
+
 ## 1.0.0-rc87 — 2026-12-13
 
 PATCH-level: records one accepted `spec-question` answer and two wording corrections. No requirement, schema, CLI grammar or public C API changes.
