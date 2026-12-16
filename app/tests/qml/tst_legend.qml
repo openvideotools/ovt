@@ -46,8 +46,9 @@ TestCase {
     function test_rows_follow_the_model_in_order() {
         OverlayModes.mode = 3
         const rows = OverlayModes.legend()
-        if (rows.length === 0)
+        if (!OverlayModes.hasRenderLegend)
             skip("this build has no libovt-render legend")
+        verify(rows.length > 0)
         const panel = createTemporaryObject(panelComponent, testCase)
         verify(panel !== null)
         const list = findChild(panel, "legendList")
@@ -58,7 +59,7 @@ TestCase {
             // Delegates are created lazily as the view scrolls to them.
             tryVerify(() => findChild(list, "legendEntry" + i) !== null)
             const entry = findChild(list, "legendEntry" + i)
-            verify(entry.Accessible.name.indexOf(rows[i].name) === 0)
+            compare(findChild(entry, "legendLabel").text, rows[i].name)
             verify(findChild(entry, "legendSwatch") !== null)
         }
     }
@@ -90,8 +91,9 @@ TestCase {
     function test_click_toggles_the_layer() {
         OverlayModes.mode = 3
         const rows = OverlayModes.legend()
-        if (rows.length === 0)
+        if (!OverlayModes.hasRenderLegend)
             skip("this build has no libovt-render legend")
+        verify(rows.length > 0)
         const panel = createTemporaryObject(panelComponent, testCase)
         const list = findChild(panel, "legendList")
         const layer = rows[0].layer

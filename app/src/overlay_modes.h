@@ -73,10 +73,12 @@ class OverlayModes : public QObject {
   Q_PROPERTY(bool hasAnalysis READ hasAnalysis WRITE setHasAnalysis NOTIFY changed)
   Q_PROPERTY(quint32 highlightClass READ highlightClass WRITE setHighlightClass NOTIFY changed)
   Q_PROPERTY(QString modeName READ modeName NOTIFY changed)
-  // "hidden" (no overlay in this mode), "pending" (the mode needs a FrameAnalysis that is missing) or "ready".
   // legend() and gradient() as properties, so QML bindings re-evaluate when the mode, toggles or palette change.
   Q_PROPERTY(QVariantList legendEntries READ legend NOTIFY changed)
   Q_PROPERTY(QVariantMap heatmapGradient READ gradient NOTIFY changed)
+  // Whether this build links libovt-render, i.e. whether legend() can list entries at all.
+  Q_PROPERTY(bool hasRenderLegend READ hasRenderLegend CONSTANT)
+  // "hidden" (no overlay in this mode), "pending" (the mode needs a FrameAnalysis that is missing) or "ready".
   Q_PROPERTY(QString legendState READ legendState NOTIFY changed)
 
  public:
@@ -112,6 +114,13 @@ class OverlayModes : public QObject {
   void setHighlightClass(quint32 layer_bit);
   [[nodiscard]] QString modeName() const;
   [[nodiscard]] QString legendState() const;
+  [[nodiscard]] static constexpr bool hasRenderLegend() {
+#if defined(OVT_HAVE_RENDER)
+    return true;
+#else
+    return false;
+#endif
+  }
 
   // Connects the model to the application's singletons (Main.qml, after StreamSessions.bind): `hasAnalysis` follows the
   // FrameAnalysisStore of `host` for the frame `selection` names, `codec` follows the active track of `sessions`, and

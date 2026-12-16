@@ -95,6 +95,7 @@ Item {
                         border.color: OvtStyle.textMuted
                     }
                     Label {
+                        objectName: "legendLabel"
                         Layout.fillWidth: true
                         text: row.modelData.name
                         elide: Text.ElideRight
