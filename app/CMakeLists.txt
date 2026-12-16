@@ -144,8 +144,9 @@ function(ovt_studio_add_qml_module target)
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)
     list(APPEND qml_files "${app_dir}/qml/dock/${name}.qml")
   endforeach()
+  # The HDR monitor window (WI-1.463b) is a second window: desktop only, like floating panels (§11.2.1).
   if(NOT ANDROID)
-    list(APPEND qml_files "${app_dir}/qml/dock/DockFloatingWindow.qml")
+    list(APPEND qml_files "${app_dir}/qml/dock/DockFloatingWindow.qml" "${app_dir}/qml/HdrMonitorWindow.qml")
   endif()
   foreach(file IN LISTS qml_files)
     get_filename_component(alias "${file}" NAME)
@@ -248,6 +249,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/render_stub.cpp"
     "${app_dir}/src/models/hdr_metadata_model.h"
     "${app_dir}/src/models/hdr_metadata_model.cpp"
+    "${app_dir}/src/models/hdr_monitor_window.h"
+    "${app_dir}/src/models/hdr_monitor_window.cpp"
     "${app_dir}/src/native_surface_host.h"
     "${app_dir}/src/native_surface_host.cpp"
     "${app_dir}/src/models/hex_model.h"

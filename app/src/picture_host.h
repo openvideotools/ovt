@@ -105,6 +105,10 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(ovt::app::NativeSurfaceHost* nativeHost READ native_host WRITE set_native_host NOTIFY nativeHostChanged)
   Q_PROPERTY(bool nativeActive READ native_active NOTIFY statsChanged)
   Q_PROPERTY(QString outputEncoding READ output_encoding NOTIFY statsChanged)
+  // HDR monitor window (WI-1.463b, §11.2.1): the host whose picture this one shows (the main window's Picture). Every
+  // picture the followed host takes (set_picture, the A/B swap) is set here in the same event-loop turn, so this
+  // item's next frame shows it and the frame is decoded once. null = the host is fed on its own.
+  Q_PROPERTY(ovt::app::PictureHost* follow READ follow WRITE set_follow NOTIFY followChanged)
 
  public:
   explicit PictureHost(QQuickItem* parent = nullptr);
@@ -194,6 +198,8 @@ class PictureHost : public QQuickRhiItem {
   [[nodiscard]] bool native_active() const noexcept { return stats_.native; }
   [[nodiscard]] QString output_encoding() const { return stats_.encoding; }
   [[nodiscard]] const PictureHostStats& stats() const noexcept { return stats_; }
+  [[nodiscard]] PictureHost* follow() const { return follow_; }
+  void set_follow(PictureHost* source);
 
   // Called by the renderer during synchronize() (GUI thread blocked); the change signal is queued to the GUI thread.
   void report_stats(const PictureHostStats& stats);
@@ -204,6 +210,7 @@ class PictureHost : public QQuickRhiItem {
   void pictureChanged();
   void statsChanged();
   void nativeHostChanged();
+  void followChanged();
 
  protected:
   QQuickRhiItemRenderer* createRenderer() override;
@@ -254,6 +261,9 @@ class PictureHost : public QQuickRhiItem {
   QPointer<NativeSurfaceHost> native_host_;
   QMetaObject::Connection native_target_connection_;
   QMetaObject::Connection native_refresh_connection_;
+  QPointer<PictureHost> follow_;
+  QMetaObject::Connection follow_connection_;
+  QMetaObject::Connection follow_destroyed_connection_;
 };
 
 }  // namespace ovt::app
