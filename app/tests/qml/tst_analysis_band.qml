@@ -89,6 +89,7 @@ TestCase {
         Selection.clearSelection("test")
     }
     function cleanup() {
+        OverlayModes.mode = 1
         testSetup.detachAnalysis()
         Project.closeAll()
         Selection.clearSelection("test")
@@ -136,10 +137,10 @@ TestCase {
         verify(!band.visible)  // no analysis session: no band, and A is disabled
         verify(!fakeActions.isEnabled("analysis.frame"))
 
+        // The Picture panel asks for the frame by itself while an overlay mode needs block data (WI-2.481b); this test
+        // is the `A` key flow, so it shows the plain picture (mode 11) first.
+        OverlayModes.mode = 11
         testSetup.attachAnalysis(true)
-        // The Picture panel asks for the frame by itself while an overlay mode needs block data and Auto-analyse is on
-        // (WI-2.481b); this test is the `A` key flow, which is what Auto-analyse off leaves.
-        AnalysisHost.store.autoAnalyse = false
         verify(fakeActions.isEnabled("analysis.frame"))
         compare(AnalysisHost.store.currentDecodeIndex, 5)
         verify(!band.visible)  // nothing requested yet
