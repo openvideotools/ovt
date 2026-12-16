@@ -174,11 +174,11 @@ TEST_CASE("overlay_modes_toggles: P, L, H/D and K are global or per-mode as §11
   REQUIRE(m.activate("overlays.dec"));
   CHECK_FALSE(m.hex());
 
-  CHECK_FALSE(m.cvdPalette());
+  CHECK_FALSE(m.config().cvd_palette);
   REQUIRE(m.activate("overlays.colourBlindSafe"));
-  CHECK(m.cvdPalette());  // K is global (the render side, OverlayConfig::cvd_palette, is the follow-up part)
+  CHECK(m.config().cvd_palette);  // K reaches OverlayConfig (and so the WI-2.437 cache key)
   m.setMode(7);
-  CHECK(m.cvdPalette());
+  CHECK(m.config().cvd_palette);
 
   CHECK_FALSE(m.activate("overlays.nope"));
   CHECK_FALSE(OverlayModes::handles("view.zoom.fit"));

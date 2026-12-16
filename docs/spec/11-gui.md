@@ -353,6 +353,7 @@ Derived tabs: **Tracks** (id, handler, codec fourcc + profile string, dimensions
 **Interactions.** Hover a cell → Picture probe moves to that sample; click → pins probe; wheel scrolls; `Ctrl+wheel` adjusts font size.
 **States.** "Select a block"; "Stage not exported by plugin" per tab (disabled tab with tooltip from `ovt_AnalysisCaps.plane_stages`); loading (plane job).
 **Performance.** Max block 128×128 (AV1 SB) = 16 k cells → `TableView` virtualised; values read directly from the plane blob with stride arithmetic.
+**Plane requests (#1082).** The GUI chooses `plane_stage_mask` for its `ovt_analysis_frame()` requests (`CoreFrameAnalyzer`, WI-2.480): all seven `PlaneStage` bits (the plugin intersects them with `ovt_AnalysisCaps.plane_stages`) **only while the Block Samples panel is open** (visible in a dock group or in the compact view), mask 0 otherwise. A frame analysed before the panel opened carries no planes; the panel's Analyse action re-analyses the selected frame on demand (the store keys grids by frame only, so the re-analysis replaces the record). Consequence: opening the panel costs one re-analysis of the selected frame; new requests carry 0 once it closes, but planes already standing in the plugin for the current decoder lifetime still arrive and are stored (§7.5.3), so the plane LRU (4 frames, 2 on Android, §0.7.3) fills only after the panel has been opened and empties as those frames age out. Wiring is WI-2.483b.
 
 ### 11.3.11 Reference / GOP graph
 
@@ -1004,7 +1005,17 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Steps:** 1. Grid model over plane blobs. 2. Stage/plane combos. 3. Hex/dec and signed display. 4. Compare-with-B column.
 **Acceptance tests:** 1. Given a 32×32 CU selected, When the Residual stage is chosen, Then the grid shows 1024 signed values equal to the plane blob at the rect (test reads the blob directly). 2. Given that grid, When the hex toggle is set, Then values render as `0x…`.
 **Size:** M.
-**Notes / pitfalls:** residual values are signed; mid-grey = 0 only in the Picture, the grid shows raw signed integers.
+**Notes / pitfalls:** residual values are signed; mid-grey = 0 only in the Picture, the grid shows raw signed integers. The panel and `BlockGridModel` work on whatever planes the analysis carries (tested with in-memory planes); choosing `plane_stage_mask` so that the application exports planes at all is WI-2.483b (#1082).
+
+### WI-2.483b — Block Samples: `plane_stage_mask` wiring (follow-up to WI-2.483, §16.2.6)
+**Goal:** Make the application request planes per §11.3.10 "Plane requests": `CoreFrameAnalyzer` passes all seven `PlaneStage` bits while the Block Samples panel is open and 0 otherwise, and the panel's Analyse action re-analyses the selected frame (#1082).
+**Depends on:** WI-2.483, WI-2.480.
+**Produces:** mask plumbing in `app/src/models/frame_analysis_store.{h,cpp}` (`FrameAnalysisStore::setPlaneStageMask(uint32_t)`, applied to the next request; a re-request of a frame whose record lacks the requested planes replaces it), the Analyse action and open/closed binding in `app/qml/panels/BlockSamplesPanel.qml`, tests in `app/tests/models/test_frame_analysis_store.cpp`.
+**Interface:** §11.3.10, §11.10 (WI-2.480 `FrameAnalysisStore`); no public header, schema or ABI change.
+**Steps:** 1. Mask setter on the store, default 0. 2. Panel visibility → mask (all seven bits open, 0 closed). 3. Analyse action re-requests the selected frame. 4. Tests.
+**Acceptance tests:** 1. Given the Block Samples panel closed, When a frame is analysed, Then the request carries `plane_stage_mask = 0` and the record has no planes. 2. Given the panel open and Analyse pressed on the selected frame, When the analysis arrives, Then the request carried all seven `PlaneStage` bits and the stage tabs follow `ovt_AnalysisCaps.plane_stages` (the plugin's intersection). 3. Given the panel closed again, When the next frame is analysed, Then the request carries 0 again (planes that still arrive under the plugin's standing request of §7.5.3 are tolerated).
+**Size:** S.
+**Notes / pitfalls:** a follow-up, not a narrowing: WI-2.483 is complete at the panel-and-model scope (PR #1083). Dual view (WI-2.489) has one store per stream; both get the mask. The plugin treats a mask as a standing request for later pictures (§7.5.3), so the store must not assume an earlier record gained planes.
 
 ### WI-2.484 — Reference / GOP graph panel
 **Goal:** §11.3.11.
