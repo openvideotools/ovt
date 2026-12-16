@@ -29,6 +29,7 @@
 #include <cctype>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -378,15 +379,17 @@ int run(const Args& args) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  const std::optional<Args> args = parse_args(std::span<char*>(argv, static_cast<size_t>(argc)));
-  if (!args) {
-    return usage("bad arguments");
-  }
-  ovt_set_log_level(OVT_LOG_ERROR);
   try {
+    const std::optional<Args> args = parse_args(std::span<char*>(argv, static_cast<size_t>(argc)));
+    if (!args) {
+      return usage("bad arguments");
+    }
+    ovt_set_log_level(OVT_LOG_ERROR);
     return run(*args);
   } catch (const std::exception& e) {
-    std::cout << "error: " << e.what() << "\n";
-    return 1;
+    (void)std::fprintf(stdout, "error: %s\n", e.what());
+  } catch (...) {
+    (void)std::fputs("error: unknown exception\n", stdout);
   }
+  return 1;
 }
