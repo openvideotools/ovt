@@ -179,6 +179,16 @@ Item {
         }
     }
 
+    // §11.3.10 "Plane requests": while the panel is shown (visible in a dock group or the compact view) the analysis
+    // requests carry all seven PlaneStage bits, otherwise 0. A frame analysed before needs the Analyse action.
+    Binding {
+        target: AnalysisHost.store
+        property: "planeStageMask"
+        value: panel.visible ? 0x7F : 0
+        when: AnalysisHost.store !== null
+        restoreMode: Binding.RestoreNone
+    }
+
     function copy(text) {
         copyBuffer.text = text
         copyBuffer.selectAll()
@@ -251,6 +261,15 @@ Item {
             }
             Item {
                 Layout.fillWidth: true
+            }
+            Button {
+                objectName: "analyseButton"
+                text: qsTr("Analyse")
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
+                enabled: AnalysisHost.store !== null && Selection.frameDecodeIndex >= 0
+                Accessible.name: qsTr("Analyse the selected frame with planes")
+                onClicked: AnalysisHost.analyseFrame(Selection.frameDecodeIndex)
             }
             Button {
                 objectName: "hexToggle"
