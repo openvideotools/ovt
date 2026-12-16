@@ -7,6 +7,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Window
 import QtTest
 import OvtStudio
 
@@ -20,6 +21,13 @@ TestCase {
         id: panelComponent
 
         LegendPanel {
+            // Shown only when the whole parent chain is: give it a visible window.
+            property Window stage: Window {
+                width: 340
+                height: 500
+                visible: true
+            }
+            parent: stage.contentItem
             width: 320
             height: 480
         }

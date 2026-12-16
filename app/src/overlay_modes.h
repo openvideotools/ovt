@@ -74,6 +74,9 @@ class OverlayModes : public QObject {
   Q_PROPERTY(quint32 highlightClass READ highlightClass WRITE setHighlightClass NOTIFY changed)
   Q_PROPERTY(QString modeName READ modeName NOTIFY changed)
   // "hidden" (no overlay in this mode), "pending" (the mode needs a FrameAnalysis that is missing) or "ready".
+  // legend() and gradient() as properties, so QML bindings re-evaluate when the mode, toggles or palette change.
+  Q_PROPERTY(QVariantList legendEntries READ legend NOTIFY changed)
+  Q_PROPERTY(QVariantMap heatmapGradient READ gradient NOTIFY changed)
   Q_PROPERTY(QString legendState READ legendState NOTIFY changed)
 
  public:

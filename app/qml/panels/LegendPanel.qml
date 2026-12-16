@@ -23,7 +23,7 @@ Item {
     Accessible.name: "Overlay Legend"
 
     readonly property var lutNames: ["Viridis", "Turbo", "Cividis", "Jet", "Hot"]
-    readonly property var gradient: OverlayModes.gradient()
+    readonly property var gradient: OverlayModes.heatmapGradient
 
     function gradientText(g) {
         if (!g || g.label === undefined)
@@ -63,7 +63,7 @@ Item {
             visible: OverlayModes.legendState !== "hidden"
             boundsBehavior: Flickable.StopAtBounds
             ScrollBar.vertical: ScrollBar {}
-            model: OverlayModes.legend()
+            model: OverlayModes.legendEntries
             delegate: ItemDelegate {
                 id: row
 
