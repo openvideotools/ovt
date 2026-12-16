@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 137, 2 → 59, 3 → 30, 4 → 67, A → 30 (total 414 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 139, 2 → 59, 3 → 30, 4 → 67, A → 31 (total 417 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -643,6 +643,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.465 | 11 §11.10 | Interaction script runner, screenshot harness and CI wiring (reduced, §16.3) | M | 1 | M1.4 | WI-1.456, WI-0.568 | — |
 | WI-1.466 | 11 §11.10 | Keyboard map, Go to dialog, Preferences dialog | S | 1 | M1.1 | WI-1.450 | FR-GUI-006, FR-GUI-008, FR-GUI-023, FR-GUI-024, NFR-023, NFR-035 |
 | WI-1.467 | 11 §11.10 | Spec reference popup (Syntax + Diagnostics) | S | 1 | M1.4 | WI-1.457, WI-1.453, WI-1.466 | FR-GUI-026 |
+| WI-1.468 | 11 §11.10 | Picture panel decode feed and `Tone-mapped` badge (#1079) | S | 1 | M1.4 | WI-1.456, WI-2.171, WI-1.463 | FR-HDR-007 |
 | WI-1.500 | 12 §12.6 | CLI skeleton with CLI11, global options, exit codes, envelope writers | M | 1 | M1.1 | WI-0.000, WI-0.083 | FR-CLI-001, FR-CLI-003, FR-CLI-010, FR-CLI-011, FR-CLI-012, FR-CLI-015, FR-CLI-101, FR-CLI-102, FR-CLI-103, FR-CLI-105, FR-CLI-106, FR-CLI-107, FR-CLI-108, FR-CLI-109, FR-GEN-006, FR-LNX-007, NFR-025, NFR-035 |
 | WI-1.501 | 12 §12.6 | JSON Schema generation from FlatBuffers schemas | S | 1 | M1.1 | WI-1.500 | FR-CLI-002, NFR-027 |
 | WI-1.502 | 12 §12.6 | `ovt info` | S | 1 | M1.3 | WI-1.500, WI-1.217, WI-1.121, WI-1.223 | — |
@@ -662,7 +663,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.572 | 14 §14.12 | Golden suite: H.264/HEVC/AV1 header parsers | L | 1 | M1.3 | WI-0.567, WI-0.566, WI-1.109, WI-1.110, WI-1.113, WI-1.114, WI-1.118, WI-1.120 | FR-SYN-007, FR-SYN-008 |
 | WI-1.573 | 14 §14.12 | Golden suite: StreamIndex (part a, §16.2.6, PR #1039) | M | 1 | M1.3 | WI-1.572, WI-1.121, WI-1.122, WI-1.123, WI-1.124 | — |
 | WI-1.573b | 14 §14.12 | Golden suite: StreamIndex benchmarks `bench_index_*` (follow-up to WI-1.573, §16.2.6) | S | 1 | M1.3 | WI-1.573, WI-1.125 | — |
-| WI-1.574 | 14 §14.12 | Decoded-picture MD5 suite and HW/SW tests | M | 1 | M1.3 | WI-2.171, WI-0.552 | FR-DEC-007 |
+| WI-1.574 | 14 §14.12 | Decoded-picture MD5 suite and HW/SW tests (part a, §16.2.6, PR #1087) | M | 1 | M1.3 | WI-2.171, WI-0.552 | FR-DEC-007 |
+| WI-1.574b | 14 §14.12 | `ovt dump --md5` CLI test (part b of WI-1.574, §16.2.6, #1086) | S | 1 | M1.3 | WI-1.574, WI-1.507 | — |
 | WI-1.575 | 14 §14.12 | Render parity suite (mpv/libplacebo) and `measure()` tests | M | 1 | M1.4 | WI-1.403, WI-1.412, WI-1.413, WI-0.568 | FR-PLN-101 |
 | WI-1.576 | 14 §14.12 | GUI model tests, screenshots and interaction scripts (phase 1 scope) (reduced, §16.3) | L | 1 | M1.4 | WI-0.568, WI-1.465, WI-1.455, WI-1.457, WI-1.458, WI-1.460, WI-1.462 | FR-GUI-101 |
 | WI-1.577 | 14 §14.12 | Android instrumentation smoke (phase 1) (reduced, §16.3) | M | A (numbered 1) | MA.1 | WI-0.050, WI-0.051, WI-A.452, WI-A.454, WI-0.553 | FR-AND-013, FR-AND-014, FR-GUI-021 |
@@ -841,6 +843,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-A.404 | 10 §10.11 | Kotlin display-capability and headroom plumbing (reduced, §16.3) | S | A | MA.1 | WI-A.400, WI-4.458 | FR-AND-003, FR-AND-012 |
 | WI-A.405 | 10 §10.11 | Android performance tuning for overlays (GLES) | M | A | MA.2 | WI-2.438, WI-A.403 | — |
 | WI-A.406 | 10 §10.11 | `AHardwareBuffer` + Vulkan path (optional, gated) | L | A | MA.2 | WI-A.405 | — |
+| WI-A.407 | 10 §10.11 | GLES code-value probe path (Android) (#1089) | S | A | MA.2 | WI-A.403, WI-2.435 | FR-PLN-002 |
 | WI-A.450 | 11 §11.10 | Gradle project with `QtQuickView` embedding (reduced, §16.3) | M | A | MA.1 | WI-1.450, WI-0.050 | FR-AND-001 |
 | WI-A.451 | 11 §11.10 | `Platform` singleton on Android and breakpoint layouts | M | A | MA.1 | WI-A.450, WI-1.451 | FR-AND-008, FR-AND-012 |
 | WI-A.452 | 11 §11.10 | Storage Access Framework open/recent/export (reduced, §16.3) | M | A | MA.1 | WI-A.450, WI-1.454, WI-0.051 | FR-AND-005, FR-AND-006, FR-AND-017 |

@@ -803,7 +803,7 @@ Pick VideoSurface::pick(px, py):
            shared with §10.7 tests; PQ EOTF per ST 2084 Eq. 4.1, HLG per BT.2100 Table 5 with Lw = 1000 and gamma 1.2)
 ```
 
-Id-buffer readback: after each `render()`, the surface issues `pl_tex_download` of the full id buffer into a host-visible `pl_buf` (8.3 MB at 1080p; ~1 ms on UMA, asynchronous) and polls with `pl_buf_poll`; `pick()` uses the latest complete buffer (at most one frame stale — acceptable since the host re-picks on every mouse move). On GLES without `pl_buf` host mapping the surface downloads a 1×1 region at the last cursor position instead (`pick()` then reflects the previous frame's cursor; the GUI issues a redundant `pick()` after `render()`).
+Id-buffer readback: after each `render()`, the surface issues `pl_tex_download` of the full id buffer into a host-visible `pl_buf` (8.3 MB at 1080p; ~1 ms on UMA, asynchronous) and polls with `pl_buf_poll`; `pick()` uses the latest complete buffer (at most one frame stale — acceptable since the host re-picks on every mouse move). On GLES without `pl_buf` host mapping the surface downloads a 1×1 region at the last cursor position instead (`pick()` then reflects the previous frame's cursor; the GUI issues a redundant `pick()` after `render()`). `code[]` on GLES (#1089): the `R8`/`R16` plane textures are not `PL_FMT_CAP_HOST_READABLE` there (GLES has no texture download), so the surface reads the sample(s) under the cursor through a renderable copy that mirrors the id-buffer 1×1 rule: either a blit of the plane window into an `R8`/`R16` renderable texture read with `glReadPixels` on an FBO, or a tiny pass that writes the raw code into an `RGBA8`/`R32UI` renderable target and reads that back (WI-A.407). Until WI-A.407 lands `Pick.code[]` is unset on GLES and the FR-PLN-002 status-bar value is missing on Android (gap recorded in WI-A.403, PR #727); `Pick` itself is unchanged.
 
 ### 10.5.8 Performance plan (FR-BLK-018 / NFR-003; 4K reference: 3840×2160, 518,400 cells; 8K: 2,073,600 cells)
 
@@ -1452,7 +1452,7 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 **Steps:** 1. Obtain Qt's `EGLContext` via `QOpenGLContext::nativeInterface<QNativeInterface::QEGLContext>()`. 2. Create a shared context on the render thread. 3. `pl_opengl_create` on the shared context, which the host makes current around every `VideoSurface` call (`init`, `set_frame`, `render`, `resize`, destruction) and restores Qt's after; no make/release-current callbacks (they would need a `DisplayTarget` field; the NATIVE path of WI-A.401 owns its own context, §10.4.3) (#725). 4. `glFenceSync`/`glWaitSync` in the share group (GLES 3.0 core); if the shared context cannot be created the host falls back to `Interop::None` (CPU copy) as the Vulkan row does; `glFinish` only behind `OVT_RENDER_GL_FINISH=1`.
 **Acceptance tests:** 1. Given the emulator, When a frame is shown in EMBEDDED mode, Then the Qt item screenshot equals `SdrPng8` ≤ 0.1 % differing. 2. Given 300 frames with the fence path, When presented, Then no frame shows a partially rendered texture (checksum of each presented frame equals an offscreen render).
 **Size:** M.
-**Notes / pitfalls:** Qt's GLES context on Android is created on the render thread — create the shared context from that thread's `eglGetCurrentContext()` or `EGL_BAD_MATCH` follows.
+**Notes / pitfalls:** Qt's GLES context on Android is created on the render thread — create the shared context from that thread's `eglGetCurrentContext()` or `EGL_BAD_MATCH` follows. Gap (#1089, PR #727): `host_readable` is requested only where the plane format allows it (requesting it for every plane made every allocation fail on GLES), and the probe skips planes it cannot read, so `Pick.code[]` is empty and the FR-PLN-002 status-bar value is missing on Android until WI-A.407 adds the GLES code-value path of §10.5.7.
 
 ### WI-A.404 — Kotlin display-capability and headroom plumbing
 **Goal:** display HDR capability query (`Display.getMode().getSupportedHdrTypes()` on API ≥ 34, `Display.getHdrCapabilities()` fallback below), `hdrSdrRatio` listener, `setDesiredHdrHeadroom` per §10.4.3.
@@ -1484,6 +1484,16 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 **Acceptance tests:** 1. Given the `android-hdr` device, When enabled, Then the PQ pattern displays identically to the EGL path (§10.4.4 criteria) and p95 improves ≥ 1.5×.
 **Size:** L.
 **Notes / pitfalls:** `ASurfaceTransaction_setHdrMetadata_*` expects CTA-861.3 values in nits and ST 2086 primaries as floats (no ×50000 scaling, unlike EGL).
+
+### WI-A.407 — GLES code-value probe path (Android)
+**Goal:** `Pick.code[]` on GLES per §10.5.7 (#1089): where the plane format is not `PL_FMT_CAP_HOST_READABLE`, the surface reads the sample(s) under the cursor through a renderable copy (a blit of the plane window into an `R8`/`R16` renderable texture read with `glReadPixels` on an FBO, or a tiny pass writing the raw code into an `RGBA8`/`R32UI` renderable target), mirroring the id-buffer 1×1 rule, so that the FR-PLN-002 status-bar value appears on Android.
+**Depends on:** WI-A.403, WI-2.435.
+**Produces:** the GLES branch of the probe window download in `render/src/pick.cpp` (or `render/src/gl/probe_readback.cpp`), tests `render/tests/test_pick_gles.cpp` (`[needs-android]` on the emulator; a lavapipe/GL-on-desktop run where the format table allows).
+**Interface:** §10.5.7 picking algorithm; `Pick` (§10.2.6) unchanged; no public header, schema or ABI change.
+**Steps:** 1. Format probe at `init`: per plane, host-readable or not. 2. Renderable-copy path (1×1 at the cursor, or the 64×64 window when the format is renderable) with the same `> 32 samples` re-download rule. 3. Native bit depth preserved (`R16` or `R32UI` for > 8-bit). 4. Tests.
+**Acceptance tests:** 1. Given the Android emulator showing a 10-bit plane view, When the cursor rests on a sample, Then the status bar shows `Y=<v> U=<v> V=<v>` equal to the decoded sample values at that position (compared with the CPU copy of the frame). 2. Given 300 cursor moves, When picked, Then no `pick()` exceeds the §10.5.7 budget (≤ 3 × 8 KB per download; one download per > 32-sample move).
+**Size:** S.
+**Notes / pitfalls:** a follow-up to WI-A.403 (PR #727) raised by its review; the Vulkan/Metal/D3D paths keep `pl_tex_download`. `glReadPixels` on an `R16` FBO needs `GL_EXT_texture_norm16` or an `R32UI` detour on GLES 3.0 devices.
 
 ---
 
