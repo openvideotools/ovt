@@ -9,6 +9,8 @@ each candidate final name.
 
 ## 1. Owner decisions
 
+Open decisions and the questions for counsel are tracked in #1078, #1075, #1076 and #1077.
+
 - [ ] Final name chosen (or placeholder kept for 1.0). Decision: ________ Date: ________
 - [ ] Mark holder: maintainer entity (LLC) / fiscal sponsor (Software Freedom Conservancy, Open Collective host)
       / other: ________

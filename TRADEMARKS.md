@@ -51,6 +51,10 @@ Android `applicationId` changes break upgrades for installed users.
 
 ## Questions for counsel
 
-1. Which entity holds the mark (maintainer LLC or fiscal sponsor)?
-2. Is the "modified builds must rename" rule enforceable alongside GPL-3.0-or-later and LGPL-2.1-or-later?
-3. Does the codec-pack wording in section 4 hold up as nominative use?
+Tracked as open issues, to be addressed later:
+
+1. Which entity holds the mark (maintainer LLC or fiscal sponsor)? (#1075)
+2. Is the "modified builds must rename" rule enforceable alongside GPL-3.0-or-later and LGPL-2.1-or-later? (#1076)
+3. Does the codec-pack wording in section 4 hold up as nominative use? (#1077)
+
+Owner decisions still open (name, jurisdictions, budget, logo licence, rename before the first Android release): #1078.
