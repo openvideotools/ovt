@@ -19,4 +19,5 @@ ctest --preset linux-x64-debug -R "BlockGrid:" --output-on-failure
 
 ## On a real file (owed on the Mini once #1082 is answered and the mask is wired)
 
-Open `syn_h265_gop60_1080p`, analyse frame 0, select a 32×32 CU, choose Residual and check the grid against the plane blob of the same frame at the rect
+Open `syn_h265_gop60_1080p`, analyse frame 0, select a 32×32 CU, choose Residual and check the grid
+against the plane blob of the same frame at the rect
