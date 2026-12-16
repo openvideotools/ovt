@@ -55,8 +55,9 @@ TestCase {
         compare(list.count, rows.length)
         for (let i = 0; i < rows.length; ++i) {
             list.positionViewAtIndex(i, ListView.Beginning)
+            // Delegates are created lazily as the view scrolls to them.
+            tryVerify(() => findChild(list, "legendEntry" + i) !== null)
             const entry = findChild(list, "legendEntry" + i)
-            verify(entry !== null)
             verify(entry.Accessible.name.indexOf(rows[i].name) === 0)
             verify(findChild(entry, "legendSwatch") !== null)
         }
