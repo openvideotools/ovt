@@ -137,6 +137,9 @@ TestCase {
         verify(!fakeActions.isEnabled("analysis.frame"))
 
         testSetup.attachAnalysis(true)
+        // The Picture panel asks for the frame by itself while an overlay mode needs block data and Auto-analyse is on
+        // (WI-2.481b); this test is the `A` key flow, which is what Auto-analyse off leaves.
+        AnalysisHost.store.autoAnalyse = false
         verify(fakeActions.isEnabled("analysis.frame"))
         compare(AnalysisHost.store.currentDecodeIndex, 5)
         verify(!band.visible)  // nothing requested yet

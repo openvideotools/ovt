@@ -69,7 +69,7 @@ class CountingAnalyzer final : public ovt::app::FrameAnalyzer {
     ovt::fb::FrameAnalysisBuilder analysis(builder);
     analysis.add_schema_version(1);
     analysis.add_plugin_version(version);
-    builder.Finish(analysis.Finish());
+    ovt::fb::FinishFrameAnalysisBuffer(builder, analysis.Finish());  // the file identifier OverlayBuilder verifies
     const std::span<const std::uint8_t> bytes(builder.GetBufferPointer(), builder.GetSize());
     out.assign(bytes.begin(), bytes.end());
     return OVT_OK;
