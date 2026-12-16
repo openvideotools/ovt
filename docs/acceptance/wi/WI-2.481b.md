@@ -19,10 +19,10 @@ AT3 uses mode 11 ("Plain picture"): the F1 of the WI text is "Coding flow / part
 
 ## Mac Mini run (owed)
 
-```console
-$ cmake --preset macos-arm64-release
-$ cmake --build --preset macos-arm64-release --target ovt_tests_app_models ovt_tests_app_picture
-$ ctest --test-dir build/macos-arm64-release -R "picture_overlays|PictureHost" --output-on-failure
+```sh
+cmake --preset macos-arm64-release
+cmake --build --preset macos-arm64-release --target ovt_tests_app_models ovt_tests_app_picture
+ctest --test-dir build/macos-arm64-release -R "picture_overlays|PictureHost" --output-on-failure
 ```
 
 Then open `syn_h265_gop60_1080p` in OVT Studio, press `F3`, and confirm motion-vector arrows over the picture, the
