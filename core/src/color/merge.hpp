@@ -29,10 +29,15 @@ struct MergeResult {
   std::string conflict;  // empty when there is none
 };
 
-/// True for an H.273 code point that says nothing: 0 (reserved, "absent" in ovt_ColorDescription) or 2
-/// (unspecified) in all three tables.
-[[nodiscard]] constexpr bool unspecified(uint8_t code) noexcept {
+/// True for a ColourPrimaries or TransferCharacteristics code that says nothing: 0 (reserved) or 2 (unspecified).
+[[nodiscard]] constexpr bool unspecified_primaries_or_transfer(uint8_t code) noexcept {
   return code == 0 || code == 2;
+}
+
+/// True for a MatrixCoefficients code that says nothing: only 2. Matrix 0 is Identity (GBR / RGB: HEVC RExt 4:4:4,
+/// AV1 mc_identity, FFmpeg AVCOL_SPC_RGB), a real code point.
+[[nodiscard]] constexpr bool unspecified_matrix(uint8_t code) noexcept {
+  return code == 2;
 }
 
 /// Merges per field (§7.6.3):

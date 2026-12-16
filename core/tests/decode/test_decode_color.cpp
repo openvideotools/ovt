@@ -76,7 +76,8 @@ size_t child(const Bytes& b, size_t begin, size_t end, std::string_view type) {
   for (size_t at = begin; at + 8 <= end;) {
     const uint32_t size = be32(b, at);
     REQUIRE(size >= 8);
-    if (std::string_view(reinterpret_cast<const char*>(&b[at + 4]), 4) == type) {  // NOLINT(*-reinterpret-cast)
+    if (std::string_view(reinterpret_cast<const char*>(&b[at + 4]), 4) ==
+        type) {  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
       return at;
     }
     at += size;
@@ -194,8 +195,8 @@ void check_hdr10(const ovt_ColorDescription& c) {
   const std::array<std::array<uint16_t, 2>, 3> want{{{34000, 16000}, {13250, 34500}, {7500, 3000}}};
   for (size_t i = 0; i < 3; ++i) {
     CAPTURE(i);
-    CHECK(c.mdcv_primaries[i][0] == want.at(i)[0]);  // NOLINT(*-constant-array-index)
-    CHECK(c.mdcv_primaries[i][1] == want.at(i)[1]);  // NOLINT(*-constant-array-index)
+    CHECK(c.mdcv_primaries[i][0] == want.at(i)[0]);  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index)
+    CHECK(c.mdcv_primaries[i][1] == want.at(i)[1]);  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index)
   }
   CHECK(c.mdcv_white_point[0] == 15635);
   CHECK(c.mdcv_white_point[1] == 16450);
@@ -234,6 +235,20 @@ TEST_CASE("merge_color: decoded > container > VUI for the colour triple", "[deco
     CHECK(merge_color(described(12, 16, 9), {&box, &vui}).conflict.empty());
     CHECK(merge_color(described(1, 1, 1), {nullptr, &vui}).conflict.empty());
     CHECK(merge_color(described(1, 1, 1), {}).color.primaries == 1);
+  }
+  SECTION("matrix 0 is Identity (GBR), not unspecified: kept, and a differing container is a conflict") {
+    const ovt_ColorDescription bt709 = described(1, 1, 1);
+    const auto r = merge_color(described(1, 1, 0), {&bt709, nullptr});
+    CHECK(r.color.matrix == 0);
+    CHECK(r.conflict ==
+          "colour signalling differs between container (primaries 1, transfer 1, matrix 1) and bitstream "
+          "(primaries 1, transfer 1, matrix 0)");
+    // Primaries and transfer 0 are reserved: they say nothing and are filled from the container.
+    const auto filled = merge_color(described(0, 0, 2), {&bt709, nullptr});
+    CHECK(filled.color.primaries == 1);
+    CHECK(filled.color.transfer == 1);
+    CHECK(filled.color.matrix == 1);
+    CHECK(filled.conflict.empty());
   }
   SECTION("full_range follows the source of the triple") {
     ovt_ColorDescription full = described(2, 2, 2);

@@ -181,8 +181,13 @@ void PlaybackHost::load_stream_color() noexcept {
     if (meta.empty()) {
       return;
     }
+    flatbuffers::Verifier verifier(meta.data(), meta.size());
+    if (!verifier.VerifyBuffer<ovt::fb::HdrMetadata>(nullptr)) {
+      return;
+    }
     const auto* m = flatbuffers::GetRoot<ovt::fb::HdrMetadata>(meta.data());
-    if (m->color() == nullptr) {
+    // A missing or short colour image would read back as zeros, and matrix 0 is a real code (Identity).
+    if (m->color() == nullptr || m->color()->size() != sizeof(ovt_ColorDescription)) {
       return;
     }
     const ovt_ColorDescription color =

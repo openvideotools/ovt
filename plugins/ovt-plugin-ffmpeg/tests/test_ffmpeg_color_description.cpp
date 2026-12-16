@@ -129,7 +129,7 @@ std::vector<std::vector<uint8_t>> hevc_access_units(const std::vector<uint8_t>& 
     pos += static_cast<size_t>(av_parser_parse2(parser, ctx.get(), &data, &size, eof ? nullptr : &padded.at(pos),
                                                 static_cast<int>(remaining), AV_NOPTS_VALUE, AV_NOPTS_VALUE, 0));
     if (size > 0) {
-      out.emplace_back(data, data + size);  // NOLINT(*-pointer-arithmetic)
+      out.emplace_back(data, data + size);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
     }
   }
   av_parser_close(parser);
@@ -174,6 +174,13 @@ TEST_CASE("ffmpeg colour table: scalars, frame over context, pixel layout", "[ff
     CHECK(c.full_range == 1);
     CHECK(c.chroma_siting == 3);
     CHECK(notes == 0);
+  }
+  SECTION("matrix 0 (AVCOL_SPC_RGB, Identity) stays 0; a code outside uint8_t becomes 2, unspecified") {
+    f->colorspace = AVCOL_SPC_RGB;
+    f->color_primaries = static_cast<AVColorPrimaries>(300);  // not an H.273 code: never mapped to a real one
+    const ovt_ColorDescription c = fill(*ctx, *f);
+    CHECK(c.matrix == 0);
+    CHECK(c.primaries == 2);
   }
   SECTION("an unspecified range is limited plus a note; other chroma locations are unknown") {
     ctx->color_range = AVCOL_RANGE_UNSPECIFIED;
@@ -235,13 +242,15 @@ TEST_CASE("ffmpeg colour table: MDCV and CLL conversions with units", "[ffmpeg][
         av_packet_side_data_new(&ctx->coded_side_data, &ctx->nb_coded_side_data, AV_PKT_DATA_MASTERING_DISPLAY_METADATA,
                                 sizeof(AVMasteringDisplayMetadata), 0);
     REQUIRE(sd != nullptr);
-    auto* box = reinterpret_cast<AVMasteringDisplayMetadata*>(sd->data);  // NOLINT(*-reinterpret-cast)
+    auto* box =
+        reinterpret_cast<AVMasteringDisplayMetadata*>(sd->data);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
     *box = AVMasteringDisplayMetadata{};
     set_x265_mdcv(box);
     AVPacketSideData* cl = av_packet_side_data_new(&ctx->coded_side_data, &ctx->nb_coded_side_data,
                                                    AV_PKT_DATA_CONTENT_LIGHT_LEVEL, sizeof(AVContentLightMetadata), 0);
     REQUIRE(cl != nullptr);
-    *reinterpret_cast<AVContentLightMetadata*>(cl->data) = AVContentLightMetadata{4000, 1000};  // NOLINT(*-cast)
+    *reinterpret_cast<AVContentLightMetadata*>(cl->data) =
+        AVContentLightMetadata{4000, 1000};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
     ovt_ColorDescription c = fill(*ctx, *f);
     check_x265_mdcv(c);
     CHECK(c.max_cll == 4000);

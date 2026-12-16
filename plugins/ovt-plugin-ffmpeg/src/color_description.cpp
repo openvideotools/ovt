@@ -22,8 +22,10 @@ namespace {
 constexpr double kChromaticityScale = 50000.0;  // ST 2086 / H.265 D.3.28: units of 0.00002
 constexpr double kLuminanceScale = 10000.0;     // units of 0.0001 cd/m²
 
+// An H.273 code as libavcodec reports it (FFmpeg uses H.273 numbering); a value outside uint8_t is 2, "unspecified",
+// never 0: MatrixCoefficients 0 is Identity (AVCOL_SPC_RGB) and must not be produced by accident.
 uint8_t h273(int value) noexcept {
-  return value >= 0 && value <= std::numeric_limits<uint8_t>::max() ? static_cast<uint8_t>(value) : 0;
+  return value >= 0 && value <= std::numeric_limits<uint8_t>::max() ? static_cast<uint8_t>(value) : 2;
 }
 
 // lround(q * scale) when it fits in [0, max], else 0 ("absent"): a zero denominator, a negative or an oversized value
@@ -38,6 +40,12 @@ T scaled(AVRational q, double scale) noexcept {
     return 0;
   }
   return static_cast<T>(std::lround(v));
+}
+
+// The payload of an FFmpeg side-data entry whose documented type is T; the caller has checked its size.
+template <typename T>
+const T& payload(const uint8_t* data) noexcept {
+  return *reinterpret_cast<const T*>(data);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): side-data payload
 }
 
 const AVPacketSideData* coded_side_data(const AVCodecContext& ctx, AVPacketSideDataType type) noexcept {
@@ -103,17 +111,17 @@ unsigned fill_color_description(const AVCodecContext& ctx, const AVFrame& frame,
   // Static metadata: the frame's (SEI 137/144, AV1 metadata OBUs), else the stream's (mdcv/clli via coded_side_data).
   if (const AVFrameSideData* sd = av_frame_get_side_data(&frame, AV_FRAME_DATA_MASTERING_DISPLAY_METADATA);
       sd != nullptr && sd->size >= sizeof(AVMasteringDisplayMetadata)) {
-    apply_mastering_display(*reinterpret_cast<const AVMasteringDisplayMetadata*>(sd->data), out);  // NOLINT(*-cast)
+    apply_mastering_display(payload<AVMasteringDisplayMetadata>(sd->data), out);
   } else if (const AVPacketSideData* p = coded_side_data(ctx, AV_PKT_DATA_MASTERING_DISPLAY_METADATA);
              p != nullptr && p->size >= sizeof(AVMasteringDisplayMetadata)) {
-    apply_mastering_display(*reinterpret_cast<const AVMasteringDisplayMetadata*>(p->data), out);  // NOLINT(*-cast)
+    apply_mastering_display(payload<AVMasteringDisplayMetadata>(p->data), out);
   }
   if (const AVFrameSideData* sd = av_frame_get_side_data(&frame, AV_FRAME_DATA_CONTENT_LIGHT_LEVEL);
       sd != nullptr && sd->size >= sizeof(AVContentLightMetadata)) {
-    apply_content_light(*reinterpret_cast<const AVContentLightMetadata*>(sd->data), out);  // NOLINT(*-cast)
+    apply_content_light(payload<AVContentLightMetadata>(sd->data), out);
   } else if (const AVPacketSideData* p = coded_side_data(ctx, AV_PKT_DATA_CONTENT_LIGHT_LEVEL);
              p != nullptr && p->size >= sizeof(AVContentLightMetadata)) {
-    apply_content_light(*reinterpret_cast<const AVContentLightMetadata*>(p->data), out);  // NOLINT(*-cast)
+    apply_content_light(payload<AVContentLightMetadata>(p->data), out);
   }
 
   // HDR10+: presence only. SPEC-ASSUMPTION(#1081): the playback ABI has no channel for the AVDynamicHDRPlus payload;
@@ -125,7 +133,7 @@ unsigned fill_color_description(const AVCodecContext& ctx, const AVFrame& frame,
   // only that Dolby Vision is present (profile 0).
   if (const AVPacketSideData* p = coded_side_data(ctx, AV_PKT_DATA_DOVI_CONF);
       p != nullptr && p->size >= sizeof(AVDOVIDecoderConfigurationRecord)) {
-    apply_dovi_config(*reinterpret_cast<const AVDOVIDecoderConfigurationRecord*>(p->data), out);  // NOLINT(*-cast)
+    apply_dovi_config(payload<AVDOVIDecoderConfigurationRecord>(p->data), out);
   } else if (av_frame_get_side_data(&frame, AV_FRAME_DATA_DOVI_RPU_BUFFER) != nullptr ||
              av_frame_get_side_data(&frame, AV_FRAME_DATA_DOVI_METADATA) != nullptr) {
     out->has_dolby_vision = 1;

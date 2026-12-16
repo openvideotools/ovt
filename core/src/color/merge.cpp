@@ -16,8 +16,14 @@ namespace ovt::color {
 
 namespace {
 
+// "Says nothing" for one field of the colour triple (matrix 0 is Identity, a real code).
+bool unspecified(uint8_t ovt_ColorDescription::* field, uint8_t code) noexcept {
+  return field == &ovt_ColorDescription::matrix ? unspecified_matrix(code) : unspecified_primaries_or_transfer(code);
+}
+
 bool has_triple(const ovt_ColorDescription& c) noexcept {
-  return !unspecified(c.primaries) || !unspecified(c.transfer) || !unspecified(c.matrix);
+  return !unspecified_primaries_or_transfer(c.primaries) || !unspecified_primaries_or_transfer(c.transfer) ||
+         !unspecified_matrix(c.matrix);
 }
 
 bool has_mdcv(const ovt_ColorDescription& c) noexcept {
@@ -45,7 +51,7 @@ void copy_mdcv(const ovt_ColorDescription& from, ovt_ColorDescription* to) noexc
 // The first source, in precedence order, whose code is specified; 2 (unspecified) when none is.
 uint8_t first_code(const std::array<const ovt_ColorDescription*, 3>& order, uint8_t ovt_ColorDescription::* field) {
   for (const ovt_ColorDescription* c : order) {
-    if (c != nullptr && !unspecified(c->*field)) {
+    if (c != nullptr && !unspecified(field, c->*field)) {
       return c->*field;
     }
   }
@@ -114,13 +120,17 @@ std::string conflict(const ovt_ColorDescription& decoded, const MergeSources& so
   const ovt_ColorDescription& box = *sources.container;
   ovt_ColorDescription bitstream = decoded;
   if (sources.vui != nullptr) {
-    bitstream.primaries = unspecified(decoded.primaries) ? sources.vui->primaries : decoded.primaries;
-    bitstream.transfer = unspecified(decoded.transfer) ? sources.vui->transfer : decoded.transfer;
-    bitstream.matrix = unspecified(decoded.matrix) ? sources.vui->matrix : decoded.matrix;
+    bitstream.primaries =
+        unspecified_primaries_or_transfer(decoded.primaries) ? sources.vui->primaries : decoded.primaries;
+    bitstream.transfer = unspecified_primaries_or_transfer(decoded.transfer) ? sources.vui->transfer : decoded.transfer;
+    bitstream.matrix = unspecified_matrix(decoded.matrix) ? sources.vui->matrix : decoded.matrix;
   }
-  const auto differs = [](uint8_t a, uint8_t b) { return !unspecified(a) && !unspecified(b) && a != b; };
-  if (!differs(box.primaries, bitstream.primaries) && !differs(box.transfer, bitstream.transfer) &&
-      !differs(box.matrix, bitstream.matrix)) {
+  const auto differs = [](uint8_t ovt_ColorDescription::* field, uint8_t a, uint8_t b) {
+    return !unspecified(field, a) && !unspecified(field, b) && a != b;
+  };
+  if (!differs(&ovt_ColorDescription::primaries, box.primaries, bitstream.primaries) &&
+      !differs(&ovt_ColorDescription::transfer, box.transfer, bitstream.transfer) &&
+      !differs(&ovt_ColorDescription::matrix, box.matrix, bitstream.matrix)) {
     return {};
   }
   return fmt::format("colour signalling differs between container ({}) and bitstream ({})", triple_text(box),
