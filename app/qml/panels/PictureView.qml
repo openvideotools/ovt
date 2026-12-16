@@ -9,6 +9,10 @@
 // NATIVE mode (WI-1.463, §11.2.1): the NativeSurfaceHost below puts a child window over the PictureHost while HDR
 // output is requested (HdrView.hdrOutput: View ▸ HDR output, Ctrl+H, the toolbar and HDR panel toggles) on an
 // HDR-capable display, and hides it while a popup is open over the picture (§11.5.5 item 3). The host follows it.
+//
+// HDR monitor window (WI-1.463b, `monitor`): the PictureHost follows the main window's host (HdrMonitor.source), and
+// the NATIVE host takes the monitor window's own request (HdrMonitor.hdrOutput, its Ctrl+H) and display description
+// (HdrMonitor.caps), so each window switches to NATIVE on its own. A main-window view registers its host as the source.
 
 import QtQuick
 import QtQuick.Controls
@@ -22,6 +26,9 @@ Item {
     // The panel's CompareController (WI-2.486); null leaves the host on Single.
     property CompareController compare: null
     readonly property alias host: host
+    // True in the HDR monitor window (set by PicturePanel when loaded).
+    property bool monitor: false
+    readonly property var displayCaps: view.monitor ? HdrMonitor.caps : DisplayCaps
 
     PictureHost {
         id: host
@@ -59,7 +66,15 @@ Item {
 
         onPictureChanged: view.pushPicture()
         // The Display Capabilities panel and the status bar show the encoding in use ("Srgb8" while EMBEDDED).
-        onOutputEncodingChanged: DisplayCaps.outputEncoding = host.outputEncoding
+        onOutputEncodingChanged: view.displayCaps.outputEncoding = host.outputEncoding
+    }
+
+    // The monitor's host shows the main window's picture (WI-1.463b).
+    Binding {
+        target: host
+        property: "follow"
+        value: HdrMonitor.source
+        when: view.monitor
     }
 
     NativeSurfaceHost {
@@ -67,9 +82,9 @@ Item {
 
         item: host
         overlay: view.Overlay.overlay
-        requested: HdrView.hdrOutput
-        hdrCapable: DisplayCaps.hdrCapable
-        headroom: DisplayCaps.headroom
+        requested: view.monitor ? HdrMonitor.hdrOutput : HdrView.hdrOutput
+        hdrCapable: view.displayCaps.hdrCapable
+        headroom: view.displayCaps.headroom
         encoding: HdrView.macEncoding
     }
 
@@ -92,6 +107,18 @@ Item {
     }
 
     onControllerChanged: pushPicture()
+
+    // Main-window hosts are what the HDR monitor window follows. Later than onCompleted: PicturePanel sets `monitor`
+    // in the Loader's onLoaded.
+    function syncMonitorSource() {
+        if (view.monitor)
+            HdrMonitor.unregisterSource(host)
+        else
+            HdrMonitor.registerSource(host)
+    }
+    onMonitorChanged: syncMonitorSource()
+    Component.onCompleted: Qt.callLater(view.syncMonitorSource)
+    Component.onDestruction: HdrMonitor.unregisterSource(host)
 
     EmptyState {
         id: emptyState

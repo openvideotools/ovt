@@ -1180,7 +1180,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-023 | 2 | should | WI-2.166, WI-2.483 |
 | BLK | FR-BLK-024 | 2 | should | WI-0.089, WI-2.521 |
 | PLN | FR-PLN-001 | 1 | must | WI-1.408 |
-| PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-2.435 |
+| PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-2.435, WI-A.407 |
 | PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433, WI-2.433b |
 | PLN | FR-PLN-004 | 1 | must | WI-1.456 |
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
@@ -1197,7 +1197,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | HDR | FR-HDR-004 | 1 | must | WI-1.403 |
 | HDR | FR-HDR-005 | 1 | must | WI-1.402, WI-1.462 |
 | HDR | FR-HDR-006 | 3 | should | WI-3.532, WI-4.452, WI-4.457 |
-| HDR | FR-HDR-007 | 1 | must | WI-1.456, WI-1.463, WI-1.463b |
+| HDR | FR-HDR-007 | 1 | must | WI-1.456, WI-1.463, WI-1.463b, WI-1.468 |
 | HDR | FR-HDR-008 | 1 | must | WI-1.403 |
 | HDR | FR-HDR-009 | 3 | should | WI-3.303 |
 | HDR | FR-HDR-010 | 4 | nice | WI-4.453, WI-4.454 |
