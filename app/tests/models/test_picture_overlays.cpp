@@ -64,12 +64,11 @@ class CountingAnalyzer final : public ovt::app::FrameAnalyzer {
 
   ovt_status analyse(int decode_index, ovt_Job* /*job*/, std::vector<std::uint8_t>& out) override {
     ++calls;
+    ovt::fb::FrameAnalysisT analysis;
+    analysis.schema_version = 1;
+    analysis.plugin_version = std::to_string(decode_index);
     flatbuffers::FlatBufferBuilder builder;
-    const auto version = builder.CreateString(std::to_string(decode_index));
-    ovt::fb::FrameAnalysisBuilder analysis(builder);
-    analysis.add_schema_version(1);
-    analysis.add_plugin_version(version);
-    ovt::fb::FinishFrameAnalysisBuffer(builder, analysis.Finish());  // the file identifier OverlayBuilder verifies
+    ovt::fb::FinishFrameAnalysisBuffer(builder, ovt::fb::FrameAnalysis::Pack(builder, &analysis));  // with identifier
     const std::span<const std::uint8_t> bytes(builder.GetBufferPointer(), builder.GetSize());
     out.assign(bytes.begin(), bytes.end());
     return OVT_OK;
