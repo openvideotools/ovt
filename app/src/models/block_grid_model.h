@@ -7,9 +7,9 @@
 // only in the Picture, FR-GUI-101). One instance shows one grid: A (the selected frame), B (the compared frame) or
 // the difference A - B; the panel creates up to three over the same selection.
 //
-// SPEC-ASSUMPTION(#1082): which component sets plane_stage_mask of the GUI's ovt_analysis_frame() requests is not
-// specified; CoreFrameAnalyzer still passes 0, so a real session has no planes until a follow-up wires the mask. The
-// model reads whatever planes the FrameAnalysis carries.
+// Which component sets plane_stage_mask of the GUI's ovt_analysis_frame() requests is WI-2.483b (§11.3.10, #1082,
+// spec 1.0-rc91): until it lands CoreFrameAnalyzer passes 0, and the model reads whatever planes the FrameAnalysis
+// carries.
 //
 // The planes come from FrameAnalysisStore::readPlane(), which never blocks the GUI thread: while an analysis job
 // holds the analyzer the state is "loading" and the model fills in when the store reports progress.

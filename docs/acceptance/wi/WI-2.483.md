@@ -2,7 +2,7 @@
 
 Status: **pending (Mini record owed)**. AT1 and AT2 run in the fast lane on in-memory `FrameAnalysis` buffers and plane
 blobs (`app/tests/models/test_block_grid_model.cpp`, a fake `FrameAnalyzer::read_plane`). The same tests on the real
-plugin output need `plane_stage_mask` in the app's analysis requests, which no work item sets yet (spec question #1082),
+plugin output need `plane_stage_mask` in the app's analysis requests, which WI-2.483b sets (spec 1.0-rc91, #1082),
 so the run on a real file waits for that follow-up. WI-2.483 is Done when the follow-up has landed and this record holds
 the pass.
 
@@ -17,7 +17,7 @@ the pass.
 ctest --preset linux-x64-debug -R "BlockGrid:" --output-on-failure
 ```
 
-## On a real file (owed on the Mini once #1082 is answered and the mask is wired)
+## On a real file (owed on the Mini once WI-2.483b has wired the mask)
 
 Open `syn_h265_gop60_1080p`, analyse frame 0, select a 32×32 CU, choose Residual and check the grid
 against the plane blob of the same frame at the rect
