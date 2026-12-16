@@ -270,7 +270,7 @@ TEST_CASE("BlockGrid: chroma planes use the luma rect scaled by the subsampling,
 TEST_CASE("BlockGrid: states for no block, an unanalysed frame and a stage the plugin does not export",
           "[fast][gui][block-samples]") {
   {
-    Fixture f(true, false);
+    const Fixture f(true, false);
     CHECK(f.model.state() == QStringLiteral("pending"));
     CHECK(f.model.rowCount() == 0);
   }
@@ -322,7 +322,7 @@ TEST_CASE("BlockGrid: TSV and CSV export carry the displayed values with coordin
   REQUIRE(lines.size() == 33);
   CHECK(lines[0].startsWith(QStringLiteral("y\\x\t1056\t1057")));
   CHECK(lines[1].startsWith(QStringLiteral("480\t%1\t").arg(recon_at(1056, 480))));
-  QTemporaryDir dir;
+  const QTemporaryDir dir;
   REQUIRE(dir.isValid());
   const QString path = dir.filePath(QStringLiteral("grid.csv"));
   REQUIRE(f.model.exportCsv(path));

@@ -124,7 +124,7 @@ class BlockGridModel : public QAbstractTableModel {
   // The grid as tab-separated text with a header row of sample x and a header column of sample y (Copy TSV), or as
   // CSV written to `path` (Export CSV). Values are as displayed.
   Q_INVOKABLE [[nodiscard]] QString tsv() const;
-  Q_INVOKABLE bool exportCsv(const QString& path) const;
+  Q_INVOKABLE [[nodiscard]] bool exportCsv(const QString& path) const;
   Q_INVOKABLE void refresh();
 
  Q_SIGNALS:
@@ -136,6 +136,9 @@ class BlockGridModel : public QAbstractTableModel {
  private:
   [[nodiscard]] QString grid_text(QChar separator) const;
   void clear_grid();
+  void build_stages(const fb::FrameAnalysis& a);
+  // Loads the grid of the selected source and returns the state it ends in.
+  [[nodiscard]] QString load_grid(const fb::Rect& rect, FrameId b_frame);
   void compute_stats();
 
   QPointer<FrameAnalysisStore> store_;

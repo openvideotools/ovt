@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <span>
 #include <string>
 
 #include "models/selection_info_model.h"
@@ -41,9 +42,9 @@ enum class Side : std::uint8_t { Ok, Pending, Unavailable, Busy };
   return nullptr;
 }
 
-[[nodiscard]] std::int64_t read_sample(const std::uint8_t* p, int bytes, bool is_signed) {
+[[nodiscard]] std::int64_t read_sample(std::span<const std::uint8_t> p, int bytes, bool is_signed) {
   std::uint64_t u = 0;
-  for (int i = 0; i < bytes; ++i) {
+  for (std::size_t i = 0; i < static_cast<std::size_t>(bytes); ++i) {
     u |= static_cast<std::uint64_t>(p[i]) << (8 * i);
   }
   if (is_signed && bytes < 8) {
@@ -328,16 +329,73 @@ Side load_rect(FrameAnalysisStore* store, FrameId frame, const fb::Rect& rect, i
   out.bit_depth = ref->bit_depth();
   out.v.resize(static_cast<std::size_t>(out.w) * static_cast<std::size_t>(out.h));
   for (int y = 0; y < out.h; ++y) {
-    const std::uint8_t* row = bytes.data() + (static_cast<std::size_t>(out.y0 + y) * stride);
+    const std::span<const std::uint8_t> row =
+        std::span<const std::uint8_t>(bytes).subspan(static_cast<std::size_t>(out.y0 + y) * stride, stride);
     for (int x = 0; x < out.w; ++x) {
       out.v[(static_cast<std::size_t>(y) * static_cast<std::size_t>(out.w)) + static_cast<std::size_t>(x)] =
-          read_sample(row + (static_cast<std::size_t>(out.x0 + x) * static_cast<std::size_t>(sb)), sb, out.is_signed);
+          read_sample(row.subspan(static_cast<std::size_t>(out.x0 + x) * static_cast<std::size_t>(sb)), sb,
+                      out.is_signed);
     }
   }
   return Side::Ok;
 }
 
 }  // namespace
+
+void BlockGridModel::build_stages(const fb::FrameAnalysis& a) {
+  for (int s = 0; s < kStageCount; ++s) {
+    QVariantMap m;
+    const bool available = find_plane(a, s, plane_) != nullptr;
+    m.insert(QStringLiteral("stage"), s);
+    m.insert(QStringLiteral("name"), QString::fromLatin1(kStageNames.at(static_cast<std::size_t>(s))));
+    m.insert(QStringLiteral("available"), available);
+    m.insert(QStringLiteral("tooltip"), available ? QString() : tr("Stage not exported by plugin"));
+    stages_.push_back(m);
+  }
+}
+
+QString BlockGridModel::load_grid(const fb::Rect& rect, FrameId b_frame) {
+  Loaded a_side;
+  Loaded b_side;
+  const bool need_a = source_ != SourceB;
+  const bool need_b = source_ != SourceA;
+  const auto failure = [](Side side, const QString& other) {
+    return side == Side::Busy ? QStringLiteral("loading") : other;
+  };
+  if (need_a) {
+    const Side status = load_rect(store_, selection_->frame(), rect, stage_, plane_, a_side);
+    if (status != Side::Ok) {
+      return failure(status, status == Side::Pending ? QStringLiteral("pending") : QStringLiteral("unavailable"));
+    }
+  }
+  if (need_b) {
+    const Side status = load_rect(b_store_, b_frame, rect, stage_, plane_, b_side);
+    if (status != Side::Ok) {
+      return failure(status, QStringLiteral("noB"));
+    }
+  }
+  if (source_ == SourceDiff && (a_side.w != b_side.w || a_side.h != b_side.h)) {
+    return QStringLiteral("noB");
+  }
+  if (source_ == SourceDiff) {
+    for (std::size_t i = 0; i < a_side.v.size(); ++i) {
+      a_side.v[i] -= b_side.v[i];
+    }
+    a_side.is_signed = true;
+  }
+  Loaded& shown = need_a ? a_side : b_side;
+  width_ = shown.w;
+  height_ = shown.h;
+  origin_x_ = shown.x0;
+  origin_y_ = shown.y0;
+  scale_x_ = shown.sx;
+  scale_y_ = shown.sy;
+  bit_depth_ = shown.bit_depth;
+  signed_ = shown.is_signed;
+  values_ = std::move(shown.v);
+  compute_stats();
+  return QStringLiteral("ready");
+}
 
 void BlockGridModel::refresh() {
   beginResetModel();
@@ -346,77 +404,20 @@ void BlockGridModel::refresh() {
   has_b_ = false;
   state_ = QStringLiteral("none");
 
-  const fb::FrameAnalysis* a = nullptr;
-  fb::Rect rect;
   if (selection_ != nullptr && store_ != nullptr && selection_->block_id() != SelectionModel::kNoBlock &&
       selection_->frame_decode_index() >= 0) {
-    a = store_->get(selection_->frame());
+    const fb::FrameAnalysis* a = store_->get(selection_->frame());
+    const fb::Block* block = a != nullptr ? find_block(*a, selection_->block_id()) : nullptr;
     if (a == nullptr) {
       state_ = QStringLiteral("pending");
-    } else if (const fb::Block* block = find_block(*a, selection_->block_id());
-               block != nullptr && block->rect() != nullptr) {
-      rect = *block->rect();
-      state_ = QStringLiteral("ready");
-    } else {
-      a = nullptr;
-    }
-  }
-
-  if (a != nullptr) {
-    for (int s = 0; s < kStageCount; ++s) {
-      QVariantMap m;
-      const bool available = find_plane(*a, s, plane_) != nullptr;
-      m.insert(QStringLiteral("stage"), s);
-      m.insert(QStringLiteral("name"), QString::fromLatin1(kStageNames.at(static_cast<std::size_t>(s))));
-      m.insert(QStringLiteral("available"), available);
-      m.insert(QStringLiteral("tooltip"), available ? QString() : tr("Stage not exported by plugin"));
-      stages_.push_back(m);
-    }
-    FrameId b_frame;
-    b_frame.decode_index = b_decode_index_;
-    b_frame.display_index = b_decode_index_;
-    const fb::FrameAnalysis* b = b_store_ != nullptr && b_decode_index_ >= 0 ? b_store_->get(b_frame) : nullptr;
-    has_b_ = b != nullptr && find_plane(*b, stage_, plane_) != nullptr;
-
-    Loaded a_side;
-    Loaded b_side;
-    Side status = Side::Ok;
-    const bool need_a = source_ != SourceB;
-    const bool need_b = source_ != SourceA;
-    if (need_a) {
-      status = load_rect(store_, selection_->frame(), rect, stage_, plane_, a_side);
-    }
-    Side b_status = Side::Ok;
-    if (need_b && status == Side::Ok) {
-      b_status = load_rect(b_store_, b_frame, rect, stage_, plane_, b_side);
-    }
-    Loaded* shown = need_a ? &a_side : &b_side;
-    if (status != Side::Ok) {
-      state_ = status == Side::Busy      ? QStringLiteral("loading")
-               : status == Side::Pending ? QStringLiteral("pending")
-                                         : QStringLiteral("unavailable");
-    } else if (need_b && b_status != Side::Ok) {
-      state_ = b_status == Side::Busy ? QStringLiteral("loading") : QStringLiteral("noB");
-    } else if (source_ == SourceDiff && (a_side.w != b_side.w || a_side.h != b_side.h)) {
-      state_ = QStringLiteral("noB");
-    } else {
-      state_ = QStringLiteral("ready");
-      width_ = shown->w;
-      height_ = shown->h;
-      origin_x_ = shown->x0;
-      origin_y_ = shown->y0;
-      scale_x_ = shown->sx;
-      scale_y_ = shown->sy;
-      bit_depth_ = shown->bit_depth;
-      signed_ = shown->is_signed;
-      values_ = std::move(shown->v);
-      if (source_ == SourceDiff) {
-        for (std::size_t i = 0; i < values_.size(); ++i) {
-          values_[i] -= b_side.v[i];
-        }
-        signed_ = true;
-      }
-      compute_stats();
+    } else if (block != nullptr && block->rect() != nullptr) {
+      build_stages(*a);
+      FrameId b_frame;
+      b_frame.decode_index = b_decode_index_;
+      b_frame.display_index = b_decode_index_;
+      const fb::FrameAnalysis* b = b_store_ != nullptr && b_decode_index_ >= 0 ? b_store_->get(b_frame) : nullptr;
+      has_b_ = b != nullptr && find_plane(*b, stage_, plane_) != nullptr;
+      state_ = load_grid(*block->rect(), b_frame);
     }
   }
   endResetModel();

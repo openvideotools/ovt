@@ -104,7 +104,7 @@ const fb::FrameAnalysis* FrameAnalysisStore::get(FrameId frame) {
 
 FrameAnalysisStore::PlaneRead FrameAnalysisStore::readPlane(const std::string& blob_id,
                                                             std::vector<std::uint8_t>& out) {
-  std::unique_lock<std::mutex> lock(*analyzer_mutex_, std::try_to_lock);
+  const std::unique_lock<std::mutex> lock(*analyzer_mutex_, std::try_to_lock);
   if (!lock.owns_lock()) {
     return PlaneRead::Busy;
   }
