@@ -365,6 +365,10 @@ void fill_color(const AVCodecContext& ctx, const AVFrame& f, const Layout& layou
 
 // Fills `out` from a CPU frame and hands the frame over as out->ref. False when the layout is unsupported.
 bool publish(ovt_PlaybackDecoder& dec, FramePtr frame, bool hw_decoded, ovt_PlaybackFrame* out) {
+  if (!ovt::playback::lsb_justify(frame.get())) {  // P010 / P012 surfaces: samples to the low bits (§6.6.1 rule 2)
+    dec.say(kLogInfo, "playback: dropped a high-bit-justified frame that could not be made writable");
+    return false;
+  }
   Layout layout;
   const auto fmt = static_cast<AVPixelFormat>(frame->format);
   if (!describe_layout(fmt, &layout)) {
