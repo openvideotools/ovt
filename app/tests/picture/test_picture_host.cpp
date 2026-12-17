@@ -371,8 +371,8 @@ TEST_CASE("picture_host_resize_once_per_size_without_flicker", "[fast][gui]") {
 }
 
 // WI-1.463b acceptance test 1 (chapter 11 §11.10): the HDR monitor window's PictureHost follows the main window's
-// (PictureHost.follow, bound in PictureView.qml), so a step in the main window (a new picture in its host; the
-// decode job that will put it there is issue #1079) shows in the monitor window on the monitor's next frame. Both
+// (PictureHost.follow, bound in PictureView.qml), so a step in the main window (a new picture in its host, put there
+// by the decode feed of WI-1.468) shows in the monitor window on the monitor's next frame. Both
 // windows render through their own RHI here, as two windows on two displays would. The real-file run is recorded in
 // docs/acceptance/wi/WI-1.463b.md.
 // Catch2's REQUIRE/CHECK/INFO expand to branches; the test itself is straight-line.

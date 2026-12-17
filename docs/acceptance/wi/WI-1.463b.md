@@ -19,8 +19,7 @@ Automated (Linux CI `gui` job and every platform that builds the PictureHost):
 - Following the main window's host: `WI-1.463b AT1 (state): the monitor follows the first main-window Picture host
   alive` in `app/tests/models/test_hdr_monitor_window.cpp`.
 
-**Deferred real-file run** (SPEC-ASSUMPTION(#1079)): no work item feeds decoded frames to the Picture panel yet
-(WI-1.456 step 1 names WI-2.171 for it, and the WI-2.171 parts are core and plugin only). Once that feed lands, on any
+**Deferred real-file run**: the Picture panel's decode feed is WI-1.468 (#1079, spec 1.0-rc92). Once it lands, on any
 desktop:
 
 1. Start `ovt-studio` and open `syn_h264_gop60_1080p` (or any corpus stream).
@@ -55,7 +54,7 @@ coordinator). Steps:
    (its surface reports `active_encoding() == ScRgbLinear16F`: the Display Capabilities panel for the monitor window,
    or the stderr log, has no `RND-0002`), while the main window's status bar still reads `SDR`, its toolbar "HDR
    output" button stays unlit, and its picture stays tone-mapped (EMBEDDED, `Srgb8`). The FR-HDR-007 `Tone-mapped`
-   badge half of this line is checked once the badge exists (SPEC-ASSUMPTION(#1079): no work item builds it yet).
+   badge half of this line is checked once the badge exists (WI-1.468, #1079).
 5. Press `Ctrl+H` again in the monitor window. Expected: it goes back to the SDR texture; the main window is unchanged.
 6. Close the monitor window and reopen it from the View menu. Expected: it reappears on the XDR display at the same
    place and size (step 3 of the work item).

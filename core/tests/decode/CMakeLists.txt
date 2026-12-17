@@ -1,14 +1,15 @@
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# WI-2.171c: tests of ovt/decode.h (ovt_decoder_*, ovt_picture_ref / ovt_picture_release) over the playback host.
+# WI-2.171c: tests of ovt/decode.h (ovt_decoder_*, ovt_picture_ref / ovt_picture_release) over the playback host;
+# WI-2.172: the colour of its pictures (test_decode_color.cpp, the §7.6.3 merge and the HDR fixtures).
 # They link the module objects (ovt_core exports only the C API, #62) and reach libavformat / libavcodec of the core
 # FFmpeg flavour through them for the in-test framemd5 oracle of acceptance test 1.
 # WI-1.574: the decoded-picture MD5 suite (§14.5.3, ovt_decode_md5_run) and the hardware-vs-software test (§14.5.5).
 
 # md5_support.cpp is compiled into each executable: a static library carrying ovt_core_objects would turn the module
 # objects into archive members, and the self-registering ones (box decoders) would not be linked.
-add_executable(ovt_tests_decode test_decode_playback.cpp test_decode_hw_vs_sw.cpp md5_support.cpp)
+add_executable(ovt_tests_decode test_decode_playback.cpp test_decode_hw_vs_sw.cpp test_decode_color.cpp md5_support.cpp)
 target_link_libraries(ovt_tests_decode PRIVATE ovt_core_objects ovt_test_support ovt::flags ${Catch2_TARGET})
 # playback_hw.hpp: lsb_justify() of the playback decoder, compiled into libovt-core from the plugin's sources.
 target_include_directories(ovt_tests_decode PRIVATE "${PROJECT_SOURCE_DIR}/core/src"
@@ -23,7 +24,7 @@ ovt_catch_discover_tests(ovt_tests_decode)
 # (`ctest -R decode_md5`). The reference is the package hash fetched next to the stream (manifest
 # `extract.md5_member`), else the committed per-frame list tests/golden/md5/<id>.md5 (AOM test data), else the FFmpeg
 # decode (§14.5.2). Labels follow the entry's `fast` tag, like the syntax goldens; a stream not fetched is skipped (77),
-# and fails under OVT_REQUIRE_CORPORA=1. SPEC-ASSUMPTION(#1086): that reference order.
+# and fails under OVT_REQUIRE_CORPORA=1. The reference order is §14.5.2's (#1086).
 add_executable(ovt_decode_md5_run test_decode_md5_corpus.cpp md5_support.cpp)
 target_link_libraries(ovt_decode_md5_run PRIVATE ovt_core_objects ovt_test_support ovt::flags)
 ovt_set_license(ovt_decode_md5_run "LGPL-2.1-or-later")
