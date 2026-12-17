@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc93 — 2026-12-16
+
+PATCH-level: documents one optional project-file key that WI-1.463b (PR #1085) introduced; additive JSON-schema change, no requirement or C-interface change.
+
+- `11-gui.md` §11.2.1 and §11.2.6, `schemas/ovtproj.schema.json` (reviewer C on PR #1085): the `layout` object gains the optional `monitorWindow` array `[x, y, w, h]` (integers, screen pixels): the HDR monitor window geometry, written only once the window was placed, kept across layout presets, and left where it is by a layout that never placed it (WI-1.463b step 3).
+
 ## 1.0.0-rc92 — 2026-12-16
 
 PATCH-level: four accepted `spec-question` answers with three new follow-up work items and one split; no public interface or schema changes.
