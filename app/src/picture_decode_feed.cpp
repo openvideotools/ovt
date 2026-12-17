@@ -212,7 +212,9 @@ void PictureDecodeFeed::setSource(FrameDecoder* decoder, const QString& owner,
   decoder_ = decoder;
   owner_ = owner;
   index_ = std::move(index);
-  // A job of the previous stream finishes on its own (its session waits for it); its picture is not shown.
+  // A job of the previous stream finishes on its own (its session waits for it); its picture is not shown. So on a file
+  // switch two jobs can run at once for a moment, each on its own stream's decoder: the one-in-flight rule is per
+  // decoder (an ovt_Decoder is used by one thread at a time), not per feed.
   running_ = 0;
   result_.reset();
   pending_ = -1;

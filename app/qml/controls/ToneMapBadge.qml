@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The FR-HDR-007 badge over the picture region (chapter 10 §10.1, chapter 11 §11.3.2; WI-1.468, `ui-test:ToneMapBadge`):
-// a persistent, non-modal label `Tone-mapped (BT.2390, 203 → 100 nit)` while the surface outputs SDR for HDR input, so
+// a persistent, non-modal label `Tone-mapped (<function>, 203 → <peak> nit)`, by default
+// `Tone-mapped (Spline, 203 → 100 nit)`, while the surface outputs SDR for HDR input, so
 // that tone-mapped output is never mistaken for HDR. It names the tone-map function the renderer applies and the
 // mapping from HDR reference white (203 cd/m², BT.2408) to the target peak, and hides itself on HDR output (any
 // active_encoding() other than Srgb8) and for SDR input.
