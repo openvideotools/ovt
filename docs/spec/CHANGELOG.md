@@ -2,6 +2,20 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc94 — 2026-12-17
+
+`ToneMap::Auto` resolved to the §10.3.4 default curve; badge names the applied curve (#1096).
+
+FR-HDR-003 (chapter 4 and the chapter 10 mirror) and the glossary `ToneMap` entry: `Auto` selects the §10.3.4 default curve (libplacebo spline, scene-adaptive peak detection), not BT.2390, when the display peak is below content peak. FR-HDR-007: the badge is `Tone-mapped (<function>, 203 → <peak> nit)` naming the curve the renderer actually applies, so the default `Auto` reads `Spline` and `BT2390` reads `BT.2390`; source side is the 203 cd/m² BT.2408 reference white. FR-GUI-016 acceptance: status bar reads `SDR · tone-mapped Spline` under the default. WI-1.468 Goal, step 3 (function = applied curve; target peak = HDR panel override, `clip_nits` for `Clip`, else 100 nit) and acceptance test 3 updated; Notes record the ruling. §16.3 manual check 11 names the `Auto` roll-off instead of BT.2390. Closes #1096.
+
+PATCH-level: one accepted `spec-question` answer (#1096) aligning FR-HDR-003, FR-HDR-007, FR-GUI-016, the glossary and WI-1.468 with the §10.3.4 tone-map table; no public interface or schema change.
+
+## 1.0.0-rc93 — 2026-12-16
+
+PATCH-level: documents one optional project-file key that WI-1.463b (PR #1085) introduced; additive JSON-schema change, no requirement or C-interface change.
+
+- `11-gui.md` §11.2.1 and §11.2.6, `schemas/ovtproj.schema.json` (reviewer C on PR #1085): the `layout` object gains the optional `monitorWindow` array `[x, y, w, h]` (integers, screen pixels): the HDR monitor window geometry, written only once the window was placed, kept across layout presets, and left where it is by a layout that never placed it (WI-1.463b step 3).
+
 ## 1.0.0-rc92 — 2026-12-16
 
 PATCH-level: four accepted `spec-question` answers with three new follow-up work items and one split; no public interface or schema changes.
