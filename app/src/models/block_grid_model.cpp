@@ -8,7 +8,6 @@
 #include <QFile>
 #include <QLocale>
 #include <QMetaObject>
-#include <QPointer>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -345,10 +344,13 @@ Side load_rect(FrameAnalysisStore* store, FrameId frame, const fb::Rect& rect, i
   return Side::Ok;
 }
 
+using ReanalyseQueue = std::vector<std::pair<QPointer<FrameAnalysisStore>, FrameId>>;
+
 // The state of a side that failed to load. A listed plane that the core no longer holds was evicted from its plane
 // LRU: analyse the frame again, once per frame until a load succeeds (a plugin that cannot deliver the plane would
 // otherwise loop).
-QString failure_state(FrameAnalysisStore* store, FrameId frame, std::set<int>& tried, Side side, const QString& other) {
+QString failure_state(FrameAnalysisStore* store, FrameId frame, std::set<int>& tried, ReanalyseQueue& queue, Side side,
+                      const QString& other) {
   if (side == Side::Busy) {
     return QStringLiteral("loading");
   }
@@ -356,15 +358,7 @@ QString failure_state(FrameAnalysisStore* store, FrameId frame, std::set<int>& t
     return other;
   }
   if (store != nullptr && tried.insert(frame.decode_index).second) {
-    // Not from inside refresh(): reanalyse() can emit signals that call refresh() again.
-    QMetaObject::invokeMethod(
-        store,
-        [guard = QPointer<FrameAnalysisStore>(store), frame] {
-          if (guard != nullptr) {
-            guard->reanalyse(frame);
-          }
-        },
-        Qt::QueuedConnection);
+    queue.emplace_back(QPointer<FrameAnalysisStore>(store), frame);
     return QStringLiteral("loading");
   }
   return QStringLiteral("unavailable");
@@ -379,6 +373,16 @@ void subtract(Loaded& a, const Loaded& b) {
 }
 
 }  // namespace
+
+void BlockGridModel::flush_reanalysis() {
+  auto queue = std::move(reanalyse_queue_);
+  reanalyse_queue_.clear();
+  for (const auto& [store, frame] : queue) {
+    if (store != nullptr) {
+      store->reanalyse(frame);
+    }
+  }
+}
 
 void BlockGridModel::build_stages(const fb::FrameAnalysis& a) {
   for (int s = 0; s < kStageCount; ++s) {
@@ -400,7 +404,7 @@ QString BlockGridModel::load_grid(const fb::Rect& rect, FrameId b_frame) {
   if (need_a) {
     const Side status = load_rect(store_, selection_->frame(), rect, stage_, plane_, a_side);
     if (status != Side::Ok) {
-      return failure_state(store_, selection_->frame(), retried_a_, status,
+      return failure_state(store_, selection_->frame(), retried_a_, reanalyse_queue_, status,
                            status == Side::Pending ? QStringLiteral("pending") : QStringLiteral("unavailable"));
     }
     retried_a_.erase(selection_->frame_decode_index());
@@ -408,7 +412,7 @@ QString BlockGridModel::load_grid(const fb::Rect& rect, FrameId b_frame) {
   if (need_b) {
     const Side status = load_rect(b_store_, b_frame, rect, stage_, plane_, b_side);
     if (status != Side::Ok) {
-      return failure_state(b_store_, b_frame, retried_b_, status, QStringLiteral("noB"));
+      return failure_state(b_store_, b_frame, retried_b_, reanalyse_queue_, status, QStringLiteral("noB"));
     }
     retried_b_.erase(b_frame.decode_index);
   }
@@ -457,6 +461,10 @@ void BlockGridModel::refresh() {
   }
   endResetModel();
   Q_EMIT gridChanged();
+  if (!reanalyse_queue_.empty()) {
+    // Not from inside refresh(): reanalyse() can emit signals that call refresh() again.
+    QMetaObject::invokeMethod(this, "flush_reanalysis", Qt::QueuedConnection);
+  }
 }
 
 void BlockGridModel::probeCell(int row, int column) {

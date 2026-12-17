@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <set>
+#include <utility>
 #include <vector>
 
 #include "models/frame_analysis_store.h"
@@ -137,6 +138,7 @@ class BlockGridModel : public QAbstractTableModel {
  private:
   [[nodiscard]] QString grid_text(QChar separator) const;
   void clear_grid();
+  Q_SLOT void flush_reanalysis();
   void build_stages(const fb::FrameAnalysis& a);
   // Loads the grid of the selected source and returns the state it ends in.
   [[nodiscard]] QString load_grid(const fb::Rect& rect, FrameId b_frame);
@@ -170,6 +172,7 @@ class BlockGridModel : public QAbstractTableModel {
   QVariantList stages_;
   std::set<int> retried_a_;  // frames re-analysed after a plane was evicted, until a load succeeds
   std::set<int> retried_b_;
+  std::vector<std::pair<QPointer<FrameAnalysisStore>, FrameId>> reanalyse_queue_;  // run after refresh() returns
 };
 
 }  // namespace ovt::app
