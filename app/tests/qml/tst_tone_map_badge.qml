@@ -4,7 +4,8 @@
 // The FR-HDR-007 `Tone-mapped` badge (WI-1.468 acceptance test 3, `ui-test:ToneMapBadge`). The badge is bound here as
 // PictureView.qml binds it: to the picture's transfer and the surface's active encoding (PictureHost.pictureTransfer
 // and .outputEncoding, stand-ins below because the host needs a GPU) and to the HDR panel's tone-map settings (the
-// HdrView singleton). HDR input on an SDR surface shows `Tone-mapped (BT.2390, 203 → 100 nit)`; HDR output
+// HdrView singleton). HDR input on an SDR surface with BT.2390 selected shows `Tone-mapped (BT.2390, 203 → 100 nit)`;
+// with Auto it names the spline the renderer applies (#1096). HDR output
 // (ScRgbLinear16F, Pq10, Hlg10) and SDR input hide it.
 
 import QtQuick
@@ -75,6 +76,7 @@ TestCase {
         compare(badge.objectName, "toneMapBadge")
         verify(!badge.visible)                    // no picture yet
 
+        HdrView.toneMap = 1                       // BT.2390, the function of the FR-HDR-007 text
         fakeHost.pictureTransfer = 16             // PQ
         fakeHost.outputEncoding = "Srgb8"         // EMBEDDED SDR swapchain
         tryVerify(function () { return badge.visible })
@@ -111,6 +113,7 @@ TestCase {
         fakeHost.outputEncoding = "Srgb8"
         tryVerify(function () { return badge.visible })
 
+        compare(badge.text, "Tone-mapped (Spline, 203 → 100 nit)")  // Auto: the renderer's spline (#1096)
         HdrView.toneMap = 2
         compare(badge.text, "Tone-mapped (BT.2446a, 203 → 100 nit)")
         HdrView.toneMap = 3

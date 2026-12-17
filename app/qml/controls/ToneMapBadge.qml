@@ -7,9 +7,9 @@
 // mapping from HDR reference white (203 cd/m², BT.2408) to the target peak, and hides itself on HDR output (any
 // active_encoding() other than Srgb8) and for SDR input.
 //
-// SPEC-ASSUMPTION(#1096): ToneMap::Auto is named "BT.2390", the function FR-HDR-003 (chapter 04) has Auto select for an
-// SDR target, although the §10.3.4 table renders Auto with the spline; the target peak is the HDR panel's target peak
-// override when set, the clip threshold for ToneMap::Clip, else the SDR peak of 100 nit.
+// SPEC-ASSUMPTION(#1096): the badge names the curve the renderer applies, so ToneMap::Auto is "Spline" (§10.3.4 table,
+// render_params.cpp; FR-HDR-003's "Auto selects BT.2390" is amended in spec pass 69). The target peak is the HDR panel's
+// target peak override when set, the clip threshold for ToneMap::Clip, else the SDR peak of 100 nit.
 
 import QtQuick
 import QtQuick.Controls
@@ -30,7 +30,7 @@ Rectangle {
     property real clipNits: 1000
 
     readonly property bool hdrInput: transfer === 16 || transfer === 18
-    readonly property string functionName: ["BT.2390", "BT.2390", "BT.2446a", "Spline", "Clip", "None"][toneMap] || "BT.2390"
+    readonly property string functionName: ["Spline", "BT.2390", "BT.2446a", "Spline", "Clip", "None"][toneMap] || "Spline"
     readonly property real targetPeak: toneMap === 4 ? clipNits : (targetPeakOverride > 0 ? targetPeakOverride : 100)
     readonly property string text: qsTr("Tone-mapped (%1, 203 → %2 nit)").arg(functionName).arg(Math.round(targetPeak))
 
