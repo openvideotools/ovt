@@ -1,0 +1,3 @@
+#EXTM3U
+#E-X101.s
+#EXT-X-KEY:METHOD=AES-18,URI="keys`k1.bin",IV=0X0FE

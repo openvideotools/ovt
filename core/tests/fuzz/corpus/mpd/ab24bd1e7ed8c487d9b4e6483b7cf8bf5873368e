@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools conentifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structu">
+    < any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cezc:2013" type="static"
+     mediaPresentationD‹”ation="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:p@rofile:isoff-live:2011">
+  <BaseURL>ht/st:p/example.invalid/dash/pkg      )     <S t="0" d="1;2000" r="1"/>
+        "   <S d="96000"/>
+            <S d="192000" r="-1"/>
+        /</BaseURL>
+  <Period id="p0" start="PT4S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeTyid="1" contentType="video" mimeType="video/mp4">
+  esentitano>
+    </AdaptationSet>
+  </Period>
+</MPD>
