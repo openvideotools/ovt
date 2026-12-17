@@ -52,7 +52,7 @@ Other FR-GUI ids (010–012, 015, 017–020, 023, 025–026, 028–029, 031–03
 ### 11.2.1 Windows and the Picture host
 
 - One main `ApplicationWindow` per open **project** (several projects = several windows; File ▸ New Window). Minimum size 1024×640 device-independent pixels (dip).
-- Secondary windows (desktop only): **HDR monitor window** (a second `ApplicationWindow` holding only a Picture panel, typically dragged to an HDR display), **Scopes window**, detached panels (§11.2.2). On Android there is exactly one window; detachment is disabled.
+- Secondary windows (desktop only): **HDR monitor window** (a second `ApplicationWindow` holding only a Picture panel, typically dragged to an HDR display; its geometry persists as the optional layout key `monitorWindow` `[x, y, w, h]` of §11.2.6, written only once the window was placed, kept across presets, and left where it is by a layout that never placed it, WI-1.463b), **Scopes window**, detached panels (§11.2.2). On Android there is exactly one window; detachment is disabled.
 - The Picture panel hosts the `VideoSurface` via `PictureHost` (`QQuickRhiItem`, Chapter 10 WI-1.405) in EMBEDDED mode and, in NATIVE mode, creates the platform child surface (`QWindow` with `MetalSurface`/`VulkanSurface`, or the Android `SurfaceView` sibling) sized to the item's scene-mapped rect (`mapToGlobal` → window coordinates × `devicePixelRatio`), updated on every geometry change through `onXChanged/onYChanged/onWidthChanged/onHeightChanged` and `Window.contentItem` transforms.
 - Qt RHI backend is fixed per platform at startup in `app/src/main.cpp`: macOS Metal, Linux Vulkan, Android OpenGL ES (`QQuickWindow::setGraphicsApi`). Environment override `OVT_RHI=` is honoured for debugging.
 
@@ -68,7 +68,8 @@ Model (`app/src/dock/dock_model.h`):
 enum class DockArea : uint8_t { Left, Center, Right, Bottom, Floating /* desktop only */ };
 struct DockGroup { DockArea area; QStringList panelIds; int currentIndex; qreal sizeFraction; /* of the area's split axis */ };
 struct Layout { QString name; QList<DockGroup> groups; bool leftVisible, rightVisible, bottomVisible;
-                qreal leftSize, rightSize, bottomSize; /* share of window width / centre-column height, 4 decimals, clamped 0.05–0.9; defaults 0.18 / 0.24 / 0.28 */ };
+                qreal leftSize, rightSize, bottomSize; /* share of window width / centre-column height, 4 decimals, clamped 0.05–0.9; defaults 0.18 / 0.24 / 0.28 */
+                QRect monitorWindow; /* HDR monitor window geometry, invalid = never placed (§11.2.6) */ };
 // Panel ids are the snake_case names of §11.3: timeline, picture, overlay_legend, syntax, hex, units, container, stream_info, selection_info,
 // block_samples, ref_graph, statistics, metrics, hdr, display_caps, diagnostics, bookmarks (the phase-4 Buffer panel adds `buffer`).
 // They are a file format (`.ovtproj` layout.groups, layouts.json); unknown ids in a loaded layout are dropped.
@@ -131,7 +132,8 @@ JSON, UTF-8, schema `docs/spec/schemas/ovtproj.schema.json` (JSON Schema 2020-12
         "raw_format": { "type": "object", "description": "only for raw YUV: width, height, chroma_format, bit_depth, fps, color (H.273 codes)" }
       } } },
     "active_file": { "type": "string" },
-    "layout": { "type": "object", "properties": { "preset": { "type": "string" }, "groups": { "type": "array" }, "leftVisible": {"type":"boolean"}, "rightVisible": {"type":"boolean"}, "bottomVisible": {"type":"boolean"} } },
+    "layout": { "type": "object", "properties": { "preset": { "type": "string" }, "groups": { "type": "array" }, "leftVisible": {"type":"boolean"}, "rightVisible": {"type":"boolean"}, "bottomVisible": {"type":"boolean"},
+      "monitorWindow": { "type": "array", "items": {"type":"integer"}, "minItems": 4, "maxItems": 4, "description": "optional: HDR monitor window geometry [x, y, w, h] in screen pixels (WI-1.463b); written only once the window was placed, absent otherwise" } } },
     "panel_state": { "type": "object", "additionalProperties": { "type": "object" } },
     "view": { "type": "object", "properties": {
       "order": { "enum": ["decode", "display"] }, "frame": { "type": "object", "properties": { "decode_index": {"type":"integer"}, "display_index": {"type":"integer"} } },
