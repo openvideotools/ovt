@@ -76,10 +76,11 @@ TestCase {
         compare(badge.objectName, "toneMapBadge")
         verify(!badge.visible)                    // no picture yet
 
-        HdrView.toneMap = 1                       // BT.2390, the function of the FR-HDR-007 text
         fakeHost.pictureTransfer = 16             // PQ
         fakeHost.outputEncoding = "Srgb8"         // EMBEDDED SDR swapchain
         tryVerify(function () { return badge.visible })
+        compare(badge.text, "Tone-mapped (Spline, 203 → 100 nit)")   // the default Auto resolves to the spline
+        HdrView.toneMap = 1                                            // BT2390 selected
         compare(badge.text, "Tone-mapped (BT.2390, 203 → 100 nit)")
         compare(badge.children[0].text, badge.text)
         compare(badge.Accessible.name, badge.text)
@@ -113,7 +114,6 @@ TestCase {
         fakeHost.outputEncoding = "Srgb8"
         tryVerify(function () { return badge.visible })
 
-        compare(badge.text, "Tone-mapped (Spline, 203 → 100 nit)")  // Auto: the renderer's spline (#1096)
         HdrView.toneMap = 2
         compare(badge.text, "Tone-mapped (BT.2446a, 203 → 100 nit)")
         HdrView.toneMap = 3

@@ -7,9 +7,9 @@
 // mapping from HDR reference white (203 cd/m², BT.2408) to the target peak, and hides itself on HDR output (any
 // active_encoding() other than Srgb8) and for SDR input.
 //
-// SPEC-ASSUMPTION(#1096): the badge names the curve the renderer applies, so ToneMap::Auto is "Spline" (§10.3.4 table,
-// render_params.cpp; FR-HDR-003's "Auto selects BT.2390" is amended in spec pass 69). The target peak is the HDR panel's
-// target peak override when set, the clip threshold for ToneMap::Clip, else the SDR peak of 100 nit.
+// The badge names the curve the renderer applies, so ToneMap::Auto is "Spline" (§10.3.4, FR-HDR-003 as of 1.0-rc94,
+// #1096). The target peak is the HDR panel's target peak override when set, the clip threshold for ToneMap::Clip, else
+// the SDR peak of 100 nit.
 
 import QtQuick
 import QtQuick.Controls
