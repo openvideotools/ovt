@@ -13,6 +13,11 @@
 // HDR monitor window (WI-1.463b, `monitor`): the PictureHost follows the main window's host (HdrMonitor.source), and
 // the NATIVE host takes the monitor window's own request (HdrMonitor.hdrOutput, its Ctrl+H) and display description
 // (HdrMonitor.caps), so each window switches to NATIVE on its own. A main-window view registers its host as the source.
+//
+// Decode feed (WI-1.468): in the main window a PictureDecodeFeed decodes the frame the controller asks for
+// (frameWanted) from the active file and sets it on the host; meanwhile the §11.3.2 loading state dims the picture
+// under a spinner, and a failed decode keeps the last picture under a red message. The ToneMapBadge (FR-HDR-007) shows
+// while the host outputs SDR for HDR input.
 
 import QtQuick
 import QtQuick.Controls
@@ -77,6 +82,18 @@ Item {
         when: view.monitor
     }
 
+    // The main window's decoded pictures (WI-1.468); the monitor follows them and has no feed of its own.
+    PictureDecodeFeed {
+        id: feed
+
+        objectName: "pictureDecodeFeed"
+        controller: view.monitor ? null : view.controller
+        sessions: view.monitor || !view.controller ? null : StreamSessions
+        jobs: JobsModel
+        host: host
+    }
+    readonly property alias feed: feed
+
     NativeSurfaceHost {
         id: nativeHost
 
@@ -125,6 +142,71 @@ Item {
 
         anchors.fill: parent
         visible: !host.hasPicture || host.lastError !== ""
-        text: host.lastError !== "" ? host.lastError : emptyState.textFor("picture")
+        text: host.lastError !== "" ? host.lastError : (feed.error !== "" ? feed.error : emptyState.textFor("picture"))
+    }
+
+    // §11.3.2 loading: the previous picture dimmed under a spinner, after a short delay so that stepping through
+    // frames that decode quickly does not flicker.
+    property bool loadingShown: false
+    Timer {
+        interval: 150
+        running: feed.loading
+        onTriggered: view.loadingShown = true
+    }
+    Connections {
+        target: feed
+
+        function onLoadingChanged() {
+            if (!feed.loading)
+                view.loadingShown = false
+        }
+    }
+    Rectangle {
+        objectName: "pictureLoading"
+        anchors.fill: parent
+        visible: view.loadingShown
+        color: Qt.rgba(0, 0, 0, 0.4)
+
+        BusyIndicator {
+            anchors.centerIn: parent
+            running: parent.visible
+        }
+    }
+
+    // §11.3.2 error: the last decoded picture stays; the message says why the frame did not decode.
+    Rectangle {
+        objectName: "pictureDecodeError"
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: OvtStyle.spacing
+        visible: feed.error !== "" && host.hasPicture
+        width: Math.min(errorLabel.implicitWidth + OvtStyle.spacing * 2, parent.width - OvtStyle.spacing * 2)
+        height: errorLabel.implicitHeight + OvtStyle.spacing
+        radius: OvtStyle.radius
+        color: OvtStyle.error
+
+        Label {
+            id: errorLabel
+
+            anchors.fill: parent
+            anchors.leftMargin: OvtStyle.spacing
+            anchors.rightMargin: OvtStyle.spacing
+            verticalAlignment: Text.AlignVCenter
+            text: feed.error
+            color: "#ffffff"
+            elide: Text.ElideRight
+        }
+    }
+
+    // FR-HDR-007: SDR output of HDR input says so, with the function and the mapping.
+    ToneMapBadge {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: OvtStyle.spacing
+        transfer: host.pictureTransfer
+        encoding: host.outputEncoding
+        toneMap: HdrView.toneMap
+        targetPeakOverride: HdrView.targetPeakOverride
+        clipNits: HdrView.clipNits
     }
 }
