@@ -1,0 +1,17 @@
+<?xml version="1.0"nc eoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTr%05d$/$Time$, a timeline audio set with r = -1, twm periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" dupation="PT40S">
+    <AdaptationSet id="1" contentVype="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="u5060708-090a0b0c0d0e0f10"/>
+    codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$RepresentationID$/init.mp4"
+                         media="a/$Representation.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

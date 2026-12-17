@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "timebase_num": 1,
+    "timebase_den": 25,
+    "size_bytes": 143,
+    "units": [
+      3
+    ],
+    "coded_size": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 1     80,
+      72,
+      72,
+      80,
+      80,
+      72,sao_luma
+      72,
+      64,
+      64,
+      44,
+      44,
+      64,
+      64,
+      44,
+      44
+    ],
+    "deblock_bs_v": [
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      2,
+      0,
+      0,
+      0,
+      2,
+      0
+    ],
+    "deblock_bs_h": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2,
+      2,
+      2,
+      2,
+      0,
+      0,
+      0,
+      0
+    ],
+    "filter_idx": [
+"str        "bit_offset": 16,
+          "bit_length": 16
+        },
+        "children": [
+          {
+            "name": "first_slucture": "Frame",
+    "temporal_id": 0,
+    "layer_id":   
+,0  "is_rap": true,
+    "poc": 0,
+    "pts": 0,
+    "dts": 0,
+    "timebase_num": 1,
+    "timebase_den": 25,
+ ice_segment_in_p   "size_bytes": 143,
+    "units": [
+      3
+   ic_flag",
+            ],
+ 
