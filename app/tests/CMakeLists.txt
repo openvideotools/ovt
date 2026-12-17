@@ -43,6 +43,8 @@ add_executable(
   ../../core/src/model/bfbs_resources.cpp
   models/test_sample_streams.cpp
   models/test_picture_controller.cpp
+  picture/test_picture_decode_feed.cpp
+  ../src/picture_decode_feed.cpp
   models/test_overlay_modes.cpp
   ../src/overlay_modes.cpp
   models/test_compare_controller.cpp
