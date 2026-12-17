@@ -7,6 +7,8 @@
 
 #include <QFile>
 #include <QLocale>
+#include <QMetaObject>
+#include <QPointer>
 #include <QVariantMap>
 
 #include <algorithm>
@@ -354,7 +356,15 @@ QString failure_state(FrameAnalysisStore* store, FrameId frame, std::set<int>& t
     return other;
   }
   if (store != nullptr && tried.insert(frame.decode_index).second) {
-    store->reanalyse(frame);
+    // Not from inside refresh(): reanalyse() can emit signals that call refresh() again.
+    QMetaObject::invokeMethod(
+        store,
+        [guard = QPointer<FrameAnalysisStore>(store), frame] {
+          if (guard != nullptr) {
+            guard->reanalyse(frame);
+          }
+        },
+        Qt::QueuedConnection);
     return QStringLiteral("loading");
   }
   return QStringLiteral("unavailable");

@@ -344,7 +344,8 @@ TEST_CASE("BlockGrid: a listed plane the core evicted triggers one re-analysis, 
   f.analyzer.planes.erase("a/resid/y");
   f.model.refresh();
   CHECK(f.model.state() == QStringLiteral("loading"));
-  CHECK(f.store->jobsStarted() == jobs_before + 1);
+  CHECK(f.store->jobsStarted() == jobs_before);  // deferred out of refresh()
+  REQUIRE(spin_until([&] { return f.store->jobsStarted() == jobs_before + 1; }, 3s));
   f.analyzer.planes["a/resid/y"] = blob;  // the re-analysis puts the planes back
   REQUIRE(spin_until([&] { return f.model.state() == QStringLiteral("ready"); }, 3s));
   CHECK(f.model.rowCount() == 32);
