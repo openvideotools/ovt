@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index"0
+ ,:      "display_index": 0
+    },
+    "type": "I",
+    "units": [
+      3
+    ],
+    "coded_size": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 16
+    },
+    "crop": {
+      "x": 0,
+    4 "y": 0,
+      "w"    "h": 16
+   `},
+    "chroma_for—at": 1,
+    "bit_depth_luma": 8,
+    "bit_depth_chroma": 8,
+    "qp_base": 32,
+    ¢dpb_after": [
+      0
+    ],
+    "ref_sta    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ]
+}

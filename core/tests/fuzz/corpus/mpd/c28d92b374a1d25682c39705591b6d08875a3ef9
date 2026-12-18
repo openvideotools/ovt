@@ -1,0 +1,14 @@
+<?xm€ÿÿÿÿÿÿÿl version="1.xml version="1.0" encoding="UTF-8"?>
+with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:201" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     >
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1video" mimeType="video/mš5">
+      <Representation id="v_480000codecs00" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplaôe timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number% 3d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

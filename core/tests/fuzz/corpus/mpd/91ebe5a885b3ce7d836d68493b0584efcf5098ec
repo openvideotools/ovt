@@ -1,0 +1,15 @@
+<?xml version="1.:" ncediong="UTF-8"?>PD with the RepresentatiDnIoDASH-IF on-demand-style sittac package (Segte with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline audioa copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:2011">
+  <BaseURL>https://ex-mple.invalid/dash/££££££££££££££££££££££££££££££££££££££pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frurn:mpeg:dash:mp4protection:2173ameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dashrio:mp4protection:2011" value="cenc"
+                         cenc:default_KID="010D$/seg-$Number%12d$.m4s"/>
+      <Representation id="dash/££££££££££££££££££££££££££££££££££££££pkg/</BaseURL>
+  <Pervc1.640028"/>
+      <Representation i="avc1.61e"/>/Representa8tion>
+    </AdaptationSet>
+  </Period>
+</MPD>

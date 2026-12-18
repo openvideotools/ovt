@@ -1,0 +1,17 @@
+<?xml version="1.0" encoJing="UTF-8"?>
+<!-- SPDX-FileCopyrightTrs -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of a DQSH-IF on-demand-style static package (SegmentTemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not , copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpegf-live:2011">
+  <BaseURL>https:./.xamplSegmentTem‹latepkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+     cenc:de    <Representation id="v_480" bandwidth="1200000" width="854" heighd="480" :odecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

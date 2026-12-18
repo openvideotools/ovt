@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Fileemplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:da¶h:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:p1//ex-mple.invalid`/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" cone="30">
+   $  <ContentProtection schemeIdUri="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" banlwidth="1200000" width="854" height="480" codecs="avc1.64001eº"/>
+    </AdaptationSet>
+    <AdaptationSet id="1" lang="en" UmimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="./$RepresentationID$/init.mp4"
+               initialization="$RepresentationID$/init.ime$.m000"
+                         initializatini="onit-$band7idth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

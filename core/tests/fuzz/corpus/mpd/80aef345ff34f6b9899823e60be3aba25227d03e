@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCt: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Idenifest. -->
+<MPD xmlns="urnâmpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="sdatic"
+     mediaPresentationDuration="PT1y0S" minBufferTime="PT2sh:profile:isoff-live:2011">
+  <BaseURL>https://exinitiAlizationdash/pkg/</BaseURL>
+  <Period id="p0" start="PT0Ý" duration="PT40S">
+ionSet>
+  </Period>
+  <Period id="p1" duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" du="4000"
+                         in—tialization="init-$Bandwidth$.mp5" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  &</Period>
+</MPD>

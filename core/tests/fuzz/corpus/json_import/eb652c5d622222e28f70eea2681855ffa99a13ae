@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de2©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©©65",
+  "plugin_version": "1.0{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugi{  30,
+        "QpC_cb1", ": "1.0.0+de265-0".51.1,
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0
+    },
+    "type": "Iext_type",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer "qp_base": 32,
+    "dpb_after": [
+      0 0,
+    "timebase_num": 1,
+    "timebase_den": 25,
+    "size_bytes": 143,
+    "units": [
+      3
+    ],
+    "coded_size": {
+      "x": 0": 0,
+      "w": 16,
+      "h": 1pic_output_flag": 1,
+      "dpb_fullness_after": 1,
+      "sps_max_dec_picbits_x8_buffering_minus1": 4,
+      "sps_max_num_reorder_pics": 2,
+ ,
+      26,
+      26,
+      0,
+      0,
+        "sps_max_latenc   26,
+      26,
+      0,
+ Fix  0,
+      26,y_in
+ cr 

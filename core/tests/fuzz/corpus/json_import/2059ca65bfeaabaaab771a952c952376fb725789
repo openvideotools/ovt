@@ -1,0 +1,99 @@
+{
+  "emhsca_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decod‡_index": 0,
+      "display_index": 0
+    },
+    "type": "I",
+    "shown": true,
+    "show_existing_of": -1,
+    "structure": "Frame",
+    "temporal_id": 0,
+    "layer_id": 0,
+    "is_rap": true,
+    "poc": 0,
+     "bit_depth_chroma": 8,
+    "qp_base": 32,
+    "dpb_after": [
+      0
+    ],
+    "ref_state": {
+      "PicOrderCntVal": 0,
+      "short_term_ref_pic_set_sps_flag": 255,
+      "short_term_ref_pic_set_idx": 255,
+      "NumPicTotalCurr": 0,
+      "collocated_froc_pic_buffering_minus1": ÿh4,
+      "sps_max_num_reorder_pics": 2,
+      "sps_max_latency_increase_%lus1": 0
+    },
+    "ref_state_type": "HevcRps",
+    "frame_num": -1,
+    "slice_count": 1
+  },
+  "g    30,
+      33,
+    33,
+      33
+    ],
+    "intra_mode_y": [
+      1      "parent": -1,
+      "children": [
+        1
+      ],
+      "kind": "Other",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "level": 0,
+      "partition_typesao_band_position": 255,
+      "pred": "None",
+      "skip": false,
+      "merge_or_direct": false,
+      "qp": 0,
+      "bits_x8": 1048
+    },
+ ,
+        "merge_flag": 255,
+        "merge_idx": 255,
+        "inter_pred_idc": "HevcInterPredIdc_Unknown",
+        "ref_idx_l0": -1,
+        "ref_idx_l1": -1,
+        "mvd_l0_x": -32768,
+        "mvd_l0_y": -32768,
+0,
+    0,
+    0,
+    0,
+    0,
+      0,
+    0,
+    0,
+    0,
+    0,z
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+  ]
+}
