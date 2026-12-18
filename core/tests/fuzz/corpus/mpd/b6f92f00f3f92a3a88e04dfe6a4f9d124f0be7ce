@@ -1,0 +1,11 @@
+<?xml versUTF-A"?>
+<!-- SPDX-FileCopyrightText: 2426 The Open Video Tools con     third-party mauifest. -->
+<MPD xmlns="urn:mpeg:dash:sche">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40еееееS">
+    <AdaptationSet id="1">
+ </AdaptationSet>
+  </Period>
+  <Period id="p1" duration="PT20S">
+!</Period>
+</MPD>

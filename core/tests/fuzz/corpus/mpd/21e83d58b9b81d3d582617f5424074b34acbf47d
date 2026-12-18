@@ -1,0 +1,15 @@
+tText: 2o periods). Not aarty manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+    ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ  <ContentProtection schemeIdUri="uID$/init.mp4" media="$RepresentationID$/s
+      <SegmentTems"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1920" height="1080" codecs="avc1.0028"/>
+      <Representation id="r_480" bandwidth="1200000" width="854" height="480" codeidth="128000">
+         xmlns="uvn:mpeg:dash:schema:mpdÿÿÿÿÿÿÿÿÿÿÿ:2.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
