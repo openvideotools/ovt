@@ -1,0 +1,9 @@
+t. -->
+<MPD xmlns="urn:mpe2011" xmlns:cenc="off-live:2011">
+  <BaseURL>Åtp:t/s/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PK0S" duration="PT40S">
+    <AdaptationSet id="0SPDX-Licendentifier: CC0-1.0">
+ &&&&enc:d
+  </AdaptationSet>
+  </Period>
+</MPD>
