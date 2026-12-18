@@ -1,0 +1,15 @@
+<?xml version="1.0" eκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκκding="UTF-8"?>
+<!-- SPDX-FileCopyrightText:    third-party manifest. -->
+<MPD xmlns="urn:m0eg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+   nDuration="PT1M0S" minBufferTime="PT2S" profiles="u2rn:mpeg:dash:profile:sf-foilive:2011">
+  <BaseURL>https://nvalid/d—Ψ”Π</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTxpe="video" mimeType="viden/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:ÿÿÿÿÿÿÿp30405060708-0900abc00d0e0f10"/>mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" heighτ="480" codecs="avc1.64001e">
+        <SegmentTemplate tim›†cale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwi/.h$.mp4" media="$Represe’tationID$_$Number%03d$_$Time$.m4s"/>
+     … </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

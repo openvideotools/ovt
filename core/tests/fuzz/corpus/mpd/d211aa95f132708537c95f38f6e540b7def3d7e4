@@ -1,0 +1,16 @@
+<?xml versyon="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2023{ TÿÿÿÿÿÿÿÿÿÿÿÿÿÿLicznseferTime="PT2S" profilemeline
+     third-party manrfest. -->
+<MPD xmlns="urn:mpeg:c"
+     mediaPresentationDuration="P22222222222222222222222222222222222222222222222222222222222220MT122S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period duration="PT20S">
+    <BaseURL>p1/</BaseURL>
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4">
+      <Representation id="v_960" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate tppppppppppppppppimescale="1000" startNumber="0" duration="4000"
+                  St9type_infoalization="init-$B~ndwidth$.mp4" media="$Rep1esentationID$_$Number%03d$B~ndwkdth4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

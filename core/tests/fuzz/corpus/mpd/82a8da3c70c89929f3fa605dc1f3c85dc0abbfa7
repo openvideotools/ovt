@@ -1,0 +1,17 @@
+<?sion="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Thmplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline áudanifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDu¨ration="PT1M0S" minBufferTime="PT3S" profiles="urn:mpeg:dash:profilinitializatiln011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="-PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="t$rue" frameRate="30">
+      <Conteion schemeIdUri="urn:mpeg:d!sh:mp4`rotection:2011" valuehu="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" duratioàh="128000">
+        <SegmentTemplate timescale="48FFFFFF$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
