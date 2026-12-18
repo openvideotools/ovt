@@ -1,0 +1,13 @@
+<?xm?>
+<!-- SPDX-FileCopyrightTex2: 2t60 Tmplt a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:m:eg:dn:mpeg:cen1M0S" minBufferTime="PT2S" profiles="@urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT41S">
+    <AdaptationSet id="1" consegmentAlignment="true" frameRate="30">
+   ="1920" height="1080" codecs="avc1.640028"/>[      <Representation id="v_480" bandwidth="1200000" widthwŽdth="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNueida="$RepresentaitonID$_$Numbér%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

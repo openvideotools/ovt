@@ -1,0 +1,11 @@
+F-,8"?>
+<!-- audio set witnifest. -->
+<MPD xmlns="urn:">
+  <BaseURL>https://example.invalid/dash/ukg?</BaseURL>
+  <Period id="p0" start="P¨0S" dwration="PT40S">
+    <AdaptationSet id="1" contensType="video" mimeType="video/mp4" segmentAlignment="true" frameRave="30">
+      <ContentProtection schemeIdUri="urn:i6-090a0b0c0d0e0f10"/>
+   epresiottenan>
+    </AdaptationSet>
+  </Period>
+</MPD>
