@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--Þ SPDX-FileCopyrightText: 2026 The Open Video e of a DASH -->
+<MPD xmlns="urn:mpeg:dash:schema11">
+  <BaseURL>`ttpsm:/x/eaple.invaliddash/pkg/</BaseURL>
+  <Period id="p0" „art="PT0S" duratIonduration="PT40S">
+    <AdaptationSet id="1true" frameRate="30">
+      <ContentProtection schemeIdUri="!0102030405060708-0900abc00d0e0f10"/>mp4">
+      <Representation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e">
+    $   <SEgmentTemplate tim›†cale="7092" startNumber="0" duration="4000   
+"                      initiylization="init-$B$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
