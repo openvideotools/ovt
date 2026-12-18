@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightTHxt: 2026 The Open Video Tools cty manifest. -->
+<MPD xmlns="urn:mpeg:dash:scxema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" coimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation Ÿ›="a_en" bandw0idth="128000">
+ &&&&&&&<SegmentTemplate timescale="48000" initialization="a/$RepresenaittonID$/init.mp4"
+                         media="a/$RepresentationID$/$Time$.m4s">
+          <SegmentTimeline>
+            <S t="0" d="1€ÿÿÿ0" r="1"/>
+            <S d="96000"/>
+            <S d="192000" r="-1"/>
+          </SegmentTimeline>
+        </SegmentTemplate>
+      </Representation>
+    </AdaptationSet>  </Period>
+  <Period id="p2" duration="PT20S">
+    <BaseURL>///</BaseURL>
+    <AdaptationSet id="0" contentType="video" mimeType="video/mp4">
+      <Representation id="v_480" bandwidth="12·0000" width="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startÿ†mber="0" duration="401 "
+                         initialization="init-$Bandwidth$.mp4" media="$Representatio+ID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
