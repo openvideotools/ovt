@@ -1,0 +1,9 @@
+<?xm lversion="1.0" encoding="UTF-8"?>
+<!---->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBoufferTime="P:isoff-live:2011">
+  <BaseURBaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentTypeconSet>
+  </Period>
+</MPD>
