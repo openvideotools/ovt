@@ -3,7 +3,7 @@
 //
 // The Block Samples panel (chapter 11 §11.3.10, WI-2.483, WI-2.483b): the empty state, and the panel half of the plane
 // requests ("Plane requests"): the mask binding follows the panel's visibility, the Analyse button analyses again, and a
-// destroyed panel leaves the mask as it was (Binding.RestoreNone). The grid, the hex rendering, the B / A - B grids
+// destroyed panel resets the mask to 0. The grid, the hex rendering, the B / A - B grids
 // and the store half are tested in app/tests/models/test_block_grid_model.cpp and test_frame_analysis_store.cpp.
 
 import QtQuick
@@ -104,14 +104,17 @@ TestCase {
         compare(testSetup.lastPlaneMask(), 0x7F)
     }
 
-    // A destroyed panel leaves the mask where it was (RestoreNone): the plugin keeps delivering planes anyway.
-    function test_destroyed_panel_keeps_the_mask() {
+    // The dock destroys a closed panel (DockWorkspace.prune()): the mask goes back to 0 on both stores, so a later request
+    // does not carry the planes (§11.3.10, AT3).
+    function test_destroyed_panel_resets_the_mask() {
         testSetup.attachAnalysis(false)
-        const panel = createTemporaryObject(panelComponent, testCase)
+        const b = testSetup.attachBStore()
+        const panel = createTemporaryObject(panelComponent, testCase, {"bStore": b})
         verify(panel)
         compare(AnalysisHost.store.planeStageMask, 0x7F)
+        compare(b.planeStageMask, 0x7F)
         panel.destroy()
-        wait(0)
-        compare(AnalysisHost.store.planeStageMask, 0x7F)
+        tryCompare(AnalysisHost.store, "planeStageMask", 0)
+        compare(b.planeStageMask, 0)
     }
 }

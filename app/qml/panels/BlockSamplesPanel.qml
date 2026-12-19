@@ -197,6 +197,14 @@ Item {
         restoreMode: Binding.RestoreNone
     }
 
+    // A closed panel is destroyed by the dock (DockWorkspace.prune()): the mask goes back to 0 with it, §11.3.10.
+    Component.onDestruction: {
+        if (AnalysisHost.store !== null)
+            AnalysisHost.store.planeStageMask = 0
+        if (panel.bStore !== null)
+            panel.bStore.planeStageMask = 0
+    }
+
     function copy(text) {
         copyBuffer.text = text
         copyBuffer.selectAll()
