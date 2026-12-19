@@ -94,9 +94,10 @@ Both run on hand-built boxes on every CI platform in `core/tests/container/phase
 
 ## Part c: MP4Box and mp4ff goldens (WI-4.214c)
 
-Goldens for `syn_3gp_asset`, `syn_mov_text_chapters` and `syn_mp4_sv3d_equi` (`tests/golden/isobmff/<id>.mp4box-diso.json`
-and `<id>.mp4ff-info.json`), generated on the Mac Mini inside the locally built oracle image at the existing pins
-(MP4Box 2.4-rev0-g5d70253, mp4ff-info v0.48.0), commit 51e9645; a second run was byte-identical (AT2). Command:
+Goldens for `syn_3gp_asset`, `syn_mov_text_chapters` and `syn_mp4_sv3d_equi`
+(`tests/golden/isobmff/<id>.mp4box-diso.json` and `<id>.mp4ff-info.json`), generated on the Mac Mini inside the
+locally built oracle image at the existing pins (MP4Box 2.4-rev0-g5d70253, mp4ff-info v0.48.0), commit 51e9645; a
+second run was byte-identical (AT2). Command:
 
 ```sh
 python3 -I tools/goldens/gen_isobmff.py generate --only syn_3gp_asset syn_mov_text_chapters syn_mp4_sv3d_equi \
@@ -110,5 +111,6 @@ compares the two oracles (six documented MP4Box-only boxes in `KNOWN_DIFFS.md`);
 compares OVT's tree with both goldens.
 
 Not covered, and why (see the PR body): the other phase-4 fourccs (`dfLa`, `dac3`, `dec3`, `chnl`, `ccst`, `padb`,
-`stdp`, `stsh`, `grpl`, `ipro`, `xml` (with a trailing space), `bxml`) occur in no corpus file cached on the Mini (scan 2026-12-19); and
-the `cta_cmaf_video_cmfv.mp4boxjs.json` golden needs a single-track CTA file that the manifest does not have (#517).
+`stdp`, `stsh`, `grpl`, `ipro`, `xml` (with a trailing space), `bxml`) occur in no corpus file cached on the Mini
+(scan 2026-12-19); and the `cta_cmaf_video_cmfv.mp4boxjs.json` golden needs a single-track CTA file that the manifest
+does not have (#517).
