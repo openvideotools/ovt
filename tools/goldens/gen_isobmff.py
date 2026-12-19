@@ -50,6 +50,9 @@ DUMP = ROOT / "tests" / "oracles" / "mp4boxjs_dump.mjs"
 
 BOX_ORACLES = ("mp4box-diso", "mp4ff-info", "mediainfo-trace", "mp4boxjs")
 ALL_ORACLES = ("mp4box-diso", "mp4box-dts", "mp4ff-info", "mediainfo-trace", "mp4boxjs")
+# The phase-4 synthetic files (WI-4.214c) are checked with MP4Box -diso and mp4ff-info only.
+PHASE4_IDS = ("syn_3gp_asset", "syn_mov_text_chapters", "syn_mp4_sv3d_equi")
+PHASE4_ORACLES = ("mp4box-diso", "mp4ff-info")
 OFFSET_ORACLES = ("mediainfo-trace", "mp4boxjs")
 # Goldens above this size are not committed (CLAUDE.md §5); the fast set must stay well below it.
 MAX_GOLDEN_BYTES = 2_000_000
@@ -245,7 +248,7 @@ def diffs_for(cid: str, out: Path) -> list[tuple[str, str, str]]:
     """(kind, path, detail) for every disagreement between the goldens of one corpus id."""
     trees = load_box_trees(out, cid)
     found: list[tuple[str, str, str]] = []
-    for o in ALL_ORACLES:
+    for o in PHASE4_ORACLES if cid in PHASE4_IDS else ALL_ORACLES:
         if not (out / f"{cid}.{o}.json").exists():
             found.append((f"no-golden:{o}", "-", "the oracle refused the file"))
     if "mediainfo-trace" in trees:
@@ -291,7 +294,10 @@ def diffs_for(cid: str, out: Path) -> list[tuple[str, str, str]]:
 
 def cmd_check(args: argparse.Namespace) -> int:
     out = Path(args.out)
-    ids = sorted({p.name.split(".")[0] for p in out.glob("*.mp4boxjs.json")})
+    ids = sorted(
+        {p.name.split(".")[0] for p in out.glob("*.mp4boxjs.json")}
+        | {i for i in PHASE4_IDS if (out / f"{i}.mp4box-diso.json").exists()}
+    )
     if not ids:
         print(f"error: no goldens in {out}", file=sys.stderr)
         return 2

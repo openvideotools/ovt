@@ -91,3 +91,24 @@ ovt probe "$f" --format json | jq '[.result.root | .. | objects | select(.fourcc
 
 Both run on hand-built boxes on every CI platform in `core/tests/container/phase4_decoders_test.cpp`
 (`dec3 built from the Annex F layout ...`, `sv3d: proj/equi bounds decode ...`).
+
+## Part c: MP4Box and mp4ff goldens (WI-4.214c)
+
+Goldens for `syn_3gp_asset`, `syn_mov_text_chapters` and `syn_mp4_sv3d_equi` (`tests/golden/isobmff/<id>.mp4box-diso.json`
+and `<id>.mp4ff-info.json`), generated on the Mac Mini inside the locally built oracle image at the existing pins
+(MP4Box 2.4-rev0-g5d70253, mp4ff-info v0.48.0), commit 51e9645; a second run was byte-identical (AT2). Command:
+
+```sh
+python3 -I tools/goldens/gen_isobmff.py generate --only syn_3gp_asset syn_mov_text_chapters syn_mp4_sv3d_equi \
+  --oracles mp4box-diso mp4ff-info --cache-dir "$OVT_CORPORA_DIR"
+```
+
+What the goldens hold: the box tree (path, size, order). Neither oracle prints the decoded values of these boxes
+(MP4Box `-diso` has `version`/`flags` only for `st3d`, `svhd`, `prhd`, `equi`; mp4ff v0.48.0 has no field output for
+any of them), so the field values stay checked by AT1/AT2 of parts a and b. `tools/goldens/gen_isobmff.py check`
+compares the two oracles (six documented MP4Box-only boxes in `KNOWN_DIFFS.md`); the Catch2 case `isobmff_phase4: ...`
+compares OVT's tree with both goldens.
+
+Not covered, and why (see the PR body): the other phase-4 fourccs (`dfLa`, `dac3`, `dec3`, `chnl`, `ccst`, `padb`,
+`stdp`, `stsh`, `grpl`, `ipro`, `xml `, `bxml`) occur in no corpus file cached on the Mini (scan 2026-12-19); and the
+`cta_cmaf_video_cmfv.mp4boxjs.json` golden needs a single-track CTA file that the manifest does not have (#517).
