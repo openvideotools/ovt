@@ -92,6 +92,9 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(int pictureHeight READ picture_height NOTIFY pictureChanged)
   // Picture::crop (conformance window / render_size, luma samples); a null rect when the picture has none.
   Q_PROPERTY(QRect crop READ crop NOTIFY pictureChanged)
+  // ovt_ColorDescription.transfer of the picture (H.273: 16 PQ, 18 HLG); 0 without one. The Tone-mapped badge
+  // (FR-HDR-007, WI-1.468) shows for PQ and HLG input on an SDR output.
+  Q_PROPERTY(int pictureTransfer READ picture_transfer NOTIFY pictureChanged)
   // The pinned probe and the selection rectangle (luma samples; (-1, -1) / empty = none), drawn by libplacebo's
   // overlay passes (OverlayConfig.probe_x/y, selection_rect; chapter 10 §10.5.6 pass 12, WI-2.436, issue #650).
   Q_PROPERTY(QPoint probe READ probe WRITE set_probe NOTIFY viewChanged)
@@ -109,6 +112,10 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(ovt::app::NativeSurfaceHost* nativeHost READ native_host WRITE set_native_host NOTIFY nativeHostChanged)
   Q_PROPERTY(bool nativeActive READ native_active NOTIFY statsChanged)
   Q_PROPERTY(QString outputEncoding READ output_encoding NOTIFY statsChanged)
+  // HDR monitor window (WI-1.463b, §11.2.1): the host whose picture this one shows (the main window's Picture). Every
+  // picture the followed host takes (set_picture, the A/B swap) is set here in the same event-loop turn, so this
+  // item's next frame shows it and the frame is decoded once. null = the host is fed on its own.
+  Q_PROPERTY(ovt::app::PictureHost* follow READ follow WRITE set_follow NOTIFY followChanged)
 
  public:
   explicit PictureHost(QQuickItem* parent = nullptr);
@@ -187,6 +194,9 @@ class PictureHost : public QQuickRhiItem {
   Q_INVOKABLE void swapAB();
   Q_INVOKABLE void clearB();
   [[nodiscard]] int picture_width() const noexcept;
+  [[nodiscard]] int picture_transfer() const noexcept {
+    return frame_ != nullptr ? static_cast<int>(frame_->picture.color.transfer) : 0;
+  }
   [[nodiscard]] int picture_height() const noexcept;
   [[nodiscard]] QRect crop() const;
   // The [Y, U, V] code values of the picture at luma sample (x, y) (chroma: the sample covering it), for the Picture
@@ -203,6 +213,8 @@ class PictureHost : public QQuickRhiItem {
   [[nodiscard]] bool native_active() const noexcept { return stats_.native; }
   [[nodiscard]] QString output_encoding() const { return stats_.encoding; }
   [[nodiscard]] const PictureHostStats& stats() const noexcept { return stats_; }
+  [[nodiscard]] PictureHost* follow() const { return follow_; }
+  void set_follow(PictureHost* source);
 
   // Called by the renderer during synchronize() (GUI thread blocked); the change signal is queued to the GUI thread.
   void report_stats(const PictureHostStats& stats);
@@ -214,6 +226,7 @@ class PictureHost : public QQuickRhiItem {
   void statsChanged();
   void nativeHostChanged();
   void overlaySourceChanged();
+  void followChanged();
 
  protected:
   QQuickRhiItemRenderer* createRenderer() override;
@@ -267,6 +280,9 @@ class PictureHost : public QQuickRhiItem {
   QPointer<NativeSurfaceHost> native_host_;
   QMetaObject::Connection native_target_connection_;
   QMetaObject::Connection native_refresh_connection_;
+  QPointer<PictureHost> follow_;
+  QMetaObject::Connection follow_connection_;
+  QMetaObject::Connection follow_destroyed_connection_;
 };
 
 }  // namespace ovt::app

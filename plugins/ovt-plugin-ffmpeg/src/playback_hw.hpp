@@ -9,14 +9,18 @@
 #ifndef OVT_PLUGIN_FFMPEG_PLAYBACK_HW_HPP
 #define OVT_PLUGIN_FFMPEG_PLAYBACK_HW_HPP
 
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <span>
 #include <string>
 
 extern "C" {
 #include <libavcodec/avcodec.h>
 #include <libavutil/buffer.h>
+#include <libavutil/frame.h>
 #include <libavutil/hwcontext.h>
+#include <libavutil/pixdesc.h>
 #include <libavutil/pixfmt.h>
 }
 
@@ -80,6 +84,47 @@ inline bool prepare_device_path(AVCodecID codec_id, AVHWDeviceType type, const c
   out->device = device;
   out->hw_pix_fmt = fmt;
   out->name = name;
+  return true;
+}
+
+/// Chapter 06 §6.6.1 rule 2: samples of more than 8 bits travel in the low bits. P010 / P012, the 10- and 12-bit
+/// surfaces of the hardware paths, keep them in the high bits (AVComponentDescriptor.shift); this shifts them down in
+/// place, after making the frame writable. Every other format is left alone. False when the frame cannot be made
+/// writable (WI-1.574: found by the hardware-vs-software PSNR test).
+inline bool lsb_justify(AVFrame* frame) noexcept {
+  const AVPixFmtDescriptor* d = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(frame->format));
+  if (d == nullptr || d->comp[0].shift == 0 || d->comp[0].depth <= 8 || (d->flags & AV_PIX_FMT_FLAG_BE) != 0) {
+    return true;
+  }
+  if (av_frame_make_writable(frame) < 0) {
+    return false;
+  }
+  for (int c = 0; c < d->nb_components; ++c) {
+    const AVComponentDescriptor& comp = d->comp[c];  // NOLINT(cppcoreguidelines-pro-bounds-constant-array-index)
+    const bool luma = c == 0;
+    // One pass per plane: the first component stored in it covers the whole row (semi-planar CbCr: Cb's step is 4).
+    bool first_in_plane = true;
+    for (int e = 0; e < c; ++e) {
+      first_in_plane = first_in_plane && d->comp[e].plane != comp.plane;  // NOLINT(*-constant-array-index)
+    }
+    if (!first_in_plane || comp.step % 2 != 0) {
+      continue;
+    }
+    const int w = luma ? frame->width : AV_CEIL_RSHIFT(frame->width, static_cast<int>(d->log2_chroma_w));
+    const int h = luma ? frame->height : AV_CEIL_RSHIFT(frame->height, static_cast<int>(d->log2_chroma_h));
+    const size_t words = static_cast<size_t>(w) * static_cast<size_t>(comp.step / 2);
+    for (int y = 0; y < h; ++y) {
+      // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-constant-array-index)
+      uint8_t* row = frame->data[comp.plane] + (static_cast<ptrdiff_t>(y) * frame->linesize[comp.plane]);
+      // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic, cppcoreguidelines-pro-bounds-constant-array-index)
+      for (size_t i = 0; i < words; ++i) {
+        uint16_t v = 0;
+        std::memcpy(&v, row + (2 * i), 2);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+        v = static_cast<uint16_t>(v >> static_cast<unsigned>(comp.shift));
+        std::memcpy(row + (2 * i), &v, 2);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+      }
+    }
+  }
   return true;
 }
 

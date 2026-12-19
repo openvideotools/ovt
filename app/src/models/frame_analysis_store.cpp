@@ -38,6 +38,25 @@ ovt_status CoreFrameAnalyzer::analyse(int decode_index, ovt_Job* job, std::vecto
   return out.empty() ? OVT_E_CORRUPT : OVT_OK;
 }
 
+bool FrameAnalyzer::read_plane(const std::string& /*blob_id*/, std::vector<std::uint8_t>& /*out*/) {
+  return false;
+}
+
+bool CoreFrameAnalyzer::read_plane(const std::string& blob_id, std::vector<std::uint8_t>& out) {
+  ovt_Buffer buffer{};
+  if (ovt_analysis_plane_copy(analysis_, blob_id.c_str(), &buffer) != OVT_OK) {
+    return false;
+  }
+  if (buffer.data != nullptr && buffer.size > 0) {
+    const std::span<const std::uint8_t> bytes(buffer.data, buffer.size);
+    out.assign(bytes.begin(), bytes.end());
+  } else {
+    out.clear();
+  }
+  ovt_buffer_free(&buffer);
+  return true;
+}
+
 // Written by a job body, read on the GUI thread after jobFinished (the JobsModel orders the two).
 struct FrameAnalysisStore::Result {
   int decode_index = -1;
@@ -89,6 +108,15 @@ std::shared_ptr<const std::vector<std::uint8_t>> FrameAnalysisStore::bytes(Frame
   }
   touch(found->second);
   return found->second.bytes;
+}
+
+FrameAnalysisStore::PlaneRead FrameAnalysisStore::readPlane(const std::string& blob_id,
+                                                            std::vector<std::uint8_t>& out) {
+  const std::unique_lock<std::mutex> lock(*analyzer_mutex_, std::try_to_lock);
+  if (!lock.owns_lock()) {
+    return PlaneRead::Busy;
+  }
+  return analyzer_->read_plane(blob_id, out) ? PlaneRead::Ok : PlaneRead::Missing;
 }
 
 void FrameAnalysisStore::request(FrameId frame, bool immediate) {

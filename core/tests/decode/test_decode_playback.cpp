@@ -15,10 +15,7 @@
 
 extern "C" {
 #include <libavcodec/avcodec.h>
-#include <libavformat/avformat.h>
 #include <libavutil/frame.h>
-#include <libavutil/md5.h>
-#include <libavutil/pixdesc.h>
 }
 
 #include <unistd.h>
@@ -39,6 +36,7 @@ extern "C" {
 #include "decode/playback_host.hpp"
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
+#include "md5_support.hpp"
 #include "ovt/abi/playback_decoder_v1.h"
 #include "ovt/container.h"
 #include "ovt/decode.h"
@@ -51,6 +49,7 @@ extern "C" {
 
 namespace {
 
+namespace dt = ovt::test::decode;
 using Bytes = std::vector<uint8_t>;
 
 Bytes read_file(const std::filesystem::path& path) {
@@ -68,26 +67,6 @@ Bytes seed(std::string_view name) {
 
 // ---- the oracle: libavformat + libavcodec over the same bytes, one cropped-plane MD5 per output frame ------------
 
-// framemd5's hash of one decoded (cropped) frame: the Y, U, V planes packed back to back, rows tightly.
-std::string frame_md5(const AVFrame& f) {
-  const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get(static_cast<AVPixelFormat>(f.format));
-  REQUIRE(desc != nullptr);
-  const int planes = (desc->flags & AV_PIX_FMT_FLAG_RGB) != 0 ? 3 : (desc->nb_components == 1 ? 1 : 3);
-  const int bytes = desc->comp[0].depth > 8 ? 2 : 1;
-  Bytes hashed;
-  for (int p = 0; p < planes; ++p) {
-    const int w = p == 0 ? f.width : AV_CEIL_RSHIFT(f.width, desc->log2_chroma_w);
-    const int h = p == 0 ? f.height : AV_CEIL_RSHIFT(f.height, desc->log2_chroma_h);
-    for (int y = 0; y < h; ++y) {
-      const uint8_t* row = f.data[p] + static_cast<ptrdiff_t>(y) * f.linesize[p];  // NOLINT(*-pointer-arithmetic)
-      hashed.insert(hashed.end(), row, row + static_cast<ptrdiff_t>(w) * bytes);   // NOLINT(*-pointer-arithmetic)
-    }
-  }
-  std::array<uint8_t, 16> md5{};
-  av_md5_sum(md5.data(), hashed.data(), hashed.size());
-  return fmt::format("{:02x}", fmt::join(md5, ""));
-}
-
 // What `ffmpeg -i <bytes> -f framemd5` hashes, in output order. libavformat reads a file, so the bytes go to one.
 std::vector<std::string> oracle(const Bytes& bytes) {
   static int counter = 0;
@@ -97,42 +76,12 @@ std::vector<std::string> oracle(const Bytes& bytes) {
               .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()))  // NOLINT
               .good());
   std::vector<std::string> out;
-  AVFormatContext* fmt = nullptr;
-  REQUIRE(avformat_open_input(&fmt, path.string().c_str(), nullptr, nullptr) >= 0);
-  REQUIRE(avformat_find_stream_info(fmt, nullptr) >= 0);
-  const int video = av_find_best_stream(fmt, AVMEDIA_TYPE_VIDEO, -1, -1, nullptr, 0);
-  REQUIRE(video >= 0);
-  const AVCodecParameters* par = fmt->streams[video]->codecpar;  // NOLINT(*-pointer-arithmetic)
-  const AVCodec* codec = avcodec_find_decoder(par->codec_id);
-  REQUIRE(codec != nullptr);
-  AVCodecContext* ctx = avcodec_alloc_context3(codec);
-  REQUIRE(ctx != nullptr);
-  REQUIRE(avcodec_parameters_to_context(ctx, par) >= 0);
-  ctx->thread_count = 1;
-  ctx->flags |= AV_CODEC_FLAG_UNALIGNED;  // crop exactly, as `ffmpeg -f framemd5` does (fftools 7.1+)
-  REQUIRE(avcodec_open2(ctx, codec, nullptr) >= 0);
-  AVPacket* pkt = av_packet_alloc();
-  AVFrame* frame = av_frame_alloc();
-  const auto drain = [&] {
-    while (avcodec_receive_frame(ctx, frame) == 0) {
-      out.push_back(frame_md5(*frame));
-      av_frame_unref(frame);
-    }
-  };
-  while (av_read_frame(fmt, pkt) >= 0) {
-    if (pkt->stream_index == video) {
-      static_cast<void>(avcodec_send_packet(ctx, pkt));  // a rejected packet is the decoder's business, as in ffmpeg
-      drain();
-    }
-    av_packet_unref(pkt);
-  }
-  static_cast<void>(avcodec_send_packet(ctx, nullptr));
-  drain();
-  av_frame_free(&frame);
-  av_packet_free(&pkt);
-  avcodec_free_context(&ctx);
-  avformat_close_input(&fmt);
+  std::string why;
+  const bool ok =
+      dt::ffmpeg_decode(path, [&](const AVFrame& f) { out.push_back(dt::planes_md5(dt::frame_planes(f))); }, &why);
   std::filesystem::remove(path);
+  INFO(why);
+  REQUIRE(ok);
   return out;
 }
 
@@ -199,29 +148,7 @@ using Picture = std::unique_ptr<ovt_Picture, ReleasePicture>;
 // framemd5's hash of an ovt_Picture: the conformance window of each plane, rows tightly packed.
 std::string picture_md5(const ovt_Picture& pic) {
   REQUIRE(pic.struct_size == sizeof(ovt_Picture));
-  const uint32_t sub_x = (pic.chroma_format == 1 || pic.chroma_format == 2) ? 2U : 1U;
-  const uint32_t sub_y = pic.chroma_format == 1 ? 2U : 1U;
-  Bytes hashed;
-  for (int p = 0; p < (pic.chroma_format == 0 ? 1 : 3); ++p) {
-    const ovt_PlaneView& v = pic.planes[p];  // NOLINT(*-constant-array-index)
-    REQUIRE(v.data != nullptr);
-    const uint32_t sx = p == 0 ? 1U : sub_x;
-    const uint32_t sy = p == 0 ? 1U : sub_y;
-    const uint32_t x0 = static_cast<uint32_t>(pic.crop_x) / sx;
-    const uint32_t y0 = static_cast<uint32_t>(pic.crop_y) / sy;
-    const uint32_t w = (static_cast<uint32_t>(pic.crop_w) + sx - 1) / sx;
-    const uint32_t h = (static_cast<uint32_t>(pic.crop_h) + sy - 1) / sy;
-    REQUIRE(x0 + w <= v.width);
-    REQUIRE(y0 + h <= v.height);
-    for (uint32_t y = 0; y < h; ++y) {
-      const uint8_t* row = v.data + (static_cast<size_t>(y0 + y) * v.stride_bytes) +  // NOLINT(*-pointer-arithmetic)
-                           (static_cast<size_t>(x0) * v.sample_bytes);
-      hashed.insert(hashed.end(), row, row + (static_cast<size_t>(w) * v.sample_bytes));  // NOLINT(*-arithmetic)
-    }
-  }
-  std::array<uint8_t, 16> md5{};
-  av_md5_sum(md5.data(), hashed.data(), hashed.size());
-  return fmt::format("{:02x}", fmt::join(md5, ""));
+  return dt::planes_md5(dt::picture_planes(pic));
 }
 
 // Acceptance test 1: next() from the start yields the oracle's frames in display order. Returns the display index of

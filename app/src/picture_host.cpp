@@ -989,6 +989,28 @@ void PictureHost::set_native_host(NativeSurfaceHost* host) {
   update();
 }
 
+void PictureHost::set_follow(PictureHost* source) {
+  // Unchanged, unless the followed host was destroyed (follow_ is null then, the connection still set).
+  if (source == this || (source == follow_ && (source != nullptr) == static_cast<bool>(follow_connection_))) {
+    return;
+  }
+  disconnect(follow_connection_);
+  disconnect(follow_destroyed_connection_);
+  follow_connection_ = {};
+  follow_ = source;
+  if (source != nullptr) {
+    // Direct: the picture is taken in the turn the followed host takes it, so both windows show it on their next frame.
+    follow_connection_ =
+        connect(source, &PictureHost::pictureChanged, this, [this, source] { set_picture(source->picture()); });
+    // The followed host goes away with the main window's file: show nothing rather than a stale frame.
+    follow_destroyed_connection_ = connect(source, &QObject::destroyed, this, [this] { set_follow(nullptr); });
+    set_picture(source->picture());
+  } else {
+    set_picture(nullptr);
+  }
+  Q_EMIT followChanged();
+}
+
 void PictureHost::report_stats(const PictureHostStats& stats) {
   const bool changed = stats.interop != stats_.interop || stats.error != stats_.error ||
                        stats.surface_resizes != stats_.surface_resizes ||
