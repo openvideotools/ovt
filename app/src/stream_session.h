@@ -39,6 +39,7 @@
 #include "ovt/index.h"
 #include "ovt/io.h"
 #include "ovt/status.h"
+#include "picture_decode_feed.h"
 #include "project.h"
 
 namespace ovt::app {
@@ -65,6 +66,9 @@ class StreamCoreApi {
   virtual ovt_status analysis_open(ovt_Stream* stream, ovt_Analysis** out) = 0;
   virtual std::unique_ptr<FrameAnalyzer> make_analyzer(ovt_Analysis* analysis) = 0;
   virtual void analysis_close(ovt_Analysis* analysis) = 0;
+  // The playback decoder of the Picture panel (WI-1.468) over the indexed `stream`; it opens on its first decode and
+  // closes before the stream. The default has none (the panel then shows no picture).
+  virtual std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream);
   virtual void stream_close(ovt_Stream* stream) = 0;
   virtual void container_close(ovt_Container* container) = 0;
   virtual void file_close(ovt_File* file) = 0;
@@ -137,6 +141,9 @@ class StreamSession : public QObject {
   [[nodiscard]] const std::shared_ptr<const StreamIndexHandle>& index() const { return index_; }
   [[nodiscard]] QString errorMessage() const { return error_; }
   [[nodiscard]] bool hasAnalysis() const;
+  // The playback decoder of the Picture panel (WI-1.468) while Ready, else null. Used by one job of owner() at a
+  // time; close() waits for those jobs before it closes the decoder.
+  [[nodiscard]] FrameDecoder* decoder() const;
   // The §11.7 close wait (tests shorten it).
   void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
 
@@ -195,6 +202,8 @@ class StreamSessions : public QObject {
   Q_INVOKABLE void bind(QObject* project, QObject* jobs, QObject* host, QObject* selection);
 
   [[nodiscard]] StreamSession* session(const QString& file_id) const { return sessions_.value(file_id); }
+  // The active file's session while its index is ready (the Picture panel's decode feed, WI-1.468); else null.
+  [[nodiscard]] StreamSession* activeSession() const { return active_; }
   [[nodiscard]] StreamIndexModel* activeIndex() const;
   [[nodiscard]] QString trackText() const;
   // The ovt.fb.Codec of the active file's chosen track (0 without one): the Overlay Legend's QP range follows it.

@@ -34,7 +34,14 @@
         "groups": { "type": "array" },
         "leftVisible": { "type": "boolean" },
         "rightVisible": { "type": "boolean" },
-        "bottomVisible": { "type": "boolean" }
+        "bottomVisible": { "type": "boolean" },
+        "monitorWindow": {
+          "type": "array",
+          "items": { "type": "integer" },
+          "minItems": 4,
+          "maxItems": 4,
+          "description": "optional: HDR monitor window geometry [x, y, w, h] in screen pixels (WI-1.463b); written only once the window was placed, absent otherwise"
+        }
       }
     },
     "panel_state": { "type": "object", "additionalProperties": { "type": "object" } },

@@ -115,13 +115,16 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/BookmarksPanel.qml"
       "${app_dir}/qml/panels/StatisticsPanel.qml"
       "${app_dir}/qml/panels/SelectionInfoPanel.qml"
+      "${app_dir}/qml/panels/BlockSamplesPanel.qml"
       "${app_dir}/qml/panels/PicturePanel.qml"
       "${app_dir}/qml/panels/HdrPanel.qml"
+      "${app_dir}/qml/panels/LegendPanel.qml"
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
       "${app_dir}/qml/panels/SyntaxPanel.qml"
       "${app_dir}/qml/controls/BitRibbon.qml"
-      "${app_dir}/qml/controls/AnalysisPendingBand.qml")
+      "${app_dir}/qml/controls/AnalysisPendingBand.qml"
+      "${app_dir}/qml/controls/ToneMapBadge.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
@@ -143,8 +146,9 @@ function(ovt_studio_add_qml_module target)
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)
     list(APPEND qml_files "${app_dir}/qml/dock/${name}.qml")
   endforeach()
+  # The HDR monitor window (WI-1.463b) is a second window: desktop only, like floating panels (§11.2.1).
   if(NOT ANDROID)
-    list(APPEND qml_files "${app_dir}/qml/dock/DockFloatingWindow.qml")
+    list(APPEND qml_files "${app_dir}/qml/dock/DockFloatingWindow.qml" "${app_dir}/qml/HdrMonitorWindow.qml")
   endif()
   foreach(file IN LISTS qml_files)
     get_filename_component(alias "${file}" NAME)
@@ -229,12 +233,16 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/stats_aggregator.cpp"
     "${app_dir}/src/models/selection_info_model.h"
     "${app_dir}/src/models/selection_info_model.cpp"
+    "${app_dir}/src/models/block_grid_model.h"
+    "${app_dir}/src/models/block_grid_model.cpp"
     "${app_dir}/src/fb_reflection.h"
     "${app_dir}/src/fb_reflection.cpp"
     "${app_dir}/src/dock/dock_model.h"
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"
     "${app_dir}/src/picture_controller.cpp"
+    "${app_dir}/src/picture_decode_feed.h"
+    "${app_dir}/src/picture_decode_feed.cpp"
     "${app_dir}/src/overlay_modes.h"
     "${app_dir}/src/overlay_modes.cpp"
     "${app_dir}/src/platform/android_state.h"
@@ -245,6 +253,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/render_stub.cpp"
     "${app_dir}/src/models/hdr_metadata_model.h"
     "${app_dir}/src/models/hdr_metadata_model.cpp"
+    "${app_dir}/src/models/hdr_monitor_window.h"
+    "${app_dir}/src/models/hdr_monitor_window.cpp"
     "${app_dir}/src/native_surface_host.h"
     "${app_dir}/src/native_surface_host.cpp"
     "${app_dir}/src/models/hex_model.h"

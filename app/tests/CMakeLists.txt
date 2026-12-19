@@ -37,14 +37,20 @@ add_executable(
   models/test_fb_reflection.cpp
   models/test_selection_info_model.cpp
   ../src/models/selection_info_model.cpp
+  models/test_block_grid_model.cpp
+  ../src/models/block_grid_model.cpp
   ../src/fb_reflection.cpp
   ../../core/src/model/bfbs_resources.cpp
   models/test_sample_streams.cpp
   models/test_picture_controller.cpp
+  picture/test_picture_decode_feed.cpp
+  ../src/picture_decode_feed.cpp
   models/test_overlay_modes.cpp
   ../src/overlay_modes.cpp
   models/test_compare_controller.cpp
   models/test_hdr_metadata_model.cpp
+  models/test_hdr_monitor_window.cpp
+  ../src/models/hdr_monitor_window.cpp
   models/test_android_state.cpp
   ../src/platform/android_state.cpp
   models/test_hex_model.cpp
