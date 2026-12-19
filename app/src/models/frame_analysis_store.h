@@ -168,8 +168,8 @@ class FrameAnalysisStore : public QObject {
   struct Result;
   struct Grid {
     std::shared_ptr<const std::vector<std::uint8_t>> bytes;  // shared with the renderer's overlay build (WI-2.481b)
-    std::uint32_t mask = 0;  // the plane_stage_mask of the request that produced it
-    bool stale = false;      // planes gone: the next request analyses again
+    std::uint32_t mask = 0;                                  // the plane_stage_mask of the request that produced it
+    bool stale = false;                                      // planes gone: the next request analyses again
     std::list<int>::iterator lru;
   };
 
