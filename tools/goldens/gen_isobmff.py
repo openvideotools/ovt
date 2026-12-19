@@ -192,14 +192,11 @@ def cmd_generate(args: argparse.Namespace) -> int:
         return 2
     record = out / "ORACLES.json"
     if args.only:
-        # A partial run (WI-4.214c phase-4 files) adds a `phase4` section and leaves the five-oracle record alone: its
-        # MP4Box may be newer than the one that wrote the fast-set goldens.
-        doc = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
-        section = doc.setdefault("phase4", {"ids": [], "refused": []})
-        section["versions"] = versions()
-        section["oracles"] = list(args.oracles or ALL_ORACLES)
-        section["ids"] = sorted(set(section["ids"]) | set(done))
-        section["refused"] = sorted(set(section["refused"]) | {f"{i}:{o}" for i, o in refused})
+        # A partial run (WI-4.214c phase-4 files, generated in the pinned oracle image) adds its ids to the record and
+        # keeps the recorded oracle versions.
+        doc = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {"versions": versions()}
+        doc["ids"] = sorted(set(doc.get("ids", [])) | set(done))
+        doc["refused"] = sorted(set(doc.get("refused", [])) | {f"{i}:{o}" for i, o in refused})
     else:
         doc = {
             "versions": versions(),
