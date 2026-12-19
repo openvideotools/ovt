@@ -7,7 +7,8 @@
 // reader emits must be in the registry. WI-1.224a covers the box-level codes; WI-1.224b adds the sample-table and
 // sample-layout codes (CNT-2xxx) and the registry-wide ledger: every code of diag_codes.inc is either emitted by a
 // committed file or listed, with its owner, in diag_coverage_pending.txt (a shrinking list: a listed code that a file
-// now covers fails the test, so the entry is removed in the PR that adds the file).
+// now covers fails the test, so the entry is removed in the PR that adds the file). WI-1.224c adds one file per
+// remaining ISOBMFF code, and each file raises no Error besides its expected codes.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -101,10 +102,16 @@ TEST_CASE("diag_coverage: every committed isobmff-broken file emits the codes it
         CHECK(codes.contains(code.get<std::string>()));
         covered.insert(code.get<std::string>());
       }
+      const auto& expected = entry.at("expected").at("diagnostics");
       for (const auto& code : codes) {
         CAPTURE(code);
         // Nothing is emitted that the registry does not list (SYN-* are syntax-module findings on a box).
-        CHECK((!code.starts_with("CNT-") || ovt::container::diag(code) != nullptr));
+        const auto* info = code.starts_with("CNT-") ? ovt::container::diag(code) : nullptr;
+        CHECK((!code.starts_with("CNT-") || info != nullptr));
+        // No Error beyond the expected codes (WI-1.224c AT2): each file has one defect.
+        if (info != nullptr && info->severity >= ovt::container::Severity::Error) {
+          CHECK(std::find(expected.begin(), expected.end(), code) != expected.end());
+        }
       }
       ++checked;
     }
