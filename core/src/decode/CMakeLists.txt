@@ -1,5 +1,15 @@
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# Placeholder for the `decode` module of libovt-core (chapter 0 §0.3). Its work items add sources to
-# ovt_core here with target_sources(ovt_core PRIVATE ...).
+# The `decode` module of libovt-core (chapter 0 §0.3, chapter 07 §7.6.3): the playback host behind ovt/decode.h
+# (WI-2.171c) and libovt-core's builtin copy of the ffmpeg plugin's playback decoder table, compiled from the plugin's
+# own sources (plugins/ovt-plugin-ffmpeg/playback_sources.cmake, hardware path included) against the core FFmpeg
+# flavour (tp::ffmpeg_core, linked by the demux module) as the hidden ovt_playback_decoder_v1_builtin (§7.6.3 "Where
+# the decoders live"). The plugin flavour is never linked here.
+
+include("${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/playback_sources.cmake")
+target_sources(ovt_core_objects PRIVATE playback_host.cpp ${OVT_FFMPEG_PLAYBACK_SOURCES})
+set_source_files_properties(
+  ${OVT_FFMPEG_PLAYBACK_SOURCES} TARGET_DIRECTORY ovt_core_objects
+  PROPERTIES COMPILE_DEFINITIONS "OVT_PLAYBACK_BUILTIN=1;${OVT_FFMPEG_PLAYBACK_DEFINITIONS}"
+             INCLUDE_DIRECTORIES "${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/src")

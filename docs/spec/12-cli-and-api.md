@@ -68,7 +68,7 @@ Requirement ids are defined only in chapter 04; this table copies chapter 04's s
 | `--output <path>`, `-o` | path | `-` (stdout) | Write the result to a file instead of stdout. Required for `fb` when stdout is a TTY (refuses to print binary to a terminal; exit 2). |
 | `--cache-dir <dir>` | path | `$OVT_CACHE_DIR` else the platform cache root of chapter 06 §6.7 (D32): `~/Library/Caches/org.openvideotools.ovt/` (macOS), `$XDG_CACHE_HOME/ovt/` (Linux; `~/.cache/ovt/` when unset), `Context.getCacheDir()/ovt/` (Android) | Location of the on-disk index/analysis cache (chapter 06 §6.7). |
 | `--no-cache` | flag | off | Neither read nor write the cache. |
-| `--plugin-dir <dir>` | path, repeatable | `$OVT_PLUGIN_PATH` (colon-separated) plus built-in search paths (§12.3.11) | Directories searched for `libovt_plugin_*.{so,dylib}`; given, they **replace** `OVT_PLUGIN_PATH`, and the plugin host always appends the built-in search paths of §12.3.11. |
+| `--plugin-dir <dir>` | path, repeatable | `$OVT_PLUGIN_PATH` (colon-separated) plus built-in search paths (§12.3.11) | Directories searched for `libovt_plugin_*.{so,dylib}`; given, they **replace** `OVT_PLUGIN_PATH`, and the plugin host always appends the built-in search paths of §12.3.11. The CLI does this with the nine functions as they are: it hands each `--plugin-dir` to `ovt_plugins_add_search_path()` and removes `OVT_PLUGIN_PATH` from its own process environment before the first scan, so the §12.3.11 order yields the flag's directories followed by the platform defaults; a library embedder that wants the same leaves the variable unset (#1043). |
 | `--threads <n>` | int ≥ 0 | 0 (= hardware concurrency, capped at 16) | Worker threads for `ovt::jobs::Pool`; decoders receive `min(n, 8)`. |
 | `--log-level <l>` | enum `trace\|debug\|info\|warn\|error\|fatal\|off` | `warn` | Log threshold for stderr. Maps to `ovt_log_fn` levels 0..5 (`off` = 6, §12.3.4). An explicit `--log-level` wins over `--quiet`, which wins over `OVT_LOG_LEVEL`. JSON log lines (`--format json`) use these lower-case names (`{"level":"warn","module":"cli","msg":"…"}`); text log lines use the chapter 07 §7.1.6 line format. |
 | `--log-file <path>` | path | | Append log lines to this file instead of stderr (same threshold). Diagnostics still go into the result's `diagnostics[]`; with `--format json` the log lines written to the file (or stderr) are JSON Lines `{"level","module","msg"}`, otherwise human text (chapter 04 FR-CLI-003/FR-CLI-015). |
@@ -689,9 +689,9 @@ ovt verify clip.obu --plugin aom --against dav1d --tolerance 0 --stop-on-first
 
 | Flag | Description |
 |---|---|
-| `--analysis` / `--metrics` / `--decoders` | Restrict to analysis decoders / metric plugins / playback decoders (default: all). |
+| `--analysis` / `--metrics` / `--decoders` | Restrict to analysis decoders / metric plugins / playback decoders (default: all). Until a playback-decoder registry exists (WI-2.171, the playback side of `ovt-plugin-ffmpeg`), `--decoders` yields an empty list with one Info `CLI-0012` (`decoders` omitted), like the other views the core cannot produce yet (#829, #1043). |
 | `--verbose` | Include `notes`, `grid_fields` names, `plane_stages` names, library path and SHA-256 of the plugin file. |
-| `--check` | Load every plugin and call `caps()`/`descriptor()`; exit 6 if any fails. |
+| `--check` | Load every `libovt_plugin_*` / `libovt_metric_*` file of the search path through `ovt_plugins_load_file()` and call `caps()`/`descriptor()`; exit 6 if any fails. A rejection with an Error code (`ANA-PLG-0001`, `VQ-PLUG-0001`, a `dlopen` or entry-point failure) is a failure; an `ANA-PLG-0002` duplicate (chapter 07 §7.9, Warning, first path wins) is reported and is not (#1043). |
 
 **Output.** `result` = `PluginList` (chapter 06 §6.3, index in §12.2.17). `text`:
 
@@ -1108,7 +1108,7 @@ typedef struct ovt_Decoder ovt_Decoder;
 ovt_status ovt_decoder_open(ovt_Stream*, int prefer_hw /*0 software, 1 hw if available, 2 hw required*/, ovt_Decoder** out);
 ovt_status ovt_decoder_open_with(ovt_Stream*, const char* decoder_id /*"ffmpeg:hevc_videotoolbox","dav1d","ffmpeg:hevc"*/, ovt_Decoder** out);
 const char* ovt_decoder_id(const ovt_Decoder*);
-ovt_status ovt_decoder_seek(ovt_Decoder*, int display_index);          /* seeks to the RAP <= target; subsequent next() returns from target */
+ovt_status ovt_decoder_seek(ovt_Decoder*, int display_index);          /* seeks to the RAP <= target; subsequent next() returns from target; a display index no picture carries positions on the next output picture (§7.6.3 Seeking, #1066) */
 ovt_status ovt_decoder_next(ovt_Decoder*, ovt_Picture** out);          /* backbone §0.6.1 signature; OVT_OK with *out == NULL at end of stream; *out carries one reference owned by the caller (ovt_picture_release) */
 ovt_status ovt_decoder_frame(ovt_Decoder*, int display_index, ovt_Picture** out);  /* seek + decode shortcut; same ownership as ovt_decoder_next */
 void       ovt_decoder_close(ovt_Decoder*);   /* pictures still referenced by the caller remain valid (they own their planes) */
@@ -1609,12 +1609,22 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 ### WI-2.520 — `ovt plugins` and plugin search-path implementation
 **Goal:** Implement `ovt/plugins.h` (§12.3.11) and `ovt plugins` (§12.2.14).
 **Depends on:** WI-1.511, WI-2.150 (plugin registry).
-**Produces:** `core/src/analysis/plugin_registry.cpp`, `cli/src/cmd/plugins.cpp`, `core/tests/test_plugin_registry.cpp` (uses a test plugin `core/tests/plugins/libovt_plugin_fake.so` with wrong ABI version).
+**Produces:** `core/src/api/plugins_api.cpp` (the nine entry points of `ovt/plugins.h`, under `core/src/api/` per §12.3.1 rule 8, #1043), `core/src/analysis/plugin_registry.cpp` (the host logic: both registries as one search path, `PluginInfo`/`PluginList`, SHA-256), `cli/src/cmd/plugins.cpp` (part b), `core/tests/test_plugin_registry.cpp` (uses a test plugin `core/tests/plugins/libovt_plugin_fake.so` with wrong ABI version).
 **Interface:** §12.3.11, `PluginList`.
-**Steps:** 1. Search path list per platform; 2. `dlopen`/`dlsym` with `RTLD_LOCAL|RTLD_NOW`, SHA-256 of the file; 3. duplicate/ABI rejection diagnostics; 4. static registration; 5. defaults per codec; 6. CLI table and `--check`.
-**Acceptance tests:** 1. Given the fake plugin in `--plugin-dir`, When `ovt plugins --check`, Then exit 6 and diagnostic `ANA-PLG-0001`. 2. Given `OVT_PLUGIN_PATH` set, When `ovt plugins -f json` runs, Then `search_paths[1]` equals it.
+**Steps:** 1. Search path list per platform; 2. `dlopen`/`dlsym` with `RTLD_LOCAL|RTLD_NOW`, SHA-256 of the file; 3. duplicate/ABI rejection diagnostics; 4. static registration; 5. defaults per codec; 6. CLI table and `--check` (part b, WI-2.520b).
+**Acceptance tests:** 1. Given the fake plugin on a directory added with `ovt_plugins_add_search_path()`, When `ovt_plugins_load_file()` and `ovt_plugins_list()` run, Then the fake plugin is rejected with `ANA-PLG-0001` and `PluginList.search_paths` lists the added directory first (`test_plugin_registry`, part a). 2. (part b) Given the fake plugin in `--plugin-dir`, When `ovt plugins --check`, Then exit 6 and diagnostic `ANA-PLG-0001`. 3. (part b) Given `OVT_PLUGIN_PATH=<a>:<b>` and no `--plugin-dir`, When `ovt plugins -f json` runs, Then `search_paths` starts with `a`, `b` in that order (`PluginList.search_paths` is the resolved directory list in search order; nothing precedes the variable's entries when no `--plugin-dir` is given, #1043).
 **Size:** M.
-**Notes / pitfalls:** On macOS, `dlopen` of an unsigned dylib fails under hardened runtime without the `disable-library-validation` entitlement (chapter 13 §13.5.4). On Android, only `nativeLibraryDir` and app-private `filesDir` are allowed (W^X policy; chapter 13 §13.4.6).
+**Notes / pitfalls:** The WI is split per §16.2.6: part a (PR #1044) the C API, the plugin host, the fake plugin and the library tests (steps 1–5, acceptance test 1); part b (WI-2.520b, below) the `ovt plugins` subcommand (step 6, acceptance tests 2–3), which also carries the `--plugin-dir`, `--check` and `--decoders` rules of §12.1.2 and §12.2.14 as amended by #1043; WI-2.520 is Done only when both parts are. `ANA-PLG-0004` (chapter 07 §7.5.1 file-permission check) is implemented by neither part and stays open for a follow-up (#1043). On macOS, `dlopen` of an unsigned dylib fails under hardened runtime without the `disable-library-validation` entitlement (chapter 13 §13.5.4). On Android, only `nativeLibraryDir` and app-private `filesDir` are allowed (W^X policy; chapter 13 §13.4.6).
+
+### WI-2.520b — `ovt plugins` subcommand (follow-up to WI-2.520, §16.2.6)
+**Goal:** §12.2.14 `ovt plugins` over part a's `ovt/plugins.h`: the table and JSON output, `--analysis`/`--metrics`/`--decoders`, `--verbose`, `--check`, and the `--plugin-dir` replace semantics of §12.1.2 (#1043).
+**Depends on:** WI-2.520 (part a).
+**Produces:** `cli/src/cmd/plugins.cpp`, `cli/tests/plugins_test.sh` (or the Catch2 equivalent under `cli/tests/`).
+**Interface:** §12.2.14; §12.1.2 `--plugin-dir`; `PluginList` (chapter 06 §6.3); `CLI-0012` for `--decoders`.
+**Steps:** 1. Subcommand, flags and the `PluginList` → table/JSON printing. 2. `--plugin-dir`: `ovt_plugins_add_search_path()` per directory and `OVT_PLUGIN_PATH` removed from the process environment before the first scan. 3. `--check` with the Error/Warning rule of §12.2.14. 4. `--decoders` empty with `CLI-0012` until WI-2.171.
+**Acceptance tests:** 1. Given the fake plugin in `--plugin-dir`, When `ovt plugins --check`, Then exit 6 and diagnostic `ANA-PLG-0001` (WI-2.520 acceptance test 2). 2. Given `OVT_PLUGIN_PATH=<a>:<b>` and no `--plugin-dir`, When `ovt plugins -f json` runs, Then `search_paths` starts with `a`, `b` in that order (WI-2.520 acceptance test 3). 3. Given `--plugin-dir <d>` and `OVT_PLUGIN_PATH` set, When `ovt plugins -f json` runs, Then `search_paths` starts with `d` and contains no entry of the variable.
+**Size:** S.
+**Notes / pitfalls:** part b of a split, not a narrowing: WI-2.520 is Done only when both parts are (coordinator ruling 2026-12-12, PR #1044); keep the CLI free of Qt and of any second registry (the host is part a's).
 ### WI-2.521 — `ovt analyze` and `ovt dump` non-recon stages
 **Goal:** Implement §12.2.8 for all formats and enable `dump --stage` ≠ `recon`.
 **Depends on:** WI-2.520, WI-1.507, WI-2.151, WI-2.523 (analysis path), WI-0.089 (YUView CSV exporter), WI-0.090 (aom-inspect exporter).

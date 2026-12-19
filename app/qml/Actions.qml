@@ -22,7 +22,10 @@ QtObject {
     // Preferences and the Keyboard map (WI-1.466), the dock actions (WI-1.451: presets, Reset Layout, Picture only,
     // area toggles, focus panel N and tab cycling; the last two are handled by DockWorkspace through activated()), and
     // the Picture panel's planes and zoom (WI-1.456, handled by PicturePanel through activated()), and HDR output
-    // (WI-1.463; enabled only on an HDR-capable display, see isEnabled()).
+    // (WI-1.463; enabled only on an HDR-capable display, see isEnabled()). View ▸ HDR monitor window (WI-1.463b) is
+    // enabled on the desktop only, also in isEnabled(). The compare keys (C, Shift+C, X, [, ], the false-colour toggle;
+    // WI-2.486) are handled by PicturePanel's CompareController through activated(); they were only reachable with the
+    // picture region focused until the decode feed (WI-1.468) put a B picture on screen for the IPC tests.
     readonly property var enabledIds: ["file.quit", "analysis.cancelAll", "view.theme.system", "view.theme.light", "view.theme.dark",
         "view.jobs", "navigate.addBookmark", "navigate.addComment", "navigate.nextBookmark", "navigate.previousBookmark", "edit.goTo", "edit.preferences", "help.keyboardMap",
         "view.layout.analyze", "view.layout.syntax", "view.layout.quality", "view.layout.hdr", "view.layout.compare",
@@ -32,7 +35,14 @@ QtObject {
         "view.focusPanel9",
         "view.plane.yuv", "view.plane.y", "view.plane.u", "view.plane.v", "view.plane.gray",
         "view.zoom.in", "view.zoom.out", "view.zoom.fit", "view.zoom.100", "view.zoom.200", "view.zoom.400",
-        "view.hdrOutput"]
+        "view.hdrOutput",
+        "compare.nextMode", "compare.previousMode", "compare.swap", "compare.gainDown", "compare.gainUp",
+        "compare.falseColour",
+        "overlays.mode.f1", "overlays.mode.f2", "overlays.mode.f3", "overlays.mode.f4", "overlays.mode.f5",
+        "overlays.mode.f6", "overlays.mode.f7", "overlays.mode.f8", "overlays.mode.f9", "overlays.mode.f10",
+        "overlays.mode.f11", "overlays.mode.f12", "overlays.picture", "overlays.info", "overlays.grid",
+        "overlays.motionVectors", "overlays.heatmap", "overlays.legend", "overlays.hex", "overlays.dec",
+        "overlays.colourBlindSafe", "overlays.deblockEdges", "overlays.skipHatch"]
 
     readonly property var presetIds: ({"view.layout.analyze": "Analyze", "view.layout.syntax": "Syntax",
                                        "view.layout.quality": "Quality", "view.layout.hdr": "HDR",
@@ -61,6 +71,12 @@ QtObject {
         // NATIVE (HDR) output needs an HDR-capable display (R-ARCH-2, §11.2.4).
         if (id === "view.hdrOutput")
             return DisplayCaps.hdrCapable
+        // The HDR monitor window is a second window: desktop only (§11.2.1, WI-1.463b).
+        if (id === "view.hdrMonitor")
+            return HdrMonitor.available
+        // Overlay modes the plugin cannot serve stay visible but disabled ("n/a (plugin)", WI-2.481).
+        if (id.indexOf("overlays.mode.f") === 0)
+            return OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
         return enabledIds.indexOf(id) >= 0
     }
 
@@ -73,6 +89,10 @@ QtObject {
             return DockModel.pictureOnly
         if (id === "view.hdrOutput")
             return HdrView.hdrOutput && DisplayCaps.hdrCapable
+        if (id === "view.hdrMonitor")
+            return HdrMonitor.open
+        if (OverlayModes.handles(id))
+            return OverlayModes.isChecked(id)
         return false
     }
 
@@ -94,6 +114,10 @@ QtObject {
             DockModel.pictureOnly = !DockModel.pictureOnly
         else if (id === "view.hdrOutput")
             HdrView.hdrOutput = !HdrView.hdrOutput
+        else if (id === "view.hdrMonitor")
+            HdrMonitor.open = !HdrMonitor.open
+        else if (OverlayModes.handles(id))
+            OverlayModes.activate(id)
         else if (id === "view.area.left")
             DockModel.leftVisible = !DockModel.leftVisible
         else if (id === "view.area.right")
@@ -178,6 +202,7 @@ QtObject {
                 item("view.plane.v", "V"),
                 item("view.plane.gray", "Gray")]},
             item("view.hdrOutput", "HDR output", true),
+            item("view.hdrMonitor", "HDR monitor window", true),
             {"text": "Theme", "items": [
                 item("view.theme.system", "System", true),
                 item("view.theme.light", "Light", true),

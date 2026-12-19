@@ -44,3 +44,8 @@ aqtinstall.log
 
 # Upstream registry snapshots fetched by tools/gen_box_registry.py at the commits pinned in INPUTS.sha256 (WI-1.203).
 tools/registry_inputs/upstream/
+
+# Flatpak builds (flatpak/README.md)
+.flatpak-builder/
+flatpak/build-dir/
+flatpak/repo/

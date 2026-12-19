@@ -15,3 +15,9 @@ target_sources(ovt_core_objects PRIVATE stream_api.cpp)
 
 # WI-2.151b: ovt/analysis.h (§12.3.10), the ovt_Analysis handle over the analysis Session.
 target_sources(ovt_core_objects PRIVATE analysis_api.cpp)
+
+# WI-2.520: ovt/plugins.h (§12.3.11), the plugin host over the analysis and metric registries.
+target_sources(ovt_core_objects PRIVATE plugins_api.cpp)
+
+# WI-2.171c: ovt/decode.h (§12.3.9), the ovt_Decoder handle over the playback host and the ovt_Picture reference count.
+target_sources(ovt_core_objects PRIVATE decode_api.cpp)

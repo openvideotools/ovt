@@ -151,7 +151,7 @@ update_info=${OVT_APPIMAGE_UPDATE_INFO:-"gh-releases-zsync|openvideotools|ovt|la
   "$linuxdeploy" --appdir "$appdir" \
     --executable "$appdir/usr/bin/ovt-studio" --executable "$appdir/usr/bin/ovt" \
     ${extra[@]+"${extra[@]}"} \
-    --desktop-file "$desktop" --icon-file "$icon" --icon-filename ovt-studio \
+    --desktop-file "$desktop" --icon-file "$icon" --icon-filename org.openvideotools.Studio \
     --custom-apprun "$repo/packaging/appimage/AppRun" \
     --plugin qt --output appimage
 )

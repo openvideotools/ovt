@@ -22,3 +22,14 @@ ff -i h264.mp4 -c copy h264.mkv
 ff -i h264.mp4 -c copy -bsf:v h264_mp4toannexb h264.264
 ff -i hevc.mp4 -c copy -bsf:v hevc_mp4toannexb hevc.265
 ff -i av1.mp4 -c copy av1.ivf
+# WI-2.171e (#1055): MPEG-TS twins whose PES payloads span several 188-byte packets (units not at their file_span).
+ff -i h264.mp4 -c copy -f mpegts h264.mpegts
+ff -i hevc.mp4 -c copy -f mpegts hevc.mpegts
+# WI-2.171c: pictures still waiting for output at an end of sequence, then a CRA with a RASL picture: every decoder
+# discards the former (NoOutputOfPriorPicsFlag inferred 1, H.265 C.5.2.2) and skips the latter.
+x265p=keyint=12:min-keyint=12:open-gop=1:bframes=4:b-adapt=0:aud=1:log-level=0
+ff -f lavfi -i "$src" -frames:v 8 -c:v libx265 -x265-params "$x265p" -pix_fmt yuv420p -f hevc eos_a.265
+ff -f lavfi -i mandelbrot=size=64x48:rate=25 -frames:v 30 -c:v libx265 -x265-params "$x265p" -pix_fmt yuv420p eos_b.mp4
+ff -ss 0.44 -i eos_b.mp4 -frames:v 12 -c copy -bsf:v hevc_mp4toannexb -f hevc eos_b.265
+{ cat eos_a.265; printf '\000\000\001\110\001'; cat eos_b.265; } > hevc_eos_cra.hevc # EOS_NUT between the two
+rm eos_a.265 eos_b.mp4 eos_b.265

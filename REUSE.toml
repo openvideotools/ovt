@@ -44,6 +44,13 @@ path = ["tests/golden/**", "core/tests/golden/**", "**/tests/data/**"]
 SPDX-FileCopyrightText = "2026 The Open Video Tools contributors"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 
+# Per-frame MD5 lists copied verbatim from the AOM test data bucket (<vector>.md5, the reference of the decoded-picture
+# MD5 suite, WI-1.574); same terms as the test vectors (chapter 14 §14.3.1 `aom` row).
+[[annotations]]
+path = "tests/golden/md5/aom_*.md5"
+SPDX-FileCopyrightText = "Alliance for Open Media"
+SPDX-License-Identifier = "BSD-2-Clause"
+
 # Generated sources get their header from the generator when it can write one; these entries cover the
 # generated files that are committed or shipped without it (WI-0.601 notes).
 [[annotations]]
@@ -268,4 +275,11 @@ SPDX-License-Identifier = "MIT"
 [[annotations]]
 path = ["third_party/vcpkg-overlays/fmt/usage", "third_party/vcpkg-overlays/fmt/vcpkg.json"]
 SPDX-FileCopyrightText = "Microsoft Corporation and contributors"
+SPDX-License-Identifier = "MIT"
+
+# vcpkg port patches of nlohmann-json 3.12.0, copied unchanged from the pinned vcpkg baseline for the Flatpak module
+# (flatpak/modules/nlohmann-json.json); nlohmann/json is MIT.
+[[annotations]]
+path = ["flatpak/vcpkg-patches/nlohmann-json/*.patch"]
+SPDX-FileCopyrightText = "2013-present Niels Lohmann and nlohmann/json contributors"
 SPDX-License-Identifier = "MIT"

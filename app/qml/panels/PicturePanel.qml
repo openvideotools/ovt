@@ -25,9 +25,13 @@ Rectangle {
     // The shell's Actions, for the Welcome page's buttons and the window-scope Picture actions; null in tests that
     // build the panel alone.
     property var shellActions: null
+    // The Picture panel of the HDR monitor window (WI-1.463b): no Welcome page, the picture follows the main window.
+    property bool monitor: false
     // The PictureHost item once PictureView.qml is loaded, else null.
     readonly property var host: pictureView.item ? pictureView.item.host : null
     readonly property alias controller: controller
+    // The status-strip read-out of the probed sample (§11.3.2); the Selection Info probe row shows the same text.
+    readonly property string readout: controller.readout
     readonly property alias compare: compare
     readonly property alias contextMenu: contextMenu
     readonly property bool showsPicture: Project.fileCount > 0
@@ -83,7 +87,7 @@ Rectangle {
 
     WelcomePage {
         anchors.fill: parent
-        visible: !panel.showsPicture
+        visible: !panel.showsPicture && !panel.monitor
         actions: panel.shellActions
     }
 
@@ -249,6 +253,7 @@ Rectangle {
             visible: active
             source: "PictureView.qml"
             onLoaded: {
+                item.monitor = panel.monitor
                 item.controller = controller
                 item.compare = compare
             }
