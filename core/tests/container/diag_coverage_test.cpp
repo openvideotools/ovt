@@ -15,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -225,4 +226,31 @@ TEST_CASE("diag_coverage: chunk offsets near 2^64 neither wrap nor look like an 
                                    "tests/corpora/synthetic/isobmff-broken/co64_near_max.mp4");
   CHECK(codes.contains("CNT-2017"));
   CHECK_FALSE(codes.contains("CNT-2016"));
+}
+
+TEST_CASE("diag_coverage: samples without a chunk are no layout spans, but overlapping chunked samples still are",
+          "[container][isobmff][diag_coverage][fast]") {
+  const std::filesystem::path path(OVT_TEST_SOURCE_DIR "/tests/corpora/synthetic/isobmff-broken/stco_two_chunks.mp4");
+  CHECK_FALSE(emitted_codes(path).contains("CNT-2016"));  // 10 chunkless samples, two disjoint chunks
+  // The same file with the second chunk moved to start inside the first: the chunked samples overlap (CNT-2016).
+  std::ifstream in(path, std::ios::binary);
+  std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  const std::array<uint8_t, 4> stco{'s', 't', 'c', 'o'};
+  const auto at = std::ranges::search(bytes, stco).begin();
+  REQUIRE(at != bytes.end());
+  const auto entry = [&](size_t k) {
+    return at + 8 + static_cast<std::ptrdiff_t>(4 * k);
+  };  // after version/flags, count
+  for (size_t b = 0; b < 4; ++b) {
+    *(entry(2) + static_cast<std::ptrdiff_t>(b)) = *(entry(1) + static_cast<std::ptrdiff_t>(b));  // chunk 2 := chunk 1
+  }
+  const ovt::io::MemoryFile file(bytes);
+  auto r = iso::walk(file);
+  ovt::jobs::Cancel cancel;
+  iso::check_sample_layout(file, r.top_level, iso::ValidationLevel::Standard, cancel);
+  std::set<std::string> codes;
+  for (const auto& n : r.top_level) {
+    collect_codes(*n, codes);
+  }
+  CHECK(codes.contains("CNT-2016"));
 }

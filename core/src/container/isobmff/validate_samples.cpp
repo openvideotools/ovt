@@ -99,9 +99,11 @@ std::vector<Span> collect_spans(const io::RandomAccessFile& file, const BoxNodes
     }
     const uint64_t n = std::min({uint64_t{table->count}, uint64_t{table->offset.size()}, uint64_t{table->size.size()}});
     for (uint64_t s = 0; s < n && spans.size() < kMaxLayoutSamples; ++s) {
-      // A sample without a chunk (chunk_index 0, CNT-2015) has no offset: it has no bytes to overlap or misplace.
-      const bool in_chunk = s < table->chunk_index.size() && table->chunk_index[s] != 0;
-      if (table->size[s] != 0 && in_chunk) {
+      // A moov sample without a chunk (chunk_index 0, fragment_index -1, CNT-2015) has no offset, so no bytes to
+      // overlap or misplace. Fragment samples also have chunk_index 0 (§8.4.1) and keep their trun offsets.
+      const bool moov_sample = s >= table->fragment_index.size() || table->fragment_index[s] < 0;
+      const bool chunkless = moov_sample && s < table->chunk_index.size() && table->chunk_index[s] == 0;
+      if (table->size[s] != 0 && !chunkless) {
         spans.push_back(
             {table->offset[s], saturating_end(table->offset[s], table->size[s]), static_cast<uint32_t>(i), s});
       }
