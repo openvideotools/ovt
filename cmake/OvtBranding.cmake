@@ -61,3 +61,21 @@ if(OVT_PRODUCT_SLUG STREQUAL "" OR NOT OVT_BUNDLE_ID_PREFIX MATCHES "^[a-z0-9]+(
 endif()
 
 set(OVT_BUNDLE_ID "${OVT_BUNDLE_ID_PREFIX}.${OVT_PRODUCT_SLUG}")
+
+# ovt_branding_generate_qml(<template> <output>): fills a Branding.qml template (WI-0.606b). Names are escaped for a
+# QML string literal.
+function(ovt_branding_generate_qml template output)
+  foreach(_v OVT_PRODUCT_NAME OVT_SHORT_NAME OVT_CLI_NAME OVT_BUNDLE_ID)
+    string(REPLACE "\\" "\\\\" ${_v} "${${_v}}")
+    string(REPLACE "\"" "\\\"" ${_v} "${${_v}}")
+  endforeach()
+  configure_file("${template}" "${output}" @ONLY)
+endfunction()
+
+# Android keys of android/gradle.properties derived from this module (WI-0.606b). The file is checked in, so these
+# two keys are kept in step by `cmake -DOVT_GRADLE_PROPERTIES=<file> -P cmake/OvtBrandingGradle.cmake` (sync) and
+# the branding_gradle_keys test (check).
+function(ovt_branding_gradle_keys out_product_name out_application_id)
+  set(${out_product_name} "${OVT_PRODUCT_NAME}" PARENT_SCOPE)
+  set(${out_application_id} "${OVT_BUNDLE_ID}" PARENT_SCOPE)
+endfunction()

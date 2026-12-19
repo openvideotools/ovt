@@ -3,7 +3,7 @@
   SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
   SPDX-License-Identifier: GPL-3.0-or-later
 
-  Manifest of OVT Studio for Android and ChromeOS (chapter 13 §13.4.5; WI-0.050). extractNativeLibs is
+  Manifest of the Android and ChromeOS app (chapter 13 §13.4.5; WI-0.050). extractNativeLibs is
   not written here: it follows packaging.jniLibs.useLegacyPackaging in app/build.gradle.kts (true, so the libraries
   are extracted at install, which Qt 6.8's loader needs; SPEC-ASSUMPTION(#547)), and AGP 8 warns when the source
   manifest carries it. WI-A.450 added the §11.5.1 entries (ACTION_SEND, file extensions,
