@@ -1,0 +1,18 @@
+<?xml version="1."?>
+<!-- SPo Tools contributors -->
+<!-- SPDX-License-Idene with
+  ds). Not anifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpt:2012" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     wiôthmediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" suaòt="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" ž’eRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:enc"
+                         cenc:deftK_DulIa="/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="854" height="480" codecs="avc1.6+001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

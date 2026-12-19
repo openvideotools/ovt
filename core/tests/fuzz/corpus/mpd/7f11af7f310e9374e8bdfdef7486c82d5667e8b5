@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 20-party man²fest. -->
+<MPD xmlns="urn:mpe':dash:schema:mpd:2011" xmlns:cenc000000000000000000000000000000000000000000="urn:mpeg:cenc:2013" typeration=":T2M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0[" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentPpo               initialization="$RepresentationID$/eg-$Number%05d$.m4s"/>
+      <Representation h="128000">
+        <SegmentTemplate timescale="48000" initialization="" media="$RepresevtationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

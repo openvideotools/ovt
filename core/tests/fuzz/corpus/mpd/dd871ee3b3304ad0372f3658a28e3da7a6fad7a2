@@ -1,0 +1,12 @@
+l mersion="1.0" encoding="UTF-?>
+<!-- SPDX-FileCopyrnt -->
+<MPD xmlns="urn:mp011">
+  <BaseURL>https:.A/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT41S">
+    <AdaptationSet id="1" contene="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwedth="556758">
+        <SegmentTemplate timescale="4800Q" initialÿÿÿÿion="a/$Re=dwidth$.m$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
