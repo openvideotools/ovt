@@ -65,6 +65,9 @@ class CoreApi final : public StreamCoreApi {
   std::unique_ptr<FrameAnalyzer> make_analyzer(ovt_Analysis* analysis) override {
     return std::make_unique<CoreFrameAnalyzer>(analysis);
   }
+  std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream) override {
+    return std::make_unique<CoreFrameDecoder>(stream);
+  }
   void analysis_close(ovt_Analysis* analysis) override { ovt_analysis_close(analysis); }
   void stream_close(ovt_Stream* stream) override { ovt_stream_close(stream); }
   void container_close(ovt_Container* container) override { ovt_container_close(container); }
@@ -103,6 +106,10 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
 }
 
 }  // namespace
+
+std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/) {
+  return nullptr;
+}
 
 std::shared_ptr<StreamCoreApi> coreStreamApi() {
   return std::make_shared<CoreApi>();
@@ -165,6 +172,7 @@ struct StreamHandles {
   ovt_Stream* stream = nullptr;
   ovt_Analysis* analysis = nullptr;
   std::unique_ptr<FrameAnalyzer> analyzer;  // over `analysis`
+  std::unique_ptr<FrameDecoder> decoder;    // over `stream` (WI-1.468); closed first
   bool leak = false;  // set when a job may still use the handles and the deferred close could not be set up
 
   explicit StreamHandles(std::shared_ptr<StreamCoreApi> core) : api(std::move(core)) {}
@@ -175,8 +183,10 @@ struct StreamHandles {
   ~StreamHandles() {
     if (leak) {  // never close under a running job: leaking at out-of-memory is the lesser harm
       [[maybe_unused]] const FrameAnalyzer* leaked = analyzer.release();
+      [[maybe_unused]] const FrameDecoder* leaked_decoder = decoder.release();
       return;
     }
+    decoder.reset();
     analyzer.reset();
     if (analysis != nullptr) {
       api->analysis_close(analysis);
@@ -253,6 +263,7 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   if (ctx.cancelled()) {
     return OVT_E_CANCELLED;
   }
+  handles.decoder = api.make_decoder(handles.stream);  // opens on the Picture panel's first frame
   // Without an analysis plugin for the codec the file still opens; block analysis stays off (AnalysisHost empty).
   if (api.analysis_open(handles.stream, &handles.analysis) == OVT_OK) {
     handles.analyzer = api.make_analyzer(handles.analysis);
@@ -331,6 +342,10 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   index_model_->setIndex(index_);
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
+}
+
+FrameDecoder* StreamSession::decoder() const {
+  return state_ == State::Ready && handles_ ? handles_->decoder.get() : nullptr;
 }
 
 bool StreamSession::hasAnalysis() const {

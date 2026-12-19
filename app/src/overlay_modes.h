@@ -8,9 +8,9 @@
 // QML singleton `OverlayModes`; the Picture host reads `config()` (C++) and the Legend panel binds `legend()` and
 // `gradient()`, which come from `ovt_render_legend` (WI-2.439).
 //
-// `K` (colour-blind palette) is `cvdPalette` here; passing it on as OverlayConfig::cvd_palette (§10.2.5) is the render
-// part. The Legend's hover highlight stays app-side as `highlightClass` (the layer bit under the pointer, 0 = none)
-// until WI-2.431b adds the render-side dimming (§11.3.3, WI-2.481 step 4); the Picture host does not read it yet.
+// `K` (colour-blind palette) sets OverlayConfig::cvd_palette (§10.2.5, 1.0-rc83), part of the WI-2.437 cache key.
+// The Legend's hover highlight stays app-side as `highlightClass` (the layer bit under the pointer, 0 = none) until
+// WI-2.431b adds the render-side dimming (§11.3.3, WI-2.481 step 4); the Picture host does not read it yet.
 
 #ifndef OVT_APP_OVERLAY_MODES_H
 #define OVT_APP_OVERLAY_MODES_H
@@ -73,6 +73,11 @@ class OverlayModes : public QObject {
   Q_PROPERTY(bool hasAnalysis READ hasAnalysis WRITE setHasAnalysis NOTIFY changed)
   Q_PROPERTY(quint32 highlightClass READ highlightClass WRITE setHighlightClass NOTIFY changed)
   Q_PROPERTY(QString modeName READ modeName NOTIFY changed)
+  // legend() and gradient() as properties, so QML bindings re-evaluate when the mode, toggles or palette change.
+  Q_PROPERTY(QVariantList legendEntries READ legend NOTIFY changed)
+  Q_PROPERTY(QVariantMap heatmapGradient READ gradient NOTIFY changed)
+  // Whether this build links libovt-render, i.e. whether legend() can list entries at all.
+  Q_PROPERTY(bool hasRenderLegend READ hasRenderLegend CONSTANT)
   // "hidden" (no overlay in this mode), "pending" (the mode needs a FrameAnalysis that is missing) or "ready".
   Q_PROPERTY(QString legendState READ legendState NOTIFY changed)
 
@@ -109,6 +114,13 @@ class OverlayModes : public QObject {
   void setHighlightClass(quint32 layer_bit);
   [[nodiscard]] QString modeName() const;
   [[nodiscard]] QString legendState() const;
+  [[nodiscard]] static constexpr bool hasRenderLegend() {
+#if defined(OVT_HAVE_RENDER)
+    return true;
+#else
+    return false;
+#endif
+  }
 
   // Connects the model to the application's singletons (Main.qml, after StreamSessions.bind): `hasAnalysis` follows the
   // FrameAnalysisStore of `host` for the frame `selection` names, `codec` follows the active track of `sessions`, and

@@ -141,10 +141,11 @@ Item {
             widthDp: shell.widthDp
             actions: actions
             panelComponents: ({"picture": pictureComponent, "diagnostics": diagnosticsComponent,
-                               "bookmarks": bookmarksComponent, "hdr": hdrComponent,
+                               "bookmarks": bookmarksComponent, "hdr": hdrComponent, "overlay_legend": legendComponent,
                                "display_caps": displayCapsComponent, "hex": hexComponent,
                                "syntax": syntaxComponent, "statistics": statisticsComponent,
                                "selection_info": selectionInfoComponent,
+                               "block_samples": blockSamplesComponent,
                                "timeline": timelineComponent, "units": unitsComponent})
         }
     }
@@ -171,6 +172,13 @@ Item {
         id: bookmarksComponent
 
         BookmarksPanel {}
+    }
+
+    // The Overlay Legend (§11.3.3, WI-2.481d): the colours of the active overlay mode and the heatmap controls.
+    Component {
+        id: legendComponent
+
+        LegendPanel {}
     }
 
     // The HDR panel (§11.3.14) and the Display Capabilities panel (§11.3.15), WI-1.462.
@@ -227,5 +235,12 @@ Item {
         id: statisticsComponent
 
         StatisticsPanel {}
+    }
+
+    // The Block Samples panel (§11.3.10, WI-2.483): the sample grid of the selected block per stage and plane.
+    Component {
+        id: blockSamplesComponent
+
+        BlockSamplesPanel {}
     }
 }
