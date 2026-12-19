@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 10-pArty manifest. -->
+<MPD xmlns="urn:mpeg:dash:sche:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration=":T2M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0[" duration="PT40S">
+    <AdaptationSet igmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:deftK_DulIa="0102030405060708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="600005d$.m4s"/>
+      <Representation h="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$Repre0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresevonID$_mber%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

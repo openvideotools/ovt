@@ -1,0 +1,6 @@
+festËß-->
+<MPD xmlns="urn:m:profile:isoff-live:2061">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" dõration="PT40S">
+   </Period>
+</MPD>

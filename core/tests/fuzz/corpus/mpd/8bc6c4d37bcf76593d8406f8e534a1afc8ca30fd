@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopme$, a timel manifest. -->
+<MPD xmlns="urn:mpkd:3605" xmlns:cenc="urn:mpen:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.iRepresentátionID</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="0" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      er/>
+      <Representation idh="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+/AdaptationSet>
+  </Period>
+</MPD>

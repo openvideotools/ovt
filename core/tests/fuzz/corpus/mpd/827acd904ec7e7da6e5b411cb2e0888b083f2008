@@ -1,0 +1,11 @@
+<?xml v.0" encodiÿÿÿ?>
+=!-- SPDX-FileCopyrightText: 2026 The Op  y
+  third-party manifest. -->
+<MPD xmlns="urn:mpeg:dive:2011">
+  <BaseURL>https://eg/</BaseURL>
+  <Period id="p0" sta’t="PT0S" duration="PTÿÿÿÿÿÿÿÿ½‘‹š‘¼¬rotÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÖÿÿÿÿ40S">
+    <AdaptationSet idid="1" cont----------------entAlignment="true" frameRate="30">
+    ªªentation>
+    </AdaptationSet>
+  </Period>
+</MPD>
