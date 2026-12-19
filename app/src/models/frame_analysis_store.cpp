@@ -109,8 +109,16 @@ const fb::FrameAnalysis* FrameAnalysisStore::get(FrameId frame) {
     return nullptr;
   }
   touch(found->second);
-  const auto& bytes = found->second.bytes;
-  return flatbuffers::GetRoot<fb::FrameAnalysis>(bytes.data());
+  return flatbuffers::GetRoot<fb::FrameAnalysis>(found->second.bytes->data());
+}
+
+std::shared_ptr<const std::vector<std::uint8_t>> FrameAnalysisStore::bytes(FrameId frame) {
+  const auto found = grids_.find(frame.decode_index);
+  if (found == grids_.end()) {
+    return nullptr;
+  }
+  touch(found->second);
+  return found->second.bytes;
 }
 
 FrameAnalysisStore::PlaneRead FrameAnalysisStore::readPlane(const std::string& blob_id,
@@ -217,7 +225,7 @@ void FrameAnalysisStore::insert(int decode_index, std::vector<std::uint8_t> byte
   }
   lru_.push_front(decode_index);
   Grid grid;
-  grid.bytes = std::move(bytes);
+  grid.bytes = std::make_shared<const std::vector<std::uint8_t>>(std::move(bytes));
   grid.mask = mask;
   grid.lru = lru_.begin();
   grids_[decode_index] = std::move(grid);
