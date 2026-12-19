@@ -385,6 +385,24 @@
       {"cmd": ["{python}", "{repo}/tools/make_mkv_lacing.py", "--lacing", "xiph", "--frames-per-block", "4", "--input", "sine_opus.webm", "syn_webm_lacing_xiph.webm"]}]},
     {"recipe": "72", "id": "syn_mp4_broken_stsc_descending", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2003"]}, "files": ["stsc_descending.mp4"], "aliases": ["stsc_descending.mp4"], "steps": [
       {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--stsc-descending", "-o", "stsc_descending.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_samples_overlap", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2016"]}, "files": ["samples_overlap.mp4"], "aliases": ["samples_overlap.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--samples-overlap", "-o", "samples_overlap.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_sample_outside_mdat", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2017"]}, "files": ["sample_outside_mdat.mp4"], "aliases": ["sample_outside_mdat.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--sample-outside-mdat", "-o", "sample_outside_mdat.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_stsz_count_short", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2005"]}, "files": ["stsz_count_short.mp4"], "aliases": ["stsz_count_short.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--stsz-count-short", "-o", "stsz_count_short.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_stz2_bad_field_size", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2006"]}, "files": ["stz2_bad_field_size.mp4"], "aliases": ["stz2_bad_field_size.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--stz2-bad-field-size", "-o", "stz2_bad_field_size.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_stss_out_of_range", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2009"]}, "files": ["stss_out_of_range.mp4"], "aliases": ["stss_out_of_range.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--stss-out-of-range", "-o", "stss_out_of_range.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_sdtp_short", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2010"]}, "files": ["sdtp_short.mp4"], "aliases": ["sdtp_short.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--sdtp-short", "-o", "sdtp_short.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_ctts_short", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2011"]}, "files": ["ctts_short.mp4"], "aliases": ["ctts_short.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--ctts-short", "-o", "ctts_short.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_co64_near_max", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2017"]}, "files": ["co64_near_max.mp4"], "aliases": ["co64_near_max.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--co64-near-max", "-o", "co64_near_max.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_stsz_zero_size", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2013"]}, "files": ["stsz_zero_size.mp4"], "aliases": ["stsz_zero_size.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--stsz-zero-size", "-o", "stsz_zero_size.mp4"]}]},
     {"recipe": "72", "id": "syn_mp4_broken_ctts_v0_negative", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2002"]}, "files": ["ctts_v0_negative.mp4"], "aliases": ["ctts_v0_negative.mp4"], "steps": [
       {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--ctts-v0-negative", "-o", "ctts_v0_negative.mp4"]}]},
     {"recipe": "72", "id": "syn_mp4_broken_size7_in_moov", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-0106"]}, "files": ["size7_in_moov.mp4"], "aliases": ["size7_in_moov.mp4"], "steps": [
