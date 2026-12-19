@@ -15,16 +15,20 @@ job runs the GUI on a display with a decoded stream.
 | AT2: missing analysis, pending, one request, overlays on `arrived` | `picture_overlays: a missing FrameAnalysis shows nothing, asks once and fills in on arrival` |
 | AT3: overlays shown, picture-only mode, empty set at once | `picture_overlays: a picture-only mode clears the overlays at once` |
 
-AT3 uses mode 11 ("Plain picture"): the F1 of the WI text is "Coding flow / partitions" in the §11.4.2 table.
+AT3 uses mode 11 ("Plain picture"): the F1 of the WI text is "Coding flow / partitions" in the §11.4.2 table
+(spec question #1102, `SPEC-ASSUMPTION(#1102)` in the test).
 
 ## Mac Mini run (owed)
+
+`OVT_REQUIRE_CORPORA=1` makes a missing corpus a failure. A skipped test is not a pass: a run with a Skipped line is
+not a record.
 
 ```sh
 cmake --preset macos-arm64-release
 cmake --build --preset macos-arm64-release --target ovt_tests_app_models ovt_tests_app_picture
-ctest --test-dir build/macos-arm64-release -R "picture_overlays|PictureHost" --output-on-failure
+OVT_REQUIRE_CORPORA=1 ctest --test-dir build/macos-arm64-release -R "picture_overlays|PictureHost" --output-on-failure
 ```
 
 Then open `syn_h265_gop60_1080p` in OVT Studio, press `F3`, and confirm motion-vector arrows over the picture, the
-"analysis pending" band before the analysis arrives, and a clean picture on `F11`. Record date, machine, commit and
-output here.
+"analysis pending" band before the analysis arrives, and a clean picture on `F11`. Record the commit, the date, a
+description of the machine (model and OS, no hostname) and the output, with no local paths.

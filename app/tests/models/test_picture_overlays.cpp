@@ -167,8 +167,11 @@ TEST_CASE("picture_overlays: a missing FrameAnalysis shows nothing, asks once an
   QObject::connect(&feed, &PictureOverlayFeed::snapshotChanged, &feed, [&] { ++changes; });
   feed.setModes(&modes);
   feed.setStore(&store);
+  store.setCurrentFrame(frame(7));  // the frame on screen, as the Selection sets it: the band reports on it
   feed.setFrameDecodeIndex(7);
 
+  // Pending: the §11.3.2 band shows (the store's pending flag) while the request is queued or running.
+  CHECK(store.pending());
   // Pending: the picture stays, no block overlays, nothing but the host's own marks would draw.
   CHECK(feed.overlay_snapshot().analysis == nullptr);
   CHECK(feed.overlay_snapshot().config.layers == 0);
@@ -186,7 +189,8 @@ TEST_CASE("picture_overlays: a missing FrameAnalysis shows nothing, asks once an
   CHECK(analyzer.calls.load() == 1);
   CHECK(store.jobsStarted() == 1);
 
-  // Arrived: the overlays appear without a further user action.
+  // Arrived: the band is gone and the overlays appear without a further user action.
+  CHECK_FALSE(store.pending());
   CHECK(feed.overlay_snapshot().analysis != nullptr);
   CHECK(feed.overlay_snapshot().config.layers == modes.config().layers);
   CHECK(changes > 0);
@@ -216,6 +220,7 @@ TEST_CASE("picture_overlays: a picture-only mode clears the overlays at once", "
   REQUIRE(surface.calls.size() == 1);
   CHECK_FALSE(surface.calls[0].empty);
 
+  // SPEC-ASSUMPTION(#1102): AT3 says F1 (picture only); §11.4.2 makes F1 Coding flow and F11 Plain picture.
   modes.setMode(11);  // "Plain picture"
   ovt::app::apply_overlays(surface, feed.overlay_snapshot(), QPoint(-1, -1), QRect());
   REQUIRE(surface.calls.size() == 2);

@@ -11,6 +11,7 @@
 #include <rhi/qshader.h>
 #include <QByteArray>
 #include <QFile>
+#include <QMetaMethod>
 #include <QMetaObject>
 #include <QPoint>
 #include <QPointer>
@@ -730,7 +731,13 @@ void PictureHost::set_overlay_source(QObject* source) {
   overlay_object_ = source;
   overlay_source_ = typed;
   if (source != nullptr) {
-    overlay_connection_ = connect(source, SIGNAL(snapshotChanged()), this, SLOT(update()));  // NOLINT
+    const QMetaObject* meta = source->metaObject();
+    const QMetaMethod changed = meta->method(meta->indexOfSignal("snapshotChanged()"));
+    const QMetaMethod redraw =
+        QQuickItem::staticMetaObject.method(QQuickItem::staticMetaObject.indexOfMethod("update()"));
+    if (changed.isValid() && redraw.isValid()) {
+      overlay_connection_ = QObject::connect(source, changed, this, redraw);
+    }
   }
   Q_EMIT overlaySourceChanged();
   update();
