@@ -60,7 +60,7 @@ constexpr uint32_t kSampleBytes = 24;  // 4-byte length + 1-byte NAL header + sl
 class BitWriter {
  public:
   void bit(unsigned v) {
-    cur_ = static_cast<uint8_t>((cur_ << 1U) | (v & 1U));
+    cur_ = static_cast<uint8_t>((static_cast<unsigned>(cur_) << 1U) | (v & 1U));
     if (++n_ == 8) {
       out_.push_back(cur_);
       cur_ = 0;
