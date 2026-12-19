@@ -59,6 +59,13 @@ class ToolError(Exception):
     pass
 
 
+def tool_version(cmd: list[str]) -> str:
+    try:
+        return run(cmd).strip().splitlines()[-1]
+    except (ToolError, OSError, IndexError):
+        return "not installed"
+
+
 def run(cmd: list[str], *, stdout_to: Path | None = None, env: dict[str, str] | None = None) -> str:
     proc = subprocess.run(cmd, capture_output=True, text=True, check=False, env=env)
     if proc.returncode != 0:
@@ -75,12 +82,18 @@ def normalise(script: str, raw: Path, *extra: str) -> str:
 def versions() -> dict[str, str]:
     """The oracle versions in use (the goldens carry them in ORACLES.json)."""
     out: dict[str, str] = {}
-    gpac = subprocess.run(["MP4Box", "-version"], capture_output=True, text=True, check=False)
+    try:
+        gpac = subprocess.run(["MP4Box", "-version"], capture_output=True, text=True, check=False)
+    except OSError:
+        gpac = subprocess.CompletedProcess([], 1, "", "")
     m = re.search(r"GPAC version (\S+)", gpac.stdout + gpac.stderr)
     out["MP4Box"] = m.group(1) if m else "unknown"
-    out["mediainfo"] = run(["mediainfo", "--Version"]).strip().splitlines()[-1]
+    out["mediainfo"] = tool_version(["mediainfo", "--Version"])
     exe = shutil.which("mp4ff-info") or "mp4ff-info"
-    info = subprocess.run(["go", "version", "-m", exe], capture_output=True, text=True, check=False)
+    try:
+        info = subprocess.run(["go", "version", "-m", exe], capture_output=True, text=True, check=False)
+    except OSError:
+        info = subprocess.CompletedProcess([], 1, "", "")
     m = re.search(r"mod\s+github.com/Eyevinn/mp4ff\s+(\S+)", info.stdout)
     out["mp4ff-info"] = m.group(1) if m else "unknown"
     pkg = next(
@@ -92,7 +105,7 @@ def versions() -> dict[str, str]:
         None,
     )
     out["mp4box.js"] = json.loads(pkg.read_text(encoding="utf-8"))["version"] if pkg else "unknown"
-    out["node"] = run(["node", "--version"]).strip()
+    out["node"] = tool_version(["node", "--version"])
     return out
 
 
@@ -110,7 +123,7 @@ def write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def generate_one(cid: str, src: Path, out: Path, work: Path) -> list[str]:
+def generate_one(cid: str, src: Path, out: Path, work: Path, only: tuple[str, ...] = ()) -> list[str]:
     """Run the five oracles; return the oracles that refused the file (their golden is then absent)."""
     steps = [
         (
@@ -131,6 +144,8 @@ def generate_one(cid: str, src: Path, out: Path, work: Path) -> list[str]:
     ]
     refused: list[str] = []
     for oracle, name, cmd, script in steps:
+        if only and oracle not in only:
+            continue
         target = out / f"{cid}.{oracle}.json"
         target.unlink(missing_ok=True)
         try:
@@ -146,12 +161,12 @@ def generate_one(cid: str, src: Path, out: Path, work: Path) -> list[str]:
 def cmd_generate(args: argparse.Namespace) -> int:
     # SPEC-ASSUMPTION(#226): the WI names `gpac_counter...frag.mp4`, which is not in the manifest; every fetchable fast file is used.
     manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    # An id named with --only is generated even when the manifest does not tag it `isobmff` + `fast` (the phase-4
+    # synthetic files of WI-4.214c carry `features` instead of `containers`).
     wanted = [
         e
         for e in manifest["entries"]
-        if "isobmff" in e.get("containers", [])
-        and "fast" in e.get("tags", [])
-        and (not args.only or e["id"] in args.only)
+        if (e["id"] in args.only if args.only else "isobmff" in e.get("containers", []) and "fast" in e.get("tags", []))
     ]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -164,7 +179,9 @@ def cmd_generate(args: argparse.Namespace) -> int:
             continue
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                refused += [(entry["id"], o) for o in generate_one(entry["id"], src, out, Path(tmp))]
+                refused += [
+                    (entry["id"], o) for o in generate_one(entry["id"], src, out, Path(tmp), tuple(args.oracles or ()))
+                ]
         except ToolError as exc:
             print(f"error: {entry['id']}: {exc}", file=sys.stderr)
             return 2
@@ -173,18 +190,23 @@ def cmd_generate(args: argparse.Namespace) -> int:
     if not done:
         print("error: no corpus file generated", file=sys.stderr)
         return 2
-    (out / "ORACLES.json").write_text(
-        json.dumps(
-            {
-                "versions": versions(),
-                "ids": sorted(done),
-                "refused": [f"{i}:{o}" for i, o in refused],
-            },
-            indent=1,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    record = out / "ORACLES.json"
+    if args.only:
+        # A partial run (WI-4.214c phase-4 files) adds a `phase4` section and leaves the five-oracle record alone: its
+        # MP4Box may be newer than the one that wrote the fast-set goldens.
+        doc = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {}
+        section = doc.setdefault("phase4", {"ids": [], "refused": []})
+        section["versions"] = versions()
+        section["oracles"] = list(args.oracles or ALL_ORACLES)
+        section["ids"] = sorted(set(section["ids"]) | set(done))
+        section["refused"] = sorted(set(section["refused"]) | {f"{i}:{o}" for i, o in refused})
+    else:
+        doc = {
+            "versions": versions(),
+            "ids": sorted(done),
+            "refused": [f"{i}:{o}" for i, o in refused],
+        }
+    record.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
     return 0
 
 
@@ -313,6 +335,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     gen.add_argument("--out", default=str(ROOT / "tests" / "golden" / "isobmff"))
     gen.add_argument("--only", nargs="*")
+    gen.add_argument(
+        "--oracles",
+        nargs="*",
+        choices=ALL_ORACLES,
+        help="run only these oracles (default: all five)",
+    )
     gen.set_defaults(func=cmd_generate)
     chk = sub.add_parser("check")
     chk.add_argument("--out", default=str(ROOT / "tests" / "golden" / "isobmff"))
