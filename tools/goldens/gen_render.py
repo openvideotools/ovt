@@ -151,7 +151,7 @@ def resolve_input(source: str, corpora: Path | None, generate_syn: bool) -> Path
     return mp4[0]
 
 
-def capture(ref: Ref, src: Path, out: Path, mpv: str, work: Path) -> dict[str, object]:
+def capture(ref: Ref, src: Path, out: Path, mpv: str, work: Path) -> tuple[dict[str, object], dict[str, object]]:
     shot = work / f"{ref.name}.mpv.png"
     cmd = [sys.executable, "-I", str(MPV_CAPTURE), "--mode", ref.mode, "--frame", str(ref.frame), "--mpv", mpv]
     cmd += [str(src), str(shot)]
