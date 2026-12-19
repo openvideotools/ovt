@@ -110,5 +110,5 @@ compares the two oracles (six documented MP4Box-only boxes in `KNOWN_DIFFS.md`);
 compares OVT's tree with both goldens.
 
 Not covered, and why (see the PR body): the other phase-4 fourccs (`dfLa`, `dac3`, `dec3`, `chnl`, `ccst`, `padb`,
-`stdp`, `stsh`, `grpl`, `ipro`, `xml` (with a trailing space), `bxml`) occur in no corpus file cached on the Mini (scan 2026-12-19); and the
-`cta_cmaf_video_cmfv.mp4boxjs.json` golden needs a single-track CTA file that the manifest does not have (#517).
+`stdp`, `stsh`, `grpl`, `ipro`, `xml` (with a trailing space), `bxml`) occur in no corpus file cached on the Mini (scan 2026-12-19); and
+the `cta_cmaf_video_cmfv.mp4boxjs.json` golden needs a single-track CTA file that the manifest does not have (#517).
