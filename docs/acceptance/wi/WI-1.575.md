@@ -21,7 +21,7 @@ Mesa lavapipe `llvmpipe (LLVM 20.1.2, 256 bits)`, libplacebo v7.349.0 (pin + pat
 it. `syn_h265_main10_pq_hdr` was made with the recipe-10 commands (FFmpeg n7.1.1, x265 4.1): the `.265` matches the
 manifest hash `6d82a7e7…`; the `.mp4` (Ubuntu MP4Box 2.2.1) differs in hash only, frames identical.
 
-```
+```text
 $ python3 -I tools/goldens/gen_render.py --corpora-dir /tmp/corpora      # twice: byte-identical outputs
 $ OVT_CORPORA_DIR=/tmp/corpora OVT_PARITY_OUT=/tmp/parity \
     build/linux-x64-debug/render/tests/ovt_tests_render "[parity]"
