@@ -732,13 +732,15 @@ Every **software** decode path OVT exposes (playback software fallback via libav
 |---|---|---|
 | H.264 | JM `ldecod -p InputFile=<in> -p OutputFile=ref.yuv` (oracle); FFmpeg `ffmpeg -i <in> -f md5 -` as fast second reference | `jvt` zips ship `.yuv` or `*_yuv.md5`; the fetcher's `post` step computes `sha256`/`md5` of the shipped YUV once |
 | HEVC | HM `TAppDecoder -b <in> -o ref.yuv --SEIDecodedPictureHash=1` (oracle); libde265 `dec265 -c -q <in>` (`-c` checks the SEI hash); FFmpeg `-f md5` | `jctvc` zips ship `*_yuv.md5` (MD5 of the whole 8/16-bit little-endian YUV file) |
-| AV1 | libaom `aomdec --rawvideo --md5 <in>.ivf` (whole-stream MD5, identical to the shipped `.md5`); dav1d `dav1d -i <in>.ivf -o frames.md5 --muxer md5` (per-frame MD5 list, used to localise the first bad frame); both references must agree with each other, otherwise the test reports a corpus/toolchain problem rather than an OVT failure | `aom` test data ships `<name>.md5` (libaom convention, see `test/test_vector_test.cc`) |
+| AV1 | libaom `aomdec --rawvideo --md5 <in>.ivf` (one digest over all frames); dav1d `dav1d -i <in>.ivf -o frames.md5 --muxer md5` (per-frame MD5 list, used to localise the first bad frame); both references must agree with each other, otherwise the test reports a corpus/toolchain problem rather than an OVT failure | `aom` test data ships `<name>.md5`, a **per-frame** list (`<md5>  <vector>-<w>x<h>-<frame>.i420`, one line per output frame, as libaom `test/test_vector_test.cc` reads it); `aomdec --md5` gives one digest over all frames |
+
+**Reference per manifest entry (#1086).** `test_decode_md5_corpus` takes the reference for an `md5`-tagged entry from the first of: (1) `extract.md5_member` → the shipped whole-YUV MD5; (2) a committed per-frame list `tests/golden/md5/<id>.md5` → compared picture by picture (the 120 AOM entries: AOM's own `<name>.md5` copied verbatim, BSD-2-Clause, about 28 KB of text in all); (3) otherwise the in-process FFmpeg decode (`ffmpeg -i <in> -f framemd5`), the fast second reference of this table for H.264 and HEVC. A WI-0.552 follow-up adds `md5_member` (or the shipped `.yuv` with a `post` MD5 step) for the JVT and JCT-VC entries that still lack one (needs itu.int access); the CMake registration picks them up with no code change.
 
 ### 14.5.3 OVT's `--md5` and `ovt verify`
 
 Chapter 12 §12.2.6 defines `ovt dump <in> --md5 [--stage recon --plugin <id> | --sw] [--bitdepth 8|16]` (`ovt decode` is an accepted alias). In `text` format the output is one `<md5>  <decode_index>` line per frame (`dav1d --muxer md5` layout) followed by the sequence MD5 as one 32-hex line (`aomdec --md5` layout); the test normalises both to a JSON list. Rules for the hashed bytes: planar Y then U then V, 8-bit samples as 1 byte, > 8-bit as 2-byte little-endian, **cropped** output (conformance window / render size applied) for playback, **coded size** for `PlaneStage::Reconstruction` of analysis plugins (a `--coded-size` flag selects the latter for the hash too). AV1 film grain: reference hashes are computed with grain **applied** (libaom's test vectors), so `ovt dump --md5` applies grain by default and `--no-film-grain` is available (chapter 12 §12.2.6).
 
-Test `test_decode_md5_corpus` (`[slow][needs-corpus][golden]`): for every manifest entry with `"tests": [... "md5" ...]` run OVT's playback software path and each applicable analysis plugin, compare the whole-stream MD5 to the reference; on mismatch print the first differing frame (per-frame mode) and the plane/position of the first differing sample.
+Test `test_decode_md5_corpus` (`[slow][needs-corpus][golden]`): for every manifest entry with `"tests": [... "md5" ...]` run OVT's playback software path (WI-1.574; the analysis plugins' `Reconstruction` hashes are `test_xplugin_recon_equal`, §14.5.5, WI-2.581–2.583, #1086), compare the whole-stream MD5 to the reference; on mismatch print the first differing frame (per-frame mode) and the plane/position of the first differing sample.
 
 ### 14.5.4 HEVC decoded picture hash SEI
 
@@ -1304,22 +1306,43 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 ### WI-1.573 — Golden suite: StreamIndex
 **Goal:** `StreamIndex` frames/POC/RAP/refs/hidden frames verified.
 **Depends on:** WI-1.572, WI-1.121, WI-1.122, WI-1.123, WI-1.124 (index).
-**Produces:** `tests/golden/<codec>/<id>.ovt-index.json` compared with: `ffprobe -show_frames` (pict_type, key_frame, pts, coded_picture_number) for H.26x; `inspect` frame list for AV1; HM/JM decode order POC lists (`TAppDecoder -o` log with `POC` lines) for POC; `core/tests/index/*.cpp`.
-**Interface:** `ovt index <in> --format json [--with-units] [--refgraph]` (chapter 12 §12.2.4) → index JSON; `bench_index_*` of §14.9.3.
-**Steps:** 1. ffprobe normaliser; 2. wire goldens; 3. AV1 hidden/show-existing tests; 4. `bench_index_*` added to perf.
-**Acceptance tests:** 1. Given `jctvc_RAP_A_docomo_6`, When indexed, Then RASL frames after the CRA are marked non-decodable in `diagnostics` only when random access starts there, and `is_rap` is set on CRA. 2. Given `syn_av1_hidden_altref_showexisting`, When indexed, Then `display_order` length equals shown frame count and every `show_existing_of` points to an earlier `decode_index`. 3. Given the 1-hour file, When `bench_index_h264_1h_1080p`, Then ≤ 2 000 ms on M1.
+**Produces:** `core/tests/index/test_index_golden.cpp` and the other `core/tests/index/*.cpp`, which compare the in-process `StreamIndex` with the committed oracle goldens: `ffprobe -show_frames` (pict_type, key_frame, pts, coded_picture_number) for H.26x (`test_index_vs_ffprobe.cpp`, WI-1.121); the `inspect` frame list (frame type, shown, order hint) for every AV1 stream with an `aom-inspect` golden; HM/JM decode-order POC and reference lists (`TAppDecoder -o` log with `POC` lines; `test_index_h265_rps.cpp`, `test_index_h264_dpb.cpp`). No `tests/golden/<codec>/<id>.ovt-index.json` is committed: it would only duplicate the index the tests build, and `ovt index` (WI-1.505) does not exist yet (#1037).
+**Interface:** `StreamIndex` (chapter 7 §7.5), compared in-process; `ovt index <in> --format json [--with-units] [--refgraph]` (chapter 12 §12.2.4, WI-1.505) is a later consumer, not a dependency; `bench_index_*` of §14.9.3 (part b).
+**Steps:** 1. ffprobe normaliser; 2. wire goldens; 3. AV1 hidden/show-existing tests; 4. `bench_index_*` added to perf (part b, WI-1.573b).
+**Acceptance tests:** 1. Given `jctvc_RAP_A_docomo_6`, When indexed, Then RASL frames after the CRA are marked non-decodable in `diagnostics` only when random access starts there, and `is_rap` is set on CRA. 2. Given `syn_av1_hidden_altref_showexisting`, When indexed, Then `display_order` length equals shown frame count and every `show_existing_of` points to an earlier `decode_index`. 3. (part b, WI-1.573b) Given the 1-hour file, When `bench_index_h264_1h_1080p`, Then ≤ 2 000 ms on M1.
 **Size:** M.
-**Notes / pitfalls:** `ffprobe -show_frames` numbers frames in decode order per `coded_picture_number` only for H.264; use `pts` ordering for display order.
+**Notes / pitfalls:** `ffprobe -show_frames` numbers frames in decode order per `coded_picture_number` only for H.264; use `pts` ordering for display order. The WI is split per §16.2.6: part a (PR #1039) the golden parity tests and acceptance tests 1–2; part b (WI-1.573b, below) `bench_index_*` and acceptance test 3; WI-1.573 is Done only when both parts are (#1037).
 
-### WI-1.574 — Decoded-picture MD5 suite and HW/SW tests
-**Goal:** §14.5.2–14.5.5 tests for the playback software path.
+### WI-1.573b — Golden suite: StreamIndex benchmarks `bench_index_*` (follow-up to WI-1.573, §16.2.6)
+**Goal:** Step 4 and acceptance test 3 of WI-1.573: the `bench_index_*` benchmarks of §14.9.3 over the generated long streams, with the M1 record (#1037).
+**Depends on:** WI-1.573, WI-1.125.
+**Produces:** `tests/perf/core/bench_index.cpp` (`bench_index_h264_1h_1080p`, `bench_index_h265_10min_1080p`, `bench_index_av1_10min_1080p`); the Mac Mini record `docs/acceptance/wi/WI-1.573b.md`.
+**Interface:** `ovt_stream_build_index` header-only pass over a container-backed lazy index (WI-1.125); §14.9.3 budgets and `tests/perf/budgets.json`; recipes `syn_h264_1h_1080p`, `syn_h265_10min_1080p`, `syn_av1_10min_1080p`.
+**Steps:** 1. Benchmarks in the perf lane. 2. Budget enforcement per §14.9.3. 3. Mini run and record.
+**Acceptance tests:** 1. Given the 1-hour file, When `bench_index_h264_1h_1080p`, Then ≤ 2 000 ms on M1 (WI-1.573 acceptance test 3). 2. Given the 10-minute files, When `bench_index_h265_10min_1080p` and `bench_index_av1_10min_1080p` run, Then each is within its §14.9.3 budget.
+**Size:** S.
+**Notes / pitfalls:** part b of a split, not a narrowing: WI-1.573 is Done only when both parts and the M1 record exist (ruling on #1037, 2026-12-12); the 1-hour bench needs the lazy index of WI-1.125 and a 108 000-sample stand-in while `syn_h264_1h_1080p` is generated.
+
+### WI-1.574 — Decoded-picture MD5 suite and HW/SW tests (part a, §16.2.6, PR #1087)
+**Goal:** §14.5.2–14.5.5 tests for the playback software path, over `ovt/decode.h` directly.
+**Split:** the `ovt dump --md5` CLI test is WI-1.574b (#1086); WI-1.574 is Done only when both parts are.
 **Depends on:** WI-2.171 (playback decoder), WI-0.552.
-**Produces:** `core/tests/decode/test_decode_md5_corpus.cpp`, `core/tests/decode/test_decode_hw_vs_sw.cpp`, `cli/tests/test_dump_md5.py` (`ovt dump --md5`).
+**Produces:** `core/tests/decode/test_decode_md5_corpus.cpp`, `core/tests/decode/test_decode_hw_vs_sw.cpp`, `tests/golden/md5/<id>.md5` per-frame reference lists (§14.5.2).
 **Interface:** `ovt dump <in> --md5 [--stage recon --plugin <id> | --sw] [--bitdepth 8|16]` (chapter 12 §12.2.6; `ovt decode` alias) → `<md5>  <decode_index>` lines + sequence MD5.
 **Steps:** 1. MD5 hashing of planes per §14.5.3; 2. corpus loop; 3. HW PSNR floor test (`[needs-display]`/`[needs-android]`); 4. per-frame localisation output.
 **Acceptance tests:** 1. Given all `md5`-tagged corpus entries, When `ctest -R decode_md5`, Then every stream matches its reference MD5. 2. Given a HW decoder, When compared to SW, Then luma PSNR ≥ 50 dB (8-bit) / 56 dB (10-bit) for every frame, and the test records whether the HW output was bit-exact.
 **Size:** M.
-**Notes / pitfalls:** `aomdec --md5` hashes all frames in one digest; `dav1d --muxer md5` is per frame — the test uses dav1d's list to localise the first bad frame.
+**Notes / pitfalls:** `aomdec --md5` hashes all frames in one digest; `dav1d --muxer md5` is per frame — the test uses dav1d's list to localise the first bad frame. The reference for each manifest entry follows the §14.5.2 order (`md5_member`, committed per-frame list, in-process FFmpeg); the CLI half of the Interface line lands in WI-1.574b.
+
+### WI-1.574b — `ovt dump --md5` CLI test (part b of WI-1.574, §16.2.6)
+**Goal:** `cli/tests/test_dump_md5.py`: `ovt dump <in> --md5` prints the same per-frame and sequence MD5s as the WI-1.574 reference run (`ovt_decode_md5_run --list`) for the fast `md5` entries (#1086).
+**Depends on:** WI-1.574, WI-1.507 (`ovt dump`).
+**Produces:** `cli/tests/test_dump_md5.py`.
+**Interface:** `ovt dump <in> --md5 [--stage recon --plugin <id> | --sw] [--bitdepth 8|16]` (chapter 12 §12.2.6; `ovt decode` alias) → `<md5>  <decode_index>` lines + sequence MD5 (§14.5.3).
+**Steps:** 1. Run `ovt dump --md5` in `text` and `json` format over the fast `md5` entries. 2. Compare with `ovt_decode_md5_run --list`. 3. `--no-film-grain` and `--bitdepth 16` cases.
+**Acceptance tests:** 1. Given a fast `md5` corpus entry, When `ovt dump <in> --md5` runs, Then every `<md5>  <decode_index>` line and the sequence MD5 equal the `ovt_decode_md5_run --list` output for that entry. 2. Given the same entry, When `--format json` is used, Then the normalised list equals the `text` output.
+**Size:** S.
+**Notes / pitfalls:** a split, not a narrowing: WI-1.574 is Done only when both parts are (§16.2.6). The critical-path order `WI-2.171 → WI-1.507 → WI-1.574` of §16.5.1 is why the CLI half waits.
 
 ### WI-1.575 — Render parity suite (mpv/libplacebo) and `measure()` tests
 **Goal:** §14.4.15 automated for SDR and HDR targets.

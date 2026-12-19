@@ -114,13 +114,17 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/RefGraphPanel.qml"
       "${app_dir}/qml/panels/BookmarksPanel.qml"
       "${app_dir}/qml/panels/StatisticsPanel.qml"
+      "${app_dir}/qml/panels/SelectionInfoPanel.qml"
+      "${app_dir}/qml/panels/BlockSamplesPanel.qml"
       "${app_dir}/qml/panels/PicturePanel.qml"
       "${app_dir}/qml/panels/HdrPanel.qml"
+      "${app_dir}/qml/panels/LegendPanel.qml"
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
       "${app_dir}/qml/panels/SyntaxPanel.qml"
       "${app_dir}/qml/controls/BitRibbon.qml"
-      "${app_dir}/qml/controls/AnalysisPendingBand.qml")
+      "${app_dir}/qml/controls/AnalysisPendingBand.qml"
+      "${app_dir}/qml/controls/ToneMapBadge.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
@@ -142,8 +146,9 @@ function(ovt_studio_add_qml_module target)
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)
     list(APPEND qml_files "${app_dir}/qml/dock/${name}.qml")
   endforeach()
+  # The HDR monitor window (WI-1.463b) is a second window: desktop only, like floating panels (§11.2.1).
   if(NOT ANDROID)
-    list(APPEND qml_files "${app_dir}/qml/dock/DockFloatingWindow.qml")
+    list(APPEND qml_files "${app_dir}/qml/dock/DockFloatingWindow.qml" "${app_dir}/qml/HdrMonitorWindow.qml")
   endif()
   foreach(file IN LISTS qml_files)
     get_filename_component(alias "${file}" NAME)
@@ -226,10 +231,20 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/stream_session.cpp"
     "${app_dir}/src/models/stats_aggregator.h"
     "${app_dir}/src/models/stats_aggregator.cpp"
+    "${app_dir}/src/models/selection_info_model.h"
+    "${app_dir}/src/models/selection_info_model.cpp"
+    "${app_dir}/src/models/block_grid_model.h"
+    "${app_dir}/src/models/block_grid_model.cpp"
+    "${app_dir}/src/fb_reflection.h"
+    "${app_dir}/src/fb_reflection.cpp"
     "${app_dir}/src/dock/dock_model.h"
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"
     "${app_dir}/src/picture_controller.cpp"
+    "${app_dir}/src/picture_decode_feed.h"
+    "${app_dir}/src/picture_decode_feed.cpp"
+    "${app_dir}/src/overlay_modes.h"
+    "${app_dir}/src/overlay_modes.cpp"
     "${app_dir}/src/platform/android_state.h"
     "${app_dir}/src/platform/android_state.cpp"
     "${app_dir}/src/compare_controller.h"
@@ -238,6 +253,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/render_stub.cpp"
     "${app_dir}/src/models/hdr_metadata_model.h"
     "${app_dir}/src/models/hdr_metadata_model.cpp"
+    "${app_dir}/src/models/hdr_monitor_window.h"
+    "${app_dir}/src/models/hdr_monitor_window.cpp"
     "${app_dir}/src/native_surface_host.h"
     "${app_dir}/src/native_surface_host.cpp"
     "${app_dir}/src/models/hex_model.h"
@@ -252,6 +269,8 @@ function(ovt_studio_add_qml_module target)
     "${PROJECT_SOURCE_DIR}/core/src/syntax/common/h273_names.cpp"
     # The YUView statistics exporter of the Statistics panel's CSV export (WI-0.089), likewise compiled in.
     "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
+    # The embedded ovt_model.bfbs of the Selection Info panel's reflection decode (WI-0.083), likewise compiled in.
+    "${PROJECT_SOURCE_DIR}/core/src/model/bfbs_resources.cpp"
     ${picture_sources}
     RESOURCES
     "${app_dir}/resources/icons/ovt-studio.svg"
@@ -276,6 +295,14 @@ function(ovt_studio_add_qml_module target)
   if(OVT_STUDIO_GRAPHS)
     target_link_libraries(${target} PRIVATE Qt6::Graphs)
     target_compile_definitions(${target} PRIVATE OVT_HAVE_QT_GRAPHS=1)
+  endif()
+  # OverlayModes (WI-2.481) reads ovt_render_legend; where libovt-render is not built (Android, OVT_BUILD_RENDER=OFF) the
+  # header-only parts still compile (render/include) and the Legend lists nothing.
+  if(TARGET ovt::render)
+    target_link_libraries(${target} PRIVATE ovt::render)
+    target_compile_definitions(${target} PRIVATE OVT_HAVE_RENDER=1)
+  else()
+    target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/render/include")
   endif()
   if(OVT_STUDIO_PICTURE_HOST)
     # render/src for the exported download helper of the Interop::None row (surface/output_download.h).
@@ -452,4 +479,19 @@ if(OVT_BUILD_TESTS AND NOT ANDROID AND NOT CMAKE_CROSSCOMPILING)
   set_tests_properties(ovt_studio_version PROPERTIES LABELS "fast;gui" TIMEOUT 5 PASS_REGULAR_EXPRESSION
                                                      "core [0-9][^\n]*\nQt [0-9]")
   add_subdirectory(tests)
+endif()
+
+# Linux desktop install (chapter 13 §13.6.1, WI-0.071): the executable, desktop entry, AppStream metainfo and icon, as the
+# Flatpak, the AppImage and distro packages expect them. The icon is named after the application id (Flatpak rule).
+# macOS bundles are assembled by tools/mac/bundle.sh and Android by Gradle.
+if(NOT APPLE AND NOT ANDROID)
+  include(GNUInstallDirs)
+  set_target_properties(ovt_studio PROPERTIES INSTALL_RPATH "$ORIGIN/../${CMAKE_INSTALL_LIBDIR}")
+  install(TARGETS ovt_studio RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT gui)
+  install(FILES resources/org.openvideotools.Studio.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications
+          COMPONENT gui)
+  install(FILES resources/org.openvideotools.Studio.metainfo.xml DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo
+          COMPONENT gui)
+  install(FILES resources/icons/ovt-studio.svg DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
+          RENAME org.openvideotools.Studio.svg COMPONENT gui)
 endif()

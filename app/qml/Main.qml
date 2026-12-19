@@ -48,6 +48,7 @@ ApplicationWindow {
         Bookmarks.attach(Project, Selection)
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
+        OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
         if (initialFile !== "")
             Project.openFile(initialFile)
     }
@@ -72,4 +73,17 @@ ApplicationWindow {
     footer: StatusBar {
         id: statusBar
     }
+
+    // View ▸ HDR monitor window (WI-1.463b): the second window, created while checked (desktop only).
+    readonly property alias hdrMonitorWindow: hdrMonitorLoader.item
+    Loader {
+        id: hdrMonitorLoader
+
+        objectName: "hdrMonitorLoader"
+        active: HdrMonitor.available && HdrMonitor.open
+        source: Qt.resolvedUrl("HdrMonitorWindow.qml")
+        onLoaded: item.mainActions = shell.actions
+    }
+    // The monitor window goes with the main window (it would otherwise keep the application running).
+    onClosing: HdrMonitor.open = false
 }

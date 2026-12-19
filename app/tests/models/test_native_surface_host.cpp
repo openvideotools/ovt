@@ -337,3 +337,35 @@ TEST_CASE("WI-1.463: NATIVE mode asks for a render every 500 ms (EDR headroom po
   QTest::qWait(700);
   CHECK(refresh.count() == 0);
 }
+
+// WI-1.463b AT2, automated half: the main window and the HDR monitor window each have a Picture panel with its own
+// NativeSurfaceHost. The monitor window on an XDR display gets Ctrl+H: only its host goes NATIVE (its child window, on
+// its own window); the main window, on an SDR display, stays EMBEDDED and keeps the tone-mapped picture. The
+// ScRgbLinear16F encoding on a real XDR display is the deferred manual record docs/acceptance/wi/WI-1.463b.md.
+TEST_CASE("WI-1.463b AT2 (automated half): only the focused monitor window's host goes NATIVE", "[fast][gui][native]") {
+  Scene main_window;
+  Scene monitor_window;
+  main_window.show();
+  monitor_window.window.setPosition(820, 0);  // "dragged to the HDR display"
+  monitor_window.show();
+  auto main_host = make_host(main_window);
+  auto monitor_host = make_host(monitor_window);
+  main_host->set_hdr_capable(false);  // HdrView / DisplayCaps of the main window: SDR display
+  monitor_host->set_hdr_capable(true);
+  const QSignalSpy main_targets(main_host.get(), &NativeSurfaceHost::targetChanged);
+
+  monitor_host->set_requested(true);  // Ctrl+H with the monitor window focused (HdrMonitor.hdrOutput)
+  REQUIRE(monitor_host->native());
+  REQUIRE(monitor_host->childWindow() != nullptr);
+  CHECK(monitor_host->childWindow()->parent() == &monitor_window.window);
+  CHECK(monitor_host->target().encoding == 0);  // ScRgbLinear16F
+  CHECK_FALSE(main_host->native());
+  CHECK(main_host->childWindow() == nullptr);
+  CHECK_FALSE(main_host->target().native);
+  CHECK(main_targets.count() == 0);
+
+  // Ctrl+H again in the monitor window: back to EMBEDDED there, the main window still untouched.
+  monitor_host->set_requested(false);
+  CHECK_FALSE(monitor_host->native());
+  CHECK(main_targets.count() == 0);
+}

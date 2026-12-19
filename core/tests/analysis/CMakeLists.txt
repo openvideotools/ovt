@@ -7,7 +7,7 @@
 add_subdirectory(mock_plugin)
 
 add_executable(ovt_tests_analysis test_analysis_plugin_registry.cpp test_analysis_session.cpp abi_header_c_first.c
-                                  abi_header_c_second.c)
+                                  abi_header_c_second.c playback_abi_header_c.c)
 target_include_directories(ovt_tests_analysis PRIVATE "${PROJECT_SOURCE_DIR}/core/src/analysis")
 target_link_libraries(ovt_tests_analysis PRIVATE ovt_core_objects ovt::flags ${Catch2_TARGET})
 target_compile_definitions(ovt_tests_analysis PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\"")
@@ -21,6 +21,17 @@ add_test(NAME analysis_status_copies_match
          COMMAND ${CMAKE_COMMAND} -Dstatus=${_ovt_inc}/status.h -Dabi=${_ovt_inc}/abi/analysis_decoder_v1.h -P
                  "${CMAKE_CURRENT_SOURCE_DIR}/check_status_copies.cmake")
 set_tests_properties(analysis_status_copies_match PROPERTIES LABELS "fast;unit;analysis")
+# WI-2.171: ovt/abi/playback_decoder_v1.h repeats ovt_status/ovt_Buffer and ovt_ColorDescription the same way.
+set(_ovt_copies "${PROJECT_SOURCE_DIR}/core/tests/metrics/check_header_copies.cmake")
+add_test(NAME playback_abi_status_copies_match
+         COMMAND ${CMAKE_COMMAND} -Da=${_ovt_inc}/status.h -Db=${_ovt_inc}/abi/playback_decoder_v1.h
+                 -Dguard=OVT_STATUS_TYPES_DEFINED -P "${_ovt_copies}")
+add_test(NAME playback_abi_color_copies_match
+         COMMAND ${CMAKE_COMMAND} -Da=${_ovt_inc}/color.h -Db=${_ovt_inc}/abi/playback_decoder_v1.h
+                 -Dguard=OVT_COLOR_DESCRIPTION_DEFINED -P "${_ovt_copies}")
+set_tests_properties(playback_abi_status_copies_match playback_abi_color_copies_match PROPERTIES LABELS
+                                                                                                 "fast;unit;analysis")
+unset(_ovt_copies)
 
 # WI-2.151b: ovt/analysis.h over a real stream and the plane-emitting mock found through $OVT_PLUGIN_PATH; its own
 # executable because the process plugin registry scans once.

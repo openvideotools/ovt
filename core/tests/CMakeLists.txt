@@ -103,11 +103,13 @@ endif()
 # ---- Module tests ---------------------------------------------------------------------------------
 add_subdirectory(io)
 add_subdirectory(analysis)
+add_subdirectory(plugins) # WI-2.520: the fake (abi_version 2) plugin
 add_subdirectory(api) # WI-1.130: ovt_stream_unit_bytes
 add_subdirectory(bitreader)
 add_subdirectory(cache)
 add_subdirectory(container)
 add_subdirectory(demux) # WI-1.230: the libavformat Demuxer; WI-1.231: the unit splitter
+add_subdirectory(decode) # WI-2.171c: the playback host behind ovt/decode.h
 # Before fuzz: fuzz_syntax_stream links ovt_syntax_golden, which the licence manifest must know when fuzz/ ends.
 add_subdirectory(syntax)
 add_subdirectory(fuzz) # WI-0.557: libFuzzer targets and their replay tests
@@ -229,3 +231,16 @@ if(TARGET tp::onnxruntime)
   add_test(NAME ort_probe COMMAND ovt_tests_ort_probe)
   set_tests_properties(ort_probe PROPERTIES LABELS "unit;fast;third_party")
 endif()
+
+# ---- WI-2.520: ovt/plugins.h (§12.3.11) through libovt_core alone, over the mock plugins and the fake plugin -------
+# After the module tests: OVT_MOCK_PLUGIN_ROOT / OVT_FAKE_PLUGIN_DIR and the mock targets come from analysis/ and
+# plugins/. The plugin host is a process singleton, so every test case is its own process under ctest.
+add_executable(ovt_tests_plugin_registry test_plugin_registry.cpp)
+target_link_libraries(ovt_tests_plugin_registry PRIVATE ovt::core ovt::flags ovt_schemas ${flatbuffers_TARGET}
+                                                        ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_plugin_registry PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+                                                             "OVT_FAKE_PLUGIN_DIR=\"${OVT_FAKE_PLUGIN_DIR}\"")
+get_property(_ovt_mock_plugins GLOBAL PROPERTY OVT_MOCK_PLUGIN_TARGETS)
+add_dependencies(ovt_tests_plugin_registry ${_ovt_mock_plugins} ovt_plugin_fake)
+ovt_set_license(ovt_tests_plugin_registry "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_plugin_registry)

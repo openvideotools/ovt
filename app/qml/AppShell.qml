@@ -16,6 +16,9 @@ import OvtStudio
 Item {
     id: shell
 
+    // The Picture panel's probe read-out, for the Selection Info probe row (§11.3.9).
+    property string pictureReadout: ""
+
     // Compact layouts of §11.5.2 (WI-A.451): on in the Android build, driven by `widthDp` (Platform.widthDp). The
     // properties exist so that tests can run the breakpoints against a mocked Platform on the desktop.
     property bool compactEnabled: Platform.isAndroid
@@ -138,9 +141,11 @@ Item {
             widthDp: shell.widthDp
             actions: actions
             panelComponents: ({"picture": pictureComponent, "diagnostics": diagnosticsComponent,
-                               "bookmarks": bookmarksComponent, "hdr": hdrComponent,
+                               "bookmarks": bookmarksComponent, "hdr": hdrComponent, "overlay_legend": legendComponent,
                                "display_caps": displayCapsComponent, "hex": hexComponent,
                                "syntax": syntaxComponent, "statistics": statisticsComponent,
+                               "selection_info": selectionInfoComponent,
+                               "block_samples": blockSamplesComponent,
                                "timeline": timelineComponent, "units": unitsComponent})
         }
     }
@@ -151,6 +156,7 @@ Item {
 
         PicturePanel {
             shellActions: actions
+            onReadoutChanged: shell.pictureReadout = readout
         }
     }
 
@@ -166,6 +172,13 @@ Item {
         id: bookmarksComponent
 
         BookmarksPanel {}
+    }
+
+    // The Overlay Legend (§11.3.3, WI-2.481d): the colours of the active overlay mode and the heatmap controls.
+    Component {
+        id: legendComponent
+
+        LegendPanel {}
     }
 
     // The HDR panel (§11.3.14) and the Display Capabilities panel (§11.3.15), WI-1.462.
@@ -208,10 +221,26 @@ Item {
         UnitListPanel {}
     }
 
+    // The Selection Info panel (§11.3.9, WI-2.482): the selected block, its extension table and motion vectors.
+    Component {
+        id: selectionInfoComponent
+
+        SelectionInfoPanel {
+            sampleText: shell.pictureReadout
+        }
+    }
+
     // The Statistics panel (§11.3.12, WI-2.485): distributions over a frame, the selection or a range.
     Component {
         id: statisticsComponent
 
         StatisticsPanel {}
+    }
+
+    // The Block Samples panel (§11.3.10, WI-2.483): the sample grid of the selected block per stage and plane.
+    Component {
+        id: blockSamplesComponent
+
+        BlockSamplesPanel {}
     }
 }
