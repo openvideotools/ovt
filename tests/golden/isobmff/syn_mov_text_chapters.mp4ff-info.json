@@ -1,0 +1,373 @@
+[
+ {
+  "fields": {
+   "compatible_brands": ["qt"],
+   "major_brand": "qt",
+   "minor_version": 512
+  },
+  "path": "ftyp",
+  "size": 20
+ },
+ {
+  "path": "wide",
+  "size": 8
+ },
+ {
+  "path": "mdat",
+  "size": 866825
+ },
+ {
+  "path": "moov",
+  "size": 2022
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "duration": 3000,
+   "flags": 0,
+   "modification_time": 0,
+   "timescale": 1000,
+   "version": 0
+  },
+  "path": "moov/mvhd",
+  "size": 108
+ },
+ {
+  "path": "moov/trak[1]",
+  "size": 1270
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "duration": 2000,
+   "flags": 3,
+   "height": 47185920,
+   "modification_time": 0,
+   "track_ID": 1,
+   "version": 0,
+   "width": 83886080
+  },
+  "path": "moov/trak[1]/tkhd",
+  "size": 92
+ },
+ {
+  "path": "moov/trak[1]/edts",
+  "size": 36
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[1]/edts/elst",
+  "size": 28
+ },
+ {
+  "path": "moov/trak[1]/tref",
+  "size": 20
+ },
+ {
+  "path": "moov/trak[1]/tref/chap",
+  "size": 12
+ },
+ {
+  "path": "moov/trak[1]/mdia",
+  "size": 1114
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "flags": 0,
+   "language": "",
+   "modification_time": 0,
+   "timescale": 1200000,
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/mdhd",
+  "size": 32
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "handler_type": "vide",
+   "name": "\\fVideoHandler",
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/hdlr",
+  "size": 45
+ },
+ {
+  "path": "moov/trak[1]/mdia/minf",
+  "size": 1029
+ },
+ {
+  "fields": {
+   "flags": 1,
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/minf/vmhd",
+  "size": 20
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "handler_type": "url",
+   "name": "\\vDataHandler",
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/minf/hdlr",
+  "size": 44
+ },
+ {
+  "path": "moov/trak[1]/mdia/minf/dinf",
+  "size": 36
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/minf/dinf/dref",
+  "size": 28
+ },
+ {
+  "fields": {
+   "flags": 1,
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/minf/dinf/dref/url ",
+  "size": 12
+ },
+ {
+  "path": "moov/trak[1]/mdia/minf/stbl",
+  "size": 921
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/minf/stbl/stsd",
+  "size": 165
+ },
+ {
+  "fields": {
+   "compressorname": "",
+   "height": 720,
+   "width": 1280
+  },
+  "path": "moov/trak[1]/mdia/minf/stbl/stsd/avc1",
+  "size": 149
+ },
+ {
+  "fields": {
+   "AVCLevelIndication": 31,
+   "AVCProfileIndication": 66,
+   "pictureParameterSetNALUnit": ["68ca83cb20"],
+   "profile_compatibility": 192,
+   "sequenceParameterSetNALUnit": ["6742c01fdb014016ec0440000003004000000f23c60cb8"]
+  },
+  "path": "moov/trak[1]/mdia/minf/stbl/stsd/avc1/avcC",
+  "size": 47
+ },
+ {
+  "fields": {
+   "hSpacing": 1,
+   "vSpacing": 1
+  },
+  "path": "moov/trak[1]/mdia/minf/stbl/stsd/avc1/pasp",
+  "size": 16
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/minf/stbl/stts",
+  "size": 408
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/minf/stbl/stss",
+  "size": 32
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/minf/stbl/stsc",
+  "size": 28
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/minf/stbl/stsz",
+  "size": 260
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[1]/mdia/minf/stbl/stco",
+  "size": 20
+ },
+ {
+  "path": "moov/trak[2]",
+  "size": 563
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "duration": 3000,
+   "flags": 2,
+   "modification_time": 0,
+   "track_ID": 2,
+   "version": 0
+  },
+  "path": "moov/trak[2]/tkhd",
+  "size": 92
+ },
+ {
+  "path": "moov/trak[2]/edts",
+  "size": 36
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[2]/edts/elst",
+  "size": 28
+ },
+ {
+  "path": "moov/trak[2]/mdia",
+  "size": 427
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "flags": 0,
+   "language": "```",
+   "modification_time": 0,
+   "timescale": 1000,
+   "version": 0
+  },
+  "path": "moov/trak[2]/mdia/mdhd",
+  "size": 32
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "handler_type": "text",
+   "name": "\\x0fSubtitleHandler",
+   "version": 0
+  },
+  "path": "moov/trak[2]/mdia/hdlr",
+  "size": 48
+ },
+ {
+  "path": "moov/trak[2]/mdia/minf",
+  "size": 339
+ },
+ {
+  "path": "moov/trak[2]/mdia/minf/gmhd",
+  "size": 76
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "handler_type": "url",
+   "name": "\\vDataHandler",
+   "version": 0
+  },
+  "path": "moov/trak[2]/mdia/minf/hdlr",
+  "size": 44
+ },
+ {
+  "path": "moov/trak[2]/mdia/minf/dinf",
+  "size": 36
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[2]/mdia/minf/dinf/dref",
+  "size": 28
+ },
+ {
+  "fields": {
+   "flags": 1,
+   "version": 0
+  },
+  "path": "moov/trak[2]/mdia/minf/dinf/dref/url ",
+  "size": 12
+ },
+ {
+  "path": "moov/trak[2]/mdia/minf/stbl",
+  "size": 175
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[2]/mdia/minf/stbl/stsd",
+  "size": 75
+ },
+ {
+  "path": "moov/trak[2]/mdia/minf/stbl/stsd/text",
+  "size": 59
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[2]/mdia/minf/stbl/stts",
+  "size": 24
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[2]/mdia/minf/stbl/stsc",
+  "size": 28
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[2]/mdia/minf/stbl/stsz",
+  "size": 20
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak[2]/mdia/minf/stbl/stco",
+  "size": 20
+ },
+ {
+  "path": "moov/udta",
+  "size": 73
+ },
+ {
+  "path": "moov/udta/©swr",
+  "size": 24
+ },
+ {
+  "path": "moov/udta/chpl",
+  "size": 41
+ }
+]
