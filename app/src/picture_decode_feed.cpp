@@ -1,0 +1,330 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "picture_decode_feed.h"
+
+#include <QByteArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+
+#include <algorithm>
+#include <cstddef>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "models/jobs_model.h"
+#include "models/stream_index_adapter.h"
+#include "ovt/status.h"
+#include "picture_controller.h"
+#include "stream_session.h"
+#ifdef OVT_HAVE_PICTURE_HOST
+#include "picture_host.h"
+#endif
+
+namespace ovt::app {
+
+namespace {
+
+// The calling thread's last core error as "CODE: message".
+QString last_core_error() {
+  const char* json = ovt_last_error_json();
+  const QJsonObject error = QJsonDocument::fromJson(QByteArray(json != nullptr ? json : "null")).object();
+  const QString code = error.value(QStringLiteral("code")).toString();
+  const QString message = error.value(QStringLiteral("message")).toString();
+  return code.isEmpty() ? message : code + QStringLiteral(": ") + message;
+}
+
+}  // namespace
+
+// ---- CoreFrameDecoder ---------------------------------------------------------------------------------------------
+
+CoreFrameDecoder::~CoreFrameDecoder() {
+  ovt_decoder_close(decoder_);
+}
+
+ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
+  out = nullptr;
+  if (decoder_ == nullptr) {
+    // Hardware first (§11.3.2 Performance: the playback path is the HW decoder), else the software fallback.
+    if (const ovt_status status = ovt_decoder_open(stream_, 1, &decoder_); status != OVT_OK) {
+      decoder_ = nullptr;
+      error = last_core_error();
+      return status;
+    }
+    next_display_ = -1;
+  }
+  ovt_Picture* picture = nullptr;
+  if (display_index == next_display_) {
+    // The target is the next output picture: no seek, the decoder goes on from where it stopped.
+    if (ovt_decoder_next(decoder_, &picture) != OVT_OK || picture == nullptr ||
+        picture->id.display_index != display_index) {
+      ovt_picture_release(picture);
+      picture = nullptr;
+    }
+  }
+  if (picture == nullptr) {
+    ++seeks_;
+    if (const ovt_status status = ovt_decoder_frame(decoder_, display_index, &picture); status != OVT_OK) {
+      ovt_picture_release(picture);
+      next_display_ = -1;
+      error = last_core_error();
+      return status;
+    }
+    if (picture == nullptr) {
+      next_display_ = -1;
+      error = QStringLiteral("the stream ended before display index %1").arg(display_index);
+      return OVT_E_CORRUPT;
+    }
+  }
+  next_display_ = picture->id.display_index + 1;
+  out = picture_frame_from(*picture);
+  ovt_picture_release(picture);
+  if (out == nullptr) {
+    error = QStringLiteral("the decoded picture has a sample format the Picture panel cannot show");
+    return OVT_E_UNSUPPORTED;
+  }
+  return OVT_OK;
+}
+
+// ---- ovt_Picture -> PictureFrame ----------------------------------------------------------------------------------
+
+std::shared_ptr<PictureFrame> picture_frame_from(const ovt_Picture& picture) {
+  ovt_ColorDescription color = picture.color;
+  color.chroma_format = picture.chroma_format;
+  if (color.bit_depth == 0) {
+    color.bit_depth = picture.planes[0].bit_depth;
+  }
+  std::shared_ptr<PictureFrame> frame = make_picture_frame(picture.planes[0].width, picture.planes[0].height, color);
+  if (frame == nullptr) {
+    return nullptr;
+  }
+  for (std::size_t i = 0; i < frame->picture.num_planes; ++i) {
+    const ovt_PlaneView& src = picture.planes[i];
+    const ovt::render::PlaneData& dst = frame->picture.planes[i];
+    if (src.data == nullptr || src.sample_bytes != dst.sample_bytes) {
+      return nullptr;
+    }
+    const std::size_t rows = std::min(src.height, dst.height);
+    const std::size_t row_bytes = static_cast<std::size_t>(std::min(src.width, dst.width)) * dst.sample_bytes;
+    if (rows == 0) {
+      continue;
+    }
+    const std::span<const std::uint8_t> from(src.data, ((rows - 1) * src.stride_bytes) + row_bytes);
+    const std::span<std::uint8_t> to(frame->planes.at(i));
+    for (std::size_t y = 0; y < rows; ++y) {
+      std::ranges::copy(from.subspan(y * src.stride_bytes, row_bytes), to.subspan(y * dst.stride_bytes).begin());
+    }
+  }
+  frame->picture.id = ovt::fb::FrameId(picture.id.decode_index, picture.id.display_index);
+  if (picture.crop_w > 0 && picture.crop_h > 0) {
+    frame->picture.crop = ovt::fb::Rect(picture.crop_x, picture.crop_y, picture.crop_w, picture.crop_h);
+  }
+  return frame;
+}
+
+// ---- PictureDecodeFeed --------------------------------------------------------------------------------------------
+
+// What a job hands back to the GUI thread (read after jobFinished, as StreamSession::Result).
+struct PictureDecodeFeed::Result {
+  int display_index = -1;
+  std::shared_ptr<PictureFrame> frame;
+  QString error;
+};
+
+PictureDecodeFeed::PictureDecodeFeed(QObject* parent) : QObject(parent) {}
+
+PictureDecodeFeed::~PictureDecodeFeed() = default;
+
+void PictureDecodeFeed::set_controller(QObject* controller) {
+  if (controller_ == controller) {
+    return;
+  }
+  if (controller_ != nullptr) {
+    disconnect(controller_, nullptr, this, nullptr);
+  }
+  controller_ = controller;
+  if (auto* picture = qobject_cast<PictureController*>(controller); picture != nullptr) {
+    connect(picture, &PictureController::frameWanted, this, &PictureDecodeFeed::request);
+  }
+  Q_EMIT bindingChanged();
+}
+
+void PictureDecodeFeed::set_sessions(QObject* sessions) {
+  if (sessions_ == sessions) {
+    return;
+  }
+  if (sessions_ != nullptr) {
+    disconnect(sessions_, nullptr, this, nullptr);
+  }
+  sessions_ = sessions;
+  if (auto* streams = qobject_cast<StreamSessions*>(sessions); streams != nullptr) {
+    connect(streams, &StreamSessions::activeChanged, this, &PictureDecodeFeed::update_source);
+  }
+  update_source();
+  Q_EMIT bindingChanged();
+}
+
+QObject* PictureDecodeFeed::jobs() const {
+  return jobs_;
+}
+
+void PictureDecodeFeed::set_jobs(QObject* jobs) {
+  auto* model = qobject_cast<JobsModel*>(jobs);
+  if (jobs_ == model) {
+    return;
+  }
+  if (jobs_ != nullptr) {
+    disconnect(jobs_, nullptr, this, nullptr);
+  }
+  jobs_ = model;
+  running_ = 0;  // a job of the old model is not ours to wait for
+  if (jobs_ != nullptr) {
+    connect(jobs_, &JobsModel::jobFinished, this, &PictureDecodeFeed::on_job_finished);
+  }
+  update_source();
+  Q_EMIT bindingChanged();
+  Q_EMIT loadingChanged();
+}
+
+void PictureDecodeFeed::set_host(QObject* host) {
+  if (host_ != host) {
+    host_ = host;
+    Q_EMIT bindingChanged();
+  }
+}
+
+void PictureDecodeFeed::update_source() {
+  auto* streams = qobject_cast<StreamSessions*>(sessions_);
+  StreamSession* session = streams != nullptr ? streams->activeSession() : nullptr;
+  if (session == nullptr) {
+    setSource(nullptr, QString());
+  } else {
+    setSource(session->decoder(), session->owner(), session->index());
+  }
+}
+
+void PictureDecodeFeed::setSource(FrameDecoder* decoder, const QString& owner,
+                                  std::shared_ptr<const StreamIndexHandle> index) {
+  if (decoder == decoder_ && owner == owner_) {
+    return;
+  }
+  decoder_ = decoder;
+  owner_ = owner;
+  index_ = std::move(index);
+  // A job of the previous stream finishes on its own (its session waits for it); its picture is not shown. So on a file
+  // switch two jobs can run at once for a moment, each on its own stream's decoder: the one-in-flight rule is per
+  // decoder (an ovt_Decoder is used by one thread at a time), not per feed.
+  running_ = 0;
+  result_.reset();
+  pending_ = -1;
+  wanted_ = -1;
+  shown_display_ = -1;
+  set_error(QString());
+  if (decoder_ == nullptr) {
+    deliver(nullptr);  // the file closed: the panel goes back to its empty state
+    Q_EMIT loadingChanged();
+    return;
+  }
+  // The file's first picture (§11.3.2 loading: the first frame decoding), or the frame already selected.
+  int display = 0;
+  int decode = -1;
+  if (auto* picture = qobject_cast<PictureController*>(controller_);
+      picture != nullptr && picture->selection() != nullptr && picture->selection()->frame_decode_index() >= 0) {
+    decode = picture->selection()->frame_decode_index();
+    display = picture->selection()->frame_display_index();
+  }
+  request(decode, display);
+  Q_EMIT loadingChanged();
+}
+
+void PictureDecodeFeed::request(int decode_index, int display_index) {
+  if (display_index < 0 && decode_index >= 0 && index_ != nullptr) {
+    const auto* frames = index_->index().frames();
+    if (frames != nullptr && std::cmp_less(decode_index, frames->size())) {
+      const auto* id = frames->Get(static_cast<flatbuffers::uoffset_t>(decode_index))->id();
+      display_index = id != nullptr ? id->display_index() : -1;
+    }
+  }
+  if (display_index < 0 || decoder_ == nullptr || jobs_ == nullptr) {
+    return;  // a frame that is never shown, or no stream to decode
+  }
+  wanted_ = display_index;
+  const bool was_loading = loading();
+  if (running_ != 0) {
+    pending_ = display_index;  // supersedes the request that waited
+  } else {
+    start(display_index);
+  }
+  if (!was_loading) {
+    Q_EMIT loadingChanged();
+  }
+}
+
+void PictureDecodeFeed::start(int display_index) {
+  auto result = std::make_shared<Result>();
+  result->display_index = display_index;
+  FrameDecoder* decoder = decoder_;  // alive until the jobs of owner_ have returned (StreamSession::close)
+  running_ = jobs_->enqueue(
+      tr("Decoding frame %1").arg(display_index),
+      [decoder, result, stats = stats_](JobContext& ctx) {
+        const int now = stats->in_flight.fetch_add(1) + 1;
+        int seen = stats->max_in_flight.load();
+        while (now > seen && !stats->max_in_flight.compare_exchange_weak(seen, now)) {
+        }
+        ovt_status status = OVT_E_CANCELLED;
+        if (!ctx.cancelled()) {
+          status = decoder->decode(result->display_index, result->frame, result->error);
+        }
+        stats->in_flight.fetch_sub(1);
+        return status;
+      },
+      owner_);
+  result_ = std::move(result);
+  ++jobs_started_;
+}
+
+void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
+  if (job_id != running_ || running_ == 0) {
+    return;
+  }
+  const std::shared_ptr<Result> result = std::move(result_);
+  running_ = 0;
+  if (status == OVT_OK && result != nullptr && result->frame != nullptr) {
+    set_error(QString());
+    shown_display_ = result->display_index;
+    deliver(result->frame);
+    Q_EMIT shown(result->display_index);
+  } else if (status != OVT_E_CANCELLED) {
+    // §11.3.2 error state: the last decoded picture stays, the message says why.
+    const QString detail = result != nullptr ? result->error : QString();
+    set_error(detail.isEmpty() ? QString::fromUtf8(ovt_status_string(static_cast<ovt_status>(status))) : detail);
+  }
+  if (pending_ >= 0 && decoder_ != nullptr && jobs_ != nullptr) {
+    const int next = pending_;
+    pending_ = -1;
+    start(next);
+  }
+  Q_EMIT loadingChanged();
+}
+
+void PictureDecodeFeed::deliver(std::shared_ptr<const PictureFrame> frame) {
+  if (sink_) {
+    sink_(std::move(frame));
+    return;
+  }
+#ifdef OVT_HAVE_PICTURE_HOST
+  if (auto* host = qobject_cast<PictureHost*>(host_); host != nullptr) {
+    host->set_picture(std::move(frame));
+  }
+#endif
+}
+
+void PictureDecodeFeed::set_error(const QString& error) {
+  if (error_ != error) {
+    error_ = error;
+    Q_EMIT errorChanged();
+  }
+}
+
+}  // namespace ovt::app

@@ -27,6 +27,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include "models/jobs_model.h"
@@ -49,6 +50,10 @@ class FrameAnalyzer {
   virtual ~FrameAnalyzer() = default;
 
   virtual ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) = 0;
+  // The plane blob `blob_id` of a FrameAnalysis this analyzer delivered, tightly packed (stride = width * sample
+  // bytes, little-endian samples; WI-2.483). False when the analyzer has no such plane. Called on the GUI thread
+  // with the store's analyzer lock held; the default has no planes.
+  virtual bool read_plane(const std::string& blob_id, std::vector<std::uint8_t>& out);
 };
 
 // The production analyzer: ovt_analysis_frame() on an open session (not owned; must outlive the analyzer).
@@ -58,6 +63,7 @@ class CoreFrameAnalyzer final : public FrameAnalyzer {
       : analysis_(analysis), plane_stage_mask_(plane_stage_mask) {}
 
   ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) override;
+  bool read_plane(const std::string& blob_id, std::vector<std::uint8_t>& out) override;
 
  private:
   ovt_Analysis* analysis_;
@@ -104,6 +110,11 @@ class FrameAnalysisStore : public QObject {
   [[nodiscard]] const fb::FrameAnalysis* get(FrameId frame);
   [[nodiscard]] bool contains(FrameId frame) const;
   Q_INVOKABLE [[nodiscard]] bool hasAnalysis(int decode_index) const { return grids_.contains(decode_index); }
+  // Outcome of readPlane().
+  enum class PlaneRead : std::uint8_t { Ok, Busy, Missing };
+  // Copies the plane blob `blob_id` (a FrameAnalysis.planes[].blob_id) into `out`, tightly packed. Busy while an
+  // analysis job holds the analyzer (the GUI thread never waits for it; retry on arrived/pendingChanged).
+  [[nodiscard]] PlaneRead readPlane(const std::string& blob_id, std::vector<std::uint8_t>& out);
   // Cancels running jobs and drops every queued request. Resident grids are kept.
   void cancelAll();
   // Drops everything (the stream was closed or re-indexed).
