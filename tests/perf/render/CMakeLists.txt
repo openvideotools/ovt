@@ -7,3 +7,11 @@
 # library is built.
 
 ovt_add_benchmark(render bench_render_video LIBRARIES ovt::render)
+
+# WI-2.438: bench_overlay_4k_mv_arrows, bench_overlay_build (§14.9.3) and the R-8K-1 instance budget check. The binary
+# calls the exported internal instance builder, so it also sees render/src (arrow_instances.h has no libplacebo types).
+ovt_add_benchmark(render bench_overlay LIBRARIES ovt::render)
+target_include_directories(bench_overlay PRIVATE "${PROJECT_SOURCE_DIR}/render/src")
+target_compile_definitions(
+  bench_overlay PRIVATE "OVT_PERF_DATA_DIR=\"${PROJECT_SOURCE_DIR}/tests/perf/data\""
+                        "OVT_RENDER_FIXTURE_DIR=\"${PROJECT_SOURCE_DIR}/render/tests/fixtures\"")
