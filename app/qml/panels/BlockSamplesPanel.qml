@@ -179,6 +179,24 @@ Item {
         }
     }
 
+    // §11.3.10 "Plane requests": while the panel is shown (visible in a dock group or the compact view) the analysis
+    // requests carry all seven PlaneStage bits, otherwise 0. A frame analysed before needs the Analyse action.
+    Binding {
+        target: AnalysisHost.store
+        property: "planeStageMask"
+        value: panel.visible ? 0x7F : 0
+        when: AnalysisHost.store !== null
+        restoreMode: Binding.RestoreNone
+    }
+    // The B side (Dual view, WI-2.489) has its own store: the same mask.
+    Binding {
+        target: panel.bStore
+        property: "planeStageMask"
+        value: panel.visible ? 0x7F : 0
+        when: panel.bStore !== null
+        restoreMode: Binding.RestoreNone
+    }
+
     function copy(text) {
         copyBuffer.text = text
         copyBuffer.selectAll()
@@ -191,16 +209,46 @@ Item {
         visible: false
     }
 
+    // The Analyse action sits above both states: a frame analysed before the panel opened has no planes, and a plane the
+    // core evicted needs a new analysis (§11.3.10 "Plane requests").
+    RowLayout {
+        id: header
+
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        spacing: OvtStyle.spacing
+
+        Item {
+            Layout.fillWidth: true
+        }
+        Button {
+            objectName: "analyseButton"
+            text: qsTr("Analyse")
+            implicitHeight: OvtStyle.hitHeight(this)
+            implicitWidth: OvtStyle.hitWidth(this)
+            enabled: AnalysisHost.store !== null && Selection.frameDecodeIndex >= 0
+            Accessible.name: qsTr("Analyse the selected frame with planes")
+            onClicked: AnalysisHost.reanalyseFrame(Selection.frameDecodeIndex)
+        }
+    }
+
     EmptyState {
         id: emptyState
 
-        anchors.fill: parent
+        anchors.top: header.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         visible: gridA.gridModel.state === "none"
         text: emptyState.textFor("block_samples")
     }
 
     ColumnLayout {
-        anchors.fill: parent
+        anchors.top: header.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
         spacing: OvtStyle.spacing
         visible: gridA.gridModel.state !== "none"
 
