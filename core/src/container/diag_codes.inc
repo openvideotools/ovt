@@ -15,6 +15,7 @@ X(CNT_0006, "CNT-0006", Fatal,
   "file shorter than 8 bytes or first 8 bytes not a plausible box header after sniffing as ISOBMFF", "")
 X(CNT_0007, "CNT-0007", Info,
   "box at offset `o` not yet expanded (lazy; call `ovt_container_expand`)", "")
+X(CNT_0040, "CNT-0040", Warning, "track `track_ID` is encrypted (`scheme_type`); slice/OBU payloads are not parsed and the stream is reported as not decodable", "23001-7 §4")
 X(CNT_IVF_0001, "CNT-IVF-0001", Info, "IVF `header_size` is `N` (≠ 32); first frame taken at that offset", "libvpx ivfdec.c")
 X(CNT_IVF_0002, "CNT-IVF-0002", Info, "IVF header `frame_count` `N` differs from the walked count `M`", "libvpx ivfdec.c")
 X(CNT_IVF_0003, "CNT-IVF-0003", Warning,
@@ -270,6 +271,15 @@ X(CNT_0902, "CNT-0902", Info, "track matched to a libavformat stream by order wi
 X(CNT_0903, "CNT-0903", Info, "libavformat stream with no container track", "")
 X(CNT_0904, "CNT-0904", Info,
   "packets of a stream could not be mapped to container samples by position or DTS (`sample_index = -1`)", "")
+X(CNT_1004, "CNT-1004", Info, "reserved flag bits set", "")
+X(CNT_1031, "CNT-1031", Warning, "`hdlr.handler_type` unknown (not in `kHandlers`)", "14496-12 §8.4.3")
+X(CNT_1033, "CNT-1033", Warning, "`tkhd.duration` (rescaled) differs from `mdhd.duration` by more than one sample duration and no `elst` explains it", "14496-12 §8.3.2")
+X(CNT_1034, "CNT-1034", Info, "`tkhd.width/height` ≠ `VisualSampleEntry.width/height` after `pasp`/`clap` (anamorphic or scaled presentation)", "14496-12 §12.1.3")
+X(CNT_1035, "CNT-1035", Warning, "`tkhd` not `track_in_movie` for a video/audio track", "14496-12 §8.3.2")
+X(CNT_2016, "CNT-2016", Error, "sample byte ranges overlap (within or across tracks)", "")
+X(CNT_2017, "CNT-2017", Warning, "sample outside any `mdat` payload", "14496-12 §8.1.1")
+X(CNT_2032, "CNT-2032", Warning, "DTS not strictly increasing between consecutive samples (`delta 0`) in a video track", "14496-12 §8.6.1.2")
+X(CNT_2033, "CNT-2033", Warning, "first presented CTS (`min CTS`) ≠ 0 and no `elst` (presentation starts late; players apply an implicit offset)", "14496-12 §8.6.6")
 
 // WI-1.231 (unit splitter, §8.7.4). CNT-9001 is raised as a Warning for a zero-length NAL (§8.7.4 rule 1).
 X(CNT_9001, "CNT-9001", Error,
@@ -292,6 +302,9 @@ X(CNT_5011, "CNT-5011", Warning, "`dvcC`/`dvvC` present, no RPU found in probed 
 X(CNT_5012, "CNT-5012", Info, "PQ without static metadata", "")
 X(CNT_5021, "CNT-5021", Warning, "`dv_bl_signal_compatibility_id` contradicts `colr`", "DV-ISOBMFF §2.2")
 X(CNT_5022, "CNT-5022", Info, "sample entry `dvh1`/`dvhe` (non-cross-compatible) vs `hvc1`+`dvvC`", "DV-ISOBMFF §3")
+X(CNT_6011, "CNT-6011", Info, "both PIFF and CENC signalling", "")
+X(CNT_6012, "CNT-6012", Warning, "encrypted sample entry (`encv`/`enca`) without `sinf`/`frma`/`schm`", "14496-12 §8.12")
+X(CNT_6013, "CNT-6013", Warning, "`tenc.default_KID` all zero while `default_isProtected == 1`", "23001-7 §8.2")
 
 // WI-1.222 (brand and profile checks, §8.4.5). CNT-8011..8014 (MIAF item properties) are WI-4.213's, below CNT-8010.
 X(CNT_7001, "CNT-7001", Warning,
@@ -374,3 +387,10 @@ X(CNT_7008, "CNT-7008", Warning,
   "sample `i` contains an `OBU_TEMPORAL_DELIMITER` (SHOULD be omitted)", "AV1-ISOBMFF §2.4")
 X(CNT_7009, "CNT-7009", Error,
   "OBU `k` of sample `i` has `obu_has_size_field == 0` and is not the last OBU", "AV1-ISOBMFF §2.4")
+
+// Phase-4 EBML reader (§8.6.7, WI-4.200/4.201): registered with the table; raised by the Matroska reader.
+X(CNT_EBML_0001, "CNT-EBML-0001", Error, "invalid EBML variable-size integer at offset `o` (length marker > 8 bytes or reserved all-ones id)", "RFC 8794 §4")
+X(CNT_EBML_0002, "CNT-EBML-0002", Warning, "unknown-size element `id` outside `Segment`/`Cluster`", "RFC 8794 §6.2, RFC 9559")
+X(CNT_EBML_0003, "CNT-EBML-0003", Error, "element `id` extends past its parent / EOF (truncated)", "RFC 8794 §6")
+X(CNT_EBML_0004, "CNT-EBML-0004", Warning, "`CRC-32` element mismatch in master `id`", "RFC 8794 §11.3.1")
+X(CNT_EBML_0005, "CNT-EBML-0005", Info, "element id `0x…` not in the Matroska schema (shown as hex)", "RFC 9559")
