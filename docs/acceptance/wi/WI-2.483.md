@@ -1,6 +1,6 @@
 # WI-2.483 acceptance record
 
-Status: **pending (Mini record owed)**. AT1 and AT2 run in the fast lane on in-memory `FrameAnalysis` buffers and plane
+Status: **passed on the Mac Mini (2026-12-20)**; see "On a real file". AT1 and AT2 run in the fast lane on in-memory `FrameAnalysis` buffers and plane
 blobs (`app/tests/models/test_block_grid_model.cpp`, a fake `FrameAnalyzer::read_plane`). The same tests on the real
 plugin output need `plane_stage_mask` in the app's analysis requests, which WI-2.483b sets (spec 1.0-rc91, #1082; the
 store mask, the panel binding and the Analyse action landed with WI-2.483b). WI-2.483 is Done when this record holds
@@ -17,7 +17,7 @@ the run on a real file.
 ctest --preset linux-x64-debug -R "BlockGrid:" --output-on-failure
 ```
 
-## On a real file (owed on the Mini)
+## On a real file (Mac Mini record)
 
 Tests: `BlockGrid: AT1/AT2 on syn_h265_gop60_1080p (real de265 planes)` and
 `BlockGrid: a real core plane eviction re-analyses once and the grid fills`
@@ -33,7 +33,15 @@ OVT_CORPORA_DIR=<corpora> OVT_REQUIRE_CORPORA=1 \
   --output-on-failure
 ```
 
-Record here: date, machine, commit, the ctest summary. Not run yet (the nightly builds with `OVT_BUILD_GUI=OFF`).
+Record, 2026-12-20, Mac Mini (Apple M4, macOS 15.8.2, macos-arm64-debug with GUI and the de265 plugin,
+`OVT_REQUIRE_CORPORA=1`), tests at commit 6ff7d87f: both passed, 0 skipped, `100% tests passed, 0 tests failed out of 2`.
+
+- `BlockGrid: AT1/AT2 on syn_h265_gop60_1080p (real de265 planes)`: Passed, 2.89 s.
+- `BlockGrid: a real core plane eviction re-analyses once and the grid fills`: Passed, 32.03 s.
+
+An earlier Mini run of the eviction test failed because a bound grid reads frame 0 on every arrival and keeps its planes
+most recently used; the test now unbinds the grid while it analyses newer frames. The nightly builds with
+`OVT_BUILD_GUI=OFF`, so these two tests run only on the Mini.
 
 ## WI-2.483b (plane_stage_mask wiring), automated in the fast lane
 
