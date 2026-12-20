@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc96 (2026-12-20) |
+| **Version** | 1.0-rc97 (2026-12-20) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -149,4 +149,5 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc93 (2026-12-16) | Spec-amendment pass 68: optional `.ovtproj` layout key `monitorWindow` `[x, y, w, h]` (HDR monitor window geometry, WI-1.463b) documented in §11.2.1/§11.2.6 and `schemas/ovtproj.schema.json`; see CHANGELOG.md |
 | 1.0-rc94 (2026-12-17) | Spec-amendment pass 69: `ToneMap::Auto` is the §10.3.4 default spline, not BT.2390 (FR-HDR-003, glossary); the FR-HDR-007 badge, the FR-GUI-016 status bar and WI-1.468 name the tone-map curve actually applied (#1096); see CHANGELOG.md |
 | 1.0-rc95 (2026-12-20) | Spec-amendment pass 70: accepted `spec-question` answers #1102 (WI-2.481b AT3 is `F11`), #1109 (WI-1.236 AT1 gates on (box type, file) pairs), #1116 (§14.4.15 mpv capture flags, sRGB SDR transfer, `nits_reference.py` on Y4M), #1117 (render-parity references as cropped ordinary files, no LFS), #1119 (new WI-1.236b), #1104 (what `rename_dry_run.sh` counts), #1114 (WI-4.214c box-tree goldens on the `syn_*` fixtures; new WI-4.214d); see CHANGELOG.md |
-| 1.0-rc96 (2026-12-20) | WI-4.106 part a / `spec-question` #606: `VerifyFrame` gains `diagnostics`, `mismatch_map_blob`, `mismatch_cells_w`/`mismatch_cells_h` and `VerifyReport` gains `diagnostics` (chapter 6 §6.3, additive fields); the §7.6.4 / §12.2.12 prose follows in spec pass 17; see `CHANGELOG.md`. |
+| 1.0-rc96 (2026-12-20) | Spec-amendment pass 71: accepted `spec-question` answer #1126: §15.3 CC-BY-4.0 row allows data tables generated from a specification's machine-readable schema in `core/` with attribution (owner OK 2026-12-20; first case WI-4.200 EBML/Matroska, PR #626); see CHANGELOG.md |
+| 1.0-rc97 (2026-12-20) | WI-4.106 part a / `spec-question` #606: `VerifyFrame` gains `diagnostics`, `mismatch_map_blob`, `mismatch_cells_w`/`mismatch_cells_h` and `VerifyReport` gains `diagnostics` (chapter 6 §6.3, additive fields); the §7.6.4 / §12.2.12 prose follows in spec pass 17; see `CHANGELOG.md`. |
