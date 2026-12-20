@@ -71,6 +71,7 @@ Item {
                 required property var modelData
 
                 objectName: "legendEntry" + index
+                hoverEnabled: true  // the §11.3.3 hover highlight must not depend on the style's default
                 width: ListView.view.width
                 implicitHeight: Math.max(OvtStyle.minHitTarget, contentItem.implicitHeight)
                 opacity: modelData.enabled ? 1.0 : 0.45
