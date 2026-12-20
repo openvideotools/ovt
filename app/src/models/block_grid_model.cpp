@@ -7,11 +7,13 @@
 
 #include <QFile>
 #include <QLocale>
+#include <QMetaObject>
 #include <QVariantMap>
 
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <set>
 #include <span>
 #include <string>
 
@@ -28,7 +30,7 @@ constexpr std::array<const char*, BlockGridModel::kStageCount> kStageNames = {
     "Reconstruction", "Prediction", "Residual", "PreDeblock", "PreSaoOrCdef", "PreLoopRestoration", "Coefficients"};
 
 // How a side of the comparison failed to load.
-enum class Side : std::uint8_t { Ok, Pending, Unavailable, Busy };
+enum class Side : std::uint8_t { Ok, Pending, Unavailable, Busy, Evicted };
 
 [[nodiscard]] const fb::PlaneRef* find_plane(const fb::FrameAnalysis& a, int stage, int plane) {
   if (a.planes() == nullptr) {
@@ -70,6 +72,7 @@ void BlockGridModel::setStore(FrameAnalysisStore* store) {
     disconnect(store_, nullptr, this, nullptr);
   }
   store_ = store;
+  retried_a_.clear();
   if (store_ != nullptr) {
     connect(store_, &FrameAnalysisStore::arrived, this, [this](FrameId) { refresh(); });
     connect(store_, &FrameAnalysisStore::pendingChanged, this, [this] { refresh(); });
@@ -86,6 +89,7 @@ void BlockGridModel::setBStore(FrameAnalysisStore* store) {
     disconnect(b_store_, nullptr, this, nullptr);
   }
   b_store_ = store;
+  retried_b_.clear();
   if (b_store_ != nullptr) {
     connect(b_store_, &FrameAnalysisStore::arrived, this, [this](FrameId) { refresh(); });
     connect(b_store_, &FrameAnalysisStore::pendingChanged, this, [this] { refresh(); });
@@ -317,7 +321,7 @@ Side load_rect(FrameAnalysisStore* store, FrameId frame, const fb::Rect& rect, i
     case FrameAnalysisStore::PlaneRead::Busy:
       return Side::Busy;
     case FrameAnalysisStore::PlaneRead::Missing:
-      return Side::Unavailable;
+      return Side::Evicted;  // listed by the record, gone from the core plane LRU (4 frames, 2 on Android)
     case FrameAnalysisStore::PlaneRead::Ok:
       break;
   }
@@ -340,7 +344,45 @@ Side load_rect(FrameAnalysisStore* store, FrameId frame, const fb::Rect& rect, i
   return Side::Ok;
 }
 
+using ReanalyseQueue = std::vector<std::pair<QPointer<FrameAnalysisStore>, FrameId>>;
+
+// The state of a side that failed to load. A listed plane that the core no longer holds was evicted from its plane
+// LRU: analyse the frame again, once per frame until a load succeeds (a plugin that cannot deliver the plane would
+// otherwise loop).
+QString failure_state(FrameAnalysisStore* store, FrameId frame, std::set<int>& tried, ReanalyseQueue& queue, Side side,
+                      const QString& other) {
+  if (side == Side::Busy) {
+    return QStringLiteral("loading");
+  }
+  if (side != Side::Evicted) {
+    return other;
+  }
+  if (store != nullptr && tried.insert(frame.decode_index).second) {
+    queue.emplace_back(QPointer<FrameAnalysisStore>(store), frame);
+    return QStringLiteral("loading");
+  }
+  return QStringLiteral("unavailable");
+}
+
+// A - B in place; the difference is signed whatever the sources are.
+void subtract(Loaded& a, const Loaded& b) {
+  for (std::size_t i = 0; i < a.v.size(); ++i) {
+    a.v[i] -= b.v[i];
+  }
+  a.is_signed = true;
+}
+
 }  // namespace
+
+void BlockGridModel::flush_reanalysis() {
+  auto queue = std::move(reanalyse_queue_);
+  reanalyse_queue_.clear();
+  for (const auto& [store, frame] : queue) {
+    if (store != nullptr) {
+      store->reanalyse(frame);
+    }
+  }
+}
 
 void BlockGridModel::build_stages(const fb::FrameAnalysis& a) {
   for (int s = 0; s < kStageCount; ++s) {
@@ -359,29 +401,26 @@ QString BlockGridModel::load_grid(const fb::Rect& rect, FrameId b_frame) {
   Loaded b_side;
   const bool need_a = source_ != SourceB;
   const bool need_b = source_ != SourceA;
-  const auto failure = [](Side side, const QString& other) {
-    return side == Side::Busy ? QStringLiteral("loading") : other;
-  };
   if (need_a) {
     const Side status = load_rect(store_, selection_->frame(), rect, stage_, plane_, a_side);
     if (status != Side::Ok) {
-      return failure(status, status == Side::Pending ? QStringLiteral("pending") : QStringLiteral("unavailable"));
+      return failure_state(store_, selection_->frame(), retried_a_, reanalyse_queue_, status,
+                           status == Side::Pending ? QStringLiteral("pending") : QStringLiteral("unavailable"));
     }
+    retried_a_.erase(selection_->frame_decode_index());
   }
   if (need_b) {
     const Side status = load_rect(b_store_, b_frame, rect, stage_, plane_, b_side);
     if (status != Side::Ok) {
-      return failure(status, QStringLiteral("noB"));
+      return failure_state(b_store_, b_frame, retried_b_, reanalyse_queue_, status, QStringLiteral("noB"));
     }
+    retried_b_.erase(b_frame.decode_index);
   }
   if (source_ == SourceDiff && (a_side.w != b_side.w || a_side.h != b_side.h)) {
     return QStringLiteral("noB");
   }
   if (source_ == SourceDiff) {
-    for (std::size_t i = 0; i < a_side.v.size(); ++i) {
-      a_side.v[i] -= b_side.v[i];
-    }
-    a_side.is_signed = true;
+    subtract(a_side, b_side);
   }
   Loaded& shown = need_a ? a_side : b_side;
   width_ = shown.w;
@@ -422,6 +461,10 @@ void BlockGridModel::refresh() {
   }
   endResetModel();
   Q_EMIT gridChanged();
+  if (!reanalyse_queue_.empty()) {
+    // Not from inside refresh(): reanalyse() can emit signals that call refresh() again.
+    QMetaObject::invokeMethod(this, "flush_reanalysis", Qt::QueuedConnection);
+  }
 }
 
 void BlockGridModel::probeCell(int row, int column) {

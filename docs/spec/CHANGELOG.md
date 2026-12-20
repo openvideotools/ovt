@@ -2,6 +2,36 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc97 — 2026-12-20
+
+MINOR-level (FlatBuffers schema, additive): WI-4.106 part a (PR #607) folds in the accepted answer of `spec-question` #606. No public C header, plugin ABI or CLI grammar change; the chapter 7 §7.6.4, chapter 12 §12.2.12 and WI-4.106 **Produces** prose follows in spec-amendment pass 17 (1.0-rc37), which closed #606.
+
+- 6 §6.3 `VerifyFrame` — appended `diagnostics:[Diagnostic]` (the `VER-0001..VER-0004` Diagnostics of the frame, chapter 7 §7.6.4), `mismatch_map_blob:string` (Picture-store key of the mismatch heat map: U8, one byte per 4×4 luma cell, row-major, bit p set when plane p differs; empty when the frame matches) and `mismatch_cells_w:uint`, `mismatch_cells_h:uint` (⌈coded_w/4⌉ × ⌈coded_h/4⌉; 0 without a map); §6.3 had no slot for the Diagnostics chapter 7 and FR-CLI-014 require — WI-4.106 (#606 points 1, 3)
+- 6 §6.3 `VerifyReport` — appended `diagnostics:[Diagnostic]` for Diagnostics of the run that belong to no single frame — WI-4.106 (#606 point 1)
+
+## 1.0.0-rc96 — 2026-12-20
+
+CC-BY-4.0 generated schema tables allowed in `core/` with attribution (#1126, owner OK 2026-12-20).
+
+- #1126 (15 §15.3 matrix, 08 WI-4.200 Notes): the CC-BY-4.0 row no longer reads "docs only" for `core/`/`render/`: data tables generated from a specification's machine-readable schema (facts only, no prose) are allowed with the upstream credited in the generated file's SPDX header, `REUSE.toml` and `tools/derived_files.toml`, owner approval per source; first case the IETF CELLAR EBML/Matroska schemas behind `ebml_schema.gen.cpp` (WI-4.200, PR #626). CC-BY-SA-4.0 stays docs only. `tools/license_policy.toml` ids unchanged.
+
+PATCH-level: one accepted `spec-question` answer carrying the owner's 2026-12-20 licence decision; no public interface or schema change, no licence id added.
+
+## 1.0.0-rc95 — 2026-12-20
+
+Seven accepted `spec-question` answers; two new follow-up work items (WI-1.236b, WI-4.214d).
+
+- #1102 (11 WI-2.481b AT3): picture-only mode is `F11` Plain picture per §11.4.2 and FR-GUI-008, not `F1`.
+- #1109 (08 WI-1.236 AT1): the 95 % coverage gate counts (box type, file) pairs exercised by the conformance corpus; the distinct-type figure is printed beside it and uncovered types are listed as the decoder backlog.
+- #1119 (08 WI-1.236 step 3, new WI-1.236b, §16.4 row): the WI-0.555 normalisers read the flat name maps from `tools/oracle_maps/*.json`; goldens unchanged.
+- #1116 (14 §14.4.15, WI-1.575 Interface): mpv `video`-mode screenshots ignore `--target-*`, so the SDR capture is sRGB/BT.709 at 203 nits like `SdrPng8`; capture adds `--hdr-compute-peak=no` (both modes), `--screenshot-high-bit-depth=no` (SDR), `--screenshot-format=png` (HDR pass-through); `imgdiff.py --sdr-transfer auto|srgb|bt1886`; lavapipe needs `--vulkan-device`; `nits_reference.py` is the WI-0.555 Y4M normaliser fed by `ffmpeg -f yuv4mpegpipe`.
+- #1117 (14 §14.4.15 Golden file, WI-1.575 Produces/AT2/Notes): no Git LFS; references are ordinary files under the 2 MB cap, a capture that does not fit is stored as a fixed rectangle (`crop` in `render-parity.json`) and compared over that rectangle; the `syn_h265_main10_pq_hdr` frame-10 HDR reference keeps the 800×450 centre.
+- #1104 (15 WI-0.606b Interface/Notes): what `tools/rename_dry_run.sh` counts and ignores; Kotlin sources, Android identifiers and the Flatpak id need a manual pass on a rename.
+- #1114 (08 WI-4.214c AT1/Produces/Notes, WI-1.211 AT1, new WI-4.214d, §16.4 row): the oracles print no field values for the phase-4 boxes, so AT1 is the box-tree comparison on the `syn_*` fixtures; goldens for the fourccs absent from the corpus and the `cta_cmaf_video_cmfv` mp4box.js golden (after #517) move to WI-4.214d.
+- §16.4 counts: 1 → 140, 4 → 68, total 419.
+
+PATCH-level: seven accepted `spec-question` answers, two new follow-up work items and acceptance-test clarifications; no public interface or schema change.
+
 ## 1.0.0-rc94 — 2026-12-17
 
 `ToneMap::Auto` resolved to the §10.3.4 default curve; badge names the applied curve (#1096).
