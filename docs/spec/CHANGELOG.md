@@ -11,7 +11,7 @@ Four accepted `spec-question` answers, the WI-2.489 split and two landed-code no
 - #1137 (11 §11.3.20, WI-4.470): chart on QtQuick.Shapes (Qt Graphs optional, not used); snake_case Produces; marker double-click seeks and publishes the trace diagnostics, Diagnostics row selection recorded as an open follow-up.
 - #1121 (11 §11.3.2, §11.4.2, WI-2.486 Notes, WI-2.489, 04 FR-GUI-021 claim row, 16 §16.4): slot B with one file is the active file again, with two or more the first other file; B shares the `AnalysisHost` store for the same stream; `panel_state` round trip is new WI-2.491; `CompareController::setFileB` is new WI-2.486b.
 - WI-2.489 split a/b (coordinator, 2026-12-20): part a = `DualViewController`, `StreamSession::releaseAnalysis`, controller/session/feed tests (PR #1122); new WI-2.489b = QML panes, `PictureDecodeFeed.fileId`, `test_dual_view.py`.
-- 12 WI-1.512 Notes and the rc?? CHANGELOG line: the `ovt::jobs::run` last-error gap (#989) is done (PR #1130). 11 §11.3.3 and WI-2.481 step 4: WI-2.431b landed (PR #1123).
+- 12 WI-1.512 Notes and the rc78 CHANGELOG line: the `ovt::jobs::run` last-error gap (#989) is done (PR #1130). 11 §11.3.3 and WI-2.481 step 4: WI-2.431b landed (PR #1123).
 - §16.4 counts: 2 → 62, total 422.
 
 PATCH-level: four accepted `spec-question` answers, one split and two landed-code notes; one additive JSON-schema pattern fix in `docs/spec/schemas/ovt-cli-1.schema.json` (generator `tools/fbs_to_jsonschema.py` changed identically); no FlatBuffers, C header or CLI-grammar change.
