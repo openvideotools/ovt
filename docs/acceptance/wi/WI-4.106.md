@@ -1,8 +1,8 @@
 # WI-4.106 acceptance record
 
 Machine: cloud container, Ubuntu 24.04 x86_64, GCC 13.3.0, flatc 2.0.8 (system).
-Date: 2026-11-16 (first record), re-run 2026-12-20 on the part c head. Spec version: 1.0-rc97. Commits: part a
-#607 (7f90f1a), part b #971, part c (this record's pull request).
+Date: 2026-11-16 (first record), re-run 2026-12-20 on the part c head. Spec version: 1.0-rc97.
+Commits: part a PR #607 (7f90f1a), part b PR #971 (a483f53), part c (this record's pull request).
 
 The container cannot fetch vcpkg or the third-party source archives (403 from the proxy), so the full
 `cmake --preset linux-x64-debug` configure does not complete here. The new sources, tests and fuzz target were
