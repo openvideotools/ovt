@@ -12,9 +12,9 @@ MediaCodec) need a device and are not asserted by the fast tests. Optional manua
 the hardware:
 
 ```console
-$ ovt doctor --no-gpu --format json | jq '.result.hw_decoders'
-$ ovt doctor --format text          # on a desktop session: GPU devices and display HDR capability
-$ ovt doctor --decode-test <file.mp4>
+ovt doctor --no-gpu --format json | jq '.result.hw_decoders'
+ovt doctor --format text          # on a desktop session: GPU devices and display HDR capability
+ovt doctor --decode-test <file.mp4>
 ```
 
 Local run, Linux x64 container (Ubuntu 24.04, GCC 13, llvmpipe), preset `linux-x64-debug`:
