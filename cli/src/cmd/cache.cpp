@@ -798,4 +798,8 @@ CacheOutcome run_cache(const CacheArgs& a, const Globals& g, const CacheEnv& env
   return run_import(a, g, env, out);
 }
 
+void write_cache_report_json(JsonWriter& w, const ovt::fb::CacheReport& report) {
+  write_report_json(w, report, nullptr);
+}
+
 }  // namespace ovt::cli::cmd
