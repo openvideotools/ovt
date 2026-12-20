@@ -13,7 +13,9 @@ Tests: `render/tests/test_render_parity.cpp` (`ovt_tests_render`); references `t
 | (HDR twin of the above, p99 ≤ 0.5) | `render_test_parity: HdrPng16 of pq_patches_1000 f0 matches mpv` | `[fast]`, every PR |
 
 Each case decodes the frame through the core software playback path, renders it offscreen and exports it with
-`export_png()`; `OVT_PARITY_OUT=<dir>` keeps the exports as `<golden>.ovt.png` for `tools/imgdiff.py`.
+`export_png()`; `OVT_PARITY_OUT=<dir>` keeps the exports as `<golden>.ovt.png` for `tools/imgdiff.py`. AT1 and AT2 use the
+committed references only on the Vulkan device recorded in `render-parity.json`; on another device they compare with
+mpv captures made there (`OVT_PARITY_MPV_DIR`, from `tests/oracles/mpv_capture.py`) or skip (#1160).
 
 ## Local run (2026-12-19, cloud container, lavapipe `llvmpipe (LLVM 20.1.2, 256 bits)`)
 
@@ -34,6 +36,6 @@ texture-filter precision, which differs between Vulkan implementations (#1160), 
 ## Owed
 
 - The nightly corpora-linux results of AT1 and AT2 (lavapipe) on the merged commit. On corpora-macos (MoltenVK) AT1
-  and AT2 fail against the lavapipe references until the #1160 device rule lands.
+  and AT2 skip until that runner has mpv (#1160).
 - AT1 and AT2 on MoltenVK against an mpv capture made on the Mini (`tests/oracles/mpv_capture.py`); needs mpv with
   libplacebo major 7 on the Mini. WI-1.575 is not Done until that record exists.

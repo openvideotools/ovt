@@ -26,6 +26,7 @@
 #include <vector>
 
 #include <libplacebo/config.h>
+#include <libplacebo/vulkan.h>
 #include <lodepng.h>
 
 #include "delta_e_itp.h"
@@ -195,6 +196,7 @@ struct Case {
   fs::path input;
   int frame = 0;
   bool hdr = false;
+  bool device_bound = false;  // spatially varying frame: the reference holds only on its capture device (#1160)
 };
 
 ViewState parity_view(const DecodedFrame& f, bool hdr) {
@@ -228,8 +230,46 @@ nlohmann::json require_reference_major() {
   return idx;
 }
 
+// The Vulkan device libplacebo picks for the surface (the same pl_vulkan_create choice as video_surface_impl.cpp).
+std::string render_device() {
+  struct pl_vulkan_params params = pl_vulkan_default_params;
+  params.allow_software = true;
+  pl_vulkan vk = pl_vulkan_create(nullptr, &params);
+  if (vk == nullptr) {
+    return {};
+  }
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): vkGetInstanceProcAddr returns a generic pointer
+  const auto props_fn = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties>(
+      vk->get_proc_addr(vk->instance, "vkGetPhysicalDeviceProperties"));
+  VkPhysicalDeviceProperties props{};
+  props_fn(vk->phys_device, &props);
+  pl_vulkan_destroy(&vk);
+  return {static_cast<const char*>(props.deviceName)};
+}
+
+// §14.4.15 (#1160): texture-filter precision differs between Vulkan implementations, so a device-bound case uses the
+// committed reference only on the device recorded in render-parity.json; elsewhere it compares with the mpv capture
+// made on this machine (tests/oracles/mpv_capture.py) in OVT_PARITY_MPV_DIR, or skips. Thresholds never change.
+fs::path reference_for(const Case& c, const nlohmann::json& idx, bool& use_crop) {
+  use_crop = idx.at("goldens").at(c.golden).contains("crop");
+  const std::string device = render_device();
+  if (!c.device_bound || device == idx.at("vulkan_device").get<std::string>()) {
+    return kGoldenDir / c.golden;
+  }
+  const char* dir = std::getenv("OVT_PARITY_MPV_DIR");  // NOLINT(concurrency-mt-unsafe): read once per case
+  if (dir == nullptr || *dir == '\0') {
+    SKIP("references were captured on '" << idx.at("vulkan_device").get<std::string>() << "', this device is '"
+                                         << device << "': set OVT_PARITY_MPV_DIR to same-device mpv captures (#1160)");
+  }
+  use_crop = false;  // mpv_capture.py writes the whole frame
+  return fs::path(dir) / c.golden;
+}
+
 ItpStats run_case(const Case& c) {
-  const nlohmann::json entry = require_reference_major().at("goldens").at(c.golden);
+  const nlohmann::json idx = require_reference_major();
+  const nlohmann::json entry = idx.at("goldens").at(c.golden);
+  bool use_crop = false;
+  const fs::path ref_path = reference_for(c, idx, use_crop);
   const DecodedFrame frame(c.input, c.frame);
   auto surface = surface_or_skip(64, 64);
   surface->set_frame(frame.pic);
@@ -239,13 +279,13 @@ ItpStats run_case(const Case& c) {
   REQUIRE(surface->export_png(out.string().c_str(), c.hdr ? ExportKind::HdrPng16 : ExportKind::SdrPng8, &view));
   INFO("export: " << surface->last_error());
   Image ovt_img = read_png_rgb(out);
-  const Image ref = read_png_rgb(kGoldenDir / c.golden);
+  const Image ref = read_png_rgb(ref_path);
   CHECK(ovt_img.depth == (c.hdr ? 16 : 8));
   CHECK(ref.depth == ovt_img.depth);
   CHECK(ovt_img.width == entry.at("width").get<unsigned>());  // the full frame mpv captured
   CHECK(ovt_img.height == entry.at("height").get<unsigned>());
   // §14.4.15 (#1117): a reference over the 2 MB golden cap keeps only this rectangle of the capture.
-  if (entry.contains("crop")) {
+  if (use_crop) {
     ovt_img = crop_image(ovt_img, entry.at("crop").get<std::array<unsigned, 4>>());
   }
   const ItpStats s = compare(ovt_img, ref);
@@ -291,13 +331,13 @@ TEST_CASE("render_test_parity: HdrPng16 of pq_patches_1000 f0 matches mpv", "[fa
 TEST_CASE("render_test_parity: AT1 syn_h265_main10_pq_hdr f10 SDR target matches mpv",
           "[render][vulkan][parity][needs-corpus]") {
   const fs::path in = ovt::test::corpus_or_skip("syn_h265_main10_pq_hdr");
-  check_sdr(run_case({"syn_h265_main10_pq_hdr_f10_sdr.png", in, 10, false}));
+  check_sdr(run_case({"syn_h265_main10_pq_hdr_f10_sdr.png", in, 10, false, true}));
 }
 
 TEST_CASE("render_test_parity: AT2 syn_h265_main10_pq_hdr f10 HDR (PQ) target matches mpv",
           "[render][vulkan][parity][needs-corpus]") {
   const fs::path in = ovt::test::corpus_or_skip("syn_h265_main10_pq_hdr");
-  check_hdr(run_case({"syn_h265_main10_pq_hdr_f10_hdr.png", in, 10, true}));
+  check_hdr(run_case({"syn_h265_main10_pq_hdr_f10_hdr.png", in, 10, true, true}));
 }
 
 // AT3: Given syn_pat_pq_patches_1000 frame 0, When measure() runs, Then MaxCLL and FALL are within 1 % of
