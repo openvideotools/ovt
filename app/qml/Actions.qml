@@ -44,6 +44,10 @@ QtObject {
         "overlays.motionVectors", "overlays.heatmap", "overlays.legend", "overlays.hex", "overlays.dec",
         "overlays.colourBlindSafe", "overlays.deblockEdges", "overlays.skipHatch"]
 
+    // View ▸ Dual view (WI-2.489): the Picture panel's DualViewController does the work (it listens to activated()) and
+    // reports whether Dual view is on, for the menu check.
+    property bool dualViewActive: false
+
     readonly property var presetIds: ({"view.layout.analyze": "Analyze", "view.layout.syntax": "Syntax",
                                        "view.layout.quality": "Quality", "view.layout.hdr": "HDR",
                                        "view.layout.compare": "Compare"})
@@ -68,6 +72,9 @@ QtObject {
         // Analyse frame (A, WI-2.480) needs a stream with an analysis session (AnalysisHost.store).
         if (id === "analysis.frame")
             return AnalysisHost.store !== null
+        // Dual view needs a picture to show twice, and the picture host (Qt 6.7).
+        if (id === "view.dualView")
+            return Platform.pictureHostAvailable && Project.fileCount > 0
         // NATIVE (HDR) output needs an HDR-capable display (R-ARCH-2, §11.2.4).
         if (id === "view.hdrOutput")
             return DisplayCaps.hdrCapable
@@ -91,6 +98,8 @@ QtObject {
             return HdrView.hdrOutput && DisplayCaps.hdrCapable
         if (id === "view.hdrMonitor")
             return HdrMonitor.open
+        if (id === "view.dualView")
+            return dualViewActive
         if (OverlayModes.handles(id))
             return OverlayModes.isChecked(id)
         return false
