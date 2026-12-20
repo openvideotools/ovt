@@ -1,0 +1,8 @@
+{
+ "Color primaries": "colour_primaries",
+ "Transfer characteristics": "transfer_characteristics",
+ "Matrix coefficients": "matrix_coefficients",
+ "Color range": "full_range_flag",
+ "Maximum Content Light Level": "max_content_light_level",
+ "Maximum Frame-Average Light Level": "max_pic_average_light_level"
+}
