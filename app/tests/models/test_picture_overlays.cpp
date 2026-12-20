@@ -220,7 +220,6 @@ TEST_CASE("picture_overlays: a picture-only mode clears the overlays at once", "
   REQUIRE(surface.calls.size() == 1);
   CHECK_FALSE(surface.calls[0].empty);
 
-  // SPEC-ASSUMPTION(#1102): AT3 says F1 (picture only); §11.4.2 makes F1 Coding flow and F11 Plain picture.
   modes.setMode(11);  // "Plain picture"
   ovt::app::apply_overlays(surface, feed.overlay_snapshot(), QPoint(-1, -1), QRect());
   REQUIRE(surface.calls.size() == 2);

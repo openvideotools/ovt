@@ -15,8 +15,7 @@ job runs the GUI on a display with a decoded stream.
 | AT2: missing analysis, pending, one request, overlays on `arrived` | `picture_overlays: a missing FrameAnalysis shows nothing, asks once and fills in on arrival` |
 | AT3: overlays shown, picture-only mode, empty set at once | `picture_overlays: a picture-only mode clears the overlays at once` |
 
-AT3 uses mode 11 ("Plain picture"): the F1 of the WI text is "Coding flow / partitions" in the §11.4.2 table
-(spec question #1102, `SPEC-ASSUMPTION(#1102)` in the test).
+AT3 uses mode 11 ("Plain picture", `F11`), as the WI text now says (spec question #1102, folded in spec pass 70).
 
 ## Mac Mini run
 
