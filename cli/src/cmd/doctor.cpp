@@ -558,7 +558,10 @@ DoctorOutcome run_doctor(const DoctorArgs& args, const Globals& g, std::FILE* ou
   DoctorOutcome o;
   if (args.gpu_probe_child) {
 #if defined(OVT_CLI_WITH_RENDER_PROBE)
-    o.write_failed = std::fputs(ovt_render_probe_json(), out) < 0;
+    const bool wrote = std::fputs(ovt_render_probe_json(), out) >= 0 && std::fflush(out) == 0;
+    // Leave without running exit handlers: a Vulkan driver's teardown can crash, and a leak checker (the sanitizer
+    // builds) would fail the child for allocations the driver keeps until exit. The parent has the JSON already.
+    _exit(wrote ? 0 : 2);
 #endif
     return o;
   }
