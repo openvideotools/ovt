@@ -546,8 +546,8 @@ void compute_bitrate(Probe& p, std::uint64_t window_ms) {
 // --demux-check (§12.2.2, WI-1.232b): the CNT-0901..0904 findings of ovt_container_demux_check go to the root
 // `diagnostics` like the --validate findings. A format without a libavformat demuxer (OVT_E_UNSUPPORTED) is one
 // CLI-0012 naming the format; any other failure is one CLI-0012 naming the status. Neither changes the exit code.
-// SPEC-ASSUMPTION(#894): the raw case (acceptance test 3) reaches this code only once `--raw-format` is wired into
-// `ovt probe`; until then the C API test covers it.
+// The raw case (acceptance test 3) reaches this code only once `--raw-format` is wired into `ovt probe`; until then
+// the C API test covers it.
 void demux_check(Probe& p, std::vector<Diagnostic>& diags) {
   ovt_Buffer b{nullptr, 0};
   const ovt_status st = ovt_container_demux_check(p.c, &b);

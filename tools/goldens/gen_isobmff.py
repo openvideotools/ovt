@@ -50,6 +50,9 @@ DUMP = ROOT / "tests" / "oracles" / "mp4boxjs_dump.mjs"
 
 BOX_ORACLES = ("mp4box-diso", "mp4ff-info", "mediainfo-trace", "mp4boxjs")
 ALL_ORACLES = ("mp4box-diso", "mp4box-dts", "mp4ff-info", "mediainfo-trace", "mp4boxjs")
+# The phase-4 synthetic files (WI-4.214c) are checked with MP4Box -diso and mp4ff-info only.
+PHASE4_IDS = ("syn_3gp_asset", "syn_mov_text_chapters", "syn_mp4_sv3d_equi")
+PHASE4_ORACLES = ("mp4box-diso", "mp4ff-info")
 OFFSET_ORACLES = ("mediainfo-trace", "mp4boxjs")
 # Goldens above this size are not committed (CLAUDE.md §5); the fast set must stay well below it.
 MAX_GOLDEN_BYTES = 2_000_000
@@ -57,6 +60,13 @@ MAX_GOLDEN_BYTES = 2_000_000
 
 class ToolError(Exception):
     pass
+
+
+def tool_version(cmd: list[str]) -> str:
+    try:
+        return run(cmd).strip().splitlines()[-1]
+    except (ToolError, OSError, IndexError):
+        return "not installed"
 
 
 def run(cmd: list[str], *, stdout_to: Path | None = None, env: dict[str, str] | None = None) -> str:
@@ -75,12 +85,18 @@ def normalise(script: str, raw: Path, *extra: str) -> str:
 def versions() -> dict[str, str]:
     """The oracle versions in use (the goldens carry them in ORACLES.json)."""
     out: dict[str, str] = {}
-    gpac = subprocess.run(["MP4Box", "-version"], capture_output=True, text=True, check=False)
+    try:
+        gpac = subprocess.run(["MP4Box", "-version"], capture_output=True, text=True, check=False)
+    except OSError:
+        gpac = subprocess.CompletedProcess([], 1, "", "")
     m = re.search(r"GPAC version (\S+)", gpac.stdout + gpac.stderr)
     out["MP4Box"] = m.group(1) if m else "unknown"
-    out["mediainfo"] = run(["mediainfo", "--Version"]).strip().splitlines()[-1]
+    out["mediainfo"] = tool_version(["mediainfo", "--Version"])
     exe = shutil.which("mp4ff-info") or "mp4ff-info"
-    info = subprocess.run(["go", "version", "-m", exe], capture_output=True, text=True, check=False)
+    try:
+        info = subprocess.run(["go", "version", "-m", exe], capture_output=True, text=True, check=False)
+    except OSError:
+        info = subprocess.CompletedProcess([], 1, "", "")
     m = re.search(r"mod\s+github.com/Eyevinn/mp4ff\s+(\S+)", info.stdout)
     out["mp4ff-info"] = m.group(1) if m else "unknown"
     pkg = next(
@@ -92,7 +108,7 @@ def versions() -> dict[str, str]:
         None,
     )
     out["mp4box.js"] = json.loads(pkg.read_text(encoding="utf-8"))["version"] if pkg else "unknown"
-    out["node"] = run(["node", "--version"]).strip()
+    out["node"] = tool_version(["node", "--version"])
     return out
 
 
@@ -110,7 +126,7 @@ def write(path: Path, text: str) -> None:
     path.write_text(text, encoding="utf-8")
 
 
-def generate_one(cid: str, src: Path, out: Path, work: Path) -> list[str]:
+def generate_one(cid: str, src: Path, out: Path, work: Path, only: tuple[str, ...] = ()) -> list[str]:
     """Run the five oracles; return the oracles that refused the file (their golden is then absent)."""
     steps = [
         (
@@ -131,6 +147,8 @@ def generate_one(cid: str, src: Path, out: Path, work: Path) -> list[str]:
     ]
     refused: list[str] = []
     for oracle, name, cmd, script in steps:
+        if only and oracle not in only:
+            continue
         target = out / f"{cid}.{oracle}.json"
         target.unlink(missing_ok=True)
         try:
@@ -146,12 +164,12 @@ def generate_one(cid: str, src: Path, out: Path, work: Path) -> list[str]:
 def cmd_generate(args: argparse.Namespace) -> int:
     # SPEC-ASSUMPTION(#226): the WI names `gpac_counter...frag.mp4`, which is not in the manifest; every fetchable fast file is used.
     manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    # An id named with --only is generated even when the manifest does not tag it `isobmff` + `fast` (the phase-4
+    # synthetic files of WI-4.214c carry `features` instead of `containers`).
     wanted = [
         e
         for e in manifest["entries"]
-        if "isobmff" in e.get("containers", [])
-        and "fast" in e.get("tags", [])
-        and (not args.only or e["id"] in args.only)
+        if (e["id"] in args.only if args.only else "isobmff" in e.get("containers", []) and "fast" in e.get("tags", []))
     ]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -164,7 +182,9 @@ def cmd_generate(args: argparse.Namespace) -> int:
             continue
         try:
             with tempfile.TemporaryDirectory() as tmp:
-                refused += [(entry["id"], o) for o in generate_one(entry["id"], src, out, Path(tmp))]
+                refused += [
+                    (entry["id"], o) for o in generate_one(entry["id"], src, out, Path(tmp), tuple(args.oracles or ()))
+                ]
         except ToolError as exc:
             print(f"error: {entry['id']}: {exc}", file=sys.stderr)
             return 2
@@ -173,18 +193,20 @@ def cmd_generate(args: argparse.Namespace) -> int:
     if not done:
         print("error: no corpus file generated", file=sys.stderr)
         return 2
-    (out / "ORACLES.json").write_text(
-        json.dumps(
-            {
-                "versions": versions(),
-                "ids": sorted(done),
-                "refused": [f"{i}:{o}" for i, o in refused],
-            },
-            indent=1,
-        )
-        + "\n",
-        encoding="utf-8",
-    )
+    record = out / "ORACLES.json"
+    if args.only:
+        # A partial run (WI-4.214c phase-4 files, generated in the pinned oracle image) adds its ids to the record and
+        # keeps the recorded oracle versions.
+        doc = json.loads(record.read_text(encoding="utf-8")) if record.exists() else {"versions": versions()}
+        doc["ids"] = sorted(set(doc.get("ids", [])) | set(done))
+        doc["refused"] = sorted(set(doc.get("refused", [])) | {f"{i}:{o}" for i, o in refused})
+    else:
+        doc = {
+            "versions": versions(),
+            "ids": sorted(done),
+            "refused": [f"{i}:{o}" for i, o in refused],
+        }
+    record.write_text(json.dumps(doc, indent=1) + "\n", encoding="utf-8")
     return 0
 
 
@@ -226,7 +248,7 @@ def diffs_for(cid: str, out: Path) -> list[tuple[str, str, str]]:
     """(kind, path, detail) for every disagreement between the goldens of one corpus id."""
     trees = load_box_trees(out, cid)
     found: list[tuple[str, str, str]] = []
-    for o in ALL_ORACLES:
+    for o in PHASE4_ORACLES if cid in PHASE4_IDS else ALL_ORACLES:
         if not (out / f"{cid}.{o}.json").exists():
             found.append((f"no-golden:{o}", "-", "the oracle refused the file"))
     if "mediainfo-trace" in trees:
@@ -272,7 +294,10 @@ def diffs_for(cid: str, out: Path) -> list[tuple[str, str, str]]:
 
 def cmd_check(args: argparse.Namespace) -> int:
     out = Path(args.out)
-    ids = sorted({p.name.split(".")[0] for p in out.glob("*.mp4boxjs.json")})
+    ids = sorted(
+        {p.name.split(".")[0] for p in out.glob("*.mp4boxjs.json")}
+        | {i for i in PHASE4_IDS if (out / f"{i}.mp4box-diso.json").exists()}
+    )
     if not ids:
         print(f"error: no goldens in {out}", file=sys.stderr)
         return 2
@@ -313,6 +338,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     gen.add_argument("--out", default=str(ROOT / "tests" / "golden" / "isobmff"))
     gen.add_argument("--only", nargs="*")
+    gen.add_argument(
+        "--oracles",
+        nargs="*",
+        choices=ALL_ORACLES,
+        help="run only these oracles (default: all five)",
+    )
     gen.set_defaults(func=cmd_generate)
     chk = sub.add_parser("check")
     chk.add_argument("--out", default=str(ROOT / "tests" / "golden" / "isobmff"))
