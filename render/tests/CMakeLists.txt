@@ -136,6 +136,8 @@ target_sources(ovt_tests_render PRIVATE test_grid_lines.cpp fixtures/make_grid.c
 # WI-2.434: MV arrow and intra stroke passes (§10.5.4), golden tests/golden/render/synthetic_4k_mv.png.gz. The input is
 # render/tests/fixtures/synthetic_4k_mv.fb when generate.py --fixtures has written it, else its in-memory twin.
 target_sources(ovt_tests_render PRIVATE test_overlay_arrows.cpp)
+# WI-2.438: R-8K-1 instance texture budget of the culled builder on synthetic_8k_mv (CPU only).
+target_sources(ovt_tests_render PRIVATE test_overlay_8k_budget.cpp)
 
 # WI-2.437: overlay cache and set_overlays() lifecycle (§10.5.8). The cache cases need no GPU; one [vulkan] case checks
 # the re-upload skip and teardown with live handles.
