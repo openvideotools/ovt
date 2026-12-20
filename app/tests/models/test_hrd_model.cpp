@@ -392,7 +392,7 @@ TEST_CASE("HrdModel: AT3 over the library on the Fujitsu clip with a halved bit 
   INFO(script.readAllStandardError().toStdString());
   REQUIRE(script.exitCode() == 0);
 
-  CoreFixture f{std::filesystem::path(patched.toStdString())};
+  const CoreFixture f{std::filesystem::path(patched.toStdString())};
   REQUIRE(f.model.state() == QStringLiteral("ready"));
   REQUIRE_FALSE(f.model.events().isEmpty());
   const QVariantMap first = f.model.events().front().toMap();
