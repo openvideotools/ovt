@@ -169,7 +169,7 @@ void OverlayModes::setMode(int key) {
     return;
   }
   mode_ = key;
-  highlight_class_ = 0;
+  highlight_class_ = 0xFFU;
   touch();
   refresh_bindings();  // the new mode may need block data
 }
@@ -363,6 +363,7 @@ ovt::render::OverlayConfig OverlayModes::config() const {
   cfg.heatmap_min = heatmap_auto_ ? 0.0F : heatmap_min_;
   cfg.heatmap_max = heatmap_auto_ ? 0.0F : heatmap_max_;
   cfg.cvd_palette = cvd_;
+  cfg.highlight_class = static_cast<std::uint8_t>(highlight_class_ & 0xFFU);
   return cfg;
 }
 
@@ -541,6 +542,7 @@ QVariantList OverlayModes::legend() const {
                                              static_cast<int>((rgba >> 8U) & 0xFFU), static_cast<int>(rgba & 0xFFU)));
     m.insert(QStringLiteral("shape"), shape_name(e.shape));
     m.insert(QStringLiteral("layer"), static_cast<quint32>(e.layer));
+    m.insert(QStringLiteral("colorIndex"), static_cast<quint32>(e.color_index));  // §10.5.2 row; 0xFF = none
     m.insert(QStringLiteral("enabled"), (state().layers & static_cast<std::uint32_t>(e.layer)) != 0);
     out.push_back(m);
   }

@@ -88,6 +88,23 @@ TestCase {
         verify(findChild(panel, "gradientLabel").text.indexOf("QP") === 0)
     }
 
+    // WI-2.431b AT3: hovering an entry writes its §10.5.2 row to OverlayConfig::highlight_class, leaving writes 0xFF.
+    function test_hover_sets_and_clears_the_highlight_class() {
+        OverlayModes.mode = 3
+        const rows = OverlayModes.legend()
+        if (!OverlayModes.hasRenderLegend)
+            skip("this build has no libovt-render legend")
+        verify(rows.length > 0)
+        const panel = createTemporaryObject(panelComponent, testCase)
+        const list = findChild(panel, "legendList")
+        const entry = findChild(list, "legendEntry0")
+        compare(OverlayModes.highlightClass, 255)
+        mouseMove(entry, entry.width / 2, entry.height / 2)
+        tryCompare(OverlayModes, "highlightClass", rows[0].colorIndex)
+        mouseMove(testCase, 1, 1)
+        tryCompare(OverlayModes, "highlightClass", 255)
+    }
+
     function test_click_toggles_the_layer() {
         OverlayModes.mode = 3
         const rows = OverlayModes.legend()

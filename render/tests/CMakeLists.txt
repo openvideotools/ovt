@@ -87,6 +87,8 @@ target_compile_definitions(ovt_tests_render
 target_sources(ovt_tests_render PRIVATE test_native_target.cpp)
 # WI-1.411: the swapchain hint carries the content's static HDR metadata (§10.3.6).
 target_sources(ovt_tests_render PRIVATE test_hint.cpp)
+# WI-4.450: Kind::VulkanSurface targets on the host's instance and shared device (§10.4.2), headless surface.
+target_sources(ovt_tests_render PRIVATE test_linux_vulkan_surface.cpp)
 if(APPLE)
   target_sources(ovt_tests_render PRIVATE test_macos_metal.mm)
   set_source_files_properties(test_macos_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")

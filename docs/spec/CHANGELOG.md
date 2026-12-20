@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc96 — 2026-12-20
+
+CC-BY-4.0 generated schema tables allowed in `core/` with attribution (#1126, owner OK 2026-12-20).
+
+- #1126 (15 §15.3 matrix, 08 WI-4.200 Notes): the CC-BY-4.0 row no longer reads "docs only" for `core/`/`render/`: data tables generated from a specification's machine-readable schema (facts only, no prose) are allowed with the upstream credited in the generated file's SPDX header, `REUSE.toml` and `tools/derived_files.toml`, owner approval per source; first case the IETF CELLAR EBML/Matroska schemas behind `ebml_schema.gen.cpp` (WI-4.200, PR #626). CC-BY-SA-4.0 stays docs only. `tools/license_policy.toml` ids unchanged.
+
+PATCH-level: one accepted `spec-question` answer carrying the owner's 2026-12-20 licence decision; no public interface or schema change, no licence id added.
+
 ## 1.0.0-rc95 — 2026-12-20
 
 Seven accepted `spec-question` answers; two new follow-up work items (WI-1.236b, WI-4.214d).
