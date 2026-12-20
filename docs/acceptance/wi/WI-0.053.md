@@ -1,6 +1,6 @@
 # WI-0.053 acceptance record
 
-Spec version: 1.0-rc95. Author's machine: cloud container (no Android SDK, NDK or emulator), so no
+Spec version: 1.0-rc98. Author's machine: cloud container (no Android SDK, NDK or emulator), so no
 Kotlin or JNI code was compiled or run there; CI and the Mac Mini do that.
 
 ## What was checked in the container
@@ -24,20 +24,22 @@ machine below; a skipped instrumented test is not a pass.
 
 ```sh
 cd android
-./gradlew --no-daemon -Povt.abis=x86_64 :app:assembleFossDebug
-./gradlew --no-daemon -Povt.abis=x86_64 -Povt.codecPackStub=true :codecpackstub:assembleDebug :codecpackstub:assembleOtherkey
+./gradlew --no-daemon -Povt.abis=arm64-v8a :app:assembleFossDebug :app:assembleFossDebugAndroidTest
+./gradlew --no-daemon -Povt.abis=arm64-v8a -Povt.codecPackStub=true :codecpackstub:assembleDebug :codecpackstub:assembleOtherkey
 cd ..
-APP=$(find android/app/build/outputs/apk/foss/debug -name '*-x86_64-*.apk' | head -n 1)
-tools/android/codecpack_at1.sh --app "$APP" --pack android/codecpackstub/build/outputs/apk/debug/codecpackstub-debug.apk --expect same --out /tmp/at1
-tools/android/codecpack_at1.sh --app "$APP" --pack android/codecpackstub/build/outputs/apk/otherkey/codecpackstub-otherkey.apk --expect different --out /tmp/at1
+APP=$(find android/app/build/outputs/apk/foss/debug -name '*-arm64-v8a-*.apk' | head -n 1)
+TEST=$(find android/app/build/outputs/apk/androidTest/foss/debug -name '*.apk' | head -n 1)
+tools/android/codecpack_at1.sh --app "$APP" --test "$TEST" --pack android/codecpackstub/build/outputs/apk/debug/codecpackstub-debug.apk --expect same --out /tmp/at1
+tools/android/codecpack_at1.sh --app "$APP" --test "$TEST" --pack android/codecpackstub/build/outputs/apk/otherkey/codecpackstub-otherkey.apk --expect different --out /tmp/at1
 ```
 
-AT2 on the emulator (real `dlopen`; unverified whether the connected run installs the `:codecpack` feature APK that
-carries the stub, in which case the test skips):
+(`x86_64` instead of `arm64-v8a` on an x86_64 emulator.) AT2 on the emulator (real `dlopen`): the stub is found in the
+installed same-key sibling package, so install it first; the test skips if it is missing.
 
 ```sh
+adb install -r android/codecpackstub/build/outputs/apk/debug/codecpackstub-debug.apk
 cd android
-./gradlew --no-daemon -Povt.abis=x86_64 -Povt.codecPack=true -Povt.codecPackStub=true :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.PluginStoreInstrumentedTest
+./gradlew --no-daemon -Povt.abis=arm64-v8a :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.PluginStoreInstrumentedTest
 ```
 
 Results (command, output, date, machine): to be filled in by whoever runs it.

@@ -127,7 +127,7 @@ tasks.configureEach {
 
 // Test-only: refuse a release build.
 gradle.taskGraph.whenReady {
-    if (allTasks.any { it.project == project && it.name.contains("Release") && it.name.startsWith("assemble") }) {
+    if (allTasks.any { it.project == project && it.name.contains("Release") && (it.name.startsWith("assemble") || it.name.startsWith("bundle")) }) {
         throw GradleException(":codecpackstub is test-only and must not be built as a release")
     }
 }
