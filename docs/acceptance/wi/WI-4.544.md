@@ -20,7 +20,9 @@ build/macos-arm64-debug/cli/ovt doctor --format text | sed -n '/^hardware decode
 build/macos-arm64-debug/cli/ovt doctor --strict --format json > /dev/null; echo "exit=$?"
 ```
 
-Expected: `hw_decoders` rows `ok ffmpeg:h264_videotoolbox` and `ok ffmpeg:hevc_videotoolbox` (H.264 and HEVC at 1080p and 2160p; AV1 `ok` only on a chip with AV1 decode), `libplacebo/Vulkan: ok` with the MoltenVK Apple device in the text form, and `exit=0`.
+Expected: `hw_decoders` rows `ok ffmpeg:h264_videotoolbox` and `ok ffmpeg:hevc_videotoolbox` (H.264 and HEVC at 1080p
+and 2160p; AV1 `ok` only on a chip with AV1 decode), `libplacebo/Vulkan: ok` with the MoltenVK Apple device in the
+text form, and `exit=0`.
 To record: paste the three outputs, date and machine under this heading.
 
 Local run, Linux x64 container (Ubuntu 24.04, GCC 13, llvmpipe), preset `linux-x64-debug`:
