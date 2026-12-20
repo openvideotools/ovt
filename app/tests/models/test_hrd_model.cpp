@@ -42,7 +42,6 @@ namespace {
 using namespace std::chrono_literals;
 using ovt::app::DiagnosticsModel;
 using ovt::app::HrdModel;
-using ovt::app::HrdTraceRequest;
 using ovt::app::JobsModel;
 using ovt::app::SelectionModel;
 using ovt::app::StreamIndexAdapter;
