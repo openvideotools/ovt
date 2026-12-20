@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QCoreApplication>
 #include <QFile>
 #include <QTemporaryDir>
 
@@ -330,4 +331,36 @@ TEST_CASE("BlockGrid: TSV and CSV export carry the displayed values with coordin
   REQUIRE(file.open(QIODevice::ReadOnly));
   CHECK(file.readAll().startsWith("y\\x,1056,1057"));
   CHECK_FALSE(f.model.exportCsv(dir.filePath(QStringLiteral("missing/dir/grid.csv"))));
+}
+
+TEST_CASE("BlockGrid: a listed plane the core evicted triggers one re-analysis, then the grid fills",
+          "[fast][gui][block-samples]") {
+  Fixture f;
+  f.model.setStage(kStageResidual);
+  REQUIRE(f.model.state() == QStringLiteral("ready"));
+  const int jobs_before = f.store->jobsStarted();
+  // The core drops the blob (plane LRU eviction): the next load finds it missing.
+  const Bytes blob = f.analyzer.planes.at("a/resid/y");
+  f.analyzer.planes.erase("a/resid/y");
+  f.model.refresh();
+  CHECK(f.model.state() == QStringLiteral("loading"));
+  CHECK(f.store->jobsStarted() == jobs_before);  // deferred out of refresh()
+  REQUIRE(spin_until([&] { return f.store->jobsStarted() == jobs_before + 1; }, 3s));
+  f.analyzer.planes["a/resid/y"] = blob;  // the re-analysis puts the planes back
+  REQUIRE(spin_until([&] { return f.model.state() == QStringLiteral("ready"); }, 3s));
+  CHECK(f.model.rowCount() == 32);
+}
+
+TEST_CASE("BlockGrid: a plane that stays missing after the re-analysis is unavailable, with no loop",
+          "[fast][gui][block-samples]") {
+  Fixture f;
+  f.analyzer.planes.erase("a/resid/y");
+  f.model.setStage(kStageResidual);  // missing at once
+  CHECK(f.model.state() == QStringLiteral("loading"));
+  REQUIRE(spin_until([&] { return f.model.state() == QStringLiteral("unavailable"); }, 3s));
+  const int jobs = f.store->jobsStarted();
+  QCoreApplication::processEvents();
+  f.model.refresh();
+  CHECK(f.model.state() == QStringLiteral("unavailable"));
+  CHECK(f.store->jobsStarted() == jobs);
 }
