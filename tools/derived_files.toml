@@ -40,3 +40,16 @@ upstream = "ietf-wg-cellar/matroska-specification (https://github.com/ietf-wg-ce
 commit = "3366a30a21f5203ea6e34bddd6df018ce21d6aa4"
 license = "CC-BY-4.0"
 
+# The generated table compiled into libovt (adapted: element facts of the two schemas above reformatted as a sorted C++
+# table). One row per upstream so THIRD_PARTY_NOTICES.md credits both; licence text in LICENSES/CC-BY-4.0.txt.
+[[files]]
+path = "core/src/container/ebml/ebml_schema.gen.cpp"
+upstream = "IETF CELLAR EBML schema (https://github.com/ietf-wg-cellar/ebml-specification), IETF CELLAR working group contributors; adapted (element facts reformatted as a C++ table)"
+commit = "a4b3c4a88fe56ab4066e26f76691ca0c7c9274d7"
+license = "CC-BY-4.0"
+
+[[files]]
+path = "core/src/container/ebml/ebml_schema.gen.cpp"
+upstream = "IETF CELLAR Matroska schema (https://github.com/ietf-wg-cellar/matroska-specification), IETF CELLAR working group contributors; adapted (element facts reformatted as a C++ table)"
+commit = "3366a30a21f5203ea6e34bddd6df018ce21d6aa4"
+license = "CC-BY-4.0"
