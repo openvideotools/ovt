@@ -42,7 +42,7 @@ constexpr int kKindVulkanSurface = 4;
 // The instance extensions §10.4.2 asks for beyond Qt's own (VK_KHR_surface and VK_KHR_wayland_surface), and the
 // device extension that carries the static HDR metadata of the swapchain hint (§10.3.6).
 constexpr std::array<const char*, 2> kInstanceExtensions = {"VK_EXT_swapchain_colorspace",
-                                                             "VK_KHR_get_surface_capabilities2"};
+                                                            "VK_KHR_get_surface_capabilities2"};
 constexpr std::array<const char*, 1> kDeviceExtensions = {"VK_EXT_hdr_metadata"};
 
 // Appends `names` to the ';'-separated list in the environment variable `var`, skipping names already there.
