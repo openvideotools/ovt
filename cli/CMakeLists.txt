@@ -12,6 +12,8 @@ ovt_find_package(CLI11 SPDX "BSD-3-Clause" TARGETS CLI11::CLI11 HEADER_ONLY)
 ovt_find_package(fmt SPDX "MIT" TARGETS fmt::fmt)
 ovt_find_package(flatbuffers SPDX "Apache-2.0" TARGETS flatbuffers::flatbuffers NAMES FlatBuffers)
 ovt_find_package(nlohmann_json SPDX "MIT" TARGETS nlohmann_json::nlohmann_json HEADER_ONLY)
+# `ovt doctor` (WI-4.544) reports the CPU targets Highway detected.
+ovt_find_package(hwy SPDX "Apache-2.0" TARGETS hwy::hwy)
 # `ovt cache import` reads .fa.zst records (WI-1.509). Same target choice as the core: PIC static with vcpkg.
 if(OVT_USE_VCPKG)
   set(_ovt_zstd_targets zstd::libzstd_static zstd::libzstd)
@@ -28,6 +30,7 @@ add_library(
   ovt_cli_lib STATIC
   src/app.cpp
   src/cmd/cache.cpp
+  src/cmd/doctor.cpp
   src/cmd/info.cpp
   src/cmd/plugins.cpp
   src/cmd/probe.cpp
@@ -41,11 +44,28 @@ add_library(
   src/output/text_writer.cpp
   src/output/tree_flatten.cpp
   "${PROJECT_SOURCE_DIR}/core/src/container/diagnostics.cpp"
-  "${PROJECT_SOURCE_DIR}/core/src/container/hex_format.cpp")
+  "${PROJECT_SOURCE_DIR}/core/src/container/hex_format.cpp"
+  "${PROJECT_SOURCE_DIR}/core/src/decode/hw_probe.cpp")
 target_include_directories(ovt_cli_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${OVT_GENERATED_DIR}"
                            PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
 target_link_libraries(ovt_cli_lib PUBLIC ovt::core ${CLI11_TARGET} ${fmt_TARGET} ${flatbuffers_TARGET}
-                      PRIVATE ovt::flags ovt_schemas ${nlohmann_json_TARGET} ${zstd_TARGET})
+                      PRIVATE ovt::flags ovt_schemas ${nlohmann_json_TARGET} ${zstd_TARGET} ${hwy_TARGET})
+
+# `ovt doctor` probes the GPU and display through ovt_render_probe_json() of libovt-render (chapter 12 §12.2.16). Default
+# ON on desktop when the render library is built, OFF on Android; without it `doctor` reports the probe as unavailable.
+if(ANDROID)
+  set(_ovt_cli_render_probe_default OFF)
+else()
+  set(_ovt_cli_render_probe_default ON)
+endif()
+option(OVT_CLI_WITH_RENDER_PROBE "Link ovt_render into the CLI for the `ovt doctor` GPU and display probe"
+       ${_ovt_cli_render_probe_default})
+if(OVT_CLI_WITH_RENDER_PROBE AND TARGET ovt_render)
+  target_link_libraries(ovt_cli_lib PRIVATE ovt::render)
+  target_compile_definitions(ovt_cli_lib PRIVATE OVT_CLI_WITH_RENDER_PROBE=1)
+elseif(OVT_CLI_WITH_RENDER_PROBE)
+  message(STATUS "OVT_CLI_WITH_RENDER_PROBE: OVT_BUILD_RENDER is off, `ovt doctor` skips the GPU probe")
+endif()
 target_compile_definitions(ovt_cli_lib PUBLIC "OVT_CLI_NAME_VALUE=\"${OVT_CLI_NAME}\""
                            PRIVATE "OVT_CLI_VERSION_VALUE=\"${PROJECT_VERSION}${OVT_VERSION_SUFFIX}\"")
 add_dependencies(ovt_cli_lib ovt_version_header)
@@ -122,6 +142,15 @@ if(OVT_BUILD_TESTS)
   add_dependencies(ovt_tests_cli_plugins ${_ovt_mock_plugins} ovt_plugin_fake)
   ovt_set_license(ovt_tests_cli_plugins "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli_plugins)
+
+  # WI-4.544: `ovt doctor` in-process (own executable: the plugin host is a process singleton).
+  add_executable(ovt_tests_cli_doctor tests/test_doctor.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+  target_link_libraries(ovt_tests_cli_doctor PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
+                                                     ${nlohmann_json_TARGET})
+  target_compile_definitions(ovt_tests_cli_doctor
+                             PRIVATE "OVT_CLI_TEST_CORE_DATA_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/data\"")
+  ovt_set_license(ovt_tests_cli_doctor "GPL-3.0-or-later")
+  ovt_catch_discover_tests(ovt_tests_cli_doctor)
 
   # The real binary, for the acceptance lines that are about the process (exit status, stream contents).
   add_test(NAME cli_completion_zsh COMMAND ovt_cli completion zsh)
