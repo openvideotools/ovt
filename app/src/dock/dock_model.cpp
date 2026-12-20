@@ -43,6 +43,7 @@ constexpr std::array kPanels{
     PanelInfo{"hdr", QT_TRANSLATE_NOOP("Dock", "HDR"), DockArea::Right},
     PanelInfo{"display_caps", QT_TRANSLATE_NOOP("Dock", "Display Capabilities"), DockArea::Right},
     PanelInfo{"diagnostics", QT_TRANSLATE_NOOP("Dock", "Diagnostics"), DockArea::Bottom},
+    PanelInfo{"buffer", QT_TRANSLATE_NOOP("Dock", "Buffer"), DockArea::Bottom},
     PanelInfo{"bookmarks", QT_TRANSLATE_NOOP("Dock", "Bookmarks"), DockArea::Left},
 };
 

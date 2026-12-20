@@ -146,6 +146,7 @@ Item {
                                "syntax": syntaxComponent, "statistics": statisticsComponent,
                                "selection_info": selectionInfoComponent,
                                "block_samples": blockSamplesComponent,
+                               "buffer": bufferComponent,
                                "timeline": timelineComponent, "units": unitsComponent})
         }
     }
@@ -242,5 +243,12 @@ Item {
         id: blockSamplesComponent
 
         BlockSamplesPanel {}
+    }
+
+    // The Buffer (HRD) panel (§11.3.20, WI-4.470): the CPB fullness curve of the active stream.
+    Component {
+        id: bufferComponent
+
+        BufferPanel {}
     }
 }
