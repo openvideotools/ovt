@@ -13,6 +13,9 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QObject>
+#include <QProcess>
+#include <QProcessEnvironment>
+#include <QTemporaryDir>
 #include <QVariantMap>
 
 #include <array>
@@ -311,8 +314,11 @@ struct CoreFixture {
   SelectionModel selection;
   HrdModel model;
 
-  explicit CoreFixture(const char* corpus_id) {
-    const std::filesystem::path clip = ovt::test::corpus_or_skip(corpus_id);
+  DiagnosticsModel diagnostics;
+
+  explicit CoreFixture(const char* corpus_id) : CoreFixture(ovt::test::corpus_or_skip(corpus_id)) {}
+
+  explicit CoreFixture(const std::filesystem::path& clip) {
     session = std::make_unique<StreamSession>(QStringLiteral("f0"), QString::fromStdString(clip.string()), 0, &jobs,
                                               ovt::app::coreStreamApi());
     session->open();
@@ -320,6 +326,7 @@ struct CoreFixture {
     REQUIRE(session->state() == StreamSession::State::Ready);
     selection.setIndex(std::make_shared<StreamIndexAdapter>(session->index()));
     model.setSelection(&selection);
+    model.setDiagnostics(&diagnostics);
     model.setSession(session.get());
     REQUIRE(spin_until([&] { return model.state() != QStringLiteral("computing"); }, 60s));
   }
@@ -356,4 +363,40 @@ TEST_CASE("HrdModel: AT4 over the library on syn_h264_gop60_1080p (recipe 26, no
   for (int row = 0; row < f.jobs.rowCount(); ++row) {
     CHECK(f.jobs.data(f.jobs.index(row), JobsModel::StateRole).toString() != QStringLiteral("failed"));
   }
+}
+
+TEST_CASE("HrdModel: AT2 over the library on jctvc_HRD_A_Fujitsu_3: one point per access unit, no marker",
+          "[gui][hrd][needs-corpus]") {
+  CoreFixture f("jctvc_HRD_A_Fujitsu_3");
+  REQUIRE(f.model.state() == QStringLiteral("ready"));
+  CHECK(f.model.pointCount() == static_cast<int>(f.session->index()->index().frames()->size()));
+  CHECK(f.model.events().isEmpty());
+  CHECK(f.model.underflowCount() == 0);
+  CHECK(f.model.overflowCount() == 0);
+}
+
+// The patched copy of chapter 14 §14.11 phase 4: tools/hevc_halve_bit_rate.py halves bit_rate_value_minus1 of every
+// SPS of the clip, so the CPB drains at half the declared rate.
+TEST_CASE("HrdModel: AT3 over the library on the Fujitsu clip with a halved bit rate: an underflow marker",
+          "[gui][hrd][needs-corpus]") {
+  const std::filesystem::path clip = ovt::test::corpus_or_skip("jctvc_HRD_A_Fujitsu_3");
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString patched = dir.filePath(QStringLiteral("HRD_A_Fujitsu_3_half_rate.bit"));
+  const QString python =
+      QProcessEnvironment::systemEnvironment().value(QStringLiteral("OVT_PYTHON"), QStringLiteral("python3"));
+  QProcess script;
+  script.start(python, {QStringLiteral(OVT_TEST_SOURCE_DIR "/tools/hevc_halve_bit_rate.py"),
+                        QString::fromStdString(clip.string()), patched});
+  REQUIRE(script.waitForFinished(60000));
+  INFO(script.readAllStandardError().toStdString());
+  REQUIRE(script.exitCode() == 0);
+
+  CoreFixture f{std::filesystem::path(patched.toStdString())};
+  REQUIRE(f.model.state() == QStringLiteral("ready"));
+  REQUIRE_FALSE(f.model.events().isEmpty());
+  const QVariantMap first = f.model.events().front().toMap();
+  CHECK(first.value(QStringLiteral("kind")).toString() == QStringLiteral("underflow"));
+  CHECK(f.model.underflowCount() > 0);
+  CHECK(f.diagnostics.rowCount() > 0);  // DEC-HRD-0011 reached the Diagnostics model
 }
