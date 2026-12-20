@@ -15,3 +15,17 @@ cd android
 
 The native code is built by the Qt Gradle plugin, which configures the repository root with the Qt kit's
 `qt-cmake` for every ABI and packages the result as an AAR (see the header of `app/build.gradle.kts`).
+
+## Plugins and the codec pack (WI-0.053)
+
+`PluginStore.kt` collects the plugin directories in the order of chapter 13 §13.4.6 (the app's `nativeLibraryDir`, the
+codec pack's directory when its signing certificate matches the app's, else `ANA-PLG-0003` in logcat tag `OVT`, then
+the W^X copies of user plugins when "Allow user plugins" is on) and `MainActivity` hands them to
+`ovt_plugins_add_search_path`. The `:codecpack` module exists only with `-Povt.codecPack=true` (or
+`OVT_ANDROID_CODEC_PACK=ON`); the test-only `libovt_plugin_stub.so` needs `-Povt.codecPackStub=true` as well and the
+build refuses to put it in a release.
+
+```sh
+./gradlew :app:testFossDebugUnitTest                                                         # host tests, no device
+./gradlew :app:connectedFossDebugAndroidTest -Povt.codecPack=true -Povt.codecPackStub=true   # emulator
+```
