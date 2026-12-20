@@ -55,16 +55,31 @@ val generateOtherKeystore by tasks.registering {
 
 android {
     namespace = "org.openvideotools.studio.codecpackstub"
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    compileSdk =
+        libs.versions.compileSdk
+            .get()
+            .toInt()
     ndkVersion = libs.versions.ndk.get()
 
     defaultConfig {
         applicationId = "org.openvideotools.studio.debug.codecpack"
-        minSdk = libs.versions.minSdk.get().toInt()
-        targetSdk = libs.versions.compileSdk.get().toInt()
+        minSdk =
+            libs.versions.minSdk
+                .get()
+                .toInt()
+        targetSdk =
+            libs.versions.compileSdk
+                .get()
+                .toInt()
         versionCode = 1
         versionName = "0.0.0-test"
-        val abis = (providers.gradleProperty("ovt.abis").orNull ?: "arm64-v8a;x86_64").split(';').map { it.trim() }.filter { it.isNotEmpty() }
+        val abis =
+            (
+                providers
+                    .gradleProperty(
+                        "ovt.abis",
+                    ).orNull ?: "arm64-v8a;x86_64"
+            ).split(';').map { it.trim() }.filter { it.isNotEmpty() }
         ndk { abiFilters += abis }
         externalNativeBuild {
             cmake {
