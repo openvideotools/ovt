@@ -42,7 +42,7 @@ ids = [
   "NCSA", "OFL-1.1", "CC-BY-4.0", "CC-BY-SA-4.0",
   # CC-BY-4.0 in core/: the IETF CELLAR EBML/Matroska schema facts behind core/src/container/ebml/ebml_schema.gen.cpp
   # (WI-4.200), credited in that file, REUSE.toml and tools/derived_files.toml. Owner approval 2026-12-20 (Karl, #626).
-  # SPEC-ASSUMPTION(#1126): §15.3 lists CC-BY-4.0 as docs only; the next amendment pass widens the row.
+  # §15.3 (spec 1.0-rc96, #1126) allows such generated schema tables, with owner approval per source.
   # MPEG FileFormatConformance data (box facts behind core/src/container/isobmff/box_registry.gen.cpp, WI-1.203).
   # Owner approval 2026-11-16 (#574).
   "BSD-3-Clause-Clear",
