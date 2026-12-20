@@ -8,8 +8,12 @@
 #include <chrono>
 #include <cstddef>
 #include <cstring>
+#include <exception>
+#include <new>
 #include <string>
+#include <string_view>
 
+#include "api/last_error.hpp"
 #include "jobs/job_internal.hpp"
 #include "ovt/cxx/log.hpp"
 
@@ -137,22 +141,77 @@ Pool::JobFn with_job_progress(ovt_Job* job, const Pool::JobFn& fn) {
   };
 }
 
+// What a job body's exception looked like, noted on the worker thread and recorded as the last error on the
+// calling thread (the last error is thread-local, so the worker cannot record it itself).
+struct Failure {
+  bool set = false;
+  bool out_of_memory = false;
+  std::string what;
+};
+
+// Wraps `fn` so that an exception is noted in `failure` and then rethrown for run_guarded, which keeps the
+// status mapping and the log line. `failure` outlives the call: dispatch waits for the job to finish.
+Pool::JobFn with_failure_note(const Pool::JobFn& fn, Failure& failure) {
+  return [&fn, &failure](Cancel& c, const Pool::ProgressSink& sink) -> ovt_status {
+    try {
+      return fn(c, sink);
+    } catch (const Cancelled&) {
+      throw;  // a cancellation is not an error
+    } catch (const std::bad_alloc&) {
+      failure.set = true;
+      failure.out_of_memory = true;
+      throw;
+    } catch (const std::exception& e) {
+      failure.set = true;
+      try {
+        failure.what = e.what();
+      } catch (...) {  // NOLINT(bugprone-empty-catch): out of memory, the generic text is used
+      }
+      throw;
+    } catch (...) {
+      failure.set = true;
+      throw;
+    }
+  };
+}
+
+constexpr std::string_view kRule8 = "chapter 12 §12.3.1 rule 8";
+
+// Records `failure` as the calling thread's last error: API-0002 for std::bad_alloc, otherwise API-0001 (§12.3.3).
+void record_failure(const Failure& failure) noexcept {
+  if (failure.out_of_memory) {
+    api::set_last_error("API-0002", "out of memory", kRule8);
+  } else {
+    api::set_last_error("API-0001", failure.what.empty() ? "unknown exception in a job" : failure.what, kRule8);
+  }
+}
+
 ovt_status dispatch(ovt_Job* job, std::string_view name, Cancel& cancel, const Pool::JobFn& fn) noexcept {
+  Failure failure;
+  ovt_status status = OVT_E_INTERNAL;
   try {
-    const Pool::JobFn body = with_job_progress(job, fn);
+    const Pool::JobFn noted = with_failure_note(fn, failure);  // with_job_progress keeps a reference to it
+    const Pool::JobFn body = with_job_progress(job, noted);
     if (Pool::on_worker_thread()) {
       // Waiting on the pool from one of its own workers could deadlock a busy pool: run inline.
-      return detail::run_guarded(name, cancel, body, [](const Progress& /*p*/) {});
+      status = detail::run_guarded(name, cancel, body, [](const Progress& /*p*/) {});
+    } else {
+      const JobHandle handle = Pool::global().submit(std::string(name), cancel, body);
+      handle.wait();
+      status = handle.status();
     }
-    const JobHandle handle = Pool::global().submit(std::string(name), cancel, body);
-    handle.wait();
-    return handle.status();
   } catch (const std::bad_alloc&) {
+    api::set_last_error("API-0002", "out of memory", kRule8);
     return OVT_E_NOMEM;
   } catch (...) {  // the pool could not start its threads (std::system_error)
     OVT_LOG(log::Level::Error, "jobs", "'{}': the worker pool is unavailable", name);
+    api::set_last_error("API-0001", "the worker pool is unavailable", kRule8);
     return OVT_E_INTERNAL;
   }
+  if (failure.set) {
+    record_failure(failure);
+  }
+  return status;
 }
 
 }  // namespace

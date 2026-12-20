@@ -53,6 +53,8 @@ target_include_directories(ovt_render PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gener
 # WI-1.406: NATIVE targets (§10.4.1). The portable rules build everywhere; the macOS CAMetalLayer target is
 # Objective-C++ with ARC and links the frameworks it calls (system frameworks, no licence entry).
 target_sources(ovt_render PRIVATE src/platform/native_target.cpp)
+# WI-4.450: DisplayTarget::Kind::VulkanSurface (the Linux host's child QWindow, §10.4.2); portable, so every platform.
+target_sources(ovt_render PRIVATE src/platform/linux_vulkan_surface.cpp)
 if(APPLE)
   enable_language(OBJCXX)
   target_sources(ovt_render PRIVATE src/platform/macos_metal.mm)

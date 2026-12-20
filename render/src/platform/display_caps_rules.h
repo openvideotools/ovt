@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <iterator>
 #include <memory>
@@ -45,6 +46,26 @@ struct ScreenInfo {
 //  - otherwise capable, headroom = max(current, 1) (the current value is 1.0 until EDR content is on screen, so only
 //    the potential value decides hdr_capable), hdr_active = capable && headroom > 1.05.
 OVT_RENDER_API DisplayCaps caps_from_screen(const ScreenInfo& screen);
+
+// §10.4.5 on Linux (WI-4.450; SPEC-ASSUMPTION(#1129)): the display session the app runs in, and the result of the
+// surface-format check on the target's own VkSurfaceKHR (a Kind::VulkanSurface target; §10.4.5 step 3 "Linux: the
+// real child window"). The compositor part (step 2, luminance from wp_color_manager_v1) is WI-4.451.
+enum class LinuxSession : uint8_t { None, X11, Wayland };
+// X11 when Qt runs on its xcb platform (QT_QPA_PLATFORM starting with "xcb", e.g. under Xwayland), else Wayland when
+// WAYLAND_DISPLAY is set, else X11 when DISPLAY is set, else None. Each argument is the variable's value or nullptr.
+OVT_RENDER_API LinuxSession linux_session(const char* qt_qpa_platform, const char* wayland_display,
+                                          const char* display);
+struct LinuxScreenInfo {
+  LinuxSession session = LinuxSession::None;
+  ScreenInfo::SurfaceCheck surface_check = ScreenInfo::SurfaceCheck::NotRun;
+  std::string surface_error;                        // set when surface_check == Failed
+  std::vector<VkSurfaceFormatKHR> surface_formats;  // set when surface_check == Done
+};
+// Rules: X11 -> not capable, reason "X11 session" (§10.4.5 step 1, WI-4.450 AT2); no session -> "no display session";
+// Wayland without a surface check -> "no Vulkan surface to probe"; a failed check -> "HDR surface probe failed: <e>";
+// no HDR pair -> "no HDR surface format"; otherwise capable with source "Vulkan surface formats" and the luminance
+// fields unknown (0; headroom 1) until WI-4.451 reads them from the compositor.
+OVT_RENDER_API DisplayCaps caps_from_linux(const LinuxScreenInfo& screen);
 
 // Which of the three HDR output encodings `formats` can carry (the pairs choose_native_encoding() would pick).
 struct EncodingSupport {
