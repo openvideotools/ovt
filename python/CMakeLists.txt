@@ -54,6 +54,49 @@ if(OVT_PY_ENABLED)
       set_target_properties(ovt_py PROPERTIES INSTALL_RPATH "$ORIGIN")
     endif()
     install(TARGETS ovt_py LIBRARY DESTINATION ovt COMPONENT python)
+    # The wheel carries libovt_core and the core FFmpeg flavour beside the extension (§12.4.1; both have RPATH
+    # $ORIGIN / @loader_path, cmake/OvtInstall.cmake). A wheel stores symlinks as copies, so only the SONAME file of
+    # each library goes in (the name the loader asks for). auditwheel / delocate graft anything else.
+    install(FILES "$<TARGET_FILE:ovt_core>" DESTINATION ovt RENAME "$<TARGET_SONAME_FILE_NAME:ovt_core>"
+            COMPONENT python)
+    if(TARGET tp::ffmpeg_core_avformat AND NOT OVT_SYSTEM_FFMPEG)
+      get_target_property(_ovt_py_ff_lib tp::ffmpeg_core_avformat IMPORTED_LOCATION)
+      get_filename_component(_ovt_py_ff_dir "${_ovt_py_ff_lib}" DIRECTORY)
+      install(
+        CODE "
+        file(GLOB _libs \"${_ovt_py_ff_dir}/lib*_ovt.so.*\" \"${_ovt_py_ff_dir}/lib*_ovt.*.dylib\")
+        foreach(_lib IN LISTS _libs)
+          get_filename_component(_name \"\${_lib}\" NAME)
+          if(_name MATCHES \"^lib[a-z]+_ovt(\\\\.so\\\\.[0-9]+|\\\\.[0-9]+\\\\.dylib)$\")
+            file(REAL_PATH \"\${_lib}\" _real)
+            message(STATUS \"Installing: \${CMAKE_INSTALL_PREFIX}/ovt/\${_name}\")
+            file(COPY_FILE \"\${_real}\" \"\${CMAKE_INSTALL_PREFIX}/ovt/\${_name}\")
+          endif()
+        endforeach()"
+        COMPONENT python)
+    endif()
+    # install(FILES) is not stripped by `cmake --install --strip` (scikit-build-core's install.strip); strip the
+    # bundled libraries here so the wheel carries no debug info (-x keeps the dynamic symbol table on macOS).
+    if(CMAKE_STRIP)
+      install(
+        CODE "
+        if(CMAKE_INSTALL_DO_STRIP)
+          file(GLOB _libs \"\${CMAKE_INSTALL_PREFIX}/ovt/lib*.so.*\" \"\${CMAKE_INSTALL_PREFIX}/ovt/lib*.dylib\")
+          foreach(_lib IN LISTS _libs)
+            execute_process(COMMAND \"${CMAKE_STRIP}\" $<IF:$<PLATFORM_ID:Darwin>,-x,--strip-unneeded> \"\${_lib}\"
+                            COMMAND_ERROR_IS_FATAL ANY)
+          endforeach()
+        endif()"
+        COMPONENT python)
+    endif()
+    # Licence texts of OVT and every bundled library, plus the pin table naming them, into the wheel's
+    # *.dist-info/licenses/ (SKBUILD_METADATA_DIR is set by scikit-build-core only).
+    if(SKBUILD_METADATA_DIR)
+      install(DIRECTORY "${PROJECT_SOURCE_DIR}/LICENSES/" DESTINATION "${SKBUILD_METADATA_DIR}/licenses"
+              COMPONENT python)
+      install(FILES "${PROJECT_SOURCE_DIR}/third_party/VERSIONS.md" DESTINATION "${SKBUILD_METADATA_DIR}/licenses"
+              COMPONENT python)
+    endif()
     install(FILES ovt/__init__.py ovt/_container.py ovt/_errors.py ovt/_fb.py ovt/_picture.py ovt/_stream.py
                   ovt/_core.pyi ovt/py.typed DESTINATION ovt COMPONENT python)
   endif()
