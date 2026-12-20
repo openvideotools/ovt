@@ -44,6 +44,9 @@ class AnalysisHost : public QObject {
 
   // The `A` key: analyses the frame with `decode_index` now, without the scrub coalescing wait.
   Q_INVOKABLE void analyseFrame(int decode_index);
+  // The Block Samples "Analyse" action (WI-2.483b): analyses the frame again, also when its record already carries
+  // every requested plane (a plane evicted from the core's LRU, §11.3.10), replacing the record.
+  Q_INVOKABLE void reanalyseFrame(int decode_index);
   // Tells the band which frame is on screen.
   Q_INVOKABLE void setCurrentFrame(int decode_index);
 

@@ -2,6 +2,21 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc95 — 2026-12-20
+
+Seven accepted `spec-question` answers; two new follow-up work items (WI-1.236b, WI-4.214d).
+
+- #1102 (11 WI-2.481b AT3): picture-only mode is `F11` Plain picture per §11.4.2 and FR-GUI-008, not `F1`.
+- #1109 (08 WI-1.236 AT1): the 95 % coverage gate counts (box type, file) pairs exercised by the conformance corpus; the distinct-type figure is printed beside it and uncovered types are listed as the decoder backlog.
+- #1119 (08 WI-1.236 step 3, new WI-1.236b, §16.4 row): the WI-0.555 normalisers read the flat name maps from `tools/oracle_maps/*.json`; goldens unchanged.
+- #1116 (14 §14.4.15, WI-1.575 Interface): mpv `video`-mode screenshots ignore `--target-*`, so the SDR capture is sRGB/BT.709 at 203 nits like `SdrPng8`; capture adds `--hdr-compute-peak=no` (both modes), `--screenshot-high-bit-depth=no` (SDR), `--screenshot-format=png` (HDR pass-through); `imgdiff.py --sdr-transfer auto|srgb|bt1886`; lavapipe needs `--vulkan-device`; `nits_reference.py` is the WI-0.555 Y4M normaliser fed by `ffmpeg -f yuv4mpegpipe`.
+- #1117 (14 §14.4.15 Golden file, WI-1.575 Produces/AT2/Notes): no Git LFS; references are ordinary files under the 2 MB cap, a capture that does not fit is stored as a fixed rectangle (`crop` in `render-parity.json`) and compared over that rectangle; the `syn_h265_main10_pq_hdr` frame-10 HDR reference keeps the 800×450 centre.
+- #1104 (15 WI-0.606b Interface/Notes): what `tools/rename_dry_run.sh` counts and ignores; Kotlin sources, Android identifiers and the Flatpak id need a manual pass on a rename.
+- #1114 (08 WI-4.214c AT1/Produces/Notes, WI-1.211 AT1, new WI-4.214d, §16.4 row): the oracles print no field values for the phase-4 boxes, so AT1 is the box-tree comparison on the `syn_*` fixtures; goldens for the fourccs absent from the corpus and the `cta_cmaf_video_cmfv` mp4box.js golden (after #517) move to WI-4.214d.
+- §16.4 counts: 1 → 140, 4 → 68, total 419.
+
+PATCH-level: seven accepted `spec-question` answers, two new follow-up work items and acceptance-test clarifications; no public interface or schema change.
+
 ## 1.0.0-rc94 — 2026-12-17
 
 `ToneMap::Auto` resolved to the §10.3.4 default curve; badge names the applied curve (#1096).

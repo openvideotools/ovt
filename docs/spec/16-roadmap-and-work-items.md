@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 139, 2 → 59, 3 → 30, 4 → 67, A → 31 (total 417 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 140, 2 → 59, 3 → 30, 4 → 68, A → 31 (total 419 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -605,6 +605,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.234 | 8 §8.10 | Implement the byte service: page cache, `ovt_container_bytes`, `ovt_container_box_at` and the unit-bytes path | S | 1 | M1.3 | WI-1.204, WI-1.231 | FR-CNT-104 |
 | WI-1.235 | 8 §8.10 | Add `ovt probe` container subcommand hooks (reduced, §16.3) | S | 1 | M1.3 | WI-1.224, WI-1.232, WI-1.234, WI-1.500 | — |
 | WI-1.236 | 8 §8.10 | Build the golden-test harness and oracle normalisers (reduced, §16.3) | M | 1 | M1.4 | WI-1.235 | — |
+| WI-1.236b | 8 §8.10 | Oracle normalisers read `tools/oracle_maps` (follow-up to WI-1.236, §16.2.6) | S | 1 | M1.4 | WI-1.236, WI-0.555 | — |
 | WI-1.237 | 8 §8.10 | Write corpus manifests, fetcher integration and licence tags (reduced, §16.3) | S | 1 | M1.1 | WI-0.551, WI-0.552 | — |
 | WI-1.238 | 8 §8.10 | Add fuzz targets for every container parser and generated per-decoder fuzzers (reduced, §16.3) | M | 1 | M1.4 | WI-1.224, WI-1.229, WI-1.231, WI-1.230 | FR-CNT-106 |
 | WI-1.239 | 8 §8.10 | Add performance tests and the perf corpus generator (reduced, §16.3) | S | 1 | M1.4 | WI-1.218, WI-1.230 | FR-CNT-018 |
@@ -799,6 +800,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.214 | 8 §8.10 | Phase-4 hand decoders (rows marked phase 4 in §8.3.1–§8.3.10) (part a, §16.2.6, PR #947) | M | 4 | M4.2 | WI-1.216 | — |
 | WI-4.214b | 8 §8.10 | Phase-4 hand decoders: 3GPP asset, QuickTime and vendor boxes (follow-up to WI-4.214, §16.2.6) | S | 4 | M4.2 | WI-4.214, WI-1.216 | — |
 | WI-4.214c | 8 §8.10 | Phase-4 hand decoders: MP4Box/mp4ff goldens (follow-up to WI-4.214, §16.2.6; needs MP4Box on the Mini) | S | 4 | M4.2 | WI-4.214, WI-4.214b | — |
+| WI-4.214d | 8 §8.10 | Phase-4 hand decoders: fixtures and goldens for the fourccs absent from the corpus, CTA mp4box.js golden (follow-up to WI-4.214, §16.2.6) | S | 4 | M4.2 | WI-4.214c | — |
 | WI-4.215 | 8 §8.10 | Container-backed analysis path: Role B (TS, Matroska) integration and `codec_private` hand-over | S | 4 | M4.2 | WI-4.202, WI-4.206, WI-1.233 | — |
 | WI-4.216 | 8 §8.10 | Container panel exports and Python bindings for container views (reduced, §16.3) | S | 4 | M4.3 | WI-1.235, WI-1.503, WI-4.540 | — |
 | WI-4.300 | 9 §9.12 | Port XPSNR as a separately built plugin | M | 4 | M4.4 | WI-3.306, WI-3.318 | FR-VQ-020 |

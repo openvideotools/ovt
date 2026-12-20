@@ -4,7 +4,7 @@ AT1 and the flag-driven half of AT2 are automated and run in CI (`ovt_tests_app_
 streams needs the corpus, Qt and the analysis plugins together, which no CI job has, so its record is owed from the
 Mac Mini.
 
-**Status: manual record owed (Mini).** Nothing below has been run yet.
+**Status: recorded 2026-12-19 (Mac Mini); both tests Passed, 0 skipped.**
 
 ## Tests that need the Mini
 
@@ -28,4 +28,18 @@ Corpora: `syn_h265_gop60_1080p` and `syn_av1_tiles_cdef_lr`, fetched with `tools
 
 ## Mac Mini run
 
-_Owed. To be filled in with the date, machine, commit and output of the command above._
+- Date: 2026-12-19
+- Machine: Mac Mini, Apple M4, macOS 15.8.2, Qt 6.8.3
+- Commit: main 17477cd9
+- Environment: `OVT_REQUIRE_CORPORA=1`; plugins aom, de265, ffmpeg and ffmpeg_hevc loaded.
+- Load average during the run: 56 / 82 / 121.
+
+**Deviation from the command above:** the Mini's `macos-arm64-release` build directory has the GUI off, so the run
+used the debug preset, which has it on: `ctest --preset macos-arm64-debug -R "OverlayModes: AT2"`.
+
+| Test | Result | Time | Assertions |
+|---|---|---|---|
+| `OverlayModes: AT2 on syn_av1_tiles_cdef_lr through the file-open chain (QP 0-255)` | Passed | 1.01 s | 11 |
+| `OverlayModes: AT2 on syn_h265_gop60_1080p through the file-open chain (QP 0-51)` | Passed | 1.45 s | 11 |
+
+0 tests skipped; ctest exit code 0.
