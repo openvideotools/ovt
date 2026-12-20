@@ -94,7 +94,8 @@ OverlayConfig gpu_relevant_config(const OverlayConfig& cfg) {
   g.label_zoom_threshold = defaults.label_zoom_threshold;
   g.mv_min_px = defaults.mv_min_px;
   g.line_px = defaults.line_px;
-  if (g.heatmap == HeatmapSource::None) {  // the range only shapes heatmap data
+  g.highlight_class = defaults.highlight_class;  // WI-2.431b legend hover, a draw-time uniform
+  if (g.heatmap == HeatmapSource::None) {        // the range only shapes heatmap data
     g.heatmap_min = 0;
     g.heatmap_max = 0;
   }
