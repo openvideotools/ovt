@@ -8,14 +8,20 @@ Spec version: see the PR body. Both Given/When/Then lines are automated (`cli/te
 | 2 | Without an HEVC plugin a Warning `DEC-PLUGIN-0001` names `h265` | `ovt doctor reports DEC-PLUGIN-0001 for a missing analysis plugin` |
 
 The hardware decoder rows are `unavailable` on a Linux container without VA-API; `ok` rows (VideoToolbox, VA-API,
-MediaCodec) need a device and are not asserted by the fast tests. Optional manual rows, to be recorded on a machine with
-the hardware:
+MediaCodec) need a device and are not asserted by the fast tests. The GPU probe runs in a re-executed `ovt doctor
+--gpu-probe-child` process (posix_spawn, never a bare fork), so a crashing loader is a `fail` row; the fast test
+`ovt doctor with the GPU probe exits 0` asserts `available == true` where `OVT_REQUIRE_VULKAN` is set (CI, lavapipe).
+
+Manual rows for a machine with the hardware (Mac Mini, macOS, Apple silicon; run from a build of this PR's head):
 
 ```console
-ovt doctor --no-gpu --format json | jq '.result.hw_decoders'
-ovt doctor --format text          # on a desktop session: GPU devices and display HDR capability
-ovt doctor --decode-test <file.mp4>
+build/macos-arm64-debug/cli/ovt doctor --format json | jq '.result.hw_decoders, (.result.gpu_json | fromjson | {available, devices}), .diagnostics'
+build/macos-arm64-debug/cli/ovt doctor --format text | sed -n '/^hardware decoders/,/^cpu/p'
+build/macos-arm64-debug/cli/ovt doctor --strict --format json > /dev/null; echo "exit=$?"
 ```
+
+Expected: `hw_decoders` rows `ok ffmpeg:h264_videotoolbox` and `ok ffmpeg:hevc_videotoolbox` (H.264 and HEVC at 1080p and 2160p; AV1 `ok` only on a chip with AV1 decode), `libplacebo/Vulkan: ok` with the MoltenVK Apple device in the text form, and `exit=0`.
+To record: paste the three outputs, date and machine under this heading.
 
 Local run, Linux x64 container (Ubuntu 24.04, GCC 13, llvmpipe), preset `linux-x64-debug`:
 

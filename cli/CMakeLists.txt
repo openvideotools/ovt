@@ -147,8 +147,11 @@ if(OVT_BUILD_TESTS)
   add_executable(ovt_tests_cli_doctor tests/test_doctor.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
   target_link_libraries(ovt_tests_cli_doctor PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
                                                      ${nlohmann_json_TARGET})
-  target_compile_definitions(ovt_tests_cli_doctor
-                             PRIVATE "OVT_CLI_TEST_CORE_DATA_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/data\"")
+  # `ovt doctor` re-executes the ovt binary for its GPU probe; the test binary points it at ovt_cli.
+  add_dependencies(ovt_tests_cli_doctor ovt_cli)
+  target_compile_definitions(
+    ovt_tests_cli_doctor PRIVATE "OVT_CLI_TEST_CORE_DATA_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/data\""
+                                 "OVT_CLI_TEST_OVT_EXE=\"$<TARGET_FILE:ovt_cli>\"")
   ovt_set_license(ovt_tests_cli_doctor "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli_doctor)
 

@@ -17,6 +17,7 @@
 #include <fcntl.h>
 #include <hwy/targets.h>
 #include <poll.h>
+#include <spawn.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -31,9 +32,12 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -55,6 +59,9 @@
 
 #if defined(OVT_CLI_WITH_RENDER_PROBE)
 #include "ovt/render/probe.h"
+#endif
+#if defined(__APPLE__)
+#include <mach-o/dyld.h>
 #endif
 
 extern char** environ;  // NOLINT(readability-redundant-declaration,misc-use-internal-linkage)
@@ -222,41 +229,63 @@ bool read_until_eof(int fd, std::chrono::seconds limit, std::string& out) {
   }
 }
 
-// Runs ovt_render_probe_json() in a forked child: a crashing Vulkan loader or driver kills the child, not the
-// command. The parent waits at most 30 s.
+// The path of this executable, which the probe child re-executes. $OVT_DOCTOR_SELF overrides it (tests run inside a
+// test binary, not inside `ovt`).
+std::string self_executable() {
+  const char* over = std::getenv("OVT_DOCTOR_SELF");  // NOLINT(concurrency-mt-unsafe): read before any thread starts
+  if (over != nullptr && *over != '\0') {
+    return over;
+  }
+#if defined(__APPLE__)
+  std::uint32_t size = 0;
+  static_cast<void>(_NSGetExecutablePath(nullptr, &size));
+  std::string path(size, '\0');
+  if (_NSGetExecutablePath(path.data(), &size) != 0) {
+    return {};
+  }
+  path.resize(std::strlen(path.c_str()));
+  return path;
+#else
+  std::error_code ec;
+  const auto path = std::filesystem::read_symlink("/proc/self/exe", ec);
+  return ec ? std::string() : path.string();
+#endif
+}
+
+// Runs `ovt doctor --gpu-probe-child` as a fresh process (posix_spawn, never a bare fork: after decoders, frameworks
+// or worker threads exist a forked child is not safe, e.g. it traps in Core Foundation on macOS). A crashing Vulkan
+// loader or driver kills that process, not this command. The child prints ovt_render_probe_json() on stdout; the
+// parent waits at most 30 s.
 GpuResult run_probe_isolated() {
   GpuResult res;
+  const std::string self = self_executable();
+  if (self.empty()) {
+    res.error = "cannot locate the ovt executable";
+    return res;
+  }
   std::array<int, 2> fds{};
   if (pipe(fds.data()) != 0) {
     res.error = "cannot create a pipe";
     return res;
   }
-  static_cast<void>(std::fflush(nullptr));
-  const pid_t pid = fork();
-  if (pid < 0) {
+  posix_spawn_file_actions_t actions;
+  posix_spawn_file_actions_init(&actions);
+  posix_spawn_file_actions_adddup2(&actions, fds[1], STDOUT_FILENO);
+  posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0);
+  posix_spawn_file_actions_addclose(&actions, fds[0]);
+  std::string arg1 = "doctor";
+  std::string arg2 = "--gpu-probe-child";
+  std::array<char*, 4> argv = {const_cast<char*>(self.c_str()), arg1.data(), arg2.data(),
+                               nullptr};  // NOLINT(cppcoreguidelines-pro-type-const-cast)
+  pid_t pid = 0;
+  const int rc = posix_spawn(&pid, self.c_str(), &actions, nullptr, argv.data(), environ);
+  posix_spawn_file_actions_destroy(&actions);
+  static_cast<void>(close(fds[1]));
+  if (rc != 0) {
     static_cast<void>(close(fds[0]));
-    static_cast<void>(close(fds[1]));
-    res.error = "cannot fork";
+    res.error = fmt::format("cannot start the probe process ({})", std::strerror(rc));  // NOLINT(concurrency-mt-unsafe)
     return res;
   }
-  if (pid == 0) {
-    static_cast<void>(close(fds[0]));
-    const int null = open("/dev/null", O_WRONLY);  // NOLINT(cppcoreguidelines-pro-type-vararg)
-    if (null >= 0) {
-      static_cast<void>(dup2(null, STDERR_FILENO));
-    }
-    const std::string_view out = ovt_render_probe_json();
-    std::size_t done = 0;
-    while (done < out.size()) {
-      const ssize_t n = write(fds[1], out.data() + done, out.size() - done);
-      if (n <= 0) {
-        _exit(2);
-      }
-      done += static_cast<std::size_t>(n);
-    }
-    _exit(0);
-  }
-  static_cast<void>(close(fds[1]));
   const bool timed_out = read_until_eof(fds[0], std::chrono::seconds(30), res.json);
   static_cast<void>(close(fds[0]));
   if (timed_out) {
@@ -519,19 +548,27 @@ void add_doctor_command(Cli& cli, DoctorArgs& args) {
   args.app = cli.app().add_subcommand("doctor", "Environment report: plugins, HW decoders, GPU/HDR, cache");
   args.app->add_flag("--no-gpu", args.no_gpu, "Skip the Vulkan/libplacebo probe (headless CI)");
   args.app->add_flag("--strict", args.strict, "Exit 1 when a probe failed");
+  // Internal: the process `doctor` spawns for its GPU probe; prints the probe JSON and nothing else.
+  args.app->add_flag("--gpu-probe-child", args.gpu_probe_child)->group("");
   args.app->add_option("--decode-test", args.decode_test,
                        "Decode the first 10 frames of the file with every available playback decoder");
 }
 
 DoctorOutcome run_doctor(const DoctorArgs& args, const Globals& g, std::FILE* out) {
   DoctorOutcome o;
+  if (args.gpu_probe_child) {
+#if defined(OVT_CLI_WITH_RENDER_PROBE)
+    o.write_failed = std::fputs(ovt_render_probe_json(), out) < 0;
+#endif
+    return o;
+  }
   Report r;
+  collect_gpu(r, args, o.diagnostics);  // first: nothing else has started threads or frameworks yet
   collect_build(r);
   collect_env(r);
   collect_cpu(r);
   collect_plugins(r, g, o.diagnostics);
   collect_hw(r, o.diagnostics);
-  collect_gpu(r, args, o.diagnostics);
   collect_cache(r, o.diagnostics);
   if (!args.decode_test.empty()) {
     run_decode_test(r, args.decode_test, o.diagnostics);

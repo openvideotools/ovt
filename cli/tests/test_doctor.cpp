@@ -135,10 +135,19 @@ TEST_CASE("ovt doctor lists the OVT_ variables", "[cli][doctor][fast]") {
 // The GPU probe never fails the command: on a machine with or without Vulkan the exit status is 0 and gpu_json says
 // what was found.
 TEST_CASE("ovt doctor with the GPU probe exits 0", "[cli][doctor][fast]") {
+  // The probe runs in a re-executed `ovt`; this test binary is not one.
+  REQUIRE(setenv("OVT_DOCTOR_SELF", OVT_CLI_TEST_OVT_EXE, 1) == 0);  // NOLINT(concurrency-mt-unsafe)
   const json doc = parse_ok(invoke({"doctor", "-f", "json"}));
   const json gpu = json::parse(doc.at("result").at("gpu_json").get<std::string>());
   REQUIRE(gpu.is_object());
   CHECK(gpu.contains("available"));
+  // CI sets OVT_REQUIRE_VULKAN where lavapipe is installed: there the device must have been found.
+  if (std::getenv("OVT_REQUIRE_VULKAN") != nullptr) {  // NOLINT(concurrency-mt-unsafe)
+    INFO("gpu_json: " << gpu.dump());
+    CHECK(gpu.at("available") == true);
+    CHECK_FALSE(gpu.at("devices").empty());
+    CHECK(find_diag(doc, "CLI-0012", "gpu is not available") == nullptr);
+  }
   CHECK(json::parse(doc.at("result").at("displays_json").get<std::string>()).is_array());
 }
 
