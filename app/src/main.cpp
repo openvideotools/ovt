@@ -34,6 +34,9 @@
 #include "ovt/ovt.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
 #include "platform/platform.h"
+#if defined(OVT_LINUX_NATIVE_HOST)
+#include "platform/linux_child_window.h"
+#endif
 #include "project.h"
 #ifdef OVT_ENABLE_TEST_IPC
 #include "testipc/test_ipc_server.h"
@@ -114,6 +117,9 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
 
   static_cast<void>(ovt::app::Platform::isFirstRun());  // decided before anything can create settings.json
   ovt::app::Platform::selectGraphicsApi();
+#if defined(OVT_LINUX_NATIVE_HOST)
+  ovt::app::request_linux_hdr_vulkan_extensions();  // before Qt Quick creates its VkInstance (§10.4.2, WI-4.450b)
+#endif
   QQuickStyle::setStyle(QStringLiteral("Fusion"));  // OvtStyle.qml supplies the palette (§11.4.5)
 
 #if defined(Q_OS_ANDROID)
