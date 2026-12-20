@@ -102,7 +102,7 @@ class PreadFile final : public RandomAccessFile {
   [[nodiscard]] bool is_mapped() const noexcept override { return false; }
 
  private:
-  using Lru = std::list<std::pair<uint64_t, std::shared_ptr<const Block>>>;
+  using Lru = std::list<std::pair<uint64_t, std::shared_ptr<Block>>>;
 
   [[nodiscard]] size_t clamp(uint64_t offset, size_t len) const noexcept {
     const uint64_t size = info().size;
@@ -164,7 +164,19 @@ class PreadFile final : public RandomAccessFile {
     }
     // Miss: read outside the lock so that concurrent readers of other blocks are not serialised. Two
     // threads may read the same block; the second insert finds the first and keeps it.
-    auto block = std::make_shared<Block>();
+    // Reuse the buffer of an evicted block that no view still holds, so a sequential pass keeps the same
+    // kCacheBlocks buffers instead of allocating and freeing one per MiB (macOS keeps freed large blocks
+    // resident until memory pressure, which inflates the peak RSS).
+    std::shared_ptr<Block> block;
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      if (spare_) {
+        block = std::move(spare_);
+      }
+    }
+    if (!block) {
+      block = std::make_shared<Block>();
+    }
     const uint64_t start = index * kBlockSize;
     const auto want = static_cast<size_t>(std::min<uint64_t>(kBlockSize, info().size - start));
     block->length = pread_full(start, block->storage().first(want));
@@ -172,13 +184,20 @@ class PreadFile final : public RandomAccessFile {
     const std::lock_guard<std::mutex> lock(mutex_);
     if (auto it = map_.find(index); it != map_.end()) {
       lru_.splice(lru_.begin(), lru_, it->second);
+      if (!spare_) {
+        spare_ = std::move(block);  // the other thread's read won; keep ours for the next miss
+      }
       return it->second->second;
     }
     lru_.emplace_front(index, std::move(block));
     map_.emplace(index, lru_.begin());
     if (lru_.size() > kCacheBlocks) {
       map_.erase(lru_.back().first);
+      std::shared_ptr<Block> evicted = std::move(lru_.back().second);
       lru_.pop_back();
+      if (!spare_ && evicted.use_count() == 1) {  // no Holder views it: safe to overwrite
+        spare_ = std::move(evicted);
+      }
     }
     return lru_.front().second;
   }
@@ -188,6 +207,7 @@ class PreadFile final : public RandomAccessFile {
   mutable std::mutex mutex_;
   mutable Lru lru_;
   mutable std::unordered_map<uint64_t, Lru::iterator> map_;
+  mutable std::shared_ptr<Block> spare_;  // one evicted, unreferenced block, reused by the next miss
 };
 
 }  // namespace
