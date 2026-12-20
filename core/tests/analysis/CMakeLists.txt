@@ -8,8 +8,9 @@
 add_subdirectory(mock_plugin)
 
 add_executable(
-  ovt_tests_analysis test_analysis_plugin_registry.cpp test_analysis_session.cpp test_analysis_verify_mode.cpp
-                     abi_header_c_first.c abi_header_c_second.c playback_abi_header_c.c)
+  ovt_tests_analysis
+  test_analysis_plugin_registry.cpp test_analysis_session.cpp test_analysis_verify_mode.cpp
+  test_analysis_verify_report_json.cpp abi_header_c_first.c abi_header_c_second.c playback_abi_header_c.c)
 target_include_directories(ovt_tests_analysis PRIVATE "${PROJECT_SOURCE_DIR}/core/src/analysis"
                                                       "${PROJECT_SOURCE_DIR}/core/src/decode")
 target_link_libraries(ovt_tests_analysis PRIVATE ovt_core_objects ovt::flags ${Catch2_TARGET})
