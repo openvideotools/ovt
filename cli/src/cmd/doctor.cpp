@@ -200,6 +200,28 @@ struct GpuResult {
   std::string error;  // why not
 };
 
+// Appends everything `fd` delivers to `out` until end of file; returns true when `limit` ran out first.
+bool read_until_eof(int fd, std::chrono::seconds limit, std::string& out) {
+  const auto deadline = std::chrono::steady_clock::now() + limit;
+  std::array<char, 4096> chunk{};
+  for (;;) {
+    const auto left =
+        std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
+    if (left.count() <= 0) {
+      return true;
+    }
+    pollfd pfd{fd, POLLIN, 0};
+    if (poll(&pfd, 1, static_cast<int>(left.count())) <= 0) {
+      continue;  // interrupted or timed out: the deadline is re-evaluated
+    }
+    const ssize_t n = read(fd, chunk.data(), chunk.size());
+    if (n <= 0) {
+      return false;
+    }
+    out.append(chunk.data(), static_cast<std::size_t>(n));
+  }
+}
+
 // Runs ovt_render_probe_json() in a forked child: a crashing Vulkan loader or driver kills the child, not the
 // command. The parent waits at most 30 s.
 GpuResult run_probe_isolated() {
@@ -235,30 +257,7 @@ GpuResult run_probe_isolated() {
     _exit(0);
   }
   static_cast<void>(close(fds[1]));
-  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-  bool timed_out = false;
-  std::array<char, 4096> chunk{};
-  for (;;) {
-    const auto left =
-        std::chrono::duration_cast<std::chrono::milliseconds>(deadline - std::chrono::steady_clock::now());
-    if (left.count() <= 0) {
-      timed_out = true;
-      break;
-    }
-    pollfd pfd{fds[0], POLLIN, 0};
-    const int ready = poll(&pfd, 1, static_cast<int>(left.count()));
-    if (ready < 0) {
-      continue;
-    }
-    if (ready == 0) {
-      continue;  // re-evaluates the deadline
-    }
-    const ssize_t n = read(fds[0], chunk.data(), chunk.size());
-    if (n <= 0) {
-      break;
-    }
-    res.json.append(chunk.data(), static_cast<std::size_t>(n));
-  }
+  const bool timed_out = read_until_eof(fds[0], std::chrono::seconds(30), res.json);
   static_cast<void>(close(fds[0]));
   if (timed_out) {
     static_cast<void>(kill(pid, SIGKILL));

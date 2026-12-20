@@ -136,6 +136,9 @@ json probe_display() {
                        {"platform_detail", text(c.platform_detail)}}});
 }
 
+constexpr const char* kProbeFailedJson =
+    R"({"gpu":{"available":false,"error":"probe failed","devices":[]},"displays":[]})";
+
 }  // namespace
 
 extern "C" OVT_RENDER_API const char* ovt_render_probe_json(void) noexcept {
@@ -155,7 +158,7 @@ extern "C" OVT_RENDER_API const char* ovt_render_probe_json(void) noexcept {
     }
     out = result.dump(-1, ' ', false, json::error_handler_t::replace);
   } catch (...) {
-    out = R"({"gpu":{"available":false,"error":"probe failed","devices":[]},"displays":[]})";
+    return kProbeFailedJson;  // a literal: nothing here can throw
   }
   return out.c_str();
 }
