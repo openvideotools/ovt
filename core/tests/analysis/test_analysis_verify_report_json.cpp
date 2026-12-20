@@ -51,5 +51,5 @@ TEST_CASE("verify_mode: VerifyReport JSON carries the checks, frames and diagnos
   CHECK(verify::report_json(buf) == pretty);  // deterministic (§0.7.5)
   const std::string compact = verify::report_json(buf, /*compact=*/true);
   CHECK(compact.find('\n') == std::string::npos);
-  CHECK(compact.find("\"code\":\"VER-0001\"") != std::string::npos);
+  CHECK(compact.find("\"code\": \"VER-0001\"") != std::string::npos);  // compact keeps the `": "` separator
 }
