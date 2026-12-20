@@ -114,3 +114,8 @@ Not covered, and why (see the PR body): the other phase-4 fourccs (`dfLa`, `dac3
 `stdp`, `stsh`, `grpl`, `ipro`, `xml` (with a trailing space), `bxml`) occur in no corpus file cached on the Mini
 (scan 2026-12-19); and the `cta_cmaf_video_cmfv.mp4boxjs.json` golden needs a single-track CTA file that the manifest
 does not have (#517).
+
+AT1 run (Mac Mini, Apple M4, macOS 15.8.2, debug build, `ovt_tests_container`, `OVT_REQUIRE_CORPORA=1`, corpora from
+the oracle image), head 89217b10, 2026-12-20 01:56 UTC: `isobmff_phase4: box trees of the phase-4 corpus files match
+the MP4Box and mp4ff goldens (AT1)` passed (0.09 s); a direct run reports 12 assertions in 1 test case (3 files x 2
+oracles), no diff.
