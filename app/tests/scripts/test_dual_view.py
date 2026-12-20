@@ -24,8 +24,8 @@ SAMPLE = REPO / "tests" / "corpora" / "patterns" / "hlg_patches.mp4"
 
 
 @pytest.fixture
-def dual_studio(request: pytest.FixtureRequest) -> Iterator[Studio]:
-    """A studio with a decoded file open and Dual view on (Ctrl+D)."""
+def single_studio(request: pytest.FixtureRequest) -> Iterator[Studio]:
+    """A studio with a decoded file open and Dual view off."""
     if not SAMPLE.exists():
         pytest.skip(f"{SAMPLE} not found")
     try:
@@ -37,24 +37,41 @@ def dual_studio(request: pytest.FixtureRequest) -> Iterator[Studio]:
         studio.wait_idle()
         if not studio.get("pictureController.hasPicture"):
             pytest.skip("no picture was decoded (the decoder path of WI-2.171 is not in this build)")
-        studio.key("Ctrl+D")
-        studio.wait_idle()
     except IpcError as err:
-        pytest.skip(f"the test IPC cannot drive Dual view yet: {err}")
+        pytest.skip(f"the test IPC cannot drive the Picture panel yet: {err}")
     yield studio
 
 
-def test_ctrl_d_toggles_dual_view_and_disables_compare(dual_studio: Studio) -> None:
-    """AT3 (end to end): Dual view on means CompareMode Single and the Compare combo disabled; Ctrl+D again ends it."""
-    studio = dual_studio
+@pytest.fixture
+def dual_studio(single_studio: Studio) -> Studio:
+    """The same studio with Dual view on (Ctrl+D)."""
+    single_studio.key("Ctrl+D")
+    single_studio.wait_idle()
+    return single_studio
+
+
+def test_ctrl_d_with_split_compare_sets_single_and_disables_compare(single_studio: Studio) -> None:
+    """AT3 (end to end): Given Split compare active, When Dual view is enabled, Then CompareMode is Single and the
+    Compare combo is disabled; Ctrl+D again ends Dual view."""
+    studio = single_studio
+    studio.click("compareSetAsB")  # a compare mode needs B: snapshot the picture as B (as test_compare_modes.py)
+    studio.wait_idle()
+    if not studio.get("compareController.hasB"):
+        pytest.skip("slot B could not be set from the picture, so no Split compare can be made active")
+    for _ in range(2):
+        studio.key("C")  # Single -> Side by side -> Split vertical
+    assert studio.get("compareController.mode") == 2  # the Given: Split compare is active
+    assert studio.get("compareCombo.enabled") is True
+
+    studio.key("Ctrl+D")
+    studio.wait_idle()
     assert studio.get("dualViewController.active") is True
     assert studio.get("compareController.mode") == 0
     assert studio.get("compareCombo.enabled") is False
     assert studio.get("dualViewController.lockPan") is True  # every lock is on by default
     studio.key("Ctrl+D")
     assert studio.get("dualViewController.active") is False
-    studio.key("Ctrl+D")
-    assert studio.get("dualViewController.active") is True
+    assert studio.get("compareCombo.enabled") is True
 
 
 def test_zoom_follows_the_lock(dual_studio: Studio) -> None:
