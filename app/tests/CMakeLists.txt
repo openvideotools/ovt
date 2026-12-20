@@ -38,6 +38,7 @@ add_executable(
   models/test_selection_info_model.cpp
   ../src/models/selection_info_model.cpp
   models/test_block_grid_model.cpp
+  models/test_block_grid_real.cpp
   ../src/models/block_grid_model.cpp
   ../src/fb_reflection.cpp
   ../../core/src/model/bfbs_resources.cpp

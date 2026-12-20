@@ -17,10 +17,23 @@ the run on a real file.
 ctest --preset linux-x64-debug -R "BlockGrid:" --output-on-failure
 ```
 
-## On a real file (owed on the Mini, the mask is wired by WI-2.483b)
+## On a real file (owed on the Mini)
 
-Open `syn_h265_gop60_1080p`, analyse frame 0, select a 32×32 CU, choose Residual and check the grid
-against the plane blob of the same frame at the rect
+Tests: `BlockGrid: AT1/AT2 on syn_h265_gop60_1080p (real de265 planes)` and
+`BlockGrid: a real core plane eviction re-analyses once and the grid fills`
+(`app/tests/models/test_block_grid_real.cpp`, `[needs-corpus]`). They open `syn_h265_gop60_1080p` through
+`Project` -> `StreamSession` -> `AnalysisHost` with the plane mask on, select the first CU of at least 32x32 in frame 0
+and check the Residual grid against the plane blob copied through the store, the hex toggle, the stage tabs and the
+one-re-analysis rule after the core evicts the planes. Run on the Mac Mini (`OVT_BUILD_GUI=ON`,
+`OVT_BUILD_PLUGIN_DE265=ON`, the corpus, `OVT_REQUIRE_CORPORA=1` so a missing corpus fails):
+
+```sh
+OVT_CORPORA_DIR=<corpora> OVT_REQUIRE_CORPORA=1 \
+  ctest --preset macos-arm64-debug -R "BlockGrid: (AT1/AT2 on syn_h265_gop60_1080p|a real core plane eviction)" \
+  --output-on-failure
+```
+
+Record here: date, machine, commit, the ctest summary. Not run yet (the nightly builds with `OVT_BUILD_GUI=OFF`).
 
 ## WI-2.483b (plane_stage_mask wiring), automated in the fast lane
 
