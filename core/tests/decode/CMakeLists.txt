@@ -14,8 +14,9 @@ add_executable(ovt_tests_decode test_decode_playback.cpp test_decode_hw_vs_sw.cp
                                 test_decode_picture_hash.cpp md5_support.cpp)
 target_link_libraries(ovt_tests_decode PRIVATE ovt_core_objects ovt_test_support ovt::flags ${Catch2_TARGET})
 # playback_hw.hpp: lsb_justify() of the playback decoder, compiled into libovt-core from the plugin's sources.
-target_include_directories(ovt_tests_decode PRIVATE "${PROJECT_SOURCE_DIR}/core/src" "${PROJECT_SOURCE_DIR}/core/src/decode"
-                                                    "${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/src")
+target_include_directories(
+  ovt_tests_decode PRIVATE "${PROJECT_SOURCE_DIR}/core/src" "${PROJECT_SOURCE_DIR}/core/src/decode"
+                           "${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/src")
 target_compile_definitions(
   ovt_tests_decode PRIVATE OVT_INDEX_BUILDER_SEEDS="${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder"
                            "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
