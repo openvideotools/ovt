@@ -67,6 +67,9 @@ class OffscreenGpu {
 
   [[nodiscard]] pl_gpu gpu() const { return gpu_; }
   [[nodiscard]] DisplayTarget::Interop interop() const { return interop_; }
+  // The Vulkan device behind gpu(): the surface's own (None, MetalTexture) or the imported host device
+  // (VulkanSharedDevice); nullptr for GlTexture. A NATIVE swapchain presents from it.
+  [[nodiscard]] pl_vulkan vulkan() const { return vk_; }
 
   // (Re)creates the output texture for `target` (size, offscreen_format). The texture is the libplacebo side's until
   // the first end_frame().

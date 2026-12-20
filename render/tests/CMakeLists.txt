@@ -87,6 +87,8 @@ target_compile_definitions(ovt_tests_render
 target_sources(ovt_tests_render PRIVATE test_native_target.cpp)
 # WI-1.411: the swapchain hint carries the content's static HDR metadata (§10.3.6).
 target_sources(ovt_tests_render PRIVATE test_hint.cpp)
+# WI-4.450: Kind::VulkanSurface targets on the host's instance and shared device (§10.4.2), headless surface.
+target_sources(ovt_tests_render PRIVATE test_linux_vulkan_surface.cpp)
 if(APPLE)
   target_sources(ovt_tests_render PRIVATE test_macos_metal.mm)
   set_source_files_properties(test_macos_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
@@ -136,6 +138,8 @@ target_sources(ovt_tests_render PRIVATE test_grid_lines.cpp fixtures/make_grid.c
 # WI-2.434: MV arrow and intra stroke passes (§10.5.4), golden tests/golden/render/synthetic_4k_mv.png.gz. The input is
 # render/tests/fixtures/synthetic_4k_mv.fb when generate.py --fixtures has written it, else its in-memory twin.
 target_sources(ovt_tests_render PRIVATE test_overlay_arrows.cpp)
+# WI-2.438: R-8K-1 instance texture budget of the culled builder on synthetic_8k_mv (CPU only).
+target_sources(ovt_tests_render PRIVATE test_overlay_8k_budget.cpp)
 
 # WI-2.437: overlay cache and set_overlays() lifecycle (§10.5.8). The cache cases need no GPU; one [vulkan] case checks
 # the re-upload skip and teardown with live handles.

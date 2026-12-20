@@ -8632,6 +8632,25 @@
         },
         "computed_hash": {
           "type": "string"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "mismatch_map_blob": {
+          "type": "string"
+        },
+        "mismatch_cells_w": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "mismatch_cells_h": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
         }
       },
       "additionalProperties": false
@@ -8674,6 +8693,12 @@
           "items": {
             "$ref": "#/$defs/VerifyCheck"
           }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
         }
       },
       "additionalProperties": false
@@ -8708,7 +8733,7 @@
         },
         "code": {
           "type": "string",
-          "pattern": "^[A-Z][A-Z0-9]*-[0-9]{4}$"
+          "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[0-9]{4}$"
         },
         "message": {
           "type": "string"

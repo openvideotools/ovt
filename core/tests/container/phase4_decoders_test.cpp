@@ -7,17 +7,23 @@
 // rows, the container kinds and the decoders are exercised together.
 
 #include <catch2/catch_test_macros.hpp>
+#include <catch2/generators/catch_generators.hpp>
+#include <nlohmann/json.hpp>
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
+#include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "container/isobmff/box_registry.h"
@@ -686,4 +692,84 @@ TEST_CASE("syn_mov_text_chapters: the QuickTime text sample entry decodes (AT2)"
   for (const auto& d : text->diagnostics) {
     CHECK(d->code == "CNT-1007");
   }
+}
+
+// ---- goldens (WI-4.214c): the box tree of the phase-4 synthetic files against MP4Box and mp4ff ---------------------
+
+namespace {
+
+using Tree = std::vector<std::pair<std::string, uint64_t>>;  // path ("moov/trak[2]/mdia") and box size, in file order
+
+// The golden paths: a `[n]` index only among same-fourcc siblings (chapter 14 §14.4.0).
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the box depth
+void tree_of(const std::vector<std::unique_ptr<BoxNodeT>>& boxes, const std::string& parent, Tree& out) {
+  std::map<std::string, int> total;
+  for (const auto& b : boxes) {
+    ++total[b->fourcc];
+  }
+  std::map<std::string, int> seen;
+  for (const auto& b : boxes) {
+    std::string path = parent.empty() ? b->fourcc : parent + "/" + b->fourcc;
+    if (total[b->fourcc] > 1) {
+      path += "[" + std::to_string(++seen[b->fourcc]) + "]";
+    }
+    out.emplace_back(path, b->file_span->length());
+    tree_of(b->children, path, out);
+  }
+}
+
+Tree golden_tree(const std::string& id, std::string_view oracle) {
+  std::ifstream in(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "tests/golden/isobmff" /
+                   (id + "." + std::string(oracle) + ".json"));
+  REQUIRE(in.good());
+  Tree t;
+  for (const auto& b : nlohmann::json::parse(in)) {
+    t.emplace_back(b.at("path").get<std::string>(), b.at("size").get<uint64_t>());
+  }
+  return t;
+}
+
+// The paths of the KNOWN_DIFFS.md rows `| id | only-in:mp4box-diso | path |` of `id`: boxes only MP4Box lists.
+std::set<std::string, std::less<>> only_in_diso(const std::string& id) {
+  std::set<std::string, std::less<>> paths;
+  std::ifstream in(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "tests/golden/isobmff/KNOWN_DIFFS.md");
+  for (std::string line; std::getline(in, line);) {
+    std::vector<std::string> cells;
+    for (size_t at = line.find('|'); at != std::string::npos && at + 1 < line.size();) {
+      const size_t next = line.find('|', at + 1);
+      std::string c = line.substr(at + 1, next - at - 1);
+      std::erase_if(c, [](char ch) { return ch == '`' || ch == ' '; });
+      cells.push_back(c);
+      at = next;
+    }
+    if (cells.size() >= 3 && cells[0] == id && cells[1] == "only-in:mp4box-diso") {
+      // The rows write the golden path with a leading `*/`; a row matches the box whose path ends in the rest.
+      paths.insert(cells[2].substr(cells[2].starts_with("*/") ? 2 : 0));
+    }
+  }
+  return paths;
+}
+
+bool ends_with_path(const std::string& path, const std::string& tail) {
+  return path == tail || (path.size() > tail.size() && path.ends_with("/" + tail));
+}
+
+}  // namespace
+
+TEST_CASE("isobmff_phase4: box trees of the phase-4 corpus files match the MP4Box and mp4ff goldens (AT1)",
+          "[container][decoders][phase4][golden][needs-corpus]") {
+  const std::string id = GENERATE(as<std::string>{}, "syn_3gp_asset", "syn_mov_text_chapters", "syn_mp4_sv3d_equi");
+  INFO(id);
+  const auto w = walk_bytes(read_corpus_file(id));
+  Tree ours;
+  tree_of(w.top_level, "", ours);
+  // MP4Box -diso lists every box OVT does, down to the leaves.
+  CHECK(ours == golden_tree(id, "mp4box-diso"));
+  // mp4ff-info v0.48.0 stops descending at a few boxes; KNOWN_DIFFS.md lists what only MP4Box shows.
+  const auto only_diso = only_in_diso(id);
+  const auto excused = [&](const std::pair<std::string, uint64_t>& b) {
+    return std::ranges::any_of(only_diso, [&](const std::string& tail) { return ends_with_path(b.first, tail); });
+  };
+  std::erase_if(ours, excused);
+  CHECK(ours == golden_tree(id, "mp4ff-info"));
 }

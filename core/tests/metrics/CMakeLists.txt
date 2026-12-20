@@ -15,6 +15,7 @@ add_executable(
   test_metric_job.cpp
   test_metrics_jobspec.cpp
   test_metrics_maps.cpp
+  test_metrics_normalize.cpp
   test_metrics_plugin_registry.cpp
   test_metrics_pooling.cpp
   test_metrics_psnr.cpp
