@@ -6,6 +6,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +14,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "fixtures/make_synthetic.h"
@@ -268,6 +270,48 @@ TEST_CASE("render_test_overlay fill and hatch passes (§10.5.2, §10.5.6)", "[fa
     CHECK(slot1[1] > slot1[2]);
     // cell (3, 3): ref0 = -1, ref1 = -1 -> no tint.
     CHECK(rgb_at(px, (3 * 4) + 1, (3 * 4) + 1) == rgb_at(plain, (3 * 4) + 1, (3 * 4) + 1));
+  }
+  SECTION("highlight_class dims every other fill class to 20 % alpha (WI-2.431b AT1, AT2)") {
+    OverlayConfig cfg;
+    cfg.layers = bit(OverlayLayer::PredFill);
+    const OutputPixels full = render_with(*surface, &cfg, view);
+    cfg.highlight_class = 0;  // §10.5.2 row 0: Intra
+    const OutputPixels dimmed = render_with(*surface, &cfg, view);
+    const auto at = [](const OutputPixels& px, int cx, int cy) { return rgb_at(px, (cx * 4) + 1, (cy * 4) + 1); };
+    // Intra cell (1, 0) keeps its alpha, so its colour is untouched.
+    CHECK(at(dimmed, 1, 0) == at(full, 1, 0));
+    // The L0 cell (4, 3) and the bi cell (10, 3) keep 20 % of their tint: strictly between the plain picture and the
+    // full tint, and closer to the picture. The grey background is the same under both renders.
+    for (const auto& [cx, cy] : {std::pair{4, 3}, std::pair{10, 3}}) {
+      const auto p = at(plain, cx, cy);
+      const auto f = at(full, cx, cy);
+      const auto d = at(dimmed, cx, cy);
+      for (size_t c = 0; c < 3; ++c) {
+        INFO("cell " << cx << "," << cy << " channel " << c);
+        if (f.at(c) == p.at(c)) {
+          continue;
+        }
+        const int span = std::abs(f.at(c) - p.at(c));
+        const int moved = std::abs(d.at(c) - p.at(c));
+        CHECK(moved < span);
+        CHECK(std::abs((moved * 5) - span) <= 12);  // 0.2 x the tint, give or take sRGB rounding
+      }
+    }
+    // 0xFF = none: the same output as the WI-2.431 render.
+    cfg.highlight_class = 0xFF;
+    CHECK(render_with(*surface, &cfg, view).bytes == full.bytes);
+  }
+  SECTION("highlight_class dims RefIdxFill as well") {
+    OverlayConfig cfg;
+    cfg.layers = bit(OverlayLayer::RefIdxFill);
+    const OutputPixels full = render_with(*surface, &cfg, view);
+    cfg.highlight_class = 22;  // slot 0 row; the cell (2, 3) tint is slot 1 (row 23)
+    const OutputPixels dimmed = render_with(*surface, &cfg, view);
+    const auto p = rgb_at(plain, (2 * 4) + 1, (3 * 4) + 1);
+    const auto f = rgb_at(full, (2 * 4) + 1, (3 * 4) + 1);
+    const auto d = rgb_at(dimmed, (2 * 4) + 1, (3 * 4) + 1);
+    CHECK(f != p);
+    CHECK(std::abs(d[1] - p[1]) < std::abs(f[1] - p[1]));
   }
   SECTION("SkipHatch draws 45° lines with a 4 px period on skip cells only") {
     OverlayConfig cfg;
