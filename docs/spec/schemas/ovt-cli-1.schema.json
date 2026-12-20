@@ -8632,6 +8632,25 @@
         },
         "computed_hash": {
           "type": "string"
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "mismatch_map_blob": {
+          "type": "string"
+        },
+        "mismatch_cells_w": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "mismatch_cells_h": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
         }
       },
       "additionalProperties": false
@@ -8673,6 +8692,12 @@
           "type": "array",
           "items": {
             "$ref": "#/$defs/VerifyCheck"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
           }
         }
       },
