@@ -149,7 +149,7 @@ static jlong ovt_jni_open_fd(JNIEnv* env, jclass /*clazz*/, jint fd, jlong size,
 }
 
 // `ovt_plugins_add_search_path(dir)` (§13.4.6; PluginStore.kt calls it once per allowed directory, in search
-// order). A refused directory is logged, never thrown (the spec signature returns void).
+// order). The spec signature returns void, so a refused directory (non-OK status) is only logged, never thrown.
 static void ovt_jni_add_plugin_path(JNIEnv* env, jclass /*clazz*/, jstring dir) noexcept {
   const Utf8 path(env, dir);
   if (path.get() == nullptr) {

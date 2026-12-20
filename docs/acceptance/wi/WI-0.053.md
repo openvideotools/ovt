@@ -1,6 +1,6 @@
 # WI-0.053 acceptance record
 
-Spec version: 1.0-rc94. Author's machine: cloud container (no Android SDK, NDK or emulator), so no
+Spec version: 1.0-rc95. Author's machine: cloud container (no Android SDK, NDK or emulator), so no
 Kotlin or JNI code was compiled or run there; CI and the Mac Mini do that.
 
 ## What was checked in the container
@@ -29,3 +29,6 @@ Run on the `x86_64` API 34 emulator with `-Povt.codecPack=true -Povt.codecPackSt
    `adb logcat -d -s OVT | grep ANA-PLG-0003` (one line; the pack's directory must not be listed).
 
 Command, output, date and machine to be filled in by whoever runs it.
+
+A skipped instrumented test (the stub is missing, which means the build lacked `-Povt.codecPackStub=true`) is not a pass.
+CI runs `:app:testFossDebugUnitTest` and compiles `PluginStoreInstrumentedTest` in the `android-build` job.

@@ -645,9 +645,11 @@ jobs:
 
       # One native build (QtBuildTask) serves every variant. bundlePlayRelease runs on every build rather than on tags
       # only, so that WI-0.050 acceptance test 3 (an unsigned AAB) is checked on each pull request.
+      # WI-0.053: the JVM tests of PluginStore run here (testFossDebugUnitTest) and the instrumented test sources must
+      # compile (compileFossDebugAndroidTestKotlin); the emulator run of the latter is a recorded manual step.
       - name: Gradle build
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace :app:assembleFossDebug :app:assembleFossRelease :app:bundlePlayRelease
+        run: ./gradlew --no-daemon --stacktrace :app:assembleFossDebug :app:assembleFossRelease :app:bundlePlayRelease :app:testFossDebugUnitTest :app:compileFossDebugAndroidTestKotlin
 
       - name: Check outputs
         run: |

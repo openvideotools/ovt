@@ -60,7 +60,7 @@ class PluginStoreTest {
         }
     }
 
-    private fun store() = PluginStore(env, listOf(pack))
+    private fun store() = PluginStore(env, listOf(pack), HashSet())
 
     private fun userPlugin(name: String) = File(env.userPluginsDir, name).apply { writeText("not really an ELF") }
 
@@ -128,6 +128,15 @@ class PluginStoreTest {
         env.allowUserPlugins = false
         store().scan()
         assertFalse(File(env.codeCacheDir, "plugins/libovt_plugin_user.so").exists())
+    }
+
+    @Test
+    fun scanAndRegisterAddsADirectoryOnlyOncePerProcess() {
+        val shared = HashSet<String>()
+        val added = ArrayList<String>()
+        PluginStore(env, listOf(pack), shared).scanAndRegister { added += it }
+        PluginStore(env, listOf(pack), shared).scanAndRegister { added += it }
+        assertEquals(listOf("/data/app/lib"), added)
     }
 
     @Test

@@ -67,6 +67,7 @@ internal interface PluginEnvironment {
 internal class PluginStore(
     private val env: PluginEnvironment,
     private val codecPackPackages: List<String>,
+    private val registered: MutableSet<String> = processRegistered,
 ) {
     /** Collects the allowed directories and stages the user plugins; adds nothing to the host. */
     fun scan(): PluginScan {
@@ -95,10 +96,16 @@ internal class PluginStore(
         return PluginScan(dirs, diagnostics)
     }
 
-    /** [scan] and hand every directory to [addPath] (`OvtNative.addPluginPath`), in order. */
+    /**
+     * [scan] and hand every directory to [addPath] (`OvtNative.addPluginPath`), in order. A directory already handed
+     * over in this process is not added again, so an Activity recreation (rotation) does not grow the host's search
+     * path.
+     */
     fun scanAndRegister(addPath: (String) -> Unit): PluginScan {
         val result = scan()
-        result.dirs.forEach(addPath)
+        synchronized(registered) {
+            result.dirs.filter { registered.add(it) }.forEach(addPath)
+        }
         return result
     }
 
@@ -151,6 +158,9 @@ internal class PluginStore(
     companion object {
         /** Directory below `codeCacheDir` that holds the loadable copies of user plugins. */
         const val STAGING_NAME = "plugins"
+
+        /** Directories already added to the host in this process. */
+        private val processRegistered = HashSet<String>()
 
         /** Package of the codec pack APK of the `foss` flavour (§13.4.2), same signing key as the app. */
         const val CODEC_PACK_SUFFIX = ".codecpack"
