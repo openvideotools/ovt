@@ -17,18 +17,27 @@ Kotlin or JNI code was compiled or run there; CI and the Mac Mini do that.
 | 2, toggle off / on (fake environment) | `PluginStoreTest.userPluginIsNotStagedWhileToggleIsOff`, `userPluginIsCopiedReadOnlyWhileToggleIsOn` |
 | 2, toggle off / on (emulator, real `dlopen`) | `PluginStoreInstrumentedTest.userPluginLoadsOnlyWhileToggleIsOn` |
 
-## Manual records still owed (emulator)
+## Manual records still owed (emulator; WI-0.053b adds the sibling package and the script)
 
-Run on the `x86_64` API 34 emulator with `-Povt.codecPack=true -Povt.codecPackStub=true`:
+Run on an `x86_64` API 34 emulator (`adb devices` shows one), from the repository root. Paste command, output, date and
+machine below; a skipped instrumented test is not a pass.
 
-1. `./gradlew :app:connectedFossDebugAndroidTest --tests '*PluginStoreInstrumentedTest'`; paste the result here.
-2. Acceptance test 1, same key: build and install the sibling package `org.openvideotools.studio.debug.codecpack`
-   signed with the debug key, start the app, run `adb logcat -d -s OVT | grep "plugin path added"` (the codec pack
-   directory must be listed after the app's own).
-3. Acceptance test 1, different key: install the same package signed with another key, start the app, and run
-   `adb logcat -d -s OVT | grep ANA-PLG-0003` (one line; the pack's directory must not be listed).
+```sh
+cd android
+./gradlew --no-daemon -Povt.abis=x86_64 :app:assembleFossDebug
+./gradlew --no-daemon -Povt.abis=x86_64 -Povt.codecPackStub=true :codecpackstub:assembleDebug :codecpackstub:assembleOtherkey
+cd ..
+APP=$(find android/app/build/outputs/apk/foss/debug -name '*-x86_64-*.apk' | head -n 1)
+tools/android/codecpack_at1.sh --app "$APP" --pack android/codecpackstub/build/outputs/apk/debug/codecpackstub-debug.apk --expect same --out /tmp/at1
+tools/android/codecpack_at1.sh --app "$APP" --pack android/codecpackstub/build/outputs/apk/otherkey/codecpackstub-otherkey.apk --expect different --out /tmp/at1
+```
 
-Command, output, date and machine to be filled in by whoever runs it.
+AT2 on the emulator (real `dlopen`; unverified whether the connected run installs the `:codecpack` feature APK that
+carries the stub, in which case the test skips):
 
-A skipped instrumented test (the stub is missing, which means the build lacked `-Povt.codecPackStub=true`) is not a pass.
-CI runs `:app:testFossDebugUnitTest` and compiles `PluginStoreInstrumentedTest` in the `android-build` job.
+```sh
+cd android
+./gradlew --no-daemon -Povt.abis=x86_64 -Povt.codecPack=true -Povt.codecPackStub=true :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.PluginStoreInstrumentedTest
+```
+
+Results (command, output, date, machine): to be filled in by whoever runs it.
