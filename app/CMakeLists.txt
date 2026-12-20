@@ -124,11 +124,12 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/SyntaxPanel.qml"
       "${app_dir}/qml/controls/BitRibbon.qml"
       "${app_dir}/qml/controls/AnalysisPendingBand.qml"
-      "${app_dir}/qml/controls/ToneMapBadge.qml")
+      "${app_dir}/qml/controls/ToneMapBadge.qml"
+      "${app_dir}/qml/controls/SyncLockRow.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
-    list(APPEND qml_files "${app_dir}/qml/panels/PictureView.qml")
+    list(APPEND qml_files "${app_dir}/qml/panels/PictureView.qml" "${app_dir}/qml/panels/DualViewPanel.qml")
     set(picture_sources
         "${app_dir}/src/picture_frame.h" "${app_dir}/src/picture_host.h" "${app_dir}/src/picture_host.cpp"
         "${app_dir}/src/picture_overlays.h" "${app_dir}/src/picture_overlays.cpp"
@@ -251,6 +252,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/platform/android_state.cpp"
     "${app_dir}/src/compare_controller.h"
     "${app_dir}/src/compare_controller.cpp"
+    "${app_dir}/src/dual_view_controller.h"
+    "${app_dir}/src/dual_view_controller.cpp"
     "${app_dir}/src/render_stub.h"
     "${app_dir}/src/render_stub.cpp"
     "${app_dir}/src/models/hdr_metadata_model.h"

@@ -33,6 +33,7 @@ Rectangle {
     // The status-strip read-out of the probed sample (§11.3.2); the Selection Info probe row shows the same text.
     readonly property string readout: controller.readout
     readonly property alias compare: compare
+    readonly property alias dual: dual
     readonly property alias contextMenu: contextMenu
     readonly property bool showsPicture: Project.fileCount > 0
 
@@ -45,8 +46,8 @@ Rectangle {
         objectName: "pictureController"
         selection: Selection
         origin: panel.panelId
-        viewportWidth: canvas.width * canvas.dpr
-        viewportHeight: canvas.height * canvas.dpr
+        viewportWidth: slotA.width * canvas.dpr
+        viewportHeight: slotA.height * canvas.dpr
         // [Y, U, V] code values at a luma sample, read from the frame the host shows; [] without one.
         sampleReader: function (x, y) { return panel.host ? panel.host.codeValues(x, y) : [] }
     }
@@ -61,6 +62,41 @@ Rectangle {
         origin: panel.panelId
     }
 
+    // Dual view (FR-GUI-021, WI-2.489): slot B's own view state, and the controller that keeps the sync set of A and B
+    // equal while locked. The HDR monitor window's panel never has a second surface.
+    PictureController {
+        id: pictureControllerB
+
+        objectName: "pictureControllerB"
+        origin: panel.panelId + ".b"  // no Selection: B's input never moves the application's selection
+    }
+
+    DualViewController {
+        id: dual
+
+        objectName: "dualViewController"
+        compare: panel.compare
+        controllerA: panel.controller
+        controllerB: pictureControllerB
+        modesA: panel.monitor ? null : OverlayModes
+        frameA: Selection.frameDisplayIndex
+        Component.onCompleted: {
+            if (!panel.monitor) {
+                bindProject(Project)
+                bindSessions(StreamSessions)
+            }
+        }
+    }
+
+    // View ▸ Dual view reports its state to the menu check.
+    Binding {
+        target: panel.shellActions
+        property: "dualViewActive"
+        value: dual.active
+        when: panel.shellActions !== null && !panel.monitor
+        restoreMode: Binding.RestoreNone
+    }
+
     Connections {
         target: panel.shellActions
         ignoreUnknownSignals: true
@@ -72,8 +108,8 @@ Rectangle {
                 AnalysisHost.analyseFrame(Selection.frameDecodeIndex)
                 return
             }
-            if (!controller.handleAction(id))
-                compare.handleAction(id)
+            if (!controller.handleAction(id) && !compare.handleAction(id) && !panel.monitor)
+                dual.handleAction(id)
         }
     }
 
@@ -232,6 +268,33 @@ Rectangle {
         }
     }
 
+    // ---- Dual view header: the padlock row and both values of every unlocked property (§11.3.2) --------------------
+    Rectangle {
+        id: dualHeader
+
+        objectName: "dualHeader"
+        anchors { left: parent.left; right: parent.right; top: header.bottom }
+        height: visible ? OvtStyle.minHitTarget + 4 : 0
+        visible: panel.showsPicture && dual.active
+        color: OvtStyle.window
+
+        SyncLockRow {
+            id: lockRow
+
+            anchors { left: parent.left; leftMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
+            dual: panel.dual
+        }
+        Label {
+            objectName: "dualStatus"
+            anchors { left: lockRow.right; leftMargin: OvtStyle.spacing * 2; right: parent.right
+                      verticalCenter: parent.verticalCenter }
+            text: dual.statusText
+            color: OvtStyle.textMuted
+            elide: Text.ElideRight
+            font.family: "monospace"
+        }
+    }
+
     // ---- Canvas: the picture and its input ---------------------------------------------------------------------------
     Item {
         id: canvas
@@ -240,15 +303,38 @@ Rectangle {
         // Device pixels per item pixel: the controller works in the host's (device) pixels.
         readonly property real dpr: Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
 
-        anchors { left: parent.left; right: parent.right; top: header.bottom; bottom: statusStrip.top }
+        anchors { left: parent.left; right: parent.right; top: dualHeader.bottom; bottom: statusStrip.top }
         visible: panel.showsPicture
         clip: true
+
+        // Slot A: the whole canvas, or its first half in Dual view (A left / top, B right / bottom).
+        Item {
+            id: slotA
+
+            objectName: "dualSlotA"
+            width: dual.active && !dual.vertical ? Math.floor(parent.width / 2) : parent.width
+            height: dual.active && dual.vertical ? Math.floor(parent.height / 2) : parent.height
+        }
+
+        Loader {
+            id: slotBLoader
+
+            objectName: "dualSlotBLoader"
+            x: dual.vertical ? 0 : slotA.width + 1
+            y: dual.vertical ? slotA.height + 1 : 0
+            width: dual.vertical ? parent.width : parent.width - slotA.width - 1
+            height: dual.vertical ? parent.height - slotA.height - 1 : parent.height
+            active: dual.active && Platform.pictureHostAvailable && panel.showsPicture && !panel.monitor
+            visible: active
+            source: "DualViewPanel.qml"
+            onLoaded: item.dual = panel.dual
+        }
 
         Loader {
             id: pictureView
 
             objectName: "pictureViewLoader"
-            anchors.fill: parent
+            anchors.fill: slotA
             active: Platform.pictureHostAvailable && panel.showsPicture
             visible: active
             source: "PictureView.qml"
@@ -356,7 +442,7 @@ Rectangle {
             property int mode: 0  // 0 none, 1 pan, 2 rectangle, 3 click (no drag yet)
             property point pressAt
 
-            anchors.fill: parent
+            anchors.fill: slotA
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
             hoverEnabled: true
             focus: true
@@ -483,7 +569,7 @@ Rectangle {
             id: touchGestures
 
             objectName: "pictureTouch"
-            anchors.fill: parent
+            anchors.fill: slotA
             gesturesEnabled: controller.hasPicture
             onPinchZoom: function (factor, x, y) { controller.zoomAbout(controller.zoom * factor, input.toDevice(x), input.toDevice(y)) }
             onPinchPan: function (dx, dy) { controller.panBy(input.toDevice(dx), input.toDevice(dy)) }
