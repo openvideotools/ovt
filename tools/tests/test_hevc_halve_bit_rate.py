@@ -12,8 +12,8 @@ import pytest
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS))
 
-import hevc_halve_bit_rate as halve
-from bitstream import (
+import hevc_halve_bit_rate as halve  # noqa: E402
+from bitstream import (  # noqa: E402
     BitReader,
     BitWriter,
     escape,
