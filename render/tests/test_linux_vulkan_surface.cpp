@@ -244,7 +244,7 @@ class SurfaceHost {
     std::vector<VkExtensionProperties> offered(n_ext);
     enumerate(phys_, nullptr, &n_ext, offered.data());
     for (const VkExtensionProperties& e : offered) {
-      if (std::string_view(e.extensionName) == VK_EXT_HDR_METADATA_EXTENSION_NAME) {
+      if (std::string_view(static_cast<const char*>(e.extensionName)) == VK_EXT_HDR_METADATA_EXTENSION_NAME) {
         exts.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
       }
     }
