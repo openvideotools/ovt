@@ -5,7 +5,7 @@
 // (dist frame i <-> ref frame i + offset_frames, D9); only when the two frame rates differ does time decide, under
 // the frame_rate.policy. Pairing never interpolates frames.
 //
-// SPEC-ASSUMPTION(#1125), the three readings this file implements:
+// The readings this file implements, as ruled in §9.3.4 (#1125):
 //  * the rates differ when the longer frame duration is at least 0.1 % above the shorter one (so 30000/1001 against
 //    30 fps, exactly 0.1 %, counts as different, as acceptance test 2 requires);
 //  * match_timestamps pairs a reference frame with the nearest distorted frame (after the offset, applied as a
