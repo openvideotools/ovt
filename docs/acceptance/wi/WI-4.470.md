@@ -18,8 +18,8 @@ ctest --preset linux-x64-debug -R "HrdModel:|BufferPanel" --output-on-failure
 
 ## On the real streams (owed on the Mini; the corpus is not in the cloud container)
 
-A skipped `[needs-corpus]` case is **not a pass**: run with `OVT_REQUIRE_CORPORA=1`, which turns a missing corpus clip into a
-failure, and record the count of cases that ran (all four below must show as passed, none skipped).
+A skipped `[needs-corpus]` case is **not a pass**: run with `OVT_REQUIRE_CORPORA=1`, which turns a missing corpus clip
+into a failure, and record the count of cases that ran (all four below must show as passed, none skipped).
 
 | Acceptance line | Real-stream test |
 |---|---|
