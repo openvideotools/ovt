@@ -32,6 +32,7 @@
 namespace ovt::app {
 
 class Project;
+class StreamSession;
 class StreamSessions;
 
 class DualViewController : public QObject {
@@ -178,6 +179,7 @@ class DualViewController : public QObject {
   AnalysisHost analysis_b_;
   QPointer<Project> project_;
   QPointer<StreamSessions> sessions_;
+  QPointer<StreamSession> b_session_;  // the session analysis_b_ is attached to; null = none
 };
 
 }  // namespace ovt::app

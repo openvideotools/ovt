@@ -223,6 +223,8 @@ void DualViewController::mirror_view(PictureController* from, PictureController*
   const PictureController::ViewSnapshot src = from->viewSnapshot();
   PictureController::ViewSnapshot dst = to->viewSnapshot();
   const PictureController::ViewSnapshot before = dst;
+  // A fitted source fits B too, which also centres B's pan: a fit has no pan of its own, so this holds even when only
+  // the zoom is locked.
   if (lock_zoom_) {
     dst.zoom = src.zoom;
     dst.fit = src.fit;
@@ -424,15 +426,29 @@ void DualViewController::choose_b_file() {
   }
 }
 
-// Gives B's AnalysisHost the analysis session of B's stream (StreamSession::attachAnalysis detaches it on close). The
-// active file's session keeps the application's AnalysisHost, so B never takes that one.
+// Gives B's AnalysisHost the analysis session of B's stream and keeps that in step with B's file: the session B is
+// attached to is remembered, so when B moves to another file (or shares the active one, or has none) the old session
+// forgets the host and the host drops its store. StreamSession::close() detaches whatever host it points at, so a stale
+// pointer would drop the store of B's new stream when the old one closes. The active file's session keeps the
+// application's AnalysisHost (StreamSessions::update_active), so B never attaches to it.
 void DualViewController::attach_b() {
   StreamSession* session = sessions_ != nullptr && !b_file_.isEmpty() ? sessions_->session(b_file_) : nullptr;
+  const bool separate = session != nullptr && session != sessions_->activeSession();
+  if (b_session_ != nullptr && (!separate || b_session_ != session)) {
+    b_session_->releaseAnalysis(&analysis_b_);
+    b_session_ = nullptr;
+    analysis_b_.detach();
+  } else if (b_session_ == nullptr && !separate) {
+    analysis_b_.detach();  // nothing of B's own: a store left over from an earlier attach must not survive
+  }
   if (session == nullptr) {
     return;
   }
-  if (session != sessions_->activeSession() && !session->analysisAttached()) {
-    session->attachAnalysis(&analysis_b_);
+  if (separate && b_session_ == nullptr) {
+    session->attachAnalysis(&analysis_b_);  // a no-op until the session is Ready (indexReady calls this again)
+    if (session->analysisAttached()) {
+      b_session_ = session;
+    }
   }
   switch (session->codec()) {  // ovt.fb.Codec
     case 1:
