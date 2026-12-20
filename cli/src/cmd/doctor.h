@@ -28,10 +28,10 @@ namespace ovt::cli::cmd {
 // The bound variables of the `doctor` subcommand.
 struct DoctorArgs {
   CLI::App* app = nullptr;
-  bool no_gpu = false;      // --no-gpu: skip the Vulkan / display probe (gpu_json = "{}")
+  bool no_gpu = false;           // --no-gpu: skip the Vulkan / display probe (gpu_json = "{}")
   bool gpu_probe_child = false;  // internal: print the GPU probe JSON only (see run_probe_isolated)
-  bool strict = false;      // --strict: exit 1 when a probe failed
-  std::string decode_test;  // --decode-test <path>
+  bool strict = false;           // --strict: exit 1 when a probe failed
+  std::string decode_test;       // --decode-test <path>
 };
 
 // Adds `doctor` to cli.app().
