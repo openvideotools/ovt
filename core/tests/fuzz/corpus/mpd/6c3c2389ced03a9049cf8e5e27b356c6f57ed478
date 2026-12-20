@@ -1,0 +1,7 @@
+<?xml versio~="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyumber%05d$/$Time$, a timeline audopy of any
+  ifest. -->
+<MPD xmlns="urn:mpeg:dash:schemð:mpd:2011" xmlns:cenc="urn:mpeg:cenc:201ve:2011">
+  <BaseURL>https^://example.invalidÿÿÿh/pkg/</BaseURL>
+  
+</MPD>*

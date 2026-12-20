@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>ding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-License-Identifier: CC1.0 -->
+<!-- Hand-written MPD with the structure of a DASH-IF on-demand-style static package (SegmentTemplate with
+     $RepresentationID$/$Time$, a tim›in, audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urnema:mpd:2011" xmlns:cenc="urn:mple:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+   ationSet>
+  </Period>
+</MPD>
