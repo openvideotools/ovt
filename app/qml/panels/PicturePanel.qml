@@ -284,9 +284,37 @@ Rectangle {
             anchors { left: parent.left; leftMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
             dual: panel.dual
         }
+        // The overlay mode of each surface (F1..F12): with the overlay lock on a change on either side writes both.
+        Row {
+            id: overlayRow
+
+            anchors { right: parent.right; rightMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
+            spacing: OvtStyle.spacing
+
+            Repeater {
+                model: [{side: "A", modes: OverlayModes}, {side: "B", modes: dual.modesB}]
+
+                delegate: ComboBox {
+                    required property var modelData
+
+                    objectName: "dualOverlay" + modelData.side
+                    implicitHeight: OvtStyle.minHitTarget
+                    focusPolicy: Qt.NoFocus
+                    model: Array.from({length: 12}, (_, i) => modelData.side + ": F" + (i + 1) + " " + modelData.modes.modeText(i + 1))
+                    currentIndex: modelData.modes.mode - 1
+                    Accessible.name: qsTr("Overlay mode of surface %1").arg(modelData.side)
+                    onActivated: function (index) {
+                        if (modelData.side === "A")
+                            dual.setOverlayA(index + 1)
+                        else
+                            dual.setOverlayB(index + 1)
+                    }
+                }
+            }
+        }
         Label {
             objectName: "dualStatus"
-            anchors { left: lockRow.right; leftMargin: OvtStyle.spacing * 2; right: parent.right
+            anchors { left: lockRow.right; leftMargin: OvtStyle.spacing * 2; right: overlayRow.left
                       verticalCenter: parent.verticalCenter }
             text: dual.statusText
             color: OvtStyle.textMuted
