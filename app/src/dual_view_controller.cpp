@@ -352,7 +352,7 @@ int DualViewController::frame_b_decode_index() const {
   if (order == nullptr || std::cmp_greater_equal(frame_b_, order->size())) {
     return -1;
   }
-  return static_cast<int>(order->Get(static_cast<flatbuffers::uoffset_t>(frame_b_)));
+  return order->Get(static_cast<flatbuffers::uoffset_t>(frame_b_));
 }
 
 // ---- B's file and stream -----------------------------------------------------------------------------------------
