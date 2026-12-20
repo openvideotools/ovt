@@ -9,8 +9,8 @@
 // `gradient()`, which come from `ovt_render_legend` (WI-2.439).
 //
 // `K` (colour-blind palette) sets OverlayConfig::cvd_palette (§10.2.5, 1.0-rc83), part of the WI-2.437 cache key.
-// The Legend's hover highlight stays app-side as `highlightClass` (the layer bit under the pointer, 0 = none) until
-// WI-2.431b adds the render-side dimming (§11.3.3, WI-2.481 step 4); the Picture host does not read it yet.
+// The Legend's hover highlight is `highlightClass`, the §10.5.2 colour-table row of the entry under the pointer
+// (0xFF = none); config() writes it to OverlayConfig::highlight_class, a draw-time uniform (WI-2.431b, §11.3.3).
 
 #ifndef OVT_APP_OVERLAY_MODES_H
 #define OVT_APP_OVERLAY_MODES_H
@@ -192,7 +192,7 @@ class OverlayModes : public QObject {
   float heatmap_max_ = 0;
   QString codec_ = QStringLiteral("h265");
   bool has_analysis_ = false;
-  std::uint32_t highlight_class_ = 0;
+  std::uint32_t highlight_class_ = 0xFFU;  // OverlayConfig::highlight_class; 0xFF = none
   std::uint32_t unavailable_ = 0;
   QPointer<AnalysisHost> host_;
   QPointer<SelectionModel> selection_;

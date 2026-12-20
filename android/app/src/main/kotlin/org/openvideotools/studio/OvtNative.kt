@@ -9,7 +9,8 @@ import android.view.Surface
  * Kotlin side of the JNI glue `android/app/src/main/cpp/ovt_jni.cpp` (chapter 13 §13.4.4). The native functions
  * are registered with RegisterNatives from JNI_OnLoad of libovt_jni.so; they are internal to the app and not part
  * of the C API of chapter 12. WI-0.050 added `ovt_jni_version`, WI-0.051 the file entry points and WI-0.052 the
- * surface, headroom and display entry points; the lifecycle and plugin entry points arrive with WI-0.053.
+ * surface, headroom and display entry points and WI-0.053 the plugin entry points; the lifecycle entry points are not
+ * here yet.
  */
 object OvtNative {
     init {
@@ -84,4 +85,18 @@ object OvtNative {
         hdrSdrRatio: Float,
         apiLevel: Int,
     )
+
+    /**
+     * `ovt_jni_add_plugin_path`: `ovt_plugins_add_search_path(dir)`. Called by [PluginStore] once per allowed
+     * directory, in search order (chapter 13 §13.4.6). A refused directory is logged under tag `OVT`.
+     */
+    @JvmStatic
+    external fun addPluginPath(dir: String)
+
+    /**
+     * `ovt_jni_plugins_list`: the `ovt_plugins_list` PluginList FlatBuffer (chapter 06 §6.3) as bytes, or null on
+     * failure. Scans the search path first when no scan has run.
+     */
+    @JvmStatic
+    external fun pluginsList(): ByteArray?
 }

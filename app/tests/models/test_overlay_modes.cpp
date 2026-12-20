@@ -327,10 +327,13 @@ TEST_CASE("overlay_modes_signals: one changed() per effective change", "[fast][g
   m.setCvdPalette(true);
   m.setCvdPalette(true);
   CHECK(spy.count() == 2);
-  m.setHighlightClass(bit(OverlayLayer::MvL0));
-  CHECK(m.highlightClass() == bit(OverlayLayer::MvL0));
-  m.setMode(3);  // a mode switch drops the hover highlight
-  CHECK(m.highlightClass() == 0);
+  CHECK(m.highlightClass() == 0xFF);
+  m.setHighlightClass(8);  // a §10.5.2 colour row
+  CHECK(m.highlightClass() == 8);
+  CHECK(m.config().highlight_class == 8);  // WI-2.431b: the hover reaches OverlayConfig
+  m.setMode(3);                            // a mode switch drops the hover highlight
+  CHECK(m.highlightClass() == 0xFF);
+  CHECK(m.config().highlight_class == 0xFF);
 }
 
 namespace {

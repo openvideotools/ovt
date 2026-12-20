@@ -1,0 +1,221 @@
+[
+ {
+  "fields": {
+   "compatible_brands": ["3gp4","isom","iso2"],
+   "major_brand": "3gp4",
+   "minor_version": 512
+  },
+  "path": "ftyp",
+  "size": 28
+ },
+ {
+  "path": "free",
+  "size": 8
+ },
+ {
+  "path": "mdat",
+  "size": 17628
+ },
+ {
+  "path": "moov",
+  "size": 1155
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "duration": 2000,
+   "flags": 0,
+   "modification_time": 0,
+   "timescale": 1000,
+   "version": 0
+  },
+  "path": "moov/mvhd",
+  "size": 108
+ },
+ {
+  "path": "moov/trak",
+  "size": 901
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "duration": 2000,
+   "flags": 3,
+   "modification_time": 0,
+   "track_ID": 1,
+   "version": 0
+  },
+  "path": "moov/trak/tkhd",
+  "size": 92
+ },
+ {
+  "path": "moov/trak/edts",
+  "size": 36
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/edts/elst",
+  "size": 28
+ },
+ {
+  "path": "moov/trak/mdia",
+  "size": 765
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "flags": 0,
+   "language": "und",
+   "modification_time": 0,
+   "timescale": 44100,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/mdhd",
+  "size": 32
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "handler_type": "soun",
+   "name": "SoundHandler",
+   "version": 0
+  },
+  "path": "moov/trak/mdia/hdlr",
+  "size": 45
+ },
+ {
+  "path": "moov/trak/mdia/minf",
+  "size": 680
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/smhd",
+  "size": 16
+ },
+ {
+  "path": "moov/trak/mdia/minf/dinf",
+  "size": 36
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/dinf/dref",
+  "size": 28
+ },
+ {
+  "fields": {
+   "flags": 1,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/dinf/dref/url ",
+  "size": 12
+ },
+ {
+  "path": "moov/trak/mdia/minf/stbl",
+  "size": 620
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stsd",
+  "size": 106
+ },
+ {
+  "path": "moov/trak/mdia/minf/stbl/stsd/mp4a",
+  "size": 90
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stsd/mp4a/esds",
+  "size": 54
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stts",
+  "size": 32
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stsc",
+  "size": 28
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stsz",
+  "size": 372
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stco",
+  "size": 20
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 1
+  },
+  "path": "moov/trak/mdia/minf/stbl/sgpd",
+  "size": 26
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/sbgp",
+  "size": 28
+ },
+ {
+  "path": "moov/udta",
+  "size": 138
+ },
+ {
+  "path": "moov/udta/perf",
+  "size": 21
+ },
+ {
+  "path": "moov/udta/titl",
+  "size": 20
+ },
+ {
+  "path": "moov/udta/gnre",
+  "size": 20
+ },
+ {
+  "path": "moov/udta/albm",
+  "size": 20
+ },
+ {
+  "path": "moov/udta/yrrc",
+  "size": 14
+ },
+ {
+  "path": "moov/udta/loci",
+  "size": 35
+ }
+]

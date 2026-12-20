@@ -1936,7 +1936,7 @@ Common conventions for every WI below: all code is C++20 under `core/src/contain
 **Steps:** 1. Fetch pinned schema (RFC 9559 / CELLAR repo). 2. Parse `<element>` entries (`id`, `name`, `type`, `path`, `minOccurs`, `maxOccurs`, `default`, `unknownsizeallowed`, `recurring`). 3. Emit sorted table + `lookup(id)`. 4. `--check` CI mode.
 **Acceptance tests:** 1. Given the committed inputs, When `tools/gen_ebml_schema.py --check` runs, Then it passes. 2. Given the generated table, When `lookup(0x18538067)` is called, Then `name == "Segment"` and `unknown_size_allowed`.
 **Size:** S.
-**Notes / pitfalls:** IDs in the XML are hex with the length marker included (`0x1A45DFA3`); paths use `\` separators and `(1*)` recursion markers.
+**Notes / pitfalls:** IDs in the XML are hex with the length marker included (`0x1A45DFA3`); paths use `\` separators and `(1*)` recursion markers. Licence: both schema snapshots are CC-BY-4.0; the generated table in `core/` is allowed by the chapter 15 §15.3 CC-BY-4.0 row (owner OK 2026-12-20, #1126) and credits both upstreams in its SPDX header, `REUSE.toml` and `tools/derived_files.toml`; `tools/license_policy.toml` needs no new id (CC-BY-4.0 is in `[allow.any]`), only a comment naming the approval.
 
 ### WI-4.201 — Implement the EBML reader core
 **Goal:** Walk EBML elements into `BoxNode`s with spans, handling vints, unknown sizes, lazy `Cluster`s.
