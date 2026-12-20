@@ -160,7 +160,6 @@ void PictureDecodeFeed::set_sessions(QObject* sessions) {
   sessions_ = sessions;
   if (auto* streams = qobject_cast<StreamSessions*>(sessions); streams != nullptr) {
     connect(streams, &StreamSessions::activeChanged, this, &PictureDecodeFeed::update_source);
-    connect(streams, &StreamSessions::indexReady, this, &PictureDecodeFeed::update_source);
   }
   update_source();
   Q_EMIT bindingChanged();
@@ -195,20 +194,9 @@ void PictureDecodeFeed::set_host(QObject* host) {
   }
 }
 
-void PictureDecodeFeed::set_file_id(const QString& id) {
-  if (file_id_ != id) {
-    file_id_ = id;
-    update_source();
-    Q_EMIT bindingChanged();
-  }
-}
-
 void PictureDecodeFeed::update_source() {
   auto* streams = qobject_cast<StreamSessions*>(sessions_);
-  StreamSession* session = nullptr;
-  if (streams != nullptr) {
-    session = file_id_.isEmpty() ? streams->activeSession() : streams->session(file_id_);
-  }
+  StreamSession* session = streams != nullptr ? streams->activeSession() : nullptr;
   if (session == nullptr) {
     setSource(nullptr, QString());
   } else {

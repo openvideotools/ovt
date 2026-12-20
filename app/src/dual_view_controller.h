@@ -132,8 +132,8 @@ class DualViewController : public QObject {
   // View ▸ Dual view (`Ctrl+D`, "view.dualView"): toggles. Returns true when the id is that action.
   Q_INVOKABLE bool handleAction(const QString& id);
 
-  // panel_state.dual (§11.2.5): the arrangement and the locks. SPEC-ASSUMPTION(#1121): writing them to the project's
-  // panel_state waits for the other panels' persistence.
+  // panel_state.dual (§11.2.5): the arrangement and the locks. Writing them to the project's
+  // panel_state is WI-2.491 (§11.3.2).
   [[nodiscard]] QJsonObject toJson() const;
   void fromJson(const QJsonObject& obj);
 
