@@ -24,7 +24,9 @@ static const ovt_AnalysisCaps kCaps = {
     .notes = "test-only stub of the codec pack skeleton (WI-0.053)",
 };
 
-static const ovt_AnalysisCaps* stub_caps(void) { return &kCaps; }
+static const ovt_AnalysisCaps* stub_caps(void) {
+  return &kCaps;
+}
 
 static ovt_status stub_create(const uint8_t* codec_private, size_t len, int threads, ovt_AnalysisDecoder** out) {
   (void)codec_private;
@@ -34,7 +36,9 @@ static ovt_status stub_create(const uint8_t* codec_private, size_t len, int thre
   return OVT_E_UNSUPPORTED;
 }
 
-static void stub_destroy(ovt_AnalysisDecoder* dec) { (void)dec; }
+static void stub_destroy(ovt_AnalysisDecoder* dec) {
+  (void)dec;
+}
 
 static ovt_status stub_push(ovt_AnalysisDecoder* dec, const uint8_t* unit, size_t len, int32_t hint, int64_t pts) {
   (void)dec;
@@ -86,4 +90,6 @@ static const ovt_AnalysisDecoderApi kApi = {
     .flush = stub_flush,
 };
 
-const ovt_AnalysisDecoderApi* ovt_analysis_decoder_v1(void) { return &kApi; }
+const ovt_AnalysisDecoderApi* ovt_analysis_decoder_v1(void) {
+  return &kApi;
+}

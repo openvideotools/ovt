@@ -15,10 +15,16 @@ val stubPlugin = providers.gradleProperty("ovt.codecPackStub").orNull == "true"
 
 android {
     namespace = "org.openvideotools.studio.codecpack"
-    compileSdk = libs.versions.compileSdk.get().toInt()
+    compileSdk =
+        libs.versions.compileSdk
+            .get()
+            .toInt()
 
     defaultConfig {
-        minSdk = libs.versions.minSdk.get().toInt()
+        minSdk =
+            libs.versions.minSdk
+                .get()
+                .toInt()
         if (stubPlugin) {
             externalNativeBuild {
                 cmake {

@@ -159,14 +159,24 @@ internal class PluginStore(
         private const val KEY_ALLOW_USER_PLUGINS = "allow_user_plugins"
 
         /** The store for this app. The codec pack package is `<applicationId>.codecpack` (debug builds included). */
-        fun forContext(context: Context): PluginStore = PluginStore(AndroidPluginEnvironment(context), listOf(context.packageName + CODEC_PACK_SUFFIX))
+        fun forContext(context: Context): PluginStore =
+            PluginStore(
+                AndroidPluginEnvironment(context),
+                listOf(
+                    context.packageName + CODEC_PACK_SUFFIX,
+                ),
+            )
 
         /** Sets the "Allow user plugins" toggle; takes effect at the next [scan]. */
         fun setAllowUserPlugins(
             context: Context,
             allow: Boolean,
         ) {
-            context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY_ALLOW_USER_PLUGINS, allow).apply()
+            context
+                .getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_ALLOW_USER_PLUGINS, allow)
+                .apply()
         }
 
         internal fun allowUserPlugins(context: Context): Boolean =
@@ -190,7 +200,8 @@ internal class AndroidPluginEnvironment(
             null
         }
 
-    @Suppress("DEPRECATION") // checkSignatures(String, String) is the API 28 call; the rotation-aware one needs API 28+ signing lineage handling
+    // checkSignatures(String, String) is the call available from minSdk 28.
+    @Suppress("DEPRECATION")
     override fun signaturesMatch(packageName: String): Boolean =
         context.packageManager.checkSignatures(context.packageName, packageName) == PackageManager.SIGNATURE_MATCH
 
