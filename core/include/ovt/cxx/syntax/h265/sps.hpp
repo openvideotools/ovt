@@ -160,7 +160,9 @@ struct Sps {  // NOLINT(clang-analyzer-optin.performance.Padding)
 /// Parses seq_parameter_set_rbsp() after the NAL header into the node `seq_parameter_set_rbsp`. `nuh_layer_id`
 /// is the header's value: an SPS with nuh_layer_id > 0 (F.7.3.2.2.1) is kept opaque after
 /// sps_video_parameter_set_id in phase 1, with a Diagnostic (§7.3.5 row 4). Range violations that would size
-/// later reads throw ParseError SYN-H265-0007; others are Diagnostic Error SYN-H265-0007 and parsing continues.
+/// later reads throw ParseError SYN-H265-0007; others are Diagnostic Error SYN-H265-0007 and parsing continues. A
+/// read the SPS cannot complete (a BitReader BR-* error, e.g. past the end of a truncated unit) throws
+/// SYN-H265-0003 at the same bit offset, with the reader's message in its own.
 Sps parse_sps(BitReader& br, SyntaxBuilder& b, uint8_t nuh_layer_id = 0);
 
 }  // namespace ovt::syntax::h265

@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""Generate the AV1 oracle goldens from libaom ``inspect`` (chapter 14 §14.4.5, WI-0.566).
+"""Generate the AV1 oracle goldens: libaom ``inspect``, FFmpeg ``trace_headers`` and GStreamer (chapter 14 §14.4).
 
     python -I tools/goldens/gen_av1.py --manifest tests/corpora/manifest.json --out tests/golden/ [--only ID[,ID...]]
-        [--corpora-dir DIR] [--generate-syn] [--jobs N] [--work-dir DIR] [--max-bytes N] [--max-tus N]
-        [--keep-going] [--list]
+        [--corpora-dir DIR] [--oracles aom-inspect,trace_headers,gstparse] [--generate-syn] [--jobs N]
+        [--work-dir DIR] [--max-bytes N] [--max-tus N] [--keep-going] [--list]
 
-Runs inside the oracle image (chapter 14 §14.2.6; ``inspect``, ``aomdec`` and ``ffmpeg`` on ``PATH``, each
-overridable with ``$OVT_ORACLE_<NAME>``). For every ``fast`` ``aom`` manifest entry and every verified ``syn_av1_*``
-entry it writes ``av1/<id>.aom-inspect.json.gz`` and ``av1-index.json`` below ``--out``:
+Runs inside the oracle image (chapter 14 §14.2.6; ``inspect``, ``aomdec``, ``ffmpeg`` and ``gst_parse_oracle`` on
+``PATH``, each overridable with ``$OVT_ORACLE_<NAME>``). For every ``fast`` ``aom`` manifest entry and every verified
+``syn_av1_*`` entry it writes, below ``--out``, ``av1-index.json`` and
+
+    av1/<id>.aom-inspect.json.gz     block-grid + symbols (§14.4.5, WI-0.566)
+    av1/<id>.trace_headers.json.gz   syntax-elements (§14.4.1, WI-1.572 part c)
+    av1/<id>.gstparse.json.gz        header-struct (§14.4.2, WI-1.572 part c)
+
+``aom-inspect``:
 
 1. the stream becomes an IVF file (an IVF file is used as it is; Matroska and OBU files are copied with
    ``ffmpeg -c copy -f ivf``, §14.4.5);
@@ -20,6 +26,11 @@ entry it writes ``av1/<id>.aom-inspect.json.gz`` and ``av1-index.json`` below ``
 3. ``inspect -A -a`` (``-x`` stays off) runs on the cut file and ``normalize/aom_inspect.py`` writes the
    ``block-grid`` + ``symbols`` document, stored gzip-compressed without name or time (reproducible bytes);
 4. ``av1_selfcheck.py`` compares the golden with ``aomdec --summary`` on the same cut file.
+
+``trace_headers`` and ``gstparse`` (the header oracles) cut the same IVF file to at most ``--max-tus`` temporal units
+(halving while the golden is over ``--max-bytes``) and run ``ffmpeg -bsf:v trace_headers`` with
+``normalize/trace_headers.py --codec av1`` (positions relative to the OBU payload) and ``gst_parse_oracle --codec av1
+--ivf`` with ``normalize/gstparse.py --codec av1``. Each golden records how many temporal units it covers.
 
 Exit status: 0 all done, 1 a step failed (unless listed in ``av1_skips.json`` or ``--keep-going``), 2 usage,
 4 a tool or corpus is missing.
@@ -60,6 +71,9 @@ MAX_TUS = 8
 IVF_HEADER = 32
 EXIT_OK, EXIT_STEP, EXIT_USAGE, EXIT_MISSING = 0, 1, 2, 4
 SYN_PREFIX = "syn_av1_"
+ALL_ORACLES = ("aom-inspect", "trace_headers", "gstparse")
+ORACLE_TOOLS = {"aom-inspect": ("inspect", "aomdec", "ffmpeg"), "trace_headers": ("ffmpeg",),
+                "gstparse": ("ffmpeg", "gst_parse_oracle")}  # fmt: skip
 
 
 # ------------------------------------------------------------------------------------------------ selection
@@ -142,9 +156,52 @@ def gz_bytes(text: str) -> bytes:
     return buf.getvalue()
 
 
+def run_inspect(cut: Path, work: Path) -> str:
+    raw = work / "inspect.json"
+    with raw.open("w", encoding="utf-8") as out:
+        common.run([common.tool("inspect"), "-A", "-a", str(cut)], work, "inspect", stdout=out)
+    text = common.normalise("aom_inspect.py", raw, [], work)
+    raw.unlink()
+    return text
+
+
+def run_trace_headers(cut: Path, work: Path) -> str:
+    """FFmpeg CBS trace of every OBU (§14.4.1); the normaliser makes the offsets OBU-payload relative."""
+    log = common.run(
+        [common.tool("ffmpeg"), "-hide_banner", "-loglevel", "trace", "-i", str(cut), "-map", "0:v:0", "-c:v", "copy",
+         "-bsf:v", "trace_headers", "-f", "null", "-"],
+        work, "ffmpeg trace_headers",
+    )  # fmt: skip
+    path = work / "trace_headers.txt"
+    path.write_text(log, encoding="utf-8", errors="replace")
+    text = common.normalise("trace_headers.py", path, ["--codec", "av1"], work)
+    path.unlink()
+    return text
+
+
+def run_gstparse(cut: Path, work: Path) -> str:
+    """GStreamer ``codecparsers`` values of every sequence header, frame header and tile group (§14.4.2)."""
+    path = work / "gstparse.jsonl"
+    with path.open("w", encoding="utf-8") as out:
+        # exit status 1 means "at least one OBU failed to parse": the units are still printed, with an "error" member
+        res = subprocess.run(  # noqa: S603
+            [common.tool("gst_parse_oracle"), "--codec", "av1", "--ivf", str(cut)],
+            cwd=work, stdout=out, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, check=False,
+        )  # fmt: skip
+    if res.returncode not in (0, 1):
+        raise StepError(f"gst_parse_oracle exited {res.returncode}: {res.stderr.strip()[-300:]}")
+    text = common.normalise("gstparse.py", path, ["--codec", "av1"], work)
+    path.unlink()
+    return text
+
+
+RUNNERS = {"aom-inspect": run_inspect, "trace_headers": run_trace_headers, "gstparse": run_gstparse}
+
+
 def produce(
-    ivf: Path, work: Path, max_bytes: int, max_raw_bytes: int, max_tus: int
-) -> tuple[str, int, tuple[int, int]]:  # (golden text, temporal units, (decoded, showed))
+    ivf: Path, work: Path, max_bytes: int, max_raw_bytes: int, max_tus: int, oracle: str = "aom-inspect"
+) -> tuple[str, int, Path]:  # (golden text, temporal units, the cut IVF file)
+    """Run ``oracle`` on the longest IVF prefix of at most ``max_tus`` temporal units whose golden fits the limits."""
     data = ivf.read_bytes()
     frames = ivf_frames(data)
     if not frames:
@@ -153,14 +210,10 @@ def produce(
     while True:
         cut = work / f"cut{count}.ivf"
         cut.write_bytes(ivf_prefix(data, frames, count))
-        raw = work / f"inspect{count}.json"
-        with raw.open("w", encoding="utf-8") as out:
-            common.run([common.tool("inspect"), "-A", "-a", str(cut)], work, "inspect", stdout=out)
-        text = common.normalise("aom_inspect.py", raw, [], work)
-        raw.unlink()
+        text = RUNNERS[oracle](cut, work)
         packed = len(gz_bytes(text))
         if len(text.encode()) <= max_raw_bytes and packed <= max_bytes:
-            return text, count, summary_of(cut, work)
+            return text, count, cut
         if count == 1:
             raise TooLarge(
                 f"the golden of one temporal unit is {len(text.encode())} bytes, {packed} gzip-compressed "
@@ -190,31 +243,35 @@ def process(entry: dict[str, Any], args: argparse.Namespace, skips: dict[str, st
     record: dict[str, Any] = {"goldens": {}, "skipped": {}, "failed": {}}
     src = common.corpus_file(args.corpora_dir, cid)
     record["input_sha256"] = common.sha256_file(src)
-    try:
-        text, tus, (decoded, showed) = produce(
-            to_ivf(src, work), work, args.max_bytes, args.max_raw_bytes, args.max_tus
-        )
-    except TooLarge as exc:
-        record["skipped"]["aom-inspect"] = str(exc)
-        return record
-    except StepError as exc:
-        key = f"{cid}:aom-inspect"
-        if key in skips:
-            record["skipped"]["aom-inspect"] = skips[key]
-        else:
-            record["failed"]["aom-inspect"] = str(exc)
-        return record
-    name = f"{cid}.aom-inspect.json.gz"
+    ivf = to_ivf(src, work)
     (args.out / "av1").mkdir(parents=True, exist_ok=True)
-    common.write_gz(args.out / "av1" / name, text)
-    report = av1_selfcheck.check(json.loads(text), tus, decoded, showed)
-    problems = report.pop("problems")
-    record["goldens"]["aom-inspect"] = {"file": f"av1/{name}", "temporal_units": tus, **report}
-    if problems:
-        if f"{cid}:selfcheck" in skips:
-            record["selfcheck_known"] = {"reason": skips[f"{cid}:selfcheck"], "problems": problems}
-        else:
-            record["selfcheck_problems"] = problems
+    for oracle in [o for o in ALL_ORACLES if o in args.oracles]:
+        try:
+            text, tus, cut = produce(ivf, work, args.max_bytes, args.max_raw_bytes, args.max_tus, oracle)
+            summary = summary_of(cut, work) if oracle == "aom-inspect" else None
+        except TooLarge as exc:
+            record["skipped"][oracle] = str(exc)
+            continue
+        except StepError as exc:
+            key = f"{cid}:{oracle}"
+            if key in skips:
+                record["skipped"][oracle] = skips[key]
+            else:
+                record["failed"][oracle] = str(exc)
+            continue
+        name = f"{cid}.{oracle}.json.gz"
+        common.write_gz(args.out / "av1" / name, text)
+        if summary is None:
+            record["goldens"][oracle] = {"file": f"av1/{name}", "temporal_units": tus}
+            continue
+        report = av1_selfcheck.check(json.loads(text), tus, *summary)
+        problems = report.pop("problems")
+        record["goldens"][oracle] = {"file": f"av1/{name}", "temporal_units": tus, **report}
+        if problems:
+            if f"{cid}:selfcheck" in skips:
+                record["selfcheck_known"] = {"reason": skips[f"{cid}:selfcheck"], "problems": problems}
+            else:
+                record["selfcheck_problems"] = problems
     shutil.rmtree(work, ignore_errors=True)
     return record
 
@@ -228,6 +285,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--out", type=Path, default=REPO / "tests" / "golden")
     p.add_argument("--only", help="comma-separated corpus ids (any manifest entry)")
     p.add_argument("--corpora-dir", type=Path, default=Path(os.environ.get("OVT_CORPORA_DIR", "corpora")))
+    p.add_argument(
+        "--oracles", default=",".join(ALL_ORACLES), help="comma-separated subset of %(default)s (default: all)"
+    )
     p.add_argument("--generate-syn", action="store_true", help="run generate.py for missing syn_ ids")
     p.add_argument("--jobs", type=int, default=4)
     p.add_argument("--work-dir", type=Path)
@@ -243,6 +303,10 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p.add_argument("--list", action="store_true", help="print the plan and exit")
     args = p.parse_args(argv)
     args.only = [i for i in args.only.split(",") if i] if args.only else None
+    args.oracles = [o for o in args.oracles.split(",") if o]
+    unknown = set(args.oracles) - set(ALL_ORACLES)
+    if unknown:
+        p.error(f"unknown oracle(s): {', '.join(sorted(unknown))}")
     args.out = args.out.resolve()
     args.corpora_dir = args.corpora_dir.resolve()
     args.skips = args.skips or HERE / "av1_skips.json"
@@ -273,7 +337,7 @@ def main(argv: list[str] | None = None) -> int:
         if wanted:
             common.run([sys.executable, "-I", str(common.SYNTH), "--only", ",".join(wanted), "--out",
                         str(args.corpora_dir)], REPO, "generate.py", stdout=sys.stderr)  # fmt: skip
-    missing = sorted(t for t in ("inspect", "aomdec", "ffmpeg") if not common._have(t))
+    missing = sorted({t for o in args.oracles for t in ORACLE_TOOLS[o] if not common._have(t)})
     if missing:
         print(f"error: not on PATH (run this in the oracle image): {', '.join(missing)}", file=sys.stderr)
         return EXIT_MISSING

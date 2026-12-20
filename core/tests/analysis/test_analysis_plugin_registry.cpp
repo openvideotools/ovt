@@ -21,12 +21,14 @@
 #include <vector>
 
 #include "ovt/abi/analysis_decoder_v1.h"
+#include "ovt/abi/playback_decoder_v1.h"
 #include "ovt/cxx/analysis/decoder_plugin_registry.hpp"
 #include "ovt/cxx/log.hpp"
 #include "ovt_model_generated.h"
 
 extern "C" int ovt_test_abi_header_c_first(void);
 extern "C" int ovt_test_abi_header_c_second(void);
+extern "C" int ovt_test_playback_abi_header_c(void);
 
 namespace {
 
@@ -272,6 +274,56 @@ TEST_CASE("the mock plugin turns units into synthetic FrameAnalysis buffers", "[
   size_t size = 1;
   CHECK((api->plane(dec, "none", &data, &size) == OVT_E_INVALID_ARG && size == 0));
   api->destroy(dec);
+}
+
+// WI-2.171: the optional playback table (chapter 7 §7.6.3) rides on the same plugin file.
+TEST_CASE("a plugin's playback table is resolved when it exports a v1 table", "[analysis][plugins][fast]") {
+  LogCapture log;
+  PluginRegistry reg(only(plugin_dir("mock") + ":" + plugin_dir("hevc")));
+  const LoadedPlugin* mock = reg.find("mock");
+  REQUIRE(mock != nullptr);
+  REQUIRE(mock->playback != nullptr);
+  CHECK(mock->playback->struct_size == sizeof(ovt_PlaybackDecoderApi));
+  CHECK(mock->playback->abi_version == OVT_PLAYBACK_ABI_VERSION);
+  CHECK(std::string(mock->playback->describe()) == "mock playback 1.0.0");
+  CHECK(mock->playback->supports(1) == 0);
+  ovt_PlaybackOpen open{};
+  open.struct_size = sizeof(open);
+  open.codec = 1;
+  ovt_PlaybackDecoder* dec = nullptr;
+  CHECK(mock->playback->open(&open, &dec) == OVT_E_UNSUPPORTED);
+  CHECK(dec == nullptr);
+  CHECK(log.contains("with playback decoders"));
+  // A plugin without the symbol is an analysis-only plugin: no table, no warning.
+  const LoadedPlugin* hevc = reg.find("mockhevc");
+  REQUIRE(hevc != nullptr);
+  CHECK(hevc->playback == nullptr);
+}
+
+TEST_CASE("a playback table that is not v1 is ignored, the plugin stays registered", "[analysis][plugins][fast]") {
+  LogCapture log;
+  PluginRegistry reg(
+      only(plugin_dir("bad_playback") + ":" + plugin_dir("small_playback") + ":" + plugin_dir("tiny_playback")));
+  for (const char* id : {"badplayback", "smallplayback", "tinyplayback"}) {
+    const LoadedPlugin* plugin = reg.find(id);
+    REQUIRE(plugin != nullptr);
+    CHECK(plugin->api != nullptr);  // analysis still works
+    CHECK(plugin->playback == nullptr);
+  }
+  CHECK(reg.rejections().empty());
+  CHECK(log.contains("playback table ignored (struct_size 16, abi_version 1)"));
+  CHECK(log.contains("abi_version 2)"));
+  // D4: a struct_size that does not reach abi_version is reported alone; abi_version is never read.
+  CHECK(log.contains("playback table ignored (struct_size 4)"));
+}
+
+TEST_CASE("the playback ABI header compiles as C11, alone and with every public header", "[analysis][plugins][fast]") {
+  CHECK(ovt_test_playback_abi_header_c() == static_cast<int>(sizeof(ovt_PlaybackOpen) + sizeof(ovt_PlaybackFrame)) + 1);
+  static_assert(offsetof(ovt_PlaybackOpen, struct_size) == 0, "D4: struct_size first");
+  static_assert(offsetof(ovt_PlaybackFrame, struct_size) == 0, "D4: struct_size first");
+  static_assert(offsetof(ovt_PlaybackDecoderApi, struct_size) == 0, "D4: struct_size first");
+  static_assert(OVT_PLAYBACK_HW_VIDEOTOOLBOX == 1 && OVT_PLAYBACK_HW_MEDIACODEC == 2 && OVT_PLAYBACK_HW_VAAPI == 4,
+                "§7.6.3 table order");
 }
 
 TEST_CASE("the ABI header compiles as C11 in both include orders", "[analysis][plugins][fast]") {

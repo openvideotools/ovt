@@ -16,6 +16,9 @@ import OvtStudio
 Item {
     id: shell
 
+    // The Picture panel's probe read-out, for the Selection Info probe row (§11.3.9).
+    property string pictureReadout: ""
+
     // Compact layouts of §11.5.2 (WI-A.451): on in the Android build, driven by `widthDp` (Platform.widthDp). The
     // properties exist so that tests can run the breakpoints against a mocked Platform on the desktop.
     property bool compactEnabled: Platform.isAndroid
@@ -138,8 +141,12 @@ Item {
             widthDp: shell.widthDp
             actions: actions
             panelComponents: ({"picture": pictureComponent, "diagnostics": diagnosticsComponent,
-                               "bookmarks": bookmarksComponent, "hdr": hdrComponent,
-                               "display_caps": displayCapsComponent})
+                               "bookmarks": bookmarksComponent, "hdr": hdrComponent, "overlay_legend": legendComponent,
+                               "display_caps": displayCapsComponent, "hex": hexComponent,
+                               "syntax": syntaxComponent, "statistics": statisticsComponent,
+                               "selection_info": selectionInfoComponent,
+                               "block_samples": blockSamplesComponent,
+                               "timeline": timelineComponent, "units": unitsComponent})
         }
     }
 
@@ -149,6 +156,7 @@ Item {
 
         PicturePanel {
             shellActions: actions
+            onReadoutChanged: shell.pictureReadout = readout
         }
     }
 
@@ -166,6 +174,13 @@ Item {
         BookmarksPanel {}
     }
 
+    // The Overlay Legend (§11.3.3, WI-2.481d): the colours of the active overlay mode and the heatmap controls.
+    Component {
+        id: legendComponent
+
+        LegendPanel {}
+    }
+
     // The HDR panel (§11.3.14) and the Display Capabilities panel (§11.3.15), WI-1.462.
     Component {
         id: hdrComponent
@@ -176,5 +191,56 @@ Item {
         id: displayCapsComponent
 
         DisplayCapsPanel {}
+    }
+
+    // The Hex panel (§11.3.5, WI-1.458): bytes with bands, the selected field's bits, Go to and the byte search.
+    Component {
+        id: hexComponent
+
+        HexPanel {
+            shellActions: actions
+        }
+    }
+
+    // The Syntax panel (§11.3.4, WI-1.457): the selected unit's header syntax; a click highlights the bits in Hex.
+    Component {
+        id: syntaxComponent
+
+        SyntaxPanel {}
+    }
+
+    // The Timeline (§11.3.1, WI-1.455) and Unit list (§11.3.6, WI-1.459) panels, fed by the file-open chain (WI-2.490).
+    Component {
+        id: timelineComponent
+
+        TimelinePanel {}
+    }
+    Component {
+        id: unitsComponent
+
+        UnitListPanel {}
+    }
+
+    // The Selection Info panel (§11.3.9, WI-2.482): the selected block, its extension table and motion vectors.
+    Component {
+        id: selectionInfoComponent
+
+        SelectionInfoPanel {
+            sampleText: shell.pictureReadout
+        }
+    }
+
+    // The Statistics panel (§11.3.12, WI-2.485): distributions over a frame, the selection or a range.
+    Component {
+        id: statisticsComponent
+
+        StatisticsPanel {}
+    }
+
+    // The Block Samples panel (§11.3.10, WI-2.483): the sample grid of the selected block per stage and plane.
+    Component {
+        id: blockSamplesComponent
+
+        BlockSamplesPanel {}
     }
 }

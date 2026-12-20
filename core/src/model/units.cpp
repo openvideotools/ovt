@@ -132,6 +132,11 @@ std::string_view stage_token(fb::PlaneStage stage) noexcept {
   return index < kStageTokens.size() ? kStageTokens.at(index) : std::string_view{};
 }
 
+std::uint32_t stage_bit(fb::PlaneStage stage) noexcept {
+  const auto index = static_cast<std::size_t>(stage);
+  return index < kStageTokens.size() ? 1U << index : 0U;
+}
+
 std::string blob_id(const BlobIdParts& parts) {
   if (parts.decode_index < 0) {
     throw std::invalid_argument("ovt::model::blob_id: decode_index must be >= 0");

@@ -116,10 +116,12 @@
       "trim"
     ],
     "formats": [
+      "3gp",
       "avif",
       "h264",
       "hevc",
       "ipod",
+      "mov",
       "mp4",
       "mpegts",
       "mxf",

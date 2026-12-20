@@ -105,6 +105,18 @@ def test_probe_envelope_with_large_ulong_as_string() -> None:
     assert errors(envelope("probe", tree)) == []
 
 
+def test_syntax_hex_members_validate_on_units_and_the_single_node() -> None:
+    hex_members = {"raw_hex": "QAEMAf//", "rbsp_hex": "QAEMAQ==", "epb_positions": [3]}
+    unit = {"index": 0, "type": 32, "type_name": "VPS_NUT", "sample_index": -1, **hex_members}
+    assert errors(envelope("syntax", {"codec": "H265", "units": [unit], "frames": []})) == []
+    node = {"name": "nal_unit", "children": [{"name": "forbidden_zero_bit", "kind": "UInt", "uvalue": 0}]}
+    assert errors(envelope("syntax", {**node, **hex_members})) == []
+    # Only the root node carries them, and they are base64 strings.
+    nested = {**node, "children": [{"name": "x", "raw_hex": "AA=="}]}
+    assert errors(envelope("syntax", nested)) != []
+    assert errors(envelope("syntax", {**node, "raw_hex": "not base64!"})) != []
+
+
 def analyze_frame() -> dict[str, Any]:
     return {
         "frame": {"id": {"decode_index": 0, "display_index": 0}, "type": "I", "size_bytes": 4096},

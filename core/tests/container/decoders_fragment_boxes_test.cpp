@@ -490,12 +490,14 @@ TEST_CASE("group E fields match the MP4Box goldens of the container-smoke corpus
           "[container][decoders][moof][golden][needs-corpus]") {
   for (const std::string_view id : {"mpegff_10_fragments", "mpegff_a4_tone_fragmented",
                                     "mpegff_fragment_random_access_2", "mpegff_video_cenc_roll_frag1s"}) {
-    CHECK(compare_with_golden(id) > 0);
+    // Outside CHECK: a missing corpus file SKIPs the test case, and a SKIP inside a CHECK expression is a failure.
+    const size_t compared = compare_with_golden(id);
+    CHECK(compared > 0);
   }
 }
 
 TEST_CASE("the first moof of cta_cmaf_video_cmfv", "[container][decoders][moof][slow][needs-corpus]") {
-  // Acceptance test 1. SPEC-ASSUMPTION(#671): the repository has no mp4box.js golden for this slow-tagged file, so
+  // Acceptance test 1. SPEC-ASSUMPTION(#925): the repository has no mp4box.js golden for this slow-tagged file, so
   // the values are checked against what the file itself implies: with default-base-is-moof the first sample starts
   // where the following mdat payload does.
   const auto path = ovt::test::corpus_or_skip("cta_cmaf_video_cmfv");

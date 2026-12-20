@@ -70,8 +70,8 @@ typedef struct ovt_Buffer {
  * (§12.3.1 rule 7). @c display_index is -1 for a frame that is never shown.
  */
 typedef struct ovt_FrameId {
-  int32_t decode_index;
-  int32_t display_index;
+  int32_t decode_index;  /**< 0-based position in decode order. */
+  int32_t display_index; /**< 0-based position in display order; -1 when never shown. */
 } ovt_FrameId;
 #endif /* OVT_FRAME_ID_DEFINED */
 
@@ -154,7 +154,7 @@ typedef struct ovt_MetricApi {
   uint32_t abi_version; /**< OVT_METRIC_ABI_VERSION */
   /** Returns the plugin's ovt.fb.MetricDescriptor as a FlatBuffer (core/schema/ovt_metrics.fbs). The bytes are
    *  owned by the plugin, immutable and valid until the library is unloaded; the host verifies and copies them.
-   *  descriptor.id MUST equal <id> of libovt_metric_<id> and match `[a-z0-9_]{1,32}`. */
+   *  descriptor.id MUST equal `<id>` of `libovt_metric_<id>` and match `[a-z0-9_]{1,32}`. */
   ovt_Buffer (*descriptor)(void);
   /** Creates an instance configured by @p options_json (a JSON object, "{}" for defaults; unknown keys are
    *  OVT_E_INVALID_ARG). On success *out is owned by the host and released with destroy(). */

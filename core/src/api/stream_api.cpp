@@ -4,9 +4,11 @@
 // ovt/index.h entry points (chapter 12 §12.3.8, WI-1.121): ovt_stream_open() / ovt_stream_close(),
 // ovt_stream_codec(), ovt_stream_build_index(), ovt_stream_index() and ovt_stream_rap_before(). The stream reads
 // its units straight from the container's file: an Annex B byte stream (H.264, H.265), a Section 5 or Annex B OBU
-// stream, or IVF frames (AV1). WI-1.125 runs the build under its ovt_Job (§7.4.6: cancellation, progress, the partial
-// index of OVT_INDEX_ALLOW_PARTIAL) and adds ovt_stream_unit_syntax() (§7.4.5). The other functions of the block
-// return OVT_E_UNSUPPORTED or -1 until their work items land (the WI-1.121 Produces line of chapter 7, issue #642).
+// stream, or IVF frames (AV1); WI-1.131 adds the samples of an ISOBMFF track and the libavformat packets of the
+// formats without an own reader (index/unit_source.h). WI-1.125 runs the build under its ovt_Job (§7.4.6: cancellation,
+// progress, the partial index of OVT_INDEX_ALLOW_PARTIAL) and adds ovt_stream_unit_syntax() (§7.4.5); WI-1.130 adds
+// ovt_stream_unit_bytes(). The other functions of the block return OVT_E_UNSUPPORTED or -1 until their work items land
+// (the WI-1.121 Produces line of chapter 7, issue #642).
 
 #include <algorithm>
 #include <array>
@@ -22,19 +24,24 @@
 #include <vector>
 
 #include "api/buffer.hpp"
+#include "api/last_error.hpp"
 #include "api/stream_internal.hpp"
+#include "container/byte_service.h"
 #include "container/container.hpp"
 #include "container/format.hpp"
 #include "container/ivf.hpp"
 #include "container/obu.hpp"
+#include "index/hrd_model.h"
 #include "index/lazy_syntax.h"
 #include "index/source_hash.h"
+#include "index/unit_source.h"
 #include "io/ovt_file.hpp"
 #include "jobs/job_internal.hpp"
 #include "ovt/cxx/cancel.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/jobs.hpp"
 #include "ovt/cxx/syntax/unit_scan.hpp"
+#include "ovt/hrd.h"
 #include "ovt/index.h"
 #include "ovt_model_generated.h"
 
@@ -55,18 +62,9 @@ namespace idx = ovt::index;
 namespace syn = ovt::syntax;
 using ovt::io::RandomAccessFile;
 
+// Inside a catch handler: the status of the exception in flight, recorded as the thread's last error (§12.3.3).
 ovt_status status_of_current_exception() noexcept {
-  try {
-    throw;
-  } catch (const ovt::io::IoError& e) {
-    return e.code;
-  } catch (const idx::UnsupportedCodec&) {
-    return OVT_E_UNSUPPORTED;
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  return ovt::api::record_current_exception("index");
 }
 
 // H.264 or H.265: the format sniffer looks at the first NAL unit only and often cannot tell (§8.6.1 step 8), so
@@ -97,9 +95,17 @@ fb::Codec annexb_codec(const RandomAccessFile& file) {
   return codec;
 }
 
-// Resolves the stream's codec and framing; OVT_E_UNSUPPORTED for a format without a unit map.
-ovt_status resolve(const ovt_Container& container, ovt_Stream& stream) {
+// Resolves the stream's codec and framing; OVT_E_UNSUPPORTED for a format without a unit map. The elementary streams
+// (annexb, obu, ivf) have one track, 0 (or -1, the FR-GEN-005 default); a container's track is resolved by its unit
+// source (WI-1.131): ISOBMFF through the SampleTable, the Role B formats through libavformat packets (§8.1.1 rule 4).
+ovt_status resolve(ovt_Container& container, int track_index, ovt_Stream& stream) {
   const RandomAccessFile& file = *container.file->file;
+  const bool elementary = container.format == ovt::container::Format::AnnexB ||
+                          container.format == ovt::container::Format::Obu ||
+                          container.format == ovt::container::Format::Ivf;
+  if (elementary && track_index > 0) {
+    return OVT_E_INVALID_ARG;
+  }
   switch (container.format) {
     case ovt::container::Format::AnnexB:
       stream.framing = Framing::AnnexB;
@@ -125,8 +131,18 @@ ovt_status resolve(const ovt_Container& container, ovt_Stream& stream) {
       stream.codec = fb::Codec::AV1;
       return OVT_OK;
     }
-    default:
-      return OVT_E_UNSUPPORTED;  // ISOBMFF and the others: with the work item that maps samples to units
+    default: {
+      // Spec (#953): only these container-backed streams report CNT-0001; the elementary ones above keep
+      // their StreamIndex bytes.
+      auto source = idx::open_unit_source(container, track_index);
+      if (!source) {
+        return source.status();
+      }
+      stream.framing = Framing::Container;
+      stream.codec = source.value()->codec();
+      stream.source = std::move(source).value();
+      return OVT_OK;
+    }
   }
 }
 
@@ -165,6 +181,12 @@ class Driver {
   void on_diag(const syn::ScanDiagnostic& d) {
     if (skip_ == 0) {
       builder_.add_scan_diagnostic(d);
+    }
+  }
+  // A container unit source's diagnostic (CNT-0001, the splitter's CNT-9001..9003, IO-0001), dropped like on_diag.
+  void on_source_diag(const idx::SourceDiagnostic& d) {
+    if (skip_ == 0) {
+      builder_.add_source_diagnostic(d.severity, d.code, d.message);
     }
   }
 
@@ -270,6 +292,10 @@ std::vector<uint8_t> build(ovt_Stream& stream, ovt::jobs::Cancel& cancel, const 
       case Framing::Ivf:
         feed_ivf(file, driver);
         break;
+      case Framing::Container:
+        stream.source->run([&driver](const syn::ScannedUnit& u, const idx::SampleTiming* t) { driver.on_unit(u, t); },
+                           [&driver](const idx::SourceDiagnostic& d) { driver.on_source_diag(d); });
+        break;
     }
     driver.end();
   } catch (const ovt::Cancelled&) {
@@ -302,18 +328,19 @@ ovt_status install(ovt_Stream& stream, std::vector<uint8_t> index, ovt_Buffer* o
 
 extern "C" {
 
-OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ovt_Stream** out) {
+OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ovt_Stream** out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = nullptr;
   }
   if (container == nullptr || out == nullptr || container->file == nullptr || container->file->file == nullptr ||
-      track_index != 0) {
+      track_index < -1) {
     return OVT_E_INVALID_ARG;
   }
   try {
     auto stream = std::make_unique<ovt_Stream>();
     stream->container = container;
-    const ovt_status st = resolve(*container, *stream);
+    const ovt_status st = resolve(*container, track_index, *stream);
     if (st != OVT_OK) {
       return st;
     }
@@ -324,11 +351,12 @@ OVT_API ovt_status ovt_stream_open(ovt_Container* container, int track_index, ov
   }
 }
 
-OVT_API uint8_t ovt_stream_codec(const ovt_Stream* stream) {
+OVT_API uint8_t ovt_stream_codec(const ovt_Stream* stream) noexcept {
   return stream == nullptr ? uint8_t{0} : static_cast<uint8_t>(stream->codec);
 }
 
-OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags) {
+OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags) noexcept {
+  ovt::api::clear_last_error();
   if (stream == nullptr || (flags & ~kKnownIndexFlags) != 0) {
     return OVT_E_INVALID_ARG;
   }
@@ -336,7 +364,8 @@ OVT_API ovt_status ovt_stream_set_index_flags(ovt_Stream* stream, uint32_t flags
   return OVT_OK;
 }
 
-OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_Buffer* out_index) {
+OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_Buffer* out_index) noexcept {
+  ovt::api::clear_last_error();
   if (out_index != nullptr) {
     *out_index = ovt_Buffer{nullptr, 0};
   }
@@ -356,26 +385,63 @@ OVT_API ovt_status ovt_stream_build_index(ovt_Stream* stream, ovt_Job* job, ovt_
   });
 }
 
-OVT_API ovt_Buffer ovt_stream_index(ovt_Stream* stream) {
+OVT_API ovt_Buffer ovt_stream_index(ovt_Stream* stream) noexcept {
   if (stream == nullptr || !stream->built) {
     return ovt_Buffer{nullptr, 0};
   }
   return ovt_Buffer{stream->index.data(), stream->index.size()};
 }
 
-OVT_API ovt_status ovt_stream_index_summary(ovt_Stream* stream, ovt_Buffer* out) {
+OVT_API ovt_status ovt_stream_index_summary(ovt_Stream* stream, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.125
 }
 
 OVT_API ovt_status ovt_stream_unit_bytes(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out_raw,
-                                         ovt_Buffer* out_rbsp) {
-  (void)unit_index;
-  (void)out_raw;
-  (void)out_rbsp;
-  return stream == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.130
+                                         ovt_Buffer* out_rbsp) noexcept {
+  ovt::api::clear_last_error();
+  if (out_raw != nullptr) {
+    *out_raw = ovt_Buffer{nullptr, 0};
+  }
+  if (out_rbsp != nullptr) {
+    *out_rbsp = ovt_Buffer{nullptr, 0};
+  }
+  if (stream == nullptr || !stream->built) {
+    return OVT_E_INVALID_ARG;
+  }
+  try {
+    const fb::StreamIndex& index = *flatbuffers::GetRoot<fb::StreamIndex>(stream->index.data());
+    if (index.units() == nullptr || unit_index >= index.units()->size()) {
+      return OVT_E_INVALID_ARG;
+    }
+    const fb::ByteSpan* span = index.units()->Get(unit_index)->file_span();
+    if (span == nullptr) {
+      return OVT_E_CORRUPT;
+    }
+    ovt::container::UnitCodec codec = ovt::container::UnitCodec::Other;
+    switch (stream->codec) {
+      case fb::Codec::H264:
+        codec = ovt::container::UnitCodec::H264;
+        break;
+      case fb::Codec::H265:
+        codec = ovt::container::UnitCodec::H265;
+        break;
+      case fb::Codec::AV1:
+        codec = ovt::container::UnitCodec::Av1;
+        break;
+      default:
+        break;
+    }
+    ovt::container::PageCache& cache = stream->container->bytes.cache(*stream->container->file->file);
+    // On failure read_unit_bytes leaves the buffers empty; nothing is retained by the stream (D4).
+    return ovt::container::read_unit_bytes(cache, codec, {span->offset(), span->length()}, out_raw, out_rbsp);
+  } catch (...) {
+    return status_of_current_exception();
+  }
 }
 
-OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out) {
+OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_index, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = ovt_Buffer{nullptr, 0};
   }
@@ -394,51 +460,95 @@ OVT_API ovt_status ovt_stream_unit_syntax(ovt_Stream* stream, uint32_t unit_inde
   }
 }
 
-OVT_API ovt_status ovt_stream_frame_info(ovt_Stream* stream, int decode_index, ovt_Buffer* out) {
+OVT_API ovt_status ovt_stream_frame_info(ovt_Stream* stream, int decode_index, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   (void)decode_index;
   return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.125
 }
 
-OVT_API int ovt_stream_frame_count(const ovt_Stream* stream) {
+OVT_API int ovt_stream_frame_count(const ovt_Stream* stream) noexcept {
   (void)stream;
   return -1;  // WI-1.125
 }
 
-OVT_API int ovt_stream_display_to_decode(const ovt_Stream* stream, int display_index) {
+OVT_API int ovt_stream_display_to_decode(const ovt_Stream* stream, int display_index) noexcept {
   (void)stream;
   (void)display_index;
   return -1;  // WI-1.125
 }
 
-OVT_API int ovt_stream_decode_to_display(const ovt_Stream* stream, int decode_index) {
+OVT_API int ovt_stream_decode_to_display(const ovt_Stream* stream, int decode_index) noexcept {
   (void)stream;
   (void)decode_index;
   return -1;  // WI-1.125
 }
 
-OVT_API int ovt_stream_rap_before(const ovt_Stream* stream, int decode_index) {
-  return stream == nullptr || !stream->built ? -1 : stream->raps.rap_before(decode_index);
+OVT_API int ovt_stream_rap_before(const ovt_Stream* stream, int decode_index) noexcept {
+  return ovt::api::guarded_or(
+      "index", -1, [&] { return stream == nullptr || !stream->built ? -1 : stream->raps.rap_before(decode_index); });
 }
 
-OVT_API ovt_status ovt_stream_color(ovt_Stream* stream, ovt_ColorDescription* out) {
+OVT_API ovt_status ovt_stream_color(ovt_Stream* stream, ovt_ColorDescription* out) noexcept {
+  ovt::api::clear_last_error();
   return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // chapter 10
 }
 
 OVT_API ovt_status ovt_stream_extract(ovt_Stream* stream, const uint32_t* unit_indices, size_t count,
-                                      const char* to_format, ovt_Buffer* out_bytes) {
+                                      const char* to_format, ovt_Buffer* out_bytes) noexcept {
+  ovt::api::clear_last_error();
   (void)unit_indices;
   (void)count;
   (void)to_format;
   return stream == nullptr || out_bytes == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.130
 }
 
-OVT_API ovt_status ovt_stream_min_cvs_units(ovt_Stream* stream, int decode_index, int with_sei, ovt_Buffer* out) {
+OVT_API ovt_status ovt_stream_min_cvs_units(ovt_Stream* stream, int decode_index, int with_sei,
+                                            ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   (void)decode_index;
   (void)with_sei;
   return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.130
 }
 
-OVT_API void ovt_stream_close(ovt_Stream* stream) {
+// ---- ovt/hrd.h (WI-4.112)
+// --------------------------------------------------------------------------------------------
+
+OVT_API ovt_status ovt_index_hrd_trace(ovt_Stream* stream, const ovt_HrdOptions* opts, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
+  if (out != nullptr) {
+    *out = ovt_Buffer{nullptr, 0};
+  }
+  if (stream == nullptr || out == nullptr || !stream->built) {
+    return OVT_E_INVALID_ARG;
+  }
+  idx::HrdOptions options;
+  if (opts != nullptr) {
+    // D4 d: the first version of the struct is the whole struct; a reader compares struct_size before an appended
+    // field. A caller from an older header passes a smaller struct_size, which is refused.
+    if (opts->struct_size < sizeof(ovt_HrdOptions) || opts->sched_sel_idx < 0 ||
+        opts->initial_removal_delay_override < -1) {
+      return OVT_E_INVALID_ARG;
+    }
+    options.sched_sel_idx = opts->sched_sel_idx;
+    options.nal_hrd = opts->nal_hrd != 0;
+    options.initial_removal_delay_override = opts->initial_removal_delay_override;
+  }
+  if (stream->codec == fb::Codec::AV1) {
+    return OVT_E_UNSUPPORTED;  // DEC-HRD-0001 (chapter 7 §7.4.8)
+  }
+  try {
+    const fb::StreamIndex& index = *flatbuffers::GetRoot<fb::StreamIndex>(stream->index.data());
+    const std::vector<uint8_t> trace = idx::build_hrd_trace(index, *stream->container->file->file, options,
+                                                            stream->framing == ovt::api::Framing::AnnexB);
+    return ovt::api::make_buffer(trace.data(), trace.size(), out);
+  } catch (const idx::HrdUnsupported&) {
+    return OVT_E_UNSUPPORTED;  // SYN-HRD-0001
+  } catch (...) {
+    return status_of_current_exception();
+  }
+}
+
+OVT_API void ovt_stream_close(ovt_Stream* stream) noexcept {
   delete stream;  // NOLINT(cppcoreguidelines-owning-memory): the handle was released to the C caller
 }
 

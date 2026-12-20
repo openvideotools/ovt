@@ -49,6 +49,7 @@ Item {
             ComboBox {
                 id: rowBox
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "rowModeBox"
                 model: ["Temporal layers", "Decode vs display", "Flat"]
                 Accessible.name: "Row mode"
@@ -61,6 +62,7 @@ Item {
             ComboBox {
                 id: axisBox
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "axisBox"
                 model: ["Decode", "Display"]
                 currentIndex: 1
@@ -134,6 +136,26 @@ Item {
                     acceptedButtons: Qt.RightButton
                     onTapped: contextMenu.popup()
                 }
+
+                // Touch column of §11.4.4 (WI-A.453b): the two-finger drag scrolls the ±64 frame window like the wheel
+                // (the window spans the width, so one frame is width / 128 pixels).
+                TouchHandlers {
+                    id: touchGestures
+
+                    property real carry: 0
+
+                    objectName: "refGraphTouch"
+                    anchors.fill: parent
+                    gesturesEnabled: panel.index !== null && panel.index.frameCount > 0
+                    onPinchPan: (dx, dy) => {
+                        carry += -dx * 128 / Math.max(1, graph.width)
+                        const frames = Math.trunc(carry)
+                        if (frames !== 0) {
+                            carry -= frames
+                            graph.scrollWindow(frames)
+                        }
+                    }
+                }
                 Menu {
                     id: contextMenu
 
@@ -163,6 +185,8 @@ Item {
                 model: graph.dpbKnown && panel.index ? graph.dpbChips(Selection.frameDecodeIndex) : []
 
                 delegate: Button {
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    implicitWidth: OvtStyle.hitWidth(this)
                     required property var modelData
 
                     objectName: "dpbChip"

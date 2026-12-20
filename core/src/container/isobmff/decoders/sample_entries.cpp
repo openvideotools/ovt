@@ -452,7 +452,7 @@ uint64_t decode_sample_entry(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
 
 // ---- tx3g and ftab (3GPP TS 26.245 §5.16, §5.17) -------------------------------------------------------------
 
-// SPEC-ASSUMPTION(#592): the display flag names and bit values are those of 3GPP TS 26.245 §5.16 as the
+// Spec §8.3.2 (tx3g row): the display flag names and bit values are those of 3GPP TS 26.245 §5.16 as the
 // published tools use them; the scroll direction (mask 0x180) is reported as a number.
 constexpr auto kTx3gFlags = std::to_array<FlagName>({
     {0x00000020, "scroll_in"},
@@ -626,6 +626,10 @@ uint64_t decode_tmcd_name(BoxContext& /*ctx*/, BitReader& /*br*/, FieldBuilder& 
 }
 
 }  // namespace
+
+void read_sample_entry_prefix(BoxContext& ctx, FieldBuilder& fb) {
+  sample_entry_prefix(ctx, fb);
+}
 
 void check_stsd_entry_count(fb::BoxNodeT& stsd) {
   const auto count = std::ranges::find_if(stsd.fields, [](const auto& f) { return f && f->name == "entry_count"; });

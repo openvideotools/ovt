@@ -244,7 +244,12 @@ TEST_CASE("ovt_container_open_format argument rules", "[container][open][fast]")
   CHECK(ovt_container_open_format(&handle, "nonsense", nullptr, nullptr, &c) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_open_format(&handle, "raw", nullptr, nullptr, &c) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_open_format(&handle, "mkv", nullptr, nullptr, &c) == OVT_E_INVALID_ARG);
-  CHECK(ovt_container_open_format(&handle, "ebml", nullptr, nullptr, &c) == OVT_E_UNSUPPORTED);
+  CHECK(ovt_container_open_format(&handle, "hls", nullptr, nullptr, &c) == OVT_E_UNSUPPORTED);  // no reader
+  // WI-1.131: Matroska opens with the empty-tree stub so that ovt_stream_open reaches its libavformat unit source.
+  REQUIRE(ovt_container_open_format(&handle, "ebml", nullptr, nullptr, &c) == OVT_OK);
+  CHECK(std::string(ovt_container_format(c)) == "ebml");
+  CHECK(ovt_container_track_count(c) == 0);
+  ovt_container_close(c);
   CHECK(ovt_container_open_format(nullptr, "isobmff", nullptr, nullptr, &c) == OVT_E_INVALID_ARG);
   REQUIRE(ovt_container_open_format(&handle, "raw", "16x16:yuv420p", nullptr, &c) == OVT_OK);
   CHECK(std::string(ovt_container_format(c)) == "raw");

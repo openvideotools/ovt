@@ -4,8 +4,8 @@
 // PictureController (chapter 11 §11.3.2, §11.4.4; WI-1.456): the input side of the Picture panel. It owns the
 // panel's ViewState (§10.2.3: zoom, pan, plane mode, show_cropped) and turns the panel's mouse and key input into
 // ViewState changes and Selection changes (probe, selection rectangle). It never renders and never calls the core:
-// the PictureHost item binds to its ViewState and draws (FR-GUI-030), and the decoder path (WI-2.171) listens to
-// frameWanted().
+// the PictureHost item binds to its ViewState and draws (FR-GUI-030), and the decode feed (PictureDecodeFeed, WI-1.468)
+// listens to frameWanted().
 //
 // Coordinates. "Device" coordinates are the host item's pixels (item coordinates × devicePixelRatio), with (0, 0)
 // at the top-left of the viewport; "image" coordinates are luma samples of the coded picture. The mapping is the one
@@ -24,6 +24,8 @@
 #include <QPointer>
 #include <QRect>
 #include <QString>
+
+#include <optional>
 
 #include "models/selection_model.h"
 
@@ -138,6 +140,22 @@ class PictureController : public QObject {
   // true when there was something to clear.
   Q_INVOKABLE bool escape();
 
+  // ---- Saved state (§11.5.7, WI-A.455) ----------------------------------------------------------------------------
+  // The ViewState Android saves across Activity recreation (app/src/platform/android_state.cpp).
+  struct ViewSnapshot {
+    bool fit = true;
+    double zoom = 1.0;
+    double pan_x = 0;
+    double pan_y = 0;
+    int plane_mode = 0;
+    int stage = 0;
+    bool show_cropped = true;
+  };
+  [[nodiscard]] ViewSnapshot viewSnapshot() const;
+  // Puts a saved ViewState back. Zoom and pan need the picture (pan is clamped to it): with no picture yet they wait
+  // for the next setPicture(), which then applies them instead of fitting.
+  void restoreView(const ViewSnapshot& view);
+
   // ---- Actions ------------------------------------------------------------------------------------------------------
   // The window-scope actions of the Keymap that act on the Picture (view.plane.*, view.zoom.*), given without the
   // "action." prefix. Returns true when the id is one of them.
@@ -181,7 +199,8 @@ class PictureController : public QObject {
   void rectChanged();
   void dragChanged();
   void readoutChanged();
-  // The Selection's frame changed: the decoder path (WI-2.171) decodes it and calls setPicture() with the result.
+  // The Selection's frame changed: the decode feed (WI-1.468) decodes it with the WI-2.171 playback decoder and sets it
+  // on the PictureHost, whose pictureChanged comes back here as setPicture().
   // SPEC-ASSUMPTION(#650): WI-1.456 step 1 delivers this hook; the decoder job is WI-2.171's.
   void frameWanted(int decode_index, int display_index);
 
@@ -227,6 +246,7 @@ class PictureController : public QObject {
   QPointF pan_last_;
   QJSValue sample_reader_;
   QString readout_;
+  std::optional<ViewSnapshot> pending_view_;  // zoom and pan of restoreView() waiting for a picture
 };
 
 }  // namespace ovt::app

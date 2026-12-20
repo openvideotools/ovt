@@ -6,8 +6,8 @@
 #
 #   test_symbol_leak.sh <libovt_plugin_ffmpeg.so | .dylib>
 #
-# The shared object must export exactly ovt_analysis_decoder_v1 and ovt_plugin_describe: no av*, sws*, swr* or ff_*
-# symbol of its private static FFmpeg, and nothing else. Linker-generated symbols (_init, _fini, _edata, _end,
+# The shared object must export exactly ovt_analysis_decoder_v1, ovt_playback_decoder_v1 (WI-2.171) and
+# ovt_plugin_describe: no av*, sws*, swr* or ff_* symbol of its private static FFmpeg, and nothing else. Linker-generated symbols (_init, _fini, _edata, _end,
 # __bss_start) are ignored. Exit 0 on success; otherwise prints the unexpected symbols and exits 1.
 
 set -eu
@@ -28,7 +28,7 @@ fi
 # Two greps: BSD grep (macOS) rejects an empty alternative such as `(a|)`.
 exports=$(printf '%s\n' "$exports" | grep -v -E '^(_init|_fini|_edata|_end|__bss_start)$' | grep -v '^$' | sort -u)
 
-expected=$(printf '%s\n' ovt_analysis_decoder_v1 ovt_plugin_describe)
+expected=$(printf '%s\n' ovt_analysis_decoder_v1 ovt_playback_decoder_v1 ovt_plugin_describe | sort)
 
 status=0
 leaked=$(printf '%s\n' "$exports" | grep -E '^(av|sws|swr|ff_|avpriv_)' || true)

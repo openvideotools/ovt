@@ -256,7 +256,7 @@ const RegistryEntry* BoxRegistry::lookup(std::string_view fourcc, const BoxConte
     if (auto it = by_parent_.find(as_view(ctx.ancestors.back())); it != by_parent_.end()) {
       const RegistryEntry* before = best;
       consider(it->second, false);
-      // SPEC-ASSUMPTION(#592): a "<parent>/*" decoder that wins over a table row listing that parent keeps the row's
+      // Spec §8.3.2 (#592): a "<parent>/*" decoder that wins over a table row listing that parent keeps the row's
       // kind and metadata (an `hvc1` under `stsd` stays a ContainerWithPrefix FullBox-less sample entry).
       if (best != before && best->decoder != nullptr && listed != nullptr) {
         best = merged(*listed, *best);

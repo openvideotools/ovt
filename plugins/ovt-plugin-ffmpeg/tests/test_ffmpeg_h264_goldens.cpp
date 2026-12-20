@@ -110,10 +110,18 @@ struct PluginFrame {
   std::vector<Mv> mvs;     // sorted by (y, x, list), >= 8x8 only
 };
 
-// Frames in pull() order, which is FFmpeg's output order.
+// Frames in pull() order, which is FFmpeg's output order. A field picture pair is lifted back into the frame the
+// oracles describe (macroblock row 2k + parity of the frame for row k of a field, WI-4.110): the plugin reports each
+// field as a picture of its own, in field coordinates.
 std::vector<PluginFrame> analyse(const std::vector<uint8_t>& stream, int threads) {
   std::vector<PluginFrame> frames;
+  size_t open = frames.max_size();  // the frame whose first field has been lifted and awaits the second
+  int open_parity = -1;
   for_each_frame(stream, threads, [&](const ovt::fb::FrameAnalysis* fa) {
+    const ovt::fb::PictureStructure structure = fa->frame()->structure();
+    const bool field =
+        structure == ovt::fb::PictureStructure::TopField || structure == ovt::fb::PictureStructure::BottomField;
+    const int parity = structure == ovt::fb::PictureStructure::BottomField ? 1 : 0;
     PluginFrame f;
     f.decode_index = fa->frame()->id()->decode_index();
     f.mb_w = (fa->frame()->coded_size()->w() + 15) / 16;
@@ -121,12 +129,10 @@ std::vector<PluginFrame> analyse(const std::vector<uint8_t>& stream, int threads
     f.mb_qp.assign(static_cast<size_t>(f.mb_w) * static_cast<size_t>(f.mb_h), -1000);
     const auto* blocks = fa->blocks();
     REQUIRE(blocks != nullptr);
+    // blocks[1 + n] is macroblock n of the table in raster order (also in MBAFF frames, whose rects are pair rects).
     for (uint32_t i = 1; i < blocks->size(); ++i) {
-      const ovt::fb::Block* b = blocks->Get(i);
-      const auto at = (static_cast<size_t>(b->rect()->y() / 16) * static_cast<size_t>(f.mb_w)) +
-                      static_cast<size_t>(b->rect()->x() / 16);
-      REQUIRE(at < f.mb_qp.size());
-      f.mb_qp[at] = b->qp();
+      REQUIRE(i - 1 < f.mb_qp.size());
+      f.mb_qp[i - 1] = blocks->Get(i)->qp();
     }
     for (uint32_t i = 0; fa->mvs() != nullptr && i < fa->mvs()->size(); ++i) {
       const ovt::fb::MotionVector* m = fa->mvs()->Get(i);
@@ -135,9 +141,40 @@ std::vector<PluginFrame> analyse(const std::vector<uint8_t>& stream, int threads
         f.mvs.push_back(Mv{m->list(), r->x(), r->y(), r->w(), r->h(), m->mv_x(), m->mv_y()});
       }
     }
-    std::sort(f.mvs.begin(), f.mvs.end(),
+    if (!field) {
+      open = frames.max_size();
+      std::sort(f.mvs.begin(), f.mvs.end(),
+                [](const Mv& a, const Mv& b) { return std::tie(a.y, a.x, a.list) < std::tie(b.y, b.x, b.list); });
+      frames.push_back(std::move(f));
+      return;
+    }
+    size_t at = open;
+    if (open != frames.max_size() && open_parity != parity) {  // the second field of the open frame
+      open = frames.max_size();
+    } else {  // a first field, or an unpaired one before it
+      PluginFrame lifted;
+      lifted.decode_index = f.decode_index;
+      lifted.mb_w = f.mb_w;
+      lifted.mb_h = 2 * f.mb_h;
+      lifted.mb_qp.assign(static_cast<size_t>(lifted.mb_w) * static_cast<size_t>(lifted.mb_h), -1000);
+      frames.push_back(std::move(lifted));
+      at = frames.size() - 1;
+      open = at;
+      open_parity = parity;
+    }
+    PluginFrame& target = frames[at];
+    for (int y = 0; y < f.mb_h; ++y) {
+      for (int x = 0; x < f.mb_w; ++x) {
+        target.mb_qp[(static_cast<size_t>((2 * y) + parity) * static_cast<size_t>(f.mb_w)) + static_cast<size_t>(x)] =
+            f.mb_qp[(static_cast<size_t>(y) * static_cast<size_t>(f.mb_w)) + static_cast<size_t>(x)];
+      }
+    }
+    for (Mv m : f.mvs) {
+      m.y += 16 * ((m.y / 16) + parity);
+      target.mvs.push_back(m);
+    }
+    std::sort(target.mvs.begin(), target.mvs.end(),
               [](const Mv& a, const Mv& b) { return std::tie(a.y, a.x, a.list) < std::tie(b.y, b.x, b.list); });
-    frames.push_back(std::move(f));
   });
   return frames;
 }

@@ -30,6 +30,11 @@ target_sources(ovt_render PRIVATE src/measure/linear_pass.cpp src/measure/reduce
                                   src/measure/measurer.cpp src/measure/false_color.cpp)
 # WI-4.454: waveform, vectorscope and CIE xy scope textures (§10.7.6-§10.7.7).
 target_sources(ovt_render PRIVATE src/measure/scopes.cpp src/measure/gamut_tables.cpp)
+# WI-1.412: PNG export of the picture and the view (§10.8) with the vendored lodepng (third_party/lodepng, Zlib), linked
+# statically and hidden inside libovt_render.
+add_subdirectory("${PROJECT_SOURCE_DIR}/third_party/lodepng" "${CMAKE_BINARY_DIR}/third_party/lodepng")
+target_sources(ovt_render PRIVATE src/export/png_export.cpp)
+target_link_libraries(ovt_render PRIVATE lodepng::lodepng)
 include(OvtEmbedShaders)
 ovt_embed_shaders(
   "${CMAKE_CURRENT_BINARY_DIR}/generated/measure_shaders.h"
@@ -76,9 +81,17 @@ target_sources(ovt_render PRIVATE src/overlay/overlay_colors.cpp)
 target_sources(ovt_render PRIVATE src/overlay/arrow_instances.cpp src/overlay/pass_arrows.cpp)
 # WI-2.432: grid line pass with viewport/level culling (§10.5.3).
 target_sources(ovt_render PRIVATE src/overlay/pass_lines.cpp)
+# WI-2.437: overlay cache (LRU of 8 built OverlaySets per surface, §10.5.8) and the set_overlays() lifecycle.
+target_sources(ovt_render PRIVATE src/overlay/overlay_cache.cpp)
 # WI-2.435: id buffer, readback and probe windows (§10.5.7) and the probe's CPU colour math (§10.6.3).
 target_sources(ovt_render PRIVATE src/overlay/idbuffer.cpp src/color/cpu_convert.cpp)
-foreach(shader IN ITEMS arrows diff fill hatch heatmap lines)
+# WI-2.436: deblocking edges (cell pass 7, src/shaders/deblock.glsl) and the selection / probe / rectangle marks (§10.5.6).
+target_sources(ovt_render PRIVATE src/overlay/pass_misc.cpp)
+# WI-2.433: block label strings (§10.5.5) and overlay pass 11 (block labels, sample-value text of R-ZOOM-3) from the
+# SDF atlas render/fonts/dejavu_sans_mono_sdf.h (tools/gen_sdf_atlas.py, Bitstream Vera licence in
+# render/fonts/LICENSE.DejaVu).
+target_sources(ovt_render PRIVATE src/overlay/label_text.cpp src/overlay/pass_labels.cpp)
+foreach(shader IN ITEMS arrows deblock diff fill hatch heatmap lines sdf_text)
   set(shader_src "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/${shader}.glsl")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${shader_src}")
   file(READ "${shader_src}" OVT_SHADER_TEXT)

@@ -2,9 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // The seam between `ovt cache import` and the record codecs it needs (chapter 12 §12.2.13, WI-1.509 step 4):
-// JSON -> FlatBuffer (`ovt_json_to_fb`) and the §6.9 validation rules (`ovt_validate_*`, §12.3.8).
-// SPEC-ASSUMPTION(#673): neither C function exists in core/include yet, so the seam is filled by the C API
-// wrappers once they land; until then `unavailable_record_io()` makes `import` exit 4 with a clear message.
+// JSON -> FlatBuffer and the §6.9 validation rules. record_io_c.cpp fills it from the C API (`ovt_json_to_fb`,
+// `ovt_validate_*`, §12.3.8); the tests inject fakes to reach error paths.
 
 #ifndef OVT_CLI_CMD_RECORD_IO_H
 #define OVT_CLI_CMD_RECORD_IO_H

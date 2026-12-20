@@ -44,6 +44,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   ovt::render::OverlayConfig cfg;
   cfg.layers = 0x3FFFFU;  // every OverlayLayer bit (§10.2.5); Custom (needs a host array) is left out of the sources
   cfg.heatmap = static_cast<ovt::render::HeatmapSource>(in[0] % static_cast<int>(ovt::render::HeatmapSource::Custom));
+  // High nibble of in[0]: the block label content (WI-2.433), None..BlockId.
+  cfg.label = static_cast<ovt::render::LabelContent>((in[0] >> 4U) %
+                                                     (static_cast<int>(ovt::render::LabelContent::BlockId) + 1));
   constexpr std::array<float, 4> kScales = {1.0F, 0.25F, 4.0F, 0.0F};
   cfg.mv_scale = kScales.at(in[1] & 3U);
   const auto body = in.subspan(2);
@@ -56,6 +59,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   require(set->cell_attributes.empty() || set->cell_attributes.size() == cells * 4);
   require((set->heatmap.empty() || set->heatmap.size() == cells) && set->heat_valid.size() == set->heatmap.size());
   check_arrows(set->arrows);
+  for (const auto& l : set->block_labels) {  // only leaf blocks with a non-empty string get a label
+    require(!l.text.empty() && l.min_side >= 0.0F);
+  }
   const auto span = static_cast<float>(4U << (in[1] >> 4U));
   const float x0 = static_cast<float>((in[1] >> 2U) & 3U) * span;
   ArrowInstances culled;

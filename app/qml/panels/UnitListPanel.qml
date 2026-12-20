@@ -15,7 +15,7 @@ Item {
     // The StreamIndexModel of the open file (null: empty panel).
     property var streamIndex: null
     readonly property alias units: units
-    readonly property string panelId: "units"
+    property string panelId: "units"
 
     objectName: "unitListPanel"
     implicitHeight: 260
@@ -50,6 +50,8 @@ Item {
                 model: ["All", "VCL", "Non-VCL", "SEI", "Errors only"]
 
                 delegate: Button {
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    implicitWidth: OvtStyle.hitWidth(this)
                     required property int index
                     required property string modelData
 
@@ -65,6 +67,7 @@ Item {
             TextField {
                 id: typeFilter
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "unitTypeFilter"
                 Layout.fillWidth: true
                 placeholderText: "Filter by type"
@@ -72,6 +75,8 @@ Item {
                 Accessible.name: "Unit type filter"
             }
             CheckBox {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "unitHex"
                 text: "Hex"
                 checked: units.hexNumbers
@@ -92,6 +97,7 @@ Item {
             clip: true
             model: ["#", "Type", "L/T", "Offset", "Size", "Frame", "Sample", "Flags"]
             delegate: ItemDelegate {
+                implicitWidth: OvtStyle.hitWidth(this)
                 required property int index
                 required property string modelData
 
