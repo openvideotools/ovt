@@ -61,8 +61,6 @@ nlohmann::json read_json(const fs::path& path) {
   return nlohmann::json::parse(in);
 }
 
-// ---- decoding: one display frame through the core C API ----------------------------------------------------------
-
 void check(ovt_status status, const char* what) {
   INFO(what << " -> status " << static_cast<int>(status));
   REQUIRE(status == OVT_OK);
@@ -128,8 +126,6 @@ class DecodedFrame {
   ovt_Picture* picture_ = nullptr;
 };
 
-// ---- PNG samples ----------------------------------------------------------------------------------------------------
-
 struct Image {
   unsigned width = 0;
   unsigned height = 0;
@@ -193,8 +189,6 @@ ItpStats compare(const Image& ovt, const Image& ref) {
   return ovt::render::test::delta_e_itp(std::span<const uint16_t>(ovt.rgb), 3, ovt.depth, ovt.sdr,
                                         std::span<const uint16_t>(ref.rgb), 3, ref.depth, ref.sdr);
 }
-
-// ---- the parity cases ---------------------------------------------------------------------------------------------
 
 struct Case {
   std::string golden;  // tests/golden/render/<golden>
@@ -284,8 +278,6 @@ bool same_frame(const ovt::fb::FrameId& a, const ovt::fb::FrameId& b) {
 
 }  // namespace
 
-// ---- pq_patches_1000 (committed lossless pattern; runs on every PR) ----
-
 // WI-1.412 AT2 (issue #637): the SdrPng8 export of pq_patches_1000 with BT.2390 against the mpv reference.
 TEST_CASE("render_test_parity: SdrPng8 of pq_patches_1000 f0 matches mpv (WI-1.412 AT2)",
           "[fast][render][vulkan][parity]") {
@@ -295,8 +287,6 @@ TEST_CASE("render_test_parity: SdrPng8 of pq_patches_1000 f0 matches mpv (WI-1.4
 TEST_CASE("render_test_parity: HdrPng16 of pq_patches_1000 f0 matches mpv", "[fast][render][vulkan][parity]") {
   check_hdr(run_case({"syn_pat_pq_patches_1000_f0_hdr.png", kPatternsDir / "pq_patches_1000.mp4", 0, true}));
 }
-
-// ---- syn_h265_main10_pq_hdr frame 10 (generated corpus stream; nightly corpora jobs) --------------------------------
 
 TEST_CASE("render_test_parity: AT1 syn_h265_main10_pq_hdr f10 SDR target matches mpv",
           "[render][vulkan][parity][needs-corpus]") {
@@ -309,8 +299,6 @@ TEST_CASE("render_test_parity: AT2 syn_h265_main10_pq_hdr f10 HDR (PQ) target ma
   const fs::path in = ovt::test::corpus_or_skip("syn_h265_main10_pq_hdr");
   check_hdr(run_case({"syn_h265_main10_pq_hdr_f10_hdr.png", in, 10, true}));
 }
-
-// ---- measure() parity (AT3) -----------------------------------------------------------------------------------------
 
 // AT3: Given syn_pat_pq_patches_1000 frame 0, When measure() runs, Then MaxCLL and FALL are within 1 % of
 // tests/oracles/normalize/nits_reference.py (its output for the committed pattern is the golden JSON).

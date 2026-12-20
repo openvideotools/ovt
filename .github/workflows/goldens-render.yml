@@ -73,20 +73,15 @@ jobs:
           status=0
           for ref in tests/golden/render/syn_*.png; do
             name=$(basename "${ref}")
-            echo "::group::${name}"
             python3 -I tools/imgdiff.py --mode hdr-parity "${RUNNER_TEMP}/out1/${name}" "${ref}" --p99-max 0.1 || status=1
-            echo "::endgroup::"
           done
           for nits in tests/golden/render/*.nits.json; do
             cmp "${nits}" "${RUNNER_TEMP}/out1/$(basename "${nits}")" || status=1
           done
-          python3 -I - "${RUNNER_TEMP}/out1/render-parity.json" tests/golden/render/render-parity.json <<'PY' || status=1
-          import json, sys
-          new, old = (json.load(open(p)) for p in sys.argv[1:3])
-          print(json.dumps({k: new.get(k) for k in ("mpv", "libplacebo", "libplacebo_major", "vulkan_device", "ffmpeg")}, indent=1))
-          if new["libplacebo_major"] != old["libplacebo_major"]:
-              sys.exit(f"libplacebo major {new['libplacebo_major']} != committed {old['libplacebo_major']}")
-          PY
+          new="${RUNNER_TEMP}/out1/render-parity.json"
+          jq '{mpv, libplacebo, libplacebo_major, vulkan_device, ffmpeg}' "${new}"
+          jq -e --slurpfile old tests/golden/render/render-parity.json \
+            '.libplacebo_major == $old[0].libplacebo_major' "${new}" || status=1
           exit "${status}"
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

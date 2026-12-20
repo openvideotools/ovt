@@ -205,12 +205,10 @@ class Ipc:
             msg = self._read_message()
             if "event" in msg:
                 self.events.append(msg)
-                continue
-            if msg.get("request_id") != rid:
-                continue
-            if msg.get("error") != "success":
-                raise CaptureError(f"mpv command {list(args)} failed: {msg.get('error')}")
-            return msg.get("data")
+            elif msg.get("request_id") == rid:
+                if msg.get("error") != "success":
+                    raise CaptureError(f"mpv command {list(args)} failed: {msg.get('error')}")
+                return msg.get("data")
 
     def get(self, prop: str) -> Any:
         try:

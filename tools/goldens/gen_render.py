@@ -71,11 +71,8 @@ class StepError(Exception):
     """A capture or reference step failed."""
 
 
-class MissingInput(Exception):
-    """A tool or an input file is missing."""
-
-
-# ---- PNG writer -------------------------------------------------------------------------------------------------------
+class MissingInput(StepError):
+    """A tool or an input file is missing (exit 4)."""
 
 
 def _paeth_filter(rows: np.ndarray, bpp: int) -> np.ndarray:
@@ -108,22 +105,13 @@ def encode_png(rgb: np.ndarray, depth: int, tag: str) -> bytes:
 
     ihdr = struct.pack(">IIBBBBB", width, height, depth, 2, 0, 0, 0)
     tag_chunk = chunk(b"sRGB", b"\x00") if tag == "srgb" else chunk(b"cICP", bytes([9, 16, 0, 1]))
-    return (
-        imgdiff.PNG_SIGNATURE
-        + chunk(b"IHDR", ihdr)
-        + tag_chunk
-        + chunk(b"IDAT", zlib.compress(raw, 9))
-        + chunk(b"IEND", b"")
-    )
+    body = chunk(b"IHDR", ihdr) + tag_chunk + chunk(b"IDAT", zlib.compress(raw, 9)) + chunk(b"IEND", b"")
+    return imgdiff.PNG_SIGNATURE + body
 
 
 def pixel_sha256(rgb: np.ndarray) -> str:
-    return hashlib.sha256(
-        np.ascontiguousarray(rgb).astype(">u2" if rgb.dtype == np.uint16 else np.uint8).tobytes()
-    ).hexdigest()
-
-
-# ---- steps ------------------------------------------------------------------------------------------------------------
+    data = np.ascontiguousarray(rgb).astype(">u2" if rgb.dtype == np.uint16 else np.uint8).tobytes()
+    return hashlib.sha256(data).hexdigest()
 
 
 def resolve_input(source: str, corpora: Path | None, generate_syn: bool) -> Path:
@@ -272,12 +260,9 @@ def main(argv: list[str] | None = None) -> int:
                 goldens[ref.name], info = capture(ref, src, args.out, args.mpv, work)
                 print(f"{ref.name}: {goldens[ref.name]}", file=sys.stderr)
         nits_reference(resolve_input(NITS_REF[1], None, False), NITS_REF[2], args.out / NITS_REF[0], args.ffmpeg)
-    except MissingInput as exc:
+    except StepError as exc:  # MissingInput included
         print(f"gen_render.py: {exc}", file=sys.stderr)
-        return EXIT_MISSING
-    except StepError as exc:
-        print(f"gen_render.py: {exc}", file=sys.stderr)
-        return EXIT_STEP
+        return EXIT_MISSING if isinstance(exc, MissingInput) else EXIT_STEP
     if info:
         placebo = str(info["libplacebo"])
         index.update(
