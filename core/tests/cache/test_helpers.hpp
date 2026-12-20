@@ -105,6 +105,7 @@ struct FrameSpec {
   std::uint32_t cells_h = 8;
   bool with_pts = true;           ///< FrameInfo.pts set (int64: minalign 8, as every real record)
   bool with_recon_y_ref = false;  ///< add a PlaneRef recon/Y of plane_w x plane_h 8-bit samples
+  fb::PlaneStage recon_stage = fb::PlaneStage::Reconstruction;  ///< its stage (any ubyte: corrupt-record tests)
   std::uint32_t plane_w = 64;
   std::uint32_t plane_h = 32;
 };
@@ -142,7 +143,7 @@ inline flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<fb::PlaneRef>
     flatbuffers::FlatBufferBuilder& b, const FrameSpec& spec) {
   const auto blob_id = b.CreateString("blob");
   fb::PlaneRefBuilder pb(b);
-  pb.add_stage(fb::PlaneStage::Reconstruction);
+  pb.add_stage(spec.recon_stage);
   pb.add_plane(0);
   pb.add_width(spec.plane_w);
   pb.add_height(spec.plane_h);

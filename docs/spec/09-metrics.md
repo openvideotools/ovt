@@ -970,9 +970,9 @@ For `higher_is_better = false` metrics (ΔE) the GUI labels p1/p5 as "1 %-worst"
 
 Scenes are detected once per job on the **reference** (or the distorted stream for NR jobs) and stored in `MetricsResult`-adjacent `SceneTable {cuts:[display_index], scores:[double]}` (Chapter 6 schema addition). Detector = **FFmpeg `scdet`** (`libavfilter/vf_scdet.c`, FFmpeg ≥ 7.1), own implementation (`core/src/metrics/pool/scene_cut.cpp`) that MUST reproduce it exactly:
 ```
-input: every plane p of the decoded frame at full resolution (no downscale; for 4:2:0 the two chroma planes are W/2 × H/2), b = bit depth
-sad_t   = Σ_p Σ |P_t,p − P_{t−1},p|                       (scdet get_scene_score(): s->sad() per plane, summed over all nb_planes)
-count   = Σ_p W_p · H_p                                   (total sample count of all planes)
+input: the planes P of the decoded frame at full resolution (no downscale), b = bit depth; P = {luma} for planar YUV and 4:0:0 (vf_scdet.c config_input(): is_yuv ⇒ nb_planes = 1), P = all planes for planar RGB (#850)
+sad_t   = Σ_{p∈P} Σ |P_t,p − P_{t−1},p|                   (scdet get_scene_score(): s->sad() per plane, summed over nb_planes)
+count   = Σ_{p∈P} W_p · H_p                               (sample count of the summed planes: W · H for YUV)
 mafd_t  = sad_t · 100 / count / (1 << b)                  (scdet: (double)sad * 100.0 / count / (1ULL << bitdepth))
 diff_t  = |mafd_t − mafd_{t−1}|
 score_t = clip( min(mafd_t, diff_t), 0, 100 )
@@ -980,7 +980,7 @@ cut at t when score_t ≥ threshold                         (default threshold 1
 frame 0 has no predecessor: no mafd is computed, mafd_{−1} := 0 for frame 1, score_0 = 0 (never a cut)
 a frame whose dimensions differ from its predecessor gets score 0 and does not update mafd_{t−1} (scdet behaviour)
 ```
-A luma-only SAD would give different `mafd` values on every stream with chroma and therefore different cuts; OVT MUST sum all planes (D31).
+An all-planes SAD would give different `mafd` values on every stream with chroma (`netflix_src01_hrc00_576x324` frame 1: luma-only 3.98347 = FFmpeg's `lavfi.scd.mafd=3.983`, all planes 2.85135) and therefore different cuts; OVT MUST follow `vf_scdet.c`'s plane rule: luma only for YUV and 4:0:0, all planes for planar RGB (OVT: colour description with `MatrixCoefficients` 0) (D31, #850).
 `scdet` is driven on the same decoded frames in the same pixel format (`-vf scdet=threshold=10` on the Y4M dump of the reference); the per-frame `lavfi.scd.score` and `lavfi.scd.mafd` metadata values are the oracle quantities.
 Alternative source when VMAF ran: `"scene.source":"vmaf_motion"` uses `integer_motion2 ≥ threshold_motion` (default 15.0). Per-scene pooled rows (mean/min/harmonic per scene) are produced for every metric; the oracle for the detector is FFmpeg `scdet` with `threshold=10` on the Netflix test vectors and on 10 corpus clips: identical cut frame indices, and `|mafd − lavfi.scd.mafd| ≤ 1e-3` per frame (FFmpeg prints `%f`).
 
@@ -1292,7 +1292,7 @@ All WIs below use the backbone template (§0.1.6). Phase-3 items are WI-3.300–
 **Produces:** `core/src/metrics/pool/{pooling.cpp,scene_cut.cpp,grouping.cpp}`, `tests/oracles/run_ffmpeg_scdet.py`.
 **Interface:** `MetricsResult.pooled_*`, `pooling[]` (`PoolingResult`), `scenes[]` (`SceneSegment`), `groups[]` (export-level, chapter 06 §6.5).
 **Steps:** 1. Mean/harmonic/min/p1/p5/std with NaN handling. 2. scdet-equivalent detector. 3. Groups by scene/type/tid. 4. Harmonic-mean parity with `vmaf_score_pooled`.
-**Acceptance tests:** 1. Given the Netflix pair VMAF series, When pooled, Then `pooled_harmonic[0]` equals `vmaf_score_pooled(HARMONIC_MEAN)` within 1e-9. 2. Given `syn_scenes_5cuts` and 9 further corpus clips (4:2:0 8-bit and 10-bit), When scene detection runs, Then the cut list equals FFmpeg `scdet=threshold=10` exactly and every per-frame `mafd` is within 1e-3 of `lavfi.scd.mafd` (all planes summed, §9.8.2). 3. Given values `[1,2,3,4,5]`, When pooled, Then `p5 == 1.2` (linear interpolation).
+**Acceptance tests:** 1. Given the Netflix pair VMAF series, When pooled, Then `pooled_harmonic[0]` equals `vmaf_score_pooled(HARMONIC_MEAN)` within 1e-9. 2. Given `syn_scenes_5cuts` and 9 further corpus clips (4:2:0 8-bit and 10-bit), When scene detection runs, Then the cut list equals FFmpeg `scdet=threshold=10` exactly and every per-frame `mafd` is within 1e-3 of `lavfi.scd.mafd` (plane rule of §9.8.2, #850; under FFmpeg n7.1.1 `syn_scenes_5cuts` yields 7 cuts, the 5 designed ones plus frames 82 and 101 where the generated content itself crosses the threshold, and the golden records 7). 3. Given values `[1,2,3,4,5]`, When pooled, Then `p5 == 1.2` (linear interpolation).
 **Size:** M.
 **Notes / pitfalls:** libvmaf's harmonic mean adds 1 before inverting; population std, not sample std.
 
@@ -1525,7 +1525,7 @@ Every term this chapter uses is defined in chapter 2 (Glossary). The entries bel
 * **PU21** — perceptually uniform encoding of absolute luminance (Mantiuk & Azimi 2021; `banding_glare` variant) enabling PU-PSNR/PU-SSIM on HDR content.
 * **PSNR-HVS(-M)** — DCT-domain PSNR with contrast-sensitivity weighting (and masking), from Daala tools, available in libvmaf.
 * **RdPoint / RD curve** — a (`bitrate_kbps`, `quality`, `label`) triple and a sorted `[RdPoint]` vector of them for one encoder configuration (chapter 06 §6.5).
-* **Scene cut (scdet)** — frame where `min(mafd, |Δmafd|) ≥ 10`, with `mafd` = mean absolute frame difference summed over all planes as a percentage of full scale (`sad·100/N/2^b`, `N` = sample count of all planes), exactly as FFmpeg `vf_scdet.c` computes it.
+* **Scene cut (scdet)** — frame where `min(mafd, |Δmafd|) ≥ 10`, with `mafd` = mean absolute frame difference of the luma plane (all planes for planar RGB) as a percentage of full scale (`sad·100/N/2^b`, `N` = sample count of the summed planes), exactly as FFmpeg `vf_scdet.c` computes it (§9.8.2, #850).
 * **Sidecar (metric)** — an out-of-process metric implementation speaking the JSON Lines + shared-memory protocol of §9.7 (Python research metrics).
 * **Signature (alignment)** — 32×18 area-downscaled, mean-removed luma thumbnail of a frame.
 * **SI / TI** — ITU-T P.910 spatial (Sobel std) and temporal (frame-difference std) information; 2008 and 2023 definitions.

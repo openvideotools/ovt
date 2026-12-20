@@ -65,7 +65,7 @@ TEST_CASE("container C API: NULL handles and outputs are OVT_E_INVALID_ARG", "[c
   CHECK(ovt_container_open(nullptr, &c) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_open_manifest("https://example.invalid/a.mpd", nullptr, nullptr) == OVT_E_INVALID_ARG);
   c = reinterpret_cast<ovt_Container*>(0x1);
-  CHECK(ovt_container_open_manifest("https://example.invalid/a.mpd", nullptr, &c) == OVT_E_UNSUPPORTED);  // phase 4
+  CHECK(ovt_container_open_manifest("/nonexistent/ovt-test/a.mpd", nullptr, &c) == OVT_E_IO);
   CHECK(c == nullptr);
   CHECK(std::string(ovt_container_format(nullptr)) == "unknown");
   CHECK(ovt_container_tree(nullptr).data == nullptr);
@@ -156,12 +156,13 @@ TEST_CASE("container C API: exceptions while opening become statuses", "[contain
 TEST_CASE("container C API: expand without a reader, and a throwing reader", "[container][open][fast]") {
   ovt_File handle{std::make_unique<ovt::io::MemoryFile>(Bytes(8, 0))};
   // The handle is an aggregate (container.hpp); tests build it directly to reach paths no shipped reader takes.
-  auto* bare = new ovt_Container{&handle, ovt::container::Format::Ivf, nullptr, {}, {}};
+  auto* bare = new ovt_Container{&handle, ovt::container::Format::Ivf, nullptr, {}, {}, false, {}, nullptr};
   CHECK(ovt_container_expand(bare, 0) == OVT_E_UNSUPPORTED);
   CHECK(ovt_container_track_count(bare) == 0);
   ovt_container_close(bare);
 
-  auto* throwing = new ovt_Container{&handle, ovt::container::Format::Ivf, std::make_unique<ThrowingReader>(), {}, {}};
+  auto* throwing = new ovt_Container{
+      &handle, ovt::container::Format::Ivf, std::make_unique<ThrowingReader>(), {}, {}, false, {}, nullptr};
   CHECK(ovt_container_expand(throwing, 0) == OVT_E_IO);
   CHECK(ovt_container_track_count(throwing) == 0);
   // The Reader defaults: no raw format, no sample table.

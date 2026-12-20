@@ -20,6 +20,7 @@
 #include <string>
 #include <utility>
 
+#include "api/last_error.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/log.hpp"
@@ -28,22 +29,10 @@
 
 namespace {
 
-// Runs `fn` and turns any exception into an ovt_status.
+// Runs `fn` and turns any exception into an ovt_status, recording it as the thread's last error (§12.3.3).
 template <class Fn>
 ovt_status guarded(Fn&& fn) noexcept {
-  try {
-    return std::forward<Fn>(fn)();
-  } catch (const ovt::io::IoError& e) {
-    try {
-      OVT_LOG(ovt::log::Level::Debug, "io", "{}", e.what());
-    } catch (...) {  // NOLINT(bugprone-empty-catch): logging must not change the status
-    }
-    return e.code;
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  return ovt::api::guarded("io", std::forward<Fn>(fn));
 }
 
 void close_fd(int fd) noexcept {
@@ -54,7 +43,8 @@ void close_fd(int fd) noexcept {
 
 extern "C" {
 
-OVT_API ovt_status ovt_file_open(const char* path, ovt_File** out) {
+OVT_API ovt_status ovt_file_open(const char* path, ovt_File** out) noexcept {
+  ovt::api::clear_last_error();
   if (out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -71,7 +61,8 @@ OVT_API ovt_status ovt_file_open(const char* path, ovt_File** out) {
 }
 
 OVT_API ovt_status ovt_file_open_fd(int fd, uint64_t size, int take_ownership, const char* display_name,
-                                    ovt_File** out) {
+                                    ovt_File** out) noexcept {
+  ovt::api::clear_last_error();
   if (out == nullptr || fd < 0) {
     if (take_ownership != 0 && fd >= 0) {
       close_fd(fd);  // ownership passes at the call, even when the call fails
@@ -114,11 +105,12 @@ OVT_API ovt_status ovt_file_open_fd(int fd, uint64_t size, int take_ownership, c
   });
 }
 
-OVT_API uint64_t ovt_file_size(const ovt_File* file) {
+OVT_API uint64_t ovt_file_size(const ovt_File* file) noexcept {
   return file != nullptr ? file->file->size() : 0;
 }
 
-OVT_API ovt_status ovt_file_read(ovt_File* file, uint64_t offset, uint8_t* dst, size_t len, size_t* out_read) {
+OVT_API ovt_status ovt_file_read(ovt_File* file, uint64_t offset, uint8_t* dst, size_t len, size_t* out_read) noexcept {
+  ovt::api::clear_last_error();
   if (out_read != nullptr) {
     *out_read = 0;
   }
@@ -134,11 +126,11 @@ OVT_API ovt_status ovt_file_read(ovt_File* file, uint64_t offset, uint8_t* dst, 
   });
 }
 
-OVT_API const char* ovt_file_display_name(const ovt_File* file) {
+OVT_API const char* ovt_file_display_name(const ovt_File* file) noexcept {
   return file != nullptr ? file->file->info().display_name.c_str() : nullptr;
 }
 
-OVT_API void ovt_file_close(ovt_File* file) {
+OVT_API void ovt_file_close(ovt_File* file) noexcept {
   delete file;  // NOLINT(cppcoreguidelines-owning-memory): the handle came from unique_ptr::release()
 }
 

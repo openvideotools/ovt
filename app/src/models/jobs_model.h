@@ -103,7 +103,11 @@ class JobsModel : public QAbstractListModel {
   Q_INVOKABLE void cancelAll();
   // Close-file cancellation (§11.7): cancels the owner's jobs and waits up to kCancelWait for them; the ones that
   // did not stop are detached (dropped from the list, their results ignored) and reported with jobDetached().
-  void cancelOwner(const QString& owner, std::chrono::milliseconds wait = kCancelWait);
+  // Returns true when every job of the owner has finished; false when some were detached (WI-2.490: the owner then
+  // keeps what those jobs use alive until ownerIdle()).
+  bool cancelOwner(const QString& owner, std::chrono::milliseconds wait = kCancelWait);
+  // True while a job of `owner` has not finished, listed or detached.
+  [[nodiscard]] bool ownerBusy(const QString& owner) const;
   Q_INVOKABLE void clearFinished();
 
   // Reads progress, moves finished jobs to their final state and drops the expired ones. The timer calls it.
@@ -124,6 +128,8 @@ class JobsModel : public QAbstractListModel {
   void jobFinished(quint64 id, int status);
   // GUI-JOB-0001: the job did not stop within the wait and runs on in the background.
   void jobDetached(const QString& name);
+  // The last detached job of `owner` has finished (polled by tick()).
+  void ownerIdle(const QString& owner);
 
  private:
   struct Entry;
@@ -136,6 +142,8 @@ class JobsModel : public QAbstractListModel {
   QThreadPool pool_;
   QTimer timer_;
   std::vector<std::unique_ptr<Entry>> entries_;
+  // Jobs dropped by cancelOwner() that were still running: owner and the state the worker still writes.
+  std::vector<std::pair<QString, std::shared_ptr<JobContext::Shared>>> detached_;
   quint64 next_id_ = 1;
 };
 

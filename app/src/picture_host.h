@@ -12,6 +12,11 @@
 //   anything else   Interop::None: the surface renders on its own device and the renderer uploads a CPU copy (no
 //                   zero-copy row exists for it in phase 1; Android's GlTexture host is WI-A.403).
 //
+// NATIVE mode (WI-1.463, §10.1.2): with a NativeSurfaceHost attached, the renderer follows the host's target: it calls
+// VideoSurface::retarget() with the host's child-window target (macOS: the CAMetalLayer) and from then on renders and
+// presents there, drawing only the background into the item; when the host goes back to EMBEDDED it retargets to the
+// OffscreenTexture of the item's size. The surface and its uploaded frames are kept across both switches (§10.2.7).
+//
 // Video and overlays are never drawn with scene-graph primitives (FR-GUI-030). Requires Qt 6.7 (QQuickRhiItem); the
 // build compiles this file only then (app/CMakeLists.txt, OVT_HAVE_PICTURE_HOST).
 
@@ -20,6 +25,9 @@
 
 #include <QtQml/qqmlregistration.h>
 #include <QColor>
+#include <QMetaObject>
+#include <QPoint>
+#include <QPointer>
 #include <QQuickRhiItem>
 #include <QRect>
 #include <QString>
@@ -28,18 +36,24 @@
 #include <cstdint>
 #include <memory>
 
+#include "native_surface_host.h"
 #include "picture_frame.h"
+#include "picture_overlays.h"
 
 namespace ovt::app {
 
 // What the renderer last reported to the item (copied in QQuickRhiItemRenderer::synchronize, when the GUI thread
 // is blocked).
 struct PictureHostStats {
-  QString interop;          // "vulkan-shared-device", "metal-texture", "cpu-copy" or "" before the first frame
-  QString error;            // VideoSurface::last_error() or the renderer's own reason; "" when none
-  int surface_resizes = 0;  // VideoSurface::resize() calls since the surface was created
-  int frames_rendered = 0;  // render() calls that drew the surface's texture
-  int surface_width = 0;    // the OffscreenTexture target size in device pixels
+  QString interop;      // "vulkan-shared-device", "metal-texture", "cpu-copy" or "" before the first frame
+  QString error;        // VideoSurface::last_error() or the renderer's own reason; "" when none
+  bool native = false;  // the surface presents to the NativeSurfaceHost's target (WI-1.463)
+  QString encoding;     // VideoSurface::active_encoding(): "Srgb8", "ScRgbLinear16F", "Pq10", "Hlg10"; "" before
+  std::uint64_t native_failed = 0;  // the host target generation whose retarget() to NATIVE failed; 0 = none
+  int native_frames = 0;            // NATIVE renders (presents) since the surface was created
+  int surface_resizes = 0;          // VideoSurface::resize() calls since the surface was created
+  int frames_rendered = 0;          // render() calls that drew the surface's texture
+  int surface_width = 0;            // the OffscreenTexture target size in device pixels
   int surface_height = 0;
 };
 
@@ -78,11 +92,30 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(int pictureHeight READ picture_height NOTIFY pictureChanged)
   // Picture::crop (conformance window / render_size, luma samples); a null rect when the picture has none.
   Q_PROPERTY(QRect crop READ crop NOTIFY pictureChanged)
+  // ovt_ColorDescription.transfer of the picture (H.273: 16 PQ, 18 HLG); 0 without one. The Tone-mapped badge
+  // (FR-HDR-007, WI-1.468) shows for PQ and HLG input on an SDR output.
+  Q_PROPERTY(int pictureTransfer READ picture_transfer NOTIFY pictureChanged)
+  // The pinned probe and the selection rectangle (luma samples; (-1, -1) / empty = none), drawn by libplacebo's
+  // overlay passes (OverlayConfig.probe_x/y, selection_rect; chapter 10 §10.5.6 pass 12, WI-2.436, issue #650).
+  Q_PROPERTY(QPoint probe READ probe WRITE set_probe NOTIFY viewChanged)
+  Q_PROPERTY(QRect selectionRect READ selection_rect WRITE set_selection_rect NOTIFY viewChanged)
+  // The overlay snapshot source (a PictureOverlayFeed, WI-2.481b): the active mode's OverlayConfig and the on-screen
+  // frame's FrameAnalysis, drawn with the probe and selection above. Null = probe and selection only.
+  Q_PROPERTY(QObject* overlaySource READ overlay_source WRITE set_overlay_source NOTIFY overlaySourceChanged)
   // Renderer state for the status strip and the tests.
   Q_PROPERTY(QString interop READ interop NOTIFY statsChanged)
   Q_PROPERTY(QString lastError READ last_error NOTIFY statsChanged)
   Q_PROPERTY(int surfaceResizes READ surface_resizes NOTIFY statsChanged)
   Q_PROPERTY(int framesRendered READ frames_rendered NOTIFY statsChanged)
+  // NATIVE mode (WI-1.463): the host whose target the renderer follows (null = always EMBEDDED), whether the surface
+  // presents there now, and the surface's output encoding (DisplayCaps.outputEncoding, the status bar).
+  Q_PROPERTY(ovt::app::NativeSurfaceHost* nativeHost READ native_host WRITE set_native_host NOTIFY nativeHostChanged)
+  Q_PROPERTY(bool nativeActive READ native_active NOTIFY statsChanged)
+  Q_PROPERTY(QString outputEncoding READ output_encoding NOTIFY statsChanged)
+  // HDR monitor window (WI-1.463b, §11.2.1): the host whose picture this one shows (the main window's Picture). Every
+  // picture the followed host takes (set_picture, the A/B swap) is set here in the same event-loop turn, so this
+  // item's next frame shows it and the frame is decoded once. null = the host is fed on its own.
+  Q_PROPERTY(ovt::app::PictureHost* follow READ follow WRITE set_follow NOTIFY followChanged)
 
  public:
   explicit PictureHost(QQuickItem* parent = nullptr);
@@ -123,7 +156,17 @@ class PictureHost : public QQuickRhiItem {
   [[nodiscard]] bool dither() const noexcept { return dither_; }
   void set_dither(bool on) { set_view(dither_, on); }
 
+  [[nodiscard]] QPoint probe() const noexcept { return probe_; }
+  void set_probe(QPoint p) { set_view(probe_, p.x() >= 0 && p.y() >= 0 ? p : QPoint(-1, -1)); }
+  [[nodiscard]] QRect selection_rect() const noexcept { return selection_rect_; }
+  void set_selection_rect(QRect r) { set_view(selection_rect_, r.width() > 0 && r.height() > 0 ? r : QRect()); }
+
   [[nodiscard]] bool has_picture() const noexcept { return frame_ != nullptr; }
+
+  [[nodiscard]] QObject* overlay_source() const { return overlay_object_; }
+  // `source` must be a QObject that is also an OverlaySnapshotSource and has a snapshotChanged() signal; anything
+  // else clears the source.
+  void set_overlay_source(QObject* source);
 
   // ---- Compare (slot B) ------------------------------------------------------------------------------------------
   [[nodiscard]] int compare_kind() const noexcept { return compare_kind_; }
@@ -151,6 +194,9 @@ class PictureHost : public QQuickRhiItem {
   Q_INVOKABLE void swapAB();
   Q_INVOKABLE void clearB();
   [[nodiscard]] int picture_width() const noexcept;
+  [[nodiscard]] int picture_transfer() const noexcept {
+    return frame_ != nullptr ? static_cast<int>(frame_->picture.color.transfer) : 0;
+  }
   [[nodiscard]] int picture_height() const noexcept;
   [[nodiscard]] QRect crop() const;
   // The [Y, U, V] code values of the picture at luma sample (x, y) (chroma: the sample covering it), for the Picture
@@ -162,7 +208,13 @@ class PictureHost : public QQuickRhiItem {
   [[nodiscard]] QString last_error() const { return stats_.error; }
   [[nodiscard]] int surface_resizes() const noexcept { return stats_.surface_resizes; }
   [[nodiscard]] int frames_rendered() const noexcept { return stats_.frames_rendered; }
+  [[nodiscard]] NativeSurfaceHost* native_host() const { return native_host_; }
+  void set_native_host(NativeSurfaceHost* host);
+  [[nodiscard]] bool native_active() const noexcept { return stats_.native; }
+  [[nodiscard]] QString output_encoding() const { return stats_.encoding; }
   [[nodiscard]] const PictureHostStats& stats() const noexcept { return stats_; }
+  [[nodiscard]] PictureHost* follow() const { return follow_; }
+  void set_follow(PictureHost* source);
 
   // Called by the renderer during synchronize() (GUI thread blocked); the change signal is queued to the GUI thread.
   void report_stats(const PictureHostStats& stats);
@@ -172,6 +224,9 @@ class PictureHost : public QQuickRhiItem {
   void compareChanged();
   void pictureChanged();
   void statsChanged();
+  void nativeHostChanged();
+  void overlaySourceChanged();
+  void followChanged();
 
  protected:
   QQuickRhiItemRenderer* createRenderer() override;
@@ -216,7 +271,18 @@ class PictureHost : public QQuickRhiItem {
   bool false_color_ = false;
   bool gamut_clip_overlay_ = false;
   bool dither_ = true;
+  QPoint probe_{-1, -1};
+  QRect selection_rect_;
   PictureHostStats stats_;
+  QPointer<QObject> overlay_object_;
+  OverlaySnapshotSource* overlay_source_ = nullptr;
+  QMetaObject::Connection overlay_connection_;
+  QPointer<NativeSurfaceHost> native_host_;
+  QMetaObject::Connection native_target_connection_;
+  QMetaObject::Connection native_refresh_connection_;
+  QPointer<PictureHost> follow_;
+  QMetaObject::Connection follow_connection_;
+  QMetaObject::Connection follow_destroyed_connection_;
 };
 
 }  // namespace ovt::app

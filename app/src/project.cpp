@@ -266,7 +266,11 @@ QString Project::addFile(const QString& path, FileRole role, int track_index, st
 }
 
 bool Project::removeFile(const QString& id) {
-  const auto it = std::ranges::find(files_, id, &ProjectFile::id);
+  if (file(id) == nullptr) {
+    return false;
+  }
+  Q_EMIT fileClosing(id);
+  const auto it = std::ranges::find(files_, id, &ProjectFile::id);  // a slot may not change files_, but re-find
   if (it == files_.end()) {
     return false;
   }
@@ -317,6 +321,24 @@ void Project::noteSourceHash(const QString& id, const QString& hex) {
   }
 }
 
+void Project::setFileError(const QString& id, const QString& code, const QString& message) {
+  const auto it = std::ranges::find(files_, id, &ProjectFile::id);
+  if (it == files_.end()) {
+    return;
+  }
+  it->error_code = code;
+  it->error_message = message;
+  raise(code, QStringLiteral("Error"), message);
+  Q_EMIT filesChanged();
+}
+
+void Project::closingAll() {
+  const QVector<ProjectFile> closing = files_;
+  for (const ProjectFile& f : closing) {
+    Q_EMIT fileClosing(f.id);
+  }
+}
+
 void Project::openFile(const QString& path_or_url) {
   const QString path = normalise(path_or_url);
   if (path.endsWith(QLatin1String(".ovtproj"), Qt::CaseInsensitive)) {
@@ -346,6 +368,7 @@ void Project::openAs(const QString& path_or_url, int choice) {
     return;
   }
   if (choice == Replace) {
+    closingAll();
     files_.clear();
     active_file_.clear();
     Q_EMIT fileOpened(addFile(path_or_url, FileRole::Single));
@@ -380,6 +403,7 @@ bool Project::launchNewWindow(const QString& path_or_url) {
 }
 
 void Project::closeAll() {
+  closingAll();
   files_.clear();
   active_file_.clear();
   path_.clear();
@@ -498,6 +522,7 @@ bool Project::readDocument(const QString& path, const QString& base_dir, bool ma
     return false;
   }
   const QJsonObject obj = doc.object();
+  closingAll();
   files_.clear();
   next_id_ = 1;
   const QDir base(base_dir);
@@ -535,7 +560,18 @@ bool Project::readDocument(const QString& path, const QString& base_dir, bool ma
   }
   setDirty(!mark_clean);
   Q_EMIT filesChanged();
+  openedAll();
   return true;
+}
+
+void Project::openedAll() {
+  // Raw YUV has no coded stream to index; a missing file stays in its error state.
+  const QVector<ProjectFile> loaded = files_;
+  for (const ProjectFile& f : loaded) {
+    if (f.error_code.isEmpty() && !f.raw_format.has_value()) {
+      Q_EMIT fileOpened(f.id);
+    }
+  }
 }
 
 bool Project::load(const QString& path) {

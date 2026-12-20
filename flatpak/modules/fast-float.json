@@ -1,0 +1,26 @@
+{
+  "builddir": true,
+  "buildsystem": "cmake-ninja",
+  "cleanup": [
+    "/include",
+    "/lib/cmake",
+    "/lib/pkgconfig",
+    "/lib/*.a",
+    "/share/pkgconfig",
+    "/share/man"
+  ],
+  "config-opts": [
+    "-DCMAKE_BUILD_TYPE=Release",
+    "-DBUILD_SHARED_LIBS=OFF",
+    "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
+    "-DFASTFLOAT_TEST=OFF"
+  ],
+  "name": "fast-float",
+  "sources": [
+    {
+      "sha512": "e8d2776eee3c7a5445feebc489f222acc3b2ab6043689d1743e4af8e6a44ea09e84b20c226b364b61fc6e6871523402b95cfe36a8c354c558e3a68d052f936db",
+      "type": "archive",
+      "url": "https://github.com/fastfloat/fast_float/archive/v8.3.1.tar.gz"
+    }
+  ]
+}

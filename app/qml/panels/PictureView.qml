@@ -5,6 +5,19 @@
 // whole canvas, drawing with the ViewState of the panel's PictureController, with the §11.8 empty-state sentence
 // while nothing is decoded and the renderer's error when it has one. Only part of the module where PictureHost exists
 // (app/CMakeLists.txt); PicturePanel.qml loads it by URL.
+//
+// NATIVE mode (WI-1.463, §11.2.1): the NativeSurfaceHost below puts a child window over the PictureHost while HDR
+// output is requested (HdrView.hdrOutput: View ▸ HDR output, Ctrl+H, the toolbar and HDR panel toggles) on an
+// HDR-capable display, and hides it while a popup is open over the picture (§11.5.5 item 3). The host follows it.
+//
+// HDR monitor window (WI-1.463b, `monitor`): the PictureHost follows the main window's host (HdrMonitor.source), and
+// the NATIVE host takes the monitor window's own request (HdrMonitor.hdrOutput, its Ctrl+H) and display description
+// (HdrMonitor.caps), so each window switches to NATIVE on its own. A main-window view registers its host as the source.
+//
+// Decode feed (WI-1.468): in the main window a PictureDecodeFeed decodes the frame the controller asks for
+// (frameWanted) from the active file and sets it on the host; meanwhile the §11.3.2 loading state dims the picture
+// under a spinner, and a failed decode keeps the last picture under a red message. The ToneMapBadge (FR-HDR-007) shows
+// while the host outputs SDR for HDR input.
 
 import QtQuick
 import QtQuick.Controls
@@ -18,6 +31,9 @@ Item {
     // The panel's CompareController (WI-2.486); null leaves the host on Single.
     property CompareController compare: null
     readonly property alias host: host
+    // True in the HDR monitor window (set by PicturePanel when loaded).
+    property bool monitor: false
+    readonly property var displayCaps: view.monitor ? HdrMonitor.caps : DisplayCaps
 
     PictureHost {
         id: host
@@ -30,6 +46,11 @@ Item {
         panY: view.controller ? view.controller.panY : 0
         planeMode: view.controller ? view.controller.planeMode : 0
         showCropped: view.controller ? view.controller.showCropped : true
+        // The pinned probe and the selection rectangle (the one being dragged, else the committed one) are drawn by
+        // the renderer's overlay passes (chapter 10 §10.5.6 pass 12, WI-2.436, issue #650).
+        probe: view.controller && view.controller.hasPicture ? view.controller.probe : Qt.point(-1, -1)
+        selectionRect: !view.controller ? Qt.rect(0, 0, 0, 0)
+                       : (view.controller.dragRect.width > 0 ? view.controller.dragRect : view.controller.selectionRect)
         // The HDR fields of the ViewState come from the HDR panel's Display tab (WI-1.462).
         toneMap: HdrView.toneMap
         gamutMap: HdrView.gamutMap
@@ -38,6 +59,9 @@ Item {
         falseColor: HdrView.falseColor
         gamutClipOverlay: HdrView.gamutClipOverlay
         dither: HdrView.dither
+        nativeHost: nativeHost
+        // The active overlay mode and the frame's FrameAnalysis (WI-2.481b).
+        overlaySource: overlayFeed
 
         compareKind: view.compare ? view.compare.kind : 0
         splitAxis: view.compare ? view.compare.splitAxis : 0
@@ -48,6 +72,48 @@ Item {
         flickerPeriodMs: view.compare ? view.compare.flickerPeriodMs : 500
 
         onPictureChanged: view.pushPicture()
+        // The Display Capabilities panel and the status bar show the encoding in use ("Srgb8" while EMBEDDED).
+        onOutputEncodingChanged: view.displayCaps.outputEncoding = host.outputEncoding
+    }
+
+    // Follows OverlayModes, the analysis store and the frame on screen; asks for the analysis when a mode needs it.
+    PictureOverlayFeed {
+        id: overlayFeed
+
+        modes: view.monitor ? null : OverlayModes
+        store: AnalysisHost.store
+        frameDecodeIndex: Selection.frameDecodeIndex
+    }
+
+    // The monitor's host shows the main window's picture (WI-1.463b).
+    Binding {
+        target: host
+        property: "follow"
+        value: HdrMonitor.source
+        when: view.monitor
+    }
+
+    // The main window's decoded pictures (WI-1.468); the monitor follows them and has no feed of its own.
+    PictureDecodeFeed {
+        id: feed
+
+        objectName: "pictureDecodeFeed"
+        controller: view.monitor ? null : view.controller
+        sessions: view.monitor || !view.controller ? null : StreamSessions
+        jobs: JobsModel
+        host: host
+    }
+    readonly property alias feed: feed
+
+    NativeSurfaceHost {
+        id: nativeHost
+
+        item: host
+        overlay: view.Overlay.overlay
+        requested: view.monitor ? HdrMonitor.hdrOutput : HdrView.hdrOutput
+        hdrCapable: view.displayCaps.hdrCapable
+        headroom: view.displayCaps.headroom
+        encoding: HdrView.macEncoding
     }
 
     // The controller asks, the host does: snapshot A into slot B, swap, clear.
@@ -70,11 +136,88 @@ Item {
 
     onControllerChanged: pushPicture()
 
+    // Main-window hosts are what the HDR monitor window follows. Later than onCompleted: PicturePanel sets `monitor`
+    // in the Loader's onLoaded.
+    function syncMonitorSource() {
+        if (view.monitor)
+            HdrMonitor.unregisterSource(host)
+        else
+            HdrMonitor.registerSource(host)
+    }
+    onMonitorChanged: syncMonitorSource()
+    Component.onCompleted: Qt.callLater(view.syncMonitorSource)
+    Component.onDestruction: HdrMonitor.unregisterSource(host)
+
     EmptyState {
         id: emptyState
 
         anchors.fill: parent
         visible: !host.hasPicture || host.lastError !== ""
-        text: host.lastError !== "" ? host.lastError : emptyState.textFor("picture")
+        text: host.lastError !== "" ? host.lastError : (feed.error !== "" ? feed.error : emptyState.textFor("picture"))
+    }
+
+    // §11.3.2 loading: the previous picture dimmed under a spinner, after a short delay so that stepping through
+    // frames that decode quickly does not flicker.
+    property bool loadingShown: false
+    Timer {
+        interval: 150
+        running: feed.loading
+        onTriggered: view.loadingShown = true
+    }
+    Connections {
+        target: feed
+
+        function onLoadingChanged() {
+            if (!feed.loading)
+                view.loadingShown = false
+        }
+    }
+    Rectangle {
+        objectName: "pictureLoading"
+        anchors.fill: parent
+        visible: view.loadingShown
+        color: Qt.rgba(0, 0, 0, 0.4)
+
+        BusyIndicator {
+            anchors.centerIn: parent
+            running: parent.visible
+        }
+    }
+
+    // §11.3.2 error: the last decoded picture stays; the message says why the frame did not decode.
+    Rectangle {
+        objectName: "pictureDecodeError"
+        anchors.left: parent.left
+        anchors.bottom: parent.bottom
+        anchors.margins: OvtStyle.spacing
+        visible: feed.error !== "" && host.hasPicture
+        width: Math.min(errorLabel.implicitWidth + OvtStyle.spacing * 2, parent.width - OvtStyle.spacing * 2)
+        height: errorLabel.implicitHeight + OvtStyle.spacing
+        radius: OvtStyle.radius
+        color: OvtStyle.error
+
+        Label {
+            id: errorLabel
+
+            anchors.fill: parent
+            anchors.leftMargin: OvtStyle.spacing
+            anchors.rightMargin: OvtStyle.spacing
+            verticalAlignment: Text.AlignVCenter
+            text: feed.error
+            color: "#ffffff"
+            elide: Text.ElideRight
+        }
+    }
+
+    // FR-HDR-007: SDR output of HDR input says so, with the function and the mapping.
+    ToneMapBadge {
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: OvtStyle.spacing
+        transfer: host.pictureTransfer
+        encoding: host.outputEncoding
+        toneMap: HdrView.toneMap
+        targetPeakOverride: HdrView.targetPeakOverride
+        clipNits: HdrView.clipNits
     }
 }

@@ -6,8 +6,12 @@
 # part of libovt-core (chapter 0 §0.6.2), only the static FFmpeg plugin flavour (tp::ffmpeg_plugin; the system FFmpeg
 # with OVT_SYSTEM_FFMPEG=ON), whose symbols stay inside (§13.3.3).
 
-set(OVT_FFMPEG_PLUGIN_SOURCES src/plugin.cpp src/h264_analysis.cpp src/map_h264_blockparams.cpp
-                              src/map_h264_sidedata.cpp src/map_hevc_sidedata.cpp)
+# The playback decoders (WI-2.171, chapter 7 §7.6.3): the same sources compile into libovt-core's builtin copy
+# (core/src/decode/CMakeLists.txt includes the same file).
+include(playback_sources.cmake)
+set(OVT_FFMPEG_PLUGIN_SOURCES
+    src/plugin.cpp src/h264_analysis.cpp src/h264_picture_structure.cpp src/map_h264_blockparams.cpp
+    src/map_h264_fields.cpp src/map_h264_sidedata.cpp src/map_hevc_sidedata.cpp ${OVT_FFMPEG_PLAYBACK_SOURCES})
 # Patch 0002 (WI-4.107) adds AV_VIDEO_ENC_PARAMS_HEVC to the plugin flavour; a system FFmpeg has no patches.
 if(OVT_SYSTEM_FFMPEG)
   set(OVT_FFMPEG_HEVC_ENC_PARAMS 0)
@@ -21,8 +25,13 @@ function(ovt_ffmpeg_plugin_module target)
   add_library(${target} MODULE ${OVT_FFMPEG_PLUGIN_SOURCES})
   target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/core/include")
   target_link_libraries(${target} PRIVATE tp::ffmpeg_plugin ovt_schemas ovt::flags)
-  target_compile_definitions(${target} PRIVATE "OVT_FFMPEG_HEVC_ENC_PARAMS=${OVT_FFMPEG_HEVC_ENC_PARAMS}"
-                                               "OVT_FFMPEG_PLUGIN_HEVC=$<BOOL:${arg_HEVC}>")
+  target_compile_definitions(
+    ${target} PRIVATE "OVT_FFMPEG_HEVC_ENC_PARAMS=${OVT_FFMPEG_HEVC_ENC_PARAMS}"
+                      "OVT_FFMPEG_PLUGIN_HEVC=$<BOOL:${arg_HEVC}>" ${OVT_FFMPEG_PLAYBACK_DEFINITIONS})
+  # Fuzzing builds cap the picture size lower (H264Analysis::kFuzzMaxPictureSamples); OSS-Fuzz sets the macro itself.
+  if(OVT_ENABLE_FUZZ)
+    target_compile_definitions(${target} PRIVATE FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION)
+  endif()
   set_target_properties(
     ${target} PROPERTIES PREFIX "lib" OUTPUT_NAME "${target}" SUFFIX "${CMAKE_SHARED_LIBRARY_SUFFIX}"
                          LIBRARY_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}/plugins/lib")

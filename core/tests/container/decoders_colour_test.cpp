@@ -337,8 +337,8 @@ std::string manifest_sha256(std::string_view id) {
   return {};
 }
 
-// SPEC-ASSUMPTION(#676): recipe 10 muxes colr/mdcv/clli explicitly; until the corpora job regenerates the file, the
-// manifest still records the pre-#676 sha256 and this test skips. The synthetic-byte AT1 test covers the decoder.
+// Recipe 10 muxes colr/mdcv/clli explicitly with MP4Box (#676, re-pinned in #1026). A manifest that still records the
+// pre-#676 sha256 skips this test. The synthetic-byte AT1 test covers the decoder.
 TEST_CASE("AT1 on the recipe-10 corpus file syn_h265_main10_pq_hdr.mp4",
           "[container][decoders][colour][needs-corpus]") {
   if (manifest_sha256("syn_h265_main10_pq_hdr") == kRecipe10PreSha) {

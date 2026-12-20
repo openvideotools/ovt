@@ -22,6 +22,7 @@
 #include "index/h265_index.h"
 #include "index/lazy_syntax.h"
 #include "ovt/cxx/syntax/h265/active_sets.hpp"
+#include "ovt/cxx/syntax/h265/aud.hpp"
 #include "ovt/cxx/syntax/h265/nal_header.hpp"
 #include "ovt/cxx/syntax/h265/pps.hpp"
 #include "ovt/cxx/syntax/h265/sei.hpp"
@@ -209,8 +210,20 @@ class H265Dispatch final : public CodecDispatch {
         buffering_period_sps_id_ = ctx.buffering_period_sps_id;
         break;
       }
+      case kAudNut:
+        (void)parse_access_unit_delimiter(br, sb);
+        break;
+      case kEosNut:
+        (void)parse_end_of_seq(br, sb);
+        break;
+      case kEobNut:
+        (void)parse_end_of_bitstream(br, sb);
+        break;
+      case kFdNut:
+        (void)parse_filler_data(br, sb);
+        break;
       default:
-        break;  // AUD, EOS, EOB, filler data and the reserved / unspecified types stay opaque (S4 "other")
+        break;  // the reserved / unspecified types stay opaque (S4 "other")
     }
   }
 
@@ -255,9 +268,15 @@ class H265Dispatch final : public CodecDispatch {
     classify_h265(f, h, sh, *act->sps, poc);  // S6
     // §7.4.4 on the first slice segment of the picture; the diagnostics (SYN-H265-0102) go on that unit.
     h265::DpbStepResult step = dpb_.step(f.decode_index, h, sh, *act->sps, *act->pps, poc);
+    // C.5.2.2 (WI-1.123b, #1066): the pictures an IRAP with NoOutputOfPriorPicsFlag = 1 emptied without output.
+    for (const int32_t d : step.discarded_by_no_output_of_prior_pics) {
+      if (d >= 0 && static_cast<size_t>(d) < core.frames.size()) {
+        core.frames[static_cast<size_t>(d)].shown = false;
+      }
+    }
     h265::FrameRefs refs = h265::frame_refs(step, f.decode_index);
-    f.declared_refs = std::move(refs.declared_refs);
-    f.dpb_after = std::move(refs.dpb_after);
+    f.declared_refs = core.refs.add(refs.declared_refs);
+    f.dpb_after = core.refs.add(refs.dpb_after);
     for (h265::IndexDiagnostic& d : step.diagnostics) {
       core.unit_diagnostic(unit, DiagRec{d.severity, std::move(d.code), std::move(d.message), BitSpan{0, 0}});
     }

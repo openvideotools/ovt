@@ -6,7 +6,8 @@
 // temporal_delimiters_expected. The rest is the sample. Invariants, each an abort when violated: no exception
 // escapes; the split is deterministic; units are non-empty, in order, non-overlapping and inside the sample with
 // their prefix; a rewritten split is AV1 and its last unit's bytes are a valid sized OBU of the right length; every
-// diagnostic carries a registered CNT code.
+// diagnostic carries a registered CNT code. WI-1.233: the same bytes also go through annexb_parameter_sets() for
+// H.264 and H.265 (deterministic, non-empty NAL units that fit in the input, at most the input's size in total).
 
 #include <cstddef>
 #include <cstdint>
@@ -16,6 +17,7 @@
 
 #include "container/diagnostics.h"
 #include "container/obu.hpp"
+#include "demux/codec_private.h"
 #include "demux/unit_split.h"
 
 namespace {
@@ -69,6 +71,16 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     }
     for (const auto& d : r.diagnostics) {
       require(ovt::container::diag(d.code) != nullptr);
+    }
+    for (const auto codec : {ovt::fb::Codec::H264, ovt::fb::Codec::H265}) {
+      const auto sets = annexb_parameter_sets(sample, codec);
+      require(sets == annexb_parameter_sets(sample, codec));
+      std::size_t total = 0;
+      for (const auto& nal : sets) {
+        require(!nal.empty());
+        total += nal.size();
+      }
+      require(total <= sample.size());
     }
   } catch (...) {
     std::abort();

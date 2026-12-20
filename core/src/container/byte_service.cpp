@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "api/buffer.hpp"
+#include "api/last_error.hpp"
 #include "container/container.hpp"
 #include "io/ovt_file.hpp"
 #include "ovt/cxx/rbsp.hpp"
@@ -176,7 +177,9 @@ ovt_status read_unit_bytes(PageCache& cache, UnitCodec codec, UnitLocation where
 
 extern "C" {
 
-OVT_API ovt_status ovt_container_bytes(ovt_Container* container, uint64_t offset, uint32_t len, ovt_Buffer* out) {
+OVT_API ovt_status ovt_container_bytes(ovt_Container* container, uint64_t offset, uint32_t len,
+                                       ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
   if (out != nullptr) {
     *out = ovt_Buffer{nullptr, 0};
   }
@@ -197,7 +200,8 @@ OVT_API ovt_status ovt_container_bytes(ovt_Container* container, uint64_t offset
 }
 
 OVT_API ovt_status ovt_container_box_at(ovt_Container* container, uint64_t offset, uint64_t* out_box_offset,
-                                        int* out_depth) {
+                                        int* out_depth) noexcept {
+  ovt::api::clear_last_error();
   if (container == nullptr || out_box_offset == nullptr || out_depth == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -222,7 +226,8 @@ OVT_API ovt_status ovt_container_box_at(ovt_Container* container, uint64_t offse
 }
 
 // SPEC-ASSUMPTION(#683): implemented here (§8.8 puts the statistics with the page cache); no WI step names it.
-OVT_API ovt_status ovt_container_stats_json(ovt_Container* container, ovt_Buffer* out_json) {
+OVT_API ovt_status ovt_container_stats_json(ovt_Container* container, ovt_Buffer* out_json) noexcept {
+  ovt::api::clear_last_error();
   if (out_json != nullptr) {
     *out_json = ovt_Buffer{nullptr, 0};
   }

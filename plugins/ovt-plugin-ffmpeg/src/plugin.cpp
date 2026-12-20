@@ -213,6 +213,7 @@ std::vector<uint8_t> avc_mb_ext(flatbuffers::FlatBufferBuilder& fbb, const ovt::
   b.add_mb_type(static_cast<ovt::fb::AvcMbType>(m.mb_type));
   b.add_mb_skip_flag(m.mb_skip_flag);
   b.add_mb_field_decoding_flag(m.mb_field_decoding_flag);
+  b.add_pair_parity(m.pair_parity);
   b.add_transform_size_8x8_flag(m.transform_size_8x8_flag);
   b.add_coded_block_pattern(m.coded_block_pattern);
   b.add_mb_qp_delta(m.mb_qp_delta);
@@ -401,7 +402,8 @@ std::unique_ptr<ovt_AnalysisDecoder::Pulled> build(ovt::ffmpeg::Frame frame, uin
   const auto partitions_v = fbb->CreateVector(slice_partitions(*fbb, f.blocks));
   const auto qp_hist_v = fbb->CreateVector(sd.qp_hist);
 
-  // libavcodec exports no display_index, POC, slice data or picture structure: the host index has them (§7.5.3 A6).
+  // libavcodec exports no display_index, POC or slice data: the host index has them (§7.5.3 A6). The picture structure
+  // is the plugin's own (the access unit headers it was pushed, WI-4.110): the host keeps what the plugin says.
   const ovt::fb::FrameId id(f.decode_index, -1);
   const ovt::fb::Rect coded(0, 0, f.coded_w, f.coded_h);
   const ovt::fb::Rect crop(f.crop_x, f.crop_y, f.crop_w, f.crop_h);
@@ -409,6 +411,7 @@ std::unique_ptr<ovt_AnalysisDecoder::Pulled> build(ovt::ffmpeg::Frame frame, uin
   fi.add_id(&id);
   fi.add_pts(f.pts);
   fi.add_type(static_cast<ovt::fb::FrameType>(f.frame_type));
+  fi.add_structure(static_cast<ovt::fb::PictureStructure>(f.structure));
   fi.add_shown(true);  // libavcodec outputs only pictures that are output (C.4.5.3 bumping)
   fi.add_is_rap(f.is_rap);
   fi.add_coded_size(&coded);

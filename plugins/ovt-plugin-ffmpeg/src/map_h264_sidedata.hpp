@@ -74,6 +74,9 @@ struct SideData {
   std::vector<uint32_t> qp_hist;           // 256 bins of qp + 128; empty without QP side data
 };
 
+/// The 256-bin histogram of qp + 128 over per-cell QPs (chapter 06 §6.2.3).
+std::vector<uint32_t> qp_histogram(const std::vector<int16_t>& qp);
+
 /// Maps the side data attached to @p frame. @p bit_depth_luma gives QpBdOffsetY = 6 * (bit_depth_luma - 8).
 /// Diagnostics (ANA-H264-0001 interlaced, ANA-H264-0002 inferred intra, MDL-GEN-0003 clamped vectors, and a
 /// code-less warning for vectors that do not fit the macroblock grid) are appended to @p diags.
