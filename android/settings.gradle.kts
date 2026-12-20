@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Android project of OVT Studio (chapter 13 §13.4.1; WI-0.050). The codec pack module `:codecpack` joins when
-// OVT_ANDROID_CODEC_PACK arrives with WI-0.053.
+// Android project of OVT Studio (chapter 13 §13.4.1; WI-0.050). The codec pack module `:codecpack` (WI-0.053) joins
+// when OVT_ANDROID_CODEC_PACK is ON: `-Povt.codecPack=true` or the environment variable OVT_ANDROID_CODEC_PACK=ON.
 
 pluginManagement {
     repositories {
@@ -22,3 +22,10 @@ dependencyResolutionManagement {
 
 rootProject.name = "ovt-android"
 include(":app")
+
+val codecPackEnabled =
+    providers.gradleProperty("ovt.codecPack").orNull == "true" ||
+        providers.environmentVariable("OVT_ANDROID_CODEC_PACK").orNull.equals("ON", ignoreCase = true)
+if (codecPackEnabled) {
+    include(":codecpack")
+}

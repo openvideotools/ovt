@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+  SPDX-License-Identifier: GPL-3.0-or-later
+
+  Manifest of the codec pack dynamic feature module (chapter 13 §13.4.6; WI-0.053). On-demand: the app installs it
+  through SplitInstallManager in the `play` flavour (the GUI action arrives with the real codec pack). hasCode is
+  false: the module carries native plugin libraries only.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:dist="http://schemas.android.com/apk/distribution">
+
+    <dist:module dist:instant="false" dist:title="@string/codecpack_title">
+        <dist:delivery>
+            <dist:on-demand />
+        </dist:delivery>
+        <dist:fusing dist:include="false" />
+    </dist:module>
+
+    <application android:hasCode="false" />
+</manifest>
