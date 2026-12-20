@@ -7,10 +7,13 @@
 //                               target, one scripted zoom/pan path of --frames frames (default 100)
 //                               counters p50_ms p95_ms p99_ms     (budget on m1-air-8gb: p95_ms <= 16)
 //   bench_overlay_build         OverlayBuilder::build() of that frame (CPU), QP heatmap + MV arrows, without the grid
-//                               tree and the selection rects (#1143): real_time_ms (budget on m1-air-8gb: <= 8 ms),
-//                               plus the counters rects_ms heatmap_ms mv_ms, not gated
-//   bench_overlay_build_grid    the grid tree alone (GridCU), same time base; its budget follows the idle M4 run
-//   (#1143) bench_overlay_8k_culled     R-8K-1: the viewport-culled MV instance set of an 8K frame at a 4K viewport
+//                               tree and the selection rects (#1143): the time of the build minus the time of an
+//                               empty build (layers = 0), which also removes the fixed per-build cost (set creation
+//                               and destruction); real_time_ms (budget on m1-air-8gb: <= 8 ms), plus the counters
+//                               empty_build_ms (what was subtracted: selection rects + fixed cost), heatmap_ms, mv_ms
+//   bench_overlay_build_grid    the grid tree (GridCU) with the selection rects, as a whole build: nothing is
+//                               subtracted (#1143); its budget follows the idle M4 run (+ 25 %)
+//   bench_overlay_8k_culled     R-8K-1: the viewport-culled MV instance set of an 8K frame at a 4K viewport
 //                               counters instance_texture_bytes (<= 48 MB, the benchmark fails above it) and
 //                               instances_total, instances_culled. Reported once, not gated by budgets.json: the
 //                               same check runs in the fast lane as render_test_8k_budget.
@@ -280,9 +283,10 @@ OVT_BENCHMARK(bench_overlay_4k_mv_arrows);
 // Every build also converts the block and MV rects for the selection outline (set.block_rects / mv_rects, always built,
 // §10.5.8 note on uniforms) whatever the layers. Ruling on #1143: bench_overlay_build (<= 8 ms) leaves the grid tree
 // and these selection rects out, and bench_overlay_build_grid has a budget of its own. The builder has no switch for
-// that, so each iteration builds the layer set and the empty set (layers = 0: the rects and nothing else) and reports
-// the difference as the iteration time (UseManualTime), which leaves the real_time_ms the budget reads meaning "the
-// layers alone". The empty build is also reported as the rects_ms counter.
+// that, so bench_overlay_build builds the layer set and the empty set (layers = 0: the rects and the fixed cost of a
+// build) in each iteration and reports the difference as the iteration time (UseManualTime). The empty build is
+// reported as the empty_build_ms counter, so what was subtracted is visible. bench_overlay_build_grid subtracts
+// nothing: the grid tree plus the rects is its subject.
 double timed_build_ms(OverlayBuilder& builder, const ovt::fb::FrameAnalysis* fa, const OverlayConfig& cfg) {
   const auto t0 = Clock::now();
   auto set = builder.build(fa, cfg);
@@ -292,7 +296,7 @@ double timed_build_ms(OverlayBuilder& builder, const ovt::fb::FrameAnalysis* fa,
 }
 
 // Runs the loop for `layers`; `counters` lists extra single-layer configs reported as <name>_ms medians.
-void run_build_bench(benchmark::State& state, const OverlayConfig& layers,
+void run_build_bench(benchmark::State& state, const OverlayConfig& layers, bool subtract_empty,
                      const std::vector<std::pair<const char*, OverlayConfig>>& counters) {
   const Fixture& fx = fixture_4k();
   std::string error;
@@ -305,14 +309,16 @@ void run_build_bench(benchmark::State& state, const OverlayConfig& layers,
   const OverlayConfig empty;  // layers = 0
   // A built set does not join the cache until set_overlays() (WI-2.437), so every iteration is a full build.
   static_cast<void>(timed_build_ms(builder, fx.fa, layers));
-  std::vector<double> rects;
+  std::vector<double> empty_builds;
   for (auto _ : state) {
     const double with_layers = timed_build_ms(builder, fx.fa, layers);
-    const double rects_only = timed_build_ms(builder, fx.fa, empty);
-    rects.push_back(rects_only);
-    state.SetIterationTime(std::max(with_layers - rects_only, 1e-6) / 1000.0);
+    const double empty_ms = subtract_empty ? timed_build_ms(builder, fx.fa, empty) : 0.0;
+    empty_builds.push_back(empty_ms);
+    state.SetIterationTime(std::max(with_layers - empty_ms, 1e-6) / 1000.0);
   }
-  state.counters["rects_ms"] = percentile(rects, 50.0);
+  if (subtract_empty) {
+    state.counters["empty_build_ms"] = percentile(empty_builds, 50.0);
+  }
   for (const auto& [name, layer_cfg] : counters) {  // per-layer times for orientation (not gated), median of 5
     std::vector<double> t;
     for (int i = 0; i < 5; ++i) {
@@ -320,7 +326,8 @@ void run_build_bench(benchmark::State& state, const OverlayConfig& layers,
     }
     state.counters[name] = percentile(t, 50.0);
   }
-  state.SetLabel(std::to_string(fx.width) + "x" + std::to_string(fx.height) + ", CPU, selection rects subtracted");
+  state.SetLabel(std::to_string(fx.width) + "x" + std::to_string(fx.height) +
+                 (subtract_empty ? ", CPU, empty build subtracted" : ", CPU, whole build"));
 }
 
 OverlayConfig heatmap_qp_config() {
@@ -346,13 +353,14 @@ OverlayConfig grid_cu_config() {
 void bench_overlay_build(benchmark::State& state) {
   OverlayConfig cfg = heatmap_qp_config();
   cfg.layers |= bit(OverlayLayer::MvL0);
-  run_build_bench(state, cfg, {{"heatmap_ms", heatmap_qp_config()}, {"mv_ms", mv_l0_config()}});
+  run_build_bench(state, cfg, true, {{"heatmap_ms", heatmap_qp_config()}, {"mv_ms", mv_l0_config()}});
 }
 OVT_BENCHMARK(bench_overlay_build)->UseManualTime();
 
-// The grid tree alone (GridCU: the block tree flattened for the grid lines). Budget: idle M4 run + 25 % (#1143).
+// The grid tree (GridCU: the block tree flattened for the grid lines) with the selection rects, nothing subtracted.
+// Budget: idle M4 run + 25 % (#1143).
 void bench_overlay_build_grid(benchmark::State& state) {
-  run_build_bench(state, grid_cu_config(), {});
+  run_build_bench(state, grid_cu_config(), false, {});
 }
 OVT_BENCHMARK(bench_overlay_build_grid)->UseManualTime();
 
