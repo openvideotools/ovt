@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <initializer_list>
 #include <string>
 #include <vector>
 
@@ -60,6 +61,31 @@ bool env_is_1(const char* name) {
 
 // The layout a held image has while the host samples it (§10.2.2 Linux row: Qt wraps {VkImage, layout}).
 constexpr VkImageLayout kHostLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+
+// The subset of `wanted` (string literals) that `phys` offers as device extensions.
+std::vector<const char*> supported_device_extensions(VkInstance instance, PFN_vkGetInstanceProcAddr gipa,
+                                                     VkPhysicalDevice phys, std::initializer_list<const char*> wanted) {
+  std::vector<const char*> out;
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
+  const auto enumerate = reinterpret_cast<PFN_vkEnumerateDeviceExtensionProperties>(
+      gipa != nullptr ? gipa(instance, "vkEnumerateDeviceExtensionProperties") : nullptr);
+  uint32_t n = 0;
+  if (enumerate == nullptr || enumerate(phys, nullptr, &n, nullptr) != VK_SUCCESS) {
+    return out;
+  }
+  std::vector<VkExtensionProperties> props(n);
+  if (enumerate(phys, nullptr, &n, props.data()) != VK_SUCCESS) {
+    return out;
+  }
+  props.resize(n);
+  for (const char* name : wanted) {
+    if (std::any_of(props.begin(), props.end(),
+                    [&](const VkExtensionProperties& p) { return std::strcmp(p.extensionName, name) == 0; })) {
+      out.push_back(name);
+    }
+  }
+  return out;
+}
 
 }  // namespace
 
@@ -147,6 +173,16 @@ bool OffscreenGpu::import_vulkan(const DisplayTarget& target, std::string& stage
   // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
   params.queue_graphics.index = info->queue_family;
   params.queue_graphics.count = 1;
+  // SPEC-ASSUMPTION(#1129): a NATIVE Kind::VulkanSurface target presents from this device (WI-4.450), which needs
+  // libplacebo to load VK_KHR_swapchain. VulkanDeviceInfo does not say which extensions the host enabled, so the host
+  // MUST enable it when the device supports it (Qt RHI does). VK_EXT_hdr_metadata (the §10.3.6 hint) joins this list
+  // with the app host that enables it (WI-4.450b); until then the static metadata is not forwarded on this device.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the void* field of VulkanDeviceInfo (R-ARCH-4)
+  const auto host_gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(info->get_instance_proc_addr);
+  const std::vector<const char*> present_exts =
+      supported_device_extensions(params.instance, host_gipa, params.phys_device, {VK_KHR_SWAPCHAIN_EXTENSION_NAME});
+  params.extensions = present_exts.data();
+  params.num_extensions = static_cast<int>(present_exts.size());
   // SPEC-ASSUMPTION(#477): VulkanDeviceInfo carries neither the enabled device extensions nor features.
   // The host MUST create its device with libplacebo's required features (Vulkan 1.2 timelineSemaphore and
   // hostQueryReset, pl_vulkan_required_features); no optional extension is assumed.

@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <string>
 
 #include "platform/native_target.h"
 
@@ -94,6 +95,55 @@ DisplayCaps caps_from_screen(const ScreenInfo& screen) {
   caps.hdr_active = caps.hdr_capable && caps.headroom > kActiveHeadroom;
   copy_text(caps.reason, reason);
   copy_text(caps.platform_detail, screen.os_name + "; " + tier);
+  return caps;
+}
+
+LinuxSession linux_session(const char* qt_qpa_platform, const char* wayland_display, const char* display) {
+  const auto set = [](const char* v) { return v != nullptr && *v != '\0'; };
+  if (set(qt_qpa_platform) && std::string(qt_qpa_platform).rfind("xcb", 0) == 0) {
+    return LinuxSession::X11;
+  }
+  if (set(wayland_display)) {
+    return LinuxSession::Wayland;
+  }
+  return set(display) ? LinuxSession::X11 : LinuxSession::None;
+}
+
+DisplayCaps caps_from_linux(const LinuxScreenInfo& screen) {
+  DisplayCaps caps = unimplemented_caps("", "");
+  std::string reason;
+  std::string detail = "Wayland";
+  switch (screen.session) {
+    case LinuxSession::X11:
+      reason = "X11 session";
+      detail = "X11";
+      break;
+    case LinuxSession::None:
+      reason = "no display session";
+      detail = "no display";
+      break;
+    case LinuxSession::Wayland:
+      if (screen.surface_check == ScreenInfo::SurfaceCheck::NotRun) {
+        reason = "no Vulkan surface to probe";
+      } else if (screen.surface_check == ScreenInfo::SurfaceCheck::Failed) {
+        reason = "HDR surface probe failed: " + screen.surface_error;
+      } else {
+        const EncodingSupport s = encoding_support(screen.surface_formats);
+        caps.supports_pq = s.pq;
+        caps.supports_hlg = s.hlg;
+        caps.supports_scrgb = s.scrgb;
+        if (!s.pq && !s.hlg && !s.scrgb) {
+          reason = "no HDR surface format";
+        } else {
+          copy_text(caps.source, "Vulkan surface formats");
+        }
+      }
+      break;
+  }
+  caps.hdr_capable = reason.empty();
+  caps.hdr_active = caps.hdr_capable && caps.headroom > kActiveHeadroom;  // headroom unknown (1) until WI-4.451
+  copy_text(caps.reason, reason);
+  copy_text(caps.platform_detail, detail + "; luminance probe arrives with WI-4.451");
   return caps;
 }
 

@@ -69,6 +69,8 @@ layout(std430, push_constant) uniform PushC {
   float dpr;
   uint layers;
   ivec2 cells;
+  uint highlight_class;
+  uint reserved;
 } pc;
 
 bool ovt_cell(out ivec2 cell) {
