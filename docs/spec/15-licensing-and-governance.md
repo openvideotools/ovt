@@ -159,7 +159,7 @@ Rows: licence of an inbound component. Columns: where it may go in OVT.
 | AGPL-3.0 (any) | **✘ forbidden** | ✘ | ✘ | **✘ forbidden** (owner policy, ADR-002) | ✘ |
 | SSPL, BUSL-1.1, Elastic-2.0, Commons Clause, CC-BY-NC-*, "non-commercial", "modified Apache with NC clause" (GitlHEVCAnalyzer) | ✘ | ✘ | ✘ | ✘ | ✘ |
 | Proprietary / no licence / "all rights reserved" | ✘ | ✘ | ✘ (a *user-installed* proprietary plugin is the user's combination; we never ship it) | ✘ | ✘ |
-| CC-BY-4.0 / CC-BY-SA-4.0 | docs only | — | — | docs only | ✔ (docs, not code) |
+| CC-BY-4.0 / CC-BY-SA-4.0 | docs; CC-BY-4.0 also for data tables generated from a specification's machine-readable schema (facts only — ids, names, paths, limits, defaults — no prose), with the upstream credited in the generated file's SPDX header, in `REUSE.toml` and in `tools/derived_files.toml` so that `THIRD_PARTY_NOTICES.md` lists it with the licence and the change made; owner approval per source. First case: the IETF CELLAR EBML/Matroska schemas behind `core/src/container/ebml/ebml_schema.gen.cpp`, WI-4.200, PR #626 (owner OK 2026-12-20, #1126). CC-BY-SA-4.0 stays docs only. | — | — | docs only | ✔ (docs; CC-BY-4.0 generated tables as in the `core/` cell) |
 
 Reading rule for implementers: when adding a dependency, find its SPDX id (from its `LICENSE`, vcpkg `copyright`, or `VERSIONS.md`), look up the row, check the column for the directory you are touching. If the cell is ✘ or the licence is not in the table, stop and open an issue labelled `licensing` — do not add the code.
 
