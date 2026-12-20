@@ -43,11 +43,11 @@ namespace {
 // here, and NativeSurfaceHost passes the value through.
 constexpr int kKindVulkanSurface = 4;
 
-// The instance extensions §10.4.2 asks for beyond Qt's own (VK_KHR_surface and VK_KHR_wayland_surface), and the
-// device extension that carries the static HDR metadata of the swapchain hint (§10.3.6).
+// The instance extensions §10.4.2 asks for beyond Qt's own (VK_KHR_surface and VK_KHR_wayland_surface). The device
+// extension of the swapchain hint (VK_EXT_hdr_metadata) is requested on every platform by
+// Platform::requestVulkanDeviceExtensions().
 constexpr std::array<const char*, 2> kInstanceExtensions = {"VK_EXT_swapchain_colorspace",
                                                             "VK_KHR_get_surface_capabilities2"};
-constexpr std::array<const char*, 1> kDeviceExtensions = {"VK_EXT_hdr_metadata"};
 
 // Appends `names` to the ';'-separated list in the environment variable `var`, skipping names already there.
 template <std::size_t N>
@@ -113,12 +113,10 @@ std::unique_ptr<NativeWindowBackend> make_platform_native_backend() {
 
 void request_linux_hdr_vulkan_extensions() {
   // Qt creates Qt Quick's QVulkanInstance and VkDevice itself; QVulkanInstance::create() adds the instance extensions
-  // of QT_VULKAN_INSTANCE_EXTENSIONS that the implementation offers, and Qt RHI the supported device extensions of
-  // QT_VULKAN_DEVICE_EXTENSIONS. SPEC-ASSUMPTION(#1129): this is the "QVulkanInstance created by the app with
-  // extensions" of §10.4.2 for Qt 6.8, whose QQuickWindow creates its own instance unless one is set before the
-  // window exists.
+  // of QT_VULKAN_INSTANCE_EXTENSIONS that the implementation offers. SPEC-ASSUMPTION(#1129): this is the
+  // "QVulkanInstance created by the app with extensions" of §10.4.2 for Qt 6.8, whose QQuickWindow creates its own
+  // instance unless one is set before the window exists.
   append_env_list("QT_VULKAN_INSTANCE_EXTENSIONS", kInstanceExtensions);
-  append_env_list("QT_VULKAN_DEVICE_EXTENSIONS", kDeviceExtensions);
 }
 
 bool with_linux_probe_surface(const std::function<void(void* surface, void* instance)>& fn, QString& error) {

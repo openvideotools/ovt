@@ -175,8 +175,10 @@ bool OffscreenGpu::import_vulkan(const DisplayTarget& target, std::string& stage
   params.queue_graphics.count = 1;
   // SPEC-ASSUMPTION(#1129): a NATIVE Kind::VulkanSurface target presents from this device (WI-4.450), which needs
   // libplacebo to load VK_KHR_swapchain. VulkanDeviceInfo does not say which extensions the host enabled, so the host
-  // MUST enable it when the device supports it (Qt RHI does), and likewise VK_EXT_hdr_metadata for the §10.3.6 hint
-  // (the Linux app host requests it through QT_VULKAN_DEVICE_EXTENSIONS, WI-4.450b).
+  // MUST enable it when the device supports it (Qt RHI does), and likewise VK_EXT_hdr_metadata for the §10.3.6 hint:
+  // every VulkanSharedDevice host MUST enable it when the device offers it (OVT Studio requests it on every platform
+  // through QT_VULKAN_DEVICE_EXTENSIONS, Platform::requestVulkanDeviceExtensions, WI-4.450b; the render tests' host
+  // enables it where offered).
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the void* field of VulkanDeviceInfo (R-ARCH-4)
   const auto host_gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(info->get_instance_proc_addr);
   const std::vector<const char*> present_exts =

@@ -1,6 +1,6 @@
 # WI-4.450 acceptance record
 
-Spec version: 1.0-rc94, with the a/b split and design of spec question #1129 (coordinator ruling 2026-12-20).
+Spec version: 1.0-rc97, with the a/b split and design of spec question #1129 (coordinator ruling 2026-12-20).
 WI-4.450a (render side, PR #1136) and WI-4.450b (app host).
 
 ## Test 1: Plasma 6.4 + Mesa 25.1 (radv), HDR enabled, NATIVE requested → `active_encoding() == Pq10`

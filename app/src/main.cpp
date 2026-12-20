@@ -117,6 +117,7 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
 
   static_cast<void>(ovt::app::Platform::isFirstRun());  // decided before anything can create settings.json
   ovt::app::Platform::selectGraphicsApi();
+  ovt::app::Platform::requestVulkanDeviceExtensions();  // matches the renderer's VulkanSharedDevice import (§10.3.6)
 #if defined(OVT_LINUX_NATIVE_HOST)
   ovt::app::request_linux_hdr_vulkan_extensions();  // before Qt Quick creates its VkInstance (§10.4.2, WI-4.450b)
 #endif

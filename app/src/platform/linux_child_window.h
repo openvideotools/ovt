@@ -13,8 +13,9 @@
 
 namespace ovt::app {
 
-// Asks Qt to create Qt Quick's VkInstance with VK_EXT_swapchain_colorspace and VK_KHR_get_surface_capabilities2 and
-// its VkDevice with VK_EXT_hdr_metadata, where offered (§10.4.2). Call before the first window exists.
+// Asks Qt to create Qt Quick's VkInstance with VK_EXT_swapchain_colorspace and VK_KHR_get_surface_capabilities2, where
+// offered (§10.4.2). The device extension is Platform::requestVulkanDeviceExtensions()'s. Call before the first
+// window exists.
 void request_linux_hdr_vulkan_extensions();
 
 // Runs `fn` with a VkSurfaceKHR and its VkInstance of a hidden probe window (both valid only during the call), for
