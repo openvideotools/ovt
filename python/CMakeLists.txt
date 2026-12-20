@@ -54,7 +54,8 @@ if(OVT_PY_ENABLED)
       set_target_properties(ovt_py PROPERTIES INSTALL_RPATH "$ORIGIN")
     endif()
     install(TARGETS ovt_py LIBRARY DESTINATION ovt COMPONENT python)
-    install(FILES ovt/__init__.py ovt/_errors.py ovt/_core.pyi ovt/py.typed DESTINATION ovt COMPONENT python)
+    install(FILES ovt/__init__.py ovt/_container.py ovt/_errors.py ovt/_fb.py ovt/_picture.py ovt/_stream.py
+                  ovt/_core.pyi ovt/py.typed DESTINATION ovt COMPONENT python)
   endif()
 endif()
 
