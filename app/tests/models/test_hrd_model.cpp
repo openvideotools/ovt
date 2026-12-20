@@ -100,7 +100,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   QString nal_error;
 
   ovt_status file_open(const QString& /*path*/, ovt_File** out) override {
-    *out = reinterpret_cast<ovt_File*>(&tokens_[0]);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    *out = reinterpret_cast<ovt_File*>(tokens_.data());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
     return OVT_OK;
   }
   ovt_status container_open(ovt_File* /*file*/, ovt_Container** out) override {
@@ -351,7 +351,7 @@ TEST_CASE("HrdModel: AT1/AT2 over the library on syn_h264_hrd_cbr (recipe 65)", 
 
 TEST_CASE("HrdModel: AT4 over the library on syn_h264_gop60_1080p (recipe 26, no HRD parameters)",
           "[gui][hrd][needs-corpus]") {
-  CoreFixture f("syn_h264_gop60_1080p");
+  const CoreFixture f("syn_h264_gop60_1080p");
   CHECK(f.model.state() == QStringLiteral("empty"));
   CHECK(f.model.message() == QStringLiteral("No HRD parameters in this stream"));
   for (int row = 0; row < f.jobs.rowCount(); ++row) {
