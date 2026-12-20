@@ -1,6 +1,7 @@
 # WI-2.483 acceptance record
 
-Status: **passed on the Mac Mini (2026-12-20)**; see "On a real file". AT1 and AT2 run in the fast lane on in-memory `FrameAnalysis` buffers and plane
+Status: **passed on the Mac Mini (2026-12-20)**; see "On a real file".
+AT1 and AT2 run in the fast lane on in-memory `FrameAnalysis` buffers and plane
 blobs (`app/tests/models/test_block_grid_model.cpp`, a fake `FrameAnalyzer::read_plane`). The same tests on the real
 plugin output need `plane_stage_mask` in the app's analysis requests, which WI-2.483b sets (spec 1.0-rc91, #1082; the
 store mask, the panel binding and the Analyse action landed with WI-2.483b). WI-2.483 is Done when this record holds
@@ -34,7 +35,7 @@ OVT_CORPORA_DIR=<corpora> OVT_REQUIRE_CORPORA=1 \
 ```
 
 Record, 2026-12-20, Mac Mini (Apple M4, macOS 15.8.2, macos-arm64-debug with GUI and the de265 plugin,
-`OVT_REQUIRE_CORPORA=1`), tests at commit 6ff7d87f: both passed, 0 skipped, `100% tests passed, 0 tests failed out of 2`.
+`OVT_REQUIRE_CORPORA=1`), tests at commit 6ff7d87f: both passed, 0 skipped, 100% of 2 tests passed.
 
 - `BlockGrid: AT1/AT2 on syn_h265_gop60_1080p (real de265 planes)`: Passed, 2.89 s.
 - `BlockGrid: a real core plane eviction re-analyses once and the grid fills`: Passed, 32.03 s.
