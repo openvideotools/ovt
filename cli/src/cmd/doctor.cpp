@@ -355,9 +355,9 @@ void run_decode_test(Report& r, const std::string& path, std::vector<Diagnostic>
   }
   const std::unique_ptr<ovt_Container, Closer> container(container_raw);
   ovt_Stream* stream_raw = nullptr;
-  ovt_Buffer index{nullptr, 0};
+  BufferGuard index;
   if (ovt_stream_open(container.get(), -1, &stream_raw) != OVT_OK ||
-      ovt_stream_build_index(stream_raw, nullptr, &index) != OVT_OK) {
+      ovt_stream_build_index(stream_raw, nullptr, &index.b) != OVT_OK) {
     if (stream_raw != nullptr) {
       ovt_stream_close(stream_raw);
     }

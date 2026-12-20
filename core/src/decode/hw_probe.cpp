@@ -81,6 +81,9 @@ struct ContainerClose {
 struct StreamClose {
   void operator()(ovt_Stream* s) const noexcept { ovt_stream_close(s); }
 };
+struct BufferFree {
+  void operator()(ovt_Buffer* b) const noexcept { ovt_buffer_free(b); }
+};
 struct DecoderClose {
   void operator()(ovt_Decoder* d) const noexcept { ovt_decoder_close(d); }
 };
@@ -144,6 +147,7 @@ HwProbeRow probe_one(const Fixture& fx) {
   }
   const std::unique_ptr<ovt_Stream, StreamClose> stream(stream_raw);
   ovt_Buffer index{nullptr, 0};
+  const std::unique_ptr<ovt_Buffer, BufferFree> index_owner(&index);  // the index is the caller's to free
   if (const ovt_status st = ovt_stream_build_index(stream.get(), nullptr, &index); st != OVT_OK) {
     return fail_row(row, "index", st);
   }
