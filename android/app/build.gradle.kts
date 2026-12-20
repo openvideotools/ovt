@@ -48,8 +48,8 @@ fun setting(
     return value?.trim()?.takeIf { it.isNotEmpty() }
 }
 
-val ovtProductName = setting("ovt.productName") ?: "OVT Studio"
-val ovtApplicationId = setting("ovt.applicationId") ?: "org.openvideotools.studio"
+val ovtProductName = setting("ovt.productName") ?: error("ovt.productName missing from android/gradle.properties")
+val ovtApplicationId = setting("ovt.applicationId") ?: error("ovt.applicationId missing from android/gradle.properties")
 val ovtAbis = (setting("ovt.abis") ?: "arm64-v8a;x86_64").split(';').map { it.trim() }.filter { it.isNotEmpty() }
 val ovtNativeBuildType = setting("ovt.nativeBuildType") ?: "RelWithDebInfo"
 

@@ -23,10 +23,10 @@ if(NOT ANDROID AND TARGET ovt::render AND Qt6_VERSION VERSION_GREATER_EQUAL 6.7)
   if(TARGET Qt6::ShaderTools OR COMMAND qt_add_shaders)
     set(OVT_STUDIO_PICTURE_HOST ON)
   else()
-    message(STATUS "Qt Shader Tools not found: OVT Studio builds without the PictureHost item")
+    message(STATUS "Qt Shader Tools not found: ${OVT_PRODUCT_NAME} builds without the PictureHost item")
   endif()
 elseif(NOT ANDROID)
-  message(STATUS "OVT Studio builds without the PictureHost item (needs Qt >= 6.7 and OVT_BUILD_RENDER)")
+  message(STATUS "${OVT_PRODUCT_NAME} builds without the PictureHost item (needs Qt >= 6.7 and OVT_BUILD_RENDER)")
 endif()
 
 # The Statistics panel's charts (WI-2.485) are Qt Graphs 2D, a GPL module that arrives with Qt 6.8 (the pin); distro Qt
@@ -157,6 +157,11 @@ function(ovt_studio_add_qml_module target)
     set_source_files_properties("${file}" PROPERTIES QT_RESOURCE_ALIAS "${alias}")
   endforeach()
   set_source_files_properties("${app_dir}/qml/controls/OvtStyle.qml" PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+  # Branding.qml is generated from the branding module (WI-0.606b) into the build tree and is a singleton like OvtStyle.
+  set(branding_qml "${CMAKE_CURRENT_BINARY_DIR}/qml/Branding.qml")
+  ovt_branding_generate_qml("${app_dir}/qml/Branding.qml.in" "${branding_qml}")
+  list(APPEND qml_files "${branding_qml}")
+  set_source_files_properties("${branding_qml}" PROPERTIES QT_QML_SINGLETON_TYPE TRUE QT_RESOURCE_ALIAS Branding.qml)
   # Qt 6.8 requires an alias on every absolute path used as a resource; the icon keeps its path under the module.
   set_source_files_properties("${app_dir}/resources/icons/ovt-studio.svg" PROPERTIES QT_RESOURCE_ALIAS
                                                                                      resources/icons/ovt-studio.svg)

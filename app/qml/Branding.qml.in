@@ -1,0 +1,16 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// GENERATED from app/qml/Branding.qml.in by cmake/OvtBranding.cmake (WI-0.606b); do not edit. The names come from
+// OVT_PRODUCT_NAME, OVT_SHORT_NAME, OVT_CLI_NAME and OVT_BUNDLE_ID, so a rename never touches QML (chapter 15 §15.7.4).
+
+pragma Singleton
+
+import QtQuick
+
+QtObject {
+    readonly property string productName: "@OVT_PRODUCT_NAME@"
+    readonly property string shortName: "@OVT_SHORT_NAME@"
+    readonly property string cliName: "@OVT_CLI_NAME@"
+    readonly property string bundleId: "@OVT_BUNDLE_ID@"
+}

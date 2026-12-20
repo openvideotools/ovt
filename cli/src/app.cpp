@@ -74,7 +74,7 @@ std::optional<unsigned> parse_unsigned(std::string_view s) {
 std::string default_cache_dir(const Context& ctx) {
   const std::string home = env_value(ctx, "HOME").value_or("");
 #if defined(__APPLE__)
-  return home + "/Library/Caches/org.openvideotools.ovt/";
+  return home + "/Library/Caches/" OVT_BUNDLE_ID_PREFIX_VALUE "." OVT_CLI_NAME_VALUE "/";
 #else
   const std::string xdg = env_value(ctx, "XDG_CACHE_HOME").value_or("");
   return xdg.empty() ? home + "/.cache/ovt/" : xdg + "/ovt/";

@@ -57,3 +57,19 @@ set_tests_properties(ffmpeg_configure_flags PROPERTIES LABELS "fast;unit;third_p
 add_test(NAME branding_bundle_id COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}" -P
                                          "${CMAKE_CURRENT_SOURCE_DIR}/branding/test_branding_bundle_id.cmake")
 set_tests_properties(branding_bundle_id PROPERTIES LABELS "fast;unit")
+
+# WI-0.606b: Branding.qml generation, the Gradle keys and the rename dry run (tools/rename_dry_run.sh).
+add_test(
+  NAME branding_generation
+  COMMAND
+    "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+    "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/branding_generation" -P
+    "${CMAKE_CURRENT_SOURCE_DIR}/branding/test_branding_generation.cmake")
+set_tests_properties(branding_generation PROPERTIES LABELS "fast;unit")
+find_program(OVT_BASH bash)
+find_program(OVT_GIT git)
+if(OVT_BASH AND OVT_GIT AND NOT WIN32)
+  add_test(NAME rename_dry_run COMMAND "${OVT_BASH}" "${CMAKE_CURRENT_SOURCE_DIR}/branding/test_rename_dry_run.sh"
+                                       "${PROJECT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/rename_dry_run")
+  set_tests_properties(rename_dry_run PROPERTIES LABELS "fast;unit")
+endif()
