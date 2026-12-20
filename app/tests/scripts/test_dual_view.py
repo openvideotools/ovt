@@ -36,9 +36,7 @@ def dual_studio(request: pytest.FixtureRequest) -> Iterator[Studio]:
         studio.open(SAMPLE)
         studio.wait_idle()
         if not studio.get("pictureController.hasPicture"):
-            pytest.skip(
-                "no picture was decoded (the decoder path of WI-2.171 is not in this build)"
-            )
+            pytest.skip("no picture was decoded (the decoder path of WI-2.171 is not in this build)")
         studio.key("Ctrl+D")
         studio.wait_idle()
     except IpcError as err:
@@ -52,9 +50,7 @@ def test_ctrl_d_toggles_dual_view_and_disables_compare(dual_studio: Studio) -> N
     assert studio.get("dualViewController.active") is True
     assert studio.get("compareController.mode") == 0
     assert studio.get("compareCombo.enabled") is False
-    assert (
-        studio.get("dualViewController.lockPan") is True
-    )  # every lock is on by default
+    assert studio.get("dualViewController.lockPan") is True  # every lock is on by default
     studio.key("Ctrl+D")
     assert studio.get("dualViewController.active") is False
     studio.key("Ctrl+D")
