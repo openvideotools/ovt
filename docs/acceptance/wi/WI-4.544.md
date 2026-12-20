@@ -39,3 +39,34 @@ $ ovt doctor --no-gpu --decode-test core/tests/data/container_stream/av1.ivf    
 decode-test ffmpeg:av1: ok 8 frames, 5453.2 fps
 decode-test dav1d: ok 8 frames, 6398.1 fps
 ```
+
+## Mac Mini record
+
+Date: 2026-12-20. Head: 389d530 (the doctor code is unchanged in later heads). Machine: Mac Mini, Apple M4 (arm64),
+macOS 15.8.2. Preset: `macos-arm64-debug`, bare build-tree binary.
+
+```console
+build/macos-arm64-debug/cli/ovt doctor --format json | jq '.result.hw_decoders, (.result.gpu_json | fromjson | {available, devices}), .diagnostics'
+["h264 1080p: ok ffmpeg:h264_videotoolbox","h264 2160p: ok ffmpeg:h264_videotoolbox","h265 1080p: ok ffmpeg:hevc_videotoolbox","h265 2160p: ok ffmpeg:hevc_videotoolbox","av1 1080p: unavailable (no hardware decoder for this codec)","av1 2160p: unavailable (no hardware decoder for this codec)"]
+{"available": true, "devices": [{"api_version":"1.2.296","device_id":252183049,"driver_version":10211,"name":"Apple M4","type":"integrated","vendor_id":4203}]}
+[{"severity":"Info","code":"CLI-0012","message":"HDR display is not available: display has no EDR headroom"},{"severity":"Warning","code":"DEC-PLUGIN-0001","message":"decoder plugin not installed (h264)"},{"severity":"Warning","code":"DEC-PLUGIN-0001","message":"decoder plugin not installed (h265)"}]
+build/macos-arm64-debug/cli/ovt doctor --format text | sed -n '/^hardware decoders/,/^cpu/p'
+hardware decoders
+  h264 1080p: ok ffmpeg:h264_videotoolbox
+  h264 2160p: ok ffmpeg:h264_videotoolbox
+  h265 1080p: ok ffmpeg:hevc_videotoolbox
+  h265 2160p: ok ffmpeg:hevc_videotoolbox
+  av1 1080p: unavailable (no hardware decoder for this codec)
+  av1 2160p: unavailable (no hardware decoder for this codec)
+gpu
+  libplacebo/Vulkan: ok
+  device Apple M4 (integrated, Vulkan 1.2.296)
+  display: hdr_capable=false max_nits=0 headroom=1 primaries=unknown source=NSScreen (display has no EDR headroom)
+cpu features: NEON_BF16, NEON, NEON_WITHOUT_AES, EMU128
+build/macos-arm64-debug/cli/ovt doctor --strict --format json > /dev/null; echo "exit=$?"
+exit=0
+```
+
+`DEC-PLUGIN-0001` appears because the bare build-tree binary runs without `OVT_PLUGIN_PATH` (the plugins are built in
+`plugins/lib`). The headless, non-EDR display explains the `CLI-0012` Info. The probe ran in the re-executed child
+process (`libplacebo/Vulkan: ok` on Metal through MoltenVK), which is what the macOS fork trap would have broken.
