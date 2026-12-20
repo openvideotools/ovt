@@ -1,9 +1,8 @@
 # WI-2.482 acceptance record
 
-Status: **pending (Mini record owed)**. Part a (reflection decode of `Block.ext`, PR #1041) is merged on green CI with
-the hand-built tests; AT1 on the real input runs only where the GUI, the libde265 plugin and the corpus exist. The
-nightly builds with `OVT_BUILD_GUI=OFF`, so it cannot run it. WI-2.482 is Done only when this record holds a pass and
-part b (WI-2.482b: model, panel, cycle chains) is merged.
+Status: **pass** (Mini record 2026-12-19, below). Part a (reflection decode of `Block.ext`, PR #1041) and part b
+(model, panel, cycle chains, PR #1057, follow-up #1062) are merged. AT1 on the real input runs only where the GUI, the
+libde265 plugin and the corpus exist; the nightly builds with `OVT_BUILD_GUI=OFF`, so the Mac Mini ran it.
 
 ## AT1 on the real file, table half (part a)
 
@@ -22,7 +21,10 @@ OVT_CORPORA_DIR=<corpora> OVT_REQUIRE_CORPORA=1 \
 It must report `1 tests passed, 0 skipped`. The test also skips with "no analysis plugin for H.265 in this build" when
 the plugin is absent; a skip is not a pass, so check the plugin is in `plugins/lib`.
 
-Machine / date / commit / output: _owed_.
+Machine / date / commit: Apple M4 Mac Mini, macOS 15.8.2, 2026-12-19, main 17477cd9, `macos-arm64-debug` with GUI,
+de265 plugin and tests, Qt 6.8.3, `OVT_REQUIRE_CORPORA=1` (host load 74/98/132 from busy CI runners).
+
+Output: PASS, 0 skipped, 1.83 s, 2120 assertions; ctest exit 0.
 
 ## AT1 on the real file, panel half (part b, PR #1057)
 
@@ -35,5 +37,8 @@ OVT_CORPORA_DIR=<corpora> OVT_REQUIRE_CORPORA=1 \
   ctest --preset macos-arm64-debug -R "SelectionInfo: AT1 on syn_h265_gop60_1080p" --output-on-failure
 ```
 
-It must report `1 tests passed, 0 skipped` (a skip for a missing plugin is not a pass). Machine / date / commit /
-output: _owed_ (run both commands on the Mini after #1057 merges).
+It must report `1 tests passed, 0 skipped` (a skip for a missing plugin is not a pass).
+
+Machine / date / commit: same run as above (Apple M4, macOS 15.8.2, 2026-12-19, main 17477cd9, Qt 6.8.3).
+
+Output: PASS, 0 skipped, 1.00 s, 41 assertions; ctest exit 0.
