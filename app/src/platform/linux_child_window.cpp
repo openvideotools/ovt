@@ -15,6 +15,10 @@
 
 #include "platform/linux_child_window.h"
 
+// Built only on desktop Linux (app/CMakeLists.txt); the guard keeps other platforms' tooling (clang-tidy on the
+// macOS compilation database) from reading Qt's Vulkan headers, as platform_android.cpp does for Android.
+#if defined(__linux__) && !defined(__ANDROID__)
+
 #include <QByteArray>
 #include <QByteArrayList>
 #include <QGuiApplication>
@@ -146,3 +150,5 @@ bool with_linux_probe_surface(const std::function<void(void* surface, void* inst
 }
 
 }  // namespace ovt::app
+
+#endif  // defined(__linux__) && !defined(__ANDROID__)

@@ -501,8 +501,8 @@ DisplayCapsInfo DisplayCapsModel::default_probe() {
   // OffscreenTexture: the probe looks at the main screen (the EMBEDDED Picture's window). The NATIVE host (WI-1.463)
   // passes its own target when it exists.
   render::DisplayCaps caps = render::display_probe(render::DisplayTarget{});
-  QString probe_error;
 #if defined(OVT_LINUX_NATIVE_HOST)
+  QString probe_error;
   // §10.4.5 step 3 on Linux needs a VkSurfaceKHR on the display (WI-4.450b): a hidden probe window's, Wayland only
   // (display_probe() already answers "X11 session" and the like without one).
   const QString platform = QGuiApplication::platformName();
@@ -536,7 +536,11 @@ DisplayCapsInfo DisplayCapsModel::default_probe() {
   info.wide_gamut = caps.wide_gamut;
   info.primaries_name = QString::fromUtf8(static_cast<const char*>(caps.primaries_name));
   info.source = QString::fromUtf8(static_cast<const char*>(caps.source));
+#if defined(OVT_LINUX_NATIVE_HOST)
   info.reason = probe_error.isEmpty() ? QString::fromUtf8(static_cast<const char*>(caps.reason)) : probe_error;
+#else
+  info.reason = QString::fromUtf8(static_cast<const char*>(caps.reason));
+#endif
   info.platform_detail = QString::fromUtf8(static_cast<const char*>(caps.platform_detail));
 #else
   info.reason = QStringLiteral("this build has no libovt-render (no display probe)");
