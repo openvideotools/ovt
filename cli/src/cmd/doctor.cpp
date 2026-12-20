@@ -562,8 +562,9 @@ DoctorOutcome run_doctor(const DoctorArgs& args, const Globals& g, std::FILE* ou
     // Leave without running exit handlers: a Vulkan driver's teardown can crash, and a leak checker (the sanitizer
     // builds) would fail the child for allocations the driver keeps until exit. The parent has the JSON already.
     _exit(wrote ? 0 : 2);
-#endif
+#else
     return o;
+#endif
   }
   Report r;
   collect_gpu(r, args, o.diagnostics);  // first: nothing else has started threads or frameworks yet
