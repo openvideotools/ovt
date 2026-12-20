@@ -11,6 +11,7 @@
 #include <rhi/qshader.h>
 #include <QByteArray>
 #include <QFile>
+#include <QMetaMethod>
 #include <QMetaObject>
 #include <QPoint>
 #include <QPointer>
@@ -38,6 +39,7 @@
 #include "overlay/overlay_set_impl.h"  // the complete OverlaySet: the host owns built sets until set_overlays()
 #include "ovt/render/overlay_set.h"
 #include "ovt/render/video_surface.h"
+#include "picture_overlays.h"
 #include "render_stub.h"
 #include "surface/output_download.h"  // ovt::render::detail::download_output (exported, for Interop::None)
 
@@ -76,6 +78,7 @@ struct HostState {
   int flicker_period_ms = 500;
   QPoint probe{-1, -1};
   QRect selection_rect;
+  OverlaySnapshot overlay;  // WI-2.481b: the mode's OverlayConfig and the frame's FrameAnalysis (revision 0 = none)
   NativeTargetDesc target;  // the NativeSurfaceHost's target (WI-1.463); EMBEDDED without a host
 };
 
@@ -233,6 +236,9 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     state_.flicker_period_ms = host->flicker_period_ms_;
     state_.probe = host->probe_;
     state_.selection_rect = host->selection_rect_;
+    state_.overlay = host->overlay_object_ != nullptr && host->overlay_source_ != nullptr
+                         ? host->overlay_source_->overlay_snapshot()
+                         : OverlaySnapshot{};
     state_.target = host->native_host_ != nullptr ? host->native_host_->target() : NativeTargetDesc{};
     if (host->window() != nullptr) {
       device_pixel_ratio_ = host->window()->effectiveDevicePixelRatio();
@@ -494,32 +500,18 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     a_changed_ = false;
   }
 
-  // The probe crosshair and the selection rectangle are overlay passes of the surface (§10.5.6 pass 12, WI-2.436,
-  // issue #650). No FrameAnalysis reaches the Picture panel yet, so the overlay set carries only these two draw-time
-  // fields; it is rebuilt when one of them changes.
+  // The overlay set (WI-2.481b): the active mode's OverlayConfig and the frame's FrameAnalysis from the overlay source,
+  // plus the host's probe crosshair and selection rectangle (§10.5.6 pass 12, WI-2.436, issue #650), merged after the
+  // mode's fields so they stay out of the WI-2.437 cache key. Rebuilt only when one of the inputs changed.
   void apply_marks() {
-    if (marks_applied_ && state_.probe == applied_probe_ && state_.selection_rect == applied_rect_) {
+    if (marks_applied_ && state_.overlay.revision == applied_revision_ && state_.probe == applied_probe_ &&
+        state_.selection_rect == applied_rect_) {
       return;
     }
-    ovt::render::OverlayConfig cfg;
-    const QRect& r = state_.selection_rect;
-    if (state_.probe.x() >= 0 && state_.probe.y() >= 0) {
-      cfg.layers |= static_cast<std::uint32_t>(ovt::render::OverlayLayer::Probe);
-      cfg.probe_x = state_.probe.x();
-      cfg.probe_y = state_.probe.y();
-    }
-    if (r.width() > 0 && r.height() > 0) {
-      cfg.layers |= static_cast<std::uint32_t>(ovt::render::OverlayLayer::SelectionRect);
-      cfg.selection_rect = ovt::fb::Rect(r.x(), r.y(), r.width(), r.height());
-    }
-    if (cfg.layers != 0) {
-      ovt::render::OverlayBuilder builder(*surface_);
-      surface_->set_overlays(builder.build(nullptr, cfg));
-    } else {
-      surface_->set_overlays(nullptr);
-    }
+    apply_overlays(*surface_, state_.overlay, state_.probe, state_.selection_rect);
+    applied_revision_ = state_.overlay.revision;
     applied_probe_ = state_.probe;
-    applied_rect_ = r;
+    applied_rect_ = state_.selection_rect;
     marks_applied_ = true;
   }
 
@@ -697,6 +689,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   bool compare_active_ = false;
   bool a_changed_ = false;
   bool marks_applied_ = false;
+  std::uint64_t applied_revision_ = 0;
   QPoint applied_probe_{-1, -1};
   QRect applied_rect_;
   HostState state_;
@@ -724,6 +717,30 @@ PictureHost::~PictureHost() = default;
 
 QQuickRhiItemRenderer* PictureHost::createRenderer() {
   return new PictureHostRenderer;
+}
+
+void PictureHost::set_overlay_source(QObject* source) {
+  auto* typed = dynamic_cast<OverlaySnapshotSource*>(source);
+  if (typed == nullptr) {
+    source = nullptr;
+  }
+  if (source == overlay_object_) {
+    return;
+  }
+  QObject::disconnect(overlay_connection_);
+  overlay_object_ = source;
+  overlay_source_ = typed;
+  if (source != nullptr) {
+    const QMetaObject* meta = source->metaObject();
+    const QMetaMethod changed = meta->method(meta->indexOfSignal("snapshotChanged()"));
+    const QMetaMethod redraw =
+        QQuickItem::staticMetaObject.method(QQuickItem::staticMetaObject.indexOfMethod("update()"));
+    if (changed.isValid() && redraw.isValid()) {
+      overlay_connection_ = QObject::connect(source, changed, this, redraw);
+    }
+  }
+  Q_EMIT overlaySourceChanged();
+  update();
 }
 
 void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {

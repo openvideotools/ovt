@@ -4,8 +4,8 @@
 // Overlay Legend (chapter 11 §11.3.3; WI-2.481). A vertical list of [swatch] name for the active overlay mode, from
 // `ovt_render_legend` through the OverlayModes singleton; below it, for heatmaps, the LUT combo, the range mode (auto or
 // fixed with two spin boxes), the gradient bar with its min/max labels, and the alpha slider. Clicking an entry toggles
-// that layer; hovering one sets OverlayModes.highlightClass (the Picture dims the other classes once the render side
-// reads it). The panel says "Analysis pending" while the mode needs block data that is missing, and is empty when the
+// that layer; hovering one sets OverlayModes.highlightClass to its §10.5.2 colour row (OverlayConfig::highlight_class: the fill
+// passes dim the other classes to 20 %, 0xFF = none, WI-2.431b). The panel says "Analysis pending" while the mode needs block data that is missing, and is empty when the
 // mode has no overlay (F11, F12).
 
 import QtQuick
@@ -71,6 +71,7 @@ Item {
                 required property var modelData
 
                 objectName: "legendEntry" + index
+                hoverEnabled: true  // the §11.3.3 hover highlight must not depend on the style's default
                 width: ListView.view.width
                 implicitHeight: Math.max(OvtStyle.minHitTarget, contentItem.implicitHeight)
                 opacity: modelData.enabled ? 1.0 : 0.45
@@ -78,7 +79,7 @@ Item {
                 Accessible.checkable: true
                 Accessible.checked: modelData.enabled
                 onClicked: OverlayModes.toggleLayer(modelData.layer)
-                onHoveredChanged: OverlayModes.highlightClass = hovered ? modelData.layer : 0
+                onHoveredChanged: OverlayModes.highlightClass = hovered ? modelData.colorIndex : 255
 
                 contentItem: RowLayout {
                     spacing: OvtStyle.spacing

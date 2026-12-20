@@ -32,3 +32,9 @@ reason. Kinds: `no-golden:<oracle>` the oracle refused the file and there is no 
 | `ytugc_clip01` | `missing-in:mp4boxjs` | `moov/udta/meta/ilst/*too` | mp4box.js 1.5.0 does not parse the children of `ilst`: the `©too` item is not in `boxes` or `entries`. |
 | `ytugc_clip01` | `missing-in:mp4boxjs` | `moov/udta/meta/ilst/*too/data` | Same: the `data` box of the item. |
 | `gpac_*` | `header_length` | `*/uuid` | mp4box.js counts the 16-byte `usertype` of a `uuid` box in `hdr_size` (24); MediaInfo's Header block is 8 bytes. Whether OVT's `header_length` includes `usertype` is for the container chapter to say (spec question #226). |
+| `syn_mov_text_chapters` | `only-in:mp4box-diso` | `*/gmhd/gmin` | mp4ff v0.48.0 lists the QuickTime `gmhd` box without its children; only MP4Box descends into it (WI-4.214c; `syn_*` phase-4 ids are checked with these two oracles only). |
+| `syn_mov_text_chapters` | `only-in:mp4box-diso` | `*/gmhd/text` | Same: the `text` media-information child of `gmhd`. |
+| `syn_mp4_sv3d_equi` | `only-in:mp4box-diso` | `*/sv3d/svhd` | mp4ff v0.48.0 has no `sv3d` decoder and lists the box without children; MP4Box decodes `svhd`, `proj`, `prhd` and `equi`. |
+| `syn_mp4_sv3d_equi` | `only-in:mp4box-diso` | `*/sv3d/proj` | Same: `proj` under `sv3d`. |
+| `syn_mp4_sv3d_equi` | `only-in:mp4box-diso` | `*/sv3d/proj/prhd` | Same: `prhd` under `proj`. |
+| `syn_mp4_sv3d_equi` | `only-in:mp4box-diso` | `*/sv3d/proj/equi` | Same: `equi` under `proj`. |

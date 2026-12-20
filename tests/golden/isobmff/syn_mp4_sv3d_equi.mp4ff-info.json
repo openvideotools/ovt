@@ -1,0 +1,254 @@
+[
+ {
+  "fields": {
+   "compatible_brands": ["isom","iso2","avc1","mp41"],
+   "major_brand": "isom",
+   "minor_version": 512
+  },
+  "path": "ftyp",
+  "size": 32
+ },
+ {
+  "path": "moov",
+  "size": 1548
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "duration": 2000,
+   "flags": 0,
+   "modification_time": 0,
+   "timescale": 1000,
+   "version": 0
+  },
+  "path": "moov/mvhd",
+  "size": 108
+ },
+ {
+  "path": "moov/trak",
+  "size": 1335
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "duration": 2000,
+   "flags": 3,
+   "height": 47185920,
+   "modification_time": 0,
+   "track_ID": 1,
+   "version": 0,
+   "width": 83886080
+  },
+  "path": "moov/trak/tkhd",
+  "size": 92
+ },
+ {
+  "path": "moov/trak/edts",
+  "size": 36
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/edts/elst",
+  "size": 28
+ },
+ {
+  "path": "moov/trak/mdia",
+  "size": 1199
+ },
+ {
+  "fields": {
+   "creation_time": 0,
+   "flags": 0,
+   "language": "und",
+   "modification_time": 0,
+   "timescale": 1200000,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/mdhd",
+  "size": 32
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "handler_type": "vide",
+   "name": "VideoHandler",
+   "version": 0
+  },
+  "path": "moov/trak/mdia/hdlr",
+  "size": 45
+ },
+ {
+  "path": "moov/trak/mdia/minf",
+  "size": 1114
+ },
+ {
+  "fields": {
+   "flags": 1,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/vmhd",
+  "size": 20
+ },
+ {
+  "path": "moov/trak/mdia/minf/dinf",
+  "size": 36
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/dinf/dref",
+  "size": 28
+ },
+ {
+  "fields": {
+   "flags": 1,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/dinf/dref/url ",
+  "size": 12
+ },
+ {
+  "path": "moov/trak/mdia/minf/stbl",
+  "size": 1050
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stsd",
+  "size": 294
+ },
+ {
+  "fields": {
+   "compressorname": "",
+   "height": 720,
+   "width": 1280
+  },
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1",
+  "size": 278
+ },
+ {
+  "fields": {
+   "AVCLevelIndication": 31,
+   "AVCProfileIndication": 66,
+   "pictureParameterSetNALUnit": ["68ca83cb20"],
+   "profile_compatibility": 192,
+   "sequenceParameterSetNALUnit": ["6742c01fdb014016ec0440000003004000000f23c60cb8"]
+  },
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1/avcC",
+  "size": 47
+ },
+ {
+  "fields": {
+   "hSpacing": 1,
+   "vSpacing": 1
+  },
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1/pasp",
+  "size": 16
+ },
+ {
+  "fields": {
+   "avgBitrate": 3467166,
+   "bufferSizeDB": 0,
+   "maxBitrate": 3467166
+  },
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1/btrt",
+  "size": 20
+ },
+ {
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1/st3d",
+  "size": 13
+ },
+ {
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1/sv3d",
+  "size": 96
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stts",
+  "size": 408
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stss",
+  "size": 32
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stsc",
+  "size": 28
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stsz",
+  "size": 260
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/trak/mdia/minf/stbl/stco",
+  "size": 20
+ },
+ {
+  "path": "moov/udta",
+  "size": 97
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "version": 0
+  },
+  "path": "moov/udta/meta",
+  "size": 89
+ },
+ {
+  "fields": {
+   "flags": 0,
+   "handler_type": "mdir",
+   "name": "",
+   "version": 0
+  },
+  "path": "moov/udta/meta/hdlr",
+  "size": 33
+ },
+ {
+  "path": "moov/udta/meta/ilst",
+  "size": 44
+ },
+ {
+  "path": "moov/udta/meta/ilst/©too",
+  "size": 36
+ },
+ {
+  "path": "moov/udta/meta/ilst/©too/data",
+  "size": 28
+ },
+ {
+  "path": "free",
+  "size": 8
+ },
+ {
+  "path": "mdat",
+  "size": 866791
+ }
+]
