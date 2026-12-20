@@ -166,11 +166,29 @@ TEST_CASE("BlockGrid: a real core plane eviction re-analyses once and the grid f
   REQUIRE(f.select_cu() != nullptr);
   f.model.setStage(kStageResidual);
   REQUIRE(f.model.state() == QStringLiteral("ready"));
-  for (int i = 1; i <= 6; ++i) {
+  const ovt::fb::PlaneRef* ref = nullptr;
+  (void)f.blob(ovt::fb::PlaneStage::Residual, &ref);
+  REQUIRE(ref != nullptr);
+  const std::string blob_id = ref->blob_id()->str();
+
+  // Analyse newer frames until the core has dropped the planes of frame 0 (its plane LRU keeps 4 frames).
+  bool evicted = false;
+  std::string seen;
+  for (int i = 1; i <= 12 && !evicted; ++i) {
     f.analyse(i);
+    const auto* analysis = f.host.store()->get(FrameId{i, i});
+    REQUIRE(analysis != nullptr);
+    seen +=
+        " " + std::to_string(i) + ":" + std::to_string(analysis->planes() != nullptr ? analysis->planes()->size() : 0);
+    std::vector<std::uint8_t> out;
+    evicted = f.host.store()->readPlane(blob_id, out) == ovt::app::FrameAnalysisStore::PlaneRead::Missing;
   }
+  INFO("planes per analysed frame (decode index:count):" << seen);
+  REQUIRE(evicted);
+
   const int jobs_before = f.host.store()->jobsStarted();
   f.model.refresh();
+  CHECK(f.model.state() == QStringLiteral("loading"));
   REQUIRE(ovt::app::testing::spin_until([&] { return f.model.state() == QStringLiteral("ready"); }, 120s));
   CHECK(f.host.store()->jobsStarted() == jobs_before + 1);
   CHECK(f.model.rowCount() >= 32);
