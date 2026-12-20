@@ -9,7 +9,7 @@
 //   4. CPU features as Highway reports them; 5. the cache (ovt_cache_report); 6. --decode-test.
 // Findings are diagnostics: Warning DEC-PLUGIN-0001 for a missing H.264/H.265 analysis plugin, Info for no HDR display,
 // no GPU or no hardware decoder.
-// SPEC-ASSUMPTION(#1128): CLI-0012 carries the "not available" findings of failed probes (Warning) and of absent
+// CLI-0012 carries the "not available" findings of failed probes (Warning) and of absent
 // capabilities (Info); the --decode-test results are lines of `hw_decoders` because DoctorReport has no field for them.
 
 #include "cmd/doctor.h"
