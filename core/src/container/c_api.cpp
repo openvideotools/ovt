@@ -33,8 +33,8 @@ using Tracks = std::vector<std::unique_ptr<fb::TrackInfoT>>;
 
 // Reads every packet of the matched streams, so that the demuxer raises CNT-0904 for packets without a container
 // sample (§8.7.3). A read error ends the pass: it is a demuxer finding of its own, not a matching one.
-// SPEC-ASSUMPTION(#893): match_tracks() alone returns CNT-0901..0903; the CNT-0904 half of the signature needs this
-// one sequential pass over the file.
+// match_tracks() alone returns CNT-0901..0903; the CNT-0904 half of the signature needs this one sequential pass over
+// the file.
 void read_all_packets(demux::Demuxer& d) {
   for (;;) {
     const auto r = d.read_packet();
@@ -53,7 +53,7 @@ ovt::Result<std::vector<fb::DiagnosticT>> demux_check(ovt_Container& c) {
   }
   // §8.7.2 rule 5: the demuxer is picked from ContainerTree.format. "raw" needs a RawVideoFormat the Demuxer does not
   // take (WI-1.229), and a format without a libavformat name has no demuxer either: both are OVT_E_UNSUPPORTED
-  // (acceptance test 3; SPEC-ASSUMPTION(#894): tested at the C API, `ovt probe` has no --raw-format path yet).
+  // (acceptance test 3; tested at the C API, `ovt probe` has no --raw-format path yet).
   const std::string_view hint = format_name(c.format);
   if (hint == "raw" || !demux::libavformat_name(hint)) {
     return R::error(OVT_E_UNSUPPORTED, "demux_check: no libavformat demuxer for format '" + std::string(hint) + "'");
