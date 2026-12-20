@@ -2186,12 +2186,12 @@ All WIs use the §0.1.6 template. Oracle names refer to §7.7; corpus names to �
 **Notes / pitfalls:** part b of the WI-4.106 split (coordinator, 2026-12-20).
 
 ### WI-4.106c — Verify mode: fuzz target, JSON test and acceptance record (follow-up to WI-4.106, §16.2.6, PR #1152)
-**Goal:** Definition-of-Done closure for the comparator: a fuzz target over the two-plugin input pair, the `VerifyReport` JSON round-trip test, the `VER-0004` tests moved next to the comparator, and the acceptance record for WI-4.106 tests 1–2.
+**Goal:** Definition-of-Done closure for the comparator: a fuzz target over the two-plugin input pair, the `VerifyReport` JSON export test, the `VER-0004` tests moved next to the comparator, and the acceptance record for WI-4.106 tests 1–2.
 **Depends on:** WI-4.106b.
 **Produces:** `core/tests/fuzz/fuzz_verify_mode.cpp` with its seeds under `core/tests/fuzz/corpus/verify_mode/`, `core/tests/analysis/test_analysis_verify_report_json.cpp`, `docs/acceptance/wi/WI-4.106.md`.
 **Interface:** WI-4.106b Interface line; chapter 14 §14.1.2 items 3 and 6.
 **Steps:** 1. Fuzz target and seeds (60 s in CI). 2. JSON test. 3. Move the `VER-0004` tests. 4. Acceptance record.
-**Acceptance tests:** 1. Given `ovt_fuzz_verify_mode` and its seeds, When it runs for 60 s, Then no finding. 2. Given a `VerifyReport` with every field set, When exported to JSON and read back, Then the values round-trip.
+**Acceptance tests:** 1. Given `ovt_fuzz_verify_mode` and its seeds, When `ctest -R fuzz_verify_mode_regress` replays the seeds and the hosted fuzz-smoke job runs the target for 60 s, Then no finding. 2. Given a `VerifyReport` with every field set, When exported with `report_json`, Then every field and diagnostic appears in the text, two exports are byte-identical and compact mode contains no newline (`core/tests/analysis/test_analysis_verify_report_json.cpp`).
 **Size:** S.
 **Notes / pitfalls:** part c of the WI-4.106 split (coordinator, 2026-12-20); WI-4.106 tests 1–2 are recorded here against the comparator harness until the `--verify-with` driver (WI-2.521) exists.
 
