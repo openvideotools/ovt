@@ -19,6 +19,7 @@
 
 #include "ovt/render/display_caps.h"
 #include "platform/display_caps_rules.h"
+#include "platform/native_target.h"
 
 namespace {
 
@@ -180,7 +181,7 @@ TEST_CASE("render_test_display_caps: display_probe() goes through the screen pro
   CHECK(caps.hdr_capable);
   CHECK(caps.potential_headroom >= 1.5F);
 }
-#else
+#elif defined(__ANDROID__)
 TEST_CASE("render_test_display_caps: other platforms return not-implemented reasons", "[fast][render]") {
   const DisplayCaps caps = ovt::render::display_probe(DisplayTarget{});
   CHECK_FALSE(caps.hdr_capable);
@@ -190,4 +191,85 @@ TEST_CASE("render_test_display_caps: other platforms return not-implemented reas
   CHECK(caps.headroom == 1.0F);
   CHECK(ovt::render::detail::watch_display(DisplayTarget{}, [] {}) == nullptr);
 }
+#else
+// WI-4.450 (SPEC-ASSUMPTION(#1129)): Linux runs §10.4.5 steps 1 and 3; without a Kind::VulkanSurface target no
+// session is HDR capable, whichever session the test host has.
+TEST_CASE("render_test_display_caps: Linux display_probe() without a Vulkan surface is not capable", "[fast][render]") {
+  const DisplayCaps caps = ovt::render::display_probe(DisplayTarget{});
+  CHECK_FALSE(caps.hdr_capable);
+  CHECK_FALSE(caps.hdr_active);
+  const std::string reason = text(caps.reason);
+  CHECK((reason == "X11 session" || reason == "no display session" || reason == "no Vulkan surface to probe"));
+  CHECK(text(caps.source) == "none");
+  CHECK(caps.headroom == 1.0F);
+  CHECK(ovt::render::detail::watch_display(DisplayTarget{}, [] {}) == nullptr);
+}
 #endif
+
+// ---- WI-4.450: the Linux rules (§10.4.5 steps 1 and 3, SPEC-ASSUMPTION(#1129)) --------------------------------------
+
+TEST_CASE("render_test_display_caps: the Linux session comes from Qt's platform and the display variables",
+          "[fast][render]") {
+  using ovt::render::detail::linux_session;
+  using ovt::render::detail::LinuxSession;
+  CHECK(linux_session(nullptr, "wayland-0", ":0") == LinuxSession::Wayland);
+  CHECK(linux_session("xcb", "wayland-0", ":0") == LinuxSession::X11);  // Qt on Xwayland is an X11 client
+  CHECK(linux_session("xcb;wayland", "wayland-0", nullptr) == LinuxSession::X11);
+  CHECK(linux_session("wayland", "wayland-0", ":0") == LinuxSession::Wayland);
+  CHECK(linux_session(nullptr, nullptr, ":0") == LinuxSession::X11);
+  CHECK(linux_session(nullptr, "", ":1") == LinuxSession::X11);
+  CHECK(linux_session(nullptr, nullptr, nullptr) == LinuxSession::None);
+}
+
+TEST_CASE("render_test_display_caps: an X11 session is not HDR capable (WI-4.450 acceptance test 2)",
+          "[fast][render]") {
+  using ovt::render::detail::caps_from_linux;
+  using ovt::render::detail::LinuxScreenInfo;
+  using ovt::render::detail::LinuxSession;
+  LinuxScreenInfo x11;
+  x11.session = LinuxSession::X11;
+  x11.surface_check = ScreenInfo::SurfaceCheck::Done;  // even a surface offering every pair: step 1 decides first
+  x11.surface_formats = moltenvk_formats();
+  const DisplayCaps caps = caps_from_linux(x11);
+  CHECK_FALSE(caps.hdr_capable);
+  CHECK_FALSE(caps.hdr_active);
+  CHECK(text(caps.reason) == "X11 session");
+  CHECK(text(caps.source) == "none");
+  // The NATIVE request of such a display gets Srgb8 without RND-0040 (choose_native_encoding, test_native_target.cpp).
+  DisplayTarget t;
+  t.kind = DisplayTarget::Kind::VulkanSurface;
+  t.encoding = DisplayTarget::OutputEncoding::Pq10;
+  t.hdr_capable = caps.hdr_capable;
+  const auto choice = ovt::render::detail::choose_native_encoding(t, moltenvk_formats());
+  CHECK(choice.encoding == DisplayTarget::OutputEncoding::Srgb8);
+  CHECK_FALSE(choice.no_hdr_format);
+}
+
+TEST_CASE("render_test_display_caps: a Wayland session is capable when its surface offers an HDR pair",
+          "[fast][render]") {
+  using ovt::render::detail::caps_from_linux;
+  using ovt::render::detail::LinuxScreenInfo;
+  using ovt::render::detail::LinuxSession;
+  LinuxScreenInfo w;
+  w.session = LinuxSession::Wayland;
+  CHECK(text(caps_from_linux(w).reason) == "no Vulkan surface to probe");
+  w.surface_check = ScreenInfo::SurfaceCheck::Failed;
+  w.surface_error = "no Vulkan device";
+  CHECK(text(caps_from_linux(w).reason) == "HDR surface probe failed: no Vulkan device");
+  w.surface_check = ScreenInfo::SurfaceCheck::Done;
+  w.surface_formats = {
+      {VK_FORMAT_B8G8R8A8_UNORM, VK_COLOR_SPACE_SRGB_NONLINEAR_KHR}};  // Mesa without colour management
+  DisplayCaps caps = caps_from_linux(w);
+  CHECK_FALSE(caps.hdr_capable);
+  CHECK(text(caps.reason) == "no HDR surface format");
+  w.surface_formats.push_back({VK_FORMAT_A2B10G10R10_UNORM_PACK32, VK_COLOR_SPACE_HDR10_ST2084_EXT});
+  caps = caps_from_linux(w);
+  CHECK(caps.hdr_capable);
+  CHECK(caps.supports_pq);
+  CHECK_FALSE(caps.supports_scrgb);
+  CHECK(text(caps.reason).empty());
+  CHECK(text(caps.source) == "Vulkan surface formats");
+  CHECK(caps.max_nits == 0.0F);  // luminance unknown until WI-4.451
+  CHECK(caps.headroom == 1.0F);
+  CHECK_FALSE(caps.hdr_active);
+}

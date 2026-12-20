@@ -44,6 +44,8 @@ target_sources(
           isobmff/validate.cpp
           isobmff/validate_samples.cpp
           diagnostics.cpp
+          ebml/ebml_schema.cpp
+          ebml/ebml_schema.gen.cpp
           format_sniff.cpp
           hex_dump.cpp
           hex_format.cpp
