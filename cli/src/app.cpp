@@ -584,6 +584,37 @@ int dispatch_plugins(const Cli& cli, const Globals& g, Context& ctx) {
   return static_cast<int>(code);
 }
 
+int dispatch_doctor(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "doctor", {Format::Text, Format::Json})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::DoctorOutcome outcome = cmd::run_doctor(cli.doctor(), g, target.stream());
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // json and fb carry the diagnostics in the envelope; text prints them on stderr.
+  if (g.format != Format::Json && g.format != Format::Fb) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
 int dispatch_probe(const Cli& cli, const Globals& g, Context& ctx) {
   if (const auto bad = check_format(g, "probe", {Format::Text, Format::Json, Format::Csv, Format::Fb})) {
     print_usage_error(ctx, *bad);
@@ -691,6 +722,9 @@ int dispatch(const Cli& cli, const Globals& g, Context& ctx) {
   }
   if (!version && cli.plugins().app->parsed()) {
     return dispatch_plugins(cli, g, ctx);
+  }
+  if (!version && cli.doctor().app->parsed()) {
+    return dispatch_doctor(cli, g, ctx);
   }
   if (!version && !cli.completion()->parsed()) {
     print_usage_error(ctx, UsageError{"CLI-0001", "a subcommand is required", std::string(kName)});
@@ -833,6 +867,7 @@ Cli::Cli()
   app_.add_flag("--flatbuffers", raw_.flatbuffers, "Alias of --format fb")->group("Aliases");
 
   cmd::add_cache_command(*this, cache_);
+  cmd::add_doctor_command(*this, doctor_);
   cmd::add_info_command(*this, info_);
   cmd::add_plugins_command(*this, plugins_);
   cmd::add_probe_command(*this, probe_);
