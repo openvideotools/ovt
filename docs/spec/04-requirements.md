@@ -1251,7 +1251,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-018 | 2 | must | WI-2.484 |
 | GUI | FR-GUI-019 | 2 | should | WI-2.439, WI-2.481 |
 | GUI | FR-GUI-020 | 1 | must | WI-1.455, WI-2.439 |
-| GUI | FR-GUI-021 | 2 | should | WI-2.489, WI-1.577 |
+| GUI | FR-GUI-021 | 2 | should | WI-2.489, WI-2.489b, WI-1.577 |
 | GUI | FR-GUI-022 | 1 | must | WI-1.453 |
 | GUI | FR-GUI-023 | 1 | must | WI-1.450, WI-1.466 |
 | GUI | FR-GUI-024 | 1 | must | WI-1.466, WI-A.453 |

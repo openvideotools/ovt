@@ -335,4 +335,13 @@ PluginsOutcome run_plugins(const PluginsArgs& args, const Globals& g, std::FILE*
   return o;
 }
 
+void write_plugin_list_json(JsonWriter& w, const fb::PluginListT& list) {
+  Listing l;
+  l.list = fb::PluginListT(list);
+  for (const auto& p : l.list.plugins) {
+    l.shown.push_back(p.get());
+  }
+  write_json_result(w, l, false);
+}
+
 }  // namespace ovt::cli::cmd

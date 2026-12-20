@@ -124,6 +124,12 @@ class StreamSession : public QObject {
   // detaches it again on close() unless releaseAnalysis() said another session took the host over.
   void attachAnalysis(AnalysisHost* host);
   void releaseAnalysis() { attached_host_ = nullptr; }
+  // As above, only when `host` is the one attached: the host's owner is dropping its store itself (Dual view's slot B).
+  void releaseAnalysis(const AnalysisHost* host) {
+    if (attached_host_ == host) {
+      attached_host_ = nullptr;
+    }
+  }
   [[nodiscard]] bool analysisAttached() const { return attached_host_ != nullptr; }
 
   [[nodiscard]] const QString& fileId() const { return file_id_; }

@@ -48,6 +48,7 @@ add_executable(
   models/test_overlay_modes.cpp
   ../src/overlay_modes.cpp
   models/test_compare_controller.cpp
+  models/test_dual_view_controller.cpp
   models/test_hdr_metadata_model.cpp
   models/test_hdr_monitor_window.cpp
   ../src/models/hdr_monitor_window.cpp
@@ -60,6 +61,7 @@ add_executable(
   ../src/models/syntax_filter_proxy.cpp
   ../src/picture_controller.cpp
   ../src/compare_controller.cpp
+  ../src/dual_view_controller.cpp
   ../src/models/hdr_metadata_model.cpp
   ../src/models/hex_model.cpp
   ../../core/src/syntax/common/h273_names.cpp
