@@ -204,7 +204,12 @@ class Harness {
       why = "could not create the render target";
       return false;
     }
-    window_->setRenderTarget(QQuickRenderTarget::fromRhiRenderTarget(rt_.get()));
+    // One window pixel per texel, whatever the screen's density (2.625 on the emulators): at the screen's ratio Qt
+    // Quick renders the item larger and the scene graph scales it down into the texture, which blurs every picture
+    // (the desktop test sets QT_SCALE_FACTOR=1 for the same reason).
+    QQuickRenderTarget target = QQuickRenderTarget::fromRhiRenderTarget(rt_.get());
+    target.setDevicePixelRatio(1.0);
+    window_->setRenderTarget(target);
     window_->setGeometry(0, 0, size.width(), size.height());
     window_->contentItem()->setSize(size);
     host_ = new PictureHost(window_->contentItem());  // NOLINT(cppcoreguidelines-owning-memory): the item owns it
