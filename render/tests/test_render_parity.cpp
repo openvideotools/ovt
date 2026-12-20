@@ -140,7 +140,7 @@ struct Image {
 
 // lodepng decode to interleaved RGB (alpha dropped) at the file's bit depth. The 8-bit transfer follows imgdiff.py:
 // sRGB when the PNG carries an sRGB chunk or a cICP transfer of 13, else BT.1886.
-// SPEC-ASSUMPTION(#1116): §14.4.15 says BT.1886 for every 8-bit input; SdrPng8 and the mpv capture are both sRGB.
+// §14.4.15 (#1116): §14.4.15 says BT.1886 for every 8-bit input; SdrPng8 and the mpv capture are both sRGB.
 Image read_png_rgb(const fs::path& path) {
   std::ifstream in(path, std::ios::binary);
   REQUIRE(in.good());
@@ -250,7 +250,7 @@ ItpStats run_case(const Case& c) {
   CHECK(ref.depth == ovt_img.depth);
   CHECK(ovt_img.width == entry.at("width").get<unsigned>());  // the full frame mpv captured
   CHECK(ovt_img.height == entry.at("height").get<unsigned>());
-  // SPEC-ASSUMPTION(#1117): a reference over the 2 MB golden cap keeps only this rectangle of the capture.
+  // §14.4.15 (#1117): a reference over the 2 MB golden cap keeps only this rectangle of the capture.
   if (entry.contains("crop")) {
     ovt_img = crop_image(ovt_img, entry.at("crop").get<std::array<unsigned, 4>>());
   }

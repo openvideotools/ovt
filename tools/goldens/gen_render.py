@@ -55,9 +55,8 @@ class Ref:
     crop: tuple[int, int, int, int] | None = None  # x, y, w, h of the capture that is kept (None = whole frame)
 
 
-# SPEC-ASSUMPTION(#1117): no Git LFS. The 16-bit PQ capture of the 1080p mandelbrot stream does not compress below the
-# 2 MB golden cap (CLAUDE.md §5; about
-# 6 MB whole), so its reference keeps an 800x450 centre rectangle; the test compares the same rectangle of OVT's export.
+# §14.4.15 (#1117): no Git LFS. The 16-bit PQ capture of the 1080p mandelbrot stream (about 6 MB) exceeds the 2 MB
+# golden cap, so its reference keeps an 800x450 centre rectangle; the test compares the same rectangle of OVT's export.
 CENTRE_800X450_1080P = (560, 315, 800, 450)
 REFS = (
     Ref("syn_pat_pq_patches_1000_f0_sdr.png", "pattern:pq_patches_1000.mp4", 0, "sdr"),
@@ -191,7 +190,7 @@ def capture(ref: Ref, src: Path, out: Path, mpv: str, work: Path) -> tuple[dict[
 
 
 def nits_reference(src: Path, frame: int, out: Path, ffmpeg: str) -> None:
-    """SPEC-ASSUMPTION(#1116): nits_reference.py (WI-0.555) reads Y4M, so the frame is decoded by ffmpeg first."""
+    """§14.4.15 (#1116): nits_reference.py (WI-0.555) reads Y4M, so the frame is decoded by ffmpeg first."""
     dec = subprocess.run(
         [ffmpeg, "-v", "error", "-i", str(src), "-vf", f"select=eq(n\\,{frame})", "-fps_mode", "passthrough",
          "-frames:v", "1", "-strict", "-1", "-f", "yuv4mpegpipe", "-"],

@@ -8,7 +8,7 @@
 Starts mpv (gpu-next, Vulkan) paused at frame N with the §14.4.15 flag set, checks ``estimated-frame-number`` over
 JSON IPC (stepping until it is N), then writes ``screenshot-to-file OUT.png video`` and prints one JSON line.
 
-SPEC-ASSUMPTION(#1116): ``video`` screenshots ignore ``--target-*``. ``sdr`` renders to libplacebo's 8-bit sRGB target
+§14.4.15 (#1116): ``video`` screenshots ignore ``--target-*``. ``sdr`` renders to libplacebo's 8-bit sRGB target
 (as OVT's SdrPng8); ``hdr`` adds ``--screenshot-format=png`` so mpv keeps the source PQ / BT.2020 colour space.
 A single listed Vulkan device (lavapipe) is named with ``--vulkan-device``: libplacebo skips unnamed CPU devices.
 A libplacebo major other than ``--expect-placebo-major`` (default: the third_party/VERSIONS.md pin) is exit 3.
@@ -51,7 +51,7 @@ COMMON_FLAGS = [
     "--cscale=bilinear",
     "--dscale=bilinear",
     "--vd-lavc-film-grain=cpu",
-    # SPEC-ASSUMPTION(#1116): no dynamic peak detection. mpv would measure the frame and tone-map from the detected
+    # §14.4.15 (#1116): no dynamic peak detection. mpv would measure the frame and tone-map from the detected
     # peak; OVT's SdrPng8 tone-maps from the static metadata (MDCV / MaxCLL). With detection syn_h265_main10_pq_hdr f10
     # differs by p99 39 ΔE_ITP, without it by 0.0.
     "--hdr-compute-peak=no",
@@ -69,7 +69,7 @@ SDR_FLAGS = [
     "--target-peak=203",
     "--tone-mapping=bt.2390",
     "--gamut-mapping-mode=perceptual",
-    "--screenshot-high-bit-depth=no",  # SPEC-ASSUMPTION(#1116): an 8-bit capture, like SdrPng8
+    "--screenshot-high-bit-depth=no",  # §14.4.15 (#1116): an 8-bit capture, like SdrPng8
 ]
 HDR_FLAGS = [
     "--target-trc=pq",
@@ -78,7 +78,7 @@ HDR_FLAGS = [
     "--tone-mapping=clip",
     "--screenshot-high-bit-depth=yes",
     "--screenshot-png-compression=0",
-    "--screenshot-format=png",  # SPEC-ASSUMPTION(#1116): a format that tags colour -> the source (PQ) target
+    "--screenshot-format=png",  # §14.4.15 (#1116): a format that tags colour -> the source (PQ) target
 ]
 
 
@@ -140,7 +140,7 @@ def vulkan_devices(mpv: str) -> list[str]:
 def pick_device(requested: str | None, listed: list[str]) -> str | None:
     """The requested name, else the only listed device, else None (mpv's choice).
 
-    SPEC-ASSUMPTION(#1116): libplacebo skips unnamed CPU devices (lavapipe); naming one changes no pixel.
+    §14.4.15 (#1116): libplacebo skips unnamed CPU devices (lavapipe); naming one changes no pixel.
     """
     if requested:
         return requested

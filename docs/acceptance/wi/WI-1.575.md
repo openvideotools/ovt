@@ -1,6 +1,6 @@
 # WI-1.575 acceptance record
 
-Spec 1.0-rc94; open spec questions #1116 and #1117 (code follows the proposed answers, `SPEC-ASSUMPTION` markers).
+Spec 1.0-rc95; spec questions #1116 and #1117 were settled by spec pass 70 (#1120).
 Tests: `render/tests/test_render_parity.cpp` (`ovt_tests_render`); references `tests/golden/render/`, made by
 `tools/goldens/gen_render.py` and re-checked in the oracle image by the `goldens-render` workflow.
 

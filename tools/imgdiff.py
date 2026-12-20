@@ -262,7 +262,7 @@ def pq_oetf(nits: np.ndarray) -> np.ndarray:
 def png_sdr_transfer(path: Path) -> str:
     """``srgb`` when the PNG carries an ``sRGB`` chunk or a ``cICP`` chunk with transfer 13, else ``bt1886``.
 
-    SPEC-ASSUMPTION(#1116): §14.4.15 decodes every 8-bit input as BT.1886; OVT's SdrPng8 and mpv's capture are sRGB.
+    §14.4.15 (#1116): §14.4.15 decodes every 8-bit input as BT.1886; OVT's SdrPng8 and mpv's capture are sRGB.
     """
     data = Path(path).read_bytes()
     pos = 8
