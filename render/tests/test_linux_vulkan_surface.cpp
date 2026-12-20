@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <dlfcn.h>
@@ -234,7 +235,19 @@ class SurfaceHost {
     f12.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
     f12.timelineSemaphore = VK_TRUE;
     f12.hostQueryReset = VK_TRUE;
-    const std::vector<const char*> exts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};  // Qt RHI enables it
+    // As the Linux app host's Qt RHI device: VK_KHR_swapchain, plus VK_EXT_hdr_metadata where offered (WI-4.450b),
+    // the extensions the surface lists when it imports the device (SPEC-ASSUMPTION(#1129)).
+    std::vector<const char*> exts = {VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+    uint32_t n_ext = 0;
+    const auto enumerate = fn<PFN_vkEnumerateDeviceExtensionProperties>("vkEnumerateDeviceExtensionProperties");
+    enumerate(phys_, nullptr, &n_ext, nullptr);
+    std::vector<VkExtensionProperties> offered(n_ext);
+    enumerate(phys_, nullptr, &n_ext, offered.data());
+    for (const VkExtensionProperties& e : offered) {
+      if (std::string_view(e.extensionName) == VK_EXT_HDR_METADATA_EXTENSION_NAME) {
+        exts.push_back(VK_EXT_HDR_METADATA_EXTENSION_NAME);
+      }
+    }
     VkDeviceCreateInfo dci = {};
     dci.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
     dci.pNext = &f12;
