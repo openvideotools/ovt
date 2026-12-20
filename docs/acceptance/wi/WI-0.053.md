@@ -1,6 +1,6 @@
 # WI-0.053 acceptance record
 
-Spec version: 1.0.0-rc95. Author's machine: cloud container (no Android SDK, NDK or emulator), so no
+Spec version: 1.0-rc94. Author's machine: cloud container (no Android SDK, NDK or emulator), so no
 Kotlin or JNI code was compiled or run there; CI and the Mac Mini do that.
 
 ## What was checked in the container
