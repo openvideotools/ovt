@@ -53,7 +53,7 @@ Pic make_pic(uint32_t w, uint32_t h, uint8_t depth, uint8_t chroma_format = 1, u
     p.buf.at(i).assign(static_cast<size_t>(stride) * ph, 0);
     for (uint32_t y = 0; y < ph; ++y) {
       for (uint32_t x = 0; x < pw; ++x) {
-        const uint32_t v = rng() % (peak + 1);
+        const auto v = static_cast<uint32_t>(rng() % (uint64_t{peak} + 1));
         uint8_t* s = p.buf.at(i).data() + (static_cast<size_t>(y) * stride) + (static_cast<size_t>(x) * bytes);
         if (bytes == 1) {
           *s = static_cast<uint8_t>(v);
