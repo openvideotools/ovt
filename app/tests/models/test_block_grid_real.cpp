@@ -178,12 +178,17 @@ TEST_CASE("BlockGrid: a real core plane eviction re-analyses once and the grid f
     f.analyse(i);
     const auto* analysis = f.host.store()->get(FrameId{i, i});
     REQUIRE(analysis != nullptr);
-    seen +=
-        " " + std::to_string(i) + ":" + std::to_string(analysis->planes() != nullptr ? analysis->planes()->size() : 0);
+    std::string first_id;
+    if (analysis->planes() != nullptr && analysis->planes()->size() > 0 &&
+        analysis->planes()->Get(0)->blob_id() != nullptr) {
+      first_id = analysis->planes()->Get(0)->blob_id()->str();
+    }
+    seen += " " + std::to_string(i) + ":" +
+            std::to_string(analysis->planes() != nullptr ? analysis->planes()->size() : 0) + "[" + first_id + "]";
     std::vector<std::uint8_t> out;
     evicted = f.host.store()->readPlane(blob_id, out) == ovt::app::FrameAnalysisStore::PlaneRead::Missing;
   }
-  INFO("planes per analysed frame (decode index:count):" << seen);
+  INFO("frame 0 blob " << blob_id << "; per analysed frame (decode index:planes[first blob id]):" << seen);
   REQUIRE(evicted);
 
   const int jobs_before = f.host.store()->jobsStarted();
