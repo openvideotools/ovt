@@ -38,6 +38,7 @@
 
 #include "native_surface_host.h"
 #include "picture_frame.h"
+#include "picture_overlays.h"
 
 namespace ovt::app {
 
@@ -91,10 +92,16 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(int pictureHeight READ picture_height NOTIFY pictureChanged)
   // Picture::crop (conformance window / render_size, luma samples); a null rect when the picture has none.
   Q_PROPERTY(QRect crop READ crop NOTIFY pictureChanged)
+  // ovt_ColorDescription.transfer of the picture (H.273: 16 PQ, 18 HLG); 0 without one. The Tone-mapped badge
+  // (FR-HDR-007, WI-1.468) shows for PQ and HLG input on an SDR output.
+  Q_PROPERTY(int pictureTransfer READ picture_transfer NOTIFY pictureChanged)
   // The pinned probe and the selection rectangle (luma samples; (-1, -1) / empty = none), drawn by libplacebo's
   // overlay passes (OverlayConfig.probe_x/y, selection_rect; chapter 10 §10.5.6 pass 12, WI-2.436, issue #650).
   Q_PROPERTY(QPoint probe READ probe WRITE set_probe NOTIFY viewChanged)
   Q_PROPERTY(QRect selectionRect READ selection_rect WRITE set_selection_rect NOTIFY viewChanged)
+  // The overlay snapshot source (a PictureOverlayFeed, WI-2.481b): the active mode's OverlayConfig and the on-screen
+  // frame's FrameAnalysis, drawn with the probe and selection above. Null = probe and selection only.
+  Q_PROPERTY(QObject* overlaySource READ overlay_source WRITE set_overlay_source NOTIFY overlaySourceChanged)
   // Renderer state for the status strip and the tests.
   Q_PROPERTY(QString interop READ interop NOTIFY statsChanged)
   Q_PROPERTY(QString lastError READ last_error NOTIFY statsChanged)
@@ -156,6 +163,11 @@ class PictureHost : public QQuickRhiItem {
 
   [[nodiscard]] bool has_picture() const noexcept { return frame_ != nullptr; }
 
+  [[nodiscard]] QObject* overlay_source() const { return overlay_object_; }
+  // `source` must be a QObject that is also an OverlaySnapshotSource and has a snapshotChanged() signal; anything
+  // else clears the source.
+  void set_overlay_source(QObject* source);
+
   // ---- Compare (slot B) ------------------------------------------------------------------------------------------
   [[nodiscard]] int compare_kind() const noexcept { return compare_kind_; }
   void set_compare_kind(int kind);
@@ -182,6 +194,9 @@ class PictureHost : public QQuickRhiItem {
   Q_INVOKABLE void swapAB();
   Q_INVOKABLE void clearB();
   [[nodiscard]] int picture_width() const noexcept;
+  [[nodiscard]] int picture_transfer() const noexcept {
+    return frame_ != nullptr ? static_cast<int>(frame_->picture.color.transfer) : 0;
+  }
   [[nodiscard]] int picture_height() const noexcept;
   [[nodiscard]] QRect crop() const;
   // The [Y, U, V] code values of the picture at luma sample (x, y) (chroma: the sample covering it), for the Picture
@@ -210,6 +225,7 @@ class PictureHost : public QQuickRhiItem {
   void pictureChanged();
   void statsChanged();
   void nativeHostChanged();
+  void overlaySourceChanged();
   void followChanged();
 
  protected:
@@ -258,6 +274,9 @@ class PictureHost : public QQuickRhiItem {
   QPoint probe_{-1, -1};
   QRect selection_rect_;
   PictureHostStats stats_;
+  QPointer<QObject> overlay_object_;
+  OverlaySnapshotSource* overlay_source_ = nullptr;
+  QMetaObject::Connection overlay_connection_;
   QPointer<NativeSurfaceHost> native_host_;
   QMetaObject::Connection native_target_connection_;
   QMetaObject::Connection native_refresh_connection_;

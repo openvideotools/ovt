@@ -118,17 +118,21 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/BlockSamplesPanel.qml"
       "${app_dir}/qml/panels/PicturePanel.qml"
       "${app_dir}/qml/panels/HdrPanel.qml"
+      "${app_dir}/qml/panels/LegendPanel.qml"
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
       "${app_dir}/qml/panels/SyntaxPanel.qml"
       "${app_dir}/qml/controls/BitRibbon.qml"
-      "${app_dir}/qml/controls/AnalysisPendingBand.qml")
+      "${app_dir}/qml/controls/AnalysisPendingBand.qml"
+      "${app_dir}/qml/controls/ToneMapBadge.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
     list(APPEND qml_files "${app_dir}/qml/panels/PictureView.qml")
-    set(picture_sources "${app_dir}/src/picture_frame.h" "${app_dir}/src/picture_host.h"
-                        "${app_dir}/src/picture_host.cpp")
+    set(picture_sources
+        "${app_dir}/src/picture_frame.h" "${app_dir}/src/picture_host.h" "${app_dir}/src/picture_host.cpp"
+        "${app_dir}/src/picture_overlays.h" "${app_dir}/src/picture_overlays.cpp"
+        "${app_dir}/src/picture_overlay_feed.h" "${app_dir}/src/picture_overlay_feed.cpp")
   endif()
   # The Statistics panel's charts are Qt Graphs 2D (GraphsView, Qt >= 6.8); StatisticsCharts.qml exists only where the
   # module does (the panel loads it by URL and shows the table alone otherwise).
@@ -239,6 +243,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"
     "${app_dir}/src/picture_controller.cpp"
+    "${app_dir}/src/picture_decode_feed.h"
+    "${app_dir}/src/picture_decode_feed.cpp"
     "${app_dir}/src/overlay_modes.h"
     "${app_dir}/src/overlay_modes.cpp"
     "${app_dir}/src/platform/android_state.h"
@@ -414,7 +420,7 @@ if(APPLE)
                MACOSX_BUNDLE TRUE
                MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/mac/Info.plist.in"
                MACOSX_BUNDLE_BUNDLE_NAME "${OVT_PRODUCT_NAME}"
-               MACOSX_BUNDLE_GUI_IDENTIFIER "org.openvideotools.studio"
+               MACOSX_BUNDLE_GUI_IDENTIFIER "${OVT_BUNDLE_ID}"
                MACOSX_BUNDLE_BUNDLE_VERSION "${OVT_VERSION}"
                MACOSX_BUNDLE_SHORT_VERSION_STRING "${OVT_VERSION}")
 elseif(ANDROID)

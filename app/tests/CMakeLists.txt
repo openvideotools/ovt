@@ -43,6 +43,8 @@ add_executable(
   ../../core/src/model/bfbs_resources.cpp
   models/test_sample_streams.cpp
   models/test_picture_controller.cpp
+  picture/test_picture_decode_feed.cpp
+  ../src/picture_decode_feed.cpp
   models/test_overlay_modes.cpp
   ../src/overlay_modes.cpp
   models/test_compare_controller.cpp
@@ -120,6 +122,13 @@ if(TARGET ovt::render)
 else()
   target_include_directories(ovt_tests_app_models PRIVATE "${PROJECT_SOURCE_DIR}/render/include")
 endif()
+# Picture overlay plumbing (WI-2.481b): the feed and apply_overlays() against a recording VideoSurface. render/src for
+# the complete OverlaySet the recorded set is read through.
+if(OVT_STUDIO_PICTURE_HOST)
+  target_sources(ovt_tests_app_models PRIVATE models/test_picture_overlays.cpp ../src/picture_overlays.cpp
+                                              ../src/picture_overlay_feed.cpp)
+  target_include_directories(ovt_tests_app_models PRIVATE "${PROJECT_SOURCE_DIR}/render/src")
+endif()
 ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)
 # OVT_PLUGIN_PATH: the [needs-corpus] cases of the Statistics panel and the file-open chain analyse real frames with the
@@ -179,7 +188,7 @@ ovt_catch_discover_tests(ovt_tests_app_native_host EXTRA_LABELS gui)
 # offscreen platform. Built only where the item is (OVT_STUDIO_PICTURE_HOST, app/CMakeLists.txt).
 if(OVT_STUDIO_PICTURE_HOST)
   add_executable(ovt_tests_app_picture picture/test_picture_host.cpp ../src/picture_host.cpp ../src/picture_host.h
-                                       ../src/render_stub.cpp)
+                                       ../src/picture_overlays.cpp ../src/render_stub.cpp)
   set_target_properties(ovt_tests_app_picture PROPERTIES AUTOMOC ON)
   ovt_studio_add_native_host(ovt_tests_app_picture) # PictureHost follows a NativeSurfaceHost (WI-1.463)
   ovt_studio_add_picture_shaders(ovt_tests_app_picture)

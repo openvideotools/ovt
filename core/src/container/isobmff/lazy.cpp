@@ -183,6 +183,8 @@ FragmentBuild& IsobmffReader::fragment_build(size_t ordinal, const fb::SampleTab
 size_t IsobmffReader::validate(ValidationLevel level) {
   size_t added = isobmff::validate(tree_.root, level);
   added += check_brands(file_, tree_.root, level);
+  jobs::Cancel never;
+  added += check_sample_layout(file_, tree_.root, level, never);
   if (added > 0) {
     ++revision_;
   }

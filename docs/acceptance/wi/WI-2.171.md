@@ -18,14 +18,20 @@ build/macos-arm64-debug/core/tests/decode/ovt_tests_decode "ovt_decoder: prefer_
 Expected: `id := "ffmpeg:h264_videotoolbox"`, `first.count() := <n>` with n ≤ 500, `All tests passed`. The test
 SKIPs (not passes) when VideoToolbox does not open; a skip here is a failed acceptance test.
 
-Machine: _pending_ (Mac Mini, macOS version, chip).
-Date: _pending_. Spec version: 1.0-rc88. Commit: _pending_ (the WI-2.171d pull request head).
+Machine: Mac Mini, Apple M4, macOS 15.8.2 (self-hosted runner, through Remote Control; load average 64/72/109 at the
+time of the run). Date: 2026-12-19. Spec version: 1.0-rc94. Commit: `17477cd9` (main, after the WI-2.171d merge
+`d076fea`). The Mini's cached build still had `OVT_PATENT_CODECS_IN_CORE=OFF` from before the default flip; it was reset
+to `ON` (main's default) and the ffmpeg core (n7.1.1, H.264 decoder and VideoToolbox hwaccel enabled) rebuilt first.
 
-```sh
-_output pending the Mini run_
+```text
+id := "ffmpeg:h264_videotoolbox"
+first.count() := 110
+All tests passed (51 assertions in 1 test case)
 ```
 
-Result: _pending_.
+Exit status 0, no SKIP. First picture after 110 ms against the 500 ms budget.
+
+Result: PASS.
 
 MediaCodec (`pixel-tablet`) and VA-API (`linux-x64-ref`) have no acceptance line of their own in WI-2.171; their
 paths are exercised by the same test case where the device exists (reported id `ffmpeg:h264_mediacodec` /
