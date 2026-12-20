@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 140, 2 → 59, 3 → 30, 4 → 68, A → 31 (total 419 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 140, 2 → 62, 3 → 30, 4 → 68, A → 31 (total 422 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -723,9 +723,12 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.485 | 11 §11.10 | Statistics panel (Qt Graphs 2D) (part a, §16.2.6, PR #948) | M | 2 | M2.3 | WI-2.480 | FR-BLK-020, FR-BLK-021, FR-GUI-031 |
 | WI-2.485b | 11 §11.10 | Statistics panel charts (Qt Graphs 2D) (follow-up to WI-2.485, §16.2.6, PR #970) | S | 2 | M2.3 | WI-2.485 | FR-GUI-031 |
 | WI-2.486 | 11 §11.10 | Compare modes UI and B-side selection | M | 2 | M2.3 | WI-1.410, WI-1.456 | FR-PLN-009 |
+| WI-2.486b | 11 §11.10 | Compare slot B from a second file: `CompareController::setFileB` (follow-up to WI-2.486, §16.2.6, #1121) | S | 2 | M2.3 | WI-2.486, WI-2.490 | — |
 | WI-2.487 | 11 §11.10 | Bookmarks & Comments panel | S | 2 | M2.3 | WI-1.454, WI-1.455 | FR-GUI-103 |
 | WI-2.488 | 11 §11.10 | Export menu (PNG/PGM/Y4M/CSV/JSON/unit bytes) and Copy-as-JSON everywhere | S | 2 | M2.3 | WI-1.412, WI-0.088, WI-0.089, WI-1.508, WI-2.485 | FR-AND-017, FR-GUI-028 |
-| WI-2.489 | 11 §11.10 | Dual view (two `VideoSurface` instances, synchronised and unlockable) | M | 2 | M2.3 | WI-2.486, WI-2.481, WI-1.405 | FR-GUI-021 |
+| WI-2.489 | 11 §11.10 | Dual view (two `VideoSurface` instances, synchronised and unlockable) (part a, §16.2.6, PR #1122) | M | 2 | M2.3 | WI-2.486, WI-2.481, WI-1.405 | FR-GUI-021 |
+| WI-2.489b | 11 §11.10 | Dual view panes: `DualViewPanel.qml`, `SyncLockRow.qml`, `PictureDecodeFeed.fileId`, interaction script (follow-up to WI-2.489, §16.2.6) | S | 2 | M2.3 | WI-2.489, WI-1.468 | FR-GUI-021 |
+| WI-2.491 | 11 §11.10 | Wire `panel_state` persistence: overlay modes and Dual view (#1121) | S | 2 | M2.3 | WI-1.454, WI-2.481, WI-2.489 | — |
 | WI-2.490 | 11 §11.10 | App file-open chain: container → track → index → analysis session | M | 2 | M2.1 | WI-1.454, WI-1.217, WI-1.121, WI-1.131, WI-1.453, WI-2.151, WI-2.480 | FR-GUI-027, FR-GEN-005 |
 | WI-2.520 | 12 §12.6 | `ovt plugins` and plugin search-path implementation (part a, §16.2.6, PR #1044) | M | 2 | M2.1 | WI-1.511, WI-2.150 | FR-API-009 |
 | WI-2.520b | 12 §12.6 | `ovt plugins` subcommand (follow-up to WI-2.520, §16.2.6) | S | 2 | M2.1 | WI-2.520 | FR-API-009 |

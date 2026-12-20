@@ -432,7 +432,7 @@ def envelope_document(defs: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "type": "object",
         "properties": {
             "severity": {"enum": list(SEVERITY_NAMES)},
-            "code": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*-[0-9]{4}$"},
+            "code": {"type": "string", "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[0-9]{4}$"},
             "message": {"type": "string"},
             "span": {
                 "type": "object",
