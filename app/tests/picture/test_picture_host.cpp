@@ -32,13 +32,17 @@
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QPoint>
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
+#include <QRect>
 #include <QSGRendererInterface>
 #include <QSize>
 #include <QString>
+#include <QVariantList>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -364,4 +368,152 @@ TEST_CASE("picture_host_resize_once_per_size_without_flicker", "[fast][gui]") {
     CHECK(harness.host().stats().surface_height == size.height());
   }
   CHECK(harness.host().last_error().isEmpty());
+}
+
+// WI-1.463b acceptance test 1 (chapter 11 §11.10): the HDR monitor window's PictureHost follows the main window's
+// (PictureHost.follow, bound in PictureView.qml), so a step in the main window (a new picture in its host, put there
+// by the decode feed of WI-1.468) shows in the monitor window on the monitor's next frame. Both
+// windows render through their own RHI here, as two windows on two displays would. The real-file run is recorded in
+// docs/acceptance/wi/WI-1.463b.md.
+// Catch2's REQUIRE/CHECK/INFO expand to branches; the test itself is straight-line.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.463b AT1: the HDR monitor window's host follows the main window's picture within one frame",
+          "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  const std::shared_ptr<PictureFrame> frame0 = sdr709_ramp_frame0();
+  // "Frame 1": the ramp mirrored, black on the right, so the step is visible at both ends of a row.
+  std::shared_ptr<PictureFrame> frame1 =
+      ovt::app::make_picture_frame(frame0->picture.coded_width, frame0->picture.coded_height, frame0->picture.color);
+  REQUIRE(frame1 != nullptr);
+  for (std::size_t plane = 0; plane < 3; ++plane) {  // into the buffers the frame's Picture points at
+    REQUIRE(frame1->planes.at(plane).size() == frame0->planes.at(plane).size());
+    std::copy(frame0->planes.at(plane).cbegin(), frame0->planes.at(plane).cend(), frame1->planes.at(plane).begin());
+  }
+  const ovt::render::PlaneData& luma = frame0->picture.planes[0];
+  for (std::uint32_t y = 0; y < luma.height; ++y) {
+    for (std::uint32_t x = 0; x < luma.width; ++x) {
+      const std::size_t at = (static_cast<std::size_t>(y) * luma.stride_bytes) +
+                             (static_cast<std::size_t>(luma.width - 1 - x) * luma.sample_bytes);
+      const std::vector<std::uint8_t>& src = frame0->planes.at(0);
+      frame1->set(0, x, y, static_cast<std::uint32_t>(src.at(at)) | (static_cast<std::uint32_t>(src.at(at + 1)) << 8U));
+    }
+  }
+
+  // 1:1, so the monitor's frame can be compared with the libplacebo download of the picture (as in the first test).
+  const QSize size(static_cast<int>(frame0->picture.coded_width), static_cast<int>(frame0->picture.coded_height));
+  Harness main_window;
+  Harness monitor_window;
+  REQUIRE(main_window.init(size).empty());
+  REQUIRE(monitor_window.init(size).empty());
+  main_window.host().set_picture(frame0);  // the file is open on frame 0
+
+  // View > HDR monitor window: the new window's host follows the main one and shows frame 0 at once.
+  int followed = 0;
+  QObject::connect(&monitor_window.host(), &PictureHost::followChanged, [&followed] { ++followed; });
+  monitor_window.host().set_follow(&main_window.host());
+  CHECK(followed == 1);
+  CHECK(monitor_window.host().picture() == frame0);
+  static_cast<void>(main_window.frame());
+  std::vector<std::uint8_t> shown = monitor_window.frame();
+  REQUIRE(monitor_window.host().last_error().isEmpty());
+  const std::size_t row = static_cast<std::size_t>(size.height() / 2) * static_cast<std::size_t>(size.width()) * 4;
+  const std::size_t last = static_cast<std::size_t>(size.width() - 1) * 4;
+  CHECK(shown[row] <= 1);
+  CHECK(shown[row + last] >= 254);
+
+  // Step (->) in the main window: its host takes frame 1, and the monitor's very next frame shows it: the same
+  // picture object (decoded once), rendered as the reference download of frame 1 up to dithering.
+  const int rendered = monitor_window.host().frames_rendered();
+  main_window.host().set_picture(frame1);
+  CHECK(monitor_window.host().picture() == frame1);
+  static_cast<void>(main_window.frame());
+  shown = monitor_window.frame();
+  monitor_window.host().update();  // the stats reach the item in the next synchronize()
+  static_cast<void>(monitor_window.frame());
+  CHECK(monitor_window.host().frames_rendered() > rendered);
+  CHECK(shown[row] >= 254);
+  CHECK(shown[row + last] <= 1);
+  const std::size_t total = static_cast<std::size_t>(size.width()) * static_cast<std::size_t>(size.height());
+  const std::size_t differ = differing_pixels(shown, reference_pixels(*frame1, size.width(), size.height()));
+  INFO(differ << " of " << total << " pixels differ from the reference");
+  CHECK(differ * 1000 <= total);
+
+  // The main window's Picture goes away (file closed): the monitor shows nothing rather than a stale frame.
+  monitor_window.host().set_follow(nullptr);
+  CHECK(monitor_window.host().picture() == nullptr);
+  CHECK(followed == 2);
+}
+
+// WI-1.456: the Picture panel's read-out and crop come from the frame the host shows, without the GPU.
+// Catch2's REQUIRE/CHECK expand to branches; the test itself is straight-line.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("picture_host_code_values_and_crop", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  ovt_ColorDescription color{};
+  color.bit_depth = 10;
+  color.chroma_format = 1;  // 4:2:0
+  const std::shared_ptr<PictureFrame> frame = ovt::app::make_picture_frame(64, 36, color);
+  REQUIRE(frame != nullptr);
+  frame->set(0, 13, 7, 700);
+  frame->set(1, 6, 3, 300);  // chroma sample covering luma (12..13, 6..7)
+  frame->set(2, 6, 3, 1023);
+  frame->picture.crop = ovt::fb::Rect(0, 0, 64, 34);
+  ovt::app::PictureHost host;
+  CHECK(host.codeValues(0, 0).isEmpty());
+  CHECK(host.crop().isNull());
+  host.set_picture(frame);
+  CHECK(host.codeValues(13, 7) == QVariantList{700, 300, 1023});
+  CHECK(host.codeValues(12, 6) == QVariantList{0, 300, 1023});
+  CHECK(host.codeValues(64, 0).isEmpty());
+  CHECK(host.codeValues(-1, 0).isEmpty());
+  CHECK(host.crop() == QRect(0, 0, 64, 34));
+}
+
+// WI-2.436 (issue #650): the pinned probe and the selection rectangle reach the surface as OverlayConfig.probe_x/y
+// and selection_rect, and its overlay passes draw them (§10.5.2 rows 17 and 18) where the QML markers used to be.
+// Catch2's REQUIRE/CHECK expand to branches; the test itself is straight-line.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("picture_host_draws_probe_crosshair_and_selection_rect", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  const std::shared_ptr<PictureFrame> frame = sdr709_ramp_frame0();
+  const int w = static_cast<int>(frame->picture.coded_width);
+  const int h = static_cast<int>(frame->picture.coded_height);
+  Harness harness;
+  REQUIRE(harness.init(QSize(w, h)).empty());  // fit at the picture's size: one device pixel per luma sample
+  harness.host().set_dither(false);            // the unmarked pixels are compared exactly
+  harness.host().set_picture(frame);
+  const auto at = [&](const std::vector<std::uint8_t>& px, int x, int y) {
+    const std::size_t i =
+        ((static_cast<std::size_t>(y) * static_cast<std::size_t>(w)) + static_cast<std::size_t>(x)) * 4;
+    return std::array<int, 3>{px.at(i), px.at(i + 1), px.at(i + 2)};
+  };
+  const auto is_probe_red = [](const std::array<int, 3>& c) { return c[0] > 240 && c[1] < 90 && c[2] < 80; };
+  const auto is_rect_cyan = [](const std::array<int, 3>& c) { return c[0] < 90 && c[1] > 180 && c[2] > 180; };
+  const std::vector<std::uint8_t> plain = harness.frame();
+  CHECK_FALSE(is_probe_red(at(plain, 100, 900)));
+
+  harness.host().set_probe(QPoint(100, 50));
+  harness.host().set_selection_rect(QRect(400, 300, 200, 100));
+  static_cast<void>(harness.frame());
+  const std::vector<std::uint8_t> marked = harness.frame();
+  INFO("error '" << harness.host().last_error().toStdString() << "'");
+  REQUIRE(harness.host().last_error().isEmpty());
+  CHECK(is_probe_red(at(marked, 100, 900)));             // the vertical line through sample x = 100, down the picture
+  CHECK(is_probe_red(at(marked, 1500, 50)));             // the horizontal line through y = 50
+  CHECK(is_rect_cyan(at(marked, 400, 350)));             // the rectangle's left border
+  CHECK(is_rect_cyan(at(marked, 450, 399)));             // its bottom border
+  CHECK(at(marked, 1000, 700) == at(plain, 1000, 700));  // elsewhere the picture is unchanged
+
+  harness.host().set_probe(QPoint(-1, -1));
+  harness.host().set_selection_rect(QRect());
+  static_cast<void>(harness.frame());
+  const std::vector<std::uint8_t> cleared = harness.frame();
+  CHECK_FALSE(is_probe_red(at(cleared, 100, 900)));
+  CHECK(at(cleared, 400, 350) == at(plain, 400, 350));
 }

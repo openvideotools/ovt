@@ -5,9 +5,8 @@
 // JSON document (schema docs/spec/schemas/ovtproj.schema.json), relative paths, autosave and recovery, the recent
 // files list (FR-GUI-027) and the raw-YUV format model behind the Raw format dialog (§11.8).
 //
-// SPEC-ASSUMPTION(#243): ovt_container_open and ovt_stream_build_index (WI-1.217, WI-1.121) are not merged yet.
-// Project therefore records the opened file and emits fileOpened(id); the container -> track choice -> index job
-// chain attaches to that signal when the core calls land (`track_index` and `source_hash` are already stored).
+// Project records the files and emits fileOpened(id) / fileClosing(id); StreamSessions (stream_session.h, WI-2.490)
+// owns the container -> track choice -> index job -> analysis session chain of each file on those signals.
 
 #ifndef OVT_APP_PROJECT_H
 #define OVT_APP_PROJECT_H
@@ -112,6 +111,8 @@ class Project : public QObject {
   Q_INVOKABLE bool setTrackIndex(const QString& id, int track_index);
   // Records the StreamIndex.source_hash of a file; a stored hash that differs raises GUI-PROJ-0001.
   Q_INVOKABLE void noteSourceHash(const QString& id, const QString& hex);
+  // Puts a file in the error state of §11.7 (the file chip shows `code`; the project stays open) and raises it.
+  void setFileError(const QString& id, const QString& code, const QString& message);
 
   // The entry points of the open flow. openFile opens the first file; with a file already open it emits
   // secondFileRequested (the Open-as dialog) instead. openAs applies the dialog's choice (New window is not a
@@ -154,11 +155,17 @@ class Project : public QObject {
   void dirtyChanged();
   void filesChanged();
   void diagnosticsChanged();
+  // A file entered the project (also every readable file of a loaded project); its stream session opens on it.
   void fileOpened(const QString& id);
+  // A file is about to leave the project (removed, replaced, closed or a project loaded over it): its stream
+  // session is torn down before the entry goes.
+  void fileClosing(const QString& id);
   void secondFileRequested(const QString& path);
 
  private:
   void setDirty(bool dirty);
+  void closingAll();
+  void openedAll();
   void raise(const QString& code, const QString& severity, const QString& message);
   bool readDocument(const QString& path, const QString& base_dir, bool mark_clean);
   [[nodiscard]] bool write(const QString& path, const QString& base_dir) const;

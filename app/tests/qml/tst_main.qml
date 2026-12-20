@@ -49,6 +49,17 @@ TestCase {
         verify(window.header.contentItem.implicitWidth <= window.minimumWidth)
     }
 
+    // The Picture panel lives in AppShell (WI-A.450); its plane and zoom shortcuts (WI-1.456) reach it through the
+    // shell's Actions, the object the menu bar and ShortcutLayer trigger.
+    function test_picturePanelUsesShellActions() {
+        const window = createMain()
+        const panel = findChild(window, "picturePanel")
+        verify(panel !== null)
+        verify(window.menuBar.actions !== null)
+        compare(panel.shellActions, window.menuBar.actions)
+        verify(window.menuBar.actions.enabledIds.indexOf("view.plane.y") >= 0)
+    }
+
     // Features that do not exist yet are visible but disabled; Quit and the themes work.
     function test_disabledActions() {
         const window = createMain()
@@ -84,12 +95,57 @@ TestCase {
         verify(!theme.itemAt(2).checked)
     }
 
-    // The §11.2.3 items without a feature yet are present and disabled.
-    function test_missingItemsPresent() {
+    // The overlay modes F1-F12 (WI-2.481) are in the menu; one the plugin cannot serve is present and disabled.
+    function test_overlayModesMenu() {
         const window = createMain()
         const overlays = window.menuBar.menuAt(3)
         compare(overlays.itemAt(0).subMenu.title, "Modes")
         compare(overlays.itemAt(0).subMenu.count, 12)
-        verify(!overlays.itemAt(0).subMenu.itemAt(0).enabled)
+        verify(overlays.itemAt(0).subMenu.itemAt(0).enabled)
+        OverlayModes.setUnavailableModes(1 << 1)
+        verify(!window.menuBar.actions.isEnabled("overlays.mode.f2"))
+        verify(window.menuBar.actions.isEnabled("overlays.mode.f1"))
+        OverlayModes.setUnavailableModes(0)
+        window.menuBar.actions.trigger("overlays.mode.f5")
+        compare(OverlayModes.mode, 5)
+        OverlayModes.mode = 1
+    }
+
+    // WI-1.463: View ▸ HDR output (Ctrl+H) and the toolbar toggle request NATIVE mode only on an HDR-capable display;
+    // the toolbar button is lit while the surface's encoding is an HDR one.
+    function test_hdrOutputAction() {
+        const window = createMain()
+        const actions = window.menuBar.actions
+        const button = findChild(window.header, "hdrOutputButton")
+        verify(button !== null)
+        DisplayCaps.setCaps({"hdr_capable": false, "reason": "display has no EDR headroom", "source": "NSScreen"})
+        verify(!actions.isEnabled("view.hdrOutput"))
+        verify(!button.enabled)
+        actions.trigger("view.hdrOutput")
+        verify(!HdrView.hdrOutput)
+
+        DisplayCaps.setCaps({"hdr_capable": true, "headroom": 4, "potential_headroom": 16, "source": "NSScreen"})
+        compare(DisplayCaps.headroom, 4)
+        verify(actions.isEnabled("view.hdrOutput"))
+        verify(button.enabled)
+        actions.trigger("view.hdrOutput")
+        verify(HdrView.hdrOutput)
+        verify(actions.isChecked("view.hdrOutput"))
+        verify(!button.checked)  // requested, but not NATIVE until the host reports an HDR encoding
+        DisplayCaps.outputEncoding = "ScRgbLinear16F"
+        verify(button.checked)
+        mouseClick(button)
+        verify(!HdrView.hdrOutput)
+        verify(button.checked)  // the binding survives the click: still lit until the host goes back to Srgb8
+        DisplayCaps.outputEncoding = "Srgb8"
+        verify(!button.checked)
+        actions.trigger("view.hdrOutput")
+        verify(HdrView.hdrOutput)
+        actions.trigger("view.hdrOutput")
+        verify(!HdrView.hdrOutput)
+
+        HdrView.reset()
+        DisplayCaps.setCaps({"hdr_capable": false, "reason": "", "source": "none"})
+        DisplayCaps.outputEncoding = "Srgb8"
     }
 }

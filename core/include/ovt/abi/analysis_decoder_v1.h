@@ -47,8 +47,8 @@ typedef enum ovt_status {
 
 /** A byte span. Exempt from the struct_size rule (chapter 12 §12.3.1 rule 7); never extended. */
 typedef struct ovt_Buffer {
-  const uint8_t* data;
-  size_t size;
+  const uint8_t* data; /**< First byte; NULL when size is 0. */
+  size_t size;         /**< Length in bytes. */
 } ovt_Buffer;
 #endif /* OVT_STATUS_TYPES_DEFINED */
 
@@ -86,7 +86,7 @@ typedef struct ovt_AnalysisCaps {
   uint8_t has_symbol_accounting; /**< 1 if FrameAnalysis.symbols is filled */
   uint8_t bit_exact;             /**< 1 if reconstruction is conformance-exact */
   uint8_t supports_threads;      /**< 1 if the plugin's internal threads are safe (not re-entrancy) */
-  const char* id;                /**< `[a-z0-9_]{1,32}`, equal to <id> in libovt_plugin_<id>; non-null */
+  const char* id;                /**< `[a-z0-9_]{1,32}`, equal to `<id>` in `libovt_plugin_<id>`; non-null */
   const char* version;           /**< plugin version (part of the analysis cache key); non-null */
   const char* license;           /**< SPDX expression of the plugin binary; non-null */
   const char* notes;             /**< free text for `ovt plugins`; may be NULL */

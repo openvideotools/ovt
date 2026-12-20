@@ -121,6 +121,10 @@ struct DpbStepResult {
   std::array<std::vector<int32_t>, 2> ref_pic_list_poc;
   std::vector<int32_t> declared_refs;  // unique decode indices of RefPicList0 then RefPicList1, kNoRef dropped
   std::vector<int32_t> dpb_after;      // ascending decode indices
+  /// Decode indices of the pictures still needed for output that this picture's IRAP emptied without output
+  /// (NoOutputOfPriorPicsFlag = 1, H.265 C.5.2.2, WI-1.123b, #1066): `shown = false`, `display_index = -1` in the
+  /// index. Private to the index builder, like PocResult::rasl_skipped.
+  std::vector<int32_t> discarded_by_no_output_of_prior_pics;
   std::vector<IndexDiagnostic> diagnostics;
 };
 
@@ -140,7 +144,40 @@ class Dpb {
   [[nodiscard]] const std::vector<DpbPicture>& pictures() const noexcept { return dpb_; }
 
  private:
+  /// A picture of the C.5.2 output DPB: a reference picture or one still waiting for output.
+  struct OutPicture {
+    int32_t decode_index = 0;
+    int32_t poc = 0;
+    bool needed_for_output = false;
+    bool is_reference = false;
+    uint32_t latency_count = 0;
+  };
+
+  /// C.5.2.2 before and C.5.2.3 after the current picture (WI-1.123b). `dpb_` holds the reference pictures the
+  /// current picture's RPS kept (the current picture excluded).
+  void update_output(int32_t decode_index, const syntax::h265::NalHeader& nal,
+                     const syntax::h265::SliceSegmentHeader& sh, const syntax::h265::Sps& sps, const PocResult& poc,
+                     DpbStepResult& out);
+  bool bump_one();
+  void flush_at_irap(bool no_output, DpbStepResult& out);
+  void make_room(const syntax::h265::SubLayerOrderingInfo& info);
+  [[nodiscard]] bool output_overfull(const syntax::h265::SubLayerOrderingInfo& info) const;
+
   std::vector<DpbPicture> dpb_;  // reference pictures only
+  std::vector<OutPicture> out_;  // the C.5.2 output model's DPB
 };
+
+// ---- Builder integration (§7.4.4, WI-1.123) --------------------------------------------------------------------
+
+/// The FrameInfo fields of one Dpb::step.
+struct FrameRefs {
+  std::vector<int32_t> declared_refs;  // other frames only
+  std::vector<int32_t> dpb_after;      // includes `decode_index` itself (§7.4.4 "∪ {current}")
+};
+
+/// Takes declared_refs and dpb_after out of `step` for the picture `decode_index`.
+// SPEC-ASSUMPTION(#733): the current picture that pps_curr_pic_ref_enabled_flag puts into RefPicList0 (SCC intra
+// block copy) is not a dependency on another frame, so declared_refs leaves it out; dpb_after keeps it.
+[[nodiscard]] FrameRefs frame_refs(DpbStepResult& step, int32_t decode_index);
 
 }  // namespace ovt::index::h265

@@ -84,10 +84,11 @@ std::unique_ptr<ovt_AnalysisDecoder::Pulled> build(ovt::de265::Frame frame, uint
     diags.push_back(ovt::fb::CreateDiagnosticDirect(*fbb, static_cast<ovt::fb::Severity>(d.severity), d.code.c_str(),
                                                     d.message.c_str()));
   }
-  // SPEC-ASSUMPTION(#261): no Diagnostic code is registered for mapping warnings yet; the code stays empty.
+  // SPEC-ASSUMPTION(#973): DEC-H265-0003 "block data incomplete: %s" (an empty code fails V-029).
   for (const std::string& w : mapped.warnings) {
-    diags.push_back(
-        ovt::fb::CreateDiagnosticDirect(*fbb, static_cast<ovt::fb::Severity>(kSeverityWarning), "", w.c_str()));
+    const std::string msg = "block data incomplete: " + w;
+    diags.push_back(ovt::fb::CreateDiagnosticDirect(*fbb, static_cast<ovt::fb::Severity>(kSeverityWarning),
+                                                    "DEC-H265-0003", msg.c_str()));
   }
   if (mapped.mv_clamped_cells > 0) {  // chapter 06 §6.2.3: once per frame
     const std::string msg =

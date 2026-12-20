@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// ovt_plugin_ffmpeg_framemd5 <file.264>: `ffmpeg -i <file.264> -f framemd5 -` in-tree (WI-2.169 AT1 oracle, so CI
-// needs no ffmpeg executable). h264 parser + decoder, default cropping; prints "<packet index> <md5>" per output
+// ovt_plugin_ffmpeg_framemd5 <file.264> [h264|hevc]: `ffmpeg -i <file> -f framemd5 -` in-tree (WI-2.169 AT1 oracle,
+// so CI needs no ffmpeg executable; WI-2.171 AT1 adds the hevc codec argument, default h264). Parser + software
+// decoder of the named codec, default cropping; prints "<packet index> <md5>" per output
 // frame in output order, where the packet index (in pts) is the access unit that started the frame and the MD5 is
 // over the cropped picture packed with alignment 1, as framemd5 hashes rawvideo. Exit 0 on success, 1 on error.
 
@@ -18,6 +19,7 @@ extern "C" {
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <string>
 #include <vector>
 
 namespace {
@@ -60,12 +62,17 @@ bool decode(AVCodecContext* ctx, const AVPacket* pkt, AVFrame* frame) {
   return print_frames(ctx, frame);
 }
 
-bool run(std::vector<uint8_t>& bytes, size_t data_size) {
-  const AVCodec* codec = avcodec_find_decoder(AV_CODEC_ID_H264);
-  AVCodecParserContext* parser = av_parser_init(AV_CODEC_ID_H264);
+bool run(std::vector<uint8_t>& bytes, size_t data_size, AVCodecID codec_id) {
+  const AVCodec* codec = avcodec_find_decoder(codec_id);
+  AVCodecParserContext* parser = av_parser_init(codec_id);
   AVCodecContext* ctx = codec != nullptr ? avcodec_alloc_context3(codec) : nullptr;
   AVPacket* pkt = av_packet_alloc();
   AVFrame* frame = av_frame_alloc();
+  if (ctx != nullptr) {
+    // Exact cropping, as `ffmpeg -f framemd5` crops (fftools, FFmpeg 7.1+): without this flag libavcodec rounds an
+    // unaligned crop_left down to the plane alignment and keeps the columns (CONFWIN-style conformance windows).
+    ctx->flags |= AV_CODEC_FLAG_UNALIGNED;
+  }
   bool ok = parser != nullptr && ctx != nullptr && pkt != nullptr && frame != nullptr &&
             avcodec_open2(ctx, codec, nullptr) >= 0;
   int64_t index = 0;
@@ -98,15 +105,17 @@ bool run(std::vector<uint8_t>& bytes, size_t data_size) {
 int main(int argc, char** argv) {
   try {
     const std::vector<const char*> args(argv, argv + argc);  // NOLINT(*-pointer-arithmetic)
-    std::ifstream in(args.size() == 2 ? args[1] : "", std::ios::binary);
-    if (args.size() != 2 || !in) {
-      std::cerr << "usage: ovt_plugin_ffmpeg_framemd5 <readable file.264>\n";
+    std::ifstream in(args.size() >= 2 ? args[1] : "", std::ios::binary);
+    const std::string codec_name = args.size() == 3 ? args[2] : "h264";
+    const AVCodecID codec_id = codec_name == "hevc" ? AV_CODEC_ID_HEVC : AV_CODEC_ID_H264;
+    if (args.size() < 2 || args.size() > 3 || !in || (codec_name != "h264" && codec_name != "hevc")) {
+      std::cerr << "usage: ovt_plugin_ffmpeg_framemd5 <readable Annex B file> [h264|hevc]\n";
       return 1;
     }
     std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     const size_t data_size = bytes.size();
     bytes.resize(data_size + AV_INPUT_BUFFER_PADDING_SIZE, 0);
-    return run(bytes, data_size) ? 0 : 1;
+    return run(bytes, data_size, codec_id) ? 0 : 1;
   } catch (...) {
     return 1;  // out of memory or a stream error: no exception leaves main
   }

@@ -17,3 +17,6 @@ Regenerate inside the oracle image, with the `fast` corpora fetched:
 
 `KNOWN_DIFFS.md` lists every disagreement between the oracles. Files in this folder that have no corpus id
 (`ovt_min_structural.*`, `box_tree_main.cpp`, `gen_min_mp4.py`) belong to WI-0.093-era tests.
+
+The `heif` corpus entries (WI-1.214) have only the `mp4box-diso` oracle, in `tests/golden/heif/`; regenerate with
+`python -I tools/goldens/gen_heif.py --cache-dir "$OVT_CORPUS_CACHE"` inside the oracle image.

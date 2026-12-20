@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+SPDX-License-Identifier: CC0-1.0
+
+AppStream metainfo of OVT Studio (chapter 13 §13.6.1, WI-0.071). Shared by the Flatpak and distro packages.
+Validate with `appstreamcli validate (offline) app/resources/org.openvideotools.Studio.metainfo.xml`.
+Flathub also wants screenshots; they are added when the GUI has final artwork (not part of WI-0.071).
+-->
+<component type="desktop-application">
+  <id>org.openvideotools.Studio</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <name>OVT Studio</name>
+  <summary>Inspect video bitstreams, containers and quality</summary>
+  <developer id="org.openvideotools">
+    <name>The Open Video Tools contributors</name>
+  </developer>
+  <description>
+    <p>
+      OVT Studio is a free video analyzer for H.264/AVC, H.265/HEVC and AV1. It shows the syntax of the
+      bitstream, the boxes of MP4 and Matroska containers, motion vectors and block partitions, per-plane views,
+      HDR (PQ and HLG) display and video quality metrics, and it exports what it finds.
+    </p>
+    <p>
+      Deep analysis of H.265 streams uses an optional codec pack, offered from within the application.
+    </p>
+  </description>
+  <launchable type="desktop-id">org.openvideotools.Studio.desktop</launchable>
+  <url type="homepage">https://github.com/openvideotools/ovt</url>
+  <url type="bugtracker">https://github.com/openvideotools/ovt/issues</url>
+  <url type="vcs-browser">https://github.com/openvideotools/ovt</url>
+  <categories>
+    <category>AudioVideo</category>
+    <category>Video</category>
+    <category>Development</category>
+  </categories>
+  <keywords>
+    <keyword>video</keyword>
+    <keyword>bitstream</keyword>
+    <keyword>analyzer</keyword>
+    <keyword>codec</keyword>
+    <keyword>HEVC</keyword>
+    <keyword>AV1</keyword>
+  </keywords>
+  <provides>
+    <binary>ovt-studio</binary>
+    <binary>ovt</binary>
+  </provides>
+  <supports>
+    <control>pointing</control>
+    <control>keyboard</control>
+  </supports>
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.1.0" date="2026-12-12" type="development">
+      <description>
+        <p>Development snapshot. Not published.</p>
+      </description>
+    </release>
+  </releases>
+</component>

@@ -8,6 +8,7 @@
 
 #include <QObject>
 #include <QString>
+#include <QStringList>
 
 #include <atomic>
 #include <chrono>
@@ -137,7 +138,10 @@ TEST_CASE("JobsModel: closing a file waits, then detaches what did not stop", "[
   model.enqueue(
       QStringLiteral("Other file"), [&](JobContext& ctx) { return wait_for(ctx, never); }, QStringLiteral("f1"));
   REQUIRE(spin_until([&] { return started.load(); }, 2000ms));
-  model.cancelOwner(QStringLiteral("f0"), 100ms);
+  QStringList idle;
+  QObject::connect(&model, &JobsModel::ownerIdle, &model, [&idle](const QString& owner) { idle << owner; });
+  CHECK_FALSE(model.cancelOwner(QStringLiteral("f0"), 100ms));  // false: "Stubborn" was detached
+  CHECK(model.ownerBusy(QStringLiteral("f0")));                 // WI-2.490: still running in the background
   REQUIRE(detached.size() == 1);
   CHECK(detached.front() == QStringLiteral("Stubborn"));
   // "Polite" ended cancelled and stays listed; "Stubborn" left the list; the other file's job still runs.
@@ -146,6 +150,10 @@ TEST_CASE("JobsModel: closing a file waits, then detaches what did not stop", "[
   stop = true;  // the detached worker may now finish; its result is dropped
   model.cancelAll();
   REQUIRE(spin_until([&] { return model.activeCount() == 0; }, 2000ms));
+  REQUIRE(spin_until([&] { return !idle.isEmpty(); }, 2000ms));
+  CHECK(idle == QStringList{QStringLiteral("f0")});
+  CHECK_FALSE(model.ownerBusy(QStringLiteral("f0")));
+  CHECK(model.cancelOwner(QStringLiteral("f1"), 100ms));  // nothing left to wait for
 }
 
 TEST_CASE("JobsModel: a jobFinished slot may erase entries", "[fast][gui][jobs]") {

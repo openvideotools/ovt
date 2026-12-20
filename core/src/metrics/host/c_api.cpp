@@ -17,6 +17,7 @@
 #include <flatbuffers/flatbuffers.h>
 
 #include "api/buffer.hpp"
+#include "api/last_error.hpp"
 #include "metrics/host/metric_job.h"
 #include "metrics/host/plugin_registry.h"
 #include "metrics/jobspec_json.h"
@@ -42,18 +43,10 @@ namespace {
 
 constexpr std::string_view kModule = "metrics";
 
+// Runs `fn` and turns any exception into an ovt_status, recording it as the thread's last error (§12.3.3).
 template <class F>
 ovt_status guarded(F&& fn) noexcept {
-  try {
-    return fn();
-  } catch (const std::bad_alloc&) {
-    return OVT_E_NOMEM;
-  } catch (const std::exception& e) {
-    OVT_LOG(ovt::log::Level::Error, kModule, "metrics C API: {}", e.what());
-    return OVT_E_INTERNAL;
-  } catch (...) {
-    return OVT_E_INTERNAL;
-  }
+  return ovt::api::guarded(kModule, std::forward<F>(fn));
 }
 
 // The user's callback runs inside a noexcept shim: a throw terminates (§12.3.1 rule 8).
@@ -77,7 +70,8 @@ std::string basename_of(const std::string& path) {
 
 extern "C" {
 
-OVT_API ovt_status ovt_metrics_list_descriptors(ovt_Buffer* out_descriptors_json) {
+OVT_API ovt_status ovt_metrics_list_descriptors(ovt_Buffer* out_descriptors_json) noexcept {
+  ovt::api::clear_last_error();
   if (out_descriptors_json == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -88,7 +82,8 @@ OVT_API ovt_status ovt_metrics_list_descriptors(ovt_Buffer* out_descriptors_json
 }
 
 OVT_API ovt_status ovt_metrics_job_create(const char* spec_json, ovt_MetricsEventFn on_event, void* user,
-                                          ovt_MetricsJob** out_job) {
+                                          ovt_MetricsJob** out_job) noexcept {
+  ovt::api::clear_last_error();
   if (spec_json == nullptr || out_job == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -113,14 +108,16 @@ OVT_API ovt_status ovt_metrics_job_create(const char* spec_json, ovt_MetricsEven
   });
 }
 
-OVT_API ovt_status ovt_metrics_job_run(ovt_MetricsJob* job, ovt_Job* cancel) {
+OVT_API ovt_status ovt_metrics_job_run(ovt_MetricsJob* job, ovt_Job* cancel) noexcept {
+  ovt::api::clear_last_error();
   if (job == nullptr) {
     return OVT_E_INVALID_ARG;
   }
   return guarded([&] { return job->job->run(cancel); });
 }
 
-OVT_API ovt_status ovt_metrics_job_results(const ovt_MetricsJob* job, ovt_Buffer* out_report_fb) {
+OVT_API ovt_status ovt_metrics_job_results(const ovt_MetricsJob* job, ovt_Buffer* out_report_fb) noexcept {
+  ovt::api::clear_last_error();
   if (job == nullptr || out_report_fb == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -149,7 +146,8 @@ OVT_API ovt_status ovt_metrics_job_results(const ovt_MetricsJob* job, ovt_Buffer
   });
 }
 
-OVT_API ovt_status ovt_metrics_job_alignment(const ovt_MetricsJob* job, ovt_Buffer* out_alignment_json) {
+OVT_API ovt_status ovt_metrics_job_alignment(const ovt_MetricsJob* job, ovt_Buffer* out_alignment_json) noexcept {
+  ovt::api::clear_last_error();
   if (job == nullptr || out_alignment_json == nullptr) {
     return OVT_E_INVALID_ARG;
   }
@@ -159,7 +157,7 @@ OVT_API ovt_status ovt_metrics_job_alignment(const ovt_MetricsJob* job, ovt_Buff
   });
 }
 
-OVT_API void ovt_metrics_job_release(ovt_MetricsJob* job) {
+OVT_API void ovt_metrics_job_release(ovt_MetricsJob* job) noexcept {
   delete job;  // NOLINT(cppcoreguidelines-owning-memory): C handle
 }
 

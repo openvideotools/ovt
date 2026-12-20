@@ -187,7 +187,9 @@ int compare_with_golden(const Args& args, ovt::test::Family family) {
     return 0;
   }
   // A malformed golden must not pass because it is a subset of everything.
-  const nlohmann::json golden = nlohmann::json::parse(read_text(args.golden), nullptr, /*allow_exceptions=*/false);
+  std::string golden_text;
+  ovt::test::read_golden_text(args.golden, golden_text);
+  const nlohmann::json golden = nlohmann::json::parse(golden_text, nullptr, /*allow_exceptions=*/false);
   if (const auto problem = ovt::test::check_family_shape(family, golden)) {
     std::cerr << "ovt_golden_run: golden " << args.golden << ": " << *problem << "\n";
     return 1;

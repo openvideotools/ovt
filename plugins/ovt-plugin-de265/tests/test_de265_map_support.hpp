@@ -154,7 +154,8 @@ const T* ext(const fb::Block* b) {
 
 /// Every FrameAnalysis of the first @p max_frames pictures (decode order) of @p stream through the plugin, keyed by
 /// decode index, each checked by the validator.
-std::map<int32_t, std::vector<uint8_t>> analyse_stream(const std::filesystem::path& stream, int32_t max_frames);
+std::map<int32_t, std::vector<uint8_t>> analyse_stream(const std::filesystem::path& stream, int32_t max_frames,
+                                                       int threads = 0);
 
 /// The standard output of @p cmd (gzip -dc of a golden).
 std::string read_pipe(const std::string& cmd);

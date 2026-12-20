@@ -18,6 +18,7 @@
 #include "ovt/cxx/syntax/h264/slice_header.hpp"
 #include "ovt/cxx/syntax/syntax_builder.hpp"
 #include "syntax/h264/h264_internal.h"
+#include "syntax/h264/slice_header_internal.h"
 
 namespace ovt::syntax::h264 {
 
@@ -26,9 +27,11 @@ namespace {
 // Table G-3 names of memory_management_base_control_operation 0..2.
 constexpr std::array<std::string_view, 3> kMmcoBaseNames{"end", "short-term base unused", "long-term base unused"};
 
+}  // namespace
+
 // dec_ref_base_pic_marking() (G.7.3.3.5). As in dec_ref_pic_marking(), every iteration reads at least one bit, so the
 // loop ends with the RBSP; operations beyond kMaxMmcoOps are reported once and not stored.
-DecRefBasePicMarking parse_dec_ref_base_pic_marking(BitReader& br, SyntaxBuilder& b) {
+DecRefBasePicMarking detail::parse_dec_ref_base_pic_marking(BitReader& br, SyntaxBuilder& b) {
   DecRefBasePicMarking m;
   auto scope = b.scoped("dec_ref_base_pic_marking", "H.264 G.7.3.3.5");
   m.adaptive_ref_base_pic_marking_mode_flag = b.read_flag("adaptive_ref_base_pic_marking_mode_flag");
@@ -62,6 +65,8 @@ DecRefBasePicMarking parse_dec_ref_base_pic_marking(BitReader& br, SyntaxBuilder
   }
 }
 
+namespace {
+
 // while (more_rbsp_data()) additional_prefix_nal_unit_extension_data_flag; rbsp_trailing_bits().
 void read_extension_data_and_trailing_bits(BitReader& br, SyntaxBuilder& b, PrefixNalUnitSvc& p) {
   while (br.more_rbsp_data()) {
@@ -77,7 +82,7 @@ void parse_prefix_nal_unit_svc(BitReader& br, SyntaxBuilder& b, const NalHeader&
     p.store_ref_base_pic_flag = b.read_flag("store_ref_base_pic_flag");
     if ((nal.svc.use_ref_base_pic_flag || p.store_ref_base_pic_flag) && !nal.svc.idr_flag) {
       p.has_dec_ref_base_pic_marking = true;
-      p.dec_ref_base_pic_marking = parse_dec_ref_base_pic_marking(br, b);
+      p.dec_ref_base_pic_marking = detail::parse_dec_ref_base_pic_marking(br, b);
     }
     p.additional_prefix_nal_unit_extension_flag = b.read_flag("additional_prefix_nal_unit_extension_flag");
     if (p.additional_prefix_nal_unit_extension_flag) {

@@ -1,0 +1,55 @@
+{
+ "cuts": [],
+ "frames": [
+  {
+   "i": 0,
+   "mafd": 0.0,
+   "score": 0.0
+  },
+  {
+   "i": 1,
+   "mafd": 0.296,
+   "score": 0.296
+  },
+  {
+   "i": 2,
+   "mafd": 0.31,
+   "score": 0.014
+  },
+  {
+   "i": 3,
+   "mafd": 0.312,
+   "score": 0.003
+  },
+  {
+   "i": 4,
+   "mafd": 0.388,
+   "score": 0.075
+  },
+  {
+   "i": 5,
+   "mafd": 0.392,
+   "score": 0.004
+  },
+  {
+   "i": 6,
+   "mafd": 0.464,
+   "score": 0.072
+  },
+  {
+   "i": 7,
+   "mafd": 0.48,
+   "score": 0.016
+  }
+ ],
+ "input": {
+  "corpus": "aom_av1_1_b8_22_svc_L1T2",
+  "file": "av1-1-b8-22-svc-L1T2.ivf",
+  "frames": 8,
+  "height": 360,
+  "pix_fmt": "yuv420p",
+  "width": 640
+ },
+ "oracle": "ffmpeg n7.1.1 scdet",
+ "threshold": 10.0
+}

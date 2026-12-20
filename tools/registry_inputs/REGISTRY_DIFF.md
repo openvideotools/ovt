@@ -5,29 +5,29 @@
 Chapter 08 §8.2.10 step 6. Regenerated with the registry; CI fails when the error list is not empty.
 A space in a fourcc is written `$20`.
 
-Registry rows: 612; fourccs: 584.
+Registry rows: 643; fourccs: 610.
 
 ## In MP4RA but in no conformance JSON or extra entry (generic shell only)
 
 `2dqr`, `2dss`, `Exif`, `ID32`, `JXL$20`, `JXS$20`, `UITS`, `ades`, `aedb`, `aelm`, `aepp`, `aepr`, `aesb`, `aesd`,
-`ainf`, `albm`, `angl`, `ardi`, `auth`, `avcn`, `bidx`, `bloc`, `bmdm`, `bpcc`, `brob`, `ccid`, `cdef`, `clfn`, `clid`,
-`clip`, `clsf`, `cmap`, `cmid`, `cmnm`, `coif`, `coin`, `coll`, `covi`, `crgn`, `crhd`, `csgm`, `cstb`, `ctab`, `cvru`,
-`date`, `dcfD`, `dihd`, `dint`, `dmon`, `dscp`, `dsgd`, `dstg`, `emsg`, `evti`, `feci`, `fidx`, `fovd`, `fovi`, `frpa`,
-`fvsi`, `gnre`, `grpi`, `hpix`, `icnu`, `ihdr`, `imap`, `imif`, `infu`, `iods`, `iphd`, `ipmc`, `j2kH`, `j2kP`,
-`jP$20$20`, `jbrd`, `jp2c`, `jp2h`, `jp2i`, `jptp`, `jpvi`, `jpvs`, `jumb`, `jxlc`, `jxli`, `jxll`, `jxlp`, `jxpl`,
-`kmat`, `kywd`, `labl`, `load`, `loci`, `loop`, `lrcu`, `m7hd`, `manu`, `matt`, `mdri`, `meco`, `meof`, `mere`, `mesh`,
-`mini`, `mjhd`, `mmvi`, `modl`, `movd`, `ochd`, `odaf`, `odda`, `odhd`, `odhe`, `odrb`, `odrm`, `odtt`, `ohdr`, `orie`,
-`otcf`, `ovly`, `pclr`, `pdat`, `perf`, `pfhd`, `pfil`, `ploc`, `pnot`, `povd`, `prfr`, `prmd`, `pseg`, `pshd`, `ptle`,
-`reel`, `res$20`, `resc`, `resd`, `rosc`, `rotn`, `rsot`, `rtng`, `rvif`, `rwpk`, `scen`, `sdhd`, `sdvp`, `shot`,
-`slno`, `spki`, `sprg`, `srmb`, `srmc`, `srqr`, `ssrt`, `suep`, `sumi`, `surl`, `swre`, `tfad`, `tfma`, `titl`, `trik`,
-`uinf`, `ulst`, `urat`, `v3sc`, `vipr`, `vpbb`, `vssn`, `vunt`, `vvhd`, `wmpi`, `yrrc`
+`ainf`, `angl`, `ardi`, `avcn`, `bidx`, `bloc`, `bmdm`, `bpcc`, `brob`, `ccid`, `cdef`, `clfn`, `clid`, `cmap`, `cmid`,
+`cmnm`, `coif`, `coin`, `coll`, `covi`, `crhd`, `csgm`, `cstb`, `ctab`, `cvru`, `date`, `dcfD`, `dihd`, `dint`, `dmon`,
+`dsgd`, `dstg`, `evti`, `feci`, `fidx`, `fovd`, `fovi`, `frpa`, `fvsi`, `grpi`, `hpix`, `icnu`, `ihdr`, `imap`, `imif`,
+`infu`, `iods`, `iphd`, `ipmc`, `j2kH`, `j2kP`, `jP$20$20`, `jbrd`, `jp2c`, `jp2h`, `jp2i`, `jptp`, `jpvi`, `jpvs`,
+`jumb`, `jxlc`, `jxli`, `jxll`, `jxlp`, `jxpl`, `labl`, `loop`, `lrcu`, `m7hd`, `manu`, `mdri`, `meco`, `meof`, `mere`,
+`mesh`, `mini`, `mjhd`, `mmvi`, `modl`, `movd`, `ochd`, `odaf`, `odda`, `odhd`, `odhe`, `odrb`, `odrm`, `odtt`, `ohdr`,
+`orie`, `otcf`, `ovly`, `pclr`, `pdat`, `pfhd`, `pfil`, `ploc`, `pnot`, `povd`, `prfr`, `prmd`, `pseg`, `pshd`, `ptle`,
+`reel`, `res$20`, `resc`, `resd`, `rosc`, `rotn`, `rsot`, `rvif`, `rwpk`, `scen`, `sdhd`, `sdvp`, `shot`, `slno`,
+`spki`, `sprg`, `srmb`, `srmc`, `srqr`, `ssrt`, `suep`, `sumi`, `surl`, `swre`, `tfad`, `tfma`, `trik`, `uinf`, `ulst`,
+`urat`, `v3sc`, `vipr`, `vpbb`, `vssn`, `vunt`, `vvhd`, `wmpi`
 
 ## In ovt_extra_boxes.json and also registered by MP4RA
 
 MP4RA registers the name only; the extra entry stays while it carries type, container or version
 information the conformance JSON lacks.
 
-`pssh`, `senc`, `tenc`, `wide`
+`albm`, `auth`, `clip`, `clsf`, `crgn`, `dscp`, `emsg`, `gnre`, `ipma`, `kmat`, `kywd`, `load`, `loci`, `matt`, `perf`,
+`pssh`, `rtng`, `senc`, `sidx`, `ssix`, `tenc`, `titl`, `wide`, `yrrc`
 
 ## Errors: hand decoders (`OVT_BOX_DECODER`) with no registry entry
 
