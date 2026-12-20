@@ -15,7 +15,7 @@
 # Not counted: comment lines, docs, test fixtures (app/tests, cli/tests, python/tests), the Flatpak/desktop ids
 # under app/resources (§13.2.2: not derived), the generator template, and Kotlin/Android package names, which
 # are code identifiers and not product text; android/gradle.properties is the Gradle side of the branding source
-# (SPEC-ASSUMPTION(#1104)).
+# (chapter 15 WI-0.606b Interface line, rc95, #1104).
 set -euo pipefail
 
 new_name=""
