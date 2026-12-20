@@ -28,6 +28,19 @@ void AnalysisHost::analyseFrame(int decode_index) {
   }
 }
 
+void AnalysisHost::reanalyseFrame(int decode_index) {
+  if (store_) {
+    FrameId frame;
+    frame.decode_index = decode_index;
+    store_->setCurrentFrame(frame);
+    if (store_->contains(frame)) {
+      store_->reanalyse(frame);
+    } else {
+      store_->request(frame, /*immediate=*/true);
+    }
+  }
+}
+
 void AnalysisHost::setCurrentFrame(int decode_index) {
   if (store_) {
     FrameId frame;
