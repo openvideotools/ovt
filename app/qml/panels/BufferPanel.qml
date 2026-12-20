@@ -5,9 +5,8 @@
 // dashed line at CpbSize, a cursor at the selected frame's access unit and red markers at underflow / overflow. All
 // numbers come from HrdModel (the trace of ovt_index_hrd_trace); the panel only draws them (FR-GUI-101).
 //
-// SPEC-ASSUMPTION(#1137): the chart is drawn with QtQuick.Shapes, not Qt Graphs, so that it exists on every Qt the
-// application builds with (Qt Graphs 2D needs Qt >= 6.8 and is optional, OVT_STUDIO_GRAPHS) and so that the markers and
-// the cursor share one coordinate system with the curve.
+// The chart is drawn with QtQuick.Shapes, not Qt Graphs (spec 1.0-rc98, #1137): it then exists on every Qt the
+// application builds with, and the markers and the cursor share one coordinate system with the curve.
 
 import QtQuick
 import QtQuick.Controls
