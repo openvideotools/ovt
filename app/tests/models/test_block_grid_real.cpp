@@ -171,28 +171,17 @@ TEST_CASE("BlockGrid: a real core plane eviction re-analyses once and the grid f
   REQUIRE(ref != nullptr);
   const std::string blob_id = ref->blob_id()->str();
 
-  // Analyse newer frames until the core has dropped the planes of frame 0 (its plane LRU keeps 4 frames).
-  bool evicted = false;
-  std::string seen;
-  for (int i = 1; i <= 12 && !evicted; ++i) {
+  // Analyse newer frames while nothing reads frame 0: a bound grid reads it on every arrival, which keeps its planes
+  // the most recently used and out of reach of the 4-frame plane LRU (real behaviour, but not what this test is for).
+  f.model.setStore(nullptr);
+  for (int i = 1; i <= 6; ++i) {
     f.analyse(i);
-    const auto* analysis = f.host.store()->get(FrameId{i, i});
-    REQUIRE(analysis != nullptr);
-    std::string first_id;
-    if (analysis->planes() != nullptr && analysis->planes()->size() > 0 &&
-        analysis->planes()->Get(0)->blob_id() != nullptr) {
-      first_id = analysis->planes()->Get(0)->blob_id()->str();
-    }
-    seen += " " + std::to_string(i) + ":" +
-            std::to_string(analysis->planes() != nullptr ? analysis->planes()->size() : 0) + "[" + first_id + "]";
-    std::vector<std::uint8_t> out;
-    evicted = f.host.store()->readPlane(blob_id, out) == ovt::app::FrameAnalysisStore::PlaneRead::Missing;
   }
-  INFO("frame 0 blob " << blob_id << "; per analysed frame (decode index:planes[first blob id]):" << seen);
-  REQUIRE(evicted);
+  std::vector<std::uint8_t> out;
+  REQUIRE(f.host.store()->readPlane(blob_id, out) == ovt::app::FrameAnalysisStore::PlaneRead::Missing);
 
   const int jobs_before = f.host.store()->jobsStarted();
-  f.model.refresh();
+  f.model.setStore(f.host.store());
   CHECK(f.model.state() == QStringLiteral("loading"));
   REQUIRE(ovt::app::testing::spin_until([&] { return f.model.state() == QStringLiteral("ready"); }, 120s));
   CHECK(f.host.store()->jobsStarted() == jobs_before + 1);
