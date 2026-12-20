@@ -2165,15 +2165,35 @@ All WIs use the §0.1.6 template. Oracle names refer to §7.7; corpus names to �
 **Size:** L.
 **Notes / pitfalls:** `TComDataCU::getIntraDir(CHANNEL_TYPE_CHROMA)` returns `DM_CHROMA_IDX` (36) for derived mode; resolve to the luma mode (and apply the 4:2:2 Table 8-3 remap via `TComDataCU::getIntraDir` + `getChromaFormat`).
 
-### WI-4.106 — Verify mode: plugin-vs-plugin and decoded-picture-hash comparator
-**Goal:** §7.6.4 verify mode (`VER-0001..0004`), `VerifyReport`, CLI `ovt analyze --verify-with`.
+### WI-4.106 — Verify mode: plugin-vs-plugin and decoded-picture-hash comparator (part a, §16.2.6, PR #607)
+**Goal:** §7.6.4 verify mode (`VER-0001..0004`), `VerifyReport`, CLI `ovt analyze --verify-with`. Split by the coordinator (2026-12-20): part a (this block) = the H.265 D.3.19 picture hashes and the `VerifyReport` schema fields (PR #607); WI-4.106b = the comparator and report builder (PR #971); WI-4.106c = fuzz target, JSON test, the moved `VER-0004` tests and the acceptance record (PR #1152). WI-4.106 is Done when all three are.
 **Depends on:** WI-4.105, WI-2.164, WI-1.114 (hash SEI).
-**Produces:** `core/src/analysis/verify_mode.cpp`, `core/schema/ovt_model.fbs` `VerifyReport` (coordinate with the Data Model chapter; the `diagnostics`, `mismatch_map_blob`, `mismatch_cells_w` and `mismatch_cells_h` fields are appended to `VerifyFrame` and `diagnostics` to `VerifyReport` by this WI, additive per chapter 6 §6.1 P7, with the §6.3 block amended in the same PR, issue #606), `cli/src/cmd/analyze.cpp` (flag), GUI action hook (GUI chapter), tests.
+**Produces:** (part a) `core/src/decode/picture_hash.{hpp,cpp}` with `core/tests/decode/test_decode_picture_hash.cpp`; `core/schema/ovt_model.fbs` `VerifyReport` (coordinate with the Data Model chapter; the `diagnostics`, `mismatch_map_blob`, `mismatch_cells_w` and `mismatch_cells_h` fields are appended to `VerifyFrame` and `diagnostics` to `VerifyReport` by this WI, additive per chapter 6 §6.1 P7, with the §6.3 block amended in the same PR, issue #606), tests. Not produced here: the `--verify-with` flag of `cli/src/cmd/analyze.cpp` is WI-2.521's (its Interface line), `ovt verify` is WI-4.543's and the GUI "Verify" action is chapter 11's; this WI delivers the comparator and the report they call.
 **Interface:** §7.6.4 verify mode.
 **Steps:** 1. Plane comparator with mismatch map blob. 2. Grid/tree comparators. 3. Hash SEI implementation (MD5/CRC/checksum per D.3.19). 4. Report FlatBuffer + JSON. 5. Tests: identical inputs → empty report; a deliberately corrupted plane → `VER-0001` with positions.
 **Acceptance tests:** 1. Given HEVC_v1 `de265` vs `hm`, When verified, Then zero `VER-*` errors on all Main/Main10 streams. 2. Given a stream with CRC hash SEI (`PICSIZE_A_Bossen_1` uses MD5; generate CRC/checksum variants with x265 `--hash 2/3`), When verified, Then `VER-0004` is absent. 3. Given one flipped sample in a plugin's plane (test hook), When verified, Then `VER-0001` names the coordinate.
 **Size:** M.
-**Notes / pitfalls:** Hash is computed on the decoded picture **before** cropping; for `chroma_format_idc == 0` only one component. `HevcRps` Foll lists of BLA pictures are excluded from the comparison (§7.6.4, #553).
+**Notes / pitfalls:** Hash is computed on the decoded picture **before** cropping; for `chroma_format_idc == 0` only one component. `HevcRps` Foll lists of BLA pictures are excluded from the comparison (§7.6.4, #553). Acceptance tests 1 and 2 run through a `--verify-with` driver; until WI-2.521 wires it they are recorded against the comparator's own test harness and re-recorded once the driver exists (Fable review of PR #1152). The `SPEC-ASSUMPTION(#606)` comments in `core/schema/ovt_model.fbs` (mirrored in chapter 6 §6.3) are dropped by a small follow-up PR after part c.
+
+### WI-4.106b — Verify mode: comparator and `VerifyReport` builder (follow-up to WI-4.106, §16.2.6, PR #971)
+**Goal:** The §7.6.4 comparison itself: reconstruction planes, grid fields, block tree and hash SEI against the oracle plugin, producing `VER-0001..0004` Diagnostics, the mismatch heat map and the `VerifyReport` (fields of #606).
+**Depends on:** WI-4.106.
+**Produces:** `core/src/analysis/verify_mode.{hpp,cpp}`, `core/tests/analysis/test_analysis_verify_mode.cpp`.
+**Interface:** §7.6.4 verify mode; `VerifyReport`/`VerifyFrame` (chapter 6 §6.3).
+**Steps:** 1. Plane comparison with the geometry rule (#606). 2. Grid and block-tree comparison. 3. Hash SEI check (`VER-0004`). 4. Report builder and heat map.
+**Acceptance tests:** WI-4.106 acceptance test 3 (one flipped sample → `VER-0001` names the coordinate) in `test_analysis_verify_mode.cpp`.
+**Size:** M.
+**Notes / pitfalls:** part b of the WI-4.106 split (coordinator, 2026-12-20).
+
+### WI-4.106c — Verify mode: fuzz target, JSON test and acceptance record (follow-up to WI-4.106, §16.2.6, PR #1152)
+**Goal:** Definition-of-Done closure for the comparator: a fuzz target over the two-plugin input pair, the `VerifyReport` JSON round-trip test, the `VER-0004` tests moved next to the comparator, and the acceptance record for WI-4.106 tests 1–2.
+**Depends on:** WI-4.106b.
+**Produces:** `core/tests/fuzz/fuzz_verify_mode.cpp` with its seeds under `core/tests/fuzz/corpus/verify_mode/`, `core/tests/analysis/test_analysis_verify_report_json.cpp`, `docs/acceptance/wi/WI-4.106.md`.
+**Interface:** WI-4.106b Interface line; chapter 14 §14.1.2 items 3 and 6.
+**Steps:** 1. Fuzz target and seeds (60 s in CI). 2. JSON test. 3. Move the `VER-0004` tests. 4. Acceptance record.
+**Acceptance tests:** 1. Given `ovt_fuzz_verify_mode` and its seeds, When it runs for 60 s, Then no finding. 2. Given a `VerifyReport` with every field set, When exported to JSON and read back, Then the values round-trip.
+**Size:** S.
+**Notes / pitfalls:** part c of the WI-4.106 split (coordinator, 2026-12-20); WI-4.106 tests 1–2 are recorded here against the comparator harness until the `--verify-with` driver (WI-2.521) exists.
 
 ### WI-4.107 — Opportunistic FFmpeg HEVC `mvs`/`venc_params` export patch
 **Goal:** Implement `AV_CODEC_EXPORT_DATA_MVS | VIDEO_ENC_PARAMS` for the native `hevc` decoder (Appendix D.1) as a second upstream attempt; use it as an optional H.265 "fast" plugin path — a second library `libovt_plugin_ffmpeg_hevc` built from the same sources (the ABI carries one codec per plugin), id `ffmpeg_hevc`, `codec = H265`, `grid_fields = BLOCK_ID|PRED|QP|MV0|MV1|REF0|REF1` with the pseudo slots L0/L1 of the H.264 phase-1 mapping, built only against the patched plugin flavour (not with `OVT_SYSTEM_FFMPEG`), installed with the other plugins and never chosen by `default_for()`'s fallback (§7.5.1; issue #370).
