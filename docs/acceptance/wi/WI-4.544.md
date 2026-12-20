@@ -43,7 +43,8 @@ decode-test dav1d: ok 8 frames, 6398.1 fps
 ## Mac Mini record
 
 Date: 2026-12-20. Head: 389d530 (later heads only change the GPU-probe child exit path and one macOS
-warning fix; the probe results are unaffected). Machine: Mac Mini, Apple M4 (arm64), macOS 15.8.2. Preset: `macos-arm64-debug`, bare build-tree binary.
+warning fix; the probe results are unaffected). Machine: Mac Mini, Apple M4 (arm64), macOS 15.8.2.
+Preset: `macos-arm64-debug`, bare build-tree binary.
 
 ```console
 build/macos-arm64-debug/cli/ovt doctor --format json | jq '.result.hw_decoders, (.result.gpu_json | fromjson | {available, devices}), .diagnostics'
