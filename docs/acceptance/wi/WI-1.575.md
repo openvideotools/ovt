@@ -38,8 +38,30 @@ syn_h265_main10_pq_hdr_f10_hdr   (800x450 centre, #1117) bit-identical: mean, p9
 Without `--hdr-compute-peak=no` (#1116) the syn SDR capture differs by p99 39 ΔE_ITP (mpv tone-maps from the detected
 peak, OVT from static metadata).
 
+## Mac Mini run (2026-12-20, PR head 80062f2)
+
+Machine: Mac Mini, Apple M4, MoltenVK 1.2.11, `macos-arm64-debug`, `OVT_REQUIRE_CORPORA=1`,
+`syn_h265_main10_pq_hdr` freshly generated (hashes match the manifest).
+
+| Case | mean | p99 | max | Result |
+|---|---|---|---|---|
+| SdrPng8 pq_patches_1000 f0 (WI-1.412 AT2) | 0 | 0 | 0 | PASS |
+| HdrPng16 pq_patches_1000 f0 | 1.8e-5 | – | – | PASS |
+| AT3 measure(): MaxCLL 9992 / FALL 2551.97 vs 10000 / 2553.92 | | | | PASS (< 1 %) |
+| AT1 syn f10 SDR vs the lavapipe reference | 0.149 | 1.190 | 6.41 | FAIL (p99 ≤ 1.0) |
+| AT2 syn f10 HDR vs the lavapipe reference | 0.294 | 1.141 | 1.88 | FAIL (p99 ≤ 0.5) |
+
+`MVK_CONFIG_FAST_MATH_ENABLED=0` leaves the results unchanged (HDR p99 1.14083; SDR p99 1.19196, max 6.41).
+
+Lavapipe control: with `pl_render_params.disable_builtin_scalers = true` (the same bilinear chroma upsampling done in
+a shader instead of by the texture unit; scratch build) OVT on lavapipe gives SDR mean 0.064 / p99 0.85 and HDR mean
+0.107 / p99 0.56 against the same references. The drift is texture-filter precision, which differs between Vulkan
+implementations, not an OVT defect: a spatially varying reference only gates on the device that captured it
+(spec question #1160).
+
 ## Owed
 
-- The nightly corpora-linux / corpora-macos results of AT1 and AT2 (lavapipe and MoltenVK) on the merged commit.
-- A Mac Mini run of the whole `[parity]` set on MoltenVK with the generated `syn_h265_main10_pq_hdr`, recorded here
-  (commands in the PR).
+- The nightly corpora-linux results of AT1 and AT2 (lavapipe) on the merged commit. On corpora-macos (MoltenVK) AT1
+  and AT2 fail against the lavapipe references until the #1160 device rule lands.
+- AT1 and AT2 on MoltenVK against an mpv capture made on the Mini (`tests/oracles/mpv_capture.py`); needs mpv with
+  libplacebo major 7 on the Mini. WI-1.575 is not Done until that record exists.
