@@ -84,8 +84,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     destroy();
     error_.clear();
     const bool native = target.kind != DisplayTarget::Kind::OffscreenTexture;
-    const detail::NativeProvider& provider = detail::native_provider();
-    if (native && provider.create == nullptr) {
+    if (native && !native_kind_available(target)) {
       return fail("target", "no NATIVE target of this kind on this platform");
     }
     if (target.width <= 0 || target.height <= 0) {
@@ -94,7 +93,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     std::unique_ptr<detail::NativeOutput> output;
     if (native) {
       std::string why;
-      output = provider.create(target, why);
+      output = make_native_output(target, why);
       if (output == nullptr) {
         return fail("target", why);
       }
@@ -114,9 +113,15 @@ class VideoSurfaceImpl final : public VideoSurface {
     // own device; its OffscreenGpu (Interop::None on that device) serves the scope textures of the measurer.
     if (native || target.interop == DisplayTarget::Interop::None ||
         target.interop == DisplayTarget::Interop::MetalTexture) {
-      if (!create_vulkan_device(output)) {
+      if (!create_vulkan_device(output, detail::required_instance(target))) {
         return false;
       }
+    } else if (target.interop == DisplayTarget::Interop::VulkanSharedDevice && target.interop_device != nullptr) {
+      // The host's instance: a later Kind::VulkanSurface target's surface lives on it (§10.4.2).
+      const auto* info = static_cast<const VulkanDeviceInfo*>(target.interop_device);
+      instance_ = static_cast<VkInstance>(info->instance);
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the void* field of VulkanDeviceInfo (R-ARCH-4)
+      gipa_ = reinterpret_cast<PFN_vkGetInstanceProcAddr>(info->get_instance_proc_addr);
     }
     DisplayTarget gpu_target = target;
     if (native) {
@@ -146,25 +151,37 @@ class VideoSurfaceImpl final : public VideoSurface {
     return create_texture(target.width, target.height);
   }
 
-  // `output` (a NATIVE target's platform object) gets its VkSurfaceKHR here and moves to native_.
-  bool create_vulkan_device(std::unique_ptr<detail::NativeOutput>& output) {
-    // The platform's surface extensions are optional on every surface, so an OffscreenTexture surface can retarget()
-    // to NATIVE later on the same instance.
-    const detail::NativeProvider& provider = detail::native_provider();
-    struct pl_vk_inst_params inst_params = pl_vk_inst_default_params;
-    inst_params.opt_extensions = provider.instance_extensions.data();
-    inst_params.num_opt_extensions = static_cast<int>(provider.instance_extensions.size());
-    inst_ = pl_vk_inst_create(log_, &inst_params);
-    if (inst_ == nullptr) {
-      return fail("pl_vk_inst", "no Vulkan instance (Vulkan loader or MoltenVK missing)");
+  // `output` (a NATIVE target's platform object) gets its VkSurfaceKHR here and moves to native_. `host_instance` is
+  // the instance of a Kind::VulkanSurface target (the host created the surface on it, §10.4.2), VK_NULL_HANDLE when
+  // the surface creates its own.
+  bool create_vulkan_device(std::unique_ptr<detail::NativeOutput>& output, VkInstance host_instance) {
+    if (host_instance != VK_NULL_HANDLE) {
+      gipa_ = detail::loader_get_instance_proc_addr();
+      if (gipa_ == nullptr) {
+        return fail("pl_vk_inst", "no vkGetInstanceProcAddr for the host's VkInstance (Vulkan loader missing)");
+      }
+      instance_ = host_instance;
+    } else {
+      // The platform's surface extensions are optional on every surface, so an OffscreenTexture surface can
+      // retarget() to NATIVE later on the same instance.
+      const detail::NativeProvider& provider = detail::native_provider();
+      struct pl_vk_inst_params inst_params = pl_vk_inst_default_params;
+      inst_params.opt_extensions = provider.instance_extensions.data();
+      inst_params.num_opt_extensions = static_cast<int>(provider.instance_extensions.size());
+      inst_ = pl_vk_inst_create(log_, &inst_params);
+      if (inst_ == nullptr) {
+        return fail("pl_vk_inst", "no Vulkan instance (Vulkan loader or MoltenVK missing)");
+      }
+      instance_ = inst_->instance;
+      gipa_ = inst_->get_proc_addr;
     }
 
     struct pl_vulkan_params vk_params = pl_vulkan_default_params;
-    vk_params.instance = inst_->instance;
+    vk_params.instance = instance_;
     // libplacebo loads its Vulkan functions through this wrapper, which hides timestamp support so libplacebo never
     // writes timer queries (MoltenVK resolves them after libplacebo may have freed the query pool;
     // vk_no_timestamps.cpp).
-    vk_params.get_proc_addr = detail::no_timestamps_get_proc_addr(inst_->get_proc_addr);
+    vk_params.get_proc_addr = detail::no_timestamps_get_proc_addr(gipa_);
     // Software rasterizers (lavapipe on GPU-less CI hosts) are accepted; libplacebo still prefers a hardware device.
     vk_params.allow_software = true;
     // Interop::MetalTexture needs VK_EXT_metal_objects, which libplacebo enables when the device offers it.
@@ -175,7 +192,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     if (output != nullptr) {
       // libplacebo picks a queue family that can present to the surface (pl_vulkan_params.surface).
       std::string why;
-      VkSurfaceKHR surf = output->create_surface(inst_->instance, inst_->get_proc_addr, why);
+      VkSurfaceKHR surf = output->create_surface(instance_, gipa_, why);
       if (surf == VK_NULL_HANDLE) {
         return fail("native target", why);
       }
@@ -251,28 +268,41 @@ class VideoSurfaceImpl final : public VideoSurface {
       return;
     }
     error_.clear();
-    const detail::NativeProvider& provider = detail::native_provider();
-    if (provider.create == nullptr) {
+    if (!native_kind_available(target)) {
       fail("retarget", "no NATIVE target of this kind on this platform");
       return;
     }
     // SPEC-ASSUMPTION(#702): the swapchain presents from the surface's own Vulkan device: Interop::None (tests, CLI)
-    // and MetalTexture (the macOS PictureHost, whose NATIVE mode is WI-1.463) render on it; a host's shared device or
-    // GL context does not.
+    // and MetalTexture (the macOS PictureHost, whose NATIVE mode is WI-1.463) render on it; a GL context does not.
+    // SPEC-ASSUMPTION(#1129): a Kind::VulkanSurface target (the Linux PictureHost, WI-4.450) also presents from the
+    // host's shared device (VulkanSharedDevice), whose instance is the one the host created the surface on (§10.4.2).
     const DisplayTarget::Interop own = offscreen_.interop();
-    if (vk_ == nullptr || (own != DisplayTarget::Interop::None && own != DisplayTarget::Interop::MetalTexture)) {
-      fail("retarget", "a NATIVE target needs a surface on its own Vulkan device (Interop::None or MetalTexture)");
+    const bool own_device =
+        vk_ != nullptr && (own == DisplayTarget::Interop::None || own == DisplayTarget::Interop::MetalTexture);
+    const bool shared_device = own == DisplayTarget::Interop::VulkanSharedDevice &&
+                               target.kind == DisplayTarget::Kind::VulkanSurface && offscreen_.vulkan() != nullptr;
+    if (!own_device && !shared_device) {
+      fail("retarget",
+           "a NATIVE target needs a surface on its own Vulkan device (Interop::None or MetalTexture), or a "
+           "Kind::VulkanSurface target on the host's shared device (VulkanSharedDevice)");
       return;
     }
     std::string why;
-    std::unique_ptr<detail::NativeOutput> output = provider.create(target, why);
+    std::unique_ptr<detail::NativeOutput> output = make_native_output(target, why);
     if (output == nullptr) {
       fail("retarget", why);
       return;
     }
-    VkSurfaceKHR surf = output->create_surface(vk_->instance, vk_->get_proc_addr, why);
+    VkSurfaceKHR surf = output->create_surface(instance_, gipa_, why);
     if (surf == VK_NULL_HANDLE) {
       fail("retarget", why);
+      return;
+    }
+    if (!can_present(surf)) {
+      if (output->owns_surface()) {
+        destroy_vk_surface(surf);
+      }
+      fail("retarget", "the Vulkan device's graphics queue family cannot present to the target's surface");
       return;
     }
     // The offscreen output texture stays allocated until the next OffscreenTexture target re-creates it.
@@ -1106,7 +1136,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     sp.surface = surf_;
     sp.present_mode = VK_PRESENT_MODE_FIFO_KHR;  // §10.4.1
     sp.disable_10bit_sdr = true;                 // Srgb8 is an 8-bit target (§10.3.2)
-    sw_ = pl_vulkan_create_swapchain(vk_, &sp);
+    sw_ = pl_vulkan_create_swapchain(offscreen_.vulkan(), &sp);
     if (sw_ == nullptr) {
       close_native();
       return fail("swapchain", "pl_vulkan_create_swapchain failed");
@@ -1143,14 +1173,19 @@ class VideoSurfaceImpl final : public VideoSurface {
   [[nodiscard]] std::vector<VkSurfaceFormatKHR> surface_formats() const {
     std::vector<VkSurfaceFormatKHR> formats;
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
+    const pl_vulkan vk = offscreen_.vulkan();
+    if (vk == nullptr || gipa_ == nullptr) {
+      return formats;
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
     const auto get_formats = reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceFormatsKHR>(  // unfiltered: the loader's
-        inst_->get_proc_addr(inst_->instance, "vkGetPhysicalDeviceSurfaceFormatsKHR"));
+        gipa_(instance_, "vkGetPhysicalDeviceSurfaceFormatsKHR"));
     uint32_t n = 0;
-    if (get_formats == nullptr || get_formats(vk_->phys_device, surf_, &n, nullptr) != VK_SUCCESS) {
+    if (get_formats == nullptr || get_formats(vk->phys_device, surf_, &n, nullptr) != VK_SUCCESS) {
       return formats;
     }
     formats.resize(n);
-    if (get_formats(vk_->phys_device, surf_, &n, formats.data()) != VK_SUCCESS) {
+    if (get_formats(vk->phys_device, surf_, &n, formats.data()) != VK_SUCCESS) {
       formats.clear();
     }
     formats.resize(n);
@@ -1158,15 +1193,42 @@ class VideoSurfaceImpl final : public VideoSurface {
   }
 
   void destroy_vk_surface(VkSurfaceKHR surf) const {
-    if (surf == VK_NULL_HANDLE || inst_ == nullptr) {
+    if (surf == VK_NULL_HANDLE || gipa_ == nullptr) {
       return;
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
-    const auto destroy_surface =
-        reinterpret_cast<PFN_vkDestroySurfaceKHR>(inst_->get_proc_addr(inst_->instance, "vkDestroySurfaceKHR"));
+    const auto destroy_surface = reinterpret_cast<PFN_vkDestroySurfaceKHR>(gipa_(instance_, "vkDestroySurfaceKHR"));
     if (destroy_surface != nullptr) {
-      destroy_surface(inst_->instance, surf, nullptr);
+      destroy_surface(instance_, surf, nullptr);
     }
+  }
+
+  // Kind::VulkanSurface on every platform (linux_vulkan_surface.cpp), the other kinds through the platform's provider.
+  static bool native_kind_available(const DisplayTarget& target) {
+    return target.kind == DisplayTarget::Kind::VulkanSurface || detail::native_provider().create != nullptr;
+  }
+
+  static std::unique_ptr<detail::NativeOutput> make_native_output(const DisplayTarget& target, std::string& why) {
+    if (target.kind == DisplayTarget::Kind::VulkanSurface) {
+      return detail::create_vulkan_surface_output(target, why);
+    }
+    return detail::native_provider().create(target, why);
+  }
+
+  // Whether the presenting device's graphics queue family (libplacebo presents on it) supports `surf`. A device made
+  // for a surface (pl_vulkan_params.surface) always does; a device created earlier or the host's may not.
+  [[nodiscard]] bool can_present(VkSurfaceKHR surf) const {
+    const pl_vulkan vk = offscreen_.vulkan();
+    if (vk == nullptr || gipa_ == nullptr) {
+      return false;
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
+    const auto get_support = reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceSupportKHR>(
+        gipa_(instance_, "vkGetPhysicalDeviceSurfaceSupportKHR"));
+    VkBool32 supported = VK_FALSE;
+    return get_support != nullptr &&
+           get_support(vk->phys_device, vk->queue_graphics.index, surf, &supported) == VK_SUCCESS &&
+           supported == VK_TRUE;
   }
 
   // Destroys the swapchain, its surface and the platform object (the device stays).
@@ -1176,7 +1238,9 @@ class VideoSurfaceImpl final : public VideoSurface {
       pl_swapchain_destroy(&sw_);
     }
     detail::set_surface_format_filter(surf_, {});
-    destroy_vk_surface(surf_);
+    if (native_ != nullptr && native_->owns_surface()) {
+      destroy_vk_surface(surf_);
+    }
     surf_ = VK_NULL_HANDLE;
     native_.reset();
   }
@@ -1309,6 +1373,8 @@ class VideoSurfaceImpl final : public VideoSurface {
     wait_device_idle();
     pl_vulkan_destroy(&vk_);
     pl_vk_inst_destroy(&inst_);
+    instance_ = VK_NULL_HANDLE;
+    gipa_ = nullptr;
     pl_log_destroy(&log_);
   }
 
@@ -1317,6 +1383,10 @@ class VideoSurfaceImpl final : public VideoSurface {
   pl_log log_ = nullptr;
   pl_vk_inst inst_ = nullptr;
   pl_vulkan vk_ = nullptr;  // own Vulkan device (Interop::None, MetalTexture)
+  // The instance of the device that presents NATIVE targets, and its unfiltered vkGetInstanceProcAddr: inst_'s, the
+  // host's of a Kind::VulkanSurface init() target, or the VulkanSharedDevice host's. Not owned (inst_ is).
+  VkInstance instance_ = VK_NULL_HANDLE;
+  PFN_vkGetInstanceProcAddr gipa_ = nullptr;
   // The output texture and the §10.2.2 interop. mutable: the const CPU download takes a texture held by the host back
   // for the read (begin_frame/end_frame).
   mutable detail::OffscreenGpu offscreen_;
