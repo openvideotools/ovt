@@ -3,19 +3,20 @@
 //
 // `ovt index` (chapter 12 §12.2.4, WI-1.505). Reads the StreamIndex of a file from the cache root of chapter 06 §6.7
 // (`--cache-dir`, `$OVT_CACHE_DIR`, the platform default) or builds it with ovt_stream_build_index() under an ovt_Job
-// (progress, SIGINT) and stores it there, then prints the index (`-f json|fb`) or the summary (`--summary`, and the
-// `text` output). `--gop`, `--refgraph` and `--validate` follow in WI-1.505b.
+// (progress, SIGINT) and stores it there, then prints the index (`-f json|fb`), the summary (`--summary`, and the
+// `text` output), the RAP-to-RAP spans (`--gop`), the reference graph (`--refgraph`) and the chapter 06 §6.9
+// findings (`--validate`, run after the cache lookup so a cached index is validated too).
 //
 // The cache is looked up before the stream is indexed: the CLI computes the §6.2.8 source hash itself (the recipe of
 // index/source_hash.cpp, over the file's first MiB, size and mtime) and reads `<root>/<hash>/index.fb` through the C
 // object API of chapter 12 §12.3.14. A fresh index is stored under its own StreamIndex.source_hash.
 //
 // SPEC-ASSUMPTION(#1174): (1) one cache entry holds one index per file, so only the default track (no `--track`) is
-// read from and written to the cache; an explicit `--track` always builds. (2) `summary` (and, in WI-1.505b, `gops` and
-// `refgraph`) are CLI-only members appended to the StreamIndex image, like `bitrate` of `ovt probe` (#829);
-// `--summary` leaves out `units`, `frames`, `display_order`, `parameter_sets`, `sei` and `diagnostics`. Frames
-// before the first RAP belong to no GOP. (3) `--with-headers` governs Unit.header in
-// every Unit record of the result (units, parameter_sets, sei). (4) `--summary` (and `--gop`, `--refgraph`) have no
+// read from and written to the cache; an explicit `--track` always builds. (2) `summary`, `gops` and `refgraph` are
+// CLI-only members appended to the StreamIndex image, like `bitrate` of `ovt probe` (#829); `--summary` leaves out
+// `units`, `frames`, `display_order`, `parameter_sets`, `sei` and `diagnostics`. A gop record's `types` counts the
+// frames per FrameType name; frames before the first RAP belong to no gop. (3) `--with-headers` governs Unit.header in
+// every Unit record of the result (units, parameter_sets, sei). (4) `--summary`, `--gop` and `--refgraph` have no
 // place in the `fb` stream: with `-f fb` they are CLI-0006. (5) The `cache hit` line is an Info log line of module
 // `index`, shown with `--log-level info`; `--time` reports `cache_hit`.
 
@@ -55,6 +56,7 @@
 #include "ovt/jobs.h"
 #include "ovt/log.h"
 #include "ovt/status.h"
+#include "ovt/validate.h"
 #include "ovt_model_generated.h"
 
 namespace ovt::cli::cmd {
@@ -237,6 +239,8 @@ struct Summary {
 struct Gop {
   std::uint32_t start = 0;  // decode_index of the RAP
   std::uint32_t length = 0;
+  std::uint64_t bytes = 0;
+  std::map<fb::FrameType, std::uint64_t> types;
 };
 
 std::string_view type_name(fb::FrameType t) {
@@ -252,10 +256,13 @@ std::vector<Gop> gops_of(const fb::StreamIndex& idx) {
   for (flatbuffers::uoffset_t i = 0; i < idx.frames()->size(); ++i) {
     const fb::FrameInfo& f = *idx.frames()->Get(i);
     if (f.is_rap()) {
-      out.push_back(Gop{i, 0});
+      out.push_back(Gop{i, 0, 0, {}});
     }
     if (!out.empty()) {
-      ++out.back().length;
+      Gop& g = out.back();
+      ++g.length;
+      g.bytes += f.size_bytes();
+      ++g.types[f.type()];
     }
   }
   return out;
@@ -367,6 +374,28 @@ Summary summarize(const fb::StreamIndex& idx, const std::vector<Gop>& gops) {
   return s;
 }
 
+// --validate: the §6.9 findings, as envelope diagnostics.
+std::vector<Diagnostic> validate(const Bytes& index, bool& has_error) {
+  std::vector<Diagnostic> out;
+  ovt_Buffer b{nullptr, 0};
+  if (ovt_validate_stream_index(index.data(), index.size(), &b) != OVT_OK) {
+    return out;
+  }
+  const Bytes list = take(b);
+  const auto* dl = flatbuffers::GetRoot<fb::DiagnosticList>(list.data());
+  if (dl->diagnostics() == nullptr) {
+    return out;
+  }
+  for (const fb::Diagnostic* d : *dl->diagnostics()) {
+    has_error = has_error || d->severity() >= fb::Severity::Error;
+    Diagnostic dd = make_diag(fb::EnumNameSeverity(d->severity()), d->code() == nullptr ? "" : d->code()->str(),
+                              d->message() == nullptr ? "" : d->message()->str());
+    dd.spec_ref = d->spec_ref() == nullptr ? "" : d->spec_ref()->str();
+    out.push_back(std::move(dd));
+  }
+  return out;
+}
+
 // ---- json --------------------------------------------------------------------------------------------------
 
 void write_summary(JsonWriter& w, const Summary& s) {
@@ -433,6 +462,51 @@ void write_summary(JsonWriter& w, const Summary& s) {
   w.end_object();
 }
 
+void write_gops(JsonWriter& w, const std::vector<Gop>& gops) {
+  w.key("gops");
+  w.begin_array();
+  for (const Gop& g : gops) {
+    w.begin_object();
+    w.key("start_decode_index");
+    w.unsigned_integer(g.start);
+    w.key("length");
+    w.unsigned_integer(g.length);
+    w.key("bytes");
+    w.unsigned_integer(g.bytes);
+    w.key("types");
+    w.begin_object();
+    for (const auto& [type, n] : g.types) {
+      w.key(type_name(type));
+      w.unsigned_integer(n);
+    }
+    w.end_object();
+    w.end_object();
+  }
+  w.end_array();
+}
+
+void write_refgraph(JsonWriter& w, const fb::StreamIndex& idx) {
+  w.key("refgraph");
+  w.begin_array();
+  if (idx.frames() != nullptr) {
+    for (const fb::FrameInfo* f : *idx.frames()) {
+      w.begin_object();
+      w.key("decode_index");
+      w.integer(f->id() == nullptr ? 0 : f->id()->decode_index());
+      w.key("refs");
+      w.begin_array();
+      if (f->declared_refs() != nullptr) {
+        for (const std::int32_t r : *f->declared_refs()) {
+          w.integer(r);
+        }
+      }
+      w.end_array();
+      w.end_object();
+    }
+  }
+  w.end_array();
+}
+
 struct View {
   const IndexArgs* args = nullptr;
   bool with_units = false;
@@ -440,6 +514,7 @@ struct View {
   const Bytes* buf = nullptr;
   std::vector<Gop> gops;
   Summary summary;
+  std::vector<Diagnostic> findings;  // --validate
 };
 
 void write_json_result(JsonWriter& w, const View& v) {
@@ -458,6 +533,12 @@ void write_json_result(JsonWriter& w, const View& v) {
   FbJson(FbSchema::Model, {}, keep).write_root(w, v.buf->data(), "ovt.fb.StreamIndex", [&](JsonWriter& jw) {
     if (a.summary) {
       write_summary(jw, v.summary);
+    }
+    if (a.gop) {
+      write_gops(jw, v.gops);
+    }
+    if (a.refgraph) {
+      write_refgraph(jw, *v.idx);
     }
   });
 }
@@ -525,8 +606,62 @@ std::string summary_text(const Summary& s) {
   return out;
 }
 
-bool write_text(std::FILE* out, const View& v) {
-  return put(out, summary_text(v.summary));
+bool write_gop_table(std::FILE* out, const std::vector<Gop>& gops, bool color) {
+  Table t;
+  for (const char* h : {"start", "length", "bytes"}) {
+    t.add_column(h, Align::Right);
+  }
+  t.add_column("types");
+  for (const Gop& g : gops) {
+    std::string types;
+    for (const auto& [type, n] : g.types) {
+      types += fmt::format("{}{} {}", types.empty() ? "" : " ", type_name(type), n);
+    }
+    t.add_row({std::to_string(g.start), std::to_string(g.length), si(static_cast<double>(g.bytes), "B"), types});
+  }
+  return put(out, "\n") && t.write(out, color);
+}
+
+// A DOT digraph: one node per frame, one edge per declared reference, from the frame to the frame it references.
+std::string dot_text(const fb::StreamIndex& idx) {
+  std::string dot = "\ndigraph refs {\n";
+  if (idx.frames() != nullptr) {
+    for (const fb::FrameInfo* f : *idx.frames()) {
+      const std::int32_t d = f->id() == nullptr ? 0 : f->id()->decode_index();
+      dot += fmt::format("  {};\n", d);
+      if (f->declared_refs() != nullptr) {
+        for (const std::int32_t r : *f->declared_refs()) {
+          dot += fmt::format("  {} -> {};\n", d, r);
+        }
+      }
+    }
+  }
+  return dot + "}\n";
+}
+
+std::string validation_text(const std::vector<Diagnostic>& findings) {
+  if (findings.empty()) {
+    return "\nvalidation: no violations\n";
+  }
+  std::string lines = "\n";
+  for (const Diagnostic& d : findings) {
+    lines += fmt::format("{} {} {}\n", d.code, d.severity, d.message);
+  }
+  return lines;
+}
+
+bool write_text(std::FILE* out, const View& v, bool color) {
+  bool ok = put(out, summary_text(v.summary));
+  if (v.args->gop && ok) {
+    ok = write_gop_table(out, v.gops, color);
+  }
+  if (v.args->refgraph && ok) {
+    ok = put(out, dot_text(*v.idx));
+  }
+  if (v.args->validate && ok) {
+    ok = put(out, validation_text(v.findings));
+  }
+  return ok;
 }
 
 // ---- driver ------------------------------------------------------------------------------------------------
@@ -541,8 +676,14 @@ ExitCode open_failure(ovt_status st, const std::string& path, std::vector<Diagno
 }
 
 std::optional<UsageIssue> check_args(const IndexArgs& a, const Globals& g) {
-  if (g.format == Format::Fb && a.summary) {
-    return UsageIssue{"CLI-0006", "options --summary and --format fb are mutually exclusive", "ovt index"};
+  if (g.format == Format::Fb) {
+    for (const auto& [on, flag] :
+         {std::pair{a.summary, "--summary"}, std::pair{a.gop, "--gop"}, std::pair{a.refgraph, "--refgraph"}}) {
+      if (on) {
+        return UsageIssue{"CLI-0006", fmt::format("options {} and --format fb are mutually exclusive", flag),
+                          "ovt index"};
+      }
+    }
   }
   if (a.summary && (a.with_units || a.with_headers)) {
     return UsageIssue{"CLI-0006",
@@ -638,7 +779,7 @@ bool build_fresh(const IndexArgs& args, const Globals& g, IndexStderr err, ovt_S
   return true;
 }
 
-View make_view(const IndexArgs& args, const Globals& g, const Bytes& index) {
+View make_view(const IndexArgs& args, const Globals& g, const Bytes& index, IndexOutcome& o) {
   View v;
   v.args = &args;
   v.with_units = args.with_units_opt->count() > 0 ? args.with_units : g.format == Format::Fb;
@@ -646,6 +787,13 @@ View make_view(const IndexArgs& args, const Globals& g, const Bytes& index) {
   v.idx = flatbuffers::GetRoot<fb::StreamIndex>(index.data());
   v.gops = gops_of(*v.idx);
   v.summary = summarize(*v.idx, v.gops);
+  if (args.validate) {
+    bool has_error = false;
+    v.findings = validate(index, has_error);
+    if (has_error && o.code == ExitCode::Ok) {
+      o.code = ExitCode::Corrupt;
+    }
+  }
   return v;
 }
 
@@ -656,7 +804,7 @@ bool emit(std::FILE* out, const Globals& g, const Envelope& env, const View& v) 
     case Format::Fb:
       return write_fb(out, env, v);
     default:
-      return write_text(out, v);
+      return write_text(out, v, g.color == ColorMode::Always);
   }
 }
 
@@ -682,6 +830,9 @@ void add_index_command(Cli& cli, IndexArgs& args) {
   args.with_units_opt =
       a.add_flag("--with-units", args.with_units, "Include units[] (default: on for fb, off for json)");
   a.add_flag("--with-headers", args.with_headers, "Include Unit.header trees");
+  a.add_flag("--gop", args.gop, "Add gops[]: one record per RAP-to-RAP span");
+  a.add_flag("--refgraph", args.refgraph, "Add refgraph[] (text: a DOT digraph) from FrameInfo.declared_refs");
+  a.add_flag("--validate", args.validate, "Run the chapter 06 §6.9 StreamIndex rules (exit 5 on an Error finding)");
 }
 
 IndexOutcome run_index(const IndexArgs& args, const Globals& g, std::FILE* out, IndexStderr err) {
@@ -713,7 +864,7 @@ IndexOutcome run_index(const IndexArgs& args, const Globals& g, std::FILE* out, 
   }
   const double index_ms = ms_since(t_index);
 
-  const View v = make_view(args, g, index);
+  const View v = make_view(args, g, index, o);
   Envelope env;
   env.command = "index";
   env.input = EnvelopeInput{args.file, ovt_container_size(in.container.get()), {}};
@@ -721,6 +872,7 @@ IndexOutcome run_index(const IndexArgs& args, const Globals& g, std::FILE* out, 
     env.input->source_hash.assign(v.idx->source_hash()->begin(), v.idx->source_hash()->end());
   }
   env.diagnostics = o.diagnostics;
+  env.diagnostics.insert(env.diagnostics.end(), v.findings.begin(), v.findings.end());
   env.status = o.code;
   if (g.time) {
     env.timing = Timing{{{"index_ms", index_ms}, {"wall_ms", ms_since(t0)}}, hit};
