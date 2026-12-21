@@ -38,7 +38,7 @@ def _stream(name: str, track: int = -1) -> _core.Stream:
 
 
 def test_version_and_api() -> None:
-    """Acceptance test 1. SPEC-ASSUMPTION(#1132): the wheel-facing import check of FR-API-008."""
+    """Acceptance test 1: the wheel-facing import check of FR-API-008 (#1132)."""
     assert isinstance(ovt.__version__, str) and ovt.__version__.count(".") >= 2
     assert ovt.__version__ == _core.version_string()
     assert ovt.api_version[0] == 1 and len(ovt.api_version) == 3
