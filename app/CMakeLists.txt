@@ -138,10 +138,14 @@ function(ovt_studio_add_qml_module target)
   if(OVT_STUDIO_PICTURE_HOST)
     list(APPEND qml_files "${app_dir}/qml/panels/PictureView.qml")
     set(picture_sources
-        "${app_dir}/src/picture_frame.h" "${app_dir}/src/picture_host.h" "${app_dir}/src/picture_host.cpp"
+        "${app_dir}/src/picture_frame.h"
+        "${app_dir}/src/picture_host.h"
+        "${app_dir}/src/picture_host.cpp"
         "${app_dir}/src/picture_host_android.h"
-        "${app_dir}/src/picture_overlays.h" "${app_dir}/src/picture_overlays.cpp"
-        "${app_dir}/src/picture_overlay_feed.h" "${app_dir}/src/picture_overlay_feed.cpp")
+        "${app_dir}/src/picture_overlays.h"
+        "${app_dir}/src/picture_overlays.cpp"
+        "${app_dir}/src/picture_overlay_feed.h"
+        "${app_dir}/src/picture_overlay_feed.cpp")
     if(ANDROID)
       # The §10.2.2 Android row (WI-A.403): the shared EGL context lives with the JNI glue's native sources.
       # picture_selftest.cpp: WI-A.403's on-device acceptance check (debuggable APKs, behind a system property).
