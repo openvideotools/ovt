@@ -29,3 +29,9 @@ val codecPackEnabled =
 if (codecPackEnabled) {
     include(":codecpack")
 }
+
+// WI-0.053b: the test-only sibling package `:codecpackstub` (a standalone APK that stands in for the foss codec pack
+// APK of §13.4.2); included only with -Povt.codecPackStub=true.
+if (providers.gradleProperty("ovt.codecPackStub").orNull == "true") {
+    include(":codecpackstub")
+}

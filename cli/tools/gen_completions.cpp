@@ -44,6 +44,9 @@ struct Cmd {
 std::vector<Opt> options_of(const ovt::cli::Cli& cli, const CLI::App& app, std::vector<std::string>* positional) {
   std::vector<Opt> out;
   for (const CLI::Option* o : app.get_options()) {
+    if (o->get_group().empty()) {
+      continue;  // hidden option (an empty group hides it from --help): internal, not completed
+    }
     const auto* ch = cli.choices(o);
     if (o->get_positional() && !o->nonpositional()) {
       if (positional != nullptr && positional->empty() && ch != nullptr) {
