@@ -318,15 +318,6 @@ Rectangle {
                 }
             }
         }
-        Label {
-            objectName: "dualStatus"
-            anchors { left: lockRow.right; leftMargin: OvtStyle.spacing * 2; right: overlayRow.left
-                      verticalCenter: parent.verticalCenter }
-            text: dual.statusText
-            color: OvtStyle.textMuted
-            elide: Text.ElideRight
-            font.family: "monospace"
-        }
     }
 
     // ---- Canvas: the picture and its input ---------------------------------------------------------------------------
@@ -678,6 +669,19 @@ Rectangle {
             anchors { left: parent.left; leftMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
             text: controller.readout
             color: OvtStyle.textMuted
+            font.pixelSize: OvtStyle.fontSize - 1
+            font.family: "monospace"
+        }
+        // Dual view's status ("overlay A F3 / B F5", the lock summary): the header has no room left for it.
+        Label {
+            objectName: "dualStatus"
+            anchors { left: readout.right; leftMargin: OvtStyle.spacing * 2; right: parent.right
+                      rightMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
+            visible: dual.active
+            horizontalAlignment: Text.AlignRight
+            text: dual.statusText
+            color: OvtStyle.textMuted
+            elide: Text.ElideRight
             font.pixelSize: OvtStyle.fontSize - 1
             font.family: "monospace"
         }
