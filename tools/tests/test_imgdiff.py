@@ -170,3 +170,33 @@ def test_hdr_parity_sdr_input(tmp_path: Path) -> None:
     nits = imgdiff.to_linear_nits(imgdiff.read_png(tmp_path / "w.png")[0], 8, "bt2020")
     assert nits[0, 0, 0] == pytest.approx(203.0)
     assert run("--mode", "hdr-parity", tmp_path / "w.png", tmp_path / "k.png").returncode == 1
+
+
+def _with_chunk(path: Path, ctype: bytes, body: bytes) -> None:
+    """Insert a chunk right after IHDR (8-byte signature + 25-byte IHDR chunk)."""
+    data = path.read_bytes()
+    crc = struct.pack(">I", zlib.crc32(ctype + body) & 0xFFFFFFFF)
+    path.write_bytes(data[:33] + struct.pack(">I", len(body)) + ctype + body + crc + data[33:])
+
+
+def test_hdr_parity_sdr_transfer_from_png_tags(tmp_path: Path) -> None:
+    """WI-1.575: an 8-bit PNG tagged sRGB (sRGB chunk or cICP transfer 13) is decoded with the sRGB EOTF."""
+    grey = np.full((8, 8, 3), 128, dtype=np.uint8)
+    for name in ("plain", "srgb", "cicp"):
+        imgdiff.write_png(tmp_path / f"{name}.png", grey)
+    _with_chunk(tmp_path / "srgb.png", b"sRGB", b"\x01")
+    _with_chunk(tmp_path / "cicp.png", b"cICP", bytes([1, 13, 0, 1]))
+    assert imgdiff.png_sdr_transfer(tmp_path / "plain.png") == "bt1886"
+    assert imgdiff.png_sdr_transfer(tmp_path / "srgb.png") == "srgb"
+    assert imgdiff.png_sdr_transfer(tmp_path / "cicp.png") == "srgb"
+    srgb = imgdiff.to_linear_nits(grey, 8, "bt2020", "srgb")
+    bt1886 = imgdiff.to_linear_nits(grey, 8, "bt2020", "bt1886")
+    assert srgb[0, 0, 0] == pytest.approx(203.0 * ((128 / 255 + 0.055) / 1.055) ** 2.4)
+    assert bt1886[0, 0, 0] == pytest.approx(203.0 * (128 / 255) ** 2.4)
+    # The same codes under the same tag compare equal; an sRGB-tagged file against an untagged one does not.
+    both = run("--mode", "hdr-parity", tmp_path / "srgb.png", tmp_path / "cicp.png", "--json")
+    assert json.loads(both.stdout)["max_delta_e_itp"] == 0.0
+    mixed = run("--mode", "hdr-parity", tmp_path / "srgb.png", tmp_path / "plain.png", "--json")
+    assert json.loads(mixed.stdout)["max_delta_e_itp"] > 1.0
+    forced = run("--mode", "hdr-parity", tmp_path / "srgb.png", tmp_path / "plain.png", "--sdr-transfer", "srgb")
+    assert forced.returncode == 0

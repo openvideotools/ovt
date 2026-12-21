@@ -129,8 +129,11 @@ Item {
         anchors.fill: parent
         spacing: 0
 
+        // The banner root is itself a layout, whose Layout.fillHeight defaults to true: left alone it takes a share of
+        // the height from the dock workspace even while no banner shows.
         FirstRunBanner {
             Layout.fillWidth: true
+            Layout.fillHeight: false
         }
         CompactLayout {
             id: compactLayout
