@@ -237,4 +237,18 @@ void Platform::selectGraphicsApi() {
   QQuickWindow::setGraphicsApi(api);
 }
 
+void Platform::requestVulkanDeviceExtensions() {
+  constexpr std::string_view kHdrMetadata = "VK_EXT_hdr_metadata";
+  QByteArray value = qgetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  const QByteArray name(kHdrMetadata.data(), static_cast<qsizetype>(kHdrMetadata.size()));
+  if (value.split(';').contains(name)) {
+    return;
+  }
+  if (!value.isEmpty()) {
+    value += ';';
+  }
+  value += name;
+  qputenv("QT_VULKAN_DEVICE_EXTENSIONS", value);
+}
+
 }  // namespace ovt::app

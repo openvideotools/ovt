@@ -40,6 +40,9 @@ ids = [
   "GPL-3.0-only WITH Bison-exception-2.2",
   "GPL-3.0-or-later WITH Autoconf-exception-3.0",
   "NCSA", "OFL-1.1", "CC-BY-4.0", "CC-BY-SA-4.0",
+  # CC-BY-4.0 in core/: the IETF CELLAR EBML/Matroska schema facts behind core/src/container/ebml/ebml_schema.gen.cpp
+  # (WI-4.200), credited in that file, REUSE.toml and tools/derived_files.toml. Owner approval 2026-12-20 (Karl, #626).
+  # SPEC-ASSUMPTION(#1126): §15.3 lists CC-BY-4.0 as docs only; the next amendment pass widens the row.
   # MPEG FileFormatConformance data (box facts behind core/src/container/isobmff/box_registry.gen.cpp, WI-1.203).
   # Owner approval 2026-11-16 (#574).
   "BSD-3-Clause-Clear",
@@ -103,6 +106,7 @@ ovt_core_objects = "LGPL-2.1-or-later"
 ovt_gen_completions = "GPL-3.0-or-later"
 ovt_tests_cli = "GPL-3.0-or-later"       # defined in cli/CMakeLists.txt, outside a tests/ directory
 ovt_tests_cli_plugins = "GPL-3.0-or-later"  # WI-2.520b: `ovt plugins` tests, same place as ovt_tests_cli
+ovt_tests_cli_doctor = "GPL-3.0-or-later"   # WI-4.544: `ovt doctor` tests, same place as ovt_tests_cli
 ovt_asan_canary = "LGPL-2.1-or-later"    # cmake/OvtTesting.cmake, top-level directory
 
 [directories]               # SPDX id required in file headers; longest prefix wins

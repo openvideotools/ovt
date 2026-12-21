@@ -97,8 +97,7 @@ include(GNUInstallDirs)
 set(OVT_PLUGIN_DIR "${CMAKE_INSTALL_LIBDIR}/ovt/plugins"
     CACHE STRING
           "Install-time plugin directory (relative to the prefix), compiled into ovt_core as a default search path")
-set(OVT_PRODUCT_NAME "OVT Studio" CACHE STRING "Product name compiled into the GUI/CLI")
-set(OVT_CLI_NAME "ovt" CACHE STRING "CLI name compiled into the GUI/CLI")
+include(OvtBranding) # OVT_PRODUCT_NAME, OVT_SHORT_NAME, OVT_CLI_NAME, OVT_ORG_DOMAIN, OVT_BUNDLE_ID (WI-0.606)
 set(OVT_VERSION_SUFFIX "" CACHE STRING "Appended to the version (-dev, -rc1)")
 set(OVT_GIT_SHA "" CACHE STRING "Git sha to embed when the source tree has no .git (release tarballs)")
 

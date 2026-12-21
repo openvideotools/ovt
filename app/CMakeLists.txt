@@ -43,8 +43,8 @@ if(NOT ANDROID AND Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
 endif()
 
 # The NATIVE-mode host (WI-1.463, §11.2.1): portable in native_surface_host.cpp; the macOS backend (child
-# QWindow(MetalSurface) -> CAMetalLayer) is Objective-C++ with ARC. Other desktops have no backend in phase 1 (the
-# Linux host is WI-4.450). Also used by app/tests.
+# QWindow(MetalSurface) -> CAMetalLayer) is Objective-C++ with ARC; the Linux backend (child QWindow(VulkanSurface),
+# WI-4.450b) needs a Qt built with Vulkan. Also used by app/tests.
 if(APPLE)
   enable_language(OBJCXX)
 endif()
@@ -57,6 +57,13 @@ function(ovt_studio_add_native_host target)
     set_source_files_properties("${mm}" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     set_target_properties(${target} PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
     target_link_libraries(${target} PRIVATE "-framework AppKit" "-framework QuartzCore")
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+    get_target_property(qt_gui_features Qt6::Gui QT_ENABLED_PUBLIC_FEATURES)
+    if("vulkan" IN_LIST qt_gui_features)
+      target_sources(${target} PRIVATE "${app_dir}/src/platform/linux_child_window.h"
+                                       "${app_dir}/src/platform/linux_child_window.cpp")
+      target_compile_definitions(${target} PRIVATE OVT_LINUX_NATIVE_HOST=1)
+    endif()
   endif()
 endfunction()
 
@@ -130,8 +137,11 @@ function(ovt_studio_add_qml_module target)
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
     list(APPEND qml_files "${app_dir}/qml/panels/PictureView.qml")
-    set(picture_sources "${app_dir}/src/picture_frame.h" "${app_dir}/src/picture_host.h"
-                        "${app_dir}/src/picture_host.cpp" "${app_dir}/src/picture_host_android.h")
+    set(picture_sources
+        "${app_dir}/src/picture_frame.h" "${app_dir}/src/picture_host.h" "${app_dir}/src/picture_host.cpp"
+        "${app_dir}/src/picture_host_android.h"
+        "${app_dir}/src/picture_overlays.h" "${app_dir}/src/picture_overlays.cpp"
+        "${app_dir}/src/picture_overlay_feed.h" "${app_dir}/src/picture_overlay_feed.cpp")
     if(ANDROID)
       # The §10.2.2 Android row (WI-A.403): the shared EGL context lives with the JNI glue's native sources.
       # picture_selftest.cpp: WI-A.403's on-device acceptance check (debuggable APKs, behind a system property).
@@ -257,6 +267,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/platform/android_state.cpp"
     "${app_dir}/src/compare_controller.h"
     "${app_dir}/src/compare_controller.cpp"
+    "${app_dir}/src/dual_view_controller.h"
+    "${app_dir}/src/dual_view_controller.cpp"
     "${app_dir}/src/render_stub.h"
     "${app_dir}/src/render_stub.cpp"
     "${app_dir}/src/models/hdr_metadata_model.h"
@@ -297,8 +309,8 @@ function(ovt_studio_add_qml_module target)
                                           "$<BUILD_INTERFACE:ovt_schemas>" ovt::flags)
   # No QSettings anywhere in app/ (D8) and no Qt keyword macros (the headers use Q_SIGNALS).
   target_compile_definitions(${target} PRIVATE QT_NO_KEYWORDS)
-  if(APPLE)
-    ovt_studio_add_native_host(${target}) # the .mm backend; the portable part is in SOURCES above
+  if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
+    ovt_studio_add_native_host(${target}) # the platform backend; the portable part is in SOURCES above
   endif()
   if(OVT_STUDIO_GRAPHS)
     target_link_libraries(${target} PRIVATE Qt6::Graphs)
@@ -431,7 +443,7 @@ if(APPLE)
                MACOSX_BUNDLE TRUE
                MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/resources/mac/Info.plist.in"
                MACOSX_BUNDLE_BUNDLE_NAME "${OVT_PRODUCT_NAME}"
-               MACOSX_BUNDLE_GUI_IDENTIFIER "org.openvideotools.studio"
+               MACOSX_BUNDLE_GUI_IDENTIFIER "${OVT_BUNDLE_ID}"
                MACOSX_BUNDLE_BUNDLE_VERSION "${OVT_VERSION}"
                MACOSX_BUNDLE_SHORT_VERSION_STRING "${OVT_VERSION}")
 elseif(ANDROID)

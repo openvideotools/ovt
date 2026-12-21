@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 139, 2 → 59, 3 → 30, 4 → 67, A → 31 (total 417 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 140, 2 → 62, 3 → 30, 4 → 70, A → 31 (total 424 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -605,6 +605,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.234 | 8 §8.10 | Implement the byte service: page cache, `ovt_container_bytes`, `ovt_container_box_at` and the unit-bytes path | S | 1 | M1.3 | WI-1.204, WI-1.231 | FR-CNT-104 |
 | WI-1.235 | 8 §8.10 | Add `ovt probe` container subcommand hooks (reduced, §16.3) | S | 1 | M1.3 | WI-1.224, WI-1.232, WI-1.234, WI-1.500 | — |
 | WI-1.236 | 8 §8.10 | Build the golden-test harness and oracle normalisers (reduced, §16.3) | M | 1 | M1.4 | WI-1.235 | — |
+| WI-1.236b | 8 §8.10 | Oracle normalisers read `tools/oracle_maps` (follow-up to WI-1.236, §16.2.6) | S | 1 | M1.4 | WI-1.236, WI-0.555 | — |
 | WI-1.237 | 8 §8.10 | Write corpus manifests, fetcher integration and licence tags (reduced, §16.3) | S | 1 | M1.1 | WI-0.551, WI-0.552 | — |
 | WI-1.238 | 8 §8.10 | Add fuzz targets for every container parser and generated per-decoder fuzzers (reduced, §16.3) | M | 1 | M1.4 | WI-1.224, WI-1.229, WI-1.231, WI-1.230 | FR-CNT-106 |
 | WI-1.239 | 8 §8.10 | Add performance tests and the perf corpus generator (reduced, §16.3) | S | 1 | M1.4 | WI-1.218, WI-1.230 | FR-CNT-018 |
@@ -722,9 +723,12 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.485 | 11 §11.10 | Statistics panel (Qt Graphs 2D) (part a, §16.2.6, PR #948) | M | 2 | M2.3 | WI-2.480 | FR-BLK-020, FR-BLK-021, FR-GUI-031 |
 | WI-2.485b | 11 §11.10 | Statistics panel charts (Qt Graphs 2D) (follow-up to WI-2.485, §16.2.6, PR #970) | S | 2 | M2.3 | WI-2.485 | FR-GUI-031 |
 | WI-2.486 | 11 §11.10 | Compare modes UI and B-side selection | M | 2 | M2.3 | WI-1.410, WI-1.456 | FR-PLN-009 |
+| WI-2.486b | 11 §11.10 | Compare slot B from a second file: `CompareController::setFileB` (follow-up to WI-2.486, §16.2.6, #1121) | S | 2 | M2.3 | WI-2.486, WI-2.490 | — |
 | WI-2.487 | 11 §11.10 | Bookmarks & Comments panel | S | 2 | M2.3 | WI-1.454, WI-1.455 | FR-GUI-103 |
 | WI-2.488 | 11 §11.10 | Export menu (PNG/PGM/Y4M/CSV/JSON/unit bytes) and Copy-as-JSON everywhere | S | 2 | M2.3 | WI-1.412, WI-0.088, WI-0.089, WI-1.508, WI-2.485 | FR-AND-017, FR-GUI-028 |
-| WI-2.489 | 11 §11.10 | Dual view (two `VideoSurface` instances, synchronised and unlockable) | M | 2 | M2.3 | WI-2.486, WI-2.481, WI-1.405 | FR-GUI-021 |
+| WI-2.489 | 11 §11.10 | Dual view (two `VideoSurface` instances, synchronised and unlockable) (part a, §16.2.6, PR #1122) | M | 2 | M2.3 | WI-2.486, WI-2.481, WI-1.405 | FR-GUI-021 |
+| WI-2.489b | 11 §11.10 | Dual view panes: `DualViewPanel.qml`, `SyncLockRow.qml`, `PictureDecodeFeed.fileId`, interaction script (follow-up to WI-2.489, §16.2.6) | S | 2 | M2.3 | WI-2.489, WI-1.468 | FR-GUI-021 |
+| WI-2.491 | 11 §11.10 | Wire `panel_state` persistence: overlay modes and Dual view (#1121) | S | 2 | M2.3 | WI-1.454, WI-2.481, WI-2.489 | — |
 | WI-2.490 | 11 §11.10 | App file-open chain: container → track → index → analysis session | M | 2 | M2.1 | WI-1.454, WI-1.217, WI-1.121, WI-1.131, WI-1.453, WI-2.151, WI-2.480 | FR-GUI-027, FR-GEN-005 |
 | WI-2.520 | 12 §12.6 | `ovt plugins` and plugin search-path implementation (part a, §16.2.6, PR #1044) | M | 2 | M2.1 | WI-1.511, WI-2.150 | FR-API-009 |
 | WI-2.520b | 12 §12.6 | `ovt plugins` subcommand (follow-up to WI-2.520, §16.2.6) | S | 2 | M2.1 | WI-2.520 | FR-API-009 |
@@ -774,7 +778,9 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.103 | 7 §7.8 | Submit the FFmpeg patch set to ffmpeg-devel | S | 4 | M4.1 | WI-4.101 | — |
 | WI-4.104 | 7 §7.8 | `third_party/hm.cmake` (HM-18.0 static libraries) (reduced, §16.3) | M | 4 | M4.1 | WI-0.010 | FR-DEC-012 |
 | WI-4.105 | 7 §7.8 | `ovt-plugin-hm`: decoder wrapper and `TComDataCU` mapping | L | 4 | M4.1 | WI-4.104, WI-2.150 | FR-DEC-012 |
-| WI-4.106 | 7 §7.8 | Verify mode: plugin-vs-plugin and decoded-picture-hash comparator | M | 4 | M4.1 | WI-4.105, WI-2.164, WI-1.114 | FR-DEC-012 |
+| WI-4.106 | 7 §7.8 | Verify mode: plugin-vs-plugin and decoded-picture-hash comparator (part a, §16.2.6, PR #607) | M | 4 | M4.1 | WI-4.105, WI-2.164, WI-1.114 | FR-DEC-012 |
+| WI-4.106b | 7 §7.8 | Verify mode: comparator and `VerifyReport` builder (follow-up to WI-4.106, §16.2.6, PR #971) | M | 4 | M4.1 | WI-4.106 | FR-DEC-012 |
+| WI-4.106c | 7 §7.8 | Verify mode: fuzz target, JSON test and acceptance record (follow-up to WI-4.106, §16.2.6, PR #1152) | S | 4 | M4.1 | WI-4.106b | FR-DEC-012 |
 | WI-4.107 | 7 §7.8 | Opportunistic FFmpeg HEVC `mvs`/`venc_params` export patch | L | 4 | M4.1 | WI-2.169 | — |
 | WI-4.108 | 7 §7.8 | dav1d inspection API proposal (design only, no fork) | S | 4 | M4.1 | WI-2.159 | — |
 | WI-4.109 | 7 §7.8 | Decoded-picture-hash and level-limit conformance checks in the index/analysis | S | 4 | M4.1 | WI-1.114, WI-2.164, WI-2.156 | FR-SYN-019, FR-SYN-020 |
@@ -799,6 +805,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.214 | 8 §8.10 | Phase-4 hand decoders (rows marked phase 4 in §8.3.1–§8.3.10) (part a, §16.2.6, PR #947) | M | 4 | M4.2 | WI-1.216 | — |
 | WI-4.214b | 8 §8.10 | Phase-4 hand decoders: 3GPP asset, QuickTime and vendor boxes (follow-up to WI-4.214, §16.2.6) | S | 4 | M4.2 | WI-4.214, WI-1.216 | — |
 | WI-4.214c | 8 §8.10 | Phase-4 hand decoders: MP4Box/mp4ff goldens (follow-up to WI-4.214, §16.2.6; needs MP4Box on the Mini) | S | 4 | M4.2 | WI-4.214, WI-4.214b | — |
+| WI-4.214d | 8 §8.10 | Phase-4 hand decoders: fixtures and goldens for the fourccs absent from the corpus, CTA mp4box.js golden (follow-up to WI-4.214, §16.2.6) | S | 4 | M4.2 | WI-4.214c | — |
 | WI-4.215 | 8 §8.10 | Container-backed analysis path: Role B (TS, Matroska) integration and `codec_private` hand-over | S | 4 | M4.2 | WI-4.202, WI-4.206, WI-1.233 | — |
 | WI-4.216 | 8 §8.10 | Container panel exports and Python bindings for container views (reduced, §16.3) | S | 4 | M4.3 | WI-1.235, WI-1.503, WI-4.540 | — |
 | WI-4.300 | 9 §9.12 | Port XPSNR as a separately built plugin | M | 4 | M4.4 | WI-3.306, WI-3.318 | FR-VQ-020 |

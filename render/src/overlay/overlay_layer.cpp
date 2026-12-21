@@ -401,6 +401,7 @@ bool OverlayLayerGpu::draw(const ViewState& view, int w, int h, float dpr, const
   pc.alpha = cfg_.heatmap_alpha;
   pc.dpr = dpr > 0.0F ? dpr : 1.0F;
   pc.layers = layers;
+  pc.highlight_class = cfg_.highlight_class;
   pc.cells = {static_cast<int32_t>(cells_w_), static_cast<int32_t>(cells_h_)};
   if (!draw_ids(pc, w, h, err)) {
     return false;

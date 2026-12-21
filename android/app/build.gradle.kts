@@ -128,6 +128,11 @@ android {
         create("play") { dimension = "distribution" }
     }
 
+    // WI-0.053: the on-demand codec pack (Play Feature Delivery); present only when settings.gradle.kts included it.
+    if (rootProject.findProject(":codecpack") != null) {
+        dynamicFeatures += setOf(":codecpack")
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
@@ -287,6 +292,7 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.ktx)
+    testImplementation(libs.junit)
     androidTestImplementation(libs.androidx.test.core)
     androidTestImplementation(libs.androidx.test.runner)
     androidTestImplementation(libs.androidx.test.ext.junit)
