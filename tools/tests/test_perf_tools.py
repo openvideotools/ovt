@@ -112,7 +112,7 @@ def test_over_budget_fails_with_budget_exceeded(tmp_path: Path) -> None:
 
 def test_manual_time_suffix_does_not_hide_the_budget(tmp_path: Path) -> None:
     """UseManualTime() appends /manual_time to the run name (bench_overlay_build, WI-2.438): the budget must still match."""
-    doc = gb_result("m1-air-8gb", {"bench_overlay_build": {"real_time": 12.0}})
+    doc = gb_result("m1-air-8gb", {"bench_overlay_build": {"real_time": 13.0}})
     for row in doc["benchmarks"]:
         row["run_name"] += "/manual_time"
         row["name"] = row["run_name"] + "_" + row["aggregate_name"]
