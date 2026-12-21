@@ -234,7 +234,7 @@ TEST_CASE("DockModel falls back to Analyze for a corrupt layouts.json", "[fast][
   const DockModel model(path, nullptr);
   CHECK(model.layout() == analyze());
   CHECK(model.panelTitle(QStringLiteral("selection_info")) == QStringLiteral("Selection Info"));
-  CHECK(model.allPanels().size() == 17);
+  CHECK(model.allPanels().size() == 18);
 }
 
 TEST_CASE("DockModel helpers for QML: areas, cycleTab, resetSizes", "[fast][gui][dock]") {
