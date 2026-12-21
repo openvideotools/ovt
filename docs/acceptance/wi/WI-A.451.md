@@ -66,3 +66,41 @@ Mac Mini runs (emulator `ovt-api36-arm64`, 1080x2400, 420 dpi):
   reaches the QML `Project`/`Selection` (the debug app still shows the no-file page and `frame` stays -1). That is
   the gap between `OvtSession` and the Project model (WI-A.452 / WI-1.509b), not this item, so "frame is kept" is
   proved on the desktop only (`tst_breakpoints.qml`, frame 42) until that lands.
+
+## Pixel Fold: display density and system bars (PR #1182)
+
+Date: 2026-12-21. Machine: Mac Mini runner with a Pixel Fold over adb (unfolded, inner display 2208 × 1840 px,
+420 dpi, Android 17, user build), arm64 FOSS debug APK built from `cfab0fce3`. `<fold>` stands for the device serial.
+
+Before this change (main `dd24239c5`, same device) Qt 6.8's embedded `QtQuickView` kept `devicePixelRatio` at 1, so
+every QML size was a device pixel (toolbar ≈ 11 dp, menu ≈ 9 dp), and the window was edge-to-edge with the status bar
+over the menu bar.
+
+Automated, on the device:
+
+```console
+$ OVT_ANDROID_SERIAL=<fold> python3 -m pytest app/tests/scripts/test_android_breakpoints.py -v -rs
+test_resize_switches_layouts_keeping_the_frame PASSED      # acceptance test 1 (1300 → 900 → 700 dp)
+test_ui_is_scaled_by_the_display_density PASSED
+2 passed in 4.77s
+```
+
+`wm size` and `wm density` were reset afterwards.
+
+logcat at launch:
+
+```console
+I OVT     : OVT: window insets l=0 t=110 r=0 b=84
+I default : OVT: display density 2.625, devicePixelRatio was 1.000; rescaling
+D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=841
+```
+
+(`rootWidth` passes through 0, 12 and 1152 while the window is laid out, then settles at 841 dp, the display width.)
+
+Screenshot check after launch: the status bar is its own band, and the menu bar and toolbar start right below it.
+The navigation bar does not cover the status bar of the shell. The UI is drawn 2.625 × larger than before. Two
+results are left for the follow-ups and are not part of this record. Buttons measure about 23 dp, below the 48 dp of
+§11.5.4: WI-A.453c sizes the shell chrome. The right and bottom areas of the two-pane layout still show their panels
+side by side, so the toolbar and the Syntax panel clip at the right edge: the A.451 tabbed-area fix (one Right tabbed
+area and the Timeline strip below 1200 dp) handles that. The 16 KB page-size compatibility dialog still shows on a
+fresh install (FFmpeg flag PR, then the Qt pin of spec question #1185).
