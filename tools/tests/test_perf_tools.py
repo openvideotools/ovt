@@ -110,6 +110,18 @@ def test_over_budget_fails_with_budget_exceeded(tmp_path: Path) -> None:
     assert "bench_analysis_cached_frame" in done.stdout
 
 
+def test_manual_time_suffix_does_not_hide_the_budget(tmp_path: Path) -> None:
+    """UseManualTime() appends /manual_time to the run name (bench_overlay_build, WI-2.438): the budget must still match."""
+    doc = gb_result("m1-air-8gb", {"bench_overlay_build": {"real_time": 12.0}})
+    for row in doc["benchmarks"]:
+        row["run_name"] += "/manual_time"
+        row["name"] = row["run_name"] + "_" + row["aggregate_name"]
+    results = write(tmp_path / "res" / "r.json", doc)
+    proc = script(COMPARE, results, "--budgets", BUDGETS)
+    assert proc.returncode == 1, proc.stdout + proc.stderr
+    assert "budget exceeded: bench_overlay_build" in proc.stdout
+
+
 def test_exactly_at_budget_passes(tmp_path: Path) -> None:
     results = write(tmp_path / "r.json", gb_result("m1-air-8gb", {"bench_analysis_cached_frame": {"real_time": 30.0}}))
     assert script(COMPARE, results, "--budgets", BUDGETS).returncode == 0
