@@ -19,7 +19,7 @@ Input: corpus entry `syn_h265_main10_pq_hdr` (recipe 10), `syn_h265_main10_pq_hd
 
 Output:
 
-```
+```text
 ok: 60 frame MD5s equal ffmpeg -f framemd5
 ```
 
