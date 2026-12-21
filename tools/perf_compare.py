@@ -65,8 +65,12 @@ _STANDARD_KEYS = {
     "error_message",
 }
 _DEFAULT_METRIC = "real_time_ms"
-# Google Benchmark appends the settings registered in code to the run name (bench_x/min_time:2.000/repeats:5).
-_SETTINGS_SUFFIX = re.compile(r"/(?:min_time|min_warmup_time|repeats|iterations):[^/]+")
+# Google Benchmark appends the settings registered in code to the run name (bench_x/min_time:2.000/repeats:5), and
+# /manual_time, /real_time or /process_time for a benchmark that sets its own time or measures wall or process time
+# (bench_overlay_build uses UseManualTime(), WI-2.438).
+_SETTINGS_SUFFIX = re.compile(
+    r"/(?:(?:min_time|min_warmup_time|repeats|iterations|threads):[^/]+|manual_time|real_time|process_time)"
+)
 
 
 class InputError(Exception):
