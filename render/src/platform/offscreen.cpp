@@ -303,7 +303,10 @@ bool OffscreenGpu::create_host_texture(HostTexture& t, int width, int height, Di
   params.sampleable = true;
   params.renderable = true;
   params.blit_dst = true;
-  params.host_readable = (fmt->caps & PL_FMT_CAP_HOST_READABLE) != 0;
+  // Not on GLES (Interop::GlTexture): the host samples this texture and nothing on Android reads it back, and a GLES
+  // driver may offer no host read of rgba8 at all (GL_IMPLEMENTATION_COLOR_READ_FORMAT), which fails the allocation.
+  // Before libplacebo patch 0003 (#1166) that check also read the wrong framebuffer and failed on every device.
+  params.host_readable = (fmt->caps & PL_FMT_CAP_HOST_READABLE) != 0 && interop_ != DisplayTarget::Interop::GlTexture;
   if (!pl_tex_recreate(gpu_, &t.tex, &params)) {
     reason = std::string("pl_tex_recreate failed for ") + name;
     return false;
