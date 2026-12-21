@@ -26,8 +26,10 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "dual_view_controller.h"
 #include "models/frame_analysis_store.h"
 #include "models/jobs_model.h"
 #include "models/qt_test_app.h"
@@ -61,12 +63,16 @@ FrameId frame(int decode_index) {
 class CountingAnalyzer final : public ovt::app::FrameAnalyzer {
  public:
   std::atomic<int> calls{0};
+  std::string tag;  // prefixes plugin_version, so two analyzers' FrameAnalyses can be told apart
+
+  CountingAnalyzer() = default;
+  explicit CountingAnalyzer(std::string tag_) : tag(std::move(tag_)) {}
 
   ovt_status analyse(int decode_index, ovt_Job* /*job*/, std::vector<std::uint8_t>& out) override {
     ++calls;
     ovt::fb::FrameAnalysisT analysis;
     analysis.schema_version = 1;
-    analysis.plugin_version = std::to_string(decode_index);
+    analysis.plugin_version = tag + std::to_string(decode_index);
     flatbuffers::FlatBufferBuilder builder;
     ovt::fb::FinishFrameAnalysisBuffer(builder, ovt::fb::FrameAnalysis::Pack(builder, &analysis));  // with identifier
     const std::span<const std::uint8_t> bytes(builder.GetBufferPointer(), builder.GetSize());
@@ -224,4 +230,53 @@ TEST_CASE("picture_overlays: a picture-only mode clears the overlays at once", "
   ovt::app::apply_overlays(surface, feed.overlay_snapshot(), QPoint(-1, -1), QRect());
   REQUIRE(surface.calls.size() == 2);
   CHECK(surface.calls[1].empty);
+}
+
+// WI-2.489 AT2 (no GPU): with the overlay lock off, F3 on A and F5 on B give two surfaces that each draw from their own
+// mode AND their own store. The feeds are wired as PictureView.qml wires them: A with the OverlayModes of the panel and
+// the application's store, B with DualViewController::modesB and analysisB's store.
+TEST_CASE("dual view: each surface's overlay feed reads its own mode and its own FrameAnalysis",
+          "[fast][gui][overlay][dual]") {
+  ovt::app::testing::qt_app();
+  ovt::app::JobsModel jobs(2, nullptr);
+  CountingAnalyzer analyzer_a("A");
+  CountingAnalyzer analyzer_b("B");
+  FrameAnalysisStore store_a(&jobs, &analyzer_a);
+  FrameAnalysisStore store_b(&jobs, &analyzer_b);
+  store_a.request(frame(4), true);
+  store_b.request(frame(9), true);  // B shows another frame of its own stream
+  REQUIRE(spin_until([&] { return store_a.contains(frame(4)) && store_b.contains(frame(9)); }, 3s));
+
+  OverlayModes modes_a;
+  ovt::app::DualViewController dual;
+  dual.set_modes_a(&modes_a);
+  dual.set_lock_overlay(false);
+  dual.setOverlayA(3);  // F3 Motion vectors
+  dual.setOverlayB(5);  // F5 QP map
+  REQUIRE(modes_a.mode() == 3);
+  REQUIRE(dual.modes_b()->mode() == 5);
+
+  PictureOverlayFeed feed_a;
+  feed_a.setModes(&modes_a);
+  feed_a.setStore(&store_a);
+  feed_a.setFrameDecodeIndex(4);
+  PictureOverlayFeed feed_b;
+  feed_b.setModes(dual.modes_b());
+  feed_b.setStore(&store_b);
+  feed_b.setFrameDecodeIndex(9);
+
+  const ovt::app::OverlaySnapshot a = feed_a.overlay_snapshot();
+  const ovt::app::OverlaySnapshot b = feed_b.overlay_snapshot();
+  // Different overlays: A draws motion vectors and no heatmap, B the QP heatmap and no motion vectors.
+  CHECK((a.config.layers & bit(OverlayLayer::MvL0)) != 0);
+  CHECK(a.config.heatmap == ovt::render::HeatmapSource::None);
+  CHECK((b.config.layers & bit(OverlayLayer::MvL0)) == 0);
+  CHECK(b.config.heatmap == ovt::render::HeatmapSource::QP);
+  // From their own FrameAnalysis: each snapshot carries the bytes of its own store, not the other's.
+  REQUIRE(a.analysis != nullptr);
+  REQUIRE(b.analysis != nullptr);
+  CHECK(ovt::fb::GetFrameAnalysis(a.analysis->data())->plugin_version()->str() == "A4");
+  CHECK(ovt::fb::GetFrameAnalysis(b.analysis->data())->plugin_version()->str() == "B9");
+  CHECK(analyzer_a.calls == 1);
+  CHECK(analyzer_b.calls == 1);
 }

@@ -1152,7 +1152,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | DEC | FR-DEC-009 | 1 | must | WI-1.455, WI-1.456 |
 | DEC | FR-DEC-010 | 2 | should | WI-2.151, WI-2.152 |
 | DEC | FR-DEC-011 | 2 | must | WI-1.121, WI-2.484 |
-| DEC | FR-DEC-012 | 4 | must | WI-4.104, WI-4.105, WI-4.106 |
+| DEC | FR-DEC-012 | 4 | must | WI-4.104, WI-4.105, WI-4.106, WI-4.106b, WI-4.106c |
 | DEC | FR-DEC-013 | 4 | nice | WI-4.112 |
 | DEC | FR-DEC-014 | 1 | must | WI-1.456, WI-2.171, WI-2.171c |
 | BLK | FR-BLK-001 | 2 | should | WI-2.150, WI-2.153 |

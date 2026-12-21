@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc99 — 2026-12-20
+
+WI-4.106 split a/b/c (coordinator ruling); its Produces line stops claiming files other WIs own.
+
+- 07 `### WI-4.106` title, Goal, Produces, Notes; new `### WI-4.106b` and `### WI-4.106c` blocks; 16 §16.4 rows; 04 FR-DEC-012 claim row — coordinator split (2026-12-20): a = D.3.19 picture hashes and the `VerifyReport` schema fields (PR #607), b = comparator and report builder (PR #971), c = fuzz target, JSON test, moved `VER-0004` tests and acceptance record (PR #1152); the `--verify-with` flag is WI-2.521's, `ovt verify` WI-4.543's and the GUI "Verify" action chapter 11's, so WI-4.106 no longer lists `cli/src/cmd/analyze.cpp` or a GUI hook; acceptance tests 1–2 are recorded against the comparator harness until the driver exists; the `SPEC-ASSUMPTION(#606)` schema comments go in a follow-up PR after part c.
+- §16.4 counts: 4 → 70, total 424.
+
+PATCH-level: one split record with two new follow-up work items and a Produces correction; no requirement, interface or schema change.
+
 ## 1.0.0-rc98 — 2026-12-20
 
 Four accepted `spec-question` answers, the WI-2.489 split and two landed-code notes; three new follow-up work items (WI-2.491, WI-2.486b, WI-2.489b).
