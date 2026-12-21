@@ -10,6 +10,7 @@
 //  - the feature ids (WI-3.309b): acceptance test 5 (`vif` gives the four integer_vif_scale* scores), per-frame
 //    delivery, options, and the `vmaf --feature` values of the same golden.
 
+#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -659,7 +660,8 @@ TEST_CASE("vmaf feature ids check their options", "[metrics][vmaf][fast]") {
 }
 
 TEST_CASE("cambi writes its heat maps to heatmaps_path", "[metrics][vmaf][fast]") {
-  const auto dir = std::filesystem::temp_directory_path() / "ovt_test_vmaf_cambi_heatmaps";
+  const auto dir =
+      std::filesystem::temp_directory_path() / ("ovt_test_vmaf_cambi_heatmaps_" + std::to_string(::getpid()));
   std::filesystem::remove_all(dir);
   {
     const std::string options = R"({"heatmaps_path":")" + dir.generic_string() + R"("})";

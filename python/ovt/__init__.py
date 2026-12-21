@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Open Video Tools for Python (chapter 12 §12.4).
 
-This module carries the version, the exceptions and the process-wide settings; the object model of §12.4.2
-(``ovt.open``, ``Container``, ``Stream``, ``Picture``, ...) arrives with WI-4.540 part b on top of ``ovt._core``.
-
 Example::
 
     import ovt
-    print(ovt.__version__, ovt.api_version)
+    with ovt.open("clip.mp4") as c:
+        s = c.video
+        print(s.codec, len(s.frames), s.frames[0].type)
+        luma = s.picture(0).y          # read-only NumPy view, no copy
 
 Importing ``ovt`` loads ``libovt_core`` but scans no plugins and does not import NumPy (FR-API-106).
 """
@@ -18,7 +18,10 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from ovt import _core
+from ovt._container import Container, open
 from ovt._errors import Cancelled, Corrupt, InvalidArgument, IOError_, OvtError, PluginError, Unsupported
+from ovt._picture import Decoder, Picture
+from ovt._stream import ColorDescription, FrameTable, Progress, Stream, StreamIndex, SyntaxNode, Unit
 
 IOError = IOError_
 
@@ -29,15 +32,26 @@ _LEVELS = {"trace": 0, "debug": 1, "info": 2, "warn": 3, "error": 4, "fatal": 5,
 
 __all__ = [
     "Cancelled",
+    "ColorDescription",
+    "Container",
     "Corrupt",
+    "Decoder",
+    "FrameTable",
     "IOError",
     "InvalidArgument",
     "OvtError",
+    "Picture",
     "PluginError",
+    "Progress",
+    "Stream",
+    "StreamIndex",
+    "SyntaxNode",
+    "Unit",
     "Unsupported",
     "__version__",
     "api_version",
     "build_info",
+    "open",
     "set_log_level",
     "set_logger",
     "set_threads",
