@@ -2,6 +2,20 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc102 — 2026-12-21
+
+Two accepted `spec-question` answers on the Python wheel, the WI-4.540 a/b/c split (three new work-item rows), one landed-hardening note and two reviewer corrections.
+
+- #1132 (12 WI-4.540 acceptance test 1): cites the FR-API-008 wheel import/version line (`pip install ovt-*.whl && python -c "import ovt; print(ovt.__version__)"`) instead of FR-API-001; `python/tests/test_open.py::test_version_and_api` is the same check; the FR-API-001 claim row keeps WI-4.540 for the C-API-only rule.
+- #1133 (12 §12.4.1 Binding technology and Bundled native code rows; 13 §13.2.1 `ovt_core` and `ovt_py` rows, `OVT_BUILD_PYTHON` option, §13.3 vcpkg port list, manifest listing and `python` feature): pybind11 comes from PyPI (pinned in `python/pyproject.toml` `build-system.requires` and `tools/requirements-test.txt`; no vcpkg port, whose `python3` dependency would build a CPython the extension must not match); `ovt_py` links the shared `ovt::core` through the C API, bundled in the wheel with an `$ORIGIN` / `@loader_path` RPATH; no `ovt_core_static` link.
+- WI-4.540 split a/b/c (coordinator, 2026-12-20; definition from the implementing thread): 12 `### WI-4.540` Goal; new `### WI-4.540a` (skeleton and `ovt._core` bindings, PR #1135), `### WI-4.540b` (pure-Python object model), `### WI-4.540c` (`wheels.yml`, cibuildwheel, repair; its deviations from the §13.7.1 `python-wheels` row — build only, no trusted publishing or `id-token`, pull requests build Linux x86_64 only, `OVT_PATENT_CODECS_IN_CORE=OFF`, no plugins or UVQ — recorded in its Notes until the owner rules); 16 §16.4 rows; 04 FR-API-001/007/008/010/101/103/106 claim rows.
+- 07 §7.6.4 heat map and WI-4.106b Notes: `coded_w`/`coded_h` of the mismatch map are bounded by the luma plane actually compared and by 16 896 samples per side (H.265 level 6.2 picture bound), because `FrameInfo.coded_size` is plugin or cache data (fuzz finding fixed in PR #1168; code-only hardening, no interface change).
+- 14 §14.9.3 `bench_overlay_build_grid` (reviewer D): keeps the empty-`FrameAnalysis` baseline; only `bench_overlay_build` subtracts the `layers = 0` build of the same frame (1.0-rc101 had tied both to it).
+- 11 WI-4.470a step 2 (reviewer D): `bit_rate_value_minus1` becomes `(v + 1) // 2 − 1` (halving the actual `BitRate`; 0 stays 0), as PR #1138 implements, not ⌊v/2⌋.
+- §16.4 counts: 4 → 75, total 429.
+
+PATCH-level: two accepted `spec-question` answers (test text and build-source wording), one split record with three new work-item rows, one hardening note and two wording corrections; no requirement, public interface or schema change.
+
 ## 1.0.0-rc101 — 2026-12-21
 
 One accepted `spec-question` answer and one split record (two new work-item rows).
