@@ -180,7 +180,14 @@
       "pixel-tablet": null
     },
     "bench_overlay_build_grid": {
-      "m1-air-8gb": null,
+      "m1-air-8gb": [
+        {
+          "metric": "real_time_ms",
+          "op": "<=",
+          "value": 15.5,
+          "unit": "ms"
+        }
+      ],
       "pixel-tablet": null
     },
     "bench_render_video_4k": {

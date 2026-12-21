@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc105 — 2026-12-21
+
+WI-2.438 close-out (its amendment under §16.2.8 rule 5, with the acceptance record).
+
+- 14 §14.9.3 `bench_overlay_build_grid`: budget ≤ 15.5 ms on `m1-air-8gb` (median 12.275 ms of the Mac mini M4 run of 2026-12-21 at load about 25, plus 25 % rounded up to 0.5 ms), in place of "set from the idle run"; the owner accepted the loaded run (#1143). `tests/perf/budgets.json` carries the same value.
+
 ## 1.0.0-rc103 — 2026-12-21
 
 Two accepted `spec-question` answers that add Android follow-up work items, and one fuzz-build note.
