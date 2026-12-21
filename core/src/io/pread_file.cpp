@@ -20,6 +20,7 @@
 #include <system_error>
 #include <unordered_map>
 #include <utility>
+#include <vector>
 
 #include "io_backends.hpp"
 
@@ -27,11 +28,60 @@ namespace ovt::io::detail {
 
 namespace {
 
+// Spare block buffers. A sequential pass would otherwise allocate one 1 MiB buffer per MiB read and free the
+// evicted one; macOS keeps freed large blocks resident until memory pressure, which inflated the peak RSS of the
+// one-hour index (§7.4.6 AT1, WI-1.125b). A Block gives its buffer back here when its last owner (the cache or a
+// Holder) lets go, and the next miss takes it. The mutex orders the old owner's reads before the new owner's
+// writes. Shared with the Blocks, so it outlives the file while views remain.
+class BufferPool {
+ public:
+  BufferPool() = default;
+  ~BufferPool() {
+    for (uint8_t* p : free_) {
+      ::operator delete[](p, std::align_val_t{kBlockAlign});
+    }
+  }
+  BufferPool(const BufferPool&) = delete;
+  BufferPool& operator=(const BufferPool&) = delete;
+  BufferPool(BufferPool&&) = delete;
+  BufferPool& operator=(BufferPool&&) = delete;
+
+  [[nodiscard]] uint8_t* take() {
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      if (!free_.empty()) {
+        uint8_t* p = free_.back();
+        free_.pop_back();
+        return p;
+      }
+    }
+    return static_cast<uint8_t*>(::operator new[](kBlockSize, std::align_val_t{kBlockAlign}));
+  }
+
+  void give_back(uint8_t* p) noexcept {
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      if (free_.size() < kMaxSpare) {
+        free_.push_back(p);  // capacity reserved in the constructor of the file: no allocation here
+        return;
+      }
+    }
+    ::operator delete[](p, std::align_val_t{kBlockAlign});
+  }
+
+  void reserve() { free_.reserve(kMaxSpare); }
+
+ private:
+  static constexpr size_t kMaxSpare = 4;
+  std::mutex mutex_;
+  std::vector<uint8_t*> free_;
+};
+
 // One cache block. Shared with the Holders that view() hands out, so eviction never invalidates a view.
 class Block {
  public:
-  Block() : data_(static_cast<uint8_t*>(::operator new[](kBlockSize, std::align_val_t{kBlockAlign}))) {}
-  ~Block() { ::operator delete[](data_, std::align_val_t{kBlockAlign}); }
+  explicit Block(std::shared_ptr<BufferPool> pool) : pool_(std::move(pool)), data_(pool_->take()) {}
+  ~Block() { pool_->give_back(data_); }
   Block(const Block&) = delete;
   Block& operator=(const Block&) = delete;
   Block(Block&&) = delete;
@@ -42,12 +92,16 @@ class Block {
   size_t length = 0;  // valid bytes: kBlockSize, less for the last block or a file truncated under us
 
  private:
+  std::shared_ptr<BufferPool> pool_;
   uint8_t* data_;
 };
 
 class PreadFile final : public RandomAccessFile {
  public:
-  PreadFile(int fd, bool owns_fd, FileInfo info) : RandomAccessFile(std::move(info)), fd_(fd), owns_fd_(owns_fd) {}
+  PreadFile(int fd, bool owns_fd, FileInfo info)
+      : RandomAccessFile(std::move(info)), fd_(fd), owns_fd_(owns_fd), pool_(std::make_shared<BufferPool>()) {
+    pool_->reserve();
+  }
 
   ~PreadFile() override {
     if (owns_fd_) {
@@ -102,7 +156,7 @@ class PreadFile final : public RandomAccessFile {
   [[nodiscard]] bool is_mapped() const noexcept override { return false; }
 
  private:
-  using Lru = std::list<std::pair<uint64_t, std::shared_ptr<Block>>>;
+  using Lru = std::list<std::pair<uint64_t, std::shared_ptr<const Block>>>;
 
   [[nodiscard]] size_t clamp(uint64_t offset, size_t len) const noexcept {
     const uint64_t size = info().size;
@@ -164,19 +218,7 @@ class PreadFile final : public RandomAccessFile {
     }
     // Miss: read outside the lock so that concurrent readers of other blocks are not serialised. Two
     // threads may read the same block; the second insert finds the first and keeps it.
-    // Reuse the buffer of an evicted block that no view still holds, so a sequential pass keeps the same
-    // kCacheBlocks buffers instead of allocating and freeing one per MiB (macOS keeps freed large blocks
-    // resident until memory pressure, which inflates the peak RSS).
-    std::shared_ptr<Block> block;
-    {
-      const std::lock_guard<std::mutex> lock(mutex_);
-      if (spare_) {
-        block = std::move(spare_);
-      }
-    }
-    if (!block) {
-      block = std::make_shared<Block>();
-    }
+    auto block = std::make_shared<Block>(pool_);
     const uint64_t start = index * kBlockSize;
     const auto want = static_cast<size_t>(std::min<uint64_t>(kBlockSize, info().size - start));
     block->length = pread_full(start, block->storage().first(want));
@@ -184,20 +226,13 @@ class PreadFile final : public RandomAccessFile {
     const std::lock_guard<std::mutex> lock(mutex_);
     if (auto it = map_.find(index); it != map_.end()) {
       lru_.splice(lru_.begin(), lru_, it->second);
-      if (!spare_) {
-        spare_ = std::move(block);  // the other thread's read won; keep ours for the next miss
-      }
       return it->second->second;
     }
     lru_.emplace_front(index, std::move(block));
     map_.emplace(index, lru_.begin());
     if (lru_.size() > kCacheBlocks) {
       map_.erase(lru_.back().first);
-      std::shared_ptr<Block> evicted = std::move(lru_.back().second);
       lru_.pop_back();
-      if (!spare_ && evicted.use_count() == 1) {  // no Holder views it: safe to overwrite
-        spare_ = std::move(evicted);
-      }
     }
     return lru_.front().second;
   }
@@ -207,7 +242,7 @@ class PreadFile final : public RandomAccessFile {
   mutable std::mutex mutex_;
   mutable Lru lru_;
   mutable std::unordered_map<uint64_t, Lru::iterator> map_;
-  mutable std::shared_ptr<Block> spare_;  // one evicted, unreferenced block, reused by the next miss
+  std::shared_ptr<BufferPool> pool_;
 };
 
 }  // namespace
