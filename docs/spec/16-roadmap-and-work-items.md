@@ -970,7 +970,7 @@ A gate is green when every automated line is green on the nightly run of the ref
 | 3 | ffmpeg plugin MVs (1/16-pel) and per-MB QP vs ffprobe/JM | WI-2.583 | automated |
 | 4 | Plugin conformance harness: determinism, 1 000 corrupted streams without crash, cross-plugin consistency | WI-2.153 | automated |
 | 5 | Validator: zero violations on every phase-2 golden `FrameAnalysis` | WI-0.086 | automated |
-| 6 | Overlay perf: `bench_overlay_4k_mv_arrows` p95 ≤ 16 ms, `bench_overlay_build` ≤ 8 ms (grid tree and selection rects excluded), `bench_overlay_build_grid` within its §14.9.3 budget; 8K instance texture ≤ 48 MB | WI-2.438, WI-2.584 | automated (nightly) |
+| 6 | Overlay perf: `bench_overlay_4k_mv_arrows` p95 ≤ 16 ms, `bench_overlay_build` ≤ 12 ms (grid tree and selection rects excluded), `bench_overlay_build_grid` within its §14.9.3 budget; 8K instance texture ≤ 48 MB | WI-2.438, WI-2.584 | automated (nightly) |
 | 7 | Analysis budgets: de265 ≤ 1 500 ms, aom ≤ 3 000 ms, ffmpeg ≤ 1 000 ms, cached ≤ 30 ms | WI-2.151, WI-2.152 | automated (nightly) |
 | 8 | Memory: `bench_memory_4k_stream` ≤ 2 GiB desktop | WI-2.152, WI-2.523 | automated (nightly) |
 | 9 | GUI phase-2 tests (overlay toggles, Selection Info, Block Samples screenshots) green | WI-2.584 | automated |

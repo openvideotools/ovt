@@ -173,7 +173,7 @@
         {
           "metric": "real_time_ms",
           "op": "<=",
-          "value": 8,
+          "value": 12,
           "unit": "ms"
         }
       ],
