@@ -23,8 +23,8 @@ cmake --build --preset macos-arm64-debug --target ovt_tests_app_models ovt
 ctest --preset macos-arm64-debug -R "HrdModel: A" -L gui --output-on-failure   # expect 4 + the fast cases passed, 0 skipped
 ```
 
-Oracle, `ovt hrd --format json`:
 ```sh
+# oracle: ovt hrd --format json
 build/macos-arm64-debug/cli/ovt hrd --format json "$OVT_CORPORA_DIR/syn_h264_hrd_cbr.264" | jq '.frames[100].fullness_bits, .cpb_size_bits'
 python3 tools/hevc_halve_bit_rate.py "$OVT_CORPORA_DIR/jctvc_HRD_A_Fujitsu_3.bit" /tmp/fujitsu_half.bit
 build/macos-arm64-debug/cli/ovt hrd --format json /tmp/fujitsu_half.bit | jq '[.frames[] | select(.underflow)] | first'
