@@ -1189,7 +1189,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Depends on:** WI-4.112 (HRD model, whose `DEC-HRD-0011` the patched copy must trigger).
 **Produces:** `tools/hevc_halve_bit_rate.py`, `tools/tests/test_hevc_halve_bit_rate.py`.
 **Interface:** `python3 tools/hevc_halve_bit_rate.py <in.265> <out.265>`; exit 2 when the stream has no HRD parameters; the output is consumed by WI-4.470b's `[needs-corpus]` acceptance test 3.
-**Steps:** 1. H.265 SPS parse up to the VUI HRD (E.2.2). 2. Rewrite `bit_rate_value_minus1` as ⌊v/2⌋ (0 stays 0) with byte-exact re-emulation. 3. pytest.
+**Steps:** 1. H.265 SPS parse up to the VUI HRD (E.2.2). 2. Rewrite `bit_rate_value_minus1` as `(v + 1) // 2 − 1` (halving the actual `BitRate = (v + 1) × 2^(6 + bit_rate_scale)`; 0 stays 0) with byte-exact re-emulation. 3. pytest.
 **Acceptance tests:** 1. Given synthetic SPSs (with and without sub-layers and sub-picture HRD), When halved, Then the output equals an SPS written with the halved values (`test_halved_sps_equals_an_sps_written_with_halved_values`). 2. Given a value of 0 and non-SPS NAL units, When halved, Then 0 stays 0 and the other units are byte-identical (`test_zero_stays_zero_and_the_stream_round_trips`). 3. Given a stream without HRD parameters, When run, Then exit 2 (`test_a_stream_without_hrd_parameters_is_refused`).
 **Size:** S.
 **Notes / pitfalls:** a test-fixture tool under `tools/`, not part of the product; `cpb_size_value_minus1` is left alone so only the rate changes.

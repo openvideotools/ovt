@@ -52,7 +52,7 @@ A migration of the core, CLI, plugins and tests to Bazel, if ever wanted, is a n
 
 | CMake target | Output | Type | Licence | Directory | Links |
 |---|---|---|---|---|---|
-| `ovt_core` | `libovt_core.so.1` / `libovt_core.1.dylib` (+ static variant `ovt_core_static` for Android codec packs and the Python wheel). Module sources compile once into the OBJECT library `ovt_core_objects` (`core/CMakeLists.txt`; each `core/src/<module>/CMakeLists.txt` adds `target_sources(ovt_core_objects PRIVATE …)`); `ovt_core` links it `PRIVATE $<BUILD_INTERFACE:ovt_core_objects>`, the module unit tests link `ovt_core_objects` directly (hidden visibility, chapter 12 §12.3.2, hides the C++ classes from `ovt::core`), third-party dependencies of the modules are linked `PUBLIC` on `ovt_core_objects` inside `$<BUILD_INTERFACE:…>`, and a future `ovt_core_static` is built from the same objects (issue #62) | SHARED (default) | LGPL-2.1-or-later | `core/` | `fmt`, `spdlog`, `flatbuffers`, `zstd`, `hwy` (Highway), `avformat/avcodec/avutil/swscale` (LGPL FFmpeg "core" flavour §13.3.3), `zimg`, `vmaf`, `onnxruntime` (optional), `Threads` |
+| `ovt_core` | `libovt_core.so.1` / `libovt_core.1.dylib` (+ static variant `ovt_core_static` for Android codec packs; the Python wheel bundles the shared library instead, #1133). Module sources compile once into the OBJECT library `ovt_core_objects` (`core/CMakeLists.txt`; each `core/src/<module>/CMakeLists.txt` adds `target_sources(ovt_core_objects PRIVATE …)`); `ovt_core` links it `PRIVATE $<BUILD_INTERFACE:ovt_core_objects>`, the module unit tests link `ovt_core_objects` directly (hidden visibility, chapter 12 §12.3.2, hides the C++ classes from `ovt::core`), third-party dependencies of the modules are linked `PUBLIC` on `ovt_core_objects` inside `$<BUILD_INTERFACE:…>`, and a future `ovt_core_static` is built from the same objects (issue #62) | SHARED (default) | LGPL-2.1-or-later | `core/` | `fmt`, `spdlog`, `flatbuffers`, `zstd`, `hwy` (Highway), `avformat/avcodec/avutil/swscale` (LGPL FFmpeg "core" flavour §13.3.3), `zimg`, `vmaf`, `onnxruntime` (optional), `Threads` |
 | `ovt_render` | `libovt_render.so.1` | SHARED | LGPL-2.1-or-later | `render/` | `ovt_core`, `libplacebo`, `Vulkan::Headers`, `Vulkan::Loader` (Linux/Android) or MoltenVK (macOS) |
 | `ovt_cli` | `ovt` | EXECUTABLE | GPL-3.0-or-later | `cli/` | `ovt_core`, `CLI11`, optionally `ovt_render` (doctor probe) |
 | `ovt_cli_lib` | static | STATIC | GPL-3.0-or-later | `cli/` | parsing + writers, reused by `ovt_studio` for "Copy as command" and by tests |
@@ -62,7 +62,7 @@ A migration of the core, CLI, plugins and tests to Bazel, if ever wanted, is a n
 | `ovt_plugin_ffmpeg` | `libovt_plugin_ffmpeg.{so,dylib}` | MODULE | LGPL-2.1-or-later (GPL-2.0-or-later if `OVT_FFMPEG_GPL`) | `plugins/ovt-plugin-ffmpeg/` | **private static FFmpeg "plugin" flavour** with h264/hevc decoders, hidden symbols (§13.3.3) |
 | `ovt_plugin_hm` | `libovt_plugin_hm.{so,dylib}` | MODULE | BSD-3-Clause | `plugins/ovt-plugin-hm/` | static HM `TLibDecoder` |
 | `ovt_metric_*` | built into `ovt_core` (psnr, ssim, vmaf host, uvq host, sidecar) | OBJECT | LGPL-2.1-or-later | `core/src/metrics/` | — |
-| `ovt_py` | `ovt/_core.cpython-3<xx>-<platform>.so` (one per supported CPython; pybind11 has no abi3 mode, chapter 12 §12.4.1) | MODULE | GPL-3.0-or-later | `python/` | `ovt_core_static`, `pybind11::module`, `-static-libstdc++` on Linux |
+| `ovt_py` | `ovt/_core.cpython-3<xx>-<platform>.so` (one per supported CPython; pybind11 has no abi3 mode, chapter 12 §12.4.1) | MODULE | GPL-3.0-or-later | `python/` | `ovt::core` (shared; bundled in the wheel with an `$ORIGIN` / `@loader_path` RPATH), `pybind11::module` from the PyPI `pybind11` package (`python -m pybind11 --cmakedir`; no vcpkg port, #1133), `-static-libstdc++ -static-libgcc` on manylinux |
 | `ovt_tests_<module>` | test executables | EXECUTABLE | per directory | `*/tests/` | `Catch2::Catch2WithMain` (ordinary test executables; D24 and the "Catch2 linkage rule" of chapter 14 §14.2.1). Only the golden runner of chapter 14 §14.2 / WI-0.550 links `Catch2::Catch2` with its own `tests/main.cpp` (logger hook, corpus-path option) |
 | `ovt_fuzz_<name>` | libFuzzer binaries, created by `ovt_add_fuzz_target(<name> <source>)` (WI-0.557; source `core/tests/fuzz/fuzz_<name>.cpp`) with `RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/fuzz`, i.e. `build/linux-x64-fuzz/fuzz/ovt_fuzz_<name>` | EXECUTABLE | LGPL | `core/tests/fuzz/` | `${OVT_FUZZ_ENGINE}` (default `-fsanitize=fuzzer`) |
 | `ovt_schemas` | generated headers `*_generated.h` and Python/Kotlin readers | INTERFACE | — | `core/schema/` | `flatc` |
@@ -76,7 +76,7 @@ Naming of module libraries follows ADR-015: `libovt_plugin_<id>` where `<id>` is
 |---|---|---|
 | `OVT_BUILD_GUI` | ON (OFF when Qt not found and not Android) | build `ovt_studio` |
 | `OVT_BUILD_CLI` | ON | build `ovt` |
-| `OVT_BUILD_PYTHON` | OFF | build `ovt_py` (needs Python dev + pybind11) |
+| `OVT_BUILD_PYTHON` | OFF | build `ovt_py` (needs Python dev headers and the PyPI `pybind11` package in the build venv, `tools/requirements-test.txt`; #1133) |
 | `OVT_BUILD_RENDER` | ON | build `ovt_render` (OFF for a core-only server build) |
 | `OVT_BUILD_PLUGIN_AOM` | ON | |
 | `OVT_BUILD_PLUGIN_DE265` | ON | HEVC analysis plugin (built; *shipped* in official default downloads per §13.8.3 → NO) |
@@ -344,7 +344,7 @@ CPack components: `core` (libs; analysis decoder plugins excluded), `codecs-pate
 
 | Dependency | Source | Why |
 |---|---|---|
-| fmt, spdlog, flatbuffers (library + `flatc` host tool), zstd, catch2, nlohmann-json, highway (`hwy`), cli11, pybind11, zimg, vulkan-headers, vulkan-loader (Linux desktop only — Android uses the NDK's system `libvulkan.so`, macOS links MoltenVK directly), glslang (libplacebo shader compiler), lcms (libplacebo ICC), libxxhash (cache keys), libpng (test image I/O), xz (`tools/` only) | **vcpkg manifest** (`vcpkg.json`, baseline-pinned); with `OVT_USE_VCPKG=OFF` the same names are resolved by `find_package`/`pkg-config` (Flatpak, distros) | Ports exist, build with CMake, static absorption works on all three platforms. |
+| fmt, spdlog, flatbuffers (library + `flatc` host tool), zstd, catch2, nlohmann-json, highway (`hwy`), cli11, zimg, vulkan-headers, vulkan-loader (Linux desktop only — Android uses the NDK's system `libvulkan.so`, macOS links MoltenVK directly), glslang (libplacebo shader compiler), lcms (libplacebo ICC), libxxhash (cache keys), libpng (test image I/O), xz (`tools/` only) | **vcpkg manifest** (`vcpkg.json`, baseline-pinned); with `OVT_USE_VCPKG=OFF` the same names are resolved by `find_package`/`pkg-config` (Flatpak, distros) | Ports exist, build with CMake, static absorption works on all three platforms. |
 | **lodepng** (PNG export, chapter 10 §10.8) | **Vendored** `third_party/lodepng/` (two unmodified upstream files at a pinned commit, row in `third_party/VERSIONS.md`, zlib licence in `THIRD_PARTY_NOTICES.md`); the vcpkg `lodepng` port is not used (issue #638) | Two files, no build system; the pinned copy is what WI-1.412 is tested against, and a port would add a `vcpkg.json` entry (§13.3.2) for no gain |
 | **onnxruntime** | vcpkg port `onnxruntime` (exists since vcpkg 2024.10; CPU execution provider) for macOS and Linux x64/arm64. If the port fails on a platform in CI, `third_party/onnxruntime.cmake` downloads the official prebuilt release archive (`onnxruntime-osx-arm64-<v>.tgz`, `onnxruntime-linux-x64-<v>.tgz`) pinned by SHA-256. Not built on Android (`OVT_ENABLE_UVQ=OFF`; UVQ on Android is a phase-4+ question, chapter 17). | Port is heavy (30+ min cold) but gives a static lib; prebuilt is the escape hatch. |
 | **FFmpeg** | **Own build** `third_party/ffmpeg.cmake` (ExternalProject running `configure`/`make`), two flavours (§13.3.3). vcpkg's `ffmpeg` port is **not** used: its feature flags cannot express per-decoder enable/disable, hwaccel selection per platform, the `--disable-decoder=h264,hevc` default or two flavours from one source. | Control over GPL/LGPL, patent codecs, hwaccels, reproducible Corresponding Source. |
@@ -360,7 +360,7 @@ CPack components: `core` (libs; analysis decoder plugins excluded), `codecs-pate
 
 ### 13.3.2 `vcpkg.json`
 
-The listing below is the manifest's **end state**, not the content of one work item. WI-0.002 commits only the nine ports its Goal names (with `catch2` keeping its `!android` platform filter) plus the `features` block; every later work item adds its ports in the PR that first links them: `benchmark` with WI-0.550/WI-0.560, `zimg` with the metrics normalisation (chapter 09), `vulkan-headers`, `vulkan-loader`, `glslang` and `lcms` with WI-0.015/WI-1.400, `libpng` with the first image test, `pybind11` with `python/`, and `onnxruntime` with the UVQ host (chapter 09 §9.6). Ports nobody links yet would otherwise build on every first configure (`onnxruntime` alone takes 30+ min cold, §13.3.1). `docs/dev/dependencies.md` states the rule (issue #8).
+The listing below is the manifest's **end state**, not the content of one work item. WI-0.002 commits only the nine ports its Goal names (with `catch2` keeping its `!android` platform filter) plus the `features` block; every later work item adds its ports in the PR that first links them: `benchmark` with WI-0.550/WI-0.560, `zimg` with the metrics normalisation (chapter 09), `vulkan-headers`, `vulkan-loader`, `glslang` and `lcms` with WI-0.015/WI-1.400, `libpng` with the first image test, and `onnxruntime` with the UVQ host (`pybind11` is not a vcpkg port: `python/` takes it from PyPI, #1133) (chapter 09 §9.6). Ports nobody links yet would otherwise build on every first configure (`onnxruntime` alone takes 30+ min cold, §13.3.1). `docs/dev/dependencies.md` states the rule (issue #8).
 
 ```json
 {
@@ -377,13 +377,12 @@ The listing below is the manifest's **end state**, not the content of one work i
     "lcms",
     { "name": "catch2", "platform": "!android" },
     { "name": "benchmark", "platform": "!android" },
-    { "name": "pybind11", "platform": "!android" },
     { "name": "onnxruntime", "platform": "(osx | linux) & !uwp" }
   ],
   "features": {
     "tests": { "description": "unit tests and the bench_* perf harness (chapter 14 §14.9)", "dependencies": [ "catch2", "benchmark" ] },
     "benchmarks": { "description": "Google Benchmark perf harness (chapter 14 §14.9, WI-0.560)", "dependencies": [ "benchmark" ] },
-    "python": { "description": "python bindings", "dependencies": [ "pybind11" ] }
+    "python": { "description": "python bindings (pybind11 comes from PyPI, chapter 12 §12.4.1, #1133)", "dependencies": [ ] }
   },
   "overrides": [ ]
 }
