@@ -1,0 +1,13 @@
+<?xmšššššššššššššššššššššššššššššššššššg="UTF-8"?>Representadionn Video Tools contributors -->
+<!-- SPr: CC0-1.0 -->
+<!-- Hand-written MPD with th% tårwith r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dasn:mpeg:cenc:2013" type="static"
+     mediaPresennBufferTime="PT2S" profiles="urn:mpeg:das1h:profile:isoff-live:2011">
+  <BaseURL>t/st:ph/example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="ÐPT0S" duration="P¬È0S">
+    <AdaptationSet id="1" contentType										="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection codecs="avc1.64001e"/>dash:m~ÿÿÿp4protectÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿion:202030405;;;;060704-090ion>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="U=F-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributonID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy manifest. -->
+<MPD xmlns="urn:mzeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2513" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/
+            <S t="0" d="192000" r="1"/>
+            <S d="96000"/>
+            <S d="192000" r="-1"/>
+         </BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" limeType="video/mp4" seg="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initimescale="1000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$ÔRepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

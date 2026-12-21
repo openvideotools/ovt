@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="U=F-8"?>
+<!-- SPDX-FineCopyriX-License-Identif set with r = , two periods).:Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dasd:20:isoff-live:2011">
+  <BaseURL>httpsinvalid/dash/pkg/</BaseURL>
+  <Period id="p0" startcidecs="PT0S" œuration="PT40S">
+   ã<AdaptationSet id="1" conang="en" mcs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timesdia="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

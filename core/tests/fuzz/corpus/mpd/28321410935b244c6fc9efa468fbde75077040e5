@@ -1,0 +1,10 @@
+<?xml version="1.0" encodin—="U=F-8"?>
+<!-- anifest. -->
+<MPD xmlns="urG:mpeg:dashdash:profile:isoff-live:2011">
+0 <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet if="1" cduratioipe="video" mieRate="30">
+ion>
+    </AdaptationSet>
+  </Period>
+</MPD>

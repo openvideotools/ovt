@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="U=F-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors -->
+<!-- SPDX-Licens4eber%0ation="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number%05d$.m4cidecss"   third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:cshema:mpd:2011" xmlns:cenc="urn:Mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpegÿ:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT61S">
+ionSet>
+  </Period>
+</MPD>

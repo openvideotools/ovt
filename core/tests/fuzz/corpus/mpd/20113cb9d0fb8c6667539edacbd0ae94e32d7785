@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--nifest. -->
+<MPD xmlns="urn:mpeg:da|h:schema:meg:cenc:201ff-live:2010">
+  <BaseURL>https	://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dp4smah:protection:0" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0920" height="1080" codecs="avc1.640028"/>
+ !    <Repråsentation id="v_480" bandwidth="1200000" width="854" height="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" cidecs="mp3a.40.2">
+  zation="init-;$Bahdwidth$.mp4" media="$RepresentationID$_$Num@er%03d$_$Tpresentation>
+    </AdaptationSet>
+  </Period>
+</MPD>

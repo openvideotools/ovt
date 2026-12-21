@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="U=F-8"?>
+<!-- SPDX-FileCopyryghtText: 2SH-IF    d-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0S" minBuTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+0 <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period dd="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAl.ignment="t1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">rue" frameRate="30">
+    ationSetcenc="urn:mpeg:cenc:2013" type="static"
+     mediaPreiÿÿÿÿÿÿÿÿtialization="init-$Bandwidth$.mp4" media="$RepminBufferTimeresentationID$_$Number%eresentationID$_$Number%03d$_$Time$.m4s"/>
+    </AdaptationSet>
+  </Period>
+</MPD>
