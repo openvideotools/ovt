@@ -13,6 +13,7 @@
 
 #include <flatbuffers/flatbuffers.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <optional>
@@ -101,9 +102,16 @@ struct SidxIndex {
 // Fetches and decodes the sidx at `index_range` of `url`; nullopt when it cannot be read.
 using SidxResolver = std::function<std::optional<SidxIndex>(const std::string& url, ByteRange index_range)>;
 
+// Manifest-wide media segment budget: all representations together never expand past this many segments (a hostile
+// `r="1000000000"`, or many representations inheriting one long template, must not exhaust memory).
+inline constexpr size_t kDefaultMaxSegments = 1'000'000;
+
 struct Options {
   std::string manifest_url;  // base for relative BaseURLs / segment URLs; may be a path
   SidxResolver sidx_resolver;
+  // The segment budget. Only the fuzz target lowers it: parsing is linear in the segments produced, and a
+  // million of them, parsed twice per input in an unoptimised ASan build, takes about the 10 s fuzz timeout.
+  size_t max_segments = kDefaultMaxSegments;
 };
 
 struct ParseResult {
