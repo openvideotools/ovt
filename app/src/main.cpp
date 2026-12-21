@@ -38,6 +38,9 @@
 #include "platform/linux_child_window.h"
 #endif
 #include "project.h"
+#if defined(Q_OS_ANDROID) && defined(OVT_HAVE_PICTURE_HOST)
+#include "picture_selftest.h"
+#endif
 #ifdef OVT_ENABLE_TEST_IPC
 #include "testipc/test_ipc_server.h"
 #endif
@@ -135,6 +138,9 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   format.setAlphaBufferSize(8);
   QSurfaceFormat::setDefaultFormat(format);
   QQuickWindow::setDefaultAlphaBuffer(true);
+#if defined(OVT_HAVE_PICTURE_HOST)
+  ovt::app::maybe_schedule_picture_selftest();  // WI-A.403: debuggable APK + debug.ovt.picture_selftest=1 only
+#endif
   return QGuiApplication::exec();
 #else
   QQmlApplicationEngine engine;
