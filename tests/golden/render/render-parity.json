@@ -1,0 +1,61 @@
+{
+ "ffmpeg": "6.1.1-3ubuntu5",
+ "generator": "tools/goldens/gen_render.py",
+ "goldens": {
+  "syn_h265_main10_pq_hdr_f10_hdr.png": {
+   "bit_depth": 16,
+   "crop": [
+    560,
+    315,
+    800,
+    450
+   ],
+   "frame": 10,
+   "height": 1080,
+   "pixels_sha256": "9a313d6962f676add7303b9be32a647afcf709a9ffb6b2cf806efebe743ed944",
+   "source": "corpus:syn_h265_main10_pq_hdr",
+   "start": "0.333333",
+   "target": "hdr",
+   "width": 1920
+  },
+  "syn_h265_main10_pq_hdr_f10_sdr.png": {
+   "bit_depth": 8,
+   "frame": 10,
+   "height": 1080,
+   "pixels_sha256": "633512a1e67479faf465b3208eff20a483d82d8e1e4f0f54226b72f424407dd6",
+   "source": "corpus:syn_h265_main10_pq_hdr",
+   "start": "0.333333",
+   "target": "sdr",
+   "width": 1920
+  },
+  "syn_pat_pq_patches_1000_f0_hdr.png": {
+   "bit_depth": 16,
+   "frame": 0,
+   "height": 1080,
+   "pixels_sha256": "36b4d15da79e394b7dfb84267215e3bdef4fe0c836ee7d734b11022ab8cbb605",
+   "source": "pattern:pq_patches_1000.mp4",
+   "start": "0.000000",
+   "target": "hdr",
+   "width": 1920
+  },
+  "syn_pat_pq_patches_1000_f0_sdr.png": {
+   "bit_depth": 8,
+   "frame": 0,
+   "height": 1080,
+   "pixels_sha256": "ff7ddbbeaa82ff6a21cb66507dcc65fb6203a534f550c0f38aa93539a8b257da",
+   "source": "pattern:pq_patches_1000.mp4",
+   "start": "0.000000",
+   "target": "sdr",
+   "width": 1920
+  }
+ },
+ "libplacebo": "v7.349.0",
+ "libplacebo_major": 7,
+ "mpv": "mpv v0.39.0",
+ "nits_reference": {
+  "file": "syn_pat_pq_patches_1000_f0.nits.json",
+  "frame": 0,
+  "source": "pattern:pq_patches_1000.mp4"
+ },
+ "vulkan_device": "llvmpipe (LLVM 20.1.2, 256 bits)"
+}
