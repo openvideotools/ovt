@@ -23,5 +23,15 @@ active, so no window shortcut fires. `conftest.py` now defaults to offscreen on 
 
 ## Part B: manual, owed
 
-See `/mnt/project-files/wi-2.489/at2-mini-run.md` part B (steps 1-7 and B7). Record the screenshot, the output and the date
-here when done.
+Run on the Mac Mini with Qt >= 6.7 (PictureHost needs it).
+
+1. Open a clip: `build/macos-arm64-debug/app/ovt-studio tests/corpora/patterns/hlg_patches.mp4` (any H.264/H.265 file with
+   block data works; a file from `tests/corpora/synthetic` is fine).
+2. Open a second file (File > Open reference, the same or another clip). With one file B shows the same stream.
+3. Ctrl+D. Both surfaces must show a picture; the header shows the Sync row.
+4. Click the "Overlay" lock to unlock it. In the header combos pick `A: F3 Motion vectors` and `B: F5 QP map`.
+5. Press A (analyse frame) if the "analysis pending" band shows. Screenshot the window.
+6. Expect: A shows MV arrows, B shows the QP heatmap, status text reads `overlay A F3 / B F5`.
+7. (B7) Click the "Pan" lock off, drag on A: B must not move. Turn it on again: B jumps to A's pan.
+
+Record the screenshot, the output, the date and the machine here when done.
