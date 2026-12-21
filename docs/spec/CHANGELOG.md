@@ -2,6 +2,16 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc101 — 2026-12-21
+
+One accepted `spec-question` answer and one split record (two new work-item rows).
+
+- #1164 (13 §13.3.1 libplacebo row, WI-0.015 Notes): `-Dopengl=enabled(Android, Linux)/disabled(macOS)`; on Linux the caller passes `eglGetProcAddress` so `gl-proc-addr` stays Android-only; the GL backend hosts `ovt_tests_placebo_gles` on Mesa surfaceless EGL (PR #1166) and backs the FR-LNX-001 GLES fallback; the Flatpak module keeps `-Dopengl=disabled` until a Linux GL row exists in chapter 10 §10.2.2.
+- WI-4.470 split a/b (coordinator, 2026-12-21; the single PR was 1 901 lines): 11 `### WI-4.470` Goal and acceptance test 3; new `### WI-4.470a` (`tools/hevc_halve_bit_rate.py` and its pytest, PR #1138) and `### WI-4.470b` (`HrdModel`, `BufferPanel.qml`, tests and record); 16 §16.4 rows; 04 FR-GUI-032 claim row; 14 §14.11 phase 4 item 4 names the tool. WI-4.470 stays as the umbrella and is Done when both parts are.
+- §16.4 counts: 4 → 72, total 426.
+
+PATCH-level: one build-option clarification already allowed by FR-LNX-001 and one split record with two new work-item rows; no requirement, interface or schema change.
+
 ## 1.0.0-rc100 — 2026-12-21
 
 The owner raised the header-only index budgets to the measured M4 figures; the overlay build benchmark is split so that the grid tree has its own budget (#1143).

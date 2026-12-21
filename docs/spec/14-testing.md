@@ -1053,7 +1053,7 @@ Each procedure is executed by a human (or an agent with device access) at phase 
 1. H.264 full `AvcMb` fields match JM trace on the `jvt` fast subset (`test_xplugin_h264_ffmpeg_vs_jm` full mode).
 2. `ovt-plugin-hm` equals `hm_cu_dump` on `jctvc` incl. RExt; `ovt verify --hash-sei` reports 100 % match on `jctvc` and localises the corrupted picture of `syn_broken_h265_hash_mismatch` (frame 17).
 3. Residual/coefficient views: coefficients of a selected TU equal HM's `TraceDec.txt` values for that TU (manual spot check of 3 TUs, recorded).
-4. HRD/buffer graph: for `jctvc_HRD_A_Fujitsu_3`, no underflow is reported (the stream is conformant); with an artificially halved `bit_rate_value_minus1` (patched copy) an underflow is flagged.
+4. HRD/buffer graph: for `jctvc_HRD_A_Fujitsu_3`, no underflow is reported (the stream is conformant); with an artificially halved `bit_rate_value_minus1` (patched copy made by `tools/hevc_halve_bit_rate.py`, WI-4.470a) an underflow is flagged.
 5. Matroska and TS trees: open an MKV and a TS built from `syn_*` with `mkvmerge`/`ffmpeg -f mpegts`; trees match `mediainfo --Details=1` element/packet offsets (the oracle both formats share) and, for MKV, `mkvinfo -v -v -z` element ids and sizes.
 6. DASH/HLS virtual file: open `dashif` MPD and `apple` master playlist; init + first 3 segments appear as one stream; segment provenance shown per sample.
 7. Python: `pip install ./python && python -c "import ovt; print(ovt.probe('x.mp4').tracks)"`; `python/tests` green on macOS and Linux.
