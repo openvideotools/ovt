@@ -125,9 +125,10 @@ class SurfacelessGles {
       if (context_ != EGL_NO_CONTEXT) {
         eglDestroyContext(display_, context_);
       }
-      eglTerminate(display_);
+      // No eglTerminate(): it dlclose()s Mesa's driver, whose globals still hold allocations (the GL dispatch, the
+      // llvmpipe screen), and LeakSanitizer then reports them as leaks from '<unknown module>' (asan-ubsan on the
+      // ubuntu-22.04 runner's Mesa). The display lives until the process exits, like the driver.
     }
-    eglReleaseThread();
   }
 
   SurfacelessGles(const SurfacelessGles&) = delete;
