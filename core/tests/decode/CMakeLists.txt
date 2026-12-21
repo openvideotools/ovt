@@ -22,6 +22,16 @@ target_compile_definitions(
                            "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 ovt_set_license(ovt_tests_decode "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_decode)
+# #1158: WI-2.171 acceptance test 2 times the first VideoToolbox picture against 500 ms; under the parallel ctest of
+# the macOS CI job the machine's load decided the result (508 and 540 ms on the Mini). RUN_SERIAL measures it with
+# nothing else running; the budget is unchanged. The test is added at ctest time by the discovery include above, so
+# its property goes in a second include file that ctest reads after that one (an unknown name is ignored).
+set(_ovt_decode_serial "${CMAKE_CURRENT_BINARY_DIR}/ovt_tests_decode_serial.cmake")
+file(
+  WRITE "${_ovt_decode_serial}"
+  "set_tests_properties(\"ovt_decoder: prefer_hw = 1 opens on every platform (hardware path or software fallback)\"\n"
+  "  PROPERTIES RUN_SERIAL TRUE)\n")
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${_ovt_decode_serial}")
 
 # WI-1.574 acceptance test 1: one CTest `decode_md5_<id>` per corpus manifest entry whose "tests" list "md5"
 # (`ctest -R decode_md5`). The reference is the package hash fetched next to the stream (manifest
