@@ -98,7 +98,7 @@ D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=841
 (`rootWidth` passes through 0, 12 and 1152 while the window is laid out, then settles at 841 dp, the display width.)
 
 Screenshot check after launch: the status bar is its own band, and the menu bar and toolbar start right below it.
-The navigation bar does not cover the status bar of the shell. The UI is drawn 2.625 × larger than before. Two
+The navigation bar leaves the shell's status bar uncovered. The UI is drawn 2.625 × larger than before. Two
 results are left for the follow-ups and are not part of this record. Buttons measure about 23 dp, below the 48 dp of
 §11.5.4: WI-A.453c sizes the shell chrome. The right and bottom areas of the two-pane layout still show their panels
 side by side, so the toolbar and the Syntax panel clip at the right edge: the A.451 tabbed-area fix (one Right tabbed
