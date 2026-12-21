@@ -175,12 +175,15 @@ bool OffscreenGpu::import_vulkan(const DisplayTarget& target, std::string& stage
   params.queue_graphics.count = 1;
   // SPEC-ASSUMPTION(#1129): a NATIVE Kind::VulkanSurface target presents from this device (WI-4.450), which needs
   // libplacebo to load VK_KHR_swapchain. VulkanDeviceInfo does not say which extensions the host enabled, so the host
-  // MUST enable it when the device supports it (Qt RHI does). VK_EXT_hdr_metadata (the §10.3.6 hint) joins this list
-  // with the app host that enables it (WI-4.450b); until then the static metadata is not forwarded on this device.
+  // MUST enable it when the device supports it (Qt RHI does), and likewise VK_EXT_hdr_metadata for the §10.3.6 hint:
+  // every VulkanSharedDevice host MUST enable it when the device offers it (OVT Studio requests it on every platform
+  // through QT_VULKAN_DEVICE_EXTENSIONS, Platform::requestVulkanDeviceExtensions, WI-4.450b; the render tests' host
+  // enables it where offered).
   // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the void* field of VulkanDeviceInfo (R-ARCH-4)
   const auto host_gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(info->get_instance_proc_addr);
   const std::vector<const char*> present_exts =
-      supported_device_extensions(params.instance, host_gipa, params.phys_device, {VK_KHR_SWAPCHAIN_EXTENSION_NAME});
+      supported_device_extensions(params.instance, host_gipa, params.phys_device,
+                                  {VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_HDR_METADATA_EXTENSION_NAME});
   params.extensions = present_exts.data();
   params.num_extensions = static_cast<int>(present_exts.size());
   // SPEC-ASSUMPTION(#477): VulkanDeviceInfo carries neither the enabled device extensions nor features.
