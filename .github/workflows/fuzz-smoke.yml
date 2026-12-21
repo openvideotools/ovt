@@ -207,9 +207,10 @@ jobs:
     name: fuzz-smoke-shard (${{ matrix.shard }})
     needs: fuzz-build
     runs-on: ubuntu-22.04
-    # Six targets of 60 s each per shard, plus the restore; the fallback build below fits in the same budget as the
-    # build job's.
-    timeout-minutes: 45
+    # About 15 targets of 61 s each per shard (16 minutes) plus the restore. The fallback build below needs the same
+    # budget as the build job's on top of that: from a cold ccache it took 28 minutes on PR #1171's rerun (2026-12-21),
+    # 46 minutes in all, so 45 cancelled the shard in its last targets.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -231,6 +232,21 @@ jobs:
         with:
           preset: linux-x64-fuzz
           triplet: x64-linux-ovt
+
+      # setup-ovt's own ccache entry for this preset is never saved (no job builds the whole fuzz tree green), so
+      # without this the fallback compiled everything cold. Restore the build job's fuzz-only entry, read-only.
+      - name: ccache dir (fallback build)
+        id: ccachedir
+        if: steps.bins.outputs.cache-hit != 'true'
+        run: echo "dir=$(ccache -k cache_dir)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore fuzz ccache (fallback build)
+        if: steps.bins.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ steps.ccachedir.outputs.dir }}
+          key: fuzz-ccache-
+          restore-keys: fuzz-ccache-
 
       - name: Clang 16 (fallback build)
         if: steps.bins.outputs.cache-hit != 'true'
@@ -332,8 +348,10 @@ jobs:
           path: fuzz-artifacts/
           if-no-files-found: warn
 
-  # Deletes the pack of this commit once the shards are done with it, and sweeps packs older than a day that no run
-  # cleaned up (a cancelled or superseded run never reaches this job). The pack is 100s of MB and the repository's
+  # Deletes the pack of this commit once every shard has passed, and sweeps packs older than a day that no run
+  # cleaned up (a cancelled or superseded run never reaches this job). After a failed shard the pack stays, so that
+  # "Re-run failed jobs" restores it instead of rebuilding the fuzzers inside the shard (PR #1171, 2026-12-21: the
+  # rerun's in-shard build pushed shard 0 past its timeout twice); the stale sweep removes it within a day. The pack is 100s of MB and the repository's
   # Actions cache has a 10 GB cap shared by every branch; left to LRU eviction it pushes the ccache and vcpkg
   # entries out. The only job in this workflow with `actions: write` (needed to delete caches); it checks out
   # nothing and runs no repository code. A pull request from a fork gets a read-only token, so the deletes fail
@@ -350,6 +368,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
     steps:
       - name: Delete this commit's fuzz binaries
+        if: needs.fuzz-smoke-shard.result == 'success'
         run: |
           gh api -X DELETE "repos/$GH_REPO/actions/caches?key=fuzz-binaries-${{ github.sha }}&ref=${{ github.ref }}" \
             || echo "::warning::could not delete fuzz-binaries-${{ github.sha }} (read-only token or already evicted)"
