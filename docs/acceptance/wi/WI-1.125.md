@@ -6,7 +6,8 @@ Spec version: 1.0-rc98. Part a (AT2 to AT4, automated) merged as #717. This reco
 ## Acceptance test 1: one hour of 1080p H.264, wall time and memory
 
 - **Benchmark:** `bench_index_h264_1h_1080p` in WI-1.573b's `bench_index` (#1050; it is the only benchmark of that
-  name, per the coordinator ruling of 2026-12-13). Memory is measured as peak RSS (owner ruling, 2026-12-03).
+  name, per the coordinator ruling of 2026-12-13). Memory is measured as peak RSS (owner ruling, 2026-12-03). The owner raised the target from 200 MB to 350 MB on
+  2026-12-21; the spec amendment carries the new figure.
 - **Input:** `syn_h264_1h_1080p` (recipe 27, `tools/make_long_stream.sh`), 108 000 frames, about 2.5 GB, corpus
   file (`corpus=1`, `OVT_REQUIRE_CORPORA=1`).
 - **Machine:** Mac Mini runner, Apple M4 (arm64), macOS 15, preset `macos-arm64-release`.
@@ -29,10 +30,9 @@ Peak physical footprint (`time -l`): median 189 MB.
 
 - **Wall time:** median 2022 ms against a budget of 2000 ms (CI: 2500 ms). The two quietest reps took 1880 to 1884
   ms. Result: **at budget**, within load noise. The CI limit passes.
-- **Peak RSS:** median 329 MB against a budget of 200 MB. Result: **FAIL** under the peak-RSS measure. The peak
-  physical footprint (189 MB) is within budget. On macOS, `ru_maxrss` also counts freed malloc memory that the
-  kernel has not reclaimed yet. Whether AT1 is met is with the owner: either a ruling on which measure applies
-  (physical footprint, or peak RSS on Linux), or an AT1 exception.
+- **Peak RSS:** median 329 MB (max 341 MB) against the target of 350 MB (owner, 2026-12-21; it was 200 MB).
+  Result: **PASS**. The peak physical footprint is 189 MB. On macOS, `ru_maxrss` also counts freed malloc memory
+  that the kernel has not reclaimed yet.
 
 ### Earlier runs on the same machine (for comparison)
 
