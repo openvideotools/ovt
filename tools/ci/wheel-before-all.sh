@@ -15,9 +15,10 @@ case "$(uname -s)" in
   Linux)
     # manylinux_2_28 (AlmaLinux 8): gcc-toolset is preinstalled; nasm lives in EPEL / powertools. `perl` is the full
     # distribution (FindBin, IPC::Cmd, Time::Piece for the OpenSSL port); EL8 has no separate perl-FindBin package.
+    # vim-common provides xxd (libvmaf compiles its built-in models with it).
     dnf install -y -q epel-release || true
     dnf config-manager --set-enabled powertools 2>/dev/null || dnf config-manager --set-enabled crb 2>/dev/null || true
-    dnf install -y -q zip unzip tar git curl perl nasm pkgconf-pkg-config \
+    dnf install -y -q zip unzip tar git curl perl nasm pkgconf-pkg-config vim-common \
       autoconf automake libtool
     py=/opt/python/cp312-cp312/bin/python
     ;;
