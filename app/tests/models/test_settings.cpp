@@ -159,6 +159,25 @@ TEST_CASE("Platform: RHI backend names", "[fast][gui][platform]") {
 #endif
 }
 
+// WI-4.450b: the renderer imports Qt Quick's Vulkan device with VK_EXT_hdr_metadata wherever the device offers it, so
+// OVT Studio asks Qt to enable it on every platform, keeping what was already listed and adding it once.
+TEST_CASE("Platform: VK_EXT_hdr_metadata is requested for Qt Quick's Vulkan device", "[fast][gui][platform]") {
+  const QByteArray saved = qgetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  const bool was_set = qEnvironmentVariableIsSet("QT_VULKAN_DEVICE_EXTENSIONS");
+  qunsetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  Platform::requestVulkanDeviceExtensions();
+  CHECK(qgetenv("QT_VULKAN_DEVICE_EXTENSIONS") == QByteArray("VK_EXT_hdr_metadata"));
+  qputenv("QT_VULKAN_DEVICE_EXTENSIONS", QByteArray("VK_KHR_foo"));
+  Platform::requestVulkanDeviceExtensions();
+  Platform::requestVulkanDeviceExtensions();
+  CHECK(qgetenv("QT_VULKAN_DEVICE_EXTENSIONS") == QByteArray("VK_KHR_foo;VK_EXT_hdr_metadata"));
+  if (was_set) {
+    qputenv("QT_VULKAN_DEVICE_EXTENSIONS", saved);
+  } else {
+    qunsetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  }
+}
+
 // WI-A.451: after start-up the window width arrives as Configuration.screenWidthDp pushed through refresh() (from
 // MainActivity.onConfigurationChanged via AndroidShell.qml); each pushed width that differs notifies once and selects
 // the class of §11.5.2, and a refresh without a width keeps the last one on the desktop.

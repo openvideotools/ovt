@@ -42,8 +42,8 @@ if(NOT ANDROID AND Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
 endif()
 
 # The NATIVE-mode host (WI-1.463, §11.2.1): portable in native_surface_host.cpp; the macOS backend (child
-# QWindow(MetalSurface) -> CAMetalLayer) is Objective-C++ with ARC. Other desktops have no backend in phase 1 (the
-# Linux host is WI-4.450). Also used by app/tests.
+# QWindow(MetalSurface) -> CAMetalLayer) is Objective-C++ with ARC; the Linux backend (child QWindow(VulkanSurface),
+# WI-4.450b) needs a Qt built with Vulkan. Also used by app/tests.
 if(APPLE)
   enable_language(OBJCXX)
 endif()
@@ -56,6 +56,13 @@ function(ovt_studio_add_native_host target)
     set_source_files_properties("${mm}" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     set_target_properties(${target} PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
     target_link_libraries(${target} PRIVATE "-framework AppKit" "-framework QuartzCore")
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+    get_target_property(qt_gui_features Qt6::Gui QT_ENABLED_PUBLIC_FEATURES)
+    if("vulkan" IN_LIST qt_gui_features)
+      target_sources(${target} PRIVATE "${app_dir}/src/platform/linux_child_window.h"
+                                       "${app_dir}/src/platform/linux_child_window.cpp")
+      target_compile_definitions(${target} PRIVATE OVT_LINUX_NATIVE_HOST=1)
+    endif()
   endif()
 endfunction()
 
@@ -293,8 +300,8 @@ function(ovt_studio_add_qml_module target)
                                           "$<BUILD_INTERFACE:ovt_schemas>" ovt::flags)
   # No QSettings anywhere in app/ (D8) and no Qt keyword macros (the headers use Q_SIGNALS).
   target_compile_definitions(${target} PRIVATE QT_NO_KEYWORDS)
-  if(APPLE)
-    ovt_studio_add_native_host(${target}) # the .mm backend; the portable part is in SOURCES above
+  if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
+    ovt_studio_add_native_host(${target}) # the platform backend; the portable part is in SOURCES above
   endif()
   if(OVT_STUDIO_GRAPHS)
     target_link_libraries(${target} PRIVATE Qt6::Graphs)
