@@ -225,18 +225,22 @@ Page {
             objectName: "insetTopSpacer"
             Layout.preferredHeight: root.insetTop
         }
+        // Below 1200 dp the menus open from the compact bar's Menu button instead (WI-A.453c):
+        // eight 48 dp menu titles and the toolbar do not both fit. The single pane (< 600 dp) has no compact bar.
         OvtMenuBar {
             objectName: "menuBar"
             Layout.fillWidth: true
             Layout.leftMargin: root.insetLeft
             Layout.rightMargin: root.insetRight
             actions: shell.actions
+            visible: shell.layoutClass === "three" || shell.layoutClass === "single"
         }
         MainToolBar {
             objectName: "toolBar"
             Layout.fillWidth: true
             Layout.leftMargin: root.insetLeft
             Layout.rightMargin: root.insetRight
+            layoutClass: shell.layoutClass
             onJobsClicked: shell.toggleJobs()
         }
     }

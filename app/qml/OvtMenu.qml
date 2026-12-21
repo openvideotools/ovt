@@ -17,6 +17,11 @@ Menu {
     required property Component menuComponent
     property var entries: []
 
+    // The items Menu makes for submenus (addMenu) are hit targets as well (§11.5.4, WI-A.453c).
+    delegate: MenuItem {
+        implicitHeight: OvtStyle.hitHeight(this)
+    }
+
     Component {
         id: itemComponent
 
@@ -24,6 +29,8 @@ Menu {
             id: menuItem
 
             required property var entry
+
+            implicitHeight: OvtStyle.hitHeight(menuItem)
 
             // The label and, right-aligned, the key bound in the Keymap (the Action has no shortcut of its own:
             // the shortcut layer owns the keys, so a rebinding in keymap.json changes both, WI-1.466).

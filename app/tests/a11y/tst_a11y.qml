@@ -135,4 +135,101 @@ TestCase {
         compare(OvtStyle.minHitTarget, 48)
         scan(data.component, data.tag, data.prepare)
     }
+
+    // WI-A.453c acceptance tests 1-3: the shell chrome on touch. At 900 and 840 dp (two-pane) the menu bar gives
+    // way to the compact bar's "☰ Menu" button and the toolbar keeps its priority controls plus the "⋯" overflow;
+    // every visible control of the toolbar, compact bar and status bar is >= 48 dp, and so are the items of both
+    // menus. At 1300 dp the menu bar returns and its titles are >= 48 dp too.
+    Component {
+        id: androidShell
+
+        AndroidShell {}
+    }
+
+    function scanItems(items, name) {
+        const found = []
+        for (const item of items)
+            collectControls(item, found)
+        verify(found.length > 0, name + " has no controls")
+        for (const control of found) {
+            verify(control.height >= 48, name + " " + control + " " + control.objectName + " " + control.text
+                   + " height " + control.height)
+            verify(control.width >= 48, name + " " + control + " " + control.objectName + " " + control.text
+                   + " width " + control.width)
+        }
+        return found
+    }
+
+    function checkMenuItems(menu, name) {
+        verify(menu.count > 0, name + " is empty")
+        for (let i = 0; i < menu.count; ++i) {
+            const item = menu.itemAt(i)
+            if (item && item.visible && item.text !== undefined && item.text !== "")
+                verify(item.height >= 48, name + " item " + item.text + " height " + item.height)
+        }
+    }
+
+    function test_shell_chrome_has_48dip_targets() {
+        compare(OvtStyle.minHitTarget, 48)
+        const stage = createTemporaryObject(stageComponent, null)
+        verify(stage !== null)
+        const shell = androidShell.createObject(stage.contentItem, {width: 900, height: 700})
+        verify(shell !== null, androidShell.errorString())
+        shell.shellItem.compactEnabled = true
+        Platform.widthDp = 900
+        tryCompare(shell.shellItem, "layoutClass", "two")
+        const menuBar = findChild(shell, "menuBar")
+        tryVerify(function () { return !menuBar.visible })
+        const toolBar = findChild(shell, "toolBar")
+        const compactBar = findChild(shell, "compactBar")
+        waitForRendering(shell)
+        // The toolbar row fits the window: its controls need no more than the toolbar's width.
+        const row = findChild(toolBar, "toolRow")
+        verify(row.implicitWidth <= row.width + 0.5, "toolbar row needs " + row.implicitWidth + " of " + row.width)
+        verify(!findChild(toolBar, "toolbarOpenReference").visible)
+        scanItems([toolBar, compactBar, shell.footer], "chrome at 900 dp")
+
+        // The overflow and the main menu: 48 dp items.
+        const overflow = findChild(toolBar, "toolOverflow")
+        verify(overflow.visible)
+        overflow.clicked()
+        const overflowMenu = findChild(toolBar, "toolOverflowMenu")
+        tryVerify(function () { return overflowMenu.opened })
+        checkMenuItems(overflowMenu, "overflow menu")
+        overflowMenu.close()
+        const menuButton = findChild(compactBar, "menuButton")
+        verify(menuButton.visible)
+        menuButton.clicked()
+        const mainMenu = shell.shellItem.dockWorkspace.parent.mainMenu
+        tryVerify(function () { return mainMenu && mainMenu.opened })
+        compare(mainMenu.count, 8)
+        checkMenuItems(mainMenu, "main menu")
+        checkMenuItems(mainMenu.menuAt(0), "File menu")
+        mainMenu.close()
+
+        // 840 dp (AT2): still two-pane; the toolbar row fits and the menu bar is the one "☰ Menu" button.
+        stage.width = 840
+        shell.width = 840
+        Platform.widthDp = 840
+        tryCompare(shell.shellItem, "layoutClass", "two")
+        waitForRendering(shell)
+        verify(!menuBar.visible)
+        verify(menuButton.visible)
+        compare(menuButton.text, "☰ Menu")
+        verify(row.implicitWidth <= row.width + 0.5, "toolbar row needs " + row.implicitWidth + " of " + row.width)
+        verify(findChild(toolBar, "hdrOutputButton").visible)
+        scanItems([toolBar, compactBar, shell.footer], "chrome at 840 dp")
+
+        // Wide: the menu bar is back with 48 dp titles, and the full toolbar row.
+        stage.width = 1300
+        shell.width = 1300
+        Platform.widthDp = 1300
+        tryCompare(shell.shellItem, "layoutClass", "three")
+        tryVerify(function () { return menuBar.visible })
+        verify(findChild(toolBar, "toolbarOpenReference").visible)
+        verify(!findChild(toolBar, "toolOverflow").visible)
+        waitForRendering(shell)
+        scanItems([menuBar], "menu bar at 1300 dp")
+        shell.destroy()
+    }
 }
