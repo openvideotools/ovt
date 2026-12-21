@@ -8,6 +8,7 @@
 
 #include <flatbuffers/flatbuffers.h>
 
+#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -668,7 +669,8 @@ namespace {
 // Compares the parser's programs, PMT PIDs, PCR PIDs, elementary PIDs and stream types for @p path with
 // `tstables --xml-output`. Returns false when tstables is not available.
 bool compare_with_tstables(const std::filesystem::path& path) {
-  const auto xml = std::filesystem::temp_directory_path() / "ovt_psi_test_tstables.xml";
+  const auto xml =
+      std::filesystem::temp_directory_path() / ("ovt_psi_test_tstables_" + std::to_string(::getpid()) + ".xml");
   // TSDuck 3.45 (the oracle image's pin) refuses --all-sections together with --xml-output ("filtering sections
   // ... is incompatible with XML or JSON output"); without it tstables writes each table version once, which holds
   // every program, PID and stream type the test compares.

@@ -431,7 +431,7 @@ py::object plane_view(const py::object& self, int index) {
   } else if (pv.sample_bytes == 2) {
     dt = pv.is_signed != 0 ? py::dtype::of<int16_t>() : py::dtype::of<uint16_t>();
   } else if (pv.sample_bytes == 4) {
-    dt = py::dtype::of<int32_t>();
+    dt = pv.is_signed != 0 ? py::dtype::of<int32_t>() : py::dtype::of<uint32_t>();
   } else {
     throw std::runtime_error("unsupported plane sample size");
   }
@@ -467,16 +467,19 @@ class Decoder {
   [[nodiscard]] std::string id() const { return ovt_decoder_id(d_); }
   void seek(int display_index) {
     const BusyGuard g(busy_, "Decoder");
+    const BusyGuard gs(stream_->busy(), "Stream");  // the decoder reads the Stream's index and unit bytes
     call_nogil("ovt_decoder_seek", [&] { return ovt_decoder_seek(d_, display_index); });
   }
   std::shared_ptr<Picture> next() {
     const BusyGuard g(busy_, "Decoder");
+    const BusyGuard gs(stream_->busy(), "Stream");  // the decoder reads the Stream's index and unit bytes
     ovt_Picture* p = nullptr;
     call_nogil("ovt_decoder_next", [&] { return ovt_decoder_next(d_, &p); });
     return p != nullptr ? std::make_shared<Picture>(p) : nullptr;
   }
   std::shared_ptr<Picture> frame(int display_index) {
     const BusyGuard g(busy_, "Decoder");
+    const BusyGuard gs(stream_->busy(), "Stream");  // the decoder reads the Stream's index and unit bytes
     ovt_Picture* p = nullptr;
     call_nogil("ovt_decoder_frame", [&] { return ovt_decoder_frame(d_, display_index, &p); });
     return std::make_shared<Picture>(p);
