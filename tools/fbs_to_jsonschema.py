@@ -112,8 +112,8 @@ COMMANDS: dict[str, tuple[str, Any]] = {
     # §12.2.3 (WI-1.504, #824): the StreamIndex of the selected units or one unit's SyntaxNode; with --hex the units
     # and the single-unit node also carry raw_hex, rbsp_hex and epb_positions. The Syntax* names are defined below.
     "syntax": ("any", ["SyntaxStreamIndex", "SyntaxUnitNode"]),
-    # §12.2.4 (WI-1.505, #1174): the StreamIndex image plus the CLI-only `summary` of --summary (`gops` and
-    # `refgraph` join in WI-1.505b). The Index* name is defined below.
+    # §12.2.4 (WI-1.505, #1174): the StreamIndex image plus the CLI-only `summary`, `gops` and `refgraph` of --summary,
+    # --gop and --refgraph. The Index* name is defined below.
     "index": ("any", ["IndexStreamIndex"]),
     "frames": ("array", "FrameInfo"),
     "dump": ("table", "DumpManifest"),
@@ -254,8 +254,34 @@ def index_defs(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
         ],
         "additionalProperties": False,
     }
+    gops = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "start_decode_index": count,
+                "length": count,
+                "bytes": u64,
+                "types": {"type": "object", "additionalProperties": count},
+            },
+            "required": ["start_decode_index", "length", "bytes", "types"],
+            "additionalProperties": False,
+        },
+    }
+    refgraph = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "decode_index": {"type": "integer"},
+                "refs": {"type": "array", "items": {"type": "integer"}},
+            },
+            "required": ["decode_index", "refs"],
+            "additionalProperties": False,
+        },
+    }
     body = {k: v for k, v in defs["StreamIndex"].items() if k != "properties"}
-    extra = {"summary": summary}
+    extra = {"summary": summary, "gops": gops, "refgraph": refgraph}
     return {
         "IndexStreamIndex": {
             **body,

@@ -12,7 +12,8 @@
 #
 # OVT_CORPORA_DIR, when set and non-empty, replaces the corpora dir argument. The stream is the recipe-27 file
 # `syn_h264_1h_1080p` (tools/make_long_stream.sh); FR-CLI-006 names it corpus/perf/1h_1080p_h264.mp4. Exit 77 (CTest
-# skip) when it is not in the corpus cache; exit 1 when a limit is missed.
+# skip) when it is not in the corpus cache, or 1 with OVT_REQUIRE_CORPORA=1; exit 1 when a limit is missed. The
+# record names the stream by its corpus-relative path only.
 
 set -eu
 
@@ -24,7 +25,11 @@ ovt=$1
 corpora=${OVT_CORPORA_DIR:-$2}
 file=$(find "$corpora/syn_h264_1h_1080p" -maxdepth 1 -type f ! -name .ok 2>/dev/null | head -n 1 || true)
 if [ -z "$file" ]; then
-  echo "SKIP: syn_h264_1h_1080p is not in $corpora (tools/make_long_stream.sh)"
+  if [ "${OVT_REQUIRE_CORPORA:-0}" = 1 ]; then
+    echo "FAIL: OVT_REQUIRE_CORPORA=1 and syn_h264_1h_1080p is not in the corpus cache (tools/make_long_stream.sh)"
+    exit 1
+  fi
+  echo "SKIP: syn_h264_1h_1080p is not in the corpus cache (tools/make_long_stream.sh)"
   exit 77
 fi
 
@@ -42,7 +47,7 @@ grep -q 'cache hit' "$cache/err" && { echo "FAIL: first run reported a cache hit
 warm=$(run)
 grep -q 'cache hit' "$cache/err" || { echo "FAIL: second run did not read the cache"; cat "$cache/err"; exit 1; }
 
-echo "file:   $file"
+echo "file:   syn_h264_1h_1080p/$(basename "$file")"
 echo "host:   $(uname -srm)"
 echo "date:   $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 sed 's/^/summary: /' "$cache/out"
