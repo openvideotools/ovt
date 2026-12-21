@@ -14,6 +14,7 @@
 #include <catch2/catch_message.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <cstddef>
@@ -346,7 +347,8 @@ TEST_CASE("container stream: a NAL length that overruns its sample is CNT-9001",
   const fb::SampleTable& t = *flatbuffers::GetRoot<fb::SampleTable>(table.data());
   const auto last = static_cast<flatbuffers::uoffset_t>(t.count() - 1);
   bytes.at(t.offset()->Get(last)) = 0x7F;  // the first length prefix of the last sample
-  const auto broken = std::filesystem::temp_directory_path() / "ovt_wi1131_overrun.mp4";
+  const auto broken =
+      std::filesystem::temp_directory_path() / ("ovt_wi1131_overrun_" + std::to_string(::getpid()) + ".mp4");
   {
     std::ofstream o(broken, std::ios::binary | std::ios::trunc);
     o.write(reinterpret_cast<const char*>(bytes.data()),
@@ -375,7 +377,8 @@ TEST_CASE("container stream: Matroska goes through libavformat and equals its tw
 TEST_CASE("container stream: a Matroska H.264 corpus entry equals its Annex B twin (acceptance test 3)",
           "[index][container][fast][needs-corpus]") {
   const auto mkv = ovt::test::corpus_or_skip("mkv_test5");
-  const auto twin = annexb_twin(mkv, std::filesystem::temp_directory_path() / "ovt_wi1131_mkv_test5.264");
+  const auto twin = annexb_twin(
+      mkv, std::filesystem::temp_directory_path() / ("ovt_wi1131_mkv_test5_" + std::to_string(::getpid()) + ".264"));
   check_twins(mkv, twin, fb::Codec::H264);
   const Indexed x(mkv, -1);
   CHECK(has_diag(x.si(), "CNT-0001", "libavformat"));
@@ -387,7 +390,8 @@ TEST_CASE("container stream: a header-stripped Matroska corpus entry equals its 
   // test3.mkv strips the top two bytes of every frame's 4-byte NAL length (ContentCompSettings 00 00): the units
   // are located after the stripped prefix and read back their own bytes.
   const auto mkv = ovt::test::corpus_or_skip("mkv_test3");
-  const auto twin = annexb_twin(mkv, std::filesystem::temp_directory_path() / "ovt_wi1126c_mkv_test3.264");
+  const auto twin = annexb_twin(
+      mkv, std::filesystem::temp_directory_path() / ("ovt_wi1126c_mkv_test3_" + std::to_string(::getpid()) + ".264"));
   check_twins(mkv, twin, fb::Codec::H264);
   const Indexed x(mkv, -1);
   CHECK(has_diag(x.si(), "CNT-0001", "libavformat"));
