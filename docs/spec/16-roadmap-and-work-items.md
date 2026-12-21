@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 140, 2 → 62, 3 → 30, 4 → 70, A → 31 (total 424 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 140, 2 → 62, 3 → 30, 4 → 72, A → 31 (total 426 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -831,6 +831,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.459 | 10 §10.11 | Manual HDR release checklist and documentation | S | 4 | M4.3 | WI-4.450, WI-1.406, WI-0.055 | — |
 | WI-4.460 | 10 §10.11 | GPU-resident playback frames (`pl_map_avframe`) | M | 4 | M4.3 | WI-2.171, WI-1.401 | — |
 | WI-4.470 | 11 §11.10 | HRD buffer graph panel (Buffer panel: CPB fullness curve, cursor sync, underflow/overflow marks) | M | 4 | M4.3 | WI-4.112, WI-1.455, WI-2.483 | FR-GUI-032 |
+| WI-4.470a | 11 §11.10 | HRD test fixture: `tools/hevc_halve_bit_rate.py` (part a of WI-4.470, §16.2.6, PR #1138) | S | 4 | M4.3 | WI-4.112 | FR-GUI-032 |
+| WI-4.470b | 11 §11.10 | HRD buffer graph panel: `HrdModel`, `BufferPanel.qml`, tests and record (part b of WI-4.470, §16.2.6) | M | 4 | M4.3 | WI-4.470a, WI-4.112, WI-1.455, WI-2.483 | FR-GUI-032 |
 | WI-4.540 | 12 §12.6 | Python package skeleton, pybind11 bindings, wheels (reduced, §16.3) | L | 4 | M4.3 | WI-1.511, WI-1.512 | FR-API-001, FR-API-007, FR-API-008, FR-API-010, FR-API-101, FR-API-103, FR-API-106 |
 | WI-4.541 | 12 §12.6 | Python analysis bindings (`FrameAnalysis`, zero-copy grids, planes, YUView export) | M | 4 | M4.3 | WI-4.540, WI-2.523 | FR-API-002, FR-API-102 |
 | WI-4.542 | 12 §12.6 | Python metrics and BD-rate bindings | M | 4 | M4.3 | WI-4.540, WI-3.530, WI-3.533, WI-3.531, WI-3.532 | FR-API-004, FR-API-007, FR-API-104 |

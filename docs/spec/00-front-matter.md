@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc100 (2026-12-21) |
+| **Version** | 1.0-rc101 (2026-12-21) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -154,3 +154,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc98 (2026-12-20) | Spec-amendment pass 72: accepted `spec-question` answers #1128 (`ovt doctor` codes, `--strict`, envelope code pattern), #1125 (frame-rate threshold, pairing tolerance, chroma crop), #1137 (Buffer panel on QtQuick.Shapes, snake_case), #1121 (Dual view slot B; new WI-2.491, WI-2.486b); WI-2.489 a/b split (new WI-2.489b); landed-code notes for #1130 (WI-1.512) and #1123 (WI-2.431b); see CHANGELOG.md |
 | 1.0-rc99 (2026-12-20) | Spec-amendment pass 73: WI-4.106 a/b/c split recorded (new WI-4.106b, WI-4.106c); WI-4.106 Produces names the owners of the `--verify-with` flag and the GUI action; see CHANGELOG.md |
 | 1.0-rc100 (2026-12-21) | Spec-amendment pass 74: owner's decision raising the `bench_index_*` M1 budgets (H.264 1 h ≤ 3 s, H.265 10 min ≤ 1.3 s, AV1 10 min ≤ 1.0 s; NFR-001, FR-SYN-016, D5 follow); accepted answer of `spec-question` #1143 (`bench_overlay_build` excludes the grid tree, new `bench_overlay_build_grid`); owner's rulings of 2026-12-21: `bench_overlay_build` ≤ 12 ms, WI-1.125 index peak RSS ≤ 350 MB, #1160 device-bound render-parity references; see CHANGELOG.md |
+| 1.0-rc101 (2026-12-21) | Spec-amendment pass 75: accepted answer of `spec-question` #1164 (libplacebo OpenGL backend enabled on Linux too for the FR-LNX-001 GLES fallback and its host test); WI-4.470 a/b split recorded (new WI-4.470a, WI-4.470b); see CHANGELOG.md |
