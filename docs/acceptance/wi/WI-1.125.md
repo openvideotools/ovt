@@ -6,8 +6,8 @@ Spec version: 1.0-rc98. Part a (AT2 to AT4, automated) merged as #717. This reco
 ## Acceptance test 1: one hour of 1080p H.264, wall time and memory
 
 - **Benchmark:** `bench_index_h264_1h_1080p` in WI-1.573b's `bench_index` (#1050; it is the only benchmark of that
-  name, per the coordinator ruling of 2026-12-13). Memory is measured as peak RSS (owner ruling, 2026-12-03). The owner raised the target from 200 MB to 350 MB on
-  2026-12-21; the spec amendment carries the new figure.
+  name, per the coordinator ruling of 2026-12-13). Memory is measured as peak RSS (owner ruling, 2026-12-03).
+  The owner raised the target from 200 MB to 350 MB on 2026-12-21; the spec amendment carries the new figure.
 - **Input:** `syn_h264_1h_1080p` (recipe 27, `tools/make_long_stream.sh`), 108 000 frames, about 2.5 GB, corpus
   file (`corpus=1`, `OVT_REQUIRE_CORPORA=1`).
 - **Machine:** Mac Mini runner, Apple M4 (arm64), macOS 15, preset `macos-arm64-release`.
