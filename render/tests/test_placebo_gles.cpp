@@ -10,6 +10,10 @@
 // error from its readback probe, rgba8 host_readable textures fail ("implementation-defined pixel read format
 // (type=0x0, fmt=0x0)"), and a pass with a timer raises GL_INVALID_ENUM.
 
+// Built on Linux only (render/tests/CMakeLists.txt); the guard keeps the macOS clang-tidy job, which parses every
+// changed file without EGL headers, from failing on it.
+#if defined(__linux__) && !defined(__ANDROID__)
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <array>
@@ -272,3 +276,5 @@ TEST_CASE("libplacebo GLES: a pass run with a timer raises no GL error", "[fast]
   pl_dispatch_destroy(&dp);
   pl_tex_destroy(gpu, &tex);
 }
+
+#endif  // defined(__linux__) && !defined(__ANDROID__)
