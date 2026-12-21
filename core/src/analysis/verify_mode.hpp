@@ -103,7 +103,9 @@ struct FrameResult {
 /// Two planes of different width, height or bit depth cannot be compared sample by sample: the plane is marked
 /// mismatched with max_abs_diff = 2^bit_depth - 1 and one VER-0001 at (0, 0) whose message ends in
 /// "geometry WxHxB != WxHxB" (#606). The heat map uses FrameInfo.coded_size (ceil(w/4) x
-/// ceil(h/4)); chroma positions are scaled to luma coordinates with the plane / coded size ratio.
+/// ceil(h/4)); chroma positions are scaled to luma coordinates with the plane / coded size ratio. coded_size is
+/// untrusted input: the map geometry is bounded by the luma plane actually compared and by 16 896 samples per
+/// side (H.265 level 6.2), so an inconsistent coded_size cannot drive the allocation.
 ///
 /// Grids: the fields of §7.6.4 (qp, pred, intra_mode_y, intra_mode_c, mv0_x, mv0_y, mv1_x, mv1_y, ref0, ref1,
 /// tx_log2_w, tx_log2_h, cbf, filter_idx) that both grids fill with cells_w * cells_h entries; ref0/ref1 are
