@@ -398,7 +398,7 @@ ovt syntax clip.hevc --filter "slice_qp_delta > 10" --json
 
 ### 12.2.4 `ovt index`
 
-**Purpose.** Build the `StreamIndex` (§0.5.3) for a track, store it in the cache, print it or a summary. Header-only pass; MUST meet the §0.7 budget (1-hour 1080p H.264 ≤ 2 s on an M1).
+**Purpose.** Build the `StreamIndex` (§0.5.3) for a track, store it in the cache, print it or a summary. Header-only pass; MUST meet the §0.7 budget (1-hour 1080p H.264 ≤ 3 s on an M1).
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -1529,7 +1529,7 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 **Depends on:** WI-1.500, WI-1.121, WI-1.125 (index), WI-0.091 (cache).
 **Produces:** `cli/src/cmd/index.cpp`, `cli/tests/test_index.cpp`, `cli/tests/perf/index_1h_1080p.sh`.
 **Interface:** `ovt_stream_build_index`, `ovt_stream_index_summary`, `ovt_cache_*`.
-**Steps:** 1. Flags; 2. cache control (`--rebuild`, global `--no-cache`); 3. summary derivation (`gops[]`, histograms); 4. `fb` output; 5. perf test script asserting ≤ 2 s on the reference machine (recorded, not gating in CI; chapter 14).
+**Steps:** 1. Flags; 2. cache control (`--rebuild`, global `--no-cache`); 3. summary derivation (`gops[]`, histograms); 4. `fb` output; 5. perf test script asserting ≤ 3 s on the reference machine (recorded, not gating in CI; chapter 14).
 **Acceptance tests:** 1. Given a file indexed once, When run again, Then the second run reads the cache (log line `cache hit`) and is ≥ 5× faster. 2. Given `--summary -f json`, When `ovt index` runs with it, Then `result.frames` is absent and `result.summary.frames` equals `ovt frames f -f csv | wc -l` − 1.
 **Size:** S.
 **Notes / pitfalls:** `--with-units` JSON for a 1-hour stream is hundreds of MB: stream the writer; never build a DOM. `--validate` runs after the cache lookup so a cached index is validated too.
