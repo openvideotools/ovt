@@ -249,7 +249,7 @@ TEST_CASE("index cache control: --no-cache, --rebuild and --track", "[cli][index
   const Scratch s(kAvc, "h264");
   REQUIRE(index(s, {"-f", "json", "--no-cache"}).code == 0);
   CHECK(entries(s.cache).empty());
-  // SPEC-ASSUMPTION(#1174): an explicit track is never cached.
+  // §12.2.4 (#1174): an explicit track is never cached.
   REQUIRE(index(s, {"-f", "json", "--track", "0"}).code == 0);
   CHECK(entries(s.cache).empty());
 

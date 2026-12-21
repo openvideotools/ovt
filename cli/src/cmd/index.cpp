@@ -11,7 +11,7 @@
 // index/source_hash.cpp, over the file's first MiB, size and mtime) and reads `<root>/<hash>/index.fb` through the C
 // object API of chapter 12 §12.3.14. A fresh index is stored under its own StreamIndex.source_hash.
 //
-// SPEC-ASSUMPTION(#1174): (1) one cache entry holds one index per file, so only the default track (no `--track`) is
+// Chapter 12 §12.2.4 (#1174): (1) one cache entry holds one index per file, so only the default track (no `--track`) is
 // read from and written to the cache; an explicit `--track` always builds. (2) `summary`, `gops` and `refgraph` are
 // CLI-only members appended to the StreamIndex image, like `bitrate` of `ovt probe` (#829); `--summary` leaves out
 // `units`, `frames`, `display_order`, `parameter_sets`, `sei` and `diagnostics`. A gop record's `types` counts the
@@ -854,7 +854,7 @@ IndexOutcome run_index(const IndexArgs& args, const Globals& g, std::FILE* out, 
     return o;
   }
 
-  // Cache lookup (§6.7; FR-CLI-006). SPEC-ASSUMPTION(#1174): only the default track is cached.
+  // Cache lookup (§6.7; FR-CLI-006). §12.2.4: only the default track is cached.
   const bool cacheable = !g.no_cache && args.track < 0;
   const Clock::time_point t_index = Clock::now();
   Bytes index;
