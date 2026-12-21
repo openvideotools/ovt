@@ -1262,7 +1262,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
 | GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405 |
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
-| GUI | FR-GUI-032 | 4 | nice | WI-4.112, WI-4.470 |
+| GUI | FR-GUI-032 | 4 | nice | WI-4.112, WI-4.470, WI-4.470a, WI-4.470b |
 | GUI | FR-GUI-101 | 1 | must | WI-1.452, WI-1.576 |
 | GUI | FR-GUI-102 | 1 | must | WI-1.457, WI-2.482, WI-2.482b |
 | GUI | FR-GUI-103 | 2 | should | WI-2.487 |
@@ -1291,22 +1291,22 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-107 | 1 | must | WI-1.500 |
 | CLI | FR-CLI-108 | 1 | must | WI-0.034, WI-1.500 |
 | CLI | FR-CLI-109 | 1 | must | WI-1.500 |
-| API | FR-API-001 | 1 | must | WI-1.511, WI-4.540 |
+| API | FR-API-001 | 1 | must | WI-1.511, WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-002 | 1 | must | WI-1.511, WI-1.511b, WI-4.541 |
 | API | FR-API-003 | 1 | must | WI-1.511 |
 | API | FR-API-004 | 1 | must | WI-1.512, WI-4.542 |
 | API | FR-API-005 | 1 | must | WI-1.511, WI-1.511b |
 | API | FR-API-006 | 1 | must | WI-1.512 |
-| API | FR-API-007 | 4 | nice | WI-4.540, WI-4.542 |
-| API | FR-API-008 | 4 | nice | WI-4.540 |
+| API | FR-API-007 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c, WI-4.542 |
+| API | FR-API-008 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-009 | 1 | must | WI-1.511, WI-2.520, WI-2.520b |
-| API | FR-API-010 | 1 | must | WI-1.511, WI-3.300, WI-4.540 |
-| API | FR-API-101 | 4 | nice | WI-4.540 |
+| API | FR-API-010 | 1 | must | WI-1.511, WI-3.300, WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
+| API | FR-API-101 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-102 | 4 | nice | WI-4.541 |
-| API | FR-API-103 | 4 | nice | WI-4.540 |
+| API | FR-API-103 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-104 | 4 | nice | WI-4.542 |
 | API | FR-API-105 | 4 | nice | WI-4.545 |
-| API | FR-API-106 | 4 | nice | WI-4.540 |
+| API | FR-API-106 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | AND | FR-AND-001 | 0 | must | WI-0.050, WI-A.450 |
 | AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401 |
 | AND | FR-AND-003 | 0 | must | WI-4.458, WI-A.404 |

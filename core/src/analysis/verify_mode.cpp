@@ -131,6 +131,12 @@ struct MapGeometry {
   uint32_t cells_h = 0;
 };
 
+// Largest coded dimension the heat map follows (H.265 level 6.2 caps a picture side at 16 888 luma samples,
+// §A.4.1; AV1 at 65 536). FrameInfo.coded_size is plugin or cache data, so it bounds nothing by itself: a
+// 65 535 x 65 535 claim would make a 268 MB map (fuzz finding on the WI-4.106 target). The map therefore never
+// outgrows the luma plane actually compared, nor kMaxMapCodedDim per side (4 224 x 4 224 cells, 17.8 MB).
+constexpr uint32_t kMaxMapCodedDim = 16896;
+
 MapGeometry map_geometry(const FrameAnalysis* fa, const std::optional<ovt::model::PlaneView>& luma) {
   MapGeometry g;
   if (fa->frame() != nullptr && fa->frame()->coded_size() != nullptr && fa->frame()->coded_size()->w() > 0 &&
@@ -141,6 +147,12 @@ MapGeometry map_geometry(const FrameAnalysis* fa, const std::optional<ovt::model
     g.coded_w = luma->width;
     g.coded_h = luma->height;
   }
+  if (luma.has_value()) {  // the reconstruction is the uncropped picture: coded_size cannot exceed it
+    g.coded_w = std::min(g.coded_w, luma->width);
+    g.coded_h = std::min(g.coded_h, luma->height);
+  }
+  g.coded_w = std::min(g.coded_w, kMaxMapCodedDim);
+  g.coded_h = std::min(g.coded_h, kMaxMapCodedDim);
   g.cells_w = (g.coded_w + 3) / 4;
   g.cells_h = (g.coded_h + 3) / 4;
   return g;

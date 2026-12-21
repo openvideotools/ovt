@@ -2,12 +2,37 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc102 — 2026-12-21
+
+Two accepted `spec-question` answers on the Python wheel, the WI-4.540 a/b/c split (three new work-item rows), one landed-hardening note and two reviewer corrections.
+
+- #1132 (12 WI-4.540 acceptance test 1): cites the FR-API-008 wheel import/version line (`pip install ovt-*.whl && python -c "import ovt; print(ovt.__version__)"`) instead of FR-API-001; `python/tests/test_open.py::test_version_and_api` is the same check; the FR-API-001 claim row keeps WI-4.540 for the C-API-only rule.
+- #1133 (12 §12.4.1 Binding technology and Bundled native code rows; 13 §13.2.1 `ovt_core` and `ovt_py` rows, `OVT_BUILD_PYTHON` option, §13.3 vcpkg port list, manifest listing and `python` feature): pybind11 comes from PyPI (pinned in `python/pyproject.toml` `build-system.requires` and `tools/requirements-test.txt`; no vcpkg port, whose `python3` dependency would build a CPython the extension must not match); `ovt_py` links the shared `ovt::core` through the C API, bundled in the wheel with an `$ORIGIN` / `@loader_path` RPATH; no `ovt_core_static` link.
+- WI-4.540 split a/b/c (coordinator, 2026-12-20; definition from the implementing thread): 12 `### WI-4.540` Goal; new `### WI-4.540a` (skeleton and `ovt._core` bindings, PR #1135), `### WI-4.540b` (pure-Python object model), `### WI-4.540c` (`wheels.yml`, cibuildwheel, repair; its deviations from the §13.7.1 `python-wheels` row — build only, no trusted publishing or `id-token`, pull requests build Linux x86_64 only, `OVT_PATENT_CODECS_IN_CORE=OFF`, no plugins or UVQ — recorded in its Notes until the owner rules); 16 §16.4 rows; 04 FR-API-001/007/008/010/101/103/106 claim rows.
+- 07 §7.6.4 heat map and WI-4.106b Notes: `coded_w`/`coded_h` of the mismatch map are bounded by the luma plane actually compared and by 16 896 samples per side (H.265 level 6.2 picture bound), because `FrameInfo.coded_size` is plugin or cache data (fuzz finding fixed in PR #1168; code-only hardening, no interface change).
+- 14 §14.9.3 `bench_overlay_build_grid` (reviewer D): keeps the empty-`FrameAnalysis` baseline; only `bench_overlay_build` subtracts the `layers = 0` build of the same frame (1.0-rc101 had tied both to it).
+- 11 WI-4.470a step 2 (reviewer D): `bit_rate_value_minus1` becomes `(v + 1) // 2 − 1` (halving the actual `BitRate`; 0 stays 0), as PR #1138 implements, not ⌊v/2⌋.
+- §16.4 counts: 4 → 75, total 429.
+
+PATCH-level: two accepted `spec-question` answers (test text and build-source wording), one split record with three new work-item rows, one hardening note and two wording corrections; no requirement, public interface or schema change.
+
+## 1.0.0-rc101 — 2026-12-21
+
+One accepted `spec-question` answer and one split record (two new work-item rows).
+
+- #1164 (13 §13.3.1 libplacebo row, WI-0.015 Notes): `-Dopengl=enabled(Android, Linux)/disabled(macOS)`; on Linux the caller passes `eglGetProcAddress` so `gl-proc-addr` stays Android-only; the GL backend hosts `ovt_tests_placebo_gles` on Mesa surfaceless EGL (PR #1166) and backs the FR-LNX-001 GLES fallback; the Flatpak module keeps `-Dopengl=disabled` until a Linux GL row exists in chapter 10 §10.2.2.
+- WI-4.470 split a/b (coordinator, 2026-12-21; the single PR was 1 901 lines): 11 `### WI-4.470` Goal and acceptance test 3; new `### WI-4.470a` (`tools/hevc_halve_bit_rate.py` and its pytest, PR #1138) and `### WI-4.470b` (`HrdModel`, `BufferPanel.qml`, tests and record); 16 §16.4 rows; 04 FR-GUI-032 claim row; 14 §14.11 phase 4 item 4 names the tool. WI-4.470 stays as the umbrella and is Done when both parts are.
+- §16.4 counts: 4 → 72, total 426.
+- 14 §14.9.3 `bench_overlay_build` / `bench_overlay_build_grid` baseline (coordinator, 2026-12-21): the subtracted baseline is the same frame built with `layers = 0` (selection rects excluded as well as the grid tree), not an empty `FrameAnalysis`; the 12 ms budget was set on those rects-excluded numbers.
+
+PATCH-level: one build-option clarification already allowed by FR-LNX-001 and one split record with two new work-item rows; no requirement, interface or schema change.
+
 ## 1.0.0-rc100 — 2026-12-21
 
 The owner raised the header-only index budgets to the measured M4 figures; the overlay build benchmark is split so that the grid tree has its own budget (#1143).
 
 - Owner's decision (Karl, 2026-12-21): `bench_index_h264_1h_1080p` ≤ 3 000 ms (was 2 000), `bench_index_h265_10min_1080p` ≤ 1 300 ms and `bench_index_av1_10min_1080p` ≤ 1 000 ms (were 400) on `m1-air-8gb`, rounded up from the M4 run (2 903 / 1 260 / 939 ms); 14 §14.9.3 rows and `tests/perf/budgets.json` (checked by `tools/check_budgets.py`; `tools/tests/test_perf_tools.py` assertions follow); every sentence quoting the old figures: 00 §0.5 step 4, §0.7.4, D5; 04 NFR-001, FR-SYN-016; 05 §5.3 targets; 07 §7.4.5 budget (per-unit ≈ 12 µs), WI-1.125 Goal and acceptance test 1 (the hosted-CI 2.5 s aside replaced by the §14.9.4 smoke); 12 §12.2.4 purpose, WI-1.505 step 5; 14 §14.10.3 check 7, WI-1.573b acceptance test 1; 16 §16.3 check 4 and gate row 10. The `pixel-tablet` 10-minute rows stay at 1 200 ms for want of device data.
-- #1143 (14 §14.9.3, 10 §10.5.8, §10.9 benchmark list, WI-2.438, 16 §16.3 render_bench row and check 6): `bench_overlay_build` (≤ 12 ms, raised from 8 ms by the owner on 2026-12-21) times the cell, heatmap and MV instance arrays only; `build_grid_tree` and `build_selection_rects` are timed by the new `bench_overlay_build_grid`, both reported with the empty build subtracted unless the owner adds an overhead counter; its budget is set from the idle M4 run plus 25 % when WI-2.438 records it (`tests/perf/budgets.json` row added with `null` budgets until then); §10.5.8 gains the two rows; if the idle figure exceeds 16 ms a follow-up work item makes the build lazy or viewport-limited instead of raising the budget.
+- #1143 (14 §14.9.3, 10 §10.5.8, §10.9 benchmark list, WI-2.438, 16 §16.3 render_bench row and check 6): `bench_overlay_build` (≤ 12 ms, raised from 8 ms by the owner on 2026-12-21) times the cell, heatmap and MV instance arrays only; `build_grid_tree` and `build_selection_rects` are timed by the new `bench_overlay_build_grid`, both reported with the `layers = 0` baseline of the same frame subtracted (selection rects excluded, clarified in 1.0-rc101) unless the owner adds an overhead counter; its budget is set from the idle M4 run plus 25 % when WI-2.438 records it (`tests/perf/budgets.json` row added with `null` budgets until then); §10.5.8 gains the two rows; if the idle figure exceeds 16 ms a follow-up work item makes the build lazy or viewport-limited instead of raising the budget.
 - Owner's rulings (Karl, 2026-12-21 04:33Z): `bench_overlay_build` budget 8 → 12 ms (14 §14.9.3, `tests/perf/budgets.json`, WI-2.438 Notes, 16 §16.3 check 6); WI-1.125 index memory target 200 → 350 MB peak RSS (07 §7.4.5, WI-1.125 acceptance test 1); #1160 accepted (14 §14.4.15 Compare row, WI-1.575 Produces/step 5/acceptance tests 1–2/Notes): a render-parity reference is valid only on the Vulkan implementation recorded in `render-parity.json` `vulkan_device`; other devices compare against a same-device capture from the pinned oracle mpv or SKIP, never the lavapipe references with looser tolerances; `.github/workflows/goldens-render.yml` regenerates the references with `packages: read`.
 
 MINOR-level: requirement numbers change (NFR-001, FR-SYN-016, D5 index budget) by the owner's own decision; the §14.9.3 budget table and `tests/perf/budgets.json` change together; no interface, CLI-grammar or schema change.
