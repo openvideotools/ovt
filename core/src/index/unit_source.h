@@ -60,7 +60,7 @@ struct SampleEntryConfig {
   fb::Codec codec = fb::Codec::Unknown;
   demux::Framing framing = demux::Framing::LengthPrefixed;
   uint8_t nal_length_size = 0;              // lengthSizeMinusOne + 1; 0 for AV1
-  bool out_of_band_parameter_sets = false;  // avc1 / avc2 / hvc1 / dvh1 / dva1: feed `parameter_sets` first
+  bool out_of_band_parameter_sets = false;  // avc1 / avc2 / hvc1 / dvh1 / dva1 (avc3 / hev1 are fed too, #1195)
   std::vector<uint8_t> record;              // the record payload (box header excluded)
   std::vector<ConfigUnit> parameter_sets;   // H.264: SPS then PPS; H.265: the NAL arrays in record order
 };
