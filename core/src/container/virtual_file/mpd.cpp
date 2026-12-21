@@ -26,11 +26,6 @@
 namespace ovt::container::mpd {
 namespace {
 
-// A representation never expands past this many segments (a hostile `r="1000000000"` must not exhaust memory).
-// manifest-wide: the budget is shared by all representations, so a hostile MPD with many representations cannot
-// allocate more than this in total.
-constexpr size_t kMaxSegments = 1'000'000;
-
 // base + k * step without signed overflow; false when the result does not fit.
 bool checked_madd(int64_t base, int64_t k, int64_t step, int64_t& out) {
   int64_t product = 0;
@@ -474,7 +469,7 @@ namespace {
 struct Context {
   const Options& options;
   Manifest& manifest;
-  size_t segments_left = kMaxSegments;  // manifest-wide segment budget
+  size_t segments_left = options.max_segments;  // manifest-wide segment budget (kDefaultMaxSegments)
 };
 
 // Records `n` segments as produced; the budget saturates at 0 (init segments are not capped).
@@ -585,7 +580,7 @@ Timing read_timing(Context& ctx, const Chain& chain, int64_t period_duration_ms)
 }
 
 // ceil(a / b) for a >= 0, b > 0, computed in long double (exact for the magnitudes real manifests have; a hostile
-// huge value saturates and is then cut by kMaxSegments).
+// huge value saturates and is then cut by the segment budget).
 int64_t ceil_div(long double a, long double b) {
   return saturate(std::ceil(a / b));
 }
