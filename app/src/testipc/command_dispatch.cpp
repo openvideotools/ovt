@@ -372,6 +372,17 @@ CommandDispatch::Outcome CommandDispatch::click(const QJsonArray& args) {
       }
       target = delegate;
       local = QPointF(delegate->width() / 2.0, delegate->height() / 2.0);
+    } else if (item->metaObject()->indexOfMethod("activated(int)") >= 0 &&
+               item->metaObject()->indexOfProperty("currentIndex") >= 0) {
+      // A ComboBox: its popup is a separate window that headless platforms never open, so choose the row the way the
+      // popup would: set currentIndex, then emit activated(row) (the user-choice signal; it is not sent for a binding).
+      const int count = item->property("count").isValid() ? item->property("count").toInt() : row + 1;
+      if (row >= count) {
+        return fail(QStringLiteral("'%1' has no row %2").arg(name).arg(row));
+      }
+      item->setProperty("currentIndex", row);
+      QMetaObject::invokeMethod(item, "activated", Q_ARG(int, row));
+      return succeed(QJsonObject{{"row", row}});
     } else if (item->metaObject()->indexOfMethod("xOfFrame(int)") >= 0) {  // the timeline chart
       double x = 0.0;
       QMetaObject::invokeMethod(item, "xOfFrame", Q_RETURN_ARG(double, x), Q_ARG(int, row));
