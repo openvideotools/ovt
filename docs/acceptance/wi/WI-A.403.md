@@ -76,7 +76,7 @@ Self-check line: `OVT: picture-selftest AT1 backend=OpenGL interop=gl-texture si
 ... result=PASS` (frame 0 of sdr709_ramp, built from its pattern definition; pass when at most 0.1 % of the pixels
 differ by more than 1 per channel, the interop is `gl-texture` and PictureHost reports no error).
 
-Result: CI (`android-emulator-smoke` step 5) and Mac Mini run, recorded below when available.
+Result: **PASS** on a physical device (2026-12-21, record below): `interop=gl-texture`, `differ=0/2073600`.
 
 ## Test 2: 300 frames with the fence path show no partially rendered texture
 
@@ -87,4 +87,39 @@ than 1 per channel. A frame sampled before the surface finished it would show th
 tolerance replaces "checksum equal" because the GL and Vulkan backends of libplacebo may round differently; `exact`
 counts the frames whose bytes are identical as well.
 
-Result: CI (`android-emulator-smoke` step 5) and Mac Mini run, recorded below when available.
+Result: **PASS** on a physical device (2026-12-21, record below): `bad=0`, `worst_differ=0`.
+
+## Device record (real GPU)
+
+Machine: Pixel Fold (felix), opened, Android 17 (SDK 37), user build, Tensor G2 with ARM Mali-G710
+(`google/felix/felix:17/CP2A.260705.006/15641320:user/release-keys`), on USB to the Mac Mini runner.
+Date: 2026-12-21. APK: `app-foss-arm64-v8a-debug.apk` built at 3346561, with libplacebo patch 0003 of #1166
+(upstream a0759744 and 692e84be: no GLES timer queries, and the FBO read-format check on the bound framebuffer)
+applied. Without that patch the Mali driver crashes in libplacebo's timer query (`glGetQueryObject*`).
+
+```console
+D=35021FDHS001B9   # the Fold's serial; the emulator was attached as well
+./gradlew :app:assembleFossDebug -Povt.abis=arm64-v8a
+adb -s $D install -r -t app/build/outputs/apk/foss/debug/app-foss-arm64-v8a-debug.apk
+adb -s $D shell setprop debug.ovt.picture_selftest 1
+adb -s $D shell am force-stop org.openvideotools.studio.debug
+adb -s $D logcat -c
+adb -s $D shell am start -W -n org.openvideotools.studio.debug/org.openvideotools.studio.MainActivity
+sleep 60
+adb -s $D logcat -d | grep -E "OVT: picture-selftest|OVT-stderr|FATAL|Fatal signal"
+OVT: picture-selftest AT1 backend=OpenGL device="ARM Mali-G710 OpenGL ES 3.2 v1.r54p3-00eac0.1848e3b066182d5bb5a345ab256f13ee" interop=gl-texture size=1920x1080 differ=0/2073600 error="" result=PASS
+OVT: picture-selftest AT2 device="ARM Mali-G710 OpenGL ES 3.2 v1.r54p3-00eac0.1848e3b066182d5bb5a345ab256f13ee" interop=gl-texture frames=300 rendered=299 bad=0 first_bad=-1 worst_differ=0 exact=0 gl_finish=0 result=PASS
+OVT: picture-selftest done
+```
+
+No crash. The other lines were the measurer's `RGBA32F is not renderable, sampleable and host-readable` (no float
+render target on this driver; it disables the measurement passes only) and system DRM-modifier warnings.
+
+- `rendered=299` of 300: PictureHost's frame counter reaches the item one frame late, so the last frame is not yet
+  counted when the line is printed; all 300 frames were compared (`bad=0`).
+- `exact=0` with `bad=0`: no frame is byte-identical to its Vulkan `Interop::None` reference, and every pixel of every
+  frame is within the ±1 per channel tolerance of #832 (the GL and Vulkan backends of libplacebo round differently).
+
+Device runs before this record found and fixed, in this PR: the host-readable GLES plane and output textures
+(every picture rejected, then a fallback to the CPU copy), the self-check item's colour buffer following the screen
+density, and the bottom-up OpenGL readback that compared AT2 upside down.
