@@ -1,0 +1,215 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: The Open Video Tools contributors <noreply@ovt.dev>
+Date: 2026-12-21
+Subject: [PATCH] opengl: query the read format on the read framebuffer; no timer queries on GLES
+
+Backport of three upstream commits by sfan5 (2024-10-18), first released in libplacebo v7.351.0:
+
+  692e84be opengl/gpu: fix target enum during FBO creation
+  4afd529a opengl/gpu_tex: fix up remaining GL_*_FRAMEBUFFER uses for GLES 2.0
+  a0759744 opengl/gpu: disable timer queries on GLES again
+
+  https://code.videolan.org/videolan/libplacebo/-/commit/692e84be161bba602847d856d21eca986d0029f5
+  https://code.videolan.org/videolan/libplacebo/-/commit/4afd529a9e38d20c6f957aa963128287693b31ab
+  https://code.videolan.org/videolan/libplacebo/-/commit/a07597445edadf6f531a0cd29173aa41e98036d0
+
+GL_IMPLEMENTATION_COLOR_READ_FORMAT/TYPE describe the framebuffer bound to GL_READ_FRAMEBUFFER, but v7.349.0
+binds its new FBO to GL_DRAW_FRAMEBUFFER only. When the context has no default framebuffer (a surfaceless
+shared EGL context, as OVT uses on Android), the query reads the incomplete framebuffer 0: it raises
+GL_INVALID_OPERATION (Mesa) or GL_INVALID_FRAMEBUFFER_OPERATION (Mali) and returns 0, so pl_gpu_create_gl
+logs an OpenGL error, the GLES readback probe turns readback off, and every host_readable texture fails
+with "implementation-defined pixel read format (type=0x0, fmt=0x0) does not match". The fix binds the FBO
+to GL_READ_FRAMEBUFFER (GL_FRAMEBUFFER on GLES 2.0) in the probe, in gl_tex_create and in pl_opengl_wrap.
+
+v7.349.0 also enables timer queries on GLES >= 3.0, but GL_TIME_ELAPSED is not part of GLES, so every pass
+run with a timer raises GL_INVALID_ENUM there. The third commit keeps timer queries to desktop GL.
+
+The hunks are the upstream ones squashed, unchanged, against v7.349.0. Drop this patch when the pin moves to
+v7.351.0 or later.
+
+Upstream-Status: Accepted [v7.351.0]
+SPDX-FileCopyrightText: 2024 Niklas Haas and the libplacebo contributors
+SPDX-License-Identifier: LGPL-2.1-or-later
+Rationale: OVT on Android (Pixel Fold, Mali-G710, GLES 3.2) cannot allocate host_readable textures for the
+  offscreen target, the scopes or the id buffer without it; render/tests/test_placebo_gles.cpp reproduces it
+  on Mesa surfaceless EGL. The same device crashes (SIGSEGV in the driver) reading back a GLES timer query
+  from pl_dispatch_finish.
+---
+ src/opengl/gpu.c     |  9 +++++----
+ src/opengl/gpu_tex.c | 47 ++++++++++++++++++++++++++++++-----------------
+ 2 files changed, 35 insertions(+), 21 deletions(-)
+
+diff --git a/src/opengl/gpu.c b/src/opengl/gpu.c
+index 8312242b..d31171a1 100644
+--- a/src/opengl/gpu.c
++++ b/src/opengl/gpu.c
+@@ -240,20 +240,21 @@ pl_gpu pl_gpu_create_gl(pl_log log, pl_opengl pl_gl, const struct pl_opengl_para
+     p->has_vao = gl_test_ext(gpu, "GL_ARB_vertex_array_object", 30, 30);
+     p->has_invalidate_fb = gl_test_ext(gpu, "GL_ARB_invalidate_subdata", 43, 30);
+     p->has_invalidate_tex = gl_test_ext(gpu, "GL_ARB_invalidate_subdata", 43, 0);
+-    p->has_queries = gl_test_ext(gpu, "GL_ARB_timer_query", 30, 30);
++    p->has_queries = gl_test_ext(gpu, "GL_ARB_timer_query", 30, 0);
+     p->has_storage = gl_test_ext(gpu, "GL_ARB_shader_image_load_store", 42, 31);
+     p->has_readback = true;
+ 
+     if (p->has_readback && p->gles_ver) {
+         GLuint fbo = 0, tex = 0;
+         GLint read_type = 0, read_fmt = 0;
++        const GLenum target = p->gles_ver >= 30 ? GL_READ_FRAMEBUFFER : GL_FRAMEBUFFER;
+         gl->GenTextures(1, &tex);
+         gl->BindTexture(GL_TEXTURE_2D, tex);
+         gl->GenFramebuffers(1, &fbo);
+         gl->TexImage2D(GL_TEXTURE_2D, 0, GL_R8, 64, 64, 0, GL_RED,
+                        GL_UNSIGNED_BYTE, NULL);
+-        gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, fbo);
+-        gl->FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
++        gl->BindFramebuffer(target, fbo);
++        gl->FramebufferTexture2D(target, GL_COLOR_ATTACHMENT0,
+                                  GL_TEXTURE_2D, tex, 0);
+         gl->GetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE, &read_type);
+         gl->GetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT, &read_fmt);
+@@ -264,7 +265,7 @@ pl_gpu pl_gpu_create_gl(pl_log log, pl_opengl pl_gl, const struct pl_opengl_para
+                     "work around it.");
+             p->has_readback = false;
+         }
+-        gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++        gl->BindFramebuffer(target, 0);
+         gl->BindTexture(GL_TEXTURE_2D, 0);
+         gl->DeleteFramebuffers(1, &fbo);
+         gl->DeleteTextures(1, &tex);
+diff --git a/src/opengl/gpu_tex.c b/src/opengl/gpu_tex.c
+index 02eda77c..96f9ab2e 100644
+--- a/src/opengl/gpu_tex.c
++++ b/src/opengl/gpu_tex.c
+@@ -408,23 +408,26 @@ pl_tex gl_tex_create(pl_gpu gpu, const struct pl_tex_params *params)
+             goto error;
+         }
+ 
++        const GLenum target = p->gles_ver && p->gles_ver < 30 ?
++            GL_FRAMEBUFFER : GL_READ_FRAMEBUFFER;
++
+         gl->GenFramebuffers(1, &tex_gl->fbo);
+-        gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, tex_gl->fbo);
++        gl->BindFramebuffer(target, tex_gl->fbo);
+         switch (dims) {
+         case 1:
+-            gl->FramebufferTexture1D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
++            gl->FramebufferTexture1D(target, GL_COLOR_ATTACHMENT0,
+                                      GL_TEXTURE_1D, tex_gl->texture, 0);
+             break;
+         case 2:
+-            gl->FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
++            gl->FramebufferTexture2D(target, GL_COLOR_ATTACHMENT0,
+                                      GL_TEXTURE_2D, tex_gl->texture, 0);
+             break;
+         case 3: pl_unreachable();
+         }
+ 
+-        GLenum err = gl->CheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
++        GLenum err = gl->CheckFramebufferStatus(target);
+         if (err != GL_FRAMEBUFFER_COMPLETE) {
+-            gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++            gl->BindFramebuffer(target, 0);
+             PL_ERR(gpu, "Failed creating framebuffer: %s", fb_err_str(err));
+             goto error;
+         }
+@@ -434,7 +437,7 @@ pl_tex gl_tex_create(pl_gpu gpu, const struct pl_tex_params *params)
+             gl->GetIntegerv(GL_IMPLEMENTATION_COLOR_READ_TYPE, &read_type);
+             gl->GetIntegerv(GL_IMPLEMENTATION_COLOR_READ_FORMAT, &read_fmt);
+             if (read_type != tex_gl->type || read_fmt != tex_gl->format) {
+-                gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++                gl->BindFramebuffer(target, 0);
+                 PL_ERR(gpu, "Trying to create host_readable texture whose "
+                        "implementation-defined pixel read format "
+                        "(type=0x%X, fmt=0x%X) does not match the texture's "
+@@ -446,7 +449,7 @@ pl_tex gl_tex_create(pl_gpu gpu, const struct pl_tex_params *params)
+             }
+         }
+ 
+-        gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++        gl->BindFramebuffer(target, 0);
+         if (!gl_check_err(gpu, "gl_tex_create: fbo"))
+             goto error;
+     }
+@@ -684,22 +687,25 @@ pl_tex pl_opengl_wrap(pl_gpu gpu, const struct pl_opengl_wrap_params *params)
+                    dims < 3;
+ 
+     if (can_fbo && !tex_gl->fbo) {
++        const GLenum target = p->gles_ver && p->gles_ver < 30 ?
++            GL_FRAMEBUFFER : GL_READ_FRAMEBUFFER;
++
+         gl->GenFramebuffers(1, &tex_gl->fbo);
+-        gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, tex_gl->fbo);
++        gl->BindFramebuffer(target, tex_gl->fbo);
+         switch (dims) {
+         case 1:
+-            gl->FramebufferTexture1D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
++            gl->FramebufferTexture1D(target, GL_COLOR_ATTACHMENT0,
+                                      tex_gl->target, tex_gl->texture, 0);
+             break;
+         case 2:
+-            gl->FramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0,
++            gl->FramebufferTexture2D(target, GL_COLOR_ATTACHMENT0,
+                                      tex_gl->target, tex_gl->texture, 0);
+             break;
+         }
+ 
+-        GLenum err = gl->CheckFramebufferStatus(GL_DRAW_FRAMEBUFFER);
++        GLenum err = gl->CheckFramebufferStatus(target);
+         if (err != GL_FRAMEBUFFER_COMPLETE) {
+-            gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++            gl->BindFramebuffer(target, 0);
+             PL_ERR(gpu, "Failed creating framebuffer: error code %d", err);
+             goto error;
+         }
+@@ -714,7 +720,7 @@ pl_tex pl_opengl_wrap(pl_gpu gpu, const struct pl_opengl_wrap_params *params)
+             tex->params.host_readable = true;
+         }
+ 
+-        gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++        gl->BindFramebuffer(target, 0);
+         if (!gl_check_err(gpu, "pl_opengl_wrap: fbo"))
+             goto error;
+     }
+@@ -795,6 +801,7 @@ void gl_tex_clear_ex(pl_gpu gpu, pl_tex tex, const union pl_clear_color color)
+     if (!MAKE_CURRENT())
+         return;
+ 
++    struct pl_gl *p = PL_PRIV(gpu);
+     struct pl_tex_gl *tex_gl = PL_PRIV(tex);
+     pl_assert(tex_gl->fbo || tex_gl->wrapped_fb);
+ 
+@@ -818,9 +825,12 @@ void gl_tex_clear_ex(pl_gpu gpu, pl_tex tex, const union pl_clear_color color)
+         pl_unreachable();
+     }
+ 
+-    gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, tex_gl->fbo);
++    const GLenum target = p->gles_ver && p->gles_ver < 30 ?
++        GL_FRAMEBUFFER : GL_DRAW_FRAMEBUFFER;
++
++    gl->BindFramebuffer(target, tex_gl->fbo);
+     gl->Clear(GL_COLOR_BUFFER_BIT);
+-    gl->BindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++    gl->BindFramebuffer(target, 0);
+     gl_check_err(gpu, "gl_tex_clear");
+     RELEASE_CURRENT();
+ }
+@@ -1035,13 +1045,16 @@ bool gl_tex_download(pl_gpu gpu, const struct pl_tex_transfer_params *params)
+         // No 3D framebuffers
+         pl_assert(pl_rect_d(params->rc) == 1);
+ 
+-        gl->BindFramebuffer(GL_READ_FRAMEBUFFER, tex_gl->fbo);
++        const GLenum target = p->gles_ver && p->gles_ver < 30 ?
++            GL_FRAMEBUFFER : GL_READ_FRAMEBUFFER;
++
++        gl->BindFramebuffer(target, tex_gl->fbo);
+         for (int y = params->rc.y0; y < params->rc.y1; y += rows) {
+             gl->ReadPixels(params->rc.x0, y, pl_rect_w(params->rc), rows,
+                            tex_gl->format, tex_gl->type, (void *) dst);
+             dst += params->row_pitch * rows;
+         }
+-        gl->BindFramebuffer(GL_READ_FRAMEBUFFER, 0);
++        gl->BindFramebuffer(target, 0);
+         gl->PixelStorei(GL_PACK_ALIGNMENT, 4);
+         gl->PixelStorei(GL_PACK_ROW_LENGTH, 0);
+     } else if (is_copy) {
