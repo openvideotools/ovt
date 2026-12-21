@@ -38,6 +38,21 @@ Page {
         }
     }
 
+    // §11.5.4: Qt's high-DPI scaling is on, so one QML unit is one dp and the device pixel ratio is the Android
+    // density (Platform turns it on, platform_android.cpp). Logged for test_android_breakpoints.py, which checks it
+    // against `wm density`, together with the root width in dp (the window less the system bars).
+    readonly property real devicePixelRatio: Screen.devicePixelRatio
+    onDevicePixelRatioChanged: logScale()
+    onWidthChanged: logScale()
+    property string lastScaleLog: ""
+    function logScale() {
+        const line = "OVT: scale devicePixelRatio=" + devicePixelRatio.toFixed(3) + " rootWidth=" + Math.round(width)
+        if (line !== lastScaleLog) {
+            lastScaleLog = line
+            console.log(line)
+        }
+    }
+
     // §11.5.7 (WI-A.455): the GUI state MainActivity keeps in its saved instance state. Each QtQuickView builds its
     // own QML engine, so a recreated Activity ("Don't keep activities", process death) starts with fresh models;
     // OvtSession keeps only the core handles. The state travels as JSON (AndroidState, ≤ 100 KB):
