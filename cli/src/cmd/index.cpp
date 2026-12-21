@@ -375,10 +375,13 @@ Summary summarize(const fb::StreamIndex& idx, const std::vector<Gop>& gops) {
 }
 
 // --validate: the §6.9 findings, as envelope diagnostics.
-std::vector<Diagnostic> validate(const Bytes& index, bool& has_error) {
+// A failed validator call is a CLI-0012 finding and an error exit, never "no violations".
+std::vector<Diagnostic> validate(const Bytes& index, bool& has_error, ovt_status& st) {
   std::vector<Diagnostic> out;
   ovt_Buffer b{nullptr, 0};
-  if (ovt_validate_stream_index(index.data(), index.size(), &b) != OVT_OK) {
+  st = ovt_validate_stream_index(index.data(), index.size(), &b);
+  if (st != OVT_OK) {
+    out.push_back(make_diag("Info", "CLI-0012", fmt::format("validation is not available: {}", ovt_status_string(st))));
     return out;
   }
   const Bytes list = take(b);
@@ -789,8 +792,11 @@ View make_view(const IndexArgs& args, const Globals& g, const Bytes& index, Inde
   v.summary = summarize(*v.idx, v.gops);
   if (args.validate) {
     bool has_error = false;
-    v.findings = validate(index, has_error);
-    if (has_error && o.code == ExitCode::Ok) {
+    ovt_status st = OVT_OK;
+    v.findings = validate(index, has_error, st);
+    if (st != OVT_OK && o.code == ExitCode::Ok) {
+      o.code = from_status(st);
+    } else if (has_error && o.code == ExitCode::Ok) {
       o.code = ExitCode::Corrupt;
     }
   }
