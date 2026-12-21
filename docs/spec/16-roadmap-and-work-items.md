@@ -666,7 +666,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.573 | 14 §14.12 | Golden suite: StreamIndex (part a, §16.2.6, PR #1039) | M | 1 | M1.3 | WI-1.572, WI-1.121, WI-1.122, WI-1.123, WI-1.124 | — |
 | WI-1.573b | 14 §14.12 | Golden suite: StreamIndex benchmarks `bench_index_*` (follow-up to WI-1.573, §16.2.6) | S | 1 | M1.3 | WI-1.573, WI-1.125 | — |
 | WI-1.574 | 14 §14.12 | Decoded-picture MD5 suite and HW/SW tests (part a, §16.2.6, PR #1087) | M | 1 | M1.3 | WI-2.171, WI-0.552 | FR-DEC-007 |
-| WI-1.574b | 14 §14.12 | `ovt dump --md5` CLI test (part b of WI-1.574, §16.2.6, #1086) | S | 1 | M1.3 | WI-1.574, WI-1.507 | — |
+| WI-1.574b | 14 §14.12 | `ovt dump --md5` CLI test (part b of WI-1.574, §16.2.6, #1086) | S | 1 | M1.3 | WI-1.574, WI-1.507, WI-1.507b | — |
 | WI-1.575 | 14 §14.12 | Render parity suite (mpv/libplacebo) and `measure()` tests | M | 1 | M1.4 | WI-1.403, WI-1.412, WI-1.413, WI-0.568 | FR-PLN-101 |
 | WI-1.576 | 14 §14.12 | GUI model tests, screenshots and interaction scripts (phase 1 scope) (reduced, §16.3) | L | 1 | M1.4 | WI-0.568, WI-1.465, WI-1.455, WI-1.457, WI-1.458, WI-1.460, WI-1.462 | FR-GUI-101 |
 | WI-1.577 | 14 §14.12 | Android instrumentation smoke (phase 1) (reduced, §16.3) | M | A (numbered 1) | MA.1 | WI-0.050, WI-0.051, WI-A.452, WI-A.454, WI-0.553 | FR-AND-013, FR-AND-014, FR-GUI-021 |
