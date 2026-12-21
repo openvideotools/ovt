@@ -102,6 +102,8 @@ ovt_add_fuzz_target(metrics_jobspec fuzz_metrics_jobspec.cpp)
 ovt_add_fuzz_target(unit_split fuzz_unit_split.cpp)
 # WI-0.094: the FrameAnalysis and StreamIndex readers (Verifier + validator).
 ovt_add_fuzz_target(frame_analysis fuzz_frame_analysis.cpp)
+# WI-4.106: the verify-mode comparator over two FrameAnalysis buffers (plugin and cache records) with synthetic planes.
+ovt_add_fuzz_target(verify_mode fuzz_verify_mode.cpp)
 ovt_add_fuzz_target(stream_index fuzz_stream_index.cpp)
 # WI-1.108: H.264 NAL header, SPS and PPS parsers (byte 0 selects the mode).
 ovt_add_fuzz_target(h264_ps fuzz_h264_ps.cpp)
