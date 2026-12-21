@@ -32,6 +32,7 @@ add_executable(
   models/test_frame_analysis_store.cpp
   models/test_stream_session.cpp
   ../src/stream_session.cpp
+  ../src/platform/android_content.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_fb_reflection.cpp

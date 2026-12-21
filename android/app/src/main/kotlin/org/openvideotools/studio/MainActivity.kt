@@ -24,6 +24,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
+import org.json.JSONArray
+import org.json.JSONObject
 import org.qtproject.qt.android.OvtQtResume
 import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQuickView
@@ -64,7 +66,15 @@ class MainActivity : AppCompatActivity() {
     /** This instance's binding to [OvtSession]: shows the open file in the debug overlay. */
     private val sessionListener =
         OvtSession.Listener { file -> overlay?.show(file?.let { OvtNative.infoJson(it.handle) }) }
-    private val recentListener = RecentFiles.Listener { entries -> overlay?.showRecent(entries) }
+    private val recentListener =
+        RecentFiles.Listener { entries ->
+            overlay?.showRecent(entries)
+            pushRecentToShell(entries)
+        }
+
+    /** WI-A.452b: the last document opened before the QML root was READY, handed over once it is. */
+    private var pendingShellDocument: String? = null
+    private var shellDocumentSeq = 0
     private val headroomListener =
         Consumer<Display> { changed -> OvtNative.setHeadroom(hdrSurface.session, changed.hdrSdrRatio) }
     private var headroomDisplay: Display? = null
@@ -150,13 +160,17 @@ class MainActivity : AppCompatActivity() {
         // (addQtView brings it back in front of the Qt view, which is added later). A newly opened file goes to
         // OvtSession, which closes the one before it. WI-A.452 (§11.5.6): the recent list, GUI-AND-0001 with the
         // copy action for a provider that cannot seek, and export through ACTION_CREATE_DOCUMENT.
+        ContentFds.init(this)
         recentFiles = RecentFiles(this)
         copyPrompt = CopyPrompt(this, CopyToAppStorage(this)) { file, name -> filePicker.openCopy(file, name) }
         filePicker =
             FilePicker(
                 this,
                 recentFiles,
-                onOpened = { opened -> OvtSession.adopt(opened.session, opened.displayName) },
+                onOpened = { opened ->
+                    OvtSession.adopt(opened.session, opened.displayName)
+                    showInShell(opened)
+                },
                 onNotSeekable = copyPrompt::show,
             )
         filePicker.attachDropTarget(host)
@@ -264,6 +278,7 @@ class MainActivity : AppCompatActivity() {
                 shellReady = true
                 pushWindowWidth(resources.configuration) // a resize while the QML loaded
                 bindUiState()
+                bindFiles()
             }
             QtQmlStatus.ERROR -> Log.e(TAG, "OVT-FATAL: the QML root $SHELL_QML failed to load")
             else -> Unit
@@ -315,6 +330,87 @@ class MainActivity : AppCompatActivity() {
         pendingRestore = null
         Log.i(TAG, "OVT: restoring saved GUI state: ${restore?.length ?: 0} chars")
         qtView.setProperty(SHELL_RESTORE_PROPERTY, restore ?: NO_SAVED_STATE)
+    }
+
+    /**
+     * WI-A.452b (§11.5.6): the shell's File ▸ Open…, Welcome page, recent entries and export action come here
+     * (root signals), and every document opened here goes to the shell's Project by URI ([showInShell]).
+     */
+    private fun bindFiles() {
+        qtView.connectSignalListener(
+            SHELL_OPEN_SIGNAL,
+            Void::class.java,
+            QtSignalListener<Void> { _, _ -> runOnUiThread { onOpenRequested() } },
+        )
+        qtView.connectSignalListener(
+            SHELL_RECENT_SIGNAL,
+            String::class.java,
+            QtSignalListener<String> { _, uri -> runOnUiThread { onRecentOpenRequested(uri) } },
+        )
+        qtView.connectSignalListener(
+            SHELL_EXPORT_SIGNAL,
+            Void::class.java,
+            QtSignalListener<Void> { _, _ -> runOnUiThread { onExportRequested() } },
+        )
+        pushRecentToShell(recentFiles.entries)
+        pendingShellDocument?.let {
+            pendingShellDocument = null
+            qtView.setProperty(SHELL_DOCUMENT_PROPERTY, it)
+        }
+    }
+
+    @VisibleForTesting
+    internal fun onOpenRequested() {
+        if (isFinishing || isDestroyed) return
+        Log.i(TAG, "OVT: shell asks for the document picker")
+        filePicker.pick()
+    }
+
+    @VisibleForTesting
+    internal fun onRecentOpenRequested(uri: String?) {
+        if (isFinishing || isDestroyed || uri == null) return
+        val entry = recentFiles.entries.firstOrNull { it.uri.toString() == uri }
+        if (entry != null) filePicker.reopen(entry) else Log.w(TAG, "OVT: no recent entry for $uri")
+    }
+
+    @VisibleForTesting
+    internal fun onExportRequested() {
+        if (isFinishing || isDestroyed) return
+        Log.i(TAG, "OVT: shell asks to export the info JSON")
+        exportInfo()
+    }
+
+    /** Tests: a string property of the QML root once it is READY (WI-A.452b), else null. */
+    @VisibleForTesting
+    internal fun shellProperty(name: String): String? = if (shellReady) qtView.getProperty<String>(name) else null
+
+    /** Hands a document this Activity opened to the shell (now, or once the QML root is READY). */
+    private fun showInShell(opened: FilePicker.OpenedFile) {
+        // The local copy of GUI-AND-0001 is a file:// URI: the shell takes its path.
+        val location = if (opened.uri.scheme == "file") opened.uri.path ?: return else opened.uri.toString()
+        shellDocumentSeq += 1
+        val json =
+            JSONObject()
+                .put("uri", location)
+                .put("name", opened.displayName)
+                .put("seq", shellDocumentSeq)
+                .toString()
+        if (shellReady) qtView.setProperty(SHELL_DOCUMENT_PROPERTY, json) else pendingShellDocument = json
+    }
+
+    private fun pushRecentToShell(entries: List<RecentFiles.Entry>) {
+        if (!shellReady) return
+        val list = JSONArray()
+        for (e in entries) {
+            list.put(
+                JSONObject()
+                    .put("uri", e.uri.toString())
+                    .put("name", e.displayName)
+                    .put("codec", e.codec)
+                    .put("lastOpened", e.lastOpened),
+            )
+        }
+        qtView.setProperty(SHELL_RECENT_PROPERTY, list.toString())
     }
 
     /** Called by Qt (any thread) with the state the QML root published. */
@@ -487,7 +583,7 @@ class MainActivity : AppCompatActivity() {
      */
     override fun isChangingConfigurations(): Boolean = keepQtAlive || super.isChangingConfigurations()
 
-    private companion object {
+    internal companion object {
         const val TAG = "OVT"
 
         /** Longest wait of a deferred [finish] for Qt's start-up action. */
@@ -519,6 +615,17 @@ class MainActivity : AppCompatActivity() {
 
         /** Root property of AndroidShell.qml taking the saved GUI state, or [NO_SAVED_STATE] (WI-A.455). */
         const val SHELL_RESTORE_PROPERTY = "restoredState"
+
+        /** Root signals of AndroidShell.qml: the picker, a recent entry (its URI) and export (WI-A.452b). */
+        const val SHELL_OPEN_SIGNAL = "openRequested"
+        const val SHELL_RECENT_SIGNAL = "recentOpenRequested"
+        const val SHELL_EXPORT_SIGNAL = "exportRequested"
+
+        /** Root property of AndroidShell.qml taking each opened document as JSON {uri, name, seq} (WI-A.452b). */
+        const val SHELL_DOCUMENT_PROPERTY = "openedDocument"
+
+        /** Root property of AndroidShell.qml taking the recent list as a JSON array (WI-A.452b). */
+        const val SHELL_RECENT_PROPERTY = "recentDocuments"
 
         /** What [SHELL_RESTORE_PROPERTY] gets when there is nothing to restore. */
         const val NO_SAVED_STATE = "{}"

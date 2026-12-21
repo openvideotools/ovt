@@ -49,6 +49,12 @@ struct RawFormat {
   friend bool operator==(const RawFormat&, const RawFormat&) = default;
 };
 
+// The name shown for a `content://` document (WI-A.452b): the provider's display name once
+// the Android shell has reported it (setUriDisplayName), else the URI's last path segment, percent-decoded. For any
+// other path, the file name.
+void setUriDisplayName(const QString& uri, const QString& name);
+[[nodiscard]] QString uriDisplayName(const QString& path);
+
 struct ProjectFile {
   QString id;    // "f<number>"
   QString path;  // absolute file path or content:// URI in memory; relative on disk when possible
@@ -118,6 +124,8 @@ class Project : public QObject {
   // secondFileRequested (the Open-as dialog) instead. openAs applies the dialog's choice (New window is not a
   // project operation: the caller starts another process). openReference is Ctrl+Shift+O (compare slot B).
   Q_INVOKABLE void openFile(const QString& path_or_url);
+  // Android (WI-A.452b): opens a document the Storage Access Framework handed over, by URI, under its display name.
+  Q_INVOKABLE void openDocument(const QString& uri, const QString& display_name);
   Q_INVOKABLE void openReference(const QString& path_or_url);
   Q_INVOKABLE void openAs(const QString& path_or_url, int choice);
   // Adds a raw YUV file with the format chosen in the Raw format dialog (first file: single; else distorted).

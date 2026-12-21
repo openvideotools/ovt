@@ -203,6 +203,8 @@ function(ovt_studio_add_qml_module target)
     SOURCES
     "${app_dir}/src/platform/platform.h"
     "${app_dir}/src/platform/platform.cpp"
+    "${app_dir}/src/platform/android_content.h"
+    "${app_dir}/src/platform/android_content.cpp"
     ${platform_sources}
     "${app_dir}/src/settings.h"
     "${app_dir}/src/settings.cpp"

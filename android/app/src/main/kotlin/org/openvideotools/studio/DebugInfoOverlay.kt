@@ -21,8 +21,9 @@ import androidx.core.view.updateLayoutParams
  * Debug-only overlay of WI-0.051: an "Open file…" button (the Qt shell has no file UI until WI-A.450) and the JSON
  * of the picked file from [OvtNative.infoJson]. [MainActivity] adds it only to debuggable builds.
  *
- * WI-A.452 adds the Storage Access Framework flows of §11.5.6 that have no QML front end yet (SPEC-ASSUMPTION(#724)):
- * an "Export info…" button (`ACTION_CREATE_DOCUMENT`) and the recent list, one tappable row per entry.
+ * WI-A.452 adds the Storage Access Framework flows of §11.5.6 here: an "Export info…" button
+ * (`ACTION_CREATE_DOCUMENT`) and the recent list, one tappable row per entry. WI-A.452b brings the same flows to the
+ * QML shell; this overlay stays as the debug probe.
  */
 internal class DebugInfoOverlay(
     context: Context,
