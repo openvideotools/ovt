@@ -223,7 +223,11 @@
           "result": {
             "anyOf": [
               {
-                "$ref": "#/$defs/StreamIndex"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/IndexStreamIndex"
+                  }
+                ]
               },
               {
                 "type": "object",
@@ -9122,6 +9126,175 @@
             "minimum": 0,
             "maximum": 4294967295
           }
+        }
+      }
+    },
+    "IndexStreamIndex": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "codec": {
+          "$ref": "#/$defs/Codec"
+        },
+        "schema_version": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "source_hash": {
+          "$ref": "#/$defs/_Hex"
+        },
+        "units": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Unit"
+          }
+        },
+        "frames": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FrameInfo"
+          }
+        },
+        "display_order": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          }
+        },
+        "parameter_sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Unit"
+          }
+        },
+        "sei": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Unit"
+          }
+        },
+        "diagnostics": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Diagnostic"
+          }
+        },
+        "summary": {
+          "type": "object",
+          "properties": {
+            "codec": {
+              "$ref": "#/$defs/Codec"
+            },
+            "profile": {
+              "$ref": "#/$defs/_UInt64"
+            },
+            "level": {
+              "$ref": "#/$defs/_UInt64"
+            },
+            "width": {
+              "type": "integer"
+            },
+            "height": {
+              "type": "integer"
+            },
+            "frames": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "shown": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "raps": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "gop_length": {
+              "type": "object",
+              "properties": {
+                "min": {
+                  "$ref": "#/$defs/_Float"
+                },
+                "avg": {
+                  "$ref": "#/$defs/_Float"
+                },
+                "max": {
+                  "$ref": "#/$defs/_Float"
+                }
+              },
+              "required": [
+                "min",
+                "avg",
+                "max"
+              ],
+              "additionalProperties": false
+            },
+            "types": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "type": {
+                    "$ref": "#/$defs/FrameType"
+                  },
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "bytes": {
+                    "$ref": "#/$defs/_UInt64"
+                  }
+                },
+                "required": [
+                  "type",
+                  "count",
+                  "bytes"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "bytes": {
+              "$ref": "#/$defs/_UInt64"
+            },
+            "avg_frame_bytes": {
+              "$ref": "#/$defs/_Float"
+            },
+            "bitrate_bps": {
+              "$ref": "#/$defs/_Float"
+            },
+            "temporal_layers": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "max_temporal_id": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fields": {
+              "type": "boolean"
+            },
+            "diagnostics": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "codec",
+            "frames",
+            "shown",
+            "raps",
+            "types",
+            "bytes",
+            "avg_frame_bytes",
+            "temporal_layers",
+            "max_temporal_id",
+            "fields",
+            "diagnostics"
+          ],
+          "additionalProperties": false
         }
       }
     }

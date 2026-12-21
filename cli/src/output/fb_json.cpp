@@ -7,16 +7,20 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <map>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
 #include "ovt_container_generated.h"
-#include "ovt_schemas_bfbs.inc"  // k_ovt_container_bfbs (build time, tools/embed_bfbs.py)
+#include "ovt_schemas_bfbs.inc"  // k_ovt_container_bfbs, k_ovt_model_bfbs (build time, tools/embed_bfbs.py)
 
 #ifndef OVT_BFBS_HAVE_OVT_CONTAINER
 #error "ovt_container.bfbs is not embedded"
+#endif
+#ifndef OVT_BFBS_HAVE_OVT_MODEL
+#error "ovt_model.bfbs is not embedded"
 #endif
 
 namespace ovt::cli {
@@ -38,9 +42,10 @@ constexpr std::array<std::string_view, 11> kHexFields = {"source_hash",
                                                          "default_constant_iv",
                                                          "bytes"};
 
-const reflection::Schema& schema() {
-  static const reflection::Schema* s = reflection::GetSchema(static_cast<const void*>(k_ovt_container_bfbs));
-  return *s;
+const reflection::Schema* schema_of(FbSchema s) {
+  static const reflection::Schema* container = reflection::GetSchema(static_cast<const void*>(k_ovt_container_bfbs));
+  static const reflection::Schema* model = reflection::GetSchema(static_cast<const void*>(k_ovt_model_bfbs));
+  return s == FbSchema::Model ? model : container;
 }
 
 // The fields of an object in schema (id) order; the reflection vector is sorted by name.
@@ -59,8 +64,17 @@ bool is_integer(BaseType t) {
   return t >= BaseType::UType && t <= BaseType::ULong;
 }
 
+const reflection::Object& object(const reflection::Schema& schema, int index) {
+  return *schema.objects()->Get(static_cast<flatbuffers::uoffset_t>(index));
+}
+
+}  // namespace
+
+FbJson::FbJson(FbSchema schema, BoxFilter boxes, FieldFilter fields)
+    : schema_(schema_of(schema)), filter_(std::move(boxes)), fields_(std::move(fields)) {}
+
 // One scalar value: enum name when the type is an enum and the value is named, else the number.
-void scalar(JsonWriter& w, BaseType t, int index, std::int64_t i, double d) {
+void FbJson::scalar(JsonWriter& w, BaseType t, int index, std::int64_t i, double d) const {
   if (t == BaseType::Float || t == BaseType::Double) {
     w.number(d);
     return;
@@ -74,7 +88,7 @@ void scalar(JsonWriter& w, BaseType t, int index, std::int64_t i, double d) {
     return;
   }
   if (index >= 0 && is_integer(t)) {
-    const reflection::Enum* e = schema().enums()->Get(static_cast<flatbuffers::uoffset_t>(index));
+    const reflection::Enum* e = schema_->enums()->Get(static_cast<flatbuffers::uoffset_t>(index));
     if (const reflection::EnumVal* v = e->values()->LookupByKey(i); v != nullptr) {
       w.string(v->name()->string_view());
       return;
@@ -87,12 +101,8 @@ void scalar(JsonWriter& w, BaseType t, int index, std::int64_t i, double d) {
   }
 }
 
-const reflection::Object& object(int index) {
-  return *schema().objects()->Get(static_cast<flatbuffers::uoffset_t>(index));
-}
-
 // A struct field or struct vector element: its fields are read from the inline bytes.
-void write_struct(JsonWriter& w, const reflection::Object& so, const flatbuffers::Struct& st) {
+void FbJson::write_struct(JsonWriter& w, const reflection::Object& so, const flatbuffers::Struct& st) const {
   w.begin_object();
   for (const reflection::Field* f : ordered_fields(so)) {
     w.key(f->name()->string_view());
@@ -102,20 +112,16 @@ void write_struct(JsonWriter& w, const reflection::Object& so, const flatbuffers
   w.end_object();
 }
 
-}  // namespace
-
-ContainerJson::ContainerJson(BoxFilter filter) : filter_(std::move(filter)) {}
-
-void ContainerJson::write_root(JsonWriter& w, const std::uint8_t* buf, std::string_view type,
-                               const std::function<void(JsonWriter&)>& tail) const {
+void FbJson::write_root(JsonWriter& w, const std::uint8_t* buf, std::string_view type,
+                        const std::function<void(JsonWriter&)>& tail) const {
   write(w, flatbuffers::GetRoot<flatbuffers::Table>(buf), type, 1, tail);
 }
 
 // Nesting is bounded by the box tree depth (kMaxBoxDepth in the reader) and the Field children depth.
 // NOLINTNEXTLINE(misc-no-recursion)
-void ContainerJson::write(JsonWriter& w, const void* table, std::string_view type, int box_depth,
-                          const std::function<void(JsonWriter&)>& tail) const {
-  const reflection::Object* obj = schema().objects()->LookupByKey(std::string(type).c_str());
+void FbJson::write(JsonWriter& w, const void* table, std::string_view type, int box_depth,
+                   const std::function<void(JsonWriter&)>& tail) const {
+  const reflection::Object* obj = schema_->objects()->LookupByKey(std::string(type).c_str());
   if (obj == nullptr) {
     throw std::invalid_argument("unknown table " + std::string(type));
   }
@@ -126,6 +132,9 @@ void ContainerJson::write(JsonWriter& w, const void* table, std::string_view typ
   for (const reflection::Field* f : ordered_fields(*obj)) {
     const std::string_view name = f->name()->string_view();
     if (box && ((name == "fields" && !show.fields) || (name == "children" && !show.children))) {
+      continue;
+    }
+    if (fields_ && !fields_(type, name)) {
       continue;
     }
     const BaseType bt = f->type()->base_type();
@@ -143,15 +152,14 @@ void ContainerJson::write(JsonWriter& w, const void* table, std::string_view typ
   w.end_object();
 }
 
-// A present non-scalar field. Unions do not occur in ovt_container.fbs.
+// A present non-scalar field. Unions do not occur in ovt_container.fbs or ovt_model.fbs.
 // NOLINTNEXTLINE(misc-no-recursion)
-void ContainerJson::write_field(JsonWriter& w, const flatbuffers::Table& t, const reflection::Field& f,
-                                int box_depth) const {
+void FbJson::write_field(JsonWriter& w, const flatbuffers::Table& t, const reflection::Field& f, int box_depth) const {
   const reflection::Type& ty = *f.type();
   if (ty.base_type() == BaseType::String) {
     w.string(flatbuffers::GetFieldS(t, f)->string_view());
   } else if (ty.base_type() == BaseType::Obj) {
-    const reflection::Object& sub = object(ty.index());
+    const reflection::Object& sub = object(*schema_, ty.index());
     if (sub.is_struct()) {
       write_struct(w, sub, *flatbuffers::GetFieldStruct(t, f));
     } else {
@@ -163,8 +171,7 @@ void ContainerJson::write_field(JsonWriter& w, const flatbuffers::Table& t, cons
 }
 
 // NOLINTNEXTLINE(misc-no-recursion)
-void ContainerJson::write_vector(JsonWriter& w, const flatbuffers::Table& t, const reflection::Field& f,
-                                 int box_depth) const {
+void FbJson::write_vector(JsonWriter& w, const flatbuffers::Table& t, const reflection::Field& f, int box_depth) const {
   const reflection::Type& ty = *f.type();
   const BaseType et = ty.element();
   if (et == BaseType::UByte && std::ranges::find(kHexFields, f.name()->string_view()) != kHexFields.end()) {
@@ -179,7 +186,7 @@ void ContainerJson::write_vector(JsonWriter& w, const flatbuffers::Table& t, con
       w.string(flatbuffers::GetAnyVectorElemPointer<const flatbuffers::String>(any, i)->string_view());
     } else if (et != BaseType::Obj) {
       scalar(w, et, ty.index(), flatbuffers::GetAnyVectorElemI(any, et, i), flatbuffers::GetAnyVectorElemF(any, et, i));
-    } else if (const reflection::Object& sub = object(ty.index()); sub.is_struct()) {
+    } else if (const reflection::Object& sub = object(*schema_, ty.index()); sub.is_struct()) {
       const auto* const elem = flatbuffers::GetAnyVectorElemAddressOf<const flatbuffers::Struct>(
           any, i, static_cast<std::size_t>(sub.bytesize()));
       write_struct(w, sub, *elem);
