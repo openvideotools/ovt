@@ -102,6 +102,32 @@ bool step(const QVariant& current, const QString& token, QVariant* next, QString
 
 namespace {
 
+// A ListView-like item: brings the row into view and returns its delegate (nullptr when there is none).
+QQuickItem* listDelegate(QQuickItem* list, int row) {
+  QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, row), Q_ARG(int, 3 /* ListView.Contain */));
+  QCoreApplication::processEvents();
+  QQuickItem* delegate = nullptr;
+  QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, delegate), Q_ARG(int, row));
+  return delegate;
+}
+
+bool isComboBox(const QQuickItem* item) {
+  return item->metaObject()->indexOfMethod("activated(int)") >= 0 &&
+         item->metaObject()->indexOfProperty("currentIndex") >= 0;
+}
+
+// A ComboBox popup is a separate window that headless platforms never open, so choose the row the way the popup
+// would: set currentIndex, then emit activated(row) (the user-choice signal; a binding never sends it).
+bool chooseComboRow(QQuickItem* combo, int row) {
+  const QVariant count = combo->property("count");
+  if (count.isValid() && row >= count.toInt()) {
+    return false;
+  }
+  combo->setProperty("currentIndex", row);
+  QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, row));
+  return true;
+}
+
 // The geometry types of Qt (rect, point, size) as JSON objects; false when `value` is none of them.
 bool geometryToJson(const QVariant& value, QJsonValue* out) {
   const QMetaType type = value.metaType();
@@ -361,17 +387,17 @@ CommandDispatch::Outcome CommandDispatch::click(const QJsonArray& args) {
     if (row < 0) {
       return fail(QStringLiteral("row must be >= 0"));
     }
-    // A ListView-like item: bring the row into view, then click the centre of its delegate.
     if (item->metaObject()->indexOfMethod("itemAtIndex(int)") >= 0) {
-      QMetaObject::invokeMethod(item, "positionViewAtIndex", Q_ARG(int, row), Q_ARG(int, 3 /* ListView.Contain */));
-      QCoreApplication::processEvents();
-      QQuickItem* delegate = nullptr;
-      QMetaObject::invokeMethod(item, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, delegate), Q_ARG(int, row));
-      if (delegate == nullptr) {
+      target = listDelegate(item, row);
+      if (target == nullptr) {
         return fail(QStringLiteral("'%1' has no row %2").arg(name).arg(row));
       }
-      target = delegate;
-      local = QPointF(delegate->width() / 2.0, delegate->height() / 2.0);
+      local = QPointF(target->width() / 2.0, target->height() / 2.0);
+    } else if (isComboBox(item)) {
+      if (!chooseComboRow(item, row)) {
+        return fail(QStringLiteral("'%1' has no row %2").arg(name).arg(row));
+      }
+      return succeed(QJsonObject{{"row", row}});
     } else if (item->metaObject()->indexOfMethod("xOfFrame(int)") >= 0) {  // the timeline chart
       double x = 0.0;
       QMetaObject::invokeMethod(item, "xOfFrame", Q_RETURN_ARG(double, x), Q_ARG(int, row));
