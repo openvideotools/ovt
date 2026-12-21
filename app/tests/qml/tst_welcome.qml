@@ -112,6 +112,32 @@ TestCase {
         verify(!findChild(again, "privacyBanner").visible)
     }
 
+    // The banner column sits above the dock workspace in one ColumnLayout: it must take only the height of the
+    // banners it shows, so the workspace fills the rest (regression: dismissing the banner squeezed the workspace).
+    function verifyWorkspaceFills(window) {
+        const banners = findChild(window, "firstRunBanners")
+        const workspace = findChild(window, "dockWorkspace")
+        verify(banners !== null && workspace !== null)
+        const column = banners.parent
+        tryVerify(function () { return column.height > 200 && workspace.height > 0 })
+        tryCompare(workspace, "height", column.height - banners.height)
+        verify(workspace.height > column.height * 0.8)
+    }
+
+    function test_dockWorkspaceFillsHeightAroundBanner() {
+        const window = createTemporaryObject(mainComponent, null)
+        verify(findChild(window, "privacyBanner").visible)
+        verifyWorkspaceFills(window)
+        findChild(window, "privacyBannerDismiss").clicked()
+        verify(!findChild(window, "privacyBanner").visible)
+        verifyWorkspaceFills(window)
+        compare(findChild(window, "firstRunBanners").height, 0)
+        // A later launch with the flag already set.
+        const again = createTemporaryObject(mainComponent, null)
+        verifyWorkspaceFills(again)
+        compare(findChild(again, "firstRunBanners").height, 0)
+    }
+
     function test_welcomeGoesAwayWhenAFileOpens() {
         const window = createTemporaryObject(mainComponent, null)
         verifyShown(window, "welcomePage")
