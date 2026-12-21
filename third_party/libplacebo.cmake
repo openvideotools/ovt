@@ -159,8 +159,7 @@ else()
 endif()
 
 # OpenGL: Android (GLES fallback, built-in proc-address loader) and Linux (FR-LNX-001's GLES fallback; the caller
-# passes eglGetProcAddress, so no built-in loader). macOS has no GL row (§10.2.2).
-# SPEC-ASSUMPTION(#1164): §13.3.1 lists -Dopengl=enabled for Android only.
+# passes eglGetProcAddress, so no built-in loader; §13.3.1, #1164). macOS has no GL row (§10.2.2).
 set(_ovt_pl_gl_proc disabled)
 if(ANDROID_ABI)
   set(_ovt_pl_gl enabled)
