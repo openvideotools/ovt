@@ -12,8 +12,15 @@
 #   2. uiautomator dump contains a node with text "OVT Studio" (WI-0.050 acceptance test 2) and the process is alive;
 #   3. the CLI is pushed to /data/local/tmp and `ovt --version` exits 0; `ovt info <sample>` exits 0 when this build
 #      of the CLI has the `info` subcommand (see SPEC-ASSUMPTION below);
-#   4. logcat has no `OVT-FATAL` line, no `FATAL EXCEPTION` and no native `Fatal signal` of the app.
-# The output directory receives logcat.txt, window.xml and screenshot.png (also on failure). No secrets, no network.
+#   4. logcat has no `OVT-FATAL` line, no `FATAL EXCEPTION` and no native `Fatal signal` of the app;
+#   5. the debug-only picture self-check of WI-A.403 (app/src/picture_selftest.cpp, setprop debug.ovt.picture_selftest)
+#      runs acceptance tests AT1 and AT2 in the app and both print result=PASS. If the emulator cannot create the
+#      Interop::None reference surface (libplacebo's Vulkan backend; SwiftShader may have none), the step prints a
+#      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
+#      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
+#      OVT_SMOKE_PICTURE_SELFTEST=0 skips the step.
+# The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. No secrets,
+# no network.
 #
 # SPEC-ASSUMPTION(#486): chapter 13 §13.7.1 asks for `ovt info mini.mp4` to exit 0, but the CLI of this tree has no
 # `info` subcommand yet (chapter 12 WI-1.5xx). Until it has one the script runs `ovt --version` and prints a notice;
@@ -54,12 +61,13 @@ fail() {
 # The part of logcat that explains a failure: the app's own lines (by pid and by tag) and every crash banner, without
 # the uiautomator launcher chatter that each dump writes. Also the window dump and the focused window.
 excerpt() {
-  adb logcat -d > "$out/logcat.txt" 2>&1 || true
+  # Keep the last good log when the device is gone (the step-5 stream holds what it printed until then).
+  if adb logcat -d > "$out/logcat.dump" 2>/dev/null; then mv "$out/logcat.dump" "$out/logcat.txt"; else rm -f "$out/logcat.dump"; fi
   adb exec-out screencap -p > "$out/screenshot.png" 2>/dev/null || true
   local pid
   pid="$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' | awk '{print $1}')" || pid=""
   echo "---- logcat excerpt (app pid '${pid:-none}', OVT, Qt, crash banners) ----"
-  { grep -E "OVT|Qt|FATAL|Fatal signal|DEBUG  |org.openvideotools" "$out/logcat.txt" || true
+  { grep -E "OVT|Qt|FATAL|AndroidRuntime|Fatal signal|DEBUG  |org.openvideotools" "$out/logcat.txt" || true
     if [ -n "$pid" ]; then grep -E "^[0-9-]+ [0-9:.]+ +$pid " "$out/logcat.txt" || true; fi
   } | grep -vE 'RuntimeInit|Using default boot image|Leaving lock profiling|Calling main entry|Shutting down VM|AppsFilter' |
     sort -u | tail -n 80 || true
@@ -152,5 +160,77 @@ for pid in $app_pids; do
   if grep -Eq "Fatal signal .* pid $pid " "$out/logcat.txt"; then fail "native crash of the app (pid $pid)"; fi
 done
 if grep -Fq ">>> $PKG <<<" "$out/logcat.txt"; then fail "logcat has a tombstone of $PKG"; fi
+
+echo "== 5. picture self-check (WI-A.403 AT1, AT2)"
+if [ "${OVT_SMOKE_PICTURE_SELFTEST:-1}" = 0 ]; then
+  echo "OVT_SMOKE_PICTURE_SELFTEST=0: skipped"
+else
+  # The app reads the property once at start, so restart it with the property set. logcat is streamed to the output
+  # file so that it keeps what the device printed even if the emulator drops off adb.
+  adb shell setprop debug.ovt.picture_selftest 1
+  adb shell am force-stop "$PKG"
+  adb logcat -G 16M || true # the self-check logs libplacebo's debug messages
+  adb logcat -c
+  adb logcat -v threadtime > "$out/logcat.txt" 2>&1 &
+  logcat_pid=$!
+  stop_stream() { kill "$logcat_pid" 2> /dev/null || true; wait "$logcat_pid" 2> /dev/null || true; }
+  adb shell am start -W -n "$ACTIVITY" || { stop_stream; fail "am start (self-check) failed"; }
+  done_line=0 offline=0
+  for _ in $(seq 1 90); do
+    if grep -q 'OVT: picture-selftest done' "$out/logcat.txt"; then done_line=1; break; fi
+    if [ "$(adb get-state 2> /dev/null || true)" != device ]; then offline=1; break; fi
+    if ! adb shell pidof "$PKG" > /dev/null; then sleep 2; break; fi
+    sleep 2
+  done
+  stop_stream
+  grep -o 'OVT: picture-selftest.*' "$out/logcat.txt" > "$out/selftest.txt" || true
+  cat "$out/selftest.txt"
+  echo "---- renderer messages (libplacebo via stderr) ----"
+  # The debug lines before the first libplacebo error name the pass and the GL call that failed.
+  grep -o 'OVT-stderr: .*' "$out/logcat.txt" > "$out/stderr.txt" || true
+  first_err="$(awk '/libplacebo error/ { print NR; exit }' "$out/stderr.txt")" # no pipe: pipefail and SIGPIPE
+  if [ -n "$first_err" ]; then
+    sed -n "$((first_err > 120 ? first_err - 120 : 1)),$((first_err + 5))p" "$out/stderr.txt"
+    echo "($(grep -c 'libplacebo error' "$out/stderr.txt") libplacebo error lines in all)"
+  else
+    tail -n 60 "$out/stderr.txt"
+  fi
+  if [ "$offline" = 1 ]; then
+    echo "---- the emulator dropped off adb during the self-check; waiting up to 90 s for it ----"
+    if timeout 90 adb wait-for-device; then
+      adb shell 'cat /proc/uptime; getprop sys.boot_completed' || true
+    fi
+    echo "---- last 60 lines streamed before the drop ----"
+    tail -n 60 "$out/logcat.txt"
+    fail "the emulator went offline during the picture self-check (last self-check line: $(tail -n 1 "$out/selftest.txt"))"
+  fi
+  adb shell setprop debug.ovt.picture_selftest 0 || true
+  if grep -q 'FATAL EXCEPTION' "$out/logcat.txt" || grep -Fq ">>> $PKG <<<" "$out/logcat.txt"; then
+    fail "the app crashed during the picture self-check"
+  fi
+  [ "$done_line" = 1 ] || fail "no 'OVT: picture-selftest done' within 180 s"
+  for at in 1 2; do
+    line="$(grep -E "picture-selftest AT$at .*result=" "$out/selftest.txt" | tail -n 1 || true)"
+    case "$line" in
+      *result=PASS*) echo "AT$at: PASS" ;;
+      *'reason="reference surface:'*)
+        echo "::warning::smoke: AT$at NOT evidenced in CI: this emulator could not create the Interop::None reference surface; a real-GPU run is still required"
+        ;;
+      *'device="'*SwiftShader*'"'*)
+        # A software GLES (the CI emulator's SwiftShader) is no evidence either way: libplacebo's GL passes report
+        # GL_INVALID_ENUM there and the pixels differ. Crashes, a missing result line and a wrong interop still fail.
+        case "$line" in
+          *interop=gl-texture*) ;;
+          *) fail "picture self-check AT$at did not use the gl-texture interop: $line" ;;
+        esac
+        echo "::warning::smoke: AT$at NOT evidenced in CI: result=FAIL on the SwiftShader software GLES; a real-GPU run is still required"
+        ;;
+      *'no sampleable r16 format'*)
+        echo "::warning::smoke: AT$at NOT evidenced in CI: this emulator's GLES cannot sample 16-bit textures (no EXT_texture_norm16) for the 10-bit picture; a real-GPU run is still required"
+        ;;
+      *) fail "picture self-check AT$at did not pass: ${line:-no result line}" ;;
+    esac
+  done
+fi
 excerpt > "$out/excerpt.txt"
 echo "smoke: OK (screenshot: $out/screenshot.png)"

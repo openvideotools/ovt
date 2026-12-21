@@ -111,6 +111,7 @@ class PlaybackHost {
   uint32_t pushed_since_rap_ = 0;
   uint32_t rejected_since_rap_ = 0;
   uint32_t emitted_since_rap_ = 0;
+  uint32_t decoded_since_rap_ = 0;  // frames the table output, dropped ones included (#1190)
   // §7.6.3 colour merge (WI-2.172): the stream's container and VUI colour, absent when unknown.
   std::optional<ovt_ColorDescription> container_color_;
   std::optional<ovt_ColorDescription> vui_color_;
