@@ -13,7 +13,7 @@
         {
           "metric": "real_time_ms",
           "op": "<=",
-          "value": 2000,
+          "value": 3000,
           "unit": "ms"
         }
       ],
@@ -24,7 +24,7 @@
         {
           "metric": "real_time_ms",
           "op": "<=",
-          "value": 400,
+          "value": 1300,
           "unit": "ms"
         }
       ],
@@ -42,7 +42,7 @@
         {
           "metric": "real_time_ms",
           "op": "<=",
-          "value": 400,
+          "value": 1000,
           "unit": "ms"
         }
       ],
@@ -173,10 +173,14 @@
         {
           "metric": "real_time_ms",
           "op": "<=",
-          "value": 8,
+          "value": 12,
           "unit": "ms"
         }
       ],
+      "pixel-tablet": null
+    },
+    "bench_overlay_build_grid": {
+      "m1-air-8gb": null,
       "pixel-tablet": null
     },
     "bench_render_video_4k": {

@@ -266,6 +266,41 @@ TEST_CASE("io_view_equals_read", "[io][fast]") {
   CHECK(std::equal(across.bytes.begin(), across.bytes.end(), ref.begin() + static_cast<std::ptrdiff_t>(kMiB - 50)));
 }
 
+// WI-1.125b: a sequential pass longer than the cache recycles evicted pread blocks (§7.4.6 AT1 peak RSS), but never
+// one that a Holder still views. The views taken before the pass must keep their bytes after every block they sat in
+// has been evicted, and the pass itself reuses buffers instead of allocating one per MiB.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 assertion macros
+TEST_CASE("io_pread_recycles_evicted_blocks_but_not_held_ones", "[io][fast]") {
+  const TempPath file("io_recycle");
+  const size_t blocks = 64 + 6;  // more than the 64-block cache of the pread backend
+  write_file(file.str(), random_bytes(blocks * kMiB + 777, 11));
+  const auto ref = ifstream_bytes(file.str());
+  const auto f = RandomAccessFile::open(file.str(), OpenMode::Pread);
+
+  const RandomAccessFile::Holder first = f->view(10, 4000);
+  const RandomAccessFile::Holder second = f->view(kMiB + 20, 4000);
+  const RandomAccessFile::Holder middle = f->view((5 * kMiB) + 30, 4000);
+  std::vector<const uint8_t*> buffers;
+  for (int pass = 0; pass < 2; ++pass) {
+    for (size_t b = 0; b <= blocks; ++b) {
+      const uint64_t offset = (b * kMiB) + 123;
+      const auto expected = slice(ref, offset, 2048);
+      const RandomAccessFile::Holder h = f->view(offset, 2048);
+      REQUIRE(std::equal(h.bytes.begin(), h.bytes.end(), expected.begin(), expected.end()));
+      if (!h.bytes.empty()) {
+        buffers.push_back(h.bytes.data() - 123);  // the start of the block's buffer
+      }
+    }
+  }
+  CHECK(std::equal(first.bytes.begin(), first.bytes.end(), ref.begin() + 10));
+  CHECK(std::equal(second.bytes.begin(), second.bytes.end(), ref.begin() + static_cast<std::ptrdiff_t>(kMiB + 20)));
+  CHECK(
+      std::equal(middle.bytes.begin(), middle.bytes.end(), ref.begin() + static_cast<std::ptrdiff_t>((5 * kMiB) + 30)));
+  std::sort(buffers.begin(), buffers.end());
+  const auto distinct = static_cast<size_t>(std::unique(buffers.begin(), buffers.end()) - buffers.begin());
+  CHECK(distinct <= 64 + 3 + 1);  // the cache, the three held blocks and one spare: no buffer per MiB read
+}
+
 // WI-1.100 acceptance 1.
 TEST_CASE("io_pread_backend_matches_mmap", "[io][fast]") {
   const TempPath file("io_backends");

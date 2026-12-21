@@ -1175,14 +1175,34 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 ### Phase 4 — Buffer panel
 
 ### WI-4.470 — HRD buffer graph panel (Buffer panel)
-**Goal:** §11.3.20 Buffer (HRD) panel realising FR-GUI-032: CPB fullness curve, cursor synchronised to the current frame, fullness in bits and % of `CpbSize`, underflow/overflow marks. Added under the D28 procedure (chapter 16 §16.2, sub-range 4.470–4.479); phase 4, milestone M4.3.
+**Goal:** §11.3.20 Buffer (HRD) panel realising FR-GUI-032: CPB fullness curve, cursor synchronised to the current frame, fullness in bits and % of `CpbSize`, underflow/overflow marks. Added under the D28 procedure (chapter 16 §16.2, sub-range 4.470–4.479); phase 4, milestone M4.3. Split by the coordinator (2026-12-21, §16.2.6; the single PR was 1 901 lines): WI-4.470a = the `bit_rate_value_minus1` halving tool and its pytest (PR #1138), WI-4.470b = the Buffer panel itself (this block's Produces, Steps and acceptance tests). WI-4.470 is Done when both parts are.
 **Depends on:** WI-4.112 (HRD model and `HrdTrace`), WI-1.455 (timeline cursor), WI-2.483 (panel pattern for per-frame grids; the chart itself is QtQuick.Shapes, #1137).
 **Produces:** `app/src/models/hrd_model.{h,cpp}`, `app/qml/panels/BufferPanel.qml`, `app/tests/models/test_hrd_model.cpp`, `app/tests/qml/tst_buffer_panel.qml` (snake_case like every other app file, #1137), registration of the panel in the View menu and in the dock presets (§11.2.2).
 **Interface:** `ovt_index_hrd_trace(ovt_Stream*, const ovt_HrdOptions*, ovt_Buffer*)` → `HrdTrace`/`HrdPoint` (chapter 7 §7.8, FR-DEC-013; schema chapter 6 §6.3); diagnostics `DEC-HRD-0010` (overflow) and `DEC-HRD-0011` (underflow); `Selection.frame` (§11.4.1); the `ovt hrd --format json` output of chapter 12 as the oracle.
 **Steps:** 1. `HrdModel` runs `ovt_index_hrd_trace` as a job and exposes points, `cpb_size_bits` and events. 2. Chart on QtQuick.Shapes with the CPB-size line, cursor and red event markers (#1137). 3. Header controls (`sched_sel_idx`, NAL/VCL) re-run the trace. 4. Cursor/click synchronisation with `Selection.frame`. 5. Empty state for streams without HRD parameters.
-**Acceptance tests:** 1. Given `syn_h264_hrd_cbr` (chapter 14 §14.3.3 recipe 65) at frame 100, When the Buffer panel is open, Then the cursor is at frame 100 and the shown fullness in bits equals `ovt hrd --format json | jq .frames[100].fullness_bits` and the percentage equals that value / `cpb_size_bits` × 100 rounded to 0.1 (FR-GUI-032 acceptance). 2. Given `jctvc_HRD_A_Fujitsu_3`, When the panel opens, Then the curve has one point per access unit and no underflow/overflow marker appears. 3. Given the patched copy of `jctvc_HRD_A_Fujitsu_3` with halved `bit_rate_value_minus1` (chapter 14 §14.11 phase 4), When the panel opens, Then a red underflow marker appears at the first access unit for which `ovt hrd` reports `DEC-HRD-0011`. 4. Given a stream without HRD parameters (`syn_h264_gop60_1080p`, chapter 14 §14.3.3 recipe 26), When the panel opens, Then it shows "No HRD parameters in this stream" and no job error.
+**Acceptance tests:** 1. Given `syn_h264_hrd_cbr` (chapter 14 §14.3.3 recipe 65) at frame 100, When the Buffer panel is open, Then the cursor is at frame 100 and the shown fullness in bits equals `ovt hrd --format json | jq .frames[100].fullness_bits` and the percentage equals that value / `cpb_size_bits` × 100 rounded to 0.1 (FR-GUI-032 acceptance). 2. Given `jctvc_HRD_A_Fujitsu_3`, When the panel opens, Then the curve has one point per access unit and no underflow/overflow marker appears. 3. Given the patched copy of `jctvc_HRD_A_Fujitsu_3` with halved `bit_rate_value_minus1` (made by `tools/hevc_halve_bit_rate.py` of WI-4.470a; chapter 14 §14.11 phase 4), When the panel opens, Then a red underflow marker appears at the first access unit for which `ovt hrd` reports `DEC-HRD-0011`. 4. Given a stream without HRD parameters (`syn_h264_gop60_1080p`, chapter 14 §14.3.3 recipe 26), When the panel opens, Then it shows "No HRD parameters in this stream" and no job error.
 **Size:** M.
 **Notes / pitfalls:** the trace is integer 90 kHz arithmetic in the core; the panel only converts to seconds for the x axis and never recomputes fullness; one trace per (`sched_sel_idx`, NAL/VCL) pair is cached. #1137 (reviewer D): chart on QtQuick.Shapes, not Qt Graphs; snake_case file names; marker double-click seeks and publishes the trace diagnostics — selecting the Diagnostics row is an open follow-up until `DiagnosticsModel` gains row selection and core diagnostics carry a frame location.
+
+### WI-4.470a — HRD test fixture: `tools/hevc_halve_bit_rate.py` (part a of WI-4.470, §16.2.6, PR #1138)
+**Goal:** The "patched copy" of `jctvc_HRD_A_Fujitsu_3` that WI-4.470 acceptance test 3 and chapter 14 §14.11 phase 4 item 4 need: a deterministic mutator that halves every `bit_rate_value_minus1` of the NAL and VCL `hrd_parameters()` (H.265 E.2.2 / E.2.3, including sub-layer and sub-picture HRD) of every SPS and copies every other byte unchanged.
+**Depends on:** WI-4.112 (HRD model, whose `DEC-HRD-0011` the patched copy must trigger).
+**Produces:** `tools/hevc_halve_bit_rate.py`, `tools/tests/test_hevc_halve_bit_rate.py`.
+**Interface:** `python3 tools/hevc_halve_bit_rate.py <in.265> <out.265>`; exit 2 when the stream has no HRD parameters; the output is consumed by WI-4.470b's `[needs-corpus]` acceptance test 3.
+**Steps:** 1. H.265 SPS parse up to the VUI HRD (E.2.2). 2. Rewrite `bit_rate_value_minus1` as ⌊v/2⌋ (0 stays 0) with byte-exact re-emulation. 3. pytest.
+**Acceptance tests:** 1. Given synthetic SPSs (with and without sub-layers and sub-picture HRD), When halved, Then the output equals an SPS written with the halved values (`test_halved_sps_equals_an_sps_written_with_halved_values`). 2. Given a value of 0 and non-SPS NAL units, When halved, Then 0 stays 0 and the other units are byte-identical (`test_zero_stays_zero_and_the_stream_round_trips`). 3. Given a stream without HRD parameters, When run, Then exit 2 (`test_a_stream_without_hrd_parameters_is_refused`).
+**Size:** S.
+**Notes / pitfalls:** a test-fixture tool under `tools/`, not part of the product; `cpb_size_value_minus1` is left alone so only the rate changes.
+
+### WI-4.470b — HRD buffer graph panel: `HrdModel`, `BufferPanel.qml`, tests and record (part b of WI-4.470, §16.2.6)
+**Goal:** The Buffer panel of WI-4.470: everything in that block's Produces, Steps and acceptance tests 1–4, with acceptance test 3 run on the copy made by WI-4.470a.
+**Depends on:** WI-4.470a, WI-4.112, WI-1.455, WI-2.483.
+**Produces:** `app/src/models/hrd_model.{h,cpp}`, `app/qml/panels/BufferPanel.qml`, `app/tests/models/test_hrd_model.cpp`, `app/tests/qml/tst_buffer_panel.qml`, View-menu and dock-preset registration (§11.2.2), `docs/acceptance/wi/WI-4.470.md`.
+**Interface:** as WI-4.470.
+**Steps:** steps 1–5 of WI-4.470.
+**Acceptance tests:** acceptance tests 1–4 of WI-4.470 (test 3 `[needs-corpus]`, on the WI-4.470a output).
+**Size:** M.
+**Notes / pitfalls:** as WI-4.470; #1148 (thread safety of `ovt_index_hrd_trace`) applies here.
 
 ### Phase A — Android shell, layouts, SAF
 

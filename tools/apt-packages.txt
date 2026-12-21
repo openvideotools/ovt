@@ -56,6 +56,10 @@ libxkbcommon-x11-0
 xvfb
 libgl1-mesa-dev
 libegl1-mesa-dev
+# Mesa's EGL and llvmpipe GL driver (--no-install-recommends leaves them out): ovt_tests_placebo_gles runs
+# libplacebo's GLES backend on a surfaceless EGL context (render/tests/test_placebo_gles.cpp)
+libegl-mesa0
+libgl1-mesa-dri
 libva-dev
 # FFmpeg flavours (third_party/ffmpeg.cmake, --enable-zlib)
 zlib1g-dev

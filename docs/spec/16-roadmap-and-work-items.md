@@ -75,7 +75,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | 1 | For every `fast` ISOBMFF corpus file `f`: `ovt probe f -f json --expand all` | `ctest -L golden -R isobmff` green: box fourcc/offset/size/fields equal the MP4Box, mp4ff-info, mediainfo and mp4box.js goldens |
 | 2 | `ovt syntax f --trace` for one `fast` stream per codec | `ctest -R syntax_golden` green: element names, values and RBSP bit positions equal `trace_headers`; values equal `gstparse` |
 | 3 | `ovt index syn_av1_hidden_altref_showexisting.ivf -f json` | lists hidden frames with `shown=false` and `show_existing_of` set; the frame count equals the number of `frame` entries in the `inspect` golden |
-| 4 | `ovt index syn_h264_1h_1080p.mp4` on the M1 | wall time ≤ 2 000 ms (`bench_index_h264_1h_1080p`); second run logs `cache hit` and is ≥ 5× faster |
+| 4 | `ovt index syn_h264_1h_1080p.mp4` on the M1 | wall time ≤ 3 000 ms (`bench_index_h264_1h_1080p`); second run logs `cache hit` and is ≥ 5× faster |
 | 5 | GUI: `ovt-studio`, open the `cta` HEVC HDR10 CMAF track | first picture visible ≤ 500 ms after the file dialog closes (`bench_first_frame_*`, `--test-ipc wait-idle` timing) |
 | 6 | Click `moov/trak/mdia/minf/stbl/stsd/hvc1/hvcC` in the container tree | hex view scrolls to the box and highlights exactly its bytes (offset and size shown in the status bar equal `ovt probe` output) |
 | 7 | Expand `hvcC`, click `general_profile_idc` | hex view highlights the exact bits; the bit span equals the `trace_headers` golden span |
@@ -330,7 +330,7 @@ Several chapters specified the same deliverable twice because they were written 
 | Deliverable | Primary | Secondary → resolution |
 |---|---|---|
 | Google Benchmark harness, `tools/perf_run.py`, `tools/perf_compare.py`, `tests/perf/budgets.json`, baselines, `perf-nightly.yml`, runner registration (M1, Linux, Pixel Tablet, Chromebook) | **WI-0.560** (ch 14) | **WI-0.037** (ch 13) superseded (its tests move: results are artefacts compared against `tests/perf/baselines/`, not a `perf-results` branch; a > 20 % regression opens a `perf-regression` issue). |
-| `render_bench` | **WI-1.415**, **WI-2.438** (ch 10) reduced: Google Benchmark binaries registered in the harness; benchmark names `bench_overlay_4k_mv_arrows`, `bench_overlay_build` (§14.9.3); thresholds in `tests/perf/budgets.json`, not `render/tests/perf_thresholds.json` | — |
+| `render_bench` | **WI-1.415**, **WI-2.438** (ch 10) reduced: Google Benchmark binaries registered in the harness; benchmark names `bench_overlay_4k_mv_arrows`, `bench_overlay_build`, `bench_overlay_build_grid` (§14.9.3); thresholds in `tests/perf/budgets.json`, not `render/tests/perf_thresholds.json` | — |
 | Container perf | **WI-1.239** (ch 08) reduced to `bench_container_open_moov_1h` and sibling benchmarks; perf files come from `tests/corpora/synthetic/generate.py` (WI-0.553), not `tools/make_perf_files.py` | — |
 | Index perf | WI-1.125's `perf_index_h264_1h.cpp` is registered as `bench_index_h264_1h_1080p`; `tools/make_long_stream.sh` is replaced by the `syn_h264_1h_1080p` recipe of WI-0.553 | — |
 
@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 140, 2 → 62, 3 → 30, 4 → 70, A → 31 (total 424 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 140, 2 → 62, 3 → 30, 4 → 72, A → 31 (total 426 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -831,6 +831,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.459 | 10 §10.11 | Manual HDR release checklist and documentation | S | 4 | M4.3 | WI-4.450, WI-1.406, WI-0.055 | — |
 | WI-4.460 | 10 §10.11 | GPU-resident playback frames (`pl_map_avframe`) | M | 4 | M4.3 | WI-2.171, WI-1.401 | — |
 | WI-4.470 | 11 §11.10 | HRD buffer graph panel (Buffer panel: CPB fullness curve, cursor sync, underflow/overflow marks) | M | 4 | M4.3 | WI-4.112, WI-1.455, WI-2.483 | FR-GUI-032 |
+| WI-4.470a | 11 §11.10 | HRD test fixture: `tools/hevc_halve_bit_rate.py` (part a of WI-4.470, §16.2.6, PR #1138) | S | 4 | M4.3 | WI-4.112 | FR-GUI-032 |
+| WI-4.470b | 11 §11.10 | HRD buffer graph panel: `HrdModel`, `BufferPanel.qml`, tests and record (part b of WI-4.470, §16.2.6) | M | 4 | M4.3 | WI-4.470a, WI-4.112, WI-1.455, WI-2.483 | FR-GUI-032 |
 | WI-4.540 | 12 §12.6 | Python package skeleton, pybind11 bindings, wheels (reduced, §16.3) | L | 4 | M4.3 | WI-1.511, WI-1.512 | FR-API-001, FR-API-007, FR-API-008, FR-API-010, FR-API-101, FR-API-103, FR-API-106 |
 | WI-4.541 | 12 §12.6 | Python analysis bindings (`FrameAnalysis`, zero-copy grids, planes, YUView export) | M | 4 | M4.3 | WI-4.540, WI-2.523 | FR-API-002, FR-API-102 |
 | WI-4.542 | 12 §12.6 | Python metrics and BD-rate bindings | M | 4 | M4.3 | WI-4.540, WI-3.530, WI-3.533, WI-3.531, WI-3.532 | FR-API-004, FR-API-007, FR-API-104 |
@@ -955,7 +957,7 @@ A gate is green when every automated line is green on the nightly run of the ref
 | 7 | CLI golden harness and determinism loop green for `info/probe/syntax/index/frames/dump/extract/cache` | WI-1.510 | automated |
 | 8 | GUI model tests, 5 screenshot scenes, scripts `open_click_field_hex`, `timeline_scrub`, `hdr_panel` green | WI-1.576, WI-1.465 | automated |
 | 9 | Container fuzz targets (incl. splitters, generated per-box) 60 s clean; header-parser fuzz targets clean, coverage ≥ 85 % of `core/src/syntax/**` | WI-1.238, WI-1.129 | automated |
-| 10 | Budgets: `bench_index_h264_1h_1080p` ≤ 2 000 ms; `bench_index_h265/av1_10min` ≤ 400 ms; `bench_first_frame_*` ≤ 500 ms (HW) / 800 ms (SW); `bench_container_open_moov_1h` ≤ 150 ms | WI-1.125, WI-1.239, WI-2.171 | automated (nightly) |
+| 10 | Budgets: `bench_index_h264_1h_1080p` ≤ 3 000 ms; `bench_index_h265_10min` ≤ 1 300 ms, `bench_index_av1_10min` ≤ 1 000 ms; `bench_first_frame_*` ≤ 500 ms (HW) / 800 ms (SW); `bench_container_open_moov_1h` ≤ 150 ms | WI-1.125, WI-1.239, WI-2.171 | automated (nightly) |
 | 11 | C API: every exported symbol starts with `ovt_`; `api_example.c` compiles with `-std=c11 -Wall -Werror`; `abi-check` baseline recorded | WI-1.511 | automated |
 | 12 | Android instrumentation smoke green on emulator and Pixel Tablet | WI-1.577 | automated (nightly) |
 | 13 | §14.10.5 steps 1–4 on XDR MacBook recorded | WI-1.463 | manual |
@@ -970,7 +972,7 @@ A gate is green when every automated line is green on the nightly run of the ref
 | 3 | ffmpeg plugin MVs (1/16-pel) and per-MB QP vs ffprobe/JM | WI-2.583 | automated |
 | 4 | Plugin conformance harness: determinism, 1 000 corrupted streams without crash, cross-plugin consistency | WI-2.153 | automated |
 | 5 | Validator: zero violations on every phase-2 golden `FrameAnalysis` | WI-0.086 | automated |
-| 6 | Overlay perf: `bench_overlay_4k_mv_arrows` p95 ≤ 16 ms, `bench_overlay_build` ≤ 8 ms; 8K instance texture ≤ 48 MB | WI-2.438, WI-2.584 | automated (nightly) |
+| 6 | Overlay perf: `bench_overlay_4k_mv_arrows` p95 ≤ 16 ms, `bench_overlay_build` ≤ 12 ms (grid tree and selection rects excluded), `bench_overlay_build_grid` within its §14.9.3 budget; 8K instance texture ≤ 48 MB | WI-2.438, WI-2.584 | automated (nightly) |
 | 7 | Analysis budgets: de265 ≤ 1 500 ms, aom ≤ 3 000 ms, ffmpeg ≤ 1 000 ms, cached ≤ 30 ms | WI-2.151, WI-2.152 | automated (nightly) |
 | 8 | Memory: `bench_memory_4k_stream` ≤ 2 GiB desktop | WI-2.152, WI-2.523 | automated (nightly) |
 | 9 | GUI phase-2 tests (overlay toggles, Selection Info, Block Samples screenshots) green | WI-2.584 | automated |

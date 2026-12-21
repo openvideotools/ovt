@@ -88,6 +88,9 @@ class PictureDecodeFeed : public QObject {
   Q_PROPERTY(QObject* sessions READ sessions WRITE set_sessions NOTIFY bindingChanged)
   Q_PROPERTY(QObject* jobs READ jobs WRITE set_jobs NOTIFY bindingChanged)
   Q_PROPERTY(QObject* host READ host WRITE set_host NOTIFY bindingChanged)
+  // The file whose session to decode (Dual view's slot B, WI-2.489); empty = the active file's, as for the Picture
+  // panel.
+  Q_PROPERTY(QString fileId READ file_id WRITE set_file_id NOTIFY bindingChanged)
   // §11.3.2 States "loading": a decode job runs or waits for the picture on screen.
   Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
   // §11.3.2 States "error": the last decode failed ("CODE: message"); cleared by the next picture shown.
@@ -111,6 +114,8 @@ class PictureDecodeFeed : public QObject {
   void set_jobs(QObject* jobs);
   [[nodiscard]] QObject* host() const { return host_; }
   void set_host(QObject* host);
+  [[nodiscard]] QString file_id() const { return file_id_; }
+  void set_file_id(const QString& id);
 
   // Where the pictures go instead of the host (tests; nullptr returns to the host).
   void setSink(Sink sink) { sink_ = std::move(sink); }
@@ -153,6 +158,7 @@ class PictureDecodeFeed : public QObject {
   QPointer<QObject> sessions_;
   QPointer<JobsModel> jobs_;
   QPointer<QObject> host_;
+  QString file_id_;
   Sink sink_;
   FrameDecoder* decoder_ = nullptr;
   QString owner_;

@@ -53,6 +53,20 @@ fuzz regress: 2 inputs replayed
 No crash, timeout or leak. The replay test `fuzz_verify_mode_regress` replays the two seeds; the hosted
 `fuzz-smoke` job runs the target for 60 s on every pull request.
 
+**Finding 1 (2026-12-21, hosted fuzz-smoke shard 2, run 50727749099): out of memory.** `FrameInfo.coded_size`
+sized the heat map, so a buffer claiming 65 535 × 65 535 over 64 × 64 planes allocated a 268 MB map per compare
+(libFuzzer: peak RSS 3.7 GB over the 2 GB limit). Fix: the map geometry is bounded by the luma plane compared and
+by 16 896 samples per side. Reproducer `regressions/verify_mode/oom_coded_size_65535_over_64x64_planes.bin`
+(634 bytes, rebuilt from the analysis since the artifact could not be fetched); unit test "an oversized coded_size
+does not size the heat map".
+
+```console
+$ ./ovt_fuzz_verify_mode_regress regressions/verify_mode   # before the fix, GCC 13 ASan+UBSan
+fuzz regress: 1 inputs replayed                            # peak RSS 833 MB
+$ ./ovt_fuzz_verify_mode_regress regressions/verify_mode corpus/verify_mode   # after the fix
+fuzz regress: 3 inputs replayed                            # peak RSS under 1 MB
+```
+
 ## Acceptance tests 1 and 2 (pending: hardware and corpus)
 
 AT1 (HEVC_v1 `de265` vs `hm`, zero `VER-*` on all Main/Main10 streams) and AT2 (`PICSIZE_A_Bossen_1` MD5 and
