@@ -122,6 +122,15 @@ def test_manual_time_suffix_does_not_hide_the_budget(tmp_path: Path) -> None:
     assert "budget exceeded: bench_overlay_build" in proc.stdout
 
 
+def test_budget_key_without_budgets_is_a_usage_error(tmp_path: Path) -> None:
+    """--budget-key alone used to check nothing and exit 0 (an unregistered hardware id has no key of its own)."""
+    results = write(tmp_path / "r.json", gb_result("mini", {"bench_analysis_cached_frame": {"real_time": 99.0}}))
+    done = script(COMPARE, results, "--budget-key", "m1-air-8gb")
+    assert done.returncode == 2 and "--budget-key needs --budgets" in done.stderr
+    # With the file, the same result is checked and fails.
+    assert script(COMPARE, results, "--budgets", BUDGETS, "--budget-key", "m1-air-8gb").returncode == 1
+
+
 def test_exactly_at_budget_passes(tmp_path: Path) -> None:
     results = write(tmp_path / "r.json", gb_result("m1-air-8gb", {"bench_analysis_cached_frame": {"real_time": 30.0}}))
     assert script(COMPARE, results, "--budgets", BUDGETS).returncode == 0
