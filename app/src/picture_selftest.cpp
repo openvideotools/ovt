@@ -214,6 +214,10 @@ class Harness {
     window_->contentItem()->setSize(size);
     host_ = new PictureHost(window_->contentItem());  // NOLINT(cppcoreguidelines-owning-memory): the item owns it
     host_->setSize(size);
+    // The item's colour buffer follows the screen's density, not the render target's ratio: pin it to the target's
+    // pixel size so the scene graph draws it 1:1 instead of scaling it down (which blurs AT2's stripes).
+    host_->setFixedColorBufferWidth(size.width());
+    host_->setFixedColorBufferHeight(size.height());
     size_ = size;
     return true;
   }
