@@ -331,14 +331,17 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       DisplayTarget t;
       t.kind = static_cast<DisplayTarget::Kind>(d.kind);
       t.native = d.handle;
+      t.native2 = d.handle2;
       t.width = d.width;
       t.height = d.height;
       t.device_pixel_ratio = static_cast<float>(d.device_pixel_ratio);
       t.hdr_capable = d.hdr_capable;
       t.headroom = static_cast<float>(std::max(1.0, d.headroom));
-      // §10.4.1: scRGB is the macOS default; "System PQ pass-through" is Pq10.
-      t.encoding =
-          d.encoding == 1 ? DisplayTarget::OutputEncoding::Pq10 : DisplayTarget::OutputEncoding::ScRgbLinear16F;
+      // §10.4.1: scRGB is the macOS default; "System PQ pass-through" is Pq10. §10.4.2 (Linux, Kind::VulkanSurface):
+      // PQ preferred, the surface falls back to the extended-range linear pair itself (SPEC-ASSUMPTION(#1129)).
+      t.encoding = d.encoding == 1 || t.kind == DisplayTarget::Kind::VulkanSurface
+                       ? DisplayTarget::OutputEncoding::Pq10
+                       : DisplayTarget::OutputEncoding::ScRgbLinear16F;
       t.interop = interop_;
       surface_->retarget(t);
       const std::string_view err = surface_->last_error();
