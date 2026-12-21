@@ -130,8 +130,10 @@ TestCase {
         verifyWorkspaceFills(window)
         findChild(window, "privacyBannerDismiss").clicked()
         verify(!findChild(window, "privacyBanner").visible)
+        // Right after dismissal, without waiting for another relayout: no gap is left.
         verifyWorkspaceFills(window)
         compare(findChild(window, "firstRunBanners").height, 0)
+        compare(findChild(window, "dockWorkspace").height, findChild(window, "firstRunBanners").parent.height)
         // A later launch with the flag already set.
         const again = createTemporaryObject(mainComponent, null)
         verifyWorkspaceFills(again)
