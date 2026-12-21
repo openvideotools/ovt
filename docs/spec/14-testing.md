@@ -880,15 +880,17 @@ Budgets are §0.7.4 values on `m1-air-8gb`; `linux-x64-ref` uses the same number
 
 | Benchmark | Measures | Input | Budget (M1) |
 |---|---|---|---|
-| `bench_index_h264_1h_1080p` | `ovt_stream_build_index` wall time, header-only pass | `syn_h264_1h_1080p.mp4` | ≤ 2 000 ms |
-| `bench_index_h265_10min_1080p`, `bench_index_av1_10min_1080p` | same | `syn_h265_10min_1080p.mp4`, `syn_av1_10min_1080p.mp4` (generated) | ≤ 400 ms each |
+| `bench_index_h264_1h_1080p` | `ovt_stream_build_index` wall time, header-only pass | `syn_h264_1h_1080p.mp4` | ≤ 3 000 ms (owner's decision 2026-12-21, rounded up from the 2 903 ms M4 run; was 2 000 ms) |
+| `bench_index_h265_10min_1080p` | same | `syn_h265_10min_1080p.mp4` (generated) | ≤ 1 300 ms (owner's decision 2026-12-21, from 1 260 ms; was 400 ms) |
+| `bench_index_av1_10min_1080p` | same | `syn_av1_10min_1080p.mp4` (generated) | ≤ 1 000 ms (owner's decision 2026-12-21, from 939 ms; was 400 ms) |
 | `bench_first_frame_<codec>_<container>` | time from `ovt_file_open` to the first `ovt_Picture` returned by the playback path (HW preferred, SW fallback measured separately) | `fast` corpus MP4s | ≤ 500 ms (HW), ≤ 800 ms (SW) |
 | `bench_analysis_de265_gop60_1080p` | `ovt_analysis_frame` for the last frame of a 60-frame GOP from the preceding RAP (cold: no cache) | `syn_h265_amp_sao_on` re-encoded at 1080p/GOP 60 (`syn_h265_gop60_1080p`) | ≤ 1 500 ms |
 | `bench_analysis_aom_gop60_1080p` | same with `ovt-plugin-aom` (inspection + accounting) | `syn_av1_gop60_1080p` | ≤ 3 000 ms |
 | `bench_analysis_ffmpeg_gop60_1080p` | same with `ovt-plugin-ffmpeg` | `syn_h264_gop60_1080p` | ≤ 1 000 ms |
 | `bench_analysis_cached_frame` | `ovt_analysis_frame` for a frame present in the disk cache | any | ≤ 30 ms |
 | `bench_overlay_4k_mv_arrows` | `VideoSurface::render()` GPU+CPU frame time with grid + 4×4 MV arrows + QP heatmap on a 3840×2160 frame, offscreen target, 100 frames, reports p95 | `FrameAnalysis` of a 4K AV1 frame with all cells inter (synthetic, `tests/perf/data/fa_4k_dense.bin`) | p95 ≤ 16 ms |
-| `bench_overlay_build` | `OverlaySet` construction from a 4K `FrameAnalysis` (CPU) | same | ≤ 8 ms |
+| `bench_overlay_build` | `OverlaySet` construction from a 4K `FrameAnalysis` (CPU): cell attribute and heatmap arrays and the MV instance arrays; `build_grid_tree` and `build_selection_rects` are excluded and timed by `bench_overlay_build_grid`; reported with the empty build (the same construction from an empty `FrameAnalysis`) subtracted, unless WI-2.438 adds a separate overhead counter (#1143) | same | ≤ 8 ms |
+| `bench_overlay_build_grid` | `build_grid_tree` plus `build_selection_rects` from the same 4K `FrameAnalysis` (CPU), reported with the empty build subtracted as for `bench_overlay_build` | same | set from the idle `m1-air-8gb` (M4 substitute) run of WI-2.438 plus 25 %, fixed in `tests/perf/budgets.json` when that run is recorded (#1143); if the idle figure exceeds 16 ms a follow-up work item makes the grid tree and selection rects lazy or viewport-limited (WI-2.437 cache semantics) |
 | `bench_render_video_4k` | `VideoSurface::render()` of a 4K 10-bit PQ frame to an SDR offscreen target (tone map BT.2390), no overlays, p95 of 100 frames | a deterministic synthetic 10-bit PQ BT.2020 4:2:0 picture at the coded size of `real_4k_hevc_frame.fb` (`FrameInfo.coded_size` via `--fixture`; the `FrameAnalysis` fixture carries no samples, issue #627; chapter 10 §10.9.3) | p95 ≤ 8 ms (M1), Android ≤ 16 ms at 1080p |
 | `bench_render_first_frame` | `VideoSurface` creation + first `render()` (shader compile from the cache, LUT build) | synthetic picture at the coded size of `real_1080p_hevc_frame.fb` (issue #627) | ≤ 150 ms warm cache, ≤ 1 500 ms cold |
 | `bench_metrics_psnr_ssim_1080p` | frames per second of PSNR+SSIM (Gaussian 11×11) combined on 1080p 8-bit 4:2:0, 1 thread and 4 threads | `syn_metrics_1080p_pair` (300 frames) | ≥ 200 fps (4 threads) |
@@ -916,7 +918,7 @@ Android rows (`pixel-tablet`; `chromebook-hdr` uses the same values):
 |---|---|
 | `bench_analysis_de265_gop60_1080p`, `bench_analysis_aom_gop60_1080p`, `bench_analysis_ffmpeg_gop60_1080p` | ≤ 5 000 ms per 60-frame 1080p GOP (D19) |
 | `bench_first_frame_<codec>_<container>` | ≤ 1 500 ms (HW), ≤ 2 400 ms (SW) |
-| `bench_index_h265_10min_1080p`, `bench_index_av1_10min_1080p` | ≤ 1 200 ms each |
+| `bench_index_h265_10min_1080p`, `bench_index_av1_10min_1080p` | ≤ 1 200 ms each (unchanged on 2026-12-21 for want of device data; now tighter than the M1 H.265 row, to revisit with a tablet run) |
 | `bench_overlay_4k_mv_arrows` (run with the 1080p input `tests/perf/data/fa_1080p_dense.bin`, `tools/gen_dense_fa.py --size 1080p`) | p95 ≤ 33 ms |
 | `bench_render_video_4k` (1080p input) | p95 ≤ 16 ms |
 | `bench_metrics_psnr_ssim_1080p` | ≥ 60 fps (4 threads) |
@@ -1021,7 +1023,7 @@ Each procedure is executed by a human (or an agent with device access) at phase 
 4. GUI: open `cta` HEVC HDR10 CMAF track; click `moov/trak/mdia/minf/stbl/stsd/hvc1/hvcC` → hex view highlights the box bytes; expand `hvcC` → click `general_profile_idc` → hex highlights the exact bits (compare with `trace_headers` offsets); click an SPS node in the syntax tree → hex highlights; scrub the timeline → picture updates within 500 ms (measured by the `--test-ipc` `wait-idle` timing).
 5. Y/U/V plane views show the three planes of a 4:2:0 10-bit frame with correct dimensions (U/V half size).
 6. HDR: on an XDR MacBook, PQ content is displayed in HDR (checklist §14.10.5 steps 1–4); on an SDR display the tone-mapped output matches the mpv reference (§14.4.15 passes in CI). HLG: open `syn_hlg_1080p` on the XDR MacBook and with `--force-sdr`; the HDR panel shows `transfer = 18 (HLG)` with no MDCV/CLLI rows and checklist step 5 passes (chapter 16 §16.1 row 16).
-7. First frame ≤ 500 ms and index ≤ 2 s budgets pass on `m1-air-8gb` (`tools/perf_run.py --only bench_index_h264_1h_1080p,bench_first_frame_*,bench_gui_open_first_frame,bench_render_first_frame`).
+7. First frame ≤ 500 ms and index ≤ 3 s budgets pass on `m1-air-8gb` (`tools/perf_run.py --only bench_index_h264_1h_1080p,bench_first_frame_*,bench_gui_open_first_frame,bench_render_first_frame`).
 8. Android: steps 4–5 on the Pixel Tablet via `content://` from the Files app; the Chromebook runs the same with mouse hover showing tooltips.
 
 ### Phase 2 — Look inside blocks
@@ -1319,7 +1321,7 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 **Produces:** `tests/perf/core/bench_index.cpp` (`bench_index_h264_1h_1080p`, `bench_index_h265_10min_1080p`, `bench_index_av1_10min_1080p`); the Mac Mini record `docs/acceptance/wi/WI-1.573b.md`.
 **Interface:** `ovt_stream_build_index` header-only pass over a container-backed lazy index (WI-1.125); §14.9.3 budgets and `tests/perf/budgets.json`; recipes `syn_h264_1h_1080p`, `syn_h265_10min_1080p`, `syn_av1_10min_1080p`.
 **Steps:** 1. Benchmarks in the perf lane. 2. Budget enforcement per §14.9.3. 3. Mini run and record.
-**Acceptance tests:** 1. Given the 1-hour file, When `bench_index_h264_1h_1080p`, Then ≤ 2 000 ms on M1 (WI-1.573 acceptance test 3). 2. Given the 10-minute files, When `bench_index_h265_10min_1080p` and `bench_index_av1_10min_1080p` run, Then each is within its §14.9.3 budget.
+**Acceptance tests:** 1. Given the 1-hour file, When `bench_index_h264_1h_1080p`, Then ≤ 3 000 ms on M1 (WI-1.573 acceptance test 3; §14.9.3 budget of 2026-12-21). 2. Given the 10-minute files, When `bench_index_h265_10min_1080p` and `bench_index_av1_10min_1080p` run, Then each is within its §14.9.3 budget.
 **Size:** S.
 **Notes / pitfalls:** part b of a split, not a narrowing: WI-1.573 is Done only when both parts and the M1 record exist (ruling on #1037, 2026-12-12); the 1-hour bench needs the lazy index of WI-1.125 and a 108 000-sample stand-in while `syn_h264_1h_1080p` is generated.
 

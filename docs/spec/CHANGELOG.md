@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc100 — 2026-12-21
+
+The owner raised the header-only index budgets to the measured M4 figures; the overlay build benchmark is split so that the grid tree has its own budget (#1143).
+
+- Owner's decision (Karl, 2026-12-21): `bench_index_h264_1h_1080p` ≤ 3 000 ms (was 2 000), `bench_index_h265_10min_1080p` ≤ 1 300 ms and `bench_index_av1_10min_1080p` ≤ 1 000 ms (were 400) on `m1-air-8gb`, rounded up from the M4 run (2 903 / 1 260 / 939 ms); 14 §14.9.3 rows and `tests/perf/budgets.json` (checked by `tools/check_budgets.py`; `tools/tests/test_perf_tools.py` assertions follow); every sentence quoting the old figures: 00 §0.5 step 4, §0.7.4, D5; 04 NFR-001, FR-SYN-016; 05 §5.3 targets; 07 §7.4.5 budget (per-unit ≈ 12 µs), WI-1.125 Goal and acceptance test 1 (the hosted-CI 2.5 s aside replaced by the §14.9.4 smoke); 12 §12.2.4 purpose, WI-1.505 step 5; 14 §14.10.3 check 7, WI-1.573b acceptance test 1; 16 §16.3 check 4 and gate row 10. The `pixel-tablet` 10-minute rows stay at 1 200 ms for want of device data.
+- #1143 (14 §14.9.3, 10 §10.5.8, §10.9 benchmark list, WI-2.438, 16 §16.3 render_bench row and check 6): `bench_overlay_build` (≤ 8 ms) times the cell, heatmap and MV instance arrays only; `build_grid_tree` and `build_selection_rects` are timed by the new `bench_overlay_build_grid`, both reported with the empty build subtracted unless the owner adds an overhead counter; its budget is set from the idle M4 run plus 25 % when WI-2.438 records it (`tests/perf/budgets.json` row added with `null` budgets until then); §10.5.8 gains the two rows; if the idle figure exceeds 16 ms a follow-up work item makes the build lazy or viewport-limited instead of raising the budget.
+
+MINOR-level: requirement numbers change (NFR-001, FR-SYN-016, D5 index budget) by the owner's own decision; the §14.9.3 budget table and `tests/perf/budgets.json` change together; no interface, CLI-grammar or schema change.
+
 ## 1.0.0-rc99 — 2026-12-20
 
 WI-4.106 split a/b/c (coordinator ruling); its Produces line stops claiming files other WIs own.

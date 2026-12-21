@@ -813,11 +813,13 @@ Id-buffer readback: after each `render()`, the surface issues `pl_tex_download` 
 | libplacebo render (4K → 1080p viewport, bilinear, no peak detect) | ≤ 4.0 ms | `pl_render_image`; shader cache `pl_cache` saved to `~/.cache/ovt/plcache.bin` |
 | Cell attribute + heatmap textures (2 MB + 1 MB) | ≤ 0.5 ms | built on a worker thread, uploaded with `pl_tex_upload` |
 | MV instance textures (16.6 MB) | ≤ 3.0 ms build (4 threads, SoA → texel), ≤ 1.0 ms upload | built on worker threads in `OverlayBuilder::build()`; cached per (decode_index, frame fingerprint, config) in a per-surface LRU of 8 built sets of CPU arrays (#706) |
+| Grid tree (`build_grid_tree`, CPU, outside the frame total: built once per frame fingerprint and cached with the set, #706) | measured by `bench_overlay_build_grid` (chapter 14 §14.9.3; budget set from the idle M4 run plus 25 %, #1143) | built on a worker thread in `OverlayBuilder::build()`; lazy or viewport-limited build is the follow-up if the idle figure exceeds 16 ms |
+| Selection rects (`build_selection_rects`, CPU, outside the frame total) | included in `bench_overlay_build_grid` (#1143) | as above |
 | Arrow pass (4.67 M vertices, K = 9) | ≤ 3.0 ms | vertex pulling; off-screen instances collapsed |
 | Grid lines (≤ 0.46 M vertices) | ≤ 0.5 ms | viewport culling R-GRID-1 |
 | Labels (≤ 36 k glyphs) | ≤ 0.3 ms | SDF atlas |
 | Id buffer + readback | ≤ 1.0 ms | async |
-| **Total** | **≤ 15.3 ms** | measured by `bench_overlay_4k_mv_arrows` (chapter 14 §14.9.3), GPU timers via `pl_timer` |
+| **Total** (frame; the CPU build rows are gated by `bench_overlay_build` and `bench_overlay_build_grid`, not by this sum) | **≤ 15.3 ms** | measured by `bench_overlay_4k_mv_arrows` (chapter 14 §14.9.3), GPU timers via `pl_timer` |
 
 8K rule R-8K-1: with 2.07 M cells the full-frame MV instance textures are 66 MB and 14.5 M vertices; the builder therefore switches to **viewport-culled instance building** when `cells > 1,048,576`: only MVs whose rect intersects the 25 %-expanded viewport are written (≤ 1.3 M at a 4K viewport with 4-px cells), rebuilt when the viewport leaves the margin. Grid, heatmap and labels are already bounded by the viewport. Android/ChromeOS budget (D5): p95 ≤ 33 ms (30 fps) at 1080p content on the Android reference device (Pixel Tablet, chapter 14 §14.9.2); 4K content on Android uses R-8K-1 culling at `cells > 262,144`.
 
@@ -975,7 +977,7 @@ Overlay-only export (`ViewPng8` with `background_rgba = 0x00000000` and the pict
 
 ### 10.9.3 Performance tests
 
-Render benchmarks live in `tests/perf/render/` on the shared Google Benchmark harness of chapter 14 §14.9 (`bench_render_video_4k`, `bench_overlay_4k_mv_arrows`, `bench_overlay_build`, `bench_render_first_frame`; run by `tools/perf_run.py` on the self-hosted M1 and Android runners of chapter 14 §14.9.2, budgets in `tests/perf/budgets.json`). Fixtures: `synthetic_4k_mv.fb` (518,400 MVs), `synthetic_8k_mv.fb`, `real_4k_hevc_frame.fb` and `real_1080p_hevc_frame.fb` (from `ovt analyze` of corpus streams; chapter 14 §14.3.3; they supply the coded size only, the rendered picture is a deterministic synthetic 10-bit PQ BT.2020 4:2:0 frame, issue #627), 300 frames each with a scripted pan/zoom path; each benchmark reports p50/p95/p99 CPU and GPU times per step of §10.5.8. Inputs and budgets of all four benchmarks (M1 and `pixel-tablet` rows) are defined only in chapter 14 §14.9.3 and `tests/perf/budgets.json` (D19); this chapter repeats no numbers. The per-pass GPU times of §10.5.8 are reported as benchmark counters, not gated.
+Render benchmarks live in `tests/perf/render/` on the shared Google Benchmark harness of chapter 14 §14.9 (`bench_render_video_4k`, `bench_overlay_4k_mv_arrows`, `bench_overlay_build`, `bench_overlay_build_grid`, `bench_render_first_frame`; run by `tools/perf_run.py` on the self-hosted M1 and Android runners of chapter 14 §14.9.2, budgets in `tests/perf/budgets.json`). Fixtures: `synthetic_4k_mv.fb` (518,400 MVs), `synthetic_8k_mv.fb`, `real_4k_hevc_frame.fb` and `real_1080p_hevc_frame.fb` (from `ovt analyze` of corpus streams; chapter 14 §14.3.3; they supply the coded size only, the rendered picture is a deterministic synthetic 10-bit PQ BT.2020 4:2:0 frame, issue #627), 300 frames each with a scripted pan/zoom path; each benchmark reports p50/p95/p99 CPU and GPU times per step of §10.5.8. Inputs and budgets of all five benchmarks (M1 and `pixel-tablet` rows) are defined only in chapter 14 §14.9.3 and `tests/perf/budgets.json` (D19); this chapter repeats no numbers. The per-pass GPU times of §10.5.8 are reported as benchmark counters, not gated.
 
 ### 10.9.4 Manual HDR checklist (release gate, `docs/dev/hdr-checklist.md`)
 
@@ -1277,14 +1279,14 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 
 ### WI-2.438 — Overlay performance benchmarks (`bench_overlay_*`) and budget enforcement
 **Goal:** Extend WI-1.415 with overlay fixtures and the §10.5.8 step table.
-**Overlap:** the benchmarks are named `bench_overlay_4k_mv_arrows` and `bench_overlay_build` (§14.9.3) and gated by `tests/perf/budgets.json` of WI-0.560. See chapter 16 §16.3.
+**Overlap:** the benchmarks are named `bench_overlay_4k_mv_arrows`, `bench_overlay_build` and `bench_overlay_build_grid` (§14.9.3) and gated by `tests/perf/budgets.json` of WI-0.560. See chapter 16 §16.3.
 **Depends on:** WI-2.434, WI-2.433, WI-2.432, WI-1.415.
-**Produces:** `tests/perf/render/bench_overlay.cpp` (`bench_overlay_4k_mv_arrows`, `bench_overlay_build`), budget rows in `tests/perf/budgets.json`, fixture `synthetic_8k_mv.fb`.
-**Interface:** FR-BLK-018 / NFR-003 budgets as rows of `tests/perf/budgets.json` (values and inputs only in chapter 14 §14.9.3, D19: `bench_overlay_4k_mv_arrows`, `bench_overlay_build`).
+**Produces:** `tests/perf/render/bench_overlay.cpp` (`bench_overlay_4k_mv_arrows`, `bench_overlay_build`, `bench_overlay_build_grid`), budget rows in `tests/perf/budgets.json`, fixture `synthetic_8k_mv.fb`.
+**Interface:** FR-BLK-018 / NFR-003 budgets as rows of `tests/perf/budgets.json` (values and inputs only in chapter 14 §14.9.3, D19: `bench_overlay_4k_mv_arrows`, `bench_overlay_build`, `bench_overlay_build_grid`).
 **Steps:** 1. Load `.fb` fixtures. 2. Per-pass timers. 3. 8K culling path check. 4. Budget rows in `tests/perf/budgets.json` (no separate threshold file).
 **Acceptance tests:** 1. Given the chapter 14 §14.9.3 input (`fa_4k_dense.bin`), When `bench_overlay_4k_mv_arrows` runs on the `m1-air-8gb` runner, Then p95 meets its §14.9.3 budget. 2. Given `synthetic_8k_mv.fb` at a 4K viewport, When the culled builder runs, Then instance texture bytes ≤ 48 MB (R-8K-1).
 **Size:** S.
-**Notes / pitfalls:** warm the shader cache before timing (`pl_cache` load) or the first frames dominate p95; report per-pass GPU times as separate benchmark counters.
+**Notes / pitfalls:** warm the shader cache before timing (`pl_cache` load) or the first frames dominate p95; report per-pass GPU times as separate benchmark counters. Ruling #1143 (2026-12-20): `bench_overlay_build` times the cell, heatmap and MV instance arrays only (≤ 8 ms); `build_grid_tree` and `build_selection_rects` are timed by `bench_overlay_build_grid`, whose `tests/perf/budgets.json` value is the idle `m1-air-8gb` (M4 substitute) figure plus 25 %, written when that run is recorded in `docs/acceptance/wi/WI-2.438.md`; if the idle figure exceeds 16 ms, open a follow-up work item for a lazy or viewport-limited grid tree and selection rects (WI-2.437 cache semantics) instead of raising the budget.
 
 ### WI-2.439 — Colour-blind-safe overlay palette and legend data export
 **Goal:** `kOverlayColorsCvd[]` and a C function the GUI uses to build legends.
