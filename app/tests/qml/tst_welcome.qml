@@ -120,7 +120,8 @@ TestCase {
         verify(banners !== null && workspace !== null)
         const column = banners.parent
         tryVerify(function () { return column.height > 200 && workspace.height > 0 })
-        tryCompare(workspace, "height", column.height - banners.height)
+        // A hidden banner column is skipped by the layout (it keeps its last height but takes no room).
+        tryCompare(workspace, "height", column.height - (banners.visible ? banners.height : 0))
         verify(workspace.height > column.height * 0.8)
     }
 
@@ -132,12 +133,13 @@ TestCase {
         verify(!findChild(window, "privacyBanner").visible)
         // Right after dismissal, without waiting for another relayout: no gap is left.
         verifyWorkspaceFills(window)
-        compare(findChild(window, "firstRunBanners").height, 0)
+        verify(!findChild(window, "firstRunBanners").visible)
         compare(findChild(window, "dockWorkspace").height, findChild(window, "firstRunBanners").parent.height)
         // A later launch with the flag already set.
         const again = createTemporaryObject(mainComponent, null)
         verifyWorkspaceFills(again)
-        compare(findChild(again, "firstRunBanners").height, 0)
+        verify(!findChild(again, "firstRunBanners").visible)
+        compare(findChild(again, "dockWorkspace").height, findChild(again, "firstRunBanners").parent.height)
     }
 
     function test_welcomeGoesAwayWhenAFileOpens() {
