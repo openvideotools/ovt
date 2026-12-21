@@ -40,6 +40,10 @@
     {
       "path": "../../third_party/patches/libplacebo/0002-glsl-find-glslang-in-ovt-lib-dirs.patch",
       "type": "patch"
+    },
+    {
+      "path": "../../third_party/patches/libplacebo/0003-opengl-read-framebuffer-and-gles-timer-backport.patch",
+      "type": "patch"
     }
   ]
 }
