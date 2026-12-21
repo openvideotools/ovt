@@ -427,6 +427,44 @@ TEST_CASE(
   CHECK(sv(at(report.checks(), 2).status()) == "fail");
 }
 
+TEST_CASE("verify_mode: an oversized coded_size does not size the heat map (fuzz finding)",
+          "[fast][unit][analysis][verify]") {
+  // FrameInfo.coded_size comes from a plugin or a cache file. A 65 535 x 65 535 claim over 16 x 8 planes once
+  // allocated a 268 MB map on the first mismatch (ovt_fuzz_verify_mode, out of memory); the map follows the luma
+  // plane actually compared instead, and never more than 16 896 samples per side.
+  Spec big;
+  big.coded_w = 65535;
+  big.coded_h = 65535;
+  big.grid = false;
+  const Side a = make(big);
+  Side b = make(big);
+  Plane& y = b.planes.planes["recon-y"];
+  y.set(5, 3, y.get(5, 3) ^ 0x10U);
+  Plane& u = b.planes.planes["recon-u"];
+  u.set(7, 3, u.get(7, 3) ^ 0x01U);  // chroma (7,3) of 8 x 4 scales to luma (14,6): cell (3,1)
+  const verify::FrameResult r = verify::compare_frame(a.input(), b.input(), verify::Options{});
+  CHECK_FALSE(r.ok);
+  CHECK(r.mismatch_cells_w == 4);
+  CHECK(r.mismatch_cells_h == 2);
+  REQUIRE(r.mismatch_map.size() == 8);
+  CHECK(r.mismatch_map[1] == 0x1);
+  CHECK(r.mismatch_map[7] == 0x2);
+
+  // Without a luma plane the absolute bound holds: 16 896 / 4 = 4 224 cells per side at most.
+  Spec chroma_only = big;
+  chroma_only.blob_ids[0] = "";
+  const Side c = make(chroma_only);
+  Side d = make(chroma_only);
+  Plane& du = d.planes.planes["recon-u"];
+  du.set(0, 0, du.get(0, 0) ^ 0x01U);
+  const verify::FrameResult rc = verify::compare_frame(c.input(), d.input(), verify::Options{});
+  CHECK_FALSE(rc.ok);
+  CHECK(rc.mismatch_cells_w == 4224);
+  CHECK(rc.mismatch_cells_h == 4224);
+  CHECK(rc.mismatch_map.size() == static_cast<std::size_t>(4224) * 4224);
+  CHECK(rc.mismatch_map[0] == 0x2);
+}
+
 TEST_CASE("verify_mode: chroma mismatch, tolerance and the 100-position cap", "[fast][unit][analysis][verify]") {
   const Side a = make(Spec{});
   SECTION("a chroma difference sets bit 1 and lands in the luma-scaled cell") {
