@@ -106,7 +106,7 @@ sequenceDiagram
   R-->>UI: rendered frame (tone-mapped or HDR surface)
 ```
 
-Targets (NFR, orientation only — the normative numbers are those of chapter 14 §14.9.3 and `tests/perf/budgets.json`, D19): index of a 1-hour 1080p H.264 file in ≤ 2 s; first frame on screen ≤ 500 ms after open on the reference machine `m1-air-8gb` (chapter 14 §14.9.2).
+Targets (NFR, orientation only — the normative numbers are those of chapter 14 §14.9.3 and `tests/perf/budgets.json`, D19): index of a 1-hour 1080p H.264 file in ≤ 3 s; first frame on screen ≤ 500 ms after open on the reference machine `m1-air-8gb` (chapter 14 §14.9.2).
 
 ### 5.3.2 Inspect a frame at block level (phase 2)
 

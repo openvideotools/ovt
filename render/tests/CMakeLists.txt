@@ -159,3 +159,10 @@ target_sources(ovt_tests_render PRIVATE test_view_transform.cpp)
 # exports with the vendored lodepng (third_party/lodepng), linked statically into the test as well.
 target_sources(ovt_tests_render PRIVATE test_export.cpp)
 target_link_libraries(ovt_tests_render PRIVATE lodepng::lodepng)
+
+# WI-1.575: libplacebo/mpv render parity (§14.4.15) and measure() parity. Real frames decode through the core playback
+# software path; the mpv references, their index render-parity.json and the nits_reference.py output live in
+# tests/golden/render/ (tools/goldens/gen_render.py). [needs-corpus] cases take syn_h265_main10_pq_hdr from the corpus
+# cache (nightly corpora jobs); the pq_patches_1000 cases read the committed pattern.
+target_sources(ovt_tests_render PRIVATE test_render_parity.cpp)
+target_link_libraries(ovt_tests_render PRIVATE ovt_test_support)

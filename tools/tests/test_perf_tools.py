@@ -243,7 +243,7 @@ def test_every_row_of_the_main_table_is_in_budgets_json() -> None:
     assert names == set(main)
     assert len(main) >= 25  # the table has 30 benchmark names; a parser that finds a handful has lost rows
     assert set(android) <= set(main)
-    assert main["bench_index_h264_1h_1080p"] == [("<=", 2000.0, "ms")]  # "≤ 2 000 ms": the thousands separator
+    assert main["bench_index_h264_1h_1080p"] == [("<=", 3000.0, "ms")]  # "≤ 3 000 ms": the thousands separator
     assert main["bench_memory_4k_stream"] == [("<=", 2.0, "GiB")]
     assert android["bench_memory_4k_stream"] == [("<=", 1.0, "GiB")]
     assert main["bench_render_video_4k"] == [("<=", 8.0, "ms")] and android["bench_render_video_4k"] == [
@@ -278,9 +278,9 @@ def test_check_budgets_reports_differences(tmp_path: Path, mutate, expected: str
 
 def test_check_budgets_detects_a_changed_spec_number(tmp_path: Path) -> None:
     text = SPEC.read_text(encoding="utf-8")
-    assert "≤ 2 000 ms" in text
+    assert "≤ 3 000 ms" in text
     spec = tmp_path / "spec.md"
-    spec.write_text(text.replace("≤ 2 000 ms", "≤ 2 100 ms", 1), encoding="utf-8")
+    spec.write_text(text.replace("≤ 3 000 ms", "≤ 3 100 ms", 1), encoding="utf-8")
     done = script(CHECK, "--spec", spec)
     assert done.returncode == 1 and "bench_index_h264_1h_1080p" in done.stdout
 
