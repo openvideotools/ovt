@@ -106,3 +106,17 @@ def test_overlay_combos_pick_a_mode_per_surface(dual_studio: Studio) -> None:
     assert studio.get("dualViewController.modesA.mode") == 3
     assert studio.get("dualViewController.modesB.mode") == 5
     assert "overlay A F3 / B F5" in studio.get("dualStatus.text")
+
+
+@pytest.mark.parametrize("dual", [False, True], ids=["single", "dual"])
+def test_a_key_analyses_the_frame_on_screen(single_studio: Studio, dual: bool) -> None:
+    """The A key (Analyse frame) reaches the analysis host in single and in Dual view (#1180: on a loaded debug build the
+    result takes several seconds, so wait for the job instead of reading the flag at once)."""
+    studio = single_studio
+    if dual:
+        studio.key("Ctrl+D")
+        studio.wait_idle()
+    studio.click("pictureInput")  # the picture takes key focus; a text field would swallow the letter
+    studio.key("A")
+    studio.wait_idle(60000)
+    assert studio.get("OverlayModes.hasAnalysis") is True
