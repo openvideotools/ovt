@@ -90,13 +90,15 @@ jobs:
           CIBW_BEFORE_ALL: bash tools/ci/wheel-before-all.sh
           # One CMake tree per platform (SKBUILD_BUILD_DIR), so libovt_core and the vcpkg/third_party builds happen
           # once and only ovt._core is rebuilt per interpreter. {project} is the checkout (/project in the container).
+          # Linux wheels build without VA-API (OVT_ENABLE_HW_DECODE=OFF): a grafted libva would not match the
+          # distribution's VA drivers. macOS keeps VideoToolbox (a system framework).
           CIBW_ENVIRONMENT_LINUX: >-
             LDFLAGS="-static-libstdc++ -static-libgcc"
             VCPKG_FORCE_SYSTEM_BINARIES=1
             SKBUILD_BUILD_DIR=/project/build/wheel
             CMAKE_ARGS="-DCMAKE_TOOLCHAIN_FILE=/project/third_party/vcpkg/scripts/buildsystems/vcpkg.cmake
             -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_INSTALLED_DIR=/project/build/vcpkg_installed
-            -DOVT_THIRD_PARTY_PREFIX=/project/build/third_party/wheel"
+            -DOVT_THIRD_PARTY_PREFIX=/project/build/third_party/wheel -DOVT_ENABLE_HW_DECODE=OFF"
           CIBW_ENVIRONMENT_MACOS: >-
             MACOSX_DEPLOYMENT_TARGET=13.0
             SKBUILD_BUILD_DIR=$GITHUB_WORKSPACE/build/wheel

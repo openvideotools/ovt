@@ -41,6 +41,8 @@ x86_64/aarch64 and macOS 13.0+ arm64/x86_64). The workflow only builds and tests
 - **No patent-pool codecs in core:** wheels build with `OVT_PATENT_CODECS_IN_CORE=OFF` until the owner's legal check
   of distributing H.264/H.265 decoders in a Python package.
 - No plugins (de265, FFmpeg, libaom), no XPSNR, no UVQ, no GUI and no render module.
+- Linux wheels decode in software only (no VA-API: a bundled libva would not match the system's VA drivers);
+  macOS wheels keep VideoToolbox, which is a system framework.
 - `libstdc++` and `libgcc` are linked statically on Linux, so the wheel does not depend on the build image's
   gcc-toolset runtime.
 
