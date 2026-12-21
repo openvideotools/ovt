@@ -2,6 +2,29 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc99 — 2026-12-20
+
+WI-4.106 split a/b/c (coordinator ruling); its Produces line stops claiming files other WIs own.
+
+- 07 `### WI-4.106` title, Goal, Produces, Notes; new `### WI-4.106b` and `### WI-4.106c` blocks; 16 §16.4 rows; 04 FR-DEC-012 claim row — coordinator split (2026-12-20): a = D.3.19 picture hashes and the `VerifyReport` schema fields (PR #607), b = comparator and report builder (PR #971), c = fuzz target, JSON test, moved `VER-0004` tests and acceptance record (PR #1152); the `--verify-with` flag is WI-2.521's, `ovt verify` WI-4.543's and the GUI "Verify" action chapter 11's, so WI-4.106 no longer lists `cli/src/cmd/analyze.cpp` or a GUI hook; acceptance tests 1–2 are recorded against the comparator harness until the driver exists; the `SPEC-ASSUMPTION(#606)` schema comments go in a follow-up PR after part c.
+- §16.4 counts: 4 → 70, total 424.
+
+PATCH-level: one split record with two new follow-up work items and a Produces correction; no requirement, interface or schema change.
+
+## 1.0.0-rc98 — 2026-12-20
+
+Four accepted `spec-question` answers, the WI-2.489 split and two landed-code notes; three new follow-up work items (WI-2.491, WI-2.486b, WI-2.489b).
+
+- #1128 (12 §12.2.16, §12.1 `CLI-0012` row, §12.1.4, WI-4.544; `schemas/ovt-cli-1.schema.json` + `tools/fbs_to_jsonschema.py`): `ovt doctor` findings are `DEC-PLUGIN-0001` (missing H.264/H.265 plugin) and `CLI-0012` (capability not available: Info when absent, Warning when the probe failed); `--strict` row (exit 1 on any failed probe); `--decode-test` results as `hw_decoders` lines; `ovt_render_probe_json()` returns one `{gpu, displays}` document split by the CLI; the envelope `code` pattern becomes `^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*-[0-9]{4}$` so qualified codes validate; WI-4.544 AT1 adds `displays_json`, AT3 added.
+- #1125 (09 §9.3.4, §9.2.4 schema, FR-VQ-004 row, WI-3.301): rates differ when `max/min − 1 >= 0.001` (inclusive); `match_timestamps` tolerance is max(half the shorter frame duration, `epsilon_seconds`), ties to the earlier frame, one-to-one pairing; odd luma crop origins in subsampled chroma use `floor(x0/sub)`..`ceil((x0+w)/sub)`; Produces lists `bit_depth_hwy.cpp`.
+- #1137 (11 §11.3.20, WI-4.470): chart on QtQuick.Shapes (Qt Graphs optional, not used); snake_case Produces; marker double-click seeks and publishes the trace diagnostics, Diagnostics row selection recorded as an open follow-up.
+- #1121 (11 §11.3.2, §11.4.2, WI-2.486 Notes, WI-2.489, 04 FR-GUI-021 claim row, 16 §16.4): slot B with one file is the active file again, with two or more the first other file; B shares the `AnalysisHost` store for the same stream; `panel_state` round trip is new WI-2.491; `CompareController::setFileB` is new WI-2.486b.
+- WI-2.489 split a/b (coordinator, 2026-12-20): part a = `DualViewController`, `StreamSession::releaseAnalysis`, controller/session/feed tests (PR #1122); new WI-2.489b = QML panes, `PictureDecodeFeed.fileId`, `test_dual_view.py`.
+- 12 WI-1.512 Notes and the rc78 CHANGELOG line: the `ovt::jobs::run` last-error gap (#989) is done (PR #1130). 11 §11.3.3 and WI-2.481 step 4: WI-2.431b landed (PR #1123).
+- §16.4 counts: 2 → 62, total 422.
+
+PATCH-level: four accepted `spec-question` answers, one split and two landed-code notes; one additive JSON-schema pattern fix in `docs/spec/schemas/ovt-cli-1.schema.json` (generator `tools/fbs_to_jsonschema.py` changed identically); no FlatBuffers, C header or CLI-grammar change.
+
 ## 1.0.0-rc97 — 2026-12-20
 
 MINOR-level (FlatBuffers schema, additive): WI-4.106 part a (PR #607) folds in the accepted answer of `spec-question` #606. No public C header, plugin ABI or CLI grammar change; the chapter 7 §7.6.4, chapter 12 §12.2.12 and WI-4.106 **Produces** prose follows in spec-amendment pass 17 (1.0-rc37), which closed #606.
@@ -163,7 +186,7 @@ PATCH-level: spec-amendment pass 53 folds the accepted answer of `spec-question`
 
 - 12 `### WI-1.511b` steps 2–3 — "routed through `ovt::api::guarded()`" defined by shape: a definition is *trivial* (returns no `ovt_status`, no `new`, no throw, no `try`, calls only argument-less handle members and the last-error helpers; `delete` of a handle allowed) or *guarded* (first statement enters `guarded`/`guarded_or`/a wrapper, or `clear_last_error();` followed by a trivial rest or one exception-converting guard); a trivial-shaped function that returns `ovt_status` still clears on entry; the exempt kinds are listed in `ovt/status.h`, with close and free functions exempt only when they do nothing but delete the handle (PR #994 review) — WI-1.511b (#989)
 - 12 §12.3.3 `ovt_last_error` comment — the last error is cleared on entry by every API call except the trivial ones that return no `ovt_status` — chapter 12 (#989)
-- 12 `### WI-1.512` Notes — follow-up: an exception converted inside `ovt::jobs::run` yields a status without a last-error `Diagnostic` (the conversion may run on a pool thread); `jobs::run` should record it on the calling thread before returning — WI-1.512 (#989)
+- 12 `### WI-1.512` Notes — follow-up: an exception converted inside `ovt::jobs::run` yields a status without a last-error `Diagnostic` (the conversion may run on a pool thread); `jobs::run` should record it on the calling thread before returning — WI-1.512 (#989); done by PR #1130 (ac82c54, 2026-12-20)
 - 07 `### WI-1.126c` Notes — the #992 item 1 rule covers every record unit the `*_mp4toannexb` filter copies from the sample entry, the `hvcC` SEI of types 39/40 included, not only parameter sets (`RECORD_UNITS` in `tools/trace_diff.py`; PR #1005 note) — WI-1.126c (#992)
 - 07 `### WI-1.122` follow-up line, new `### WI-1.122b`, 16 §16.4 row — WI-1.122b (PR #777, merged dd6aa05) makes `h264::Dpb::step()` allocation-free in steady state (scratch members, insertion sort for ≤ 64 stores, `RefArena` for the per-frame record vectors of the three builders) so the §7.4.6 allocation audit of WI-1.125 holds; byte-identical output; recorded at Reviewer D's request; phase counts 1 → 129, total 397 — WI-1.122, WI-1.122b
 

@@ -20,16 +20,16 @@ namespace {
 constexpr int kRefreshMs = 500;
 
 bool same_target(const NativeTargetDesc& a, const NativeTargetDesc& b) {
-  return a.native == b.native && a.kind == b.kind && a.handle == b.handle && a.width == b.width &&
-         a.height == b.height && qFuzzyCompare(a.device_pixel_ratio, b.device_pixel_ratio) &&
+  return a.native == b.native && a.kind == b.kind && a.handle == b.handle && a.handle2 == b.handle2 &&
+         a.width == b.width && a.height == b.height && qFuzzyCompare(a.device_pixel_ratio, b.device_pixel_ratio) &&
          a.hdr_capable == b.hdr_capable && qFuzzyCompare(a.headroom, b.headroom) && a.encoding == b.encoding;
 }
 
 }  // namespace
 
-#if !defined(__APPLE__)
-// Phase 1 has the macOS host only (platform/mac_native_host.mm); the Linux host over a VulkanSurface child window is
-// WI-4.450 (chapter 16 §16.3).
+#if !defined(__APPLE__) && !defined(OVT_LINUX_NATIVE_HOST)
+// The macOS host is platform/mac_native_host.mm and the Linux one platform/linux_child_window.cpp (WI-4.450b); other
+// platforms (and a Linux Qt without Vulkan) have none.
 std::unique_ptr<NativeWindowBackend> make_platform_native_backend() {
   return nullptr;
 }
@@ -310,6 +310,7 @@ bool NativeSurfaceHost::ensure_child(QString& why) {
   if (child_ == nullptr) {
     child_ = new QWindow(parent_window_.data());  // NOLINT(cppcoreguidelines-owning-memory): deleted in ~ or on move
     child_->setSurfaceType(backend_->surface_type());
+    backend_->prepare(*child_, *parent_window_);
     // The picture's input stays with the panel's MouseArea under the child window.
     child_->setFlags(Qt::WindowTransparentForInput | Qt::WindowDoesNotAcceptFocus);
     child_->setGeometry(geometry_);
@@ -333,6 +334,7 @@ void NativeSurfaceHost::publish(bool native) {
     const double dpr = parent_window_ != nullptr ? parent_window_->devicePixelRatio() : 1.0;
     next.kind = backend_->target_kind();
     next.handle = handle_;
+    next.handle2 = child_ != nullptr ? backend_->native_handle2(*child_) : nullptr;
     next.device_pixel_ratio = dpr;
     next.width = static_cast<int>(std::lround(geometry_.width() * dpr));
     next.height = static_cast<int>(std::lround(geometry_.height() * dpr));

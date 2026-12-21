@@ -297,6 +297,7 @@ TEST_CASE("render_test_overlay fill and hatch passes (§10.5.2, §10.5.6)", "[fa
         CHECK(std::abs((moved * 5) - span) <= 12);  // 0.2 x the tint, give or take sRGB rounding
       }
     }
+    check_golden(to_rgb(dimmed), "predfill_highlight_intra.png");  // WI-2.431b AT1
     // 0xFF = none: the same output as the WI-2.431 render.
     cfg.highlight_class = 0xFF;
     CHECK(render_with(*surface, &cfg, view).bytes == full.bytes);
