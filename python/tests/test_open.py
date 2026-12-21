@@ -38,7 +38,7 @@ def _stream(name: str, track: int = -1) -> _core.Stream:
 
 
 def test_version_and_api() -> None:
-    """Acceptance test 1. SPEC-ASSUMPTION(#1132): the wheel-facing import check of FR-API-008."""
+    """Acceptance test 1: the wheel-facing import check of FR-API-008 (#1132)."""
     assert isinstance(ovt.__version__, str) and ovt.__version__.count(".") >= 2
     assert ovt.__version__ == _core.version_string()
     assert ovt.api_version[0] == 1 and len(ovt.api_version) == 3
@@ -199,3 +199,53 @@ def test_stream_busy_in_another_thread() -> None:
     finally:
         release.set()
         t.join()
+
+
+# ---- the §12.4.2 object model (WI-4.540 part b) ------------------------------------------------------------------
+
+
+def test_open_container_tracks_and_tree() -> None:
+    with ovt.open(_fixture("h264.mp4")) as c:
+        assert c.format == "isobmff" and c.size == _fixture("h264.mp4").stat().st_size
+        t = c.tracks[0]
+        assert t.codec == "H264" and t.handler == "Video"
+        assert "moov" in [b.fourcc for b in c.tree().root]
+        assert json.dumps(c.tree_json(expand="none"))
+    with pytest.raises(ValueError, match="closed"):
+        _ = c.format
+
+
+@pytest.mark.parametrize(
+    ("name", "codec"), [("h264.264", "H264"), ("hevc.265", "H265"), ("av1.ivf", "AV1"), ("hevc.mp4", "H265")]
+)
+def test_frames_type_is_frametype_name(name: str, codec: str) -> None:
+    """Acceptance test 2: s.frames[0].type is a str from FrameType."""
+    with ovt.open(_fixture(name)) as c:
+        s = c.video
+        assert s.codec == codec
+        frames = s.frames
+        assert len(frames) > 0
+        f0 = frames[0]
+        assert isinstance(f0.type, str) and f0.type in {"I", "P", "B", "Key", "Inter", "IntraOnly", "Switch", "Unknown"}
+        assert f0.id.display_index == 0 and frames[-1].id.display_index == len(frames) - 1
+        idx = s.index()
+        assert idx.codec == codec and json.loads(idx.to_json())["codec"] == codec
+
+
+def test_object_model_units_and_pictures() -> None:
+    with ovt.open(_fixture("hevc.265"), format="annexb") as c:
+        s = c.video
+        sps = next(s.units(type="SPS_NUT"))
+        assert sps.raw and sps.header is not None
+        w = sps.header.find("pic_width_in_luma_samples")
+        assert w is not None and isinstance(w.value, int) and w.value > 0
+        assert sps.header.to_dict()["name"] == sps.header.name and "pic_width" in sps.trace()
+    with ovt.open(_fixture("av1.ivf")) as c:
+        s = c.video
+        pic = s.picture(0)
+        assert pic.y.flags.writeable is False and pic.id[1] == 0
+        assert np.array_equal(s.picture(s.index().display_order[0], order="decode").y, pic.y)
+        assert sum(1 for _ in s.decoder()) == len(s.frames)
+        seen: list[ovt.Progress] = []
+        s.index(rebuild=True, progress=seen.append)
+        assert all(isinstance(p, ovt.Progress) for p in seen)
