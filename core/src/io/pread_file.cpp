@@ -59,12 +59,15 @@ class BufferPool {
   }
 
   void give_back(uint8_t* p) noexcept {
-    {
+    try {
       const std::lock_guard<std::mutex> lock(mutex_);
       if (free_.size() < kMaxSpare) {
         free_.push_back(p);  // capacity reserved in the constructor of the file: no allocation here
         return;
       }
+    } catch (const std::system_error&) {  // std::mutex::lock failed: free the buffer instead of keeping it
+      ::operator delete[](p, std::align_val_t{kBlockAlign});
+      return;
     }
     ::operator delete[](p, std::align_val_t{kBlockAlign});
   }
