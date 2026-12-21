@@ -37,5 +37,5 @@ texture-filter precision, which differs between Vulkan implementations (#1160), 
 
 - The nightly corpora-linux results of AT1 and AT2 (lavapipe) on the merged commit. On corpora-macos (MoltenVK) AT1
   and AT2 skip until that runner has mpv (#1160).
-- AT1 and AT2 on MoltenVK against an mpv capture made on the Mini (`tests/oracles/mpv_capture.py`); needs mpv with
-  libplacebo major 7 on the Mini. WI-1.575 is not Done until that record exists.
+- AT1 on MoltenVK vs a Mini capture from the pinned mpv 0.39 / libplacebo 7.349 (AT2 vs mpv 0.42 on the Mini, 12-21:
+  p99 0.0000, max 0.018; mpv 0.42 is no SDR oracle, p99 113 vs the references). WI-1.575 is not Done until then.
