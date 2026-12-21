@@ -98,7 +98,7 @@ Date: 2026-12-21. APK: `app-foss-arm64-v8a-debug.apk` built at 3346561, with lib
 applied. Without that patch the Mali driver crashes in libplacebo's timer query (`glGetQueryObject*`).
 
 ```console
-D=35021FDHS001B9   # the Fold's serial; the emulator was attached as well
+D=<device serial from adb devices>   # the emulator was attached as well
 ./gradlew :app:assembleFossDebug -Povt.abis=arm64-v8a
 adb -s $D install -r -t app/build/outputs/apk/foss/debug/app-foss-arm64-v8a-debug.apk
 adb -s $D shell setprop debug.ovt.picture_selftest 1
