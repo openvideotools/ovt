@@ -1338,7 +1338,7 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 
 ### WI-1.574b — `ovt dump --md5` CLI test (part b of WI-1.574, §16.2.6)
 **Goal:** `cli/tests/test_dump_md5.py`: `ovt dump <in> --md5` prints the same per-frame and sequence MD5s as the WI-1.574 reference run (`ovt_decode_md5_run --list`) for the fast `md5` entries (#1086).
-**Depends on:** WI-1.574, WI-1.507 (`ovt dump`).
+**Depends on:** WI-1.574, WI-1.507 (`ovt dump`), WI-1.507b (`--no-film-grain`, step 3; #1189).
 **Produces:** `cli/tests/test_dump_md5.py`.
 **Interface:** `ovt dump <in> --md5 [--stage recon --plugin <id> | --sw] [--bitdepth 8|16]` (chapter 12 §12.2.6; `ovt decode` alias) → `<md5>  <decode_index>` lines + sequence MD5 (§14.5.3).
 **Steps:** 1. Run `ovt dump --md5` in `text` and `json` format over the fast `md5` entries. 2. Compare with `ovt_decode_md5_run --list`. 3. `--no-film-grain` and `--bitdepth 16` cases.
