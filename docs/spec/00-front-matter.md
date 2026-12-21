@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc98 (2026-12-20) |
+| **Version** | 1.0-rc99 (2026-12-20) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -152,3 +152,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc96 (2026-12-20) | Spec-amendment pass 71: accepted `spec-question` answer #1126: §15.3 CC-BY-4.0 row allows data tables generated from a specification's machine-readable schema in `core/` with attribution (owner OK 2026-12-20; first case WI-4.200 EBML/Matroska, PR #626); see CHANGELOG.md |
 | 1.0-rc97 (2026-12-20) | WI-4.106 part a / `spec-question` #606: `VerifyFrame` gains `diagnostics`, `mismatch_map_blob`, `mismatch_cells_w`/`mismatch_cells_h` and `VerifyReport` gains `diagnostics` (chapter 6 §6.3, additive fields); the §7.6.4 / §12.2.12 prose follows in spec pass 17; see `CHANGELOG.md`. |
 | 1.0-rc98 (2026-12-20) | Spec-amendment pass 72: accepted `spec-question` answers #1128 (`ovt doctor` codes, `--strict`, envelope code pattern), #1125 (frame-rate threshold, pairing tolerance, chroma crop), #1137 (Buffer panel on QtQuick.Shapes, snake_case), #1121 (Dual view slot B; new WI-2.491, WI-2.486b); WI-2.489 a/b split (new WI-2.489b); landed-code notes for #1130 (WI-1.512) and #1123 (WI-2.431b); see CHANGELOG.md |
+| 1.0-rc99 (2026-12-20) | Spec-amendment pass 73: WI-4.106 a/b/c split recorded (new WI-4.106b, WI-4.106c); WI-4.106 Produces names the owners of the `--verify-with` flag and the GUI action; see CHANGELOG.md |

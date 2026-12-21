@@ -314,6 +314,16 @@ const ovt::fb::VerifyReport& report_of(const std::vector<uint8_t>& buf) {
   return *r;
 }
 
+std::string hex(std::span<const uint8_t> bytes) {
+  static constexpr std::string_view kHex = "0123456789abcdef";
+  std::string out;
+  for (const uint8_t b : bytes) {
+    out.push_back(kHex[b >> 4U]);
+    out.push_back(kHex[b & 0xFU]);
+  }
+  return out;
+}
+
 }  // namespace
 
 // ---- comparator
@@ -587,4 +597,148 @@ TEST_CASE(
   verify::Options opt;
   opt.compare_trees = false;
   CHECK(verify::compare_frame(a.input(), b.input(), opt).ok);
+}
+
+TEST_CASE(
+    "verify_mode: decoded_picture_hash SEI against a plugin's "
+    "reconstruction (VER-0004)",
+    "[fast][unit][analysis][verify]") {
+  const Side a = make(Spec{});
+  const std::array<PlaneView, 3> views = {a.planes.planes.at("recon-y").view(0), a.planes.planes.at("recon-u").view(1),
+                                          a.planes.planes.at("recon-v").view(2)};
+  ovt::syntax::h265::DecodedPictureHash sei;
+  sei.num_components = 3;
+  SECTION("MD5 pass and fail") {
+    sei.hash_type = 0;
+    for (std::size_t c = 0; c < 3; ++c) {
+      sei.picture_md5[c] = ovt::decode::plane_md5(views[c]);
+    }
+    verify::FrameResult r;
+    verify::check_picture_hash(a.input(), sei, r);
+    CHECK(r.hash == verify::CheckStatus::Pass);
+    CHECK(r.ok);
+    CHECK(r.declared_hash == r.computed_hash);
+    CHECK(r.declared_hash.starts_with("md5:"));
+    CHECK(r.frame.decode_index() == 7);
+
+    sei.picture_md5[2][0] ^= 1U;
+    verify::FrameResult bad;
+    verify::check_picture_hash(a.input(), sei, bad);
+    CHECK(bad.hash == verify::CheckStatus::Fail);
+    CHECK_FALSE(bad.ok);
+    REQUIRE(bad.diagnostics.size() == 1);
+    CHECK(bad.diagnostics[0].code == "VER-0004");
+    CHECK(bad.diagnostics[0].message == "decoded picture hash mismatch (plugin de265)");
+    CHECK(bad.declared_hash != bad.computed_hash);
+  }
+  SECTION("CRC and checksum kinds") {
+    sei.hash_type = 1;
+    for (std::size_t c = 0; c < 3; ++c) {
+      sei.picture_crc[c] = ovt::decode::plane_crc(views[c]);
+    }
+    verify::FrameResult r;
+    verify::check_picture_hash(a.input(), sei, r);
+    CHECK(r.hash == verify::CheckStatus::Pass);
+    CHECK(r.computed_hash.starts_with("crc:"));
+    sei.hash_type = 2;
+    for (std::size_t c = 0; c < 3; ++c) {
+      sei.picture_checksum[c] = ovt::decode::plane_checksum(views[c]);
+    }
+    verify::FrameResult r2;
+    verify::check_picture_hash(a.input(), sei, r2);
+    CHECK(r2.hash == verify::CheckStatus::Pass);
+    CHECK(r2.computed_hash.starts_with("checksum:"));
+  }
+  SECTION("4:0:0 hashes one component only") {
+    sei.hash_type = 0;
+    sei.num_components = 1;
+    sei.picture_md5[0] = ovt::decode::plane_md5(views[0]);
+    Spec mono;
+    mono.chroma_format = 0;
+    mono.blob_ids[1] = "";
+    mono.blob_ids[2] = "";
+    const Side m = make(mono);
+    verify::FrameResult r;
+    verify::check_picture_hash(m.input(), sei, r);
+    CHECK(r.hash == verify::CheckStatus::Pass);
+    CHECK(r.computed_hash == "md5:" + hex(sei.picture_md5[0]));
+  }
+  SECTION("reserved hash_type or missing planes leave the check Skipped") {
+    sei.hash_type = 5;
+    verify::FrameResult r;
+    verify::check_picture_hash(a.input(), sei, r);
+    CHECK(r.hash == verify::CheckStatus::Skipped);
+    CHECK(r.ok);
+    sei.hash_type = 0;
+    Spec no_planes;
+    no_planes.blob_ids = {"", "", ""};
+    const Side n = make(no_planes);
+    verify::FrameResult r2;
+    verify::check_picture_hash(n.input(), sei, r2);
+    CHECK(r2.hash == verify::CheckStatus::Skipped);
+    CHECK(r2.declared_hash.empty());
+  }
+  SECTION(
+      "the report derives the hash check from the frames and keeps the "
+      "hash strings") {
+    sei.hash_type = 0;
+    for (std::size_t c = 0; c < 3; ++c) {
+      sei.picture_md5[c] = ovt::decode::plane_md5(views[c]);
+    }
+    verify::FrameResult good;
+    verify::check_picture_hash(a.input(), sei, good);
+    sei.picture_md5[0][5] ^= 0x80U;
+    verify::FrameResult bad;
+    verify::check_picture_hash(a.input(), sei, bad);
+    verify::ReportBuilder rb("hash_sei", "de265", "", 0);
+    rb.add_frame(good);
+    rb.add_frame(bad);
+    rb.add_diagnostic(verify::Diag{ovt::fb::Severity::Warning, "VER-0004", "stream-level note", ""});
+    CHECK_FALSE(rb.all_passed());
+    CHECK(rb.frames_ok() == 1);
+    CHECK(rb.frames_failed() == 1);
+    const std::vector<uint8_t> buf = rb.finish();
+    const ovt::fb::VerifyReport& report = report_of(buf);
+    CHECK(sv(at(report.checks(), 0).status()) == "fail");
+    CHECK(sv(at(report.checks(), 0).detail()) == "1 of 2 frames differ");
+    CHECK(sv(at(report.checks(), 2).status()) == "skipped");
+    CHECK(sv(at(report.frames(), 1).declared_hash()) != sv(at(report.frames(), 1).computed_hash()));
+    CHECK(sv(at(report.frames(), 0).declared_hash()) == sv(at(report.frames(), 0).computed_hash()));
+    REQUIRE(count(report.diagnostics()) == 1);
+    CHECK(sv(at(report.diagnostics(), 0).message()) == "stream-level note");
+    CHECK(at(report.diagnostics(), 0).severity() == ovt::fb::Severity::Warning);
+    // An explicit override wins over the derived status.
+    verify::ReportBuilder rb2("hash_sei", "de265", "", 0);
+    rb2.add_frame(bad);
+    rb2.set_check("hash", verify::CheckStatus::Skipped, "manual");
+    rb2.set_check("levels", verify::CheckStatus::Pass);
+    CHECK(rb2.all_passed());
+    const std::vector<uint8_t> buf2 = rb2.finish();
+    const ovt::fb::VerifyReport& r2 = report_of(buf2);
+    CHECK(sv(at(r2.checks(), 0).detail()) == "manual");
+    CHECK(sv(at(r2.checks(), 1).status()) == "pass");
+    CHECK_THROWS_AS(rb2.set_check("bogus", verify::CheckStatus::Pass), std::invalid_argument);
+  }
+}
+
+TEST_CASE("verify_mode: an invalid FrameAnalysis buffer is rejected", "[fast][unit][analysis][verify]") {
+  const Side a = make(Spec{});
+  const std::vector<uint8_t> junk = {1, 2, 3, 4, 5, 6, 7, 8};
+  const verify::FrameInput bad{junk, {}, "x"};
+  CHECK_THROWS_AS(verify::compare_frame(a.input(), bad, verify::Options{}), std::invalid_argument);
+  CHECK_THROWS_AS(verify::compare_frame(bad, a.input(), verify::Options{}), std::invalid_argument);
+  const verify::FrameInput empty{{}, {}, ""};
+  CHECK_THROWS_AS(verify::compare_frame(empty, a.input(), verify::Options{}), std::invalid_argument);
+  std::vector<uint8_t> shifted(1, 0);
+  shifted.insert(shifted.end(), a.fb.begin(), a.fb.end());
+  const verify::FrameInput misaligned{std::span<const uint8_t>(shifted).subspan(1), {}, ""};
+  CHECK_THROWS_AS(verify::compare_frame(misaligned, a.input(), verify::Options{}), std::invalid_argument);
+  ovt::syntax::h265::DecodedPictureHash sei;
+  verify::FrameResult r;
+  CHECK_THROWS_AS(verify::check_picture_hash(bad, sei, r), std::invalid_argument);
+  // A plugin without a lookup compares grids and trees only.
+  const verify::FrameInput no_lookup{a.fb, {}, ""};
+  const verify::FrameResult r2 = verify::compare_frame(no_lookup, a.input(), verify::Options{});
+  CHECK(r2.ok);
+  CHECK(r2.planes_compared_mask == 0);
 }

@@ -15,10 +15,12 @@
 
 #include <QCoreApplication>
 #include <QGuiApplication>
+#include <QLatin1String>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QRect>
 #include <QSignalSpy>
+#include <QString>
 #include <QSurface>
 #include <QWindow>
 #include <QtTest/QTest>
@@ -369,3 +371,70 @@ TEST_CASE("WI-1.463b AT2 (automated half): only the focused monitor window's hos
   CHECK_FALSE(monitor_host->native());
   CHECK(main_targets.count() == 0);
 }
+
+// ---- WI-4.450b: the backend hooks of the Linux host, and the Linux backend itself
+// ------------------------------------
+namespace {
+
+// A backend with a second handle (Linux: the VkInstance) that records the prepare() call before create().
+struct TwoHandleBackend final : NativeWindowBackend {
+  static int surface;
+  static int instance;
+  QWindow* prepared_child = nullptr;
+  QWindow* prepared_parent = nullptr;
+  bool created_at_prepare = true;
+
+  [[nodiscard]] QSurface::SurfaceType surface_type() const override { return QSurface::RasterSurface; }
+  [[nodiscard]] int target_kind() const override { return 4; }  // DisplayTarget::Kind::VulkanSurface
+  void prepare(QWindow& child, QWindow& parent) override {
+    prepared_child = &child;
+    prepared_parent = &parent;
+    created_at_prepare = child.handle() != nullptr;
+  }
+  [[nodiscard]] void* native_handle(QWindow& /*window*/, QString& /*error*/) override { return &surface; }
+  [[nodiscard]] void* native_handle2(QWindow& /*window*/) override { return &instance; }
+};
+int TwoHandleBackend::surface = 0;
+int TwoHandleBackend::instance = 0;
+
+}  // namespace
+
+TEST_CASE("WI-4.450b: the child window is prepared before it is created and the target carries native2",
+          "[fast][gui][native]") {
+  Scene scene;
+  scene.show();
+  auto owned = std::make_unique<TwoHandleBackend>();
+  TwoHandleBackend* backend = owned.get();
+  NativeSurfaceHost host(std::move(owned), nullptr);
+  host.set_item(scene.picture);
+  host.set_overlay(scene.overlay);
+  host.set_hdr_capable(true);
+  host.set_requested(true);
+  REQUIRE(host.native());
+  CHECK(backend->prepared_child == host.childWindow());
+  CHECK(backend->prepared_parent == &scene.window);
+  CHECK_FALSE(backend->created_at_prepare);  // QWindow::setVulkanInstance must come before create()
+  CHECK(host.target().kind == 4);
+  CHECK(host.target().handle == &TwoHandleBackend::surface);
+  CHECK(host.target().handle2 == &TwoHandleBackend::instance);
+}
+
+#if defined(OVT_LINUX_NATIVE_HOST)
+TEST_CASE("WI-4.450b: the Linux backend makes VulkanSurface windows and needs a Wayland session",
+          "[fast][gui][native]") {
+  static_cast<void>(app());
+  auto backend = ovt::app::make_platform_native_backend();
+  REQUIRE(backend != nullptr);
+  CHECK(backend->surface_type() == QSurface::VulkanSurface);
+  CHECK(backend->target_kind() == 4);  // DisplayTarget::Kind::VulkanSurface
+  // The test platform (offscreen, or xcb under xvfb) is not Wayland: no handle, and the reason says why.
+  QWindow window;
+  QString error;
+  CHECK(backend->native_handle(window, error) == nullptr);
+  if (QGuiApplication::platformName() == QLatin1String("xcb")) {
+    CHECK(error == QStringLiteral("X11 session"));  // WI-4.450 AT2, app side
+  } else {
+    CHECK(error.contains(QStringLiteral("Wayland")));
+  }
+}
+#endif

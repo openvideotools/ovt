@@ -21,7 +21,6 @@ import os
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
 import time
 from collections.abc import Iterator
@@ -143,9 +142,9 @@ def launch_studio(
     """Start ``exe --test-ipc <socket>`` and connect. Offscreen, stub renderer, private settings directory."""
     sock_path = str(workdir / "ipc.sock")
     env = dict(os.environ)
-    env.setdefault("QT_QPA_PLATFORM", "offscreen" if sys.platform.startswith("linux") else "")
-    if not env["QT_QPA_PLATFORM"]:
-        del env["QT_QPA_PLATFORM"]
+    # Offscreen on every platform: on a real cocoa session over ssh the window never becomes active, so no window
+    # shortcut fires (WI-2.489 Mini run). Export QT_QPA_PLATFORM to run against a real display.
+    env.setdefault("QT_QPA_PLATFORM", "offscreen")
     env.update(
         {"OVT_RENDER_STUB": "1", "OVT_CONFIG_DIR": str(workdir / "config"), "QT_SCALE_FACTOR": "1", "QT_FONT_DPI": "96"}
     )

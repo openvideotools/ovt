@@ -6,8 +6,7 @@
 // geometry. Scaling, chroma upsampling, range and colour conversion are WI-3.302 (zimg); a pair that needs one of
 // them is refused here with OVT_E_UNSUPPORTED. Internal header of the metrics module (not installed).
 //
-// SPEC-ASSUMPTION(#1125): frame-rate "differs" at exactly 0.1 %, the match_timestamps tolerance and odd chroma
-// crop origins; the answers are in the comments of frame_pairing.cpp and crop.cpp.
+// Crop origins, the frame-rate comparison and the match_timestamps tolerance follow §9.3.4 and WI-3.301 (#1125).
 
 #ifndef OVT_SRC_METRICS_NORMALIZE_PIPELINE_H
 #define OVT_SRC_METRICS_NORMALIZE_PIPELINE_H
