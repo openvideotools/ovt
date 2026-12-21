@@ -1506,7 +1506,7 @@ Pinning: the frame currently displayed and the A/B comparison frames are pinned.
   cache.json                                    cache-wide: {"cache_format": 1, "size_cap_bytes": N, "entries": [{"source_hash": "...", "last_used": "<ISO-8601 UTC>", "bytes": N}]}
   <source_hash>/                                64 lowercase hex chars
     meta.json                                   see 6.7.2
-    index.fb                                    StreamIndex FlatBuffer, size-prefixed, identifier "OVTI", UNCOMPRESSED (mmap-ed on open)
+    index.fb                                    StreamIndex FlatBuffer, size-prefixed, identifier "OVTI", UNCOMPRESSED (mmap-ed on open); the FR-GEN-005 default track only — an explicit --track builds without the cache (#1174)
     container.fb.zst                            ContainerRoot FlatBuffer ("OVTC"), zstd
     frames/
       <decode_index>.fa.zst                     FrameAnalysis ("OVTA"), size-prefixed, zstd level 3; <decode_index> = 8-digit zero-padded decimal, e.g. 00000142.fa.zst
