@@ -9,6 +9,7 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <cstring>
 #include <list>
@@ -20,7 +21,6 @@
 #include <system_error>
 #include <unordered_map>
 #include <utility>
-#include <vector>
 
 #include "io_backends.hpp"
 
@@ -37,8 +37,8 @@ class BufferPool {
  public:
   BufferPool() = default;
   ~BufferPool() {
-    for (uint8_t* p : free_) {
-      ::operator delete[](p, std::align_val_t{kBlockAlign});
+    for (size_t i = 0; i < count_; ++i) {
+      ::operator delete[](free_.at(i), std::align_val_t{kBlockAlign});
     }
   }
   BufferPool(const BufferPool&) = delete;
@@ -49,10 +49,8 @@ class BufferPool {
   [[nodiscard]] uint8_t* take() {
     {
       const std::lock_guard<std::mutex> lock(mutex_);
-      if (!free_.empty()) {
-        uint8_t* p = free_.back();
-        free_.pop_back();
-        return p;
+      if (count_ > 0) {
+        return free_.at(--count_);
       }
     }
     return static_cast<uint8_t*>(::operator new[](kBlockSize, std::align_val_t{kBlockAlign}));
@@ -61,23 +59,22 @@ class BufferPool {
   void give_back(uint8_t* p) noexcept {
     try {
       const std::lock_guard<std::mutex> lock(mutex_);
-      if (free_.size() < kMaxSpare) {
-        free_.push_back(p);  // capacity reserved in the constructor of the file: no allocation here
+      if (count_ < kMaxSpare) {
+        free_.at(count_++) = p;
         return;
       }
-    } catch (const std::system_error&) {  // std::mutex::lock failed: free the buffer instead of keeping it
+    } catch (...) {  // std::mutex::lock failed (std::system_error): free the buffer instead of keeping it
       ::operator delete[](p, std::align_val_t{kBlockAlign});
       return;
     }
     ::operator delete[](p, std::align_val_t{kBlockAlign});
   }
 
-  void reserve() { free_.reserve(kMaxSpare); }
-
  private:
   static constexpr size_t kMaxSpare = 4;
   std::mutex mutex_;
-  std::vector<uint8_t*> free_;
+  std::array<uint8_t*, kMaxSpare> free_{};
+  size_t count_ = 0;
 };
 
 // One cache block. Shared with the Holders that view() hands out, so eviction never invalidates a view.
@@ -102,9 +99,7 @@ class Block {
 class PreadFile final : public RandomAccessFile {
  public:
   PreadFile(int fd, bool owns_fd, FileInfo info)
-      : RandomAccessFile(std::move(info)), fd_(fd), owns_fd_(owns_fd), pool_(std::make_shared<BufferPool>()) {
-    pool_->reserve();
-  }
+      : RandomAccessFile(std::move(info)), fd_(fd), owns_fd_(owns_fd), pool_(std::make_shared<BufferPool>()) {}
 
   ~PreadFile() override {
     if (owns_fd_) {
