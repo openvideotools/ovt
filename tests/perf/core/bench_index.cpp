@@ -18,6 +18,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include <unistd.h>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -277,7 +278,7 @@ std::string stand_in_file() {
   Bytes mdat_header;
   put32(mdat_header, static_cast<uint32_t>(8 + uint64_t{kFrames} * kSampleBytes));
   put(mdat_header, "mdat");
-  const fs::path path = fs::temp_directory_path() / "ovt_bench_index_h264_1h.mp4";
+  const fs::path path = fs::temp_directory_path() / ("ovt_bench_index_h264_1h_" + std::to_string(::getpid()) + ".mp4");
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   const auto write = [&out](const Bytes& b) {
     out.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));

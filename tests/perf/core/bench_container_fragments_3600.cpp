@@ -10,6 +10,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include <unistd.h>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -67,7 +68,8 @@ Bytes fragment(uint32_t seq) {
 
 // The stand-in file; returns its path, or an empty string when it cannot be created.
 std::string synthetic_file() {
-  const fs::path path = fs::temp_directory_path() / "ovt_bench_container_fragments_3600.mp4";
+  const fs::path path =
+      fs::temp_directory_path() / ("ovt_bench_container_fragments_3600_" + std::to_string(::getpid()) + ".mp4");
   std::ofstream out(path, std::ios::binary | std::ios::trunc);
   const auto write = [&out](const Bytes& b) {
     out.write(reinterpret_cast<const char*>(b.data()), static_cast<std::streamsize>(b.size()));

@@ -1279,10 +1279,10 @@ int main(int argc, char** argv) {
 
 | Item | Decision |
 |---|---|
-| Binding technology | **pybind11** (vcpkg port `pybind11`, BSD-3) over the **C API only** (no C++ internals), in `python/src/_core.cpp` → extension module `ovt._core`. Pure-Python layer `python/ovt/*.py` provides the object model. |
+| Binding technology | **pybind11** (header-only, BSD-3-Clause; taken from PyPI and pinned in `python/pyproject.toml` `build-system.requires` and in `tools/requirements-test.txt`, no vcpkg port — the vcpkg port would build its own CPython, which is not the interpreter the extension must match, #1133) over the **C API only** (no C++ internals), in `python/src/_core.cpp` → extension module `ovt._core`. Pure-Python layer `python/ovt/*.py` provides the object model. |
 | Python versions | CPython 3.11, 3.12, 3.13 — **one wheel per interpreter version and platform** (`cibuildwheel` `CIBW_BUILD="cp311-* cp312-* cp313-*"`). pybind11 (verified 2.13) does not support the Limited API / abi3, so a single abi3 wheel is not possible; 3.11 is the oldest supported interpreter (D5). |
 | Wheels | `macosx_13_0_arm64`, `macosx_13_0_x86_64` (`MACOSX_DEPLOYMENT_TARGET=13.0`, equal to the app's deployment target, chapter 13 §13.1), `manylinux_2_28_x86_64`, `manylinux_2_28_aarch64` — 12 files per release (3 interpreters × 4 platforms). manylinux_2_28 caps the system `libstdc++` at `GLIBCXX_3.4.25` (GCC 8), so the extension and the bundled `libovt_core` are built with `-static-libstdc++ -static-libgcc` and `auditwheel repair` is the gate. Built by **cibuildwheel** in CI (chapter 13 §13.7.1). **No Android wheel** (Android uses the Qt app; `ovt_py` is not built in android presets). Windows is a non-target. |
-| Bundled native code | `libovt_core`, the LGPL FFmpeg core flavour as the split build (`OVT_PATENT_CODECS_IN_CORE=OFF`): demux + AV1/VP9 playback, no AVC/HEVC decoder, until the owner's legal check of a wheel with pool-covered decoders (chapter 15 POL-PAT-2), `libovt_plugin_aom`, libvmaf, zimg, ONNX Runtime (x86_64/arm64 CPU EP). **No AVC/HEVC decoder plugins** (ADR-015): they are found via `OVT_PLUGIN_PATH` / `ovt.plugins.add_path()` or installed by the `ovt-codecs` optional extra that downloads the codec pack from the project's release page with SHA-256 verification (`pip install ovt[codecs]` runs nothing at install time; the download happens on first `ovt.plugins.install_codec_pack()` call and prints the patent notice). |
+| Bundled native code | `libovt_core` (the shared library: `ovt_py` links `ovt::core` through the C API only; the wheel places it beside `ovt/_core*.so` with RPATH `$ORIGIN` / `@loader_path`, and `auditwheel` / `delocate` pull in its dependencies; there is no `ovt_core_static` link, #1133), the LGPL FFmpeg core flavour as the split build (`OVT_PATENT_CODECS_IN_CORE=OFF`): demux + AV1/VP9 playback, no AVC/HEVC decoder, until the owner's legal check of a wheel with pool-covered decoders (chapter 15 POL-PAT-2), `libovt_plugin_aom`, libvmaf, zimg, ONNX Runtime (x86_64/arm64 CPU EP). **No AVC/HEVC decoder plugins** (ADR-015): they are found via `OVT_PLUGIN_PATH` / `ovt.plugins.add_path()` or installed by the `ovt-codecs` optional extra that downloads the codec pack from the project's release page with SHA-256 verification (`pip install ovt[codecs]` runs nothing at install time; the download happens on first `ovt.plugins.install_codec_pack()` call and prints the patent notice). |
 | Licence | `python/` is GPL-3.0-or-later (ADR-002); the wheel's `METADATA` `License-Expression: GPL-3.0-or-later`; `THIRD_PARTY_NOTICES.md` and AOM `PATENTS` in the wheel's `.dist-info/licenses/`. |
 | Dependencies | `numpy >= 1.24` (required), `flatbuffers >= 24.3` (required, for generated readers), optional extras: `plot` (`matplotlib`), `pandas`, `codecs`. |
 | Build | `pyproject.toml` with **scikit-build-core**; `cmake --preset <platform>-release -DOVT_BUILD_PYTHON=ON` builds `ovt_py` as target; `pip wheel python/` works from an already configured build tree when scikit-build-core's `build-dir` setting (environment variable `SKBUILD_BUILD_DIR`) points at it; otherwise scikit-build-core configures its own tree. |
@@ -1692,14 +1692,44 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 **Size:** S.
 **Notes / pitfalls:** Pushed planes are borrowed for the duration of the call only (D4): the host copies or scores synchronously; a caller that frees the buffer after `ovt_metrics_push` returns is correct. Mixed push/stream use on one job is `OVT_E_INVALID_ARG`.
 ### WI-4.540 — Python package skeleton, pybind11 bindings, wheels
-**Goal:** Build `ovt._core` over the C API with the object model of §12.4.2 for `open/Container/Stream/index/frames/unit/picture`.
+**Goal:** Build `ovt._core` over the C API with the object model of §12.4.2 for `open/Container/Stream/index/frames/unit/picture`. Split by the coordinator (2026-12-20, §16.2.6) into three parts delivered one after another on one branch: WI-4.540a = package skeleton and `_core` bindings (PR #1135), WI-4.540b = pure-Python object model, WI-4.540c = wheels workflow. WI-4.540 is Done when all three are.
 **Depends on:** WI-1.511, WI-1.512.
 **Produces:** `python/pyproject.toml`, `python/CMakeLists.txt` (target `ovt_py`), `python/src/_core.cpp`, `python/ovt/{__init__,_errors,_fb,_container,_stream,_picture}.py`, `python/ovt/_core.pyi`, `python/ovt/py.typed`, `python/tests/test_open.py`, `.github/workflows/wheels.yml` (chapter 13).
 **Interface:** §12.4.2.
 **Steps:** 1. scikit-build-core config, one extension per interpreter (`CIBW_BUILD="cp311-* cp312-* cp313-*"`); 2. holder classes with buffer protocol; 3. exception mapping; 4. generated FlatBuffers Python comes from WI-0.083/WI-0.095 under `python/ovt/fb/` (chapter 06; no `ovt/_fb/` copy, chapter 16 §16.3.13); 5. dataclass views; 6. GIL release; 7. cibuildwheel matrix; 8. `auditwheel`/`delocate` bundling of `libovt_core` + deps; 9. stubs + mypy.
-**Acceptance tests:** 1. Given the FR-API-001 acceptance line (chapter 04), When it is run against the wheel, Then it passes. 2. Given `s.frames[0]`, When read, Then `.type` is a `str` from `FrameType`. 3. Given `Picture.y`, When its flags and base are inspected, Then `y.flags.writeable is False` and `y.base` keeps the picture alive (`del pic; next(decoder); y.sum()` works — the capsule's `ovt_picture_release` runs only when the last view dies).
+**Acceptance tests:** 1. Given a wheel built by `wheels.yml`, When `pip install ovt-*.whl && python -c "import ovt; print(ovt.__version__)"` runs on that platform's runner (the FR-API-008 acceptance line; `python/tests/test_open.py::test_version_and_api`, CTest `python_api_pytest`, is the same check run by the cibuildwheel test command against every repaired wheel; #1132), Then it exits 0. 2. Given `s.frames[0]`, When read, Then `.type` is a `str` from `FrameType`. 3. Given `Picture.y`, When its flags and base are inspected, Then `y.flags.writeable is False` and `y.base` keeps the picture alive (`del pic; next(decoder); y.sum()` works — the capsule's `ovt_picture_release` runs only when the last view dies).
 **Size:** L.
 **Notes / pitfalls:** pybind11 does not support `Py_LIMITED_API`, so there is no abi3 wheel: build one extension per supported CPython (3.11–3.13) and add a new `cp3xx-*` entry when a new CPython is released. `auditwheel` rejects a wheel that links the system `libstdc++` newer than `GLIBCXX_3.4.25` — link it statically (§12.4.1). Record both in `python/README.md`. **Overlap:** step 4 reuses `python/ovt/fb/` produced by WI-0.083/WI-0.095; do not vendor a second generated copy under `ovt/_fb/`. See chapter 16 §16.3.
+
+### WI-4.540a — Python package skeleton and `ovt._core` bindings (part a of WI-4.540, §16.2.6, PR #1135)
+**Goal:** Steps 1, 2, 3, 6 and 9 of WI-4.540: scikit-build-core package, the pybind11 extension over the C API with holder classes, exception mapping, GIL release and stubs.
+**Depends on:** WI-1.511, WI-1.512.
+**Produces:** `python/pyproject.toml`, `python/CMakeLists.txt` (target `ovt_py`), `python/src/_core.cpp`, `python/ovt/{__init__,_errors}.py`, `python/ovt/_core.pyi`, `python/ovt/py.typed`, `python/tests/test_open.py`; the pybind11 pin in `tools/requirements-test.txt` and `third_party/VERSIONS.md` (#1133).
+**Interface:** §12.4.1, §12.4.2.
+**Steps:** steps 1, 2, 3, 6 and 9 of WI-4.540.
+**Acceptance tests:** WI-4.540 acceptance tests 1 (the FR-API-008 import and version check, #1132) and 3 (`Picture.y` view: `writeable` False, `base` keeps the picture alive), both run against the build tree (`python/tests/test_open.py`, CTest `python_api_pytest`).
+**Size:** M.
+**Notes / pitfalls:** as WI-4.540; pybind11 comes from PyPI, `ovt_py` links the shared `ovt::core` (#1133).
+
+### WI-4.540b — Python object model: `_fb`, `_container`, `_stream`, `_picture` (part b of WI-4.540, §16.2.6)
+**Goal:** Step 5 of WI-4.540: the dataclass views over `python/ovt/fb/` (WI-0.095; no `ovt/_fb/` copy) and the full `__init__` exports.
+**Depends on:** WI-4.540a.
+**Produces:** `python/ovt/{_fb,_container,_stream,_picture}.py`, the full `__init__` exports, object-model tests appended to `python/tests/test_open.py`.
+**Interface:** §12.4.2.
+**Steps:** step 5 of WI-4.540.
+**Acceptance tests:** WI-4.540 acceptance test 2 (`s.frames[0].type` is a `str` from `FrameType`).
+**Size:** S.
+**Notes / pitfalls:** as WI-4.540 (Overlap: `python/ovt/fb/` is WI-0.083/WI-0.095's).
+
+### WI-4.540c — Wheels workflow (`wheels.yml`, cibuildwheel, repair) (part c of WI-4.540, §16.2.6)
+**Goal:** Steps 7 and 8 of WI-4.540: the cibuildwheel matrix and `auditwheel` / `delocate` bundling of the shared `libovt_core` and its dependencies.
+**Depends on:** WI-4.540b.
+**Produces:** `.github/workflows/wheels.yml`, `python/README.md`, `tools/ci/wheel-before-all.sh`.
+**Interface:** chapter 13 §13.7.1 `python-wheels` row; §12.4.1 Wheels and Bundled native code rows.
+**Steps:** steps 7 and 8 of WI-4.540.
+**Acceptance tests:** WI-4.540 acceptance test 1 run against the installed wheel as cibuildwheel's test step (`pytest python/tests/test_open.py` on cp311–cp313, manylinux_2_28 and macOS 13.0).
+**Size:** M.
+**Notes / pitfalls:** deviations from the §13.7.1 `python-wheels` row, recorded here until the owner rules: build only — no PyPI trusted-publishing step and no `id-token` permission (publishing waits for the owner); pull requests build the Linux x86_64 wheels only, pushes to `main` and tags the full matrix; the wheel's core is built with `OVT_PATENT_CODECS_IN_CORE=OFF` and without plugins or UVQ (§12.4.1 Bundled native code).
 ### WI-4.541 — Python analysis bindings (`FrameAnalysis`, zero-copy grids, planes, YUView export)
 **Goal:** §12.4.2 `Stream.analyze/analyze_range`, `FrameAnalysis`, `plane()`, `to_yuview_csv`, `block_at`.
 **Depends on:** WI-4.540, WI-2.523.

@@ -6,6 +6,7 @@
 // calls that fail an argument check before reaching the module and entry points that WI-1.511 left unguarded.
 // Links libovt_core alone, through the exported C API.
 
+#include <unistd.h>
 #include <catch2/catch_test_macros.hpp>
 #include <filesystem>
 #include <fstream>
@@ -48,7 +49,8 @@ TEST_CASE("last error: ovt_file_open on a missing path is API-0004 with the IoEr
     REQUIRE(std::string(ovt_last_error_json()) == first);
   }
   SECTION("a following successful call clears it") {
-    const auto path = std::filesystem::temp_directory_path() / "ovt_last_error_test.bin";
+    const auto path =
+        std::filesystem::temp_directory_path() / ("ovt_last_error_test_" + std::to_string(::getpid()) + ".bin");
     std::ofstream(path, std::ios::binary) << "ovt";
     ovt_File* file = nullptr;
     REQUIRE(ovt_file_open(path.string().c_str(), &file) == OVT_OK);

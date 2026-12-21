@@ -6,7 +6,7 @@
 
 # ---- WI-4.540: ovt_py --------------------------------------------------------------------------------------------
 # OVT_BUILD_PYTHON=ON requires Python >= 3.11 development files and pybind11 (the wheel build, chapter 12 §12.4.1).
-# SPEC-ASSUMPTION(#1133): pybind11 comes from PyPI (python -m pybind11 --cmakedir), not the vcpkg port, and ovt_py links
+# pybind11 comes from PyPI (python -m pybind11 --cmakedir), not the vcpkg port (#1133), and ovt_py links
 # the shared ovt::core that the wheel bundles.
 # Without it, a test build still compiles and tests ovt_py when both are found (pip install -r
 # tools/requirements-test.txt brings pybind11), so CI covers the bindings; sanitizer, fuzz, Android and
@@ -54,7 +54,8 @@ if(OVT_PY_ENABLED)
       set_target_properties(ovt_py PROPERTIES INSTALL_RPATH "$ORIGIN")
     endif()
     install(TARGETS ovt_py LIBRARY DESTINATION ovt COMPONENT python)
-    install(FILES ovt/__init__.py ovt/_errors.py ovt/_core.pyi ovt/py.typed DESTINATION ovt COMPONENT python)
+    install(FILES ovt/__init__.py ovt/_container.py ovt/_errors.py ovt/_fb.py ovt/_picture.py ovt/_stream.py
+                  ovt/_core.pyi ovt/py.typed DESTINATION ovt COMPONENT python)
   endif()
 endif()
 
