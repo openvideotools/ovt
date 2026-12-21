@@ -82,7 +82,7 @@ void PictureOverlayFeed::refresh() {
     return a.layers == b.layers && a.heatmap == b.heatmap && a.lut == b.lut && a.heatmap_alpha == b.heatmap_alpha &&
            a.heatmap_min == b.heatmap_min && a.heatmap_max == b.heatmap_max && a.label == b.label &&
            a.label_zoom_threshold == b.label_zoom_threshold && a.mv_scale == b.mv_scale && a.mv_min_px == b.mv_min_px &&
-           a.line_px == b.line_px && a.cvd_palette == b.cvd_palette;
+           a.line_px == b.line_px && a.cvd_palette == b.cvd_palette && a.highlight_class == b.highlight_class;
   };
   if (same(next.config, snapshot_.config) && next.analysis == snapshot_.analysis) {
     return;

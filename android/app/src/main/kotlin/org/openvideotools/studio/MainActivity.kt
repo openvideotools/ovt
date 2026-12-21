@@ -108,6 +108,13 @@ class MainActivity : AppCompatActivity() {
         createdWithState = pendingRestore != null
         if (createdWithState) restoreStartedAt = SystemClock.uptimeMillis()
         setContentView(R.layout.activity_main)
+
+        // §13.4.4 item 6 (WI-0.053): bundled, codec pack and user plugin directories, in search order.
+        try {
+            PluginStore.forContext(this).scanAndRegister(OvtNative::addPluginPath)
+        } catch (e: UnsatisfiedLinkError) {
+            Log.e(TAG, "plugin paths not registered: ${e.message}")
+        }
         val host = findViewById<FrameLayout>(R.id.ovt_host)
 
         // Item 2: what the display can show decides the encoding. COLOR_MODE_HDR before the surface exists (§10.4.3).

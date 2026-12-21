@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "dual_view_controller.h"
 #include "flatbuffers/flatbuffers.h"
 #include "models/analysis_host.h"
 #include "models/jobs_model.h"
@@ -471,3 +472,71 @@ TEST_CASE("StreamSession: no session for raw YUV or a missing file; the active f
 }
 
 }  // namespace
+
+// ---- Dual view slot B's analysis attachment (WI-2.489, review of #1122) ---------------------------------------------
+
+namespace {
+
+// A is the active file; `y` and `z` are reference files. Every session is ready.
+struct DualFixture {
+  Fixture fx;
+  ovt::app::DualViewController dual;
+  QString a;
+  QString y;
+  QString z;
+
+  DualFixture() {
+    REQUIRE(fx.open_ready(fx.file("a.265")) != nullptr);
+    a = fx.project.activeFile();
+    fx.project.openAs(fx.file("y.265"), Project::Reference);
+    y = fx.project.files().at(1).id;
+    REQUIRE(spin_until([&] { return fx.sessions->session(y)->state() == StreamSession::State::Ready; }, 5s));
+    fx.project.openAs(fx.file("z.265"), Project::Reference);
+    z = fx.project.files().at(2).id;
+    REQUIRE(spin_until([&] { return fx.sessions->session(z)->state() == StreamSession::State::Ready; }, 5s));
+    fx.project.setActiveFile(a);
+    dual.bindProject(&fx.project);
+    dual.bindSessions(fx.sessions.get());
+  }
+};
+
+}  // namespace
+
+TEST_CASE("DualView: B moves from Y to Z, then Y closes: B's store is still Z's", "[fast][gui][dual][open]") {
+  DualFixture f;
+  REQUIRE(f.dual.b_file_id() == f.y);  // the first reference file that is not the active one
+  REQUIRE(f.dual.analysis_b()->store() != nullptr);
+  CHECK(f.fx.sessions->session(f.y)->analysisAttached());
+  CHECK(f.fx.host.store() != nullptr);  // A keeps the application's host
+
+  REQUIRE(f.fx.project.setRole(f.y, QStringLiteral("single")));  // Z is now the only reference file: B moves to Z
+  REQUIRE(f.dual.b_file_id() == f.z);
+  CHECK_FALSE(f.fx.sessions->session(f.y)->analysisAttached());  // Y forgot the host
+  CHECK(f.fx.sessions->session(f.z)->analysisAttached());
+  const auto* store = f.dual.analysis_b()->store();
+  REQUIRE(store != nullptr);
+
+  REQUIRE(f.fx.project.removeFile(f.y));  // Y closes: it must not detach Z's store
+  CHECK(f.dual.b_file_id() == f.z);
+  CHECK(f.dual.analysis_b()->store() == store);
+  CHECK(f.fx.host.store() != nullptr);
+}
+
+TEST_CASE("DualView: B's file becomes the active one: B has no store of its own", "[fast][gui][dual][open]") {
+  DualFixture f;
+  REQUIRE(f.dual.b_file_id() == f.y);
+  REQUIRE(f.dual.analysis_b()->store() != nullptr);
+
+  f.fx.project.setActiveFile(f.y);  // the application's host takes Y's analyzer; B must not keep a second store on it
+  CHECK(f.fx.host.store() != nullptr);
+  CHECK(f.dual.b_file_id() != f.y);
+  CHECK(f.fx.sessions->session(f.y)->analysisAttached());  // the application's host, not analysis_b_
+  CHECK(f.dual.analysis_b()->store() != nullptr);          // B moved to another file with an analysis of its own
+
+  // The last other file goes: B shares A and holds no store.
+  REQUIRE(f.fx.project.removeFile(f.z));
+  REQUIRE(f.fx.project.removeFile(f.a));
+  CHECK(f.dual.b_shares_a());
+  CHECK(f.dual.analysis_b()->store() == nullptr);
+  CHECK(f.fx.host.store() != nullptr);
+}
