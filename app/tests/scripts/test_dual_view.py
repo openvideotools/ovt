@@ -93,3 +93,16 @@ def test_arrangement_toggle(dual_studio: Studio) -> None:
     assert studio.get("dualViewController.vertical") is False
     studio.click("dualArrangement")
     assert studio.get("dualViewController.vertical") is True
+
+
+def test_overlay_combos_pick_a_mode_per_surface(dual_studio: Studio) -> None:
+    """AT2 (selection half): with the overlay lock off the two combos set different modes, and the status text says
+    so. The rendered pair is a manual record (WI-2.489.md part B)."""
+    studio = dual_studio
+    studio.click("lockOverlay")  # unlock
+    assert studio.get("dualViewController.lockOverlay") is False
+    studio.click("dualOverlayA", 2)  # F3
+    studio.click("dualOverlayB", 4)  # F5
+    assert studio.get("dualViewController.modesA.mode") == 3
+    assert studio.get("dualViewController.modesB.mode") == 5
+    assert "overlay A F3 / B F5" in studio.get("dualStatus.text")

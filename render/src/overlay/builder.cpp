@@ -181,17 +181,23 @@ std::array<int32_t, 4> rect_edges(const ovt::fb::Rect* r) {
 
 // WI-2.436: block and MV rects for the selection outline (pass 10), indexed like FrameAnalysis.blocks / mvs.
 void build_selection_rects(const ovt::fb::FrameAnalysis& fa, OverlaySet& set) {
+  // A dense 4K frame has over a million of these tables (bench_overlay_build, WI-2.438): the conversion is spread over
+  // the worker threads, each writing its own range of the pre-sized vector, so the result does not depend on the split.
   if (const auto* blocks = fa.blocks(); blocks != nullptr) {
-    set.block_rects.reserve(blocks->size());
-    for (const auto* b : *blocks) {
-      set.block_rects.push_back(rect_edges(b->rect()));
-    }
+    set.block_rects.resize(blocks->size());
+    detail::parallel_ranges(blocks->size(), kChunks, [&](size_t begin, size_t end) {
+      for (size_t i = begin; i < end; ++i) {
+        set.block_rects[i] = rect_edges(blocks->Get(static_cast<flatbuffers::uoffset_t>(i))->rect());
+      }
+    });
   }
   if (const auto* mvs = fa.mvs(); mvs != nullptr) {
-    set.mv_rects.reserve(mvs->size());
-    for (const auto* m : *mvs) {
-      set.mv_rects.push_back(rect_edges(m->rect()));
-    }
+    set.mv_rects.resize(mvs->size());
+    detail::parallel_ranges(mvs->size(), kChunks, [&](size_t begin, size_t end) {
+      for (size_t i = begin; i < end; ++i) {
+        set.mv_rects[i] = rect_edges(mvs->Get(static_cast<flatbuffers::uoffset_t>(i))->rect());
+      }
+    });
   }
 }
 
@@ -305,6 +311,8 @@ void build_grid_tree(const ovt::fb::FrameAnalysis* fa, OverlaySet& set) {
   }
   std::vector<bool> taken(blocks->size(), false);
   std::vector<uint32_t> source;  // FrameAnalysis block id of grid_nodes[i]
+  source.reserve(blocks->size());
+  set.grid_nodes.reserve(blocks->size());
   taken[0] = true;
   source.push_back(0);
   set.grid_nodes.push_back({0, 0, set.picture_w, set.picture_h, 0, 0, GridLevel::None});

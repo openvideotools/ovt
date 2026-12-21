@@ -1,17 +1,50 @@
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# WI-0.095 declares the runtime dependencies of the pure-Python model reader (python/ovt/model.py). The wheel
-# build itself (scikit-build-core, ovt_py, version from /VERSION) arrives with chapter 12 WI-4.540; no publishing
-# step exists here. The generated ovt/fb/ package is installed by python/CMakeLists.txt, never committed.
+# The ovt Python package (chapter 12 §12.4.1, WI-4.540). scikit-build-core configures the whole repository
+# (cmake.source-dir = "..") with OVT_BUILD_PYTHON=ON and installs only the `python` component: ovt._core, the object
+# model in ovt/*.py, the generated ovt/fb/ readers (WI-0.095, never committed) and ovt/model.py. The version comes from
+# /VERSION. Wheels are built by cibuildwheel (.github/workflows/wheels.yml, WI-4.540 part b); nothing here publishes.
+[build-system]
+requires = ["scikit-build-core==0.11.6", "pybind11==2.13.6"]
+build-backend = "scikit_build_core.build"
+
 [project]
 name = "ovt"
 dynamic = ["version"]
-description = "Open Video Tools: Python access to analysis records"
-requires-python = ">=3.9"
+description = "Open Video Tools: bitstream, container and analysis access for H.264, H.265 and AV1"
+requires-python = ">=3.11"
 license = "GPL-3.0-or-later"
-dependencies = ["flatbuffers==25.12.19", "numpy", "zstandard"]
+dependencies = ["flatbuffers>=24.3", "numpy>=1.24", "zstandard"]
 
 [project.optional-dependencies]
 pandas = ["pandas"]
+plot = ["matplotlib"]
 test = ["pytest", "pandas"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+cmake.source-dir = ".."
+cmake.build-type = "Release"
+build-dir = "build/{wheel_tag}"
+install.components = ["python"]
+wheel.packages = []
+wheel.license-files = []
+
+[tool.scikit-build.metadata.version]
+provider = "scikit_build_core.metadata.regex"
+input = "../VERSION"
+regex = '^(?P<value>\d+\.\d+\.\d+\S*)'
+
+[tool.scikit-build.cmake.define]
+OVT_BUILD_PYTHON = "ON"
+OVT_BUILD_TESTS = "OFF"
+OVT_BUILD_GUI = "OFF"
+OVT_BUILD_CLI = "OFF"
+OVT_BUILD_RENDER = "OFF"
+OVT_BUILD_PLUGIN_DE265 = "OFF"
+OVT_BUILD_PLUGIN_FFMPEG = "OFF"
+OVT_BUILD_METRIC_XPSNR = "OFF"
+OVT_INSTALL_DEV = "OFF"
+# §12.4.1: the wheel bundles the patent-pool-free core FFmpeg flavour until the owner's legal check (POL-PAT-2).
+OVT_PATENT_CODECS_IN_CORE = "OFF"
