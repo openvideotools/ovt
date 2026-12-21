@@ -303,8 +303,9 @@ TEST_CASE("ovt_decoder: AT1 + AT3 on container fixtures: Role A, contiguous Role
           "[decode][fast][third_party]") {
   // h264.mpegts / hevc.mpegts: every PES payload spans several 188-byte packets, so the units are not at their
   // file_span and the host feeds the decoder from the Role B unit walk; the others read the units at their file_span.
+  // hevc_hev1.mp4 (#1190): an hev1 entry whose parameter sets are only in hvcC.
   const char* name = GENERATE("h264.mp4", "hevc.mp4", "av1.mp4", "h264_frag.mp4", "h264.mkv", "h264.mpegts",
-                              "hevc.mpegts", "hevc_eos_cra.hevc");
+                              "hevc.mpegts", "hevc_eos_cra.hevc", "hevc_hev1.mp4");
   CAPTURE(name);
   const std::filesystem::path path =
       std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/container_stream" / name;
@@ -386,6 +387,42 @@ TEST_CASE("ovt_decoder: argument checks and decoder ids", "[decode][fast][third_
       CHECK(pic == nullptr);
     }
   }
+}
+
+// #1190: an H.265 elementary stream with its VPS / SPS / PPS cut out. libavcodec takes every access unit without an
+// error ("PPS id out of range") and outputs nothing; next() reports that as OVT_E_CORRUPT, not as an empty stream.
+TEST_CASE("ovt_decoder: a stream that decodes no picture is corrupt, not empty", "[decode][fast][third_party]") {
+  const Bytes whole =
+      read_file(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/container_stream/hevc.265");
+  // Annex B: every NAL unit follows a 00 00 01 start code (some with a leading zero byte, kept with the unit before).
+  std::vector<size_t> starts;
+  for (size_t i = 0; i + 3 < whole.size(); ++i) {
+    if (whole[i] == 0 && whole[i + 1] == 0 && whole[i + 2] == 1) {
+      starts.push_back(i);
+    }
+  }
+  REQUIRE(starts.size() > 3);
+  Bytes cut;
+  int dropped = 0;
+  for (size_t k = 0; k < starts.size(); ++k) {
+    const size_t end = k + 1 < starts.size() ? starts[k + 1] : whole.size();
+    const unsigned type = (static_cast<unsigned>(whole[starts[k] + 3]) >> 1U) & 0x3FU;
+    if (type >= 32 && type <= 34) {  // VPS, SPS, PPS
+      ++dropped;
+      continue;
+    }
+    cut.insert(cut.end(), whole.begin() + static_cast<std::ptrdiff_t>(starts[k]),
+               whole.begin() + static_cast<std::ptrdiff_t>(end));
+  }
+  REQUIRE(dropped >= 3);
+  Stream stream(cut, "a.265");
+  const Decoder d = open_software(stream.stream);
+  ovt_Picture* pic = nullptr;
+  CHECK(ovt_decoder_next(d.get(), &pic) == OVT_E_CORRUPT);
+  CHECK(pic == nullptr);
+  const std::string err(ovt_last_error_json());
+  CHECK(err.find("DEC-PLAY-0001") != std::string::npos);
+  CHECK(err.find("no picture decoded") != std::string::npos);
 }
 
 TEST_CASE("ovt_decoder: pictures outlive the decoder and the stream (D4 b)", "[decode][fast][third_party]") {

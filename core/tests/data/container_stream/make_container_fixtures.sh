@@ -13,6 +13,9 @@ ff -f lavfi -i "$src" -frames:v 12 -c:v libx264 -preset fast -profile:v main -bf
   -pix_fmt yuv420p h264.mp4
 ff -f lavfi -i "$src" -frames:v 12 -c:v libx265 -preset fast -x265-params bframes=2:keyint=50:log-level=0 -tag:v hvc1 \
   -pix_fmt yuv420p hevc.mp4
+# #1190: FFmpeg's default HEVC sample entry is hev1; libx265's global header leaves the parameter sets only in hvcC.
+ff -f lavfi -i "$src" -frames:v 12 -c:v libx265 -preset fast -x265-params bframes=2:keyint=50:log-level=0 \
+  -pix_fmt yuv420p10le hevc_hev1.mp4
 ff -f lavfi -i "$src" -frames:v 8 -c:v libaom-av1 -cpu-used 8 -g 50 -pix_fmt yuv420p av1.mp4
 ff -f lavfi -i anullsrc=r=8000:cl=mono -t 0.48 -c:a aac -b:a 8k aud.m4a
 ff -i aud.m4a -i h264.mp4 -i hevc.mp4 -map 0:a -map 1:v -map 2:v -c copy -tag:v:1 hvc1 three_tracks.mp4
