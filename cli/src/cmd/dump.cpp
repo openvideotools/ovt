@@ -432,7 +432,7 @@ ExitCode decode_all(ovt_Decoder* dec, const std::string& file, const Plan& p, co
     }
   }
   r.decode_ms = ms_since(t0);
-  if (r.output.frames_written == 0) {  // every access unit rejected (DEC-PLAY-0001 on the log): nothing to show
+  if (r.output.frames_written == 0) {  // a guard: the decoder ended without one selected picture (#1190)
     diags.push_back(make_diag("Error", "CLI-0009", fmt::format("input '{}': no selected picture was decoded", file)));
     return ExitCode::Corrupt;
   }
