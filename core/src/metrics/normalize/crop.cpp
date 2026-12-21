@@ -4,7 +4,7 @@
 // Normalisation step 1, crop (chapter 9 §9.2.4; WI-3.301): the container crop (conformance window) and the user
 // rectangle are applied as pointer offsets and size changes; no sample is copied.
 //
-// SPEC-ASSUMPTION(#1125): a luma window with an odd origin in a subsampled direction has no whole chroma origin.
+// WI-3.301 step 1 (#1125): a luma window with an odd origin in a subsampled direction has no whole chroma origin.
 // The luma window stays exact; the chroma window is [floor(x0 / sub), ceil((x0 + w) / sub)), the chroma samples
 // nearest the luma origin (the tie goes to the lower index for left, centre and top-left siting).
 

@@ -96,6 +96,12 @@ class Platform : public QObject {
   // OVT_RHI, the software scene graph on the offscreen platform, the per-platform default.
   static void selectGraphicsApi();
 
+  // Adds VK_EXT_hdr_metadata to QT_VULKAN_DEVICE_EXTENSIONS, on every platform, so that a Vulkan Qt Quick device
+  // enables it wherever the GPU offers it (Qt enables only the supported subset). The renderer imports Qt's device
+  // (VulkanSharedDevice) with the extension whenever the device offers it (§10.3.6 swapchain hint; WI-4.450b), so
+  // the two lists must agree. Call before the first window exists.
+  static void requestVulkanDeviceExtensions();
+
  private:
   // Android: Configuration.screenWidthDp of the Activity (when `read_width`), the input devices and the multi-window
   // state (platform_android.cpp). Elsewhere a no-op that returns false.

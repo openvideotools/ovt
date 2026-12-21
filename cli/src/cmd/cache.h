@@ -20,8 +20,13 @@
 
 namespace ovt::cli {
 class Cli;
+class JsonWriter;
 struct Globals;
 }  // namespace ovt::cli
+
+namespace ovt::fb {
+struct CacheReport;
+}  // namespace ovt::fb
 
 namespace ovt::cli::cmd {
 
@@ -68,6 +73,9 @@ struct CacheOutcome {
 
 // Runs the parsed subcommand, writing its result to `out`.
 [[nodiscard]] CacheOutcome run_cache(const CacheArgs& args, const Globals& g, const CacheEnv& env, std::FILE* out);
+
+// Writes `report` as the JSON object of a CacheReport (every entry), for `ovt doctor`.
+void write_cache_report_json(JsonWriter& w, const ovt::fb::CacheReport& report);
 
 }  // namespace ovt::cli::cmd
 

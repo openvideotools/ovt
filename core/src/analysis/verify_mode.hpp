@@ -16,9 +16,9 @@
 // mismatch map (a PictureStore map blob) under the key it passes to ReportBuilder::add_frame. HevcRps lists are not
 // compared (§7.6.4: BLA pictures carry empty lists in the hm plugin, #553).
 //
-// SPEC-ASSUMPTION(#606): VerifyFrame carries `diagnostics`, `mismatch_map_blob` and `mismatch_cells_w/h`, and
-// VerifyReport carries `diagnostics` (fields appended in this WI); the plane geometry mismatch and grid dimension
-// mismatch messages are the ones documented below.
+// #606 (accepted, spec pass 17): VerifyFrame carries `diagnostics`, `mismatch_map_blob` and `mismatch_cells_w/h`,
+// and VerifyReport carries `diagnostics` (fields appended in this WI); the plane geometry mismatch and grid
+// dimension mismatch messages are the ones documented below.
 
 #ifndef OVT_SRC_ANALYSIS_VERIFY_MODE_HPP
 #define OVT_SRC_ANALYSIS_VERIFY_MODE_HPP
@@ -102,7 +102,7 @@ struct FrameResult {
 /// Planes: every (stage Reconstruction, plane p) PlaneRef present in both buffers and resolved by both lookups.
 /// Two planes of different width, height or bit depth cannot be compared sample by sample: the plane is marked
 /// mismatched with max_abs_diff = 2^bit_depth - 1 and one VER-0001 at (0, 0) whose message ends in
-/// "geometry WxHxB != WxHxB" (SPEC-ASSUMPTION(#606)). The heat map uses FrameInfo.coded_size (ceil(w/4) x
+/// "geometry WxHxB != WxHxB" (#606). The heat map uses FrameInfo.coded_size (ceil(w/4) x
 /// ceil(h/4)); chroma positions are scaled to luma coordinates with the plane / coded size ratio.
 ///
 /// Grids: the fields of §7.6.4 (qp, pred, intra_mode_y, intra_mode_c, mv0_x, mv0_y, mv1_x, mv1_y, ref0, ref1,
