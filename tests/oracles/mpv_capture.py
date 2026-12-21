@@ -11,9 +11,9 @@ JSON IPC (stepping until it is N), then writes ``screenshot-to-file OUT.png vide
 §14.4.15 (#1116): ``video`` screenshots ignore ``--target-*``. ``sdr`` renders to libplacebo's 8-bit sRGB target
 (as OVT's SdrPng8); ``hdr`` adds ``--screenshot-format=png`` so mpv keeps the source PQ / BT.2020 colour space.
 A single listed Vulkan device (lavapipe) is named with ``--vulkan-device``: libplacebo skips unnamed CPU devices.
-A libplacebo major other than ``--expect-placebo-major`` (default: the third_party/VERSIONS.md pin) is exit 3.
+An mpv or libplacebo other than the exact pins (ORACLE_VERSIONS.md, third_party/VERSIONS.md) is exit 3.
 
-Exit status: 0 written; 1 mpv failed or never reached frame N; 2 usage error; 3 libplacebo major mismatch.
+Exit status: 0 written; 1 mpv failed or never reached frame N; 2 usage error; 3 not the pinned mpv / libplacebo.
 """
 
 from __future__ import annotations
@@ -86,14 +86,20 @@ class CaptureError(Exception):
     """mpv failed, timed out or never reached the frame."""
 
 
-def pinned_placebo_major(versions_md: Path = REPO / "third_party" / "VERSIONS.md") -> int | None:
-    """The libplacebo major of the third_party/VERSIONS.md pin (``| libplacebo | 7.349.0 | ...``)."""
-    try:
-        text = versions_md.read_text(encoding="utf-8")
-    except OSError:
-        return None
-    m = re.search(r"^\|\s*libplacebo\s*\|\s*(\d+)\.", text, re.MULTILINE)
-    return int(m.group(1)) if m else None
+def pinned(name: str, table: Path) -> str | None:
+    """The version column of ``| name | v?X.Y.Z |`` in a version table (third_party/VERSIONS.md, ORACLE_VERSIONS.md)."""
+    with contextlib.suppress(OSError):
+        m = re.search(rf"^\|\s*{name}\s*\|\s*v?(\d+\.\d+\.\d+)\s*\|", table.read_text(encoding="utf-8"), re.MULTILINE)
+        return m.group(1) if m else None
+    return None
+
+
+PIN_MPV = pinned("mpv", REPO / "tests" / "oracles" / "ORACLE_VERSIONS.md")
+PIN_PLACEBO = pinned("libplacebo", REPO / "third_party" / "VERSIONS.md")
+
+
+def pinned_placebo_major() -> int | None:
+    return int(PIN_PLACEBO.split(".")[0]) if PIN_PLACEBO else None
 
 
 def mpv_versions(mpv: str) -> tuple[str, str]:
@@ -104,13 +110,6 @@ def mpv_versions(mpv: str) -> tuple[str, str]:
     if m_mpv is None or m_pl is None:
         raise CaptureError(f"cannot read the mpv / libplacebo versions from:\n{out}")
     return m_mpv.group(1), m_pl.group(1)
-
-
-def placebo_major(version: str) -> int:
-    m = re.match(r"v?(\d+)\.", version)
-    if m is None:
-        raise CaptureError(f"unreadable libplacebo version {version!r}")
-    return int(m.group(1))
 
 
 def probe_fps(path: Path, ffprobe: str = "ffprobe") -> Fraction:
@@ -261,11 +260,13 @@ def capture(args: argparse.Namespace) -> dict[str, Any]:
     if not src.is_file():
         raise CaptureError(f"{src}: no such file")
     mpv_v, pl_v = mpv_versions(args.mpv)
-    expect = args.expect_placebo_major
-    if expect is not None and placebo_major(pl_v) != expect:
+    # §14.4.15: tone-mapping and screenshot behaviour drift between releases (mpv 0.42 / libplacebo 7.387 differs from
+    # the 0.39 / 7.349 references by p99 113 ΔE_ITP in SDR), so only the exact oracle pins write a reference.
+    got = (mpv_v.split()[-1].lstrip("v"), pl_v.lstrip("v").split("-")[0])
+    if not args.any_version and PIN_MPV and PIN_PLACEBO and got != (PIN_MPV, PIN_PLACEBO):  # pins need the repo
         raise SystemExit(
-            f"mpv_capture.py: mpv uses libplacebo {pl_v}, the pin is major {expect}: no reference written"
-        ) from None
+            f"mpv_capture.py: {mpv_v} / libplacebo {pl_v}, pins {PIN_MPV} / {PIN_PLACEBO}: nothing written"
+        )
     fps = Fraction(args.fps).limit_denominator(1001000) if args.fps else probe_fps(src, args.ffprobe)
     start = start_seconds(args.frame, fps)
     out.parent.mkdir(parents=True, exist_ok=True)
@@ -309,7 +310,7 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--ffprobe", default="ffprobe")
     ap.add_argument("--vulkan-device", default=None, help="default: the only device mpv lists, if one")
     ap.add_argument("--timeout", type=float, default=120.0, help="seconds for the whole capture (default 120)")
-    ap.add_argument("--expect-placebo-major", type=int, default=pinned_placebo_major(), help="default: the pin")
+    ap.add_argument("--any-version", action="store_true", help="skip the exact mpv / libplacebo pin check")
     ap.add_argument("input")
     ap.add_argument("out")
     args = ap.parse_args(argv)
@@ -325,7 +326,7 @@ def main(argv: list[str] | None = None) -> int:
         return EXIT_USAGE if exc.code not in (0, None) else EXIT_OK
     try:
         result = capture(args)
-    except SystemExit as exc:  # libplacebo major mismatch
+    except SystemExit as exc:  # not the pinned mpv / libplacebo
         print(exc, file=sys.stderr)
         return EXIT_PLACEBO
     except (CaptureError, subprocess.CalledProcessError) as exc:

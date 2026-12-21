@@ -69,14 +69,13 @@ def test_pick_device() -> None:
 
 
 def test_placebo_major_and_pin() -> None:
-    assert mpv_capture.placebo_major("v7.349.0") == 7
-    assert mpv_capture.placebo_major("7.349.0-dirty") == 7
+    assert (mpv_capture.PIN_MPV, mpv_capture.PIN_PLACEBO) == ("0.39.0", "7.349.0")
     assert mpv_capture.pinned_placebo_major() == 7  # third_party/VERSIONS.md
 
 
 def test_placebo_mismatch_exits_3(tmp_path: Path) -> None:
     fake = tmp_path / "mpv"
-    fake.write_text("#!/bin/sh\necho 'mpv v0.38.0 Copyright'\necho 'libplacebo version: v6.338.2'\n")
+    fake.write_text("#!/bin/sh\necho 'mpv v0.42.0 Copyright'\necho 'libplacebo version: v7.387.0'\n")
     fake.chmod(0o755)
     src = tmp_path / "in.mp4"
     src.write_bytes(b"\0")
