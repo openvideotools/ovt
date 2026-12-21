@@ -10,8 +10,8 @@
 //   1. Lifecycle: the child window is created the first time NATIVE mode is entered with the parent window exposed
 //      (winId() forces the native window, §10.11 WI-1.406 pitfalls), then only shown and hidden; it dies with the host.
 //      The platform part (the window's surface type, the native handle) is a NativeWindowBackend: macOS in
-//      platform/mac_native_host.mm; other desktops have none in phase 1 (the Linux host is WI-4.450), so `available`
-//      is false there and the host stays EMBEDDED.
+//      platform/mac_native_host.mm, Linux (a VulkanSurface window, WI-4.450b) in platform/linux_child_window.cpp;
+//      other platforms have none, so `available` is false there and the host stays EMBEDDED.
 //   2. Geometry: the item's rect mapped to the scene (Window.contentItem coordinates, device-independent pixels) is
 //      the child window's geometry; the drawable is that size times the window's devicePixelRatio. It is re-mapped on
 //      every x/y/width/height change of the item and of each ancestor, and on a parent or window change.
@@ -64,6 +64,10 @@ class NativeWindowBackend {
   // DisplayTarget::native for `window`, whose native window exists (macOS: the CAMetalLayer* Qt made for the view);
   // nullptr when it cannot be had (the host then stays EMBEDDED and reports `error`).
   [[nodiscard]] virtual void* native_handle(QWindow& window, QString& error) = 0;
+  // DisplayTarget::native2 for `window` after native_handle() succeeded (Linux: the VkInstance of the VkSurfaceKHR).
+  [[nodiscard]] virtual void* native_handle2(QWindow& /*window*/) { return nullptr; }
+  // Called once on the new child window before its native window is created (Linux: the parent's QVulkanInstance).
+  virtual void prepare(QWindow& /*child*/, QWindow& /*parent*/) {}
 };
 
 // This platform's backend (macOS: mac_native_host.mm), or nullptr where phase 1 has none.
@@ -71,15 +75,17 @@ std::unique_ptr<NativeWindowBackend> make_platform_native_backend();
 
 // What the renderer needs to retarget (chapter 10 §10.2.2 DisplayTarget fields), without the render headers.
 struct NativeTargetDesc {
-  bool native = false;     // false: EMBEDDED (OffscreenTexture of the item's size)
-  int kind = 0;            // render::DisplayTarget::Kind when native
-  void* handle = nullptr;  // DisplayTarget::native
-  int width = 0;           // drawable size in device pixels
+  bool native = false;      // false: EMBEDDED (OffscreenTexture of the item's size)
+  int kind = 0;             // render::DisplayTarget::Kind when native
+  void* handle = nullptr;   // DisplayTarget::native
+  void* handle2 = nullptr;  // DisplayTarget::native2 (Linux: the VkInstance)
+  int width = 0;            // drawable size in device pixels
   int height = 0;
   double device_pixel_ratio = 1.0;
   bool hdr_capable = false;      // DisplayCaps.hdr_capable (display_probe(), §10.4.5)
   double headroom = 1.0;         // DisplayCaps.headroom
-  int encoding = 0;              // HdrView.macEncoding: 0 ScRgbLinear16F (default), 1 Pq10 ("System PQ pass-through")
+  int encoding = 0;              // HdrView.macEncoding: 0 ScRgbLinear16F (default), 1 Pq10 ("System PQ pass-through");
+                                 // a Kind::VulkanSurface target (Linux) always asks for Pq10 (§10.4.2)
   std::uint64_t generation = 0;  // bumped on every change; the renderer retargets when it differs from its own
 };
 
@@ -96,7 +102,7 @@ class NativeSurfaceHost : public QObject {
   Q_PROPERTY(bool hdrCapable READ hdr_capable WRITE set_hdr_capable NOTIFY stateChanged)
   Q_PROPERTY(double headroom READ headroom WRITE set_headroom NOTIFY stateChanged)
   Q_PROPERTY(int encoding READ encoding WRITE set_encoding NOTIFY stateChanged)
-  // A platform backend exists (macOS in phase 1).
+  // A platform backend exists (macOS; Linux with a Vulkan-enabled Qt).
   Q_PROPERTY(bool available READ available CONSTANT)
   // The target is NATIVE: the child window is shown over the item.
   Q_PROPERTY(bool native READ native NOTIFY stateChanged)
