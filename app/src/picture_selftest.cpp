@@ -21,6 +21,7 @@
 #include <QSize>
 #include <QTimer>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -238,7 +239,19 @@ class Harness {
     if (result.pixelSize != size_) {
       return {};
     }
-    return {result.data.cbegin(), result.data.cend()};
+    std::vector<std::uint8_t> pixels(result.data.cbegin(), result.data.cend());
+    if (rhi_->isYUpInFramebuffer()) {
+      // OpenGL reads a render target back bottom row first; the reference is top row first. AT1's ramp (constant
+      // down each column) does not show the difference, AT2's diagonal stripes do.
+      const auto row = static_cast<std::size_t>(size_.width()) * 4U;
+      const auto rows = static_cast<std::size_t>(size_.height());
+      for (std::size_t y = 0; y < rows / 2; ++y) {
+        std::swap_ranges(pixels.begin() + static_cast<std::ptrdiff_t>(y * row),
+                         pixels.begin() + static_cast<std::ptrdiff_t>((y + 1) * row),
+                         pixels.begin() + static_cast<std::ptrdiff_t>((rows - 1 - y) * row));
+      }
+    }
+    return pixels;
   }
 
   [[nodiscard]] PictureHost& host() const { return *host_; }
