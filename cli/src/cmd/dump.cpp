@@ -7,7 +7,7 @@
 // written for each picture (ffmpeg framemd5 layout with the default --crop and native depth) and the whole sequence.
 // The result is a DumpManifest.
 //
-// SPEC-ASSUMPTION(#1189): (1) part a of a split: --diff, --png/--png16/--range, --info, --pixel, --histogram,
+// Spec rules of #1189 (folded in rc104): (1) part a of a split: --diff, --png/--png16/--range, --info, --pixel, --histogram,
 // --no-film-grain and `--order decode` arrive with WI-1.507b; a stage other than `recon` and `--order decode` exit 4
 // with one CLI-0012 (Error). (2) Without -o only --md5 has something to write (stdout), else CLI-0006. An explicit
 // `-o -` writes the pictures to stdout and the envelope to stderr as one JSON line. (3) The MD5 covers the bytes
