@@ -2,6 +2,17 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc103 — 2026-12-21
+
+Two accepted `spec-question` answers that add Android follow-up work items, and one fuzz-build note.
+
+- #724 (11 WI-A.452 Notes; new `### WI-A.452b`; 16 §16.4 row; 04 FR-AND-005/006/017 claim rows): WI-A.452 ships the SAF flows in Kotlin with native Android UI (`GUI-AND-0001` prompt and copy progress as `AlertDialog`s of `MainActivity`, recent list and export entry in the WI-0.051 debug overlay); WI-A.452b pushes `RecentFiles.kt` entries into `AndroidShell.qml`, shows them on the Welcome page and sends the open, recent-open and export actions back to Kotlin as root-item signals through `QtQuickView`, so the opened document reaches `Project`.
+- #1183 (11 new `### WI-A.453c`; 16 §16.4 row; 04 FR-AND-011 claim row): with `OvtStyle.touch` the menu bar, toolbar and status bar use the 48 dp hit sizes; below 1200 dp one "☰ Menu" button opens the eight menus and the toolbar keeps the working actions plus Play/Pause, Step, Fit, the plane and overlay-mode combo boxes and Jobs with the rest in a "⋯" overflow menu (fits 840 dp); `test_a11y.cpp` gains a shell-chrome case at 900 dp.
+- 08 WI-4.208 Notes (coordinator ruling 2026-12-21, precedent #1000): `mpd::Options::max_segments` defaults to 1 000 000; the `fuzz_mpd` target lowers it to 100 000 in `FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION` builds.
+- §16.4 counts: A → 33, total 431.
+
+PATCH-level: two accepted `spec-question` answers adding two follow-up work-item rows (QML and Kotlin only) and one fuzz-build note; no requirement, public interface or schema change.
+
 ## 1.0.0-rc102 — 2026-12-21
 
 Two accepted `spec-question` answers on the Python wheel, the WI-4.540 a/b/c split (three new work-item rows), one landed-hardening note and two reviewer corrections.

@@ -42,6 +42,10 @@ constexpr std::array<std::string_view, 11> kHexFields = {"source_hash",
                                                          "default_constant_iv",
                                                          "bytes"};
 
+// Nested buffers are verified before they are walked, and at most this many tables deep (FlatBuffers default).
+constexpr flatbuffers::uoffset_t kNestedMaxDepth = 64;
+constexpr flatbuffers::uoffset_t kNestedMaxTables = 1'000'000;
+
 const reflection::Schema* schema_of(FbSchema s) {
   static const reflection::Schema* container = reflection::GetSchema(static_cast<const void*>(k_ovt_container_bfbs));
   static const reflection::Schema* model = reflection::GetSchema(static_cast<const void*>(k_ovt_model_bfbs));
@@ -179,6 +183,9 @@ void FbJson::write_vector(JsonWriter& w, const flatbuffers::Table& t, const refl
     w.string(to_hex(std::vector<std::uint8_t>(v->begin(), v->end())));
     return;
   }
+  if (et == BaseType::UByte && write_nested(w, t, f)) {
+    return;
+  }
   const auto* any = flatbuffers::GetFieldAnyV(t, f);
   w.begin_array();
   for (flatbuffers::uoffset_t i = 0; i < any->size(); ++i) {
@@ -196,6 +203,50 @@ void FbJson::write_vector(JsonWriter& w, const flatbuffers::Table& t, const refl
     }
   }
   w.end_array();
+}
+
+// Chapter 06 §6.8.1: a [ubyte] field `X` with a sibling string field `X_type` naming a table (FrameInfo.ref_state)
+// is replaced in place by the decoded table; `X_type` itself is written as usual. A type that names no table of the
+// schema, or bytes that do not verify as it, stay an array of numbers (#493 rule of ovt::model::to_json).
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the verifier depth of the nested buffer
+bool FbJson::write_nested(JsonWriter& w, const flatbuffers::Table& t, const reflection::Field& f) const {
+  // The `X_type` sibling of each [ubyte] field, looked up once per field (the schema is immutable).
+  static std::map<const reflection::Field*, const reflection::Field*> siblings;
+  auto [it, inserted] = siblings.try_emplace(&f, nullptr);
+  if (inserted) {
+    const std::string type_name = f.name()->str() + "_type";
+    for (const reflection::Object* o : *schema_->objects()) {
+      if (!o->is_struct() && o->fields()->LookupByKey(f.name()->c_str()) == &f) {
+        const reflection::Field* tf = o->fields()->LookupByKey(type_name.c_str());
+        it->second = tf != nullptr && tf->type()->base_type() == BaseType::String ? tf : nullptr;
+        break;
+      }
+    }
+  }
+  const reflection::Field* tf = it->second;
+  if (tf == nullptr) {
+    return false;
+  }
+  const flatbuffers::String* tn = flatbuffers::GetFieldS(t, *tf);
+  if (tn == nullptr || tn->empty()) {
+    return false;
+  }
+  const std::string full = "ovt.fb." + tn->str();
+  const reflection::Object* nested = schema_->objects()->LookupByKey(full.c_str());
+  const auto* bytes = flatbuffers::GetFieldV<std::uint8_t>(t, f);
+  if (nested == nullptr || nested->is_struct() || bytes->size() < sizeof(flatbuffers::uoffset_t)) {
+    return false;
+  }
+  // 8-byte aligned copy: the vector inside the outer buffer may be less aligned than the verifier wants.
+  std::vector<std::uint64_t> storage((bytes->size() + 7) / 8);
+  auto* aligned =
+      reinterpret_cast<std::uint8_t*>(storage.data());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+  std::copy(bytes->begin(), bytes->end(), aligned);
+  if (!flatbuffers::Verify(*schema_, *nested, aligned, bytes->size(), kNestedMaxDepth, kNestedMaxTables)) {
+    return false;
+  }
+  write(w, flatbuffers::GetRoot<flatbuffers::Table>(aligned), nested->name()->string_view());
+  return true;
 }
 
 }  // namespace ovt::cli

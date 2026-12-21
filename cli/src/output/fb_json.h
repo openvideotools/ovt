@@ -7,8 +7,8 @@
 // never builds a DOM or one big string.
 // SPEC-ASSUMPTION(#100): stands in for ovt_fb_to_json (§12.3.8), which no C entry point exports yet; the rules are
 // those of ovt::model::to_json (every scalar written, enums as names, hash-like [ubyte] fields as hex, integers
-// beyond ±2^53 as strings). The nested-buffer rule (`X_type`, e.g. FrameInfo.ref_state) is not applied yet: such
-// fields print as arrays of numbers until WI-1.505b.
+// beyond ±2^53 as strings, a nested-buffer [ubyte] field whose sibling string `X_type` names a table of the schema
+// replaced in place by that table's object).
 
 #ifndef OVT_CLI_OUTPUT_FB_JSON_H
 #define OVT_CLI_OUTPUT_FB_JSON_H
@@ -59,6 +59,8 @@ class FbJson {
  private:
   void write_field(JsonWriter& w, const flatbuffers::Table& t, const reflection::Field& f, int box_depth) const;
   void write_vector(JsonWriter& w, const flatbuffers::Table& t, const reflection::Field& f, int box_depth) const;
+  // A nested FlatBuffer in [ubyte] field `f`, written as its table; false when it is not one (written as numbers).
+  bool write_nested(JsonWriter& w, const flatbuffers::Table& t, const reflection::Field& f) const;
   void scalar(JsonWriter& w, reflection::BaseType t, int index, std::int64_t i, double d) const;
   void write_struct(JsonWriter& w, const reflection::Object& so, const flatbuffers::Struct& st) const;
 

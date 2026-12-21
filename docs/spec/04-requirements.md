@@ -1311,19 +1311,19 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401 |
 | AND | FR-AND-003 | 0 | must | WI-4.458, WI-A.404 |
 | AND | FR-AND-004 | 0 | must | WI-0.055 |
-| AND | FR-AND-005 | A/1 | must | WI-0.051, WI-1.101, WI-A.452 |
-| AND | FR-AND-006 | A/1 | must | WI-A.452 |
+| AND | FR-AND-005 | A/1 | must | WI-0.051, WI-1.101, WI-A.452, WI-A.452b |
+| AND | FR-AND-006 | A/1 | must | WI-A.452, WI-A.452b |
 | AND | FR-AND-007 | A/1 | must | WI-0.054, WI-A.455 |
 | AND | FR-AND-008 | A/1 | must | WI-A.451 |
 | AND | FR-AND-009 | A/1 | must | WI-A.453 |
 | AND | FR-AND-010 | A/1 | must | WI-A.453 |
-| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b |
+| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c |
 | AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451 |
 | AND | FR-AND-013 | A/1 | must | WI-0.087, WI-1.577 |
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577 |
 | AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |
 | AND | FR-AND-016 | A/1 | must | WI-0.053, WI-A.456 |
-| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452 |
+| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b |
 | AND | FR-AND-018 | A/0 | must | WI-0.056, WI-A.456 |
 | MAC | FR-MAC-001 | 0 | must | WI-0.060, WI-0.063 |
 | MAC | FR-MAC-002 | 1 | must | WI-1.406 |

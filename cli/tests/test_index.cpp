@@ -22,6 +22,7 @@
 #include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -29,6 +30,10 @@
 
 #include "app.h"
 #include "completions.h"
+#include "output/fb_json.h"
+#include "output/json_writer.h"
+#include "ovt/cache.h"
+#include "ovt/io.h"
 #include "ovt_model_generated.h"
 
 namespace {
@@ -257,6 +262,76 @@ TEST_CASE("index cache control: --no-cache, --rebuild and --track", "[cli][index
   CHECK(index_json(s, {"--time", "--track", "0"}).at("timing").at("cache_hit") == false);
 }
 
+TEST_CASE("index --validate checks the cached index too (exit 5 on an Error finding)", "[cli][index][fast]") {
+  const Scratch s(kHevc, "h265");
+  const json clean = index_json(s, {"--validate"});
+  CHECK(clean.at("diagnostics").empty());
+
+  // Replace the cached index with one whose display order is broken (rule V-031), under the same source hash.
+  const auto dirs = entries(s.cache);
+  REQUIRE(dirs.size() == 1);
+  ovt_Cache* cache = nullptr;
+  REQUIRE(ovt_cache_open(s.cache.string().c_str(), nullptr, &cache) == OVT_OK);
+  ovt_CacheEntry* entry = nullptr;
+  const std::string hex = dirs[0].filename().string();
+  std::array<std::uint8_t, 32> hash{};
+  for (std::size_t i = 0; i < hash.size(); ++i) {
+    hash.at(i) = static_cast<std::uint8_t>(std::stoi(hex.substr(2 * i, 2), nullptr, 16));
+  }
+  REQUIRE(ovt_cache_entry(cache, hash.data(), &entry) == OVT_OK);
+  ovt_Buffer b{nullptr, 0};
+  REQUIRE(ovt_cache_get_index(entry, &b) == OVT_OK);
+  std::unique_ptr<ovt::fb::StreamIndexT> t(flatbuffers::GetRoot<ovt::fb::StreamIndex>(b.data)->UnPack());
+  ovt_buffer_free(&b);
+  REQUIRE(t->display_order.size() > 1);
+  t->display_order[1] = t->display_order[0];
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(ovt::fb::StreamIndex::Pack(fbb, t.get()), "OVTI");
+  REQUIRE(ovt_cache_put_index(entry, fbb.GetBufferPointer(), fbb.GetSize()) == OVT_OK);
+  ovt_cache_entry_release(entry);
+  ovt_cache_close(cache);
+
+  const Result r = index(s, {"--validate", "-f", "json", "--time"});
+  INFO(r.err);
+  CHECK(r.code == 5);
+  const json env = json::parse(r.out);
+  CHECK(env.at("timing").at("cache_hit") == true);
+  CHECK(env.at("status") == "CORRUPT");
+  bool v031 = false;
+  for (const json& d : env.at("diagnostics")) {
+    v031 = v031 || (d.at("code") == "MDL-VAL-0031" && d.at("severity") == "Error");
+  }
+  CHECK(v031);
+  CHECK(env.at("result").contains("frames"));  // the index is still written
+
+  const Result text = index(s, {"--validate", "-f", "text"});
+  CHECK(text.code == 5);
+  CHECK(text.out.find("MDL-VAL-0031 Error V-031") != std::string::npos);
+}
+
+TEST_CASE("index --gop and --refgraph", "[cli][index][fast]") {
+  const Scratch s(kHevc, "h265", 3);
+  const json r = index_json(s, {"--gop", "--refgraph", "--no-cache"}, false).at("result");
+  const json& gops = r.at("gops");
+  REQUIRE(gops.size() == 3);  // one IDR per copy of the seed
+  for (std::size_t i = 0; i < gops.size(); ++i) {
+    CHECK(gops[i].at("start_decode_index") == 12 * i);
+    CHECK(gops[i].at("length") == 12);
+    CHECK(gops[i].at("types") == json({{"I", 1}, {"P", 3}, {"B", 8}}));
+  }
+  const json& graph = r.at("refgraph");
+  REQUIRE(graph.size() == r.at("frames").size());
+  for (std::size_t i = 0; i < graph.size(); ++i) {
+    CHECK(graph[i].at("decode_index") == i);
+    CHECK(graph[i].at("refs") == r.at("frames")[i].value("declared_refs", json::array()));
+  }
+
+  const Result text = index(s, {"--refgraph", "--gop", "-f", "text", "--no-cache"}, false);
+  REQUIRE(text.code == 0);
+  CHECK(text.out.find("\ndigraph refs {\n  0;\n  1;\n  1 -> 0;\n") != std::string::npos);
+  CHECK(text.out.find("start  length   bytes  types\n") != std::string::npos);
+}
+
 TEST_CASE("index -f fb: the envelope and an OVTI StreamIndex record, units by default", "[cli][index][fast]") {
   const Scratch s(kAvc, "h264");
   const fs::path out = s.dir / "i.fb";
@@ -300,6 +375,8 @@ TEST_CASE("index usage errors", "[cli][index][fast]") {
   const Scratch s(kHevc, "h265");
   const fs::path out = s.dir / "x.fb";
   for (const auto& args : std::vector<std::vector<std::string>>{{"--summary", "-f", "fb", "-o", out.string()},
+                                                                {"--gop", "-f", "fb", "-o", out.string()},
+                                                                {"--refgraph", "-f", "fb", "-o", out.string()},
                                                                 {"--summary", "--with-units", "-f", "json"}}) {
     const Result r = index(s, args);
     CAPTURE(args);
@@ -319,11 +396,47 @@ TEST_CASE("index determinism: the same invocation twice gives the same bytes", "
     CAPTURE(seed);
     const Scratch s(seed, ext);
     for (const std::vector<std::string>& args :
-         {std::vector<std::string>{"-f", "json", "--with-units"}, std::vector<std::string>{"-f", "text"}}) {
+         {std::vector<std::string>{"-f", "json", "--gop", "--refgraph", "--with-units"},
+          std::vector<std::string>{"-f", "text", "--gop"}}) {
       const Result a = index(s, args);  // builds and stores
       const Result b = index(s, args);  // reads the cache
       REQUIRE((a.code == 0 && b.code == 0));
       CHECK(a.out == b.out);
     }
   }
+}
+
+TEST_CASE("FbJson: a nested ref_state buffer is replaced by its table (§6.8.1)", "[cli][index][fast]") {
+  flatbuffers::FlatBufferBuilder nested;
+  ovt::fb::HevcRpsT rps;
+  rps.PicOrderCntVal = 7;
+  rps.NumPicTotalCurr = 2;
+  nested.Finish(ovt::fb::HevcRps::Pack(nested, &rps));
+  ovt::fb::FrameInfoT fi;
+  const std::span<const std::uint8_t> bytes(nested.GetBufferPointer(), nested.GetSize());
+  fi.ref_state.assign(bytes.begin(), bytes.end());
+  fi.ref_state_type = "HevcRps";
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(ovt::fb::FrameInfo::Pack(fbb, &fi));
+
+  const auto print = [](const std::uint8_t* buf) {
+    std::FILE* f = std::tmpfile();
+    REQUIRE(f != nullptr);
+    ovt::cli::JsonWriter w(f, false);
+    ovt::cli::FbJson(ovt::cli::FbSchema::Model).write_root(w, buf, "ovt.fb.FrameInfo");
+    REQUIRE(w.finish());
+    const json j = json::parse(slurp(f));
+    static_cast<void>(std::fclose(f));
+    return j;
+  };
+  const json j = print(fbb.GetBufferPointer());
+  CHECK(j.at("ref_state_type") == "HevcRps");
+  CHECK(j.at("ref_state").at("PicOrderCntVal") == 7);
+  CHECK(j.at("ref_state").at("NumPicTotalCurr") == 2);
+
+  // A type that names no table leaves the bytes as numbers.
+  fi.ref_state_type = "NoSuchTable";
+  flatbuffers::FlatBufferBuilder other;
+  other.Finish(ovt::fb::FrameInfo::Pack(other, &fi));
+  CHECK(print(other.GetBufferPointer()).at("ref_state").is_array());
 }
