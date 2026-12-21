@@ -203,7 +203,7 @@
 **FR-SYN-015** (Phase 1) — The syntax panel MUST support filtering nodes by element-name substring and by value (`name == value`, `name > value`), MUST search across all units of the stream, and MUST return results within 500 ms for a `StreamIndex` with 100 000 units on the M1 reference.
 - Acceptance: Given `corpus/syn_h264_1h_1080p` opened in `ovt-studio`, when the user searches `slice_qp_delta > 10` across all units (Unit list *Search all units*, chapter 11 §11.3.6; the Syntax panel's own filter box covers the shown unit, #848), then the result list appears in ≤ 500 ms and contains exactly the units listed by `ovt syntax --filter "slice_qp_delta > 10" --json`.
 
-**FR-SYN-016** (Phase 1) — The header-only parse of all non-VCL units plus slice/frame headers for a 1-hour 1080p H.264 stream (≈ 86 400 frames) MUST complete in ≤ 2 s on the M1 reference (chapter 0 §0.7.4).
+**FR-SYN-016** (Phase 1) — The header-only parse of all non-VCL units plus slice/frame headers for a 1-hour 1080p H.264 stream (≈ 86 400 frames) MUST complete in ≤ 3 s on the M1 reference (chapter 0 §0.7.4; raised from 2 s by the owner, 2026-12-21).
 - Acceptance: Given `corpus/syn_h264_1h_1080p`, when `ovt index --time` runs, then `index_ms ≤ 2000` (`test:PerfIndexH264`, 20 % tolerance against baseline).
 
 **FR-SYN-017** (Phase 2) — The syntax panel MUST show a tooltip on every node containing `spec_ref`, the descriptor, and the one-sentence glossary definition of the element when one exists in `docs/spec/02-glossary.md`, and MUST NOT reproduce specification text verbatim.
@@ -892,7 +892,7 @@
 
 ### 4.15.1 Performance
 
-**NFR-001** (Phase 1) — Header-only indexing (`StreamIndex`) of a 1-hour 1080p H.264 file MUST complete in ≤ 2 s on the M1 reference.
+**NFR-001** (Phase 1) — Header-only indexing (`StreamIndex`) of a 1-hour 1080p H.264 file MUST complete in ≤ 3 s on the M1 reference (raised from 2 s by the owner, 2026-12-21; the values are owned by chapter 14 §14.9.3, D19).
 - Acceptance: Given `corpus/syn_h264_1h_1080p`, when `ovt index --time --no-cache` runs, then `index_ms ≤ 2000` (`test:PerfIndexH264`).
 
 **NFR-002** (Phase 1) — The first frame MUST be displayed ≤ 500 ms after the open command for a 1080p stream.
@@ -1152,7 +1152,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | DEC | FR-DEC-009 | 1 | must | WI-1.455, WI-1.456 |
 | DEC | FR-DEC-010 | 2 | should | WI-2.151, WI-2.152 |
 | DEC | FR-DEC-011 | 2 | must | WI-1.121, WI-2.484 |
-| DEC | FR-DEC-012 | 4 | must | WI-4.104, WI-4.105, WI-4.106 |
+| DEC | FR-DEC-012 | 4 | must | WI-4.104, WI-4.105, WI-4.106, WI-4.106b, WI-4.106c |
 | DEC | FR-DEC-013 | 4 | nice | WI-4.112 |
 | DEC | FR-DEC-014 | 1 | must | WI-1.456, WI-2.171, WI-2.171c |
 | BLK | FR-BLK-001 | 2 | should | WI-2.150, WI-2.153 |
