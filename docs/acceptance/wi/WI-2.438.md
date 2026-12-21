@@ -11,15 +11,16 @@ tools fix of #1171 is all on it or in the PR that carries this record).
 Fixtures (sha256, from the oracle image): `fa_4k_dense.bin` 9ea1544a…3a1f, `synthetic_8k_mv.fb` d1360c83…3f9c.
 
 **Load.** The machine was not idle: the 5-minute load average was 24 to 27 (three CI runners were busy). The owner
-accepted these loaded numbers instead of an idle rerun (see "Owner decision" below). An earlier run at head `4ad2d55` (5-min load 22.6) gave `bench_overlay_build` 12.006 ms and
-`bench_overlay_build_grid` 15.49 ms; the benchmark baselines were changed after it (pass 74), so the run on `ef9b3bc`
-below is the record.
+accepted these loaded numbers instead of an idle rerun (see "Owner decision" below).
+An earlier run at head `4ad2d55` (5-min load 22.6) gave
+`bench_overlay_build` 12.006 ms and `bench_overlay_build_grid` 15.49 ms; the benchmark baselines were changed after it
+(pass 74), so the run on `ef9b3bc` below is the record.
 
 ## Test 1: `bench_overlay_4k_mv_arrows` and `bench_overlay_build` on `fa_4k_dense.bin`
 
 ```console
-$ python3 -I tools/perf_run.py --build-dir build/macos-arm64-release --filter '^bench_overlay'
-$ python3 -I tools/perf_compare.py <results dir> --budgets tests/perf/budgets.json --budget-key m1-air-8gb
+python3 -I tools/perf_run.py --build-dir build/macos-arm64-release --filter '^bench_overlay'
+python3 -I tools/perf_compare.py <results dir> --budgets tests/perf/budgets.json --budget-key m1-air-8gb
 ```
 
 (`--budget-key` alone checks nothing; since #1171 it is a usage error without `--budgets`.) Median of 5 repetitions:
