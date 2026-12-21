@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc102 (2026-12-21) |
+| **Version** | 1.0-rc103 (2026-12-21) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -156,3 +156,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc100 (2026-12-21) | Spec-amendment pass 74: owner's decision raising the `bench_index_*` M1 budgets (H.264 1 h ≤ 3 s, H.265 10 min ≤ 1.3 s, AV1 10 min ≤ 1.0 s; NFR-001, FR-SYN-016, D5 follow); accepted answer of `spec-question` #1143 (`bench_overlay_build` excludes the grid tree, new `bench_overlay_build_grid`); owner's rulings of 2026-12-21: `bench_overlay_build` ≤ 12 ms, WI-1.125 index peak RSS ≤ 350 MB, #1160 device-bound render-parity references; see CHANGELOG.md |
 | 1.0-rc101 (2026-12-21) | Spec-amendment pass 75: accepted answer of `spec-question` #1164 (libplacebo OpenGL backend enabled on Linux too for the FR-LNX-001 GLES fallback and its host test); WI-4.470 a/b split recorded (new WI-4.470a, WI-4.470b); see CHANGELOG.md |
 | 1.0-rc102 (2026-12-21) | Spec-amendment pass 76: accepted answers of `spec-question` issues #1132 (WI-4.540 acceptance test 1 cites FR-API-008) and #1133 (pybind11 from PyPI, `ovt_py` links the shared `ovt::core`); WI-4.540 a/b/c split recorded; §7.6.4 heat-map geometry bound (PR #1168); `bench_overlay_build_grid` keeps the empty-`FrameAnalysis` baseline; WI-4.470a step 2 formula; see CHANGELOG.md |
+| 1.0-rc103 (2026-12-21) | Spec-amendment pass 77: accepted answers of `spec-question` issues #724 (new WI-A.452b bridges the Kotlin SAF flows into the QML shell) and #1183 (new WI-A.453c touch shell chrome); `fuzz_mpd` may lower `mpd::Options::max_segments` under fuzzing (WI-4.208 Notes); see CHANGELOG.md |
