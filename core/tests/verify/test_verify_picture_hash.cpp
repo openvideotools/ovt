@@ -14,8 +14,8 @@
 //   OVT_VERIFY_PLUGIN      plugin id passed to ovt_analysis_open (required: "de265" or "hm")
 //   OVT_VERIFY_CORRUPT_DIR the directory of the streams (default: the compiled-in tests/golden/h265/corrupt)
 //
-// CTest registers one run per plugin that was built; a plugin that was not built has no test, so no lane that lacks
-// it reports a skip as a pass (core/tests/verify/CMakeLists.txt).
+// CTest registers one run per plugin that was built (the HM run leaves out the [de265-only] case); a plugin that was
+// not built has no test, so no lane that lacks it reports a skip as a pass (core/tests/verify/CMakeLists.txt).
 
 #include <catch2/catch_test_macros.hpp>
 #include <catch2/generators/catch_generators.hpp>
@@ -367,8 +367,11 @@ TEST_CASE("verify picture hash: a damaged hash SEI makes exactly that picture mi
   CHECK(o.json.find("DEC-H265-0001") == std::string::npos);
 }
 
+// Damaged-slice stream: de265 only (tag [de265-only]; core/tests/verify/CMakeLists.txt registers no HM row for it).
+// HM asserts on malformed slice data (TDecSlice.cpp:255) and takes the process down; untrusted streams belong to
+// de265 (plugins/ovt-plugin-hm/README.md, #442). Reviewer D's ruling on PR #1244 scopes the case this way.
 TEST_CASE("verify picture hash: damaged slice data mismatches the picture and every picture that references it",
-          "[verify][hash][fast]") {
+          "[verify][hash][fast][de265-only]") {
   const std::string_view kind = GENERATE(kKinds[0], kKinds[1], kKinds[2]);
   CAPTURE(kind, env("OVT_VERIFY_PLUGIN"));
   const Outcome o = verify_stream(std::string(kind) + "_slice_f17.bit");

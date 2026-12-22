@@ -14,9 +14,13 @@ target_compile_definitions(ovt_tests_verify_picture_hash
                            PRIVATE "OVT_VERIFY_CORRUPT_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/h265/corrupt\"")
 ovt_set_license(ovt_tests_verify_picture_hash "LGPL-2.1-or-later")
 
-# ovt_add_verify_hash_test(<plugin id> <plugin target>): the plugin is built before the test runs.
+# ovt_add_verify_hash_test(<plugin id> <plugin target> [<catch2 spec>]): the plugin is built before the test runs.
 function(ovt_add_verify_hash_test id target)
-  add_test(NAME verify_picture_hash_${id} COMMAND ovt_tests_verify_picture_hash "[verify]")
+  set(_spec "[verify]")
+  if(ARGC GREATER 2)
+    set(_spec "${ARGV2}")
+  endif()
+  add_test(NAME verify_picture_hash_${id} COMMAND ovt_tests_verify_picture_hash "${_spec}")
   set_tests_properties(
     verify_picture_hash_${id} PROPERTIES LABELS "fast;verify;third_party;needs-plugin:${id}" ENVIRONMENT
                                          "OVT_VERIFY_PLUGIN_DIR=$<TARGET_FILE_DIR:${target}>;OVT_VERIFY_PLUGIN=${id}")
@@ -27,6 +31,8 @@ if(OVT_BUILD_PLUGIN_DE265 AND TARGET tp::de265)
   add_dependencies(ovt_tests_verify_picture_hash ovt_plugin_de265)
 endif()
 if(OVT_BUILD_PLUGIN_HM AND TARGET tp::hm)
-  ovt_add_verify_hash_test(hm ovt_plugin_hm)
+  # No HM row for the damaged-slice stream ([de265-only]): HM asserts on malformed slice data (TDecSlice.cpp:255) and
+  # aborts the process; untrusted streams belong to de265 (#442, Reviewer D's ruling on PR #1244). Not a SKIP.
+  ovt_add_verify_hash_test(hm ovt_plugin_hm "[verify]~[de265-only]")
   add_dependencies(ovt_tests_verify_picture_hash ovt_plugin_hm)
 endif()
