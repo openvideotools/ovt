@@ -465,6 +465,7 @@ void Project::attachOverlayModes(OverlayModes* modes) {
   if (modes == nullptr) {
     return;
   }
+  // SPEC-ASSUMPTION(#1227): the section is named overlay_modes.
   const QString name = QStringLiteral("overlay_modes");
   registerPanelState(
       name, [modes] { return modes->toJson(); }, [modes](const QJsonObject& o) { modes->fromJson(o); });
@@ -476,6 +477,7 @@ void Project::attachDualView(DualViewController* dual) {
   if (dual == nullptr) {
     return;
   }
+  // SPEC-ASSUMPTION(#1227): with several Picture panels the last one to attach owns panel_state.dual.
   const QString name = QStringLiteral("dual");
   registerPanelState(
       name, [dual] { return dual->toJson(); }, [dual](const QJsonObject& o) { dual->fromJson(o); });
