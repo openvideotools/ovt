@@ -1,6 +1,7 @@
 # WI-4.470 acceptance record
 
-Status: **done for the four real-stream tests (Mini run 2026-12-22); oracle and Studio comparison not run**. Fast lane, over synthetic traces:
+Status: **done for the four real-stream tests (Mini run 2026-12-22)**; oracle and Studio comparison not run.
+Fast lane, over synthetic traces:
 `ctest --preset linux-x64-debug -R "HrdModel:|BufferPanel"`.
 
 ## On the real streams (owed on the Mini; the corpus is not in the cloud container)
