@@ -658,6 +658,7 @@ Rectangle {
     Rectangle {
         id: statusStrip
 
+        objectName: "pictureStatusStrip"
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
         height: visible ? readout.implicitHeight + 6 : 0
         visible: panel.showsPicture
