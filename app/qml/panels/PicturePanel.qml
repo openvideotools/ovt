@@ -89,6 +89,7 @@ Rectangle {
         Component.onCompleted: {
             if (!panel.monitor) {
                 bindProject(Project)
+                Project.attachDualView(dual)  // panel_state.dual (WI-2.491)
                 bindSessions(StreamSessions)
             }
         }
