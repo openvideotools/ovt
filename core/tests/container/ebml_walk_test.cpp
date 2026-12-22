@@ -10,13 +10,11 @@
 #include <flatbuffers/flatbuffers.h>
 
 #include <algorithm>
-#include <array>
 #include <cstdint>
-#include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <memory>
-#include <regex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -448,105 +446,90 @@ TEST_CASE("ebml walk: the same bytes give the same tree", "[container][ebml][fas
   CHECK(*a.result.top_level[0] == *b.result.top_level[0]);
 }
 
-// ---- the Matroska test files against mkvinfo ------------------------------------------------------------------------
+// ---- the Matroska test files against the mkvinfo goldens (tests/golden/ebml, tools/gen_ebml_goldens.py)
+// --------------
 
 namespace {
 
 using Span = std::pair<uint64_t, uint64_t>;
 
-void collect_spans(const ovt::io::RandomAccessFile& file, ebml::BoxNodes& nodes, std::set<Span>& out,
-                   const std::set<uint64_t>& unknown_size_offsets) {
-  for (auto& n : nodes) {
-    ebml::expand_node(file, *n);
-    // An element that runs past its parent is test7's damaged element, which mkvinfo skips a byte into.
-    const bool skip = n->fourcc == "0xEC" || n->fourcc == "0xBF" ||
-                      unknown_size_offsets.contains(n->file_span->offset()) || has_code(*n, "CNT-EBML-0003");
-    if (!skip) {
-      out.insert({n->file_span->offset(), n->file_span->length()});
-    }
-    collect_spans(file, n->children, out, unknown_size_offsets);
-  }
-}
+struct Golden {
+  std::set<Span> elements;          // `E`: (offset, size) of every element mkvinfo prints with a size
+  std::set<uint64_t> unknown_size;  // `U`: unknown-size elements, which mkvinfo prints without a size
+  std::vector<Span> excluded;       // `X`: mkvinfo's own recovery of a damaged file (test7 only)
+};
 
-// Runs `mkvinfo -v -v -z` on `path`; false when it is not available.
-bool run_mkvinfo(const std::filesystem::path& path, std::string& out) {
-  const std::string cmd = "mkvinfo -v -v -z '" + path.string() + "' 2>/dev/null";
-  // NOLINTNEXTLINE(cert-env33-c): the oracle command line is built from a corpus path of this process.
-  FILE* pipe = popen(cmd.c_str(), "r");
-  if (pipe == nullptr) {
-    return false;
-  }
-  std::array<char, 1 << 16> buf{};
-  size_t n = 0;
-  while ((n = fread(buf.data(), 1, buf.size(), pipe)) > 0) {
-    out.append(buf.data(), n);
-  }
-  (void)pclose(pipe);  // mkvinfo exits 1 on a file it had to resynchronise in
-  return out.find("EBML head") != std::string::npos;
-}
-
-// Every element mkvinfo prints with a size, as (offset, size), minus the frames; unknown-size elements by offset.
-// Elements mkvinfo marks "Unknown element" or "invalid at this position" (its own recovery of a damaged file), and
-// everything printed under them, go to `excluded` instead.
-void parse_mkvinfo(const std::string& text, std::set<Span>& elements, std::set<uint64_t>& unknown_size,
-                   std::vector<Span>& excluded) {
-  static const std::regex sized(R"(^[|+ ]*\+ (.*) at (\d+) size (\d+) data size (\d+)$)");
-  static const std::regex unsized(R"(^[|+ ]*\+ .* at (\d+) size is unknown$)");
-  std::istringstream in(text);
+Golden load_golden(int n) {
+  std::ifstream in(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "tests/golden/ebml" /
+                   ("mkv_test" + std::to_string(n) + ".mkvinfo-spans.txt"));
+  REQUIRE(in.good());
+  Golden g;
   std::string line;
-  std::smatch m;
-  size_t junk_level = std::string::npos;  // nesting column of the junk element whose children are being read
   while (std::getline(in, line)) {
-    const size_t level = line.find('+');
-    if (junk_level != std::string::npos && level > junk_level) {
-      if (std::regex_match(line, m, sized)) {
-        excluded.emplace_back(std::stoull(m[2]), std::stoull(m[3]));
-      }
+    std::istringstream ls(line);
+    char kind = '#';
+    uint64_t offset = 0;
+    uint64_t size = 0;
+    if (!(ls >> kind >> offset) || kind == '#') {
       continue;
     }
-    junk_level = std::string::npos;
-    if (std::regex_match(line, m, sized) &&
-        (std::string(m[1]).starts_with("(Unknown element") || std::string(m[1]).starts_with("(Known element, but"))) {
-      junk_level = level;
-      excluded.emplace_back(std::stoull(m[2]), std::stoull(m[3]));
-    } else if (std::regex_match(line, m, unsized)) {
-      unknown_size.insert(std::stoull(m[1]));
-    } else if (std::regex_match(line, m, sized)) {
-      const std::string label = m[1];
-      if (label.starts_with("Frame") || label.starts_with("EBML void")) {
-        continue;
-      }
-      elements.insert({std::stoull(m[2]), std::stoull(m[3])});
+    ls >> size;
+    if (kind == 'E') {
+      g.elements.emplace(offset, size);
+    } else if (kind == 'U') {
+      g.unknown_size.insert(offset);
+    } else if (kind == 'X') {
+      g.excluded.emplace_back(offset, size);
     }
+  }
+  return g;
+}
+
+// Every Cluster is expanded. `overruns` collects the offsets of nodes that carry CNT-EBML-0003.
+void collect_spans(const ovt::io::RandomAccessFile& file, ebml::BoxNodes& nodes, std::set<Span>& out,
+                   std::vector<uint64_t>& overruns, const Golden& golden) {
+  for (auto& n : nodes) {
+    ebml::expand_node(file, *n);
+    const uint64_t offset = n->file_span->offset();
+    if (has_code(*n, "CNT-EBML-0003")) {
+      overruns.push_back(offset);
+    }
+    // mkvinfo omits CRC-32, labels Void differently and prints no size for unknown-size elements.
+    if (n->fourcc != "0xEC" && n->fourcc != "0xBF" && !golden.unknown_size.contains(offset)) {
+      out.insert({offset, n->file_span->length()});
+    }
+    collect_spans(file, n->children, out, overruns, golden);
   }
 }
 
-void compare_with_mkvinfo(const std::filesystem::path& path) {
-  std::string text;
-  if (!run_mkvinfo(path, text)) {
-    SKIP("mkvinfo is not available");
-  }
-  std::set<Span> reference;
-  std::set<uint64_t> unknown_size;
-  std::vector<Span> excluded;
-  parse_mkvinfo(text, reference, unknown_size, excluded);
-  REQUIRE(reference.size() > 100);
-
-  const auto file = ovt::io::RandomAccessFile::open(path.string());
+// AT1 for test<n>: the walker's (offset, size) set equals the golden. test7 (damaged) is compared without mkvinfo's
+// own recovery entries (`X`, and what the walker found inside them) and without the one element that runs past its
+// parent at 451451 (mkvinfo's junk entry starts a byte later); every other file has no such exclusion (#1213).
+void compare_with_golden(int n) {
+  const auto file = ovt::io::RandomAccessFile::open(ovt::test::corpus_or_skip("mkv_test" + std::to_string(n)).string());
+  const Golden golden = load_golden(n);
   auto result = ebml::walk(*file);
   REQUIRE_FALSE(result.bound_hit);
   std::set<Span> mine;
-  collect_spans(*file, result.top_level, mine, unknown_size);
-  for (const auto& [off, len] : excluded) {  // the walker's elements inside mkvinfo's junk are not compared
-    std::erase_if(
-        mine, [&, off = off, len = len](const Span& s) { return s.first >= off && s.first + s.second <= off + len; });
+  std::vector<uint64_t> overruns;
+  collect_spans(*file, result.top_level, mine, overruns, golden);
+  if (n == 7) {
+    CHECK(overruns == std::vector<uint64_t>{451451});
+    std::erase_if(mine, [&](const Span& s) {
+      const auto inside = [&](const Span& x) { return s.first >= x.first && s.first + s.second <= x.first + x.second; };
+      return s.first == 451451 || std::ranges::any_of(golden.excluded, inside);
+    });
+  } else {
+    CHECK(golden.excluded.empty());
+    CHECK(overruns.empty());
   }
+  REQUIRE(golden.elements.size() > 100);
   std::vector<Span> missing;
   std::vector<Span> extra;
-  std::ranges::set_difference(reference, mine, std::back_inserter(missing));
-  std::ranges::set_difference(mine, reference, std::back_inserter(extra));
-  INFO("elements: walker " << mine.size() << ", mkvinfo " << reference.size());
-  INFO("first only in mkvinfo: " << (missing.empty() ? 0 : missing[0].first));
+  std::ranges::set_difference(golden.elements, mine, std::back_inserter(missing));
+  std::ranges::set_difference(mine, golden.elements, std::back_inserter(extra));
+  INFO("elements: walker " << mine.size() << ", golden " << golden.elements.size());
+  INFO("first only in the golden: " << (missing.empty() ? 0 : missing[0].first));
   INFO("first only in the walker: " << (extra.empty() ? 0 : extra[0].first));
   CHECK(missing.empty());
   CHECK(extra.empty());
@@ -554,30 +537,29 @@ void compare_with_mkvinfo(const std::filesystem::path& path) {
 
 }  // namespace
 
-TEST_CASE("corpus: Matroska test files test1, test3, test5 equal mkvinfo -v -v -z",
-          "[container][ebml][needs-corpus][needs-oracle:mkvinfo][fast]") {
-  for (const char* id : {"mkv_test1", "mkv_test3", "mkv_test5"}) {
-    DYNAMIC_SECTION(id) {
-      compare_with_mkvinfo(ovt::test::corpus_or_skip(id));
+TEST_CASE("corpus: Matroska test files test1, test3, test5 equal the mkvinfo goldens",
+          "[container][ebml][needs-corpus][fast]") {
+  for (const int n : {1, 3, 5}) {
+    DYNAMIC_SECTION("test" << n) {
+      compare_with_golden(n);
     }
   }
 }
 
-TEST_CASE("corpus: Matroska test files test2, test6, test8 equal mkvinfo -v -v -z",
-          "[container][ebml][needs-corpus][needs-oracle:mkvinfo][slow]") {
-  for (const char* id : {"mkv_test2", "mkv_test6", "mkv_test8"}) {
-    DYNAMIC_SECTION(id) {
-      compare_with_mkvinfo(ovt::test::corpus_or_skip(id));
+TEST_CASE("corpus: Matroska test files test2, test6, test8 equal the mkvinfo goldens",
+          "[container][ebml][needs-corpus][slow]") {
+  for (const int n : {2, 6, 8}) {
+    DYNAMIC_SECTION("test" << n) {
+      compare_with_golden(n);
     }
   }
 }
 
 TEST_CASE("corpus: test4 (live recording, unknown-size Segment and Clusters) finds every Cluster",
-          "[container][ebml][needs-corpus][needs-oracle:mkvinfo][slow]") {
-  const auto path = ovt::test::corpus_or_skip("mkv_test4");
+          "[container][ebml][needs-corpus][slow]") {
   // The file starts with junk after the Segment header: the walk resynchronises (CNT-EBML-0001) like mkvinfo.
-  compare_with_mkvinfo(path);
-  const auto file = ovt::io::RandomAccessFile::open(path.string());
+  compare_with_golden(4);
+  const auto file = ovt::io::RandomAccessFile::open(ovt::test::corpus_or_skip("mkv_test4").string());
   const auto result = ebml::walk(*file);
   REQUIRE(result.top_level.size() == 2);
   CHECK(count_nodes(result.top_level, "0x1F43B675") == 36);
@@ -589,10 +571,9 @@ TEST_CASE("corpus: test4 (live recording, unknown-size Segment and Clusters) fin
 }
 
 TEST_CASE("corpus: test7 (damaged file) equals mkvinfo on every element it reports as valid",
-          "[container][ebml][needs-corpus][needs-oracle:mkvinfo][slow]") {
-  const auto path = ovt::test::corpus_or_skip("mkv_test7");
-  compare_with_mkvinfo(path);  // without mkvinfo's "Unknown element"/"invalid at this position" entries (#1213)
-  const auto file = ovt::io::RandomAccessFile::open(path.string());
+          "[container][ebml][needs-corpus][slow]") {
+  compare_with_golden(7);  // without mkvinfo's recovery entries and the one overrun element (#1213)
+  const auto file = ovt::io::RandomAccessFile::open(ovt::test::corpus_or_skip("mkv_test7").string());
   auto result = ebml::walk(*file);
   REQUIRE(result.top_level.size() == 2);
   size_t clusters = 0;

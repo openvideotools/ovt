@@ -471,7 +471,7 @@ uint64_t build_node(Ctx& ctx, const Header& h, uint64_t pos, uint64_t end, unsig
       data_end = scan_unknown_end(ctx, *def, data_begin, data_end);
     }
   } else if (master) {
-    ctx.bound_hit = true;  // SPEC-ASSUMPTION(#1213): nesting deeper than kMaxDepth stays opaque, silently
+    ctx.bound_hit = true;  // SPEC-ASSUMPTION(#1213): too deep stays opaque; CNT-EBML-0007 is emitted from WI-4.202
     node->payload_span = std::make_unique<fb::ByteSpan>(data_begin, data_end - data_begin);
   } else {
     const uint64_t size = data_end - data_begin;
