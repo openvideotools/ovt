@@ -29,6 +29,7 @@ add_executable(
   demux_check_test.cpp
   diag_coverage_test.cpp
   ebml_schema_test.cpp
+  ebml_walk_test.cpp
   edit_list_test.cpp
   field_builder_test.cpp
   fragments_test.cpp
