@@ -181,6 +181,7 @@ void CompareController::set_b(BSource source) {
 void CompareController::forget_b_file() {
   b_file_.clear();
   b_shares_a_ = false;
+  b_explicit_ = false;
 }
 
 void CompareController::setFileB(int frames) {
@@ -199,6 +200,7 @@ void CompareController::setFileB(const QString& file_id) {
   }
   b_file_ = file_id;
   b_shares_a_ = project_ != nullptr && file_id == project_->activeFile();
+  b_explicit_ = b_shares_a_;  // chosen on purpose: B stays on the active file when other files open
   has_alignment_ = false;
   b_frames_ = 0;
   set_b(BSource::File);
@@ -266,21 +268,33 @@ void CompareController::on_files_changed() {
     return;
   }
   const QString active = project_->activeFile();
+  // A file that opens since the last change: only that may make a B of its own (an explicit clearB stays cleared).
+  QString opened;
+  QStringList ids;
+  for (const ProjectFile& f : project_->files()) {
+    ids.push_back(f.id);
+    if (opened.isEmpty() && !known_files_.contains(f.id) && f.id != active && f.role != FileRole::Single &&
+        !f.raw_format.has_value()) {
+      opened = f.id;
+    }
+  }
+  known_files_ = ids;
   if (b_source_ == BSource::None) {
     // §11.3.2: a file with role reference/distorted (other than the active one) is B.
-    for (const ProjectFile& f : project_->files()) {
-      if (f.id != active && f.role != FileRole::Single && !f.raw_format.has_value()) {
-        setFileB(f.id);
-        return;
-      }
+    if (!opened.isEmpty()) {
+      setFileB(opened);
     }
     return;
   }
   if (b_source_ != BSource::File || b_file_.isEmpty()) {
     return;
   }
-  const ProjectFile* current = project_->file(b_file_);
-  if (current == nullptr || (b_file_ == active && !b_shares_a_)) {
+  if (b_file_ != active) {
+    b_explicit_ = false;  // an explicit "B is the active file" ends when another file becomes active
+  }
+  // B moves when its file closed, or is the active file without having been chosen as such (the fallback of a single
+  // open file, or the file that just became active): to the first other file, a reference/distorted one first.
+  if (project_->file(b_file_) == nullptr || (b_file_ == active && !b_explicit_)) {
     QString chosen;
     for (const ProjectFile& f : project_->files()) {
       if (f.id == active || f.raw_format.has_value()) {
@@ -294,7 +308,7 @@ void CompareController::on_files_changed() {
         chosen = f.id;
       }
     }
-    if (chosen.isEmpty()) {
+    if (chosen.isEmpty()) {  // none left: B shares A, by fallback and not by choice
       const ProjectFile* a = project_->file(active);
       chosen = a != nullptr && !a->raw_format.has_value() ? active : QString();
     }
@@ -302,8 +316,10 @@ void CompareController::on_files_changed() {
       clearB();
       return;
     }
-    b_file_ = chosen;
-    has_alignment_ = false;
+    if (chosen != b_file_) {
+      b_file_ = chosen;
+      has_alignment_ = false;
+    }
   }
   b_shares_a_ = b_file_ == active;
   refresh_frame_counts();

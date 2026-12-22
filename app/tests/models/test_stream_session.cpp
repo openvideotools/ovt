@@ -631,3 +631,38 @@ TEST_CASE("Compare: AT2 the active file becomes B's file: B moves to the next ot
   CHECK(f.compare.b_shares_a());
   CHECK(f.compare.b_frame_count() == 98);
 }
+
+TEST_CASE("Compare: B shares A only as the single-file fallback; a second file then becomes B",
+          "[fast][gui][compare][open]") {
+  CompareFixture f;
+  f.fx.project.setActiveFile(f.y);
+  REQUIRE(f.fx.project.removeFile(f.a));  // only y is open: B shares A by fallback
+  REQUIRE(f.compare.b_shares_a());
+  CHECK(f.compare.b_file_id() == f.y);
+
+  f.fx.core->frames = 60;
+  f.fx.project.openAs(f.fx.file("w.265"), Project::Reference);
+  const QString w = f.fx.project.files().at(1).id;
+  REQUIRE(spin_until([&] { return f.fx.sessions->session(w)->state() == StreamSession::State::Ready; }, 5s));
+  f.fx.project.setActiveFile(f.y);
+  CHECK(f.compare.b_file_id() == w);  // not stuck on the shared file
+  CHECK_FALSE(f.compare.b_shares_a());
+  CHECK(f.compare.b_frame_count() == 60);
+}
+
+TEST_CASE("Compare: an explicit setFileB(active) stays when another file opens; an explicit clearB stays cleared",
+          "[fast][gui][compare][open]") {
+  CompareFixture f;
+  f.compare.setFileB(f.a);  // on purpose: B is the active file
+  REQUIRE(f.compare.b_shares_a());
+  f.fx.core->frames = 60;
+  f.fx.project.openAs(f.fx.file("w.265"), Project::Reference);
+  const QString w = f.fx.project.files().at(2).id;
+  REQUIRE(spin_until([&] { return f.fx.sessions->session(w)->state() == StreamSession::State::Ready; }, 5s));
+  f.fx.project.setActiveFile(f.a);
+  CHECK(f.compare.b_file_id() == f.a);
+
+  f.compare.clearB();
+  f.fx.project.setRole(f.y, QStringLiteral("distorted"));  // any later files change is not a file opening
+  CHECK_FALSE(f.compare.has_b());
+}

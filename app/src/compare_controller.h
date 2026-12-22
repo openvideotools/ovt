@@ -17,6 +17,7 @@
 #include <QObject>
 #include <QPointer>
 #include <QString>
+#include <QStringList>
 
 #include <functional>
 
@@ -227,6 +228,8 @@ class CompareController : public QObject {
   bool swapped_ = false;
   QString b_file_;
   bool b_shares_a_ = false;
+  bool b_explicit_ = false;  // B was set to the active file by setFileB(fileId), not by the single-file fallback
+  QStringList known_files_;  // the project's file ids at the last change: a new id is a file that opened
   QPointer<Project> project_;
   QPointer<StreamSessions> sessions_;
   bool dual_view_ = false;
