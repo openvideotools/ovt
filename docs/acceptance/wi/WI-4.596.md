@@ -82,3 +82,19 @@ Both first mismatches are Table 8-3 entries (34 to 31, 6 to 3). Reviewer D's rul
 `hm_grid.py` was wrong, because it copied HM's raw value. Fixed in this PR: `hm_grid.py` maps 4:2:2 frames through
 Table 8-3 (resolving `DM_CHROMA_IDX` first), with fixtures in `tools/tests/test_normalizers.py`, and the golden is
 regenerated from the unchanged raw dump. AT1 stays open until the Mini reruns 33 of 33 on the regenerated golden.
+
+## Table 8-3 check (#1247), 2026-12-22
+
+The first regeneration (normaliser at caf3763) left 128 cells of frame 0 and 112 of frame 1 differing by one value
+(got 12, want 11). Cause: my first draft of Table 8-3 had `11 -> 11` and `14 -> 16`. The tables compiled into FFmpeg
+6.1.1 (`libavcodec`, `tab_mode_idx`) and libde265 1.0.14, two independent decoders, were read from the shipped
+binaries and are identical to each other and to the plugin's wherever Sony_2 looks: `11 -> 12` and `14 -> 17`
+(frame 0 holds 56 cells of 11 and 72 of 16 in the first draft's output, 128 together; frame 1 holds 64 and 48, 112
+together, so these two entries account for every reported cell). `hm_grid.py` now carries the corrected table with
+this note. The published H.265 text (ITU-T, free download) could not be fetched from the cloud container, so the
+edition-level check against the text is still to do. `tools/tests` pins `11 -> 12` and `14 -> 17`.
+
+The committed golden is the first regeneration with those two values substituted (`11 -> 12`, `16 -> 17` on 4:2:2
+intra cells; both maps are injective there). Diff against the golden of cb11e81 (raw `intra_mode_c`): only
+`intra_mode_c` differs, on intra cells only (50 996 cells of frame 0, 47 496 of frame 1, no non-intra cell). A fresh
+Mini regeneration on the same head must give byte-identical output; that check is queued.

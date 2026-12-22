@@ -43,12 +43,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import canon  # noqa: E402
 
 # SPEC-ASSUMPTION(#93): hm_cu_dump prints raw getter values; the HM -> CellGrid mapping lives here.
+# SPEC-ASSUMPTION(#1247): intra_mode_c of a 4:2:2 frame goes through Table 8-3 (Reviewer D's ruling); the chapter 14
+# §14.4.4 row says so once the spec pass lands.
 MODE_INTRA = 1
 DM_CHROMA_IDX = 36  # HM's marker for "chroma mode derived from luma", stored raw by getIntraDir
 CHROMA_FORMAT_422 = 2
-# H.265 Table 8-3 (ChromaArrayType = 2): modeIdc -> IntraPredModeC, for modeIdc 0..34. Written from the specification
-# text, not taken from HM's g_chroma422IntraAngleMappingTable or from the plugin, so the oracle stays independent.
-TABLE_8_3 = (0, 1, 2, 2, 2, 2, 3, 5, 7, 8, 10, 11, 13, 15, 16, 18, 19, 20, 21, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 29, 30, 31)  # fmt: skip
+# H.265 Table 8-3 (ChromaArrayType = 2): modeIdc -> IntraPredModeC, for modeIdc 0..34. Not taken from HM or from the
+# plugin. Checked against two independent decoders' tables, read from the shipped binaries (FFmpeg 6.1.1 libavcodec
+# `tab_mode_idx`, libde265 1.0.14), which agree with each other, and with the plugin (HM-18's
+# `g_chroma422IntraAngleMappingTable`) on the entries that Sony_2 exercises; the first draft of this table had 11 -> 11 and 14 -> 16 (#1247).
+TABLE_8_3 = (0, 1, 2, 2, 2, 2, 3, 5, 7, 8, 10, 12, 13, 15, 17, 18, 19, 20, 21, 22, 23, 23, 24, 24, 25, 25, 26, 27, 27, 28, 28, 29, 29, 30, 31)  # fmt: skip
 
 
 def chroma_mode_422(chroma: int, luma_at_cu_origin: int, index: int) -> int:

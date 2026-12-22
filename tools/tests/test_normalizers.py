@@ -263,6 +263,7 @@ def test_hm_grid_table_8_3_endpoints_and_fixed_points() -> None:
     table = hm_grid.TABLE_8_3
     assert len(table) == 35
     assert table[0] == 0 and table[1] == 1 and table[10] == 10 and table[26] == 26 and table[34] == 31
+    assert table[11] == 12 and table[14] == 17  # the entries a first draft had wrong (#1247)
     assert all(a <= b for a, b in zip(table, table[1:], strict=False))  # the mapping is monotonic
 
 
