@@ -11,7 +11,9 @@
 #include <array>
 #include <bit>
 #include <charconv>
+#include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <optional>
 #include <string_view>
@@ -139,10 +141,31 @@ std::string clean_text(std::span<const uint8_t> raw, bool utf8) {
   return out;
 }
 
+// Shortest decimal that round-trips (std::to_chars for double needs macOS 13.3; the floor is 13.0).
+// Plain notation for decimal exponents -5..14, scientific otherwise.
 std::string float_text(double v) {
-  std::array<char, 64> buf{};
-  const auto r = std::to_chars(buf.data(), buf.data() + buf.size(), v);
-  return {buf.data(), r.ec == std::errc() ? r.ptr : buf.data()};
+  if (std::isnan(v)) {
+    return "nan";
+  }
+  if (std::isinf(v)) {
+    return v < 0 ? "-inf" : "inf";
+  }
+  std::array<char, 48> buf{};
+  int digits = 1;
+  for (; digits <= 17; ++digits) {
+    std::snprintf(buf.data(), buf.size(), "%.*e", digits - 1, v);
+    if (std::strtod(buf.data(), nullptr) == v) {
+      break;
+    }
+  }
+  digits = std::min(digits, 17);
+  const char* e = std::strchr(buf.data(), 'e');
+  const int exponent = e != nullptr ? std::atoi(e + 1) : 0;
+  if (v != 0 && (exponent < -5 || exponent > 14)) {
+    return {buf.data()};
+  }
+  std::snprintf(buf.data(), buf.size(), "%.*f", std::max(0, digits - 1 - exponent), v);
+  return {buf.data()};
 }
 
 std::unique_ptr<fb::FieldT> make_field(const EbmlElementDef& def, fb::SyntaxValueKind kind, uint64_t byte_offset,
