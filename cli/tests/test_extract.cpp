@@ -303,6 +303,91 @@ TEST_CASE("ovt extract --frames on an open GOP: a RASL target takes the previous
   CHECK(md5_lines(s.at("raps.bin")).size() == raps.size());
 }
 
+// The Annex B NAL units of `b` (start code included), split on three- and four-byte start codes.
+std::vector<Bytes> split_annex_b(const Bytes& b) {
+  std::vector<std::size_t> starts;  // offset of the first byte of each start code
+  for (std::size_t i = 0; i + 3 <= b.size(); ++i) {
+    if (b[i] == 0 && b[i + 1] == 0 && b[i + 2] == 1) {
+      starts.push_back(i > 0 && b[i - 1] == 0 ? i - 1 : i);
+    }
+  }
+  std::vector<Bytes> nals;
+  for (std::size_t k = 0; k < starts.size(); ++k) {
+    const std::size_t end = k + 1 < starts.size() ? starts[k + 1] : b.size();
+    nals.emplace_back(b.begin() + static_cast<std::ptrdiff_t>(starts[k]), b.begin() + static_cast<std::ptrdiff_t>(end));
+  }
+  return nals;
+}
+
+// The H.265 nal_unit_type of a NAL unit that starts with a 3- or 4-byte start code.
+unsigned hevc_nal_type(const Bytes& nal) {
+  const std::size_t at = nal.at(2) == 1 ? 3 : 4;
+  return (nal.at(at) >> 1U) & 0x3FU;
+}
+
+// Regression for #1235: a parameter set re-sent between two RAPs, with the next RAP carrying its own copy, is
+// written once (the RAP's own), not twice.
+TEST_CASE("ovt extract --raps writes a parameter set once when the RAP carries its own copy", "[cli][extract]") {
+  constexpr unsigned kCra = 21;
+  constexpr unsigned kSps = 33;
+  constexpr unsigned kPps = 34;
+  Scratch s(kHevcOpenGop);
+  const std::vector<Bytes> nals = split_annex_b(read_file(s.file));
+  std::size_t first_cra = nals.size();
+  std::size_t sps = nals.size();
+  std::size_t pps = nals.size();
+  for (std::size_t i = 0; i < nals.size(); ++i) {
+    const unsigned t = hevc_nal_type(nals[i]);
+    if (t == kCra && first_cra == nals.size()) {
+      first_cra = i;
+    }
+    if (t == kSps && sps == nals.size()) {
+      sps = i;
+    }
+    if (t == kPps && pps == nals.size()) {
+      pps = i;
+    }
+  }
+  REQUIRE(first_cra < nals.size());
+  REQUIRE(sps < nals.size());
+  REQUIRE(pps < nals.size());
+  // Re-insert the first SPS and PPS before the first VCL unit after the first CRA (the next picture).
+  std::size_t next_vcl = first_cra + 1;
+  while (next_vcl < nals.size() && hevc_nal_type(nals[next_vcl]) > 31) {
+    ++next_vcl;
+  }
+  REQUIRE(next_vcl < nals.size());
+  Bytes resent;
+  for (std::size_t i = 0; i < nals.size(); ++i) {
+    if (i == next_vcl) {
+      resent.insert(resent.end(), nals[sps].begin(), nals[sps].end());
+      resent.insert(resent.end(), nals[pps].begin(), nals[pps].end());
+    }
+    resent.insert(resent.end(), nals[i].begin(), nals[i].end());
+  }
+  write_file(s.dir / "og_resent.265", resent);
+
+  const std::string in = (s.dir / "og_resent.265").string();
+  const json frames = frames_of(in);
+  std::size_t raps = 0;
+  for (const json& f : frames) {
+    raps += f.at("is_rap") == true ? 1 : 0;
+  }
+  REQUIRE(raps >= 2);
+  const Result r = run_ovt("extract", in, {"--raps", "-o", s.at("raps.265"), "-f", "json"});
+  INFO(r.err);
+  REQUIRE(r.code == 0);
+  std::size_t sps_count = 0;
+  std::size_t pps_count = 0;
+  for (const std::string& t : unit_types(s.at("raps.265"))) {
+    sps_count += t == "SPS_NUT" ? 1 : 0;
+    pps_count += t == "PPS_NUT" ? 1 : 0;
+  }
+  // Each RAP of the seed carries its own SPS and PPS: exactly one of each per RAP, none re-sent.
+  CHECK(sps_count == raps);
+  CHECK(pps_count == raps);
+}
+
 TEST_CASE("ovt extract --units --to ivf: the header's frame_count equals the temporal units written (AT2)",
           "[cli][extract]") {
   const Scratch s(kAv1);
