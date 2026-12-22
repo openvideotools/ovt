@@ -46,13 +46,9 @@ def spans(text):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
-    ap.add_argument(
-        "--corpora", default=os.environ.get("OVT_CORPORA_DIR", "build/corpora")
-    )
+    ap.add_argument("--corpora", default=os.environ.get("OVT_CORPORA_DIR", "build/corpora"))
     args = ap.parse_args()
-    ver = subprocess.run(
-        ["mkvinfo", "--version"], capture_output=True, text=True, check=True
-    ).stdout
+    ver = subprocess.run(["mkvinfo", "--version"], capture_output=True, text=True, check=True).stdout
     if f"v{VERSION} " not in ver:
         sys.exit(f"mkvinfo {VERSION} required, found: {ver.strip()}")
     bad = 0
@@ -64,11 +60,7 @@ def main():
             text=True,
             check=False,
         )  # exit 1 = warnings
-        body = (
-            f"# oracle: mkvinfo v{VERSION} -v -v -z; corpus mkv_test{n}\n"
-            + "\n".join(spans(run.stdout))
-            + "\n"
-        )
+        body = f"# oracle: mkvinfo v{VERSION} -v -v -z; corpus mkv_test{n}\n" + "\n".join(spans(run.stdout)) + "\n"
         path = OUT / f"mkv_test{n}.mkvinfo-spans.txt"
         if args.check:
             bad += path.read_text() != body
