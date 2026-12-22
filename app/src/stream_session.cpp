@@ -68,6 +68,17 @@ class CoreApi final : public StreamCoreApi {
   std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream) override {
     return std::make_unique<CoreFrameDecoder>(stream);
   }
+  ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out) override {
+    ovt_HrdOptions options{};
+    options.struct_size = sizeof(ovt_HrdOptions);
+    options.sched_sel_idx = sched_sel_idx;
+    options.nal_hrd = nal_hrd ? 1 : 0;
+    options.initial_removal_delay_override = -1;
+    ovt_Buffer buffer{nullptr, 0};
+    const ovt_status status = ovt_index_hrd_trace(stream, &options, &buffer);
+    out = take(buffer);
+    return status;
+  }
   void analysis_close(ovt_Analysis* analysis) override { ovt_analysis_close(analysis); }
   void stream_close(ovt_Stream* stream) override { ovt_stream_close(stream); }
   void container_close(ovt_Container* container) override { ovt_container_close(container); }
@@ -109,6 +120,11 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
 
 std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/) {
   return nullptr;
+}
+
+ovt_status StreamCoreApi::hrd_trace(ovt_Stream* /*stream*/, int /*sched_sel_idx*/, bool /*nal_hrd*/,
+                                    std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
 }
 
 std::shared_ptr<StreamCoreApi> coreStreamApi() {
@@ -317,7 +333,37 @@ void StreamSession::open() {
       owner_);
 }
 
+quint64 StreamSession::requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& request) {
+  if (state_ != State::Ready || jobs_ == nullptr || !handles_ || handles_->stream == nullptr || request == nullptr) {
+    return 0;
+  }
+  StreamHandles* handles = handles_.get();  // outlives the job: close() waits for it (or defers to ownerIdle)
+  const quint64 id = jobs_->enqueue(
+      tr("HRD trace"),
+      [api = api_, handles, request](JobContext& ctx) {
+        if (ctx.cancelled()) {
+          return OVT_E_CANCELLED;
+        }
+        request->status = api->hrd_trace(handles->stream, request->sched_sel_idx, request->nal_hrd, request->bytes);
+        if (request->status != OVT_OK) {
+          request->error = api->last_error();
+        }
+        // A stream without HRD parameters is an answer (the panel's empty state), not a failed job (AT4).
+        return request->status == OVT_E_UNSUPPORTED ? OVT_OK : request->status;
+      },
+      owner_);
+  hrd_jobs_.push_back(id);
+  return id;
+}
+
 void StreamSession::on_job_finished(quint64 job_id, int status) {
+  if (const auto hrd = std::ranges::find(hrd_jobs_, job_id); hrd != hrd_jobs_.end()) {
+    hrd_jobs_.erase(hrd);
+    if (state_ == State::Ready) {
+      Q_EMIT hrdTraceFinished(job_id, status);
+    }
+    return;
+  }
   if (job_id != job_id_ || state_ != State::Indexing) {
     return;  // another job, or a job of a session that is closing
   }

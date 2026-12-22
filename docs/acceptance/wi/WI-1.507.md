@@ -26,3 +26,10 @@ ok: 60 frame MD5s equal ffmpeg -f framemd5
 Exit 0. PASS.
 
 Machine: Mac Mini M4, macOS 15.8.2; ffmpeg 8.0.1 (Homebrew; not the n7.1.1 pin). Commit 7a59a85, 2026-12-21T18:33:37Z.
+
+Why the FFmpeg version does not matter here: HEVC decoding is bit-exact by the standard (ITU-T H.265 clause 8 fixes
+every output sample; conformance is checked by comparing decoded pictures with the reference decoder's), so every
+conforming decoder, libavcodec 8.0.1 as much as the n7.1.1 pin of `third_party/VERSIONS.md`, writes the same samples,
+and `-f framemd5` hashes them in the same layout (cropped planes, little-endian 16-bit for Main 10). A difference would
+be a decoder bug, which the comparison is there to find; it is not a reason to rerun at the pin. The ffmpeg-6.1.1
+goldens of the seed test agree with this. Reviewer C's note on PR #1192; added with WI-1.507b.

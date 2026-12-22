@@ -59,7 +59,7 @@ def sps_nal(rates: tuple[int, int], max_sub: int = 0, sub_pic: bool = False) -> 
     w.u(1, 0)  # scaling_list_enabled_flag
     w.u(2, 0b11)  # amp, sao
     w.u(1, 0)  # pcm_enabled_flag
-    w.ue(2)  # num_short_term_ref_pic_sets
+    w.ue(3)  # num_short_term_ref_pic_sets
     w.ue(1)  # set 0: one negative picture
     w.ue(0)
     w.ue(0)
@@ -67,6 +67,12 @@ def sps_nal(rates: tuple[int, int], max_sub: int = 0, sub_pic: bool = False) -> 
     w.u(1, 1)  # set 1: inter_ref_pic_set_prediction_flag
     w.u(1, 0)  # delta_rps_sign
     w.ue(0)  # abs_delta_rps_minus1
+    w.u(1, 1)  # used_by_curr_pic_flag[0]
+    w.u(1, 0)  # used_by_curr_pic_flag[1]
+    w.u(1, 1)  # use_delta_flag[1]
+    w.u(1, 1)  # set 2: inter, deltaRps = +1; set 1 is {+1} (set 0 {-1} + 1 gave dPoc 0, dropped by eq. 7-61)
+    w.u(1, 0)
+    w.ue(0)
     w.u(1, 1)  # used_by_curr_pic_flag[0]
     w.u(1, 0)  # used_by_curr_pic_flag[1]
     w.u(1, 1)  # use_delta_flag[1]
