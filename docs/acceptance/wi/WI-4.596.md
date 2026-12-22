@@ -51,21 +51,25 @@ comparator alone. No non-x265 CRC stream is available offline, so a CRC stream f
 checked yet. The HM plugin run of `verify_picture_hash_hm` (owed below) adds a second decoder's planes against the
 rewritten CRCs.
 
-## Owed: Mac Mini run (HM plugin)
+## Mac Mini run, 2026-12-22, PR head e51016f (HM plugin)
+
+- `verify_picture_hash_hm`: **fails**. 2 of 3 cases pass (557 assertions): the clean streams match and the damaged-SEI
+  streams mismatch exactly picture 17, for MD5, CRC and checksum. The case "damaged slice data mismatches the picture
+  and every picture that references it" aborts the process (SIGABRT) on the MD5 stream at picture 17:
+  `Assertion failed: (binVal), function decompressSlice, file TDecSlice.cpp, line 255` (HM asserts on a corrupt
+  `end_of_slice_segment_flag`). `plugins/ovt-plugin-hm/README.md` already documents that HM handles malformed input with
+  `exit()` and `assert()` and that untrusted streams belong to `de265` (issue #442). **Open failure**: the case is kept
+  as is, not narrowed or skipped; the fix belongs to the plugin or an HM patch and is not part of this WI.
+- RExt golden (AT1): `gen_h26x.py ... --only jctvc_Main_422_10_A_RExt_Sony_2 --oracles hm` wrote
+  `h265/jctvc_Main_422_10_A_RExt_Sony_2.hm-grid.json.gz`, 94 694 bytes gzipped (3.8 MB of text), 2 pictures, which is
+  the generator's `BLOCK_PICTURES` budget used for 26 of the other 32 hm-grid goldens, not an early stop of HM (the
+  header goldens of the same stream hold 6 pictures). It is committed with its `h26x-index.json` entry and listed in
+  `kGridGoldens`.
+
+## Owed: Mac Mini run (HM plugin), after this head
 
 ```sh
-cmake --preset macos-arm64-release -DOVT_BUILD_PLUGIN_HM=ON
-cmake --build --preset macos-arm64-release --target ovt_tests_verify_picture_hash ovt_plugin_hm
-ctest --test-dir build/macos-arm64-release -R verify_picture_hash_hm --output-on-failure
+ctest --test-dir build/macos-arm64-release -R "hm plugin: CellGrid matches hm_cu_dump" --output-on-failure
 ```
 
-## Owed: RExt golden (AT1)
-
-Inside the oracle image, with the corpus fetched (`tools/fetch_corpora.py --ids jctvc_Main_422_10_A_RExt_Sony_2`):
-
-```sh
-python -I tools/goldens/gen_h26x.py --manifest tests/corpora/manifest.json --out /tmp/gold \
-    --only jctvc_Main_422_10_A_RExt_Sony_2 --oracles hm --corpora-dir <corpora>
-```
-
-Result goes to `h265/jctvc_Main_422_10_A_RExt_Sony_2.hm-grid.json.gz` and the entry of `h26x-index.json`.
+The new 4:2:2 entry has not been compared by the plugin yet.
