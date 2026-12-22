@@ -118,7 +118,7 @@ ZimgFormat zimg_format_of(const PictureView& v) {
 }
 
 // Sets the plane geometry of `v` from its luma size and chroma format.
-void set_geometry(PictureView& v, uint32_t w, uint32_t h, uint8_t chroma_format) noexcept {
+void set_geometry(PictureView& v, uint32_t w, uint32_t h, uint8_t chroma_format) {
   v.width = w;
   v.height = h;
   v.chroma_format = chroma_format;

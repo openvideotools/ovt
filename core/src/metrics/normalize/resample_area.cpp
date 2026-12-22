@@ -49,7 +49,7 @@ bool area_supported(uint32_t src_w, uint32_t src_h, uint32_t dst_w, uint32_t dst
   return dst_w > 0 && dst_h > 0 && dst_w <= src_w && dst_h <= src_h;
 }
 
-void resample_area(const AreaPlane& p) noexcept {
+void resample_area(const AreaPlane& p) {
   const uint64_t sw = p.src_w;
   const uint64_t sh = p.src_h;
   const uint64_t dw = p.dst_w;

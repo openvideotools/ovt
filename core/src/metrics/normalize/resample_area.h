@@ -31,7 +31,7 @@ struct AreaPlane {
 // [j*sw/dw, (j+1)*sw/dw) x [k*sh/dh, (k+1)*sh/dh), every source sample weighted by the length of its overlap. All
 // arithmetic is integer, so the result is bit-identical on every platform: the mean is rounded half up, and for an
 // integer ratio it is exact whenever the block sum is divisible by the block size. Precondition: area_supported().
-void resample_area(const AreaPlane& p) noexcept;
+void resample_area(const AreaPlane& p);
 
 }  // namespace ovt::metrics
 
