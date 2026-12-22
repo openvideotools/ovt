@@ -177,7 +177,7 @@ std::optional<Verdict> decide(const Search& s) {
   return v;
 }
 
-// SPEC-ASSUMPTION(#1210): segments content and the per-GOP window as proposed in the issue.
+// Segments content and the per-GOP window: §9.3.1 step 7 (spec rc109).
 // Step 7: one segment per reference RAP, searched over o_prev ± 3 against the first min(GOP, 60) reference frames.
 Result<void> realign_gops(const TemporalConfig& cfg, const TemporalInputs& in, SigCache& ref, SigCache& dist,
                           int first_offset, std::vector<std::pair<int, int>>& segments) {
@@ -230,7 +230,7 @@ std::string low_confidence_message(const AlignmentReport& r, double min_confiden
   return os.str();
 }
 
-// SPEC-ASSUMPTION(#1210): VQ-ALIGN-0004 (Reviewer D, ruling 4) is the temporal-offset warning: raised in auto mode
+// VQ-ALIGN-0004 (§9.11.4) is the temporal-offset warning: raised in auto mode
 // for a non-zero offset (status ok or low_confidence) and for each segment whose offset differs from the previous
 // one; never in fixed mode or for undetermined. VQ-ALIGN-0002 stays the spatial-shift code (§9.3.2).
 AlignDiagnostic offset_diagnostic(int offset) {
@@ -324,7 +324,7 @@ Result<void> align_temporal(const TemporalConfig& config, const TemporalInputs& 
     out.drift_per_1000 = v->best.drift;
     out.best_score = v->best.score;
     out.second_score = v->has_second ? v->second : 0.0;
-    // SPEC-ASSUMPTION(#1210): with a single candidate offset there is no o₂; the confidence is 0 (never trusted).
+    // With a single candidate offset there is no o₂; the confidence is 0 (never trusted), §9.3.1 step 5.
     out.confidence = v->has_second ? std::max(0.0, v->best.score - v->second) : 0.0;
     out.status = out.confidence < config.min_confidence ? "low_confidence" : "ok";
   }
