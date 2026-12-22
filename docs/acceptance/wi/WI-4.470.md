@@ -54,4 +54,12 @@ edited. Corpus checks: `syn_h264_hrd_cbr` .264 sha256 3c2e708e…406b matches th
 100% tests passed out of 8, 0 skipped; exit 0.
 ```
 
-Not run: the `ovt hrd --format json | jq` oracle commands and the Studio footer comparison above.
+Not run for that record: the `ovt hrd --format json | jq` oracle commands and the Studio footer comparison above.
+`ovt hrd` does not exist yet (WI-4.543). The oracle is `ovt_index_hrd_trace`; `ovt hrd` (WI-4.543) wraps it.
+
+## Oracle check (owed: one Mini or nightly run, 0 skipped)
+
+The three real-stream cases that reach `ready` call a fresh `ovt_index_hrd_trace` (second file/container/stream chain,
+the panel's own schedule and NAL/VCL choice, not the model's cached buffer) and assert that the model matches it: the
+fullness bits of every access unit (frame 100 included), `cpb_size_bits`, `underflow_count` and the first underflow
+frame. This compares the model with the library; it is not independent of the library. Same command as above.
