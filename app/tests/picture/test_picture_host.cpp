@@ -38,8 +38,10 @@
 #include <QQuickWindow>
 #include <QRect>
 #include <QSGRendererInterface>
+#include <QSignalSpy>
 #include <QSize>
 #include <QString>
+#include <QTemporaryDir>
 #include <QVariantList>
 
 #include <algorithm>
@@ -50,6 +52,7 @@
 #include <cstdlib>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "ovt/render/video_surface.h"
@@ -516,4 +519,99 @@ TEST_CASE("picture_host_draws_probe_crosshair_and_selection_rect", "[fast][gui]"
   const std::vector<std::uint8_t> cleared = harness.frame();
   CHECK_FALSE(is_probe_red(at(cleared, 100, 900)));
   CHECK(at(cleared, 400, 350) == at(plain, 400, 350));
+}
+
+namespace {
+
+// The chunks of a PNG file as (type, data), in file order; empty when the signature is wrong.
+std::vector<std::pair<std::string, QByteArray>> png_chunks(const QByteArray& png) {
+  std::vector<std::pair<std::string, QByteArray>> chunks;
+  if (!png.startsWith(QByteArray("\x89PNG\r\n\x1a\n", 8))) {
+    return chunks;
+  }
+  qsizetype at = 8;
+  while (at + 12 <= png.size()) {
+    const auto b = [&](qsizetype i) { return static_cast<std::uint32_t>(static_cast<std::uint8_t>(png.at(i))); };
+    const std::uint32_t len = (b(at) << 24U) | (b(at + 1) << 16U) | (b(at + 2) << 8U) | b(at + 3);
+    const std::string type = png.mid(at + 4, 4).toStdString();
+    chunks.emplace_back(type, png.mid(at + 8, static_cast<qsizetype>(len)));
+    at += 12 + static_cast<qsizetype>(len);
+  }
+  return chunks;
+}
+
+}  // namespace
+
+// WI-2.488 acceptance test 1 (chapter 11 §11.10): with an HDR (PQ BT.2020) frame shown, File ▸ Export ▸ Frame as HDR
+// PNG (ExportActions → PictureHost::requestPngExport(HdrPng16) → VideoSurface::export_png, chapter 10 §10.8) writes a
+// 16-bit RGB PNG whose cICP chunk, before IDAT, is (9, 16, 0, 1). The SdrPng8 export of the same frame carries
+// cICP (1, 13, 0, 1).
+// Catch2's REQUIRE/CHECK/INFO expand to branches; the test's own control flow is a short loop at most.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-2.488 AT1: Frame as HDR PNG of a PQ frame carries cICP 9,16,0,1", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  ovt_ColorDescription color{};
+  color.bit_depth = 10;
+  color.chroma_format = 1;
+  color.primaries = 9;  // BT.2020
+  color.transfer = 16;  // PQ
+  color.matrix = 9;     // BT.2020 NCL
+  color.full_range = 0;
+  color.chroma_siting = 1;
+  const std::shared_ptr<PictureFrame> frame = ovt::app::make_picture_frame(64, 32, color);
+  REQUIRE(frame != nullptr);
+  for (std::size_t plane = 0; plane < 3; ++plane) {
+    const ovt::render::PlaneData& p = frame->picture.planes[plane];
+    for (std::uint32_t y = 0; y < p.height; ++y) {
+      for (std::uint32_t x = 0; x < p.width; ++x) {
+        frame->set(plane, x, y, plane == 0 ? 509U + x : 512U);  // around 100 nits, a small ramp
+      }
+    }
+  }
+  Harness harness;
+  REQUIRE(harness.init(QSize(64, 32)).empty());
+  harness.host().set_picture(frame);
+  static_cast<void>(harness.frame());
+  REQUIRE(harness.host().picture_transfer() == 16);
+
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  QSignalSpy spy(&harness.host(), &PictureHost::pngExported);
+  const QString hdr = dir.filePath(QStringLiteral("hdr.png"));
+  const QString sdr = dir.filePath(QStringLiteral("sdr.png"));
+  const quint64 hdr_id = harness.host().requestPngExport(hdr, 0);  // HdrPng16
+  const quint64 sdr_id = harness.host().requestPngExport(sdr, 1);  // SdrPng8
+  REQUIRE(hdr_id != 0);
+  REQUIRE(sdr_id != 0);
+  CHECK(harness.host().requestPngExport(hdr, 2) == 0);  // ViewPng8 is not a File ▸ Export kind
+  for (int i = 0; i < 4 && spy.size() < 2; ++i) {
+    static_cast<void>(harness.frame());
+  }
+  REQUIRE(spy.size() == 2);
+  for (const QList<QVariant>& args : spy) {
+    INFO("request " << args.at(0).toULongLong() << " error '" << args.at(2).toString().toStdString() << "'");
+    CHECK(args.at(1).toBool());
+  }
+
+  const auto check_png = [](const QString& path, std::uint8_t depth, const std::array<std::uint8_t, 4>& cicp) {
+    QFile f(path);
+    REQUIRE(f.open(QIODevice::ReadOnly));
+    const auto chunks = png_chunks(f.readAll());
+    REQUIRE(chunks.size() >= 3);
+    REQUIRE(chunks.front().first == "IHDR");
+    CHECK(static_cast<std::uint8_t>(chunks.front().second.at(8)) == depth);
+    CHECK(static_cast<std::uint8_t>(chunks.front().second.at(9)) == 2);  // RGB
+    // cICP must come before the image data.
+    const auto idat = std::ranges::find_if(chunks, [](const auto& c) { return c.first == "IDAT"; });
+    const auto found = std::find_if(chunks.cbegin(), idat, [](const auto& c) { return c.first == "cICP"; });
+    REQUIRE(found != idat);
+    REQUIRE(found->second.size() == 4);
+    for (std::size_t i = 0; i < 4; ++i) {
+      CHECK(static_cast<std::uint8_t>(found->second.at(static_cast<qsizetype>(i))) == cicp.at(i));
+    }
+  };
+  check_png(hdr, 16, {9, 16, 0, 1});
+  check_png(sdr, 8, {1, 13, 0, 1});
 }

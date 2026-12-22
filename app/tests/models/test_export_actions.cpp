@@ -1,0 +1,473 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Tests of ExportActions (WI-2.488; chapter 11 §11.2.3 File ▸ Export) over a stub of the ovt_* calls and, for the unit
+// bytes and the syntax JSON, the real core on a checked-in H.264 stream (ovt_stream_extract in the framing `ovt extract
+// --units <n>` uses). AT2 (as ruled on #1238): Statistics CSV is byte-identical to the panel's own Export CSV. AT1 (the
+// HDR PNG carries cICP) renders through the Picture host: app/tests/picture/test_picture_host.cpp.
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <QFile>
+#include <QObject>
+#include <QSignalSpy>
+#include <QString>
+#include <QTemporaryDir>
+#include <QVariantMap>
+
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "export_actions.h"
+#include "flatbuffers/flatbuffers.h"
+#include "models/frame_analysis_store.h"
+#include "models/jobs_model.h"
+#include "models/selection_model.h"
+#include "models/stats_aggregator.h"
+#include "models/stream_index_adapter.h"
+#include "ovt/container.h"
+#include "ovt/index.h"
+#include "ovt/io.h"
+#include "ovt/syntax.h"
+#include "ovt_container_generated.h"
+#include "ovt_model_generated.h"
+#include "qt_test_app.h"
+#include "stream_session.h"
+#include "synthetic_index.h"
+
+namespace {
+
+using namespace std::chrono_literals;
+using ovt::app::ExportActions;
+using ovt::app::JobsModel;
+using ovt::app::SelectionModel;
+using ovt::app::StreamIndexAdapter;
+using ovt::app::StreamSession;
+using ovt::app::testing::spin_until;
+using Bytes = std::vector<std::uint8_t>;
+
+const QString kFramePng = QStringLiteral("file.export.framePng");
+const QString kPlane = QStringLiteral("file.export.plane");
+const QString kStatisticsCsv = QStringLiteral("file.export.statisticsCsv");
+const QString kMetrics = QStringLiteral("file.export.metrics");
+const QString kSyntaxJson = QStringLiteral("file.export.syntaxJson");
+const QString kContainerJson = QStringLiteral("file.export.containerJson");
+const QString kUnitBytes = QStringLiteral("file.export.unitBytes");
+
+template <typename T, typename Pack>
+Bytes finish(const T& object, Pack pack) {
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(pack(fbb, &object));
+  const std::span<const std::uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+  return {bytes.begin(), bytes.end()};
+}
+
+Bytes syntax_node(const std::string& name) {
+  ovt::fb::SyntaxNodeT node;
+  node.name = name;
+  node.descriptor = "u(1)";
+  auto child = std::make_unique<ovt::fb::SyntaxNodeT>();
+  child->name = "forbidden_zero_bit";
+  child->descriptor = "f(1)";
+  node.children.push_back(std::move(child));
+  return finish(node, [](auto& fbb, const auto* o) { return ovt::fb::SyntaxNode::Pack(fbb, o); });
+}
+
+Bytes make_container_tree() {
+  ovt::fb::ContainerTreeT tree;
+  tree.format = "annexb";
+  return finish(tree, [](auto& fbb, const auto* o) { return ovt::fb::ContainerTree::Pack(fbb, o); });
+}
+
+// ovt_fb_to_json(pretty) of a buffer: what the JSON exports must write.
+QByteArray fb_json(const Bytes& bytes, const char* root) {
+  ovt_Buffer text{nullptr, 0};
+  REQUIRE(ovt_fb_to_json(bytes.data(), bytes.size(), root, 1, &text) == OVT_OK);
+  QByteArray out(reinterpret_cast<const char*>(text.data),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+                 static_cast<qsizetype>(text.size));
+  ovt_buffer_free(&text);
+  return out;
+}
+
+QByteArray read_file(const QString& path) {
+  QFile f(path);
+  REQUIRE(f.open(QIODevice::ReadOnly));
+  return f.readAll();
+}
+
+QByteArray as_bytes(const Bytes& b) {
+  return {reinterpret_cast<const char*>(b.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+          static_cast<qsizetype>(b.size())};
+}
+
+class FakeCore final : public ovt::app::StreamCoreApi {
+ public:
+  std::uint8_t codec = 1;  // H.264
+  ovt_status extract_status = OVT_OK;
+  std::vector<std::uint32_t> extracted_units;
+  std::string extracted_format;
+  std::uint32_t syntax_unit = 0xFFFFFFFFU;
+
+  ovt_status file_open(const QString& /*path*/, ovt_File** out) override {
+    *out = reinterpret_cast<ovt_File*>(tokens_.data());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    return OVT_OK;
+  }
+  ovt_status container_open(ovt_File* /*file*/, ovt_Container** out) override {
+    *out = reinterpret_cast<ovt_Container*>(&tokens_[1]);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    return OVT_OK;
+  }
+  int track_count(ovt_Container* /*container*/) override { return 0; }
+  ovt_status track_info(ovt_Container* /*container*/, int /*track*/, Bytes& /*out*/) override {
+    return OVT_E_UNSUPPORTED;
+  }
+  ovt_status stream_open(ovt_Container* /*container*/, int /*track*/, ovt_Stream** out) override {
+    *out = reinterpret_cast<ovt_Stream*>(&tokens_[2]);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+    return OVT_OK;
+  }
+  std::uint8_t stream_codec(ovt_Stream* /*stream*/) override { return codec; }
+  ovt_status build_index(ovt_Stream* /*stream*/, ovt_Job* /*job*/, Bytes& out) override {
+    out = ovt::app::testing::build_index(ovt::app::testing::gop60(10, 1), 1, 25);
+    return OVT_OK;
+  }
+  ovt_status analysis_open(ovt_Stream* /*stream*/, ovt_Analysis** /*out*/) override { return OVT_E_UNSUPPORTED; }
+  std::unique_ptr<ovt::app::FrameAnalyzer> make_analyzer(ovt_Analysis* /*analysis*/) override { return nullptr; }
+  void analysis_close(ovt_Analysis* /*analysis*/) override {}
+  ovt_status unit_syntax(ovt_Stream* /*stream*/, std::uint32_t unit, Bytes& out) override {
+    syntax_unit = unit;
+    out = syntax_node("nal_unit_header");
+    return OVT_OK;
+  }
+  ovt_status extract(ovt_Stream* /*stream*/, const std::vector<std::uint32_t>& units, const char* to_format,
+                     Bytes& out) override {
+    extracted_units = units;
+    extracted_format = to_format;
+    if (extract_status != OVT_OK) {
+      return extract_status;
+    }
+    out = {0, 0, 0, 1, 0x65, 0x88, static_cast<std::uint8_t>(units.front())};
+    return OVT_OK;
+  }
+  ovt_status container_tree(ovt_Container* /*container*/, Bytes& out) override {
+    out = container_tree_bytes;
+    return OVT_OK;
+  }
+  void stream_close(ovt_Stream* /*stream*/) override {}
+  void container_close(ovt_Container* /*container*/) override {}
+  void file_close(ovt_File* /*file*/) override {}
+  QString last_error() override {
+    return extract_status != OVT_OK ? QStringLiteral("IDX-0001: no such unit") : QString();
+  }
+
+  Bytes container_tree_bytes = make_container_tree();
+
+ private:
+  std::array<int, 3> tokens_{};
+};
+
+struct Fixture {
+  std::shared_ptr<FakeCore> core;
+  JobsModel jobs{2};
+  StreamSession session;
+  SelectionModel selection;
+  ExportActions actions;
+  QTemporaryDir dir;
+
+  explicit Fixture(std::shared_ptr<FakeCore> c = std::make_shared<FakeCore>(),
+                   const QString& path = QStringLiteral("/clips/clip.264"))
+      : core(c), session(QStringLiteral("f0"), path, 0, &jobs, std::move(c)) {
+    ovt::app::testing::qt_app();
+    REQUIRE(dir.isValid());
+    session.open();
+    REQUIRE(spin_until([&] { return session.state() != StreamSession::State::Indexing; }, 5s));
+    REQUIRE(session.state() == StreamSession::State::Ready);
+    selection.setIndex(std::make_shared<StreamIndexAdapter>(session.index()));
+    actions.bind(nullptr, &selection);
+    actions.setFixedSession(&session);
+  }
+
+  // Runs `id` into `name` in the temporary directory and waits for finished(); returns {ok, message}.
+  std::pair<bool, QString> run(const QString& id, const QString& name, const QString& option = QString()) {
+    QSignalSpy spy(&actions, &ExportActions::finished);
+    REQUIRE(actions.run(id, dir.filePath(name), option));
+    REQUIRE(spin_until([&] { return !spy.isEmpty(); }, 5s));
+    const QList<QVariant> args = spy.takeFirst();
+    CHECK(args.at(0).toString() == id);
+    CHECK(args.at(1).toString() == dir.filePath(name));
+    CHECK_FALSE(actions.busy());
+    return {args.at(2).toBool(), args.at(3).toString()};
+  }
+};
+
+// A stand-in for the Picture panel's PictureHost: the properties and the request/signal pair ExportActions uses.
+class FakePictureHost : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(bool hasPicture MEMBER has_picture NOTIFY pictureChanged)
+  Q_PROPERTY(int pictureTransfer MEMBER transfer NOTIFY pictureChanged)
+
+ public:
+  bool has_picture = true;
+  int transfer = 16;  // PQ
+  QString last_path;
+  int last_kind = -1;
+
+  Q_INVOKABLE quint64 requestPngExport(const QString& path, int kind) {
+    last_path = path;
+    last_kind = kind;
+    return 7;
+  }
+  void finish(bool ok, const QString& error) { Q_EMIT pngExported(7, ok, error); }
+
+ Q_SIGNALS:
+  void pictureChanged();
+  // NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): moc's definition names them _t1.._t3
+  void pngExported(quint64 id, bool ok, const QString& error);
+};
+
+}  // namespace
+
+TEST_CASE("ExportActions: the §11.2.3 items, and Plane and Metrics stay disabled with a reason",
+          "[fast][gui][export]") {
+  ovt::app::testing::qt_app();
+  ExportActions actions;
+  CHECK(actions.items() ==
+        QStringList({kFramePng, kPlane, kStatisticsCsv, kMetrics, kSyntaxJson, kContainerJson, kUnitBytes}));
+  CHECK(actions.title(kFramePng) == QStringLiteral("Frame as PNG (SDR/HDR)…"));
+  CHECK(actions.title(kUnitBytes) == QStringLiteral("Selected Unit bytes…"));
+  CHECK(actions.enabledItems().isEmpty());  // no file, no panels
+  for (const QString& id : actions.items()) {
+    INFO(id.toStdString());
+    CHECK_FALSE(actions.unavailableReason(id).isEmpty());
+    CHECK_FALSE(actions.run(id, QStringLiteral("/tmp/never-written"), QString()));
+  }
+  CHECK(actions.unavailableReason(kPlane).contains(QStringLiteral("plane exporter")));
+  CHECK(actions.unavailableReason(kMetrics).contains(QStringLiteral("Metrics")));
+}
+
+TEST_CASE("ExportActions: Selected Unit bytes are ovt_stream_extract of the unit in the codec's default framing",
+          "[fast][gui][export]") {
+  Fixture f;
+  CHECK(f.actions.enabledItems() == QStringList({kContainerJson}));  // no unit selected yet
+  CHECK(f.actions.unavailableReason(kUnitBytes).contains(QStringLiteral("Select a unit")));
+  f.selection.selectUnit(2, QStringLiteral("units"));
+  CHECK(f.actions.enabledItems() == QStringList({kSyntaxJson, kContainerJson, kUnitBytes}));
+  CHECK(f.actions.defaultFileName(kUnitBytes, QString()) == QStringLiteral("clip_unit2.h264"));
+
+  const auto [ok, message] = f.run(kUnitBytes, QStringLiteral("u.h264"));
+  CHECK(ok);
+  CHECK(message.isEmpty());
+  CHECK(f.core->extracted_units == std::vector<std::uint32_t>{2});
+  CHECK(f.core->extracted_format == "annexb");
+  CHECK(read_file(f.dir.filePath(QStringLiteral("u.h264"))) == as_bytes({0, 0, 0, 1, 0x65, 0x88, 2}));
+}
+
+TEST_CASE("ExportActions: AV1 units are written as OBUs", "[fast][gui][export]") {
+  auto core = std::make_shared<FakeCore>();
+  core->codec = 3;  // AV1
+  Fixture f(core, QStringLiteral("/clips/clip.ivf"));
+  f.selection.selectUnit(1, QStringLiteral("units"));
+  CHECK(f.actions.defaultFileName(kUnitBytes, QString()) == QStringLiteral("clip_unit1.obu"));
+  CHECK(f.run(kUnitBytes, QStringLiteral("u.obu")).first);
+  CHECK(f.core->extracted_format == "obu");
+}
+
+TEST_CASE("ExportActions: a failed extract reports the core error and writes nothing", "[fast][gui][export]") {
+  auto core = std::make_shared<FakeCore>();
+  core->extract_status = OVT_E_INVALID_ARG;
+  Fixture f(core);
+  f.selection.selectUnit(2, QStringLiteral("units"));
+  const auto [ok, message] = f.run(kUnitBytes, QStringLiteral("u.h264"));
+  CHECK_FALSE(ok);
+  CHECK(message == QStringLiteral("IDX-0001: no such unit"));
+  CHECK_FALSE(QFile::exists(f.dir.filePath(QStringLiteral("u.h264"))));
+}
+
+TEST_CASE("ExportActions: Syntax and Container as JSON are ovt_fb_to_json of the core buffers", "[fast][gui][export]") {
+  Fixture f;
+  f.selection.selectUnit(4, QStringLiteral("syntax"));
+  CHECK(f.actions.defaultFileName(kSyntaxJson, QString()) == QStringLiteral("clip_unit4_syntax.json"));
+  CHECK(f.actions.defaultFileName(kContainerJson, QString()) == QStringLiteral("clip_container.json"));
+
+  CHECK(f.run(kSyntaxJson, QStringLiteral("s.json")).first);
+  CHECK(f.core->syntax_unit == 4);
+  const QByteArray syntax = read_file(f.dir.filePath(QStringLiteral("s.json")));
+  CHECK(syntax == fb_json(syntax_node("nal_unit_header"), "SyntaxNode"));
+  CHECK(syntax.contains("\"forbidden_zero_bit\""));
+
+  CHECK(f.run(kContainerJson, QStringLiteral("c.json")).first);
+  CHECK(read_file(f.dir.filePath(QStringLiteral("c.json"))) == fb_json(make_container_tree(), "ContainerTree"));
+
+  f.core->container_tree_bytes = {1, 2, 3};  // does not verify as a ContainerTree
+  const auto [ok, message] = f.run(kContainerJson, QStringLiteral("bad.json"));
+  CHECK_FALSE(ok);
+  CHECK(message.contains(QStringLiteral("ContainerTree")));
+  CHECK_FALSE(QFile::exists(f.dir.filePath(QStringLiteral("bad.json"))));
+}
+
+TEST_CASE("ExportActions: Frame as PNG asks the Picture host for SdrPng8 or HdrPng16 and notes HDR input",
+          "[fast][gui][export]") {
+  Fixture f;
+  FakePictureHost host;
+  f.actions.setPictureHost(&host);
+  f.selection.selectFrame(5, 4, QStringLiteral("timeline"));
+  CHECK(f.actions.enabledItems().contains(kFramePng));
+  CHECK(f.actions.defaultOption(kFramePng) == QStringLiteral("sdr"));
+  CHECK(f.actions.options(kFramePng).size() == 2);
+  // Chapter 10 §10.8: <stream>_<decode_index>_<display_index>_<kind>.png (the selection maps decode 5 to its display
+  // index through the index).
+  REQUIRE(f.selection.frame_decode_index() == 5);
+  const int display = f.selection.frame_display_index();
+  CHECK(f.actions.defaultFileName(kFramePng, QStringLiteral("hdr")) ==
+        QStringLiteral("clip_5_%1_HdrPng16.png").arg(display));
+  CHECK(f.actions.defaultFileName(kFramePng, QStringLiteral("sdr")) ==
+        QStringLiteral("clip_5_%1_SdrPng8.png").arg(display));
+  // FR-AND-017: an HDR picture gets the note that the SDR PNG is tone-mapped, and the HDR alternative.
+  CHECK(f.actions.hdrNote(kFramePng).contains(QStringLiteral("PQ")));
+  CHECK(f.actions.hdrNote(kSyntaxJson).isEmpty());
+
+  const QSignalSpy spy(&f.actions, &ExportActions::finished);
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("a.png")), QStringLiteral("hdr")));
+  CHECK(host.last_kind == 0);  // HdrPng16
+  CHECK(f.actions.busy());
+  host.finish(true, QString());
+  REQUIRE(spy.size() == 1);
+  CHECK(spy.at(0).at(2).toBool());
+  CHECK_FALSE(f.actions.busy());
+
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("b.png")), QStringLiteral("sdr")));
+  CHECK(host.last_kind == 1);  // SdrPng8
+  host.finish(false, QStringLiteral("export_png: no picture in slot A"));
+  REQUIRE(spy.size() == 2);
+  CHECK_FALSE(spy.at(1).at(2).toBool());
+  CHECK(spy.at(1).at(3).toString() == QStringLiteral("export_png: no picture in slot A"));
+
+  host.transfer = 1;  // BT.709: no note
+  CHECK(f.actions.hdrNote(kFramePng).isEmpty());
+  host.has_picture = false;
+  CHECK_FALSE(f.actions.enabledItems().contains(kFramePng));
+  f.actions.setPictureHost(nullptr);
+  CHECK(f.actions.unavailableReason(kFramePng) == QStringLiteral("No Picture panel."));
+}
+
+namespace {
+
+// Delivers a FrameAnalysis of an 8 x 8 cell grid with the FrameInfo the YUView CSV exporter needs.
+class GridAnalyzer final : public ovt::app::FrameAnalyzer {
+ public:
+  ovt_status analyse(int decode_index, ovt_Job* /*job*/, Bytes& out) override {
+    ovt::fb::FrameAnalysisT fa;
+    fa.schema_version = 1;
+    fa.frame = std::make_unique<ovt::fb::FrameInfoT>();
+    fa.frame->id = std::make_unique<ovt::fb::FrameId>(decode_index, decode_index);
+    fa.frame->shown = true;
+    fa.frame->coded_size = std::make_unique<ovt::fb::Rect>(0, 0, 32, 32);
+    fa.grid = std::make_unique<ovt::fb::CellGridT>();
+    fa.grid->cells_w = 8;
+    fa.grid->cells_h = 8;
+    fa.grid->pred.assign(64, 2);
+    fa.grid->qp.assign(64, static_cast<std::int16_t>(20 + decode_index));
+    out = finish(fa, [](auto& fbb, const auto* o) { return ovt::fb::FrameAnalysis::Pack(fbb, o); });
+    return OVT_OK;
+  }
+};
+
+}  // namespace
+
+TEST_CASE("ExportActions: AT2 Statistics CSV is byte-identical to the panel's own Export CSV", "[fast][gui][export]") {
+  // SPEC-ASSUMPTION(#1238): AT2 as ruled (the panel-table / `ovt stats` comparison is WI-2.524's).
+  Fixture f;
+  GridAnalyzer analyzer;
+  ovt::app::FrameAnalysisStore store(&f.jobs, &analyzer);
+  for (const int i : {0, 1, 2}) {
+    ovt::app::FrameId id;
+    id.decode_index = i;
+    id.display_index = i;
+    store.request(id, true);
+    REQUIRE(spin_until([&] { return store.contains(id); }, 3s));
+  }
+  ovt::app::StatisticsModel model;
+  CHECK(f.actions.unavailableReason(kStatisticsCsv).contains(QStringLiteral("Statistics panel")));
+  f.actions.setStatistics(&model);
+  CHECK_FALSE(f.actions.enabledItems().contains(kStatisticsCsv));  // no analysis store yet
+  model.setStore(&store);
+  model.setIndex(f.session.index());
+  model.setScope(ovt::app::StatisticsModel::Range);
+  model.setRangeFirst(0);
+  model.setRangeLast(2);
+  CHECK(f.actions.enabledItems().contains(kStatisticsCsv));
+  CHECK(f.actions.defaultFileName(kStatisticsCsv, QString()) == QStringLiteral("clip_statistics.csv"));
+
+  const QString panel = f.dir.filePath(QStringLiteral("panel.csv"));
+  REQUIRE(model.exportCsv(panel));  // the panel's Export CSV button
+  const auto [ok, message] = f.run(kStatisticsCsv, QStringLiteral("menu.csv"));
+  CHECK(ok);
+  CHECK(message.isEmpty());
+  const QByteArray menu = read_file(f.dir.filePath(QStringLiteral("menu.csv")));
+  CHECK(menu == read_file(panel));
+  CHECK(menu.startsWith("%;"));  // the YUView CSV of WI-0.089
+}
+
+TEST_CASE("ExportActions: real core, the unit bytes equal ovt_stream_extract and the syntax its unit tree",
+          "[fast][gui][export]") {
+  const QString clip = QStringLiteral(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/h264.264");
+  ovt::app::testing::qt_app();
+  JobsModel jobs(2);
+  StreamSession session(QStringLiteral("f0"), clip, 0, &jobs, ovt::app::coreStreamApi());
+  session.open();
+  REQUIRE(spin_until([&] { return session.state() != StreamSession::State::Indexing; }, 10s));
+  REQUIRE(session.state() == StreamSession::State::Ready);
+  SelectionModel selection;
+  selection.setIndex(std::make_shared<StreamIndexAdapter>(session.index()));
+  ExportActions actions;
+  actions.bind(nullptr, &selection);
+  actions.setFixedSession(&session);
+  selection.selectUnit(1, QStringLiteral("units"));
+  REQUIRE(selection.unit_index() == 1);
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+
+  // The reference: the calls `ovt extract --units 1` (default framing annexb for H.264) and the Syntax panel make.
+  ovt_File* file = nullptr;
+  ovt_Container* container = nullptr;
+  ovt_Stream* stream = nullptr;
+  REQUIRE(ovt_file_open(clip.toUtf8().constData(), &file) == OVT_OK);
+  REQUIRE(ovt_container_open(file, &container) == OVT_OK);
+  REQUIRE(ovt_stream_open(container, 0, &stream) == OVT_OK);
+  ovt_Buffer index{nullptr, 0};
+  REQUIRE(ovt_stream_build_index(stream, nullptr, &index) == OVT_OK);
+  ovt_buffer_free(&index);
+  const std::array<std::uint32_t, 1> units{1};
+  ovt_Buffer extracted{nullptr, 0};
+  REQUIRE(ovt_stream_extract(stream, units.data(), units.size(), "annexb", &extracted) == OVT_OK);
+  const Bytes expected_unit(extracted.data, extracted.data + extracted.size);  // NOLINT(*-pointer-arithmetic)
+  ovt_buffer_free(&extracted);
+  ovt_Buffer tree{nullptr, 0};
+  REQUIRE(ovt_stream_unit_syntax(stream, 1, &tree) == OVT_OK);
+  const Bytes expected_tree(tree.data, tree.data + tree.size);  // NOLINT(*-pointer-arithmetic)
+  ovt_buffer_free(&tree);
+  ovt_stream_close(stream);
+  ovt_container_close(container);
+  ovt_file_close(file);
+  REQUIRE_FALSE(expected_unit.empty());
+  REQUIRE_FALSE(expected_tree.empty());
+
+  for (const auto& [id, name] :
+       {std::pair{kUnitBytes, QStringLiteral("u.h264")}, std::pair{kSyntaxJson, QStringLiteral("s.json")}}) {
+    QSignalSpy spy(&actions, &ExportActions::finished);
+    REQUIRE(actions.run(id, dir.filePath(name), QString()));
+    REQUIRE(spin_until([&] { return !spy.isEmpty(); }, 10s));
+    INFO(spy.at(0).at(3).toString().toStdString());
+    CHECK(spy.at(0).at(2).toBool());
+  }
+  CHECK(read_file(dir.filePath(QStringLiteral("u.h264"))) == as_bytes(expected_unit));
+  CHECK(read_file(dir.filePath(QStringLiteral("s.json"))) == fb_json(expected_tree, "SyntaxNode"));
+  session.close();
+  REQUIRE(spin_until([&] { return session.state() == StreamSession::State::Closed; }, 5s));
+}
+
+#include "test_export_actions.moc"

@@ -37,6 +37,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <vector>
 
 #include "native_surface_host.h"
 #include "picture_frame.h"
@@ -58,6 +59,16 @@ struct PictureHostStats {
   int frames_rendered = 0;          // render() calls that drew the surface's texture
   int surface_width = 0;            // the OffscreenTexture target size in device pixels
   int surface_height = 0;
+};
+
+// One File ▸ Export ▸ Frame as PNG request (WI-2.488): handed to the renderer in synchronize(), written after its next
+// frame, handed back with `ok` and `error` in a later synchronize().
+struct PngExportRequest {
+  quint64 id = 0;
+  QString path;
+  int kind = 0;  // render::ExportKind: 0 HdrPng16, 1 SdrPng8
+  bool ok = false;
+  QString error;
 };
 
 class PictureHost : public QQuickRhiItem {
@@ -206,6 +217,10 @@ class PictureHost : public QQuickRhiItem {
   // panel's read-out (WI-1.456); [] outside the picture or without one. Read from the CPU copy of the frame, so it
   // works before VideoSurface::pick() exists (WI-2.435).
   Q_INVOKABLE [[nodiscard]] QVariantList codeValues(int x, int y) const;
+  // File ▸ Export ▸ Frame as PNG (WI-2.488, chapter 10 §10.8): after its next frame the renderer writes `path` with
+  // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
+  // (> 0), or 0 without a picture or for another kind; pngExported(id, ok, error) follows on the GUI thread.
+  Q_INVOKABLE quint64 requestPngExport(const QString& path, int kind);
 
   [[nodiscard]] QString interop() const { return stats_.interop; }
   [[nodiscard]] QString last_error() const { return stats_.error; }
@@ -221,6 +236,9 @@ class PictureHost : public QQuickRhiItem {
 
   // Called by the renderer during synchronize() (GUI thread blocked); the change signal is queued to the GUI thread.
   void report_stats(const PictureHostStats& stats);
+  // Called by the renderer during synchronize(): the requests it takes now, and the ones it finished since.
+  [[nodiscard]] std::vector<PngExportRequest> take_png_exports();
+  void report_png_exports(const std::vector<PngExportRequest>& done);
 
  Q_SIGNALS:
   void viewChanged();
@@ -230,6 +248,7 @@ class PictureHost : public QQuickRhiItem {
   void nativeHostChanged();
   void overlaySourceChanged();
   void followChanged();
+  void pngExported(quint64 id, bool ok, const QString& error);
 
  protected:
   QQuickRhiItemRenderer* createRenderer() override;
@@ -277,6 +296,8 @@ class PictureHost : public QQuickRhiItem {
   QPoint probe_{-1, -1};
   QRect selection_rect_;
   PictureHostStats stats_;
+  std::vector<PngExportRequest> png_exports_;  // requested, not yet taken by the renderer
+  quint64 next_png_export_ = 0;
   QPointer<QObject> overlay_object_;
   OverlaySnapshotSource* overlay_source_ = nullptr;
   QMetaObject::Connection overlay_connection_;
