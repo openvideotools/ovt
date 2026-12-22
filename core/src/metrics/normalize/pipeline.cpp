@@ -144,7 +144,7 @@ ZimgParams zimg_params(const NormalizeConfig& cfg, bool chroma_changes, bool fal
     p.has_filter_params = true;
   }
   // One graph resamples luma, and chroma by its own filter: the chroma_upsample kernel when the subsampling changes,
-  // else scale.chroma_kernel (SPEC-ASSUMPTION(#1216): one graph per stream, not one per spec step).
+  // else scale.chroma_kernel (one graph per stream, §9.2.4 "zimg usage").
   if (chroma_changes) {
     p.filter_uv = cfg.chroma_upsample_kernel;
     if (p.filter_uv == ResizeFilter::Bicubic) {
@@ -167,7 +167,7 @@ ZimgParams zimg_params(const NormalizeConfig& cfg, bool chroma_changes, bool fal
   return p;
 }
 
-// #1216 (ruled): a promoted stream is shifted (step 4) before the graph, which runs at the output depth; when `fixed`
+// A promoted stream is shifted (step 4) before the graph, which runs at the output depth; when `fixed`
 // lowers the depth the graph runs at the source depth and step 4 follows. `auto` chroma_upsample up-samples nothing
 // here; `applied.scale` and `applied.colour` carry the kernel and the dither.
 // The target every stream is brought to (§9.2.4): the reference's cropped size, chroma format, range and colour
@@ -411,7 +411,7 @@ Result<void> NormalizationPipeline::normalize_one(const PictureView& in, const s
     return Result<void>::error(OVT_E_INVALID_ARG, "normalize: picture geometry changed mid-stream");
   }
   PictureView v = v0;
-  if (target > v.bit_depth) {  // step 4 before the graph when the stream is promoted (#1216)
+  if (target > v.bit_depth) {  // step 4 before the graph when the stream is promoted
     PictureView next = v;
     next.bit_depth = target;
     next.sample_bytes = static_cast<uint8_t>(bytes_for(target));
