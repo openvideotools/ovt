@@ -68,7 +68,7 @@ rewritten CRCs.
   header goldens of the same stream hold 6 pictures). It is committed with its `h26x-index.json` entry and listed in
   `kGridGoldens`.
 
-## Mac Mini run, 2026-12-22, PR head cb11e81: CellGrid against the RExt golden (open failure, #1247)
+## Mac Mini run, 2026-12-22, PR head cb11e81: CellGrid against the RExt golden (failure, fixed in aa7460f, #1247)
 
 `ctest -R "hm plugin: CellGrid matches hm_cu_dump"` with all 33 goldens present and nothing skipped: 199 553 of
 199 555 assertions pass. The 32 existing goldens pass. `jctvc_Main_422_10_A_RExt_Sony_2` fails only in
@@ -81,7 +81,7 @@ Both first mismatches are Table 8-3 entries (34 to 31, 6 to 3). Reviewer D's rul
 (chapter 06 §6.2 defines `intra_mode_c` as `IntraPredModeC` after the 4:2:2 mapping) and the oracle normaliser
 `hm_grid.py` was wrong, because it copied HM's raw value. Fixed in this PR: `hm_grid.py` maps 4:2:2 frames through
 Table 8-3 (resolving `DM_CHROMA_IDX` first), with fixtures in `tools/tests/test_normalizers.py`, and the golden is
-regenerated from the unchanged raw dump. AT1 stays open until the Mini reruns 33 of 33 on the regenerated golden.
+regenerated from the unchanged raw dump. The Mini rerun on the fixed head is recorded below.
 
 ## Table 8-3 check (#1247), 2026-12-22
 
@@ -97,4 +97,15 @@ edition-level check against the text is still to do. `tools/tests` pins `11 -> 1
 The committed golden is the first regeneration with those two values substituted (`11 -> 12`, `16 -> 17` on 4:2:2
 intra cells; both maps are injective there). Diff against the golden of cb11e81 (raw `intra_mode_c`): only
 `intra_mode_c` differs, on intra cells only (50 996 cells of frame 0, 47 496 of frame 1, no non-intra cell). A fresh
-Mini regeneration on the same head must give byte-identical output; that check is queued.
+Mini regeneration on the same head is recorded below.
+
+## Mac Mini run, 2026-12-22, PR head aa7460f (AT1 passes; #1247 fixed)
+
+Logs: `/mnt/project-files/wi4596-v3-golden.log`, `-cellgrid.log`, `-verify.log`, `-hm-422-table.txt`.
+
+- Fresh regeneration of `jctvc_Main_422_10_A_RExt_Sony_2` on the Mini: byte-identical to the committed golden
+  (sha256 `9249e52c...bcd669`). Log: `jctvc_Main_422_10_A_RExt_Sony_2: ok (1 goldens)`, exit 0.
+- CellGrid test with `OVT_REQUIRE_CORPORA=1`, no skips: 33 of 33 goldens pass, 199 555 assertions. This is AT1.
+- `verify_picture_hash_hm` (filter `[verify]~[de265-only]`): passed, no abort.
+- HM-18.0's own table (`TComRom.cpp`, lines 652 to 654) also has `11 -> 12` and `14 -> 17`, which matches the table
+  in `hm_grid.py`. The edition-level check against the ITU text is still to do (Reviewer D).
