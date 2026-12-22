@@ -41,7 +41,8 @@ class CoreApi final : public StreamCoreApi {
  public:
   ovt_status file_open(const QString& path, ovt_File** out) override {
     // Android keeps a Storage Access Framework document as its content:// URI (§11.2.6); the core reads it through a
-    // descriptor from the ContentResolver, which it takes over (WI-A.452b).
+    // descriptor from the ContentResolver, which it takes over (WI-A.452b). SPEC-ASSUMPTION(#1204): by URI, not
+    // through the ovt_jni_open_fd handle of OvtSession.
     if (isContentUri(path)) {
       const int fd = openContentFd(path);
       if (fd < 0) {
