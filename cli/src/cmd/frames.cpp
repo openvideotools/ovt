@@ -10,7 +10,7 @@
 // bitrate_window_bps. json and fb carry the FrameInfo records themselves: with `--refs` off declared_refs and
 // dpb_after are left out of them (the same switch as for the table); `--columns` and `--stats` are csv/text only.
 //
-// SPEC-ASSUMPTION(#1212): the fb records are size-prefixed FrameInfo tables with the identifier "OVTF"; `bit_depth`
+// Chapter 12 §12.2.5 (#1212): the fb records are size-prefixed FrameInfo tables with the identifier "OVTF"; `bit_depth`
 // is bit_depth_luma, `first_unit_offset` the file offset of the frame's first unit; `cum_bytes` is the running sum in
 // decode order over the whole stream, whatever `--order` and `--frames` say; `bitrate_window_bps` is 8 * (bytes of
 // every frame whose pts lies in (pts - 1 s, pts]), hidden frames counted at their own pts; `--columns` and `--stats`
