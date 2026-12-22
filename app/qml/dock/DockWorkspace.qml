@@ -152,8 +152,8 @@ Item {
             id: panel
 
             required property string panelId
-            // Panel is the panel's title for the not-yet-built ones; the empty states are §11.8's sentences.
-            readonly property string emptyText: emptyState.textFor(panelId)
+            // The empty states are §11.8's sentences; the Container slot says "not available yet" until WI-1.460.
+            readonly property string emptyText: emptyState.placeholderTextFor(panelId, DockModel.panelTitle(panelId))
 
             color: OvtStyle.panel
             Accessible.name: DockModel.panelTitle(panelId)
@@ -169,7 +169,7 @@ Item {
 
                 anchors.fill: parent
                 visible: !(panel.panelId === "picture" && Project.fileCount === 0)
-                text: panel.emptyText !== "" ? panel.emptyText : qsTr("%1 (not available yet)").arg(DockModel.panelTitle(panel.panelId))
+                text: panel.emptyText
             }
         }
     }
