@@ -68,10 +68,15 @@ rewritten CRCs.
   header goldens of the same stream hold 6 pictures). It is committed with its `h26x-index.json` entry and listed in
   `kGridGoldens`.
 
-## Owed: Mac Mini run (HM plugin), after this head
+## Mac Mini run, 2026-12-22, PR head cb11e81: CellGrid against the RExt golden (open failure, #1247)
 
-```sh
-ctest --test-dir build/macos-arm64-release -R "hm plugin: CellGrid matches hm_cu_dump" --output-on-failure
-```
+`ctest -R "hm plugin: CellGrid matches hm_cu_dump"` with all 33 goldens present and nothing skipped: 199 553 of
+199 555 assertions pass. The 32 existing goldens pass. `jctvc_Main_422_10_A_RExt_Sony_2` fails only in
+`intra_mode_c`:
 
-The new 4:2:2 entry has not been compared by the plugin yet.
+- Frame 0: 4 908 cells differ; first at cell 8 (x4 8, y4 0): got 31, want 34.
+- Frame 1: 3 052 cells differ; first at cell 88 (x4 88, y4 0): got 3, want 6.
+
+Both first mismatches agree with the 4:2:2 chroma mode mapping of H.265 Table 8-3 (34 to 31, 6 to 3), which would mean
+the plugin reports the mapped mode and `hm_cu_dump` the signalled one; not verified in code. **AT1 is not met until
+#1247 is fixed.** The golden, the test and the plugin are left unchanged here.
