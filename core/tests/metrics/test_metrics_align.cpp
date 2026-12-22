@@ -71,7 +71,7 @@ std::vector<uint32_t> range(uint32_t lo, uint32_t hi) {
 
 TEST_CASE("signature: exact area means, mean removal, flat planes", "[metrics][align][fast]") {
   // 64x36 plane: each output cell is a 2x2 block; cell (cx, cy) holds the constant cx + 32*cy mod 251.
-  std::vector<uint8_t> plane(64U * 36U);
+  std::vector<uint8_t> plane(size_t{64} * 36);
   for (uint32_t y = 0; y < 36; ++y) {
     for (uint32_t x = 0; x < 64; ++x) {
       plane[y * 64 + x] = static_cast<uint8_t>(((x / 2) + 32 * (y / 2)) % 251);
@@ -89,7 +89,7 @@ TEST_CASE("signature: exact area means, mean removal, flat planes", "[metrics][a
                Catch::Matchers::WithinAbs(static_cast<double>(k % 251) - mean, 1e-3));
   }
   // Flat plane: all zeros exactly.  16-bit samples: the same result as 8-bit at the same values.
-  const std::vector<uint8_t> flat(64U * 36U, 77);
+  const std::vector<uint8_t> flat(size_t{64} * 36, 77);
   const auto z = compute_signature(flat.data(), 64, 64, 36, 1);
   REQUIRE(z.has_value());
   for (const float v : z.value()) {
@@ -100,7 +100,7 @@ TEST_CASE("signature: exact area means, mean removal, flat planes", "[metrics][a
   REQUIRE(w.has_value());
   CHECK(w.value() == s.value());
   // A plane narrower than the signature still yields one value per cell.
-  const std::vector<uint8_t> tiny(8U * 4U, 5);
+  const std::vector<uint8_t> tiny(size_t{8} * 4, 5);
   CHECK(compute_signature(tiny.data(), 8, 8, 4, 1).has_value());
   CHECK_FALSE(compute_signature(nullptr, 8, 8, 4, 1).has_value());
 }
