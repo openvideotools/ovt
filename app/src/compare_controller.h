@@ -212,6 +212,8 @@ class CompareController : public QObject {
   void set_b(BSource source);
   void forget_b_file();
   void on_files_changed();
+  [[nodiscard]] QString other_file() const;
+  [[nodiscard]] QString opened_file();
   void refresh_frame_counts();
   void finish_find(const QString& status);
 

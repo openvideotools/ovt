@@ -260,29 +260,53 @@ void CompareController::bindSessions(QObject* sessions) {
   refresh_frame_counts();
 }
 
+// The first file other than the active one, a reference/distorted file first; raw files have no stream. Empty when
+// there is none.
+QString CompareController::other_file() const {
+  const QString active = project_->activeFile();
+  QString chosen;
+  for (const ProjectFile& f : project_->files()) {
+    if (f.id == active || f.raw_format.has_value()) {
+      continue;
+    }
+    if (f.role != FileRole::Single) {
+      return f.id;
+    }
+    if (chosen.isEmpty()) {
+      chosen = f.id;
+    }
+  }
+  return chosen;
+}
+
+// The file that opened since the last change and may be B: a reference/distorted file other than the active one.
+QString CompareController::opened_file() {
+  const QString active = project_->activeFile();
+  QString opened;
+  QStringList ids;
+  for (const ProjectFile& f : project_->files()) {
+    ids.push_back(f.id);
+    const bool candidate = f.id != active && f.role != FileRole::Single && !f.raw_format.has_value();
+    if (opened.isEmpty() && candidate && !known_files_.contains(f.id)) {
+      opened = f.id;
+    }
+  }
+  known_files_ = ids;
+  return opened;
+}
+
 // The active-file rule of §11.3.2 (as Dual view's slot B): when B's file closes or becomes the active file, B moves to
-// the first other file, a reference/distorted file first, and shares A when none is left. A B that was set to the
-// active file on purpose (it shares A) stays.
+// the first other file, a reference/distorted one first, and shares A when none is left. A B that was set to the
+// active file on purpose (it shares A) stays; the fallback share moves on when a second file opens.
 void CompareController::on_files_changed() {
   if (project_ == nullptr) {
     return;
   }
   const QString active = project_->activeFile();
-  // A file that opens since the last change: only that may make a B of its own (an explicit clearB stays cleared).
-  QString opened;
-  QStringList ids;
-  for (const ProjectFile& f : project_->files()) {
-    ids.push_back(f.id);
-    if (opened.isEmpty() && !known_files_.contains(f.id) && f.id != active && f.role != FileRole::Single &&
-        !f.raw_format.has_value()) {
-      opened = f.id;
-    }
-  }
-  known_files_ = ids;
+  const QString opened = opened_file();  // only a file that opens may make a B of its own: a clearB stays cleared
   if (b_source_ == BSource::None) {
-    // §11.3.2: a file with role reference/distorted (other than the active one) is B.
     if (!opened.isEmpty()) {
-      setFileB(opened);
+      setFileB(opened);  // §11.3.2: Compare "requires B: a file with role reference/distorted"
     }
     return;
   }
@@ -292,22 +316,8 @@ void CompareController::on_files_changed() {
   if (b_file_ != active) {
     b_explicit_ = false;  // an explicit "B is the active file" ends when another file becomes active
   }
-  // B moves when its file closed, or is the active file without having been chosen as such (the fallback of a single
-  // open file, or the file that just became active): to the first other file, a reference/distorted one first.
   if (project_->file(b_file_) == nullptr || (b_file_ == active && !b_explicit_)) {
-    QString chosen;
-    for (const ProjectFile& f : project_->files()) {
-      if (f.id == active || f.raw_format.has_value()) {
-        continue;
-      }
-      if (f.role != FileRole::Single) {
-        chosen = f.id;
-        break;
-      }
-      if (chosen.isEmpty()) {
-        chosen = f.id;
-      }
-    }
+    QString chosen = other_file();
     if (chosen.isEmpty()) {  // none left: B shares A, by fallback and not by choice
       const ProjectFile* a = project_->file(active);
       chosen = a != nullptr && !a->raw_format.has_value() ? active : QString();
