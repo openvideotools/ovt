@@ -11,11 +11,13 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <libplacebo/gpu.h>
@@ -87,7 +89,67 @@ std::vector<const char*> supported_device_extensions(VkInstance instance, PFN_vk
   return out;
 }
 
+// The decimal number at `at` in `text` (at least one digit, at most 4), and `at` moved past it; -1 when there is none.
+int read_number(std::string_view text, std::size_t& at) {
+  constexpr std::size_t kMaxDigits = 4;
+  int value = -1;
+  std::size_t digits = 0;
+  while (at < text.size() && text[at] >= '0' && text[at] <= '9' && digits < kMaxDigits) {
+    value = (value < 0 ? 0 : value * 10) + (text[at] - '0');
+    ++at;
+    ++digits;
+  }
+  return value;
+}
+
+// "Mesa 23.2.1-1ubuntu3.1~22.04.4 (LLVM 15.0.7)" -> 23, 2. False when the text does not start that way.
+bool parse_mesa_version(const char* info, int& major, int& minor) {
+  constexpr std::string_view kPrefix = "Mesa ";
+  const std::string_view text = info != nullptr ? std::string_view(info) : std::string_view();
+  if (text.substr(0, kPrefix.size()) != kPrefix) {
+    return false;
+  }
+  std::size_t at = kPrefix.size();
+  major = read_number(text, at);
+  if (major < 0 || at >= text.size() || text[at] != '.') {
+    return false;
+  }
+  ++at;
+  minor = read_number(text, at);
+  return minor >= 0;
+}
+
+// The driver of the imported device, from VkPhysicalDeviceDriverProperties (core in Vulkan 1.2, which libplacebo
+// requires of the host's device).
+bool imported_device_needs_idle_handoff(pl_vulkan vk) {
+  const auto get_props2 = instance_fn<PFN_vkGetPhysicalDeviceProperties2>(vk, "vkGetPhysicalDeviceProperties2");
+  if (get_props2 == nullptr) {
+    return false;
+  }
+  VkPhysicalDeviceDriverProperties driver = {};
+  driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+  VkPhysicalDeviceProperties2 props = {};
+  props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+  props.pNext = &driver;
+  get_props2(vk->phys_device, &props);
+  return host_handoff_needs_idle_gpu(static_cast<uint32_t>(driver.driverID),
+                                     static_cast<const char*>(driver.driverInfo));
+}
+
 }  // namespace
+
+bool host_handoff_needs_idle_gpu(uint32_t driver_id, const char* driver_info) {
+  if (driver_id != static_cast<uint32_t>(VK_DRIVER_ID_MESA_LLVMPIPE)) {
+    return false;
+  }
+  int major = 0;
+  int minor = 0;
+  if (!parse_mesa_version(driver_info, major, minor)) {
+    return true;  // a lavapipe of unknown version: the wait costs little on a CPU device
+  }
+  constexpr int kFixedMajor = 25;  // Mesa 25.0: sampling functions compiled on demand, old tables kept
+  return major < kFixedMajor;
+}
 
 const char* offscreen_format_name(DisplayTarget::OffscreenFormat f) {
   switch (f) {
@@ -199,6 +261,7 @@ bool OffscreenGpu::import_vulkan(const DisplayTarget& target, std::string& stage
   }
   imported_ = true;
   gpu_ = vk_->gpu;
+  idle_handoff_ = imported_device_needs_idle_handoff(vk_);
   // The semaphore pl_vulkan_hold_ex signals when the image is the host's. The host does not wait on it (same queue,
   // §10.2.2); it exists because a hold needs one.
   struct pl_vulkan_sem_params sem_params = {};
@@ -537,6 +600,11 @@ void OffscreenGpu::end_frame() {
         hold(*t);
       }
       pl_gpu_flush(gpu_);
+      if (idle_handoff_) {
+        // Mesa lavapipe before 25.0 (host_handoff_needs_idle_gpu): nothing of ours may still run on the device when
+        // the host gets it back and creates its samplers.
+        pl_gpu_finish(gpu_);
+      }
       break;
     case DisplayTarget::Interop::GlTexture:
       pl_gpu_flush(gpu_);
@@ -662,6 +730,7 @@ void OffscreenGpu::destroy() {
   gl_finish_ = false;
   gpu_ = nullptr;
   imported_ = false;
+  idle_handoff_ = false;
   interop_ = DisplayTarget::Interop::None;
 }
 
