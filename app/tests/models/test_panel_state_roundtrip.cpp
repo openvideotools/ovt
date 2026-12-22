@@ -88,7 +88,8 @@ TEST_CASE("panel_state: AT2 an unknown section is kept and written back unchange
   {
     QFile file(in);
     REQUIRE(file.open(QIODevice::WriteOnly));
-    file.write(R"({"ovtproj_version":1,"files":[],"panel_state":{"future_panel":{"a":[1,2],"b":"x"},"dual":{"arrangement":"vertical"}}})");
+    file.write(
+        R"({"ovtproj_version":1,"files":[],"panel_state":{"future_panel":{"a":[1,2],"b":"x"},"dual":{"arrangement":"vertical"}}})");
   }
   Project project(dir.filePath(QStringLiteral("cfg")));
   DualViewController dual;
