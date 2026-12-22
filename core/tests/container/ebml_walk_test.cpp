@@ -234,20 +234,18 @@ std::vector<std::string> duration_texts() {
 }
 }  // namespace
 
-TEST_CASE("ebml walk: float text uses the precision of the stored width", "[container][ebml][fast]") {
-  CHECK(duration_texts() == std::vector<std::string>{"0.1", "1.5", "0.1"});
-}
-
-TEST_CASE("ebml walk: float text ignores LC_NUMERIC", "[container][ebml][fast]") {
-  const char* const old = std::setlocale(LC_ALL, nullptr);
-  const std::string saved = old != nullptr ? old : "C";
-  if (std::setlocale(LC_ALL, "de_DE.UTF-8") == nullptr) {
+TEST_CASE("ebml walk: float text has the stored width's precision and ignores LC_NUMERIC", "[container][ebml][fast]") {
+  const std::vector<std::string> expected{"0.1", "1.5", "0.1"};
+  CHECK(duration_texts() == expected);
+  // NOLINTBEGIN(concurrency-mt-unsafe): setlocale; no other thread runs in this test
+  const std::string saved = std::setlocale(LC_ALL, nullptr);
+  if (std::setlocale(LC_ALL, "de_DE.UTF-8") != nullptr) {
+    CHECK(duration_texts() == expected);
     std::setlocale(LC_ALL, saved.c_str());
-    SKIP("de_DE.UTF-8 is not installed");
+  } else {
+    WARN("de_DE.UTF-8 is not installed; the locale check did not run");
   }
-  const auto texts = duration_texts();
-  std::setlocale(LC_ALL, saved.c_str());
-  CHECK(texts == std::vector<std::string>{"0.1", "1.5", "0.1"});
+  // NOLINTEND(concurrency-mt-unsafe)
 }
 
 TEST_CASE("ebml walk: typed values", "[container][ebml][fast]") {

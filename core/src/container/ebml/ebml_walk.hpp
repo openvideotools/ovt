@@ -10,9 +10,6 @@
 // the schema lacks), `file_span` the whole element, `header_length` the id plus size bytes. A leaf has one Field named
 // like the element (span = the value bytes, in bits from file_span.offset); Void, CRC-32 and large or odd-sized
 // elements carry `payload_span` instead. A Cluster has no children until expand_node(); other masters are eager.
-//
-// Value representation, opaque wrong-sized values and the silent bounds (CNT-EBML-0006/0007 are emitted from WI-4.202)
-// follow §8.6.7.
 
 #ifndef OVT_CONTAINER_EBML_EBML_WALK_HPP
 #define OVT_CONTAINER_EBML_EBML_WALK_HPP

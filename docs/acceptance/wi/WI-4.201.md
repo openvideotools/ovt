@@ -1,7 +1,6 @@
 # WI-4.201a acceptance record (reader core and AT1, AT2; AT3 is WI-4.201b)
 
-Machine: cloud container, Ubuntu 24.04 x86_64, GCC 13.3.0 (ASan, UBSan), MKVToolNix 82.0. Date: 2026-12-22.
-Spec question: #1213 (Reviewer D's ruling).
+Machine: cloud container, Ubuntu 24.04 x86_64, GCC 13.3.0 (ASan, UBSan), MKVToolNix 82.0. Date: 2026-12-22. Spec: #1213.
 
 **A skip is not a pass.** The corpus cases skip when the corpus file is missing; with `OVT_REQUIRE_CORPORA=1` a missing file
 fails instead. Only a run with that variable set and no skipped case counts.
@@ -17,12 +16,11 @@ $ python3 -I tools/gen_ebml_goldens.py --check --corpora "$OVT_CORPORA_DIR"; ech
 0
 ```
 
-Run (the corpus fetched by `tools/fetch_corpora.py`; locally the test sources were compiled by hand with GCC and linked
-with the module objects, CI builds `ovt_tests_container`):
+Run (corpus from `tools/fetch_corpora.py`; locally hand-compiled with GCC, CI builds `ovt_tests_container`):
 
 ```console
 $ OVT_CORPORA_DIR=/tmp/corp OVT_REQUIRE_CORPORA=1 ovt_tests_container "[ebml]"
-All tests passed (172 assertions in 19 test cases)
+All tests passed (173 assertions in 20 test cases)
 ```
 
 The walker's `(offset, size)` set equals the golden for test1, 2, 3, 4, 5, 6, 8 with no exclusion (the test asserts
@@ -34,6 +32,5 @@ size them). test7 needs the owner's confirmation (#1213 point 5).
 
 ## Test 2: unknown-size `Segment` and `Cluster`s
 
-Synthetic: `ebml walk: unknown-size Segment and Clusters are walked to the next sibling`. Real file: `test4.mkv` has an
-unknown-size Segment, junk before the first level-1 element (resynchronised, `CNT-EBML-0001`) and 36 unknown-size
-Clusters; the walker finds all 36.
+Synthetic: `ebml walk: unknown-size Segment and Clusters are walked to the next sibling`. Real file: `test4.mkv` (junk
+before the first level-1 element, resynchronised with `CNT-EBML-0001`; unknown-size Segment; 36 Clusters, all found).

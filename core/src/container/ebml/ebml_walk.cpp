@@ -91,8 +91,7 @@ int64_t be_int(std::span<const uint8_t> b) {
   return static_cast<int64_t>(v);
 }
 
-// Length of the well-formed UTF-8 sequence at the start of `s` (0 when ill-formed): lead byte and continuation
-// bytes only, overlong forms and surrogates are rejected.
+// Length of the well-formed UTF-8 sequence at the start of `s` (0 when ill-formed; overlong, surrogates rejected).
 size_t utf8_sequence(std::string_view s) {
   const auto b0 = static_cast<uint8_t>(s[0]);
   const size_t n = b0 < 0x80                 ? 1
@@ -114,8 +113,7 @@ size_t utf8_sequence(std::string_view s) {
   return bad ? 0 : n;
 }
 
-// The text of a String or UTF-8 element: trailing NUL padding dropped, at most kMaxStringBytes kept, control
-// characters and ill-formed sequences replaced so that the Field is always valid text.
+// The text of a String or UTF-8 element: NUL padding dropped, kMaxStringBytes kept, bad bytes replaced.
 std::string clean_text(std::span<const uint8_t> raw, bool utf8) {
   size_t n = raw.size();
   while (n > 0 && raw[n - 1] == 0) {
@@ -145,24 +143,20 @@ std::string clean_text(std::span<const uint8_t> raw, bool utf8) {
   return out;
 }
 
-// Shortest decimal that round-trips at the precision of T (same classic-locale stream pattern as
-// model/canonical.cpp: floating-point std::to_chars needs macOS 13.3, the floor is 13.0, and snprintf/strtod would
-// follow LC_NUMERIC). Plain notation for decimal exponents -5..14, scientific otherwise.
+// Shortest decimal that round-trips at the precision of T, with the classic-locale stream pattern of
+// model/canonical.cpp (floating-point std::to_chars needs macOS 13.3; snprintf would follow LC_NUMERIC). Plain notation
+// for decimal exponents -5..14, scientific otherwise.
 template <class T>
 std::string float_text(T v) {
-  if (std::isnan(v)) {
-    return "nan";
-  }
-  if (std::isinf(v)) {
-    return v < 0 ? "-inf" : "inf";
+  if (!std::isfinite(v)) {
+    return std::isnan(v) ? "nan" : (v < 0 ? "-inf" : "inf");
   }
   std::ostringstream out;
   out.imbue(std::locale::classic());
-  out << std::scientific;
   int digits = 1;
   for (; digits <= std::numeric_limits<T>::max_digits10; ++digits) {
     out.str({});
-    out << std::setprecision(digits - 1) << v;
+    out << std::scientific << std::setprecision(digits - 1) << v;
     std::istringstream in(out.str());
     in.imbue(std::locale::classic());
     T back{};
@@ -172,19 +166,15 @@ std::string float_text(T v) {
     }
   }
   std::string sci = out.str();
-  const size_t epos = sci.find('e');
   int exponent = 0;
-  if (epos != std::string::npos) {
-    const std::string_view num = std::string_view(sci).substr(epos + 1);
-    (void)std::from_chars(num.data() + (num.starts_with('+') ? 1 : 0), num.data() + num.size(), exponent);
+  const std::string_view num = std::string_view(sci).substr(sci.find('e') + 1);
+  (void)std::from_chars(num.data() + (num.starts_with('+') ? 1 : 0), num.data() + num.size(), exponent);
+  if (v == 0 || (exponent >= -5 && exponent <= 14)) {
+    out.str({});
+    out << std::fixed << std::setprecision(std::max(0, digits - 1 - exponent)) << v;
+    return out.str();
   }
-  if (v != 0 && (exponent < -5 || exponent > 14)) {
-    return sci;
-  }
-  std::ostringstream plain;
-  plain.imbue(std::locale::classic());
-  plain << std::fixed << std::setprecision(std::max(0, digits - 1 - exponent)) << v;
-  return plain.str();
+  return sci;
 }
 
 std::unique_ptr<fb::FieldT> make_field(const EbmlElementDef& def, fb::SyntaxValueKind kind, uint64_t byte_offset,
@@ -396,8 +386,7 @@ Header read_header(const Ctx& ctx, uint64_t pos, uint64_t limit) {
 }
 
 // The end of an unknown-size Cluster whose children start at `pos`: the first header that is not a child of the
-// Cluster (or cannot be decoded: the caller reports it, it lies outside the Cluster), or `end`. Children are hopped
-// by their sizes; a child that runs past `end` is clamped, expand_node() reports it.
+// Cluster (or cannot be decoded), or `end`. Children are hopped by size; one running past `end` is clamped.
 uint64_t scan_unknown_end(const Ctx& ctx, const EbmlElementDef& cluster, uint64_t pos, uint64_t end) {
   while (pos < end) {
     const Header h = read_header(ctx, pos, end);
