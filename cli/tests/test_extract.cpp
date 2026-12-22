@@ -331,7 +331,7 @@ TEST_CASE("ovt extract --raps writes a parameter set once when the RAP carries i
   constexpr unsigned kCra = 21;
   constexpr unsigned kSps = 33;
   constexpr unsigned kPps = 34;
-  Scratch s(kHevcOpenGop);
+  const Scratch s(kHevcOpenGop);
   const std::vector<Bytes> nals = split_annex_b(read_file(s.file));
   std::size_t first_cra = nals.size();
   std::size_t sps = nals.size();
