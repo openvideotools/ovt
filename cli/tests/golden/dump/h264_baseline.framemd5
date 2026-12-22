@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ffmpeg 6.1.1: -f framemd5 (output frame, md5) then -f md5 (sequence) of core/tests/fuzz/corpus/index_builder/seed_s_h264_baseline.bin without its first (selector) byte
+0,99047193a1db034b89aafac32ee89ce0
+1,d7f11b2fb31fab9fe94159e71d4c96fe
+2,3ee3b2ba47b60026492d046ba87d77a0
+3,2f442c6e7df51ee7932adc59138a1d72
+4,aec4c3001a3cc2306aafab4d392bcd8b
+5,e29a50a61bdb656de762746bbc065c7d
+6,423daa085af48b6b6fc68e9921c9074f
+7,1fc7990e6ad2da828e5b33d96acfbff2
+8,9681c07f679eda2f2de47ddda9423ea3
+9,adf6dafe6c488c39d05d927f582b7245
+10,2d2b2ec4e93250579776773d4c273b61
+11,bfaeea1bff4bdda535c24b8d951d473c
+sequence,8fbce64116b9a5a6af35910dc11cbb45
