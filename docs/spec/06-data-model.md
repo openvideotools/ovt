@@ -25,7 +25,7 @@
 
 | Schema file | `root_type` | `file_identifier` | Other root tables and their identifier (passed explicitly to `Finish()`) |
 |---|---|---|---|
-| `ovt_model.fbs` | `FrameAnalysis` | `"OVTA"` | `StreamIndex` → `"OVTI"`, standalone `SyntaxNode` → `"OVTS"`, `CliEnvelope` → `"OVTE"`, `PluginList` → `"OVTP"`, `DiagnosticList` → `"OVTD"` (CLI report tables, §6.3 end; chapter 12) |
+| `ovt_model.fbs` | `FrameAnalysis` | `"OVTA"` | `StreamIndex` → `"OVTI"`, standalone `SyntaxNode` → `"OVTS"`, standalone `FrameInfo` → `"OVTF"` (`ovt frames` records, #1212), `CliEnvelope` → `"OVTE"`, `PluginList` → `"OVTP"`, `DiagnosticList` → `"OVTD"` (CLI report tables, §6.3 end; chapter 12) |
 | `ovt_container.fbs` | `ContainerRoot` | `"OVTC"` | `DiagnosticRegistry` → no identifier (the out-buffer of `ovt_container_list_diagnostics`, chapter 12 §12.3.7; §6.4). `ContainerTree` is nested in `ContainerRoot.tree` (§6.4) |
 | `ovt_metrics.fbs` | `MetricsReport` | `"OVTR"` | `MetricsResult` → `"OVTM"` |
 
@@ -862,6 +862,7 @@ table DumpHistogram { frame:FrameId; plane:ubyte; bins:[uint]; }                
 table DumpManifest  { outputs:[DumpOutput]; decoder_id:string; decoder_version:string; order:string; crop:bool;
                       info:[DumpFrameInfo]; pixels:[DumpPixel]; histograms:[DumpHistogram]; }   // used by chapter 12 §12.2.6; info/pixels/histograms are the --info/--pixel/--histogram views (WI-1.507c, #1223)
 table ExtractManifest { path:string; format:string; units:[uint]; bytes:ulong; frames:[FrameId]; decode_chain_length:uint; }   // used by chapter 12 §12.2.7
+table UIntList      { values:[uint]; }                                                   // used by chapter 12 §12.3.8 (`ovt_stream_min_cvs_units`): unit indices ascending, which for a stream's `Unit.index` is decode order
 table PluginInfo    { id:string; kind:string /* "analysis","metric","decoder" */; codec:Codec; version:string; license:string;
                       abi_version:uint; path:string /* "(built-in)" for static */; sha256:string; plane_stages:[string]; grid_fields:[string];
                       bit_exact:bool; has_symbol_accounting:bool; notes:string; }      // used by chapter 12 §12.2.14, §12.3.11

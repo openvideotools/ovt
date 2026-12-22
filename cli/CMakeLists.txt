@@ -35,6 +35,7 @@ add_library(
   src/cmd/doctor.cpp
   src/cmd/dump.cpp
   src/cmd/dump_diff.cpp
+  src/cmd/frames.cpp
   src/cmd/index.cpp
   src/cmd/info.cpp
   src/cmd/plugins.cpp
@@ -143,6 +144,7 @@ if(OVT_BUILD_TESTS)
     tests/test_dump.cpp
     tests/test_dump_diff.cpp
     tests/test_dump_views.cpp
+    tests/test_frames.cpp
     $<TARGET_OBJECTS:ovt_cli_completions>)
   target_link_libraries(ovt_tests_cli PRIVATE ovt_cli_lib ovt::flags ovt_schemas ovt_test_support
                                               ${nlohmann_json_TARGET} ${zstd_TARGET} ${Catch2_TARGET})
