@@ -7,12 +7,14 @@
 // written for each picture (ffmpeg framemd5 layout with the default --crop and native depth) and the whole sequence.
 // The result is a DumpManifest.
 //
-// Spec rules of #1189 (rc104): (1) part a of a split: --diff, --png/--png16/--range, --info, --pixel, --histogram,
-// --no-film-grain and `--order decode` arrive with WI-1.507b; a stage other than `recon` and `--order decode` exit 4
-// with one CLI-0012 (Error). (2) Without -o only --md5 has something to write (stdout), else CLI-0006. An explicit
-// `-o -` writes the pictures to stdout and the envelope to stderr as one JSON line. (3) The MD5 covers the bytes
-// written (after --crop, --bitdepth and --plane). (4) Y4M: FFmpeg's C tags, F from the first two shown frames' pts
-// (else 25:1), every plane at the luma depth; a format change mid-stream ends a Y4M dump with exit 4.
+// Spec rules of #1189 (rc104): (1) part a of a split: a stage other than `recon` exits 4 with one CLI-0012 (Error).
+// (2) Without -o only --md5 has something to write (stdout), else CLI-0006. An explicit `-o -` writes the pictures to
+// stdout and the envelope to stderr as one JSON line. (3) The MD5 covers the bytes written (after --crop, --bitdepth
+// and --plane). (4) Y4M: FFmpeg's C tags, F from the first two shown frames' pts (else 25:1), every plane at the luma
+// depth; a format change mid-stream ends a Y4M dump with exit 4.
+// #1199 (rc107): --diff is WI-1.507b (cmd/dump_diff.cpp); --png/--png16/--range, --info, --pixel and
+// --histogram arrive with WI-1.507c, --no-film-grain with WI-1.507d, and `--order decode` with WI-2.521: until then
+// they are unknown options (CLI-0001).
 
 #include "cmd/dump.h"
 
@@ -204,8 +206,7 @@ std::optional<UsageIssue> plan_planes(const DumpArgs& a, Plan& p) {
 
 std::optional<UsageIssue> make_plan(const DumpArgs& a, const Globals& g, const DumpStreams& io, Plan& p) {
   for (const auto& [both, x, y] :
-       {std::tuple{a.hw && a.sw, "--hw", "--sw"}, std::tuple{a.raw && a.y4m, "--raw", "--y4m"},
-        std::tuple{a.display_order && a.decode_order, "--display-order", "--decode-order"}}) {
+       {std::tuple{a.hw && a.sw, "--hw", "--sw"}, std::tuple{a.raw && a.y4m, "--raw", "--y4m"}}) {
     if (both) {
       return exclusive(x, y);
     }
@@ -221,9 +222,6 @@ std::optional<UsageIssue> make_plan(const DumpArgs& a, const Globals& g, const D
     if (s != "recon") {
       p.unsupported = fmt::format("stage {} is not available: non-recon stages arrive with WI-2.521", s);
     }
-  }
-  if (a.decode_order || (!a.display_order && a.order == "decode")) {
-    p.unsupported = "order decode is not available: arrives with WI-1.507b";
   }
   return plan_selection(a, p);
 }
@@ -563,7 +561,7 @@ void add_dump_command(Cli& cli, DumpArgs& args) {
   args.app = cli.app().add_subcommand("dump", "Decoded pictures as Y4M or planar YUV, with per-frame MD5");
   args.app->alias("decode");
   CLI::App& a = *args.app;
-  a.add_option("file", args.file, "Input file")->required();
+  a.add_option("file", args.file, "Input file (required unless --diff)");
   a.add_option("-t,--track", args.track, "Track index as listed by `ovt info` (default: first video track)");
   const std::vector<std::string> stages = {"recon",  "pred",    "residual", "predeblock",
                                            "presao", "precdef", "prelr",    "coeffs"};
@@ -575,7 +573,7 @@ void add_dump_command(Cli& cli, DumpArgs& args) {
   a.add_flag("--raw", args.raw, "Shorthand for --container yuv (output; input geometry is --raw-format)");
   a.add_flag("--y4m", args.y4m, "Shorthand for --container y4m");
   a.add_option("--bitdepth", args.bitdepth, "Output sample depth: 8..16 or native (rounding right shift, left shift)");
-  cli.add_choice(a, "--order", args.order, "Output order", {"display", "decode"});
+  cli.add_choice(a, "--order", args.order, "Output order (decode arrives with WI-2.521)", {"display"});
   a.add_flag("--crop,!--no-crop", args.crop, "Apply the conformance window / render size (default)");
   a.add_flag("!--coded-size", args.crop, "Dump and hash the coded (uncropped) planes; equals --no-crop");
   a.add_flag("--md5", args.md5, "Per-frame MD5 over the written planes (ffmpeg framemd5 layout) and the sequence MD5");
@@ -585,10 +583,12 @@ void add_dump_command(Cli& cli, DumpArgs& args) {
   cli.add_choice(a, "--plane", args.plane, "Write one plane only (headerless yuv only)", {"y", "u", "v", "all"});
   a.add_option("--frames", args.frames, "Frame selector (display indices; §12.1.5 grammar), repeatable")
       ->allow_extra_args(false);
+  a.add_option("--diff", args.diff, "Structural diff of two stored records (.fa, .fa.zst, .index.fb, fb, .json)")
+      ->expected(2)
+      ->type_name("<A> <B>");
   a.add_option("--seek", args.seek, "Shorthand for --frames n-n plus --time; with --frames, the start of the range");
   a.add_flag("!--nocrop", args.crop, "Alias of --no-crop")->group("Aliases");
   a.add_flag("--display-order", args.display_order, "Alias of --order display")->group("Aliases");
-  a.add_flag("--decode-order", args.decode_order, "Alias of --order decode")->group("Aliases");
   a.add_option("--plane-stage", args.stages, "Alias of --stage")
       ->check(CLI::IsMember(stages))
       ->group("Aliases")
@@ -598,6 +598,10 @@ void add_dump_command(Cli& cli, DumpArgs& args) {
 DumpOutcome run_dump(const DumpArgs& args, const Globals& g, const DumpStreams& io) {
   DumpOutcome o;
   const Clock::time_point t0 = Clock::now();
+  if (args.file.empty()) {
+    o.usage = UsageIssue{"CLI-0001", "file is required", kCommand};
+    return o;
+  }
   Plan plan;
   if (auto bad = make_plan(args, g, io, plan)) {
     o.usage = std::move(bad);

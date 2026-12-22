@@ -25,7 +25,7 @@
 
 | Schema file | `root_type` | `file_identifier` | Other root tables and their identifier (passed explicitly to `Finish()`) |
 |---|---|---|---|
-| `ovt_model.fbs` | `FrameAnalysis` | `"OVTA"` | `StreamIndex` → `"OVTI"`, standalone `SyntaxNode` → `"OVTS"`, `CliEnvelope` → `"OVTE"`, `PluginList` → `"OVTP"`, `DiagnosticList` → `"OVTD"` (CLI report tables, §6.3 end; chapter 12) |
+| `ovt_model.fbs` | `FrameAnalysis` | `"OVTA"` | `StreamIndex` → `"OVTI"`, standalone `SyntaxNode` → `"OVTS"`, standalone `FrameInfo` → `"OVTF"` (`ovt frames` records, #1212), `CliEnvelope` → `"OVTE"`, `PluginList` → `"OVTP"`, `DiagnosticList` → `"OVTD"` (CLI report tables, §6.3 end; chapter 12) |
 | `ovt_container.fbs` | `ContainerRoot` | `"OVTC"` | `DiagnosticRegistry` → no identifier (the out-buffer of `ovt_container_list_diagnostics`, chapter 12 §12.3.7; §6.4). `ContainerTree` is nested in `ContainerRoot.tree` (§6.4) |
 | `ovt_metrics.fbs` | `MetricsReport` | `"OVTR"` | `MetricsResult` → `"OVTM"` |
 

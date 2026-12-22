@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import re
 import sys
 from collections.abc import Callable, Iterable
@@ -209,6 +210,14 @@ def load_map(name: str) -> Any:
     return json.loads((HERE / f"{name}.json").read_text(encoding="utf-8"))
 
 
+def load_flat_map(name: str) -> dict[str, str]:
+    """Load a flat oracle-name -> ISO-name map from ``tools/oracle_maps/<name>.json`` (WI-1.236, shared with
+    ``tools/golden.py``). ``OVT_ORACLE_MAPS_DIR`` overrides the directory (tests)."""
+    root = os.environ.get("OVT_ORACLE_MAPS_DIR")
+    base = Path(root) if root else HERE.parents[2] / "tools" / "oracle_maps"
+    return json.loads((base / f"{name}.json").read_text(encoding="utf-8"))
+
+
 def load_list(name: str) -> set[str]:
     """Load a one-name-per-line list (``#`` comments and blank lines ignored)."""
     lines = (HERE / name).read_text(encoding="utf-8").splitlines()
@@ -325,9 +334,19 @@ def map_fields(raw: Iterable[tuple[str, str]], spec: dict[str, Any], keep_unmapp
     return out
 
 
-def box_map(maps: dict[str, Any], fourcc: str) -> dict[str, Any]:
-    """The field map of one box: the ``"*"`` entries overlaid with the box's own."""
-    return {**maps.get("*", {}), **maps.get(fourcc, {})}
+def box_map(maps: dict[str, Any], fourcc: str, flat: dict[str, str] | None = None) -> dict[str, Any]:
+    """The field map of one box: the ``"*"`` entries overlaid with the box's own. With ``flat`` (the shared
+    ``tools/oracle_maps`` map) ``maps`` is ``{"shared": {fourcc | "*": [oracle names]}, "box": {...}}``: the
+    listed names take their target from ``flat`` and ``box`` keeps the box-specific and value-converting entries
+    (#1119). Without ``flat`` ``maps`` is the plain per-fourcc dict."""
+    if flat is None:
+        return {**maps.get("*", {}), **maps.get(fourcc, {})}
+    box, shared = maps["box"], maps.get("shared", {})
+
+    def one(key: str) -> dict[str, Any]:
+        return {**{n: flat[n] for n in shared.get(key, [])}, **box.get(key, {})}
+
+    return {**one("*"), **one(fourcc)}
 
 
 def run(

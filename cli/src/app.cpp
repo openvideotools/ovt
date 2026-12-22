@@ -24,6 +24,7 @@
 #include <tuple>
 #include <utility>
 
+#include "cmd/dump_diff.h"
 #include "cmd/record_io_c.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
@@ -751,11 +752,41 @@ int dispatch_index(const Cli& cli, const Globals& g, Context& ctx) {
   return static_cast<int>(code);
 }
 
+// `ovt dump --diff A B` (WI-1.507b): no input stream; -o is the report, as for the other commands.
+int dispatch_dump_diff(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = cmd::check_diff_usage(cli.dump(), g)) {
+    print_usage_error(ctx, UsageError{bad->code, bad->message, bad->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::DiffOutcome outcome = cmd::run_dump_diff(cli.dump(), g, target.stream());
+  const auto closed = target.close(outcome.code);
+  if (!outcome.diagnostics_written) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(outcome.code);
+}
+
 // `ovt dump` opens its own picture output: -o names the pictures there, not the result (§12.2.6).
 int dispatch_dump(const Cli& cli, const Globals& g, Context& ctx) {
   if (const auto bad = check_format(g, "dump", {Format::Text, Format::Json, Format::Fb})) {
     print_usage_error(ctx, *bad);
     return static_cast<int>(ExitCode::Usage);
+  }
+  if (!cli.dump().diff.empty()) {
+    return dispatch_dump_diff(cli, g, ctx);
   }
   const cmd::DumpStreams io{ctx.out, ctx.err, cli.given("output"), ctx.stdout_tty, ctx.stderr_tty};
   const cmd::DumpOutcome outcome = cmd::run_dump(cli.dump(), g, io);
