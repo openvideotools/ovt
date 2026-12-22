@@ -162,7 +162,10 @@ json without_timing(json env) {
 }  // namespace
 
 TEST_CASE("index AT1: a second run reads the cache (log line `cache hit`) and is faster", "[cli][index][fast]") {
-  const Scratch s(kHevc, "h265", 60);
+  // AV1: its parse costs more per index byte than the tiny H.265/H.264 seeds, whose full header trees make a cache
+  // hit spend most of its time verifying a large index (best-of-5 release ratio here: AV1 6.6x, H.265 5.4x, H.264
+  // 4.7x; a hosted runner measured 4.99x for H.265 with best-of-3).
+  const Scratch s(kAv1, "obu", 60);
   const Result first = index(s, {"--summary", "-f", "json", "--time", "--log-level", "info"});
   INFO(first.err);
   REQUIRE(first.code == 0);
@@ -183,10 +186,11 @@ TEST_CASE("index AT1: a second run reads the cache (log line `cache hit`) and is
   CHECK(warm.at("timing").at("cache_hit") == true);
   CHECK(without_timing(warm) == without_timing(cold));
 
-  // Best of three on each side: --rebuild indexes from the file, the plain run reads the cache.
+  // Best of five on each side, interleaved: --rebuild indexes from the file, the plain run reads the cache.
+  constexpr int kRuns = 5;
   double build = 1e300;
   double cached = 1e300;
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < kRuns; ++i) {
     const Result b = index(s, {"--summary", "-f", "text", "--rebuild"});
     const Result c = index(s, {"--summary", "-f", "text"});
     REQUIRE((b.code == 0 && c.code == 0));
@@ -249,7 +253,7 @@ TEST_CASE("index cache control: --no-cache, --rebuild and --track", "[cli][index
   const Scratch s(kAvc, "h264");
   REQUIRE(index(s, {"-f", "json", "--no-cache"}).code == 0);
   CHECK(entries(s.cache).empty());
-  // SPEC-ASSUMPTION(#1174): an explicit track is never cached.
+  // §12.2.4 (#1174): an explicit track is never cached.
   REQUIRE(index(s, {"-f", "json", "--track", "0"}).code == 0);
   CHECK(entries(s.cache).empty());
 

@@ -751,6 +751,35 @@ int dispatch_index(const Cli& cli, const Globals& g, Context& ctx) {
   return static_cast<int>(code);
 }
 
+// `ovt dump` opens its own picture output: -o names the pictures there, not the result (§12.2.6).
+int dispatch_dump(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "dump", {Format::Text, Format::Json, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  const cmd::DumpStreams io{ctx.out, ctx.err, cli.given("output"), ctx.stdout_tty, ctx.stderr_tty};
+  const cmd::DumpOutcome outcome = cmd::run_dump(cli.dump(), g, io);
+  if (outcome.usage) {
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  if (!outcome.diagnostics_written) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed) {
+    report(ctx, g,
+           Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", outcome.failed_path), std::nullopt, ""});
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
 // The subcommand that was parsed, run; nullopt when none of them was (completion, --version or nothing).
 std::optional<int> dispatch_subcommand(const Cli& cli, const Globals& g, Context& ctx) {
   if (cli.info().app->parsed()) {
@@ -773,6 +802,9 @@ std::optional<int> dispatch_subcommand(const Cli& cli, const Globals& g, Context
   }
   if (cli.doctor().app->parsed()) {
     return dispatch_doctor(cli, g, ctx);
+  }
+  if (cli.dump().app->parsed()) {
+    return dispatch_dump(cli, g, ctx);
   }
   return std::nullopt;
 }
@@ -926,6 +958,7 @@ Cli::Cli()
 
   cmd::add_cache_command(*this, cache_);
   cmd::add_doctor_command(*this, doctor_);
+  cmd::add_dump_command(*this, dump_);
   cmd::add_index_command(*this, index_);
   cmd::add_info_command(*this, info_);
   cmd::add_plugins_command(*this, plugins_);

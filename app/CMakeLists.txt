@@ -317,6 +317,11 @@ function(ovt_studio_add_qml_module target)
   if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
     ovt_studio_add_native_host(${target}) # the platform backend; the portable part is in SOURCES above
   endif()
+  # platform_android.cpp re-reads the display density through Qt's QPA interface (<qpa/qwindowsysteminterface.h>,
+  # Qt6::GuiPrivate's include path), because Qt 6.8 embedded in QtQuickView leaves high-DPI scaling off (§11.5.4).
+  if(ANDROID)
+    target_link_libraries(${target} PRIVATE Qt6::GuiPrivate)
+  endif()
   if(OVT_STUDIO_GRAPHS)
     target_link_libraries(${target} PRIVATE Qt6::Graphs)
     target_compile_definitions(${target} PRIVATE OVT_HAVE_QT_GRAPHS=1)

@@ -30,8 +30,8 @@ ColumnLayout {
 
     spacing: 0
 
-    // No onWidthChanged here: on Android an item's width is in device pixels and stopped following the window after
-    // start-up. The width comes from Platform.widthDp, which MainActivity's configuration changes drive
+    // No onWidthChanged here: on Android an item's width leaves out the system bars, was in device pixels until
+    // Platform turned on high-DPI scaling, and stopped following the window after start-up. The width comes from Platform.widthDp, which MainActivity's configuration changes drive
     // (AndroidShell.qml `configurationWidthDp`).
 
     // Logged for the emulator test (test_android_breakpoints.py): the class, the width it came from and the selected frame.

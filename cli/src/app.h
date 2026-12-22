@@ -23,6 +23,7 @@
 
 #include "cmd/cache.h"
 #include "cmd/doctor.h"
+#include "cmd/dump.h"
 #include "cmd/index.h"
 #include "cmd/info.h"
 #include "cmd/plugins.h"
@@ -128,6 +129,7 @@ class Cli {
   [[nodiscard]] CLI::App* completion() const noexcept { return completion_; }
   [[nodiscard]] const cmd::CacheArgs& cache() const noexcept { return cache_; }
   [[nodiscard]] const cmd::DoctorArgs& doctor() const noexcept { return doctor_; }
+  [[nodiscard]] const cmd::DumpArgs& dump() const noexcept { return dump_; }
   [[nodiscard]] const cmd::IndexArgs& index() const noexcept { return index_; }
   [[nodiscard]] const cmd::InfoArgs& info() const noexcept { return info_; }
   [[nodiscard]] const cmd::PluginsArgs& plugins() const noexcept { return plugins_; }
@@ -144,6 +146,7 @@ class Cli {
   CLI::App* completion_ = nullptr;
   cmd::CacheArgs cache_;
   cmd::DoctorArgs doctor_;
+  cmd::DumpArgs dump_;
   cmd::IndexArgs index_;
   cmd::InfoArgs info_;
   cmd::PluginsArgs plugins_;
