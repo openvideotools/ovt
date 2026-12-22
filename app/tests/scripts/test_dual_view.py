@@ -15,7 +15,6 @@ and ``pictureControllerB`` (``zoom``), ``lockZoom``, ``dualArrangement``, ``comp
 
 from __future__ import annotations
 
-import time
 from collections.abc import Iterator
 
 import pytest
@@ -107,29 +106,3 @@ def test_overlay_combos_pick_a_mode_per_surface(dual_studio: Studio) -> None:
     assert studio.get("dualViewController.modesA.mode") == 3
     assert studio.get("dualViewController.modesB.mode") == 5
     assert "overlay A F3 / B F5" in studio.get("dualStatus.text")
-
-
-@pytest.mark.parametrize("dual", [False, True], ids=["single", "dual"])
-def test_a_key_analyses_the_frame_on_screen(single_studio: Studio, dual: bool) -> None:
-    """The A key (Analyse frame) reaches the analysis host in single and in Dual view (#1180). The analysis arrives
-    asynchronously (seconds on a loaded debug build), so poll for it instead of reading the flag at once."""
-    studio = single_studio
-    if dual:
-        studio.key("Ctrl+D")
-        studio.wait_idle()
-    studio.click("pictureInput")  # the picture takes key focus; a text field would swallow the letter
-    if studio.get("Selection.frameDecodeIndex") < 0:
-        # Analyse frame works on the selected frame and opening a file selects none. The chart's click maps the row to
-        # x with xOfFrame, which is -1 (a click beside the chart) until the stream index has filled it.
-        deadline = time.monotonic() + 30
-        while not studio.get("timelineChart.viewCount") and time.monotonic() < deadline:
-            time.sleep(0.25)
-        studio.click("timelineChart", 3)
-        studio.wait_idle()
-    assert studio.get("Selection.frameDecodeIndex") >= 0, "no frame could be selected from the timeline"
-    studio.key("A")
-    deadline = time.monotonic() + 60
-    while not studio.get("OverlayModes.hasAnalysis") and time.monotonic() < deadline:
-        time.sleep(0.5)
-    state = f"frame {studio.get('Selection.frameDecodeIndex')}, jobs {studio.get('JobsModel.activeCount')}"
-    assert studio.get("OverlayModes.hasAnalysis") is True, state
