@@ -47,9 +47,8 @@ bitwise D.3.19 computation in `tools/h265_set_crc_sei.py` (written from the spec
 `picture_hash.cpp`) equals OVT's `plane_crc` on every plane of every picture (the de265 run of
 `verify_picture_hash_de265`, CRC clean stream, passes on 24 pictures). Limit: libde265 did not flag the SEI-damaged
 streams (it appears to check hashes only once per stream or ignores the damaged value); that case is covered by OVT's
-comparator alone. No non-x265 CRC stream is available offline; the JCT-VC corpus streams that carry CRC hashes are
-fetched on the Mini and the clean-stream test over them is owed there (the HM plugin run of the same executable
-covers HM's own CRC computation on these streams).
+comparator alone. No non-x265 CRC stream is available offline, so a CRC stream from the JCT-VC corpus is not checked yet. The HM
+plugin run of `verify_picture_hash_hm` (owed below) adds a second decoder's planes against the rewritten CRCs.
 
 ## Owed: Mac Mini run (HM plugin)
 
