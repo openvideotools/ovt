@@ -11,7 +11,7 @@
 // index/source_hash.cpp, over the file's first MiB, size and mtime) and reads `<root>/<hash>/index.fb` through the C
 // object API of chapter 12 §12.3.14. A fresh index is stored under its own StreamIndex.source_hash.
 //
-// SPEC-ASSUMPTION(#1174): (1) one cache entry holds one index per file, so only the default track (no `--track`) is
+// Chapter 12 §12.2.4 (#1174): (1) one cache entry holds one index per file, so only the default track (no `--track`) is
 // read from and written to the cache; an explicit `--track` always builds. (2) `summary`, `gops` and `refgraph` are
 // CLI-only members appended to the StreamIndex image, like `bitrate` of `ovt probe` (#829); `--summary` leaves out
 // `units`, `frames`, `display_order`, `parameter_sets`, `sei` and `diagnostics`. A gop record's `types` counts the
@@ -375,10 +375,13 @@ Summary summarize(const fb::StreamIndex& idx, const std::vector<Gop>& gops) {
 }
 
 // --validate: the §6.9 findings, as envelope diagnostics.
-std::vector<Diagnostic> validate(const Bytes& index, bool& has_error) {
+// A failed validator call is a CLI-0012 finding and an error exit, never "no violations".
+std::vector<Diagnostic> validate(const Bytes& index, bool& has_error, ovt_status& st) {
   std::vector<Diagnostic> out;
   ovt_Buffer b{nullptr, 0};
-  if (ovt_validate_stream_index(index.data(), index.size(), &b) != OVT_OK) {
+  st = ovt_validate_stream_index(index.data(), index.size(), &b);
+  if (st != OVT_OK) {
+    out.push_back(make_diag("Info", "CLI-0012", fmt::format("validation is not available: {}", ovt_status_string(st))));
     return out;
   }
   const Bytes list = take(b);
@@ -789,8 +792,11 @@ View make_view(const IndexArgs& args, const Globals& g, const Bytes& index, Inde
   v.summary = summarize(*v.idx, v.gops);
   if (args.validate) {
     bool has_error = false;
-    v.findings = validate(index, has_error);
-    if (has_error && o.code == ExitCode::Ok) {
+    ovt_status st = OVT_OK;
+    v.findings = validate(index, has_error, st);
+    if (st != OVT_OK && o.code == ExitCode::Ok) {
+      o.code = from_status(st);
+    } else if (has_error && o.code == ExitCode::Ok) {
       o.code = ExitCode::Corrupt;
     }
   }
@@ -848,7 +854,7 @@ IndexOutcome run_index(const IndexArgs& args, const Globals& g, std::FILE* out, 
     return o;
   }
 
-  // Cache lookup (§6.7; FR-CLI-006). SPEC-ASSUMPTION(#1174): only the default track is cached.
+  // Cache lookup (§6.7; FR-CLI-006). §12.2.4: only the default track is cached.
   const bool cacheable = !g.no_cache && args.track < 0;
   const Clock::time_point t_index = Clock::now();
   Bytes index;
