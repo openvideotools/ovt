@@ -12,8 +12,8 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QProcess>
-#include <QScopedValueRollback>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -467,8 +467,7 @@ void Project::attachOverlayModes(OverlayModes* modes) {
   }
   // SPEC-ASSUMPTION(#1227): the section is named overlay_modes.
   const QString name = QStringLiteral("overlay_modes");
-  registerPanelState(
-      name, [modes] { return modes->toJson(); }, [modes](const QJsonObject& o) { modes->fromJson(o); });
+  registerPanelState(name, [modes] { return modes->toJson(); }, [modes](const QJsonObject& o) { modes->fromJson(o); });
   connect(modes, &OverlayModes::changed, this, [this, name] { notePanelStateChanged(name); });
   connect(modes, &QObject::destroyed, this, [this, name] { unregisterPanelState(name); });
 }
@@ -479,8 +478,7 @@ void Project::attachDualView(DualViewController* dual) {
   }
   // SPEC-ASSUMPTION(#1227): with several Picture panels the last one to attach owns panel_state.dual.
   const QString name = QStringLiteral("dual");
-  registerPanelState(
-      name, [dual] { return dual->toJson(); }, [dual](const QJsonObject& o) { dual->fromJson(o); });
+  registerPanelState(name, [dual] { return dual->toJson(); }, [dual](const QJsonObject& o) { dual->fromJson(o); });
   connect(dual, &DualViewController::arrangementChanged, this, [this, name] { notePanelStateChanged(name); });
   connect(dual, &DualViewController::locksChanged, this, [this, name] { notePanelStateChanged(name); });
   connect(dual, &QObject::destroyed, this, [this, name] { unregisterPanelState(name); });
