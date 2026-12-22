@@ -4,7 +4,7 @@
 // Tests of ExportActions (WI-2.488; chapter 11 §11.2.3 File ▸ Export) over a stub of the ovt_* calls and, for the unit
 // bytes and the syntax JSON, the real core on a checked-in H.264 stream (ovt_stream_extract in the framing `ovt extract
 // --units <n>` uses). AT2 (as ruled on #1238): Statistics CSV is byte-identical to the panel's own Export CSV. AT1 (the
-// HDR PNG carries cICP) renders through the Picture host: app/tests/picture/test_picture_host.cpp.
+// HDR PNG carries cICP) comes with the Frame as PNG follow-up of WI-2.488.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -16,11 +16,13 @@
 #include <QVariantMap>
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -113,6 +115,7 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   std::vector<std::uint32_t> extracted_units;
   std::string extracted_format;
   std::uint32_t syntax_unit = 0xFFFFFFFFU;
+  std::atomic<bool> hold{false};  // extract() waits while set (an export still running)
 
   ovt_status file_open(const QString& /*path*/, ovt_File** out) override {
     *out = reinterpret_cast<ovt_File*>(tokens_.data());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
@@ -145,6 +148,9 @@ class FakeCore final : public ovt::app::StreamCoreApi {
   }
   ovt_status extract(ovt_Stream* /*stream*/, const std::vector<std::uint32_t>& units, const char* to_format,
                      Bytes& out) override {
+    while (hold) {
+      std::this_thread::sleep_for(1ms);
+    }
     extracted_units = units;
     extracted_format = to_format;
     if (extract_status != OVT_OK) {
@@ -192,9 +198,9 @@ struct Fixture {
   }
 
   // Runs `id` into `name` in the temporary directory and waits for finished(); returns {ok, message}.
-  std::pair<bool, QString> run(const QString& id, const QString& name, const QString& option = QString()) {
+  std::pair<bool, QString> run(const QString& id, const QString& name, bool replace = false) {
     QSignalSpy spy(&actions, &ExportActions::finished);
-    REQUIRE(actions.run(id, dir.filePath(name), option));
+    REQUIRE(actions.run(id, dir.filePath(name), QString(), replace));
     REQUIRE(spin_until([&] { return !spy.isEmpty(); }, 5s));
     const QList<QVariant> args = spy.takeFirst();
     CHECK(args.at(0).toString() == id);
@@ -202,31 +208,6 @@ struct Fixture {
     CHECK_FALSE(actions.busy());
     return {args.at(2).toBool(), args.at(3).toString()};
   }
-};
-
-// A stand-in for the Picture panel's PictureHost: the properties and the request/signal pair ExportActions uses.
-class FakePictureHost : public QObject {
-  Q_OBJECT
-  Q_PROPERTY(bool hasPicture MEMBER has_picture NOTIFY pictureChanged)
-  Q_PROPERTY(int pictureTransfer MEMBER transfer NOTIFY pictureChanged)
-
- public:
-  bool has_picture = true;
-  int transfer = 16;  // PQ
-  QString last_path;
-  int last_kind = -1;
-
-  Q_INVOKABLE quint64 requestPngExport(const QString& path, int kind) {
-    last_path = path;
-    last_kind = kind;
-    return 7;
-  }
-  void finish(bool ok, const QString& error) { Q_EMIT pngExported(7, ok, error); }
-
- Q_SIGNALS:
-  void pictureChanged();
-  // NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): moc's definition names them _t1.._t3
-  void pngExported(quint64 id, bool ok, const QString& error);
 };
 
 }  // namespace
@@ -247,6 +228,7 @@ TEST_CASE("ExportActions: the §11.2.3 items, and Plane and Metrics stay disable
   }
   CHECK(actions.unavailableReason(kPlane).contains(QStringLiteral("plane exporter")));
   CHECK(actions.unavailableReason(kMetrics).contains(QStringLiteral("Metrics")));
+  CHECK(actions.unavailableReason(kFramePng).contains(QStringLiteral("not available yet")));
 }
 
 TEST_CASE("ExportActions: Selected Unit bytes are ovt_stream_extract of the unit in the codec's default framing",
@@ -287,6 +269,62 @@ TEST_CASE("ExportActions: a failed extract reports the core error and writes not
   CHECK_FALSE(QFile::exists(f.dir.filePath(QStringLiteral("u.h264"))));
 }
 
+TEST_CASE("ExportActions: an existing file is replaced only when asked", "[fast][gui][export]") {
+  Fixture f;
+  const QString path = f.dir.filePath(QStringLiteral("c.json"));
+  {
+    QFile old(path);
+    REQUIRE(old.open(QIODevice::WriteOnly));
+    REQUIRE(old.write("keep") == 4);
+  }
+  CHECK(f.actions.exists(path));
+  CHECK_FALSE(f.actions.exists(f.dir.filePath(QStringLiteral("none.json"))));
+  CHECK_FALSE(f.actions.run(kContainerJson, path, QString()));  // replace = false
+  CHECK_FALSE(f.actions.busy());
+  CHECK(read_file(path) == "keep");
+  CHECK(f.run(kContainerJson, QStringLiteral("c.json"), true).first);
+  CHECK(read_file(path) == fb_json(make_container_tree(), "ContainerTree"));
+}
+
+TEST_CASE("ExportActions: closing the file mid-export finishes the export with an error", "[fast][gui][export]") {
+  auto core = std::make_shared<FakeCore>();
+  Fixture f(core);
+  f.session.setCancelWait(20ms);  // closed() comes at once or, if the held job outlives the wait, once it returns
+  f.selection.selectUnit(2, QStringLiteral("units"));
+  const QSignalSpy spy(&f.actions, &ExportActions::finished);
+  core->hold = true;
+  REQUIRE(f.actions.run(kUnitBytes, f.dir.filePath(QStringLiteral("u.h264")), QString()));
+  CHECK(f.actions.busy());
+  f.session.close();
+  core->hold = false;
+  REQUIRE(spin_until([&] { return !spy.isEmpty(); }, 5s));
+  CHECK_FALSE(spy.at(0).at(2).toBool());
+  CHECK(spy.at(0).at(3).toString().contains(QStringLiteral("closed")));
+  CHECK_FALSE(f.actions.busy());
+  CHECK_FALSE(QFile::exists(f.dir.filePath(QStringLiteral("u.h264"))));
+}
+
+TEST_CASE("ExportActions: deleting the session mid-export finishes the export with an error", "[fast][gui][export]") {
+  auto core = std::make_shared<FakeCore>();
+  Fixture f(core);
+  JobsModel jobs(1);
+  auto session =
+      std::make_unique<StreamSession>(QStringLiteral("f1"), QStringLiteral("/clips/two.264"), 0, &jobs, core);
+  session->open();
+  REQUIRE(spin_until([&] { return session->state() != StreamSession::State::Indexing; }, 5s));
+  f.actions.setFixedSession(session.get());
+  f.selection.selectUnit(2, QStringLiteral("units"));
+  const QSignalSpy spy(&f.actions, &ExportActions::finished);
+  core->hold = true;
+  REQUIRE(f.actions.run(kUnitBytes, f.dir.filePath(QStringLiteral("u.h264")), QString()));
+  CHECK(f.actions.busy());
+  core->hold = false;
+  session.reset();  // waits for its job, then goes
+  REQUIRE(spy.size() == 1);
+  CHECK_FALSE(spy.at(0).at(2).toBool());
+  CHECK_FALSE(f.actions.busy());
+}
+
 TEST_CASE("ExportActions: Syntax and Container as JSON are ovt_fb_to_json of the core buffers", "[fast][gui][export]") {
   Fixture f;
   f.selection.selectUnit(4, QStringLiteral("syntax"));
@@ -307,51 +345,6 @@ TEST_CASE("ExportActions: Syntax and Container as JSON are ovt_fb_to_json of the
   CHECK_FALSE(ok);
   CHECK(message.contains(QStringLiteral("ContainerTree")));
   CHECK_FALSE(QFile::exists(f.dir.filePath(QStringLiteral("bad.json"))));
-}
-
-TEST_CASE("ExportActions: Frame as PNG asks the Picture host for SdrPng8 or HdrPng16 and notes HDR input",
-          "[fast][gui][export]") {
-  Fixture f;
-  FakePictureHost host;
-  f.actions.setPictureHost(&host);
-  f.selection.selectFrame(5, 4, QStringLiteral("timeline"));
-  CHECK(f.actions.enabledItems().contains(kFramePng));
-  CHECK(f.actions.defaultOption(kFramePng) == QStringLiteral("sdr"));
-  CHECK(f.actions.options(kFramePng).size() == 2);
-  // Chapter 10 §10.8: <stream>_<decode_index>_<display_index>_<kind>.png (the selection maps decode 5 to its display
-  // index through the index).
-  REQUIRE(f.selection.frame_decode_index() == 5);
-  const int display = f.selection.frame_display_index();
-  CHECK(f.actions.defaultFileName(kFramePng, QStringLiteral("hdr")) ==
-        QStringLiteral("clip_5_%1_HdrPng16.png").arg(display));
-  CHECK(f.actions.defaultFileName(kFramePng, QStringLiteral("sdr")) ==
-        QStringLiteral("clip_5_%1_SdrPng8.png").arg(display));
-  // FR-AND-017: an HDR picture gets the note that the SDR PNG is tone-mapped, and the HDR alternative.
-  CHECK(f.actions.hdrNote(kFramePng).contains(QStringLiteral("PQ")));
-  CHECK(f.actions.hdrNote(kSyntaxJson).isEmpty());
-
-  const QSignalSpy spy(&f.actions, &ExportActions::finished);
-  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("a.png")), QStringLiteral("hdr")));
-  CHECK(host.last_kind == 0);  // HdrPng16
-  CHECK(f.actions.busy());
-  host.finish(true, QString());
-  REQUIRE(spy.size() == 1);
-  CHECK(spy.at(0).at(2).toBool());
-  CHECK_FALSE(f.actions.busy());
-
-  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("b.png")), QStringLiteral("sdr")));
-  CHECK(host.last_kind == 1);  // SdrPng8
-  host.finish(false, QStringLiteral("export_png: no picture in slot A"));
-  REQUIRE(spy.size() == 2);
-  CHECK_FALSE(spy.at(1).at(2).toBool());
-  CHECK(spy.at(1).at(3).toString() == QStringLiteral("export_png: no picture in slot A"));
-
-  host.transfer = 1;  // BT.709: no note
-  CHECK(f.actions.hdrNote(kFramePng).isEmpty());
-  host.has_picture = false;
-  CHECK_FALSE(f.actions.enabledItems().contains(kFramePng));
-  f.actions.setPictureHost(nullptr);
-  CHECK(f.actions.unavailableReason(kFramePng) == QStringLiteral("No Picture panel."));
 }
 
 namespace {
@@ -410,6 +403,21 @@ TEST_CASE("ExportActions: AT2 Statistics CSV is byte-identical to the panel's ow
   const QByteArray menu = read_file(f.dir.filePath(QStringLiteral("menu.csv")));
   CHECK(menu == read_file(panel));
   CHECK(menu.startsWith("%;"));  // the YUView CSV of WI-0.089
+
+  // A directory that cannot be written: a write error, not "nothing to export", and no stray part file.
+  const QString missing = f.dir.filePath(QStringLiteral("no/such/dir/menu.csv"));
+  const QSignalSpy spy(&f.actions, &ExportActions::finished);
+  REQUIRE(f.actions.run(kStatisticsCsv, missing, QString()));
+  REQUIRE(spy.size() == 1);
+  CHECK_FALSE(spy.at(0).at(2).toBool());
+  CHECK(spy.at(0).at(3).toString().startsWith(QStringLiteral("Cannot write")));
+  // An empty scope: nothing to export; the existing file stays as it was.
+  model.setRangeLast(9);
+  model.setRangeFirst(9);
+  REQUIRE(f.actions.run(kStatisticsCsv, f.dir.filePath(QStringLiteral("menu.csv")), QString(), true));
+  REQUIRE(spy.size() == 2);
+  CHECK(spy.at(1).at(3).toString().contains(QStringLiteral("Nothing to export")));
+  CHECK(read_file(f.dir.filePath(QStringLiteral("menu.csv"))) == read_file(panel));
 }
 
 TEST_CASE("ExportActions: real core, the unit bytes equal ovt_stream_extract and the syntax its unit tree",
@@ -469,5 +477,3 @@ TEST_CASE("ExportActions: real core, the unit bytes equal ovt_stream_extract and
   session.close();
   REQUIRE(spin_until([&] { return session.state() == StreamSession::State::Closed; }, 5s));
 }
-
-#include "test_export_actions.moc"

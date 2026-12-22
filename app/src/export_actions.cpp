@@ -6,10 +6,12 @@
 #include <QByteArray>
 #include <QFileInfo>
 #include <QSaveFile>
-#include <QVariantMap>
+#include <QTemporaryFile>
 
 #include <array>
 #include <cstddef>
+#include <filesystem>
+#include <system_error>
 #include <utility>
 
 #include "models/selection_model.h"
@@ -29,16 +31,6 @@ const QString kMetrics = QStringLiteral("file.export.metrics");
 const QString kSyntaxJson = QStringLiteral("file.export.syntaxJson");
 const QString kContainerJson = QStringLiteral("file.export.containerJson");
 const QString kUnitBytes = QStringLiteral("file.export.unitBytes");
-
-const QString kSdr = QStringLiteral("sdr");
-const QString kHdr = QStringLiteral("hdr");
-
-constexpr int kHdrPng16 = 0;  // render::ExportKind::HdrPng16
-constexpr int kSdrPng8 = 1;   // render::ExportKind::SdrPng8
-
-// H.273 transfer characteristics of an HDR signal.
-constexpr int kTransferPq = 16;
-constexpr int kTransferHlg = 18;
 
 // `ovt extract`'s default framing for an ovt.fb.Codec (§12.2.7: Annex B for H.264/H.265, OBU for AV1) and the file
 // extension; framing "" = no unit export for the codec.
@@ -108,23 +100,6 @@ void ExportActions::bind(QObject* sessions, QObject* selection) {
   Q_EMIT availabilityChanged();
 }
 
-void ExportActions::setPictureHost(QObject* host) {
-  if (host == picture_host_) {
-    return;
-  }
-  disconnect(host_picture_);
-  disconnect(host_exported_);
-  picture_host_ = host;
-  if (host != nullptr) {
-    // By name: PictureHost is compiled only with Qt >= 6.7 and libovt-render.
-    host_picture_ = connect(host, SIGNAL(pictureChanged()), this, SIGNAL(availabilityChanged()));
-    host_exported_ =
-        connect(host, SIGNAL(pngExported(quint64, bool, QString)), this, SLOT(on_png_exported(quint64, bool, QString)));
-  }
-  Q_EMIT targetsChanged();
-  Q_EMIT availabilityChanged();
-}
-
 void ExportActions::setStatistics(StatisticsModel* model) {
   if (model == statistics_) {
     return;
@@ -176,10 +151,6 @@ StreamSession* ExportActions::session() const {
   return sessions_->activeSession();
 }
 
-int ExportActions::pictureTransfer() const {
-  return picture_host_ != nullptr ? picture_host_->property("pictureTransfer").toInt() : 0;
-}
-
 QString ExportActions::unavailableReason(const QString& id) const {
   if (id == kPlane) {
     return tr("Plane export is not available yet: it needs the core plane exporter.");
@@ -188,10 +159,7 @@ QString ExportActions::unavailableReason(const QString& id) const {
     return tr("Metrics export is not available yet: it arrives with the Metrics panel.");
   }
   if (id == kFramePng) {
-    if (picture_host_ == nullptr) {
-      return tr("No Picture panel.");
-    }
-    return picture_host_->property("hasPicture").toBool() ? QString() : tr("No picture is shown.");
+    return tr("Frame export is not available yet: it arrives with the Picture panel's PNG export.");
   }
   if (id == kStatisticsCsv) {
     if (statistics_ == nullptr) {
@@ -218,22 +186,6 @@ QString ExportActions::unavailableReason(const QString& id) const {
   return tr("Unknown export.");
 }
 
-// NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
-QVariantList ExportActions::options(const QString& id) const {
-  if (id != kFramePng) {
-    return {};
-  }
-  return {QVariantMap{{QStringLiteral("value"), kSdr},
-                      {QStringLiteral("text"), tr("SDR PNG (8-bit sRGB, tone-mapped as shown)")}},
-          QVariantMap{{QStringLiteral("value"), kHdr},
-                      {QStringLiteral("text"), tr("HDR PNG (16-bit, PQ/HLG with cICP; SDR input as 16-bit sRGB)")}}};
-}
-
-// NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
-QString ExportActions::defaultOption(const QString& id) const {
-  return id == kFramePng ? kSdr : QString();
-}
-
 QString ExportActions::streamBaseName() const {
   const StreamSession* s = session();
   if (s != nullptr && !s->path().isEmpty()) {
@@ -242,18 +194,9 @@ QString ExportActions::streamBaseName() const {
   return QStringLiteral("ovt");
 }
 
-QString ExportActions::defaultFileName(const QString& id, const QString& option) const {
+QString ExportActions::defaultFileName(const QString& id, const QString& /*option*/) const {
   const QString stream = streamBaseName();
   const int unit = selection_ != nullptr ? selection_->unit_index() : -1;
-  if (id == kFramePng) {
-    const int decode = selection_ != nullptr ? selection_->frame_decode_index() : -1;
-    const int display = selection_ != nullptr ? selection_->frame_display_index() : -1;
-    return QStringLiteral("%1_%2_%3_%4.png")
-        .arg(stream)
-        .arg(decode)
-        .arg(display)
-        .arg(option == kHdr ? QStringLiteral("HdrPng16") : QStringLiteral("SdrPng8"));
-  }
   if (id == kStatisticsCsv) {
     return stream + QStringLiteral("_statistics.csv");
   }
@@ -273,44 +216,43 @@ QString ExportActions::defaultFileName(const QString& id, const QString& option)
   return {};
 }
 
-QString ExportActions::hdrNote(const QString& id) const {
-  const int transfer = pictureTransfer();
-  if (id != kFramePng || (transfer != kTransferPq && transfer != kTransferHlg)) {
-    return {};
-  }
-  // FR-AND-017: the screenshot path is SDR; the 16-bit PNG is the HDR-preserving alternative.
-  return tr("This picture is HDR. The SDR PNG is tone-mapped and loses the HDR signal; choose HDR PNG to keep it "
-            "(16-bit, %1 with a cICP chunk).")
-      .arg(transfer == kTransferPq ? QStringLiteral("PQ") : QStringLiteral("HLG"));
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
+bool ExportActions::exists(const QString& path) const {
+  return !path.isEmpty() && QFileInfo::exists(path);
 }
 
-bool ExportActions::run(const QString& id, const QString& path, const QString& option) {
-  if (path.isEmpty() || !unavailableReason(id).isEmpty()) {
+bool ExportActions::run(const QString& id, const QString& path, const QString& /*option*/, bool replace) {
+  if (path.isEmpty() || !unavailableReason(id).isEmpty() || (!replace && exists(path))) {
     return false;
   }
-  if (id == kFramePng) {
-    return run_png(path, option);
-  }
   if (id == kStatisticsCsv) {
-    // The panel's own Export CSV: the same call, so the same bytes (WI-2.488 AT2 as ruled on #1238).
-    const bool ok = statistics_->exportCsv(path);
-    complete(id, path, ok ? QString() : tr("Nothing to export in the panel's scope."));
+    complete(id, path, export_statistics(path));
     return true;
   }
   return run_session(id, path);
 }
 
-bool ExportActions::run_png(const QString& path, const QString& option) {
-  quint64 request = 0;
-  const int kind = option == kHdr ? kHdrPng16 : kSdrPng8;
-  if (!QMetaObject::invokeMethod(picture_host_.data(), "requestPngExport", Qt::DirectConnection,
-                                 Q_RETURN_ARG(quint64, request), Q_ARG(QString, path), Q_ARG(int, kind)) ||
-      request == 0) {
-    return false;
+QString ExportActions::export_statistics(const QString& path) {
+  // The panel's own Export CSV: the same call, so the same bytes (WI-2.488 AT2 as ruled on #1238), into a sibling
+  // temporary file that replaces the target only once it is complete.
+  QTemporaryFile part(path + QStringLiteral(".XXXXXX.part"));
+  if (!part.open()) {
+    return tr("Cannot write %1: %2").arg(path, part.errorString());
   }
-  pending_png_.insert(request, Pending{kFramePng, path, nullptr, nullptr, QString()});
-  Q_EMIT busyChanged();
-  return true;
+  part.close();
+  if (!statistics_->exportCsv(part.fileName())) {
+    // exportCsv() opens the file only when the scope has analysed frames.
+    return QFileInfo(part.fileName()).size() == 0 ? tr("Nothing to export in the panel's scope.")
+                                                  : tr("Cannot write %1.").arg(path);
+  }
+  std::error_code ec;
+  std::filesystem::rename(std::filesystem::path(part.fileName().toStdU16String()),
+                          std::filesystem::path(path.toStdU16String()), ec);
+  if (ec) {
+    return tr("Cannot write %1: %2").arg(path, QString::fromStdString(ec.message()));
+  }
+  part.setAutoRemove(false);  // renamed
+  return {};
 }
 
 bool ExportActions::run_session(const QString& id, const QString& path) {
@@ -342,6 +284,9 @@ bool ExportActions::run_session(const QString& id, const QString& path) {
     return false;
   }
   connect(s, &StreamSession::exportFinished, this, &ExportActions::on_session_export, Qt::UniqueConnection);
+  // exportFinished() is not emitted once the session leaves Ready: closing or deleting it fails what is pending.
+  connect(s, &StreamSession::closed, this, &ExportActions::on_session_closed, Qt::UniqueConnection);
+  connect(s, &QObject::destroyed, this, &ExportActions::on_session_gone, Qt::UniqueConnection);
   pending_.insert(job, Pending{id, path, s, request, root});
   Q_EMIT busyChanged();
   return true;
@@ -370,12 +315,23 @@ void ExportActions::on_session_export(quint64 job, int /*status*/) {
   complete(p.id, p.path, error.isEmpty() ? write_file(p.path, out) : error);
 }
 
-void ExportActions::on_png_exported(quint64 request, bool ok, const QString& error) {
-  if (!pending_png_.contains(request)) {
-    return;
+void ExportActions::on_session_closed() {
+  on_session_gone(sender());
+}
+
+void ExportActions::on_session_gone(QObject* session) {
+  std::vector<Pending> gone;
+  for (auto it = pending_.begin(); it != pending_.end();) {
+    if (it->session == session) {
+      gone.push_back(*it);
+      it = pending_.erase(it);
+    } else {
+      ++it;
+    }
   }
-  const Pending p = pending_png_.take(request);
-  complete(p.id, p.path, ok ? QString() : (error.isEmpty() ? tr("The PNG export failed.") : error));
+  for (const Pending& p : gone) {
+    complete(p.id, p.path, tr("The file was closed before the export finished."));
+  }
 }
 
 void ExportActions::complete(const QString& id, const QString& path, const QString& error) {

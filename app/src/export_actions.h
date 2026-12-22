@@ -3,14 +3,16 @@
 //
 // File ▸ Export (chapter 11 §11.2.3, WI-2.488): the Export ▸ items and the Export dialog, each wired to a core
 // exporter so the GUI formats no number itself. ExportActions is the QML singleton `ExportActions`.
-//   Frame as PNG (SDR/HDR)  VideoSurface::export_png SdrPng8 / HdrPng16 (§10.8) via PictureHost::requestPngExport.
+//   Frame as PNG (SDR/HDR)  disabled here: the PictureHost path (VideoSurface::export_png, §10.8) is WI-2.488's
+//                           follow-up PR.
 //   Statistics CSV          the Statistics panel's own Export CSV (the WI-0.089 YUView CSV of the panel's scope).
 //   Syntax / Container JSON ovt_fb_to_json(pretty) of ovt_stream_unit_syntax (SyntaxNode) / ovt_container_tree.
 //   Selected Unit bytes     ovt_stream_extract of the unit in `ovt extract`'s default framing (annexb / obu).
 //   Plane, Metrics          disabled: ovt_picture_export_plane is WI-2.488b; metrics export is WI-3.450.
 // SPEC-ASSUMPTION(#1238): this list as ruled on #1238 (comment 7959713139); Copy-as-JSON is WI-2.488c, the Extract
 // dialog and FrameAnalysis/Diagnostics exports WI-2.492, the `ovt stats` CSV WI-2.524. Session calls run as jobs of
-// the file's StreamSession; files are written atomically (QSaveFile); finished() reports on the GUI thread.
+// the file's StreamSession; files are written atomically (a sibling temporary file renamed over the target), an
+// existing file only with `replace`; finished() reports on the GUI thread, also when the session closes first.
 
 #ifndef OVT_APP_EXPORT_ACTIONS_H
 #define OVT_APP_EXPORT_ACTIONS_H
@@ -42,9 +44,6 @@ class ExportActions : public QObject {
   Q_OBJECT
   QML_ELEMENT
   QML_SINGLETON
-  // The Picture panel's PictureHost (a QObject here: the item exists only with Qt >= 6.7 and libovt-render); the
-  // panel sets it while it lives. Null = no picture to export.
-  Q_PROPERTY(QObject* pictureHost READ pictureHost WRITE setPictureHost NOTIFY targetsChanged)
   // The Statistics panel's StatisticsModel; the panel sets it while it lives.
   Q_PROPERTY(ovt::app::StatisticsModel* statistics READ statistics WRITE setStatistics NOTIFY targetsChanged)
   // The Export ▸ ids that can run now (the menus enable exactly these).
@@ -69,12 +68,10 @@ class ExportActions : public QObject {
   // `sessions`.
   void setFixedSession(StreamSession* session);
 
-  [[nodiscard]] QObject* pictureHost() const { return picture_host_; }
-  void setPictureHost(QObject* host);
   [[nodiscard]] StatisticsModel* statistics() const { return statistics_; }
   void setStatistics(StatisticsModel* model);
   [[nodiscard]] QStringList enabledItems() const;
-  [[nodiscard]] bool busy() const { return !pending_.isEmpty() || !pending_png_.isEmpty(); }
+  [[nodiscard]] bool busy() const { return !pending_.isEmpty(); }
 
   // NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
   Q_INVOKABLE [[nodiscard]] QStringList items() const { return kItems; }
@@ -82,19 +79,23 @@ class ExportActions : public QObject {
   Q_INVOKABLE [[nodiscard]] QString title(const QString& id) const;
   // "" when the item can run now, else why not, as the dialog shows it.
   Q_INVOKABLE [[nodiscard]] QString unavailableReason(const QString& id) const;
-  // The choices of an item as [{value, text}]: Frame as PNG has "sdr" and "hdr"; the others have none.
-  Q_INVOKABLE [[nodiscard]] QVariantList options(const QString& id) const;
-  // The option the dialog starts with ("sdr" for Frame as PNG; "" for the others).
-  Q_INVOKABLE [[nodiscard]] QString defaultOption(const QString& id) const;
+  // The choices of an item as [{value, text}]; none of the items enabled here has any (Frame as PNG's SDR/HDR comes
+  // with its follow-up).
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
+  Q_INVOKABLE [[nodiscard]] QVariantList options(const QString& /*id*/) const { return {}; }
+  // The option the dialog starts with ("" while no item has options).
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
+  Q_INVOKABLE [[nodiscard]] QString defaultOption(const QString& /*id*/) const { return {}; }
   // The suggested file name (no directory): `<stream>_<decode_index>_<display_index>_<kind>.png` for a frame
   // (chapter 10 §10.8), `<stream>_unit<n>.<h264|h265|obu>`, `<stream>_unit<n>_syntax.json`, `<stream>_container.json`,
   // `<stream>_statistics.csv`.
   Q_INVOKABLE [[nodiscard]] QString defaultFileName(const QString& id, const QString& option) const;
-  // The dialog's note for an HDR picture (FR-AND-017): the SDR PNG is tone-mapped; the HDR PNG keeps the signal. ""
-  // when the item is not Frame as PNG or the picture is SDR.
-  Q_INVOKABLE [[nodiscard]] QString hdrNote(const QString& id) const;
-  // Starts the export; false (and no finished()) when the item cannot run now or the path is empty.
-  Q_INVOKABLE bool run(const QString& id, const QString& path, const QString& option);
+  // True when `path` names an existing file (the dialog then asks before replacing it).
+  // NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
+  Q_INVOKABLE [[nodiscard]] bool exists(const QString& path) const;
+  // Starts the export; false (and no finished()) when the item cannot run now, the path is empty, or the file exists
+  // and `replace` is false.
+  Q_INVOKABLE bool run(const QString& id, const QString& path, const QString& option, bool replace = false);
 
  Q_SIGNALS:
   void targetsChanged();
@@ -105,35 +106,32 @@ class ExportActions : public QObject {
 
  private Q_SLOTS:
   void on_session_export(quint64 job, int status);
-  // PictureHost::pngExported, connected by name.
-  void on_png_exported(quint64 request, bool ok, const QString& error);
+  // StreamSession::closed and QObject::destroyed: every export still pending on the session fails.
+  void on_session_closed();
+  void on_session_gone(QObject* session);
 
  private:  // NOLINT(readability-redundant-access-specifiers): Q_SLOTS expands to nothing outside moc
   struct Pending {
     QString id;
     QString path;
-    QPointer<StreamSession> session;  // session exports
+    const QObject* session = nullptr;  // compared only: may be gone
     std::shared_ptr<ExportCallRequest> request;
     QString json_root;  // non-empty: the bytes are a FlatBuffer written as JSON of this root
   };
 
   [[nodiscard]] StreamSession* session() const;
   [[nodiscard]] QString streamBaseName() const;
-  [[nodiscard]] int pictureTransfer() const;
-  bool run_png(const QString& path, const QString& option);
   bool run_session(const QString& id, const QString& path);
+  // "" or the error.
+  QString export_statistics(const QString& path);
   void complete(const QString& id, const QString& path, const QString& error);
 
   QPointer<StreamSessions> sessions_;
   QPointer<SelectionModel> selection_;
   QPointer<StreamSession> fixed_session_;
-  QPointer<QObject> picture_host_;
   QPointer<StatisticsModel> statistics_;
-  QMetaObject::Connection host_picture_;
-  QMetaObject::Connection host_exported_;
   QMetaObject::Connection stats_store_;
-  QHash<quint64, Pending> pending_;      // by session job id
-  QHash<quint64, Pending> pending_png_;  // by PictureHost request id
+  QHash<quint64, Pending> pending_;  // by session job id
 };
 
 }  // namespace ovt::app

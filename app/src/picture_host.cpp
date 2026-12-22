@@ -250,10 +250,6 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       device_pixel_ratio_ = host->window()->effectiveDevicePixelRatio();
     }
     host->report_stats(stats_);
-    host_ = host;
-    for (PngExportRequest& r : host->take_png_exports()) {
-      todo_exports_.push_back(std::move(r));
-    }
   }
 
   void render(QRhiCommandBuffer* cb) override {
@@ -275,7 +271,6 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     } else {
       src = render_surface(updates);
     }
-    run_png_exports();
     const std::uint32_t bg = state_.background_rgba;
     const QColor clear(static_cast<int>((bg >> 24U) & 0xFFU), static_cast<int>((bg >> 16U) & 0xFFU),
                        static_cast<int>((bg >> 8U) & 0xFFU), static_cast<int>(bg & 0xFFU));
@@ -294,31 +289,6 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   }
 
  private:
-  // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png with the view of the frame just rendered (§10.8,
-  // view_or_null == nullptr). The results are queued to the item at once: update() here only re-renders and would
-  // not bring another synchronize().
-  void run_png_exports() {
-    if (todo_exports_.empty()) {
-      return;
-    }
-    for (PngExportRequest& r : todo_exports_) {
-      if (surface_ == nullptr || state_.frame == nullptr) {
-        r.error = surface_ == nullptr ? QStringLiteral("no renderer") : QStringLiteral("no picture");
-      } else {
-        const SurfaceGlScope scope(gl_);
-        r.ok = surface_->export_png(r.path.toUtf8().constData(), static_cast<ovt::render::ExportKind>(r.kind), nullptr);
-        if (!r.ok) {
-          const std::string_view err = surface_->last_error();
-          r.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
-        }
-      }
-    }
-    if (host_ != nullptr) {
-      host_->report_png_exports(todo_exports_);
-    }
-    todo_exports_.clear();
-  }
-
   void create_surface(QSize size) {
     if (render_stub_enabled()) {
       // OVT_RENDER_STUB=1 (chapter 14 §14.10.2, WI-1.465): no surface, so render() draws the background colour only.
@@ -766,8 +736,6 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   std::uint64_t applied_generation_ = 0;  // the host target generation the surface follows
   qreal device_pixel_ratio_ = 1.0;
   std::uint64_t uploaded_generation_ = 0;
-  std::vector<PngExportRequest> todo_exports_;  // taken in synchronize(), written and reported in render()
-  PictureHost* host_ = nullptr;                 // set in synchronize(); the item outlives its renderer
   std::uint64_t uploaded_b_generation_ = 0;
   ovt::render::CompareMode applied_;
   bool compare_active_ = false;
@@ -1100,33 +1068,6 @@ void PictureHost::set_follow(PictureHost* source) {
     set_picture(nullptr);
   }
   Q_EMIT followChanged();
-}
-
-quint64 PictureHost::requestPngExport(const QString& path, int kind) {
-  if (frame_ == nullptr || path.isEmpty() ||
-      (kind != static_cast<int>(ovt::render::ExportKind::HdrPng16) &&
-       kind != static_cast<int>(ovt::render::ExportKind::SdrPng8))) {
-    return 0;
-  }
-  PngExportRequest r;
-  r.id = ++next_png_export_;
-  r.path = path;
-  r.kind = kind;
-  png_exports_.push_back(std::move(r));
-  update();
-  return next_png_export_;
-}
-
-std::vector<PngExportRequest> PictureHost::take_png_exports() {
-  return std::exchange(png_exports_, {});
-}
-
-void PictureHost::report_png_exports(const std::vector<PngExportRequest>& done) {
-  for (const PngExportRequest& r : done) {
-    // Queued by name, like statsChanged below: called on the render thread.
-    QMetaObject::invokeMethod(this, "pngExported", Qt::QueuedConnection, Q_ARG(quint64, r.id), Q_ARG(bool, r.ok),
-                              Q_ARG(QString, r.error));
-  }
 }
 
 void PictureHost::report_stats(const PictureHostStats& stats) {
