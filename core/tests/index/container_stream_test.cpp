@@ -271,7 +271,7 @@ TEST_CASE("container stream: hvc1 and av01 MP4s equal their twins (acceptance te
 }
 
 // #1190: FFmpeg writes HEVC as hev1 with the sets only in hvcC (libx265's global header). The record's units come
-// before sample 0 as for hvc1 (SPEC-ASSUMPTION(#1195)): without them no slice header of the stream can be parsed.
+// before sample 0 as for hvc1 (#1195): without them no slice header of the stream can be parsed.
 TEST_CASE("container stream: an hev1 MP4 with its parameter sets only in hvcC feeds them before sample 0",
           "[index][container][fast]") {
   const Indexed x(fixture("hevc_hev1.mp4"), -1);

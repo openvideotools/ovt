@@ -130,7 +130,10 @@ OVT_API ovt_status ovt_decoder_seek(ovt_Decoder* decoder, int display_index) OVT
 /**
  * The next picture in display order; OVT_OK with *out == NULL at the end of the stream. *out carries one reference
  * (ovt_picture_release()). A damaged access unit is logged once as DEC-PLAY-0001 (Warn) and decoding goes on;
- * OVT_E_CORRUPT when the decoder rejected every access unit since the last random access point.
+ * OVT_E_CORRUPT (null *out, DEC-PLAY-0001 in the last error) when the decoder rejected every access unit since the last
+ * random access point, and at the end of the stream when access units were pushed since the last output frame and none
+ * produced a picture, even if the decoder took them without an error (§7.6.3). A seek into a display index no picture
+ * carries at the very end of a stream that did decode frames still ends with OVT_OK and a NULL picture.
  */
 OVT_API ovt_status ovt_decoder_next(ovt_Decoder* decoder, ovt_Picture** out) OVT_NOEXCEPT;
 /** ovt_decoder_seek() + ovt_decoder_next(); OVT_E_CORRUPT when the stream ends before the target. */
