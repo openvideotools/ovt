@@ -152,20 +152,26 @@ std::string float_text(double v) {
   }
   std::array<char, 48> buf{};
   int digits = 1;
-  for (; digits <= 17; ++digits) {
-    std::snprintf(buf.data(), buf.size(), "%.*e", digits - 1, v);
-    if (std::strtod(buf.data(), nullptr) == v) {
+  for (; digits < 17; ++digits) {
+    if (std::snprintf(buf.data(), buf.size(), "%.*e", digits - 1, v) > 0 && std::strtod(buf.data(), nullptr) == v) {
       break;
     }
   }
-  digits = std::min(digits, 17);
-  const char* e = std::strchr(buf.data(), 'e');
-  const int exponent = e != nullptr ? std::atoi(e + 1) : 0;
-  if (v != 0 && (exponent < -5 || exponent > 14)) {
-    return {buf.data()};
+  if (digits == 17 && std::snprintf(buf.data(), buf.size(), "%.16e", v) <= 0) {
+    return {};
   }
-  std::snprintf(buf.data(), buf.size(), "%.*f", std::max(0, digits - 1 - exponent), v);
-  return {buf.data()};
+  const std::string_view sci(buf.data());
+  const size_t epos = sci.find('e');
+  int exponent = 0;
+  if (epos != std::string_view::npos) {
+    const std::string_view num = sci.substr(epos + 1);
+    (void)std::from_chars(num.data() + (num.starts_with('+') ? 1 : 0), num.data() + num.size(), exponent);
+  }
+  if (v != 0 && (exponent < -5 || exponent > 14)) {
+    return std::string(sci);
+  }
+  const int n = std::snprintf(buf.data(), buf.size(), "%.*f", std::max(0, digits - 1 - exponent), v);
+  return n > 0 ? std::string(buf.data()) : std::string();
 }
 
 std::unique_ptr<fb::FieldT> make_field(const EbmlElementDef& def, fb::SyntaxValueKind kind, uint64_t byte_offset,
