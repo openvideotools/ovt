@@ -116,7 +116,8 @@ COMMANDS: dict[str, tuple[str, Any]] = {
     # --gop and --refgraph. The Index* name is defined below.
     "index": ("any", ["IndexStreamIndex"]),
     "frames": ("array", "FrameInfo"),
-    "dump": ("table", "DumpManifest"),
+    # §12.2.6 (WI-1.507b, #1199): the DumpManifest of a dump, or the CLI-only DumpDiff of --diff (defined below).
+    "dump": ("any", ["DumpManifest", "DumpDiff"]),
     "render": ("table", "DumpManifest"),
     "extract": ("table", "ExtractManifest"),
     "cache": ("table", "CacheReport"),
@@ -178,6 +179,25 @@ def probe_defs(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
             "required": ["offset", "length", "data"],
             "additionalProperties": False,
         },
+    }
+
+
+def dump_defs() -> dict[str, dict[str, Any]]:
+    """The `ovt dump --diff` result, which is not a core/schema table (§12.2.6, #1199)."""
+    text = {"type": "string"}
+    difference = {
+        "type": "object",
+        "properties": {"path": text, "a": text, "b": text},
+        "required": ["path", "a", "b"],
+        "additionalProperties": False,
+    }
+    return {
+        "DumpDiff": {
+            "type": "object",
+            "properties": {"root_type": text, "differences": {"type": "array", "items": difference}},
+            "required": ["root_type", "differences"],
+            "additionalProperties": False,
+        }
     }
 
 
@@ -545,7 +565,13 @@ def envelope_document(defs: dict[str, dict[str, Any]]) -> dict[str, Any]:
         }
         for cmd, shape in COMMANDS.items()
     ]
-    local = {"EnvelopeDiagnostic": diagnostic, **probe_defs(defs), **syntax_defs(defs), **index_defs(defs)}
+    local = {
+        "EnvelopeDiagnostic": diagnostic,
+        **probe_defs(defs),
+        **syntax_defs(defs),
+        **index_defs(defs),
+        **dump_defs(),
+    }
     return {
         "$schema": DRAFT,
         "$id": ENVELOPE_ID,

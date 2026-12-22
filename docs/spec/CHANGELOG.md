@@ -4,11 +4,35 @@ Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
 ## 1.0.0-rc110 — 2026-12-22
 
-WI-1.508 part a (`ovt_stream_min_cvs_units` and `ovt_stream_extract`; the `ovt extract` CLI follows as part b, §16.2.6 split accepted in #1215 and recorded in the next pass) implementation PR, Definition of Done rule 5: one additive schema table the implementation needs; no interface the spec already names changes.
+WI-1.508 part a (`ovt_stream_min_cvs_units` and `ovt_stream_extract`; the `ovt extract` CLI is WI-1.508b, §16.2.6 split accepted in #1215 and recorded in rc109) implementation PR, Definition of Done rule 5: one additive schema table the implementation needs; no interface the spec already names changes.
 
-- `06-data-model.md` §6.3 and `core/schema/ovt_model.fbs`: NEW `table UIntList { values:[uint]; }`, the buffer `ovt_stream_min_cvs_units` returns (chapter 12 §12.3.8 and `ovt/index.h` already name it; no schema defined it, `spec-question` #1215 item 1). Not an envelope root: `docs/spec/schemas/*.json` are unchanged. The `--format <annexb|obu|ivf>` alias of `extract --to` (§12.2.0, FR-CLI-013) collides with the global `--format` (#1215 item 2); accepted: `--to` is the only spelling; part b does not register the alias (`SPEC-ASSUMPTION(#1215)` there until the fold).
+- `06-data-model.md` §6.3 and `core/schema/ovt_model.fbs`: NEW `table UIntList { values:[uint]; }`, the buffer `ovt_stream_min_cvs_units` returns (chapter 12 §12.3.8 and `ovt/index.h` already name it; no schema defined it, `spec-question` #1215 item 1). Not an envelope root: `docs/spec/schemas/*.json` are unchanged. The `--format <annexb|obu|ivf>` alias of `extract --to` (§12.2.0, FR-CLI-013) collides with the global `--format` (#1215 item 2); folded in rc109: `--to` is the only spelling, WI-1.508b registers no alias.
 
 PATCH-level: additive FlatBuffers table.
+
+## 1.0.0-rc109 — 2026-12-22
+
+Spec-amendment pass 82: seven accepted `spec-question` answers folded (#1207, #1208, #1210 with two rulings, #1212, #1215, #1216, #1213 points 1 to 4) and two §16.2.6 splits recorded (WI-1.508 a/b, WI-4.201 a/b). #1207 adds a public header shape (`ovt/decode.h`, additive, ABI version unchanged) and #1212/#1215 touch CLI grammar; all are logged for the owner's check-in. Point 5 of #1213 (WI-4.201 AT1 on `test7.mkv`) is held for the owner and AT1 is unchanged. Docs-only PR.
+
+- `12-cli-and-api.md` §12.3.1, §12.3 header table, §12.3.9, §12.2.6 `--no-film-grain`, WI-1.507d; `07-bitstream-and-decoders.md` §7.6.3 and §7.9.4 (#1207, Fable reviewer comment 7937616572, accepted): `ovt_DecoderOptions { struct_size, prefer_hw, film_grain, reserved[2], decoder_id }`, `OVT_FILM_GRAIN_APPLY`/`OVT_FILM_GRAIN_SKIP`, `ovt_decoder_open_ex(stream, options, out)`; `open`/`open_with` ≡ `open_ex` with defaults; SKIP is a no-op on non-AV1 and needs `OVT_PLAYBACK_CAP_NO_FILM_GRAIN` on AV1, else `OVT_E_UNSUPPORTED` with new `DEC-PLAY-0003`; exported additively, plugin ABI version stays 1.
+- `08-container.md` WI-1.236b and its §16.4 row (#1208, Reviewer C comment 7937643331, accepted): the oracle-map follow-up covers `mp4box_diso.py` and `mp4ff_info.py` only; `mediainfo_hdr_map.json` holds value tables and shares no key with `mediainfo_hdr.json`.
+- `09-metrics.md` §9.3.1 steps 5, 6 and 7, `AlignmentReport` comments, WI-3.304 AT2 and Notes (#1210, Reviewer D comment 7937669187, accepted with two clarifications): a lone candidate gives `second_score = 0`, `confidence = 0`, `low_confidence` unless `min_confidence <= 0`; `segments` = `(0, offset_frames)` then one entry per RAP whose re-aligned offset differs with per-GOP confidence ≥ `min_confidence`, empty when off; per-GOP window = running offset ± 3 over `[rap, rap + P)`, minimum pairs `min(8, P)`. Coordinator ruling: WI-3.304 AT1 and AT5 stay pending the `syn_align_drop7` run of WI-3.592 AT2.
+- `09-metrics.md` §9.11.4, §9.1 FR-VQ-003 row, §9.3.1 step 6; `04-requirements.md` FR-VQ-003 and its acceptance; `14-testing.md` WI-3.592 AT2 (#1210 ruling 4, Reviewer D comment 7937725836): `VQ-ALIGN-0002` stays the spatial-shift code; new `VQ-ALIGN-0004` (Warning, `distorted stream is offset by {offset} frames …`) for the applied temporal offset in `auto` mode and per `segments` change, not in `fixed` mode or for `undetermined`.
+- `06-data-model.md` §6.1.1; `12-cli-and-api.md` §12.1.4, §12.2.5, `CLI-0006` row, WI-1.506 (#1212, Fable reviewer comment 7937790488, accepted with two corrections): standalone `FrameInfo` records carry identifier `"OVTF"` (no `.fbs` change); `cum_bytes` is the decode-order running sum over the whole stream; `bitrate_window_bps` is the one-second window over the whole stream; `bit_depth` = luma, `chroma_format` = `FrameInfo` code, `first_unit_offset` = `units[0].file_span.offset`; `--columns`/`--stats` with `-f json|fb` are `CLI-0006`; `--refs` governs `declared_refs`/`dpb_after` in every format.
+- `12-cli-and-api.md` §12.2.0 alias row, §12.1 FR-CLI-013 copy, WI-1.508 (part a) and new WI-1.508b; `04-requirements.md` FR-CLI-013 wording and §4.17 claim rows; `16-roadmap-and-work-items.md` rows and WI-1.510 (#1215, Fable reviewer comment 7938813240, accepted): the `--format <annexb|obu|ivf>` alias of `extract --to` is dropped (collides with the global `--format`); **WI-1.508 split a/b (§16.2.6)**: part a = `ovt_stream_min_cvs_units`/`ovt_stream_extract` + `UIntList` (PR #1220, which carries the schema line itself), part b = the `ovt extract` subcommand with the CLI-level AT1/AT2.
+- `09-metrics.md` §9.2.4 steps table rows 3 and 4, new "zimg usage" paragraph, `applied` keys, WI-3.302 Steps and Notes (#1216, Reviewer C comment 7938367858, accepted; item 1 corrected): one zimg graph per stream at the output depth `max(source, step-4 target)`, the left shift runs before the graph when promoting and after it when `fixed` lowers the depth; `chroma_upsample.enabled = auto` up-samples nothing until WI-3.303; `applied.scale = {kernel, note?}`, `applied.colour = {dither}`.
+- `08-container.md` §8.5 new `CNT-EBML-0006`, `0007`, `0008`, §8.6.7 EBML paragraph, WI-4.201 and WI-4.202; `16-roadmap-and-work-items.md` rows (#1213 points 1 to 4, Reviewer D comment 7938438919, accepted): `float` → `Bytes` + shortest round-trip `svalue`, `date` → `Int` ns since 2001-01-01 UTC, no new `SyntaxValueKind`; invalid value size stays opaque; walk bounds set `bound_hit`; `Segment` resync to the next schema-defined level-1 child with a fitting size; "mandatory missing" and the three warnings move to WI-4.202. Point 5 (test7 in AT1) is held for the owner; #1213 stays open.
+- `08-container.md` WI-4.201 (part a) and new WI-4.201b; `16-roadmap-and-work-items.md` rows and counts (coordinator, §16.2.6): **WI-4.201 split a/b** — part a = reader and walker with AT1/AT2 (PR #1218), part b = the `fuzz_ebml_tree` target and seeds with AT3.
+
+PATCH-level: additive public-header shape (`ovt_DecoderOptions`, `ovt_decoder_open_ex`, `OVT_FILM_GRAIN_*`; ABI version unchanged), three new diagnostic registry rows (`DEC-PLAY-0003`, `VQ-ALIGN-0004`, `CNT-EBML-0006`…`0008`), CLI-grammar clarifications, two §16.2.6 splits; no schema change.
+
+## 1.0.0-rc108 — 2026-12-22
+
+Spec-amendment pass 81: one accepted `spec-question` answer folded (#1204, coordinator). Docs-only, no public interface change.
+
+- `11-gui.md` WI-A.452b Interface, step 3 and Notes (#1204, coordinator ruling comment 7935047261, accepted as proposed): `Project` keeps the `content://` URI as its path (§11.2.6); when the core opens that path the app gets a fresh read descriptor from the ContentResolver (`ContentFds.openReadFd` over JNI) and opens it with `ovt_file_open_fd` — the same core call `ovt_jni_open_fd` makes, but the `OvtSession` handle itself (debug overlay, HDR surface, §11.5.7) is not threaded through `Project`/`StreamSession`, which take a path and not a native handle. Recents, `.ovtproj` files and restored state reopen through that one path; each opened document holds two descriptors. Closes #1204; `SPEC-ASSUMPTION(#1204)` in PR #1205 drops after this merges.
+
+PATCH-level: one work-item clarification (Android document open path); no schema or interface change.
 
 ## 1.0.0-rc107 — 2026-12-22
 
@@ -27,6 +51,12 @@ Spec-amendment pass 79: one accepted `spec-question` answer folded (#1195, Revie
 - `14-testing.md` §14.5.3, WI-1.574 Interface, WI-1.574b Interface and AT1: the `ovt dump --md5` `text` layout is `<display_index>,<decode_index>,<md5>` lines plus `sequence,<md5>` as chapter 12 §12.2.6 says (chapter 12 wins on CLI grammar); the dav1d/aomdec layouts are what the reference tools print and the test normalises every layout to a JSON list. Noted by the Fable reviewer on PR #1191.
 
 PATCH-level: one behaviour clarification of an internal rule (which sample entries feed record parameter sets), one documented decoder end-of-stream condition, and a chapter 14 wording fix; no schema or interface change.
+
+## 1.0.0-rc105 — 2026-12-21
+
+WI-2.438 close-out (its amendment under §16.2.8 rule 5, with the acceptance record).
+
+- 14 §14.9.3 `bench_overlay_build_grid`: budget ≤ 15.5 ms on `m1-air-8gb` (median 12.275 ms of the Mac mini M4 run of 2026-12-21 at load about 25, plus 25 % rounded up to 0.5 ms), in place of "set from the idle run"; the owner accepted the loaded run (#1143). `tests/perf/budgets.json` carries the same value.
 
 ## 1.0.0-rc104 — 2026-12-21
 
