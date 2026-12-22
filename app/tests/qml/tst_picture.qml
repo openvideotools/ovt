@@ -298,4 +298,27 @@ TestCase {
         keyClick(Qt.Key_X)
         verify(panel.compare.swapped)
     }
+
+    // ---- WI-2.491: panel_state wiring (the QML calls of PicturePanel.qml and Main.qml) --------------------------
+
+    function test_panelStateDual() {
+        const panel = createTemporaryObject(panelComponent, testCase)
+        verify(panel !== null)
+        Project.closeAll()
+        verify(!Project.dirty)
+        panel.dual.arrangement = 1  // DualViewController.Vertical
+        verify(Project.dirty)
+        compare(Project.panelState().dual.arrangement, "vertical")
+    }
+
+    function test_panelStateOverlayModes() {
+        Project.attachOverlayModes(OverlayModes)  // what Main.qml does once at start-up
+        Project.closeAll()
+        verify(!Project.dirty)
+        OverlayModes.hasAnalysis = true
+        OverlayModes.mode = 3
+        verify(Project.dirty)
+        compare(Project.panelState().overlay_modes.mode, 3)
+        OverlayModes.mode = 1
+    }
 }
