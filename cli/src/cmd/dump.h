@@ -38,7 +38,6 @@ struct DumpArgs {
   std::string bitdepth = "native";
   std::string order = "display";
   bool display_order = false;
-  bool decode_order = false;
   bool crop = true;
   bool md5 = false;
   std::string md5_file;
@@ -47,6 +46,7 @@ struct DumpArgs {
   std::string plane = "all";
   std::vector<std::string> frames;
   int seek = -1;
+  std::vector<std::string> diff;  // --diff <A> <B> (WI-1.507b, cmd/dump_diff.h)
 };
 
 // Adds `dump` (alias `decode`) to cli.app().

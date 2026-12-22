@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc108 — 2026-12-22
+
+Spec-amendment pass 81: one accepted `spec-question` answer folded (#1204, coordinator). Docs-only, no public interface change.
+
+- `11-gui.md` WI-A.452b Interface, step 3 and Notes (#1204, coordinator ruling comment 7935047261, accepted as proposed): `Project` keeps the `content://` URI as its path (§11.2.6); when the core opens that path the app gets a fresh read descriptor from the ContentResolver (`ContentFds.openReadFd` over JNI) and opens it with `ovt_file_open_fd` — the same core call `ovt_jni_open_fd` makes, but the `OvtSession` handle itself (debug overlay, HDR surface, §11.5.7) is not threaded through `Project`/`StreamSession`, which take a path and not a native handle. Recents, `.ovtproj` files and restored state reopen through that one path; each opened document holds two descriptors. Closes #1204; `SPEC-ASSUMPTION(#1204)` in PR #1205 drops after this merges.
+
+PATCH-level: one work-item clarification (Android document open path); no schema or interface change.
+
 ## 1.0.0-rc107 — 2026-12-22
 
 Spec-amendment pass 80: one accepted `spec-question` answer folded (#1199, Fable reviewer, items 2, 3 and 6 touch CLI grammar or a public header and are logged for the owner's check-in). Docs-only; the public-header shapes themselves are specified later by WI-1.507d's own question.
@@ -19,6 +27,12 @@ Spec-amendment pass 79: one accepted `spec-question` answer folded (#1195, Revie
 - `14-testing.md` §14.5.3, WI-1.574 Interface, WI-1.574b Interface and AT1: the `ovt dump --md5` `text` layout is `<display_index>,<decode_index>,<md5>` lines plus `sequence,<md5>` as chapter 12 §12.2.6 says (chapter 12 wins on CLI grammar); the dav1d/aomdec layouts are what the reference tools print and the test normalises every layout to a JSON list. Noted by the Fable reviewer on PR #1191.
 
 PATCH-level: one behaviour clarification of an internal rule (which sample entries feed record parameter sets), one documented decoder end-of-stream condition, and a chapter 14 wording fix; no schema or interface change.
+
+## 1.0.0-rc105 — 2026-12-21
+
+WI-2.438 close-out (its amendment under §16.2.8 rule 5, with the acceptance record).
+
+- 14 §14.9.3 `bench_overlay_build_grid`: budget ≤ 15.5 ms on `m1-air-8gb` (median 12.275 ms of the Mac mini M4 run of 2026-12-21 at load about 25, plus 25 % rounded up to 0.5 ms), in place of "set from the idle run"; the owner accepted the loaded run (#1143). `tests/perf/budgets.json` carries the same value.
 
 ## 1.0.0-rc104 — 2026-12-21
 
