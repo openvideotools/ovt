@@ -142,8 +142,8 @@ uint32_t read_sei_varint(const Bytes& rbsp, std::size_t& pos) {
   return v;
 }
 
-// D.3.19 payload: hash_type, then per component an MD5 (16 bytes), a CRC (2) or a checksum (4). The streams are 4:2:0, so
-// three components.
+// D.3.19 payload: hash_type, then per component an MD5 (16 bytes), a CRC (2) or a checksum (4). The streams are 4:2:0,
+// so three components.
 DecodedPictureHash decode_hash_payload(const uint8_t* payload, std::size_t size) {
   DecodedPictureHash h;
   h.num_components = 3;
