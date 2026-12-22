@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc107 (2026-12-22) |
+| **Version** | 1.0-rc108 (2026-12-22) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -160,3 +160,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc104 (2026-12-21) | Spec-amendment pass 78: #1174 (`ovt index` result shape, cache scope, `frames`/`shown`, `CLI-0006` with `-f fb`) and #1189 (WI-1.507 a/b split, `ovt_fb_structural_diff` in WI-1.507b, `ovt dump` output routing, MD5 bytes, Error `CLI-0012` for non-recon stages, Y4M header, `--frames`); NEW WI-1.507b; see CHANGELOG.md |
 | 1.0-rc106 (2026-12-21) | Spec-amendment pass 79: #1195 (`avcC`/`hvcC` parameter sets fed for every H.26x sample entry, `avc3`/`hev1` included, when the first sample carries none; PR #1196 end-of-stream `OVT_E_CORRUPT` when no picture decoded) and the `ovt dump --md5` text layout of §14.5.3/WI-1.574/WI-1.574b aligned with §12.2.6; see CHANGELOG.md |
 | 1.0-rc107 (2026-12-22) | Spec-amendment pass 80: #1199 (WI-1.507 b/c/d split: NEW WI-1.507c manifest-only views + PNG, NEW WI-1.507d `--no-film-grain`; `--diff` inputs, `-f fb` exclusion and `a`/`b` renderings; `--order decode` moved to WI-2.521); see CHANGELOG.md |
+| 1.0-rc108 (2026-12-22) | Spec-amendment pass 81: #1204 (WI-A.452b: `Project` opens `content://` documents by URI through `ovt_file_open_fd` on a fresh ContentResolver descriptor, not the `ovt_jni_open_fd` handle); see CHANGELOG.md |
