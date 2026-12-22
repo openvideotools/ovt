@@ -23,8 +23,17 @@ case "$(uname -s)" in
     py=/opt/python/cp312-cp312/bin/python
     ;;
   Darwin)
-    # Homebrew provides every tool here; meson/cmake/ninja come from brew as well (no /usr/local/bin symlinks).
-    brew install nasm pkg-config autoconf automake libtool meson ninja cmake
+    # Homebrew for the C tools (cmake is preinstalled on the runner images). Not brew's meson: it depends on
+    # brew's newest Python, which macos-15-intel (Homebrew Tier 3) builds from source for 10+ minutes and then fails
+    # to link over the image's python.org framework. meson goes into build/hosttools instead (pip, pinned), which
+    # wheels.yml puts first on PATH through CIBW_ENVIRONMENT_MACOS.
+    brew install nasm pkg-config autoconf automake libtool ninja
+    # Only the meson entry point is linked into build/hosttools/bin, so the venv's python never shadows the
+    # interpreter cibuildwheel builds for.
+    python3 -m venv build/hosttools/venv
+    build/hosttools/venv/bin/python -m pip install --quiet "$(grep -E '^meson==' tools/requirements.txt)"
+    mkdir -p build/hosttools/bin
+    ln -sf "$PWD/build/hosttools/venv/bin/meson" build/hosttools/bin/meson
     py=
     ;;
   *)

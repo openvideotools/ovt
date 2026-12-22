@@ -62,22 +62,36 @@ def _scaling_list_data(r: BitReader) -> None:
                     r.se()  # scaling_list_delta_coef
 
 
-def _st_ref_pic_set(r: BitReader, idx: int, num_delta_pocs: list[int]) -> None:
+def _st_ref_pic_set(r: BitReader, idx: int, sets: list[tuple[list[int], list[int]]]) -> None:
+    """Parses st_ref_pic_set(idx) and appends its (DeltaPocS0, DeltaPocS1); eqs. 7-61 and 7-62 drop dPoc == 0."""
     if idx != 0 and r.u(1):  # inter_ref_pic_set_prediction_flag
-        r.u(1)  # delta_rps_sign
-        r.ue()  # abs_delta_rps_minus1
-        count = 0
-        for _ in range(num_delta_pocs[idx - 1] + 1):
+        s0, s1 = sets[idx - 1]
+        delta_rps = (1 - 2 * r.u(1)) * (r.ue() + 1)  # delta_rps_sign, abs_delta_rps_minus1
+        use_delta = []
+        for _ in range(len(s0) + len(s1) + 1):
             used = r.u(1)  # used_by_curr_pic_flag
-            use_delta = 1 if used else r.u(1)
-            count += 1 if used or use_delta else 0
-        num_delta_pocs.append(count)
+            use_delta.append(1 if used else r.u(1))  # use_delta_flag
+        n0, n = len(s0), len(s0) + len(s1)
+        neg = [d for j in reversed(range(len(s1))) if (d := s1[j] + delta_rps) < 0 and use_delta[n0 + j]]
+        neg += [delta_rps] if delta_rps < 0 and use_delta[n] else []
+        neg += [d for j in range(n0) if (d := s0[j] + delta_rps) < 0 and use_delta[j]]
+        pos = [d for j in reversed(range(n0)) if (d := s0[j] + delta_rps) > 0 and use_delta[j]]
+        pos += [delta_rps] if delta_rps > 0 and use_delta[n] else []
+        pos += [d for j in range(len(s1)) if (d := s1[j] + delta_rps) > 0 and use_delta[n0 + j]]
+        sets.append((neg, pos))
         return
     negative, positive = r.ue(), r.ue()
-    for _ in range(negative + positive):
-        r.ue()  # delta_poc_s0/s1_minus1
-        r.u(1)  # used_by_curr_pic_s0/s1_flag
-    num_delta_pocs.append(negative + positive)
+    s0, s1, poc = [], [], 0
+    for _ in range(negative):
+        poc -= r.ue() + 1  # delta_poc_s0_minus1
+        r.u(1)  # used_by_curr_pic_s0_flag
+        s0.append(poc)
+    poc = 0
+    for _ in range(positive):
+        poc += r.ue() + 1  # delta_poc_s1_minus1
+        r.u(1)  # used_by_curr_pic_s1_flag
+        s1.append(poc)
+    sets.append((s0, s1))
 
 
 def _hrd_parameters(r: BitReader, max_sub_layers_minus1: int, spans: list[tuple[int, int]]) -> None:
@@ -172,9 +186,9 @@ def hrd_bit_rate_spans(rbsp: bytes) -> list[tuple[int, int]]:
         r.ue()
         r.u(1)
     num_sets = r.ue()
-    num_delta_pocs: list[int] = []
+    sets: list[tuple[list[int], list[int]]] = []
     for i in range(num_sets):
-        _st_ref_pic_set(r, i, num_delta_pocs)
+        _st_ref_pic_set(r, i, sets)
     if r.u(1):  # long_term_ref_pics_present_flag
         for _ in range(r.ue()):
             r.u(log2_poc + 1)  # lt_ref_pic_poc_lsb_sps, used_by_curr_pic_lt_sps_flag

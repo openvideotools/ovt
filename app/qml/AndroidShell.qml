@@ -224,6 +224,7 @@ Page {
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
+        Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         uiState.picture = root.pictureController()
     }
 }
