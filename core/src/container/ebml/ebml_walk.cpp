@@ -227,7 +227,7 @@ void decode_leaf(fb::BoxNodeT& node, const EbmlElementDef* def, uint64_t data_be
       auto f = make_field(*def, fb::SyntaxValueKind::Bytes, hlen, size);
       double v = 0;
       if (size == 4) {
-        v = std::bit_cast<float>(static_cast<uint32_t>(be_uint(payload)));
+        v = static_cast<double>(std::bit_cast<float>(static_cast<uint32_t>(be_uint(payload))));
       } else if (size == 8) {
         v = std::bit_cast<double>(be_uint(payload));
       }
