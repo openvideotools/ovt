@@ -11,8 +11,8 @@
 // like the element (span = the value bytes, in bits from file_span.offset); Void, CRC-32 and large or odd-sized
 // elements carry `payload_span` instead. A Cluster has no children until expand_node(); other masters are eager.
 //
-// SPEC-ASSUMPTION(#1213): the representation of float and date fields, the rule for sizes that do not fit the element
-// type, the walk bounds and the absence of a "mandatory element missing" check are the answers proposed in that issue.
+// SPEC-ASSUMPTION(#1213): value representation, opaque wrong-sized values and silent bounds (CNT-EBML-0006/0007 are
+// emitted from WI-4.202) follow the ruling on that issue.
 
 #ifndef OVT_CONTAINER_EBML_EBML_WALK_HPP
 #define OVT_CONTAINER_EBML_EBML_WALK_HPP
@@ -37,8 +37,6 @@ inline constexpr uint64_t kMaxNodes = 1'000'000;       // BoxNodes created by on
 inline constexpr size_t kMaxFieldBytes = 64;           // bytes of a binary value copied into a Field
 inline constexpr size_t kMaxStringBytes = 4096;        // bytes of a string value kept in a Field
 inline constexpr uint64_t kMaxCrcBytes = 16ULL << 20;  // CRC-32 is verified for masters up to this payload size
-inline constexpr uint32_t kIdEbml = 0x1A45DFA3;
-inline constexpr uint32_t kIdSegment = 0x18538067;
 inline constexpr uint32_t kIdCluster = 0x1F43B675;
 inline constexpr uint32_t kIdCrc32 = 0xBF;
 inline constexpr uint32_t kIdVoid = 0xEC;

@@ -5,8 +5,6 @@
 // element ids §5, data sizes §6, unknown sizes §6.2, element types §7, CRC-32 §11.3.1) and RFC 9559 (Matroska: the
 // Segment and Cluster may have an unknown size).
 //
-// SPEC-ASSUMPTION(#1213): see ebml_walk.hpp for the list of answers proposed in that issue.
-
 #include "container/ebml/ebml_walk.hpp"
 
 #include <algorithm>
@@ -30,17 +28,13 @@ constexpr size_t kHeaderProbe = kMaxIdLength + kMaxSizeLength;  // bytes read to
 constexpr size_t kCrcChunk = 1U << 16;
 constexpr uint64_t kMaxFieldSpanBytes = 1ULL << 27;  // BitSpan.bit_length is 32 bits
 
-uint64_t to_bits(uint64_t bytes) {
-  return bytes * 8U;
-}
-
 std::unique_ptr<fb::DiagnosticT> make_diag(DiagCode code, std::string message, uint64_t rel_byte_offset) {
   const DiagInfo& info = diag(code);
   auto d = std::make_unique<fb::DiagnosticT>();
   d->severity = static_cast<fb::Severity>(info.severity);
   d->code = std::string(info.code);
   d->message = std::move(message);
-  d->span = std::make_unique<fb::BitSpan>(to_bits(rel_byte_offset), 0U);
+  d->span = std::make_unique<fb::BitSpan>(rel_byte_offset * 8U, 0U);
   d->spec_ref = std::string(info.spec_ref);
   return d;
 }
@@ -70,8 +64,6 @@ const char* spec_ref_of(const EbmlElementDef* def) {
   }
   return "RFC 9559";
 }
-
-// ---- values ----------------------------------------------------------------------------------------------------
 
 uint64_t be_uint(std::span<const uint8_t> b) {
   uint64_t v = 0;
@@ -158,7 +150,7 @@ std::unique_ptr<fb::FieldT> make_field(const EbmlElementDef& def, fb::SyntaxValu
   auto f = std::make_unique<fb::FieldT>();
   f->name = def.name;
   f->kind = kind;
-  f->span = std::make_unique<fb::BitSpan>(to_bits(byte_offset), static_cast<uint32_t>(to_bits(byte_len)));
+  f->span = std::make_unique<fb::BitSpan>(byte_offset * 8U, static_cast<uint32_t>(byte_len * 8U));
   f->spec_ref = spec_ref_of(&def);
   return f;
 }
@@ -268,8 +260,6 @@ void decode_leaf(fb::BoxNodeT& node, const EbmlElementDef* def, uint64_t data_be
   }
 }
 
-// ---- CRC-32 (RFC 8794 §11.3.1) ------------------------------------------------------------------------------
-
 constexpr std::array<uint32_t, 256> make_crc_table() {
   std::array<uint32_t, 256> t{};
   for (uint32_t i = 0; i < 256; ++i) {
@@ -317,8 +307,6 @@ bool crc_ok(const Ctx& ctx, uint64_t begin, uint64_t end) {
   }
   return (crc ^ 0xFFFFFFFFU) == stored;
 }
-
-// ---- the walk ----------------------------------------------------------------------------------------------
 
 enum class HeaderStatus : uint8_t { Ok, BadId, BadSize, Truncated };
 
@@ -384,9 +372,24 @@ uint64_t scan_unknown_end(const Ctx& ctx, const EbmlElementDef& cluster, uint64_
   return end;
 }
 
+// Does `b` start with one of the four-byte `ids` followed by a size that decodes and fits in `room` bytes?
+bool level1_at(std::span<const uint8_t> b, const std::vector<uint32_t>& ids, uint64_t room) {
+  if (b.size() < 4 || (b[0] & 0xF0U) != 0x10U) {  // every four-byte id starts with 0001xxxx
+    return false;
+  }
+  const uint32_t id = (static_cast<uint32_t>(b[0]) << 24U) | (static_cast<uint32_t>(b[1]) << 16U) |
+                      (static_cast<uint32_t>(b[2]) << 8U) | b[3];
+  if (std::ranges::find(ids, id) == ids.end()) {
+    return false;
+  }
+  const Vint size = read_element_size(b.subspan(4));
+  return size.status == VintStatus::Ok &&
+         (size.all_ones || (room >= 4 + size.length && size.value <= room - 4 - size.length));
+}
+
 // After an undecodable header inside `parent`: the first offset in (from, end) where one of the parent's four-byte
-// child ids (the level-1 ids of a Segment) is followed by a decodable size, or nullopt. This is how mkvinfo resyncs
-// to the next level-1 element; ids of one to three bytes are too short to be told from junk.
+// child ids (the level-1 ids of a Segment) is followed by a size that decodes and fits, or nullopt. This is how mkvinfo
+// resyncs to the next level-1 element; ids of one to three bytes are too short to be told from junk.
 std::optional<uint64_t> resync(const Ctx& ctx, const EbmlElementDef& parent, uint64_t from, uint64_t end) {
   std::vector<uint32_t> ids;
   for (const EbmlElementDef& d : ebml_elements()) {
@@ -394,12 +397,8 @@ std::optional<uint64_t> resync(const Ctx& ctx, const EbmlElementDef& parent, uin
       ids.push_back(d.id);
     }
   }
-  if (ids.empty()) {
-    return std::nullopt;
-  }
   constexpr size_t kChunk = 1U << 16;
-  constexpr size_t kLook = 4 + kMaxSizeLength;
-  std::vector<uint8_t> buf(kChunk + kLook);
+  std::vector<uint8_t> buf(kChunk + 4 + kMaxSizeLength);
   for (uint64_t base = from; base < end;) {
     const size_t want = static_cast<size_t>(std::min<uint64_t>(buf.size(), end - base));
     const size_t got = ctx.file.read(base, want, buf.data());
@@ -408,13 +407,8 @@ std::optional<uint64_t> resync(const Ctx& ctx, const EbmlElementDef& parent, uin
     }
     const size_t last = std::min(got - 4, kChunk - 1);
     for (size_t i = 0; i <= last; ++i) {
-      if ((buf[i] & 0xF0U) == 0x10U) {  // every four-byte id starts with 0001xxxx
-        const uint32_t id = (static_cast<uint32_t>(buf[i]) << 24U) | (static_cast<uint32_t>(buf[i + 1]) << 16U) |
-                            (static_cast<uint32_t>(buf[i + 2]) << 8U) | buf[i + 3];
-        if (std::ranges::find(ids, id) != ids.end() &&
-            read_element_size(std::span<const uint8_t>(buf).subspan(i + 4, got - i - 4)).status == VintStatus::Ok) {
-          return base + i;
-        }
+      if (level1_at(std::span<const uint8_t>(buf).first(got).subspan(i), ids, end - (base + i))) {
+        return base + i;
       }
     }
     if (got < buf.size()) {
@@ -477,7 +471,7 @@ uint64_t build_node(Ctx& ctx, const Header& h, uint64_t pos, uint64_t end, unsig
       data_end = scan_unknown_end(ctx, *def, data_begin, data_end);
     }
   } else if (master) {
-    ctx.bound_hit = true;  // nesting deeper than kMaxDepth: the payload stays opaque
+    ctx.bound_hit = true;  // SPEC-ASSUMPTION(#1213): nesting deeper than kMaxDepth stays opaque, silently
     node->payload_span = std::make_unique<fb::ByteSpan>(data_begin, data_end - data_begin);
   } else {
     const uint64_t size = data_end - data_begin;
@@ -501,8 +495,6 @@ uint64_t build_node(Ctx& ctx, const Header& h, uint64_t pos, uint64_t end, unsig
   return data_end;
 }
 
-// Walks the elements in [pos, end). `parent_unknown`: the enclosing element has an unknown size, so the level ends
-// at the first element that cannot be its child (the offset of that element is returned, it is not consumed).
 // An undecodable header at `pos`: reports it on `out`. Returns the offset the level continues at, or nullopt when the
 // level ends (the second member of the pair is then the offset it ends at).
 std::pair<bool, uint64_t> bad_header(const Ctx& ctx, const Header& h, uint64_t pos, uint64_t end,
@@ -524,6 +516,8 @@ std::pair<bool, uint64_t> bad_header(const Ctx& ctx, const Header& h, uint64_t p
   return next ? std::pair<bool, uint64_t>{true, *next} : std::pair<bool, uint64_t>{false, pos};
 }
 
+// Walks the elements in [pos, end). `parent_unknown`: the enclosing element has an unknown size, so the level ends
+// at the first element that cannot be its child (the offset of that element is returned, it is not consumed).
 // NOLINTNEXTLINE(misc-no-recursion)
 uint64_t walk_level(Ctx& ctx, uint64_t pos, uint64_t end, const EbmlElementDef* parent, bool parent_unknown,
                     unsigned depth, Level& out) {
@@ -551,10 +545,6 @@ uint64_t walk_level(Ctx& ctx, uint64_t pos, uint64_t end, const EbmlElementDef* 
     pos = build_node(ctx, h, pos, end, depth, out);
   }
   return end;
-}
-
-const EbmlElementDef* cluster_def() {
-  return lookup(kIdCluster);
 }
 
 void add_unique(fb::BoxNodeT& node, std::unique_ptr<fb::DiagnosticT> d) {
@@ -637,7 +627,7 @@ void expand_node(const io::RandomAccessFile& file, fb::BoxNodeT& node) {
   Ctx ctx{file};
   DiagList found;
   Level inner{node.children, found, node.file_span->offset()};
-  (void)walk_level(ctx, begin, end, cluster_def(), false, 2, inner);
+  (void)walk_level(ctx, begin, end, lookup(kIdCluster), false, 2, inner);
   for (auto& d : found) {
     add_unique(node, std::move(d));
   }

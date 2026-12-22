@@ -9,9 +9,10 @@ Automated: the `corpus: Matroska test files ...` cases of `ebml_walk_test.cpp` (
 `(offset, size)` set of every `... at <offset> size <size> data size <n>` line (no `Frame`, no `EBML void`) with the
 walker's nodes, every Cluster expanded; the walker's `Void`, `CRC-32` and unknown-size elements are left out (mkvinfo
 omits or does not size them). Result on the manifest files: test1 2715, test2 1957, test3 1957, test4 5968, test5 2094,
-test6 2665, test8 1944 elements, none only in mkvinfo, none only in the walker. `test7.mkv` is the damaged file and
-mkvinfo's junk heuristics differ (#1213 point 5): its case checks that the walk completes, finds the Clusters and
-reports the planted ids as `CNT-EBML-0005`.
+test6 2665, test8 1944 elements, none only in mkvinfo, none only in the walker. `test7.mkv` (damaged) is compared on
+every element mkvinfo reports as valid (#1213 point 5): mkvinfo's "Unknown element" and "invalid at this position"
+entries and everything under them are left out, and so is the walker's one element that runs past its parent
+(`CNT-EBML-0003`, at 451451), which mkvinfo skips a byte into; Clusters and `CNT-EBML-0005` are checked as well.
 
 ## Test 2: unknown-size `Segment` and `Cluster`s
 

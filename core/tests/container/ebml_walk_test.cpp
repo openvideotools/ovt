@@ -458,8 +458,9 @@ void collect_spans(const ovt::io::RandomAccessFile& file, ebml::BoxNodes& nodes,
                    const std::set<uint64_t>& unknown_size_offsets) {
   for (auto& n : nodes) {
     ebml::expand_node(file, *n);
-    const bool skip =
-        n->fourcc == "0xEC" || n->fourcc == "0xBF" || unknown_size_offsets.contains(n->file_span->offset());
+    // An element that runs past its parent is test7's damaged element, which mkvinfo skips a byte into.
+    const bool skip = n->fourcc == "0xEC" || n->fourcc == "0xBF" ||
+                      unknown_size_offsets.contains(n->file_span->offset()) || has_code(*n, "CNT-EBML-0003");
     if (!skip) {
       out.insert({n->file_span->offset(), n->file_span->length()});
     }
@@ -485,15 +486,30 @@ bool run_mkvinfo(const std::filesystem::path& path, std::string& out) {
 }
 
 // Every element mkvinfo prints with a size, as (offset, size), minus the frames; unknown-size elements by offset.
-// `junk` (the damaged file) also lists the elements mkvinfo marks as unknown or invalid at their position.
-void parse_mkvinfo(const std::string& text, std::set<Span>& elements, std::set<uint64_t>& unknown_size) {
+// Elements mkvinfo marks "Unknown element" or "invalid at this position" (its own recovery of a damaged file), and
+// everything printed under them, go to `excluded` instead.
+void parse_mkvinfo(const std::string& text, std::set<Span>& elements, std::set<uint64_t>& unknown_size,
+                   std::vector<Span>& excluded) {
   static const std::regex sized(R"(^[|+ ]*\+ (.*) at (\d+) size (\d+) data size (\d+)$)");
   static const std::regex unsized(R"(^[|+ ]*\+ .* at (\d+) size is unknown$)");
   std::istringstream in(text);
   std::string line;
   std::smatch m;
+  size_t junk_level = std::string::npos;  // nesting column of the junk element whose children are being read
   while (std::getline(in, line)) {
-    if (std::regex_match(line, m, unsized)) {
+    const size_t level = line.find('+');
+    if (junk_level != std::string::npos && level > junk_level) {
+      if (std::regex_match(line, m, sized)) {
+        excluded.emplace_back(std::stoull(m[2]), std::stoull(m[3]));
+      }
+      continue;
+    }
+    junk_level = std::string::npos;
+    if (std::regex_match(line, m, sized) &&
+        (std::string(m[1]).starts_with("(Unknown element") || std::string(m[1]).starts_with("(Known element, but"))) {
+      junk_level = level;
+      excluded.emplace_back(std::stoull(m[2]), std::stoull(m[3]));
+    } else if (std::regex_match(line, m, unsized)) {
       unknown_size.insert(std::stoull(m[1]));
     } else if (std::regex_match(line, m, sized)) {
       const std::string label = m[1];
@@ -512,7 +528,8 @@ void compare_with_mkvinfo(const std::filesystem::path& path) {
   }
   std::set<Span> reference;
   std::set<uint64_t> unknown_size;
-  parse_mkvinfo(text, reference, unknown_size);
+  std::vector<Span> excluded;
+  parse_mkvinfo(text, reference, unknown_size, excluded);
   REQUIRE(reference.size() > 100);
 
   const auto file = ovt::io::RandomAccessFile::open(path.string());
@@ -520,6 +537,10 @@ void compare_with_mkvinfo(const std::filesystem::path& path) {
   REQUIRE_FALSE(result.bound_hit);
   std::set<Span> mine;
   collect_spans(*file, result.top_level, mine, unknown_size);
+  for (const auto& [off, len] : excluded) {  // the walker's elements inside mkvinfo's junk are not compared
+    std::erase_if(
+        mine, [&, off = off, len = len](const Span& s) { return s.first >= off && s.first + s.second <= off + len; });
+  }
   std::vector<Span> missing;
   std::vector<Span> extra;
   std::ranges::set_difference(reference, mine, std::back_inserter(missing));
@@ -567,9 +588,11 @@ TEST_CASE("corpus: test4 (live recording, unknown-size Segment and Clusters) fin
   CHECK(resynced);
 }
 
-TEST_CASE("corpus: test7 (damaged elements and junk inside Clusters) is walked to the end",
-          "[container][ebml][needs-corpus][slow]") {
-  const auto file = ovt::io::RandomAccessFile::open(ovt::test::corpus_or_skip("mkv_test7").string());
+TEST_CASE("corpus: test7 (damaged file) equals mkvinfo on every element it reports as valid",
+          "[container][ebml][needs-corpus][needs-oracle:mkvinfo][slow]") {
+  const auto path = ovt::test::corpus_or_skip("mkv_test7");
+  compare_with_mkvinfo(path);  // without mkvinfo's "Unknown element"/"invalid at this position" entries (#1213)
+  const auto file = ovt::io::RandomAccessFile::open(path.string());
   auto result = ebml::walk(*file);
   REQUIRE(result.top_level.size() == 2);
   size_t clusters = 0;
