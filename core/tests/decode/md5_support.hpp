@@ -63,8 +63,10 @@ class SequenceMd5 {
 
 /// Decodes @p path with libavformat + libavcodec (the FFmpeg reference) and calls @p on_frame with every output frame
 /// in output order. Returns false, with @p why set, when FFmpeg cannot open or decode the file.
+/// @p export_side_data is OR-ed into AVCodecContext.export_side_data (AV_CODEC_EXPORT_DATA_FILM_GRAIN leaves AV1 film
+/// grain unapplied: the chapter 14 §14.5.3 grain-less reference, WI-1.507d).
 bool ffmpeg_decode(const std::filesystem::path& path, const std::function<void(const AVFrame&)>& on_frame,
-                   std::string* why);
+                   std::string* why, int export_side_data = 0);
 
 /// The first sample where @p a and @p b differ: plane, x, y and the two values; `found` is false when they are equal.
 struct FirstDiff {

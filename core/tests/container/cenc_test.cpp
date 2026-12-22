@@ -85,13 +85,15 @@ Bytes ftyp() {
   return box("ftyp", cat({str("isom"), be(0, 4), str("isom"), str("cmfc")}));
 }
 
-// An encrypted AVC entry with a 4-byte NAL length field.
-Bytes encv(std::string_view scheme, const Bytes& tenc_box) {
-  const Bytes avcc = box("avcC", Bytes{1, 100, 0, 30, 0xFF, 0xE0, 0});
+// An encrypted AVC (or, with `hevc`, HEVC) entry with a 4-byte NAL length field.
+Bytes encv(std::string_view scheme, const Bytes& tenc_box, bool hevc = false) {
+  Bytes hvcc_payload = filled(22, 0);
+  hvcc_payload[21] = 0x03;  // lengthSizeMinusOne = 3
+  const Bytes config = hevc ? box("hvcC", hvcc_payload) : box("avcC", Bytes{1, 100, 0, 30, 0xFF, 0xE0, 0});
   const Bytes sinf =
-      box("sinf", cat({box("frma", str("avc1")), box("schm", full(0, 0, cat({str(scheme), be(0x10000, 4)}))),
-                       box("schi", tenc_box)}));
-  return box("encv", cat({filled(78, 0), avcc, sinf}));
+      box("sinf", cat({box("frma", str(hevc ? "hvc1" : "avc1")),
+                       box("schm", full(0, 0, cat({str(scheme), be(0x10000, 4)}))), box("schi", tenc_box)}));
+  return box("encv", cat({filled(78, 0), config, sinf}));
 }
 
 Bytes trak(const Bytes& entry, const Bytes& tables) {
@@ -148,6 +150,7 @@ struct MoovSpec {
   Bytes extra_tables;                  // sgpd / sbgp of the stbl
   std::optional<uint32_t> saiz_count;  // overrides the sample_count written to saiz
   bool with_aux = true;
+  bool hevc = false;  // an hvcC entry (2-byte NAL header) instead of avcC
 };
 
 Bytes moov_file(const MoovSpec& m) {
@@ -174,10 +177,44 @@ Bytes moov_file(const MoovSpec& m) {
         cat({box("stts", full(0, 0, cat({be(1, 4), be(m.samples.size(), 4), be(40, 4)}))),
              box("stsc", full(0, 0, cat({be(1, 4), be(1, 4), be(m.samples.size(), 4), be(1, 4)}))), box("stsz", stsz),
              box("stco", full(0, 0, cat({be(1, 4), be(mdat_at + 8, 4)}))), aux_boxes, m.extra_tables});
-    return box("moov", trak(encv(m.scheme, m.tenc), tables));
+    return box("moov", trak(encv(m.scheme, m.tenc, m.hevc), tables));
   };
   const uint64_t mdat_at = ftyp().size() + build(0).size();
   return cat({ftyp(), build(mdat_at), box("mdat", cat({mdat_payload, aux}))});
+}
+
+// A fragmented file: moov without samples, one moof with `samples` and a senc, then the mdat.
+struct FragSpec {
+  std::string scheme = "cenc";
+  Bytes tenc = tenc_v0(1, 8);
+  std::vector<SampleSpec> samples;
+  bool senc_subs = true;
+  Bytes extra_traf;                    // boxes between trun and senc (sgpd, sbgp)
+  std::optional<uint32_t> senc_count;  // overrides the number of records written
+  bool with_senc = true;
+};
+
+Bytes fragmented_file(const FragSpec& f) {
+  Bytes payload;
+  Bytes records;
+  Bytes trun = cat({be(f.samples.size(), 4), be(0, 4)});  // data_offset patched below
+  for (const auto& s : f.samples) {
+    payload = cat({payload, nal_sample(s.size)});
+    records = cat({records, record(s, f.senc_subs)});
+    trun = cat({trun, be(s.size, 4)});
+  }
+  const uint32_t count = f.senc_count.value_or(static_cast<uint32_t>(f.samples.size()));
+  const Bytes senc = f.with_senc ? box("senc", full(0, f.senc_subs ? 2 : 0, cat({be(count, 4), records}))) : Bytes{};
+  const auto build = [&](uint32_t data_offset) {
+    Bytes t = trun;
+    std::copy_n(be(data_offset, 4).begin(), 4, t.begin() + 4);
+    const Bytes tfhd = box("tfhd", full(0, 0x20000, be(kTrack, 4)));
+    const Bytes tfdt = box("tfdt", full(1, 0, be(0, 8)));
+    const Bytes traf = box("traf", cat({tfhd, tfdt, box("trun", full(0, 0x201, t)), f.extra_traf, senc}));
+    return box("moof", cat({box("mfhd", full(0, 0, be(1, 4))), traf}));
+  };
+  const Bytes moov = box("moov", cat({trak(encv(f.scheme, f.tenc), empty_tables()), trex()}));
+  return cat({ftyp(), moov, build(static_cast<uint32_t>(build(0).size() + 8)), box("mdat", payload)});
 }
 
 struct Opened {
@@ -254,6 +291,44 @@ TEST_CASE("cenc: a subsample that protects the NAL length and header raises CNT-
     }
   }
   CHECK(n == 1);
+}
+
+TEST_CASE("cenc: an HEVC subsample must keep the two NAL header bytes clear", "[container][cenc]") {
+  // length_size 4: 5 clear bytes cover the AVC header (1 byte) but not the second byte of the HEVC header.
+  const auto n6007 = [](bool hevc, uint16_t clear) {
+    MoovSpec m;
+    m.hevc = hevc;
+    m.samples = {{filled(8, 1), {{clear, static_cast<uint32_t>(64 - clear)}}, 64}};
+    const Opened o(moov_file(m));
+    const auto info = encryption_of(o.c);
+    return std::ranges::count(codes(*info), "CNT-6007");
+  };
+  CHECK(n6007(false, 5) == 0);
+  CHECK(n6007(true, 5) == 1);
+  CHECK(n6007(true, 6) == 0);
+}
+
+TEST_CASE("cenc: a fragment's senc gives the IVs, subsamples and entry offsets", "[container][cenc]") {
+  FragSpec f;
+  f.samples = {{filled(8, 7), {{5, 59}}, 64}, {filled(8, 9), {{5, 20}, {0, 39}}, 64}};
+  const Bytes file = fragmented_file(f);
+  const Opened o(file);
+  const auto info = encryption_of(o.c);
+  REQUIRE(info->samples.size() == 2);
+  CHECK(info->samples[0]->iv == filled(8, 7));
+  CHECK(info->samples[1]->iv == filled(8, 9));
+  REQUIRE(info->samples[1]->subsamples.size() == 2);
+  CHECK(info->samples[1]->subsamples[1]->clear_bytes == 0);
+  CHECK(info->samples[1]->subsamples[1]->protected_bytes == 39);
+  for (size_t i = 0; i < f.samples.size(); ++i) {
+    CAPTURE(i);
+    CHECK(sum_of(*info->samples[i]) == f.samples[i].size);  // Σ(clear + protected) == sample size
+  }
+  // senc_entry_offset is where the IV bytes sit in the file.
+  const uint64_t at = info->samples[1]->senc_entry_offset;
+  CHECK(Bytes(file.begin() + static_cast<std::ptrdiff_t>(at), file.begin() + static_cast<std::ptrdiff_t>(at) + 8) ==
+        filled(8, 9));
+  CHECK(codes(*info).empty());
 }
 
 TEST_CASE("cenc: cbcs uses the constant IV and the 1:9 pattern shades 16 bytes in every 160", "[container][cenc]") {
@@ -427,6 +502,111 @@ TEST_CASE("cenc: sample_clear_protected_ranges", "[container][cenc]") {
   }
 }
 
+TEST_CASE("cenc: a senc without tenc infers its IV size (CNT-6014)", "[container][cenc]") {
+  const Bytes entry = box("avc1", filled(78, 0));
+  const Bytes moov = box("moov", cat({trak(entry, empty_tables()), trex()}));
+  const Bytes senc = box("senc", full(0, 0, cat({be(2, 4), filled(8, 1), filled(8, 2)})));
+  const Bytes trun = box("trun", full(0, 0x201, cat({be(2, 4), be(0, 4), be(10, 4), be(10, 4)})));
+  const Bytes tfhd = box("tfhd", full(0, 0x20000, be(kTrack, 4)));
+  const Bytes moof = box("moof", cat({box("mfhd", full(0, 0, be(1, 4))), box("traf", cat({tfhd, trun, senc}))}));
+  const Opened o(cat({ftyp(), moov, moof, box("mdat", filled(20, 0))}));
+  const auto info = encryption_of(o.c);
+  REQUIRE(info->samples.size() == 2);
+  CHECK(info->samples[0]->iv == filled(8, 1));
+  CHECK(info->samples[1]->iv == filled(8, 2));
+  CHECK(has(*info, "CNT-6014"));
+}
+
+TEST_CASE("cenc: a senc that does not fit the tenc IV size uses the inferred size (CNT-6014)", "[container][cenc]") {
+  // tenc says 16-byte IVs, the records were written with 8-byte IVs.
+  FragSpec f;
+  f.tenc = tenc_v0(1, 16);
+  f.samples = {{filled(8, 7), {{5, 59}}, 64}, {filled(8, 9), {{5, 20}, {0, 39}}, 64}};
+  const Opened o(fragmented_file(f));
+  const auto info = encryption_of(o.c);
+  REQUIRE(info->samples.size() == 2);
+  CHECK(info->samples[0]->iv == filled(8, 7));
+  CHECK(info->samples[1]->iv == filled(8, 9));
+  CHECK(sum_of(*info->samples[1]) == 64);
+  CHECK(has(*info, "CNT-6014"));
+  CHECK_FALSE(has(*info, "CNT-6015"));
+
+  // A senc that agrees with its tenc raises nothing.
+  FragSpec agree;
+  agree.samples = f.samples;
+  const Opened ok(fragmented_file(agree));
+  CHECK_FALSE(has(*encryption_of(ok.c), "CNT-6014"));
+}
+
+TEST_CASE("cenc: a senc whose IV size cannot be inferred raises CNT-6001", "[container][cenc]") {
+  // No tenc, and 12-byte IVs: none of 8, 16 or 0 makes the records end at the box end.
+  const Bytes entry = box("avc1", filled(78, 0));
+  const Bytes moov = box("moov", cat({trak(entry, empty_tables()), trex()}));
+  const Bytes record12 = cat({filled(12, 1), be(1, 2), be(0, 2), be(10, 4)});
+  const Bytes senc = box("senc", full(0, 2, cat({be(2, 4), record12, record12})));
+  const Bytes trun = box("trun", full(0, 0x201, cat({be(2, 4), be(0, 4), be(10, 4), be(10, 4)})));
+  const Bytes tfhd = box("tfhd", full(0, 0x20000, be(kTrack, 4)));
+  const Bytes moof = box("moof", cat({box("mfhd", full(0, 0, be(1, 4))), box("traf", cat({tfhd, trun, senc}))}));
+  const Opened o(cat({ftyp(), moov, moof, box("mdat", filled(20, 0))}));
+  const auto info = encryption_of(o.c);
+  CHECK(has(*info, "CNT-6001"));
+  CHECK_FALSE(has(*info, "CNT-6014"));
+}
+
+TEST_CASE("cenc: a traf-local seig group does not reach the next fragment", "[container][cenc]") {
+  // Fragment 1 maps its first sample to a traf-local seig entry with another KID (index 0x10001); fragment 2 has no
+  // sgpd/sbgp, so every sample of it keeps the tenc KID.
+  const Bytes kid2 = filled(16, 0xC0);
+  const Bytes local_entry = cat({be(0, 1), be(0, 1), be(1, 1), be(8, 1), kid2});
+  const Bytes sgpd = box("sgpd", full(1, 0, cat({str("seig"), be(20, 4), be(1, 4), local_entry})));
+  const Bytes sbgp =
+      box("sbgp", full(0, 0, cat({str("seig"), be(2, 4), be(1, 4), be(0x10001, 4), be(1, 4), be(0, 4)})));
+  const std::vector<SampleSpec> first = {{filled(8, 1), {{5, 59}}, 64}, {filled(8, 2), {{5, 59}}, 64}};
+  const std::vector<SampleSpec> second = {{filled(8, 3), {{5, 59}}, 64}, {filled(8, 4), {{5, 59}}, 64}};
+  const auto moof_of = [&](uint32_t sequence, const std::vector<SampleSpec>& samples, const Bytes& groups,
+                           uint64_t decode_time, uint64_t data_start) {
+    Bytes records;
+    Bytes trun_body = cat({be(samples.size(), 4), be(0, 4)});
+    for (const auto& sm : samples) {
+      records = cat({records, record(sm, true)});
+      trun_body = cat({trun_body, be(sm.size, 4)});
+    }
+    const auto build = [&](uint32_t data_offset) {
+      Bytes t = trun_body;
+      std::copy_n(be(data_offset, 4).begin(), 4, t.begin() + 4);
+      const Bytes traf = box("traf", cat({box("tfhd", full(0, 0x20000, be(kTrack, 4))),
+                                          box("tfdt", full(1, 0, be(decode_time, 8))), box("trun", full(0, 0x201, t)),
+                                          groups, box("senc", full(0, 2, cat({be(samples.size(), 4), records})))}));
+      return box("moof", cat({box("mfhd", full(0, 0, be(sequence, 4))), traf}));
+    };
+    const size_t size = build(0).size();
+    (void)data_start;
+    return build(static_cast<uint32_t>(size + 8));
+  };
+  Bytes payload1;
+  Bytes payload2;
+  for (const auto& sm : first) {
+    payload1 = cat({payload1, nal_sample(sm.size)});
+  }
+  for (const auto& sm : second) {
+    payload2 = cat({payload2, nal_sample(sm.size)});
+  }
+  const Bytes moov = box("moov", cat({trak(encv("cenc", tenc_v0(1, 8)), empty_tables()), trex()}));
+  const Opened o(cat({ftyp(), moov, moof_of(1, first, cat({sgpd, sbgp}), 0, 0), box("mdat", payload1),
+                      moof_of(2, second, {}, 80, 0), box("mdat", payload2)}));
+  const auto info = encryption_of(o.c);
+  REQUIRE(info->samples.size() == 4);
+  CHECK(info->samples[0]->kid == kid2);
+  CHECK(info->samples[1]->kid == kKid);
+  CHECK(info->samples[2]->kid == kKid);
+  CHECK(info->samples[3]->kid == kKid);
+  for (size_t i = 0; i < 4; ++i) {
+    CAPTURE(i);
+    CHECK(info->samples[i]->iv == filled(8, static_cast<uint8_t>(i + 1)));
+  }
+  CHECK(codes(*info).empty());
+}
+
 TEST_CASE("cenc: ovt_container_encryption arguments", "[container][cenc][c_api]") {
   MoovSpec m;
   m.samples = {{filled(8, 1), {{5, 59}}, 64}};
@@ -548,4 +728,41 @@ TEST_CASE("cenc: syn_mp4_cenc_cbcs uses the constant IV and shades 16 of every 1
     CHECK(at == table->offset[i] + table->size[i]);
   }
   CHECK(pattern_gaps > 0);
+}
+
+TEST_CASE("cenc: mpegff_video_cenc_roll_frag1s gives the IVs and subsamples of the mp4ff golden across fragments",
+          "[container][cenc][needs-corpus]") {
+  const auto path = ovt::test::corpus_or_skip("mpegff_video_cenc_roll_frag1s");
+  std::ifstream golden_in(std::filesystem::path(OVT_TEST_SOURCE_DIR) /
+                          "tests/golden/cenc/mpegff_video_cenc_roll_frag1s.mp4ff-senc.json");
+  REQUIRE(golden_in.good());
+  const auto golden = nlohmann::json::parse(golden_in);
+  const auto& golden_track = golden.at("tracks").at(0);
+  const auto& golden_samples = golden_track.at("samples");
+
+  const Opened o(read_file(path));
+  const auto table = sample_table_of(o.c);
+  const auto info = encryption_of(o.c);
+  REQUIRE(table->count == golden_samples.size());  // the moov part is empty, every sample is a fragment sample
+  REQUIRE(info->samples.size() == golden_samples.size());
+  CHECK(info->default_iv_size == golden_track.at("per_sample_iv_size").get<int>());
+  CHECK(hex_of(info->default_kid) == golden_track.at("default_kid").get<std::string>());
+  for (size_t i = 0; i < golden_samples.size(); ++i) {
+    CAPTURE(i);
+    const auto& s = *info->samples[i];
+    const auto& g = golden_samples[i];
+    CHECK(s.is_protected);
+    CHECK(hex_of(s.iv) == g.at("iv").get<std::string>());
+    REQUIRE(s.subsamples.size() == g.at("subsamples").size());
+    for (size_t k = 0; k < s.subsamples.size(); ++k) {
+      CAPTURE(k);
+      CHECK(s.subsamples[k]->clear_bytes == g.at("subsamples")[k].at("clear").get<uint32_t>());
+      CHECK(s.subsamples[k]->protected_bytes == g.at("subsamples")[k].at("protected").get<uint32_t>());
+    }
+    CHECK(sum_of(s) == table->size[i]);  // Σ(clear + protected) == the sample size
+  }
+  for (const auto& d : info->diagnostics) {
+    INFO(d->code + ": " + d->message);
+    CHECK(d->severity != ovt::fb::Severity::Error);
+  }
 }

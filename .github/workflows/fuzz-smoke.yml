@@ -84,7 +84,7 @@ jobs:
       # built them, so that a later failure or timeout does not leave the next run (and every PR) cold again.
       # Harmless when the key already exists.
       - name: Save vcpkg binary cache
-        if: always() && steps.configure.outcome == 'success'
+        if: always() && steps.configure.outcome == 'success' && steps.setup.outputs.save-vcpkg == 'true'
         continue-on-error: true
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
@@ -123,7 +123,7 @@ jobs:
 
       - name: Save third_party prefix cache
         if: >-
-          steps.tp.outcome == 'success' &&
+          steps.tp.outcome == 'success' && steps.setup.outputs.save-tp == 'true' &&
           (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository)
         continue-on-error: true
         uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -348,11 +348,12 @@ jobs:
           path: fuzz-artifacts/
           if-no-files-found: warn
 
-  # Deletes the pack of this commit once every shard has passed, and sweeps packs older than a day that no run
-  # cleaned up (a cancelled or superseded run never reaches this job). After a failed shard the pack stays, so that
-  # "Re-run failed jobs" restores it instead of rebuilding the fuzzers inside the shard (PR #1171, 2026-12-21: the
-  # rerun's in-shard build pushed shard 0 past its timeout twice); the stale sweep removes it within a day. The pack is 100s of MB and the repository's
-  # Actions cache has a 10 GB cap shared by every branch; left to LRU eviction it pushes the ccache and vcpkg
+  # Deletes the pack of this commit once every shard has passed or the run was cancelled (superseded or closed; this job
+  # still runs then, as long as fuzz-build finished), and sweeps packs older than 6 hours that no run cleaned up.
+  # After a failed shard the pack stays, so that "Re-run failed jobs" restores it instead of rebuilding the fuzzers
+  # inside the shard (PR #1171, 2026-12-21: the rerun's in-shard build pushed shard 0 past its timeout twice); a rerun
+  # later than the sweep falls back to that build. The pack is about 1.8 GB and the repository's Actions cache has a
+  # 10 GB cap shared by every branch; left to LRU eviction it pushes the ccache and vcpkg
   # entries out. The only job in this workflow with `actions: write` (needed to delete caches); it checks out
   # nothing and runs no repository code. A pull request from a fork gets a read-only token, so the deletes fail
   # there and only warn; a shard that restores after the delete falls back to building the fuzzers itself.
@@ -367,15 +368,17 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      # Also when the run was cancelled (a newer push superseded it, or the PR closed): nobody reruns that commit, and
+      # its pack (1.8 GB on 2026-12-22) used to sit in the cache for a day, evicting main's ccache and prefixes.
       - name: Delete this commit's fuzz binaries
-        if: needs.fuzz-smoke-shard.result == 'success'
+        if: needs.fuzz-smoke-shard.result == 'success' || cancelled()
         run: |
           gh api -X DELETE "repos/$GH_REPO/actions/caches?key=fuzz-binaries-${{ github.sha }}&ref=${{ github.ref }}" \
             || echo "::warning::could not delete fuzz-binaries-${{ github.sha }} (read-only token or already evicted)"
 
       - name: Delete stale fuzz binaries
         run: |
-          cutoff=$(date -u -d '1 day ago' +%Y-%m-%dT%H:%M:%SZ)
+          cutoff=$(date -u -d '6 hours ago' +%Y-%m-%dT%H:%M:%SZ)
           gh api --paginate "repos/$GH_REPO/actions/caches?key=fuzz-binaries-&per_page=100" \
             --jq ".actions_caches[] | select(.created_at < \"$cutoff\") | .id" > stale.txt \
             || { echo "::warning::could not list caches"; exit 0; }

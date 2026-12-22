@@ -50,6 +50,24 @@ TestCase {
         }
     }
 
+    // The same panel in a 1920 px wide window (a 1080p desktop), where the Dual view header is at its most crowded.
+    Component {
+        id: widePanelComponent
+
+        PicturePanel {
+            property Window stage: Window {
+                width: 1920
+                height: 1080
+                visible: true
+            }
+            parent: stage.contentItem
+            panelId: "picture"
+            shellActions: fakeActions
+            width: 1920
+            height: 1080
+        }
+    }
+
     function init() {
         Project.closeAll()
         Selection.clearSelection("test")
@@ -300,6 +318,33 @@ TestCase {
     }
 
     // ---- WI-2.491: panel_state wiring (the QML calls of PicturePanel.qml and Main.qml) --------------------------
+
+    // #1179: the status text of Dual view sat in the header between the lock row and the overlay combos and had no
+    // width left at 1080p, so `dualStatus.text` was right while nothing showed. Check what is on screen: the label is
+    // visible, has width, is not elided, and sits in the status strip to the right of the probe readout.
+    function test_dualStatusShowsInTheStatusStripAt1920() {
+        const panel = createTemporaryObject(widePanelComponent, testCase)
+        verify(panel !== null)
+        Project.openFile(Qt.resolvedUrl("tst_picture.qml"))
+        compare(Project.fileCount, 1)
+        const strip = findByName(panel, "pictureStatusStrip")
+        const readout = findByName(panel, "pictureReadout")
+        const status = findByName(panel, "dualStatus")
+        verify(strip !== null && readout !== null && status !== null)
+        verify(!status.visible)  // Dual view is off
+        panel.dual.active = true
+        tryVerify(function () { return status.visible })
+        compare(status.text, "")  // every lock on: nothing differs between A and B
+        panel.dual.lockOverlay = false
+        compare(status.text.indexOf("overlay A F"), 0)
+        verify(status.width > 0)
+        verify(status.paintedWidth > 0)
+        verify(!status.truncated)
+        const statusX = status.mapToItem(strip, 0, 0).x
+        const readoutRight = readout.mapToItem(strip, 0, 0).x + readout.width
+        verify(statusX >= readoutRight)
+        verify(statusX + status.width <= strip.width)
+    }
 
     function test_panelStateDual() {
         const panel = createTemporaryObject(panelComponent, testCase)

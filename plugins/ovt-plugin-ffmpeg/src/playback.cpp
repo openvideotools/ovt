@@ -43,11 +43,14 @@ extern "C" {
 #include <new>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace {
 
 constexpr uint32_t kOpenV1Size = offsetof(ovt_PlaybackOpen, log_user) + sizeof(ovt_PlaybackOpen::log_user);
+// open_flags was appended after v1 (WI-1.507d, #1207): read only from a host whose struct_size covers it.
+constexpr uint32_t kOpenFlagsEnd = offsetof(ovt_PlaybackOpen, open_flags) + sizeof(ovt_PlaybackOpen::open_flags);
 constexpr uint32_t kFrameV1Size = offsetof(ovt_PlaybackFrame, ref) + sizeof(ovt_PlaybackFrame::ref);
 constexpr int kLogInfo = 2;  // chapter 0 §0.6.1 levels: 0 trace, 1 debug, 2 info, 3 warn, 4 error, 5 fatal
 constexpr int kLogDebug = 1;
@@ -109,6 +112,21 @@ const AVCodec* software_decoder(AVCodecID id) noexcept {
   return c;
 }
 
+// True when `codec` leaves AV1 film grain unapplied under AV_CODEC_EXPORT_DATA_FILM_GRAIN (WI-1.507d, #1207): libdav1d
+// (apply_grain follows the flag) and FFmpeg's native av1 decoder do; the libaom-av1 wrapper has no such switch and
+// always applies grain, so a build whose only AV1 decoder is libaom reports no OVT_PLAYBACK_CAP_NO_FILM_GRAIN.
+bool honours_no_film_grain(const AVCodec* codec) noexcept {
+  if (codec == nullptr || codec->name == nullptr) {
+    return false;
+  }
+  const std::string_view name(codec->name);
+  return name == "libdav1d" || name == "av1";
+}
+
+uint32_t table_caps() noexcept {
+  return honours_no_film_grain(software_decoder(AV_CODEC_ID_AV1)) ? OVT_PLAYBACK_CAP_NO_FILM_GRAIN : 0U;
+}
+
 ovt_status status_of_averror(int err) noexcept {
   if (err == AVERROR(ENOMEM)) {
     return OVT_E_NOMEM;
@@ -145,6 +163,7 @@ struct ovt_PlaybackDecoder {
   bool hw_active = false;                      // a hardware path is open (info() names it)
   bool hw_fell_back = false;                   // get_format() had to fall back to a software format mid-stream
   bool range_noted = false;                    // the "colour range unspecified" Info line was logged (§7.6.3)
+  bool no_film_grain = false;                  // OVT_PLAYBACK_OPEN_NO_FILM_GRAIN: AV1 output without grain synthesis
 
   ~ovt_PlaybackDecoder() {
     ready.clear();
@@ -215,6 +234,11 @@ ovt_status open_context(ovt_PlaybackDecoder& dec, const AVCodec* codec, const ov
   // picture; the host chooses the random access point and skips the leading pictures itself (§7.6.3 Seeking).
   ctx->flags |= AV_CODEC_FLAG_OUTPUT_CORRUPT;
   ctx->apply_cropping = 0;  // the host crops: ovt_Picture carries the coded planes and the crop rectangle
+  if (dec.no_film_grain) {
+    // libdav1d and the native av1 decoder then output the pre-grain picture and export the parameters as frame side
+    // data (AV_FRAME_DATA_FILM_GRAIN_PARAMS), which the host ignores (§7.6.3, WI-1.507d).
+    ctx->export_side_data |= AV_CODEC_EXPORT_DATA_FILM_GRAIN;
+  }
   ctx->pkt_timebase = open.timebase_den > 0 ? AVRational{open.timebase_num, open.timebase_den} : AVRational{0, 1};
   ctx->thread_count = open.threads > 0 ? open.threads : 0;
   ctx->thread_type = FF_THREAD_FRAME;  // §7.6.3: slice threading brings nothing to playback
@@ -494,9 +518,13 @@ ovt_status api_open(const ovt_PlaybackOpen* open, ovt_PlaybackDecoder** out) noe
     if (dec->pkt == nullptr) {
       return OVT_E_NOMEM;
     }
+    // OVT_PLAYBACK_OPEN_NO_FILM_GRAIN (WI-1.507d, #1207): AV1 only; the hardware paths apply grain without a switch,
+    // so the flag confines the decoder to a software path that honours it (never grain applied silently).
+    dec->no_film_grain = id == AV_CODEC_ID_AV1 && open->struct_size >= kOpenFlagsEnd &&
+                         (open->open_flags & OVT_PLAYBACK_OPEN_NO_FILM_GRAIN) != 0;
     std::string why;
     // 1. The hardware paths of this platform, in preference order (§7.6.3 table).
-    if (open->prefer_hw != OVT_PLAYBACK_SOFTWARE) {
+    if (open->prefer_hw != OVT_PLAYBACK_SOFTWARE && !dec->no_film_grain) {
       if (open_hardware(*dec, id, *open)) {
         *out = dec.release();
         return OVT_OK;
@@ -510,6 +538,12 @@ ovt_status api_open(const ovt_PlaybackOpen* open, ovt_PlaybackDecoder** out) noe
     const AVCodec* sw = software_decoder(id);
     if (sw == nullptr) {
       dec->say(kLogInfo, "playback: no software decoder for " + dec->codec_name + " in this libavcodec build");
+      return OVT_E_UNSUPPORTED;
+    }
+    if (dec->no_film_grain && (open->prefer_hw == OVT_PLAYBACK_REQUIRE_HW || !honours_no_film_grain(sw))) {
+      dec->say(kLogInfo, std::string("playback: ") +
+                             (open->prefer_hw == OVT_PLAYBACK_REQUIRE_HW ? "a hardware" : sw->name) +
+                             " av1 decoder cannot disable film grain");
       return OVT_E_UNSUPPORTED;
     }
     const ovt_status st = open_context(*dec, sw, *open, nullptr, &why);
@@ -709,32 +743,37 @@ void api_frame_release(void* ref) noexcept {
   av_frame_free(&frame);
 }
 
-const ovt_PlaybackDecoderApi kApi = {
-    sizeof(ovt_PlaybackDecoderApi),
-    OVT_PLAYBACK_ABI_VERSION,
-    api_describe,
-    api_supports,
-    api_open,
-    api_close,
-    api_info,
-    api_is_hardware,
-    api_push,
-    api_flush,
-    api_reset,
-    api_next,
-    api_frame_release,
-};
+// The table, built once: `caps` depends on the AV1 software decoder of the libavcodec in use (table_caps()).
+const ovt_PlaybackDecoderApi& api_table() noexcept {
+  static const ovt_PlaybackDecoderApi kApi = {
+      sizeof(ovt_PlaybackDecoderApi),
+      OVT_PLAYBACK_ABI_VERSION,
+      api_describe,
+      api_supports,
+      api_open,
+      api_close,
+      api_info,
+      api_is_hardware,
+      api_push,
+      api_flush,
+      api_reset,
+      api_next,
+      api_frame_release,
+      table_caps(),
+  };
+  return kApi;
+}
 
 }  // namespace
 
 #if defined(OVT_PLAYBACK_BUILTIN)
 // libovt-core's copy (core FFmpeg flavour): not exported, reached through this hidden function (ovt/decode.h host).
 extern "C" const ovt_PlaybackDecoderApi* ovt_playback_decoder_v1_builtin(void) {
-  return &kApi;
+  return &api_table();
 }
 #else
 extern "C" OVT_PLUGIN_EXPORT const ovt_PlaybackDecoderApi* ovt_playback_decoder_v1(void) {
-  return &kApi;
+  return &api_table();
 }
 #endif
 

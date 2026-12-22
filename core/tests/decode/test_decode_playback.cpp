@@ -68,7 +68,9 @@ Bytes seed(std::string_view name) {
 // ---- the oracle: libavformat + libavcodec over the same bytes, one cropped-plane MD5 per output frame ------------
 
 // What `ffmpeg -i <bytes> -f framemd5` hashes, in output order. libavformat reads a file, so the bytes go to one.
-std::vector<std::string> oracle(const Bytes& bytes) {
+// `export_side_data` = AV_CODEC_EXPORT_DATA_FILM_GRAIN gives `ffmpeg -export_side_data film_grain`: the grain-less
+// reference of chapter 14 §14.5.3 (WI-1.507d).
+std::vector<std::string> oracle(const Bytes& bytes, int export_side_data = 0) {
   static int counter = 0;
   const std::filesystem::path path =
       std::filesystem::temp_directory_path() / fmt::format("ovt_decode_oracle_{}_{}.bin", ::getpid(), counter++);
@@ -77,8 +79,8 @@ std::vector<std::string> oracle(const Bytes& bytes) {
               .good());
   std::vector<std::string> out;
   std::string why;
-  const bool ok =
-      dt::ffmpeg_decode(path, [&](const AVFrame& f) { out.push_back(dt::planes_md5(dt::frame_planes(f))); }, &why);
+  const bool ok = dt::ffmpeg_decode(
+      path, [&](const AVFrame& f) { out.push_back(dt::planes_md5(dt::frame_planes(f))); }, &why, export_side_data);
   std::filesystem::remove(path);
   INFO(why);
   REQUIRE(ok);
@@ -579,6 +581,184 @@ TEST_CASE("ovt_decoder_open_with: a hardware path by name is required, not prefe
       CHECK(dec == nullptr);
     }
     ovt_decoder_close(dec);
+  }
+}
+
+// ---- WI-1.507d (#1207): ovt_decoder_open_ex, OVT_FILM_GRAIN_SKIP and the playback ABI capability ------------------
+
+// libovt-core's own table (core/src/decode/playback_host.cpp reaches it the same way).
+extern "C" const ovt_PlaybackDecoderApi* ovt_playback_decoder_v1_builtin(void);
+
+ovt_DecoderOptions software_options(uint8_t film_grain) {
+  ovt_DecoderOptions o{};
+  o.struct_size = sizeof(o);
+  o.prefer_hw = OVT_PLAYBACK_SOFTWARE;
+  o.film_grain = film_grain;
+  return o;
+}
+
+// Every picture of `d` from the start, as framemd5 hashes in display order.
+std::vector<std::string> all_md5(ovt_Decoder* d) {
+  std::vector<std::string> out;
+  for (;;) {
+    ovt_Picture* raw = nullptr;
+    REQUIRE(ovt_decoder_next(d, &raw) == OVT_OK);
+    const Picture pic(raw);
+    if (pic.get() == nullptr) {
+      return out;
+    }
+    out.push_back(picture_md5(*pic));
+  }
+}
+
+TEST_CASE("ovt_decoder_open_ex: argument checks, and the two open functions are its special cases",
+          "[decode][fast][third_party]") {
+  const Bytes bytes = seed("seed_s_h264_baseline.bin");
+  Stream stream(bytes, "a.264");
+  ovt_Decoder* dec = nullptr;
+  ovt_DecoderOptions o = software_options(OVT_FILM_GRAIN_APPLY);
+  CHECK(ovt_decoder_open_ex(nullptr, &o, &dec) == OVT_E_INVALID_ARG);
+  CHECK(ovt_decoder_open_ex(stream.stream, nullptr, &dec) == OVT_E_INVALID_ARG);
+  CHECK(ovt_decoder_open_ex(stream.stream, &o, nullptr) == OVT_E_INVALID_ARG);
+  o.struct_size = sizeof(o) - 1;  // below the v1 size
+  CHECK(ovt_decoder_open_ex(stream.stream, &o, &dec) == OVT_E_INVALID_ARG);
+  o = software_options(OVT_FILM_GRAIN_APPLY);
+  o.prefer_hw = 3;
+  CHECK(ovt_decoder_open_ex(stream.stream, &o, &dec) == OVT_E_INVALID_ARG);
+  o = software_options(2);  // film_grain out of range
+  CHECK(ovt_decoder_open_ex(stream.stream, &o, &dec) == OVT_E_INVALID_ARG);
+  for (const int i : {0, 1}) {
+    o = software_options(OVT_FILM_GRAIN_APPLY);
+    o.reserved[i] = 1;
+    CHECK(ovt_decoder_open_ex(stream.stream, &o, &dec) == OVT_E_INVALID_ARG);
+  }
+  CHECK(dec == nullptr);
+  SECTION("a larger struct_size is a caller compiled against a later header: accepted, known members read") {
+    o = software_options(OVT_FILM_GRAIN_APPLY);
+    o.struct_size = sizeof(o) + 64;
+    REQUIRE(ovt_decoder_open_ex(stream.stream, &o, &dec) == OVT_OK);
+    CHECK(std::string(ovt_decoder_id(dec)) == "ffmpeg:h264");
+    ovt_decoder_close(dec);
+  }
+  SECTION("decoder_id routes through parse_decoder_id, prefer_hw ignored; an unknown id is DEC-PLUGIN-0001") {
+    o = software_options(OVT_FILM_GRAIN_APPLY);
+    o.prefer_hw = OVT_PLAYBACK_REQUIRE_HW;
+    o.decoder_id = "ffmpeg:h264";
+    REQUIRE(ovt_decoder_open_ex(stream.stream, &o, &dec) == OVT_OK);
+    CHECK(std::string(ovt_decoder_id(dec)) == "ffmpeg:h264");
+    ovt_decoder_close(dec);
+    dec = nullptr;
+    o.decoder_id = "dav1d";
+    CHECK(ovt_decoder_open_ex(stream.stream, &o, &dec) == OVT_E_UNSUPPORTED);
+    CHECK(dec == nullptr);
+    CHECK(std::string(ovt_last_error_json()).find("DEC-PLUGIN-0001") != std::string::npos);
+  }
+  SECTION("OVT_FILM_GRAIN_SKIP on an H.264 stream is a no-op: the same pictures as ovt_decoder_open") {
+    const std::vector<std::string> want = oracle(bytes);
+    o = software_options(OVT_FILM_GRAIN_SKIP);
+    REQUIRE(ovt_decoder_open_ex(stream.stream, &o, &dec) == OVT_OK);
+    const Decoder d(dec);
+    CHECK(all_md5(d.get()) == want);
+    CHECK(all_md5(open_software(stream.stream).get()) == want);
+  }
+}
+
+TEST_CASE("table_can_skip_film_grain: a v1 table (short struct_size) has no caps; the builtin table's bit",
+          "[decode][fast]") {
+  ovt_PlaybackDecoderApi t{};
+  t.struct_size = sizeof(t);
+  t.abi_version = OVT_PLAYBACK_ABI_VERSION;
+  CHECK_FALSE(ovt::decode::table_can_skip_film_grain(t));
+  t.caps = OVT_PLAYBACK_CAP_NO_FILM_GRAIN;
+  CHECK(ovt::decode::table_can_skip_film_grain(t));
+  // A table compiled against the v1 header ends before `caps`: whatever the memory after it holds is not read.
+  t.struct_size = static_cast<uint32_t>(offsetof(ovt_PlaybackDecoderApi, caps));
+  CHECK_FALSE(ovt::decode::table_can_skip_film_grain(t));
+  t.struct_size = static_cast<uint32_t>(offsetof(ovt_PlaybackDecoderApi, caps)) + 3;  // a torn member: not covered
+  CHECK_FALSE(ovt::decode::table_can_skip_film_grain(t));
+  // The builtin table declares the cap exactly when its AV1 software decoder honours export_side_data FILM_GRAIN
+  // (libdav1d or FFmpeg's native decoder; the libaom-av1 wrapper always applies grain).
+  const ovt_PlaybackDecoderApi* builtin = ovt_playback_decoder_v1_builtin();
+  REQUIRE(builtin != nullptr);
+  CHECK(builtin->struct_size == sizeof(ovt_PlaybackDecoderApi));
+  const AVCodec* dav1d = avcodec_find_decoder_by_name("libdav1d");
+  CHECK(ovt::decode::table_can_skip_film_grain(*builtin) == (dav1d != nullptr));
+}
+
+// WI-1.507d acceptance tests 1 and 2 at the C API: the film-grain seed (recipe of tools/fuzz_seed.py, libaom with
+// --denoise-noise-level) decodes without grain to `ffmpeg -export_side_data film_grain` (the grain-less reference,
+// §14.5.3) and with grain to plain ffmpeg; a table without the cap, hardware required, fails at open with
+// DEC-PLAY-0003.
+TEST_CASE("ovt_decoder_open_ex: OVT_FILM_GRAIN_SKIP on AV1 film grain (WI-1.507d AT1, AT2)",
+          "[decode][fast][third_party]") {
+  const Bytes bytes = seed("seed_s_av1_aom_film_grain.bin");
+  Stream stream(bytes, "a.obu");
+  const std::vector<std::string> with_grain = oracle(bytes);
+  const std::vector<std::string> without_grain = oracle(bytes, AV_CODEC_EXPORT_DATA_FILM_GRAIN);
+  REQUIRE(with_grain.size() == without_grain.size());
+  REQUIRE(with_grain != without_grain);  // the seed carries grain: the two references differ on at least one frame
+  const bool can_skip = ovt::decode::table_can_skip_film_grain(*ovt_playback_decoder_v1_builtin());
+  CAPTURE(can_skip);
+  ovt_Decoder* dec = nullptr;
+  SECTION("default: grain applied, as the libaom test-vector hashes") {
+    CHECK(all_md5(open_software(stream.stream).get()) == with_grain);
+  }
+  SECTION("SKIP: the grain-less reference, or DEC-PLAY-0003 when the table cannot disable grain") {
+    ovt_DecoderOptions o = software_options(OVT_FILM_GRAIN_SKIP);
+    const ovt_status st = ovt_decoder_open_ex(stream.stream, &o, &dec);
+    if (can_skip) {
+      REQUIRE(st == OVT_OK);
+      const Decoder d(dec);
+      CHECK(all_md5(d.get()) == without_grain);
+    } else {
+      CHECK(st == OVT_E_UNSUPPORTED);
+      CHECK(dec == nullptr);
+      const std::string err(ovt_last_error_json());
+      CHECK(err.find("DEC-PLAY-0003") != std::string::npos);
+      CHECK(err.find("cannot disable film grain") != std::string::npos);
+    }
+  }
+  SECTION("SKIP with prefer_hw = 1: the software path only, logged at level 2, no hardware id") {
+    LogCapture log;
+    ovt_DecoderOptions o = software_options(OVT_FILM_GRAIN_SKIP);
+    o.prefer_hw = OVT_PLAYBACK_PREFER_HW;
+    const ovt_status st = ovt_decoder_open_ex(stream.stream, &o, &dec);
+    INFO(log.text());
+    if (can_skip) {
+      REQUIRE(st == OVT_OK);
+      const Decoder d(dec);
+      const std::string id = ovt_decoder_id(d.get());
+      CHECK(id.find('_') == std::string::npos);  // "dav1d" or "ffmpeg:av1", never "ffmpeg:av1_<path>"
+      CHECK(log.contains("film grain off"));
+      CHECK(all_md5(d.get()) == without_grain);
+    } else {
+      CHECK(st == OVT_E_UNSUPPORTED);
+      CHECK(std::string(ovt_last_error_json()).find("DEC-PLAY-0003") != std::string::npos);
+    }
+  }
+  SECTION("SKIP with prefer_hw = 2 is refused at open: hardware AV1 paths apply grain (AT2)") {
+    ovt_DecoderOptions o = software_options(OVT_FILM_GRAIN_SKIP);
+    o.prefer_hw = OVT_PLAYBACK_REQUIRE_HW;
+    CHECK(ovt_decoder_open_ex(stream.stream, &o, &dec) == OVT_E_UNSUPPORTED);
+    CHECK(dec == nullptr);
+    const std::string err(ovt_last_error_json());
+    CHECK(err.find("DEC-PLAY-0003") != std::string::npos);
+    CHECK(err.find("decoder ffmpeg:av1 (hardware) cannot disable film grain") != std::string::npos);
+    o.decoder_id = "ffmpeg:av1_vaapi";  // a named hardware path is "required" (prefer_hw 2) and refused the same way
+    CHECK(ovt_decoder_open_ex(stream.stream, &o, &dec) == OVT_E_UNSUPPORTED);
+    CHECK(std::string(ovt_last_error_json()).find("decoder ffmpeg:av1_vaapi cannot disable film grain") !=
+          std::string::npos);
+  }
+  SECTION("SKIP with decoder_id = dav1d") {
+    if (avcodec_find_decoder_by_name("libdav1d") == nullptr) {
+      SKIP("this libavcodec has no libdav1d");
+    }
+    ovt_DecoderOptions o = software_options(OVT_FILM_GRAIN_SKIP);
+    o.decoder_id = "dav1d";
+    REQUIRE(ovt_decoder_open_ex(stream.stream, &o, &dec) == OVT_OK);
+    const Decoder d(dec);
+    CHECK(std::string(ovt_decoder_id(d.get())) == "dav1d");
+    CHECK(all_md5(d.get()) == without_grain);
   }
 }
 

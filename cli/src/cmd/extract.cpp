@@ -292,8 +292,11 @@ std::optional<std::uint64_t> header_ps_id(const fb::SyntaxNode* root) {
 }
 
 // --raps: "every RAP picture with its parameter sets" (§12.2.7): the last parameter set of each (type, id) before
-// the picture's first unit (AV1: the last sequence header), unless the picture's own units carry one of that kind.
-void add_parameter_sets_before(const fb::StreamIndex& idx, std::uint32_t first_unit, std::vector<char>& pick) {
+// the picture's first VCL unit (AV1: the last sequence header), as core/src/index/min_cvs.cpp does. A copy the
+// picture carries itself therefore wins over one re-sent earlier and is written once, as one of the picture's own
+// units; only copies before the picture's first unit are added here.
+void add_parameter_sets_before(const fb::StreamIndex& idx, std::uint32_t first_unit, std::uint32_t first_vcl,
+                               std::vector<char>& pick) {
   const auto* sets = idx.parameter_sets();
   if (sets == nullptr) {
     return;
@@ -301,14 +304,31 @@ void add_parameter_sets_before(const fb::StreamIndex& idx, std::uint32_t first_u
   const bool av1 = idx.codec() == fb::Codec::AV1;
   std::map<std::pair<std::uint8_t, std::int64_t>, std::uint32_t> last;
   for (const fb::Unit* u : *sets) {
-    if (u->index() >= first_unit || (av1 && u->type() != kAv1SequenceHeader)) {
+    if (u->index() >= first_vcl || (av1 && u->type() != kAv1SequenceHeader)) {
       continue;
     }
     const auto id = av1 ? std::optional<std::uint64_t>{0} : header_ps_id(u->header());
     last[{u->type(), id ? static_cast<std::int64_t>(*id) : -1}] = u->index();
   }
   for (const auto& [key, unit] : last) {
-    pick[unit] = 1;
+    if (unit < first_unit) {
+      pick[unit] = 1;
+    }
+  }
+}
+
+// True for a unit that carries picture data: an H.264 slice (types 1 to 5), an H.265 VCL NAL (types 0 to 31) or an
+// AV1 frame, frame header or tile group OBU (same rule as core/src/index/min_cvs.cpp).
+bool is_vcl_unit(fb::Codec codec, std::uint32_t type) {
+  switch (codec) {
+    case fb::Codec::H264:
+      return type >= 1 && type <= 5;
+    case fb::Codec::H265:
+      return type <= 31;
+    case fb::Codec::AV1:
+      return type == 3 || type == 4 || type == 6;
+    default:
+      return false;
   }
 }
 
@@ -387,14 +407,18 @@ void pick_own_units(const Plan& p, const fb::StreamIndex& idx, const fb::FrameIn
   }
   const auto n = static_cast<std::uint32_t>(pick.size());
   std::uint32_t first = n;
+  std::uint32_t first_vcl = n;
   for (const std::uint32_t u : *frame.units()) {
     if (u < n && !sei.contains(u)) {
       pick[u] = 1;
     }
     first = std::min(first, u);
+    if (u < n && is_vcl_unit(idx.codec(), idx.units()->Get(u)->type())) {
+      first_vcl = std::min(first_vcl, u);
+    }
   }
   if (p.raps && first < n) {
-    add_parameter_sets_before(idx, first, pick);
+    add_parameter_sets_before(idx, first, first_vcl == n ? first : first_vcl, pick);
   }
 }
 

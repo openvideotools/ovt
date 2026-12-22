@@ -65,6 +65,7 @@ _ovt_decoder_frame
 _ovt_decoder_id
 _ovt_decoder_next
 _ovt_decoder_open
+_ovt_decoder_open_ex
 _ovt_decoder_open_with
 _ovt_decoder_seek
 _ovt_fb_structural_diff

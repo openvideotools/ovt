@@ -602,18 +602,36 @@ jobs:
       # The x86_64 prefix is the preset cache of setup-ovt; the arm64-v8a one has its own step below. The vcpkg cache
       # key names one triplet but the archive directory holds both.
       - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: android-x86_64
           triplet: android-ovt
 
+      # Pull requests save these only when they change the files the key hashes (setup-ovt's cache save policy).
       - name: third_party install prefix cache (arm64-v8a)
+        if: steps.setup.outputs.save-tp == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: build/third_party/android-arm64-v8a
           key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}
 
+      - name: third_party install prefix cache (arm64-v8a) (restore only)
+        if: steps.setup.outputs.save-tp != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/android-arm64-v8a
+          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}
+
       - name: Qt for Android cache
+        if: steps.setup.outputs.save-qt == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
+
+      - name: Qt for Android cache (restore only)
+        if: steps.setup.outputs.save-qt != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/Qt
           key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
@@ -631,7 +649,18 @@ jobs:
           echo "QT_ROOT_DIR=$root" >> "$GITHUB_ENV"
 
       - name: Gradle cache
+        if: steps.setup.outputs.save-gradle == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Gradle cache (restore only)
+        if: steps.setup.outputs.save-gradle != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.gradle/caches
@@ -736,12 +765,21 @@ jobs:
       # The x86_64 prefix is the preset cache of setup-ovt. Only x86_64 is built here (-Povt.abis=x86_64), so there is
       # no arm64-v8a prefix step as in android-build.
       - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: android-x86_64
           triplet: android-ovt
 
       - name: Qt for Android cache
+        if: steps.setup.outputs.save-qt == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
+
+      - name: Qt for Android cache (restore only)
+        if: steps.setup.outputs.save-qt != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/Qt
           key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
@@ -759,7 +797,18 @@ jobs:
           echo "QT_ROOT_DIR=$root" >> "$GITHUB_ENV"
 
       - name: Gradle cache
+        if: steps.setup.outputs.save-gradle == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Gradle cache (restore only)
+        if: steps.setup.outputs.save-gradle != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.gradle/caches
