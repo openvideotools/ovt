@@ -6,8 +6,7 @@
 // its own length; the walk is deterministic; every node lies inside its parent and inside the file, siblings are in
 // file order and do not overlap, children start after the header of their parent; header_length fits the span;
 // field spans and payload spans lie inside the node; every Cluster expands (twice, with the same result) and its
-// children obey the same rules; the tree serialises to a verifiable ContainerTree FlatBuffer; find_node finds every
-// node by its offset.
+// children obey the same rules; the tree serialises to a verifiable ContainerTree FlatBuffer.
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -80,17 +79,6 @@ uint64_t expand_all(const ovt::io::RandomAccessFile& file, ebml::BoxNodes& nodes
   return clusters;
 }
 
-void check_find(ebml::BoxNodes& all, ebml::BoxNodes& level, unsigned budget) {
-  for (auto& n : level) {
-    if (budget-- == 0) {
-      return;
-    }
-    const auto* hit = ebml::find_node(all, n->file_span->offset());
-    require(hit != nullptr && hit->file_span->offset() == n->file_span->offset());
-    check_find(all, n->children, budget);
-  }
-}
-
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
@@ -112,7 +100,6 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     for (const auto& d : a.diagnostics) {
       require(d->code.starts_with("CNT-EBML-"));
     }
-    check_find(a.top_level, a.top_level, 64);
 
     const uint64_t clusters_a = expand_all(file, a.top_level);
     const uint64_t clusters_b = expand_all(file, b.top_level);

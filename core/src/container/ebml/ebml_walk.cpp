@@ -93,44 +93,27 @@ int64_t be_int(std::span<const uint8_t> b) {
   return static_cast<int64_t>(v);
 }
 
-// Length of the well-formed UTF-8 sequence at the start of `s` (0 when ill-formed).
+// Length of the well-formed UTF-8 sequence at the start of `s` (0 when ill-formed): lead byte and continuation
+// bytes only, overlong forms and surrogates are rejected.
 size_t utf8_sequence(std::string_view s) {
   const auto b0 = static_cast<uint8_t>(s[0]);
-  size_t n = 0;
-  uint32_t min = 0;
-  uint32_t cp = 0;
-  if (b0 < 0x80) {
-    return 1;
-  }
-  if ((b0 & 0xE0U) == 0xC0U) {
-    n = 2;
-    min = 0x80;
-    cp = b0 & 0x1FU;
-  } else if ((b0 & 0xF0U) == 0xE0U) {
-    n = 3;
-    min = 0x800;
-    cp = b0 & 0x0FU;
-  } else if ((b0 & 0xF8U) == 0xF0U) {
-    n = 4;
-    min = 0x10000;
-    cp = b0 & 0x07U;
-  } else {
-    return 0;
-  }
-  if (s.size() < n) {
+  const size_t n = b0 < 0x80                 ? 1
+                   : b0 >= 0xC2 && b0 < 0xE0 ? 2
+                   : b0 >= 0xE0 && b0 < 0xF0 ? 3
+                   : b0 >= 0xF0 && b0 < 0xF5 ? 4
+                                             : 0;
+  if (n == 0 || s.size() < n) {
     return 0;
   }
   for (size_t i = 1; i < n; ++i) {
-    const auto b = static_cast<uint8_t>(s[i]);
-    if ((b & 0xC0U) != 0x80U) {
+    if ((static_cast<uint8_t>(s[i]) & 0xC0U) != 0x80U) {
       return 0;
     }
-    cp = (cp << 6U) | (b & 0x3FU);
   }
-  if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) {
-    return 0;
-  }
-  return n;
+  const auto b1 = n > 1 ? static_cast<uint8_t>(s[1]) : 0U;
+  const bool bad = (b0 == 0xE0 && b1 < 0xA0) || (b0 == 0xED && b1 >= 0xA0) || (b0 == 0xF0 && b1 < 0x90) ||
+                   (b0 == 0xF4 && b1 >= 0x90);
+  return bad ? 0 : n;
 }
 
 // The text of a String or UTF-8 element: trailing NUL padding dropped, at most kMaxStringBytes kept, control
@@ -164,39 +147,6 @@ std::string clean_text(std::span<const uint8_t> raw, bool utf8) {
   return out;
 }
 
-// "2010-08-21 07:23:03 UTC" for a Date element (nanoseconds since 2001-01-01T00:00:00 UTC).
-std::string date_text(int64_t ns) {
-  constexpr int64_t kUnixAt2001 = 978307200;
-  int64_t sec = ns / 1'000'000'000;
-  if (ns % 1'000'000'000 < 0) {
-    --sec;
-  }
-  const int64_t unix_s = kUnixAt2001 + sec;
-  int64_t days = unix_s / 86400;
-  int64_t rem = unix_s % 86400;
-  if (rem < 0) {
-    rem += 86400;
-    --days;
-  }
-  // civil_from_days (H. Hinnant)
-  days += 719468;
-  const int64_t era = (days >= 0 ? days : days - 146096) / 146097;
-  const auto doe = static_cast<uint64_t>(days - era * 146097);
-  const uint64_t yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-  const int64_t y = static_cast<int64_t>(yoe) + era * 400;
-  const uint64_t doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-  const uint64_t mp = (5 * doy + 2) / 153;
-  const uint64_t d = doy - (153 * mp + 2) / 5 + 1;
-  const uint64_t m = mp < 10 ? mp + 3 : mp - 9;
-  std::array<char, 64> buf{};
-  const int64_t year = y + (m <= 2 ? 1 : 0);
-  const int n =
-      std::snprintf(buf.data(), buf.size(), "%04lld-%02u-%02u %02u:%02u:%02u UTC", static_cast<long long>(year),
-                    static_cast<unsigned>(m), static_cast<unsigned>(d), static_cast<unsigned>(rem / 3600),
-                    static_cast<unsigned>(rem % 3600 / 60), static_cast<unsigned>(rem % 60));
-  return {buf.data(), n > 0 ? static_cast<size_t>(n) : 0U};
-}
-
 std::string float_text(double v) {
   std::array<char, 64> buf{};
   const auto r = std::to_chars(buf.data(), buf.data() + buf.size(), v);
@@ -213,17 +163,10 @@ std::unique_ptr<fb::FieldT> make_field(const EbmlElementDef& def, fb::SyntaxValu
   return f;
 }
 
-uint64_t default_uint(const EbmlElementDef& def) {
-  uint64_t v = 0;
-  if (def.default_value != nullptr) {
-    const std::string_view s(def.default_value);
-    (void)std::from_chars(s.data(), s.data() + s.size(), v);
-  }
-  return v;
-}
-
-int64_t default_int(const EbmlElementDef& def) {
-  int64_t v = 0;
+// The schema default of an element as a number (0 when it has none), for a zero-length value.
+template <typename T>
+T default_number(const EbmlElementDef& def) {
+  T v{};
   if (def.default_value != nullptr) {
     const std::string_view s(def.default_value);
     (void)std::from_chars(s.data(), s.data() + s.size(), v);
@@ -247,42 +190,48 @@ uint64_t bytes_to_keep(const EbmlElementDef* def) {
   }
 }
 
+// Does a value of `size` bytes fit the element's type (RFC 8794 §7)? A value that does not stays opaque.
+bool value_fits(const EbmlElementDef& def, uint64_t size) {
+  switch (def.type) {
+    case EbmlType::UInteger:
+    case EbmlType::Integer:
+      return size <= 8;
+    case EbmlType::Float:
+      return size == 0 || size == 4 || size == 8;
+    case EbmlType::Date:
+      return size == 0 || size == 8;
+    case EbmlType::Binary:
+      return size <= kMaxFieldBytes;
+    default:
+      return true;
+  }
+}
+
 // Decodes the value of a leaf element of `size` payload bytes (already read into `payload`, whose length is
 // min(size, the bytes kept)). Sets either a Field or the payload span of `node`.
 void decode_leaf(fb::BoxNodeT& node, const EbmlElementDef* def, uint64_t data_begin, uint64_t size,
                  std::span<const uint8_t> payload) {
   const uint64_t hlen = node.header_length;
   const auto opaque = [&] { node.payload_span = std::make_unique<fb::ByteSpan>(data_begin, size); };
-  if (def == nullptr || def->id == kIdVoid || def->id == kIdCrc32 || size > kMaxFieldSpanBytes) {
+  if (def == nullptr || def->id == kIdVoid || def->id == kIdCrc32 || size > kMaxFieldSpanBytes ||
+      !value_fits(*def, size)) {
     opaque();
     return;
   }
   switch (def->type) {
-    case EbmlType::UInteger: {
-      if (size > 8) {
-        opaque();
-        return;
-      }
-      auto f = make_field(*def, fb::SyntaxValueKind::UInt, hlen, size);
-      f->uvalue = size == 0 ? default_uint(*def) : be_uint(payload);
-      node.fields.push_back(std::move(f));
-      return;
-    }
+    case EbmlType::UInteger:
     case EbmlType::Integer: {
-      if (size > 8) {
-        opaque();
-        return;
+      const bool is_signed = def->type == EbmlType::Integer;
+      auto f = make_field(*def, is_signed ? fb::SyntaxValueKind::Int : fb::SyntaxValueKind::UInt, hlen, size);
+      if (is_signed) {
+        f->ivalue = size == 0 ? default_number<int64_t>(*def) : be_int(payload);
+      } else {
+        f->uvalue = size == 0 ? default_number<uint64_t>(*def) : be_uint(payload);
       }
-      auto f = make_field(*def, fb::SyntaxValueKind::Int, hlen, size);
-      f->ivalue = size == 0 ? default_int(*def) : be_int(payload);
       node.fields.push_back(std::move(f));
       return;
     }
     case EbmlType::Float: {
-      if (size != 0 && size != 4 && size != 8) {
-        opaque();
-        return;
-      }
       auto f = make_field(*def, fb::SyntaxValueKind::Bytes, hlen, size);
       double v = 0;
       if (size == 4) {
@@ -296,13 +245,8 @@ void decode_leaf(fb::BoxNodeT& node, const EbmlElementDef* def, uint64_t data_be
       return;
     }
     case EbmlType::Date: {
-      if (size != 0 && size != 8) {
-        opaque();
-        return;
-      }
       auto f = make_field(*def, fb::SyntaxValueKind::Int, hlen, size);
       f->ivalue = be_int(payload);
-      f->svalue = date_text(f->ivalue);
       node.fields.push_back(std::move(f));
       return;
     }
@@ -314,10 +258,6 @@ void decode_leaf(fb::BoxNodeT& node, const EbmlElementDef* def, uint64_t data_be
       return;
     }
     case EbmlType::Binary: {
-      if (size > kMaxFieldBytes) {
-        opaque();
-        return;
-      }
       auto f = make_field(*def, fb::SyntaxValueKind::Bytes, hlen, size);
       f->bytes.assign(payload.begin(), payload.end());
       node.fields.push_back(std::move(f));
@@ -707,21 +647,6 @@ void expand_node(const io::RandomAccessFile& file, fb::BoxNodeT& node) {
     add_unique(node, make_diag(DiagCode::CNT_EBML_0004,
                                "CRC-32 mismatch in master " + node.fourcc + at(node.file_span->offset()), 0));
   }
-}
-
-// NOLINTNEXTLINE(misc-no-recursion)
-fb::BoxNodeT* find_node(BoxNodes& nodes, uint64_t offset) noexcept {
-  for (auto& n : nodes) {
-    if (n->file_span && n->file_span->offset() == offset) {
-      return n.get();
-    }
-    if (n->file_span && offset > n->file_span->offset() && offset < n->file_span->offset() + n->file_span->length()) {
-      if (fb::BoxNodeT* hit = find_node(n->children, offset)) {
-        return hit;
-      }
-    }
-  }
-  return nullptr;
 }
 
 }  // namespace ovt::container::ebml

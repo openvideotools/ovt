@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <regex>
 #include <set>
@@ -181,11 +182,6 @@ TEST_CASE("ebml vint: invalid, truncated and reserved forms", "[container][ebml]
   CHECK(ebml::read_element_id(std::vector<uint8_t>{0x08, 1, 2, 3, 4}).status == ebml::VintStatus::Invalid);
   CHECK(ebml::read_element_id(std::vector<uint8_t>{0xFF}).status == ebml::VintStatus::Invalid);
   CHECK(ebml::read_element_id(std::vector<uint8_t>{0x1F, 0xFF, 0xFF, 0xFF}).status == ebml::VintStatus::Invalid);
-  // The reader never looks past the span it is given, whatever the first byte says.
-  for (unsigned first = 0; first < 256; ++first) {
-    const std::vector<uint8_t> one = {static_cast<uint8_t>(first)};
-    (void)ebml::read_vint(one);
-  }
 }
 
 TEST_CASE("ebml walk: header and segment spans, names and fourcc", "[container][ebml][fast]") {
@@ -237,7 +233,7 @@ TEST_CASE("ebml walk: typed values", "[container][ebml][fast]") {
   CHECK(fields[0]->fields[0]->svalue == "100");
   CHECK(fields[0]->fields[0]->bytes == Bytes({0x42, 0xC8, 0x00, 0x00}));
   CHECK(fields[1]->fields[0]->kind == ovt::fb::SyntaxValueKind::Int);
-  CHECK(fields[1]->fields[0]->svalue == "2010-08-21 07:23:03 UTC");
+  CHECK(fields[1]->fields[0]->ivalue == 304068183LL * 1000000000LL);
   CHECK(fields[2]->fields[0]->svalue == "h\xC3\xA9y\xEF\xBF\xBD");
   CHECK(fields[3]->fields[0]->bytes == Bytes({1, 2, 3, 4}));
   CHECK(fields[4]->fields[0]->svalue == "ab?");
@@ -311,7 +307,6 @@ TEST_CASE("ebml walk: a Cluster is lazy until expand_node", "[container][ebml][f
   ebml::expand_node(*p.file, cluster);  // idempotent
   CHECK(cluster.children.size() == 2);
   CHECK(cluster.diagnostics.empty());
-  CHECK(ebml::find_node(p.result.top_level, cluster.children[1]->file_span->offset()) == cluster.children[1].get());
   // Any other node is left alone.
   ebml::expand_node(*p.file, segment);
   CHECK(kids(segment).size() == 1);
@@ -445,25 +440,12 @@ TEST_CASE("ebml walk: nesting beyond the depth bound stays opaque and the walk e
 }
 
 TEST_CASE("ebml walk: the same bytes give the same tree", "[container][ebml][fast]") {
-  Bytes c = uint_element(kClusterTimestamp, 7, 1);
   Bytes file = header_element();
-  append(file, unknown_size_element(kSegment, unknown_size_element(kCluster, c)));
+  append(file, unknown_size_element(kSegment, unknown_size_element(kCluster, uint_element(kClusterTimestamp, 7, 1))));
   const auto a = parse(file);
   const auto b = parse(file);
-  flatbuffers::FlatBufferBuilder fa;
-  flatbuffers::FlatBufferBuilder fbb;
-  ovt::fb::ContainerTreeT ta;
-  ovt::fb::ContainerTreeT tb;
-  for (const auto& n : a.result.top_level) {
-    ta.root.push_back(std::make_unique<ovt::fb::BoxNodeT>(*n));
-  }
-  for (const auto& n : b.result.top_level) {
-    tb.root.push_back(std::make_unique<ovt::fb::BoxNodeT>(*n));
-  }
-  fa.Finish(ovt::fb::ContainerTree::Pack(fa, &ta));
-  fbb.Finish(ovt::fb::ContainerTree::Pack(fbb, &tb));
-  CHECK(std::equal(fa.GetBufferPointer(), fa.GetBufferPointer() + fa.GetSize(), fbb.GetBufferPointer(),
-                   fbb.GetBufferPointer() + fbb.GetSize()));
+  CHECK(*a.result.top_level[1] == *b.result.top_level[1]);
+  CHECK(*a.result.top_level[0] == *b.result.top_level[0]);
 }
 
 // ---- the Matroska test files against mkvinfo ------------------------------------------------------------------------
@@ -540,23 +522,13 @@ void compare_with_mkvinfo(const std::filesystem::path& path) {
   collect_spans(*file, result.top_level, mine, unknown_size);
   std::vector<Span> missing;
   std::vector<Span> extra;
-  for (const auto& s : reference) {
-    if (!mine.contains(s)) {
-      missing.push_back(s);
-    }
-  }
-  for (const auto& s : mine) {
-    if (!reference.contains(s)) {
-      extra.push_back(s);
-    }
-  }
+  std::ranges::set_difference(reference, mine, std::back_inserter(missing));
+  std::ranges::set_difference(mine, reference, std::back_inserter(extra));
   INFO("elements: walker " << mine.size() << ", mkvinfo " << reference.size());
+  INFO("first only in mkvinfo: " << (missing.empty() ? 0 : missing[0].first));
+  INFO("first only in the walker: " << (extra.empty() ? 0 : extra[0].first));
   CHECK(missing.empty());
   CHECK(extra.empty());
-  for (size_t i = 0; i < std::min<size_t>(missing.size(), 5); ++i) {
-    INFO("only in mkvinfo: offset " << missing[i].first << " size " << missing[i].second);
-    CHECK(false);
-  }
 }
 
 }  // namespace

@@ -6,12 +6,10 @@
 // and lazy Clusters. The Matroska model (tracks, sample tables, HDR) is WI-4.202; this layer knows only the schema of
 // ebml_schema.h.
 //
-// Node conventions: BoxNode.fourcc is the element id as hex with the length marker ("0x1A45DFA3"), `description` the
-// schema name ("EBML"; "Unknown" for an id the schema does not define), `file_span` the whole element (header and
-// payload) and `header_length` the id plus size bytes. A leaf element carries one Field named like the element whose
-// span (bits, relative to file_span.offset) is the value bytes; Void, CRC-32 and binary elements that are not small
-// carry `payload_span` instead (hex display). A Cluster node has no children until expand_node() is called; every
-// other master is walked eagerly.
+// Nodes: `fourcc` is the id with its length marker ("0x1A45DFA3"), `description` the schema name ("Unknown" for an id
+// the schema lacks), `file_span` the whole element, `header_length` the id plus size bytes. A leaf has one Field named
+// like the element (span = the value bytes, in bits from file_span.offset); Void, CRC-32 and large or odd-sized
+// elements carry `payload_span` instead. A Cluster has no children until expand_node(); other masters are eager.
 //
 // SPEC-ASSUMPTION(#1213): the representation of float and date fields, the rule for sizes that do not fit the element
 // type, the walk bounds and the absence of a "mandatory element missing" check are the answers proposed in that issue.
@@ -45,11 +43,9 @@ inline constexpr uint32_t kIdCluster = 0x1F43B675;
 inline constexpr uint32_t kIdCrc32 = 0xBF;
 inline constexpr uint32_t kIdVoid = 0xEC;
 
-enum class VintStatus : uint8_t {
-  Ok,
-  Invalid,    // the length marker is beyond `max_length` bytes (or the first byte is 0)
-  Truncated,  // the marker announces more bytes than `bytes` holds
-};
+// Invalid: the length marker is beyond `max_length` bytes (or the first byte is 0); Truncated: it announces more
+// bytes than are there.
+enum class VintStatus : uint8_t { Ok, Invalid, Truncated };
 
 // One variable-size integer (RFC 8794 §4).
 struct Vint {
@@ -98,9 +94,6 @@ struct WalkResult {
 // Reads the children of a Cluster node (replacing any it has), verifies its CRC-32 and appends the findings to the
 // node's diagnostics. A no-op for any other node. Idempotent. Never throws except for io::IoError.
 void expand_node(const io::RandomAccessFile& file, fb::BoxNodeT& node);
-
-// Finds the node whose file_span starts at `offset` (depth-first); nullptr when there is none.
-[[nodiscard]] fb::BoxNodeT* find_node(BoxNodes& nodes, uint64_t offset) noexcept;
 
 }  // namespace ovt::container::ebml
 
