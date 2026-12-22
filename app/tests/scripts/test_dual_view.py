@@ -119,9 +119,9 @@ def test_a_key_analyses_the_frame_on_screen(single_studio: Studio, dual: bool) -
         studio.wait_idle()
     studio.click("pictureInput")  # the picture takes key focus; a text field would swallow the letter
     if studio.get("Selection.frameDecodeIndex") < 0:
-        studio.key("Right")  # Analyse frame works on the selected frame
+        studio.click("timelineChart", 3)  # Analyse frame works on the selected frame; opening a file selects none
         studio.wait_idle()
-    assert studio.get("Selection.frameDecodeIndex") >= 0
+    assert studio.get("Selection.frameDecodeIndex") >= 0, "no frame could be selected from the timeline"
     studio.key("A")
     deadline = time.monotonic() + 60
     while not studio.get("OverlayModes.hasAnalysis") and time.monotonic() < deadline:
