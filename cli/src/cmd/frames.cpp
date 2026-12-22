@@ -246,9 +246,15 @@ std::vector<std::optional<double>> window_rates(const fb::StreamIndex& idx) {
   std::ranges::stable_sort(by_pts, {}, [&idx](std::uint32_t i) { return idx.frames()->Get(i)->pts(); });
   std::uint64_t sum = 0;
   std::size_t lo = 0;
-  for (std::size_t hi = 0; hi < by_pts.size(); ++hi) {
+  std::size_t hi = 0;
+  while (hi < by_pts.size()) {
+    // Frames sharing a pts (hidden AV1 frames) share one window and one rate: take the whole group in first.
     const fb::FrameInfo& cur = *idx.frames()->Get(by_pts[hi]);
-    sum += cur.size_bytes();
+    std::size_t end = hi;
+    while (end < by_pts.size() && idx.frames()->Get(by_pts[end])->pts() == cur.pts()) {
+      sum += idx.frames()->Get(by_pts[end])->size_bytes();
+      ++end;
+    }
     // A frame leaves the window when it is a full second or more behind: (pts - p) * num >= den.
     while (lo < hi) {
       const auto behind = static_cast<long double>(cur.pts() - idx.frames()->Get(by_pts[lo])->pts());
@@ -258,7 +264,9 @@ std::vector<std::optional<double>> window_rates(const fb::StreamIndex& idx) {
       sum -= idx.frames()->Get(by_pts[lo])->size_bytes();
       ++lo;
     }
-    rate[by_pts[hi]] = static_cast<double>(sum) * 8.0;
+    for (; hi < end; ++hi) {
+      rate[by_pts[hi]] = static_cast<double>(sum) * 8.0;
+    }
   }
   return rate;
 }

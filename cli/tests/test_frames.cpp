@@ -330,3 +330,18 @@ TEST_CASE("frames: text prints an aligned table", "[cli][frames][fast]") {
   REQUIRE(r.code == 0);
   CHECK(r.out.rfind("display_index  type  size_bytes", 0) == 0);
 }
+
+TEST_CASE("frames: frames sharing a pts share one bitrate_window_bps", "[cli][frames][fast]") {
+  const Scratch s(kAv1);  // time base 1/1: the window is the pts group itself (hidden frames share their pts)
+  const Table t = parse_csv(frames(s, {"--order", "decode", "--stats", "-f", "csv"}).out);
+  std::map<std::string, std::uint64_t> group_bytes;
+  for (const auto& row : t) {
+    group_bytes[row.at("pts")] += std::stoull(row.at("size_bytes"));
+  }
+  bool tie = false;
+  for (const auto& row : t) {
+    tie = tie || group_bytes.at(row.at("pts")) > std::stoull(row.at("size_bytes"));
+    CHECK(row.at("bitrate_window_bps") == std::to_string(group_bytes.at(row.at("pts")) * 8));
+  }
+  CHECK(tie);
+}
