@@ -12,11 +12,12 @@
 // stdout and the envelope to stderr as one JSON line. (3) The MD5 covers the bytes written (after --crop, --bitdepth
 // and --plane). (4) Y4M: FFmpeg's C tags, F from the first two shown frames' pts (else 25:1), every plane at the luma
 // depth; a format change mid-stream ends a Y4M dump with exit 4.
-// #1199 (rc107): --diff is WI-1.507b (cmd/dump_diff.cpp); --no-film-grain arrives with WI-1.507d and `--order decode`
-// with WI-2.521: until then they are unknown options (CLI-0001).
-// WI-1.507c, SPEC-ASSUMPTION(#1223): --info, --pixel and --histogram are manifest-only views read from the decoded
-// picture at native depth (with any of them, `-o` and --md5 are optional and nothing is written to disk); --png/--png16
-// render one PNG per frame through libovt-render (output/png_writer.h) into the `-o` pattern with {display_index},
+// #1199 (rc107): --diff is WI-1.507b (cmd/dump_diff.cpp); --no-film-grain is WI-1.507d (#1207: ovt_decoder_open_ex with
+// OVT_FILM_GRAIN_SKIP; DEC-PLAY-0003 → exit 4, one Error CLI-0012; the AV1 path is software under --hw) and `--order
+// decode` with WI-2.521: until then they are unknown options (CLI-0001). WI-1.507c, SPEC-ASSUMPTION(#1223): --info,
+// --pixel and --histogram are manifest-only views read from the decoded picture at native depth (with any of them, `-o`
+// and --md5 are optional and nothing is written to disk); --png/--png16 render one PNG per frame through libovt-render
+// (output/png_writer.h) into the `-o` pattern with {display_index},
 // --md5 then hashes the PNG bytes written; --range overrides the signalled video range for the PNG render only.
 
 #include "cmd/dump.h"
@@ -335,6 +336,23 @@ struct Opened {
   std::unique_ptr<ovt_Stream, StreamClose> stream;
   Bytes index;
 };
+
+// The message of the thread's last error when its code is `code`, else "" (ovt_last_error(), §12.3.3).
+std::string last_error_message(std::string_view code) {
+  const ovt_Buffer last = ovt_last_error();
+  if (last.data == nullptr || last.size == 0) {
+    return {};
+  }
+  flatbuffers::Verifier v(last.data, last.size);
+  if (!v.VerifyBuffer<fb::Diagnostic>(nullptr)) {
+    return {};
+  }
+  const auto* d = flatbuffers::GetRoot<fb::Diagnostic>(last.data);
+  if (d->code() == nullptr || d->code()->string_view() != code) {
+    return {};
+  }
+  return d->message() != nullptr ? d->message()->str() : std::string(code);
+}
 
 Diagnostic input_failure(const std::string& path, ovt_status st) {
   const std::string reason = st == OVT_E_IO            ? "cannot be read"
@@ -932,6 +950,8 @@ void add_dump_command(Cli& cli, DumpArgs& args) {
   a.add_option("--md5-file", args.md5_file, "Where --md5 writes its lines (default <output>.md5)");
   a.add_flag("--hw", args.hw, "Allow hardware decoding (output may differ between devices)");
   a.add_flag("--sw", args.sw, "Force the software decoder (the default)");
+  a.add_flag("--no-film-grain", args.no_film_grain,
+             "AV1: output the pictures without film-grain synthesis (grain-less references; software path)");
   cli.add_choice(a, "--plane", args.plane, "Write one plane only (headerless yuv only)", {"y", "u", "v", "all"});
   a.add_option("--frames", args.frames, "Frame selector (display indices; §12.1.5 grammar), repeatable")
       ->allow_extra_args(false);
@@ -964,14 +984,30 @@ bool open_decoder(const DumpArgs& args, const Plan& plan, Opened& in, Shown& sho
     return false;
   }
   ovt_Decoder* raw_dec = nullptr;
-  if (const ovt_status st = ovt_decoder_open(in.stream.get(), args.hw ? 1 : 0, &raw_dec); st != OVT_OK) {
+  ovt_DecoderOptions options{};
+  options.struct_size = sizeof(options);
+  options.prefer_hw = args.hw ? 1 : 0;  // ovt_decoder_open() values: 1 = hardware when it opens
+  options.film_grain = args.no_film_grain ? OVT_FILM_GRAIN_SKIP : OVT_FILM_GRAIN_APPLY;
+  if (const ovt_status st = ovt_decoder_open_ex(in.stream.get(), &options, &raw_dec); st != OVT_OK) {
+    // §12.2.6 --no-film-grain row (WI-1.507d, #1207): a decoder that cannot disable grain is a missing view, exit 4
+    // with one CLI-0012; the library's "decoder <id> cannot disable film grain" names the decoder.
+    if (const std::string why = last_error_message("DEC-PLAY-0003"); !why.empty()) {
+      constexpr std::string_view kPrefix = "decoder ";
+      o = not_available(fmt::format("film-grain control is not available: {}",
+                                    why.starts_with(kPrefix) ? why.substr(kPrefix.size()) : why));
+      return false;
+    }
     o.code = from_status(st);
     o.diagnostics.push_back(make_diag(
         "Error", "CLI-0009", fmt::format("input '{}': no playback decoder: {}", args.file, ovt_status_string(st))));
     return false;
   }
   dec.reset(raw_dec);
-  if (args.hw) {
+  // With --no-film-grain the AV1 path is software whatever --hw says (the hardware paths apply grain), so the
+  // device-dependence warning would be wrong for it (§12.2.6, #1207 item 5).
+  const bool av1_software =
+      args.no_film_grain && ovt_stream_codec(in.stream.get()) == static_cast<uint8_t>(fb::Codec::AV1);
+  if (args.hw && !av1_software) {
     log_message(OVT_LOG_WARN, "dump", "--hw: hardware-decoded pictures may differ between devices");
   }
   return true;

@@ -285,6 +285,7 @@ TEST_CASE("a plugin's playback table is resolved when it exports a v1 table", "[
   REQUIRE(mock->playback != nullptr);
   CHECK(mock->playback->struct_size == sizeof(ovt_PlaybackDecoderApi));
   CHECK(mock->playback->abi_version == OVT_PLAYBACK_ABI_VERSION);
+  CHECK(mock->playback->caps == 0);  // WI-1.507d: a table that sets no bit cannot disable film grain
   CHECK(std::string(mock->playback->describe()) == "mock playback 1.0.0");
   CHECK(mock->playback->supports(1) == 0);
   ovt_PlaybackOpen open{};

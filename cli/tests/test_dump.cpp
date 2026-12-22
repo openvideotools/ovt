@@ -41,6 +41,7 @@ constexpr const char* kMain10 = "h265_main10_hdr10";              // 96x64 4:2:0
 constexpr const char* kCropped422 = "h265_422_10_intra_cropped";  // 70x46 of 72x48, 4:2:2 10-bit
 constexpr const char* kMono = "av1_aom_mono_sb128";               // 96x64 4:0:0 8-bit AV1
 constexpr const char* kBframes = "h265_main_bframes";             // 96x64 4:2:0 8-bit with reordering
+constexpr const char* kFilmGrain = "av1_aom_film_grain";          // 96x64 4:2:0 8-bit AV1 with film grain
 constexpr std::size_t kFrames = 12;
 constexpr std::size_t kPixels = std::size_t{96} * 64;  // the 96x64 seeds
 
@@ -171,6 +172,50 @@ TEST_CASE("ovt dump --md5 equals ffmpeg -f framemd5 and -f md5 (AT1 on the seeds
       REQUIRE(got.size() == kFrames + 1);
       CHECK(without_decode_index(got) == lines(golden(seed)));
     }
+  }
+}
+
+// WI-1.507d (#1207): --no-film-grain is OVT_FILM_GRAIN_SKIP through ovt_decoder_open_ex. AT1: the per-frame MD5s equal
+// the grain-less reference (`ffmpeg -export_side_data film_grain`, golden *_nograin.framemd5) and without the flag the
+// grain-applied ones (the libaom behaviour, golden *.framemd5). AT2: a playback table without the capability is exit 4
+// with one Error CLI-0012; the CI libavcodec has libdav1d, so that arm runs only on a libaom-only libavcodec (the
+// host-side refusal is tested at the C API in core/tests/decode).
+TEST_CASE("ovt dump --no-film-grain: grain-less MD5s on AV1, no-op elsewhere (WI-1.507d AT1, AT2)", "[cli][dump]") {
+  const Scratch s(kFilmGrain);
+  const std::vector<std::string> with_grain = lines(golden(kFilmGrain));
+  const std::vector<std::string> without_grain = lines(golden("av1_aom_film_grain_nograin"));
+  REQUIRE(with_grain.size() == kFrames + 1);
+  REQUIRE(with_grain != without_grain);
+  const Result plain = dump(s, {"--md5", "-f", "text"});
+  INFO(plain.err);
+  REQUIRE(plain.code == 0);
+  CHECK(without_decode_index(lines(plain.out)) == with_grain);
+  const Result skip = dump(s, {"--md5", "-f", "text", "--no-film-grain"});
+  INFO(skip.err);
+  if (skip.code == 4) {  // AT2: this libavcodec's AV1 software decoder cannot disable grain
+    CHECK(skip.out.empty());
+    CHECK(skip.err.find("CLI-0012") != std::string::npos);
+    CHECK(skip.err.find("film-grain control is not available: ") != std::string::npos);
+    CHECK(skip.err.find(" cannot disable film grain") != std::string::npos);
+    return;
+  }
+  REQUIRE(skip.code == 0);
+  CHECK(without_decode_index(lines(skip.out)) == without_grain);
+  SECTION("with --hw the AV1 path is software: same hashes, no device-dependence warning") {
+    const Result hw = dump(s, {"--md5", "-f", "text", "--no-film-grain", "--hw"});
+    INFO(hw.err);
+    REQUIRE(hw.code == 0);
+    CHECK(without_decode_index(lines(hw.out)) == without_grain);
+    CHECK(hw.err.find("may differ between devices") == std::string::npos);
+    const Result hw_grain = dump(s, {"--md5", "-f", "text", "--hw"});
+    CHECK(hw_grain.err.find("may differ between devices") != std::string::npos);
+  }
+  SECTION("on an H.265 stream the flag changes nothing") {
+    const Scratch h(kMain10);
+    const Result r = dump(h, {"--md5", "-f", "text", "--no-film-grain"});
+    INFO(r.err);
+    REQUIRE(r.code == 0);
+    CHECK(without_decode_index(lines(r.out)) == lines(golden(kMain10)));
   }
 }
 
@@ -337,7 +382,6 @@ TEST_CASE("ovt dump usage errors and unavailable stages", "[cli][dump]") {
   CHECK(code_of({"--md5", "--frames", "12"}, "CLI-0003") == 2);
   CHECK(code_of({"--md5", "--frames", "x-"}, "CLI-0003") == 2);
   CHECK(code_of({"--md5", "-f", "csv"}, "CLI-0002") == 2);
-  CHECK(code_of({"--md5", "--no-film-grain"}, "CLI-0001") == 2);  // WI-1.507d
   CHECK(code_of({"--md5", "--stage", "pred"}, "CLI-0012") == 4);
   CHECK(code_of({"--md5", "--plane-stage", "residual"}, "CLI-0012") == 4);
   CHECK(!fs::exists(s.dir / "o.y4m"));

@@ -52,6 +52,7 @@ struct DumpArgs {
   std::string md5_file;
   bool hw = false;
   bool sw = false;
+  bool no_film_grain = false;  // --no-film-grain: OVT_FILM_GRAIN_SKIP (WI-1.507d)
   std::string plane = "all";
   std::vector<std::string> frames;
   int seek = -1;
