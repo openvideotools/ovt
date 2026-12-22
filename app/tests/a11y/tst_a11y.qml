@@ -205,6 +205,20 @@ TestCase {
         compare(mainMenu.count, 8)
         checkMenuItems(mainMenu, "main menu")
         checkMenuItems(mainMenu.menuAt(0), "File menu")
+        // A tap on "File" opens the File menu beside it and keeps the main menu open (Pixel Fold, 2026-12-22: the
+        // non-cascading submenu Qt picks on Android closed everything). A touch tap, then a mouse click.
+        verify(mainMenu.cascade && mainMenu.menuAt(0).cascade)
+        const fileItem = mainMenu.itemAt(0)
+        waitForRendering(fileItem)
+        touchEvent(fileItem).press(0, fileItem, fileItem.width / 2, fileItem.height / 2).commit()
+        touchEvent(fileItem).release(0, fileItem, fileItem.width / 2, fileItem.height / 2).commit()
+        tryVerify(function () { return mainMenu.menuAt(0).opened }, 2000, "a tap on File opened no submenu")
+        verify(mainMenu.opened, "a tap on File closed the main menu")
+        mainMenu.menuAt(0).close()
+        tryVerify(function () { return !mainMenu.menuAt(0).opened })
+        mouseClick(fileItem)
+        tryVerify(function () { return mainMenu.menuAt(0).opened }, 2000, "a click on File opened no submenu")
+        verify(mainMenu.opened, "a click on File closed the main menu")
         mainMenu.close()
 
         // 840 dp (AT2): still two-pane; the toolbar row fits and the menu bar is the one "☰ Menu" button.
@@ -215,7 +229,7 @@ TestCase {
         waitForRendering(shell)
         verify(!menuBar.visible)
         verify(menuButton.visible)
-        compare(menuButton.text, "☰ Menu")
+        compare(menuButton.text, "Menu")
         verify(row.implicitWidth <= row.width + 0.5, "toolbar row needs " + row.implicitWidth + " of " + row.width)
         verify(findChild(toolBar, "hdrOutputButton").visible)
         scanItems([toolBar, compactBar, shell.footer], "chrome at 840 dp")

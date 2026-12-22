@@ -17,6 +17,12 @@ Menu {
     required property Component menuComponent
     property var entries: []
 
+    // Submenus open beside their item and the parent menu stays open, on touch as well (WI-A.453c). Qt turns
+    // cascading off where the platform has no separate popup windows (Android), and a non-cascading submenu replaces
+    // its parent: on the Pixel Fold a tap on "File" in the compact "Menu" closed the whole menu and opened nothing.
+    // The cascading path is the one the desktop menu bar and the test_a11y shell-chrome case run.
+    cascade: true
+
     // The items Menu makes for submenus (addMenu) are hit targets as well (§11.5.4, WI-A.453c).
     delegate: MenuItem {
         implicitHeight: OvtStyle.hitHeight(this)

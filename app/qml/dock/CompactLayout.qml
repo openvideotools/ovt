@@ -66,7 +66,12 @@ ColumnLayout {
         ToolButton {
             objectName: "drawerButton"
             anchors.verticalCenter: parent.verticalCenter
-            text: "☰"
+            display: AbstractButton.IconOnly
+            contentItem: Item {
+                MenuIcon {
+                    anchors.centerIn: parent
+                }
+            }
             checkable: true
             checked: workspace.drawerOpen
             onClicked: workspace.drawerOpen = !workspace.drawerOpen
@@ -81,11 +86,37 @@ ColumnLayout {
             anchors.verticalCenter: parent.verticalCenter
             x: 48 + OvtStyle.spacing
             visible: root.actions !== null
-            text: "☰ " + qsTr("Menu")
+            text: qsTr("Menu")
             Accessible.name: qsTr("Menu")
+            // The ☰ glyph is drawn: Android's fonts have no U+2630 and showed a missing-glyph box on the Pixel Fold.
+            contentItem: RowLayout {
+                spacing: OvtStyle.spacing
+
+                MenuIcon {}
+                Label {
+                    text: qsTr("Menu")
+                    color: OvtStyle.text
+                }
+            }
             implicitWidth: OvtStyle.hitWidth(this)
             implicitHeight: 48
             onClicked: root.openMenu(this)
+        }
+    }
+
+    // The "☰" of the drawer and Menu buttons: three 2 dp bars in an 18 × 14 dp box, drawn rather than a font glyph.
+    component MenuIcon: Column {
+        spacing: 4
+
+        Repeater {
+            model: 3
+
+            Rectangle {
+                width: 18
+                height: 2
+                radius: 1
+                color: OvtStyle.text
+            }
         }
     }
 
