@@ -28,6 +28,29 @@ All 24 pictures of each clean stream match (MD5, CRC, checksum). With the hash S
 picture 17 reports `VER-0004`, and its declared and computed hashes differ in plane 0 only. With slice data of
 picture 17 damaged, pictures 17 to 23 report `VER-0004` and 0 to 16 match. The same for all three hash types.
 
+## Independent check of the CRC rewrite (x265 vs OVT)
+
+Question: are x265's chroma CRCs wrong, or is OVT's chroma CRC wrong? Evidence, 2026-12-22, system libde265 1.0.14
+(its own CRC code, hash check switched on with `DE265_DECODER_PARAM_BOOL_SEI_CHECK_HASH`; 20-line C driver that pushes
+the file, decodes it and prints errors and warnings):
+
+| Stream | libde265 |
+| --- | --- |
+| x265 `hash=1` (MD5), `hash=3` (checksum), as written | no error |
+| x265 `hash=2` (CRC), as written | `image checksum mismatch` |
+| `crc_clean.bit` (CRCs rewritten by `tools/h265_set_crc_sei.py`) | no error |
+| `md5_slice_f17.bit`, `checksum_slice_f17.bit`, `crc_slice_f17.bit` | `image checksum mismatch` |
+
+So an independent decoder rejects the original x265 CRC stream and accepts the rewritten one, and detects the slice
+damage for all three hash types. The luma CRC of the original stream equals ours; the chroma CRCs differ, and the
+bitwise D.3.19 computation in `tools/h265_set_crc_sei.py` (written from the specification text, not from
+`picture_hash.cpp`) equals OVT's `plane_crc` on every plane of every picture (the de265 run of
+`verify_picture_hash_de265`, CRC clean stream, passes on 24 pictures). Limit: libde265 did not flag the SEI-damaged
+streams (it appears to check hashes only once per stream or ignores the damaged value); that case is covered by OVT's
+comparator alone. No non-x265 CRC stream is available offline; the JCT-VC corpus streams that carry CRC hashes are
+fetched on the Mini and the clean-stream test over them is owed there (the HM plugin run of the same executable
+covers HM's own CRC computation on these streams).
+
 ## Owed: Mac Mini run (HM plugin)
 
 ```console
