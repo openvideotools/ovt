@@ -80,6 +80,8 @@ void nativeRead(JNIEnv* /*env*/, jclass /*clazz*/, jstring name, jobject reader)
   shell_bridge::read(QJniObject(name).toString().toUtf8(), [callback](const QVariant& value) {
     const QJniObject java = toJava(value);
     callback.callMethod<void>("onValue", "(Ljava/lang/Object;)V", java.object());
+    // A reader that threw must not leave a pending Java exception on the Qt thread (the next JNI call would abort).
+    QJniEnvironment().checkAndClearExceptions();
   });
 }
 
@@ -87,9 +89,10 @@ void nativeRead(JNIEnv* /*env*/, jclass /*clazz*/, jstring name, jobject reader)
 
 bool registerShellBridgeNatives() {
   const std::array<JNINativeMethod, 2> methods{{
-      {"write", "(Ljava/lang/String;Ljava/lang/Object;)V", reinterpret_cast<void*>(&nativeWrite)},  // NOLINT
+      {"write", "(Ljava/lang/String;Ljava/lang/Object;)V",
+       reinterpret_cast<void*>(&nativeWrite)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
       {"read", "(Ljava/lang/String;Lorg/openvideotools/studio/ShellValueReader;)V",
-       reinterpret_cast<void*>(&nativeRead)},  // NOLINT
+       reinterpret_cast<void*>(&nativeRead)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   }};
   QJniEnvironment env;
   const bool ok = env.registerNativeMethods("org/openvideotools/studio/ShellBridgeNative", methods.data(),
