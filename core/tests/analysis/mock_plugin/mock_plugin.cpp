@@ -397,6 +397,7 @@ const ovt_PlaybackDecoderApi kPlaybackApi = {
     mock_pb_flush_or_reset,
     mock_pb_next,
     mock_pb_frame_release,
+    0,  // caps: the mock cannot disable film grain (WI-1.507d)
 };
 
 }  // namespace

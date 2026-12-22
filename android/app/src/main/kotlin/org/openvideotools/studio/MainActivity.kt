@@ -19,6 +19,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -29,6 +30,7 @@ import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQuickView
 import org.qtproject.qt.android.QtSignalListener
 import java.util.function.Consumer
+import kotlin.math.roundToInt
 
 /**
  * The single Activity of OVT Studio (chapter 13 §13.4.4; WI-0.050). A plain Android Activity that embeds Qt Quick
@@ -80,6 +82,9 @@ class MainActivity : AppCompatActivity() {
     /** True once the QML root is READY: QtQuickView.setProperty needs the root (WI-A.451). */
     @Volatile
     private var shellReady = false
+
+    /** The last system-bar, cutout and keyboard insets (px), applied by [applyInsets]. */
+    private var windowInsets = Insets.NONE
 
     /**
      * The GUI state to save (WI-A.455): the saved instance state this Activity was created with until the QML root
@@ -136,7 +141,7 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         host.addView(hdrSurface, surfaceParams)
         host.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            val top = (view.height * SHELL_HEADER_FRACTION).toInt()
+            val top = windowInsets.top + ((view.height - windowInsets.top) * SHELL_HEADER_FRACTION).toInt()
             if (surfaceParams.topMargin != top) {
                 surfaceParams.topMargin = top
                 view.post { hdrSurface.layoutParams = surfaceParams } // not inside the layout pass
@@ -164,7 +169,8 @@ class MainActivity : AppCompatActivity() {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             val debugOverlay = DebugInfoOverlay(this, filePicker::pick, ::exportInfo, filePicker::reopen)
             overlay = debugOverlay
-            host.addView(debugOverlay, debugOverlay.topStartParams())
+            host.addView(debugOverlay, debugOverlay.topStartParams()) // applyInsets adds the system-bar margins
+            applyInsets()
         }
         recentFiles.addListener(recentListener)
 
@@ -180,33 +186,56 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Keeps the whole UI (Qt view, HDR surface, debug overlay) out of the system bars, the display cutout and the
-     * on-screen keyboard. With `targetSdk 36` Android always lays the window out edge-to-edge (API 35 made it the
-     * default, API 36 removed the opt-out), so without this the status bar icons covered the menu bar and toolbar and
-     * a tap there went to the system (Pixel Fold run, 2026-12-21). The host's padding moves every child; the insets
-     * are consumed so that Qt does not shrink its own available geometry a second time. The area behind the bars
-     * shows the window background (black, Theme.OVT), so the bar icons are drawn light.
+     * Keeps the UI out of the system bars, the display cutout and the on-screen keyboard. With `targetSdk 36` Android
+     * always lays the window out edge-to-edge (API 35 made it the default, API 36 removed the opt-out), so without this
+     * the status bar icons covered the menu bar and toolbar (Pixel Fold run, 2026-12-21).
+     *
+     * The Qt view itself stays at the window's origin and the QML root pads its header, content and footer by the
+     * insets (AndroidShell.qml `insetTop` and friends, in dp). Moving the view instead (host padding, #1182) broke
+     * every tap: Qt 6.8's touch path (androidjniinput.cpp touchAdd) maps a touch point with
+     * `QWindow::mapToGlobal(QPointF(x, y))`, which adds the window's position in device-independent pixels to a
+     * position in device pixels, so with a device pixel ratio of 2.625 and the view 110 px down every tap landed
+     * 26 dp above the finger (mouse events, mapped through the platform window, were right). The debug overlay and
+     * the HDR surface take the insets as margins. The insets are consumed so that Qt does not shrink its own available
+     * geometry a second time. The area behind the bars shows the window background (black, Theme.OVT), so the bar
+     * icons are drawn light.
      */
     private fun keepInsideSystemBars(host: FrameLayout) {
         WindowCompat.getInsetsController(window, window.decorView).apply {
             isAppearanceLightStatusBars = false
             isAppearanceLightNavigationBars = false
         }
-        ViewCompat.setOnApplyWindowInsetsListener(host) { view, insets ->
+        ViewCompat.setOnApplyWindowInsetsListener(host) { _, insets ->
             val bars =
                 insets.getInsets(
                     WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
                         WindowInsetsCompat.Type.ime(),
                 )
-            if (view.paddingLeft != bars.left ||
-                view.paddingTop != bars.top ||
-                view.paddingRight != bars.right ||
-                view.paddingBottom != bars.bottom
-            ) {
+            if (bars != windowInsets) {
                 Log.i(TAG, "OVT: window insets l=${bars.left} t=${bars.top} r=${bars.right} b=${bars.bottom}")
-                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                windowInsets = bars
+                applyInsets()
             }
             WindowInsetsCompat.CONSUMED
+        }
+    }
+
+    /** Hands [windowInsets] to the QML root (dp) and to the native siblings of the Qt view (margins in px). */
+    private fun applyInsets() {
+        val bars = windowInsets
+        overlay?.let { view ->
+            val params = view.layoutParams as? FrameLayout.LayoutParams ?: return@let
+            params.topMargin = bars.top
+            params.leftMargin = bars.left
+            params.rightMargin = bars.right
+            view.layoutParams = params
+        }
+        if (shellReady) {
+            val density = resources.displayMetrics.density.toDouble()
+            qtView.setProperty(SHELL_INSET_LEFT_PROPERTY, bars.left / density)
+            qtView.setProperty(SHELL_INSET_TOP_PROPERTY, bars.top / density)
+            qtView.setProperty(SHELL_INSET_RIGHT_PROPERTY, bars.right / density)
+            qtView.setProperty(SHELL_INSET_BOTTOM_PROPERTY, bars.bottom / density)
         }
     }
 
@@ -263,6 +292,7 @@ class MainActivity : AppCompatActivity() {
                 exposeShellTitle()
                 shellReady = true
                 pushWindowWidth(resources.configuration) // a resize while the QML loaded
+                applyInsets() // insets that arrived while the QML loaded
                 bindUiState()
             }
             QtQmlStatus.ERROR -> Log.e(TAG, "OVT-FATAL: the QML root $SHELL_QML failed to load")
@@ -363,6 +393,52 @@ class MainActivity : AppCompatActivity() {
         check(shellReady) { "the QML root is not READY" }
         qtView.setProperty(SHELL_RESTORE_PROPERTY, json)
     }
+
+    /**
+     * Test hook (WindowInsetsTest, WI-A.451): where the Qt view sits in the window and what the QML root pads, so that
+     * a test can check that the view stays full-window at the origin (Qt 6.8 maps touches wrongly otherwise, see
+     * [keepInsideSystemBars]) and that the root's insets are the window's.
+     */
+    @VisibleForTesting
+    internal fun shellGeometryForTest(): ShellGeometry {
+        check(shellReady) { "the QML root is not READY" }
+        val location = IntArray(2).also { qtView.getLocationInWindow(it) }
+        val host = qtView.parent as View
+        val density = resources.displayMetrics.density.toDouble()
+
+        fun insetPx(name: String): Int = ((qtView.getProperty<Number?>(name)?.toDouble() ?: 0.0) * density).roundToInt()
+        return ShellGeometry(
+            viewLeft = location[0],
+            viewTop = location[1],
+            viewWidth = qtView.width,
+            viewHeight = qtView.height,
+            windowWidth = window.decorView.width,
+            windowHeight = window.decorView.height,
+            hostPadding = Insets.of(host.paddingLeft, host.paddingTop, host.paddingRight, host.paddingBottom),
+            windowInsets = windowInsets,
+            shellInsets =
+                Insets.of(
+                    insetPx(SHELL_INSET_LEFT_PROPERTY),
+                    insetPx(SHELL_INSET_TOP_PROPERTY),
+                    insetPx(SHELL_INSET_RIGHT_PROPERTY),
+                    insetPx(SHELL_INSET_BOTTOM_PROPERTY),
+                ),
+        )
+    }
+
+    /** What [shellGeometryForTest] returns; every value in px. */
+    @VisibleForTesting
+    internal data class ShellGeometry(
+        val viewLeft: Int,
+        val viewTop: Int,
+        val viewWidth: Int,
+        val viewHeight: Int,
+        val windowWidth: Int,
+        val windowHeight: Int,
+        val hostPadding: Insets,
+        val windowInsets: Insets,
+        val shellInsets: Insets,
+    )
 
     override fun onStart() {
         super.onStart()
@@ -513,6 +589,12 @@ class MainActivity : AppCompatActivity() {
 
         /** Root property of AndroidShell.qml taking Configuration.screenWidthDp (WI-A.451). */
         const val SHELL_WIDTH_PROPERTY = "configurationWidthDp"
+
+        /** Root properties of AndroidShell.qml taking the system-bar insets in dp (WI-A.451, see keepInsideSystemBars). */
+        const val SHELL_INSET_LEFT_PROPERTY = "insetLeft"
+        const val SHELL_INSET_TOP_PROPERTY = "insetTop"
+        const val SHELL_INSET_RIGHT_PROPERTY = "insetRight"
+        const val SHELL_INSET_BOTTOM_PROPERTY = "insetBottom"
 
         /** Root signal of AndroidShell.qml carrying the GUI state as JSON after each change (WI-A.455). */
         const val SHELL_STATE_SIGNAL = "uiStateSaved"

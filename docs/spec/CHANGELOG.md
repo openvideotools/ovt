@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc111 — 2026-12-22
+
+WI-1.507c (`ovt dump` manifest-only views and PNG output): the schema part of the accepted `spec-question` answer #1223 (Fable reviewer comment 7939843277, item 1; a FlatBuffers schema change, logged for the owner's check-in). The CLI-grammar text of #1223 items 2–6 (§12.2.6 rows, the `CLI-0001`/`CLI-0006`/`CLI-0012` cases, the WI-1.507c block, §17.2 Q17 on FR-LNX-007) follows in spec-amendment pass 83. rc109 (spec-amendment pass 82, PR #1221) and rc110 (PR #1220) merged before this PR.
+
+- `core/schema/ovt_model.fbs` and `06-data-model.md` §6.3 (#1223 item 1): `DumpManifest` gains `info:[DumpFrameInfo]`, `pixels:[DumpPixel]`, `histograms:[DumpHistogram]` (ids appended, `schema_version` 1); NEW tables `ColorDescription` (member for member with `ovt_ColorDescription` except `struct_size`; `full_range:ubyte` 0/1 and `has_hdr10plus`/`has_dolby_vision:bool` as `ovt info` writes `tracks[].color`; `mdcv_primaries:[ushort]` the `[3][2]` array in memory order, `mdcv_white_point:[ushort]`), `DumpFrameInfo {frame, coded_size (Rect, x = y = 0), crop, chroma_format, bit_depth_luma, bit_depth_chroma, color}`, `DumpPixel {display_index, x, y, y_value, u, v}`, `DumpHistogram {frame, plane, bins}`. The `[ubyte]` struct-image convention of `TrackInfo.color`, `HdrReport.declared` and the metrics tables is unchanged. `docs/spec/schemas/DumpManifest.schema.json` and `ovt-cli-1.schema.json` regenerated.
+- `12-cli-and-api.md` §12.2.17: the `ovt dump` row lists the four tables.
+
+PATCH-level: additive schema members and tables; no C header change. `SPEC-ASSUMPTION(#1223)` markers in `cli/src/cmd/dump.cpp` and `cli/src/output/png_writer.cpp` drop after pass 83 (the FR-LNX-007 point stays open for the owner).
+
 ## 1.0.0-rc110 — 2026-12-22
 
 WI-1.508 part a (`ovt_stream_min_cvs_units` and `ovt_stream_extract`; the `ovt extract` CLI is WI-1.508b, §16.2.6 split accepted in #1215 and recorded in rc109) implementation PR, Definition of Done rule 5: one additive schema table the implementation needs; no interface the spec already names changes.

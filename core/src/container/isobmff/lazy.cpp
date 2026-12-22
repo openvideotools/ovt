@@ -133,8 +133,14 @@ std::vector<uint8_t> IsobmffReader::encryption(int track_index, uint64_t first, 
   if (!t) {
     return {};
   }
+  const fb::FragmentTimelineT* timeline = nullptr;
+  std::unique_lock lock(tables_mutex_, std::defer_lock);
+  if (has_moof_) {  // the timeline is kept once table() has built the fragment part
+    lock.lock();
+    timeline = &fragment_build(ordinal, nullptr, cancel).timeline;
+  }
   const flatbuffers::DetachedBuffer buf =
-      serialise(*build_encryption_map(file_, tree_.root, ordinal, *t, first, count, cancel));
+      serialise(*build_encryption_map(file_, tree_.root, ordinal, *t, timeline, first, count, cancel));
   const std::span<const uint8_t> bytes(buf.data(), buf.size());
   return {bytes.begin(), bytes.end()};
 }
