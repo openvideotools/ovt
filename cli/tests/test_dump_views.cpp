@@ -36,6 +36,7 @@
 #include "ovt/index.h"
 #include "ovt/io.h"
 #include "ovt/jobs.h"
+#include "ovt_model_generated.h"
 #if defined(OVT_CLI_WITH_RENDER_PROBE)
 #include "ovt/render/export.h"
 #include "ovt/render/picture.h"

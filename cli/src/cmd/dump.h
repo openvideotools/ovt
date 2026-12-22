@@ -20,12 +20,17 @@
 #include "exit_codes.h"
 #include "output/envelope.h"
 #include "ovt/color.h"
-#include "ovt_model_generated.h"
 
 namespace ovt::cli {
 class Cli;
 struct Globals;
 }  // namespace ovt::cli
+
+// The generated FlatBuffers header stays out of this header: tools/gen_completions.cpp includes it under ovt::flags,
+// whose -Werror=useless-cast the generated code does not pass.
+namespace ovt::fb {
+struct ColorDescriptionT;
+}  // namespace ovt::fb
 
 namespace ovt::cli::cmd {
 
