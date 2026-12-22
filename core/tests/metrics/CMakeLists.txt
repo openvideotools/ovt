@@ -12,6 +12,7 @@ add_executable(
   abi_header_c.c
   metrics_golden_suite.cpp
   test_metric_abi.cpp
+  test_metrics_align.cpp
   test_metric_job.cpp
   test_metrics_jobspec.cpp
   test_metrics_maps.cpp

@@ -36,6 +36,8 @@ target_sources(
           normalize/frame_pairing.cpp
           normalize/normalization_config.cpp
           normalize/pipeline.cpp
+          align/signature.cpp
+          align/temporal.cpp
           pool/grouping.cpp
           pool/pooling.cpp
           pool/scene_cut.cpp
