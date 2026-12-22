@@ -385,12 +385,14 @@ class Stream:
         """Analyses frames ``first`` to ``last`` (both included) one after another. With ``order="display"`` each
         frame is analysed when the iterator reaches it, so :meth:`~ovt.FrameAnalysis.plane` is available while that
         frame is current; with ``order="decode"`` one native call decodes the whole range first and only the planes
-        of its last 4 frames remain readable.
+        of its last 4 frames remain readable (the session is busy during that call). A plane view of one frame must
+        be deleted or copied before the iterator advances, or the next step raises ``RuntimeError``.
 
         Example::
 
-            for fa in s.analyze_range(0, 9):
-                print(fa.frame.id.display_index, fa.grid.qp.mean())
+            for fa in s.analyze_range(0, 9, planes=["recon"]):
+                y = fa.plane().copy()      # a copy may outlive the loop step; the view itself may not
+                print(fa.frame.id.display_index, fa.grid.qp.mean(), y.mean())
         """
         from ovt import _analysis
 

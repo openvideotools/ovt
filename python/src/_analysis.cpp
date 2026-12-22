@@ -104,9 +104,16 @@ class Analysis {
     explicit Exclusive(Analysis& a)
         : stream_guard(*stream_ref(a.stream_).busy, "Stream"), self_guard(a.busy_, "Analysis") {
       if (a.views_.load() != 0) {
+        // A view may only be waiting for the cycle collector (an exception traceback, a notebook's output history).
+        py::module_::import("gc").attr("collect")();
+      }
+      if (const int live = a.views_.load(); live != 0) {
         throw std::runtime_error(
-            "plane views of an earlier analysis are still alive: the next analysis call reclaims their memory. "
-            "Delete them first or take a copy with .copy()");
+            std::to_string(live) +
+            " plane view(s) of an earlier analysis are still alive, and the next analysis call reclaims their memory. "
+            "Release them first: del the array (and any slice of it), or keep a copy with .copy(); an IPython/Jupyter "
+            "Out[] or _ history entry also holds a view (%reset -f out, or del Out[n]); gc.collect() clears reference "
+            "cycles");
       }
     }
     BusyGuard stream_guard;

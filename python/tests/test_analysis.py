@@ -165,6 +165,29 @@ def test_plane_views(stream: Any) -> None:
 
 
 @needs_plugin
+def test_slice_keeps_the_block_until_deleted(stream: Any) -> None:
+    fa = stream.analyze(2, planes=["recon"])
+    y = fa.plane()
+    part = y[1:3, ::2]
+    del y
+    with pytest.raises(RuntimeError, match=r"1 plane view\(s\).*\.copy\(\).*IPython.*gc\.collect"):
+        stream.analyze(3)
+    del part
+    assert stream.analyze(3).frame is not None
+
+
+@needs_plugin
+def test_analyze_range_loop_with_a_held_view_raises(stream: Any) -> None:
+    with pytest.raises(RuntimeError, match="analyze_range"):
+        for fa in stream.analyze_range(1, 3, planes=["recon"]):
+            y = fa.plane()  # still alive when the iterator advances
+    del y
+    for fa in stream.analyze_range(1, 3, planes=["recon"]):
+        y = fa.plane().copy()  # a copy is fine
+        assert y.flags.owndata
+
+
+@needs_plugin
 def test_plane_view_survives_container_close(stream: Any) -> None:
     fa = stream.analyze(2, planes=["recon"])
     y = fa.plane()

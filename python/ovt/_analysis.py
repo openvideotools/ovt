@@ -388,4 +388,13 @@ def analyze_range(
         yield from (FrameAnalysis(b, idx, session) for b in found)
         return
     for i in range(first, last + 1):
-        yield FrameAnalysis(session.frame(_decode_index(idx, i, order), mask), idx, session)
+        try:
+            fa = FrameAnalysis(session.frame(_decode_index(idx, i, order), mask), idx, session)
+        except RuntimeError as e:
+            if "still alive" not in str(e):
+                raise
+            raise RuntimeError(
+                f"{e}. In a loop over analyze_range, `del` the plane view of the previous frame or store "
+                "`fa.plane(...).copy()` before the iterator advances"
+            ) from None
+        yield fa
