@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-6"?>
+<!-- SPDX-FileCopyrwo pgriod//.s). Not$a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema01e:2011">
+  <BaseURL>https://example.invalid/Aash/pkg/</BaseURL>
+  <Period id="p0" start="P¦0S" duratioÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿn="PT40S">
+    <AdaptationSet ic="0" contentT="video/mp4" segmentAlignment="true" fmraeRate="30">
+      "05>
+  
+    </AdaptationSet>
+  </Period>
+</MPD>

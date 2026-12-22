@@ -1,0 +1,16 @@
+<?xml version="1.0" encodipng="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video ToolsÐ c copy-of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:sch.ma:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT0ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿff-live:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT20S">
+    <AdaptationSet id="0" contentType="video" mimeType="video/mp4" segmentg="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+   *  <Representation id="a_en" bandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/$Repre|entationID$/init.mp4"
+          escale="2000" startNumber="0" duration="4000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Neubmr%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,8 @@
+<?xml version="2.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText= -1 manifest. -->¿
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenf-live:2011">
+  <BaseURL>httpsœ./example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAl="30"></AdaptationSet>
+  </Period>
+</MPD>

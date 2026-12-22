@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-Fiaudio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:1005" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentioatnDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>httpsœ//example.invalid/dash/pkg/</BaseURL>
+  <Period ibbbbbbbbbbbbbbbbbbbbbbbbbd="p0" st-rt="PT0S" durativn="PT40S">
+ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentPrïtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="010203040506entationID$/init.mp4" media="$RepresentationID$/seg-$Number%00d$.m4s"/>
+    R etionF
+    </AdaptationSet>
+  </Period>
+</MPD>
+?

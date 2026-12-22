@@ -1,0 +1,21 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": "3b424950575e656c737a81,
+        "CuQpOffsetCr": 0,
+        "quant_group_x": 8,
+        "quant_group_y": 0,
+        "intra_chroma_pred_mode": [
+          4
+        ],
+        "IntraPredModeC": [
+          26
+        ],
+        _btc"iount_x8": 288
+      }
+    },
+red": "Intra",
+      "skip": false,
+      "merge_or_direct": false,
+
+}
