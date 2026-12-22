@@ -6,10 +6,12 @@
 #include "metrics/align/temporal.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
-#include <cstdio>
 #include <cstdlib>
+#include <iomanip>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <utility>
 
@@ -18,10 +20,10 @@
 namespace ovt::metrics::align {
 namespace {
 
-constexpr uint32_t kMinPairs = 8;                   // N_o >= 8, else the candidate is skipped
-constexpr int kGopSearchFrames = 3;                 // K for per-GOP re-alignment (step 7)
-constexpr uint32_t kGopProbeFrames = 60;            // P = min(GOP length, 60)
-constexpr int kDriftPer1000[] = {0, -1, 1, -2, 2};  // 0 first: a tie keeps the no-drift candidate
+constexpr uint32_t kMinPairs = 8;                                // N_o >= 8, else the candidate is skipped
+constexpr int kGopSearchFrames = 3;                              // K for per-GOP re-alignment (step 7)
+constexpr uint32_t kGopProbeFrames = 60;                         // P = min(GOP length, 60)
+constexpr std::array<int, 5> kDriftPer1000 = {0, -1, 1, -2, 2};  // 0 first: a tie keeps the no-drift candidate
 
 // Lazily fetched signatures of one stream and their squared norms.
 class SigCache {
@@ -45,7 +47,7 @@ class SigCache {
       if (!s) {
         return Result<void>::error(s.status(), s.message());
       }
-      sig_[k] = std::move(s.value());
+      sig_[k] = s.value();
       double n2 = 0.0;
       for (const float v : sig_[k]) {
         n2 += static_cast<double>(v) * static_cast<double>(v);
@@ -222,10 +224,10 @@ Result<void> realign_gops(const TemporalConfig& cfg, const TemporalInputs& in, S
 }
 
 std::string low_confidence_message(const AlignmentReport& r, double min_confidence) {
-  char buf[160];
-  std::snprintf(buf, sizeof buf, "alignment confidence %.3f below %g; using offset %d", r.confidence, min_confidence,
-                r.offset_frames);
-  return buf;
+  std::ostringstream os;
+  os << "alignment confidence " << std::fixed << std::setprecision(3) << r.confidence << " below " << std::defaultfloat
+     << min_confidence << "; using offset " << r.offset_frames;
+  return os.str();
 }
 
 // SPEC-ASSUMPTION(#1210): VQ-ALIGN-0004 (Reviewer D, ruling 4) is the temporal-offset warning: raised in auto mode

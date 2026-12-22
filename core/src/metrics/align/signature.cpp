@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <span>
 #include <vector>
 
 namespace ovt::metrics::align {
@@ -17,12 +18,12 @@ uint32_t cell_of(uint32_t x, uint32_t n, uint32_t cells) noexcept {
   return static_cast<uint32_t>((static_cast<uint64_t>(2) * x + 1) * cells / (static_cast<uint64_t>(2) * n));
 }
 
-uint32_t read_sample(const uint8_t* row, uint32_t x, uint8_t sample_bytes) noexcept {
+uint32_t read_sample(std::span<const uint8_t> row, uint32_t x, uint8_t sample_bytes) noexcept {
   if (sample_bytes == 1) {
     return row[x];
   }
   uint16_t v = 0;
-  std::memcpy(&v, row + static_cast<size_t>(x) * 2, sizeof v);
+  std::memcpy(&v, row.subspan(static_cast<size_t>(x) * 2, sizeof v).data(), sizeof v);
   return v;
 }
 
@@ -33,6 +34,13 @@ Result<Signature> compute_signature(const uint8_t* luma, ptrdiff_t stride_bytes,
   if (luma == nullptr || width == 0 || height == 0 || (sample_bytes != 1 && sample_bytes != 2)) {
     return Result<Signature>::error(OVT_E_INVALID_ARG, "signature: empty plane or unsupported sample size");
   }
+  // The plane as a span: the last row needs only width samples, not a full stride.
+  const size_t row_bytes = static_cast<size_t>(width) * sample_bytes;
+  const std::span<const uint8_t> plane(luma,
+                                       static_cast<size_t>(height - 1) * static_cast<size_t>(stride_bytes) + row_bytes);
+  const auto row_of = [&](uint32_t y) {
+    return plane.subspan(static_cast<size_t>(y) * static_cast<size_t>(stride_bytes), row_bytes);
+  };
   std::vector<uint32_t> col_cell(width);
   for (uint32_t x = 0; x < width; ++x) {
     col_cell[x] = cell_of(x, width, kSignatureWidth);
@@ -40,7 +48,7 @@ Result<Signature> compute_signature(const uint8_t* luma, ptrdiff_t stride_bytes,
   std::array<uint64_t, kSignatureSize> sum{};
   std::array<uint64_t, kSignatureSize> count{};
   for (uint32_t y = 0; y < height; ++y) {
-    const uint8_t* row = luma + static_cast<ptrdiff_t>(y) * stride_bytes;
+    const auto row = row_of(y);
     const size_t base = static_cast<size_t>(cell_of(y, height, kSignatureHeight)) * kSignatureWidth;
     for (uint32_t x = 0; x < width; ++x) {
       sum[base + col_cell[x]] += read_sample(row, x, sample_bytes);
@@ -58,7 +66,7 @@ Result<Signature> compute_signature(const uint8_t* luma, ptrdiff_t stride_bytes,
       } else {
         const uint32_t sx = std::min(width - 1, (2 * cx + 1) * width / (2 * kSignatureWidth));
         const uint32_t sy = std::min(height - 1, (2 * cy + 1) * height / (2 * kSignatureHeight));
-        v = read_sample(luma + static_cast<ptrdiff_t>(sy) * stride_bytes, sx, sample_bytes);
+        v = read_sample(row_of(sy), sx, sample_bytes);
       }
       sig[k] = static_cast<float>(v);
       mean += static_cast<double>(sig[k]);
