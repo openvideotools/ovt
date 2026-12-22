@@ -1148,7 +1148,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | DEC | FR-DEC-005 | 1 | must | WI-1.121 |
 | DEC | FR-DEC-006 | 1 | must | WI-2.171, WI-2.171d |
 | DEC | FR-DEC-007 | 1 | must | WI-1.574, WI-2.171, WI-2.171b, WI-2.171c |
-| DEC | FR-DEC-008 | 1 | must | WI-1.507, WI-1.507b, WI-2.171, WI-2.171c |
+| DEC | FR-DEC-008 | 1 | must | WI-1.507, WI-1.507b, WI-1.507c, WI-1.507d, WI-2.171, WI-2.171c |
 | DEC | FR-DEC-009 | 1 | must | WI-1.455, WI-1.456 |
 | DEC | FR-DEC-010 | 2 | should | WI-2.151, WI-2.152 |
 | DEC | FR-DEC-011 | 2 | must | WI-1.121, WI-2.484 |
@@ -1272,7 +1272,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-004 | 1 | must | WI-1.503, WI-1.510 |
 | CLI | FR-CLI-005 | 1 | must | WI-1.504 |
 | CLI | FR-CLI-006 | 1 | must | WI-1.505 |
-| CLI | FR-CLI-007 | 1 | must | WI-1.507, WI-1.507b, WI-2.521 |
+| CLI | FR-CLI-007 | 1 | must | WI-1.507, WI-1.507b, WI-1.507c, WI-1.507d, WI-2.521 |
 | CLI | FR-CLI-008 | 2 | should | WI-2.521 |
 | CLI | FR-CLI-009 | 3 | must | WI-3.530 |
 | CLI | FR-CLI-010 | 1 | must | WI-1.500 |
