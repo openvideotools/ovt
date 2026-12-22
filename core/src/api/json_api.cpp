@@ -219,7 +219,7 @@ OVT_API ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_B
   });
 }
 
-// SPEC-ASSUMPTION(#1199): a/b are the structural_diff() renderings, so `path: a != b` is the WI-0.085 line. The
+// #1199 (rc107): a/b are the structural_diff() renderings, so `path: a != b` is the WI-0.085 line. The
 // buffers are not canonicalised first: structural_diff() already treats an absent field as its default and an absent
 // string or vector as an empty one, which is what comparing the canonical forms gives (§12.3.8 "canonicalises").
 OVT_API ovt_status ovt_fb_structural_diff(const uint8_t* a, size_t a_len, const uint8_t* b, size_t b_len,

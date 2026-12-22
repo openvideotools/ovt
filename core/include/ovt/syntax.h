@@ -69,7 +69,7 @@ OVT_API ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_B
  * its common prefix is compared element by element); `a` and `b` render the two values as text: numbers in decimal,
  * enums by value name, strings in double quotes, `<absent>` / `<present>` for a table present on one side only.
  * `path + ": " + a + " != " + b` is the line `ovt dump --diff` prints. Deterministic (§0.7.5).
- * SPEC-ASSUMPTION(#1199): the rendering of `a` and `b`.
+ * The rendering of `a` and `b` is #1199 (rc107).
  *
  * @param a          The first buffer: finished, not size-prefixed; owned by the caller, only read during the call.
  * @param a_len      Its size in bytes.

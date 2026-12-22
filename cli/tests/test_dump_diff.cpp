@@ -225,7 +225,7 @@ TEST_CASE("ovt dump --diff errors (#1199)", "[cli][dump]") {
   check({"--diff", p.a, (p.d.dir / "missing.fa").string()}, 3, "CLI-0009");
   check({"--diff", p.a, p.d.put("junk.bin", std::string_view("not a record at all"))}, 4, "not a recognised record");
   const std::string two = "[" + to_json(fixture_with_qp(1)) + "," + to_json(fixture_with_qp(2)) + "]";
-  check({"--diff", p.a, p.d.put("two.json", two)}, 4, "more than one record");
+  check({"--diff", p.a, p.d.put("two.json", two)}, 4, "not a recognised record");
   check({"--diff", p.a, p.d.put("bad.json", std::string_view("{\"frame\":"))}, 5, "not valid JSON");
 
   // Different root types: one root_type difference, decided before the entry point is called.

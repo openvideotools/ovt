@@ -12,7 +12,7 @@
 // stdout and the envelope to stderr as one JSON line. (3) The MD5 covers the bytes written (after --crop, --bitdepth
 // and --plane). (4) Y4M: FFmpeg's C tags, F from the first two shown frames' pts (else 25:1), every plane at the luma
 // depth; a format change mid-stream ends a Y4M dump with exit 4.
-// SPEC-ASSUMPTION(#1199): --diff is WI-1.507b (cmd/dump_diff.cpp); --png/--png16/--range, --info, --pixel and
+// #1199 (rc107): --diff is WI-1.507b (cmd/dump_diff.cpp); --png/--png16/--range, --info, --pixel and
 // --histogram arrive with WI-1.507c, --no-film-grain with WI-1.507d, and `--order decode` with WI-2.521: until then
 // they are unknown options (CLI-0001).
 

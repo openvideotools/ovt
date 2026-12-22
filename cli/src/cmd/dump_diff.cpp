@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// `ovt dump --diff <A> <B>` (chapter 12 §12.2.6, WI-1.507b). SPEC-ASSUMPTION(#1199): the Fable ruling of #1199 until
-// the spec pass folds it: the inputs and their detection (item 3: JSON, zstd, fb stream, bare record by file
-// identifier; unreadable file CLI-0009 exit 3, unrecognised or several records CLI-0009 exit 4, two root types exit 8
-// with one `root_type` difference), `--format fb` = CLI-0006 (item 2), a/b = the structural_diff() renderings (item 4).
+// `ovt dump --diff <A> <B>` (chapter 12 §12.2.6, WI-1.507b). Spec rules of #1199 (rc107): the inputs and their
+// detection (JSON, zstd, fb stream, bare record by file identifier; unreadable file CLI-0009 exit 3, unrecognised or
+// several records CLI-0009 exit 4, two root types exit 8 with one `root_type` difference), `--format fb` = CLI-0006,
+// a/b = the structural_diff() renderings.
 
 #include "cmd/dump_diff.h"
 
@@ -105,8 +105,9 @@ DiffLoadError not_recognised() {
   return DiffLoadError{ExitCode::Unsupported, "not a recognised record"};
 }
 
+// §12.2.6 (#1199): a JSON or stream with more than one record gets the same message.
 DiffLoadError several_records() {
-  return DiffLoadError{ExitCode::Unsupported, "holds more than one record"};
+  return not_recognised();
 }
 
 // The plain form of a size-prefixed record [size][root][id][data...]: [root + 4][id][4 zero bytes][data...]. Dropping
