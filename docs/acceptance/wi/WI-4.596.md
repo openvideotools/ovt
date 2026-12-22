@@ -77,6 +77,8 @@ rewritten CRCs.
 - Frame 0: 4 908 cells differ; first at cell 8 (x4 8, y4 0): got 31, want 34.
 - Frame 1: 3 052 cells differ; first at cell 88 (x4 88, y4 0): got 3, want 6.
 
-Both first mismatches agree with the 4:2:2 chroma mode mapping of H.265 Table 8-3 (34 to 31, 6 to 3), which would mean
-the plugin reports the mapped mode and `hm_cu_dump` the signalled one; not verified in code. **AT1 is not met until
-#1247 is fixed.** The golden, the test and the plugin are left unchanged here.
+Both first mismatches are Table 8-3 entries (34 to 31, 6 to 3). Reviewer D's ruling (PR #1244): the plugin is right
+(chapter 06 §6.2 defines `intra_mode_c` as `IntraPredModeC` after the 4:2:2 mapping) and the oracle normaliser
+`hm_grid.py` was wrong, because it copied HM's raw value. Fixed in this PR: `hm_grid.py` maps 4:2:2 frames through
+Table 8-3 (resolving `DM_CHROMA_IDX` first), with fixtures in `tools/tests/test_normalizers.py`, and the golden is
+regenerated from the unchanged raw dump. AT1 stays open until the Mini reruns 33 of 33 on the regenerated golden.
