@@ -729,7 +729,6 @@ table FrameHash     { frame:FrameId; md5:string; }                              
 table DumpOutput    { stage:PlaneStage; path:string; container:string; width:uint; height:uint; chroma_format:ubyte; bit_depth:ubyte;
                       frames_written:uint; md5:[FrameHash];
                       sequence_md5:string; }                                           // used by chapter 12 §12.2.6; sequence_md5 = MD5 over all per-frame hashed bytes in output order (`--md5` last line `sequence,<md5>`)
-// SPEC-ASSUMPTION(#1223): the three `ovt dump` view tables and the ColorDescription table (WI-1.507c).
 table ColorDescription { primaries:ubyte; transfer:ubyte; matrix:ubyte; full_range:ubyte /* 0/1, as `ovt info` tracks[].color */; chroma_siting:ubyte; chroma_format:ubyte; bit_depth:ubyte;
                          mdcv_primaries:[ushort] /* the struct's [3][2] array in memory order: Rx,Ry,Gx,Gy,Bx,By (§0.5.6), 0.00002 units; empty when absent */; mdcv_white_point:[ushort] /* 2 values; empty when absent */;
                          mdcv_max_luminance:uint; mdcv_min_luminance:uint; max_cll:ushort; max_fall:ushort;
