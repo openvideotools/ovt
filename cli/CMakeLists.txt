@@ -46,6 +46,7 @@ add_library(
   src/output/fb_json.cpp
   src/output/fb_writer.cpp
   src/output/framemd5.cpp
+  src/output/png_writer.cpp
   src/output/csv_writer.cpp
   src/output/text_writer.cpp
   src/output/tree_flatten.cpp
@@ -60,20 +61,25 @@ target_include_directories(ovt_cli_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" 
 target_link_libraries(ovt_cli_lib PUBLIC ovt::core ${CLI11_TARGET} ${fmt_TARGET} ${flatbuffers_TARGET}
                       PRIVATE ovt::flags ovt_schemas ${nlohmann_json_TARGET} ${zstd_TARGET} ${hwy_TARGET})
 
-# `ovt doctor` probes the GPU and display through ovt_render_probe_json() of libovt-render (chapter 12 §12.2.16). Default
-# ON on desktop when the render library is built, OFF on Android; without it `doctor` reports the probe as unavailable.
+# `ovt doctor` probes the GPU and display through ovt_render_probe_json() of libovt-render (chapter 12 §12.2.16) and
+# `ovt dump --png`/`--png16` render through its offscreen VideoSurface (§12.2.6, WI-1.507c, #1223). Default ON on
+# desktop when the render library is built, OFF on Android; without it `doctor` reports the probe as unavailable and
+# `dump --png` exits 4 (CLI-0012).
 if(ANDROID)
   set(_ovt_cli_render_probe_default OFF)
 else()
   set(_ovt_cli_render_probe_default ON)
 endif()
-option(OVT_CLI_WITH_RENDER_PROBE "Link ovt_render into the CLI for the `ovt doctor` GPU and display probe"
+option(OVT_CLI_WITH_RENDER_PROBE "Link ovt_render into the CLI for the `ovt doctor` GPU probe and `ovt dump --png`"
        ${_ovt_cli_render_probe_default})
 if(OVT_CLI_WITH_RENDER_PROBE AND TARGET ovt_render)
   target_link_libraries(ovt_cli_lib PRIVATE ovt::render)
   target_compile_definitions(ovt_cli_lib PRIVATE OVT_CLI_WITH_RENDER_PROBE=1)
 elseif(OVT_CLI_WITH_RENDER_PROBE)
-  message(STATUS "OVT_CLI_WITH_RENDER_PROBE: OVT_BUILD_RENDER is off, `ovt doctor` skips the GPU probe")
+  message(
+    STATUS
+      "OVT_CLI_WITH_RENDER_PROBE: OVT_BUILD_RENDER is off, `ovt doctor` skips the GPU probe and `ovt dump --png` is unavailable"
+  )
 endif()
 target_compile_definitions(ovt_cli_lib PUBLIC "OVT_CLI_NAME_VALUE=\"${OVT_CLI_NAME}\""
                            PRIVATE "OVT_CLI_VERSION_VALUE=\"${PROJECT_VERSION}${OVT_VERSION_SUFFIX}\"")
@@ -136,9 +142,15 @@ if(OVT_BUILD_TESTS)
     tests/test_index.cpp
     tests/test_dump.cpp
     tests/test_dump_diff.cpp
+    tests/test_dump_views.cpp
     $<TARGET_OBJECTS:ovt_cli_completions>)
   target_link_libraries(ovt_tests_cli PRIVATE ovt_cli_lib ovt::flags ovt_schemas ovt_test_support
                                               ${nlohmann_json_TARGET} ${zstd_TARGET} ${Catch2_TARGET})
+  if(OVT_CLI_WITH_RENDER_PROBE AND TARGET ovt_render)
+    # WI-1.507c AT2 renders the reference PNG itself through libovt-render's offscreen surface.
+    target_link_libraries(ovt_tests_cli PRIVATE ovt::render)
+    target_compile_definitions(ovt_tests_cli PRIVATE OVT_CLI_WITH_RENDER_PROBE=1)
+  endif()
   target_include_directories(ovt_tests_cli PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
   target_compile_definitions(
     ovt_tests_cli

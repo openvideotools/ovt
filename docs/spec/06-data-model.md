@@ -851,7 +851,16 @@ table FrameHash     { frame:FrameId; md5:string; }                              
 table DumpOutput    { stage:PlaneStage; path:string; container:string; width:uint; height:uint; chroma_format:ubyte; bit_depth:ubyte;
                       frames_written:uint; md5:[FrameHash];
                       sequence_md5:string; }                                           // used by chapter 12 §12.2.6; sequence_md5 = MD5 over all per-frame hashed bytes in output order (`--md5` last line `sequence,<md5>`)
-table DumpManifest  { outputs:[DumpOutput]; decoder_id:string; decoder_version:string; order:string; crop:bool; }   // used by chapter 12 §12.2.6
+table ColorDescription { primaries:ubyte; transfer:ubyte; matrix:ubyte; full_range:ubyte /* 0/1, as `ovt info` tracks[].color */; chroma_siting:ubyte; chroma_format:ubyte; bit_depth:ubyte;
+                         mdcv_primaries:[ushort] /* the struct's [3][2] array in memory order: Rx,Ry,Gx,Gy,Bx,By (§0.5.6), 0.00002 units; empty when absent */; mdcv_white_point:[ushort] /* 2 values; empty when absent */;
+                         mdcv_max_luminance:uint; mdcv_min_luminance:uint; max_cll:ushort; max_fall:ushort;
+                         has_hdr10plus:bool; has_dolby_vision:bool; dv_profile:ubyte; dv_level:ubyte; }   // the JSON image of ovt_ColorDescription (§0.5.6) as a table, member for member; used by chapter 12 §12.2.6 (`ovt dump --info`)
+table DumpFrameInfo { frame:FrameId; coded_size:Rect /* x = y = 0 */; crop:Rect; chroma_format:ubyte; bit_depth_luma:ubyte; bit_depth_chroma:ubyte /* 0 for 4:0:0 */;
+                      color:ColorDescription; }                                        // used by chapter 12 §12.2.6 (`ovt dump --info`): one per selected frame
+table DumpPixel     { display_index:uint; x:uint; y:uint; y_value:int; u:int; v:int; }  // used by chapter 12 §12.2.6 (`ovt dump --pixel`): coded coordinates, chroma at (x >> sub_x, y >> sub_y); u = v = -1 for 4:0:0
+table DumpHistogram { frame:FrameId; plane:ubyte; bins:[uint]; }                       // used by chapter 12 §12.2.6 (`ovt dump --histogram`): 2^bit_depth bins of the plane over the cropped frame
+table DumpManifest  { outputs:[DumpOutput]; decoder_id:string; decoder_version:string; order:string; crop:bool;
+                      info:[DumpFrameInfo]; pixels:[DumpPixel]; histograms:[DumpHistogram]; }   // used by chapter 12 §12.2.6; info/pixels/histograms are the --info/--pixel/--histogram views (WI-1.507c, #1223)
 table ExtractManifest { path:string; format:string; units:[uint]; bytes:ulong; frames:[FrameId]; decode_chain_length:uint; }   // used by chapter 12 §12.2.7
 table PluginInfo    { id:string; kind:string /* "analysis","metric","decoder" */; codec:Codec; version:string; license:string;
                       abi_version:uint; path:string /* "(built-in)" for static */; sha256:string; plane_stages:[string]; grid_fields:[string];

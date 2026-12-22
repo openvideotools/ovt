@@ -726,7 +726,7 @@ All result tables are FlatBuffers tables owned by chapter 06; the CLI adds **no*
 | Table (namespace `ovt.fb`) | Schema file / section | Used by |
 |---|---|---|
 | `CliEnvelope` (`"OVTE"`) | `ovt_model.fbs`, chapter 06 §6.3 "CLI / API report tables" | every `fb`/`json` stream (§12.1.4) |
-| `DumpManifest`, `DumpOutput`, `FrameHash` | same | `ovt dump` (§12.2.6) |
+| `DumpManifest`, `DumpOutput`, `FrameHash`, `DumpFrameInfo`, `DumpPixel`, `DumpHistogram`, `ColorDescription` | same | `ovt dump` (§12.2.6; the last four are the `--info`/`--pixel`/`--histogram` views, WI-1.507c, #1223) |
 | `ExtractManifest` | same | `ovt extract` (§12.2.7) |
 | `PluginInfo`, `PluginList` (`"OVTP"`) | same | `ovt plugins` (§12.2.14), `ovt doctor` |
 | `HdrReport`, `HdrFrameMeasure`, `HdrDynamicRecord` | same | `ovt hdr` (§12.2.11) |

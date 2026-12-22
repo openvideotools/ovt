@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // `ovt dump` / `ovt decode` (chapter 12 §12.2.6, WI-1.507): decoded pictures of the playback path (`--stage recon`)
-// written as Y4M or headerless planar YUV, with per-frame and sequence MD5 and the DumpManifest result.
+// written as Y4M, headerless planar YUV or PNG, with per-frame and sequence MD5, the --info/--pixel/--histogram views
+// and the DumpManifest result.
 
 #ifndef OVT_CLI_CMD_DUMP_H
 #define OVT_CLI_CMD_DUMP_H
@@ -10,6 +11,7 @@
 #include <CLI/CLI.hpp>
 
 #include <cstdio>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -17,6 +19,8 @@
 #include "cmd/cache.h"  // UsageIssue
 #include "exit_codes.h"
 #include "output/envelope.h"
+#include "ovt/color.h"
+#include "ovt_model_generated.h"
 
 namespace ovt::cli {
 class Cli;
@@ -47,6 +51,13 @@ struct DumpArgs {
   std::vector<std::string> frames;
   int seek = -1;
   std::vector<std::string> diff;  // --diff <A> <B> (WI-1.507b, cmd/dump_diff.h)
+  // WI-1.507c (#1223): manifest-only views and PNG output.
+  bool info = false;
+  std::vector<std::string> pixels;  // --pixel x,y (repeatable)
+  std::string histogram;            // --histogram y|u|v ("" = none)
+  bool png = false;                 // --png = --container png
+  bool png16 = false;               // --png16 = --container png16
+  std::string range = "auto";       // --range auto|full|limited (png only)
 };
 
 // Adds `dump` (alias `decode`) to cli.app().
@@ -71,6 +82,9 @@ struct DumpOutcome {
   bool write_failed = false;
   std::string failed_path;  // the file a write failed on (CLI-0004)
 };
+
+// The §6.3 ColorDescription table of ovt_ColorDescription, member for member except struct_size (WI-1.507c, #1223).
+std::unique_ptr<fb::ColorDescriptionT> color_description_table(const ovt_ColorDescription& c);
 
 [[nodiscard]] DumpOutcome run_dump(const DumpArgs& args, const Globals& g, const DumpStreams& io);
 
