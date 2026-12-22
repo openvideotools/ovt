@@ -236,7 +236,7 @@ std::string low_confidence_message(const AlignmentReport& r, double min_confiden
 AlignDiagnostic offset_diagnostic(int offset) {
   const std::string o = std::to_string(offset);
   return {"VQ-ALIGN-0004", 1,
-          "distorted stream is offset by " + o + " frames (dist frame i <-> ref frame i + " + o + ")"};
+          "distorted stream is offset by " + o + " frames (dist frame i ↔ ref frame i + " + o + ")"};
 }
 
 std::vector<AlignDiagnostic> diagnostics_of(const AlignmentReport& r, double min_confidence) {

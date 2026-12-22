@@ -120,6 +120,7 @@ TEST_CASE("metrics_align_leading_drop: +7 with confidence >= 0.5", "[metrics][al
   REQUIRE(diag.size() == 1);  // a non-zero offset was applied
   CHECK(diag[0].code == "VQ-ALIGN-0004");
   CHECK(diag[0].severity == 1);
+  CHECK(diag[0].message == "distorted stream is offset by 7 frames (dist frame i ↔ ref frame i + 7)");
   // Deterministic: a second run gives the identical report.
   AlignmentReport r2;
   std::vector<AlignDiagnostic> diag2;
@@ -158,7 +159,7 @@ TEST_CASE("per-GOP re-alignment finds duplicated frames at the next RAP", "[metr
   CHECK(r.segments == expected);
   REQUIRE(diag.size() == 1);  // one change, at the RAP
   CHECK(diag[0].code == "VQ-ALIGN-0004");
-  CHECK(diag[0].message.find("offset by -3 frames") != std::string::npos);
+  CHECK(diag[0].message == "distorted stream is offset by -3 frames (dist frame i ↔ ref frame i + -3)");
 }
 
 TEST_CASE("flat streams are undetermined with offset 0", "[metrics][align][fast]") {
