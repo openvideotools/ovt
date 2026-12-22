@@ -112,7 +112,9 @@ class NormalizedFrame {
   friend class NormalizationPipeline;
   ovt_MetricPlanes planes_{};
   std::array<std::vector<uint8_t>, 3> storage_;
-  // Intermediate pictures of the scale (area) and zimg stages, and zimg's temporary buffer; reused across frames.
+  // Intermediate pictures of the promotion, scale (area) and zimg stages, and zimg's temporary buffer; reused across
+  // frames.
+  std::array<std::vector<uint8_t>, 3> promoted_;  // step 4 output when the stream is promoted
   std::array<std::vector<uint8_t>, 3> area_;
   std::array<std::vector<uint8_t>, 3> zimg_;
   ZimgScratch tmp_;

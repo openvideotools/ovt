@@ -167,8 +167,9 @@ ZimgParams zimg_params(const NormalizeConfig& cfg, bool chroma_changes, bool fal
   return p;
 }
 
-// SPEC-ASSUMPTION(#1216): zimg keeps each stream's bit depth and step 4 shifts afterwards; `auto` chroma_upsample
-// up-samples nothing here; `applied.scale` and `applied.colour` carry the kernel and the dither.
+// #1216 (ruled): a promoted stream is shifted (step 4) before the graph, which runs at the output depth; when `fixed`
+// lowers the depth the graph runs at the source depth and step 4 follows. `auto` chroma_upsample up-samples nothing
+// here; `applied.scale` and `applied.colour` carry the kernel and the dither.
 // The target every stream is brought to (§9.2.4): the reference's cropped size, chroma format, range and colour
 // description, unless a config key forces one.
 struct PlanTarget {
@@ -180,7 +181,7 @@ struct PlanTarget {
 };
 
 Result<void> plan_stream(const NormalizeConfig& cfg, const PlanTarget& tgt, ZimgGraphCache& cache, const PictureView& v,
-                         const ovt_ColorDescription& col, StreamPlan& sp) {
+                         const ovt_ColorDescription& col, uint8_t work_depth, StreamPlan& sp) {
   const ovt_ColorDescription& target = tgt.color;
   sp.out = v;
   sp.out.color = col;
@@ -217,6 +218,7 @@ Result<void> plan_stream(const NormalizeConfig& cfg, const PlanTarget& tgt, Zimg
     return Result<void>::ok();
   }
   ZimgFormat src_f = zimg_format_of(v);
+  src_f.bit_depth = work_depth;  // the graph runs at the stream's working depth, source = destination
   src_f.width = cur_w;
   src_f.height = cur_h;
   src_f.matrix = col.matrix;
@@ -383,11 +385,11 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
     p.scale_kernel_ = "bicubic";
   }
 
-  auto st = plan_stream(cfg, tgt, *p.cache_, r, ref_col, p.ref_plan_);
+  auto st = plan_stream(cfg, tgt, *p.cache_, r, ref_col, std::max(r.bit_depth, p.depths_.ref), p.ref_plan_);
   if (!st) {
     return R::error(st.status(), "reference: " + st.message());
   }
-  st = plan_stream(cfg, tgt, *p.cache_, d, dist_col, p.dist_plan_);
+  st = plan_stream(cfg, tgt, *p.cache_, d, dist_col, std::max(d.bit_depth, p.depths_.dist), p.dist_plan_);
   if (!st) {
     return R::error(st.status(), "distorted: " + st.message());
   }
@@ -409,7 +411,31 @@ Result<void> NormalizationPipeline::normalize_one(const PictureView& in, const s
     return Result<void>::error(OVT_E_INVALID_ARG, "normalize: picture geometry changed mid-stream");
   }
   PictureView v = v0;
-  const uint32_t in_bytes = v0.sample_bytes;
+  if (target > v.bit_depth) {  // step 4 before the graph when the stream is promoted (#1216)
+    PictureView next = v;
+    next.bit_depth = target;
+    next.sample_bytes = static_cast<uint8_t>(bytes_for(target));
+    for (uint8_t p = 0; p < v.planes(); ++p) {
+      const size_t row = static_cast<size_t>(v.plane_w.at(p)) * next.sample_bytes;
+      out.promoted_.at(p).assign(row * v.plane_h.at(p), 0);
+      PlaneConvert c;
+      c.src = v.data.at(p);
+      c.src_stride = v.stride.at(p);
+      c.src_bytes = v.sample_bytes;
+      c.src_depth = v.bit_depth;
+      c.dst = out.promoted_.at(p).data();
+      c.dst_stride = static_cast<ptrdiff_t>(row);
+      c.dst_bytes = next.sample_bytes;
+      c.dst_depth = target;
+      c.width = v.plane_w.at(p);
+      c.height = v.plane_h.at(p);
+      convert_bit_depth(c);
+      next.data.at(p) = out.promoted_.at(p).data();
+      next.stride.at(p) = static_cast<ptrdiff_t>(row);
+    }
+    v = next;
+  }
+  const uint32_t in_bytes = v.sample_bytes;
   if (plan.area) {  // step 2, own box filter
     PictureView next = v;
     set_geometry(next, plan.area_w, plan.area_h, v.chroma_format);

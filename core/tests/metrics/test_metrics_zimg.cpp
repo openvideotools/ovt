@@ -206,6 +206,35 @@ TEST_CASE("zimg: a full-range dist is converted to the limited reference range (
   REQUIRE(psnr_y(r.planes(), raw) < with_conversion - 10.0);
 }
 
+TEST_CASE("zimg: an 8-bit full-range dist against a 10-bit limited ref is shifted first, then converted at 10 bits",
+          "[metrics][normalize][zimg]") {
+  constexpr uint32_t kW = 256;
+  constexpr uint32_t kH = 128;
+  const Pic dist = make_pic(kW, kH, 8, 1, true, gradient_full);
+  auto limited10 = [](double x, double y, uint8_t plane) -> uint32_t {
+    if (plane != 0) {
+      return 512;
+    }
+    const double full10 = 4.0 * static_cast<double>(gradient_full(x, y, 0));
+    return static_cast<uint32_t>(std::lround(64.0 + (full10 * 876.0 / 1020.0)));
+  };
+  const Pic ref = make_pic(kW, kH, 10, 1, false, limited10);
+  auto pipe = NormalizationPipeline::create(config_from("{}"), ref.view, dist.view);
+  REQUIRE(pipe.has_value());
+  NormalizedFrame r;
+  NormalizedFrame d;
+  REQUIRE(pipe.value().normalize_pair(ref.view, dist.view, r, d).has_value());
+  REQUIRE(d.planes().bit_depth == 10);
+  REQUIRE(pipe.value().applied()["dist"]["bit_depth_source"] == 8);
+  REQUIRE(psnr_y(r.planes(), d.planes()) >= 50.0);
+  // The 10-bit range conversion ran on the shifted samples: results are not confined to multiples of 4.
+  bool off_grid = false;
+  for (uint32_t x = 0; x < kW; ++x) {
+    off_grid = off_grid || (at(d.planes(), 0, x, kH / 2) % 4 != 0);
+  }
+  REQUIRE(off_grid);
+}
+
 TEST_CASE("zimg: the reference is never converted unless a config key forces it", "[metrics][normalize][zimg]") {
   const Pic ref = make_pic(64, 32, 8, 1, false, gradient_full);
   const Pic dist = make_pic(64, 32, 8, 1, true, gradient_full);
