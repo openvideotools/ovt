@@ -13,6 +13,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 #include <nlohmann/json_fwd.hpp>
@@ -49,11 +50,20 @@ struct TemporalInputs {
   std::vector<uint32_t> ref_rap_display_indices;  // ascending; StreamIndex.frames[].is_rap (realign_per_gop only)
 };
 
+// A diagnostic raised by the alignment (the job turns it into a Diagnostic of the MetricsReport).
+struct AlignDiagnostic {
+  std::string code;      // "VQ-ALIGN-0001" or "VQ-ALIGN-0002"
+  uint8_t severity = 1;  // ovt.fb.Severity: 1 = Warning
+  std::string message;   // the §9.11.4 template, filled in
+};
+
 // Steps 1 to 8. Fills report.{status, offset_frames, drift_per_1000, confidence, best_score, second_score,
 // segments, ref_frames, dist_frames}; other members are left alone. In fixed mode the sources are not touched.
+// Diagnostics are appended to `diagnostics`: VQ-ALIGN-0001 when the status is "low_confidence" (step 6) and
+// VQ-ALIGN-0002 when a non-zero offset is applied (FR-VQ-003; fixed or searched). Nothing is appended on failure.
 // A failing source ends the call with that status and leaves `report` unchanged.
 [[nodiscard]] Result<void> align_temporal(const TemporalConfig& config, const TemporalInputs& inputs,
-                                          AlignmentReport& report);
+                                          AlignmentReport& report, std::vector<AlignDiagnostic>& diagnostics);
 
 // Writes report.offset_frames back as resolved["temporal"]["offset_frames"] (§9.3.1 step 6).
 void write_back_offset(nlohmann::json& resolved, const AlignmentReport& report);

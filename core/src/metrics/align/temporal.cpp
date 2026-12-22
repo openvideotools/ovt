@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <optional>
 #include <string>
@@ -220,6 +221,24 @@ Result<void> realign_gops(const TemporalConfig& cfg, const TemporalInputs& in, S
   return Result<void>::ok();
 }
 
+std::string low_confidence_message(const AlignmentReport& r, double min_confidence) {
+  char buf[160];
+  std::snprintf(buf, sizeof buf, "alignment confidence %.3f below %g; using offset %d", r.confidence, min_confidence,
+                r.offset_frames);
+  return buf;
+}
+
+std::vector<AlignDiagnostic> diagnostics_of(const AlignmentReport& r, double min_confidence) {
+  std::vector<AlignDiagnostic> out;
+  if (r.status == "low_confidence") {
+    out.push_back({"VQ-ALIGN-0001", 1, low_confidence_message(r, min_confidence)});
+  }
+  if (r.offset_frames != 0) {
+    out.push_back({"VQ-ALIGN-0002", 1, "temporal offset of " + std::to_string(r.offset_frames) + " frames applied"});
+  }
+  return out;
+}
+
 }  // namespace
 
 Result<TemporalConfig> temporal_config_from_json(const nlohmann::json& resolved) {
@@ -239,7 +258,8 @@ Result<TemporalConfig> temporal_config_from_json(const nlohmann::json& resolved)
   }
 }
 
-Result<void> align_temporal(const TemporalConfig& config, const TemporalInputs& inputs, AlignmentReport& report) {
+Result<void> align_temporal(const TemporalConfig& config, const TemporalInputs& inputs, AlignmentReport& report,
+                            std::vector<AlignDiagnostic>& diagnostics) {
   AlignmentReport out = report;
   out.ref_frames = inputs.ref.count;
   out.dist_frames = inputs.dist.count;
@@ -251,6 +271,9 @@ Result<void> align_temporal(const TemporalConfig& config, const TemporalInputs& 
   if (config.fixed) {  // step 8: --align N / --align none
     out.status = "fixed";
     out.offset_frames = config.offset_frames;
+    for (auto& d : diagnostics_of(out, config.min_confidence)) {
+      diagnostics.push_back(std::move(d));
+    }
     report = out;
     return Result<void>::ok();
   }
@@ -291,6 +314,9 @@ Result<void> align_temporal(const TemporalConfig& config, const TemporalInputs& 
     if (auto st = realign_gops(config, inputs, ref, dist, out.offset_frames, out.segments); !st) {
       return st;
     }
+  }
+  for (auto& d : diagnostics_of(out, config.min_confidence)) {
+    diagnostics.push_back(std::move(d));
   }
   report = std::move(out);
   return Result<void>::ok();

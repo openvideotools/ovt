@@ -108,7 +108,8 @@ TEST_CASE("signature: exact area means, mean removal, flat planes", "[metrics][a
 TEST_CASE("metrics_align_leading_drop: +7 with confidence >= 0.5", "[metrics][align][fast]") {
   TemporalInputs in{source_of(range(0, 90)), source_of(range(7, 90)), {}};
   AlignmentReport r;
-  REQUIRE(align_temporal(TemporalConfig{}, in, r).has_value());
+  std::vector<AlignDiagnostic> diag;
+  REQUIRE(align_temporal(TemporalConfig{}, in, r, diag).has_value());
   CHECK(r.offset_frames == 7);
   CHECK(r.status == "ok");
   CHECK(r.confidence >= 0.5);
@@ -116,9 +117,13 @@ TEST_CASE("metrics_align_leading_drop: +7 with confidence >= 0.5", "[metrics][al
   CHECK(r.ref_frames == 90);
   CHECK(r.dist_frames == 83);
   CHECK(r.segments.empty());
+  REQUIRE(diag.size() == 1);  // a non-zero offset was applied
+  CHECK(diag[0].code == "VQ-ALIGN-0002");
+  CHECK(diag[0].severity == 1);
   // Deterministic: a second run gives the identical report.
   AlignmentReport r2;
-  REQUIRE(align_temporal(TemporalConfig{}, in, r2).has_value());
+  std::vector<AlignDiagnostic> diag2;
+  REQUIRE(align_temporal(TemporalConfig{}, in, r2, diag2).has_value());
   CHECK(r2.offset_frames == r.offset_frames);
   CHECK(r2.confidence == r.confidence);
   // The offset is written back into the resolved configuration.
@@ -130,7 +135,8 @@ TEST_CASE("metrics_align_leading_drop: +7 with confidence >= 0.5", "[metrics][al
 TEST_CASE("swapped reference and distorted give -7 (D9)", "[metrics][align][fast]") {
   TemporalInputs in{source_of(range(7, 90)), source_of(range(0, 90)), {}};
   AlignmentReport r;
-  REQUIRE(align_temporal(TemporalConfig{}, in, r).has_value());
+  std::vector<AlignDiagnostic> diag;
+  REQUIRE(align_temporal(TemporalConfig{}, in, r, diag).has_value());
   CHECK(r.offset_frames == -7);
   CHECK(r.status == "ok");
 }
@@ -145,7 +151,8 @@ TEST_CASE("per-GOP re-alignment finds duplicated frames at the next RAP", "[metr
   cfg.realign_per_gop = true;
   TemporalInputs in{source_of(range(0, 150)), source_of(dist), {0, 48, 96}};
   AlignmentReport r;
-  REQUIRE(align_temporal(cfg, in, r).has_value());
+  std::vector<AlignDiagnostic> diag;
+  REQUIRE(align_temporal(cfg, in, r, diag).has_value());
   CHECK(r.offset_frames == 0);
   const std::vector<std::pair<int, int>> expected{{0, 0}, {48, -3}};
   CHECK(r.segments == expected);
@@ -157,8 +164,10 @@ TEST_CASE("flat streams are undetermined with offset 0", "[metrics][align][fast]
   flat.count = 70;
   flat.get = [&](uint32_t) { return compute_signature(grey.data(), kW, kW, kH, 1); };
   AlignmentReport r;
+  std::vector<AlignDiagnostic> diag;
   r.offset_frames = 4;
-  REQUIRE(align_temporal(TemporalConfig{}, TemporalInputs{flat, flat, {}}, r).has_value());
+  REQUIRE(align_temporal(TemporalConfig{}, TemporalInputs{flat, flat, {}}, r, diag).has_value());
+  CHECK(diag.empty());
   CHECK(r.status == "undetermined");
   CHECK(r.offset_frames == 0);
   CHECK(r.confidence == 0.0);
@@ -171,10 +180,13 @@ TEST_CASE("fixed mode decodes nothing", "[metrics][align][fast]") {
   cfg.offset_frames = 5;
   TemporalInputs in{source_of(range(0, 90), &calls), source_of(range(0, 90), &calls), {}};
   AlignmentReport r;
-  REQUIRE(align_temporal(cfg, in, r).has_value());
+  std::vector<AlignDiagnostic> diag;
+  REQUIRE(align_temporal(cfg, in, r, diag).has_value());
   CHECK(r.status == "fixed");
   CHECK(r.offset_frames == 5);
   CHECK(calls == 0);
+  REQUIRE(diag.size() == 1);
+  CHECK(diag[0].code == "VQ-ALIGN-0002");
 
   // The same through the job: `--align 5` is temporal.mode fixed; Probing publishes it and nothing is decoded.
   ovt::jobs::Pool pool{1};
@@ -205,8 +217,9 @@ TEST_CASE("config keys, probe window and failing sources", "[metrics][align][fas
   bad.count = 20;
   bad.get = [](uint32_t) { return ovt::Result<Signature>::error(OVT_E_IO, "decode failed"); };
   AlignmentReport r;
+  std::vector<AlignDiagnostic> diag;
   r.offset_frames = 9;
-  const auto st = align_temporal(TemporalConfig{}, TemporalInputs{bad, bad, {}}, r);
+  const auto st = align_temporal(TemporalConfig{}, TemporalInputs{bad, bad, {}}, r, diag);
   CHECK(st.status() == OVT_E_IO);
   CHECK(r.offset_frames == 9);  // unchanged
 }
@@ -222,7 +235,45 @@ TEST_CASE("drift search recovers +2 per 1000 frames", "[metrics][align][fast]") 
   cfg.probe_frames = 560;
   TemporalInputs in{source_of(range(0, 700)), source_of(dist), {}};
   AlignmentReport r;
-  REQUIRE(align_temporal(cfg, in, r).has_value());
+  std::vector<AlignDiagnostic> diag;
+  REQUIRE(align_temporal(cfg, in, r, diag).has_value());
   CHECK(r.offset_frames == 0);
   CHECK(r.drift_per_1000 == 2.0);
+}
+
+TEST_CASE("VQ-ALIGN-0001: low confidence is flagged and the job continues with o*", "[metrics][align][fast]") {
+  // Unrelated content: every S(o) is near 0, so the margin is below min_confidence.
+  TemporalInputs unrelated{source_of(range(0, 80)), source_of(range(500, 580)), {}};
+  AlignmentReport r;
+  std::vector<AlignDiagnostic> diag;
+  REQUIRE(align_temporal(TemporalConfig{}, unrelated, r, diag).has_value());
+  CHECK(r.status == "low_confidence");
+  CHECK(r.confidence < 0.05);
+  REQUIRE_FALSE(diag.empty());
+  CHECK(diag[0].code == "VQ-ALIGN-0001");
+  CHECK(diag[0].severity == 1);
+  CHECK(diag[0].message.find("below 0.05") != std::string::npos);
+
+  // A lone candidate (search_frames 0) has no o2: confidence 0, low_confidence (ruling on #1210),
+  // and no VQ-ALIGN-0002 for offset 0.
+  TemporalConfig k0;
+  k0.search_frames = 0;
+  AlignmentReport r0;
+  std::vector<AlignDiagnostic> diag0;
+  REQUIRE(
+      align_temporal(k0, TemporalInputs{source_of(range(0, 80)), source_of(range(0, 80)), {}}, r0, diag0).has_value());
+  CHECK(r0.status == "low_confidence");
+  CHECK(r0.confidence == 0.0);
+  CHECK(r0.second_score == 0.0);
+  REQUIRE(diag0.size() == 1);
+  CHECK(diag0[0].code == "VQ-ALIGN-0001");
+
+  // ... unless min_confidence <= 0.
+  k0.min_confidence = 0.0;
+  AlignmentReport r1;
+  std::vector<AlignDiagnostic> diag1;
+  REQUIRE(
+      align_temporal(k0, TemporalInputs{source_of(range(0, 80)), source_of(range(0, 80)), {}}, r1, diag1).has_value());
+  CHECK(r1.status == "ok");
+  CHECK(diag1.empty());
 }
