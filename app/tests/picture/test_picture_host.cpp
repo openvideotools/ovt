@@ -578,7 +578,7 @@ TEST_CASE("WI-2.488 AT1: Frame as HDR PNG of a PQ frame carries cICP 9,16,0,1", 
 
   const QTemporaryDir dir;
   REQUIRE(dir.isValid());
-  QSignalSpy spy(&harness.host(), &PictureHost::pngExported);
+  const QSignalSpy spy(&harness.host(), &PictureHost::pngExported);
   const QString hdr = dir.filePath(QStringLiteral("hdr.png"));
   const QString sdr = dir.filePath(QStringLiteral("sdr.png"));
   const quint64 hdr_id = harness.host().requestPngExport(hdr, 0);  // HdrPng16
