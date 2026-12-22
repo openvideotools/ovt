@@ -3,10 +3,11 @@
 
 package org.openvideotools.studio
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.DocumentsContract
@@ -251,8 +252,8 @@ class SafFlowsTest {
     @Test
     fun shellGetsDocumentsAndRecentsAndRunsTheFlows() {
         val uri = document("bridged.y4m")
-        val picker = instrumentation.addMonitor(IntentFilter(Intent.ACTION_OPEN_DOCUMENT), null, true)
-        val create = instrumentation.addMonitor(IntentFilter(Intent.ACTION_CREATE_DOCUMENT), null, true)
+        val picker = ActionMonitor(Intent.ACTION_OPEN_DOCUMENT).also { instrumentation.addMonitor(it) }
+        val create = ActionMonitor(Intent.ACTION_CREATE_DOCUMENT).also { instrumentation.addMonitor(it) }
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 val activity = activityOf(scenario)
@@ -277,16 +278,32 @@ class SafFlowsTest {
                 waitUntil("the recent entry is open again") { OvtSession.current?.displayName == "bridged.y4m" }
                 // AT2: openRequested runs the document picker.
                 onMain { activity.onOpenRequested() }
-                waitUntil("the document picker was started") { picker.hits > 0 }
+                waitUntil("the document picker was started") { picker.started > 0 }
                 // AT3: exportRequested runs ACTION_CREATE_DOCUMENT for the open document's info JSON.
                 onMain { activity.onExportRequested() }
-                waitUntil("the export picker was started") { create.hits > 0 }
+                waitUntil("the export picker was started") { create.started > 0 }
                 assertNotNull(OvtSession.current)
                 waitUntil("Qt has started") { activity.qtStarted }
             }
         } finally {
             instrumentation.removeMonitor(picker)
             instrumentation.removeMonitor(create)
+        }
+    }
+
+    /**
+     * Stops the start of any activity for [action] and counts it. An IntentFilter monitor does not match the pickers'
+     * intents, which carry a MIME type (seen on the Fold, Android 17), so this one matches by action only.
+     */
+    private class ActionMonitor(
+        private val action: String,
+    ) : Instrumentation.ActivityMonitor() {
+        @Volatile var started = 0
+
+        override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+            if (intent.action != action) return null
+            started += 1
+            return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
         }
     }
 

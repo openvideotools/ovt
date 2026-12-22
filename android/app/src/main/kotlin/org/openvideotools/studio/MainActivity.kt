@@ -178,7 +178,9 @@ class MainActivity : AppCompatActivity() {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             val debugOverlay = DebugInfoOverlay(this, filePicker::pick, ::exportInfo, filePicker::reopen)
             overlay = debugOverlay
-            host.addView(debugOverlay, debugOverlay.topStartParams())
+            // Above the shell's status bar (48 dp), out of the menu bar and the Welcome page.
+            val statusBarPx = (STATUS_BAR_DP * resources.displayMetrics.density).toInt()
+            host.addView(debugOverlay, debugOverlay.bottomEndParams(statusBarPx))
         }
         recentFiles.addListener(recentListener)
 
@@ -591,6 +593,9 @@ class MainActivity : AppCompatActivity() {
 
         /** Top margin of the HDR surface as a share of the window height, until WI-A.400 follows the Picture panel. */
         const val SHELL_HEADER_FRACTION = 0.25f
+
+        /** Height of the shell's status bar on touch (§11.5.4 hit height), kept clear by the debug overlay. */
+        const val STATUS_BAR_DP = 56
 
         /**
          * Headroom asked of the compositor for the test pattern (API 35+): the full-screen picture value of §10.4.3,

@@ -176,6 +176,7 @@ TestCase {
         verify(welcome !== null)
         verify(welcome.platformRecent)
         verify(!findShown(shell, "recentPin_0"))
+        verify(!findShown(shell, "welcomeDropZone"))
         // AT2: File ▸ Open… runs the Kotlin picker.
         verify(actions.isEnabled("file.open"))
         verify(!actions.isEnabled("file.export.containerJson"))  // nothing open yet

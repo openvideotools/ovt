@@ -82,8 +82,11 @@ Rectangle {
                 }
             }
 
+            // On Android the whole window takes drops (FilePicker.attachDropTarget), and the Picture area of the
+            // compact layouts is short: the zone gives its height to the recent list there (WI-A.452b, Pixel Fold).
             Rectangle {
                 objectName: "welcomeDropZone"
+                visible: !page.platformRecent
                 Layout.fillWidth: true
                 Layout.preferredHeight: 72
                 color: "transparent"
