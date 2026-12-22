@@ -191,8 +191,6 @@ jobs:
           find fuzz-stage -type f \( -perm -u+x -o -name '*.so*' \) -print0 \
             | xargs -0 -n1 -P"$(nproc)" strip --strip-debug 2>/dev/null || true
           tar -C fuzz-stage -cf - . | zstd -T0 -12 -q -o fuzz-binaries.tar.zst
-          # TEMPORARY measurement (dropped before review): size of the same stream with long-distance matching.
-          ( time tar -C fuzz-stage -cf - . | zstd -T0 -12 --long=31 -q -c | wc -c ) 2>&1 | sed "s/^/long31: /"
           ls -l fuzz-binaries.tar.zst
 
       # Handed to the shards through the Actions cache, not an artifact: the repository is public and built binaries
