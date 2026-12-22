@@ -3,10 +3,10 @@
 /**
  * @file ovt/syntax.h
  * @brief Stateless syntax functions of chapter 12 §12.3.8: the generic FlatBuffer <-> JSON pair of chapter 06
- *        §6.8.1 (WI-0.088, `ovt::model::to_json` / `from_json`, #674) and ovt_syntax_trace() (WI-1.504);
- *        ovt_syntax_parse_unit() is added by its work item.
+ *        §6.8.1 (WI-0.088, `ovt::model::to_json` / `from_json`, #674), ovt_syntax_trace() (WI-1.504) and the
+ *        structural diff of `ovt dump --diff` (WI-1.507b, #1189); ovt_syntax_parse_unit() is added by its work item.
  *
- * The JSON functions take a root table name of one of the three schemas (ovt_model.fbs, ovt_container.fbs,
+ * The JSON and diff functions take a root table name of one of the three schemas (ovt_model.fbs, ovt_container.fbs,
  * ovt_metrics.fbs), with or without the `ovt.fb.` prefix: "FrameAnalysis", "StreamIndex", "SyntaxNode",
  * "ovt.fb.MetricsReport", ... An unknown name is OVT_E_INVALID_ARG. SPEC-ASSUMPTION(#674): the name
  * lookup, the status codes and the text form.
@@ -57,6 +57,35 @@ OVT_API ovt_status ovt_fb_to_json(const uint8_t* fb, size_t len, const char* roo
  *         OVT_E_INTERNAL.
  */
 OVT_API ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_Buffer* out_fb) OVT_NOEXCEPT;
+
+/**
+ * The structural difference of two FlatBuffers of the same root table (chapter 06 WI-0.085; `ovt dump --diff`,
+ * chapter 12 §12.2.6). Both trees are walked in schema field-id order: an absent field equals its default and an
+ * absent string or vector an empty one, so two buffers with the same canonical form have no difference. The result is
+ * one compact JSON document
+ * `{"root_type":"ovt.fb.FrameAnalysis","differences":[{"path":"grid.qp[5]","a":"26","b":"27"}]}`, with
+ * `differences` empty when the buffers are structurally equal. `path` is a FlatBuffers-style path (`grid.qp[5]`;
+ * nested buffers continue it: `blocks[2].ext.QpY`; a vector whose lengths differ gets a `<path>.length` entry and
+ * its common prefix is compared element by element); `a` and `b` render the two values as text: numbers in decimal,
+ * enums by value name, strings in double quotes, `<absent>` / `<present>` for a table present on one side only.
+ * `path + ": " + a + " != " + b` is the line `ovt dump --diff` prints. Deterministic (§0.7.5).
+ * SPEC-ASSUMPTION(#1199): the rendering of `a` and `b`.
+ *
+ * @param a          The first buffer: finished, not size-prefixed; owned by the caller, only read during the call.
+ * @param a_len      Its size in bytes.
+ * @param b          The second buffer, likewise.
+ * @param b_len      Its size in bytes.
+ * @param root_type  Name of the root table of both (see the file comment). Owned by the caller.
+ * @param out_json   Receives the UTF-8 text, NUL-terminated past `size`; owned by the caller and released with
+ *                   ovt_buffer_free() (chapter 12 §12.3.1 rule 3a). Zeroed when the call fails.
+ * @return OVT_OK (also when there are differences); OVT_E_INVALID_ARG for a NULL pointer, an unknown @p root_type or
+ *         a buffer that does not carry the file identifier of a root type that has one (FrameAnalysis "OVTA",
+ *         ContainerRoot "OVTC", MetricsReport "OVTR"); OVT_E_CORRUPT with the last error API-0003 when either buffer
+ *         fails the FlatBuffers verifier or the diff limits (nested buffers more than 4 levels deep, work past
+ *         16 x (a_len + b_len) + 1 MiB); OVT_E_NOMEM; OVT_E_INTERNAL.
+ */
+OVT_API ovt_status ovt_fb_structural_diff(const uint8_t* a, size_t a_len, const uint8_t* b, size_t b_len,
+                                          const char* root_type, ovt_Buffer* out_json) OVT_NOEXCEPT;
 
 /**
  * The trace text of chapter 12 §12.2.3.1 for one parsed unit: one `[ovt]` line per syntax element (bit offset from

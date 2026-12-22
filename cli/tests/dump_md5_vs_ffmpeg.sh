@@ -9,6 +9,9 @@
 #
 # OVT_CORPORA_DIR, when set and non-empty, replaces the corpora dir argument. Exit 77 (CTest skip) when the corpus file
 # or an `ffmpeg` executable is missing, exit 1 instead under OVT_REQUIRE_CORPORA=1.
+#
+# Any ffmpeg version will do, not only the third_party/VERSIONS.md pin: HEVC decoding is bit-exact by the standard, so
+# framemd5 does not depend on the libavcodec version (docs/acceptance/wi/WI-1.507.md).
 
 set -eu
 

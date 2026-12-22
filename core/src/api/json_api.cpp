@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // ovt/syntax.h JSON entry points (chapter 12 §12.3.8): ovt_fb_to_json and ovt_json_to_fb are thin wrappers of
-// ovt::model::to_json / from_json (chapter 06 §6.8.1, WI-0.088). No exception crosses the ABI (§12.3.1 rule 8):
+// ovt::model::to_json / from_json (chapter 06 §6.8.1, WI-0.088); ovt_fb_structural_diff (WI-1.507b, #1189) wraps
+// ovt::model::structural_diff_entries (chapter 06 WI-0.085). No exception crosses the ABI (§12.3.1 rule 8):
 // std::invalid_argument (the two helpers' only exception) becomes OVT_E_CORRUPT with the last error API-0003
 // (§12.3.3); everything else is classified by the shared boundary guard (api/last_error.hpp, WI-1.511); the
 // reason also goes to the debug log. Caller-owned buffers come from
@@ -25,6 +26,7 @@
 #include "api/buffer.hpp"
 #include "api/last_error.hpp"
 #include "ovt/cxx/log.hpp"
+#include "ovt/cxx/model/canonical.hpp"
 #include "ovt/cxx/model/json.hpp"
 #include "ovt/cxx/model/schema_id.hpp"
 #include "ovt/status.h"
@@ -116,6 +118,68 @@ ovt_status guarded(const char* what, Fn&& fn) noexcept {
   }
 }
 
+// The file identifier a buffer of this root table must carry: the schema's own for its root type (FrameAnalysis
+// "OVTA", ContainerRoot "OVTC", MetricsReport "OVTR"), none for the other tables (§6.1.1).
+std::string_view expected_identifier(const ResolvedRoot& root) {
+  const reflection::Schema* schema = reflection::GetSchema(ovt::model::bfbs(root.schema).data());
+  if (schema->root_table() == nullptr || schema->root_table()->name() == nullptr ||
+      schema->root_table()->name()->string_view() != root.table || schema->file_ident() == nullptr ||
+      schema->file_ident()->size() != flatbuffers::kFileIdentifierLength) {
+    return {};
+  }
+  return schema->file_ident()->string_view();
+}
+
+// True when a buffer long enough to hold an identifier holds another one than @p expected (a shorter buffer is left to
+// the verifier: OVT_E_CORRUPT).
+bool identifier_disagrees(const uint8_t* fb, size_t len, std::string_view expected) {
+  constexpr size_t kOffset = sizeof(flatbuffers::uoffset_t);
+  if (expected.empty() || len < kOffset + flatbuffers::kFileIdentifierLength) {
+    return false;
+  }
+  const std::span<const uint8_t> id =
+      std::span<const uint8_t>(fb, len).subspan(kOffset, flatbuffers::kFileIdentifierLength);
+  return std::string_view(reinterpret_cast<const char*>(id.data()), id.size()) != expected;
+}
+
+// RFC 8259 string: quotes, backslash and the control characters escaped; the bytes are passed through otherwise.
+void append_json_string(std::string& out, std::string_view s) {
+  constexpr std::string_view kHex = "0123456789abcdef";
+  out.push_back('"');
+  for (const char c : s) {
+    const auto u = static_cast<unsigned char>(c);
+    if (c == '"' || c == '\\') {
+      out.push_back('\\');
+      out.push_back(c);
+    } else if (u < 0x20) {
+      out.append("\\u00");
+      out.push_back(kHex[u >> 4U]);
+      out.push_back(kHex[u & 0xFU]);
+    } else {
+      out.push_back(c);
+    }
+  }
+  out.push_back('"');
+}
+
+// {"root_type":"…","differences":[{"path":"…","a":"…","b":"…"}]} on one line.
+std::string diff_json(std::string_view root_type, const std::vector<ovt::model::DiffEntry>& entries) {
+  std::string out = "{\"root_type\":";
+  append_json_string(out, root_type);
+  out.append(",\"differences\":[");
+  for (std::size_t i = 0; i < entries.size(); ++i) {
+    out.append(i == 0 ? "{\"path\":" : ",{\"path\":");
+    append_json_string(out, entries[i].path);
+    out.append(",\"a\":");
+    append_json_string(out, entries[i].a);
+    out.append(",\"b\":");
+    append_json_string(out, entries[i].b);
+    out.push_back('}');
+  }
+  out.append("]}");
+  return out;
+}
+
 }  // namespace
 
 extern "C" {
@@ -152,6 +216,31 @@ OVT_API ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_B
     }
     const std::vector<std::uint8_t> bytes = ovt::model::from_json(json, root->schema, root->table);
     return ovt::api::make_buffer(bytes.data(), bytes.size(), out_fb);
+  });
+}
+
+// SPEC-ASSUMPTION(#1199): a/b are the structural_diff() renderings, so `path: a != b` is the WI-0.085 line. The
+// buffers are not canonicalised first: structural_diff() already treats an absent field as its default and an absent
+// string or vector as an empty one, which is what comparing the canonical forms gives (§12.3.8 "canonicalises").
+OVT_API ovt_status ovt_fb_structural_diff(const uint8_t* a, size_t a_len, const uint8_t* b, size_t b_len,
+                                          const char* root_type, ovt_Buffer* out_json) noexcept {
+  ovt::api::clear_last_error();
+  zero(out_json);
+  if (a == nullptr || b == nullptr || root_type == nullptr || out_json == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  return guarded("ovt_fb_structural_diff", [&]() -> ovt_status {
+    const auto root = resolve(root_type);
+    if (!root) {
+      return OVT_E_INVALID_ARG;
+    }
+    const std::string_view identifier = expected_identifier(*root);
+    if (identifier_disagrees(a, a_len, identifier) || identifier_disagrees(b, b_len, identifier)) {
+      return OVT_E_INVALID_ARG;
+    }
+    const auto entries = ovt::model::structural_diff_entries(
+        std::span<const std::uint8_t>(a, a_len), std::span<const std::uint8_t>(b, b_len), root->schema, root->table);
+    return ovt::api::make_buffer(diff_json(root->table, entries), out_json);
   });
 }
 
