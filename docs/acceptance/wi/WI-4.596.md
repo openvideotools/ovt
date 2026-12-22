@@ -57,11 +57,11 @@ rewritten CRCs.
   streams mismatch exactly picture 17, for MD5, CRC and checksum. The case "damaged slice data mismatches the picture
   and every picture that references it" aborts the process (SIGABRT) on the MD5 stream at picture 17:
   `Assertion failed: (binVal), function decompressSlice, file TDecSlice.cpp, line 255` (HM asserts on a corrupt
-  `end_of_slice_segment_flag`). `plugins/ovt-plugin-hm/README.md` already documents that HM handles malformed input with
-  `exit()` and `assert()` and that untrusted streams belong to `de265` (issue #442). Reviewer D ruled (PR #1244) that the
-  case is scoped to de265: damaged-slice stream: de265 only; HM asserts on malformed slices (TDecSlice.cpp:255), #442. The HM
-  CTest run leaves that case out (tag `[de265-only]`, no skip); HM keeps the clean and SEI-damaged cases. Running HM out
-  of process would be a separate work item under #442.
+  `end_of_slice_segment_flag`). `plugins/ovt-plugin-hm/README.md` already documents that HM handles malformed input
+  with `exit()` and `assert()` and that untrusted streams belong to `de265` (issue #442). Reviewer D ruled (PR
+  #1244) that the case is scoped to de265: damaged-slice stream: de265 only; HM asserts on malformed slices
+  (TDecSlice.cpp:255), #442. The HM CTest run leaves that case out (tag `[de265-only]`, no skip); HM keeps the clean
+  and SEI-damaged cases. Running HM out of process would be a separate work item under #442.
 - RExt golden (AT1): `gen_h26x.py ... --only jctvc_Main_422_10_A_RExt_Sony_2 --oracles hm` wrote
   `h265/jctvc_Main_422_10_A_RExt_Sony_2.hm-grid.json.gz`, 94 694 bytes gzipped (3.8 MB of text), 2 pictures, which is
   the generator's `BLOCK_PICTURES` budget used for 26 of the other 32 hm-grid goldens, not an early stop of HM (the
