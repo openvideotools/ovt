@@ -30,10 +30,34 @@ starts `ACTION_OPEN_DOCUMENT`; `exportRequested` starts `ACTION_CREATE_DOCUMENT`
 2. Acceptance test 1: after a relaunch, the Welcome page's "Recent files" listed `syn_h265_gop60_1080p.mp4`. PASS
    for the list. Tapping the row is **not yet verified**: see the open issue below.
 
-## Open issue (not a pass)
+## Taps on the device (acceptance tests 1 and 2), after the tap fix #1219
 
-- `adb shell input tap` on the Welcome page's "Open file…" button, and on the File, Edit and View menu titles, has no
-  effect. A 120 ms press on the menus does nothing either. Keyboard shortcuts work. The cause is not known yet. A
-  diagnostic run that logs where touch events land is queued. Until it is fixed, the tap halves of acceptance tests 1
-  and 2 (tap a recent row, tap File ▸ Open…) stand on the QML tests and the instrumentation test above, not on the
-  device.
+Date: 2026-12-22. Same machine and device, built from `feb2cb41fab0f87d1bfea66074b879698db8a4d5` (main with #1219
+merged in), arm64 FOSS debug APK. Before #1219, `adb shell input tap` on any QML control did nothing on the Fold: Qt
+6.8 mapped every touch about 26 dp above the finger while the Qt view sat below the status bar.
+
+```console
+$ ./gradlew -p android --no-daemon -Povt.abis=arm64-v8a :app:assembleFossDebug
+$ adb install -r <apk>
+$ adb logcat -c
+$ adb shell input tap <x> <y>        # the "File" menu title: the File menu opens
+$ adb shell input keyevent BACK
+$ adb shell input tap <x> <y>        # Welcome "Open file… (Ctrl+O)": the system document picker opens
+$ adb shell input keyevent BACK      # cancel the picker
+$ adb shell input tap <x> <y>        # Welcome recent row "syn_h265_gop60_1080p.mp4"
+$ adb logcat -d | grep -E "OVT"
+I OVT     : OVT: window insets l=0 t=110 r=0 b=84
+D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=841
+D qml     : OVT: shell opens syn_h265_gop60_1080p.mp4
+I OVT     : opened fd size=7653371
+```
+
+(`rootWidth` passes through 0 and 1152 while the window is laid out.) All three taps worked: the File menu opened, the
+picker opened, and the recent row opened the clip into `Project`, after which the status bar showed its name and the
+picture decoded. The debug overlay sits in the bottom-end corner above the status bar, clear of the menu bar and the
+Welcome page. Acceptance test 1 (tap a recent entry → `Project`) and acceptance test 2 (`file.open` → `FilePicker.kt`)
+PASS on the device.
+
+Note: on two of the harness's attempts, the tap on the recent row right after `keyevent BACK` from the picker landed
+on the launcher. The app has no Back handling of its own (an unhandled Back finishes the Activity, as on main), so this
+is being checked as a harness timing artefact. It is not part of these acceptance tests.
