@@ -1,0 +1,95 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package org.openvideotools.studio
+
+import android.content.Context
+import android.content.Intent
+import androidx.core.graphics.Insets
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Instrumentation test of the WI-A.451 tap fix: the Qt view covers the whole window from its origin and the QML root,
+ * not the view's parent, pads the UI by the system-bar insets.
+ *
+ * Qt 6.8.3 maps a touch point with `QWindow::mapToGlobal(QPointF(x, y))` (androidjniinput.cpp touchAdd), adding the
+ * window's position in device-independent pixels to a position in device pixels. #1182 moved the Qt view down by the
+ * status-bar inset through the host's padding, so on the Pixel Fold (device pixel ratio 2.625) every tap landed 26 dp
+ * above the finger. This test fails if the view is moved or padded again. Run from `android/` with
+ * `./gradlew :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.WindowInsetsTest`
+ * on the x86_64 API 36 emulator (`-gpu host`) or a device; CI compiles it (compileFossDebugAndroidTestKotlin).
+ */
+@RunWith(AndroidJUnit4::class)
+class WindowInsetsTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+
+    @Test
+    fun qtViewIsFullWindowAndTheShellPadsByTheInsets() {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        var activity: MainActivity? = null
+        waitUntil("the QML root is READY", SHELL_TIMEOUT_NS) {
+            activity = resumedMainActivity()
+            activity?.isShellReady == true
+        }
+        try {
+            // The insets reach the root after READY (applyInsets); wait until the root has them.
+            var geometry: MainActivity.ShellGeometry? = null
+            waitUntil("the QML root has the window insets") {
+                geometry = activity!!.shellGeometryForTest()
+                geometry!!.windowInsets != Insets.NONE && geometry!!.shellInsets == geometry!!.windowInsets
+            }
+            val g = geometry!!
+            assertEquals("Qt view left in the window", 0, g.viewLeft)
+            assertEquals("Qt view top in the window", 0, g.viewTop)
+            assertEquals("Qt view width", g.windowWidth, g.viewWidth)
+            assertEquals("Qt view height", g.windowHeight, g.viewHeight)
+            assertEquals("padding of the Qt view's parent", Insets.NONE, g.hostPadding)
+            assertTrue("a status bar inset (edge-to-edge, targetSdk 36): ${g.windowInsets}", g.windowInsets.top > 0)
+            assertEquals("QML root insets (px)", g.windowInsets, g.shellInsets)
+        } finally {
+            activity?.let { a ->
+                instrumentation.runOnMainSync { a.finish() }
+                waitUntil("the Activity finishes") { a.isDestroyed }
+            }
+        }
+    }
+
+    private fun resumedMainActivity(): MainActivity? =
+        ActivityLifecycleMonitorRegistry
+            .getInstance()
+            .getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<MainActivity>()
+            .firstOrNull()
+
+    private fun waitUntil(
+        what: String,
+        timeoutNs: Long = TIMEOUT_NS,
+        condition: () -> Boolean,
+    ) {
+        val deadline = System.nanoTime() + timeoutNs
+        while (true) {
+            var result: Result<Boolean>? = null
+            instrumentation.runOnMainSync { result = runCatching(condition) }
+            if (result!!.getOrThrow()) return
+            check(System.nanoTime() < deadline) { "timed out waiting until $what" }
+            Thread.sleep(POLL_MS)
+        }
+    }
+
+    private companion object {
+        const val TIMEOUT_NS = 10_000_000_000L
+        const val SHELL_TIMEOUT_NS = 60_000_000_000L // the first QML load on a cold emulator
+        const val POLL_MS = 20L
+    }
+}
