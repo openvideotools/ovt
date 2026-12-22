@@ -60,6 +60,12 @@ Rectangle {
         selection: Selection
         diagnostics: DiagnosticsModel
         origin: panel.panelId
+        Component.onCompleted: {
+            if (!panel.monitor) {
+                bindProject(Project)
+                bindSessions(StreamSessions)
+            }
+        }
     }
 
     // Dual view (FR-GUI-021, WI-2.489): slot B's own view state, and the controller that keeps the sync set of A and B
@@ -83,6 +89,7 @@ Rectangle {
         Component.onCompleted: {
             if (!panel.monitor) {
                 bindProject(Project)
+                Project.attachDualView(dual)  // panel_state.dual (WI-2.491)
                 bindSessions(StreamSessions)
             }
         }

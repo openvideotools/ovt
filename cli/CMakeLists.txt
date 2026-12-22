@@ -35,6 +35,8 @@ add_library(
   src/cmd/doctor.cpp
   src/cmd/dump.cpp
   src/cmd/dump_diff.cpp
+  src/cmd/extract.cpp
+  src/cmd/frames.cpp
   src/cmd/index.cpp
   src/cmd/info.cpp
   src/cmd/plugins.cpp
@@ -136,6 +138,8 @@ if(OVT_BUILD_TESTS)
     tests/test_index.cpp
     tests/test_dump.cpp
     tests/test_dump_diff.cpp
+    tests/test_extract.cpp
+    tests/test_frames.cpp
     $<TARGET_OBJECTS:ovt_cli_completions>)
   target_link_libraries(ovt_tests_cli PRIVATE ovt_cli_lib ovt::flags ovt_schemas ovt_test_support
                                               ${nlohmann_json_TARGET} ${zstd_TARGET} ${Catch2_TARGET})
@@ -144,7 +148,8 @@ if(OVT_BUILD_TESTS)
     ovt_tests_cli
     PRIVATE "OVT_CLI_TEST_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/golden\""
             "OVT_CLI_TEST_CORE_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/golden\""
-            "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+            "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\""
+            "OVT_CLI_TEST_CORE_DATA_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/data\"")
   ovt_set_license(ovt_tests_cli "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli)
 
@@ -190,6 +195,12 @@ if(OVT_BUILD_TESTS)
   add_test(NAME cli_dump_md5_vs_ffmpeg COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/dump_md5_vs_ffmpeg.sh"
                                                $<TARGET_FILE:ovt_cli> "${OVT_CORPORA_DIR}")
   set_tests_properties(cli_dump_md5_vs_ffmpeg PROPERTIES LABELS "fast;cli;needs-corpus" SKIP_RETURN_CODE 77)
+  # WI-1.508 acceptance test 1: the min-CVS chain of `ovt extract --frames` decoded by ffmpeg ends with the target
+  # picture of `ovt dump --md5`. Runs over the committed seeds (no corpus); skips (77) without an ffmpeg executable.
+  add_test(NAME cli_extract_min_cvs_vs_ffmpeg
+           COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/extract_min_cvs_vs_ffmpeg.sh" $<TARGET_FILE:ovt_cli>
+                   "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder")
+  set_tests_properties(cli_extract_min_cvs_vs_ffmpeg PROPERTIES LABELS "fast;cli" SKIP_RETURN_CODE 77)
   # WI-1.505 step 5: `ovt index` on the one-hour 1080p stream, cold and cached (≤ 3 s, ≥ 5× and ≤ 200 ms). Recorded on
   # the reference machine, not gating (label perf, outside the fast lane); skips (77) without the recipe-27 file.
   add_test(NAME cli_index_1h_1080p COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/perf/index_1h_1080p.sh"

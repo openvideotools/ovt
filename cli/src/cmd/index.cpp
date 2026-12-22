@@ -714,9 +714,9 @@ struct Opened {
   std::unique_ptr<ovt_Stream, StreamClose> stream;
 };
 
-ovt_status open_input(const IndexArgs& args, Opened& in) {
+ovt_status open_input(const std::string& file, int track, Opened& in) {
   ovt_File* f = nullptr;
-  if (const ovt_status st = ovt_file_open(args.file.c_str(), &f); st != OVT_OK) {
+  if (const ovt_status st = ovt_file_open(file.c_str(), &f); st != OVT_OK) {
     return st;
   }
   in.file.reset(f);
@@ -726,15 +726,15 @@ ovt_status open_input(const IndexArgs& args, Opened& in) {
   }
   in.container.reset(c);
   ovt_Stream* s = nullptr;
-  if (const ovt_status st = ovt_stream_open(in.container.get(), args.track >= 0 ? args.track : -1, &s); st != OVT_OK) {
+  if (const ovt_status st = ovt_stream_open(in.container.get(), track >= 0 ? track : -1, &s); st != OVT_OK) {
     return st;
   }
   in.stream.reset(s);
   return OVT_OK;
 }
 
-std::optional<Bytes> try_cache(const IndexArgs& args, const Globals& g, ovt_Stream* stream) {
-  const auto hash = file_source_hash(args.file);
+std::optional<Bytes> try_cache(const std::string& file, const Globals& g, ovt_Stream* stream) {
+  const auto hash = file_source_hash(file);
   if (!hash) {
     return std::nullopt;
   }
@@ -746,7 +746,7 @@ std::optional<Bytes> try_cache(const IndexArgs& args, const Globals& g, ovt_Stre
 }
 
 // Builds the index with progress and cancellation. Returns false when there is nothing to print.
-bool build_fresh(const IndexArgs& args, const Globals& g, IndexStderr err, ovt_Stream* stream, bool cacheable,
+bool build_fresh(const std::string& file, const Globals& g, IndexStderr err, ovt_Stream* stream, bool cacheable,
                  Bytes& index, IndexOutcome& o) {
   log_message(OVT_LOG_DEBUG, "index", cacheable ? "cache miss" : "cache bypassed");
   ovt_Job* j = nullptr;
@@ -770,8 +770,7 @@ bool build_fresh(const IndexArgs& args, const Globals& g, IndexStderr err, ovt_S
   const bool cancelled = st == OVT_E_CANCELLED || ovt_job_is_cancelled(job.get()) != 0;
   if (st != OVT_OK || index.empty()) {
     o.code = cancelled ? ExitCode::Cancelled : from_status(st);
-    o.diagnostics.push_back(
-        make_diag("Error", "CLI-0009", fmt::format("input '{}': {}", args.file, ovt_status_string(st))));
+    o.diagnostics.push_back(make_diag("Error", "CLI-0009", fmt::format("input '{}': {}", file, ovt_status_string(st))));
     return false;
   }
   if (cancelled) {
@@ -825,6 +824,31 @@ void timing_footer(std::FILE* err, const Timing& t, bool hit) {
 
 }  // namespace
 
+bool load_index(const std::string& file, int track, bool rebuild, const Globals& g, IndexStderr err, LoadedIndex& out,
+                IndexOutcome& o) {
+  Opened in;
+  if (const ovt_status st = open_input(file, track, in); st != OVT_OK) {
+    o.code = open_failure(st, file, o.diagnostics);
+    return false;
+  }
+  out.file_size = ovt_container_size(in.container.get());
+
+  // Cache lookup (§6.7; FR-CLI-006). §12.2.4: only the default track is cached.
+  const bool cacheable = !g.no_cache && track < 0;
+  const Clock::time_point t_index = Clock::now();
+  if (cacheable && !rebuild) {
+    if (auto cached = try_cache(file, g, in.stream.get())) {
+      out.bytes = std::move(*cached);
+      out.cache_hit = true;
+    }
+  }
+  if (!out.cache_hit && !build_fresh(file, g, err, in.stream.get(), cacheable, out.bytes, o)) {
+    return false;
+  }
+  out.index_ms = ms_since(t_index);
+  return true;
+}
+
 void add_index_command(Cli& cli, IndexArgs& args) {
   args.app =
       cli.app().add_subcommand("index", "Build or read the StreamIndex (frames, RAPs, sizes, refs); warms the cache");
@@ -848,32 +872,18 @@ IndexOutcome run_index(const IndexArgs& args, const Globals& g, std::FILE* out, 
     o.usage = std::move(bad);
     return o;
   }
-  Opened in;
-  if (const ovt_status st = open_input(args, in); st != OVT_OK) {
-    o.code = open_failure(st, args.file, o.diagnostics);
+  LoadedIndex li;
+  if (!load_index(args.file, args.track, args.rebuild, g, err, li, o)) {
     return o;
   }
-
-  // Cache lookup (§6.7; FR-CLI-006). §12.2.4: only the default track is cached.
-  const bool cacheable = !g.no_cache && args.track < 0;
-  const Clock::time_point t_index = Clock::now();
-  Bytes index;
-  bool hit = false;
-  if (cacheable && !args.rebuild) {
-    if (auto cached = try_cache(args, g, in.stream.get())) {
-      index = std::move(*cached);
-      hit = true;
-    }
-  }
-  if (!hit && !build_fresh(args, g, err, in.stream.get(), cacheable, index, o)) {
-    return o;
-  }
-  const double index_ms = ms_since(t_index);
+  const Bytes& index = li.bytes;
+  const bool hit = li.cache_hit;
+  const double index_ms = li.index_ms;
 
   const View v = make_view(args, g, index, o);
   Envelope env;
   env.command = "index";
-  env.input = EnvelopeInput{args.file, ovt_container_size(in.container.get()), {}};
+  env.input = EnvelopeInput{args.file, li.file_size, {}};
   if (v.idx->source_hash() != nullptr) {
     env.input->source_hash.assign(v.idx->source_hash()->begin(), v.idx->source_hash()->end());
   }

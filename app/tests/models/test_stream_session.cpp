@@ -28,6 +28,7 @@
 #include <utility>
 #include <vector>
 
+#include "compare_controller.h"
 #include "dual_view_controller.h"
 #include "flatbuffers/flatbuffers.h"
 #include "models/analysis_host.h"
@@ -539,4 +540,129 @@ TEST_CASE("DualView: B's file becomes the active one: B has no store of its own"
   CHECK(f.dual.b_shares_a());
   CHECK(f.dual.analysis_b()->store() == nullptr);
   CHECK(f.fx.host.store() != nullptr);
+}
+
+// ---- Compare slot B from a second file (WI-2.486b) -----------------------------------------------------------------
+
+namespace {
+
+// A (100 frames) is the active file; `y` is a reference file of 98 frames. Every session is ready.
+struct CompareFixture {
+  Fixture fx;
+  ovt::app::SelectionModel selection;
+  ovt::app::CompareController compare;
+  QString a;
+  QString y;
+
+  CompareFixture() {
+    fx.core->frames = 100;
+    REQUIRE(fx.open_ready(fx.file("a.265")) != nullptr);
+    a = fx.project.activeFile();
+    compare.set_selection(&selection);
+    compare.bindProject(&fx.project);
+    compare.bindSessions(fx.sessions.get());
+    fx.core->frames = 98;
+    fx.project.openAs(fx.file("y.265"), Project::Reference);
+    y = fx.project.files().at(1).id;
+    REQUIRE(spin_until([&] { return fx.sessions->session(y)->state() == StreamSession::State::Ready; }, 5s));
+    fx.project.setActiveFile(a);
+  }
+};
+
+}  // namespace
+
+TEST_CASE("Compare: AT1 B from a second file two frames shorter, offset +3: SelectionB is empty at A's last frame",
+          "[fast][gui][compare][open]") {
+  CompareFixture f;
+  REQUIRE(f.compare.b_file_id() == f.y);  // the reference file is adopted as B
+  CHECK(f.compare.has_b());
+  CHECK(f.compare.a_frame_count() == 100);
+  CHECK(f.compare.b_frame_count() == 98);
+  CHECK_FALSE(f.compare.b_shares_a());
+
+  f.compare.set_frame_offset(3);
+  f.selection.setFrame({99, 99}, QStringLiteral("test"));
+  CHECK(f.compare.b_frame_index() == -1);
+  CHECK(f.compare.b_empty());
+  CHECK(f.compare.b_column_text() == QString::fromUtf8("—"));
+  f.selection.setFrame({94, 94}, QStringLiteral("test"));  // 94 + 3 = 97 is B's last frame
+  CHECK(f.compare.b_frame_index() == 97);
+}
+
+TEST_CASE("Compare: setFileB(fileId) takes the counts from the sessions and ignores raw or unknown files",
+          "[fast][gui][compare][open]") {
+  CompareFixture f;
+  f.compare.clearB();
+  CHECK_FALSE(f.compare.has_b());
+  f.compare.setFileB(QStringLiteral("f99"));  // not open
+  CHECK_FALSE(f.compare.has_b());
+  f.compare.setFileB(f.y);
+  CHECK(f.compare.b_file_id() == f.y);
+  CHECK(f.compare.b_frame_count() == 98);
+  f.compare.setAlignment(true, 2);
+  f.compare.setFileB(f.a);  // the active file again: B shares A
+  CHECK(f.compare.b_shares_a());
+  CHECK(f.compare.b_frame_count() == 100);
+  CHECK_FALSE(f.compare.has_alignment());  // measured on another pair
+  f.compare.setFileB(5);                   // a bare frame count forgets the file
+  CHECK(f.compare.b_file_id().isEmpty());
+  CHECK(f.compare.b_frame_count() == 5);
+}
+
+TEST_CASE("Compare: AT2 the active file becomes B's file: B moves to the next other file or shares A",
+          "[fast][gui][compare][open]") {
+  CompareFixture f;
+  f.fx.core->frames = 50;
+  f.fx.project.openAs(f.fx.file("z.265"), Project::Reference);
+  const QString z = f.fx.project.files().at(2).id;
+  REQUIRE(spin_until([&] { return f.fx.sessions->session(z)->state() == StreamSession::State::Ready; }, 5s));
+  f.fx.project.setActiveFile(f.a);
+  REQUIRE(f.compare.b_file_id() == f.y);
+
+  f.fx.project.setActiveFile(f.y);  // B's file is now the active one
+  CHECK(f.compare.b_file_id() != f.y);
+  CHECK_FALSE(f.compare.b_shares_a());
+  CHECK(f.compare.b_frame_count() == f.fx.sessions->session(f.compare.b_file_id())->indexModel()->frame_count());
+  CHECK(f.compare.a_frame_count() == 98);
+
+  REQUIRE(f.fx.project.removeFile(f.a));
+  REQUIRE(f.fx.project.removeFile(z));  // only the active file is left: B shares A
+  CHECK(f.compare.b_file_id() == f.y);
+  CHECK(f.compare.b_shares_a());
+  CHECK(f.compare.b_frame_count() == 98);
+}
+
+TEST_CASE("Compare: B shares A only as the single-file fallback; a second file then becomes B",
+          "[fast][gui][compare][open]") {
+  CompareFixture f;
+  f.fx.project.setActiveFile(f.y);
+  REQUIRE(f.fx.project.removeFile(f.a));  // only y is open: B shares A by fallback
+  REQUIRE(f.compare.b_shares_a());
+  CHECK(f.compare.b_file_id() == f.y);
+
+  f.fx.core->frames = 60;
+  f.fx.project.openAs(f.fx.file("w.265"), Project::Reference);
+  const QString w = f.fx.project.files().at(1).id;
+  REQUIRE(spin_until([&] { return f.fx.sessions->session(w)->state() == StreamSession::State::Ready; }, 5s));
+  f.fx.project.setActiveFile(f.y);
+  CHECK(f.compare.b_file_id() == w);  // not stuck on the shared file
+  CHECK_FALSE(f.compare.b_shares_a());
+  CHECK(f.compare.b_frame_count() == 60);
+}
+
+TEST_CASE("Compare: an explicit setFileB(active) stays when another file opens; an explicit clearB stays cleared",
+          "[fast][gui][compare][open]") {
+  CompareFixture f;
+  f.compare.setFileB(f.a);  // on purpose: B is the active file
+  REQUIRE(f.compare.b_shares_a());
+  f.fx.core->frames = 60;
+  f.fx.project.openAs(f.fx.file("w.265"), Project::Reference);
+  const QString w = f.fx.project.files().at(2).id;
+  REQUIRE(spin_until([&] { return f.fx.sessions->session(w)->state() == StreamSession::State::Ready; }, 5s));
+  f.fx.project.setActiveFile(f.a);
+  CHECK(f.compare.b_file_id() == f.a);
+
+  f.compare.clearB();
+  f.fx.project.setRole(f.y, QStringLiteral("distorted"));  // any later files change is not a file opening
+  CHECK_FALSE(f.compare.has_b());
 }
