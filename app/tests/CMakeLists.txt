@@ -209,6 +209,19 @@ ovt_set_license(ovt_tests_app_native_host "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_native_host)
 ovt_catch_discover_tests(ovt_tests_app_native_host EXTRA_LABELS gui)
 
+# ---- Late display density (WI-A.451): applyLogicalDpi on the offscreen platform, whose screen DPI a test can change
+# (its "setConfiguration" native resource); menus, a combo box and a dialog must stay inside the window afterwards --
+add_executable(ovt_tests_app_display_density models/test_display_density.cpp ../src/platform/display_density.cpp
+                                             ../src/platform/display_density.h)
+target_include_directories(ovt_tests_app_display_density PRIVATE ../src)
+target_link_libraries(ovt_tests_app_display_density PRIVATE Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick
+                                                            Qt6::Test ovt::flags ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_app_display_density PRIVATE QT_NO_KEYWORDS)
+ovt_set_license(ovt_tests_app_display_density "GPL-3.0-or-later")
+_ovt_studio_describe_qt(ovt_tests_app_display_density)
+ovt_catch_discover_tests(ovt_tests_app_display_density EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
+                         "QT_QPA_PLATFORM=set:offscreen")
+
 # ---- PictureHost (WI-1.405): the item on a real RHI through QQuickRenderControl ---------------------------------
 # Vulkan on Linux needs an X display for Qt's Vulkan instance (the offscreen platform has none), so the test runs
 # under xvfb-run where it exists and skips (Catch2 exit code 4) without a display; macOS renders Metal on the

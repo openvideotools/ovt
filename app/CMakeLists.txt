@@ -169,7 +169,8 @@ function(ovt_studio_add_qml_module target)
   if(ANDROID)
     set(platform_sources
         "${app_dir}/src/platform/platform_android.cpp" "${app_dir}/src/platform/shell_bridge_android.h"
-        "${app_dir}/src/platform/shell_bridge_android.cpp")
+        "${app_dir}/src/platform/shell_bridge_android.cpp" "${app_dir}/src/platform/display_density.h"
+        "${app_dir}/src/platform/display_density.cpp")
   endif()
   # The dock manager (WI-1.451). Floating windows are compiled out of Android builds, not just hidden (§11.5.2).
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)

@@ -1,0 +1,218 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// WI-A.451 (chapter 11 §11.5.4): a display density that arrives after the window exists, as on Android under Qt 6.8
+// (platform_android.cpp). The offscreen platform plays the Pixel Fold's inner display: 2208 x 1840 px, first at the
+// default 96 dpi (device pixel ratio 1), then at 420 dpi (Android density 2.625, logical DPI 252). Afterwards the
+// window, its content item and Overlay.overlay are 841 x 701 dp, and a long menu, a combo-box popup and a dialog all
+// stay inside that window (Pixel Fold, 2026-12-22: Overlay.overlay stayed 2208 x 1840 and long submenus ran off the
+// screen).
+
+#include <catch2/catch_test_macros.hpp>
+
+#include <qpa/qplatformnativeinterface.h>
+#include <QByteArray>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonObject>
+#include <QMetaObject>
+#include <QObject>
+#include <QQmlComponent>
+#include <QQmlEngine>
+#include <QQuickItem>
+#include <QQuickWindow>
+#include <QRectF>
+#include <QScreen>
+#include <QSize>
+#include <QString>
+#include <QVariant>
+#include <QtTest/QTest>
+
+#include <array>
+#include <cmath>
+#include <memory>
+
+#include "platform/display_density.h"
+
+namespace {
+
+constexpr int kWidthPx = 2208;
+constexpr int kHeightPx = 1840;
+constexpr qreal kBaseDpi = 96.0;
+constexpr qreal kFoldDpi = 96.0 * 420.0 / 160.0;  // Android density 2.625
+
+QGuiApplication& app() {
+  static QGuiApplication* instance = [] {
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QQuickWindow::setSceneGraphBackend(QStringLiteral("software"));
+    static int argc = 1;
+    static std::array<char, 30> name{"ovt_tests_app_display_density"};
+    static std::array<char*, 2> argv{name.data(), nullptr};
+    return new QGuiApplication(argc, argv.data());  // NOLINT(cppcoreguidelines-owning-memory): lives until exit
+  }();
+  return *instance;
+}
+
+// The offscreen platform's screens, through its native resources (as Qt's own tst_qhighdpi does).
+QPlatformNativeInterface* nativeInterface() {
+  return QGuiApplication::platformNativeInterface();
+}
+
+QJsonObject offscreenConfiguration() {
+  using Get = QJsonObject (*)(QPlatformNativeInterface*);
+  auto get = reinterpret_cast<Get>(  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): Qt's resource API
+      nativeInterface()->nativeResourceForIntegration("configuration"));
+  return get(nativeInterface());
+}
+
+void setScreen(qreal logical_dpi) {
+  using Set = void (*)(QJsonObject, QPlatformNativeInterface*);
+  auto set = reinterpret_cast<Set>(  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast): Qt's resource API
+      nativeInterface()->nativeResourceForIntegration("setConfiguration"));
+  QJsonObject configuration = offscreenConfiguration();
+  configuration[QStringLiteral("screens")] = QJsonArray{QJsonObject{{QStringLiteral("name"), QStringLiteral("fold")},
+                                                                    {QStringLiteral("x"), 0},
+                                                                    {QStringLiteral("y"), 0},
+                                                                    {QStringLiteral("width"), kWidthPx},
+                                                                    {QStringLiteral("height"), kHeightPx},
+                                                                    {QStringLiteral("logicalDpi"), logical_dpi},
+                                                                    {QStringLiteral("logicalBaseDpi"), kBaseDpi},
+                                                                    {QStringLiteral("dpr"), 1}}};
+  set(configuration, nativeInterface());
+}
+
+// A tall menu below a button near the bottom, a combo box with a long list and a centred dialog.
+constexpr const char* kScene = R"(
+import QtQuick
+import QtQuick.Controls
+
+Item {
+    anchors.fill: parent
+
+    function sceneRect(popup) {
+        return popup.parent.mapToItem(null, popup.x, popup.y, popup.width, popup.height)
+    }
+    function openAll() {
+        menu.popup(menuButton, 0, menuButton.height)
+        combo.popup.open()
+        dialog.open()
+    }
+    property alias menu: menu
+    property alias comboPopup: combo.popup
+    property alias dialog: dialog
+
+    Button {
+        id: menuButton
+        x: 10
+        y: 500
+        text: "Menu"
+    }
+    Menu {
+        id: menu
+        margins: 0
+        Repeater {
+            model: 20
+            MenuItem { text: "Item " + index; implicitHeight: 48 }
+        }
+    }
+    ComboBox {
+        id: combo
+        x: 300
+        y: 600
+        model: 60
+    }
+    Dialog {
+        id: dialog
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: 300
+        height: 200
+        title: "Dialog"
+    }
+}
+)";
+
+QRectF sceneRect(QObject* scene, const char* popup_property) {
+  QVariant rect;
+  const QVariant popup = scene->property(popup_property);
+  QMetaObject::invokeMethod(scene, "sceneRect", Q_RETURN_ARG(QVariant, rect), Q_ARG(QVariant, popup));
+  return rect.toRectF();
+}
+
+bool near(qreal value, qreal expected) {
+  return std::abs(value - expected) <= 1.0;
+}
+
+}  // namespace
+
+namespace {
+
+struct Stage {
+  QQuickWindow window;
+  QQmlEngine engine;
+  std::unique_ptr<QObject> scene;
+};
+
+// The Fold's inner display at 96 dpi with the window and the scene, before the density arrives.
+std::unique_ptr<Stage> stageAtBaseDpi() {
+  app();
+  setScreen(kBaseDpi);
+  auto stage = std::make_unique<Stage>();
+  stage->window.resize(kWidthPx, kHeightPx);
+  stage->window.show();
+  REQUIRE(QTest::qWaitForWindowExposed(&stage->window));
+  REQUIRE(stage->window.devicePixelRatio() == 1.0);
+  QQmlComponent component(&stage->engine);
+  component.setData(QByteArray(kScene), QUrl());
+  INFO(component.errorString().toStdString());
+  stage->scene.reset(component.createWithInitialProperties(
+      {{QStringLiteral("parent"), QVariant::fromValue(stage->window.contentItem())}}));
+  REQUIRE(stage->scene != nullptr);
+  return stage;
+}
+
+const qreal kWidthDp = kWidthPx / 2.625;
+const qreal kHeightDp = kHeightPx / 2.625;
+
+}  // namespace
+
+// The state the Fold showed (fold-a453c-densitydiag.txt): after the platform screen reports the new DPI, the window
+// is 841 x 701 dp at ratio 2.625, but no resize reached it, so its content item is still 2208 x 1840. Declared first
+// (Catch2 runs in declaration order): the second case installs the watcher for the rest of the process.
+TEST_CASE("Display density: without the watcher the window is in dp but its content item is not", "[display_density]") {
+  auto stage = stageAtBaseDpi();
+  setScreen(kFoldDpi);  // the platform reports the density; Qt updates the ratio but sends no resize
+  CHECK(QTest::qWaitFor([&] { return stage->window.devicePixelRatio() == 2.625; }));
+  QTest::qWait(100);
+  CHECK(near(stage->window.width(), kWidthDp));
+  CHECK(near(stage->window.contentItem()->width(), kWidthPx));
+  CHECK(near(stage->window.contentItem()->height(), kHeightPx));
+}
+
+TEST_CASE("Display density: a late density change resizes the window, its overlay and its popups to dp",
+          "[display_density]") {
+  auto stage = stageAtBaseDpi();
+  QQuickWindow& window = stage->window;
+  // The density arrives: the platform screen reports 420 dpi and Platform (platform_android.cpp) tells Qt.
+  ovt::app::watchDevicePixelRatio();
+  setScreen(kFoldDpi);
+  ovt::app::applyLogicalDpi(window.screen(), kFoldDpi, kFoldDpi);
+  // QTest::qWaitFor, not QTRY_*: those return from the function on failure, which Catch2 would count as a pass.
+  CHECK(QTest::qWaitFor([&] { return window.devicePixelRatio() == 2.625; }));
+  const bool content_in_dp = QTest::qWaitFor(
+      [&] { return near(window.contentItem()->width(), kWidthDp) && near(window.contentItem()->height(), kHeightDp); });
+  INFO("content item " << window.contentItem()->width() << "x" << window.contentItem()->height());
+  CHECK(content_in_dp);
+  CHECK(near(window.width(), kWidthDp));
+  CHECK(near(window.height(), kHeightDp));
+
+  QMetaObject::invokeMethod(stage->scene.get(), "openAll");
+  QTest::qWait(100);
+  const QRectF window_rect(0, 0, kWidthDp, kHeightDp);
+  for (const char* popup : {"menu", "comboPopup", "dialog"}) {
+    const QRectF rect = sceneRect(stage->scene.get(), popup);
+    INFO(popup << " at " << rect.x() << "," << rect.y() << " " << rect.width() << "x" << rect.height());
+    CHECK(rect.width() > 0);
+    CHECK(window_rect.adjusted(-1, -1, 1, 1).contains(rect));
+  }
+}
