@@ -7,6 +7,7 @@
 
 #include <QPoint>
 #include <QStringList>
+#include <QVector>
 
 #include <algorithm>
 #include <array>
@@ -14,6 +15,9 @@
 #include <cstddef>
 #include <utility>
 #include <vector>
+
+#include "project.h"
+#include "stream_session.h"
 
 namespace ovt::app {
 
@@ -174,9 +178,136 @@ void CompareController::set_b(BSource source) {
   Q_EMIT selectionBChanged();
 }
 
+void CompareController::forget_b_file() {
+  b_file_.clear();
+  b_shares_a_ = false;
+}
+
 void CompareController::setFileB(int frames) {
+  forget_b_file();
   b_frames_ = std::max(frames, 0);
   set_b(frames > 0 ? BSource::File : BSource::None);
+  Q_EMIT bChanged();
+  Q_EMIT selectionBChanged();
+}
+
+void CompareController::setFileB(const QString& file_id) {
+  const ProjectFile* file = project_ != nullptr && !file_id.isEmpty() ? project_->file(file_id) : nullptr;
+  if (file_id.isEmpty() || (project_ != nullptr && (file == nullptr || file->raw_format.has_value()))) {
+    clearB();
+    return;
+  }
+  b_file_ = file_id;
+  b_shares_a_ = project_ != nullptr && file_id == project_->activeFile();
+  has_alignment_ = false;
+  b_frames_ = 0;
+  set_b(BSource::File);
+  refresh_frame_counts();
+  Q_EMIT bChanged();
+  Q_EMIT selectionBChanged();
+}
+
+// A and B are the frame counts of the streams of the active file and of B's file; a stream whose index is not ready
+// has none yet, so SelectionB is empty rather than guessing (§11.4.1).
+void CompareController::refresh_frame_counts() {
+  if (sessions_ == nullptr) {
+    return;
+  }
+  const auto frames_of = [](const StreamSession* session) {
+    return session != nullptr && session->state() == StreamSession::State::Ready && session->indexModel() != nullptr
+               ? session->indexModel()->frame_count()
+               : 0;
+  };
+  const int a = frames_of(sessions_->activeSession());
+  const int b = b_source_ == BSource::File && !b_file_.isEmpty() ? frames_of(sessions_->session(b_file_)) : b_frames_;
+  if (a != a_frames_ || b != b_frames_) {
+    a_frames_ = a;
+    b_frames_ = b;
+    Q_EMIT selectionBChanged();
+  }
+}
+
+void CompareController::bindProject(QObject* project) {
+  auto* p = qobject_cast<Project*>(project);
+  if (project_ == p) {
+    return;
+  }
+  if (project_ != nullptr) {
+    disconnect(project_, nullptr, this, nullptr);
+  }
+  project_ = p;
+  if (project_ != nullptr) {
+    connect(project_, &Project::filesChanged, this, [this] { on_files_changed(); });
+  }
+  on_files_changed();
+}
+
+void CompareController::bindSessions(QObject* sessions) {
+  auto* s = qobject_cast<StreamSessions*>(sessions);
+  if (sessions_ == s) {
+    return;
+  }
+  if (sessions_ != nullptr) {
+    disconnect(sessions_, nullptr, this, nullptr);
+  }
+  sessions_ = s;
+  if (sessions_ != nullptr) {
+    connect(sessions_, &StreamSessions::indexReady, this, [this] { refresh_frame_counts(); });
+    connect(sessions_, &StreamSessions::activeChanged, this, [this] { refresh_frame_counts(); });
+  }
+  refresh_frame_counts();
+}
+
+// The active-file rule of §11.3.2 (as Dual view's slot B): when B's file closes or becomes the active file, B moves to
+// the first other file, a reference/distorted file first, and shares A when none is left. A B that was set to the
+// active file on purpose (it shares A) stays.
+void CompareController::on_files_changed() {
+  if (project_ == nullptr) {
+    return;
+  }
+  const QString active = project_->activeFile();
+  if (b_source_ == BSource::None) {
+    // §11.3.2: a file with role reference/distorted (other than the active one) is B.
+    for (const ProjectFile& f : project_->files()) {
+      if (f.id != active && f.role != FileRole::Single && !f.raw_format.has_value()) {
+        setFileB(f.id);
+        return;
+      }
+    }
+    return;
+  }
+  if (b_source_ != BSource::File || b_file_.isEmpty()) {
+    return;
+  }
+  const ProjectFile* current = project_->file(b_file_);
+  if (current == nullptr || (b_file_ == active && !b_shares_a_)) {
+    QString chosen;
+    for (const ProjectFile& f : project_->files()) {
+      if (f.id == active || f.raw_format.has_value()) {
+        continue;
+      }
+      if (f.role != FileRole::Single) {
+        chosen = f.id;
+        break;
+      }
+      if (chosen.isEmpty()) {
+        chosen = f.id;
+      }
+    }
+    if (chosen.isEmpty()) {
+      const ProjectFile* a = project_->file(active);
+      chosen = a != nullptr && !a->raw_format.has_value() ? active : QString();
+    }
+    if (chosen.isEmpty()) {
+      clearB();
+      return;
+    }
+    b_file_ = chosen;
+    has_alignment_ = false;
+  }
+  b_shares_a_ = b_file_ == active;
+  refresh_frame_counts();
+  Q_EMIT bChanged();
   Q_EMIT selectionBChanged();
 }
 
@@ -191,6 +322,7 @@ void CompareController::snapshotTaken(bool ok) {
     return;
   }
   // A snapshot is a single picture: B has one frame, which SelectionB shows for every A frame (index 0).
+  forget_b_file();
   b_frames_ = 1;
   frame_offset_ = 0;
   has_alignment_ = false;
@@ -199,6 +331,7 @@ void CompareController::snapshotTaken(bool ok) {
 }
 
 void CompareController::clearB() {
+  forget_b_file();
   set_b(BSource::None);
 }
 

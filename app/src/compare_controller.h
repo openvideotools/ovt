@@ -25,6 +25,9 @@
 
 namespace ovt::app {
 
+class Project;
+class StreamSessions;
+
 class CompareController : public QObject {
   Q_OBJECT
   QML_ELEMENT
@@ -46,6 +49,10 @@ class CompareController : public QObject {
   // Slot B: "none", "file" (a role reference/distorted file) or "memory" (a snapshot, "Set as B from memory").
   Q_PROPERTY(QString bSource READ b_source NOTIFY bChanged)
   Q_PROPERTY(bool hasB READ has_b NOTIFY bChanged)
+  // The project file shown in slot B ("" for "none"/"memory" or a bare frame count), WI-2.486b.
+  Q_PROPERTY(QString bFileId READ b_file_id NOTIFY bChanged)
+  // B shows the active file again (a second view of A's stream; §11.3.2: no other file is open).
+  Q_PROPERTY(bool bSharesA READ b_shares_a NOTIFY bChanged)
   Q_PROPERTY(bool swapped READ swapped NOTIFY bChanged)
   // Dual view (WI-2.489) sets it: the mode resets to Single and the combo is disabled (single-surface only).
   Q_PROPERTY(bool dualView READ dual_view WRITE set_dual_view NOTIFY dualViewChanged)
@@ -120,8 +127,20 @@ class CompareController : public QObject {
   [[nodiscard]] QString b_source() const;
   [[nodiscard]] bool has_b() const noexcept { return b_source_ != BSource::None; }
   [[nodiscard]] bool swapped() const noexcept { return swapped_; }
-  // A file with role reference/distorted is open as B (with its frame count); `frames` <= 0 clears B.
+  // B is a bare stream of `frames` frames (no project file behind it); `frames` <= 0 clears B. aFrameCount is the
+  // caller's too. Prefer setFileB(fileId), which takes both counts from the stream sessions.
   Q_INVOKABLE void setFileB(int frames);
+  // Slot B is the open project file `file_id` (WI-2.486b; a reference/distorted file first, §11.3.2). A file that
+  // is not open, has no stream (raw YUV) or an empty id clears B. The frame counts follow the sessions of
+  // bindSessions(): aFrameCount is the active file's, bFrameCount B's (0 until its index is ready). A new B file
+  // forgets the metrics alignment (it was measured on another pair); the manual offset stays.
+  Q_INVOKABLE void setFileB(const QString& file_id);
+  [[nodiscard]] QString b_file_id() const { return b_file_; }
+  [[nodiscard]] bool b_shares_a() const noexcept { return b_shares_a_; }
+  // Connects the file source and the streams. While bound, A is the active file; when the active file becomes B's
+  // file, or B's file closes, B moves to the first other file (reference/distorted first) or shares A (§11.3.2).
+  Q_INVOKABLE void bindProject(QObject* project);
+  Q_INVOKABLE void bindSessions(QObject* sessions);
   // "Picture ▸ Set as B from memory": PictureHost snapshots the frame it shows into slot B (snapshotRequested), then
   // the host calls snapshotTaken().
   Q_INVOKABLE void setAsBFromMemory();
@@ -190,6 +209,9 @@ class CompareController : public QObject {
  private:
   enum class BSource : int { None, File, Memory };
   void set_b(BSource source);
+  void forget_b_file();
+  void on_files_changed();
+  void refresh_frame_counts();
   void finish_find(const QString& status);
 
   QPointer<SelectionModel> selection_;
@@ -203,6 +225,10 @@ class CompareController : public QObject {
   int flicker_period_ms_ = 500;
   BSource b_source_ = BSource::None;
   bool swapped_ = false;
+  QString b_file_;
+  bool b_shares_a_ = false;
+  QPointer<Project> project_;
+  QPointer<StreamSessions> sessions_;
   bool dual_view_ = false;
   int frame_offset_ = 0;
   int a_frames_ = 0;
