@@ -119,7 +119,12 @@ def test_a_key_analyses_the_frame_on_screen(single_studio: Studio, dual: bool) -
         studio.wait_idle()
     studio.click("pictureInput")  # the picture takes key focus; a text field would swallow the letter
     if studio.get("Selection.frameDecodeIndex") < 0:
-        studio.click("timelineChart", 3)  # Analyse frame works on the selected frame; opening a file selects none
+        # Analyse frame works on the selected frame and opening a file selects none. The chart's click maps the row to
+        # x with xOfFrame, which is -1 (a click beside the chart) until the stream index has filled it.
+        deadline = time.monotonic() + 30
+        while not studio.get("timelineChart.viewCount") and time.monotonic() < deadline:
+            time.sleep(0.25)
+        studio.click("timelineChart", 3)
         studio.wait_idle()
     assert studio.get("Selection.frameDecodeIndex") >= 0, "no frame could be selected from the timeline"
     studio.key("A")
