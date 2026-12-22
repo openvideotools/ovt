@@ -41,7 +41,6 @@ namespace {
 constexpr std::array<uint8_t, 4> kStartCode = {0, 0, 0, 1};
 constexpr std::array<uint8_t, 2> kTemporalDelimiter = {0x12, 0x00};  // OBU_TEMPORAL_DELIMITER, has_size_field, size 0
 constexpr uint32_t kIvfHeaderSize = 32;
-constexpr uint32_t kIvfFrameHeaderSize = 12;
 constexpr uint32_t kIvfDefaultRate = 30;  // time base when the index has none
 constexpr uint32_t kIvfDefaultScale = 1;
 
