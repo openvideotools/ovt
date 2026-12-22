@@ -305,5 +305,5 @@ TEST_CASE("ovt_stream_extract and ovt_stream_min_cvs_units: invalid arguments an
   const Bytes av1 = seed("seed_s_av1_aom_420.bin");
   Opened a(av1, "a.ivf");
   CHECK(ovt_stream_extract(a.stream, &one, 1, "annexb", &buf) == OVT_E_UNSUPPORTED);  // AV1 as Annex B
-  CHECK(ovt_stream_extract(a.stream, &one, 1, "mp4", &buf) == OVT_E_INVALID_ARG);     // not a §12.3.8 format
+  CHECK(ovt_stream_extract(a.stream, &one, 1, "mp4", &buf) == OVT_E_UNSUPPORTED);     // §12.2.7 format, phase 4
 }

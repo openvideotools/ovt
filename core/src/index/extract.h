@@ -37,8 +37,11 @@ enum class ExtractFormat : uint8_t { AnnexB, Obu, Ivf };
 /// The units of the smallest decodable sequence that contains frame `decode_index` (§12.2.7 "min-CVS", WI-1.508
 /// step 2), ascending: the last parameter set of each (type, id) before the chain (AV1: the last sequence header),
 /// then every unit from the first unit of the random access point at or before the target to the last unit of the
-/// target, in decode order. An H.265 RASL target after a CRA / BLA_W_LP takes the previous RAP; an AV1
-/// show_existing_frame target takes the RAP of the frame it shows. SEI / metadata OBUs are dropped when
+/// target, in decode order. An H.265 RASL target after a CRA / BLA_W_LP starts the chain at the RAP before that
+/// one, which makes it decodable after a CRA that continues the stream, but not when that CRA is the first RAP
+/// (the chain then starts at the CRA and the RASL picture stays undecodable) nor after a BLA_W_LP (broken link:
+/// its RASL pictures are not decodable from any earlier RAP). An AV1 show_existing_frame target takes the RAP of
+/// the frame it shows. SEI / metadata OBUs are dropped when
 /// `with_sei` is false. OVT_E_INVALID_ARG when the index is not built or `decode_index` is out of range. The
 /// index must have been built from `stream`'s container.
 [[nodiscard]] ovt_status min_cvs_units(const ovt_Stream& stream, int decode_index, bool with_sei,

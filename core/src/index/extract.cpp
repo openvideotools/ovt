@@ -325,7 +325,9 @@ OVT_API ovt_status ovt_stream_extract(ovt_Stream* stream, const uint32_t* unit_i
   }
   const auto format = ovt::index::parse_extract_format(to_format);
   if (!format) {
-    return OVT_E_INVALID_ARG;
+    // §12.2.7 names mp4 as an output format (its writer arrives in phase 4): recognised but not implemented is
+    // OVT_E_UNSUPPORTED (§12.1); a name the spec does not know is OVT_E_INVALID_ARG.
+    return std::string_view(to_format) == "mp4" ? OVT_E_UNSUPPORTED : OVT_E_INVALID_ARG;
   }
   try {
     std::vector<uint8_t> bytes;
