@@ -20,7 +20,7 @@ and is pending the oracle-image run below (#1241). Mismatch code: `VER-0004` (#1
 - **Build:** `cmake --preset linux-x64-debug -DOVT_USE_VCPKG=OFF -DOVT_SYSTEM_DE265=ON -DOVT_BUILD_PLUGIN_DE265=ON ...`
 
 ```console
-$ ctest -R verify_picture_hash
+ctest -R verify_picture_hash
     Test #1: verify_picture_hash_de265 ... Passed
 ```
 
@@ -47,23 +47,24 @@ bitwise D.3.19 computation in `tools/h265_set_crc_sei.py` (written from the spec
 `picture_hash.cpp`) equals OVT's `plane_crc` on every plane of every picture (the de265 run of
 `verify_picture_hash_de265`, CRC clean stream, passes on 24 pictures). Limit: libde265 did not flag the SEI-damaged
 streams (it appears to check hashes only once per stream or ignores the damaged value); that case is covered by OVT's
-comparator alone. No non-x265 CRC stream is available offline, so a CRC stream from the JCT-VC corpus is not checked yet. The HM
-plugin run of `verify_picture_hash_hm` (owed below) adds a second decoder's planes against the rewritten CRCs.
+comparator alone. No non-x265 CRC stream is available offline, so a CRC stream from the JCT-VC corpus is not
+checked yet. The HM plugin run of `verify_picture_hash_hm` (owed below) adds a second decoder's planes against the
+rewritten CRCs.
 
 ## Owed: Mac Mini run (HM plugin)
 
-```console
-$ cmake --preset macos-arm64-release -DOVT_BUILD_PLUGIN_HM=ON
-$ cmake --build --preset macos-arm64-release --target ovt_tests_verify_picture_hash ovt_plugin_hm
-$ ctest --test-dir build/macos-arm64-release -R verify_picture_hash_hm --output-on-failure
+```sh
+cmake --preset macos-arm64-release -DOVT_BUILD_PLUGIN_HM=ON
+cmake --build --preset macos-arm64-release --target ovt_tests_verify_picture_hash ovt_plugin_hm
+ctest --test-dir build/macos-arm64-release -R verify_picture_hash_hm --output-on-failure
 ```
 
 ## Owed: RExt golden (AT1)
 
 Inside the oracle image, with the corpus fetched (`tools/fetch_corpora.py --ids jctvc_Main_422_10_A_RExt_Sony_2`):
 
-```console
-$ python -I tools/goldens/gen_h26x.py --manifest tests/corpora/manifest.json --out /tmp/gold \
+```sh
+python -I tools/goldens/gen_h26x.py --manifest tests/corpora/manifest.json --out /tmp/gold \
     --only jctvc_Main_422_10_A_RExt_Sony_2 --oracles hm --corpora-dir <corpora>
 ```
 
