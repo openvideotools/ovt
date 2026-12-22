@@ -10,10 +10,7 @@ set(VCPKG_CMAKE_SYSTEM_NAME Android)
 # API level 28 (minSdk); vcpkg has no VCPKG_ANDROID_API variable.
 set(VCPKG_CMAKE_SYSTEM_VERSION 28)
 set(VCPKG_MAKE_BUILD_TRIPLET "--host=aarch64-linux-android")
-set(VCPKG_CMAKE_CONFIGURE_OPTIONS
-  -DCMAKE_POSITION_INDEPENDENT_CODE=ON
-  -DANDROID_ABI=arm64-v8a
-  -DANDROID_STL=c++_shared)
+set(VCPKG_CMAKE_CONFIGURE_OPTIONS -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DANDROID_ABI=arm64-v8a -DANDROID_STL=c++_shared)
 set(VCPKG_C_FLAGS "-fvisibility=hidden")
 set(VCPKG_CXX_FLAGS "-fvisibility=hidden -fvisibility-inlines-hidden")
 # Autotools ports (zimg, WI-3.302) take their compiler from $ENV{CC}/$ENV{CXX}; the CI's GCC 13 export for the host
