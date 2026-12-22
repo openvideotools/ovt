@@ -131,44 +131,51 @@ Bytes rbsp_of(const Bytes& b, const Nal& n) {  // drops the 2-byte header and th
   return out;
 }
 
-// D.2.19: payloadType 132. The streams are 4:2:0, so three components.
+// SEI payloadType / payloadSize: a run of 0xFF bytes plus a final byte (D.2.1).
+uint32_t read_sei_varint(const Bytes& rbsp, std::size_t& pos) {
+  uint32_t v = 0;
+  while (pos < rbsp.size() && rbsp[pos] == 0xFF) {
+    v += 255;
+    ++pos;
+  }
+  v += rbsp[pos++];
+  return v;
+}
+
+// D.3.19 payload: hash_type, then per component an MD5 (16 bytes), a CRC (2) or a checksum (4). The streams are 4:2:0, so
+// three components.
+DecodedPictureHash decode_hash_payload(const uint8_t* payload, std::size_t size) {
+  DecodedPictureHash h;
+  h.num_components = 3;
+  h.hash_type = payload[0];
+  const std::size_t each = h.hash_type == 0 ? 16U : (h.hash_type == 1 ? 2U : 4U);
+  REQUIRE(size == 1 + 3 * each);
+  for (std::size_t c = 0; c < 3; ++c) {
+    const uint8_t* p = payload + 1 + c * each;
+    if (h.hash_type == 0) {
+      std::copy(p, p + 16, h.picture_md5.at(c).begin());
+      continue;
+    }
+    uint32_t v = 0;
+    for (std::size_t i = 0; i < each; ++i) {
+      v = (v << 8U) | p[i];
+    }
+    (h.hash_type == 1 ? h.picture_crc : h.picture_checksum).at(c) = v;
+  }
+  return h;
+}
+
+// D.2.19: payloadType 132.
 std::optional<DecodedPictureHash> parse_hash_sei(const Bytes& rbsp) {
   std::size_t pos = 0;
   while (pos + 2 < rbsp.size()) {
-    uint32_t type = 0;
-    while (pos < rbsp.size() && rbsp[pos] == 0xFF) {
-      type += 255;
-      ++pos;
-    }
-    type += rbsp[pos++];
-    uint32_t size = 0;
-    while (pos < rbsp.size() && rbsp[pos] == 0xFF) {
-      size += 255;
-      ++pos;
-    }
-    size += rbsp[pos++];
+    const uint32_t type = read_sei_varint(rbsp, pos);
+    const uint32_t size = read_sei_varint(rbsp, pos);
     if (pos + size > rbsp.size()) {
       return std::nullopt;
     }
     if (type == 132) {
-      DecodedPictureHash h;
-      h.num_components = 3;
-      h.hash_type = rbsp[pos];
-      const std::size_t each = h.hash_type == 0 ? 16U : (h.hash_type == 1 ? 2U : 4U);
-      REQUIRE(size == 1 + 3 * each);
-      for (std::size_t c = 0; c < 3; ++c) {
-        const uint8_t* p = &rbsp[pos + 1 + c * each];
-        if (h.hash_type == 0) {
-          std::copy(p, p + 16, h.picture_md5.at(c).begin());
-        } else {
-          uint32_t v = 0;
-          for (std::size_t i = 0; i < each; ++i) {
-            v = (v << 8U) | p[i];
-          }
-          (h.hash_type == 1 ? h.picture_crc : h.picture_checksum).at(c) = v;
-        }
-      }
-      return h;
+      return decode_hash_payload(&rbsp[pos], size);
     }
     pos += size;
   }
