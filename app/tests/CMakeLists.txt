@@ -40,6 +40,8 @@ add_executable(
   ../src/models/selection_info_model.cpp
   models/test_block_grid_model.cpp
   ../src/models/block_grid_model.cpp
+  models/test_hrd_model.cpp
+  ../src/models/hrd_model.cpp
   ../src/fb_reflection.cpp
   ../../core/src/model/bfbs_resources.cpp
   models/test_sample_streams.cpp
@@ -50,6 +52,7 @@ add_executable(
   ../src/overlay_modes.cpp
   models/test_compare_controller.cpp
   models/test_dual_view_controller.cpp
+  models/test_panel_state_roundtrip.cpp
   models/test_hdr_metadata_model.cpp
   models/test_hdr_monitor_window.cpp
   ../src/models/hdr_monitor_window.cpp

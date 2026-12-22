@@ -24,9 +24,14 @@
 #include <QVector>
 
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <vector>
 
 namespace ovt::app {
+
+class DualViewController;
+class OverlayModes;
 
 enum class FileRole : std::uint8_t { Single, Reference, Distorted };
 
@@ -139,6 +144,26 @@ class Project : public QObject {
   [[nodiscard]] QJsonValue section(const QString& name) const;
   void setSection(const QString& name, const QJsonValue& value);
 
+  // The `panel_state` registry (§11.2.6, WI-2.491): a panel registers the name of its section and how it writes and
+  // reads it. document() writes every registered section into "panel_state" (sections nobody registered are kept
+  // unchanged); a load hands each registered panel its section, or an empty object (its defaults) when the file has
+  // none, and a panel that registers later gets what the project already holds. Registering again replaces.
+  using PanelStateWriter = std::function<QJsonObject()>;
+  using PanelStateReader = std::function<void(const QJsonObject&)>;
+  // `owner` is the panel behind the section; unregisterPanelState with an owner removes the entry only while that
+  // panel still owns the name (a newer panel that registered the same name stays).
+  void registerPanelState(const QString& name, PanelStateWriter write, PanelStateReader read,
+                          const QObject* owner = nullptr);
+  void unregisterPanelState(const QString& name, const QObject* owner = nullptr);
+  // The "panel_state" object as document() writes it (for the QML tests).
+  Q_INVOKABLE [[nodiscard]] QVariantMap panelState() const;
+  // A panel's state changed: the project becomes dirty when its section now differs from the stored one.
+  void notePanelStateChanged(const QString& name);
+  // The sections of §11.3.2 and §11.4.2: `panel_state.overlay_modes` and `panel_state.dual`. The panels outlive the
+  // project's use of them (QML singletons / the Picture panel), which unregister again when destroyed.
+  Q_INVOKABLE void attachOverlayModes(ovt::app::OverlayModes* modes);
+  Q_INVOKABLE void attachDualView(ovt::app::DualViewController* dual);
+
   // The document as it will be written. `base_dir` is the directory paths are made relative to.
   [[nodiscard]] QJsonObject document(const QString& base_dir) const;
   Q_INVOKABLE bool save();
@@ -179,6 +204,17 @@ class Project : public QObject {
   [[nodiscard]] bool write(const QString& path, const QString& base_dir) const;
   static QString normalise(const QString& path_or_url);
 
+  struct PanelStateEntry {
+    QString name;
+    PanelStateWriter write;
+    PanelStateReader read;
+    const QObject* owner = nullptr;
+  };
+  [[nodiscard]] QJsonObject panelStateObject() const;
+  void applyPanelState(const PanelStateEntry& entry);
+  bool applying_panel_state_ = false;
+
+  std::vector<PanelStateEntry> panel_states_;
   QString config_dir_;
   QString path_;
   QString active_file_;

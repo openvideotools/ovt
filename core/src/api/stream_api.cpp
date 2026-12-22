@@ -7,8 +7,9 @@
 // stream, or IVF frames (AV1); WI-1.131 adds the samples of an ISOBMFF track and the libavformat packets of the
 // formats without an own reader (index/unit_source.h). WI-1.125 runs the build under its ovt_Job (§7.4.6: cancellation,
 // progress, the partial index of OVT_INDEX_ALLOW_PARTIAL) and adds ovt_stream_unit_syntax() (§7.4.5); WI-1.130 adds
-// ovt_stream_unit_bytes(). The other functions of the block return OVT_E_UNSUPPORTED or -1 until their work items land
-// (the WI-1.121 Produces line of chapter 7, issue #642).
+// ovt_stream_unit_bytes(); WI-1.508 adds ovt_stream_extract() and ovt_stream_min_cvs_units() (index/extract.cpp,
+// index/min_cvs.cpp). ovt_stream_color() returns OVT_E_UNSUPPORTED until its work item lands (the WI-1.121 Produces
+// line of chapter 7, issue #642).
 
 #include <algorithm>
 #include <array>
@@ -498,23 +499,6 @@ OVT_API int ovt_stream_rap_before(const ovt_Stream* stream, int decode_index) no
 OVT_API ovt_status ovt_stream_color(ovt_Stream* stream, ovt_ColorDescription* out) noexcept {
   ovt::api::clear_last_error();
   return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // chapter 10
-}
-
-OVT_API ovt_status ovt_stream_extract(ovt_Stream* stream, const uint32_t* unit_indices, size_t count,
-                                      const char* to_format, ovt_Buffer* out_bytes) noexcept {
-  ovt::api::clear_last_error();
-  (void)unit_indices;
-  (void)count;
-  (void)to_format;
-  return stream == nullptr || out_bytes == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.130
-}
-
-OVT_API ovt_status ovt_stream_min_cvs_units(ovt_Stream* stream, int decode_index, int with_sei,
-                                            ovt_Buffer* out) noexcept {
-  ovt::api::clear_last_error();
-  (void)decode_index;
-  (void)with_sei;
-  return stream == nullptr || out == nullptr ? OVT_E_INVALID_ARG : OVT_E_UNSUPPORTED;  // WI-1.130
 }
 
 // ---- ovt/hrd.h (WI-4.112)

@@ -202,8 +202,8 @@ TEST_CASE("stream C API: NULL arguments and functions of later work items", "[in
   CHECK(ovt_stream_unit_syntax(o.stream, 0, &buf) == OVT_E_INVALID_ARG);  // before build_index (WI-1.125)
   CHECK(ovt_stream_frame_info(o.stream, 0, &buf) == OVT_E_UNSUPPORTED);
   CHECK(ovt_stream_color(o.stream, &color) == OVT_E_UNSUPPORTED);
-  CHECK(ovt_stream_extract(o.stream, nullptr, 0, "obu", &buf) == OVT_E_UNSUPPORTED);
-  CHECK(ovt_stream_min_cvs_units(o.stream, 0, 0, &buf) == OVT_E_UNSUPPORTED);
+  CHECK(ovt_stream_extract(o.stream, nullptr, 0, "obu", &buf) == OVT_E_INVALID_ARG);  // before build_index (WI-1.508)
+  CHECK(ovt_stream_min_cvs_units(o.stream, 0, 0, &buf) == OVT_E_INVALID_ARG);
   CHECK(ovt_stream_frame_count(o.stream) == -1);
   CHECK(ovt_stream_display_to_decode(o.stream, 0) == -1);
   CHECK(ovt_stream_decode_to_display(o.stream, 0) == -1);

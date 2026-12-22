@@ -150,7 +150,7 @@ void feed_sample(std::span<const uint8_t> sample, uint64_t file_base, int64_t sa
   }
   // Spec (#953): the record's sets are fed once, before the first sample, unless it carries its own. An avc3 / hev1
   // entry may carry them in-band, in the record or in both (14496-15): FFmpeg writes hev1 with the sets only in hvcC.
-  // SPEC-ASSUMPTION(#1195): fed for those entries too when the first sample carries none (#1190).
+  // Fed for those entries too when the first sample carries none (#1195, #1190).
   if (first && config.codec != fb::Codec::AV1 && !config.parameter_sets.empty() &&
       !carries_parameter_sets(config.codec, sample, split.units)) {
     feed_parameter_sets(config, sample_index, timing, unit);

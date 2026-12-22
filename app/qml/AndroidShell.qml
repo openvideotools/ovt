@@ -203,17 +203,35 @@ Page {
         color: OvtStyle.window
     }
 
+    // System bars, display cutout and keyboard (dp), set by MainActivity.applyInsets. The Qt view covers the whole
+    // window, because Qt 6.8 maps touches wrongly in a view that is not at the window's origin (see
+    // keepInsideSystemBars), so the root keeps its own controls out of the bars.
+    property real insetLeft: 0
+    property real insetTop: 0
+    property real insetRight: 0
+    property real insetBottom: 0
+    leftPadding: insetLeft
+    rightPadding: insetRight
+
     header: ColumnLayout {
         spacing: 0
 
+        Item {
+            objectName: "insetTopSpacer"
+            Layout.preferredHeight: root.insetTop
+        }
         OvtMenuBar {
             objectName: "menuBar"
             Layout.fillWidth: true
+            Layout.leftMargin: root.insetLeft
+            Layout.rightMargin: root.insetRight
             actions: shell.actions
         }
         MainToolBar {
             objectName: "toolBar"
             Layout.fillWidth: true
+            Layout.leftMargin: root.insetLeft
+            Layout.rightMargin: root.insetRight
             onJobsClicked: shell.toggleJobs()
         }
     }
@@ -224,7 +242,11 @@ Page {
         anchors.fill: parent
     }
 
-    footer: StatusBar {}
+    footer: StatusBar {
+        leftPadding: padding + root.insetLeft
+        rightPadding: padding + root.insetRight
+        bottomPadding: padding + root.insetBottom
+    }
 
     // As Main.qml does on the desktop: bookmarks follow the open project (WI-2.487). The Picture panel's controller
     // joins the saved state (it is created with the dock, before this runs).
@@ -233,6 +255,7 @@ Page {
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
+        Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         uiState.picture = root.pictureController()
         shell.actions.openHandler = function () { root.openRequested() }
         shell.actions.recentHandler = function (path) { root.recentOpenRequested(path) }

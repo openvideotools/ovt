@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 141, 2 → 62, 3 → 30, 4 → 75, A → 33 (total 432 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 144, 2 → 62, 3 → 30, 4 → 76, A → 33 (total 436 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -605,7 +605,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.234 | 8 §8.10 | Implement the byte service: page cache, `ovt_container_bytes`, `ovt_container_box_at` and the unit-bytes path | S | 1 | M1.3 | WI-1.204, WI-1.231 | FR-CNT-104 |
 | WI-1.235 | 8 §8.10 | Add `ovt probe` container subcommand hooks (reduced, §16.3) | S | 1 | M1.3 | WI-1.224, WI-1.232, WI-1.234, WI-1.500 | — |
 | WI-1.236 | 8 §8.10 | Build the golden-test harness and oracle normalisers (reduced, §16.3) | M | 1 | M1.4 | WI-1.235 | — |
-| WI-1.236b | 8 §8.10 | Oracle normalisers read `tools/oracle_maps` (follow-up to WI-1.236, §16.2.6) | S | 1 | M1.4 | WI-1.236, WI-0.555 | — |
+| WI-1.236b | 8 §8.10 | Box-tree oracle normalisers (`mp4box_diso.py`, `mp4ff_info.py`) read `tools/oracle_maps` (follow-up to WI-1.236, §16.2.6, #1208) | S | 1 | M1.4 | WI-1.236, WI-0.555 | — |
 | WI-1.237 | 8 §8.10 | Write corpus manifests, fetcher integration and licence tags (reduced, §16.3) | S | 1 | M1.1 | WI-0.551, WI-0.552 | — |
 | WI-1.238 | 8 §8.10 | Add fuzz targets for every container parser and generated per-decoder fuzzers (reduced, §16.3) | M | 1 | M1.4 | WI-1.224, WI-1.229, WI-1.231, WI-1.230 | FR-CNT-106 |
 | WI-1.239 | 8 §8.10 | Add performance tests and the perf corpus generator (reduced, §16.3) | S | 1 | M1.4 | WI-1.218, WI-1.230 | FR-CNT-018 |
@@ -653,10 +653,13 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.505 | 12 §12.6 | `ovt index` | S | 1 | M1.3 | WI-1.500, WI-1.121, WI-1.125, WI-0.091 | FR-CLI-006 |
 | WI-1.506 | 12 §12.6 | `ovt frames` | S | 1 | M1.3 | WI-1.505 | — |
 | WI-1.507 | 12 §12.6 | `ovt dump` (part a, §16.2.6, #1189) | M | 1 | M1.3 | WI-1.505, WI-2.171 | FR-CLI-007, FR-DEC-008 |
-| WI-1.507b | 12 §12.6 | `ovt dump --diff`, PNG output and manifest-only views (part b of WI-1.507, §16.2.6, #1189) | M | 1 | M1.3 | WI-1.507, WI-0.085 | FR-CLI-007, FR-DEC-008 |
-| WI-1.508 | 12 §12.6 | `ovt extract` | M | 1 | M1.3 | WI-1.505 | FR-CLI-013, FR-SYN-018 |
+| WI-1.507b | 12 §12.6 | `ovt dump --diff` (part b of WI-1.507, §16.2.6, #1189, #1199) | M | 1 | M1.3 | WI-1.507, WI-0.085 | FR-CLI-007, FR-DEC-008 |
+| WI-1.507c | 12 §12.6 | `ovt dump` manifest-only views and PNG output (part c of WI-1.507, §16.2.6, #1199) | M | 1 | M1.3 | WI-1.507, WI-1.412 | FR-CLI-007, FR-DEC-008 |
+| WI-1.507d | 12 §12.6 | `ovt dump --no-film-grain` (part d of WI-1.507, §16.2.6, #1199) | M | 1 | M1.3 | WI-1.507, WI-2.171 | FR-CLI-007, FR-DEC-008 |
+| WI-1.508 | 12 §12.6 | `ovt extract` core entry points `ovt_stream_min_cvs_units`/`ovt_stream_extract` and `UIntList` (part a, §16.2.6, #1215) | M | 1 | M1.3 | WI-1.505 | FR-CLI-013, FR-SYN-018 |
+| WI-1.508b | 12 §12.6 | `ovt extract` subcommand (part b of WI-1.508, §16.2.6, #1215) | M | 1 | M1.3 | WI-1.508 | FR-CLI-013, FR-SYN-018 |
 | WI-1.509 | 12 §12.6 | `ovt cache` | S | 1 | M1.3 | WI-1.500, WI-0.091, WI-0.092, WI-0.088 | — |
-| WI-1.510 | 12 §12.6 | CLI golden-test harness and determinism check | S | 1 | M1.4 | WI-1.502, WI-1.509, WI-1.503, WI-1.504, WI-1.505, WI-1.506, WI-1.507, WI-1.507b, WI-1.508 | FR-CLI-004, FR-CLI-104, FR-GEN-009, NFR-017 |
+| WI-1.510 | 12 §12.6 | CLI golden-test harness and determinism check | S | 1 | M1.4 | WI-1.502, WI-1.509, WI-1.503, WI-1.504, WI-1.505, WI-1.506, WI-1.507, WI-1.507b, WI-1.507c, WI-1.507d, WI-1.508, WI-1.508b | FR-CLI-004, FR-CLI-104, FR-GEN-009, NFR-017 |
 | WI-1.511 | 12 §12.6 | C API headers, visibility, version script and `api_example.c` (part a, §16.2.6, #882) | M | 1 | M1.4 | WI-1.130, WI-1.224, WI-1.234, WI-1.512 | FR-API-001, FR-API-002, FR-API-003, FR-API-005, FR-API-009, FR-API-010, FR-GEN-001, NFR-011, NFR-027 |
 | WI-1.511b | 12 §12.6 | `OVT_NOEXCEPT` on every C declaration, boundary-guard sweep and the `check_c_api.py --sources` lint (follow-up to WI-1.511, §16.2.6) | S | 1 | M1.4 | WI-1.511 | FR-API-002, FR-API-005, NFR-011 |
 | WI-1.512 | 12 §12.6 | `ovt_Job` implementation and cancellation plumbing (reduced, §16.3) | S | 0 (numbered 1) | M0.2 | WI-0.000 | FR-API-004, FR-API-006, FR-CLI-011, NFR-007, NFR-011 |
@@ -666,7 +669,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.573 | 14 §14.12 | Golden suite: StreamIndex (part a, §16.2.6, PR #1039) | M | 1 | M1.3 | WI-1.572, WI-1.121, WI-1.122, WI-1.123, WI-1.124 | — |
 | WI-1.573b | 14 §14.12 | Golden suite: StreamIndex benchmarks `bench_index_*` (follow-up to WI-1.573, §16.2.6) | S | 1 | M1.3 | WI-1.573, WI-1.125 | — |
 | WI-1.574 | 14 §14.12 | Decoded-picture MD5 suite and HW/SW tests (part a, §16.2.6, PR #1087) | M | 1 | M1.3 | WI-2.171, WI-0.552 | FR-DEC-007 |
-| WI-1.574b | 14 §14.12 | `ovt dump --md5` CLI test (part b of WI-1.574, §16.2.6, #1086) | S | 1 | M1.3 | WI-1.574, WI-1.507, WI-1.507b | — |
+| WI-1.574b | 14 §14.12 | `ovt dump --md5` CLI test (part b of WI-1.574, §16.2.6, #1086) | S | 1 | M1.3 | WI-1.574, WI-1.507, WI-1.507d | — |
 | WI-1.575 | 14 §14.12 | Render parity suite (mpv/libplacebo) and `measure()` tests | M | 1 | M1.4 | WI-1.403, WI-1.412, WI-1.413, WI-0.568 | FR-PLN-101 |
 | WI-1.576 | 14 §14.12 | GUI model tests, screenshots and interaction scripts (phase 1 scope) (reduced, §16.3) | L | 1 | M1.4 | WI-0.568, WI-1.465, WI-1.455, WI-1.457, WI-1.458, WI-1.460, WI-1.462 | FR-GUI-101 |
 | WI-1.577 | 14 §14.12 | Android instrumentation smoke (phase 1) (reduced, §16.3) | M | A (numbered 1) | MA.1 | WI-0.050, WI-0.051, WI-A.452, WI-A.454, WI-0.553 | FR-AND-013, FR-AND-014, FR-GUI-021 |
@@ -790,8 +793,9 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.111b | 7 §7.8 | 3D-AVC subset SPS extension and NAL 21 slice header (split from WI-4.111, §16.2.6) | S | 4 | M4.1 | WI-4.111 | — |
 | WI-4.112 | 7 §7.8 | HRD buffer model and `HrdTrace` builder | M | 4 | M4.1 | WI-1.121, WI-1.108, WI-1.112, WI-1.110, WI-1.114 | FR-DEC-013, FR-GUI-032 |
 | WI-4.200 | 8 §8.10 | Generate the EBML/Matroska schema tables | S | 4 | M4.2 | WI-1.203 | FR-CNT-015 |
-| WI-4.201 | 8 §8.10 | Implement the EBML reader core | M | 4 | M4.2 | WI-4.200 | — |
-| WI-4.202 | 8 §8.10 | Build the Matroska model: tracks, colour/HDR, DV block additions, sample table | M | 4 | M4.2 | WI-4.201, WI-1.208, WI-1.223 | — |
+| WI-4.201 | 8 §8.10 | Implement the EBML reader core (part a, §16.2.6: reader and walker, AT1/AT2; value representation, bounds and `Segment` resync per §8.6.7; diagnostics 0001–0005 only, #1213) | M | 4 | M4.2 | WI-4.200 | — |
+| WI-4.201b | 8 §8.10 | `fuzz_ebml_tree` target and seeds (part b of WI-4.201, §16.2.6; AT3) | S | 4 | M4.2 | WI-4.201 | — |
+| WI-4.202 | 8 §8.10 | Build the Matroska model: tracks, colour/HDR, DV block additions, sample table; EBML diagnostics `CNT-EBML-0006`…`0008` incl. mandatory missing (#1213) | M | 4 | M4.2 | WI-4.201, WI-1.208, WI-1.223 | — |
 | WI-4.203 | 8 §8.10 | Matroska goldens and demux integration | S | 4 | M4.2 | WI-4.202, WI-1.232 | FR-CNT-015 |
 | WI-4.204 | 8 §8.10 | Implement MPEG-TS packet sync and packet/adaptation-field decoding | M | 4 | M4.2 | WI-1.200 | FR-CNT-016 |
 | WI-4.205 | 8 §8.10 | Implement PSI/SI table parsing (PAT, PMT, CAT, descriptors; DVB SDT/EIT/TDT read-only) | M | 4 | M4.2 | WI-4.204 | — |
