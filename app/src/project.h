@@ -142,8 +142,13 @@ class Project : public QObject {
   // none, and a panel that registers later gets what the project already holds. Registering again replaces.
   using PanelStateWriter = std::function<QJsonObject()>;
   using PanelStateReader = std::function<void(const QJsonObject&)>;
-  void registerPanelState(const QString& name, PanelStateWriter write, PanelStateReader read);
-  void unregisterPanelState(const QString& name);
+  // `owner` is the panel behind the section; unregisterPanelState with an owner removes the entry only while that
+  // panel still owns the name (a newer panel that registered the same name stays).
+  void registerPanelState(const QString& name, PanelStateWriter write, PanelStateReader read,
+                          const QObject* owner = nullptr);
+  void unregisterPanelState(const QString& name, const QObject* owner = nullptr);
+  // The "panel_state" object as document() writes it (for the QML tests).
+  Q_INVOKABLE [[nodiscard]] QVariantMap panelState() const;
   // A panel's state changed: the project becomes dirty when its section now differs from the stored one.
   void notePanelStateChanged(const QString& name);
   // The sections of §11.3.2 and §11.4.2: `panel_state.overlay_modes` and `panel_state.dual`. The panels outlive the
@@ -195,6 +200,7 @@ class Project : public QObject {
     QString name;
     PanelStateWriter write;
     PanelStateReader read;
+    const QObject* owner = nullptr;
   };
   [[nodiscard]] QJsonObject panelStateObject() const;
   void applyPanelState(const PanelStateEntry& entry);

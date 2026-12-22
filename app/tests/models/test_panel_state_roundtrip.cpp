@@ -15,6 +15,8 @@
 #include <QString>
 #include <QTemporaryDir>
 
+#include <memory>
+
 #include "dual_view_controller.h"
 #include "overlay_modes.h"
 #include "project.h"
@@ -101,5 +103,54 @@ TEST_CASE("panel_state: AT2 an unknown section is kept and written back unchange
   CHECK(written.value(QStringLiteral("future_panel")).toObject() ==
         QJsonObject{{QStringLiteral("a"), QJsonArray{1, 2}}, {QStringLiteral("b"), QStringLiteral("x")}});
   CHECK(written.value(QStringLiteral("dual")).toObject().value(QStringLiteral("arrangement")).toString() ==
+        QStringLiteral("vertical"));
+}
+
+TEST_CASE("panel_state: loading or closing does not leave the project dirty after a non-persisted change",
+          "[fast][gui][project][overlay]") {
+  ovt::app::testing::qt_app();
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString in = dir.filePath(QStringLiteral("old.ovtproj"));
+  {
+    QFile file(in);
+    REQUIRE(file.open(QIODevice::WriteOnly));
+    file.write(R"({"ovtproj_version":1,"files":[]})");
+  }
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  OverlayModes modes;
+  DualViewController dual;
+  project.attachOverlayModes(&modes);
+  project.attachDualView(&dual);
+
+  REQUIRE(project.load(in));  // a file written before panel_state existed
+  modes.setHasAnalysis(true);
+  modes.setCodec(QStringLiteral("h265"));
+  CHECK_FALSE(project.dirty());
+
+  project.closeAll();
+  modes.setHasAnalysis(false);
+  modes.setHasAnalysis(true);
+  CHECK_FALSE(project.dirty());
+
+  // A persisted change still dirties it.
+  dual.set_arrangement(DualViewController::Vertical);
+  CHECK(project.dirty());
+}
+
+TEST_CASE("panel_state: a destroyed old panel does not unregister the newer one", "[fast][gui][project][dual]") {
+  ovt::app::testing::qt_app();
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  auto a = std::make_unique<DualViewController>();
+  DualViewController b;
+  project.attachDualView(a.get());
+  project.attachDualView(&b);
+  b.set_arrangement(DualViewController::Vertical);
+  a.reset();  // the old panel goes away after the new one attached
+  const QString path = dir.filePath(QStringLiteral("p.ovtproj"));
+  REQUIRE(project.saveAs(path));
+  CHECK(panel_state_of(path).value(QStringLiteral("dual")).toObject().value(QStringLiteral("arrangement")).toString() ==
         QStringLiteral("vertical"));
 }

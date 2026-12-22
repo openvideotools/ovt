@@ -430,16 +430,27 @@ QJsonObject Project::panelStateObject() const {
 void Project::applyPanelState(const PanelStateEntry& entry) {
   const QScopedValueRollback<bool> applying(applying_panel_state_, true);  // loading is not a user change
   entry.read(sections_.value(key("panel_state")).toObject().value(entry.name).toObject());
+  // The baseline notePanelStateChanged compares with is what the panel now writes (normalised), so a project that
+  // lacks the section, or holds a partial one, is not dirty by the panel's first non-persisted change.
+  QJsonObject stored = sections_.value(key("panel_state")).toObject();
+  stored.insert(entry.name, entry.write());
+  sections_.insert(key("panel_state"), stored);
 }
 
-void Project::registerPanelState(const QString& name, PanelStateWriter write, PanelStateReader read) {
+QVariantMap Project::panelState() const {
+  return panelStateObject().toVariantMap();
+}
+
+void Project::registerPanelState(const QString& name, PanelStateWriter write, PanelStateReader read,
+                                 const QObject* owner) {
   unregisterPanelState(name);
-  panel_states_.push_back({name, std::move(write), std::move(read)});
+  panel_states_.push_back({name, std::move(write), std::move(read), owner});
   applyPanelState(panel_states_.back());
 }
 
-void Project::unregisterPanelState(const QString& name) {
-  std::erase_if(panel_states_, [&name](const PanelStateEntry& e) { return e.name == name; });
+void Project::unregisterPanelState(const QString& name, const QObject* owner) {
+  std::erase_if(panel_states_,
+                [&](const PanelStateEntry& e) { return e.name == name && (owner == nullptr || e.owner == owner); });
 }
 
 void Project::notePanelStateChanged(const QString& name) {
@@ -467,9 +478,10 @@ void Project::attachOverlayModes(OverlayModes* modes) {
   }
   // SPEC-ASSUMPTION(#1227): the section is named overlay_modes.
   const QString name = QStringLiteral("overlay_modes");
-  registerPanelState(name, [modes] { return modes->toJson(); }, [modes](const QJsonObject& o) { modes->fromJson(o); });
+  registerPanelState(
+      name, [modes] { return modes->toJson(); }, [modes](const QJsonObject& o) { modes->fromJson(o); }, modes);
   connect(modes, &OverlayModes::changed, this, [this, name] { notePanelStateChanged(name); });
-  connect(modes, &QObject::destroyed, this, [this, name] { unregisterPanelState(name); });
+  connect(modes, &QObject::destroyed, this, [this, name, modes] { unregisterPanelState(name, modes); });
 }
 
 void Project::attachDualView(DualViewController* dual) {
@@ -478,10 +490,11 @@ void Project::attachDualView(DualViewController* dual) {
   }
   // SPEC-ASSUMPTION(#1227): with several Picture panels the last one to attach owns panel_state.dual.
   const QString name = QStringLiteral("dual");
-  registerPanelState(name, [dual] { return dual->toJson(); }, [dual](const QJsonObject& o) { dual->fromJson(o); });
+  registerPanelState(
+      name, [dual] { return dual->toJson(); }, [dual](const QJsonObject& o) { dual->fromJson(o); }, dual);
   connect(dual, &DualViewController::arrangementChanged, this, [this, name] { notePanelStateChanged(name); });
   connect(dual, &DualViewController::locksChanged, this, [this, name] { notePanelStateChanged(name); });
-  connect(dual, &QObject::destroyed, this, [this, name] { unregisterPanelState(name); });
+  connect(dual, &QObject::destroyed, this, [this, name, dual] { unregisterPanelState(name, dual); });
 }
 
 QJsonValue Project::section(const QString& name) const {
