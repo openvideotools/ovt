@@ -881,8 +881,8 @@
 **FR-LNX-006** (Phase 1) — HiDPI MUST be supported with fractional scaling on Wayland (`wp_fractional_scale_v1` via Qt) and `QT_SCALE_FACTOR` on X11, and the picture region MUST map one video sample to one physical pixel at 1× zoom regardless of UI scale.
 - Acceptance: Given a Wayland session at 150 % scale, when `corpus/syn_h264_gop60_1080p` is shown at 1× zoom, then a 1920-sample-wide frame spans exactly 1920 physical pixels in a screenshot taken with `grim`.
 
-**FR-LNX-007** (Phase 1) — The CLI MUST run on headless servers without a GPU or display (no Qt, no Vulkan, no `DISPLAY`) for every subcommand except those that render (`decode --png` uses the CPU zimg path), so that CI pipelines can use `ovt` in containers.
-- Acceptance: Given the `ubuntu:22.04` Docker image with only `ovt` and its runtime libraries, when `ovt metrics --metric psnr,vmaf …` and `ovt dump --png --frames 0` run, then both exit 0 and `ldd $(which ovt)` lists no `libQt6*`, `libvulkan*` or `libX11*`.
+**FR-LNX-007** (Phase 1) — The CLI MUST run on headless servers without a GPU or display (no Qt, no `DISPLAY`) for every subcommand except those that render (`ovt render` and `ovt dump --png`/`--png16`, which run through `libovt-render` and need a Vulkan driver — a software driver such as lavapipe via `OVT_RENDER_SOFTWARE=1` is enough, chapter 12 §12.2.18; without any Vulkan driver they exit 4 with `CLI-0012`), so that CI pipelines can use `ovt` in containers. (Owner's decision 2026-12-22, #1223 point 5c: the software-Vulkan requirement is accepted; no CPU-only PNG path.)
+- Acceptance: Given the `ubuntu:22.04` Docker image with only `ovt` and its runtime libraries, when `ovt metrics --metric psnr,vmaf …` runs, then it exits 0 and `ldd $(which ovt)` lists no `libQt6*` or `libX11*`; given the same image plus the Mesa lavapipe package and `OVT_RENDER_SOFTWARE=1`, when `ovt dump --png --frames 0` runs, then it exits 0.
 
 ---
 

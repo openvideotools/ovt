@@ -1490,15 +1490,26 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 **Size:** M.
 **Notes / pitfalls:** JM traces skipped MBs implicitly; the normaliser synthesises them (§14.4.3).
 
-### WI-4.596 — Golden suite: `ovt-plugin-hm` and `ovt verify --hash-sei`
-**Goal:** HM plugin equals `hm_cu_dump` incl. RExt (the `ovt-plugin-hm` half of `test_xplugin_hevc_de265_vs_hm`, §14.6.2 ownership, #927); picture-hash verification tested per §14.5.4.
+### WI-4.596 — Golden suite: `ovt-plugin-hm` and library-level picture-hash verification (part a, §16.2.6, #1237)
+**Goal:** HM plugin equals `hm_cu_dump` incl. RExt (the `ovt-plugin-hm` half of `test_xplugin_hevc_de265_vs_hm`, §14.6.2 ownership, #927); picture-hash verification tested per §14.5.4 at library level. The CLI-level check through `ovt verify --hash-sei` is WI-4.596b.
+**Split (§16.2.6, #1237):** `ovt verify` (WI-4.543) did not exist when this item started and was not a listed dependency; part a (this block) is the CLI-independent work, part b (WI-4.596b, below) the CLI-level acceptance test after WI-4.543. WI-4.596 is Done only when both parts are.
 **Depends on:** WI-0.563, WI-4.105, WI-4.106, WI-0.553 (`tools/corrupt.py`).
-**Produces:** golden entries for `jctvc` incl. `RExt`, `tests/golden/h265/corrupt/*.bit` (generated with `tools/corrupt.py` of WI-0.553), `core/tests/verify/test_verify_picture_hash.cpp`.
-**Interface:** `ovt verify <in> --hash-sei [--plugin hm]` (chapter 12 §12.2.12; `--picture-hash` alias) → per-picture `match|mismatch` report with `DEC-H265-0001`.
-**Steps:** 1. HM plugin goldens incl. RExt. 2. Corrupt set generation. 3. Hash verification tests.
-**Acceptance tests:** 1. Given `jctvc_RExt_Main_422_10_A_RExt_Sony_2`, When analysed with the HM plugin, Then grid equals `hm_cu_dump`. 2. Given `syn_broken_h265_hash_mismatch` (picture 17 corrupted), When `ovt verify --hash-sei` runs, Then exactly the affected picture reports `mismatch` with `DEC-H265-0001`.
+**Produces:** golden entries for `jctvc` incl. `RExt`, `tests/golden/h265/corrupt/*.bit` (generated with `tools/corrupt.py` of WI-0.553; MD5, CRC and checksum variants), `core/tests/verify/test_verify_picture_hash.cpp`.
+**Interface:** `core/src/decode/picture_hash.*` and `core/src/analysis/verify_mode.*` (library-level per-picture `match|mismatch` with `DEC-H265-0001`); `hm-grid` goldens (WI-4.105).
+**Steps:** 1. HM plugin goldens incl. RExt. 2. Corrupt set generation. 3. Library-level hash verification tests.
+**Acceptance tests:** 1. Given `jctvc_RExt_Main_422_10_A_RExt_Sony_2`, When analysed with the HM plugin, Then grid equals `hm_cu_dump`. 2. Given `syn_broken_h265_hash_mismatch` (picture 17 corrupted), When the library-level verify mode runs over it, Then exactly picture 17 reports `mismatch` with `DEC-H265-0001` (the CLI form of this test is WI-4.596b AT1).
 **Size:** M.
 **Notes / pitfalls:** CRC and checksum variants (hash_type 1/2) need their own corrupt samples; MD5 alone is not enough.
+
+### WI-4.596b — `ovt verify --hash-sei` on the corrupt set (part b of WI-4.596, §16.2.6, #1237)
+**Goal:** The CLI-level picture-hash acceptance test of §14.5.4 and the phase-4 gate row 2 (§16.1) through `ovt verify`.
+**Depends on:** WI-4.596, WI-4.543.
+**Produces:** `cli/tests/test_verify_hash_sei.cpp` (or the matching case in the WI-4.543 CLI tests), golden run record for `jctvc` incl. RExt.
+**Interface:** `ovt verify <in> --hash-sei [--plugin hm]` (chapter 12 §12.2.12; `--picture-hash` alias) → per-picture `match|mismatch` report with `DEC-H265-0001`.
+**Steps:** 1. Run `ovt verify --hash-sei` over `jctvc` incl. RExt (100 % match). 2. Run it over `tests/golden/h265/corrupt/*.bit` and assert the localisation. 3. Record.
+**Acceptance tests:** 1. Given `syn_broken_h265_hash_mismatch` (picture 17 corrupted), When `ovt verify --hash-sei` runs, Then exactly the affected picture reports `mismatch` with `DEC-H265-0001`.
+**Size:** S.
+**Notes / pitfalls:** nothing new beyond part a; the test is a thin CLI wrapper of its library-level case.
 
 ### WI-4.597 — Golden suite: Matroska, MPEG-TS, DASH/HLS virtual files
 **Goal:** EBML and TS trees vs `mediainfo --Details=1` and `mkvinfo -v -v -z`; DASH/HLS virtual file vs segment concatenation.
