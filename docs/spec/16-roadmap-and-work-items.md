@@ -1013,7 +1013,7 @@ A gate is green when every automated line is green on the nightly run of the ref
 | # | Check | Owner WI | Kind |
 |---|---|---|---|
 | 1 | Full `AvcMb` vs JM trace on `jvt` fast subset | WI-4.595 | automated |
-| 2 | `ovt-plugin-hm` vs `hm_cu_dump`; `ovt verify --hash-sei` 100 % on `jctvc`, localises corruption | WI-4.596 | automated |
+| 2 | `ovt-plugin-hm` vs `hm_cu_dump`; `ovt verify --hash-sei` 100 % on `jctvc`, localises corruption | WI-4.596, WI-4.596b | automated |
 | 3 | Matroska, MPEG-TS (incl. TR 101 290 P1/P2 report), DASH/HLS virtual-file goldens | WI-4.597 | automated |
 | 4 | Python package tests on macOS and Linux (wheels from `wheels.yml`); sidecar protocol round-trip; HDR scopes tests | WI-4.598 | automated |
 | 5 | Conformance checks (picture hash SEI, level limits), HRD model and Buffer panel tests | WI-4.109, WI-4.106, WI-4.112, WI-4.470 | automated |
