@@ -81,7 +81,8 @@ def test_ownership_loop_does_not_grow() -> None:
     before = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     for _ in range(100):
         round_trip()
-    grown_kib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before
+    unit = 1024 if sys.platform == "darwin" else 1  # ru_maxrss is in bytes on macOS, KiB on Linux
+    grown_kib = (resource.getrusage(resource.RUSAGE_SELF).ru_maxrss - before) // unit
     assert grown_kib < 20 * 1024
 
 
