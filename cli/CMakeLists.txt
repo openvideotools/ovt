@@ -35,6 +35,8 @@ add_library(
   src/cmd/doctor.cpp
   src/cmd/dump.cpp
   src/cmd/dump_diff.cpp
+  src/cmd/extract.cpp
+  src/cmd/frames.cpp
   src/cmd/index.cpp
   src/cmd/info.cpp
   src/cmd/plugins.cpp
@@ -46,6 +48,7 @@ add_library(
   src/output/fb_json.cpp
   src/output/fb_writer.cpp
   src/output/framemd5.cpp
+  src/output/png_writer.cpp
   src/output/csv_writer.cpp
   src/output/text_writer.cpp
   src/output/tree_flatten.cpp
@@ -60,20 +63,25 @@ target_include_directories(ovt_cli_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" 
 target_link_libraries(ovt_cli_lib PUBLIC ovt::core ${CLI11_TARGET} ${fmt_TARGET} ${flatbuffers_TARGET}
                       PRIVATE ovt::flags ovt_schemas ${nlohmann_json_TARGET} ${zstd_TARGET} ${hwy_TARGET})
 
-# `ovt doctor` probes the GPU and display through ovt_render_probe_json() of libovt-render (chapter 12 §12.2.16). Default
-# ON on desktop when the render library is built, OFF on Android; without it `doctor` reports the probe as unavailable.
+# `ovt doctor` probes the GPU and display through ovt_render_probe_json() of libovt-render (chapter 12 §12.2.16) and
+# `ovt dump --png`/`--png16` render through its offscreen VideoSurface (§12.2.6, WI-1.507c, #1223). Default ON on
+# desktop when the render library is built, OFF on Android; without it `doctor` reports the probe as unavailable and
+# `dump --png` exits 4 (CLI-0012).
 if(ANDROID)
   set(_ovt_cli_render_probe_default OFF)
 else()
   set(_ovt_cli_render_probe_default ON)
 endif()
-option(OVT_CLI_WITH_RENDER_PROBE "Link ovt_render into the CLI for the `ovt doctor` GPU and display probe"
+option(OVT_CLI_WITH_RENDER_PROBE "Link ovt_render into the CLI for the `ovt doctor` GPU probe and `ovt dump --png`"
        ${_ovt_cli_render_probe_default})
 if(OVT_CLI_WITH_RENDER_PROBE AND TARGET ovt_render)
   target_link_libraries(ovt_cli_lib PRIVATE ovt::render)
   target_compile_definitions(ovt_cli_lib PRIVATE OVT_CLI_WITH_RENDER_PROBE=1)
 elseif(OVT_CLI_WITH_RENDER_PROBE)
-  message(STATUS "OVT_CLI_WITH_RENDER_PROBE: OVT_BUILD_RENDER is off, `ovt doctor` skips the GPU probe")
+  message(
+    STATUS
+      "OVT_CLI_WITH_RENDER_PROBE: OVT_BUILD_RENDER is off, `ovt doctor` skips the GPU probe and `ovt dump --png` is unavailable"
+  )
 endif()
 target_compile_definitions(ovt_cli_lib PUBLIC "OVT_CLI_NAME_VALUE=\"${OVT_CLI_NAME}\""
                            PRIVATE "OVT_CLI_VERSION_VALUE=\"${PROJECT_VERSION}${OVT_VERSION_SUFFIX}\"")
@@ -136,15 +144,24 @@ if(OVT_BUILD_TESTS)
     tests/test_index.cpp
     tests/test_dump.cpp
     tests/test_dump_diff.cpp
+    tests/test_dump_views.cpp
+    tests/test_extract.cpp
+    tests/test_frames.cpp
     $<TARGET_OBJECTS:ovt_cli_completions>)
   target_link_libraries(ovt_tests_cli PRIVATE ovt_cli_lib ovt::flags ovt_schemas ovt_test_support
                                               ${nlohmann_json_TARGET} ${zstd_TARGET} ${Catch2_TARGET})
+  if(OVT_CLI_WITH_RENDER_PROBE AND TARGET ovt_render)
+    # WI-1.507c AT2 renders the reference PNG itself through libovt-render's offscreen surface.
+    target_link_libraries(ovt_tests_cli PRIVATE ovt::render)
+    target_compile_definitions(ovt_tests_cli PRIVATE OVT_CLI_WITH_RENDER_PROBE=1)
+  endif()
   target_include_directories(ovt_tests_cli PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
   target_compile_definitions(
     ovt_tests_cli
     PRIVATE "OVT_CLI_TEST_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/tests/golden\""
             "OVT_CLI_TEST_CORE_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/golden\""
-            "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+            "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\""
+            "OVT_CLI_TEST_CORE_DATA_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/data\"")
   ovt_set_license(ovt_tests_cli "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli)
 
@@ -190,6 +207,12 @@ if(OVT_BUILD_TESTS)
   add_test(NAME cli_dump_md5_vs_ffmpeg COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/dump_md5_vs_ffmpeg.sh"
                                                $<TARGET_FILE:ovt_cli> "${OVT_CORPORA_DIR}")
   set_tests_properties(cli_dump_md5_vs_ffmpeg PROPERTIES LABELS "fast;cli;needs-corpus" SKIP_RETURN_CODE 77)
+  # WI-1.508 acceptance test 1: the min-CVS chain of `ovt extract --frames` decoded by ffmpeg ends with the target
+  # picture of `ovt dump --md5`. Runs over the committed seeds (no corpus); skips (77) without an ffmpeg executable.
+  add_test(NAME cli_extract_min_cvs_vs_ffmpeg
+           COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/extract_min_cvs_vs_ffmpeg.sh" $<TARGET_FILE:ovt_cli>
+                   "${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder")
+  set_tests_properties(cli_extract_min_cvs_vs_ffmpeg PROPERTIES LABELS "fast;cli" SKIP_RETURN_CODE 77)
   # WI-1.505 step 5: `ovt index` on the one-hour 1080p stream, cold and cached (≤ 3 s, ≥ 5× and ≤ 200 ms). Recorded on
   # the reference machine, not gating (label perf, outside the fast lane); skips (77) without the recipe-27 file.
   add_test(NAME cli_index_1h_1080p COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/perf/index_1h_1080p.sh"

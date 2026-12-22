@@ -91,18 +91,49 @@ OVT_API void ovt_picture_release(ovt_Picture* picture) noexcept {
   });
 }
 
+OVT_API ovt_status ovt_decoder_open_ex(ovt_Stream* stream, const ovt_DecoderOptions* options,
+                                       ovt_Decoder** out) noexcept {
+  return ovt::api::guarded(kModule, [&]() -> ovt_status {
+    if (out == nullptr) {
+      return OVT_E_INVALID_ARG;
+    }
+    *out = nullptr;
+    // §12.3.1 rule 7: the v1 size is the whole struct; a caller compiled against a later header passes a larger one
+    // and only the members known here are read (WI-1.507d, #1207).
+    if (stream == nullptr || options == nullptr || options->struct_size < sizeof(ovt_DecoderOptions) ||
+        options->prefer_hw > OVT_PLAYBACK_REQUIRE_HW || options->film_grain > OVT_FILM_GRAIN_SKIP ||
+        options->reserved[0] != 0 || options->reserved[1] != 0) {
+      return OVT_E_INVALID_ARG;
+    }
+    ovt::decode::HostOptions host;
+    if (options->decoder_id != nullptr) {
+      if (!ovt::decode::parse_decoder_id(options->decoder_id, static_cast<uint8_t>(stream->codec), &host)) {
+        ovt::api::set_last_error("DEC-PLUGIN-0001", std::string("unknown decoder id: ") + options->decoder_id,
+                                 kSpecRef);
+        return OVT_E_UNSUPPORTED;
+      }
+    } else {
+      host.prefer_hw = options->prefer_hw;
+    }
+    host.skip_film_grain = options->film_grain == OVT_FILM_GRAIN_SKIP;
+    return open_decoder(stream, host, out);
+  });
+}
+
 OVT_API ovt_status ovt_decoder_open(ovt_Stream* stream, int prefer_hw, ovt_Decoder** out) noexcept {
   return ovt::api::guarded(kModule, [&]() -> ovt_status {
     if (out == nullptr) {
       return OVT_E_INVALID_ARG;
     }
     *out = nullptr;
-    if (prefer_hw < OVT_PLAYBACK_SOFTWARE || prefer_hw > OVT_PLAYBACK_REQUIRE_HW) {
+    if (stream == nullptr || prefer_hw < OVT_PLAYBACK_SOFTWARE || prefer_hw > OVT_PLAYBACK_REQUIRE_HW) {
       return OVT_E_INVALID_ARG;
     }
-    ovt::decode::HostOptions options;
+    ovt_DecoderOptions options{};
+    options.struct_size = sizeof(options);
     options.prefer_hw = static_cast<uint8_t>(prefer_hw);
-    return open_decoder(stream, options, out);
+    options.film_grain = OVT_FILM_GRAIN_APPLY;
+    return ovt_decoder_open_ex(stream, &options, out);
   });
 }
 
@@ -115,12 +146,11 @@ OVT_API ovt_status ovt_decoder_open_with(ovt_Stream* stream, const char* decoder
     if (stream == nullptr || decoder_id == nullptr) {
       return OVT_E_INVALID_ARG;
     }
-    ovt::decode::HostOptions options;
-    if (!ovt::decode::parse_decoder_id(decoder_id, static_cast<uint8_t>(stream->codec), &options)) {
-      ovt::api::set_last_error("DEC-PLUGIN-0001", std::string("unknown decoder id: ") + decoder_id, kSpecRef);
-      return OVT_E_UNSUPPORTED;
-    }
-    return open_decoder(stream, options, out);
+    ovt_DecoderOptions options{};
+    options.struct_size = sizeof(options);
+    options.decoder_id = decoder_id;
+    options.film_grain = OVT_FILM_GRAIN_APPLY;
+    return ovt_decoder_open_ex(stream, &options, out);
   });
 }
 

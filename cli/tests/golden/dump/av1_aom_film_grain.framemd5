@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ffmpeg 6.1.1: -f framemd5 (output frame, md5) then -f md5 (sequence) of core/tests/fuzz/corpus/index_builder/seed_s_av1_aom_film_grain.bin without its first (selector) byte
+0,43e145a2f47bd0229d57304ef8a670a1
+1,2590792785ae52176159522dd0db4c1c
+2,ea55d3b9666cdb5c9986cd7bb585084e
+3,1df12aff81063433898ecbae689565ad
+4,e299ec58231e1365ea4949814686ca47
+5,d1c916ff51ad67618fbe422ea7a559dd
+6,23a10421e8f09776577335a9657eb2be
+7,0d60e11d6086fb34d70af7fe00f9d665
+8,2d29ac6c7e31a1c631463441f63928bd
+9,ea80b2993ac0ad68abeb8f7fe6cd78e3
+10,14fbd5bd5a2dce2f3a370172356c9706
+11,98e7fca4e3d3250ff690aa1dfa50e401
+sequence,382ef5fb1ba46d84fa40861f8944d7bd
