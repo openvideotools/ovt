@@ -270,6 +270,29 @@ TEST_CASE("container stream: hvc1 and av01 MP4s equal their twins (acceptance te
   check_units(a, fixture("av1.mp4"));
 }
 
+// #1190: FFmpeg writes HEVC as hev1 with the sets only in hvcC (libx265's global header). The record's units come
+// before sample 0 as for hvc1 (SPEC-ASSUMPTION(#1195)): without them no slice header of the stream can be parsed.
+TEST_CASE("container stream: an hev1 MP4 with its parameter sets only in hvcC feeds them before sample 0",
+          "[index][container][fast]") {
+  const Indexed x(fixture("hevc_hev1.mp4"), -1);
+  REQUIRE(x.open_status == OVT_OK);
+  check_units(x, fixture("hevc_hev1.mp4"));
+  const auto& units = *x.si().units();
+  REQUIRE(units.size() > 4);
+  for (flatbuffers::uoffset_t i = 0; i < 4; ++i) {  // VPS, SPS, PPS, prefix SEI: the hvcC arrays in record order
+    INFO("unit " << i);
+    CHECK(units.Get(i)->type() == std::array<int, 4>{32, 33, 34, 39}[i]);
+    CHECK(units.Get(i)->sample_index() == 0);
+    CHECK(units.Get(i)->prefix_span()->length() == 2);
+  }
+  CHECK(units.size() == nal_count_sum(fixture("hevc_hev1.mp4"), 0, 4) + 4);
+  REQUIRE(x.si().parameter_sets() != nullptr);
+  CHECK(x.si().parameter_sets()->size() == 3);
+  REQUIRE(x.si().frames() != nullptr);
+  CHECK(x.si().frames()->size() == 12);
+  CHECK(x.si().frames()->Get(0)->is_rap());
+}
+
 TEST_CASE("container stream: a fragmented MP4 walks the fragment samples like the moov ones",
           "[index][container][fast]") {
   check_twins(fixture("h264_frag.mp4"), fixture("h264.264"), fb::Codec::H264);

@@ -103,14 +103,9 @@ Diagnostic not_available(std::string_view view, std::string_view reason) {
   return diag("Info", "CLI-0012", fmt::format("{} is not available: {}", view, reason));
 }
 
-// ---- --samples selector (§12.1.5 grammar) --------------------------------------------------------------------
+}  // namespace
 
-struct SelectorPart {
-  enum class Kind : std::uint8_t { All, Rap, Every, Range } kind = Kind::All;
-  std::uint64_t first = 0;
-  std::uint64_t last = UINT64_MAX;
-  std::uint64_t step = 1;
-};
+// ---- the §12.1.5 selector (probe.h; also `ovt dump --frames`) ---------------------------------------------------
 
 std::optional<std::vector<SelectorPart>> parse_selector(std::string_view s) {
   std::vector<SelectorPart> parts;
@@ -172,6 +167,8 @@ bool selected(const std::vector<SelectorPart>& parts, std::uint64_t i, bool sync
     return false;
   });
 }
+
+namespace {
 
 // "100ms", "1s", "2.5s" -> milliseconds (> 0), truncated. Parsed with integer from_chars only:
 // floating-point std::from_chars is unavailable in Apple libc++ before macOS 26 (the presets target 13.0),

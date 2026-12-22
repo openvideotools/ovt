@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 """WI-A.451 acceptance test 1 on an Android emulator: 1300 -> 900 -> 700 dp switches the layouts three-pane ->
-two-pane -> vertical without losing ``Selection.frame``.
+two-pane -> vertical without losing ``Selection.frame``. A second test checks that the UI is scaled by the display
+density (§11.5.4), which the breakpoints and every dp size in the QML assume.
 
 The app logs ``OVT: layout <class> widthDp=<n> frame=<decode index>`` (CompactLayout.qml) whenever the layout class
 changes. Set ``OVT_ANDROID_MEDIA_URI`` to open a file first; "the frame is kept" is only meaningful on a real frame once such
@@ -31,7 +32,8 @@ SERIAL = os.environ.get("OVT_ANDROID_SERIAL")
 # check proves "unchanged at -1" and the class sequence only.
 MEDIA_URI = os.environ.get("OVT_ANDROID_MEDIA_URI")
 LAYOUT_RE = re.compile(r"OVT: layout (\w+) widthDp=(\d+) frame=(-?\d+)")
-TRAIL_RE = re.compile(r"OVT: (configuration|Platform read)")
+TRAIL_RE = re.compile(r"OVT: (configuration|Platform read|display density)")
+SCALE_RE = re.compile(r"OVT: scale devicePixelRatio=([\d.]+) rootWidth=(\d+)")
 # The widths of the acceptance test and the class §11.5.2 gives each.
 STEPS = [(1300, "three"), (900, "two"), (700, "vertical")]
 
@@ -105,3 +107,27 @@ def test_resize_switches_layouts_keeping_the_frame(emulator):
     # The Activity was not recreated by any of the resizes (§11.5.3): one process, one start.
     classes = [c for c, _, _ in layouts()]
     assert classes == ["three", "two", "vertical"], classes
+
+
+def test_ui_is_scaled_by_the_display_density(emulator):
+    """§11.5.4: one QML unit is one dp, so a 48 dip hit area is 48 dp on the device (Pixel Fold run, 2026-12-21:
+    Qt 6.8 inside QtQuickView kept the device pixel ratio at 1 and every control was 2.6 times too small)."""
+    density, _ = emulator
+    adb("logcat", "-c")
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "am", "start", "-W", "-n", f"{PACKAGE}/org.openvideotools.studio.MainActivity")
+    expected = density / 160
+    deadline = time.monotonic() + 20.0
+    seen: list[tuple[float, int]] = []
+    while time.monotonic() < deadline:
+        seen = [(float(m.group(1)), int(m.group(2))) for m in SCALE_RE.finditer(adb("logcat", "-d", "-s", "qml:D"))]
+        if seen and abs(seen[-1][0] - expected) < 0.01:
+            break
+        time.sleep(0.5)
+    trail = [line for line in adb("logcat", "-d").splitlines() if TRAIL_RE.search(line)]
+    assert seen, f"no 'OVT: scale' line; trail: {trail[-6:]}"
+    ratio, root_width = seen[-1]
+    assert abs(ratio - expected) < 0.01, f"devicePixelRatio {ratio}, density {density} dpi; trail: {trail[-6:]}"
+    width_dp = int(re.search(r"(\d+)x\d+", adb("shell", "wm", "size")).group(1)) / expected
+    # The root is the window less the side system bars and cutout, in dp: never wider than the display.
+    assert 0 < root_width <= width_dp + 1, f"root width {root_width} dp on a {width_dp:.0f} dp display"
