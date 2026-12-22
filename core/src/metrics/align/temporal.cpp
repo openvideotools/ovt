@@ -228,13 +228,30 @@ std::string low_confidence_message(const AlignmentReport& r, double min_confiden
   return buf;
 }
 
+// SPEC-ASSUMPTION(#1210): VQ-ALIGN-0004 (Reviewer D, ruling 4) is the temporal-offset warning: raised in auto mode
+// for a non-zero offset (status ok or low_confidence) and for each segment whose offset differs from the previous
+// one; never in fixed mode or for undetermined. VQ-ALIGN-0002 stays the spatial-shift code (§9.3.2).
+AlignDiagnostic offset_diagnostic(int offset) {
+  const std::string o = std::to_string(offset);
+  return {"VQ-ALIGN-0004", 1,
+          "distorted stream is offset by " + o + " frames (dist frame i <-> ref frame i + " + o + ")"};
+}
+
 std::vector<AlignDiagnostic> diagnostics_of(const AlignmentReport& r, double min_confidence) {
   std::vector<AlignDiagnostic> out;
   if (r.status == "low_confidence") {
     out.push_back({"VQ-ALIGN-0001", 1, low_confidence_message(r, min_confidence)});
   }
+  if (r.status == "fixed" || r.status == "undetermined") {
+    return out;
+  }
   if (r.offset_frames != 0) {
-    out.push_back({"VQ-ALIGN-0002", 1, "temporal offset of " + std::to_string(r.offset_frames) + " frames applied"});
+    out.push_back(offset_diagnostic(r.offset_frames));
+  }
+  for (size_t i = 1; i < r.segments.size(); ++i) {
+    if (r.segments[i].second != r.segments[i - 1].second) {
+      out.push_back(offset_diagnostic(r.segments[i].second));
+    }
   }
   return out;
 }

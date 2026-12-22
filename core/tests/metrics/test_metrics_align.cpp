@@ -118,7 +118,7 @@ TEST_CASE("metrics_align_leading_drop: +7 with confidence >= 0.5", "[metrics][al
   CHECK(r.dist_frames == 83);
   CHECK(r.segments.empty());
   REQUIRE(diag.size() == 1);  // a non-zero offset was applied
-  CHECK(diag[0].code == "VQ-ALIGN-0002");
+  CHECK(diag[0].code == "VQ-ALIGN-0004");
   CHECK(diag[0].severity == 1);
   // Deterministic: a second run gives the identical report.
   AlignmentReport r2;
@@ -156,6 +156,9 @@ TEST_CASE("per-GOP re-alignment finds duplicated frames at the next RAP", "[metr
   CHECK(r.offset_frames == 0);
   const std::vector<std::pair<int, int>> expected{{0, 0}, {48, -3}};
   CHECK(r.segments == expected);
+  REQUIRE(diag.size() == 1);  // one change, at the RAP
+  CHECK(diag[0].code == "VQ-ALIGN-0004");
+  CHECK(diag[0].message.find("offset by -3 frames") != std::string::npos);
 }
 
 TEST_CASE("flat streams are undetermined with offset 0", "[metrics][align][fast]") {
@@ -185,8 +188,7 @@ TEST_CASE("fixed mode decodes nothing", "[metrics][align][fast]") {
   CHECK(r.status == "fixed");
   CHECK(r.offset_frames == 5);
   CHECK(calls == 0);
-  REQUIRE(diag.size() == 1);
-  CHECK(diag[0].code == "VQ-ALIGN-0002");
+  CHECK(diag.empty());  // the user chose the offset
 
   // The same through the job: `--align 5` is temporal.mode fixed; Probing publishes it and nothing is decoded.
   ovt::jobs::Pool pool{1};
@@ -255,7 +257,7 @@ TEST_CASE("VQ-ALIGN-0001: low confidence is flagged and the job continues with o
   CHECK(diag[0].message.find("below 0.05") != std::string::npos);
 
   // A lone candidate (search_frames 0) has no o2: confidence 0, low_confidence (ruling on #1210),
-  // and no VQ-ALIGN-0002 for offset 0.
+  // and no VQ-ALIGN-0004 for offset 0.
   TemporalConfig k0;
   k0.search_frames = 0;
   AlignmentReport r0;
