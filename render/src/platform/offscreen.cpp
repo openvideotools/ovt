@@ -119,23 +119,6 @@ bool parse_mesa_version(const char* info, int& major, int& minor) {
   return minor >= 0;
 }
 
-// The driver of the imported device, from VkPhysicalDeviceDriverProperties (core in Vulkan 1.2, which libplacebo
-// requires of the host's device).
-bool imported_device_needs_idle_handoff(pl_vulkan vk) {
-  const auto get_props2 = instance_fn<PFN_vkGetPhysicalDeviceProperties2>(vk, "vkGetPhysicalDeviceProperties2");
-  if (get_props2 == nullptr) {
-    return false;
-  }
-  VkPhysicalDeviceDriverProperties driver = {};
-  driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
-  VkPhysicalDeviceProperties2 props = {};
-  props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
-  props.pNext = &driver;
-  get_props2(vk->phys_device, &props);
-  return host_handoff_needs_idle_gpu(static_cast<uint32_t>(driver.driverID),
-                                     static_cast<const char*>(driver.driverInfo));
-}
-
 }  // namespace
 
 bool host_handoff_needs_idle_gpu(uint32_t driver_id, const char* driver_info) {
@@ -149,6 +132,28 @@ bool host_handoff_needs_idle_gpu(uint32_t driver_id, const char* driver_info) {
   }
   constexpr int kFixedMajor = 25;  // Mesa 25.0: sampling functions compiled on demand, old tables kept
   return major < kFixedMajor;
+}
+
+bool vulkan_device_needs_idle_handoff(const VulkanDeviceInfo& info) {
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the void* field of VulkanDeviceInfo (R-ARCH-4)
+  const auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(info.get_instance_proc_addr);
+  if (gipa == nullptr || info.instance == nullptr || info.physical_device == nullptr) {
+    return false;
+  }
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
+  const auto get_props2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
+      gipa(static_cast<VkInstance>(info.instance), "vkGetPhysicalDeviceProperties2"));
+  if (get_props2 == nullptr) {
+    return false;
+  }
+  VkPhysicalDeviceDriverProperties driver = {};
+  driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+  VkPhysicalDeviceProperties2 props = {};
+  props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+  props.pNext = &driver;
+  get_props2(static_cast<VkPhysicalDevice>(info.physical_device), &props);
+  return host_handoff_needs_idle_gpu(static_cast<uint32_t>(driver.driverID),
+                                     static_cast<const char*>(driver.driverInfo));
 }
 
 const char* offscreen_format_name(DisplayTarget::OffscreenFormat f) {
@@ -261,7 +266,7 @@ bool OffscreenGpu::import_vulkan(const DisplayTarget& target, std::string& stage
   }
   imported_ = true;
   gpu_ = vk_->gpu;
-  idle_handoff_ = imported_device_needs_idle_handoff(vk_);
+  idle_handoff_ = vulkan_device_needs_idle_handoff(*info);
   // The semaphore pl_vulkan_hold_ex signals when the image is the host's. The host does not wait on it (same queue,
   // §10.2.2); it exists because a hold needs one.
   struct pl_vulkan_sem_params sem_params = {};

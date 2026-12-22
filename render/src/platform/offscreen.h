@@ -49,6 +49,11 @@ const char* offscreen_format_name(DisplayTarget::OffscreenFormat f);
 // checked and count as affected). Exported for the render tests only (render_test_interop).
 OVT_RENDER_API bool host_handoff_needs_idle_gpu(uint32_t driver_id, const char* driver_info);
 
+// host_handoff_needs_idle_gpu() for the host's device, from its VkPhysicalDeviceDriverProperties (core in Vulkan 1.2,
+// which libplacebo requires of the host's device). False when the query is not available. Exported for the render
+// tests only.
+OVT_RENDER_API bool vulkan_device_needs_idle_handoff(const VulkanDeviceInfo& info);
+
 // A texture the host samples through the target's interop: the output texture or a scope texture (§10.7.9).
 struct HostTexture {
   pl_tex tex = nullptr;

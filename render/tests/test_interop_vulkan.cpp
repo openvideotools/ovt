@@ -512,3 +512,36 @@ TEST_CASE("render_test_interop: VulkanSharedDevice waits for the GPU only on lav
   CHECK_FALSE(host_handoff_needs_idle_gpu(static_cast<uint32_t>(VK_DRIVER_ID_MOLTENVK), "1.2.11"));
   CHECK_FALSE(host_handoff_needs_idle_gpu(static_cast<uint32_t>(VK_DRIVER_ID_NVIDIA_PROPRIETARY), "570.124.04"));
 }
+
+// The driver query behind it, on the test's own host device: a query that silently failed would turn the wait off and
+// bring the lavapipe crash of #1231 back, so on lavapipe before Mesa 25.0 (CI's 23.2.1) it must say "wait".
+TEST_CASE("render_test_interop: VulkanSharedDevice reads the host device's driver for the idle handoff",
+          "[fast][render][vulkan][interop]") {
+  TestHost host;
+  const std::string why = host.create();
+  if (!why.empty()) {
+    SKIP("no host Vulkan device: " << why);
+  }
+  const VulkanDeviceInfo info = host.info();
+  VkPhysicalDeviceDriverProperties driver = {};
+  driver.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES;
+  VkPhysicalDeviceProperties2 props = {};
+  props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+  props.pNext = &driver;
+  // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
+  const auto gipa = reinterpret_cast<PFN_vkGetInstanceProcAddr>(info.get_instance_proc_addr);
+  const auto get_props2 = reinterpret_cast<PFN_vkGetPhysicalDeviceProperties2>(
+      gipa(static_cast<VkInstance>(info.instance), "vkGetPhysicalDeviceProperties2"));
+  // NOLINTEND(cppcoreguidelines-pro-type-reinterpret-cast)
+  REQUIRE(get_props2 != nullptr);
+  get_props2(static_cast<VkPhysicalDevice>(info.physical_device), &props);
+  const std::string text = static_cast<const char*>(driver.driverInfo);
+  INFO("driverID " << driver.driverID << ", driverInfo '" << text << "'");
+  const bool expected =
+      ovt::render::detail::host_handoff_needs_idle_gpu(static_cast<uint32_t>(driver.driverID), text.c_str());
+  CHECK(ovt::render::detail::vulkan_device_needs_idle_handoff(info) == expected);
+  if (driver.driverID == VK_DRIVER_ID_MESA_LLVMPIPE &&
+      (text.rfind("Mesa 23.", 0) == 0 || text.rfind("Mesa 24.", 0) == 0)) {
+    CHECK(ovt::render::detail::vulkan_device_needs_idle_handoff(info));
+  }
+}
