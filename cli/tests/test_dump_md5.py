@@ -86,8 +86,12 @@ def run(args: list[str | Path]) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=600, check=False)
 
 
-def reference(corpus_id: str, tmp: Path) -> tuple[dict[int, str], str]:
-    """`ovt_decode_md5_run --list`: `<md5>  <decode_index>` per picture, then the sequence MD5."""
+def reference(corpus_id: str, tmp: Path) -> tuple[dict[int, str], str, bool]:
+    """`ovt_decode_md5_run --list`: `<md5>  <decode_index>` per picture, then the sequence MD5.
+
+    The flag is true when the library decode returned OVT_E_CORRUPT (no picture came out); the suite counts that as
+    equal only for a stream this libavcodec cannot decode either, e.g. 12-bit luma with 8-bit chroma.
+    """
     listing = tmp / "reference.txt"
     r = run([tool("OVT_DECODE_MD5_RUN"), "--corpus", corpus_id, "--list", listing])
     if r.returncode == SKIP:
@@ -98,7 +102,7 @@ def reference(corpus_id: str, tmp: Path) -> tuple[dict[int, str], str]:
     *pairs, sequence = lines
     frames = {int(pairs[i + 1]): pairs[i] for i in range(0, len(pairs), 2)}
     assert len(frames) * 2 == len(pairs), "duplicate decode_index in the reference list"
-    return frames, sequence
+    return frames, sequence, "returned OVT_E_CORRUPT" in r.stdout
 
 
 def dump_text(path: Path, *extra: str) -> tuple[Frames, str]:
@@ -127,7 +131,18 @@ def dump_json(path: Path) -> tuple[Frames, str]:
 @pytest.mark.parametrize("corpus_id", fast_md5_ids())
 def test_dump_md5_equals_reference(corpus_id: str, tmp_path: Path) -> None:
     path = corpus_file(corpus_id)
-    want, want_sequence = reference(corpus_id, tmp_path)
+    want, want_sequence, corrupt = reference(corpus_id, tmp_path)
+    if corrupt:
+        # The library decode yields no picture: the CLI must print no MD5 and fail with the same status, in both
+        # formats, rather than invent hashes.
+        assert not want
+        for fmt in ("text", "json"):
+            r = run([tool("OVT_CLI"), "dump", path, "--md5", "--format", fmt])
+            assert r.returncode != 0, r.stdout
+            assert "OVT_E_CORRUPT" in r.stdout + r.stderr, r.stdout + r.stderr
+            if fmt == "text":
+                assert not [ln for ln in r.stdout.splitlines() if ln.count(",") == 2], r.stdout
+        return
     frames, sequence = dump_text(path)
     got = {decode: md5 for _, decode, md5 in frames}
     assert len(got) == len(frames), "duplicate decode_index in ovt dump --md5"
