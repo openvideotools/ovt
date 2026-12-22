@@ -738,7 +738,7 @@ Every **software** decode path OVT exposes (playback software fallback via libav
 
 ### 14.5.3 OVT's `--md5` and `ovt verify`
 
-Chapter 12 §12.2.6 defines `ovt dump <in> --md5 [--stage recon --plugin <id> | --sw] [--bitdepth 8|16]` (`ovt decode` is an accepted alias). In `text` format the output is one `<md5>  <decode_index>` line per frame (`dav1d --muxer md5` layout) followed by the sequence MD5 as one 32-hex line (`aomdec --md5` layout); the test normalises both to a JSON list. Rules for the hashed bytes: planar Y then U then V, 8-bit samples as 1 byte, > 8-bit as 2-byte little-endian, **cropped** output (conformance window / render size applied) for playback, **coded size** for `PlaneStage::Reconstruction` of analysis plugins (a `--coded-size` flag selects the latter for the hash too). AV1 film grain: reference hashes are computed with grain **applied** (libaom's test vectors), so `ovt dump --md5` applies grain by default and `--no-film-grain` is available (chapter 12 §12.2.6).
+Chapter 12 §12.2.6 defines `ovt dump <in> --md5 [--stage recon --plugin <id> | --sw] [--bitdepth 8|16]` (`ovt decode` is an accepted alias). In `text` format the output is one `<display_index>,<decode_index>,<md5>` line per frame followed by the sequence MD5 as the last line `sequence,<md5>` (chapter 12 §12.2.6, which wins on CLI grammar; `dav1d --muxer md5` prints `<md5>  <decode_index>` lines and `aomdec --md5` one 32-hex line, and the test normalises every layout to a JSON list of per-frame digests plus the sequence digest). Rules for the hashed bytes: planar Y then U then V, 8-bit samples as 1 byte, > 8-bit as 2-byte little-endian, **cropped** output (conformance window / render size applied) for playback, **coded size** for `PlaneStage::Reconstruction` of analysis plugins (a `--coded-size` flag selects the latter for the hash too). AV1 film grain: reference hashes are computed with grain **applied** (libaom's test vectors), so `ovt dump --md5` applies grain by default and `--no-film-grain` is available (chapter 12 §12.2.6).
 
 Test `test_decode_md5_corpus` (`[slow][needs-corpus][golden]`): for every manifest entry with `"tests": [... "md5" ...]` run OVT's playback software path (WI-1.574; the analysis plugins' `Reconstruction` hashes are `test_xplugin_recon_equal`, §14.5.5, WI-2.581–2.583, #1086), compare the whole-stream MD5 to the reference; on mismatch print the first differing frame (per-frame mode) and the plane/position of the first differing sample.
 
@@ -1330,7 +1330,7 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 **Split:** the `ovt dump --md5` CLI test is WI-1.574b (#1086); WI-1.574 is Done only when both parts are.
 **Depends on:** WI-2.171 (playback decoder), WI-0.552.
 **Produces:** `core/tests/decode/test_decode_md5_corpus.cpp`, `core/tests/decode/test_decode_hw_vs_sw.cpp`, `tests/golden/md5/<id>.md5` per-frame reference lists (§14.5.2).
-**Interface:** `ovt dump <in> --md5 [--stage recon --plugin <id> | --sw] [--bitdepth 8|16]` (chapter 12 §12.2.6; `ovt decode` alias) → `<md5>  <decode_index>` lines + sequence MD5.
+**Interface:** `ovt dump <in> --md5 [--stage recon --plugin <id> | --sw] [--bitdepth 8|16]` (chapter 12 §12.2.6; `ovt decode` alias) → `<display_index>,<decode_index>,<md5>` lines + `sequence,<md5>`.
 **Steps:** 1. MD5 hashing of planes per §14.5.3; 2. corpus loop; 3. HW PSNR floor test (`[needs-display]`/`[needs-android]`); 4. per-frame localisation output.
 **Acceptance tests:** 1. Given all `md5`-tagged corpus entries, When `ctest -R decode_md5`, Then every stream matches its reference MD5. 2. Given a HW decoder, When compared to SW, Then luma PSNR ≥ 50 dB (8-bit) / 56 dB (10-bit) for every frame, and the test records whether the HW output was bit-exact.
 **Size:** M.
@@ -1340,9 +1340,9 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 **Goal:** `cli/tests/test_dump_md5.py`: `ovt dump <in> --md5` prints the same per-frame and sequence MD5s as the WI-1.574 reference run (`ovt_decode_md5_run --list`) for the fast `md5` entries (#1086).
 **Depends on:** WI-1.574, WI-1.507 (`ovt dump`), WI-1.507b (`--no-film-grain`, step 3; #1189).
 **Produces:** `cli/tests/test_dump_md5.py`.
-**Interface:** `ovt dump <in> --md5 [--stage recon --plugin <id> | --sw] [--bitdepth 8|16]` (chapter 12 §12.2.6; `ovt decode` alias) → `<md5>  <decode_index>` lines + sequence MD5 (§14.5.3).
+**Interface:** `ovt dump <in> --md5 [--stage recon --plugin <id> | --sw] [--bitdepth 8|16]` (chapter 12 §12.2.6; `ovt decode` alias) → `<display_index>,<decode_index>,<md5>` lines + `sequence,<md5>` (§14.5.3).
 **Steps:** 1. Run `ovt dump --md5` in `text` and `json` format over the fast `md5` entries. 2. Compare with `ovt_decode_md5_run --list`. 3. `--no-film-grain` and `--bitdepth 16` cases.
-**Acceptance tests:** 1. Given a fast `md5` corpus entry, When `ovt dump <in> --md5` runs, Then every `<md5>  <decode_index>` line and the sequence MD5 equal the `ovt_decode_md5_run --list` output for that entry. 2. Given the same entry, When `--format json` is used, Then the normalised list equals the `text` output.
+**Acceptance tests:** 1. Given a fast `md5` corpus entry, When `ovt dump <in> --md5` runs, Then every per-frame `<md5>` (matched by `<decode_index>`) and the `sequence,<md5>` digest equal the `ovt_decode_md5_run --list` output for that entry after §14.5.3 normalisation. 2. Given the same entry, When `--format json` is used, Then the normalised list equals the `text` output.
 **Size:** S.
 **Notes / pitfalls:** a split, not a narrowing: WI-1.574 is Done only when both parts are (§16.2.6). The critical-path order `WI-2.171 → WI-1.507 → WI-1.574` of §16.5.1 is why the CLI half waits.
 
