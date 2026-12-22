@@ -5,10 +5,11 @@
 # (WI-2.171c) and libovt-core's builtin copy of the ffmpeg plugin's playback decoder table, compiled from the plugin's
 # own sources (plugins/ovt-plugin-ffmpeg/playback_sources.cmake, hardware path included) against the core FFmpeg
 # flavour (tp::ffmpeg_core, linked by the demux module) as the hidden ovt_playback_decoder_v1_builtin (§7.6.3 "Where
-# the decoders live"). The plugin flavour is never linked here.
+# the decoders live"). The plugin flavour is never linked here. WI-4.106: the decoded picture hashes of H.265 D.3.19
+# (picture_hash.cpp), shared with WI-4.543 and WI-4.109.
 
 include("${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/playback_sources.cmake")
-target_sources(ovt_core_objects PRIVATE playback_host.cpp ${OVT_FFMPEG_PLAYBACK_SOURCES})
+target_sources(ovt_core_objects PRIVATE picture_hash.cpp playback_host.cpp ${OVT_FFMPEG_PLAYBACK_SOURCES})
 set_source_files_properties(
   ${OVT_FFMPEG_PLAYBACK_SOURCES} TARGET_DIRECTORY ovt_core_objects
   PROPERTIES COMPILE_DEFINITIONS "OVT_PLAYBACK_BUILTIN=1;${OVT_FFMPEG_PLAYBACK_DEFINITIONS}"

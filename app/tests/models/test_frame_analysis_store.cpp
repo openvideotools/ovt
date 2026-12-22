@@ -12,9 +12,11 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "flatbuffers/flatbuffers.h"
@@ -79,6 +81,51 @@ class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
   mutable std::mutex mutex_;
   std::vector<int> calls_;
 };
+
+// Delivers a FrameAnalysis that lists one plane when the request carried any plane bit, and records every mask.
+class PlaneMaskAnalyzer final : public ovt::app::FrameAnalyzer {
+ public:
+  ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) override {
+    return analyse_with_planes(decode_index, 0, job, out);
+  }
+  ovt_status analyse_with_planes(int decode_index, std::uint32_t mask, ovt_Job* /*job*/,
+                                 std::vector<std::uint8_t>& out) override {
+    {
+      const std::lock_guard<std::mutex> lock(mutex_);
+      requests_.emplace_back(decode_index, mask);
+    }
+    ovt::fb::FrameAnalysisT fa;
+    fa.schema_version = 1;
+    if (mask != 0) {
+      auto ref = std::make_unique<ovt::fb::PlaneRefT>();
+      ref->stage = ovt::fb::PlaneStage::Reconstruction;
+      ref->width = 16;
+      ref->height = 16;
+      ref->sample_bytes = 1;
+      ref->blob_id = "plane";
+      fa.planes.push_back(std::move(ref));
+    }
+    flatbuffers::FlatBufferBuilder builder;
+    builder.Finish(ovt::fb::FrameAnalysis::Pack(builder, &fa));
+    const std::span<const std::uint8_t> bytes(builder.GetBufferPointer(), builder.GetSize());
+    out.assign(bytes.begin(), bytes.end());
+    return OVT_OK;
+  }
+
+  [[nodiscard]] std::vector<std::pair<int, std::uint32_t>> requests() const {
+    const std::lock_guard<std::mutex> lock(mutex_);
+    return requests_;
+  }
+
+ private:
+  mutable std::mutex mutex_;
+  std::vector<std::pair<int, std::uint32_t>> requests_;
+};
+
+bool has_planes(FrameAnalysisStore& store, int index) {
+  const auto* a = store.get(frame(index));
+  return a != nullptr && a->planes() != nullptr && !a->planes()->empty();
+}
 
 bool idle(const JobsModel& jobs) {
   return jobs.activeCount() == 0;
@@ -210,4 +257,58 @@ TEST_CASE("FrameAnalysisStore: a requested overlay shows the band before any job
   store.request(frame(9), true);
   REQUIRE(spin_until([&] { return store.contains(frame(9)); }, 3s));
   CHECK_FALSE(store.pending());
+}
+
+TEST_CASE("FrameAnalysisStore: the plane mask follows the Block Samples panel (WI-2.483b)", "[fast][gui][analysis]") {
+  ovt::app::testing::qt_app();
+  JobsModel jobs(2, nullptr);
+  PlaneMaskAnalyzer analyzer;
+  FrameAnalysisStore store(&jobs, &analyzer);
+  constexpr std::uint32_t kAll = 0x7F;
+
+  // AT1: panel closed (mask 0, the default): the request carries 0 and the record has no planes.
+  CHECK(store.planeStageMask() == 0);
+  store.request(frame(1), true);
+  REQUIRE(spin_until([&] { return store.contains(frame(1)); }, 3s));
+  CHECK(analyzer.requests().back() == std::pair<int, std::uint32_t>{1, 0});
+  CHECK_FALSE(has_planes(store, 1));
+  store.request(frame(1), true);  // nothing is missing: no second job
+  CHECK(store.jobsStarted() == 1);
+
+  // AT2: panel open, Analyse on the selected frame: the request carries all seven bits and replaces the record.
+  store.setPlaneStageMask(kAll);
+  store.request(frame(1), true);
+  REQUIRE(spin_until([&] { return has_planes(store, 1); }, 3s));
+  CHECK(analyzer.requests().back() == std::pair<int, std::uint32_t>{1, kAll});
+  CHECK(store.size() == 1);
+  store.request(frame(1), true);  // already analysed with every bit
+  CHECK(store.jobsStarted() == 2);
+
+  // AT3: panel closed again: the next frame is analysed with 0; the earlier record is not re-analysed.
+  store.setPlaneStageMask(0);
+  store.request(frame(2), true);
+  REQUIRE(spin_until([&] { return store.contains(frame(2)); }, 3s));
+  CHECK(analyzer.requests().back() == std::pair<int, std::uint32_t>{2, 0});
+  CHECK_FALSE(has_planes(store, 2));
+  CHECK(has_planes(store, 1));
+  CHECK(store.jobsStarted() == 3);
+}
+
+TEST_CASE("FrameAnalysisStore: reanalyse replaces a stale record", "[fast][gui][analysis]") {
+  ovt::app::testing::qt_app();
+  JobsModel jobs(2, nullptr);
+  PlaneMaskAnalyzer analyzer;
+  FrameAnalysisStore store(&jobs, &analyzer);
+  store.reanalyse(frame(4));  // unknown frame: nothing
+  CHECK(store.jobsStarted() == 0);
+  store.request(frame(4), true);
+  REQUIRE(spin_until([&] { return store.contains(frame(4)); }, 3s));
+  REQUIRE(spin_until([&] { return idle(jobs); }, 1s));
+  store.reanalyse(frame(4));
+  REQUIRE(spin_until([&] { return analyzer.requests().size() == 2; }, 3s));
+  REQUIRE(spin_until([&] { return idle(jobs); }, 1s));
+  CHECK(store.size() == 1);
+  CHECK(store.contains(frame(4)));
+  store.request(frame(4), true);  // no longer stale
+  CHECK(store.jobsStarted() == 2);
 }

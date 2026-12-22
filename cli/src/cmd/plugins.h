@@ -17,8 +17,13 @@
 
 namespace ovt::cli {
 class Cli;
+class JsonWriter;
 struct Globals;
 }  // namespace ovt::cli
+
+namespace ovt::fb {
+struct PluginListT;
+}  // namespace ovt::fb
 
 namespace ovt::cli::cmd {
 
@@ -44,6 +49,9 @@ struct PluginsOutcome {
 // Runs the parsed subcommand, writing its result to `out`. Applies the --plugin-dir / OVT_PLUGIN_PATH resolution
 // of `g` to the plugin host first (apply_plugin_search_path).
 [[nodiscard]] PluginsOutcome run_plugins(const PluginsArgs& args, const Globals& g, std::FILE* out);
+
+// Writes `list` as the JSON object of a PluginList (`plugins`, `search_paths`; the non-verbose form), for `ovt doctor`.
+void write_plugin_list_json(JsonWriter& w, const fb::PluginListT& list);
 
 }  // namespace ovt::cli::cmd
 

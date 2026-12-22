@@ -6,19 +6,32 @@
 # They link the module objects (ovt_core exports only the C API, #62) and reach libavformat / libavcodec of the core
 # FFmpeg flavour through them for the in-test framemd5 oracle of acceptance test 1.
 # WI-1.574: the decoded-picture MD5 suite (§14.5.3, ovt_decode_md5_run) and the hardware-vs-software test (§14.5.5).
+# WI-4.106a: the D.3.19 picture hashes (test_decode_picture_hash.cpp).
 
 # md5_support.cpp is compiled into each executable: a static library carrying ovt_core_objects would turn the module
 # objects into archive members, and the self-registering ones (box decoders) would not be linked.
-add_executable(ovt_tests_decode test_decode_playback.cpp test_decode_hw_vs_sw.cpp test_decode_color.cpp md5_support.cpp)
+add_executable(ovt_tests_decode test_decode_playback.cpp test_decode_hw_vs_sw.cpp test_decode_color.cpp
+                                test_decode_picture_hash.cpp md5_support.cpp)
 target_link_libraries(ovt_tests_decode PRIVATE ovt_core_objects ovt_test_support ovt::flags ${Catch2_TARGET})
 # playback_hw.hpp: lsb_justify() of the playback decoder, compiled into libovt-core from the plugin's sources.
-target_include_directories(ovt_tests_decode PRIVATE "${PROJECT_SOURCE_DIR}/core/src"
-                                                    "${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/src")
+target_include_directories(
+  ovt_tests_decode PRIVATE "${PROJECT_SOURCE_DIR}/core/src" "${PROJECT_SOURCE_DIR}/core/src/decode"
+                           "${PROJECT_SOURCE_DIR}/plugins/ovt-plugin-ffmpeg/src")
 target_compile_definitions(
   ovt_tests_decode PRIVATE OVT_INDEX_BUILDER_SEEDS="${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder"
                            "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
 ovt_set_license(ovt_tests_decode "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_decode)
+# #1158: WI-2.171 acceptance test 2 times the first VideoToolbox picture against 500 ms; under the parallel ctest of
+# the macOS CI job the machine's load decided the result (508 and 540 ms on the Mini). RUN_SERIAL measures it with
+# nothing else running; the budget is unchanged. The test is added at ctest time by the discovery include above, so
+# its property goes in a second include file that ctest reads after that one (an unknown name is ignored).
+set(_ovt_decode_serial "${CMAKE_CURRENT_BINARY_DIR}/ovt_tests_decode_serial.cmake")
+file(
+  WRITE "${_ovt_decode_serial}"
+  "set_tests_properties(\"ovt_decoder: prefer_hw = 1 opens on every platform (hardware path or software fallback)\"\n"
+  "  PROPERTIES RUN_SERIAL TRUE)\n")
+set_property(DIRECTORY APPEND PROPERTY TEST_INCLUDE_FILES "${_ovt_decode_serial}")
 
 # WI-1.574 acceptance test 1: one CTest `decode_md5_<id>` per corpus manifest entry whose "tests" list "md5"
 # (`ctest -R decode_md5`). The reference is the package hash fetched next to the stream (manifest

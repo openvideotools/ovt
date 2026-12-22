@@ -203,7 +203,7 @@
 **FR-SYN-015** (Phase 1) — The syntax panel MUST support filtering nodes by element-name substring and by value (`name == value`, `name > value`), MUST search across all units of the stream, and MUST return results within 500 ms for a `StreamIndex` with 100 000 units on the M1 reference.
 - Acceptance: Given `corpus/syn_h264_1h_1080p` opened in `ovt-studio`, when the user searches `slice_qp_delta > 10` across all units (Unit list *Search all units*, chapter 11 §11.3.6; the Syntax panel's own filter box covers the shown unit, #848), then the result list appears in ≤ 500 ms and contains exactly the units listed by `ovt syntax --filter "slice_qp_delta > 10" --json`.
 
-**FR-SYN-016** (Phase 1) — The header-only parse of all non-VCL units plus slice/frame headers for a 1-hour 1080p H.264 stream (≈ 86 400 frames) MUST complete in ≤ 2 s on the M1 reference (chapter 0 §0.7.4).
+**FR-SYN-016** (Phase 1) — The header-only parse of all non-VCL units plus slice/frame headers for a 1-hour 1080p H.264 stream (≈ 86 400 frames) MUST complete in ≤ 3 s on the M1 reference (chapter 0 §0.7.4; raised from 2 s by the owner, 2026-12-21).
 - Acceptance: Given `corpus/syn_h264_1h_1080p`, when `ovt index --time` runs, then `index_ms ≤ 2000` (`test:PerfIndexH264`, 20 % tolerance against baseline).
 
 **FR-SYN-017** (Phase 2) — The syntax panel MUST show a tooltip on every node containing `spec_ref`, the descriptor, and the one-sentence glossary definition of the element when one exists in `docs/spec/02-glossary.md`, and MUST NOT reproduce specification text verbatim.
@@ -449,8 +449,8 @@
 **FR-VQ-002** (Phase 3) — The normalisation stage MUST, before any `score()` call, (a) align frames temporally by index after an offset search, (b) crop both inputs by container crop and by user crop rectangles, (c) scale the distorted frame to the reference resolution with a declared kernel ∈ {`bicubic` (default), `lanczos`, `bilinear`, `spline36`} (chapter 9 §9.3.2), (d) convert matrix/primaries/transfer/range/chroma siting to the reference's `ovt_ColorDescription` via zimg, (e) promote bit depth to `max(ref, dist)` by left shift, and MUST record every step in `MetricsResult.normalization` as JSON.
 - Acceptance: Given `corpus/syn_metrics_scale_range_pair`, when `ovt metrics --metric psnr --format json` runs, then `normalization` contains `{"scale":{"kernel":"bicubic","from":[1280,720],"to":[1920,1080]},"range":{"from":"full","to":"limited"},"bit_depth":{"from":[8,8],"to":8}}` and the Y-PSNR equals `ffmpeg -i dist -i ref -lavfi "[0:v]scale=1920:1080:flags=bicubic,scale=in_range=full:out_range=limited[d];[d][1:v]psnr" -f null -` within 0.02 dB.
 
-**FR-VQ-003** (Phase 3) — Temporal alignment MUST search offsets in the range ±`K` frames (`K` default 30, user-settable) by maximising the mean normalised cross-correlation `S(o)` of downscaled luma signatures over the first `N` frames exactly as chapter 9 §9.3.1 specifies, MUST report `alignment_offset_frames` (sign convention D9: distorted frame *i* corresponds to reference frame *i + o*, so a distorted stream that drops 7 leading frames yields `+7`) and `alignment_confidence` (= `S(o*) − S(o₂)`, the margin between the best and second-best offset, range 0–2; below `min_confidence` = 0.05 the result is flagged `low_confidence` with `VQ-ALIGN-0001`), MUST allow a manual override (`--offset`), MUST emit `VQ-ALIGN-0002` (Warning) when a non-zero offset was applied and `VQ-ALIGN-0003` (Warning) when the two inputs have different frame counts after alignment (chapter 9 §9.3.1).
-- Acceptance: Given `corpus/syn_align_drop7` (chapter 14 §14.3.3; the distorted stream drops 7 leading frames), when `ovt metrics --metric psnr --format json` runs, then `alignment_offset_frames == +7`, `alignment_confidence ≥ 0.5` (no `low_confidence` flag, no `VQ-ALIGN-0001`), and `VQ-ALIGN-0003` (frame counts differ by the applied offset; chapter 9 §9.11.4) is present.
+**FR-VQ-003** (Phase 3) — Temporal alignment MUST search offsets in the range ±`K` frames (`K` default 30, user-settable) by maximising the mean normalised cross-correlation `S(o)` of downscaled luma signatures over the first `N` frames exactly as chapter 9 §9.3.1 specifies, MUST report `alignment_offset_frames` (sign convention D9: distorted frame *i* corresponds to reference frame *i + o*, so a distorted stream that drops 7 leading frames yields `+7`) and `alignment_confidence` (= `S(o*) − S(o₂)`, the margin between the best and second-best offset, range 0–2; below `min_confidence` = 0.05 the result is flagged `low_confidence` with `VQ-ALIGN-0001`), MUST allow a manual override (`--offset`), MUST emit `VQ-ALIGN-0004` (Warning) when a non-zero offset was applied and `VQ-ALIGN-0003` (Warning) when the two inputs have different frame counts after alignment (chapter 9 §9.3.1; `VQ-ALIGN-0002` is the spatial-shift code of §9.3.2, #1210).
+- Acceptance: Given `corpus/syn_align_drop7` (chapter 14 §14.3.3; the distorted stream drops 7 leading frames), when `ovt metrics --metric psnr --format json` runs, then `alignment_offset_frames == +7`, `alignment_confidence ≥ 0.5` (no `low_confidence` flag, no `VQ-ALIGN-0001`), and `VQ-ALIGN-0004` (offset applied) and `VQ-ALIGN-0003` (frame counts differ by the applied offset; chapter 9 §9.11.4) are present.
 
 **FR-VQ-004** (Phase 3) — When frame rates differ, the default policy MUST be to pair only frames whose timestamps match within ε = half the shorter frame duration, MUST report `frames_skipped`, and MUST NOT duplicate or interpolate frames; the user MAY select `--fps-policy refuse|nearest`.
 - Acceptance: Given `corpus/syn_metrics_fps_mismatch_pair`, when `ovt metrics --metric psnr --format json` runs, then `frames.length == 300` for a 10 s clip and `frames_skipped == 300`.
@@ -671,7 +671,7 @@
 **FR-CLI-012** (Phase 1) — Reading from stdin (`ovt probe -`, `ovt index -`) MUST be supported for Annex B, OBU and Y4M inputs by spooling to a temporary file when the input is not seekable, and `--raw-format WxH:pix_fmt[:fps]` (chapter 12 §12.1.5, D21) MUST be accepted for headerless YUV from stdin.
 - Acceptance: Given `cat corpus/syn_h265_gop60_1080p | ovt index - --summary`, when it runs, then the summary equals `ovt index corpus/syn_h265_gop60_1080p --summary`.
 
-**FR-CLI-013** (Phase 1) — `ovt extract <file>` MUST implement FR-SYN-018 with the options of chapter 12 §12.2.7: `--units <sel>` (exactly these units), `--frames <sel>` (these frames plus, with `--min-cvs`, default on, the parameter sets and decode chain from the preceding RAP; `--no-min-cvs` copies only the frames' own units), `--raps` (every RAP picture with its parameter sets), `--to annexb|obu|ivf` (output framing) and `-o <path>`; the selector grammar is that of chapter 12 §12.1.2 `--frames`. (The earlier spellings `--unit`, `--frame`, `--format` survive only as aliases in chapter 12 §12.2.0.)
+**FR-CLI-013** (Phase 1) — `ovt extract <file>` MUST implement FR-SYN-018 with the options of chapter 12 §12.2.7: `--units <sel>` (exactly these units), `--frames <sel>` (these frames plus, with `--min-cvs`, default on, the parameter sets and decode chain from the preceding RAP; `--no-min-cvs` copies only the frames' own units), `--raps` (every RAP picture with its parameter sets), `--to annexb|obu|ivf` (output framing) and `-o <path>`; the selector grammar is that of chapter 12 §12.1.2 `--frames`. (The earlier spellings `--unit` and `--frame` survive only as aliases in chapter 12 §12.2.0; `--format <annexb|obu|ivf>` does not, #1215.)
 - Acceptance: Given `corpus/syn_h264_gop60_1080p`, when `ovt extract --raps --to annexb -o raps.264` runs, then `ffprobe -show_frames raps.264` lists only `pict_type=I` frames and the count equals the RAP count in `ovt index --summary`.
 
 **FR-CLI-014** (Phase 4) — `ovt verify <file>` MUST run FR-SYN-019 (`--hash-sei`; D21), FR-SYN-020 (`--levels`), plugin cross-check (`--plugin a --against b`; `--plugin-compare a,b` is an alias, chapter 12 §12.2.0) and syntax range checks, MUST output a report JSON with `pass|fail` per check and all `Diagnostic`s, and MUST exit 0 only when every requested check passes.
@@ -892,7 +892,7 @@
 
 ### 4.15.1 Performance
 
-**NFR-001** (Phase 1) — Header-only indexing (`StreamIndex`) of a 1-hour 1080p H.264 file MUST complete in ≤ 2 s on the M1 reference.
+**NFR-001** (Phase 1) — Header-only indexing (`StreamIndex`) of a 1-hour 1080p H.264 file MUST complete in ≤ 3 s on the M1 reference (raised from 2 s by the owner, 2026-12-21; the values are owned by chapter 14 §14.9.3, D19).
 - Acceptance: Given `corpus/syn_h264_1h_1080p`, when `ovt index --time --no-cache` runs, then `index_ms ≤ 2000` (`test:PerfIndexH264`).
 
 **NFR-002** (Phase 1) — The first frame MUST be displayed ≤ 500 ms after the open command for a 1080p stream.
@@ -1138,7 +1138,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | SYN | FR-SYN-015 | 1 | must | WI-1.457, WI-1.459 |
 | SYN | FR-SYN-016 | 1 | must | WI-0.560, WI-1.125 |
 | SYN | FR-SYN-017 | 2 | should | WI-1.457 |
-| SYN | FR-SYN-018 | 1 | must | WI-1.508 |
+| SYN | FR-SYN-018 | 1 | must | WI-1.508, WI-1.508b |
 | SYN | FR-SYN-019 | 4 | nice | WI-4.109, WI-4.543 |
 | SYN | FR-SYN-020 | 4 | nice | WI-4.109, WI-4.543 |
 | DEC | FR-DEC-001 | 1 | must | WI-1.121 |
@@ -1148,11 +1148,11 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | DEC | FR-DEC-005 | 1 | must | WI-1.121 |
 | DEC | FR-DEC-006 | 1 | must | WI-2.171, WI-2.171d |
 | DEC | FR-DEC-007 | 1 | must | WI-1.574, WI-2.171, WI-2.171b, WI-2.171c |
-| DEC | FR-DEC-008 | 1 | must | WI-1.507, WI-2.171, WI-2.171c |
+| DEC | FR-DEC-008 | 1 | must | WI-1.507, WI-1.507b, WI-1.507c, WI-1.507d, WI-2.171, WI-2.171c |
 | DEC | FR-DEC-009 | 1 | must | WI-1.455, WI-1.456 |
 | DEC | FR-DEC-010 | 2 | should | WI-2.151, WI-2.152 |
 | DEC | FR-DEC-011 | 2 | must | WI-1.121, WI-2.484 |
-| DEC | FR-DEC-012 | 4 | must | WI-4.104, WI-4.105, WI-4.106 |
+| DEC | FR-DEC-012 | 4 | must | WI-4.104, WI-4.105, WI-4.106, WI-4.106b, WI-4.106c |
 | DEC | FR-DEC-013 | 4 | nice | WI-4.112 |
 | DEC | FR-DEC-014 | 1 | must | WI-1.456, WI-2.171, WI-2.171c |
 | BLK | FR-BLK-001 | 2 | should | WI-2.150, WI-2.153 |
@@ -1251,7 +1251,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-018 | 2 | must | WI-2.484 |
 | GUI | FR-GUI-019 | 2 | should | WI-2.439, WI-2.481 |
 | GUI | FR-GUI-020 | 1 | must | WI-1.455, WI-2.439 |
-| GUI | FR-GUI-021 | 2 | should | WI-2.489, WI-1.577 |
+| GUI | FR-GUI-021 | 2 | should | WI-2.489, WI-2.489b, WI-1.577 |
 | GUI | FR-GUI-022 | 1 | must | WI-1.453 |
 | GUI | FR-GUI-023 | 1 | must | WI-1.450, WI-1.466 |
 | GUI | FR-GUI-024 | 1 | must | WI-1.466, WI-A.453 |
@@ -1262,7 +1262,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
 | GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405 |
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
-| GUI | FR-GUI-032 | 4 | nice | WI-4.112, WI-4.470 |
+| GUI | FR-GUI-032 | 4 | nice | WI-4.112, WI-4.470, WI-4.470a, WI-4.470b |
 | GUI | FR-GUI-101 | 1 | must | WI-1.452, WI-1.576 |
 | GUI | FR-GUI-102 | 1 | must | WI-1.457, WI-2.482, WI-2.482b |
 | GUI | FR-GUI-103 | 2 | should | WI-2.487 |
@@ -1272,13 +1272,13 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-004 | 1 | must | WI-1.503, WI-1.510 |
 | CLI | FR-CLI-005 | 1 | must | WI-1.504 |
 | CLI | FR-CLI-006 | 1 | must | WI-1.505 |
-| CLI | FR-CLI-007 | 1 | must | WI-1.507, WI-2.521 |
+| CLI | FR-CLI-007 | 1 | must | WI-1.507, WI-1.507b, WI-1.507c, WI-1.507d, WI-2.521 |
 | CLI | FR-CLI-008 | 2 | should | WI-2.521 |
 | CLI | FR-CLI-009 | 3 | must | WI-3.530 |
 | CLI | FR-CLI-010 | 1 | must | WI-1.500 |
 | CLI | FR-CLI-011 | 1 | must | WI-1.500, WI-1.512 |
 | CLI | FR-CLI-012 | 1 | must | WI-1.500 |
-| CLI | FR-CLI-013 | 1 | must | WI-1.508 |
+| CLI | FR-CLI-013 | 1 | must | WI-1.508, WI-1.508b |
 | CLI | FR-CLI-014 | 4 | nice | WI-4.543 |
 | CLI | FR-CLI-015 | 1 | must | WI-1.500 |
 | CLI | FR-CLI-016 | 3 | must | WI-3.530 |
@@ -1291,39 +1291,39 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-107 | 1 | must | WI-1.500 |
 | CLI | FR-CLI-108 | 1 | must | WI-0.034, WI-1.500 |
 | CLI | FR-CLI-109 | 1 | must | WI-1.500 |
-| API | FR-API-001 | 1 | must | WI-1.511, WI-4.540 |
+| API | FR-API-001 | 1 | must | WI-1.511, WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-002 | 1 | must | WI-1.511, WI-1.511b, WI-4.541 |
 | API | FR-API-003 | 1 | must | WI-1.511 |
 | API | FR-API-004 | 1 | must | WI-1.512, WI-4.542 |
 | API | FR-API-005 | 1 | must | WI-1.511, WI-1.511b |
 | API | FR-API-006 | 1 | must | WI-1.512 |
-| API | FR-API-007 | 4 | nice | WI-4.540, WI-4.542 |
-| API | FR-API-008 | 4 | nice | WI-4.540 |
+| API | FR-API-007 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c, WI-4.542 |
+| API | FR-API-008 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-009 | 1 | must | WI-1.511, WI-2.520, WI-2.520b |
-| API | FR-API-010 | 1 | must | WI-1.511, WI-3.300, WI-4.540 |
-| API | FR-API-101 | 4 | nice | WI-4.540 |
+| API | FR-API-010 | 1 | must | WI-1.511, WI-3.300, WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
+| API | FR-API-101 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-102 | 4 | nice | WI-4.541 |
-| API | FR-API-103 | 4 | nice | WI-4.540 |
+| API | FR-API-103 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-104 | 4 | nice | WI-4.542 |
 | API | FR-API-105 | 4 | nice | WI-4.545 |
-| API | FR-API-106 | 4 | nice | WI-4.540 |
+| API | FR-API-106 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | AND | FR-AND-001 | 0 | must | WI-0.050, WI-A.450 |
 | AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401 |
 | AND | FR-AND-003 | 0 | must | WI-4.458, WI-A.404 |
 | AND | FR-AND-004 | 0 | must | WI-0.055 |
-| AND | FR-AND-005 | A/1 | must | WI-0.051, WI-1.101, WI-A.452 |
-| AND | FR-AND-006 | A/1 | must | WI-A.452 |
+| AND | FR-AND-005 | A/1 | must | WI-0.051, WI-1.101, WI-A.452, WI-A.452b |
+| AND | FR-AND-006 | A/1 | must | WI-A.452, WI-A.452b |
 | AND | FR-AND-007 | A/1 | must | WI-0.054, WI-A.455 |
 | AND | FR-AND-008 | A/1 | must | WI-A.451 |
 | AND | FR-AND-009 | A/1 | must | WI-A.453 |
 | AND | FR-AND-010 | A/1 | must | WI-A.453 |
-| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b |
+| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c |
 | AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451 |
 | AND | FR-AND-013 | A/1 | must | WI-0.087, WI-1.577 |
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577 |
 | AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |
 | AND | FR-AND-016 | A/1 | must | WI-0.053, WI-A.456 |
-| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452 |
+| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b |
 | AND | FR-AND-018 | A/0 | must | WI-0.056, WI-A.456 |
 | MAC | FR-MAC-001 | 0 | must | WI-0.060, WI-0.063 |
 | MAC | FR-MAC-002 | 1 | must | WI-1.406 |

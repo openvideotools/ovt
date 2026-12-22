@@ -6,8 +6,9 @@
 # include/libplacebo/). The pin (version, URL, SHA-256) is the libplacebo row of third_party/VERSIONS.md.
 #
 # Options (§13.3.1, names verified against v7.349 meson_options.txt): Vulkan with the proc-address link
-# (`vk-proc-addr`: the entry points come from whatever loader the platform provides), OpenGL ES only on Android
-# (GLES fallback), glslang as the SPIR-V compiler (shaderc off), lcms2 for ICC profiles, no demos, no tests.
+# (`vk-proc-addr`: the entry points come from whatever loader the platform provides), OpenGL on Android (GLES
+# fallback) and Linux (FR-LNX-001's GLES fallback; also lets render/tests/test_placebo_gles.cpp run the GLES backend on
+# Mesa surfaceless EGL), glslang as the SPIR-V compiler (shaderc off), lcms2 for ICC profiles, no demos, no tests.
 # Optional components that Meson would otherwise pick up from the vcpkg tree (xxhash, libunwind, libdovi,
 # Direct3D 11) are switched off, so the library has no dependency this script does not name.
 #
@@ -20,10 +21,11 @@
 # The generator scripts of libplacebo need python3 Mako and Jinja2 (tools/requirements.txt, `pip install`).
 #
 # Patches: third_party/patches/libplacebo/0001 (Python 3.13 in utils_gen.py) and 0002 (meson's find_library()
-# searches the directories in OVT_TP_LIB_DIRS, the vcpkg tree, for the glslang libraries). The archive is GitLab's
+# searches the directories in OVT_TP_LIB_DIRS, the vcpkg tree, for the glslang libraries), and 0003 (upstream
+# backport: GLES read-format queries on the read framebuffer, no timer queries on GLES). The archive is GitLab's
 # `-/archive/` tarball, which has no git submodules: Vulkan-Headers (replaced by vulkan-headers above),
-# fast_float (the vcpkg port `fast-float`), jinja and markupsafe (the pip packages), and glad (OpenGL loader, Android only; the pip
-# package `glad2` provides the same module).
+# fast_float (the vcpkg port `fast-float`), jinja and markupsafe (the pip packages), and glad (OpenGL loader,
+# Android and Linux; the pip package `glad2` provides the same module).
 
 include_guard(GLOBAL)
 include(OvtThirdPartyCommon)
@@ -156,10 +158,16 @@ else()
   set(_ovt_pl_vulkan_link "${OVT_VULKAN_LOADER_LIB}")
 endif()
 
+# OpenGL: Android (GLES fallback, built-in proc-address loader) and Linux (FR-LNX-001's GLES fallback; the caller
+# passes eglGetProcAddress, so no built-in loader; §13.3.1, #1164). macOS has no GL row (§10.2.2).
+set(_ovt_pl_gl_proc disabled)
 if(ANDROID_ABI)
   set(_ovt_pl_gl enabled)
-else()
+  set(_ovt_pl_gl_proc enabled)
+elseif(APPLE)
   set(_ovt_pl_gl disabled)
+else()
+  set(_ovt_pl_gl enabled)
 endif()
 
 ovt_tp_apply_patches(_ovt_pl_patch DIR "${CMAKE_CURRENT_LIST_DIR}/patches/libplacebo" INSTALL_DIR
@@ -179,7 +187,7 @@ ovt_tp_meson(
   -Dvk-proc-addr=enabled
   -Dvulkan-registry=${OVT_VULKAN_REGISTRY_XML}
   -Dopengl=${_ovt_pl_gl}
-  -Dgl-proc-addr=${_ovt_pl_gl}
+  -Dgl-proc-addr=${_ovt_pl_gl_proc}
   -Dd3d11=disabled
   -Dglslang=enabled
   -Dshaderc=disabled
@@ -232,6 +240,7 @@ unset(_ovt_pl_vulkan_libs)
 unset(_ovt_pl_depends)
 unset(_ovt_pl_pc_dir)
 unset(_ovt_pl_gl)
+unset(_ovt_pl_gl_proc)
 unset(_ovt_pl_patch)
 unset(_ovt_pl_patch_files)
 unset(_ovt_pl_interface)

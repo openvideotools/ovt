@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <unistd.h>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -59,7 +60,8 @@ std::string json() {
 
 // A file that exists, for a call that succeeds through the boundary guard.
 std::filesystem::path existing_file() {
-  const auto path = std::filesystem::temp_directory_path() / "ovt_c_api_abi_test.bin";
+  const auto path =
+      std::filesystem::temp_directory_path() / ("ovt_c_api_abi_test_" + std::to_string(::getpid()) + ".bin");
   std::ofstream(path, std::ios::binary) << "ovt";
   return path;
 }

@@ -11,16 +11,28 @@
 // once at start-up; after that MainActivity.onConfigurationChanged pushes Configuration.screenWidthDp into the QML
 // root (AndroidShell.qml `configurationWidthDp`), which calls Platform.refresh(widthDp), and this re-reads the
 // input devices and the windowing mode.
+//
+// It also turns on Qt's high-DPI scaling (§11.5.4: "Qt 6 high-DPI scaling is always on"). Qt 6.8 inside QtQuickView
+// learns the display density only after QGuiApplication has evaluated the screens (QtEmbeddedDelegate posts
+// QtDisplayManager.setApplicationDisplayMetrics() once the platform plugin is ready), so it saw the default density 1,
+// turned scaling off and never looked again: every QML size was a device pixel, a 48 dip button was 18 dp on a
+// 420 dpi Pixel Fold. syncDisplayDensity() reports the screen's logical DPI to Qt again once the density is known,
+// which re-runs the high-DPI evaluation and gives every window the density as its device pixel ratio. Item sizes in
+// QML are then dp, as §11.5.4 means by "dip"; Platform.widthDp still comes from Configuration.screenWidthDp.
 
 // Built into Android builds only (app/CMakeLists.txt). The guard (the compiler's own macro) keeps the host-side
 // clang-tidy job, which sees every changed file under app/ but has no Android Qt headers, from parsing it.
 #if defined(__ANDROID__)
 
+#include <qpa/qplatformscreen.h>
+#include <qpa/qwindowsysteminterface.h>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QJniEnvironment>
 #include <QJniObject>
+#include <QScreen>
 #include <QString>
+#include <QtGlobal>
 
 #include "platform/platform.h"
 
@@ -57,10 +69,36 @@ bool anyHoverDevice() {
   return found;
 }
 
+// Makes the primary screen's device pixel ratio follow the Android density (DisplayMetrics.density, which Qt's
+// Android screen reports as logicalDpi / logicalBaseDpi). A no-op when the two already agree.
+void syncDisplayDensity() {
+  QScreen* screen = QGuiApplication::primaryScreen();
+  if (screen == nullptr || screen->handle() == nullptr) {
+    return;
+  }
+  const QPlatformScreen* platform_screen = screen->handle();
+  const QDpi dpi = platform_screen->logicalDpi();
+  const QDpi base = platform_screen->logicalBaseDpi();
+  if (dpi.first <= 0 || base.first <= 0) {
+    return;
+  }
+  const qreal density = dpi.first / base.first;
+  const qreal before = screen->devicePixelRatio();
+  if (qFuzzyCompare(before, density)) {
+    return;
+  }
+  // Queued: the GUI thread processes it at its next event-loop turn, re-evaluates high-DPI scaling and updates the
+  // device pixel ratio of every window on the screen (QGuiApplicationPrivate::processScreenLogicalDotsPerInchChange).
+  QWindowSystemInterface::handleScreenLogicalDotsPerInchChange(screen, dpi.first, dpi.second);
+  qInfo("OVT: display density %.3f, devicePixelRatio was %.3f; rescaling", static_cast<double>(density),
+        static_cast<double>(before));
+}
+
 }  // namespace
 
 bool Platform::refreshFromAndroid(bool read_width) {
   const QJniObject context = QNativeInterface::QAndroidApplication::context();
+  syncDisplayDensity();
   if (!context.isValid()) {
     return false;
   }

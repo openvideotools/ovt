@@ -17,3 +17,11 @@ add_executable(ovt_tests_api_last_error last_error_test.cpp)
 target_link_libraries(ovt_tests_api_last_error PRIVATE ovt::core ovt::flags ${Catch2_TARGET})
 ovt_set_license(ovt_tests_api_last_error "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_api_last_error)
+
+# WI-1.507b step 1: ovt_fb_structural_diff (ovt/syntax.h) through the shared library, on the §6.10 fixture.
+add_executable(ovt_tests_api_fb_diff fb_structural_diff_test.cpp)
+target_link_libraries(ovt_tests_api_fb_diff PRIVATE ovt::core ovt::flags ovt_schemas ${flatbuffers_TARGET}
+                                                    ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_api_fb_diff PRIVATE "OVT_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/golden\"")
+ovt_set_license(ovt_tests_api_fb_diff "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_api_fb_diff)

@@ -23,6 +23,11 @@
 #ifdef OVT_HAVE_PICTURE_HOST
 #include "ovt/render/display_caps.h"
 #endif
+#if defined(OVT_LINUX_NATIVE_HOST)
+#include <QLatin1String>
+
+#include "platform/linux_child_window.h"
+#endif
 
 namespace ovt::app {
 
@@ -495,7 +500,28 @@ DisplayCapsInfo DisplayCapsModel::default_probe() {
 #ifdef OVT_HAVE_PICTURE_HOST
   // OffscreenTexture: the probe looks at the main screen (the EMBEDDED Picture's window). The NATIVE host (WI-1.463)
   // passes its own target when it exists.
-  const render::DisplayCaps caps = render::display_probe(render::DisplayTarget{});
+  render::DisplayCaps caps = render::display_probe(render::DisplayTarget{});
+#if defined(OVT_LINUX_NATIVE_HOST)
+  QString probe_error;
+  // §10.4.5 step 3 on Linux needs a VkSurfaceKHR on the display (WI-4.450b): a hidden probe window's, Wayland only
+  // (display_probe() already answers "X11 session" and the like without one).
+  const QString platform = QGuiApplication::platformName();
+  if (platform == QLatin1String("wayland") || platform.startsWith(QLatin1String("wayland-"))) {
+    QString why;
+    const bool probed = with_linux_probe_surface(
+        [&caps](void* surface, void* instance) {
+          render::DisplayTarget where;
+          where.kind = render::DisplayTarget::Kind::VulkanSurface;
+          where.native = surface;
+          where.native2 = instance;
+          caps = render::display_probe(where);
+        },
+        why);
+    if (!probed) {
+      probe_error = QStringLiteral("HDR surface probe failed: %1").arg(why);
+    }
+  }
+#endif
   info.hdr_capable = caps.hdr_capable;
   info.hdr_active = caps.hdr_active;
   info.headroom = caps.headroom;
@@ -510,7 +536,11 @@ DisplayCapsInfo DisplayCapsModel::default_probe() {
   info.wide_gamut = caps.wide_gamut;
   info.primaries_name = QString::fromUtf8(static_cast<const char*>(caps.primaries_name));
   info.source = QString::fromUtf8(static_cast<const char*>(caps.source));
+#if defined(OVT_LINUX_NATIVE_HOST)
+  info.reason = probe_error.isEmpty() ? QString::fromUtf8(static_cast<const char*>(caps.reason)) : probe_error;
+#else
   info.reason = QString::fromUtf8(static_cast<const char*>(caps.reason));
+#endif
   info.platform_detail = QString::fromUtf8(static_cast<const char*>(caps.platform_detail));
 #else
   info.reason = QStringLiteral("this build has no libovt-render (no display probe)");

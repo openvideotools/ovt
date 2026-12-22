@@ -19,6 +19,9 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
 import org.qtproject.qt.android.OvtQtResume
@@ -108,7 +111,15 @@ class MainActivity : AppCompatActivity() {
         createdWithState = pendingRestore != null
         if (createdWithState) restoreStartedAt = SystemClock.uptimeMillis()
         setContentView(R.layout.activity_main)
+
+        // §13.4.4 item 6 (WI-0.053): bundled, codec pack and user plugin directories, in search order.
+        try {
+            PluginStore.forContext(this).scanAndRegister(OvtNative::addPluginPath)
+        } catch (e: UnsatisfiedLinkError) {
+            Log.e(TAG, "plugin paths not registered: ${e.message}")
+        }
         val host = findViewById<FrameLayout>(R.id.ovt_host)
+        keepInsideSystemBars(host)
 
         // Item 2: what the display can show decides the encoding. COLOR_MODE_HDR before the surface exists (§10.4.3).
         val caps = DisplayCaps.query(currentDisplay())
@@ -166,6 +177,37 @@ class MainActivity : AppCompatActivity() {
         }
 
         Log.i(TAG, "OVT: native ${OvtNative.version()}")
+    }
+
+    /**
+     * Keeps the whole UI (Qt view, HDR surface, debug overlay) out of the system bars, the display cutout and the
+     * on-screen keyboard. With `targetSdk 36` Android always lays the window out edge-to-edge (API 35 made it the
+     * default, API 36 removed the opt-out), so without this the status bar icons covered the menu bar and toolbar and
+     * a tap there went to the system (Pixel Fold run, 2026-12-21). The host's padding moves every child; the insets
+     * are consumed so that Qt does not shrink its own available geometry a second time. The area behind the bars
+     * shows the window background (black, Theme.OVT), so the bar icons are drawn light.
+     */
+    private fun keepInsideSystemBars(host: FrameLayout) {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(host) { view, insets ->
+            val bars =
+                insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+                        WindowInsetsCompat.Type.ime(),
+                )
+            if (view.paddingLeft != bars.left ||
+                view.paddingTop != bars.top ||
+                view.paddingRight != bars.right ||
+                view.paddingBottom != bars.bottom
+            ) {
+                Log.i(TAG, "OVT: window insets l=${bars.left} t=${bars.top} r=${bars.right} b=${bars.bottom}")
+                view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            }
+            WindowInsetsCompat.CONSUMED
+        }
     }
 
     /**

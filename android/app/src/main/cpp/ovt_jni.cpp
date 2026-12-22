@@ -22,6 +22,7 @@
 #include "hdr_surface.h"
 #include "ovt/container.h"
 #include "ovt/io.h"
+#include "ovt/plugins.h"
 #include "ovt/status.h"
 #include "ovt/version.h"
 
@@ -147,6 +148,38 @@ static jlong ovt_jni_open_fd(JNIEnv* env, jclass /*clazz*/, jint fd, jlong size,
   }
 }
 
+// `ovt_plugins_add_search_path(dir)` (§13.4.6; PluginStore.kt calls it once per allowed directory, in search
+// order). The spec signature returns void, so a refused directory (non-OK status) is only logged, never thrown.
+static void ovt_jni_add_plugin_path(JNIEnv* env, jclass /*clazz*/, jstring dir) noexcept {
+  const Utf8 path(env, dir);
+  if (path.get() == nullptr) {
+    return;
+  }
+  const ovt_status status = ovt_plugins_add_search_path(path.get());
+  if (status != OVT_OK) {
+    log_failure("ovt_plugins_add_search_path", status);
+    return;
+  }
+  __android_log_print(ANDROID_LOG_INFO, kLogTag, "plugin path added: %s", path.get());
+}
+
+// `ovt_plugins_list`: the PluginList FlatBuffer (chapter 06 §6.3) as bytes, or null on failure. Scans first when no
+// scan has run. The instrumentation test of WI-0.053 looks for the stub's id in it.
+static jbyteArray ovt_jni_plugins_list(JNIEnv* env, jclass /*clazz*/) noexcept {
+  ovt_Buffer buffer{};
+  const ovt_status status = ovt_plugins_list(&buffer);
+  if (status != OVT_OK) {
+    log_failure("ovt_plugins_list", status);
+    return nullptr;
+  }
+  jbyteArray result = env->NewByteArray(static_cast<jsize>(buffer.size));
+  if (result != nullptr && buffer.size > 0) {
+    env->SetByteArrayRegion(result, 0, static_cast<jsize>(buffer.size), reinterpret_cast<const jbyte*>(buffer.data));
+  }
+  ovt_buffer_free(&buffer);
+  return result;
+}
+
 static void ovt_jni_close(JNIEnv* /*env*/, jclass /*clazz*/, jlong session) noexcept {
   close_session(session_from(session));
 }
@@ -240,7 +273,7 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
     return JNI_ERR;
   }
   // Kotlin name, JNI signature, function (§13.4.4 JNI block).
-  const std::array<JNINativeMethod, 9> methods{{
+  const std::array<JNINativeMethod, 11> methods{{
       {"version", "()Ljava/lang/String;", reinterpret_cast<void*>(&ovt_jni_version)},
       {"openFd", "(IJLjava/lang/String;)J", reinterpret_cast<void*>(&ovt_jni_open_fd)},
       {"close", "(J)V", reinterpret_cast<void*>(&ovt_jni_close)},
@@ -250,6 +283,8 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* /*reserved*/) {
       {"surfaceDetach", "(J)V", reinterpret_cast<void*>(&ovt_jni_surface_detach)},
       {"setHeadroom", "(JF)V", reinterpret_cast<void*>(&ovt_jni_set_headroom)},
       {"setDisplayCaps", "(J[IFFFFI)V", reinterpret_cast<void*>(&ovt_jni_set_display_caps)},
+      {"addPluginPath", "(Ljava/lang/String;)V", reinterpret_cast<void*>(&ovt_jni_add_plugin_path)},
+      {"pluginsList", "()[B", reinterpret_cast<void*>(&ovt_jni_plugins_list)},
   }};
   const jint registered = env->RegisterNatives(native_class, methods.data(), static_cast<jint>(methods.size()));
   env->DeleteLocalRef(native_class);

@@ -313,6 +313,9 @@ ovt_status PlaybackHost::restart_at(int rap, HostError* err) {
   pushed_since_rap_ = 0;
   rejected_since_rap_ = 0;
   emitted_since_rap_ = 0;
+  pushed_since_output_ = 0;
+  rejected_since_output_ = 0;
+  first_since_output_ = -1;
   prefix_units_.clear();
   const auto* frame = index().frames()->Get(static_cast<uint32_t>(rap));
   if (frame->units() == nullptr || frame->units()->empty()) {
@@ -421,11 +424,15 @@ ovt_status PlaybackHost::push_units(std::span<const uint32_t> units, uint32_t de
   const uint32_t flags = index().frames()->Get(decode_index)->is_rap() ? OVT_PLAYBACK_PKT_KEY : 0U;
   const ovt_status st = api_->push(dec_, packet_.data(), packet_.size(), tag, tag, tag, flags);
   ++pushed_since_rap_;
+  if (pushed_since_output_++ == 0) {
+    first_since_output_ = static_cast<int>(decode_index);
+  }
   if (st == OVT_OK) {
     return OVT_OK;
   }
   if (st == OVT_E_CORRUPT) {  // DEC-PLAY-0001 (#1055, rc86): decoding goes on
     ++rejected_since_rap_;
+    ++rejected_since_output_;
     ovt::log::write(ovt::log::Level::Warn, kModule, "DEC-PLAY-0001",
                     fmt::format("access unit rejected by the playback decoder (decode index {})", decode_index));
     return OVT_OK;
@@ -561,6 +568,8 @@ ovt_status PlaybackHost::pull_ready(HostError* err) {
     if (frame.ref == nullptr) {
       return OVT_OK;
     }
+    pushed_since_output_ = 0;
+    rejected_since_output_ = 0;
     const int d = resolve_decode_index(frame);
     ovt_Picture* pic = nullptr;
     if (d < 0 || !wrap(frame, d, &pic)) {
@@ -640,6 +649,24 @@ ovt_status PlaybackHost::feed_next(HostError* err) {
   return push_frame(d, err);
 }
 
+// The status of next() at the end of the stream: OVT_OK, or OVT_E_CORRUPT when the decode yielded no picture.
+ovt_status PlaybackHost::end_of_stream(HostError* err) const {
+  // §7.6.3: a table may take an access unit it cannot decode without an error (libavcodec logs a missing PPS and
+  // goes on), so access units pushed since the last output frame with no picture from them are corrupt too
+  // (#1190), as is a random access period whose every access unit was rejected.
+  if (pushed_since_output_ > 0) {
+    set_error(err, "DEC-PLAY-0001",
+              fmt::format("no picture decoded from the {} access units since frame {} ({} rejected)",
+                          pushed_since_output_, first_since_output_, rejected_since_output_));
+    return OVT_E_CORRUPT;
+  }
+  if (emitted_since_rap_ == 0 && rejected_since_rap_ > 0 && rejected_since_rap_ == pushed_since_rap_) {
+    set_error(err, "DEC-PLAY-0001", fmt::format("every access unit since frame {} was rejected", current_rap_));
+    return OVT_E_CORRUPT;
+  }
+  return OVT_OK;
+}
+
 ovt_status PlaybackHost::next(ovt_Picture** out, HostError* err) {
   *out = nullptr;
   for (;;) {
@@ -656,11 +683,7 @@ ovt_status PlaybackHost::next(ovt_Picture** out, HostError* err) {
       return OVT_OK;
     }
     if (ended_) {
-      if (emitted_since_rap_ == 0 && rejected_since_rap_ > 0 && rejected_since_rap_ == pushed_since_rap_) {
-        set_error(err, "DEC-PLAY-0001", fmt::format("every access unit since frame {} was rejected", current_rap_));
-        return OVT_E_CORRUPT;
-      }
-      return OVT_OK;  // end of stream
+      return end_of_stream(err);
     }
     if (!flushed_) {
       if (const ovt_status st = feed_next(err); st != OVT_OK) {

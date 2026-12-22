@@ -25,7 +25,7 @@
 
 | Schema file | `root_type` | `file_identifier` | Other root tables and their identifier (passed explicitly to `Finish()`) |
 |---|---|---|---|
-| `ovt_model.fbs` | `FrameAnalysis` | `"OVTA"` | `StreamIndex` → `"OVTI"`, standalone `SyntaxNode` → `"OVTS"`, `CliEnvelope` → `"OVTE"`, `PluginList` → `"OVTP"`, `DiagnosticList` → `"OVTD"` (CLI report tables, §6.3 end; chapter 12) |
+| `ovt_model.fbs` | `FrameAnalysis` | `"OVTA"` | `StreamIndex` → `"OVTI"`, standalone `SyntaxNode` → `"OVTS"`, standalone `FrameInfo` → `"OVTF"` (`ovt frames` records, #1212), `CliEnvelope` → `"OVTE"`, `PluginList` → `"OVTP"`, `DiagnosticList` → `"OVTD"` (CLI report tables, §6.3 end; chapter 12) |
 | `ovt_container.fbs` | `ContainerRoot` | `"OVTC"` | `DiagnosticRegistry` → no identifier (the out-buffer of `ovt_container_list_diagnostics`, chapter 12 §12.3.7; §6.4). `ContainerTree` is nested in `ContainerRoot.tree` (§6.4) |
 | `ovt_metrics.fbs` | `MetricsReport` | `"OVTR"` | `MetricsResult` → `"OVTM"` |
 
@@ -863,10 +863,14 @@ table HdrReport     { declared:[ubyte] /* ovt_ColorDescription as little-endian 
                       conflicts:[Diagnostic]; measures:[HdrFrameMeasure]; max_cll_measured:float; max_fall_measured:float;
                       dynamic:[HdrDynamicRecord]; threshold_nits:float; }              // used by chapter 12 §12.2.11 (`ovt hdr`)
 table VerifyFrame   { frame:FrameId; ok:bool; plane_mismatch_mask:ubyte; max_abs_diff:uint; first_mismatch_x:int; first_mismatch_y:int;
-                      declared_hash:string; computed_hash:string; }                    // used by chapter 12 §12.2.12
+                      declared_hash:string; computed_hash:string;                      // used by chapter 12 §12.2.12
+                      diagnostics:[Diagnostic];        // WI-4.106 (#606): the VER-0001..VER-0004 Diagnostics of this frame (chapter 7 §7.6.4)
+                      mismatch_map_blob:string;        // Picture-store key of the mismatch heat map: U8, one byte per 4x4 luma cell, row-major, bit p set when plane p differs in that cell; empty when the frame matches
+                      mismatch_cells_w:uint; mismatch_cells_h:uint; }   // dimensions of that map (ceil(coded_w/4), ceil(coded_h/4)); 0 when there is no map
 table VerifyCheck   { name:string /* "hash", "levels", "against" */; status:string /* "pass" | "fail" | "skipped" */; detail:string; }   // used by chapter 12 §12.2.12
 table VerifyReport  { mode:string /* "hash_sei","against" */; plugin:string; oracle:string; tolerance:uint; frames:[VerifyFrame];
-                      frames_ok:uint; frames_failed:uint; checks:[VerifyCheck]; }       // used by chapter 12 §12.2.12 (`ovt verify`); one VerifyCheck per requested check
+                      frames_ok:uint; frames_failed:uint; checks:[VerifyCheck];        // used by chapter 12 §12.2.12 (`ovt verify`); one VerifyCheck per requested check
+                      diagnostics:[Diagnostic]; }      // WI-4.106 (#606): Diagnostics of the run that belong to no single frame (e.g. a plane stage one plugin cannot export)
 table CacheEntry    { key:string; kind:string; source_basename:string; size_bytes:ulong; created:string; last_used:string; }   // used by chapter 12 §12.2.13
 table CacheReport   { dir:string; entries:[CacheEntry]; total_bytes:ulong; max_bytes:ulong; hits:ulong; misses:ulong; }        // used by chapter 12 §12.2.13 (`ovt cache`)
 table HrdPoint      { decode_index:uint; init_arrival_time_90k:ulong; final_arrival_time_90k:ulong; removal_time_90k:ulong;
@@ -1502,7 +1506,7 @@ Pinning: the frame currently displayed and the A/B comparison frames are pinned.
   cache.json                                    cache-wide: {"cache_format": 1, "size_cap_bytes": N, "entries": [{"source_hash": "...", "last_used": "<ISO-8601 UTC>", "bytes": N}]}
   <source_hash>/                                64 lowercase hex chars
     meta.json                                   see 6.7.2
-    index.fb                                    StreamIndex FlatBuffer, size-prefixed, identifier "OVTI", UNCOMPRESSED (mmap-ed on open)
+    index.fb                                    StreamIndex FlatBuffer, size-prefixed, identifier "OVTI", UNCOMPRESSED (mmap-ed on open); the FR-GEN-005 default track only — an explicit --track builds without the cache (#1174)
     container.fb.zst                            ContainerRoot FlatBuffer ("OVTC"), zstd
     frames/
       <decode_index>.fa.zst                     FrameAnalysis ("OVTA"), size-prefixed, zstd level 3; <decode_index> = 8-digit zero-padded decimal, e.g. 00000142.fa.zst

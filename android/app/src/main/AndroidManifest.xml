@@ -12,6 +12,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- WI-0.053: PluginStore asks the PackageManager about the sibling codec pack package (Android 11+ package
+         visibility). The debug build's application id carries the ".debug" suffix, and so does its pack. -->
+    <queries>
+        <package android:name="org.openvideotools.studio.codecpack" />
+        <package android:name="org.openvideotools.studio.debug.codecpack" />
+    </queries>
+
     <uses-feature android:name="android.hardware.vulkan.version" android:version="0x401000" android:required="false" />
     <!-- Chromebooks without a touch screen. -->
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />

@@ -8,6 +8,7 @@
 //   open <path>                       Project.openFile; value = {fileCount, activeFile}
 //   click <objectName>                click the centre of the item
 //   click <objectName> <row>          click row <row> of a list (ListView.itemAtIndex) or of the timeline (xOfFrame)
+//                                     or choose row <row> of a ComboBox (sets currentIndex, emits activated(row))
 //   click <objectName> <x> <y>        click at item-local (x, y); mapped to scene coordinates before it is sent
 //   select-syntax-node <path>         call selectByPath(path) of the object named "syntaxTree"
 //   key <sequence>                    QKeySequence portable text ("J", "Ctrl+G", "Ctrl+K, Ctrl+C")

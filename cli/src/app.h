@@ -22,6 +22,10 @@
 #include <vector>
 
 #include "cmd/cache.h"
+#include "cmd/doctor.h"
+#include "cmd/dump.h"
+#include "cmd/frames.h"
+#include "cmd/index.h"
 #include "cmd/info.h"
 #include "cmd/plugins.h"
 #include "cmd/probe.h"
@@ -125,6 +129,10 @@ class Cli {
   [[nodiscard]] bool given(std::string_view long_name) const;  // the option appeared on the command line
   [[nodiscard]] CLI::App* completion() const noexcept { return completion_; }
   [[nodiscard]] const cmd::CacheArgs& cache() const noexcept { return cache_; }
+  [[nodiscard]] const cmd::DoctorArgs& doctor() const noexcept { return doctor_; }
+  [[nodiscard]] const cmd::DumpArgs& dump() const noexcept { return dump_; }
+  [[nodiscard]] const cmd::FramesArgs& frames() const noexcept { return frames_; }
+  [[nodiscard]] const cmd::IndexArgs& index() const noexcept { return index_; }
   [[nodiscard]] const cmd::InfoArgs& info() const noexcept { return info_; }
   [[nodiscard]] const cmd::PluginsArgs& plugins() const noexcept { return plugins_; }
   [[nodiscard]] const cmd::ProbeArgs& probe() const noexcept { return probe_; }
@@ -139,6 +147,10 @@ class Cli {
   Raw raw_;
   CLI::App* completion_ = nullptr;
   cmd::CacheArgs cache_;
+  cmd::DoctorArgs doctor_;
+  cmd::DumpArgs dump_;
+  cmd::FramesArgs frames_;
+  cmd::IndexArgs index_;
   cmd::InfoArgs info_;
   cmd::PluginsArgs plugins_;
   cmd::ProbeArgs probe_;
@@ -148,6 +160,10 @@ class Cli {
 
 // Runs one invocation; `args` excludes argv[0]. Returns the process exit code.
 int run(const std::vector<std::string>& args, Context& ctx);
+
+// A log line of the command layer, written like the library's (stderr or --log-file, the --log-level threshold, JSON
+// Lines with --format json). Dropped outside run().
+void log_message(int level, std::string_view module, std::string_view msg) noexcept;
 
 // #100 (accepted): commands register ovt_job_cancel through set_cancel_hook once ovt_Job exists.
 // SIGINT/SIGTERM (§12.1.3): the first signal sets a flag and calls the cancel hook (a function that only

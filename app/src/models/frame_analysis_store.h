@@ -50,6 +50,10 @@ class FrameAnalyzer {
   virtual ~FrameAnalyzer() = default;
 
   virtual ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) = 0;
+  // As analyse(), requesting the planes of the ovt.fb.PlaneStage bits in `plane_stage_mask` (WI-2.483b, §11.3.10
+  // "Plane requests"); the store passes its mask captured when the job was queued. The default ignores the mask.
+  virtual ovt_status analyse_with_planes(int decode_index, std::uint32_t plane_stage_mask, ovt_Job* job,
+                                         std::vector<std::uint8_t>& out);
   // The plane blob `blob_id` of a FrameAnalysis this analyzer delivered, tightly packed (stride = width * sample
   // bytes, little-endian samples; WI-2.483). False when the analyzer has no such plane. Called on the GUI thread
   // with the store's analyzer lock held; the default has no planes.
@@ -63,6 +67,8 @@ class CoreFrameAnalyzer final : public FrameAnalyzer {
       : analysis_(analysis), plane_stage_mask_(plane_stage_mask) {}
 
   ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) override;
+  ovt_status analyse_with_planes(int decode_index, std::uint32_t plane_stage_mask, ovt_Job* job,
+                                 std::vector<std::uint8_t>& out) override;
   bool read_plane(const std::string& blob_id, std::vector<std::uint8_t>& out) override;
 
  private:
@@ -86,6 +92,9 @@ class FrameAnalysisStore : public QObject {
   // An overlay mode needing block data is on (§11.4.2): the band shows "press A" before any job exists.
   Q_PROPERTY(bool overlaysRequested READ overlaysRequested WRITE setOverlaysRequested NOTIFY pendingChanged)
   Q_PROPERTY(bool autoAnalyse READ autoAnalyse WRITE setAutoAnalyse NOTIFY autoAnalyseChanged)
+  // The ovt.fb.PlaneStage bits the next analysis requests carry (§11.3.10 "Plane requests", WI-2.483b): all seven
+  // while the Block Samples panel is open, 0 otherwise (the default).
+  Q_PROPERTY(quint32 planeStageMask READ planeStageMask WRITE setPlaneStageMask NOTIFY planeStageMaskChanged)
 
  public:
   static constexpr int kCoalesceMs = 200;  // scrub requests settle for this long before a job starts
@@ -108,8 +117,18 @@ class FrameAnalysisStore : public QObject {
   // The resident FrameAnalysis of `frame`, or nullptr. The pointer is valid until the next request(), arrival or
   // cancelAll() (an arrival may evict it); copy what must outlive that.
   [[nodiscard]] const fb::FrameAnalysis* get(FrameId frame);
+  // The verified FlatBuffer bytes behind get(), shared so the render thread can build overlays from them after the
+  // store evicts the grid (WI-2.481b); nullptr when `frame` is not resident. Also makes it the most recently used.
+  [[nodiscard]] std::shared_ptr<const std::vector<std::uint8_t>> bytes(FrameId frame);
   [[nodiscard]] bool contains(FrameId frame) const;
   Q_INVOKABLE [[nodiscard]] bool hasAnalysis(int decode_index) const { return grids_.contains(decode_index); }
+  [[nodiscard]] std::uint32_t planeStageMask() const { return plane_stage_mask_; }
+  // Applies to the requests queued from now on. A frame whose record was analysed without some of these bits is
+  // analysed again by the next request() and the new record replaces it; a mask of 0 never re-analyses.
+  void setPlaneStageMask(std::uint32_t mask);
+  // Marks the record of `frame` stale (its planes are gone, e.g. evicted from the core plane LRU) and requests it
+  // again; the new record replaces the old one. Does nothing for an unknown frame.
+  void reanalyse(FrameId frame, bool immediate = true);
   // Outcome of readPlane().
   enum class PlaneRead : std::uint8_t { Ok, Busy, Missing };
   // Copies the plane blob `blob_id` (a FrameAnalysis.planes[].blob_id) into `out`, tightly packed. Busy while an
@@ -143,11 +162,14 @@ class FrameAnalysisStore : public QObject {
   void failed(ovt::app::FrameId frame, int status);
   void pendingChanged();
   void autoAnalyseChanged();
+  void planeStageMaskChanged();
 
  private:
   struct Result;
   struct Grid {
-    std::vector<std::uint8_t> bytes;
+    std::shared_ptr<const std::vector<std::uint8_t>> bytes;  // shared with the renderer's overlay build (WI-2.481b)
+    std::uint32_t mask = 0;                                  // the plane_stage_mask of the request that produced it
+    bool stale = false;                                      // planes gone: the next request analyses again
     std::list<int>::iterator lru;
   };
 
@@ -155,7 +177,9 @@ class FrameAnalysisStore : public QObject {
   void start_job(int decode_index);
   void on_job_finished(quint64 job_id, int status);
   void refresh_progress();
-  void insert(int decode_index, std::vector<std::uint8_t> bytes);
+  void insert(int decode_index, std::vector<std::uint8_t> bytes, std::uint32_t mask);
+  // No record, a stale one, or one analysed without a bit of the current mask.
+  [[nodiscard]] bool needs_analysis(int decode_index) const;
   void touch(Grid& grid);
 
   JobsModel* jobs_;
@@ -170,6 +194,7 @@ class FrameAnalysisStore : public QObject {
   std::list<int> lru_;  // most recently used first
   FrameId current_;
   int jobs_started_ = 0;
+  std::uint32_t plane_stage_mask_ = 0;
   bool auto_analyse_ = true;
   bool overlays_requested_ = false;
   double progress_ = -1.0;

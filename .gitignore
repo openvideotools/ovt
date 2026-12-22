@@ -49,3 +49,4 @@ tools/registry_inputs/upstream/
 .flatpak-builder/
 flatpak/build-dir/
 flatpak/repo/
+python/build/

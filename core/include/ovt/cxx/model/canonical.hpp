@@ -43,6 +43,19 @@ namespace ovt::model {
 [[nodiscard]] std::vector<std::string> structural_diff(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b,
                                                        SchemaId schema, std::string_view root_table);
 
+/// One difference of structural_diff_entries(): the line `path + ": " + a + " != " + b` in parts.
+struct DiffEntry {
+  std::string path;  ///< FlatBuffers-style path, `grid.qp[5]`
+  std::string a;     ///< the value in A, rendered as in the structural_diff() line
+  std::string b;     ///< the value in B
+};
+
+/// structural_diff() with the differences in parts, for `ovt_fb_structural_diff` (chapter 12 §12.3.8, WI-1.507b);
+/// same order, same rendering, same exceptions.
+[[nodiscard]] std::vector<DiffEntry> structural_diff_entries(std::span<const std::uint8_t> a,
+                                                             std::span<const std::uint8_t> b, SchemaId schema,
+                                                             std::string_view root_table);
+
 }  // namespace ovt::model
 
 #endif  // OVT_CXX_MODEL_CANONICAL_HPP
