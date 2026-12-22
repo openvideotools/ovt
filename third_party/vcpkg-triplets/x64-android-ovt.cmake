@@ -16,3 +16,7 @@ set(VCPKG_CMAKE_CONFIGURE_OPTIONS
   -DANDROID_STL=c++_shared)
 set(VCPKG_C_FLAGS "-fvisibility=hidden")
 set(VCPKG_CXX_FLAGS "-fvisibility=hidden -fvisibility-inlines-hidden")
+# Autotools ports (zimg, WI-3.302) take their compiler from $ENV{CC}/$ENV{CXX}; the CI's GCC 13 export for the host
+# build would win over the NDK clang of the chainloaded toolchain, so the Android build ignores it.
+unset(ENV{CC})
+unset(ENV{CXX})
