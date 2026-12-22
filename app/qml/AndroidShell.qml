@@ -217,6 +217,11 @@ Page {
     property real insetBottom: 0
     leftPadding: insetLeft
     rightPadding: insetRight
+    // Menus clamp themselves to the window minus the system bars (OvtMenu margins, WI-A.453c).
+    Binding { target: OvtStyle; property: "safeLeft"; value: root.insetLeft }
+    Binding { target: OvtStyle; property: "safeTop"; value: root.insetTop }
+    Binding { target: OvtStyle; property: "safeRight"; value: root.insetRight }
+    Binding { target: OvtStyle; property: "safeBottom"; value: root.insetBottom }
 
     header: ColumnLayout {
         spacing: 0

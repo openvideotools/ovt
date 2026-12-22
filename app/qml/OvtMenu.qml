@@ -23,6 +23,14 @@ Menu {
     // The cascading path is the one the desktop menu bar and the test_a11y shell-chrome case run.
     cascade: true
 
+    // Inside the window minus the system bars: Qt moves a menu that would cross a margin back in, and shrinks one
+    // taller than the space, whose list then scrolls (Fusion's ListView turns interactive). Without the insets a long
+    // submenu (View, Help, Compare) ran under the Fold's navigation bar.
+    leftMargin: OvtStyle.safeLeft
+    topMargin: OvtStyle.safeTop
+    rightMargin: OvtStyle.safeRight
+    bottomMargin: OvtStyle.safeBottom
+
     // The items Menu makes for submenus (addMenu) are hit targets as well (§11.5.4, WI-A.453c).
     delegate: MenuItem {
         implicitHeight: OvtStyle.hitHeight(this)
@@ -43,6 +51,14 @@ Menu {
             contentItem: RowLayout {
                 spacing: OvtStyle.spacing * 2
 
+                // Room for the check box of a checkable item, which the style draws at the left padding (as the
+                // style's own content item does); without it the box covered the first letter.
+                Item {
+                    readonly property real indicatorWidth: menuItem.checkable && menuItem.indicator
+                                                           ? menuItem.indicator.width : 0
+                    visible: indicatorWidth > 0
+                    Layout.preferredWidth: Math.max(0, indicatorWidth + menuItem.spacing - OvtStyle.spacing * 2)
+                }
                 Label {
                     Layout.fillWidth: true
                     text: menuItem.text

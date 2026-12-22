@@ -246,4 +246,73 @@ TestCase {
         scanItems([menuBar], "menu bar at 1300 dp")
         shell.destroy()
     }
+
+    // Every submenu of the compact "Menu", down to its last item, lies inside the Fold's inner display in landscape
+    // (2208 × 1840 px at 2.625 = 841 × 701 dp, status bar 42 dp, navigation bar 32 dp), or scrolls (Pixel Fold,
+    // 2026-12-22: View, Help and Compare ran under the navigation bar). And a checkable item's label starts after
+    // its check box.
+    function test_menus_fit_the_fold_window() {
+        const stage = createTemporaryObject(stageComponent, null, {width: 841, height: 701})
+        verify(stage !== null)
+        const shell = androidShell.createObject(stage.contentItem, {width: 841, height: 701, insetTop: 42,
+                                                                     insetBottom: 32})
+        verify(shell !== null, androidShell.errorString())
+        shell.shellItem.compactEnabled = true
+        Platform.widthDp = 841
+        tryCompare(shell.shellItem, "layoutClass", "two")
+        compare(OvtStyle.safeTop, 42)
+        compare(OvtStyle.safeBottom, 32)
+        waitForRendering(shell)
+        const menuButton = findChild(shell, "menuButton")
+        menuButton.clicked()
+        const mainMenu = shell.shellItem.dockWorkspace.parent.mainMenu
+        tryVerify(function () { return mainMenu && mainMenu.opened })
+        let checked = 0
+        const checkInside = function (menu, name) {
+            const top = menu.parent.mapToItem(null, 0, menu.y).y
+            verify(top >= 42 - 0.5, name + " starts at " + top + " under the status bar")
+            verify(top + menu.height <= 701 - 32 + 0.5, name + " ends at " + (top + menu.height)
+                   + " under the navigation bar")
+            const list = menu.contentItem
+            if (list.contentHeight + menu.topPadding + menu.bottomPadding > menu.height + 0.5) {
+                verify(list.interactive, name + " is cut off and does not scroll")
+                list.positionViewAtEnd()
+                const last = menu.itemAt(menu.count - 1)
+                const lastBottom = last.mapToItem(menu.contentItem, 0, last.height).y
+                verify(lastBottom <= list.height + 0.5, name + ": the last item cannot be scrolled into view")
+            }
+            for (let i = 0; i < menu.count; ++i) {
+                const item = menu.itemAt(i)
+                if (item && item.checkable && item.indicator && item.contentItem.children.length > 1) {
+                    const label = item.contentItem.children[1]
+                    const labelX = label.mapToItem(item, 0, 0).x
+                    verify(labelX >= item.indicator.x + item.indicator.width,
+                           name + " item " + item.text + ": label at " + labelX + " under its check box")
+                    ++checked
+                }
+            }
+        }
+        const openAll = function (menu, name) {
+            for (let i = 0; i < menu.count; ++i) {
+                const sub = menu.menuAt(i)
+                if (!sub)
+                    continue
+                menu.contentItem.positionViewAtIndex(i, ListView.Contain)
+                const item = menu.itemAt(i)
+                waitForRendering(item)
+                mouseClick(item)
+                tryVerify(function () { return sub.opened }, 2000, name + " > " + sub.title + " did not open")
+                waitForRendering(sub.contentItem)
+                checkInside(sub, name + " > " + sub.title)
+                openAll(sub, name + " > " + sub.title)
+                sub.close()
+                tryVerify(function () { return !sub.opened })
+            }
+        }
+        checkInside(mainMenu, "Menu")
+        openAll(mainMenu, "Menu")
+        verify(checked > 0, "no checkable menu items were checked")
+        mainMenu.close()
+        shell.destroy()
+    }
 }
