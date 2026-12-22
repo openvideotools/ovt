@@ -118,4 +118,38 @@ TestCase {
             Platform.widthDp = 1280
         }
     }
+
+    // The Qt view covers the whole window (Qt 6.8 maps touches wrongly in a view off the window's origin, see
+    // MainActivity.keepInsideSystemBars); MainActivity hands the system-bar insets to the root in dp, which keeps the
+    // menu bar, toolbar, content and status bar out of them.
+    function test_insetsKeepTheChromeOutOfTheSystemBars() {
+        const shell = createShell()
+        try {
+            shell.insetTop = 42
+            shell.insetBottom = 32
+            shell.insetLeft = 10
+            shell.insetRight = 6
+            waitForRendering(shell)
+            const menuBar = findChild(shell, "menuBar")
+            const toolBar = findChild(shell, "toolBar")
+            compare(menuBar.mapToItem(shell, 0, 0).y, 42)
+            compare(menuBar.mapToItem(shell, 0, 0).x, 10)
+            compare(menuBar.mapToItem(shell, menuBar.width, 0).x, shell.width - 6)
+            verify(toolBar.mapToItem(shell, 0, 0).y >= 42 + menuBar.height)
+            compare(toolBar.mapToItem(shell, 0, 0).x, 10)
+            const footer = shell.footer
+            compare(footer.y + footer.height, shell.height)
+            verify(footer.bottomPadding >= 32)
+            verify(footer.leftPadding >= 10)
+            verify(footer.rightPadding >= 6)
+            const content = shell.shellItem.mapToItem(shell, 0, 0)
+            verify(content.x >= 10)
+            verify(content.x + shell.shellItem.width <= shell.width - 6)
+        } finally {
+            shell.insetTop = 0
+            shell.insetBottom = 0
+            shell.insetLeft = 0
+            shell.insetRight = 0
+        }
+    }
 }
