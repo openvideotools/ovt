@@ -17,6 +17,18 @@ Rectangle {
     property int groupIndex: -1
     property var panelIds: []
     property int currentIndex: 0
+    // A group of the model has groupIndex >= 0; the merged group of a compact layout (DockArea `mergedPanels`) has -1,
+    // keeps its current tab itself (`selected`) and may hide its tab bar (the Timeline strip).
+    property bool showTabBar: true
+    signal selected(string panelId)
+
+    // A tab was tapped.
+    function select(index) {
+        if (groupIndex >= 0)
+            DockModel.setCurrentIndex(groupIndex, index)
+        else if (index >= 0 && index < panelIds.length)
+            group.selected(panelIds[index])
+    }
 
     color: OvtStyle.panel
     border.color: OvtStyle.border
@@ -45,6 +57,8 @@ Rectangle {
         anchors.right: parent.right
         anchors.top: parent.top
         group: group
+        visible: group.showTabBar
+        height: visible ? implicitHeight : 0
     }
 
     Item {

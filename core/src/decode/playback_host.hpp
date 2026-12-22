@@ -84,6 +84,7 @@ class PlaybackHost {
   ovt_status push_units(std::span<const uint32_t> units, uint32_t decode_index, HostError* err);
   ovt_status unit_bytes(uint32_t unit, std::vector<uint8_t>* out, HostError* err);
   ovt_status pull_ready(HostError* err);
+  ovt_status end_of_stream(HostError* err) const;
   [[nodiscard]] int resolve_decode_index(const ovt_PlaybackFrame& frame) const noexcept;
   [[nodiscard]] bool wrap(const ovt_PlaybackFrame& frame, int decode_index, ovt_Picture** out);
   void drop_ready() noexcept;
@@ -111,7 +112,11 @@ class PlaybackHost {
   uint32_t pushed_since_rap_ = 0;
   uint32_t rejected_since_rap_ = 0;
   uint32_t emitted_since_rap_ = 0;
-  uint32_t decoded_since_rap_ = 0;  // frames the table output, dropped ones included (#1190)
+  // §7.6.3 end of stream (#1190): access units pushed since the table last output a frame (dropped ones included),
+  // the rejected ones among them, and the decode index of the first.
+  uint32_t pushed_since_output_ = 0;
+  uint32_t rejected_since_output_ = 0;
+  int first_since_output_ = -1;
   // §7.6.3 colour merge (WI-2.172): the stream's container and VUI colour, absent when unknown.
   std::optional<ovt_ColorDescription> container_color_;
   std::optional<ovt_ColorDescription> vui_color_;

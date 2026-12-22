@@ -187,4 +187,59 @@ TestCase {
         findChild(shell, "drawerButton").clicked()
         verify(!ws.drawerOpen)
     }
+
+    // §11.5.2 two-pane: one Right tabbed area holding every Right and Bottom panel but the Timeline, and the Timeline
+    // alone in the Bottom strip (no tab bar). The model's groups come back unchanged at 1200 dp and wider.
+    function test_twoPaneHasOneTabbedAreaAndTheTimelineStrip() {
+        DockModel.resetLayout()
+        const rightIds = shellPanels("right")
+        const bottomIds = shellPanels("bottom")
+        verify(bottomIds.indexOf("timeline") >= 0, "Analyze has the Timeline at the bottom: " + bottomIds)
+        verify(bottomIds.length > 1, "Analyze has another bottom panel: " + bottomIds)
+
+        const shell = createShell()
+        const ws = shell.dockWorkspace
+        Platform.widthDp = 900
+        const right = findChild(shell, "dockArea_right")
+        const bottom = findChild(shell, "dockArea_bottom")
+        tryVerify(function () { return right.merged && bottom.merged })
+        const tabs = findChild(right, "dockGroup_right_merged")
+        const strip = findChild(bottom, "dockGroup_bottom_merged")
+        const expected = rightIds.concat(bottomIds.filter(id => id !== "timeline"))
+        compare(JSON.stringify(tabs.panelIds), JSON.stringify(expected))
+        compare(JSON.stringify(strip.panelIds), JSON.stringify(["timeline"]))
+        tryVerify(function () { return shown(tabs) && shown(strip) })
+        // No model group is shown while merged (each panel item has one parent).
+        verify(findChild(right, "dockGroup_right_0") === null)
+        verify(findChild(bottom, "dockGroup_bottom_0") === null)
+        // The strip is the Timeline itself, without tab headers.
+        const timeline = ws.panelItem("timeline")
+        tryVerify(function () { return timeline.visible && timeline.height > 0 })
+        tryCompare(findChild(strip, "dockTab_timeline"), "visible", false)
+
+        // A bottom panel of the desktop layout is a tab here; tapping it shows it.
+        const other = bottomIds.filter(id => id !== "timeline")[0]
+        const tab = findChild(tabs, "dockTab_" + other)
+        verify(tab !== null)
+        mouseClick(tab)
+        compare(ws.tabbedPanel, other)
+        tryVerify(function () { return ws.panelItem(other).visible })
+        verify(!ws.panelItem(rightIds[0]).visible)
+
+        // Wide again: the model's groups, as they were.
+        Platform.widthDp = 1300
+        tryVerify(function () { return !right.merged && findChild(right, "dockGroup_right_0") !== null })
+        verify(findChild(bottom, "dockGroup_bottom_0") !== null)
+        compare(JSON.stringify(shellPanels("right")), JSON.stringify(rightIds))
+        compare(JSON.stringify(shellPanels("bottom")), JSON.stringify(bottomIds))
+        tryVerify(function () { return timeline.visible && timeline.height > 0 })
+    }
+
+    function shellPanels(area) {
+        const ids = []
+        for (const g of DockModel.areas[area])
+            for (const id of g.panelIds)
+                ids.push(id)
+        return ids
+    }
 }
