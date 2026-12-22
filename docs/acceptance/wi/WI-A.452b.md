@@ -28,7 +28,7 @@ starts `ACTION_OPEN_DOCUMENT`; `exportRequested` starts `ACTION_CREATE_DOCUMENT`
    syn_h265_gop60_1080p.mp4`. The status bar read `syn_h265_gop60_1080p.mp4  Track 0 · H.265 (hev1) · 1920×1080`,
    the picture decoded and the Timeline filled in. PASS.
 2. Acceptance test 1: after a relaunch, the Welcome page's "Recent files" listed `syn_h265_gop60_1080p.mp4`. PASS
-   for the list. Tapping the row is **not yet verified**: see the open issue below.
+   for the list. Tapping the row on this build did nothing (fixed by #1219; see the next section).
 
 ## Taps on the device (acceptance tests 1 and 2), after the tap fix #1219
 
