@@ -2,7 +2,7 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
-## 1.0.0-rc108 — 2026-12-22
+## 1.0.0-rc110 — 2026-12-22
 
 WI-1.508a (`ovt_stream_min_cvs_units` and `ovt_stream_extract`; the `ovt extract` CLI follows as WI-1.508b, §16.2.6 split proposed in #1215) implementation PR, Definition of Done rule 5: one additive schema table the implementation needs; no interface the spec already names changes.
 
