@@ -22,7 +22,7 @@ namespace ovt::app::shell_bridge {
 
 // Qt thread: the root that receives the writes, or nullptr. AndroidShell.qml attaches itself on completion
 // (Platform.attachShell). A destroyed root detaches itself (QPointer), and its pending writes are dropped.
-void attach(QObject* root);
+void attach(QObject* object);
 
 // Any thread: queues `root.<name> = value` on the Qt thread, after every write posted before it. Dropped when no
 // root is attached by then, or the root has no such property (with a warning).
