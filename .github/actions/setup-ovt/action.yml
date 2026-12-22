@@ -343,18 +343,28 @@ runs:
       shell: bash
       run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
+    # On the self-hosted Mac the per-runner directory persists between jobs, so it is the cache: no GitHub cache round
+    # trip (the restore found nothing there anyway), and every job, pull requests included, writes to it. Until
+    # 2026-12-22 every Mini build compiled all ~4 250 files with 0 hits: ccache-action writes read_only=true into the
+    # directory's ccache.conf for a job that does not save (any PR), never writes it back, and the conf persists, so
+    # the cache stayed read-only and empty. 5 GB per runner holds the release, debug (coverage) and asan trees.
     - name: ccache
       uses: hendrikmuhs/ccache-action@63069e3931dedbf3b63792097479563182fe70d1 # v1.2.18
       with:
         key: ccache-${{ runner.os }}-${{ inputs.preset }}-${{ steps.ccacheday.outputs.day }}
         restore-keys: ccache-${{ runner.os }}-${{ inputs.preset }}-
         append-timestamp: false
-        save: ${{ github.event_name != 'pull_request' }}
-        max-size: 1G
+        restore: ${{ runner.environment != 'self-hosted' }}
+        save: ${{ github.event_name != 'pull_request' && runner.environment != 'self-hosted' }}
+        max-size: ${{ runner.environment == 'self-hosted' && '5G' || '1G' }}
 
     - name: ccache settings
       shell: bash
-      run: ccache --set-config=compiler_check=content
+      env:
+        SELF_HOSTED: ${{ runner.environment == 'self-hosted' }}
+      run: |
+        ccache --set-config=compiler_check=content
+        if [ "$SELF_HOSTED" = true ]; then ccache --set-config=read_only=false; fi
 
     - name: Qt cache
       if: inputs.qt == 'true' && steps.savepolicy.outputs.qt == 'true'
