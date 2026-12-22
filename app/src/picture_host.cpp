@@ -250,8 +250,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       device_pixel_ratio_ = host->window()->effectiveDevicePixelRatio();
     }
     host->report_stats(stats_);
-    host->report_png_exports(done_exports_);
-    done_exports_.clear();
+    host_ = host;
     for (PngExportRequest& r : host->take_png_exports()) {
       todo_exports_.push_back(std::move(r));
     }
@@ -296,7 +295,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
 
  private:
   // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png with the view of the frame just rendered (§10.8,
-  // view_or_null == nullptr). The results reach the item in the next synchronize(), which update() asks for.
+  // view_or_null == nullptr). The results are queued to the item at once: update() here only re-renders and would
+  // not bring another synchronize().
   void run_png_exports() {
     if (todo_exports_.empty()) {
       return;
@@ -312,10 +312,11 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
           r.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
         }
       }
-      done_exports_.push_back(std::move(r));
+    }
+    if (host_ != nullptr) {
+      host_->report_png_exports(todo_exports_);
     }
     todo_exports_.clear();
-    update();
   }
 
   void create_surface(QSize size) {
@@ -765,8 +766,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   std::uint64_t applied_generation_ = 0;  // the host target generation the surface follows
   qreal device_pixel_ratio_ = 1.0;
   std::uint64_t uploaded_generation_ = 0;
-  std::vector<PngExportRequest> todo_exports_;  // taken in synchronize(), written in render()
-  std::vector<PngExportRequest> done_exports_;  // written, reported in the next synchronize()
+  std::vector<PngExportRequest> todo_exports_;  // taken in synchronize(), written and reported in render()
+  PictureHost* host_ = nullptr;                 // set in synchronize(); the item outlives its renderer
   std::uint64_t uploaded_b_generation_ = 0;
   ovt::render::CompareMode applied_;
   bool compare_active_ = false;
@@ -1122,7 +1123,7 @@ std::vector<PngExportRequest> PictureHost::take_png_exports() {
 
 void PictureHost::report_png_exports(const std::vector<PngExportRequest>& done) {
   for (const PngExportRequest& r : done) {
-    // By name, like statsChanged below: the GUI thread is blocked in synchronize().
+    // Queued by name, like statsChanged below: called on the render thread.
     QMetaObject::invokeMethod(this, "pngExported", Qt::QueuedConnection, Q_ARG(quint64, r.id), Q_ARG(bool, r.ok),
                               Q_ARG(QString, r.error));
   }

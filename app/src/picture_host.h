@@ -62,7 +62,7 @@ struct PictureHostStats {
 };
 
 // One File ▸ Export ▸ Frame as PNG request (WI-2.488): handed to the renderer in synchronize(), written after its next
-// frame, handed back with `ok` and `error` in a later synchronize().
+// frame and reported back with `ok` and `error` through a queued pngExported().
 struct PngExportRequest {
   quint64 id = 0;
   QString path;
@@ -236,7 +236,7 @@ class PictureHost : public QQuickRhiItem {
 
   // Called by the renderer during synchronize() (GUI thread blocked); the change signal is queued to the GUI thread.
   void report_stats(const PictureHostStats& stats);
-  // Called by the renderer during synchronize(): the requests it takes now, and the ones it finished since.
+  // Called by the renderer: in synchronize(), the requests it takes; in render(), the ones it wrote (queued signals).
   [[nodiscard]] std::vector<PngExportRequest> take_png_exports();
   void report_png_exports(const std::vector<PngExportRequest>& done);
 
