@@ -2,16 +2,16 @@
 
 Split by the coordinator (#1237): part a = the corrupt set `tests/golden/h265/corrupt/` and the library-level picture
 hash tests; part b = the CLI-level AT2 after WI-4.543 (`ovt verify`); AT1 (RExt `hm-grid` golden) stays in part a
-and is pending the oracle-image run below (#1241). Mismatch code: `VER-0004` (#1240).
+and passes on the Mac Mini (last section; #1241, #1247). Mismatch code: `VER-0004` (#1240).
 
 ## What no hosted CI lane runs
 
 - `verify_picture_hash_de265` needs the `de265` plugin library. Whether a hosted PR lane builds that plugin is
   checked in the PR's CI log (see the PR body); the run below is the local record.
 - `verify_picture_hash_hm` is registered only with `-DOVT_BUILD_PLUGIN_HM=ON` (nightly and the Mac Mini). No hosted
-  PR lane builds HM, so this test is **not run by PR CI**; its record is owed from the Mini (commands below).
-- The RExt `hm-grid` golden and its test entry (AT1) are not in this PR yet: the golden needs `hm_cu_dump` from the
-  oracle image (command below).
+  PR lane builds HM, so this test is **not run by PR CI**; its record is the Mini run in the last section.
+- The RExt `hm-grid` golden and its test entry (AT1) are in this PR. The CellGrid comparison needs the HM plugin, so
+  it runs only on the Mini (last section).
 - AT2 at the CLI (`ovt verify --hash-sei`, `DEC-H265-0001` read as `VER-0004`) is part b.
 
 ## Local run with de265, 2026-12-22
