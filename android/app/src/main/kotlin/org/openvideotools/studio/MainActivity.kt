@@ -89,7 +89,13 @@ class MainActivity : AppCompatActivity() {
     /** True only inside a finishing onDestroy (issue #614). */
     private var keepQtAlive = false
 
-    /** True once the QML root is READY: QtQuickView.setProperty needs the root (WI-A.451). */
+    /**
+     * The root's properties, written and read on the Qt thread (#1255): never QtQuickView.setProperty/getProperty,
+     * which run the root's QML handlers on the calling (UI) thread.
+     */
+    private val shell = ShellBridge()
+
+    /** True once the QML root is READY: the property writes need the root (WI-A.451). */
     @Volatile
     private var shellReady = false
 
@@ -249,10 +255,10 @@ class MainActivity : AppCompatActivity() {
         }
         if (shellReady) {
             val density = resources.displayMetrics.density.toDouble()
-            qtView.setProperty(SHELL_INSET_LEFT_PROPERTY, bars.left / density)
-            qtView.setProperty(SHELL_INSET_TOP_PROPERTY, bars.top / density)
-            qtView.setProperty(SHELL_INSET_RIGHT_PROPERTY, bars.right / density)
-            qtView.setProperty(SHELL_INSET_BOTTOM_PROPERTY, bars.bottom / density)
+            shell.write(SHELL_INSET_LEFT_PROPERTY, bars.left / density)
+            shell.write(SHELL_INSET_TOP_PROPERTY, bars.top / density)
+            shell.write(SHELL_INSET_RIGHT_PROPERTY, bars.right / density)
+            shell.write(SHELL_INSET_BOTTOM_PROPERTY, bars.bottom / density)
         }
     }
 
@@ -329,7 +335,10 @@ class MainActivity : AppCompatActivity() {
      * Android string resource.
      */
     private fun exposeShellTitle() {
-        val title = qtView.getProperty<String?>(SHELL_TITLE_PROPERTY)
+        shell.read(SHELL_TITLE_PROPERTY) { value -> runOnUiThread { if (!isDestroyed) exposeShellTitle(value as? String) } }
+    }
+
+    private fun exposeShellTitle(title: String?) {
         if (title.isNullOrEmpty()) {
             Log.w(TAG, "OVT: the QML root has no '$SHELL_TITLE_PROPERTY' property; no accessibility title")
             return
@@ -362,7 +371,7 @@ class MainActivity : AppCompatActivity() {
         val restore = pendingRestore
         pendingRestore = null
         Log.i(TAG, "OVT: restoring saved GUI state: ${restore?.length ?: 0} chars")
-        qtView.setProperty(SHELL_RESTORE_PROPERTY, restore ?: NO_SAVED_STATE)
+        shell.write(SHELL_RESTORE_PROPERTY, restore ?: NO_SAVED_STATE)
     }
 
     /**
@@ -388,7 +397,7 @@ class MainActivity : AppCompatActivity() {
         pushRecentToShell(recentFiles.entries)
         pendingShellDocument?.let {
             pendingShellDocument = null
-            qtView.setProperty(SHELL_DOCUMENT_PROPERTY, it)
+            shell.write(SHELL_DOCUMENT_PROPERTY, it)
         }
     }
 
@@ -413,9 +422,16 @@ class MainActivity : AppCompatActivity() {
         exportInfo()
     }
 
-    /** Tests: a string property of the QML root once it is READY (WI-A.452b), else null. */
+    /**
+     * Tests: a property of the QML root once it is READY (WI-A.452b), else null. Never blocks: it returns the value
+     * the last call's read brought back from the Qt thread and starts a new read, so a test polls it (any thread).
+     */
     @VisibleForTesting
-    internal fun shellProperty(name: String): String? = if (shellReady) qtView.getProperty<String>(name) else null
+    internal fun shellValue(name: String): Any? = if (shellReady) shell.refresh(name) else null
+
+    /** Tests: [shellValue] of a string property. */
+    @VisibleForTesting
+    internal fun shellProperty(name: String): String? = shellValue(name) as? String
 
     /** Hands a document this Activity opened to the shell (now, or once the QML root is READY). */
     private fun showInShell(opened: FilePicker.OpenedFile) {
@@ -428,7 +444,7 @@ class MainActivity : AppCompatActivity() {
                 .put("name", opened.displayName)
                 .put("seq", shellDocumentSeq)
                 .toString()
-        if (shellReady) qtView.setProperty(SHELL_DOCUMENT_PROPERTY, json) else pendingShellDocument = json
+        if (shellReady) shell.write(SHELL_DOCUMENT_PROPERTY, json) else pendingShellDocument = json
     }
 
     private fun pushRecentToShell(entries: List<RecentFiles.Entry>) {
@@ -443,7 +459,7 @@ class MainActivity : AppCompatActivity() {
                     .put("lastOpened", e.lastOpened),
             )
         }
-        qtView.setProperty(SHELL_RECENT_PROPERTY, list.toString())
+        shell.write(SHELL_RECENT_PROPERTY, list.toString())
     }
 
     /** Called by Qt (any thread) with the state the QML root published. */
@@ -490,7 +506,7 @@ class MainActivity : AppCompatActivity() {
     @VisibleForTesting
     internal fun applyUiStateForTest(json: String) {
         check(shellReady) { "the QML root is not READY" }
-        qtView.setProperty(SHELL_RESTORE_PROPERTY, json)
+        shell.write(SHELL_RESTORE_PROPERTY, json)
     }
 
     /**
@@ -505,7 +521,8 @@ class MainActivity : AppCompatActivity() {
         val host = qtView.parent as View
         val density = resources.displayMetrics.density.toDouble()
 
-        fun insetPx(name: String): Int = ((qtView.getProperty<Number?>(name)?.toDouble() ?: 0.0) * density).roundToInt()
+        // The root's insets as the last poll read them (shellValue never blocks the UI thread on the Qt thread).
+        fun insetPx(name: String): Int = (((shellValue(name) as? Number)?.toDouble() ?: 0.0) * density).roundToInt()
         return ShellGeometry(
             viewLeft = location[0],
             viewTop = location[1],
@@ -580,7 +597,7 @@ class MainActivity : AppCompatActivity() {
     private fun pushWindowWidth(config: Configuration) {
         Log.i(TAG, "OVT: configuration screenWidthDp=${config.screenWidthDp} shellReady=$shellReady")
         if (shellReady && config.screenWidthDp != Configuration.SCREEN_WIDTH_DP_UNDEFINED) {
-            qtView.setProperty(SHELL_WIDTH_PROPERTY, config.screenWidthDp)
+            shell.write(SHELL_WIDTH_PROPERTY, config.screenWidthDp)
         }
     }
 
@@ -637,6 +654,7 @@ class MainActivity : AppCompatActivity() {
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
     // cancelled on onDestroy with isFinishing).
     override fun onDestroy() {
+        shell.close()
         filePicker.shutdown()
         exporter.shutdown()
         copyPrompt.cancel()

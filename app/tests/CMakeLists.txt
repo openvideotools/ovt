@@ -74,6 +74,8 @@ add_executable(
   ../src/goto_parser.cpp
   ../src/spec_ref.cpp
   ../src/platform/platform.cpp
+  ../src/platform/shell_bridge.cpp
+  models/test_shell_bridge.cpp
   ../src/models/jobs_model.cpp
   ../src/models/sample_streams.cpp
   ../src/models/selection_model.cpp

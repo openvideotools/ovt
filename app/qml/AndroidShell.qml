@@ -62,14 +62,19 @@ Page {
     //    lastOpened}) whenever the list changes; the Welcome page shows it (Actions.platformRecents).
     //  - openRequested (File ▸ Open…, Welcome page, Ctrl+O), recentOpenRequested(uri) (a recent row) and
     //    exportRequested (File ▸ Export ▸ Container as JSON…) run the Kotlin flows.
+    // MainActivity writes these and every other root property through ShellBridge.kt, which applies them on the Qt
+    // thread (#1255): QtQuickView.setProperty would run these handlers on the Android UI thread.
+    // `documentOnGuiThread` records where the last document handler ran, for SafFlowsTest.
     signal openRequested()
     signal recentOpenRequested(string uri)
     signal exportRequested()
     property string openedDocument: ""
     property string recentDocuments: ""
+    property bool documentOnGuiThread: false
     onOpenedDocumentChanged: {
         if (openedDocument.length === 0)
             return
+        documentOnGuiThread = Platform.isGuiThread()
         const doc = JSON.parse(openedDocument)
         console.log("OVT: shell opens " + doc.name)
         Project.openDocument(doc.uri, doc.name)
@@ -251,6 +256,7 @@ Page {
     // As Main.qml does on the desktop: bookmarks follow the open project (WI-2.487). The Picture panel's controller
     // joins the saved state (it is created with the dock, before this runs).
     Component.onCompleted: {
+        Platform.attachShell(root)
         Bookmarks.attach(Project, Selection)
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)

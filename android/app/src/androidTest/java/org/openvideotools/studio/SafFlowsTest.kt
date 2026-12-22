@@ -262,14 +262,19 @@ class SafFlowsTest {
                 waitUntil("the shell has the document") {
                     activity.shellProperty(MainActivity.SHELL_DOCUMENT_PROPERTY)?.contains("bridged.y4m") == true
                 }
-                val doc = JSONObject(onMain { activity.shellProperty(MainActivity.SHELL_DOCUMENT_PROPERTY)!! })
+                // #1255: the root's handler ran on the Qt thread (MainActivity writes through ShellBridge, not
+                // QtQuickView.setProperty, which ran it on this UI thread and crashed QV4 on the Fold).
+                waitUntil("the document handler ran on the Qt thread") {
+                    activity.shellValue("documentOnGuiThread") == true
+                }
+                val doc = JSONObject(activity.shellProperty(MainActivity.SHELL_DOCUMENT_PROPERTY)!!)
                 assertEquals(uri.toString(), doc.getString("uri"))
                 assertEquals("bridged.y4m", doc.getString("name"))
                 // AT1: the recent list the Welcome page shows.
                 waitUntil("the shell has the recent list") {
                     activity.shellProperty(MainActivity.SHELL_RECENT_PROPERTY)?.contains("bridged.y4m") == true
                 }
-                val recent = JSONArray(onMain { activity.shellProperty(MainActivity.SHELL_RECENT_PROPERTY)!! })
+                val recent = JSONArray(activity.shellProperty(MainActivity.SHELL_RECENT_PROPERTY)!!)
                 assertEquals(uri.toString(), recent.getJSONObject(0).getString("uri"))
                 assertEquals("bridged.y4m", recent.getJSONObject(0).getString("name"))
                 // AT1: a tapped recent row (recentOpenRequested) reopens the entry.
