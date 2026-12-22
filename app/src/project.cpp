@@ -12,6 +12,7 @@
 #include <QMutex>
 #include <QMutexLocker>
 #include <QProcess>
+#include <QScopedValueRollback>
 #include <QSaveFile>
 #include <QUrl>
 #include <QVariantMap>
@@ -21,6 +22,8 @@
 #include <span>
 #include <utility>
 
+#include "dual_view_controller.h"
+#include "overlay_modes.h"
 #include "platform/platform.h"
 #include "settings.h"
 
@@ -408,9 +411,77 @@ void Project::closeAll() {
   active_file_.clear();
   path_.clear();
   sections_ = {};
+  for (const PanelStateEntry& entry : panel_states_) {
+    applyPanelState(entry);
+  }
   setDirty(false);
   Q_EMIT pathChanged();
   Q_EMIT filesChanged();
+}
+
+QJsonObject Project::panelStateObject() const {
+  QJsonObject out = sections_.value(key("panel_state")).toObject();  // sections nobody registered stay as read
+  for (const PanelStateEntry& entry : panel_states_) {
+    out.insert(entry.name, entry.write());
+  }
+  return out;
+}
+
+void Project::applyPanelState(const PanelStateEntry& entry) {
+  const QScopedValueRollback<bool> applying(applying_panel_state_, true);  // loading is not a user change
+  entry.read(sections_.value(key("panel_state")).toObject().value(entry.name).toObject());
+}
+
+void Project::registerPanelState(const QString& name, PanelStateWriter write, PanelStateReader read) {
+  unregisterPanelState(name);
+  panel_states_.push_back({name, std::move(write), std::move(read)});
+  applyPanelState(panel_states_.back());
+}
+
+void Project::unregisterPanelState(const QString& name) {
+  std::erase_if(panel_states_, [&name](const PanelStateEntry& e) { return e.name == name; });
+}
+
+void Project::notePanelStateChanged(const QString& name) {
+  if (applying_panel_state_) {
+    return;
+  }
+  for (const PanelStateEntry& entry : panel_states_) {
+    if (entry.name != name) {
+      continue;
+    }
+    QJsonObject stored = sections_.value(key("panel_state")).toObject();
+    const QJsonObject now = entry.write();
+    if (stored.value(name).toObject() != now) {
+      stored.insert(name, now);
+      sections_.insert(key("panel_state"), stored);
+      setDirty(true);
+    }
+    return;
+  }
+}
+
+void Project::attachOverlayModes(OverlayModes* modes) {
+  if (modes == nullptr) {
+    return;
+  }
+  const QString name = QStringLiteral("overlay_modes");
+  registerPanelState(
+      name, [modes] { return modes->toJson(); }, [modes](const QJsonObject& o) { modes->fromJson(o); });
+  connect(modes, &OverlayModes::changed, this, [this, name] { notePanelStateChanged(name); });
+  connect(modes, &QObject::destroyed, this, [this, name] { unregisterPanelState(name); });
+}
+
+void Project::attachDualView(DualViewController* dual) {
+  if (dual == nullptr) {
+    return;
+  }
+  const QString name = QStringLiteral("dual");
+  registerPanelState(
+      name, [dual] { return dual->toJson(); }, [dual](const QJsonObject& o) { dual->fromJson(o); });
+  connect(dual, &DualViewController::arrangementChanged, this, [this, name] { notePanelStateChanged(name); });
+  connect(dual, &DualViewController::locksChanged, this, [this, name] { notePanelStateChanged(name); });
+  connect(dual, &QObject::destroyed, this, [this, name] { unregisterPanelState(name); });
 }
 
 QJsonValue Project::section(const QString& name) const {
@@ -427,6 +498,9 @@ void Project::setSection(const QString& name, const QJsonValue& value) {
 
 QJsonObject Project::document(const QString& base_dir) const {
   QJsonObject doc = sections_;
+  if (!panel_states_.empty()) {
+    doc.insert(key("panel_state"), panelStateObject());
+  }
   doc.insert(key("ovtproj_version"), kProjectVersion);
   doc.insert(key("created"), iso(created_));
   doc.insert(key("modified"), iso(QDateTime::currentDateTimeUtc()));
@@ -557,6 +631,9 @@ bool Project::readDocument(const QString& path, const QString& base_dir, bool ma
   sections_ = obj;  // unknown keys survive; the keys written by document() are replaced on save
   for (const char* owned : {"ovtproj_version", "files", "active_file", "created", "modified", "app_version"}) {
     sections_.remove(key(owned));
+  }
+  for (const PanelStateEntry& entry : panel_states_) {
+    applyPanelState(entry);
   }
   setDirty(!mark_clean);
   Q_EMIT filesChanged();
