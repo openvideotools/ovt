@@ -9,6 +9,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include <unistd.h>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -56,7 +57,8 @@ std::string synthetic_file() {
   const Bytes stbl = box("stbl", cat({box("stsz", table), box("stco", table), box("stts", table), box("ctts", table)}));
   const Bytes moov = box("moov", cat({box("mvhd", Bytes(100, 0)), box("trak", box("mdia", box("minf", stbl)))}));
   const Bytes ftyp = box("ftyp", Bytes{'i', 's', 'o', 'm', 0, 0, 0, 0});
-  const fs::path path = fs::temp_directory_path() / "ovt_bench_container_open_moov_1h.mp4";
+  const fs::path path =
+      fs::temp_directory_path() / ("ovt_bench_container_open_moov_1h_" + std::to_string(::getpid()) + ".mp4");
   {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out.write(reinterpret_cast<const char*>(ftyp.data()), static_cast<std::streamsize>(ftyp.size()));

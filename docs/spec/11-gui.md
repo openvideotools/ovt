@@ -1175,14 +1175,34 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 ### Phase 4 — Buffer panel
 
 ### WI-4.470 — HRD buffer graph panel (Buffer panel)
-**Goal:** §11.3.20 Buffer (HRD) panel realising FR-GUI-032: CPB fullness curve, cursor synchronised to the current frame, fullness in bits and % of `CpbSize`, underflow/overflow marks. Added under the D28 procedure (chapter 16 §16.2, sub-range 4.470–4.479); phase 4, milestone M4.3.
+**Goal:** §11.3.20 Buffer (HRD) panel realising FR-GUI-032: CPB fullness curve, cursor synchronised to the current frame, fullness in bits and % of `CpbSize`, underflow/overflow marks. Added under the D28 procedure (chapter 16 §16.2, sub-range 4.470–4.479); phase 4, milestone M4.3. Split by the coordinator (2026-12-21, §16.2.6; the single PR was 1 901 lines): WI-4.470a = the `bit_rate_value_minus1` halving tool and its pytest (PR #1138), WI-4.470b = the Buffer panel itself (this block's Produces, Steps and acceptance tests). WI-4.470 is Done when both parts are.
 **Depends on:** WI-4.112 (HRD model and `HrdTrace`), WI-1.455 (timeline cursor), WI-2.483 (panel pattern for per-frame grids; the chart itself is QtQuick.Shapes, #1137).
 **Produces:** `app/src/models/hrd_model.{h,cpp}`, `app/qml/panels/BufferPanel.qml`, `app/tests/models/test_hrd_model.cpp`, `app/tests/qml/tst_buffer_panel.qml` (snake_case like every other app file, #1137), registration of the panel in the View menu and in the dock presets (§11.2.2).
 **Interface:** `ovt_index_hrd_trace(ovt_Stream*, const ovt_HrdOptions*, ovt_Buffer*)` → `HrdTrace`/`HrdPoint` (chapter 7 §7.8, FR-DEC-013; schema chapter 6 §6.3); diagnostics `DEC-HRD-0010` (overflow) and `DEC-HRD-0011` (underflow); `Selection.frame` (§11.4.1); the `ovt hrd --format json` output of chapter 12 as the oracle.
 **Steps:** 1. `HrdModel` runs `ovt_index_hrd_trace` as a job and exposes points, `cpb_size_bits` and events. 2. Chart on QtQuick.Shapes with the CPB-size line, cursor and red event markers (#1137). 3. Header controls (`sched_sel_idx`, NAL/VCL) re-run the trace. 4. Cursor/click synchronisation with `Selection.frame`. 5. Empty state for streams without HRD parameters.
-**Acceptance tests:** 1. Given `syn_h264_hrd_cbr` (chapter 14 §14.3.3 recipe 65) at frame 100, When the Buffer panel is open, Then the cursor is at frame 100 and the shown fullness in bits equals `ovt hrd --format json | jq .frames[100].fullness_bits` and the percentage equals that value / `cpb_size_bits` × 100 rounded to 0.1 (FR-GUI-032 acceptance). 2. Given `jctvc_HRD_A_Fujitsu_3`, When the panel opens, Then the curve has one point per access unit and no underflow/overflow marker appears. 3. Given the patched copy of `jctvc_HRD_A_Fujitsu_3` with halved `bit_rate_value_minus1` (chapter 14 §14.11 phase 4), When the panel opens, Then a red underflow marker appears at the first access unit for which `ovt hrd` reports `DEC-HRD-0011`. 4. Given a stream without HRD parameters (`syn_h264_gop60_1080p`, chapter 14 §14.3.3 recipe 26), When the panel opens, Then it shows "No HRD parameters in this stream" and no job error.
+**Acceptance tests:** 1. Given `syn_h264_hrd_cbr` (chapter 14 §14.3.3 recipe 65) at frame 100, When the Buffer panel is open, Then the cursor is at frame 100 and the shown fullness in bits equals `ovt hrd --format json | jq .frames[100].fullness_bits` and the percentage equals that value / `cpb_size_bits` × 100 rounded to 0.1 (FR-GUI-032 acceptance). 2. Given `jctvc_HRD_A_Fujitsu_3`, When the panel opens, Then the curve has one point per access unit and no underflow/overflow marker appears. 3. Given the patched copy of `jctvc_HRD_A_Fujitsu_3` with halved `bit_rate_value_minus1` (made by `tools/hevc_halve_bit_rate.py` of WI-4.470a; chapter 14 §14.11 phase 4), When the panel opens, Then a red underflow marker appears at the first access unit for which `ovt hrd` reports `DEC-HRD-0011`. 4. Given a stream without HRD parameters (`syn_h264_gop60_1080p`, chapter 14 §14.3.3 recipe 26), When the panel opens, Then it shows "No HRD parameters in this stream" and no job error.
 **Size:** M.
 **Notes / pitfalls:** the trace is integer 90 kHz arithmetic in the core; the panel only converts to seconds for the x axis and never recomputes fullness; one trace per (`sched_sel_idx`, NAL/VCL) pair is cached. #1137 (reviewer D): chart on QtQuick.Shapes, not Qt Graphs; snake_case file names; marker double-click seeks and publishes the trace diagnostics — selecting the Diagnostics row is an open follow-up until `DiagnosticsModel` gains row selection and core diagnostics carry a frame location.
+
+### WI-4.470a — HRD test fixture: `tools/hevc_halve_bit_rate.py` (part a of WI-4.470, §16.2.6, PR #1138)
+**Goal:** The "patched copy" of `jctvc_HRD_A_Fujitsu_3` that WI-4.470 acceptance test 3 and chapter 14 §14.11 phase 4 item 4 need: a deterministic mutator that halves every `bit_rate_value_minus1` of the NAL and VCL `hrd_parameters()` (H.265 E.2.2 / E.2.3, including sub-layer and sub-picture HRD) of every SPS and copies every other byte unchanged.
+**Depends on:** WI-4.112 (HRD model, whose `DEC-HRD-0011` the patched copy must trigger).
+**Produces:** `tools/hevc_halve_bit_rate.py`, `tools/tests/test_hevc_halve_bit_rate.py`.
+**Interface:** `python3 tools/hevc_halve_bit_rate.py <in.265> <out.265>`; exit 2 when the stream has no HRD parameters; the output is consumed by WI-4.470b's `[needs-corpus]` acceptance test 3.
+**Steps:** 1. H.265 SPS parse up to the VUI HRD (E.2.2). 2. Rewrite `bit_rate_value_minus1` as `(v + 1) // 2 − 1` (halving the actual `BitRate = (v + 1) × 2^(6 + bit_rate_scale)`; 0 stays 0) with byte-exact re-emulation. 3. pytest.
+**Acceptance tests:** 1. Given synthetic SPSs (with and without sub-layers and sub-picture HRD), When halved, Then the output equals an SPS written with the halved values (`test_halved_sps_equals_an_sps_written_with_halved_values`). 2. Given a value of 0 and non-SPS NAL units, When halved, Then 0 stays 0 and the other units are byte-identical (`test_zero_stays_zero_and_the_stream_round_trips`). 3. Given a stream without HRD parameters, When run, Then exit 2 (`test_a_stream_without_hrd_parameters_is_refused`).
+**Size:** S.
+**Notes / pitfalls:** a test-fixture tool under `tools/`, not part of the product; `cpb_size_value_minus1` is left alone so only the rate changes.
+
+### WI-4.470b — HRD buffer graph panel: `HrdModel`, `BufferPanel.qml`, tests and record (part b of WI-4.470, §16.2.6)
+**Goal:** The Buffer panel of WI-4.470: everything in that block's Produces, Steps and acceptance tests 1–4, with acceptance test 3 run on the copy made by WI-4.470a.
+**Depends on:** WI-4.470a, WI-4.112, WI-1.455, WI-2.483.
+**Produces:** `app/src/models/hrd_model.{h,cpp}`, `app/qml/panels/BufferPanel.qml`, `app/tests/models/test_hrd_model.cpp`, `app/tests/qml/tst_buffer_panel.qml`, View-menu and dock-preset registration (§11.2.2), `docs/acceptance/wi/WI-4.470.md`.
+**Interface:** as WI-4.470.
+**Steps:** steps 1–5 of WI-4.470.
+**Acceptance tests:** acceptance tests 1–4 of WI-4.470 (test 3 `[needs-corpus]`, on the WI-4.470a output).
+**Size:** M.
+**Notes / pitfalls:** as WI-4.470; #1148 (thread safety of `ovt_index_hrd_trace`) applies here.
 
 ### Phase A — Android shell, layouts, SAF
 
@@ -1216,7 +1236,17 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Steps:** 1. Recent list over persisted URIs. 2. Non-seekable detection (`fstat` on the fd) → `GUI-AND-0001` + copy action streaming to `getExternalFilesDir`. 3. Export via `ACTION_CREATE_DOCUMENT`. 4. Instrumentation tests.
 **Acceptance tests:** 1. Given a document URI, When opened, Then `ovt_file_open_fd` succeeds and the recent list shows its display name; after process restart the URI reopens. 2. Given a non-seekable provider, When a document is opened, Then `GUI-AND-0001` is raised with the copy action, and after the copy the file opens.
 **Size:** M.
-**Notes / pitfalls:** never read the whole file to detect seekability; persisted URI permissions are capped by the platform (128/512), evict oldest.
+**Notes / pitfalls:** never read the whole file to detect seekability; persisted URI permissions are capped by the platform (128/512), evict oldest. #724 (2026-12-21): this WI ships the flows in Kotlin with native Android UI — the `GUI-AND-0001` prompt and the copy progress are `AlertDialog`s owned by `MainActivity`, the recent list and an export entry appear in the WI-0.051 debug overlay next to its "Open file…" button; bridging them into the QML shell is WI-A.452b, so in release builds the recent list is not visible until that part lands.
+
+### WI-A.452b — SAF flows bridged into the QML shell (follow-up to WI-A.452, §16.2.6, #724)
+**Goal:** The Kotlin recent list, open and export flows of WI-A.452 reach the QML shell: the Welcome page shows the Android recent list, and the shell's open, recent-open and export actions run the Kotlin flows, so a document opened through SAF reaches `Project`.
+**Depends on:** WI-A.452, WI-A.450.
+**Produces:** `app/qml/android/AndroidShell.qml` (recent-list property fed from `RecentFiles.kt`, root-item signals `openRequested`, `recentOpenRequested(uri)`, `exportRequested`), the Welcome page's Android branch, `MainActivity` signal listener over `QtQuickView` wiring the signals to `FilePicker.kt`, `RecentFiles.kt` and `ExportDocument.kt`, Espresso cases appended to `SafFlowsTest.kt`.
+**Interface:** §11.5.1 (`Platform` singleton, same QML as desktop); §11.5.6 flows; `QtQuickView` signal listener; `ovt_jni_open_fd`.
+**Steps:** 1. Push `RecentFiles.kt` entries {uri, display name, codec} into an `AndroidShell.qml` list property. 2. Welcome page shows that list on Android instead of the desktop `RecentFiles` singleton. 3. `file.open`, recent-open and export actions emit root-item signals; `MainActivity` listens and runs the Kotlin flows; the opened fd reaches `Project` through `ovt_jni_open_fd`. 4. Espresso tests.
+**Acceptance tests:** 1. Given a document opened once through SAF, When the app restarts to the Welcome page, Then its display name is listed and tapping it opens the file into `Project`. 2. Given the shell's `file.open` action on Android, When triggered, Then `FilePicker.kt` runs and the picked document opens. 3. Given an open stream, When the export action is triggered, Then `ExportDocument.kt` runs `ACTION_CREATE_DOCUMENT`.
+**Size:** S.
+**Notes / pitfalls:** QML and Kotlin only, no public interface; WI-A.452 is complete without this part (its flows are tested in Kotlin), this part only exposes them in release builds.
 
 ### WI-A.453 — Touch, hover, right-click and keyboard parity
 **Goal:** §11.4.4 touch column and §11.5.3/11.5.4.
@@ -1238,6 +1268,16 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Acceptance tests:** 1. Given every panel open at 900 dp width, When the automated `test_a11y` check runs, Then all touch targets are ≥ 48 dp (the WI-A.453 AT3 rule over every panel). 2. Given a Timeline with wheel zoom, When a pinch is performed on a touch device, Then zoom changes about the centroid.
 **Size:** S.
 **Notes / pitfalls:** every test that sets `OvtStyle.touch` resets it in `cleanup()`. Part b, not a narrowing: WI-A.453 is Done only when both parts are (#931 review, coordinator ruling 2026-12-01).
+
+### WI-A.453c — Touch shell chrome: menu bar, toolbar and status bar (follow-up to WI-A.453, §16.2.6, #1183)
+**Goal:** The §11.5.4 touch rule applied to the shell chrome, which the WI-A.453b panel scan does not cover: with `OvtStyle.touch`, menu-bar entries, toolbar controls and status-bar controls use the 48 dp hit sizes, and below 1200 dp the chrome is reorganised so it fits an 840 dp two-pane layout.
+**Depends on:** WI-A.451, WI-A.453b.
+**Produces:** QML changes to the shell chrome (`app/qml/`): menu bar, main toolbar and status bar sized with `OvtStyle.hitHeight()` / `hitWidth()` when `OvtStyle.touch`; below 1200 dp one "☰ Menu" button at the start of the compact bar (CompactLayout) opening the eight menus as submenus of one `OvtMenu`, and a toolbar that keeps the controls with a working action plus Play/Pause, Step ◁/▷, Fit, the plane and overlay-mode combo boxes and Jobs, moving the rest into a "⋯" overflow menu; a shell-chrome case in `app/tests/a11y/test_a11y.cpp`.
+**Interface:** §11.5.4 rules; §11.5.2 width classes; §11.2.4 toolbar; `OvtStyle.touch`.
+**Steps:** 1. Touch hit sizes on the three bars. 2. Compact (< 1200 dp) menu button and toolbar overflow. 3. `test_a11y` case.
+**Acceptance tests:** 1. Given the shell at 900 dp with `OvtStyle.touch = true`, When the `test_a11y` shell-chrome case runs, Then every visible menu-bar, toolbar and status-bar control is ≥ 48 × 48 dp. 2. Given the shell at 840 dp on touch, When it is laid out, Then the menu bar is one "☰ Menu" button whose menu holds the eight desktop menus and the toolbar fits the width with the remaining controls in the "⋯" overflow menu. 3. Given the shell at ≥ 1200 dp on touch, When laid out, Then the desktop menu bar is shown with 48 dp items.
+**Size:** S.
+**Notes / pitfalls:** QML only, no public interface; WI-A.453 stays Done-gated on its own acceptance tests; every test that sets `OvtStyle.touch` resets it in `cleanup()`.
 
 ### WI-A.454 — HDR `SurfaceView` sibling integration in the Picture panel
 **Goal:** §11.5.5 rules incl. the popup rule.

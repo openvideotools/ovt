@@ -9,6 +9,7 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 
+#include <unistd.h>
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -479,7 +480,7 @@ TEST_CASE("render_test_scopes: Scope*Png export writes the 8-bit LUT image (§10
   op.pic.generation = 1;
   surface->set_frame(op.pic);
   const std::filesystem::path dir = std::filesystem::temp_directory_path();
-  const std::string path = (dir / "ovt_test_scope_waveform.png").string();
+  const std::string path = (dir / ("ovt_test_scope_waveform_" + std::to_string(::getpid()) + ".png")).string();
   // export_png measures by itself: no measure()/render() needed first.
   REQUIRE(surface->export_png(path.c_str(), ovt::render::ExportKind::ScopeWaveformPng, nullptr));
   CHECK(std::string(surface->last_error()).empty());

@@ -10,6 +10,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include <unistd.h>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -83,7 +84,8 @@ Bytes stbl() {
 std::string synthetic_file() {
   const Bytes moov = box("moov", box("trak", box("mdia", box("minf", stbl()))));
   const Bytes ftyp = box("ftyp", Bytes{'i', 's', 'o', 'm', 0, 0, 0, 0});
-  const fs::path path = fs::temp_directory_path() / "ovt_bench_container_sample_table_1h.mp4";
+  const fs::path path =
+      fs::temp_directory_path() / ("ovt_bench_container_sample_table_1h_" + std::to_string(::getpid()) + ".mp4");
   {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out.write(reinterpret_cast<const char*>(ftyp.data()), static_cast<std::streamsize>(ftyp.size()));

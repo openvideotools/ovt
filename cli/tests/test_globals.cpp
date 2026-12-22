@@ -246,7 +246,8 @@ TEST_CASE("Log lines are JSON Lines under --format json", "[fast][cli]") {
 }
 
 TEST_CASE("Output goes to -o and an unwritable path is CLI-0004 exit 3", "[fast][cli]") {
-  const auto path = std::filesystem::temp_directory_path() / "ovt_cli_test_version.json";
+  const auto path =
+      std::filesystem::temp_directory_path() / ("ovt_cli_test_version_" + std::to_string(::getpid()) + ".json");
   const Result r = invoke({"--version", "-o", path.string()});
   CHECK(r.code == 0);
   CHECK(r.out.empty());

@@ -24,13 +24,17 @@ ovt_find_package(zstd SPDX "BSD-3-Clause OR GPL-2.0-only" TARGETS ${_ovt_zstd_ta
 unset(_ovt_zstd_targets)
 
 # `ovt probe` (WI-1.503) compiles two self-contained core sources: the CNT-* registry of --list-diagnostics (until
-# ovt_container_list_diagnostics returns the DiagnosticRegistry table, #772, #829) and the hex layout of --bytes. They
-# read no core state; the shared library keeps its own hidden copies.
+# ovt_container_list_diagnostics returns the DiagnosticRegistry table, #772, #829) and the hex layout of --bytes.
+# `ovt index` (WI-1.505) compiles the §6.2.8 source-hash recipe to find its cache entry before it indexes; `ovt dump`
+# (WI-1.507) the RFC 1321 MD5 of picture_hash.cpp. They read no core state; the shared library keeps its own hidden
+# copies.
 add_library(
   ovt_cli_lib STATIC
   src/app.cpp
   src/cmd/cache.cpp
   src/cmd/doctor.cpp
+  src/cmd/dump.cpp
+  src/cmd/index.cpp
   src/cmd/info.cpp
   src/cmd/plugins.cpp
   src/cmd/probe.cpp
@@ -40,12 +44,16 @@ add_library(
   src/output/json_writer.cpp
   src/output/fb_json.cpp
   src/output/fb_writer.cpp
+  src/output/framemd5.cpp
   src/output/csv_writer.cpp
   src/output/text_writer.cpp
   src/output/tree_flatten.cpp
+  src/output/y4m_writer.cpp
   "${PROJECT_SOURCE_DIR}/core/src/container/diagnostics.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/container/hex_format.cpp"
-  "${PROJECT_SOURCE_DIR}/core/src/decode/hw_probe.cpp")
+  "${PROJECT_SOURCE_DIR}/core/src/decode/hw_probe.cpp"
+  "${PROJECT_SOURCE_DIR}/core/src/decode/picture_hash.cpp"
+  "${PROJECT_SOURCE_DIR}/core/src/index/source_hash.cpp")
 target_include_directories(ovt_cli_lib PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src" "${OVT_GENERATED_DIR}"
                            PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
 target_link_libraries(ovt_cli_lib PUBLIC ovt::core ${CLI11_TARGET} ${fmt_TARGET} ${flatbuffers_TARGET}
@@ -117,8 +125,16 @@ ovt_set_license(ovt_cli "GPL-3.0-or-later")
 if(OVT_BUILD_TESTS)
   ovt_find_package(Catch2 SPDX "BSL-1.0" TARGETS Catch2::Catch2WithMain)
   add_executable(
-    ovt_tests_cli tests/test_globals.cpp tests/test_writers.cpp tests/test_cache_cmd.cpp tests/test_info.cpp
-                  tests/test_probe.cpp tests/test_syntax.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+    ovt_tests_cli
+    tests/test_globals.cpp
+    tests/test_writers.cpp
+    tests/test_cache_cmd.cpp
+    tests/test_info.cpp
+    tests/test_probe.cpp
+    tests/test_syntax.cpp
+    tests/test_index.cpp
+    tests/test_dump.cpp
+    $<TARGET_OBJECTS:ovt_cli_completions>)
   target_link_libraries(ovt_tests_cli PRIVATE ovt_cli_lib ovt::flags ovt_schemas ovt_test_support
                                               ${nlohmann_json_TARGET} ${Catch2_TARGET})
   target_include_directories(ovt_tests_cli PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
@@ -167,6 +183,16 @@ if(OVT_BUILD_TESTS)
   add_test(NAME cli_probe_demux_check COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/probe_demux_check_test.sh"
                                               $<TARGET_FILE:ovt_cli> "${OVT_CORPORA_DIR}")
   set_tests_properties(cli_probe_demux_check PROPERTIES LABELS "fast;cli;needs-corpus" SKIP_RETURN_CODE 77)
+  # WI-1.507 acceptance test 1: `ovt dump --md5` on hevc_main10.mp4 equals `ffmpeg -f framemd5`. Skips (77) without the
+  # corpus file or an ffmpeg executable (the in-process seeds test covers the same comparison against committed goldens).
+  add_test(NAME cli_dump_md5_vs_ffmpeg COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/dump_md5_vs_ffmpeg.sh"
+                                               $<TARGET_FILE:ovt_cli> "${OVT_CORPORA_DIR}")
+  set_tests_properties(cli_dump_md5_vs_ffmpeg PROPERTIES LABELS "fast;cli;needs-corpus" SKIP_RETURN_CODE 77)
+  # WI-1.505 step 5: `ovt index` on the one-hour 1080p stream, cold and cached (≤ 3 s, ≥ 5× and ≤ 200 ms). Recorded on
+  # the reference machine, not gating (label perf, outside the fast lane); skips (77) without the recipe-27 file.
+  add_test(NAME cli_index_1h_1080p COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/perf/index_1h_1080p.sh"
+                                           $<TARGET_FILE:ovt_cli> "${OVT_CORPORA_DIR}")
+  set_tests_properties(cli_index_1h_1080p PROPERTIES LABELS "perf;cli;needs-corpus" SKIP_RETURN_CODE 77)
 endif()
 
 # ---- JSON Schemas of the -f json output (chapter 12 §12.6, WI-1.501) -----------------------------------

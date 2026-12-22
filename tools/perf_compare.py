@@ -297,6 +297,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--baselines-dir", type=Path, default=Path("tests/perf/baselines"))
     parser.add_argument("--json-out", type=Path, help="write the failures as JSON")
     args = parser.parse_args(argv)
+    if args.budget_key is not None and args.budgets is None:
+        # Without the file there is nothing to take the column from: the run would check no budget and exit 0.
+        parser.error("--budget-key needs --budgets (tests/perf/budgets.json)")
 
     try:
         if args.accept is not None:

@@ -162,6 +162,9 @@ void write_log_line(const LogTarget& t, int level, std::string_view module, std:
   }
 }
 
+// The target of the running invocation, for log_message(); set and cleared by run().
+const LogTarget* g_active_log = nullptr;
+
 void library_log(int level, const char* module, const char* msg, void* user) noexcept {
   write_log_line(*static_cast<const LogTarget*>(user), level, module != nullptr ? module : "",
                  msg != nullptr ? msg : "");
@@ -706,25 +709,112 @@ int dispatch_syntax(const Cli& cli, const Globals& globals, Context& ctx, bool a
   return static_cast<int>(code);
 }
 
-int dispatch(const Cli& cli, const Globals& g, Context& ctx) {
-  const bool version = cli.raw().version;
-  if (!version && cli.info().app->parsed()) {
+int dispatch_index(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "index", {Format::Text, Format::Json, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::IndexOutcome outcome = cmd::run_index(cli.index(), g, target.stream(), {ctx.err, ctx.stderr_tty});
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // json and fb carry the diagnostics in the envelope (also for exit 5 and 7, whose result is still written); text
+  // and failures print them on stderr.
+  const bool in_output = (code == ExitCode::Ok || code == ExitCode::Corrupt || code == ExitCode::Cancelled) &&
+                         (g.format == Format::Json || g.format == Format::Fb);
+  if (!in_output) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+// `ovt dump` opens its own picture output: -o names the pictures there, not the result (§12.2.6).
+int dispatch_dump(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "dump", {Format::Text, Format::Json, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  const cmd::DumpStreams io{ctx.out, ctx.err, cli.given("output"), ctx.stdout_tty, ctx.stderr_tty};
+  const cmd::DumpOutcome outcome = cmd::run_dump(cli.dump(), g, io);
+  if (outcome.usage) {
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  if (!outcome.diagnostics_written) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed) {
+    report(ctx, g,
+           Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", outcome.failed_path), std::nullopt, ""});
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
+// The subcommand that was parsed, run; nullopt when none of them was (completion, --version or nothing).
+std::optional<int> dispatch_subcommand(const Cli& cli, const Globals& g, Context& ctx) {
+  if (cli.info().app->parsed()) {
     return dispatch_info(cli, g, ctx);
   }
-  if (!version && cli.probe().app->parsed()) {
+  if (cli.probe().app->parsed()) {
     return dispatch_probe(cli, g, ctx);
   }
-  if (!version && (cli.syntax().app->parsed() || cli.syntax().units->parsed())) {
+  if (cli.index().app->parsed()) {
+    return dispatch_index(cli, g, ctx);
+  }
+  if (cli.syntax().app->parsed() || cli.syntax().units->parsed()) {
     return dispatch_syntax(cli, g, ctx, cli.syntax().units->parsed());
   }
-  if (!version && cli.cache().app->parsed()) {
+  if (cli.cache().app->parsed()) {
     return dispatch_cache(cli, g, ctx);
   }
-  if (!version && cli.plugins().app->parsed()) {
+  if (cli.plugins().app->parsed()) {
     return dispatch_plugins(cli, g, ctx);
   }
-  if (!version && cli.doctor().app->parsed()) {
+  if (cli.doctor().app->parsed()) {
     return dispatch_doctor(cli, g, ctx);
+  }
+  if (cli.dump().app->parsed()) {
+    return dispatch_dump(cli, g, ctx);
+  }
+  return std::nullopt;
+}
+
+int dispatch(const Cli& cli, const Globals& g, Context& ctx) {
+  const bool version = cli.raw().version;
+  if (!version) {
+    if (const std::optional<int> code = dispatch_subcommand(cli, g, ctx)) {
+      return *code;
+    }
   }
   if (!version && !cli.completion()->parsed()) {
     print_usage_error(ctx, UsageError{"CLI-0001", "a subcommand is required", std::string(kName)});
@@ -868,6 +958,8 @@ Cli::Cli()
 
   cmd::add_cache_command(*this, cache_);
   cmd::add_doctor_command(*this, doctor_);
+  cmd::add_dump_command(*this, dump_);
+  cmd::add_index_command(*this, index_);
   cmd::add_info_command(*this, info_);
   cmd::add_plugins_command(*this, plugins_);
   cmd::add_probe_command(*this, probe_);
@@ -905,17 +997,25 @@ int run(const std::vector<std::string>& args, Context& ctx) {
               (g.color == ColorMode::Always || (g.color == ColorMode::Auto && ctx.stderr_tty));
   ovt_set_log_level(g.log_level);
   ovt_set_logger(&library_log, &log);
+  g_active_log = &log;
   if (g.log_level <= OVT_LOG_DEBUG) {
     write_log_line(log, OVT_LOG_DEBUG, "cli",
                    fmt::format("{} {}: format {}, threads {}, cache {}", kName, OVT_VERSION_FULL, format_name(g.format),
                                effective_threads(g), g.no_cache ? "off" : g.cache_dir));
   }
   const int code = dispatch(cli, g, ctx);
+  g_active_log = nullptr;
   ovt_set_logger(nullptr, nullptr);
   if (log_file != nullptr) {
     static_cast<void>(std::fclose(log_file));
   }
   return code;
+}
+
+void log_message(int level, std::string_view module, std::string_view msg) noexcept {
+  if (g_active_log != nullptr && level >= g_active_log->level) {
+    write_log_line(*g_active_log, level, module, msg);
+  }
 }
 
 void install_signal_handlers() {

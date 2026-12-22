@@ -29,6 +29,26 @@ if(TARGET tp::placebo)
   ovt_catch_discover_tests(ovt_tests_placebo_probe ${placebo_env})
 endif()
 
+# libplacebo's GLES backend on a surfaceless Mesa EGL context, as OVT's shared context on Android has (patch 0003 of
+# third_party/patches/libplacebo). Linux builds libplacebo with OpenGL (third_party/libplacebo.cmake); a system
+# libplacebo (OVT_SYSTEM_LIBPLACEBO) lacks the patch, so the test is only built against the patched one.
+if(TARGET tp::placebo AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID AND NOT OVT_SYSTEM_LIBPLACEBO)
+  find_library(OVT_TEST_EGL_LIBRARY NAMES EGL)
+  find_path(OVT_TEST_EGL_INCLUDE_DIR EGL/eglext.h)
+  if(OVT_TEST_EGL_LIBRARY AND OVT_TEST_EGL_INCLUDE_DIR)
+    add_executable(ovt_tests_placebo_gles test_placebo_gles.cpp)
+    target_include_directories(ovt_tests_placebo_gles PRIVATE "${OVT_TEST_EGL_INCLUDE_DIR}")
+    target_link_libraries(ovt_tests_placebo_gles PRIVATE tp::placebo "${OVT_TEST_EGL_LIBRARY}" ovt::flags
+                                                         ${Catch2_TARGET})
+    ovt_set_license(ovt_tests_placebo_gles "LGPL-2.1-or-later")
+    # libEGL is the distribution's libglvnd dispatcher (MIT-style licence; Mesa behind it is MIT), test-only.
+    ovt_set_dependency_license("${OVT_TEST_EGL_LIBRARY}" SOURCE system SPDX "MIT" LINKAGE shared)
+    ovt_catch_discover_tests(ovt_tests_placebo_gles)
+  else()
+    message(STATUS "ovt_tests_placebo_gles: EGL not found (libegl-dev), test not built")
+  endif()
+endif()
+
 # WI-1.400: VideoSurface on an OffscreenTexture target (acceptance tests 1 and 2: lavapipe on Linux, MoltenVK on
 # macOS). Links the shared libovt_render; the download helper is an exported internal symbol (src/surface/), so the
 # test also sees render/src.

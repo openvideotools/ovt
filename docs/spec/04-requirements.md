@@ -1148,7 +1148,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | DEC | FR-DEC-005 | 1 | must | WI-1.121 |
 | DEC | FR-DEC-006 | 1 | must | WI-2.171, WI-2.171d |
 | DEC | FR-DEC-007 | 1 | must | WI-1.574, WI-2.171, WI-2.171b, WI-2.171c |
-| DEC | FR-DEC-008 | 1 | must | WI-1.507, WI-2.171, WI-2.171c |
+| DEC | FR-DEC-008 | 1 | must | WI-1.507, WI-1.507b, WI-1.507c, WI-1.507d, WI-2.171, WI-2.171c |
 | DEC | FR-DEC-009 | 1 | must | WI-1.455, WI-1.456 |
 | DEC | FR-DEC-010 | 2 | should | WI-2.151, WI-2.152 |
 | DEC | FR-DEC-011 | 2 | must | WI-1.121, WI-2.484 |
@@ -1262,7 +1262,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
 | GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405 |
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
-| GUI | FR-GUI-032 | 4 | nice | WI-4.112, WI-4.470 |
+| GUI | FR-GUI-032 | 4 | nice | WI-4.112, WI-4.470, WI-4.470a, WI-4.470b |
 | GUI | FR-GUI-101 | 1 | must | WI-1.452, WI-1.576 |
 | GUI | FR-GUI-102 | 1 | must | WI-1.457, WI-2.482, WI-2.482b |
 | GUI | FR-GUI-103 | 2 | should | WI-2.487 |
@@ -1272,7 +1272,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-004 | 1 | must | WI-1.503, WI-1.510 |
 | CLI | FR-CLI-005 | 1 | must | WI-1.504 |
 | CLI | FR-CLI-006 | 1 | must | WI-1.505 |
-| CLI | FR-CLI-007 | 1 | must | WI-1.507, WI-2.521 |
+| CLI | FR-CLI-007 | 1 | must | WI-1.507, WI-1.507b, WI-1.507c, WI-1.507d, WI-2.521 |
 | CLI | FR-CLI-008 | 2 | should | WI-2.521 |
 | CLI | FR-CLI-009 | 3 | must | WI-3.530 |
 | CLI | FR-CLI-010 | 1 | must | WI-1.500 |
@@ -1291,39 +1291,39 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-107 | 1 | must | WI-1.500 |
 | CLI | FR-CLI-108 | 1 | must | WI-0.034, WI-1.500 |
 | CLI | FR-CLI-109 | 1 | must | WI-1.500 |
-| API | FR-API-001 | 1 | must | WI-1.511, WI-4.540 |
+| API | FR-API-001 | 1 | must | WI-1.511, WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-002 | 1 | must | WI-1.511, WI-1.511b, WI-4.541 |
 | API | FR-API-003 | 1 | must | WI-1.511 |
 | API | FR-API-004 | 1 | must | WI-1.512, WI-4.542 |
 | API | FR-API-005 | 1 | must | WI-1.511, WI-1.511b |
 | API | FR-API-006 | 1 | must | WI-1.512 |
-| API | FR-API-007 | 4 | nice | WI-4.540, WI-4.542 |
-| API | FR-API-008 | 4 | nice | WI-4.540 |
+| API | FR-API-007 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c, WI-4.542 |
+| API | FR-API-008 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-009 | 1 | must | WI-1.511, WI-2.520, WI-2.520b |
-| API | FR-API-010 | 1 | must | WI-1.511, WI-3.300, WI-4.540 |
-| API | FR-API-101 | 4 | nice | WI-4.540 |
+| API | FR-API-010 | 1 | must | WI-1.511, WI-3.300, WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
+| API | FR-API-101 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-102 | 4 | nice | WI-4.541 |
-| API | FR-API-103 | 4 | nice | WI-4.540 |
+| API | FR-API-103 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-104 | 4 | nice | WI-4.542 |
 | API | FR-API-105 | 4 | nice | WI-4.545 |
-| API | FR-API-106 | 4 | nice | WI-4.540 |
+| API | FR-API-106 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | AND | FR-AND-001 | 0 | must | WI-0.050, WI-A.450 |
 | AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401 |
 | AND | FR-AND-003 | 0 | must | WI-4.458, WI-A.404 |
 | AND | FR-AND-004 | 0 | must | WI-0.055 |
-| AND | FR-AND-005 | A/1 | must | WI-0.051, WI-1.101, WI-A.452 |
-| AND | FR-AND-006 | A/1 | must | WI-A.452 |
+| AND | FR-AND-005 | A/1 | must | WI-0.051, WI-1.101, WI-A.452, WI-A.452b |
+| AND | FR-AND-006 | A/1 | must | WI-A.452, WI-A.452b |
 | AND | FR-AND-007 | A/1 | must | WI-0.054, WI-A.455 |
 | AND | FR-AND-008 | A/1 | must | WI-A.451 |
 | AND | FR-AND-009 | A/1 | must | WI-A.453 |
 | AND | FR-AND-010 | A/1 | must | WI-A.453 |
-| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b |
+| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c |
 | AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451 |
 | AND | FR-AND-013 | A/1 | must | WI-0.087, WI-1.577 |
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577 |
 | AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |
 | AND | FR-AND-016 | A/1 | must | WI-0.053, WI-A.456 |
-| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452 |
+| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b |
 | AND | FR-AND-018 | A/0 | must | WI-0.056, WI-A.456 |
 | MAC | FR-MAC-001 | 0 | must | WI-0.060, WI-0.063 |
 | MAC | FR-MAC-002 | 1 | must | WI-1.406 |
