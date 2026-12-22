@@ -337,7 +337,7 @@ TEST_CASE("ovt dump usage errors and unavailable stages", "[cli][dump]") {
   CHECK(code_of({"--md5", "--frames", "12"}, "CLI-0003") == 2);
   CHECK(code_of({"--md5", "--frames", "x-"}, "CLI-0003") == 2);
   CHECK(code_of({"--md5", "-f", "csv"}, "CLI-0002") == 2);
-  CHECK(code_of({"--md5", "--png"}, "CLI-0001") == 2);  // WI-1.507c
+  CHECK(code_of({"--md5", "--no-film-grain"}, "CLI-0001") == 2);  // WI-1.507d
   CHECK(code_of({"--md5", "--stage", "pred"}, "CLI-0012") == 4);
   CHECK(code_of({"--md5", "--plane-stage", "residual"}, "CLI-0012") == 4);
   CHECK(!fs::exists(s.dir / "o.y4m"));

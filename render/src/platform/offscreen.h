@@ -28,12 +28,31 @@
 #include <libplacebo/log.h>
 #include <libplacebo/vulkan.h>
 
+#include "ovt/render/render_api.h"
 #include "ovt/render/video_surface.h"
 
 namespace ovt::render::detail {
 
 // The pl_fmt name of an offscreen format (libplacebo's "rgba16f" is an emulated 32-bit host format, hence "rgba16hf").
 const char* offscreen_format_name(DisplayTarget::OffscreenFormat f);
+
+// True for a VulkanSharedDevice driver on which the host must not get the device back while libplacebo's work is
+// still running: Mesa's lavapipe (`driver_id` VK_DRIVER_ID_MESA_LLVMPIPE) before 25.0, by the "Mesa X.Y" prefix of
+// VkPhysicalDeviceDriverProperties::driverInfo (lavapipe 23.2 and 24.0 report driverVersion 1, so the version is read
+// from the text; a lavapipe whose text does not parse counts as affected). Mesa 23.2.1 and 24.0.5 compile llvmpipe's
+// texture-sampling functions when the host creates a VkSampler with a new state, and realloc() every texture's
+// function table to do it while shaders already submitted on the device's queue read those tables from the
+// rasterizer threads (lp_texture_handle.c, llvmpipe_register_sampler): a use-after-free that crashes inside the
+// running shader. Qt Quick creates such samplers lazily during the frame in which libplacebo has just submitted its
+// render, which crashed ovt_tests_app_picture now and then on CI's Mesa 23.2.1 (Ubuntu 22.04, #1231). Mesa 25.0
+// compiles the functions on demand under a lock and keeps the old tables (checked in 25.0.3; 24.1 to 24.3 were not
+// checked and count as affected). Exported for the render tests only (render_test_interop).
+OVT_RENDER_API bool host_handoff_needs_idle_gpu(uint32_t driver_id, const char* driver_info);
+
+// host_handoff_needs_idle_gpu() for the host's device, from its VkPhysicalDeviceDriverProperties (core in Vulkan 1.2,
+// which libplacebo requires of the host's device). False when the query is not available. Exported for the render
+// tests only.
+OVT_RENDER_API bool vulkan_device_needs_idle_handoff(const VulkanDeviceInfo& info);
 
 // A texture the host samples through the target's interop: the output texture or a scope texture (§10.7.9).
 struct HostTexture {
@@ -87,8 +106,9 @@ class OffscreenGpu {
   // reads it (the CPU download) can hand it back with end_frame().
   bool begin_frame();
   // Submits the frame and hands the textures to the host under the platform's sync rule (§10.2.2): pl_gpu_flush for
-  // every interop; VulkanSharedDevice holds the image in SHADER_READ_ONLY_OPTIMAL; MetalTexture waits for the GPU
-  // (Qt samples on another MTLCommandQueue); GlTexture inserts a fence (or glFinish with OVT_RENDER_GL_FINISH=1).
+  // every interop; VulkanSharedDevice holds the image in SHADER_READ_ONLY_OPTIMAL (and waits for the GPU on a driver of
+  // host_handoff_needs_idle_gpu()); MetalTexture waits for the GPU (Qt samples on another MTLCommandQueue); GlTexture
+  // inserts a fence (or glFinish with OVT_RENDER_GL_FINISH=1).
   void end_frame();
 
   // The host's view of the output texture (§10.2.2 ExternalTexture).
@@ -118,6 +138,8 @@ class OffscreenGpu {
   VkSemaphore hold_sem_ = VK_NULL_HANDLE;
   uint64_t hold_value_ = 0;      // the value the next hold signals is ++hold_value_
   uint64_t hold_signalled_ = 0;  // the value of the last hold that pl_vulkan_hold_ex accepted (0: none)
+  // VulkanSharedDevice on a driver of host_handoff_needs_idle_gpu(): end_frame() waits for the GPU before it returns.
+  bool idle_handoff_ = false;
   // GlTexture
   void* gl_ = nullptr;       // pl_opengl (kept opaque so this header needs no libplacebo/opengl.h)
   void* gl_sync_ = nullptr;  // GLsync of the last end_frame(), handed to the host as ExternalTexture.handle2

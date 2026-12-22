@@ -24,6 +24,7 @@
 #include "cmd/cache.h"
 #include "cmd/doctor.h"
 #include "cmd/dump.h"
+#include "cmd/extract.h"
 #include "cmd/frames.h"
 #include "cmd/index.h"
 #include "cmd/info.h"
@@ -131,6 +132,7 @@ class Cli {
   [[nodiscard]] const cmd::CacheArgs& cache() const noexcept { return cache_; }
   [[nodiscard]] const cmd::DoctorArgs& doctor() const noexcept { return doctor_; }
   [[nodiscard]] const cmd::DumpArgs& dump() const noexcept { return dump_; }
+  [[nodiscard]] const cmd::ExtractArgs& extract() const noexcept { return extract_; }
   [[nodiscard]] const cmd::FramesArgs& frames() const noexcept { return frames_; }
   [[nodiscard]] const cmd::IndexArgs& index() const noexcept { return index_; }
   [[nodiscard]] const cmd::InfoArgs& info() const noexcept { return info_; }
@@ -149,6 +151,7 @@ class Cli {
   cmd::CacheArgs cache_;
   cmd::DoctorArgs doctor_;
   cmd::DumpArgs dump_;
+  cmd::ExtractArgs extract_;
   cmd::FramesArgs frames_;
   cmd::IndexArgs index_;
   cmd::InfoArgs info_;

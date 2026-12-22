@@ -104,3 +104,47 @@ results are left for the follow-ups and are not part of this record. Buttons mea
 side by side, so the toolbar and the Syntax panel clip at the right edge: the A.451 tabbed-area fix (one Right tabbed
 area and the Timeline strip below 1200 dp) handles that. The 16 KB page-size compatibility dialog still shows on a
 fresh install (FFmpeg flag PR, then the Qt pin of spec question #1185).
+
+## Tap fix (PR #1219): taps landed about 26 dp above the finger after #1182
+
+Device: Pixel Fold, inner screen, 2208x1840, density 420, rotation 0. Date: 2026-12-22. Commit: 977af6b. Every
+gradle command was run with `--no-daemon -Povt.abis=arm64-v8a` and `ANDROID_SERIAL=<serial>`.
+
+Cause, confirmed with a diagnostic logging build (not committed): #1182 padded the host view by the system-bar insets,
+which moved the Qt view 110 px down. Qt 6.8.3's `touchAdd` maps a touch with `QWindow::mapToGlobal(QPointF(x, y))`, so
+a tap at pixel y=971 reached scene y=344.0 instead of 369.9 (971 / 2.625), and a tap at y=149 reached 30.8 instead
+of 56.8: 25.9 dp too high both times, x exact. On main 8a9d46c, without the fix, the Analysis menu and banner Dismiss
+taps below were both dead.
+
+```console
+$ ./gradlew -p android :app:assembleFossDebug :app:installFossDebug
+Installed on 1 device.
+BUILD SUCCESSFUL in 4m 24s
+
+$ ./gradlew -p android :app:connectedFossDebugAndroidTest \
+    -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.WindowInsetsTest
+Starting 1 tests on <device>
+Finished 1 tests on <device>
+BUILD SUCCESSFUL in 1m 15s
+# XML: tests=1 failures=0 errors=0 skipped=0, testcase qtViewIsFullWindowAndTheShellPadsByTheInsets
+
+$ adb shell input tap 685 149     # Analysis menu: opens
+$ adb shell input tap 2084 322    # privacy banner Dismiss: banner removed
+
+$ OVT_ANDROID_SERIAL=<serial> python3 -m pytest app/tests/scripts/test_android_breakpoints.py -v -rs
+test_resize_switches_layouts_keeping_the_frame PASSED      # acceptance test 1
+test_ui_is_scaled_by_the_display_density PASSED
+2 passed in 4.80s
+```
+
+Not checked in this run, and why:
+
+- The File menu: on main the WI-0.051 debug overlay (debug builds only) still covers File, Edit and View, so the
+  Analysis menu stands in for it. The overlay moves out of the menu bar with PR #1205.
+- The Welcome "Open file…" button: on main it is not connected to the Android picker; WI-A.452b (PR #1205) connects it,
+  and that PR's record covers the tap together with its recent-entry AT1.
+- Toolbar "Zoom +" did not react, as expected: it is a disabled placeholder.
+
+Screenshot check after launch (not committed: the capture includes the system status bar): the menu bar starts directly
+below the status bar, the shell's status bar sits clear of the navigation bar, and no app content is drawn under
+either bar.

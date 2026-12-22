@@ -191,4 +191,13 @@ TestCase {
         compare(state.textFor("bookmarks"), "Press B to bookmark the current frame.")
         compare(state.textFor("display_caps"), "")
     }
+
+    function test_unbuiltContainerSlotIsNotClaimedElementary() {
+        const state = createTemporaryObject(emptyComponent, testCase)
+        // The real Container panel (WI-1.460) owns the "no container" sentence; the placeholder must not say it of an MP4.
+        compare(state.textFor("container"), "This file has no container (elementary stream).")
+        compare(state.placeholderTextFor("container", "Container"), "Container (not available yet)")
+        compare(state.placeholderTextFor("timeline", "Timeline"), "Open a file to see its frames.")
+        compare(state.placeholderTextFor("display_caps", "Display Capabilities"), "Display Capabilities (not available yet)")
+    }
 }
