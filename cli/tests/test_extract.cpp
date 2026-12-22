@@ -371,7 +371,9 @@ TEST_CASE("ovt extract --raps writes a parameter set once when the RAP carries i
   const json frames = frames_of(in);
   std::size_t raps = 0;
   for (const json& f : frames) {
-    raps += f.at("is_rap") == true ? 1 : 0;
+    if (f.at("is_rap") == true) {
+      ++raps;
+    }
   }
   REQUIRE(raps >= 2);
   const Result r = run_ovt("extract", in, {"--raps", "-o", s.at("raps.265"), "-f", "json"});
@@ -380,8 +382,12 @@ TEST_CASE("ovt extract --raps writes a parameter set once when the RAP carries i
   std::size_t sps_count = 0;
   std::size_t pps_count = 0;
   for (const std::string& t : unit_types(s.at("raps.265"))) {
-    sps_count += t == "SPS_NUT" ? 1 : 0;
-    pps_count += t == "PPS_NUT" ? 1 : 0;
+    if (t == "SPS_NUT") {
+      ++sps_count;
+    }
+    if (t == "PPS_NUT") {
+      ++pps_count;
+    }
   }
   // Each RAP of the seed carries its own SPS and PPS: exactly one of each per RAP, none re-sent.
   CHECK(sps_count == raps);
