@@ -13,9 +13,13 @@
 #include <charconv>
 #include <cmath>
 #include <cstdio>
-#include <cstdlib>
 #include <cstring>
+#include <iomanip>
+#include <limits>
+#include <locale>
 #include <optional>
+#include <sstream>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -141,37 +145,46 @@ std::string clean_text(std::span<const uint8_t> raw, bool utf8) {
   return out;
 }
 
-// Shortest decimal that round-trips (std::to_chars for double needs macOS 13.3; the floor is 13.0).
-// Plain notation for decimal exponents -5..14, scientific otherwise.
-std::string float_text(double v) {
+// Shortest decimal that round-trips at the precision of T (same classic-locale stream pattern as
+// model/canonical.cpp: floating-point std::to_chars needs macOS 13.3, the floor is 13.0, and snprintf/strtod would
+// follow LC_NUMERIC). Plain notation for decimal exponents -5..14, scientific otherwise.
+template <class T>
+std::string float_text(T v) {
   if (std::isnan(v)) {
     return "nan";
   }
   if (std::isinf(v)) {
     return v < 0 ? "-inf" : "inf";
   }
-  std::array<char, 48> buf{};
+  std::ostringstream out;
+  out.imbue(std::locale::classic());
+  out << std::scientific;
   int digits = 1;
-  for (; digits < 17; ++digits) {
-    if (std::snprintf(buf.data(), buf.size(), "%.*e", digits - 1, v) > 0 && std::strtod(buf.data(), nullptr) == v) {
+  for (; digits <= std::numeric_limits<T>::max_digits10; ++digits) {
+    out.str({});
+    out << std::setprecision(digits - 1) << v;
+    std::istringstream in(out.str());
+    in.imbue(std::locale::classic());
+    T back{};
+    in >> back;
+    if (back == v) {
       break;
     }
   }
-  if (digits == 17 && std::snprintf(buf.data(), buf.size(), "%.16e", v) <= 0) {
-    return {};
-  }
-  const std::string_view sci(buf.data());
+  std::string sci = out.str();
   const size_t epos = sci.find('e');
   int exponent = 0;
-  if (epos != std::string_view::npos) {
-    const std::string_view num = sci.substr(epos + 1);
+  if (epos != std::string::npos) {
+    const std::string_view num = std::string_view(sci).substr(epos + 1);
     (void)std::from_chars(num.data() + (num.starts_with('+') ? 1 : 0), num.data() + num.size(), exponent);
   }
   if (v != 0 && (exponent < -5 || exponent > 14)) {
-    return std::string(sci);
+    return sci;
   }
-  const int n = std::snprintf(buf.data(), buf.size(), "%.*f", std::max(0, digits - 1 - exponent), v);
-  return n > 0 ? std::string(buf.data()) : std::string();
+  std::ostringstream plain;
+  plain.imbue(std::locale::classic());
+  plain << std::fixed << std::setprecision(std::max(0, digits - 1 - exponent)) << v;
+  return plain.str();
 }
 
 std::unique_ptr<fb::FieldT> make_field(const EbmlElementDef& def, fb::SyntaxValueKind kind, uint64_t byte_offset,
@@ -254,14 +267,16 @@ void decode_leaf(fb::BoxNodeT& node, const EbmlElementDef* def, uint64_t data_be
     }
     case EbmlType::Float: {
       auto f = make_field(*def, fb::SyntaxValueKind::Bytes, hlen, size);
-      double v = 0;
+      std::string text;
       if (size == 4) {
-        v = static_cast<double>(std::bit_cast<float>(static_cast<uint32_t>(be_uint(payload))));
+        text = float_text(std::bit_cast<float>(static_cast<uint32_t>(be_uint(payload))));
       } else if (size == 8) {
-        v = std::bit_cast<double>(be_uint(payload));
+        text = float_text(std::bit_cast<double>(be_uint(payload)));
+      } else {
+        text = float_text(0.0);
       }
       f->bytes.assign(payload.begin(), payload.end());
-      f->svalue = float_text(v);
+      f->svalue = std::move(text);
       node.fields.push_back(std::move(f));
       return;
     }

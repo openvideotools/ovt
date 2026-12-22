@@ -10,6 +10,7 @@
 #include <flatbuffers/flatbuffers.h>
 
 #include <algorithm>
+#include <clocale>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -214,6 +215,39 @@ TEST_CASE("ebml walk: header and segment spans, names and fourcc", "[container][
   CHECK(scale.fields[0]->uvalue == 1'000'000);
   // The value bytes are the field span, relative to the node: header (4 bytes) then 3 value bytes.
   CHECK((scale.fields[0]->span->bit_offset() == 32U && scale.fields[0]->span->bit_length() == 24U));
+}
+
+namespace {
+std::vector<std::string> duration_texts() {
+  Bytes info;
+  append(info, element(kDuration, Bytes{0x3D, 0xCC, 0xCC, 0xCD}));                          // float32 0.1f
+  append(info, element(kDuration, Bytes{0x3F, 0xF8, 0, 0, 0, 0, 0, 0}));                    // float64 1.5
+  append(info, element(kDuration, Bytes{0x3F, 0xB9, 0x99, 0x99, 0x99, 0x99, 0x99, 0x9A}));  // float64 0.1
+  Bytes file = header_element();
+  append(file, element(kSegment, element(kInfo, info)));
+  const auto p = parse(file);
+  std::vector<std::string> out;
+  for (const auto& n : kids(*kids(*p.result.top_level[1])[0])) {
+    out.push_back(n->fields[0]->svalue);
+  }
+  return out;
+}
+}  // namespace
+
+TEST_CASE("ebml walk: float text uses the precision of the stored width", "[container][ebml][fast]") {
+  CHECK(duration_texts() == std::vector<std::string>{"0.1", "1.5", "0.1"});
+}
+
+TEST_CASE("ebml walk: float text ignores LC_NUMERIC", "[container][ebml][fast]") {
+  const char* const old = std::setlocale(LC_ALL, nullptr);
+  const std::string saved = old != nullptr ? old : "C";
+  if (std::setlocale(LC_ALL, "de_DE.UTF-8") == nullptr) {
+    std::setlocale(LC_ALL, saved.c_str());
+    SKIP("de_DE.UTF-8 is not installed");
+  }
+  const auto texts = duration_texts();
+  std::setlocale(LC_ALL, saved.c_str());
+  CHECK(texts == std::vector<std::string>{"0.1", "1.5", "0.1"});
 }
 
 TEST_CASE("ebml walk: typed values", "[container][ebml][fast]") {
