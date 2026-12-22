@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc108 — 2026-12-22
+
+Spec-amendment pass 81: one accepted `spec-question` answer folded (#1204, coordinator). Docs-only, no public interface change.
+
+- `11-gui.md` WI-A.452b Interface, step 3 and Notes (#1204, coordinator ruling comment 7935047261, accepted as proposed): `Project` keeps the `content://` URI as its path (§11.2.6); when the core opens that path the app gets a fresh read descriptor from the ContentResolver (`ContentFds.openReadFd` over JNI) and opens it with `ovt_file_open_fd` — the same core call `ovt_jni_open_fd` makes, but the `OvtSession` handle itself (debug overlay, HDR surface, §11.5.7) is not threaded through `Project`/`StreamSession`, which take a path and not a native handle. Recents, `.ovtproj` files and restored state reopen through that one path; each opened document holds two descriptors. Closes #1204; `SPEC-ASSUMPTION(#1204)` in PR #1205 drops after this merges.
+
+PATCH-level: one work-item clarification (Android document open path); no schema or interface change.
+
 ## 1.0.0-rc107 — 2026-12-22
 
 Spec-amendment pass 80: one accepted `spec-question` answer folded (#1199, Fable reviewer, items 2, 3 and 6 touch CLI grammar or a public header and are logged for the owner's check-in). Docs-only; the public-header shapes themselves are specified later by WI-1.507d's own question.
