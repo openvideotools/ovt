@@ -2,14 +2,6 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
-## 1.0.0-rc111 — 2026-12-22
-
-WI-4.596 (PR #1244), Reviewer D's ruling on #1247: the oracle normaliser `tests/oracles/normalize/hm_grid.py` copied HM's raw chroma intra mode, but `CellGrid.intra_mode_c` is `IntraPredModeC` after the 4:2:2 mapping of H.265 Table 8-3 (chapter 06 §6.2).
-
-- `14-testing.md` §14.4.4 (HM row, `hm_cu_dump`): the `intra_mode_c` mapping is stated: identity for 4:0:0, 4:2:0 and 4:4:4, Table 8-3 for 4:2:2 after resolving `DM_CHROMA_IDX` to the luma mode at the CU origin. No requirement or interface changes.
-
-PATCH-level: text only.
-
 ## 1.0.0-rc110 — 2026-12-22
 
 WI-1.508 part a (`ovt_stream_min_cvs_units` and `ovt_stream_extract`; the `ovt extract` CLI is WI-1.508b, §16.2.6 split accepted in #1215 and recorded in rc109) implementation PR, Definition of Done rule 5: one additive schema table the implementation needs; no interface the spec already names changes.
