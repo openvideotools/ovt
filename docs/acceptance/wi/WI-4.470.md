@@ -57,9 +57,24 @@ edited. Corpus checks: `syn_h264_hrd_cbr` .264 sha256 3c2e708e…406b matches th
 Not run for that record: the `ovt hrd --format json | jq` oracle commands and the Studio footer comparison above.
 `ovt hrd` does not exist yet (WI-4.543). The oracle is `ovt_index_hrd_trace`; `ovt hrd` (WI-4.543) wraps it.
 
-## Oracle check (owed: one Mini or nightly run, 0 skipped)
+## Oracle check (Mini run 2026-12-22 at 86e6baa, 8/8, 0 skipped)
 
 The three real-stream cases that reach `ready` call a fresh `ovt_index_hrd_trace` (second file/container/stream chain,
 the panel's own schedule and NAL/VCL choice, not the model's cached buffer) and assert that the model matches it: the
 fullness bits of every access unit (frame 100 included), `cpb_size_bits`, `underflow_count` and the first underflow
 frame. This compares the model with the library; it is not independent of the library. Same command as above.
+
+Date: 2026-12-22. Machine: Mac Mini, Apple M4, preset `macos-arm64-debug`, `OVT_REQUIRE_CORPORA=1`, same corpora as the
+record above. Code: PR #1229 head 86e6baa9ee1bfb607729dc2cc6e6d664e682b965. 8/8 passed, 0 skipped (4 needs_corpus,
+4 fast), total 5.50 s, exit 0.
+
+```text
+1/8 #2871 AT2 over the library on jctvc_HRD_A_Fujitsu_3 ........................ Passed 0.96 sec
+2/8 #2859 AT3 over the library on the Fujitsu clip with a halved bit rate ...... Passed 1.03 sec
+3/8 #3119 AT4 a stream without HRD parameters ................................... Passed 0.23 sec
+4/8 #2873 AT4 over the library on syn_h264_gop60_1080p .......................... Passed 1.25 sec
+5/8 #3037 AT2 one point per access unit and no marker ........................... Passed 0.23 sec
+6/8 #2927 AT3 an underflow marker at the first flagged access unit .............. Passed 0.21 sec
+7/8 #3112 AT1 the cursor follows the selected frame ............................. Passed 0.21 sec
+8/8 #3129 AT1/AT2 over the library on syn_h264_hrd_cbr .......................... Passed 1.60 sec
+```
