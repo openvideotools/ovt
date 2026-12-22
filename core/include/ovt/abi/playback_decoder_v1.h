@@ -24,6 +24,8 @@
  * noexcept (a C++ implementation catches every exception and returns OVT_E_PLUGIN); malformed packets never crash
  * the decoder (OVT_E_CORRUPT, the stream goes on). Both structs begin with `uint32_t struct_size` (D4): the
  * implementation sets sizeof() of the struct it was compiled with, and the host checks it before reading a member.
+ * Members are appended to the structs, never inserted (`open_flags`, `caps`: WI-1.507d, #1207), so a v1 table and a
+ * later host, or the other way round, read each other's structs up to the size the peer declares; the version stays 1.
  */
 #ifndef OVT_ABI_PLAYBACK_DECODER_V1_H
 #define OVT_ABI_PLAYBACK_DECODER_V1_H
@@ -107,6 +109,15 @@ typedef struct ovt_ColorDescription {
 #define OVT_PLAYBACK_HW_VAAPI (1u << 2)        /**< Linux: AV_HWDEVICE_TYPE_VAAPI on /dev/dri/renderD128 */
 #define OVT_PLAYBACK_HW_ALL 0xFFFFFFFFu        /**< every path this platform has (the normal value) */
 
+/* Bits of ovt_PlaybackOpen.open_flags (WI-1.507d, #1207). */
+#define OVT_PLAYBACK_OPEN_NO_FILM_GRAIN                                \
+  (1u << 0) /**< AV1: output the pictures without film-grain synthesis \
+                  (chapter 14 §14.5.3 grain-less references) */
+/* Bits of ovt_PlaybackDecoderApi.caps (WI-1.507d, #1207). */
+#define OVT_PLAYBACK_CAP_NO_FILM_GRAIN                                               \
+  (1u << 0) /**< open() honours OVT_PLAYBACK_OPEN_NO_FILM_GRAIN for AV1 (libavcodec: \
+                  export_side_data FILM_GRAIN; dav1d: apply_grain = 0) */
+
 /* Bits of ovt_PlaybackDecoderApi.push() flags. */
 #define OVT_PLAYBACK_PKT_KEY (1u << 0) /**< the packet starts at a random access point (AV_PKT_FLAG_KEY) */
 
@@ -137,6 +148,9 @@ typedef struct ovt_PlaybackOpen {
   void* java_vm;                /**< Android: the JavaVM* MediaCodec needs (av_jni_set_java_vm); NULL elsewhere. */
   ovt_playback_log_fn log;      /**< Host logger for the "hardware path failed, falling back" lines; may be NULL. */
   void* log_user;               /**< Passed to log(). */
+  uint32_t open_flags;          /**< OVT_PLAYBACK_OPEN_* bits (appended after v1 of this header, WI-1.507d, #1207): a
+                                     decoder reads it only when struct_size covers it; a bit a decoder does not know
+                                     is ignored by it, which is why the host checks caps before setting a bit here. */
 } ovt_PlaybackOpen;
 
 /**
@@ -217,6 +231,9 @@ typedef struct ovt_PlaybackDecoderApi {
   /** Returns a frame reference obtained from next(). Independent of the decoder: valid after close(). NULL is a
    *  no-op. */
   void (*frame_release)(void* ref);
+  /** OVT_PLAYBACK_CAP_* bits (appended after v1 of this header, WI-1.507d, #1207): the host reads it only when
+   *  struct_size covers it; a table compiled against v1 has no caps. */
+  uint32_t caps;
 } ovt_PlaybackDecoderApi;
 
 /** Default visibility for the plugin's exported symbols, so plugins can build with hidden visibility. */

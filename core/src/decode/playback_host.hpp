@@ -44,8 +44,13 @@ struct HostOptions {
   uint8_t prefer_hw = OVT_PLAYBACK_SOFTWARE;  // OVT_PLAYBACK_SOFTWARE / PREFER_HW / REQUIRE_HW
   uint32_t hw_mask = OVT_PLAYBACK_HW_ALL;     // the paths a named decoder id allows
   bool want_dav1d = false;                    // ovt_decoder_open_with("dav1d"): AV1 only
+  bool skip_film_grain = false;               // OVT_FILM_GRAIN_SKIP (WI-1.507d, #1207): AV1 only, a no-op elsewhere
   int threads = 0;                            // 0 = libavcodec's choice
 };
+
+// True when `table` declares OVT_PLAYBACK_CAP_NO_FILM_GRAIN: its struct_size covers `caps` (a v1 table's does not) and
+// the bit is set (chapter 7 §7.6.3, WI-1.507d, #1207).
+[[nodiscard]] bool table_can_skip_film_grain(const ovt_PlaybackDecoderApi& table) noexcept;
 
 // Parses an ovt_decoder_open_with() id ("ffmpeg", "ffmpeg:hevc_videotoolbox", "dav1d") for a stream of `codec`
 // (ovt.fb.Codec). False when the id is unknown or names another codec.
