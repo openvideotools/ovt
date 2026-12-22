@@ -4,9 +4,9 @@ Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
 ## 1.0.0-rc110 — 2026-12-22
 
-WI-1.508 part a (`ovt_stream_min_cvs_units` and `ovt_stream_extract`; the `ovt extract` CLI follows as WI-1.508b, §16.2.6 split accepted in #1215, folded in the next pass) implementation PR, Definition of Done rule 5: one additive schema table the implementation needs; no interface the spec already names changes.
+WI-1.508 part a (`ovt_stream_min_cvs_units` and `ovt_stream_extract`; the `ovt extract` CLI follows as part b, §16.2.6 split accepted in #1215 and recorded in the next pass) implementation PR, Definition of Done rule 5: one additive schema table the implementation needs; no interface the spec already names changes.
 
-- `06-data-model.md` §6.3 and `core/schema/ovt_model.fbs`: NEW `table UIntList { values:[uint]; }`, the buffer `ovt_stream_min_cvs_units` returns (chapter 12 §12.3.8 and `ovt/index.h` already name it; no schema defined it, `spec-question` #1215 item 1). Not an envelope root: `docs/spec/schemas/*.json` are unchanged. The `--format <annexb|obu|ivf>` alias of `extract --to` (§12.2.0, FR-CLI-013) collides with the global `--format` (#1215 item 2); accepted: `--to` is the only spelling; WI-1.508b does not register the alias (`SPEC-ASSUMPTION(#1215)` there until the fold).
+- `06-data-model.md` §6.3 and `core/schema/ovt_model.fbs`: NEW `table UIntList { values:[uint]; }`, the buffer `ovt_stream_min_cvs_units` returns (chapter 12 §12.3.8 and `ovt/index.h` already name it; no schema defined it, `spec-question` #1215 item 1). Not an envelope root: `docs/spec/schemas/*.json` are unchanged. The `--format <annexb|obu|ivf>` alias of `extract --to` (§12.2.0, FR-CLI-013) collides with the global `--format` (#1215 item 2); accepted: `--to` is the only spelling; part b does not register the alias (`SPEC-ASSUMPTION(#1215)` there until the fold).
 
 PATCH-level: additive FlatBuffers table.
 
