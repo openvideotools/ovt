@@ -107,7 +107,8 @@ Page {
         panelState: shell.dockWorkspace ? {
             "focusedPanel": shell.dockWorkspace.focusedPanel,
             "drawerOpen": shell.dockWorkspace.drawerOpen,
-            "singleIndex": shell.dockWorkspace.singleIndex
+            "singleIndex": shell.dockWorkspace.singleIndex,
+            "tabbedPanel": shell.dockWorkspace.tabbedPanel
         } : ({})
         onPanelStateChanged: Qt.callLater(root.publishState)
         onRestored: {
@@ -119,6 +120,8 @@ Page {
                 ws.singleIndex = p.singleIndex
             if (typeof p.drawerOpen === "boolean")
                 ws.drawerOpen = p.drawerOpen
+            if (typeof p.tabbedPanel === "string")
+                ws.tabbedPanel = p.tabbedPanel
             if (typeof p.focusedPanel === "string" && p.focusedPanel.length > 0)
                 ws.focusedPanel = p.focusedPanel
         }
