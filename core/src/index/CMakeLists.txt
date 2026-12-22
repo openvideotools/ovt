@@ -31,3 +31,7 @@ target_sources(ovt_core_objects PRIVATE hrd_model.cpp)
 
 # WI-1.131: container-backed unit sources of ovt_Stream (ISOBMFF SampleTable walk, libavformat packets; #942).
 target_sources(ovt_core_objects PRIVATE unit_source.cpp)
+
+# WI-1.508: the min-CVS unit list and the Annex B / OBU / IVF re-framing behind ovt_stream_min_cvs_units() and
+# ovt_stream_extract() (chapter 12 §12.2.7, §12.3.8).
+target_sources(ovt_core_objects PRIVATE min_cvs.cpp extract.cpp)

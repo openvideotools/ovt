@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc110 — 2026-12-22
+
+WI-1.508 part a (`ovt_stream_min_cvs_units` and `ovt_stream_extract`; the `ovt extract` CLI is WI-1.508b, §16.2.6 split accepted in #1215 and recorded in rc109) implementation PR, Definition of Done rule 5: one additive schema table the implementation needs; no interface the spec already names changes.
+
+- `06-data-model.md` §6.3 and `core/schema/ovt_model.fbs`: NEW `table UIntList { values:[uint]; }`, the buffer `ovt_stream_min_cvs_units` returns (chapter 12 §12.3.8 and `ovt/index.h` already name it; no schema defined it, `spec-question` #1215 item 1). Not an envelope root: `docs/spec/schemas/*.json` are unchanged. The `--format <annexb|obu|ivf>` alias of `extract --to` (§12.2.0, FR-CLI-013) collides with the global `--format` (#1215 item 2); folded in rc109: `--to` is the only spelling, WI-1.508b registers no alias.
+
+PATCH-level: additive FlatBuffers table.
+
 ## 1.0.0-rc109 — 2026-12-22
 
 Spec-amendment pass 82: seven accepted `spec-question` answers folded (#1207, #1208, #1210 with two rulings, #1212, #1215, #1216, #1213 points 1 to 4) and two §16.2.6 splits recorded (WI-1.508 a/b, WI-4.201 a/b). #1207 adds a public header shape (`ovt/decode.h`, additive, ABI version unchanged) and #1212/#1215 touch CLI grammar; all are logged for the owner's check-in. Point 5 of #1213 (WI-4.201 AT1 on `test7.mkv`) is held for the owner and AT1 is unchanged. Docs-only PR.
