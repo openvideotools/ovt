@@ -232,6 +232,11 @@ TEST_CASE("ovt dump --diff errors (#1199)", "[cli][dump]") {
   const Result roots = text({"--diff", p.a, p.d.put("i.json", std::string_view(R"({"source_hash":"00"})"))});
   CHECK(roots.code == 8);
   CHECK(roots.out == "root_type: ovt.fb.FrameAnalysis != ovt.fb.StreamIndex\n");
+  // AT2's `-f json` form (a gap in WI-1.507b's record, closed with WI-1.507c).
+  const Result roots_json = run({"--diff", p.a, (p.d.dir / "i.json").string(), "-f", "json"});
+  CHECK(roots_json.code == 8);
+  const json diffs = json::parse(roots_json.out).at("result").at("differences");
+  CHECK(diffs == json::parse(R"([{"path":"root_type","a":"ovt.fb.FrameAnalysis","b":"ovt.fb.StreamIndex"}])"));
 
   check({"--diff", p.a, p.b, "-f", "fb"}, 2, "options --diff and --format fb are mutually exclusive");
   check({p.a, "--diff", p.a, p.b}, 2, "options --diff and file are mutually exclusive");
