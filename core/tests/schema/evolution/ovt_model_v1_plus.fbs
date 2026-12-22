@@ -738,6 +738,7 @@ table DumpOutput    { stage:PlaneStage; path:string; container:string; width:uin
                       sequence_md5:string; }                                           // used by chapter 12 §12.2.6; sequence_md5 = MD5 over all per-frame hashed bytes in output order (`--md5` last line `sequence,<md5>`)
 table DumpManifest  { outputs:[DumpOutput]; decoder_id:string; decoder_version:string; order:string; crop:bool; }   // used by chapter 12 §12.2.6
 table ExtractManifest { path:string; format:string; units:[uint]; bytes:ulong; frames:[FrameId]; decode_chain_length:uint; }   // used by chapter 12 §12.2.7
+table UIntList      { values:[uint]; }                                                   // used by chapter 12 §12.3.8 (`ovt_stream_min_cvs_units`: unit indices, ascending)
 table PluginInfo    { id:string; kind:string /* "analysis","metric","decoder" */; codec:Codec; version:string; license:string;
                       abi_version:uint; path:string /* "(built-in)" for static */; sha256:string; plane_stages:[string]; grid_fields:[string];
                       bit_exact:bool; has_symbol_accounting:bool; notes:string; }      // used by chapter 12 §12.2.14, §12.3.11
