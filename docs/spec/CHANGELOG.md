@@ -44,6 +44,12 @@ Spec-amendment pass 79: one accepted `spec-question` answer folded (#1195, Revie
 
 PATCH-level: one behaviour clarification of an internal rule (which sample entries feed record parameter sets), one documented decoder end-of-stream condition, and a chapter 14 wording fix; no schema or interface change.
 
+## 1.0.0-rc105 — 2026-12-21
+
+WI-2.438 close-out (its amendment under §16.2.8 rule 5, with the acceptance record).
+
+- 14 §14.9.3 `bench_overlay_build_grid`: budget ≤ 15.5 ms on `m1-air-8gb` (median 12.275 ms of the Mac mini M4 run of 2026-12-21 at load about 25, plus 25 % rounded up to 0.5 ms), in place of "set from the idle run"; the owner accepted the loaded run (#1143). `tests/perf/budgets.json` carries the same value.
+
 ## 1.0.0-rc104 — 2026-12-21
 
 Spec-amendment pass 78: two accepted `spec-question` answers folded (#1174 Reviewer D, #1189 Fable reviewer). No code change; the `IndexStreamIndex` envelope shape ships with PR #1176 and the `ovt_fb_structural_diff` entry point with WI-1.507b.

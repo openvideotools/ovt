@@ -9,7 +9,10 @@ file offsets, so entries carry ``path``, ``size`` and ``fields`` only. ``Type`` 
 
 Fields go through ``gpac_field_map.json``:
 
-* ``box``: per fourcc (``*`` for all boxes), attribute name -> spec name or ``[spec name, conversion]``
+* ``shared``: per fourcc (``*`` for all boxes), the attribute names whose spec name comes from the flat map
+  ``tools/oracle_maps/mp4box_fields.json`` (WI-1.236b)
+* ``box``: per fourcc (``*`` for all boxes), the box-specific and value-converting entries: attribute name ->
+  spec name or ``[spec name, conversion]``
   (conversions in ``canon.field_value``). Attributes the map does not name are dropped.
 * ``records``: child elements that are not boxes but whose attributes belong to the box
   (``AVCDecoderConfigurationRecord``); their attributes go through the same box map.
@@ -65,6 +68,7 @@ def convert(args: argparse.Namespace) -> list[dict[str, Any]]:
     except ET.ParseError as exc:
         raise canon.NormalizeError(f"not XML: {exc}") from exc
     maps = canon.load_map("gpac_field_map")
+    flat = canon.load_flat_map("mp4box_fields")
     boxes: list[tuple[int, str, dict[str, Any]]] = []
 
     def collect(elem: ET.Element, raw: list[tuple[str, str]], fields: dict[str, Any], fourcc: str, depth: int) -> None:
@@ -97,7 +101,7 @@ def convert(args: argparse.Namespace) -> list[dict[str, Any]]:
         collect(elem, raw, entries, fourcc, depth)
         if local(elem.tag) == "UnknownBox":
             return
-        fields = {**canon.map_fields(raw, canon.box_map(maps["box"], fourcc), args.keep_unmapped), **entries}
+        fields = {**canon.map_fields(raw, canon.box_map(maps, fourcc, flat), args.keep_unmapped), **entries}
         if fields:
             record["fields"] = fields
 

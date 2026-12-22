@@ -6,7 +6,8 @@
 // records. Byte 0 selects the call, the rest is its input. Invariants, each an abort when violated: the status is
 // one of OVT_OK, OVT_E_INVALID_ARG and OVT_E_CORRUPT (no exception reaches the ABI, no OVT_E_INTERNAL); a failed
 // call leaves the out-buffer zeroed; a validate call that returns OVT_OK hands back a DiagnosticList that
-// verifies with identifier "OVTD"; an accepted import exports again and re-imports to the same bytes.
+// verifies with identifier "OVTD"; an accepted import exports again and re-imports to the same bytes; a buffer
+// ovt_fb_structural_diff (WI-1.507b) accepts has no difference with itself.
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -15,6 +16,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 
 #include "ovt/status.h"
 #include "ovt/syntax.h"
@@ -86,9 +88,22 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       }
       break;
     }
-    case 1: {  // bytes -> JSON text
-      const ovt_status st = ovt_fb_to_json(payload, len, root_of(selector >> 2U), 1, &out);
+    case 1: {  // bytes -> JSON text; bytes vs themselves and the two halves -> structural diff
+      const char* root = root_of(selector >> 2U);
+      const ovt_status st = ovt_fb_to_json(payload, len, root, 1, &out);
       require_status(st, out);
+      ovt_Buffer diff{nullptr, 0};
+      const ovt_status ds = ovt_fb_structural_diff(payload, len, payload, len, root, &diff);
+      require_status(ds, diff);
+      if (ds == OVT_OK) {
+        constexpr std::string_view kNone = R"("differences":[]})";
+        require(std::string_view(reinterpret_cast<const char*>(diff.data), diff.size).ends_with(kNone));
+      }
+      ovt_buffer_free(&diff);
+      const std::size_t half = len / 2;
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+      require_status(ovt_fb_structural_diff(payload, half, payload + half, len - half, root, &diff), diff);
+      ovt_buffer_free(&diff);
       break;
     }
     case 2: {  // FrameAnalysis validator, with the first 32 payload bytes as the expected hash when bit 2 is set

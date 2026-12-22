@@ -284,7 +284,14 @@
           "result": {
             "anyOf": [
               {
-                "$ref": "#/$defs/DumpManifest"
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/DumpManifest"
+                  },
+                  {
+                    "$ref": "#/$defs/DumpDiff"
+                  }
+                ]
               },
               {
                 "type": "object",
@@ -9352,6 +9359,42 @@
           }
         }
       }
+    },
+    "DumpDiff": {
+      "type": "object",
+      "properties": {
+        "root_type": {
+          "type": "string"
+        },
+        "differences": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string"
+              },
+              "a": {
+                "type": "string"
+              },
+              "b": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "path",
+              "a",
+              "b"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "root_type",
+        "differences"
+      ],
+      "additionalProperties": false
     }
   }
 }

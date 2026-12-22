@@ -14,7 +14,8 @@ three shapes:
 * ``- sample[1]: size=2314 compositionTimeOffset=512`` and ``- 1: time=512 moofOffset=797``: array rows,
   mapped through ``entries`` (per fourcc) into ``fields[<array>]`` objects.
 
-Names go through ``mp4ff_field_map.json`` (``box`` per fourcc, ``*`` for all); unmapped names are dropped.
+Names go through ``mp4ff_field_map.json`` (``shared`` names resolved in ``tools/oracle_maps/mp4ff_fields.json``, then
+``box`` per fourcc, ``*`` for all; WI-1.236b); unmapped names are dropped.
 """
 
 from __future__ import annotations
@@ -43,6 +44,7 @@ def unquote(value: str) -> str:
 
 def convert(args: argparse.Namespace) -> list[dict[str, Any]]:
     maps = canon.load_map("mp4ff_field_map")
+    flat = canon.load_flat_map("mp4ff_fields")
     boxes: list[tuple[int, str, dict[str, Any]]] = []
     raw: list[list[tuple[str, str]]] = []
     rows: list[dict[str, Any]] = []
@@ -90,7 +92,7 @@ def convert(args: argparse.Namespace) -> list[dict[str, Any]]:
             raw[-1].append((name, unquote(value)))
     out = []
     for (depth, fourcc, record), pairs, arrays in zip(boxes, raw, rows):
-        fields = {**canon.map_fields(pairs, canon.box_map(maps["box"], fourcc), args.keep_unmapped), **arrays}
+        fields = {**canon.map_fields(pairs, canon.box_map(maps, fourcc, flat), args.keep_unmapped), **arrays}
         if fields:
             record["fields"] = fields
         out.append((depth, fourcc, record))
