@@ -3,6 +3,8 @@
 
 package org.openvideotools.studio
 
+import android.app.Activity
+import android.app.Instrumentation
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -13,9 +15,12 @@ import androidx.appcompat.app.AlertDialog
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -238,6 +243,73 @@ class SafFlowsTest {
         assertTrue(ExportDocument.needsSdrNotice("image/png", hdrContent = true))
         assertFalse(ExportDocument.needsSdrNotice("image/png", hdrContent = false))
         assertFalse(ExportDocument.needsSdrNotice("application/json", hdrContent = true))
+    }
+
+    // WI-A.452b acceptance tests 1-3: the bridge between the Kotlin flows and the QML shell. The QML side (the Welcome
+    // row, File ▸ Open…, the export action raising the root signals) is tst_android_shell.qml; here the Activity's
+    // half: an opened document and the recent list reach the root properties, and the signals' handlers run the
+    // picker, the recent reopen and ACTION_CREATE_DOCUMENT. The system pickers are stopped by activity monitors.
+    @Test
+    fun shellGetsDocumentsAndRecentsAndRunsTheFlows() {
+        val uri = document("bridged.y4m")
+        val picker = ActionMonitor(Intent.ACTION_OPEN_DOCUMENT).also { instrumentation.addMonitor(it) }
+        val create = ActionMonitor(Intent.ACTION_CREATE_DOCUMENT).also { instrumentation.addMonitor(it) }
+        try {
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                val activity = activityOf(scenario)
+                waitUntil("the shell is ready") { activity.shellProperty(MainActivity.SHELL_DOCUMENT_PROPERTY) != null }
+                onMain { activity.filePicker.open(uri, persist = true) }
+                waitUntil("the shell has the document") {
+                    activity.shellProperty(MainActivity.SHELL_DOCUMENT_PROPERTY)?.contains("bridged.y4m") == true
+                }
+                // #1255: the root's handler ran on the Qt thread (MainActivity writes through ShellBridge, not
+                // QtQuickView.setProperty, which ran it on this UI thread and crashed QV4 on the Fold).
+                waitUntil("the document handler ran on the Qt thread") {
+                    activity.shellValue("documentOnGuiThread") == true
+                }
+                val doc = JSONObject(activity.shellProperty(MainActivity.SHELL_DOCUMENT_PROPERTY)!!)
+                assertEquals(uri.toString(), doc.getString("uri"))
+                assertEquals("bridged.y4m", doc.getString("name"))
+                // AT1: the recent list the Welcome page shows.
+                waitUntil("the shell has the recent list") {
+                    activity.shellProperty(MainActivity.SHELL_RECENT_PROPERTY)?.contains("bridged.y4m") == true
+                }
+                val recent = JSONArray(activity.shellProperty(MainActivity.SHELL_RECENT_PROPERTY)!!)
+                assertEquals(uri.toString(), recent.getJSONObject(0).getString("uri"))
+                assertEquals("bridged.y4m", recent.getJSONObject(0).getString("name"))
+                // AT1: a tapped recent row (recentOpenRequested) reopens the entry.
+                onMain { OvtSession.close() }
+                onMain { activity.onRecentOpenRequested(uri.toString()) }
+                waitUntil("the recent entry is open again") { OvtSession.current?.displayName == "bridged.y4m" }
+                // AT2: openRequested runs the document picker.
+                onMain { activity.onOpenRequested() }
+                waitUntil("the document picker was started") { picker.started > 0 }
+                // AT3: exportRequested runs ACTION_CREATE_DOCUMENT for the open document's info JSON.
+                onMain { activity.onExportRequested() }
+                waitUntil("the export picker was started") { create.started > 0 }
+                assertNotNull(OvtSession.current)
+                waitUntil("Qt has started") { activity.qtStarted }
+            }
+        } finally {
+            instrumentation.removeMonitor(picker)
+            instrumentation.removeMonitor(create)
+        }
+    }
+
+    /**
+     * Stops the start of any activity for [action] and counts it. An IntentFilter monitor does not match the pickers'
+     * intents, which carry a MIME type (seen on the Fold, Android 17), so this one matches by action only.
+     */
+    private class ActionMonitor(
+        private val action: String,
+    ) : Instrumentation.ActivityMonitor() {
+        @Volatile var started = 0
+
+        override fun onStartActivity(intent: Intent): Instrumentation.ActivityResult? {
+            if (intent.action != action) return null
+            started += 1
+            return Instrumentation.ActivityResult(Activity.RESULT_CANCELED, null)
+        }
     }
 
     private fun activityOf(scenario: ActivityScenario<MainActivity>): MainActivity {

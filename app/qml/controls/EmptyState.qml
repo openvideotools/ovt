@@ -23,6 +23,7 @@ Item {
         case "container": return qsTr("This file has no container (elementary stream).")
         case "selection_info": return qsTr("Click a block in the Picture (analysis required: press A).")
         case "block_samples": return qsTr("Select a block.")
+        case "buffer": return qsTr("No HRD parameters in this stream")
         case "ref_graph": return qsTr("Index in progress…")
         case "statistics": return qsTr("No analysed frames in scope — press A.")
         case "metrics": return qsTr("Open a reference (Ctrl+Shift+O) or run a no-reference metric.")
@@ -31,6 +32,14 @@ Item {
         case "bookmarks": return qsTr("Press B to bookmark the current frame.")
         default: return ""
         }
+    }
+
+    // The text of a dock slot whose panel is not built yet. The Container slot has no panel until WI-1.460, so the §11.8
+    // elementary-stream sentence would be false for an MP4 there; it says the view is unavailable instead. The other
+    // unbuilt slots keep their §11.8 sentence.
+    function placeholderTextFor(panelId, panelTitle) {
+        const sentence = panelId === "container" ? "" : textFor(panelId)
+        return sentence !== "" ? sentence : qsTr("%1 (not available yet)").arg(panelTitle)
     }
 
     Accessible.role: Accessible.StaticText

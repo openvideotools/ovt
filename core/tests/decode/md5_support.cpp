@@ -122,7 +122,7 @@ std::string SequenceMd5::finish() {
 }
 
 bool ffmpeg_decode(const std::filesystem::path& path, const std::function<void(const AVFrame&)>& on_frame,
-                   std::string* why) {
+                   std::string* why, int export_side_data) {
   AVFormatContext* fmt = nullptr;
   if (avformat_open_input(&fmt, path.string().c_str(), nullptr, nullptr) < 0) {
     *why = "libavformat cannot open the file";
@@ -154,6 +154,7 @@ bool ffmpeg_decode(const std::filesystem::path& path, const std::function<void(c
   }
   ctx->thread_count = 1;
   ctx->flags |= AV_CODEC_FLAG_UNALIGNED;  // crop exactly, as `ffmpeg -f framemd5` does (fftools 7.1+)
+  ctx->export_side_data |= export_side_data;
   if (avcodec_open2(ctx, codec, nullptr) < 0) {
     *why = fmt::format("avcodec_open2 failed for {}", codec->name);
     return false;

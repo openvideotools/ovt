@@ -24,6 +24,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 #include <deque>
 #include <map>
@@ -91,9 +92,17 @@ const ovt_AnalysisCaps* mock_caps() noexcept {
   return &kCaps;
 }
 
-// codec_private is valid only during create(); the mock needs none of it.
-ovt_status mock_create(const uint8_t* /*codec_private*/, size_t /*len*/, int /*threads*/,
-                       ovt_AnalysisDecoder** out) noexcept {
+// codec_private is valid only during create(); the mock needs none of it. WI-4.215 AT3: when $OVT_MOCK_CREATE_LOG
+// names a file, the bytes of the latest create() call are written there (an empty file for nullptr, 0).
+ovt_status mock_create(const uint8_t* codec_private, size_t len, int /*threads*/, ovt_AnalysisDecoder** out) noexcept {
+  if (const char* log = std::getenv("OVT_MOCK_CREATE_LOG"); log != nullptr) {  // NOLINT(concurrency-mt-unsafe)
+    if (std::FILE* f = std::fopen(log, "wb"); f != nullptr) {
+      if (codec_private != nullptr && len > 0) {
+        std::fwrite(codec_private, 1, len, f);
+      }
+      std::fclose(f);
+    }
+  }
   *out = new (std::nothrow) ovt_AnalysisDecoder();
   return *out != nullptr ? OVT_OK : OVT_E_NOMEM;
 }
@@ -397,6 +406,7 @@ const ovt_PlaybackDecoderApi kPlaybackApi = {
     mock_pb_flush_or_reset,
     mock_pb_next,
     mock_pb_frame_release,
+    0,  // caps: the mock cannot disable film grain (WI-1.507d)
 };
 
 }  // namespace

@@ -53,6 +53,8 @@ target_include_directories(ovt_render PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gener
 # WI-1.406: NATIVE targets (§10.4.1). The portable rules build everywhere; the macOS CAMetalLayer target is
 # Objective-C++ with ARC and links the frameworks it calls (system frameworks, no licence entry).
 target_sources(ovt_render PRIVATE src/platform/native_target.cpp)
+# WI-4.450: DisplayTarget::Kind::VulkanSurface (the Linux host's child QWindow, §10.4.2); portable, so every platform.
+target_sources(ovt_render PRIVATE src/platform/linux_vulkan_surface.cpp)
 if(APPLE)
   enable_language(OBJCXX)
   target_sources(ovt_render PRIVATE src/platform/macos_metal.mm)
@@ -71,6 +73,11 @@ elseif(ANDROID)
 else()
   target_sources(ovt_render PRIVATE src/platform/display_caps_linux.cpp)
 endif()
+
+# WI-4.544: ovt_render_probe_json() for `ovt doctor` (chapter 12 §12.2.16): Vulkan devices and display capabilities.
+ovt_find_package(nlohmann_json SPDX "MIT" TARGETS nlohmann_json::nlohmann_json HEADER_ONLY)
+target_sources(ovt_render PRIVATE src/render_probe.cpp)
+target_link_libraries(ovt_render PRIVATE ${nlohmann_json_TARGET})
 
 # WI-2.431: overlay layer, heatmap LUTs (render/luts/, tools/gen_luts.py) and the heatmap/fill/hatch passes (§10.5).
 # The GLSL bodies in src/shaders/ are embedded as raw strings in generated headers (shaders/<name>_glsl.h).

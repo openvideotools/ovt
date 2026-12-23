@@ -11,11 +11,16 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <atomic>
+#include <mutex>
+#include <shared_mutex>
 #include <span>
 #include <utility>
 
 #include "flatbuffers/flatbuffers.h"
+#include "models/container_tree_model.h"
 #include "ovt_container_generated.h"
+#include "platform/android_content.h"
 
 namespace ovt::app {
 
@@ -39,6 +44,18 @@ std::vector<std::uint8_t> take(ovt_Buffer& buffer) {
 class CoreApi final : public StreamCoreApi {
  public:
   ovt_status file_open(const QString& path, ovt_File** out) override {
+    // Android keeps a Storage Access Framework document as its content:// URI (§11.2.6); the core reads it through a
+    // descriptor from the ContentResolver, which it takes over (WI-A.452b): by URI, not through the ovt_jni_open_fd
+    // handle of OvtSession (§11.5.6, #1204).
+    if (isContentUri(path)) {
+      const int fd = openContentFd(path);
+      if (fd < 0) {
+        *out = nullptr;
+        return OVT_E_IO;
+      }
+      const QByteArray name = uriDisplayName(path).toUtf8();
+      return ovt_file_open_fd(fd, 0, 1, name.constData(), out);
+    }
     return ovt_file_open(path.toUtf8().constData(), out);
   }
   ovt_status container_open(ovt_File* file, ovt_Container** out) override { return ovt_container_open(file, out); }
@@ -65,8 +82,51 @@ class CoreApi final : public StreamCoreApi {
   std::unique_ptr<FrameAnalyzer> make_analyzer(ovt_Analysis* analysis) override {
     return std::make_unique<CoreFrameAnalyzer>(analysis);
   }
-  std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream) override {
-    return std::make_unique<CoreFrameDecoder>(stream);
+  std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream,
+                                             const std::shared_ptr<std::timed_mutex>& stream_lock) override {
+    return std::make_unique<CoreFrameDecoder>(stream, stream_lock);
+  }
+  ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out) override {
+    ovt_HrdOptions options{};
+    options.struct_size = sizeof(ovt_HrdOptions);
+    options.sched_sel_idx = sched_sel_idx;
+    options.nal_hrd = nal_hrd ? 1 : 0;
+    options.initial_removal_delay_override = -1;
+    ovt_Buffer buffer{nullptr, 0};
+    const ovt_status status = ovt_index_hrd_trace(stream, &options, &buffer);
+    out = take(buffer);
+    return status;
+  }
+  ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
+                          std::vector<std::uint8_t>& out) override {
+    ovt_Buffer buffer{nullptr, 0};
+    const ovt_status status = ovt_container_hdr_metadata(container, track_index, job, &buffer, nullptr);
+    out = take(buffer);
+    return status;
+  }
+  ovt_status unit_syntax(ovt_Stream* stream, std::uint32_t unit_index, std::vector<std::uint8_t>& out) override {
+    ovt_Buffer buffer{nullptr, 0};
+    const ovt_status status = ovt_stream_unit_syntax(stream, unit_index, &buffer);
+    out = take(buffer);
+    return status;
+  }
+  ovt_status extract(ovt_Stream* stream, const std::vector<std::uint32_t>& units, const char* to_format,
+                     std::vector<std::uint8_t>& out) override {
+    ovt_Buffer buffer{nullptr, 0};
+    const ovt_status status = ovt_stream_extract(stream, units.data(), units.size(), to_format, &buffer);
+    out = take(buffer);
+    return status;
+  }
+  ovt_status container_tree(ovt_Container* container, std::vector<std::uint8_t>& out) override {
+    // Owned by the handle (rule 3b): copied, never freed.
+    const ovt_Buffer tree = ovt_container_tree(container);
+    out.clear();
+    if (tree.data == nullptr || tree.size == 0) {
+      return OVT_E_UNSUPPORTED;
+    }
+    const std::span<const std::uint8_t> view(tree.data, tree.size);
+    out.assign(view.begin(), view.end());
+    return OVT_OK;
   }
   void analysis_close(ovt_Analysis* analysis) override { ovt_analysis_close(analysis); }
   void stream_close(ovt_Stream* stream) override { ovt_stream_close(stream); }
@@ -107,8 +167,33 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
 
 }  // namespace
 
-std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/) {
+std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/,
+                                                          const std::shared_ptr<std::timed_mutex>& /*stream_lock*/) {
   return nullptr;
+}
+
+ovt_status StreamCoreApi::hrd_trace(ovt_Stream* /*stream*/, int /*sched_sel_idx*/, bool /*nal_hrd*/,
+                                    std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
+ovt_status StreamCoreApi::hdr_metadata(ovt_Container* /*container*/, int /*track_index*/, ovt_Job* /*job*/,
+                                       std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
+ovt_status StreamCoreApi::unit_syntax(ovt_Stream* /*stream*/, std::uint32_t /*unit_index*/,
+                                      std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
+ovt_status StreamCoreApi::extract(ovt_Stream* /*stream*/, const std::vector<std::uint32_t>& /*units*/,
+                                  const char* /*to_format*/, std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
+ovt_status StreamCoreApi::container_tree(ovt_Container* /*container*/, std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
 }
 
 std::shared_ptr<StreamCoreApi> coreStreamApi() {
@@ -163,6 +248,17 @@ int chooseTrack(const std::vector<TrackEntry>& tracks, int stored) {
 
 // ---- StreamSession ---------------------------------------------------------------------------------------------
 
+// Serialises the calls that use the session's ovt_Stream outside the index job (chapter 12 §12.3.1 rule 4: one thread
+// at a time on a stream handle). The callers: the HRD trace job, the export jobs, the Picture feed's decoder open
+// (CoreFrameDecoder, blocking lock off the GUI thread) and the Syntax panel's on-demand unit syntax (GUI thread,
+// 200 ms wait). Add any new off-index-job call on the stream here.
+struct StreamGuard {
+  std::shared_ptr<std::timed_mutex> mutex = std::make_shared<std::timed_mutex>();
+  std::atomic<bool> closed{false};  // set by close() on the GUI thread, before any handle closes
+  std::shared_ptr<StreamCoreApi> api;
+  ovt_Stream* stream = nullptr;
+};
+
 // The handles of one session. Destroying it closes them in the reverse order of opening (step 4); only once no job
 // of the session runs.
 struct StreamHandles {
@@ -173,6 +269,7 @@ struct StreamHandles {
   ovt_Analysis* analysis = nullptr;
   std::unique_ptr<FrameAnalyzer> analyzer;  // over `analysis`
   std::unique_ptr<FrameDecoder> decoder;    // over `stream` (WI-1.468); closed first
+  std::shared_ptr<StreamGuard> guard = std::make_shared<StreamGuard>();
   bool leak = false;  // set when a job may still use the handles and the deferred close could not be set up
 
   explicit StreamHandles(std::shared_ptr<StreamCoreApi> core) : api(std::move(core)) {}
@@ -209,6 +306,8 @@ struct StreamSession::Result {
   std::vector<TrackEntry> tracks;
   int track = -1;
   std::vector<std::uint8_t> index;
+  std::vector<std::uint8_t> hdr;  // HdrMetadata; empty when the core has none (hdr_unavailable says why)
+  QString hdr_unavailable;
   QString error;
 };
 
@@ -263,7 +362,18 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   if (ctx.cancelled()) {
     return OVT_E_CANCELLED;
   }
-  handles.decoder = api.make_decoder(handles.stream);  // opens on the Picture panel's first frame
+  // The HDR panel's table (#1262). The file opens without one: the core has none for elementary streams and formats
+  // other than ISOBMFF yet, and a probe failure only empties the panel.
+  if (const ovt_status status = api.hdr_metadata(handles.container, result.track, ctx.handle(), result.hdr);
+      status != OVT_OK) {
+    if (status == OVT_E_CANCELLED) {
+      return status;
+    }
+    result.hdr.clear();
+    const QString detail = api.last_error();
+    result.hdr_unavailable = detail.isEmpty() ? QString::fromUtf8(ovt_status_string(status)) : detail;
+  }
+  handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on the Picture panel's first frame
   // Without an analysis plugin for the codec the file still opens; block analysis stays off (AnalysisHost empty).
   if (api.analysis_open(handles.stream, &handles.analysis) == OVT_OK) {
     handles.analyzer = api.make_analyzer(handles.analysis);
@@ -317,7 +427,74 @@ void StreamSession::open() {
       owner_);
 }
 
+quint64 StreamSession::requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& request) {
+  if (state_ != State::Ready || jobs_ == nullptr || !handles_ || handles_->stream == nullptr || request == nullptr) {
+    return 0;
+  }
+  StreamHandles* handles = handles_.get();  // outlives the job: close() waits for it (or defers to ownerIdle)
+  const quint64 id = jobs_->enqueue(
+      tr("HRD trace"),
+      [api = api_, handles, request, guard = stream_guard_](JobContext& ctx) {
+        if (ctx.cancelled()) {
+          return OVT_E_CANCELLED;
+        }
+        const std::scoped_lock lock(*guard->mutex);
+        request->status = api->hrd_trace(handles->stream, request->sched_sel_idx, request->nal_hrd, request->bytes);
+        if (request->status != OVT_OK) {
+          request->error = api->last_error();
+        }
+        // A stream without HRD parameters is an answer (the panel's empty state), not a failed job (AT4).
+        return request->status == OVT_E_UNSUPPORTED ? OVT_OK : request->status;
+      },
+      owner_);
+  hrd_jobs_.push_back(id);
+  return id;
+}
+
+quint64 StreamSession::requestExport(const QString& title, const std::shared_ptr<ExportCallRequest>& request) {
+  if (state_ != State::Ready || jobs_ == nullptr || !handles_ || handles_->stream == nullptr || request == nullptr ||
+      !request->call) {
+    return 0;
+  }
+  StreamHandles* handles = handles_.get();  // outlives the job: close() waits for it (or defers to ownerIdle)
+  const quint64 id = jobs_->enqueue(
+      title,
+      [api = api_, handles, request, stream_guard = stream_guard_,
+       container_guard = container_guard_](JobContext& ctx) {
+        if (ctx.cancelled()) {
+          return OVT_E_CANCELLED;
+        }
+        // Lock order: the stream first, then the container (only for a tree copy).
+        const std::scoped_lock stream_lock(*stream_guard->mutex);
+        // An expand of the Container panel would free the tree buffer while it is copied (#1270).
+        const auto container_lock = container_guard && request->tree_copy ? container_guard->exclusive()
+                                                                          : std::unique_lock<std::shared_mutex>();
+        request->status = request->call(*api, handles->stream, handles->container, request->bytes);
+        if (request->status != OVT_OK) {
+          request->error = api->last_error();
+        }
+        return request->status;
+      },
+      owner_);
+  export_jobs_.push_back(id);
+  return id;
+}
+
 void StreamSession::on_job_finished(quint64 job_id, int status) {
+  if (const auto exp = std::ranges::find(export_jobs_, job_id); exp != export_jobs_.end()) {
+    export_jobs_.erase(exp);
+    if (state_ == State::Ready) {
+      Q_EMIT exportFinished(job_id, status);
+    }
+    return;
+  }
+  if (const auto hrd = std::ranges::find(hrd_jobs_, job_id); hrd != hrd_jobs_.end()) {
+    hrd_jobs_.erase(hrd);
+    if (state_ == State::Ready) {
+      Q_EMIT hrdTraceFinished(job_id, status);
+    }
+    return;
+  }
   if (job_id != job_id_ || state_ != State::Indexing) {
     return;  // another job, or a job of a session that is closing
   }
@@ -340,8 +517,41 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   }
   index_model_ = new StreamIndexModel(this);
   index_model_->setIndex(index_);
+  container_guard_ = std::make_shared<ContainerGuard>(handles_->container);
+  stream_guard_ = handles_->guard;
+  stream_guard_->api = api_;
+  stream_guard_->stream = handles_->stream;
+  hdr_metadata_ = QByteArray(reinterpret_cast<const char*>(result_->hdr.data()),  // NOLINT(*-reinterpret-cast)
+                             static_cast<qsizetype>(result_->hdr.size()));
+  hdr_unavailable_ = result_->hdr_unavailable;
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
+}
+
+std::function<std::vector<std::uint8_t>(int)> StreamSession::unitSyntaxSource() const {
+  if (!stream_guard_) {
+    return {};
+  }
+  return [guard = stream_guard_](int unit) -> std::vector<std::uint8_t> {
+    using namespace std::chrono_literals;
+    std::vector<std::uint8_t> bytes;
+    if (guard->closed || unit < 0 || !guard->mutex->try_lock_for(200ms)) {
+      return bytes;
+    }
+    const std::scoped_lock lock(std::adopt_lock, *guard->mutex);
+    if (guard->closed || guard->api->unit_syntax(guard->stream, static_cast<std::uint32_t>(unit), bytes) != OVT_OK) {
+      bytes.clear();
+    }
+    return bytes;
+  };
+}
+
+std::shared_ptr<const ByteSource> StreamSession::byteSource() const {
+  return container_guard_;
+}
+
+std::shared_ptr<ContainerSource> StreamSession::containerSource() const {
+  return state_ == State::Ready && handles_ && handles_->container != nullptr ? container_guard_ : nullptr;
 }
 
 FrameDecoder* StreamSession::decoder() const {
@@ -365,6 +575,12 @@ void StreamSession::close() {
     return;
   }
   state_ = State::Closed;  // a jobFinished delivered during the wait below is ignored
+  if (stream_guard_) {
+    stream_guard_->closed = true;
+  }
+  if (container_guard_) {
+    container_guard_->invalidate();  // before any handle closes; holders keep an object that reads nothing
+  }
   // Wait until every job of the session has returned; a JobsModel already destroyed has waited for its pool.
   const bool finished = jobs_ == nullptr || jobs_->cancelOwner(owner_, cancel_wait_);
   if (attached_host_ != nullptr) {
@@ -551,6 +767,14 @@ void StreamSessions::update_active() {
     }
   }
   Q_EMIT activeChanged();
+}
+
+std::function<std::vector<std::uint8_t>(int)> StreamSessions::activeSyntaxSource() const {
+  return active_ != nullptr ? active_->unitSyntaxSource() : std::function<std::vector<std::uint8_t>(int)>();
+}
+
+std::shared_ptr<const ByteSource> StreamSessions::activeBytes() const {
+  return active_ != nullptr ? active_->byteSource() : nullptr;
 }
 
 StreamIndexModel* StreamSessions::activeIndex() const {

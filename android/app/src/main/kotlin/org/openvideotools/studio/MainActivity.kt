@@ -19,13 +19,20 @@ import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
+import org.json.JSONArray
+import org.json.JSONObject
 import org.qtproject.qt.android.OvtQtResume
 import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQuickView
 import org.qtproject.qt.android.QtSignalListener
 import java.util.function.Consumer
+import kotlin.math.roundToInt
 
 /**
  * The single Activity of OVT Studio (chapter 13 §13.4.4; WI-0.050). A plain Android Activity that embeds Qt Quick
@@ -61,7 +68,15 @@ class MainActivity : AppCompatActivity() {
     /** This instance's binding to [OvtSession]: shows the open file in the debug overlay. */
     private val sessionListener =
         OvtSession.Listener { file -> overlay?.show(file?.let { OvtNative.infoJson(it.handle) }) }
-    private val recentListener = RecentFiles.Listener { entries -> overlay?.showRecent(entries) }
+    private val recentListener =
+        RecentFiles.Listener { entries ->
+            overlay?.showRecent(entries)
+            pushRecentToShell(entries)
+        }
+
+    /** WI-A.452b: the last document opened before the QML root was READY, handed over once it is. */
+    private var pendingShellDocument: String? = null
+    private var shellDocumentSeq = 0
     private val headroomListener =
         Consumer<Display> { changed -> OvtNative.setHeadroom(hdrSurface.session, changed.hdrSdrRatio) }
     private var headroomDisplay: Display? = null
@@ -74,9 +89,18 @@ class MainActivity : AppCompatActivity() {
     /** True only inside a finishing onDestroy (issue #614). */
     private var keepQtAlive = false
 
-    /** True once the QML root is READY: QtQuickView.setProperty needs the root (WI-A.451). */
+    /**
+     * The root's properties, written and read on the Qt thread (#1255): never QtQuickView.setProperty/getProperty,
+     * which run the root's QML handlers on the calling (UI) thread.
+     */
+    private val shell = ShellBridge()
+
+    /** True once the QML root is READY: the property writes need the root (WI-A.451). */
     @Volatile
     private var shellReady = false
+
+    /** The last system-bar, cutout and keyboard insets (px), applied by [applyInsets]. */
+    private var windowInsets = Insets.NONE
 
     /**
      * The GUI state to save (WI-A.455): the saved instance state this Activity was created with until the QML root
@@ -108,7 +132,15 @@ class MainActivity : AppCompatActivity() {
         createdWithState = pendingRestore != null
         if (createdWithState) restoreStartedAt = SystemClock.uptimeMillis()
         setContentView(R.layout.activity_main)
+
+        // §13.4.4 item 6 (WI-0.053): bundled, codec pack and user plugin directories, in search order.
+        try {
+            PluginStore.forContext(this).scanAndRegister(OvtNative::addPluginPath)
+        } catch (e: UnsatisfiedLinkError) {
+            Log.e(TAG, "plugin paths not registered: ${e.message}")
+        }
         val host = findViewById<FrameLayout>(R.id.ovt_host)
+        keepInsideSystemBars(host)
 
         // Item 2: what the display can show decides the encoding. COLOR_MODE_HDR before the surface exists (§10.4.3).
         val caps = DisplayCaps.query(currentDisplay())
@@ -125,7 +157,7 @@ class MainActivity : AppCompatActivity() {
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         host.addView(hdrSurface, surfaceParams)
         host.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
-            val top = (view.height * SHELL_HEADER_FRACTION).toInt()
+            val top = windowInsets.top + ((view.height - windowInsets.top) * SHELL_HEADER_FRACTION).toInt()
             if (surfaceParams.topMargin != top) {
                 surfaceParams.topMargin = top
                 view.post { hdrSurface.layoutParams = surfaceParams } // not inside the layout pass
@@ -139,13 +171,17 @@ class MainActivity : AppCompatActivity() {
         // (addQtView brings it back in front of the Qt view, which is added later). A newly opened file goes to
         // OvtSession, which closes the one before it. WI-A.452 (§11.5.6): the recent list, GUI-AND-0001 with the
         // copy action for a provider that cannot seek, and export through ACTION_CREATE_DOCUMENT.
+        ContentFds.init(this)
         recentFiles = RecentFiles(this)
         copyPrompt = CopyPrompt(this, CopyToAppStorage(this)) { file, name -> filePicker.openCopy(file, name) }
         filePicker =
             FilePicker(
                 this,
                 recentFiles,
-                onOpened = { opened -> OvtSession.adopt(opened.session, opened.displayName) },
+                onOpened = { opened ->
+                    OvtSession.adopt(opened.session, opened.displayName)
+                    showInShell(opened)
+                },
                 onNotSeekable = copyPrompt::show,
             )
         filePicker.attachDropTarget(host)
@@ -153,7 +189,10 @@ class MainActivity : AppCompatActivity() {
         if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
             val debugOverlay = DebugInfoOverlay(this, filePicker::pick, ::exportInfo, filePicker::reopen)
             overlay = debugOverlay
-            host.addView(debugOverlay, debugOverlay.topStartParams())
+            // Bottom-end, above the shell's status bar: out of the menu bar and the Welcome page. applyInsets adds the
+            // system-bar margins.
+            host.addView(debugOverlay, debugOverlay.bottomEndParams(0))
+            applyInsets()
         }
         recentFiles.addListener(recentListener)
 
@@ -166,6 +205,61 @@ class MainActivity : AppCompatActivity() {
         }
 
         Log.i(TAG, "OVT: native ${OvtNative.version()}")
+    }
+
+    /**
+     * Keeps the UI out of the system bars, the display cutout and the on-screen keyboard. With `targetSdk 36` Android
+     * always lays the window out edge-to-edge (API 35 made it the default, API 36 removed the opt-out), so without this
+     * the status bar icons covered the menu bar and toolbar (Pixel Fold run, 2026-12-21).
+     *
+     * The Qt view itself stays at the window's origin and the QML root pads its header, content and footer by the
+     * insets (AndroidShell.qml `insetTop` and friends, in dp). Moving the view instead (host padding, #1182) broke
+     * every tap: Qt 6.8's touch path (androidjniinput.cpp touchAdd) maps a touch point with
+     * `QWindow::mapToGlobal(QPointF(x, y))`, which adds the window's position in device-independent pixels to a
+     * position in device pixels, so with a device pixel ratio of 2.625 and the view 110 px down every tap landed
+     * 26 dp above the finger (mouse events, mapped through the platform window, were right). The debug overlay and
+     * the HDR surface take the insets as margins. The insets are consumed so that Qt does not shrink its own available
+     * geometry a second time. The area behind the bars shows the window background (black, Theme.OVT), so the bar
+     * icons are drawn light.
+     */
+    private fun keepInsideSystemBars(host: FrameLayout) {
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+        ViewCompat.setOnApplyWindowInsetsListener(host) { _, insets ->
+            val bars =
+                insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout() or
+                        WindowInsetsCompat.Type.ime(),
+                )
+            if (bars != windowInsets) {
+                Log.i(TAG, "OVT: window insets l=${bars.left} t=${bars.top} r=${bars.right} b=${bars.bottom}")
+                windowInsets = bars
+                applyInsets()
+            }
+            WindowInsetsCompat.CONSUMED
+        }
+    }
+
+    /** Hands [windowInsets] to the QML root (dp) and to the native siblings of the Qt view (margins in px). */
+    private fun applyInsets() {
+        val bars = windowInsets
+        overlay?.let { view ->
+            val params = view.layoutParams as? FrameLayout.LayoutParams ?: return@let
+            // Bottom-end (WI-A.452b): above the navigation bar and the shell's status bar.
+            params.leftMargin = bars.left
+            params.rightMargin = bars.right
+            params.bottomMargin = bars.bottom + (STATUS_BAR_DP * resources.displayMetrics.density).toInt()
+            view.layoutParams = params
+        }
+        if (shellReady) {
+            val density = resources.displayMetrics.density.toDouble()
+            shell.write(SHELL_INSET_LEFT_PROPERTY, bars.left / density)
+            shell.write(SHELL_INSET_TOP_PROPERTY, bars.top / density)
+            shell.write(SHELL_INSET_RIGHT_PROPERTY, bars.right / density)
+            shell.write(SHELL_INSET_BOTTOM_PROPERTY, bars.bottom / density)
+        }
     }
 
     /**
@@ -221,7 +315,9 @@ class MainActivity : AppCompatActivity() {
                 exposeShellTitle()
                 shellReady = true
                 pushWindowWidth(resources.configuration) // a resize while the QML loaded
+                applyInsets() // insets that arrived while the QML loaded
                 bindUiState()
+                bindFiles()
             }
             QtQmlStatus.ERROR -> Log.e(TAG, "OVT-FATAL: the QML root $SHELL_QML failed to load")
             else -> Unit
@@ -239,7 +335,10 @@ class MainActivity : AppCompatActivity() {
      * Android string resource.
      */
     private fun exposeShellTitle() {
-        val title = qtView.getProperty<String?>(SHELL_TITLE_PROPERTY)
+        shell.read(SHELL_TITLE_PROPERTY) { value -> runOnUiThread { if (!isDestroyed) exposeShellTitle(value as? String) } }
+    }
+
+    private fun exposeShellTitle(title: String?) {
         if (title.isNullOrEmpty()) {
             Log.w(TAG, "OVT: the QML root has no '$SHELL_TITLE_PROPERTY' property; no accessibility title")
             return
@@ -272,7 +371,95 @@ class MainActivity : AppCompatActivity() {
         val restore = pendingRestore
         pendingRestore = null
         Log.i(TAG, "OVT: restoring saved GUI state: ${restore?.length ?: 0} chars")
-        qtView.setProperty(SHELL_RESTORE_PROPERTY, restore ?: NO_SAVED_STATE)
+        shell.write(SHELL_RESTORE_PROPERTY, restore ?: NO_SAVED_STATE)
+    }
+
+    /**
+     * WI-A.452b (§11.5.6): the shell's File ▸ Open…, Welcome page, recent entries and export action come here
+     * (root signals), and every document opened here goes to the shell's Project by URI ([showInShell]).
+     */
+    private fun bindFiles() {
+        qtView.connectSignalListener(
+            SHELL_OPEN_SIGNAL,
+            Void::class.java,
+            QtSignalListener<Void> { _, _ -> runOnUiThread { onOpenRequested() } },
+        )
+        qtView.connectSignalListener(
+            SHELL_RECENT_SIGNAL,
+            String::class.java,
+            QtSignalListener<String> { _, uri -> runOnUiThread { onRecentOpenRequested(uri) } },
+        )
+        qtView.connectSignalListener(
+            SHELL_EXPORT_SIGNAL,
+            Void::class.java,
+            QtSignalListener<Void> { _, _ -> runOnUiThread { onExportRequested() } },
+        )
+        pushRecentToShell(recentFiles.entries)
+        pendingShellDocument?.let {
+            pendingShellDocument = null
+            shell.write(SHELL_DOCUMENT_PROPERTY, it)
+        }
+    }
+
+    @VisibleForTesting
+    internal fun onOpenRequested() {
+        if (isFinishing || isDestroyed) return
+        Log.i(TAG, "OVT: shell asks for the document picker")
+        filePicker.pick()
+    }
+
+    @VisibleForTesting
+    internal fun onRecentOpenRequested(uri: String?) {
+        if (isFinishing || isDestroyed || uri == null) return
+        val entry = recentFiles.entries.firstOrNull { it.uri.toString() == uri }
+        if (entry != null) filePicker.reopen(entry) else Log.w(TAG, "OVT: no recent entry for $uri")
+    }
+
+    @VisibleForTesting
+    internal fun onExportRequested() {
+        if (isFinishing || isDestroyed) return
+        Log.i(TAG, "OVT: shell asks to export the info JSON")
+        exportInfo()
+    }
+
+    /**
+     * Tests: a property of the QML root once it is READY (WI-A.452b), else null. Never blocks: it returns the value
+     * the last call's read brought back from the Qt thread and starts a new read, so a test polls it (any thread).
+     */
+    @VisibleForTesting
+    internal fun shellValue(name: String): Any? = if (shellReady) shell.refresh(name) else null
+
+    /** Tests: [shellValue] of a string property. */
+    @VisibleForTesting
+    internal fun shellProperty(name: String): String? = shellValue(name) as? String
+
+    /** Hands a document this Activity opened to the shell (now, or once the QML root is READY). */
+    private fun showInShell(opened: FilePicker.OpenedFile) {
+        // The local copy of GUI-AND-0001 is a file:// URI: the shell takes its path.
+        val location = if (opened.uri.scheme == "file") opened.uri.path ?: return else opened.uri.toString()
+        shellDocumentSeq += 1
+        val json =
+            JSONObject()
+                .put("uri", location)
+                .put("name", opened.displayName)
+                .put("seq", shellDocumentSeq)
+                .toString()
+        if (shellReady) shell.write(SHELL_DOCUMENT_PROPERTY, json) else pendingShellDocument = json
+    }
+
+    private fun pushRecentToShell(entries: List<RecentFiles.Entry>) {
+        if (!shellReady) return
+        val list = JSONArray()
+        for (e in entries) {
+            list.put(
+                JSONObject()
+                    .put("uri", e.uri.toString())
+                    .put("name", e.displayName)
+                    .put("codec", e.codec)
+                    .put("lastOpened", e.lastOpened),
+            )
+        }
+        shell.write(SHELL_RECENT_PROPERTY, list.toString())
     }
 
     /** Called by Qt (any thread) with the state the QML root published. */
@@ -319,8 +506,55 @@ class MainActivity : AppCompatActivity() {
     @VisibleForTesting
     internal fun applyUiStateForTest(json: String) {
         check(shellReady) { "the QML root is not READY" }
-        qtView.setProperty(SHELL_RESTORE_PROPERTY, json)
+        shell.write(SHELL_RESTORE_PROPERTY, json)
     }
+
+    /**
+     * Test hook (WindowInsetsTest, WI-A.451): where the Qt view sits in the window and what the QML root pads, so that
+     * a test can check that the view stays full-window at the origin (Qt 6.8 maps touches wrongly otherwise, see
+     * [keepInsideSystemBars]) and that the root's insets are the window's.
+     */
+    @VisibleForTesting
+    internal fun shellGeometryForTest(): ShellGeometry {
+        check(shellReady) { "the QML root is not READY" }
+        val location = IntArray(2).also { qtView.getLocationInWindow(it) }
+        val host = qtView.parent as View
+        val density = resources.displayMetrics.density.toDouble()
+
+        // The root's insets as the last poll read them (shellValue never blocks the UI thread on the Qt thread).
+        fun insetPx(name: String): Int = (((shellValue(name) as? Number)?.toDouble() ?: 0.0) * density).roundToInt()
+        return ShellGeometry(
+            viewLeft = location[0],
+            viewTop = location[1],
+            viewWidth = qtView.width,
+            viewHeight = qtView.height,
+            windowWidth = window.decorView.width,
+            windowHeight = window.decorView.height,
+            hostPadding = Insets.of(host.paddingLeft, host.paddingTop, host.paddingRight, host.paddingBottom),
+            windowInsets = windowInsets,
+            shellInsets =
+                Insets.of(
+                    insetPx(SHELL_INSET_LEFT_PROPERTY),
+                    insetPx(SHELL_INSET_TOP_PROPERTY),
+                    insetPx(SHELL_INSET_RIGHT_PROPERTY),
+                    insetPx(SHELL_INSET_BOTTOM_PROPERTY),
+                ),
+        )
+    }
+
+    /** What [shellGeometryForTest] returns; every value in px. */
+    @VisibleForTesting
+    internal data class ShellGeometry(
+        val viewLeft: Int,
+        val viewTop: Int,
+        val viewWidth: Int,
+        val viewHeight: Int,
+        val windowWidth: Int,
+        val windowHeight: Int,
+        val hostPadding: Insets,
+        val windowInsets: Insets,
+        val shellInsets: Insets,
+    )
 
     override fun onStart() {
         super.onStart()
@@ -363,7 +597,7 @@ class MainActivity : AppCompatActivity() {
     private fun pushWindowWidth(config: Configuration) {
         Log.i(TAG, "OVT: configuration screenWidthDp=${config.screenWidthDp} shellReady=$shellReady")
         if (shellReady && config.screenWidthDp != Configuration.SCREEN_WIDTH_DP_UNDEFINED) {
-            qtView.setProperty(SHELL_WIDTH_PROPERTY, config.screenWidthDp)
+            shell.write(SHELL_WIDTH_PROPERTY, config.screenWidthDp)
         }
     }
 
@@ -420,6 +654,7 @@ class MainActivity : AppCompatActivity() {
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
     // cancelled on onDestroy with isFinishing).
     override fun onDestroy() {
+        shell.close()
         filePicker.shutdown()
         exporter.shutdown()
         copyPrompt.cancel()
@@ -445,7 +680,7 @@ class MainActivity : AppCompatActivity() {
      */
     override fun isChangingConfigurations(): Boolean = keepQtAlive || super.isChangingConfigurations()
 
-    private companion object {
+    internal companion object {
         const val TAG = "OVT"
 
         /** Longest wait of a deferred [finish] for Qt's start-up action. */
@@ -453,6 +688,9 @@ class MainActivity : AppCompatActivity() {
 
         /** Top margin of the HDR surface as a share of the window height, until WI-A.400 follows the Picture panel. */
         const val SHELL_HEADER_FRACTION = 0.25f
+
+        /** Height of the shell's status bar on touch (§11.5.4 hit height), kept clear by the debug overlay. */
+        const val STATUS_BAR_DP = 56
 
         /**
          * Headroom asked of the compositor for the test pattern (API 35+): the full-screen picture value of §10.4.3,
@@ -472,11 +710,28 @@ class MainActivity : AppCompatActivity() {
         /** Root property of AndroidShell.qml taking Configuration.screenWidthDp (WI-A.451). */
         const val SHELL_WIDTH_PROPERTY = "configurationWidthDp"
 
+        /** Root properties of AndroidShell.qml taking the system-bar insets in dp (WI-A.451, see keepInsideSystemBars). */
+        const val SHELL_INSET_LEFT_PROPERTY = "insetLeft"
+        const val SHELL_INSET_TOP_PROPERTY = "insetTop"
+        const val SHELL_INSET_RIGHT_PROPERTY = "insetRight"
+        const val SHELL_INSET_BOTTOM_PROPERTY = "insetBottom"
+
         /** Root signal of AndroidShell.qml carrying the GUI state as JSON after each change (WI-A.455). */
         const val SHELL_STATE_SIGNAL = "uiStateSaved"
 
         /** Root property of AndroidShell.qml taking the saved GUI state, or [NO_SAVED_STATE] (WI-A.455). */
         const val SHELL_RESTORE_PROPERTY = "restoredState"
+
+        /** Root signals of AndroidShell.qml: the picker, a recent entry (its URI) and export (WI-A.452b). */
+        const val SHELL_OPEN_SIGNAL = "openRequested"
+        const val SHELL_RECENT_SIGNAL = "recentOpenRequested"
+        const val SHELL_EXPORT_SIGNAL = "exportRequested"
+
+        /** Root property of AndroidShell.qml taking each opened document as JSON {uri, name, seq} (WI-A.452b). */
+        const val SHELL_DOCUMENT_PROPERTY = "openedDocument"
+
+        /** Root property of AndroidShell.qml taking the recent list as a JSON array (WI-A.452b). */
+        const val SHELL_RECENT_PROPERTY = "recentDocuments"
 
         /** What [SHELL_RESTORE_PROPERTY] gets when there is nothing to restore. */
         const val NO_SAVED_STATE = "{}"

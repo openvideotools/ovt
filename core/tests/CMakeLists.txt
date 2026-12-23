@@ -107,9 +107,10 @@ add_subdirectory(plugins) # WI-2.520: the fake (abi_version 2) plugin
 add_subdirectory(api) # WI-1.130: ovt_stream_unit_bytes
 add_subdirectory(bitreader)
 add_subdirectory(cache)
+add_subdirectory(color) # WI-3.532: ovt_hdr_measure over synthetic pictures
 add_subdirectory(container)
 add_subdirectory(demux) # WI-1.230: the libavformat Demuxer; WI-1.231: the unit splitter
-add_subdirectory(decode) # WI-2.171c: the playback host behind ovt/decode.h
+add_subdirectory(decode) # WI-2.171c: the playback host behind ovt/decode.h; WI-4.106a: the D.3.19 picture hashes
 # Before fuzz: fuzz_syntax_stream links ovt_syntax_golden, which the licence manifest must know when fuzz/ ends.
 add_subdirectory(syntax)
 add_subdirectory(fuzz) # WI-0.557: libFuzzer targets and their replay tests
@@ -122,6 +123,7 @@ add_subdirectory(model)
 
 # ---- Schema code generation (WI-0.003) ---------------------------------------------------------------
 add_subdirectory(schema)
+add_subdirectory(verify) # WI-4.596: picture hash verification over the corrupt set
 
 # ---- Third-party probes (build scripts of chapter 13 §13.3) ---------------------------------------
 # WI-0.011: tp::dav1d (Meson wrapper) links into a test that calls dav1d_version().

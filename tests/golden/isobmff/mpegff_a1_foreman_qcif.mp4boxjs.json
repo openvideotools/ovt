@@ -147,7 +147,7 @@
   "size": 103
  },
  {
-  "header_length": 16,
+  "header_length": 8,
   "offset": 422,
   "path": "moov/trak[1]/mdia/minf/stbl/stsd/mp4a",
   "size": 87
@@ -321,7 +321,7 @@
   "size": 183
  },
  {
-  "header_length": 16,
+  "header_length": 8,
   "offset": 3707,
   "path": "moov/trak[2]/mdia/minf/stbl/stsd/mp4v",
   "size": 167
@@ -504,7 +504,7 @@
   "size": 84
  },
  {
-  "header_length": 16,
+  "header_length": 8,
   "offset": 6131,
   "path": "moov/trak[3]/mdia/minf/stbl/stsd/mp4s",
   "size": 68
@@ -689,7 +689,7 @@
   "size": 76
  },
  {
-  "header_length": 16,
+  "header_length": 8,
   "offset": 6599,
   "path": "moov/trak[4]/mdia/minf/stbl/stsd/mp4s",
   "size": 60

@@ -9,6 +9,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <unistd.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -46,7 +47,9 @@ nlohmann::json expected(const std::string& pattern) {
 }
 
 std::string temp_png(const std::string& name) {
-  return (std::filesystem::temp_directory_path() / ("ovt_test_export_" + name + ".png")).string();
+  return (std::filesystem::temp_directory_path() /
+          ("ovt_test_export_" + name + "_" + std::to_string(::getpid()) + ".png"))
+      .string();
 }
 
 std::vector<uint8_t> read_bytes(const std::string& path) {

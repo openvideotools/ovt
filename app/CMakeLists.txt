@@ -15,17 +15,18 @@
 find_package(Qt6 6.4 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2)
 
 # The Picture panel's PictureHost (WI-1.405) is a QQuickRhiItem (Qt 6.7+) drawing libovt-render's offscreen texture
-# with a passthrough shader compiled by Qt Shader Tools. Distro builds with an older Qt, builds without ovt_render and
-# Android (its EMBEDDED host is WI-A.403) get the panel without it: Platform.pictureHostAvailable is false there.
+# with a passthrough shader compiled by Qt Shader Tools. On Android it draws through the shared-context GL interop of
+# WI-A.403 (picture_host_android.cpp). Distro builds with an older Qt and builds without ovt_render get the panel
+# without it: Platform.pictureHostAvailable is false there.
 set(OVT_STUDIO_PICTURE_HOST OFF)
-if(NOT ANDROID AND TARGET ovt::render AND Qt6_VERSION VERSION_GREATER_EQUAL 6.7)
+if(TARGET ovt::render AND Qt6_VERSION VERSION_GREATER_EQUAL 6.7)
   find_package(Qt6 COMPONENTS ShaderTools QUIET)
   if(TARGET Qt6::ShaderTools OR COMMAND qt_add_shaders)
     set(OVT_STUDIO_PICTURE_HOST ON)
   else()
     message(STATUS "Qt Shader Tools not found: OVT Studio builds without the PictureHost item")
   endif()
-elseif(NOT ANDROID)
+else()
   message(STATUS "OVT Studio builds without the PictureHost item (needs Qt >= 6.7 and OVT_BUILD_RENDER)")
 endif()
 
@@ -42,8 +43,8 @@ if(NOT ANDROID AND Qt6_VERSION VERSION_GREATER_EQUAL 6.8)
 endif()
 
 # The NATIVE-mode host (WI-1.463, §11.2.1): portable in native_surface_host.cpp; the macOS backend (child
-# QWindow(MetalSurface) -> CAMetalLayer) is Objective-C++ with ARC. Other desktops have no backend in phase 1 (the
-# Linux host is WI-4.450). Also used by app/tests.
+# QWindow(MetalSurface) -> CAMetalLayer) is Objective-C++ with ARC; the Linux backend (child QWindow(VulkanSurface),
+# WI-4.450b) needs a Qt built with Vulkan. Also used by app/tests.
 if(APPLE)
   enable_language(OBJCXX)
 endif()
@@ -56,6 +57,13 @@ function(ovt_studio_add_native_host target)
     set_source_files_properties("${mm}" PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
     set_target_properties(${target} PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED ON)
     target_link_libraries(${target} PRIVATE "-framework AppKit" "-framework QuartzCore")
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+    get_target_property(qt_gui_features Qt6::Gui QT_ENABLED_PUBLIC_FEATURES)
+    if("vulkan" IN_LIST qt_gui_features)
+      target_sources(${target} PRIVATE "${app_dir}/src/platform/linux_child_window.h"
+                                       "${app_dir}/src/platform/linux_child_window.cpp")
+      target_compile_definitions(${target} PRIVATE OVT_LINUX_NATIVE_HOST=1)
+    endif()
   endif()
 endfunction()
 
@@ -98,10 +106,12 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/ShortcutLayer.qml"
       "${app_dir}/qml/Dialogs.qml"
       "${app_dir}/qml/dialogs/GotoDialog.qml"
+      "${app_dir}/qml/dialogs/ExportDialog.qml"
       "${app_dir}/qml/dialogs/SpecRefPopup.qml"
       "${app_dir}/qml/dialogs/PreferencesDialog.qml"
       "${app_dir}/qml/dialogs/KeymapDialog.qml"
       "${app_dir}/qml/dialogs/OpenAsDialog.qml"
+      "${app_dir}/qml/dialogs/FileChooser.qml"
       "${app_dir}/qml/dialogs/RawFormatDialog.qml"
       "${app_dir}/qml/dialogs/SampleStreamsDialog.qml"
       "${app_dir}/qml/WelcomePage.qml"
@@ -116,23 +126,38 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/StatisticsPanel.qml"
       "${app_dir}/qml/panels/SelectionInfoPanel.qml"
       "${app_dir}/qml/panels/BlockSamplesPanel.qml"
+      "${app_dir}/qml/panels/BufferPanel.qml"
       "${app_dir}/qml/panels/PicturePanel.qml"
       "${app_dir}/qml/panels/HdrPanel.qml"
       "${app_dir}/qml/panels/LegendPanel.qml"
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
       "${app_dir}/qml/panels/SyntaxPanel.qml"
+      "${app_dir}/qml/panels/ContainerPanel.qml"
       "${app_dir}/qml/controls/BitRibbon.qml"
       "${app_dir}/qml/controls/AnalysisPendingBand.qml"
-      "${app_dir}/qml/controls/ToneMapBadge.qml")
+      "${app_dir}/qml/controls/ToneMapBadge.qml"
+      "${app_dir}/qml/controls/SyncLockRow.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
   if(OVT_STUDIO_PICTURE_HOST)
-    list(APPEND qml_files "${app_dir}/qml/panels/PictureView.qml")
+    list(APPEND qml_files "${app_dir}/qml/panels/PictureView.qml" "${app_dir}/qml/panels/DualViewPanel.qml")
     set(picture_sources
-        "${app_dir}/src/picture_frame.h" "${app_dir}/src/picture_host.h" "${app_dir}/src/picture_host.cpp"
-        "${app_dir}/src/picture_overlays.h" "${app_dir}/src/picture_overlays.cpp"
-        "${app_dir}/src/picture_overlay_feed.h" "${app_dir}/src/picture_overlay_feed.cpp")
+        "${app_dir}/src/picture_frame.h"
+        "${app_dir}/src/picture_host.h"
+        "${app_dir}/src/picture_host.cpp"
+        "${app_dir}/src/picture_host_android.h"
+        "${app_dir}/src/picture_overlays.h"
+        "${app_dir}/src/picture_overlays.cpp"
+        "${app_dir}/src/picture_overlay_feed.h"
+        "${app_dir}/src/picture_overlay_feed.cpp")
+    if(ANDROID)
+      # The §10.2.2 Android row (WI-A.403): the shared EGL context lives with the JNI glue's native sources.
+      # picture_selftest.cpp: WI-A.403's on-device acceptance check (debuggable APKs, behind a system property).
+      list(APPEND picture_sources "${app_dir}/src/picture_host_android.cpp" "${app_dir}/src/picture_selftest.h"
+           "${app_dir}/src/picture_selftest.cpp" "${PROJECT_SOURCE_DIR}/android/app/src/main/cpp/gl_share.h"
+           "${PROJECT_SOURCE_DIR}/android/app/src/main/cpp/gl_share.cpp")
+    endif()
   endif()
   # The Statistics panel's charts are Qt Graphs 2D (GraphsView, Qt >= 6.8); StatisticsCharts.qml exists only where the
   # module does (the panel loads it by URL and shows the table alone otherwise).
@@ -142,7 +167,9 @@ function(ovt_studio_add_qml_module target)
   # Android reads its Configuration, input devices and windowing mode in platform_android.cpp (WI-A.451).
   set(platform_sources "")
   if(ANDROID)
-    set(platform_sources "${app_dir}/src/platform/platform_android.cpp")
+    set(platform_sources
+        "${app_dir}/src/platform/platform_android.cpp" "${app_dir}/src/platform/shell_bridge_android.h"
+        "${app_dir}/src/platform/shell_bridge_android.cpp")
   endif()
   # The dock manager (WI-1.451). Floating windows are compiled out of Android builds, not just hidden (§11.5.2).
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)
@@ -182,6 +209,10 @@ function(ovt_studio_add_qml_module target)
     SOURCES
     "${app_dir}/src/platform/platform.h"
     "${app_dir}/src/platform/platform.cpp"
+    "${app_dir}/src/platform/android_content.h"
+    "${app_dir}/src/platform/android_content.cpp"
+    "${app_dir}/src/platform/shell_bridge.h"
+    "${app_dir}/src/platform/shell_bridge.cpp"
     ${platform_sources}
     "${app_dir}/src/settings.h"
     "${app_dir}/src/settings.cpp"
@@ -237,6 +268,10 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/selection_info_model.cpp"
     "${app_dir}/src/models/block_grid_model.h"
     "${app_dir}/src/models/block_grid_model.cpp"
+    "${app_dir}/src/models/hrd_model.h"
+    "${app_dir}/src/models/hrd_model.cpp"
+    "${app_dir}/src/export_actions.h"
+    "${app_dir}/src/export_actions.cpp"
     "${app_dir}/src/fb_reflection.h"
     "${app_dir}/src/fb_reflection.cpp"
     "${app_dir}/src/dock/dock_model.h"
@@ -251,6 +286,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/platform/android_state.cpp"
     "${app_dir}/src/compare_controller.h"
     "${app_dir}/src/compare_controller.cpp"
+    "${app_dir}/src/dual_view_controller.h"
+    "${app_dir}/src/dual_view_controller.cpp"
     "${app_dir}/src/render_stub.h"
     "${app_dir}/src/render_stub.cpp"
     "${app_dir}/src/models/hdr_metadata_model.h"
@@ -265,6 +302,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/syntax_glossary.cpp"
     "${app_dir}/src/models/syntax_tree_model.h"
     "${app_dir}/src/models/syntax_tree_model.cpp"
+    "${app_dir}/src/models/container_tree_model.h"
+    "${app_dir}/src/models/container_tree_model.cpp"
     "${app_dir}/src/models/syntax_filter_proxy.h"
     "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
@@ -291,8 +330,13 @@ function(ovt_studio_add_qml_module target)
                                           "$<BUILD_INTERFACE:ovt_schemas>" ovt::flags)
   # No QSettings anywhere in app/ (D8) and no Qt keyword macros (the headers use Q_SIGNALS).
   target_compile_definitions(${target} PRIVATE QT_NO_KEYWORDS)
-  if(APPLE)
-    ovt_studio_add_native_host(${target}) # the .mm backend; the portable part is in SOURCES above
+  if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
+    ovt_studio_add_native_host(${target}) # the platform backend; the portable part is in SOURCES above
+  endif()
+  # platform_android.cpp re-reads the display density through Qt's QPA interface (<qpa/qwindowsysteminterface.h>,
+  # Qt6::GuiPrivate's include path), because Qt 6.8 embedded in QtQuickView leaves high-DPI scaling off (§11.5.4).
+  if(ANDROID)
+    target_link_libraries(${target} PRIVATE Qt6::GuiPrivate)
   endif()
   if(OVT_STUDIO_GRAPHS)
     target_link_libraries(${target} PRIVATE Qt6::Graphs)
@@ -313,6 +357,11 @@ function(ovt_studio_add_qml_module target)
     target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/render/src")
     target_compile_definitions(${target} PRIVATE OVT_HAVE_PICTURE_HOST=1)
     ovt_studio_add_picture_shaders(${target})
+    if(ANDROID)
+      # gl_share.h, and the NDK's EGL and GLES 3.0 for the shared context and its fence (WI-A.403).
+      target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/android/app/src/main/cpp")
+      target_link_libraries(${target} PRIVATE EGL GLESv3)
+    endif()
   endif()
 endfunction()
 
@@ -449,6 +498,10 @@ elseif(ANDROID)
   qt_policy(SET QTP0002 NEW)
   set_property(TARGET ovt_studio APPEND PROPERTY QT_ANDROID_EXTRA_LIBS "$<TARGET_FILE:ovt_core>"
                                                  "$<TARGET_FILE:ovt_jni>")
+  if(TARGET ovt_render)
+    # The renderer of the Picture panel's EMBEDDED mode (WI-A.403).
+    set_property(TARGET ovt_studio APPEND PROPERTY QT_ANDROID_EXTRA_LIBS "$<TARGET_FILE:ovt_render>")
+  endif()
   # Nothing links ovt_jni (the JVM loads it), so make sure it is built before androiddeployqt packages it.
   add_dependencies(ovt_studio ovt_jni)
 else()

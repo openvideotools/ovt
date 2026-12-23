@@ -394,3 +394,7 @@ X(CNT_EBML_0002, "CNT-EBML-0002", Warning, "unknown-size element `id` outside `S
 X(CNT_EBML_0003, "CNT-EBML-0003", Error, "element `id` extends past its parent / EOF (truncated)", "RFC 8794 §6")
 X(CNT_EBML_0004, "CNT-EBML-0004", Warning, "`CRC-32` element mismatch in master `id`", "RFC 8794 §11.3.1")
 X(CNT_EBML_0005, "CNT-EBML-0005", Info, "element id `0x…` not in the Matroska schema (shown as hex)", "RFC 9559")
+// WI-4.202 (#1213): model-level EBML findings, raised by the Matroska model.
+X(CNT_EBML_0006, "CNT-EBML-0006", Warning, "value of element `id` has size `n`, invalid for type `t` (the element stays opaque: `payload_span`, no `Field`)", "RFC 8794 §7")
+X(CNT_EBML_0007, "CNT-EBML-0007", Warning, "EBML walk stopped at the `{depth|node}` bound (`limit`) (analogue of CNT-0105/CNT-0111; `WalkResult.bound_hit` set)", "")
+X(CNT_EBML_0008, "CNT-EBML-0008", Warning, "mandatory element `name` missing in `parent` (`min_occurs ≥ 1` per `EbmlElementDef`)", "RFC 8794 §11.1")

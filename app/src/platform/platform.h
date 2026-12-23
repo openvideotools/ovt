@@ -62,6 +62,11 @@ class Platform : public QObject {
   // (AndroidShell.qml `configurationWidthDp`): a resize recreates no Activity and is not otherwise seen in time.
   Q_INVOKABLE void refresh(double window_width_dp = 0);
 
+  // The Android shell's root registers itself as the target of MainActivity's property writes, which the bridge
+  // moves to the Qt thread (shell_bridge.h; WI-A.452b, #1255). isGuiThread() lets QML handlers check where they run.
+  Q_INVOKABLE static void attachShell(QObject* root);
+  Q_INVOKABLE static bool isGuiThread();
+
  Q_SIGNALS:
   void hasHoverChanged();
   void widthDpChanged();
@@ -95,6 +100,12 @@ class Platform : public QObject {
   // before the first window. Order of precedence: QSG_RHI_BACKEND / QT_QUICK_BACKEND (Qt's own, left alone),
   // OVT_RHI, the software scene graph on the offscreen platform, the per-platform default.
   static void selectGraphicsApi();
+
+  // Adds VK_EXT_hdr_metadata to QT_VULKAN_DEVICE_EXTENSIONS, on every platform, so that a Vulkan Qt Quick device
+  // enables it wherever the GPU offers it (Qt enables only the supported subset). The renderer imports Qt's device
+  // (VulkanSharedDevice) with the extension whenever the device offers it (§10.3.6 swapchain hint; WI-4.450b), so
+  // the two lists must agree. Call before the first window exists.
+  static void requestVulkanDeviceExtensions();
 
  private:
   // Android: Configuration.screenWidthDp of the Activity (when `read_width`), the input devices and the multi-window

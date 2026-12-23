@@ -18,10 +18,16 @@
 
 #include "ovt/color.h"
 #include "ovt_container_generated.h"
+#include "stream_session.h"
 #include "syntax/common/h273_names.h"
 
 #ifdef OVT_HAVE_PICTURE_HOST
 #include "ovt/render/display_caps.h"
+#endif
+#if defined(OVT_LINUX_NATIVE_HOST)
+#include <QLatin1String>
+
+#include "platform/linux_child_window.h"
 #endif
 
 namespace ovt::app {
@@ -241,11 +247,59 @@ void HdrMetadataModel::setInput(HdrInput input) {
   Q_EMIT metadataChanged();
 }
 
+void HdrMetadataModel::setSessions(QObject* sessions) {
+  if (sessions_ == sessions) {
+    return;
+  }
+  if (sessions_ != nullptr) {
+    disconnect(sessions_, nullptr, this, nullptr);
+  }
+  sessions_ = sessions;
+  if (auto* streams = qobject_cast<StreamSessions*>(sessions_); streams != nullptr) {
+    connect(streams, &StreamSessions::activeChanged, this, &HdrMetadataModel::on_sessions_changed);
+    connect(streams, &StreamSessions::indexReady, this, &HdrMetadataModel::on_sessions_changed);
+  }
+  on_sessions_changed();
+}
+
+void HdrMetadataModel::on_sessions_changed() {
+  auto* streams = qobject_cast<StreamSessions*>(sessions_);
+  StreamSession* session = streams != nullptr ? streams->activeSession() : nullptr;
+  if (session != nullptr && session->state() != StreamSession::State::Ready) {
+    session = nullptr;
+  }
+  if (session == shown_session_ && (session != nullptr || !has_)) {
+    return;  // the same file: keep the table (and a hand-fed one while no file is active)
+  }
+  // Switch and close: the previous file's rows go before anything else is shown, so none survive a switch.
+  shown_session_ = session;
+  clear();
+  if (session == nullptr) {
+    return;
+  }
+  if (!setHdrMetadata(session->hdrMetadata())) {
+    unavailable_ = session->hdrUnavailable().isEmpty() ? QStringLiteral("the core returned no HDR metadata table")
+                                                       : session->hdrUnavailable();
+    Q_EMIT metadataChanged();
+  }
+}
+
+QString HdrMetadataModel::empty_text() const {
+  if (has_) {
+    return {};
+  }
+  if (shown_session_ == nullptr) {
+    return tr("No HDR metadata (open a file).");
+  }
+  return tr("No HDR metadata for this file: %1").arg(unavailable_);
+}
+
 void HdrMetadataModel::clear() {
   beginResetModel();
   input_ = HdrInput{};
   has_ = false;
   rows_.clear();
+  unavailable_.clear();
   endResetModel();
   Q_EMIT metadataChanged();
 }
@@ -292,7 +346,7 @@ void HdrMetadataModel::rebuild() {
   // The code of the core's consistency diagnostic, which marks the colour rows (§11.3.14 consistency ⚠).
   QString mismatch_code;
   for (const HdrDiagnostic& d : input_.diagnostics) {
-    if (d.code == QLatin1String("DEC-HDR-0001")) {
+    if (d.code == QLatin1String("CNT-5001")) {  // the container colr/VUI disagreement (#1269)
       mismatch_code = d.code;
       break;
     }
@@ -495,7 +549,28 @@ DisplayCapsInfo DisplayCapsModel::default_probe() {
 #ifdef OVT_HAVE_PICTURE_HOST
   // OffscreenTexture: the probe looks at the main screen (the EMBEDDED Picture's window). The NATIVE host (WI-1.463)
   // passes its own target when it exists.
-  const render::DisplayCaps caps = render::display_probe(render::DisplayTarget{});
+  render::DisplayCaps caps = render::display_probe(render::DisplayTarget{});
+#if defined(OVT_LINUX_NATIVE_HOST)
+  QString probe_error;
+  // §10.4.5 step 3 on Linux needs a VkSurfaceKHR on the display (WI-4.450b): a hidden probe window's, Wayland only
+  // (display_probe() already answers "X11 session" and the like without one).
+  const QString platform = QGuiApplication::platformName();
+  if (platform == QLatin1String("wayland") || platform.startsWith(QLatin1String("wayland-"))) {
+    QString why;
+    const bool probed = with_linux_probe_surface(
+        [&caps](void* surface, void* instance) {
+          render::DisplayTarget where;
+          where.kind = render::DisplayTarget::Kind::VulkanSurface;
+          where.native = surface;
+          where.native2 = instance;
+          caps = render::display_probe(where);
+        },
+        why);
+    if (!probed) {
+      probe_error = QStringLiteral("HDR surface probe failed: %1").arg(why);
+    }
+  }
+#endif
   info.hdr_capable = caps.hdr_capable;
   info.hdr_active = caps.hdr_active;
   info.headroom = caps.headroom;
@@ -510,7 +585,11 @@ DisplayCapsInfo DisplayCapsModel::default_probe() {
   info.wide_gamut = caps.wide_gamut;
   info.primaries_name = QString::fromUtf8(static_cast<const char*>(caps.primaries_name));
   info.source = QString::fromUtf8(static_cast<const char*>(caps.source));
+#if defined(OVT_LINUX_NATIVE_HOST)
+  info.reason = probe_error.isEmpty() ? QString::fromUtf8(static_cast<const char*>(caps.reason)) : probe_error;
+#else
   info.reason = QString::fromUtf8(static_cast<const char*>(caps.reason));
+#endif
   info.platform_detail = QString::fromUtf8(static_cast<const char*>(caps.platform_detail));
 #else
   info.reason = QStringLiteral("this build has no libovt-render (no display probe)");

@@ -97,6 +97,11 @@ void chroma_size(uint8_t chroma_format, uint32_t width, uint32_t height, uint32_
 
 }  // namespace
 
+bool table_can_skip_film_grain(const ovt_PlaybackDecoderApi& table) noexcept {
+  constexpr size_t kCapsEnd = offsetof(ovt_PlaybackDecoderApi, caps) + sizeof(ovt_PlaybackDecoderApi::caps);
+  return table.struct_size >= kCapsEnd && (table.caps & OVT_PLAYBACK_CAP_NO_FILM_GRAIN) != 0;
+}
+
 bool parse_decoder_id(const char* id, uint8_t codec, HostOptions* out) {
   if (id == nullptr || out == nullptr) {
     return false;
@@ -221,19 +226,45 @@ uint32_t PlaybackHost::frame_count() const noexcept {
   return frames != nullptr ? frames->size() : 0U;
 }
 
-// §7.6.3 "Where the decoders live" (1.0-rc84): builtin first, then the registered plugin's table, else DEC-PLUGIN-0001.
+namespace {
+
+// §7.6.3 "Where the decoders live" (1.0-rc84): builtin first, then the registered plugin's table, else nullptr.
+const ovt_PlaybackDecoderApi* resolve_table(uint8_t codec) {
+  const ovt_PlaybackDecoderApi* table = ovt_playback_decoder_v1_builtin();
+  if (table != nullptr && table->supports(codec) != 0) {
+    return table;
+  }
+  const ovt::analysis::LoadedPlugin* plugin = ovt::analysis::PluginRegistry::instance().find("ffmpeg");
+  if (plugin != nullptr && plugin->playback != nullptr && plugin->playback->supports(codec) != 0) {
+    return plugin->playback;
+  }
+  return nullptr;
+}
+
+// The id a required hardware path would report ("ffmpeg:av1_vaapi"; "ffmpeg:av1 (hardware)" when the mask names no
+// single path), for the DEC-PLAY-0003 message of an AV1 open that must skip grain on hardware (#1207).
+std::string hardware_id(const std::string& codec_name, uint32_t hw_mask) {
+  const auto* path = std::ranges::find_if(kHwPaths, [&](const HwPathName& p) { return p.mask == hw_mask; });
+  return "ffmpeg:" + codec_name + (path != kHwPaths.end() ? std::string(path->suffix) : " (hardware)");
+}
+
+}  // namespace
+
 ovt_status PlaybackHost::open_table(const HostOptions& options, HostError* err) {
   const auto codec = static_cast<uint8_t>(stream_->codec);
-  const ovt_PlaybackDecoderApi* table = ovt_playback_decoder_v1_builtin();
-  if (table == nullptr || table->supports(codec) == 0) {
-    table = nullptr;
-    const ovt::analysis::LoadedPlugin* plugin = ovt::analysis::PluginRegistry::instance().find("ffmpeg");
-    if (plugin != nullptr && plugin->playback != nullptr && plugin->playback->supports(codec) != 0) {
-      table = plugin->playback;
-    }
-  }
+  const ovt_PlaybackDecoderApi* table = resolve_table(codec);
   if (table == nullptr) {
     set_error(err, "DEC-PLUGIN-0001", fmt::format("decoder plugin not installed ({})", codec_name_));
+    return OVT_E_UNSUPPORTED;
+  }
+  // OVT_FILM_GRAIN_SKIP on AV1 (§7.6.3 host rule, WI-1.507d, #1207): hardware AV1 paths apply grain without a switch,
+  // so hardware required is refused here and hardware preferred becomes the software path; a table whose caps lack the
+  // bit would ignore the flag and apply grain silently, so it is refused after open() names the decoder (no picture
+  // is decoded before then).
+  const bool skip_grain = options.skip_film_grain && codec == kCodecAv1;
+  if (skip_grain && options.prefer_hw == OVT_PLAYBACK_REQUIRE_HW) {
+    set_error(err, "DEC-PLAY-0003",
+              fmt::format("decoder {} cannot disable film grain", hardware_id(codec_name_, options.hw_mask)));
     return OVT_E_UNSUPPORTED;
   }
   ovt_PlaybackOpen open{};
@@ -241,6 +272,16 @@ ovt_status PlaybackHost::open_table(const HostOptions& options, HostError* err) 
   open.codec = codec;
   open.prefer_hw = options.prefer_hw;
   open.hw_mask = options.hw_mask;
+  if (skip_grain) {
+    if (options.prefer_hw == OVT_PLAYBACK_PREFER_HW) {
+      ovt::log::write(ovt::log::Level::Info, kModule, "",
+                      "playback: film grain off, so the av1 hardware path is not tried; using the software decoder");
+    }
+    open.prefer_hw = OVT_PLAYBACK_SOFTWARE;
+    if (table_can_skip_film_grain(*table)) {
+      open.open_flags |= OVT_PLAYBACK_OPEN_NO_FILM_GRAIN;
+    }
+  }
   open.timebase_num = 1;  // pts = dts = opaque = decode_index (#1055); the real timing comes from the StreamIndex
   // codec_private stays NULL: an avcC / hvcC record would switch libavcodec to length-prefixed parsing (§7.6.3 note).
   open.timebase_den = 1;
@@ -278,6 +319,10 @@ ovt_status PlaybackHost::open_table(const HostOptions& options, HostError* err) 
     set_error(err, "DEC-PLUGIN-0001", "decoder plugin not installed (dav1d): this libavcodec has no libdav1d");
     return OVT_E_UNSUPPORTED;
   }
+  if (skip_grain && (open.open_flags & OVT_PLAYBACK_OPEN_NO_FILM_GRAIN) == 0) {
+    set_error(err, "DEC-PLAY-0003", fmt::format("decoder {} cannot disable film grain", id_));
+    return OVT_E_UNSUPPORTED;
+  }
   return OVT_OK;
 }
 
@@ -313,6 +358,9 @@ ovt_status PlaybackHost::restart_at(int rap, HostError* err) {
   pushed_since_rap_ = 0;
   rejected_since_rap_ = 0;
   emitted_since_rap_ = 0;
+  pushed_since_output_ = 0;
+  rejected_since_output_ = 0;
+  first_since_output_ = -1;
   prefix_units_.clear();
   const auto* frame = index().frames()->Get(static_cast<uint32_t>(rap));
   if (frame->units() == nullptr || frame->units()->empty()) {
@@ -421,11 +469,15 @@ ovt_status PlaybackHost::push_units(std::span<const uint32_t> units, uint32_t de
   const uint32_t flags = index().frames()->Get(decode_index)->is_rap() ? OVT_PLAYBACK_PKT_KEY : 0U;
   const ovt_status st = api_->push(dec_, packet_.data(), packet_.size(), tag, tag, tag, flags);
   ++pushed_since_rap_;
+  if (pushed_since_output_++ == 0) {
+    first_since_output_ = static_cast<int>(decode_index);
+  }
   if (st == OVT_OK) {
     return OVT_OK;
   }
   if (st == OVT_E_CORRUPT) {  // DEC-PLAY-0001 (#1055, rc86): decoding goes on
     ++rejected_since_rap_;
+    ++rejected_since_output_;
     ovt::log::write(ovt::log::Level::Warn, kModule, "DEC-PLAY-0001",
                     fmt::format("access unit rejected by the playback decoder (decode index {})", decode_index));
     return OVT_OK;
@@ -561,6 +613,8 @@ ovt_status PlaybackHost::pull_ready(HostError* err) {
     if (frame.ref == nullptr) {
       return OVT_OK;
     }
+    pushed_since_output_ = 0;
+    rejected_since_output_ = 0;
     const int d = resolve_decode_index(frame);
     ovt_Picture* pic = nullptr;
     if (d < 0 || !wrap(frame, d, &pic)) {
@@ -640,6 +694,24 @@ ovt_status PlaybackHost::feed_next(HostError* err) {
   return push_frame(d, err);
 }
 
+// The status of next() at the end of the stream: OVT_OK, or OVT_E_CORRUPT when the decode yielded no picture.
+ovt_status PlaybackHost::end_of_stream(HostError* err) const {
+  // §7.6.3: a table may take an access unit it cannot decode without an error (libavcodec logs a missing PPS and
+  // goes on), so access units pushed since the last output frame with no picture from them are corrupt too
+  // (#1190), as is a random access period whose every access unit was rejected.
+  if (pushed_since_output_ > 0) {
+    set_error(err, "DEC-PLAY-0001",
+              fmt::format("no picture decoded from the {} access units since frame {} ({} rejected)",
+                          pushed_since_output_, first_since_output_, rejected_since_output_));
+    return OVT_E_CORRUPT;
+  }
+  if (emitted_since_rap_ == 0 && rejected_since_rap_ > 0 && rejected_since_rap_ == pushed_since_rap_) {
+    set_error(err, "DEC-PLAY-0001", fmt::format("every access unit since frame {} was rejected", current_rap_));
+    return OVT_E_CORRUPT;
+  }
+  return OVT_OK;
+}
+
 ovt_status PlaybackHost::next(ovt_Picture** out, HostError* err) {
   *out = nullptr;
   for (;;) {
@@ -656,11 +728,7 @@ ovt_status PlaybackHost::next(ovt_Picture** out, HostError* err) {
       return OVT_OK;
     }
     if (ended_) {
-      if (emitted_since_rap_ == 0 && rejected_since_rap_ > 0 && rejected_since_rap_ == pushed_since_rap_) {
-        set_error(err, "DEC-PLAY-0001", fmt::format("every access unit since frame {} was rejected", current_rap_));
-        return OVT_E_CORRUPT;
-      }
-      return OVT_OK;  // end of stream
+      return end_of_stream(err);
     }
     if (!flushed_) {
       if (const ovt_status st = feed_next(err); st != OVT_OK) {

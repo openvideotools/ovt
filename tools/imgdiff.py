@@ -13,9 +13,12 @@ tile has a mean absolute difference above 12/255. The SSIM tolerates sub-pixel a
 catches a small layout break that barely moves the global SSIM.
 
 ``hdr-parity`` (renderer against mpv, 14.4.15): both images are converted to linear light in nits (16-bit PNG: ST 2084
-EOTF, BT.2020 primaries; 8-bit PNG: BT.1886 with 203 nits for white, BT.709 primaries unless ``--sdr-primaries
-bt2020``), and compared per pixel with Delta E ITP (ITU-R BT.2124). It reports mean, p99 and max; it passes when
-``p99 <= --p99-max`` (default 1.0) and, if given, ``mean <= --mean-max``.
+EOTF, BT.2020 primaries; 8-bit PNG: 203 nits for white, BT.709 primaries unless ``--sdr-primaries bt2020``), and
+compared per pixel with Delta E ITP (ITU-R BT.2124). It reports mean, p99 and max; it passes when
+``p99 <= --p99-max`` (default 1.0) and, if given, ``mean <= --mean-max``. The 8-bit transfer is ``--sdr-transfer``:
+``bt1886`` (gamma 2.4, zero black), ``srgb`` (IEC 61966-2-1), or ``auto`` (default), which takes ``srgb`` for a PNG
+with an ``sRGB`` chunk or a ``cICP`` transfer of 13 (OVT's ``SdrPng8`` and mpv's ``screenshot-to-file ... video``
+both are) and ``bt1886`` otherwise (WI-1.575).
 
 The PNG reader and writer are built in (zlib + NumPy) because Pillow cannot decode 16-bit RGB PNGs. scikit-image is
 needed for the ``ui`` SSIM only (tools/requirements-test.txt).
@@ -256,7 +259,30 @@ def pq_oetf(nits: np.ndarray) -> np.ndarray:
     return np.power((_C1 + _C2 * y) / (1.0 + _C3 * y), _M2)
 
 
-def to_linear_nits(pix: np.ndarray, depth: int, sdr_primaries: str) -> np.ndarray:
+def png_sdr_transfer(path: Path) -> str:
+    """``srgb`` when the PNG carries an ``sRGB`` chunk or a ``cICP`` chunk with transfer 13, else ``bt1886``.
+
+    §14.4.15 (#1116): §14.4.15 decodes every 8-bit input as BT.1886; OVT's SdrPng8 and mpv's capture are sRGB.
+    """
+    data = Path(path).read_bytes()
+    pos = 8
+    while pos + 8 <= len(data):
+        length, ctype = struct.unpack(">I4s", data[pos : pos + 8])
+        body = data[pos + 8 : pos + 8 + length]
+        pos += 12 + length
+        if ctype == b"sRGB" or (ctype == b"cICP" and len(body) == 4 and body[1] == 13):
+            return "srgb"
+        if ctype in (b"IDAT", b"IEND"):
+            break
+    return "bt1886"
+
+
+def srgb_eotf(v: np.ndarray) -> np.ndarray:
+    """IEC 61966-2-1 EOTF: non-linear [0, 1] -> linear [0, 1]."""
+    return np.where(v <= 0.04045, v / 12.92, np.power((v + 0.055) / 1.055, 2.4))
+
+
+def to_linear_nits(pix: np.ndarray, depth: int, sdr_primaries: str, sdr_transfer: str = "bt1886") -> np.ndarray:
     """(H, W, C) PNG samples -> (H, W, 3) linear BT.2020 RGB in nits."""
     rgb = pix
     if rgb.shape[2] == 1:
@@ -264,7 +290,10 @@ def to_linear_nits(pix: np.ndarray, depth: int, sdr_primaries: str) -> np.ndarra
     rgb = rgb[:, :, :3].astype(np.float64) / float((1 << depth) - 1)
     if depth == 16:
         return pq_eotf(rgb)
-    nits = SDR_WHITE_NITS * np.power(rgb, 2.4)  # BT.1886 with a zero black level
+    if sdr_transfer == "srgb":
+        nits = SDR_WHITE_NITS * srgb_eotf(rgb)
+    else:
+        nits = SDR_WHITE_NITS * np.power(rgb, 2.4)  # BT.1886 with a zero black level
     if sdr_primaries == "bt709":
         nits = nits @ _BT709_TO_BT2020.T
     return nits
@@ -286,9 +315,16 @@ def delta_e_itp(nits_a: np.ndarray, nits_b: np.ndarray) -> np.ndarray:
 
 
 def compare_hdr(
-    a: tuple[np.ndarray, int], b: tuple[np.ndarray, int], p99_max: float, mean_max: float | None, sdr_primaries: str
+    a: tuple[np.ndarray, int],
+    b: tuple[np.ndarray, int],
+    p99_max: float,
+    mean_max: float | None,
+    sdr_primaries: str,
+    sdr_transfer: tuple[str, str] = ("bt1886", "bt1886"),
 ) -> tuple[dict, np.ndarray]:
-    de = delta_e_itp(to_linear_nits(*a, sdr_primaries), to_linear_nits(*b, sdr_primaries))
+    de = delta_e_itp(
+        to_linear_nits(*a, sdr_primaries, sdr_transfer[0]), to_linear_nits(*b, sdr_primaries, sdr_transfer[1])
+    )
     p99 = float(np.percentile(de, 99.0))
     mean = float(de.mean())
     ok = p99 <= p99_max and (mean_max is None or mean <= mean_max)
@@ -325,6 +361,12 @@ def run(argv: list[str]) -> int:
         default="bt709",
         help="hdr-parity: primaries of 8-bit inputs (default bt709)",
     )
+    ap.add_argument(
+        "--sdr-transfer",
+        choices=("auto", "bt1886", "srgb"),
+        default="auto",
+        help="hdr-parity: transfer of 8-bit inputs (default auto: srgb if the PNG is tagged sRGB, else bt1886)",
+    )
     ap.add_argument("--json", action="store_true", help="print the result as one JSON object")
     args = ap.parse_args(argv)
     try:
@@ -340,8 +382,13 @@ def run(argv: list[str]) -> int:
             result = compare_ui(rgb_a, rgb_b)
             panel = diff_image(rgb_a, rgb_b)
         else:
+            transfers = (
+                (png_sdr_transfer(args.a), png_sdr_transfer(args.b))
+                if args.sdr_transfer == "auto"
+                else (args.sdr_transfer, args.sdr_transfer)
+            )
             result, de = compare_hdr(
-                (img_a, depth_a), (img_b, depth_b), args.p99_max, args.mean_max, args.sdr_primaries
+                (img_a, depth_a), (img_b, depth_b), args.p99_max, args.mean_max, args.sdr_primaries, transfers
             )
             panel = diff_image(_to_rgb8(img_a, depth_a), _to_rgb8(img_b, depth_b))
             panel[:, -img_a.shape[1] :] = _heat(de)

@@ -65,8 +65,10 @@ _ovt_decoder_frame
 _ovt_decoder_id
 _ovt_decoder_next
 _ovt_decoder_open
+_ovt_decoder_open_ex
 _ovt_decoder_open_with
 _ovt_decoder_seek
+_ovt_fb_structural_diff
 _ovt_fb_to_json
 _ovt_file_close
 _ovt_file_display_name
@@ -74,6 +76,7 @@ _ovt_file_open
 _ovt_file_open_fd
 _ovt_file_read
 _ovt_file_size
+_ovt_hdr_measure
 _ovt_index_hrd_trace
 _ovt_job_cancel
 _ovt_job_create

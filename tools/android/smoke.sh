@@ -5,15 +5,24 @@
 # Android emulator smoke test (chapter 13 §13.7.1 row android-emulator-smoke, WI-0.035). Runs against a booted
 # emulator or device that `adb` can see; the CI job starts the emulator and calls this script.
 #
-#   tools/android/smoke.sh --apk <foss-x86_64.apk> --out <dir> [--cli <ovt>] [--sample <mini.mp4>] [--libdir <dir with libovt_core.so, libc++_shared.so, ...>]
+#   tools/android/smoke.sh --apk <foss-x86_64.apk> --out <dir> [--cli <ovt>] [--sample <mini.mp4>] [--libdir <dir with libovt_core.so, libc++_shared.so, ...>] [--symbols <dir>[:<dir>...]]
 #
 # Checks, in order (any failure exits 1 after printing the logcat excerpt that explains it):
 #   1. adb install of the APK and `am start` of MainActivity;
 #   2. uiautomator dump contains a node with text "OVT Studio" (WI-0.050 acceptance test 2) and the process is alive;
 #   3. the CLI is pushed to /data/local/tmp and `ovt --version` exits 0; `ovt info <sample>` exits 0 when this build
 #      of the CLI has the `info` subcommand (see SPEC-ASSUMPTION below);
-#   4. logcat has no `OVT-FATAL` line, no `FATAL EXCEPTION` and no native `Fatal signal` of the app.
-# The output directory receives logcat.txt, window.xml and screenshot.png (also on failure). No secrets, no network.
+#   4. logcat has no `OVT-FATAL` line, no `FATAL EXCEPTION` and no native `Fatal signal` of the app;
+#   5. the debug-only picture self-check of WI-A.403 (app/src/picture_selftest.cpp, setprop debug.ovt.picture_selftest)
+#      runs acceptance tests AT1 and AT2 in the app and both print result=PASS. If the emulator cannot create the
+#      Interop::None reference surface (libplacebo's Vulkan backend; SwiftShader may have none), the step prints a
+#      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
+#      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
+#      OVT_SMOKE_PICTURE_SELFTEST=0 skips the step.
+# The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. When the
+# self-check hangs it also receives threads.txt, the native and Java stacks of every app thread. Crash and hang stacks
+# are symbolised from unstripped copies of the app's libraries found under the --symbols directories (matched by name
+# and GNU build ID; needs llvm-symbolizer from the NDK in android/local.properties, or on PATH). No secrets, no network.
 #
 # SPEC-ASSUMPTION(#486): chapter 13 §13.7.1 asks for `ovt info mini.mp4` to exit 0, but the CLI of this tree has no
 # `info` subcommand yet (chapter 12 WI-1.5xx). Until it has one the script runs `ovt --version` and prints a notice;
@@ -28,7 +37,7 @@ ACTIVITY="$PKG/org.openvideotools.studio.MainActivity"
 REMOTE_DIR="/data/local/tmp/ovt-smoke"
 APP_TEXT="OVT Studio"
 
-apk="" out="" cli="" sample="" libdir=""
+apk="" out="" cli="" sample="" libdir="" symbols=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --apk) apk="$2"; shift ;;
@@ -36,6 +45,7 @@ while [ $# -gt 0 ]; do
     --cli) cli="$2"; shift ;;
     --sample) sample="$2"; shift ;;
     --libdir) libdir="$2"; shift ;;
+    --symbols) symbols="$2"; shift ;;
     -h|--help) sed -n '6,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -54,15 +64,23 @@ fail() {
 # The part of logcat that explains a failure: the app's own lines (by pid and by tag) and every crash banner, without
 # the uiautomator launcher chatter that each dump writes. Also the window dump and the focused window.
 excerpt() {
-  adb logcat -d > "$out/logcat.txt" 2>&1 || true
+  # Keep the last good log when the device is gone (the step-5 stream holds what it printed until then).
+  if adb logcat -d > "$out/logcat.dump" 2>/dev/null; then mv "$out/logcat.dump" "$out/logcat.txt"; else rm -f "$out/logcat.dump"; fi
   adb exec-out screencap -p > "$out/screenshot.png" 2>/dev/null || true
   local pid
   pid="$(adb shell pidof "$PKG" 2>/dev/null | tr -d '\r' | awk '{print $1}')" || pid=""
   echo "---- logcat excerpt (app pid '${pid:-none}', OVT, Qt, crash banners) ----"
-  { grep -E "OVT|Qt|FATAL|Fatal signal|DEBUG  |org.openvideotools" "$out/logcat.txt" || true
+  { grep -E "OVT|Qt|FATAL|AndroidRuntime|Fatal signal|DEBUG  |org.openvideotools" "$out/logcat.txt" || true
     if [ -n "$pid" ]; then grep -E "^[0-9-]+ [0-9:.]+ +$pid " "$out/logcat.txt" || true; fi
   } | grep -vE 'RuntimeInit|Using default boot image|Leaving lock profiling|Calling main entry|Shutting down VM|AppsFilter' |
     sort -u | tail -n 80 || true
+  # The tombstone in its own order (the excerpt above is sorted and cut), symbolised where the libraries allow.
+  if grep -q ' F DEBUG  ' "$out/logcat.txt"; then
+    echo "---- last native crash report (tombstone lines in order) ----"
+    grep ' F DEBUG  ' "$out/logcat.txt" | sed 's/^.* F DEBUG   *: //' | tail -n 140 > "$out/tombstone.txt" || true
+    grep -vE '^ +#[0-9]+ pc .*/apex/com\.android\.art/' "$out/tombstone.txt" || true
+    symbolise < "$out/tombstone.txt"
+  fi
   echo "---- window dump (text/content-desc/class of every node) ----"
   if [ -f "$out/window.xml" ]; then
     grep -oE '(class|text|content-desc)="[^"]*"' "$out/window.xml" | paste -sd' ' | fold -w 200 | head -n 20 || true
@@ -72,6 +90,78 @@ excerpt() {
   echo "---- top activity ----"
   adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 3 || true
   echo "---- end of excerpt (full log: $out/logcat.txt) ----"
+}
+
+# llvm-symbolizer of the NDK named in android/local.properties, else the one on PATH, else nothing.
+symbolizer() {
+  local ndk=""
+  if [ -f android/local.properties ]; then ndk="$(sed -n 's/^ndk.dir=//p' android/local.properties)"; fi
+  if [ -n "$ndk" ] && [ -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-symbolizer" ]; then
+    echo "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-symbolizer"
+  else
+    command -v llvm-symbolizer || true
+  fi
+}
+
+# Reads backtrace lines ("#05 pc 00000000005cd8ae  /data/app/.../libQt6Quick_x86_64.so (BuildId: 0a31...)") on stdin
+# and prints function and source line for each frame whose library has an unstripped copy with the same build ID
+# under one of the --symbols directories.
+symbolise() {
+  local tool
+  tool="$(symbolizer)"
+  if [ -z "$symbols" ] || [ -z "$tool" ]; then
+    echo "(not symbolised: no --symbols directories or no llvm-symbolizer)"
+    cat > /dev/null
+    return 0
+  fi
+  echo "---- symbolised frames (--symbols $symbols) ----"
+  local line frame pc path id lib copy dir found stripped
+  local -A copies=()
+  while IFS= read -r line; do
+    read -r frame _ pc path _ <<< "$line"
+    case "$frame" in '#'[0-9]*) ;; *) continue ;; esac
+    case "$path" in /data/app/*.so) ;; *) continue ;; esac
+    lib="$(basename "$path")"
+    id="$(sed -n 's/.*(BuildId: \([0-9a-f]*\)).*/\1/p' <<< "$line")"
+    if [ -z "${copies[$lib]+set}" ]; then
+      # A copy with a symbol table first (the APK's are stripped of it but keep the build ID and .dynsym).
+      found="" stripped=""
+      IFS=: read -ra dirs <<< "$symbols"
+      for dir in "${dirs[@]}"; do
+        [ -d "$dir" ] || continue
+        while IFS= read -r copy; do
+          if [ -n "$id" ] && ! readelf -n "$copy" 2> /dev/null | grep -qi "Build ID: $id"; then continue; fi
+          if readelf -S "$copy" 2> /dev/null | grep -q '\.symtab'; then found="$copy"; break; fi
+          [ -n "$stripped" ] || stripped="$copy"
+        done < <(find "$dir" -name "$lib" -type f 2> /dev/null)
+        if [ -n "$found" ]; then break; fi
+      done
+      copies[$lib]="${found:-$stripped}"
+    fi
+    copy="${copies[$lib]}"
+    if [ -n "$copy" ]; then
+      echo "$frame $lib+0x$pc: $("$tool" --obj="$copy" --demangle --inlining --relative-address "0x$pc" 2> /dev/null | paste -sd' ')"
+    else
+      echo "$frame $lib+0x$pc: (no copy with build ID $id)"
+    fi
+  done
+}
+
+# The native and Java stacks of every thread of a live app process, for a hang. debuggerd needs root, which the CI
+# emulator's userdebug image grants (adb root); on a user build this prints why it could not.
+dump_threads() {
+  local pid="$1"
+  echo "---- stacks of every thread of the app (pid $pid) ----"
+  if ! adb root > /dev/null 2>&1 || ! timeout 30 adb wait-for-device; then
+    echo "(adb root failed: no thread stacks)"
+    return 0
+  fi
+  { adb shell debuggerd -b "$pid" 2>&1 || true; adb shell debuggerd -j "$pid" 2>&1 || true; } | tr -d '\r' > "$out/threads.txt"
+  # The main (UI) thread and Qt's thread first: the two that can wait on each other.
+  awk '/^"(main|qtMainLoopThread)"|^"[^"]*" .*(tid=|sysTid=)/ { keep = ($0 ~ /^"(main|qtMainLoopThread)"/) } keep' \
+    "$out/threads.txt" | head -n 160 || true
+  echo "(all threads: $out/threads.txt, $(grep -c '^"' "$out/threads.txt" || true) thread headers)"
+  grep -E '^ +#[0-9]+ pc ' "$out/threads.txt" | symbolise | head -n 200 || true
 }
 
 echo "== 1. install and launch"
@@ -152,5 +242,81 @@ for pid in $app_pids; do
   if grep -Eq "Fatal signal .* pid $pid " "$out/logcat.txt"; then fail "native crash of the app (pid $pid)"; fi
 done
 if grep -Fq ">>> $PKG <<<" "$out/logcat.txt"; then fail "logcat has a tombstone of $PKG"; fi
+
+echo "== 5. picture self-check (WI-A.403 AT1, AT2)"
+if [ "${OVT_SMOKE_PICTURE_SELFTEST:-1}" = 0 ]; then
+  echo "OVT_SMOKE_PICTURE_SELFTEST=0: skipped"
+else
+  # The app reads the property once at start, so restart it with the property set. logcat is streamed to the output
+  # file so that it keeps what the device printed even if the emulator drops off adb.
+  adb shell setprop debug.ovt.picture_selftest 1
+  adb shell am force-stop "$PKG"
+  adb logcat -G 16M || true # the self-check logs libplacebo's debug messages
+  adb logcat -c
+  adb logcat -v threadtime > "$out/logcat.txt" 2>&1 &
+  logcat_pid=$!
+  stop_stream() { kill "$logcat_pid" 2> /dev/null || true; wait "$logcat_pid" 2> /dev/null || true; }
+  adb shell am start -W -n "$ACTIVITY" || { stop_stream; fail "am start (self-check) failed"; }
+  done_line=0 offline=0
+  for _ in $(seq 1 90); do
+    if grep -q 'OVT: picture-selftest done' "$out/logcat.txt"; then done_line=1; break; fi
+    if [ "$(adb get-state 2> /dev/null || true)" != device ]; then offline=1; break; fi
+    if ! adb shell pidof "$PKG" > /dev/null; then sleep 2; break; fi
+    sleep 2
+  done
+  stop_stream
+  if [ "$done_line" = 0 ] && [ "$offline" = 0 ]; then
+    hung_pid="$(adb shell pidof "$PKG" 2> /dev/null | tr -d '\r' | awk '{print $1}')" || hung_pid=""
+    if [ -n "$hung_pid" ]; then dump_threads "$hung_pid"; fi
+  fi
+  grep -o 'OVT: picture-selftest.*' "$out/logcat.txt" > "$out/selftest.txt" || true
+  cat "$out/selftest.txt"
+  echo "---- renderer messages (libplacebo via stderr) ----"
+  # The debug lines before the first libplacebo error name the pass and the GL call that failed.
+  grep -o 'OVT-stderr: .*' "$out/logcat.txt" > "$out/stderr.txt" || true
+  first_err="$(awk '/libplacebo error/ { print NR; exit }' "$out/stderr.txt")" # no pipe: pipefail and SIGPIPE
+  if [ -n "$first_err" ]; then
+    sed -n "$((first_err > 120 ? first_err - 120 : 1)),$((first_err + 5))p" "$out/stderr.txt"
+    echo "($(grep -c 'libplacebo error' "$out/stderr.txt") libplacebo error lines in all)"
+  else
+    tail -n 60 "$out/stderr.txt"
+  fi
+  if [ "$offline" = 1 ]; then
+    echo "---- the emulator dropped off adb during the self-check; waiting up to 90 s for it ----"
+    if timeout 90 adb wait-for-device; then
+      adb shell 'cat /proc/uptime; getprop sys.boot_completed' || true
+    fi
+    echo "---- last 60 lines streamed before the drop ----"
+    tail -n 60 "$out/logcat.txt"
+    fail "the emulator went offline during the picture self-check (last self-check line: $(tail -n 1 "$out/selftest.txt"))"
+  fi
+  adb shell setprop debug.ovt.picture_selftest 0 || true
+  if grep -q 'FATAL EXCEPTION' "$out/logcat.txt" || grep -Fq ">>> $PKG <<<" "$out/logcat.txt"; then
+    fail "the app crashed during the picture self-check"
+  fi
+  [ "$done_line" = 1 ] || fail "no 'OVT: picture-selftest done' within 180 s"
+  for at in 1 2; do
+    line="$(grep -E "picture-selftest AT$at .*result=" "$out/selftest.txt" | tail -n 1 || true)"
+    case "$line" in
+      *result=PASS*) echo "AT$at: PASS" ;;
+      *'reason="reference surface:'*)
+        echo "::warning::smoke: AT$at NOT evidenced in CI: this emulator could not create the Interop::None reference surface; a real-GPU run is still required"
+        ;;
+      *'device="'*SwiftShader*'"'*)
+        # A software GLES (the CI emulator's SwiftShader) is no evidence either way: libplacebo's GL passes report
+        # GL_INVALID_ENUM there and the pixels differ. Crashes, a missing result line and a wrong interop still fail.
+        case "$line" in
+          *interop=gl-texture*) ;;
+          *) fail "picture self-check AT$at did not use the gl-texture interop: $line" ;;
+        esac
+        echo "::warning::smoke: AT$at NOT evidenced in CI: result=FAIL on the SwiftShader software GLES; a real-GPU run is still required"
+        ;;
+      *'no sampleable r16 format'*)
+        echo "::warning::smoke: AT$at NOT evidenced in CI: this emulator's GLES cannot sample 16-bit textures (no EXT_texture_norm16) for the 10-bit picture; a real-GPU run is still required"
+        ;;
+      *) fail "picture self-check AT$at did not pass: ${line:-no result line}" ;;
+    esac
+  done
+fi
 excerpt > "$out/excerpt.txt"
 echo "smoke: OK (screenshot: $out/screenshot.png)"

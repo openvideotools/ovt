@@ -10,6 +10,8 @@
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
 #include <QByteArray>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QFile>
 #include <QMetaMethod>
 #include <QMetaObject>
@@ -20,6 +22,7 @@
 #include <QRect>
 #include <QSize>
 #include <QString>
+#include <QTemporaryFile>
 #include <QTimerEvent>
 #include <QtGlobal>
 
@@ -31,14 +34,17 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "overlay/overlay_set_impl.h"  // the complete OverlaySet: the host owns built sets until set_overlays()
 #include "ovt/render/overlay_set.h"
 #include "ovt/render/video_surface.h"
+#include "picture_host_android.h"
 #include "picture_overlays.h"
 #include "render_stub.h"
 #include "surface/output_download.h"  // ovt::render::detail::download_output (exported, for Interop::None)
@@ -171,7 +177,16 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       rhi_->finish();
     }
     release_qt_resources();
-    surface_.reset();
+    // Requests taken but not rendered (the renderer goes with its window or a graphics reset) fail, so no export waits.
+    for (PngExportRequest& r : todo_exports_) {
+      r.error = QStringLiteral("the picture was not rendered");
+    }
+    PictureHost::report_png_exports(host_, std::exchange(todo_exports_, {}));
+    {
+      const SurfaceGlScope scope(gl_);  // the surface's GL objects live in the shared context (Android)
+      surface_.reset();
+    }
+    gl_.reset();
   }
 
  protected:
@@ -195,6 +210,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       src_texture_ = nullptr;
       wrapped_.reset();
       cpu_texture_.reset();
+      const SurfaceGlScope scope(gl_);
       if (surface_->resize(size.width(), size.height())) {
         surface_size_ = size;
         ++stats_.surface_resizes;
@@ -244,17 +260,32 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       device_pixel_ratio_ = host->window()->effectiveDevicePixelRatio();
     }
     host->report_stats(stats_);
+    host_ = host;
+    for (PngExportRequest& r : host->take_png_exports()) {
+      todo_exports_.push_back(std::move(r));
+    }
   }
 
   void render(QRhiCommandBuffer* cb) override {
-    apply_target();
+    {
+      const SurfaceGlScope scope(gl_);  // retarget() is a VideoSurface call too (NATIVE has no Android backend yet)
+      apply_target();
+    }
     QRhiResourceUpdateBatch* updates = rhi_->nextResourceUpdateBatch();
     if (!vertices_uploaded_ && vbuf_ != nullptr) {
       updates->uploadStaticBuffer(vbuf_.get(), quad_.data());
       vertices_uploaded_ = true;
     }
     // NATIVE: the surface presents to the host's child window over the item; the item itself shows the background.
-    QRhiTexture* src = native_ ? render_native() : render_surface(updates);
+    // render_surface() scopes its own surface calls: Qt's context must be current again for the fence wait.
+    QRhiTexture* src = nullptr;
+    if (native_) {
+      const SurfaceGlScope scope(gl_);
+      src = render_native();
+    } else {
+      src = render_surface(updates);
+    }
+    run_png_exports();
     const std::uint32_t bg = state_.background_rgba;
     const QColor clear(static_cast<int>((bg >> 24U) & 0xFFU), static_cast<int>((bg >> 16U) & 0xFFU),
                        static_cast<int>((bg >> 8U) & 0xFFU), static_cast<int>(bg & 0xFFU));
@@ -273,6 +304,53 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   }
 
  private:
+  // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png with the view of the frame just rendered (§10.8,
+  // view_or_null == nullptr). The results are queued to the item at once: update() here only re-renders and would
+  // not bring another synchronize().
+  void run_png_exports() {
+    if (todo_exports_.empty()) {
+      return;
+    }
+    for (PngExportRequest& r : todo_exports_) {
+      if (surface_ == nullptr || state_.frame == nullptr) {
+        r.error = surface_ == nullptr ? QStringLiteral("no renderer") : QStringLiteral("no picture");
+      } else {
+        r.error = write_png(r);
+        r.ok = r.error.isEmpty();
+      }
+    }
+    PictureHost::report_png_exports(host_, std::exchange(todo_exports_, {}));
+  }
+
+  // export_png into a sibling temporary file, renamed over the target once complete: a failed write leaves an
+  // existing file as it was. "" or the error.
+  QString write_png(const PngExportRequest& r) {
+    QTemporaryFile part(r.path + QStringLiteral(".XXXXXX.part"));
+    if (!part.open()) {
+      return QStringLiteral("cannot write %1: %2").arg(r.path, part.errorString());
+    }
+    part.close();
+    {
+      const SurfaceGlScope scope(gl_);
+      if (!surface_->export_png(QFile::encodeName(part.fileName()).constData(),
+                                static_cast<ovt::render::ExportKind>(r.kind), nullptr)) {
+        const std::string_view err = surface_->last_error();
+        return QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+      }
+    }
+    // QTemporaryFile creates 0600; an exported picture gets the usual mode.
+    part.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                        QFileDevice::ReadOther);
+    std::error_code ec;
+    std::filesystem::rename(std::filesystem::path(part.fileName().toStdU16String()),
+                            std::filesystem::path(r.path.toStdU16String()), ec);
+    if (ec) {
+      return QStringLiteral("cannot write %1: %2").arg(r.path, QString::fromStdString(ec.message()));
+    }
+    part.setAutoRemove(false);  // renamed
+    return {};
+  }
+
   void create_surface(QSize size) {
     if (render_stub_enabled()) {
       // OVT_RENDER_STUB=1 (chapter 14 §14.10.2, WI-1.465): no surface, so render() draws the background colour only.
@@ -282,7 +360,6 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       init_failed_ = true;
       return;
     }
-    surface_ = VideoSurface::create("studio");
     DisplayTarget target;
     target.kind = DisplayTarget::Kind::OffscreenTexture;
     target.width = size.width();
@@ -290,10 +367,20 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     target.offscreen_format = DisplayTarget::OffscreenFormat::Rgba8Srgb;  // the Qt Quick window is SDR (§10.1.2)
     target.device_pixel_ratio = static_cast<float>(device_pixel_ratio_);
     choose_interop(target);
-    bool ok = surface_->init(target);
+    bool ok = false;
+    {
+      // Interop::GlTexture: libplacebo takes the GL context current at init() (§10.2.2 Android row).
+      const SurfaceGlScope scope(gl_);
+      surface_ = VideoSurface::create("studio");
+      ok = surface_->init(target);
+      if (!ok && target.interop != DisplayTarget::Interop::None) {
+        stats_.error = QString::fromUtf8(surface_->last_error());
+        surface_.reset();
+      }
+    }
     if (!ok && target.interop != DisplayTarget::Interop::None) {
       // The zero-copy row failed (for instance a Vulkan device without timelineSemaphore): copy through the CPU.
-      stats_.error = QString::fromUtf8(surface_->last_error());
+      gl_.reset();
       target.interop = DisplayTarget::Interop::None;
       target.interop_device = nullptr;
       surface_ = VideoSurface::create("studio");
@@ -331,14 +418,17 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       DisplayTarget t;
       t.kind = static_cast<DisplayTarget::Kind>(d.kind);
       t.native = d.handle;
+      t.native2 = d.handle2;
       t.width = d.width;
       t.height = d.height;
       t.device_pixel_ratio = static_cast<float>(d.device_pixel_ratio);
       t.hdr_capable = d.hdr_capable;
       t.headroom = static_cast<float>(std::max(1.0, d.headroom));
-      // §10.4.1: scRGB is the macOS default; "System PQ pass-through" is Pq10.
-      t.encoding =
-          d.encoding == 1 ? DisplayTarget::OutputEncoding::Pq10 : DisplayTarget::OutputEncoding::ScRgbLinear16F;
+      // §10.4.1: scRGB is the macOS default; "System PQ pass-through" is Pq10. §10.4.2 (Linux, Kind::VulkanSurface):
+      // PQ preferred, the surface falls back to the extended-range linear pair itself (SPEC-ASSUMPTION(#1129)).
+      t.encoding = d.encoding == 1 || t.kind == DisplayTarget::Kind::VulkanSurface
+                       ? DisplayTarget::OutputEncoding::Pq10
+                       : DisplayTarget::OutputEncoding::ScRgbLinear16F;
       t.interop = interop_;
       surface_->retarget(t);
       const std::string_view err = surface_->last_error();
@@ -456,6 +546,19 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       case QRhi::Metal:
         target.interop = DisplayTarget::Interop::MetalTexture;
         return;
+#if defined(__ANDROID__)
+      case QRhi::OpenGLES2: {
+        // Android (EMBEDDED): a context shared with Qt's, made here on the render thread (WI-A.403).
+        QString reason;
+        gl_ = AndroidGlInterop::create(rhi_, reason);
+        if (gl_ == nullptr) {
+          stats_.error = reason;
+          return;
+        }
+        target.interop = DisplayTarget::Interop::GlTexture;
+        return;
+      }
+#endif
       default:
         return;
     }
@@ -521,29 +624,40 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (surface_ == nullptr) {
       return nullptr;
     }
-    if (state_.frame != nullptr && state_.frame->picture.generation != uploaded_generation_) {
-      surface_->set_frame(state_.frame->picture);  // uploads now; the frame outlives the call (§10.2.1)
-      uploaded_generation_ = state_.frame->picture.generation;
-      a_changed_ = true;
+    ExternalTexture ext{};
+    {
+      const SurfaceGlScope scope(gl_);  // Android: the surface's calls on the shared context, Qt's restored after
+      if (state_.frame != nullptr && state_.frame->picture.generation != uploaded_generation_) {
+        surface_->set_frame(state_.frame->picture);  // uploads now; the frame outlives the call (§10.2.1)
+        uploaded_generation_ = state_.frame->picture.generation;
+        a_changed_ = true;
+      }
+      // No picture: background only, which the pass clears to (slot A may still hold an earlier frame).
+      if (state_.frame == nullptr) {
+        return nullptr;
+      }
+      apply_compare();
+      apply_marks();
+      surface_->render(view_for(state_, surface_size_.width(), surface_size_.height()));
+      const std::string_view err = surface_->last_error();
+      stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+      ext = surface_->output_texture();
     }
-    // No picture: background only, which the pass clears to (slot A may still hold an earlier frame).
-    if (state_.frame == nullptr) {
-      return nullptr;
-    }
-    apply_compare();
-    apply_marks();
-    surface_->render(view_for(state_, surface_size_.width(), surface_size_.height()));
-    const std::string_view err = surface_->last_error();
-    stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
-    const ExternalTexture ext = surface_->output_texture();
     if (ext.width <= 0 || ext.height <= 0) {
       return nullptr;
     }
     const QSize size(ext.width, ext.height);
     switch (interop_) {
+      case DisplayTarget::Interop::GlTexture:
+        // §10.2.2 fence rule: Qt's context waits for the surface's GLsync before it samples the texture.
+        if (gl_ != nullptr) {
+          gl_->wait(rhi_, ext.handle2);
+        }
+        [[fallthrough]];
       case DisplayTarget::Interop::VulkanSharedDevice:
       case DisplayTarget::Interop::MetalTexture: {
-        // The handle is a VkImage or an id<MTLTexture>; QRhiTexture::createFrom takes it as an integer.
+        // The handle is a VkImage, an id<MTLTexture> or a GL texture name; QRhiTexture::createFrom takes it as an
+        // integer.
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
         const auto object = reinterpret_cast<quintptr>(ext.handle);
         const int layout = static_cast<int>(ext.layout);
@@ -562,7 +676,6 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
         return wrapped_.get();
       }
       case DisplayTarget::Interop::None:
-      case DisplayTarget::Interop::GlTexture:
         break;
     }
     // Interop::None: copy through the CPU (rows top first, RGBA8 like the texture).
@@ -678,12 +791,15 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
 #if QT_CONFIG(vulkan)
   ovt::render::VulkanDeviceInfo vk_info_{};  // the device Qt shares with libplacebo (VulkanSharedDevice)
 #endif
+  std::unique_ptr<AndroidGlInterop> gl_;  // the context shared with Qt's (GlTexture, Android only)
   bool init_failed_ = false;
   bool native_ = false;                   // the surface presents to the host's target (WI-1.463)
   QSize native_size_;                     // its drawable size in device pixels
   std::uint64_t applied_generation_ = 0;  // the host target generation the surface follows
   qreal device_pixel_ratio_ = 1.0;
   std::uint64_t uploaded_generation_ = 0;
+  std::vector<PngExportRequest> todo_exports_;  // taken in synchronize(), written and reported in render()
+  QPointer<PictureHost> host_;  // set in synchronize(); read on the render thread, checked on the GUI one
   std::uint64_t uploaded_b_generation_ = 0;
   ovt::render::CompareMode applied_;
   bool compare_active_ = false;
@@ -711,7 +827,55 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
 
 // ---- Item (GUI thread) -----------------------------------------------------------------------------------------
 
-PictureHost::PictureHost(QQuickItem* parent) : QQuickRhiItem(parent) {}
+namespace {
+
+// Frame as PNG results, posted from the render thread to a relay on the GUI thread, which emits pngExported() only
+// if the item still exists (the item may go while render() runs; a posted functor would trip clang-analyzer inside
+// Qt's header, as noted at statsChanged below).
+class PngExportEvent final : public QEvent {
+ public:
+  static QEvent::Type kind() {
+    static const auto type = static_cast<QEvent::Type>(QEvent::registerEventType());
+    return type;
+  }
+  PngExportEvent(QPointer<PictureHost> h, std::vector<PngExportRequest> d)
+      : QEvent(kind()), host(std::move(h)), done(std::move(d)) {}
+  QPointer<PictureHost> host;
+  std::vector<PngExportRequest> done;
+};
+
+class PngExportRelay final : public QObject {
+ public:
+  using QObject::QObject;
+
+ protected:
+  bool event(QEvent* e) override {
+    if (e->type() != PngExportEvent::kind()) {
+      return QObject::event(e);
+    }
+    const auto* pe = static_cast<const PngExportEvent*>(e);
+    if (pe->host != nullptr) {
+      for (const PngExportRequest& r : pe->done) {
+        Q_EMIT pe->host->pngExported(r.id, r.ok, r.error);
+      }
+    }
+    return true;
+  }
+};
+
+// Made on the GUI thread by the first PictureHost; a child of the application.
+QPointer<PngExportRelay>& png_export_relay() {
+  static QPointer<PngExportRelay> relay;
+  return relay;
+}
+
+}  // namespace
+
+PictureHost::PictureHost(QQuickItem* parent) : QQuickRhiItem(parent) {
+  if (png_export_relay() == nullptr && QCoreApplication::instance() != nullptr) {
+    png_export_relay() = new PngExportRelay(QCoreApplication::instance());
+  }
+}
 
 PictureHost::~PictureHost() = default;
 
@@ -1016,6 +1180,36 @@ void PictureHost::set_follow(PictureHost* source) {
     set_picture(nullptr);
   }
   Q_EMIT followChanged();
+}
+
+quint64 PictureHost::requestPngExport(const QString& path, int kind) {
+  if (frame_ == nullptr || path.isEmpty() ||
+      (kind != static_cast<int>(ovt::render::ExportKind::HdrPng16) &&
+       kind != static_cast<int>(ovt::render::ExportKind::SdrPng8))) {
+    return 0;
+  }
+  PngExportRequest r;
+  r.id = ++next_png_export_;
+  r.path = path;
+  r.kind = kind;
+  png_exports_.push_back(std::move(r));
+  update();
+  return next_png_export_;
+}
+
+std::vector<PngExportRequest> PictureHost::take_png_exports() {
+  return std::exchange(png_exports_, {});
+}
+
+void PictureHost::report_png_exports(const QPointer<PictureHost>& host, std::vector<PngExportRequest> done) {
+  if (done.empty()) {
+    return;
+  }
+  // Called on the render thread: the relay checks the guard on the GUI thread.
+  PngExportRelay* relay = png_export_relay().data();
+  if (relay != nullptr) {
+    QCoreApplication::postEvent(relay, new PngExportEvent(host, std::move(done)));
+  }
 }
 
 void PictureHost::report_stats(const PictureHostStats& stats) {

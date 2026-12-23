@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Dumps the per-sample IV and subsample list of the moov-level `senc` of every track, with mp4ff (the oracle of
+// Dumps the per-sample IV and subsample list of the `senc` of every track (moov part, then the fragments), with mp4ff (the oracle of
 // WI-1.221 AT1). Usage: go run ./tests/oracles/mp4ff_senc <file.mp4> (from inside tests/oracles/mp4ff_senc: go run . <file.mp4>). Pinned to the mp4ff version of tests/golden/isobmff/ORACLES.json.
 package main
 
@@ -29,6 +29,20 @@ type track struct {
 	Samples []sample `json:"samples"`
 }
 
+func samplesOf(senc *mp4.SencBox) []sample {
+	var out []sample
+	for i := range senc.IVs {
+		s := sample{IV: hex.EncodeToString(senc.IVs[i]), Subsamples: []sub{}}
+		if i < len(senc.SubSamples) {
+			for _, p := range senc.SubSamples[i] {
+				s.Subsamples = append(s.Subsamples, sub{p.BytesOfClearData, p.BytesOfProtectedData})
+			}
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 func main() {
 	f, err := os.Open(os.Args[1])
 	if err != nil {
@@ -54,14 +68,22 @@ func main() {
 				if err := senc.ParseReadBox(byte(t.IVSize), trak.Mdia.Minf.Stbl.Saiz); err != nil {
 					panic(err)
 				}
-				for i := range senc.IVs {
-					s := sample{IV: hex.EncodeToString(senc.IVs[i]), Subsamples: []sub{}}
-					if i < len(senc.SubSamples) {
-						for _, p := range senc.SubSamples[i] {
-							s.Subsamples = append(s.Subsamples, sub{p.BytesOfClearData, p.BytesOfProtectedData})
+				t.Samples = append(t.Samples, samplesOf(senc)...)
+			}
+		}
+		// The samples of the fragments follow those of the moov part, in file order.
+		for _, seg := range parsed.Segments {
+			for _, frag := range seg.Fragments {
+				for _, traf := range frag.Moof.Trafs {
+					if traf.Tfhd.TrackID != t.TrackID || traf.Senc == nil {
+						continue
+					}
+					if traf.Senc.ReadButNotParsed() { // mp4ff parses it itself when the init segment is known
+						if err := traf.Senc.ParseReadBox(byte(t.IVSize), traf.Saiz); err != nil {
+							panic(err)
 						}
 					}
-					t.Samples = append(t.Samples, s)
+					t.Samples = append(t.Samples, samplesOf(traf.Senc)...)
 				}
 			}
 		}

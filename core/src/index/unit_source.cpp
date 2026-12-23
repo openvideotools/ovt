@@ -148,8 +148,10 @@ void feed_sample(std::span<const uint8_t> sample, uint64_t file_base, int64_t sa
     diag(SourceDiagnostic{d.severity, d.code,
                           fmt::format("sample {} (file offset {}): {}", sample_index, file_base, d.message)});
   }
-  // Spec (#953): the record's sets are fed once, before the first sample, unless it carries its own.
-  if (first && config.out_of_band_parameter_sets && !config.parameter_sets.empty() &&
+  // Spec (#953): the record's sets are fed once, before the first sample, unless it carries its own. An avc3 / hev1
+  // entry may carry them in-band, in the record or in both (14496-15): FFmpeg writes hev1 with the sets only in hvcC.
+  // Fed for those entries too when the first sample carries none (#1195, #1190).
+  if (first && config.codec != fb::Codec::AV1 && !config.parameter_sets.empty() &&
       !carries_parameter_sets(config.codec, sample, split.units)) {
     feed_parameter_sets(config, sample_index, timing, unit);
   }
@@ -177,6 +179,17 @@ class SampleTableSource final : public UnitSource {
 
   [[nodiscard]] fb::Codec codec() const noexcept override { return config_.codec; }
   [[nodiscard]] int track_index() const noexcept override { return track_; }
+
+  [[nodiscard]] demux::CodecPrivateBytes codec_private() const override {
+    demux::StreamInfo stream;
+    stream.codec = config_.codec;
+    const std::vector<uint8_t> info = container_->reader->track_info(track_);
+    if (info.empty()) {
+      return {};
+    }
+    const std::unique_ptr<fb::TrackInfoT> track(flatbuffers::GetRoot<fb::TrackInfo>(info.data())->UnPack());
+    return demux::resolve_codec_private(stream, track.get());
+  }
 
   void run(const SourceUnitCallback& unit, const SourceDiagnosticCallback& diag) const override {
     diag(SourceDiagnostic{
@@ -469,6 +482,15 @@ class PacketSource final : public UnitSource {
 
   [[nodiscard]] fb::Codec codec() const noexcept override { return codec_; }
   [[nodiscard]] int track_index() const noexcept override { return stream_; }
+
+  // SPEC-ASSUMPTION(#1358): libavformat's extradata of the stream, the bytes a Matroska CodecPrivate holds.
+  [[nodiscard]] demux::CodecPrivateBytes codec_private() const override {
+    auto opened = open_demuxer(*container_);
+    if (!opened) {
+      throw io::IoError(opened.status(), 0, opened.message());
+    }
+    return demux::resolve_codec_private(opened.value()->streams().at(static_cast<size_t>(stream_)), nullptr);
+  }
 
   void run(const SourceUnitCallback& unit, const SourceDiagnosticCallback& diag) const override {
     diag(SourceDiagnostic{fb::Severity::Info, "CNT-0001",

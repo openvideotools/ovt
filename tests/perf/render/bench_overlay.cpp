@@ -6,9 +6,13 @@
 //   bench_overlay_4k_mv_arrows  VideoSurface::render() with grid + MV arrows + QP heatmap over a 4K frame, offscreen
 //                               target, one scripted zoom/pan path of --frames frames (default 100)
 //                               counters p50_ms p95_ms p99_ms     (budget on m1-air-8gb: p95_ms <= 16)
-//   bench_overlay_build         OverlayBuilder::build() of that frame (CPU)
-//                               time per iteration = real_time_ms (budget on m1-air-8gb: <= 8 ms), plus the counters
-//                               grid_ms heatmap_ms mv_ms: the build of each layer alone, for orientation, not gated
+//   bench_overlay_build         OverlayBuilder::build() of that frame (CPU), QP heatmap + MV arrows, without the grid
+//                               tree and the selection rects (#1143): the build minus the build of the same frame with
+//                               layers = 0 (selection rects + the fixed cost of a build); real_time_ms (budget on
+//                               m1-air-8gb: <= 12 ms), plus the counters empty_build_ms (what was subtracted),
+//                               heatmap_ms, mv_ms
+//   bench_overlay_build_grid    the grid tree (GridCU) plus the selection rects, minus the build of an empty
+//                               FrameAnalysis (the fixed cost); its budget is the idle M4 run + 25 % (#1143)
 //   bench_overlay_8k_culled     R-8K-1: the viewport-culled MV instance set of an 8K frame at a 4K viewport
 //                               counters instance_texture_bytes (<= 48 MB, the benchmark fails above it) and
 //                               instances_total, instances_culled. Reported once, not gated by budgets.json: the
@@ -46,6 +50,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "overlay/arrow_instances.h"
@@ -272,9 +277,31 @@ void bench_overlay_4k_mv_arrows(benchmark::State& state) {
 }
 OVT_BENCHMARK(bench_overlay_4k_mv_arrows);
 
-// ---- bench_overlay_build ---------------------------------------------------------------------------------------
+// ---- bench_overlay_build, bench_overlay_build_grid ---------------------------------------------------------------
 
-void bench_overlay_build(benchmark::State& state) {
+// Every build also converts the block and MV rects for the selection outline (set.block_rects / mv_rects, always built,
+// §10.5.8 note on uniforms) whatever the layers. §14.9.3 (#1143): bench_overlay_build leaves the grid tree and these
+// selection rects out; bench_overlay_build_grid is the grid tree plus the rects; both are reported with the fixed cost
+// of a build (set creation and destruction) removed. The builder has no switch for that, so each iteration builds the
+// measured set and a baseline and reports the difference as the iteration time (UseManualTime):
+//   bench_overlay_build       baseline = the same frame with layers = 0 (the rects and the fixed cost), so the
+//                             difference is the layers alone;
+//   bench_overlay_build_grid  baseline = an empty FrameAnalysis (the fixed cost alone), so the difference is the grid
+//                             tree plus the rects.
+// The baseline is reported as the empty_build_ms counter, so what was subtracted is visible.
+double timed_build_ms(OverlayBuilder& builder, const ovt::fb::FrameAnalysis* fa, const OverlayConfig& cfg) {
+  const auto t0 = Clock::now();
+  auto set = builder.build(fa, cfg);
+  benchmark::DoNotOptimize(set);
+  set.reset();  // the destruction of the arrays belongs to the cost of a frame change
+  return ms_since(t0);
+}
+
+// Runs the loop for `layers`; `counters` lists extra single-layer configs reported as <name>_ms medians.
+enum class Baseline : uint8_t { SameFrameNoLayers, EmptyFrame };
+
+void run_build_bench(benchmark::State& state, const OverlayConfig& layers, Baseline baseline,
+                     const std::vector<std::pair<const char*, OverlayConfig>>& counters) {
   const Fixture& fx = fixture_4k();
   std::string error;
   auto surface = make_surface(64, 64, &error);  // the builder needs an owner; the build itself is CPU only
@@ -283,48 +310,71 @@ void bench_overlay_build(benchmark::State& state) {
     return;
   }
   OverlayBuilder builder(*surface);
-  const OverlayConfig cfg = arrows_config();
-  // A built set does not join the cache until set_overlays() (WI-2.437), so every iteration is a full build.
-  benchmark::DoNotOptimize(builder.build(fx.fa, cfg));
-  for (auto _ : state) {
-    auto set = builder.build(fx.fa, cfg);
-    benchmark::DoNotOptimize(set);
+  OverlayConfig empty;                        // layers = 0
+  const std::vector<uint8_t> empty_fa = [] {  // an empty FrameAnalysis: no blocks, no MVs, no CellGrid
+    flatbuffers::FlatBufferBuilder fbb;
+    fbb.Finish(ovt::fb::CreateFrameAnalysis(fbb));
+    return std::vector<uint8_t>(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
+  }();
+  const ovt::fb::FrameAnalysis* baseline_fa =
+      baseline == Baseline::EmptyFrame ? ovt::fb::GetFrameAnalysis(empty_fa.data()) : fx.fa;
+  if (baseline == Baseline::EmptyFrame) {
+    empty = layers;  // the same configuration: only the frame differs
   }
-  // Per-layer build times for orientation (not gated): the median of 5 builds of each layer alone.
-  const std::array<std::pair<const char*, OverlayConfig>, 3> layers = {{
-      {"grid_ms",
-       [] {
-         OverlayConfig c;
-         c.layers = bit(OverlayLayer::GridCU);
-         return c;
-       }()},
-      {"heatmap_ms",
-       [] {
-         OverlayConfig c;
-         c.layers = bit(OverlayLayer::Heatmap);
-         c.heatmap = HeatmapSource::QP;
-         return c;
-       }()},
-      {"mv_ms",
-       [] {
-         OverlayConfig c;
-         c.layers = bit(OverlayLayer::MvL0);
-         return c;
-       }()},
-  }};
-  for (const auto& [name, layer_cfg] : layers) {
+  // A built set does not join the cache until set_overlays() (WI-2.437), so every iteration is a full build.
+  static_cast<void>(timed_build_ms(builder, fx.fa, layers));
+  std::vector<double> empty_builds;
+  for (auto _ : state) {
+    const double with_layers = timed_build_ms(builder, fx.fa, layers);
+    const double empty_ms = timed_build_ms(builder, baseline_fa, empty);
+    empty_builds.push_back(empty_ms);
+    state.SetIterationTime(std::max(with_layers - empty_ms, 1e-6) / 1000.0);
+  }
+  state.counters["empty_build_ms"] = percentile(empty_builds, 50.0);
+  for (const auto& [name, layer_cfg] : counters) {  // per-layer times for orientation (not gated), median of 5
     std::vector<double> t;
     for (int i = 0; i < 5; ++i) {
-      const auto t0 = Clock::now();
-      auto set = builder.build(fx.fa, layer_cfg);
-      benchmark::DoNotOptimize(set);
-      t.push_back(ms_since(t0));
+      t.push_back(timed_build_ms(builder, fx.fa, layer_cfg));
     }
     state.counters[name] = percentile(t, 50.0);
   }
-  state.SetLabel(std::to_string(fx.width) + "x" + std::to_string(fx.height) + ", CPU");
+  state.SetLabel(std::to_string(fx.width) + "x" + std::to_string(fx.height) + ", CPU, empty build subtracted");
 }
-OVT_BENCHMARK(bench_overlay_build);
+
+OverlayConfig heatmap_qp_config() {
+  OverlayConfig c;
+  c.layers = bit(OverlayLayer::Heatmap);
+  c.heatmap = HeatmapSource::QP;
+  return c;
+}
+
+OverlayConfig mv_l0_config() {
+  OverlayConfig c;
+  c.layers = bit(OverlayLayer::MvL0);
+  return c;
+}
+
+OverlayConfig grid_cu_config() {
+  OverlayConfig c;
+  c.layers = bit(OverlayLayer::GridCU);
+  return c;
+}
+
+// The per-cell and MV part of the overlay of §14.9.3: QP heatmap + list-0 MV arrows (budget on m1-air-8gb <= 12 ms).
+void bench_overlay_build(benchmark::State& state) {
+  OverlayConfig cfg = heatmap_qp_config();
+  cfg.layers |= bit(OverlayLayer::MvL0);
+  run_build_bench(state, cfg, Baseline::SameFrameNoLayers,
+                  {{"heatmap_ms", heatmap_qp_config()}, {"mv_ms", mv_l0_config()}});
+}
+OVT_BENCHMARK(bench_overlay_build)->UseManualTime();
+
+// The grid tree (GridCU: the block tree flattened for the grid lines) with the selection rects, the build of an empty
+// FrameAnalysis subtracted. Budget: idle M4 run + 25 % (#1143).
+void bench_overlay_build_grid(benchmark::State& state) {
+  run_build_bench(state, grid_cu_config(), Baseline::EmptyFrame, {});
+}
+OVT_BENCHMARK(bench_overlay_build_grid)->UseManualTime();
 
 // ---- bench_overlay_8k_culled ------------------------------------------------------------------------------------
 

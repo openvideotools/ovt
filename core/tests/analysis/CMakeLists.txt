@@ -1,14 +1,18 @@
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: LGPL-2.1-or-later
 #
-# Unit tests of the analysis module (chapter 7 §7.5; WI-2.150 plugin registry). They link the module objects
-# directly because ovt_core exports only the C API, and never ovt::core as well (#62 rule 2).
+# Unit tests of the analysis module (chapter 7 §7.5; WI-2.150 plugin registry; WI-2.151 Session; WI-4.106 verify
+# mode). They link the module objects directly because ovt_core exports only the C API, and never ovt::core as
+# well (#62 rule 2).
 
 add_subdirectory(mock_plugin)
 
-add_executable(ovt_tests_analysis test_analysis_plugin_registry.cpp test_analysis_session.cpp abi_header_c_first.c
-                                  abi_header_c_second.c playback_abi_header_c.c)
-target_include_directories(ovt_tests_analysis PRIVATE "${PROJECT_SOURCE_DIR}/core/src/analysis")
+add_executable(
+  ovt_tests_analysis
+  test_analysis_plugin_registry.cpp test_analysis_session.cpp test_analysis_verify_mode.cpp
+  test_analysis_verify_report_json.cpp abi_header_c_first.c abi_header_c_second.c playback_abi_header_c.c)
+target_include_directories(ovt_tests_analysis PRIVATE "${PROJECT_SOURCE_DIR}/core/src/analysis"
+                                                      "${PROJECT_SOURCE_DIR}/core/src/decode")
 target_link_libraries(ovt_tests_analysis PRIVATE ovt_core_objects ovt::flags ${Catch2_TARGET})
 target_compile_definitions(ovt_tests_analysis PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\"")
 get_property(_ovt_mock_plugins GLOBAL PROPERTY OVT_MOCK_PLUGIN_TARGETS)
@@ -46,6 +50,18 @@ target_compile_definitions(
 add_dependencies(ovt_tests_analysis_api ${_ovt_mock_plugins})
 ovt_set_license(ovt_tests_analysis_api "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_analysis_api)
+# WI-4.215 step 4: the codec_private bytes create() receives for container-backed streams (own executable: the process
+# plugin registry scans $OVT_PLUGIN_PATH once, and this one needs the H.264, H.265 and AV1 plane mocks).
+add_executable(ovt_tests_analysis_codec_private test_codec_private_create.cpp)
+target_include_directories(ovt_tests_analysis_codec_private PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
+target_link_libraries(ovt_tests_analysis_codec_private PRIVATE ovt_core_objects ovt::flags ${Catch2_TARGET})
+target_compile_definitions(
+  ovt_tests_analysis_codec_private
+  PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\"" "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
+          "OVT_TEST_BINARY_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
+add_dependencies(ovt_tests_analysis_codec_private ${_ovt_mock_plugins})
+ovt_set_license(ovt_tests_analysis_codec_private "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_analysis_codec_private)
 # The public header compiles as C11 (chapter 12 §12.3.1 rule 1).
 add_library(ovt_tests_analysis_c_api OBJECT c_api_analysis_compile.c)
 target_link_libraries(ovt_tests_analysis_c_api PRIVATE ovt::flags)

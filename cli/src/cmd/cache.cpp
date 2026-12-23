@@ -417,37 +417,6 @@ std::optional<std::vector<std::uint8_t>> read_file(const fs::path& p) {
   return bytes;
 }
 
-bool inflate_if_zstd(std::vector<std::uint8_t>& bytes) {
-  static constexpr std::array<std::uint8_t, 4> kMagic = {0x28, 0xB5, 0x2F, 0xFD};
-  if (bytes.size() < 4 || !std::equal(kMagic.begin(), kMagic.end(), bytes.begin())) {
-    return true;
-  }
-  const unsigned long long size = ZSTD_getFrameContentSize(bytes.data(), bytes.size());
-  if (size == ZSTD_CONTENTSIZE_ERROR || size == ZSTD_CONTENTSIZE_UNKNOWN || size > kMaxRecordBytes) {
-    return false;
-  }
-  std::vector<std::uint8_t> out(static_cast<std::size_t>(size));
-  const std::size_t n = ZSTD_decompress(out.data(), out.size(), bytes.data(), bytes.size());
-  if (ZSTD_isError(n) != 0U || n != out.size()) {
-    return false;
-  }
-  bytes = std::move(out);
-  return true;
-}
-
-std::optional<RecordKind> json_kind(const nlohmann::json& j) {
-  if (!j.is_object()) {
-    return std::nullopt;
-  }
-  if (j.contains("frame")) {
-    return RecordKind::FrameAnalysis;
-  }
-  if (j.contains("units") || j.contains("frames") || j.contains("source_hash")) {
-    return RecordKind::StreamIndex;
-  }
-  return std::nullopt;
-}
-
 struct LoadError {
   ExitCode code = ExitCode::Ok;
   std::string why;
@@ -478,7 +447,7 @@ std::optional<LoadError> load_json_records(const std::string& text, const Record
     items.push_back(j);
   }
   for (const auto& item : items) {
-    const auto kind = json_kind(item);
+    const auto kind = json_record_kind(item);
     if (!kind) {
       return LoadError{ExitCode::Unsupported, "JSON is neither a FrameAnalysis nor a StreamIndex"};
     }
@@ -745,6 +714,37 @@ CacheOutcome run_import(const CacheArgs& a, const Globals& g, const CacheEnv& en
 
 }  // namespace
 
+bool inflate_if_zstd(std::vector<std::uint8_t>& bytes) {
+  static constexpr std::array<std::uint8_t, 4> kMagic = {0x28, 0xB5, 0x2F, 0xFD};
+  if (bytes.size() < 4 || !std::equal(kMagic.begin(), kMagic.end(), bytes.begin())) {
+    return true;
+  }
+  const unsigned long long size = ZSTD_getFrameContentSize(bytes.data(), bytes.size());
+  if (size == ZSTD_CONTENTSIZE_ERROR || size == ZSTD_CONTENTSIZE_UNKNOWN || size > kMaxRecordBytes) {
+    return false;
+  }
+  std::vector<std::uint8_t> out(static_cast<std::size_t>(size));
+  const std::size_t n = ZSTD_decompress(out.data(), out.size(), bytes.data(), bytes.size());
+  if (ZSTD_isError(n) != 0U || n != out.size()) {
+    return false;
+  }
+  bytes = std::move(out);
+  return true;
+}
+
+std::optional<RecordKind> json_record_kind(const nlohmann::json& j) {
+  if (!j.is_object()) {
+    return std::nullopt;
+  }
+  if (j.contains("frame")) {
+    return RecordKind::FrameAnalysis;
+  }
+  if (j.contains("units") || j.contains("frames") || j.contains("source_hash")) {
+    return RecordKind::StreamIndex;
+  }
+  return std::nullopt;
+}
+
 void add_cache_command(Cli& cli, CacheArgs& a) {
   CLI::App& root = cli.app();
   a.app = root.add_subcommand("cache", "List, inspect, clear and import the on-disk analysis cache");
@@ -796,6 +796,10 @@ CacheOutcome run_cache(const CacheArgs& a, const Globals& g, const CacheEnv& env
     return run_path(g, out);
   }
   return run_import(a, g, env, out);
+}
+
+void write_cache_report_json(JsonWriter& w, const ovt::fb::CacheReport& report) {
+  write_report_json(w, report, nullptr);
 }
 
 }  // namespace ovt::cli::cmd

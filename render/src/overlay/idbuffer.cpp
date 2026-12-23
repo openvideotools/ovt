@@ -219,7 +219,7 @@ bool SampleWindows::fetch(pl_gpu gpu, const FrameSlot& slot, int ix, int iy) {
     Window& win = planes_.at(p);
     win = Window{};
     pl_tex tex = slot.tex.at(p);
-    if (tex == nullptr) {
+    if (tex == nullptr || !tex->params.host_readable) {  // not readable on GLES (frame_upload.cpp)
       continue;
     }
     // Chroma planes: 4:2:0 halves both axes, 4:2:2 the width; the sample covering (ix, iy) is co-sited per siting.

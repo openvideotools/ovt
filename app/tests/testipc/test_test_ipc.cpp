@@ -51,6 +51,7 @@ Window {
     property var info: ({"a": {"b": 3}, "list": [10, 20]})
     property int rowClicks: 0
     property int lastRow: -1
+    property int lastChoice: -1
     property string lastKey: ""
     property rect box: Qt.rect(1, 2, 3, 4)
 
@@ -69,6 +70,14 @@ Window {
                 anchors.fill: parent
                 onClicked: mouse => { parent.clicks++; parent.lastPos = Qt.point(mouse.x, mouse.y) }
             }
+        }
+
+        Item {
+            objectName: "combo"
+            property int currentIndex: 0
+            property int count: 3
+            signal activated(int index)
+            onActivated: index => { win.lastChoice = index }
         }
 
         ListView {
@@ -225,6 +234,14 @@ TEST_CASE("click <list> <row> clicks that delegate, also one outside the visible
   CHECK(scene.value("get", {"win.lastRow"}).toInt() == 4);
   CHECK(scene.value("get", {"win.rowClicks"}).toInt() == 2);
   CHECK(scene.error("click", {"list", 40}).contains("no row 40"));
+}
+
+TEST_CASE("click <combo> <row> sets currentIndex and emits activated", "[fast][gui][testipc]") {
+  const Scene scene;
+  scene.run("click", {"combo", 2});
+  CHECK(scene.value("get", {"combo.currentIndex"}).toInt() == 2);
+  CHECK(scene.value("get", {"win.lastChoice"}).toInt() == 2);
+  CHECK(scene.error("click", {"combo", 3}).contains("no row 3"));
 }
 
 TEST_CASE("click rejects bad arguments and unreachable points", "[fast][gui][testipc]") {

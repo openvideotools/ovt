@@ -34,7 +34,16 @@
 #include "ovt/ovt.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
 #include "platform/platform.h"
+#if defined(OVT_LINUX_NATIVE_HOST)
+#include "platform/linux_child_window.h"
+#endif
 #include "project.h"
+#if defined(Q_OS_ANDROID)
+#include "platform/shell_bridge_android.h"
+#endif
+#if defined(Q_OS_ANDROID) && defined(OVT_HAVE_PICTURE_HOST)
+#include "picture_selftest.h"
+#endif
 #ifdef OVT_ENABLE_TEST_IPC
 #include "testipc/test_ipc_server.h"
 #endif
@@ -114,6 +123,10 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
 
   static_cast<void>(ovt::app::Platform::isFirstRun());  // decided before anything can create settings.json
   ovt::app::Platform::selectGraphicsApi();
+  ovt::app::Platform::requestVulkanDeviceExtensions();  // matches the renderer's VulkanSharedDevice import (§10.3.6)
+#if defined(OVT_LINUX_NATIVE_HOST)
+  ovt::app::request_linux_hdr_vulkan_extensions();  // before Qt Quick creates its VkInstance (§10.4.2, WI-4.450b)
+#endif
   QQuickStyle::setStyle(QStringLiteral("Fusion"));  // OvtStyle.qml supplies the palette (§11.4.5)
 
 #if defined(Q_OS_ANDROID)
@@ -128,6 +141,11 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   format.setAlphaBufferSize(8);
   QSurfaceFormat::setDefaultFormat(format);
   QQuickWindow::setDefaultAlphaBuffer(true);
+  // MainActivity writes the shell root's properties through these, on the Qt thread (#1255; WI-A.452b).
+  static_cast<void>(ovt::app::registerShellBridgeNatives());
+#if defined(OVT_HAVE_PICTURE_HOST)
+  ovt::app::maybe_schedule_picture_selftest();  // WI-A.403: debuggable APK + debug.ovt.picture_selftest=1 only
+#endif
   return QGuiApplication::exec();
 #else
   QQmlApplicationEngine engine;

@@ -47,6 +47,10 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
   out = nullptr;
   if (decoder_ == nullptr) {
     // Hardware first (§11.3.2 Performance: the playback path is the HW decoder), else the software fallback.
+    std::unique_lock<std::timed_mutex> lock;
+    if (stream_lock_) {
+      lock = std::unique_lock<std::timed_mutex>(*stream_lock_);  // off the GUI thread: a blocking lock is fine
+    }
     if (const ovt_status status = ovt_decoder_open(stream_, 1, &decoder_); status != OVT_OK) {
       decoder_ = nullptr;
       error = last_core_error();
@@ -160,6 +164,7 @@ void PictureDecodeFeed::set_sessions(QObject* sessions) {
   sessions_ = sessions;
   if (auto* streams = qobject_cast<StreamSessions*>(sessions); streams != nullptr) {
     connect(streams, &StreamSessions::activeChanged, this, &PictureDecodeFeed::update_source);
+    connect(streams, &StreamSessions::indexReady, this, &PictureDecodeFeed::update_source);
   }
   update_source();
   Q_EMIT bindingChanged();
@@ -194,9 +199,20 @@ void PictureDecodeFeed::set_host(QObject* host) {
   }
 }
 
+void PictureDecodeFeed::set_file_id(const QString& id) {
+  if (file_id_ != id) {
+    file_id_ = id;
+    update_source();
+    Q_EMIT bindingChanged();
+  }
+}
+
 void PictureDecodeFeed::update_source() {
   auto* streams = qobject_cast<StreamSessions*>(sessions_);
-  StreamSession* session = streams != nullptr ? streams->activeSession() : nullptr;
+  StreamSession* session = nullptr;
+  if (streams != nullptr) {
+    session = file_id_.isEmpty() ? streams->activeSession() : streams->session(file_id_);
+  }
   if (session == nullptr) {
     setSource(nullptr, QString());
   } else {
