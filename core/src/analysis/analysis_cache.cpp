@@ -351,6 +351,8 @@ void SessionFrameCache::store(std::uint32_t decode_index, std::span<const std::u
 // TEMPORARY proof of the clang-tidy PR path (#1411); reverted before merge.
 namespace ovt::analysis {
 [[maybe_unused]] static int tidy_proof_cache() {
-  return 0;
+  int uninitialised;
+  uninitialised = 1;
+  return uninitialised;
 }
 }  // namespace ovt::analysis

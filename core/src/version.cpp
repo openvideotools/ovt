@@ -60,9 +60,5 @@ OVT_API ovt_status ovt_check_version(uint32_t header_api_version) noexcept {
 
 }  // extern "C"
 
-// TEMPORARY proof of a deliberate finding (#1411); reverted before merge.
-[[maybe_unused]] static int tidy_proof_finding() {
-  int uninitialised;
-  uninitialised = 1;
-  return uninitialised;
-}
+// TEMPORARY proof (#1411); reverted before merge. Missing header on purpose:
+#include "ovt_proof_nonexistent_header.h"
