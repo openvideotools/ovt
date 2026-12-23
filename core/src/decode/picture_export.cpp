@@ -11,9 +11,9 @@
 
 #include <cerrno>
 #include <cstdio>
-#include <cstring>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "api/last_error.hpp"
@@ -88,11 +88,16 @@ ovt_status build(const ovt_Picture& pic, int plane, std::string_view format, std
   return OVT_E_INVALID_ARG;
 }
 
+// strerror() is not thread-safe; std::error_category::message() is (as core/src/io/random_access_file.cpp does).
+std::string errno_text(int err) {
+  return std::generic_category().message(err);
+}
+
 // Writes `bytes` to `path`; on failure removes what was written and returns OVT_E_IO with the last error set.
 ovt_status write_file(const char* path, const std::vector<std::uint8_t>& bytes) {
   std::FILE* f = std::fopen(path, "wb");  // NOLINT(cppcoreguidelines-owning-memory): closed below
   if (f == nullptr) {
-    ovt::api::set_last_error("API-0004", fmt::format("cannot create '{}': {}", path, std::strerror(errno)), kSpecRef);
+    ovt::api::set_last_error("API-0004", fmt::format("cannot create '{}': {}", path, errno_text(errno)), kSpecRef);
     return OVT_E_IO;
   }
   const bool written = bytes.empty() || std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size();
@@ -101,8 +106,8 @@ ovt_status write_file(const char* path, const std::vector<std::uint8_t>& bytes) 
   if (written && closed) {
     return OVT_OK;
   }
-  ovt::api::set_last_error(
-      "API-0004", fmt::format("cannot write '{}': {}", path, std::strerror(written ? errno : saved)), kSpecRef);
+  ovt::api::set_last_error("API-0004", fmt::format("cannot write '{}': {}", path, errno_text(written ? errno : saved)),
+                           kSpecRef);
   static_cast<void>(std::remove(path));
   return OVT_E_IO;
 }

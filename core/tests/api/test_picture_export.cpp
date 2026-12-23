@@ -131,9 +131,9 @@ TEST_CASE("ovt_picture_export_plane: PGM is P5 + the cropped plane, big-endian a
   const Bytes luma = plane_words(pic, 0, 6, 2, true);
   want.insert(want.end(), luma.begin(), luma.end());
   CHECK(read_file(s.dir / "y.pgm") == want);
-  CHECK(luma[0] == 0);  // sample (0,0) = 0: big-endian 00 00
-  CHECK(luma[2 * 11] == 0);
-  CHECK(luma[(2 * 11) + 1] == 100 + 5);  // sample (5,1) = 105
+  CHECK(luma[0] == 0);         // sample (0,0) = 0: big-endian 00 00
+  CHECK(luma[22] == 0);        // sample (5,1): word 11, high byte
+  CHECK(luma[23] == 100 + 5);  // sample (5,1) = 105
 
   // Chroma: the 6x2 window is 3x1 at 4:2:0; the second chroma row (0xEE padding and row 1) is not written.
   REQUIRE(ovt_picture_export_plane(&pic, 1, "pgm", s.at("u.pgm").c_str()) == OVT_OK);
@@ -279,8 +279,9 @@ TEST_CASE("ovt_picture_export_plane: AT1, a decoded 10-bit frame as PGM is P5 + 
 
   for (int plane = 0; plane < 3; ++plane) {
     DYNAMIC_SECTION("plane " << plane) {
-      const char* name = plane == 0 ? "y.pgm" : (plane == 1 ? "u.pgm" : "v.pgm");
-      REQUIRE(ovt_picture_export_plane(pic.get(), plane, "pgm", s.at(name).c_str()) == OVT_OK);
+      const std::string name =
+          plane == 0 ? std::string("y.pgm") : (plane == 1 ? std::string("u.pgm") : std::string("v.pgm"));
+      REQUIRE(ovt_picture_export_plane(pic.get(), plane, "pgm", s.at(name.c_str()).c_str()) == OVT_OK);
       const uint32_t w = plane == 0 ? 96 : 48;
       const uint32_t h = plane == 0 ? 64 : 32;
       Bytes want = bytes_of("P5\n" + std::to_string(w) + " " + std::to_string(h) + "\n1023\n");
