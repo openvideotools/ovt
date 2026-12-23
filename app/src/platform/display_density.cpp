@@ -3,12 +3,14 @@
 
 #include "platform/display_density.h"
 
+#include <private/qhighdpiscaling_p.h>
 #include <qpa/qplatformwindow.h>
 #include <qpa/qwindowsysteminterface.h>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
 #include <QObject>
+#include <QRect>
 #include <QScreen>
 #include <QWindow>
 #include <QtGlobal>
@@ -80,6 +82,12 @@ void applyLogicalDpi(QScreen* screen, qreal dpi_x, qreal dpi_y) {
   }
   watchDevicePixelRatio();
   QWindowSystemInterface::handleScreenLogicalDotsPerInchChange(screen, dpi_x, dpi_y);
+}
+
+void setGeometryFromPixels(QWindow* window, const QRect& pixels) {
+  if (window != nullptr) {
+    window->setGeometry(QHighDpi::fromNativePixels(pixels, window));
+  }
 }
 
 }  // namespace ovt::app

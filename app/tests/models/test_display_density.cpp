@@ -21,6 +21,7 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QRect>
 #include <QRectF>
 #include <QScreen>
 #include <QSize>
@@ -215,4 +216,34 @@ TEST_CASE("Display density: a late density change resizes the window, its overla
     CHECK(rect.width() > 0);
     CHECK(window_rect.adjusted(-1, -1, 1, 1).contains(rect));
   }
+}
+
+// #1272: Qt 6.8's QtView hands QWindow::setGeometry the Android view's size in pixels. Once the process has the
+// density (a relaunch after Back keeps the process; a rotation) that made the window 2208 "dp" wide on the Fold.
+// setGeometryFromPixels, which qt_view_android.cpp puts in place of Qt's natives, converts first. Runs after the
+// cases above, so the screen is at 420 dpi.
+TEST_CASE("Display density: a view size in pixels becomes the window's size in dp", "[display_density]") {
+  app();
+  setScreen(kFoldDpi);
+  ovt::app::applyLogicalDpi(QGuiApplication::primaryScreen(), kFoldDpi, kFoldDpi);
+  QQuickWindow window;
+  window.resize(400, 300);
+  window.show();
+  REQUIRE(QTest::qWaitForWindowExposed(&window));
+  REQUIRE(QTest::qWaitFor([&] { return window.devicePixelRatio() == 2.625; }));
+
+  // What Qt's resizeWindow does with the Fold's landscape view: the pixels taken as dp.
+  window.setGeometry(0, 0, kWidthPx, kHeightPx);
+  CHECK(QTest::qWaitFor([&] { return near(window.contentItem()->width(), kWidthPx); }));
+
+  ovt::app::setGeometryFromPixels(&window, QRect(0, 0, kWidthPx, kHeightPx));
+  const bool in_dp = QTest::qWaitFor(
+      [&] { return near(window.contentItem()->width(), kWidthDp) && near(window.contentItem()->height(), kHeightDp); });
+  INFO("window " << window.width() << "x" << window.height() << ", content item " << window.contentItem()->width()
+                 << "x" << window.contentItem()->height());
+  CHECK(in_dp);
+  CHECK(near(window.width(), kWidthDp));
+  // Portrait after a rotation: 1840 x 2208 px.
+  ovt::app::setGeometryFromPixels(&window, QRect(0, 0, kHeightPx, kWidthPx));
+  CHECK(QTest::qWaitFor([&] { return near(window.contentItem()->width(), kHeightDp); }));
 }

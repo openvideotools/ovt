@@ -8,7 +8,9 @@
 
 #include <QtGlobal>
 
+class QRect;
 class QScreen;
+class QWindow;
 
 namespace ovt::app {
 
@@ -24,5 +26,13 @@ void watchDevicePixelRatio();
 // Reports the screen's new logical DPI to Qt (queued, as a platform plugin would), which re-runs the high-DPI
 // evaluation and gives every window on the screen the new ratio; watchDevicePixelRatio() resizes them.
 void applyLogicalDpi(QScreen* screen, qreal dpi_x, qreal dpi_y);
+
+// Sets a window's geometry from a rectangle in device pixels, converted with the window's ratio. Qt 6.8's QtView
+// (QtAndroidWindowEmbedding createRootWindow / resizeWindow) passes the Android view's size in pixels straight to
+// QWindow::setGeometry, which takes device-independent pixels: right only while the ratio is 1. On the Pixel Fold that
+// held at a cold start (the density arrives later, and the watcher above converts), but a relaunch after Back in the
+// same process, or a rotation, found the ratio already 2.625 and made the window 2208 "dp" wide (#1272).
+// platform_android.cpp re-registers those two natives to call this.
+void setGeometryFromPixels(QWindow* window, const QRect& pixels);
 
 }  // namespace ovt::app
