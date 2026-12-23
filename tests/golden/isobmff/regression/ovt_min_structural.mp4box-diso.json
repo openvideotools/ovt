@@ -1,0 +1,54 @@
+[
+ {
+  "path": "ftyp",
+  "size": 28
+ },
+ {
+  "path": "moov",
+  "size": 357
+ },
+ {
+  "path": "moov/mvhd",
+  "size": 108
+ },
+ {
+  "path": "moov/trak",
+  "size": 241
+ },
+ {
+  "fields": {
+   "track_ID": 2,
+   "version": 0
+  },
+  "path": "moov/trak/tkhd",
+  "size": 96
+ },
+ {
+  "path": "moov/trak/mdia",
+  "size": 137
+ },
+ {
+  "path": "moov/trak/mdia/mdhd",
+  "size": 32
+ },
+ {
+  "path": "moov/trak/mdia/hdlr",
+  "size": 45
+ },
+ {
+  "path": "moov/trak/mdia/minf",
+  "size": 52
+ },
+ {
+  "path": "moov/trak/mdia/minf/stbl",
+  "size": 44
+ },
+ {
+  "path": "moov/trak/mdia/minf/stbl/stsz",
+  "size": 36
+ },
+ {
+  "path": "mdat",
+  "size": 1663
+ }
+]

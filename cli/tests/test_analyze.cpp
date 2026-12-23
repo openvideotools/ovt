@@ -139,7 +139,7 @@ bool usage_error(const Result& r, std::string_view code) {
 
 }  // namespace
 
-TEST_CASE("WI-2.521 AT3: --fields qp leaves only cells_w, cells_h and qp in grid", "[cli][analyze]") {
+TEST_CASE("WI-2.521 AT3: --fields qp leaves only cells_w, cells_h and qp in grid", "[cli][analyze][fast]") {
   const Stream s;
   const json result = result_of(analyze(s, {"--frame", "2", "--fields", "qp", "-f", "json"}));
   REQUIRE(result.size() == 1);
@@ -158,7 +158,7 @@ TEST_CASE("WI-2.521 AT3: --fields qp leaves only cells_w, cells_h and qp in grid
   CHECK(result_of(analyze(s, {"--frame", "2", "--grid", "qp", "-f", "json"})) == result);
 }
 
-TEST_CASE("analyze: frames are emitted in --order, the reorder window holds only what waits", "[cli][analyze]") {
+TEST_CASE("analyze: frames are emitted in --order, the reorder window holds only what waits", "[cli][analyze][fast]") {
   const Stream s;
   CHECK(decode_indices(result_of(analyze(s, {"--range", "0-5", "-f", "json"}))) == std::vector<int>{0, 3, 2, 4, 1, 6});
   CHECK(decode_indices(result_of(analyze(s, {"--frames", "0-3", "--order", "decode", "-f", "json"}))) ==
@@ -183,7 +183,7 @@ TEST_CASE("analyze: frames are emitted in --order, the reorder window holds only
   CHECK(every.size() > 6);
 }
 
-TEST_CASE("analyze -f fb: envelope with the record count, then size-prefixed OVTA records", "[cli][analyze]") {
+TEST_CASE("analyze -f fb: envelope with the record count, then size-prefixed OVTA records", "[cli][analyze][fast]") {
   const Stream s;
   const Result r = analyze(s, {"--range", "0-3", "--no-blocks", "-f", "fb", "-o", (s.dir / "a.fb").string()});
   INFO(r.err);
@@ -209,7 +209,7 @@ TEST_CASE("analyze -f fb: envelope with the record count, then size-prefixed OVT
   CHECK(read_all(s.dir / "b.fb") == bytes);
 }
 
-TEST_CASE("analyze -f csv: one row per cell; mv rows with --csv-rows mv and mv-csv", "[cli][analyze]") {
+TEST_CASE("analyze -f csv: one row per cell; mv rows with --csv-rows mv and mv-csv", "[cli][analyze][fast]") {
   const Stream s;
   const json result = result_of(analyze(s, {"--range", "0-1", "-f", "json"}));
   std::size_t cells = 0;
@@ -248,7 +248,7 @@ TEST_CASE("analyze -f csv: one row per cell; mv rows with --csv-rows mv and mv-c
   CHECK(rows.out == mv.out);
 }
 
-TEST_CASE("analyze -f text: one summary row per frame", "[cli][analyze]") {
+TEST_CASE("analyze -f text: one summary row per frame", "[cli][analyze][fast]") {
   const Stream s;
   const Result r = analyze(s, {"--range", "0-2", "-f", "text"});
   INFO(r.err);
@@ -261,7 +261,7 @@ TEST_CASE("analyze -f text: one summary row per frame", "[cli][analyze]") {
   CHECK(lines == 4);
 }
 
-TEST_CASE("analyze: usage errors and the formats of later parts", "[cli][analyze]") {
+TEST_CASE("analyze: usage errors and the formats of later parts", "[cli][analyze][fast]") {
   const Stream s;
   CHECK(usage_error(analyze(s, {"-f", "json"}), "CLI-0006 one of --frame, --range, --frames or --all is required"));
   CHECK(

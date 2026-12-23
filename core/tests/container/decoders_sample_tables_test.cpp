@@ -163,7 +163,7 @@ void check_contiguous(const BoxNodeT& n) {
 
 }  // namespace
 
-TEST_CASE("stts: a zero delta before the last sample raises CNT-2001", "[container][decoders][stbl][stts]") {
+TEST_CASE("stts: a zero delta before the last sample raises CNT-2001", "[container][decoders][stbl][stts][fast]") {
   const Bytes data = file_with({full("stts", 0, u32s({3, 100, 1024, 5, 0, 7, 0}))});
   const Walked stts_walked = walk_stbl(data);
   const BoxNodeT& stts = box_of(stts_walked, "stts");
@@ -172,7 +172,7 @@ TEST_CASE("stts: a zero delta before the last sample raises CNT-2001", "[contain
   CHECK(ivalue_of(entry(stts, 1), "sample_delta") == 0);
 }
 
-TEST_CASE("stts: a clean table has run statistics and no findings", "[container][decoders][stbl][stts]") {
+TEST_CASE("stts: a clean table has run statistics and no findings", "[container][decoders][stbl][stts][fast]") {
   const Bytes data = file_with({full("stts", 0, u32s({2, 100, 1000, 1, 0}))});  // a last sample may have delta 0
   const Walked w = walk_stbl(data);
   const BoxNodeT& stts = box_of(w, "stts");
@@ -182,7 +182,7 @@ TEST_CASE("stts: a clean table has run statistics and no findings", "[container]
   check_contiguous(stts);
 }
 
-TEST_CASE("ctts v0 offsets of 2^31 or more read as negative with CNT-2002", "[container][decoders][stbl][ctts]") {
+TEST_CASE("ctts v0 offsets of 2^31 or more read as negative with CNT-2002", "[container][decoders][stbl][ctts][fast]") {
   const Bytes data = file_with({full("ctts", 0, u32s({2, 1, 5, 1, 0x80000000U}))});
   const Walked w = walk_stbl(data);
   const BoxNodeT& ctts = box_of(w, "ctts");
@@ -192,7 +192,7 @@ TEST_CASE("ctts v0 offsets of 2^31 or more read as negative with CNT-2002", "[co
   check_contiguous(ctts);
 }
 
-TEST_CASE("ctts v1 keeps negative offsets without a finding", "[container][decoders][stbl][ctts]") {
+TEST_CASE("ctts v1 keeps negative offsets without a finding", "[container][decoders][stbl][ctts][fast]") {
   const Bytes data = file_with({full("ctts", 1, u32s({1, 4, 0xFFFFFFFEU}))});
   const Walked ctts_walked = walk_stbl(data);
   const BoxNodeT& ctts = box_of(ctts_walked, "ctts");
@@ -200,7 +200,8 @@ TEST_CASE("ctts v1 keeps negative offsets without a finding", "[container][decod
   CHECK(ivalue_of(entry(ctts, 0), "sample_offset") == -2);
 }
 
-TEST_CASE("ctts_v0_negative.mp4 raises CNT-2002 and the offset is negative", "[container][decoders][stbl][ctts]") {
+TEST_CASE("ctts_v0_negative.mp4 raises CNT-2002 and the offset is negative",
+          "[container][decoders][stbl][ctts][fast]") {
   const Bytes data = read_broken("ctts_v0_negative.mp4");
   const ovt::io::MemoryFile f(data);
   const iso::WalkResult r = iso::walk(f);
@@ -222,7 +223,7 @@ TEST_CASE("ctts_v0_negative.mp4 raises CNT-2002 and the offset is negative", "[c
   CHECK(found);
 }
 
-TEST_CASE("cslg v0 and v1 with seconds", "[container][decoders][stbl][cslg]") {
+TEST_CASE("cslg v0 and v1 with seconds", "[container][decoders][stbl][cslg][fast]") {
   Bytes v1;
   for (const int64_t v : {int64_t{0}, int64_t{-2}, int64_t{3}, int64_t{0}, int64_t{100}}) {
     put(v1, static_cast<uint64_t>(v), 8);
@@ -239,7 +240,7 @@ TEST_CASE("cslg v0 and v1 with seconds", "[container][decoders][stbl][cslg]") {
   check_contiguous(v1box);
 }
 
-TEST_CASE("stsc checks first_chunk order and sample_description_index", "[container][decoders][stbl][stsc]") {
+TEST_CASE("stsc checks first_chunk order and sample_description_index", "[container][decoders][stbl][stsc][fast]") {
   const Bytes good = file_with({full("stsd", 0, u32s({1})), full("stsc", 0, u32s({2, 1, 15, 1, 4, 6, 1}))});
   CHECK(box_of(walk_stbl(good), "stsc").diagnostics.empty());
   const Bytes not_one = file_with({full("stsc", 0, u32s({1, 2, 3, 1}))});
@@ -254,7 +255,7 @@ TEST_CASE("stsc checks first_chunk order and sample_description_index", "[contai
   CHECK(diag_of(stsc, "CNT-2004")->message.starts_with("2 entries"));
 }
 
-TEST_CASE("stsc_descending.mp4 raises CNT-2003 as an Error", "[container][decoders][stbl][stsc]") {
+TEST_CASE("stsc_descending.mp4 raises CNT-2003 as an Error", "[container][decoders][stbl][stsc][fast]") {
   const Bytes data = read_broken("stsc_descending.mp4");
   const ovt::io::MemoryFile f(data);
   const iso::WalkResult r = iso::walk(f);
@@ -273,7 +274,7 @@ TEST_CASE("stsc_descending.mp4 raises CNT-2003 as an Error", "[container][decode
   CHECK(found);
 }
 
-TEST_CASE("stsz: per-sample sizes, a constant size and zero-size samples", "[container][decoders][stbl][stsz]") {
+TEST_CASE("stsz: per-sample sizes, a constant size and zero-size samples", "[container][decoders][stbl][stsz][fast]") {
   const Walked w = walk_stbl(file_with({full("stsz", 0, u32s({0, 4, 10, 0, 30, 40}))}));
   const BoxNodeT& stsz = box_of(w, "stsz");
   CHECK(field(stsz.fields, "sample_count")->uvalue == 4);
@@ -287,7 +288,8 @@ TEST_CASE("stsz: per-sample sizes, a constant size and zero-size samples", "[con
   CHECK(field(constant.fields, "entries") == nullptr);
 }
 
-TEST_CASE("stsz with a sample_count the payload cannot hold raises CNT-1014", "[container][decoders][stbl][stsz]") {
+TEST_CASE("stsz with a sample_count the payload cannot hold raises CNT-1014",
+          "[container][decoders][stbl][stsz][fast]") {
   const Walked stsz_walked = walk_stbl(file_with({full("stsz", 0, u32s({0, 1000, 5, 6}))}));
   const BoxNodeT& stsz = box_of(stsz_walked, "stsz");
   CHECK(has(stsz, "CNT-1014"));
@@ -295,7 +297,7 @@ TEST_CASE("stsz with a sample_count the payload cannot hold raises CNT-1014", "[
   CHECK(field(stsz.fields, "sample_count")->uvalue == 1000);
 }
 
-TEST_CASE("stz2 unpacks 4, 8 and 16 bit entries, high nibble first", "[container][decoders][stbl][stz2]") {
+TEST_CASE("stz2 unpacks 4, 8 and 16 bit entries, high nibble first", "[container][decoders][stbl][stz2][fast]") {
   const Bytes four = full("stz2", 0, cat({Bytes{0, 0, 0, 4}, u32s({5}), Bytes{0x12, 0x34, 0x50}}));
   const Walked stz2_walked = walk_stbl(file_with({four}));
   const BoxNodeT& stz2 = box_of(stz2_walked, "stz2");
@@ -316,7 +318,7 @@ TEST_CASE("stz2 unpacks 4, 8 and 16 bit entries, high nibble first", "[container
   CHECK(field(stz2_bad.fields, "entries") == nullptr);
 }
 
-TEST_CASE("stco and co64: offsets, statistics and CNT-2007", "[container][decoders][stbl][stco]") {
+TEST_CASE("stco and co64: offsets, statistics and CNT-2007", "[container][decoders][stbl][stco][fast]") {
   const Bytes data = file_with({full("stco", 0, u32s({3, 100, 90000000, 200}))});
   const Walked stco_walked = walk_stbl(data);
   const BoxNodeT& stco = box_of(stco_walked, "stco");
@@ -333,7 +335,7 @@ TEST_CASE("stco and co64: offsets, statistics and CNT-2007", "[container][decode
   check_contiguous(co64);
 }
 
-TEST_CASE("stco_beyond_eof.mp4 raises CNT-2007", "[container][decoders][stbl][stco]") {
+TEST_CASE("stco_beyond_eof.mp4 raises CNT-2007", "[container][decoders][stbl][stco][fast]") {
   const Bytes data = read_broken("stco_beyond_eof.mp4");
   const ovt::io::MemoryFile f(data);
   const iso::WalkResult r = iso::walk(f);
@@ -351,7 +353,7 @@ TEST_CASE("stco_beyond_eof.mp4 raises CNT-2007", "[container][decoders][stbl][st
 }
 
 TEST_CASE("stss and stps: order, statistics and the range against the sample count",
-          "[container][decoders][stbl][stss]") {
+          "[container][decoders][stbl][stss][fast]") {
   const Walked w = walk_stbl(file_with(
       {full("stss", 0, u32s({3, 1, 31, 61})), full("stps", 0, u32s({2, 8, 8})), full("stsz", 0, u32s({4, 100}))}));
   const BoxNodeT& stss = box_of(w, "stss");
@@ -365,7 +367,7 @@ TEST_CASE("stss and stps: order, statistics and the range against the sample cou
 }
 
 TEST_CASE("sdtp decodes the four 2-bit fields and its length is checked in either box order",
-          "[container][decoders][stbl][sdtp]") {
+          "[container][decoders][stbl][sdtp][fast]") {
   const Bytes sdtp = full("sdtp", 0, Bytes{0x24, 0xE4});  // 00 10 01 00, 11 10 01 00
   const Bytes stsz = full("stsz", 0, u32s({7, 2}));
   const Walked ok_walked = walk_stbl(file_with({stsz, sdtp}));
@@ -383,7 +385,7 @@ TEST_CASE("sdtp decodes the four 2-bit fields and its length is checked in eithe
   CHECK(has(box_of(walk_stbl(file_with({stsz3, sdtp})), "sdtp"), "CNT-2010"));
 }
 
-TEST_CASE("sample count checks between stts, ctts, stsz and stco/co64", "[container][decoders][stbl][cross]") {
+TEST_CASE("sample count checks between stts, ctts, stsz and stco/co64", "[container][decoders][stbl][cross][fast]") {
   const Bytes stts = full("stts", 0, u32s({1, 10, 1000}));
   const Bytes ctts = full("ctts", 0, u32s({1, 9, 0}));
   const Bytes stsz = full("stsz", 0, u32s({100, 12}));
@@ -398,7 +400,7 @@ TEST_CASE("sample count checks between stts, ctts, stsz and stco/co64", "[contai
   CHECK(has(box_of(walk_stbl(both), "co64"), "CNT-2008"));
 }
 
-TEST_CASE("every decoder fails soft on truncated and hostile payloads", "[container][decoders][stbl]") {
+TEST_CASE("every decoder fails soft on truncated and hostile payloads", "[container][decoders][stbl][fast]") {
   for (const std::string_view type :
        {"stts", "ctts", "cslg", "stsc", "stsz", "stz2", "stco", "co64", "stss", "stps", "sdtp"}) {
     INFO(type);
@@ -466,7 +468,7 @@ Bytes stsz_table(uint32_t count) {
 
 }  // namespace
 
-TEST_CASE("PagedSpan serves windows of at most 1 MiB in whole 64 KiB pages", "[container][isobmff][paged_span]") {
+TEST_CASE("PagedSpan serves windows of at most 1 MiB in whole 64 KiB pages", "[container][isobmff][paged_span][fast]") {
   Bytes data(5 * kMiB + 123);
   for (size_t i = 0; i < data.size(); ++i) {
     data[i] = static_cast<uint8_t>(i * 31U);
@@ -490,7 +492,7 @@ TEST_CASE("PagedSpan serves windows of at most 1 MiB in whole 64 KiB pages", "[c
 }
 
 TEST_CASE("a table larger than 1 MiB is decoded in windows with exact spans and statistics",
-          "[container][decoders][stbl][windowed]") {
+          "[container][decoders][stbl][windowed][fast]") {
   constexpr uint32_t kCount = 600000;  // 2.4 MB of entries
   const Bytes data = file_with({stsz_table(kCount)});
   auto file = std::make_unique<CountingFile>(data);
@@ -522,7 +524,7 @@ TEST_CASE("a table larger than 1 MiB is decoded in windows with exact spans and 
 }
 
 TEST_CASE("108 000 samples serialise to at most 8 MiB with 80 materialised entries",
-          "[container][decoders][stbl][stsz]") {
+          "[container][decoders][stbl][stsz][fast]") {
   // WI-1.209 acceptance test 1 at the size of recipe 27 (syn_h264_1h_1080p: 108 000 frames).
   const Bytes data = file_with({stsz_table(108000)});
   ovt_File handle{std::make_unique<ovt::io::MemoryFile>(data)};
@@ -552,7 +554,7 @@ TEST_CASE("108 000 samples serialise to at most 8 MiB with 80 materialised entri
 }
 
 TEST_CASE("a window that comes back short gives CNT-1002 at the window start",
-          "[container][decoders][stbl][windowed]") {
+          "[container][decoders][stbl][windowed][fast]") {
   constexpr uint32_t kCount = 400000;  // 1.6 MB: the second 1 MiB window starts at entry 262144
   const Bytes data = file_with({stsz_table(kCount)});
   Bytes cut(data.begin(), data.begin() + 1'200'000);
@@ -568,7 +570,7 @@ TEST_CASE("a window that comes back short gives CNT-1002 at the window start",
 }
 
 TEST_CASE("a constant-size stsz counts its trailing bytes from the whole payload",
-          "[container][decoders][stbl][stsz]") {
+          "[container][decoders][stbl][stsz][fast]") {
   const Bytes data = file_with({full("stsz", 0, cat({u32s({512, 100}), Bytes(7, 0)}))});
   const Walked w = walk_stbl(data);
   CHECK(diag_of(box_of(w, "stsz"), "CNT-1005")->message.starts_with("7 unparsed"));

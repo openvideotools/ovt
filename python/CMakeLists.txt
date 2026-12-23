@@ -42,10 +42,17 @@ if(OVT_BUILD_PYTHON
 endif()
 
 if(OVT_PY_ENABLED)
-  pybind11_add_module(ovt_py MODULE src/_core.cpp src/_analysis.cpp)
+  # WI-4.541 (#1239): the YUView exporter and the block-tree lookup behind FrameAnalysis are C++ helpers (chapter 06
+  # D22) that libovt_core does not export, so their three sources are compiled into the extension. They need only
+  # the generated model header and the FlatBuffers headers.
+  set(_ovt_py_model_dir "${PROJECT_SOURCE_DIR}/core/src/model")
+  pybind11_add_module(ovt_py MODULE src/_core.cpp src/_analysis.cpp "${_ovt_py_model_dir}/yuview_csv.cpp"
+                      "${_ovt_py_model_dir}/tree.cpp" "${_ovt_py_model_dir}/grid.cpp")
   set_target_properties(ovt_py PROPERTIES OUTPUT_NAME _core)
-  # C API only (§12.4.1): the extension links libovt_core's exported symbols, never ovt_core_objects.
-  target_link_libraries(ovt_py PRIVATE ovt::core ovt::flags)
+  # The C API is the only way into libovt_core's own state (§12.4.1): the extension links its exported symbols and
+  # never ovt_core_objects; the model helpers above are self-contained.
+  target_link_libraries(ovt_py PRIVATE ovt::core ovt::flags ovt_schemas)
+  target_include_directories(ovt_py PRIVATE "${PROJECT_SOURCE_DIR}/core/include")
   if(OVT_BUILD_PYTHON)
     # The wheel puts libovt_core next to the extension in ovt/ (WI-4.540 part b bundles it).
     if(APPLE)
@@ -161,6 +168,15 @@ if(OVT_BUILD_TESTS)
       set_tests_properties(
         python_api_pytest PROPERTIES LABELS "fast;python" TIMEOUT 120 ENVIRONMENT
                                      "PYTHONPATH=${_stage};OVT_TEST_DATA_DIR=${PROJECT_SOURCE_DIR}/core/tests/data")
+    endif()
+    if(OVT_PY_ENABLED)
+      # WI-4.216a: the derived container views (samples, fragments, hdr_metadata, encryption, bytes) and to_json/to_pandas.
+      add_test(NAME python_container_pytest COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider
+                                                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_container.py")
+      set_tests_properties(
+        python_container_pytest
+        PROPERTIES LABELS "fast;python" TIMEOUT 120 ENVIRONMENT
+                   "PYTHONPATH=${_stage};OVT_TEST_DATA_DIR=${PROJECT_SOURCE_DIR}/core/tests/data")
     endif()
     if(OVT_PY_ENABLED AND TARGET ovt_plugin_mock_planes)
       # WI-4.541: Stream.analyze over the plane-emitting mock analysis plugin (found through OVT_PLUGIN_PATH, which the

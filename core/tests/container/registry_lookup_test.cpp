@@ -48,7 +48,7 @@ OVT_BOX_DECODER("zzt1", "*/moov", &dec_macro)
 
 }  // namespace
 
-TEST_CASE("context patterns", "[container][registry]") {
+TEST_CASE("context patterns", "[container][registry][fast]") {
   const auto m = [](std::string_view pat, std::initializer_list<std::string_view> chain) {
     return iso::context_matches(pat, ctx_of(chain).ancestors);
   };
@@ -70,7 +70,7 @@ TEST_CASE("context patterns", "[container][registry]") {
   CHECK(iso::pattern_specificity("moov/trak/mdia") == 3);
 }
 
-TEST_CASE("the most specific matching pattern wins", "[container][registry]") {
+TEST_CASE("the most specific matching pattern wins", "[container][registry][fast]") {
   const iso::BoxDecoder stsd_children{"colr", "*/stsd/*", &dec_a};
   const iso::BoxDecoder ipco{"colr", "*/ipco", &dec_b};
   const iso::BoxDecoder any{"colr", "*", &dec_c};
@@ -106,7 +106,7 @@ TEST_CASE("the most specific matching pattern wins", "[container][registry]") {
   }
 }
 
-TEST_CASE("more literal segments win", "[container][registry]") {
+TEST_CASE("more literal segments win", "[container][registry][fast]") {
   const iso::BoxDecoder star{"abcd", "*", &dec_a};
   const iso::BoxDecoder tail{"abcd", "*/x   ", &dec_b};
   const iso::BoxDecoder mid{"abcd", "*/x   /*", &dec_c};
@@ -122,7 +122,7 @@ TEST_CASE("more literal segments win", "[container][registry]") {
   CHECK(reg.lookup("abcd", ctx_of({"y   ", "x   ", "z   "}))->decoder == &exact);
 }
 
-TEST_CASE("decoders join the entry table", "[container][registry]") {
+TEST_CASE("decoders join the entry table", "[container][registry][fast]") {
   iso::BoxRegistry reg(iso::generated_entries());
   SECTION("a table row without a decoder is a generic shell") {
     const auto* e = reg.lookup("stsd", ctx_of({"moov", "trak", "mdia", "minf", "stbl"}));
@@ -160,7 +160,7 @@ TEST_CASE("decoders join the entry table", "[container][registry]") {
   }
 }
 
-TEST_CASE("parent wildcard and uuid decoders", "[container][registry]") {
+TEST_CASE("parent wildcard and uuid decoders", "[container][registry][fast]") {
   const iso::BoxDecoder ilst_children{"ilst/*", "*", &dec_a};
   const iso::BoxDecoder exact_name{"name", "*/ilst/*", &dec_b};
   const iso::BoxDecoder uuid{"uuid:8974dbce-7be7-4c51-84f9-7148f9882554", "*", &dec_c};
@@ -181,7 +181,7 @@ TEST_CASE("parent wildcard and uuid decoders", "[container][registry]") {
   CHECK(reg.lookup_uuid(other) == nullptr);
 }
 
-TEST_CASE("add() rejects malformed decoders", "[container][registry]") {
+TEST_CASE("add() rejects malformed decoders", "[container][registry][fast]") {
   iso::BoxRegistry reg;
   const iso::BoxDecoder bad_uuid{"uuid:nothex", "*", &dec_a};
   const iso::BoxDecoder no_fn{"abcd", "*", nullptr};
@@ -190,7 +190,7 @@ TEST_CASE("add() rejects malformed decoders", "[container][registry]") {
   CHECK_FALSE(reg.add(&no_fn));
 }
 
-TEST_CASE("OVT_BOX_DECODER registers into the global registry", "[container][registry]") {
+TEST_CASE("OVT_BOX_DECODER registers into the global registry", "[container][registry][fast]") {
   const auto* e = iso::lookup("zzt1", ctx_of({"moov"}));
   REQUIRE(e != nullptr);
   REQUIRE(e->decoder != nullptr);

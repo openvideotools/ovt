@@ -11,11 +11,15 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <mutex>
+#include <shared_mutex>
 #include <span>
 #include <utility>
 
 #include "flatbuffers/flatbuffers.h"
+#include "models/container_tree_model.h"
 #include "ovt_container_generated.h"
+#include "platform/android_content.h"
 
 namespace ovt::app {
 
@@ -39,6 +43,18 @@ std::vector<std::uint8_t> take(ovt_Buffer& buffer) {
 class CoreApi final : public StreamCoreApi {
  public:
   ovt_status file_open(const QString& path, ovt_File** out) override {
+    // Android keeps a Storage Access Framework document as its content:// URI (§11.2.6); the core reads it through a
+    // descriptor from the ContentResolver, which it takes over (WI-A.452b): by URI, not through the ovt_jni_open_fd
+    // handle of OvtSession (§11.5.6, #1204).
+    if (isContentUri(path)) {
+      const int fd = openContentFd(path);
+      if (fd < 0) {
+        *out = nullptr;
+        return OVT_E_IO;
+      }
+      const QByteArray name = uriDisplayName(path).toUtf8();
+      return ovt_file_open_fd(fd, 0, 1, name.constData(), out);
+    }
     return ovt_file_open(path.toUtf8().constData(), out);
   }
   ovt_status container_open(ovt_File* file, ovt_Container** out) override { return ovt_container_open(file, out); }
@@ -427,10 +443,12 @@ quint64 StreamSession::requestExport(const QString& title, const std::shared_ptr
   StreamHandles* handles = handles_.get();  // outlives the job: close() waits for it (or defers to ownerIdle)
   const quint64 id = jobs_->enqueue(
       title,
-      [api = api_, handles, request](JobContext& ctx) {
+      [api = api_, handles, request, guard = container_guard_](JobContext& ctx) {
         if (ctx.cancelled()) {
           return OVT_E_CANCELLED;
         }
+        // An expand of the Container panel would free the tree buffer while it is copied (#1270).
+        const auto lock = guard && request->tree_copy ? guard->exclusive() : std::unique_lock<std::shared_mutex>();
         request->status = request->call(*api, handles->stream, handles->container, request->bytes);
         if (request->status != OVT_OK) {
           request->error = api->last_error();
@@ -479,11 +497,20 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   }
   index_model_ = new StreamIndexModel(this);
   index_model_->setIndex(index_);
+  container_guard_ = std::make_shared<ContainerGuard>(handles_->container);
   hdr_metadata_ = QByteArray(reinterpret_cast<const char*>(result_->hdr.data()),  // NOLINT(*-reinterpret-cast)
                              static_cast<qsizetype>(result_->hdr.size()));
   hdr_unavailable_ = result_->hdr_unavailable;
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
+}
+
+std::shared_ptr<const ByteSource> StreamSession::byteSource() const {
+  return container_guard_;
+}
+
+std::shared_ptr<ContainerSource> StreamSession::containerSource() const {
+  return state_ == State::Ready && handles_ && handles_->container != nullptr ? container_guard_ : nullptr;
 }
 
 FrameDecoder* StreamSession::decoder() const {
@@ -507,6 +534,9 @@ void StreamSession::close() {
     return;
   }
   state_ = State::Closed;  // a jobFinished delivered during the wait below is ignored
+  if (container_guard_) {
+    container_guard_->invalidate();  // before any handle closes; holders keep an object that reads nothing
+  }
   // Wait until every job of the session has returned; a JobsModel already destroyed has waited for its pool.
   const bool finished = jobs_ == nullptr || jobs_->cancelOwner(owner_, cancel_wait_);
   if (attached_host_ != nullptr) {
@@ -693,6 +723,10 @@ void StreamSessions::update_active() {
     }
   }
   Q_EMIT activeChanged();
+}
+
+std::shared_ptr<const ByteSource> StreamSessions::activeBytes() const {
+  return active_ != nullptr ? active_->byteSource() : nullptr;
 }
 
 StreamIndexModel* StreamSessions::activeIndex() const {

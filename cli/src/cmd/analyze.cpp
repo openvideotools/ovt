@@ -6,7 +6,7 @@
 // run ovt_analysis_range over each contiguous run of them, and stream every delivered record to the writer of the
 // format as it arrives. Frames the host decodes on the way from the preceding RAP are not emitted (§12.2.8).
 //
-// SPEC-ASSUMPTION(#1289): the rulings of #1289 (comment 7979408101) and the part-a points 8-10 of comment 7979422382:
+// The rules of chapter 12 §12.2.8 (spec pass 86, from #1289) that shape this command:
 //  - --frame (repeatable), --range and --frames (alias of --range) are unioned; --all excludes them (CLI-0006); none
 //    of the four is CLI-0006; an index past the last frame is CLI-0003.
 //  - display order holds only the reorder window: a record waits while a frame shown before it has not arrived.
@@ -587,7 +587,7 @@ struct Run {
   std::size_t next = 0;                // position in sel->emit of the next record to write
   std::map<std::int32_t, Bytes> held;  // the reorder window: records waiting for an earlier display index
   std::int32_t cur = 0;                // decode index of the next callback (decode order, first..last of the run)
-  std::exception_ptr failure;          // an exception in the callback (stops the range); rethrown after the call
+  std::exception_ptr failure;          // an exception in the callback (stops the range); its message is read later
 };
 
 void emit(Run& r, std::int32_t d, std::span<const std::uint8_t> rec) {
