@@ -237,7 +237,8 @@ class Setup : public QObject {
   // Called by tst_file_menu.qml (WI-1.454c): the content item of the visible popup window, or null. From Qt 6.8,
   // Qt's Qt Quick file dialog is a Popup.Window and shows in a QQuickPopupWindow of its own rather than in the
   // window's overlay, where QML cannot reach it.
-  QQuickItem* popupWindowContent() const {
+  // A slot (QML calls it through the meta-object), so it cannot be static.
+  QQuickItem* popupWindowContent() const {  // NOLINT(readability-convert-member-functions-to-static)
     for (QWindow* window : QGuiApplication::topLevelWindows()) {
       auto* quick = qobject_cast<QQuickWindow*>(window);
       if (quick != nullptr && quick->isVisible() && quick->inherits("QQuickPopupWindow")) {
