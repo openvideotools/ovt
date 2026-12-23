@@ -614,12 +614,15 @@ class MainActivity : AppCompatActivity() {
         val before = displayCaps
         if (before != null && ::hdrSurface.isInitialized) {
             val now = DisplayCaps.query(currentDisplay())
+            displayCaps = now
             if (now.hdrCapable != before.hdrCapable) {
-                // The surface format is chosen before attach (§10.4.3): the old recreate-on-colorMode behaviour.
-                Log.i(TAG, "OVT: display HDR capability changed ($before -> $now), recreating")
-                recreate()
+                // Never recreate() here: during a cold start Qt still holds the old Activity (#1416). The surface
+                // format is applied to the live SurfaceView instead; setFormat makes it recreate its surface, which
+                // HdrSurfaceView's callbacks already handle.
+                Log.i(TAG, "OVT: display HDR capability changed ($before -> $now)")
+                if (now.hdrCapable) window.colorMode = ActivityInfo.COLOR_MODE_HDR
+                hdrSurface.configure(now, PATTERN_HEADROOM)
             } else {
-                displayCaps = now
                 now.pushToNative(hdrSurface.session)
             }
         }
