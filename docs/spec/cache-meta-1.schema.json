@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openvideotools.org/schema/cache-meta-1.json",
-  "title": "OVT cache entry metadata (meta.json), cache_format 1",
+  "title": "OVT cache entry metadata (meta.json), cache_format 2",
   "description": "Chapter 06 §6.7.2 of the OVT specification; written by core/src/cache/meta_json.cpp (WI-0.091).",
   "type": "object",
   "required": ["cache_format", "source_hash", "created", "ovt_version", "schemas", "codec", "frame_count", "plugins"],
   "properties": {
-    "cache_format": { "const": 1 },
+    "cache_format": { "const": 2, "description": "2 since #1298 (entries of format 1 may hold raw A4 intermediate records and are retired by §6.7.3 I2); the schema file keeps its -1 name" },
     "source_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "source_name": { "type": "string", "description": "basename at creation (informational)" },
     "source_size": { "type": "integer", "minimum": 0 },
