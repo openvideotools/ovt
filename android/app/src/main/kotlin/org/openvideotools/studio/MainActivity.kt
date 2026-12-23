@@ -65,6 +65,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var exporter: ExportDocument
     private var overlay: DebugInfoOverlay? = null
 
+    /** What the display could show when the surface was configured; compared on a colour-mode change. */
+    private var displayCaps: DisplayCaps? = null
+    private var lastFontScale = 0f
+
     /** This instance's binding to [OvtSession]: shows the open file in the debug overlay. */
     private val sessionListener =
         OvtSession.Listener { file -> overlay?.show(file?.let { OvtNative.infoJson(it.handle) }) }
@@ -144,6 +148,7 @@ class MainActivity : AppCompatActivity() {
 
         // Item 2: what the display can show decides the encoding. COLOR_MODE_HDR before the surface exists (§10.4.3).
         val caps = DisplayCaps.query(currentDisplay())
+        displayCaps = caps
         Log.i(TAG, "OVT: $caps")
         if (caps.hdrCapable) {
             window.colorMode = ActivityInfo.COLOR_MODE_HDR
@@ -156,6 +161,7 @@ class MainActivity : AppCompatActivity() {
         val surfaceParams =
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         host.addView(hdrSurface, surfaceParams)
+        lastFontScale = resources.configuration.fontScale
         host.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
             val top = windowInsets.top + ((view.height - windowInsets.top) * SHELL_HEADER_FRACTION).toInt()
             if (surfaceParams.topMargin != top) {
@@ -592,6 +598,31 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         pushWindowWidth(newConfig)
+        // #1416: locale, layout direction, font scale, mcc/mnc and colour mode no longer recreate the Activity. The
+        // line names what arrived, so a crash report shows which change fired.
+        Log.i(
+            TAG,
+            "OVT: configuration changed fontScale=${newConfig.fontScale} locales=${newConfig.locales} " +
+                "layoutDirection=${newConfig.layoutDirection} mcc=${newConfig.mcc} mnc=${newConfig.mnc} " +
+                "colorMode=0x${Integer.toHexString(newConfig.colorMode)}",
+        )
+        if (newConfig.fontScale != lastFontScale) {
+            lastFontScale = newConfig.fontScale
+            overlay?.applyFontScale() // a TextView keeps the pixel size it resolved at creation
+        }
+        // The shell's strings come from QML and the dialogs use system strings, so a locale change needs nothing more.
+        val before = displayCaps
+        if (before != null && ::hdrSurface.isInitialized) {
+            val now = DisplayCaps.query(currentDisplay())
+            if (now.hdrCapable != before.hdrCapable) {
+                // The surface format is chosen before attach (§10.4.3): the old recreate-on-colorMode behaviour.
+                Log.i(TAG, "OVT: display HDR capability changed ($before -> $now), recreating")
+                recreate()
+            } else {
+                displayCaps = now
+                now.pushToNative(hdrSurface.session)
+            }
+        }
     }
 
     private fun pushWindowWidth(config: Configuration) {
