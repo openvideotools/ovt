@@ -337,10 +337,13 @@ TestCase {
         panel.tree.activeRow = 0
         panel.tree.forceActiveFocus()
         tryVerify(function () { return panel.tree.activeFocus })
+        const collapsed = panel.tree.rows
         keyClick(Qt.Key_Right)
         compare(FrameNavigator.position, 4)
+        tryVerify(function () { return panel.tree.rows > collapsed })  // the row really expanded
         keyClick(Qt.Key_Left)
         compare(FrameNavigator.position, 4)
+        tryCompare(panel.tree, "rows", collapsed)
         compare(Selection.unitIndex, unit)
     }
 
