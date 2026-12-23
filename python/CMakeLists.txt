@@ -174,10 +174,11 @@ if(OVT_BUILD_TESTS)
       # ts_timing) and to_json/to_pandas; the corpus-backed cases skip when OVT_CORPORA_DIR lacks the entry.
       add_test(NAME python_container_pytest COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider
                                                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_container.py")
-      set_tests_properties(
-        python_container_pytest
-        PROPERTIES LABELS "fast;python" TIMEOUT 120 ENVIRONMENT
-                   "PYTHONPATH=${_stage};OVT_TEST_DATA_DIR=${PROJECT_SOURCE_DIR}/core/tests/data;OVT_CORPORA_DIR=${OVT_CORPORA_DIR}")
+      set(_container_env "PYTHONPATH=${_stage};OVT_TEST_DATA_DIR=${PROJECT_SOURCE_DIR}/core/tests/data")
+      list(APPEND _container_env "OVT_CORPORA_DIR=${OVT_CORPORA_DIR}")
+      set_tests_properties(python_container_pytest PROPERTIES LABELS "fast;python" TIMEOUT 120 ENVIRONMENT
+                                                              "${_container_env}")
+      unset(_container_env)
     endif()
     if(OVT_PY_ENABLED AND TARGET ovt_plugin_mock_planes)
       # WI-4.541: Stream.analyze over the plane-emitting mock analysis plugin (found through OVT_PLUGIN_PATH, which the

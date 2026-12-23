@@ -89,7 +89,7 @@ def test_bytes() -> None:
 
 def _corpus(entry: str) -> pathlib.Path:
     """The primary file of a fetched corpus entry (tools/fetch_corpora.py layout), or a skip."""
-    root = os.environ.get("OVT_CORPORA_DIR")
+    root = os.environ.get("OVT_CORPORA_DIR", "")
     if not root:
         pytest.skip("OVT_CORPORA_DIR is not set")
     ok = pathlib.Path(root) / entry / ".ok"
