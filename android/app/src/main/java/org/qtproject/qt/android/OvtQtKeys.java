@@ -3,6 +3,7 @@
 
 package org.qtproject.qt.android;
 
+import android.util.SparseIntArray;
 import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 
@@ -14,11 +15,17 @@ import android.view.KeyEvent;
  * QtQuickView embedded in our own Activity nothing does, so Escape, the Keymap's shortcuts and frame stepping never
  * reached QML. MainActivity calls {@link #keyDown} and {@link #keyUp} from its onKeyDown/onKeyUp, which run only for
  * keys no focused view took (Qt's own text field, with its input connection, still gets its keys first). The
- * character is computed as QtInputDelegate.onKeyDown does, dead keys included. Re-check on every Qt version change:
- * the build fails here if Qt renames these natives.
+ * character is computed as QtInputDelegate.onKeyDown does, dead keys included. A symbol typed with Shift ("?" from
+ * Shift+/) goes to {@link #symbolKey} instead (key_input.cpp): Qt's plugin would report it as Shift+Key_Slash, which
+ * no "?" shortcut matches. Re-check on every Qt version change: the build fails here if Qt renames these natives.
  */
 public final class OvtQtKeys {
     private static int lastChar = 0;
+    /** Key codes whose press went to {@link #symbolKey}, with the symbol, so that the release goes there too. */
+    private static final SparseIntArray symbolsDown = new SparseIntArray();
+
+    /** Registered by libovt_studio's main() (key_input.cpp). */
+    static native void symbolKey(boolean press, int symbol, int metaState, boolean autoRepeat);
 
     private OvtQtKeys() {}
 
@@ -37,11 +44,31 @@ public final class OvtQtKeys {
         if ((c & KeyCharacterMap.COMBINING_ACCENT) != 0)
             c = KeyEvent.getDeadChar(lastChar, c & KeyCharacterMap.COMBINING_ACCENT_MASK);
         lastChar = typed;
-        QtInputDelegate.keyDown(keyCode, c, event.getMetaState(), event.getRepeatCount() > 0);
+        final boolean repeat = event.getRepeatCount() > 0;
+        if (isShiftedSymbol(event, c)) {
+            symbolsDown.put(keyCode, c);
+            symbolKey(true, c, event.getMetaState(), repeat);
+            return;
+        }
+        QtInputDelegate.keyDown(keyCode, c, event.getMetaState(), repeat);
     }
 
     /** Call on the UI thread, once Qt has started. */
     public static void keyUp(int keyCode, KeyEvent event) {
+        final int symbol = symbolsDown.get(keyCode, 0);
+        if (symbol != 0) {
+            symbolsDown.delete(keyCode);
+            symbolKey(false, symbol, event.getMetaState(), event.getRepeatCount() > 0);
+            return;
+        }
         QtInputDelegate.keyUp(keyCode, event.getUnicodeChar(), event.getMetaState(), event.getRepeatCount() > 0);
+    }
+
+    /** A character other than a letter that Shift made from another one ("?" from "/", "!" from "1"). */
+    private static boolean isShiftedSymbol(KeyEvent event, int c) {
+        if (c == 0 || (c & KeyCharacterMap.COMBINING_ACCENT) != 0 || !event.isShiftPressed() || Character.isLetter(c))
+            return false;
+        final int unshifted = event.getUnicodeChar(event.getMetaState() & ~KeyEvent.META_SHIFT_MASK);
+        return unshifted != 0 && unshifted != c;
     }
 }

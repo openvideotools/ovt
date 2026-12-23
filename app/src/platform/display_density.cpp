@@ -72,6 +72,9 @@ class RatioWatcher final : public QObject {
       reportGeometry(window);
     }
 #endif
+    if (event->type() == QEvent::DeferredDelete) {
+      releaseKeyFocus(window);
+    }
     if ((event->type() == QEvent::Resize || event->type() == QEvent::Show) && isEmbeddedChild(window)) {
       // Queued: not from inside the window's own resize.
       const QPointer<QWindow> guarded(window);
@@ -88,12 +91,32 @@ class RatioWatcher final : public QObject {
 
 }  // namespace
 
-void setFocusWindow(QWindow* window) {
+void setFocusWindow(QWindow* window, bool synchronous) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
-  QWindowSystemInterface::handleFocusWindowChanged(window, Qt::ActiveWindowFocusReason);
+  if (synchronous) {
+    QWindowSystemInterface::handleFocusWindowChanged<QWindowSystemInterface::SynchronousDelivery>(
+        window, Qt::ActiveWindowFocusReason);
+  } else {
+    QWindowSystemInterface::handleFocusWindowChanged(window, Qt::ActiveWindowFocusReason);
+  }
 #else
-  QWindowSystemInterface::handleWindowActivated(window, Qt::ActiveWindowFocusReason);
+  if (synchronous) {
+    QWindowSystemInterface::handleWindowActivated<QWindowSystemInterface::SynchronousDelivery>(
+        window, Qt::ActiveWindowFocusReason);
+  } else {
+    QWindowSystemInterface::handleWindowActivated(window, Qt::ActiveWindowFocusReason);
+  }
 #endif
+}
+
+bool releaseKeyFocus(QWindow* window) {
+  const QWindow* focus = QGuiApplication::focusWindow();
+  if (window == nullptr || focus == nullptr || (focus != window && !window->isAncestorOf(focus))) {
+    return false;
+  }
+  qInfo("OVT: a window that is being deleted gives up the key focus");
+  setFocusWindow(nullptr, true);
+  return true;
 }
 
 void watchDevicePixelRatio() {

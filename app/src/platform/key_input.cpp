@@ -1,0 +1,71 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "platform/key_input.h"
+
+#include <qpa/qwindowsysteminterface.h>
+#include <QChar>
+#include <QEvent>
+#include <QString>
+#include <QtGlobal>
+
+#if defined(__ANDROID__)
+#include <jni.h>
+#include <QJniEnvironment>
+
+#include <array>
+#endif
+
+namespace ovt::app {
+
+void deliverSymbolKey(bool press, char16_t symbol, Qt::KeyboardModifiers modifiers, bool auto_repeat) {
+  const QChar character(symbol);
+  const auto key = static_cast<int>(character.toUpper().unicode());
+  const Qt::KeyboardModifiers mods = modifiers & ~Qt::ShiftModifier;
+  QWindowSystemInterface::handleKeyEvent(nullptr, press ? QEvent::KeyPress : QEvent::KeyRelease, key, mods,
+                                         QString(character), auto_repeat);
+}
+
+#if defined(__ANDROID__)
+
+namespace {
+
+// android.view.KeyEvent meta-state bits (META_CTRL_ON, META_ALT_ON, META_META_ON), as Qt's mapAndroidModifiers reads
+// them; Shift is dropped anyway.
+constexpr int kMetaAltOn = 0x02;
+constexpr int kMetaCtrlOn = 0x1000;
+constexpr int kMetaMetaOn = 0x10000;
+
+void nativeSymbolKey(JNIEnv* /*env*/, jclass /*clazz*/, jboolean press, jint symbol, jint meta, jboolean auto_repeat) {
+  Qt::KeyboardModifiers modifiers = Qt::NoModifier;
+  if ((meta & kMetaAltOn) != 0) {
+    modifiers |= Qt::AltModifier;
+  }
+  if ((meta & kMetaCtrlOn) != 0) {
+    modifiers |= Qt::ControlModifier;
+  }
+  if ((meta & kMetaMetaOn) != 0) {
+    modifiers |= Qt::MetaModifier;
+  }
+  deliverSymbolKey(press == JNI_TRUE, static_cast<char16_t>(symbol), modifiers, auto_repeat == JNI_TRUE);
+}
+
+}  // namespace
+
+bool registerKeyNatives() {
+  const std::array<JNINativeMethod, 1> methods{{
+      {"symbolKey", "(ZIIZ)V",
+       reinterpret_cast<void*>(&nativeSymbolKey)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+  }};
+  QJniEnvironment env;
+  const bool ok =
+      env.registerNativeMethods("org/qtproject/qt/android/OvtQtKeys", methods.data(), static_cast<int>(methods.size()));
+  if (!ok) {
+    qWarning("OVT: OvtQtKeys natives not registered; shifted symbols such as ? reach Qt as Shift+key (#1366)");
+  }
+  return ok;
+}
+
+#endif  // defined(__ANDROID__)
+
+}  // namespace ovt::app

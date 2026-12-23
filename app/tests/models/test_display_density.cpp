@@ -11,22 +11,29 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <qpa/qplatformnativeinterface.h>
+#include <qpa/qwindowsysteminterface.h>
 #include <QByteArray>
+#include <QCoreApplication>
+#include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QObject>
+#include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QQuickView>
 #include <QQuickWindow>
 #include <QRect>
 #include <QRectF>
 #include <QScreen>
 #include <QSize>
 #include <QString>
+#include <QTemporaryDir>
+#include <QUrl>
 #include <QVariant>
 #include <QWindow>
 #include <QtTest/QTest>
@@ -36,6 +43,7 @@
 #include <memory>
 
 #include "platform/display_density.h"
+#include "platform/key_input.h"
 
 namespace {
 
@@ -297,4 +305,95 @@ TEST_CASE("Display density: an embedded window takes the key focus nobody has", 
   ovt::app::setFocusWindow(&other);
   REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &other; }));
   CHECK_FALSE(ovt::app::takeKeyFocus(&child));  // another live window keeps it
+}
+
+namespace {
+
+// Sets `destroying` when its destructor starts; ~QQuickWindow then deletes its items, whose focus changes a focus
+// window reports to QGuiApplication (and Qt's Android input context, which queried the half-destroyed item: #1366).
+class DyingWindow final : public QQuickView {
+ public:
+  DyingWindow(QWindow* parent, bool* destroying) : QQuickView(parent), destroying_(destroying) {}
+  DyingWindow(const DyingWindow&) = delete;
+  DyingWindow& operator=(const DyingWindow&) = delete;
+  DyingWindow(DyingWindow&&) = delete;
+  DyingWindow& operator=(DyingWindow&&) = delete;
+  ~DyingWindow() override { *destroying_ = true; }
+
+ private:
+  bool* destroying_;
+};
+
+}  // namespace
+
+TEST_CASE("Display density: a deleted view window no longer reports focus changes to the application",
+          "[display_density]") {
+  app();
+  ovt::app::watchDevicePixelRatio();
+  auto* parent = new QWindow;  // NOLINT(cppcoreguidelines-owning-memory): deleteLater() below
+  parent->resize(static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+  parent->show();
+  REQUIRE(QTest::qWaitForWindowExposed(parent));
+  bool destroying = false;
+  QPointer<QQuickView> child(new DyingWindow(parent, &destroying));
+  child->setGeometry(0, 0, static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+  // A popup with the focus, as in SafFlowsTest's crash (~QQuickPopup cleared the focus in its scope).
+  QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString qml = dir.filePath("Popup.qml");
+  {
+    QFile file(qml);
+    REQUIRE(file.open(QIODevice::WriteOnly));
+    file.write(
+        "import QtQuick\nimport QtQuick.Controls\nItem {\n  Popup { visible: true; focus: true;\n"
+        "    TextField { focus: true } }\n}\n");
+  }
+  child->setSource(QUrl::fromLocalFile(qml));
+  REQUIRE(child->status() == QQuickView::Ready);
+  child->show();
+  REQUIRE(QTest::qWaitForWindowExposed(child.data()));
+  ovt::app::setFocusWindow(child.data());
+  REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == child.data(); }));
+  REQUIRE(QTest::qWaitFor([&] { return child->activeFocusItem() != nullptr; }));
+  int reports_while_destroying = 0;
+  const auto connection = QObject::connect(qApp, &QGuiApplication::focusObjectChanged, [&] {
+    if (destroying) {
+      ++reports_while_destroying;
+    }
+  });
+  parent->deleteLater();  // what QtView's deleteWindow does with the view's foreign window
+  REQUIRE(QTest::qWaitFor([&] { return child.isNull(); }));
+  QObject::disconnect(connection);
+  CHECK(reports_while_destroying == 0);
+  CHECK(QGuiApplication::focusWindow() == nullptr);
+}
+
+TEST_CASE("Display density: a shifted symbol reaches a shortcut of that symbol", "[display_density]") {
+  app();
+  QQmlEngine engine;
+  QQmlComponent component(&engine);
+  component.setData(R"(
+    import QtQuick
+    Window {
+      width: 200; height: 200; visible: true
+      property int keyboardMap: 0
+      Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: keyboardMap += 1 }
+    }
+  )",
+                    QUrl());
+  std::unique_ptr<QObject> root(component.create());
+  REQUIRE(root != nullptr);
+  auto* window = qobject_cast<QQuickWindow*>(root.get());
+  REQUIRE(QTest::qWaitForWindowExposed(window));
+  ovt::app::setFocusWindow(window);
+  REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == window; }));
+  // What Qt's Android plugin reports for Shift+/ matches no "?" shortcut (offscreen has no possibleKeys either).
+  QWindowSystemInterface::handleKeyEvent(nullptr, QEvent::KeyPress, Qt::Key_Slash, Qt::ShiftModifier, "?");
+  QWindowSystemInterface::handleKeyEvent(nullptr, QEvent::KeyRelease, Qt::Key_Slash, Qt::ShiftModifier, "?");
+  QWindowSystemInterface::flushWindowSystemEvents();
+  QCoreApplication::processEvents();
+  CHECK(root->property("keyboardMap").toInt() == 0);
+  ovt::app::deliverSymbolKey(true, u'?', Qt::ShiftModifier, false);
+  ovt::app::deliverSymbolKey(false, u'?', Qt::ShiftModifier, false);
+  CHECK(QTest::qWaitFor([&] { return root->property("keyboardMap").toInt() == 1; }));
 }
