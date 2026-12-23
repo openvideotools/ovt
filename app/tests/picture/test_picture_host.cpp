@@ -677,7 +677,7 @@ struct Decoded {
       for (std::uint32_t y = 0; y < dst.height; ++y) {
         // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): rows of a C plane view
         std::copy_n(src.data + (static_cast<std::size_t>(y) * src.stride_bytes), row,
-                    f->planes.at(i).begin() + static_cast<std::ptrdiff_t>(y * dst.stride_bytes));
+                    f->planes.at(i).begin() + static_cast<std::ptrdiff_t>(std::size_t{y} * dst.stride_bytes));
       }
     }
     f->picture.id = ovt::fb::FrameId(picture->id.decode_index, picture->id.display_index);
@@ -965,18 +965,16 @@ TEST_CASE("WI-1.472a AT2: transfer and primaries override on a PQ file; the HDR 
   REQUIRE(dir.isValid());
   const QByteArray cicp = cicp_of(export_png(harness, dir, "hdr.png", 0));
   REQUIRE(cicp.size() == 4);
-  // An SDR effective transfer makes File > Export > Frame as HDR PNG a 16-bit sRGB PNG (§10.8, export_target()):
-  // BT.709 primaries and the sRGB tag, never the file's own 9/16.
+  // An SDR effective transfer exports a 16-bit sRGB PNG (§10.8, export_target()), never the file's own 9/16.
   CHECK(static_cast<std::uint8_t>(cicp.at(0)) == 1);   // BT.709 primaries
   CHECK(static_cast<std::uint8_t>(cicp.at(1)) == 13);  // sRGB, the encoding of an SDR HDR-PNG export
-  // An HDR effective transfer is carried as is: HLG over the file's PQ, with the file's own BT.2020 primaries.
   harness.host().set_primaries_override(-1);
   harness.host().set_transfer_override(18);
   static_cast<void>(settled_frame(harness));
   const QByteArray hlg = cicp_of(export_png(harness, dir, "hlg.png", 0));
   REQUIRE(hlg.size() == 4);
   CHECK(static_cast<std::uint8_t>(hlg.at(0)) == 9);
-  CHECK(static_cast<std::uint8_t>(hlg.at(1)) == 18);
+  CHECK(static_cast<std::uint8_t>(hlg.at(1)) == 18);  // an HDR effective transfer (HLG over PQ) is carried as is
 }
 
 // a-AT3 (and C5's analytic check): matrix BT.601 on a BT.709-tagged stream of four saturated bars (sdr_bars.265;

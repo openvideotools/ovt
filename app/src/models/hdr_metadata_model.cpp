@@ -559,6 +559,7 @@ void HdrViewSettings::clearColorOverride() {
   Q_EMIT changed();
 }
 
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
 QVariantList HdrViewSettings::colorChoices(const QString& field) const {
   ColorField f{};
   QVariantList out;
@@ -571,6 +572,7 @@ QVariantList HdrViewSettings::colorChoices(const QString& field) const {
   return out;
 }
 
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
 QString HdrViewSettings::colorLabel(const QString& field, int code) const {
   ColorField f{};
   return color_field(field, f) ? color_code_label(f, code) : QString();

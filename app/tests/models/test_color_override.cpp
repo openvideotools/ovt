@@ -99,7 +99,7 @@ TEST_CASE("WI-1.472a: the colour-override view shares the samples, keeps them al
   decoded->picture.dovi_rpu_len = kRpu.size();
   const void* luma = decoded->picture.planes[0].data;
   const std::uint64_t g0 = decoded->picture.generation;
-  std::weak_ptr<const PictureFrame> alive = decoded;
+  const std::weak_ptr<const PictureFrame> alive = decoded;
 
   ColorOverride o;
   o.range = 1;  // not the matrix: any field drops the RPU (C3)
