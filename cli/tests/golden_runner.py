@@ -34,6 +34,8 @@ Case fields (cases.toml, see docs/dev/cli-testing.md):
   compare   "json" | "bytes" (default: json when stdout parses as JSON, else bytes)
   outputs   files the command writes, compared like stdout (golden `<id>.<name>`)
   timestamps true: the output holds ISO-8601 timestamps and `elapsed_ms`, which are masked in both checks
+  tolerance  opt-in float tolerance of a JSON golden comparison (chapter 14 §14.4: the case id ends in `_tol<N>e-<M>`,
+            e.g. `_tol1e-6`, and `tolerance` is that number); 0 (default) = exact
   mask_cache_dir true: the output names the cache directory, which is replaced by `@CACHE_DIR@`
   env       extra environment variables
 """
@@ -89,6 +91,7 @@ class Case:
     outputs: list[str] = field(default_factory=list)
     timestamps: bool = False
     mask_cache_dir: bool = False
+    tolerance: float = 0.0
     env: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -300,6 +303,22 @@ def parse_json(data: bytes):
     return normalise_json(json.loads(data.decode("utf-8"), parse_float=lambda s: float(s)))
 
 
+def equal_within(a, b, tol: float) -> bool:
+    """Structural equality where two floats may differ by `tol` (absolute, or relative to the larger magnitude).
+
+    Integers, strings, booleans, null, keys and array lengths stay exact; a float and an integer never match."""
+    if isinstance(a, float) and isinstance(b, float):
+        return abs(a - b) <= tol * max(1.0, abs(a), abs(b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(equal_within(a[k], b[k], tol) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(equal_within(x, y, tol) for x, y in zip(a, b))
+    return type(a) is type(b) and a == b
+
+
+TOL_SUFFIX_RE = re.compile(r"_tol([0-9]+(?:\.[0-9]+)?e-[0-9]+)$")
+
+
 def is_json(data: bytes) -> bool:
     try:
         parse_json(data)
@@ -339,7 +358,7 @@ def compare_one(case: Case, name: str | None, actual: bytes, golden_dir: Path, u
     want = path.read_bytes()
     if as_json:
         try:
-            if parse_json(want) == parse_json(actual):
+            if equal_within(parse_json(want), parse_json(actual), case.tolerance):
                 return None
         except ValueError:
             pass
@@ -385,6 +404,17 @@ def check_cases(cases: list[Case], golden_dir: Path = GOLDEN_DIR) -> list[str]:
             problems.append(f"{c.id}: empty args")
         if c.compare not in ("", "json", "bytes"):
             problems.append(f"{c.id}: compare must be json or bytes")
+        tol_suffix = TOL_SUFFIX_RE.search(c.id)
+        if c.tolerance < 0:
+            problems.append(f"{c.id}: tolerance must not be negative")
+        elif c.tolerance > 0 and not (tol_suffix and float(tol_suffix.group(1)) == c.tolerance):
+            problems.append(
+                f"{c.id}: tolerance {c.tolerance:g} must be stated in the id as `_tol{c.tolerance:g}` (§14.4)"
+            )
+        elif c.tolerance == 0 and tol_suffix:
+            problems.append(f"{c.id}: the id states a tolerance but `tolerance` is not set")
+        if c.tolerance > 0 and (not c.golden or c.compare == "bytes"):
+            problems.append(f"{c.id}: tolerance applies to JSON goldens only")
     families = {c.family for c in cases}
     for f in FAMILIES:
         if f not in families:
@@ -468,6 +498,44 @@ class SelfTest(unittest.TestCase):
             self.assertIsNone(SEMVER_RE.fullmatch(bad), bad)
         for good in ("0.1.0", "1.0.0-rc.1", "1.2.3+build.5", "1.0.0-rc113+g1a2b"):
             self.assertIsNotNone(SEMVER_RE.fullmatch(good), good)
+
+    def test_tolerance_is_opt_in_and_floats_only(self):
+        a, b = parse_json(b'{"x":[0.26088741,3],"s":"a"}'), parse_json(b'{"x":[0.26088747,3],"s":"a"}')
+        self.assertFalse(equal_within(a, b, 0.0))
+        self.assertFalse(equal_within(a, b, 1e-9))
+        self.assertTrue(equal_within(a, b, 1e-6))
+        self.assertFalse(equal_within(parse_json(b"[3]"), parse_json(b"[4]"), 1e-6))
+        self.assertFalse(equal_within(parse_json(b"[1.0]"), parse_json(b"[1]"), 1e-6))
+        self.assertFalse(equal_within(parse_json(b'{"a":1.0}'), parse_json(b'{"b":1.0}'), 1e-6))
+
+    def test_tolerance_case_end_to_end(self):
+        stable = Case(id="stable_tol1e-6", args=["stable"], tolerance=1e-6)
+        run_case(stable, self.ovt, update=True, golden_dir=self.golden)
+        path = self.golden / "stable_tol1e-6.stdout"
+        path.write_text('{"ovt_version":"@OVT_VERSION@","value":18446744073709551615,"f":0.1000004}')
+        run_case(stable, self.ovt, update=False, golden_dir=self.golden)
+        path.write_text('{"ovt_version":"@OVT_VERSION@","value":18446744073709551615,"f":0.1001}')
+        with self.assertRaisesRegex(CaseError, "differs"):
+            run_case(stable, self.ovt, update=False, golden_dir=self.golden)
+        exact = Case(id="stable", args=["stable"])
+        run_case(exact, self.ovt, update=True, golden_dir=self.golden)
+        (self.golden / "stable.stdout").write_text(
+            '{"ovt_version":"@OVT_VERSION@","value":18446744073709551615,"f":0.1000004}'
+        )
+        with self.assertRaisesRegex(CaseError, "differs"):
+            run_case(exact, self.ovt, update=False, golden_dir=self.golden)
+
+    def test_check_ties_tolerance_to_the_id(self):
+        base = [Case(id=f"c{i}", args=[FAMILIES[i % len(FAMILIES)]]) for i in range(40)]
+        for bad in (
+            Case(id="x", args=["info"], tolerance=1e-6),
+            Case(id="x_tol1e-6", args=["info"]),
+            Case(id="x_tol1e-5", args=["info"], tolerance=1e-6),
+            Case(id="x_tol1e-6", args=["info"], tolerance=1e-6, golden=False),
+        ):
+            self.assertTrue(any("tolerance" in p for p in check_cases(base + [bad], self.golden)), bad)
+        good = check_cases(base + [Case(id="x_tol1e-6", args=["info"], tolerance=1e-6)], self.golden)
+        self.assertFalse(any("tolerance" in p for p in good), good)
 
     def test_exit_status_is_checked(self):
         with self.assertRaisesRegex(CaseError, "exit status 0, expected 3"):

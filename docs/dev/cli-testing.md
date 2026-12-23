@@ -39,6 +39,13 @@ python3 -I cli/tests/golden_runner.py run --all --ovt build/linux-x64-debug/cli/
    `"ovt_version":"<release>"` is replaced by `@OVT_VERSION@` before storing and comparing, so a release bump does not
    touch every golden (#1290).
 
+A case may opt in to a float tolerance, because the last bits of a computed float differ between arm64 and x86-64.
+`tolerance = 1e-6` and an id ending in `_tol1e-6` (chapter 14 §14.4 states the tolerance in the test name; `--check`
+fails when the two disagree). Two floats then match when they differ by at most `tolerance` times the larger of 1 and their
+magnitudes. Integers (including `(u)long` strings), strings, keys and array lengths stay exact, and so does every case
+without the field: exact comparison is the default. It applies to JSON goldens only; the determinism loop is always exact,
+since one machine must reproduce itself bit for bit.
+
 A case sets `mask_cache_dir = true` when the command prints the cache directory (`cache stats`, `cache path`): the runner
 fixes `OVT_CACHE_DIR` inside the scratch directory and replaces that path by `@CACHE_DIR@` before the byte-identity
 check (FR-CLI-104 forbids absolute cache paths, §12.2.13 prints one; #1292).
