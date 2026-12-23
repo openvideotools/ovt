@@ -39,7 +39,7 @@ public final class OvtQtKeys {
 
     /** Call on the UI thread, once Qt has started. */
     public static void keyDown(int keyCode, KeyEvent event) {
-        int c = event.getUnicodeChar(event.getMetaState());
+        int c = charOf(event, keyCode, event.getMetaState());
         final int typed = c;
         if ((c & KeyCharacterMap.COMBINING_ACCENT) != 0)
             c = KeyEvent.getDeadChar(lastChar, c & KeyCharacterMap.COMBINING_ACCENT_MASK);
@@ -64,11 +64,22 @@ public final class OvtQtKeys {
         QtInputDelegate.keyUp(keyCode, event.getUnicodeChar(), event.getMetaState(), event.getRepeatCount() > 0);
     }
 
+    /**
+     * The character of a key, from its device's key map, else from the virtual keyboard's: an event of a device with
+     * no character map of its own (id 0, as Instrumentation and some injectors send) has none.
+     */
+    private static int charOf(KeyEvent event, int keyCode, int metaState) {
+        final int c = event.getUnicodeChar(metaState);
+        if (c != 0 || event.getDeviceId() == KeyCharacterMap.VIRTUAL_KEYBOARD)
+            return c;
+        return KeyCharacterMap.load(KeyCharacterMap.VIRTUAL_KEYBOARD).get(keyCode, metaState);
+    }
+
     /** A character other than a letter that Shift made from another one ("?" from "/", "!" from "1"). */
     private static boolean isShiftedSymbol(KeyEvent event, int c) {
         if (c == 0 || (c & KeyCharacterMap.COMBINING_ACCENT) != 0 || !event.isShiftPressed() || Character.isLetter(c))
             return false;
-        final int unshifted = event.getUnicodeChar(event.getMetaState() & ~KeyEvent.META_SHIFT_MASK);
+        final int unshifted = charOf(event, event.getKeyCode(), event.getMetaState() & ~KeyEvent.META_SHIFT_MASK);
         return unshifted != 0 && unshifted != c;
     }
 }
