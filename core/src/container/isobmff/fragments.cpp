@@ -802,7 +802,7 @@ class Builder {
     return mdat != nullptr && offset >= mdat->payload() && offset <= mdat->end() && size <= mdat->end() - offset;
   }
 
-  // SPEC-ASSUMPTION(#1335): a base_data_offset may point into any top-level mdat, not only the one after the moof
+  // §8.4.3 step 2.6: a base_data_offset may point into any top-level mdat, not only the one after the moof
   // (14496-12 §8.8.7; mpegff_10_fragments puts each moof after its mdat), so CNT-4021 means "in no mdat".
   [[nodiscard]] bool in_any_mdat(uint64_t offset, uint32_t size) const {
     const auto after = std::ranges::upper_bound(top_, offset, {}, &Hdr::offset);
