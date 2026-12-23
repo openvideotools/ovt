@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc117 — 2026-12-23
+
+Implementation PR of the §12.3.8 frame-level accessors and `IndexSummary` (`spec-question` #1361, Fable reviewer comment 7991057004 item 2; the new work item 1.125c the ruling creates), Definition of Done rule 5: one additive schema struct and table the implementation needs. The §12.3.8 comments, the new work-item blocks and rows (1.125c, and 1.125b recorded after the fact) and the §12.2.1 rewording of the same ruling follow in spec-amendment pass 89.
+
+- `06-data-model.md` §6.3 and `core/schema/ovt_model.fbs`: NEW `struct FrameTypeStat { type:FrameType; count:uint; avg_bytes:uint; }` and `table IndexSummary { frames:uint; units:uint; raps:uint; hidden_frames:uint; gop_len_max:uint; stats:[FrameTypeStat]; }`, the buffer `ovt_stream_index_summary` returns (chapter 12 §12.3.8 and `ovt/index.h` already name it; no schema defined it). `stats` holds one entry per `FrameType` that occurs, in enum order; `avg_bytes` is floor(Σ `size_bytes` / count); `gop_len_max` counts RAP-to-RAP spans in decode order as `ovt index --summary` does. No file identifier (§6.1.1). `docs/spec/schemas/IndexSummary.schema.json` is generated for it (the out-buffer of a public function, like `FrameInfo`).
+
+PATCH-level: additive FlatBuffers struct and table.
+
 ## 1.0.0-rc116 — 2026-12-23
 
 PATCH-level: records nine accepted `spec-question` answers, the work-item splits and new work items they imply. New public C declarations are specified for `ovt/container.h` (`ovt_container_edit_list`, `ovt_container_ts_timing`, §12.3.7, land with WI-4.216b) and the `ovt_hdr_measure` comments of §12.3.12 are completed (lands with WI-3.532 part a, PR #1297); no schema change (#1309 and #1314 deliberately avoid one); one new diagnostic code `VQ-HDR-0003`; the PU21 licence cell is corrected to BSD-3-Clause (already allowed by `tools/license_policy.toml`). The analysis-cache format bump of #1298 is a separate PR (public `kCacheFormat`, schemas, §6.7.3). Docs-only.
