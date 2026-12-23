@@ -20,6 +20,7 @@ namespace {
 // SPEC-ASSUMPTION(#1341): one window for all candidates, border = max_shift_px + 2; shift sign; see the issue.
 constexpr int kBorder = 2;  // samples excluded from the MSE window on every side, beyond the shift range
 
+// NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): strided luma rows; the caller owns the geometry.
 uint32_t sample_at(const LumaPlane& p, uint32_t x, uint32_t y) noexcept {
   const uint8_t* row = p.data + static_cast<ptrdiff_t>(y) * p.stride_bytes;
   if (p.sample_bytes == 1) {
@@ -29,6 +30,7 @@ uint32_t sample_at(const LumaPlane& p, uint32_t x, uint32_t y) noexcept {
   std::memcpy(&v, row + static_cast<size_t>(x) * 2U, sizeof v);
   return v;
 }
+// NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 
 // Sum of squared differences between ref(x, y) and dist(x + dx, y + dy) over [b, w - b) x [b, h - b).
 uint64_t sse_of(const FramePair& f, int dx, int dy, uint32_t b) noexcept {

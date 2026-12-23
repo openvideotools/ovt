@@ -19,6 +19,7 @@ using namespace ovt::metrics::align;  // NOLINT(google-build-using-namespace)
 
 constexpr uint32_t kW = 64;
 constexpr uint32_t kH = 48;
+constexpr ptrdiff_t kStride16 = ptrdiff_t{kW} * 2;  // bytes per 16-bit row
 
 // Deterministic textured content, defined for any integer coordinate so a shifted copy has no edge artefacts.
 uint8_t content(int x, int y, uint32_t seed) {
@@ -69,6 +70,9 @@ TEST_CASE("spatial: every candidate of the 5x5 grid is found over several pairs"
       refs.clear();
       dists.clear();
       std::vector<FramePair> pairs;
+      pairs.reserve(3);
+      refs.reserve(3);
+      dists.reserve(3);
       for (uint32_t k = 0; k < 3; ++k) {
         refs.push_back(plane(10 + k));
         dists.push_back(plane(10 + k, dx, dy));
@@ -109,7 +113,8 @@ TEST_CASE("spatial: identical, flat and disabled inputs report no shift", "[metr
   CHECK_FALSE(align_spatial(SpatialConfig{true, 2}, bad, r, diag).has_value());
   // Different sample sizes (8-bit codes against 16-bit codes) are an error too.
   const std::vector<uint16_t> wide(size_t{kW} * kH, 0);
-  const std::vector<FramePair> mixed{{view(ref), {reinterpret_cast<const uint8_t*>(wide.data()), kW * 2, kW, kH, 2}}};
+  const std::vector<FramePair> mixed{
+      {view(ref), {reinterpret_cast<const uint8_t*>(wide.data()), kStride16, kW, kH, 2}}};
   CHECK_FALSE(align_spatial(SpatialConfig{true, 2}, mixed, r, diag).has_value());
 }
 
@@ -117,15 +122,17 @@ TEST_CASE("spatial: 16-bit samples, config, write-back, windows, pair selection"
   const auto r8 = plane(5);
   const auto d8 = plane(5, 0, -1);
   std::vector<uint16_t> dist;
+  dist.reserve(r8.size());
   for (const uint8_t v : d8) {
     dist.push_back(static_cast<uint16_t>(v * 4U));
   }
   std::vector<uint16_t> ref4;
+  ref4.reserve(r8.size());
   for (const uint8_t v : r8) {
     ref4.push_back(static_cast<uint16_t>(v * 4U));
   }
-  const LumaPlane a{reinterpret_cast<const uint8_t*>(ref4.data()), kW * 2, kW, kH, 2};
-  const LumaPlane b{reinterpret_cast<const uint8_t*>(dist.data()), kW * 2, kW, kH, 2};
+  const LumaPlane a{reinterpret_cast<const uint8_t*>(ref4.data()), kStride16, kW, kH, 2};
+  const LumaPlane b{reinterpret_cast<const uint8_t*>(dist.data()), kStride16, kW, kH, 2};
   const std::vector<FramePair> pairs{{a, b}};
   AlignmentReport rep;
   std::vector<AlignDiagnostic> diag;
@@ -156,6 +163,7 @@ TEST_CASE("crop detect: 140-row black bars", "[metrics][align][fast]") {
   constexpr uint32_t w = 96;
   constexpr uint32_t h = 400;
   std::vector<std::vector<uint8_t>> frames;
+  frames.reserve(20);
   for (uint32_t k = 0; k < 20; ++k) {
     std::vector<uint8_t> f(size_t{w} * h, 16);
     for (uint32_t y = 140; y < h - 140; ++y) {
@@ -166,6 +174,7 @@ TEST_CASE("crop detect: 140-row black bars", "[metrics][align][fast]") {
     frames.push_back(std::move(f));
   }
   std::vector<LumaPlane> planes;
+  planes.reserve(frames.size());
   for (const auto& f : frames) {
     planes.push_back({f.data(), w, w, h, 1});
   }
@@ -174,6 +183,7 @@ TEST_CASE("crop detect: 140-row black bars", "[metrics][align][fast]") {
   CHECK((r.value().x == 0 && r.value().y == 140 && r.value().w == 96 && r.value().h == 120));
   // A 141-row bar: 4:2:0 keeps chroma whole, so each border rounds down to an even number; 4:4:4 keeps 141.
   std::vector<std::vector<uint8_t>> odd;
+  odd.reserve(3);
   for (uint32_t k = 0; k < 3; ++k) {
     std::vector<uint8_t> f(size_t{w} * h, 16);
     for (uint32_t y = 141; y < h - 141; ++y) {
@@ -184,6 +194,7 @@ TEST_CASE("crop detect: 140-row black bars", "[metrics][align][fast]") {
     odd.push_back(std::move(f));
   }
   std::vector<LumaPlane> odd_planes;
+  odd_planes.reserve(odd.size());
   for (const auto& f : odd) {
     odd_planes.push_back({f.data(), w, w, h, 1});
   }
@@ -226,7 +237,7 @@ TEST_CASE("crop detect: pillarbox, thresholds, 10-bit, degenerate inputs", "[met
       wide[y * w + x] = static_cast<uint16_t>(400 + content(static_cast<int>(x), static_cast<int>(y), 9));
     }
   }
-  const std::vector<LumaPlane> w10{{reinterpret_cast<const uint8_t*>(wide.data()), w * 2, w, h, 2}};
+  const std::vector<LumaPlane> w10{{reinterpret_cast<const uint8_t*>(wide.data()), ptrdiff_t{w} * 2, w, h, 2}};
   r = detect_letterbox(w10, 10);
   REQUIRE(r.has_value());
   CHECK((r.value().x == 20 && r.value().w == 60));
