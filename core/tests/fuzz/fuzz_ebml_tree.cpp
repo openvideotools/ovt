@@ -6,7 +6,9 @@
 // its own length; the walk is deterministic; every node lies inside its parent and inside the file, siblings are in
 // file order and do not overlap, children start after the header of their parent; header_length fits the span;
 // field spans and payload spans lie inside the node; every Cluster expands (twice, with the same result) and its
-// children obey the same rules; the tree serialises to a verifiable ContainerTree FlatBuffer.
+// children obey the same rules; the tree serialises to a verifiable ContainerTree FlatBuffer; the Matroska model
+// (WI-4.202) is deterministic, its model-level diagnostics are CNT-EBML-*, and every SampleTable has equal-length
+// vectors with every frame inside the file.
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -17,7 +19,9 @@
 #include <span>
 
 #include "container/ebml/ebml_walk.hpp"
+#include "container/ebml/matroska_model.hpp"
 #include "io/memory_file.hpp"
+#include "ovt/cxx/jobs.hpp"
 #include "ovt_container_generated.h"
 
 namespace {
@@ -79,6 +83,29 @@ uint64_t expand_all(const ovt::io::RandomAccessFile& file, ebml::BoxNodes& nodes
   return clusters;
 }
 
+// The Matroska model and the SampleTable of the first tracks, twice.
+void check_model(const ovt::io::RandomAccessFile& file, const ebml::WalkResult& walk) {
+  const ovt::jobs::Cancel cancel;
+  const ebml::MatroskaModel model = ebml::build_matroska_model(file, walk, cancel);
+  require(ebml::build_matroska_model(file, walk, cancel).diagnostics.size() == model.diagnostics.size());
+  for (const auto& d : model.diagnostics) {
+    require(d->code.starts_with("CNT-EBML-") && d->span != nullptr);
+  }
+  size_t tables = 0;
+  for (const auto& track : model.tracks) {
+    if (++tables > 4) {
+      break;
+    }
+    const auto t = ebml::build_sample_table(file, walk, track->track_id, cancel);
+    const size_t n = t->count;
+    require(t->dts.size() == n && t->cts_offset.size() == n && t->duration.size() == n && t->offset.size() == n &&
+            t->size.size() == n && t->is_sync.size() == n);
+    for (size_t i = 0; i < n; ++i) {
+      require(t->offset[i] <= file.size() && t->size[i] <= file.size() - t->offset[i]);
+    }
+  }
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
@@ -100,6 +127,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     for (const auto& d : a.diagnostics) {
       require(d->code.starts_with("CNT-EBML-"));
     }
+
+    check_model(file, a);  // before the Clusters are expanded: the model reads them itself, lazily
 
     const uint64_t clusters_a = expand_all(file, a.top_level);
     const uint64_t clusters_b = expand_all(file, b.top_level);

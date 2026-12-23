@@ -161,7 +161,7 @@ Y4m parse_y4m(const Bytes& b, std::size_t frame_size) {
 
 }  // namespace
 
-TEST_CASE("ovt dump --md5 equals ffmpeg -f framemd5 and -f md5 (AT1 on the seeds)", "[cli][dump]") {
+TEST_CASE("ovt dump --md5 equals ffmpeg -f framemd5 and -f md5 (AT1 on the seeds)", "[cli][dump][fast]") {
   for (const char* seed : {kMain10, kCropped422, kMono, kBframes, "h264_baseline", "h265_444_tskip"}) {
     DYNAMIC_SECTION(seed) {
       const Scratch s(seed);
@@ -180,7 +180,8 @@ TEST_CASE("ovt dump --md5 equals ffmpeg -f framemd5 and -f md5 (AT1 on the seeds
 // grain-applied ones (the libaom behaviour, golden *.framemd5). AT2: a playback table without the capability is exit 4
 // with one Error CLI-0012; the CI libavcodec has libdav1d, so that arm runs only on a libaom-only libavcodec (the
 // host-side refusal is tested at the C API in core/tests/decode).
-TEST_CASE("ovt dump --no-film-grain: grain-less MD5s on AV1, no-op elsewhere (WI-1.507d AT1, AT2)", "[cli][dump]") {
+TEST_CASE("ovt dump --no-film-grain: grain-less MD5s on AV1, no-op elsewhere (WI-1.507d AT1, AT2)",
+          "[cli][dump][fast]") {
   const Scratch s(kFilmGrain);
   const std::vector<std::string> with_grain = lines(golden(kFilmGrain));
   const std::vector<std::string> without_grain = lines(golden("av1_aom_film_grain_nograin"));
@@ -219,7 +220,7 @@ TEST_CASE("ovt dump --no-film-grain: grain-less MD5s on AV1, no-op elsewhere (WI
   }
 }
 
-TEST_CASE("ovt decode is the dump alias and -o writes <output>.md5 with the same lines", "[cli][dump]") {
+TEST_CASE("ovt decode is the dump alias and -o writes <output>.md5 with the same lines", "[cli][dump][fast]") {
   const Scratch s(kBframes);
   const Result r = dump(s, {"-o", s.at("o.y4m"), "--md5", "-f", "text"}, "decode");
   INFO(r.err);
@@ -235,7 +236,7 @@ TEST_CASE("ovt decode is the dump alias and -o writes <output>.md5 with the same
   CHECK(reordered);
 }
 
-TEST_CASE("ovt dump Y4M header and frames; the MD5 covers the bytes written", "[cli][dump]") {
+TEST_CASE("ovt dump Y4M header and frames; the MD5 covers the bytes written", "[cli][dump][fast]") {
   struct Case {
     const char* seed;
     std::vector<std::string> extra;
@@ -277,7 +278,7 @@ TEST_CASE("ovt dump Y4M header and frames; the MD5 covers the bytes written", "[
   }
 }
 
-TEST_CASE("ovt dump --bitdepth 8 on 10-bit writes C420jpeg and half the bytes (AT2)", "[cli][dump]") {
+TEST_CASE("ovt dump --bitdepth 8 on 10-bit writes C420jpeg and half the bytes (AT2)", "[cli][dump][fast]") {
   const Scratch s(kMain10);
   REQUIRE(dump(s, {"-o", s.at("ten.y4m")}).code == 0);
   REQUIRE(dump(s, {"-o", s.at("eight.y4m"), "--bitdepth", "8"}).code == 0);
@@ -308,7 +309,7 @@ TEST_CASE("ovt dump --bitdepth 8 on 10-bit writes C420jpeg and half the bytes (A
   }
 }
 
-TEST_CASE("ovt dump --frames, --seek, --plane and the JSON manifest", "[cli][dump]") {
+TEST_CASE("ovt dump --frames, --seek, --plane and the JSON manifest", "[cli][dump][fast]") {
   const Scratch s(kMain10);
   SECTION("--frames 3-5 writes three frames in display order") {
     const std::vector<std::string> got = lines(dump(s, {"--md5", "--frames", "3-5", "-f", "text"}).out);
@@ -350,7 +351,7 @@ TEST_CASE("ovt dump --frames, --seek, --plane and the JSON manifest", "[cli][dum
   }
 }
 
-TEST_CASE("ovt dump -o - writes Y4M to stdout and the envelope to stderr; fb manifest", "[cli][dump]") {
+TEST_CASE("ovt dump -o - writes Y4M to stdout and the envelope to stderr; fb manifest", "[cli][dump][fast]") {
   const Scratch s(kMono);
   const Result r = dump(s, {"-o", "-", "--md5", "-f", "text"});
   INFO(r.err);
@@ -367,7 +368,7 @@ TEST_CASE("ovt dump -o - writes Y4M to stdout and the envelope to stderr; fb man
   CHECK(fb.out.starts_with(std::string_view("OVTFBS\x01\x00", 8)));
 }
 
-TEST_CASE("ovt dump usage errors and unavailable stages", "[cli][dump]") {
+TEST_CASE("ovt dump usage errors and unavailable stages", "[cli][dump][fast]") {
   const Scratch s(kMain10);
   const auto code_of = [&](std::vector<std::string> extra, const char* code) {
     const Result r = dump(s, std::move(extra));

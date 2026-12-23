@@ -2,71 +2,13 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 # Registry codes that no committed isobmff-broken file emits yet (diag_coverage_test.cpp, WI-1.224b).
 # One code per line; the comment names who covers it. A code leaves this list in the PR that adds its file.
+# A comment line opens a section. A section named after a test file lists codes that test emits; the codes of
+# "no emitter yet" are raised nowhere in core/src, as DiagCode::CNT_x or "CNT-x" (diag_coverage_test.cpp checks both, #1318).
 
 # ISOBMFF reader: broken file still to add (WI-1.224 part c)
-CNT-0001
-CNT-0002
 CNT-0005
-CNT-0006
 CNT-0007
-CNT-0040
-CNT-0102
-CNT-0110
-CNT-0111
-CNT-1006
-CNT-1002
-CNT-1007
-CNT-1010
-CNT-1003
-CNT-1005
-CNT-1024
-CNT-1032
-CNT-1030
-CNT-1001
-CNT-1023
-CNT-5002
-CNT-5020
-CNT-1020
-CNT-1021
-CNT-1022
-CNT-2001
-CNT-2004
-CNT-2008
-CNT-2012
-CNT-2015
-CNT-2018
-CNT-2019
-CNT-2020
-CNT-2021
-CNT-2022
-CNT-3001
-CNT-3002
-CNT-3003
-CNT-3004
 CNT-3010
-CNT-3011
-CNT-3012
-CNT-4001
-CNT-4002
-CNT-4003
-CNT-4004
-CNT-4005
-CNT-4006
-CNT-4007
-CNT-4008
-CNT-4010
-CNT-4011
-CNT-4020
-CNT-4021
-CNT-4022
-CNT-4030
-CNT-4031
-CNT-4032
-CNT-4033
-CNT-4034
-CNT-4035
-CNT-4036
-CNT-6005
 CNT-6001
 CNT-6003
 CNT-6004
@@ -78,20 +20,6 @@ CNT-6007
 CNT-6008
 CNT-6015
 CNT-6010
-CNT-0901
-CNT-0902
-CNT-0903
-CNT-0904
-CNT-1004
-CNT-1031
-CNT-1033
-CNT-1034
-CNT-1035
-CNT-2032
-CNT-2033
-CNT-9001
-CNT-9002
-CNT-9003
 CNT-5001
 CNT-5003
 CNT-5004
@@ -104,9 +32,6 @@ CNT-5011
 CNT-5012
 CNT-5021
 CNT-5022
-CNT-6011
-CNT-6012
-CNT-6013
 CNT-7001
 CNT-7002
 CNT-7003
@@ -143,6 +68,34 @@ CNT-7004
 CNT-7008
 CNT-7009
 
+# container_stream_test.cpp (WI-1.131)
+CNT-0001
+
+# match_tracks_test.cpp (WI-1.232)
+CNT-0901
+CNT-0902
+CNT-0903
+CNT-0904
+
+# unit_split_test.cpp (WI-1.231)
+CNT-9001
+CNT-9002
+CNT-9003
+
+# no emitter yet (WI-1.224e): registry rows without a check; each line leaves with its emitter
+CNT-0040
+CNT-1004
+CNT-1031
+CNT-1033
+CNT-1034
+CNT-1035
+CNT-2032
+CNT-2033
+CNT-6011
+CNT-6012
+CNT-6013
+CNT-OBU-0002
+
 # ivf_test.cpp (WI-1.225)
 CNT-IVF-0001
 CNT-IVF-0002
@@ -157,7 +110,6 @@ CNT-ESB-0005
 
 # obu_test.cpp (WI-1.227)
 CNT-OBU-0001
-CNT-OBU-0002
 CNT-OBU-0003
 CNT-OBU-0004
 
@@ -214,3 +166,8 @@ CNT-EBML-0002
 CNT-EBML-0003
 CNT-EBML-0004
 CNT-EBML-0005
+
+# matroska_model_test.cpp (WI-4.202): the model-level EBML findings need synthetic files, not isobmff-broken ones
+CNT-EBML-0006
+CNT-EBML-0007
+CNT-EBML-0008

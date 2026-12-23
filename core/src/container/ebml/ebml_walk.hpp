@@ -74,9 +74,13 @@ struct Vint {
 using BoxNodes = std::vector<std::unique_ptr<fb::BoxNodeT>>;
 using DiagList = std::vector<std::unique_ptr<fb::DiagnosticT>>;
 
+// Which bound stopped a walk (kMaxDepth, kMaxNodes).
+enum class BoundKind : uint8_t { None, Depth, Node };
+
 struct WalkResult {
-  BoxNodes top_level;      // file order: the EBML header(s) and the Segment(s)
-  DiagList diagnostics;    // tree-level findings (the top level); spans are file-relative bits
+  BoxNodes top_level;                      // file order: the EBML header(s) and the Segment(s)
+  DiagList diagnostics;                    // tree-level findings (the top level); spans are file-relative bits
+  BoundKind bound_kind = BoundKind::None;  // the first bound that was hit (None when bound_hit is false)
   bool bound_hit = false;  // a depth or node bound stopped part of the walk (no registry code, see the assumption)
 };
 

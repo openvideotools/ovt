@@ -72,8 +72,12 @@ class SessionCache {
 
 struct SessionOptions {
   std::vector<uint8_t> codec_private;  // avcC/hvcC/av1C from the container; empty for elementary streams
-  int threads = 0;                     // 0 = min(4, hardware threads) (2 on Android), §7.5.3 A3
-  SessionCache* cache = nullptr;       // not owned; nullptr = no caching (--no-cache)
+  std::string codec_private_fourcc;    // "avcC", "hvcC" or "av1C": names the record in ANA-0013
+  // Annex B tracks (WI-4.215 step 4, #1060): the parameter-set NAL units (no start code) the stream's extradata
+  // carries; pushed before the first slice of every decoder start unless the index holds the same bytes (§7.5.3 A3).
+  std::vector<std::vector<uint8_t>> parameter_sets;
+  int threads = 0;                // 0 = min(4, hardware threads) (2 on Android), §7.5.3 A3
+  SessionCache* cache = nullptr;  // not owned; nullptr = no caching (--no-cache)
   // Not owned; receives the target frame's planes under their §6.6.2 blob ids (§7.5.3 A4 "copied into the Picture
   // store"). nullptr: PlaneRef.blob_id is still rewritten to the full form but no plane bytes are kept.
   ovt::model::PictureStore* store = nullptr;
@@ -133,6 +137,8 @@ class Session {
   void destroy_decoder() noexcept;
   ovt_status feed_parameter_sets(int rap);
   ovt_status push_unit(uint32_t unit_index, int32_t decode_index, int64_t pts);
+  // Hands `bytes` to the plugin's push() with the §7.5.4 handling of a failure; `what` names the unit in diagnostics.
+  ovt_status push_bytes(std::span<const uint8_t> bytes, int32_t decode_index, int64_t pts, const std::string& what);
   ovt_status drain(int target, uint32_t stage_mask, Pulled& result);
   // A4: copies the planes of the target's FrameAnalysis `fa` (still owned by the plugin) into the store under
   // their full blob ids, which it appends to `result.blob_ids`. Throws ovt::model::NoMemError.
@@ -154,6 +160,13 @@ class Session {
   // cache. A no-op without a cache.
   void cache_store(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;
   ovt_status post_process(int t, uint32_t stage_mask, Pulled& result);
+  // A6 on the verified FrameAnalysis `fb` of frame `t`, in place: identity and FrameInfo fill from the index, plane
+  // blob ids, RefSlot.frame, qp_hist; and, when `stage_mask` names stages the plugin did not deliver, ANA-0001.
+  void rewrite_delivered(int t, uint32_t stage_mask, const std::vector<std::string>& blob_ids,
+                         std::vector<uint8_t>& fb);
+  // A4: the cache record of an intermediate frame `idx` (verified plugin bytes, still owned by the plugin), in the
+  // form A6 delivers, unless the cache already holds one for `idx` (#1298). A failure only skips the store.
+  void cache_intermediate(int idx, std::span<const uint8_t> plugin_bytes) noexcept;
   // A6: RefSlot.frame from the index's reference lists / slot state when the plugin only gave names (§6.3.1).
   [[nodiscard]] std::optional<ovt::fb::FrameId> ref_slot_frame(const ovt::fb::RefSlot& slot, int t) const;
   void diag(ovt::fb::Severity severity, std::string code, std::string message);
@@ -172,6 +185,7 @@ class Session {
   int consecutive_corrupt_ = 0;
   std::vector<HostDiagnostic> diagnostics_;
   std::vector<uint8_t> scratch_;  // unit bytes being pushed
+  bool record_rejected_ = false;  // create() rejected options_.codec_private: later decoder starts skip it (ANA-0013)
 };
 
 // The parameter-set units a decoder starting at the unit `first_unit` needs (SPEC-ASSUMPTION(#253): the last one per

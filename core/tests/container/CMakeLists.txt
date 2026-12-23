@@ -37,6 +37,7 @@ add_executable(
   hdr_summary_test.cpp
   ivf_test.cpp
   lazy_test.cpp
+  matroska_model_test.cpp
   m3u8_robustness_test.cpp
   m3u8_test.cpp
   manifest_open_test.cpp

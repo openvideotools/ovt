@@ -393,8 +393,8 @@ TEST_CASE("HdrMetadataModel: a colr/VUI mismatch file shows the core's CNT-5001 
   HdrApp app;
   app.open(write_mismatch(app.dir));
   REQUIRE(app.hdr.has_metadata());
-  // SPEC-ASSUMPTION(#1269): the container table reports the colr/VUI disagreement as CNT-5001 (ruled 7974123682);
-  // DEC-HDR-0001, which AT1 names, is the playback host's log line (WI-2.172) and never in HdrMetadata.
+  // The container table reports the colr/VUI disagreement as CNT-5001 (WI-1.462 AT1, §11.3.14, #1269); DEC-HDR-0001
+  // is the playback host's decode-time warning (WI-2.172) and never in HdrMetadata.
   const int row = app.hdr.findCode(QStringLiteral("CNT-5001"));
   REQUIRE(row >= 0);
   CHECK(app.hdr.row(row).value(QStringLiteral("warning")).toBool());

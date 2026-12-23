@@ -1,0 +1,11 @@
+declared   primaries 9 (BT.2020)  transfer 18 (HLG (ARIB STD-B67))  matrix 9 (BT.2020 non-constant luminance)  range limited  source container
+           MaxCLL -  MaxFALL -  mastering max - cd/m²  min - cd/m²  HDR10+ no  Dolby Vision no
+sources    sps_vui colr
+conflicts  (none)
+
+display_index  max_nits  fall_nits  p99_nits  min_nits  pct_above_500
+            0     926.7      239.6     926.7       0.7          28.29
+            1     926.7      239.6     926.7       0.7          28.29
+            2     926.7      239.6     926.7       0.7          28.29
+
+sequence   MaxCLL 926.7 cd/m²  MaxFALL 239.6 cd/m²  (3 frames)

@@ -4,7 +4,7 @@ OVT gets its libraries from three places (chapter 13 §13.3.1):
 
 | Source | What | Pinned by |
 |---|---|---|
-| vcpkg manifest (`vcpkg.json`) | fmt, spdlog, flatbuffers (library and the `flatc` host tool), zstd, nlohmann-json, highway, cli11, xxhash, pugixml, curl (libcurl, `ssl` feature only; Android builds it without TLS, so https manifests are unavailable there), catch2; later zimg, Vulkan, glslang, lcms, libpng, pybind11, benchmark, onnxruntime | `builtin-baseline` in `vcpkg.json` and the `third_party/vcpkg` submodule commit |
+| vcpkg manifest (`vcpkg.json`) | fmt, spdlog, flatbuffers (library and the `flatc` host tool), zstd, nlohmann-json, highway, zimg, cli11, xxhash, pugixml, curl (libcurl, `ssl` feature only; Android builds it without TLS, so https manifests are unavailable there), catch2; later Vulkan, glslang, lcms, libpng, pybind11, benchmark, onnxruntime | `builtin-baseline` in `vcpkg.json` and the `third_party/vcpkg` submodule commit |
 | `third_party/*.cmake` ExternalProject scripts | FFmpeg, libaom, dav1d, libde265, HM, libvmaf, libplacebo, MoltenVK, ONNX Runtime (prebuilt fallback, `OVT_ONNXRUNTIME_PREBUILT=ON`) | `third_party/VERSIONS.md` |
 | Prebuilt | Qt 6.8.3 (aqtinstall), Android SDK/NDK | `tools/install_qt.py`, `tools/bootstrap_android.sh` |
 
@@ -48,6 +48,7 @@ stops with a message that says so.
 | zstd | `zstd` | `zstd::libzstd_static` (falls back to `zstd::libzstd`) | `ovt_core` |
 | nlohmann-json | `nlohmann_json` | `nlohmann_json::nlohmann_json` | `ovt_core` |
 | highway | `hwy` | `hwy::hwy` | `ovt_core` |
+| zimg | `zimg` | `zimg::zimg` (pkg-config module `zimg`, also under vcpkg) | `ovt_core` |
 | xxhash | `xxHash` (pkg-config `libxxhash` without vcpkg) | `xxHash::xxhash` | `ovt_core` |
 | pugixml | `pugixml` | `pugixml::static` (vcpkg), `pugixml::pugixml` (system) | `ovt_core` (DASH MPD parser, WI-4.208) |
 | curl | `CURL` (pkg-config `libcurl` without vcpkg) | `CURL::libcurl` | `ovt_core` (HTTP(S) fetches of the DASH/HLS virtual file, WI-4.210) |

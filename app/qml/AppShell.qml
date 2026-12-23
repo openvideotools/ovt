@@ -31,6 +31,8 @@ Item {
     readonly property alias actions: actions
     // The Open-as dialog, for tests.
     readonly property alias openAsDialogItem: openAsDialog
+    // The file chooser of File ▸ Open… (for tests).
+    readonly property var fileChooserItem: dialogs.fileChooser
     // The Jobs popover, for tests.
     readonly property alias jobsPopoverItem: jobsPopover
 
@@ -84,6 +86,7 @@ Item {
 
         actions: actions
         overlayParent: Overlay.overlay
+        window: shell.Window.window
     }
 
     Connections {
@@ -149,7 +152,7 @@ Item {
                                "syntax": syntaxComponent, "statistics": statisticsComponent,
                                "selection_info": selectionInfoComponent,
                                "block_samples": blockSamplesComponent,
-                               "buffer": bufferComponent,
+                               "buffer": bufferComponent, "container": containerComponent,
                                "timeline": timelineComponent, "units": unitsComponent})
         }
     }
@@ -246,6 +249,13 @@ Item {
         id: blockSamplesComponent
 
         BlockSamplesPanel {}
+    }
+
+    // The Container panel (§11.3.7, WI-1.460): the lazy box tree, the Field table and the hex links.
+    Component {
+        id: containerComponent
+
+        ContainerPanel {}
     }
 
     // The Buffer (HRD) panel (§11.3.20, WI-4.470): the CPB fullness curve of the active stream.

@@ -111,6 +111,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/dialogs/PreferencesDialog.qml"
       "${app_dir}/qml/dialogs/KeymapDialog.qml"
       "${app_dir}/qml/dialogs/OpenAsDialog.qml"
+      "${app_dir}/qml/dialogs/FileChooser.qml"
       "${app_dir}/qml/dialogs/RawFormatDialog.qml"
       "${app_dir}/qml/dialogs/SampleStreamsDialog.qml"
       "${app_dir}/qml/WelcomePage.qml"
@@ -132,6 +133,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
       "${app_dir}/qml/panels/SyntaxPanel.qml"
+      "${app_dir}/qml/panels/ContainerPanel.qml"
       "${app_dir}/qml/controls/BitRibbon.qml"
       "${app_dir}/qml/controls/AnalysisPendingBand.qml"
       "${app_dir}/qml/controls/ToneMapBadge.qml"
@@ -165,7 +167,9 @@ function(ovt_studio_add_qml_module target)
   # Android reads its Configuration, input devices and windowing mode in platform_android.cpp (WI-A.451).
   set(platform_sources "")
   if(ANDROID)
-    set(platform_sources "${app_dir}/src/platform/platform_android.cpp")
+    set(platform_sources
+        "${app_dir}/src/platform/platform_android.cpp" "${app_dir}/src/platform/shell_bridge_android.h"
+        "${app_dir}/src/platform/shell_bridge_android.cpp")
   endif()
   # The dock manager (WI-1.451). Floating windows are compiled out of Android builds, not just hidden (§11.5.2).
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)
@@ -205,6 +209,10 @@ function(ovt_studio_add_qml_module target)
     SOURCES
     "${app_dir}/src/platform/platform.h"
     "${app_dir}/src/platform/platform.cpp"
+    "${app_dir}/src/platform/android_content.h"
+    "${app_dir}/src/platform/android_content.cpp"
+    "${app_dir}/src/platform/shell_bridge.h"
+    "${app_dir}/src/platform/shell_bridge.cpp"
     ${platform_sources}
     "${app_dir}/src/settings.h"
     "${app_dir}/src/settings.cpp"
@@ -294,6 +302,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/syntax_glossary.cpp"
     "${app_dir}/src/models/syntax_tree_model.h"
     "${app_dir}/src/models/syntax_tree_model.cpp"
+    "${app_dir}/src/models/container_tree_model.h"
+    "${app_dir}/src/models/container_tree_model.cpp"
     "${app_dir}/src/models/syntax_filter_proxy.h"
     "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).

@@ -567,9 +567,22 @@ ovt_status Session::create_decoder(int rap, uint32_t stage_mask) {
     threads = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1U, 4U));
 #endif
   }
-  const uint8_t* cp = options_.codec_private.empty() ? nullptr : options_.codec_private.data();
+  const uint8_t* cp = options_.codec_private.empty() || record_rejected_ ? nullptr : options_.codec_private.data();
   ovt_AnalysisDecoder* dec = nullptr;
-  const ovt_status st = plugin_.api->create(cp, options_.codec_private.size(), threads, &dec);
+  ovt_status st = plugin_.api->create(cp, cp != nullptr ? options_.codec_private.size() : 0U, threads, &dec);
+  if (st == OVT_E_CORRUPT && cp != nullptr) {
+    // A damaged avcC / hvcC record must not stop the analysis of a file whose parameter sets are in the stream: the
+    // index's sets (A3) feed the decoder anyway. Only a rejected record retries; any other create() error stands.
+    // The rejection is remembered, so later decoder starts (seeks) skip the failing call, and reported once.
+    // SPEC-ASSUMPTION(#1363): ANA-0013 (Warning) is not in the §7.9 ledger yet.
+    record_rejected_ = true;
+    diag(Severity::Warning, "ANA-0013",
+         fmt::format("plugin {} rejected the {} record ({} bytes); decoding without it", plugin_.id,
+                     options_.codec_private_fourcc.empty() ? "codec_private" : options_.codec_private_fourcc,
+                     options_.codec_private.size()));
+    dec = nullptr;
+    st = plugin_.api->create(nullptr, 0, threads, &dec);
+  }
   if (st != OVT_OK || dec == nullptr) {
     return st != OVT_OK ? st : OVT_E_PLUGIN;
   }
@@ -597,16 +610,35 @@ ovt_status Session::create_decoder(int rap, uint32_t stage_mask) {
 ovt_status Session::feed_parameter_sets(int rap) {
   const auto* f = index().frames()->Get(static_cast<uint32_t>(rap));
   const auto* sets = index().parameter_sets();
-  if (sets == nullptr || f->units() == nullptr) {
-    return OVT_OK;
+  const int64_t rap_pts = f->pts();
+  std::vector<uint32_t> from_index;
+  if (sets != nullptr && f->units() != nullptr) {
+    const auto first_it = std::min_element(f->units()->begin(), f->units()->end());
+    if (first_it != f->units()->end()) {
+      from_index = parameter_set_units_before(index(), *first_it, file_);
+    }
   }
-  const auto first_it = std::min_element(f->units()->begin(), f->units()->end());
-  if (first_it == f->units()->end()) {
-    return OVT_OK;
+  // WI-4.215 step 4 (#1060): the Annex B extradata sets go first, so that the index's own sets (A3, which may repeat
+  // them or replace them by later ones) follow; a set whose bytes the index pushes anyway is not pushed twice.
+  if (!options_.parameter_sets.empty()) {
+    std::vector<std::vector<uint8_t>> pushed_by_a3;
+    for (const uint32_t u : from_index) {
+      const auto* span = index().units()->Get(u)->file_span();
+      std::vector<uint8_t> bytes(span != nullptr ? span->length() : 0U);
+      bytes.resize(bytes.empty() ? 0U : file_.read(span->offset(), bytes.size(), bytes.data()));
+      pushed_by_a3.push_back(std::move(bytes));
+    }
+    for (const auto& set : options_.parameter_sets) {
+      if (std::ranges::find(pushed_by_a3, set) != pushed_by_a3.end()) {
+        continue;
+      }
+      if (const ovt_status st = push_bytes(set, rap, rap_pts, "container parameter set"); st != OVT_OK) {
+        return st;
+      }
+    }
   }
-  for (const uint32_t u : parameter_set_units_before(index(), *first_it, file_)) {
-    if (const ovt_status st = push_unit(u, rap, index().frames()->Get(static_cast<uint32_t>(rap))->pts());
-        st != OVT_OK) {
+  for (const uint32_t u : from_index) {
+    if (const ovt_status st = push_unit(u, rap, rap_pts); st != OVT_OK) {
       return st;
     }
   }
@@ -630,13 +662,18 @@ ovt_status Session::push_unit(uint32_t unit_index, int32_t decode_index, int64_t
   if (index().codec() == Codec::AV1) {
     scratch_ = av1_obu_with_size_field(scratch_);
   }
-  const ovt_status st = plugin_.api->push(dec_, scratch_.data(), scratch_.size(), decode_index, pts);
+  return push_bytes(scratch_, decode_index, pts, fmt::format("unit {}", unit_index));
+}
+
+ovt_status Session::push_bytes(std::span<const uint8_t> bytes, int32_t decode_index, int64_t pts,
+                               const std::string& what) {
+  const ovt_status st = plugin_.api->push(dec_, bytes.data(), bytes.size(), decode_index, pts);
   if (st == OVT_OK) {
     consecutive_corrupt_ = 0;
     return OVT_OK;
   }
   if (st == OVT_E_CORRUPT) {
-    diag(Severity::Warning, "ANA-0002", fmt::format("push failed for unit {} (frame {})", unit_index, decode_index));
+    diag(Severity::Warning, "ANA-0002", fmt::format("push failed for {} (frame {})", what, decode_index));
     if (++consecutive_corrupt_ < kMaxConsecutiveCorrupt) {
       return OVT_OK;
     }
@@ -678,7 +715,7 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
         return cst;
       }
     } else if (idx >= 0 && idx < target && options_.cache != nullptr) {
-      options_.cache->store(static_cast<uint32_t>(idx), {fb.data, fb.size}, 0, {});  // A4: no planes
+      cache_intermediate(idx, {fb.data, fb.size});  // A4: no planes
     }
     plugin_.api->release(dec_, fb);
   }
@@ -899,10 +936,35 @@ ovt_status Session::post_process(int t, uint32_t stage_mask, Pulled& result) {
     diag(Severity::Error, "ANA-0009", fmt::format("plugin {} returned the wrong frame for {}", plugin_.id, t));
     return OVT_E_PLUGIN;
   }
+  rewrite_delivered(t, stage_mask, result.blob_ids, fb);
+  return OVT_OK;
+}
+
+// SPEC-ASSUMPTION(#1298): §7.5.3 A4 and the §7.5.5 table store an intermediate frame as the plugin returned it. A
+// later cache hit at A1 then served that raw record (no index identity, qp_hist or RefSlot.frame), so the bytes of a
+// frame depended on what had been decoded before. The record is stored in the form A6 delivers instead, and an A4
+// store never replaces a record the cache already holds, in particular one a target stored with its planes.
+void Session::cache_intermediate(int idx, std::span<const uint8_t> plugin_bytes) noexcept {
+  try {
+    if (options_.cache->lookup(static_cast<uint32_t>(idx))) {
+      return;
+    }
+    std::vector<uint8_t> fb(plugin_bytes.begin(), plugin_bytes.end());
+    rewrite_delivered(idx, 0, {}, fb);  // no stage requested: no ANA-0001
+    options_.cache->store(static_cast<uint32_t>(idx), fb, 0, {});
+  } catch (const std::exception&) {
+    // std::bad_alloc while copying or rewriting: the frame is simply not cached (the plugin buffer is released by
+    // the caller either way)
+  }
+}
+
+void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<std::string>& blob_ids,
+                                std::vector<uint8_t>& fb) {
+  const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
   flatbuffers::FlatBufferBuilder fbb(fb.size() + 1024);
   FieldOverrides root;
   root.offsets["frame"] = rebuild_frame_info(fbb, *fa->frame(), *index().frames()->Get(static_cast<uint32_t>(t)), t);
-  rewrite_planes(fbb, *fa, result.blob_ids, root);
+  rewrite_planes(fbb, *fa, blob_ids, root);
   rewrite_refs(fbb, *fa, t, root);
   if (is_empty(fa->qp_hist()) && fa->grid() != nullptr && !is_empty(fa->grid()->qp())) {
     root.offsets["qp_hist"] = fbb.CreateVector(qp_hist_of(*fa->grid()->qp(), index().codec() == Codec::AV1)).o;
@@ -935,7 +997,6 @@ ovt_status Session::post_process(int t, uint32_t stage_mask, Pulled& result) {
     root.offsets["diagnostics"] = fbb.CreateVector(all).o;
   }
   finish_rewrite(fbb, *fa, root, fb);
-  return OVT_OK;
 }
 
 }  // namespace ovt::analysis
