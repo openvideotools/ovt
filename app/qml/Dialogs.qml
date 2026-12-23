@@ -27,6 +27,8 @@ QtObject {
                 preferencesDialog.open()
             else if (id === "help.keyboardMap")
                 keymapDialog.open()
+            else if (id === "file.export.containerJson" && dialogs.actions.exportHandler)
+                return  // Android: Actions.trigger runs the Kotlin export (WI-A.452b)
             else if (id.indexOf("file.export.") === 0)
                 exportDialog.openFor(id)  // an Export ▸ item, or the Export menu key (Ctrl+E)
         }

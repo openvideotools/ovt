@@ -10,7 +10,8 @@ the ``[n]`` rule is the same as for every other oracle.
 
 ``header_length``: mp4box.js adds the 4 FullBox version/flags bytes to ``hdr_size``
 (``parseFullHeader``), OVT's ``BoxNode.header_length`` does not (chapter 8 §8.2.4), so 4 is subtracted
-for every box whose fields hold ``version`` and ``flags``. ``uuid`` goes to ``fields.usertype`` as
+for every box whose fields hold ``version`` and ``flags``, and the 8 fixed bytes of a sample entry (a child of
+``stsd``: ``reserved[6]``, ``data_reference_index``) are subtracted as well (§8.9.2 rule 2). ``uuid`` goes to ``fields.usertype`` as
 lowercase hex. Field names go through ``mp4boxjs_field_map.json``; unmapped ones are dropped.
 """
 
@@ -45,7 +46,12 @@ def convert(args: argparse.Namespace) -> list[dict[str, Any]]:
         raw = box.get("fields", {})
         # SPEC-ASSUMPTION(#134): header_length excludes FullBox version/flags; mp4box.js hdr_size includes them.
         full = "version" in raw and "flags" in raw
-        record: dict[str, Any] = {"offset": start, "size": size, "header_length": hdr_size - 4 * full}
+        # A sample entry (a child of stsd) also counts its 8 fixed bytes (reserved[6], data_reference_index) in
+        # hdr_size; they are fields in OVT, not header (chapter 8 §8.2.4, §8.9.2 rule 2; WI-1.571). The 16-byte
+        # usertype of a uuid box stays in: OVT's header_length includes it. SPEC-ASSUMPTION(#1321)
+        parts = path.split("/")
+        entry = len(parts) >= 2 and INDEX_RE.sub("", parts[-2]) == "stsd"
+        record: dict[str, Any] = {"offset": start, "size": size, "header_length": hdr_size - 4 * full - 8 * entry}
         fields = canon.map_fields(
             ((k, str(v)) for k, v in raw.items()), canon.box_map(maps, fourcc), args.keep_unmapped
         )

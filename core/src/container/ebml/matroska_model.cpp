@@ -2,26 +2,28 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // The Matroska/WebM model (chapter 08 §8.6.7, WI-4.202). Source of truth: RFC 9559 (Tracks §5.1.4, Video/Colour
-// §5.1.4.1.28, BlockAdditionMapping §5.1.4.1.17), RFC 8794 §11.1 (mandatory elements) and the Dolby Vision
-// configuration record (`dvcC` / `dvvC`, DV-ISOBMFF / DV-Matroska).
+// §5.1.4.1.28, BlockAdditionMapping §5.1.4.1.17, Block and lacing §10, Cues §5.1.5), RFC 8794 §11.1 (mandatory
+// elements) and the Dolby Vision configuration record (`dvcC` / `dvvC`, DV-ISOBMFF / DV-Matroska).
 //
-// SPEC-ASSUMPTION(#1265): the points §8.6.7 leaves open, decided here (issue #1265 proposes them for the spec):
+// Decisions of §8.6.7 / WI-4.202 (spec questions #1265, #1266):
 //   1. TrackInfo for Matroska: `handler` from TrackType (1 Video, 2 Audio, 0x11 Subtitle, 0x20 Metadata, 0x10
 //      Auxiliary, else Unknown) with `handler_fourcc` "vide"/"soun"/"subt"/"meta"/""; `sample_entry_fourcc`,
 //      `original_format` and `codec_string` stay empty (a Matroska track has no sample entry); `sample_count` is 0
-//      (known only once the SampleTable of part b is built; the model does not scan the Clusters);
-//      `codec_private` holds CodecPrivate (fourcc avcC / hvcC / av1C by CodecID, else empty) and then the `dvcC` /
-//      `dvvC` BlockAddIDExtraData of a Dolby Vision BlockAdditionMapping.
-//   2. The group C decoders are not run over CodecPrivate nodes (BoxContext ancestors ["mkv","CodecPrivate"]): the
-//      bytes are handed over verbatim, which is what ovt_AnalysisDecoderApi.create() receives (§8.1.3).
-//   3. `timescale = round(1e9 / TimestampScale)`; every time stays in TimestampScale ticks (exact for the default).
-//   4. CNT-EBML-0007 fills {depth|node} and the limit from WalkResult.bound_kind.
-//   5. HDR10+ and the in-band SEI are not probed: Matroska HdrMetadata is box-level (Colour, MasteringMetadata,
-//      BlockAdditionMapping), so `has_hdr10plus` stays 0 and CNT-5011 is never raised. The BlockAdditions RPU probe
-//      is WI-4.202b (#1266).
-//   6. The mandatory-element check (CNT-EBML-0008) skips elements that have a schema default, masters carrying a
+//      (it is known only after build_sample_table(); the model does not scan the Clusters for it);
+//      `codec_private[0]` is CodecPrivate (fourcc avcC / hvcC / av1C by CodecID), the `dvcC` / `dvvC`
+//      BlockAddIDExtraData of a Dolby Vision BlockAdditionMapping is its own entry.
+//   2. `timescale = round(1e9 / TimestampScale)`; every time stays in TimestampScale ticks (exact for the default).
+//   3. BlockAdditions: BlockAddID 4 is ITU-T T.35 unless the track's BlockAdditionMapping says otherwise, and only
+//      the T.35 header (first bytes of BlockAdditional) is read: Dolby gives the DV RPU signal, HDR10+ sets
+//      `has_hdr10plus`. Profile 5/8 RPUs are in-band NAL units: the §8.4.6 sync-sample probe takes ISOBMFF sample
+//      tables and sample entries only, so it does not run on a Matroska SampleTable and CNT-5011 is never raised
+//      here (deviation, recorded in the PR).
+//   4. `dts` is ClusterTimestamp + the block's relative timestamp (a presentation time, not monotonic for B-frame
+//      video); `cts_offset` is 0. A lace whose sizes do not fit its Block gives no frames for that Block and
+//      CNT-EBML-0003 at the Block.
+//   5. The mandatory-element check (CNT-EBML-0008) skips elements that have a schema default, masters carrying a
 //      truncation or resync finding, every master when the walk hit a bound, and Clusters that are not expanded
-//      (their checks belong to the SampleTable of WI-4.202b).
+//      (the Cluster checks run while a SampleTable is built).
 #include "container/ebml/matroska_model.hpp"
 
 #include <algorithm>
@@ -32,13 +34,16 @@
 #include <cstring>
 #include <limits>
 #include <optional>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <unordered_map>
 #include <utility>
 
 #include "container/diagnostics.h"
+#include "container/ebml/codec_private.hpp"
 #include "container/ebml/ebml_schema.h"
 #include "ovt/color.h"
 
@@ -177,6 +182,217 @@ std::vector<const Node*> track_entries(const Node* segment) {
   return out;
 }
 
+// ---- blocks and Clusters ---------------------------------------------------------------------------------------
+
+struct Frame {
+  uint64_t offset = 0;
+  uint32_t size = 0;
+};
+
+// One BlockMore: its BlockAddID and the first bytes of BlockAdditional (the ITU-T T.35 header is read from them).
+struct Addition {
+  uint64_t id = 1;
+  std::array<uint8_t, 8> head{};
+  size_t head_size = 0;
+};
+
+struct Block {
+  uint64_t track = 0;
+  int64_t ts = 0;  // Cluster timestamp + the block's relative timestamp
+  uint64_t element_offset = 0;
+  uint64_t duration = 0;            // BlockDuration, 0 = none
+  bool keyframe = false;            // SimpleBlock flag, or a BlockGroup without ReferenceBlock
+  std::vector<Addition> additions;  // BlockMore elements of a BlockGroup's BlockAdditions
+  bool lace_error = false;
+  std::vector<Frame> frames;
+};
+
+// Xiph lacing (RFC 9559 §10.3): each size but the last is a run of 255s ended by a smaller byte.
+bool xiph_sizes(const Bytes& head, size_t& pos, size_t count, std::vector<uint64_t>& sizes) {
+  for (size_t i = 0; i + 1 < count; ++i) {
+    uint64_t sz = 0;
+    uint8_t b = 0;
+    do {
+      if (pos >= head.size()) {
+        return false;
+      }
+      b = head[pos++];
+      sz += b;
+    } while (b == 255);
+    sizes.push_back(sz);
+  }
+  return true;
+}
+
+// EBML lacing (RFC 9559 §10.5): the first size as a vint, then signed differences (the vint minus its bias).
+bool ebml_sizes(const Bytes& head, size_t& pos, size_t count, std::vector<uint64_t>& sizes) {
+  int64_t prev = 0;
+  for (size_t i = 0; i + 1 < count; ++i) {
+    const Vint v = read_vint(std::span<const uint8_t>(head).subspan(std::min(pos, head.size())), kMaxSizeLength);
+    if (v.status != VintStatus::Ok) {
+      return false;
+    }
+    pos += v.length;
+    const int64_t bias = (int64_t{1} << (7U * v.length - 1U)) - 1;
+    const int64_t sz = i == 0 ? static_cast<int64_t>(v.value) : prev + static_cast<int64_t>(v.value) - bias;
+    if (sz < 0) {
+      return false;
+    }
+    sizes.push_back(static_cast<uint64_t>(sz));
+    prev = sz;
+  }
+  return true;
+}
+
+// Frame sizes of a lace (RFC 9559 §10.3 to §10.5): `lacing` 1 Xiph, 2 fixed, 3 EBML; `pos` is the lace count byte.
+bool expand_lace(const Bytes& head, size_t pos, uint64_t data_len, unsigned lacing, std::vector<uint64_t>& sizes,
+                 uint64_t& header_end) {
+  if (pos >= head.size()) {
+    return false;
+  }
+  const size_t count = size_t{head[pos++]} + 1;
+  if (lacing == 2) {
+    const uint64_t rest = data_len - pos;
+    if (rest % count != 0) {
+      return false;
+    }
+    sizes.assign(count, rest / count);
+    header_end = pos;
+    return true;
+  }
+  if (!(lacing == 1 ? xiph_sizes(head, pos, count, sizes) : ebml_sizes(head, pos, count, sizes))) {
+    return false;
+  }
+  uint64_t total = 0;
+  for (const uint64_t sz : sizes) {
+    total += sz;
+    if (total > data_len - std::min<uint64_t>(pos, data_len)) {
+      return false;
+    }
+  }
+  sizes.push_back(data_len - pos - total);
+  header_end = pos;
+  return true;
+}
+
+// Decodes a SimpleBlock or Block payload (track vint, int16 timestamp, flags, lace) into frames. False when the
+// header does not decode; `out.lace_error` is set when only the lace is malformed.
+bool parse_block(const io::RandomAccessFile& file, uint64_t data_begin, uint64_t data_len, Block& out) {
+  Bytes head(static_cast<size_t>(std::min<uint64_t>(data_len, kMaxBlockHeaderBytes)));
+  head.resize(file.read(data_begin, head.size(), head.data()));
+  const Vint track = read_vint(head, kMaxSizeLength);
+  if (track.status != VintStatus::Ok || head.size() < track.length + 3U) {
+    return false;
+  }
+  size_t pos = track.length;
+  const auto rel = static_cast<int16_t>((uint16_t{head[pos]} << 8U) | head[pos + 1]);
+  const uint8_t flags = head[pos + 2];
+  pos += 3;
+  out.track = track.value;
+  out.ts += rel;
+  out.keyframe = out.keyframe || (flags & 0x80U) != 0;
+  const unsigned lacing = (flags >> 1U) & 3U;
+  std::vector<uint64_t> sizes;
+  uint64_t header_end = pos;
+  if (lacing == 0) {
+    sizes.push_back(data_len - pos);
+  } else if (!expand_lace(head, pos, data_len, lacing, sizes, header_end)) {
+    out.lace_error = true;
+    return true;
+  }
+  uint64_t at = data_begin + header_end;
+  for (const uint64_t s : sizes) {
+    if (s > std::numeric_limits<uint32_t>::max()) {
+      out.lace_error = true;
+      out.frames.clear();
+      return true;
+    }
+    out.frames.push_back({at, static_cast<uint32_t>(s)});
+    at += s;
+  }
+  return true;
+}
+
+// The Blocks of one Cluster in file order. The Cluster is expanded into a temporary copy: the walked tree stays lazy.
+struct ClusterBlocks {
+  uint64_t offset = 0;         // file offset of the Cluster element
+  uint64_t payload_start = 0;  // first byte of the Cluster payload (Cues positions count from here)
+  std::vector<Block> blocks;
+  DiagList diagnostics;
+};
+
+void add_blocks(const io::RandomAccessFile& file, const Node& n, int64_t cluster_ts, std::vector<Block>& out,
+                DiagList& diags) {
+  Block b;
+  b.ts = cluster_ts;
+  b.element_offset = abs_offset(n);
+  const Node* data = &n;
+  if (n.description == "BlockGroup") {
+    data = child(n, "Block");
+    b.keyframe = child(n, "ReferenceBlock") == nullptr;
+    b.duration = uint_or(n, "BlockDuration", 0);
+    if (data == nullptr) {
+      diags.push_back(
+          make_diag(DiagCode::CNT_EBML_0008, "mandatory element Block missing in BlockGroup", abs_offset(n)));
+      return;
+    }
+    if (const Node* adds = child(n, "BlockAdditions"); adds != nullptr) {
+      for (const auto& more : adds->children) {
+        const Node* body = more->description == "BlockMore" ? child(*more, "BlockAdditional") : nullptr;
+        if (body != nullptr) {
+          Addition a;
+          a.id = uint_or(*more, "BlockAddID", 1);
+          a.head_size =
+              file.read(payload_begin(*body), std::min<uint64_t>(payload_size(*body), a.head.size()), a.head.data());
+          b.additions.push_back(a);
+        }
+      }
+    }
+  }
+  if (!parse_block(file, payload_begin(*data), payload_size(*data), b)) {
+    return;
+  }
+  if (b.lace_error) {
+    diags.push_back(
+        make_diag(DiagCode::CNT_EBML_0003, "lace frame sizes of block exceed the block", abs_offset(*data)));
+  }
+  out.push_back(std::move(b));
+}
+
+ClusterBlocks read_cluster(const io::RandomAccessFile& file, const Node& cluster) {
+  ClusterBlocks r;
+  r.offset = abs_offset(cluster);
+  r.payload_start = payload_begin(cluster);
+  Node tmp;
+  tmp.fourcc = cluster.fourcc;
+  tmp.header_length = cluster.header_length;
+  tmp.file_span = std::make_unique<fb::ByteSpan>(*cluster.file_span);
+  expand_node(file, tmp);
+  const std::optional<uint64_t> ts = uint_of(tmp, "Timestamp");
+  if (!ts) {
+    r.diagnostics.push_back(
+        make_diag(DiagCode::CNT_EBML_0008, "mandatory element Timestamp missing in Cluster", r.offset));
+  }
+  for (const auto& c : tmp.children) {
+    if (c->description == "SimpleBlock" || c->description == "BlockGroup") {
+      add_blocks(file, *c, static_cast<int64_t>(ts.value_or(0)), r.blocks, r.diagnostics);
+    }
+  }
+  return r;
+}
+
+std::vector<const Node*> clusters_of(const Node* segment) {
+  std::vector<const Node*> out;
+  if (segment != nullptr) {
+    for (const auto& c : segment->children) {
+      if (is_cluster(*c) && c->file_span) {
+        out.push_back(c.get());
+      }
+    }
+  }
+  return out;
+}
+
 // ---- Dolby Vision ----------------------------------------------------------------------------------------------
 
 std::string fourcc_text(uint64_t v) {
@@ -191,6 +407,7 @@ std::string fourcc_text(uint64_t v) {
 struct DolbyConfig {
   std::string fourcc;
   uint64_t mapping_offset = 0;
+  uint64_t record_begin = 0;  // file offset of the first byte of the record (BlockAddIDExtraData payload)
   uint8_t profile = 0;
   uint8_t level = 0;
   bool rpu = false;
@@ -219,6 +436,7 @@ std::optional<DolbyConfig> dolby_config(const io::RandomAccessFile& file, const 
     }
     c.fourcc = type;
     c.mapping_offset = abs_offset(*m);
+    c.record_begin = payload_begin(*extra);
     c.profile = static_cast<uint8_t>(c.record[2] >> 1U);
     c.level = static_cast<uint8_t>(((c.record[2] & 1U) << 5U) | (c.record[3] >> 3U));
     c.rpu = ((c.record[3] >> 2U) & 1U) != 0;
@@ -228,6 +446,82 @@ std::optional<DolbyConfig> dolby_config(const io::RandomAccessFile& file, const 
     return c;
   }
   return std::nullopt;
+}
+
+// What the BlockAdditions of the first kMaxProbeBlocks blocks of a track carry (§8.6.7, WI-4.202b): ITU-T T.35 messages
+// in BlockAddID 4, told apart by their header only (no payload is decoded).
+struct T35Probe {
+  uint32_t probed = 0;
+  int64_t dolby_sample = -1;  // frame index of the first block with a Dolby T.35 header (the DV RPU)
+  uint64_t dolby_offset = 0;  // file offset of that block
+  int64_t hdr10plus_sample = -1;
+};
+
+// BlockAddIDType of a BlockAdditionMapping whose BlockAddIDValue is `id`, if the track has one.
+std::optional<uint64_t> mapped_type(const Node& entry, uint64_t id) {
+  for (const auto& m : entry.children) {
+    if (m->description == "BlockAdditionMapping" && uint_or(*m, "BlockAddIDValue", 0) == id) {
+      return uint_or(*m, "BlockAddIDType", 0);
+    }
+  }
+  return std::nullopt;
+}
+
+constexpr uint64_t kBlockAddIdT35 =
+    4;  // BlockAddID and BlockAddIDType of ITU-T T.35 metadata (block-additions registry)
+
+enum class T35Kind : uint8_t { Other, Dolby, Hdr10Plus };
+
+// country 0xB5, provider 0x003B, oriented code 0x00000800 (Dolby) / provider 0x003C, 0x0001, application_identifier 4
+// (HDR10+, §8.4.6 step 2).
+T35Kind t35_kind(const Addition& a) {
+  static constexpr std::array<uint8_t, 7> kDolby{0xB5, 0x00, 0x3B, 0x00, 0x00, 0x08, 0x00};
+  static constexpr std::array<uint8_t, 6> kHdr10Plus{0xB5, 0x00, 0x3C, 0x00, 0x01, 0x04};
+  if (a.head_size >= kDolby.size() && std::equal(kDolby.begin(), kDolby.end(), a.head.begin())) {
+    return T35Kind::Dolby;
+  }
+  if (a.head_size >= kHdr10Plus.size() && std::equal(kHdr10Plus.begin(), kHdr10Plus.end(), a.head.begin())) {
+    return T35Kind::Hdr10Plus;
+  }
+  return T35Kind::Other;
+}
+
+// Folds the BlockAdditions of one block (at frame index `frame`) into `p`. The mapping decides what an ID is; with
+// none, ID 4 is T.35 (never assumed to be a DV RPU).
+void note_additions(const Node& entry, const Block& b, int64_t frame, T35Probe& p) {
+  for (const Addition& a : b.additions) {
+    const std::optional<uint64_t> type = mapped_type(entry, a.id);
+    if (type ? *type != kBlockAddIdT35 : a.id != kBlockAddIdT35) {
+      continue;
+    }
+    const T35Kind kind = t35_kind(a);
+    if (kind == T35Kind::Dolby && p.dolby_sample < 0) {
+      p.dolby_sample = frame;
+      p.dolby_offset = b.element_offset;
+    } else if (kind == T35Kind::Hdr10Plus && p.hdr10plus_sample < 0) {
+      p.hdr10plus_sample = frame;
+    }
+  }
+}
+
+T35Probe probe_t35(const io::RandomAccessFile& file, const Node* segment, const Node& entry, uint64_t track,
+                   const jobs::Cancel& cancel) {
+  T35Probe p;
+  int64_t frames = 0;
+  for (const Node* c : clusters_of(segment)) {
+    cancel.throw_if_requested();
+    for (const Block& b : read_cluster(file, *c).blocks) {
+      if (b.track != track) {
+        continue;
+      }
+      note_additions(entry, b, frames, p);
+      frames += static_cast<int64_t>(b.frames.size());
+      if (++p.probed >= kMaxProbeBlocks) {
+        return p;
+      }
+    }
+  }
+  return p;
 }
 
 // ---- HdrMetadata ------------------------------------------------------------------------------------------------
@@ -324,7 +618,7 @@ ColourInfo read_colour(const Node* colour) {
 }
 
 // §8.4.6 step 3 for what Matroska can see (HDR10+ is not probed, see assumption 6).
-fb::HdrKind classify(const ColourInfo& colour, bool dolby) {
+fb::HdrKind classify(const ColourInfo& colour, bool dolby, bool hdr10plus) {
   const ovt_ColorDescription& c = colour.c;
   if (dolby) {
     return fb::HdrKind::DolbyVision;
@@ -333,6 +627,9 @@ fb::HdrKind classify(const ColourInfo& colour, bool dolby) {
     return fb::HdrKind::Unknown;
   }
   if (c.transfer == 16) {
+    if (hdr10plus) {
+      return fb::HdrKind::HDR10Plus;
+    }
     return colour.statics ? fb::HdrKind::HDR10 : fb::HdrKind::PQ_NoStatic;
   }
   if (c.transfer == 18) {
@@ -358,8 +655,8 @@ void fill_dolby(const std::optional<DolbyConfig>& dv, fb::HdrMetadataT& h) {
   }
 }
 
-std::unique_ptr<fb::HdrMetadataT> build_hdr(const io::RandomAccessFile& file, const Node& entry,
-                                            uint64_t track_number) {
+std::unique_ptr<fb::HdrMetadataT> build_hdr(const io::RandomAccessFile& file, const Node* segment, const Node& entry,
+                                            uint64_t track_number, const jobs::Cancel& cancel) {
   auto h = std::make_unique<fb::HdrMetadataT>();
   h->track_id = static_cast<uint32_t>(track_number);
   const Node* video = child(entry, "Video");
@@ -370,7 +667,22 @@ std::unique_ptr<fb::HdrMetadataT> build_hdr(const io::RandomAccessFile& file, co
                               colour.present, colour.summary));
   const std::optional<DolbyConfig> dv = dolby_config(file, entry);
   fill_dolby(dv, *h);
-  h->kind = classify(colour, dv.has_value());
+  const T35Probe probe = probe_t35(file, segment, entry, track_number, cancel);
+  const bool rpu = probe.dolby_sample >= 0;
+  h->probed_samples = probe.probed;
+  h->signals.push_back(signal("mkv_blockadd_dv", -1, probe.dolby_sample, rpu,
+                              rpu ? "Dolby T.35 header in BlockAdditions (BlockAddID 4)"
+                                  : "no Dolby T.35 in the BlockAdditions of the probed blocks"));
+  h->signals.push_back(signal("sei_t35_hdr10plus", -1, probe.hdr10plus_sample, probe.hdr10plus_sample >= 0,
+                              probe.hdr10plus_sample >= 0
+                                  ? "HDR10+ T.35 header in BlockAdditions (BlockAddID 4)"
+                                  : "no HDR10+ T.35 in the BlockAdditions of the probed blocks"));
+  colour.c.has_hdr10plus = probe.hdr10plus_sample >= 0 ? 1 : 0;
+  if (!dv && rpu) {
+    h->diagnostics.push_back(make_diag(
+        DiagCode::CNT_5010, "Dolby Vision RPU in BlockAdditions but no dvcC/dvvC mapping", probe.dolby_offset));
+  }
+  h->kind = classify(colour, dv.has_value() || rpu, probe.hdr10plus_sample >= 0);
   if (h->kind == fb::HdrKind::DolbyVision) {
     colour.c.has_dolby_vision = 1;
     colour.c.dv_profile = h->dv_profile;
@@ -487,6 +799,26 @@ std::unique_ptr<fb::TrackInfoT> build_track(const io::RandomAccessFile& file, co
   return t;
 }
 
+// The configuration records of one TrackEntry through the group C decoders: CodecPrivate (avcC / hvcC / av1C by
+// CodecID) and the Dolby Vision BlockAddIDExtraData (§8.6.7, WI-4.202c).
+void decode_records(const io::RandomAccessFile& file, const Node& entry, const fb::TrackInfoT& track,
+                    std::vector<CodecPrivateTree>& out) {
+  const auto add = [&](std::string_view fourcc, const Bytes& bytes, uint64_t begin) {
+    if (auto node = decode_codec_private(fourcc, bytes, begin); node != nullptr) {
+      out.push_back({track.track_id, std::string(fourcc), std::move(node)});
+    }
+  };
+  if (const Node* cp = child(entry, "CodecPrivate"); cp != nullptr) {
+    const std::string fourcc = config_fourcc(track.codec);
+    if (!fourcc.empty()) {
+      add(fourcc, payload_bytes(file, *cp), payload_begin(*cp));
+    }
+  }
+  if (const std::optional<DolbyConfig> dv = dolby_config(file, entry); dv) {
+    add(dv->fourcc, dv->record, dv->record_begin);
+  }
+}
+
 std::unique_ptr<fb::EncryptionInfoT> build_encryption(const io::RandomAccessFile& file, const Node& entry) {
   const Node* encodings = child(entry, "ContentEncodings");
   const Node* encoding = encodings != nullptr ? child(*encodings, "ContentEncoding") : nullptr;
@@ -595,9 +927,56 @@ void check_nodes(const std::vector<std::unique_ptr<Node>>& nodes, bool check_man
   }
 }
 
+using CueKey = std::tuple<uint64_t, uint64_t, uint64_t>;  // track, Cluster file offset, position in its payload
+
+// Cues: the blocks they point at. CueClusterPosition counts from the Segment payload, CueRelativePosition from the
+// first byte of the Cluster payload (RFC 9559 §5.1.5.1).
+std::set<CueKey> cued_blocks(const Node& segment) {
+  std::set<CueKey> cued;
+  for (const auto& cues : segment.children) {
+    if (cues->description != "Cues") {
+      continue;
+    }
+    for (const auto& point : cues->children) {
+      for (const auto& pos : point->children) {
+        if (pos->description == "CueTrackPositions") {
+          cued.emplace(uint_or(*pos, "CueTrack", 0), payload_begin(segment) + uint_or(*pos, "CueClusterPosition", 0),
+                       uint_or(*pos, "CueRelativePosition", 0));
+        }
+      }
+    }
+  }
+  return cued;
+}
+
+// Appends the frames of `b` to `t`; false once the table is full.
+bool append_frames(fb::SampleTableT& t, const Block& b, bool sync, uint64_t default_ticks) {
+  const uint64_t per_frame = b.duration != 0 ? b.duration / b.frames.size() : default_ticks;
+  for (size_t i = 0; i < b.frames.size(); ++i) {
+    if (t.count >= kMaxSamples) {
+      t.diagnostics.push_back(make_diag(DiagCode::CNT_2031,
+                                        "sample count exceeds " + std::to_string(kMaxSamples) + ", table truncated",
+                                        b.element_offset));
+      return false;
+    }
+    t.dts.push_back(b.ts + static_cast<int64_t>(i * per_frame));
+    t.cts_offset.push_back(0);
+    t.duration.push_back(static_cast<uint32_t>(std::min<uint64_t>(per_frame, std::numeric_limits<uint32_t>::max())));
+    t.offset.push_back(b.frames[i].offset);
+    t.size.push_back(b.frames[i].size);
+    t.is_sync.push_back(sync);
+    t.sample_description_index.push_back(1);
+    t.chunk_index.push_back(0);
+    t.fragment_index.push_back(-1);
+    ++t.count;
+  }
+  return true;
+}
+
 }  // namespace
 
-MatroskaModel build_matroska_model(const io::RandomAccessFile& file, const WalkResult& walk) {
+MatroskaModel build_matroska_model(const io::RandomAccessFile& file, const WalkResult& walk,
+                                   const jobs::Cancel& cancel) {
   MatroskaModel m;
   const Node* segment = first_segment(walk);
   const uint64_t scale = timestamp_scale(segment);
@@ -607,9 +986,11 @@ MatroskaModel build_matroska_model(const io::RandomAccessFile& file, const WalkR
   }
   uint32_t index = 0;
   for (const Node* entry : track_entries(segment)) {
+    cancel.throw_if_requested();
     m.tracks.push_back(build_track(file, *entry, index++, scale, duration));
+    decode_records(file, *entry, *m.tracks.back(), m.codec_private);
     if (uint_or(*entry, "TrackType", 0) == 1) {
-      m.hdr.push_back(build_hdr(file, *entry, uint_or(*entry, "TrackNumber", 0)));
+      m.hdr.push_back(build_hdr(file, segment, *entry, uint_or(*entry, "TrackNumber", 0), cancel));
     }
     if (auto e = build_encryption(file, *entry); e) {
       m.encryption.push_back(std::move(e));
@@ -624,6 +1005,39 @@ MatroskaModel build_matroska_model(const io::RandomAccessFile& file, const WalkR
   }
   check_nodes(walk.top_level, !walk.bound_hit, m.diagnostics);
   return m;
+}
+
+std::unique_ptr<fb::SampleTableT> build_sample_table(const io::RandomAccessFile& file, const WalkResult& walk,
+                                                     uint64_t track_number, const jobs::Cancel& cancel) {
+  auto t = std::make_unique<fb::SampleTableT>();
+  const Node* segment = first_segment(walk);
+  const uint64_t scale = timestamp_scale(segment);
+  t->track_id = static_cast<uint32_t>(track_number);
+  t->timescale = timescale_of(scale);
+  uint64_t default_ticks = 0;
+  for (const Node* e : track_entries(segment)) {
+    if (uint_or(*e, "TrackNumber", 0) == track_number) {
+      default_ticks = (uint_or(*e, "DefaultDuration", 0) + scale / 2) / scale;
+    }
+  }
+  const std::set<CueKey> cued = segment != nullptr ? cued_blocks(*segment) : std::set<CueKey>();
+  for (const Node* cluster : clusters_of(segment)) {
+    cancel.throw_if_requested();
+    ClusterBlocks cb = read_cluster(file, *cluster);
+    for (auto& d : cb.diagnostics) {
+      t->diagnostics.push_back(std::move(d));
+    }
+    for (const Block& b : cb.blocks) {
+      if (b.track != track_number || b.frames.empty()) {
+        continue;
+      }
+      const bool sync = b.keyframe || cued.contains({track_number, cb.offset, b.element_offset - cb.payload_start});
+      if (!append_frames(*t, b, sync, default_ticks)) {
+        return t;
+      }
+    }
+  }
+  return t;
 }
 
 }  // namespace ovt::container::ebml

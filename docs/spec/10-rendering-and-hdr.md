@@ -890,7 +890,7 @@ Q = vec4(maxrgb, Y, pq, out_of_gamut_flags)   // flags bit0: outside BT.709, bit
 
 ### 10.7.4 Running (sequence) values
 
-The GUI/CLI compute MaxCLL/MaxFALL over a range by stepping frames and calling `measure()`; the surface itself is per-frame. `ovt hdr --measure` (Chapter 12 §12.2.11; this chapter's WIs call it "hdr-scan") uses an offscreen surface at `s = 1`.
+The GUI/CLI compute MaxCLL/MaxFALL over a range by stepping frames and calling `measure()`; the surface itself is per-frame. `ovt hdr --measure` (Chapter 12 §12.2.11; this chapter's WIs call it "hdr-scan") uses the CPU twin `ovt_hdr_measure` (chapter 12 §12.3.12, FR-HDR-006 phase 3), not a surface (#1295; chapter 4 wins).
 
 ### 10.7.5 False colour (Table 10.7-1)
 
@@ -945,7 +945,7 @@ enum class ExportKind : uint8_t {
 
 Rules: `HdrPng16` is produced by an offscreen `Rgb10A2`-equivalent render into an `RGBA16` UNORM texture with `target.color = {BT_2020, PQ}`, `repr.bits.color_depth = 16`, no dither, then written with **lodepng** (zlib licence, vendored `third_party/lodepng`) as colour type 2, bit depth 16, with a `cICP` chunk per the PNG Third Edition (W3C, https://www.w3.org/TR/png-3/#cICP-chunk) — values `colour_primaries = 9, transfer_function = 16, matrix_coefficients = 0, video_full_range_flag = 1`. For HLG sources `transfer_function = 18` and the data stays HLG-encoded (libplacebo target `HLG`). A PQ/HLG source also gets `mDCV` when it has mastering primaries and a mastering peak, and `cLLi` when it has MaxCLL (PNG Third Edition; both before `IDAT`; written through lodepng's native `cicp_*`, `mdcv_*` and `clli_*` `LodePNGInfo` fields, lodepng ≥ 20261102); SDR sources and `SdrPng8` get neither (issue #637). SDR sources exported as `HdrPng16` are written as 16-bit sRGB (`cICP 1,13,0,1`). `SdrPng8` uses the same path with an `RGBA8` sRGB target and `cICP 1,13,0,1`. `view_or_null == nullptr` means the `ViewState` of the last `render()` (the default `ViewState` before the first one); `HdrPng16` always forces 1:1, no dither and no tone mapping (PQ/HLG pass-through), `SdrPng8` forces 1:1 and keeps the view's `tone_map`, `gamut_map`, chroma upscaler and dither (issue #637). File names default to `<stream>_<decode_index>_<display_index>_<kind>.png`.
 
-Per-plane export (`PGM`, `Y4M`) is a **core** function (`ovt_picture_export_plane`, Chapter 12) operating on CPU planes: PGM `P5`, `maxval = 2^bd − 1`, 16-bit big-endian samples when `bd > 8`; Y4M with the header of `ovt dump --container y4m` (chapter 12 §12.2.6: FFmpeg `yuv4mpeg` chroma tags, `XCOLORRANGE=`, `XCSITING=`), written by the same core builder (WI-2.488b, #1238). The renderer does not duplicate it; the GUI menu "Export plane…" calls core.
+Per-plane export (`PGM`, `Y4M`) is a **core** function (`ovt_picture_export_plane`, Chapter 12) operating on CPU planes: PGM `P5`, `maxval = 2^bd − 1`, 16-bit big-endian samples when `bd > 8` over the plane's conformance window (#1315); Y4M with the header of `ovt dump --container y4m` (chapter 12 §12.2.6: FFmpeg `yuv4mpeg` chroma tags, `XCOLORRANGE=`, `XCSITING=`), written by the same core builder (WI-2.488b, #1238). The renderer does not duplicate it; the GUI menu "Export plane…" calls core.
 
 Overlay-only export (`ViewPng8` with `background_rgba = 0x00000000` and the picture hidden via a `ViewState` flag `hide_picture`) produces a transparent PNG of the overlays for documentation. `hide_picture` is not yet a `ViewState` member; adding it is a public-header change for a later WI, and until then `ViewPng8` writes RGBA whenever any texel is translucent (issue #637).
 
@@ -1373,7 +1373,7 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 ### WI-4.457 — Scope and HDR exports in the CLI (`ovt render`; `ovt hdr --measure` is WI-3.532)
 **Goal:** Headless use of the surface for sequence MaxCLL/MaxFALL and PNG dumps.
 **Overlap:** this WI delivers only `ovt render`; the earlier HDR-scan subcommand is folded into `ovt hdr --measure --frames a-b` of WI-3.532 and `hdr_scan.schema.json` is not written. See chapter 16 §16.3.
-**Depends on:** WI-4.452, WI-1.412, WI-1.500 (CLI skeleton), WI-3.532 (`ovt hdr` owns sequence measurement; this WI delivers `ovt render` only).
+**Depends on:** WI-4.452, WI-1.412, WI-1.500 (CLI skeleton), WI-3.532, WI-3.532b (`ovt hdr` owns sequence measurement; this WI delivers `ovt render` only).
 **Produces:** `cli/src/cmd/render.cpp` (`ovt render`, Chapter 12 §12.2.18) and the headless `render/src/export/headless_surface.cpp` helper that WI-3.532's `cli/src/cmd/hdr.cpp` (`ovt hdr --measure`) also links; the JSON shape is `HdrReport` (Chapter 6 §6.3), no separate schema file.
 **Interface:** `ovt hdr <file> --measure [--track N] [--frames a-b] -f json -o out.json` → `HdrReport.measures[]` per frame (`max_nits`, `fall_nits`, `p99_nits`, …) + `max_cll_measured`/`max_fall_measured` (the subcommand name `hdr-scan` is **not** accepted; Chapter 12 §12.2.11 is normative); `ovt render <file> --frame N --kind hdr16|sdr8|view --out f.png` (Chapter 12 §12.2.18).
 **Steps:** 1. Offscreen surface at `s = 1`. 2. Frame iteration via the playback decoder. 3. JSON writer. 4. Tests on patterns.
