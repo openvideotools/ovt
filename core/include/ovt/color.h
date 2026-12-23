@@ -62,10 +62,12 @@ typedef struct ovt_HdrMeasurement {
   uint32_t struct_size;      /**< sizeof(ovt_HdrMeasurement), set by the caller. */
   float max_nits;            /**< Brightest sample (MaxCLL of this picture). */
   float fall_nits;           /**< Frame average light level over the active picture area. */
-  float p99_nits;            /**< 99th percentile of the sample luminances. */
+  float p99_nits;            /**< 99th percentile of per-pixel max(R, G, B) in cd/m² (nearest rank; chapter 12
+                                  §12.2.11, #1295). */
   float min_nits;            /**< Darkest sample. */
   float pct_above_threshold; /**< Percentage of samples above the threshold passed to ovt_hdr_measure. */
-  uint32_t histogram[64];    /**< Sample counts in 64 log2 bins from 0.0001 to 10000 nits. */
+  uint32_t histogram[64];    /**< Sample counts in 64 equal log-width bins (8 per decade) from 0.0001 to
+                                  10 000 cd/m²; samples outside the range count in the end bins. */
 } ovt_HdrMeasurement;
 
 /* NOLINTEND(modernize-avoid-c-arrays) */
@@ -82,8 +84,8 @@ struct ovt_Picture; /* ovt/decode.h (§12.3.9) */
  * ones). Linearisation follows @c picture->color: the PQ EOTF (transfer 16); the HLG inverse OETF and BT.2100 OOTF
  * at Lw = mdcv_max_luminance, or 1000 cd/m² when absent (transfer 18); every other transfer is an SDR EOTF scaled so
  * that reference white is 203 cd/m². Chroma is repeated over its luma block (no interpolation), the H.273 matrix is
- * the description's (unspecified follows the primaries), R'G'B' are clipped to [0, 1]. Deterministic: the same
- * picture gives the same bytes on every platform (§0.7.5).
+ * the description's (unspecified follows the primaries), R'G'B' are clipped to [0, 1]. Deterministic: on one build
+ * the same picture gives the same bytes (§0.7 rule 5); platforms agree within the ±1 % band of chapter 14 §14.4.15.
  *
  * @param picture        a software or hardware picture of ovt/decode.h; the planes are read, nothing is kept.
  * @param threshold_nits the level of @c pct_above_threshold; finite and >= 0.
