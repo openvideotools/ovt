@@ -185,6 +185,7 @@ class Session {
   int consecutive_corrupt_ = 0;
   std::vector<HostDiagnostic> diagnostics_;
   std::vector<uint8_t> scratch_;  // unit bytes being pushed
+  bool record_rejected_ = false;  // create() rejected options_.codec_private: later decoder starts skip it (ANA-0013)
 };
 
 // The parameter-set units a decoder starting at the unit `first_unit` needs (SPEC-ASSUMPTION(#253): the last one per

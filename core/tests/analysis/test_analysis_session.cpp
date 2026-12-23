@@ -361,6 +361,11 @@ TEST_CASE("WI-4.215: a rejected codec_private record retries once without it, ot
     CHECK(it->severity == ovt::fb::Severity::Warning);
     CHECK(it->message.find("avcC") != std::string::npos);
     CHECK(as_fa(out)->frame()->id()->decode_index() == 45);
+    // A seek back restarts the decoder: the rejected record is not offered again and ANA-0013 is not raised again.
+    g_spy.clear_calls();
+    REQUIRE(session.frame(40, 0, nullptr, out) == OVT_OK);
+    CHECK(g_spy.create_lens == std::vector<size_t>{0});
+    CHECK_FALSE(has_diag(session, "ANA-0013"));
   }
   SECTION("another status is returned as it is, with no retry") {
     g_spy.record_status = OVT_E_PLUGIN;

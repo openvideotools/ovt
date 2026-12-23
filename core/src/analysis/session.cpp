@@ -567,12 +567,15 @@ ovt_status Session::create_decoder(int rap, uint32_t stage_mask) {
     threads = static_cast<int>(std::clamp(std::thread::hardware_concurrency(), 1U, 4U));
 #endif
   }
-  const uint8_t* cp = options_.codec_private.empty() ? nullptr : options_.codec_private.data();
+  const uint8_t* cp = options_.codec_private.empty() || record_rejected_ ? nullptr : options_.codec_private.data();
   ovt_AnalysisDecoder* dec = nullptr;
-  ovt_status st = plugin_.api->create(cp, options_.codec_private.size(), threads, &dec);
+  ovt_status st = plugin_.api->create(cp, cp != nullptr ? options_.codec_private.size() : 0U, threads, &dec);
   if (st == OVT_E_CORRUPT && cp != nullptr) {
     // A damaged avcC / hvcC record must not stop the analysis of a file whose parameter sets are in the stream: the
     // index's sets (A3) feed the decoder anyway. Only a rejected record retries; any other create() error stands.
+    // The rejection is remembered, so later decoder starts (seeks) skip the failing call, and reported once.
+    // SPEC-ASSUMPTION(#1363): ANA-0013 (Warning) is not in the §7.9 ledger yet.
+    record_rejected_ = true;
     diag(Severity::Warning, "ANA-0013",
          fmt::format("plugin {} rejected the {} record ({} bytes); decoding without it", plugin_.id,
                      options_.codec_private_fourcc.empty() ? "codec_private" : options_.codec_private_fourcc,
