@@ -50,6 +50,7 @@ TEST_CASE("AboutInfo: the mock plugin is listed with its id, version and licence
   REQUIRE_FALSE(mock.isEmpty());
   CHECK(mock.value(QStringLiteral("version")).toString() == QStringLiteral("1.0.0"));
   CHECK(mock.value(QStringLiteral("license")).toString() == QStringLiteral("LGPL-2.1-or-later"));
-  CHECK(AboutInfo::versionText().contains(QStringLiteral("\nplugins:\n  mock 1.0.0 (LGPL-2.1-or-later)\n")));
+  CHECK(
+      AboutInfo::versionText().contains(QStringLiteral("\n  mock 1.0.0 (LGPL-2.1-or-later)\n")));  // others may precede
 }
 #endif
