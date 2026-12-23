@@ -520,17 +520,31 @@ if(ANDROID)
   # app/tests/a11y made every APK (release too) ship libqml_QtTest_quicktestplugin, libQt6QuickTest and libQt6Test,
   # which the app never uses. The other roots Qt adds are the directories of the OvtStudio module's QML files
   # (app/qml/...), which are all the app's QML. The settings file is generated from this property at generate time,
-  # so dropping app/ here, after finalisation, takes effect. A private Qt property: re-check on a Qt pin move
-  # (WI-0.059); the android-build job's APK check forbids those three libraries.
-  get_target_property(_ovt_qml_roots ovt_studio _qt_android_native_qml_root_paths)
+  # so dropping app/ once the target is finalised takes effect. qt_finalize_executable defers itself to the end of
+  # this directory while the QML module's deferred calls are queued, so the fix-up is deferred too, and re-defers
+  # until Qt has finalised the target. A private Qt property: re-check on a Qt pin move (WI-0.059); configure fails
+  # if Qt stops adding app/, and the android-build job's APK check forbids those three libraries.
+  function(_ovt_studio_drop_app_qml_root target app_dir attempt)
+    get_target_property(finalized ${target} _qt_is_finalized)
+    if(NOT finalized)
+      if(attempt GREATER_EQUAL 50)
+        message(FATAL_ERROR "app/CMakeLists.txt: ${target} was never finalised by Qt; see #1398.")
+      endif()
+      math(EXPR attempt "${attempt} + 1")
+      cmake_language(EVAL CODE
+                     "cmake_language(DEFER CALL _ovt_studio_drop_app_qml_root [[${target}]] [[${app_dir}]] ${attempt})")
+      return()
+    endif()
+    get_target_property(roots ${target} _qt_android_native_qml_root_paths)
+    if(NOT roots OR NOT app_dir IN_LIST roots)
+      message(FATAL_ERROR "app/CMakeLists.txt: ${target}'s _qt_android_native_qml_root_paths does not hold "
+                          "${app_dir} (got '${roots}'); Qt's Android QML deployment changed, see #1398.")
+    endif()
+    list(REMOVE_ITEM roots "${app_dir}")
+    set_property(TARGET ${target} PROPERTY _qt_android_native_qml_root_paths "${roots}")
+  endfunction()
   file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}" _ovt_app_dir)
-  if(NOT _ovt_qml_roots OR NOT _ovt_app_dir IN_LIST _ovt_qml_roots)
-    message(FATAL_ERROR "app/CMakeLists.txt: ovt_studio's _qt_android_native_qml_root_paths does not hold "
-                        "${_ovt_app_dir} (got '${_ovt_qml_roots}'); Qt's Android QML deployment changed, see #1398.")
-  endif()
-  list(REMOVE_ITEM _ovt_qml_roots "${_ovt_app_dir}")
-  set_property(TARGET ovt_studio PROPERTY _qt_android_native_qml_root_paths "${_ovt_qml_roots}")
-  unset(_ovt_qml_roots)
+  cmake_language(EVAL CODE "cmake_language(DEFER CALL _ovt_studio_drop_app_qml_root ovt_studio [[${_ovt_app_dir}]] 0)")
   unset(_ovt_app_dir)
 endif()
 ovt_studio_silence_generated(ovt_studio)
