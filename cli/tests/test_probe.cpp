@@ -258,6 +258,19 @@ TEST_CASE("probe AT1: --fragments -f csv has one row per moof", "[cli][probe][fa
   check_golden("syn_frag5.fragments.csv", r.out);
 }
 
+TEST_CASE("probe --enc -f csv: header in SampleEncryption schema order, no rows for a clear track",
+          "[cli][probe][fast]") {
+  // SPEC-ASSUMPTION(#1304): the csv column set of --enc.
+  const TempFile f(fragmented_mp4(2));
+  const Result r = invoke({f.path.string(), "--enc", "-f", "csv"});
+  REQUIRE(r.code == 0);
+  const std::vector<std::string> rows = lines(r.out);
+  REQUIRE(rows.size() == 1);
+  CHECK(rows.front() ==
+        "sample_index,is_protected,kid,iv,scheme,crypt_byte_block,skip_byte_block,subsamples,senc_entry_offset");
+  CHECK(invoke({f.path.string(), "--enc", "--fragments", "-f", "csv"}).code == 2);  // one table per csv run
+}
+
 TEST_CASE("probe AT1 on syn_mp4_frag: init and media segments joined", "[cli][probe][needs-corpus]") {
   // #829: syn_mp4_frag is a DASH segment set, so the file probed is the init segment followed by the media segments
   // in manifest order.
@@ -413,6 +426,7 @@ TEST_CASE("probe: usage errors", "[cli][probe][fast]") {
   CHECK(invoke({f.path.string(), "--samples", "9-3"}).code == 2);
   CHECK(invoke({f.path.string(), "--bitrate", "0s"}).code == 2);
   CHECK(invoke({f.path.string(), "--hdr", "-f", "csv"}).code == 2);
+  CHECK(invoke({f.path.string(), "--edits", "-f", "csv"}).code == 2);
   CHECK(invoke({f.path.string(), "--bytes", "0:4", "--brands"}).code == 2);
   CHECK(invoke({f.path.string(), "--tracks", "--fragments", "-f", "csv"}).code == 2);
   CHECK(invoke({f.path.string(), "--bytes", "0:4", "--tracks"}).code == 2);  // standalone result (#829)

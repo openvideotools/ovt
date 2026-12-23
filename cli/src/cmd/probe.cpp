@@ -829,6 +829,39 @@ Rows sample_rows(const Probe& p) {
   return r;
 }
 
+std::string hex_bytes(const flatbuffers::Vector<std::uint8_t>* v) {
+  std::string s;
+  for (std::size_t i = 0; v != nullptr && i < v->size(); ++i) {
+    s += fmt::format("{:02x}", v->Get(static_cast<flatbuffers::uoffset_t>(i)));
+  }
+  return s;
+}
+
+// SPEC-ASSUMPTION(#1304): `--enc -f csv` is one row per EncryptionInfo.samples entry, the SampleEncryption fields in
+// schema order (chapter 06 §6.4); kid and iv are lower-case hex, `subsamples` is `clear:protected` pairs joined by
+// `;`. A track without a per-sample map gives the header only.
+Rows encryption_rows(const Probe& p) {
+  Rows r{{"sample_index", "is_protected", "kid", "iv", "scheme", "crypt_byte_block", "skip_byte_block", "subsamples",
+          "senc_entry_offset"},
+         {}};
+  const auto* e = p.encryption.empty() ? nullptr : flatbuffers::GetRoot<fb::EncryptionInfo>(p.encryption.data());
+  if (e == nullptr || e->samples() == nullptr) {
+    return r;
+  }
+  for (const fb::SampleEncryption* s : *e->samples()) {
+    std::string subs;
+    for (flatbuffers::uoffset_t i = 0; s->subsamples() != nullptr && i < s->subsamples()->size(); ++i) {
+      const fb::SubsampleRange* sub = s->subsamples()->Get(i);
+      subs += fmt::format("{}{}:{}", i == 0 ? "" : ";", sub->clear_bytes(), sub->protected_bytes());
+    }
+    r.rows.push_back({std::to_string(s->sample_index()), std::string(CsvWriter::boolean(s->is_protected())),
+                      hex_bytes(s->kid()), hex_bytes(s->iv()), std::string(sv(s->scheme())),
+                      std::to_string(s->crypt_byte_block()), std::to_string(s->skip_byte_block()), subs,
+                      std::to_string(s->senc_entry_offset())});
+  }
+  return r;
+}
+
 Rows brand_rows(const Probe& p) {
   Rows r{{"position", "brand", "known"}, {}};
   for (std::size_t i = 0; i < p.brands.size(); ++i) {
@@ -867,6 +900,9 @@ std::optional<Rows> csv_table(const ProbeArgs& a, const Probe& p) {
   }
   if (a.fragments) {
     return fragment_rows(p);
+  }
+  if (a.enc) {
+    return encryption_rows(p);
   }
   if (a.brands) {
     return brand_rows(p);
@@ -1194,8 +1230,8 @@ namespace {
 std::optional<UsageIssue> check_csv(const ProbeArgs& a) {
   std::vector<std::string_view> tables;
   for (const auto& [on, name] : {std::pair{a.tracks, "--tracks"}, std::pair{a.samples_opt->count() > 0, "--samples"},
-                                 std::pair{a.fragments, "--fragments"}, std::pair{a.brands, "--brands"},
-                                 std::pair{!a.bitrate.empty(), "--bitrate"}}) {
+                                 std::pair{a.fragments, "--fragments"}, std::pair{a.enc, "--enc"},
+                                 std::pair{a.brands, "--brands"}, std::pair{!a.bitrate.empty(), "--bitrate"}}) {
     if (on) {
       tables.emplace_back(name);
     }
@@ -1206,8 +1242,7 @@ std::optional<UsageIssue> check_csv(const ProbeArgs& a) {
   if (tables.size() > 1) {
     return issue(tables[0], fmt::format("{} with --format csv", tables[1]));
   }
-  for (const auto& [on, name] : {std::pair{a.hdr, "--hdr"}, std::pair{a.edits, "--edits"}, std::pair{a.enc, "--enc"},
-                                 std::pair{!a.bytes.empty(), "--bytes"}}) {
+  for (const auto& [on, name] : {std::pair{a.hdr, "--hdr"}, std::pair{a.edits, "--edits"}, std::pair{!a.bytes.empty(), "--bytes"}}) {
     if (on) {
       return issue(name, "--format csv");
     }
