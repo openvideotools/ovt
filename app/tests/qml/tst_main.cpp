@@ -24,12 +24,16 @@
 #include <utility>
 #include <vector>
 
+#include "demux/mp4_fixture.h"
 #include "models/analysis_host.h"
+#include "models/container_tree_model.h"
 #include "models/diagnostics_model.h"
 #include "models/frame_analysis_store.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
+#include "ovt/container.h"
+#include "ovt/io.h"
 #include "ovt_model_generated.h"
 #include "platform/platform.h"
 #include "project.h"
@@ -177,6 +181,41 @@ class Setup : public QObject {
     return out.fileName();
   }
 
+  // Called by tst_container.qml: the Container panel's model over the core's tree of a small MP4 (ftyp, mdat, moov
+  // with one avc1 track; core/tests/demux/mp4_fixture.h), written once to the test profile directory.
+  bool openContainer(QObject* model) {
+    auto* tree = qobject_cast<ovt::app::ContainerTreeModel*>(model);
+    if (tree == nullptr || !config_dir_.isValid()) {
+      return false;
+    }
+    if (container_ == nullptr) {
+      const auto mp4 = ovt::test::demux_fixture::make_mp4();
+      QFile out(config_dir_.filePath(QStringLiteral("container.mp4")));
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes as chars
+      if (!out.open(QIODevice::WriteOnly) ||
+          out.write(reinterpret_cast<const char*>(mp4.bytes.data()), static_cast<qint64>(mp4.bytes.size())) !=
+              static_cast<qint64>(mp4.bytes.size())) {
+        return false;
+      }
+      out.close();
+      if (ovt_file_open(out.fileName().toUtf8().constData(), &file_) != OVT_OK ||
+          ovt_container_open(file_, &container_) != OVT_OK) {
+        return false;
+      }
+      source_ = std::make_shared<ovt::app::ContainerGuard>(container_);
+    }
+    tree->setSource(source_);
+    return true;
+  }
+
+  void cleanupTestCase() {
+    if (source_ != nullptr) {
+      source_->invalidate();
+    }
+    ovt_container_close(std::exchange(container_, nullptr));
+    ovt_file_close(std::exchange(file_, nullptr));
+  }
+
   void applicationAvailable() {
     if (config_dir_.isValid()) {
       qputenv("OVT_CONFIG_DIR", config_dir_.path().toLocal8Bit());
@@ -221,6 +260,9 @@ class Setup : public QObject {
   FakeAnalyzer b_analyzer_;
   std::unique_ptr<ovt::app::FrameAnalysisStore> b_store_;
   QTemporaryDir config_dir_;
+  ovt_File* file_ = nullptr;
+  ovt_Container* container_ = nullptr;
+  std::shared_ptr<ovt::app::ContainerGuard> source_;
   QQmlEngine* engine_ = nullptr;
   ovt::app::StreamIndexModel index_model_;
   ovt::app::StreamIndexModel syntax_model_;

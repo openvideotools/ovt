@@ -678,7 +678,7 @@ ovt_status Session::drain(int target, uint32_t stage_mask, Pulled& result) {
         return cst;
       }
     } else if (idx >= 0 && idx < target && options_.cache != nullptr) {
-      options_.cache->store(static_cast<uint32_t>(idx), {fb.data, fb.size}, 0, {});  // A4: no planes
+      cache_intermediate(idx, {fb.data, fb.size});  // A4: no planes
     }
     plugin_.api->release(dec_, fb);
   }
@@ -899,10 +899,35 @@ ovt_status Session::post_process(int t, uint32_t stage_mask, Pulled& result) {
     diag(Severity::Error, "ANA-0009", fmt::format("plugin {} returned the wrong frame for {}", plugin_.id, t));
     return OVT_E_PLUGIN;
   }
+  rewrite_delivered(t, stage_mask, result.blob_ids, fb);
+  return OVT_OK;
+}
+
+// SPEC-ASSUMPTION(#1298): §7.5.3 A4 and the §7.5.5 table store an intermediate frame as the plugin returned it. A
+// later cache hit at A1 then served that raw record (no index identity, qp_hist or RefSlot.frame), so the bytes of a
+// frame depended on what had been decoded before. The record is stored in the form A6 delivers instead, and an A4
+// store never replaces a record the cache already holds, in particular one a target stored with its planes.
+void Session::cache_intermediate(int idx, std::span<const uint8_t> plugin_bytes) noexcept {
+  try {
+    if (options_.cache->lookup(static_cast<uint32_t>(idx))) {
+      return;
+    }
+    std::vector<uint8_t> fb(plugin_bytes.begin(), plugin_bytes.end());
+    rewrite_delivered(idx, 0, {}, fb);  // no stage requested: no ANA-0001
+    options_.cache->store(static_cast<uint32_t>(idx), fb, 0, {});
+  } catch (const std::exception&) {
+    // std::bad_alloc while copying or rewriting: the frame is simply not cached (the plugin buffer is released by
+    // the caller either way)
+  }
+}
+
+void Session::rewrite_delivered(int t, uint32_t stage_mask, const std::vector<std::string>& blob_ids,
+                                std::vector<uint8_t>& fb) {
+  const auto* fa = ovt::fb::GetFrameAnalysis(fb.data());
   flatbuffers::FlatBufferBuilder fbb(fb.size() + 1024);
   FieldOverrides root;
   root.offsets["frame"] = rebuild_frame_info(fbb, *fa->frame(), *index().frames()->Get(static_cast<uint32_t>(t)), t);
-  rewrite_planes(fbb, *fa, result.blob_ids, root);
+  rewrite_planes(fbb, *fa, blob_ids, root);
   rewrite_refs(fbb, *fa, t, root);
   if (is_empty(fa->qp_hist()) && fa->grid() != nullptr && !is_empty(fa->grid()->qp())) {
     root.offsets["qp_hist"] = fbb.CreateVector(qp_hist_of(*fa->grid()->qp(), index().codec() == Codec::AV1)).o;
@@ -935,7 +960,6 @@ ovt_status Session::post_process(int t, uint32_t stage_mask, Pulled& result) {
     root.offsets["diagnostics"] = fbb.CreateVector(all).o;
   }
   finish_rewrite(fbb, *fa, root, fb);
-  return OVT_OK;
 }
 
 }  // namespace ovt::analysis

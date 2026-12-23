@@ -47,6 +47,7 @@ target_sources(
           ebml/ebml_schema.cpp
           ebml/ebml_schema.gen.cpp
           ebml/ebml_walk.cpp
+          ebml/matroska_model.cpp
           format_sniff.cpp
           hex_dump.cpp
           hex_format.cpp

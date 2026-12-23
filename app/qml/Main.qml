@@ -51,6 +51,7 @@ ApplicationWindow {
         StreamSessions.bindDiagnostics(DiagnosticsModel)  // container and index diagnostics of every file (WI-1.453b)
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
         ExportActions.bind(StreamSessions, Selection)  // File ▸ Export (WI-2.488)
+        HdrMetadataModel.bind(StreamSessions)  // the HDR panel's Metadata tab follows the active file (#1262)
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         if (initialFile !== "")
             Project.openFile(initialFile)

@@ -33,6 +33,8 @@ add_executable(
   models/test_frame_analysis_store.cpp
   models/test_stream_session.cpp
   ../src/stream_session.cpp
+  models/test_container_tree_model.cpp
+  ../src/models/container_tree_model.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_fb_reflection.cpp
@@ -164,7 +166,8 @@ endif()
 # ---- QML: tst_main.qml runs against the same module as the application ---------------------------------------
 qt_add_executable(ovt_tests_app_qml MANUAL_FINALIZATION qml/tst_main.cpp)
 ovt_studio_add_qml_module(ovt_tests_app_qml)
-target_include_directories(ovt_tests_app_qml PRIVATE .)
+# core/tests: the in-memory MP4 builder of the Container panel test (header only).
+target_include_directories(ovt_tests_app_qml PRIVATE . ../../core/tests)
 target_link_libraries(ovt_tests_app_qml PRIVATE Qt6::QuickTest)
 target_compile_definitions(ovt_tests_app_qml PRIVATE "QUICK_TEST_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/qml\""
                                                      "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
@@ -203,8 +206,8 @@ if(OVT_STUDIO_PICTURE_HOST)
   ovt_studio_add_native_host(ovt_tests_app_picture) # PictureHost follows a NativeSurfaceHost (WI-1.463)
   ovt_studio_add_picture_shaders(ovt_tests_app_picture)
   target_include_directories(ovt_tests_app_picture PRIVATE ../src "${PROJECT_SOURCE_DIR}/render/src")
-  target_link_libraries(ovt_tests_app_picture PRIVATE Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Quick ovt::render
-                                                      ovt::flags ${Catch2_TARGET})
+  target_link_libraries(ovt_tests_app_picture PRIVATE Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Quick Qt6::Test
+                                                      ovt::render ovt::flags ${Catch2_TARGET})
   target_compile_definitions(ovt_tests_app_picture
                              PRIVATE QT_NO_KEYWORDS "OVT_PATTERNS_DIR=\"${PROJECT_SOURCE_DIR}/tests/corpora/patterns\"")
   ovt_set_license(ovt_tests_app_picture "GPL-3.0-or-later")
