@@ -26,6 +26,7 @@
 #include <string_view>
 #include <vector>
 
+#include "demux/codec_private.h"
 #include "demux/unit_split.h"
 #include "ovt/cxx/index/stream_index_builder.hpp"
 #include "ovt/cxx/io/random_access_file.hpp"
@@ -119,6 +120,10 @@ class UnitSource {
   [[nodiscard]] virtual bool units_at_file_span() const noexcept { return true; }
   /// A fresh walk from the first unit, for sources whose units are not at their file_span; nullptr for the others.
   [[nodiscard]] virtual std::unique_ptr<UnitCursor> cursor() const { return nullptr; }
+  /// What the plugin's create() receives for this track (chapter 08 §8.7.6, WI-4.215 step 4): the avcC / hvcC / av1C
+  /// record (Role A: the track's record, Role B: libavformat's extradata) or, for an Annex B track, the parameter-set
+  /// NAL units its extradata carries. Default: none. Throws io::IoError when the file fails.
+  [[nodiscard]] virtual demux::CodecPrivateBytes codec_private() const { return {}; }
 };
 
 /// The unit source of track `track_index` of `container` (-1 = FR-GEN-005: the first video track whose codec is
