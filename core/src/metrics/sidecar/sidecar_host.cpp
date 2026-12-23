@@ -501,8 +501,10 @@ Result<void> SidecarHost::spawn() {
   ::posix_spawn_file_actions_adddup2(&fa, sv[1], STDIN_FILENO);
   ::posix_spawn_file_actions_adddup2(&fa, sv[1], STDOUT_FILENO);
   ::posix_spawn_file_actions_adddup2(&fa, ep[1], STDERR_FILENO);
-#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 34)
+#if defined(__GLIBC__)  // nested: clang rejects an undefined function-like macro even after a false &&
+#if __GLIBC_PREREQ(2, 34)
   ::posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // no other host descriptor leaks into the child either
+#endif
 #endif
   if (manifest_.cwd) {
     ::posix_spawn_file_actions_addchdir_np(&fa, manifest_.cwd->c_str());
