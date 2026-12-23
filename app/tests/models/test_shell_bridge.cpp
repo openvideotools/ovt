@@ -105,3 +105,38 @@ TEST_CASE("ShellBridge: writes pending for a destroyed root are dropped", "[shel
   REQUIRE(spin_until([&] { return next_root.objectName() == QStringLiteral("next"); }, 2000ms));
   bridge::attach(nullptr);
 }
+
+TEST_CASE("ShellBridge: queued calls that Qt discards are freed and never run", "[shell_bridge]") {
+  ovt::app::testing::qt_app();
+  QObject root;
+  bridge::attach(&root);
+  auto token = std::make_shared<int>(0);
+  bool ran = false;
+  bridge::read("objectName", [&ran, token](const QVariant&) { ran = true; });
+  bridge::post("objectName", QStringLiteral("discarded"));
+  CHECK(token.use_count() == 2);  // the queued read holds its callback
+  // What Qt does with posted events when their receiver or thread goes away: it deletes them undelivered.
+  QCoreApplication::removePostedEvents(nullptr);
+  CHECK(token.use_count() == 1);  // the event, and the closure it owned, were deleted
+  QCoreApplication::processEvents();
+  CHECK_FALSE(ran);
+  CHECK(root.objectName().isEmpty());
+  bridge::attach(nullptr);
+}
+
+TEST_CASE("ShellBridge: a read pending for a destroyed root gets no value", "[shell_bridge]") {
+  ovt::app::testing::qt_app();
+  auto old_root = std::make_unique<QObject>();
+  old_root->setObjectName(QStringLiteral("old"));
+  bridge::attach(old_root.get());
+  std::atomic<bool> done{false};
+  QVariant value{QStringLiteral("unset")};
+  bridge::read("objectName", [&](const QVariant& v) {
+    value = v;
+    done = true;
+  });
+  old_root.reset();  // the root dies with the read still queued
+  REQUIRE(spin_until([&] { return done.load(); }, 2000ms));
+  CHECK_FALSE(value.isValid());
+  bridge::attach(nullptr);
+}
