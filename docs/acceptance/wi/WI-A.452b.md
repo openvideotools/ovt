@@ -194,3 +194,121 @@ I OVT     : OVT: restoring saved GUI state: 0 chars
 D qml     : OVT: configuration widthDp=841
 I OVT     : OVT: QML root ready, title 'OVT Studio'
 ```
+
+
+## Head cb12642: the shell's calls queued with postEvent
+
+Date: 2026-12-22 (Pacific). Same device and build setup as above, from `cb1264200f8d40760a738d66406aeb652b5bfe2d` with
+no patches. cb12642 changed how ShellBridge queues a call (a posted `CallEvent` instead of `QMetaObject::invokeMethod`
+with a functor, for clang-analyzer), so the run above was repeated on it, with opens inside one session added.
+
+Result: PASS. No crash, no ANR, no failed open.
+
+- SafFlowsTest: 10/10, 0 failed, 0 skipped, in both runs. The screen was kept awake and unlocked by a loop sending
+  wake and dismiss-keyguard every 5 s (see the 26146f2 runs for why).
+- The 7 steps: PASS, insets t=110 b=84, devicePixelRatio 2.625.
+- Ten opens within one session, same pid throughout: 10 of 10 picker opens (Ctrl+O, pick, "Open as", Replace),
+  some right after the Keyboard map dialog, the drawer or a Diagnostics tab. The five tries through the toolbar "Open"
+  button did nothing (it is a placeholder) and are not counted. The recent row cannot be reached inside a session on
+  this build (Welcome is gone once a file is open, Close File is disabled, and Open Recent closes the menu on touch,
+  which WI-A.453c fixes).
+- An open interrupted by Home, then return: PASS (same pid, the document opened).
+- An open interrupted by Back (the Activity finishes, the process stays): the open completed, no crash. The relaunch
+  that followed had a broken layout, which is not from this PR (below).
+
+Finding, not from this PR: a relaunch after Back closes the Activity, while the process stays alive, lays the shell
+out at rootWidth=2208 (the width in pixels taken as dp) instead of 841, so most of the shell is off screen. 26146f2
+does the same; a force-stop and launch is normal. It is the same dp-versus-pixel problem as the density fix, so it is
+tracked as a bug and fixed with WI-A.451's density PR. (The launch lines under step 7 also end at 2208, which
+suggests that launch also ran in a live process; the log doesn't say which launch they came from.)
+
+Screenshots (not committed): `fold-1205-cb12642-s1-start`, `-s4-file-menu`, `-s5-picker`, `-s6-opened`, `-openas`,
+`-home-return`, `-session-end2` and `-relaunch-after-close` in the project files.
+
+```console
+# Device: Pixel Fold, unfolded, inner display 2208x1840 px, density 2.625, Android 17 user build. <serial> = device serial.
+# Build: arm64 FOSS debug APK, JDK 17, Qt 6.8.3, on the Mac Mini.
+
+## Build
+$ ./android/gradlew -p android --no-daemon -Povt.abis=arm64-v8a :app:assembleFossDebug :app:assembleFossDebugAndroidTest
+BUILD SUCCESSFUL
+
+## SafFlowsTest (2 runs)
+# Keeping the phone awake and unlocked: for the whole Gradle run a background loop sends
+#   adb -s <serial> shell input keyevent KEYCODE_WAKEUP; adb -s <serial> shell wm dismiss-keyguard
+# every 5 s. Stay-on and the 60 s screen timeout are left unchanged (burn-in policy).
+$ export ANDROID_SERIAL=<serial>
+$ ./android/gradlew -p android --no-daemon -Povt.abis=arm64-v8a :app:connectedFossDebugAndroidTest \
+    -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.SafFlowsTest
+run 1: tests=10 failures=0 errors=0 skipped=0 time=5.946  Starting 10 tests on <device> / Finished 10 tests on <device> / BUILD SUCCESSFUL in 2m 50s
+run 2: tests=10 failures=0 errors=0 skipped=0 time=6.785  Starting 10 tests on <device> / Finished 10 tests on <device> / BUILD SUCCESSFUL in 2m 31s
+
+## The 7 steps (connectedAndroidTest uninstalls the app, so reinstall first)
+$ adb -s <serial> install -r android/app/build/outputs/apk/foss/debug/app-foss-arm64-v8a-debug.apk
+Success
+1. Build/install: PASS.
+2. Launch; Ctrl+O ($ adb -s <serial> shell input keycombination 113 43); pick syn_h265_gop60_1080p.mp4; force-stop; relaunch:
+   Welcome "Recent files" lists syn_h265_gop60_1080p.mp4. PASS (s1-start)
+3. $ adb -s <serial> logcat -c
+4. $ adb -s <serial> shell input tap <x> <y>   # menu-bar "File": File menu opens. PASS (s4-file-menu)
+5. $ adb -s <serial> shell input tap <x> <y>   # Welcome "Open file… (Ctrl+O)": documentsui PickActivity opens. PASS (s5-picker)
+   $ adb -s <serial> shell input keyevent KEYCODE_BACK   # back to MainActivity
+6. $ adb -s <serial> shell input tap <x> <y>   # Welcome recent row: opens; status bar shows the file; picture decodes. PASS (s6-opened)
+7. $ adb -s <serial> logcat -d | grep -E "OVT"
+I OVT     : opened fd size=7653371
+D qml     : OVT: shell opens syn_h265_gop60_1080p.mp4
+   (launch lines:)
+I OVT     : OVT: window insets l=0 t=110 r=0 b=84
+D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=0
+D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=1152
+D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=2208
+
+## Ten opens within one app session (no relaunch; same pid throughout)
+# With a file open, each open is Ctrl+O -> pick -> "Open as" dialog -> Replace (openas.png).
+# The recent row is not reachable inside a session on this build: the Welcome page is gone once a file is open,
+# File > Close File is disabled, and tapping File > Open Recent closes the whole menu (the non-cascading submenu
+# problem on Android, fixed separately in WI-A.453c). The toolbar "Open" button is a disabled placeholder, so
+# opens 2/4/6/8/10 below did nothing (no picker); opens 11-15 replace them.
+open 1 via=picker(Ctrl+O)+Replace between=none picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
+open 2 via=picker(toolbar Open)+Replace between=keyboard-map picker=org.openvideotools.studio.MainActivity focus=org.openvideotools.studio.MainActivity fd=0 shell_opens=0 fatal=0 anr=0 same_pid=yes
+open 3 via=picker(Ctrl+O)+Replace between=drawer picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
+open 4 via=picker(toolbar Open)+Replace between=diagnostics-tab picker=org.openvideotools.studio.MainActivity focus=org.openvideotools.studio.MainActivity fd=0 shell_opens=0 fatal=0 anr=0 same_pid=yes
+open 5 via=picker(Ctrl+O)+Replace between=none picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
+open 6 via=picker(toolbar Open)+Replace between=keyboard-map picker=org.openvideotools.studio.MainActivity focus=org.openvideotools.studio.MainActivity fd=0 shell_opens=0 fatal=0 anr=0 same_pid=yes
+open 7 via=picker(Ctrl+O)+Replace between=drawer picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
+open 8 via=picker(toolbar Open)+Replace between=diagnostics-tab picker=org.openvideotools.studio.MainActivity focus=org.openvideotools.studio.MainActivity fd=0 shell_opens=0 fatal=0 anr=0 same_pid=yes
+open 9 via=picker(Ctrl+O)+Replace between=none picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
+open 10 via=picker(toolbar Open)+Replace between=keyboard-map picker=org.openvideotools.studio.MainActivity focus=org.openvideotools.studio.MainActivity fd=0 shell_opens=0 fatal=0 anr=0 same_pid=yes
+open 11 via=picker(Ctrl+O)+Replace between=none picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
+open 12 via=picker(Ctrl+O)+Replace between=keyboard-map picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
+open 13 via=picker(Ctrl+O)+Replace between=drawer picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
+open 14 via=picker(Ctrl+O)+Replace between=diagnostics-tab picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
+open 15 via=picker(Ctrl+O)+Replace between=none picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
+Result: 10 successful in-session opens (1,3,5,7,9,11,12,13,14,15), each with opened fd + shell opens, same pid,
+0 crashes, 0 ANRs. The between-actions (Keyboard map dialog, drawer, Diagnostics tab) ran before opens 3,7,12,13,14
+(and before the no-op opens 2,4,6,8,10).
+
+## Open, then immediately Home and return / immediately close, then relaunch
+# 4a: tap recent row, KEYCODE_HOME in the same command line, 3 s, am start (brings the task back)
+# 4b: tap recent row, KEYCODE_BACK in the same command line (closes the Activity), 4 s, then am start -W (relaunch)
+4a open(recent row)+immediate HOME: after-home=com.google.android.apps.nexuslauncher.NexusLauncherActivity after-return=org.openvideotools.studio.MainActivity same_pid=yes fd=1 shell_opens=1 fatal=0 anr=0
+4b open(recent row)+immediate BACK (close): after-close=com.google.android.apps.nexuslauncher.NexusLauncherActivity pid_after=alive fd=1 shell_opens=1 fatal=0 anr=0
+16:54:21.237 I OVT     : opened fd size=7653371
+16:54:21.257 D qml     : OVT: shell opens syn_h265_gop60_1080p.mp4
+4b relaunch: focus=org.openvideotools.studio.MainActivity fatal=0 anr=0
+I OVT     : OVT: window insets l=0 t=110 r=0 b=84
+I qml     : OVT: Welcome page shown
+I OVT     : OVT: restoring saved GUI state: 0 chars
+I OVT     : OVT: QML root ready, title 'OVT Studio'
+
+## Finding: relaunch after Back-close in the same process has a broken layout (pre-existing, also on 26146f2)
+# Launch; KEYCODE_BACK (the Activity finishes, the process stays alive); wait 4 s; am start -W again.
+# The relaunched shell lays out at rootWidth=2208 (pixel width taken as dp) instead of 841: only the lower part of
+# the shell is visible (Timeline controls, status bar), the toolbar/menus/Welcome page are off screen
+# (relaunch-after-close.png). No crash, no ANR. A force-stop + launch is normal (rootWidth ends at 841).
+back-no-open:   process-after-back=alive scale rootWidth=0 1152 2208  insets t=110 b=84  fatal=0
+open-then-back: process-after-back=alive scale rootWidth=0 1152 2208  insets t=110 b=84  fatal=0
+open-wait-back: process-after-back=alive scale rootWidth=0 1152 2208  insets t=110 b=84  fatal=0
+26146f2 (rebuilt for comparison) back-no-open: scale rootWidth=0 1152 2208 -> same
+Normal cold launch for comparison: rootWidth=0 1152 841
+```
