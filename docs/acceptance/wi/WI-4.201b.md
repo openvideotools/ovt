@@ -23,7 +23,7 @@ stat::peak_rss_mb:              754
 ```
 
 No crash, leak, timeout or sanitizer report; peak RSS 754 MB against the 2 048 MB limit, so `kMaxNodes` stays as is.
-https://github.com/openvideotools/ovt/actions/runs/51293799222/job/158451402262
+<https://github.com/openvideotools/ovt/actions/runs/51293799222/job/158451402262>
 
 ## Seeds
 
