@@ -557,6 +557,8 @@ Result<void> SidecarHost::spawn() {
   }
   pid_ = pid;
   io_fd_ = sv[0];
+  // Our end is non-blocking: macOS does not honour MSG_DONTWAIT on AF_UNIX sockets, so send() could block (R4).
+  (void)::fcntl(io_fd_, F_SETFL, ::fcntl(io_fd_, F_GETFL) | O_NONBLOCK);  // NOLINT(cppcoreguidelines-pro-type-vararg)
   stderr_fd_ = ep[0];
   OVT_LOG(ovt::log::Level::Debug, kModule, "sidecar {} started as pid {}", id(), pid_);
   return Result<void>::ok();
@@ -832,7 +834,7 @@ Result<void> SidecarHost::send(const json& message, Clock::time_point deadline, 
     if (n < 0 && errno == EINTR) {
       continue;
     }
-    if (n < 0 && errno == EAGAIN) {  // == EWOULDBLOCK on Linux and macOS
+    if (n < 0 && (errno == EAGAIN || errno == ENOBUFS)) {  // EAGAIN == EWOULDBLOCK; macOS AF_UNIX: ENOBUFS
       const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
       if (left.count() <= 0) {
         auto f = fail(timeout_code, timeout_text);
@@ -915,7 +917,7 @@ bool SidecarHost::pump(std::chrono::milliseconds wait) {
     const ssize_t r = ::read(io_fd_, buf.data(), buf.size());
     if (r > 0) {
       stdout_lines_.feed({buf.data(), static_cast<size_t>(r)});
-    } else if (r == 0 || errno != EINTR) {
+    } else if (r == 0 || (errno != EINTR && errno != EAGAIN)) {
       close_fd(io_fd_);  // EOF: the child exited or closed stdout; lines already read are still delivered
     }
   }
