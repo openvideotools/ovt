@@ -272,29 +272,6 @@ struct StreamHandles {
   }
 };
 
-// The Hex panel's bytes over the session's container. close() invalidates it before any handle closes, so a reader that
-// outlives the session (a search job, the model's page loads) reads nothing instead of a freed container.
-class SessionByteSource final : public ByteSource {
- public:
-  explicit SessionByteSource(ovt_Container* container) : container_(container) {}
-  [[nodiscard]] std::uint64_t size() const override {
-    const std::scoped_lock lock(mutex_);
-    return container_ != nullptr ? ContainerByteSource(container_).size() : 0;
-  }
-  [[nodiscard]] std::size_t read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const override {
-    const std::scoped_lock lock(mutex_);
-    return container_ != nullptr ? ContainerByteSource(container_).read(offset, dst, len) : 0;
-  }
-  void invalidate() {
-    const std::scoped_lock lock(mutex_);
-    container_ = nullptr;
-  }
-
- private:
-  mutable std::mutex mutex_;
-  ovt_Container* container_;
-};
-
 // What the job hands back to the GUI thread. Written by the worker, read after jobFinished (the job's phase is an
 // atomic written after the body returns, so the writes happen before the read).
 struct StreamSession::Result {
