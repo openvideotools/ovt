@@ -10,13 +10,16 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <ios>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -304,7 +307,32 @@ std::string format_hunk(const std::vector<Edit>& script, const std::vector<std::
   return out;
 }
 
+// A ".gz" file (the H.264/HEVC goldens of WI-0.567 are stored gzip-compressed) is read through `gzip -dc`, which is on
+// every CI image; the golden suite of WI-1.572 reads them the same way.
+bool read_gzip_text(const std::filesystem::path& path, std::string& out) {
+  const std::string name = path.string();
+  if (name.find('\'') != std::string::npos || !std::filesystem::exists(path)) {
+    return false;
+  }
+  const std::string command = "gzip -dc '" + name + "'";
+  std::unique_ptr<FILE, int (*)(FILE*)> pipe(popen(command.c_str(), "r"),  // NOLINT(cert-env33-c): fixed command
+                                             pclose);
+  if (pipe == nullptr) {
+    return false;
+  }
+  out.clear();
+  std::array<char, 65536> buffer{};
+  std::size_t n = 0;
+  while ((n = std::fread(buffer.data(), 1, buffer.size(), pipe.get())) > 0) {
+    out.append(buffer.data(), n);
+  }
+  return !out.empty();
+}
+
 bool read_text(const std::filesystem::path& path, std::string& out) {
+  if (path.extension() == ".gz") {
+    return read_gzip_text(path, out);
+  }
   std::ifstream in(path, std::ios::binary);
   if (!in) {
     return false;
@@ -332,11 +360,20 @@ std::optional<std::string> array_rows_have(Family family, const json& document,
 
 }  // namespace
 
-std::optional<std::string> check_family_shape(Family family, const json& document) {
+bool read_golden_text(const std::filesystem::path& path, std::string& out) {
+  return read_text(path, out);
+}
+
+std::optional<std::string> check_family_shape(Family family, const json& document, ShapeSide side) {
   switch (family) {
     case Family::kSyntaxElements:
       return array_rows_have(family, document, {"unit", "name", "bit_offset", "bit_length", "value"});
     case Family::kBoxTree:
+      // offset and fields are per oracle: MP4Box -diso and mp4ff-info print no offsets, the MediaInfo trace no
+      // fields (§14.4.6-§14.4.8), so a golden row holds what its oracle prints (WI-1.571). OVT's rows stay full.
+      if (side == ShapeSide::kGolden) {
+        return array_rows_have(family, document, {"path", "size"});
+      }
       return array_rows_have(family, document, {"path", "offset", "size", "fields"});
     case Family::kSampleTable:
       return array_rows_have(family, document, {"i", "dts", "cts", "size", "offset", "sync"});

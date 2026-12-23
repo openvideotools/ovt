@@ -19,6 +19,8 @@
 #include <string_view>
 #include <vector>
 
+#include <algorithm>
+
 #include "app.h"
 
 namespace {
@@ -42,6 +44,9 @@ struct Cmd {
 std::vector<Opt> options_of(const ovt::cli::Cli& cli, const CLI::App& app, std::vector<std::string>* positional) {
   std::vector<Opt> out;
   for (const CLI::Option* o : app.get_options()) {
+    if (o->get_group().empty()) {
+      continue;  // hidden option (an empty group hides it from --help): internal, not completed
+    }
     const auto* ch = cli.choices(o);
     if (o->get_positional() && !o->nonpositional()) {
       if (positional != nullptr && positional->empty() && ch != nullptr) {
@@ -270,6 +275,18 @@ int generate(std::span<char*> args) {
   for (const CLI::App* sub : app.get_subcommands({})) {
     Cmd c{sub->get_name(), sub->get_description(), {}, {}};
     c.opts = options_of(cli, *sub, &c.positional_choices);
+    // Nested subcommands (`ovt cache clear`): the names complete as the first word, and their options are
+    // offered on the parent (the shell scripts know one level).
+    for (const CLI::App* inner : sub->get_subcommands({})) {
+      c.positional_choices.push_back(inner->get_name());
+      for (Opt& o : options_of(cli, *inner, nullptr)) {
+        const bool known = std::any_of(c.opts.begin(), c.opts.end(),
+                                       [&](const Opt& e) { return !o.longs.empty() && e.longs == o.longs; });
+        if (!known) {
+          c.opts.push_back(std::move(o));
+        }
+      }
+    }
     std::erase_if(c.opts, [](const Opt& o) { return !o.longs.empty() && o.longs.front() == "help"; });
     cmds.push_back(std::move(c));
   }

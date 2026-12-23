@@ -31,6 +31,7 @@ struct AvcMbInfo {
   uint8_t mb_type = 255;  // ovt.fb.AvcMbType (unified)
   uint8_t mb_skip_flag = 255;
   uint8_t mb_field_decoding_flag = 255;
+  uint8_t pair_parity = 255;  // MBAFF field macroblock pair: 0 top-field macroblock, 1 bottom-field; else 255
   uint8_t transform_size_8x8_flag = 255;
   uint8_t coded_block_pattern = 255;
   int8_t mb_qp_delta = 0;
@@ -87,7 +88,11 @@ uint8_t avc_sub_mb_type(bool b_slice, int sub_mb_type, int pred_dir);
 /// prediction kinds, MotionVector.ref (true slots), mvd and field flags, the grid's ref0/ref1 and the slot usage.
 /// Removes the ANA-H264-0002 "n/a" diagnostic from @p diags. Leaves both untouched and returns valid = false when the
 /// frame has no block params or they do not cover the macroblocks of @p side.
-BlockParams map_h264_blockparams(const AVFrame* frame, int bit_depth_chroma, SideData* side, std::vector<Diag>* diags);
+/// @p interleaved_fields: the frame holds the macroblock rows of the two fields of a field picture (pair) interleaved,
+/// with the slice numbers of libavcodec restarting per field; a slice is then known by 2 * slice_id + row parity (AvcMb
+/// .slice_index, partition ids and BlockParams::slices use that key until extract_field() halves it).
+BlockParams map_h264_blockparams(const AVFrame* frame, int bit_depth_chroma, SideData* side, std::vector<Diag>* diags,
+                                 bool interleaved_fields = false);
 
 /// True when this build's FFmpeg headers have the block params (AV_CODEC_EXPORT_DATA_VIDEO_BLOCK_PARAMS).
 bool block_params_available();

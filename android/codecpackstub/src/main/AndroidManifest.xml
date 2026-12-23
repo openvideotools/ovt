@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+  SPDX-License-Identifier: GPL-3.0-or-later
+
+  TEST-ONLY sibling package of WI-0.053 (see build.gradle.kts): no code, no activity, only libovt_plugin_stub.so.
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application android:hasCode="false" android:label="OVT codec pack stub (test)" />
+</manifest>

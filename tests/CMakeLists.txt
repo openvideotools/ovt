@@ -33,6 +33,11 @@ if(Python3_Interpreter_FOUND)
   unset(_ovt_no_pytest)
 endif()
 
+# WI-0.052: host test of the Android HDR pattern and dataspace rules (android/app/src/main/cpp/hdr_pattern.cpp).
+if(NOT ANDROID)
+  add_subdirectory("${PROJECT_SOURCE_DIR}/android/app/src/test/cpp" "${CMAKE_CURRENT_BINARY_DIR}/android_hdr")
+endif()
+
 # Golden glue (WI-0.556) and the perf harness (WI-0.560) add their directories when they land.
 foreach(_dir golden oracles perf downstream)
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${_dir}/CMakeLists.txt")
@@ -47,3 +52,8 @@ add_test(NAME ffmpeg_configure_flags
          COMMAND "${CMAKE_COMMAND}" "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ffmpeg_configure_flags" -P
                  "${PROJECT_SOURCE_DIR}/third_party/ffmpeg/test_configure_flags.cmake")
 set_tests_properties(ffmpeg_configure_flags PROPERTIES LABELS "fast;unit;third_party")
+
+# WI-0.606a: the bundle id derives from OVT_PRODUCT_NAME and OVT_ORG_DOMAIN (cmake/OvtBranding.cmake).
+add_test(NAME branding_bundle_id COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}" -P
+                                         "${CMAKE_CURRENT_SOURCE_DIR}/branding/test_branding_bundle_id.cmake")
+set_tests_properties(branding_bundle_id PROPERTIES LABELS "fast;unit")

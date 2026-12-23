@@ -83,7 +83,7 @@ def env(tmp_path, monkeypatch):
 def test_recipes_load_and_cover_every_numbered_recipe():
     doc = generate.load_recipes(generate.DEFAULT_RECIPES)
     numbers = {r["recipe"] for r in doc["recipes"]}
-    assert numbers == {str(n) for n in range(1, 78)} | {"15a"}
+    assert numbers == {str(n) for n in range(1, 78)} | {"15a", "79", "80"}  # 78 is not generated yet
     for rec in doc["recipes"]:
         assert generate.closure(doc, [rec["id"]])[-1]["id"] == rec["id"]
 
@@ -93,7 +93,17 @@ def test_recipes_load_and_cover_every_numbered_recipe():
     [
         (["x264", "--crf", "20", "-o", "a.264", "s.y4m"], "x264 needs --threads"),
         (["x265", "--frame-threads", "1", "--input", "s.y4m"], "x265 needs"),
+        (["x265", "--frame-threads", "1", "--pools", "1", "--input", "s.y4m"], "x265 needs --no-info"),
+        (
+            ["ffmpeg", "-i", "s.y4m", "-c:v", "libx265", "-x265-params", "frame-threads=1:pools=1", "a.265"],
+            "libx265 needs -x265-params ...:info=0",
+        ),
+        (
+            ["ffmpeg", "-i", "s.y4m", "-c:v", "libx265", "-x265-params", "frame-threads=1:pools=1:info=00", "a.265"],
+            "info=0",
+        ),
         (["aomenc", "--cpu-used=4", "-o", "a.ivf", "s.y4m"], "aomenc needs"),
+        (["aomenc", "--threads=1", "--ivf", "-o", "a.ivf", "-"], "needs --passes=1"),
         (["ffmpeg", "-i", "s.y4m", "-c:v", "libx264", "a.264"], "libx264 needs -threads"),
         (["ffmpeg", "-i", "s.y4m", "-c:v", "libx265", "-x265-params", "pools=1", "a.265"], "libx265 needs"),
         (["ffmpeg", "-i", "s.y4m", "-c:v", "libaom-av1", "a.mp4"], "libaom-av1 needs -threads"),
@@ -117,6 +127,15 @@ def test_unpinned_threads_and_dates_are_rejected(tmp_path, argv, problem):
     with pytest.raises(generate.GenError, match="not reproducible") as err:
         generate.load_recipes(path)
     assert err.value.code == 4
+
+
+def test_x265_with_info_sei_disabled_passes():
+    """#780: x265's info SEI carries the encoding CPU's cpuid, so ``--no-info`` / ``info=0`` is required."""
+    assert (
+        generate.determinism_problem(["x265", "--no-info", "--frame-threads", "1", "--pools", "1", "-o", "a"]) is None
+    )
+    params = "frame-threads=1:pools=1:info=0"
+    assert generate.determinism_problem(["ffmpeg", "-i", "s", "-c:v", "libx265", "-x265-params", params, "a"]) is None
 
 
 def test_seeded_lavfi_and_fixed_iv_pass():
@@ -296,8 +315,18 @@ def test_local_only_selection():
 
 
 def test_missing_manual_download_corpus_skips_its_recipe(env, tmp_path, capsys):
-    """syn_mkv_dv_p5 remuxes hdr_dovi_p5, a manual_download corpus with no URL: skipped with a reason until present."""
+    """A recipe whose corpus input is a manual_download corpus with no URL is skipped with a reason until present.
+
+    hdr_dovi_p5 has a pinned URL now (#1311), so the test marks it manual_download in its private manifest copy.
+    """
     manifest = env()
+    doc = json.loads(manifest.read_text())
+    for entry in doc["entries"]:
+        if entry["id"] == "hdr_dovi_p5":
+            for key in ("url", "sha256", "size_bytes"):
+                entry.pop(key, None)
+            entry["manual_download"] = True
+    manifest.write_text(json.dumps(doc))
     out = tmp_path / "out"
     base = ["--out", str(out), "--manifest", str(manifest), "--list"]
     assert generate.main(base) == 0
@@ -398,3 +427,29 @@ def test_fixtures_run_hash_and_register(env, tmp_path, monkeypatch):
     doc["fixtures"].append(dict(fixtures[0]))
     path.write_text(json.dumps(doc))
     assert generate.main(["--recipes", str(path), "--list"]) == 4  # duplicate fixture id
+
+
+def test_stdin_aomenc_recipes_pin_one_pass():
+    """Every aomenc that reads a pipe says --passes=1: pass 2 cannot re-read stdin and leaves an empty IVF."""
+    doc = json.loads(generate.DEFAULT_RECIPES.read_text())
+    seen = 0
+    for recipe in doc["recipes"]:
+        for step in recipe.get("steps", []):
+            for argv in generate.step_argvs(step):
+                if argv[0] == "aomenc" and argv[-1] == "-":
+                    seen += 1
+                    assert "--passes=1" in argv, recipe["id"]
+    assert seen >= 3  # syn_av1_422_profile2, syn_av1_10min_1080p, syn_av1_4k_2min
+
+
+def test_ivf_with_no_frames_is_rejected(tmp_path):
+    """A 32-byte IVF (header only) is what aomenc writes when pass 2 fails on a pipe; the exit status is 0."""
+    empty = tmp_path / "a.ivf"
+    empty.write_bytes(b"DKIF" + bytes(28))
+    assert "no frames" in (generate.empty_output_problem(empty) or "")
+    full = tmp_path / "b.ivf"
+    full.write_bytes(b"DKIF" + bytes(28) + bytes(12) + b"x")
+    assert generate.empty_output_problem(full) is None
+    other = tmp_path / "c.265"
+    other.write_bytes(b"")
+    assert generate.empty_output_problem(other) is None

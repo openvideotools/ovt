@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ffmpeg 6.1.1: -f framemd5 (output frame, md5) then -f md5 (sequence) of core/tests/fuzz/corpus/index_builder/seed_s_h265_444_tskip.bin without its first (selector) byte
+0,1803538f364ffb7bb393ef80e0deaa62
+1,9ce68a550dccbb7c62fe4152f35127bb
+2,19325cb15b2a574d42249ee2d9040331
+3,08d6b7c45f3bc188317b517948faacaa
+4,d3335c233e9933f0724dab9387b64dc3
+5,9b1073c6c0dffacbf6d3465371758e2e
+6,4d057b6c981499b668f56794e7ba0b7c
+7,aa0dbb0ea0a1f0e80006b624f01a9d29
+8,dad3879fa670eb9e11e8005247e748bd
+9,a8f60f65b07666a0eadbe84bae6fb8cc
+10,3adc03600322381f2acbd4901c17fc1d
+11,2fc3814d47786eba980e44ec76e660f7
+sequence,e3c653582bbf4d33f95049d546a3e5ba

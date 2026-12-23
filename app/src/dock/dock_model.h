@@ -21,6 +21,7 @@
 #include <QLatin1StringView>
 #include <QList>
 #include <QObject>
+#include <QRect>
 #include <QString>
 #include <QStringList>
 #include <QStringView>
@@ -56,6 +57,9 @@ struct Layout {
   qreal leftSize = 0.18;
   qreal rightSize = 0.24;
   qreal bottomSize = 0.28;
+  // The HDR monitor window's geometry in device-independent screen coordinates (WI-1.463b, §11.2.1); empty = never
+  // placed (the window system picks). Not part of any preset: applying one keeps it.
+  QRect monitorWindow;
 
   friend bool operator==(const Layout&, const Layout&) = default;
 };
@@ -142,6 +146,8 @@ class DockModel : public QObject {
   Q_PROPERTY(bool pictureOnly READ pictureOnly WRITE setPictureOnly NOTIFY pictureOnlyChanged)
   Q_PROPERTY(QStringList presetNames READ presetNames CONSTANT)
   Q_PROPERTY(bool floatingSupported READ floatingSupported CONSTANT)
+  // The HDR monitor window's last geometry (WI-1.463b); saved with the layout without re-laying out the docks.
+  Q_PROPERTY(QRect monitorWindow READ monitorWindow WRITE setMonitorWindow NOTIFY monitorWindowChanged)
 
  public:
   // Restores from Platform::layoutsPath(); falls back to Analyze when the file is missing or invalid.
@@ -175,6 +181,8 @@ class DockModel : public QObject {
   [[nodiscard]] QVariantMap areas() const;
   [[nodiscard]] bool pictureOnly() const { return picture_only_; }
   void setPictureOnly(bool on);
+  [[nodiscard]] QRect monitorWindow() const { return layout_.monitorWindow; }
+  void setMonitorWindow(const QRect& rect);
   // Members, not static: QML reads them as properties of the singleton.
   // NOLINTBEGIN(readability-convert-member-functions-to-static)
   [[nodiscard]] QStringList presetNames() const { return dock::presetNames(); }
@@ -215,6 +223,7 @@ class DockModel : public QObject {
  Q_SIGNALS:
   void layoutChanged();
   void pictureOnlyChanged();
+  void monitorWindowChanged();
 
  private:
   bool commit(Layout layout);

@@ -21,6 +21,38 @@ Item {
     // The panel that Ctrl+Tab cycles from (the last one focused or clicked).
     property string focusedPanel: "picture"
     readonly property alias dropIndicator: dropIndicator
+    // The outer SplitView, for tests (horizontal, vertical in the stacked classes).
+    readonly property alias splitRoot: row
+    // The layout class of §11.5.2 (WI-A.451): "three" is the desktop skeleton unchanged; CompactLayout sets the others.
+    // "two": picture 60 % + right tabbed area, compact timeline (120 dp), the left area only while `drawerOpen`.
+    // "vertical": picture on top (50 %), timeline strip (96 dp), tabbed area below. "single": one area at a time,
+    // `singleIndex` 0 Picture, 1 Timeline (bottom), 2 Info (right), 3 More (left).
+    property string layoutClass: "three"
+    property bool drawerOpen: false
+    property int singleIndex: 0
+    readonly property bool compact: layoutClass !== "three"
+    readonly property bool single: layoutClass === "single"
+    readonly property bool stacked: layoutClass === "vertical" || layoutClass === "single"
+    // Dock drag-and-drop is off below 1200 dp (§11.5.2); tabs reorder by long-press there (WI-A.453).
+    readonly property bool dragEnabled: !compact
+    // §11.5.2 two-pane and vertical: "Right tabbed area" plus the Timeline strip. Every panel of the Right and Bottom
+    // areas except the Timeline becomes one tab of the Right area (Syntax, Selection Info, …, Hex: one scrollable tab
+    // bar), and the Bottom area shows the Timeline alone, without a tab bar. The model keeps its groups.
+    readonly property bool tabbedArea: layoutClass === "two" || layoutClass === "vertical"
+    // The current tab of the tabbed area (a panel id; the first tab when empty or closed).
+    property string tabbedPanel: ""
+    function areaPanels(name) {
+        const result = []
+        for (const g of (DockModel.areas[name] || []))
+            for (const id of g.panelIds)
+                result.push(id)
+        return result
+    }
+    // Strings, so that the merged groups change only when their panels do.
+    readonly property string tabbedJson: tabbedArea
+        ? JSON.stringify(areaPanels("right").concat(areaPanels("bottom").filter(id => id !== "timeline"))) : ""
+    readonly property string stripJson: tabbedArea
+        ? JSON.stringify(areaPanels("bottom").filter(id => id === "timeline")) : ""
     readonly property real handleSize: Platform.isAndroid ? 12 : 6 // §11.2.2: 6 dip, 12 dip touch area
 
     property var panelItems: ({})
@@ -41,6 +73,12 @@ Item {
         if (!item) {
             const component = panelComponents[id] ?? placeholder
             item = component.createObject(parking, {"panelId": id})
+            // The active file's StreamIndex (WI-2.490): Timeline and Ref graph name it `index`, the others
+            // `streamIndex`.
+            if (item.streamIndex !== undefined)
+                item.streamIndex = Qt.binding(() => StreamSessions.activeIndex)
+            else if (item.index !== undefined)
+                item.index = Qt.binding(() => StreamSessions.activeIndex)
             panelItems[id] = item
         }
         return item
@@ -49,6 +87,8 @@ Item {
     function focusPanel(id) {
         if (!DockModel.setCurrentPanel(id))
             return
+        if (rightArea.merged && rightArea.mergedPanels.indexOf(id) >= 0)
+            tabbedPanel = id
         focusedPanel = id
         panelItem(id).forceActiveFocus()
     }
@@ -67,10 +107,27 @@ Item {
     }
 
     function applySizes() {
+        if (compact) {
+            applyCompactSizes()
+            return
+        }
+        leftArea.SplitView.preferredWidth = -1
         leftArea.SplitView.preferredWidth = width * DockModel.leftSize
         rightArea.SplitView.preferredWidth = width * DockModel.rightSize
         bottomArea.SplitView.preferredHeight = column.height * DockModel.bottomSize
     }
+
+    // The compact classes size the areas from the window, not from the persisted desktop fractions, which stay as
+    // they are for the next time the window is wide.
+    function applyCompactSizes() {
+        const timelineHeight = layoutClass === "two" ? 120 : 96
+        if (layoutClass === "two")
+            rightArea.SplitView.preferredWidth = width * 0.4
+        bottomArea.SplitView.preferredHeight = timelineHeight
+        column.SplitView.preferredHeight = stacked ? height * 0.5 + timelineHeight : -1
+    }
+    onLayoutClassChanged: applySizes()
+    onHeightChanged: if (compact) applySizes()
 
     Connections {
         target: DockModel
@@ -95,8 +152,8 @@ Item {
             id: panel
 
             required property string panelId
-            // Panel is the panel's title for the not-yet-built ones; the empty states are §11.8's sentences.
-            readonly property string emptyText: emptyState.textFor(panelId)
+            // The empty states of panels not built yet are §11.8's sentences (EmptyState.placeholderTextFor).
+            readonly property string emptyText: emptyState.placeholderTextFor(panelId, DockModel.panelTitle(panelId))
 
             color: OvtStyle.panel
             Accessible.name: DockModel.panelTitle(panelId)
@@ -112,7 +169,7 @@ Item {
 
                 anchors.fill: parent
                 visible: !(panel.panelId === "picture" && Project.fileCount === 0)
-                text: panel.emptyText !== "" ? panel.emptyText : qsTr("%1 (not available yet)").arg(DockModel.panelTitle(panel.panelId))
+                text: panel.emptyText
             }
         }
     }
@@ -128,7 +185,7 @@ Item {
 
     // Writes the area sizes back once a splitter drag ends.
     function storeAreaSizes() {
-        if (width > 0 && column.height > 0) {
+        if (!compact && width > 0 && column.height > 0) {
             DockModel.leftSize = leftArea.visible ? leftArea.width / width : DockModel.leftSize
             DockModel.rightSize = rightArea.visible ? rightArea.width / width : DockModel.rightSize
             DockModel.bottomSize = bottomArea.visible ? bottomArea.height / column.height : DockModel.bottomSize
@@ -139,7 +196,7 @@ Item {
         id: row
 
         anchors.fill: parent
-        orientation: Qt.Horizontal
+        orientation: workspace.stacked ? Qt.Vertical : Qt.Horizontal
         handle: Handle {}
         onResizingChanged: if (!resizing) workspace.storeAreaSizes()
 
@@ -149,15 +206,21 @@ Item {
             objectName: "dockArea_left"
             areaName: "left"
             workspace: workspace
+            // The Left area becomes a drawer below 1200 dp (opened from the hamburger; "More" in the single pane).
             visible: DockModel.leftVisible && !DockModel.pictureOnly && groupCount > 0
-            SplitView.minimumWidth: 120
+                     && (!workspace.compact || (workspace.single ? workspace.singleIndex === 3 : workspace.drawerOpen))
+            SplitView.minimumWidth: workspace.stacked ? 0 : 120
+            SplitView.minimumHeight: workspace.stacked ? 60 : 0
+            SplitView.fillHeight: workspace.single
         }
 
         SplitView {
             id: column
 
             orientation: Qt.Vertical
-            SplitView.fillWidth: true
+            visible: !workspace.single || workspace.singleIndex <= 1
+            SplitView.fillWidth: !workspace.stacked
+            SplitView.fillHeight: workspace.single
             onHeightChanged: workspace.applySizes()
             handle: Handle {}
             onResizingChanged: if (!resizing) workspace.storeAreaSizes()
@@ -172,6 +235,7 @@ Item {
                 groupIndex: info.group
                 panelIds: info.panelIds
                 currentIndex: info.currentIndex
+                visible: !workspace.single || workspace.singleIndex === 0
                 SplitView.fillHeight: true
             }
 
@@ -181,8 +245,15 @@ Item {
                 objectName: "dockArea_bottom"
                 areaName: "bottom"
                 workspace: workspace
-                visible: DockModel.bottomVisible && !DockModel.pictureOnly && groupCount > 0
-                SplitView.minimumHeight: 80
+                visible: DockModel.bottomVisible && !DockModel.pictureOnly && shownCount > 0
+                         && (!workspace.single || workspace.singleIndex === 1)
+                mergedPanels: workspace.stripJson !== "" ? JSON.parse(workspace.stripJson) : null
+                mergedTabBar: false
+                SplitView.fillHeight: workspace.single
+                SplitView.minimumHeight: workspace.compact && !workspace.single ? 0 : 80
+                SplitView.maximumHeight: workspace.compact && !workspace.single ? preferredHeightCompact : Infinity
+                // The timeline is a fixed strip in the compact classes (120 dp two-pane, 96 dp vertical).
+                readonly property real preferredHeightCompact: workspace.layoutClass === "two" ? 120 : 96
             }
         }
 
@@ -192,8 +263,14 @@ Item {
             objectName: "dockArea_right"
             areaName: "right"
             workspace: workspace
-            visible: DockModel.rightVisible && !DockModel.pictureOnly && groupCount > 0
-            SplitView.minimumWidth: 120
+            visible: DockModel.rightVisible && !DockModel.pictureOnly && shownCount > 0
+                     && (!workspace.single || workspace.singleIndex === 2)
+            mergedPanels: workspace.tabbedJson !== "" ? JSON.parse(workspace.tabbedJson) : null
+            mergedCurrent: workspace.tabbedPanel
+            onMergedSelected: (panelId) => workspace.tabbedPanel = panelId
+            SplitView.minimumWidth: workspace.stacked ? 0 : 120
+            SplitView.minimumHeight: workspace.stacked ? 60 : 0
+            SplitView.fillHeight: workspace.stacked
         }
     }
 

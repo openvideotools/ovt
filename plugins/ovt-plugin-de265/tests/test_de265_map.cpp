@@ -47,119 +47,23 @@
 #include "ovt/cxx/analysis/decoder_plugin_registry.hpp"
 #include "ovt/cxx/model/validator.hpp"
 #include "ovt_model_generated.h"
+#include "test_de265_map_support.hpp"
 #include "test_support/corpus.h"
 
 namespace {
 
 namespace fb = ovt::fb;
-using ovt::de265::BlockData;
+using de265_test::analyse;
+using de265_test::analyse_stream;
+using de265_test::Analysis;
+using de265_test::check_valid;
+using de265_test::ext;
+using de265_test::Pic;
+using de265_test::read_pipe;
 using ovt::de265::CbInfo;
-using ovt::de265::PbInfo;
-using ovt::de265::PictureFormat;
 using ovt::de265::SliceHeader;
 using Mode = ovt::de265::De265PredMode;
 using json = nlohmann::json;
-
-// ---- hand-made libde265 metadata -----------------------------------------------------------------------------------
-
-struct Pic {
-  BlockData d;
-  PictureFormat fmt;
-
-  Pic(int32_t w, int32_t h, int32_t ctb_log2, int32_t min_cb_log2) {
-    fmt.coded_w = w;
-    fmt.coded_h = h;
-    d.valid = true;
-    d.ctb_log2 = ctb_log2;
-    d.min_cb_log2 = min_cb_log2;
-    d.ctbs_w = (w + (1 << ctb_log2) - 1) >> ctb_log2;
-    d.ctbs_h = (h + (1 << ctb_log2) - 1) >> ctb_log2;
-    d.cbs_w = (w + (1 << min_cb_log2) - 1) >> min_cb_log2;
-    d.cbs_h = (h + (1 << min_cb_log2) - 1) >> min_cb_log2;
-    d.cells_w = static_cast<uint32_t>((w + 3) / 4);
-    d.cells_h = static_cast<uint32_t>((h + 3) / 4);
-    const std::size_t cells = std::size_t{d.cells_w} * d.cells_h;
-    const auto ctbs = static_cast<std::size_t>(d.ctbs_w) * static_cast<std::size_t>(d.ctbs_h);
-    d.cb.resize(static_cast<std::size_t>(d.cbs_w) * static_cast<std::size_t>(d.cbs_h));
-    d.pb.resize(cells);
-    d.intra_y.assign(cells, 255);
-    d.intra_c.assign(cells, 255);
-    d.tu.resize(cells);
-    d.deblk.resize(cells);
-    d.bs_v.resize(cells);
-    d.ctb_slice.resize(ctbs);
-    d.ctb_addr_ts.resize(ctbs);
-    d.ctb_tile.resize(ctbs);
-    d.sao.resize(ctbs);
-    for (std::size_t i = 0; i < ctbs; ++i) {
-      d.ctb_addr_ts[i] = static_cast<int32_t>(i);
-    }
-    d.slices.emplace_back();
-  }
-
-  [[nodiscard]] std::size_t cell(int32_t x, int32_t y) const {
-    return static_cast<std::size_t>(y / 4) * d.cells_w + static_cast<std::size_t>(x / 4);
-  }
-
-  // Fills every 4x4 of the luma rect (x, y, w, h) through @p fn(cell index).
-  template <typename Fn>
-  void each(int32_t x, int32_t y, int32_t w, int32_t h, Fn fn) {
-    for (int32_t yy = y; yy < y + h; yy += 4) {
-      for (int32_t xx = x; xx < x + w; xx += 4) {
-        fn(cell(xx, yy));
-      }
-    }
-  }
-
-  // A CU of 1 << log2 samples at (x, y); libde265 keeps its CB info at every MinCb unit it covers.
-  void cu(int32_t x, int32_t y, int32_t log2, ovt::de265::De265PredMode mode, uint8_t part = 0, int16_t qp = 30) {
-    const int32_t n = 1 << log2;
-    const int32_t m = 1 << d.min_cb_log2;
-    for (int32_t yy = y; yy < y + n; yy += m) {
-      for (int32_t xx = x; xx < x + n; xx += m) {
-        CbInfo& c = d.cb[cb_index(xx / m, yy / m)];
-        c.log2CbSize = static_cast<uint8_t>(log2);
-        c.PartMode = part;
-        c.ctDepth = static_cast<uint8_t>(d.ctb_log2 - log2);
-        c.PredMode = static_cast<uint8_t>(mode);
-        c.QP_Y = qp;
-      }
-    }
-  }
-  [[nodiscard]] std::size_t cb_index(int32_t cx, int32_t cy) const {
-    return static_cast<std::size_t>(cy) * static_cast<std::size_t>(d.cbs_w) + static_cast<std::size_t>(cx);
-  }
-  void cb_flag(int32_t x, int32_t y, int32_t log2, uint8_t CbInfo::* field) {
-    const int32_t n = 1 << log2;
-    const int32_t m = 1 << d.min_cb_log2;
-    for (int32_t yy = y; yy < y + n; yy += m) {
-      for (int32_t xx = x; xx < x + n; xx += m) {
-        d.cb[cb_index(xx / m, yy / m)].*field = 1;
-      }
-    }
-  }
-  void intra(int32_t x, int32_t y, int32_t w, int32_t h, uint8_t mode_y, uint8_t mode_c) {
-    each(x, y, w, h, [&](std::size_t i) {
-      d.intra_y[i] = mode_y;
-      d.intra_c[i] = mode_c;
-    });
-  }
-  void motion(int32_t x, int32_t y, int32_t w, int32_t h, int list, int8_t ref, int16_t mvx, int16_t mvy, int32_t poc) {
-    each(x, y, w, h, [&](std::size_t i) {
-      PbInfo& p = d.pb[i];
-      const auto l = static_cast<std::size_t>(list);
-      p.predFlag.at(l) = 1;
-      p.refIdx.at(l) = ref;
-      p.mv_x.at(l) = mvx;
-      p.mv_y.at(l) = mvy;
-      p.refPOC.at(l) = poc;
-    });
-  }
-  void split_tu(int32_t x, int32_t y, int depth) { d.tu[cell(x, y)] |= static_cast<uint8_t>(1U << depth); }
-  void nonzero(int32_t x, int32_t y, int32_t log2) {
-    each(x, y, 1 << log2, 1 << log2, [&](std::size_t i) { d.tu[i] |= ovt::de265::kTuNonzeroCoeff; });
-  }
-};
 
 SliceHeader b_slice() {
   SliceHeader sh;
@@ -220,13 +124,9 @@ Grid map(const Pic& p) {
   return out;
 }
 
-// A FrameAnalysis around map_blocks(), the way plugin.cpp assembles it.
-struct Analysis {
-  std::unique_ptr<flatbuffers::FlatBufferBuilder> fbb;
-  std::vector<std::string> warnings;
-  [[nodiscard]] const fb::FrameAnalysis& fa() const { return *fb::GetFrameAnalysis(fbb->GetBufferPointer()); }
-  [[nodiscard]] std::span<const uint8_t> bytes() const { return {fbb->GetBufferPointer(), fbb->GetSize()}; }
-};
+}  // namespace
+
+namespace de265_test {
 
 Analysis analyse(const Pic& p) {
   Analysis a;
@@ -269,6 +169,8 @@ Analysis analyse(const Pic& p) {
   return a;
 }
 
+namespace {
+
 // Findings a plugin buffer has until the host's post-processing (chapter 07 §7.5.3 A6) fills FrameInfo timing and
 // the partitions' unit indices; every other finding fails.
 bool expected_finding(const ovt::model::Violation& v) {
@@ -277,6 +179,8 @@ bool expected_finding(const ovt::model::Violation& v) {
          (v.rule == "V-017" && std::regex_match(v.path, kUnitIndex));
 }
 
+}  // namespace
+
 void check_valid(std::span<const uint8_t> buf) {
   for (const auto& v : ovt::model::validate_frame_analysis(buf, fb::Codec::H265)) {
     INFO(v.rule << " " << v.path << ": " << v.message);
@@ -284,11 +188,9 @@ void check_valid(std::span<const uint8_t> buf) {
   }
 }
 
-template <typename T>
-const T* ext(const fb::Block* b) {
-  REQUIRE(b->ext() != nullptr);
-  return flatbuffers::GetRoot<T>(b->ext()->data());
-}
+}  // namespace de265_test
+
+namespace {
 
 std::string rect(const fb::Block* b) {
   const fb::Rect& r = *b->rect();
@@ -777,12 +679,17 @@ std::vector<std::vector<uint8_t>> split_annexb(const std::vector<uint8_t>& s) {
   return nals;
 }
 
+}  // namespace
+
+namespace de265_test {
+
 // Every FrameAnalysis of the first @p max_frames pictures (decode order) of @p stream, keyed by decode index, each
 // checked by the validator.
-std::map<int32_t, std::vector<uint8_t>> analyse_stream(const std::filesystem::path& stream, int32_t max_frames) {
+std::map<int32_t, std::vector<uint8_t>> analyse_stream(const std::filesystem::path& stream, int32_t max_frames,
+                                                       int threads) {
   const ovt_AnalysisDecoderApi& api = plugin_api();
   ovt_AnalysisDecoder* dec = nullptr;
-  REQUIRE(api.create(nullptr, 0, 0, &dec) == OVT_OK);
+  REQUIRE(api.create(nullptr, 0, threads, &dec) == OVT_OK);
   std::ifstream in(stream, std::ios::binary);
   const std::vector<uint8_t> bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
   std::map<int32_t, std::vector<uint8_t>> out;
@@ -825,6 +732,10 @@ std::string read_pipe(const std::string& cmd) {
   REQUIRE(pclose(p) == 0);
   return text;
 }
+
+}  // namespace de265_test
+
+namespace {
 
 std::optional<json> hm_golden(std::string_view id) {
   const std::filesystem::path file =
@@ -937,6 +848,9 @@ std::map<std::string, Mismatch> compare_frame(const fb::FrameAnalysis& fa, const
     const int hm_tx = f.at("tx_log2_w")[i].get<int>();
     if (tx != 255) {
       cmp("tx_log2", tx, hm_tx);
+      cmp("tx_log2_h", g.tx_log2_h()->Get(u), f.at("tx_log2_h")[i].get<int>());
+      // SPEC-ASSUMPTION(#589): cbf is compared on bit 0 (luma); Cb/Cr need libde265 patch 0002. partition_id has no HM
+      // golden.
       cmp("cbf_luma", g.cbf()->Get(u) & 1, f.at("cbf")[i].get<int>() & 1);
     } else if (pred != 3 && pred != 5) {
       cmp("tx_log2 (no transform tree)", 6, hm_tx);
@@ -945,11 +859,40 @@ std::map<std::string, Mismatch> compare_frame(const fb::FrameAnalysis& fa, const
   return m;
 }
 
-// The `h265-cu-golden` streams (chapter 14 §14.2.4) that have an HM grid golden, and the MV stream of AT2. AMP_A,
-// DBLK_A, TILES_B and TSKIP_A have none (tests/golden/h26x-index.json); AT1 uses AMP_A's hm-cutree golden instead.
-constexpr std::array<std::string_view, 7> kGoldenStreams = {
-    "jctvc_CAINIT_A_SHARP_4",      "jctvc_MERGE_B_TI_3", "jctvc_PMERGE_A_TI_3",       "jctvc_SAO_A_MediaTek_4",
-    "jctvc_WPP_A_ericsson_MAIN_2", "jctvc_ipcm_A_NEC_3", "jctvc_MVEDGE_A_qualcomm_3",
+// The `jctvc` Main / Main 10 fast streams that have an HM grid golden (WI-2.582 AT1): every one of them but
+// MVCLIP_A_qualcomm_3 (nightly, below) and SLIST_A_Sony_5, which libde265 1.0.15 mis-decodes (#254). AMP_A, DBLK_A,
+// TILES_B and TSKIP_A have no grid golden (tests/golden/h26x-index.json); AT1 uses AMP_A's hm-cutree golden instead.
+constexpr std::array<std::string_view, 30> kGoldenStreams = {
+    "jctvc_CAINIT_A_SHARP_4",
+    "jctvc_CONFWIN_A_Sony_1",
+    "jctvc_EXT_A_ericsson_4",
+    "jctvc_FILLER_A_Sony_1",
+    "jctvc_HRD_A_Fujitsu_3",
+    "jctvc_MAXBINS_A_TI_5",
+    "jctvc_MERGE_B_TI_3",
+    "jctvc_MVEDGE_A_qualcomm_3",
+    "jctvc_NUT_A_ericsson_5",
+    "jctvc_NoOutPrior_A_Qualcomm_1",
+    "jctvc_OPFLAG_A_Qualcomm_1",
+    "jctvc_PMERGE_A_TI_3",
+    "jctvc_POC_A_Bossen_3",
+    "jctvc_PPS_A_qualcomm_7",
+    "jctvc_RAP_A_docomo_6",
+    "jctvc_RAP_B_Bossen_2",
+    "jctvc_RPS_A_docomo_5",
+    "jctvc_RPS_B_qualcomm_5",
+    "jctvc_RPS_C_ericsson_5",
+    "jctvc_RPS_D_ericsson_6",
+    "jctvc_RPS_E_qualcomm_5",
+    "jctvc_RPS_F_docomo_2",
+    "jctvc_SAO_A_MediaTek_4",
+    "jctvc_STRUCT_B_Samsung_7",
+    "jctvc_TSCL_A_VIDYO_5",
+    "jctvc_VPSID_A_VIDYO_2",
+    "jctvc_WPP_A_ericsson_MAIN10_2",
+    "jctvc_WPP_A_ericsson_MAIN_2",
+    "jctvc_WP_A_Toshiba_3",
+    "jctvc_ipcm_A_NEC_3",
 };
 
 void check_against_hm(std::string_view id) {
@@ -957,7 +900,10 @@ void check_against_hm(std::string_view id) {
   REQUIRE(golden.has_value());
   const std::filesystem::path stream = ovt::test::corpus_or_skip(id);
   const json& frames = golden->at("frames");
-  const auto analyses = analyse_stream(stream, static_cast<int32_t>(frames.size()));
+  // Without worker threads libde265 reports only the cropped picture, and the grid with it (README, WI-2.166 limit):
+  // CONFWIN_A has a conformance window, whose HM grid is the coded picture's, so it runs with one worker thread.
+  const int threads = id == "jctvc_CONFWIN_A_Sony_1" ? 1 : 0;
+  const auto analyses = analyse_stream(stream, static_cast<int32_t>(frames.size()), threads);
   REQUIRE(analyses.size() == frames.size());
   for (const json& frame : frames) {
     const auto index = frame.at("frame").get<uint32_t>();

@@ -81,6 +81,9 @@ set_target_properties(
              VERSION "${OVT_API_VERSION_MAJOR}.${OVT_API_VERSION_MINOR}.${OVT_API_VERSION_PATCH}"
              SOVERSION "${OVT_API_VERSION_MAJOR}")
 ovt_set_license(ovt_core "${OVT_CORE_LICENSE}")
+# The C API is the whole export set (chapter 12 §12.3.2, WI-1.511): core/ovt_core.map on ELF, core/ovt_core.exports
+# on Mach-O, both kept equal to the headers by tools/check_c_api.py (the CTest c_api_export_list).
+ovt_core_apply_export_list(ovt_core)
 
 # Dependencies from the vcpkg manifest (WI-0.002, chapter 13 §13.3.2). The triplets build them as static
 # libraries that ovt_core absorbs, so they stay PRIVATE: a downstream find_package(ovt) never sees them
@@ -104,6 +107,9 @@ ovt_find_package(nlohmann_json SPDX "MIT" TARGETS nlohmann_json::nlohmann_json H
 ovt_find_package(nlohmann_json_schema_validator SPDX "MIT" TARGETS nlohmann_json_schema_validator::validator
                  nlohmann_json_schema_validator)
 ovt_find_package(hwy SPDX "Apache-2.0" TARGETS hwy::hwy)
+# zimg (WTFPL, vcpkg port zimg) resizes and converts range/colour in the metrics normalisation stage (WI-3.302,
+# chapter 9 §9.2.4). The vcpkg port ships a pkg-config module and no CMake config.
+ovt_find_package(zimg SPDX "WTFPL" TARGETS zimg::zimg PKG_CONFIG zimg PKG_CONFIG_IN_VCPKG)
 ovt_find_package(xxHash SPDX "BSD-2-Clause" TARGETS xxHash::xxhash PKG_CONFIG libxxhash)
 # XML reader of the DASH MPD parser (WI-4.208, chapter 8 §8.10). The vcpkg triplets build it as a PIC static
 # library; a distribution's static libpugixml.a is usually not PIC, so a system build links the shared one.
@@ -114,6 +120,20 @@ else()
 endif()
 ovt_find_package(pugixml SPDX "MIT" TARGETS ${_ovt_pugixml_targets})
 unset(_ovt_pugixml_targets)
+# HTTP(S) fetches of the DASH/HLS virtual file (WI-4.210, chapter 8 §8.6.7): libcurl on every platform. The vcpkg
+# port exports CURL::libcurl; a distribution without a CMake config is found through pkg-config.
+ovt_find_package(CURL SPDX "curl" TARGETS CURL::libcurl PKG_CONFIG libcurl)
+# libcurl's own dependencies reach the licence manifest as imported targets of their own (vcpkg's curl[ssl] links
+# OpenSSL and zlib on Linux; the Android build has neither).
+if(OVT_USE_VCPKG)
+  set(_ovt_curl_dep_source vcpkg)
+else()
+  set(_ovt_curl_dep_source system)
+endif()
+ovt_set_dependency_license(OpenSSL::SSL SOURCE ${_ovt_curl_dep_source} SPDX "Apache-2.0")
+ovt_set_dependency_license(OpenSSL::Crypto SOURCE ${_ovt_curl_dep_source} SPDX "Apache-2.0")
+ovt_set_dependency_license(ZLIB::ZLIB SOURCE ${_ovt_curl_dep_source} SPDX "Zlib")
+unset(_ovt_curl_dep_source)
 # $<BUILD_INTERFACE:...> keeps them out of the exported ovt-targets.cmake even when a system build
 # (OVT_USE_VCPKG=OFF) links them as shared libraries (WI-0.008).
 foreach(
@@ -124,9 +144,11 @@ foreach(
   ${zstd_TARGET}
   ${nlohmann_json_TARGET}
   ${hwy_TARGET}
+  ${zimg_TARGET}
   ${xxHash_TARGET}
   ${nlohmann_json_schema_validator_TARGET}
-  ${pugixml_TARGET})
+  ${pugixml_TARGET}
+  ${CURL_TARGET})
   target_link_libraries(ovt_core PRIVATE "$<BUILD_INTERFACE:${_dep}>")
 endforeach()
 unset(_dep)
@@ -140,6 +162,10 @@ target_include_directories(ovt_core_objects PUBLIC "$<BUILD_INTERFACE:${CMAKE_CU
                                                    "$<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>")
 # size_t/off_t are 64-bit everywhere (chapter 7 WI-1.100 notes).
 target_compile_definitions(ovt_core_objects PUBLIC "$<$<PLATFORM_ID:Linux>:_FILE_OFFSET_BITS=64>")
+# The fuzz build lowers the container sample-count bound (core/src/container/isobmff/sample_table.h, WI-1.238).
+if(OVT_ENABLE_FUZZ)
+  target_compile_definitions(ovt_core_objects PUBLIC OVT_ENABLE_FUZZ=1)
+endif()
 find_package(Threads REQUIRED)
 target_link_libraries(ovt_core_objects PUBLIC Threads::Threads PRIVATE ovt::flags)
 # The module headers use fmt (ovt/cxx/log.hpp, WI-1.512), so module code and the tests that link the objects

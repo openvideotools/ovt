@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <string_view>
 
+#include "platform/shell_bridge.h"
+
 namespace ovt::app {
 
 namespace {
@@ -48,9 +50,80 @@ bool Platform::isLinux() {
 #endif
 }
 
-bool Platform::hasHover() {
-  return !isAndroid();
+Platform::Platform()
+    : has_hover_(!isAndroid()),
+      windowing_mode_(isAndroid() ? QStringLiteral("fullscreen") : QStringLiteral("desktop")) {
+  if (isAndroid()) {
+    // The start-up width. Later changes are pushed by MainActivity.onConfigurationChanged through AndroidShell.qml
+    // and refresh(), at the moment Android reports them (no polling), never from a QML item width (see refresh()).
+    refreshFromAndroid(true);
+  }
 }
+
+Platform::~Platform() = default;
+
+void Platform::setHasHover(bool value) {
+  if (has_hover_ != value) {
+    has_hover_ = value;
+    Q_EMIT hasHoverChanged();
+  }
+}
+
+void Platform::setWidthDp(double value) {
+  if (value > 0 && width_dp_ != value) {
+    width_dp_ = value;
+    Q_EMIT widthDpChanged();
+  }
+}
+
+void Platform::setWindowingMode(const QString& value) {
+  if (windowing_mode_ != value) {
+    windowing_mode_ = value;
+    Q_EMIT windowingModeChanged();
+  }
+}
+
+void Platform::attachShell(QObject* root) {
+  shell_bridge::attach(root);
+}
+
+bool Platform::isGuiThread() {
+  return shell_bridge::onGuiThread();
+}
+
+QString Platform::layoutClassForWidth(double width_dp) {
+  // §11.5.2: smallest-width breakpoints.
+  if (width_dp >= 1200) {
+    return QStringLiteral("three");
+  }
+  if (width_dp >= 840) {
+    return QStringLiteral("two");
+  }
+  if (width_dp >= 600) {
+    return QStringLiteral("vertical");
+  }
+  return QStringLiteral("single");
+}
+
+void Platform::refresh(double window_width_dp) {
+  // On Android the width is Configuration.screenWidthDp (pushed by MainActivity, or read here when none is given),
+  // never a Qt item width: the QtQuickView content lacks the system bars, and before refreshFromAndroid() turns on
+  // high-DPI scaling it is in device pixels.
+  if (isAndroid()) {
+    refreshFromAndroid(window_width_dp <= 0);
+  }
+  if (window_width_dp > 0) {
+    setWidthDp(window_width_dp);
+  }
+}
+
+#ifndef Q_OS_ANDROID
+// A member because the Android definition (platform_android.cpp) writes the properties.
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static)
+bool Platform::refreshFromAndroid(bool /*read_width*/) {
+  return false;
+}
+#endif
 
 bool Platform::isFirstRun() {
   static const bool first_run = !QFileInfo::exists(settingsPath());
@@ -141,6 +214,14 @@ QString Platform::graphicsApiName(QSGRendererInterface::GraphicsApi api) {
   }
 }
 
+bool Platform::pictureHostAvailable() {
+#if defined(OVT_HAVE_PICTURE_HOST)
+  return true;
+#else
+  return false;
+#endif
+}
+
 QString Platform::rhiBackend() {
   return graphicsApiName(g_selected == QSGRendererInterface::Unknown ? defaultGraphicsApi() : g_selected);
 }
@@ -163,6 +244,20 @@ void Platform::selectGraphicsApi() {
   }
   g_selected = api;
   QQuickWindow::setGraphicsApi(api);
+}
+
+void Platform::requestVulkanDeviceExtensions() {
+  constexpr std::string_view kHdrMetadata = "VK_EXT_hdr_metadata";
+  QByteArray value = qgetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  const QByteArray name(kHdrMetadata.data(), static_cast<qsizetype>(kHdrMetadata.size()));
+  if (value.split(';').contains(name)) {
+    return;
+  }
+  if (!value.isEmpty()) {
+    value += ';';
+  }
+  value += name;
+  qputenv("QT_VULKAN_DEVICE_EXTENSIONS", value);
 }
 
 }  // namespace ovt::app

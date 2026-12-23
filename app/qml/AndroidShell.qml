@@ -1,33 +1,271 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// SPEC-ASSUMPTION(#356): root item that MainActivity's QtQuickView loads on Android (chapter 13 §13.4.3; WI-0.050).
+// The root item that MainActivity's QtQuickView loads on Android (chapter 13 §13.4.3; WI-0.050, WI-A.450).
 // QtQuickView shows an Item inside the Activity and cannot take a Window, so the desktop Main.qml (an
-// ApplicationWindow) is not loaded here; WI-A.450 brings the desktop shell into the Activity. Until then this is the
-// empty window of WI-0.019: the product name, which main.cpp sets as the application display name (OVT_PRODUCT_NAME,
-// chapter 15 §15.7.4), on the window colour. Qt 6.8 does not expose this accessibility tree through QtQuickView
-// (issue #547), so MainActivity reads `productName` once the root is ready and puts it on the Qt view's own
-// accessibility node, which UI Automator finds (WI-0.050 acceptance test 2).
+// ApplicationWindow) is not loaded here. SPEC-ASSUMPTION(#356): WI-A.450 brings the desktop shell into the Activity
+// by hosting the same pieces Main.qml hosts (OvtMenuBar, MainToolBar, AppShell, StatusBar) in a Page, an Item that
+// carries the window palette and font as ApplicationWindow does on the desktop. The Welcome page (WI-1.464) is
+// therefore what a fresh launch shows (WI-A.450 acceptance test 1). The breakpoint layouts of §11.5.2 are WI-A.451.
+// Qt 6.8 does not expose the Qt Quick accessibility tree through QtQuickView (issue #547), so MainActivity reads
+// `productName` once the root is ready and puts it on the Qt view's own accessibility node, which UI Automator finds
+// (WI-0.050 acceptance test 2).
+//
+// WI-0.052 painted only a header band so that the HDR test pattern of HdrSurfaceView (below QtQuickView, chapter 13
+// §13.4.4 item 1) showed through; the full shell is opaque and covers that surface. WI-A.400 cuts the Picture
+// panel's hole and replaces MainActivity.SHELL_HEADER_FRACTION with the panel's geometry.
 
 import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
 import OvtStudio
 
-Rectangle {
+Page {
     id: root
 
-    // The product name this root displays, read by MainActivity through QtQuickView.getProperty().
-    readonly property string productName: productLabel.text
+    // The shell, for tests.
+    readonly property alias shellItem: shell
+    // The product name of the application, read by MainActivity through QtQuickView.getProperty() (issue #547).
+    readonly property string productName: Qt.application.displayName
+    // The Activity's Configuration.screenWidthDp, set by MainActivity.onConfigurationChanged through
+    // QtQuickView.setProperty() (WI-A.451, §11.5.2): the window width the breakpoint layouts follow after start-up.
+    // 0 until the first change; Platform reads the start-up width itself.
+    property int configurationWidthDp: 0
+    onConfigurationWidthDpChanged: {
+        if (configurationWidthDp > 0) {
+            console.log("OVT: configuration widthDp=" + configurationWidthDp)
+            Platform.refresh(configurationWidthDp)
+        }
+    }
 
-    color: OvtStyle.window
+    // §11.5.4: Qt's high-DPI scaling is on, so one QML unit is one dp and the device pixel ratio is the Android
+    // density (Platform turns it on, platform_android.cpp). Logged for test_android_breakpoints.py, which checks it
+    // against `wm density`, together with the root width in dp (the window less the system bars).
+    readonly property real devicePixelRatio: Screen.devicePixelRatio
+    onDevicePixelRatioChanged: logScale()
+    onWidthChanged: logScale()
+    property string lastScaleLog: ""
+    function logScale() {
+        const line = "OVT: scale devicePixelRatio=" + devicePixelRatio.toFixed(3) + " rootWidth=" + Math.round(width)
+        if (line !== lastScaleLog) {
+            lastScaleLog = line
+            console.log(line)
+        }
+    }
 
-    Text {
-        id: productLabel
+    // Files (WI-A.452b; §11.5.6). The Storage Access Framework flows stay in Kotlin (FilePicker, RecentFiles,
+    // ExportDocument, GUI-AND-0001); this root is their bridge to the shell:
+    //  - MainActivity sets `openedDocument` ({"uri", "name", "seq"} as JSON) for every document it opened (picker,
+    //    VIEW/SEND intent, drag-and-drop, recent entry, local copy), and the Project opens it by URI. The core reads
+    //    the URI through ContentFds (stream_session.cpp), so restored state and projects reopen it the same way.
+    //  - MainActivity sets `recentDocuments` (the RecentFiles.kt list as a JSON array of {uri, name, codec,
+    //    lastOpened}) whenever the list changes; the Welcome page shows it (Actions.platformRecents).
+    //  - openRequested (File ▸ Open…, Welcome page, Ctrl+O), recentOpenRequested(uri) (a recent row) and
+    //    exportRequested (File ▸ Export ▸ Container as JSON…) run the Kotlin flows.
+    // MainActivity writes these and every other root property through ShellBridge.kt, which applies them on the Qt
+    // thread (#1255): QtQuickView.setProperty would run these handlers on the Android UI thread.
+    // `documentOnGuiThread` records where the last document handler ran, for SafFlowsTest.
+    signal openRequested()
+    signal recentOpenRequested(string uri)
+    signal exportRequested()
+    property string openedDocument: ""
+    property string recentDocuments: ""
+    property bool documentOnGuiThread: false
+    onOpenedDocumentChanged: {
+        if (openedDocument.length === 0)
+            return
+        documentOnGuiThread = Platform.isGuiThread()
+        const doc = JSON.parse(openedDocument)
+        console.log("OVT: shell opens " + doc.name)
+        Project.openDocument(doc.uri, doc.name)
+    }
+    onRecentDocumentsChanged: shell.actions.platformRecents = root.recentEntries(recentDocuments)
 
-        anchors.centerIn: parent
-        text: Qt.application.displayName
-        color: OvtStyle.text
-        font.pixelSize: OvtStyle.fontSize * 2
-        Accessible.role: Accessible.StaticText
-        Accessible.name: text
+    // The Welcome page's rows from the Kotlin list (the shape of RecentFiles.entries).
+    function recentEntries(json) {
+        if (json.length === 0)
+            return []
+        return JSON.parse(json).map(e => ({"path": e.uri, "name": e.name, "codec": e.codec || "",
+                                           "lastOpened": new Date(e.lastOpened), "pinned": false}))
+    }
+
+    // §11.5.7 (WI-A.455): the GUI state MainActivity keeps in its saved instance state. Each QtQuickView builds its
+    // own QML engine, so a recreated Activity ("Don't keep activities", process death) starts with fresh models;
+    // OvtSession keeps only the core handles. The state travels as JSON (AndroidState, ≤ 100 KB):
+    //  - uiStateSaved(json) is emitted after every change; MainActivity keeps the latest one (QtQuickView signal
+    //    listener) and puts it into the Bundle in onSaveInstanceState, so saving never waits on the Qt thread.
+    //  - MainActivity sets restoredState once the root is READY: the saved JSON, or "{}" when there is none. Nothing
+    //    is published before that, so the defaults of a fresh engine never replace the state still to be restored.
+    signal uiStateSaved(string json)
+    property string restoredState: ""
+    property bool stateReceived: false
+    property string lastSavedState: ""
+    readonly property alias uiState: uiState
+
+    onRestoredStateChanged: {
+        if (restoredState.length === 0)
+            return
+        stateReceived = true
+        if (!uiState.picture)
+            uiState.picture = pictureController()
+        if (restoredState !== "{}") {
+            const ok = uiState.restore(restoredState)
+            console.log("OVT: state restored=" + ok + " frame=" + Selection.frameDecodeIndex)
+        }
+        publishState()
+    }
+
+    function publishState() {
+        if (!stateReceived)
+            return
+        if (!uiState.picture)
+            uiState.picture = pictureController()
+        const json = uiState.capture()
+        if (json.length > 0 && json !== lastSavedState) {
+            lastSavedState = json
+            root.uiStateSaved(json)
+        }
+    }
+
+    // The Picture panel's controller (the ViewState owner), once the panel exists.
+    function pictureController() {
+        const item = shell.dockWorkspace ? shell.dockWorkspace.panelItems["picture"] : undefined
+        return item && item.controller ? item.controller : null
+    }
+
+    AndroidState {
+        id: uiState
+
+        selection: Selection
+        dock: DockModel
+        project: Project
+        // Shell state the models do not hold.
+        panelState: shell.dockWorkspace ? {
+            "focusedPanel": shell.dockWorkspace.focusedPanel,
+            "drawerOpen": shell.dockWorkspace.drawerOpen,
+            "singleIndex": shell.dockWorkspace.singleIndex,
+            "tabbedPanel": shell.dockWorkspace.tabbedPanel
+        } : ({})
+        onPanelStateChanged: Qt.callLater(root.publishState)
+        onRestored: {
+            const ws = shell.dockWorkspace
+            if (!ws)
+                return
+            const p = panelState
+            if (typeof p.singleIndex === "number")
+                ws.singleIndex = p.singleIndex
+            if (typeof p.drawerOpen === "boolean")
+                ws.drawerOpen = p.drawerOpen
+            if (typeof p.tabbedPanel === "string")
+                ws.tabbedPanel = p.tabbedPanel
+            if (typeof p.focusedPanel === "string" && p.focusedPanel.length > 0)
+                ws.focusedPanel = p.focusedPanel
+        }
+    }
+
+    // Changes that alter the saved state; one capture per event-loop turn.
+    Connections {
+        target: Selection
+        function onChanged(mask) { Qt.callLater(root.publishState) }
+    }
+    Connections {
+        target: DockModel
+        function onLayoutChanged() { Qt.callLater(root.publishState) }
+    }
+    Connections {
+        target: Project
+        function onFilesChanged() { Qt.callLater(root.publishState) }
+        function onPathChanged() { Qt.callLater(root.publishState) }
+    }
+    Connections {
+        target: uiState.picture
+        ignoreUnknownSignals: true
+        function onViewChanged() { Qt.callLater(root.publishState) }
+        function onPlaneChanged() { Qt.callLater(root.publishState) }
+    }
+
+    // Main.qml's window palette, less placeholderText, which a Control's palette does not offer on Qt 6.4 (the
+    // oldest Qt the desktop tests build with); the controls' own default applies there.
+    palette {
+        window: OvtStyle.window
+        windowText: OvtStyle.text
+        base: OvtStyle.panel
+        alternateBase: OvtStyle.window
+        text: OvtStyle.text
+        button: OvtStyle.panel
+        buttonText: OvtStyle.text
+        highlight: OvtStyle.highlight
+        highlightedText: OvtStyle.highlightedText
+        mid: OvtStyle.border
+        dark: OvtStyle.border
+        light: OvtStyle.panel
+        toolTipBase: OvtStyle.panel
+        toolTipText: OvtStyle.text
+    }
+    font.pixelSize: OvtStyle.fontSize
+
+    background: Rectangle {
+        color: OvtStyle.window
+    }
+
+    // System bars, display cutout and keyboard (dp), set by MainActivity.applyInsets. The Qt view covers the whole
+    // window, because Qt 6.8 maps touches wrongly in a view that is not at the window's origin (see
+    // keepInsideSystemBars), so the root keeps its own controls out of the bars.
+    property real insetLeft: 0
+    property real insetTop: 0
+    property real insetRight: 0
+    property real insetBottom: 0
+    leftPadding: insetLeft
+    rightPadding: insetRight
+
+    header: ColumnLayout {
+        spacing: 0
+
+        Item {
+            objectName: "insetTopSpacer"
+            Layout.preferredHeight: root.insetTop
+        }
+        OvtMenuBar {
+            objectName: "menuBar"
+            Layout.fillWidth: true
+            Layout.leftMargin: root.insetLeft
+            Layout.rightMargin: root.insetRight
+            actions: shell.actions
+        }
+        MainToolBar {
+            objectName: "toolBar"
+            Layout.fillWidth: true
+            Layout.leftMargin: root.insetLeft
+            Layout.rightMargin: root.insetRight
+            onJobsClicked: shell.toggleJobs()
+        }
+    }
+
+    AppShell {
+        id: shell
+
+        anchors.fill: parent
+    }
+
+    footer: StatusBar {
+        leftPadding: padding + root.insetLeft
+        rightPadding: padding + root.insetRight
+        bottomPadding: padding + root.insetBottom
+    }
+
+    // As Main.qml does on the desktop: bookmarks follow the open project (WI-2.487). The Picture panel's controller
+    // joins the saved state (it is created with the dock, before this runs).
+    Component.onCompleted: {
+        Platform.attachShell(root)
+        Bookmarks.attach(Project, Selection)
+        // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
+        StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
+        OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
+        Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
+        uiState.picture = root.pictureController()
+        shell.actions.openHandler = function () { root.openRequested() }
+        shell.actions.recentHandler = function (path) { root.recentOpenRequested(path) }
+        shell.actions.exportHandler = function () { root.exportRequested() }
+        shell.actions.platformRecents = root.recentEntries(recentDocuments)
     }
 }

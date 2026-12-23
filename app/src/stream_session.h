@@ -1,0 +1,329 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// The app file-open chain (chapter 11 WI-2.490, #941): after Project emits fileOpened(id), a StreamSession opens the
+// container, chooses the track (FR-GEN-005), builds the StreamIndex as a cancellable JobsModel job, hands the index to
+// the models and opens the ovt_Analysis session that AnalysisHost::attach() takes (WI-2.480). Closing tears it down in
+// reverse: JobsModel::cancelOwner and wait until no job of the session runs (no ovt_* call in flight), then detach
+// AnalysisHost -> ovt_analysis_close -> ovt_stream_close -> ovt_container_close -> ovt_file_close.
+//
+// Every ovt_* call of the chain runs inside the session's job, on a worker thread; the close calls run on the GUI
+// thread once JobsModel reports the session's jobs finished. A job that ignores cancellation for longer than the §11.7
+// wait (2 s) is detached; the session's handles then stay open until JobsModel::ownerIdle() says it has returned, and
+// are closed in the same order.
+
+#ifndef OVT_APP_STREAM_SESSION_H
+#define OVT_APP_STREAM_SESSION_H
+
+#include <QtQml/qqmlregistration.h>
+#include <QByteArray>
+#include <QHash>
+#include <QObject>
+#include <QPointer>
+#include <QString>
+#include <QVariantList>
+#include <QtGlobal>
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+#include "models/analysis_host.h"
+#include "models/frame_analysis_store.h"
+#include "models/jobs_model.h"
+#include "models/selection_model.h"
+#include "models/stream_index_adapter.h"
+#include "models/stream_index_model.h"
+#include "ovt/analysis.h"
+#include "ovt/container.h"
+#include "ovt/hrd.h"
+#include "ovt/index.h"
+#include "ovt/io.h"
+#include "ovt/status.h"
+#include "picture_decode_feed.h"
+#include "project.h"
+
+namespace ovt::app {
+
+// The ovt_* calls of the chain behind an interface, so that the tests can record their order, hold a call back and
+// count open handles (acceptance test 3). coreStreamApi() is the library.
+class StreamCoreApi {
+ public:
+  StreamCoreApi() = default;
+  StreamCoreApi(const StreamCoreApi&) = delete;
+  StreamCoreApi& operator=(const StreamCoreApi&) = delete;
+  StreamCoreApi(StreamCoreApi&&) = delete;
+  StreamCoreApi& operator=(StreamCoreApi&&) = delete;
+  virtual ~StreamCoreApi() = default;
+
+  virtual ovt_status file_open(const QString& path, ovt_File** out) = 0;
+  virtual ovt_status container_open(ovt_File* file, ovt_Container** out) = 0;
+  virtual int track_count(ovt_Container* container) = 0;
+  // The TrackInfo FlatBuffer of one track; OVT_E_UNSUPPORTED for a format without one (elementary streams).
+  virtual ovt_status track_info(ovt_Container* container, int track_index, std::vector<std::uint8_t>& out) = 0;
+  virtual ovt_status stream_open(ovt_Container* container, int track_index, ovt_Stream** out) = 0;
+  virtual std::uint8_t stream_codec(ovt_Stream* stream) = 0;
+  virtual ovt_status build_index(ovt_Stream* stream, ovt_Job* job, std::vector<std::uint8_t>& out) = 0;
+  virtual ovt_status analysis_open(ovt_Stream* stream, ovt_Analysis** out) = 0;
+  virtual std::unique_ptr<FrameAnalyzer> make_analyzer(ovt_Analysis* analysis) = 0;
+  virtual void analysis_close(ovt_Analysis* analysis) = 0;
+  // The playback decoder of the Picture panel (WI-1.468) over the indexed `stream`; it opens on its first decode and
+  // closes before the stream. The default has none (the panel then shows no picture).
+  // `stream_lock` is the session's StreamGuard mutex: a decoder that calls the stream itself takes it for that call.
+  virtual std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream,
+                                                     const std::shared_ptr<std::timed_mutex>& stream_lock);
+  // The HrdTrace FlatBuffer of an indexed stream (ovt_index_hrd_trace, WI-4.470). The default has none.
+  virtual ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out);
+  // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata, WI-1.223) for the HDR panel (#1262). The
+  // default has none (OVT_E_UNSUPPORTED).
+  virtual ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
+                                  std::vector<std::uint8_t>& out);
+  // The File ▸ Export calls of WI-2.488 (chapter 11 §11.2.3). The defaults have none (OVT_E_UNSUPPORTED).
+  // ovt_stream_unit_syntax: the SyntaxNode FlatBuffer of one unit of an indexed stream.
+  virtual ovt_status unit_syntax(ovt_Stream* stream, std::uint32_t unit_index, std::vector<std::uint8_t>& out);
+  // ovt_stream_extract: the units re-framed as `to_format` ("annexb", "obu", "ivf"), as `ovt extract` writes them.
+  virtual ovt_status extract(ovt_Stream* stream, const std::vector<std::uint32_t>& units, const char* to_format,
+                             std::vector<std::uint8_t>& out);
+  // ovt_container_tree: a copy of the ContainerTree FlatBuffer.
+  virtual ovt_status container_tree(ovt_Container* container, std::vector<std::uint8_t>& out);
+  virtual void stream_close(ovt_Stream* stream) = 0;
+  virtual void container_close(ovt_Container* container) = 0;
+  virtual void file_close(ovt_File* file) = 0;
+  // The calling thread's last error as "CODE: message" (the core Diagnostic); empty without detail.
+  virtual QString last_error() = 0;
+};
+
+[[nodiscard]] std::shared_ptr<StreamCoreApi> coreStreamApi();
+
+// One track of the open file, as the track list shows it.
+struct TrackEntry {
+  int index = 0;
+  bool video = false;
+  bool elementary = false;  // an elementary stream (Annex B, OBU, IVF): one track, no TrackInfo
+  std::uint8_t codec = 0;   // ovt.fb.Codec
+  QString fourcc;           // sample entry ("avc1", "hvc1", "av01", "mp4a"); empty for an elementary stream
+  int width = 0;
+  int height = 0;
+
+  // An H.264, H.265 or AV1 video track (FR-GEN-005); an elementary stream is one by construction.
+  [[nodiscard]] bool eligible() const;
+  [[nodiscard]] QString label() const;  // "Track 1 · H.264 (avc1) · 1280×720"
+};
+
+// FR-GEN-005: `stored` when it names an eligible track, else the first eligible track; -1 when there is none.
+[[nodiscard]] int chooseTrack(const std::vector<TrackEntry>& tracks, int stored);
+// The display name of an ovt.fb.Codec value ("H.264", "H.265", "AV1", ...; "unknown codec" for 0).
+[[nodiscard]] QString codecName(std::uint8_t codec);
+
+struct StreamHandles;
+class ByteSource;  // models/hex_model.h
+struct StreamGuard;
+class ContainerSource;
+class ContainerGuard;
+
+// One HRD trace request of the Buffer panel (WI-4.470): filled by the job, read by the requester once
+// StreamSession::hrdTraceFinished() names the job.
+struct HrdTraceRequest {
+  int sched_sel_idx = 0;
+  bool nal_hrd = true;
+  ovt_status status = OVT_E_INTERNAL;
+  std::vector<std::uint8_t> bytes;  // the HrdTrace FlatBuffer when status == OVT_OK
+  QString error;                    // "CODE: message" of a failure
+};
+
+// One export call of File ▸ Export (WI-2.488): `call` runs in a job of the session with the session's handles and fills
+// `bytes`; the requester reads the result once StreamSession::exportFinished() names the job.
+struct ExportCallRequest {
+  std::function<ovt_status(StreamCoreApi& api, ovt_Stream* stream, ovt_Container* container,
+                           std::vector<std::uint8_t>& out)>
+      call;
+  ovt_status status = OVT_E_INTERNAL;
+  std::vector<std::uint8_t> bytes;
+  QString error;  // "CODE: message" of a failure
+  // Copies ovt_container_tree, so it runs under the container guard (#1270).
+  bool tree_copy = false;
+};
+
+class StreamSession : public QObject {
+  Q_OBJECT
+
+ public:
+  enum class State : std::uint8_t { Idle, Indexing, Ready, Failed, Closed };
+
+  // `owner` is the JobsModel owner of every job of the session (unique per session; file ids repeat across
+  // projects). `stored_track` is the project's track_index.
+  StreamSession(QString file_id, QString path, int stored_track, JobsModel* jobs, std::shared_ptr<StreamCoreApi> api,
+                QObject* parent = nullptr);
+  ~StreamSession() override;
+  StreamSession(const StreamSession&) = delete;
+  StreamSession& operator=(const StreamSession&) = delete;
+  StreamSession(StreamSession&&) = delete;
+  StreamSession& operator=(StreamSession&&) = delete;
+
+  // Steps 1 and 2: queues the open/index job ("Indexing", status-bar progress).
+  void open();
+  // Step 4 teardown; idempotent. Emits closed() once the handles are closed (at once, or after a detached job).
+  void close();
+  // Step 4: hands the analysis session to `host` (no-op until Ready or without an analysis plugin). The session
+  // detaches it again on close() unless releaseAnalysis() said another session took the host over.
+  void attachAnalysis(AnalysisHost* host);
+  void releaseAnalysis() { attached_host_ = nullptr; }
+  // As above, only when `host` is the one attached: the host's owner is dropping its store itself (Dual view's slot B).
+  void releaseAnalysis(const AnalysisHost* host) {
+    if (attached_host_ == host) {
+      attached_host_ = nullptr;
+    }
+  }
+  [[nodiscard]] bool analysisAttached() const { return attached_host_ != nullptr; }
+
+  [[nodiscard]] const QString& fileId() const { return file_id_; }
+  [[nodiscard]] const QString& owner() const { return owner_; }
+  [[nodiscard]] const QString& path() const { return path_; }
+  [[nodiscard]] State state() const { return state_; }
+  [[nodiscard]] int trackIndex() const { return track_; }
+  [[nodiscard]] const std::vector<TrackEntry>& tracks() const { return tracks_; }
+  // The track list for QML: {index, label, video, eligible, chosen} per track.
+  // WI-2.490 AT2: the list the Tracks tab of §11.3.7 reads; no dialog shows it yet.
+  [[nodiscard]] QVariantList trackList() const;
+  [[nodiscard]] QString trackText() const;
+  // The ovt.fb.Codec of the chosen track; 0 (Unknown) before the tracks are listed.
+  [[nodiscard]] std::uint8_t codec() const;
+  [[nodiscard]] StreamIndexModel* indexModel() const { return index_model_; }
+  [[nodiscard]] const std::shared_ptr<const StreamIndexHandle>& index() const { return index_; }
+  [[nodiscard]] QString errorMessage() const { return error_; }
+  [[nodiscard]] bool hasAnalysis() const;
+  // The playback decoder of the Picture panel (WI-1.468) while Ready, else null. Used by one job of owner() at a
+  // time; close() waits for those jobs before it closes the decoder.
+  [[nodiscard]] FrameDecoder* decoder() const;
+  // Queues ovt_index_hrd_trace as a job of owner() (WI-4.470); 0 when the session is not Ready. The job fills
+  // `request`; hrdTraceFinished(job, status) follows on the GUI thread.
+  quint64 requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& request);
+  // The bytes of the open file for the Hex panel (WI-1.458; #1260): reads go through the container's byte service, also
+  // for an elementary stream. Null until Ready. It stays valid after close() but then reads nothing, so a holder (the
+  // Hex model, a running search) can never touch a closed container.
+  [[nodiscard]] std::shared_ptr<const ByteSource> byteSource() const;
+  // The same guard as the Container panel's tree and expand calls (WI-1.460); null unless Ready with a container.
+  [[nodiscard]] std::shared_ptr<ContainerSource> containerSource() const;
+
+  // The chosen track's HdrMetadata FlatBuffer, read by the open job (WI-1.462 AT1 real-file run, #682, #1262); empty
+  // while not Ready or when the core has none for the file (hdrUnavailable() then says why).
+  [[nodiscard]] const QByteArray& hdrMetadata() const { return hdr_metadata_; }
+  [[nodiscard]] const QString& hdrUnavailable() const { return hdr_unavailable_; }
+  // Queues one export call as a job of owner() (WI-2.488); 0 when the session is not Ready. The job fills `request`;
+  // exportFinished(job, status) follows on the GUI thread.
+  quint64 requestExport(const QString& title, const std::shared_ptr<ExportCallRequest>& request);
+  // The on-demand syntax of units the index holds no header tree for (WI-1.457b; ovt_stream_unit_syntax, lazy trees of
+  // chapter 07 §7.4.5): the SyntaxNode bytes of a unit, or {}. Call it on the GUI thread only. It waits at most 200 ms
+  // for a job that is using the stream (an ovt_Stream is used by one thread at a time) and returns {} after close().
+  [[nodiscard]] std::function<std::vector<std::uint8_t>(int)> unitSyntaxSource() const;
+  // The §11.7 close wait (tests shorten it).
+  void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
+
+ Q_SIGNALS:
+  void indexReady(const QString& id);
+  void failed(const QString& id, int code);
+  void closed(const QString& id);
+  void hrdTraceFinished(quint64 job_id, int status);
+  void exportFinished(quint64 job_id, int status);
+
+ public:
+  struct Result;  // what the job hands back to the GUI thread (stream_session.cpp)
+
+ private:
+  void on_job_finished(quint64 job_id, int status);
+
+  QString file_id_;
+  QString path_;
+  QString owner_;
+  int stored_track_;
+  QPointer<JobsModel> jobs_;
+  std::shared_ptr<StreamCoreApi> api_;
+  std::unique_ptr<StreamHandles> handles_;
+  std::shared_ptr<Result> result_;
+  quint64 job_id_ = 0;
+  std::vector<quint64> hrd_jobs_;
+  std::vector<quint64> export_jobs_;
+  State state_ = State::Idle;
+  int track_ = -1;
+  std::vector<TrackEntry> tracks_;
+  std::shared_ptr<const StreamIndexHandle> index_;
+  std::shared_ptr<StreamGuard> stream_guard_;        // the ovt_Stream calls outside the index job
+  std::shared_ptr<ContainerGuard> container_guard_;  // tree, expand and bytes (§12.3.1 rule 4)
+  QByteArray hdr_metadata_;
+  QString hdr_unavailable_;
+  StreamIndexModel* index_model_ = nullptr;  // child of this session
+  QPointer<AnalysisHost> attached_host_;
+  QString error_;
+  std::chrono::milliseconds cancel_wait_ = JobsModel::kCancelWait;
+};
+
+// The sessions of the open project (QML singleton "StreamSessions"): one per readable, non-raw file, created on
+// Project::fileOpened and closed on Project::fileClosing. The active file's session feeds SelectionModel, the panels
+// (activeIndex) and AnalysisHost; the status bar shows trackText.
+class StreamSessions : public QObject {
+  Q_OBJECT
+  QML_ELEMENT
+  QML_SINGLETON
+  Q_PROPERTY(ovt::app::StreamIndexModel* activeIndex READ activeIndex NOTIFY activeChanged)
+  Q_PROPERTY(QString trackText READ trackText NOTIFY activeChanged)
+  Q_PROPERTY(QVariantList tracks READ tracks NOTIFY activeChanged)
+
+ public:
+  StreamSessions();
+  explicit StreamSessions(std::shared_ptr<StreamCoreApi> api, QObject* parent = nullptr);
+  ~StreamSessions() override;
+  StreamSessions(const StreamSessions&) = delete;
+  StreamSessions& operator=(const StreamSessions&) = delete;
+  StreamSessions(StreamSessions&&) = delete;
+  StreamSessions& operator=(StreamSessions&&) = delete;
+
+  // Connects to the application's singletons (Main.qml, before the first file opens). Arguments are QObject* so QML
+  // can pass the singletons; `selection` and `host` may be null.
+  Q_INVOKABLE void bind(QObject* project, QObject* jobs, QObject* host, QObject* selection);
+
+  [[nodiscard]] StreamSession* session(const QString& file_id) const { return sessions_.value(file_id); }
+  // The active file's session while its index is ready (the Picture panel's decode feed, WI-1.468); else null.
+  [[nodiscard]] StreamSession* activeSession() const { return active_; }
+  [[nodiscard]] StreamIndexModel* activeIndex() const;
+  // The active file's bytes (the Hex panel); null while none is ready.
+  [[nodiscard]] std::shared_ptr<const ByteSource> activeBytes() const;
+  // The active file's on-demand syntax source (see StreamSession::unitSyntaxSource); empty while none is ready.
+  [[nodiscard]] std::function<std::vector<std::uint8_t>(int)> activeSyntaxSource() const;
+  [[nodiscard]] QString trackText() const;
+  // The ovt.fb.Codec of the active file's chosen track (0 without one): the Overlay Legend's QP range follows it.
+  [[nodiscard]] int activeCodec() const { return active_ != nullptr ? active_->codec() : 0; }
+  [[nodiscard]] QVariantList tracks() const;
+  // The StreamIndex of the active file (null while none is ready): what the Statistics CSV export needs.
+  [[nodiscard]] std::shared_ptr<const StreamIndexHandle> activeHandle() const {
+    return active_ != nullptr ? active_->index() : nullptr;
+  }
+  void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
+
+ Q_SIGNALS:
+  void activeChanged();
+  void indexReady(const QString& id);
+  void failed(const QString& id, int code);
+
+ private:
+  void on_file_opened(const QString& id);
+  void on_file_closing(const QString& id);
+  void on_index_ready(const QString& id);
+  void on_failed(const QString& id, int code);
+  void update_active();
+
+  std::shared_ptr<StreamCoreApi> api_;
+  QPointer<Project> project_;
+  QPointer<JobsModel> jobs_;
+  QPointer<AnalysisHost> host_;
+  QPointer<SelectionModel> selection_;
+  QHash<QString, StreamSession*> sessions_;  // children
+  QPointer<StreamSession> active_;
+  std::chrono::milliseconds cancel_wait_ = JobsModel::kCancelWait;
+};
+
+}  // namespace ovt::app
+
+#endif  // OVT_APP_STREAM_SESSION_H

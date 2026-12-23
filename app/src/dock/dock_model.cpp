@@ -43,6 +43,7 @@ constexpr std::array kPanels{
     PanelInfo{"hdr", QT_TRANSLATE_NOOP("Dock", "HDR"), DockArea::Right},
     PanelInfo{"display_caps", QT_TRANSLATE_NOOP("Dock", "Display Capabilities"), DockArea::Right},
     PanelInfo{"diagnostics", QT_TRANSLATE_NOOP("Dock", "Diagnostics"), DockArea::Bottom},
+    PanelInfo{"buffer", QT_TRANSLATE_NOOP("Dock", "Buffer"), DockArea::Bottom},
     PanelInfo{"bookmarks", QT_TRANSLATE_NOOP("Dock", "Bookmarks"), DockArea::Left},
 };
 
@@ -287,6 +288,9 @@ void normalise(Layout& layout) {
   layout.leftSize = clampSize(layout.leftSize);
   layout.rightSize = clampSize(layout.rightSize);
   layout.bottomSize = clampSize(layout.bottomSize);
+  if (!layout.monitorWindow.isValid()) {
+    layout.monitorWindow = QRect();
+  }
 }
 
 namespace {
@@ -354,7 +358,13 @@ QByteArray toJson(const Layout& layout) {
     out += "],\"currentIndex\":" + QByteArray::number(g.currentIndex);
     out += ",\"sizeFraction\":" + number4(g.sizeFraction) + "}";
   }
-  out += "]}";
+  out += "]";
+  // Only once the HDR monitor window was placed, so layouts without it keep their bytes.
+  if (const QRect& m = layout.monitorWindow; m.isValid()) {
+    out += ",\"monitorWindow\":[" + QByteArray::number(m.x()) + "," + QByteArray::number(m.y()) + "," +
+           QByteArray::number(m.width()) + "," + QByteArray::number(m.height()) + "]";
+  }
+  out += "}";
   return out;
 }
 
@@ -386,6 +396,9 @@ std::optional<Layout> fromJsonObject(const QJsonObject& object, QString* error) 
   layout.leftSize = sizeField("leftSize", layout.leftSize);
   layout.rightSize = sizeField("rightSize", layout.rightSize);
   layout.bottomSize = sizeField("bottomSize", layout.bottomSize);
+  if (const QJsonArray m = object.value(QLatin1StringView("monitorWindow")).toArray(); m.size() == 4) {
+    layout.monitorWindow = QRect(m.at(0).toInt(), m.at(1).toInt(), m.at(2).toInt(), m.at(3).toInt());
+  }
   const QJsonValue groups = object.value(QLatin1StringView("groups"));
   if (!groups.isArray()) {
     fail(error, QStringLiteral("'groups' must be an array"));
@@ -620,10 +633,14 @@ bool DockModel::commit(Layout layout) {
   if (layout == layout_) {
     return true;
   }
+  const bool monitor_moved = layout.monitorWindow != layout_.monitorWindow;
   layout_ = std::move(layout);
   ++revision_;
   save_timer_.start();
   Q_EMIT layoutChanged();
+  if (monitor_moved) {
+    Q_EMIT monitorWindowChanged();
+  }
   return true;
 }
 
@@ -714,6 +731,9 @@ QString DockModel::panelTitle(const QString& panelId) const {
 
 bool DockModel::applyPreset(const QString& name) {
   std::optional<Layout> layout = dock::preset(name);
+  if (layout) {
+    layout->monitorWindow = layout_.monitorWindow;  // where the window is is not part of a preset
+  }
   return layout && commit(std::move(*layout));
 }
 
@@ -805,8 +825,21 @@ void DockModel::setSizeFractions(const QString& area, const QVariantList& sizes)
   commit(std::move(next));
 }
 
+void DockModel::setMonitorWindow(const QRect& rect) {
+  const QRect next = rect.isValid() ? rect : QRect();
+  if (next == layout_.monitorWindow) {
+    return;
+  }
+  layout_.monitorWindow = next;
+  save_timer_.start();
+  Q_EMIT monitorWindowChanged();
+}
+
 bool DockModel::restoreJson(const QString& json) {
   std::optional<Layout> layout = dock::fromJson(json.toUtf8(), nullptr);
+  if (layout && !layout->monitorWindow.isValid()) {
+    layout->monitorWindow = layout_.monitorWindow;  // a layout that never placed the window keeps it where it is
+  }
   return layout && commit(std::move(*layout));
 }
 

@@ -203,7 +203,7 @@ Bytes mvhd_v0_body(uint32_t timescale, uint32_t duration) {
 
 // ---- registration ----
 
-TEST_CASE("every group A row with fields has a registered decoder", "[container][decoders][movie]") {
+TEST_CASE("every group A row with fields has a registered decoder", "[container][decoders][movie][fast]") {
   for (const std::string_view cc : {"ftyp", "styp", "mvhd", "tkhd", "elst", "mdhd", "hdlr", "elng", "vmhd", "smhd",
                                     "hmhd", "nmhd", "sthd", "dref", "url ", "urn ", "pdin"}) {
     INFO(cc);
@@ -217,6 +217,14 @@ TEST_CASE("every group A row with fields has a registered decoder", "[container]
     REQUIRE(e != nullptr);
     CHECK(e->decoder != nullptr);
   }
+  // hdlr: the one "*" registration reaches every parent the registry lists (mdia, meta, minf).
+  for (const auto& chain : {ctx_of({"moov", "trak", "mdia"}), ctx_of({"moov", "udta", "meta"}), ctx_of({"meta"}),
+                            ctx_of({"moov", "trak", "mdia", "minf"})}) {
+    const iso::RegistryEntry* h = iso::lookup("hdlr", chain);
+    REQUIRE(h != nullptr);
+    CHECK(h->decoder != nullptr);
+    CHECK(h->is_fullbox);
+  }
   const iso::RegistryEntry* g = iso::lookup("msrc", ctx_of({"moov", "trak", "trgr"}));
   REQUIRE(g != nullptr);
   CHECK(g->decoder != nullptr);
@@ -227,7 +235,7 @@ TEST_CASE("every group A row with fields has a registered decoder", "[container]
 
 // ---- ftyp / styp ----
 
-TEST_CASE("ftyp: brands, descriptions and spans", "[container][decoders][movie]") {
+TEST_CASE("ftyp: brands, descriptions and spans", "[container][decoders][movie][fast]") {
   const Bytes p = cat({str("mp42"), be(1, 4), str("mp42"), str("mp41"), str("zz9z")});
   iso::BoxContext ctx;
   const Decoded d = run("ftyp", p, ctx);
@@ -260,7 +268,7 @@ TEST_CASE("ftyp: brands, descriptions and spans", "[container][decoders][movie]"
   }
 }
 
-TEST_CASE("styp decodes like ftyp with its own spec reference", "[container][decoders][movie]") {
+TEST_CASE("styp decodes like ftyp with its own spec reference", "[container][decoders][movie][fast]") {
   const Decoded d = run("styp", cat({str("msdh"), be(0, 4), str("msdh"), str("msix")}));
   CHECK(field(d.node, "major_brand").svalue == "msdh");
   CHECK(field(d.node, "compatible_brands").uvalue == 2);
@@ -269,7 +277,7 @@ TEST_CASE("styp decodes like ftyp with its own spec reference", "[container][dec
 
 // ---- mvhd ----
 
-TEST_CASE("mvhd v0 and v1: values, dates, duration and the movie timescale", "[container][decoders][movie]") {
+TEST_CASE("mvhd v0 and v1: values, dates, duration and the movie timescale", "[container][decoders][movie][fast]") {
   SECTION("version 0") {
     const Bytes p = fullbox_payload(0, 0, mvhd_v0_body(600, 6003));
     iso::BoxContext ctx;
@@ -330,7 +338,7 @@ Bytes tkhd_v0_body(uint32_t track_id, uint32_t duration, const Bytes& matrix) {
 }
 }  // namespace
 
-TEST_CASE("tkhd: flags, track_ID, duration in the movie timescale, size", "[container][decoders][movie]") {
+TEST_CASE("tkhd: flags, track_ID, duration in the movie timescale, size", "[container][decoders][movie][fast]") {
   iso::BoxContext ctx;
   ctx.movie_timescale = 1000;
   const Bytes p = fullbox_payload(0, 0x3, tkhd_v0_body(7, 2500, matrix_bytes(kOne, 0, 0, kOne)));
@@ -360,7 +368,7 @@ TEST_CASE("tkhd: flags, track_ID, duration in the movie timescale, size", "[cont
   }
 }
 
-TEST_CASE("tkhd.matrix of a 90°-rotated phone video derives the rotation", "[container][decoders][movie]") {
+TEST_CASE("tkhd.matrix of a 90°-rotated phone video derives the rotation", "[container][decoders][movie][fast]") {
   // Acceptance test 3: the matrix a phone writes for portrait recording, {0, 1, 0, -1, 0, 0, tx, 0, 1}.
   Bytes m = matrix_bytes(0, kOne, -kOne, 0);
   const Bytes tx = be(1080U << 16U, 4);
@@ -379,7 +387,7 @@ TEST_CASE("tkhd.matrix of a 90°-rotated phone video derives the rotation", "[co
 
 // ---- tref / trgr ----
 
-TEST_CASE("tref children list track_IDs with the reference type described", "[container][decoders][movie]") {
+TEST_CASE("tref children list track_IDs with the reference type described", "[container][decoders][movie][fast]") {
   iso::BoxContext ctx = ctx_of({"moov", "trak", "tref"});
   const Bytes p = cat({be(1, 4), be(3, 4)});
   const Decoded d = run("hint", p, ctx);
@@ -391,7 +399,7 @@ TEST_CASE("tref children list track_IDs with the reference type described", "[co
   CHECK(field(run("chap", be(2, 4), ctx).node, "track_IDs").svalue == "chapter list (QuickTime)");
 }
 
-TEST_CASE("trgr children carry a track_group_id", "[container][decoders][movie]") {
+TEST_CASE("trgr children carry a track_group_id", "[container][decoders][movie][fast]") {
   iso::BoxContext ctx = ctx_of({"moov", "trak", "trgr"});
   const Decoded d = run("msrc", fullbox_payload(0, 0, be(42, 4)), ctx);
   REQUIRE(d.found);
@@ -401,7 +409,7 @@ TEST_CASE("trgr children carry a track_group_id", "[container][decoders][movie]"
 // ---- elst ----
 
 TEST_CASE("elst: segment durations in the movie timescale, media_time in the track timescale",
-          "[container][decoders][movie]") {
+          "[container][decoders][movie][fast]") {
   iso::BoxContext ctx;
   ctx.movie_timescale = 1000;
   ctx.track_timescale = 90000;
@@ -444,12 +452,14 @@ TEST_CASE("elst: segment durations in the movie timescale, media_time in the tra
     CHECK(has_code(d.node, "CNT-1014"));
     CHECK_FALSE(d.outcome.truncated);
     CHECK(field(d.node, "entries").children.size() == 1);
+    CHECK(field(d.node, "entries").uvalue == 1);  // the readable count, not the declared one
+    CHECK(field(d.node, "entry_count").uvalue == 5);
   }
 }
 
 // ---- mdhd ----
 
-TEST_CASE("mdhd: language, duration and the track timescale", "[container][decoders][movie]") {
+TEST_CASE("mdhd: language, duration and the track timescale", "[container][decoders][movie][fast]") {
   const auto body = [](uint16_t lang) {
     return cat({be(1, 4), be(2, 4), be(48000, 4), be(480256, 4), be(lang, 2), be(0, 2)});
   };
@@ -470,7 +480,7 @@ TEST_CASE("mdhd: language, duration and the track timescale", "[container][decod
 
 // ---- hdlr ----
 
-TEST_CASE("hdlr: handler type, description, name and the track context", "[container][decoders][movie]") {
+TEST_CASE("hdlr: handler type, description, name and the track context", "[container][decoders][movie][fast]") {
   iso::BoxContext ctx = ctx_of({"moov", "trak", "mdia"});
   const Bytes p = fullbox_payload(0, 0, cat({be(0, 4), str("vide"), Bytes(12, 0), str("VideoHandler"), be(0, 1)}));
   const Decoded d = run("hdlr", p, ctx);
@@ -488,7 +498,8 @@ TEST_CASE("hdlr: handler type, description, name and the track context", "[conta
   }
 }
 
-TEST_CASE("hdlr.name of a QuickTime file is a counted string without its length byte", "[container][decoders][movie]") {
+TEST_CASE("hdlr.name of a QuickTime file is a counted string without its length byte",
+          "[container][decoders][movie][fast]") {
   // Acceptance test 2.
   iso::BoxContext ctx = ctx_of({"moov", "trak", "mdia"});
   ctx.quicktime = true;
@@ -515,7 +526,7 @@ TEST_CASE("hdlr.name of a QuickTime file is a counted string without its length 
 
 // ---- small boxes ----
 
-TEST_CASE("media headers, elng, data references and pdin", "[container][decoders][movie]") {
+TEST_CASE("media headers, elng, data references and pdin", "[container][decoders][movie][fast]") {
   const Decoded vmhd = run("vmhd", fullbox_payload(0, 1, cat({be(0x40, 2), be(1, 2), be(2, 2), be(3, 2)})));
   CHECK(field(vmhd.node, "graphicsmode").svalue == "dither copy");
   CHECK(field(vmhd.node, "opcolor/opcolor[2]").uvalue == 3);
@@ -595,56 +606,25 @@ nlohmann::json json_of(const FieldT& f) {
   }
 }
 
+// Collects the fields the walker decoded (§8.2.3 step 2.12), keyed by the MP4Box golden path ("moov/trak[2]/tkhd").
 struct Harness {
-  const ovt::io::RandomAccessFile* file = nullptr;
   std::map<std::string, nlohmann::json> by_path;  // decoded boxes only
 
-  void decode(BoxNodeT& n, iso::BoxContext& ctx, uint64_t payload_begin, uint64_t end) const {
-    const iso::RegistryEntry* e = iso::lookup(n.fourcc, ctx);
-    if (e == nullptr || e->decoder == nullptr || !n.fields.empty() || end <= payload_begin) {
-      return;  // no decoder, or the walker already decoded the box
-    }
-    Bytes payload(end - payload_begin);
-    REQUIRE(file->read(payload_begin, payload.size(), payload.data()) == payload.size());
-    size_t skip = 0;
-    if (is_fullbox(n.fourcc) && payload.size() >= 4) {
-      n.version = payload[0];
-      n.flags = static_cast<int32_t>((uint32_t{payload[1]} << 16U) | (uint32_t{payload[2]} << 8U) | payload[3]);
-      add_uint(n, "version", payload[0], 64, 8);
-      add_uint(n, "flags", static_cast<uint32_t>(n.flags), 72, 24);
-      skip = 4;
-    }
-    ovt::BitReader br(std::span<const uint8_t>(payload).subspan(skip));
-    iso::FieldBuilder fb(n, n.file_span->offset(), br, static_cast<uint64_t>(n.header_length) * 8U + 8U * skip);
-    const iso::DecodeOutcome out = iso::run_decoder(*e->decoder, ctx, br, fb);
-    if (n.fourcc == "dref" && n.children.empty()) {  // ContainerWithPrefix: the walker treats dref as a leaf today
-      iso::WalkState st;
-      st.file = file;
-      iso::BoxNodes kids = iso::walk_children(st, n.file_span->offset(), payload_begin + skip + out.children_offset,
-                                              end, 1, ctx.push(iso::FourCC{'d', 'r', 'e', 'f'}, &n), n.diagnostics);
-      n.children = std::move(kids);
-    }
-  }
-
-  // One mutable context per child list, copied on push (§8.2.9: a decoder's context changes reach later siblings).
-  void visit(std::vector<std::unique_ptr<BoxNodeT>>& boxes, iso::BoxContext ctx, const std::string& parent) {
+  void visit(const std::vector<std::unique_ptr<BoxNodeT>>& boxes, const std::string& parent) {
     std::map<std::string, int> total;
     for (const auto& b : boxes) {
       ++total[b->fourcc];
     }
     std::map<std::string, int> seen;
-    for (auto& b : boxes) {
+    for (const auto& b : boxes) {
       std::string path = parent.empty() ? b->fourcc : parent + "/" + b->fourcc;
       if (total[b->fourcc] > 1) {
         path += "[" + std::to_string(++seen[b->fourcc]) + "]";
       }
-      const uint64_t begin = b->file_span->offset() + b->header_length;
-      const uint64_t end = b->file_span->offset() + b->file_span->length();
-      decode(*b, ctx, begin, end);
       if (!b->fields.empty()) {
         by_path[path] = json_of_children(b->fields);
       }
-      visit(b->children, ctx.push(cc_of(b->fourcc), b.get()), path);
+      visit(b->children, path);
     }
   }
 };
@@ -661,10 +641,9 @@ std::string last_type(const std::string& path) {
 size_t compare_with_golden(std::string_view id) {
   const auto path = ovt::test::corpus_or_skip(id);
   const auto file = ovt::io::RandomAccessFile::open(path.string());
-  iso::WalkResult walked = iso::walk(*file);
+  const iso::WalkResult walked = iso::walk(*file);
   Harness h;
-  h.file = file.get();
-  h.visit(walked.top_level, walked.root_ctx, "");
+  h.visit(walked.top_level, "");
   std::ifstream gf(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "tests/golden/isobmff" /
                    (std::string(id) + ".mp4box-diso.json"));
   REQUIRE(gf.good());
@@ -693,8 +672,10 @@ TEST_CASE("isom_basic.mp4 matches the MP4Box golden for mvhd, tkhd, mdhd and els
           "[container][decoders][movie][golden][needs-corpus]") {
   // Acceptance test 1, SPEC-ASSUMPTION(#567). isom_basic.mp4 is mpegff_a1_foreman_qcif (§14.3.5); it has no edts, so
   // the elst part uses mpegff_hvc1_only, whose golden has elst.entries[0].media_time == 17000.
-  CHECK(compare_with_golden("mpegff_a1_foreman_qcif") >= 20);
-  CHECK(compare_with_golden("mpegff_hvc1_only") >= 9);
+  const size_t foreman = compare_with_golden("mpegff_a1_foreman_qcif");
+  CHECK(foreman >= 20);
+  const size_t hvc1_only = compare_with_golden("mpegff_hvc1_only");
+  CHECK(hvc1_only >= 9);
 }
 
 TEST_CASE("group A fields match the MP4Box goldens of the container-smoke corpus",
@@ -702,6 +683,8 @@ TEST_CASE("group A fields match the MP4Box goldens of the container-smoke corpus
   for (const std::string_view id :
        {"mpegff_10_fragments", "mpegff_a4_tone_fragmented", "mpegff_fragment_random_access_2",
         "mpegff_hev1_clg1_header", "mpegff_video_cenc_128iv", "mpegff_video_cenc_roll_frag1s", "ytugc_clip01"}) {
-    CHECK(compare_with_golden(id) > 0);
+    // Outside CHECK: a missing corpus file SKIPs the test case, and a SKIP inside a CHECK expression is a failure.
+    const size_t compared = compare_with_golden(id);
+    CHECK(compared > 0);
   }
 }

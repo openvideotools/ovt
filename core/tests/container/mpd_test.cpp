@@ -500,6 +500,26 @@ TEST_CASE("mpd: the segment budget is shared by all representations", "[containe
   CHECK(has_diag(r.manifest, DiagCode::CNT_DASH_0004));
 }
 
+TEST_CASE("mpd: Options::max_segments sets the segment budget", "[container][dash][fast]") {
+  // The fuzz target lowers the budget; the default stays kDefaultMaxSegments (checked by the test above).
+  std::string reps;
+  for (int i = 0; i < 3; ++i) {
+    reps += R"(<Representation id="r)" + std::to_string(i) +
+            R"("><SegmentTemplate timescale="1" duration="1" media="$Number$"/></Representation>)";
+  }
+  mpd::Options options;
+  options.max_segments = 1000;
+  const auto r = mpd::parse(wrap(reps, R"(duration="PT600S")"), options);
+  REQUIRE(r.ok);
+  const auto& set = r.manifest.periods[0].adaptation_sets[0];
+  REQUIRE(set.representations.size() == 3);
+  CHECK(set.representations[0].segments.size() == 600);
+  CHECK(set.representations[1].segments.size() == 400);
+  CHECK(set.representations[2].segments.empty());
+  CHECK(has_diag(r.manifest, DiagCode::CNT_DASH_0004));
+  CHECK(mpd::kDefaultMaxSegments == 1'000'000);
+}
+
 TEST_CASE("mpd: a SegmentList timeline expands only as far as its SegmentURLs", "[container][dash][fast]") {
   // fuzz-smoke timeout (ovt_fuzz_mpd): one SegmentList with a 1-million-entry timeline shared by many
   // representations used to expand the whole timeline for each one without spending the segment budget.
@@ -581,6 +601,20 @@ TEST_CASE("mpd: the compiled template path gives what expand_template and resolv
       "/abs/$Time$?q=$Number$",
       "$Number%064d$.m4s",
       "no-fields.m4s",
+      // Resolved once per representation (fuzz-nightly mpd timeouts, 2026-11-18 and 11-27): no field, or fields
+      // anywhere in a template with dot segments, an absolute path or an authority.
+      ".",
+      "..",
+      "./_$Number%03d$_$Time$.m4s",
+      "$RepresentationID$/./_$Number%03d$_$Time$.m4s",
+      "../../../../up/$Number$-$Time$",
+      "//cdn.example/v/$Number$.m4s",
+      "/abs/$Number$:$Time$",
+      ".$Number$",
+      "../$Number$/x.m4s",
+      "$Number$/../x.m4s",
+      "a/$Time$/./b/../$Number$/c.m4s",
+      "/$Number$/../../$Time$.m4s",
   };
   for (const std::string& tmpl : templates) {
     CAPTURE(tmpl);

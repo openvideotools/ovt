@@ -36,12 +36,39 @@ env:
   OVT_DIRS: core render plugins cli app
 
 jobs:
+  # Decides on a Linux runner whether the pull request changes any C/C++ or CMake file, so that a pull request
+  # without one does not wait for one of the plan's few hosted macOS slots just to skip (24 of 115 clang-tidy jobs
+  # on 2026-12-22/23). Same rule as the clang-tidy job's own diff (tools/ci/clang_tidy_changes.sh). If this job fails
+  # or is skipped, clang-tidy runs anyway: only an explicit `run=false` skips it.
+  clang-tidy-changes:
+    if: >-
+      github.event_name == 'pull_request' && (vars.OVT_HOSTED_RUNNERS != 'off' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ vars.OVT_HOSTED_RUNNERS == 'off' && fromJSON('["self-hosted", "macos-arm64"]') || 'ubuntu-22.04' }}
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0 # the PR diff against the base commit
+
+      - name: What changed
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          tools/ci/clang_tidy_changes.sh "$BASE" "$RUNNER_TEMP/pr.diff" | tee -a "$GITHUB_OUTPUT"
+
   clang-tidy:
+    needs: clang-tidy-changes
     # Hosted macos-15; the Mini only under the owner's OVT_HOSTED_RUNNERS=off switch (ci.yml header).
     # SELF_HOSTED_OK: a fork's code runs only on the hosted runner, never on the Mini.
+    # !cancelled(): runs when clang-tidy-changes failed or was skipped too; only its explicit run=false skips this job.
     if: >-
-      vars.OVT_HOSTED_RUNNERS != 'off' || github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      !cancelled() && needs.clang-tidy-changes.outputs.run != 'false' &&
+      (vars.OVT_HOSTED_RUNNERS != 'off' || github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ vars.OVT_HOSTED_RUNNERS == 'off' && fromJSON('["self-hosted", "macos-arm64"]') || 'macos-15' }}
     # The PR run on changed lines must stay under 10 minutes once the build cache is warm. The whole-tree run (nightly,
     # manual) takes about 40 minutes of clang-tidy at -j3 on top of the build, on the Mini and on hosted macos-15 alike.
@@ -57,8 +84,9 @@ jobs:
         with:
           fetch-depth: 0 # the PR diff against the base commit
 
-      # Decide first, with only the checkout: a PR that changes neither C/C++ nor the CMake files skips the
-      # setup and the build (CI minutes on the Free plan).
+      # The diff of the changed lines (tools/ci/clang_tidy_changes.sh, the rule clang-tidy-changes decided with). A
+      # pull request that changes neither C/C++ nor the CMake files skips the setup and the build here too, for the
+      # case where clang-tidy-changes failed and this job ran anyway.
       - name: What changed
         id: diff
         env:
@@ -66,20 +94,11 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" != pull_request ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          specs=()
-          for d in $OVT_DIRS; do
-            for ext in cpp cc h hpp; do specs+=(":(glob)$d/**/*.$ext"); done
-          done
-          git diff -U0 "$BASE" HEAD -- "${specs[@]}" > "$RUNNER_TEMP/pr.diff"
-          cmake_changed="$(git diff --name-only "$BASE" HEAD -- ':(glob)**/CMakeLists.txt' 'cmake' CMakePresets.json tools/check_ovt_flags.py | wc -l)"
-          if [ -s "$RUNNER_TEMP/pr.diff" ] || [ "$cmake_changed" -gt 0 ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::no C/C++ or CMake changes; clang-tidy skipped"
-          fi
+          tools/ci/clang_tidy_changes.sh "$BASE" "$RUNNER_TEMP/pr.diff" | tee -a "$GITHUB_OUTPUT"
+          if grep -q '^run=false$' "$GITHUB_OUTPUT"; then echo "::notice::no C/C++ or CMake changes; clang-tidy skipped"; fi
 
       - uses: ./.github/actions/setup-ovt
+        id: setup
         if: steps.diff.outputs.run == 'true'
         with:
           preset: macos-arm64-debug
@@ -108,7 +127,20 @@ jobs:
       # the commit pinned in third_party/VERSIONS.md.
       - name: Configure
         if: steps.diff.outputs.run == 'true'
-        run: cmake --preset "$PRESET" -DOVT_BUILD_PLUGIN_HM=ON
+        run: |
+          # The vcpkg install inside configure downloads port sources from github.com, which answers hosted runners
+          # with 403/503 now and then (run 44924179526: 503 on a fmt patch; 44923916553: 403 on Catch2). vcpkg then
+          # fails, CMake reports the missing Ninja/compiler as a consequence. Retry with backoff: packages that
+          # built are in the vcpkg binary cache (files provider, readwrite), so each attempt resumes where the last
+          # one stopped.
+          for attempt in 1 2 3 4; do
+            if cmake --preset "$PRESET" -DOVT_BUILD_PLUGIN_HM=ON; then exit 0; fi
+            if [ "$attempt" -lt 4 ]; then
+              echo "::warning::configure failed (attempt $attempt of 4); retrying in $((attempt * 60)) s"
+              sleep $((attempt * 60))
+            fi
+          done
+          exit 1
 
       # The configure step is enough for the file API reply.
       - name: Every OVT target links ovt::flags
@@ -119,6 +151,25 @@ jobs:
       - name: Build
         if: steps.diff.outputs.run == 'true'
         run: cmake --build --preset "$PRESET"
+
+      # Save the hosted macOS build caches now, before the long whole-tree step: setup-ovt's actions/cache entries save
+      # only when the job succeeds, and a nightly that fails or times out (every night from 2026-11-20 to 12-22) left
+      # them unsaved, so every pull request's clang-tidy rebuilt the third_party prefix (about 7 minutes) and the vcpkg
+      # packages (about 6 minutes) from scratch. The ccache is saved by ccache-action's own post step, which runs on
+      # failure too. A key that already exists is a warning, not an error.
+      - name: Save the third_party prefix cache (nightly, manual)
+        if: github.event_name != 'pull_request' && steps.diff.outputs.run == 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/${{ env.PRESET }}
+          key: ${{ steps.setup.outputs.tp-key }}
+
+      - name: Save the vcpkg binary cache (nightly, manual)
+        if: github.event_name != 'pull_request' && steps.diff.outputs.run == 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/vcpkg-archives
+          key: ${{ steps.setup.outputs.vcpkg-key }}
 
       # -Wno-unknown-warning-option: AppleClang and LLVM 19 do not know the same warning flags; under
       # OVT_WERROR=ON an unknown one would be an error.

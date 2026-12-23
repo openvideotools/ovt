@@ -186,7 +186,7 @@
   "size": 314
  },
  {
-  "header_length": 16,
+  "header_length": 8,
   "offset": 590,
   "path": "moov/trak/mdia/minf/stbl/stsd/encv",
   "size": 298

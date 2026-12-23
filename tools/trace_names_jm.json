@@ -1,0 +1,31 @@
+{
+ "_comment": "JM 19.0 ldecod -DTRACE labels (the text between the position and the bit string of a trace_dec.txt line, e.g. 'SPS: profile_idc') -> spec names of the syntax-elements family (chapter 7 \u00a77.7.3). Labels are written from the WI-0.555 JM fixture and JM's parset.c/image.c strings and are to be checked against a real trace_dec.txt when JM runs in the oracle image (WI-0.554); JM prints the macroblock layer and some elements under JM-specific labels, which tools/trace_diff.py drops until they are listed here. JM positions count from after the NAL header byte; trace_diff.py adds 8.",
+ "names": {
+  "SPS: profile_idc": "profile_idc", "SPS: constrained_set0_flag": "constraint_set0_flag",
+  "SPS: constrained_set1_flag": "constraint_set1_flag", "SPS: constrained_set2_flag": "constraint_set2_flag",
+  "SPS: constrained_set3_flag": "constraint_set3_flag", "SPS: level_idc": "level_idc",
+  "SPS: seq_parameter_set_id": "seq_parameter_set_id", "SPS: chroma_format_idc": "chroma_format_idc",
+  "SPS: bit_depth_luma_minus8": "bit_depth_luma_minus8", "SPS: bit_depth_chroma_minus8": "bit_depth_chroma_minus8",
+  "SPS: log2_max_frame_num_minus4": "log2_max_frame_num_minus4", "SPS: pic_order_cnt_type": "pic_order_cnt_type",
+  "SPS: log2_max_pic_order_cnt_lsb_minus4": "log2_max_pic_order_cnt_lsb_minus4", "SPS: delta_pic_order_always_zero_flag": "delta_pic_order_always_zero_flag",
+  "SPS: num_ref_frames": "max_num_ref_frames", "SPS: gaps_in_frame_num_value_allowed_flag": "gaps_in_frame_num_value_allowed_flag",
+  "SPS: pic_width_in_mbs_minus1": "pic_width_in_mbs_minus1", "SPS: pic_height_in_map_units_minus1": "pic_height_in_map_units_minus1",
+  "SPS: frame_mbs_only_flag": "frame_mbs_only_flag", "SPS: mb_adaptive_frame_field_flag": "mb_adaptive_frame_field_flag",
+  "SPS: direct_8x8_inference_flag": "direct_8x8_inference_flag", "SPS: frame_cropping_flag": "frame_cropping_flag",
+  "SPS: vui_parameters_present_flag": "vui_parameters_present_flag", "PPS: pic_parameter_set_id": "pic_parameter_set_id",
+  "PPS: seq_parameter_set_id": "seq_parameter_set_id", "PPS: entropy_coding_mode_flag": "entropy_coding_mode_flag",
+  "PPS: num_ref_idx_l0_default_active_minus1": "num_ref_idx_l0_default_active_minus1", "PPS: num_ref_idx_l1_default_active_minus1": "num_ref_idx_l1_default_active_minus1",
+  "PPS: weighted_pred_flag": "weighted_pred_flag", "PPS: weighted_bipred_idc": "weighted_bipred_idc",
+  "PPS: pic_init_qp_minus26": "pic_init_qp_minus26", "PPS: pic_init_qs_minus26": "pic_init_qs_minus26",
+  "PPS: chroma_qp_index_offset": "chroma_qp_index_offset", "PPS: deblocking_filter_control_present_flag": "deblocking_filter_control_present_flag",
+  "PPS: constrained_intra_pred_flag": "constrained_intra_pred_flag", "PPS: redundant_pic_cnt_present_flag": "redundant_pic_cnt_present_flag",
+  "SH: first_mb_in_slice": "first_mb_in_slice", "SH: slice_type": "slice_type",
+  "SH: pic_parameter_set_id": "pic_parameter_set_id", "SH: frame_num": "frame_num",
+  "SH: field_pic_flag": "field_pic_flag", "SH: bottom_field_flag": "bottom_field_flag",
+  "SH: idr_pic_id": "idr_pic_id", "SH: pic_order_cnt_lsb": "pic_order_cnt_lsb",
+  "SH: delta_pic_order_cnt_bottom": "delta_pic_order_cnt_bottom", "SH: redundant_pic_cnt": "redundant_pic_cnt",
+  "SH: direct_spatial_mv_pred_flag": "direct_spatial_mv_pred_flag", "SH: cabac_init_idc": "cabac_init_idc",
+  "SH: slice_qp_delta": "slice_qp_delta", "SH: disable_deblocking_filter_idc": "disable_deblocking_filter_idc",
+  "SH: slice_alpha_c0_offset_div2": "slice_alpha_c0_offset_div2", "SH: slice_beta_offset_div2": "slice_beta_offset_div2"
+ }
+}

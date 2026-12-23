@@ -17,8 +17,10 @@ not know; 4 the result does not match its family schema (a normaliser bug).
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import math
+import os
 import re
 import sys
 from collections.abc import Callable, Iterable
@@ -209,6 +211,14 @@ def load_map(name: str) -> Any:
     return json.loads((HERE / f"{name}.json").read_text(encoding="utf-8"))
 
 
+def load_flat_map(name: str) -> dict[str, str]:
+    """Load a flat oracle-name -> ISO-name map from ``tools/oracle_maps/<name>.json`` (WI-1.236, shared with
+    ``tools/golden.py``). ``OVT_ORACLE_MAPS_DIR`` overrides the directory (tests)."""
+    root = os.environ.get("OVT_ORACLE_MAPS_DIR")
+    base = Path(root) if root else HERE.parents[2] / "tools" / "oracle_maps"
+    return json.loads((base / f"{name}.json").read_text(encoding="utf-8"))
+
+
 def load_list(name: str) -> set[str]:
     """Load a one-name-per-line list (``#`` comments and blank lines ignored)."""
     lines = (HERE / name).read_text(encoding="utf-8").splitlines()
@@ -245,6 +255,8 @@ def numbered_frames(numbers: list[int], what: str) -> None:
 # --------------------------------------------------------------------------------------------------------
 # box-tree helpers shared by the ISOBMFF normalisers (§14.4.6-§14.4.9)
 
+# Seconds from 1904-01-01 (the ISOBMFF time base) to 1970-01-01 UTC.
+MP4_EPOCH_OFFSET = 2082844800
 HEX_RE = re.compile(r"^(?:0x)?([0-9a-fA-F]+)$")
 FIXED_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
 
@@ -294,6 +306,16 @@ def field_value(text: str, conv: str = "auto") -> Any:
         return to_int(text, "value") - 1
     if conv == "str":
         return text
+    if conv == "mp4time":
+        # mp4ff prints the 1904-based seconds of mvhd/tkhd/mdhd as UTC ISO 8601 and every value before 1970 as "0"
+        # (timeStr in mp4ff mp4/mvhd.go), so "0" is not a value: None drops the field.
+        if text == "0":
+            return None
+        try:
+            stamp = datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+        except ValueError as exc:
+            raise NormalizeError(f"{text!r} is not an mp4ff time") from exc
+        return int(stamp.timestamp()) + MP4_EPOCH_OFFSET
     if INT_RE.match(text):
         return int(text)
     if text.startswith("0x") and HEX_RE.match(text):
@@ -318,6 +340,8 @@ def map_fields(raw: Iterable[tuple[str, str]], spec: dict[str, Any], keep_unmapp
             continue
         key, conv = (target, "auto") if isinstance(target, str) else target
         value = field_value(text, conv)
+        if value is None:  # the oracle printed no value (see field_value)
+            continue
         if key.endswith("[]"):
             out.setdefault(key[:-2], []).append(value)
         else:
@@ -325,9 +349,19 @@ def map_fields(raw: Iterable[tuple[str, str]], spec: dict[str, Any], keep_unmapp
     return out
 
 
-def box_map(maps: dict[str, Any], fourcc: str) -> dict[str, Any]:
-    """The field map of one box: the ``"*"`` entries overlaid with the box's own."""
-    return {**maps.get("*", {}), **maps.get(fourcc, {})}
+def box_map(maps: dict[str, Any], fourcc: str, flat: dict[str, str] | None = None) -> dict[str, Any]:
+    """The field map of one box: the ``"*"`` entries overlaid with the box's own. With ``flat`` (the shared
+    ``tools/oracle_maps`` map) ``maps`` is ``{"shared": {fourcc | "*": [oracle names]}, "box": {...}}``: the
+    listed names take their target from ``flat`` and ``box`` keeps the box-specific and value-converting entries
+    (#1119). Without ``flat`` ``maps`` is the plain per-fourcc dict."""
+    if flat is None:
+        return {**maps.get("*", {}), **maps.get(fourcc, {})}
+    box, shared = maps["box"], maps.get("shared", {})
+
+    def one(key: str) -> dict[str, Any]:
+        return {**{n: flat[n] for n in shared.get(key, [])}, **box.get(key, {})}
+
+    return {**one("*"), **one(fourcc)}
 
 
 def run(

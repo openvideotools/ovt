@@ -105,6 +105,8 @@ android {
         versionCode = ovtVersionCodeBase // AAB: abiIndex 0; the per-ABI APKs get theirs in androidComponents below
         versionName = ovtVersion
         resValue("string", "app_name", ovtProductName)
+        // Instrumentation tests (src/androidTest, WI-A.450 on): ./gradlew :app:connectedFossDebugAndroidTest.
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // No ndk.abiFilters: AGP rejects them next to splits.abi, and the Qt build produces only ovt.abis anyway.
     }
 
@@ -124,6 +126,11 @@ android {
     productFlavors {
         create("foss") { dimension = "distribution" }
         create("play") { dimension = "distribution" }
+    }
+
+    // WI-0.053: the on-demand codec pack (Play Feature Delivery); present only when settings.gradle.kts included it.
+    if (rootProject.findProject(":codecpack") != null) {
+        dynamicFeatures += setOf(":codecpack")
     }
 
     buildTypes {
@@ -193,13 +200,13 @@ val qtCMakeArguments =
         // -ovt triplet from ANDROID_ABI) -> vcpkg -> the pinned NDK's android.toolchain.cmake.
         "-DQT_CHAINLOAD_TOOLCHAIN_FILE=$ovtRoot/cmake/toolchains/android-vcpkg.cmake",
         "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$ndkDir/build/cmake/android.toolchain.cmake",
-        // §13.4.2: GUI shell on, CLI off. The renderer (WI-A.401), the aom plugin and the codec-pack plugins
-        // (WI-0.053) join with the work items that put them in the APK; WI-0.050 ships the empty window only.
+        // §13.4.2: GUI shell on, CLI off. The renderer is in the APK since WI-A.403 (the Picture panel's EMBEDDED
+        // mode); the aom plugin and the codec-pack plugins (WI-0.053) join with the work items that put them in it.
         "-DOVT_BUILD_GUI=ON",
         "-DOVT_BUILD_CLI=OFF",
         "-DOVT_BUILD_TESTS=OFF",
         "-DOVT_BUILD_PYTHON=OFF",
-        "-DOVT_BUILD_RENDER=OFF",
+        "-DOVT_BUILD_RENDER=ON",
         "-DOVT_BUILD_PLUGIN_AOM=OFF",
         "-DOVT_BUILD_PLUGIN_DE265=OFF",
         "-DOVT_BUILD_PLUGIN_FFMPEG=OFF",
@@ -285,6 +292,10 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.androidx.activity.ktx)
+    testImplementation(libs.junit)
+    androidTestImplementation(libs.androidx.test.core)
+    androidTestImplementation(libs.androidx.test.runner)
+    androidTestImplementation(libs.androidx.test.ext.junit)
     // The AAR of the Qt build. Qt writes it next to the ovt_studio target, in app/android-build-ovt_studio/ of the
     // build tree, not at the top where the plugin's own dependency looks (SPEC-ASSUMPTION(#355)). A
     // fileTree is resolved when the classpath is, after preBuild -> QtBuildTask has produced the file.

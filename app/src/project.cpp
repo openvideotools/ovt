@@ -7,12 +7,14 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QMutex>
 #include <QMutexLocker>
 #include <QProcess>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QUrl>
 #include <QVariantMap>
 
@@ -21,6 +23,8 @@
 #include <span>
 #include <utility>
 
+#include "dual_view_controller.h"
+#include "overlay_modes.h"
 #include "platform/platform.h"
 #include "settings.h"
 
@@ -37,6 +41,16 @@ QString key(const char* name) {
 
 bool is_uri(const QString& path) {
   return path.startsWith(QLatin1String("content://"));
+}
+
+// Display names of content:// documents, as the Android shell reports them (GUI thread and job threads read it).
+struct UriNames {
+  QMutex mutex;
+  QHash<QString, QString> names;
+};
+UriNames& uri_names() {
+  static UriNames instance;
+  return instance;
 }
 
 QJsonObject load_schema(QString* error) {
@@ -95,6 +109,33 @@ QMutex g_preview_mutex;
 QImage g_preview_image;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): guarded by g_preview_mutex
 
 }  // namespace
+
+void setUriDisplayName(const QString& uri, const QString& name) {
+  if (!is_uri(uri) || name.isEmpty()) {
+    return;
+  }
+  UriNames& registry = uri_names();
+  const QMutexLocker lock(&registry.mutex);
+  registry.names.insert(uri, name);
+}
+
+QString uriDisplayName(const QString& path) {
+  if (!is_uri(path)) {
+    return QFileInfo(path).fileName();
+  }
+  {
+    UriNames& registry = uri_names();
+    const QMutexLocker lock(&registry.mutex);
+    const auto it = registry.names.constFind(path);
+    if (it != registry.names.constEnd()) {
+      return *it;
+    }
+  }
+  // content://authority/document/primary%3AMovies%2Fclip.mp4 -> "clip.mp4"; an opaque id stays as it is.
+  QString tail = QUrl::fromPercentEncoding(path.section(QLatin1Char('/'), -1).toUtf8());
+  tail = tail.section(QLatin1Char('/'), -1).section(QLatin1Char(':'), -1);
+  return tail.isEmpty() ? path : tail;
+}
 
 QString roleName(FileRole role) {
   switch (role) {
@@ -225,7 +266,7 @@ QVariantList Project::fileList() const {
   for (const ProjectFile& f : files_) {
     list.push_back(QVariantMap{{key("id"), f.id},
                                {key("path"), f.path},
-                               {key("name"), is_uri(f.path) ? f.path : QFileInfo(f.path).fileName()},
+                               {key("name"), uriDisplayName(f.path)},
                                {key("role"), roleName(f.role)},
                                {key("trackIndex"), f.track_index},
                                {key("errorCode"), f.error_code},
@@ -266,7 +307,11 @@ QString Project::addFile(const QString& path, FileRole role, int track_index, st
 }
 
 bool Project::removeFile(const QString& id) {
-  const auto it = std::ranges::find(files_, id, &ProjectFile::id);
+  if (file(id) == nullptr) {
+    return false;
+  }
+  Q_EMIT fileClosing(id);
+  const auto it = std::ranges::find(files_, id, &ProjectFile::id);  // a slot may not change files_, but re-find
   if (it == files_.end()) {
     return false;
   }
@@ -317,6 +362,24 @@ void Project::noteSourceHash(const QString& id, const QString& hex) {
   }
 }
 
+void Project::setFileError(const QString& id, const QString& code, const QString& message) {
+  const auto it = std::ranges::find(files_, id, &ProjectFile::id);
+  if (it == files_.end()) {
+    return;
+  }
+  it->error_code = code;
+  it->error_message = message;
+  raise(code, QStringLiteral("Error"), message);
+  Q_EMIT filesChanged();
+}
+
+void Project::closingAll() {
+  const QVector<ProjectFile> closing = files_;
+  for (const ProjectFile& f : closing) {
+    Q_EMIT fileClosing(f.id);
+  }
+}
+
 void Project::openFile(const QString& path_or_url) {
   const QString path = normalise(path_or_url);
   if (path.endsWith(QLatin1String(".ovtproj"), Qt::CaseInsensitive)) {
@@ -328,6 +391,11 @@ void Project::openFile(const QString& path_or_url) {
   } else {
     Q_EMIT secondFileRequested(normalise(path_or_url));
   }
+}
+
+void Project::openDocument(const QString& uri, const QString& display_name) {
+  setUriDisplayName(uri, display_name);
+  openFile(uri);
 }
 
 void Project::openReference(const QString& path_or_url) {
@@ -346,6 +414,7 @@ void Project::openAs(const QString& path_or_url, int choice) {
     return;
   }
   if (choice == Replace) {
+    closingAll();
     files_.clear();
     active_file_.clear();
     Q_EMIT fileOpened(addFile(path_or_url, FileRole::Single));
@@ -380,13 +449,95 @@ bool Project::launchNewWindow(const QString& path_or_url) {
 }
 
 void Project::closeAll() {
+  closingAll();
   files_.clear();
   active_file_.clear();
   path_.clear();
   sections_ = {};
+  for (const PanelStateEntry& entry : panel_states_) {
+    applyPanelState(entry);
+  }
   setDirty(false);
   Q_EMIT pathChanged();
   Q_EMIT filesChanged();
+}
+
+QJsonObject Project::panelStateObject() const {
+  QJsonObject out = sections_.value(key("panel_state")).toObject();  // sections nobody registered stay as read
+  for (const PanelStateEntry& entry : panel_states_) {
+    out.insert(entry.name, entry.write());
+  }
+  return out;
+}
+
+void Project::applyPanelState(const PanelStateEntry& entry) {
+  const QScopedValueRollback<bool> applying(applying_panel_state_, true);  // loading is not a user change
+  entry.read(sections_.value(key("panel_state")).toObject().value(entry.name).toObject());
+  // The baseline notePanelStateChanged compares with is what the panel now writes (normalised), so a project that
+  // lacks the section, or holds a partial one, is not dirty by the panel's first non-persisted change.
+  QJsonObject stored = sections_.value(key("panel_state")).toObject();
+  stored.insert(entry.name, entry.write());
+  sections_.insert(key("panel_state"), stored);
+}
+
+QVariantMap Project::panelState() const {
+  return panelStateObject().toVariantMap();
+}
+
+void Project::registerPanelState(const QString& name, PanelStateWriter write, PanelStateReader read,
+                                 const QObject* owner) {
+  unregisterPanelState(name);
+  panel_states_.push_back({name, std::move(write), std::move(read), owner});
+  applyPanelState(panel_states_.back());
+}
+
+void Project::unregisterPanelState(const QString& name, const QObject* owner) {
+  std::erase_if(panel_states_,
+                [&](const PanelStateEntry& e) { return e.name == name && (owner == nullptr || e.owner == owner); });
+}
+
+void Project::notePanelStateChanged(const QString& name) {
+  if (applying_panel_state_) {
+    return;
+  }
+  for (const PanelStateEntry& entry : panel_states_) {
+    if (entry.name != name) {
+      continue;
+    }
+    QJsonObject stored = sections_.value(key("panel_state")).toObject();
+    const QJsonObject now = entry.write();
+    if (stored.value(name).toObject() != now) {
+      stored.insert(name, now);
+      sections_.insert(key("panel_state"), stored);
+      setDirty(true);
+    }
+    return;
+  }
+}
+
+void Project::attachOverlayModes(OverlayModes* modes) {
+  if (modes == nullptr) {
+    return;
+  }
+  // §11.2.6 (#1227, rc112): the section is named overlay_modes.
+  const QString name = QStringLiteral("overlay_modes");
+  registerPanelState(
+      name, [modes] { return modes->toJson(); }, [modes](const QJsonObject& o) { modes->fromJson(o); }, modes);
+  connect(modes, &OverlayModes::changed, this, [this, name] { notePanelStateChanged(name); });
+  connect(modes, &QObject::destroyed, this, [this, name, modes] { unregisterPanelState(name, modes); });
+}
+
+void Project::attachDualView(DualViewController* dual) {
+  if (dual == nullptr) {
+    return;
+  }
+  // §11.2.6 (#1227, rc112): with several Picture panels the last one to attach owns panel_state.dual.
+  const QString name = QStringLiteral("dual");
+  registerPanelState(
+      name, [dual] { return dual->toJson(); }, [dual](const QJsonObject& o) { dual->fromJson(o); }, dual);
+  connect(dual, &DualViewController::arrangementChanged, this, [this, name] { notePanelStateChanged(name); });
+  connect(dual, &DualViewController::locksChanged, this, [this, name] { notePanelStateChanged(name); });
+  connect(dual, &QObject::destroyed, this, [this, name, dual] { unregisterPanelState(name, dual); });
 }
 
 QJsonValue Project::section(const QString& name) const {
@@ -403,6 +554,9 @@ void Project::setSection(const QString& name, const QJsonValue& value) {
 
 QJsonObject Project::document(const QString& base_dir) const {
   QJsonObject doc = sections_;
+  if (!panel_states_.empty()) {
+    doc.insert(key("panel_state"), panelStateObject());
+  }
   doc.insert(key("ovtproj_version"), kProjectVersion);
   doc.insert(key("created"), iso(created_));
   doc.insert(key("modified"), iso(QDateTime::currentDateTimeUtc()));
@@ -498,6 +652,7 @@ bool Project::readDocument(const QString& path, const QString& base_dir, bool ma
     return false;
   }
   const QJsonObject obj = doc.object();
+  closingAll();
   files_.clear();
   next_id_ = 1;
   const QDir base(base_dir);
@@ -533,9 +688,23 @@ bool Project::readDocument(const QString& path, const QString& base_dir, bool ma
   for (const char* owned : {"ovtproj_version", "files", "active_file", "created", "modified", "app_version"}) {
     sections_.remove(key(owned));
   }
+  for (const PanelStateEntry& entry : panel_states_) {
+    applyPanelState(entry);
+  }
   setDirty(!mark_clean);
   Q_EMIT filesChanged();
+  openedAll();
   return true;
+}
+
+void Project::openedAll() {
+  // Raw YUV has no coded stream to index; a missing file stays in its error state.
+  const QVector<ProjectFile> loaded = files_;
+  for (const ProjectFile& f : loaded) {
+    if (f.error_code.isEmpty() && !f.raw_format.has_value()) {
+      Q_EMIT fileOpened(f.id);
+    }
+  }
 }
 
 bool Project::load(const QString& path) {
@@ -579,7 +748,9 @@ void Project::setAutosaveIntervalMs(int ms) {
 RecentFiles::RecentFiles() : RecentFiles(Platform::configDir()) {}
 
 RecentFiles::RecentFiles(const QString& config_dir, QObject* parent)
-    : QObject(parent), file_(QDir::cleanPath(config_dir) + QStringLiteral("/recent_files.json")) {
+    : QObject(parent),
+      file_(QDir::cleanPath(config_dir) + QStringLiteral("/recent_files.json")),
+      android_(Platform::isAndroid()) {
   load();
 }
 
@@ -587,7 +758,7 @@ QVariantList RecentFiles::entries() const {
   QVariantList list;
   for (const Entry& e : entries_) {
     list.push_back(QVariantMap{{key("path"), e.path},
-                               {key("name"), is_uri(e.path) ? e.path : QFileInfo(e.path).fileName()},
+                               {key("name"), uriDisplayName(e.path)},
                                {key("codec"), e.codec},
                                {key("lastOpened"), e.last_opened},
                                {key("pinned"), e.pinned}});
@@ -621,6 +792,27 @@ void RecentFiles::add(const QString& path, const QString& codec) {
   trim();
   save();
   Q_EMIT entriesChanged();
+}
+
+void RecentFiles::bind(QObject* project) {
+  if (project_ != nullptr) {
+    disconnect(project_, nullptr, this, nullptr);
+  }
+  project_ = nullptr;
+  // WI-1.454c's feed is desktop only; Android's Open Recent is WI-A.453c (#1273).
+  if (android_) {
+    return;
+  }
+  project_ = qobject_cast<Project*>(project);
+  if (project_ == nullptr) {
+    return;
+  }
+  connect(project_, &Project::fileOpened, this, [this](const QString& id) {
+    const ProjectFile* f = project_ != nullptr ? project_->file(id) : nullptr;
+    if (f != nullptr && f->error_code.isEmpty()) {
+      add(f->path);
+    }
+  });
 }
 
 void RecentFiles::remove(const QString& path) {
