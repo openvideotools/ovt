@@ -7,7 +7,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QFile>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 
 #include <algorithm>
 #include <atomic>
@@ -17,12 +19,15 @@
 #include <thread>
 #include <vector>
 
+#include "models/analysis_host.h"
 #include "models/hex_model.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_adapter.h"
 #include "ovt_model_generated.h"
+#include "project.h"
 #include "qt_test_app.h"
+#include "stream_session.h"
 #include "synthetic_index.h"
 
 namespace {
@@ -383,4 +388,101 @@ TEST_CASE("Hex search: a model destroyed while its job runs is not touched by th
   gate->released.store(true);
   REQUIRE(ovt::app::testing::spin_until([&] { return jobs.activeCount() == 0; }, 5000ms));
   QCoreApplication::processEvents();
+}
+
+// #1260: the app gave the Hex model no byte source. These tests go through the app's real session setup (Project,
+// JobsModel, StreamSessions over the core, bound as Main.qml binds them), not a hand-fed model.
+namespace {
+
+QString hex_fixture(const char* name) {
+  return QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/") + QString::fromLatin1(name);
+}
+
+QByteArray file_bytes(const QString& path) {
+  QFile file(path);
+  REQUIRE(file.open(QIODevice::ReadOnly));
+  return file.readAll();
+}
+
+struct HexApp {
+  QTemporaryDir dir;
+  Project project{dir.filePath(QStringLiteral("cfg"))};
+  JobsModel jobs{2};
+  AnalysisHost host{nullptr};
+  SelectionModel selection;
+  StreamSessions sessions{coreStreamApi()};
+  HexModel hex;
+
+  HexApp() {
+    sessions.bind(&project, &jobs, &host, &selection);
+    hex.setSessions(&sessions);
+  }
+
+  // Opens `path` and waits for its index.
+  void open(const QString& path) {
+    project.openFile(path);
+    StreamSession* session = sessions.session(project.activeFile());
+    REQUIRE(session != nullptr);
+    REQUIRE(ovt::app::testing::spin_until([&] { return session->state() != StreamSession::State::Indexing; }, 20s));
+    REQUIRE(session->state() == StreamSession::State::Ready);
+  }
+
+  // The model's bytes at the start of the file as hex text.
+  [[nodiscard]] QString head(int count) const { return hex.copyHex(0, count); }
+};
+
+QString hex_of(const QByteArray& bytes, int count) {
+  return QString::fromLatin1(bytes.left(count).toHex(' ')).toUpper();
+}
+
+}  // namespace
+
+TEST_CASE("HexModel: a file opened through the app shows its bytes (#1260)", "[fast][gui][hex]") {
+  ovt::app::testing::qt_app();
+  HexApp app;
+  CHECK_FALSE(app.hex.has_source());
+  const QString path = hex_fixture("hevc.mp4");  // a container
+  app.open(path);
+  const QByteArray expected = file_bytes(path);
+  REQUIRE(app.hex.has_source());
+  CHECK(app.hex.file_size() == static_cast<std::uint64_t>(expected.size()));
+  CHECK(app.hex.rowCount() == (expected.size() + 15) / 16);
+  CHECK(app.head(32).toUpper() == hex_of(expected, 32));
+}
+
+TEST_CASE("HexModel: a raw elementary stream has bytes too (#1260)", "[fast][gui][hex]") {
+  ovt::app::testing::qt_app();
+  for (const char* name : {"h264.264", "hevc.265", "av1.ivf"}) {
+    CAPTURE(name);
+    HexApp app;
+    const QString path = hex_fixture(name);
+    app.open(path);
+    const QByteArray expected = file_bytes(path);
+    REQUIRE(app.hex.has_source());
+    CHECK(app.hex.file_size() == static_cast<std::uint64_t>(expected.size()));
+    CHECK(app.head(16).toUpper() == hex_of(expected, 16));
+  }
+}
+
+TEST_CASE("HexModel: switching files and closing follow the active file (#1260)", "[fast][gui][hex]") {
+  ovt::app::testing::qt_app();
+  HexApp app;
+  const QString first = hex_fixture("h264.264");
+  const QString second = hex_fixture("hevc.mp4");
+  app.open(first);
+  const QString first_id = app.project.activeFile();
+  const std::shared_ptr<const ByteSource> held = app.sessions.activeBytes();  // like a running search job
+  REQUIRE(held != nullptr);
+  app.open(second);
+  CHECK(app.hex.file_size() == static_cast<std::uint64_t>(file_bytes(second).size()));
+  CHECK(app.head(16).toUpper() == hex_of(file_bytes(second), 16));
+  app.project.setActiveFile(first_id);
+  CHECK(app.hex.file_size() == static_cast<std::uint64_t>(file_bytes(first).size()));
+  CHECK(app.head(16).toUpper() == hex_of(file_bytes(first), 16));
+  app.project.closeAll();
+  CHECK_FALSE(app.hex.has_source());
+  // A holder that outlives the session reads nothing from the closed container.
+  std::uint8_t byte = 0;
+  CHECK(held->read(0, &byte, 1) == 0);
+  CHECK(held->size() == 0);
 }
