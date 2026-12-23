@@ -29,6 +29,9 @@ _ENUMS: dict[tuple[str, str], str] = {
     ("FrameInfo", "structure"): "PictureStructure",
     ("Diagnostic", "severity"): "Severity",
     ("SyntaxNode", "kind"): "SyntaxValueKind",
+    ("Block", "kind"): "BlockKind",
+    ("Block", "pred"): "PredKind",
+    ("PlaneRef", "stage"): "PlaneStage",
 }
 
 _SKIP = {"Init", "GetRootAs", "SizeOf"}
