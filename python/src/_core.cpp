@@ -30,98 +30,20 @@
 #include <utility>
 #include <vector>
 
+#include "common.hpp"
 #include "ovt/ovt.h"
 
 namespace py = pybind11;
 
 namespace {
 
-// ---- errors (§12.4.2 OvtError, FR-API-103) ----------------------------------------------------------------------
-
-/// A failed C call: the status and the thread's last error, read right after the call (the next call clears it).
-struct StatusError : std::runtime_error {
-  StatusError(ovt_status s, const std::string& what, std::string diag)
-      : std::runtime_error(what), status(s), diagnostic_json(std::move(diag)) {}
-  ovt_status status;
-  std::string diagnostic_json;
-};
-
-[[noreturn]] void raise_status(ovt_status s, const char* call) {
-  const char* json = ovt_last_error_json();
-  std::string diag = json != nullptr ? json : "null";
-  throw StatusError(s, std::string(call) + ": " + ovt_status_string(s), std::move(diag));
-}
-
-void check(ovt_status s, const char* call) {
-  if (s != OVT_OK) {
-    raise_status(s, call);
-  }
-}
-
-/// Runs a C call with the GIL released and raises on failure.
-template <typename F>
-void call_nogil(const char* name, F&& f) {
-  ovt_status s = OVT_OK;
-  std::string diag;
-  {
-    const py::gil_scoped_release nogil;
-    s = f();
-    if (s != OVT_OK) {
-      const char* json = ovt_last_error_json();
-      diag = json != nullptr ? json : "null";
-    }
-  }
-  if (s != OVT_OK) {
-    throw StatusError(s, std::string(name) + ": " + ovt_status_string(s), std::move(diag));
-  }
-}
-
-// ---- caller-owned buffers --------------------------------------------------------------------------------------
-
-/// A caller-owned ovt_Buffer exposed through the buffer protocol (read-only, zero copy).
-class Buffer {
- public:
-  Buffer() = default;
-  explicit Buffer(ovt_Buffer b) : buf_(b) {}
-  Buffer(const Buffer&) = delete;
-  Buffer& operator=(const Buffer&) = delete;
-  Buffer(Buffer&&) = delete;
-  Buffer& operator=(Buffer&&) = delete;
-  ~Buffer() { ovt_buffer_free(&buf_); }
-  [[nodiscard]] const uint8_t* data() const { return buf_.data; }
-  [[nodiscard]] size_t size() const { return buf_.size; }
-  ovt_Buffer* out() { return &buf_; }
-
- private:
-  ovt_Buffer buf_{};
-};
-
-std::shared_ptr<Buffer> new_buffer() {
-  return std::make_shared<Buffer>();
-}
-
-py::bytes copy_bytes(ovt_Buffer b) {
-  return {reinterpret_cast<const char*>(b.data), b.size};  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-}
-
-// ---- busy guard (one thread at a time, §12.3.1 rule 4) -----------------------------------------------------------
-
-class BusyGuard {
- public:
-  BusyGuard(std::atomic<bool>& flag, const char* what) : flag_(flag) {
-    if (flag_.exchange(true)) {
-      throw std::runtime_error(std::string(what) + " is busy in another thread");
-    }
-  }
-  BusyGuard(const BusyGuard&) = delete;
-  BusyGuard& operator=(const BusyGuard&) = delete;
-  BusyGuard(BusyGuard&&) = delete;
-  BusyGuard& operator=(BusyGuard&&) = delete;
-  ~BusyGuard() { flag_.store(false); }
-
- private:
-  std::atomic<bool>& flag_;
-};
+using ovt_py::Buffer;
+using ovt_py::BusyGuard;
+using ovt_py::call_nogil;
+using ovt_py::check;
+using ovt_py::copy_bytes;
+using ovt_py::new_buffer;
+using ovt_py::StatusError;
 
 // ---- colour ------------------------------------------------------------------------------------------------------
 
@@ -425,16 +347,7 @@ py::object plane_view(const py::object& self, int index) {
   if (pv.data == nullptr) {
     return py::none();
   }
-  py::dtype dt;
-  if (pv.sample_bytes == 1) {
-    dt = py::dtype::of<uint8_t>();
-  } else if (pv.sample_bytes == 2) {
-    dt = pv.is_signed != 0 ? py::dtype::of<int16_t>() : py::dtype::of<uint16_t>();
-  } else if (pv.sample_bytes == 4) {
-    dt = pv.is_signed != 0 ? py::dtype::of<int32_t>() : py::dtype::of<uint32_t>();
-  } else {
-    throw std::runtime_error("unsupported plane sample size");
-  }
+  const py::dtype dt = ovt_py::plane_dtype(pv);
   const std::vector<py::ssize_t> shape{static_cast<py::ssize_t>(pv.height), static_cast<py::ssize_t>(pv.width)};
   const std::vector<py::ssize_t> strides{static_cast<py::ssize_t>(pv.stride_bytes),
                                          static_cast<py::ssize_t>(pv.sample_bytes)};
@@ -532,6 +445,18 @@ void set_logger(const std::optional<py::function>& fn) {
 }
 
 }  // namespace
+
+namespace ovt_py {
+
+StreamRef stream_ref(const py::object& stream) {
+  if (!py::isinstance<Stream>(stream)) {
+    throw py::type_error("expected an ovt._core.Stream");
+  }
+  auto& s = stream.cast<Stream&>();
+  return {s.get(), &s.busy()};
+}
+
+}  // namespace ovt_py
 
 PYBIND11_MODULE(_core, m) {  // NOLINT(misc-use-anonymous-namespace,readability-function-cognitive-complexity)
   m.doc() = "OVT C API bindings (chapter 12 §12.4.1). Use the ovt package, not this module.";
@@ -684,6 +609,8 @@ PYBIND11_MODULE(_core, m) {  // NOLINT(misc-use-anonymous-namespace,readability-
       .def("seek", &Decoder::seek, py::arg("display_index"))
       .def("next", &Decoder::next)
       .def("frame", &Decoder::frame, py::arg("display_index"));
+
+  ovt_py::register_analysis(m);
 
   // Drop the Python logger before the interpreter goes away; a late library log line then finds no sink.
   py::module_::import("atexit").attr("register")(py::cpp_function([] { set_logger(std::nullopt); }));

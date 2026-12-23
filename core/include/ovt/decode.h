@@ -117,6 +117,41 @@ OVT_API ovt_status ovt_decoder_open(ovt_Stream* stream, int prefer_hw, ovt_Decod
  * \<codec\> is h264, hevc, av1, vp9, vvc or mpeg2 and must match the stream. OVT_E_UNSUPPORTED for any other id.
  */
 OVT_API ovt_status ovt_decoder_open_with(ovt_Stream* stream, const char* decoder_id, ovt_Decoder** out) OVT_NOEXCEPT;
+
+/* Values of ovt_DecoderOptions.film_grain (WI-1.507d, #1207). */
+#define OVT_FILM_GRAIN_APPLY 0 /**< default: synthesise AV1 film grain (the libaom test vectors, chapter 14 §14.3) */
+#define OVT_FILM_GRAIN_SKIP 1  /**< output the pictures without grain (chapter 14 §14.5.3 grain-less references) */
+
+/**
+ * How ovt_decoder_open_ex() opens a decoder (§12.3.9; §12.3.1 rule 7: the caller sets struct_size to
+ * sizeof(ovt_DecoderOptions), members are only ever appended, and the library reads only the members a smaller
+ * struct_size covers). decoder_id, when not NULL, is owned by the caller and read only during the call.
+ */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef struct ovt_DecoderOptions {
+  uint32_t struct_size;   /**< sizeof(ovt_DecoderOptions), set by the caller */
+  uint8_t prefer_hw;      /**< 0 / 1 / 2 exactly as ovt_decoder_open() */
+  uint8_t film_grain;     /**< OVT_FILM_GRAIN_APPLY / OVT_FILM_GRAIN_SKIP */
+  uint8_t reserved[2];    /**< Zero. */
+  const char* decoder_id; /**< NULL: the decoder is chosen as by ovt_decoder_open(); else as by ovt_decoder_open_with()
+                               (prefer_hw is then ignored). At offset 8 on every ABI. */
+} ovt_DecoderOptions;
+
+/**
+ * ovt_decoder_open() / ovt_decoder_open_with() with options (WI-1.507d, #1207): ovt_decoder_open(s, hw, out) is
+ * open_ex with {prefer_hw = hw, film_grain = OVT_FILM_GRAIN_APPLY, decoder_id = NULL} and ovt_decoder_open_with(s, id,
+ * out) is open_ex with {decoder_id = id, film_grain = OVT_FILM_GRAIN_APPLY}; both are implemented through this
+ * function. OVT_E_INVALID_ARG for a NULL @p options or @p out, an unindexed or NULL stream, a struct_size below the v1
+ * size (a larger one is accepted and only the known members are read), prefer_hw or film_grain out of range, or
+ * non-zero reserved bytes; otherwise the statuses of the two functions above. OVT_FILM_GRAIN_SKIP on a non-AV1 stream
+ * is accepted and a no-op; on an AV1 stream the playback table must carry OVT_PLAYBACK_CAP_NO_FILM_GRAIN (chapter 07
+ * §7.6.3), else OVT_E_UNSUPPORTED with DEC-PLAY-0003 ("decoder %s cannot disable film grain") as the last error, at
+ * open and before any picture; with prefer_hw = 1 the AV1 path is then software only (the fallback is logged at level
+ * 2), with prefer_hw = 2 it is OVT_E_UNSUPPORTED with DEC-PLAY-0003, since hardware AV1 paths apply grain.
+ * @p options is owned by the caller and read only during the call; *out is owned by the caller (ovt_decoder_close()).
+ */
+OVT_API ovt_status ovt_decoder_open_ex(ovt_Stream* stream, const ovt_DecoderOptions* options,
+                                       ovt_Decoder** out) OVT_NOEXCEPT;
 /** The decoder in use, in the form ovt_decoder_open_with() takes ("ffmpeg:h264", "ffmpeg:hevc_videotoolbox",
  *  "dav1d"), for the status bar. Owned by the handle; "" for NULL. */
 OVT_API const char* ovt_decoder_id(const ovt_Decoder* decoder) OVT_NOEXCEPT;

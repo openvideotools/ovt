@@ -87,8 +87,14 @@ QtObject {
     function isEnabled(id) {
         if (id === "file.open" && openHandler)
             return true
+        // On Android Container as JSON… runs the Kotlin SAF export (WI-A.452b) instead of the Export dialog.
         if (id === "file.export.containerJson" && exportHandler)
             return Project.fileCount > 0
+        // File ▸ Export (WI-2.488): the items whose exporter can run now; the Export menu key opens the dialog.
+        if (id === "file.export.menu")
+            return true
+        if (id.indexOf("file.export.") === 0)
+            return ExportActions.enabledItems.indexOf(id) >= 0
         // Every panel but the Picture can be closed and re-opened (FR-GUI-001).
         if (id.indexOf("view.panels.") === 0)
             return id !== "view.panels.picture"

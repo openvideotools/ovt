@@ -1,17 +1,21 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// The normalisation pipeline without zimg (chapter 9 §9.2.4 steps 1, 4, 8; WI-3.301): configuration, geometry
-// checks, per-pair crop + bit-depth, and the `applied` description of what was done to each stream.
+// The normalisation pipeline (chapter 9 §9.2.4 steps 1-6, 8; WI-3.301, WI-3.302): configuration, geometry and
+// colour planning, per-pair crop, scale, chroma, bit depth, range and colour, and the `applied` description of what
+// was done to each stream.
 
 #include "metrics/normalize/pipeline.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <string>
 #include <utility>
 
 #include <nlohmann/json.hpp>
+
+#include "metrics/normalize/resample_area.h"
 
 namespace ovt::metrics {
 
@@ -47,6 +51,7 @@ std::optional<Rect> rect_from(const Json& j) {
 }
 
 Json stream_json(const PictureView& cropped, const Rect& window, uint8_t in_depth, uint8_t out_depth, double fps) {
+  // `cropped` is the geometry and colour after the plan; `window` is the crop in coded coordinates.
   Json j;
   j["bit_depth"] = out_depth;
   j["bit_depth_source"] = in_depth;
@@ -62,6 +67,201 @@ Json stream_json(const PictureView& cropped, const Rect& window, uint8_t in_dept
     j["fps"] = fps;
   }
   return j;
+}
+
+uint32_t sub_shift(uint8_t chroma_format, bool horizontal) noexcept {
+  if (chroma_format == 1) {
+    return 1U;
+  }
+  return (chroma_format == 2 && horizontal) ? 1U : 0U;
+}
+
+uint32_t plane_dim(uint32_t luma, uint8_t chroma_format, uint8_t plane, bool horizontal) noexcept {
+  if (plane == 0) {
+    return luma;
+  }
+  const uint32_t sh = sub_shift(chroma_format, horizontal);
+  return (luma + (1U << sh) - 1U) >> sh;
+}
+
+// A stream that signals 2 (unspecified) is described by `colour.assume_unknown_as` (§9.2.4); H.273 matrix 0 is only
+// valid for 4:4:4 (GBR), so it is unspecified for anything else. Returns true when a field was assumed.
+bool resolve_unspecified(ovt_ColorDescription& c, uint8_t chroma_format, const AssumedColour& a) noexcept {
+  bool assumed = false;
+  if (c.primaries == 2) {
+    c.primaries = a.primaries;
+    assumed = true;
+  }
+  if (c.transfer == 2) {
+    c.transfer = a.transfer;
+    assumed = true;
+  }
+  if (c.matrix == 2 || (c.matrix == 0 && chroma_format != 3 && chroma_format != 0)) {
+    c.matrix = a.matrix;
+    assumed = true;
+  }
+  return assumed;
+}
+
+ZimgFormat zimg_format_of(const PictureView& v) {
+  ZimgFormat f;
+  f.width = v.width;
+  f.height = v.height;
+  f.chroma_format = v.chroma_format;
+  f.bit_depth = v.bit_depth;
+  f.matrix = v.color.matrix;
+  f.primaries = v.color.primaries;
+  f.transfer = v.color.transfer;
+  f.full_range = v.color.full_range != 0;
+  f.chroma_siting = v.color.chroma_siting;
+  return f;
+}
+
+// Sets the plane geometry of `v` from its luma size and chroma format.
+void set_geometry(PictureView& v, uint32_t w, uint32_t h, uint8_t chroma_format) {
+  v.width = w;
+  v.height = h;
+  v.chroma_format = chroma_format;
+  for (uint8_t p = 0; p < 3; ++p) {
+    // NOLINTBEGIN(cppcoreguidelines-pro-bounds-constant-array-index): p < 3
+    v.plane_w.at(p) = p < v.planes() ? plane_dim(w, chroma_format, p, true) : 0;
+    v.plane_h.at(p) = p < v.planes() ? plane_dim(h, chroma_format, p, false) : 0;
+    // NOLINTEND(cppcoreguidelines-pro-bounds-constant-array-index)
+  }
+}
+
+ZimgParams zimg_params(const NormalizeConfig& cfg, bool chroma_changes, bool fallback_bicubic) {
+  ZimgParams p;
+  const ScaleKernel kernel = fallback_bicubic ? ScaleKernel::Bicubic : cfg.scale_kernel;
+  if (kernel == ScaleKernel::Lanczos) {
+    p.filter = ResizeFilter::Lanczos;
+    p.filter_a = cfg.lanczos_taps;
+    p.has_filter_params = true;
+  } else {
+    p.filter = ResizeFilter::Bicubic;
+    p.filter_a = cfg.bicubic_b;
+    p.filter_b = cfg.bicubic_c;
+    p.has_filter_params = true;
+  }
+  // One graph resamples luma, and chroma by its own filter: the chroma_upsample kernel when the subsampling changes,
+  // else scale.chroma_kernel (one graph per stream, §9.2.4 "zimg usage").
+  if (chroma_changes) {
+    p.filter_uv = cfg.chroma_upsample_kernel;
+    if (p.filter_uv == ResizeFilter::Bicubic) {
+      p.filter_a_uv = cfg.bicubic_b;
+      p.filter_b_uv = cfg.bicubic_c;
+      p.has_filter_params_uv = true;
+    } else if (p.filter_uv == ResizeFilter::Lanczos) {
+      p.filter_a_uv = cfg.lanczos_taps;
+      p.has_filter_params_uv = true;
+    }
+  } else if (cfg.chroma_scale_bilinear) {
+    p.filter_uv = ResizeFilter::Bilinear;
+  } else {
+    p.filter_uv = p.filter;
+    p.filter_a_uv = p.filter_a;
+    p.filter_b_uv = p.filter_b;
+    p.has_filter_params_uv = p.has_filter_params;
+  }
+  p.dither = cfg.dither;
+  return p;
+}
+
+// A promoted stream is shifted (step 4) before the graph, which runs at the output depth; when `fixed`
+// lowers the depth the graph runs at the source depth and step 4 follows. `auto` chroma_upsample up-samples nothing
+// here; `applied.scale` and `applied.colour` carry the kernel and the dither.
+// The target every stream is brought to (§9.2.4): the reference's cropped size, chroma format, range and colour
+// description, unless a config key forces one.
+struct PlanTarget {
+  ovt_ColorDescription color{};
+  uint8_t chroma = 1;
+  uint32_t width = 0;
+  uint32_t height = 0;
+  bool area_fallback = false;  // area was requested for an upscale
+};
+
+Result<void> plan_stream(const NormalizeConfig& cfg, const PlanTarget& tgt, ZimgGraphCache& cache, const PictureView& v,
+                         const ovt_ColorDescription& col, uint8_t work_depth, StreamPlan& sp) {
+  const ovt_ColorDescription& target = tgt.color;
+  sp.out = v;
+  sp.out.color = col;
+  sp.out.color.full_range = target.full_range;
+  sp.out.color.primaries = target.primaries;
+  sp.out.color.transfer = target.transfer;
+  sp.out.color.matrix = target.matrix;
+  uint32_t cur_w = v.width;
+  uint32_t cur_h = v.height;
+  if ((cur_w != tgt.width || cur_h != tgt.height) && cfg.scale_kernel == ScaleKernel::Area && !tgt.area_fallback) {
+    sp.area = true;
+    sp.area_w = tgt.width;
+    sp.area_h = tgt.height;
+    cur_w = tgt.width;
+    cur_h = tgt.height;
+  }
+  const bool resize = cur_w != tgt.width || cur_h != tgt.height;
+  const bool chroma_change = v.chroma_format != tgt.chroma;
+  const bool range_change = (col.full_range != 0) != (target.full_range != 0);
+  const bool colour_change =
+      col.matrix != target.matrix || col.primaries != target.primaries || col.transfer != target.transfer;
+  uint8_t src_siting = col.chroma_siting;
+  if (chroma_change && cfg.chroma_upsample_siting != 0) {
+    src_siting = cfg.chroma_upsample_siting;
+  }
+  const bool subsampled = tgt.chroma == 1 || tgt.chroma == 2;
+  const uint8_t dst_siting = subsampled ? target.chroma_siting : uint8_t{0};
+  const bool siting_change = subsampled && !chroma_change && src_siting != 0 && target.chroma_siting != 0 &&
+                             src_siting != target.chroma_siting;
+  set_geometry(sp.out, tgt.width, tgt.height, tgt.chroma);
+  sp.out.color.chroma_siting = dst_siting;
+  sp.out.color.chroma_format = tgt.chroma;
+  if (!resize && !chroma_change && !range_change && !colour_change && !siting_change) {
+    return Result<void>::ok();
+  }
+  ZimgFormat src_f = zimg_format_of(v);
+  src_f.bit_depth = work_depth;  // the graph runs at the stream's working depth, source = destination
+  src_f.width = cur_w;
+  src_f.height = cur_h;
+  src_f.matrix = col.matrix;
+  src_f.primaries = col.primaries;
+  src_f.transfer = col.transfer;
+  src_f.chroma_siting = src_siting;
+  ZimgFormat dst_f = src_f;
+  dst_f.width = tgt.width;
+  dst_f.height = tgt.height;
+  dst_f.chroma_format = tgt.chroma;
+  dst_f.matrix = target.matrix;
+  dst_f.primaries = target.primaries;
+  dst_f.transfer = target.transfer;
+  dst_f.full_range = target.full_range != 0;
+  dst_f.chroma_siting = dst_siting;
+  auto g = cache.get(src_f, dst_f, zimg_params(cfg, chroma_change, tgt.area_fallback));
+  if (!g) {
+    return Result<void>::error(g.status(), g.message());
+  }
+  sp.graph = g.value();
+  return Result<void>::ok();
+}
+
+std::string assumed_message(const char* who, const ovt_ColorDescription& c) {
+  return std::string(who) + ": colour description unspecified; assuming primaries " + std::to_string(c.primaries) +
+         " transfer " + std::to_string(c.transfer) + " matrix " + std::to_string(c.matrix);
+}
+
+PlanTarget plan_target(const NormalizeConfig& cfg, const PictureView& r, const ovt_ColorDescription& ref_col) {
+  PlanTarget t;
+  t.color = ref_col;
+  if (cfg.colour_explicit) {
+    t.color.primaries = cfg.colour_primaries;
+    t.color.transfer = cfg.colour_transfer;
+    t.color.matrix = cfg.colour_matrix;
+  }
+  if (cfg.range != RangeTarget::Reference) {
+    t.color.full_range = cfg.range == RangeTarget::Full ? 1 : 0;
+  }
+  t.chroma = cfg.chroma_upsample == "always" ? uint8_t{3} : r.chroma_format;
+  t.width = r.width;
+  t.height = r.height;
+  return t;
 }
 
 }  // namespace
@@ -80,11 +280,37 @@ Result<NormalizeConfig> normalize_config_from_json(const Json& resolved) {
     if (crop.contains("dist")) {
       c.dist_crop = rect_from(crop["dist"]);
     }
+    const Json sc = resolved.value("scale", Json::object());
+    const std::string kernel = sc.value("kernel", std::string("bicubic"));
+    c.scale_kernel = kernel == "lanczos" ? ScaleKernel::Lanczos
+                     : kernel == "area"  ? ScaleKernel::Area
+                                         : ScaleKernel::Bicubic;
+    c.bicubic_b = sc.value("bicubic_b", 0.3333333333);
+    c.bicubic_c = sc.value("bicubic_c", 0.3333333333);
+    c.lanczos_taps = sc.value("lanczos_taps", 3);
+    c.chroma_scale_bilinear = sc.value("chroma_kernel", std::string("same")) == "bilinear";
     const Json bd = resolved.value("bit_depth", Json::object());
     const std::string rule = bd.value("rule", std::string("promote_lower"));
     c.bit_depth_rule = rule == "fixed" ? BitDepthRule::Fixed : BitDepthRule::PromoteLower;
     c.fixed_depth = static_cast<uint8_t>(bd.value("fixed_depth", 10));
-    c.chroma_upsample = resolved.value("chroma_upsample", Json::object()).value("enabled", std::string("auto"));
+    const Json cu = resolved.value("chroma_upsample", Json::object());
+    c.chroma_upsample = cu.value("enabled", std::string("auto"));
+    c.chroma_upsample_kernel = resize_filter_from_string(cu.value("kernel", std::string("bicubic")));
+    const std::string siting = cu.value("siting", std::string("from_stream"));
+    c.chroma_upsample_siting = siting == "left" ? 1 : siting == "center" ? 2 : siting == "top_left" ? 3 : 0;
+    const std::string range = resolved.value("range", std::string("reference"));
+    c.range = range == "limited" ? RangeTarget::Limited : range == "full" ? RangeTarget::Full : RangeTarget::Reference;
+    const Json col = resolved.value("colour", Json::object());
+    c.colour_explicit = col.value("target", std::string("reference")) == "explicit";
+    c.colour_primaries = static_cast<uint8_t>(col.value("primaries", 1));
+    c.colour_transfer = static_cast<uint8_t>(col.value("transfer", 1));
+    c.colour_matrix = static_cast<uint8_t>(col.value("matrix", 1));
+    c.dither = dither_from_string(col.value("dither", std::string("error_diffusion")));
+    const Json as = col.value("assume_unknown_as", Json::object());
+    c.assume_unknown.primaries = static_cast<uint8_t>(as.value("primaries", 1));
+    c.assume_unknown.transfer = static_cast<uint8_t>(as.value("transfer", 1));
+    c.assume_unknown.matrix = static_cast<uint8_t>(as.value("matrix", 1));
+    c.assume_unknown.full_range = as.value("full_range", 0) != 0;
     const Json fr = resolved.value("frame_rate", Json::object());
     const std::string policy = fr.value("policy", std::string("match_timestamps"));
     c.pairing.policy = policy == "refuse"                  ? FrameRatePolicy::Refuse
@@ -111,18 +337,14 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
   }
   const PictureView& r = ref_c.value();
   const PictureView& d = dist_c.value();
-  if (r.chroma_format != d.chroma_format) {
+  const bool always = cfg.chroma_upsample == "always";
+  if (r.chroma_format != d.chroma_format && !always) {
     return R::error(OVT_E_UNSUPPORTED, "VQ-NORM-0003: chroma formats differ (" + std::to_string(r.chroma_format) +
                                            " vs " + std::to_string(d.chroma_format) +
                                            "); set chroma_upsample.enabled = always to compare in 4:4:4");
   }
-  if (cfg.chroma_upsample == "always") {
-    return R::error(OVT_E_UNSUPPORTED, "chroma_upsample.enabled = always needs the zimg stage (WI-3.302)");
-  }
-  if (r.width != d.width || r.height != d.height) {
-    return R::error(OVT_E_UNSUPPORTED, "cropped sizes differ (" + std::to_string(r.width) + "x" +
-                                           std::to_string(r.height) + " vs " + std::to_string(d.width) + "x" +
-                                           std::to_string(d.height) + "); scaling needs the zimg stage (WI-3.302)");
+  if (always && (r.chroma_format == 0 || d.chroma_format == 0)) {
+    return R::error(OVT_E_UNSUPPORTED, "chroma_upsample.enabled = always needs both streams to have chroma planes");
   }
   auto depths = resolve_bit_depth(cfg.bit_depth_rule, cfg.fixed_depth, r.bit_depth, d.bit_depth);
   if (!depths) {
@@ -137,23 +359,130 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
   p.dist_window_ = window_of(dist_first, cfg.honour_container_crop, cfg.dist_crop);
   p.ref_in_depth_ = r.bit_depth;
   p.dist_in_depth_ = d.bit_depth;
+
+  ovt_ColorDescription ref_col = r.color;
+  ovt_ColorDescription dist_col = d.color;
+  if (resolve_unspecified(ref_col, r.chroma_format, cfg.assume_unknown)) {
+    p.notes_.push_back({"VQ-NORM-0001", assumed_message("reference", ref_col)});
+  }
+  if (resolve_unspecified(dist_col, d.chroma_format, cfg.assume_unknown)) {
+    p.notes_.push_back({"VQ-NORM-0001", assumed_message("distorted", dist_col)});
+  }
+  PlanTarget tgt = plan_target(cfg, r, ref_col);
+
+  // Dist is scaled with `area` only for a downscale; any upscale uses bicubic and the report says so (§9.2.4).
+  if ((d.width != r.width || d.height != r.height) && cfg.scale_kernel == ScaleKernel::Area &&
+      !area_supported(d.width, d.height, r.width, r.height)) {
+    tgt.area_fallback = true;
+    p.scale_note_ = "area requested, upscale \xe2\x86\x92 bicubic";
+    p.notes_.push_back({"VQ-NORM-0002", "scale kernel area requested for upscale; using bicubic"});
+  }
+  if (cfg.scale_kernel == ScaleKernel::Lanczos) {
+    p.scale_kernel_ = "lanczos";
+  } else if (cfg.scale_kernel == ScaleKernel::Area && !tgt.area_fallback) {
+    p.scale_kernel_ = "area";
+  } else {
+    p.scale_kernel_ = "bicubic";
+  }
+
+  auto st = plan_stream(cfg, tgt, *p.cache_, r, ref_col, std::max(r.bit_depth, p.depths_.ref), p.ref_plan_);
+  if (!st) {
+    return R::error(st.status(), "reference: " + st.message());
+  }
+  st = plan_stream(cfg, tgt, *p.cache_, d, dist_col, std::max(d.bit_depth, p.depths_.dist), p.dist_plan_);
+  if (!st) {
+    return R::error(st.status(), "distorted: " + st.message());
+  }
   return R::ok(std::move(p));
 }
 
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index): the C
 // ABI struct has plain arrays; p < 3.
 Result<void> NormalizationPipeline::normalize_one(const PictureView& in, const std::optional<Rect>& user_crop,
-                                                  uint8_t target, const PictureView& first,
+                                                  uint8_t target, const PictureView& first, const StreamPlan& plan,
                                                   NormalizedFrame& out) const {
   auto cropped = crop_picture(in, cfg_.honour_container_crop, user_crop);
   if (!cropped) {
     return Result<void>::error(cropped.status(), cropped.message());
   }
-  const PictureView& v = cropped.value();
-  if (v.width != first.width || v.height != first.height || v.chroma_format != first.chroma_format ||
-      v.bit_depth != first.bit_depth) {
+  const PictureView& v0 = cropped.value();
+  if (v0.width != first.width || v0.height != first.height || v0.chroma_format != first.chroma_format ||
+      v0.bit_depth != first.bit_depth) {
     return Result<void>::error(OVT_E_INVALID_ARG, "normalize: picture geometry changed mid-stream");
   }
+  PictureView v = v0;
+  if (target > v.bit_depth) {  // step 4 before the graph when the stream is promoted
+    PictureView next = v;
+    next.bit_depth = target;
+    next.sample_bytes = static_cast<uint8_t>(bytes_for(target));
+    for (uint8_t p = 0; p < v.planes(); ++p) {
+      const size_t row = static_cast<size_t>(v.plane_w.at(p)) * next.sample_bytes;
+      out.promoted_.at(p).assign(row * v.plane_h.at(p), 0);
+      PlaneConvert c;
+      c.src = v.data.at(p);
+      c.src_stride = v.stride.at(p);
+      c.src_bytes = v.sample_bytes;
+      c.src_depth = v.bit_depth;
+      c.dst = out.promoted_.at(p).data();
+      c.dst_stride = static_cast<ptrdiff_t>(row);
+      c.dst_bytes = next.sample_bytes;
+      c.dst_depth = target;
+      c.width = v.plane_w.at(p);
+      c.height = v.plane_h.at(p);
+      convert_bit_depth(c);
+      next.data.at(p) = out.promoted_.at(p).data();
+      next.stride.at(p) = static_cast<ptrdiff_t>(row);
+    }
+    v = next;
+  }
+  const uint32_t in_bytes = v.sample_bytes;
+  if (plan.area) {  // step 2, own box filter
+    PictureView next = v;
+    set_geometry(next, plan.area_w, plan.area_h, v.chroma_format);
+    for (uint8_t p = 0; p < v.planes(); ++p) {
+      const size_t row = static_cast<size_t>(next.plane_w.at(p)) * in_bytes;
+      out.area_.at(p).assign(row * next.plane_h.at(p), 0);
+      AreaPlane ap;
+      ap.src = v.data.at(p);
+      ap.src_stride = v.stride.at(p);
+      ap.src_w = v.plane_w.at(p);
+      ap.src_h = v.plane_h.at(p);
+      ap.dst = out.area_.at(p).data();
+      ap.dst_stride = static_cast<ptrdiff_t>(row);
+      ap.dst_w = next.plane_w.at(p);
+      ap.dst_h = next.plane_h.at(p);
+      ap.sample_bytes = in_bytes;
+      resample_area(ap);
+      next.data.at(p) = out.area_.at(p).data();
+      next.stride.at(p) = static_cast<ptrdiff_t>(row);
+    }
+    v = next;
+  }
+  if (plan.graph) {  // steps 2, 3, 5, 6 through zimg
+    const ZimgFormat& df = plan.graph->dst_format();
+    PictureView next = v;
+    set_geometry(next, df.width, df.height, df.chroma_format);
+    ConstPlanes sp;
+    MutPlanes dp;
+    for (uint8_t p = 0; p < next.planes(); ++p) {
+      const size_t row = static_cast<size_t>(next.plane_w.at(p)) * in_bytes;
+      out.zimg_.at(p).assign(row * next.plane_h.at(p), 0);
+      next.data.at(p) = out.zimg_.at(p).data();
+      next.stride.at(p) = static_cast<ptrdiff_t>(row);
+      dp.data.at(p) = out.zimg_.at(p).data();
+      dp.stride.at(p) = static_cast<ptrdiff_t>(row);
+    }
+    for (uint8_t p = 0; p < v.planes(); ++p) {
+      sp.data.at(p) = v.data.at(p);
+      sp.stride.at(p) = v.stride.at(p);
+    }
+    auto st = plan.graph->process(sp, dp, out.tmp_);
+    if (!st) {
+      return st;
+    }
+    v = next;
+  }
+  v.color = plan.out.color;
   const uint32_t dst_bytes = bytes_for(target);
   ovt_MetricPlanes mp{};
   mp.struct_size = sizeof(ovt_MetricPlanes);
@@ -199,17 +528,23 @@ Result<void> NormalizationPipeline::normalize_one(const PictureView& in, const s
 
 Result<void> NormalizationPipeline::normalize_pair(const PictureView& ref, const PictureView& dist,
                                                    NormalizedFrame& ref_out, NormalizedFrame& dist_out) const {
-  auto st = normalize_one(ref, cfg_.ref_crop, depths_.ref, ref_first_, ref_out);
+  auto st = normalize_one(ref, cfg_.ref_crop, depths_.ref, ref_first_, ref_plan_, ref_out);
   if (!st) {
     return st;
   }
-  return normalize_one(dist, cfg_.dist_crop, depths_.dist, dist_first_, dist_out);
+  return normalize_one(dist, cfg_.dist_crop, depths_.dist, dist_first_, dist_plan_, dist_out);
 }
 
 Json NormalizationPipeline::applied() const {
   Json j;
-  j["ref"] = stream_json(ref_first_, ref_window_, ref_in_depth_, depths_.ref, ref_fps_);
-  j["dist"] = stream_json(dist_first_, dist_window_, dist_in_depth_, depths_.dist, dist_fps_);
+  j["ref"] = stream_json(ref_plan_.out, ref_window_, ref_in_depth_, depths_.ref, ref_fps_);
+  j["dist"] = stream_json(dist_plan_.out, dist_window_, dist_in_depth_, depths_.dist, dist_fps_);
+  Json scale = Json{{"kernel", scale_kernel_}};
+  if (!scale_note_.empty()) {
+    scale["note"] = scale_note_;
+  }
+  j["scale"] = std::move(scale);
+  j["colour"] = Json{{"dither", to_string(cfg_.dither)}};
   return j;
 }
 
