@@ -798,6 +798,17 @@ class Builder {
     return __builtin_add_overflow(first, total, &end) ? UINT64_MAX : end;
   }
 
+  static bool in_mdat(const Hdr* mdat, uint64_t offset, uint32_t size) {
+    return mdat != nullptr && offset >= mdat->payload() && offset <= mdat->end() && size <= mdat->end() - offset;
+  }
+
+  // §8.4.3 step 2.6: a base_data_offset may point into any top-level mdat, not only the one after the moof
+  // (14496-12 §8.8.7; mpegff_10_fragments puts each moof after its mdat), so CNT-4021 means "in no mdat".
+  [[nodiscard]] bool in_any_mdat(uint64_t offset, uint32_t size) const {
+    const auto after = std::ranges::upper_bound(top_, offset, {}, &Hdr::offset);
+    return after != top_.begin() && std::prev(after)->type == "mdat" && in_mdat(&*std::prev(after), offset, size);
+  }
+
   // Appends one sample of this track; false when the expansion stops (bound or overflow).
   bool sample(uint64_t offset, uint32_t size, uint32_t dur, uint32_t flags, int32_t cts, uint32_t sdi,
               const TrafRun& fr, TrunState& st) {
@@ -816,8 +827,7 @@ class Builder {
     if (o.count() % kCancelEvery == 0) {
       cancel_.throw_if_requested();
     }
-    const bool inside = fr.mdat != nullptr && offset >= fr.mdat->payload() && offset <= fr.mdat->end() &&
-                        size <= fr.mdat->end() - offset;
+    const bool inside = in_mdat(fr.mdat, offset, size) || in_any_mdat(offset, size);
     if (!inside && st.out_of_mdat++ == 0) {
       st.first_out = offset;
     }

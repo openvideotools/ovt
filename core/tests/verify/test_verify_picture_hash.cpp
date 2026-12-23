@@ -365,7 +365,7 @@ TEST_CASE("verify picture hash: a damaged hash SEI makes exactly that picture mi
   const verify::FrameResult& bad = o.frames.at(kBadPicture);
   CHECK_FALSE(bad.ok);
   REQUIRE(bad.diagnostics.size() == 1);
-  // SPEC-ASSUMPTION(#1240): the mismatch code is the comparator's VER-0004; chapter 14 names DEC-H265-0001.
+  // The mismatch code is the comparator's VER-0004 (chapter 14 §14.4.4, #1240).
   CHECK(bad.diagnostics[0].code == "VER-0004");
   CHECK(bad.declared_hash != bad.computed_hash);
   // corrupt.py flips the first hash byte, which is component 0: the report names plane 0 and no other.

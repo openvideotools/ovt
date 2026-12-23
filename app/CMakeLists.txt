@@ -282,6 +282,10 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/picture_decode_feed.cpp"
     "${app_dir}/src/overlay_modes.h"
     "${app_dir}/src/overlay_modes.cpp"
+    "${app_dir}/src/frame_navigator.h"
+    "${app_dir}/src/frame_navigator.cpp"
+    "${app_dir}/src/models/frame_navigation.h"
+    "${app_dir}/src/models/frame_navigation.cpp"
     "${app_dir}/src/platform/android_state.h"
     "${app_dir}/src/platform/android_state.cpp"
     "${app_dir}/src/compare_controller.h"
@@ -294,6 +298,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/hdr_metadata_model.cpp"
     "${app_dir}/src/models/hdr_monitor_window.h"
     "${app_dir}/src/models/hdr_monitor_window.cpp"
+    "${app_dir}/src/models/histogram_model.h"
+    "${app_dir}/src/models/histogram_model.cpp"
     "${app_dir}/src/native_surface_host.h"
     "${app_dir}/src/native_surface_host.cpp"
     "${app_dir}/src/models/hex_model.h"
@@ -304,6 +310,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/syntax_tree_model.cpp"
     "${app_dir}/src/models/container_tree_model.h"
     "${app_dir}/src/models/container_tree_model.cpp"
+    "${app_dir}/src/models/field_table_model.h"
+    "${app_dir}/src/models/field_table_model.cpp"
     "${app_dir}/src/models/syntax_filter_proxy.h"
     "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
@@ -347,6 +355,8 @@ function(ovt_studio_add_qml_module target)
   if(TARGET ovt::render)
     target_link_libraries(${target} PRIVATE ovt::render)
     target_compile_definitions(${target} PRIVATE OVT_HAVE_RENDER=1)
+    # render/src for the Histogram panel's code-value reduction (measure/code_histogram.h, exported, WI-1.471).
+    target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/render/src")
   else()
     target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/render/include")
   endif()

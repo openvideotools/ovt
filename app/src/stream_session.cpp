@@ -554,6 +554,12 @@ std::shared_ptr<ContainerSource> StreamSession::containerSource() const {
   return state_ == State::Ready && handles_ && handles_->container != nullptr ? container_guard_ : nullptr;
 }
 
+void StreamSession::setBoxes(std::shared_ptr<const std::vector<HexBand>> bands, ByteSpan current) {
+  box_bands_ = std::move(bands);
+  box_span_ = current;
+  Q_EMIT boxesChanged();
+}
+
 FrameDecoder* StreamSession::decoder() const {
   return state_ == State::Ready && handles_ ? handles_->decoder.get() : nullptr;
 }
