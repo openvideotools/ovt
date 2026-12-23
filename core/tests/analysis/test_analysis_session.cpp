@@ -36,6 +36,7 @@
 using ovt::analysis::LoadedPlugin;
 using ovt::analysis::PluginRegistry;
 using ovt::analysis::Session;
+using ovt::analysis::SessionOptions;
 
 namespace {
 
@@ -55,10 +56,13 @@ struct Spy {
     std::size_t pushes_before;  // pushes seen when this pull was issued
   };
   std::vector<Pull> pulls;
+  ovt_status record_status = OVT_OK;  // what create() returns when it is given a codec_private record (not the mock's)
+  std::vector<size_t> create_lens;    // the `len` of every create() call
   ovt::jobs::Cancel* cancel_on = nullptr;  // requested when the first unit of `cancel_at` is pushed
   int cancel_at = -1;
   void clear_calls() {
     creates = destroys = flushes = 0;
+    create_lens.clear();
     pushes.clear();
     pulls.clear();
   }
@@ -67,6 +71,10 @@ Spy g_spy;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): C fun
 
 ovt_status spy_create(const uint8_t* cp, size_t len, int threads, ovt_AnalysisDecoder** out) noexcept {
   ++g_spy.creates;
+  g_spy.create_lens.push_back(len);
+  if (cp != nullptr && g_spy.record_status != OVT_OK) {
+    return g_spy.record_status;
+  }
   return g_spy.real->create(cp, len, threads, out);
 }
 void spy_destroy(ovt_AnalysisDecoder* dec) noexcept {
@@ -311,6 +319,67 @@ TEST_CASE("AT1: frame T then T+1 reuses the warm decoder", "[analysis][session][
   CHECK(g_spy.pushes[0].hint == 46);
   CHECK(g_spy.pushes[0].bytes == std::vector<uint8_t>{0x01, 46, 0xAB});
   CHECK(g_spy.flushes == 0);  // never flush when the target appeared
+}
+
+TEST_CASE("WI-4.215: Annex B extradata sets are pushed first, unless the index pushes the same bytes",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto s = h264_script(90, 30);
+  SessionOptions options;
+  options.parameter_sets = {{0x67, 0x42}, {0x68, 0x99}};  // the SPS is also in the index, the PPS is not
+  Session session(*s->file, s->index, plugin, std::move(options));
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+  // Cold start at RAP 30: the extradata PPS only (the SPS is a duplicate), then the index's SPS and PPS, then 16
+  // frames.
+  REQUIRE(g_spy.pushes.size() == 3 + 16);
+  CHECK(g_spy.pushes[0].bytes == std::vector<uint8_t>{0x68, 0x99});
+  CHECK(g_spy.pushes[1].bytes == std::vector<uint8_t>{0x67, 0x42});
+  CHECK(g_spy.pushes[2].bytes == std::vector<uint8_t>{0x68, 0xCE});
+  CHECK(g_spy.pushes[0].hint == 30);
+}
+
+TEST_CASE("WI-4.215: a rejected codec_private record retries once without it, other create() errors stand",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto s = h264_script(90, 30);
+  const auto options = [] {
+    SessionOptions o;
+    o.codec_private = {0x01, 0x42, 0x00};
+    o.codec_private_fourcc = "avcC";
+    return o;
+  };
+  std::vector<uint8_t> out;
+  SECTION("OVT_E_CORRUPT: create(nullptr, 0) follows, ANA-0013 names the fourcc, the frame is analysed") {
+    g_spy.record_status = OVT_E_CORRUPT;
+    Session session(*s->file, s->index, plugin, options());
+    REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+    CHECK(g_spy.create_lens == std::vector<size_t>{3, 0});
+    REQUIRE(has_diag(session, "ANA-0013"));
+    const auto it = std::find_if(session.diagnostics().begin(), session.diagnostics().end(),
+                                 [](const auto& d) { return d.code == "ANA-0013"; });
+    CHECK(it->severity == ovt::fb::Severity::Warning);
+    CHECK(it->message.find("avcC") != std::string::npos);
+    CHECK(as_fa(out)->frame()->id()->decode_index() == 45);
+    // A seek back restarts the decoder: the rejected record is not offered again and ANA-0013 is not raised again.
+    g_spy.clear_calls();
+    REQUIRE(session.frame(40, 0, nullptr, out) == OVT_OK);
+    CHECK(g_spy.create_lens == std::vector<size_t>{0});
+    CHECK_FALSE(has_diag(session, "ANA-0013"));
+  }
+  SECTION("another status is returned as it is, with no retry") {
+    g_spy.record_status = OVT_E_PLUGIN;
+    Session session(*s->file, s->index, plugin, options());
+    CHECK(session.frame(45, 0, nullptr, out) == OVT_E_PLUGIN);
+    CHECK(g_spy.create_lens == std::vector<size_t>{3});
+    CHECK_FALSE(has_diag(session, "ANA-0013"));
+  }
+  SECTION("no record, no retry") {
+    g_spy.record_status = OVT_E_CORRUPT;
+    Session session(*s->file, s->index, plugin, {});
+    REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+    CHECK(g_spy.create_lens == std::vector<size_t>{0});
+  }
 }
 
 TEST_CASE("#449: a planes request primes the decoder with one pull before the first push",

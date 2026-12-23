@@ -17,6 +17,8 @@ ApplicationWindow {
     property string initialFile: ""
     // The Open-as dialog, for tests.
     readonly property var openAsDialogItem: shell.openAsDialogItem
+    // The file chooser of File ▸ Open…, for tests.
+    readonly property var fileChooserItem: shell.fileChooserItem
 
     width: 1280
     height: 800
@@ -45,6 +47,7 @@ ApplicationWindow {
     font.pixelSize: OvtStyle.fontSize
 
     Component.onCompleted: {
+        RecentFiles.bind(Project)  // File ▸ Open Recent and the Welcome page's list (WI-1.454c)
         Bookmarks.attach(Project, Selection)
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
@@ -63,6 +66,8 @@ ApplicationWindow {
 
     header: MainToolBar {
         id: toolBar
+
+        actions: shell.actions
 
         onJobsClicked: shell.toggleJobs()
     }

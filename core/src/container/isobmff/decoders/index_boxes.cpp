@@ -489,7 +489,7 @@ uint64_t decode_prft(BoxContext& ctx, BitReader& /*br*/, FieldBuilder& fb) {
   if (!known_version(fb, 1)) {
     return 0;
   }
-  // Names of the 2022 edition; bits above 0x1F are left to the walker's CNT-1004.
+  // Names of the 2022 edition; bits above 0x1F are reserved (their finding is WI-1.224e's).
   static constexpr auto kNames = std::to_array<FlagName>({{0x1, "media-time-first-sample-of-next-moof"},
                                                           {0x2, "media-time-inside-following-segment"},
                                                           {0x4, "ntp-is-production-time"},
