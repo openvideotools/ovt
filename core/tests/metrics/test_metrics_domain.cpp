@@ -72,7 +72,7 @@ struct TargetScope {
 
 }  // namespace
 
-TEST_CASE("metrics_domain_pq_eotf: E' = 0.5081 is 100 cd/m^2 (WI-3.303 AT1)", "[metrics][domain]") {
+TEST_CASE("metrics_domain_pq_eotf: E' = 0.5081 is 100 cd/m^2 (WI-3.303 AT1)", "[metrics][domain][fast]") {
   const double l = pq_eotf(0.5081);
   CHECK(l >= 100.0 - 0.1);
   CHECK(l <= 100.0 + 0.1);
@@ -83,7 +83,7 @@ TEST_CASE("metrics_domain_pq_eotf: E' = 0.5081 is 100 cd/m^2 (WI-3.303 AT1)", "[
   }
 }
 
-TEST_CASE("metrics_domain_hlg_ootf: HLG 0.75 at Lw = 1000 is 203 cd/m^2 (WI-3.303 AT2)", "[metrics][domain]") {
+TEST_CASE("metrics_domain_hlg_ootf: HLG 0.75 at Lw = 1000 is 203 cd/m^2 (WI-3.303 AT2)", "[metrics][domain][fast]") {
   double r = hlg_inverse_oetf(0.75);
   double g = r;
   double b = r;
@@ -100,7 +100,7 @@ TEST_CASE("metrics_domain_hlg_ootf: HLG 0.75 at Lw = 1000 is 203 cd/m^2 (WI-3.30
   CHECK(close_rel(rr, 1000.0 * std::pow(0.2627 * hlg_inverse_oetf(0.75), 0.2) * hlg_inverse_oetf(0.75), 1e-12, 0.0));
 }
 
-TEST_CASE("metrics_domain_pu21_anchors: the asserts of section 9.2.5 (e) (WI-3.303 AT3)", "[metrics][domain]") {
+TEST_CASE("metrics_domain_pu21_anchors: the asserts of section 9.2.5 (e) (WI-3.303 AT3)", "[metrics][domain][fast]") {
   CHECK(pu21_encode(0.005) >= -0.01);
   CHECK(pu21_encode(0.005) <= 0.01);
   CHECK(pu21_encode(100.0) >= 256.0);
@@ -118,7 +118,8 @@ TEST_CASE("metrics_domain_pu21_anchors: the asserts of section 9.2.5 (e) (WI-3.3
   CHECK(close_rel(out[2], pu21_encode(10000.0), 1e-5, 0.0));
 }
 
-TEST_CASE("metrics_domain_ictcp_oracle: 10 000 random triples vs domain_ref.py (WI-3.303 AT4)", "[metrics][domain]") {
+TEST_CASE("metrics_domain_ictcp_oracle: 10 000 random triples vs domain_ref.py (WI-3.303 AT4)",
+          "[metrics][domain][fast][golden]") {
   const Json g = read_gz(std::filesystem::path(OVT_METRICS_GOLDEN_DIR) / "ictcp_domain_ref.json.gz");
   const auto count = g.at("count").get<size_t>();
   REQUIRE(count == 10000);
@@ -151,7 +152,7 @@ TEST_CASE("metrics_domain_ictcp_oracle: 10 000 random triples vs domain_ref.py (
   CHECK(std::abs(a[2]) < 1e-6);
 }
 
-TEST_CASE("metrics_domain_display_model: presets and auto resolution (WI-3.303 AT5)", "[metrics][domain]") {
+TEST_CASE("metrics_domain_display_model: presets and auto resolution (WI-3.303 AT5)", "[metrics][domain][fast]") {
   DisplayModelInput in;
   const auto resolve = [&]() {
     auto m = resolve_display_model(in, nullptr);
@@ -251,7 +252,7 @@ TEST_CASE("metrics_domain_display_model: presets and auto resolution (WI-3.303 A
 }
 
 TEST_CASE("metrics_domain_hwy: the Highway PQ and PU21 kernels match the scalar ones on every target",
-          "[metrics][domain]") {
+          "[metrics][domain][fast]") {
   // 1001 samples: not a multiple of any lane count, so the padded tail runs too.
   std::vector<float> e(1001);
   std::vector<float> nits(e.size());
@@ -294,7 +295,7 @@ TEST_CASE("metrics_domain_hwy: the Highway PQ and PU21 kernels match the scalar 
   }
 }
 
-TEST_CASE("metrics_domain_code_to_rgb: H.273 range and matrix equations", "[metrics][domain]") {
+TEST_CASE("metrics_domain_code_to_rgb: H.273 range and matrix equations", "[metrics][domain][fast]") {
   // 10-bit limited BT.2020: Y = 64 + 876·0.5, Cb = 512, Cr = 512 + 896·0.25.
   const std::array<uint16_t, 3> s{502, 512, 736};
   CodePlanes in;
