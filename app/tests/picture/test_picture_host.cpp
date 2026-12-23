@@ -693,6 +693,18 @@ struct Decoded {
   ovt_Picture* picture = nullptr;
 };
 
+// Whether the decode feed's H.265 decoder exists. A build with the pool-covered decoders in core
+// (OVT_PATENT_CODECS_IN_CORE, the default and every CI build) must have it: a missing decoder there FAILS the case
+// rather than skipping it, so that the gui job can never report these pixel tests as passed without running them
+// (reviewer D on #1374). Only the patent-pool-free split build skips.
+[[nodiscard]] bool has_decoder(const Decoded& d) {
+#if OVT_TEST_H265_PLAYBACK_REQUIRED
+  INFO("OVT_PATENT_CODECS_IN_CORE is ON, so libovt-core's builtin playback table must decode H.265");
+  REQUIRE(d.picture != nullptr);
+#endif
+  return d.picture != nullptr;
+}
+
 // R, G, B of the pixel (x, y) of an RGBA8 frame w pixels wide.
 std::array<int, 3> rgb_at(const std::vector<std::uint8_t>& px, int w, int x, int y) {
   const std::size_t at =
@@ -787,8 +799,8 @@ TEST_CASE("WI-1.472a AT0: range Full on a stream without colour description lift
     SKIP("no X display (run under xvfb-run)");
   }
   const Decoded decoded("core/tests/data/hdr/sdr_unspecified.265");
-  if (decoded.picture == nullptr) {
-    SKIP("no H.265 playback decoder in this build");
+  if (!has_decoder(decoded)) {
+    SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
   }
   REQUIRE(decoded.picture->color.primaries == 2);
   REQUIRE(decoded.picture->color.matrix == 2);
@@ -841,8 +853,8 @@ TEST_CASE("WI-1.472a AT1: a range override re-renders the decoded picture withou
     SKIP("no X display (run under xvfb-run)");
   }
   const Decoded decoded("core/tests/data/hdr/sdr_bt709.mp4");
-  if (decoded.picture == nullptr) {
-    SKIP("no H.265 playback decoder in this build");
+  if (!has_decoder(decoded)) {
+    SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
   }
   const std::shared_ptr<PictureFrame> frame = decoded.frame();
   REQUIRE(frame->picture.color.full_range == 0);
@@ -877,9 +889,7 @@ TEST_CASE("WI-1.472a AT1: a range override re-renders the decoded picture withou
 
   // Analytic: black and white of sdr_unspecified.265 with transfer sRGB and primaries BT.709 (no conversion).
   const Decoded patches("core/tests/data/hdr/sdr_unspecified.265");
-  if (patches.picture == nullptr) {
-    return;
-  }
+  REQUIRE(has_decoder(patches));
   const std::shared_ptr<PictureFrame> bw = patches.frame();
   harness.host().set_transfer_override(13);
   harness.host().set_primaries_override(1);
@@ -904,8 +914,8 @@ TEST_CASE("WI-1.472a AT2: transfer and primaries override on a PQ file; the HDR 
     SKIP("no X display (run under xvfb-run)");
   }
   const Decoded decoded("core/tests/data/hdr/hdr_pq.mp4");
-  if (decoded.picture == nullptr) {
-    SKIP("no H.265 playback decoder in this build");
+  if (!has_decoder(decoded)) {
+    SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
   }
   const std::shared_ptr<PictureFrame> frame = decoded.frame();
   REQUIRE(frame->picture.color.transfer == 16);
@@ -949,8 +959,8 @@ TEST_CASE("WI-1.472a AT3: a matrix override renders BT.601 and the surface's pic
     SKIP("no X display (run under xvfb-run)");
   }
   const Decoded decoded("core/tests/data/hdr/sdr_bt709.mp4");
-  if (decoded.picture == nullptr) {
-    SKIP("no H.265 playback decoder in this build");
+  if (!has_decoder(decoded)) {
+    SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
   }
   const std::shared_ptr<PictureFrame> frame = decoded.frame();
   REQUIRE(frame->picture.color.bit_depth == 8);
@@ -1054,8 +1064,8 @@ TEST_CASE("WI-1.472a AT4: the HDR monitor window shows the override; an A/B swap
     SKIP("no X display (run under xvfb-run)");
   }
   const Decoded decoded("core/tests/data/hdr/sdr_unspecified.265");
-  if (decoded.picture == nullptr) {
-    SKIP("no H.265 playback decoder in this build");
+  if (!has_decoder(decoded)) {
+    SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
   }
   const std::shared_ptr<PictureFrame> frame = decoded.frame();
   const QSize size(static_cast<int>(frame->picture.coded_width), static_cast<int>(frame->picture.coded_height));

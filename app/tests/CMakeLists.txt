@@ -221,6 +221,12 @@ if(OVT_STUDIO_PICTURE_HOST)
   target_compile_definitions(
     ovt_tests_app_picture PRIVATE QT_NO_KEYWORDS "OVT_PATTERNS_DIR=\"${PROJECT_SOURCE_DIR}/tests/corpora/patterns\""
                                   "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+  # WI-1.472a: with the pool-covered decoders in core the colour override's pixel tests must run, never skip.
+  if(OVT_PATENT_CODECS_IN_CORE)
+    target_compile_definitions(ovt_tests_app_picture PRIVATE OVT_TEST_H265_PLAYBACK_REQUIRED=1)
+  else()
+    target_compile_definitions(ovt_tests_app_picture PRIVATE OVT_TEST_H265_PLAYBACK_REQUIRED=0)
+  endif()
   ovt_set_license(ovt_tests_app_picture "GPL-3.0-or-later")
   _ovt_studio_describe_qt(ovt_tests_app_picture)
   set(_ovt_picture_cmd "$<TARGET_FILE:ovt_tests_app_picture>")
