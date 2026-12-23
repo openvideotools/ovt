@@ -120,6 +120,7 @@ ovt_status MetricJob::probe() {
     if (plugin->descriptor()->kind() == ovt::fb::MetricKind::FullReference && !spec_.ref_path) {
       return fail(OVT_E_INVALID_ARG, "VQ-JOB-0003 metric " + req.id + " is full-reference but no reference was given");
     }
+    domains_ |= 1U << static_cast<unsigned>(plugin->descriptor()->domain());
     // Option objects are validated by the plugin's create() (rule 6); here only the JSON shape is checked.
     const auto parsed = nlohmann::json::parse(req.options_json, nullptr, false);
     if (parsed.is_discarded() || !parsed.is_object()) {

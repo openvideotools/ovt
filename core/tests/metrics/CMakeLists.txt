@@ -28,7 +28,8 @@ add_executable(
   test_metrics_vmaf.cpp
   test_metrics_xarch.cpp
   test_metrics_zimg.cpp
-  test_normalization_config.cpp)
+  test_normalization_config.cpp
+  test_pipeline_domain.cpp)
 target_include_directories(ovt_tests_metrics PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 # Highway: test_metrics_xarch.cpp runs the kernels under every generated target (hwy::SetSupportedTargetsForTest).
 target_link_libraries(ovt_tests_metrics PRIVATE ovt_core_objects ovt_test_support ovt::flags ${flatbuffers_TARGET}

@@ -224,7 +224,7 @@ class NormalizationPipeline {
 
   // Steps 1-7 for one pair in `domain` (one of the requested domains). Every picture of a stream must have the
   // geometry of its first picture. CodeValue output is integer at the stream's subsampling; LinearLight, PU21 and
-  // ICtCp output is three float32 4:4:4 planes with display_peak_nits set.
+  // ICtCp output is three float32 4:4:4 planes with display_peak_nits set. create() refuses ModelRGB until WI-3.303c.
   [[nodiscard]] Result<void> normalize_pair(const PictureView& ref, const PictureView& dist, NormalizedFrame& ref_out,
                                             NormalizedFrame& dist_out,
                                             uint8_t domain = OVT_METRIC_DOMAIN_CODE_VALUE) const;
@@ -236,7 +236,13 @@ class NormalizationPipeline {
 
   // The `applied.{ref,dist}` descriptions of §9.2.4 (what was actually done to each stream); `fps` entries are
   // added by record_frame_rates() once pairing is planned. Keys are in sorted order (nlohmann::json default).
+  // With an RGB-like domain it also has `chroma_upsample` ({applied, ref_from, dist_from, to}: chroma formats before
+  // and after step 3 of the RGB plan).
   [[nodiscard]] nlohmann::json applied() const;
+  // Writes the resolved display model (preset, peak_nits, black_nits, hlg_system_gamma, clip_to_peak) into the
+  // `display_model` object of a resolved NormalizationConfig, the form MetricsResult.normalization echoes (§9.2.5,
+  // #1314). Leaves it untouched when no RGB-like domain is requested.
+  void echo_display_model(nlohmann::json& normalization) const;
   void record_frame_rates(const PairingPlan& plan);
 
   // Diagnostics of the set-up (VQ-NORM-0001 for a stream whose colour description was unspecified, VQ-NORM-0002 for

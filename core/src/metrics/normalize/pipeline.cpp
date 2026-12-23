@@ -483,6 +483,9 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
   const PictureView& r = ref_c.value();
   const PictureView& d = dist_c.value();
   const bool wants_rgb = (cfg.domains & kRgbDomains) != 0;
+  if ((cfg.domains & bit_of(OVT_METRIC_DOMAIN_MODEL_RGB)) != 0) {
+    return R::error(OVT_E_UNSUPPORTED, "working domain model_rgb is not implemented yet (WI-3.303c, #1340)");
+  }
   if (auto ok = check_chroma_rules(cfg, r, d); !ok) {
     return R::error(ok.status(), ok.message());
   }
@@ -738,7 +741,21 @@ Json NormalizationPipeline::applied() const {
   }
   j["scale"] = std::move(scale);
   j["colour"] = Json{{"dither", to_string(cfg_.dither)}};
+  // SPEC-ASSUMPTION(#1389): AT1's record lives under `applied`, not in the resolved chroma_upsample object.
+  if ((cfg_.domains & kRgbDomains) != 0) {  // step 3 for the RGB-like domains (§9.2.4, WI-3.303b AT1)
+    const uint8_t to = ref_rgb_plan_.out.chroma_format;
+    j["chroma_upsample"] = Json{{"applied", ref_first_.chroma_format != to || dist_first_.chroma_format != to},
+                                {"dist_from", dist_first_.chroma_format},
+                                {"ref_from", ref_first_.chroma_format},
+                                {"to", to}};
+  }
   return j;
+}
+
+void NormalizationPipeline::echo_display_model(Json& normalization) const {
+  if ((cfg_.domains & kRgbDomains) != 0) {
+    write_resolved_display_model(normalization, model_);
+  }
 }
 
 void NormalizationPipeline::record_frame_rates(const PairingPlan& plan) {
