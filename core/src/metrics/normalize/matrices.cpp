@@ -75,11 +75,34 @@ RangeMap range_map(uint8_t bit_depth, bool full_range) noexcept {
   return {16.0 * s, 219.0 * s, 128.0 * s, 224.0 * s};
 }
 
+// zimg's float R'G'B' output (no code values, so no range map), stored like any matrix-0 picture as G, B, R (H.273).
+// NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index):
+// plane pointers of the C ABI layout, p < 3.
+void float_rgb_prime(const CodePlanes& in, std::array<float*, 3> rgb) noexcept {
+  for (uint32_t y = 0; y < in.height; ++y) {
+    const size_t base = static_cast<size_t>(y) * in.width;
+    for (size_t p = 0; p < 3; ++p) {
+      const size_t src = (p + 2) % 3;  // R is plane 2, G plane 0, B plane 1
+      const uint8_t* row = in.data[src] + (static_cast<ptrdiff_t>(y) * in.stride[src]);
+      for (uint32_t x = 0; x < in.width; ++x) {
+        float v = 0.0F;
+        std::memcpy(&v, row + (4 * static_cast<size_t>(x)), sizeof v);
+        rgb[p][base + x] = std::clamp(v, 0.0F, 1.0F);
+      }
+    }
+  }
+}
+// NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index)
+
 }  // namespace
 
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index):
 // plane pointers of the C ABI layout, p < 3.
 void code_to_rgb_prime(const CodePlanes& in, std::array<float*, 3> rgb) noexcept {
+  if (in.float_rgb) {
+    float_rgb_prime(in, rgb);
+    return;
+  }
   const RangeMap rm = range_map(in.bit_depth, in.full_range);
   double kr = 0.2126;  // BT.709 (matrix 1)
   double kb = 0.0722;
@@ -101,15 +124,6 @@ void code_to_rgb_prime(const CodePlanes& in, std::array<float*, 3> rgb) noexcept
     const uint8_t* row2 = in.planes == 3 ? in.data[2] + (static_cast<ptrdiff_t>(y) * in.stride[2]) : nullptr;
     const size_t base = static_cast<size_t>(y) * in.width;
     for (uint32_t x = 0; x < in.width; ++x) {
-      if (in.float_rgb) {  // zimg's R'G'B' float output, stored like any matrix-0 picture as G, B, R (H.273)
-        const std::array<const uint8_t*, 3> rows{row2, row0, row1};
-        for (size_t p = 0; p < 3; ++p) {
-          float v = 0.0F;
-          std::memcpy(&v, rows[p] + (4 * static_cast<size_t>(x)), sizeof v);
-          rgb[p][base + x] = unit(static_cast<double>(v));
-        }
-        continue;
-      }
       const double y0 = luma(sample_at(row0, x, in.sample_bytes));
       double r = y0;
       double g = y0;
