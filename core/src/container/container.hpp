@@ -83,8 +83,8 @@ class Reader {
     return {};
   }
   // EditList FlatBuffer of one track (chapter 08 §8.4.2, WI-4.216b); empty when the format has no edit lists or the
-  // track does not exist. A track without `elst` gives a list with no segments. Throws ovt::Cancelled when `cancel`
-  // is requested and io::IoError on an I/O failure.
+  // track does not exist. A track without `elst` gives the one implicit normal segment of §8.4.2 step 1. Throws
+  // ovt::Cancelled when `cancel` is requested and io::IoError on an I/O failure.
   [[nodiscard]] virtual std::vector<uint8_t> edit_list(int track_index, jobs::Cancel& cancel) const {
     (void)track_index;
     (void)cancel;
