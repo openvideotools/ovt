@@ -38,9 +38,6 @@
 #include "platform/linux_child_window.h"
 #endif
 #include "project.h"
-#if defined(Q_OS_ANDROID)
-#include "platform/shell_bridge_android.h"
-#endif
 #if defined(Q_OS_ANDROID) && defined(OVT_HAVE_PICTURE_HOST)
 #include "picture_selftest.h"
 #endif
@@ -141,9 +138,6 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   format.setAlphaBufferSize(8);
   QSurfaceFormat::setDefaultFormat(format);
   QQuickWindow::setDefaultAlphaBuffer(true);
-  // MainActivity reads and writes the QML root's properties through these natives, on this thread (QtQuickView's
-  // own getProperty/setProperty race it in Qt 6.8). Registered before exec(), so before the root loads.
-  static_cast<void>(ovt::app::register_shell_bridge());
 #if defined(OVT_HAVE_PICTURE_HOST)
   ovt::app::maybe_schedule_picture_selftest();  // WI-A.403: debuggable APK + debug.ovt.picture_selftest=1 only
 #endif

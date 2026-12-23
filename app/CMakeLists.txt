@@ -165,10 +165,7 @@ function(ovt_studio_add_qml_module target)
   # Android reads its Configuration, input devices and windowing mode in platform_android.cpp (WI-A.451).
   set(platform_sources "")
   if(ANDROID)
-    # shell_bridge_android.cpp: MainActivity's QML root property access on the Qt thread (ShellBridge.kt).
-    set(platform_sources
-        "${app_dir}/src/platform/platform_android.cpp" "${app_dir}/src/platform/shell_bridge_android.h"
-        "${app_dir}/src/platform/shell_bridge_android.cpp")
+    set(platform_sources "${app_dir}/src/platform/platform_android.cpp")
   endif()
   # The dock manager (WI-1.451). Floating windows are compiled out of Android builds, not just hidden (§11.5.2).
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)

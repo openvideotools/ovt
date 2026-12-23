@@ -134,7 +134,7 @@ symbolise() {
           if readelf -S "$copy" 2> /dev/null | grep -q '\.symtab'; then found="$copy"; break; fi
           [ -n "$stripped" ] || stripped="$copy"
         done < <(find "$dir" -name "$lib" -type f 2> /dev/null)
-        [ -n "$found" ] && break
+        if [ -n "$found" ]; then break; fi
       done
       copies[$lib]="${found:-$stripped}"
     fi
