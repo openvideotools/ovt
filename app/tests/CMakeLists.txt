@@ -32,6 +32,8 @@ add_executable(
   models/test_frame_analysis_store.cpp
   models/test_stream_session.cpp
   ../src/stream_session.cpp
+  models/test_container_tree_model.cpp
+  ../src/models/container_tree_model.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_fb_reflection.cpp
@@ -162,7 +164,8 @@ endif()
 # ---- QML: tst_main.qml runs against the same module as the application ---------------------------------------
 qt_add_executable(ovt_tests_app_qml MANUAL_FINALIZATION qml/tst_main.cpp)
 ovt_studio_add_qml_module(ovt_tests_app_qml)
-target_include_directories(ovt_tests_app_qml PRIVATE .)
+# core/tests: the in-memory MP4 builder of the Container panel test (header only).
+target_include_directories(ovt_tests_app_qml PRIVATE . ../../core/tests)
 target_link_libraries(ovt_tests_app_qml PRIVATE Qt6::QuickTest)
 target_compile_definitions(ovt_tests_app_qml PRIVATE "QUICK_TEST_SOURCE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/qml\"")
 ovt_set_license(ovt_tests_app_qml "GPL-3.0-or-later")
