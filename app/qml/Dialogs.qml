@@ -53,6 +53,10 @@ QtObject {
     // File ▸ Open…, Open Reference… and Open project… (WI-1.454c).
     property FileChooser fileChooser: FileChooser {
         id: fileChooser
+
+        // The window of the shell: the Qt Quick dialog shows in that window's overlay (with several windows, a
+        // dialog without a parent window may pick another one).
+        parentWindow: dialogs.overlayParent ? dialogs.overlayParent.window : null
     }
 
     property KeymapDialog keymap: KeymapDialog {
