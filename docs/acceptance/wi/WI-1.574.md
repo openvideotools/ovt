@@ -27,14 +27,26 @@ line per stream (eight streams; `seed_s_h265_main10_hdr10.bin` and `jctvc_WPP_A_
 ones), no `FAILED`, and `All tests passed`. A skip (`no hardware playback path opened on this machine`) is a failed
 acceptance test.
 
-Machine: _pending_ (Mac Mini, macOS version, chip).
-Date: _pending_. Spec version: 1.0-rc90. Commit: _pending_ (the WI-1.574 pull request head).
+Machine: Mac Mini, Apple M4, macOS 15.8.2 (`build-macos-arm64` self-hosted runner host).
+Date: 2026-12-22. Spec version: 1.0-rc111. Commit: 01957472b413f19024bffe925780cd5b06ebddca (main, clean checkout;
+the WI-1.574 code merged as e850e88). Build `macos-arm64-debug`, `OVT_PATENT_CODECS_IN_CORE=ON`,
+`OVT_REQUIRE_CORPORA=1`; the three conformance ids were already in the corpus cache.
 
 ```text
-output pending the Mini run
+Filters: "decode_hw_vs_sw*"
+hw_vs_sw seed_s_h264_baseline.bin: 12 pictures, ffmpeg:h264_videotoolbox, min luma PSNR inf dB, bit-exact yes
+hw_vs_sw seed_s_h264_high_bpyramid.bin: 12 pictures, ffmpeg:h264_videotoolbox, min luma PSNR inf dB, bit-exact yes
+hw_vs_sw seed_s_h265_main_bframes.bin: 12 pictures, ffmpeg:hevc_videotoolbox, min luma PSNR inf dB, bit-exact yes
+hw_vs_sw seed_s_h265_wpp_slices.bin: 12 pictures, ffmpeg:hevc_videotoolbox, min luma PSNR inf dB, bit-exact yes
+hw_vs_sw seed_s_h265_main10_hdr10.bin: 12 pictures, ffmpeg:hevc_videotoolbox, min luma PSNR inf dB, bit-exact yes
+hw_vs_sw jvt_BA1_Sony_D: 17 pictures, ffmpeg:h264_videotoolbox, min luma PSNR inf dB, bit-exact yes
+hw_vs_sw jctvc_AMP_A_Samsung_7: 17 pictures, ffmpeg:hevc_videotoolbox, min luma PSNR inf dB, bit-exact yes
+hw_vs_sw jctvc_WPP_A_ericsson_MAIN10_2: 48 pictures, ffmpeg:hevc_videotoolbox, min luma PSNR inf dB, bit-exact yes
+All tests passed (2199 assertions in 1 test case)
 ```
 
-Result: _pending_.
+Result: PASS. All eight streams (two of them 10-bit) are bit-exact between VideoToolbox and the software path, no
+stream skipped, exit code 0.
 
 MediaCodec (`pixel-tablet`, `[needs-android]`) and VA-API (`linux-x64-ref`) run the same test case where the device
 exists; elsewhere every stream prints `no hardware path on this machine` and the test case skips.

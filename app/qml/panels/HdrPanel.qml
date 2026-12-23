@@ -66,7 +66,7 @@ Item {
                 Label {
                     objectName: "hdrKind"
                     Layout.margins: OvtStyle.spacing
-                    text: HdrMetadataModel.hasMetadata ? HdrMetadataModel.kindText : qsTr("No HDR metadata (open a file).")
+                    text: HdrMetadataModel.hasMetadata ? HdrMetadataModel.kindText : HdrMetadataModel.emptyText
                     font.bold: HdrMetadataModel.hasMetadata
                     color: HdrMetadataModel.hasMetadata ? OvtStyle.text : OvtStyle.textMuted
                 }
