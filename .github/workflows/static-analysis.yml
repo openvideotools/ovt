@@ -80,6 +80,7 @@ jobs:
           fi
 
       - uses: ./.github/actions/setup-ovt
+        id: setup
         if: steps.diff.outputs.run == 'true'
         with:
           preset: macos-arm64-debug
@@ -132,6 +133,25 @@ jobs:
       - name: Build
         if: steps.diff.outputs.run == 'true'
         run: cmake --build --preset "$PRESET"
+
+      # Save the hosted macOS build caches now, before the long whole-tree step: setup-ovt's actions/cache entries save
+      # only when the job succeeds, and a nightly that fails or times out (every night from 2026-11-20 to 12-22) left
+      # them unsaved, so every pull request's clang-tidy rebuilt the third_party prefix (about 7 minutes) and the vcpkg
+      # packages (about 6 minutes) from scratch. The ccache is saved by ccache-action's own post step, which runs on
+      # failure too. A key that already exists is a warning, not an error.
+      - name: Save the third_party prefix cache (nightly, manual)
+        if: github.event_name != 'pull_request' && steps.diff.outputs.run == 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/${{ env.PRESET }}
+          key: ${{ steps.setup.outputs.tp-key }}
+
+      - name: Save the vcpkg binary cache (nightly, manual)
+        if: github.event_name != 'pull_request' && steps.diff.outputs.run == 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/vcpkg-archives
+          key: ${{ steps.setup.outputs.vcpkg-key }}
 
       # -Wno-unknown-warning-option: AppleClang and LLVM 19 do not know the same warning flags; under
       # OVT_WERROR=ON an unknown one would be an error.
