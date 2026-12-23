@@ -7,6 +7,7 @@
   "ramp_8_2008": {
    "clip": "ramp",
    "bits": 8,
+   "full_range": false,
    "definition": "2008",
    "frames": [
     {
@@ -54,6 +55,7 @@
   "noise_8_2008": {
    "clip": "noise",
    "bits": 8,
+   "full_range": false,
    "definition": "2008",
    "frames": [
     {
@@ -101,6 +103,7 @@
   "static_noise_8_2008": {
    "clip": "static_noise",
    "bits": 8,
+   "full_range": false,
    "definition": "2008",
    "frames": [
     {
@@ -148,6 +151,7 @@
   "box_8_2008": {
    "clip": "box",
    "bits": 8,
+   "full_range": false,
    "definition": "2008",
    "frames": [
     {
@@ -195,6 +199,7 @@
   "flicker_8_2008": {
    "clip": "flicker",
    "bits": 8,
+   "full_range": false,
    "definition": "2008",
    "frames": [
     {
@@ -242,6 +247,7 @@
   "noise_10_2008": {
    "clip": "noise",
    "bits": 10,
+   "full_range": false,
    "definition": "2008",
    "frames": [
     {
@@ -289,6 +295,7 @@
   "box_8full_2008": {
    "clip": "box",
    "bits": 8,
+   "full_range": true,
    "definition": "2008",
    "frames": [
     {

@@ -220,7 +220,7 @@ void check_case_params(const nlohmann::json& g, const Case& c) {
   CHECK(g.at("clip").get<std::string>() == c.clip);
   CHECK(g.at("bits").get<uint32_t>() == c.bits);
   CHECK(g.at("definition").get<std::string>() == c.definition);
-  if (g.contains("full_range")) {
+  {
     CHECK(g.at("full_range").get<bool>() == c.full_range);
   }
 }

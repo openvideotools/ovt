@@ -63,6 +63,7 @@ def main() -> int:
             cases[name] = {
                 "clip": clip,
                 "bits": bits,
+                "full_range": full,
                 "definition": definition,
                 **result,
             }
