@@ -52,7 +52,7 @@ Item {
             boxTree.expand(row)
     }
 
-    // SPEC-ASSUMPTION(#1258): §11.8 has only the elementary-stream sentence; the no-file and loading texts are ours.
+    // The §11.8 Container empty states: no file, loading, the load error, or the elementary-stream sentence.
     EmptyState {
         anchors.fill: parent
         visible: boxes.state !== "ready"

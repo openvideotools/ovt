@@ -35,7 +35,7 @@ struct OpenFile {
   QTemporaryFile tmp;
   ovt_File* file = nullptr;
   ovt_Container* container = nullptr;
-  std::shared_ptr<CoreContainerSource> source;
+  std::shared_ptr<ContainerGuard> source;
 
   explicit OpenFile(const fx::Bytes& bytes) {
     REQUIRE(tmp.open());
@@ -51,14 +51,14 @@ struct OpenFile {
   void open(const std::string& path) {
     REQUIRE(ovt_file_open(path.c_str(), &file) == OVT_OK);
     REQUIRE(ovt_container_open(file, &container) == OVT_OK);
-    source = std::make_shared<CoreContainerSource>(container);
+    source = std::make_shared<ContainerGuard>(container);
   }
   OpenFile(const OpenFile&) = delete;
   OpenFile& operator=(const OpenFile&) = delete;
   OpenFile(OpenFile&&) = delete;
   OpenFile& operator=(OpenFile&&) = delete;
   ~OpenFile() {
-    source->detach();
+    source->invalidate();
     ovt_container_close(container);
     ovt_file_close(file);
   }
@@ -142,7 +142,6 @@ TEST_CASE("Container tree: the top-level boxes with offset, size and the FR-GUI-
   // mdat is never expanded or read (§11.3.7 Performance).
   REQUIRE_FALSE(model.hasChildren(mdat));
   REQUIRE_FALSE(model.requestExpand(mdat));
-  REQUIRE(cell(model, ftyp, ContainerTreeModel::ColSummary).startsWith(QStringLiteral("isom")));
   // moov is decoded eagerly: its children are there without an expand.
   REQUIRE(model.hasChildren(moov));
   REQUIRE(model.rowCount(moov) == 2);
@@ -150,7 +149,6 @@ TEST_CASE("Container tree: the top-level boxes with offset, size and the FR-GUI-
   REQUIRE(tkhd.isValid());
   REQUIRE(model.indexOfPath(QStringLiteral("moov/trak[0]/tkhd")) == tkhd);
   REQUIRE(cell(model, tkhd, ContainerTreeModel::ColVersionFlags) == QStringLiteral("v0 · 0x000003"));
-  REQUIRE(cell(model, tkhd, ContainerTreeModel::ColSummary).startsWith(QStringLiteral("16")));
   REQUIRE(model.data(tkhd, ContainerTreeModel::PathRole).toString() == QStringLiteral("moov/trak/tkhd"));
   REQUIRE(model.parent(tkhd).parent() == moov);
   REQUIRE_FALSE(model.indexOfPath(QStringLiteral("moov/trak[1]")).isValid());
@@ -197,8 +195,7 @@ TEST_CASE("Container tree: a header-only moof expands lazily in a job and insert
   REQUIRE_FALSE(model.requestExpand(again));
 }
 
-TEST_CASE("Container tree: bytes selected elsewhere mark the containing box; a click selects the box",
-          "[fast][gui][container]") {
+TEST_CASE("Container tree: a click makes the box current and selects its bytes", "[fast][gui][container]") {
   testing::qt_app();
   const fx::Mp4 mp4 = fx::make_mp4();
   const OpenFile f(mp4.bytes);
@@ -206,14 +203,6 @@ TEST_CASE("Container tree: bytes selected elsewhere mark the containing box; a c
   ContainerTreeModel model;
   model.set_selection(&selection);
   model.setSource(f.source);
-  const QModelIndex stsz = model.indexOfPath(QStringLiteral("moov/trak/mdia/minf/stbl/stsz"));
-  REQUIRE(stsz.isValid());
-  const auto at = model.data(stsz, ContainerTreeModel::OffsetRole).toULongLong();
-  const QSignalSpy current(&model, &ContainerTreeModel::currentChanged);
-  selection.setBytes(ByteSpan{at + 10U, 2}, QStringLiteral("hex"));
-  REQUIRE(current.count() == 1);
-  REQUIRE(model.current_path() == QStringLiteral("moov/trak/mdia/minf/stbl/stsz"));
-  // A click here makes the box current and selects its bytes (Hex highlights the box).
   REQUIRE(model.selectByPath(QStringLiteral("moov/trak/tkhd")));
   REQUIRE(model.current_size() == 92U);  // 8-byte header + the 84-byte version 0 payload
   REQUIRE(static_cast<std::uint64_t>(selection.byte_offset()) == model.current_offset());
@@ -263,8 +252,12 @@ TEST_CASE("Container tree: elementary streams, expand failures and closing", "[f
     model.setSource(nullptr);
   }
 
-  // A detached source (the file closed) reads nothing.
-  f.source->detach();
+  // The same guard serves the Hex panel's bytes; once the file closes, it reads nothing.
+  std::uint8_t head[8] = {};
+  REQUIRE(f.source->read(0, head, sizeof head) == sizeof head);
+  REQUIRE(std::string(std::next(head, 4), std::end(head)) == "ftyp");
+  f.source->invalidate();
+  REQUIRE(f.source->size() == 0);
   model.setSource(f.source);
   REQUIRE(model.state() == QStringLiteral("error"));
   model.setSource(nullptr);

@@ -26,8 +26,10 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <vector>
 
+#include "models/hex_model.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "ovt/container.h"
@@ -53,17 +55,24 @@ class ContainerSource {
   virtual ovt_status expand(std::uint64_t box_offset) = 0;
 };
 
-// ContainerSource over an open ovt_Container, which must outlive it.
-class CoreContainerSource final : public ContainerSource {
+// The one guard over a session's ovt_Container (§12.3.1 rule 4; #1268 review). The core serialises its own calls, but
+// the buffer ovt_container_tree returns lives only until an expand and the next tree read, so every tree copy and every
+// expand takes the exclusive lock; the Hex panel's byte reads share it. invalidate() (the session closing) leaves an
+// object that reads nothing, so a holder (a job, the Hex model) never touches a closed container.
+class ContainerGuard final : public ContainerSource, public ByteSource {
  public:
-  explicit CoreContainerSource(ovt_Container* container) : container_(container) {}
+  explicit ContainerGuard(ovt_Container* container) : container_(container) {}
   [[nodiscard]] std::vector<std::uint8_t> tree() override;
   ovt_status expand(std::uint64_t box_offset) override;
-  // The container is closing: every later call returns nothing. Waits for a call in flight.
-  void detach();
+  [[nodiscard]] std::uint64_t size() const override;
+  [[nodiscard]] std::size_t read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const override;
+  // For another caller of ovt_container_tree (File ▸ Export ▸ Container as JSON): hold this while copying the buffer.
+  [[nodiscard]] std::unique_lock<std::shared_mutex> exclusive() const { return std::unique_lock(mutex_); }
+  // Waits for a call in flight; every later call returns nothing.
+  void invalidate();
 
  private:
-  std::mutex mutex_;
+  mutable std::shared_mutex mutex_;
   ovt_Container* container_;
 };
 
@@ -79,7 +88,7 @@ struct ContainerTreeSnapshot {
 [[nodiscard]] QString box_display_name(const fb::BoxNode& box);
 // True when the box still carries CNT-0007 (its fields and children are not decoded yet).
 [[nodiscard]] bool box_unexpanded(const fb::BoxNode& box);
-// The summary column: the registry description and the key fields of the box (§11.3.7 Boxes tab).
+// The summary column: the registry description, marking mdat/idat and unexpanded boxes (key fields: part b).
 [[nodiscard]] QString box_summary(const fb::BoxNode& box);
 
 class ContainerTreeModel : public QAbstractItemModel {
@@ -93,7 +102,7 @@ class ContainerTreeModel : public QAbstractItemModel {
   Q_PROPERTY(QString state READ state NOTIFY stateChanged)
   Q_PROPERTY(QString format READ format NOTIFY stateChanged)
   Q_PROPERTY(QString errorText READ error_text NOTIFY stateChanged)
-  // The box the selection is in (clicked here, or the deepest loaded box containing Selection's bytes); "" for none.
+  // The box last clicked here; "" for none.
   Q_PROPERTY(QString currentPath READ current_path NOTIFY currentChanged)
   Q_PROPERTY(qulonglong currentOffset READ current_offset NOTIFY currentChanged)
   Q_PROPERTY(qulonglong currentSize READ current_size NOTIFY currentChanged)
@@ -180,7 +189,6 @@ class ContainerTreeModel : public QAbstractItemModel {
   };
 
   void on_active_changed();
-  void on_selection_changed(int mask);
   void run(const QString& name, std::function<void()> body, std::function<void()> done);
   void load_tree();
   void apply_tree(std::shared_ptr<const ContainerTreeSnapshot> snapshot, int expanded_node);
@@ -196,7 +204,6 @@ class ContainerTreeModel : public QAbstractItemModel {
   [[nodiscard]] QModelIndex index_of_node(int node, int column = 0) const;
   [[nodiscard]] const std::vector<int>& children_of(int node) const;
   [[nodiscard]] int find_path(const QString& path) const;
-  [[nodiscard]] int deepest_containing(std::uint64_t offset, std::uint64_t length) const;
   void set_state(const QString& state, const QString& error = QString());
 
   QPointer<StreamSessions> sessions_;

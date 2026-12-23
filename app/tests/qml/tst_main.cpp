@@ -182,7 +182,7 @@ class Setup : public QObject {
           ovt_container_open(file_, &container_) != OVT_OK) {
         return false;
       }
-      source_ = std::make_shared<ovt::app::CoreContainerSource>(container_);
+      source_ = std::make_shared<ovt::app::ContainerGuard>(container_);
     }
     tree->setSource(source_);
     return true;
@@ -190,7 +190,7 @@ class Setup : public QObject {
 
   void cleanupTestCase() {
     if (source_ != nullptr) {
-      source_->detach();
+      source_->invalidate();
     }
     ovt_container_close(std::exchange(container_, nullptr));
     ovt_file_close(std::exchange(file_, nullptr));
@@ -242,7 +242,7 @@ class Setup : public QObject {
   QTemporaryDir config_dir_;
   ovt_File* file_ = nullptr;
   ovt_Container* container_ = nullptr;
-  std::shared_ptr<ovt::app::CoreContainerSource> source_;
+  std::shared_ptr<ovt::app::ContainerGuard> source_;
   QQmlEngine* engine_ = nullptr;
   ovt::app::StreamIndexModel index_model_;
   ovt::app::StreamIndexModel syntax_model_;
