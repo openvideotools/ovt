@@ -427,3 +427,126 @@ TEST_CASE("zimg: the graph cache reuses a graph for the same conversion", "[metr
   REQUIRE(g1.value()->tmp_size() > 0);
   REQUIRE_FALSE(zimg_version_string().empty());
 }
+
+TEST_CASE("zimg: planes handed to zimg are 64-byte aligned whatever the input layout",
+          "[metrics][normalize][zimg][align]") {
+  // An odd-sized 4:2:0 dist whose strides are no multiple of 64 and whose planes sit in plain vectors, scaled to a
+  // larger reference with a range conversion: every stage buffer and the input planes need staging for zimg.
+  auto gen = [](double x, double y, uint8_t plane) -> uint32_t {
+    return plane == 0 ? 16U + static_cast<uint32_t>(200.0 * (0.5 * x + 0.5 * y)) : 128U;
+  };
+  const Pic ref = make_pic(644, 364, 8, 1, false, gen);
+  const Pic dist = make_pic(322, 182, 8, 1, true, gradient_full);
+  auto pipe = NormalizationPipeline::create(config_from("{}"), ref.view, dist.view);
+  REQUIRE(pipe.has_value());
+  NormalizedFrame r;
+  NormalizedFrame d;
+  REQUIRE(pipe.value().normalize_pair(ref.view, dist.view, r, d).has_value());
+  REQUIRE(d.planes().width[0] == 644);
+  REQUIRE(psnr_y(r.planes(), d.planes()) >= 20.0);
+}
+
+TEST_CASE("zimg: a cropped dist view at an odd offset gives the same result as the same pixels in an aligned buffer",
+          "[metrics][normalize][zimg][align]") {
+  const Pic ref = make_pic(64, 64, 8, 3, false, [](double x, double y, uint8_t plane) -> uint32_t {
+    return plane == 0 ? 16U + static_cast<uint32_t>(200.0 * (0.5 * x + 0.5 * y)) : 128U;
+  });
+  Pic wide = make_pic(67, 64, 8, 3, true, gradient_full);
+  wide.view.crop_left = 3;  // plane pointers move by 3 bytes: not 64-byte aligned
+  const Pic plain = make_pic(64, 64, 8, 3, true, [](double x, double y, uint8_t plane) -> uint32_t {
+    return gradient_full((3.0 + (x * 64.0)) / 67.0, y, plane);
+  });
+  NormalizedFrame r1;
+  NormalizedFrame d1;
+  NormalizedFrame r2;
+  NormalizedFrame d2;
+  auto p1 = NormalizationPipeline::create(config_from("{}"), ref.view, wide.view);
+  auto p2 = NormalizationPipeline::create(config_from("{}"), ref.view, plain.view);
+  REQUIRE(p1.has_value());
+  REQUIRE(p2.has_value());
+  REQUIRE(p1.value().normalize_pair(ref.view, wide.view, r1, d1).has_value());
+  REQUIRE(p2.value().normalize_pair(ref.view, plain.view, r2, d2).has_value());
+  for (uint32_t y = 0; y < 64; ++y) {
+    for (uint32_t x = 0; x < 64; ++x) {
+      REQUIRE(at(d1.planes(), 0, x, y) == at(d2.planes(), 0, x, y));
+    }
+  }
+}
+
+TEST_CASE("zimg: ZimgGraph::process refuses a misaligned plane", "[metrics][normalize][zimg][align]") {
+  ZimgFormat f;
+  f.width = 64;
+  f.height = 8;
+  f.chroma_format = 0;
+  f.bit_depth = 8;
+  ZimgFormat g = f;
+  g.full_range = true;
+  auto graph = ZimgGraph::build(f, g, ZimgParams{});
+  REQUIRE(graph.has_value());
+  std::vector<uint8_t> a;
+  std::vector<uint8_t> b;
+  uint8_t* src = zimg_alloc(a, size_t{64} * 8);
+  uint8_t* dst = zimg_alloc(b, size_t{64} * 8);
+  ZimgScratch scratch;
+  ConstPlanes sp;
+  MutPlanes dp;
+  sp.data.at(0) = src;
+  sp.stride.at(0) = 64;
+  dp.data.at(0) = dst;
+  dp.stride.at(0) = 64;
+  REQUIRE(graph.value()->process(sp, dp, scratch).has_value());
+  sp.data.at(0) = src + 1;
+  REQUIRE(graph.value()->process(sp, dp, scratch).status() == OVT_E_INVALID_ARG);
+  sp.data.at(0) = src;
+  dp.stride.at(0) = 65;
+  REQUIRE(graph.value()->process(sp, dp, scratch).status() == OVT_E_INVALID_ARG);
+}
+
+TEST_CASE("zimg: GBR (matrix 0) planes are treated as G,B,R, not R,G,B", "[metrics][normalize][zimg][gbr]") {
+  // One flat colour with three clearly different channels: R=200, G=50, B=100 (full range). H.273 matrix 0 stores the
+  // planes as G, B, R.
+  auto gbr = [](double, double, uint8_t plane) -> uint32_t { return plane == 0 ? 50U : (plane == 1 ? 100U : 200U); };
+  Pic dist = make_pic(64, 32, 8, 3, true, gbr);
+  dist.view.color.matrix = 0;
+  const Pic ref = make_pic(64, 32, 8, 3, false, [](double, double, uint8_t) -> uint32_t { return 128U; });
+  auto pipe = NormalizationPipeline::create(config_from("{}"), ref.view, dist.view);
+  REQUIRE(pipe.has_value());
+  NormalizedFrame r;
+  NormalizedFrame d;
+  REQUIRE(pipe.value().normalize_pair(ref.view, dist.view, r, d).has_value());
+  REQUIRE(pipe.value().applied()["dist"]["matrix"] == 1);
+  // BT.709 limited: Y = 16 + 219/255 * (0.2126 R + 0.7152 G + 0.0722 B), Cb/Cr from (B - Y) and (R - Y).
+  const double yf = (0.2126 * 200.0 + 0.7152 * 50.0 + 0.0722 * 100.0);
+  const double yv = 16.0 + (219.0 / 255.0) * yf;
+  const double cb = 128.0 + (224.0 / 255.0) * ((100.0 - yf) / 1.8556);
+  const double cr = 128.0 + (224.0 / 255.0) * ((200.0 - yf) / 1.5748);
+  const ovt_MetricPlanes& m = d.planes();
+  REQUIRE(static_cast<double>(at(m, 0, 10, 10)) == Catch::Approx(yv).margin(2.0));
+  REQUIRE(static_cast<double>(at(m, 1, 10, 10)) == Catch::Approx(cb).margin(2.0));
+  REQUIRE(static_cast<double>(at(m, 2, 10, 10)) == Catch::Approx(cr).margin(2.0));
+}
+
+TEST_CASE("zimg: a YUV dist converted to a GBR reference writes the planes as G,B,R",
+          "[metrics][normalize][zimg][gbr]") {
+  // The reference is GBR and is kept as is; the dist is YUV and is brought to GBR: its planes come out G,B,R.
+  auto gbr = [](double, double, uint8_t plane) -> uint32_t { return plane == 0 ? 50U : (plane == 1 ? 100U : 200U); };
+  Pic ref = make_pic(64, 32, 8, 3, true, gbr);
+  ref.view.color.matrix = 0;
+  // The same colour as limited BT.709 YUV.
+  const double yf = (0.2126 * 200.0 + 0.7152 * 50.0 + 0.0722 * 100.0);
+  const auto yv = static_cast<uint32_t>(std::lround(16.0 + (219.0 / 255.0) * yf));
+  const auto cb = static_cast<uint32_t>(std::lround(128.0 + (224.0 / 255.0) * ((100.0 - yf) / 1.8556)));
+  const auto cr = static_cast<uint32_t>(std::lround(128.0 + (224.0 / 255.0) * ((200.0 - yf) / 1.5748)));
+  Pic dist = make_pic(64, 32, 8, 3, false, [=](double, double, uint8_t plane) -> uint32_t {
+    return plane == 0 ? yv : (plane == 1 ? cb : cr);
+  });
+  auto pipe = NormalizationPipeline::create(config_from("{}"), ref.view, dist.view);
+  REQUIRE(pipe.has_value());
+  NormalizedFrame r;
+  NormalizedFrame d;
+  REQUIRE(pipe.value().normalize_pair(ref.view, dist.view, r, d).has_value());
+  const ovt_MetricPlanes& m = d.planes();
+  REQUIRE(static_cast<double>(at(m, 0, 10, 10)) == Catch::Approx(50.0).margin(3.0));
+  REQUIRE(static_cast<double>(at(m, 1, 10, 10)) == Catch::Approx(100.0).margin(3.0));
+  REQUIRE(static_cast<double>(at(m, 2, 10, 10)) == Catch::Approx(200.0).margin(3.0));
+}

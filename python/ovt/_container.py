@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import builtins
 import os
 from typing import TYPE_CHECKING, Any, Self
 
@@ -90,7 +91,9 @@ class Container:
         return result
 
     def samples(self, track: int = 0, first: int = 0, count: int | None = None) -> Any:
-        """The ``SampleTable`` of ``track`` (all samples when ``count`` is None)."""
+        """The ``SampleTable`` of ``track`` (all samples when ``count`` is None). Its per-sample columns (``dts``,
+        ``offset``, ``size``, ...) are read-only NumPy arrays over the library's buffer, not Python lists; the record
+        has ``to_json()`` and ``to_pandas()``."""
         buf = self._handle.sample_table(track, first, count or 0)
         return _fb.record(_fb.root("SampleTable", buf))
 
@@ -102,6 +105,16 @@ class Container:
         """The ``HdrMetadata`` summary of ``track``."""
         buf, _color = self._handle.hdr_metadata(track)
         return _fb.record(_fb.root("HdrMetadata", buf))
+
+    def encryption(self, track: int = 0, first: int = 0, count: int | None = None) -> Any:
+        """The ``EncryptionInfo`` of ``track`` with the per-sample map of ``count`` samples from ``first`` (all when
+        ``count`` is None). Never decrypts."""
+        buf = self._handle.encryption(track, first, count or 0)
+        return _fb.record(_fb.root("EncryptionInfo", buf))
+
+    def bytes(self, offset: int, length: int) -> builtins.bytes:
+        """``length`` file bytes at ``offset`` (the byte service, at most 1 MiB per call)."""
+        return builtins.bytes(self._handle.bytes(offset, length))
 
     def validate(self) -> list[Any]:
         """Container validation findings as ``Diagnostic`` records."""
