@@ -13,6 +13,7 @@
 #include <QTemporaryDir>
 #include <QVariantMap>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -330,11 +331,66 @@ struct CoreFixture {
   }
 };
 
+// The oracle of the real-stream cases: a fresh ovt_index_hrd_trace over a second file/container/stream chain, with the
+// panel's own schedule and NAL/VCL choice, never the model's cached buffer.
+void check_against_library(CoreFixture& f, const std::filesystem::path& clip) {
+  const std::shared_ptr<ovt::app::StreamCoreApi> api = ovt::app::coreStreamApi();
+  ovt_File* file = nullptr;
+  ovt_Container* container = nullptr;
+  ovt_Stream* stream = nullptr;
+  REQUIRE(api->file_open(QString::fromStdString(clip.string()), &file) == OVT_OK);
+  REQUIRE(api->container_open(file, &container) == OVT_OK);
+  REQUIRE(api->stream_open(container, 0, &stream) == OVT_OK);
+  Bytes index;
+  Bytes bytes;
+  REQUIRE(api->build_index(stream, nullptr, index) == OVT_OK);
+  REQUIRE(api->hrd_trace(stream, f.model.schedSelIdx(), f.model.nalHrd(), bytes) == OVT_OK);
+  api->stream_close(stream);
+  api->container_close(container);
+  api->file_close(file);
+
+  REQUIRE(flatbuffers::Verifier(bytes.data(), bytes.size()).VerifyBuffer<ovt::fb::HrdTrace>(nullptr));
+  const auto* trace = flatbuffers::GetRoot<ovt::fb::HrdTrace>(bytes.data());
+  const auto count = static_cast<int>(trace->frame()->size());
+  REQUIRE(f.model.pointCount() == count);
+  CHECK(f.model.cpbSizeBits() == static_cast<qlonglong>(trace->cpb_size_bits()));
+  CHECK(f.model.underflowCount() == static_cast<int>(trace->underflow_count()));
+  int first_underflow = -1;
+  for (int i = 0; i < count; ++i) {
+    if (trace->frame()->Get(static_cast<flatbuffers::uoffset_t>(i))->underflow()) {
+      first_underflow = i;
+      break;
+    }
+  }
+  const QVariantList events = f.model.events();
+  const auto flagged = std::ranges::find_if(events, [](const QVariant& e) {
+    return e.toMap().value(QStringLiteral("kind")).toString() == QStringLiteral("underflow");
+  });
+  if (first_underflow < 0) {
+    CHECK(flagged == events.end());
+  } else {
+    REQUIRE(flagged != events.end());
+    CHECK(flagged->toMap().value(QStringLiteral("point")).toInt() == first_underflow);
+    CHECK(flagged->toMap().value(QStringLiteral("decodeIndex")).toInt() ==
+          static_cast<int>(trace->frame()->Get(static_cast<flatbuffers::uoffset_t>(first_underflow))->decode_index()));
+  }
+  for (int i = 0; i < count; ++i) {
+    f.model.selectPoint(i);
+    REQUIRE(f.model.cursorPoint() == i);
+    const auto expected =
+        static_cast<qlonglong>(trace->frame()->Get(static_cast<flatbuffers::uoffset_t>(i))->cpb_fullness_bits());
+    CHECK(f.model.cursorFullnessBits() == expected);
+  }
+}
+
 }  // namespace
 
 TEST_CASE("HrdModel: AT1/AT2 over the library on syn_h264_hrd_cbr (recipe 65)", "[gui][hrd][needs-corpus]") {
-  CoreFixture f("syn_h264_hrd_cbr");
+  const std::filesystem::path clip = ovt::test::corpus_or_skip("syn_h264_hrd_cbr");
+  CoreFixture f{clip};
   REQUIRE(f.model.state() == QStringLiteral("ready"));
+  REQUIRE(f.model.pointCount() > 100);
+  check_against_library(f, clip);
   CHECK(f.model.pointCount() == static_cast<int>(f.session->index()->index().frames()->size()));
   CHECK(f.model.cpbSizeBits() > 0);
   CHECK(f.model.cbr());
@@ -357,8 +413,10 @@ TEST_CASE("HrdModel: AT4 over the library on syn_h264_gop60_1080p (recipe 26, no
 
 TEST_CASE("HrdModel: AT2 over the library on jctvc_HRD_A_Fujitsu_3: one point per access unit, no marker",
           "[gui][hrd][needs-corpus]") {
-  CoreFixture f("jctvc_HRD_A_Fujitsu_3");
+  const std::filesystem::path clip = ovt::test::corpus_or_skip("jctvc_HRD_A_Fujitsu_3");
+  CoreFixture f{clip};
   REQUIRE(f.model.state() == QStringLiteral("ready"));
+  check_against_library(f, clip);
   CHECK(f.model.pointCount() == static_cast<int>(f.session->index()->index().frames()->size()));
   CHECK(f.model.events().isEmpty());
   CHECK(f.model.underflowCount() == 0);
@@ -382,8 +440,9 @@ TEST_CASE("HrdModel: AT3 over the library on the Fujitsu clip with a halved bit 
   INFO(script.readAllStandardError().toStdString());
   REQUIRE(script.exitCode() == 0);
 
-  const CoreFixture f{std::filesystem::path(patched.toStdString())};
+  CoreFixture f{std::filesystem::path(patched.toStdString())};
   REQUIRE(f.model.state() == QStringLiteral("ready"));
+  check_against_library(f, std::filesystem::path(patched.toStdString()));
   REQUIRE_FALSE(f.model.events().isEmpty());
   const QVariantMap first = f.model.events().front().toMap();
   CHECK(first.value(QStringLiteral("kind")).toString() == QStringLiteral("underflow"));
