@@ -278,7 +278,7 @@ void HdrMetadataModel::on_sessions_changed() {
     return;
   }
   if (!setHdrMetadata(session->hdrMetadata())) {
-    unavailable_ = session->hdrUnavailable().isEmpty() ? QStringLiteral("the core returned no HDR metadata table")
+    unavailable_ = session->hdrUnavailable().isEmpty() ? QStringLiteral("The core returned no HDR metadata table.")
                                                        : session->hdrUnavailable();
     Q_EMIT metadataChanged();
   }
@@ -291,7 +291,7 @@ QString HdrMetadataModel::empty_text() const {
   if (shown_session_ == nullptr) {
     return tr("No HDR metadata (open a file).");
   }
-  return tr("No HDR metadata for this file: %1").arg(unavailable_);
+  return tr("No HDR metadata for this file. %1").arg(unavailable_);
 }
 
 void HdrMetadataModel::clear() {
