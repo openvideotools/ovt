@@ -230,6 +230,48 @@ def test_hm_grid_mapping() -> None:
     assert fields["cbf"][0] == 0b101 and fields["tx_log2_w"][0] == 3
 
 
+def _hm_grid_422(tmp_path: Path, chroma: list[int], luma: list[int]) -> Path:
+    doc = json.loads((FIX / "hm_cu_dump_16x8.json").read_text(encoding="utf-8"))
+    frame = doc["frames"][0]
+    frame["chroma_format"] = 2
+    frame["cells"]["getIntraDir_chroma"] = chroma
+    frame["cells"]["getIntraDir_luma"] = luma
+    path = tmp_path / "x422.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return path
+
+
+def test_hm_grid_intra_mode_c_is_raw_for_4_2_0() -> None:
+    # WI-4.596 (#1247): without the 4:2:2 mapping the chroma value stays as HM stores it, DM_CHROMA_IDX included.
+    fields = normalise("hm_grid", "hm_cu_dump_16x8.json")["frames"][0]["fields"]
+    assert fields["intra_mode_c"] == [36, 36, -1, -1, 36, 36, -1, -1]
+
+
+def test_hm_grid_intra_mode_c_follows_table_8_3_for_4_2_2(tmp_path: Path) -> None:
+    # Cells 0, 1 and 4, 5 are intra (the CU of cell 0 is 2x2 cells, origin cell 0); 2, 3, 6, 7 are inter.
+    path = _hm_grid_422(tmp_path, chroma=[34, 6, 1, 1, 36, 36, 1, 1], luma=[34, 26, 1, 1, 26, 26, 1, 1])
+    proc = run("hm_grid", str(path))
+    assert proc.returncode == 0, proc.stderr
+    # 34 -> 31 and 6 -> 3 (Table 8-3); DM resolves to the luma mode at the CU origin (34), then maps to 31.
+    assert json.loads(proc.stdout)["frames"][0]["fields"]["intra_mode_c"] == [31, 3, -1, -1, 31, 31, -1, -1]
+
+
+def test_hm_grid_table_8_3_endpoints_and_fixed_points() -> None:
+    sys.path.insert(0, str(NORM))
+    import hm_grid  # noqa: PLC0415
+
+    table = hm_grid.TABLE_8_3
+    assert len(table) == 35
+    assert table[0] == 0 and table[1] == 1 and table[10] == 10 and table[26] == 26 and table[34] == 31
+    assert table[11] == 12 and table[14] == 17  # the entries a first draft had wrong (#1247)
+    assert all(a <= b for a, b in zip(table, table[1:], strict=False))  # the mapping is monotonic
+
+
+def test_hm_grid_422_refuses_an_unmappable_chroma_mode(tmp_path: Path) -> None:
+    path = _hm_grid_422(tmp_path, chroma=[35, 6, 1, 1, 36, 36, 1, 1], luma=[34, 26, 1, 1, 26, 26, 1, 1])
+    assert run("hm_grid", str(path)).returncode == canon.EXIT_INPUT
+
+
 def test_hm_grid_syntax() -> None:
     # WI-2.165: the prediction-unit syntax as signalled, -1 on cells that are not inter.
     fields = normalise("hm_grid", "hm_cu_dump_16x8.json", "--syntax")["frames"][0]["fields"]

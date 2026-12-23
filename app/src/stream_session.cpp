@@ -79,6 +79,30 @@ class CoreApi final : public StreamCoreApi {
     out = take(buffer);
     return status;
   }
+  ovt_status unit_syntax(ovt_Stream* stream, std::uint32_t unit_index, std::vector<std::uint8_t>& out) override {
+    ovt_Buffer buffer{nullptr, 0};
+    const ovt_status status = ovt_stream_unit_syntax(stream, unit_index, &buffer);
+    out = take(buffer);
+    return status;
+  }
+  ovt_status extract(ovt_Stream* stream, const std::vector<std::uint32_t>& units, const char* to_format,
+                     std::vector<std::uint8_t>& out) override {
+    ovt_Buffer buffer{nullptr, 0};
+    const ovt_status status = ovt_stream_extract(stream, units.data(), units.size(), to_format, &buffer);
+    out = take(buffer);
+    return status;
+  }
+  ovt_status container_tree(ovt_Container* container, std::vector<std::uint8_t>& out) override {
+    // Owned by the handle (rule 3b): copied, never freed.
+    const ovt_Buffer tree = ovt_container_tree(container);
+    out.clear();
+    if (tree.data == nullptr || tree.size == 0) {
+      return OVT_E_UNSUPPORTED;
+    }
+    const std::span<const std::uint8_t> view(tree.data, tree.size);
+    out.assign(view.begin(), view.end());
+    return OVT_OK;
+  }
   void analysis_close(ovt_Analysis* analysis) override { ovt_analysis_close(analysis); }
   void stream_close(ovt_Stream* stream) override { ovt_stream_close(stream); }
   void container_close(ovt_Container* container) override { ovt_container_close(container); }
@@ -124,6 +148,20 @@ std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/
 
 ovt_status StreamCoreApi::hrd_trace(ovt_Stream* /*stream*/, int /*sched_sel_idx*/, bool /*nal_hrd*/,
                                     std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
+ovt_status StreamCoreApi::unit_syntax(ovt_Stream* /*stream*/, std::uint32_t /*unit_index*/,
+                                      std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
+ovt_status StreamCoreApi::extract(ovt_Stream* /*stream*/, const std::vector<std::uint32_t>& /*units*/,
+                                  const char* /*to_format*/, std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
+ovt_status StreamCoreApi::container_tree(ovt_Container* /*container*/, std::vector<std::uint8_t>& /*out*/) {
   return OVT_E_UNSUPPORTED;
 }
 
@@ -356,7 +394,37 @@ quint64 StreamSession::requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& r
   return id;
 }
 
+quint64 StreamSession::requestExport(const QString& title, const std::shared_ptr<ExportCallRequest>& request) {
+  if (state_ != State::Ready || jobs_ == nullptr || !handles_ || handles_->stream == nullptr || request == nullptr ||
+      !request->call) {
+    return 0;
+  }
+  StreamHandles* handles = handles_.get();  // outlives the job: close() waits for it (or defers to ownerIdle)
+  const quint64 id = jobs_->enqueue(
+      title,
+      [api = api_, handles, request](JobContext& ctx) {
+        if (ctx.cancelled()) {
+          return OVT_E_CANCELLED;
+        }
+        request->status = request->call(*api, handles->stream, handles->container, request->bytes);
+        if (request->status != OVT_OK) {
+          request->error = api->last_error();
+        }
+        return request->status;
+      },
+      owner_);
+  export_jobs_.push_back(id);
+  return id;
+}
+
 void StreamSession::on_job_finished(quint64 job_id, int status) {
+  if (const auto exp = std::ranges::find(export_jobs_, job_id); exp != export_jobs_.end()) {
+    export_jobs_.erase(exp);
+    if (state_ == State::Ready) {
+      Q_EMIT exportFinished(job_id, status);
+    }
+    return;
+  }
   if (const auto hrd = std::ranges::find(hrd_jobs_, job_id); hrd != hrd_jobs_.end()) {
     hrd_jobs_.erase(hrd);
     if (state_ == State::Ready) {
