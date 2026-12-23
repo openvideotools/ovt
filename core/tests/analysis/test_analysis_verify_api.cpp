@@ -396,7 +396,8 @@ TEST_CASE("ovt_verify_frame: a cancelled job is OVT_E_CANCELLED and leaves the r
   CHECK(buf.data == nullptr);
   ovt_job_free(job);
   REQUIRE(ovt_verify_report(o.verify, &buf) == OVT_OK);
-  const ovt::fb::VerifyReport* r = as_report(take(buf));
+  const Bytes report = take(buf);  // owns the bytes `r` points into
+  const ovt::fb::VerifyReport* r = as_report(report);
   CHECK((r->frames() == nullptr || r->frames()->empty()));
   CHECK(r->frames_ok() == 0);
 }
