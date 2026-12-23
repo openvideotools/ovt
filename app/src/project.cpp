@@ -748,7 +748,9 @@ void Project::setAutosaveIntervalMs(int ms) {
 RecentFiles::RecentFiles() : RecentFiles(Platform::configDir()) {}
 
 RecentFiles::RecentFiles(const QString& config_dir, QObject* parent)
-    : QObject(parent), file_(QDir::cleanPath(config_dir) + QStringLiteral("/recent_files.json")) {
+    : QObject(parent),
+      file_(QDir::cleanPath(config_dir) + QStringLiteral("/recent_files.json")),
+      android_(Platform::isAndroid()) {
   load();
 }
 
@@ -790,6 +792,27 @@ void RecentFiles::add(const QString& path, const QString& codec) {
   trim();
   save();
   Q_EMIT entriesChanged();
+}
+
+void RecentFiles::bind(QObject* project) {
+  if (project_ != nullptr) {
+    disconnect(project_, nullptr, this, nullptr);
+  }
+  project_ = nullptr;
+  // WI-1.454c's feed is desktop only; Android's Open Recent is WI-A.453c (#1273).
+  if (android_) {
+    return;
+  }
+  project_ = qobject_cast<Project*>(project);
+  if (project_ == nullptr) {
+    return;
+  }
+  connect(project_, &Project::fileOpened, this, [this](const QString& id) {
+    const ProjectFile* f = project_ != nullptr ? project_->file(id) : nullptr;
+    if (f != nullptr && f->error_code.isEmpty()) {
+      add(f->path);
+    }
+  });
 }
 
 void RecentFiles::remove(const QString& path) {
