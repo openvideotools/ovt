@@ -39,6 +39,13 @@ python3 -I cli/tests/golden_runner.py run --all --ovt build/linux-x64-debug/cli/
    `"ovt_version":"<release>"` is replaced by `@OVT_VERSION@` before storing and comparing, so a release bump does not
    touch every golden (SPEC-ASSUMPTION(#1290): the spec masks only `elapsed_ms` and timestamps).
 
+A case sets `mask_cache_dir = true` when the command prints the cache directory (`cache stats`, `cache path`): the runner
+fixes `OVT_CACHE_DIR` inside the scratch directory and replaces that path by `@CACHE_DIR@` before the byte-identity
+check (SPEC-ASSUMPTION(#1292): FR-CLI-104 forbids absolute cache paths, §12.2.13 prints one).
+
+`cli_golden.version` checks that `ovt -V` reports a well-formed SemVer 2.0.0 version, because that string is what the
+`@OVT_VERSION@` mask relies on (#1290).
+
 A case sets `timestamps = true` only when the command legitimately prints timestamps (today: `cache list`, whose
 `created` and `last_used` come from cache metadata, §12.2.13). The runner then masks ISO-8601 timestamps and
 `elapsed_ms` in both checks, and nothing else. `golden = false` makes a case determinism-only; it is used for `-f fb`

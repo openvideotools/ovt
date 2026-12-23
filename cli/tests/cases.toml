@@ -159,6 +159,26 @@ inputs = ["data:container_stream/hevc.mp4"]
 pre = [["index", "hevc.mp4", "--summary", "-f", "json"]]
 timestamps = true
 
+# `cache stats` and `cache path` print the cache directory (§12.2.13); the harness masks it as @CACHE_DIR@
+# (SPEC-ASSUMPTION(#1292), FR-CLI-104). Determinism only: `stats` also carries the hit and miss counters of the process.
+[[case]]
+id = "cache_stats_empty_deterministic"
+args = ["cache", "stats", "-f", "json"]
+golden = false
+mask_cache_dir = true
+
+[[case]]
+id = "cache_path_deterministic"
+args = ["cache", "path", "-f", "json"]
+golden = false
+mask_cache_dir = true
+
+[[case]]
+id = "cache_path_text_deterministic"
+args = ["cache", "path", "-f", "text"]
+golden = false
+mask_cache_dir = true
+
 [[case]]
 id = "cache_list_empty"
 args = ["cache", "list", "-f", "csv"]

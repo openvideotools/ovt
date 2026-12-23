@@ -21,6 +21,7 @@ Usage (CTest registers one test per case, `cli_golden.<id>`; see cli/tests/CMake
   golden_runner.py --list                         ids of all cases, one per line
   golden_runner.py --check                        integrity of cases.toml and the golden directory
   golden_runner.py --self-test                    the harness against stub commands (AT2: a timestamp fails)
+  golden_runner.py version --ovt <ovt>            `ovt -V` reports a well-formed SemVer version
   golden_runner.py run <id>... --ovt <ovt>        run cases (`run --all` for every case)
   golden_runner.py run <id>... --ovt <ovt> --update
 
@@ -33,6 +34,7 @@ Case fields (cases.toml, see docs/dev/cli-testing.md):
   compare   "json" | "bytes" (default: json when stdout parses as JSON, else bytes)
   outputs   files the command writes, compared like stdout (golden `<id>.<name>`)
   timestamps true: the output holds ISO-8601 timestamps and `elapsed_ms`, which are masked in both checks
+  mask_cache_dir true: the output names the cache directory, which is replaced by `@CACHE_DIR@` (SPEC-ASSUMPTION(#1292))
   env       extra environment variables
 """
 
@@ -61,6 +63,10 @@ SEEDS_DIR = ROOT / "core" / "tests" / "fuzz" / "corpus" / "index_builder"
 SKIP = 77
 TIMEOUT_S = 120
 VERSION_PLACEHOLDER = "@OVT_VERSION@"
+CACHE_DIR_PLACEHOLDER = "@CACHE_DIR@"
+SEMVER_RE = re.compile(
+    r"(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?"
+)
 MASK = "<masked>"
 TIMESTAMP_RE = re.compile(rb"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z")
 ELAPSED_RE = re.compile(rb'("elapsed_ms"\s*:\s*)[-+0-9.eE]+')
@@ -82,6 +88,7 @@ class Case:
     compare: str = ""
     outputs: list[str] = field(default_factory=list)
     timestamps: bool = False
+    mask_cache_dir: bool = False
     env: dict[str, str] = field(default_factory=dict)
 
     @property
@@ -213,7 +220,11 @@ def run_once(ovt: Path, case: Case) -> Result:
             if not path.is_file():
                 raise CaseError(f"{case.id}: declared output {name} was not written (exit {done.returncode})")
             files[name] = path.read_bytes()
-        return Result(done.returncode, done.stdout, done.stderr, files)
+        stdout = done.stdout
+        if case.mask_cache_dir:
+            # SPEC-ASSUMPTION(#1292): FR-CLI-104 forbids absolute cache paths, §12.2.13 prints the directory.
+            stdout = stdout.replace(str(work / "cache").encode(), CACHE_DIR_PLACEHOLDER.encode())
+        return Result(done.returncode, stdout, done.stderr, files)
 
 
 def mask_timestamps(data: bytes) -> bytes:
@@ -259,7 +270,10 @@ def check_determinism(case: Case, ovt: Path) -> Result:
 
 def ovt_version(ovt: Path) -> str:
     done = subprocess.run([str(ovt), "-V"], capture_output=True, timeout=TIMEOUT_S, check=True)
-    return str(json.loads(done.stdout)["ovt"])
+    version = str(json.loads(done.stdout)["ovt"])
+    if not SEMVER_RE.fullmatch(version):
+        raise CaseError(f"`ovt -V` reports {version!r}, which is not a SemVer 2.0.0 version (needed to mask it)")
+    return version
 
 
 def mask_version(data: bytes, version: str) -> bytes:
@@ -449,6 +463,13 @@ class SelfTest(unittest.TestCase):
         self.assertEqual(parse_json(b"[0.1]"), parse_json(b"[0.10]"))
         self.assertNotEqual(parse_json(b'{"a":"12"}'), parse_json(b'{"a":12}'))
 
+    def test_version_must_be_semver(self):
+        self.assertEqual(ovt_version(self.ovt), "9.9.9")
+        for bad in ("1.2", "v1.2.3", "01.2.3", "1.2.3.4", "dev"):
+            self.assertIsNone(SEMVER_RE.fullmatch(bad), bad)
+        for good in ("0.1.0", "1.0.0-rc.1", "1.2.3+build.5", "1.0.0-rc113+g1a2b"):
+            self.assertIsNotNone(SEMVER_RE.fullmatch(good), good)
+
     def test_exit_status_is_checked(self):
         with self.assertRaisesRegex(CaseError, "exit status 0, expected 3"):
             run_case(Case(id="stable", args=["stable"], exit=3), self.ovt, update=True, golden_dir=self.golden)
@@ -485,6 +506,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--check", action="store_true", help="check cases.toml and the golden directory")
     parser.add_argument("--self-test", action="store_true", help="run the harness against stub commands")
     sub = parser.add_subparsers(dest="command")
+    ver = sub.add_parser("version", help="check that `ovt -V` is well-formed SemVer")
+    ver.add_argument("--ovt", default=os.environ.get("OVT_CLI", ""))
     run = sub.add_parser("run", help="run cases")
     run.add_argument("ids", nargs="*")
     run.add_argument("--all", action="store_true")
@@ -512,13 +535,20 @@ def main(argv: list[str]) -> int:
         if not problems:
             print(f"ok: {len(cases)} cases, {sum(1 for c in cases if not c.needs_corpus)} without a corpus file")
         return 1 if problems else 0
-    if args.command != "run":
+    if args.command not in ("run", "version"):
         parser.print_help()
         return 2
     ovt = Path(args.ovt)
     if not ovt.is_file() or not os.access(ovt, os.X_OK):
         print(f"error: --ovt (or OVT_CLI) must name the built ovt executable, got {args.ovt!r}", file=sys.stderr)
         return 2
+    if args.command == "version":
+        try:
+            print(f"ok: ovt -V reports {ovt_version(ovt)}")
+            return 0
+        except (CaseError, ValueError, KeyError, subprocess.SubprocessError) as err:
+            print(f"FAIL: {err}", file=sys.stderr)
+            return 1
     by_id = {c.id: c for c in cases}
     wanted = list(by_id) if args.all else args.ids
     if not wanted:

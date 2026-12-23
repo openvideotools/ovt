@@ -5,6 +5,7 @@
 # cli/tests/golden_runner.py runs every case of cases.toml twice against the built `ovt` and compares the output with
 # cli/tests/golden/cases/. One CTest test per case, `cli_golden.<id>` (`ctest -R cli_golden`), plus
 #   cli_golden.cases_check   cases.toml and the golden directory agree; enough cases run without a corpus file
+#   cli_golden.version       `ovt -V` is well-formed SemVer (the harness masks it in the goldens, #1290)
 #   cli_golden.self_test     the harness itself: a command whose output holds a timestamp fails the determinism loop
 # The runner uses only the Python standard library (3.11+, tomllib), so there is no pytest to be missing. When no
 # interpreter is found the configure step fails in CI (CI=true) and says so loudly elsewhere; it never registers an
@@ -45,6 +46,8 @@ foreach(_id IN LISTS _ovt_golden_ids)
                                                     SKIP_RETURN_CODE 77)
 endforeach()
 add_test(NAME cli_golden.cases_check COMMAND "${Python3_EXECUTABLE}" -I "${_ovt_golden_runner}" --check)
+add_test(NAME cli_golden.version COMMAND "${Python3_EXECUTABLE}" -I "${_ovt_golden_runner}" version)
+set_tests_properties(cli_golden.version PROPERTIES LABELS "fast;golden;cli" ENVIRONMENT "${_ovt_golden_env}")
 add_test(NAME cli_golden.self_test COMMAND "${Python3_EXECUTABLE}" -I "${_ovt_golden_runner}" --self-test)
 set_tests_properties(cli_golden.cases_check cli_golden.self_test PROPERTIES LABELS "fast;golden;cli")
 message(STATUS "cli_golden: ${_ovt_golden_count} CLI golden cases registered")
