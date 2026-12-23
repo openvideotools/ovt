@@ -12,9 +12,10 @@
 // `hdr[].box_vs_bitstream_mismatch` with the CNT-50xx rows of `hdr[].diagnostics` (§8.4.6 rule 4); --bitrate adds the
 // CLI-only key `bitrate`; --brands, --validate and --demux-check findings go to the root `diagnostics`.
 // §12.2.2 (#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, the
-// ovt_container_validate rules until WI-1.224b) or has no C entry point (--edits) is left
-// out with one CLI-0012 Info; --validate then reports the findings already on the box tree, and --validate-level quick
-// keeps the §8.5 group 0 and 1 codes (CNT-0xxx, CNT-1xxx) only.
+// ovt_container_validate rules until WI-1.224b) is left out with one CLI-0012 Info; --edits reads
+// ovt_container_edit_list (WI-4.216b, SPEC-ASSUMPTION(#1304): per --track, csv columns ruled there); --validate then
+// reports the findings already on the box tree, and --validate-level quick keeps the §8.5 group 0 and 1 codes
+// (CNT-0xxx, CNT-1xxx) only.
 
 #include "cmd/probe.h"
 
@@ -303,6 +304,7 @@ struct Probe {
   std::vector<std::uint8_t> samples;
   std::vector<std::uint64_t> sample_index;  // the original index of each kept row of `samples`
   std::vector<std::uint8_t> fragments;
+  std::vector<std::uint8_t> edits;
   std::vector<std::uint8_t> encryption;
   std::vector<std::uint8_t> hdr;
   std::vector<BitrateRow> bitrate;
@@ -593,13 +595,10 @@ ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Di
       p.tracks.push_back(take(b));
     }
   }
-  if (a.edits) {
-    diags.push_back(not_available("edit_lists", "no C entry point exposes the EditList view yet"));
-  }
   if (a.demux_check) {
     demux_check(p, diags);
   }
-  const bool per_track = a.samples_opt->count() > 0 || a.fragments || a.hdr || a.enc || !a.bitrate.empty();
+  const bool per_track = a.samples_opt->count() > 0 || a.fragments || a.edits || a.hdr || a.enc || !a.bitrate.empty();
   if (!per_track) {
     return OVT_OK;
   }
@@ -627,6 +626,9 @@ ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Di
   if (st == OVT_OK && a.fragments) {
     st = fetch("fragment_timelines", "ovt_container_fragments", ovt_container_fragments(p.c, p.track, job, &b), b,
                p.fragments);
+  }
+  if (st == OVT_OK && a.edits) {
+    st = fetch("edit_lists", "ovt_container_edit_list", ovt_container_edit_list(p.c, p.track, job, &b), b, p.edits);
   }
   if (st == OVT_OK && a.enc) {
     st = fetch("encryption", "ovt_container_encryption", ovt_container_encryption(p.c, p.track, 0, 0, &b), b,
@@ -809,6 +811,25 @@ Rows fragment_rows(const Probe& p) {
   return r;
 }
 
+// --edits -f csv (SPEC-ASSUMPTION(#1304)): one row per EditSegment; media_rate in the §12.1.4 number format.
+Rows edit_rows(const Probe& p) {
+  Rows r{{"index", "kind", "segment_duration", "media_time", "media_rate", "presentation_start", "presentation_end",
+          "first_sample", "last_sample"},
+         {}};
+  const auto* list = p.edits.empty() ? nullptr : flatbuffers::GetRoot<fb::EditList>(p.edits.data());
+  if (list == nullptr || list->segments() == nullptr) {
+    return r;
+  }
+  for (flatbuffers::uoffset_t i = 0; i < list->segments()->size(); ++i) {
+    const fb::EditSegment* seg = list->segments()->Get(i);
+    r.rows.push_back({std::to_string(i), std::string(sv(seg->kind())), std::to_string(seg->segment_duration()),
+                      std::to_string(seg->media_time()), CsvWriter::number(seg->media_rate()),
+                      std::to_string(seg->presentation_start()), std::to_string(seg->presentation_end()),
+                      std::to_string(seg->first_sample()), std::to_string(seg->last_sample())});
+  }
+  return r;
+}
+
 Rows sample_rows(const Probe& p) {
   Rows r{{"index", "offset", "size", "dts", "pts", "duration", "sync", "chunk", "sample_group_flags"}, {}};
   if (p.samples.empty()) {
@@ -867,6 +888,9 @@ std::optional<Rows> csv_table(const ProbeArgs& a, const Probe& p) {
   }
   if (a.fragments) {
     return fragment_rows(p);
+  }
+  if (a.edits) {
+    return edit_rows(p);
   }
   if (a.brands) {
     return brand_rows(p);
@@ -952,6 +976,9 @@ bool write_text(std::FILE* out, const ProbeArgs& a, const Probe& p, bool color) 
     if (a.fragments) {
       section("fragments " + track, fragment_rows(p));
     }
+    if (a.edits) {
+      section("edits " + track, edit_rows(p));
+    }
     if (a.brands) {
       section("brands", brand_rows(p));
     }
@@ -1026,6 +1053,9 @@ flatbuffers::DetachedBuffer build_root(const ProbeArgs& a, const Probe& p, const
   }
   if (!p.fragments.empty()) {
     root.fragment_timelines.emplace_back(flatbuffers::GetRoot<fb::FragmentTimeline>(p.fragments.data())->UnPack());
+  }
+  if (!p.edits.empty()) {
+    root.edit_lists.emplace_back(flatbuffers::GetRoot<fb::EditList>(p.edits.data())->UnPack());
   }
   if (!p.encryption.empty()) {
     root.encryption.emplace_back(flatbuffers::GetRoot<fb::EncryptionInfo>(p.encryption.data())->UnPack());
@@ -1173,7 +1203,7 @@ void add_probe_command(Cli& cli, ProbeArgs& args) {
           ->expected(0, 1);
   app->add_flag("--fragments", args.fragments, "Include the FragmentTimeline of --track (one row per moof)");
   app->add_flag("--hdr", args.hdr, "Include HdrMetadata (container vs bitstream mismatches as CNT-50xx findings)");
-  app->add_flag("--edits", args.edits, "Include the EditList");
+  app->add_flag("--edits", args.edits, "Include the EditList of --track (one row per edit segment)");
   app->add_flag("--enc", args.enc, "Include EncryptionInfo (never decrypts)");
   app->add_flag("--brands", args.brands, "Include the ftyp brands and the brand-rule findings");
   app->add_option("--offset", args.offset, "Print only the box at this file offset and its subtree");
@@ -1194,8 +1224,8 @@ namespace {
 std::optional<UsageIssue> check_csv(const ProbeArgs& a) {
   std::vector<std::string_view> tables;
   for (const auto& [on, name] : {std::pair{a.tracks, "--tracks"}, std::pair{a.samples_opt->count() > 0, "--samples"},
-                                 std::pair{a.fragments, "--fragments"}, std::pair{a.brands, "--brands"},
-                                 std::pair{!a.bitrate.empty(), "--bitrate"}}) {
+                                 std::pair{a.fragments, "--fragments"}, std::pair{a.edits, "--edits"},
+                                 std::pair{a.brands, "--brands"}, std::pair{!a.bitrate.empty(), "--bitrate"}}) {
     if (on) {
       tables.emplace_back(name);
     }
@@ -1206,8 +1236,8 @@ std::optional<UsageIssue> check_csv(const ProbeArgs& a) {
   if (tables.size() > 1) {
     return issue(tables[0], fmt::format("{} with --format csv", tables[1]));
   }
-  for (const auto& [on, name] : {std::pair{a.hdr, "--hdr"}, std::pair{a.edits, "--edits"}, std::pair{a.enc, "--enc"},
-                                 std::pair{!a.bytes.empty(), "--bytes"}}) {
+  for (const auto& [on, name] :
+       {std::pair{a.hdr, "--hdr"}, std::pair{a.enc, "--enc"}, std::pair{!a.bytes.empty(), "--bytes"}}) {
     if (on) {
       return issue(name, "--format csv");
     }

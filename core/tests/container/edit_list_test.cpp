@@ -25,7 +25,9 @@
 #include "container/isobmff/sample_table.h"
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
+#include "ovt/container.h"
 #include "ovt/cxx/jobs.hpp"
+#include "ovt/jobs.h"
 #include "ovt_container_generated.h"
 #include "test_support/corpus.h"
 
@@ -201,6 +203,38 @@ Built build_from(Bytes data) {
 
 // Six samples of 40 ticks in decode order with CTS 80, 200, 120, 160, 280, 240 (the display order is 0 2 3 1 5 4).
 const std::vector<uint32_t> kDelay = {80, 160, 40, 40, 120, 40};
+
+// ---- the C entry point (WI-4.216b, SPEC-ASSUMPTION(#1304)) ----
+
+struct Opened {
+  Bytes data;
+  ovt_File handle;
+  ovt_Container* c = nullptr;
+  explicit Opened(Bytes bytes) : data(std::move(bytes)), handle{std::make_unique<ovt::io::MemoryFile>(data)} {
+    REQUIRE(ovt_container_open(&handle, &c) == OVT_OK);
+  }
+  Opened(const Opened&) = delete;
+  Opened& operator=(const Opened&) = delete;
+  Opened(Opened&&) = delete;
+  Opened& operator=(Opened&&) = delete;
+  ~Opened() { ovt_container_close(c); }
+};
+
+struct Owned {
+  ovt_Buffer b{};
+  Owned() = default;
+  Owned(const Owned&) = delete;
+  Owned& operator=(const Owned&) = delete;
+  Owned(Owned&&) = delete;
+  Owned& operator=(Owned&&) = delete;
+  ~Owned() { delete[] b.data; }
+};
+
+const ovt::fb::EditList* verified_list(const ovt_Buffer& b) {
+  flatbuffers::Verifier v(b.data, b.size);
+  REQUIRE(v.VerifyBuffer<ovt::fb::EditList>(nullptr));
+  return flatbuffers::GetRoot<ovt::fb::EditList>(b.data);
+}
 
 }  // namespace
 
@@ -569,4 +603,89 @@ TEST_CASE("edit list: the corpus files of the acceptance tests", "[container][ed
     REQUIRE(b.list->segments[1]->media_time == table->dts[0] + table->cts_offset[0]);
     CHECK(pts == static_cast<int64_t>(b.list->segments[0]->segment_duration));
   }
+}
+
+// WI-4.216b AT2 as run: a track without `elst` is OVT_OK with the track id set; the list carries the one implicit
+// normal segment of chapter 08 §8.4.2 step 1 (the ruling's "empty segments" wording is the deviation recorded on
+// #1304: the implicit segment is the resolved timeline the view exists for).
+TEST_CASE("edit list C API: a track without elst gives OVT_OK and the implicit normal segment",
+          "[container][editlist][c_api][fast]") {
+  Spec s;
+  s.cts_offsets = kDelay;
+  const Opened o(mp4(s));
+  Owned b;
+  REQUIRE(ovt_container_edit_list(o.c, 0, nullptr, &b.b) == OVT_OK);
+  const ovt::fb::EditList* list = verified_list(b.b);
+  CHECK(list->track_id() == 1);
+  REQUIRE(list->segments() != nullptr);
+  REQUIRE(list->segments()->size() == 1);
+  CHECK(std::string_view(list->segments()->Get(0)->kind()->c_str()) == "normal");
+  CHECK(list->segments()->Get(0)->media_time() == 0);
+  CHECK(list->segments()->Get(0)->first_sample() == 0);
+  CHECK(list->implied_start_offset() == 0);
+  CHECK_FALSE(list->negative_cts_compensation());
+}
+
+TEST_CASE("edit list C API: an empty edit then a normal edit come back as two segments",
+          "[container][editlist][c_api][fast]") {
+  // 500 ms of nothing, then the six samples from the composition delay on (media_time 80).
+  Spec s;
+  s.cts_offsets = kDelay;
+  s.elst_box = elst({{500, -1}, {240, 80}});
+  s.tkhd_duration = 740;
+  const Opened o(mp4(s));
+  Owned b;
+  REQUIRE(ovt_container_edit_list(o.c, 0, nullptr, &b.b) == OVT_OK);
+  const ovt::fb::EditList* list = verified_list(b.b);
+  REQUIRE(list->segments() != nullptr);
+  REQUIRE(list->segments()->size() == 2);
+  CHECK(std::string_view(list->segments()->Get(0)->kind()->c_str()) == "empty");
+  CHECK(list->segments()->Get(0)->segment_duration() == 500);
+  CHECK(list->segments()->Get(0)->first_sample() == -1);
+  CHECK(std::string_view(list->segments()->Get(1)->kind()->c_str()) == "normal");
+  CHECK(list->segments()->Get(1)->media_time() == 80);
+  CHECK(list->segments()->Get(1)->first_sample() == 0);
+  CHECK(list->segments()->Get(1)->last_sample() == 4);  // decode index of the last presented CTS (280)
+  CHECK(list->implied_start_offset() == 80);
+  CHECK(list->negative_cts_compensation());
+  // The same bytes come back on a second call (§0.7.5).
+  Owned again;
+  REQUIRE(ovt_container_edit_list(o.c, 0, nullptr, &again.b) == OVT_OK);
+  REQUIRE(again.b.size == b.b.size);
+  CHECK(std::equal(b.b.data, b.b.data + b.b.size, again.b.data));
+}
+
+TEST_CASE("edit list C API: arguments, cancellation and a format without edit lists",
+          "[container][editlist][c_api][fast]") {
+  Spec s;
+  s.cts_offsets = kDelay;
+  s.elst_box = elst({{240, 80}});
+  const Opened o(mp4(s));
+  Owned b;
+  CHECK(ovt_container_edit_list(nullptr, 0, nullptr, &b.b) == OVT_E_INVALID_ARG);
+  CHECK(ovt_container_edit_list(o.c, 0, nullptr, nullptr) == OVT_E_INVALID_ARG);
+  CHECK(ovt_container_edit_list(o.c, 1, nullptr, &b.b) == OVT_E_INVALID_ARG);
+  CHECK(ovt_container_edit_list(o.c, -1, nullptr, &b.b) == OVT_E_INVALID_ARG);
+  CHECK(b.b.data == nullptr);
+  ovt_Job* job = nullptr;
+  REQUIRE(ovt_job_create(&job) == OVT_OK);
+  ovt_job_cancel(job);
+  CHECK(ovt_container_edit_list(o.c, 0, job, &b.b) == OVT_E_CANCELLED);
+  CHECK(b.b.data == nullptr);
+  ovt_job_reset(job);
+  REQUIRE(ovt_container_edit_list(o.c, 0, job, &b.b) == OVT_OK);
+  ovt_job_free(job);
+  CHECK(verified_list(b.b)->segments()->size() == 1);
+
+  // A raw YUV container has no edit lists.
+  const Bytes raw(16 * 16 * 3 / 2, 0x80);
+  ovt_File handle{std::make_unique<ovt::io::MemoryFile>(raw)};
+  ovt_Container* c = nullptr;
+  REQUIRE(ovt_container_open_format(&handle, "raw", "16x16:yuv420p", nullptr, &c) == OVT_OK);
+  Owned r;
+  CHECK(ovt_container_edit_list(c, 0, nullptr, &r.b) == OVT_E_UNSUPPORTED);
+  // WI-4.216b AT4: an MP4 has no TsTiming.
+  CHECK(ovt_container_ts_timing(o.c, nullptr, &r.b) == OVT_E_UNSUPPORTED);
+  CHECK(r.b.data == nullptr);
+  ovt_container_close(c);
 }
