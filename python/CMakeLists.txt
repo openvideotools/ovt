@@ -169,6 +169,15 @@ if(OVT_BUILD_TESTS)
         python_api_pytest PROPERTIES LABELS "fast;python" TIMEOUT 120 ENVIRONMENT
                                      "PYTHONPATH=${_stage};OVT_TEST_DATA_DIR=${PROJECT_SOURCE_DIR}/core/tests/data")
     endif()
+    if(OVT_PY_ENABLED)
+      # WI-4.216a: the derived container views (samples, fragments, hdr_metadata, encryption, bytes) and to_json/to_pandas.
+      add_test(NAME python_container_pytest COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider
+                                                    "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_container.py")
+      set_tests_properties(
+        python_container_pytest
+        PROPERTIES LABELS "fast;python" TIMEOUT 120 ENVIRONMENT
+                   "PYTHONPATH=${_stage};OVT_TEST_DATA_DIR=${PROJECT_SOURCE_DIR}/core/tests/data")
+    endif()
     if(OVT_PY_ENABLED AND TARGET ovt_plugin_mock_planes)
       # WI-4.541: Stream.analyze over the plane-emitting mock analysis plugin (found through OVT_PLUGIN_PATH, which the
       # process registry reads once, so this is its own pytest process) and the WI-0.093 golden FrameAnalysis.

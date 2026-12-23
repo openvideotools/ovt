@@ -14,10 +14,10 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-31T22:31:50Z",
+   "creation_time": 3231959510,
    "duration": 6003,
    "flags": 0,
-   "modification_time": "2006-05-31T22:31:51Z",
+   "modification_time": 3231959511,
    "timescale": 600,
    "version": 0
   },
@@ -30,10 +30,10 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-31T22:31:45Z",
+   "creation_time": 3231959505,
    "duration": 6003,
    "flags": 1,
-   "modification_time": "2006-05-31T22:31:51Z",
+   "modification_time": 3231959511,
    "track_ID": 1,
    "version": 0
   },
@@ -46,10 +46,10 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-31T22:31:50Z",
+   "creation_time": 3231959510,
    "flags": 0,
    "language": "eng",
-   "modification_time": "2006-05-31T22:31:50Z",
+   "modification_time": 3231959510,
    "timescale": 48000,
    "version": 0
   },
@@ -160,11 +160,11 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-31T22:31:45Z",
+   "creation_time": 3231959505,
    "duration": 6000,
    "flags": 1,
    "height": 9437184,
-   "modification_time": "2006-05-31T22:31:51Z",
+   "modification_time": 3231959511,
    "track_ID": 2,
    "version": 0,
    "width": 11534336
@@ -178,10 +178,10 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-31T22:31:50Z",
+   "creation_time": 3231959510,
    "flags": 0,
    "language": "eng",
-   "modification_time": "2006-05-31T22:31:51Z",
+   "modification_time": 3231959511,
    "timescale": 600,
    "version": 0
   },
@@ -292,10 +292,10 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-31T22:31:50Z",
+   "creation_time": 3231959510,
    "duration": 6000,
    "flags": 1,
-   "modification_time": "2006-05-31T22:31:51Z",
+   "modification_time": 3231959511,
    "track_ID": 3,
    "version": 0
   },
@@ -308,10 +308,10 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-31T22:31:50Z",
+   "creation_time": 3231959510,
    "flags": 0,
    "language": "eng",
-   "modification_time": "2006-05-31T22:31:50Z",
+   "modification_time": 3231959510,
    "timescale": 600,
    "version": 0
   },
@@ -414,10 +414,10 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-31T22:31:50Z",
+   "creation_time": 3231959510,
    "duration": 6000,
    "flags": 1,
-   "modification_time": "2006-05-31T22:31:51Z",
+   "modification_time": 3231959511,
    "track_ID": 4,
    "version": 0
   },
@@ -438,10 +438,10 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-31T22:31:50Z",
+   "creation_time": 3231959510,
    "flags": 0,
    "language": "eng",
-   "modification_time": "2006-05-31T22:31:50Z",
+   "modification_time": 3231959510,
    "timescale": 600,
    "version": 0
   },
