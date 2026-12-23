@@ -53,6 +53,42 @@ Page {
         }
     }
 
+    // Files (WI-A.452b; §11.5.6). The Storage Access Framework flows stay in Kotlin (FilePicker, RecentFiles,
+    // ExportDocument, GUI-AND-0001); this root is their bridge to the shell:
+    //  - MainActivity sets `openedDocument` ({"uri", "name", "seq"} as JSON) for every document it opened (picker,
+    //    VIEW/SEND intent, drag-and-drop, recent entry, local copy), and the Project opens it by URI. The core reads
+    //    the URI through ContentFds (stream_session.cpp), so restored state and projects reopen it the same way.
+    //  - MainActivity sets `recentDocuments` (the RecentFiles.kt list as a JSON array of {uri, name, codec,
+    //    lastOpened}) whenever the list changes; the Welcome page shows it (Actions.platformRecents).
+    //  - openRequested (File ▸ Open…, Welcome page, Ctrl+O), recentOpenRequested(uri) (a recent row) and
+    //    exportRequested (File ▸ Export ▸ Container as JSON…) run the Kotlin flows.
+    // MainActivity writes these and every other root property through ShellBridge.kt, which applies them on the Qt
+    // thread (#1255): QtQuickView.setProperty would run these handlers on the Android UI thread.
+    // `documentOnGuiThread` records where the last document handler ran, for SafFlowsTest.
+    signal openRequested()
+    signal recentOpenRequested(string uri)
+    signal exportRequested()
+    property string openedDocument: ""
+    property string recentDocuments: ""
+    property bool documentOnGuiThread: false
+    onOpenedDocumentChanged: {
+        if (openedDocument.length === 0)
+            return
+        documentOnGuiThread = Platform.isGuiThread()
+        const doc = JSON.parse(openedDocument)
+        console.log("OVT: shell opens " + doc.name)
+        Project.openDocument(doc.uri, doc.name)
+    }
+    onRecentDocumentsChanged: shell.actions.platformRecents = root.recentEntries(recentDocuments)
+
+    // The Welcome page's rows from the Kotlin list (the shape of RecentFiles.entries).
+    function recentEntries(json) {
+        if (json.length === 0)
+            return []
+        return JSON.parse(json).map(e => ({"path": e.uri, "name": e.name, "codec": e.codec || "",
+                                           "lastOpened": new Date(e.lastOpened), "pinned": false}))
+    }
+
     // §11.5.7 (WI-A.455): the GUI state MainActivity keeps in its saved instance state. Each QtQuickView builds its
     // own QML engine, so a recreated Activity ("Don't keep activities", process death) starts with fresh models;
     // OvtSession keeps only the core handles. The state travels as JSON (AndroidState, ≤ 100 KB):
@@ -220,11 +256,16 @@ Page {
     // As Main.qml does on the desktop: bookmarks follow the open project (WI-2.487). The Picture panel's controller
     // joins the saved state (it is created with the dock, before this runs).
     Component.onCompleted: {
+        Platform.attachShell(root)
         Bookmarks.attach(Project, Selection)
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         uiState.picture = root.pictureController()
+        shell.actions.openHandler = function () { root.openRequested() }
+        shell.actions.recentHandler = function (path) { root.recentOpenRequested(path) }
+        shell.actions.exportHandler = function () { root.exportRequested() }
+        shell.actions.platformRecents = root.recentEntries(recentDocuments)
     }
 }
