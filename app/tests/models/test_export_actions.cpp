@@ -4,7 +4,7 @@
 // Tests of ExportActions (WI-2.488; chapter 11 §11.2.3 File ▸ Export) over a stub of the ovt_* calls and, for the unit
 // bytes and the syntax JSON, the real core on a checked-in H.264 stream (ovt_stream_extract in the framing `ovt extract
 // --units <n>` uses). AT2 (as ruled on #1238): Statistics CSV is byte-identical to the panel's own Export CSV. AT1 (the
-// HDR PNG carries cICP) comes with the Frame as PNG follow-up of WI-2.488.
+// HDR PNG carries cICP) renders through the Picture host: app/tests/picture/test_picture_host.cpp.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -210,6 +210,32 @@ struct Fixture {
   }
 };
 
+// A stand-in for the Picture panel's PictureHost: the properties and the request/signal pair ExportActions uses.
+class FakePictureHost : public QObject {
+  Q_OBJECT
+  Q_PROPERTY(bool hasPicture MEMBER has_picture NOTIFY pictureChanged)
+  Q_PROPERTY(int pictureTransfer MEMBER transfer NOTIFY pictureChanged)
+
+ public:
+  bool has_picture = true;
+  int transfer = 16;  // PQ
+  QString last_path;
+  int last_kind = -1;
+  quint64 next = 7;
+
+  Q_INVOKABLE quint64 requestPngExport(const QString& path, int kind) {
+    last_path = path;
+    last_kind = kind;
+    return next;
+  }
+  void finish(bool ok, const QString& error) { Q_EMIT pngExported(next, ok, error); }
+
+ Q_SIGNALS:
+  void pictureChanged();
+  // NOLINTNEXTLINE(readability-inconsistent-declaration-parameter-name): moc's definition names them _t1.._t3
+  void pngExported(quint64 id, bool ok, const QString& error);
+};
+
 }  // namespace
 
 TEST_CASE("ExportActions: the §11.2.3 items, and Plane and Metrics stay disabled with a reason",
@@ -228,7 +254,7 @@ TEST_CASE("ExportActions: the §11.2.3 items, and Plane and Metrics stay disable
   }
   CHECK(actions.unavailableReason(kPlane).contains(QStringLiteral("plane exporter")));
   CHECK(actions.unavailableReason(kMetrics).contains(QStringLiteral("Metrics")));
-  CHECK(actions.unavailableReason(kFramePng).contains(QStringLiteral("not available yet")));
+  CHECK(actions.unavailableReason(kFramePng) == QStringLiteral("No Picture panel."));
 }
 
 TEST_CASE("ExportActions: Selected Unit bytes are ovt_stream_extract of the unit in the codec's default framing",
@@ -345,6 +371,86 @@ TEST_CASE("ExportActions: Syntax and Container as JSON are ovt_fb_to_json of the
   CHECK_FALSE(ok);
   CHECK(message.contains(QStringLiteral("ContainerTree")));
   CHECK_FALSE(QFile::exists(f.dir.filePath(QStringLiteral("bad.json"))));
+}
+
+TEST_CASE("ExportActions: Frame as PNG asks the Picture host for SdrPng8 or HdrPng16 and notes HDR input",
+          "[fast][gui][export]") {
+  Fixture f;
+  FakePictureHost host;
+  f.actions.setPictureHost(&host);
+  f.selection.selectFrame(5, 4, QStringLiteral("timeline"));
+  CHECK(f.actions.enabledItems().contains(kFramePng));
+  CHECK(f.actions.defaultOption(kFramePng) == QStringLiteral("sdr"));
+  CHECK(f.actions.options(kFramePng).size() == 2);
+  // Chapter 10 §10.8: <stream>_<decode_index>_<display_index>_<kind>.png (the selection maps decode 5 to its display
+  // index through the index).
+  REQUIRE(f.selection.frame_decode_index() == 5);
+  const int display = f.selection.frame_display_index();
+  CHECK(f.actions.defaultFileName(kFramePng, QStringLiteral("hdr")) ==
+        QStringLiteral("clip_5_%1_HdrPng16.png").arg(display));
+  CHECK(f.actions.defaultFileName(kFramePng, QStringLiteral("sdr")) ==
+        QStringLiteral("clip_5_%1_SdrPng8.png").arg(display));
+  // FR-AND-017: an HDR picture gets the note that the SDR PNG is tone-mapped, and the HDR alternative.
+  CHECK(f.actions.hdrNote(kFramePng).contains(QStringLiteral("PQ")));
+  CHECK(f.actions.hdrNote(kSyntaxJson).isEmpty());
+
+  const QSignalSpy spy(&f.actions, &ExportActions::finished);
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("a.png")), QStringLiteral("hdr")));
+  CHECK(host.last_kind == 0);  // HdrPng16
+  CHECK(f.actions.busy());
+  host.finish(true, QString());
+  REQUIRE(spy.size() == 1);
+  CHECK(spy.at(0).at(2).toBool());
+  CHECK_FALSE(f.actions.busy());
+
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("b.png")), QStringLiteral("sdr")));
+  CHECK(host.last_kind == 1);  // SdrPng8
+  host.finish(false, QStringLiteral("export_png: no picture in slot A"));
+  REQUIRE(spy.size() == 2);
+  CHECK_FALSE(spy.at(1).at(2).toBool());
+  CHECK(spy.at(1).at(3).toString() == QStringLiteral("export_png: no picture in slot A"));
+
+  host.transfer = 1;  // BT.709: no note
+  CHECK(f.actions.hdrNote(kFramePng).isEmpty());
+  host.has_picture = false;
+  CHECK_FALSE(f.actions.enabledItems().contains(kFramePng));
+  f.actions.setPictureHost(nullptr);
+  CHECK(f.actions.unavailableReason(kFramePng) == QStringLiteral("No Picture panel."));
+}
+
+TEST_CASE("ExportActions: a Frame as PNG request fails when the host goes, is replaced or never renders",
+          "[fast][gui][export]") {
+  Fixture f;
+  const QSignalSpy spy(&f.actions, &ExportActions::finished);
+  auto host = std::make_unique<FakePictureHost>();
+  f.actions.setPictureHost(host.get());
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("a.png")), QStringLiteral("sdr")));
+  CHECK(f.actions.busy());
+  host.reset();  // the Picture panel closes
+  REQUIRE(spy.size() == 1);
+  CHECK_FALSE(spy.at(0).at(2).toBool());
+  CHECK(spy.at(0).at(3).toString().contains(QStringLiteral("closed")));
+  CHECK_FALSE(f.actions.busy());
+  CHECK(f.actions.unavailableReason(kFramePng) == QStringLiteral("No Picture panel."));
+
+  FakePictureHost first;
+  FakePictureHost second;
+  f.actions.setPictureHost(&first);
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("b.png")), QStringLiteral("sdr")));
+  f.actions.setPictureHost(&second);  // another view takes over
+  REQUIRE(spy.size() == 2);
+  CHECK(spy.at(1).at(3).toString().contains(QStringLiteral("changed")));
+  first.finish(true, QString());  // a late answer from the old host is ignored
+  CHECK(spy.size() == 2);
+  CHECK_FALSE(f.actions.busy());
+
+  f.actions.setPngTimeout(50);
+  REQUIRE(f.actions.run(kFramePng, f.dir.filePath(QStringLiteral("c.png")), QStringLiteral("hdr")));
+  REQUIRE(spin_until([&] { return spy.size() == 3; }, 5s));  // the window never renders
+  CHECK(spy.at(2).at(3).toString().contains(QStringLiteral("not rendered")));
+  CHECK_FALSE(f.actions.busy());
+  second.finish(true, QString());
+  CHECK(spy.size() == 3);
 }
 
 namespace {
@@ -477,3 +583,5 @@ TEST_CASE("ExportActions: real core, the unit bytes equal ovt_stream_extract and
   session.close();
   REQUIRE(spin_until([&] { return session.state() == StreamSession::State::Closed; }, 5s));
 }
+
+#include "test_export_actions.moc"

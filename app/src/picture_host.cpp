@@ -10,6 +10,7 @@
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
 #include <QByteArray>
+#include <QCoreApplication>
 #include <QFile>
 #include <QMetaMethod>
 #include <QMetaObject>
@@ -20,6 +21,7 @@
 #include <QRect>
 #include <QSize>
 #include <QString>
+#include <QTemporaryFile>
 #include <QTimerEvent>
 #include <QtGlobal>
 
@@ -31,9 +33,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
 #include "overlay/overlay_set_impl.h"  // the complete OverlaySet: the host owns built sets until set_overlays()
@@ -172,6 +176,11 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       rhi_->finish();
     }
     release_qt_resources();
+    // Requests taken but not rendered (the renderer goes with its window or a graphics reset) fail, so no export waits.
+    for (PngExportRequest& r : todo_exports_) {
+      r.error = QStringLiteral("the picture was not rendered");
+    }
+    PictureHost::report_png_exports(host_, std::exchange(todo_exports_, {}));
     {
       const SurfaceGlScope scope(gl_);  // the surface's GL objects live in the shared context (Android)
       surface_.reset();
@@ -250,6 +259,10 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       device_pixel_ratio_ = host->window()->effectiveDevicePixelRatio();
     }
     host->report_stats(stats_);
+    host_ = host;
+    for (PngExportRequest& r : host->take_png_exports()) {
+      todo_exports_.push_back(std::move(r));
+    }
   }
 
   void render(QRhiCommandBuffer* cb) override {
@@ -271,6 +284,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     } else {
       src = render_surface(updates);
     }
+    run_png_exports();
     const std::uint32_t bg = state_.background_rgba;
     const QColor clear(static_cast<int>((bg >> 24U) & 0xFFU), static_cast<int>((bg >> 16U) & 0xFFU),
                        static_cast<int>((bg >> 8U) & 0xFFU), static_cast<int>(bg & 0xFFU));
@@ -289,6 +303,53 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   }
 
  private:
+  // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png with the view of the frame just rendered (§10.8,
+  // view_or_null == nullptr). The results are queued to the item at once: update() here only re-renders and would
+  // not bring another synchronize().
+  void run_png_exports() {
+    if (todo_exports_.empty()) {
+      return;
+    }
+    for (PngExportRequest& r : todo_exports_) {
+      if (surface_ == nullptr || state_.frame == nullptr) {
+        r.error = surface_ == nullptr ? QStringLiteral("no renderer") : QStringLiteral("no picture");
+      } else {
+        r.error = write_png(r);
+        r.ok = r.error.isEmpty();
+      }
+    }
+    PictureHost::report_png_exports(host_, std::exchange(todo_exports_, {}));
+  }
+
+  // export_png into a sibling temporary file, renamed over the target once complete: a failed write leaves an
+  // existing file as it was. "" or the error.
+  QString write_png(const PngExportRequest& r) {
+    QTemporaryFile part(r.path + QStringLiteral(".XXXXXX.part"));
+    if (!part.open()) {
+      return QStringLiteral("cannot write %1: %2").arg(r.path, part.errorString());
+    }
+    part.close();
+    {
+      const SurfaceGlScope scope(gl_);
+      if (!surface_->export_png(QFile::encodeName(part.fileName()).constData(),
+                                static_cast<ovt::render::ExportKind>(r.kind), nullptr)) {
+        const std::string_view err = surface_->last_error();
+        return QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+      }
+    }
+    // QTemporaryFile creates 0600; an exported picture gets the usual mode.
+    part.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                        QFileDevice::ReadOther);
+    std::error_code ec;
+    std::filesystem::rename(std::filesystem::path(part.fileName().toStdU16String()),
+                            std::filesystem::path(r.path.toStdU16String()), ec);
+    if (ec) {
+      return QStringLiteral("cannot write %1: %2").arg(r.path, QString::fromStdString(ec.message()));
+    }
+    part.setAutoRemove(false);  // renamed
+    return {};
+  }
+
   void create_surface(QSize size) {
     if (render_stub_enabled()) {
       // OVT_RENDER_STUB=1 (chapter 14 §14.10.2, WI-1.465): no surface, so render() draws the background colour only.
@@ -736,6 +797,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   std::uint64_t applied_generation_ = 0;  // the host target generation the surface follows
   qreal device_pixel_ratio_ = 1.0;
   std::uint64_t uploaded_generation_ = 0;
+  std::vector<PngExportRequest> todo_exports_;  // taken in synchronize(), written and reported in render()
+  QPointer<PictureHost> host_;  // set in synchronize(); read on the render thread, checked on the GUI one
   std::uint64_t uploaded_b_generation_ = 0;
   ovt::render::CompareMode applied_;
   bool compare_active_ = false;
@@ -1068,6 +1131,43 @@ void PictureHost::set_follow(PictureHost* source) {
     set_picture(nullptr);
   }
   Q_EMIT followChanged();
+}
+
+quint64 PictureHost::requestPngExport(const QString& path, int kind) {
+  if (frame_ == nullptr || path.isEmpty() ||
+      (kind != static_cast<int>(ovt::render::ExportKind::HdrPng16) &&
+       kind != static_cast<int>(ovt::render::ExportKind::SdrPng8))) {
+    return 0;
+  }
+  PngExportRequest r;
+  r.id = ++next_png_export_;
+  r.path = path;
+  r.kind = kind;
+  png_exports_.push_back(std::move(r));
+  update();
+  return next_png_export_;
+}
+
+std::vector<PngExportRequest> PictureHost::take_png_exports() {
+  return std::exchange(png_exports_, {});
+}
+
+void PictureHost::report_png_exports(const QPointer<PictureHost>& host, std::vector<PngExportRequest> done) {
+  if (done.empty()) {
+    return;
+  }
+  // Called on the render thread: the item may go before the GUI thread runs this, so it checks the guard there.
+  QMetaObject::invokeMethod(
+      QCoreApplication::instance(),
+      [host, done = std::move(done)] {
+        if (host == nullptr) {
+          return;
+        }
+        for (const PngExportRequest& r : done) {
+          Q_EMIT host->pngExported(r.id, r.ok, r.error);
+        }
+      },
+      Qt::QueuedConnection);
 }
 
 void PictureHost::report_stats(const PictureHostStats& stats) {
