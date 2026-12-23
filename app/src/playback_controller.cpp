@@ -157,9 +157,10 @@ void PlaybackController::play() {
   std::size_t first = 0;
   if (const int selected = selection_->frame_decode_index(); selected >= 0) {
     const int display = table.display_index_of(selected);
-    first = std::lower_bound(frames.begin(), frames.end(), display,
-                             [](const PlaybackFrame& f, int d) { return f.display_index < d; }) -
-            frames.begin();
+    first =
+        static_cast<std::size_t>(std::lower_bound(frames.begin(), frames.end(), display,
+                                                  [](const PlaybackFrame& f, int d) { return f.display_index < d; }) -
+                                 frames.begin());
   }
   if (first + 1 >= frames.size()) {
     first = 0;
