@@ -75,8 +75,9 @@ class RatioWatcher final : public QObject {
     if (event->type() == QEvent::KeyPress && lcKeys().isInfoEnabled()) {
       const auto* key = static_cast<QKeyEvent*>(event);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
       const QObject* focus = window->focusObject();
-      qCInfo(lcKeys, "OVT: Qt key 0x%x text '%s' modifiers 0x%x to %s, focus window %s, focus object %s", key->key(),
-             qUtf8Printable(key->text()), key->modifiers().toInt(), window->metaObject()->className(),
+      // The key code and modifiers, never the text: a debug build must not log typed characters (Reviewer D).
+      qCInfo(lcKeys, "OVT: Qt key 0x%x modifiers 0x%x to %s, focus window %s, focus object %s", key->key(),
+             key->modifiers().toInt(), window->metaObject()->className(),
              QGuiApplication::focusWindow() != nullptr ? QGuiApplication::focusWindow()->metaObject()->className()
                                                        : "none",
              focus != nullptr ? focus->metaObject()->className() : "none");

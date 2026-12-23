@@ -668,7 +668,8 @@ class MainActivity : AppCompatActivity() {
     // window regains focus in keyboard mode; Android 17 then takes Escape for itself) goes to Qt here, before the
     // view hierarchy: the whole UI is Qt's. Ctrl+O is the Keymap's file.open (openRequested runs the picker), which
     // waits while a modal dialog is open (ShortcutLayer.blocked). Back and the other system keys stay with Android.
-    // Debuggable builds log each key the Activity sees and where it goes (#1366: injected and real keys differ).
+    // Debuggable builds log each key the Activity sees and where it goes (#1366: injected and real keys differ): the
+    // key code, meta state and source, never the character it types (Reviewer D).
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val focus = currentFocus
         val aheadOfNativeView =
@@ -678,7 +679,7 @@ class MainActivity : AppCompatActivity() {
                 TAG,
                 "OVT: key action=${event.action} code=${event.keyCode} meta=0x${Integer.toHexString(event.metaState)} " +
                     "device=${event.deviceId} source=0x${Integer.toHexString(event.source)} " +
-                    "char=${event.getUnicodeChar(event.metaState)} focus=${focus?.javaClass?.simpleName} " +
+                    "focus=${focus?.javaClass?.simpleName} " +
                     "windowFocus=${hasWindowFocus()} qtStarted=$qtStarted aheadOfNativeView=$aheadOfNativeView",
             )
         }

@@ -96,13 +96,14 @@ debug APK; started with the display dozing (no wake loop).
 1 test, 0 failures (2.78 s). The log shows each injected key with `focus=QtWindow` and the route it took:
 
 ```
-OVT: key action=0 code=76 meta=0x41 ... char=63 focus=QtWindow ... aheadOfNativeView=false
+OVT: key action=0 code=76 meta=0x41 ... focus=QtWindow ... aheadOfNativeView=false
 OVT: key action=0 code=111 meta=0x0 ... focus=QtWindow ...
 OVT: Escape closes the Keyboard map
 OVT: shell asks for the document picker
 ```
 
-"?" (Shift+/, and a bare device-0 event) opens the Keyboard map, Escape closes it, Ctrl+O waits under the dialog and
+(The run's build also logged the typed character; that field is gone since, so a debug APK logs no text.) "?"
+(Shift+/, and a bare device-0 event) opens the Keyboard map, Escape closes it, Ctrl+O waits under the dialog and
 then starts the document picker. Before the native-view fix (v10, same day) the system's 16 KB dialog left the key
 focus on a debug-overlay Button and Escape never reached Qt; the overlay's buttons are touch-only now, and they still
 work by touch (Open file… opens `PickActivity`, Details toggles; Export info… does nothing with no file open, as

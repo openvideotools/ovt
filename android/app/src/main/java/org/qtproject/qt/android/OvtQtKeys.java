@@ -17,7 +17,20 @@ import android.view.KeyEvent;
  * keys no focused view took (Qt's own text field, with its input connection, still gets its keys first). The
  * character is computed as QtInputDelegate.onKeyDown does, dead keys included. A symbol typed with Shift ("?" from
  * Shift+/) goes to {@link #symbolKey} instead (key_input.cpp): Qt's plugin would report it as Shift+Key_Slash, which
- * no "?" shortcut matches. Re-check on every Qt version change: the build fails here if Qt renames these natives.
+ * no "?" shortcut matches.
+ *
+ * <p>Pinned to Qt 6.8.x with the other Android workarounds: key_input.cpp stops the build on any other Qt
+ * (app/src/platform/qt_android_pin.h, third_party/VERSIONS.md). A later Qt may forward keys for a QtQuickView itself,
+ * and then every key would arrive twice; the build also fails here if Qt renames these natives.
+ *
+ * <p>Provenance: written for OVT, not copied from Qt. It calls Qt's QtInputDelegate.keyDown/keyUp natives with the
+ * arguments their signature takes, and its dead-key step (KeyEvent.getDeadChar with the previous character) follows
+ * the same Android API steps that Qt 6.8.3's QtInputDelegate.onKeyDown takes; the shifted-symbol and virtual-keyboard
+ * paths are OVT's own.
+ *
+ * <p>Known difference: Qt's onKeyDown also folds sticky and locked modifiers (MetaKeyKeyListener) into the character;
+ * this uses only the event's own meta state, so on a keyboard with sticky modifiers (an accessibility setting) a
+ * character can differ from Qt's. Add MetaKeyKeyListener tracking here if a user hits it (Reviewer D).
  */
 public final class OvtQtKeys {
     private static int lastChar = 0;

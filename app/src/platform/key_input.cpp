@@ -15,6 +15,13 @@
 #include <QJniEnvironment>
 
 #include <array>
+
+#include "platform/qt_android_pin.h"
+
+#if !OVT_QT_ANDROID_VERIFIED
+#error \
+    "Qt is no longer 6.8.x: re-verify #1366 before moving Qt. Check that QtInputDelegate.keyDown/keyUp still take (keyCode, unicode, metaState, autoRepeat) and that Qt still forwards no keys for an embedded QtQuickView (if it does, OvtQtKeys.java would deliver every key twice: drop it), and that the Android plugin still lacks possibleKeys (symbolKey); then widen OVT_QT_ANDROID_VERIFIED in platform/qt_android_pin.h and the note in third_party/VERSIONS.md"
+#endif
 #endif
 
 namespace ovt::app {
@@ -31,7 +38,8 @@ void deliverSymbolKey(bool press, char16_t symbol, Qt::KeyboardModifiers modifie
   const QChar character(symbol);
   const auto key = static_cast<int>(character.toUpper().unicode());
   const Qt::KeyboardModifiers mods = modifiers & ~Qt::ShiftModifier;
-  qCInfo(lcSymbols, "OVT: symbol '%s' %s as key 0x%x", qUtf8Printable(QString(character)), press ? "down" : "up", key);
+  // Never the character itself, not even in a debug build: that would log typed text (Reviewer D).
+  qCInfo(lcSymbols, "OVT: shifted symbol %s", press ? "down" : "up");
   QWindowSystemInterface::handleKeyEvent(nullptr, press ? QEvent::KeyPress : QEvent::KeyRelease, key, mods,
                                          QString(character), auto_repeat);
 }
@@ -71,7 +79,8 @@ bool registerKeyNatives() {
   const bool ok =
       env.registerNativeMethods("org/qtproject/qt/android/OvtQtKeys", methods.data(), static_cast<int>(methods.size()));
   if (!ok) {
-    qWarning("OVT: OvtQtKeys natives not registered; shifted symbols such as ? reach Qt as Shift+key (#1366)");
+    workaroundNotInstalled(
+        "OVT: OvtQtKeys natives not registered; shifted symbols such as ? reach Qt as Shift+key (#1366)");
   }
   return ok;
 }
