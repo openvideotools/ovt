@@ -299,7 +299,7 @@ TEST_CASE("RecentFiles: bind feeds the list from Project::fileOpened", "[fast][g
 }
 
 TEST_CASE("RecentFiles: bind does not feed the list on Android", "[fast][gui][project]") {
-  // SPEC-ASSUMPTION(#1273): Android's recents are RecentFiles.kt (WI-A.452b); recent_files.json is not written there.
+  // #1273: Android's recents are RecentFiles.kt (WI-A.452b); recent_files.json is not written there.
   const QTemporaryDir dir;
   REQUIRE(dir.isValid());
   QFile f(dir.filePath(QStringLiteral("a.mp4")));

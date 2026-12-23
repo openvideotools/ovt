@@ -756,7 +756,7 @@ void RecentFiles::bind(QObject* project) {
     disconnect(project_, nullptr, this, nullptr);
   }
   project_ = nullptr;
-  // SPEC-ASSUMPTION(#1273): WI-1.454c's feed is desktop only; Android's Open Recent is WI-A.453c.
+  // WI-1.454c's feed is desktop only; Android's Open Recent is WI-A.453c (#1273).
   if (android_) {
     return;
   }

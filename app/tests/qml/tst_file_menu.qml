@@ -17,7 +17,7 @@ TestCase {
     name: "FileMenu"
     when: windowShown
 
-    // SPEC-ASSUMPTION(#1275): acceptance tests of WI-1.454c; the real clip is the in-tree fixtures of core/tests/data/container_stream (ruling on #1275).
+    // Acceptance tests of WI-1.454c (#1275): the real clip is an in-tree fixture of core/tests/data/container_stream.
     readonly property url clip: Qt.resolvedUrl("../../../core/tests/data/container_stream/hevc.mp4")
     readonly property url other: Qt.resolvedUrl("../../../core/tests/data/container_stream/h264.mp4")
 

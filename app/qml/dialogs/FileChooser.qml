@@ -5,8 +5,6 @@
 // WI-1.454c). It is the Qt Quick Dialogs FileDialog (native where the platform has one) and hands the chosen file to
 // Project: openFile for Open… and Open project…, openReference for Open Reference…. Android opens through the
 // Storage Access Framework instead (WI-A.452b), so the actions are not enabled there.
-//
-// SPEC-ASSUMPTION(#1275): WI-1.454c; the follow-up of WI-1.454 step 5 is switched on here.
 
 import QtQuick
 import QtQuick.Dialogs

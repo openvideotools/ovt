@@ -121,7 +121,7 @@ QtObject {
     // The Open Recent entries carry their path in the id: "file.recent.open:<path>".
     readonly property string recentOpenPrefix: "file.recent.open:"
     // The desktop Open Recent submenu (RecentFiles, recent_files.json) is off on Android, where the submenu lists
-    // AndroidShell.recentDocuments instead (WI-A.453c). SPEC-ASSUMPTION(#1273). The tests set it.
+    // AndroidShell.recentDocuments instead (WI-A.453c). (#1273) The tests set it.
     property bool desktopRecents: !Platform.isAndroid
 
     // The entries of the Open Recent submenu: the newest `recent_files_count` of RecentFiles (pinned first), then
