@@ -190,7 +190,10 @@ jobs:
           # still name functions. Line numbers come from re-running the uploaded reproducer on a local build.
           find fuzz-stage -type f \( -perm -u+x -o -name '*.so*' \) -print0 \
             | xargs -0 -n1 -P"$(nproc)" strip --strip-debug 2>/dev/null || true
-          tar -C fuzz-stage -cf - . | zstd -T0 -12 -q -o fuzz-binaries.tar.zst
+          # --long=31: the 62 fuzzers each link all of ovt_core_objects, and a 2 GB match window finds the repeats
+          # across them: 1.37 GB instead of 1.86 GB on PR #1242 (2026-12-22), for about 2 minutes more here. The pack is
+          # the largest entry in the 10 GB Actions cache while the shards run. The unpack must pass the same --long.
+          tar -C fuzz-stage -cf - . | zstd -T0 -12 --long=31 -q -o fuzz-binaries.tar.zst
           ls -l fuzz-binaries.tar.zst
 
       # Handed to the shards through the Actions cache, not an artifact: the repository is public and built binaries
@@ -274,7 +277,7 @@ jobs:
         shell: bash
         run: |
           set -eo pipefail
-          zstd -dc fuzz-binaries.tar.zst | tar -C "$GITHUB_WORKSPACE" -xf -
+          zstd -dc --long=31 fuzz-binaries.tar.zst | tar -C "$GITHUB_WORKSPACE" -xf -
           rm fuzz-binaries.tar.zst
           if [ -d runtime ]; then
             echo "LD_LIBRARY_PATH=$GITHUB_WORKSPACE/runtime${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" >> "$GITHUB_ENV"
@@ -349,7 +352,7 @@ jobs:
           if-no-files-found: warn
 
   # Deletes the pack of this commit once every shard has passed or the run was cancelled (superseded or closed; this job
-  # still runs then, as long as fuzz-build finished), and sweeps packs older than 6 hours that no run cleaned up.
+  # still runs then, as long as fuzz-build finished), and sweeps packs older than 12 hours that no run cleaned up.
   # After a failed shard the pack stays, so that "Re-run failed jobs" restores it instead of rebuilding the fuzzers
   # inside the shard (PR #1171, 2026-12-21: the rerun's in-shard build pushed shard 0 past its timeout twice); a rerun
   # later than the sweep falls back to that build. The pack is about 1.8 GB and the repository's Actions cache has a
@@ -378,7 +381,7 @@ jobs:
 
       - name: Delete stale fuzz binaries
         run: |
-          cutoff=$(date -u -d '6 hours ago' +%Y-%m-%dT%H:%M:%SZ)
+          cutoff=$(date -u -d '12 hours ago' +%Y-%m-%dT%H:%M:%SZ)
           gh api --paginate "repos/$GH_REPO/actions/caches?key=fuzz-binaries-&per_page=100" \
             --jq ".actions_caches[] | select(.created_at < \"$cutoff\") | .id" > stale.txt \
             || { echo "::warning::could not list caches"; exit 0; }
