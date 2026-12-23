@@ -11,6 +11,7 @@
 
 #include <QByteArray>
 #include <QCryptographicHash>
+#include <QFile>
 #include <QObject>
 #include <QTemporaryDir>
 
@@ -405,4 +406,61 @@ TEST_CASE("WI-1.468: picture_frame_from copies planes without the stride and kee
 
   picture.planes[1].data = nullptr;  // a chroma plane missing from a 4:2:0 picture
   CHECK(ovt::app::picture_frame_from(picture) == nullptr);
+}
+
+TEST_CASE("WI-2.488b: picture_view_of is the frame's planes without a copy, and ovt_picture_export_plane reads it",
+          "[fast][gui][picture]") {
+  ovt_ColorDescription color{};
+  color.struct_size = sizeof(ovt_ColorDescription);
+  color.chroma_format = 1;
+  color.bit_depth = 10;
+  color.full_range = 1;
+  color.chroma_siting = 3;
+  const std::shared_ptr<PictureFrame> frame = ovt::app::make_picture_frame(6, 4, color);
+  REQUIRE(frame != nullptr);
+  frame->picture.id = ovt::fb::FrameId(7, 3);
+  frame->picture.crop = ovt::fb::Rect(0, 0, 6, 2);
+  for (std::uint32_t y = 0; y < 4; ++y) {
+    for (std::uint32_t x = 0; x < 6; ++x) {
+      frame->set(0, x, y, (100 * y) + x);
+    }
+  }
+  frame->set(1, 2, 0, 1000);
+
+  const ovt_Picture view = ovt::app::picture_view_of(*frame);
+  CHECK(view.struct_size == sizeof(ovt_Picture));
+  CHECK(view.chroma_format == 1);
+  CHECK(view.color.bit_depth == 10);
+  CHECK(view.id.decode_index == 7);
+  CHECK(view.id.display_index == 3);
+  CHECK(view.crop_w == 6);
+  CHECK(view.crop_h == 2);
+  CHECK(view.planes[0].data == frame->planes[0].data());
+  CHECK(view.planes[0].width == 6);
+  CHECK(view.planes[0].stride_bytes == 12);
+  CHECK(view.planes[0].bit_depth == 10);
+  CHECK(view.planes[0].sample_bytes == 2);
+  CHECK(view.planes[1].width == 3);
+  CHECK(view.planes[2].plane == 2);
+  CHECK(view.opaque == nullptr);
+
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QByteArray pgm = dir.filePath(QStringLiteral("y.pgm")).toLocal8Bit();
+  REQUIRE(ovt_picture_export_plane(&view, 0, "pgm", pgm.constData()) == OVT_OK);
+  QFile f(QString::fromLocal8Bit(pgm));
+  REQUIRE(f.open(QIODevice::ReadOnly));
+  const QByteArray bytes = f.readAll();
+  const QByteArray header("P5\n6 2\n1023\n");
+  REQUIRE(bytes.size() == header.size() + 24);  // 6 x 2 samples, 2 bytes each
+  CHECK(bytes.startsWith(header));
+  // Sample (5, 1) = 105, big-endian 00 69, the last word of the cropped plane.
+  CHECK(static_cast<std::uint8_t>(bytes.at(bytes.size() - 2)) == 0);
+  CHECK(static_cast<std::uint8_t>(bytes.at(bytes.size() - 1)) == 105);
+
+  const QByteArray y4m = dir.filePath(QStringLiteral("f.y4m")).toLocal8Bit();
+  REQUIRE(ovt_picture_export_plane(&view, -1, "y4m", y4m.constData()) == OVT_OK);
+  QFile g(QString::fromLocal8Bit(y4m));
+  REQUIRE(g.open(QIODevice::ReadOnly));
+  CHECK(g.readAll().startsWith("YUV4MPEG2 W6 H2 F25:1 Ip A0:0 C420p10 XCOLORRANGE=FULL XCSITING=TOPLEFT\nFRAME\n"));
 }

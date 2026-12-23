@@ -6,8 +6,8 @@
  *
  * WI-0.087 adds the view types ovt_PlaneView, ovt_FrameId and ovt_Picture. WI-2.171c adds the reference
  * counting of ovt_Picture (ovt_picture_ref/ovt_picture_release, D4 b) and the decoder handle (ovt_Decoder,
- * ovt_decoder_*) over the playback decoder table of chapter 07 §7.6.3; ovt_picture_export_plane arrives with
- * the work item that implements it.
+ * ovt_decoder_*) over the playback decoder table of chapter 07 §7.6.3. WI-2.488b adds ovt_picture_export_plane
+ * (chapter 10 §10.8, #1238).
  *
  * Plane memory rules (§6.6.1): planar only; 8-bit samples are one byte, 9–16-bit samples are little-endian
  * 16-bit words with the value in the low bit_depth bits; Residual samples are signed 16-bit, Coefficients
@@ -93,6 +93,25 @@ typedef struct ovt_Picture {
 OVT_API void ovt_picture_ref(ovt_Picture* picture) OVT_NOEXCEPT;
 /** -1; frees the planes and the struct when the count reaches 0. NULL is a no-op. Thread-safe. */
 OVT_API void ovt_picture_release(ovt_Picture* picture) OVT_NOEXCEPT;
+
+/**
+ * Writes one plane, or the whole picture, of @p picture to the file @p path (chapter 10 §10.8, §12.3.9; WI-2.488b,
+ * #1238), from the CPU planes, cropped to the conformance window like `ovt dump --crop`. @p format is "pgm" or "y4m":
+ *  - "pgm": @p plane is 0, 1 or 2 and names a present plane. The file is binary PGM: `P5\n<w> <h>\n<maxval>\n` with
+ *    maxval = 2^bit_depth - 1 of that plane, then its samples, one byte each up to 8 bits, else two bytes big-endian.
+ *  - "y4m": @p plane is negative (every plane). The file is a one-frame YUV4MPEG2 stream written by the builder `ovt
+ *    dump --container y4m` uses (§12.2.6): FFmpeg yuv4mpeg chroma tags, `Ip A0:0`, `XCOLORRANGE=`, `XCSITING=` when
+ *    known, every plane at the luma depth; so the bytes equal `ovt dump --frames <i> --container y4m` of that frame.
+ *    One picture carries no frame rate, so the `F` tag is the §12.2.6 default `25:1`; for a container stream whose
+ *    index has timing, `ovt dump` writes the stream rate instead and the two files differ in that tag only.
+ * OVT_E_INVALID_ARG for a NULL argument, a format other than "pgm"/"y4m", a "pgm" plane outside 0..2 or absent, or a
+ * "y4m" plane >= 0; OVT_E_UNSUPPORTED for signed or 32-bit planes (Residual, Coefficients); OVT_E_IO when the file
+ * cannot be created or written (the last error carries the path and the system message; a partial file is removed).
+ * The picture is read only; @p format and @p path are owned by the caller and read during the call.
+ */
+/* SPEC-ASSUMPTION(#1315): F25:1 for the one-frame Y4M, PGM cropped at the plane's own depth, and the statuses above. */
+OVT_API ovt_status ovt_picture_export_plane(const ovt_Picture* picture, int plane, const char* format,
+                                            const char* path) OVT_NOEXCEPT;
 
 /**
  * A playback decoder over one indexed stream (chapter 12 §12.3.9, chapter 07 §7.6.3). Created by

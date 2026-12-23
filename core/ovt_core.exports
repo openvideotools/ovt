@@ -93,6 +93,7 @@ _ovt_metrics_job_release
 _ovt_metrics_job_results
 _ovt_metrics_job_run
 _ovt_metrics_list_descriptors
+_ovt_picture_export_plane
 _ovt_picture_ref
 _ovt_picture_release
 _ovt_plugins_add_search_path

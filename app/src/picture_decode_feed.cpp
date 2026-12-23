@@ -123,6 +123,34 @@ std::shared_ptr<PictureFrame> picture_frame_from(const ovt_Picture& picture) {
   return frame;
 }
 
+ovt_Picture picture_view_of(const PictureFrame& frame) {
+  const ovt::render::Picture& src = frame.picture;
+  ovt_Picture pic{};
+  pic.struct_size = sizeof(ovt_Picture);
+  pic.chroma_format = src.color.chroma_format;
+  pic.color = src.color;
+  pic.color.struct_size = sizeof(ovt_ColorDescription);
+  pic.id = ovt_FrameId{src.id.decode_index(), src.id.display_index()};
+  pic.crop_x = src.crop.x();
+  pic.crop_y = src.crop.y();
+  pic.crop_w = src.crop.w();
+  pic.crop_h = src.crop.h();
+  for (std::size_t i = 0; i < std::min<std::size_t>(src.num_planes, 3); ++i) {
+    const ovt::render::PlaneData& from = src.planes[i];
+    ovt_PlaneView& to = pic.planes[i];
+    to.struct_size = sizeof(ovt_PlaneView);
+    to.data = static_cast<const std::uint8_t*>(from.data);
+    to.width = from.width;
+    to.height = from.height;
+    to.stride_bytes = from.stride_bytes;
+    to.bit_depth = src.color.bit_depth;
+    to.sample_bytes = from.sample_bytes;
+    to.plane = static_cast<std::uint8_t>(i);
+    to.stage = static_cast<std::uint8_t>(ovt::fb::PlaneStage::Reconstruction);
+  }
+  return pic;
+}
+
 // ---- PictureDecodeFeed --------------------------------------------------------------------------------------------
 
 // What a job hands back to the GUI thread (read after jobFinished, as StreamSession::Result).
