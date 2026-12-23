@@ -246,6 +246,7 @@ Page {
             Layout.leftMargin: root.insetLeft
             Layout.rightMargin: root.insetRight
             layoutClass: shell.layoutClass
+            actions: shell.actions
             onJobsClicked: shell.toggleJobs()
         }
     }

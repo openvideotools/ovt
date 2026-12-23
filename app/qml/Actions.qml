@@ -100,11 +100,11 @@ QtObject {
         if (id === "file.export.containerJson" && exportHandler)
             return Project.fileCount > 0
         // File ▸ Open…, Open Reference…, Open project… and Open Recent (WI-1.454c). Android opens through the Storage
-        // Access Framework (WI-A.452b, the toolbar button and recents by touch are WI-A.453c).
+        // Access Framework (WI-A.452b): Open through openHandler above, the recents through recentHandler (WI-A.453c).
         if (id === "file.open" || id === "file.openReference" || id === "file.openProject")
             return Qt.platform.os !== "android"
         if (id.indexOf(recentOpenPrefix) === 0)
-            return desktopRecents
+            return desktopRecents || platformRecents !== null
         if (id === "file.recent.clear")
             return desktopRecents && RecentFiles.entries.length > 0
         // File ▸ Export (WI-2.488): the items whose exporter can run now; the Export menu key opens the dialog.
@@ -171,12 +171,18 @@ QtObject {
     // The entries of the Open Recent submenu: the newest `recent_files_count` of RecentFiles (pinned first), then
     // Clear Recent Files; "No recent files" (disabled) when the list is empty. OvtMenu rebuilds them each time the
     // submenu opens.
+    // On Android (no desktop list) the entries are `platformRecents`, the RecentFiles.kt list the Welcome page shows:
+    // display names in its order, the URI only as the tooltip, and no Clear item, which would also have to release
+    // the persisted grants (#1273, WI-A.453c); choosing one runs `recentHandler` (AndroidShell.recentOpenRequested).
     function recentItems() {
-        const entries = desktopRecents ? RecentFiles.entries : []
+        const entries = desktopRecents ? RecentFiles.entries : (platformRecents ?? [])
         if (entries.length === 0)
             return [item("file.recent.none", "No recent files")]
         const limit = Settings.value("general", "recent_files_count", 10)
-        const items = entries.slice(0, limit).map(e => item(recentOpenPrefix + e.path, e.name))
+        const items = entries.slice(0, limit).map(e => desktopRecents ? item(recentOpenPrefix + e.path, e.name)
+            : Object.assign(item(recentOpenPrefix + e.path, e.name), {"tooltip": e.path}))
+        if (!desktopRecents)
+            return items
         items.push(separator)
         items.push(item("file.recent.clear", "Clear Recent Files"))
         return items
@@ -191,7 +197,7 @@ QtObject {
         else if (id === "file.export.containerJson" && exportHandler)
             exportHandler()
         else if (id.indexOf(recentOpenPrefix) === 0)
-            Project.openFile(id.substring(recentOpenPrefix.length))
+            openRecent(id.substring(recentOpenPrefix.length))
         else if (id === "file.recent.clear")
             RecentFiles.clear()
         else if (id === "file.quit")

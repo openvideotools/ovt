@@ -20,6 +20,9 @@ Dialog {
 
     title: qsTr("Keyboard map")
     modal: true
+    // Escape closes a popup only while it has the active focus (CloseOnEscape); without it a hardware keyboard's
+    // Escape left the dialog open on the Pixel Fold (WI-A.453c).
+    focus: true
     anchors.centerIn: parent
     width: 640
     height: Math.min(560, parent ? parent.height - 80 : 560)

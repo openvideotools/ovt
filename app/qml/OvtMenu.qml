@@ -45,6 +45,9 @@ Menu {
             required property var entry
 
             implicitHeight: OvtStyle.hitHeight(menuItem)
+            // Android's Open Recent entries carry the document's URI here (#1273).
+            ToolTip.text: menuItem.entry.tooltip ?? ""
+            ToolTip.visible: hovered && ToolTip.text !== ""
 
             // The label and, right-aligned, the key bound in the Keymap (the Action has no shortcut of its own:
             // the shortcut layer owns the keys, so a rebinding in keymap.json changes both, WI-1.466).

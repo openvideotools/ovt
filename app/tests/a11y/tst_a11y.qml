@@ -247,6 +247,166 @@ TestCase {
         shell.destroy()
     }
 
+    SignalSpy {
+        id: recentSpy
+
+        signalName: "recentOpenRequested"
+    }
+
+    function subMenuTitled(menu, title) {
+        for (let i = 0; i < menu.count; ++i) {
+            const sub = menu.menuAt(i)
+            if (sub && sub.title === title)
+                return sub
+        }
+        return null
+    }
+
+    // Opens File ▸ Open Recent from `fileMenu` and returns it, rebuilt from the current list.
+    function openRecentMenu(fileMenu) {
+        const recent = subMenuTitled(fileMenu, "Open Recent")
+        verify(recent !== null, "File has no Open Recent")
+        let entry = null
+        for (let i = 0; i < fileMenu.count; ++i) {
+            if (fileMenu.itemAt(i).subMenu === recent)
+                entry = fileMenu.itemAt(i)
+        }
+        verify(entry !== null)
+        waitForRendering(entry)
+        mouseClick(entry)
+        tryVerify(function () { return recent.opened }, 2000, "Open Recent did not open")
+        return recent
+    }
+
+    function recentTexts(menu) {
+        const texts = []
+        for (let i = 0; i < menu.count; ++i)
+            texts.push(menu.itemAt(i).text)
+        return texts
+    }
+
+    // AT4 (#1273): on Android File ▸ Open Recent lists AndroidShell.recentDocuments (the RecentFiles.kt list the
+    // Welcome page shows) by display name, in order, at 48 dp, through the "☰ Menu" at 840 dp and the menu bar at
+    // 1300 dp; choosing one emits recentOpenRequested with its URI. Empty: "No recent files" and no Clear item.
+    function test_at4_android_open_recent_lists_the_recent_documents() {
+        const stage = createTemporaryObject(stageComponent, null)
+        const shell = androidShell.createObject(stage.contentItem, {width: 840, height: 700})
+        verify(shell !== null, androidShell.errorString())
+        recentSpy.target = shell
+        recentSpy.clear()
+        shell.shellItem.actions.desktopRecents = false  // as on Android (Platform.isAndroid is false here)
+        shell.recentDocuments = JSON.stringify([
+            {"uri": "content://docs/document/a", "name": "a.mp4", "codec": "", "lastOpened": 2000},
+            {"uri": "content://docs/document/b", "name": "b.hevc", "codec": "", "lastOpened": 1000}])
+        shell.shellItem.compactEnabled = true
+        stage.width = 840
+        Platform.widthDp = 840
+        tryCompare(shell.shellItem, "layoutClass", "two")
+        const menuButton = findChild(findChild(shell, "compactBar"), "menuButton")
+        menuButton.clicked()
+        const mainMenu = shell.shellItem.dockWorkspace.parent.mainMenu
+        tryVerify(function () { return mainMenu && mainMenu.opened })
+        const fileMenu = mainMenu.menuAt(0)
+        waitForRendering(mainMenu.itemAt(0))
+        mouseClick(mainMenu.itemAt(0))
+        tryVerify(function () { return fileMenu.opened })
+        let recent = openRecentMenu(fileMenu)
+        compare(recentTexts(recent), ["a.mp4", "b.hevc"])
+        checkMenuItems(recent, "Open Recent at 840 dp")
+        verify(recent.itemAt(0).enabled)
+        waitForRendering(recent.itemAt(0))
+        mouseClick(recent.itemAt(0))
+        compare(recentSpy.count, 1)
+        compare(recentSpy.signalArguments[0][0], "content://docs/document/a")
+        tryVerify(function () { return !mainMenu.opened })  // choosing an entry closes the menus
+
+        // Wide: the same list through the menu bar.
+        stage.width = 1300
+        shell.width = 1300
+        Platform.widthDp = 1300
+        tryCompare(shell.shellItem, "layoutClass", "three")
+        const menuBar = findChild(shell, "menuBar")
+        tryVerify(function () { return menuBar.visible })
+        const barFile = menuBar.menuAt(0)
+        waitForRendering(menuBar)
+        mouseClick(menuBar.itemAt(0))
+        tryVerify(function () { return barFile.opened })
+        recent = openRecentMenu(barFile)
+        compare(recentTexts(recent), ["a.mp4", "b.hevc"])
+        checkMenuItems(recent, "Open Recent at 1300 dp")
+        waitForRendering(recent.itemAt(1))
+        mouseClick(recent.itemAt(1))
+        compare(recentSpy.count, 2)
+        compare(recentSpy.signalArguments[1][0], "content://docs/document/b")
+        tryVerify(function () { return !barFile.opened })  // choosing an entry closes the menus
+
+        // Empty: one disabled "No recent files", no Clear item.
+        shell.recentDocuments = ""
+        mouseClick(menuBar.itemAt(0))
+        tryVerify(function () { return barFile.opened })
+        recent = openRecentMenu(barFile)
+        compare(recentTexts(recent), ["No recent files"])
+        verify(!recent.itemAt(0).enabled)
+        barFile.close()
+        shell.destroy()
+    }
+
+    Component {
+        id: keymapComponent
+
+        KeymapDialog {}
+    }
+
+    SignalSpy {
+        id: openSpy
+
+        signalName: "openRequested"
+    }
+
+    // The toolbar's Open runs file.open (the system picker on Android, in the row at 1300 dp and in the "⋯" overflow
+    // at 840 dp), and Escape closes the Keyboard map dialog (Pixel Fold, 2026-12-22: it stayed open).
+    function test_toolbar_open_and_escape_closes_keyboard_map() {
+        const stage = createTemporaryObject(stageComponent, null)
+        const shell = androidShell.createObject(stage.contentItem, {width: 1300, height: 700})
+        verify(shell !== null, androidShell.errorString())
+        openSpy.target = shell
+        openSpy.clear()
+        shell.shellItem.compactEnabled = true
+        stage.width = 1300
+        Platform.widthDp = 1300
+        tryCompare(shell.shellItem, "layoutClass", "three")
+        const toolBar = findChild(shell, "toolBar")
+        const open = findChild(toolBar, "toolbarOpen")
+        tryVerify(function () { return open.visible && open.enabled })
+        waitForRendering(open)
+        mouseClick(open)
+        compare(openSpy.count, 1)
+
+        stage.width = 840
+        shell.width = 840
+        Platform.widthDp = 840
+        tryCompare(shell.shellItem, "layoutClass", "two")
+        verify(!open.visible)
+        findChild(toolBar, "toolOverflow").clicked()
+        const overflowMenu = findChild(toolBar, "toolOverflowMenu")
+        tryVerify(function () { return overflowMenu.opened })
+        const overflowOpen = findChild(toolBar, "toolOverflowOpen")
+        verify(overflowOpen.enabled)
+        waitForRendering(overflowOpen)
+        mouseClick(overflowOpen)
+        compare(openSpy.count, 2)
+
+        shell.destroy()
+
+        const keymap = keymapComponent.createObject(stage.contentItem)
+        verify(keymap !== null, keymapComponent.errorString())
+        keymap.open()
+        tryVerify(function () { return keymap.opened })
+        keyClick(Qt.Key_Escape)
+        tryVerify(function () { return !keymap.opened }, 2000, "Escape left the Keyboard map open")
+        keymap.destroy()
+    }
+
     // Every submenu of the compact "Menu", down to its last item, lies inside the Fold's inner display in landscape
     // (2208 × 1840 px at 2.625 = 841 × 701 dp, status bar 42 dp, navigation bar 32 dp), or scrolls (Pixel Fold,
     // 2026-12-22: View, Help and Compare ran under the navigation bar). And a checkable item's label starts after
