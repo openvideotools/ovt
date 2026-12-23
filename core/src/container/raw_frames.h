@@ -37,6 +37,7 @@ struct RawPicture {
   uint8_t chroma_format = 1;  // 0 = 4:0:0, 1 = 4:2:0, 2 = 4:2:2, 3 = 4:4:4
   uint8_t bit_depth = 8;
   uint8_t sample_bytes = 1;
+  uint64_t clamped_samples = 0;  // samples above 2^bit_depth - 1 that were clamped (0 for well-formed input)
 
   [[nodiscard]] uint8_t planes() const noexcept { return chroma_format == 0 ? 1 : 3; }
   [[nodiscard]] const uint8_t* plane(int i) const noexcept { return storage.data() + offset[static_cast<size_t>(i)]; }
@@ -51,6 +52,7 @@ struct RawFramesInfo {
   uint32_t fps_num = 25;
   uint32_t fps_den = 1;
   uint64_t frame_count = 0;
+  bool rate_assumed = false;  // the file states no (usable) frame rate: 25/1 is the §8.6.5 / §12.1.5 default
   uint8_t chroma_format = 1;
   uint8_t bit_depth = 8;
   uint8_t sample_bytes = 1;

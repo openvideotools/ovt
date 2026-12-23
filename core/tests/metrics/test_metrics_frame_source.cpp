@@ -40,6 +40,7 @@ TEST_CASE("FrameSource: a raw file gives PictureViews with timing and ids", "[me
   CHECK(fs.info().frame_count == 4);
   CHECK(fs.info().bit_depth == 8);
   CHECK_FALSE(fs.info().colour_known);
+  CHECK_FALSE(fs.info().rate_assumed);
   auto p = fs.picture(2);
   REQUIRE(p.has_value());
   const auto& v = p.value().view;
@@ -54,6 +55,7 @@ TEST_CASE("FrameSource: a raw file gives PictureViews with timing and ids", "[me
   CHECK(p.value().id.decode_index == 2);
   CHECK(p.value().id.display_index == 2);
   CHECK(p.value().pts_seconds == 2.0 * 1001 / 30000);
+  CHECK(p.value().clamped_samples == 0);
   auto t = fs.timing();
   REQUIRE(t.has_value());
   REQUIRE(t.value().pts_seconds.size() == 4);
@@ -69,5 +71,18 @@ TEST_CASE("FrameSource: undetermined and missing raw inputs fail with a status",
   CHECK(ovt::metrics::open_raw_frame_source(path.string(), "64x32:yuyv422").status() == OVT_E_UNSUPPORTED);
   CHECK(ovt::metrics::open_raw_frame_source("/nonexistent/none.yuv", "64x32:yuv420p").status() == OVT_E_IO);
   CHECK_FALSE(ovt::metrics::looks_raw("/nonexistent/none.mp4"));
+  std::filesystem::remove(path);
+}
+
+TEST_CASE("FrameSource: the assumed rate and the clamp count reach the host", "[metrics][raw][fast]") {
+  const auto path = write_file("fs_clamp.yuv", std::vector<uint8_t>(8 * 4 * 2 * 3 / 2, 0xFF));
+  auto src = ovt::metrics::open_raw_frame_source(path.string(), "8x4:yuv420p10le");
+  REQUIRE(src.has_value());
+  CHECK(src.value()->info().fps_num == 25);
+  CHECK(src.value()->info().fps_den == 1);
+  CHECK(src.value()->info().rate_assumed);
+  auto p = src.value()->picture(0);
+  REQUIRE(p.has_value());
+  CHECK(p.value().clamped_samples == 8 * 4 * 3 / 2);
   std::filesystem::remove(path);
 }

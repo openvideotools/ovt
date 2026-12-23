@@ -30,6 +30,7 @@ class RawFrameSource final : public FrameSource {
     info_.height = r.height;
     info_.fps_num = r.fps_num;
     info_.fps_den = r.fps_den;
+    info_.rate_assumed = r.rate_assumed;
     info_.frame_count = r.frame_count;
     info_.chroma_format = r.chroma_format;
     info_.bit_depth = r.bit_depth;
@@ -69,6 +70,7 @@ class RawFrameSource final : public FrameSource {
     out.id = {static_cast<int32_t>(std::min<uint64_t>(index, INT32_MAX)),
               static_cast<int32_t>(std::min<uint64_t>(index, INT32_MAX))};
     out.pts_seconds = pts_of(index);
+    out.clamped_samples = owned->clamped_samples;
     PictureView& v = out.view;
     for (int p = 0; p < owned->planes(); ++p) {
       const auto i = static_cast<size_t>(p);

@@ -52,6 +52,28 @@ void layout(RawPicture& pic, uint32_t w, uint32_t h, uint8_t sub_x, uint8_t sub_
   pic.storage.assign(layout_bytes(pic, w, h, sub_x, sub_y), 0);
 }
 
+// "WxH" with both in 1..kMaxDimension, digits only.
+bool parse_dimensions(std::string_view text) {
+  const size_t x = text.find('x');
+  if (x == std::string_view::npos) {
+    return false;
+  }
+  const auto number = [](std::string_view t) {
+    if (t.empty() || t.size() > 7) {
+      return false;
+    }
+    uint64_t v = 0;
+    for (const char c : t) {
+      if (c < '0' || c > '9') {
+        return false;
+      }
+      v = v * 10 + static_cast<uint64_t>(c - '0');
+    }
+    return v >= 1 && v <= kMaxDimension;
+  };
+  return number(text.substr(0, x)) && number(text.substr(x + 1));
+}
+
 }  // namespace
 
 // The pix_fmt token of `WxH:pix_fmt[:fps]` when it names a packed YUV layout that the §8.6.6 grammar does not
@@ -60,7 +82,7 @@ std::string_view packed_yuv_name(std::string_view format) {
   static constexpr std::array<std::string_view, 8> kPacked = {"yuyv422", "yuyv", "uyvy422", "uyvy",
                                                               "yvyu422", "v210", "y210le",  "v410"};
   const size_t a = format.find(':');
-  if (a == std::string_view::npos) {
+  if (a == std::string_view::npos || !parse_dimensions(format.substr(0, a))) {
     return {};
   }
   const std::string_view rest = format.substr(a + 1);
@@ -104,6 +126,12 @@ Result<std::unique_ptr<RawFrames>> RawFrames::open(const io::RandomAccessFile& f
       info.height = parsed->height;
       // A header with F0:1 or F1:0 would give a NaN / infinite pts: use the 25:1 default of §8.6.5 instead.
       const bool rate_ok = parsed->fps_num != 0 && parsed->fps_den != 0;
+      info.rate_assumed = !rate_ok;
+      for (const auto& d : parsed->diagnostics) {
+        if (d.code == DiagCode::CNT_Y4M_0001) {  // header without an `F` tag
+          info.rate_assumed = true;
+        }
+      }
       info.fps_num = rate_ok ? parsed->fps_num : 25;
       info.fps_den = rate_ok ? parsed->fps_den : 1;
       info.frame_count = parsed->frames.size();
@@ -132,6 +160,7 @@ Result<std::unique_ptr<RawFrames>> RawFrames::open(const io::RandomAccessFile& f
       info.height = f.height;
       info.fps_num = f.fps_num;
       info.fps_den = f.fps_den;
+      info.rate_assumed = !f.fps_given;
       info.frame_count = frame_count_of(f, file.size());
       if (f.color.present) {
         info.colour_known = true;
@@ -232,6 +261,7 @@ Result<RawPicture> RawFrames::picture(uint64_t index) const {
       for (size_t i = 0; i + 1 < pic.storage.size(); i += 2) {
         const unsigned v = pic.storage[i] | (static_cast<unsigned>(pic.storage[i + 1]) << 8U);
         if (v > peak) {
+          ++pic.clamped_samples;
           pic.storage[i] = static_cast<uint8_t>(peak & 0xFFU);
           pic.storage[i + 1] = static_cast<uint8_t>(peak >> 8U);
         }

@@ -26,7 +26,8 @@ struct FrameSourceInfo {
   uint32_t height = 0;
   uint32_t fps_num = 25;
   uint32_t fps_den = 1;
-  uint64_t frame_count = 0;  // pictures in display order; 0 = unknown (a coded source before it is indexed)
+  bool rate_assumed = false;  // the input states no frame rate; fps_num/fps_den are the 25/1 default
+  uint64_t frame_count = 0;   // pictures in display order; 0 = unknown (a coded source before it is indexed)
   uint8_t chroma_format = 1;
   uint8_t bit_depth = 8;
   bool colour_known = false;  // false: the input states no colour description (the pipeline applies VQ-NORM-0001)
@@ -36,8 +37,9 @@ struct FrameSourceInfo {
 struct SourcePicture {
   PictureView view;
   std::shared_ptr<const void> owner;
-  ovt_FrameId id{0, 0};      // raw and Y4M: decode_index == display_index
-  double pts_seconds = 0.0;  // raw and Y4M: index * fps_den / fps_num
+  ovt_FrameId id{0, 0};          // raw and Y4M: decode_index == display_index
+  uint64_t clamped_samples = 0;  // raw: samples above the coded bit depth that were clamped
+  double pts_seconds = 0.0;      // raw and Y4M: index * fps_den / fps_num
 };
 
 class FrameSource {

@@ -191,19 +191,44 @@ TEST_CASE("raw frames: undetermined format and truncated tail", "[container][raw
   CHECK(r.value()->info().frame_count == 2);
 }
 
-TEST_CASE("raw frames: Y4M with a zero frame-rate term falls back to 25:1", "[container][raw][y4m][fast]") {
-  for (const char* tag : {"F0:1", "F1:0"}) {
+TEST_CASE("raw frames: Y4M with a zero or missing frame rate falls back to 25:1 and says so",
+          "[container][raw][y4m][fast]") {
+  for (const char* tag : {"F0:1 ", "F1:0 ", ""}) {
     std::vector<uint8_t> file;
-    append(file, std::string("YUV4MPEG2 W8 H8 ") + tag + " C420\n");
+    append(file, std::string("YUV4MPEG2 W8 H8 ") + tag + "C420\n");
     append(file, "FRAME\n");
     file.insert(file.end(), 96, 5);
     const ovt::io::MemoryFile mem(file);
     auto r = RawFrames::open(mem);
     INFO(tag);
     REQUIRE(r.has_value());
-    CHECK(r.value()->info().fps_num != 0);
-    CHECK(r.value()->info().fps_den != 0);
+    CHECK(r.value()->info().fps_num == 25);
+    CHECK(r.value()->info().fps_den == 1);
+    CHECK(r.value()->info().rate_assumed);
   }
+  std::vector<uint8_t> stated;
+  append(stated, "YUV4MPEG2 W8 H8 F30:1 C420\n");
+  append(stated, "FRAME\n");
+  stated.insert(stated.end(), 96, 5);
+  const ovt::io::MemoryFile mem(stated);
+  auto r = RawFrames::open(mem);
+  REQUIRE(r.has_value());
+  CHECK(r.value()->info().fps_num == 30);
+  CHECK_FALSE(r.value()->info().rate_assumed);
+}
+
+TEST_CASE("raw frames: a headerless file without a stated rate is flagged as assumed", "[container][raw][fast]") {
+  const std::vector<uint8_t> bytes(16 * 8 * 3 / 2 * 2, 9);
+  const ovt::io::MemoryFile mem(bytes);
+  auto assumed = RawFrames::open(mem, "16x8:yuv420p");
+  REQUIRE(assumed.has_value());
+  CHECK(assumed.value()->info().fps_num == 25);
+  CHECK(assumed.value()->info().fps_den == 1);
+  CHECK(assumed.value()->info().rate_assumed);
+  auto stated = RawFrames::open(mem, "16x8:yuv420p:25");
+  REQUIRE(stated.has_value());
+  CHECK(stated.value()->info().fps_num == 25);
+  CHECK_FALSE(stated.value()->info().rate_assumed);
 }
 
 TEST_CASE("raw frames: samples above the coded bit depth are clamped", "[container][raw][fast]") {
@@ -222,7 +247,40 @@ TEST_CASE("raw frames: samples above the coded bit depth are clamped", "[contain
         REQUIRE(v == 1023);
       }
     }
+    CHECK(p.value().clamped_samples == 8 * 4 * 3 / 2);  // every sample
   }
+  // In-range 10-bit samples are not counted.
+  const auto legal = ten_bit(0, 8 * 4 * 2 * 3 / 2);
+  const ovt::io::MemoryFile ok(legal);
+  auto r = RawFrames::open(ok, "8x4:yuv420p10le");
+  REQUIRE(r.has_value());
+  auto p = r.value()->picture(0);
+  REQUIRE(p.has_value());
+  CHECK(p.value().clamped_samples == 0);
+}
+
+TEST_CASE("raw frames: a P010 buffer declared as yuv420p10le counts nearly every sample as clamped",
+          "[container][raw][fast]") {
+  // P010 keeps 10-bit values in the high bits: v << 6 exceeds 1023 for every v >= 16.
+  constexpr size_t samples = 16 * 8 * 3 / 2;
+  std::vector<uint8_t> bytes;
+  for (size_t i = 0; i < samples; ++i) {
+    const auto w = static_cast<unsigned>((64 + (i * 13) % 896) << 6U);  // 10-bit 64..959, MSB-aligned
+    bytes.push_back(static_cast<uint8_t>(w & 0xFFU));
+    bytes.push_back(static_cast<uint8_t>(w >> 8U));
+  }
+  const ovt::io::MemoryFile mem(bytes);
+  auto r = RawFrames::open(mem, "16x8:yuv420p10le");
+  REQUIRE(r.has_value());
+  auto p = r.value()->picture(0);
+  REQUIRE(p.has_value());
+  CHECK(p.value().clamped_samples == samples);
+  // Read as what it is, nothing is clamped.
+  auto right = RawFrames::open(mem, "16x8:p010le");
+  REQUIRE(right.has_value());
+  auto q = right.value()->picture(0);
+  REQUIRE(q.has_value());
+  CHECK(q.value().clamped_samples == 0);
 }
 
 TEST_CASE("raw frames: odd dimensions round the chroma planes up", "[container][raw][fast]") {

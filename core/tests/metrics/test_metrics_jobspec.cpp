@@ -125,9 +125,16 @@ TEST_CASE("JobSpec: ref_raw_format and dist_raw_format", "[metrics][jobspec][raw
   CHECK(both.value().ref_raw_format == "64x32:yuv420p");
   CHECK_FALSE(both.value().dist_raw_format.has_value());
 
+  // A packed layout parses here so that the reader can answer UNSUPPORTED (FR-CNT-014).
+  const auto packed = parse_job_spec(R"({"distorted":"d.yuv","dist_raw_format":"64x32:yuyv422"})");
+  REQUIRE(packed.has_value());
+  CHECK(packed.value().dist_raw_format == "64x32:yuyv422");
+
   for (const char* bad :
        {R"({"distorted":"d","dist_raw_format":"nonsense"})", R"({"distorted":"d","dist_raw_format":5})",
-        R"({"distorted":"d","ref_raw_format":"64x32:yuyv999"})"}) {
+        R"({"distorted":"d","ref_raw_format":"64x32:yuyv999"})",
+        R"({"distorted":"d","dist_raw_format":"garbage:yuyv422"})",
+        R"({"distorted":"d","dist_raw_format":"0x32:yuyv422"})"}) {
     INFO(bad);
     const auto r = parse_job_spec(bad);
     REQUIRE_FALSE(r.has_value());
