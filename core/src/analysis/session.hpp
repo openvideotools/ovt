@@ -72,6 +72,7 @@ class SessionCache {
 
 struct SessionOptions {
   std::vector<uint8_t> codec_private;  // avcC/hvcC/av1C from the container; empty for elementary streams
+  std::string codec_private_fourcc;    // "avcC", "hvcC" or "av1C": names the record in ANA-0013
   // Annex B tracks (WI-4.215 step 4, #1060): the parameter-set NAL units (no start code) the stream's extradata
   // carries; pushed before the first slice of every decoder start unless the index holds the same bytes (§7.5.3 A3).
   std::vector<std::vector<uint8_t>> parameter_sets;

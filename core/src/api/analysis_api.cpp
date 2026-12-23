@@ -298,6 +298,7 @@ OVT_API ovt_status ovt_analysis_open(ovt_Stream* stream, const char* plugin_id, 
       // streams have neither.
       ovt::demux::CodecPrivateBytes cp = stream->source->codec_private();
       options.codec_private = std::move(cp.bytes);
+      options.codec_private_fourcc = cp.fourcc;
       options.parameter_sets = std::move(cp.parameter_sets);
     }
     attach_cache(*handle, options);
