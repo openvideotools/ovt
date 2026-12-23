@@ -476,9 +476,12 @@ TEST_CASE("HexModel: switching files and closing follow the active file (#1260)"
   const std::shared_ptr<const ByteSource> held = app.sessions.activeBytes();  // like a running search job
   REQUIRE(held != nullptr);
   app.open(second);
+  REQUIRE(app.project.files().size() == 2);
+  REQUIRE(app.project.activeFile() != first_id);  // the switch really happened
   CHECK(app.hex.file_size() == static_cast<std::uint64_t>(file_bytes(second).size()));
   CHECK(app.head(16).toUpper() == hex_of(file_bytes(second), 16));
   app.project.setActiveFile(first_id);
+  REQUIRE(app.project.activeFile() == first_id);
   CHECK(app.hex.file_size() == static_cast<std::uint64_t>(file_bytes(first).size()));
   CHECK(app.head(16).toUpper() == hex_of(file_bytes(first), 16));
   app.project.closeAll();
