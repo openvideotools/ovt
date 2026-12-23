@@ -522,7 +522,7 @@ class Builder {
     Defaults d;
     const auto trex = in_.trex.find(t.track_id);
     const TrexDefaults* x = trex == in_.trex.end() ? nullptr : &trex->second;
-    const auto pick = [&](uint32_t flag, uint32_t tf, uint32_t TrexDefaults::*m) -> std::optional<uint32_t> {
+    const auto pick = [&](uint32_t flag, uint32_t tf, uint32_t TrexDefaults::* m) -> std::optional<uint32_t> {
       if ((t.flags & flag) != 0) {
         return tf;
       }
