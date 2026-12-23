@@ -212,7 +212,7 @@
 **FR-SYN-018** (Phase 1) — OVT MUST extract units: `ovt extract` MUST write (a) a single unit by index, (b) all units of a frame, (c) the minimum coded video sequence needed to decode a given frame (from the preceding RAP, including active parameter sets), and (d) all RAP frames, as Annex B (`.264`/`.hevc`), low-overhead OBU (`.obu`) or IVF, and the output MUST decode with the reference decoder.
 - Acceptance: Given `corpus/syn_{h264,h265,av1}_gop60_1080p`, when `ovt extract --min-cvs --frames 37 -o out.<ext>` runs and `ffmpeg -i out.<ext> -f md5 -` (or `aomdec --md5`) runs, then the decoder exits 0 and the MD5 of the last output frame equals the MD5 of display frame 37 from the full stream.
 
-**FR-SYN-019** (Phase 4) — OVT MUST verify `decoded_picture_hash` SEI (H.265 §D.3.20) and H.264 user-data MD5 conventions against the output of the playback decoder and MUST emit `SYN-H265-0050` (hash mismatch) with the frame id and plane index on failure.
+**FR-SYN-019** (Phase 4) — OVT MUST verify `decoded_picture_hash` SEI (H.265 §D.3.20) and H.264 user-data MD5 conventions against the output of the playback decoder and MUST emit `VER-0004` (decoded picture hash mismatch, chapter 6 VER registry; `SYN-H265-0050` is "payload type not allowed in SEI" in chapter 7, #1240) with the frame id and plane index on failure.
 - Acceptance: Given every `corpus/jctvc_*` stream that carries a decoded picture hash SEI (not all do: RPS_A_docomo_5, RPS_F_docomo_2, POC_A_Bossen_3, AMP_A_Samsung_7, AMP_D_Hisilicon_3, CONFWIN_A_Sony_1, MAXBINS_A_TI_5, STRUCT_B_Samsung_7 and TILES_B_Cisco_1 verify through `*_yuv.md5` instead; issue #255), when `ovt verify --hash-sei <file>` runs, then it reports `0 mismatches`, and a stream without one reports `absent` for every picture; given `corpus/syn_broken_h265_hash_mismatch`, then it reports exactly 1 mismatch at the frame recorded in the filename.
 
 **FR-SYN-020** (Phase 4) — OVT MUST check profile/tier/level limits (H.264 Annex A Table A-1 and A-3 to A-7; H.265 Annex A Tables A.8–A.9 and §A.4; AV1 Annex A §A.3 level limits) on `MaxLumaPs`, `MaxDpbSize`, `MaxLumaSr`, `MaxBR`, `MaxCpbSize`, tile counts and `MaxTileCols`/`MaxTileRows`, and MUST emit `SYN-<codec>-006x` diagnostics naming the exceeded limit and the signalled level.
@@ -881,8 +881,8 @@
 **FR-LNX-006** (Phase 1) — HiDPI MUST be supported with fractional scaling on Wayland (`wp_fractional_scale_v1` via Qt) and `QT_SCALE_FACTOR` on X11, and the picture region MUST map one video sample to one physical pixel at 1× zoom regardless of UI scale.
 - Acceptance: Given a Wayland session at 150 % scale, when `corpus/syn_h264_gop60_1080p` is shown at 1× zoom, then a 1920-sample-wide frame spans exactly 1920 physical pixels in a screenshot taken with `grim`.
 
-**FR-LNX-007** (Phase 1) — The CLI MUST run on headless servers without a GPU or display (no Qt, no Vulkan, no `DISPLAY`) for every subcommand except those that render (`decode --png` uses the CPU zimg path), so that CI pipelines can use `ovt` in containers.
-- Acceptance: Given the `ubuntu:22.04` Docker image with only `ovt` and its runtime libraries, when `ovt metrics --metric psnr,vmaf …` and `ovt dump --png --frames 0` run, then both exit 0 and `ldd $(which ovt)` lists no `libQt6*`, `libvulkan*` or `libX11*`.
+**FR-LNX-007** (Phase 1) — The CLI MUST run on headless servers without a GPU or display (no Qt, no `DISPLAY`) for every subcommand except those that render (`ovt render` and `ovt dump --png`/`--png16`, which run through `libovt-render` and need a Vulkan driver — a software driver such as lavapipe via `OVT_RENDER_SOFTWARE=1` is enough, chapter 12 §12.2.18; without any Vulkan driver they exit 4 with `CLI-0012`), so that CI pipelines can use `ovt` in containers. (Owner's decision 2026-12-22, #1223 point 5c: the software-Vulkan requirement is accepted; no CPU-only PNG path.)
+- Acceptance: Given the `ubuntu:22.04` Docker image with only `ovt` and its runtime libraries, when `ovt metrics --metric psnr,vmaf …` runs, then it exits 0 and `ldd $(which ovt)` lists no `libQt6*` or `libX11*`.
 
 ---
 
@@ -1245,7 +1245,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-012 | 1 | must | WI-1.453, WI-1.457 |
 | GUI | FR-GUI-013 | 1 | must | WI-1.457, WI-1.460 |
 | GUI | FR-GUI-014 | 1 | must | WI-1.458 |
-| GUI | FR-GUI-015 | 1 | must | WI-1.460 |
+| GUI | FR-GUI-015 | 1 | must | WI-1.460, WI-1.460b, WI-1.460c, WI-1.460d |
 | GUI | FR-GUI-016 | 1 | must | WI-1.462 |
 | GUI | FR-GUI-017 | 2 | must | WI-1.455 |
 | GUI | FR-GUI-018 | 2 | must | WI-2.484 |
@@ -1258,7 +1258,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-025 | 1 | must | WI-1.450 |
 | GUI | FR-GUI-026 | 1 | must | WI-1.453, WI-1.467 |
 | GUI | FR-GUI-027 | 1 | must | WI-1.454, WI-2.490 |
-| GUI | FR-GUI-028 | 2 | should | WI-2.488 |
+| GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.524, WI-3.450 |
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
 | GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405 |
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
@@ -1292,7 +1292,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-108 | 1 | must | WI-0.034, WI-1.500 |
 | CLI | FR-CLI-109 | 1 | must | WI-1.500 |
 | API | FR-API-001 | 1 | must | WI-1.511, WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
-| API | FR-API-002 | 1 | must | WI-1.511, WI-1.511b, WI-4.541 |
+| API | FR-API-002 | 1 | must | WI-1.511, WI-1.511b, WI-4.541, WI-4.541b |
 | API | FR-API-003 | 1 | must | WI-1.511 |
 | API | FR-API-004 | 1 | must | WI-1.512, WI-4.542 |
 | API | FR-API-005 | 1 | must | WI-1.511, WI-1.511b |
@@ -1302,7 +1302,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | API | FR-API-009 | 1 | must | WI-1.511, WI-2.520, WI-2.520b |
 | API | FR-API-010 | 1 | must | WI-1.511, WI-3.300, WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-101 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
-| API | FR-API-102 | 4 | nice | WI-4.541 |
+| API | FR-API-102 | 4 | nice | WI-4.541, WI-4.541b |
 | API | FR-API-103 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-104 | 4 | nice | WI-4.542 |
 | API | FR-API-105 | 4 | nice | WI-4.545 |
@@ -1317,8 +1317,8 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | AND | FR-AND-008 | A/1 | must | WI-A.451 |
 | AND | FR-AND-009 | A/1 | must | WI-A.453 |
 | AND | FR-AND-010 | A/1 | must | WI-A.453 |
-| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c |
-| AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451 |
+| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c, WI-A.453d |
+| AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451, WI-A.451b |
 | AND | FR-AND-013 | A/1 | must | WI-0.087, WI-1.577 |
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577 |
 | AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |

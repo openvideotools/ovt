@@ -93,6 +93,13 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Android")
 endif()
 if(APPLE)
   target_link_options(ovt_flags INTERFACE $<${_ovt_release}:LINKER:-dead_strip>)
+  # CI only: a ThinLTO cache for Apple's linker, so that a link whose inputs did not change reuses the code generation
+  # of the last one (the Mac Mini's release build spends most of its time in the LTO back end of ~170 links).
+  # The cache never changes what is linked. setup-ovt sets OVT_THINLTO_CACHE_DIR on the self-hosted Mac only; a
+  # release or signing build must never set it.
+  if(_ovt_ipo_ok AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang" AND NOT "$ENV{OVT_THINLTO_CACHE_DIR}" STREQUAL "")
+    target_link_options(ovt_flags INTERFACE "LINKER:-cache_path_lto,$ENV{OVT_THINLTO_CACHE_DIR}")
+  endif()
 elseif(CMAKE_SYSTEM_NAME MATCHES "Linux|Android")
   target_link_options(ovt_flags INTERFACE
                       "$<${_ovt_release}:LINKER:--as-needed;LINKER:-z,relro,-z,now;LINKER:--gc-sections>")

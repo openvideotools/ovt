@@ -414,3 +414,13 @@ def test_script_runs_in_isolated_mode() -> None:
     res = subprocess.run([sys.executable, "-I", str(GOLDENS / "gen_h26x.py"), "--help"], capture_output=True, text=True,
                          check=False, env={**os.environ})  # fmt: skip
     assert res.returncode == 0 and "--manifest" in res.stdout
+
+
+def test_hm_goldens_are_limited_by_their_gzip_size_not_their_text_size() -> None:
+    # WI-4.596 (#1241): a repetitive 3.8 MB CU grid compresses to a few KB and fits; a header golden is still measured
+    # by its text.
+    repetitive = '{"cells": [' + ",".join(["0"] * 2_000_000) + "]}"
+    assert len(repetitive.encode()) > 3_000_000
+    assert gen.fits(repetitive, "hm", gen.MAX_BYTES)
+    assert not gen.fits(repetitive, "trace_headers", gen.MAX_BYTES)
+    assert gen.compressed_size(repetitive) < 20_000
