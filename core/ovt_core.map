@@ -84,6 +84,7 @@ OVT_1.0 {
     ovt_file_open_fd;
     ovt_file_read;
     ovt_file_size;
+    ovt_hdr_measure;
     ovt_index_hrd_trace;
     ovt_job_cancel;
     ovt_job_create;

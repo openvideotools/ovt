@@ -78,6 +78,7 @@ _ovt_file_open
 _ovt_file_open_fd
 _ovt_file_read
 _ovt_file_size
+_ovt_hdr_measure
 _ovt_index_hrd_trace
 _ovt_job_cancel
 _ovt_job_create

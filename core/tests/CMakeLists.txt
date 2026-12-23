@@ -107,6 +107,7 @@ add_subdirectory(plugins) # WI-2.520: the fake (abi_version 2) plugin
 add_subdirectory(api) # WI-1.130: ovt_stream_unit_bytes
 add_subdirectory(bitreader)
 add_subdirectory(cache)
+add_subdirectory(color) # WI-3.532: ovt_hdr_measure over synthetic pictures
 add_subdirectory(container)
 add_subdirectory(demux) # WI-1.230: the libavformat Demuxer; WI-1.231: the unit splitter
 add_subdirectory(decode) # WI-2.171c: the playback host behind ovt/decode.h; WI-4.106a: the D.3.19 picture hashes

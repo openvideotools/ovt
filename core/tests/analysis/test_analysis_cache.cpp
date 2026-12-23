@@ -479,3 +479,41 @@ TEST_CASE("Session: cache planes off keeps planes out of the disk cache; a hit w
   CHECK(g_spy.pushes == 0);
   CHECK(c.out == a.out);
 }
+
+TEST_CASE("#1298: an intermediate frame is cached as A6 delivers it and never replaces a target's record",
+          "[analysis][cache][session][fast]") {
+  const TempRoot root("analysis_cache_1298");
+  const auto disk = ovt::cache::Cache::open(root.path());
+  const LoadedPlugin plugin = plane_plugin();
+  const auto script = h264_script(30, 30);
+  FrameCache cache(disk.get());
+  SessionFrameCache seam(cache, session_key("1.0.0"), /*cache_planes=*/true);
+  CacheKey k3 = session_key("1.0.0");
+  k3.decode_index = 3;
+  CacheKey k6 = session_key("1.0.0");
+  k6.decode_index = 6;
+
+  // Frame 3 as a target, with its planes.
+  Served a(*script, plugin, &seam);
+  REQUIRE(a.session->frame(3, kRecon, nullptr, a.out) == OVT_OK);
+  REQUIRE(cache.lookup(k3).has_value());
+  CHECK(cache.lookup(k3)->stage_mask == kRecon);
+
+  // Frame 8 on a new Session decodes 0..7 again: frame 3's record (and its stage mask) stays, frame 6 is cached.
+  Served b(*script, plugin, &seam);
+  REQUIRE(b.session->frame(8, kRecon, nullptr, b.out) == OVT_OK);
+  REQUIRE(cache.lookup(k3).has_value());
+  CHECK(cache.lookup(k3)->stage_mask == kRecon);
+  CHECK(cache.lookup(k3)->frame_analysis == a.out);
+  REQUIRE(cache.lookup(k6).has_value());
+  CHECK(cache.lookup(k6)->stage_mask == 0);
+
+  // Frame 6's record is byte-identical to frame 6 analysed as a target without a cache.
+  Served c(*script, plugin, nullptr);
+  REQUIRE(c.session->frame(6, 0, nullptr, c.out) == OVT_OK);
+  CHECK(cache.lookup(k6)->frame_analysis == c.out);
+  const auto* fa = as_fa(c.out);
+  CHECK(fa->frame()->id()->display_index() == 6);
+  REQUIRE(fa->qp_hist() != nullptr);
+  CHECK(fa->qp_hist()->size() == 256);
+}
