@@ -26,6 +26,7 @@
 #include "cmd/dump.h"
 #include "cmd/extract.h"
 #include "cmd/frames.h"
+#include "cmd/hdr.h"
 #include "cmd/index.h"
 #include "cmd/info.h"
 #include "cmd/plugins.h"
@@ -134,6 +135,7 @@ class Cli {
   [[nodiscard]] const cmd::DumpArgs& dump() const noexcept { return dump_; }
   [[nodiscard]] const cmd::ExtractArgs& extract() const noexcept { return extract_; }
   [[nodiscard]] const cmd::FramesArgs& frames() const noexcept { return frames_; }
+  [[nodiscard]] const cmd::HdrArgs& hdr() const noexcept { return hdr_; }
   [[nodiscard]] const cmd::IndexArgs& index() const noexcept { return index_; }
   [[nodiscard]] const cmd::InfoArgs& info() const noexcept { return info_; }
   [[nodiscard]] const cmd::PluginsArgs& plugins() const noexcept { return plugins_; }
@@ -153,6 +155,7 @@ class Cli {
   cmd::DumpArgs dump_;
   cmd::ExtractArgs extract_;
   cmd::FramesArgs frames_;
+  cmd::HdrArgs hdr_;
   cmd::IndexArgs index_;
   cmd::InfoArgs info_;
   cmd::PluginsArgs plugins_;

@@ -1,0 +1,9 @@
+declared   primaries 9 (BT.2020)  transfer 16 (PQ (SMPTE ST 2084))  matrix 9 (BT.2020 non-constant luminance)  range limited  source decoder
+           MaxCLL 1000  MaxFALL 400  mastering max 1000.0000 cd/m²  min 0.0001 cd/m²  HDR10+ no  Dolby Vision no
+sources    decoder
+conflicts  (none)
+
+display_index  max_nits  fall_nits  p99_nits  min_nits  pct_above_1000
+            2   10000.0     2815.9   10000.0       0.3           34.57
+
+sequence   MaxCLL 10000.0 cd/m²  MaxFALL 2815.9 cd/m²  (1 frame)

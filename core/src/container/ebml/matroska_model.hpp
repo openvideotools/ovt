@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "container/ebml/ebml_walk.hpp"
@@ -40,10 +41,19 @@ inline constexpr uint32_t kMaxProbeBlocks = 64;
 // Bytes of a Block that are read to decode its header and lace sizes.
 inline constexpr size_t kMaxBlockHeaderBytes = 256U << 10U;
 
+// The configuration record of one track entry, decoded by the ISOBMFF group C decoder of its fourcc (WI-4.202c): `avcC`
+// / `hvcC` / `av1C` of CodecPrivate, `dvcC` / `dvvC` of a Dolby Vision BlockAdditionMapping. See codec_private.hpp.
+struct CodecPrivateTree {
+  uint32_t track_id = 0;
+  std::string fourcc;
+  std::unique_ptr<fb::BoxNodeT> node;
+};
+
 struct MatroskaModel {
   std::vector<std::unique_ptr<fb::TrackInfoT>> tracks;           // TrackEntry order
   std::vector<std::unique_ptr<fb::HdrMetadataT>> hdr;            // one per video TrackEntry, TrackEntry order
   std::vector<std::unique_ptr<fb::EncryptionInfoT>> encryption;  // one per TrackEntry with ContentEncryption
+  std::vector<CodecPrivateTree> codec_private;                   // decoded records, TrackEntry order
   DiagList diagnostics;  // CNT-EBML-0006 / 0007 / 0008 and the mandatory-element check of the whole tree
 };
 
