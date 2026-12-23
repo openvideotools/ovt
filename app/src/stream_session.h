@@ -116,8 +116,8 @@ struct TrackEntry {
 [[nodiscard]] QString codecName(std::uint8_t codec);
 
 struct StreamHandles;
-class ByteSource;       // models/hex_model.h
-class ContainerSource;  // models/container_tree_model.h
+class ByteSource;  // models/hex_model.h
+class ContainerSource;
 class ContainerGuard;
 
 // One HRD trace request of the Buffer panel (WI-4.470): filled by the job, read by the requester once
