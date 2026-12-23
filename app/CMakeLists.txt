@@ -332,6 +332,11 @@ function(ovt_studio_add_qml_module target)
                                           "$<BUILD_INTERFACE:ovt_schemas>" ovt::flags)
   # No QSettings anywhere in app/ (D8) and no Qt keyword macros (the headers use Q_SIGNALS).
   target_compile_definitions(${target} PRIVATE QT_NO_KEYWORDS)
+  # about_info.cpp (Help ▸ About and --version) prints the product name and OVT_VERSION_FULL; the test executables that
+  # include the module compile it too.
+  target_compile_definitions(${target} PRIVATE "OVT_PRODUCT_NAME_VALUE=\"${OVT_PRODUCT_NAME}\"")
+  target_include_directories(${target} PRIVATE "${OVT_GENERATED_DIR}")
+  add_dependencies(${target} ovt_version_header)
   if(APPLE OR (CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID))
     ovt_studio_add_native_host(${target}) # the platform backend; the portable part is in SOURCES above
   endif()
