@@ -11,7 +11,9 @@ add_executable(
   ovt_tests_metrics
   abi_header_c.c
   metrics_golden_suite.cpp
+  test_metrics_domain.cpp
   test_metric_abi.cpp
+  test_metrics_align.cpp
   test_metric_job.cpp
   test_metrics_jobspec.cpp
   test_metrics_maps.cpp
@@ -20,16 +22,18 @@ add_executable(
   test_metrics_pooling.cpp
   test_metrics_psnr.cpp
   test_metrics_scene_cut.cpp
+  test_metrics_spatial.cpp
   test_metrics_ssim.cpp
   test_metrics_identity.cpp
   test_metrics_ssim_x264.cpp
   test_metrics_vmaf.cpp
   test_metrics_xarch.cpp
+  test_metrics_zimg.cpp
   test_normalization_config.cpp)
 target_include_directories(ovt_tests_metrics PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 # Highway: test_metrics_xarch.cpp runs the kernels under every generated target (hwy::SetSupportedTargetsForTest).
 target_link_libraries(ovt_tests_metrics PRIVATE ovt_core_objects ovt_test_support ovt::flags ${flatbuffers_TARGET}
-                                                ${nlohmann_json_TARGET} ${Catch2_TARGET} ${hwy_TARGET})
+                                                ${nlohmann_json_TARGET} ${Catch2_TARGET} ${hwy_TARGET} ${zimg_TARGET})
 # libvmaf's C API: test_metrics_pooling.cpp compares the pooled harmonic mean with vmaf_score_pooled() (WI-3.311 AT1).
 target_link_libraries(ovt_tests_metrics PRIVATE tp::vmaf)
 target_compile_definitions(
@@ -123,3 +127,13 @@ unset(_expect)
 unset(_fails)
 unset(_ovt_vi_expect)
 unset(_ovt_vi)
+
+# ---- WI-4.304: the sidecar protocol host (chapter 9 §9.7) -----------------------------------------------------------
+if(NOT ANDROID)
+  add_executable(ovt_tests_metrics_sidecar test_metrics_sidecar.cpp)
+  target_include_directories(ovt_tests_metrics_sidecar PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+  target_link_libraries(ovt_tests_metrics_sidecar PRIVATE ovt_core_objects ovt_test_support ovt::flags
+                                                          ${nlohmann_json_TARGET} ${Catch2_TARGET})
+  ovt_set_license(ovt_tests_metrics_sidecar "LGPL-2.1-or-later")
+  ovt_catch_discover_tests(ovt_tests_metrics_sidecar)
+endif()

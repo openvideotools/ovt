@@ -210,7 +210,7 @@ Meta parse_meta(std::string_view text) {
   }
   const std::string_view top = "document";
   if (get_uint(doc, top, "cache_format") != kCacheFormat) {
-    bad(top, "'cache_format' is not 1");
+    bad(top, "'cache_format' is not " + std::to_string(kCacheFormat));
   }
   Meta m;
   m.source_hash = get_string(doc, top, "source_hash");

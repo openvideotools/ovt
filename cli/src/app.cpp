@@ -557,6 +557,46 @@ int dispatch_info(const Cli& cli, const Globals& g, Context& ctx) {
   return static_cast<int>(code);
 }
 
+// `ovt hdr` (§12.2.11, WI-3.532): text, json, fb and the per-frame csv of --measure.
+int dispatch_hdr(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(g, "hdr", {Format::Text, Format::Json, Format::Csv, Format::Fb})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::HdrOutcome outcome = cmd::run_hdr(cli.hdr(), g, target.stream());
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  // A successful json or fb run carries the diagnostics in the envelope; text, csv and failures print them on stderr.
+  if (code != ExitCode::Ok || (g.format != Format::Json && g.format != Format::Fb)) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
 int dispatch_plugins(const Cli& cli, const Globals& g, Context& ctx) {
   if (const auto bad = check_format(g, "plugins", {Format::Text, Format::Json, Format::Fb})) {
     print_usage_error(ctx, *bad);
@@ -794,6 +834,47 @@ int dispatch_frames(const Cli& cli, const Globals& g, Context& ctx) {
   return static_cast<int>(code);
 }
 
+// `ovt analyze` (WI-2.521a): the records stream to the output as the analysis delivers them.
+int dispatch_analyze(const Cli& cli, const Globals& g, Context& ctx) {
+  if (const auto bad = check_format(
+          g, "analyze",
+          {Format::Text, Format::Json, Format::Fb, Format::Csv, Format::MvCsv, Format::Yuview, Format::AomInspect})) {
+    print_usage_error(ctx, *bad);
+    return static_cast<int>(ExitCode::Usage);
+  }
+  OutputTarget target(ctx, g);
+  if (auto d = target.open()) {
+    report(ctx, g, *d);
+    return static_cast<int>(ExitCode::Io);
+  }
+  const cmd::AnalyzeOutcome outcome = cmd::run_analyze(cli.analyze(), g, target.stream());
+  if (outcome.usage) {
+    static_cast<void>(target.close(ExitCode::Usage));
+    if (g.output != "-") {
+      static_cast<void>(std::remove(g.output.c_str()));
+    }
+    print_usage_error(ctx, UsageError{outcome.usage->code, outcome.usage->message, outcome.usage->command});
+    return static_cast<int>(ExitCode::Usage);
+  }
+  ExitCode code = outcome.code;
+  if (cancel_requested()) {
+    code = ExitCode::Cancelled;
+  }
+  const auto closed = target.close(code);
+  if (!outcome.diagnostics_written) {
+    for (const Diagnostic& d : outcome.diagnostics) {
+      report(ctx, g, d);
+    }
+  }
+  if (outcome.write_failed || closed) {
+    report(
+        ctx, g,
+        closed.value_or(Diagnostic{"Error", "CLI-0004", fmt::format("cannot write '{}'", g.output), std::nullopt, ""}));
+    return static_cast<int>(ExitCode::Io);
+  }
+  return static_cast<int>(code);
+}
+
 // `ovt dump --diff A B` (WI-1.507b): no input stream; -o is the report, as for the other commands.
 int dispatch_dump_diff(const Cli& cli, const Globals& g, Context& ctx) {
   if (const auto bad = cmd::check_diff_usage(cli.dump(), g)) {
@@ -895,6 +976,12 @@ std::optional<int> dispatch_subcommand(const Cli& cli, const Globals& g, Context
   }
   if (cli.frames().app->parsed()) {
     return dispatch_frames(cli, g, ctx);
+  }
+  if (cli.analyze().app->parsed()) {
+    return dispatch_analyze(cli, g, ctx);
+  }
+  if (cli.hdr().app->parsed()) {
+    return dispatch_hdr(cli, g, ctx);
   }
   if (cli.syntax().app->parsed() || cli.syntax().units->parsed()) {
     return dispatch_syntax(cli, g, ctx, cli.syntax().units->parsed());
@@ -1067,9 +1154,11 @@ Cli::Cli()
   cmd::add_cache_command(*this, cache_);
   cmd::add_doctor_command(*this, doctor_);
   cmd::add_dump_command(*this, dump_);
+  cmd::add_analyze_command(*this, analyze_);
   cmd::add_extract_command(*this, extract_);
   cmd::add_index_command(*this, index_);
   cmd::add_frames_command(*this, frames_);
+  cmd::add_hdr_command(*this, hdr_);
   cmd::add_info_command(*this, info_);
   cmd::add_plugins_command(*this, plugins_);
   cmd::add_probe_command(*this, probe_);

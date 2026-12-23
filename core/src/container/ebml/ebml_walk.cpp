@@ -312,6 +312,14 @@ struct Ctx {
   const io::RandomAccessFile& file;
   uint64_t nodes = 0;
   bool bound_hit = false;
+  BoundKind bound_kind = BoundKind::None;  // the first bound that was hit
+
+  void hit(BoundKind kind) {
+    if (!bound_hit) {
+      bound_kind = kind;
+    }
+    bound_hit = true;
+  }
 };
 
 // Checks the CRC-32 child of a master whose payload is [begin, end): the first element must be `BF 84 <4 bytes>`
@@ -504,7 +512,7 @@ uint64_t build_node(Ctx& ctx, const Header& h, uint64_t pos, uint64_t end, unsig
       data_end = scan_unknown_end(ctx, *def, data_begin, data_end);
     }
   } else if (master) {
-    ctx.bound_hit = true;  // too deep stays opaque; CNT-EBML-0007 is emitted from WI-4.202
+    ctx.hit(BoundKind::Depth);  // too deep stays opaque; CNT-EBML-0007 comes from the Matroska model
     node->payload_span = std::make_unique<fb::ByteSpan>(data_begin, data_end - data_begin);
   } else {
     const uint64_t size = data_end - data_begin;
@@ -556,7 +564,7 @@ uint64_t walk_level(Ctx& ctx, uint64_t pos, uint64_t end, const EbmlElementDef* 
                     unsigned depth, Level& out) {
   while (pos < end) {
     if (ctx.nodes >= kMaxNodes) {
-      ctx.bound_hit = true;
+      ctx.hit(BoundKind::Node);
       return end;
     }
     const Header h = read_header(ctx, pos, end);
@@ -643,6 +651,7 @@ WalkResult walk(const io::RandomAccessFile& file) {
   Level top{r.top_level, r.diagnostics, 0};
   (void)walk_level(ctx, 0, file.size(), nullptr, false, 0, top);
   r.bound_hit = ctx.bound_hit;
+  r.bound_kind = ctx.bound_kind;
   return r;
 }
 

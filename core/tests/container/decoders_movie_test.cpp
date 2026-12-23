@@ -203,7 +203,7 @@ Bytes mvhd_v0_body(uint32_t timescale, uint32_t duration) {
 
 // ---- registration ----
 
-TEST_CASE("every group A row with fields has a registered decoder", "[container][decoders][movie]") {
+TEST_CASE("every group A row with fields has a registered decoder", "[container][decoders][movie][fast]") {
   for (const std::string_view cc : {"ftyp", "styp", "mvhd", "tkhd", "elst", "mdhd", "hdlr", "elng", "vmhd", "smhd",
                                     "hmhd", "nmhd", "sthd", "dref", "url ", "urn ", "pdin"}) {
     INFO(cc);
@@ -235,7 +235,7 @@ TEST_CASE("every group A row with fields has a registered decoder", "[container]
 
 // ---- ftyp / styp ----
 
-TEST_CASE("ftyp: brands, descriptions and spans", "[container][decoders][movie]") {
+TEST_CASE("ftyp: brands, descriptions and spans", "[container][decoders][movie][fast]") {
   const Bytes p = cat({str("mp42"), be(1, 4), str("mp42"), str("mp41"), str("zz9z")});
   iso::BoxContext ctx;
   const Decoded d = run("ftyp", p, ctx);
@@ -268,7 +268,7 @@ TEST_CASE("ftyp: brands, descriptions and spans", "[container][decoders][movie]"
   }
 }
 
-TEST_CASE("styp decodes like ftyp with its own spec reference", "[container][decoders][movie]") {
+TEST_CASE("styp decodes like ftyp with its own spec reference", "[container][decoders][movie][fast]") {
   const Decoded d = run("styp", cat({str("msdh"), be(0, 4), str("msdh"), str("msix")}));
   CHECK(field(d.node, "major_brand").svalue == "msdh");
   CHECK(field(d.node, "compatible_brands").uvalue == 2);
@@ -277,7 +277,7 @@ TEST_CASE("styp decodes like ftyp with its own spec reference", "[container][dec
 
 // ---- mvhd ----
 
-TEST_CASE("mvhd v0 and v1: values, dates, duration and the movie timescale", "[container][decoders][movie]") {
+TEST_CASE("mvhd v0 and v1: values, dates, duration and the movie timescale", "[container][decoders][movie][fast]") {
   SECTION("version 0") {
     const Bytes p = fullbox_payload(0, 0, mvhd_v0_body(600, 6003));
     iso::BoxContext ctx;
@@ -338,7 +338,7 @@ Bytes tkhd_v0_body(uint32_t track_id, uint32_t duration, const Bytes& matrix) {
 }
 }  // namespace
 
-TEST_CASE("tkhd: flags, track_ID, duration in the movie timescale, size", "[container][decoders][movie]") {
+TEST_CASE("tkhd: flags, track_ID, duration in the movie timescale, size", "[container][decoders][movie][fast]") {
   iso::BoxContext ctx;
   ctx.movie_timescale = 1000;
   const Bytes p = fullbox_payload(0, 0x3, tkhd_v0_body(7, 2500, matrix_bytes(kOne, 0, 0, kOne)));
@@ -368,7 +368,7 @@ TEST_CASE("tkhd: flags, track_ID, duration in the movie timescale, size", "[cont
   }
 }
 
-TEST_CASE("tkhd.matrix of a 90°-rotated phone video derives the rotation", "[container][decoders][movie]") {
+TEST_CASE("tkhd.matrix of a 90°-rotated phone video derives the rotation", "[container][decoders][movie][fast]") {
   // Acceptance test 3: the matrix a phone writes for portrait recording, {0, 1, 0, -1, 0, 0, tx, 0, 1}.
   Bytes m = matrix_bytes(0, kOne, -kOne, 0);
   const Bytes tx = be(1080U << 16U, 4);
@@ -387,7 +387,7 @@ TEST_CASE("tkhd.matrix of a 90°-rotated phone video derives the rotation", "[co
 
 // ---- tref / trgr ----
 
-TEST_CASE("tref children list track_IDs with the reference type described", "[container][decoders][movie]") {
+TEST_CASE("tref children list track_IDs with the reference type described", "[container][decoders][movie][fast]") {
   iso::BoxContext ctx = ctx_of({"moov", "trak", "tref"});
   const Bytes p = cat({be(1, 4), be(3, 4)});
   const Decoded d = run("hint", p, ctx);
@@ -399,7 +399,7 @@ TEST_CASE("tref children list track_IDs with the reference type described", "[co
   CHECK(field(run("chap", be(2, 4), ctx).node, "track_IDs").svalue == "chapter list (QuickTime)");
 }
 
-TEST_CASE("trgr children carry a track_group_id", "[container][decoders][movie]") {
+TEST_CASE("trgr children carry a track_group_id", "[container][decoders][movie][fast]") {
   iso::BoxContext ctx = ctx_of({"moov", "trak", "trgr"});
   const Decoded d = run("msrc", fullbox_payload(0, 0, be(42, 4)), ctx);
   REQUIRE(d.found);
@@ -409,7 +409,7 @@ TEST_CASE("trgr children carry a track_group_id", "[container][decoders][movie]"
 // ---- elst ----
 
 TEST_CASE("elst: segment durations in the movie timescale, media_time in the track timescale",
-          "[container][decoders][movie]") {
+          "[container][decoders][movie][fast]") {
   iso::BoxContext ctx;
   ctx.movie_timescale = 1000;
   ctx.track_timescale = 90000;
@@ -459,7 +459,7 @@ TEST_CASE("elst: segment durations in the movie timescale, media_time in the tra
 
 // ---- mdhd ----
 
-TEST_CASE("mdhd: language, duration and the track timescale", "[container][decoders][movie]") {
+TEST_CASE("mdhd: language, duration and the track timescale", "[container][decoders][movie][fast]") {
   const auto body = [](uint16_t lang) {
     return cat({be(1, 4), be(2, 4), be(48000, 4), be(480256, 4), be(lang, 2), be(0, 2)});
   };
@@ -480,7 +480,7 @@ TEST_CASE("mdhd: language, duration and the track timescale", "[container][decod
 
 // ---- hdlr ----
 
-TEST_CASE("hdlr: handler type, description, name and the track context", "[container][decoders][movie]") {
+TEST_CASE("hdlr: handler type, description, name and the track context", "[container][decoders][movie][fast]") {
   iso::BoxContext ctx = ctx_of({"moov", "trak", "mdia"});
   const Bytes p = fullbox_payload(0, 0, cat({be(0, 4), str("vide"), Bytes(12, 0), str("VideoHandler"), be(0, 1)}));
   const Decoded d = run("hdlr", p, ctx);
@@ -498,7 +498,8 @@ TEST_CASE("hdlr: handler type, description, name and the track context", "[conta
   }
 }
 
-TEST_CASE("hdlr.name of a QuickTime file is a counted string without its length byte", "[container][decoders][movie]") {
+TEST_CASE("hdlr.name of a QuickTime file is a counted string without its length byte",
+          "[container][decoders][movie][fast]") {
   // Acceptance test 2.
   iso::BoxContext ctx = ctx_of({"moov", "trak", "mdia"});
   ctx.quicktime = true;
@@ -525,7 +526,7 @@ TEST_CASE("hdlr.name of a QuickTime file is a counted string without its length 
 
 // ---- small boxes ----
 
-TEST_CASE("media headers, elng, data references and pdin", "[container][decoders][movie]") {
+TEST_CASE("media headers, elng, data references and pdin", "[container][decoders][movie][fast]") {
   const Decoded vmhd = run("vmhd", fullbox_payload(0, 1, cat({be(0x40, 2), be(1, 2), be(2, 2), be(3, 2)})));
   CHECK(field(vmhd.node, "graphicsmode").svalue == "dither copy");
   CHECK(field(vmhd.node, "opcolor/opcolor[2]").uvalue == 3);

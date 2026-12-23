@@ -694,7 +694,7 @@
 **FR-CLI-103** (Phase 1) — `ovt` MUST support the formats `json`, `fb`, `csv`, `yuview`, `text` (and `aom-inspect`, `mv-csv` for `analyze`, `vmaf-json` for `metrics`); a format that a subcommand does not support MUST produce exit code 2 (USAGE) and a message naming the supported formats.
 - Acceptance: Given `ovt info a.mp4 --format yuview`, when it runs, then the exit code is 2 and stderr contains `supported: json, fb, text`.
 
-**FR-CLI-104** (Phase 1) — CLI output MUST be deterministic: two runs on the same input with the same flags MUST produce byte-identical stdout (chapter 0 §0.7 rule 5); no timestamps, hostnames, thread ids, absolute cache paths or pointer values may appear in the output.
+**FR-CLI-104** (Phase 1) — CLI output MUST be deterministic: two runs on the same input with the same flags MUST produce byte-identical stdout (chapter 0 §0.7 rule 5); no timestamps, hostnames, thread ids, absolute cache paths or pointer values may appear in the output, except the cache directory that `ovt cache path` prints and `ovt cache stats` reports in `CacheReport.dir` (§12.2.13), whose purpose is to name it; the WI-1.510 harness masks that directory as `@CACHE_DIR@` before its byte-identity check (#1292).
 - Acceptance: Given any corpus file, when `ovt syntax f --format fb` runs twice, then `cmp` of the two outputs succeeds.
 
 **FR-CLI-105** (Phase 1) — All logs and progress MUST go to stderr; stdout carries only the result.
@@ -1099,7 +1099,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GEN | FR-GEN-108 | 0 | must | WI-0.605 |
 | CNT | FR-CNT-001 | 1 | must | WI-1.201 |
 | CNT | FR-CNT-002 | 1 | must | WI-1.205, WI-1.206, WI-1.207, WI-1.208, WI-1.209, WI-1.210, WI-1.211, WI-1.212, WI-1.213, WI-1.214, WI-1.215, WI-1.216 |
-| CNT | FR-CNT-003 | 1 | must | WI-1.203, WI-1.571 |
+| CNT | FR-CNT-003 | 1 | must | WI-1.203, WI-1.571, WI-1.571b |
 | CNT | FR-CNT-004 | 1 | must | WI-1.204 |
 | CNT | FR-CNT-005 | 1 | must | WI-1.217 |
 | CNT | FR-CNT-006 | 1 | must | WI-1.218, WI-1.219 |
@@ -1196,10 +1196,10 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | HDR | FR-HDR-003 | 1 | must | WI-1.403, WI-1.406, WI-4.450, WI-A.401 |
 | HDR | FR-HDR-004 | 1 | must | WI-1.403 |
 | HDR | FR-HDR-005 | 1 | must | WI-1.402, WI-1.462 |
-| HDR | FR-HDR-006 | 3 | should | WI-3.532, WI-4.452, WI-4.457 |
+| HDR | FR-HDR-006 | 3 | should | WI-3.532, WI-3.532b, WI-4.452, WI-4.457 |
 | HDR | FR-HDR-007 | 1 | must | WI-1.456, WI-1.463, WI-1.463b, WI-1.468 |
 | HDR | FR-HDR-008 | 1 | must | WI-1.403 |
-| HDR | FR-HDR-009 | 3 | should | WI-3.303 |
+| HDR | FR-HDR-009 | 3 | should | WI-3.303, WI-3.303b |
 | HDR | FR-HDR-010 | 4 | nice | WI-4.453, WI-4.454 |
 | HDR | FR-HDR-011 | 1 | must | WI-1.411 |
 | HDR | FR-HDR-012 | 4 | nice | WI-4.455 |
@@ -1258,7 +1258,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-025 | 1 | must | WI-1.450 |
 | GUI | FR-GUI-026 | 1 | must | WI-1.453, WI-1.467 |
 | GUI | FR-GUI-027 | 1 | must | WI-1.454, WI-2.490 |
-| GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.524, WI-3.450 |
+| GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.524, WI-2.524b, WI-3.450 |
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
 | GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405 |
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
@@ -1323,7 +1323,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577 |
 | AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |
 | AND | FR-AND-016 | A/1 | must | WI-0.053, WI-A.456 |
-| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b |
+| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b, WI-A.452c |
 | AND | FR-AND-018 | A/0 | must | WI-0.056, WI-A.456 |
 | MAC | FR-MAC-001 | 0 | must | WI-0.060, WI-0.063 |
 | MAC | FR-MAC-002 | 1 | must | WI-1.406 |

@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-""":class:`FrameAnalysis` and ``Stream.analyze`` (chapter 12 §12.4.2, WI-4.541a).
+""":class:`FrameAnalysis`, ``Stream.analyze`` and the YUView export (chapter 12 §12.4.2, WI-4.541).
 
 A :class:`FrameAnalysis` wraps one ``FrameAnalysis`` FlatBuffer (chapter 06 §6.3). The ``CellGrid`` vectors and the
 planes are zero-copy, read-only NumPy views (FR-API-102): grid views are backed by the buffer, which they keep alive;
@@ -13,6 +13,8 @@ This module imports NumPy; ``import ovt`` does not load it (FR-API-106), :meth:`
 from __future__ import annotations
 
 import importlib
+import pathlib
+import os
 from collections.abc import Iterable, Iterator
 from typing import TYPE_CHECKING, Any
 
@@ -24,7 +26,7 @@ from ovt.model import _GRID_FIELDS, _camel
 if TYPE_CHECKING:
     from ovt._stream import Stream, StreamIndex
 
-__all__ = ["BlockTable", "CellGrid", "FrameAnalysis", "MotionVectorTable", "SymbolTable"]
+__all__ = ["BlockTable", "CellGrid", "FrameAnalysis", "MotionVectorTable", "SymbolTable", "export_yuview_csv"]
 
 # ovt.fb.PlaneStage by lower-case name without separators; "recon" is the spelling of the §12.4.2 examples.
 _STAGES = {
@@ -41,6 +43,14 @@ _STAGES = {
     "coeff": 6,
 }
 
+# The YUView statistics types of chapter 06 §6.8.2 by id (ovt::model yuview_csv.cpp kTypeNames); ids 23..31 are
+# OVT_BlockGrid_<BlockKind> in BlockKind order.
+_YUVIEW_TYPES = (
+    "PredMode QP IntraModeY IntraModeC MV0 MV1 Ref0 Ref1 TxLog2W TxLog2H TxType Cbf BitsX8 Skip Level PartitionId "
+    "DeblockBsV DeblockBsH FilterIdx PartitionType MergeOrDirect MVD0 MVD1"
+).split()
+_BLOCK_KINDS = ("MB", "SubMB", "CTU", "CU", "PU", "TU", "SB", "Block", "TXB", "Other")
+
 
 def _stage_id(stage: str | int) -> int:
     if isinstance(stage, int):
@@ -56,6 +66,34 @@ def _stage_mask(planes: Iterable[str | int]) -> int:
     for p in planes:
         mask |= 1 << _stage_id(p)
     return mask
+
+
+def _kind_id(kind: str | int) -> int:
+    if isinstance(kind, int):
+        return kind
+    for i, name in enumerate(_BLOCK_KINDS):
+        if name.lower() == kind.lower():
+            return i
+    raise ValueError(f"unknown block kind {kind!r}; one of {', '.join(_BLOCK_KINDS)}")
+
+
+def _yuview_type_ids(types: Iterable[str | int] | None) -> list[int]:
+    ids: list[int] = []
+    for t in types or ():
+        if isinstance(t, int):
+            ids.append(t)
+            continue
+        name = t.removeprefix("OVT_")
+        if name.lower().startswith("blockgrid_"):
+            ids.append(23 + _kind_id(name[len("BlockGrid_") :]))
+            continue
+        for i, known in enumerate(_YUVIEW_TYPES):
+            if known.lower() == name.lower():
+                ids.append(i)
+                break
+        else:
+            raise ValueError(f"unknown YUView statistics type {t!r}; e.g. OVT_QP, OVT_MV0, OVT_BlockGrid_CU")
+    return ids
 
 
 class CellGrid:
@@ -322,7 +360,16 @@ class FrameAnalysis:
             f"plane {stage!r}/{plane} was not delivered (delivered: {have}); pass planes=[...] to analyze"
         )
 
-    # -- export -------------------------------------------------------------------------------------------------
+    # -- lookups and export -------------------------------------------------------------------------------------
+    def block_at(self, x: int, y: int, kind: str | None = None) -> Any:
+        """The ``Block`` record of block kind ``kind`` (``"CU"``, ``"PU"``, ``"TU"``, ``"CTU"``, ``"MB"``, ``"SB"``, ...)
+        that contains luma sample ``(x, y)``; the grid's leaf block when ``kind`` is ``None`` or no block of that kind
+        is on the path. Raises :class:`IndexError` outside the picture."""
+        bid = _core.block_at(self._buf, x, y, None if kind is None else _kind_id(kind))
+        if bid is None:
+            raise IndexError(f"no block at luma sample ({x}, {y})")
+        return _fb.record(self._root.Blocks(bid))
+
     def to_json(self, *, pretty: bool = False) -> str:
         """The chapter 06 §6.8.1 JSON text of this analysis (what ``ovt analyze --format json`` prints per frame)."""
         return _core.fb_to_json(self._buf, "FrameAnalysis", pretty)
@@ -332,9 +379,83 @@ class FrameAnalysis:
         """The FlatBuffer bytes (for saving or sending)."""
         return memoryview(self._buf)
 
+    def to_yuview_csv(
+        self,
+        path: str | os.PathLike[str],
+        *,
+        types: Iterable[str | int] | None = None,
+        append: bool = False,
+        poc: str = "display_index",
+    ) -> None:
+        """Writes this frame as a YUView statistics CSV (chapter 06 §6.8.2). ``types`` selects statistics types by name
+        (``"OVT_QP"``, ``"MV0"``, ``"BlockGrid_CU"``) or id; ``poc`` is the value of the POC column,
+        ``"display_index"`` (default) or ``"poc"``.
+
+        With ``append=True`` only the data rows are added to an existing file whose header came from an earlier call;
+        a frame with a statistics type that header does not declare raises :class:`ValueError` (rows the header does
+        not describe are never written). To write a range with one exact header use :func:`export_yuview_csv`.
+        """
+        # append adds rows only, after checking the file header declares every type; else ValueError (§12.4.2, #1239).
+        _write_yuview(path, self._index, [self._buf], types, poc, "", append)
+
     def __repr__(self) -> str:
         fid = self.frame.id
         return f"<ovt.FrameAnalysis display {fid.display_index} decode {fid.decode_index} plugin {self.plugin_id!r}>"
+
+
+def _declared_types(csv_text: str) -> set[str]:
+    """The ``%;type;<id>;<name>`` declarations of a YUView statistics CSV."""
+    return {ln.split(";")[2] for ln in csv_text.splitlines() if ln.startswith("%;type;")}
+
+
+def _write_yuview(
+    path: str | os.PathLike[str],
+    index: StreamIndex,
+    frames: list[Any],
+    types: Iterable[str | int] | None,
+    poc: str,
+    basename: str,
+    append: bool,
+    fps: float = 0.0,
+) -> None:
+    if poc not in ("display_index", "poc"):
+        raise ValueError("poc must be 'display_index' or 'poc'")
+    text = _core.yuview_csv(index.raw, frames, _yuview_type_ids(types), poc == "poc", basename, fps)
+    mode = "w"
+    if append and os.path.exists(path):
+        declared = _declared_types(pathlib.Path(path).read_text(encoding="ascii"))
+        needed = _declared_types(text)
+        if not needed <= declared:
+            raise ValueError(
+                f"the frame has statistics types the file's header does not declare ({', '.join(sorted(needed - declared))}); "
+                "write the range with ovt.export_yuview_csv so one header covers every frame"
+            )
+        text = "".join(line for line in text.splitlines(keepends=True) if not line.startswith("%;"))
+        mode = "a"
+    with open(path, mode, encoding="ascii", newline="") as f:
+        f.write(text)
+
+
+def export_yuview_csv(
+    path: str | os.PathLike[str],
+    frames: Iterable[FrameAnalysis],
+    *,
+    types: Iterable[str | int] | None = None,
+    poc: str = "display_index",
+    basename: str = "",
+    fps: float = 0.0,
+) -> None:
+    """Writes one YUView statistics CSV for ``frames`` (analyses of one stream, in display order) with a header that
+    covers all of them. Holds the FlatBuffers of all frames until the file is written.
+
+    Example::
+
+        ovt.export_yuview_csv("stats.csv", s.analyze_range(0, 29))
+    """
+    items = list(frames)
+    if not items:
+        raise ValueError("no frames to export")
+    _write_yuview(path, items[0]._index, [f._buf for f in items], types, poc, basename, False, fps)
 
 
 # -- Stream.analyze ----------------------------------------------------------------------------------------------------

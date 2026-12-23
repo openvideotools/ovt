@@ -43,8 +43,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import canon  # noqa: E402
 
 # SPEC-ASSUMPTION(#93): hm_cu_dump prints raw getter values; the HM -> CellGrid mapping lives here.
-# SPEC-ASSUMPTION(#1247): intra_mode_c of a 4:2:2 frame goes through Table 8-3 (Reviewer D's ruling); the chapter 14
-# §14.4.4 row says so once the spec pass lands.
+# intra_mode_c of a 4:2:2 frame goes through Table 8-3 (chapter 14 §14.4.4, #1247).
 MODE_INTRA = 1
 DM_CHROMA_IDX = 36  # HM's marker for "chroma mode derived from luma", stored raw by getIntraDir
 CHROMA_FORMAT_422 = 2

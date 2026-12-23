@@ -82,7 +82,7 @@ void set_default_root(std::optional<std::filesystem::path> root);
 enum class InvalidationReason : std::uint8_t {
   None = 0,
   ForeignSourceHash,  ///< I1: meta.source_hash differs from the directory name
-  CacheFormat,        ///< I2: meta.json is missing, unreadable or its cache_format is not 1
+  CacheFormat,        ///< I2: meta.json is missing, unreadable or its cache_format is not kCacheFormat
   SchemaMajor,        ///< I3: a schemas.*.major differs from the compiled-in major
   Index,              ///< I4: index.fb does not verify, has another schema_version, or its codec differs
   Frame,              ///< I5: a frame file does not decompress or verify, names another decode_index or plugin

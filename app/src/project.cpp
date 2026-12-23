@@ -7,6 +7,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QHash>
 #include <QJsonDocument>
 #include <QJsonParseError>
 #include <QMutex>
@@ -40,6 +41,16 @@ QString key(const char* name) {
 
 bool is_uri(const QString& path) {
   return path.startsWith(QLatin1String("content://"));
+}
+
+// Display names of content:// documents, as the Android shell reports them (GUI thread and job threads read it).
+struct UriNames {
+  QMutex mutex;
+  QHash<QString, QString> names;
+};
+UriNames& uri_names() {
+  static UriNames instance;
+  return instance;
 }
 
 QJsonObject load_schema(QString* error) {
@@ -98,6 +109,33 @@ QMutex g_preview_mutex;
 QImage g_preview_image;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): guarded by g_preview_mutex
 
 }  // namespace
+
+void setUriDisplayName(const QString& uri, const QString& name) {
+  if (!is_uri(uri) || name.isEmpty()) {
+    return;
+  }
+  UriNames& registry = uri_names();
+  const QMutexLocker lock(&registry.mutex);
+  registry.names.insert(uri, name);
+}
+
+QString uriDisplayName(const QString& path) {
+  if (!is_uri(path)) {
+    return QFileInfo(path).fileName();
+  }
+  {
+    UriNames& registry = uri_names();
+    const QMutexLocker lock(&registry.mutex);
+    const auto it = registry.names.constFind(path);
+    if (it != registry.names.constEnd()) {
+      return *it;
+    }
+  }
+  // content://authority/document/primary%3AMovies%2Fclip.mp4 -> "clip.mp4"; an opaque id stays as it is.
+  QString tail = QUrl::fromPercentEncoding(path.section(QLatin1Char('/'), -1).toUtf8());
+  tail = tail.section(QLatin1Char('/'), -1).section(QLatin1Char(':'), -1);
+  return tail.isEmpty() ? path : tail;
+}
 
 QString roleName(FileRole role) {
   switch (role) {
@@ -228,7 +266,7 @@ QVariantList Project::fileList() const {
   for (const ProjectFile& f : files_) {
     list.push_back(QVariantMap{{key("id"), f.id},
                                {key("path"), f.path},
-                               {key("name"), is_uri(f.path) ? f.path : QFileInfo(f.path).fileName()},
+                               {key("name"), uriDisplayName(f.path)},
                                {key("role"), roleName(f.role)},
                                {key("trackIndex"), f.track_index},
                                {key("errorCode"), f.error_code},
@@ -353,6 +391,11 @@ void Project::openFile(const QString& path_or_url) {
   } else {
     Q_EMIT secondFileRequested(normalise(path_or_url));
   }
+}
+
+void Project::openDocument(const QString& uri, const QString& display_name) {
+  setUriDisplayName(uri, display_name);
+  openFile(uri);
 }
 
 void Project::openReference(const QString& path_or_url) {
@@ -705,7 +748,9 @@ void Project::setAutosaveIntervalMs(int ms) {
 RecentFiles::RecentFiles() : RecentFiles(Platform::configDir()) {}
 
 RecentFiles::RecentFiles(const QString& config_dir, QObject* parent)
-    : QObject(parent), file_(QDir::cleanPath(config_dir) + QStringLiteral("/recent_files.json")) {
+    : QObject(parent),
+      file_(QDir::cleanPath(config_dir) + QStringLiteral("/recent_files.json")),
+      android_(Platform::isAndroid()) {
   load();
 }
 
@@ -713,7 +758,7 @@ QVariantList RecentFiles::entries() const {
   QVariantList list;
   for (const Entry& e : entries_) {
     list.push_back(QVariantMap{{key("path"), e.path},
-                               {key("name"), is_uri(e.path) ? e.path : QFileInfo(e.path).fileName()},
+                               {key("name"), uriDisplayName(e.path)},
                                {key("codec"), e.codec},
                                {key("lastOpened"), e.last_opened},
                                {key("pinned"), e.pinned}});
@@ -747,6 +792,27 @@ void RecentFiles::add(const QString& path, const QString& codec) {
   trim();
   save();
   Q_EMIT entriesChanged();
+}
+
+void RecentFiles::bind(QObject* project) {
+  if (project_ != nullptr) {
+    disconnect(project_, nullptr, this, nullptr);
+  }
+  project_ = nullptr;
+  // WI-1.454c's feed is desktop only; Android's Open Recent is WI-A.453c (#1273).
+  if (android_) {
+    return;
+  }
+  project_ = qobject_cast<Project*>(project);
+  if (project_ == nullptr) {
+    return;
+  }
+  connect(project_, &Project::fileOpened, this, [this](const QString& id) {
+    const ProjectFile* f = project_ != nullptr ? project_->file(id) : nullptr;
+    if (f != nullptr && f->error_code.isEmpty()) {
+      add(f->path);
+    }
+  });
 }
 
 void RecentFiles::remove(const QString& path) {

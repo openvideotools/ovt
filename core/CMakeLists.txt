@@ -107,6 +107,9 @@ ovt_find_package(nlohmann_json SPDX "MIT" TARGETS nlohmann_json::nlohmann_json H
 ovt_find_package(nlohmann_json_schema_validator SPDX "MIT" TARGETS nlohmann_json_schema_validator::validator
                  nlohmann_json_schema_validator)
 ovt_find_package(hwy SPDX "Apache-2.0" TARGETS hwy::hwy)
+# zimg (WTFPL, vcpkg port zimg) resizes and converts range/colour in the metrics normalisation stage (WI-3.302,
+# chapter 9 §9.2.4). The vcpkg port ships a pkg-config module and no CMake config.
+ovt_find_package(zimg SPDX "WTFPL" TARGETS zimg::zimg PKG_CONFIG zimg PKG_CONFIG_IN_VCPKG)
 ovt_find_package(xxHash SPDX "BSD-2-Clause" TARGETS xxHash::xxhash PKG_CONFIG libxxhash)
 # XML reader of the DASH MPD parser (WI-4.208, chapter 8 §8.10). The vcpkg triplets build it as a PIC static
 # library; a distribution's static libpugixml.a is usually not PIC, so a system build links the shared one.
@@ -141,6 +144,7 @@ foreach(
   ${zstd_TARGET}
   ${nlohmann_json_TARGET}
   ${hwy_TARGET}
+  ${zimg_TARGET}
   ${xxHash_TARGET}
   ${nlohmann_json_schema_validator_TARGET}
   ${pugixml_TARGET}
@@ -194,6 +198,15 @@ foreach(
   add_subdirectory(src/${_module})
 endforeach()
 unset(_module)
+
+# No dependency may put the C++ runtime on libovt-core's link line (cmake/OvtCxxRuntime.cmake): it aborted the
+# Linux wheels, which link the runtime statically, on the first exception.
+include(OvtCxxRuntime)
+get_target_property(_ovt_core_links ovt_core LINK_LIBRARIES)
+get_target_property(_ovt_core_object_links ovt_core_objects LINK_LIBRARIES)
+ovt_assert_no_cxx_runtime(${_ovt_core_links} ${_ovt_core_object_links})
+unset(_ovt_core_links)
+unset(_ovt_core_object_links)
 
 if(OVT_BUILD_TESTS)
   add_subdirectory(tests)

@@ -14,6 +14,7 @@
 
 #include "goto_parser.h"
 #include "ovt/status.h"
+#include "stream_session.h"
 
 namespace ovt::app {
 
@@ -262,6 +263,32 @@ void HexModel::set_jobs(JobsModel* jobs) {
     jobs_ = jobs;
     Q_EMIT jobsChanged();
   }
+}
+
+void HexModel::setSessions(QObject* sessions) {
+  if (sessions_ == sessions) {
+    return;
+  }
+  if (sessions_ != nullptr) {
+    disconnect(sessions_, nullptr, this, nullptr);
+  }
+  sessions_ = sessions;
+  if (auto* streams = qobject_cast<StreamSessions*>(sessions_); streams != nullptr) {
+    connect(streams, &StreamSessions::activeChanged, this, &HexModel::on_sessions_changed);
+    connect(streams, &StreamSessions::indexReady, this, &HexModel::on_sessions_changed);
+  }
+  on_sessions_changed();
+  Q_EMIT sessionsChanged();
+}
+
+void HexModel::on_sessions_changed() {
+  auto* streams = qobject_cast<StreamSessions*>(sessions_);
+  auto source = streams != nullptr ? streams->activeBytes() : nullptr;
+  if (source == session_source_) {
+    return;
+  }
+  session_source_ = source;
+  setSource(std::move(source));
 }
 
 void HexModel::setSource(std::shared_ptr<const ByteSource> source) {

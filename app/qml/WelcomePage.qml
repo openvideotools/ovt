@@ -19,6 +19,10 @@ Rectangle {
     property var actions: null
     // The sample streams the consent dialog is for (tests replace it).
     property var sampleEntries: SampleStreams.entries
+    // The recent files: on Android the Storage Access Framework list that Kotlin keeps (WI-A.452b; no pin or remove
+    // there, the list orders and evicts itself), else the desktop RecentFiles singleton.
+    readonly property bool platformRecent: actions !== null && actions.platformRecents !== null
+    readonly property var recentEntries: platformRecent ? actions.platformRecents : RecentFiles.entries
 
     signal sampleConsented(string id)
 
@@ -78,8 +82,11 @@ Rectangle {
                 }
             }
 
+            // On Android the whole window takes drops (FilePicker.attachDropTarget), and the Picture area of the
+            // compact layouts is short: the zone gives its height to the recent list there (WI-A.452b, Pixel Fold).
             Rectangle {
                 objectName: "welcomeDropZone"
+                visible: !page.platformRecent
                 Layout.fillWidth: true
                 Layout.preferredHeight: 72
                 color: "transparent"
@@ -107,12 +114,12 @@ Rectangle {
                 objectName: "welcomeNoRecent"
                 Layout.fillWidth: true
                 Layout.preferredHeight: 40
-                visible: RecentFiles.entries.length === 0
+                visible: page.recentEntries.length === 0
                 text: qsTr("No recent files.")
             }
             Repeater {
                 objectName: "welcomeRecent"
-                model: RecentFiles.entries
+                model: page.recentEntries
                 delegate: RowLayout {
                     id: row
 
@@ -126,7 +133,12 @@ Rectangle {
                     ItemDelegate {
                         objectName: "recentOpen_" + row.index
                         Layout.fillWidth: true
-                        onClicked: Project.openFile(row.modelData.path)
+                        onClicked: {
+                            if (page.actions)
+                                page.actions.openRecent(row.modelData.path)
+                            else
+                                Project.openFile(row.modelData.path)
+                        }
                         Accessible.name: row.modelData.name
                         contentItem: ColumnLayout {
                             spacing: 0
@@ -149,11 +161,13 @@ Rectangle {
                     }
                     Button {
                         objectName: "recentPin_" + row.index
+                        visible: !page.platformRecent
                         text: row.modelData.pinned ? qsTr("Unpin") : qsTr("Pin")
                         onClicked: RecentFiles.setPinned(row.modelData.path, !row.modelData.pinned)
                     }
                     Button {
                         objectName: "recentRemove_" + row.index
+                        visible: !page.platformRecent
                         text: qsTr("Remove")
                         onClicked: RecentFiles.remove(row.modelData.path)
                     }

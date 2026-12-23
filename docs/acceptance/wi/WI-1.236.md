@@ -21,5 +21,5 @@ hand-decoder coverage (files): 95.5 % (minimum 95.0 %)
 
 AT1 reading: "≥ 95 % of boxes exercised" is taken as (box type, file) pairs; by distinct box type the figure is
 74.4 % (`--metric types`). The 61 uncovered types (hint tracks, `mebx` keys, `vvcC`/`vvnC`, `ienc`/`iaux`, `lhvC`,
-`mvcC`, `svcC`, `iods`, ...) are listed by `--list-uncovered`. Question: spec issue #1109, `SPEC-ASSUMPTION(#1109)`
-in `tools/golden.py`.
+`mvcC`, `svcC`, `iods`, ...) are listed by `--list-uncovered`. Ruled in spec issue #1109 (amendment pass 70, rc95); the
+assumption marker is gone.
