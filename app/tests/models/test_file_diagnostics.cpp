@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Tests of the Diagnostics of an opened file as DiagnosticsModel rows (WI-1.453b, #1274; chapter 11 §11.3.16):
+// Tests of the Diagnostics of an opened file as DiagnosticsModel rows (WI-1.453b; chapter 11 §11.3.16):
 // acceptance tests 1 and 2 over built FlatBuffers. The app-shell cases (real file, failed open, close, project
 // errors) are in test_stream_session.cpp.
 
@@ -116,6 +116,23 @@ TEST_CASE("File diagnostics: AT1 stream-level and unit-level diagnostics of a St
   CHECK(sink.unit == 2);
   CHECK(sink.bit_offset == 102);
   CHECK(sink.bit_length == 5);
+}
+
+TEST_CASE("File diagnostics: the index walk stops at the limit", "[fast][gui][diagnostics]") {
+  ovt::fb::StreamIndexT index;
+  index.schema_version = 1;
+  for (std::uint32_t i = 0; i < 5; ++i) {
+    auto unit = std::make_unique<ovt::fb::UnitT>();
+    unit->index = i;
+    unit->diagnostics.push_back(diag(ovt::fb::Severity::Warning, "SYN-H264-0001", "odd"));
+    index.units.push_back(std::move(unit));
+  }
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(ovt::fb::StreamIndex::Pack(fbb, &index));
+  const auto handle = ovt::app::StreamIndexHandle::adopt({fbb.GetBufferSpan().begin(), fbb.GetBufferSpan().end()});
+  REQUIRE(handle != nullptr);
+  CHECK(ovt::app::index_diagnostics(handle->index()).size() == 5);
+  CHECK(ovt::app::index_diagnostics(handle->index(), 3).size() == 3);
 }
 
 TEST_CASE("File diagnostics: AT2 box and tree-level diagnostics of a ContainerTree", "[fast][gui][diagnostics]") {

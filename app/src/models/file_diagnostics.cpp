@@ -114,7 +114,7 @@ void walk_boxes(const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* roo
 
 }  // namespace
 
-std::vector<DiagnosticEntry> index_diagnostics(const fb::StreamIndex& index) {
+std::vector<DiagnosticEntry> index_diagnostics(const fb::StreamIndex& index, std::size_t limit) {
   std::vector<DiagnosticEntry> out;
   if (index.diagnostics() != nullptr) {
     for (const fb::Diagnostic* d : *index.diagnostics()) {
@@ -133,6 +133,9 @@ std::vector<DiagnosticEntry> index_diagnostics(const fb::StreamIndex& index) {
       continue;
     }
     for (const fb::Diagnostic* d : *unit->diagnostics()) {
+      if (out.size() >= limit) {
+        return out;
+      }
       if (d == nullptr) {
         continue;
       }

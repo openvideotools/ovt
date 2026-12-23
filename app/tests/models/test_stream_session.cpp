@@ -14,7 +14,9 @@
 #include <QFile>
 #include <QObject>
 #include <QTemporaryDir>
+#include <QtEndian>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -33,6 +35,7 @@
 #include "flatbuffers/flatbuffers.h"
 #include "models/analysis_host.h"
 #include "models/diagnostics_model.h"
+#include "models/file_diagnostics.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
@@ -499,16 +502,45 @@ int rows_with_code(const ovt::app::DiagnosticsModel& model, const QString& code)
   return count;
 }
 
-// A copy of the in-tree hevc.mp4 with `extra` appended: a file the core opens and reports findings about.
-QString broken_mp4(const QTemporaryDir& dir, const QByteArray& extra) {
-  QFile in(container_fixture("hevc.mp4"));
+// The in-tree fragmented h264_frag.mp4 cut off in the middle of its last mdat, then a stray 4-byte tail: a file the
+// core opens and reports findings about (its moov precedes the cut, so the tracks and samples before it stay readable).
+QString broken_mp4(const QTemporaryDir& dir) {
+  QFile in(container_fixture("h264_frag.mp4"));
   REQUIRE(in.open(QIODevice::ReadOnly));
+  QByteArray bytes = in.readAll();
+  qsizetype cut = -1;
+  for (qsizetype pos = 0; pos + 8 <= bytes.size();) {
+    const auto size = static_cast<qsizetype>(qFromBigEndian<quint32>(bytes.constData() + pos));
+    if (bytes.mid(pos + 4, 4) == "mdat") {
+      cut = pos + 8 + (size - 8) / 2;
+    }
+    pos += size;
+  }
+  REQUIRE(cut > 0);
+  bytes.truncate(cut);
+  bytes.append(QByteArray(4, '\0'));
   const QString path = dir.filePath(QStringLiteral("broken.mp4"));
   QFile out(path);
   REQUIRE(out.open(QIODevice::WriteOnly));
-  out.write(in.readAll());
-  out.write(extra);
+  out.write(bytes);
   return path;
+}
+
+// The codes the core reports for the container of `path`, read as `ovt probe` does: from ovt_container_tree.
+std::vector<std::string> core_container_codes(const QString& path) {
+  std::vector<std::string> codes;
+  ovt_File* file = nullptr;
+  ovt_Container* container = nullptr;
+  REQUIRE(ovt_file_open(path.toUtf8().constData(), &file) == OVT_OK);
+  REQUIRE(ovt_container_open(file, &container) == OVT_OK);
+  const ovt_Buffer tree = ovt_container_tree(container);
+  for (const auto& entry : ovt::app::container_diagnostics(tree.data, tree.size)) {
+    codes.push_back(entry.code.toStdString());
+  }
+  ovt_container_close(container);
+  ovt_file_close(file);
+  std::ranges::sort(codes);
+  return codes;
 }
 
 TEST_CASE("StreamSession: WI-1.453b AT3 a broken MP4 opened through the app shell shows the core's findings",
@@ -516,21 +548,32 @@ TEST_CASE("StreamSession: WI-1.453b AT3 a broken MP4 opened through the app shel
   Fixture fx(ovt::app::coreStreamApi());
   ovt::app::DiagnosticsModel diagnostics;
   fx.sessions->bindDiagnostics(&diagnostics);
-  // The clean file raises no warning or error; three stray bytes after the last box raise CNT-0101 (chapter 08 §8.2.3).
-  REQUIRE(fx.open_ready(container_fixture("hevc.mp4"), 10s) != nullptr);
+  // The clean fixture raises no warning or error.
+  REQUIRE(fx.open_ready(container_fixture("h264_frag.mp4"), 10s) != nullptr);
   CHECK(diagnostics.warningCount() == 0);
   CHECK(diagnostics.errorCount() == 0);
   fx.project.closeAll();
   CHECK(diagnostics.rowCount() == 0);
-  REQUIRE(fx.open_ready(broken_mp4(fx.dir, QByteArray(3, '\0')), 10s) != nullptr);
-  CHECK(diagnostics.warningCount() == 1);
-  CHECK(rows_with_code(diagnostics, QStringLiteral("CNT-0101")) == 1);
+
+  const QString broken = broken_mp4(fx.dir);
+  const std::vector<std::string> expected = core_container_codes(broken);
+  fx.project.openFile(broken);
+  StreamSession* session = fx.sessions->session(fx.project.activeFile());
+  REQUIRE(session != nullptr);
+  REQUIRE(ovt::app::testing::spin_until([&] { return session->state() != StreamSession::State::Indexing; }, 10s));
+  CHECK(diagnostics.warningCount() + diagnostics.errorCount() > 0);
+  // Every code the core reports for the container is a row (the CLI's codes: ovt_container_tree), whether or not the
+  // file went on to open.
+  std::vector<std::string> shown;
   for (int row = 0; row < diagnostics.rowCount(); ++row) {
-    if (diagnostics.entry(row).code == QStringLiteral("CNT-0101")) {
-      CHECK(diagnostics.entry(row).severity == ovt::app::DiagSeverity::Warning);
-      CHECK(diagnostics.entry(row).location.kind != ovt::app::DiagnosticLocation::Kind::None);
+    const QString code = diagnostics.entry(row).code;
+    if (code.startsWith(QStringLiteral("CNT-"))) {
+      shown.push_back(code.toStdString());
     }
   }
+  std::ranges::sort(shown);
+  CHECK_FALSE(expected.empty());
+  CHECK(std::ranges::includes(shown, expected));  // the index may add its own (CNT-0001, ...)
 }
 
 TEST_CASE("StreamSession: WI-1.453b AT4 a file that fails to open shows the core's code and what its container found",

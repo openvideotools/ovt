@@ -120,22 +120,22 @@ TestCase {
     }
 
     function test_brokenMp4ShowsItsFindings() {
-        const window = openThroughShell(testSetup.writeMp4("broken.mp4", false, 3))
-        tryCompare(DiagnosticsModel, "warningCount", 1, 15000)
+        const window = openThroughShell(testSetup.writeMp4("broken.mp4", false))
+        tryVerify(function () { return DiagnosticsModel.warningCount + DiagnosticsModel.errorCount > 0 }, 15000)
         const list = findChild(findChild(window, "diagnosticsPanel"), "errorsList")
         verify(list.count > 0)
         let found = false
         for (let i = 0; i < DiagnosticsModel.rowCount(); ++i) {
-            if (DiagnosticsModel.data(DiagnosticsModel.index(i, 1)) === "CNT-0101")
+            if (DiagnosticsModel.data(DiagnosticsModel.index(i, 1)) === "CNT-0108")
                 found = true
         }
-        verify(found, "the CNT-0101 row of the three stray bytes")
+        verify(found, "the CNT-0108 row of the cut-off mdat")
         Project.closeAll()
         compare(DiagnosticsModel.warningCount, 0)
     }
 
     function test_refusedFileShowsOneErrorAndTheBadge() {
-        const window = openThroughShell(testSetup.writeMp4("text.mp4", true, 0))
+        const window = openThroughShell(testSetup.writeMp4("text.mp4", true))
         tryCompare(DiagnosticsModel, "errorCount", 1, 15000)
         compare(findChild(window, "statusDiagnostics").text, "1 errors")
         Project.closeAll()

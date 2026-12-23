@@ -75,7 +75,7 @@ class StreamCoreApi {
   virtual std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream);
   // The HrdTrace FlatBuffer of an indexed stream (ovt_index_hrd_trace, WI-4.470). The default has none.
   virtual ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out);
-  // The Diagnostics of the container tree (WI-1.453b, #1274): every box's and the tree's. The default has none.
+  // The Diagnostics of the container tree (WI-1.453b): every box's and the tree's. The default has none.
   virtual std::vector<DiagnosticEntry> container_diagnostics(ovt_Container* container);
   // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata, WI-1.223) for the HDR panel (#1262). The
   // default has none (OVT_E_UNSUPPORTED).
