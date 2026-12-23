@@ -69,4 +69,3 @@ TEST_CASE("version entry points", "[version][fast]") {
     CHECK(entries >= 1);
   }
 }
-}

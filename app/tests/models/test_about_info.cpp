@@ -36,3 +36,19 @@ TEST_CASE("AboutInfo: the --version text has the version line, the third-party a
   CHECK(text.contains(QStringLiteral("\nthird-party:\n  ffmpeg ")));
   CHECK(text.contains(QStringLiteral("\nplugins:\n")));
 }
+
+#if defined(OVT_HAVE_MOCK_PLUGIN)
+// CTest puts the mock analysis plugin directory on OVT_PLUGIN_PATH (app/tests/CMakeLists.txt).
+TEST_CASE("AboutInfo: the mock plugin is listed with its id, version and licence", "[fast][gui][about]") {
+  QVariantMap mock;
+  for (const QVariant& v : AboutInfo::plugins()) {
+    if (v.toMap().value(QStringLiteral("id")).toString() == QStringLiteral("mock")) {
+      mock = v.toMap();
+    }
+  }
+  REQUIRE_FALSE(mock.isEmpty());
+  CHECK(mock.value(QStringLiteral("version")).toString() == QStringLiteral("1.0.0"));
+  CHECK(mock.value(QStringLiteral("license")).toString() == QStringLiteral("LGPL-2.1-or-later"));
+  CHECK(AboutInfo::versionText().contains(QStringLiteral("\nplugins:\n  mock 1.0.0 (LGPL-2.1-or-later)\n")));
+}
+#endif

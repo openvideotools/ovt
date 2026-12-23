@@ -46,6 +46,11 @@ TestCase {
         verify(findChild(dialogs.about, "aboutLib_Qt") !== null)
         verify(findChild(dialogs.about, "aboutLib_" + libs[0].name) !== null)
 
+        // CTest puts the mock analysis plugin on OVT_PLUGIN_PATH (app/tests/CMakeLists.txt).
+        const mock = findChild(dialogs.about, "aboutPlugin_mock")
+        verify(mock !== null)
+        compare(mock.text, "mock 1.0.0 (LGPL-2.1-or-later)")
+
         dialogs.about.close()
         tryVerify(function () { return !dialogs.about.opened })
     }

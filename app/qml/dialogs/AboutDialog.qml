@@ -72,19 +72,25 @@ Dialog {
             text: qsTr("No plugins loaded")
             color: OvtStyle.textMuted
         }
-        ListView {
-            objectName: "aboutPlugins"
+        ScrollView {
             Layout.fillWidth: true
             Layout.fillHeight: true
             clip: true
-            model: dialog.plugins
-            ScrollBar.vertical: ScrollBar {}
 
-            delegate: Label {
-                required property var modelData
-                objectName: "aboutPlugin_" + modelData.id
-                text: modelData.id + " " + modelData.version + " (" + modelData.license + ")"
-                font.family: "monospace"
+            Column {
+                objectName: "aboutPlugins"
+                spacing: 2
+
+                Repeater {
+                    model: dialog.plugins
+
+                    delegate: Label {
+                        required property var modelData
+                        objectName: "aboutPlugin_" + modelData.id
+                        text: modelData.id + " " + modelData.version + " (" + modelData.license + ")"
+                        font.family: "monospace"
+                    }
+                }
             }
         }
     }
