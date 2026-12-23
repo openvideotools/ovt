@@ -36,7 +36,7 @@ Menu {
                     color: menuItem.enabled ? OvtStyle.text : OvtStyle.textMuted
                 }
                 Label {
-                    readonly property string keys: (Keymap.revision, menu.actions.shortcutText(menuItem.entry.id))
+                    readonly property string keys: (Keymap.revision, menu?.actions.shortcutText(menuItem.entry.id) ?? "")
 
                     text: keys
                     visible: keys !== ""
@@ -48,12 +48,13 @@ Menu {
                 text: menuItem.entry.text
                 checkable: menuItem.entry.checkable
                 ActionGroup.group: menuItem.entry.group === "theme" ? menu.actions.themeGroup : null
-                enabled: menu.actions.isEnabled(menuItem.entry.id)
-                checked: menu.actions.isChecked(menuItem.entry.id)
+                // `menu` is null while an Open Recent item is destroyed by a refill.
+                enabled: menu?.actions.isEnabled(menuItem.entry.id) ?? false
+                checked: menu?.actions.isChecked(menuItem.entry.id) ?? false
                 onTriggered: {
                     menu.actions.trigger(menuItem.entry.id)
                     // Clicking a checkable item sets `checked` itself, which breaks the binding; restore it.
-                    checked = Qt.binding(() => menu.actions.isChecked(menuItem.entry.id))
+                    checked = Qt.binding(() => menu?.actions.isChecked(menuItem.entry.id) ?? false)
                 }
             }
         }
@@ -63,6 +64,14 @@ Menu {
         id: separatorComponent
 
         MenuSeparator {}
+    }
+
+    // Replaces the items of a menu whose entries change (File ▸ Open Recent), each time it is about to show.
+    function refill(newEntries) {
+        while (menu.count > 0)
+            menu.removeItem(menu.itemAt(0))
+        entries = newEntries
+        populate()
     }
 
     // Called by the creator once createObject() has returned: building the submenus from the component that is
@@ -79,6 +88,8 @@ Menu {
                 const sub = menuComponent.createObject(menuParent, {"title": entry.text, "entries": entry.items, "actions": menu.actions, "menuComponent": menu.menuComponent})
                 sub.populate()
                 menu.addMenu(sub)
+                if (entry.recent === true)
+                    sub.aboutToShow.connect(() => sub.refill(menu.actions.recentItems()))
             } else {
                 menu.addItem(itemComponent.createObject(menuParent, {"entry": entry}))
             }

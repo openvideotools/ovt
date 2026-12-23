@@ -44,6 +44,7 @@ Item {
         streamIndex: panel.streamIndex
         selection: Selection
         jobs: JobsModel
+        sessions: StreamSessions
 
         onRevealRequested: function (row) {
             // Keep the row in view, centred when it was off screen.

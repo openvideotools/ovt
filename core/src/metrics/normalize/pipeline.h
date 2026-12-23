@@ -1,10 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// The normalisation pipeline without zimg (chapter 9 §9.2.4 steps 1, 4 and 8; WI-3.301): crop, bit-depth
-// promotion and frame pairing, producing ovt_MetricPlanes pairs in the CodeValue domain for inputs of equal
-// geometry. Scaling, chroma upsampling, range and colour conversion are WI-3.302 (zimg); a pair that needs one of
-// them is refused here with OVT_E_UNSUPPORTED. Internal header of the metrics module (not installed).
+// The normalisation pipeline (chapter 9 §9.2.4 steps 1-6 and 8; WI-3.301, WI-3.302): crop, scale (zimg or the own
+// `area` filter), chroma up-sampling, bit-depth promotion, range and colour conversion (zimg) and frame pairing,
+// producing ovt_MetricPlanes pairs in the CodeValue domain. The working-domain step 7 is WI-3.303.
+// Internal header of the metrics module (not installed).
 //
 // Crop origins, the frame-rate comparison and the match_timestamps tolerance follow §9.3.4 and WI-3.301 (#1125).
 
@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -22,6 +23,8 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include "metrics/host/metric_job.h"
+#include "metrics/normalize/domain.h"
+#include "metrics/normalize/zimg_convert.h"
 #include "ovt/abi/metric_v1.h"
 #include "ovt/abi/playback_decoder_v1.h"
 #include "ovt/cxx/result.hpp"
@@ -110,6 +113,13 @@ class NormalizedFrame {
   friend class NormalizationPipeline;
   ovt_MetricPlanes planes_{};
   std::array<std::vector<uint8_t>, 3> storage_;
+  // Intermediate pictures of the promotion, scale (area) and zimg stages, and zimg's temporary buffer; reused across
+  // frames.
+  std::array<std::vector<uint8_t>, 3> promoted_;  // step 4 output when the stream is promoted
+  std::array<std::vector<uint8_t>, 3> area_;
+  std::array<std::vector<uint8_t>, 3> zimg_;
+  std::array<std::vector<uint8_t>, 3> zimg_in_;  // aligned copy of an input plane zimg cannot read in place
+  ZimgScratch tmp_;
 };
 
 // ---- Step 8: frame pairing ----------------------------------------------------------------------------------
@@ -149,27 +159,63 @@ void fill_alignment_counts(const PairingPlan& plan, AlignmentReport& report) noe
 
 // ---- The pipeline -------------------------------------------------------------------------------------------
 
+enum class ScaleKernel : uint8_t { Bicubic, Lanczos, Area };
+enum class RangeTarget : uint8_t { Reference, Limited, Full };
+
+// Defaults of §9.2.4 `colour.assume_unknown_as`: used for a stream that signals 2 (unspecified).
+struct AssumedColour {
+  uint8_t primaries = 1, transfer = 1, matrix = 1;
+  bool full_range = false;
+};
+
 struct NormalizeConfig {
   bool honour_container_crop = true;
   std::optional<Rect> ref_crop, dist_crop;
+  // scale (§9.2.4 step 2)
+  ScaleKernel scale_kernel = ScaleKernel::Bicubic;
+  double bicubic_b = 0.3333333333, bicubic_c = 0.3333333333;
+  int lanczos_taps = 3;
+  bool chroma_scale_bilinear = false;  // scale.chroma_kernel == "bilinear"; "same" otherwise
+  // chroma_upsample (step 3). `chroma_upsample` is "auto" | "always" | "never"; "auto" up-samples nothing in this
+  // stage (the working-domain step of WI-3.303 asks for 4:4:4 when its domain needs RGB), a subsampling mismatch is
+  // refused with VQ-NORM-0003 unless it is "always".
+  std::string chroma_upsample = "auto";
+  ResizeFilter chroma_upsample_kernel = ResizeFilter::Bicubic;
+  uint8_t chroma_upsample_siting = 0;  // 0 from_stream, 1 left, 2 center, 3 top_left
   BitDepthRule bit_depth_rule = BitDepthRule::PromoteLower;
   uint8_t fixed_depth = 10;
-  std::string chroma_upsample = "auto";  // "auto" | "always" | "never"
+  // range (step 5) and colour (step 6)
+  RangeTarget range = RangeTarget::Reference;
+  bool colour_explicit = false;  // colour.target == "explicit": both streams go to the codes below
+  uint8_t colour_primaries = 1, colour_transfer = 1, colour_matrix = 1;
+  DitherKind dither = DitherKind::ErrorDiffusion;
+  AssumedColour assume_unknown;
   PairingConfig pairing;
 };
 
 // Reads a *resolved* NormalizationConfig (resolve_normalization_config()). OVT_E_INVALID_ARG for a malformed one.
 [[nodiscard]] Result<NormalizeConfig> normalize_config_from_json(const nlohmann::json& resolved);
 
+// What one stream goes through after the crop.
+struct StreamPlan {
+  bool area = false;    // own box filter first
+  uint32_t area_w = 0;  // its output size
+  uint32_t area_h = 0;
+  std::shared_ptr<const ZimgGraph> graph;  // resize / chroma / range / colour, null when none is needed
+  PictureView out;                         // geometry and colour after the plan (data pointers unused)
+};
+
 class NormalizationPipeline {
  public:
-  // Fixes the geometry from the first picture of each stream and checks that the pair can be compared without
-  // zimg: equal cropped luma size (else OVT_E_UNSUPPORTED, scale is WI-3.302) and equal chroma format (else
-  // OVT_E_UNSUPPORTED with "VQ-NORM-0003"; `chroma_upsample.enabled = always` needs zimg too).
+  // Fixes the geometry from the first picture of each stream and plans the conversions: the distorted picture is
+  // scaled to the cropped reference size, and both streams are brought to the reference's chroma format, range and
+  // colour description (the reference only when `chroma_upsample.enabled = always`, `range` is forced or
+  // `colour.target = explicit`). OVT_E_UNSUPPORTED with "VQ-NORM-0003" when the chroma formats differ and
+  // `chroma_upsample.enabled != always`; OVT_E_UNSUPPORTED when zimg cannot build a conversion.
   [[nodiscard]] static Result<NormalizationPipeline> create(const NormalizeConfig& cfg, const PictureView& ref_first,
                                                             const PictureView& dist_first);
 
-  // Steps 1 and 4 for one pair. Every picture of a stream must have the geometry of its first picture.
+  // Steps 1-6 for one pair. Every picture of a stream must have the geometry of its first picture.
   [[nodiscard]] Result<void> normalize_pair(const PictureView& ref, const PictureView& dist, NormalizedFrame& ref_out,
                                             NormalizedFrame& dist_out) const;
 
@@ -181,15 +227,26 @@ class NormalizationPipeline {
   [[nodiscard]] nlohmann::json applied() const;
   void record_frame_rates(const PairingPlan& plan);
 
+  // Diagnostics of the set-up (VQ-NORM-0001 for a stream whose colour description was unspecified).
+  [[nodiscard]] const std::vector<NormalizationNote>& notes() const noexcept { return notes_; }
+  // Number of zimg graphs built so far (one per distinct conversion, reused for every frame).
+  [[nodiscard]] size_t zimg_graphs_built() const noexcept { return cache_->builds(); }
+
  private:
   NormalizationPipeline() = default;
   [[nodiscard]] Result<void> normalize_one(const PictureView& in, const std::optional<Rect>& user_crop, uint8_t target,
-                                           const PictureView& first, NormalizedFrame& out) const;
+                                           const PictureView& first, const StreamPlan& plan,
+                                           NormalizedFrame& out) const;
 
   NormalizeConfig cfg_;
   BitDepthTargets depths_;
   PictureView ref_first_, dist_first_;  // the cropped geometry; data pointers unused
-  Rect ref_window_, dist_window_;       // the final luma windows in coded coordinates, for `applied`
+  StreamPlan ref_plan_, dist_plan_;
+  std::shared_ptr<ZimgGraphCache> cache_ = std::make_shared<ZimgGraphCache>();
+  std::vector<NormalizationNote> notes_;
+  std::string scale_kernel_ = "bicubic";  // the kernel actually used for the distorted scale
+  std::string scale_note_;                // "area requested, upscale → bicubic" when it fell back
+  Rect ref_window_, dist_window_;         // the final luma windows in coded coordinates, for `applied`
   uint8_t ref_in_depth_ = 8, dist_in_depth_ = 8;
   double ref_fps_ = 0.0, dist_fps_ = 0.0;
 };

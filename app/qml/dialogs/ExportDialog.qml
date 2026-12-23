@@ -3,7 +3,8 @@
 //
 // The Export dialog (chapter 11 §11.2.3 File ▸ Export, WI-2.488): the item, its variant (when it has any) and the path;
 // ExportActions (C++) runs the core exporter. An item that cannot run stays listed with its reason. An existing file is
-// replaced only after the user confirms.
+// replaced only after the user confirms. For an HDR picture the dialog says the SDR PNG is tone-mapped and offers the
+// 16-bit HDR PNG (FR-AND-017).
 
 import QtQuick
 import QtQuick.Controls
@@ -16,7 +17,7 @@ Dialog {
 
     objectName: "exportDialog"
     // The Export ▸ action id shown (file.export.*).
-    property string itemId: "file.export.containerJson"
+    property string itemId: "file.export.framePng"
     property string option: ExportActions.defaultOption(itemId)
     readonly property string reason: { ExportActions.enabledItems; return ExportActions.unavailableReason(itemId) }
     readonly property string message: resultLabel.text
@@ -149,6 +150,14 @@ Dialog {
                     onClicked: dialog.option = modelData.value
                 }
             }
+        }
+
+        Label {
+            objectName: "exportHdrNote"
+            Layout.fillWidth: true
+            visible: text !== ""
+            wrapMode: Text.Wrap
+            text: { ExportActions.enabledItems; return ExportActions.hdrNote(dialog.itemId) }
         }
 
         TextField {

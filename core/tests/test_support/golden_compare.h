@@ -54,7 +54,11 @@ CompareOptions load_compare_options(const std::filesystem::path& file);
 /// Checks the top-level shape of a canonical document of @p family (§14.4.0: box-tree is an array of
 /// {path,offset,size,fields}, block-grid has w4/h4/fields, ...). Returns the problem, or std::nullopt when the shape
 /// is right. Run on both the golden and the OVT output so a malformed golden cannot pass silently.
-std::optional<std::string> check_family_shape(Family family, const nlohmann::json& document);
+/// For a box-tree golden (@p side == kGolden) only path and size are required: MP4Box -diso and mp4ff-info print
+/// no offsets and the MediaInfo trace no fields (WI-1.571). OVT's own output (kActual) keeps the full row shape.
+enum class ShapeSide { kActual, kGolden };
+std::optional<std::string> check_family_shape(Family family, const nlohmann::json& document,
+                                              ShapeSide side = ShapeSide::kActual);
 
 /// The text of a golden file; a ".gz" golden is decompressed. False when the file is missing, empty or unreadable.
 bool read_golden_text(const std::filesystem::path& path, std::string& out);
