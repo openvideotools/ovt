@@ -17,39 +17,24 @@ import check_apk_alignment as cap
 ALLOW_QT = ["--allow", "libQt6*", "--allow", "libplugins_*"]
 
 
-def elf64(
-    aligns: list[int], *, big_endian: bool = False, extra_phdrs: int = 0
-) -> bytes:
+def elf64(aligns: list[int], *, big_endian: bool = False, extra_phdrs: int = 0) -> bytes:
     """A minimal ELF64 image: header + one PT_LOAD per alignment (+ PT_NOTE headers with align 4)."""
     end = ">" if big_endian else "<"
     phnum = len(aligns) + extra_phdrs
     ident = b"\x7fELF" + bytes([2, 2 if big_endian else 1, 1]) + bytes(9)
-    header = ident + struct.pack(
-        end + "HHIQQQIHHHHHH", 3, 183, 1, 0, 64, 0, 0, 64, 56, phnum, 64, 0, 0
-    )
-    phdrs = b"".join(
-        struct.pack(end + "IIQQQQQQ", 1, 5, 0, 0, 0, 0x100, 0x100, a) for a in aligns
-    )
-    phdrs += b"".join(
-        struct.pack(end + "IIQQQQQQ", 4, 4, 0, 0, 0, 0, 0, 4)
-        for _ in range(extra_phdrs)
-    )
+    header = ident + struct.pack(end + "HHIQQQIHHHHHH", 3, 183, 1, 0, 64, 0, 0, 64, 56, phnum, 64, 0, 0)
+    phdrs = b"".join(struct.pack(end + "IIQQQQQQ", 1, 5, 0, 0, 0, 0x100, 0x100, a) for a in aligns)
+    phdrs += b"".join(struct.pack(end + "IIQQQQQQ", 4, 4, 0, 0, 0, 0, 0, 4) for _ in range(extra_phdrs))
     return header + phdrs
 
 
 def elf32(aligns: list[int]) -> bytes:
     ident = b"\x7fELF" + bytes([1, 1, 1]) + bytes(9)
-    header = ident + struct.pack(
-        "<HHIIIIIHHHHHH", 3, 40, 1, 0, 52, 0, 0, 52, 32, len(aligns), 40, 0, 0
-    )
-    return header + b"".join(
-        struct.pack("<IIIIIIII", 1, 0, 0, 0, 0x100, 0x100, 5, a) for a in aligns
-    )
+    header = ident + struct.pack("<HHIIIIIHHHHHH", 3, 40, 1, 0, 52, 0, 0, 52, 32, len(aligns), 40, 0, 0)
+    return header + b"".join(struct.pack("<IIIIIIII", 1, 0, 0, 0, 0x100, 0x100, 5, a) for a in aligns)
 
 
-def write_apk(
-    path: Path, entries: list[tuple[str, bytes, bool]], *, align: bool = True
-) -> Path:
+def write_apk(path: Path, entries: list[tuple[str, bytes, bool]], *, align: bool = True) -> Path:
     """Writes ``entries`` (name, data, stored). With ``align``, stored entries get zipalign -P 16 / 4 padding."""
     with zipfile.ZipFile(path, "w") as z:
         for name, data, stored in entries:
@@ -57,6 +42,7 @@ def write_apk(
             info.compress_type = zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
             if stored and align:
                 want = 0x4000 if name.endswith(".so") else 4
+                assert z.fp is not None
                 start = z.fp.tell() + 30 + len(name.encode())
                 pad = (-start) % want
                 if pad and pad < 4:  # an extra field needs 4 bytes of header
@@ -87,9 +73,7 @@ def test_elf_reader_64_32_and_big_endian() -> None:
         cap.load_alignments(elf64([], extra_phdrs=1))  # no PT_LOAD
 
 
-def test_all_16k_compressed_passes(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_all_16k_compressed_passes(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     apk = write_apk(
         tmp_path / "a.apk",
         [
@@ -104,9 +88,7 @@ def test_all_16k_compressed_passes(
     assert "2 native libraries, 0 findings" in out
 
 
-def test_4k_ffmpeg_fails_even_with_qt_allowed(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_4k_ffmpeg_fails_even_with_qt_allowed(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     apk = write_apk(
         tmp_path / "a.apk",
         [
@@ -116,15 +98,11 @@ def test_4k_ffmpeg_fails_even_with_qt_allowed(
     )
     rc, out = run(capsys, str(apk), *ALLOW_QT)
     assert rc == 1
-    assert (
-        "error:" in out and "libavcodec_ovt.so: LOAD alignment 0x1000 < 0x4000" in out
-    )
+    assert "error:" in out and "libavcodec_ovt.so: LOAD alignment 0x1000 < 0x4000" in out
     assert "allowed:" in out and "libQt6Core_arm64-v8a.so" in out
 
 
-def test_allow_list_covers_only_qt_and_qt_plugins(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_allow_list_covers_only_qt_and_qt_plugins(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     apk = write_apk(
         tmp_path / "a.apk",
         [
@@ -147,9 +125,7 @@ def test_allow_list_covers_only_qt_and_qt_plugins(
     assert "error:" in out and "libQt5Old.so" in out
 
 
-def test_without_allow_list_qt_fails(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_without_allow_list_qt_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     apk = write_apk(
         tmp_path / "a.apk",
         [("lib/x86_64/libQt6Core_x86_64.so", elf64([0x1000]), False)],
@@ -158,9 +134,7 @@ def test_without_allow_list_qt_fails(
     assert rc == 1
 
 
-def test_stored_so_must_be_16k_zip_aligned(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_stored_so_must_be_16k_zip_aligned(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     entries = [
         ("classes.dex", b"d" * 5, False),
         ("lib/arm64-v8a/libovt_jni.so", elf64([0x4000]), True),
@@ -171,14 +145,10 @@ def test_stored_so_must_be_16k_zip_aligned(
     bad = write_apk(tmp_path / "bad.apk", entries, align=False)
     rc, out = run(capsys, str(bad))
     assert rc == 1
-    assert (
-        "libovt_jni.so: stored entry data at offset" in out and "zipalign -P 16" in out
-    )
+    assert "libovt_jni.so: stored entry data at offset" in out and "zipalign -P 16" in out
 
 
-def test_stored_other_entry_must_be_4_byte_aligned(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_stored_other_entry_must_be_4_byte_aligned(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     # The first entry's data starts at 30 + len("res.arsc") = 38, not a multiple of 4.
     entries = [
         ("res.arsc", b"r" * 8, True),
@@ -186,21 +156,13 @@ def test_stored_other_entry_must_be_4_byte_aligned(
     ]
     bad = write_apk(tmp_path / "bad.apk", entries, align=False)
     rc, out = run(capsys, str(bad))
-    assert (
-        rc == 1
-        and "res.arsc: stored entry data at offset 0x26" in out
-        and "zipalign 4" in out
-    )
+    assert rc == 1 and "res.arsc: stored entry data at offset 0x26" in out and "zipalign 4" in out
     rc, out = run(capsys, str(write_apk(tmp_path / "good.apk", entries)))
     assert rc == 0, out
 
 
-def test_require_and_empty_apk(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    apk = write_apk(
-        tmp_path / "a.apk", [("lib/x86_64/libovt_core.so", elf64([0x4000]), False)]
-    )
+def test_require_and_empty_apk(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    apk = write_apk(tmp_path / "a.apk", [("lib/x86_64/libovt_core.so", elf64([0x4000]), False)])
     rc, out = run(capsys, str(apk), "--require", "libavcodec*.so")
     assert rc == 1 and "no native library matches --require 'libavcodec*.so'" in out
     empty = write_apk(tmp_path / "e.apk", [("AndroidManifest.xml", b"x", False)])
@@ -208,12 +170,8 @@ def test_require_and_empty_apk(
     assert rc == 1 and "no lib/<abi>/*.so" in out
 
 
-def test_not_elf_library_and_unreadable_apk(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    apk = write_apk(
-        tmp_path / "a.apk", [("lib/x86_64/libbroken.so", b"garbage", False)]
-    )
+def test_not_elf_library_and_unreadable_apk(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    apk = write_apk(tmp_path / "a.apk", [("lib/x86_64/libbroken.so", b"garbage", False)])
     rc, out = run(capsys, str(apk))
     assert rc == 1 and "libbroken.so: not an ELF file" in out
     junk = tmp_path / "junk.apk"

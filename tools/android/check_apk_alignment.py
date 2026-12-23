@@ -61,9 +61,7 @@ def load_alignments(data: bytes) -> list[int]:
             raise ElfError("truncated ELF header")
         (phoff,) = struct.unpack_from(end + "Q", data, 0x20)
         phentsize, phnum = struct.unpack_from(end + "HH", data, 0x36)
-        ph = struct.Struct(
-            end + "IIQQQQQQ"
-        )  # type flags offset vaddr paddr filesz memsz align
+        ph = struct.Struct(end + "IIQQQQQQ")  # type flags offset vaddr paddr filesz memsz align
         align_index = 7
     elif ei_class == 1:  # ELFCLASS32
         need = 52
@@ -71,9 +69,7 @@ def load_alignments(data: bytes) -> list[int]:
             raise ElfError("truncated ELF header")
         (phoff,) = struct.unpack_from(end + "I", data, 0x1C)
         phentsize, phnum = struct.unpack_from(end + "HH", data, 0x2A)
-        ph = struct.Struct(
-            end + "IIIIIIII"
-        )  # type offset vaddr paddr filesz memsz flags align
+        ph = struct.Struct(end + "IIIIIIII")  # type offset vaddr paddr filesz memsz flags align
         align_index = 7
     else:
         raise ElfError(f"unknown ELF class {ei_class}")
@@ -150,9 +146,7 @@ def check_apk(path: str, allow: list[str], require: list[str]) -> Report:
             rep.findings.append(f"{path}: no lib/<abi>/*.so in the APK")
         for g in require:
             if not any(fnmatch.fnmatchcase(b, g) for b in libs_seen):
-                rep.findings.append(
-                    f"{path}: no native library matches --require {g!r}"
-                )
+                rep.findings.append(f"{path}: no native library matches --require {g!r}")
     return rep
 
 
@@ -187,9 +181,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"allowed: {line}")
         for line in rep.findings:
             print(f"error: {line}")
-        print(
-            f"{apk}: {rep.checked} native libraries, {len(rep.findings)} findings, {len(rep.allowed)} allowed"
-        )
+        print(f"{apk}: {rep.checked} native libraries, {len(rep.findings)} findings, {len(rep.allowed)} allowed")
         if rep.findings and status == 0:
             status = 1
     return status
