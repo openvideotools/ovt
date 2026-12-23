@@ -112,3 +112,27 @@ TEST_CASE("JobSpec: errors name the field", "[metrics][jobspec][fast]") {
   REQUIRE_FALSE(bad.has_value());
   CHECK(bad.status() == OVT_E_INVALID_ARG);
 }
+
+// WI-3.322 AT4 (SPEC-ASSUMPTION(#1389)): the optional raw-format keys.
+TEST_CASE("JobSpec: ref_raw_format and dist_raw_format", "[metrics][jobspec][raw][fast]") {
+  const auto good = parse_job_spec(R"({"distorted":"d.yuv","dist_raw_format":"1280x720:nv12:30000/1001"})");
+  REQUIRE(good.has_value());
+  CHECK_FALSE(good.value().ref_raw_format.has_value());
+  CHECK(good.value().dist_raw_format == "1280x720:nv12:30000/1001");
+
+  const auto both = parse_job_spec(R"({"reference":"r.yuv","distorted":"d.yuv","ref_raw_format":"64x32:yuv420p"})");
+  REQUIRE(both.has_value());
+  CHECK(both.value().ref_raw_format == "64x32:yuv420p");
+  CHECK_FALSE(both.value().dist_raw_format.has_value());
+
+  for (const char* bad :
+       {R"({"distorted":"d","dist_raw_format":"nonsense"})", R"({"distorted":"d","dist_raw_format":5})",
+        R"({"distorted":"d","ref_raw_format":"64x32:yuyv999"})"}) {
+    INFO(bad);
+    const auto r = parse_job_spec(bad);
+    REQUIRE_FALSE(r.has_value());
+    CHECK(r.status() == OVT_E_INVALID_ARG);
+    CHECK(r.message().find("JobSpec field ") != std::string::npos);
+    CHECK(r.message().find("raw_format") != std::string::npos);
+  }
+}

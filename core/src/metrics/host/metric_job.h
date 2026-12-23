@@ -48,6 +48,10 @@ struct MetricRequest {
 struct JobSpec {
   std::optional<std::string> ref_path;  // required for FullReference ids
   std::string dist_path;
+  // §9.2.3 (WI-3.322, SPEC-ASSUMPTION(#1389)): `WxH:pix_fmt[:fps]` of a headerless raw input; unset = the Y4M header,
+  // the §8.6.6 sidecar or the heuristics decide.
+  std::optional<std::string> ref_raw_format;
+  std::optional<std::string> dist_raw_format;
   int ref_track = 0;
   int dist_track = 0;
   std::vector<MetricRequest> metrics;
