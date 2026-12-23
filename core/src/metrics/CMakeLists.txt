@@ -71,9 +71,11 @@ set_source_files_properties(
 # runtime for sidecars (§9.7) and no shm_open(), so the host is not built there.
 if(NOT ANDROID)
   target_sources(ovt_core_objects PRIVATE sidecar/jsonl.cpp sidecar/shm_posix.cpp sidecar/sidecar_host.cpp)
-  # glibc before 2.34 keeps shm_open()/shm_unlink() in librt.
-  find_library(OVT_LIBRT rt)
-  if(OVT_LIBRT)
-    target_link_libraries(ovt_core_objects PRIVATE "$<BUILD_INTERFACE:${OVT_LIBRT}>")
+  # glibc before 2.34 keeps shm_open()/shm_unlink() in librt. Link it by its bare name, which the licence manifest
+  # treats as a platform library (cmake/OvtLicenseTags.cmake), and only where libc lacks shm_open.
+  include(CheckSymbolExists)
+  check_symbol_exists(shm_open "sys/mman.h" OVT_HAVE_SHM_OPEN_IN_LIBC)
+  if(NOT OVT_HAVE_SHM_OPEN_IN_LIBC)
+    target_link_libraries(ovt_core_objects PRIVATE "$<BUILD_INTERFACE:rt>")
   endif()
 endif()
