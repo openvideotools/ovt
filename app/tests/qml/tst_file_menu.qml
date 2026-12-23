@@ -221,4 +221,21 @@ TestCase {
         driveChooser(window, function () { toolbarOpen.clicked() }, other)
         compare(Project.fileCount, 2)
     }
+
+    // With an openHandler (the Android shell's document picker, WI-A.452b) File ▸ Open… is enabled and runs it; the
+    // desktop chooser does not open.
+    function test_openHandlerTakesFileOpen() {
+        const window = createTemporaryObject(mainComponent, null)
+        verify(window !== null)
+        const actions = window.menuBar.actions
+        const chooser = window.fileChooserItem
+        let calls = 0
+        actions.openHandler = function () { ++calls }
+        verify(actions.isEnabled("file.open"))
+        actions.trigger("file.open")
+        compare(calls, 1)
+        wait(50)
+        verify(!chooser.visible)
+        actions.openHandler = null
+    }
 }

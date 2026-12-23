@@ -44,6 +44,25 @@ QtObject {
         "overlays.motionVectors", "overlays.heatmap", "overlays.legend", "overlays.hex", "overlays.dec",
         "overlays.colourBlindSafe", "overlays.deblockEdges", "overlays.skipHatch"]
 
+    // Platform hooks (WI-A.452b; §11.5.6): on Android the Storage Access Framework flows live in Kotlin. AndroidShell
+    // sets `openHandler` (File ▸ Open…, the Welcome page's Open file…, Ctrl+O: the system document picker),
+    // `recentHandler(path)` (a recent entry: reopened through the picker so its persisted grant is checked and the
+    // list re-ordered), `exportHandler` (File ▸ Export ▸ Container as JSON…: the open document's info JSON through
+    // ACTION_CREATE_DOCUMENT) and `platformRecents` (the RecentFiles.kt list, which the Welcome page shows instead of
+    // the desktop RecentFiles singleton). All null on the desktop.
+    property var openHandler: null
+    property var recentHandler: null
+    property var exportHandler: null
+    property var platformRecents: null
+
+    // Opens a recent entry: the platform's way where it has one, else directly.
+    function openRecent(path) {
+        if (recentHandler)
+            recentHandler(path)
+        else
+            Project.openFile(path)
+    }
+
     // View ▸ Dual view (WI-2.489): the Picture panel's DualViewController does the work (it listens to activated()) and
     // reports whether Dual view is on, for the menu check.
     property bool dualViewActive: false
@@ -66,6 +85,12 @@ QtObject {
     }
 
     function isEnabled(id) {
+        if (id === "file.open" && openHandler)
+            return true
+        // On Android Container as JSON… runs the Kotlin SAF export (WI-A.452b) instead of the Export dialog.
+        // SPEC-ASSUMPTION(#1322): it writes the info JSON, not the desktop's container tree, until WI-A.452c.
+        if (id === "file.export.containerJson" && exportHandler)
+            return Project.fileCount > 0
         // File ▸ Open…, Open Reference…, Open project… and Open Recent (WI-1.454c). Android opens through the Storage
         // Access Framework (WI-A.452b, the toolbar button and recents by touch are WI-A.453c).
         if (id === "file.open" || id === "file.openReference" || id === "file.openProject")
@@ -142,7 +167,11 @@ QtObject {
         if (!isEnabled(id))
             return
         activated(id)
-        if (id.indexOf(recentOpenPrefix) === 0)
+        if (id === "file.open" && openHandler)
+            openHandler()
+        else if (id === "file.export.containerJson" && exportHandler)
+            exportHandler()
+        else if (id.indexOf(recentOpenPrefix) === 0)
             Project.openFile(id.substring(recentOpenPrefix.length))
         else if (id === "file.recent.clear")
             RecentFiles.clear()

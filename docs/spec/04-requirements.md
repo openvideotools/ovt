@@ -1196,7 +1196,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | HDR | FR-HDR-003 | 1 | must | WI-1.403, WI-1.406, WI-4.450, WI-A.401 |
 | HDR | FR-HDR-004 | 1 | must | WI-1.403 |
 | HDR | FR-HDR-005 | 1 | must | WI-1.402, WI-1.462 |
-| HDR | FR-HDR-006 | 3 | should | WI-3.532, WI-4.452, WI-4.457 |
+| HDR | FR-HDR-006 | 3 | should | WI-3.532, WI-3.532b, WI-4.452, WI-4.457 |
 | HDR | FR-HDR-007 | 1 | must | WI-1.456, WI-1.463, WI-1.463b, WI-1.468 |
 | HDR | FR-HDR-008 | 1 | must | WI-1.403 |
 | HDR | FR-HDR-009 | 3 | should | WI-3.303 |

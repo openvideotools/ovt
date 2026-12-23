@@ -29,6 +29,10 @@ QtObject {
                 preferencesDialog.open()
             else if (id === "help.keyboardMap")
                 keymapDialog.open()
+            else if (id === "file.export.containerJson" && dialogs.actions.exportHandler)
+                return  // Android: Actions.trigger runs the Kotlin export (WI-A.452b)
+            else if (id === "file.open" && dialogs.actions.openHandler)
+                return  // Android: Actions.trigger runs the Storage Access Framework picker (WI-A.452b)
             else if (id === "file.open" || id === "file.openReference" || id === "file.openProject") {
                 fileChooser.mode = id === "file.open" ? "file" : id === "file.openProject" ? "project" : "reference"
                 // The dialog shows in this shell's window (Qt 6.8 shows a dialog without a parent window nowhere

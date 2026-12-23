@@ -44,7 +44,7 @@ The owner's starter set is **PSNR, SSIM, VMAF, UVQ** (§0.0). Tiers below conden
 | | BD-rate / BD-PSNR (cubic, PCHIP, Akima) | own, validated against FAU-LMS `bjontegaard` | BSD-3 oracle | 3 |
 | **HDR** | `psnr`/`ssim` on PQ/HLG code values (CTC default) | own kernels, 10/12-bit | project | 3 |
 | | `wpsnr`, `psnr_l100`, `de100` (JVET HDR CTC) | own port from VTM/HDRTools | BSD-3 source | 4 |
-| | `pu21_psnr`, `pu21_ssim` | own port of PU21 + display model | MIT (gfxdisp/pu21 repository `LICENSE`) | 4 |
+| | `pu21_psnr`, `pu21_ssim` | own port of PU21 + display model | BSD-3-Clause (gfxdisp/pu21 repository `LICENSE`; constants taken as published data, cited in `pu21.cpp`; #1313) | 4 |
 | | `de_itp` (ΔE-ITP, BT.2124) per pixel + maps | own | spec | 4 |
 | | `cambi` with PQ EOTF | libvmaf (`eotf=pq`) | BSD-2-Clause-Patent | 4 |
 | **Research** | `cvvdp` (ColorVideoVDP), `hdrvdp3` | Python sidecar (§9.7) | MIT / GPLv2 (sidecar only) | 4 |
@@ -372,7 +372,7 @@ B' = Y' + 2(1−Kb)·Cb
 BT.709 (matrix=1):   Kr = 0.2126, Kg = 0.7152, Kb = 0.0722
 BT.2020 NCL (matrix=9): Kr = 0.2627, Kg = 0.6780, Kb = 0.0593
 ```
-Constant-luminance BT.2020 (matrix=10) and ICtCp-coded streams (matrix=14) are handed to zimg; OVT's own kernels only implement 1 and 9.
+Matrices other than 0, 1 and 9 (including 10 constant-luminance BT.2020 and 14 ICtCp) are converted by zimg directly to R′G′B′ float32 (`ZIMG_COLOR_RGB`) with the signalled transfer and primaries; OVT's kernels continue from (c). Transfers outside {1, 6, 13, 14, 15, 16, 18} are converted by zimg to transfer 1 (`allow_approximate_gamma = 0`) and decoded as BT.1886 with the display model. `ictcp` and `pu21` (luminance weights exist only for BT.709 and BT.2020) ask zimg for primaries 9 when the reference primaries are not 1 or 9; `linear_light` keeps the reference primaries (FR-HDR-009). OVT's own kernels implement only matrices 0, 1 and 9 (#1314).
 
 **(c) EOTF → absolute linear light (cd/m²)**
 
@@ -418,9 +418,9 @@ P3-D65 (primaries=12) is handled via zimg. Negative values after a gamut convers
 ```
 p = [0.353487901, 0.3734658629, 8.277049286e-05, 0.9062562627, 0.09150303166, 0.9099517204, 596.3148142]
 Yc = clamp(Y, 0.005, 10000)                                 (Y in cd/m²; applied per channel R,G,B or to luminance)
-V  = p7 · ( ( (p1 + p2·Yc^p4) / (1 + p3·Yc^p4) )^p5 − p6 )
+V  = max( p7 · ( ( (p1 + p2·Yc^p4) / (1 + p3·Yc^p4) )^p5 − p6 ), 0 )
 ```
-Properties the implementation MUST assert in a unit test: `V(0.005) ∈ [−0.01, 0.01]`, `V(100) ∈ [256.0, 257.0]`, `V(10000) ∈ [595.0, 596.0]`. For PU21-PSNR/SSIM the **peak** is `P_pu = V(100)` (≈ 256.4), i.e. SDR 100-nit content yields numbers comparable to 8-bit PSNR; this follows `pu21_metric.m`'s convention and the WI MUST re-verify it against the pinned repo and record the value used in `FrameScore`-level metadata (`"peak": 256.39`).
+Properties the implementation MUST assert in a unit test: `V(0.005) ∈ [−0.01, 0.01]`, `V(100) ∈ [256.0, 257.0]`, `V(10000) ∈ [595.0, 596.0]`. For PU21-PSNR/SSIM the **peak** is `P_pu = 256`, the literal of `pu21_metric.m` (`psnr(T, R, 256)`) at the pinned commit; `V(100) ≈ 256.38` is close to it, so SDR 100-nit content yields numbers comparable to 8-bit PSNR. `FrameScore`-level metadata records `"peak": 256`. Pinned reference: `gfxdisp/pu21` `78340c0c4c20908c6bdcf0931dfde763c53a24ad` (BSD-3-Clause, © 2021 Graphics and Displays group, University of Cambridge; `core/src/metrics/normalize/pu21.cpp` carries a comment above the constants citing Mantiuk & Azimi, PCS 2021, and `matlab/pu21_encoder.m` at that commit; nothing from the repository is vendored — a committed file from it would keep its header and need a `tools/license_policy.toml` `[directories]` row) (#1313).
 
 **(f) ICtCp (BT.2100-2 Table 7; PQ variant; ΔE-ITP per BT.2124)**
 
@@ -440,14 +440,16 @@ Cp = (17933·L' − 17390·M' −   543·S') / 4096
 
 #### Display-model presets
 
-| `preset` | EOTF | `peak_nits` (Lw) | `black_nits` (Lb) | HLG γ | Selected by `auto` when |
+| `preset` | EOTF of the streams `auto` selects it for | `peak_nits` (Lw) | `black_nits` (Lb) | HLG γ | Selected by `auto` when |
 |---|---|---|---|---|---|
 | `pq_1000` | PQ | 1000 | 0.005 | — | transfer = 16 and (MDCV max ≤ 1000 or absent) |
 | `pq_4000` | PQ | 4000 | 0.005 | — | transfer = 16 and 1000 < MDCV max ≤ 4000 |
 | `pq_10000` | PQ | 10000 | 0.005 | — | transfer = 16 and MDCV max > 4000 |
 | `hlg_1000` | HLG | 1000 | 0 | 1.2 | transfer = 18 |
 | `bt1886_100` | BT.1886 | 100 | 0.1 | — | every other transfer |
-| `custom` | from stream transfer | user | user | user or formula | never auto |
+| `custom` | from stream transfer | user | user | user, else formula of Lw | never auto |
+
+**Resolution (#1314).** The working-domain conversion always decodes with the EOTF of the reference's transfer (§9.2.5 c, after `colour` and `assume_unknown_as`). A preset supplies only Lw, Lb and the HLG γ. Explicit `peak_nits`, `black_nits` and `hlg_system_gamma` override the values of every preset, `auto` included; for `custom` missing values take the values of the preset `auto` resolves to. The HLG γ is `hlg_system_gamma` when given, else `1.2 + 0.42·log10(Lw/1000)` of the resolved Lw (so `hlg_1000` with `peak_nits: 2000` gives γ ≈ 1.326; the table's 1.2 holds at 1000 nits). A named preset whose EOTF family (PQ, HLG, BT.1886) differs from the stream's raises `VQ-HDR-0003` once per job. `MetricsResult.normalization` echoes the resolved `preset`, `peak_nits`, `black_nits` and `hlg_system_gamma`, not only the preset name.
 
 For PQ, `peak_nits` affects only `clip_to_peak`, the `normalize_to_peak` option of `linear_light` consumers, and the UI's nits scale; PQ itself is absolute.
 
@@ -698,7 +700,7 @@ sequence: SI = max_t SI_t,  TI = max_t TI_t
 
 **`de_itp`** — ΔE-ITP per pixel from the `ICtCp` domain (§9.2.5 f) for ref and dist; `values = [mean, p95, max]` per frame (lower is better, `range 0..∞`, typical < 10); map = block mean. Oracle: Python reference `tests/oracles/de_itp_ref.py` (NumPy, double precision, same formulas), tolerance `1e-3`. Cross-check against libplacebo's `pl_color_space` ICtCp conversion on 1000 random samples, tolerance `1e-4` in I/Ct/Cp.
 
-**`pu21_psnr`, `pu21_ssim`** — run the `psnr` and `ssim` kernels on the `PU21` domain planes (float32), `peak = P_pu = V(100)`; for `pu21_ssim`, `C1 = (0.01·P_pu)², C2 = (0.03·P_pu)²`. Luminance channel: `Y = 0.2627R + 0.6780G + 0.0593B` (BT.2020) or `0.2126R + 0.7152G + 0.0722B` (BT.709) in linear light before PU21; RGB channels optional. `values = [y, r, g, b]`. Oracle: `gfxdisp/pu21` MATLAB run in Octave via `tests/oracles/run_pu21.m` on 8 frames, tolerance `1e-3 dB` / `1e-4` SSIM.
+**`pu21_psnr`, `pu21_ssim`** — run the `psnr` and `ssim` kernels on the `PU21` domain planes (float32), `peak = P_pu = 256` (§9.2.5 e, #1313); for `pu21_ssim`, `C1 = (0.01·P_pu)², C2 = (0.03·P_pu)²`. Luminance channel: `Y = 0.2627R + 0.6780G + 0.0593B` (BT.2020) or `0.2126R + 0.7152G + 0.0722B` (BT.709) in linear light before PU21; RGB channels optional. `values = [y, r, g, b]`. Oracle: `gfxdisp/pu21` MATLAB run in Octave via `tests/oracles/run_pu21.m` on 8 frames, tolerance `1e-3 dB` / `1e-4` SSIM.
 
 **`wpsnr`** (JVET HDR CTC, port of VTM `Picture::createLumaLevelToWeightTable` and the `WEIGHTED_PSNR` path):
 ```
@@ -1148,8 +1150,9 @@ Every `VQ-*` code emitted by the metrics module is listed here and nowhere else 
 | `VQ-NORM-0001` | Warning | `{stream}: colour description unspecified; assuming primaries {p} transfer {t} matrix {m} range {r}` | §9.2.4 `colour.assume_unknown_as` applied | §9.2.4 |
 | `VQ-NORM-0002` | Info | `scale kernel area requested for upscale; using bicubic` | §9.2.4 target resolution rules | §9.2.4 |
 | `VQ-NORM-0003` | Error | `chroma formats differ ({ref_fmt} vs {dist_fmt}); set chroma_upsample.enabled = always to compare in 4:4:4` | §9.2.4 step 3 with `chroma_upsample.enabled = auto`/`never` and different subsampling | §9.2.4; chapter 04 FR-VQ-024 |
-| `VQ-HDR-0001` | Error | `metric {id} needs a display model: stream transfer is unknown and no display_model preset is given` | §9.2.5 (c) when `transfer ∈ {2, unknown}` and `display_model.preset = auto` for a `LinearLight`/`PU21`/`ICtCp` metric | §9.2.5, WI-4.301 |
+| `VQ-HDR-0001` | Error | `metric {id} needs a display model: stream transfer is unknown and no display_model preset is given` | §9.2.5 (c): the reference signals transfer 2 (unspecified), `display_model.preset = auto` without `peak_nits`, a `LinearLight`/`PU21`/`ICtCp` metric is requested, and the config does not set `colour.assume_unknown_as.transfer` explicitly (the schema default of 1 does not count, an explicit value does; #1314) | §9.2.5, WI-4.301 |
 | `VQ-HDR-0002` | Warning | `measured {MaxCLL\|MaxFALL} {measured} cd/m² exceeds declared {declared} cd/m² by {pct:.1f} %` | `ovt hdr --measure --compare-declared` (chapter 12 §12.2.11) and the GUI HDR panel verdict row (chapter 11 §11.3.14): the CTA-861.3 sequence MaxCLL or MaxFALL measured from the decoded pictures exceeds the declared `ovt_ColorDescription.max_cll`/`max_fall` by more than 5 %; raised once per stream per quantity; never raised when no value is declared | CTA-861.3; chapter 10 §10.7.4 |
+| `VQ-HDR-0003` | Warning | `display_model preset {preset} is a {preset_eotf} preset; stream transfer {t} is decoded with {stream_eotf}, the preset supplies peak/black/γ only` | a named `display_model` preset whose EOTF family differs from the reference's transfer (§9.2.5 Resolution); once per job (#1314) | §9.2.5 |
 | `VQ-JOB-0001` | Error | `JobSpec field {path}: {reason}` | `parse_job_spec` validation failure (type, range, unknown key) | §9.2.3, WI-3.312 |
 | `VQ-JOB-0002` | Error | `unknown metric id {id}; available: {ids}` | `MetricRequest.id` not in the registry | §9.2.3, WI-3.312 |
 | `VQ-JOB-0003` | Error | `metric {id} is full-reference but no reference was given` | §9.2.3 Probing validation | §9.2.3 |

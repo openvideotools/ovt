@@ -1,6 +1,6 @@
 {
   "shared": {
-    "*": ["version", "trackID", "creation time", "modification time"],
+    "*": ["version", "trackID"],
     "ftyp": ["majorBrand", "minorVersion"],
     "styp": ["majorBrand", "minorVersion"],
     "mvhd": ["timeScale", "duration"],
@@ -23,7 +23,8 @@
     "mfro": ["parentSize"]
   },
   "box": {
-    "*": {"flags": ["flags", "hex"]},
+    "*": {"flags": ["flags", "hex"], "creation time": ["creation_time", "mp4time"],
+          "modification time": ["modification_time", "mp4time"]},
     "ftyp": {"compatibleBrand": "compatible_brands[]"},
     "styp": {"compatibleBrand": "compatible_brands[]"},
     "tkhd": {"Width": ["width", "fixed16"], "Height": ["height", "fixed16"]},
