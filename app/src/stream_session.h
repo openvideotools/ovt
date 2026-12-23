@@ -116,6 +116,8 @@ struct TrackEntry {
 [[nodiscard]] QString codecName(std::uint8_t codec);
 
 struct StreamHandles;
+class ByteSource;  // models/hex_model.h
+class SessionByteSource;
 
 // One HRD trace request of the Buffer panel (WI-4.470): filled by the job, read by the requester once
 // StreamSession::hrdTraceFinished() names the job.
@@ -192,6 +194,11 @@ class StreamSession : public QObject {
   // Queues ovt_index_hrd_trace as a job of owner() (WI-4.470); 0 when the session is not Ready. The job fills
   // `request`; hrdTraceFinished(job, status) follows on the GUI thread.
   quint64 requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& request);
+  // The bytes of the open file for the Hex panel (WI-1.458; #1260): reads go through the container's byte service, also
+  // for an elementary stream. Null until Ready. It stays valid after close() but then reads nothing, so a holder (the
+  // Hex model, a running search) can never touch a closed container.
+  [[nodiscard]] std::shared_ptr<const ByteSource> byteSource() const;
+
   // The chosen track's HdrMetadata FlatBuffer, read by the open job (WI-1.462 AT1 real-file run, #682, #1262); empty
   // while not Ready or when the core has none for the file (hdrUnavailable() then says why).
   [[nodiscard]] const QByteArray& hdrMetadata() const { return hdr_metadata_; }
@@ -230,6 +237,7 @@ class StreamSession : public QObject {
   int track_ = -1;
   std::vector<TrackEntry> tracks_;
   std::shared_ptr<const StreamIndexHandle> index_;
+  std::shared_ptr<SessionByteSource> byte_source_;
   QByteArray hdr_metadata_;
   QString hdr_unavailable_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
@@ -266,6 +274,8 @@ class StreamSessions : public QObject {
   // The active file's session while its index is ready (the Picture panel's decode feed, WI-1.468); else null.
   [[nodiscard]] StreamSession* activeSession() const { return active_; }
   [[nodiscard]] StreamIndexModel* activeIndex() const;
+  // The active file's bytes (the Hex panel); null while none is ready.
+  [[nodiscard]] std::shared_ptr<const ByteSource> activeBytes() const;
   [[nodiscard]] QString trackText() const;
   // The ovt.fb.Codec of the active file's chosen track (0 without one): the Overlay Legend's QP range follows it.
   [[nodiscard]] int activeCodec() const { return active_ != nullptr ? active_->codec() : 0; }
