@@ -2,28 +2,27 @@
 
 ## AT1: `dv_p5.mkv` is Dolby Vision profile 5 (part a)
 
-Status: **owed, manual on the Mini.**
+Status: **run once on the real clip (cloud container); CI cannot fetch it until the manifest entry lands.**
 
-The Dolby clip `hdr_dovi_p5` is a manual download under per-clip demo-content terms
-(`LicenseRef-HDR-Demo-Content`, not redistributable) and has no recorded hash, so
-`tools/fetch_corpora.py` skips `syn_mkv_dv_p5` in every CI lane and the corpus test skips.
-The same logic is covered by the synthetic test
-`matroska model: a Dolby Vision BlockAdditionMapping gives DolbyVision profile 5`.
-
-Commands to run on the Mini, once Karl has supplied a profile 5 clip:
+Clip: `SolLevante_Netflix/BL_RPU_dvhe-05_1920x1080@24fps_0_6313.mp4` from
+`DolbyLaboratories/dolby-vision-contents`, commit `957c53ac160e11ae581aa1f4fe811a8ad6cf27df`
+(Git LFS, 141 871 521 bytes, sha256 `87fe0115f3002a621d2380a9f91852ef91a15854a446efe26de8744f77ef5346`, checked).
+Licence CC BY 4.0 (Netflix; modified by Dolby), per "SolLevante by Netflix.docx" in the same folder; Karl OK'd use in
+containers and CI 2026-12-23. The clip is not committed to the repo.
 
 ```sh
-mkdir -p "$OVT_CORPORA_DIR/syn_mkv_dv_p5"
-mkvmerge --no-date --deterministic 1 -o "$OVT_CORPORA_DIR/syn_mkv_dv_p5/dv_p5.mkv" <profile-5 clip>
-touch "$OVT_CORPORA_DIR/syn_mkv_dv_p5/.ok"
-ctest --preset macos-arm64-debug -R matroska_model --output-on-failure
+curl -o dv5.mp4 https://media.githubusercontent.com/media/DolbyLaboratories/dolby-vision-contents/957c53ac160e11ae581aa1f4fe811a8ad6cf27df/SolLevante_Netflix/BL_RPU_dvhe-05_1920x1080@24fps_0_6313.mp4
+mkvmerge --no-date --deterministic 1 -o $OVT_CORPORA_DIR/syn_mkv_dv_p5/dv_p5.mkv dv5.mp4   # mkvmerge v82.0
+mkvinfo dv_p5.mkv   # Block addition ID type: 1685480259 (dvcC), extra data 0x01 0x00 0x0a 0x1d ...
+OVT_CORPORA_DIR=/tmp/corpora ./test "corpus: dv_p5.mkv*"
+  All tests passed (4 assertions in 1 test case)
 ```
 
-Expected: test `corpus: dv_p5.mkv is Dolby Vision profile 5 ...` runs (not skipped) and passes.
+Date 2026-12-23 05:09Z, Ubuntu 24.04 cloud container, tree at `6b900b0` (matroska_model_test built with the mini
+g++ script, not the CMake preset). `0x0a` gives `dv_profile` 5, `0x1d` gives level 6 (`dv_level` is not asserted).
 
-| Command | Output | Date | Machine |
-|---|---|---|---|
-| (owed) | | | |
+Still owed: the `hdr_dovi_p5` manifest entry (`url`, hash, CC BY 4.0 credit) so the CI fetch builds `syn_mkv_dv_p5`;
+that follows in part b or a small PR.
 
 ## AT2: `hdr10.mkv` MaxCLL/MaxFALL equal `mediainfo` (part a)
 
