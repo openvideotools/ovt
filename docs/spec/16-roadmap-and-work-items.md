@@ -122,8 +122,8 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
 | **M2.1** | Plugin host, libaom plugin, overlay base | weeks 1–2 | WI-2.151, WI-2.152, WI-2.153, WI-2.154, WI-2.155, WI-2.156, WI-2.157, WI-2.158, WI-2.162, WI-2.163, WI-2.170, WI-2.430, WI-2.431, WI-2.432, WI-2.433, WI-2.520, WI-2.523, WI-2.480 |
-| **M2.2** | libde265 plugin, overlay passes, analyze CLI, goldens | weeks 3–4 | WI-2.159, WI-2.160, WI-2.161 (sup.), WI-2.164, WI-2.165, WI-2.166, WI-2.167, WI-2.434, WI-2.435, WI-2.436, WI-2.437, WI-2.439, WI-2.521, WI-2.174 (sup.), WI-2.481, WI-2.482, WI-2.173 (sup.), WI-2.580 (sup.), WI-2.581, WI-2.583 |
-| **M2.3** | Block panels, statistics, exports, dual view, phase-2 gate | weeks 5–6 | WI-2.483, WI-2.484, WI-2.485, WI-2.486, WI-2.487, WI-2.488, WI-2.488b, WI-2.488c, WI-2.488d, WI-2.492, WI-2.524, WI-2.489, WI-2.522, WI-2.438, WI-2.582, WI-2.584 |
+| **M2.2** | libde265 plugin, overlay passes, analyze CLI, goldens | weeks 3–4 | WI-2.159, WI-2.160, WI-2.161 (sup.), WI-2.164, WI-2.165, WI-2.166, WI-2.167, WI-2.434, WI-2.435, WI-2.436, WI-2.437, WI-2.439, WI-2.521, WI-2.521b, WI-2.521c, WI-2.174 (sup.), WI-2.481, WI-2.482, WI-2.173 (sup.), WI-2.580 (sup.), WI-2.581, WI-2.583 |
+| **M2.3** | Block panels, statistics, exports, dual view, phase-2 gate | weeks 5–6 | WI-2.483, WI-2.484, WI-2.485, WI-2.486, WI-2.487, WI-2.488, WI-2.488b, WI-2.488c, WI-2.488d, WI-2.492, WI-2.524, WI-2.524b, WI-2.489, WI-2.522, WI-2.438, WI-2.582, WI-2.584 |
 
 ### 16.1.4 Phase 3 — Measure quality
 
@@ -175,7 +175,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
-| **M4.1** | Oracles and codec depth (FFmpeg patch, HM plugin, verify) | weeks 1–3 | WI-4.100, WI-4.101, WI-4.102, WI-4.103, WI-4.104, WI-4.105, WI-4.106, WI-4.107, WI-4.108, WI-4.109, WI-4.110, WI-4.111, WI-4.112, WI-4.543, WI-4.595, WI-4.596, WI-4.596b |
+| **M4.1** | Oracles and codec depth (FFmpeg patch, HM plugin, verify) | weeks 1–3 | WI-4.100, WI-4.101, WI-4.102, WI-4.103, WI-4.104, WI-4.105, WI-4.106, WI-4.107, WI-4.108, WI-4.109, WI-4.110, WI-4.111, WI-4.112, WI-2.521d, WI-4.543, WI-4.595, WI-4.596, WI-4.596b |
 | **M4.2** | Matroska, MPEG-TS, DASH/HLS, HEIF, container depth | weeks 3–5 | WI-4.200, WI-4.201, WI-4.202, WI-4.202b, WI-4.202c, WI-4.203, WI-4.204, WI-4.205, WI-4.206, WI-4.207, WI-4.208, WI-4.209, WI-4.210, WI-4.211, WI-4.212, WI-4.213, WI-4.214, WI-4.215, WI-4.597 |
 | **M4.3** | Python package, Linux HDR, HDR scopes and dynamic metadata | weeks 5–7 | WI-4.540, WI-4.541, WI-4.541b, WI-4.542, WI-4.545, WI-4.546, WI-4.216, WI-4.310 (sup.), WI-4.544, WI-4.450, WI-4.451, WI-4.452, WI-4.453, WI-4.454, WI-4.455, WI-4.456, WI-4.457, WI-4.459, WI-4.470 |
 | **M4.4** | Metric extensions, sidecar, phase-4 gate | weeks 7–9 | WI-4.300, WI-4.301, WI-4.302, WI-4.303, WI-4.304, WI-4.305, WI-4.306, WI-4.307, WI-4.308, WI-4.309, WI-4.598, WI-4.599 |
@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 151, 2 → 67, 3 → 30, 4 → 80, A → 35 (total 454 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 151, 2 → 70, 3 → 30, 4 → 81, A → 35 (total 458 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -740,17 +740,21 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-2.488b | 11 §11.10 | Plane export: `ovt_picture_export_plane` and Export ▸ Plane as PGM/Y4M (part b of WI-2.488, §16.2.6, #1238) | S | 2 | M2.3 | WI-2.488, WI-2.171c, WI-1.507 | — |
 | WI-2.488c | 11 §11.10 | Copy-as-JSON in every panel (part c of WI-2.488, §16.2.6, #1238) | S | 2 | M2.3 | WI-2.488, WI-0.088 | — |
 | WI-2.488d | 11 §11.10 | Export ▸ Frame as PNG (SDR/HDR) through the PictureHost (part d of WI-2.488, §16.2.6, PR #1248) | S | 2 | M2.3 | WI-2.488, WI-1.412 | — |
-| WI-2.492 | 11 §11.10 | Extract dialog and FrameAnalysis/Diagnostics exports (FR-GUI-028 remainder, #1238) | M | 2 | M2.3 | WI-2.488, WI-2.521, WI-1.508b, WI-0.089 | FR-GUI-028 |
+| WI-2.492 | 11 §11.10 | Extract dialog and FrameAnalysis/Diagnostics exports (FR-GUI-028 remainder, #1238) | M | 2 | M2.3 | WI-2.488, WI-2.521b, WI-1.508b, WI-0.089 | FR-GUI-028 |
 | WI-2.489 | 11 §11.10 | Dual view (two `VideoSurface` instances, synchronised and unlockable) (part a, §16.2.6, PR #1122) | M | 2 | M2.3 | WI-2.486, WI-2.481, WI-1.405 | FR-GUI-021 |
 | WI-2.489b | 11 §11.10 | Dual view panes: `DualViewPanel.qml`, `SyncLockRow.qml`, `PictureDecodeFeed.fileId`, interaction script (follow-up to WI-2.489, §16.2.6) | S | 2 | M2.3 | WI-2.489, WI-1.468 | FR-GUI-021 |
 | WI-2.491 | 11 §11.10 | Wire `panel_state` persistence: overlay modes and Dual view (#1121) | S | 2 | M2.3 | WI-1.454, WI-2.481, WI-2.489 | — |
 | WI-2.490 | 11 §11.10 | App file-open chain: container → track → index → analysis session | M | 2 | M2.1 | WI-1.454, WI-1.217, WI-1.121, WI-1.131, WI-1.453, WI-2.151, WI-2.480 | FR-GUI-027, FR-GEN-005 |
 | WI-2.520 | 12 §12.6 | `ovt plugins` and plugin search-path implementation (part a, §16.2.6, PR #1044) | M | 2 | M2.1 | WI-1.511, WI-2.150 | FR-API-009 |
 | WI-2.520b | 12 §12.6 | `ovt plugins` subcommand (follow-up to WI-2.520, §16.2.6) | S | 2 | M2.1 | WI-2.520 | FR-API-009 |
-| WI-2.521 | 12 §12.6 | `ovt analyze` and `ovt dump` non-recon stages | L | 2 | M2.2 | WI-2.520, WI-1.507, WI-2.151, WI-2.523, WI-0.089, WI-0.090 | FR-BLK-022, FR-BLK-024, FR-CLI-007, FR-CLI-008 |
+| WI-2.521 | 12 §12.6 | `ovt analyze` and `ovt dump` non-recon stages (part a, §16.2.6, #1289) | L | 2 | M2.2 | WI-2.520, WI-1.507, WI-2.151, WI-2.523, WI-0.089, WI-0.090 | FR-BLK-022, FR-BLK-024, FR-CLI-007, FR-CLI-008 |
+| WI-2.521b | 12 §12.6 | `ovt analyze`: YUView and aom-inspect formats, `--validate`, goldens (part b of WI-2.521, §16.2.6, #1289) | M | 2 | M2.2 | WI-2.521 | — |
+| WI-2.521c | 12 §12.6 | `ovt analyze --planes` and `ovt dump` non-recon stages / decode order (part c of WI-2.521, §16.2.6, #1289) | M | 2 | M2.2 | WI-2.521 | — |
+| WI-2.521d | 12 §12.6 | `ovt analyze --verify-with` over the `ovt_verify_*` handle (part d of WI-2.521, §16.2.6, #1289; public header; scheduled in M4.1 with its WI-4.106b dependency, §16.2.5) | M | 4 | M4.1 | WI-2.521, WI-4.106b | — |
 | WI-2.522 | 12 §12.6 | "Copy as command" in the GUI | S | 2 | M2.3 | WI-2.481, WI-2.482, WI-2.521 | — |
 | WI-2.523 | 12 §12.6 | `ovt_analysis_range` callback API and LRU plane store exposure | S | 2 | M2.1 | WI-2.151, WI-2.152 | — |
-| WI-2.524 | 12 §12.6 | `ovt stats` and the core statistics CSV writer (#1238) | M | 2 | M2.3 | WI-2.523, WI-2.485, WI-2.488 | FR-GUI-028 |
+| WI-2.524 | 12 §12.6 | Core statistics aggregator and CSV/JSON writer, panel export through it (part a, §16.2.6, #1238, #1288) | M | 2 | M2.3 | WI-2.523, WI-2.485, WI-2.488 | FR-GUI-028 |
+| WI-2.524b | 12 §12.6 | `ovt stats` subcommand (part b of WI-2.524, §16.2.6, #1288) | S | 2 | M2.3 | WI-2.524, WI-2.523 | FR-GUI-028 |
 | WI-2.580 | 14 §14.12 | Validator implementation and rule tests (superseded by WI-0.086) | M | 2 | M2.2 | WI-0.086, WI-2.151 | — |
 | WI-2.581 | 14 §14.12 | Golden suite: `ovt-plugin-aom` vs `inspect` | M | 2 | M2.2 | WI-0.566, WI-0.086, WI-2.157 | — |
 | WI-2.582 | 14 §14.12 | Golden suite: `ovt-plugin-de265` vs HM grid | M | 2 | M2.3 | WI-0.567, WI-0.563, WI-0.086, WI-2.164 | — |
@@ -859,7 +863,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.541 | 12 §12.6 | Python analysis bindings: `Analysis`, `Stream.analyze/analyze_range`, `FrameAnalysis`, planes (part a, §16.2.6, PR #1246) | M | 4 | M4.3 | WI-4.540, WI-2.523 | FR-API-002, FR-API-102 |
 | WI-4.541b | 12 §12.6 | Python analysis bindings: `block_at`, YUView export and examples (part b of WI-4.541, §16.2.6) | S | 4 | M4.3 | WI-4.541, WI-2.584 | FR-API-002, FR-API-102 |
 | WI-4.542 | 12 §12.6 | Python metrics and BD-rate bindings | M | 4 | M4.3 | WI-4.540, WI-3.530, WI-3.533, WI-3.531, WI-3.532 | FR-API-004, FR-API-007, FR-API-104 |
-| WI-4.543 | 12 §12.6 | `ovt verify` (and the phase-4 `ovt hrd` wrapper) | M | 4 | M4.1 | WI-2.521, WI-4.105, WI-4.106, WI-4.112 | FR-CLI-014, FR-SYN-019, FR-SYN-020 |
+| WI-4.543 | 12 §12.6 | `ovt verify` (and the phase-4 `ovt hrd` wrapper) | M | 4 | M4.1 | WI-2.521, WI-2.521d, WI-4.105, WI-4.106, WI-4.112 | FR-CLI-014, FR-SYN-019, FR-SYN-020 |
 | WI-4.544 | 12 §12.6 | `ovt doctor` | M | 4 | M4.3 | WI-2.520, WI-1.407, WI-1.400, WI-2.171 | — |
 | WI-4.545 | 12 §12.6 | Python docs, examples CI and typing gate | S | 4 | M4.3 | WI-4.541, WI-4.542 | FR-API-105 |
 | WI-4.546 | 12 §12.6 | Optional: Python console panel and "Open in terminal" (MAY) | L | 4 | M4.3 | WI-4.540, WI-1.451 | — |
@@ -1006,7 +1010,7 @@ A gate is green when every automated line is green on the nightly run of the ref
 | 9 | GUI phase-2 tests (overlay toggles, Selection Info, Block Samples screenshots) green | WI-2.584 | automated |
 | 10 | CLI goldens for `analyze` (json/csv/yuview/aom-inspect) and `plugins --check` negative test | WI-2.521, WI-2.520, WI-1.510 | automated |
 | 11 | Upstream submissions recorded: libaom extension (WI-2.160), libde265 patch 0001 PR (WI-2.167) with URLs in `docs/dev/upstream.md` | WI-2.160, WI-2.167 | manual |
-| 12 | YUView loads `--format yuview` output identically (screenshot) | WI-2.521 | manual |
+| 12 | YUView loads `--format yuview` output identically (screenshot) | WI-2.521b | manual |
 | 13 | Android: overlays on the Pixel Tablet within 33 ms and a 60-frame 1080p GOP analysis within 5 s (FR-AND-014; `tests/perf/budgets.json`, D19); `bench_memory_4k_stream` ≤ 1 GiB | WI-2.168, WI-A.405 | manual/nightly |
 | 14 | Exit demo §16.1.3 lines 2–7 recorded for the three sample streams | — | manual |
 
