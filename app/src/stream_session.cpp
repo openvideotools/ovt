@@ -11,6 +11,7 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <atomic>
 #include <mutex>
 #include <span>
 #include <utility>
@@ -294,6 +295,15 @@ class SessionByteSource final : public ByteSource {
   ovt_Container* container_;
 };
 
+// Serialises the calls that use the session's ovt_Stream outside the index job (HRD trace, export calls and the Syntax
+// panel's on-demand unit syntax): chapter 12 §12.3.1 rule 4 allows one thread at a time on a stream handle.
+struct StreamGuard {
+  std::timed_mutex mutex;
+  std::atomic<bool> closed{false};  // set by close() on the GUI thread, before any handle closes
+  std::shared_ptr<StreamCoreApi> api;
+  ovt_Stream* stream = nullptr;
+};
+
 // What the job hands back to the GUI thread. Written by the worker, read after jobFinished (the job's phase is an
 // atomic written after the body returns, so the writes happen before the read).
 struct StreamSession::Result {
@@ -428,10 +438,11 @@ quint64 StreamSession::requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& r
   StreamHandles* handles = handles_.get();  // outlives the job: close() waits for it (or defers to ownerIdle)
   const quint64 id = jobs_->enqueue(
       tr("HRD trace"),
-      [api = api_, handles, request](JobContext& ctx) {
+      [api = api_, handles, request, guard = stream_guard_](JobContext& ctx) {
         if (ctx.cancelled()) {
           return OVT_E_CANCELLED;
         }
+        const std::scoped_lock lock(guard->mutex);
         request->status = api->hrd_trace(handles->stream, request->sched_sel_idx, request->nal_hrd, request->bytes);
         if (request->status != OVT_OK) {
           request->error = api->last_error();
@@ -452,10 +463,11 @@ quint64 StreamSession::requestExport(const QString& title, const std::shared_ptr
   StreamHandles* handles = handles_.get();  // outlives the job: close() waits for it (or defers to ownerIdle)
   const quint64 id = jobs_->enqueue(
       title,
-      [api = api_, handles, request](JobContext& ctx) {
+      [api = api_, handles, request, guard = stream_guard_](JobContext& ctx) {
         if (ctx.cancelled()) {
           return OVT_E_CANCELLED;
         }
+        const std::scoped_lock lock(guard->mutex);
         request->status = request->call(*api, handles->stream, handles->container, request->bytes);
         if (request->status != OVT_OK) {
           request->error = api->last_error();
@@ -505,11 +517,32 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   index_model_ = new StreamIndexModel(this);
   index_model_->setIndex(index_);
   byte_source_ = std::make_shared<SessionByteSource>(handles_->container);
+  stream_guard_ = std::make_shared<StreamGuard>();
+  stream_guard_->api = api_;
+  stream_guard_->stream = handles_->stream;
   hdr_metadata_ = QByteArray(reinterpret_cast<const char*>(result_->hdr.data()),  // NOLINT(*-reinterpret-cast)
                              static_cast<qsizetype>(result_->hdr.size()));
   hdr_unavailable_ = result_->hdr_unavailable;
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
+}
+
+std::function<std::vector<std::uint8_t>(int)> StreamSession::unitSyntaxSource() const {
+  if (!stream_guard_) {
+    return {};
+  }
+  return [guard = stream_guard_](int unit) -> std::vector<std::uint8_t> {
+    using namespace std::chrono_literals;
+    std::vector<std::uint8_t> bytes;
+    if (guard->closed || unit < 0 || !guard->mutex.try_lock_for(200ms)) {
+      return bytes;
+    }
+    const std::scoped_lock lock(std::adopt_lock, guard->mutex);
+    if (guard->closed || guard->api->unit_syntax(guard->stream, static_cast<std::uint32_t>(unit), bytes) != OVT_OK) {
+      bytes.clear();
+    }
+    return bytes;
+  };
 }
 
 std::shared_ptr<const ByteSource> StreamSession::byteSource() const {
@@ -537,6 +570,9 @@ void StreamSession::close() {
     return;
   }
   state_ = State::Closed;  // a jobFinished delivered during the wait below is ignored
+  if (stream_guard_) {
+    stream_guard_->closed = true;
+  }
   if (byte_source_) {
     byte_source_->invalidate();  // before any handle closes; holders keep an object that reads nothing
   }
@@ -726,6 +762,10 @@ void StreamSessions::update_active() {
     }
   }
   Q_EMIT activeChanged();
+}
+
+std::function<std::vector<std::uint8_t>(int)> StreamSessions::activeSyntaxSource() const {
+  return active_ != nullptr ? active_->unitSyntaxSource() : std::function<std::vector<std::uint8_t>(int)>();
 }
 
 std::shared_ptr<const ByteSource> StreamSessions::activeBytes() const {

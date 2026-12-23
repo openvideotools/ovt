@@ -118,6 +118,7 @@ struct TrackEntry {
 struct StreamHandles;
 class ByteSource;  // models/hex_model.h
 class SessionByteSource;
+struct StreamGuard;
 
 // One HRD trace request of the Buffer panel (WI-4.470): filled by the job, read by the requester once
 // StreamSession::hrdTraceFinished() names the job.
@@ -206,6 +207,10 @@ class StreamSession : public QObject {
   // Queues one export call as a job of owner() (WI-2.488); 0 when the session is not Ready. The job fills `request`;
   // exportFinished(job, status) follows on the GUI thread.
   quint64 requestExport(const QString& title, const std::shared_ptr<ExportCallRequest>& request);
+  // The on-demand syntax of units the index holds no header tree for (WI-1.457b; ovt_stream_unit_syntax, lazy trees of
+  // chapter 07 §7.4.5): the SyntaxNode bytes of a unit, or {}. Call it on the GUI thread only. It waits at most 200 ms
+  // for a job that is using the stream (an ovt_Stream is used by one thread at a time) and returns {} after close().
+  [[nodiscard]] std::function<std::vector<std::uint8_t>(int)> unitSyntaxSource() const;
   // The §11.7 close wait (tests shorten it).
   void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
 
@@ -238,6 +243,7 @@ class StreamSession : public QObject {
   std::vector<TrackEntry> tracks_;
   std::shared_ptr<const StreamIndexHandle> index_;
   std::shared_ptr<SessionByteSource> byte_source_;
+  std::shared_ptr<StreamGuard> stream_guard_;
   QByteArray hdr_metadata_;
   QString hdr_unavailable_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
@@ -276,6 +282,8 @@ class StreamSessions : public QObject {
   [[nodiscard]] StreamIndexModel* activeIndex() const;
   // The active file's bytes (the Hex panel); null while none is ready.
   [[nodiscard]] std::shared_ptr<const ByteSource> activeBytes() const;
+  // The active file's on-demand syntax source (see StreamSession::unitSyntaxSource); empty while none is ready.
+  [[nodiscard]] std::function<std::vector<std::uint8_t>(int)> activeSyntaxSource() const;
   [[nodiscard]] QString trackText() const;
   // The ovt.fb.Codec of the active file's chosen track (0 without one): the Overlay Legend's QP range follows it.
   [[nodiscard]] int activeCodec() const { return active_ != nullptr ? active_->codec() : 0; }

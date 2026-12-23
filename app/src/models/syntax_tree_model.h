@@ -102,6 +102,9 @@ class SyntaxTreeModel : public QAbstractItemModel {
   QML_ELEMENT
   Q_PROPERTY(StreamIndexModel* streamIndex READ stream_index WRITE set_stream_index NOTIFY streamIndexChanged)
   Q_PROPERTY(SelectionModel* selection READ selection WRITE set_selection NOTIFY selectionChanged)
+  // The StreamSessions singleton: units the index holds no header tree for are parsed on demand through the active
+  // session (ovt_stream_unit_syntax, WI-1.457b).
+  Q_PROPERTY(QObject* sessions READ sessions WRITE setSessions NOTIFY sessionsChanged)
   // The unit shown; follows Selection.unitIndex. -1: none.
   Q_PROPERTY(int unitIndex READ unit_index WRITE set_unit_index NOTIFY treeChanged)
   Q_PROPERTY(int unitCount READ unit_count NOTIFY streamIndexChanged)
@@ -145,6 +148,8 @@ class SyntaxTreeModel : public QAbstractItemModel {
   // Takes the index directly (tests, and callers without a StreamIndexModel). nullptr clears.
   void setHandle(std::shared_ptr<const StreamIndexHandle> handle);
   void setSyntaxSource(SyntaxSource source);
+  [[nodiscard]] QObject* sessions() const { return sessions_; }
+  void setSessions(QObject* sessions);
   // Shows a tree that belongs to no index (tests); `unit_index` is what setField reports.
   void setTree(std::shared_ptr<const SyntaxTree> tree, int unit_index = -1);
   [[nodiscard]] const std::shared_ptr<const SyntaxTree>& tree() const noexcept { return tree_; }
@@ -194,6 +199,7 @@ class SyntaxTreeModel : public QAbstractItemModel {
 
  Q_SIGNALS:
   void streamIndexChanged();
+  void sessionsChanged();
   void selectionChanged();
   void treeChanged();
   void hexValuesChanged();
@@ -205,6 +211,7 @@ class SyntaxTreeModel : public QAbstractItemModel {
 
   QPointer<StreamIndexModel> stream_index_;
   QPointer<SelectionModel> selection_;
+  QPointer<QObject> sessions_;
   std::shared_ptr<const StreamIndexHandle> handle_;
   SyntaxSource source_;
   std::shared_ptr<const SyntaxTree> tree_;
