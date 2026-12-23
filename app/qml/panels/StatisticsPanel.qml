@@ -35,7 +35,14 @@ Item {
         store: AnalysisHost.store
         frame: Selection.frameDecodeIndex
         selectionRect: Selection.selectionRect
-        Component.onCompleted: bindSessions(StreamSessions)
+        Component.onCompleted: {
+            bindSessions(StreamSessions)
+            ExportActions.statistics = stats  // File ▸ Export ▸ Statistics CSV writes this scope (WI-2.488)
+        }
+        Component.onDestruction: {
+            if (ExportActions.statistics === stats)
+                ExportActions.statistics = null
+        }
     }
 
     function statusText() {
