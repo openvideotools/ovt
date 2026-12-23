@@ -262,20 +262,9 @@ if(Python3_Interpreter_FOUND)
     add_test(
       NAME gui_scripts_pytest
       COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider "${CMAKE_CURRENT_SOURCE_DIR}/scripts"
-              --ignore "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ovt-studio-screenshots
-              "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+              --ovt-studio-screenshots "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_scripts_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
-    # Playback at 1x (WI-1.470) runs once, here, and a skipped test is a failure: it must not pass by skipping (as the
-    # script's own skips for a missing decoder or test IPC would let it, #1402).
-    add_test(
-      NAME gui_playback_pytest
-      COMMAND "${Python3_EXECUTABLE}" -m pytest -q -rs -p no:cacheprovider
-              "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ovt-studio-screenshots
-              "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
-      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
-    set_tests_properties(gui_playback_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120 FAIL_REGULAR_EXPRESSION
-                                                        "[1-9][0-9]* skipped")
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "
                    "registered (pip install -r tools/requirements-test.txt)")

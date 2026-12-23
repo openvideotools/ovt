@@ -7,7 +7,7 @@
 //    frame at its due time, in display order, and the Picture feed behind it shows every one with 0 drops.
 //  - Slower than real time: the selection keeps the clock, the feed skips frames and the drop count says how many.
 //  - Stops: end of stream, a step or jump, the active file closing; the controller never blocks on a decode.
-// The real-time record of the same chain is the Mac Mini run of docs/acceptance/wi/WI-1.470.md.
+// The real-time run on the Mac Mini (script, CTest entry and record) is WI-1.470b.
 // SPEC-ASSUMPTION(#1368): see playback_controller.h (drop counting, 60 Hz selection limit) and playback_schedule.h
 // (25 fps fallback).
 
