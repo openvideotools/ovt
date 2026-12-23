@@ -70,6 +70,22 @@ int FrameNavigator::position() const {
   return index_->positionOf(selection_->frame_decode_index());
 }
 
+bool FrameNavigator::can_move(const char* action_id) const {
+  if (!available() || selection_ == nullptr) {
+    return false;
+  }
+  const auto move = parse_move(action_id);
+  return move && navigation_target(index_->frames(), selection_->frame_decode_index(), *move).has_value();
+}
+
+bool FrameNavigator::can_step_back() const {
+  return can_move("navigate.previous");
+}
+
+bool FrameNavigator::can_step_forward() const {
+  return can_move("navigate.next");
+}
+
 void FrameNavigator::select(int decode_index) {
   selection_->selectFrame(decode_index, index_->displayIndexOf(decode_index), QString::fromLatin1(kOrigin));
 }

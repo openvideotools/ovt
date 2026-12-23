@@ -33,6 +33,10 @@ class FrameNavigator : public QObject {
   Q_PROPERTY(int frameCount READ frame_count NOTIFY stateChanged)
   // The selected frame's position in the current order, or -1 (nothing selected).
   Q_PROPERTY(int position READ position NOTIFY stateChanged)
+  // Whether ← / → would move the selection now (the Step buttons' enabled state): false at either end, and in display
+  // order when only hidden frames remain in that direction.
+  Q_PROPERTY(bool canStepBack READ can_step_back NOTIFY stateChanged)
+  Q_PROPERTY(bool canStepForward READ can_step_forward NOTIFY stateChanged)
 
  public:
   FrameNavigator();
@@ -59,6 +63,8 @@ class FrameNavigator : public QObject {
   [[nodiscard]] bool available() const;
   [[nodiscard]] int frame_count() const;
   [[nodiscard]] int position() const;
+  [[nodiscard]] bool can_step_back() const;
+  [[nodiscard]] bool can_step_forward() const;
 
  Q_SIGNALS:
   void stateChanged();
@@ -66,6 +72,7 @@ class FrameNavigator : public QObject {
  private:
   void on_active_changed();
   void select(int decode_index);
+  [[nodiscard]] bool can_move(const char* action_id) const;
 
   QPointer<StreamSessions> sessions_;
   QPointer<SelectionModel> selection_;

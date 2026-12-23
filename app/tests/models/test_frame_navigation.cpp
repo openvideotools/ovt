@@ -321,6 +321,15 @@ TEST_CASE("FrameNavigator: next and previous RAP on an HEVC clip with a CRA", "[
   rap_moves(f, 2);
 }
 
+// FR-DEC-009's AT in the lanes that have no corpus: four GOPs of the in-tree H.264 clip, so that the third RAP and
+// the missing fifth both exist.
+TEST_CASE("FrameNavigator: next RAP three times reaches the third RAP (four-GOP H.264 clip)",
+          "[fast][gui][navigate][open]") {
+  OpenFile f(container_clip("h264_4gop.264"));
+  rap_moves(f, 4);
+  CHECK(f.raps().size() == 4);
+}
+
 TEST_CASE("FrameNavigator: FR-DEC-009 AT on syn_h264_gop60_1080p", "[gui][navigate][open][needs-corpus]") {
   const std::filesystem::path clip = ovt::test::corpus_or_skip("syn_h264_gop60_1080p");
   OpenFile f(QString::fromStdString(clip.string()));

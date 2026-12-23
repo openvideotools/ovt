@@ -39,6 +39,45 @@ TestCase {
     }
 
     Component {
+        id: textFieldComponent
+
+        TextField {
+            width: 200
+            text: "frame"
+        }
+    }
+
+    Component {
+        id: containerComponent
+
+        ContainerPanel {
+            width: 900
+            height: 300
+        }
+    }
+
+    Component {
+        id: syntaxComponent
+
+        SyntaxPanel {
+            width: 900
+            height: 300
+            streamIndex: StreamSessions.activeIndex
+        }
+    }
+
+    Component {
+        id: pictureComponent
+
+        PicturePanel {
+            width: 600
+            height: 400
+            panelId: "picture"
+            shellActions: actions
+        }
+    }
+
+    Component {
         id: timelineComponent
 
         TimelinePanel {
@@ -69,6 +108,8 @@ TestCase {
         Project.closeAll()
         Selection.clearSelection("test")
         Keymap.resetAll()
+        layer.blocked = false
+        OverlayModes.setUnavailableModes(0)
         Project.openFile(clip)
         tryVerify(function () { return FrameNavigator.available }, 20000)
         StreamSessions.activeIndex.displayOrder = false
@@ -159,8 +200,13 @@ TestCase {
         forward.clicked()
         back.clicked()
         compare(FrameNavigator.position, 1)
-        box.value = 5
-        box.valueModified()
+        // The box's own Up key, as a user presses it (a QML assignment would break the value binding, which the real
+        // control never does; increase() does not emit valueModified).
+        box.contentItem.forceActiveFocus()
+        tryVerify(function () { return box.contentItem.activeFocus })
+        for (let i = 0; i < 4; ++i)
+            keyClick(Qt.Key_Up)
+        compare(box.value, 5)
         compare(FrameNavigator.position, 5)
         compare(Selection.frameDecodeIndex, StreamSessions.activeIndex.decodeIndexAt(5))
         verify(FrameNavigator.navigate("navigate.last"))
@@ -199,5 +245,119 @@ TestCase {
             compare(FrameNavigator.position, 1)
             compare(chart.selectedFrame, Selection.frameDecodeIndex)
         }
+    }
+
+    // Typing in a text control must not step frames: the TextInput claims these keys in ShortcutOverride, which this
+    // Qt version has to be shown to do (the toolbar's frame box and a plain TextField, as the Syntax search field is).
+    function test_typingInTextFieldsDoesNotStep() {
+        const box = findByName(toolBar, "frameSpinBox")
+        const field = createTemporaryObject(textFieldComponent, testCase)
+        verify(box && field)
+        verify(FrameNavigator.goToPosition(5))
+        const keys = [[Qt.Key_Left, 0], [Qt.Key_Right, 0], [Qt.Key_Home, 0], [Qt.Key_End, 0],
+                      [Qt.Key_Right, Qt.ControlModifier], [Qt.Key_Left, Qt.ControlModifier], [Qt.Key_Space, 0],
+                      [Qt.Key_Right, Qt.ShiftModifier], [Qt.Key_Period, 0]]
+        const targets = [box.contentItem, field]
+        for (let t = 0; t < targets.length; ++t) {
+            targets[t].forceActiveFocus()
+            tryVerify(function () { return targets[t].activeFocus })
+            for (let i = 0; i < keys.length; ++i) {
+                keyClick(keys[i][0], keys[i][1])
+                compare(FrameNavigator.position, 5, "target " + t + " key " + i)
+            }
+        }
+        // The box's own Up / Down still change its value (and so the frame, through onValueModified).
+        box.contentItem.forceActiveFocus()
+        keyClick(Qt.Key_Up)
+        compare(box.value, 6)
+    }
+
+    // The Picture panel focused: one → is one frame, and Space still reaches its pan mode (play/pause is disabled).
+    function test_picturePanelKeys() {
+        const panel = createTemporaryObject(pictureComponent, testCase)
+        verify(panel !== null)
+        const input = findByName(panel, "pictureInput")
+        verify(input !== null)
+        verify(FrameNavigator.goToPosition(2))
+        input.forceActiveFocus()
+        tryVerify(function () { return input.activeFocus })
+        keyClick(Qt.Key_Right)
+        compare(FrameNavigator.position, 3)
+        keyClick(Qt.Key_Left)
+        compare(FrameNavigator.position, 2)
+        verify(!actions.isEnabled("navigate.playPause"))
+        keyPress(Qt.Key_Space)
+        verify(input.spaceHeld)
+        keyRelease(Qt.Key_Space)
+        verify(!input.spaceHeld)
+        compare(FrameNavigator.position, 2)
+    }
+
+    // ← / → in the Container and Syntax trees collapse and expand the active row instead of stepping (§11.4.3).
+    function test_containerTreeArrowsExpandAndCollapse() {
+        const panel = createTemporaryObject(containerComponent, testCase)
+        verify(panel !== null)
+        tryCompare(panel.boxes, "state", "ready")
+        let row = -1
+        for (let r = 0; r < panel.boxTree.rows; ++r) {
+            if (panel.boxes.data(panel.boxTree.modelIndex(Qt.point(0, r)), ContainerTreeModel.PathRole) === "moov")
+                row = r
+        }
+        verify(row >= 0)
+        verify(FrameNavigator.goToPosition(4))
+        panel.boxTree.activeRow = row
+        panel.boxTree.forceActiveFocus()
+        tryVerify(function () { return panel.boxTree.activeFocus })
+        verify(!panel.boxTree.isExpanded(row))
+        keyClick(Qt.Key_Right)
+        tryVerify(function () { return panel.boxTree.isExpanded(row) })
+        keyClick(Qt.Key_Left)
+        tryVerify(function () { return !panel.boxTree.isExpanded(row) })
+        compare(FrameNavigator.position, 4)
+        // With no active row the key is the window's again.
+        panel.boxTree.activeRow = -1
+        keyClick(Qt.Key_Right)
+        compare(FrameNavigator.position, 5)
+    }
+
+    function test_syntaxTreeArrowsExpandAndCollapse() {
+        const panel = createTemporaryObject(syntaxComponent, testCase)
+        verify(panel !== null)
+        // The first unit of the file whose headers have a tree.
+        let found = false
+        for (let u = 0; u < 40 && !found; ++u) {
+            Selection.selectUnit(u, "test")
+            tryCompare(panel.syntaxTree, "unitIndex", u)
+            found = panel.syntaxTree.nodeCount > 0
+        }
+        verify(found)
+        tryVerify(function () { return panel.tree.rows > 0 })
+        verify(FrameNavigator.goToPosition(4))
+        const unit = Selection.unitIndex
+        panel.tree.activeRow = 0
+        panel.tree.forceActiveFocus()
+        tryVerify(function () { return panel.tree.activeFocus })
+        keyClick(Qt.Key_Right)
+        compare(FrameNavigator.position, 4)
+        keyClick(Qt.Key_Left)
+        compare(FrameNavigator.position, 4)
+        compare(Selection.unitIndex, unit)
+    }
+
+    // The shortcut layer's `enabled` binding calls Actions.isEnabled(), whose overlay-mode branch goes through an
+    // invokable that notifies nothing: the binding has to be re-evaluated when the plugin's mode set changes, which the
+    // property read of OverlayModes.mode in that branch arranges (the same shape as the layer's binding).
+    property bool f2Enabled: actions.isEnabled("overlays.mode.f2")
+
+    function test_overlayModeEnabledBindingFollowsAvailability() {
+        verify(f2Enabled)
+        OverlayModes.setUnavailableModes(1 << 1)
+        verify(!f2Enabled)
+        OverlayModes.setUnavailableModes(0)
+        verify(f2Enabled)
+        keyClick(Qt.Key_F2)
+        compare(OverlayModes.mode, 2)
+        keyClick(Qt.Key_F1)
+        compare(OverlayModes.mode, 1)
     }
 }

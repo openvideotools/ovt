@@ -34,14 +34,14 @@ ToolBar {
         ToolButton {
             objectName: "stepBackButton"
             text: "Step ◁"
-            enabled: FrameNavigator.available && FrameNavigator.position !== 0
+            enabled: FrameNavigator.canStepBack
             Accessible.name: "Step back"
             onClicked: FrameNavigator.navigate("navigate.previous")
         }
         ToolButton {
             objectName: "stepForwardButton"
             text: "Step ▷"
-            enabled: FrameNavigator.available && FrameNavigator.position < FrameNavigator.frameCount - 1
+            enabled: FrameNavigator.canStepForward
             Accessible.name: "Step forward"
             onClicked: FrameNavigator.navigate("navigate.next")
         }

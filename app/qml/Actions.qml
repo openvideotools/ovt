@@ -101,9 +101,10 @@ QtObject {
         // Every panel but the Picture can be closed and re-opened (FR-GUI-001).
         if (id.indexOf("view.panels.") === 0)
             return id !== "view.panels.picture"
-        // Analyse frame (A, WI-2.480) needs a stream with an analysis session (AnalysisHost.store).
+        // The Navigate moves (WI-1.469) work while the active file has frames.
         if (FrameNavigator.handles(id))
             return FrameNavigator.available
+        // Analyse frame (A, WI-2.480) needs a stream with an analysis session (AnalysisHost.store).
         if (id === "analysis.frame")
             return AnalysisHost.store !== null
         // Dual view needs a picture to show twice, and the picture host (Qt 6.7).
@@ -117,7 +118,9 @@ QtObject {
             return HdrMonitor.available
         // Overlay modes the plugin cannot serve stay visible but disabled ("n/a (plugin)", WI-2.481).
         if (id.indexOf("overlays.mode.f") === 0)
-            return OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
+            // modeAvailable() is invokable and notifies nothing; mode is a property of the same `changed` signal as
+            // setUnavailableModes(), so a binding that calls isEnabled() (the shortcut layer's) is re-evaluated with it.
+            return OverlayModes.mode >= 1 && OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
         return enabledIds.indexOf(id) >= 0
     }
 
