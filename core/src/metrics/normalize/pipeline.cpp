@@ -11,6 +11,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <string>
 #include <utility>
 
@@ -141,6 +142,40 @@ bool resolve_unspecified(ovt_ColorDescription& c, uint8_t chroma_format, const A
     assumed = true;
   }
   return assumed;
+}
+
+// Copies a plane into an aligned buffer with an aligned stride (zimg_stride of the row length).
+const uint8_t* stage_aligned(const uint8_t* src, ptrdiff_t stride, size_t row_bytes, uint32_t rows,
+                             std::vector<uint8_t>& buf) {
+  const size_t row = zimg_stride(row_bytes);
+  uint8_t* copy = zimg_alloc(buf, row * rows);
+  for (uint32_t y = 0; y < rows; ++y) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): y < rows, inside both planes
+    std::memcpy(copy + (y * row), src + (static_cast<ptrdiff_t>(y) * stride), row_bytes);
+  }
+  return copy;
+}
+
+// Fills zimg's source planes in zimg's order, staging any plane that is not 64-byte aligned.
+void gather_sources(const PictureView& v, const std::array<uint8_t, 3>& order, uint32_t in_bytes,
+                    std::array<std::vector<uint8_t>, 3>& staging, ConstPlanes& sp) {
+  for (uint8_t i = 0; i < v.planes(); ++i) {
+    const uint8_t p = order.at(i);
+    const uint8_t* src = v.data.at(p);
+    ptrdiff_t stride = v.stride.at(p);
+    if (!zimg_aligned(src, stride)) {  // a cropped view or a decoder stride
+      const size_t row_bytes = static_cast<size_t>(v.plane_w.at(p)) * in_bytes;
+      src = stage_aligned(src, stride, row_bytes, v.plane_h.at(p), staging.at(p));
+      stride = static_cast<ptrdiff_t>(zimg_stride(row_bytes));
+    }
+    sp.data.at(i) = src;
+    sp.stride.at(i) = stride;
+  }
+}
+
+// True when zimg sees this format as RGB and the picture stores it as G,B,R (H.273 matrix 0).
+bool gbr_order(const ZimgFormat& f) noexcept {
+  return f.matrix == 0 && f.chroma_format == 3;
 }
 
 ZimgFormat zimg_format_of(const PictureView& v) {
@@ -510,18 +545,23 @@ Result<void> NormalizationPipeline::normalize_one(const PictureView& in, const s
     set_geometry(next, df.width, df.height, df.chroma_format);
     ConstPlanes sp;
     MutPlanes dp;
+    // zimg's RGB planes are R,G,B; matrix 0 (H.273 GBR) stores G,B,R. zimg plane i is picture plane order[i].
+    constexpr std::array<uint8_t, 3> kIdentity{0, 1, 2};
+    constexpr std::array<uint8_t, 3> kGbr{2, 0, 1};
+    const auto& dst_order = gbr_order(df) ? kGbr : kIdentity;
+    const auto& src_order = gbr_order(plan.graph->src_format()) ? kGbr : kIdentity;
+    std::array<uint8_t*, 3> dbuf{};
     for (uint8_t p = 0; p < next.planes(); ++p) {
-      const size_t row = static_cast<size_t>(next.plane_w.at(p)) * in_bytes;
-      out.zimg_.at(p).assign(row * next.plane_h.at(p), 0);
-      next.data.at(p) = out.zimg_.at(p).data();
+      const size_t row = zimg_stride(static_cast<size_t>(next.plane_w.at(p)) * in_bytes);
+      dbuf.at(p) = zimg_alloc(out.zimg_.at(p), row * next.plane_h.at(p));
+      next.data.at(p) = dbuf.at(p);
       next.stride.at(p) = static_cast<ptrdiff_t>(row);
-      dp.data.at(p) = out.zimg_.at(p).data();
-      dp.stride.at(p) = static_cast<ptrdiff_t>(row);
     }
-    for (uint8_t p = 0; p < v.planes(); ++p) {
-      sp.data.at(p) = v.data.at(p);
-      sp.stride.at(p) = v.stride.at(p);
+    for (uint8_t i = 0; i < next.planes(); ++i) {
+      dp.data.at(i) = dbuf.at(dst_order.at(i));
+      dp.stride.at(i) = next.stride.at(dst_order.at(i));
     }
+    gather_sources(v, src_order, in_bytes, out.zimg_in_, sp);
     auto st = plan.graph->process(sp, dp, out.tmp_);
     if (!st) {
       return st;
