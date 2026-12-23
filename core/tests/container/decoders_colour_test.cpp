@@ -214,7 +214,7 @@ iso::WalkResult walk_bytes(const Bytes& file) {
 // ---- registration ----
 
 TEST_CASE("every group C part 2 row has a decoder under a sample entry and as an item property",
-          "[container][decoders][colour]") {
+          "[container][decoders][colour][fast]") {
   for (const std::string_view cc :
        {"btrt", "pasp", "clap", "colr", "mdcv", "clli", "cclv", "dvcC", "dvvC", "dvwC", "fiel", "srat"}) {
     INFO(cc);
@@ -234,7 +234,7 @@ TEST_CASE("every group C part 2 row has a decoder under a sample entry and as an
 
 // ---- AT1: HDR10 colr / mdcv / clli ----
 
-TEST_CASE("colr nclx: H.273 names, PQ transfer and the range flag", "[container][decoders][colour]") {
+TEST_CASE("colr nclx: H.273 names, PQ transfer and the range flag", "[container][decoders][colour][fast]") {
   const Decoded d = run("colr", nclx(9, 16, 9, false));
   REQUIRE(d.found);
   CHECK(field(d.node, "colour_type").svalue == "nclx");
@@ -257,7 +257,7 @@ TEST_CASE("colr nclx: H.273 names, PQ transfer and the range flag", "[container]
 }
 
 TEST_CASE("mdcv: chromaticities, luminance in cd/m² and the mastering display named by chromaticity",
-          "[container][decoders][colour]") {
+          "[container][decoders][colour][fast]") {
   const Decoded d = run("mdcv", mdcv_recipe10());
   REQUIRE(d.found);
   CHECK(field(d.node, "display_primaries").svalue == "P3-D65");
@@ -294,7 +294,7 @@ TEST_CASE("mdcv: chromaticities, luminance in cd/m² and the mastering display n
   CHECK(field(o.node, "display_primaries/display_primaries[2]").svalue == "green");
 }
 
-TEST_CASE("clli: content light levels in cd/m²", "[container][decoders][colour]") {
+TEST_CASE("clli: content light levels in cd/m²", "[container][decoders][colour][fast]") {
   const Decoded d = run("clli", cat({be(1000, 2), be(400, 2)}));
   CHECK(field(d.node, "max_content_light_level").uvalue == 1000);
   CHECK(field(d.node, "max_content_light_level").svalue == "1000 cd/m²");
@@ -302,7 +302,7 @@ TEST_CASE("clli: content light levels in cd/m²", "[container][decoders][colour]
   check_contiguous(d);
 }
 
-TEST_CASE("AT1: an HDR10 hvc1 entry with colr, mdcv and clli is walked and decoded", "[container][decoders][colour]") {
+TEST_CASE("AT1: an HDR10 hvc1 entry with colr, mdcv and clli is walked and decoded", "[container][decoders][colour][fast]") {
   const Bytes entry = visual_entry(1920, 1080,
                                    cat({box("colr", nclx(9, 16, 9, false)), box("mdcv", mdcv_recipe10()),
                                         box("clli", cat({be(1000, 2), be(400, 2)}))}));
@@ -360,7 +360,7 @@ TEST_CASE("AT1 on the recipe-10 corpus file syn_h265_main10_pq_hdr.mp4",
   CHECK(field(*clli, "max_content_light_level").uvalue == 1000);
 }
 
-TEST_CASE("cclv: presence flags, primaries and luminance in 10^-7 cd/m²", "[container][decoders][colour]") {
+TEST_CASE("cclv: presence flags, primaries and luminance in 10^-7 cd/m²", "[container][decoders][colour][fast]") {
   // reserved u(2)=0, cancel 0, persistence 1, primaries 1, min 1, max 1, avg 0.
   const Bytes payload = cat({be(0b00011110, 1), be(35400, 4), be(14600, 4), be(8500, 4), be(39850, 4), be(6550, 4),
                              be(2300, 4), be(500, 4), be(10000000000ULL & 0xFFFFFFFFU, 4)});
@@ -379,7 +379,7 @@ TEST_CASE("cclv: presence flags, primaries and luminance in 10^-7 cd/m²", "[con
   CHECK(child(only_max.node.fields, "ccv_primaries") == nullptr);
 }
 
-TEST_CASE("mdcv cut short keeps the fields before the cut", "[container][decoders][colour]") {
+TEST_CASE("mdcv cut short keeps the fields before the cut", "[container][decoders][colour][fast]") {
   Bytes payload = mdcv_recipe10();
   payload.resize(16);
   const Decoded d = run("mdcv", payload);
@@ -391,7 +391,7 @@ TEST_CASE("mdcv cut short keeps the fields before the cut", "[container][decoder
 // ---- AT2: Dolby Vision ----
 
 // SPEC-ASSUMPTION(#677): no ISOBMFF dv_p81.mp4 corpus entry exists; AT2 uses a synthetic dvvC record.
-TEST_CASE("AT2: dvvC profile 8.1 is HDR10 compatible", "[container][decoders][colour]") {
+TEST_CASE("AT2: dvvC profile 8.1 is HDR10 compatible", "[container][decoders][colour][fast]") {
   const Decoded d = run("dvvC", dovi(8, 6, 1));
   REQUIRE(d.found);
   CHECK(field(d.node, "dv_version_major").uvalue == 1);
@@ -408,7 +408,7 @@ TEST_CASE("AT2: dvvC profile 8.1 is HDR10 compatible", "[container][decoders][co
   check_contiguous(d);
 }
 
-TEST_CASE("Dolby Vision: CNT-5020 when the box type does not fit the profile", "[container][decoders][colour]") {
+TEST_CASE("Dolby Vision: CNT-5020 when the box type does not fit the profile", "[container][decoders][colour][fast]") {
   CHECK(has_code(run("dvcC", dovi(8, 6, 1)).node, "CNT-5020"));
   CHECK(has_code(run("dvvC", dovi(5, 6, 0)).node, "CNT-5020"));
   const Decoded p5 = run("dvcC", dovi(5, 6, 0));
@@ -422,7 +422,7 @@ TEST_CASE("Dolby Vision: CNT-5020 when the box type does not fit the profile", "
 // ---- AT3: QuickTime nclc ----
 
 TEST_CASE("AT3: a .mov with an nclc colr decodes three fields and no full_range_flag",
-          "[container][decoders][colour]") {
+          "[container][decoders][colour][fast]") {
   const Bytes entry = visual_entry(1920, 1080, box("colr", nclc(1, 1, 1)));
   const iso::WalkResult mov = walk_bytes(file_with_entry(entry, "qt  "));
   const BoxNodeT* colr = find_box(mov.top_level, "colr");
@@ -456,7 +456,7 @@ Bytes icc_profile(const Bytes& desc_tag, uint8_t major) {
   return cat({header, table, desc_tag});
 }
 
-TEST_CASE("colr rICC / prof: the profile bytes with an ICC header preview", "[container][decoders][colour]") {
+TEST_CASE("colr rICC / prof: the profile bytes with an ICC header preview", "[container][decoders][colour][fast]") {
   const Bytes v2_desc = cat({str("desc"), zeros(4), be(11, 4), str("Display P3"), be(0, 1), zeros(3)});
   const Decoded v2 = run("colr", cat({str("prof"), icc_profile(v2_desc, 2)}));
   CHECK(field(v2.node, "ICC_profile").kind == SyntaxValueKind::Bytes);
@@ -479,7 +479,7 @@ TEST_CASE("colr rICC / prof: the profile bytes with an ICC header preview", "[co
 
 // ---- pasp, clap, btrt, fiel, srat ----
 
-TEST_CASE("pasp: PAR, and DAR from the enclosing sample entry", "[container][decoders][colour]") {
+TEST_CASE("pasp: PAR, and DAR from the enclosing sample entry", "[container][decoders][colour][fast]") {
   const Decoded alone = run("pasp", cat({be(16, 4), be(11, 4)}));
   CHECK(field(alone.node, "hSpacing").uvalue == 16);
   CHECK(field(alone.node, "pixel_aspect_ratio.derived").svalue == "16:11");
@@ -500,7 +500,7 @@ Bytes clap(uint32_t w, uint32_t h, int32_t ho, int32_t vo, uint32_t d = 1) {
               be(static_cast<uint32_t>(vo), 4), be(d, 4)});
 }
 
-TEST_CASE("clap: the clean aperture rectangle and CNT-1023", "[container][decoders][colour]") {
+TEST_CASE("clap: the clean aperture rectangle and CNT-1023", "[container][decoders][colour][fast]") {
   const auto rect = [](const Bytes& payload) {
     const iso::WalkResult w = walk_bytes(file_with_entry(visual_entry(1920, 1088, box("clap", payload))));
     const BoxNodeT* c = find_box(w.top_level, "clap");
@@ -521,7 +521,7 @@ TEST_CASE("clap: the clean aperture rectangle and CNT-1023", "[container][decode
   CHECK(has_code(zero.node, "CNT-1023"));
 }
 
-TEST_CASE("btrt, fiel and srat", "[container][decoders][colour]") {
+TEST_CASE("btrt, fiel and srat", "[container][decoders][colour][fast]") {
   const Decoded b = run("btrt", cat({be(13941, 4), be(372144, 4), be(240856, 4)}));
   CHECK(field(b.node, "bufferSizeDB").svalue == "13941 bytes");
   CHECK(field(b.node, "maxBitrate").svalue == "372.144 kbit/s");

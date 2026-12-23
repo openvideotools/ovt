@@ -100,7 +100,7 @@ StreamTiming timing(size_t n, int64_t tick_num, int64_t ticks_per_s, int64_t fir
 
 }  // namespace
 
-TEST_CASE("normalize: 8-bit promoted to 10-bit equals the 10-bit samples (WI-3.301 AT1)", "[metrics][normalize]") {
+TEST_CASE("normalize: 8-bit promoted to 10-bit equals the 10-bit samples (WI-3.301 AT1)", "[metrics][normalize][fast]") {
   Pic p8 = make_pic(35, 21, 8, 1, 7);
   // The same content as 10-bit: every 8-bit sample times four.
   Pic p10 = make_pic(35, 21, 10, 1, 9);
@@ -137,7 +137,7 @@ TEST_CASE("normalize: 8-bit promoted to 10-bit equals the 10-bit samples (WI-3.3
   REQUIRE(d.planes().data[0] == p10.view.data[0]);
 }
 
-TEST_CASE("normalize: scalar and Highway bit-depth kernels are bit-identical", "[metrics][normalize]") {
+TEST_CASE("normalize: scalar and Highway bit-depth kernels are bit-identical", "[metrics][normalize][fast]") {
   struct Restore {
     ~Restore() { hwy::SetSupportedTargetsForTest(0); }
   } restore;
@@ -185,7 +185,7 @@ TEST_CASE("normalize: scalar and Highway bit-depth kernels are bit-identical", "
   }
 }
 
-TEST_CASE("normalize: bit-depth rules", "[metrics][normalize]") {
+TEST_CASE("normalize: bit-depth rules", "[metrics][normalize][fast]") {
   auto t = resolve_bit_depth(BitDepthRule::PromoteLower, 10, 8, 12);
   REQUIRE(t.has_value());
   REQUIRE(t.value().ref == 12);
@@ -222,7 +222,7 @@ TEST_CASE("normalize: bit-depth rules", "[metrics][normalize]") {
   }
 }
 
-TEST_CASE("normalize: crop by pointer offsets", "[metrics][normalize]") {
+TEST_CASE("normalize: crop by pointer offsets", "[metrics][normalize][fast]") {
   Pic p = make_pic(64, 48, 8, 1, 4, 16);
   p.view.crop_left = 4;
   p.view.crop_top = 2;
@@ -276,7 +276,7 @@ TEST_CASE("normalize: crop by pointer offsets", "[metrics][normalize]") {
 }
 
 TEST_CASE("normalize: chroma formats that differ are refused unless chroma_upsample is always",
-          "[metrics][normalize]") {
+          "[metrics][normalize][fast]") {
   const Pic a = make_pic(32, 32, 8, 1, 1);
   const Pic b = make_pic(32, 32, 8, 2, 2);
   NormalizeConfig cfg;
@@ -288,7 +288,7 @@ TEST_CASE("normalize: chroma formats that differ are refused unless chroma_upsam
 }
 
 TEST_CASE("normalize: config from the resolved NormalizationConfig and the applied description",
-          "[metrics][normalize]") {
+          "[metrics][normalize][fast]") {
   auto def = resolve_normalization_config("{}");
   REQUIRE(def.has_value());
   auto cfg = normalize_config_from_json(def.value());
@@ -331,7 +331,7 @@ TEST_CASE("normalize: config from the resolved NormalizationConfig and the appli
   REQUIRE(pipe.value().applied()["dist"]["fps"] == 25.0);
 }
 
-TEST_CASE("pairing: by display index with offset_frames", "[metrics][normalize]") {
+TEST_CASE("pairing: by display index with offset_frames", "[metrics][normalize][fast]") {
   const StreamTiming ref = timing(10, 1000, 30000);
   const StreamTiming dist = timing(6, 1000, 30000);
   PairingConfig cfg;
@@ -363,7 +363,7 @@ TEST_CASE("pairing: by display index with offset_frames", "[metrics][normalize]"
   REQUIRE(rep.skipped_dist_frames == 2);
 }
 
-TEST_CASE("pairing: frame rate is the median pts delta, not the nominal rate", "[metrics][normalize]") {
+TEST_CASE("pairing: frame rate is the median pts delta, not the nominal rate", "[metrics][normalize][fast]") {
   StreamTiming t = timing(100, 1000, 30000);
   t.pts_seconds[50] += 0.004;  // one jittered frame moves two deltas, the median ignores it
   REQUIRE(median_frame_rate(t) > 29.99);
@@ -371,7 +371,7 @@ TEST_CASE("pairing: frame rate is the median pts delta, not the nominal rate", "
   REQUIRE(median_frame_rate(timing(1, 1000, 30000)) == 0.0);
 }
 
-TEST_CASE("pairing: 29.97 against 30 fps skips one reference frame in 1000 (WI-3.301 AT2)", "[metrics][normalize]") {
+TEST_CASE("pairing: 29.97 against 30 fps skips one reference frame in 1000 (WI-3.301 AT2)", "[metrics][normalize][fast]") {
   const StreamTiming ref = timing(1000, 1000, 30000);  // 30 fps
   const StreamTiming dist = timing(999, 1001, 30000);  // 30000/1001 fps, the same 33.33 s
   PairingConfig cfg;
@@ -394,7 +394,7 @@ TEST_CASE("pairing: 29.97 against 30 fps skips one reference frame in 1000 (WI-3
   REQUIRE(rep.paired_frames == 999);
 }
 
-TEST_CASE("pairing: policy refuse reports VQ-FPS-0001 (WI-3.301 AT3)", "[metrics][normalize]") {
+TEST_CASE("pairing: policy refuse reports VQ-FPS-0001 (WI-3.301 AT3)", "[metrics][normalize][fast]") {
   const StreamTiming ref = timing(1000, 1000, 30000);
   const StreamTiming dist = timing(999, 1001, 30000);
   PairingConfig cfg;
@@ -406,7 +406,7 @@ TEST_CASE("pairing: policy refuse reports VQ-FPS-0001 (WI-3.301 AT3)", "[metrics
   REQUIRE(plan_frame_pairs(ref, timing(1000, 1000, 30000), cfg).has_value());
 }
 
-TEST_CASE("pairing: resample_to_reference repeats and drops distorted frames", "[metrics][normalize]") {
+TEST_CASE("pairing: resample_to_reference repeats and drops distorted frames", "[metrics][normalize][fast]") {
   const StreamTiming ref = timing(60, 1000, 30000);   // 30 fps
   const StreamTiming dist = timing(30, 2000, 30000);  // 15 fps
   PairingConfig cfg;
@@ -423,7 +423,7 @@ TEST_CASE("pairing: resample_to_reference repeats and drops distorted frames", "
   REQUIRE(p.pairs[59].second == 29);
 }
 
-TEST_CASE("pairing: match_timestamps applies the offset as a time shift", "[metrics][normalize]") {
+TEST_CASE("pairing: match_timestamps applies the offset as a time shift", "[metrics][normalize][fast]") {
   // 24 fps reference, 25 fps distorted missing the first 12 reference frames (offset +12).
   const StreamTiming ref = timing(240, 1250, 30000);   // 24 fps
   const StreamTiming dist = timing(150, 1200, 30000);  // 25 fps

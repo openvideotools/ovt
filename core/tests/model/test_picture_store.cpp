@@ -100,7 +100,7 @@ bool has_frame(PictureStore& store, int decode_index) {
 
 }  // namespace
 
-TEST_CASE("WI-0.087 AT1: the plane budget keeps the 4 most recent 1080p frames", "[model][picture_store]") {
+TEST_CASE("WI-0.087 AT1: the plane budget keeps the 4 most recent 1080p frames", "[model][picture_store][fast]") {
   PictureStore store(PictureStore::Limits{});
   const auto planes = planes_1080p();
   for (int f = 0; f < 5; ++f) {
@@ -119,7 +119,7 @@ TEST_CASE("WI-0.087 AT1: the plane budget keeps the 4 most recent 1080p frames",
   CHECK(s.plane_bytes == 4ULL * (1920 * 1080 + 2 * 960 * 540));
 }
 
-TEST_CASE("PictureStore LRU order follows the last access, not the insertion", "[model][picture_store]") {
+TEST_CASE("PictureStore LRU order follows the last access, not the insertion", "[model][picture_store][fast]") {
   PictureStore store(PictureStore::Limits{});
   const auto p = make_plane(64, 64);
   for (int f = 0; f < 4; ++f) {
@@ -137,7 +137,7 @@ TEST_CASE("PictureStore LRU order follows the last access, not the insertion", "
   CHECK(store.stats().plane_frames == 4);
 }
 
-TEST_CASE("WI-0.087 AT2: a pinned frame survives 5 more frames", "[model][picture_store]") {
+TEST_CASE("WI-0.087 AT2: a pinned frame survives 5 more frames", "[model][picture_store][fast]") {
   PictureStore store(PictureStore::Limits{});
   const auto planes = planes_1080p();
   for (int f = 0; f < 4; ++f) {  // the budget is full
@@ -167,7 +167,7 @@ TEST_CASE("WI-0.087 AT2: a pinned frame survives 5 more frames", "[model][pictur
   CHECK(store.get(id(0, 0)) == nullptr);
 }
 
-TEST_CASE("PictureStore pins are counted per blob_id and may precede the put", "[model][picture_store]") {
+TEST_CASE("PictureStore pins are counted per blob_id and may precede the put", "[model][picture_store][fast]") {
   PictureStore store(
       PictureStore::Limits{.analysis_frames = 64, .plane_frames = 1, .map_frames = 16, .hard_cap_bytes = 1ULL << 30U});
   const auto p = make_plane(16, 16);
@@ -186,7 +186,7 @@ TEST_CASE("PictureStore pins are counted per blob_id and may precede the put", "
   CHECK_THROWS_AS(store.pin("not-a-blob-id"), std::invalid_argument);
 }
 
-TEST_CASE("WI-0.087 AT3: an 8K 10-bit frame over a 64 MiB cap throws NoMemError", "[model][picture_store]") {
+TEST_CASE("WI-0.087 AT3: an 8K 10-bit frame over a 64 MiB cap throws NoMemError", "[model][picture_store][fast]") {
   PictureStore store(
       PictureStore::Limits{.analysis_frames = 64, .plane_frames = 4, .map_frames = 16, .hard_cap_bytes = 64ULL << 20U});
   // 7680×4320 4:2:0 10-bit: Y 66.4 MB + U 16.6 MB + V 16.6 MB ≈ 100 MB. Frames are accounted as a whole, so
@@ -236,7 +236,7 @@ TEST_CASE("WI-0.087 AT3: an 8K 10-bit frame over a 64 MiB cap throws NoMemError"
   CHECK(store.get(id(0, 0)) != nullptr);
 }
 
-TEST_CASE("PictureStore refuses to evict pinned frames to make room", "[model][picture_store]") {
+TEST_CASE("PictureStore refuses to evict pinned frames to make room", "[model][picture_store][fast]") {
   // Cap 1 MiB, soft trim at 0.6 MiB; 400 KiB frames.
   PictureStore store(
       PictureStore::Limits{.analysis_frames = 64, .plane_frames = 4, .map_frames = 16, .hard_cap_bytes = 1ULL << 20U});
@@ -257,7 +257,7 @@ TEST_CASE("PictureStore refuses to evict pinned frames to make room", "[model][p
   CHECK(store.get(id(3, 0)) == nullptr);
 }
 
-TEST_CASE("PictureStore copies into 64-byte aligned rows, or adopts memory without a copy", "[model][picture_store]") {
+TEST_CASE("PictureStore copies into 64-byte aligned rows, or adopts memory without a copy", "[model][picture_store][fast]") {
   PictureStore store(PictureStore::Limits{});
   const auto p = make_plane(33, 5, SampleFormat::U16LE, 10, 1);  // 66-byte rows → stride 128
   const auto blob = store.put(id(0, 1), p.view);
@@ -302,7 +302,7 @@ TEST_CASE("PictureStore copies into 64-byte aligned rows, or adopts memory witho
   CHECK_THROWS_AS(store.put(id(2, 0), src, std::move(other)), std::invalid_argument);  // data elsewhere
 }
 
-TEST_CASE("PictureStore rejects malformed blob_ids, views and limits", "[model][picture_store]") {
+TEST_CASE("PictureStore rejects malformed blob_ids, views and limits", "[model][picture_store][fast]") {
   PictureStore store(PictureStore::Limits{});
   const auto p = make_plane(8, 8);
   CHECK_THROWS_AS(store.put("abc/0/recon/y", p.view), std::invalid_argument);
@@ -324,7 +324,7 @@ TEST_CASE("PictureStore rejects malformed blob_ids, views and limits", "[model][
   CHECK(store.stats().resident_bytes == 0);
 }
 
-TEST_CASE("PictureStore replaces a blob with the same id and accounts its bytes once", "[model][picture_store]") {
+TEST_CASE("PictureStore replaces a blob with the same id and accounts its bytes once", "[model][picture_store][fast]") {
   PictureStore store(PictureStore::Limits{});
   const auto small = make_plane(64, 1);
   const auto big = make_plane(64, 2);
@@ -338,7 +338,7 @@ TEST_CASE("PictureStore replaces a blob with the same id and accounts its bytes 
   CHECK(s.evictions == 0);
 }
 
-TEST_CASE("PictureStore metric maps and FrameAnalysis buffers have their own budgets", "[model][picture_store]") {
+TEST_CASE("PictureStore metric maps and FrameAnalysis buffers have their own budgets", "[model][picture_store][fast]") {
   PictureStore store(
       PictureStore::Limits{.analysis_frames = 2, .plane_frames = 1, .map_frames = 2, .hard_cap_bytes = 1ULL << 30U});
   const auto p = make_plane(16, 16, SampleFormat::U8, 8, 0);
@@ -368,7 +368,7 @@ TEST_CASE("PictureStore metric maps and FrameAnalysis buffers have their own bud
 }
 
 TEST_CASE("PictureStore reports evicted planes to the callback; holders keep evicted blobs alive",
-          "[model][picture_store]") {
+          "[model][picture_store][fast]") {
   PictureStore store(
       PictureStore::Limits{.analysis_frames = 64, .plane_frames = 1, .map_frames = 16, .hard_cap_bytes = 1ULL << 30U});
   std::vector<std::string> reported;
@@ -388,7 +388,7 @@ TEST_CASE("PictureStore reports evicted planes to the callback; holders keep evi
   CHECK(reported.size() == 2);
 }
 
-TEST_CASE("WI-0.087 AT4: 8 threads put and get concurrently", "[model][picture_store][threads]") {
+TEST_CASE("WI-0.087 AT4: 8 threads put and get concurrently", "[model][picture_store][threads][fast]") {
   // Run under the linux-x64-tsan preset for the race check; under other presets it checks consistency.
   PictureStore store(
       PictureStore::Limits{.analysis_frames = 8, .plane_frames = 4, .map_frames = 4, .hard_cap_bytes = 64ULL << 20U});

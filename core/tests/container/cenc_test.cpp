@@ -264,7 +264,7 @@ uint64_t sum_of(const ovt::fb::SampleEncryptionT& s) {
 
 }  // namespace
 
-TEST_CASE("cenc: a range of samples is built on request", "[container][cenc]") {
+TEST_CASE("cenc: a range of samples is built on request", "[container][cenc][fast]") {
   MoovSpec m;
   m.samples = {{filled(8, 1), {{5, 59}}, 64}, {filled(8, 2), {{5, 59}}, 64}, {filled(8, 3), {{5, 59}}, 64}};
   const Opened o(moov_file(m));
@@ -276,7 +276,7 @@ TEST_CASE("cenc: a range of samples is built on request", "[container][cenc]") {
   CHECK(encryption_of(o.c, 2, 99)->samples.size() == 1);
 }
 
-TEST_CASE("cenc: a subsample that protects the NAL length and header raises CNT-6007", "[container][cenc]") {
+TEST_CASE("cenc: a subsample that protects the NAL length and header raises CNT-6007", "[container][cenc][fast]") {
   // sample 0: the first subsample of the NAL keeps its 5 header bytes clear, the continuation starts inside the NAL
   // with BytesOfClearData == 0 (legal); sample 1: the first subsample protects byte 0 of the NAL.
   MoovSpec m;
@@ -293,7 +293,7 @@ TEST_CASE("cenc: a subsample that protects the NAL length and header raises CNT-
   CHECK(n == 1);
 }
 
-TEST_CASE("cenc: an HEVC subsample must keep the two NAL header bytes clear", "[container][cenc]") {
+TEST_CASE("cenc: an HEVC subsample must keep the two NAL header bytes clear", "[container][cenc][fast]") {
   // length_size 4: 5 clear bytes cover the AVC header (1 byte) but not the second byte of the HEVC header.
   const auto n6007 = [](bool hevc, uint16_t clear) {
     MoovSpec m;
@@ -308,7 +308,7 @@ TEST_CASE("cenc: an HEVC subsample must keep the two NAL header bytes clear", "[
   CHECK(n6007(true, 6) == 0);
 }
 
-TEST_CASE("cenc: a fragment's senc gives the IVs, subsamples and entry offsets", "[container][cenc]") {
+TEST_CASE("cenc: a fragment's senc gives the IVs, subsamples and entry offsets", "[container][cenc][fast]") {
   FragSpec f;
   f.samples = {{filled(8, 7), {{5, 59}}, 64}, {filled(8, 9), {{5, 20}, {0, 39}}, 64}};
   const Bytes file = fragmented_file(f);
@@ -331,7 +331,7 @@ TEST_CASE("cenc: a fragment's senc gives the IVs, subsamples and entry offsets",
   CHECK(codes(*info).empty());
 }
 
-TEST_CASE("cenc: cbcs uses the constant IV and the 1:9 pattern shades 16 bytes in every 160", "[container][cenc]") {
+TEST_CASE("cenc: cbcs uses the constant IV and the 1:9 pattern shades 16 bytes in every 160", "[container][cenc][fast]") {
   MoovSpec m;
   m.scheme = "cbcs";
   m.tenc = tenc_cbcs(1, 9, filled(16, 0x5A));
@@ -360,7 +360,7 @@ TEST_CASE("cenc: cbcs uses the constant IV and the 1:9 pattern shades 16 bytes i
   }
 }
 
-TEST_CASE("cenc: a seig entry of the stbl makes a sample unprotected", "[container][cenc]") {
+TEST_CASE("cenc: a seig entry of the stbl makes a sample unprotected", "[container][cenc][fast]") {
   // sgpd v1 (default_length 20) with one entry isProtected 0, and an sbgp mapping sample 1 to it.
   const Bytes seig_entry = cat({be(0, 1), be(0, 1), be(0, 1), be(0, 1), kKid});
   const Bytes sgpd = box("sgpd", full(1, 0, cat({str("seig"), be(20, 4), be(1, 4), seig_entry})));
@@ -379,7 +379,7 @@ TEST_CASE("cenc: a seig entry of the stbl makes a sample unprotected", "[contain
   CHECK(info->samples[1]->subsamples.empty());
 }
 
-TEST_CASE("cenc: findings", "[container][cenc]") {
+TEST_CASE("cenc: findings", "[container][cenc][fast]") {
   MoovSpec m;
   SECTION("a subsample sum that differs from the sample size (CNT-6002)") {
     m.samples = {{filled(8, 1), {{5, 50}}, 64}};
@@ -428,7 +428,7 @@ TEST_CASE("cenc: findings", "[container][cenc]") {
   }
 }
 
-TEST_CASE("cenc: a track without encryption has no scheme and no samples", "[container][cenc]") {
+TEST_CASE("cenc: a track without encryption has no scheme and no samples", "[container][cenc][fast]") {
   const Bytes plain_entry = box("avc1", filled(78, 0));
   const Bytes moov = box("moov", cat({trak(plain_entry, empty_tables()), trex()}));
   const Opened o(cat({ftyp(), moov}));
@@ -437,7 +437,7 @@ TEST_CASE("cenc: a track without encryption has no scheme and no samples", "[con
   CHECK(info->samples.empty());
 }
 
-TEST_CASE("cenc: sample_clear_protected_ranges", "[container][cenc]") {
+TEST_CASE("cenc: sample_clear_protected_ranges", "[container][cenc][fast]") {
   ovt::fb::SampleEncryptionT s;
   s.is_protected = true;
   s.scheme = "cenc";
@@ -502,7 +502,7 @@ TEST_CASE("cenc: sample_clear_protected_ranges", "[container][cenc]") {
   }
 }
 
-TEST_CASE("cenc: a senc without tenc infers its IV size (CNT-6014)", "[container][cenc]") {
+TEST_CASE("cenc: a senc without tenc infers its IV size (CNT-6014)", "[container][cenc][fast]") {
   const Bytes entry = box("avc1", filled(78, 0));
   const Bytes moov = box("moov", cat({trak(entry, empty_tables()), trex()}));
   const Bytes senc = box("senc", full(0, 0, cat({be(2, 4), filled(8, 1), filled(8, 2)})));
@@ -517,7 +517,7 @@ TEST_CASE("cenc: a senc without tenc infers its IV size (CNT-6014)", "[container
   CHECK(has(*info, "CNT-6014"));
 }
 
-TEST_CASE("cenc: a senc that does not fit the tenc IV size uses the inferred size (CNT-6014)", "[container][cenc]") {
+TEST_CASE("cenc: a senc that does not fit the tenc IV size uses the inferred size (CNT-6014)", "[container][cenc][fast]") {
   // tenc says 16-byte IVs, the records were written with 8-byte IVs.
   FragSpec f;
   f.tenc = tenc_v0(1, 16);
@@ -538,7 +538,7 @@ TEST_CASE("cenc: a senc that does not fit the tenc IV size uses the inferred siz
   CHECK_FALSE(has(*encryption_of(ok.c), "CNT-6014"));
 }
 
-TEST_CASE("cenc: a senc whose IV size cannot be inferred raises CNT-6001", "[container][cenc]") {
+TEST_CASE("cenc: a senc whose IV size cannot be inferred raises CNT-6001", "[container][cenc][fast]") {
   // No tenc, and 12-byte IVs: none of 8, 16 or 0 makes the records end at the box end.
   const Bytes entry = box("avc1", filled(78, 0));
   const Bytes moov = box("moov", cat({trak(entry, empty_tables()), trex()}));
@@ -553,7 +553,7 @@ TEST_CASE("cenc: a senc whose IV size cannot be inferred raises CNT-6001", "[con
   CHECK_FALSE(has(*info, "CNT-6014"));
 }
 
-TEST_CASE("cenc: a traf-local seig group does not reach the next fragment", "[container][cenc]") {
+TEST_CASE("cenc: a traf-local seig group does not reach the next fragment", "[container][cenc][fast]") {
   // Fragment 1 maps its first sample to a traf-local seig entry with another KID (index 0x10001); fragment 2 has no
   // sgpd/sbgp, so every sample of it keeps the tenc KID.
   const Bytes kid2 = filled(16, 0xC0);
@@ -607,7 +607,7 @@ TEST_CASE("cenc: a traf-local seig group does not reach the next fragment", "[co
   CHECK(codes(*info).empty());
 }
 
-TEST_CASE("cenc: ovt_container_encryption arguments", "[container][cenc][c_api]") {
+TEST_CASE("cenc: ovt_container_encryption arguments", "[container][cenc][c_api][fast]") {
   MoovSpec m;
   m.samples = {{filled(8, 1), {{5, 59}}, 64}};
   const Opened o(moov_file(m));

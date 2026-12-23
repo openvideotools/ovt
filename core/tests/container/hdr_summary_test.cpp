@@ -302,7 +302,7 @@ TEST_CASE("AT3: syn_h265_main10_pq_hdr_mismatch raises CNT-5001 (colr BT.709 ove
 
 // ---- classification ----
 
-TEST_CASE("colr nclx 9/18/9 is HLG at box level", "[container][hdr]") {
+TEST_CASE("colr nclx 9/18/9 is HLG at box level", "[container][hdr][fast]") {
   const Run r = summarize(visual_entry("hvc1", colr(9, 18, 9)));
   CHECK(r.meta.kind == HdrKind::HLG);
   CHECK(r.meta.probed_samples == 0);
@@ -316,7 +316,7 @@ TEST_CASE("colr nclx 9/18/9 is HLG at box level", "[container][hdr]") {
   CHECK_FALSE(has_diag(r, "CNT-5007"));
 }
 
-TEST_CASE("colr BT.709 over a BT.2020 PQ SPS raises CNT-5001; colr wins in the image", "[container][hdr]") {
+TEST_CASE("colr BT.709 over a BT.2020 PQ SPS raises CNT-5001; colr wins in the image", "[container][hdr][fast]") {
   const Run r = summarize(visual_entry("hvc1", cat({hvcc(hevc_sps(9, 16, 9)), colr(1, 1, 1)})));
   CHECK(has_diag(r, "CNT-5001"));
   CHECK(r.meta.box_vs_bitstream_mismatch);
@@ -332,7 +332,7 @@ TEST_CASE("colr BT.709 over a BT.2020 PQ SPS raises CNT-5001; colr wins in the i
   CHECK(ok.meta.diagnostics.empty());
 }
 
-TEST_CASE("HDR10: colr PQ + mdcv + clli, image in R, G, B order with the SPS format", "[container][hdr]") {
+TEST_CASE("HDR10: colr PQ + mdcv + clli, image in R, G, B order with the SPS format", "[container][hdr][fast]") {
   const Bytes bytes =
       movie(visual_entry("hvc1", cat({hvcc(hevc_sps(9, 16, 9)), colr(9, 16, 9), mdcv_box(), clli_box(1000, 400)})));
   const ovt::io::MemoryFile file(bytes);
@@ -365,7 +365,7 @@ TEST_CASE("HDR10: colr PQ + mdcv + clli, image in R, G, B order with the SPS for
   CHECK(root->color()->size() == 44);
 }
 
-TEST_CASE("PQ without static metadata, SDR, Unknown and a missing colr", "[container][hdr]") {
+TEST_CASE("PQ without static metadata, SDR, Unknown and a missing colr", "[container][hdr][fast]") {
   const Run pq = summarize(visual_entry("hvc1", colr(9, 16, 9)));
   CHECK(pq.meta.kind == HdrKind::PQ_NoStatic);
   CHECK(has_diag(pq, "CNT-5012"));
@@ -385,13 +385,13 @@ TEST_CASE("PQ without static metadata, SDR, Unknown and a missing colr", "[conta
 
 // ---- mismatch rules ----
 
-TEST_CASE("hvcC profile / bit depth differing from the SPS raises CNT-5006", "[container][hdr]") {
+TEST_CASE("hvcC profile / bit depth differing from the SPS raises CNT-5006", "[container][hdr][fast]") {
   const Run r = summarize(visual_entry("hvc1", cat({hvcc(hevc_sps(9, 16, 9), 1, 0), colr(9, 16, 9)})));
   CHECK(has_diag(r, "CNT-5006"));
   CHECK(r.meta.box_vs_bitstream_mismatch);
 }
 
-TEST_CASE("Dolby Vision from the configuration box: CNT-5021, CNT-5022", "[container][hdr]") {
+TEST_CASE("Dolby Vision from the configuration box: CNT-5021, CNT-5022", "[container][hdr][fast]") {
   const Run dv = summarize(visual_entry("hvc1", cat({colr(9, 16, 9), mdcv_box(), dovi_box("dvvC", 8, 1)})));
   CHECK(dv.meta.kind == HdrKind::DolbyVision);
   CHECK(dv.meta.dv_profile == 8);
@@ -415,7 +415,7 @@ TEST_CASE("Dolby Vision from the configuration box: CNT-5021, CNT-5022", "[conta
   CHECK(p5.meta.dv_profile == 5);
 }
 
-TEST_CASE("AV1: av1C vs its sequence header (CNT-5005) and color_config as the bitstream colour", "[container][hdr]") {
+TEST_CASE("AV1: av1C vs its sequence header (CNT-5005) and color_config as the bitstream colour", "[container][hdr][fast]") {
   const Run r = summarize(visual_entry("av01", av1c(false, av1_seq_header(true, 9, 16, 9))));
   CHECK(has_diag(r, "CNT-5005"));
   CHECK(r.meta.box_vs_bitstream_mismatch);
@@ -432,7 +432,7 @@ TEST_CASE("AV1: av1C vs its sequence header (CNT-5005) and color_config as the b
   CHECK(same.meta.kind == HdrKind::HLG);
 }
 
-TEST_CASE("vpcC gives the code points without colr; avcC records parse", "[container][hdr]") {
+TEST_CASE("vpcC gives the code points without colr; avcC records parse", "[container][hdr][fast]") {
   const Bytes vpcc = box("vpcC", cat({be(0x01000000, 4), Bytes{0, 31, 0xA2, 9, 16, 9, 0, 0}}));
   const Run vp = summarize(visual_entry("vp09", vpcc));
   CHECK(vp.color.primaries == 9);
@@ -447,7 +447,7 @@ TEST_CASE("vpcC gives the code points without colr; avcC records parse", "[conta
   CHECK(avc.color.bit_depth == 8);
 }
 
-TEST_CASE("malformed records are left out; non-video and encrypted tracks", "[container][hdr]") {
+TEST_CASE("malformed records are left out; non-video and encrypted tracks", "[container][hdr][fast]") {
   // hvcC claiming an SPS longer than the box, a truncated mdcv: neither throws, the colr still counts.
   const Bytes bad_hvcc = box("hvcC", cat({zeros(22), Bytes{1, 0x80 | 33, 0, 1, 0x7F, 0xFF, 0x42}}));
   Run r;
@@ -549,7 +549,7 @@ Run summarize(const Probed& p, const iso::HdrProbeOptions& options = {}) {
   return summarize(file, p.table, options);
 }
 
-TEST_CASE("AT1 shape: Dolby Vision 8.1 with HDR10+ T.35 and an RPU in sample 0", "[container][hdr]") {
+TEST_CASE("AT1 shape: Dolby Vision 8.1 with HDR10+ T.35 and an RPU in sample 0", "[container][hdr][fast]") {
   const Bytes entry = visual_entry(
       "hvc1", cat({hvcc(hevc_sps(9, 16, 9)), colr(9, 16, 9), mdcv_box(), clli_box(1000, 400), dovi_box("dvvC", 8, 1)}));
   const Bytes s0 = length_prefixed({hevc_sei({{4, hdr10plus_payload()}}), kRpu, kIdr});
@@ -582,7 +582,7 @@ TEST_CASE("AT1 shape: Dolby Vision 8.1 with HDR10+ T.35 and an RPU in sample 0",
 }
 
 TEST_CASE("SEI 137 / 144 differing from mdcv / clli raise CNT-5003 / CNT-5004; SEI alone gives HDR10",
-          "[container][hdr]") {
+          "[container][hdr][fast]") {
   const Bytes entry =
       visual_entry("hvc1", cat({hvcc(hevc_sps(9, 16, 9)), colr(9, 16, 9), mdcv_box(), clli_box(1000, 400)}));
   const Bytes s0 =
@@ -612,7 +612,7 @@ TEST_CASE("SEI 137 / 144 differing from mdcv / clli raise CNT-5003 / CNT-5004; S
   CHECK(avc.color.mdcv_max_luminance == 10'000'000);
 }
 
-TEST_CASE("Dolby Vision from the bitstream: CNT-5010 and CNT-5011", "[container][hdr]") {
+TEST_CASE("Dolby Vision from the bitstream: CNT-5010 and CNT-5011", "[container][hdr][fast]") {
   const Run no_box = summarize(probed(visual_entry("hvc1", colr(9, 16, 9)), {length_prefixed({kRpu, kIdr})}));
   CHECK(no_box.meta.kind == HdrKind::DolbyVision);
   CHECK(has_diag(no_box, "CNT-5010"));
@@ -624,7 +624,7 @@ TEST_CASE("Dolby Vision from the bitstream: CNT-5010 and CNT-5011", "[container]
   CHECK(has_diag(no_rpu, "CNT-5011"));
 }
 
-TEST_CASE("AV1 metadata OBUs: HDR_CLL and HDR10+ T.35", "[container][hdr]") {
+TEST_CASE("AV1 metadata OBUs: HDR_CLL and HDR10+ T.35", "[container][hdr][fast]") {
   const Bytes entry = visual_entry("av01", cat({av1c(true, av1_seq_header(true, 9, 16, 9)), colr(9, 16, 9)}));
   const Bytes cll = obu(5, cat({leb(1), cll_payload(600, 150), Bytes{0x80}}));
   const Bytes t35 = obu(5, cat({leb(4), hdr10plus_payload(), Bytes{0x80}}));
@@ -637,7 +637,7 @@ TEST_CASE("AV1 metadata OBUs: HDR_CLL and HDR10+ T.35", "[container][hdr]") {
 }
 
 TEST_CASE("the probe takes sync samples only, up to max_sync_samples and max_bytes, and stops on cancel",
-          "[container][hdr]") {
+          "[container][hdr][fast]") {
   const Bytes entry = visual_entry("hvc1", cat({colr(9, 16, 9), dovi_box("dvvC", 8, 1)}));
   const Probed p = probed(entry, {length_prefixed({kIdr}), length_prefixed({kRpu, kIdr}), length_prefixed({kIdr})},
                           {true, false, true});
@@ -661,7 +661,7 @@ TEST_CASE("the probe takes sync samples only, up to max_sync_samples and max_byt
   CHECK_THROWS_AS(summarize(file, p.table, {}, cancel), ovt::Cancelled);
 }
 
-TEST_CASE("malformed samples end quietly; encrypted tracks are not probed", "[container][hdr]") {
+TEST_CASE("malformed samples end quietly; encrypted tracks are not probed", "[container][hdr][fast]") {
   // An SEI whose payload size runs past the NAL, a NAL length past the end of its sample, a sample past the end of the
   // file.
   const Bytes entry = visual_entry("hvc1", cat({hvcc(hevc_sps(9, 16, 9)), colr(9, 16, 9)}));
@@ -779,7 +779,7 @@ Run hdr_metadata_of(std::string_view corpus_id) {
   return r;
 }
 
-TEST_CASE("AT4: a 2 GB file is probed with at most 16 MiB read", "[container][hdr]") {
+TEST_CASE("AT4: a 2 GB file is probed with at most 16 MiB read", "[container][hdr][fast]") {
   constexpr uint64_t kGiB = uint64_t{1} << 30U;
   constexpr uint32_t kSample = 5U << 20U;  // three 5 MiB sync samples fit the 16 MiB default, a fourth does not
   const Bytes ftyp = box("ftyp", cat({str("isom"), zeros(4), str("isom")}));
@@ -812,7 +812,7 @@ TEST_CASE("AT4: a 2 GB file is probed with at most 16 MiB read", "[container][hd
   CHECK(r.color.struct_size == sizeof(ovt_ColorDescription));
 }
 
-TEST_CASE("ovt_container_hdr_metadata: arguments, other formats and cancellation", "[container][hdr][c_api]") {
+TEST_CASE("ovt_container_hdr_metadata: arguments, other formats and cancellation", "[container][hdr][c_api][fast]") {
   ovt_Buffer b{};
   CHECK(ovt_container_hdr_metadata(nullptr, 0, nullptr, &b, nullptr) == OVT_E_INVALID_ARG);
   const Bytes entry = visual_entry("hvc1", colr(9, 18, 9));

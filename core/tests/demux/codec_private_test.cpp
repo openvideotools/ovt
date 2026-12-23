@@ -56,7 +56,7 @@ std::filesystem::path corpus_sibling(std::string_view id, std::string_view file)
 
 }  // namespace
 
-TEST_CASE("codec_private: libavformat extradata is passed verbatim for avcC", "[demux][codec_private]") {
+TEST_CASE("codec_private: libavformat extradata is passed verbatim for avcC", "[demux][codec_private][fast]") {
   StreamInfo s;
   s.codec = ovt::fb::Codec::H264;
   s.codec_private_fourcc = "avcC";
@@ -66,7 +66,7 @@ TEST_CASE("codec_private: libavformat extradata is passed verbatim for avcC", "[
   CHECK(r.bytes == s.codec_private);
 }
 
-TEST_CASE("codec_private: the Role A record is preferred over the libavformat copy", "[demux][codec_private]") {
+TEST_CASE("codec_private: the Role A record is preferred over the libavformat copy", "[demux][codec_private][fast]") {
   StreamInfo s;
   s.codec = ovt::fb::Codec::H265;
   s.codec_private_fourcc = "hvcC";
@@ -77,7 +77,7 @@ TEST_CASE("codec_private: the Role A record is preferred over the libavformat co
   CHECK(r.bytes == Bytes{1, 9, 9, 9});
 }
 
-TEST_CASE("codec_private: a record of another codec is ignored", "[demux][codec_private]") {
+TEST_CASE("codec_private: a record of another codec is ignored", "[demux][codec_private][fast]") {
   StreamInfo s;
   s.codec = ovt::fb::Codec::H264;
   s.codec_private_fourcc = "avcC";
@@ -86,7 +86,7 @@ TEST_CASE("codec_private: a record of another codec is ignored", "[demux][codec_
   CHECK(ovt::demux::resolve_codec_private(s, t.get()).bytes == s.codec_private);
 }
 
-TEST_CASE("codec_private: VP9 takes vpcC from Role A only", "[demux][codec_private]") {
+TEST_CASE("codec_private: VP9 takes vpcC from Role A only", "[demux][codec_private][fast]") {
   StreamInfo s;
   s.codec = ovt::fb::Codec::VP9;
   s.codec_private_fourcc = "vpcC";
@@ -98,7 +98,7 @@ TEST_CASE("codec_private: VP9 takes vpcC from Role A only", "[demux][codec_priva
 }
 
 TEST_CASE("codec_private: Annex B passes nothing and pre-pushes VPS, SPS, PPS in that order",
-          "[demux][codec_private]") {
+          "[demux][codec_private][fast]") {
   // HEVC NAL headers: VPS 0x40 0x01, SPS 0x42 0x01, PPS 0x44 0x01, SEI 0x4E 0x01.
   StreamInfo s;
   s.codec = ovt::fb::Codec::H265;
@@ -113,7 +113,7 @@ TEST_CASE("codec_private: Annex B passes nothing and pre-pushes VPS, SPS, PPS in
   CHECK(r.parameter_sets[2] == Bytes{0x44, 0x01, 0xAA});
 }
 
-TEST_CASE("codec_private: H.264 Annex B extradata keeps SPS before PPS", "[demux][codec_private]") {
+TEST_CASE("codec_private: H.264 Annex B extradata keeps SPS before PPS", "[demux][codec_private][fast]") {
   const Bytes extra = annexb({{0x68, 0x01}, {0x67, 0x02}, {0x65, 0x03}});  // PPS, SPS, IDR slice
   const auto sets = ovt::demux::annexb_parameter_sets(extra, ovt::fb::Codec::H264);
   REQUIRE(sets.size() == 2);

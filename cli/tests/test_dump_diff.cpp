@@ -149,7 +149,7 @@ struct Pair {
 
 }  // namespace
 
-TEST_CASE("ovt dump --diff: one grid.qp[5] line, exit 8; identical records exit 0 (WI-1.507b AT1)", "[cli][dump]") {
+TEST_CASE("ovt dump --diff: one grid.qp[5] line, exit 8; identical records exit 0 (WI-1.507b AT1)", "[cli][dump][fast]") {
   const Pair p;
   const Result diff = text({"--diff", p.a, p.b});
   CHECK(diff.code == 8);
@@ -181,7 +181,7 @@ TEST_CASE("ovt dump --diff: one grid.qp[5] line, exit 8; identical records exit 
   CHECK(text({"--diff", p.a, p.b}).out == diff.out);
 }
 
-TEST_CASE("ovt dump --diff reads .fa.zst, JSON exports, size-prefixed records and fb streams", "[cli][dump]") {
+TEST_CASE("ovt dump --diff reads .fa.zst, JSON exports, size-prefixed records and fb streams", "[cli][dump][fast]") {
   const Pair p;
   const Bytes b = fixture_with_qp(27);
 
@@ -213,7 +213,7 @@ TEST_CASE("ovt dump --diff reads .fa.zst, JSON exports, size-prefixed records an
   }
 }
 
-TEST_CASE("ovt dump --diff errors (#1199)", "[cli][dump]") {
+TEST_CASE("ovt dump --diff errors (#1199)", "[cli][dump][fast]") {
   const Pair p;
   const auto check = [&](std::vector<std::string> args, int code, std::string_view needle) {
     const Result r = run(std::move(args));
@@ -245,7 +245,7 @@ TEST_CASE("ovt dump --diff errors (#1199)", "[cli][dump]") {
   check({"--md5"}, 2, "file is required");
 }
 
-TEST_CASE("ovt dump: --order decode is an unknown option until WI-2.521 (#1199)", "[cli][dump]") {
+TEST_CASE("ovt dump: --order decode is an unknown option until WI-2.521 (#1199)", "[cli][dump][fast]") {
   const Pair p;
   for (const auto& args : {std::vector<std::string>{p.a, "--md5", "--order", "decode"},
                            std::vector<std::string>{p.a, "--md5", "--decode-order"}}) {
