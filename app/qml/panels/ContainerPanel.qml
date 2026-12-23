@@ -178,6 +178,14 @@ Item {
                 }
             }
 
+            // ← / → collapse and expand the active row (§11.4.3: panel-local keys win while the panel has focus); claimed
+            // here so that the window shortcut of Next / Previous frame does not take them (WI-1.469).
+            Keys.onShortcutOverride: event => {
+                if (activeRow >= 0 && event.modifiers === Qt.NoModifier
+                        && (event.key === Qt.Key_Left || event.key === Qt.Key_Right))
+                    event.accepted = true
+            }
+
             Keys.onPressed: event => {
                 if (activeRow < 0)
                     return
