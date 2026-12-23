@@ -88,6 +88,3 @@ apart from two `#include` lines (checked by `diff`). The `box_8full_2008` case m
 Both scripts build the same synthetic clips from `tests/oracles/siti_clips.py` (64 x 48, 8 frames; the C++ test mirrors
 the integer formulas), so the goldens need no media. The case table, with the clip, bit depth, transfer, range, definition
 and domain of each case, is in that file and in `core/tests/metrics/test_metrics_si_ti.cpp`.
-
-`tools/check_doc_refs.py docs/si_ti.md` checks that every row of the constants table above carries a
-`siti_tools/siti.py:<line>` reference, and `tools/tests/test_check_doc_refs.py` runs it on this page.
