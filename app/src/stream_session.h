@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "models/analysis_host.h"
+#include "models/diagnostics_model.h"
 #include "models/frame_analysis_store.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
@@ -72,6 +73,8 @@ class StreamCoreApi {
   virtual std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream);
   // The HrdTrace FlatBuffer of an indexed stream (ovt_index_hrd_trace, WI-4.470). The default has none.
   virtual ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out);
+  // The Diagnostics of the container tree (WI-1.453b, #1274): every box's and the tree's. The default has none.
+  virtual std::vector<DiagnosticEntry> container_diagnostics(ovt_Container* container);
   virtual void stream_close(ovt_Stream* stream) = 0;
   virtual void container_close(ovt_Container* container) = 0;
   virtual void file_close(ovt_File* file) = 0;
@@ -159,6 +162,8 @@ class StreamSession : public QObject {
   [[nodiscard]] StreamIndexModel* indexModel() const { return index_model_; }
   [[nodiscard]] const std::shared_ptr<const StreamIndexHandle>& index() const { return index_; }
   [[nodiscard]] QString errorMessage() const { return error_; }
+  // The container tree's Diagnostics, read when the container opened (also when a later step failed).
+  [[nodiscard]] const std::vector<DiagnosticEntry>& containerDiagnostics() const { return container_diagnostics_; }
   [[nodiscard]] bool hasAnalysis() const;
   // The playback decoder of the Picture panel (WI-1.468) while Ready, else null. Used by one job of owner() at a
   // time; close() waits for those jobs before it closes the decoder.
@@ -198,6 +203,7 @@ class StreamSession : public QObject {
   StreamIndexModel* index_model_ = nullptr;  // child of this session
   QPointer<AnalysisHost> attached_host_;
   QString error_;
+  std::vector<DiagnosticEntry> container_diagnostics_;
   std::chrono::milliseconds cancel_wait_ = JobsModel::kCancelWait;
 };
 
@@ -224,6 +230,9 @@ class StreamSessions : public QObject {
   // Connects to the application's singletons (Main.qml, before the first file opens). Arguments are QObject* so QML
   // can pass the singletons; `selection` and `host` may be null.
   Q_INVOKABLE void bind(QObject* project, QObject* jobs, QObject* host, QObject* selection);
+  // Where the diagnostics of the open files go (WI-1.453b): the container's and the index's of every file, and the
+  // Project's own GUI-PROJ-* ones. Main.qml and AndroidShell.qml call it right after bind(); `diagnostics` may be null.
+  Q_INVOKABLE void bindDiagnostics(QObject* diagnostics);
 
   [[nodiscard]] StreamSession* session(const QString& file_id) const { return sessions_.value(file_id); }
   // The active file's session while its index is ready (the Picture panel's decode feed, WI-1.468); else null.
@@ -250,8 +259,10 @@ class StreamSessions : public QObject {
   void on_index_ready(const QString& id);
   void on_failed(const QString& id, int code);
   void update_active();
+  void publish_container(const StreamSession* session);
 
   std::shared_ptr<StreamCoreApi> api_;
+  QPointer<DiagnosticsModel> diagnostics_;
   QPointer<Project> project_;
   QPointer<JobsModel> jobs_;
   QPointer<AnalysisHost> host_;

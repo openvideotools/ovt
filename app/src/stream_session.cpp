@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "flatbuffers/flatbuffers.h"
+#include "models/file_diagnostics.h"
 #include "ovt_container_generated.h"
 
 namespace ovt::app {
@@ -79,6 +80,10 @@ class CoreApi final : public StreamCoreApi {
     out = take(buffer);
     return status;
   }
+  std::vector<DiagnosticEntry> container_diagnostics(ovt_Container* container) override {
+    const ovt_Buffer tree = ovt_container_tree(container);  // owned by the handle: not freed here
+    return ovt::app::container_diagnostics(tree.data, tree.size);
+  }
   void analysis_close(ovt_Analysis* analysis) override { ovt_analysis_close(analysis); }
   void stream_close(ovt_Stream* stream) override { ovt_stream_close(stream); }
   void container_close(ovt_Container* container) override { ovt_container_close(container); }
@@ -120,6 +125,10 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
 
 std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/) {
   return nullptr;
+}
+
+std::vector<DiagnosticEntry> StreamCoreApi::container_diagnostics(ovt_Container* /*container*/) {
+  return {};
 }
 
 ovt_status StreamCoreApi::hrd_trace(ovt_Stream* /*stream*/, int /*sched_sel_idx*/, bool /*nal_hrd*/,
@@ -225,6 +234,7 @@ struct StreamSession::Result {
   std::vector<TrackEntry> tracks;
   int track = -1;
   std::vector<std::uint8_t> index;
+  std::vector<DiagnosticEntry> container_diagnostics;
   QString error;
 };
 
@@ -243,6 +253,7 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   if (const ovt_status status = api.container_open(handles.file, &handles.container); status != OVT_OK) {
     return fail(status);
   }
+  result.container_diagnostics = api.container_diagnostics(handles.container);
   const int count = api.track_count(handles.container);
   for (int i = 0; i < count; ++i) {
     std::vector<std::uint8_t> bytes;
@@ -369,6 +380,7 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   }
   tracks_ = result_->tracks;
   track_ = result_->track;
+  container_diagnostics_ = std::move(result_->container_diagnostics);
   if (status == OVT_OK) {
     index_ = StreamIndexHandle::adopt(std::move(result_->index));
     if (!index_) {
@@ -509,6 +521,24 @@ void StreamSessions::bind(QObject* project, QObject* jobs, QObject* host, QObjec
   connect(project_, &Project::filesChanged, this, &StreamSessions::update_active);
 }
 
+void StreamSessions::bindDiagnostics(QObject* diagnostics) {
+  diagnostics_ = qobject_cast<DiagnosticsModel*>(diagnostics);
+  if (diagnostics_ != nullptr && project_ != nullptr) {
+    connect(project_, &Project::diagnosticRaised, this,
+            [this](const QString& code, const QString& severity, const QString& message) {
+              if (diagnostics_ != nullptr) {
+                diagnostics_->addGui(severity == QLatin1String("Warning") ? 1 : 2, code, message);
+              }
+            });
+  }
+}
+
+void StreamSessions::publish_container(const StreamSession* session) {
+  if (diagnostics_ != nullptr && session != nullptr && !session->containerDiagnostics().empty()) {
+    diagnostics_->setSource(session->owner() + QStringLiteral("/container"), session->containerDiagnostics());
+  }
+}
+
 void StreamSessions::on_file_opened(const QString& id) {
   const ProjectFile* file = project_ != nullptr ? project_->file(id) : nullptr;
   // Raw YUV has no coded stream to index; a missing file is already in its error state (GUI-PROJ-0003).
@@ -527,6 +557,10 @@ void StreamSessions::on_file_closing(const QString& id) {
   StreamSession* session = sessions_.take(id);
   if (session == nullptr) {
     return;
+  }
+  if (diagnostics_ != nullptr) {
+    diagnostics_->removeSource(session->owner() + QStringLiteral("/container"));
+    diagnostics_->removeSource(session->owner() + QStringLiteral("/index"));
   }
   if (session == active_) {
     active_ = nullptr;
@@ -558,6 +592,10 @@ void StreamSessions::on_index_ready(const QString& id) {
       project_->setTrackIndex(id, session->trackIndex());
     }
   }
+  publish_container(session);
+  if (diagnostics_ != nullptr) {
+    diagnostics_->setSource(session->owner() + QStringLiteral("/index"), index_diagnostics(session->index()->index()));
+  }
   Q_EMIT indexReady(id);
   update_active();
 }
@@ -570,6 +608,7 @@ void StreamSessions::on_failed(const QString& id, int code) {
     project_->setFileError(id, QStringLiteral("GUI-PROJ-0003"),
                            QStringLiteral("cannot open %1: %2").arg(file->path, session->errorMessage()));
   }
+  publish_container(session);  // what the container reported before the failing step
   Q_EMIT failed(id, code);
   update_active();
 }

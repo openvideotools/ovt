@@ -106,4 +106,38 @@ TestCase {
         if (!wasOpen)
             DockModel.closePanel("diagnostics")
     }
+
+    // WI-1.453b AT3 and AT4: a real file opened through the app shell reaches the panel and the status bar badge.
+    function openThroughShell(path) {
+        Project.closeAll()
+        DiagnosticsModel.clear()
+        const window = createTemporaryObject(mainComponent, null)
+        verify(window !== null)
+        DockModel.openPanel("diagnostics")
+        tryVerify(function () { return findChild(window, "diagnosticsPanel") !== null })
+        Project.openFile(path)
+        return window
+    }
+
+    function test_brokenMp4ShowsItsFindings() {
+        const window = openThroughShell(testSetup.writeMp4("broken.mp4", false, 3))
+        tryCompare(DiagnosticsModel, "warningCount", 1, 15000)
+        const list = findChild(findChild(window, "diagnosticsPanel"), "errorsList")
+        verify(list.count > 0)
+        let found = false
+        for (let i = 0; i < DiagnosticsModel.rowCount(); ++i) {
+            if (DiagnosticsModel.data(DiagnosticsModel.index(i, 1)) === "CNT-0101")
+                found = true
+        }
+        verify(found, "the CNT-0101 row of the three stray bytes")
+        Project.closeAll()
+        compare(DiagnosticsModel.warningCount, 0)
+    }
+
+    function test_refusedFileShowsOneErrorAndTheBadge() {
+        const window = openThroughShell(testSetup.writeMp4("text.mp4", true, 0))
+        tryCompare(DiagnosticsModel, "errorCount", 1, 15000)
+        compare(findChild(window, "statusDiagnostics").text, "1 errors")
+        Project.closeAll()
+    }
 }

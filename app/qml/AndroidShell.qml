@@ -223,6 +223,7 @@ Page {
         Bookmarks.attach(Project, Selection)
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
+        StreamSessions.bindDiagnostics(DiagnosticsModel)  // container and index diagnostics of every file (WI-1.453b)
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         uiState.picture = root.pictureController()

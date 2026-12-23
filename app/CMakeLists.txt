@@ -209,6 +209,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/settings.cpp"
     "${app_dir}/src/models/diagnostics_model.h"
     "${app_dir}/src/models/diagnostics_model.cpp"
+    "${app_dir}/src/models/file_diagnostics.h"
+    "${app_dir}/src/models/file_diagnostics.cpp"
     "${app_dir}/src/project.h"
     "${app_dir}/src/project.cpp"
     "${app_dir}/src/keymap.h"

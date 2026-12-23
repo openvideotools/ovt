@@ -200,8 +200,8 @@ QString Project::diagnosticMessage() const {
 
 void Project::raise(const QString& code, const QString& severity, const QString& message) {
   diagnostics_.push_back({code, severity, message});
-  // No logger in the GUI yet (WI-1.512); the Diagnostics panel is WI-1.453.
   to_stderr(code + QStringLiteral(": ") + message);
+  Q_EMIT diagnosticRaised(code, severity, message);  // the Diagnostics panel (StreamSessions::bindDiagnostics)
   Q_EMIT diagnosticsChanged();
 }
 

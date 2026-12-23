@@ -6,6 +6,8 @@
 
 #include <QtQml/qqml.h>
 #include <QtQuickTest/quicktest.h>
+#include <QByteArray>
+#include <QFile>
 #include <QObject>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -154,6 +156,25 @@ class Setup : public QObject {
     if (auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id)) {
       jobs->cancelOwner(QStringLiteral("test/analysis"));
     }
+  }
+
+  // Called by tst_diagnostics_panel.qml (WI-1.453b): a copy of the in-tree hevc.mp4 with `extra` bytes appended or,
+  // with `text` set, a text file named .mp4 that the core refuses. Returns its path.
+  QString writeMp4(const QString& name, bool text, int extra) {
+    QFile out(config_dir_.filePath(name));
+    if (!out.open(QIODevice::WriteOnly)) {
+      return {};
+    }
+    if (text) {
+      out.write("this is not a media file\n");
+    } else {
+      QFile in(QStringLiteral(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/hevc.mp4"));
+      if (in.open(QIODevice::ReadOnly)) {
+        out.write(in.readAll());
+      }
+      out.write(QByteArray(extra, '\0'));
+    }
+    return out.fileName();
   }
 
   void applicationAvailable() {
