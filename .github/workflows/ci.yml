@@ -726,6 +726,33 @@ jobs:
           if [ -z "$aab" ]; then echo "::error::no play release AAB"; status=1; else echo "$aab: $(stat -c %s "$aab") bytes" | tee -a "$GITHUB_STEP_SUMMARY"; fi
           exit "$status"
 
+      # WI-0.057, SPEC-ASSUMPTION(#1390) (chapter 13 §13.4.6 item 2, staged in spec pass 91): 16 KB page support of
+      # every packaged native library, so that Android 15+ shows no "isn't 16 KB compatible" dialog and 16 KB-page
+      # devices can load the app. check_apk_alignment.py fails on any lib/<abi>/*.so with a LOAD segment aligned below
+      # 0x4000 and on a stored entry that zipalign -P 16 would move; the SDK's own zipalign -c -P 16 4 is the second
+      # opinion (https://developer.android.com/guide/practices/page-sizes). The FFmpeg libraries are --require'd so the
+      # check cannot pass by losing them. Allow-list: only the Qt 6.8.3 kit libraries and plugins (libQt6*,
+      # libplugins_*), which no open-source 6.8 kit builds for 16 KB. #1390: the Qt 6.10 pin removes both --allow.
+      - name: 16 KB alignment of the APK native libraries
+        run: |
+          status=0
+          apks="$(find android/app/build/outputs/apk/foss -name '*.apk' | sort)"
+          if [ -z "$apks" ]; then echo "::error::no foss APK to check"; exit 1; fi
+          zipalign="$ANDROID_SDK_ROOT/build-tools/$(sed -n 's/^buildTools *= *"\(.*\)"/\1/p' android/gradle/libs.versions.toml)/zipalign"
+          for apk in $apks; do
+            python -I tools/android/check_apk_alignment.py "$apk" \
+              --allow 'libQt6*' --allow 'libplugins_*' \
+              --require 'libavcodec*.so' --require 'libavformat*.so' --require 'libavutil*.so' \
+              --require 'libswscale*.so' --require 'libswresample*.so' > "${RUNNER_TEMP}/align.txt" || status=1
+            cat "${RUNNER_TEMP}/align.txt"
+            grep -v '^allowed:' "${RUNNER_TEMP}/align.txt" >> "$GITHUB_STEP_SUMMARY" || true
+            if ! "$zipalign" -c -P 16 4 "$apk" > "${RUNNER_TEMP}/zipalign.txt" 2>&1; then
+              tail -n 20 "${RUNNER_TEMP}/zipalign.txt"
+              echo "::error::$apk fails zipalign -c -P 16 4"; status=1
+            fi
+          done
+          exit "$status"
+
       # Build artefacts only while the repository is private (see build-linux-x64): public artefacts are binary
       # distribution without THIRD_PARTY_NOTICES.
       - name: Upload APKs
