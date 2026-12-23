@@ -42,6 +42,7 @@
 #include "app.h"
 #include "container/diagnostics.h"
 #include "container/hex_dump.h"
+#include "input_open.h"
 #include "output/csv_writer.h"
 #include "output/fb_json.h"
 #include "output/fb_writer.h"
@@ -1189,6 +1190,10 @@ void find(const ProbeArgs& a, Probe& p, ProbeOutcome& o) {
 }
 
 ExitCode open_failure(ovt_status st, const std::string& path, std::vector<Diagnostic>& diags) {
+  if (auto raw = raw_open_diagnostic()) {  // CNT-RAW-0002: the candidate geometries (FR-CLI-012)
+    diags.push_back(std::move(*raw));
+    return ExitCode::Unsupported;
+  }
   const std::string reason = st == OVT_E_IO            ? "cannot be read"
                              : st == OVT_E_UNSUPPORTED ? "format not recognised"
                              : st == OVT_E_CORRUPT     ? "is corrupt"
@@ -1311,7 +1316,7 @@ ProbeOutcome run_probe(const ProbeArgs& a, const Globals& g, std::FILE* out, std
   }
   const std::unique_ptr<ovt_File, FileClose> file(file_raw);
   ovt_Container* c_raw = nullptr;
-  if (const ovt_status st = ovt_container_open(file.get(), &c_raw); st != OVT_OK) {
+  if (const ovt_status st = open_container(file.get(), &c_raw); st != OVT_OK) {
     o.code = open_failure(st, a.file, o.diagnostics);
     return o;
   }

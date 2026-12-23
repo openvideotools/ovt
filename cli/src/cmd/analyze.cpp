@@ -38,6 +38,7 @@
 
 #include "app.h"
 #include "cmd/probe.h"  // the §12.1.5 selector
+#include "input_open.h"
 #include "output/cell_csv.h"
 #include "output/fb_json.h"
 #include "output/fb_writer.h"
@@ -347,7 +348,7 @@ ovt_status open_input(const AnalyzeArgs& a, Opened& in) {
   if (st == OVT_OK) {
     in.file_size = ovt_file_size(in.file.get());
     ovt_Container* c = nullptr;
-    st = ovt_container_open(in.file.get(), &c);
+    st = open_container(in.file.get(), &c);
     in.container.reset(c);
   }
   if (st == OVT_OK) {

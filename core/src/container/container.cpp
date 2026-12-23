@@ -171,6 +171,11 @@ OVT_API ovt_status ovt_container_open_format(ovt_File* file, const char* format,
       // ovt::container::raw::resolve()'s, which the CLI and the GUI call.
       const auto res = ovt::container::raw::resolve(*file->file);
       if (!res.format) {
+        // CNT-RAW-0002 with the ranked candidates reaches the caller as the last error (`ovt --raw-candidates`).
+        for (const auto& d : res.diagnostics) {
+          const auto& info = ovt::container::diag(d.code);
+          ovt::api::set_last_error(info.code, d.message, info.spec_ref);
+        }
         return res.status == OVT_OK ? OVT_E_INVALID_ARG : res.status;
       }
       return ovt::container::finish_container(file, *f, ovt::container::raw::make_reader(*file->file, *res.format),

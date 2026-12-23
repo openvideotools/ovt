@@ -31,6 +31,7 @@ unset(_ovt_zstd_targets)
 add_library(
   ovt_cli_lib STATIC
   src/app.cpp
+  src/input_open.cpp
   src/input_spool.cpp
   src/cmd/analyze.cpp
   src/cmd/cache.cpp
@@ -142,6 +143,7 @@ if(OVT_BUILD_TESTS)
     ovt_tests_cli
     tests/test_globals.cpp
     tests/test_input_spool.cpp
+    tests/test_raw_input.cpp
     tests/test_writers.cpp
     tests/test_cache_cmd.cpp
     tests/test_info.cpp

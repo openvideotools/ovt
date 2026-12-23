@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "app.h"
+#include "input_open.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
 #include "output/text_writer.h"
@@ -421,6 +422,10 @@ bool emit(const Globals& g, std::FILE* out, const Envelope& env, const Info& inf
 }
 
 ExitCode open_failure(ovt_status st, const std::string& path, std::vector<Diagnostic>& diags) {
+  if (auto raw = raw_open_diagnostic()) {  // CNT-RAW-0002: the candidate geometries (FR-CLI-012)
+    diags.push_back(std::move(*raw));
+    return ExitCode::Unsupported;
+  }
   const std::string reason = st == OVT_E_IO            ? "cannot be read"
                              : st == OVT_E_UNSUPPORTED ? "format not recognised"
                              : st == OVT_E_CORRUPT     ? "is corrupt"
@@ -447,7 +452,7 @@ InfoOutcome run_info(const InfoArgs& args, const Globals& g, std::FILE* out) {
   }
   const std::unique_ptr<ovt_File, FileClose> file(file_raw);
   ovt_Container* c_raw = nullptr;
-  if (const ovt_status st = ovt_container_open(file.get(), &c_raw); st != OVT_OK) {
+  if (const ovt_status st = open_container(file.get(), &c_raw); st != OVT_OK) {
     o.code = open_failure(st, args.file, o.diagnostics);
     return o;
   }

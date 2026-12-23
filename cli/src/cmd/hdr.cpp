@@ -38,6 +38,7 @@
 
 #include "app.h"
 #include "cmd/probe.h"  // the §12.1.5 selector
+#include "input_open.h"
 #include "output/csv_writer.h"
 #include "output/fb_json.h"
 #include "output/fb_writer.h"
@@ -811,7 +812,7 @@ ovt_status open_input(const std::string& path, Opened& in) {
     return st;
   }
   ovt_Container* c = nullptr;
-  st = ovt_container_open(in.file.get(), &c);
+  st = open_container(in.file.get(), &c);
   in.container.reset(c);
   return st;
 }
