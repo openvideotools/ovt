@@ -201,7 +201,11 @@ TEST_CASE("golden_compare: family shapes", "[test_support][golden][fast]") {
   using ovt::test::Family;
   CHECK_FALSE(check_family_shape(Family::kBoxTree, json::parse(R"([{"path":"a","offset":0,"size":8,"fields":{}}])")));
   CHECK(check_family_shape(Family::kBoxTree, json::parse(R"([{"path":"a"}])")));
-  CHECK_FALSE(check_family_shape(Family::kBoxTree, json::parse(R"([{"path":"a","size":8}])")));  // -diso: no offset
+  CHECK(check_family_shape(Family::kBoxTree, json::parse(R"([{"path":"a","size":8}])")));  // OVT rows stay full
+  using ovt::test::ShapeSide;
+  CHECK_FALSE(check_family_shape(Family::kBoxTree, json::parse(R"([{"path":"a","size":8}])"),
+                                 ShapeSide::kGolden));  // -diso: no offset
+  CHECK(check_family_shape(Family::kBoxTree, json::parse(R"([{"path":"a"}])"), ShapeSide::kGolden));
   CHECK(check_family_shape(Family::kBoxTree, json::object()));
   CHECK_FALSE(check_family_shape(Family::kBlockGrid, json::parse(R"({"w4":1,"h4":1,"fields":{}})")));
   CHECK(check_family_shape(Family::kBlockGrid, json::parse(R"({"w4":1})")));

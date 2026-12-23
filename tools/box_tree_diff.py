@@ -22,8 +22,8 @@ then aligned to the golden ``G`` of oracle ``O`` under the chapter 8 §8.9.2 rul
 * Rule 1 (tree set): the box list is compared as a whole, so a box OVT lists and the oracle does not (or the other
   way round) fails, except where ``KNOWN_DIFFS.md`` (``--known``, default next to ``G``) explains it. Its oracle rows
   (``| id | kind | path | reason |``, WI-0.564) apply as follows: ``missing-in:O`` drops OVT's box when comparing
-  with ``O``; ``only-in:O`` echoes the golden box OVT does not list when comparing with ``O`` and drops OVT's box
-  when comparing with any other oracle.
+  with ``O``; ``only-in:O`` drops OVT's box when comparing with any other oracle. It does not excuse OVT: a golden
+  box OVT does not list fails unless an OVT row (below) with field ``box`` documents it.
 * Rules 2-3 (offsets, fields): ``offset``, ``size`` and ``header_length`` are printed only where the golden has
   them; a field is compared where both the golden and OVT have it (§8.9.2 rule 3: "for every field name present in
   an oracle's normalised output and in OVT's fields", §14.4.7 "the intersection"): a golden field OVT does not
@@ -31,7 +31,8 @@ then aligned to the golden ``G`` of oracle ``O`` under the chapter 8 §8.9.2 rul
   field-map gaps (step 2 of WI-1.571: the maps change, OVT's names do not). Array lengths are always compared.
 * OVT rows (``| oracle | id | path | field | reason |``, the second table of ``KNOWN_DIFFS.md``): a documented
   difference between OVT and one oracle, suppressed per ``(oracle, path, field)`` (§8.9.2); ``field`` is
-  ``offset``, ``size``, ``header_length`` or ``fields.<name>``; the golden value is echoed. A row that suppresses
+  ``offset``, ``size``, ``header_length``, ``fields.<name>`` or ``box`` (the golden box is copied and listed on
+  stderr); the golden value is echoed. A row counts as used only where the values differ. A row that suppresses
   nothing in a run is reported on stderr and fails the run, so the table cannot rot.
 
 ``samples`` (``sample-table``): the command is run once with ``--tracks`` to list the tracks and once per track
@@ -155,26 +156,30 @@ def path_match(pattern: str, path: str) -> bool:
 class Rules:
     def __init__(self, known: Path, oracle: str, cid: str) -> None:
         self.drop: list[str] = []  # OVT boxes the oracle does not list
-        self.echo_box: list[str] = []  # golden boxes OVT may lack
         for rid, kind, path, _ in table_rows(known, 4):
             if not fnmatch.fnmatchcase(cid, rid):
                 continue
-            if kind == f"missing-in:{oracle}":
-                self.drop.append(path)
-            elif kind == f"only-in:{oracle}":
-                self.echo_box.append(path)
-            elif kind.startswith("only-in:"):
+            # only-in:<this oracle> rows say nothing about OVT: a golden box OVT lacks fails unless an OVT row
+            # (field `box`) below documents it
+            if kind == f"missing-in:{oracle}" or (kind.startswith("only-in:") and kind != f"only-in:{oracle}"):
                 self.drop.append(path)
         self.ovt = [r for r in table_rows(known, 5) if r[0] == oracle and fnmatch.fnmatchcase(cid, r[1])]
         self.used: set[int] = set()
 
-    def suppressed(self, path: str, field: str) -> bool:
+    def suppressed(self, path: str, field: str, differs: bool) -> bool:
+        """True when an OVT row covers this field. A row counts as used only where the values differ, so a row
+        that no longer changes anything is reported as stale."""
         hit = False
         for n, (_, _, rpath, rfield, _) in enumerate(self.ovt):
             if path_match(rpath, path) and fnmatch.fnmatchcase(field, rfield):
-                self.used.add(n)
+                if differs:
+                    self.used.add(n)
                 hit = True
         return hit
+
+    def copies_box(self, path: str) -> bool:
+        """True when an OVT row with field `box` covers a golden box OVT does not list under @p path."""
+        return self.suppressed(path, "box", True)
 
     def stale(self) -> list[str]:
         return [" | ".join(r[:4]) for n, r in enumerate(self.ovt) if n not in self.used]
@@ -186,6 +191,7 @@ class Rules:
 class Counter:
     def __init__(self) -> None:
         self.echoed: list[str] = []
+        self.copied: list[str] = []  # golden boxes OVT lacks, filled in by an OVT `box` row
         self.differ: list[str] = []  # named by box path, for the reader of a failed test
 
 
@@ -195,7 +201,7 @@ def align_fields(golden: Any, ovt: Any, where: str, rules: Rules, box: str, stri
         out: dict[str, Any] = {}
         for key, gval in golden.items():
             name = f"{where}.{key}" if where else key
-            if rules.suppressed(box, f"fields.{name}"):
+            if rules.suppressed(box, f"fields.{name}", key not in ovt or ovt[key] != gval):
                 out[key] = gval
             elif key in ovt:
                 out[key] = align_fields(gval, ovt[key], name, rules, box, strict, count)
@@ -230,7 +236,8 @@ def align_boxes(
         path = g["path"]
         o = by_path.get(path)
         if o is None:
-            if any(path_match(p, path) for p in rules.echo_box):
+            if rules.copies_box(path):
+                count.copied.append(path)
                 out.append({"offset": 0, "header_length": 0, "fields": {}, **g})
             else:
                 count.differ.append(f"{path}: not in OVT's tree")
@@ -238,7 +245,7 @@ def align_boxes(
             continue
         rec: dict[str, Any] = {"path": path}
         for key in BOX_KEYS:  # all three, for the family shape check; the comparer reads the golden's
-            rec[key] = g[key] if key in g and rules.suppressed(path, key) else o[key]
+            rec[key] = g[key] if key in g and rules.suppressed(path, key, o[key] != g[key]) else o[key]
             if key in g and rec[key] != g[key]:
                 count.differ.append(f"{path} {key}: golden {g[key]}, ovt {o[key]}")
         rec["fields"] = align_fields(g.get("fields", {}), o.get("fields", {}), "", rules, path, strict, count)
@@ -259,6 +266,13 @@ def cmd_boxes(args: argparse.Namespace) -> int:
     if count.differ:
         print(f"OVT differs from {args.oracle} in {len(count.differ)} place(s):", file=sys.stderr)
         for line in count.differ[: args.limit]:
+            print(f"  {line}", file=sys.stderr)
+    if count.copied:
+        print(
+            f"{len(count.copied)} golden box(es) OVT does not list, copied by a KNOWN_DIFFS `box` row:",
+            file=sys.stderr,
+        )
+        for line in count.copied[: args.limit]:
             print(f"  {line}", file=sys.stderr)
     if count.echoed:
         print(

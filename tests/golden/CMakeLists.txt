@@ -539,6 +539,7 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
   # WI-1.571 AT1: every fast ISOBMFF manifest entry has goldens. hdr_hdr10plus_dv81 is the exception: its primary file
   # is made by the fetcher's post step (an MP4Box Dolby Vision remux with hdr10plus_tool injection) and has no pinned
   # hash, so no oracle golden of it can be committed; it is checked by WI-1.223's HDR tests instead.
+  # SPEC-ASSUMPTION(#1332): AT1 covers the fast entries whose primary file is pinned (sha256 or sha256_post).
   set(_iso_unregistered "")
   foreach(_iso_id IN LISTS _iso_fast)
     if(NOT _iso_id IN_LIST _iso_with_golden AND NOT _iso_id STREQUAL "hdr_hdr10plus_dv81")

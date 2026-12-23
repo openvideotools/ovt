@@ -159,7 +159,11 @@ def test_oracle_rows_drop_and_echo_boxes(tmp_path: Path) -> None:
     assert "moov/pssh" in paths and out[-2]["size"] == btd.MISSING  # unexplained: both fail the comparison
     rows = "| `*` | `missing-in:mp4ff-info` | `moov/p*` | r |\n| `*` | `only-in:mp4ff-info` | `moov/iods` | r |\n"
     code, out, err = boxes_run(tmp_path, golden, known(tmp_path, rows))
+    assert out[-1]["size"] == btd.MISSING  # only-in:<oracle> does not excuse OVT
+    box = "| `mp4ff-info` | `x` | `moov/iods` | `box` | r |\n"
+    code, out, err = boxes_run(tmp_path, golden, known(tmp_path, rows, ovt_rows=box))
     assert [b["path"] for b in out] == [g["path"] for g in golden] and out[-1]["size"] == 12
+    assert "1 golden box(es) OVT does not list" in err and "moov/iods" in err
     # a missing-in pattern does not drop a box the golden has (KNOWN_DIFFS patterns may be wider than the gap)
     code, out, _ = boxes_run(tmp_path, golden_like_ovt(), known(tmp_path, rows))
     assert "moov/pssh" in [b["path"] for b in out]
@@ -177,6 +181,10 @@ def test_ovt_rows_suppress_per_field_and_go_stale(tmp_path: Path) -> None:
     )
     code, _, err = boxes_run(tmp_path, golden, known(tmp_path, ovt_rows=stale))
     assert code == btd.EXIT_STALE and "mp4ff-info | x | mdat | size" in err and "mp4boxjs" not in err
+    # a row whose value now matches suppresses nothing, so it is stale too
+    golden[0]["header_length"] = btd.ovt_boxes(RESULT)[0]["header_length"]
+    code, _, err = boxes_run(tmp_path, golden, known(tmp_path, ovt_rows=rows))
+    assert code == btd.EXIT_STALE and "ftyp | header_length" in err
 
 
 def table(track_id: int, n: int, base: int) -> dict[str, Any]:

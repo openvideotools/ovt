@@ -43,7 +43,8 @@ reason. Kinds: `no-golden:<oracle>` the oracle refused the file and there is no 
 The `golden_isobmff_<oracle>_<id>` tests compare `ovt probe` with each golden through `tools/box_tree_diff.py`
 (chapter 8 §8.9.2). The rows above say which boxes an oracle does not list; the rows below are documented
 differences between OVT and one oracle, suppressed per `(oracle, path, field)`: the golden value is used for that
-field. `field` is `offset`, `size`, `header_length` or `fields.<name>`. A row that suppresses nothing fails the
+field. `field` is `offset`, `size`, `header_length`, `fields.<name>`, or `box`: a golden box that OVT does not
+list under that path is copied into OVT's side (and listed on stderr); without such a row it fails the test. A row that suppresses nothing fails the
 test, so this table cannot rot. Fields an oracle prints and OVT does not decode are not compared (§8.9.2 rule 3);
 the test lists them on stderr.
 
@@ -53,3 +54,4 @@ the test lists them on stderr.
 | `mediainfo-trace` | `mpegff_hev1_clg1_segment` | `mdat` | `size` | MediaInfo prints the `mdat` block with its 8-byte header only (the oracle row above). |
 | `mp4boxjs` | `mpegff_fragment_random_access_2` | `moov/trak/mdia/mdhd` | `fields.language` | The packed language is 0, which is no ISO 639-2/T code: OVT reads it as `und` (§8.2.6 `mdhd` row, like MP4Box), mp4box.js decodes the three zero 5-bit codes as `` ``` ``. |
 | `mp4ff-info` | `mpegff_fragment_random_access_2` | `moov/trak/mdia/mdhd` | `fields.language` | Same as above for mp4ff. |
+| `mp4box-diso` | `mpegff_hev1_clg1_header` | `*/hev1/colr` | `box` | The sample entry carries two 19-byte `colr` boxes. OVT lists both as `colr[1]` and `colr[2]`, like mp4box.js, mp4ff and MediaInfo; GPAC prints one, unindexed (the oracle rows above). |
