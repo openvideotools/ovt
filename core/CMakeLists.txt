@@ -63,14 +63,33 @@ else()
   set(_profile "default")
 endif()
 
+# Third-party versions the build carries (FR-GEN-010, chapter 13 §13.3.7): the VERSIONS.md pins of the bundled
+# dependencies, as the body of the "third_party" JSON array of ovt_build_info_json(). ovt_tp_declare() ran for a
+# dependency only when third_party/<dep>.cmake was included, so a dependency taken from the system
+# (OVT_SYSTEM_<DEP>=ON) reports "system". Qt is not linked by core; the GUI adds its own entry (WI-1.236c).
+set(_ovt_tp_json "")
+foreach(_dep ffmpeg libaom dav1d libde265 libvmaf libplacebo)
+  get_property(_ovt_tp_declared GLOBAL PROPERTY OVT_TP_VERSION_tp_${_dep} SET)
+  set(_ovt_tp_ver "system")
+  if(_ovt_tp_declared AND OVT_TP_${_dep}_VERSION MATCHES "^[A-Za-z0-9._+-]+")
+    set(_ovt_tp_ver "${CMAKE_MATCH_0}")
+  endif()
+  string(APPEND _ovt_tp_json "${_dep}=${_ovt_tp_ver};")
+endforeach()
+unset(_ovt_tp_declared)
+unset(_ovt_tp_ver)
+unset(_dep)
+
 target_compile_definitions(
   ovt_core
-  PRIVATE OVT_VERSION_MAJOR_VALUE=${PROJECT_VERSION_MAJOR}
+  PRIVATE "OVT_BUILD_THIRD_PARTY_VALUE=\"${_ovt_tp_json}\""
+          OVT_VERSION_MAJOR_VALUE=${PROJECT_VERSION_MAJOR}
           OVT_VERSION_MINOR_VALUE=${PROJECT_VERSION_MINOR}
           OVT_VERSION_PATCH_VALUE=${PROJECT_VERSION_PATCH}
           "OVT_VERSION_STRING_VALUE=\"${PROJECT_VERSION}${OVT_VERSION_SUFFIX}\""
           "OVT_BUILD_PROFILE_VALUE=\"${_profile}\""
           "OVT_BUILD_PLATFORM_VALUE=\"${_os}-${_arch}\"")
+unset(_ovt_tp_json)
 unset(_os)
 unset(_arch)
 unset(_profile)

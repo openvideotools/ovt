@@ -1,0 +1,85 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Help ▸ About (FR-GEN-010, chapter 13 §13.3.7): the version, the loaded plugins with id, version and licence, and the
+// versions of the third-party libraries this build carries. The same lists `ovt --version --format json` prints.
+
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Layouts
+import OvtStudio
+
+Dialog {
+    id: dialog
+
+    objectName: "aboutDialog"
+    property var plugins: []
+    property var thirdParty: []
+
+    title: qsTr("About")
+    modal: true
+    anchors.centerIn: parent
+    width: 520
+    height: Math.min(520, parent ? parent.height - 80 : 520)
+    standardButtons: Dialog.Close
+
+    onAboutToShow: {
+        plugins = AboutInfo.plugins()
+        thirdParty = AboutInfo.thirdParty()
+    }
+
+    ColumnLayout {
+        anchors.fill: parent
+        spacing: OvtStyle.spacing
+
+        Label {
+            objectName: "aboutVersion"
+            text: AboutInfo.versionLine()
+            font.bold: true
+        }
+        Label {
+            Layout.fillWidth: true
+            text: qsTr("Third-party notices: THIRD_PARTY_NOTICES.md")
+            color: OvtStyle.textMuted
+            wrapMode: Text.Wrap
+        }
+        Label {
+            text: qsTr("Third-party libraries")
+            font.bold: true
+        }
+        Repeater {
+            model: dialog.thirdParty
+
+            delegate: Label {
+                required property var modelData
+                objectName: "aboutLib_" + modelData.name
+                text: modelData.name + " " + modelData.version
+                font.family: "monospace"
+            }
+        }
+        Label {
+            text: qsTr("Plugins")
+            font.bold: true
+        }
+        Label {
+            visible: dialog.plugins.length === 0
+            text: qsTr("No plugins loaded")
+            color: OvtStyle.textMuted
+        }
+        ListView {
+            objectName: "aboutPlugins"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            model: dialog.plugins
+            ScrollBar.vertical: ScrollBar {}
+
+            delegate: Label {
+                required property var modelData
+                objectName: "aboutPlugin_" + modelData.id
+                text: modelData.id + " " + modelData.version + " (" + modelData.license + ")"
+                font.family: "monospace"
+            }
+        }
+    }
+}

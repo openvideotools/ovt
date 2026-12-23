@@ -3,6 +3,7 @@
 
 #include "app.h"
 
+#include <flatbuffers/flatbuffers.h>
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 #include <unistd.h>
@@ -20,9 +21,11 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
+#include <string>
 #include <thread>
 #include <tuple>
 #include <utility>
+#include <vector>
 
 #include "cmd/dump_diff.h"
 #include "cmd/record_io_c.h"
@@ -31,6 +34,7 @@
 #include "ovt/log.h"
 #include "ovt/plugins.h"
 #include "ovt/version.h"
+#include "ovt_model_generated.h"
 #include "ovt_version_full.h"  // generated: OVT_VERSION_FULL = <VERSION>+<git sha>
 
 namespace ovt::cli {
@@ -379,14 +383,55 @@ class OutputTarget {
 
 // ---- Commands -------------------------------------------------------------------------------------------
 
-bool write_version(const Globals& g, std::FILE* out) {
-  if (g.format == Format::Text) {
-    const std::string line =
-        fmt::format("{} {} (core {}, api {}.{}.{})\n", kName, OVT_VERSION_FULL, ovt_version_string(),
-                    OVT_API_VERSION_MAJOR, OVT_API_VERSION_MINOR, OVT_API_VERSION_PATCH);
-    return std::fwrite(line.data(), 1, line.size(), out) == line.size();
+// The plugins ovt_plugins_list() reports, as {id, version, license} in list order (FR-GEN-010). An empty list when
+// the call fails: `--version` must not fail because a plugin directory is unreadable.
+struct PluginVersion {
+  std::string id;
+  std::string version;
+  std::string license;
+};
+
+std::vector<PluginVersion> plugin_versions() {
+  std::vector<PluginVersion> out;
+  ovt_Buffer buf{};
+  if (ovt_plugins_list(&buf) != OVT_OK) {
+    return out;
   }
+  const auto str = [](const flatbuffers::String* v) { return v == nullptr ? std::string() : v->str(); };
+  const auto* list = flatbuffers::GetRoot<fb::PluginList>(buf.data);
+  if (list != nullptr && list->plugins() != nullptr) {
+    for (const fb::PluginInfo* p : *list->plugins()) {
+      out.push_back({str(p->id()), str(p->version()), str(p->license())});
+    }
+  }
+  ovt_buffer_free(&buf);
+  return out;
+}
+
+// SPEC-ASSUMPTION(#1369): third_party[] is the "third_party" array of ovt_build_info_json(); Qt is not linked by the
+// CLI, so it is not in this list (the GUI appends its own Qt entry).
+bool write_version(const Globals& g, std::FILE* out) {
   const auto build = nlohmann::json::parse(ovt_build_info_json(), nullptr, false);
+  const auto third_party = [&](const auto& visit) {
+    if (build.is_object() && build.contains("third_party") && build["third_party"].is_array()) {
+      for (const auto& e : build["third_party"]) {
+        visit(e.value("name", std::string()), e.value("version", std::string()));
+      }
+    }
+  };
+  const std::vector<PluginVersion> plugins = plugin_versions();
+  if (g.format == Format::Text) {
+    std::string text = fmt::format("{} {} (core {}, api {}.{}.{})\n", kName, OVT_VERSION_FULL, ovt_version_string(),
+                                   OVT_API_VERSION_MAJOR, OVT_API_VERSION_MINOR, OVT_API_VERSION_PATCH);
+    text += "third-party:\n";
+    third_party(
+        [&](const std::string& name, const std::string& version) { text += fmt::format("  {} {}\n", name, version); });
+    text += "plugins:\n";
+    for (const PluginVersion& p : plugins) {
+      text += fmt::format("  {} {} ({})\n", p.id, p.version, p.license);
+    }
+    return std::fwrite(text.data(), 1, text.size(), out) == text.size();
+  }
   const auto member = [&](const char* key) {
     return build.is_object() && build.contains(key) && build[key].is_string() ? build[key].get<std::string>() : "";
   };
@@ -414,6 +459,30 @@ bool write_version(const Globals& g, std::FILE* out) {
       }
     }
   }
+  w.end_array();
+  w.key("plugins");
+  w.begin_array();
+  for (const PluginVersion& p : plugins) {
+    w.begin_object();
+    w.key("id");
+    w.string(p.id);
+    w.key("version");
+    w.string(p.version);
+    w.key("license");
+    w.string(p.license);
+    w.end_object();
+  }
+  w.end_array();
+  w.key("third_party");
+  w.begin_array();
+  third_party([&](const std::string& name, const std::string& version) {
+    w.begin_object();
+    w.key("name");
+    w.string(name);
+    w.key("version");
+    w.string(version);
+    w.end_object();
+  });
   w.end_array();
   w.end_object();
   return w.finish();
@@ -1173,7 +1242,7 @@ void log_message(int level, std::string_view module, std::string_view msg) noexc
 }
 
 void install_signal_handlers() {
-  struct sigaction sa{};
+  struct sigaction sa {};
   sa.sa_handler = &ovt_cli_on_signal;
   sigemptyset(&sa.sa_mask);
   static_cast<void>(sigaction(SIGINT, &sa, nullptr));

@@ -27,6 +27,8 @@ add_executable(
   models/test_keymap.cpp
   models/test_goto_parser.cpp
   models/test_spec_ref.cpp
+  models/test_about_info.cpp
+  ../src/about_info.cpp
   models/test_dock_model.cpp
   models/test_bookmarks_model.cpp
   models/test_frame_analysis_store.cpp

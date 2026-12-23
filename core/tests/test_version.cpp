@@ -50,4 +50,19 @@ TEST_CASE("version entry points", "[version][fast]") {
     CHECK(json[n - 1] == '}');
     CHECK(std::string(json).find("\"platform\"") != std::string::npos);
   }
+
+  SECTION("ovt_build_info_json lists the six third-party components (FR-GEN-010)") {
+    const std::string json = ovt_build_info_json();
+    const std::size_t at = json.find("\"third_party\":[");
+    REQUIRE(at != std::string::npos);
+    std::size_t prev = at;
+    for (const char* name : {"ffmpeg", "libaom", "dav1d", "libde265", "libvmaf", "libplacebo"}) {
+      const std::string key = std::string("{\"name\":\"") + name + "\",\"version\":\"";
+      const std::size_t pos = json.find(key, prev);
+      REQUIRE(pos != std::string::npos);
+      const std::size_t value = pos + key.size();
+      CHECK(json.find('"', value) > value);  // a non-empty version, "system" included
+      prev = pos;
+    }
+  }
 }

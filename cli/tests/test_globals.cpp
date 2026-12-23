@@ -83,12 +83,33 @@ TEST_CASE("AT2: ovt --version --format json has the keys ovt core api build feat
   const Result r = invoke({"--version", "--format", "json"});
   REQUIRE(r.code == 0);
   const auto j = nlohmann::json::parse(r.out);
-  CHECK(j.size() == 5);
-  for (const char* key : {"ovt", "core", "api", "build", "features"}) {
+  CHECK(j.size() == 7);
+  for (const char* key : {"ovt", "core", "api", "build", "features", "plugins", "third_party"}) {
     CHECK(j.contains(key));
   }
   CHECK(j["build"].contains("commit"));
   CHECK(j["features"].is_array());
+}
+
+TEST_CASE("FR-GEN-010: ovt --version lists plugins and the six third-party versions", "[fast][cli]") {
+  const auto j = nlohmann::json::parse(invoke({"--version", "--format", "json"}).out);
+  REQUIRE(j["plugins"].is_array());
+  for (const auto& p : j["plugins"]) {
+    CHECK(p.contains("id"));
+    CHECK(p.contains("version"));
+    CHECK(p.contains("license"));
+  }
+  REQUIRE(j["third_party"].is_array());
+  std::vector<std::string> names;
+  for (const auto& e : j["third_party"]) {
+    CHECK_FALSE(e["version"].get<std::string>().empty());
+    names.push_back(e["name"].get<std::string>());
+  }
+  CHECK(names == std::vector<std::string>{"ffmpeg", "libaom", "dav1d", "libde265", "libvmaf", "libplacebo"});
+  const std::string text = invoke({"--version"}, {}, true).out;
+  CHECK(text.starts_with("ovt "));
+  CHECK(text.find("\nthird-party:\n  ffmpeg ") != std::string::npos);
+  CHECK(text.find("\nplugins:\n") != std::string::npos);
 }
 
 TEST_CASE("AT3: --format fb on a terminal is refused with exit 2", "[fast][cli]") {

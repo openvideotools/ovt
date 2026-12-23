@@ -15,7 +15,7 @@ QtObject {
     required property var actions
     required property Item overlayParent
     readonly property bool anyOpen: goToDialog.opened || preferencesDialog.opened || keymapDialog.opened
-                                     || exportDialog.opened
+                                     || exportDialog.opened || aboutDialog.opened
 
     property Connections connections: Connections {
         target: dialogs.actions
@@ -27,6 +27,8 @@ QtObject {
                 preferencesDialog.open()
             else if (id === "help.keyboardMap")
                 keymapDialog.open()
+            else if (id === "help.about")
+                aboutDialog.open()
             else if (id === "file.export.containerJson" && dialogs.actions.exportHandler)
                 return  // Android: Actions.trigger runs the Kotlin export (WI-A.452b)
             else if (id.indexOf("file.export.") === 0)
@@ -50,6 +52,12 @@ QtObject {
 
     property KeymapDialog keymap: KeymapDialog {
         id: keymapDialog
+
+        parent: dialogs.overlayParent
+    }
+
+    property AboutDialog about: AboutDialog {
+        id: aboutDialog
 
         parent: dialogs.overlayParent
     }
