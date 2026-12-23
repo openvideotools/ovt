@@ -12,14 +12,31 @@
 # The wheels carry the patent-pool-free core (OVT_PATENT_CODECS_IN_CORE=OFF, python/pyproject.toml), no plugins, no
 # GUI and no UVQ; python/README.md lists what a wheel contains.
 #
-# Pull requests that touch the packaging build the Linux x86_64 wheels only (hosted runners are shared); main, tags
-# and manual runs build all four platforms. Jobs skip when the owner's OVT_HOSTED_RUNNERS switch is `off` (ci.yml).
+# Pull requests that touch the packaging, or core's third-party and link setup, build the Linux x86_64 wheels only
+# (hosted runners are shared); main, tags and manual runs build all four platforms. Jobs skip when the owner's
+# OVT_HOSTED_RUNNERS switch is `off` (ci.yml).
+#
+# Every main push that changes what goes into a wheel gets a run of its own that is never cancelled, so a red wheel
+# is pinned on the merge that broke it. Before, all main runs shared one concurrency group: each merge replaced the
+# queued run, most main runs ended "cancelled", and the libstdc++ abort of #1217 (fixed in #1357) went unnoticed.
+# Pushes that touch none of the paths below (spec, docs, GUI, CLI, Android) build no wheels.
 name: wheels
 
 on:
   push:
     branches: [main]
-    tags: ["v*"]
+    tags: ["v*"] # path filters do not apply to tag pushes: every tag builds
+    paths:
+      - .github/workflows/wheels.yml
+      - python/**
+      - core/**
+      - cmake/**
+      - CMakeLists.txt
+      - vcpkg.json
+      - vcpkg-configuration.json
+      - third_party/**
+      - tools/ci/wheel-before-all.sh
+      - tools/ci/wheel-check-runtime.sh
   pull_request:
     paths:
       - .github/workflows/wheels.yml
@@ -27,10 +44,25 @@ on:
       - python/CMakeLists.txt
       - python/src/**
       - tools/ci/wheel-before-all.sh
+      - tools/ci/wheel-check-runtime.sh
+      # core's third-party and link setup: a new dependency or link item can break only the static-runtime wheel
+      # (#1217's zimg -lstdc++). Module CMakeLists under core/src/ are left out; the configure guard of
+      # cmake/OvtCxxRuntime.cmake covers their link items in every CI job.
+      - vcpkg.json
+      - vcpkg-configuration.json
+      - CMakeLists.txt
+      - cmake/**
+      - core/CMakeLists.txt
+      - third_party/*.cmake
+      - third_party/vcpkg
+      - third_party/vcpkg-triplets/**
+      - third_party/vcpkg-overlays/**
   workflow_dispatch:
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Pull requests: one run per PR, a new push cancels the old run. Main pushes and tags: one group per run, so a
+  # later merge never cancels or replaces a queued run.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -45,37 +77,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: linux-x86_64, os: ubuntu-22.04, arch: x86_64, triplet: x64-linux-ovt, pr: true }
-          - { name: linux-aarch64, os: ubuntu-22.04-arm, arch: aarch64, triplet: arm64-linux-ovt, pr: false }
-          - { name: macos-arm64, os: macos-15, arch: arm64, triplet: arm64-osx-ovt, pr: false }
-          - { name: macos-x86_64, os: macos-15-intel, arch: x86_64, triplet: x64-osx-ovt, pr: false }
+        # Pull requests build linux-x86_64 only. The other platforms are left out of the matrix (not skipped inside
+        # a step), so they never wait for a hosted runner, least of all one of the few macOS slots.
+        include: >-
+          ${{ fromJSON(github.event_name == 'pull_request' && '[
+          {"name": "linux-x86_64", "os": "ubuntu-22.04", "arch": "x86_64", "triplet": "x64-linux-ovt"}
+          ]' || '[
+          {"name": "linux-x86_64", "os": "ubuntu-22.04", "arch": "x86_64", "triplet": "x64-linux-ovt"},
+          {"name": "linux-aarch64", "os": "ubuntu-22.04-arm", "arch": "aarch64", "triplet": "arm64-linux-ovt"},
+          {"name": "macos-arm64", "os": "macos-15", "arch": "arm64", "triplet": "arm64-osx-ovt"},
+          {"name": "macos-x86_64", "os": "macos-15-intel", "arch": "x86_64", "triplet": "x64-osx-ovt"}
+          ]') }}
     steps:
-      - name: Skip on pull requests
-        id: gate
-        env:
-          EVENT: ${{ github.event_name }}
-          PR_OK: ${{ matrix.pr }}
-        run: |
-          if [ "$EVENT" = pull_request ] && [ "$PR_OK" != true ]; then
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "Pull requests build the linux-x86_64 wheels only."
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
-
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-        if: steps.gate.outputs.run == 'true'
         with:
           persist-credentials: false
 
       - name: vcpkg checkout
-        if: steps.gate.outputs.run == 'true'
         # On the host, so the Linux container receives it with the project copy.
         run: git submodule update --init --depth 1 third_party/vcpkg
 
       - name: Build and test wheels
-        if: steps.gate.outputs.run == 'true'
         uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
         with:
           package-dir: python
@@ -107,12 +129,16 @@ jobs:
             -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_INSTALLED_DIR=$GITHUB_WORKSPACE/build/vcpkg_installed
             -DOVT_THIRD_PARTY_PREFIX=$GITHUB_WORKSPACE/build/third_party/wheel
             -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0"
+          # auditwheel's default repair, then the C++ runtime check of every shared object in the wheel (libovt_core
+          # and the ovt._core extension; tools/ci/wheel-check-runtime.sh): the Linux wheels link it statically.
+          CIBW_REPAIR_WHEEL_COMMAND_LINUX: >-
+            auditwheel repair -w {dest_dir} {wheel} &&
+            bash {project}/tools/ci/wheel-check-runtime.sh {dest_dir}
           CIBW_TEST_REQUIRES: pytest==8.3.4
           CIBW_TEST_COMMAND: >-
             OVT_TEST_DATA_DIR={project}/core/tests/data pytest -q {project}/python/tests/test_open.py
 
       - name: Upload wheels
-        if: steps.gate.outputs.run == 'true'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: wheels-${{ matrix.name }}
