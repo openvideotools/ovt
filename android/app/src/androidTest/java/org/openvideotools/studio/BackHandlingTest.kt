@@ -15,6 +15,7 @@ import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -44,12 +45,15 @@ class BackHandlingTest {
         try {
             waitUntil("Qt has started") { main.qtStarted }
             waitUntil("the shell is ready") { main.shellValue("dialogOpen") == false }
+            // #1392: the callback is always enabled, so the system never handles (and finishes on) Back.
+            assertTrue("Back callback enabled with nothing open", onMain { main.backCallbackEnabled })
 
             // AT1: with a popup open, Back closes it and the Activity stays in the foreground.
             keys.awaitFocus(main)
             keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
             waitUntil("the Keyboard map is open") { main.shellValue("dialogOpen") == true }
             waitUntil("Back goes to the shell") { main.backGoesToShell }
+            assertTrue("Back callback enabled with a popup open", onMain { main.backCallbackEnabled })
             onMain { main.onBackPressedDispatcher.onBackPressed() }
             waitUntil("the Keyboard map is closed") { main.shellValue("dialogOpen") == false }
             assertEquals(Stage.RESUMED, onMain { stageOf(main) })
@@ -57,6 +61,7 @@ class BackHandlingTest {
             // AT2: with nothing open, Back moves the task to the background: the Activity stops and is neither
             // finishing nor destroyed (a destroyed one is what this must catch).
             waitUntil("Back no longer goes to the shell") { !main.backGoesToShell }
+            assertTrue("Back callback enabled after the popup closed", onMain { main.backCallbackEnabled })
             onMain { main.onBackPressedDispatcher.onBackPressed() }
             waitUntil("the Activity is stopped") { stageOf(main) != Stage.RESUMED && stageOf(main) != Stage.PAUSED }
             SystemClock.sleep(SETTLE_MS) // a finish would follow the stop

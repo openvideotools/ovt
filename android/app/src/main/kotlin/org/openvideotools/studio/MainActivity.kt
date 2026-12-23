@@ -89,6 +89,8 @@ class MainActivity : AppCompatActivity() {
         Consumer<Display> { changed -> OvtNative.setHeadroom(hdrSurface.session, changed.hdrSdrRatio) }
     private var headroomDisplay: Display? = null
 
+    // SPEC-ASSUMPTION(#1392): §11.5.1 disables the callback with nothing open; it stays enabled (below).
+
     /**
      * §11.5.1 Back (WI-A.453d, #1252). While the shell has something Back closes (`backConsumable`), Back goes to the
      * shell's handleBack(); otherwise this moves the task to the background itself. The callback is always enabled:
@@ -97,7 +99,6 @@ class MainActivity : AppCompatActivity() {
      * every other case (a shortcut or notification of another app, `am start`, a test; Fold run, 2026-12-23). The
      * price is the predictive back-to-home animation. Back never finishes the Activity (§11.5.7).
      */
-    // SPEC-ASSUMPTION(#1392): §11.5.1 disables the callback with nothing open; it stays enabled (see above).
     private val backCallback =
         object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -117,6 +118,10 @@ class MainActivity : AppCompatActivity() {
     /** Whether Back goes to the shell's handleBack() now (the shell has a popup or the drawer open); for tests. */
     internal val backGoesToShell: Boolean
         get() = shellBackConsumable
+
+    /** Whether the Back callback is enabled; always true (#1392), for tests. */
+    internal val backCallbackEnabled: Boolean
+        get() = backCallback.isEnabled
 
     /** True once Qt's start-up actions have run (OvtQtResume.whenStartupActionsRan); [finish] waits for it. */
     internal var qtStarted = false

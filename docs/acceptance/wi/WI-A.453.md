@@ -133,3 +133,7 @@ then starts the document picker. Before the native-view fix (v10, same day) the 
 focus on a debug-overlay Button and Escape never reached Qt; the overlay's buttons are touch-only now, and they still
 work by touch (Open file… opens `PickActivity`, Details toggles; Export info… does nothing with no file open, as
 designed: it needs `OvtSession.current`).
+## WI-A.453d Back (owed hardware evidence)
+
+- Chromebook (freeform window): with nothing open, Back minimises the window (`moveTaskToBack(true)`, #1392) rather
+  than closing the app; restoring it from the shelf shows the same file, panels and selection. Record the result here.
