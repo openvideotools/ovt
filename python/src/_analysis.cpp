@@ -9,8 +9,7 @@
 // Plane lifetime (ovt/analysis.h): the memory an ovt_PlaneView points to is the handle's and is reclaimed by the next
 // ovt_analysis_frame()/_range() call. A NumPy view must never outlive that, so every view's base is a PlaneHolder
 // that counts itself in its Analysis, and frame()/range() refuse to run while a view is alive. Closing never refuses:
-// the holders keep the Analysis, so the native close waits until the last view is gone. SPEC-ASSUMPTION(#1243): that
-// refusal; §12.4.2 does not say how long a zero-copy analysis plane view stays valid.
+// the holders keep the Analysis, so the native close waits until the last view is gone. (§12.4.2, #1243).
 
 #include <flatbuffers/flatbuffers.h>
 #include <pybind11/functional.h>

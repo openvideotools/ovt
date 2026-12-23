@@ -395,7 +395,7 @@ class FrameAnalysis:
         a frame with a statistics type that header does not declare raises :class:`ValueError` (rows the header does
         not describe are never written). To write a range with one exact header use :func:`export_yuview_csv`.
         """
-        # SPEC-ASSUMPTION(#1239): append adds rows only, after checking the file header declares every type; else ValueError.
+        # append adds rows only, after checking the file header declares every type; else ValueError (§12.4.2, #1239).
         _write_yuview(path, self._index, [self._buf], types, poc, "", append)
 
     def __repr__(self) -> str:
