@@ -364,11 +364,16 @@ bool read_golden_text(const std::filesystem::path& path, std::string& out) {
   return read_text(path, out);
 }
 
-std::optional<std::string> check_family_shape(Family family, const json& document) {
+std::optional<std::string> check_family_shape(Family family, const json& document, ShapeSide side) {
   switch (family) {
     case Family::kSyntaxElements:
       return array_rows_have(family, document, {"unit", "name", "bit_offset", "bit_length", "value"});
     case Family::kBoxTree:
+      // offset and fields are per oracle: MP4Box -diso and mp4ff-info print no offsets, the MediaInfo trace no
+      // fields (§14.4.6-§14.4.8), so a golden row holds what its oracle prints (WI-1.571). OVT's rows stay full.
+      if (side == ShapeSide::kGolden) {
+        return array_rows_have(family, document, {"path", "size"});
+      }
       return array_rows_have(family, document, {"path", "offset", "size", "fields"});
     case Family::kSampleTable:
       return array_rows_have(family, document, {"i", "dts", "cts", "size", "offset", "sync"});

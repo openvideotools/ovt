@@ -23,6 +23,7 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include "metrics/host/metric_job.h"
+#include "metrics/normalize/domain.h"
 #include "metrics/normalize/zimg_convert.h"
 #include "ovt/abi/metric_v1.h"
 #include "ovt/abi/playback_decoder_v1.h"
@@ -117,6 +118,7 @@ class NormalizedFrame {
   std::array<std::vector<uint8_t>, 3> promoted_;  // step 4 output when the stream is promoted
   std::array<std::vector<uint8_t>, 3> area_;
   std::array<std::vector<uint8_t>, 3> zimg_;
+  std::array<std::vector<uint8_t>, 3> zimg_in_;  // aligned copy of an input plane zimg cannot read in place
   ZimgScratch tmp_;
 };
 
@@ -189,12 +191,6 @@ struct NormalizeConfig {
   DitherKind dither = DitherKind::ErrorDiffusion;
   AssumedColour assume_unknown;
   PairingConfig pairing;
-};
-
-// A diagnostic raised while the pipeline was set up (reported by the job host, §9.10).
-struct NormalizationNote {
-  std::string code;  // e.g. "VQ-NORM-0001"
-  std::string message;
 };
 
 // Reads a *resolved* NormalizationConfig (resolve_normalization_config()). OVT_E_INVALID_ARG for a malformed one.

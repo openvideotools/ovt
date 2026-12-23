@@ -17746,10 +17746,13 @@
     {
       "id": "hdr_dovi_p5",
       "source": "hdr",
-      "licence": "Per-clip demo-content terms; download for testing; not redistributable",
-      "licence_spdx": "LicenseRef-HDR-Demo-Content",
-      "redistributable": false,
-      "unverified": true,
+      "licence": "CC BY 4.0; credit: \"SolLevante\" by Netflix, modified by Dolby Laboratories, CC BY 4.0",
+      "licence_spdx": "CC-BY-4.0",
+      "redistributable": true,
+      "url": "https://media.githubusercontent.com/media/DolbyLaboratories/dolby-vision-contents/957c53ac160e11ae581aa1f4fe811a8ad6cf27df/SolLevante_Netflix/BL_RPU_dvhe-05_1920x1080%4024fps_0_6313.mp4",
+      "sha256": "87fe0115f3002a621d2380a9f91852ef91a15854a446efe26de8744f77ef5346",
+      "size_bytes": 141871521,
+      "upstream_path": "SolLevante_Netflix/BL_RPU_dvhe-05_1920x1080@24fps_0_6313.mp4",
       "codecs": [
         "h265"
       ],
@@ -17764,8 +17767,7 @@
         "dolby-vision",
         "dv-profile-5"
       ],
-      "manual_download": true,
-      "note": "profile-5 clip: upstream dovi_tool assets are RPU-only (profile5.bin); maintainer-recorded hash needed (spec 14.3.1)"
+      "note": "Git LFS object of DolbyLaboratories/dolby-vision-contents at 957c53ac; fetched, never committed (spec 14.3.1, #1311)"
     },
     {
       "id": "hdr_lg_chess_hdr10",
@@ -21057,16 +21059,16 @@
       "source": "syn",
       "kind": "stream",
       "recipe": "71",
-      "licence": "Remux of the hdr_dovi_p5 corpus entry; same terms as hdr_dovi_p5",
-      "licence_spdx": "LicenseRef-hdr-dovi-p5-terms",
-      "redistributable": false,
+      "licence": "Remux of the hdr_dovi_p5 corpus entry; CC BY 4.0, \"SolLevante\" by Netflix, modified by Dolby Laboratories",
+      "licence_spdx": "CC-BY-4.0",
+      "redistributable": true,
       "unverified": true,
       "features": [
         "mkv",
         "dolby_vision"
       ],
       "tags": [
-        "fast"
+        "slow"
       ],
       "aliases": [
         "dv_p5.mkv"

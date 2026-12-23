@@ -72,6 +72,12 @@ id = "syntax_hevc_parameter_sets"
 args = ["syntax", "hevc.265", "--type", "SPS", "--type", "PPS", "-f", "json", "--no-cache"]
 inputs = ["data:container_stream/hevc.265"]
 
+# `--trace` writes the §12.2.3 text trace to stdout.
+[[case]]
+id = "syntax_h264_frame0_trace"
+args = ["syntax", "h264.264", "--frame", "0", "--trace", "--no-cache"]
+inputs = ["data:container_stream/h264.264"]
+
 [[case]]
 id = "syntax_av1_list_csv"
 args = ["syntax", "av1.ivf", "--list", "-f", "csv", "--no-cache"]
@@ -160,7 +166,7 @@ pre = [["index", "hevc.mp4", "--summary", "-f", "json"]]
 timestamps = true
 
 # `cache stats` and `cache path` print the cache directory (§12.2.13); the harness masks it as @CACHE_DIR@
-# (SPEC-ASSUMPTION(#1292), FR-CLI-104). Determinism only: `stats` also carries the hit and miss counters of the process.
+# (FR-CLI-104 and §12.2.13, #1292). Determinism only: `stats` also carries the hit and miss counters of the process.
 [[case]]
 id = "cache_stats_empty_deterministic"
 args = ["cache", "stats", "-f", "json"]
@@ -182,6 +188,43 @@ mask_cache_dir = true
 [[case]]
 id = "cache_list_empty"
 args = ["cache", "list", "-f", "csv"]
+
+# ---- ovt hdr (§12.2.11, WI-3.532b) ----------------------------------------------------------------------------
+# The committed HDR fixtures (64x48 Main10 testsrc2, three frames). --measure decodes in software, so these cases are
+# the CLI's determinism check of ovt_hdr_measure (§0.7 rule 5) as well as the shape of HdrReport. Measured values are
+# float32 and agree across platforms only within the ±1 % band of chapter 14 §14.4.15 (an arm64 build differs from
+# x86-64 in the last bits of min_nits), so the measurement cases are golden in text (one decimal) and csv (six
+# decimals), never in json, which the harness compares as exact doubles.
+[[case]]
+id = "hdr_pq_mp4_metadata_json"
+args = ["hdr", "hdr_pq.mp4", "--metadata", "-f", "json"]
+inputs = ["data:hdr/hdr_pq.mp4"]
+
+[[case]]
+id = "hdr_pq_mp4_measure_compare_text"
+args = ["hdr", "hdr_pq.mp4", "--measure", "--compare-declared", "--dynamic", "-f", "text"]
+inputs = ["data:hdr/hdr_pq.mp4"]
+
+[[case]]
+id = "hdr_pq_mp4_measure_csv"
+args = ["hdr", "hdr_pq.mp4", "--measure", "--frames", "0-1", "-f", "csv"]
+inputs = ["data:hdr/hdr_pq.mp4"]
+
+[[case]]
+id = "hdr_hlg_mp4_measure_text"
+args = ["hdr", "hdr_hlg.mp4", "--measure", "--threshold", "500", "-f", "text"]
+inputs = ["data:hdr/hdr_hlg.mp4"]
+
+[[case]]
+id = "hdr_pq_265_decoder_declared_text"
+args = ["hdr", "hdr_pq.265", "--measure", "--frames", "2", "-f", "text"]
+inputs = ["data:hdr/hdr_pq.265"]
+
+[[case]]
+id = "hdr_csv_without_measure_is_a_usage_error"
+args = ["hdr", "hdr_pq.mp4", "--metadata", "-f", "csv"]
+inputs = ["data:hdr/hdr_pq.mp4"]
+exit = 2
 
 # ---- Corpus-backed cases (the `fast` tag of chapter 14 §14.2.4) -------------------------------------------------
 # Skipped (exit 77) when the entry is not in the corpus cache; failures under OVT_REQUIRE_CORPORA=1.
