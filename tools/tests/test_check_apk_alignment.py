@@ -14,7 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "android"))
 import check_apk_alignment as cap
 
-ALLOW_QT = ["--allow", "libQt6*", "--allow", "libplugins_*"]
+ALLOW_QT = ["--allow", "libQt6*", "--allow", "libplugins_*", "--allow", "libqml_Qt*"]
 
 
 def elf64(aligns: list[int], *, big_endian: bool = False, extra_phdrs: int = 0) -> bytes:
@@ -102,27 +102,21 @@ def test_4k_ffmpeg_fails_even_with_qt_allowed(tmp_path: Path, capsys: pytest.Cap
     assert "allowed:" in out and "libQt6Core_arm64-v8a.so" in out
 
 
-def test_allow_list_covers_only_qt_and_qt_plugins(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    apk = write_apk(
-        tmp_path / "a.apk",
-        [
-            ("lib/x86_64/libQt6Quick_x86_64.so", elf64([0x1000]), False),
-            (
-                "lib/x86_64/libplugins_platforms_qtforandroid_x86_64.so",
-                elf64([0x1000]),
-                False,
-            ),
-            (
-                "lib/x86_64/libQt5Old.so",
-                elf64([0x1000]),
-                False,
-            ),  # not libQt6*: must fail
-        ],
-    )
-    rc, out = run(capsys, str(apk), *ALLOW_QT)
+def test_allow_list_covers_only_qt_kit_names(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    allowed = [
+        "libQt6Quick_x86_64.so",
+        "libplugins_platforms_qtforandroid_x86_64.so",
+        "libqml_QtQuick_Controls_qtquickcontrols2plugin_x86_64.so",
+    ]
+    # Not Qt kit names: an older Qt, and an OVT QML plugin (libqml_ but not libqml_Qt).
+    refused = ["libQt5Old.so", "libqml_OvtStudio_ovtstudioplugin_x86_64.so"]
+    entries = [(f"lib/x86_64/{n}", elf64([0x1000]), False) for n in allowed + refused]
+    rc, out = run(capsys, str(write_apk(tmp_path / "a.apk", entries)), *ALLOW_QT)
     assert rc == 1
-    assert out.count("allowed:") == 2
-    assert "error:" in out and "libQt5Old.so" in out
+    assert out.count("allowed:") == len(allowed)
+    for name in refused:
+        assert f"error: {tmp_path / 'a.apk'}: lib/x86_64/{name}: LOAD alignment" in out
+    assert "3 allowed" in out
 
 
 def test_without_allow_list_qt_fails(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:

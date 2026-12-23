@@ -733,8 +733,11 @@ jobs:
       # devices can load the app. check_apk_alignment.py fails on any lib/<abi>/*.so with a LOAD segment aligned below
       # 0x4000 and on a stored entry that zipalign -P 16 would move; the SDK's own zipalign -c -P 16 4 is the second
       # opinion (https://developer.android.com/guide/practices/page-sizes). The FFmpeg libraries are --require'd so the
-      # check cannot pass by losing them. Allow-list: only the Qt 6.8.3 kit libraries and plugins (libQt6*,
-      # libplugins_*), which no open-source 6.8 kit builds for 16 KB. #1390: the Qt 6.10 pin removes both --allow.
+      # check cannot pass by losing them. Allow-list: only file names of the Qt 6.8.3 kit, which no open-source 6.8
+      # kit builds for 16 KB: its libraries (libQt6*), its Qt plugins (libplugins_*) and its QML plugins, which
+      # androiddeployqt names libqml_<URI>_<plugin>_<abi>.so with a Qt* URI (libqml_Qt*; never a bare libqml_*, which
+      # would hide an OVT QML plugin). #1390: the Qt 6.10 pin (WI-0.059) removes every --allow. The step summary keeps
+      # one "N allowed" count per APK so that removal can be seen; the allowed names are in the log only.
       - name: 16 KB alignment of the APK native libraries
         run: |
           status=0
@@ -743,7 +746,7 @@ jobs:
           zipalign="$ANDROID_SDK_ROOT/build-tools/$(sed -n 's/^buildTools *= *"\(.*\)"/\1/p' android/gradle/libs.versions.toml)/zipalign"
           for apk in $apks; do
             python -I tools/android/check_apk_alignment.py "$apk" \
-              --allow 'libQt6*' --allow 'libplugins_*' \
+              --allow 'libQt6*' --allow 'libplugins_*' --allow 'libqml_Qt*' \
               --require 'libavcodec*.so' --require 'libavformat*.so' --require 'libavutil*.so' \
               --require 'libswscale*.so' --require 'libswresample*.so' > "${RUNNER_TEMP}/align.txt" || status=1
             cat "${RUNNER_TEMP}/align.txt"
