@@ -428,6 +428,7 @@ TEST_CASE("corpus: the model of every Matroska test file lists the tracks mkvinf
       const auto walk = ebml::walk(*file);
       const auto model = ebml::build_matroska_model(*file, walk);
       std::vector<uint64_t> mine;
+      mine.reserve(model.tracks.size());
       for (const auto& t : model.tracks) {
         mine.push_back(t->track_id);
       }
