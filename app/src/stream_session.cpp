@@ -68,8 +68,9 @@ class CoreApi final : public StreamCoreApi {
   std::unique_ptr<FrameAnalyzer> make_analyzer(ovt_Analysis* analysis) override {
     return std::make_unique<CoreFrameAnalyzer>(analysis);
   }
-  std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream) override {
-    return std::make_unique<CoreFrameDecoder>(stream);
+  std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream,
+                                             std::shared_ptr<std::timed_mutex> stream_lock) override {
+    return std::make_unique<CoreFrameDecoder>(stream, std::move(stream_lock));
   }
   ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out) override {
     ovt_HrdOptions options{};
@@ -152,7 +153,8 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
 
 }  // namespace
 
-std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/) {
+std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/,
+                                                          std::shared_ptr<std::timed_mutex> /*stream_lock*/) {
   return nullptr;
 }
 
@@ -232,6 +234,17 @@ int chooseTrack(const std::vector<TrackEntry>& tracks, int stored) {
 
 // ---- StreamSession ---------------------------------------------------------------------------------------------
 
+// Serialises the calls that use the session's ovt_Stream outside the index job (chapter 12 §12.3.1 rule 4: one thread
+// at a time on a stream handle). The callers: the HRD trace job, the export jobs, the Picture feed's decoder open
+// (CoreFrameDecoder, blocking lock off the GUI thread) and the Syntax panel's on-demand unit syntax (GUI thread,
+// 200 ms wait). Add any new off-index-job call on the stream here.
+struct StreamGuard {
+  std::shared_ptr<std::timed_mutex> mutex = std::make_shared<std::timed_mutex>();
+  std::atomic<bool> closed{false};  // set by close() on the GUI thread, before any handle closes
+  std::shared_ptr<StreamCoreApi> api;
+  ovt_Stream* stream = nullptr;
+};
+
 // The handles of one session. Destroying it closes them in the reverse order of opening (step 4); only once no job
 // of the session runs.
 struct StreamHandles {
@@ -242,6 +255,7 @@ struct StreamHandles {
   ovt_Analysis* analysis = nullptr;
   std::unique_ptr<FrameAnalyzer> analyzer;  // over `analysis`
   std::unique_ptr<FrameDecoder> decoder;    // over `stream` (WI-1.468); closed first
+  std::shared_ptr<StreamGuard> guard = std::make_shared<StreamGuard>();
   bool leak = false;  // set when a job may still use the handles and the deferred close could not be set up
 
   explicit StreamHandles(std::shared_ptr<StreamCoreApi> core) : api(std::move(core)) {}
@@ -293,15 +307,6 @@ class SessionByteSource final : public ByteSource {
  private:
   mutable std::mutex mutex_;
   ovt_Container* container_;
-};
-
-// Serialises the calls that use the session's ovt_Stream outside the index job (HRD trace, export calls and the Syntax
-// panel's on-demand unit syntax): chapter 12 §12.3.1 rule 4 allows one thread at a time on a stream handle.
-struct StreamGuard {
-  std::timed_mutex mutex;
-  std::atomic<bool> closed{false};  // set by close() on the GUI thread, before any handle closes
-  std::shared_ptr<StreamCoreApi> api;
-  ovt_Stream* stream = nullptr;
 };
 
 // What the job hands back to the GUI thread. Written by the worker, read after jobFinished (the job's phase is an
@@ -377,7 +382,7 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
     const QString detail = api.last_error();
     result.hdr_unavailable = detail.isEmpty() ? QString::fromUtf8(ovt_status_string(status)) : detail;
   }
-  handles.decoder = api.make_decoder(handles.stream);  // opens on the Picture panel's first frame
+  handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on the Picture panel's first frame
   // Without an analysis plugin for the codec the file still opens; block analysis stays off (AnalysisHost empty).
   if (api.analysis_open(handles.stream, &handles.analysis) == OVT_OK) {
     handles.analyzer = api.make_analyzer(handles.analysis);
@@ -442,7 +447,7 @@ quint64 StreamSession::requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& r
         if (ctx.cancelled()) {
           return OVT_E_CANCELLED;
         }
-        const std::scoped_lock lock(guard->mutex);
+        const std::scoped_lock lock(*guard->mutex);
         request->status = api->hrd_trace(handles->stream, request->sched_sel_idx, request->nal_hrd, request->bytes);
         if (request->status != OVT_OK) {
           request->error = api->last_error();
@@ -467,7 +472,7 @@ quint64 StreamSession::requestExport(const QString& title, const std::shared_ptr
         if (ctx.cancelled()) {
           return OVT_E_CANCELLED;
         }
-        const std::scoped_lock lock(guard->mutex);
+        const std::scoped_lock lock(*guard->mutex);
         request->status = request->call(*api, handles->stream, handles->container, request->bytes);
         if (request->status != OVT_OK) {
           request->error = api->last_error();
@@ -517,7 +522,7 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   index_model_ = new StreamIndexModel(this);
   index_model_->setIndex(index_);
   byte_source_ = std::make_shared<SessionByteSource>(handles_->container);
-  stream_guard_ = std::make_shared<StreamGuard>();
+  stream_guard_ = handles_->guard;
   stream_guard_->api = api_;
   stream_guard_->stream = handles_->stream;
   hdr_metadata_ = QByteArray(reinterpret_cast<const char*>(result_->hdr.data()),  // NOLINT(*-reinterpret-cast)
@@ -534,10 +539,10 @@ std::function<std::vector<std::uint8_t>(int)> StreamSession::unitSyntaxSource() 
   return [guard = stream_guard_](int unit) -> std::vector<std::uint8_t> {
     using namespace std::chrono_literals;
     std::vector<std::uint8_t> bytes;
-    if (guard->closed || unit < 0 || !guard->mutex.try_lock_for(200ms)) {
+    if (guard->closed || unit < 0 || !guard->mutex->try_lock_for(200ms)) {
       return bytes;
     }
-    const std::scoped_lock lock(std::adopt_lock, guard->mutex);
+    const std::scoped_lock lock(std::adopt_lock, *guard->mutex);
     if (guard->closed || guard->api->unit_syntax(guard->stream, static_cast<std::uint32_t>(unit), bytes) != OVT_OK) {
       bytes.clear();
     }
