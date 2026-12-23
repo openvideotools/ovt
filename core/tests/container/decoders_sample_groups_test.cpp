@@ -166,7 +166,7 @@ Bytes seig_entry(uint8_t crypt, uint8_t skip, uint8_t is_protected, uint8_t iv_s
 
 }  // namespace
 
-TEST_CASE("sgpd(seig) v1: pattern, IV size and KID of every entry", "[container][decoders][sgpd]") {
+TEST_CASE("sgpd(seig) v1: pattern, IV size and KID of every entry", "[container][decoders][sgpd][fast]") {
   const Bytes second = seig_entry(1, 9, 1, 0, Bytes(16, 0xAB));
   const Bytes data = stbl_file({full("sgpd", 1, 0, cat({str("seig"), u32s({0, 2}), seig_entry(1, 9, 1, 8), be(0, 0)})),
                                 full("sgpd", 1, 0, cat({str("seig"), u32s({0, 1}), be(second.size(), 4), second}))});
@@ -190,7 +190,7 @@ TEST_CASE("sgpd(seig) v1: pattern, IV size and KID of every entry", "[container]
 }
 
 // WI-1.210 AT2 (b): synthetic roll/rap entries; no public HEVC file carries sgpd(roll) (spec rc69, #878).
-TEST_CASE("sgpd v1 with default_length: roll, rap and the pre-roll text", "[container][decoders][sgpd]") {
+TEST_CASE("sgpd v1 with default_length: roll, rap and the pre-roll text", "[container][decoders][sgpd][fast]") {
   const Bytes data = stbl_file({full("sgpd", 1, 0, cat({str("roll"), u32s({2, 2}), be(0xFFFF, 2), be(5, 2)})),
                                 full("sgpd", 1, 0, cat({str("rap "), u32s({1, 2}), Bytes{0x80 | 3}, Bytes{0x00}})),
                                 full("sgpd", 2, 0, cat({str("sync"), u32s({1, 1}), Bytes{0x21}})),
@@ -218,7 +218,7 @@ TEST_CASE("sgpd v1 with default_length: roll, rap and the pre-roll text", "[cont
   CHECK(tsas.diagnostics.empty());
 }
 
-TEST_CASE("sgpd: tscl, tele, alst and the AV1 groups", "[container][decoders][sgpd]") {
+TEST_CASE("sgpd: tscl, tele, alst and the AV1 groups", "[container][decoders][sgpd][fast]") {
   Bytes tscl = {3, 0x41};  // temporalLayerId 3, profile_space 1 tier 0 idc 1
   tscl = cat(
       {tscl, u32s({0x60000000}), be(0xB00000000000ULL, 6), Bytes{93}, be(1000, 2), be(900, 2), Bytes{1}, be(2500, 2)});
@@ -248,7 +248,7 @@ TEST_CASE("sgpd: tscl, tele, alst and the AV1 groups", "[container][decoders][sg
 }
 
 TEST_CASE("sgpd v0 with an unknown grouping type raises CNT-2020 and stops; v1 keeps the bytes",
-          "[container][decoders][sgpd]") {
+          "[container][decoders][sgpd][fast]") {
   const Bytes data = stbl_file({full("sgpd", 0, 0, cat({str("zzzz"), u32s({2}), Bytes{1, 2, 3, 4}})),
                                 full("sgpd", 1, 0, cat({str("zzzz"), u32s({3, 1}), Bytes{9, 8, 7}}))});
   const Walked w = walk_stbl(data);
@@ -261,7 +261,7 @@ TEST_CASE("sgpd v0 with an unknown grouping type raises CNT-2020 and stops; v1 k
 }
 
 TEST_CASE("sgpd: a description_length beyond the box is truncation; an entry longer than its length is CNT-1014",
-          "[container][decoders][sgpd]") {
+          "[container][decoders][sgpd][fast]") {
   const Bytes data = stbl_file({full("sgpd", 1, 0, cat({str("roll"), u32s({0, 1}), u32s({100})})),
                                 full("sgpd", 1, 0, cat({str("seig"), u32s({0, 1}), u32s({2}), Bytes{0, 0}})),
                                 full("sgpd", 1, 0, cat({str("roll"), u32s({4, 1}), be(1, 2), be(0, 2)})),
@@ -276,7 +276,8 @@ TEST_CASE("sgpd: a description_length beyond the box is truncation; an entry lon
   CHECK(has(*w.parent->children[4], "CNT-1014"));
 }
 
-TEST_CASE("sgpd with four billion empty entries visits only the materialised ones", "[container][decoders][sgpd]") {
+TEST_CASE("sgpd with four billion empty entries visits only the materialised ones",
+          "[container][decoders][sgpd][fast]") {
   const Bytes data = stbl_file({full("sgpd", 0, 0, cat({str("tsas"), u32s({0xFFFFFFFFU})}))});
   const Walked w = walk_stbl(data);
   const BoxNodeT& sgpd = *w.parent->children[0];
@@ -285,7 +286,7 @@ TEST_CASE("sgpd with four billion empty entries visits only the materialised one
   CHECK(sgpd.diagnostics.empty());
 }
 
-TEST_CASE("sbgp v0 and v1: runs, the no-group index and the total", "[container][decoders][sbgp]") {
+TEST_CASE("sbgp v0 and v1: runs, the no-group index and the total", "[container][decoders][sbgp][fast]") {
   const Bytes data =
       stbl_file({full("stsz", 0, 0, u32s({0, 10})), full("sbgp", 0, 0, cat({str("roll"), u32s({2, 6, 0, 4, 1})})),
                  full("sbgp", 1, 0, cat({str("seig"), u32s({7, 1, 10, 1})}))});
@@ -301,7 +302,7 @@ TEST_CASE("sbgp v0 and v1: runs, the no-group index and the total", "[container]
 }
 
 TEST_CASE("sbgp: the run total must equal the sample count (CNT-2022), whatever the box order",
-          "[container][decoders][sbgp]") {
+          "[container][decoders][sbgp][fast]") {
   const Bytes data =
       stbl_file({full("sbgp", 0, 0, cat({str("roll"), u32s({1, 9, 0})})),
                  full("sgpd", 1, 0, cat({str("roll"), u32s({2, 1}), be(1, 2)})), full("stsz", 0, 0, u32s({0, 10}))});
@@ -314,7 +315,7 @@ TEST_CASE("sbgp: the run total must equal the sample count (CNT-2022), whatever 
 }
 
 TEST_CASE("sgpd v1: an entry longer than description_length does not shift the next one",
-          "[container][decoders][sgpd]") {
+          "[container][decoders][sgpd][fast]") {
   // First entry: roll needs 2 bytes, the length says 1; second entry is a good one.
   const Bytes data =
       stbl_file({full("sgpd", 1, 0, cat({str("roll"), u32s({0, 2}), u32s({1}), Bytes{7}, u32s({2}), be(0xFFFE, 2)}))});
@@ -325,7 +326,7 @@ TEST_CASE("sgpd v1: an entry longer than description_length does not shift the n
   CHECK(need(entry(g, "entries", "entry", 1).children, "roll_distance").ivalue == -2);
 }
 
-TEST_CASE("sbgp states pair with their boxes when an earlier sbgp stops early", "[container][decoders][sbgp]") {
+TEST_CASE("sbgp states pair with their boxes when an earlier sbgp stops early", "[container][decoders][sbgp][fast]") {
   const Bytes data = stbl_file({full("stsz", 0, 0, u32s({0, 10})), full("sbgp", 5, 0, u32s({0})),
                                 full("sbgp", 0, 0, cat({str("roll"), u32s({1, 20, 0})}))});
   const Walked w = walk_stbl(data);
@@ -333,7 +334,7 @@ TEST_CASE("sbgp states pair with their boxes when an earlier sbgp stops early", 
   CHECK(has(*w.parent->children[2], "CNT-2022"));
 }
 
-TEST_CASE("sbgp: an index above the entries of the sgpd is CNT-2021", "[container][decoders][sbgp]") {
+TEST_CASE("sbgp: an index above the entries of the sgpd is CNT-2021", "[container][decoders][sbgp][fast]") {
   const Bytes data = stbl_file({full("sgpd", 1, 0, cat({str("roll"), u32s({2, 2}), be(1, 2), be(2, 2)})),
                                 full("sbgp", 0, 0, cat({str("roll"), u32s({1, 4, 2})})),
                                 full("sbgp", 0, 0, cat({str("roll"), u32s({1, 4, 3})}))});
@@ -342,7 +343,7 @@ TEST_CASE("sbgp: an index above the entries of the sgpd is CNT-2021", "[containe
   CHECK(has(*w.parent->children[2], "CNT-2021"));
 }
 
-TEST_CASE("sbgp in a traf: indices from 0x10001 name the local sgpd", "[container][decoders][sbgp]") {
+TEST_CASE("sbgp in a traf: indices from 0x10001 name the local sgpd", "[container][decoders][sbgp][fast]") {
   const Bytes trun = full("trun", 0, 0, u32s({6}));
   const Bytes data = traf_file({full("sgpd", 1, 0, cat({str("roll"), u32s({2, 1}), be(1, 2)})),
                                 full("sbgp", 0, 0, cat({str("roll"), u32s({2, 3, 0x10001, 3, 5})})),
@@ -359,7 +360,7 @@ TEST_CASE("sbgp in a traf: indices from 0x10001 name the local sgpd", "[containe
 }
 
 TEST_CASE("sbgp with thousands of runs: the middle is summarised and the total still counts every run",
-          "[container][decoders][sbgp]") {
+          "[container][decoders][sbgp][fast]") {
   Bytes entries;
   for (uint32_t i = 0; i < 3000; ++i) {
     entries = cat({entries, u32s({1, i % 3})});
@@ -374,7 +375,7 @@ TEST_CASE("sbgp with thousands of runs: the middle is summarised and the total s
   CHECK(s.diagnostics.empty());
 }
 
-TEST_CASE("subs v0 and v1: subsample sizes, priority and codec parameters", "[container][decoders][subs]") {
+TEST_CASE("subs v0 and v1: subsample sizes, priority and codec parameters", "[container][decoders][subs][fast]") {
   const Bytes v0 =
       cat({u32s({1}), u32s({1}), be(2, 2), be(100, 2), Bytes{1, 0}, u32s({0x11}), be(50, 2), Bytes{2, 1}, u32s({0})});
   const Bytes v1 = cat({u32s({1}), u32s({3}), be(1, 2), u32s({70000}), Bytes{0, 1}, u32s({5})});
@@ -397,7 +398,7 @@ TEST_CASE("subs v0 and v1: subsample sizes, priority and codec parameters", "[co
 }
 
 TEST_CASE("subs: an entry count the payload cannot hold is CNT-1014; a cut entry is CNT-1002",
-          "[container][decoders][subs]") {
+          "[container][decoders][subs][fast]") {
   const Bytes data =
       stbl_file({full("subs", 0, 0, u32s({1000})), full("subs", 0, 0, cat({u32s({1, 1}), be(3, 2), be(1, 2)}))});
   const Walked w = walk_stbl(data);
@@ -405,7 +406,7 @@ TEST_CASE("subs: an entry count the payload cannot hold is CNT-1014; a cut entry
   CHECK(has(*w.parent->children[1], "CNT-1002"));
 }
 
-TEST_CASE("saiz: a default size, per-sample sizes and the aux_info_type", "[container][decoders][saiz]") {
+TEST_CASE("saiz: a default size, per-sample sizes and the aux_info_type", "[container][decoders][saiz][fast]") {
   const Bytes data =
       stbl_file({full("saiz", 0, 0, cat({Bytes{16}, u32s({100})})),
                  full("saiz", 0, 1, cat({str("cbcs"), u32s({0}), Bytes{0}, u32s({4}), Bytes{8, 8, 16, 24}})),
@@ -424,7 +425,7 @@ TEST_CASE("saiz: a default size, per-sample sizes and the aux_info_type", "[cont
   CHECK(has(*w.parent->children[2], "CNT-1014"));
 }
 
-TEST_CASE("saio: v0 and v1 offsets, absolute in a traf", "[container][decoders][saio]") {
+TEST_CASE("saio: v0 and v1 offsets, absolute in a traf", "[container][decoders][saio][fast]") {
   const Bytes in_stbl = stbl_file({full("saio", 0, 0, cat({u32s({2}), u32s({100, 200})})),
                                    full("saio", 1, 1, cat({str("cenc"), u32s({0, 1}), be(0x100000000ULL, 8)}))});
   const Walked s = walk_stbl(in_stbl);
@@ -443,7 +444,7 @@ TEST_CASE("saio: v0 and v1 offsets, absolute in a traf", "[container][decoders][
   CHECK(off.svalue.ends_with(" (base: moof start)"));
 }
 
-TEST_CASE("unknown versions leave the payload undecoded (CNT-1003)", "[container][decoders][sgpd]") {
+TEST_CASE("unknown versions leave the payload undecoded (CNT-1003)", "[container][decoders][sgpd][fast]") {
   const Bytes data = stbl_file({full("sgpd", 3, 0, cat({str("roll"), u32s({0, 0})})), full("sbgp", 2, 0, u32s({0})),
                                 full("saio", 2, 0, u32s({0})), full("subs", 2, 0, u32s({0}))});
   const Walked w = walk_stbl(data);
