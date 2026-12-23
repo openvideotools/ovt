@@ -50,6 +50,7 @@ namespace {
 
 constexpr const char* kBridgeClass = "org/openvideotools/studio/ShellBridge";
 const QString kShellQml = QStringLiteral("AndroidShell.qml");
+constexpr double kNone = std::numeric_limits<double>::quiet_NaN();  // readNumber(): no answer
 
 // The loaded root of MainActivity's QtQuickView, or nullptr. Qt thread only.
 QQuickItem* shell_root() {
@@ -123,7 +124,6 @@ void read_string(JNIEnv* env, jclass /*clazz*/, jstring name, jobject callback) 
 // Test hooks only: reads the numeric root property `name` on the Qt thread and waits up to timeout_ms for it. NaN
 // when the root or the property is missing, or the Qt thread did not answer in time.
 jdouble read_number(JNIEnv* env, jclass /*clazz*/, jstring name, jint timeout_ms) {
-  constexpr double kNone = std::numeric_limits<double>::quiet_NaN();
   auto answer = std::make_shared<std::promise<double>>();
   std::future<double> result = answer->get_future();
   auto read = [name = to_qstring(env, name), answer] {
