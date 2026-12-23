@@ -16,6 +16,7 @@
 #define OVT_APP_STREAM_SESSION_H
 
 #include <QtQml/qqmlregistration.h>
+#include <QByteArray>
 #include <QHash>
 #include <QObject>
 #include <QPointer>
@@ -73,6 +74,10 @@ class StreamCoreApi {
   virtual std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream);
   // The HrdTrace FlatBuffer of an indexed stream (ovt_index_hrd_trace, WI-4.470). The default has none.
   virtual ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out);
+  // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata, WI-1.223) for the HDR panel (#1262). The
+  // default has none (OVT_E_UNSUPPORTED).
+  virtual ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
+                                  std::vector<std::uint8_t>& out);
   // The File ▸ Export calls of WI-2.488 (chapter 11 §11.2.3). The defaults have none (OVT_E_UNSUPPORTED).
   // ovt_stream_unit_syntax: the SyntaxNode FlatBuffer of one unit of an indexed stream.
   virtual ovt_status unit_syntax(ovt_Stream* stream, std::uint32_t unit_index, std::vector<std::uint8_t>& out);
@@ -111,6 +116,8 @@ struct TrackEntry {
 [[nodiscard]] QString codecName(std::uint8_t codec);
 
 struct StreamHandles;
+class ByteSource;  // models/hex_model.h
+class SessionByteSource;
 
 // One HRD trace request of the Buffer panel (WI-4.470): filled by the job, read by the requester once
 // StreamSession::hrdTraceFinished() names the job.
@@ -187,6 +194,15 @@ class StreamSession : public QObject {
   // Queues ovt_index_hrd_trace as a job of owner() (WI-4.470); 0 when the session is not Ready. The job fills
   // `request`; hrdTraceFinished(job, status) follows on the GUI thread.
   quint64 requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& request);
+  // The bytes of the open file for the Hex panel (WI-1.458; #1260): reads go through the container's byte service, also
+  // for an elementary stream. Null until Ready. It stays valid after close() but then reads nothing, so a holder (the
+  // Hex model, a running search) can never touch a closed container.
+  [[nodiscard]] std::shared_ptr<const ByteSource> byteSource() const;
+
+  // The chosen track's HdrMetadata FlatBuffer, read by the open job (WI-1.462 AT1 real-file run, #682, #1262); empty
+  // while not Ready or when the core has none for the file (hdrUnavailable() then says why).
+  [[nodiscard]] const QByteArray& hdrMetadata() const { return hdr_metadata_; }
+  [[nodiscard]] const QString& hdrUnavailable() const { return hdr_unavailable_; }
   // Queues one export call as a job of owner() (WI-2.488); 0 when the session is not Ready. The job fills `request`;
   // exportFinished(job, status) follows on the GUI thread.
   quint64 requestExport(const QString& title, const std::shared_ptr<ExportCallRequest>& request);
@@ -221,6 +237,9 @@ class StreamSession : public QObject {
   int track_ = -1;
   std::vector<TrackEntry> tracks_;
   std::shared_ptr<const StreamIndexHandle> index_;
+  std::shared_ptr<SessionByteSource> byte_source_;
+  QByteArray hdr_metadata_;
+  QString hdr_unavailable_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
   QPointer<AnalysisHost> attached_host_;
   QString error_;
@@ -255,6 +274,8 @@ class StreamSessions : public QObject {
   // The active file's session while its index is ready (the Picture panel's decode feed, WI-1.468); else null.
   [[nodiscard]] StreamSession* activeSession() const { return active_; }
   [[nodiscard]] StreamIndexModel* activeIndex() const;
+  // The active file's bytes (the Hex panel); null while none is ready.
+  [[nodiscard]] std::shared_ptr<const ByteSource> activeBytes() const;
   [[nodiscard]] QString trackText() const;
   // The ovt.fb.Codec of the active file's chosen track (0 without one): the Overlay Legend's QP range follows it.
   [[nodiscard]] int activeCodec() const { return active_ != nullptr ? active_->codec() : 0; }

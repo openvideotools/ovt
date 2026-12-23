@@ -3,7 +3,7 @@
 //
 // The HDR panel and the Display Capabilities panel (WI-1.462; chapter 11 §11.3.14, §11.3.15):
 //  - AT1: with the HdrMetadata of syn_h265_main10_pq_hdr_mismatch (container colr BT.709, SPS VUI BT.2020/PQ, the
-//    core's DEC-HDR-0001), the Metadata tab shows a ⚠ row with that diagnostic.
+//    core's CNT-5001), the Metadata tab shows a ⚠ row with that diagnostic.
 //  - AT2: on an SDR display the HDR output toggle is disabled and its tooltip is the probe's reason.
 //  - SDR content, the Display tab controls writing HdrView, the Dolby label, and the DisplayCaps table, re-probe,
 //    test pattern and the status-bar text.
@@ -51,8 +51,8 @@ TestCase {
             {"source": "sei_137", "unit_index": 3, "present": true, "summary": "MDCV"},
             {"source": "sei_144", "unit_index": 4, "present": true, "summary": "CLL 1000/400"}],
         "box_vs_bitstream_mismatch": true,
-        "diagnostics": [{"severity": "Warning", "code": "DEC-HDR-0001",
-                         "message": "colour signalling differs between container (BT.709/BT.709) and bitstream (BT.2020/PQ)"}]
+        "diagnostics": [{"severity": "Warning", "code": "CNT-5001",
+                         "message": "colr nclx 1/1/1 differs from SPS VUI 9/16/9 (decoders use the bitstream value)"}]
     })
 
     function cleanup() {
@@ -72,6 +72,15 @@ TestCase {
         return null
     }
 
+    // Without a file the Metadata tab says so (#1262: the text comes from HdrMetadataModel.emptyText).
+    function test_noFileSaysOpenAFile() {
+        HdrMetadataModel.clear()
+        const panel = createTemporaryObject(hdrComponent, testCase)
+        verify(panel !== null)
+        compare(findChild(panel, "hdrKind").text, "No HDR metadata (open a file).")
+        compare(HdrMetadataModel.emptyText, "No HDR metadata (open a file).")
+    }
+
     function test_mismatchShowsWarningRow() {
         verify(HdrMetadataModel.setFromJson(mismatch))
         const panel = createTemporaryObject(hdrComponent, testCase)
@@ -80,7 +89,7 @@ TestCase {
         compare(findChild(panel, "hdrKind").text, "HDR10")
         compare(findChild(panel, "metadataTab").text, "Metadata ⚠")
 
-        const row = HdrMetadataModel.findCode("DEC-HDR-0001")
+        const row = HdrMetadataModel.findCode("CNT-5001")
         verify(row >= 0)
         const list = findChild(panel, "metadataList")
         compare(list.count, HdrMetadataModel.rowCount())
@@ -88,7 +97,7 @@ TestCase {
         let item = null
         tryVerify(() => (item = rowItem(list, row)) !== null)
         verify(item.warning)
-        compare(item.code, "DEC-HDR-0001")
+        compare(item.code, "CNT-5001")
         compare(item.value, mismatch.diagnostics[0].message)
         // The icon shows exactly when the row is a ⚠ row (the test window keeps the panel itself hidden).
         compare(findChild(item, "warningIcon").text, "⚠")

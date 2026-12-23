@@ -1,14 +1,17 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// ovt._core analysis session (chapter 12 §12.4.2 `Stream.analyze`, §12.3.10, WI-4.541a): `Analysis` over
-// ovt_analysis_* and zero-copy plane views.
+// ovt._core analysis session (chapter 12 §12.4.2 `Stream.analyze`, §12.3.10, WI-4.541): `Analysis` over
+// ovt_analysis_*, zero-copy plane views, and the two chapter 06 helpers the extension needs from the model module,
+// the YUView statistics CSV exporter and the block-tree lookup behind `FrameAnalysis.block_at` (spec question #1239:
+// those C++ helpers are not in the C API, so yuview_csv.cpp, tree.cpp and grid.cpp are compiled into this module).
 //
 // Plane lifetime (ovt/analysis.h): the memory an ovt_PlaneView points to is the handle's and is reclaimed by the next
 // ovt_analysis_frame()/_range() call. A NumPy view must never outlive that, so every view's base is a PlaneHolder
-// that counts itself in its Analysis, and frame()/range()/close() refuse to run while a view is alive.
-// SPEC-ASSUMPTION(#1243): that refusal; §12.4.2 does not say how long a zero-copy analysis plane view stays valid.
+// that counts itself in its Analysis, and frame()/range() refuse to run while a view is alive. Closing never refuses:
+// the holders keep the Analysis, so the native close waits until the last view is gone. (§12.4.2, #1243).
 
+#include <flatbuffers/flatbuffers.h>
 #include <pybind11/functional.h>
 #include <pybind11/numpy.h>
 #include <pybind11/pybind11.h>
@@ -18,6 +21,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -25,6 +29,9 @@
 
 #include "common.hpp"
 #include "ovt/analysis.h"
+#include "ovt/cxx/model/tree.hpp"
+#include "ovt/cxx/model/yuview_csv.hpp"
+#include "ovt_model_generated.h"
 
 namespace ovt_py {
 namespace {
@@ -187,6 +194,62 @@ py::object Analysis::plane(const std::shared_ptr<Analysis>& self, const std::str
   return arr;
 }
 
+// ---- chapter 06 helpers over FrameAnalysis / StreamIndex buffers ----------------------------------------------------
+
+/// The verified root of a FlatBuffer given through the buffer protocol; @p what names it in the error.
+template <typename T, typename VerifyFn>
+const T* verified_root(const py::buffer& b, VerifyFn verify, const char* what) {
+  const py::buffer_info info = b.request();
+  const auto size = static_cast<size_t>(info.size * info.itemsize);
+  flatbuffers::Verifier v(static_cast<const uint8_t*>(info.ptr), size);
+  if (!verify(v)) {
+    throw py::value_error(std::string("not a valid ") + what + " FlatBuffer");
+  }
+  return flatbuffers::GetRoot<T>(info.ptr);
+}
+
+const ovt::fb::FrameAnalysis* frame_analysis_root(const py::buffer& b) {
+  return verified_root<ovt::fb::FrameAnalysis>(
+      b, [](flatbuffers::Verifier& v) { return ovt::fb::VerifyFrameAnalysisBuffer(v); }, "FrameAnalysis");
+}
+
+/// The YUView statistics CSV of §6.8.2 for @p frames (FrameAnalysis buffers in display order).
+std::string yuview_csv(const py::buffer& index, const std::vector<py::buffer>& frames,
+                       const std::vector<uint16_t>& types, bool poc_column_is_poc, const std::string& basename,
+                       double fps) {
+  const auto* idx = verified_root<ovt::fb::StreamIndex>(
+      index, [](flatbuffers::Verifier& v) { return v.VerifyBuffer<ovt::fb::StreamIndex>(nullptr); }, "StreamIndex");
+  std::vector<const ovt::fb::FrameAnalysis*> roots;
+  roots.reserve(frames.size());
+  for (const py::buffer& f : frames) {
+    roots.push_back(frame_analysis_root(f));
+  }
+  ovt::model::YuviewOptions options;
+  options.types = types;
+  options.poc_column_is_poc = poc_column_is_poc;
+  options.basename = basename;
+  options.fps = fps;
+  std::ostringstream out;
+  {
+    const py::gil_scoped_release nogil;
+    ovt::model::write_yuview_csv(out, *idx, roots, options);
+  }
+  return out.str();
+}
+
+/// The id of the block of kind @p kind (ovt.fb.BlockKind; None = no preference) containing luma sample (x, y).
+std::optional<uint32_t> block_at(const py::buffer& frame, int x, int y, const std::optional<int>& kind) {
+  const ovt::fb::FrameAnalysis* fa = frame_analysis_root(frame);
+  const ovt::model::TreeWalker walker{*fa};
+  // 255 names no BlockKind: the walker then returns the grid leaf.
+  const auto preferred = static_cast<ovt::fb::BlockKind>(kind ? *kind : 255);
+  const ovt::fb::Block* b = walker.leaf_at(x, y, preferred);
+  if (b == nullptr) {
+    return std::nullopt;
+  }
+  return b->id();
+}
+
 }  // namespace
 
 void register_analysis(py::module_& m) {
@@ -202,6 +265,10 @@ void register_analysis(py::module_& m) {
           "plane", [](const std::shared_ptr<Analysis>& a, const std::string& blob) { return a->plane(a, blob); },
           py::arg("blob_id"))
       .def_property_readonly("live_views", &Analysis::live_views);
+
+  m.def("yuview_csv", &yuview_csv, py::arg("index"), py::arg("frames"), py::arg("types") = std::vector<uint16_t>{},
+        py::arg("poc_column_is_poc") = false, py::arg("basename") = "", py::arg("fps") = 0.0);
+  m.def("block_at", &block_at, py::arg("frame"), py::arg("x"), py::arg("y"), py::arg("kind") = py::none());
 }
 
 }  // namespace ovt_py

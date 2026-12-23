@@ -15,7 +15,7 @@ Importing ``ovt`` loads ``libovt_core`` but scans no plugins and does not import
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import TYPE_CHECKING, Any
 
 from ovt import _core
@@ -25,6 +25,8 @@ from ovt._picture import Decoder, Picture
 from ovt._stream import ColorDescription, FrameTable, Progress, Stream, StreamIndex, SyntaxNode, Unit
 
 if TYPE_CHECKING:
+    import os
+
     from ovt._analysis import BlockTable, CellGrid, FrameAnalysis, MotionVectorTable, SymbolTable
 
 IOError = IOError_
@@ -60,6 +62,7 @@ __all__ = [
     "__version__",
     "api_version",
     "build_info",
+    "export_yuview_csv",
     "open",
     "set_log_level",
     "set_logger",
@@ -105,3 +108,24 @@ def __getattr__(name: str) -> Any:
 
         return getattr(_analysis, name)
     raise AttributeError(f"module 'ovt' has no attribute {name!r}")
+
+
+def export_yuview_csv(
+    path: str | os.PathLike[str],
+    frames: Iterable[FrameAnalysis],
+    *,
+    types: Iterable[str | int] | None = None,
+    poc: str = "display_index",
+    basename: str = "",
+    fps: float = 0.0,
+) -> None:
+    """Writes one YUView statistics CSV for analyses of one stream given in display order, with a header covering all
+    of them (chapter 06 §6.8.2). See :func:`ovt._analysis.export_yuview_csv`.
+
+    Example::
+
+        ovt.export_yuview_csv("stats.csv", s.analyze_range(0, 29))
+    """
+    from ovt import _analysis
+
+    _analysis.export_yuview_csv(path, frames, types=types, poc=poc, basename=basename, fps=fps)

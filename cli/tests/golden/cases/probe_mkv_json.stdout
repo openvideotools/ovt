@@ -1,0 +1,1 @@
+{"$schema":"https://ovt.dev/schema/ovt-cli-1.json","ovt_version":"@OVT_VERSION@","schema_version":1,"command":"probe","input":{"path":"h264.mkv","size_bytes":2717,"source_hash":""},"result":{"format":"ebml","root":[]},"diagnostics":[],"status":"OK"}

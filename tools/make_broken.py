@@ -59,6 +59,11 @@ WI-1.224b adds the sample-table and sample-layout modes (each file is the base f
   (``CNT-2017``; a regression file for the layout check's saturating sum);
 * ``--stsz-zero-size``: an ``stsz`` table in which sample 5 has size 0 (``CNT-2013``).
 
+WI-1.224c adds one mode per remaining ISOBMFF code of chapter 8 §8.5 that the walk, a box decoder or the sample-table
+expansion raises; ``CODE_MODES`` below maps each mode to its code and its one change to the base file (for example
+``--stsh-present``: an ``stsh`` in ``stbl``, ``CNT-1030``), and ``tests/corpora/synthetic/isobmff-broken/README.md``
+lists them.
+
 Exit 0 ok, 2 usage.
 """
 
@@ -67,6 +72,7 @@ from __future__ import annotations
 import argparse
 import struct
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 from bitstream import unescape
@@ -109,7 +115,32 @@ def obu(obu_type: int, payload: bytes, sized: bool = True) -> bytes:
 AV1_SEQUENCE_HEADER = obu(1, bytes.fromhex("000000042a0bffff0f5fe0"))
 
 
-def sample_entry(hevc: bool, strip_ps: bool, av1: bool = False) -> bytes:
+@dataclass(frozen=True)
+class Tweak:
+    """One change to the base file (WI-1.224c modes); the defaults leave the base file as it is."""
+
+    entry: bytes = b""  # sample entry fourcc in place of avc1/hvc1/av01
+    config: bytes | None = None  # codec configuration box in place of avcC/hvcC/av1C
+    entry_extra: bytes = b""  # boxes after the codec configuration box in the sample entry
+    pre_defined: int = -1  # the last field of VisualSampleEntry
+    stsd_count: int = 1  # stsd.entry_count (one entry is written)
+    matrix_a: int = 0x10000  # tkhd.matrix[0]
+    mdhd_timescale: int = 30000
+    mdia_extra: bytes = b""  # boxes after minf in mdia
+    stbl_extra: tuple[bytes, ...] = ()  # boxes after stco/co64 in stbl
+    stts: bytes | None = None
+    stsc: bytes | None = None
+    stco_entries: int = 3  # chunk offsets written (the file has 3 chunks)
+    sdtp_stss: bool = False  # sdtp marks sample 2 as an I picture that stss does not list
+    moov_extra: bytes = b""  # boxes at the end of moov
+    head: bytes | None = None  # bytes in place of ftyp
+    tail: bytes = b""  # bytes after the last box
+
+
+BASE = Tweak()
+
+
+def sample_entry(hevc: bool, strip_ps: bool, av1: bool = False, tw: Tweak = BASE) -> bytes:
     if av1:
         config = box(b"av1C", bytes([0x81, 0x08, 0x0C, 0x00]), AV1_SEQUENCE_HEADER)
     elif hevc:
@@ -136,8 +167,10 @@ def sample_entry(hevc: bool, strip_ps: bool, av1: bool = False) -> bytes:
             AVC_PPS,
         )
     visual = bytes(6) + struct.pack(">H", 1) + bytes(16) + struct.pack(">HHIIIH", W, H, 0x480000, 0x480000, 0, 1)
-    visual += bytes(32) + struct.pack(">Hh", 0x18, -1)
-    return box(b"av01" if av1 else b"hvc1" if hevc else b"avc1", visual, config)
+    visual += bytes(32) + struct.pack(">Hh", 0x18, tw.pre_defined)
+    if tw.config is not None:
+        config = tw.config
+    return box(tw.entry or (b"av01" if av1 else b"hvc1" if hevc else b"avc1"), visual, config, tw.entry_extra)
 
 
 def trak(
@@ -148,6 +181,7 @@ def trak(
     tkhd_extra: bytes = b"",
     stsd_box: bool = True,
     av1: bool = False,
+    tw: Tweak = BASE,
 ) -> bytes:
     tkhd = full(
         b"tkhd",
@@ -156,16 +190,17 @@ def trak(
         struct.pack(">IIIII", 0, 0, track_id, 0, SAMPLES * 1000 // 30),  # movie timescale 1000: 1 s
         bytes(8),
         struct.pack(">hhhH", 0, 0, 0, 0),
-        struct.pack(">9I", 0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000),
+        struct.pack(">9I", tw.matrix_a, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000),
         struct.pack(">II", W << 16, H << 16),
         tkhd_extra,
     )
-    mdhd = full(b"mdhd", 0, 0, struct.pack(">IIIIHH", 0, 0, 30000, SAMPLES * 1000, 0x55C4, 0))
+    mdhd = full(b"mdhd", 0, 0, struct.pack(">IIIIHH", 0, 0, tw.mdhd_timescale, SAMPLES * 1000, 0x55C4, 0))
     hdlr = full(b"hdlr", 0, 0, b"\0\0\0\0vide", bytes(12), b"VideoHandler\0")
     dinf = box(b"dinf", full(b"dref", 0, 0, struct.pack(">I", 1), full(b"url ", 0, 1)))
-    stsd = full(b"stsd", 0, 0, struct.pack(">I", 1), sample_entry(hevc, strip_ps, av1))
-    minf = box(b"minf", full(b"vmhd", 0, 1, bytes(8)), dinf, box(b"stbl", *([stsd] if stsd_box else []), *stbl))
-    return box(b"trak", tkhd, box(b"mdia", mdhd, hdlr, minf))
+    stsd = full(b"stsd", 0, 0, struct.pack(">I", tw.stsd_count), sample_entry(hevc, strip_ps, av1, tw))
+    stbl_box = box(b"stbl", *([stsd] if stsd_box else []), *stbl, *tw.stbl_extra)
+    minf = box(b"minf", full(b"vmhd", 0, 1, bytes(8)), dinf, stbl_box)
+    return box(b"trak", tkhd, box(b"mdia", mdhd, hdlr, minf, tw.mdia_extra))
 
 
 def mvhd(next_id: int) -> bytes:
@@ -195,14 +230,14 @@ def sample_bytes(mode: str, n: int) -> bytes:
     return obu(1, filler[: SAMPLE_SIZE - 1], sized=False)
 
 
-def progressive(mode: str, inject: bytes = b"", moov_first: bool = True) -> bytes:
+def progressive(mode: str, inject: bytes = b"", moov_first: bool = True, tw: Tweak = BASE) -> bytes:
     """The base file with one mutation applied to its sample table or moov.
 
     ``inject`` is put into ``moov`` between ``mvhd`` and ``trak``; ``moov_first=False`` moves ``moov`` after ``mdat``.
     """
     ftyp = box(b"ftyp", b"isom", struct.pack(">I", 0x200), b"isomiso2avc1mp41")
     chunks = [10, 10, 10]  # samples per chunk
-    stts = full(b"stts", 0, 0, struct.pack(">III", 1, SAMPLES, 1000))
+    stts = tw.stts or full(b"stts", 0, 0, struct.pack(">III", 1, SAMPLES, 1000))
     if mode == "stts-count-overflow":
         stts = full(b"stts", 0, 0, struct.pack(">III", 1000000, SAMPLES, 1000))
     stsz = full(b"stsz", 0, 0, struct.pack(">II", SAMPLE_SIZE, SAMPLES))
@@ -217,7 +252,7 @@ def progressive(mode: str, inject: bytes = b"", moov_first: bool = True) -> byte
         entries = [struct.pack(">III", c, 10, 1) for c in (1, 3, 2)]  # first_chunk 1, then 3 > 2: not increasing
         stsc = full(b"stsc", 0, 0, struct.pack(">I", 3), *entries)
     else:
-        stsc = full(b"stsc", 0, 0, struct.pack(">I", 1), struct.pack(">III", 1, 10, 1))
+        stsc = tw.stsc or full(b"stsc", 0, 0, struct.pack(">I", 1), struct.pack(">III", 1, 10, 1))
     extra = []
     if mode == "stss-out-of-range":
         extra = [full(b"stss", 0, 0, struct.pack(">III", 2, 1, 99))]
@@ -232,7 +267,14 @@ def progressive(mode: str, inject: bytes = b"", moov_first: bool = True) -> byte
             )
         ]
 
+    if tw.sdtp_stss:  # sample 2 depends on no other sample (an I picture), stss lists sample 1 only
+        extra = [
+            full(b"stss", 0, 0, struct.pack(">II", 1, 1)),
+            full(b"sdtp", 0, 0, bytes(0x20 if n == 1 else 0x10 for n in range(SAMPLES))),
+        ]
+
     def moov(offsets: list[int]) -> bytes:
+        offsets = offsets[: tw.stco_entries]
         stco = full(b"stco", 0, 0, struct.pack(">I", len(offsets)), *(struct.pack(">I", o) for o in offsets))
         if mode == "co64-near-max":
             near = [2**64 - 700 + 10 * i for i in range(len(offsets))]
@@ -253,11 +295,13 @@ def progressive(mode: str, inject: bytes = b"", moov_first: bool = True) -> byte
                 tkhd_extra=bytes(4) if mode == "tkhd-padded" else b"",
                 stsd_box=mode != "missing-stsd",
                 av1=mode in ("av01-td-in-sample", "av01-unsized-obu"),
+                tw=tw,
             )
         )
-        return box(b"moov", *body)
+        return box(b"moov", *body, tw.moov_extra)
 
-    data_start = len(ftyp) + (len(moov([0] * len(chunks))) if moov_first else 0) + 8
+    head = ftyp if tw.head is None else tw.head
+    data_start = len(head) + (len(moov([0] * len(chunks))) if moov_first else 0) + 8
     offsets = [data_start + sum(chunks[:i]) * SAMPLE_SIZE for i in range(len(chunks))]
     mdat = box(b"mdat", bytes((i * 7) & 0xFF for i in range(SAMPLES * SAMPLE_SIZE)))
     if mode in ("avc1-inband-ps", "av01-td-in-sample", "av01-unsized-obu"):
@@ -267,8 +311,8 @@ def progressive(mode: str, inject: bytes = b"", moov_first: bool = True) -> byte
     elif mode == "samples-overlap":
         offsets[1] = offsets[0] + SAMPLE_SIZE
     elif mode == "sample-outside-mdat":
-        offsets[0] = len(ftyp) + 8  # inside moov
-    return ftyp + moov(offsets) + mdat if moov_first else ftyp + mdat + moov(offsets)
+        offsets[0] = len(head) + 8  # inside moov
+    return (head + moov(offsets) + mdat if moov_first else head + mdat + moov(offsets)) + tw.tail
 
 
 def walk_variant(args: argparse.Namespace) -> bytes:
@@ -341,6 +385,67 @@ def fragmented(brand: bytes, tracks: int, no_tfhd: bool = False) -> bytes:
     return ftyp + moov + moof(len(first) + 8) + mdat
 
 
+def roll_sgpd(entries: int) -> bytes:
+    """A version-1 ``sgpd`` of ``roll`` entries (default_length 2, roll_distance -1)."""
+    return full(b"sgpd", 1, 0, b"roll", struct.pack(">II", 2, entries), struct.pack(">h", -1) * entries)
+
+
+def sbgp(grouping: bytes, runs: list[tuple[int, int]]) -> bytes:
+    return full(b"sbgp", 0, 0, grouping, struct.pack(">I", len(runs)), *(struct.pack(">II", c, i) for c, i in runs))
+
+
+def dovi(kind: bytes, profile: int) -> bytes:
+    """A Dolby Vision configuration box: version 1.0, ``profile``, level 6, RPU and BL present, compatibility 1."""
+    return box(kind, bytes([1, 0]), struct.pack(">H", profile << 9 | 6 << 3 | 1 << 2 | 1), bytes([1 << 4]), bytes(19))
+
+
+AV1C_PADDING = box(b"av1C", bytes([0x81, 0x08, 0x0C, 0x00]), AV1_SEQUENCE_HEADER, obu(15, bytes(1)))
+VPCC_INIT = full(b"vpcC", 1, 0, bytes([0, 10, 0x82, 1, 1, 1]), struct.pack(">H", 2), bytes(2))
+QT_META = box(b"udta", box(b"meta", full(b"hdlr", 0, 0, bytes(4), b"mdir", bytes(13))))
+CSLG_NEGATIVE = full(b"cslg", 0, 0, struct.pack(">5i", -1, 0, 0, 0, SAMPLES * 1000))
+STSS_ALL = full(b"stss", 0, 0, struct.pack(">I", SAMPLES), *(struct.pack(">I", n + 1) for n in range(SAMPLES)))
+
+# WI-1.224c: one mode per ISOBMFF code of chapter 8 §8.5 that the walk, a box decoder or the sample-table expansion
+# raises. Mode -> (code, the change to the base file, or the whole file).
+CODE_MODES: dict[str, tuple[str, Tweak | bytes]] = {
+    "no-ftyp": ("CNT-0002", Tweak(head=b"")),
+    "tiny-file": ("CNT-0006", b"\0\0\0\x10"),
+    "largesize-at-eof": ("CNT-0102", Tweak(tail=struct.pack(">I", 1) + b"free" + bytes(4))),
+    "fullbox-short": ("CNT-0110", Tweak(mdia_extra=box(b"elng"))),
+    "unknown-box": ("CNT-1001", Tweak(moov_extra=box(b"zzzz", bytes(4)))),
+    "pasp-truncated": ("CNT-1002", Tweak(entry_extra=box(b"pasp", bytes(4)))),
+    "cslg-version-2": ("CNT-1003", Tweak(stbl_extra=(full(b"cslg", 2, 0, bytes(20)),))),
+    "pasp-trailing": ("CNT-1005", Tweak(entry_extra=box(b"pasp", struct.pack(">III", 1, 1, 0)))),
+    "qt-meta": ("CNT-1006", Tweak(moov_extra=QT_META)),
+    "pre-defined-zero": ("CNT-1007", Tweak(pre_defined=0)),
+    "stsd-count-two": ("CNT-1010", Tweak(stsd_count=2)),
+    "avc3-ps-in-avcc": ("CNT-1020", Tweak(entry=b"avc3")),
+    "av1c-padding-obu": ("CNT-1021", Tweak(entry=b"av01", config=AV1C_PADDING)),
+    "vpcc-init-data": ("CNT-1022", Tweak(entry=b"vp09", config=VPCC_INIT)),
+    "clap-zero-den": ("CNT-1023", Tweak(entry_extra=box(b"clap", struct.pack(">8I", W, 0, H, 1, 0, 1, 0, 1)))),
+    "tkhd-scaled-matrix": ("CNT-1024", Tweak(matrix_a=0x20000)),
+    "stsh-present": ("CNT-1030", Tweak(stbl_extra=(full(b"stsh", 0, 0, struct.pack(">I", 0)),))),
+    "mdhd-timescale-zero": ("CNT-1032", Tweak(mdhd_timescale=0)),
+    "colr-nclc": ("CNT-5002", Tweak(entry_extra=box(b"colr", b"nclc", struct.pack(">HHH", 1, 1, 1)))),
+    "dvcc-profile-8": ("CNT-5020", Tweak(entry_extra=dovi(b"dvcC", 8))),
+    "stts-zero-delta": ("CNT-2001", Tweak(stts=full(b"stts", 0, 0, struct.pack(">5I", 2, 1, 0, SAMPLES - 1, 1000)))),
+    "stsc-bad-description": ("CNT-2004", Tweak(stsc=full(b"stsc", 0, 0, struct.pack(">4I", 1, 1, 10, 2)))),
+    "stco-and-co64": ("CNT-2008", Tweak(stbl_extra=(full(b"co64", 0, 0, struct.pack(">I", 0)),))),
+    "cslg-negative-shift": ("CNT-2012", Tweak(stbl_extra=(CSLG_NEGATIVE,))),
+    "stco-two-chunks": ("CNT-2015", Tweak(stco_entries=2)),
+    "sdtp-i-not-sync": ("CNT-2018", Tweak(sdtp_stss=True)),
+    "stss-every-sample": ("CNT-2019", Tweak(stbl_extra=(STSS_ALL,))),
+    "sgpd-v0-unknown": ("CNT-2020", Tweak(stbl_extra=(full(b"sgpd", 0, 0, b"zzzz", struct.pack(">I", 1), bytes(2)),))),
+    "sbgp-without-sgpd": ("CNT-2021", Tweak(stbl_extra=(sbgp(b"roll", [(SAMPLES, 1)]),))),
+    "sbgp-too-many-samples": ("CNT-2022", Tweak(stbl_extra=(roll_sgpd(1), sbgp(b"roll", [(SAMPLES + 10, 1)])))),
+}
+
+
+def code_mode_file(mode: str) -> bytes:
+    change = CODE_MODES[mode][1]
+    return change if isinstance(change, bytes) else progressive("none", tw=change)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     mode = ap.add_mutually_exclusive_group(required=True)
@@ -371,6 +476,8 @@ def main(argv: list[str] | None = None) -> int:
         "co64-near-max",
     ):
         mode.add_argument(f"--{flag}", action="store_true")
+    for flag in CODE_MODES:
+        mode.add_argument(f"--{flag}", action="store_true")
     mode.add_argument("--box-size", type=lambda v: int(v, 0), choices=(0, 1, 7, 0xFFFFFFFF))
     mode.add_argument("--truncate", type=int, metavar="N")
     mode.add_argument("--moov-oversize", type=int, metavar="N")
@@ -386,7 +493,10 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.box_size is not None and args.parent is None:
         ap.error("--box-size needs --in moov or --in top")
-    if args.box_size == 7 and args.parent == "moov":
+    code_mode = next((m for m in CODE_MODES if getattr(args, m.replace("-", "_"))), None)
+    if code_mode is not None:
+        data = code_mode_file(code_mode)
+    elif args.box_size == 7 and args.parent == "moov":
         data = progressive("box-size-7")
     elif any(
         v is not None and v is not False
