@@ -133,7 +133,37 @@ then starts the document picker. Before the native-view fix (v10, same day) the 
 focus on a debug-overlay Button and Escape never reached Qt; the overlay's buttons are touch-only now, and they still
 work by touch (Open file… opens `PickActivity`, Details toggles; Export info… does nothing with no file open, as
 designed: it needs `OvtSession.current`).
-## WI-A.453d Back (owed hardware evidence)
+## WI-A.453d Back: Pixel Fold record
 
+Date: 2026-12-23. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, Android 17,
+debug APK.
+
+Automated: `BackHandlingTest.backClosesTheOpenDialogThenBackgroundsWithoutFinishing` (AT1, AT2), 1 test, 0 failures
+(3.35 s), and `tst_android_shell.qml` (`test_backClosesTheTopmostPopupThenTheDrawer`, AT1 for the menu and the
+drawer; `test_popupsCloseOnTheReleaseOutside`: the Back gesture's first touch reaches Qt and is then cancelled, so a
+popup that closed on that press was gone before Back arrived). The instrumented run's stages:
+
+```
+OVT: Back goes to the shell
+OVT: Back closes the topmost popup
+OVT: Back moves the task to the background (moved=true)
+OVT-TEST: PAUSED MainActivity@…
+OVT-TEST: STOPPED MainActivity@…
+OVT-TEST: teardown finishes the Activity
+```
+
+By hand (the system's own Back gesture and `adb shell input keyevent BACK`):
+
+| Launch | Back with | Result |
+|---|---|---|
+| home screen | nothing open | `moved=true`, launcher in focus, MainActivity STOPPED, `finishing=false`, same pid, no `onDestroy` |
+| `am start` | nothing open | the same (before #1392 the system finished this one) |
+| home screen | Keyboard map open (gesture) | the map closes, MainActivity RESUMED (`fold-v11-1223-r-gmap.png`) |
+| home screen | ☰ Menu open (gesture) | the menu closes, MainActivity RESUMED (`fold-v11-1223-r-gmenu.png`) |
+
+Owed:
+
+- AT3 on the device: start a predictive-back gesture over an open popup and cancel it; nothing may change (the
+  callback acts only in `handleOnBackPressed`, so a cancelled gesture never reaches it).
 - Chromebook (freeform window): with nothing open, Back minimises the window (`moveTaskToBack(true)`, #1392) rather
   than closing the app; restoring it from the shelf shows the same file, panels and selection. Record the result here.
