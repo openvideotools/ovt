@@ -37,8 +37,8 @@ QVariantList AboutInfo::thirdParty() {
   QVariantList out;
   const QJsonObject build = QJsonDocument::fromJson(QByteArray(ovt_build_info_json())).object();
   const QJsonArray libs = build.value(QStringLiteral("third_party")).toArray();
-  for (const QJsonValue& v : libs) {
-    const QJsonObject o = v.toObject();
+  for (qsizetype i = 0; i < libs.size(); ++i) {  // QJsonArray's iterators yield proxies, which a const& cannot bind
+    const QJsonObject o = libs.at(i).toObject();
     out.append(entry(o.value(QStringLiteral("name")).toString(), o.value(QStringLiteral("version")).toString()));
   }
   out.append(entry(QStringLiteral("Qt"), QString::fromLatin1(qVersion())));
