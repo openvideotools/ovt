@@ -20,9 +20,22 @@ Dialog {
 
     title: qsTr("Keyboard map")
     modal: true
-    // Escape closes a popup only while it has the active focus (CloseOnEscape); without it a hardware keyboard's
-    // Escape left the dialog open on the Pixel Fold (WI-A.453c).
+    // Escape closes a popup only while it has the active focus (CloseOnEscape).
     focus: true
+
+    // On the Pixel Fold Escape left the dialog open (WI-A.453c), with or without a tap inside it, while window
+    // shortcuts (Ctrl+O) worked: in the QtQuickView window the popup did not get the key. A window shortcut, which
+    // the Keymap shortcuts already rely on there, closes it; not while a key is being captured, where Escape cancels
+    // the capture (keymapCapture below).
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        context: Qt.WindowShortcut
+        enabled: dialog.opened && dialog.capturing === ""
+        onActivated: {
+            console.log("OVT: Escape closes the Keyboard map")
+            dialog.close()
+        }
+    }
     anchors.centerIn: parent
     width: 640
     height: Math.min(560, parent ? parent.height - 80 : 560)
