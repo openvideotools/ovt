@@ -110,8 +110,9 @@ QtObject {
         // Every panel but the Picture can be closed and re-opened (FR-GUI-001).
         if (id.indexOf("view.panels.") === 0)
             return id !== "view.panels.picture"
-        // Play/Pause (WI-1.470) works while the active file has frames. SPEC-ASSUMPTION(#1419): its Space key then
-        // wins over the Picture panel's Space+drag pan (ShortcutLayer disables the shortcut without a file).
+        // Play/Pause (WI-1.470) works while the active file has frames. SPEC-ASSUMPTION(#1419): a tap of Space (press
+        // and release, no pointer press between) triggers it, Space held while dragging still pans the Picture panel
+        // (ShortcutLayer's SpaceTapFilter); another key bound to it fires on press.
         if (id === "navigate.playPause")
             return Playback.available
         // The Navigate moves (WI-1.469) work while the active file has frames.

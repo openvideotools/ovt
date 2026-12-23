@@ -44,6 +44,26 @@ TestCase {
         width: 1200
     }
 
+    Component {
+        id: pictureComponent
+
+        PicturePanel {
+            width: 600
+            height: 400
+            panelId: "picture"
+            shellActions: actions
+        }
+    }
+
+    Component {
+        id: textFieldComponent
+
+        TextField {
+            width: 200
+            text: "frame"
+        }
+    }
+
     function findByName(item, objectName) {
         if (item.objectName === objectName)
             return item
@@ -111,6 +131,74 @@ TestCase {
         verify(!Playback.playing)
         compare(button.text, "Play")
         verify(!label.visible)
+    }
+
+    // A Picture panel with a 1920 x 1080 picture and the keyboard focus on its input.
+    function focusedPicturePanel() {
+        const panel = createTemporaryObject(pictureComponent, testCase)
+        verify(panel !== null)
+        const input = findByName(panel, "pictureInput")
+        tryVerify(function () { return input.visible })
+        panel.controller.setPicture(1920, 1080, Qt.rect(0, 0, 0, 0))
+        verify(panel.controller.hasPicture)
+        panel.controller.zoomTo(1)
+        input.forceActiveFocus()
+        tryVerify(function () { return input.activeFocus })
+        return panel
+    }
+
+    // #1419: Space held while the pointer drags pans the picture and toggles nothing, whichever way playback was.
+    function test_spaceHeldWhileDraggingPansAndDoesNotToggle() {
+        const panel = focusedPicturePanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        for (let run = 0; run < 2; ++run) {
+            const playing = Playback.playing
+            const panX = c.panX
+            keyPress(Qt.Key_Space)
+            verify(input.spaceHeld)
+            mouseDrag(input, 300, 300, 60, 40, Qt.LeftButton)
+            keyRelease(Qt.Key_Space)
+            verify(!input.spaceHeld)
+            verify(c.panX !== panX, "the picture panned")
+            compare(Playback.playing, playing)
+            keyClick(Qt.Key_Space)  // a tap, with the picture focused, plays or pauses
+            compare(Playback.playing, !playing)
+        }
+    }
+
+    function test_spaceTypesInATextField() {
+        const field = createTemporaryObject(textFieldComponent, testCase)
+        verify(field !== null)
+        field.forceActiveFocus()
+        tryVerify(function () { return field.activeFocus })
+        field.text = ""
+        keyClick(Qt.Key_Space)
+        compare(field.text, " ")
+        verify(!Playback.playing)
+    }
+
+    // #1419: a Play/Pause bound to another key fires on press; Space is then only the pan modifier.
+    function test_reboundKeyFiresOnPressAndSpaceStillPans() {
+        compare(Keymap.setKeys("action.navigate.playPause", ["J"]), "")
+        const panel = focusedPicturePanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        keyPress(Qt.Key_J)
+        verify(Playback.playing)  // on press, before the release
+        keyRelease(Qt.Key_J)
+        verify(Playback.playing)
+        keyClick(Qt.Key_J)
+        verify(!Playback.playing)
+        keyClick(Qt.Key_Space)  // no longer Play/Pause
+        verify(!Playback.playing)
+        const panX = c.panX
+        keyPress(Qt.Key_Space)
+        verify(input.spaceHeld)
+        mouseDrag(input, 300, 300, 60, 40, Qt.LeftButton)
+        keyRelease(Qt.Key_Space)
+        verify(c.panX !== panX)
+        verify(!Playback.playing)
     }
 
     function test_toolbarButtonAndMenuAction() {

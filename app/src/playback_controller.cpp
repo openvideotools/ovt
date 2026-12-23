@@ -151,8 +151,9 @@ void PlaybackController::play() {
   if (frames.empty()) {
     return;
   }
-  // From the selected frame (the first shown frame at or after it in display order), or from the first when nothing is
-  // selected or the selection is at the end.
+  // From the selected frame (the first shown frame at or after it in display order, so a selected frame that is not
+  // shown, display index -1 or a hidden one, starts at the first shown frame after its slot, or at the first frame
+  // when it has none), or from the first when nothing is selected or the selection is at the end.
   std::size_t first = 0;
   if (const int selected = selection_->frame_decode_index(); selected >= 0) {
     const int display = table.display_index_of(selected);

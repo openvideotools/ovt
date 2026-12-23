@@ -30,6 +30,7 @@
 #include "models/jobs_model.h"
 #include "models/playback_schedule.h"
 #include "models/selection_model.h"
+#include "models/space_tap.h"
 #include "models/stream_index_model.h"
 #include "picture_decode_feed.h"
 #include "picture_frame.h"
@@ -339,5 +340,72 @@ TEST_CASE("WI-1.470: play starts at the selected frame, from the first when noth
   f.playback.play();  // at the end: again from the first frame
   CHECK(f.playback.schedule().frame(0).display_index == 0);
   CHECK(f.playback.schedule().size() >= 12);
+  f.playback.pause();
+}
+
+// ---- Space: a tap plays or pauses, Space held with the pointer down pans (#1419) -----------------------------------
+
+TEST_CASE("WI-1.470 (#1419): a Space tap is a press and release with no pointer press between",
+          "[fast][gui][playback]") {
+  SpaceTap tap;
+  tap.press(false, false);
+  CHECK(tap.release(false));
+  CHECK_FALSE(tap.release(false));  // one release, one tap
+
+  // Auto-repeat while held: the repeats neither start nor end a tap; the final release is one tap.
+  tap.press(false, false);
+  for (int i = 0; i < 5; ++i) {
+    tap.press(true, false);
+    CHECK_FALSE(tap.release(true));
+  }
+  CHECK(tap.release(false));
+
+  // Space held while the pointer goes down (the Picture panel's pan): no tap.
+  tap.press(false, false);
+  tap.pointer_pressed();
+  CHECK_FALSE(tap.release(false));
+
+  // A pointer press before the Space press does not spoil the next tap.
+  tap.pointer_pressed();
+  tap.press(false, false);
+  CHECK(tap.release(false));
+
+  // A text input (or button, combo box, spin box) with the focus keeps its Space.
+  tap.press(false, true);
+  CHECK_FALSE(tap.release(false));
+
+  // A press forgotten by reset() (window deactivated, filter off) ends nothing.
+  tap.press(false, false);
+  tap.reset();
+  CHECK_FALSE(tap.release(false));
+}
+
+TEST_CASE("WI-1.470: playback stops when the active stream changes to another track", "[fast][gui][playback][open]") {
+  OpenFile f(container_clip("three_tracks.mp4"));  // track 0 AAC, track 1 H.264, track 2 H.265
+  f.playback.play();
+  REQUIRE(f.playback.playing());
+  const StreamIndexModel* before = f.index();
+  const std::size_t frames = f.playback.schedule().size();
+
+  // A project that stored the second video track reopens the file on it: a new session, a new index.
+  REQUIRE(f.project.setTrackIndex(f.project.activeFile(), 2));
+  const QString saved = f.dir.filePath(QStringLiteral("tracks.ovtproj"));
+  REQUIRE(f.project.saveAs(saved));
+  REQUIRE(f.project.load(saved));
+  CHECK_FALSE(f.playback.playing());
+  CHECK(f.playback.lastStop() == PlaybackController::Stop::FileChanged);
+  StreamSession* reloaded = f.sessions->session(f.project.activeFile());
+  REQUIRE(reloaded != nullptr);
+  REQUIRE(spin_until([&] { return reloaded->state() == StreamSession::State::Ready; }, 10s));
+  CHECK(reloaded->trackIndex() == 2);
+  CHECK_FALSE(f.playback.playing());
+
+  // Play on the new track starts from its own frames.
+  REQUIRE(f.playback.available());
+  f.playback.play();
+  CHECK(f.playback.playing());
+  CHECK(f.playback.schedule().size() == frames);  // both video tracks of the clip have 12 frames
+  CHECK(f.index() != nullptr);
+  CHECK(f.index() != before);
   f.playback.pause();
 }

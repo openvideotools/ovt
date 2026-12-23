@@ -15,7 +15,10 @@ every frame, and the GUI thread never waits`) shows every frame with one decode 
 
 Also automated: late ticks skip frames and count them, a step / a jump / closing the file pauses, play from the last
 frame starts over (`test_playback.cpp`); Space, the toolbar button and the menu action (`app/tests/qml/tst_playback.qml`);
-`CoreFrameDecoder` steps over a few pictures instead of seeking (`test_picture_decode_feed.cpp`).
+Space (#1419): a tap plays or pauses on release, Space held while dragging pans, auto-repeat and a focused text field
+are ignored, and a rebound key fires on press (`tst_playback.qml`, `test_playback.cpp` `SpaceTap`); the script
+`test_playback.py` has its own CTest entry `gui_playback_pytest` that fails on any skip; playback stops when a project
+reopens the file on another track (`test_playback.cpp`). `CoreFrameDecoder` steps over a few pictures instead of seeking (`test_picture_decode_feed.cpp`).
 
 ## AT2: real time on the Mac Mini (owed)
 
