@@ -66,6 +66,20 @@ add_test(
     "${CMAKE_CURRENT_SOURCE_DIR}/check_catch_discovery.cmake")
 set_tests_properties(catch_discovery_registers_every_test_case PROPERTIES LABELS "fast;unit")
 
+# The speed-tag guard of the same script (chapter 14 §14.2.5): a test case without [fast], [slow] or [golden] must
+# get a failing lane_label_missing test. ovt_tests_catch_lane_guard holds such a case on purpose, so it is not
+# registered with ovt_catch_discover_tests().
+add_executable(ovt_tests_catch_lane_guard test_catch_lane_guard.cpp)
+target_link_libraries(ovt_tests_catch_lane_guard PRIVATE ovt::flags ${Catch2_TARGET})
+ovt_set_license(ovt_tests_catch_lane_guard "LGPL-2.1-or-later")
+add_test(
+  NAME catch_discovery_flags_a_case_without_speed_tag
+  COMMAND
+    "${CMAKE_COMMAND}" -D "TEST_EXECUTABLE=$<TARGET_FILE:ovt_tests_catch_lane_guard>" -D
+    "SCRIPT=${PROJECT_SOURCE_DIR}/cmake/OvtCatchAddTests.cmake" -D "WORK=${CMAKE_CURRENT_BINARY_DIR}" -P
+    "${CMAKE_CURRENT_SOURCE_DIR}/check_catch_lane_guard.cmake")
+set_tests_properties(catch_discovery_flags_a_case_without_speed_tag PROPERTIES LABELS "fast;unit")
+
 # ---- C API surface (WI-1.511) ---------------------------------------------------------------------
 # The §12.3.15 example as C11 with -Wall -Werror -pedantic (acceptance test 2), linked against libovt_core alone so
 # that a symbol missing from core/ovt_core.map fails the link. The test runs it on the AV1 IVF seed of the fuzz corpus;

@@ -107,6 +107,24 @@ while(TRUE)
     _ovt_bracket("${TEST_ENVIRONMENT_MODIFICATION}" qenv)
     string(APPEND content "set_tests_properties(${qname} PROPERTIES ENVIRONMENT_MODIFICATION ${qenv})\n")
   endif()
+
+  # Every test case carries a speed tag (chapter 14 §14.2.5). A case with none of the labels a test lane selects
+  # runs only in the unfiltered release runs, so the pr, sanitizer, TSan and coverage lanes miss it without a
+  # word. Such a case gets a companion test that fails in every lane and names it. Hidden cases ([.] and [.bench]
+  # and the like) are never registered, so they are not checked.
+  set(lane_labels "fast|golden|slow|needs_corpus|perf|needs_display|needs_android|canary|manual")
+  if(NOT ";${labels};" MATCHES ";(${lane_labels});")
+    get_filename_component(exe_name "${TEST_EXECUTABLE}" NAME)
+    _ovt_bracket("lane_label_missing: ${name}" qguard)
+    _ovt_bracket("${exe_name}: the test case '${name}' has no speed tag; give it [fast], [slow] or [golden] \
+(chapter 14 §14.2.5)" qmsg)
+    _ovt_bracket("has no speed tag" qregex)
+    set(guard_labels fast golden unit lane_label_missing ${TEST_EXTRA_LABELS})
+    list(JOIN guard_labels ";" guard_labels)
+    _ovt_bracket("${guard_labels}" qguard_labels)
+    string(APPEND content "add_test(${qguard} \"${CMAKE_COMMAND}\" -E echo ${qmsg})\n"
+           "set_tests_properties(${qguard} PROPERTIES LABELS ${qguard_labels} FAIL_REGULAR_EXPRESSION ${qregex})\n")
+  endif()
 endwhile()
 
 file(WRITE "${CTEST_FILE}" "${content}")
