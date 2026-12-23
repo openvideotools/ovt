@@ -105,8 +105,8 @@ void code_to_rgb_prime(const CodePlanes& in, std::array<float*, 3> rgb) noexcept
         const std::array<const uint8_t*, 3> rows{row0, row1, row2};
         for (size_t p = 0; p < 3; ++p) {
           float v = 0.0F;
-          std::memcpy(&v, rows.at(p) + (4 * static_cast<size_t>(x)), sizeof v);
-          rgb.at(p)[base + x] = unit(static_cast<double>(v));
+          std::memcpy(&v, rows[p] + (4 * static_cast<size_t>(x)), sizeof v);
+          rgb[p][base + x] = unit(static_cast<double>(v));
         }
         continue;
       }

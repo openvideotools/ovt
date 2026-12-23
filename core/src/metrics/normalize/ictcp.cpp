@@ -46,7 +46,7 @@ void ictcp_planes(std::array<float*, 3> rgb, size_t n) noexcept {
     const std::array<double, 3> lms =
         lms_from_rgb(static_cast<double>(rgb[0][i]), static_cast<double>(rgb[1][i]), static_cast<double>(rgb[2][i]));
     for (size_t p = 0; p < 3; ++p) {
-      rgb.at(p)[i] = static_cast<float>(lms.at(p));
+      rgb[p][i] = static_cast<float>(lms[p]);
     }
   }
   for (float* plane : rgb) {
@@ -56,7 +56,7 @@ void ictcp_planes(std::array<float*, 3> rgb, size_t n) noexcept {
     const std::array<double, 3> v = ictcp_from_lms_prime(static_cast<double>(rgb[0][i]), static_cast<double>(rgb[1][i]),
                                                          static_cast<double>(rgb[2][i]));
     for (size_t p = 0; p < 3; ++p) {
-      rgb.at(p)[i] = static_cast<float>(v.at(p));
+      rgb[p][i] = static_cast<float>(v[p]);
     }
   }
 }

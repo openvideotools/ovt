@@ -25,7 +25,7 @@ void apply_matrix(const Mat3& m, std::array<float*, 3> rgb, size_t n) noexcept {
     const auto g = static_cast<double>(rgb[1][i]);
     const auto b = static_cast<double>(rgb[2][i]);
     for (size_t p = 0; p < 3; ++p) {
-      rgb.at(p)[i] = static_cast<float>((m.at(3 * p) * r) + (m.at((3 * p) + 1) * g) + (m.at((3 * p) + 2) * b));
+      rgb[p][i] = static_cast<float>((m[3 * p] * r) + (m[(3 * p) + 1] * g) + (m[(3 * p) + 2] * b));
     }
   }
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
