@@ -56,9 +56,9 @@ add_executable(ovt_tests_analysis_codec_private test_codec_private_create.cpp)
 target_include_directories(ovt_tests_analysis_codec_private PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
 target_link_libraries(ovt_tests_analysis_codec_private PRIVATE ovt_core_objects ovt::flags ${Catch2_TARGET})
 target_compile_definitions(
-  ovt_tests_analysis_codec_private PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
-                                           "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
-                                           "OVT_TEST_BINARY_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
+  ovt_tests_analysis_codec_private
+  PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\"" "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
+          "OVT_TEST_BINARY_DIR=\"${CMAKE_CURRENT_BINARY_DIR}\"")
 add_dependencies(ovt_tests_analysis_codec_private ${_ovt_mock_plugins})
 ovt_set_license(ovt_tests_analysis_codec_private "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_analysis_codec_private)
