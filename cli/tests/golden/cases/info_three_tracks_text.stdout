@@ -1,0 +1,9 @@
+format    isobmff
+brands    isom isom iso2 avc1 mp41
+duration  00:00:00.608
+size      7.8 kB
+flags     -
+
+#  handler  codec  codec string      size  fps  samples    bitrate  lang  transfer
+1  vide     H264   avc1.4D400A      64x48   25       12  31.1 kbps  und   2
+2  vide     H265   hvc1.1.6.L30.90  64x48   25       12  17.8 kbps  und   2

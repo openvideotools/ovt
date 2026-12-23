@@ -13,6 +13,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
@@ -658,4 +659,132 @@ TEST_CASE("ovt_analysis_range: argument errors, an empty plane mask, determinism
     REQUIRE(ovt_analysis_frame(o.analysis, d, 0x3U, nullptr, &buf) == OVT_OK);
     CHECK(take(buf) == first.frames[static_cast<size_t>(d)]);
   }
+}
+
+// ---- #1298: frames cached on the way to a target are cached in their delivered (A6) form ------------------------
+
+namespace {
+
+// Points the default cache at an empty directory of its own for the lifetime of the object (cold cache), or disables
+// it; restores the process default ($OVT_CACHE_DIR, enabled) afterwards.
+struct ScopedCache {
+  explicit ScopedCache(const std::string& name) : path(g_cache_dir.path + "/" + name) {
+    std::error_code ec;
+    std::filesystem::remove_all(path, ec);
+    REQUIRE(ovt_cache_set_dir(path.c_str()) == OVT_OK);
+  }
+  ScopedCache() { REQUIRE(ovt_cache_set_enabled(0) == OVT_OK); }
+  ~ScopedCache() {
+    ovt_cache_set_dir(nullptr);
+    ovt_cache_set_enabled(1);
+  }
+  ScopedCache(const ScopedCache&) = delete;
+  ScopedCache& operator=(const ScopedCache&) = delete;
+  ScopedCache(ScopedCache&&) = delete;
+  ScopedCache& operator=(ScopedCache&&) = delete;
+  std::string path;
+};
+
+constexpr int kRangeFrames = 16;
+
+// The decode indices whose records differ between `a` and `b` (also every index past the shorter of the two), so a
+// failure names frames instead of printing kilobytes of FlatBuffer.
+std::vector<int> differing(const std::vector<Bytes>& a, const std::vector<Bytes>& b, int first = 0) {
+  std::vector<int> out;
+  for (size_t i = 0; i < std::max(a.size(), b.size()); ++i) {
+    if (i >= a.size() || i >= b.size() || a[i] != b[i]) {
+      out.push_back(first + static_cast<int>(i));
+    }
+  }
+  return out;
+}
+
+// ovt_analysis_frame(d, mask 0) for every frame on a handle with no cache, each decoded as the target from the RAP
+// (in reverse order, so the decoder never continues): the delivered form of each record.
+std::vector<Bytes> uncached_frames() {
+  const ScopedCache off;
+  Opened o(synthetic_h264(kRangeFrames));
+  REQUIRE(ovt_analysis_open(o.stream, nullptr, &o.analysis) == OVT_OK);
+  std::vector<Bytes> out(kRangeFrames);
+  for (int d = kRangeFrames - 1; d >= 0; --d) {
+    ovt_Buffer buf{nullptr, 0};
+    REQUIRE(ovt_analysis_frame(o.analysis, d, 0, nullptr, &buf) == OVT_OK);
+    out[static_cast<size_t>(d)] = take(buf);
+  }
+  return out;
+}
+
+// Every record of ovt_analysis_range(first, last, mask 0) on a new handle (over the current default cache).
+std::vector<Bytes> range_frames(int first, int last) {
+  Opened o(synthetic_h264(kRangeFrames));
+  REQUIRE(ovt_analysis_open(o.stream, nullptr, &o.analysis) == OVT_OK);
+  Collected c;
+  REQUIRE(ovt_analysis_range(o.analysis, first, last, 0, nullptr, collect, &c) == OVT_OK);
+  return c.frames;
+}
+
+// ovt_analysis_frame(d, mask 0) on a new handle (over the current default cache) for every frame.
+std::vector<Bytes> fresh_handle_frames() {
+  std::vector<Bytes> out;
+  for (int d = 0; d < kRangeFrames; ++d) {
+    Opened o(synthetic_h264(kRangeFrames));
+    REQUIRE(ovt_analysis_open(o.stream, nullptr, &o.analysis) == OVT_OK);
+    ovt_Buffer buf{nullptr, 0};
+    REQUIRE(ovt_analysis_frame(o.analysis, d, 0, nullptr, &buf) == OVT_OK);
+    out.push_back(take(buf));
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("#1298: the delivered form of a frame carries the index identity and qp_hist", "[analysis][api][fast]") {
+  const auto reference = uncached_frames();
+  Opened o(synthetic_h264(kRangeFrames));
+  for (int d = 0; d < kRangeFrames; ++d) {
+    const auto* fa = as_fa(reference[static_cast<size_t>(d)]);
+    const auto* f = o.index().frames()->Get(static_cast<uint32_t>(d));
+    CHECK(fa->frame()->id()->decode_index() == d);
+    CHECK(fa->frame()->id()->display_index() == f->id()->display_index());
+    CHECK(fa->frame()->is_rap() == f->is_rap());
+    REQUIRE(fa->qp_hist() != nullptr);
+    CHECK(fa->qp_hist()->size() == 256);
+  }
+}
+
+TEST_CASE("#1298: range records equal ovt_analysis_frame() records on a cold cache", "[analysis][api][fast]") {
+  const auto reference = uncached_frames();
+  const ScopedCache cold("issue1298_cold");
+  // Every frame of the range is a target here, and is cached in the delivered form.
+  CHECK(differing(range_frames(0, kRangeFrames - 1), reference).empty());
+  // Served from the cache on new handles.
+  CHECK(differing(fresh_handle_frames(), reference).empty());
+}
+
+TEST_CASE("#1298: frames cached on the way to a later target are served in their delivered form",
+          "[analysis][api][fast]") {
+  const auto reference = uncached_frames();
+  const ScopedCache warm("issue1298_warm");
+  // A range that starts at a later target caches frames 0..7 on the way (§7.5.3 A4).
+  constexpr int kLater = kRangeFrames / 2;
+  const auto tail = range_frames(kLater, kRangeFrames - 1);
+  REQUIRE(tail.size() == static_cast<size_t>(kRangeFrames - kLater));
+  CHECK(differing(tail, std::vector<Bytes>(reference.begin() + kLater, reference.end()), kLater).empty());
+  // Every record now comes back as the uncached frame() record, whether it was a target or an intermediate frame.
+  CHECK(differing(range_frames(0, kRangeFrames - 1), reference).empty());
+  CHECK(differing(fresh_handle_frames(), reference).empty());
+  // Every other frame as targets (the `ovt analyze --range every:2` pattern of #1296) on a new cache.
+  const ScopedCache every2("issue1298_every2");
+  {
+    Opened a(synthetic_h264(kRangeFrames));
+    REQUIRE(ovt_analysis_open(a.stream, nullptr, &a.analysis) == OVT_OK);
+    for (int d = 0; d < kRangeFrames; d += 2) {
+      ovt_Buffer buf{nullptr, 0};
+      REQUIRE(ovt_analysis_frame(a.analysis, d, 0, nullptr, &buf) == OVT_OK);
+      const bool same = take(buf) == reference[static_cast<size_t>(d)];
+      CAPTURE(d);
+      CHECK(same);
+    }
+  }
+  CHECK(differing(fresh_handle_frames(), reference).empty());
 }
