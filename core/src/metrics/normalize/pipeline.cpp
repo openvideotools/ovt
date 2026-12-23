@@ -43,11 +43,14 @@ Rect window_of(const PictureView& coded, bool honour, const std::optional<Rect>&
 
 // §9.3.2 step 2: composes the spatial shift into the crop rectangles. The user rectangle (or the container-cropped
 // picture) of each stream is shrunk to the common area, the distorted one offset by (shift_x, shift_y). The chroma
-// windows are whatever crop_picture() derives from the luma windows: each origin is floor(luma origin / sub), so the
-// chroma planes follow to the nearest whole chroma sample (a shift of 1 with an even origin leaves them in place, a
-// shift of 3 moves them by one). `applied.spatial` flags the siting mismatch whenever a shift is not divisible by the
-// subsampling. The common area is also trimmed at its right and bottom edge to a multiple of the chroma subsampling
-// (at most one sample), because zimg refuses a subsampled picture whose size is not (an odd 4:2:0 width, error 1027).
+// windows are whatever crop_picture() derives from the luma windows: each starts at floor(luma origin / sub) and is
+// ceil(w / sub) x ceil(h / sub), so both streams get equal chroma planes and the chroma follows to the nearest whole
+// chroma sample (a shift of 1 with an even origin leaves it in place, a shift of 3 moves it by one). Nothing is
+// resampled (#1341): when a shift is not divisible by the subsampling, `applied.spatial.chroma_siting_mismatch` is set
+// and the chroma metric values are approximate, up to half a chroma sample off. The common area is also trimmed at its
+// right and bottom edge to a multiple of the chroma subsampling (at most one sample), because zimg refuses a
+// subsampled picture whose size is not (an odd 4:2:0 width, error 1027).
+// SPEC-ASSUMPTION(#1375): the trim to the chroma grid and the chroma window size are not in §9.3.2 yet.
 void apply_spatial_shift(NormalizeConfig& cfg, const PictureView& ref_first, const PictureView& dist_first) {
   if (cfg.shift_x == 0 && cfg.shift_y == 0) {
     return;
@@ -445,7 +448,7 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
   p.dist_first_ = d;
   p.ref_window_ = window_of(ref_first, cfg.honour_container_crop, cfg.ref_crop);
   p.dist_window_ = window_of(dist_first, cfg.honour_container_crop, cfg.dist_crop);
-  p.chroma_siting_mismatch_ = shift_misses_chroma(cfg, r.chroma_format);
+  p.chroma_siting_mismatch_ = shift_misses_chroma(cfg, r.chroma_format) || shift_misses_chroma(cfg, d.chroma_format);
   p.ref_in_depth_ = r.bit_depth;
   p.dist_in_depth_ = d.bit_depth;
 

@@ -55,11 +55,14 @@ struct FramePair {
 // Step 1 and 3. Searches every (dx, dy) with |dx|, |dy| <= max_shift_px over the same window of every pair (a border
 // of max_shift_px + 2 samples is excluded, so each candidate sums the same number of samples) and keeps the lowest
 // summed squared error; equal errors prefer the smaller |dx| + |dy|, so flat content reports (0,0). Sets
-// report.shift_x/shift_y and appends VQ-ALIGN-0002 when the shift is not (0,0). When search is off the report is left
-// alone. A reference and distorted plane of different sizes or sample sizes, or a window smaller than 1x1, is
+// report.shift_x/shift_y and appends VQ-ALIGN-0002 when the shift is not (0,0); with a subsampled `chroma_format`
+// (1 = 4:2:0, 2 = 4:2:2) and a shift that is not a multiple of the subsampling, the message also says that chroma
+// metric values are approximate (chroma follows to the nearest whole sample, §9.3.2). When search is off the report is
+// left alone. A reference and distorted plane of different sizes or sample sizes, or a window smaller than 1x1, is
 // OVT_E_INVALID_ARG.
 [[nodiscard]] Result<void> align_spatial(const SpatialConfig& config, std::span<const FramePair> pairs,
-                                         AlignmentReport& report, std::vector<AlignDiagnostic>& diagnostics);
+                                         AlignmentReport& report, std::vector<AlignDiagnostic>& diagnostics,
+                                         uint8_t chroma_format = 0);
 
 // Writes report.shift_x/shift_y back as resolved["spatial"]["shift_x"/"shift_y"].
 void write_back_shift(nlohmann::json& resolved, const AlignmentReport& report);

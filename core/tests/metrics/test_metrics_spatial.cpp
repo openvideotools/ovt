@@ -7,6 +7,7 @@
 #include <nlohmann/json.hpp>
 
 #include <cstdint>
+#include <string>
 #include <vector>
 
 #include "metrics/align/crop_detect.h"
@@ -60,6 +61,34 @@ TEST_CASE("spatial: dist moved right by 1 reports shift_x 1, shift_y 0", "[metri
   CHECK(diag[0].code == "VQ-ALIGN-0002");
   CHECK(diag[0].severity == 1);
   CHECK(diag[0].message == "distorted stream is shifted by (1,0) samples; crop adjusted");
+}
+
+TEST_CASE("spatial: VQ-ALIGN-0002 says chroma is approximate when the shift misses the chroma grid",
+          "[metrics][align][fast]") {
+  const auto ref = plane(1);
+  const std::string approx =
+      "; chroma is compared at the nearest whole chroma sample, so chroma metric values are approximate (up to half a "
+      "chroma sample off)";
+  struct Case {
+    int dx, dy;
+    uint8_t chroma_format;
+    bool approximate;
+  };
+  for (const Case c : {Case{1, 0, 1, true}, Case{0, -1, 1, true}, Case{2, 2, 1, false}, Case{0, 1, 2, false},
+                       Case{-1, 0, 2, true}, Case{1, 1, 3, false}, Case{1, 0, 0, false}}) {
+    CAPTURE(c.dx, c.dy, c.chroma_format);
+    const auto dist = plane(1, c.dx, c.dy);
+    const std::vector<FramePair> pairs{{view(ref), view(dist)}};
+    AlignmentReport r;
+    std::vector<AlignDiagnostic> diag;
+    REQUIRE(align_spatial(SpatialConfig{true, 2}, pairs, r, diag, c.chroma_format).has_value());
+    REQUIRE(r.shift_x == c.dx);
+    REQUIRE(r.shift_y == c.dy);
+    REQUIRE(diag.size() == 1);
+    const std::string base = "distorted stream is shifted by (" + std::to_string(c.dx) + "," + std::to_string(c.dy) +
+                             ") samples; crop adjusted";
+    CHECK(diag[0].message == (c.approximate ? base + approx : base));
+  }
 }
 
 TEST_CASE("spatial: every candidate of the 5x5 grid is found over several pairs", "[metrics][align][fast]") {

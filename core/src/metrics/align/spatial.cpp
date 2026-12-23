@@ -46,9 +46,19 @@ uint64_t sse_of(const FramePair& f, int dx, int dy, uint32_t b) noexcept {
   return sse;
 }
 
-std::string shift_message(int dx, int dy) {
-  return "distorted stream is shifted by (" + std::to_string(dx) + "," + std::to_string(dy) +
-         ") samples; crop adjusted";
+// SPEC-ASSUMPTION(#1375): the catalogue text gains the chroma clause when the shift is not a multiple of the chroma
+// subsampling (Reviewer D on #1342: the user must learn that chroma values are approximate, #1341 rules out a
+// resample).
+std::string shift_message(int dx, int dy, uint8_t chroma_format) {
+  std::string m =
+      "distorted stream is shifted by (" + std::to_string(dx) + "," + std::to_string(dy) + ") samples; crop adjusted";
+  const int sub_w = chroma_format == 1 || chroma_format == 2 ? 2 : 1;
+  const int sub_h = chroma_format == 1 ? 2 : 1;
+  if (dx % sub_w != 0 || dy % sub_h != 0) {
+    m += "; chroma is compared at the nearest whole chroma sample, so chroma metric values are approximate (up to half "
+         "a chroma sample off)";
+  }
+  return m;
 }
 
 }  // namespace
@@ -78,7 +88,7 @@ std::vector<uint32_t> select_best_pairs(std::span<const double> scores, size_t c
 }
 
 Result<void> align_spatial(const SpatialConfig& config, std::span<const FramePair> pairs, AlignmentReport& report,
-                           std::vector<AlignDiagnostic>& diagnostics) {
+                           std::vector<AlignDiagnostic>& diagnostics, uint8_t chroma_format) {
   if (!config.search) {
     return Result<void>::ok();
   }
@@ -123,7 +133,7 @@ Result<void> align_spatial(const SpatialConfig& config, std::span<const FramePai
   report.shift_x = best.first;
   report.shift_y = best.second;
   if (best.first != 0 || best.second != 0) {
-    diagnostics.push_back({"VQ-ALIGN-0002", 1, shift_message(best.first, best.second)});
+    diagnostics.push_back({"VQ-ALIGN-0002", 1, shift_message(best.first, best.second, chroma_format)});
   }
   return Result<void>::ok();
 }

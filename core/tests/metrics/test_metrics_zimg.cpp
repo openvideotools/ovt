@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "metrics/normalize/normalization_config.h"
@@ -499,12 +500,53 @@ TEST_CASE("zimg: a spatial shift of 3 on 4:2:0 equals the same crop given as exp
   REQUIRE(p2.value().normalize_pair(ref.view, dist.view, r2, d2).has_value());
   REQUIRE(d1.planes().width[0] == 60);
   REQUIRE(d1.planes().width[1] == d2.planes().width[1]);
+  // Reference against distorted on the output, through the zimg graph (Reviewer D on #1342).
+  for (uint8_t plane = 0; plane < 3; ++plane) {
+    CHECK(r1.planes().width[plane] == d1.planes().width[plane]);
+    CHECK(r1.planes().height[plane] == d1.planes().height[plane]);
+  }
+  CHECK(r1.planes().width[1] == 30);
+  CHECK(r1.planes().height[1] == 24);
   for (uint8_t plane = 0; plane < 3; ++plane) {
     for (uint32_t y = 0; y < d1.planes().height[plane]; ++y) {
       for (uint32_t x = 0; x < d1.planes().width[plane]; ++x) {
         REQUIRE(at(d1.planes(), plane, x, y) == at(d2.planes(), plane, x, y));
         REQUIRE(at(r1.planes(), plane, x, y) == at(r2.planes(), plane, x, y));
       }
+    }
+  }
+}
+
+TEST_CASE("zimg: odd shifts and user crops whose origins differ in parity give equal planes (#1375)",
+          "[metrics][normalize][zimg][align][fast]") {
+  // A full-range dist against a limited reference forces a zimg conversion graph on the distorted side only, so the
+  // reference planes come from the crop step and the distorted ones from the graph.
+  const Pic ref = make_pic(64, 48, 8, 1, false, [](double x, double y, uint8_t plane) -> uint32_t {
+    return plane == 0 ? 16U + static_cast<uint32_t>(200.0 * (0.5 * x + 0.5 * y)) : 128U;
+  });
+  const Pic dist = make_pic(64, 48, 8, 1, true, gradient_full);
+  std::vector<NormalizeConfig> cfgs;
+  for (const auto& [sx, sy] : std::vector<std::pair<int, int>>{{1, 0}, {0, 1}, {3, 3}, {-1, -3}}) {
+    NormalizeConfig c = config_from("{}");
+    c.shift_x = sx;
+    c.shift_y = sy;
+    cfgs.push_back(c);
+  }
+  NormalizeConfig crops = config_from("{}");
+  crops.ref_crop = Rect{0, 0, 62, 46};
+  crops.dist_crop = Rect{1, 1, 62, 46};
+  cfgs.push_back(crops);
+  for (size_t i = 0; i < cfgs.size(); ++i) {
+    CAPTURE(i);
+    auto p = NormalizationPipeline::create(cfgs[i], ref.view, dist.view);
+    REQUIRE(p.has_value());
+    NormalizedFrame r;
+    NormalizedFrame d;
+    REQUIRE(p.value().normalize_pair(ref.view, dist.view, r, d).has_value());
+    for (uint8_t plane = 0; plane < 3; ++plane) {
+      CHECK(r.planes().width[plane] == d.planes().width[plane]);
+      CHECK(r.planes().height[plane] == d.planes().height[plane]);
+      CHECK(d.planes().width[plane] == (plane == 0 ? d.planes().width[0] : (d.planes().width[0] + 1) / 2));
     }
   }
 }
