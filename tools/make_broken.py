@@ -67,6 +67,8 @@ moov with empty tables and a ``trex``, then moof+mdat pairs with an optional ``s
 ``frag_file`` builds it, for example ``--tfdt-gap`` (``CNT-4020``).
 Part 3 adds the brand-check modes (``--dash-no-mvex``: a ``dash`` file without ``mvex``, ``CNT-7030``); ``Frag``
 gained ``compat``, ``tw``, ``tables`` and ``mvex`` for them.
+Part 4 makes every file raise its code alone (a complete AV1 sequence header, the CMAF boxes in ``--cmfc-two-tracks``,
+consistent ``elst`` and ``sidx`` changes) and adds ``--fragments-without-moov`` (``CNT-0005``) and the ``hls-*`` modes.
 
 Exit 0 ok, 2 usage.
 """
@@ -117,7 +119,9 @@ def obu(obu_type: int, payload: bytes, sized: bool = True) -> bytes:
     return bytes([header]) + (leb128(len(payload)) if sized else b"") + payload
 
 
-AV1_SEQUENCE_HEADER = obu(1, bytes.fromhex("000000042a0bffff0f5fe0"))
+# profile 0, level 4.0 (seq_level_idx 8), 320x240, order hints, 8-bit 4:2:0 (WI-1.224c part 4: complete, so the
+# syntax module parses it without a BR-0001 overrun)
+AV1_SEQUENCE_HEADER = obu(1, bytes.fromhex("00000042227eef009e0010"))
 
 
 @dataclass(frozen=True)
@@ -368,7 +372,12 @@ def fragmented(brand: bytes, tracks: int, no_tfhd: bool = False) -> bytes:
         full(b"stco", 0, 0, bytes(4)),
     ]
     trex = [full(b"trex", 0, 0, struct.pack(">IIIII", t, 1, 1000, 0, 0)) for t in range(1, tracks + 1)]
-    moov = box(b"moov", mvhd(tracks + 1), *(trak(t, empty) for t in range(1, tracks + 1)), box(b"mvex", *trex))
+    # A cmfc file gets the mehd, colr and btrt CMAF asks for, so its one defect is the track count (part 4).
+    cmaf = brand == b"cmfc"
+    mehd = [full(b"mehd", 0, 0, struct.pack(">I", 1000))] if cmaf else []
+    tw = Tweak(entry_extra=COLR_BTRT) if cmaf else BASE
+    traks = (trak(t, empty, tw=tw) for t in range(1, tracks + 1))
+    moov = box(b"moov", mvhd(tracks + 1), *traks, box(b"mvex", *mehd, *trex))
 
     def moof(offset: int) -> bytes:
         trafs = []
@@ -430,6 +439,7 @@ class Frag:
     tables: tuple[bytes, ...] = ()  # stts/stsc/stsz/stco in place of the empty ones
     mvex: bool = True
     mehd: bool = False  # an mehd in mvex (CMAF files)
+    moov: bool = True  # False: a fragment-only stream (a media segment without its initialisation segment)
 
 
 def frag_file(f: Frag) -> bytes:
@@ -471,15 +481,15 @@ def frag_file(f: Frag) -> bytes:
     for k in range(f.fragments):
         styps.append(box(b"styp", f.styp[k], struct.pack(">I", 0), f.styp[k]) if f.styp else b"")
         size = len(moof(k, 0))
-        at = len(ftyp + moov) + sum(len(p) for p in pairs) + len(styps[k])  # without a sidx
+        at = len(ftyp) + (len(moov) if f.moov else 0) + sum(len(p) for p in pairs) + len(styps[k])  # without a sidx
         pairs.append(styps[k] + moof(k, size + len(f.gap) + 8, at) + f.gap + mdat(k))
-    body = ftyp + moov
+    body = ftyp + (moov if f.moov else b"")
     if f.sidx is not None:  # one reference per fragment, each starting with a SAP of type 1
         sx = f.sidx
         refs = [
             struct.pack(
                 ">III",
-                len(p) + (sx.get("size", 0) if k == 0 else 0),
+                len(p) + (sx.get("size", 0) if k == len(pairs) - 1 else 0),
                 n * 1000 + sx.get("duration", 0),
                 sx.get("sap", 0x90000000),
             )
@@ -556,7 +566,7 @@ CODE_MODES: dict[str, tuple[str, Tweak | Frag | bytes]] = {
     # Edit lists (§8.4.2) of the base file (media 1 s, tkhd 1 s) and of the fragmented file.
     "elst-starts-beyond-media": ("CNT-3001", Tweak(edts=elst((1000, 60000, 1)))),
     "elst-exceeds-media": ("CNT-3002", Tweak(edts=elst((1000, 15000, 1)))),
-    "elst-rate-2": ("CNT-3003", Tweak(edts=elst((500, 0, 2)))),
+    "elst-rate-2": ("CNT-3003", Tweak(edts=elst((1000, 0, 2)))),
     "elst-short": ("CNT-3004", Tweak(edts=elst((500, 0, 1)))),
     "frag-late-start-no-elst": (
         "CNT-3011",
@@ -616,7 +626,9 @@ ONE_ENTRY_STCO = full(b"stco", 0, 0, struct.pack(">II", 1, 0))
 TFHD_DEFAULTS = struct.pack(">IIII", 1, 1000, SAMPLE_SIZE, 0)  # sample_description_index, duration, size, flags
 EMSG = full(b"emsg", 0, 0, b"\0\0", struct.pack(">IIII", 1000, 0, 0, 1))
 
-COLR_BTRT = box(b"colr", b"nclx", struct.pack(">HHHB", 1, 1, 1, 0)) + box(b"btrt", bytes(12))
+COLR = box(b"colr", b"nclx", struct.pack(">HHHB", 1, 1, 1, 0))
+BTRT = box(b"btrt", bytes(12))
+COLR_BTRT = COLR + BTRT
 
 
 def cmaf(brand: bytes, tw: Tweak = BASE, **fields: Any) -> Frag:
@@ -650,14 +662,27 @@ CODE_MODES |= {
     "lmsg-not-last": ("CNT-7033", Frag(styp=(b"lmsg", b"lmsg"))),
     "m4v-no-ilst": ("CNT-7050", Tweak(head=ftyp_of(b"M4V ", b"M4V isom"))),
     "mif1-no-meta": ("CNT-8010", Tweak(head=ftyp_of(b"mif1", b"mif1isom"))),
+    "fragments-without-moov": ("CNT-0005", Frag(moov=False)),
+    # hls_*.mp4 files are checked as HLS segments (BrandOptions::hls_context, diag_coverage_test.cpp)
+    "hls-no-tfdt": ("CNT-7040", Frag(tfdt=(None, None))),
+    "hls-cmfc-avc3": ("CNT-7041", cmaf(b"cmfc", tw=Tweak(entry=b"avc3", config=AVCC_NO_SPS))),
+    "cmfc-no-colr": ("CNT-7018", Frag(brand=b"cmfc", mehd=True, tw=Tweak(entry_extra=BTRT))),
+    "cmfc-no-btrt": ("CNT-7019", Frag(brand=b"cmfc", mehd=True, tw=Tweak(entry_extra=COLR))),
 }
 
 # Second codes that are part of the defect itself (WI-1.224c part 3: the part-3 files raise nothing else at Info
 # or above, diag_coverage_test.cpp checks this).
 ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
-    "trun-no-data-offset": ("CNT-4021",),  # without data_offset the samples start at the moof, outside the mdat
+    # without data_offset the samples start at the moof, outside the mdat, which no trun references then
+    "trun-no-data-offset": ("CNT-4021", "CNT-4022"),
+    "trun-no-defaults": ("CNT-4020",),
+    # a version-0 sgpd of an unknown type has no entry length: its entry bytes are left unparsed
+    "sgpd-v0-unknown": ("CNT-1005",),  # with no duration default every sample lasts 0: the next tfdt is a gap
     "cmfc-no-tfdt": ("CNT-4008",),  # with no tfdt the DTS is inferred by continuity
-    "cmfc-no-mvex": ("CNT-7012",),  # mehd lives in mvex: no mvex is also no mehd (mvhd.duration is not 0)
+    "cmfc-no-mvex": ("CNT-7012",),
+    "hls-no-tfdt": (
+        "CNT-4008",
+    ),  # with no tfdt the DTS is inferred by continuity  # mehd lives in mvex: no mvex is also no mehd (mvhd.duration is not 0)
     "cmff-emsg-after-moof": ("CNT-4004",),  # an emsg after the moof is also a moof not followed by its mdat
 }
 
