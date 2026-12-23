@@ -852,12 +852,22 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 ### WI-1.457b — Syntax panel over lazily indexed units (follow-up to WI-1.457, §16.2.6)
 **Goal:** The Syntax panel shows the on-demand syntax of a lazily indexed unit: `SyntaxTreeModel::setSyntaxSource` is wired to the session's `ovt_stream_unit_syntax` (WI-1.125 lazy header trees), which the app never called (planning check of main at 80caf19). Owned by the Hex panel thread.
 **Depends on:** WI-1.457, WI-1.125.
-**Produces:** the `setSyntaxSource` wiring in `app/src/stream_session.cpp` (or the shell), tests in `app/tests/models/test_syntax_tree_model.cpp` and an interaction script.
+**Produces:** the `setSyntaxSource` wiring in `app/src/stream_session.cpp` (`StreamSession::unitSyntaxSource`, `StreamSessions::activeSyntaxSource`, the `StreamGuard` lock), the `sessions` property of `SyntaxTreeModel` bound in `app/qml/panels/SyntaxPanel.qml`, tests in `app/tests/models/test_syntax_tree_model.cpp` and `app/tests/qml/tst_syntax.qml` (the shell interaction script is WI-1.457c, #1307).
 **Interface:** §11.3.4; `ovt_stream_unit_syntax`; `SyntaxTreeModel::setSyntaxSource`.
-**Steps:** 1. Wire the source on `fileOpened`. 2. Shell test.
-**Acceptance tests:** 1. Given `ovt-studio` launched and `syn_h264_epb_dense` opened through the shell, When the SPS unit is selected in the Unit list, Then the Syntax panel shows its node rows (count equals the node count) within 200 ms, rather than "Select a unit…". The owner may refine the wording through a `spec-question` before starting.
+**Steps:** 1. Wire the source on `fileOpened`/`indexReady`. 2. Serialise every call on the session's `ovt_Stream` outside the index job (HRD trace, export calls, the Picture feed's decoder open, the on-demand unit syntax; §12.3.1 rule 4). 3. Model and QML tests.
+**Acceptance tests:** 1. Given a file opened through the app's file-open chain (Project, JobsModel, StreamSessions over the core) whose StreamIndex carries no `Unit.header` trees, When its SPS unit is selected, Then the Syntax panel model shows its node rows within 200 ms and the node count equals that of `ovt_stream_unit_syntax` for the unit, and a model without `sessions` stays empty. 2. Given the Syntax panel in QML, Then its model's `sessions` is the `StreamSessions` singleton. (Reworded per #1307: the earlier shell-level test passed without the fix because §7.4.5 records full trees for every non-VCL unit.)
 **Size:** S.
 **Notes / pitfalls:** never materialise more than visible + 200 rows (FR-GUI-013).
+
+### WI-1.457c — Syntax panel lazy-tree interaction script (split from WI-1.457b, §16.2.6, #1307)
+**Goal:** Shell-level evidence that a VCL unit past frame 10 000 (no index tree, §7.4.5) shows its syntax in the Syntax panel.
+**Depends on:** WI-1.457b, WI-1.125, the test IPC of chapter 14 §14.10.3.
+**Produces:** recipe `syn_h264_lazy_10100` in `tests/corpora/synthetic/recipes.json` and its `tests/corpora/manifest.json` entry (tag `fast`; chapter 14 §14.3.3 recipe 81), `app/tests/scripts/test_syntax_lazy_units.py`.
+**Interface:** §11.3.4; chapter 14 §14.10.3 test IPC; `ovt syntax --unit` as the oracle.
+**Steps:** 1. Recipe: lavfi `testsrc2` 64×64, 10 100 frames, `x264 --preset ultrafast --keyint 250 --min-keyint 250 --no-scenecut --bframes 0`. 2. Interaction script.
+**Acceptance tests:** 1. Given `ovt-studio --test-ipc` with `syn_h264_lazy_10100` opened, When the first VCL unit of decode index 10 050 is selected in the Unit list, Then after `wait-idle` the Syntax panel shows node rows whose count and names equal `ovt syntax <file> --unit <n> -f json`. 2. Given the same file, When the first VCL unit of frame 0 is selected, Then the same comparison holds (eager tree path).
+**Size:** S.
+**Notes / pitfalls:** the file must stay under the 2 MB golden/corpus cap (cut the frame size, not the frame count, if it does not); the 200 ms budget is asserted by WI-1.457b's model test, not here (test-IPC round trips would make it flaky).
 
 ### WI-1.458 — Hex view panel
 **Goal:** §11.3.5 incl. bands, bit ribbon, goto, byte search, EPB mapping.
@@ -1118,7 +1128,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Split (§16.2.6, PR #948 merged; part b PR #970):** part a (this block) delivers the aggregator, the Frame/Selection/Range scopes with incremental analysis, the table panel and the CSV export; part b (WI-2.485b, below) delivers the Qt Graphs 2D charts (`StatisticsCharts.qml`, the `OVT_STUDIO_GRAPHS` CMake switch for Qt ≥ 6.8, the chart loader and the Bar/Pie combo). Both parts test AT1 and AT2 on in-memory `FrameAnalysis` buffers of the `syn_h265_gop60_1080p` shape (480 × 270 cells) with a fake analyzer until the file-open chain of WI-2.490 (#941) exists; AT2's chart half is part b's.
 **Depends on:** WI-2.480.
 **Produces:** `app/src/models/stats_aggregator.{h,cpp}`, `app/qml/panels/StatisticsPanel.qml`, `app/tests/models/test_stats_aggregator.cpp`.
-**Interface:** §11.3.12; scope {Frame, Range, Selection}; CSV via the core exporter of WI-0.089.
+**Interface:** §11.3.12; scope {Frame, Range, Selection}; CSV via the §12.2.20 writer (WI-2.524 part a; the WI-0.089 YUView CSV was the stopgap until then, #1288).
 **Steps:** 1. Aggregator over `FrameAnalysis` grids. 2. Charts (Qt Graphs 2D). 3. Scope handling and incremental analysis. 4. Export.
 **Acceptance tests:** 1. Given an analysed frame of `syn_h265_gop60_1080p`, When the Statistics panel shows it, Then "Pred kind by area" percentages equal the per-cell counts/total (unit test). 2. Given 10 frames of which 4 are unanalysed, When the scope is set to Range over them, Then analysis jobs run and the table (part a) and the chart (part b) update incrementally.
 **Size:** M.
@@ -1207,9 +1217,9 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 
 ### WI-2.492 — Extract dialog and FrameAnalysis/Diagnostics exports (FR-GUI-028 remainder, #1238)
 **Goal:** File ▸ Extract… dialog exposing the FR-SYN-018 selectors (unit, frame, minimum CVS, RAPs) over `ovt_stream_extract`; Export ▸ FrameAnalysis (FlatBuffers/JSON/YUView CSV/MV CSV, byte-identical to `ovt analyze`) and Export ▸ Diagnostics (JSON/CSV).
-**Depends on:** WI-2.488, WI-2.521, WI-1.508b, WI-0.089.
+**Depends on:** WI-2.488, WI-2.521b, WI-1.508b, WI-0.089.
 **Produces:** `app/qml/dialogs/ExtractDialog.qml`, `app/src/extract_actions.{h,cpp}`, the two Export entries in `app/src/export_actions.cpp`, `app/tests/models/test_extract_and_fa_export.cpp`.
-**Interface:** §11.2.3 File row entries; `ovt_stream_extract`, `ovt_stream_min_cvs_units` (§12.3.8); the `ovt analyze` exporters (WI-2.521, WI-0.089); `DiagnosticList` JSON/CSV.
+**Interface:** §11.2.3 File row entries; `ovt_stream_extract`, `ovt_stream_min_cvs_units` (§12.3.8); the `ovt analyze` exporters (WI-2.521b, WI-0.089); `DiagnosticList` JSON/CSV. Export ▸ FrameAnalysis as YUView CSV / aom-inspect hands `write_yuview_csv` the records in display order and `write_aom_inspect_json` the records in decode order, with the writers' own defaults (all types, `display_index` POC column), exactly as `ovt analyze --format yuview|aom-inspect` does (§12.2.8, #1289), so AT2's byte identity holds for the same frame set and defaults.
 **Steps:** 1. Extract dialog over the selectors and `--to` framing. 2. FrameAnalysis export through the `ovt analyze` exporters. 3. Diagnostics export. 4. Byte-identity tests against the subcommands.
 **Acceptance tests:** 1. Given a frame `N`, When Extract… with minimum CVS runs, Then the written bytes equal `ovt extract --frames N`. 2. Given a frame range, When Export ▸ FrameAnalysis as YUView CSV runs, Then the file is byte-identical to `ovt analyze --format yuview` of the same range. 3. Given a file with diagnostics, When Export ▸ Diagnostics as JSON runs, Then the file parses as a `DiagnosticList` and lists every diagnostic the Diagnostics panel shows.
 **Size:** M.

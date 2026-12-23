@@ -15,6 +15,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import importlib
+import json
 import re
 from typing import Any
 
@@ -82,9 +83,36 @@ def _accessors(cls: type) -> tuple[tuple[str, str, bool], ...]:
     return tuple(out)
 
 
+class _Record:
+    """Base of every generated record: ``to_json()`` and ``to_pandas()`` (WI-4.216)."""
+
+    __slots__ = ()
+
+    def to_json(self, **kw: Any) -> str:
+        """The record as a JSON document (nested records, lists and arrays become objects and arrays; ``kw`` goes
+        to :func:`json.dumps`)."""
+        return json.dumps(to_plain(self), **kw)
+
+    def to_pandas(self) -> Any:
+        """The record as a ``pandas.DataFrame``: one row per element when the record is a table of equal-length
+        columns (``SampleTable``), else one row of its scalar fields. Needs pandas (not a dependency of ovt)."""
+        try:
+            import pandas as pd
+        except ImportError as e:
+            raise ImportError("to_pandas() needs pandas") from e
+
+        fields = {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}  # type: ignore[arg-type]
+        cols = {k: v for k, v in fields.items() if hasattr(v, "shape") and getattr(v, "ndim", 0) == 1 and len(v) > 0}
+        if cols:
+            n = max(len(v) for v in cols.values())
+            return pd.DataFrame({k: v for k, v in cols.items() if len(v) == n})
+        scalars = {k: v for k, v in fields.items() if isinstance(v, (bool, int, float, str))}
+        return pd.DataFrame([scalars])
+
+
 @functools.cache
 def _dataclass(type_name: str, fields: tuple[str, ...]) -> type:
-    return dataclasses.make_dataclass(type_name, list(fields), frozen=True, slots=True, repr=True)
+    return dataclasses.make_dataclass(type_name, list(fields), bases=(_Record,), frozen=True, slots=True, repr=True)
 
 
 def _value(table: str, field: str, v: Any) -> Any:

@@ -457,6 +457,7 @@ bool ExportActions::run_session(const QString& id, const QString& path) {
   } else if (id == kContainerJson) {
     root = QStringLiteral("ContainerTree");
     title = tr("Export container");
+    request->tree_copy = true;
     request->call = [](StreamCoreApi& api, ovt_Stream* /*stream*/, ovt_Container* container,
                        std::vector<std::uint8_t>& out) { return api.container_tree(container, out); };
   } else {
