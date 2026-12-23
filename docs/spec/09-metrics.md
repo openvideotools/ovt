@@ -131,6 +131,8 @@ Rules (binding on all plugins, in-tree or third-party):
 5. Plugins MUST NOT write to `ref`/`dist` buffers.
 6. `options_json` is a JSON object; unknown keys MUST be rejected with `OVT_E_INVALID_ARG` (so typos are caught).
 
+Contract revisions (behaviour only; `OVT_METRIC_ABI_VERSION` changes only for layout or signature changes, and a behavioural change is listed here and in the header as a dated revision, never by a version bump): 2026-12-23 (#1394) — rule 2 changed from "increasing `id.decode_index` order" to "increasing reference display index"; a plugin built against the earlier text MUST NOT reject non-monotonic decode indices.
+
 Supporting types (`ovt_FrameId` is owned by the Data Model chapter and reproduced here; `ovt_MetricPlanes` is owned by this chapter and lives only in `metric_v1.h` — if Chapter 6 differs on `ovt_FrameId`, Chapter 6 wins):
 
 ```c

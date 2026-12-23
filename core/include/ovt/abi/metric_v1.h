@@ -28,6 +28,10 @@
  *  5. plugins MUST NOT write to the ref/dist sample buffers;
  *  6. options_json is a JSON object; unknown keys MUST be rejected with OVT_E_INVALID_ARG;
  *  7. every entry point is noexcept: a C++ plugin catches every exception and returns OVT_E_PLUGIN.
+ *
+ * Contract revisions (behaviour only; OVT_METRIC_ABI_VERSION changes only for layout or signature changes):
+ *  - 2026-12-23 (#1394): rule 2 changed from "increasing id.decode_index order" to "increasing reference
+ *    display index"; a plugin built against the earlier text MUST NOT reject non-monotonic decode indices.
  */
 #ifndef OVT_ABI_METRIC_V1_H
 #define OVT_ABI_METRIC_V1_H
