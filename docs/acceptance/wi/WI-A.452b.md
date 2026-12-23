@@ -197,8 +197,6 @@ Screenshots (not committed): `fold-1205-cb12642-s1-start`, `-s4-file-menu`, `-s5
 `-home-return`, `-session-end2` and `-relaunch-after-close` in the project files.
 
 ```console
-# Device: Pixel Fold, unfolded, inner display 2208x1840 px, density 2.625, Android 17 user build. <serial> = device serial.
-# Build: arm64 FOSS debug APK, JDK 17, Qt 6.8.3, on the Mac Mini.
 
 ## SafFlowsTest (2 runs)
 # Keeping the phone awake and unlocked: for the whole Gradle run a background loop sends
