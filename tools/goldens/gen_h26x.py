@@ -18,8 +18,8 @@ manifest entry (plus ``syn_h264_epb_dense``) it writes, below ``--out``:
 Every oracle reads the same Annex B elementary stream: the corpus file itself, or the video track copied out of
 its container with ``-bsf:v h264_mp4toannexb|hevc_mp4toannexb``. The stream is cut before the picture that would
 exceed the per-oracle picture budget (``HEADER_PICTURES`` for the header oracles, ``BLOCK_PICTURES`` for the block
-oracles) so that no golden passes ``--max-bytes``; a golden that is still too large is retried with half the
-pictures and finally skipped, with the reason in ``h26x-index.json``. Step 5 (``h26x_selfcheck.py``) compares the
+oracles) so that no golden passes ``--max-bytes`` (the ``hm`` grid is measured by its gzip size); a golden that is
+still too large is retried with half the pictures and finally skipped, with the reason in ``h26x-index.json``. Step 5 (``h26x_selfcheck.py``) compares the
 two header oracles on every stream. Exit status: 0 all done, 1 a step failed (unless listed in ``h26x_skips.json``
 or ``--keep-going``), 2 usage, 4 a tool or corpus is missing.
 """
@@ -51,7 +51,10 @@ ALL_ORACLES = ("trace_headers", "gstparse", "jm", "hm", "mvs")
 HEADER_PICTURES = 6
 BLOCK_PICTURES = 2
 MAX_BYTES = 900_000  # header goldens; CLAUDE.md caps goldens at 2 MB gzip-compressed, and a PR carries 100+ of them
-MAX_BLOCK_BYTES = {"jm": 1_900_000, "mvs": 1_000_000, "hm": 1_000_000}  # one 1080p picture of JM output is 1.2 MB
+MAX_BLOCK_BYTES = {"jm": 1_900_000, "mvs": 1_000_000}  # one 1080p picture of JM output is 1.2 MB
+# The CU grid of HM is highly repetitive text: it is measured by its gzip size, the size of the file as committed
+# (CLAUDE.md §5), with a margin below the 2 MB cap (WI-4.596, #1241: one 4:2:2 picture is 3.8 MB of text).
+MAX_COMPRESSED_BYTES = {"hm": 1_900_000}
 CONTAINER_PACKETS = 16  # packets copied out of a container: enough for HEADER_PICTURES whatever the GOP
 EPB_ID = "syn_h264_epb_dense"
 SKIP_CONTAINERS = {
@@ -363,6 +366,24 @@ PICTURE_BUDGET = {"trace_headers": HEADER_PICTURES, "gstparse": HEADER_PICTURES,
                   "mvs": BLOCK_PICTURES, "hm": BLOCK_PICTURES}  # fmt: skip
 
 
+def compressed_size(text: str) -> int:
+    """The size of ``text`` as ``write_golden`` stores it (gzip level 9, no name or time)."""
+    return len(gzip.compress(text.encode(), compresslevel=9, mtime=0))
+
+
+def size_limit(oracle: str, max_bytes: int) -> int:
+    return MAX_COMPRESSED_BYTES.get(oracle) or max(max_bytes, MAX_BLOCK_BYTES.get(oracle, 0))
+
+
+def golden_size(text: str, oracle: str) -> int:
+    """gzip size for the oracles of ``MAX_COMPRESSED_BYTES``, text size for the others."""
+    return compressed_size(text) if oracle in MAX_COMPRESSED_BYTES else len(text.encode())
+
+
+def fits(text: str, oracle: str, max_bytes: int) -> bool:
+    return golden_size(text, oracle) <= size_limit(oracle, max_bytes)
+
+
 class TooLarge(StepError):
     """Even one picture's golden exceeds the size limit: not a failure, the golden is left out."""
 
@@ -370,14 +391,16 @@ class TooLarge(StepError):
 def produce(state: Entry, oracle: str, max_bytes: int) -> tuple[str, int]:
     """Run one oracle on the longest stream prefix whose golden fits ``max_bytes``; returns (text, pictures)."""
     pictures = PICTURE_BUDGET[oracle]
-    max_bytes = max(max_bytes, MAX_BLOCK_BYTES.get(oracle, 0))
     while True:
         es, kept = state.stream(pictures)
         text = state.trace_headers(es, []) if oracle == "trace_headers" else getattr(state, oracle)(es)
-        if len(text.encode()) <= max_bytes:
+        if fits(text, oracle, max_bytes):
             return text, kept
         if pictures == 1:
-            raise TooLarge(f"the golden of one picture is {len(text)} bytes (limit {max_bytes})")
+            unit = "gzip bytes" if oracle in MAX_COMPRESSED_BYTES else "bytes"
+            raise TooLarge(
+                f"the golden of one picture is {golden_size(text, oracle)} {unit} (limit {size_limit(oracle, max_bytes)})"
+            )
         pictures = max(1, pictures // 2)
 
 

@@ -14,7 +14,7 @@
 // depth; a format change mid-stream ends a Y4M dump with exit 4.
 // #1199 (rc107): --diff is WI-1.507b (cmd/dump_diff.cpp); --no-film-grain is WI-1.507d (#1207: ovt_decoder_open_ex with
 // OVT_FILM_GRAIN_SKIP; DEC-PLAY-0003 → exit 4, one Error CLI-0012; the AV1 path is software under --hw) and `--order
-// decode` with WI-2.521: until then they are unknown options (CLI-0001). WI-1.507c, SPEC-ASSUMPTION(#1223): --info,
+// decode` with WI-2.521: until then they are unknown options (CLI-0001). WI-1.507c (§12.2.6, #1223, rc112): --info,
 // --pixel and --histogram are manifest-only views read from the decoded picture at native depth (with any of them, `-o`
 // and --md5 are optional and nothing is written to disk); --png/--png16 render one PNG per frame through libovt-render
 // (output/png_writer.h) into the `-o` pattern with {display_index},
@@ -1019,8 +1019,8 @@ bool open_outputs(const Plan& plan, PngWriter& png, std::unique_ptr<std::FILE, S
     return true;
   }
   if (plan.png()) {
-    // SPEC-ASSUMPTION(#1223): item 5b, exit 4 without a renderer; FR-LNX-007's headless CPU expectation is open for the
-    // owner.
+    // §12.2.6 and FR-LNX-007 (#1223 item 5, rc112): exit 4 without a Vulkan driver; a software driver (lavapipe,
+    // OVT_RENDER_SOFTWARE=1) is enough.
     std::string why;
     if (!png.open(why)) {
       o = not_available(fmt::format("png output is not available: {}", why));
