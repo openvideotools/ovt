@@ -96,7 +96,7 @@ QtObject {
         if (id === "file.open" && openHandler)
             return true
         // On Android Container as JSON… runs the Kotlin SAF export (WI-A.452b) instead of the Export dialog.
-        // SPEC-ASSUMPTION(#1322): it writes the info JSON, not the desktop's container tree, until WI-A.452c.
+        // It writes the info JSON until WI-A.452c (#1322) writes the desktop's container tree there too.
         if (id === "file.export.containerJson" && exportHandler)
             return Project.fileCount > 0
         // File ▸ Open…, Open Reference…, Open project… and Open Recent (WI-1.454c). Android opens through the Storage
