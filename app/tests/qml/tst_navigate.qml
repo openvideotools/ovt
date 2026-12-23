@@ -420,8 +420,10 @@ TestCase {
     // The toolbar's zoom, plane, overlay and compare controls trigger the actions the menus and keys do and show the
     // state of the main Picture panel.
     function test_toolbarFitsTheDefaultWindow() {
-        // The Jobs button sits at the right end; the 1280 px window must still hold the whole bar.
-        verify(toolBar.implicitWidth <= 1, "toolbar implicitWidth " + toolBar.implicitWidth)
+        // The Jobs button sits at the right end; Main.qml's default window is 1280 px wide and must still hold the
+        // whole bar (the Play/Pause button of WI-1.470 comes next, so keep it well below that).
+        verify(toolBar.implicitWidth > 0, "toolbar has no width")
+        verify(toolBar.implicitWidth <= 1280, "toolbar implicitWidth " + toolBar.implicitWidth)
     }
 
     function test_toolbarPictureControls() {
