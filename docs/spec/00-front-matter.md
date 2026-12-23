@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc115 (2026-12-23) |
+| **Version** | 1.0-rc117 (2026-12-23) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -169,3 +169,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc113 (2026-12-23) | Spec-amendment pass 84: #1238 (WI-2.488 export menu a/b/c split, new WI-2.492 and WI-2.524), #1240 (`VER-0004`), WI-4.541 a/b split, #1243 + #1239 (Python analysis planes), #1247 (`hm_grid` 4:2:2), #1252 (Android Back, new WI-A.453d) + #1251 (new WI-A.451b), WI-1.460 a/b/c/d split, WI-3.592 AT2 swapped case (PR #1211), #1258 (container field in `Selection`, panel empty states), §7.6.3 film-grain cap wording (PR #1254); see CHANGELOG.md |
 | 1.0-rc114 (2026-12-23) | Spec-amendment pass 85: #1265 + #1266 (WI-4.202 Matroska model assumptions and a/b/c split, new WI-4.202b/c), WI-2.488d split (HDR PNG export, PR #1248), #1269 (HDR panel codes), #1274 + #1275 (new WI-1.453b, WI-1.454c, WI-1.454d, WI-1.457b for the unwired app shell), #1273 (Android Open Recent); see CHANGELOG.md |
 | 1.0-rc115 (2026-12-23) | Spec-amendment pass 86: Spec-question rulings #1288 (`ovt stats` CSV contract, `--toolset`, one Qt-free aggregator; WI-2.524 a/b split, new WI-2.524b), #1289 (`ovt analyze` selectors, `--fields`, `--planes` sidecar, order and streaming, `--verify-with` over a new public `ovt_verify_*` handle in `ovt/analysis.h`; WI-2.521 a/b/c/d split, new WI-2.521b/c/d), #1290 and #1292 (WI-1.510 golden harness masks: `@OVT_VERSION@`, `@CACHE_DIR@`; FR-CLI-104 cache-directory exception); #1267 Dolby Vision `codec_private` selected by fourcc; see CHANGELOG.md |
+| 1.0-rc117 (2026-12-23) | Analysis cache format 1 → 2 (#1298 point 4, follow-up to PR #1301): chapter 06 §6.7.1 `cache.json`, §6.7.2 `cache_format` const and example, §6.7.3 I2; `cache-meta-1.schema.json` and `cache-json-1.schema.json` consts; `kCacheFormat` in `core/include/ovt/cxx/cache/meta.hpp`; see CHANGELOG.md |

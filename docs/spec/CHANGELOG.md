@@ -2,6 +2,13 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc117 — 2026-12-23
+
+PATCH-level: the analysis cache format value moves from 1 to 2 (point 4 of the accepted `spec-question` #1298 answer; the behaviour change itself landed in PR #1301 and was recorded by pass 87). No requirement sentence, acceptance line, public C interface or WI scope changes; the public C++ helper constant `ovt::cache::kCacheFormat` (semi-public, D22) changes value. Schema file names are unchanged.
+
+- `06-data-model.md` §6.7.1 (`cache.json` line), §6.7.2 (`"cache_format": { "const": 2 }` and the example), §6.7.3 I2 (`meta.cache_format == 2`, why: a format-1 entry may hold A4 intermediate records stored raw before #1301's fix, so it is retired instead of served; `cache.json` of another format is rebuilt; the `-1` in the schema file names is the schema document's series) — WI-0.091, WI-0.092, WI-2.151, WI-2.152.
+- `cache-meta-1.schema.json`, `cache-json-1.schema.json`: `cache_format` `const` 1 → 2, titles updated — WI-0.091, WI-0.092.
+
 ## 1.0.0-rc115 — 2026-12-23
 
 PATCH-level: records four accepted `spec-question` answers, the work-item splits they imply and one landed-code note. New public C declarations in `ovt/analysis.h` (`ovt_VerifyOptions`, `OVT_VERIFY_*`, `ovt_Verify`, `ovt_verify_open/frame/map/report/close`, §12.3.10) are specified here and land with WI-2.521d (public header: Fable reviewer and owner approval at that PR). No schema or CLI-grammar changes beyond the §12.2.8 rules and the `--frames` alias row; FR-CLI-104 gains one stated exception (#1292).

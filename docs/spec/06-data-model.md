@@ -1513,7 +1513,7 @@ Pinning: the frame currently displayed and the A/B comparison frames are pinned.
 
 ```
 <cache_root>/                                   see the cache-root rule below this block
-  cache.json                                    cache-wide: {"cache_format": 1, "size_cap_bytes": N, "entries": [{"source_hash": "...", "last_used": "<ISO-8601 UTC>", "bytes": N}]}
+  cache.json                                    cache-wide: {"cache_format": 2, "size_cap_bytes": N, "entries": [{"source_hash": "...", "last_used": "<ISO-8601 UTC>", "bytes": N}]}
   <source_hash>/                                64 lowercase hex chars
     meta.json                                   see 6.7.2
     index.fb                                    StreamIndex FlatBuffer, size-prefixed, identifier "OVTI", UNCOMPRESSED (mmap-ed on open); the FR-GEN-005 default track only — an explicit --track builds without the cache (#1174)
@@ -1546,7 +1546,7 @@ Written atomically (write `meta.json.tmp`, `fsync`, rename). JSON Schema (draft 
   "type": "object",
   "required": ["cache_format", "source_hash", "created", "ovt_version", "schemas", "codec", "frame_count", "plugins"],
   "properties": {
-    "cache_format": { "const": 1 },
+    "cache_format": { "const": 2 },
     "source_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "source_name": { "type": "string", "description": "basename at creation (informational)" },
     "source_size": { "type": "integer", "minimum": 0 },
@@ -1584,7 +1584,7 @@ Written atomically (write `meta.json.tmp`, `fsync`, rename). JSON Schema (draft 
 Example:
 
 ```json
-{ "cache_format": 1, "source_hash": "3b7f0c…e1", "source_name": "tears_of_steel_1080p.mp4", "source_size": 734003200,
+{ "cache_format": 2, "source_hash": "3b7f0c…e1", "source_name": "tears_of_steel_1080p.mp4", "source_size": 734003200,
   "created": "2026-11-03T14:05:09Z", "last_used": "2026-11-03T15:00:00Z", "ovt_version": "0.3.0+g1a2b3c4",
   "schemas": { "ovt_model": {"major": 1, "sha256": "9c…"}, "ovt_container": {"major": 1, "sha256": "7a…"}, "ovt_metrics": {"major": 1, "sha256": "11…"} },
   "codec": "H265", "frame_count": 17982, "index_complete": true,
@@ -1601,7 +1601,7 @@ On `ovt_stream_open` the cache entry `<cache_root>/<source_hash>/` is used only 
 | # | Check | Failure action |
 |---|---|---|
 | I1 | `source_hash` recomputed from the file (first 1 MiB + size + mtime, §6.2.8) equals the directory name and `meta.source_hash` | different hash ⇒ simply a different entry (old one ages out by LRU) |
-| I2 | `meta.cache_format == 1` | delete entry |
+| I2 | `meta.cache_format == 2` (`ovt::cache::kCacheFormat`, `core/include/ovt/cxx/cache/meta.hpp`; the writer's value). The format is 2 since #1298: a format-1 entry may hold intermediate frames (§7.5.3 A4) stored raw, before the A6 post-processing, so it is retired as a whole rather than served. `cache.json` carries the same `cache_format`; one of another format is rebuilt from the entry directories (§6.7.4). The schema files keep their names `cache-meta-1.schema.json` / `cache-json-1.schema.json` (WI-0.091/WI-0.092 Produces lines); the `-1` is the schema document's series, not the format value | delete entry |
 | I3 | `meta.schemas.ovt_model.major == ovt::model::kModelSchemaMajor` (compiled-in, = 1) and likewise container/metrics (`reports/` is covered by the same majors as `frames/`) | delete entry |
 | I4 | `index.fb` passes `VerifySizePrefixedStreamIndexBuffer` and its `schema_version` equals the major; `codec` matches `meta.codec` | delete entry |
 | I5 | For each frame file requested: `.fa.zst` decompresses, verifies, `frame.id.decode_index` equals the file name, `plugin_id`/`plugin_version` equal the **currently selected** plugin's id and version (`SelectedPlugin`, passed to `Cache::open_entry`; `std::nullopt` = no plugin check) | delete that frame file (not the entry); re-analyse |
