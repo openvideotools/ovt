@@ -80,7 +80,9 @@ def test_a_stale_known_diffs_row_fails(tmp_path: Path, capsys: pytest.CaptureFix
 
 def test_known_diffs_table_parses() -> None:
     rows = gen.known_diffs(GOLDEN / "KNOWN_DIFFS.md")
-    assert ("*", "header_length", "*/stsd/????") in rows and all(len(r) == 3 for r in rows)
+    assert ("gpac_*", "header_length", "*/uuid") in rows and all(len(r) == 3 for r in rows)
+    # the five-column OVT table of WI-1.571 is not an oracle row
+    assert all(not r[0].startswith("mediainfo") for r in rows)
 
 
 def mp4box_js_available() -> bool:
