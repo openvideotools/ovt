@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc111 (2026-12-22) |
+| **Version** | 1.0-rc112 (2026-12-22) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -165,3 +165,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc109 (2026-12-22) | Spec-amendment pass 82: #1207 (`ovt_DecoderOptions`/`ovt_decoder_open_ex`, `OVT_FILM_GRAIN_*`, `DEC-PLAY-0003`), #1208 (box-tree oracle normalisers only), #1210 (temporal alignment confidence/segments/per-GOP window; new `VQ-ALIGN-0004`), #1212 (`ovt frames`: `OVTF` records, `--stats`, column semantics, `CLI-0006`), #1215 (`extract --format` alias dropped; WI-1.508 a/b split), #1216 (zimg depth order, `applied` keys), #1213 points 1–4 (EBML value representation, `CNT-EBML-0006`…`0008`, resync), WI-4.201 a/b split; see CHANGELOG.md |
 | 1.0-rc110 (2026-12-22) | WI-1.508 part a (PR #1220): `UIntList` table added to chapter 06 §6.3 and `ovt_model.fbs` as the result of `ovt_stream_min_cvs_units` (#1215 item 1, additive); see CHANGELOG.md |
 | 1.0-rc111 (2026-12-22) | WI-1.507c / `spec-question` #1223 item 1: `DumpManifest` gains `info`, `pixels`, `histograms` and the `DumpFrameInfo`, `DumpPixel`, `DumpHistogram`, `ColorDescription` tables (chapter 06 §6.3, chapter 12 §12.2.17; regenerated `docs/spec/schemas`); the §12.2.6 grammar text of #1223 follows in spec-amendment pass 83; see CHANGELOG.md |
+| 1.0-rc112 (2026-12-22) | Spec-amendment pass 83: #1223 (`ovt dump` views, PNG output, FR-LNX-007 by owner decision), #1148 (`ovt_index_hrd_trace` threading), #1227 (`panel_state` sections), #1213 (WI-4.201 AT1 `test7` form by owner decision), #1237 (WI-4.596 a/b split), WI-4.543 `ovt hrd` oracle note, `CLI-0009` exit codes, `extract --frame` alias; see CHANGELOG.md |

@@ -1,0 +1,342 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "export_actions.h"
+
+#include <QByteArray>
+#include <QFileInfo>
+#include <QSaveFile>
+#include <QTemporaryFile>
+
+#include <array>
+#include <cstddef>
+#include <filesystem>
+#include <system_error>
+#include <utility>
+
+#include "models/selection_model.h"
+#include "models/stats_aggregator.h"
+#include "ovt/syntax.h"
+#include "stream_session.h"
+
+namespace ovt::app {
+
+namespace {
+
+// SPEC-ASSUMPTION(#1238): the ids of app/qml/Actions.qml's Export ▸ submenu (§11.2.3).
+const QString kFramePng = QStringLiteral("file.export.framePng");
+const QString kPlane = QStringLiteral("file.export.plane");
+const QString kStatisticsCsv = QStringLiteral("file.export.statisticsCsv");
+const QString kMetrics = QStringLiteral("file.export.metrics");
+const QString kSyntaxJson = QStringLiteral("file.export.syntaxJson");
+const QString kContainerJson = QStringLiteral("file.export.containerJson");
+const QString kUnitBytes = QStringLiteral("file.export.unitBytes");
+
+// `ovt extract`'s default framing for an ovt.fb.Codec (§12.2.7: Annex B for H.264/H.265, OBU for AV1) and the file
+// extension; framing "" = no unit export for the codec.
+struct UnitFormat {
+  const char* framing;
+  const char* extension;
+};
+UnitFormat unit_format(std::uint8_t codec) {
+  constexpr std::array<UnitFormat, 4> kFormats{
+      {{"", "bin"}, {"annexb", "h264"}, {"annexb", "h265"}, {"obu", "obu"}}};  // Unknown, H264, H265, AV1
+  return codec < kFormats.size() ? kFormats.at(codec) : kFormats.front();
+}
+
+// The JSON text of a FlatBuffer by the WI-0.088 exporter (ovt_fb_to_json, pretty); "" with `error` set on failure.
+QByteArray fb_json(const std::vector<std::uint8_t>& bytes, const QString& root, QString& error) {
+  ovt_Buffer text{nullptr, 0};
+  const QByteArray name = root.toLatin1();
+  const ovt_status status = ovt_fb_to_json(bytes.data(), bytes.size(), name.constData(), 1, &text);
+  if (status != OVT_OK) {
+    error = QStringLiteral("cannot write %1 as JSON (status %2)").arg(root).arg(static_cast<int>(status));
+    ovt_buffer_free(&text);
+    return {};
+  }
+  QByteArray out(reinterpret_cast<const char*>(text.data),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+                 static_cast<qsizetype>(text.size));
+  ovt_buffer_free(&text);
+  return out;
+}
+
+QString write_file(const QString& path, const QByteArray& bytes) {
+  QSaveFile file(path);
+  if (!file.open(QIODevice::WriteOnly)) {
+    return file.errorString();
+  }
+  if (file.write(bytes) != bytes.size()) {
+    const QString why = file.errorString();
+    file.cancelWriting();
+    return why;
+  }
+  return file.commit() ? QString() : file.errorString();
+}
+
+}  // namespace
+
+const QStringList ExportActions::kItems{kFramePng,   kPlane,         kStatisticsCsv, kMetrics,
+                                        kSyntaxJson, kContainerJson, kUnitBytes};
+
+ExportActions::ExportActions(QObject* parent) : QObject(parent) {}
+
+ExportActions::~ExportActions() = default;
+
+void ExportActions::bind(QObject* sessions, QObject* selection) {
+  if (sessions_ != nullptr) {
+    disconnect(sessions_, nullptr, this, nullptr);
+  }
+  if (selection_ != nullptr) {
+    disconnect(selection_, nullptr, this, nullptr);
+  }
+  sessions_ = qobject_cast<StreamSessions*>(sessions);
+  selection_ = qobject_cast<SelectionModel*>(selection);
+  if (sessions_ != nullptr) {
+    connect(sessions_, &StreamSessions::activeChanged, this, &ExportActions::availabilityChanged);
+  }
+  if (selection_ != nullptr) {
+    connect(selection_, &SelectionModel::changed, this, &ExportActions::availabilityChanged);
+  }
+  Q_EMIT availabilityChanged();
+}
+
+void ExportActions::setStatistics(StatisticsModel* model) {
+  if (model == statistics_) {
+    return;
+  }
+  disconnect(stats_store_);
+  statistics_ = model;
+  if (model != nullptr) {
+    stats_store_ = connect(model, &StatisticsModel::storeChanged, this, &ExportActions::availabilityChanged);
+  }
+  Q_EMIT targetsChanged();
+  Q_EMIT availabilityChanged();
+}
+
+QStringList ExportActions::enabledItems() const {
+  QStringList ids;
+  for (const QString& id : kItems) {
+    if (unavailableReason(id).isEmpty()) {
+      ids.push_back(id);
+    }
+  }
+  return ids;
+}
+
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
+QString ExportActions::title(const QString& id) const {
+  const std::array<QString, 7> titles{tr("Frame as PNG (SDR/HDR)…"), tr("Plane as PGM/Y4M…"), tr("Statistics CSV…"),
+                                      tr("Metrics CSV/JSON…"),       tr("Syntax as JSON…"),   tr("Container as JSON…"),
+                                      tr("Selected Unit bytes…")};  // the order of kItems
+  const auto at = kItems.indexOf(id);
+  return at >= 0 ? titles.at(static_cast<std::size_t>(at)) : QString();
+}
+
+void ExportActions::setFixedSession(StreamSession* session) {
+  fixed_session_ = session;
+  Q_EMIT availabilityChanged();
+}
+
+StreamSession* ExportActions::session() const {
+  if (fixed_session_ != nullptr) {
+    return fixed_session_->state() == StreamSession::State::Ready ? fixed_session_.data() : nullptr;
+  }
+  if (sessions_ == nullptr) {
+    return nullptr;
+  }
+  if (selection_ != nullptr && !selection_->file_id().isEmpty()) {
+    StreamSession* s = sessions_->session(selection_->file_id());
+    return s != nullptr && s->state() == StreamSession::State::Ready ? s : nullptr;
+  }
+  return sessions_->activeSession();
+}
+
+QString ExportActions::unavailableReason(const QString& id) const {
+  if (id == kPlane) {
+    return tr("Plane export is not available yet: it needs the core plane exporter.");
+  }
+  if (id == kMetrics) {
+    return tr("Metrics export is not available yet: it arrives with the Metrics panel.");
+  }
+  if (id == kFramePng) {
+    return tr("Frame export is not available yet: it arrives with the Picture panel's PNG export.");
+  }
+  if (id == kStatisticsCsv) {
+    if (statistics_ == nullptr) {
+      return tr("Open the Statistics panel first.");
+    }
+    return statistics_->store() != nullptr ? QString() : tr("The Statistics panel has no analysed frames.");
+  }
+  if (id == kSyntaxJson || id == kContainerJson || id == kUnitBytes) {
+    const StreamSession* s = session();
+    if (s == nullptr) {
+      return tr("No indexed stream is open.");
+    }
+    if (id == kContainerJson) {
+      return {};
+    }
+    if (selection_ == nullptr || selection_->unit_index() < 0) {
+      return tr("Select a unit in the Units or Syntax panel first.");
+    }
+    if (id == kUnitBytes && *unit_format(s->codec()).framing == '\0') {
+      return tr("Unit export supports H.264, H.265 and AV1 streams.");
+    }
+    return {};
+  }
+  return tr("Unknown export.");
+}
+
+QString ExportActions::streamBaseName() const {
+  const StreamSession* s = session();
+  if (s != nullptr && !s->path().isEmpty()) {
+    return QFileInfo(s->path()).completeBaseName();
+  }
+  return QStringLiteral("ovt");
+}
+
+QString ExportActions::defaultFileName(const QString& id, const QString& /*option*/) const {
+  const QString stream = streamBaseName();
+  const int unit = selection_ != nullptr ? selection_->unit_index() : -1;
+  if (id == kStatisticsCsv) {
+    return stream + QStringLiteral("_statistics.csv");
+  }
+  if (id == kSyntaxJson) {
+    return QStringLiteral("%1_unit%2_syntax.json").arg(stream).arg(unit);
+  }
+  if (id == kContainerJson) {
+    return stream + QStringLiteral("_container.json");
+  }
+  if (id == kUnitBytes) {
+    const StreamSession* s = session();
+    return QStringLiteral("%1_unit%2.%3")
+        .arg(stream)
+        .arg(unit)
+        .arg(QString::fromLatin1(unit_format(s != nullptr ? s->codec() : 0).extension));
+  }
+  return {};
+}
+
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
+bool ExportActions::exists(const QString& path) const {
+  return !path.isEmpty() && QFileInfo::exists(path);
+}
+
+bool ExportActions::run(const QString& id, const QString& path, const QString& /*option*/, bool replace) {
+  if (path.isEmpty() || !unavailableReason(id).isEmpty() || (!replace && exists(path))) {
+    return false;
+  }
+  if (id == kStatisticsCsv) {
+    complete(id, path, export_statistics(path));
+    return true;
+  }
+  return run_session(id, path);
+}
+
+QString ExportActions::export_statistics(const QString& path) {
+  // The panel's own Export CSV: the same call, so the same bytes (WI-2.488 AT2 as ruled on #1238), into a sibling
+  // temporary file that replaces the target only once it is complete.
+  QTemporaryFile part(path + QStringLiteral(".XXXXXX.part"));
+  if (!part.open()) {
+    return tr("Cannot write %1: %2").arg(path, part.errorString());
+  }
+  part.close();
+  if (!statistics_->exportCsv(part.fileName())) {
+    // exportCsv() opens the file only when the scope has analysed frames.
+    return QFileInfo(part.fileName()).size() == 0 ? tr("Nothing to export in the panel's scope.")
+                                                  : tr("Cannot write %1.").arg(path);
+  }
+  std::error_code ec;
+  std::filesystem::rename(std::filesystem::path(part.fileName().toStdU16String()),
+                          std::filesystem::path(path.toStdU16String()), ec);
+  if (ec) {
+    return tr("Cannot write %1: %2").arg(path, QString::fromStdString(ec.message()));
+  }
+  part.setAutoRemove(false);  // renamed
+  return {};
+}
+
+bool ExportActions::run_session(const QString& id, const QString& path) {
+  StreamSession* s = session();
+  auto request = std::make_shared<ExportCallRequest>();
+  QString root;
+  QString title;
+  const auto unit = static_cast<std::uint32_t>(selection_ != nullptr ? selection_->unit_index() : 0);
+  if (id == kSyntaxJson) {
+    root = QStringLiteral("SyntaxNode");
+    title = tr("Export syntax");
+    request->call = [unit](StreamCoreApi& api, ovt_Stream* stream, ovt_Container* /*container*/,
+                           std::vector<std::uint8_t>& out) { return api.unit_syntax(stream, unit, out); };
+  } else if (id == kContainerJson) {
+    root = QStringLiteral("ContainerTree");
+    title = tr("Export container");
+    request->call = [](StreamCoreApi& api, ovt_Stream* /*stream*/, ovt_Container* container,
+                       std::vector<std::uint8_t>& out) { return api.container_tree(container, out); };
+  } else {
+    title = tr("Export unit");
+    const char* framing = unit_format(s->codec()).framing;
+    request->call = [unit, framing](StreamCoreApi& api, ovt_Stream* stream, ovt_Container* /*container*/,
+                                    std::vector<std::uint8_t>& out) {
+      return api.extract(stream, std::vector<std::uint32_t>{unit}, framing, out);
+    };
+  }
+  const quint64 job = s->requestExport(title, request);
+  if (job == 0) {
+    return false;
+  }
+  connect(s, &StreamSession::exportFinished, this, &ExportActions::on_session_export, Qt::UniqueConnection);
+  // exportFinished() is not emitted once the session leaves Ready: closing or deleting it fails what is pending.
+  connect(s, &StreamSession::closed, this, &ExportActions::on_session_closed, Qt::UniqueConnection);
+  connect(s, &QObject::destroyed, this, &ExportActions::on_session_gone, Qt::UniqueConnection);
+  pending_.insert(job, Pending{id, path, s, request, root});
+  Q_EMIT busyChanged();
+  return true;
+}
+
+void ExportActions::on_session_export(quint64 job, int /*status*/) {
+  if (!pending_.contains(job)) {
+    return;
+  }
+  const Pending p = pending_.take(job);
+  const ExportCallRequest& r = *p.request;
+  if (r.status != OVT_OK) {
+    complete(p.id, p.path,
+             r.error.isEmpty() ? tr("The export failed (status %1).").arg(static_cast<int>(r.status)) : r.error);
+    return;
+  }
+  if (r.bytes.empty()) {
+    complete(p.id, p.path, tr("Nothing to export."));
+    return;
+  }
+  QString error;
+  const QByteArray out = p.json_root.isEmpty()
+                             ? QByteArray(reinterpret_cast<const char*>(r.bytes.data()),  // NOLINT(*-reinterpret-cast)
+                                          static_cast<qsizetype>(r.bytes.size()))
+                             : fb_json(r.bytes, p.json_root, error);
+  complete(p.id, p.path, error.isEmpty() ? write_file(p.path, out) : error);
+}
+
+void ExportActions::on_session_closed() {
+  on_session_gone(sender());
+}
+
+void ExportActions::on_session_gone(QObject* session) {
+  std::vector<Pending> gone;
+  for (auto it = pending_.begin(); it != pending_.end();) {
+    if (it->session == session) {
+      gone.push_back(*it);
+      it = pending_.erase(it);
+    } else {
+      ++it;
+    }
+  }
+  for (const Pending& p : gone) {
+    complete(p.id, p.path, tr("The file was closed before the export finished."));
+  }
+}
+
+void ExportActions::complete(const QString& id, const QString& path, const QString& error) {
+  Q_EMIT busyChanged();
+  Q_EMIT finished(id, path, error.isEmpty(), error);
+}
+
+}  // namespace ovt::app

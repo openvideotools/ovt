@@ -162,7 +162,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | # | Command / action | Expected observable result |
 |---|---|---|
 | 1 | `test_xplugin_h264_ffmpeg_vs_jm` (full mode) on the `jvt` fast subset | every `AvcMb` field equals the JM trace |
-| 2 | `ovt verify --hash-sei` (D21) on `jctvc` (incl. RExt) and on the corrupted set `tests/golden/h265/corrupt/*.bit` (made by `tools/corrupt.py`, chapter 14 WI-4.596) | 100 % match on `jctvc`; the corrupted picture is localised by `decode_index` |
+| 2 | `ovt verify --hash-sei` (D21) on `jctvc` (incl. RExt) and on the corrupted set `tests/golden/h265/corrupt/*.bit` (made by `tools/corrupt.py`, chapter 14 WI-4.596; the CLI-level run is WI-4.596b, #1237) | 100 % match on `jctvc`; the corrupted picture is localised by `decode_index` |
 | 3 | Block Samples → Coefficients for a selected TU | values equal HM `TraceDec.txt` for that TU (3 TUs spot-checked and recorded) |
 | 4 | HRD/buffer graph on `jctvc_HRD_A_Fujitsu_3`, then on a copy with halved `bit_rate_value_minus1` | no underflow, then an underflow flagged |
 | 5 | Open an MKV and a TS built from `syn_*` | trees match `mediainfo --Details=1` offsets; MKV element ids/sizes match `mkvinfo -v -v -z` |
@@ -175,7 +175,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
-| **M4.1** | Oracles and codec depth (FFmpeg patch, HM plugin, verify) | weeks 1–3 | WI-4.100, WI-4.101, WI-4.102, WI-4.103, WI-4.104, WI-4.105, WI-4.106, WI-4.107, WI-4.108, WI-4.109, WI-4.110, WI-4.111, WI-4.112, WI-4.543, WI-4.595, WI-4.596 |
+| **M4.1** | Oracles and codec depth (FFmpeg patch, HM plugin, verify) | weeks 1–3 | WI-4.100, WI-4.101, WI-4.102, WI-4.103, WI-4.104, WI-4.105, WI-4.106, WI-4.107, WI-4.108, WI-4.109, WI-4.110, WI-4.111, WI-4.112, WI-4.543, WI-4.595, WI-4.596, WI-4.596b |
 | **M4.2** | Matroska, MPEG-TS, DASH/HLS, HEIF, container depth | weeks 3–5 | WI-4.200, WI-4.201, WI-4.202, WI-4.203, WI-4.204, WI-4.205, WI-4.206, WI-4.207, WI-4.208, WI-4.209, WI-4.210, WI-4.211, WI-4.212, WI-4.213, WI-4.214, WI-4.215, WI-4.597 |
 | **M4.3** | Python package, Linux HDR, HDR scopes and dynamic metadata | weeks 5–7 | WI-4.540, WI-4.541, WI-4.542, WI-4.545, WI-4.546, WI-4.216, WI-4.310 (sup.), WI-4.544, WI-4.450, WI-4.451, WI-4.452, WI-4.453, WI-4.454, WI-4.455, WI-4.456, WI-4.457, WI-4.459, WI-4.470 |
 | **M4.4** | Metric extensions, sidecar, phase-4 gate | weeks 7–9 | WI-4.300, WI-4.301, WI-4.302, WI-4.303, WI-4.304, WI-4.305, WI-4.306, WI-4.307, WI-4.308, WI-4.309, WI-4.598, WI-4.599 |
@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 144, 2 → 62, 3 → 30, 4 → 76, A → 33 (total 436 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 144, 2 → 62, 3 → 30, 4 → 77, A → 33 (total 437 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -849,7 +849,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.545 | 12 §12.6 | Python docs, examples CI and typing gate | S | 4 | M4.3 | WI-4.541, WI-4.542 | FR-API-105 |
 | WI-4.546 | 12 §12.6 | Optional: Python console panel and "Open in terminal" (MAY) | L | 4 | M4.3 | WI-4.540, WI-1.451 | — |
 | WI-4.595 | 14 §14.12 | Golden suite: full H.264 `AvcMb` vs JM trace | M | 4 | M4.1 | WI-2.583, WI-4.102 | — |
-| WI-4.596 | 14 §14.12 | Golden suite: `ovt-plugin-hm` and `ovt verify --hash-sei` | M | 4 | M4.1 | WI-0.563, WI-4.105, WI-4.106, WI-0.553 | — |
+| WI-4.596 | 14 §14.12 | Golden suite: `ovt-plugin-hm` and library-level picture-hash verification (part a, §16.2.6, #1237) | M | 4 | M4.1 | WI-0.563, WI-4.105, WI-4.106, WI-0.553 | — |
+| WI-4.596b | 14 §14.12 | `ovt verify --hash-sei` on the corrupt set (part b of WI-4.596, §16.2.6, #1237) | S | 4 | M4.1 | WI-4.596, WI-4.543 | — |
 | WI-4.597 | 14 §14.12 | Golden suite: Matroska, MPEG-TS, DASH/HLS virtual files | L | 4 | M4.2 | WI-4.203, WI-4.207, WI-4.210 | — |
 | WI-4.598 | 14 §14.12 | Python package tests, sidecar protocol tests, HDR scopes tests | M | 4 | M4.4 | WI-4.540, WI-4.541, WI-4.542, WI-4.304, WI-4.305, WI-4.453, WI-4.454 | — |
 | WI-4.599 | 14 §14.12 | Phase-4 acceptance replay and feature-matrix audit | M | 4 | M4.4 | none | FR-CLI-101, FR-GEN-012 |
@@ -1012,7 +1013,7 @@ A gate is green when every automated line is green on the nightly run of the ref
 | # | Check | Owner WI | Kind |
 |---|---|---|---|
 | 1 | Full `AvcMb` vs JM trace on `jvt` fast subset | WI-4.595 | automated |
-| 2 | `ovt-plugin-hm` vs `hm_cu_dump`; `ovt verify --hash-sei` 100 % on `jctvc`, localises corruption | WI-4.596 | automated |
+| 2 | `ovt-plugin-hm` vs `hm_cu_dump`; `ovt verify --hash-sei` 100 % on `jctvc`, localises corruption | WI-4.596, WI-4.596b | automated |
 | 3 | Matroska, MPEG-TS (incl. TR 101 290 P1/P2 report), DASH/HLS virtual-file goldens | WI-4.597 | automated |
 | 4 | Python package tests on macOS and Linux (wheels from `wheels.yml`); sidecar protocol round-trip; HDR scopes tests | WI-4.598 | automated |
 | 5 | Conformance checks (picture hash SEI, level limits), HRD model and Buffer panel tests | WI-4.109, WI-4.106, WI-4.112, WI-4.470 | automated |
