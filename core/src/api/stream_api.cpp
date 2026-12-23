@@ -322,14 +322,33 @@ flatbuffers::DetachedBuffer build(ovt_Stream& stream, ovt::jobs::Cancel& cancel,
 }
 
 // Installs a freshly built index on the stream and hands the caller its copy.
+// The inverse of display_order[] (chapter 6 §6.2.5): display index per decode index, -1 for a frame that owns no
+// display slot (a hidden AV1 frame, the second field of a pair). Built once per index so that
+// ovt_stream_decode_to_display (#1361) is O(1) instead of a scan per call.
+std::vector<int32_t> inverse_display_order(const fb::StreamIndex& index) {
+  std::vector<int32_t> display_of(index.frames() == nullptr ? 0 : index.frames()->size(), -1);
+  if (index.display_order() != nullptr) {
+    const auto& order = *index.display_order();
+    for (uint32_t d = 0; d < order.size(); ++d) {
+      const int32_t decode_index = order.Get(d);
+      if (decode_index >= 0 && static_cast<size_t>(decode_index) < display_of.size()) {
+        display_of[static_cast<size_t>(decode_index)] = static_cast<int32_t>(d);
+      }
+    }
+  }
+  return display_of;
+}
+
 ovt_status install(ovt_Stream& stream, flatbuffers::DetachedBuffer index, ovt_Buffer* out_index) {
   const ovt_status st = ovt::api::make_buffer(index.data(), index.size(), out_index);
   if (st != OVT_OK) {
     return st;
   }
-  idx::RapMap raps(*flatbuffers::GetRoot<fb::StreamIndex>(index.data()));
+  const auto& root = *flatbuffers::GetRoot<fb::StreamIndex>(index.data());
+  idx::RapMap raps(root);
   stream.index = std::move(index);
   stream.raps = std::move(raps);
+  stream.display_of = inverse_display_order(root);
   stream.built = true;
   return OVT_OK;
 }
@@ -547,20 +566,12 @@ OVT_API int ovt_stream_display_to_decode(const ovt_Stream* stream, int display_i
 
 OVT_API int ovt_stream_decode_to_display(const ovt_Stream* stream, int decode_index) noexcept {
   return ovt::api::guarded_or("index", -1, [&]() -> int {
-    // display_order[] holds the decode index of every shown frame once (chapter 6 §6.2.5; a hidden AV1 frame and
-    // the second field of a pair own no slot), so the inverse is a linear scan; no per-stream map is kept.
-    const fb::StreamIndex* index = built_index(stream, "ovt_stream_decode_to_display");
-    if (index == nullptr || decode_index < 0 || index->frames() == nullptr ||
-        static_cast<uint32_t>(decode_index) >= index->frames()->size() || index->display_order() == nullptr) {
+    // display_of is the inverse of display_order[], built once per index in install(); a hidden frame maps to -1.
+    if (built_index(stream, "ovt_stream_decode_to_display") == nullptr || decode_index < 0 ||
+        static_cast<size_t>(decode_index) >= stream->display_of.size()) {
       return -1;
     }
-    const auto& order = *index->display_order();
-    for (uint32_t d = 0; d < order.size(); ++d) {
-      if (order.Get(d) == decode_index) {
-        return static_cast<int>(d);
-      }
-    }
-    return -1;  // hidden
+    return stream->display_of[static_cast<size_t>(decode_index)];
   });
 }
 

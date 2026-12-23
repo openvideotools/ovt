@@ -451,6 +451,10 @@ TEST_CASE("stream C API: frame accessors before the index is built name the func
   CHECK(last_error_message() == "ovt_stream_display_to_decode: build the index first");
   CHECK(ovt_stream_decode_to_display(o.stream, 0) == -1);
   CHECK(last_error_message() == "ovt_stream_decode_to_display: build the index first");
+  // The empty-code Diagnostic round-trips through the JSON reader too (§12.3.3).
+  const std::string json = ovt_last_error_json();
+  CHECK(json.find("\"code\": \"\"") != std::string::npos);
+  CHECK(json.find("ovt_stream_decode_to_display: build the index first") != std::string::npos);
   // NULL handles: -1 / OVT_E_INVALID_ARG, nothing recorded.
   CHECK(ovt_stream_frame_count(nullptr) == -1);
   CHECK(ovt_stream_display_to_decode(nullptr, 0) == -1);
