@@ -211,7 +211,8 @@ def test_wi4216b_at3_ts_h264_dvb_pcr_count() -> None:
             text=True,
             check=True,
         )
-        assert len(probe.stdout.splitlines()) == pes
+        # Newer ffprobe builds print a side_data section and a blank line after each packet row: count the rows.
+        assert sum(line.startswith("packet,") for line in probe.stdout.splitlines()) == pes
 
 
 def test_encrypted_track_encryption_map() -> None:
