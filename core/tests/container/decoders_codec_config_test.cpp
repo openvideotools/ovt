@@ -232,7 +232,7 @@ void check_inside(const FieldT& unit, const FieldT& f) {
 }
 
 TEST_CASE("avcC, hvcC and av1C have decoders in sample entries and outside them",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   for (const std::string_view cc : {"avcC", "hvcC", "av1C"}) {
     INFO(cc);
     const iso::RegistryEntry* in_entry = iso::lookup(cc, entry_ctx("avc1"));
@@ -249,7 +249,7 @@ TEST_CASE("avcC, hvcC and av1C have decoders in sample entries and outside them"
 // AT1 (spec 1.0-rc41, #675): recipe 29 is an x264 Baseline encode, so the record has profile 66
 // and no High-profile extension; the extension fields are covered by the High profile case below.
 TEST_CASE("avcC of the recipe-29 encode: profile from the SPS, 4-byte lengths, one SPS with its syntax tree",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   const Decoded d = run("avcC", hex(kAvccBaseline), "avc1");
   REQUIRE(d.found);
   CHECK_FALSE(d.outcome.truncated);
@@ -277,7 +277,7 @@ TEST_CASE("avcC of the recipe-29 encode: profile from the SPS, 4-byte lengths, o
 }
 
 TEST_CASE("avcC High profile: the extension, and spans across an emulation prevention byte",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   const Bytes ext = {0xFD, 0xF8, 0xF8, 0x00};  // chroma_format 1, 8-bit luma and chroma, no SPS extensions
   const Bytes rec = cat({hex("0164000affe1"), nal(kSpsHigh), be(1, 1), nal(kPpsHigh), ext});
   const Decoded d = run("avcC", rec, "avc1");
@@ -299,7 +299,8 @@ TEST_CASE("avcC High profile: the extension, and spans across an emulation preve
   check_contiguous(d);
 }
 
-TEST_CASE("avcC High profile without the extension bytes decodes without them", "[container][decoders][codec_config]") {
+TEST_CASE("avcC High profile without the extension bytes decodes without them",
+          "[container][decoders][codec_config][fast]") {
   const Bytes rec = cat({hex("0164000affe1"), nal(kSpsHigh), be(1, 1), nal(kPpsHigh)});
   const Decoded d = run("avcC", rec, "avc1");
   CHECK_FALSE(has_field(d.node, "chroma_format"));
@@ -308,7 +309,7 @@ TEST_CASE("avcC High profile without the extension bytes decodes without them", 
 }
 
 TEST_CASE("avcC: parameter sets in an avc3 entry are CNT-1020 Info; avc1 is quiet",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   CHECK(has_code(run("avcC", hex(kAvccBaseline), "avc3").node, "CNT-1020"));
   CHECK_FALSE(has_code(run("avcC", hex(kAvccBaseline), "avc1").node, "CNT-1020"));
   const Bytes empty = hex("0142c00affe000");  // no SPS, no PPS
@@ -316,7 +317,7 @@ TEST_CASE("avcC: parameter sets in an avc3 entry are CNT-1020 Info; avc1 is quie
 }
 
 TEST_CASE("avcC: an unknown configurationVersion stops the decoder; a cut SPS is CNT-1002",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   const Decoded v2 = run("avcC", hex("0242c00affe1"), "avc1");
   CHECK(has_code(v2.node, "CNT-1003"));
   CHECK(v2.node.fields.size() == 1);
@@ -329,7 +330,7 @@ TEST_CASE("avcC: an unknown configurationVersion stops the decoder; a cut SPS is
 }
 
 TEST_CASE("avcC: a malformed SPS keeps its partial tree and its diagnostic lands on the box",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   const Bytes rec = cat({hex("0164001fffe1"), nal("6764"), be(0, 1)});
   const Decoded d = run("avcC", rec, "avc1");
   CHECK_FALSE(d.outcome.truncated);
@@ -340,7 +341,7 @@ TEST_CASE("avcC: a malformed SPS keeps its partial tree and its diagnostic lands
 
 // AT2.
 TEST_CASE("hvcC of the recipe-67 encode: Main 10, 10-bit luma, VPS / SPS / PPS arrays with syntax trees",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   const Decoded d = run("hvcC", hex(kHvccMain10), "hev1");
   REQUIRE(d.found);
   CHECK_FALSE(d.outcome.truncated);
@@ -373,7 +374,7 @@ TEST_CASE("hvcC of the recipe-67 encode: Main 10, 10-bit luma, VPS / SPS / PPS a
 }
 
 TEST_CASE("hvcC of a hev1 entry without arrays says the parameter sets are in-band",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   Bytes rec = hex(kHvccMain10);
   rec.resize(23);
   rec[22] = 0;  // numOfArrays
@@ -384,7 +385,7 @@ TEST_CASE("hvcC of a hev1 entry without arrays says the parameter sets are in-ba
 
 // AT3.
 TEST_CASE("av1C of the recipe-15 encode: 10-bit, 4:2:0 and exactly one sequence header in configOBUs",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   const Decoded d = run("av1C", hex(kAv1c10bit), "av01");
   REQUIRE(d.found);
   CHECK_FALSE(d.outcome.truncated);
@@ -405,7 +406,7 @@ TEST_CASE("av1C of the recipe-15 encode: 10-bit, 4:2:0 and exactly one sequence 
   check_contiguous(d);
 }
 
-TEST_CASE("av1C: seq_level_idx_0 13 is level 5.1, 31 is unconstrained", "[container][decoders][codec_config]") {
+TEST_CASE("av1C: seq_level_idx_0 13 is level 5.1, 31 is unconstrained", "[container][decoders][codec_config][fast]") {
   Bytes rec = hex(kAv1c10bit);
   rec[1] = 13;  // seq_profile 0, seq_level_idx_0 13
   CHECK(field(run("av1C", rec, "av01").node, "seq_level_idx_0").svalue == "5.1");
@@ -414,7 +415,7 @@ TEST_CASE("av1C: seq_level_idx_0 13 is level 5.1, 31 is unconstrained", "[contai
 }
 
 TEST_CASE("av1C: an OBU other than sequence header or metadata in configOBUs is CNT-1021",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   const Bytes rec = cat({hex(kAv1c10bit), hex("1200")});  // a temporal delimiter OBU after the sequence header
   const Decoded d = run("av1C", rec, "av01");
   CHECK(field(d.node, "configOBUs").children.size() == 2);
@@ -424,7 +425,7 @@ TEST_CASE("av1C: an OBU other than sequence header or metadata in configOBUs is 
   check_contiguous(none);
 }
 
-TEST_CASE("parse_parameter_set: one dispatcher for the three codecs", "[syntax][parameter_set]") {
+TEST_CASE("parse_parameter_set: one dispatcher for the three codecs", "[syntax][parameter_set][fast]") {
   using ovt::fb::Codec;
   ovt::syntax::ParameterSetContext ctx;
   const auto sps = ovt::syntax::parse_parameter_set(Codec::H264, hex(kSpsHigh), &ctx);
@@ -456,7 +457,7 @@ constexpr std::string_view kEsdsAacLc =
 constexpr std::string_view kDopsStereo = "000201380000bb80000000";
 
 TEST_CASE("vpcC: version 1 fields with H.273 names; initialisation data for VP9 is CNT-1022",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   const Decoded d = run("vpcC", hex(kVpccVp9), "vp09");
   REQUIRE(d.found);
   CHECK(field(d.node, "profile").uvalue == 0);
@@ -475,7 +476,7 @@ TEST_CASE("vpcC: version 1 fields with H.273 names; initialisation data for VP9 
   CHECK(has_code(run("vpcC", v0, "vp09").node, "CNT-1003"));
 }
 
-TEST_CASE("vpcC colour names come from the shared H.273 table", "[container][decoders][codec_config]") {
+TEST_CASE("vpcC colour names come from the shared H.273 table", "[container][decoders][codec_config][fast]") {
   Bytes rec = hex(kVpccVp9);
   rec[7] = 9;   // colourPrimaries BT.2020
   rec[8] = 16;  // transferCharacteristics PQ
@@ -486,7 +487,7 @@ TEST_CASE("vpcC colour names come from the shared H.273 table", "[container][dec
 }
 
 // AT4 (payload from the recipe-75 tools; the corpus case below checks the file itself).
-TEST_CASE("esds of the recipe-75 encode: AAC LC, 48000 Hz, stereo", "[container][decoders][codec_config]") {
+TEST_CASE("esds of the recipe-75 encode: AAC LC, 48000 Hz, stereo", "[container][decoders][codec_config][fast]") {
   const Decoded d = run("esds", hex(kEsdsAacLc), "mp4a");
   REQUIRE(d.found);
   CHECK_FALSE(d.outcome.truncated);
@@ -512,7 +513,8 @@ TEST_CASE("esds of the recipe-75 encode: AAC LC, 48000 Hz, stereo", "[container]
   check_contiguous(d);
 }
 
-TEST_CASE("esds: HE-AAC by hierarchical and by backward-compatible signalling", "[container][decoders][codec_config]") {
+TEST_CASE("esds: HE-AAC by hierarchical and by backward-compatible signalling",
+          "[container][decoders][codec_config][fast]") {
   // ffmpeg aac -profile:a aac_he writes audioObjectType 5 (explicit hierarchical signalling).
   const std::string he = "000000000380808025000100048080801740150000000001f4000001dad20580808005299056e500068080800102";
   const Decoded h = run("esds", hex(he), "mp4a");
@@ -527,7 +529,7 @@ TEST_CASE("esds: HE-AAC by hierarchical and by backward-compatible signalling", 
 }
 
 TEST_CASE("esds: a descriptor larger than its container is CNT-1014; unknown tags keep their bytes",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   const Bytes big = cat({zeros(4), hex("037f0001")});  // ES_Descriptor claims 127 bytes, has 2
   const Decoded d = run("esds", big, "mp4a");
   CHECK(has_code(d.node, "CNT-1014"));
@@ -537,7 +539,7 @@ TEST_CASE("esds: a descriptor larger than its container is CNT-1014; unknown tag
   check_contiguous(u);
 }
 
-TEST_CASE("dOps: pre-skip, sample rate, gain and the channel mapping", "[container][decoders][codec_config]") {
+TEST_CASE("dOps: pre-skip, sample rate, gain and the channel mapping", "[container][decoders][codec_config][fast]") {
   const Decoded d = run("dOps", hex(kDopsStereo), "Opus");
   REQUIRE(d.found);
   CHECK(field(d.node, "OutputChannelCount").uvalue == 2);
@@ -598,7 +600,7 @@ const BoxNodeT* find_box(const std::vector<std::unique_ptr<BoxNodeT>>& boxes, st
 }
 
 TEST_CASE("codec_private_of lists the configuration children in order with payload bytes and box offsets",
-          "[container][decoders][codec_config]") {
+          "[container][decoders][codec_config][fast]") {
   const Bytes avcc = hex(kAvccBaseline);
   const Bytes btrt = box("btrt", zeros(12));
   const Bytes dvvc = box("dvvC", zeros(24));

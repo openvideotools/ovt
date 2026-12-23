@@ -480,6 +480,49 @@ def test_mp4boxjs_offsets_and_fullbox_header_length() -> None:
     assert boxes["moov/trak/tkhd"]["fields"]["track_ID"] == gpac["moov/trak/tkhd"]["fields"]["track_ID"]
 
 
+def test_mp4boxjs_sample_entry_header_length_drops_the_fixed_part(tmp_path: Path) -> None:
+    """§8.9.2 rule 2 (#226, WI-1.571): a sample entry's 8 fixed bytes are fields, a uuid's usertype is header (#1321)."""
+    dump = [
+        {"path": "moov", "start": 0, "size": 200, "hdr_size": 8, "type": "moov"},
+        {
+            "path": "moov/stsd",
+            "start": 8,
+            "size": 192,
+            "hdr_size": 12,
+            "type": "stsd",
+            "fields": {"version": 0, "flags": 0},
+        },
+        {"path": "moov/stsd/avc1", "start": 24, "size": 120, "hdr_size": 16, "type": "avc1"},
+        {"path": "moov/stsd/avc1/uuid", "start": 110, "size": 34, "hdr_size": 24, "type": "uuid", "uuid": "a2-b3"},
+        {"path": "moov/stsd/mp4a", "start": 144, "size": 56, "hdr_size": 16, "type": "mp4a"},
+    ]
+    path = tmp_path / "dump.json"
+    path.write_text(json.dumps(dump), encoding="utf-8")
+    boxes = by_path(normalise("mp4boxjs", str(path)))
+    assert boxes["moov/stsd"]["header_length"] == 8  # FullBox: -4
+    assert boxes["moov/stsd/avc1"]["header_length"] == 8 and boxes["moov/stsd/mp4a"]["header_length"] == 8  # -8
+    assert boxes["moov/stsd/avc1/uuid"]["header_length"] == 24  # not an entry: the usertype stays
+
+
+def test_mp4ff_times_are_1904_seconds(tmp_path: Path) -> None:
+    """mp4ff prints mvhd/tkhd/mdhd times as UTC ISO 8601 and every time before 1970 as "0" (WI-1.571)."""
+    text = (
+        "[moov] size=100\n"
+        "  [mvhd] size=108 version=0 flags=000000\n"
+        "   - creation time: 2016-10-12T19:06:38Z\n"
+        "   - modification time: 0\n"
+        "   - timeScale: 600\n"
+    )
+    path = tmp_path / "x.txt"
+    path.write_text(text, encoding="utf-8")
+    fields = by_path(normalise("mp4ff_info", str(path)))["moov/mvhd"]["fields"]
+    assert fields["creation_time"] == 3559143998  # 1476299198 Unix seconds + 2082844800
+    assert "modification_time" not in fields  # "0" is no value
+    assert canon.field_value("1970-01-01T00:00:00Z", "mp4time") == canon.MP4_EPOCH_OFFSET
+    with pytest.raises(canon.NormalizeError):
+        canon.field_value("yesterday", "mp4time")
+
+
 def test_box_paths_rejects_a_depth_jump() -> None:
     with pytest.raises(canon.NormalizeError):
         canon.box_paths([(0, "moov", {}), (2, "mvhd", {})])

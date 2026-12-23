@@ -32,6 +32,7 @@ add_executable(
   models/test_frame_analysis_store.cpp
   models/test_stream_session.cpp
   ../src/stream_session.cpp
+  ../src/platform/android_content.cpp
   models/test_container_tree_model.cpp
   ../src/models/container_tree_model.cpp
   ../src/models/field_table_model.cpp
@@ -78,6 +79,8 @@ add_executable(
   ../src/goto_parser.cpp
   ../src/spec_ref.cpp
   ../src/platform/platform.cpp
+  ../src/platform/shell_bridge.cpp
+  models/test_shell_bridge.cpp
   ../src/models/jobs_model.cpp
   ../src/models/sample_streams.cpp
   ../src/models/selection_model.cpp

@@ -148,7 +148,7 @@ the licence gate fails when this file is stale.
 | gpac_chroma_pulse | gpac | GPAC test suite media; per-file notices in media/README | LicenseRef-GPAC-Testsuite-Media | no |
 | gpac_dolby_vision_cenc | gpac | GPAC test suite media; per-file notices in media/README | LicenseRef-GPAC-Testsuite-Media | no |
 | gpac_enc_cenc | gpac | GPAC test suite media; per-file notices in media/README | LicenseRef-GPAC-Testsuite-Media | no |
-| hdr_dovi_p5 | hdr | Per-clip demo-content terms; download for testing; not redistributable | LicenseRef-HDR-Demo-Content | no |
+| hdr_dovi_p5 | hdr | CC BY 4.0; credit: "SolLevante" by Netflix, modified by Dolby Laboratories, CC BY 4.0 | CC-BY-4.0 | yes |
 | hdr_hdr10plus_dv81 | hdr | dovi_tool test assets: MIT repository; treated as not redistributable (third-party picture data) | LicenseRef-DoviTool-Assets | no |
 | hdr_hlg_bt2020 | hdr | Per-clip demo-content terms; download for testing; not redistributable | LicenseRef-HDR-Demo-Content | no |
 | hdr_lg_chess_hdr10 | hdr | Per-clip demo-content terms; download for testing; not redistributable | LicenseRef-HDR-Demo-Content | no |
@@ -816,7 +816,7 @@ the licence gate fails when this file is stale.
 | syn_metrics_ladder_ref | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_metrics_pq_1080p_pair | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_metrics_scale_range_pair | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
-| syn_mkv_dv_p5 | syn | Remux of the hdr_dovi_p5 corpus entry; same terms as hdr_dovi_p5 | LicenseRef-hdr-dovi-p5-terms | no |
+| syn_mkv_dv_p5 | syn | Remux of the hdr_dovi_p5 corpus entry; CC BY 4.0, "SolLevante" by Netflix, modified by Dolby Laboratories | CC-BY-4.0 | yes |
 | syn_mkv_h264 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mkv_hdr10 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mov_text_chapters | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |

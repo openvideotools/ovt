@@ -315,8 +315,18 @@ def test_local_only_selection():
 
 
 def test_missing_manual_download_corpus_skips_its_recipe(env, tmp_path, capsys):
-    """syn_mkv_dv_p5 remuxes hdr_dovi_p5, a manual_download corpus with no URL: skipped with a reason until present."""
+    """A recipe whose corpus input is a manual_download corpus with no URL is skipped with a reason until present.
+
+    hdr_dovi_p5 has a pinned URL now (#1311), so the test marks it manual_download in its private manifest copy.
+    """
     manifest = env()
+    doc = json.loads(manifest.read_text())
+    for entry in doc["entries"]:
+        if entry["id"] == "hdr_dovi_p5":
+            for key in ("url", "sha256", "size_bytes"):
+                entry.pop(key, None)
+            entry["manual_download"] = True
+    manifest.write_text(json.dumps(doc))
     out = tmp_path / "out"
     base = ["--out", str(out), "--manifest", str(manifest), "--list"]
     assert generate.main(base) == 0

@@ -102,7 +102,7 @@ QString cell(const UnitListModel& model, int row, int column) {
 
 }  // namespace
 
-TEST_CASE("UnitListModel lists every unit in decode order with the §11.3.6 columns", "[app][unitlist]") {
+TEST_CASE("UnitListModel lists every unit in decode order with the §11.3.6 columns", "[app][unitlist][fast]") {
   ovt::app::testing::qt_app();
   UnitListModel model;
   model.setHandle(StreamIndexHandle::adopt(build_index(sei_stream())));
@@ -127,7 +127,7 @@ TEST_CASE("UnitListModel lists every unit in decode order with the §11.3.6 colu
   CHECK(cell(model, 0, UnitListModel::ColSize) == QStringLiteral("0x0000003C"));
 }
 
-TEST_CASE("unit classes tint VCL, parameter sets, SEI and AUD", "[app][unitlist]") {
+TEST_CASE("unit classes tint VCL, parameter sets, SEI and AUD", "[app][unitlist][fast]") {
   ovt::app::testing::qt_app();
   UnitListModel model;
   model.setHandle(StreamIndexHandle::adopt(build_index(sei_stream())));
@@ -150,7 +150,7 @@ TEST_CASE("unit classes tint VCL, parameter sets, SEI and AUD", "[app][unitlist]
   CHECK(classify_unit(Codec::Unknown, 1, false) == UnitClass::Other);
 }
 
-TEST_CASE("typing SEI in the filter lists only SEI units", "[app][unitlist]") {  // acceptance test 1
+TEST_CASE("typing SEI in the filter lists only SEI units", "[app][unitlist][fast]") {  // acceptance test 1
   ovt::app::testing::qt_app();
   UnitListModel model;
   model.setHandle(StreamIndexHandle::adopt(build_index(sei_stream())));
@@ -172,7 +172,7 @@ TEST_CASE("typing SEI in the filter lists only SEI units", "[app][unitlist]") { 
   CHECK(model.rowCount() == 10);
 }
 
-TEST_CASE("the kind chips filter VCL, non-VCL, SEI and units with diagnostics", "[app][unitlist]") {
+TEST_CASE("the kind chips filter VCL, non-VCL, SEI and units with diagnostics", "[app][unitlist][fast]") {
   ovt::app::testing::qt_app();
   UnitListModel model;
   model.setHandle(StreamIndexHandle::adopt(build_index(sei_stream())));
@@ -191,7 +191,7 @@ TEST_CASE("the kind chips filter VCL, non-VCL, SEI and units with diagnostics", 
   CHECK(model.rowCount() == 10);
 }
 
-TEST_CASE("sorting is stable and keeps the decode order of equal rows", "[app][unitlist]") {
+TEST_CASE("sorting is stable and keeps the decode order of equal rows", "[app][unitlist][fast]") {
   ovt::app::testing::qt_app();
   UnitListModel model;
   model.setHandle(StreamIndexHandle::adopt(build_index(sei_stream())));
@@ -224,7 +224,7 @@ TEST_CASE("sorting is stable and keeps the decode order of equal rows", "[app][u
   model.sort(UnitListModel::ColNumber, Qt::AscendingOrder);
 }
 
-TEST_CASE("sorting applies on top of the filter and rowOfUnit follows it", "[app][unitlist]") {
+TEST_CASE("sorting applies on top of the filter and rowOfUnit follows it", "[app][unitlist][fast]") {
   ovt::app::testing::qt_app();
   UnitListModel model;
   model.setHandle(StreamIndexHandle::adopt(build_index(sei_stream())));
@@ -239,7 +239,7 @@ TEST_CASE("sorting applies on top of the filter and rowOfUnit follows it", "[app
   CHECK(model.unitAt(99) == -1);
 }
 
-TEST_CASE("clicking selects the unit, double-clicking a VCL unit seeks its frame", "[app][unitlist]") {
+TEST_CASE("clicking selects the unit, double-clicking a VCL unit seeks its frame", "[app][unitlist][fast]") {
   // acceptance test 2
   ovt::app::testing::qt_app();
   StreamIndexModel stream;
@@ -274,7 +274,7 @@ TEST_CASE("clicking selects the unit, double-clicking a VCL unit seeks its frame
   CHECK(selection.frame_decode_index() == 2);
 }
 
-TEST_CASE("the model follows the StreamIndexModel and survives a missing index", "[app][unitlist]") {
+TEST_CASE("the model follows the StreamIndexModel and survives a missing index", "[app][unitlist][fast]") {
   ovt::app::testing::qt_app();
   StreamIndexModel stream;
   UnitListModel model;
@@ -292,7 +292,7 @@ TEST_CASE("the model follows the StreamIndexModel and survives a missing index",
   CHECK(model.unit_count() == 0);
 }
 
-TEST_CASE("rowText copies a row as tab-separated cells", "[app][unitlist]") {
+TEST_CASE("rowText copies a row as tab-separated cells", "[app][unitlist][fast]") {
   ovt::app::testing::qt_app();
   UnitListModel model;
   model.setHandle(StreamIndexHandle::adopt(build_index(sei_stream())));

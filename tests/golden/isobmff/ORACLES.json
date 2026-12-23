@@ -22,7 +22,8 @@
   "syn_3gp_asset",
   "syn_mov_text_chapters",
   "syn_mp4_sv3d_equi",
-  "ytugc_clip01"
+  "ytugc_clip01",
+  "ytugc_clip03"
  ],
  "refused": [
   "mpegff_10_fragments:mp4ff-info",
