@@ -20,6 +20,7 @@
 
 #include "container/ebml/ebml_walk.hpp"
 #include "container/ebml/matroska_model.hpp"
+#include "container/ebml/matroska_reader.hpp"
 #include "io/memory_file.hpp"
 #include "ovt/cxx/jobs.hpp"
 #include "ovt_container_generated.h"
@@ -106,6 +107,41 @@ void check_model(const ovt::io::RandomAccessFile& file, const ebml::WalkResult& 
   }
 }
 
+// The reader (WI-4.202e): the tree, every track's views and the expansion of every Cluster, twice (determinism).
+void check_reader(const ovt::io::RandomAccessFile& file) {
+  ovt_status why = OVT_OK;
+  const auto reader = ebml::make_reader(file, &why);
+  if (!reader) {
+    require(why == OVT_E_CORRUPT);
+    return;
+  }
+  ovt::jobs::Cancel cancel;
+  const std::vector<uint8_t> first = reader->tree();
+  require(first == reader->tree());
+  const auto* tree = flatbuffers::GetRoot<ovt::fb::ContainerTree>(first.data());
+  require(static_cast<int>(tree->tracks() != nullptr ? tree->tracks()->size() : 0) == reader->track_count());
+  for (int i = 0; i < reader->track_count() && i < 4; ++i) {
+    require(!reader->track_info(i).empty());
+    const std::vector<uint8_t> st = reader->sample_table(i, 0, 0);
+    require(!st.empty() && st == reader->sample_table(i, 0, 0));
+    (void)reader->hdr_metadata(i, cancel);
+    (void)reader->encryption(i, 0, 0, cancel);
+  }
+  size_t expanded = 0;
+  for (const auto* top : *tree->root()) {
+    if (top->children() == nullptr) {
+      continue;
+    }
+    for (const auto* c : *top->children()) {
+      if (c->description() != nullptr && c->description()->str() == "Cluster" && ++expanded <= 64) {
+        require(reader->expand(c->file_span()->offset()) == OVT_OK);
+      }
+    }
+  }
+  require(reader->expand(file.size() + 1) == OVT_E_INVALID_ARG);
+  require(!reader->tree().empty());
+}
+
 }  // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
@@ -128,6 +164,7 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       require(d->code.starts_with("CNT-EBML-"));
     }
 
+    check_reader(file);
     check_model(file, a);  // before the Clusters are expanded: the model reads them itself, lazily
 
     const uint64_t clusters_a = expand_all(file, a.top_level);

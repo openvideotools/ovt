@@ -22,6 +22,7 @@
 #include "api/buffer.hpp"
 #include "api/last_error.hpp"
 #include "container/diagnostics.h"
+#include "container/ebml/matroska_reader.hpp"
 #include "container/isobmff/hdr_summary.h"
 #include "container/isobmff/lazy.h"
 #include "container/ivf.hpp"
@@ -53,8 +54,10 @@ bool has_reader(Format f) noexcept {
     case Format::Raw:
     case Format::Mpegts:
     case Format::Mxf:  // libavformat-backed placeholder (WI-4.211)
-    // Spec (#953): Matroska opens with the empty-tree stub so that ovt_stream_open reaches libavformat.
-    case Format::Ebml:  // stub until WI-4.202: the analysis path reads Matroska through libavformat (WI-1.131)
+    // Matroska: the container tree, tracks and sample table come from the EBML reader (WI-4.202e,
+    // SPEC-ASSUMPTION(#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
+    // WI-4.215b).
+    case Format::Ebml:
       return true;
     default:  // phase 4 formats and unknown
       return false;
@@ -76,9 +79,10 @@ std::unique_ptr<Reader> make_reader(Format f, const io::RandomAccessFile& file, 
       return mxf::make_reader(file, why);
     case Format::Isobmff:
       return isobmff::make_reader(file, why);
+    case Format::Ebml:
+      return ebml::make_reader(file, why);
     case Format::AnnexB:
     case Format::Obu:
-    case Format::Ebml:
       return std::make_unique<Reader>();  // stub until the format's reader lands
     case Format::Raw:
       if (why != nullptr) {

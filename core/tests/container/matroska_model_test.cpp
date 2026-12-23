@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "container/ebml/matroska_model.hpp"
+#include "container/ebml/matroska_reader.hpp"
 #include "container/isobmff/box_context.h"
 #include "container/isobmff/box_walk.h"
 #include "io/memory_file.hpp"
@@ -945,4 +946,109 @@ TEST_CASE("matroska model: CodecPrivate fields equal the ISOBMFF decode of the s
     CHECK(at_span[0] == avcc[0]);
     CHECK(node.file_span->length() == 8 + avcc.size());
   }
+}
+
+// ---- the reader (WI-4.202e) -----------------------------------------------------------------------------------
+
+namespace {
+
+std::unique_ptr<ovt::container::Reader> open_reader(const ovt::io::RandomAccessFile& file) {
+  ovt_status why = OVT_OK;
+  auto r = ebml::make_reader(file, &why);
+  REQUIRE(r != nullptr);
+  return r;
+}
+
+const ovt::fb::ContainerTree* tree_of(const std::vector<uint8_t>& bytes) {
+  return flatbuffers::GetRoot<ovt::fb::ContainerTree>(bytes.data());
+}
+
+}  // namespace
+
+TEST_CASE("matroska reader: tree with lazy Clusters, tracks, sample table", "[container][matroska][fast]") {
+  const Bytes frame = {1, 2, 3, 4};
+  const Bytes cluster1 = element(kCluster, cat({uint_el(kClusterTimestamp, 0), simple_block(1, 0, 0x80, frame),
+                                                simple_block(2, 5, 0x80, frame), simple_block(1, 40, 0, frame)}));
+  const Bytes cluster2 = element(kCluster, cat({uint_el(kClusterTimestamp, 1000), simple_block(1, 0, 0x80, frame)}));
+  const auto b = build(cat({info(), element(kTracks, cat({track(1, 1, "V_VP9", video(64, 64)), track(2, 2, "A_OPUS")})),
+                            cluster1, cluster2}));
+  const auto reader = open_reader(*b->file);
+  REQUIRE(reader->track_count() == 2);
+
+  const auto bytes = reader->tree();
+  const auto* tree = tree_of(bytes);
+  CHECK(std::string(tree->format()->str()) == "ebml");
+  REQUIRE(tree->root()->size() == 2);  // EBML header, Segment
+  CHECK(tree->tracks()->size() == 2);
+  const auto* segment = tree->root()->Get(1);
+  std::vector<uint64_t> cluster_offsets;
+  for (const auto* c : *segment->children()) {
+    if (c->description()->str() == "Cluster") {
+      CHECK((c->children() == nullptr || c->children()->size() == 0));  // lazy
+      cluster_offsets.push_back(c->file_span()->offset());
+    }
+  }
+  REQUIRE(cluster_offsets.size() == 2);
+
+  // expand: bumps the revision once, is idempotent, rejects an offset that is no element, ignores a non-Cluster
+  CHECK(reader->tree_revision() == 0);
+  CHECK(reader->expand(cluster_offsets[0]) == OVT_OK);
+  CHECK(reader->tree_revision() == 1);
+  CHECK(reader->expand(cluster_offsets[0]) == OVT_OK);
+  CHECK(reader->tree_revision() == 1);
+  CHECK(reader->expand(1) == OVT_E_INVALID_ARG);
+  CHECK(reader->expand(tree->root()->Get(0)->file_span()->offset()) == OVT_OK);  // the EBML header: nothing to read
+  CHECK(reader->tree_revision() == 1);
+  const auto expanded = reader->tree();
+  const auto* seg2 = tree_of(expanded)->root()->Get(1);
+  size_t read = 0;
+  for (const auto* c : *seg2->children()) {
+    if (c->description()->str() == "Cluster" && c->children() != nullptr && c->children()->size() > 0) {
+      ++read;
+    }
+  }
+  CHECK(read == 1);
+
+  // TrackInfo carries the sample count; the table has the frames of the track in file order
+  const auto info1 = reader->track_info(0);
+  REQUIRE_FALSE(info1.empty());
+  CHECK(flatbuffers::GetRoot<ovt::fb::TrackInfo>(info1.data())->sample_count() == 3);
+  CHECK(reader->track_info(2).empty());
+  const auto st = reader->sample_table(0, 0, 0);
+  REQUIRE_FALSE(st.empty());
+  const auto* table = flatbuffers::GetRoot<ovt::fb::SampleTable>(st.data());
+  CHECK(table->count() == 3);
+  const auto part = reader->sample_table(0, 1, 1);
+  CHECK(flatbuffers::GetRoot<ovt::fb::SampleTable>(part.data())->count() == 1);
+  CHECK(reader->sample_table(5, 0, 0).empty());
+
+  // HDR for the video track only; no encryption without ContentEncryption
+  ovt::jobs::Cancel cancel;
+  CHECK_FALSE(reader->hdr_metadata(0, cancel).empty());
+  CHECK(reader->hdr_metadata(1, cancel).empty());
+  CHECK(reader->encryption(0, 0, 0, cancel).empty());
+}
+
+TEST_CASE("matroska reader: bytes that are not Matroska", "[container][matroska][fast]") {
+  const Bytes junk(64, 0x80);
+  const ovt::io::MemoryFile file{std::span<const uint8_t>(junk)};
+  ovt_status why = OVT_OK;
+  CHECK(ebml::make_reader(file, &why) == nullptr);
+  CHECK(why == OVT_E_CORRUPT);
+}
+
+TEST_CASE("corpus: h264.mkv reader serves the same frames as the model", "[container][matroska][fast]") {
+  const std::string path = std::string(OVT_TEST_SOURCE_DIR) + "/core/tests/data/container_stream/h264.mkv";
+  const auto file = ovt::io::RandomAccessFile::open(path);
+  const auto reader = open_reader(*file);
+  REQUIRE(reader->track_count() == 1);
+  const auto walk = ebml::walk(*file);
+  const ovt::jobs::Cancel cancel;
+  const auto direct = ebml::build_sample_table(*file, walk, 1, cancel);
+  const auto st = reader->sample_table(0, 0, 0);
+  const auto* table = flatbuffers::GetRoot<ovt::fb::SampleTable>(st.data());
+  CHECK(table->count() == direct->count);
+  CHECK(table->count() > 0);
+  const auto ti = reader->track_info(0);
+  CHECK(flatbuffers::GetRoot<ovt::fb::TrackInfo>(ti.data())->sample_count() == direct->count);
 }

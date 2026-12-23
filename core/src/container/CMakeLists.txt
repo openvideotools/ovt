@@ -49,6 +49,7 @@ target_sources(
           ebml/ebml_walk.cpp
           ebml/codec_private.cpp
           ebml/matroska_model.cpp
+          ebml/matroska_reader.cpp
           format_sniff.cpp
           hex_dump.cpp
           hex_format.cpp
