@@ -48,6 +48,7 @@ using namespace std::chrono_literals;
 
 std::vector<PlaybackFrame> frames_with_pts(const std::vector<std::int64_t>& pts) {
   std::vector<PlaybackFrame> frames;
+  frames.reserve(pts.size());
   for (std::size_t i = 0; i < pts.size(); ++i) {
     frames.push_back({static_cast<int>(i) * 2, static_cast<int>(i), pts[i]});
   }
@@ -212,7 +213,7 @@ TEST_CASE("WI-1.470: the Picture feed behind playback shows every frame, and the
   ScriptedDecoder decoder;
   std::vector<int> shown;
   feed.set_jobs(&f.jobs);
-  feed.setSink([](std::shared_ptr<const PictureFrame>) {});
+  feed.setSink([](const std::shared_ptr<const PictureFrame>&) {});
   feed.setSource(&decoder, QStringLiteral("clip#1"), f.index()->handle());
   QObject::connect(&f.selection, &SelectionModel::changed, &feed,
                    [&](int) { feed.request(f.selection.frame_decode_index(), f.selection.frame_display_index()); });

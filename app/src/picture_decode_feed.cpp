@@ -47,6 +47,29 @@ CoreFrameDecoder::~CoreFrameDecoder() {
   ovt_decoder_close(decoder_);
 }
 
+// The picture of `display_index` from the decoder's next output pictures, or nullptr (a failure, or the decoder is
+// already past it) when a seek is needed. The target is the next output picture, or a few pictures on (playback that
+// fell behind, WI-1.470): no seek, the decoder goes on from where it stopped and the pictures in between are released
+// unseen.
+ovt_Picture* CoreFrameDecoder::take_ahead(int display_index) {
+  for (;;) {
+    ovt_Picture* candidate = nullptr;
+    if (ovt_decoder_next(decoder_, &candidate) != OVT_OK || candidate == nullptr) {
+      ovt_picture_release(candidate);
+      return nullptr;
+    }
+    next_display_ = candidate->id.display_index + 1;
+    if (candidate->id.display_index == display_index) {
+      return candidate;
+    }
+    const bool passed = candidate->id.display_index > display_index;
+    ovt_picture_release(candidate);
+    if (passed) {
+      return nullptr;
+    }
+  }
+}
+
 ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
   out = nullptr;
   if (decoder_ == nullptr) {
@@ -64,25 +87,7 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
   }
   ovt_Picture* picture = nullptr;
   if (next_display_ >= 0 && display_index >= next_display_ && display_index - next_display_ <= kMaxSkippedPictures) {
-    // The target is the next output picture, or a few pictures on (playback that fell behind, WI-1.470): no seek, the
-    // decoder goes on from where it stopped and the pictures in between are released unseen.
-    while (picture == nullptr) {
-      ovt_Picture* candidate = nullptr;
-      if (ovt_decoder_next(decoder_, &candidate) != OVT_OK || candidate == nullptr) {
-        ovt_picture_release(candidate);
-        break;
-      }
-      next_display_ = candidate->id.display_index + 1;
-      if (candidate->id.display_index == display_index) {
-        picture = candidate;
-      } else {
-        const bool passed = candidate->id.display_index > display_index;
-        ovt_picture_release(candidate);
-        if (passed) {
-          break;
-        }
-      }
-    }
+    picture = take_ahead(display_index);
   }
   if (picture == nullptr) {
     ++seeks_;

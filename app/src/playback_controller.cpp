@@ -198,7 +198,7 @@ void PlaybackController::stop(Stop reason) {
   playing_ = false;
   last_stop_ = reason;
   qInfo("OVT: playback stopped (%s): %d of %zu scheduled frames reached the Picture panel, %d dropped, %.0f ms",
-        stop_name(reason), presented_count_, schedule_.size() > 0 ? schedule_.size() - 1 : 0, dropped_frames(),
+        stop_name(reason), presented_count_, !schedule_.empty() ? schedule_.size() - 1 : 0, dropped_frames(),
         static_cast<double>(clock_->now_ns() - start_ns_) / 1e6);
   Q_EMIT playingChanged();
   Q_EMIT statsChanged();
