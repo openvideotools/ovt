@@ -946,24 +946,36 @@ TEST_CASE("WI-1.472a AT2: transfer and primaries override on a PQ file; the HDR 
   REQUIRE(dir.isValid());
   const QByteArray cicp = cicp_of(export_png(harness, dir, "hdr.png", 0));
   REQUIRE(cicp.size() == 4);
-  CHECK(static_cast<std::uint8_t>(cicp.at(0)) == 1);  // BT.709 primaries
-  CHECK(static_cast<std::uint8_t>(cicp.at(1)) == 1);  // BT.709 transfer
+  // An SDR effective transfer makes File > Export > Frame as HDR PNG a 16-bit sRGB PNG (§10.8, export_target()):
+  // BT.709 primaries and the sRGB tag, never the file's own 9/16.
+  CHECK(static_cast<std::uint8_t>(cicp.at(0)) == 1);   // BT.709 primaries
+  CHECK(static_cast<std::uint8_t>(cicp.at(1)) == 13);  // sRGB, the encoding of an SDR HDR-PNG export
+  // An HDR effective transfer is carried as is: HLG over the file's PQ, with the file's own BT.2020 primaries.
+  harness.host().set_primaries_override(-1);
+  harness.host().set_transfer_override(18);
+  static_cast<void>(settled_frame(harness));
+  const QByteArray hlg = cicp_of(export_png(harness, dir, "hlg.png", 0));
+  REQUIRE(hlg.size() == 4);
+  CHECK(static_cast<std::uint8_t>(hlg.at(0)) == 9);
+  CHECK(static_cast<std::uint8_t>(hlg.at(1)) == 18);
 }
 
-// a-AT3 (and C5's analytic check): matrix BT.601 on the BT.709 MP4. With transfer sRGB and primaries BT.709 the shown
-// RGB is the matrix conversion itself: where the chroma around a pixel is uniform, it matches BT.601 computed here
-// within +-2, and a VideoSurface given the host's picture picks the same colour in linear light.
-// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+// a-AT3 (and C5's analytic check): matrix BT.601 on a BT.709-tagged stream of four saturated bars (sdr_bars.265;
+// testsrc2 in sdr_bt709.mp4 has almost no uniform chroma, so BT.601 and BT.709 agree on it). With transfer sRGB and
+// primaries BT.709 the shown RGB is the matrix conversion itself: where the chroma around a pixel is uniform, it
+// matches BT.601 computed here within +-2, and a VideoSurface given the host's picture picks the same colour in linear
+// light. NOLINTNEXTLINE(readability-function-cognitive-complexity)
 TEST_CASE("WI-1.472a AT3: a matrix override renders BT.601 and the surface's pick follows it", "[fast][gui]") {
   if (app_or_null() == nullptr) {
     SKIP("no X display (run under xvfb-run)");
   }
-  const Decoded decoded("core/tests/data/hdr/sdr_bt709.mp4");
+  const Decoded decoded("core/tests/data/hdr/sdr_bars.265");
   if (!has_decoder(decoded)) {
     SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
   }
   const std::shared_ptr<PictureFrame> frame = decoded.frame();
   REQUIRE(frame->picture.color.bit_depth == 8);
+  REQUIRE(frame->picture.color.matrix == 1);
   const int w = static_cast<int>(frame->picture.coded_width);
   const int h = static_cast<int>(frame->picture.coded_height);
   const std::size_t total = static_cast<std::size_t>(w) * static_cast<std::size_t>(h);

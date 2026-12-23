@@ -38,6 +38,21 @@ TestCase {
         }
     }
 
+    // The banner's visibility is checked, so this panel sits in a shown window (an item outside one is never visible).
+    Component {
+        id: shownHdrComponent
+
+        HdrPanel {
+            property Window stage: Window {
+                width: 640
+                height: 480
+                visible: true
+            }
+            parent: stage.contentItem
+            anchors.fill: parent
+        }
+    }
+
     Component {
         id: badgeComponent
 
@@ -134,12 +149,14 @@ TestCase {
 
     function test_metadataBannerKeepsTheFilesRows() {
         verify(HdrMetadataModel.setFromJson(pqTable))
-        const panel = createTemporaryObject(hdrComponent, testCase)
+        const panel = createTemporaryObject(shownHdrComponent, testCase)
+        tryVerify(() => panel.stage.visible)
         const banner = findChild(panel, "colorOverrideBanner")
         verify(!banner.visible)
         const rows = findChild(panel, "metadataList").count
         verify(rows > 0)
         HdrView.transferOverride = 1
+        verify(HdrView.colorOverrideActive)
         verify(banner.visible)
         verify(banner.text.indexOf("transfer BT.709") >= 0)
         verify(banner.text.indexOf("file's own values") >= 0)
