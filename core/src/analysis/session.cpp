@@ -597,16 +597,35 @@ ovt_status Session::create_decoder(int rap, uint32_t stage_mask) {
 ovt_status Session::feed_parameter_sets(int rap) {
   const auto* f = index().frames()->Get(static_cast<uint32_t>(rap));
   const auto* sets = index().parameter_sets();
-  if (sets == nullptr || f->units() == nullptr) {
-    return OVT_OK;
+  const int64_t rap_pts = f->pts();
+  std::vector<uint32_t> from_index;
+  if (sets != nullptr && f->units() != nullptr) {
+    const auto first_it = std::min_element(f->units()->begin(), f->units()->end());
+    if (first_it != f->units()->end()) {
+      from_index = parameter_set_units_before(index(), *first_it, file_);
+    }
   }
-  const auto first_it = std::min_element(f->units()->begin(), f->units()->end());
-  if (first_it == f->units()->end()) {
-    return OVT_OK;
+  // WI-4.215 step 4 (#1060): the Annex B extradata sets go first, so that the index's own sets (A3, which may repeat
+  // them or replace them by later ones) follow; a set whose bytes the index pushes anyway is not pushed twice.
+  if (!options_.parameter_sets.empty()) {
+    std::vector<std::vector<uint8_t>> pushed_by_a3;
+    for (const uint32_t u : from_index) {
+      const auto* span = index().units()->Get(u)->file_span();
+      std::vector<uint8_t> bytes(span != nullptr ? span->length() : 0U);
+      bytes.resize(bytes.empty() ? 0U : file_.read(span->offset(), bytes.size(), bytes.data()));
+      pushed_by_a3.push_back(std::move(bytes));
+    }
+    for (const auto& set : options_.parameter_sets) {
+      if (std::ranges::find(pushed_by_a3, set) != pushed_by_a3.end()) {
+        continue;
+      }
+      if (const ovt_status st = push_bytes(set, rap, rap_pts, "container parameter set"); st != OVT_OK) {
+        return st;
+      }
+    }
   }
-  for (const uint32_t u : parameter_set_units_before(index(), *first_it, file_)) {
-    if (const ovt_status st = push_unit(u, rap, index().frames()->Get(static_cast<uint32_t>(rap))->pts());
-        st != OVT_OK) {
+  for (const uint32_t u : from_index) {
+    if (const ovt_status st = push_unit(u, rap, rap_pts); st != OVT_OK) {
       return st;
     }
   }
@@ -630,13 +649,18 @@ ovt_status Session::push_unit(uint32_t unit_index, int32_t decode_index, int64_t
   if (index().codec() == Codec::AV1) {
     scratch_ = av1_obu_with_size_field(scratch_);
   }
-  const ovt_status st = plugin_.api->push(dec_, scratch_.data(), scratch_.size(), decode_index, pts);
+  return push_bytes(scratch_, decode_index, pts, fmt::format("unit {}", unit_index));
+}
+
+ovt_status Session::push_bytes(std::span<const uint8_t> bytes, int32_t decode_index, int64_t pts,
+                               const std::string& what) {
+  const ovt_status st = plugin_.api->push(dec_, bytes.data(), bytes.size(), decode_index, pts);
   if (st == OVT_OK) {
     consecutive_corrupt_ = 0;
     return OVT_OK;
   }
   if (st == OVT_E_CORRUPT) {
-    diag(Severity::Warning, "ANA-0002", fmt::format("push failed for unit {} (frame {})", unit_index, decode_index));
+    diag(Severity::Warning, "ANA-0002", fmt::format("push failed for {} (frame {})", what, decode_index));
     if (++consecutive_corrupt_ < kMaxConsecutiveCorrupt) {
       return OVT_OK;
     }

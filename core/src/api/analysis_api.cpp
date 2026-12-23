@@ -291,7 +291,15 @@ OVT_API ovt_status ovt_analysis_open(ovt_Stream* stream, const char* plugin_id, 
     handle->plane_lru_frames = store_limits().plane_frames;
     handle->store = std::make_unique<ovt::model::PictureStore>(store_limits());
     ovt::analysis::SessionOptions options;
-    options.store = handle->store.get();  // elementary streams only (§7.4): no codec_private; threads = default
+    options.store = handle->store.get();  // threads = default
+    if (stream->source != nullptr) {
+      // WI-4.215 step 4 (#1060): a container-backed stream hands the track's avcC / hvcC / av1C record to create()
+      // and, for Annex B extradata, the parameter sets the Session pushes ahead of the first slice. Elementary
+      // streams have neither.
+      ovt::demux::CodecPrivateBytes cp = stream->source->codec_private();
+      options.codec_private = std::move(cp.bytes);
+      options.parameter_sets = std::move(cp.parameter_sets);
+    }
     attach_cache(*handle, options);
     handle->session = std::make_unique<ovt::analysis::Session>(*stream->container->file->file, stream->index, *plugin,
                                                                std::move(options));

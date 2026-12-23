@@ -36,6 +36,7 @@
 using ovt::analysis::LoadedPlugin;
 using ovt::analysis::PluginRegistry;
 using ovt::analysis::Session;
+using ovt::analysis::SessionOptions;
 
 namespace {
 
@@ -311,6 +312,24 @@ TEST_CASE("AT1: frame T then T+1 reuses the warm decoder", "[analysis][session][
   CHECK(g_spy.pushes[0].hint == 46);
   CHECK(g_spy.pushes[0].bytes == std::vector<uint8_t>{0x01, 46, 0xAB});
   CHECK(g_spy.flushes == 0);  // never flush when the target appeared
+}
+
+TEST_CASE("WI-4.215: Annex B extradata sets are pushed first, unless the index pushes the same bytes",
+          "[analysis][session][fast]") {
+  const auto plugin = spy_plugin("mock", "mock");
+  auto s = h264_script(90, 30);
+  SessionOptions options;
+  options.parameter_sets = {{0x67, 0x42}, {0x68, 0x99}};  // the SPS is also in the index, the PPS is not
+  Session session(*s->file, s->index, plugin, std::move(options));
+  std::vector<uint8_t> out;
+  REQUIRE(session.frame(45, 0, nullptr, out) == OVT_OK);
+  // Cold start at RAP 30: the extradata PPS only (the SPS is a duplicate), then the index's SPS and PPS, then 16
+  // frames.
+  REQUIRE(g_spy.pushes.size() == 3 + 16);
+  CHECK(g_spy.pushes[0].bytes == std::vector<uint8_t>{0x68, 0x99});
+  CHECK(g_spy.pushes[1].bytes == std::vector<uint8_t>{0x67, 0x42});
+  CHECK(g_spy.pushes[2].bytes == std::vector<uint8_t>{0x68, 0xCE});
+  CHECK(g_spy.pushes[0].hint == 30);
 }
 
 TEST_CASE("#449: a planes request primes the decoder with one pull before the first push",
