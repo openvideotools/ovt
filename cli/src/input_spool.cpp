@@ -32,12 +32,15 @@
 
 namespace ovt::cli {
 
-// SPEC-ASSUMPTION(#1369): stdin is always copied to a spool file, whether or not it is seekable (FR-CLI-012 says "when
-// the input is not seekable"; one path keeps the behaviour the same for pipes and `< file`), under `<cache-dir>/spool`
-// for every format (FR-CLI-106 names that directory for ISOBMFF; the format is not known before the copy). The spec
-// sets no size limit, so none is applied: a full disk is CLI-0004, exit 3. A spool file left by SIGKILL is not
-// collected. SPEC-ASSUMPTION(#1369): `--raw-format` is not wired into any subcommand yet, so headerless YUV from stdin
-// is not covered by this item.
+// SPEC-ASSUMPTION(#1369, ruled by Reviewer C): stdin is always copied to a spool file, whether or not it is seekable
+// (FR-CLI-012 says "when the input is not seekable"; one path keeps pipes and `< file` the same), under
+// `<cache-dir>/spool` for every format (FR-CLI-106 names that directory for ISOBMFF; the format is not known before the
+// copy). When that directory cannot be created or is not ours (lstat: a real directory, our uid, not group/other
+// writable), the system temporary directory is used. There is no size option: the copy stops with CLI-0004 (exit 3)
+// before free space drops below min(1 GiB, 5 % of capacity), checked every 64 MiB; a failed write or close is CLI-0004
+// too. A file left by a crash is swept by the next run (flock + age, sweep_stale_spool).
+// SPEC-ASSUMPTION(#1369): `--raw-format` is not wired into any subcommand yet, so headerless YUV from stdin is not
+// covered by this item (WI-1.516b).
 
 namespace {
 
@@ -111,6 +114,21 @@ void StdinSpool::adopt(std::string path, int fd) {
   fd_ = fd;
   g_alias = path_;
   std::snprintf(g_unlink_path.data(), g_unlink_path.size(), "%s", path_.c_str());
+}
+
+int StdinSpool::close_checked() {
+  const int rc = ::close(fd_);
+  const int saved = errno;
+  fd_ = -1;
+  errno = saved;
+  return rc;
+}
+
+void StdinSpool::relock() {
+  fd_ = ::open(path_.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+  if (fd_ >= 0) {
+    static_cast<void>(::flock(fd_, LOCK_EX));
+  }
 }
 
 void StdinSpool::release() noexcept {
@@ -305,10 +323,16 @@ std::optional<int> prepare_stdin_input(Cli& cli, Globals& g, Context& ctx, Stdin
       failure = static_cast<int>(ExitCode::Cancelled);
     }
   }
+  // close() is where a delayed write error (NFS, quota) shows up; the lock is retaken on a read-only descriptor.
+  if (!failure && spool.close_checked() != 0) {
+    report_diag(ctx, "CLI-0004", fmt::format("cannot spool stdin to '{}': {}", dir.string(), std::strerror(errno)));
+    failure = static_cast<int>(ExitCode::Io);
+  }
   if (failure) {
     spool.release();
     return failure;
   }
+  spool.relock();
 
   for (CLI::Option* o : dashes) {
     o->clear();

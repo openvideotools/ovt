@@ -42,6 +42,8 @@ class StdinSpool {
  private:
   friend std::optional<int> prepare_stdin_input(Cli&, Globals&, Context&, StdinSpool&);
   void adopt(std::string path, int fd);
+  int close_checked();  // close(2) of the write descriptor; errno is kept
+  void relock();        // reopens the file read-only and flocks it again
   void release() noexcept;
   std::string path_;
   int fd_ = -1;  // open and flock(LOCK_EX)ed for the whole run
