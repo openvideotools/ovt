@@ -987,7 +987,7 @@ MacBook Pro XDR: PQ pattern patches measured (i1Display or visual against `Displ
 
 ## 10.10 Diagnostic registry (`RND-*`)
 
-Every `RND-*` code used in this chapter (and by chapter 11, which only displays them) is registered here (chapter 0 §0.7 and chapter 5 §5.7 diagnostic-code rule); the format is `RND-<nnnn>` (no qualifier). Codes marked *log* are reported through `VideoSurface::last_error()` and written to stderr with the renderer's prefix (libplacebo messages via `pl_log_simple`); `libovt-render` cannot call the hidden `ovt::log::write` of `libovt_core`, and the C API has no emit function — the additive `ovt_log_write(level, module, code, msg)` of chapter 12 §12.3.4 (ruling of 2026-11-13 on issue #209 item 4) is the emit entry point through which these codes reach the GUI log sink of chapter 11 §11.3.16 once the render library is wired to it, codes marked *Diagnostic* are attached to the stream/picture as `Diagnostic` records and reach the Diagnostics panel. Codes are never reused or renumbered.
+Every `RND-*` code used in this chapter (and by chapter 11, which only displays them) is registered here (chapter 0 §0.7 and chapter 5 §5.7 diagnostic-code rule); the format is `RND-<nnnn>` (no qualifier). Codes marked *log* are reported through `VideoSurface::last_error()` and written through `ovt_log_write(level, "render", code, msg)` of chapter 12 §12.3.4 (ruling of 2026-11-13 on issue #209 item 4; implemented by WI-1.513, wired by WI-1.400b, #1362), through which they reach the GUI log sink of chapter 11 §11.3.16; they go to stderr with the renderer's prefix only when no logger is installed (libplacebo messages via the same path; `libovt-render` cannot call the hidden `ovt::log::write` of `libovt_core`), codes marked *Diagnostic* are attached to the stream/picture as `Diagnostic` records and reach the Diagnostics panel. Codes are never reused or renumbered.
 
 | Code | Severity | Message template | When raised | Spec reference |
 |---|---|---|---|---|
@@ -1021,6 +1021,16 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 **Acceptance tests:** 1. Given `OVT_BUILD_GUI=OFF`, When `cmake --preset linux-x64-debug && cmake --build`, Then `libovt-render.so` links and `render_test_init` passes under lavapipe. 2. Given macOS arm64, When the same, Then it passes with MoltenVK.
 **Size:** M.
 **Notes / pitfalls:** libplacebo's Meson build needs `glslang` for Vulkan shader compilation; vendor via vcpkg. Keep `pl_log` level at `PL_LOG_WARN` in tests, `PL_LOG_DEBUG` behind `OVT_RENDER_DEBUG=1`. **Overlap:** this WI delivers only the render skeleton and `render/CMakeLists.txt`; WI-0.015 owns `third_party/libplacebo.cmake` and WI-0.017 the MoltenVK acquisition. See chapter 16 §16.3.
+
+### WI-1.400b — `libovt-render` logs through `ovt_log_write` (follow-up to WI-1.400, §16.2.6, #1362)
+**Goal:** Route the render library's log lines through the C API emit function instead of stderr, as §10.10 says.
+**Depends on:** WI-1.513, WI-1.400.
+**Produces:** `render/src/surface/video_surface_impl.cpp` with its two `fprintf(stderr, "[%s] …")` paths (the libplacebo `pl_log` callback and the `RND-*` lines) replaced by `ovt_log_write(level, "render", code, msg)`; `render/tests/test_log_sink.cpp`.
+**Interface:** §10.10; chapter 12 §12.3.4.
+**Steps:** 1. Map `pl_log_level` to `OVT_LOG_*`. 2. Replace both stderr paths. 3. Test with an installed logger.
+**Acceptance tests:** 1. Given a test logger installed with `ovt_set_logger`, When `VideoSurface::init()` is forced to fail, Then `RND-0002` arrives through the callback and nothing is printed to stderr.
+**Size:** S.
+**Notes / pitfalls:** WI-1.400 is Done and is not reopened; no Fable review needed (reviewer D).
 
 ### WI-1.401 — Implement `Picture` upload and `pl_frame` construction
 **Goal:** `set_frame()` uploads 8/10/12/16-bit planar pictures and fills `pl_frame` per §10.3.1.

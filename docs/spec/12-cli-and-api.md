@@ -254,7 +254,7 @@ Aliases accepted for compatibility with other chapters (same grammar, same outpu
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
-| `--full` | flag | off | Also build the StreamIndex (uses cache) to report exact frame counts, GOP statistics and per-type sizes. |
+| `--full` | flag | off | Also build the StreamIndex of the first video track in process (the cache belongs to `ovt index`; #1364) to report exact frame counts, GOP statistics and per-type sizes. |
 | `--all-tracks` | flag | off | Include non-video tracks (audio, subtitles, metadata) in `tracks`. |
 
 **Output (`result`).**
@@ -274,7 +274,7 @@ Aliases accepted for compatibility with other chapters (same grammar, same outpu
 }
 ```
 
-`tracks[].color` is the JSON image of `ovt_ColorDescription` (§0.5.6); `index_summary` present only with `--full`. Until `ovt_container_hdr_metadata` (WI-1.223 part b)/`ovt_stream_color` (WI-1.240a, #1356) and `ovt_stream_index_summary` (WI-1.125) return data, `ovt info` omits `tracks[].color` (respectively `index_summary`) when the call returns `OVT_E_UNSUPPORTED` and emits one `CLI-0012` (Info, `{view} is not available: {reason}`) per missing view; the exit code stays 0. `chroma_format`, `bit_depth_luma` and `bit_depth_chroma` are not in `TrackInfo` (chapter 08 §8.1.3) and are omitted until the index provides them; `input.source_hash` is the empty string until a public C API accessor for the source hash exists (it is module-internal today) (#783).
+`tracks[].color` is the JSON image of `ovt_ColorDescription` (§0.5.6); `index_summary` present only with `--full`. Until `ovt_container_hdr_metadata` (WI-1.223 part b)/`ovt_stream_color` (WI-1.240a, #1356) and `ovt_stream_index_summary` (WI-1.125c, #1361) return data, `ovt info` omits `tracks[].color` (respectively `index_summary`) when the call returns `OVT_E_UNSUPPORTED` and emits one `CLI-0012` (Info, `{view} is not available: {reason}`) per missing view; the exit code stays 0. `chroma_format`, `bit_depth_luma` and `bit_depth_chroma` are not in `TrackInfo` (chapter 08 §8.1.3) and are omitted until the index provides them; `input.source_hash` is the empty string until a public C API accessor for the source hash exists (it is module-internal today) (#783).
 
 **Examples.**
 
@@ -856,7 +856,7 @@ ovt render clip.hevc --frame 0 --overlays F4 --plane y --out mv_overlay.png
 | `ovt/ovt.h` | includes every header below; nothing else | — |
 | `ovt/version.h` | `OVT_API_VERSION*`, `ovt_version*` | |
 | `ovt/status.h` | `ovt_status`, `ovt_status_string`, `ovt_Buffer`, `ovt_buffer_free` | |
-| `ovt/log.h` | `ovt_log_fn`, `ovt_set_logger`, `ovt_set_log_level`, `ovt_log_write` | |
+| `ovt/log.h` | `ovt_log_fn`, `ovt_set_logger`, `ovt_set_log_level`, `ovt_log_write` (WI-1.513) | |
 | `ovt/jobs.h` | `ovt_Job` | |
 | `ovt/io.h` | `ovt_File` | |
 | `ovt/container.h` | `ovt_Container` | |
@@ -942,7 +942,7 @@ const char* ovt_last_error_json(void);
 typedef void (*ovt_log_fn)(int level /*0 trace,1 debug,2 info,3 warn,4 error,5 fatal*/, const char* module, const char* msg /* starts with "[CODE] " when the line carries a diagnostic code */, void* user);
 void ovt_set_logger(ovt_log_fn, void* user);           /* §0.6.1 signature; NULL restores the default (silent) logger, chapter 04 FR-API-006 */
 void ovt_set_log_level(int level);                      /* clamped to 0..6; default OVT_LOG_WARN; messages below are not formatted at all (cheap) */
-void ovt_log_write(int level, const char* module, const char* code /*nullable*/, const char* msg);   /* additive (issue #209 item 4, ruling 2026-11-13): emits through the installed logger exactly as the core's own lines (§7.1.6 format); for separate shared libraries (libovt-render) and plugins that cannot call the hidden C++ ovt::log; no-op below the level */
+void ovt_log_write(int level, const char* module, const char* code /*nullable*/, const char* msg);   /* additive (issue #209 item 4, ruling 2026-11-13; WI-1.513, #1362): emits through the installed logger exactly as the core's own lines (§7.1.6 format); for separate shared libraries (libovt-render, WI-1.400b) and plugins that cannot call the hidden C++ ovt::log; level clamped to 0..6; dropped unformatted below ovt_set_log_level; module and msg required (NULL → ignored, no crash); thread-safe; silent with no logger installed (FR-API-006) */
 ```
 
 ### 12.3.5 `ovt/jobs.h`
@@ -971,16 +971,16 @@ A job is passed to one blocking call at a time; passing the same job to two conc
 ```c
 typedef struct ovt_File ovt_File;
 ovt_status ovt_file_open(const char* path, ovt_File** out);                   /* UTF-8 path; read-only; pread()-based with a 64 KiB-page read cache (chapter 08 §8.1 rule 5: no mmap, so bytes_read statistics stay exact); returns IoError::code (chapter 07 §7.1.3), not a flat OVT_E_IO */
-/* Opt-in mmap for bulk readers (metrics, Python): disables bytes_read accounting; never used by the container module. */
-ovt_status ovt_file_open_mapped(const char* path, ovt_File** out);
 /* take_ownership=1: the ovt_File owns fd and closes it, on failure too (except EBADF) — Android: pass the result of ParcelFileDescriptor.detachFd(), never getFd(); take_ownership=0: the library dup()s fd (F_DUPFD_CLOEXEC) and adopts the copy. display_name (nullable) is what ovt_file_display_name returns, else "fd:<n>" with the caller's fd number. FIFOs and sockets are rejected (OVT_E_INVALID_ARG). Mirrors chapter 07 §7.1.2 open_fd() (issue #110). */
 ovt_status ovt_file_open_fd(int fd, uint64_t size /*0 or UINT64_MAX = unknown, fstat()*/, int take_ownership, const char* display_name, ovt_File** out);
-ovt_status ovt_file_open_memory(const uint8_t* data, size_t size, int copy, ovt_File** out);   /* copy=0: caller keeps data alive */
+ovt_status ovt_file_open_memory(const uint8_t* data, size_t size, int copy, ovt_File** out);   /* WI-1.513 (#1362): copy=1 copies, copy=0 borrows (caller keeps data alive until ovt_file_close); size 0 is a valid empty file */
 uint64_t   ovt_file_size(const ovt_File*);
 ovt_status ovt_file_read(ovt_File*, uint64_t offset, uint8_t* dst, size_t len, size_t* out_read);
-const char* ovt_file_display_name(const ovt_File*);     /* path, "fd:<n>" or "memory" */
+const char* ovt_file_display_name(const ovt_File*);     /* path, "fd:<n>" or "memory:<size>" */
 void       ovt_file_close(ovt_File*);                   /* only after all containers on it are closed */
 ```
+
+Reserved, not declared (#1362): an opt-in mmap opener `ovt_file_open_mapped(path, out)` for bulk readers (metrics, Python) that disables `bytes_read` accounting and is never used by the container module (chapter 08 §8.1 rule 5). It is reserved for a phase-3 metrics item, which opens a `spec-question` with the signature before declaring it; until then no header, map or lint entry exists for it.
 
 ### 12.3.7 `ovt/container.h`
 
@@ -1029,12 +1029,15 @@ Every out-buffer above is caller-owned (rule 3a); `ovt_container_tree` is the si
 ### 12.3.8 `ovt/syntax.h` and `ovt/index.h`
 
 ```c
-/* Stateless parsing of one unit (for tools and tests; the stream API below does this for you). */
+/* Stateless parsing of one unit (for tools and tests; the stream API below does this for you). WI-1.513 (#1362): the same parsers as
+   ovt_stream_unit_syntax; has_prefix 1 = start code / OBU size field present; a slice or frame header without active_param_sets_fb
+   (a StreamIndex parameter_sets buffer) is OVT_E_INVALID_ARG; a malformed unit is OVT_E_CORRUPT with the chapter 07 SYN code in
+   last_error, never a crash (fuzz target fuzz_syntax_parse_unit). */
 ovt_status ovt_syntax_parse_unit(uint8_t codec /*ovt.fb.Codec*/, const uint8_t* unit, size_t len, int has_prefix /*start code or OBU size field present*/,
                                  const uint8_t* active_param_sets_fb /*nullable: StreamIndex.parameter_sets buffer for slice headers*/, size_t ps_len,
                                  ovt_Buffer* out /* SyntaxNode */);
 ovt_status ovt_syntax_trace(const uint8_t* syntax_node_fb, size_t len, ovt_Buffer* out_text);   /* §12.2.3.1 text */
-ovt_status ovt_syntax_to_json(const uint8_t* fb, size_t len, const char* root_type /*"SyntaxNode","StreamIndex",...*/, int pretty, ovt_Buffer* out_text);
+/* There is no ovt_syntax_to_json: use ovt_fb_to_json with root_type "SyntaxNode" (WI-0.088; removed #1362). */
 ovt_status ovt_fb_to_json(const uint8_t* fb, size_t len, const char* root_type, int pretty, ovt_Buffer* out_text);        /* generic: any root table */
 ovt_status ovt_json_to_fb(const char* json, const char* root_type, ovt_Buffer* out_fb);
 ovt_status ovt_fb_structural_diff(const uint8_t* a, size_t a_len, const uint8_t* b, size_t b_len, const char* root_type, ovt_Buffer* out_json);
@@ -1059,13 +1062,13 @@ typedef enum ovt_IndexFlags { OVT_INDEX_ALLOW_PARTIAL = 1 } ovt_IndexFlags;    /
 ovt_status ovt_stream_set_index_flags(ovt_Stream*, uint32_t flags);              /* ovt_IndexFlags bits; applies to the next build_index; chapter 07 §7.4.6 */
 ovt_status ovt_stream_build_index(ovt_Stream*, ovt_Job* job, ovt_Buffer* out_index /* StreamIndex, caller-owned */);  /* uses/updates cache */
 ovt_Buffer ovt_stream_index(ovt_Stream*);                                        /* last built StreamIndex; by-value → handle-owned (rule 3b, D4); .data == NULL before build_index */
-ovt_status ovt_stream_index_summary(ovt_Stream*, ovt_Buffer* out /* IndexSummary */);
+ovt_status ovt_stream_index_summary(ovt_Stream*, ovt_Buffer* out /* IndexSummary (chapter 06 §6.3, added by WI-1.125c); OVT_E_INVALID_ARG "build the index first" before build_index (#1361) */);
 ovt_status ovt_stream_unit_bytes(ovt_Stream*, uint32_t unit_index, ovt_Buffer* out_raw, ovt_Buffer* out_rbsp);  /* either may be NULL */
 ovt_status ovt_stream_unit_syntax(ovt_Stream*, uint32_t unit_index, ovt_Buffer* out /* SyntaxNode; re-parses lazy trees, chapter 07 §7.4.5 */);
-ovt_status ovt_stream_frame_info(ovt_Stream*, int decode_index, ovt_Buffer* out /* FrameInfo */);
-int        ovt_stream_frame_count(const ovt_Stream*);                            /* -1 before build_index */
-int        ovt_stream_display_to_decode(const ovt_Stream*, int display_index);   /* -1 if invalid */
-int        ovt_stream_decode_to_display(const ovt_Stream*, int decode_index);    /* -1 if hidden */
+ovt_status ovt_stream_frame_info(ovt_Stream*, int decode_index, ovt_Buffer* out /* FrameInfo: frames[decode_index] serialised alone, canonical (§0.7.5); OVT_E_INVALID_ARG before build_index or out of range (WI-1.125c, #1361) */);
+int        ovt_stream_frame_count(const ovt_Stream*);                            /* -1 before build_index; a partial index counts the frames it holds */
+int        ovt_stream_display_to_decode(const ovt_Stream*, int display_index);   /* -1 if invalid or before build_index; display_to_decode(decode_to_display(d)) == d for every shown frame */
+int        ovt_stream_decode_to_display(const ovt_Stream*, int decode_index);    /* -1 if hidden, invalid or before build_index */
 int        ovt_stream_rap_before(const ovt_Stream*, int decode_index);           /* decode_index of nearest RAP <= given */
 ovt_status ovt_stream_color(ovt_Stream*, ovt_ColorDescription* out);             /* merged container + bitstream description; conflicts logged. OVT_E_INVALID_ARG before ovt_stream_build_index (the ovt_stream_rap_before -1 convention); unspecified codes come back as H.273 code 2 (WI-1.240a, #1356) */
 ovt_status ovt_stream_extract(ovt_Stream*, const uint32_t* unit_indices, size_t count, const char* to_format /*"annexb","obu","ivf"*/, ovt_Buffer* out_bytes);
@@ -1244,9 +1247,9 @@ Loading rules: the file MUST export exactly one of `ovt_analysis_decoder_v1` / `
 /* ovt_ColorDescription is defined in backbone §0.5.6 and lives here. */
 typedef struct ovt_HdrMeasurement { uint32_t struct_size; float max_nits, fall_nits, p99_nits, min_nits, pct_above_threshold; uint32_t histogram[64]; /* 64 equal log-width bins (8 per decade) from 0.0001 to 10 000 nits; out-of-range samples in the end bins (#1295) */ } ovt_HdrMeasurement;
 ovt_status ovt_hdr_measure(const ovt_Picture*, float threshold_nits, ovt_HdrMeasurement* out);   /* CPU twin of chapter 10 §10.7: PQ EOTF; HLG inverse OETF + OOTF at Lw = mdcv_max_luminance else 1000; SDR scaled to 203 nits; chroma repeated; max(R,G,B) basis; OVT_E_UNSUPPORTED for matrices 10–14 and reserved, depths outside 8..16 (#1295). p99_nits = 99th percentile of per-pixel max(R, G, B) in cd/m² (nearest rank, §12.2.11) */
-ovt_status ovt_color_to_json(const ovt_ColorDescription*, ovt_Buffer* out_text);
-ovt_status ovt_color_from_json(const char* json, ovt_ColorDescription* out);
-const char* ovt_color_primaries_name(uint8_t), *ovt_color_transfer_name(uint8_t), *ovt_color_matrix_name(uint8_t);   /* H.273 names */
+ovt_status ovt_color_to_json(const ovt_ColorDescription*, ovt_Buffer* out_text);   /* WI-1.514 (#1362): the §0.5.6 image with exactly the key names of tracks[].color (§12.2.1), compact, all fields */
+ovt_status ovt_color_from_json(const char* json, ovt_ColorDescription* out);      /* accepts that image: missing keys = 0, unknown keys ignored, wrong type or out of range → OVT_E_INVALID_ARG naming the key in last_error; struct_size written 44; round trip byte-exact */
+const char* ovt_color_primaries_name(uint8_t), *ovt_color_transfer_name(uint8_t), *ovt_color_matrix_name(uint8_t);   /* H.273 short names as ovt info prints them ("BT.709", "PQ", "BT.2020-NCL", ...); static NUL-terminated strings, "unspecified" for 2, "reserved" for codes without a name, never NULL */
 ```
 
 ### 12.3.13 `ovt/metrics.h`
@@ -1726,6 +1729,26 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 **Acceptance tests:** 1. Given a `MockJob` (`core/tests/jobs/mock_job.cpp`) submitted through `ovt_Job` that sleeps in 10 ms slices and polls `is_cancelled()`, When `ovt_job_cancel` is called from another thread after 50 ms, Then the blocking call returns `OVT_E_CANCELLED` within 50 ms of the cancel (NFR-007), `ovt_job_progress` reports `fraction < 1.0`, and `ovt_job_reset` followed by a second submission succeeds. 2. Given a progress callback and a `MockJob` reporting progress every 1 ms, When it runs for 2 s, Then the callback is invoked at most 21 times (≤ 1 per 100 ms, §12.3.5). 3. Given `Cancel::throw_if_requested()` on a cancelled job inside a `Pool` task, When the task throws `ovt::Cancelled`, Then `Pool` maps it to `OVT_E_CANCELLED` at the job boundary and no exception crosses the C ABI (§12.3.1 rule 8).
 **Size:** S.
 **Notes / pitfalls:** Cancellation checks every ≤ 50 ms must not take locks held by the worker (deadlock on cancel); `ovt_job_cancel` is callable from any thread and from signal handlers only sets an atomic flag. `Pool` threads are joined at process exit, never detached. The acceptance tests use the synthetic `MockJob`, not the index builder (WI-1.121, M1.2), so this WI is complete inside M0.2 (D25). Follow-up (#989), done by PR #1130 (ac82c54, 2026-12-20, WI-1.511b): an exception converted inside `ovt::jobs::run` used to yield a status without a last-error `Diagnostic` because the conversion may run on a pool thread; `jobs::run` now records it on the calling thread before returning.
+### WI-1.513 — Remaining §12.3 entry points: `ovt_syntax_parse_unit`, `ovt_file_open_memory`, `ovt_log_write` (#1362)
+**Goal:** Declare, export and implement the three §12.3 functions that no other item produces, with the semantics pinned in their §12.3.8, §12.3.6 and §12.3.4 comments, and add the `check_c_api.py --spec` lint that keeps §12.3 and the headers in step.
+**Depends on:** WI-1.511b, WI-1.130, WI-1.100, WI-1.512, WI-0.088.
+**Produces:** the declarations in `core/include/ovt/syntax.h`, `core/include/ovt/io.h` and `core/include/ovt/log.h` (Doxygen text from §12.3); their definitions under `core/src/api/`; the `core/ovt_core.map` and `core/ovt_core.exports` entries; `core/tests/fuzz/fuzz_syntax_parse_unit.cpp` and its row in `core/tests/fuzz/CMakeLists.txt`; the `--spec` mode of `tools/check_c_api.py` and its `lint` job step; `tools/tests/test_check_c_api.py` cases owned-missing, unowned-missing and reserved-in-prose; the owner names in the `ovt/syntax.h` and `ovt/color.h` file comments.
+**Interface:** §12.3.4, §12.3.6, §12.3.8; chapter 07 §7.1.6 (log line format); §12.3.1 rules 8 and 9.
+**Steps:** 1. `ovt_syntax_parse_unit` over the unit parsers of `ovt_stream_unit_syntax` (stateless; `has_prefix`; parameter-set buffer; `OVT_E_INVALID_ARG` / `OVT_E_CORRUPT` as the comment says). 2. `ovt_file_open_memory` (`copy` 1 copies, 0 borrows; `size` 0 valid; `ovt_file_display_name` returns `memory:<size>`). 3. `ovt_log_write` (clamp, threshold, required `module`/`msg`, nullable `code`, §7.1.6 format through the installed `ovt_log_fn`, thread-safe, silent without a logger). 4. Fuzz target. 5. `check_c_api.py --spec`: every `ovt_*(` declaration inside the §12.3 ```c blocks must be declared in `core/include/ovt/*.h`, or be named by a `### WI-` block whose §16.4 row is not Done; reserved functions live in prose, not in the code blocks.
+**Acceptance tests:** 1. Given one H.264 SPS NAL with start code and `has_prefix = 1`, When `ovt_syntax_parse_unit` runs with no parameter sets, Then the `SyntaxNode` equals `ovt_stream_unit_syntax` for the same unit of `syn_h264_gop60_1080p`; and Given a slice NAL without `active_param_sets_fb`, Then `OVT_E_INVALID_ARG`. 2. Given the bytes of `core/tests/data/container_stream/h264.mpegts` in memory with `copy = 0`, When opened with `ovt_file_open_memory` and indexed, Then the `StreamIndex` equals the file-backed one byte for byte. 3. Given a logger installed with `ovt_set_logger`, When `ovt_log_write(OVT_LOG_WARN, "render", "RND-0001", "x")` is called, Then the callback receives one line in the chapter 07 §7.1.6 format and nothing below `ovt_set_log_level`. 4. Given the fuzz build, When `fuzz_syntax_parse_unit` runs 60 s in CI, Then no finding.
+**Size:** S.
+**Notes / pitfalls:** public header additions: Fable implementer and Fable review (check-in item). `ovt_syntax_parse_unit` is a new parser surface of untrusted bytes (DoD rule 3).
+
+### WI-1.514 — `ovt/color.h` helpers: JSON image and H.273 names (#1362)
+**Goal:** Implement `ovt_color_to_json`, `ovt_color_from_json` and `ovt_color_primaries_name`/`ovt_color_transfer_name`/`ovt_color_matrix_name` as the §12.3.12 comments pin them. Not part of WI-1.240a.
+**Depends on:** WI-0.087, WI-0.088, WI-1.511b.
+**Produces:** the declarations in `core/include/ovt/color.h`; `core/src/color/color_json.cpp` and `core/src/color/h273_names.cpp` (or the existing name table of `ovt info` moved into the core); the `core/ovt_core.map`/`.exports` entries; `core/tests/color/test_color_json.cpp`; the fuzz target `fuzz_color_json` (or a case in the existing `fuzz_json_to_fb` if it can take this root; the PR names the choice); `ovt info` and the Studio HDR panel switched to the helpers where the change is a pure replacement (otherwise a one-line follow-up).
+**Interface:** §12.3.12; §0.5.6; §12.2.1 `tracks[].color`.
+**Steps:** 1. JSON writer and reader over `ovt_ColorDescription`. 2. Name tables. 3. Tests and fuzz target. 4. Consumer switch.
+**Acceptance tests:** 1. Given the `core/tests/data/hdr/hdr_pq.265` description of WI-1.240a acceptance test 1 (#1356), When written with `ovt_color_to_json` and read back with `ovt_color_from_json`, Then the round trip is byte-exact. 2. Given a key of the wrong type, When `ovt_color_from_json` runs, Then `OVT_E_INVALID_ARG` and `ovt_last_error` names the key. 3. Given codes 1/9/12, 1/16/18, 1/9/14 (primaries/transfer/matrix), 2 and 200, When the three name functions run, Then "BT.709", "BT.2020", "PQ", "HLG", "BT.2020-NCL", "Chroma-derived NCL" as `ovt info` prints them, "unspecified" for 2 and "reserved" for 200, never NULL.
+**Size:** S.
+**Notes / pitfalls:** public header additions: Fable implementer and Fable review (check-in item). `ovt_color_from_json` parses untrusted text (DoD rule 3).
+
 ### WI-2.520 — `ovt plugins` and plugin search-path implementation
 **Goal:** Implement `ovt/plugins.h` (§12.3.11) and `ovt plugins` (§12.2.14).
 **Depends on:** WI-1.511, WI-2.150 (plugin registry).

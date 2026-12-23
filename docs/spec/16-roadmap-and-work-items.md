@@ -92,9 +92,9 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
 | **M1.1** | Syntax parsers, container core, skeletons | weeks 1–2 | WI-1.108, WI-1.109, WI-1.110, WI-1.111, WI-1.112, WI-1.113, WI-1.114, WI-1.115, WI-1.116, WI-1.117, WI-1.118, WI-1.119, WI-1.120, WI-1.200, WI-1.201, WI-1.202, WI-1.203, WI-1.204, WI-1.225, WI-1.226, WI-1.227, WI-1.228, WI-1.229, WI-1.231, WI-1.237, WI-1.500, WI-1.501, WI-1.400, WI-1.401, WI-1.402, WI-1.413, WI-1.450, WI-1.466, WI-2.150 (re-phased) |
-| **M1.2** | Index, box decoders, demux, playback decode, surfaces | weeks 3–4 | WI-1.121, WI-1.122, WI-1.123, WI-1.124, WI-1.125, WI-1.129, WI-1.205, WI-1.206, WI-1.207, WI-1.208, WI-1.209, WI-1.210, WI-1.211, WI-1.212, WI-1.213, WI-1.214, WI-1.215, WI-1.216, WI-1.230, WI-2.169 (re-phased), WI-1.403, WI-1.404, WI-1.406, WI-1.407, WI-1.408, WI-1.411, WI-1.451, WI-1.452, WI-1.453 |
+| **M1.2** | Index, box decoders, demux, playback decode, surfaces | weeks 3–4 | WI-1.121, WI-1.122, WI-1.123, WI-1.124, WI-1.125, WI-1.125b, WI-1.125c, WI-1.129, WI-1.205, WI-1.206, WI-1.207, WI-1.208, WI-1.209, WI-1.210, WI-1.211, WI-1.212, WI-1.213, WI-1.214, WI-1.215, WI-1.216, WI-1.230, WI-2.169 (re-phased), WI-1.403, WI-1.404, WI-1.406, WI-1.407, WI-1.408, WI-1.411, WI-1.451, WI-1.452, WI-1.453 |
 | **M1.3** | Derived views, CLI subcommands, picture host, panels | weeks 5–6 | WI-1.130, WI-1.217, WI-1.218, WI-1.219, WI-1.220, WI-1.221, WI-1.222, WI-1.223, WI-1.240a, WI-1.240b, WI-1.224, WI-1.232, WI-1.233, WI-1.234, WI-1.235, WI-2.171 (re-phased), WI-2.172 (re-phased), WI-1.502, WI-1.503, WI-1.504, WI-1.505, WI-1.506, WI-1.507, WI-1.508, WI-1.509, WI-1.128 (sup.), WI-1.126, WI-1.127 (sup.), WI-1.405, WI-1.409, WI-1.410, WI-1.412, WI-1.415, WI-1.453b, WI-1.454, WI-1.454c, WI-1.454d, WI-1.454e, WI-1.455, WI-1.456, WI-1.457, WI-1.457b, WI-1.457c, WI-1.224d, WI-1.224e, WI-1.458, WI-1.459, WI-1.460, WI-1.460b, WI-1.460c, WI-1.460d, WI-1.570, WI-1.572, WI-1.573, WI-1.574 |
-| **M1.4** | HDR GUI, goldens, C API, phase-1 gate | weeks 7–8 | WI-1.461, WI-1.462, WI-1.463, WI-1.463b, WI-1.464, WI-1.465, WI-1.467, WI-1.510, WI-1.511, WI-1.236, WI-1.238, WI-1.239, WI-1.414 (sup.), WI-1.571, WI-1.571b, WI-1.571c, WI-1.575, WI-1.576 |
+| **M1.4** | HDR GUI, goldens, C API, phase-1 gate | weeks 7–8 | WI-1.461, WI-1.462, WI-1.463, WI-1.463b, WI-1.464, WI-1.465, WI-1.467, WI-1.510, WI-1.511, WI-1.513, WI-1.514, WI-1.400b, WI-1.469, WI-1.470, WI-1.236, WI-1.238, WI-1.239, WI-1.414 (sup.), WI-1.571, WI-1.571b, WI-1.571c, WI-1.575, WI-1.576 |
 
 ### 16.1.3 Phase 2 — Look inside blocks
 
@@ -176,7 +176,7 @@ Each phase below states: theme, **entry criterion** (what must be true to start)
 | Milestone | Title | Duration | Work items |
 |---|---|---|---|
 | **M4.1** | Oracles and codec depth (FFmpeg patch, HM plugin, verify) | weeks 1–3 | WI-4.100, WI-4.101, WI-4.102, WI-4.103, WI-4.104, WI-4.105, WI-4.106, WI-4.107, WI-4.108, WI-4.109, WI-4.110, WI-4.111, WI-4.112, WI-2.521d, WI-4.543, WI-4.595, WI-4.596, WI-4.596b |
-| **M4.2** | Matroska, MPEG-TS, DASH/HLS, HEIF, container depth | weeks 3–5 | WI-4.200, WI-4.201, WI-4.202, WI-4.202b, WI-4.202c, WI-4.202d, WI-4.203, WI-4.204, WI-4.205, WI-4.206, WI-4.207, WI-4.208, WI-4.209, WI-4.210, WI-4.211, WI-4.212, WI-4.212b, WI-4.213, WI-4.214, WI-4.215, WI-4.217, WI-4.597 |
+| **M4.2** | Matroska, MPEG-TS, DASH/HLS, HEIF, container depth | weeks 3–5 | WI-4.200, WI-4.201, WI-4.202, WI-4.202b, WI-4.202c, WI-4.202d, WI-4.202e, WI-4.203, WI-4.204, WI-4.205, WI-4.206, WI-4.207, WI-4.208, WI-4.209, WI-4.210, WI-4.211, WI-4.212, WI-4.212b, WI-4.213, WI-4.214, WI-4.215, WI-4.217, WI-4.597 |
 | **M4.3** | Python package, Linux HDR, HDR scopes and dynamic metadata | weeks 5–7 | WI-4.540, WI-4.541, WI-4.541b, WI-4.542, WI-4.545, WI-4.546, WI-4.216, WI-4.216b, WI-1.460e, WI-4.310 (sup.), WI-4.544, WI-4.450, WI-4.451, WI-4.452, WI-4.453, WI-4.454, WI-4.455, WI-4.456, WI-4.457, WI-4.459, WI-4.470 |
 | **M4.4** | Metric extensions, sidecar, phase-4 gate | weeks 7–9 | WI-4.300, WI-4.301, WI-4.302, WI-4.303, WI-4.304, WI-4.304b, WI-4.305, WI-4.306, WI-4.307, WI-4.308, WI-4.309, WI-4.598, WI-4.599 |
 
@@ -432,7 +432,7 @@ Chapter 0 §0.8 lists "playback decode (HW + SW)" in phase 1; chapter 7 numbered
 
 One row per work item (the count is kept in the "Scheduled WIs per phase" line below; `tools/check_wi_refs.py --table` prints it). "Chapter §ref" names the chapter and the section that holds the WI block. "Phase" is the **scheduled** phase; where it differs from the phase digit in the id, the numbered phase is given in parentheses (§16.3.11, §16.3.12). "Depends on" lists concrete WI ids only — every prose or wildcard dependency of the chapters has been resolved (the same resolution is written into the chapter's `**Depends on:**` line) and every id below exists in §16.4. Ids mentioned in a chapter's dependency line only to state ownership (for example "the Linux host is added by WI-4.450") are not dependencies and are not listed. Ranges in the chapters (`WI-1.205–1.216`) are expanded. Superseded WIs keep their row so that references stay resolvable; nobody implements them. Rows are sorted by the phase digit of the id, then by id.
 
-Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 159, 2 → 70, 3 → 34, 4 → 87, A → 36 (total 477 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
+Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" counts under A): 0 → 91, 1 → 166, 2 → 70, 3 → 34, 4 → 89, A → 36 (total 486 rows including WI-4.470; 14 superseded, 56 reduced — not recounted; phase counts refreshed 2026-12-06 from the rows below). The `FRs` column is **derived** from chapter 4 §4.17 (inverse mapping; a superseded WI shows `—`); the milestone-order rule of §16.2.5 holds for every row.
 
 | WI | Chapter §ref | Title | Size | Phase | Milestone | Depends on (concrete ids only) | FRs (chapter 4 §4.17) |
 |---|---|---|---|---|---|---|---|
@@ -554,7 +554,9 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.123 | 7 §7.8 | H.265 RPS/RefPicList integration into the index | M | 1 | M1.2 | WI-1.121, WI-1.115 | FR-DEC-003 |
 | WI-1.123b | 7 §7.8 | H.265 C.5.2 output model: pictures discarded by `NoOutputOfPriorPicsFlag` (follow-up to WI-1.123, §16.2.6, #1066) | S | 1 | M1.2 | WI-1.123 | — |
 | WI-1.124 | 7 §7.8 | AV1 slot model integration (hidden frames, show_existing, operating points) | M | 1 | M1.2 | WI-1.121, WI-1.119 | FR-DEC-004 |
-| WI-1.125 | 7 §7.8 | Incremental/cancellable indexing, lazy header trees, performance test | M | 1 | M1.2 | WI-1.121, WI-1.512 | FR-SYN-016, NFR-001 |
+| WI-1.125 | 7 §7.8 | Incremental/cancellable indexing, lazy header trees (part a, §16.2.6, #1361) | M | 1 | M1.2 | WI-1.121, WI-1.512 | FR-SYN-016, NFR-001 |
+| WI-1.125b | 7 §7.8 | Incremental/cancellable indexing: arena audit and performance test (part b of WI-1.125, §16.2.6, PR #735) | S | 1 | M1.2 | WI-1.125, WI-1.100 | FR-SYN-016, NFR-001 |
+| WI-1.125c | 7 §7.8 | §12.3.8 frame-level accessors and `IndexSummary` (part c of WI-1.125, §16.2.6, #1361) | S | 1 | M1.2 | WI-1.125, WI-1.125b, WI-1.121, WI-0.088 | FR-SYN-016, FR-API-002 |
 | WI-1.126 | 7 §7.8 | `trace_headers` diff tool and golden-test infrastructure (reduced, §16.3; part a, §16.2.6, #908) | M | 1 | M1.3 | WI-1.106, WI-1.504, WI-0.555 | — |
 | WI-1.126b | 7 §7.8 | `syntax_trace_golden` for the generated Annex B `syn_*` streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126 | — |
 | WI-1.126c | 7 §7.8 | `syntax_trace_golden` for container-carried H.264/HEVC streams (follow-up to WI-1.126, §16.2.6) | S | 1 | M1.3 | WI-1.126, WI-1.126b, WI-1.572, WI-1.131 | — |
@@ -614,6 +616,7 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.238 | 8 §8.10 | Add fuzz targets for every container parser and generated per-decoder fuzzers (reduced, §16.3) | M | 1 | M1.4 | WI-1.224, WI-1.229, WI-1.231, WI-1.230 | FR-CNT-106 |
 | WI-1.239 | 8 §8.10 | Add performance tests and the perf corpus generator (reduced, §16.3) | S | 1 | M1.4 | WI-1.218, WI-1.230 | FR-CNT-018 |
 | WI-1.400 | 10 §10.11 | Create `libovt-render` skeleton and libplacebo build integration (reduced, §16.3) | M | 1 | M1.1 | WI-0.001, WI-0.015, WI-0.017 | — |
+| WI-1.400b | 10 §10.11 | `libovt-render` logs through `ovt_log_write` (follow-up to WI-1.400, §16.2.6, #1362) | S | 1 | M1.4 | WI-1.513, WI-1.400 | — |
 | WI-1.401 | 10 §10.11 | Implement `Picture` upload and `pl_frame` construction | M | 1 | M1.1 | WI-1.400, WI-1.413 | FR-PLN-002 |
 | WI-1.402 | 10 §10.11 | H.273 → libplacebo colour mapping | S | 1 | M1.1 | WI-1.400 | FR-HDR-001, FR-HDR-005, FR-MAC-009 |
 | WI-1.403 | 10 §10.11 | Target frames, tone/gamut mapping, dithering options | M | 1 | M1.2 | WI-1.401, WI-1.402 | FR-HDR-003, FR-HDR-004, FR-HDR-008, FR-PLN-101 |
@@ -638,8 +641,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.454c | 11 §11.10 | File chooser and recent files (follow-up to WI-1.454, §16.2.6) | M | 1 | M1.3 | WI-1.454, WI-1.466 | — |
 | WI-1.454d | 11 §11.10 | File menu actions and recovery (follow-up to WI-1.454c, §16.2.6) | M | 1 | M1.3 | WI-1.454c | — |
 | WI-1.454e | 11 §11.10 | Switch the active file and Close All (follow-up to WI-1.454d, §16.2.6, #1353) | S | 1 | M1.3 | WI-1.454d | — |
-| WI-1.455 | 11 §11.10 | Timeline panel | L | 1 | M1.3 | WI-1.452, WI-1.453 | FR-DEC-009, FR-GUI-003, FR-GUI-004, FR-GUI-005, FR-GUI-017, FR-GUI-020 |
-| WI-1.456 | 11 §11.10 | Picture panel (EMBEDDED mode): zoom/pan, planes, probe, selection rect | L | 1 | M1.3 | WI-1.405, WI-1.452 | FR-DEC-009, FR-DEC-014, FR-GUI-007, FR-GUI-009, FR-HDR-007, FR-PLN-004, FR-PLN-006 |
+| WI-1.455 | 11 §11.10 | Timeline panel | L | 1 | M1.3 | WI-1.452, WI-1.453 | FR-GUI-003, FR-GUI-004, FR-GUI-005, FR-GUI-017, FR-GUI-020 |
+| WI-1.456 | 11 §11.10 | Picture panel (EMBEDDED mode): zoom/pan, planes, probe, selection rect | L | 1 | M1.3 | WI-1.405, WI-1.452 | FR-DEC-014, FR-GUI-007, FR-GUI-009, FR-HDR-007, FR-PLN-004, FR-PLN-006 |
 | WI-1.457 | 11 §11.10 | Syntax tree panel | M | 1 | M1.3 | WI-1.452, WI-1.130, WI-1.108, WI-1.112, WI-1.116 | FR-GUI-012, FR-GUI-013, FR-GUI-102, FR-SYN-015, FR-SYN-017 |
 | WI-1.457b | 11 §11.10 | Syntax panel over lazily indexed units (follow-up to WI-1.457, §16.2.6) | S | 1 | M1.3 | WI-1.457, WI-1.125 | — |
 | WI-1.457c | 11 §11.10 | Syntax panel lazy-tree interaction script (split from WI-1.457b, §16.2.6, #1307) | S | 1 | M1.3 | WI-1.457b, WI-1.125 | — |
@@ -659,6 +662,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.466 | 11 §11.10 | Keyboard map, Go to dialog, Preferences dialog | S | 1 | M1.1 | WI-1.450 | FR-GUI-006, FR-GUI-008, FR-GUI-023, FR-GUI-024, NFR-023, NFR-035 |
 | WI-1.467 | 11 §11.10 | Spec reference popup (Syntax + Diagnostics) | S | 1 | M1.4 | WI-1.457, WI-1.453, WI-1.466 | FR-GUI-026 |
 | WI-1.468 | 11 §11.10 | Picture panel decode feed and `Tone-mapped` badge (#1079) | S | 1 | M1.4 | WI-1.456, WI-2.171, WI-1.463 | FR-HDR-007 |
+| WI-1.469 | 11 §11.10 | Frame navigation actions and toolbar stepping (#1368, #1369) | M | 1 | M1.4 | WI-1.452, WI-1.455, WI-1.466, WI-1.468 | FR-DEC-009, FR-GUI-005, FR-GUI-014 |
+| WI-1.470 | 11 §11.10 | Playback at 1× (#1368) | M | 1 | M1.4 | WI-1.468, WI-2.171, WI-1.469 | FR-DEC-009 |
 | WI-1.500 | 12 §12.6 | CLI skeleton with CLI11, global options, exit codes, envelope writers | M | 1 | M1.1 | WI-0.000, WI-0.083 | FR-CLI-001, FR-CLI-003, FR-CLI-010, FR-CLI-011, FR-CLI-012, FR-CLI-015, FR-CLI-101, FR-CLI-102, FR-CLI-103, FR-CLI-105, FR-CLI-106, FR-CLI-107, FR-CLI-108, FR-CLI-109, FR-GEN-006, FR-LNX-007, NFR-025, NFR-035 |
 | WI-1.501 | 12 §12.6 | JSON Schema generation from FlatBuffers schemas | S | 1 | M1.1 | WI-1.500 | FR-CLI-002, NFR-027 |
 | WI-1.502 | 12 §12.6 | `ovt info` | S | 1 | M1.3 | WI-1.500, WI-1.217, WI-1.121, WI-1.223 | — |
@@ -677,6 +682,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-1.511 | 12 §12.6 | C API headers, visibility, version script and `api_example.c` (part a, §16.2.6, #882) | M | 1 | M1.4 | WI-1.130, WI-1.224, WI-1.234, WI-1.512 | FR-API-001, FR-API-002, FR-API-003, FR-API-005, FR-API-009, FR-API-010, FR-GEN-001, NFR-011, NFR-027 |
 | WI-1.511b | 12 §12.6 | `OVT_NOEXCEPT` on every C declaration, boundary-guard sweep and the `check_c_api.py --sources` lint (follow-up to WI-1.511, §16.2.6) | S | 1 | M1.4 | WI-1.511 | FR-API-002, FR-API-005, NFR-011 |
 | WI-1.512 | 12 §12.6 | `ovt_Job` implementation and cancellation plumbing (reduced, §16.3) | S | 0 (numbered 1) | M0.2 | WI-0.000 | FR-API-004, FR-API-006, FR-CLI-011, NFR-007, NFR-011 |
+| WI-1.513 | 12 §12.6 | Remaining §12.3 entry points: `ovt_syntax_parse_unit`, `ovt_file_open_memory`, `ovt_log_write` (#1362) | S | 1 | M1.4 | WI-1.511b, WI-1.130, WI-1.100, WI-1.512, WI-0.088 | FR-API-006, FR-API-002, FR-SYN-001 |
+| WI-1.514 | 12 §12.6 | `ovt/color.h` helpers: JSON image and H.273 names (#1362) | S | 1 | M1.4 | WI-0.087, WI-0.088, WI-1.511b | FR-HDR-002, FR-API-002 |
 | WI-1.570 | 14 §14.12 | Golden suite: BitReader and splitters | M | 1 | M1.3 | WI-0.556, WI-0.557, WI-1.107, WI-1.226, WI-1.227, WI-1.231 | FR-SYN-001 |
 | WI-1.571 | 14 §14.12 | Golden suite: ISOBMFF reader (part a, §16.2.6) | L | 1 | M1.4 | WI-0.564, WI-1.221, WI-1.224 | FR-CNT-003 |
 | WI-1.571b | 14 §14.12 | Golden suite: ISOBMFF derived views against mp4ff and the MP4Box `-dnal` golden (part b of WI-1.571, §16.2.6) | M | 1 | M1.4 | WI-1.571, WI-1.219, WI-1.220, WI-1.221 | FR-CNT-003 |
@@ -827,8 +834,9 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.202 | 8 §8.10 | Build the Matroska model: tracks, colour/HDR, DV block additions, sample table; EBML diagnostics `CNT-EBML-0006`…`0008` incl. mandatory missing (#1213) (part a, §16.2.6, #1266) | M | 4 | M4.2 | WI-4.201, WI-1.208, WI-1.223 | — |
 | WI-4.202b | 8 §8.10 | Matroska sample table, lacing, Cues and the block-additions RPU probe (part b of WI-4.202, §16.2.6, #1266) | M | 4 | M4.2 | WI-4.202 | — |
 | WI-4.202c | 8 §8.10 | `CodecPrivate` through the group C decoders (part c of WI-4.202, §16.2.6, #1265, #1266) | S | 4 | M4.2 | WI-4.202 | — |
-| WI-4.202d | 8 §8.10 | Attach the decoded `CodecPrivate` nodes under their element (part d of WI-4.202, §16.2.6, #1347) | S | 4 | M4.2 | WI-4.202c | — |
-| WI-4.203 | 8 §8.10 | Matroska goldens and demux integration | S | 4 | M4.2 | WI-4.202, WI-1.232 | FR-CNT-015 |
+| WI-4.202d | 8 §8.10 | Attach the decoded `CodecPrivate` nodes under their element (part d of WI-4.202, §16.2.6, #1347) | S | 4 | M4.2 | WI-4.202c, WI-4.202e | — |
+| WI-4.202e | 8 §8.10 | Matroska `Reader` (part e of WI-4.202, §16.2.6, #1358) | M | 4 | M4.2 | WI-4.201, WI-4.202, WI-4.202b, WI-4.202c | — |
+| WI-4.203 | 8 §8.10 | Matroska goldens and demux integration | S | 4 | M4.2 | WI-4.202, WI-4.202e, WI-1.232 | FR-CNT-015 |
 | WI-4.204 | 8 §8.10 | Implement MPEG-TS packet sync and packet/adaptation-field decoding | M | 4 | M4.2 | WI-1.200 | FR-CNT-016 |
 | WI-4.205 | 8 §8.10 | Implement PSI/SI table parsing (PAT, PMT, CAT, descriptors; DVB SDT/EIT/TDT read-only) | M | 4 | M4.2 | WI-4.204 | — |
 | WI-4.206 | 8 §8.10 | Implement PES reassembly, the TS `SampleTable` and the PCR/PTS/DTS timing table | M | 4 | M4.2 | WI-4.205, WI-1.226 | — |
@@ -844,7 +852,8 @@ Scheduled WIs per phase (the Phase column, so a row marked "A (numbered 0)" coun
 | WI-4.214b | 8 §8.10 | Phase-4 hand decoders: 3GPP asset, QuickTime and vendor boxes (follow-up to WI-4.214, §16.2.6) | S | 4 | M4.2 | WI-4.214, WI-1.216 | — |
 | WI-4.214c | 8 §8.10 | Phase-4 hand decoders: MP4Box/mp4ff goldens (follow-up to WI-4.214, §16.2.6; needs MP4Box on the Mini) | S | 4 | M4.2 | WI-4.214, WI-4.214b | — |
 | WI-4.214d | 8 §8.10 | Phase-4 hand decoders: fixtures and goldens for the fourccs absent from the corpus, CTA mp4box.js golden (follow-up to WI-4.214, §16.2.6) | S | 4 | M4.2 | WI-4.214c | — |
-| WI-4.215 | 8 §8.10 | Container-backed analysis path: Role B (TS, Matroska) integration and `codec_private` hand-over | S | 4 | M4.2 | WI-4.202, WI-4.206, WI-1.233 | — |
+| WI-4.215 | 8 §8.10 | Container-backed analysis path: `codec_private` hand-over (part a, §16.2.6, #1358) | S | 4 | M4.2 | WI-1.233 | — |
+| WI-4.215b | 8 §8.10 | Container-backed analysis path: Role B (TS, Matroska) integration and TS `track_info()` (part b of WI-4.215, §16.2.6, #1358) | M | 4 | M4.2 | WI-4.215, WI-4.202e, WI-4.206 | — |
 | WI-4.216 | 8 §8.10 | Container panel exports and Python bindings for container views (reduced, §16.3) (part a, §16.2.6, #1304) | S | 4 | M4.3 | WI-1.235, WI-1.503, WI-4.540 | — |
 | WI-4.216b | 8 §8.10 | `ovt_container_edit_list`, `ovt_container_ts_timing`, `ovt probe --edits` (part b of WI-4.216, §16.2.6, #1304; public header) | M | 4 | M4.3 | WI-4.216, WI-1.220, WI-4.206 | — |
 | WI-4.217 | 8 §8.10 | Run the §8.4.6 sync-sample probe over non-ISOBMFF SampleTables (Matroska, MPEG-TS) (#1312) | M | 4 | M4.2 | WI-4.202b, WI-4.206, WI-1.240a | — |
