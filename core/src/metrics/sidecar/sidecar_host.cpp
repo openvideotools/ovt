@@ -557,9 +557,11 @@ Result<void> SidecarHost::spawn() {
   }
   pid_ = pid;
   io_fd_ = sv[0];
-  // Our end is non-blocking: macOS does not honour MSG_DONTWAIT on AF_UNIX sockets, so send() could block (R4).
-  (void)::fcntl(io_fd_, F_SETFL, ::fcntl(io_fd_, F_GETFL) | O_NONBLOCK);  // NOLINT(cppcoreguidelines-pro-type-vararg)
   stderr_fd_ = ep[0];
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): non-blocking, as macOS ignores MSG_DONTWAIT on AF_UNIX (R4)
+  if (const int fl = ::fcntl(io_fd_, F_GETFL); fl < 0 || ::fcntl(io_fd_, F_SETFL, fl | O_NONBLOCK) != 0) {
+    return Result<void>::error(OVT_E_IO, "sidecar " + id() + ": cannot make its socket non-blocking");
+  }
   OVT_LOG(ovt::log::Level::Debug, kModule, "sidecar {} started as pid {}", id(), pid_);
   return Result<void>::ok();
 }
@@ -834,14 +836,17 @@ Result<void> SidecarHost::send(const json& message, Clock::time_point deadline, 
     if (n < 0 && errno == EINTR) {
       continue;
     }
-    if (n < 0 && (errno == EAGAIN || errno == ENOBUFS)) {  // EAGAIN == EWOULDBLOCK; macOS AF_UNIX: ENOBUFS
+    if (n < 0 && (errno == EAGAIN || errno == ENOBUFS)) {  // EAGAIN == EWOULDBLOCK
+      // macOS AF_UNIX gives ENOBUFS yet still polls writable: wait a fixed 2 ms step there instead of spinning.
+      const bool nobufs = errno == ENOBUFS;
       const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
       if (left.count() <= 0) {
         auto f = fail(timeout_code, timeout_text);
         return Result<void>::error(f.status(), f.message());
       }
       pollfd p{io_fd_, POLLOUT, 0};
-      (void)::poll(&p, 1, static_cast<int>(std::min<std::chrono::milliseconds::rep>(left.count(), 60000)));
+      (void)::poll(nobufs ? nullptr : &p, nobufs ? 0 : 1,
+                   static_cast<int>(std::min<std::chrono::milliseconds::rep>(left.count(), nobufs ? 2 : 60000)));
       continue;
     }
     if (n <= 0) {

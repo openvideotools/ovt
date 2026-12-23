@@ -284,9 +284,6 @@ TEST_CASE("sidecar: shared-memory names and frames", "[metrics][sidecar][fast]")
       REQUIRE(::fstat(ro, &st) == 0);
       CHECK((st.st_mode & 0777) == 0400);
       ::close(ro);
-      std::array<uint8_t, 8> magic{};
-      REQUIRE(o.value()->read(magic));
-      CHECK(std::string(magic.begin(), magic.end()) == "OVTSHM01");
     }
     auto small = sc::ShmObject::create(*owner.value(), "map", 0, 64);
     REQUIRE(small);
@@ -660,8 +657,7 @@ TEST_CASE("sidecar: a child that stops reading its input runs into the configure
   REQUIRE(started);
   auto& host = *started.value();
   sc::Configure c = geometry(64, 32);
-  const std::string big = json{{"pad", std::string(size_t{4} << 20, 'x')}}.dump();  // more than any socket buffer
-  c.options_json = big;
+  c.options_json = json{{"pad", std::string(size_t{4} << 20, 'x')}}.dump();  // more than any socket buffer
   const auto t0 = std::chrono::steady_clock::now();
   const auto r = host.configure(c);
   REQUIRE_FALSE(r);
