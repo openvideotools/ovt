@@ -44,9 +44,9 @@ The `golden_isobmff_<oracle>_<id>` tests compare `ovt probe` with each golden th
 (chapter 8 §8.9.2). The rows above say which boxes an oracle does not list; the rows below are documented
 differences between OVT and one oracle, suppressed per `(oracle, path, field)`: the golden value is used for that
 field. `field` is `offset`, `size`, `header_length`, `fields.<name>`, or `box`: a golden box that OVT does not
-list under that path is copied into OVT's side (and listed on stderr); without such a row it fails the test. A row that suppresses nothing fails the
-test, so this table cannot rot. Fields an oracle prints and OVT does not decode are not compared (§8.9.2 rule 3);
-the test lists them on stderr.
+list under that path is copied into OVT's side (and listed on stderr); without such a row it fails the test. A
+row that suppresses nothing (the values now agree, or nothing matches) fails the test, so this table cannot rot.
+Fields an oracle prints and OVT does not decode are not compared (§8.9.2 rule 3); the test lists them on stderr.
 
 | oracle | id | path | field | reason |
 |---|---|---|---|---|
