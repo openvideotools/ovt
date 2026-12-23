@@ -21,6 +21,7 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <locale>
 #include <map>
 #include <memory>
 #include <span>
@@ -392,6 +393,40 @@ TEST_CASE("stats CSV: bin order and spelling, and the empty area field of a qp_h
   hist.add(*flatbuffers::GetRoot<ovt::fb::FrameAnalysis>(qp_only.data()));
   CHECK(ovt::analysis::stats_csv(hist) == "histogram,bin,count,area_pct\nqp,27,153,\nqp,30,7,\n");
   CHECK(ovt::analysis::stats_csv(StatsAggregator{}) == "histogram,bin,count,area_pct\n");
+}
+
+namespace {
+
+// A numpunct that groups thousands with an apostrophe and uses ',' as the decimal point.
+class GroupingPunct final : public std::numpunct<char> {
+ protected:
+  [[nodiscard]] char do_thousands_sep() const override { return '\''; }
+  [[nodiscard]] char do_decimal_point() const override { return ','; }
+  [[nodiscard]] std::string do_grouping() const override { return "\3"; }
+};
+
+}  // namespace
+
+TEST_CASE("stats CSV: the writer ignores the stream's locale", "[fast][stats]") {
+  ovt::fb::FrameAnalysisT fa;
+  fa.schema_version = 1;
+  fa.qp_hist.assign(52, 0);
+  fa.qp_hist[27] = 1234567;  // a count of 1000 or more, which a grouping locale would print as 1'234'567
+  const Bytes bytes = pack(fa);
+  StatsAggregator stats;
+  stats.add(*flatbuffers::GetRoot<ovt::fb::FrameAnalysis>(bytes.data()));
+  const Bytes rich = pack(rich_frame(0));
+  for (int i = 0; i < 400; ++i) {  // 400 frames: block counts in the thousands and fractional percentages
+    stats.add(*flatbuffers::GetRoot<ovt::fb::FrameAnalysis>(rich.data()));
+  }
+
+  std::ostringstream grouped;
+  grouped.imbue(std::locale(std::locale::classic(), new GroupingPunct));  // the locale owns the facet
+  ovt::analysis::write_stats_csv(grouped, stats);
+  const std::string expected = ovt::analysis::stats_csv(stats);
+  CHECK(grouped.str() == expected);
+  CHECK(expected.find("\nqp,27,1234567,") != std::string::npos);
+  CHECK(expected.find('\'') == std::string::npos);
 }
 
 TEST_CASE("stats CSV: percentages in the §12.1.4 number form", "[fast][stats]") {

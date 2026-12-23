@@ -362,7 +362,8 @@ void write_stats_csv(std::ostream& out, const StatsAggregator& stats) {
     std::vector<StatsRow> rows = table.rows;
     std::ranges::stable_sort(rows, {}, [chart](const StatsRow& row) { return csv_order(chart, row.key); });
     for (const StatsRow& row : rows) {
-      out << histogram_name(chart) << ',' << bin_text(chart, row.key) << ',' << row.count << ',';
+      // std::to_string, not operator<<: the stream's locale must not group or localise the count (#1288 point 3).
+      out << histogram_name(chart) << ',' << bin_text(chart, row.key) << ',' << std::to_string(row.count) << ',';
       if (table.total_area_cells != 0) {
         out << percent_text(table.percent(row, StatsNorm::Area));
       }
