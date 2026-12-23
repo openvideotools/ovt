@@ -217,6 +217,56 @@ struct PlanTarget {
   bool float_rgb = false;      // the RGB plan of a matrix outside 0/1/9: zimg straight to float R'G'B' (#1314)
 };
 
+// Step 2 with the own box filter: `v` scaled to w x h into `buf`.
+PictureView area_scale(const PictureView& v, uint32_t w, uint32_t h, std::array<std::vector<uint8_t>, 3>& buf) {
+  PictureView next = v;
+  set_geometry(next, w, h, v.chroma_format);
+  for (uint8_t p = 0; p < v.planes(); ++p) {
+    const size_t row = static_cast<size_t>(next.plane_w.at(p)) * v.sample_bytes;
+    buf.at(p).assign(row * next.plane_h.at(p), 0);
+    AreaPlane ap;
+    ap.src = v.data.at(p);
+    ap.src_stride = v.stride.at(p);
+    ap.src_w = v.plane_w.at(p);
+    ap.src_h = v.plane_h.at(p);
+    ap.dst = buf.at(p).data();
+    ap.dst_stride = static_cast<ptrdiff_t>(row);
+    ap.dst_w = next.plane_w.at(p);
+    ap.dst_h = next.plane_h.at(p);
+    ap.sample_bytes = v.sample_bytes;
+    resample_area(ap);
+    next.data.at(p) = buf.at(p).data();
+    next.stride.at(p) = static_cast<ptrdiff_t>(row);
+  }
+  return next;
+}
+
+// Step 4 ahead of the graph: `v` promoted to `target` bits into `buf`.
+PictureView promote(const PictureView& v, uint8_t target, std::array<std::vector<uint8_t>, 3>& buf) {
+  PictureView next = v;
+  next.bit_depth = target;
+  next.sample_bytes = static_cast<uint8_t>(bytes_for(target));
+  for (uint8_t p = 0; p < v.planes(); ++p) {
+    const size_t row = static_cast<size_t>(v.plane_w.at(p)) * next.sample_bytes;
+    buf.at(p).assign(row * v.plane_h.at(p), 0);
+    PlaneConvert c;
+    c.src = v.data.at(p);
+    c.src_stride = v.stride.at(p);
+    c.src_bytes = v.sample_bytes;
+    c.src_depth = v.bit_depth;
+    c.dst = buf.at(p).data();
+    c.dst_stride = static_cast<ptrdiff_t>(row);
+    c.dst_bytes = next.sample_bytes;
+    c.dst_depth = target;
+    c.width = v.plane_w.at(p);
+    c.height = v.plane_h.at(p);
+    convert_bit_depth(c);
+    next.data.at(p) = buf.at(p).data();
+    next.stride.at(p) = static_cast<ptrdiff_t>(row);
+  }
+  return next;
+}
+
 Result<void> plan_stream(const NormalizeConfig& cfg, const PlanTarget& tgt, ZimgGraphCache& cache, const PictureView& v,
                          const ovt_ColorDescription& col, uint8_t work_depth, StreamPlan& sp) {
   const ovt_ColorDescription& target = tgt.color;
@@ -329,6 +379,31 @@ PlanTarget rgb_target(const NormalizeConfig& cfg, PlanTarget t) {
   return t;
 }
 
+// The chroma_upsample rules of §9.2.4 step 3 for the requested domains: a subsampling mismatch is refused only when
+// CodeValue output is requested (or one side is grey), and `never` refuses an RGB-like domain on subsampled input.
+Result<void> check_chroma_rules(const NormalizeConfig& cfg, const PictureView& r, const PictureView& d) {
+  const bool always = cfg.chroma_upsample == "always";
+  const bool wants_code = (cfg.domains & bit_of(OVT_METRIC_DOMAIN_CODE_VALUE)) != 0;
+  const bool wants_rgb = (cfg.domains & kRgbDomains) != 0;
+  const bool grey_mismatch = (r.chroma_format == 0) != (d.chroma_format == 0);
+  if (r.chroma_format != d.chroma_format && !always && (wants_code || grey_mismatch)) {
+    return Result<void>::error(OVT_E_UNSUPPORTED, "VQ-NORM-0003: chroma formats differ (" +
+                                                      std::to_string(r.chroma_format) + " vs " +
+                                                      std::to_string(d.chroma_format) +
+                                                      "); set chroma_upsample.enabled = always to compare in 4:4:4");
+  }
+  if (always && (r.chroma_format == 0 || d.chroma_format == 0)) {
+    return Result<void>::error(OVT_E_UNSUPPORTED,
+                               "chroma_upsample.enabled = always needs both streams to have chroma planes");
+  }
+  const auto subsampled = [](uint8_t c) { return c == 1 || c == 2; };
+  if (wants_rgb && cfg.chroma_upsample == "never" && (subsampled(r.chroma_format) || subsampled(d.chroma_format))) {
+    return Result<void>::error(OVT_E_UNSUPPORTED,
+                               "chroma_upsample.enabled = never, but an RGB-like working domain needs 4:4:4");
+  }
+  return Result<void>::ok();
+}
+
 }  // namespace
 
 Result<NormalizeConfig> normalize_config_from_json(const Json& resolved) {
@@ -407,21 +482,9 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
   }
   const PictureView& r = ref_c.value();
   const PictureView& d = dist_c.value();
-  const bool always = cfg.chroma_upsample == "always";
-  const bool wants_code = (cfg.domains & bit_of(OVT_METRIC_DOMAIN_CODE_VALUE)) != 0;
   const bool wants_rgb = (cfg.domains & kRgbDomains) != 0;
-  const bool grey_mismatch = (r.chroma_format == 0) != (d.chroma_format == 0);
-  if (r.chroma_format != d.chroma_format && !always && (wants_code || grey_mismatch)) {
-    return R::error(OVT_E_UNSUPPORTED, "VQ-NORM-0003: chroma formats differ (" + std::to_string(r.chroma_format) +
-                                           " vs " + std::to_string(d.chroma_format) +
-                                           "); set chroma_upsample.enabled = always to compare in 4:4:4");
-  }
-  if (always && (r.chroma_format == 0 || d.chroma_format == 0)) {
-    return R::error(OVT_E_UNSUPPORTED, "chroma_upsample.enabled = always needs both streams to have chroma planes");
-  }
-  const auto subsampled = [](uint8_t c) { return c == 1 || c == 2; };
-  if (wants_rgb && cfg.chroma_upsample == "never" && (subsampled(r.chroma_format) || subsampled(d.chroma_format))) {
-    return R::error(OVT_E_UNSUPPORTED, "chroma_upsample.enabled = never, but an RGB-like working domain needs 4:4:4");
+  if (auto ok = check_chroma_rules(cfg, r, d); !ok) {
+    return R::error(ok.status(), ok.message());
   }
   auto depths = resolve_bit_depth(cfg.bit_depth_rule, cfg.fixed_depth, r.bit_depth, d.bit_depth);
   if (!depths) {
@@ -512,51 +575,11 @@ Result<void> NormalizationPipeline::normalize_one(const PictureView& in, const s
   }
   PictureView v = v0;
   if (target > v.bit_depth) {  // step 4 before the graph when the stream is promoted
-    PictureView next = v;
-    next.bit_depth = target;
-    next.sample_bytes = static_cast<uint8_t>(bytes_for(target));
-    for (uint8_t p = 0; p < v.planes(); ++p) {
-      const size_t row = static_cast<size_t>(v.plane_w.at(p)) * next.sample_bytes;
-      out.promoted_.at(p).assign(row * v.plane_h.at(p), 0);
-      PlaneConvert c;
-      c.src = v.data.at(p);
-      c.src_stride = v.stride.at(p);
-      c.src_bytes = v.sample_bytes;
-      c.src_depth = v.bit_depth;
-      c.dst = out.promoted_.at(p).data();
-      c.dst_stride = static_cast<ptrdiff_t>(row);
-      c.dst_bytes = next.sample_bytes;
-      c.dst_depth = target;
-      c.width = v.plane_w.at(p);
-      c.height = v.plane_h.at(p);
-      convert_bit_depth(c);
-      next.data.at(p) = out.promoted_.at(p).data();
-      next.stride.at(p) = static_cast<ptrdiff_t>(row);
-    }
-    v = next;
+    v = promote(v, target, out.promoted_);
   }
   const uint32_t in_bytes = v.sample_bytes;
   if (plan.area) {  // step 2, own box filter
-    PictureView next = v;
-    set_geometry(next, plan.area_w, plan.area_h, v.chroma_format);
-    for (uint8_t p = 0; p < v.planes(); ++p) {
-      const size_t row = static_cast<size_t>(next.plane_w.at(p)) * in_bytes;
-      out.area_.at(p).assign(row * next.plane_h.at(p), 0);
-      AreaPlane ap;
-      ap.src = v.data.at(p);
-      ap.src_stride = v.stride.at(p);
-      ap.src_w = v.plane_w.at(p);
-      ap.src_h = v.plane_h.at(p);
-      ap.dst = out.area_.at(p).data();
-      ap.dst_stride = static_cast<ptrdiff_t>(row);
-      ap.dst_w = next.plane_w.at(p);
-      ap.dst_h = next.plane_h.at(p);
-      ap.sample_bytes = in_bytes;
-      resample_area(ap);
-      next.data.at(p) = out.area_.at(p).data();
-      next.stride.at(p) = static_cast<ptrdiff_t>(row);
-    }
-    v = next;
+    v = area_scale(v, plan.area_w, plan.area_h, out.area_);
   }
   bool float_out = false;
   if (plan.graph) {  // steps 2, 3, 5, 6 through zimg

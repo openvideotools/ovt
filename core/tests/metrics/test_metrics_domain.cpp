@@ -375,11 +375,11 @@ NormalizeConfig domain_config(const std::string& json, uint32_t domains) {
   return cfg.value();
 }
 
-float sample(const ovt_MetricPlanes& mp, uint8_t plane, uint32_t i) {
+double sample(const ovt_MetricPlanes& mp, uint8_t plane, uint32_t i) {
   float v = 0.0F;
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index)
   std::memcpy(&v, mp.data[plane] + (static_cast<size_t>(i) * sizeof(float)), sizeof v);
-  return v;
+  return static_cast<double>(v);
 }
 
 constexpr uint32_t kCode = 1U << OVT_METRIC_DOMAIN_CODE_VALUE;
@@ -418,7 +418,7 @@ TEST_CASE("metrics_domain_pipeline: chroma_upsample = auto brings RGB-like domai
   CHECK(close_rel(sample(d.planes(), 1, 3), pu21_encode(nits), 1e-4, 0.0));
   REQUIRE(pipe.value().normalize_pair(a.view, a.view, r, d, OVT_METRIC_DOMAIN_ICTCP).has_value());
   CHECK(close_rel(sample(d.planes(), 0, 5), ictcp_from_linear(nits, nits, nits)[0], 1e-4, 0.0));
-  CHECK(std::abs(sample(d.planes(), 1, 5)) < 1e-4F);
+  CHECK(std::abs(sample(d.planes(), 1, 5)) < 1e-4);
   CHECK(d.planes().color.matrix == 14);
 }
 
