@@ -761,7 +761,12 @@ void ContainerTreeModel::loadFragments(int track_index) {
   auto bytes = std::make_shared<std::vector<std::uint8_t>>();
   run(
       tr("Fragments"), [source = source_, track_index, bytes] { *bytes = source->fragments(track_index); },
-      [this, track_index, bytes] { fragments_->setTimeline(track_index, std::move(*bytes)); });
+      [this, track_index, bytes] {
+        // Pool jobs can finish out of order: a result for a track the user has since left is dropped.
+        if (fragments_->loading() && fragments_->track() == track_index) {
+          fragments_->setTimeline(track_index, std::move(*bytes));
+        }
+      });
 }
 
 bool ContainerTreeModel::selectBoxAt(qulonglong offset, const QString& origin) {

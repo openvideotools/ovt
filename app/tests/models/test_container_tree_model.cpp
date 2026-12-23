@@ -15,9 +15,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
@@ -475,6 +477,58 @@ TEST_CASE("Container tabs: Tracks lists the tracks; Fragments lists every moof w
   REQUIRE(model.fragments()->rowCount() == 0);
   model.setSource(nullptr);
   REQUIRE(tracks.rowCount() == 0);
+}
+
+// A source whose fragments() for track 0 waits for a gate, so a later request can finish first.
+class GatedSource final : public ContainerSource {
+ public:
+  explicit GatedSource(std::shared_ptr<ContainerSource> inner) : inner_(std::move(inner)) {}
+  std::vector<std::uint8_t> tree() override { return inner_->tree(); }
+  ovt_status expand(std::uint64_t box_offset) override { return inner_->expand(box_offset); }
+  std::vector<std::uint8_t> fragments(int track) override {
+    if (track == 0) {
+      gate_.wait();
+    }
+    auto bytes = inner_->fragments(track);
+    if (track == 0) {
+      gated_done = true;
+    }
+    return bytes;
+  }
+  void open() { opened_.set_value(); }
+  std::atomic<bool> gated_done{false};
+
+ private:
+  std::shared_ptr<ContainerSource> inner_;
+  std::promise<void> opened_;
+  std::shared_future<void> gate_ = opened_.get_future().share();
+};
+
+TEST_CASE("Container tabs: a slower job for an earlier track does not replace the later track's fragments",
+          "[fast][gui][container]") {
+  testing::qt_app();
+  const QString path = QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/h264_frag.mp4");
+  QFile file(path);
+  REQUIRE(file.open(QIODevice::ReadOnly));
+  const QByteArray bytes = file.readAll();
+  const OpenFile f(fx::Bytes(bytes.begin(), bytes.end()));
+  auto gated = std::make_shared<GatedSource>(f.source);
+  JobsModel jobs{2};
+  ContainerTreeModel model;
+  model.set_jobs(&jobs);
+  model.setSource(gated);
+  REQUIRE(testing::spin_until([&] { return model.state() == QStringLiteral("ready"); }, 5000ms));
+  const FragmentModel& fragments = *model.fragments();
+  model.loadFragments(0);  // waits at the gate
+  model.loadFragments(5);  // no such track: finishes first with no rows
+  REQUIRE(testing::spin_until([&] { return !fragments.loading(); }, 5000ms));
+  REQUIRE(fragments.track() == 5);
+  gated->open();
+  REQUIRE(testing::spin_until([&] { return gated->gated_done.load(); }, 5000ms));
+  testing::spin_until([] { return false; }, 300ms);  // let track 0's completion arrive
+  CHECK(fragments.track() == 5);
+  CHECK(fragments.rowCount() == 0);
+  CHECK_FALSE(fragments.loading());
 }
 
 TEST_CASE("Container acceptance 1: syn_mp4_frag_cmaf lists every moof with the right base decode time",
