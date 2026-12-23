@@ -119,6 +119,58 @@ TestCase {
         }
     }
 
+    // WI-A.453d (§11.5.1 Back, #1252): backConsumable follows open popups and the drawer, and handleBack() closes the
+    // topmost popup (a popover before the menu under it), else the drawer; MainActivity's callback follows the reports.
+    SignalSpy {
+        id: backSpy
+
+        signalName: "backConsumableReported"
+    }
+
+    function test_backClosesTheTopmostPopupThenTheDrawer() {
+        const shell = createShell()
+        backSpy.target = shell
+        backSpy.clear()
+        verify(!shell.backConsumable)
+        verify(!shell.handleBack())
+        // A popover (the shell's dialogs find no window in this test host, see tst_a11y).
+        const jobs = shell.shellItem.jobsPopoverItem
+        shell.shellItem.toggleJobs()
+        tryVerify(() => jobs.opened)
+        tryVerify(() => shell.backConsumable)
+        compare(backSpy.signalArguments[backSpy.count - 1][0], true)
+        shell.backRequests += 1  // what MainActivity writes
+        tryVerify(() => !jobs.opened)
+        tryVerify(() => !shell.backConsumable)
+        compare(backSpy.signalArguments[backSpy.count - 1][0], false)
+        // A popover over a menu: Back closes the popover first, then the menu.
+        const menu = findChild(shell, "toolOverflowMenu")
+        verify(menu !== null, "the toolbar's overflow menu")
+        menu.open()
+        tryVerify(() => menu.opened)
+        tryVerify(() => shell.backConsumable)
+        shell.shellItem.toggleJobs()
+        tryVerify(() => jobs.opened)
+        verify(shell.handleBack())
+        tryVerify(() => !jobs.opened)
+        verify(menu.opened, "the menu under the popover stays open")
+        verify(shell.handleBack())
+        tryVerify(() => !menu.opened)
+        tryVerify(() => !shell.backConsumable)
+        // The drawer of the two-pane layout.
+        shell.shellItem.compactEnabled = true
+        try {
+            shell.configurationWidthDp = 900
+            shell.shellItem.dockWorkspace.drawerOpen = true
+            tryVerify(() => shell.backConsumable)
+            verify(shell.handleBack())
+            verify(!shell.shellItem.dockWorkspace.drawerOpen)
+            tryVerify(() => !shell.backConsumable)
+        } finally {
+            Platform.widthDp = 1280
+        }
+    }
+
     // WI-A.452b: MainActivity hands every document it opened to the shell by URI, and the Storage Access Framework
     // recent list to the Welcome page; File ▸ Open…, a recent entry and the export action go back to it.
     SignalSpy {

@@ -7,6 +7,9 @@
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QList>
+#include <QMetaObject>
+#include <QQuickItem>
 #include <QQuickWindow>
 #include <QStandardPaths>
 #include <QtGlobal>
@@ -89,6 +92,35 @@ void Platform::attachShell(QObject* root) {
 
 bool Platform::isGuiThread() {
   return shell_bridge::onGuiThread();
+}
+
+bool Platform::closeTopmostPopup(QQuickItem* overlay) {
+  if (overlay == nullptr || overlay->window() == nullptr) {
+    return false;
+  }
+  const QList<QQuickItem*> stack = overlay->childItems();
+  QObject* top = nullptr;
+  qreal top_z = 0;
+  qsizetype top_index = -1;
+  // A Popup's content item is a child of its popup item, which an open popup puts into the overlay.
+  const QList<QObject*> objects = overlay->window()->contentItem()->findChildren<QObject*>();
+  for (QObject* object : objects) {
+    if (!object->inherits("QQuickPopup") || !object->property("opened").toBool()) {
+      continue;
+    }
+    const auto* content = object->property("contentItem").value<QQuickItem*>();
+    QQuickItem* popup_item = content != nullptr ? content->parentItem() : nullptr;
+    const qsizetype index = stack.indexOf(popup_item);
+    if (index < 0) {
+      continue;
+    }
+    if (top == nullptr || popup_item->z() > top_z || (popup_item->z() == top_z && index > top_index)) {
+      top = object;
+      top_z = popup_item->z();
+      top_index = index;
+    }
+  }
+  return top != nullptr && QMetaObject::invokeMethod(top, "close");
 }
 
 QString Platform::layoutClassForWidth(double width_dp) {

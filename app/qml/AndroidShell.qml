@@ -83,6 +83,41 @@ Page {
     }
     onRecentDocumentsChanged: shell.actions.platformRecents = root.recentEntries(recentDocuments)
 
+    // §11.5.1 Back (WI-A.453d, #1252). `backConsumable` is true while a Popup, Menu or Dialog is open (a visible
+    // child of Overlay.overlay, the count the §11.5.5 popup rule watches) or the panels drawer is; MainActivity's
+    // OnBackPressedCallback follows it (`backConsumableReported`) and, while it is enabled, sends each Back here by
+    // counting up `backRequests`. With nothing open the callback is off and the system backgrounds the task.
+    readonly property bool backConsumable: openOverlayItems() > 0 || shell.dockWorkspace.drawerOpen
+    signal backConsumableReported(bool consumable)
+    onBackConsumableChanged: backConsumableReported(backConsumable)
+    property int backRequests: 0
+    onBackRequestsChanged: handleBack()
+
+    function openOverlayItems() {
+        const overlay = root.Overlay.overlay
+        if (!overlay)
+            return 0
+        let open = 0
+        for (const item of Array.from(overlay.children))
+            if (item.visible)
+                ++open
+        return open
+    }
+
+    // Closes the topmost popup, menu or dialog, or else the drawer; false when nothing was open.
+    function handleBack() {
+        if (Platform.closeTopmostPopup(root.Overlay.overlay)) {
+            console.log("OVT: Back closes the topmost popup")
+            return true
+        }
+        if (shell.dockWorkspace.drawerOpen) {
+            console.log("OVT: Back closes the drawer")
+            shell.dockWorkspace.drawerOpen = false
+            return true
+        }
+        return false
+    }
+
     // The Welcome page's rows from the Kotlin list (the shape of RecentFiles.entries).
     function recentEntries(json) {
         if (json.length === 0)
