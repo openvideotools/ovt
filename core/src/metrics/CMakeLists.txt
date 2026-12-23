@@ -18,7 +18,9 @@ unset(OVT_NORMALIZATION_SCHEMA_TEXT)
 
 target_sources(
   ovt_core_objects
-  PRIVATE align/signature.cpp
+  PRIVATE align/crop_detect.cpp
+          align/signature.cpp
+          align/spatial.cpp
           align/temporal.cpp
           host/c_api.cpp
           host/metric_job.cpp

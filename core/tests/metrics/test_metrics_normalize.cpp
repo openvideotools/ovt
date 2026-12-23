@@ -10,10 +10,12 @@
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <nlohmann/json.hpp>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "metrics/normalize/normalization_config.h"
@@ -251,14 +253,17 @@ TEST_CASE("normalize: crop by pointer offsets", "[metrics][normalize][fast]") {
     REQUIRE(sample(v.value(), 0, 0, 0) == sample(p.view, 0, 4 + 2, 2 + 4));
     REQUIRE(sample(v.value(), 2, 1, 1) == sample(p.view, 2, ((4 + 2) / 2) + 1, ((2 + 4) / 2) + 1));
   }
-  SECTION("odd luma origin: exact luma, chroma floor/ceil") {
+  SECTION("odd luma origin: exact luma, chroma from floor(origin / 2), ceil(size / 2) samples") {
     auto v = crop_picture(p.view, false, Rect{5, 3, 10, 7});
     REQUIRE(v.has_value());
     REQUIRE(v.value().width == 10);
     REQUIRE(v.value().height == 7);
-    // Chroma columns floor(5/2)=2 .. ceil(15/2)=8 (6 samples), rows floor(3/2)=1 .. ceil(10/2)=5 (4 samples).
-    REQUIRE(v.value().plane_w[1] == 6);
+    // SPEC-ASSUMPTION(#1375): chroma columns from floor(5/2)=2, ceil(10/2)=5 samples (was 6, to ceil(15/2)=8); rows
+    // from floor(3/2)=1, ceil(7/2)=4 samples (unchanged).
+    REQUIRE(v.value().plane_w[1] == 5);
     REQUIRE(v.value().plane_h[1] == 4);
+    REQUIRE(v.value().plane_w[2] == 5);
+    REQUIRE(v.value().plane_h[2] == 4);
     REQUIRE(sample(v.value(), 1, 0, 0) == sample(p.view, 1, 2, 1));
   }
   SECTION("rectangles that leave the picture are refused") {
@@ -270,10 +275,68 @@ TEST_CASE("normalize: crop by pointer offsets", "[metrics][normalize][fast]") {
     Pic q = make_pic(16, 16, 10, 2, 5);
     auto v = crop_picture(q.view, false, Rect{3, 1, 9, 5});
     REQUIRE(v.has_value());
-    REQUIRE(v.value().plane_w[1] == 5);  // floor(3/2)=1 .. ceil(12/2)=6
+    REQUIRE(v.value().plane_w[1] == 5);  // from floor(3/2)=1, ceil(9/2)=5 samples
     REQUIRE(v.value().plane_h[1] == 5);  // 4:2:2 keeps full height
     REQUIRE(sample(v.value(), 1, 0, 0) == sample(q.view, 1, 1, 1));
   }
+  SECTION("equal luma windows give equal chroma planes whatever the origin parity (#1375)") {
+    for (const uint8_t cf : {uint8_t{1}, uint8_t{2}, uint8_t{3}}) {
+      Pic q = make_pic(65, 33, 8, cf, 6);
+      for (int w : {1, 2, 61, 62, 63}) {
+        for (int h : {1, 2, 29, 30}) {
+          const auto a = crop_picture(q.view, false, Rect{0, 0, w, h});
+          const auto b = crop_picture(q.view, false, Rect{1, 1, w, h});
+          const auto c = crop_picture(q.view, false, Rect{65 - w, 33 - h, w, h});  // touches the right and bottom edge
+          REQUIRE((a.has_value() && b.has_value() && c.has_value()));
+          const uint32_t sw = cf == 3 ? 1 : 2;
+          const uint32_t sh = cf == 1 ? 2 : 1;
+          for (uint8_t pl = 1; pl < 3; ++pl) {
+            CHECK(a.value().plane_w.at(pl) == (static_cast<uint32_t>(w) + sw - 1) / sw);
+            CHECK(a.value().plane_h.at(pl) == (static_cast<uint32_t>(h) + sh - 1) / sh);
+            CHECK(b.value().plane_w.at(pl) == a.value().plane_w.at(pl));
+            CHECK(b.value().plane_h.at(pl) == a.value().plane_h.at(pl));
+            CHECK(c.value().plane_w.at(pl) == a.value().plane_w.at(pl));
+            CHECK(c.value().plane_h.at(pl) == a.value().plane_h.at(pl));
+          }
+        }
+      }
+    }
+  }
+}
+
+namespace {
+
+// Reference against distorted on normalize_pair output: every plane has the same size on both sides.
+void require_equal_planes(const NormalizedFrame& r, const NormalizedFrame& d) {
+  REQUIRE(r.planes().planes == d.planes().planes);
+  for (uint8_t pl = 0; pl < r.planes().planes; ++pl) {
+    CHECK(r.planes().width[pl] == d.planes().width[pl]);
+    CHECK(r.planes().height[pl] == d.planes().height[pl]);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("normalize: user crops whose origins differ in parity give equal chroma planes (#1375)",
+          "[metrics][normalize][fast]") {
+  // Same format on both sides, so no zimg graph runs and normalize_one hands the cropped planes straight through.
+  // With #1125's chroma end the reference got 31 chroma samples ([0,31)) and the distorted 32 ([0,32)).
+  const Pic a = make_pic(64, 48, 8, 1, 1);
+  const Pic b = make_pic(64, 48, 8, 1, 2);
+  NormalizeConfig cfg;
+  cfg.ref_crop = Rect{0, 0, 62, 47};
+  cfg.dist_crop = Rect{1, 1, 62, 47};
+  auto pipe = NormalizationPipeline::create(cfg, a.view, b.view);
+  REQUIRE(pipe.has_value());
+  NormalizedFrame r;
+  NormalizedFrame d;
+  REQUIRE(pipe.value().normalize_pair(a.view, b.view, r, d).has_value());
+  require_equal_planes(r, d);
+  CHECK(r.planes().width[1] == 31);
+  CHECK(r.planes().height[1] == 24);
+  // The distorted chroma starts at floor(1 / 2) = 0 in both directions and is passed through in place.
+  CHECK(d.planes().data[1] == b.view.data[1]);
+  CHECK(d.planes().data[2] == b.view.data[2]);
 }
 
 TEST_CASE("normalize: chroma formats that differ are refused unless chroma_upsample is always",
@@ -438,5 +501,131 @@ TEST_CASE("pairing: match_timestamps applies the offset as a time shift", "[metr
   REQUIRE(plan.value().pairs.front() == std::make_pair(12U, 0U));
   for (const auto& pr : plan.value().pairs) {
     REQUIRE(pr.first >= 12);
+  }
+}
+
+TEST_CASE("normalize: the spatial shift is applied through the crop step (4:2:0)", "[metrics][normalize][fast]") {
+  const Pic a = make_pic(64, 48, 8, 1, 1);
+  const Pic b = make_pic(64, 48, 8, 1, 2);
+  auto run = [&](int sx, int sy) {
+    NormalizeConfig cfg;
+    cfg.shift_x = sx;
+    cfg.shift_y = sy;
+    auto pipe = NormalizationPipeline::create(cfg, a.view, b.view);
+    REQUIRE(pipe.has_value());
+    return pipe.value().applied();
+  };
+  // normalize_pair output of the same-format pair (passthrough, no zimg graph): reference and distorted planes must
+  // have the same sizes, and the distorted chroma must start at floor(shift / 2) (Reviewer D on #1342).
+  auto pair = [&](int sx, int sy) {
+    NormalizeConfig cfg;
+    cfg.shift_x = sx;
+    cfg.shift_y = sy;
+    auto pipe = NormalizationPipeline::create(cfg, a.view, b.view);
+    REQUIRE(pipe.has_value());
+    std::pair<NormalizedFrame, NormalizedFrame> out;
+    REQUIRE(pipe.value().normalize_pair(a.view, b.view, out.first, out.second).has_value());
+    require_equal_planes(out.first, out.second);
+    const ovt_MetricPlanes& dm = out.second.planes();
+    const auto cx = static_cast<ptrdiff_t>(std::max(0, sx) / 2);
+    const auto cy = static_cast<ptrdiff_t>(std::max(0, sy) / 2);
+    for (uint8_t pl = 1; pl < 3; ++pl) {
+      CHECK(dm.data[pl] == b.view.data.at(pl) + (cy * b.view.stride.at(pl)) + cx);
+    }
+    const ovt_MetricPlanes& rm = out.first.planes();
+    const auto rx = static_cast<ptrdiff_t>(std::max(0, -sx) / 2);
+    const auto ry = static_cast<ptrdiff_t>(std::max(0, -sy) / 2);
+    for (uint8_t pl = 1; pl < 3; ++pl) {
+      CHECK(rm.data[pl] == a.view.data.at(pl) + (ry * a.view.stride.at(pl)) + rx);
+    }
+    return out;
+  };
+  SECTION("normalize_pair: equal planes for odd, even and negative shifts in both directions") {
+    for (const auto& [sx, sy] : std::vector<std::pair<int, int>>{
+             {1, 0}, {0, 1}, {1, 1}, {2, 2}, {3, 0}, {0, 3}, {3, 3}, {-1, 0}, {0, -1}, {-3, -1}, {-2, 1}}) {
+      CAPTURE(sx, sy);
+      const auto out = pair(sx, sy);
+      const uint32_t lw = 64U - static_cast<uint32_t>(std::abs(sx));
+      CHECK(out.first.planes().width[0] == lw / 2 * 2);
+      CHECK(out.first.planes().width[1] == lw / 2);
+    }
+  }
+  SECTION("shift 1 is not divisible by the chroma subsampling: luma moves, chroma keeps its origin") {
+    const nlohmann::json j = run(1, 0);
+    CHECK(pair(1, 0).first.planes().width[1] == 31);
+    CHECK(j["ref"]["crop"] == nlohmann::json({{"h", 48}, {"w", 62}, {"x", 0}, {"y", 0}}));
+    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 48}, {"w", 62}, {"x", 1}, {"y", 0}}));
+    CHECK(j["dist"]["width"] == 62);
+    CHECK(j["spatial"] == nlohmann::json({{"chroma_siting_mismatch", true}, {"shift_x", 1}, {"shift_y", 0}}));
+    // The distorted chroma window keeps the reference's origin (floor(1 / 2) = 0).
+    const auto rc = crop_picture(a.view, true, Rect{0, 0, 62, 48});
+    const auto dc = crop_picture(b.view, true, Rect{1, 0, 62, 48});
+    REQUIRE((rc.has_value() && dc.has_value()));
+    CHECK(dc.value().data[1] == b.view.data[1]);
+  }
+  SECTION("shift 2 is divisible: chroma follows by one sample") {
+    const nlohmann::json j = run(2, 2);
+    CHECK(j["ref"]["crop"] == nlohmann::json({{"h", 46}, {"w", 62}, {"x", 0}, {"y", 0}}));
+    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 46}, {"w", 62}, {"x", 2}, {"y", 2}}));
+    CHECK(j["spatial"]["chroma_siting_mismatch"] == false);
+    const auto dc = crop_picture(b.view, true, Rect{2, 2, 62, 46});
+    REQUIRE(dc.has_value());
+    CHECK(dc.value().data[1] == b.view.data[1] + b.view.stride[1] + 1);
+    CHECK(dc.value().plane_w[1] == 31);
+  }
+  SECTION("shift 3 is odd: chroma follows by one sample, and the mismatch is flagged") {
+    const nlohmann::json j = run(3, 0);
+    CHECK(pair(3, 0).first.planes().width[1] == 30);
+    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 48}, {"w", 60}, {"x", 3}, {"y", 0}}));
+    CHECK(j["spatial"]["chroma_siting_mismatch"] == true);
+    const auto dc = crop_picture(b.view, true, Rect{3, 0, 60, 48});
+    const auto rc = crop_picture(a.view, true, Rect{0, 0, 60, 48});
+    REQUIRE((rc.has_value() && dc.has_value()));
+    CHECK(dc.value().data[1] == b.view.data[1] + 1);
+  }
+  SECTION("negative shifts move the reference window, and compose with a user crop") {
+    NormalizeConfig cfg;
+    cfg.shift_x = -2;
+    cfg.ref_crop = Rect{4, 4, 40, 30};
+    cfg.dist_crop = Rect{4, 4, 40, 30};
+    auto pipe = NormalizationPipeline::create(cfg, a.view, b.view);
+    REQUIRE(pipe.has_value());
+    const nlohmann::json j = pipe.value().applied();
+    CHECK(j["ref"]["crop"] == nlohmann::json({{"h", 30}, {"w", 38}, {"x", 6}, {"y", 4}}));
+    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 30}, {"w", 38}, {"x", 4}, {"y", 4}}));
+  }
+  SECTION("a shift composed with user crops at odd origins still gives equal planes") {
+    NormalizeConfig cfg;
+    cfg.shift_x = 1;
+    cfg.shift_y = -3;
+    cfg.ref_crop = Rect{3, 5, 41, 31};
+    cfg.dist_crop = Rect{3, 5, 41, 31};
+    auto pipe = NormalizationPipeline::create(cfg, a.view, b.view);
+    REQUIRE(pipe.has_value());
+    const nlohmann::json j = pipe.value().applied();
+    CHECK(j["ref"]["crop"] == nlohmann::json({{"h", 28}, {"w", 40}, {"x", 3}, {"y", 8}}));
+    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 28}, {"w", 40}, {"x", 4}, {"y", 5}}));
+    NormalizedFrame r;
+    NormalizedFrame d;
+    REQUIRE(pipe.value().normalize_pair(a.view, b.view, r, d).has_value());
+    require_equal_planes(r, d);
+    CHECK(r.planes().width[1] == 20);
+    CHECK(r.planes().height[1] == 14);
+    CHECK(r.planes().data[1] == a.view.data[1] + (4 * a.view.stride[1]) + 1);  // floor(3/2), floor(8/2)
+    CHECK(d.planes().data[1] == b.view.data[1] + (2 * b.view.stride[1]) + 2);  // floor(4/2), floor(5/2)
+  }
+  SECTION("no shift leaves the applied description alone; a shift larger than the picture is an error") {
+    CHECK_FALSE(run(0, 0).contains("spatial"));
+    NormalizeConfig cfg;
+    cfg.shift_x = 64;
+    CHECK_FALSE(NormalizationPipeline::create(cfg, a.view, b.view).has_value());
+  }
+  SECTION("the resolved config carries the shift") {
+    auto set = resolve_normalization_config(R"({"spatial":{"mode":"search","shift_x":1,"shift_y":-1}})");
+    REQUIRE(set.has_value());
+    const auto cfg = normalize_config_from_json(set.value());
+    REQUIRE(cfg.has_value());
+    CHECK(cfg.value().shift_x == 1);
+    CHECK(cfg.value().shift_y == -1);
   }
 }
