@@ -1,0 +1,9 @@
+display_index,decode_index,type,shown,is_rap,structure,temporal_id,layer_id,poc,pts,dts,time_s,size_bytes,unit_count,qp_base,coded_w,coded_h,crop_w,crop_h,bit_depth,chroma_format,first_unit_offset
+0,0,Key,1,1,Frame,0,0,0,0,0,0,425,3,49,64,48,64,48,8,1,44
+1,1,Inter,1,0,Frame,0,0,1,512,512,0.04,21,2,102,64,48,64,48,8,1,481
+2,2,Inter,1,0,Frame,0,0,2,1024,1024,0.08,21,2,63,64,48,64,48,8,1,514
+3,3,Inter,1,0,Frame,0,0,3,1536,1536,0.12,83,2,64,64,48,64,48,8,1,547
+4,4,Inter,1,0,Frame,0,0,4,2048,2048,0.16,22,2,128,64,48,64,48,8,1,642
+5,5,Inter,1,0,Frame,0,0,5,2560,2560,0.2,21,2,88,64,48,64,48,8,1,676
+6,6,Inter,1,0,Frame,0,0,6,3072,3072,0.24,41,2,102,64,48,64,48,8,1,709
+7,7,Inter,1,0,Frame,0,0,7,3584,3584,0.28,30,2,128,64,48,64,48,8,1,762
