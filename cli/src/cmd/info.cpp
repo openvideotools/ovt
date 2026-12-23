@@ -154,11 +154,22 @@ bool read_color(ovt_Container* c, int index, Color& out) {
   return st == OVT_OK;
 }
 
+// Matroska reports `sample_count` 0 until the track's SampleTable is built (§8.6.7, #1358): a command that prints the
+// count asks for the table first. Other formats fill it in track_info.
+void count_samples(ovt_Container* c, int track) {
+  if (std::string_view(ovt_container_format(c)) == "ebml") {
+    ovt_Buffer b{nullptr, 0};
+    static_cast<void>(ovt_container_sample_table(c, track, 0, 0, &b));
+    static_cast<void>(take(b));
+  }
+}
+
 void collect_tracks(ovt_Container* c, const InfoArgs& args, Info& info, std::vector<Diagnostic>& diags) {
   const int count = ovt_container_track_count(c);
   bool color_missing = false;
   for (int i = 0; i < count; ++i) {
     ovt_Buffer b{nullptr, 0};
+    count_samples(c, i);
     if (ovt_container_track_info(c, i, &b) != OVT_OK) {
       continue;
     }

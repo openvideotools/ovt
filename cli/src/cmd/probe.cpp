@@ -589,6 +589,11 @@ int first_video(const Probe& p) {
 ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Diagnostic>& diags) {
   for (int i = 0; i < ovt_container_track_count(p.c); ++i) {
     ovt_Buffer b{nullptr, 0};
+    if (p.format == "ebml") {  // Matroska: sample_count is 0 until the SampleTable is built (#1358)
+      ovt_Buffer table{nullptr, 0};
+      static_cast<void>(ovt_container_sample_table(p.c, i, 0, 0, &table));
+      static_cast<void>(take(table));
+    }
     if (ovt_container_track_info(p.c, i, &b) == OVT_OK) {
       p.tracks.push_back(take(b));
     }
