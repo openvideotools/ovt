@@ -418,13 +418,15 @@ struct HexApp {
     hex.setSessions(&sessions);
   }
 
-  // Opens `path` and waits for its index.
+  // Opens `path` (as a second file when one is open), waits for its index and makes it the active file.
   void open(const QString& path) {
-    project.openFile(path);
-    StreamSession* session = sessions.session(project.activeFile());
+    project.openAs(path, Project::Distorted);
+    const QString id = project.files().constLast().id;
+    StreamSession* session = sessions.session(id);
     REQUIRE(session != nullptr);
     REQUIRE(ovt::app::testing::spin_until([&] { return session->state() != StreamSession::State::Indexing; }, 20s));
     REQUIRE(session->state() == StreamSession::State::Ready);
+    project.setActiveFile(id);
   }
 
   // The model's bytes at the start of the file as hex text.
