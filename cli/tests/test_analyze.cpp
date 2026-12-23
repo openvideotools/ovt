@@ -166,6 +166,16 @@ TEST_CASE("analyze: frames are emitted in --order, the reorder window holds only
   // --frame and --range are unioned; frames between the RAP and a selected frame are decoded, not emitted.
   CHECK(decode_indices(result_of(analyze(s, {"--frame", "4", "--range", "1", "-f", "json"}))) ==
         std::vector<int>{3, 1});
+  // Sparse selections inside one GOP are one analysis span (#1296 review): every:2 equals the --frame union.
+  // Host-filled frame fields (display_index, qp_hist) depend on the decode span, so compare indices and grids.
+  const json sparse = result_of(analyze(s, {"--range", "every:2", "--order", "decode", "-f", "json"}));
+  const json unioned = result_of(analyze(s, {"--frame", "0", "--frame", "2", "--frame", "4", "--frame", "6", "--frame",
+                                             "8", "--frame", "10", "--order", "decode", "-f", "json"}));
+  CHECK(decode_indices(sparse) == decode_indices(unioned));
+  REQUIRE(sparse.size() == unioned.size());
+  for (std::size_t i = 0; i < sparse.size(); ++i) {
+    CHECK(sparse[i].value("grid", json()) == unioned[i].value("grid", json()));
+  }
   const json every = result_of(analyze(s, {"--all", "-f", "json"}));
   CHECK(every.size() == result_of(analyze(s, {"--range", "all", "-f", "json"})).size());
   CHECK(every.size() > 6);
@@ -254,7 +264,10 @@ TEST_CASE("analyze: usage errors and the formats of later parts", "[cli][analyze
   CHECK(usage_error(analyze(s, {"-f", "json"}), "CLI-0006 one of --frame, --range, --frames or --all is required"));
   CHECK(
       usage_error(analyze(s, {"--all", "--frame", "1"}), "CLI-0006 options --all and --frame are mutually exclusive"));
-  CHECK(usage_error(analyze(s, {"--all", "--frames", "1"}), "CLI-0006 options --all and --range"));
+  CHECK(usage_error(analyze(s, {"--all", "--frames", "1"}),
+                    "CLI-0006 options --all and --frames are mutually exclusive"));
+  CHECK(
+      usage_error(analyze(s, {"--all", "--range", "1"}), "CLI-0006 options --all and --range are mutually exclusive"));
   CHECK(usage_error(analyze(s, {"--frame", "500"}), "CLI-0003 bad selector '--frame': index 500 > last frame"));
   CHECK(usage_error(analyze(s, {"--range", "400-500"}), "CLI-0003"));
   CHECK(usage_error(analyze(s, {"--range", "x-y"}), "CLI-0003"));

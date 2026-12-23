@@ -252,7 +252,9 @@ struct Plan {
 
 std::optional<UsageIssue> plan_selection(const AnalyzeArgs& a, Plan& p) {
   if (a.all && (!a.frame.empty() || !a.range.empty())) {
-    return exclusive("--all", a.frame.empty() ? "--range" : "--frame");
+    // Name the selector given (#1289 point 2): --frames is the alias spelling of --range.
+    const bool frames_alias = a.app->get_option("--frames")->count() > 0;
+    return exclusive("--all", !a.frame.empty() ? "--frame" : frames_alias ? "--frames" : "--range");
   }
   if (!a.all && a.frame.empty() && a.range.empty()) {
     return usage("CLI-0006", "one of --frame, --range, --frames or --all is required");
@@ -459,8 +461,10 @@ std::optional<UsageIssue> select_frames(const fb::StreamIndex& idx, const Analyz
   return std::nullopt;
 }
 
-// The decode-index runs to analyse: maximal runs of consecutive selected decode indices, ascending.
-std::vector<std::pair<int, int>> runs_of(const std::vector<std::int32_t>& emit) {
+// The decode-index spans to analyse: the runs of consecutive selected decode indices, ascending, with two runs merged
+// when no RAP lies between them (the host would decode the same GOP prefix again for the second run; frames between
+// them are decoded on the way and not emitted).
+std::vector<std::pair<int, int>> runs_of(const std::vector<std::int32_t>& emit, const Selection& s) {
   std::vector<std::int32_t> sorted = emit;
   std::ranges::sort(sorted);
   std::vector<std::pair<int, int>> runs;
@@ -471,7 +475,19 @@ std::vector<std::pair<int, int>> runs_of(const std::vector<std::int32_t>& emit) 
       runs.emplace_back(d, d);
     }
   }
-  return runs;
+  std::vector<std::pair<int, int>> merged;
+  for (const auto& run : runs) {
+    bool rap_between = merged.empty();
+    for (int d = merged.empty() ? run.first : merged.back().second + 1; !rap_between && d <= run.first; ++d) {
+      rap_between = s.info[static_cast<std::size_t>(d)]->is_rap();
+    }
+    if (rap_between) {
+      merged.push_back(run);
+    } else {
+      merged.back().second = run.second;
+    }
+  }
+  return merged;
 }
 
 // ---- writers --------------------------------------------------------------------------------------------------
@@ -487,6 +503,8 @@ class Sink {
   // One emitted record (shaped per Plan::filter; size-prefixed for fb).
   virtual void frame(std::span<const std::uint8_t> record, std::int32_t decode_index, std::int32_t display_index) = 0;
   [[nodiscard]] virtual bool size_prefixed() const noexcept { return false; }
+  // True once a write failed: the range stops (no point analysing frames that cannot be written).
+  [[nodiscard]] virtual bool broken() const noexcept { return false; }
 };
 
 class FbSink : public Sink {
@@ -497,6 +515,7 @@ class FbSink : public Sink {
   }
   [[nodiscard]] bool size_prefixed() const noexcept override { return true; }
   [[nodiscard]] bool ok() const noexcept { return ok_; }
+  [[nodiscard]] bool broken() const noexcept override { return !ok_; }
 
  private:
   FbStreamWriter& w_;
@@ -577,6 +596,17 @@ void emit(Run& r, std::int32_t d, std::span<const std::uint8_t> rec) {
   ++r.next;
 }
 
+// After a run stopped early: the held records in --order, skipping the frames that never arrived.
+void drain_held(Run& r) {
+  for (; r.next < r.sel->emit.size(); ++r.next) {
+    const auto it = r.held.find(r.sel->emit[r.next]);
+    if (it != r.held.end()) {
+      r.sink->frame(it->second, it->first, r.sel->display_of[static_cast<std::size_t>(it->first)]);
+      r.held.erase(it);
+    }
+  }
+}
+
 void flush_held(Run& r) {
   while (r.next < r.sel->emit.size()) {
     const auto it = r.held.find(r.sel->emit[r.next]);
@@ -608,7 +638,7 @@ int on_frame(const ovt_Buffer* fa, void* user) noexcept {
     } else {
       r.held.emplace(d, std::move(rec));
     }
-    return 0;
+    return r.sink->broken() ? 1 : 0;
   } catch (const std::exception& e) {
     r.failed = true;
     r.failure = e.what();
@@ -634,9 +664,16 @@ LoopResult analyse(ovt_Analysis* an, ovt_Job* job, const Plan& plan, const Selec
     r.wanted[static_cast<std::size_t>(d)] = true;
   }
   LoopResult out;
-  for (const auto& [first, last] : runs_of(sel.emit)) {
+  for (const auto& [first, last] : runs_of(sel.emit, sel)) {
     r.cur = first;
     const ovt_status st = ovt_analysis_range(an, first, last, 0U, job, &on_frame, &r);
+    if (sink.broken()) {
+      out.code = ExitCode::Io;  // the caller reports CLI-0004 from the sink's state
+      return out;
+    }
+    if (st != OVT_OK || r.failed) {
+      drain_held(r);
+    }
     if (r.failed) {
       log_message(OVT_LOG_ERROR, "cli", fmt::format("ovt analyze: {}", r.failure));
       out.code = ExitCode::Error;
