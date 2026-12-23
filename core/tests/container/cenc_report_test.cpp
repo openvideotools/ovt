@@ -269,7 +269,7 @@ Bytes append_to_moov(Bytes file, const Bytes& extra) {
 }  // namespace
 
 TEST_CASE("cenc report: the PlayReady pssh summary shows the KID, the licence URL and the algorithm",
-          "[container][cenc][report]") {
+          "[container][cenc][report][fast]") {
   const Opened o(piff_file(std::nullopt, playready_pssh(kKid)));
   const auto info = encryption_of(o.c);
   REQUIRE(info->pssh.size() == 1);
@@ -279,14 +279,14 @@ TEST_CASE("cenc report: the PlayReady pssh summary shows the KID, the licence UR
 }
 
 TEST_CASE("cenc report: the Widevine pssh summary shows the provider, the key ids and the policy",
-          "[container][cenc][report]") {
+          "[container][cenc][report][fast]") {
   const Opened o(piff_file(std::nullopt, widevine_pssh()));
   const auto info = encryption_of(o.c);
   REQUIRE(info->pssh.size() == 1);
   CHECK(info->pssh[0]->summary == "Widevine: provider=test, key_ids=[" + std::string(kKidText) + "], policy=pol");
 }
 
-TEST_CASE("cenc report: a pssh of another system is summarised by its name", "[container][cenc][report]") {
+TEST_CASE("cenc report: a pssh of another system is summarised by its name", "[container][cenc][report][fast]") {
   ovt::fb::PsshInfoT p;
   p.system_id = Bytes(16, 0x42);
   p.kids = kKid;
@@ -298,7 +298,7 @@ TEST_CASE("cenc report: a pssh of another system is summarised by its name", "[c
   CHECK(p.summary == "Common");
 }
 
-TEST_CASE("cenc report: PIFF uuid boxes fill the same EncryptionInfo fields", "[container][cenc][report][piff]") {
+TEST_CASE("cenc report: PIFF uuid boxes fill the same EncryptionInfo fields", "[container][cenc][report][piff][fast]") {
   const Opened o(piff_file(std::nullopt));
   const auto info = encryption_of(o.c);
   CHECK(info->scheme_type == "piff");
@@ -317,7 +317,7 @@ TEST_CASE("cenc report: PIFF uuid boxes fill the same EncryptionInfo fields", "[
 }
 
 TEST_CASE("cenc report: a PIFF senc override block replaces the tenc KID and IV size",
-          "[container][cenc][report][piff]") {
+          "[container][cenc][report][piff][fast]") {
   const Bytes other_kid(16, 0x5C);
   {
     const Opened o(piff_file(PiffOverride{1, 16, other_kid}));
@@ -357,7 +357,7 @@ bool printable_utf8(std::string_view s) {
 
 }  // namespace
 
-TEST_CASE("cenc report: file text in a summary is escaped and capped", "[container][cenc][report]") {
+TEST_CASE("cenc report: file text in a summary is escaped and capped", "[container][cenc][report][fast]") {
   SECTION("Widevine provider and policy") {
     Bytes provider = str("a");
     provider.push_back(0);
@@ -390,7 +390,7 @@ TEST_CASE("cenc report: file text in a summary is escaped and capped", "[contain
   }
 }
 
-TEST_CASE("cenc report: key_rotation lists the runs of one KID", "[container][cenc][report]") {
+TEST_CASE("cenc report: key_rotation lists the runs of one KID", "[container][cenc][report][fast]") {
   ovt::fb::EncryptionInfoT info;
   const Bytes a(16, 1);
   const Bytes b(16, 2);
@@ -425,7 +425,7 @@ TEST_CASE("cenc report: key_rotation lists the runs of one KID", "[container][ce
 
 // AT1 is checked through the C API instead of `ovt probe --enc --format json` (#1309).
 TEST_CASE("cenc report: syn_mp4_cenc_cbcs with a PlayReady pssh reports the WRMHEADER KID",
-          "[container][cenc][report][needs-corpus]") {
+          "[container][cenc][report][needs-corpus][fast]") {
   const auto primary = ovt::test::corpus_or_skip("syn_mp4_edit_list_frag_cenc");  // the entry's files sit side by side
   const auto path = primary.parent_path() / "syn_mp4_cenc_cbcs.mp4";
   if (!std::filesystem::is_regular_file(path)) {
@@ -458,7 +458,7 @@ TEST_CASE("cenc report: syn_mp4_cenc_cbcs with a PlayReady pssh reports the WRMH
 }
 
 TEST_CASE("cenc report: smooth_piff.ismv is scheme piff with per-sample IVs",
-          "[container][cenc][report][needs-corpus]") {
+          "[container][cenc][report][needs-corpus][fast]") {
   const auto path = ovt::test::corpus_or_skip("syn_mp4_piff");
   const Opened o(read_file(path));
   const auto info = encryption_of(o.c);
