@@ -5,6 +5,9 @@
 
 #include "pipeline/render_params.h"
 
+#include <algorithm>
+#include <cmath>
+
 #include <libplacebo/filters.h>
 #include <libplacebo/gamut_mapping.h>
 #include <libplacebo/shaders/colorspace.h>
@@ -128,6 +131,38 @@ pl_rect2df target_rect(const pl_rect2df& source, const ViewState& view, int widt
   const Point a = image_to_device(view, vp, static_cast<double>(source.x0), static_cast<double>(source.y0));
   const Point b = image_to_device(view, vp, static_cast<double>(source.x1), static_cast<double>(source.y1));
   return pl_rect2df{static_cast<float>(a.x), static_cast<float>(a.y), static_cast<float>(b.x), static_cast<float>(b.y)};
+}
+
+float background_in_encoding(float srgb, DisplayTarget::OutputEncoding encoding, float sdr_white_nits) {
+  const double c = std::clamp(static_cast<double>(srgb), 0.0, 1.0);
+  const double linear = c <= 0.04045 ? c / 12.92 : std::pow((c + 0.055) / 1.055, 2.4);  // IEC 61966-2-1
+  switch (encoding) {
+    case DisplayTarget::OutputEncoding::Srgb8:
+      return srgb;
+    case DisplayTarget::OutputEncoding::ScRgbLinear16F:
+      return static_cast<float>(linear);
+    case DisplayTarget::OutputEncoding::Pq10: {
+      // ST 2084 inverse EOTF (§10.7.2 constants).
+      constexpr double m1 = 2610.0 / 16384.0;
+      constexpr double m2 = 2523.0 / 4096.0 * 128.0;
+      constexpr double c1 = 3424.0 / 4096.0;
+      constexpr double c2 = 2413.0 / 4096.0 * 32.0;
+      constexpr double c3 = 2392.0 / 4096.0 * 32.0;
+      const double y = std::clamp(linear * static_cast<double>(sdr_white_nits) / 10000.0, 0.0, 1.0);
+      const double ym = std::pow(y, m1);
+      return static_cast<float>(std::pow((c1 + (c2 * ym)) / (1.0 + (c3 * ym)), m2));
+    }
+    case DisplayTarget::OutputEncoding::Hlg10: {
+      // Display light of a 1000 cd/m² HLG display -> scene light (inverse OOTF, gamma 1.2) -> OETF (BT.2100).
+      const double scene =
+          std::pow(std::clamp(linear * static_cast<double>(sdr_white_nits) / 1000.0, 0.0, 1.0), 1.0 / 1.2);
+      constexpr double a = 0.17883277;
+      constexpr double b = 1.0 - (4.0 * a);
+      const double hc = 0.5 - (a * std::log(4.0 * a));
+      return static_cast<float>(scene <= 1.0 / 12.0 ? std::sqrt(3.0 * scene) : (a * std::log((12.0 * scene) - b)) + hc);
+    }
+  }
+  return srgb;
 }
 
 void RenderParamSet::build(const ViewState& view, DisplayTarget::OutputEncoding encoding, bool offscreen,

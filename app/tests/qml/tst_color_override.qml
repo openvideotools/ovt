@@ -196,4 +196,22 @@ TestCase {
         view.activeFile = "a third file"
         compare(HdrView.matrixOverride, 6)  // only the main window's view clears it
     }
+
+    // WI-1.472b (FR-GUI-025): Preferences > Picture > Picture background drives the host's background.
+    function test_backgroundSettingDrivesTheHost() {
+        if (!Platform.pictureHostAvailable)
+            skip("PictureHost needs Qt 6.7 and libovt-render")
+        const saved = Settings.value("picture", "background", "black")
+        const holder = createTemporaryObject(viewComponent, testCase)
+        tryVerify(() => holder.loader.status === Loader.Ready)
+        const host = holder.loader.item.host
+        verify(Settings.setValue("picture", "background", "black"))
+        verify(Qt.colorEqual(host.backgroundColor, "#000000"))
+        verify(!host.backgroundCheckerboard)
+        verify(Settings.setValue("picture", "background", "grey18"))
+        verify(Qt.colorEqual(host.backgroundColor, "#767676"))
+        verify(Settings.setValue("picture", "background", "checkerboard"))
+        verify(host.backgroundCheckerboard)
+        Settings.setValue("picture", "background", saved)
+    }
 }

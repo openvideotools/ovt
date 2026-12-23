@@ -68,6 +68,7 @@ struct HostState {
   int plane_mode = 0;
   bool show_cropped = true;
   std::uint32_t background_rgba = 0x202020FFU;
+  bool background_checkerboard = false;
   int tone_map = 0;
   int gamut_map = 0;
   double clip_nits = 1000.0;
@@ -115,6 +116,7 @@ ViewState view_for(const HostState& s, int w, int h) {
   v.plane_mode = s.plane_mode;
   v.show_cropped = s.show_cropped;
   v.background_rgba = s.background_rgba;
+  v.background_checkerboard = s.background_checkerboard;
   v.tone_map =
       static_cast<ovt::render::ToneMap>(std::clamp(s.tone_map, 0, static_cast<int>(ovt::render::ToneMap::None)));
   v.gamut_map = static_cast<ovt::render::GamutMap>(
@@ -221,6 +223,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     state_.plane_mode = host->plane_mode_;
     state_.show_cropped = host->show_cropped_;
     state_.background_rgba = to_rgba(host->background_);
+    state_.background_checkerboard = host->background_checkerboard_;
     state_.tone_map = host->tone_map_;
     state_.gamut_map = host->gamut_map_;
     state_.clip_nits = host->clip_nits_;

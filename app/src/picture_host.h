@@ -84,6 +84,9 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(int planeMode READ plane_mode WRITE set_plane_mode NOTIFY viewChanged)  // 0 YUV, 1 Y, 2 U, 3 V, 4 gray
   Q_PROPERTY(bool showCropped READ show_cropped WRITE set_show_cropped NOTIFY viewChanged)
   Q_PROPERTY(QColor backgroundColor READ background_color WRITE set_background_color NOTIFY viewChanged)
+  // FR-GUI-025 (WI-1.472b): the renderer's checkerboard instead of backgroundColor (ViewState.background_checkerboard).
+  Q_PROPERTY(
+      bool backgroundCheckerboard READ background_checkerboard WRITE set_background_checkerboard NOTIFY viewChanged)
   // The HDR fields of ViewState (§10.2.3), set from the HDR panel's Display tab (HdrView, WI-1.462). Enum values are
   // the indices of render::ToneMap and render::GamutMap.
   Q_PROPERTY(int toneMap READ tone_map WRITE set_tone_map NOTIFY viewChanged)
@@ -181,6 +184,8 @@ class PictureHost : public QQuickRhiItem {
   void set_show_cropped(bool on);
   [[nodiscard]] QColor background_color() const { return background_; }
   void set_background_color(const QColor& color);
+  [[nodiscard]] bool background_checkerboard() const noexcept { return background_checkerboard_; }
+  void set_background_checkerboard(bool on) { set_view(background_checkerboard_, on); }
   [[nodiscard]] int tone_map() const noexcept { return tone_map_; }
   void set_tone_map(int value) { set_view(tone_map_, value); }
   [[nodiscard]] int gamut_map() const noexcept { return gamut_map_; }
@@ -319,8 +324,9 @@ class PictureHost : public QQuickRhiItem {
   int plane_mode_ = 0;
   bool show_cropped_ = true;
   QColor background_{0x20, 0x20, 0x20};  // ViewState::background_rgba default 0x202020FF
-  int tone_map_ = 0;                     // ToneMap::Auto
-  int gamut_map_ = 0;                    // GamutMap::Perceptual
+  bool background_checkerboard_ = false;
+  int tone_map_ = 0;   // ToneMap::Auto
+  int gamut_map_ = 0;  // GamutMap::Perceptual
   double clip_nits_ = 1000.0;
   double target_peak_override_ = 0.0;
   bool false_color_ = false;

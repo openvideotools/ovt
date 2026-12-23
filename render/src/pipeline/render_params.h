@@ -30,6 +30,17 @@ OVT_RENDER_API bool is_float_encoding(DisplayTarget::OutputEncoding encoding);
 // §10.2.3 viewport mapping of the source rectangle: device = (image - pan) * zoom + viewport / 2.
 OVT_RENDER_API pl_rect2df target_rect(const pl_rect2df& source, const ViewState& view, int width, int height);
 
+// SPEC-ASSUMPTION(#1505): FR-GUI-025, §10.2.3 (WI-1.472b): an sRGB background value (0..1, relative to SDR white) in
+// `encoding`, so a grey keeps its luminance relative to SDR white on HDR outputs: Srgb8 as is; ScRgbLinear16F linear
+// (1.0 = SDR white); Pq10 the ST 2084 code of value x sdr_white_nits; Hlg10 the BT.2100 HLG signal of a 1000 cd/m²
+// display (inverse OOTF with system gamma 1.2, so 203 cd/m² reads 0.75, BT.2408). Alpha is not converted.
+OVT_RENDER_API float background_in_encoding(float srgb, DisplayTarget::OutputEncoding encoding, float sdr_white_nits);
+
+// The checkerboard's two tile colours (sRGB) and its tile size in device pixels.
+inline constexpr float kCheckerDarkSrgb = 0x66 / 255.0F;
+inline constexpr float kCheckerLightSrgb = 0x99 / 255.0F;
+inline constexpr int kCheckerTileDp = 16;
+
 // One render's parameters. pl_render_params points at the other members, so the set is neither copied nor moved:
 // build() fills it in place for the render that follows.
 class OVT_RENDER_API RenderParamSet {
