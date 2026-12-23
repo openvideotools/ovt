@@ -138,8 +138,8 @@ typedef struct ovt_VerifyOptions {
 #define OVT_VERIFY_GRIDS 0x02u  /**< (2) the CellGrid vectors both plugins fill: VER-0002. */
 #define OVT_VERIFY_TREES 0x04u  /**< (3) the block trees (same leaf rectangles and kinds): VER-0003. */
 #define OVT_VERIFY_HASH_SEI \
-  0x08u /**< (4) the decoded_picture_hash SEI vs each plugin: VER-0004; skipped without SEI. */
-#define OVT_VERIFY_ALL 0x0Fu
+  0x08u                      /**< (4) the decoded_picture_hash SEI vs each plugin: VER-0004; skipped without SEI. */
+#define OVT_VERIFY_ALL 0x0Fu /**< Every check above; the default when ovt_VerifyOptions.checks is 0. */
 
 /** Opaque verify handle. Released with ovt_verify_close(). */
 /* NOLINTNEXTLINE(modernize-use-using): a C11 header */
@@ -149,6 +149,8 @@ typedef struct ovt_Verify ovt_Verify;
  * Opens a verify run over @p primary and @p oracle, two analysis handles bound to the same ovt_Stream (else
  * OVT_E_INVALID_ARG). Both stay owned by the caller and must outlive the verify handle; the verify handle uses them
  * only inside ovt_verify_* calls, and the caller makes no other call on either while one runs (§12.3.1 rule 4).
+ * The handle reads the stream's index (frame table, parameter sets) on open and at each frame: the index must not
+ * be rebuilt (ovt_stream_build_index() again, or a reopen) while a verify handle is alive.
  * @p options is nullable (defaults: bit-exact, 100 positions, every check).
  */
 OVT_API ovt_status ovt_verify_open(ovt_Analysis* primary, ovt_Analysis* oracle, const ovt_VerifyOptions* options,
