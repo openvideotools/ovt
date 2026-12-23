@@ -212,7 +212,7 @@
 **FR-SYN-018** (Phase 1) — OVT MUST extract units: `ovt extract` MUST write (a) a single unit by index, (b) all units of a frame, (c) the minimum coded video sequence needed to decode a given frame (from the preceding RAP, including active parameter sets), and (d) all RAP frames, as Annex B (`.264`/`.hevc`), low-overhead OBU (`.obu`) or IVF, and the output MUST decode with the reference decoder.
 - Acceptance: Given `corpus/syn_{h264,h265,av1}_gop60_1080p`, when `ovt extract --min-cvs --frames 37 -o out.<ext>` runs and `ffmpeg -i out.<ext> -f md5 -` (or `aomdec --md5`) runs, then the decoder exits 0 and the MD5 of the last output frame equals the MD5 of display frame 37 from the full stream.
 
-**FR-SYN-019** (Phase 4) — OVT MUST verify `decoded_picture_hash` SEI (H.265 §D.3.20) and H.264 user-data MD5 conventions against the output of the playback decoder and MUST emit `SYN-H265-0050` (hash mismatch) with the frame id and plane index on failure.
+**FR-SYN-019** (Phase 4) — OVT MUST verify `decoded_picture_hash` SEI (H.265 §D.3.20) and H.264 user-data MD5 conventions against the output of the playback decoder and MUST emit `VER-0004` (decoded picture hash mismatch, chapter 6 VER registry; `SYN-H265-0050` is "payload type not allowed in SEI" in chapter 7, #1240) with the frame id and plane index on failure.
 - Acceptance: Given every `corpus/jctvc_*` stream that carries a decoded picture hash SEI (not all do: RPS_A_docomo_5, RPS_F_docomo_2, POC_A_Bossen_3, AMP_A_Samsung_7, AMP_D_Hisilicon_3, CONFWIN_A_Sony_1, MAXBINS_A_TI_5, STRUCT_B_Samsung_7 and TILES_B_Cisco_1 verify through `*_yuv.md5` instead; issue #255), when `ovt verify --hash-sei <file>` runs, then it reports `0 mismatches`, and a stream without one reports `absent` for every picture; given `corpus/syn_broken_h265_hash_mismatch`, then it reports exactly 1 mismatch at the frame recorded in the filename.
 
 **FR-SYN-020** (Phase 4) — OVT MUST check profile/tier/level limits (H.264 Annex A Table A-1 and A-3 to A-7; H.265 Annex A Tables A.8–A.9 and §A.4; AV1 Annex A §A.3 level limits) on `MaxLumaPs`, `MaxDpbSize`, `MaxLumaSr`, `MaxBR`, `MaxCpbSize`, tile counts and `MaxTileCols`/`MaxTileRows`, and MUST emit `SYN-<codec>-006x` diagnostics naming the exceeded limit and the signalled level.
@@ -694,7 +694,7 @@
 **FR-CLI-103** (Phase 1) — `ovt` MUST support the formats `json`, `fb`, `csv`, `yuview`, `text` (and `aom-inspect`, `mv-csv` for `analyze`, `vmaf-json` for `metrics`); a format that a subcommand does not support MUST produce exit code 2 (USAGE) and a message naming the supported formats.
 - Acceptance: Given `ovt info a.mp4 --format yuview`, when it runs, then the exit code is 2 and stderr contains `supported: json, fb, text`.
 
-**FR-CLI-104** (Phase 1) — CLI output MUST be deterministic: two runs on the same input with the same flags MUST produce byte-identical stdout (chapter 0 §0.7 rule 5); no timestamps, hostnames, thread ids, absolute cache paths or pointer values may appear in the output.
+**FR-CLI-104** (Phase 1) — CLI output MUST be deterministic: two runs on the same input with the same flags MUST produce byte-identical stdout (chapter 0 §0.7 rule 5); no timestamps, hostnames, thread ids, absolute cache paths or pointer values may appear in the output, except the cache directory that `ovt cache path` prints and `ovt cache stats` reports in `CacheReport.dir` (§12.2.13), whose purpose is to name it; the WI-1.510 harness masks that directory as `@CACHE_DIR@` before its byte-identity check (#1292).
 - Acceptance: Given any corpus file, when `ovt syntax f --format fb` runs twice, then `cmp` of the two outputs succeeds.
 
 **FR-CLI-105** (Phase 1) — All logs and progress MUST go to stderr; stdout carries only the result.
@@ -1245,7 +1245,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-012 | 1 | must | WI-1.453, WI-1.457 |
 | GUI | FR-GUI-013 | 1 | must | WI-1.457, WI-1.460 |
 | GUI | FR-GUI-014 | 1 | must | WI-1.458 |
-| GUI | FR-GUI-015 | 1 | must | WI-1.460 |
+| GUI | FR-GUI-015 | 1 | must | WI-1.460, WI-1.460b, WI-1.460c, WI-1.460d |
 | GUI | FR-GUI-016 | 1 | must | WI-1.462 |
 | GUI | FR-GUI-017 | 2 | must | WI-1.455 |
 | GUI | FR-GUI-018 | 2 | must | WI-2.484 |
@@ -1258,7 +1258,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-025 | 1 | must | WI-1.450 |
 | GUI | FR-GUI-026 | 1 | must | WI-1.453, WI-1.467 |
 | GUI | FR-GUI-027 | 1 | must | WI-1.454, WI-2.490 |
-| GUI | FR-GUI-028 | 2 | should | WI-2.488 |
+| GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.524, WI-2.524b, WI-3.450 |
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
 | GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405 |
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
@@ -1292,7 +1292,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-108 | 1 | must | WI-0.034, WI-1.500 |
 | CLI | FR-CLI-109 | 1 | must | WI-1.500 |
 | API | FR-API-001 | 1 | must | WI-1.511, WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
-| API | FR-API-002 | 1 | must | WI-1.511, WI-1.511b, WI-4.541 |
+| API | FR-API-002 | 1 | must | WI-1.511, WI-1.511b, WI-4.541, WI-4.541b |
 | API | FR-API-003 | 1 | must | WI-1.511 |
 | API | FR-API-004 | 1 | must | WI-1.512, WI-4.542 |
 | API | FR-API-005 | 1 | must | WI-1.511, WI-1.511b |
@@ -1302,7 +1302,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | API | FR-API-009 | 1 | must | WI-1.511, WI-2.520, WI-2.520b |
 | API | FR-API-010 | 1 | must | WI-1.511, WI-3.300, WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-101 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
-| API | FR-API-102 | 4 | nice | WI-4.541 |
+| API | FR-API-102 | 4 | nice | WI-4.541, WI-4.541b |
 | API | FR-API-103 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-104 | 4 | nice | WI-4.542 |
 | API | FR-API-105 | 4 | nice | WI-4.545 |
@@ -1317,8 +1317,8 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | AND | FR-AND-008 | A/1 | must | WI-A.451 |
 | AND | FR-AND-009 | A/1 | must | WI-A.453 |
 | AND | FR-AND-010 | A/1 | must | WI-A.453 |
-| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c |
-| AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451 |
+| AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c, WI-A.453d |
+| AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451, WI-A.451b |
 | AND | FR-AND-013 | A/1 | must | WI-0.087, WI-1.577 |
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577 |
 | AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |

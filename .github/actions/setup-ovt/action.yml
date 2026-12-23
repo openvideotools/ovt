@@ -338,6 +338,32 @@ runs:
       shell: bash
       run: echo "CCACHE_DIR=$(dirname "$RUNNER_WORKSPACE")/.ccache" >> "$GITHUB_ENV"
 
+    # The Mac's release build is link-bound: ThinLTO code generation runs again in each of ~170 links, and ccache does
+    # not cover it. cmake/OvtCompilerFlags.cmake passes -cache_path_lto to Apple's linker when this variable is set,
+    # so a link whose inputs did not change reuses the last one's code generation; the linked output is the same.
+    # Per runner, beside the ccache; trimmed to 4 GB (oldest files first) before each job, so the Mini holds at most
+    # 3 x 5 GB ccache + 3 x 4 GB here. A release or signing build must never set OVT_THINLTO_CACHE_DIR.
+    - name: ThinLTO link cache (per self-hosted runner)
+      if: runner.environment == 'self-hosted' && runner.os == 'macOS'
+      shell: bash
+      run: |
+        dir="$(dirname "$RUNNER_WORKSPACE")/.thinlto-cache"
+        mkdir -p "$dir"
+        limit=$((4 * 1024 * 1024)) # KiB
+        used=$(du -sk "$dir" | cut -f1)
+        if [ "$used" -gt "$limit" ]; then
+          # Keep the newest 3 GB, delete the rest. The cache is one flat directory of files; /bin/bash 3.2 and BSD
+          # stat on the Mini (no mapfile, no find -printf).
+          keep=$((3 * 1024 * 1024 * 1024))
+          total=0
+          ls -t "$dir" | while read -r f; do
+            total=$((total + $(stat -f %z "$dir/$f")))
+            if [ "$total" -gt "$keep" ]; then rm -rf "${dir:?}/$f"; fi
+          done
+        fi
+        echo "ThinLTO cache $dir: $(du -sh "$dir" | cut -f1)"
+        echo "OVT_THINLTO_CACHE_DIR=$dir" >> "$GITHUB_ENV"
+
     - name: ccache day
       id: ccacheday
       shell: bash

@@ -1,10 +1,10 @@
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Tests of Stream.analyze, FrameAnalysis and plane() (chapter 12 §12.4.2, WI-4.541a).
+"""Tests of Stream.analyze, FrameAnalysis, plane(), block_at and the YUView export (chapter 12 §12.4.2, WI-4.541).
 
 The analysis plugin is the plane-emitting mock plugin of core/tests/analysis (it decodes nothing: its grid, planes and
-values are functions of the unit bytes), found through $OVT_PLUGIN_PATH, which CTest sets to its directory. The tables
-are also checked against the golden FrameAnalysis ``tiny16_hevc.fa`` of WI-0.093.
+values are functions of the unit bytes), found through $OVT_PLUGIN_PATH, which CTest sets to its directory. The
+block lookup and the YUView export are checked against the golden FrameAnalysis ``tiny16_hevc.fa`` of WI-0.093.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def _golden_fa(name: str) -> bytes:
 
 @pytest.fixture
 def golden() -> Any:
-    """tiny16_hevc.fa wrapped as a FrameAnalysis (the index is only carried along)."""
+    """tiny16_hevc.fa wrapped as a FrameAnalysis over the index of the H.265 fixture (the exporter reads the codec)."""
     with ovt.open(DATA / "hevc.265") as c:
         idx = c.video.index()
     return _analysis.FrameAnalysis(_golden_fa("tiny16_hevc.fa"), idx)
@@ -286,7 +286,21 @@ def test_stream_busy_guard(stream: Any) -> None:
     stream.analyze(1)
 
 
-# -- the tables, against the WI-0.093 golden ---------------------------------------------------------------------
+# -- block_at and the YUView export, against the WI-0.093 golden --------------------------------------------------------
+
+
+def test_block_at_golden(golden: Any) -> None:
+    leaf = golden.block_at(9, 9)
+    assert leaf.rect.x <= 9 < leaf.rect.x + leaf.rect.w and leaf.rect.y <= 9 < leaf.rect.y + leaf.rect.h
+    cu = golden.block_at(9, 9, "CU")
+    assert cu.kind == "CU" and golden.block_at(9, 9, "PU").kind == "PU"
+    ctu = golden.block_at(9, 9, "CTU")
+    assert ctu.rect.w >= cu.rect.w
+    assert golden.block_at(9, 9, "TU").rect.w <= cu.rect.w
+    with pytest.raises(IndexError):
+        golden.block_at(100, 100)
+    with pytest.raises(ValueError, match="unknown block kind"):
+        golden.block_at(0, 0, "Slab")
 
 
 def test_golden_tables(golden: Any) -> None:
@@ -298,10 +312,103 @@ def test_golden_tables(golden: Any) -> None:
     assert any(golden.blocks.ext(i) is not None for i in range(len(b)))
 
 
-# -- imports --------------------------------------------------------------------------------------------------------
+def test_yuview_matches_golden_csv(golden: Any, tmp_path: pathlib.Path) -> None:
+    out = tmp_path / "stats.csv"
+    ovt.export_yuview_csv(out, [golden], basename="tiny16", fps=25.0)
+    assert out.read_bytes() == (GOLDEN / "tiny16_hevc.csv").read_bytes()
+    again = tmp_path / "again.csv"
+    ovt.export_yuview_csv(again, [golden], basename="tiny16", fps=25.0)
+    assert again.read_bytes() == out.read_bytes()  # deterministic (§0.7.5)
+
+
+def test_yuview_types_poc_and_append(golden: Any, tmp_path: pathlib.Path) -> None:
+    p = tmp_path / "qp.csv"
+    golden.to_yuview_csv(p, types=["OVT_QP", "blockgrid_cu"])
+    lines = p.read_text().splitlines()
+    types = [ln.split(";")[2:4] for ln in lines if ln.startswith("%;type;")]
+    assert types == [["1", "OVT_QP"], ["26", "OVT_BlockGrid_CU"]]
+    rows = [ln for ln in lines if not ln.startswith("%;")]
+    assert rows and all(ln.split(";")[5] in ("1", "26") for ln in rows)
+
+    golden.to_yuview_csv(p, types=[1], append=True)  # rows only: the header is not repeated
+    after = p.read_text().splitlines()
+    assert sum(ln.startswith("%;syntax-version") for ln in after) == 1
+    assert len(after) > len(lines)
+    only_qp = tmp_path / "only_qp.csv"
+    golden.to_yuview_csv(only_qp, types=["QP"])
+    before = only_qp.read_bytes()
+    with pytest.raises(ValueError, match="export_yuview_csv"):
+        golden.to_yuview_csv(only_qp, append=True)  # all types: the header declares only QP
+    assert only_qp.read_bytes() == before
+    golden.to_yuview_csv(tmp_path / "poc.csv", poc="poc")
+    with pytest.raises(ValueError, match="poc must be"):
+        golden.to_yuview_csv(tmp_path / "x.csv", poc="pts")
+    with pytest.raises(ValueError, match="unknown YUView statistics type"):
+        golden.to_yuview_csv(tmp_path / "x.csv", types=["OVT_Nope"])
+    with pytest.raises(ValueError, match="no frames"):
+        ovt.export_yuview_csv(tmp_path / "x.csv", [])
+
+
+def test_garbage_buffers_are_rejected(golden: Any) -> None:
+    bad = _analysis.FrameAnalysis(b"\x00" * 64, golden._index)
+    with pytest.raises(Exception):  # noqa: B017 - the generated reader or the verifier, whichever sees it first
+        bad.block_at(0, 0)
+    with pytest.raises(ValueError, match="not a valid FrameAnalysis"):
+        ovt._core.block_at(b"\x00" * 64, 0, 0)
+
+
+# -- imports and examples ---------------------------------------------------------------------------------------------
 
 
 def test_import_does_not_load_numpy() -> None:
     code = "import sys, ovt; assert 'numpy' not in sys.modules; ovt.FrameAnalysis; assert 'numpy' in sys.modules"
     env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
     subprocess.run([sys.executable, "-c", code], check=True, env=env)
+
+
+def _lint(csv: pathlib.Path) -> None:
+    """tools/yuview_csv_lint.py (WI-2.584) when the repository has it; else the same two checks inline: a declared
+    ``%;type`` before use and the field count of each row."""
+    linter = ROOT / "tools" / "yuview_csv_lint.py"
+    if linter.is_file():
+        subprocess.run([sys.executable, "-I", str(linter), str(csv)], check=True)
+        return
+    declared: set[str] = set()
+    lines = csv.read_text().splitlines()
+    assert lines[0] == "%;syntax-version;v1.2"
+    for ln in lines:
+        if ln.startswith("%;type;"):
+            declared.add(ln.split(";")[2])
+        elif not ln.startswith("%;"):
+            f = ln.split(";")
+            assert len(f) >= 7 and f[5] in declared, ln
+
+
+@needs_plugin
+def test_export_yuview_example(tmp_path: pathlib.Path) -> None:
+    """AT3: examples/export_yuview.py writes a file that passes the YUView CSV lint (mock-plugin analyses here; the
+    ``fast`` AV1 corpus run is the python-test CI job of WI-4.545)."""
+    out = tmp_path / "stats.csv"
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path)}
+    subprocess.run(
+        [sys.executable, str(EXAMPLES / "export_yuview.py"), str(DATA / "h264.264"), "0-3", str(out)],
+        check=True,
+        env=env,
+        capture_output=True,
+    )
+    _lint(out)
+    assert out.read_text().startswith("%;syntax-version;v1.2")
+
+
+@needs_plugin
+def test_plot_qp_map_example(tmp_path: pathlib.Path) -> None:
+    pytest.importorskip("matplotlib")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join(sys.path), "MPLBACKEND": "Agg"}
+    subprocess.run(
+        [sys.executable, str(EXAMPLES / "plot_qp_map.py"), str(DATA / "h264.264"), "2"],
+        check=True,
+        env=env,
+        cwd=tmp_path,
+        capture_output=True,
+    )
+    assert (tmp_path / "qp_map.png").stat().st_size > 0

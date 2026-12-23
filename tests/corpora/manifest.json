@@ -18818,7 +18818,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-7010"
+          "CNT-7010",
+          "CNT-7014"
         ]
       },
       "sha256": "0faccda984efbff2f25fbe36b1a2337dbdf2bb439d76fbc2dc28ea177c05faf3",
@@ -21356,7 +21357,9 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-2017"
+          "CNT-2017",
+          "CNT-2007",
+          "CNT-2030"
         ]
       },
       "sha256": "f2a9e4c6602df3bafada126f79c68522e8468ee443dccbde36c938e3673f5583",
@@ -21633,6 +21636,906 @@
       "size_bytes": 20177,
       "files": {
         "traf_no_tfhd.mp4": "124480b7de7f4df8fe341752d1f68bbe19f4f5cf9f2423cfd761ba4a47988dca"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_no_ftyp",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "no_ftyp.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-0002"
+        ]
+      },
+      "sha256": "2e236b8e69e0d4a0306a87907e09b9e5d736671c1f9c5b03641633f3e9c2929f",
+      "size_bytes": 19833,
+      "files": {
+        "no_ftyp.mp4": "2e236b8e69e0d4a0306a87907e09b9e5d736671c1f9c5b03641633f3e9c2929f"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_tiny_file",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "tiny_file.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-0006"
+        ]
+      },
+      "sha256": "5085cb99dbe1e374ccd321e5b58182d2c42cf4840c68cfab17b0618a8285e7d6",
+      "size_bytes": 4,
+      "files": {
+        "tiny_file.mp4": "5085cb99dbe1e374ccd321e5b58182d2c42cf4840c68cfab17b0618a8285e7d6"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_largesize_at_eof",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "largesize_at_eof.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-0102"
+        ]
+      },
+      "sha256": "9c000b928cc2d376b280879c293bbacebd274b6f71a661ae84c50ed9cca51cb8",
+      "size_bytes": 19877,
+      "files": {
+        "largesize_at_eof.mp4": "9c000b928cc2d376b280879c293bbacebd274b6f71a661ae84c50ed9cca51cb8"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_fullbox_short",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "fullbox_short.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-0110"
+        ]
+      },
+      "sha256": "3d94ee71f5627189a77b1f57fe69799abc09bb2c16602301ae73b87bc91bc5f4",
+      "size_bytes": 19873,
+      "files": {
+        "fullbox_short.mp4": "3d94ee71f5627189a77b1f57fe69799abc09bb2c16602301ae73b87bc91bc5f4"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_unknown_box",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "unknown_box.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1001"
+        ]
+      },
+      "sha256": "1b873767f3189c75575aa0db333b5f7e99cf9d36818841accb0ee13078c572f3",
+      "size_bytes": 19877,
+      "files": {
+        "unknown_box.mp4": "1b873767f3189c75575aa0db333b5f7e99cf9d36818841accb0ee13078c572f3"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_pasp_truncated",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "pasp_truncated.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1002"
+        ]
+      },
+      "sha256": "440a3cedc832b831e2750574a1c4e333e9b5b955cae395cc8ac8888ed6450f4b",
+      "size_bytes": 19877,
+      "files": {
+        "pasp_truncated.mp4": "440a3cedc832b831e2750574a1c4e333e9b5b955cae395cc8ac8888ed6450f4b"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_cslg_version_2",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "cslg_version_2.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1003"
+        ]
+      },
+      "sha256": "00751daa5dfe98249526aa0a2fba47dd545ae140a91842aaec7d728b3e96548f",
+      "size_bytes": 19897,
+      "files": {
+        "cslg_version_2.mp4": "00751daa5dfe98249526aa0a2fba47dd545ae140a91842aaec7d728b3e96548f"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_pasp_trailing",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "pasp_trailing.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1005"
+        ]
+      },
+      "sha256": "6f095a78ee46f40d3125a8282c9c63c5c103d744d8e9cc1aa40201157a47ddae",
+      "size_bytes": 19885,
+      "files": {
+        "pasp_trailing.mp4": "6f095a78ee46f40d3125a8282c9c63c5c103d744d8e9cc1aa40201157a47ddae"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_qt_meta",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "qt_meta.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1006"
+        ]
+      },
+      "sha256": "7afd41a563423385a4fcd538b65f50d0e63ec7bb39c6c1f11653f2c084d0c96d",
+      "size_bytes": 19914,
+      "files": {
+        "qt_meta.mp4": "7afd41a563423385a4fcd538b65f50d0e63ec7bb39c6c1f11653f2c084d0c96d"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_pre_defined_zero",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "pre_defined_zero.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1007"
+        ]
+      },
+      "sha256": "e1da37d5a77fdebdc8aa6bf60e165f1351d5b90994c481bf1a9ee61de13b4e30",
+      "size_bytes": 19865,
+      "files": {
+        "pre_defined_zero.mp4": "e1da37d5a77fdebdc8aa6bf60e165f1351d5b90994c481bf1a9ee61de13b4e30"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_stsd_count_two",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "stsd_count_two.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1010"
+        ]
+      },
+      "sha256": "87280154dba8d793c89f6d72e32580a6d7d66037bfa72625bdd67f5db4ca1805",
+      "size_bytes": 19865,
+      "files": {
+        "stsd_count_two.mp4": "87280154dba8d793c89f6d72e32580a6d7d66037bfa72625bdd67f5db4ca1805"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_avc3_ps_in_avcc",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "avc3_ps_in_avcc.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1020"
+        ]
+      },
+      "sha256": "0b7b986e322200ddf3e3389edf68b1d817cc4781dced76071596435b8480caf5",
+      "size_bytes": 19865,
+      "files": {
+        "avc3_ps_in_avcc.mp4": "0b7b986e322200ddf3e3389edf68b1d817cc4781dced76071596435b8480caf5"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_av1c_padding_obu",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "av1c_padding_obu.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1021"
+        ]
+      },
+      "sha256": "84c7e540d16492bea410e91e99388615035d9cadbffc6d4c68d2446fc8fb786c",
+      "size_bytes": 19843,
+      "files": {
+        "av1c_padding_obu.mp4": "84c7e540d16492bea410e91e99388615035d9cadbffc6d4c68d2446fc8fb786c"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_vpcc_init_data",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "vpcc_init_data.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1022"
+        ]
+      },
+      "sha256": "c55503668e2069db27844b435e7056b93029a6356fe7119f674a82eab951f985",
+      "size_bytes": 19837,
+      "files": {
+        "vpcc_init_data.mp4": "c55503668e2069db27844b435e7056b93029a6356fe7119f674a82eab951f985"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_clap_zero_den",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "clap_zero_den.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1023"
+        ]
+      },
+      "sha256": "699325c55d9e8233c8bae203a1a3d059c033aa5bd1fb9a3c065892e1d3ffd38f",
+      "size_bytes": 19905,
+      "files": {
+        "clap_zero_den.mp4": "699325c55d9e8233c8bae203a1a3d059c033aa5bd1fb9a3c065892e1d3ffd38f"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_tkhd_scaled_matrix",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "tkhd_scaled_matrix.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1024"
+        ]
+      },
+      "sha256": "872cc5cc201c97611923de812ecdf3830929bef2ab457b16ce255e84cc8188bb",
+      "size_bytes": 19865,
+      "files": {
+        "tkhd_scaled_matrix.mp4": "872cc5cc201c97611923de812ecdf3830929bef2ab457b16ce255e84cc8188bb"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_stsh_present",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "stsh_present.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1030"
+        ]
+      },
+      "sha256": "54e297beb7a6641b93cdfc293d113eb016aa0047fe386b2e56261f4e139a8a53",
+      "size_bytes": 19881,
+      "files": {
+        "stsh_present.mp4": "54e297beb7a6641b93cdfc293d113eb016aa0047fe386b2e56261f4e139a8a53"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_mdhd_timescale_zero",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "mdhd_timescale_zero.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1032"
+        ]
+      },
+      "sha256": "3c1d6579b97ce833db61ed5f91fb2f8edb7ff303d4cf87c2cf27939ea407bbcf",
+      "size_bytes": 19865,
+      "files": {
+        "mdhd_timescale_zero.mp4": "3c1d6579b97ce833db61ed5f91fb2f8edb7ff303d4cf87c2cf27939ea407bbcf"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_colr_nclc",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "colr_nclc.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-5002"
+        ]
+      },
+      "sha256": "e4b0960acab090ce6f572359c69a2c8ff03486cd2818718be26d9075ad70020a",
+      "size_bytes": 19883,
+      "files": {
+        "colr_nclc.mp4": "e4b0960acab090ce6f572359c69a2c8ff03486cd2818718be26d9075ad70020a"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_dvcc_profile_8",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "dvcc_profile_8.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-5020"
+        ]
+      },
+      "sha256": "fbf48f024f6bbcc1a0072e0aea696130176dd39ea6a8acb7a61e8e3c268f2c44",
+      "size_bytes": 19897,
+      "files": {
+        "dvcc_profile_8.mp4": "fbf48f024f6bbcc1a0072e0aea696130176dd39ea6a8acb7a61e8e3c268f2c44"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_stts_zero_delta",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "stts_zero_delta.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2001"
+        ]
+      },
+      "sha256": "5211ca528e08d554b7eb081f5b668d86bd77f8785e0fdf16be49b696be7355ac",
+      "size_bytes": 19873,
+      "files": {
+        "stts_zero_delta.mp4": "5211ca528e08d554b7eb081f5b668d86bd77f8785e0fdf16be49b696be7355ac"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_stsc_bad_description",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "stsc_bad_description.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2004"
+        ]
+      },
+      "sha256": "face32eb83f3433f0bd67494e144e09bbf29f567fd2b22d98646e2dcf4377460",
+      "size_bytes": 19865,
+      "files": {
+        "stsc_bad_description.mp4": "face32eb83f3433f0bd67494e144e09bbf29f567fd2b22d98646e2dcf4377460"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_stco_and_co64",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "stco_and_co64.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2008"
+        ]
+      },
+      "sha256": "fbad81c3b6562a9db59c46a380050f54ec3547ede7d90fcc929a08c44a260854",
+      "size_bytes": 19881,
+      "files": {
+        "stco_and_co64.mp4": "fbad81c3b6562a9db59c46a380050f54ec3547ede7d90fcc929a08c44a260854"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_cslg_negative_shift",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "cslg_negative_shift.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2012"
+        ]
+      },
+      "sha256": "9f8a9481978403d0275d3d4eae9d09990d6da57cbe2fc807eca5e94c2fac7d3a",
+      "size_bytes": 19897,
+      "files": {
+        "cslg_negative_shift.mp4": "9f8a9481978403d0275d3d4eae9d09990d6da57cbe2fc807eca5e94c2fac7d3a"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_stco_two_chunks",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "stco_two_chunks.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2015"
+        ]
+      },
+      "sha256": "68f65a0b7e760ab808caacdba905c5ff8e58f40acd176b090d4c34d9737807ab",
+      "size_bytes": 19861,
+      "files": {
+        "stco_two_chunks.mp4": "68f65a0b7e760ab808caacdba905c5ff8e58f40acd176b090d4c34d9737807ab"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_sdtp_i_not_sync",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "sdtp_i_not_sync.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2018"
+        ]
+      },
+      "sha256": "be80ae9563437751dc34d08d8056b6cb7d7e2a5f63f46d4096dbed0a87fd2254",
+      "size_bytes": 19927,
+      "files": {
+        "sdtp_i_not_sync.mp4": "be80ae9563437751dc34d08d8056b6cb7d7e2a5f63f46d4096dbed0a87fd2254"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_stss_every_sample",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "stss_every_sample.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2019"
+        ]
+      },
+      "sha256": "c24a177a82702927731991f4e4f966be6daa6c496f55e02bfa89a493ed9da97d",
+      "size_bytes": 20001,
+      "files": {
+        "stss_every_sample.mp4": "c24a177a82702927731991f4e4f966be6daa6c496f55e02bfa89a493ed9da97d"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_sgpd_v0_unknown",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "sgpd_v0_unknown.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2020"
+        ]
+      },
+      "sha256": "ab5089051d57a83084b15e97940d31bced152e6237ab3495ea650c04418666da",
+      "size_bytes": 19887,
+      "files": {
+        "sgpd_v0_unknown.mp4": "ab5089051d57a83084b15e97940d31bced152e6237ab3495ea650c04418666da"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_sbgp_without_sgpd",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "sbgp_without_sgpd.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2021"
+        ]
+      },
+      "sha256": "f2c9ae7d1c03bddd599069a54997f1635b80c4deb91d38010137fe96c09acccf",
+      "size_bytes": 19893,
+      "files": {
+        "sbgp_without_sgpd.mp4": "f2c9ae7d1c03bddd599069a54997f1635b80c4deb91d38010137fe96c09acccf"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_sbgp_too_many_samples",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "sbgp_too_many_samples.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2022"
+        ]
+      },
+      "sha256": "fadaa3faffd019047fa2b3fc89c2d93f3825331dc4c5a5ffbd5b8bb4f6ddb77e",
+      "size_bytes": 19919,
+      "files": {
+        "sbgp_too_many_samples.mp4": "fadaa3faffd019047fa2b3fc89c2d93f3825331dc4c5a5ffbd5b8bb4f6ddb77e"
       }
     },
     {
