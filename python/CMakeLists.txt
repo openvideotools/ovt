@@ -170,7 +170,7 @@ if(OVT_BUILD_TESTS)
                                      "PYTHONPATH=${_stage};OVT_TEST_DATA_DIR=${PROJECT_SOURCE_DIR}/core/tests/data")
     endif()
     if(OVT_PY_ENABLED)
-      # WI-4.216a: the derived container views (sample_table, fragments, hdr, encryption, bytes) and to_json/to_pandas.
+      # WI-4.216a: the derived container views (samples, fragments, hdr_metadata, encryption, bytes) and to_json/to_pandas.
       add_test(NAME python_container_pytest COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider
                                                     "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_container.py")
       set_tests_properties(

@@ -32,29 +32,28 @@ def _fixture(name: str) -> pathlib.Path:
 def test_sample_table_length_is_the_sample_count() -> None:
     """Acceptance test 1: the DTS column has one entry per sample."""
     path = _fixture("h264.mp4")
-    code = f"import ovt; print(len(ovt.open({str(path)!r}).sample_table(0).dts))"
+    code = f"import ovt; print(len(ovt.open({str(path)!r}).samples(0).dts))"
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True)
     with ovt.open(path) as c:
         assert int(out.stdout) == c.tracks[0].sample_count > 0
-        t = c.sample_table(0)
+        t = c.samples(0)
         assert t.count == len(t.dts) == len(t.size) == len(t.offset)
         assert isinstance(t.dts, np.ndarray) and not t.dts.flags.writeable  # a view, not a Python list
-        assert c.samples(0).count == t.count  # the earlier name stays
 
 
 def test_sample_table_range_and_dataframe() -> None:
     with ovt.open(_fixture("h264.mp4")) as c:
-        part = c.sample_table(0, first=1, count=2)
+        part = c.samples(0, first=1, count=2)
         assert len(part.dts) == 2
         pd = pytest.importorskip("pandas")
-        df = c.sample_table(0).to_pandas()
-        assert isinstance(df, pd.DataFrame) and len(df) == c.sample_table(0).count
+        df = c.samples(0).to_pandas()
+        assert isinstance(df, pd.DataFrame) and len(df) == c.samples(0).count
         assert {"dts", "offset", "size"} <= set(df.columns)
 
 
 def test_json_round_trip() -> None:
     with ovt.open(_fixture("h264.mp4")) as c:
-        t = c.sample_table(0)
+        t = c.samples(0)
         doc = json.loads(t.to_json())
         assert doc["count"] == t.count
         assert doc["dts"] == t.dts.tolist()
@@ -67,9 +66,8 @@ def test_fragments_hdr_and_encryption() -> None:
         assert len(f.fragments) >= 1
         assert json.loads(f.to_json())["fragments"][0]["sequence_number"] == f.fragments[0].sequence_number
     with ovt.open(_fixture("hevc.mp4")) as c:
-        h = c.hdr(0)
+        h = c.hdr_metadata(0)
         assert h.track_id == c.tracks[0].track_id
-        assert c.hdr_metadata(0).kind == h.kind
         assert json.loads(h.to_json())["kind"] == h.kind
     with ovt.open(_fixture("h264.mp4")) as c:
         try:

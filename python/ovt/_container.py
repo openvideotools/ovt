@@ -90,25 +90,21 @@ class Container:
         result: dict[str, Any] = _fb.to_plain(self.tree(**kw))
         return result
 
-    def sample_table(self, track: int = 0, first: int = 0, count: int | None = None) -> Any:
+    def samples(self, track: int = 0, first: int = 0, count: int | None = None) -> Any:
         """The ``SampleTable`` of ``track`` (all samples when ``count`` is None). Its per-sample columns (``dts``,
         ``offset``, ``size``, ...) are read-only NumPy arrays over the library's buffer, not Python lists; the record
         has ``to_json()`` and ``to_pandas()``."""
         buf = self._handle.sample_table(track, first, count or 0)
         return _fb.record(_fb.root("SampleTable", buf))
 
-    samples = sample_table
-
     def fragments(self, track: int = 0) -> Any:
         """The ``FragmentTimeline`` of ``track``."""
         return _fb.record(_fb.root("FragmentTimeline", self._handle.fragments(track)))
 
-    def hdr(self, track: int = 0) -> Any:
+    def hdr_metadata(self, track: int = 0) -> Any:
         """The ``HdrMetadata`` summary of ``track``."""
         buf, _color = self._handle.hdr_metadata(track)
         return _fb.record(_fb.root("HdrMetadata", buf))
-
-    hdr_metadata = hdr
 
     def encryption(self, track: int = 0, first: int = 0, count: int | None = None) -> Any:
         """The ``EncryptionInfo`` of ``track`` with the per-sample map of ``count`` samples from ``first`` (all when
@@ -116,9 +112,9 @@ class Container:
         buf = self._handle.encryption(track, first, count or 0)
         return _fb.record(_fb.root("EncryptionInfo", buf))
 
-    def bytes(self, offset: int, len: int) -> bytes:
-        """``len`` file bytes at ``offset`` (the byte service, at most 1 MiB per call)."""
-        return builtins.bytes(self._handle.bytes(offset, len))
+    def bytes(self, offset: int, length: int) -> bytes:
+        """``length`` file bytes at ``offset`` (the byte service, at most 1 MiB per call)."""
+        return builtins.bytes(self._handle.bytes(offset, length))
 
     def validate(self) -> list[Any]:
         """Container validation findings as ``Diagnostic`` records."""

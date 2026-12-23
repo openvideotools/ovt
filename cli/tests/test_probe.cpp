@@ -77,7 +77,7 @@ Bytes matrix() {
   return words({0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000});
 }
 
-Bytes moov() {
+Bytes moov(bool encrypted = false) {
   const Bytes mvhd = full_box(
       "mvhd", 0, cat({words({0, 0, 1000, 0, 0x10000}), Bytes{1, 0}, Bytes(10, 0), matrix(), Bytes(24, 0), words({2})}));
   const Bytes tkhd =
@@ -88,7 +88,16 @@ Bytes moov() {
   put(entry, 1, 2);
   entry = cat({entry, Bytes(16, 0), words({64, 32}, 2), words({0x480000, 0x480000, 0}), words({1}, 2), Bytes(32, 0),
                words({0x18, 0xFFFF}, 2), box("avcC", Bytes{1, 0x64, 0x00, 0x1F, 0xFF, 0xE0, 0})});
-  const Bytes stbl = box("stbl", cat({full_box("stsd", 0, cat({words({1}), box("avc1", entry)})),
+  if (encrypted) {  // a cenc sinf: frma avc1, schm cenc, tenc (protected, 8-byte IVs, KID a0..af)
+    Bytes kid;
+    for (std::uint8_t i = 0; i < 16; ++i) {
+      kid.push_back(static_cast<std::uint8_t>(0xA0 + i));
+    }
+    entry = cat({entry, box("sinf", cat({box("frma", Bytes{'a', 'v', 'c', '1'}),
+                                         full_box("schm", 0, cat({Bytes{'c', 'e', 'n', 'c'}, words({0x10000})})),
+                                         box("schi", full_box("tenc", 0, cat({words({0}, 2), Bytes{1, 8}, kid})))}))});
+  }
+  const Bytes stbl = box("stbl", cat({full_box("stsd", 0, cat({words({1}), box(encrypted ? "encv" : "avc1", entry)})),
                                       full_box("stts", 0, words({0})), full_box("stsc", 0, words({0})),
                                       full_box("stsz", 0, words({0, 0})), full_box("stco", 0, words({0}))}));
   const Bytes minf = box("minf", cat({full_box("vmhd", 1, Bytes(8, 0)), stbl}));
@@ -98,7 +107,7 @@ Bytes moov() {
 }
 
 // One fragment of `n` samples of 16 bytes and duration 100; the first sample of each fragment is sync.
-Bytes fragment(std::uint32_t seq, std::uint64_t base_time, std::uint32_t n) {
+Bytes fragment(std::uint32_t seq, std::uint64_t base_time, std::uint32_t n, bool senc = false) {
   const auto build = [&](std::uint32_t data_offset) {
     Bytes trun_entries;
     for (std::uint32_t i = 0; i < n; ++i) {
@@ -106,21 +115,29 @@ Bytes fragment(std::uint32_t seq, std::uint64_t base_time, std::uint32_t n) {
       put(trun_entries, 16, 4);
       put(trun_entries, i == 0 ? 0x02000000 : 0x01010000, 4);
     }
+    Bytes senc_box;
+    if (senc) {  // per sample: an 8-byte IV and one subsample of 4 clear and 12 protected bytes
+      Bytes records = words({n});
+      for (std::uint32_t i = 0; i < n; ++i) {
+        records = cat({records, words({0x1000 + i}, 8), words({1}, 2), words({4}, 2), words({12})});
+      }
+      senc_box = full_box("senc", 2, records);
+    }
     const Bytes traf =
         box("traf", cat({full_box("tfhd", 0x020000, words({1})), full_box("tfdt", 0x01000000, words({base_time}, 8)),
-                         full_box("trun", 0x000701, cat({words({n, data_offset}), trun_entries}))}));
+                         full_box("trun", 0x000701, cat({words({n, data_offset}), trun_entries})), senc_box}));
     return box("moof", cat({full_box("mfhd", 0, words({seq})), traf}));
   };
   const Bytes moof = build(static_cast<std::uint32_t>(build(0).size() + 8));
   return cat({moof, box("mdat", Bytes(std::size_t{16} * n, 0xAB))});
 }
 
-Bytes fragmented_mp4(int fragments) {
+Bytes fragmented_mp4(int fragments, bool encrypted = false) {
   Bytes b =
       cat({box("ftyp", cat({Bytes{'i', 's', 'o', '6'}, words({0}), Bytes{'i', 's', 'o', '6', 'm', 'p', '4', '1'}})),
-           moov()});
+           moov(encrypted)});
   for (int i = 0; i < fragments; ++i) {
-    b = cat({b, fragment(static_cast<std::uint32_t>(i + 1), 400U * static_cast<std::uint64_t>(i), 4)});
+    b = cat({b, fragment(static_cast<std::uint32_t>(i + 1), 400U * static_cast<std::uint64_t>(i), 4, encrypted)});
   }
   return b;
 }
@@ -266,9 +283,25 @@ TEST_CASE("probe --enc -f csv: header in SampleEncryption schema order, no rows 
   REQUIRE(r.code == 0);
   const std::vector<std::string> rows = lines(r.out);
   REQUIRE(rows.size() == 1);
-  CHECK(rows.front() ==
-        "sample_index,is_protected,kid,iv,scheme,crypt_byte_block,skip_byte_block,subsamples,senc_entry_offset");
+  CHECK(
+      rows.front() ==
+      "sample_index,is_protected,kid,iv,scheme,crypt_byte_block,skip_byte_block,subsample_count,clear_bytes,protected_"
+      "bytes,senc_entry_offset");
   CHECK(invoke({f.path.string(), "--enc", "--fragments", "-f", "csv"}).code == 2);  // one table per csv run
+}
+
+TEST_CASE("WI-4.216a AT3: probe --enc -f csv of a cenc file has one row per protected sample", "[cli][probe][fast]") {
+  // SPEC-ASSUMPTION(#1304): the csv column set of --enc (ruled in #1304).
+  const TempFile f(fragmented_mp4(2, true));
+  const Result r = invoke({f.path.string(), "--enc", "-f", "csv"});
+  REQUIRE(r.code == 0);
+  const std::vector<std::string> rows = lines(r.out);
+  REQUIRE(rows.size() == 1 + 8);  // two fragments of four samples
+  CHECK(
+      rows.front() ==
+      "sample_index,is_protected,kid,iv,scheme,crypt_byte_block,skip_byte_block,subsample_count,clear_bytes,protected_"
+      "bytes,senc_entry_offset");
+  CHECK(rows[1].starts_with("0,1,a0a1a2a3a4a5a6a7a8a9aaabacadaeaf,0000000000001000,cenc,0,0,1,4,12,"));
 }
 
 TEST_CASE("probe AT1 on syn_mp4_frag: init and media segments joined", "[cli][probe][needs-corpus]") {

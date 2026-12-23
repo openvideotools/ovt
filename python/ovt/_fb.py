@@ -96,7 +96,10 @@ class _Record:
     def to_pandas(self) -> Any:
         """The record as a ``pandas.DataFrame``: one row per element when the record is a table of equal-length
         columns (``SampleTable``), else one row of its scalar fields. Needs pandas (not a dependency of ovt)."""
-        import pandas as pd
+        try:
+            import pandas as pd
+        except ImportError as e:
+            raise ImportError("to_pandas() needs pandas") from e
 
         fields = {f.name: getattr(self, f.name) for f in dataclasses.fields(self)}  # type: ignore[arg-type]
         cols = {k: v for k, v in fields.items() if hasattr(v, "shape") and getattr(v, "ndim", 0) == 1 and len(v) > 0}
