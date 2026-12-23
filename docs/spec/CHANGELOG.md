@@ -14,6 +14,12 @@ PATCH-level: records seven accepted `spec-question` answers and the work items t
 - `11-gui.md` §11.2.3 File menu, §11.2.4 status bar, §11.4.3 row, new WI-1.454e; `16-roadmap-and-work-items.md` row, M1.3 list (#1353, accepted): **new WI-1.454e (S)** = switch active file and Close All Files (Ctrl+Shift+W).
 - `07-bitstream-and-decoders.md` §7.6.3; `08-container.md` §8.4.6, new WI-1.240a and WI-1.240b (§8.10); `12-cli-and-api.md` §12.2.1, §12.3.8 comment, WI-1.502 AT1/Notes; `04-requirements.md` FR-HDR-001/FR-HDR-002/FR-GUI-016 claims; `16-roadmap-and-work-items.md` rows, WI-4.217 Depends, M1.3 list (#1356, accepted): **new WI-1.240a (M, core)** implements `ovt_stream_color` with the one-merge rule (container fills unspecified; only §8.4.6 classification lets a box `colr` win), **new WI-1.240b (S, Studio)** the HDR panel binding; WI-4.217 depends on WI-1.240a.
 
+## 1.0.0-rc118 — 2026-12-23
+
+PATCH-level: the analysis cache format value moves from 1 to 2 (point 4 of the accepted `spec-question` #1298 answer; the behaviour change itself landed in PR #1301 and was recorded by pass 87). No requirement sentence, acceptance line, public C interface or WI scope changes; the public C++ helper constant `ovt::cache::kCacheFormat` (semi-public, D22) changes value. Schema file names are unchanged.
+
+- `06-data-model.md` §6.7.1 (`cache.json` line), §6.7.2 (`"cache_format": { "const": 2 }` and the example), §6.7.3 I2 (`meta.cache_format == 2`, why: a format-1 entry may hold A4 intermediate records stored raw before #1301's fix, so it is retired instead of served; `cache.json` of another format is rebuilt; the `-1` in the schema file names is the schema document's series) — WI-0.091, WI-0.092, WI-2.151, WI-2.152.
+- `cache-meta-1.schema.json`, `cache-json-1.schema.json`: `cache_format` `const` 1 → 2, titles updated — WI-0.091, WI-0.092.
 ## 1.0.0-rc117 — 2026-12-23
 
 PATCH-level: records eleven accepted `spec-question` answers, the WI-1.571 and WI-3.303 splits (§16.2.6) and the new work items they imply (WI-1.224d, WI-1.224e, WI-1.571b, WI-1.571c, WI-3.303b, WI-3.303c, WI-3.320, WI-A.452c). One public header gains a comment only (`ovt_picture_export_plane`, §12.3.9, #1315; the signature is unchanged); no schema change; no new diagnostic code; the `CNT-4021` condition is loosened to any top-level `mdat` (#1335) and its message cell reworded; the HDR → `model_rgb` path re-encodes with the inverse BT.1886 curve instead of the sRGB curve (#1340). Counts 1 → 156, 3 → 34, A → 36 (total 471).

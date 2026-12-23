@@ -3,7 +3,7 @@
 #
 # The `metrics` module of libovt-core (chapter 0 §0.3, chapter 9 §9.2.1). WI-3.300: the plugin registry, the
 # MetricJob state machine, the NormalizationConfig resolver, the JobSpec parser and the ovt/metrics.h entry
-# points. WI-3.301: normalize/ (crop, bit depth, frame pairing). WI-3.302: normalize/ zimg_convert and resample_area (scale, chroma, range, colour). WI-3.311: pool/ (pooling, scene detection, frame-type grouping). Sources go into ovt_core_objects, which ovt_core absorbs. Later work items add their directories here
+# points. WI-3.301: normalize/ (crop, bit depth, frame pairing). WI-3.302: normalize/ zimg_convert and resample_area (scale, chroma, range, colour). WI-3.303: normalize/ working domains. WI-3.311: pool/ (pooling, scene detection, frame-type grouping). Sources go into ovt_core_objects, which ovt_core absorbs. Later work items add their directories here
 # (normalize/, align/, kernels/, vmaf/, uvq/, sidecar/, pool/, bd/, export/).
 
 # The NormalizationConfig JSON Schema (core/schema/normalization_config.schema.json) is embedded as a string
@@ -35,10 +35,17 @@ target_sources(
           normalize/bit_depth.cpp
           normalize/bit_depth_hwy.cpp
           normalize/crop.cpp
+          normalize/display_model.cpp
+          normalize/domain.cpp
           normalize/frame_pairing.cpp
+          normalize/ictcp.cpp
+          normalize/matrices.cpp
           normalize/normalization_config.cpp
           normalize/pipeline.cpp
+          normalize/pu21.cpp
           normalize/resample_area.cpp
+          normalize/transfer.cpp
+          normalize/transfer_hwy.cpp
           normalize/zimg_convert.cpp
           pool/grouping.cpp
           pool/pooling.cpp
@@ -67,3 +74,15 @@ target_link_libraries(ovt_core_objects PUBLIC "$<BUILD_INTERFACE:${nlohmann_json
 set_source_files_properties(
   host/c_api.cpp TARGET_DIRECTORY ovt_core_objects
   PROPERTIES COMPILE_DEFINITIONS "OVT_VERSION_STRING_VALUE=\"${PROJECT_VERSION}${OVT_VERSION_SUFFIX}\"")
+# WI-4.304: the sidecar protocol host (chapter 9 §9.7). POSIX shared memory and posix_spawn(); Android has no Python
+# runtime for sidecars (§9.7) and no shm_open(), so the host is not built there.
+if(NOT ANDROID)
+  target_sources(ovt_core_objects PRIVATE sidecar/jsonl.cpp sidecar/shm_posix.cpp sidecar/sidecar_host.cpp)
+  # glibc before 2.34 keeps shm_open()/shm_unlink() in librt. Link it by its bare name, which the licence manifest
+  # treats as a platform library (cmake/OvtLicenseTags.cmake), and only where libc lacks shm_open.
+  include(CheckSymbolExists)
+  check_symbol_exists(shm_open "sys/mman.h" OVT_HAVE_SHM_OPEN_IN_LIBC)
+  if(NOT OVT_HAVE_SHM_OPEN_IN_LIBC)
+    target_link_libraries(ovt_core_objects PRIVATE "$<BUILD_INTERFACE:rt>")
+  endif()
+endif()
