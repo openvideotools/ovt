@@ -272,3 +272,29 @@ TEST_CASE("Display density: an embedded child window is fitted to its parent", "
   CHECK(near(child.height(), parent.height()));
   CHECK_FALSE(ovt::app::fitToParent(&child));  // already fitted
 }
+
+TEST_CASE("Display density: an embedded window takes the key focus nobody has", "[display_density]") {
+  app();
+  QWindow parent;
+  parent.resize(static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+  parent.show();
+  REQUIRE(QTest::qWaitForWindowExposed(&parent));
+  ovt::app::setFocusWindow(nullptr);
+  REQUIRE(QTest::qWaitFor([] { return QGuiApplication::focusWindow() == nullptr; }));
+  QQuickWindow child(&parent);
+  CHECK_FALSE(ovt::app::takeKeyFocus(&child));  // not shown yet
+  child.setGeometry(0, 0, static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+  child.show();
+  REQUIRE(QTest::qWaitForWindowExposed(&child));
+  // The offscreen platform activates a shown window; Android's QtQuickView window waits for a touch.
+  ovt::app::setFocusWindow(nullptr);
+  REQUIRE(QTest::qWaitFor([] { return QGuiApplication::focusWindow() == nullptr; }));
+  CHECK(ovt::app::takeKeyFocus(&child));
+  CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &child; }));
+  CHECK_FALSE(ovt::app::takeKeyFocus(&child));  // already has it
+  QWindow other;
+  other.show();
+  ovt::app::setFocusWindow(&other);
+  REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &other; }));
+  CHECK_FALSE(ovt::app::takeKeyFocus(&child));  // another live window keeps it
+}

@@ -78,6 +78,7 @@ class RatioWatcher final : public QObject {
       shell_bridge::runOnQtThread([guarded] {
         if (guarded != nullptr) {
           fitToParent(guarded.data());
+          takeKeyFocus(guarded.data());
         }
       });
     }
@@ -86,6 +87,14 @@ class RatioWatcher final : public QObject {
 };
 
 }  // namespace
+
+void setFocusWindow(QWindow* window) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+  QWindowSystemInterface::handleFocusWindowChanged(window, Qt::ActiveWindowFocusReason);
+#else
+  QWindowSystemInterface::handleWindowActivated(window, Qt::ActiveWindowFocusReason);
+#endif
+}
 
 void watchDevicePixelRatio() {
   static bool installed = false;
@@ -128,6 +137,19 @@ bool fitToParent(QWindow* window) {
   qInfo("OVT: embedded window %dx%d dp in a parent of %dx%d dp at ratio %.3f; fitting it", window->width(),
         window->height(), parent->width(), parent->height(), window->devicePixelRatio());
   window->setGeometry(QRect(QPoint(0, 0), parent->size()));
+  return true;
+}
+
+bool takeKeyFocus(QWindow* window) {
+  if (window == nullptr || !window->isVisible()) {
+    return false;
+  }
+  const QWindow* focus = QGuiApplication::focusWindow();
+  if (focus == window || (focus != nullptr && focus->isVisible() && focus->type() != Qt::ForeignWindow)) {
+    return false;
+  }
+  qInfo("OVT: embedded window takes the key focus (it was %s)", focus == nullptr ? "nobody's" : "a hidden window's");
+  setFocusWindow(window);
   return true;
 }
 

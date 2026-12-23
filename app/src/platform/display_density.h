@@ -31,6 +31,15 @@ void applyLogicalDpi(QScreen* screen, qreal dpi_x, qreal dpi_y);
 // calls it for the window QtQuickView embeds in the Android view's foreign window (#1272).
 bool fitToParent(QWindow* window);
 
+// Makes an embedded window Qt's focus window unless another live window has it; true if it did. Qt 6.8.3 sets the
+// focus window of a QtQuickView only from a touch (QtWindow.onTouchEvent), so a key typed before the first tap, or
+// after a relaunch whose old window took the focus with it, found no window and was dropped (#1366). The watcher calls
+// it with fitToParent().
+bool takeKeyFocus(QWindow* window);
+
+// Reports a new focus window to Qt as a platform plugin would (queued); nullptr clears it.
+void setFocusWindow(QWindow* window);
+
 // Sets a window's geometry from a rectangle in device pixels, converted with the window's ratio. Qt 6.8's QtView
 // (QtAndroidWindowEmbedding createRootWindow / resizeWindow) passes the Android view's size in pixels straight to
 // QWindow::setGeometry, which takes device-independent pixels: right only while the ratio is 1. On the Pixel Fold that

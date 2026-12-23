@@ -27,6 +27,7 @@ import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
 import org.json.JSONObject
+import org.qtproject.qt.android.OvtQtKeys
 import org.qtproject.qt.android.OvtQtResume
 import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQuickView
@@ -657,16 +658,30 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    // Ctrl+O opens the picker (ChromeOS and hardware keyboards) until the Qt shell has its own File menu.
+    // Hardware-keyboard keys go to Qt (#1366): with QtQuickView in our own Activity, Qt 6.8.3 forwards none. These run
+    // only for keys that no focused view took, so Qt's text field keeps its input connection. Ctrl+O is the Keymap's
+    // file.open (openRequested runs the picker), which, unlike the Kotlin handler that was here, waits while a modal
+    // dialog is open (ShortcutLayer.blocked). Back and the other system keys stay with Android.
     override fun onKeyDown(
         keyCode: Int,
         event: KeyEvent,
     ): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_O && event.isCtrlPressed) {
-            filePicker.pick()
+        if (qtStarted && OvtQtKeys.forQt(keyCode, event)) {
+            OvtQtKeys.keyDown(keyCode, event)
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean {
+        if (qtStarted && OvtQtKeys.forQt(keyCode, event)) {
+            OvtQtKeys.keyUp(keyCode, event)
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     // Finishing before Qt's display-metrics action ran crashes Qt 6.8 on null insets (WI-A.452): defer until then.
