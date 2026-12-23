@@ -977,7 +977,7 @@ TEST_CASE("matroska reader: tree with lazy Clusters, tracks, sample table", "[co
 
   const auto bytes = reader->tree();
   const auto* tree = tree_of(bytes);
-  CHECK(std::string(tree->format()->str()) == "ebml");
+  CHECK(tree->format()->str() == "ebml");
   REQUIRE(tree->root()->size() == 2);  // EBML header, Segment
   CHECK(tree->tracks()->size() == 2);
   const auto* segment = tree->root()->Get(1);
