@@ -42,7 +42,14 @@ struct OpenFile {
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): bytes as chars
     tmp.write(reinterpret_cast<const char*>(bytes.data()), static_cast<qint64>(bytes.size()));
     tmp.flush();
-    REQUIRE(ovt_file_open(tmp.fileName().toUtf8().constData(), &file) == OVT_OK);
+    open(tmp.fileName().toStdString());
+  }
+  // A fixture of core/tests/data/container_stream/.
+  explicit OpenFile(const char* fixture) {
+    open(std::string(OVT_TEST_SOURCE_DIR) + "/core/tests/data/container_stream/" + fixture);
+  }
+  void open(const std::string& path) {
+    REQUIRE(ovt_file_open(path.c_str(), &file) == OVT_OK);
     REQUIRE(ovt_container_open(file, &container) == OVT_OK);
     source = std::make_shared<CoreContainerSource>(container);
   }
@@ -229,6 +236,32 @@ TEST_CASE("Container tree: elementary streams, expand failures and closing", "[f
   REQUIRE_FALSE(model.error_text().isEmpty());
   REQUIRE(model.state() == QStringLiteral("ready"));
   REQUIRE_FALSE(model.data(model.indexOfPath(QStringLiteral("moof[0]")), ContainerTreeModel::PendingRole).toBool());
+
+  // The real core: Annex B and IVF. Only a format without boxes is "elementary".
+  for (const char* name : {"h264.264", "hevc.265"}) {
+    const OpenFile es(name);
+    model.setSource(es.source);
+    INFO(name);
+    REQUIRE(model.state() == QStringLiteral("elementary"));
+    REQUIRE(model.format() == QStringLiteral("annexb"));
+  }
+  {
+    const OpenFile ivf("av1.ivf");
+    model.setSource(ivf.source);
+    REQUIRE(model.state() == QStringLiteral("ready"));
+    REQUIRE(model.indexOfPath(QStringLiteral("IVF ")).isValid());
+    model.setSource(nullptr);
+  }
+
+  // A damaged MP4 (moov cut short) never claims to have no container.
+  {
+    const fx::Mp4 mp4 = fx::make_mp4();
+    fx::Bytes cut(mp4.bytes.begin(), mp4.bytes.end() - 40);
+    const OpenFile damaged(cut);
+    model.setSource(damaged.source);
+    REQUIRE(model.state() != QStringLiteral("elementary"));
+    model.setSource(nullptr);
+  }
 
   // A detached source (the file closed) reads nothing.
   f.source->detach();

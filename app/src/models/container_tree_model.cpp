@@ -338,16 +338,17 @@ bool ContainerTreeModel::requestExpand(const QModelIndex& index) {
         result->status = source->expand(offset);
         result->bytes = source->tree();
       },
-      [this, node, result] {
-        if (node >= static_cast<int>(nodes_.size())) {
-          return;
+      [this, path = n.path, result] {
+        // By path, not node id: a rebuild after another expand renumbers the nodes.
+        const int box = find_path(path);
+        if (box >= 0) {
+          nodes_[static_cast<std::size_t>(box)].pending = false;
         }
-        nodes_[static_cast<std::size_t>(node)].pending = false;
         if (result->status != OVT_OK) {
           error_ = tr("Expanding the box failed: %1").arg(QString::fromUtf8(ovt_status_string(result->status)));
           Q_EMIT stateChanged();
         }
-        apply_tree(verified_tree(std::move(result->bytes)), node);
+        apply_tree(verified_tree(std::move(result->bytes)), box);
       });
   return true;
 }
@@ -378,7 +379,17 @@ void ContainerTreeModel::apply_tree(std::shared_ptr<const ContainerTreeSnapshot>
     Q_EMIT dataChanged(first, index_of_node(expanded_node, ColumnCount - 1));
   }
   set_current(current_path.isEmpty() ? -1 : find_path(current_path));
-  set_state(roots == nullptr || roots->empty() ? QStringLiteral("elementary") : QStringLiteral("ready"), error_);
+  if (roots == nullptr || roots->empty()) {
+    // Only a format without boxes is "no container"; a damaged MP4 must never say so (#1268 review).
+    const QString fmt = format();
+    if (fmt == QStringLiteral("annexb") || fmt == QStringLiteral("obu")) {
+      set_state(QStringLiteral("elementary"), error_);
+    } else {
+      set_state(QStringLiteral("error"), tr("No boxes could be read from this file."));
+    }
+  } else {
+    set_state(QStringLiteral("ready"), error_);
+  }
   if (expanded_node >= 0) {
     Q_EMIT expanded(index_of_node(expanded_node, 0));
   }
