@@ -112,7 +112,7 @@ class Container:
         buf = self._handle.encryption(track, first, count or 0)
         return _fb.record(_fb.root("EncryptionInfo", buf))
 
-    def bytes(self, offset: int, length: int) -> bytes:
+    def bytes(self, offset: int, length: int) -> builtins.bytes:
         """``length`` file bytes at ``offset`` (the byte service, at most 1 MiB per call)."""
         return builtins.bytes(self._handle.bytes(offset, length))
 
