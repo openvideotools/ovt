@@ -87,7 +87,7 @@ Rules:
 
 | Menu | Items (shortcut) |
 |---|---|
-| **File** | Open… (Ctrl+O) · Open Reference… (Ctrl+Shift+O, sets role `reference`) · Open Recent ▸ · New Window (Ctrl+N) · Save Project (Ctrl+S) · Save Project As… · Close File (Ctrl+W) · Extract… (WI-2.492) · Export ▸ {Frame as PNG (SDR/HDR)…, Plane as PGM/Y4M… (WI-2.488b), Statistics CSV…, FrameAnalysis… (FB/JSON/YUView CSV/MV CSV, WI-2.492), Diagnostics… (JSON/CSV, WI-2.492), Metrics CSV/JSON… (WI-3.450), Syntax as JSON…, Container as JSON…, Selected Unit bytes…} · Quit (Ctrl+Q; macOS: app menu) |
+| **File** | Open… (Ctrl+O) · Open Reference… (Ctrl+Shift+O, sets role `reference`) · Open Recent ▸ · New Window (Ctrl+N) · Save Project (Ctrl+S) · Save Project As… · Switch File ▸ (the open files as `name · role`, active one checked; WI-1.454e, #1353) · Close File (Ctrl+W) · Close All Files (Ctrl+Shift+W; WI-1.454e) · Extract… (WI-2.492) · Export ▸ {Frame as PNG (SDR/HDR)…, Plane as PGM/Y4M… (WI-2.488b), Statistics CSV…, FrameAnalysis… (FB/JSON/YUView CSV/MV CSV, WI-2.492), Diagnostics… (JSON/CSV, WI-2.492), Metrics CSV/JSON… (WI-3.450), Syntax as JSON…, Container as JSON…, Selected Unit bytes…} · Quit (Ctrl+Q; macOS: app menu) |
 | **Edit** | Copy (Ctrl+C: context-dependent — selected node as text, hex selection as bytes, block as JSON) · Copy as JSON (Ctrl+Shift+C) · Find… (Ctrl+F, in focused panel) · Go to… (Ctrl+G: frame / time / byte offset / unit index) · Preferences… (Ctrl+,) |
 | **View** | Layout ▸ {Analyze, Syntax, Quality, HDR, Compare, Save current…, Manage…} · Panels ▸ (checkable list of all 19) · Picture only (Ctrl+Shift+F) · Dual view (Ctrl+D, checkable; Arrangement ▸ Horizontal/Vertical) · Full screen (F) · Decode order / Display order (O) · Zoom ▸ {In (+), Out (−), Fit (R), 100 % (Ctrl+1), 200 % (Ctrl+2), 400 % (Ctrl+4)} · Plane ▸ {YUV (1), Y (2), U (3), V (4), Gray (5)} · HDR output (Ctrl+H, checkable) · HDR monitor window (checkable, desktop only; WI-1.463b) · Theme ▸ {System, Light, Dark} |
 | **Overlays** | Modes F1–F12 (§11.4.2) · Toggles: Picture (P), Info labels (I), Grid (G), Motion vectors (M), Heatmap (T), Legend (L), Hex/Dec (H / D) · Heatmap colour map ▸ · Colour-blind-safe palette (checkable) |
@@ -100,7 +100,7 @@ Rules:
 
 Toolbar (left → right): Open · Open Reference · | · Play/Pause · Step ◁ ▷ · frame spin box (editable; shows `display#/decode#` per order mode) · order toggle (Dec/Disp) · | · Zoom − / Fit / + · plane selector (YUV Y U V Gray segmented control) · | · overlay mode combo (F1–F12 names) · toggles P I G M T L · | · Compare mode combo · | · HDR output toggle (lit when NATIVE active; disabled with tooltip reason when `DisplayCaps.hdr_capable == false`) · | · Jobs indicator (spinner + count; click opens Jobs popover).
 
-Status bar (left → right): file name and track (`clip.mp4 · track 1 (hvc1)`); frame summary (`#1203 disp / #1198 dec · B · 48,211 B · QP 27 · T2 · POC 2396`); cursor read-out (`x 1024 y 512 · Y 723 U 512 V 512 · 1000 nit` or `· 0x2D3`); selection summary (`CU 14 32×32 @ (992,480) · Inter L0 · bits 2,913`); HDR/DV label when applicable (`PQ BT.2020 · MaxCLL 1000` or the Dolby label of Chapter 10 §10.3.7); zoom (`400 %`); memory (`RSS 1.2 GB`); job progress bar (hidden when idle).
+Status bar (left → right): file name and track (`clip.mp4 · track 1 (hvc1)`; with two or more files open the label is a button whose menu lists the open files as `name · role` with the active one checked, and picking one calls `Project.setActiveFile(id)`, WI-1.454e, #1353); frame summary (`#1203 disp / #1198 dec · B · 48,211 B · QP 27 · T2 · POC 2396`); cursor read-out (`x 1024 y 512 · Y 723 U 512 V 512 · 1000 nit` or `· 0x2D3`); selection summary (`CU 14 32×32 @ (992,480) · Inter L0 · bits 2,913`); HDR/DV label when applicable (`PQ BT.2020 · MaxCLL 1000` or the Dolby label of Chapter 10 §10.3.7); zoom (`400 %`); memory (`RSS 1.2 GB`); job progress bar (hidden when idle).
 
 ### 11.2.5 Preferences (settings file)
 
@@ -545,7 +545,7 @@ Letter toggles: `P` picture (adds/removes the picture under overlays), `I` Label
 |---|---|---|---|
 | `Ctrl+O` / `Ctrl+Shift+O` | Open / Open reference | `Space` | Play / pause |
 | `Ctrl+S` / `Ctrl+Shift+S` | Save project / as | `→` / `←` | Next / previous frame (current order) |
-| `Ctrl+W` / `Ctrl+Q` | Close file / Quit | `Shift+→` / `Shift+←` | ±10 frames |
+| `Ctrl+W` / `Ctrl+Shift+W` / `Ctrl+Q` | Close file / Close all files (WI-1.454e) / Quit | `Shift+→` / `Shift+←` | ±10 frames |
 | `Ctrl+N` | New window | `Ctrl+→` / `Ctrl+←` | Next / previous RAP (I/Key) |
 | `Ctrl+,` | Preferences | `Alt+→` / `Alt+←` | Next / previous frame of the same type |
 | `Ctrl+F` | Find in focused panel | `.` / `,` | Next / previous frame in **decode** order regardless of mode |
@@ -819,6 +819,16 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Size:** M.
 **Notes / pitfalls:** never overwrite a project without the dialog's Replace confirmation.
 
+### WI-1.454e — Switch the active file and Close All (follow-up to WI-1.454d, §16.2.6, #1353)
+**Goal:** With two or more files open the user can pick the active file, and can close every file at once: the status-bar file label becomes a button whose menu lists the open files (`name · role`, active one checked) and calls `Project.setActiveFile(id)`; File ▸ Switch File ▸ offers the same list for keyboard and touch (Android: the WI-A.453c touch chrome shows the same submenu); File ▸ Close All Files (Ctrl+Shift+W, Cmd+Shift+W on macOS; enabled when `fileCount > 0`) closes the project the way closing the last file does in WI-1.454d: the §11.8 "discard unsaved project" confirmation appears only when the project has unsaved changes, then the Welcome page returns. Found by the Mac Mini app check of main at 542d086: nothing in QML wrote `Project.activeFile`, although WI-2.486b AT2 depends on switching it.
+**Depends on:** WI-1.454d.
+**Produces:** the status-bar file menu in `app/qml/StatusBar.qml`, the Switch File ▸ submenu and Close All Files action in `app/qml/menus/FileMenu.qml`, `Project::setActiveFile` wiring in `app/src/project.cpp`, tests in `app/tests/models/test_project.cpp` and an interaction script.
+**Interface:** §11.2.3 File menu; §11.2.4 status bar; §11.4.3 key `Ctrl+Shift+W`; `Project.activeFile`/`setActiveFile`.
+**Steps:** 1. Status-bar file menu. 2. File ▸ Switch File ▸. 3. Close All Files with the WI-1.454d close-project path. 4. Tests.
+**Acceptance tests:** 1. Given two files A and B open with A active, When B is picked from the status-bar menu, Then `Project.activeFile` is B and the Picture, Timeline and Syntax panels follow B. 2. Given the same, When B is picked through File ▸ Switch File ▸, Then the same. 3. Given two files and a dirty project, When Close All Files runs, Then the confirmation appears; Cancel keeps both files, Discard closes both and shows the Welcome page. 4. Given a clean project, When Ctrl+Shift+W is pressed, Then all files close without a prompt.
+**Size:** S.
+**Notes / pitfalls:** Compare ▸ Swap A/B swaps the compare slots only and never changes `Project.activeFile`; Close All is kept out of WI-1.454d because that item is already ruled (#1275).
+
 ### WI-1.455 — Timeline panel
 **Goal:** §11.3.1 chart, series, range selection, GOP markers, filmstrip with reference arrows.
 **Depends on:** WI-1.452, WI-1.453.
@@ -909,15 +919,25 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Size:** M.
 **Notes / pitfalls:** the selection convention for container fields is ruled in #1258 (Reviewer D); cite it with a `SPEC-ASSUMPTION` until folded.
 
-### WI-1.460c — Container panel: Tracks, Samples, Edit list and Fragments tabs (part c of WI-1.460, §16.2.6)
-**Goal:** The first half of WI-1.460 step 3: the Tracks, Samples, Edit list and Fragments tabs of §11.3.7 over the derived views of WI-1.218 to WI-1.223.
+### WI-1.460c — Container panel: tab bar, Tracks and Fragments tabs (part c of WI-1.460, §16.2.6, #1348)
+**Goal:** The first half of WI-1.460 step 3: the panel's tab bar and the Tracks and Fragments tabs of §11.3.7 over the derived views of WI-1.218 to WI-1.223. The Samples and Edit list tabs are WI-1.460e (split #1348: four tabs do not fit one PR under the 1 500-line cap, and the Edit list tab needs `ovt_container_edit_list` of WI-4.216b).
 **Depends on:** WI-1.460b.
-**Produces:** `app/src/models/{sample_table_model,edit_list_model,fragment_model}.{h,cpp}`, `app/qml/panels/container/{Tracks,Samples,EditList,Fragments}Tab.qml`, their cases in `app/tests/models/test_container_tree_model.cpp`.
-**Interface:** §11.3.7; `Selection.setSample`.
-**Steps:** 1. Tracks and Samples tabs. 2. Edit list tab. 3. Fragments tab.
+**Produces:** `app/src/models/fragment_model.{h,cpp}`, the tab bar in `app/qml/panels/ContainerPanel.qml`, `app/qml/panels/container/{Tracks,Fragments}Tab.qml`, their cases in `app/tests/models/test_container_tree_model.cpp`.
+**Interface:** §11.3.7.
+**Steps:** 1. Tab bar and Tracks tab. 2. Fragments tab.
 **Acceptance tests:** 1. Given `syn_mp4_frag_cmaf` (chapter 14 §14.3.3 recipe 21), When the Container panel opens, Then Fragments lists every `moof` with correct base decode times (WI-1.460 AT1, moved here by the split).
-**Size:** M.
+**Size:** S.
 **Notes / pitfalls:** the tabs read the derived views lazily per track; never walk the whole `mdat`.
+
+### WI-1.460e — Container panel: Samples and Edit list tabs (part e of WI-1.460, §16.2.6, #1348)
+**Goal:** The Samples and Edit list tabs of §11.3.7 over WI-1.219's sample table and the `ovt_container_edit_list` view of WI-4.216b (as merged in PR #1320).
+**Depends on:** WI-1.460c, WI-4.216b.
+**Produces:** `app/src/models/{sample_table_model,edit_list_model}.{h,cpp}`, `app/qml/panels/container/{Samples,EditList}Tab.qml`, their cases in `app/tests/models/test_container_tree_model.cpp`.
+**Interface:** §11.3.7; `Selection.setSample`; `ovt_container_edit_list` (chapter 12 §12.3.7).
+**Steps:** 1. Samples tab. 2. Edit list tab.
+**Acceptance tests:** 1. Given an MP4 whose `elst` has one empty edit followed by a normal edit, When the Container panel opens, Then the Edit list tab shows two segments whose kinds and durations equal `ovt probe --edits -f json` for the same file.
+**Size:** S.
+**Notes / pitfalls:** scheduled in M4.3 with its WI-4.216b dependency (§16.2.5 milestone-order rule); WI-1.460d does not wait for it.
 
 ### WI-1.460d — Container panel: Encryption and HDR tabs, search, context menu and Validate (part d of WI-1.460, §16.2.6)
 **Goal:** The second half of WI-1.460 step 3 plus step 5: the Encryption and HDR tabs, box search, the context menu (Copy JSON, Export box bytes, Show in Hex) and the Validate action of §11.3.7.

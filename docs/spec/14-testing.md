@@ -1544,7 +1544,7 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 
 ### WI-4.598 — Python package tests, sidecar protocol tests, HDR scopes tests
 **Goal:** pytest for `python/ovt`; sidecar protocol round-trip with a mock metric and with ColorVideoVDP (optional, `[slow]`); scope renderers tested against `nits_reference.py`.
-**Depends on:** WI-4.540, WI-4.541, WI-4.542 (Python), WI-4.304, WI-4.305 (sidecar), WI-4.453, WI-4.454 (HDR scopes).
+**Depends on:** WI-4.540, WI-4.541, WI-4.542 (Python), WI-4.304, WI-4.304b, WI-4.305 (sidecar), WI-4.453, WI-4.454 (HDR scopes).
 **Produces:** `python/tests/test_*.py`, `core/tests/metrics/test_metrics_sidecar.cpp` + `tests/oracles/mock_sidecar.py`, `render/tests/test_scopes.cpp`.
 **Interface:** `ovt` Python API of chapter 12 §12.4; sidecar protocol of chapter 9 §9.7; `ScopeTexture` of chapter 10 §10.7.
 **Steps:** 1. Python tests. 2. Mock sidecar + protocol tests. 3. ColorVideoVDP `[slow]` test. 4. Scope tests.

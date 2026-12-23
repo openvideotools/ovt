@@ -1191,8 +1191,8 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | PLN | FR-PLN-010 | 1 | must | WI-1.412 |
 | PLN | FR-PLN-101 | 1 | must | WI-1.403, WI-1.575 |
 | PLN | FR-PLN-102 | 4 | nice | **GAP** (deferred, OI-08) |
-| HDR | FR-HDR-001 | 1 | must | WI-1.223, WI-1.402, WI-2.172 |
-| HDR | FR-HDR-002 | 1 | must | WI-1.462 |
+| HDR | FR-HDR-001 | 1 | must | WI-1.223, WI-1.402, WI-2.172, WI-1.240a |
+| HDR | FR-HDR-002 | 1 | must | WI-1.462, WI-1.240a, WI-1.240b |
 | HDR | FR-HDR-003 | 1 | must | WI-1.403, WI-1.406, WI-4.450, WI-A.401 |
 | HDR | FR-HDR-004 | 1 | must | WI-1.403 |
 | HDR | FR-HDR-005 | 1 | must | WI-1.402, WI-1.462 |
@@ -1224,7 +1224,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | VQ | FR-VQ-016 | 3 | must | WI-3.451 |
 | VQ | FR-VQ-017 | 3 | should | WI-3.313 |
 | VQ | FR-VQ-018 | 3 | should | WI-3.452 |
-| VQ | FR-VQ-019 | 4 | nice | WI-4.304, WI-4.306 |
+| VQ | FR-VQ-019 | 4 | nice | WI-4.304, WI-4.304b, WI-4.306 |
 | VQ | FR-VQ-020 | 4 | nice | WI-4.300, WI-4.303 |
 | VQ | FR-VQ-021 | 4 | nice | WI-3.311 |
 | VQ | FR-VQ-022 | 3 | should | WI-3.316, WI-3.451 |
@@ -1245,8 +1245,8 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-012 | 1 | must | WI-1.453, WI-1.457 |
 | GUI | FR-GUI-013 | 1 | must | WI-1.457, WI-1.460 |
 | GUI | FR-GUI-014 | 1 | must | WI-1.458 |
-| GUI | FR-GUI-015 | 1 | must | WI-1.460, WI-1.460b, WI-1.460c, WI-1.460d |
-| GUI | FR-GUI-016 | 1 | must | WI-1.462 |
+| GUI | FR-GUI-015 | 1 | must | WI-1.460, WI-1.460b, WI-1.460c, WI-1.460d, WI-1.460e |
+| GUI | FR-GUI-016 | 1 | must | WI-1.462, WI-1.240b |
 | GUI | FR-GUI-017 | 2 | must | WI-1.455 |
 | GUI | FR-GUI-018 | 2 | must | WI-2.484 |
 | GUI | FR-GUI-019 | 2 | should | WI-2.439, WI-2.481 |
@@ -1360,7 +1360,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | NFR | NFR-017 | 1 | must | WI-0.085, WI-1.510 |
 | NFR | NFR-018 | 3 | should | WI-3.310, WI-3.590 |
 | NFR | NFR-019 | 0 | must | WI-0.001, WI-0.061 |
-| NFR | NFR-020 | 4 | nice | WI-4.304 |
+| NFR | NFR-020 | 4 | nice | WI-4.304, WI-4.304b |
 | NFR | NFR-021 | 1 | must | WI-1.450, WI-3.315, WI-4.210 |
 | NFR | NFR-022 | 1 | must | WI-0.002, WI-0.010 |
 | NFR | NFR-023 | 1 | must | WI-1.466, WI-2.439 |

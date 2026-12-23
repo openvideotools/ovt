@@ -911,8 +911,10 @@ Out-of-process metrics for Python research code (ColorVideoVDP, HDR-VDP-3 via Oc
 
 1. Child → host, first line within `handshake_timeout_s` (heartbeats `{"status":"loading","message":"..."}` allowed every ≤ 10 s while a model loads):
    `{"ovt_sidecar":1,"descriptor":{<MetricDescriptor as JSON, same field names as the FlatBuffer>},"capabilities":{"shm":["posix"],"domains":["linear_light","code_value"],"max_width":4096,"max_height":2304,"map":true}}`
-2. Host → child: `{"cmd":"configure","options":{...plugin options...},"display_model":{"preset":"pq_1000","peak_nits":1000,"black_nits":0.005,"eotf":"pq"},"geometry":{"width":1920,"height":1080,"planes":3,"sample_format":"float32","domain":"linear_light","fps":24.0,"color":{"primaries":9,"transfer":16,"matrix":9,"full_range":0}}}`
-3. Child → host: `{"ok":true}` or `{"error":{"code":"unsupported_geometry","message":"..."}}` → host fails the metric with `OVT_E_PLUGIN`.
+2. Host → child: `{"cmd":"configure","options":{...plugin options...},"display_model":{"preset":"pq_1000","peak_nits":1000,"black_nits":0.005,"eotf":"pq"},"geometry":{"width":1920,"height":1080,"planes":3,"sample_format":"float32","bit_depth":10,"chroma_format":1,"domain":"linear_light","fps":24.0,"color":{"primaries":9,"transfer":16,"matrix":9,"full_range":0}}}`. `bit_depth` is the coded depth after §9.2.4 step 4 and `chroma_format` uses the `ovt_ColorDescription.chroma_format` codes (0 = 4:0:0, 1 = 4:2:0, 2 = 4:2:2, 3 = 4:4:4); `width`/`height` are the luma size of the normalised picture (after crop and scale) and chroma planes are `ceil(width / sub_w) × ceil(height / sub_h)`; sample size: `sample_format` 0 with `bit_depth ≤ 8` → 1 byte, 0 with 9..16 → little-endian uint16 with the value in the low bits, 1 → float32; `linear_light` sidecars (`planes` 3, float32 RGB) ignore `chroma_format` and receive 3 (#1351).
+3. Child → host: `{"ok":true}` or `{"error":{"code":"unsupported_geometry","message":"..."}}` → host fails the metric with `OVT_E_PLUGIN`. The reply is awaited for up to `handshake_timeout_s` (models load here); a timeout is `VQ-SIDE-0001` (#1351).
+
+A `{"status":…,"message":…}` heartbeat line is accepted in any wait (handshake, configure, score, finish), logged at Debug, and never extends a deadline (#1351).
 
 ### 9.7.3 Frame delivery
 
@@ -924,11 +926,12 @@ Out-of-process metrics for Python research code (ColorVideoVDP, HDR-VDP-3 via Oc
     uint32_t plane_offset[3];    /* byte offsets from start of object */
     uint32_t plane_stride[3];    /* bytes */
     uint32_t frame_number;       /* same as the "frame" field of the score message */
-    uint8_t  reserved[4];
+    uint8_t  chroma_format;      /* ovt_ColorDescription codes (#1351); offset 60 */
+    uint8_t  reserved[3];
   };
   ```
-* Host → child: `{"cmd":"score","frame":123,"ref":"shm:///ovt-4242-7-ref-1","dist":"shm:///ovt-4242-7-dist-1","display_index":123}`; `"ref": null` for no-reference metrics. The host MUST NOT overwrite a slot until the child's response for it has arrived.
-* Child → host: `{"frame":123,"values":[7.81],"map":{"shm":"/ovt-4242-7-map-1","blocks_w":120,"blocks_h":68,"block_size":16} | null}` — the map object is created by the host at `configure` time when `capabilities.map` is true (size = max blocks at B = 16, float32) and filled by the child.
+* Host → child: `{"cmd":"score","frame":123,"ref":"shm:///ovt-4242-7-ref-1","dist":"shm:///ovt-4242-7-dist-1","map":"shm:///ovt-4242-7-map-1","display_index":123}`; `"ref": null` for no-reference metrics; `"map": null` when `capabilities.map` is false. `"frame"` is the **reference** frame's `decode_index` and `"display_index"` its display index after temporal alignment (§9.3.3), i.e. the `FrameScore.frame` id the result records; `ovt_ShmFrameHeader.frame_number` equals `"frame"` in both the ref and the dist object; the child echoes `"frame"` in its reply, and a reply whose `frame` is not the outstanding one is `VQ-SIDE-0003` (#1351). The host MUST NOT overwrite a slot until the child's response for it has arrived.
+* Child → host: `{"frame":123,"values":[7.81],"map":{"shm":"/ovt-4242-7-map-1","blocks_w":120,"blocks_h":68,"block_size":16} | null}` — the map object is created by the host at `configure` time when `capabilities.map` is true (size = max blocks at B = 16, float32) and filled by the child: both map slots `/ovt-<pid>-<job>-map-<slot>` are created at `configure`, the `score` command names the slot of its `ref`/`dist`, a map object has no header (`blocks_w × blocks_h` float32 values, row-major, allocated for `ceil(width/16) × ceil(height/16)`), and the reply's `map.shm` must name the object the command gave with `blocks_w × blocks_h` fitting the allocation, else `VQ-SIDE-0003` (`map object mismatch`) (#1351). Object names are at most 30 characters (7 pid and 10 job digits); the host refuses a name over 31 characters (`PSHMNAMLEN`) with `OVT_E_INVALID_ARG` before spawning.
 * End: host `{"cmd":"finish"}` → child `{"values":[...sequence-level...]}` or `{"values":null}`; host `{"cmd":"quit"}` → child exits 0.
 
 ### 9.7.4 Timeouts, errors and kill rules
@@ -936,12 +939,14 @@ Out-of-process metrics for Python research code (ColorVideoVDP, HDR-VDP-3 via Oc
 | Situation | Host action |
 |---|---|
 | No handshake within `handshake_timeout_s` | SIGTERM, wait 5 s, SIGKILL; metric fails `VQ-SIDE-0001` |
+| No `configure` reply within `handshake_timeout_s` | as the handshake row, `VQ-SIDE-0001` (second message template, #1351) |
+| Launch fails (`posix_spawnp`) | `VQ-SIDE-0004`, `status` 127, the `strerror` text of the spawn error in place of the stderr tail (#1351) |
 | No response to `score` within `frame_timeout_s` | same; `VQ-SIDE-0002` (the job continues with the other metrics) |
 | Child exits unexpectedly | `VQ-SIDE-0004` with the last 20 stderr lines in the diagnostic |
-| `{"error":...}` for one frame | the frame's values are NaN, diagnostic Warning; after 3 consecutive errors the metric fails |
+| `{"error":...}` for one frame | the frame's values are NaN, `VQ-SIDE-0005` Warning; the third **consecutive** error fails the metric with `VQ-SIDE-0006` (the job continues with the other metrics, #1351) |
 | Job cancelled | `{"cmd":"quit"}`, wait 2 s, SIGTERM, 5 s, SIGKILL; unlink all shm objects |
 
-The host always `shm_unlink`s its objects on exit, including abnormal exit (a scope guard plus a start-up sweep of stale `/ovt-<dead pid>-*` objects).
+The host always `shm_unlink`s its objects on exit, including abnormal exit (a scope guard plus a start-up sweep of stale `/ovt-<dead pid>-*` objects). While a host owns shared-memory objects it holds an exclusive `flock` on a ledger file `<pid>-<job>` in a private per-user directory (`$XDG_RUNTIME_DIR/ovt-shm/` on Linux, else `<tmp>/ovt-shm-<uid>/`; `confstr(_CS_DARWIN_USER_TEMP_DIR)/ovt-shm/` on macOS; mode 0700, owner-checked, entries created `O_EXCL|O_NOFOLLOW`), written before its first object. The start-up sweep removes only objects that a ledger entry names (`ref`/`dist`/`map` × slots 0/1) and whose lock it can take, then the entry; it does not scan `/dev/shm` for objects without an entry, because those can belong to a live host in another container, so such a leftover stays until reboot (#1350, coordinator amendment 2026-12-23; macOS cannot list shm objects, so the ledger is what makes the sweep work there).
 
 ### 9.7.5 Reference Python package layout
 
@@ -1171,11 +1176,12 @@ Every `VQ-*` code emitted by the metrics module is listed here and nowhere else 
 | `VQ-UVQ-0002` | Error | `UVQ model {file} failed SHA-256 verification` | §9.6.3 hash mismatch (`OVT_E_CORRUPT`) | §9.6.3 |
 | `VQ-MODEL-0001` | Error | `model {model_id}: {download\|checksum} failed for {file}: {reason}` | `ovt models fetch\|verify` (chapter 12 §12.2.23) for any downloadable metric model when a download fails or a SHA-256 does not match the bundled `manifest.json` (`OVT_E_IO`, CLI exit 3); the load-time check of a UVQ file raises `VQ-UVQ-0002` instead (D20 rename of `MET-MODEL-0001`) | §9.6.3; chapter 12 §12.2.23 |
 | `VQ-UVQ-0003` | Info | `UVQ caveat: {caveat_text}` | once per job that includes `uvq` | §9.6.7 |
-| `VQ-SIDE-0001` | Error | `sidecar {id}: no handshake within {timeout} s` | §9.7.4 | §9.7.2, §9.7.4 |
+| `VQ-SIDE-0001` | Error | `sidecar {id}: no handshake within {timeout} s`; `sidecar {id}: no configure reply within {timeout} s` (two templates as `DEC-PLAY-0001`, #1351) | §9.7.4 | §9.7.2, §9.7.4 |
 | `VQ-SIDE-0002` | Error | `sidecar {id}: no response for frame {frame} within {timeout} s` | §9.7.4 | §9.7.4 |
 | `VQ-SIDE-0003` | Error | `sidecar {id}: protocol error: {detail}` | non-JSON stdout line, line > 1 MiB, unknown message | §9.7.1 |
 | `VQ-SIDE-0004` | Error | `sidecar {id} exited with status {status}; last stderr: {tail}` | §9.7.4 unexpected exit | §9.7.4 |
 | `VQ-SIDE-0005` | Warning | `sidecar {id}: frame {frame} scored NaN ({message})` | per-frame `{"error":…}` reply | §9.7.4 |
+| `VQ-SIDE-0006` | Error | `sidecar {id}: {n} consecutive frame errors, metric abandoned (last: {message})` | §9.7.4 third consecutive `{"error":…}` (#1351) | §9.7.4 |
 | `VQ-DIFF-0001` | Info | `first differing sample: frame {display_index}, plane {plane}, ({x},{y}): ref {a} dist {b}` | the `identity` metric finds the first mismatch (used by the GUI's first-mismatch finder, chapter 11 §11.3.13) | §9.4.6; chapter 04 FR-PLN-009 |
 
 `VQ-HDR-0002` is the code chapters 11 and 12 use for the measured-vs-declared HDR verdict (D20, formerly `HDR-CLL-0001`).
@@ -1460,21 +1466,31 @@ All WIs below use the backbone template (§0.1.6). Phase-3 items are WI-3.300–
 **Size:** S.
 **Notes / pitfalls:** interior pixels only for Sobel; population std; first frame TI is NaN, not 0.
 
-### WI-4.304 — Sidecar protocol host
-**Goal:** §9.7.1–9.7.4.
+### WI-4.304 — Sidecar protocol host: manifests, messages, shared memory (part a, §16.2.6, #1349)
+**Goal:** §9.7.1–9.7.4 without the process: manifest parsing and discovery, the restricted environment filter, the JSON Lines reader and message parser, the POSIX shared-memory frame objects with the `ovt_ShmFrameHeader` layout and the stale-object sweep. **Split** (§16.2.6, #1349: the one item was about 1 970 changed lines): this part a (PR #1352) = steps 1, 3, 4 (the objects), 5 (the sweep) and the environment filter of step 2, unit tests only; WI-4.304b = the `SidecarHost` process class and acceptance tests 1–3.
 **Depends on:** WI-3.300, WI-3.303.
-**Produces:** `core/src/metrics/sidecar/{sidecar_host.{h,cpp},shm_posix.cpp,jsonl.cpp}`, `core/tests/metrics/sidecar_fake.py`.
+**Produces:** `core/src/metrics/sidecar/{sidecar_host.{h,cpp},shm_posix.cpp,jsonl.cpp}`, the `sidecar_messages` fuzz target.
 **Interface:** manifest schema, messages, `ovt_ShmFrameHeader`.
-**Steps:** 1. Manifest discovery. 2. `posix_spawn` with restricted env and process group. 3. JSONL reader with 1 MiB line cap. 4. shm double-buffering. 5. Timeouts/kill/unlink; stale-object sweep.
+**Steps:** 1. Manifest discovery. 2. Restricted environment filter. 3. JSONL reader with 1 MiB line cap. 4. shm frame objects. 5. Stale-object sweep. 6. Fuzz target.
+**Acceptance tests:** none of its own (unit tests and the fuzz target); the three acceptance tests of the item are WI-4.304b's.
+**Size:** M.
+**Notes / pitfalls:** §9.7.3 names are at most 30 characters; the host refuses a name over 31 (`PSHMNAMLEN`) with `OVT_E_INVALID_ARG` (#1351).
+
+### WI-4.304b — Sidecar protocol host: the `SidecarHost` process (part b of WI-4.304, §16.2.6, #1349)
+**Goal:** The `SidecarHost` process class of §9.7.1–9.7.4: `posix_spawn` with its own process group, handshake, configure, double-buffered frame delivery over the part-a shm objects, and the §9.7.4 timeout/kill/unlink rules.
+**Depends on:** WI-4.304.
+**Produces:** the process class in `core/src/metrics/sidecar/sidecar_host.cpp`, `core/tests/metrics/sidecar_fake.py`.
+**Interface:** §9.7.1–9.7.4; manifest schema, messages, `ovt_ShmFrameHeader` of part a.
+**Steps:** 1. Spawn with restricted env and process group. 2. Handshake and configure. 3. shm double-buffering. 4. Timeouts/kill/unlink. 5. Acceptance tests.
 **Acceptance tests:** 1. Given `sidecar_fake.py` (echoes MSE), When a job runs it on the Netflix pair, Then values equal OVT `psnr.mse_y`. 2. Given a sidecar that never answers, When a job runs it, Then the metric fails with `VQ-SIDE-0002` after `frame_timeout_s`, the process is gone, and no `/ovt-*` shm object remains. 3. Given a sidecar printing non-JSON, When a job runs it, Then `VQ-SIDE-0003` is reported.
-**Size:** L.
-**Notes / pitfalls:** macOS limits shm names to 31 chars — keep names short (`/ovt-<pid>-<j>-r0`); check with `PSHMNAMLEN`.
+**Size:** M.
+**Notes / pitfalls:** already written and parked; opens on the same branch once part a merges (#1349).
 
 ### WI-4.305 — `ovt-sidecar` Python package with ColorVideoVDP adapter
 **Goal:** §9.7.5 cvvdp adapter.
-**Depends on:** WI-4.304.
+**Depends on:** WI-4.304b.
 **Produces:** `python/ovt_sidecar/` package, `python/ovt_sidecar/manifests/cvvdp.ovt-sidecar.json` (installed to `<prefix>/share/ovt/sidecars/`), `docs/dev/metrics_sidecars.md`.
-**Interface:** §9.7.5 package layout; protocol §9.7.2–§9.7.3.
+**Interface:** §9.7.5 package layout; protocol §9.7.2–§9.7.4 as amended by #1351 (`geometry.bit_depth`/`chroma_format`, header `chroma_format`, `score.map`, heartbeats).
 **Steps:** 1. Protocol helpers and `SidecarMetric` base class. 2. cvvdp adapter with display-model mapping. 3. Fake-host round-trip test. 4. Manifest and docs.
 **Acceptance tests:** 1. Given ColorVideoVDP installed (MPS on macOS, CPU on Linux CI), When `ovt metrics -m cvvdp --display-model pq_1000` runs on a 10-frame PQ clip, Then the JOD score equals `cvvdp --ref --test --display standard_hdr_pq` within 1e-3. 2. Given the same run, When the sidecar returns its heatmap, Then it is stored as a `MapBlob` with `block_size == 16` and `ovt_metrics_map` returns it.
 **Size:** M.
