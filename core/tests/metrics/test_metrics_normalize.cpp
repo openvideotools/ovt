@@ -473,6 +473,16 @@ TEST_CASE("normalize: the spatial shift is applied through the crop step (4:2:0)
     CHECK(dc.value().data[1] == b.view.data[1] + b.view.stride[1] + 1);
     CHECK(dc.value().plane_w[1] == 31);
   }
+  SECTION("shift 3 is odd: chroma follows by one sample, and the mismatch is flagged") {
+    const nlohmann::json j = run(3, 0);
+    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 48}, {"w", 61}, {"x", 3}, {"y", 0}}));
+    CHECK(j["spatial"]["chroma_siting_mismatch"] == true);
+    const auto dc = crop_picture(b.view, true, Rect{3, 0, 61, 48});
+    const auto rc = crop_picture(a.view, true, Rect{0, 0, 61, 48});
+    REQUIRE((rc.has_value() && dc.has_value()));
+    CHECK(dc.value().data[1] == b.view.data[1] + 1);
+    CHECK(rc.value().plane_w[1] == dc.value().plane_w[1]);
+  }
   SECTION("negative shifts move the reference window, and compose with a user crop") {
     NormalizeConfig cfg;
     cfg.shift_x = -2;

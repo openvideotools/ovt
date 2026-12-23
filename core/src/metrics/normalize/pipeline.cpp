@@ -42,8 +42,10 @@ Rect window_of(const PictureView& coded, bool honour, const std::optional<Rect>&
 
 // §9.3.2 step 2: composes the spatial shift into the crop rectangles. The user rectangle (or the container-cropped
 // picture) of each stream is shrunk to the common area, the distorted one offset by (shift_x, shift_y). The chroma
-// windows follow from crop_picture(): a shift not divisible by the subsampling moves luma only, so the chroma
-// planes keep their origin (the siting mismatch is reported in `applied.spatial`).
+// windows are whatever crop_picture() derives from the luma windows: each origin is floor(luma origin / sub), so the
+// chroma planes follow to the nearest whole chroma sample (a shift of 1 with an even origin leaves them in place, a
+// shift of 3 moves them by one). `applied.spatial` flags the siting mismatch whenever a shift is not divisible by the
+// subsampling.
 void apply_spatial_shift(NormalizeConfig& cfg, const PictureView& ref_first, const PictureView& dist_first) {
   if (cfg.shift_x == 0 && cfg.shift_y == 0) {
     return;
