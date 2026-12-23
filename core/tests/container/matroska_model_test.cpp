@@ -774,7 +774,7 @@ void collect_codes(const ovt::fb::BoxNodeT& n, std::vector<std::string>& out) {
 }  // namespace
 
 TEST_CASE("corpus: test4.mkv (live recording) has every Cluster in the table and keyframe-only sync",
-          "[container][matroska][needs-corpus][fast]") {
+          "[container][matroska][needs-corpus][slow]") {
   const auto file = ovt::io::RandomAccessFile::open(ovt::test::corpus_or_skip("mkv_test4").string());
   const auto walk = ebml::walk(*file);
   const ovt::jobs::Cancel cancel;
@@ -802,7 +802,7 @@ TEST_CASE("corpus: test4.mkv (live recording) has every Cluster in the table and
 }
 
 TEST_CASE("corpus: test7.mkv (damaged) builds the model and tables without throwing",
-          "[container][matroska][needs-corpus][fast]") {
+          "[container][matroska][needs-corpus][slow]") {
   const auto file = ovt::io::RandomAccessFile::open(ovt::test::corpus_or_skip("mkv_test7").string());
   auto walk = ebml::walk(*file);
   const ovt::jobs::Cancel cancel;
