@@ -452,6 +452,7 @@ TEST_CASE("sidecar: sidecar_fake.py's MSE equals psnr.mse_y on the Netflix pair"
     REQUIRE(psnr->score(inst, &r, &d, id, &out) == OVT_OK);
     expected.push_back(flatbuffers::GetRoot<ovt::fb::FrameScore>(out.data)->values()->Get(5));  // mse_y
     auto done = host.submit(&r, d, id);
+    INFO(done.message());
     REQUIRE(done);
     got.insert(got.end(), done.value().begin(), done.value().end());
   }

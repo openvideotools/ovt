@@ -38,10 +38,10 @@ def write(msg):
     sys.stdout.flush()
 
 
-def open_shm(url):
-    fd = _posixshmem.shm_open(url[len("shm://") :], os.O_RDONLY, 0)
-    try:
-        return mmap.mmap(fd, 0, prot=mmap.PROT_READ)
+def open_shm(url, flags=os.O_RDONLY, prot=mmap.PROT_READ):
+    fd = _posixshmem.shm_open(url[len("shm://") :], flags, 0)
+    try:  # an explicit size: mmap(fd, 0) needs S_ISREG, which a macOS shm object is not
+        return mmap.mmap(fd, os.fstat(fd).st_size, prot=prot)
     finally:
         os.close(fd)
 
@@ -73,11 +73,7 @@ def mse(ref, dist):
 
 
 def fill_map(url):
-    fd = _posixshmem.shm_open(url[len("shm://") :], os.O_RDWR, 0)
-    try:
-        m = mmap.mmap(fd, 0)
-    finally:
-        os.close(fd)
+    m = open_shm(url, os.O_RDWR, mmap.PROT_READ | mmap.PROT_WRITE)
     n = len(m) // 4
     struct.pack_into(f"<{n}f", m, 0, *([1.5] * n))
     m.close()
