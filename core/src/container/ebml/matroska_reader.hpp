@@ -34,7 +34,7 @@ class MatroskaReader final : public Reader {
 
   [[nodiscard]] std::vector<uint8_t> tree() const override;
   [[nodiscard]] int track_count() const noexcept override { return static_cast<int>(model_.tracks.size()); }
-  // TrackInfo with `sample_count` filled from the track's SampleTable (built once, then kept).
+  // TrackInfo; `sample_count` is the track's SampleTable count once sample_table() has built it, else 0 (no scan here).
   [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override;
   // SampleTable FlatBuffer of `count` samples from `first` (0 = all); an unknown track yields an empty vector.
   [[nodiscard]] std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const override;

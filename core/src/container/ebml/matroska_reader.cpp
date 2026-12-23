@@ -6,11 +6,13 @@
 // SPEC-ASSUMPTION(#1358): the points §8.6.7 leaves open for the reader, decided here:
 //   1. A file whose first top-level element is not the EBML header is not Matroska (OVT_E_CORRUPT); the empty-tree stub
 //      of #953 is gone, the analysis path still reads units through libavformat (unit_source_policy, until WI-4.215b).
-//   2. track_info() builds the track's SampleTable (kept) so that `sample_count` is the number of frames; the model's
-//      TrackInfo has 0 until then.
+//   2. track_info() reports `sample_count` of the track's SampleTable once sample_table() has built it, else 0 (the
+//      model's value): building it needs a pass over every Cluster, which track_info() must not start, per track and
+//      uncancellable (Reviewer C, #1359).
 //   3. hdr_metadata() returns the HdrMetadata built at open (box level and the BlockAdditions probe of the first 64
 //      blocks); `cancel` is not consulted. encryption() ignores `first`/`count`: Matroska keeps no per-sample records.
-//   4. expand(offset) reads a Cluster once; any other element is a no-op OK, an offset that starts no element is
+//   4. An unexpanded Cluster carries CNT-0007 in the tree (§8.2.4); expand(offset) drops it. expand(offset) reads a
+//   Cluster once; any other element is a no-op OK, an offset that starts no element is
 //      OVT_E_INVALID_ARG. The tree carries the walk's findings and the model's CNT-EBML-0006..0008.
 #include "container/ebml/matroska_reader.hpp"
 
@@ -21,6 +23,7 @@
 #include <string>
 #include <utility>
 
+#include "container/diagnostics.h"
 #include "container/isobmff/sample_table.h"
 #include "ovt_container_generated.h"
 
@@ -59,12 +62,31 @@ void MatroskaReader::index(const BoxNodes& nodes) {
   }
 }
 
+// Thread safety: tree() and expand() rely on the caller's tree mutex (ovt_Container::bytes.tree_mutex(), taken by
+// refresh_tree/expand_box in container.cpp); both touch walk_, offsets_, expanded_ and revision_. table() reads only
+// the Segment-level children (Tracks, Cues) and the immutable file spans, and read_cluster() expands a copy of a
+// Cluster, never the children that expand() replaces: keep it that way. model_ is immutable after open(). tables_ has
+// its own mutex.
 std::vector<uint8_t> MatroskaReader::tree() const {
   fb::ContainerTreeT t;
   t.format = "ebml";
   t.root.reserve(walk_.top_level.size());
   for (const auto& n : walk_.top_level) {
     t.root.push_back(std::make_unique<fb::BoxNodeT>(*n));
+  }
+  for (auto& top : t.root) {
+    for (auto& c : top->children) {
+      if (is_cluster(*c) && c->file_span && !expanded_.contains(c->file_span->offset())) {
+        const DiagInfo& info = diag(DiagCode::CNT_0007);
+        auto d = std::make_unique<fb::DiagnosticT>();
+        d->severity = static_cast<fb::Severity>(info.severity);
+        d->code = std::string(info.code);
+        d->message = "Cluster at offset " + std::to_string(c->file_span->offset()) + " is not expanded yet";
+        d->span = std::make_unique<fb::BitSpan>(0U, 0U);
+        d->spec_ref = std::string(info.spec_ref);
+        c->diagnostics.push_back(std::move(d));
+      }
+    }
   }
   for (const auto& d : walk_.diagnostics) {
     t.diagnostics.push_back(std::make_unique<fb::DiagnosticT>(*d));
@@ -101,8 +123,11 @@ std::vector<uint8_t> MatroskaReader::track_info(int track_index) const {
   }
   const auto ordinal = static_cast<size_t>(track_index);
   fb::TrackInfoT info(*model_.tracks[ordinal]);
-  if (const auto t = table(ordinal, jobs::Cancel::never()); t) {
-    info.sample_count = t->count;
+  {
+    const std::lock_guard lock(tables_mutex_);
+    if (const auto it = tables_.find(ordinal); it != tables_.end() && it->second) {
+      info.sample_count = it->second->count;  // known once sample_table() has built it
+    }
   }
   return pack(info);
 }

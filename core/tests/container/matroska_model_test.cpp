@@ -989,6 +989,18 @@ TEST_CASE("matroska reader: tree with lazy Clusters, tracks, sample table", "[co
     }
   }
   REQUIRE(cluster_offsets.size() == 2);
+  const auto unexpanded_marks = [](const ovt::fb::BoxNode* n) {
+    size_t k = 0;
+    if (n->diagnostics() != nullptr) {
+      for (const auto* d : *n->diagnostics()) {
+        k += d->code()->str() == "CNT-0007" ? 1U : 0U;
+      }
+    }
+    return k;
+  };
+  for (const auto* c : *segment->children()) {
+    CHECK(unexpanded_marks(c) == (c->description()->str() == "Cluster" ? 1U : 0U));
+  }
 
   // expand: bumps the revision once, is idempotent, rejects an offset that is no element, ignores a non-Cluster
   CHECK(reader->tree_revision() == 0);
@@ -1008,11 +1020,21 @@ TEST_CASE("matroska reader: tree with lazy Clusters, tracks, sample table", "[co
     }
   }
   CHECK(read == 1);
+  for (const auto* c : *seg2->children()) {
+    if (c->description()->str() == "Cluster") {
+      CHECK(unexpanded_marks(c) == (c->file_span()->offset() == cluster_offsets[0] ? 0U : 1U));
+    }
+  }
+  CHECK(reader->expand(cluster_offsets[1]) == OVT_OK);  // every Cluster read: no CNT-0007 left (expand_all)
+  const auto all = reader->tree();
+  for (const auto* c : *tree_of(all)->root()->Get(1)->children()) {
+    CHECK(unexpanded_marks(c) == 0);
+  }
 
-  // TrackInfo carries the sample count; the table has the frames of the track in file order
-  const auto info1 = reader->track_info(0);
-  REQUIRE_FALSE(info1.empty());
-  CHECK(flatbuffers::GetRoot<ovt::fb::TrackInfo>(info1.data())->sample_count() == 3);
+  // TrackInfo.sample_count is 0 until the table has been built (track_info starts no scan)
+  const auto info0 = reader->track_info(0);
+  REQUIRE_FALSE(info0.empty());
+  CHECK(flatbuffers::GetRoot<ovt::fb::TrackInfo>(info0.data())->sample_count() == 0);
   CHECK(reader->track_info(2).empty());
   const auto st = reader->sample_table(0, 0, 0);
   REQUIRE_FALSE(st.empty());
@@ -1021,6 +1043,7 @@ TEST_CASE("matroska reader: tree with lazy Clusters, tracks, sample table", "[co
   const auto part = reader->sample_table(0, 1, 1);
   CHECK(flatbuffers::GetRoot<ovt::fb::SampleTable>(part.data())->count() == 1);
   CHECK(reader->sample_table(5, 0, 0).empty());
+  CHECK(flatbuffers::GetRoot<ovt::fb::TrackInfo>(reader->track_info(0).data())->sample_count() == 3);
 
   // HDR for the video track only; no encryption without ContentEncryption
   ovt::jobs::Cancel cancel;
