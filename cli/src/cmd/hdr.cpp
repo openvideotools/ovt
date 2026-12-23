@@ -630,8 +630,9 @@ bool write_csv(std::FILE* out, const Report& r) {
   CsvWriter w(out);
   w.row({"display_index", "max_nits", "fall_nits", "p99_nits", "min_nits", "pct_above_threshold"});
   for (const auto& m : r.measures) {
-    w.row({std::to_string(m->frame->display_index()), CsvWriter::number(m->max_nits), CsvWriter::number(m->fall_nits),
-           CsvWriter::number(m->p99_nits), CsvWriter::number(m->min_nits), CsvWriter::number(m->pct_above_threshold)});
+    const auto num = [](float v) { return CsvWriter::number(static_cast<double>(v)); };
+    w.row({std::to_string(m->frame->display_index()), num(m->max_nits), num(m->fall_nits), num(m->p99_nits),
+           num(m->min_nits), num(m->pct_above_threshold)});
   }
   return w.finish();
 }
