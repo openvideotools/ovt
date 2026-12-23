@@ -154,15 +154,16 @@ symbolise() {
 }
 
 # The native and Java stacks of every thread of a live app process, for a hang. debuggerd needs root, which the CI
-# emulator's userdebug image grants (adb root); on a user build this prints why it could not.
+# emulator's userdebug image grants (adb root); on a user build this prints why it could not. Each
+# call is capped at 60 s so a hung dump cannot turn a clear failure into a job timeout.
 dump_threads() {
   local pid="$1"
   echo "---- stacks of every thread of the app (pid $pid) ----"
-  if ! adb root > /dev/null 2>&1 || ! timeout 30 adb wait-for-device; then
+  if ! timeout 60 adb root > /dev/null 2>&1 || ! timeout 30 adb wait-for-device; then
     echo "(adb root failed: no thread stacks)"
     return 0
   fi
-  { adb shell debuggerd -b "$pid" 2>&1 || true; adb shell debuggerd -j "$pid" 2>&1 || true; } | tr -d '\r' > "$out/threads.txt"
+  { timeout 60 adb shell debuggerd -b "$pid" 2>&1 || true; timeout 60 adb shell debuggerd -j "$pid" 2>&1 || true; } | tr -d '\r' > "$out/threads.txt"
   # The main (UI) thread and Qt's thread first: the two that can wait on each other.
   awk '/^"(main|qtMainLoopThread)"|^"[^"]*" .*(tid=|sysTid=)/ { keep = ($0 ~ /^"(main|qtMainLoopThread)"/) } keep' \
     "$out/threads.txt" | head -n 160 || true
