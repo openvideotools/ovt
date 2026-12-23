@@ -53,6 +53,11 @@ TestCase {
         return -1
     }
 
+    // WI-1.457b: the panel's model follows the StreamSessions singleton, which is how a lazily indexed unit gets its tree.
+    function test_syntax_model_is_bound_to_the_stream_sessions() {
+        compare(panel.syntaxTree.sessions, StreamSessions)
+    }
+
     function test_rows_follow_selected_unit() {
         compare(panel.syntaxTree.nodeCount, 5)
         verify(rowOf("chroma_format_idc") > 0)
