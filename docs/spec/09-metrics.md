@@ -1212,15 +1212,35 @@ All WIs below use the backbone template (§0.1.6). Phase-3 items are WI-3.300–
 **Size:** M.
 **Notes / pitfalls:** zimg wants `active_region` for sub-pixel crops; set `dither_type = NONE` when the destination is float; call `zimg_filter_graph_get_tmp_size` once per graph and align the buffer to 64 bytes. #1216 (Reviewer C, 2026-12-22) settled the depth order, one graph per stream, `chroma_upsample.enabled = auto` before WI-3.303 and the `applied` keys; AT1–AT3 (same depth) unchanged.
 
-### WI-3.303 — Implement working-domain conversions (linear_light, pu21, ictcp) and display-model presets
-**Goal:** float kernels for §9.2.5 (a)–(f) with presets table.
+### WI-3.303 — Implement working-domain conversions (linear_light, pu21, ictcp) and display-model presets (part a, §16.2.6)
+**Goal:** float kernels for §9.2.5 (a)–(f) with presets table. **Split** (§16.2.6, coordinator 2026-12-23): part a (this block) = the domain kernels (PQ, HLG, BT.1886, sRGB, PU21, ICtCp, matrices) and the display-model resolution of §9.2.5 (#1314), acceptance tests 1–5; WI-3.303b = `NormalizationPipeline` step 7 (the `domain` stage: 4:4:4 RGB under `chroma_upsample.enabled = auto`, zimg float R′G′B′ for matrices outside 0/1/9, §9.2.4) and the pipeline tests. WI-3.303 is Done only when a and b are.
 **Depends on:** WI-3.302.
-**Produces:** `core/src/metrics/normalize/{transfer.cpp,matrices.cpp,pu21.cpp,ictcp.cpp,display_model.cpp}`, `tests/oracles/domain_ref.py`.
-**Interface:** §9.2.5, display-model presets table.
-**Steps:** 1. PQ EOTF/inverse, HLG inverse OETF + OOTF, BT.1886. 2. YCbCr→RGB (709/2020), primaries matrices. 3. PU21 `banding_glare`. 4. ICtCp. 5. Preset resolution (`auto`). 6. Highway versions for PQ/PU21 (use `hwy::Exp`/`Log` from `contrib/math`).
+**Produces:** `core/src/metrics/normalize/{transfer.cpp,matrices.cpp,pu21.cpp,ictcp.cpp,display_model.cpp}`, `tests/oracles/domain_ref.py` (the step-7 wiring in `pipeline.cpp` is WI-3.303b).
+**Interface:** §9.2.5, display-model presets table and Resolution paragraph (#1314), PU21 constants and peak (#1313).
+**Steps:** 1. PQ EOTF/inverse, HLG inverse OETF + OOTF, BT.1886. 2. YCbCr→RGB (709/2020), primaries matrices. 3. PU21 `banding_glare`. 4. ICtCp. 5. Preset resolution (`auto`, overrides, `VQ-HDR-0003`). 6. Highway versions for PQ/PU21 (use `hwy::Exp`/`Log` from `contrib/math`). 7. (WI-3.303b) pipeline step 7.
 **Acceptance tests:** 1. Given E' = 0.5081 (PQ), When the PQ EOTF is applied, Then L ∈ [100 − 0.1, 100 + 0.1] cd/m². 2. Given HLG E' = 0.75 and Lw = 1000, When the HLG inverse OETF + OOTF is applied, Then L_Y = 203 cd/m² within 1 %. 3. Given the PU21 anchor luminances of §9.2.5 (e), When encoded by `pu21.cpp`, Then every assert of §9.2.5 (e) holds. 4. Given 10 000 random linear RGB triples, When converted to ICtCp by OVT and by `domain_ref.py`, Then max |Δ| ≤ 1e-4. 5. Given a stream with transfer 16 and MDCV max 4000 nits, When the display model resolves with `preset = auto`, Then `preset == "pq_4000"`.
 **Size:** M.
 **Notes / pitfalls:** PQ `L/10000` normalisation; HLG OOTF applies `Ys^(γ−1)` to all three channels using *scene* luminance; clamp only in RGB-like domains.
+
+### WI-3.303b — `NormalizationPipeline` step 7: the `domain` stage (part b of WI-3.303, §16.2.6)
+**Goal:** Wire the part-a kernels into step 7 of the §9.2.4 pipeline: `code_value` → `linear_light`/`pu21`/`ictcp`/`model_rgb` per frame; 4:4:4 RGB is produced under `chroma_upsample.enabled = auto` when a domain needs it (the `auto` sentence of step 3 then stops saying "up-samples nothing"); matrices outside 0/1/9 go through zimg directly to float R′G′B′ with the signalled transfer and primaries, transfers outside OVT's set to transfer 1, `ictcp`/`pu21` ask for primaries 9 (§9.2.4, #1314); `MetricsResult.normalization` echoes the resolved display model.
+**Depends on:** WI-3.303, WI-3.302.
+**Produces:** the step-7 stage in `core/src/metrics/normalize/pipeline.cpp`, `core/tests/metrics/test_pipeline_domain.cpp`.
+**Interface:** §9.2.4 steps 3 and 7, `NormalizationConfig.display_model`, `MetricsResult.normalization`; §9.2.5.
+**Steps:** 1. Domain stage over the plan (one float plane set per stream). 2. 4:4:4 under `auto` when the domain needs RGB. 3. zimg float R′G′B′ path for matrices outside 0/1/9. 4. Resolved display model into `normalization`. 5. Tests.
+**Acceptance tests:** 1. Given a 4:2:0 BT.709 pair and `linear_light`, When normalised with `chroma_upsample.enabled = auto`, Then both streams reach step 7 as 4:4:4 float RGB and `normalization.chroma_upsample.applied` records it. 2. Given a matrix-10 (constant-luminance BT.2020) reference and `pu21`, When normalised, Then zimg delivers float R′G′B′ with the signalled transfer and the PU21 planes match `domain_ref.py` within 1e-4. 3. Given `hlg_1000` with `peak_nits: 2000`, When the pipeline runs, Then `MetricsResult.normalization.display_model.hlg_system_gamma ≈ 1.326`.
+**Size:** M.
+**Notes / pitfalls:** the reference is converted in step 7 (§9.2.4 rule); keep the float planes per stream and never re-quantise.
+
+### WI-3.320 — Normalisation notes into `MetricsResult.diagnostics`, the CLI envelope and the Diagnostics panel
+**Goal:** `NormalizationPipeline::notes()` (`VQ-NORM-0001` assumed colour description, `VQ-NORM-0002` area kernel on upscale; §9.11.4) is produced by the pipeline but no work item carries it anywhere: the metrics host copies each note once per run into `MetricsResult.diagnostics` (chapter 06 §6.5) with the registry severity and the stream it concerns, `ovt metrics`/`ovt compare` pass them through the envelope `diagnostics[]` (chapter 12 §12.1.4; a Warning does not change the exit code), and the GUI results model publishes them to `DiagnosticsModel` under the publisher `<file>/metrics` (chapter 11 §11.3.16, the WI-1.453b pattern) so the Diagnostics panel shows them. Proposed by the spec thread at the coordinator's request (2026-12-23); the owner may refine it through a `spec-question`.
+**Depends on:** WI-3.303b, WI-3.312, WI-3.316, WI-3.450.
+**Produces:** the note → `Diagnostic` copy in the metrics host (`core/src/metrics/host/`), the envelope pass-through in `cli/src/cmd/metrics.cpp`, the publisher in `app/src/models/metrics_model.cpp`, tests.
+**Interface:** §9.11.4 rows `VQ-NORM-0001`/`VQ-NORM-0002`; `MetricsResult.diagnostics`; chapter 12 §12.1.4 `diagnostics[]`; chapter 11 §11.3.16.
+**Steps:** 1. Host copy, once per run per note. 2. CLI envelope. 3. GUI publisher. 4. Tests.
+**Acceptance tests:** 1. Given a reference whose colour description is unspecified (transfer 2) and `colour.assume_unknown_as` at its defaults, When `ovt metrics -m psnr -f json` runs, Then the envelope `diagnostics[]` and `result.diagnostics` each carry one `VQ-NORM-0001` naming the reference, and the exit code is 0. 2. Given the same run in the GUI, When the job finishes, Then `DiagnosticsModel` shows the row under `<file>/metrics` and clears it when the file closes.
+**Size:** S.
+**Notes / pitfalls:** no metric math in `app/`; the GUI only forwards what `MetricsResult.diagnostics` holds.
 
 ### WI-3.304 — Implement temporal alignment
 **Goal:** §9.3.1 steps 1–8.

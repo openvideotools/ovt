@@ -50,7 +50,7 @@ A work item is **Done** only when all of the following hold. Reviewers MUST reje
 
 ### 14.1.3 Determinism rule for tests
 
-Because §0.7.5 requires byte-identical FlatBuffers for identical input, every golden test for a FlatBuffer output compares **bytes** after the normalisation in §14.4 (JSON is only used where the oracle is JSON). A test that compares floating-point metric scores states its tolerance explicitly in the test name (`..._tol1e-6`). Tests MUST NOT depend on wall-clock time, locale, the current directory, environment variables other than `OVT_CORPORA_DIR`, or thread scheduling (run analysis with `threads=1` in golden tests; a separate `threads=4` test asserts equality with the `threads=1` output).
+Because §0.7.5 requires byte-identical FlatBuffers for identical input, every golden test for a FlatBuffer output compares **bytes** after the normalisation in §14.4 (JSON is only used where the oracle is JSON). A test that compares floating-point metric scores states its tolerance explicitly in the test name (`..._tol1e-6`). The tolerance ε of a name `..._tol<ε>` compares two numbers a, b, at least one of them written with a fraction or exponent, as equal when |a − b| ≤ ε · max(1, |a|, |b|) (a double written without a fraction, such as `2`, counts as a number here). Two integers, strings, booleans, keys and array lengths stay exact. Per-path tolerance files of the C++ golden harness are absolute (|a − b| ≤ tolerance) (#1338). Tests MUST NOT depend on wall-clock time, locale, the current directory, environment variables other than `OVT_CORPORA_DIR`, or thread scheduling (run analysis with `threads=1` in golden tests; a separate `threads=4` test asserts equality with the `threads=1` output).
 
 ---
 
@@ -520,7 +520,7 @@ Canonical JSON families used below:
 - **`syntax-elements`**: `[{"unit": <unit index>, "name": "<syntax element>", "bit_offset": <int>, "bit_length": <int>, "value": <int|string>}]` sorted by `(unit, bit_offset)`. `bit_offset` is relative to the RBSP (H.26x) or OBU payload (AV1) start, matching `BitSpan` in §0.5.1.
 - **`header-struct`**: a nested object `{"sps": {...}, "pps": {...}, "slice_header": {...}}` with spec field names as keys and integers/arrays as values (no offsets).
 - **`block-grid`**: a per-stream file `{"frames": [<frame>…]}` in decode order; a frame is `{"frame": <0-based>, "poc"?, "w4"?, "h4"?, "header"?, "fields"?, "slices"?, "mbs"?, "mvs"?, "qp_blocks"?, "symbols"?}` where `fields` is `{"<field>": [<int per cell>]}` — the `CellGrid` of §0.5.4 with a selected set of fields — `mbs`/`slices` carry the JM per-MB and per-slice records of §14.4.3, `mvs` = `{list, x, y, w, h, mv_x, mv_y}` (1/16 pel, §14.4.3a), `qp_blocks` = `{x, y, w, h, qp}` and `symbols` the accounting of §14.4.5; schema `tests/oracles/normalize/schema/block-grid.schema.json` (issue #93).
-- **`box-tree`**: `[{"path": "moov/trak[1]/mdia/minf/stbl/stsz", "offset": <int>, "size": <int>, "fields": {"<name>": <value>}}]`.
+- **`box-tree`**: `[{"path": "moov/trak[1]/mdia/minf/stbl/stsz", "offset": <int>, "size": <int>, "fields": {"<name>": <value>}}]`. OVT's own document always carries all four keys. An **oracle golden** needs only `path` and `size` (chapter 8 §8.10 rule 1); it carries `offset` and `fields` only when the producing oracle prints them (MP4Box `-diso` and `mp4ff-info` print no offsets, MediaInfo prints no fields), and the comparer checks a key only where the golden has it (WI-1.571 part a, PR #1331).
 - **`sample-table`**: `[{"i": n, "dts": .., "cts": .., "size": .., "offset": .., "sync": 0|1}]`.
 - **`scores`**: `{"frames": [{"i": n, "<metric>": <double>}], "pooled": {"<metric>": {"mean": .., "harmonic_mean": .., "min": ..}}}`.
 - **`units`**: `{"family": "units", "id", "codec", "framing", "oracle", "packets": [{"pos", "size", "types"?}]}`, one packet per FFmpeg packet (access unit, temporal unit or frame) with the positions and sizes of `ffprobe -show_packets` and, for H.264/HEVC, the NAL types of `-bsf trace_headers`; written by `tools/goldens/gen_units.py` and self-checked against `tools/ref_annexb.py`. FFmpeg has no per-NAL size oracle, so per-NAL sizes are checked against `ref_annexb.py` by `annexb_test.cpp` (#437).
@@ -599,7 +599,7 @@ Canonical JSON families used below:
 | Obtain | GPAC built from tag `v2.4.0` or newer pinned in `tests/oracles/ORACLE_VERSIONS.md` (`git clone https://github.com/gpac/gpac && ./configure --static-bin && make`). LGPL-2.1+. |
 | Commands | `MP4Box -diso -std <in>.mp4 > <id>.mp4box-diso.xml`; `MP4Box -dts -std <in>.mp4 > <id>.mp4box-dts.txt`; `MP4Box -dnal 1 -std <in>.mp4 > <id>.mp4box-dnal.xml` (track 1 = first track; the normaliser runs it per video track id). |
 | Oracle output | `-diso` XML: one element per box with attributes (`Size`, `Type`, `Version`, `Flags`, decoded fields such as `SampleCount`, `Timescale`); no file offsets. `-dts` text: per sample `DTS`, `CTS`, `RAP`, `size`, `offset` (offsets **are** present here). `-dnal`: per sample a list of NAL units with `size`, `type`, and for parameter sets their content. |
-| OVT side | `ovt probe <in> --format json --expand all` → `box-tree` (offsets stripped for the `-diso` comparison, kept for `-dts`); `ovt probe <in> --samples --track <n> --format json` → `sample-table`; `ovt index <in> --with-units --format json` → per-sample NAL types/sizes (chapter 12 §12.2.2/§12.2.4). |
+| OVT side | `ovt probe <in> --format json --expand all` → `box-tree` (OVT's output is checked for the strict four-key shape; offsets stripped for the `-diso` comparison, kept for `-dts`; the `-diso` goldens carry `path`, `size` and `fields` only, #1331); `ovt probe <in> --samples --track <n> --format json` → `sample-table`; `ovt index <in> --with-units --format json` → per-sample NAL types/sizes (chapter 12 §12.2.2/§12.2.4). |
 | Normalisation | `normalize/mp4box_diso.py` converts GPAC's attribute names to spec field names via `normalize/gpac_field_map.json` (e.g. `SampleCount`→`sample_count`, `CompositionOffset`→`sample_offset`). Boxes GPAC dumps as `UnknownBox` are compared on `fourcc`+`size` only. GPAC's `-dts` prints raw `ctts`-based composition times (no edit-list adjustment); OVT's `sample-table` uses raw values too (the edit-list–adjusted presentation timeline is a separate `--presentation` view, compared in §14.4.7 against mp4ff's `-l all` segment timing only for fragmented files). |
 | Tolerance | exact; box **order** must match; `payload_span` is not compared. |
 | Corpora | `mpegff`, `gpac`, `bento4`, `cta`, `apple`, `dashif` `fast` subsets and `syn_mp4_*`, `syn_*.mp4`. |
@@ -1286,15 +1286,35 @@ All WIs follow the §0.1 template. Sizes: S ≤ 1 day, M ≤ 3 days, L ≤ 1 wee
 **Size:** M.
 **Notes / pitfalls:** `ffprobe -show_packets` on Annex B merges AUD/SEI into the packet of the following slice; compare per access unit, not per NAL, for the ES case.
 
-### WI-1.571 — Golden suite: ISOBMFF reader
-**Goal:** OVT `box-tree`/`sample-table` equals the five ISOBMFF oracles on the `fast` corpus.
+### WI-1.571 — Golden suite: ISOBMFF reader (part a, §16.2.6)
+**Goal:** OVT `box-tree`/`sample-table` equals the five ISOBMFF oracles on the `fast` corpus. **Split** (§16.2.6, coordinator 2026-12-23): part a (this block) = steps 1 and 2, the oracle comparison suite, acceptance test 1; WI-1.571b = step 3, the derived views (edit lists, fragments, CENC) against `mp4ff-info`, acceptance test 2, plus the MP4Box `-dnal` golden (§14.4.6); WI-1.571c = step 4, `fuzz_container_isobmff` with its seed corpus, acceptance test 3. WI-1.571 is Done only when a, b and c are.
 **Depends on:** WI-0.564, WI-1.221, WI-1.224 (ISOBMFF reader complete through the validation driver).
-**Produces:** `tests/golden/CMakeLists.txt` entries `golden_isobmff_<oracle>_<id>`, `core/tests/container/test_container_isobmff_*.cpp`, `fuzz_container_isobmff` + seeds.
-**Interface:** `ovt probe <in> --format json --expand all`, `--samples --track <n>`, `--fragments`, `--edits`, `--enc` (chapter 12 §12.2.2) → `box-tree`/`sample-table`.
-**Steps:** 1. wire goldens; 2. fix the field-name maps as discrepancies appear (maps, not OVT names, change); 3. derived views tests (edit list, fragments, CENC) vs `mp4ff-info`; 4. fuzz target.
-**Acceptance tests:** 1. Given all `fast` ISOBMFF files, When `ctest -L golden -R isobmff`, Then green. 2. Given `syn_mp4_cenc_cbcs.mp4`, When compared with `mp4ff-info`, Then every `senc` IV and subsample entry matches. 3. Given `ovt_fuzz_container_isobmff` and its seed corpus, When it runs for 60 s, Then no crash, leak or timeout is reported.
-**Size:** L.
-**Notes / pitfalls:** GPAC and mp4ff disagree on a few field names; maps change, OVT names do not.
+**Produces:** `tests/golden/CMakeLists.txt` entries `golden_isobmff_<oracle>_<id>`, `core/tests/container/test_container_isobmff_*.cpp` for the `box-tree`/`sample-table` comparisons (the derived-view tests and the `-dnal` golden are WI-1.571b; `fuzz_container_isobmff` + seeds WI-1.571c).
+**Interface:** `ovt probe <in> --format json --expand all`, `--samples --track <n>` (chapter 12 §12.2.2) → `box-tree`/`sample-table` (`--fragments`, `--edits`, `--enc` are WI-1.571b).
+**Steps:** 1. wire goldens; 2. fix the field-name maps as discrepancies appear (maps, not OVT names, change); 3. (WI-1.571b) derived views tests (edit list, fragments, CENC) vs `mp4ff-info`; 4. (WI-1.571c) fuzz target.
+**Acceptance tests:** 1. Given every `fast` ISOBMFF entry whose primary file is pinned by `sha256` (or by `sha256_post` when a manifest `post` step makes it, as `mpegff_hevc_dual_track`), When `ctest -L golden -R isobmff`, Then green; an entry whose primary file is an unpinned `post` result is covered by its own WI (today only `hdr_hdr10plus_dv81`, WI-1.223 AT1; #1332). 2. (WI-1.571b AT1.) 3. (WI-1.571c AT1.)
+**Size:** L (umbrella; part a ≈ M).
+**Notes / pitfalls:** GPAC and mp4ff disagree on a few field names; maps change, OVT names do not. `hdr_hdr10plus_dv81` is such a `post`-step entry: the manifest's `sha256` pins the Matroska original, the primary `.mp4` is the fetcher's unpinned MP4Box DV remux (chapter 14 §14.3.1, #769) and is not redistributable, so no reproducible oracle golden can be committed until a `sha256_post` pins it; its HDR content is checked by WI-1.217 and WI-1.223 (#1332, PR #1331).
+
+### WI-1.571b — Golden suite: ISOBMFF derived views against mp4ff and the MP4Box `-dnal` golden (part b of WI-1.571, §16.2.6)
+**Goal:** Step 3 of WI-1.571: the derived views (edit lists, fragment timelines, CENC) compared with `mp4ff-info` on the `fast` corpus, and the MP4Box `-dnal` NAL-list golden of §14.4.6 wired for the ISOBMFF files.
+**Depends on:** WI-1.571, WI-1.219, WI-1.220, WI-1.221.
+**Produces:** `core/tests/container/test_container_isobmff_views.cpp`, `golden_isobmff_mp4ff_<id>` and `golden_isobmff_mp4box-dnal_<id>` entries in `tests/golden/CMakeLists.txt`, the `mp4ff` field map under `tools/oracle_maps/`.
+**Interface:** `ovt probe --fragments`, `--edits`, `--enc` (chapter 12 §12.2.2); §14.4.6 `-dnal`; §14.4 oracle normalisers.
+**Steps:** 1. Edit-list and fragment comparisons vs `mp4ff-info`. 2. CENC (`senc` IVs, subsamples) comparison. 3. `-dnal` golden. 4. `KNOWN_DIFFS.md` entries for documented oracle disagreements.
+**Acceptance tests:** 1. Given `syn_mp4_cenc_cbcs.mp4`, When compared with `mp4ff-info`, Then every `senc` IV and subsample entry matches. 2. Given the `fast` ISOBMFF files, When `ctest -L golden -R isobmff_mp4box-dnal`, Then green.
+**Size:** M.
+**Notes / pitfalls:** mp4ff prints KIDs and IVs in its own hex form; normalise in the map, not in OVT.
+
+### WI-1.571c — `fuzz_container_isobmff` and its seed corpus (part c of WI-1.571, §16.2.6)
+**Goal:** Step 4 of WI-1.571: the `fuzz_container_isobmff` target of §14.6 (`Reader::open(memory)` + full tree expansion + all derived views) with a seed corpus minimised from the `fast` ISOBMFF files and the `isobmff-broken` fixtures, registered in `core/tests/fuzz/CMakeLists.txt` for the 60 s CI run.
+**Depends on:** WI-1.571, WI-0.030.
+**Produces:** `core/tests/fuzz/fuzz_container_isobmff.cpp`, `core/tests/fuzz/seeds/container_isobmff/`, the CMake registration.
+**Interface:** §14.6 fuzz table row `fuzz_container_isobmff`; chapter 14 §14.1.2 item 3.
+**Steps:** 1. Target. 2. Seeds (minimised). 3. CI registration and a 60 s local run.
+**Acceptance tests:** 1. Given `ovt_fuzz_container_isobmff` and its seed corpus, When it runs for 60 s, Then no crash, leak or timeout is reported.
+**Size:** S.
+**Notes / pitfalls:** bound the tree expansion and derived views by the §8.1 limits so the fuzzer measures the reader, not the allocator.
 
 ### WI-1.572 — Golden suite: H.264/HEVC/AV1 header parsers
 **Goal:** `syntax-elements` and `header-struct` parity for all three codecs.
