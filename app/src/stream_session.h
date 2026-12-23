@@ -120,8 +120,9 @@ struct TrackEntry {
 
 struct StreamHandles;
 class ByteSource;  // models/hex_model.h
-class SessionByteSource;
 struct StreamGuard;
+class ContainerSource;
+class ContainerGuard;
 
 // One HRD trace request of the Buffer panel (WI-4.470): filled by the job, read by the requester once
 // StreamSession::hrdTraceFinished() names the job.
@@ -142,6 +143,8 @@ struct ExportCallRequest {
   ovt_status status = OVT_E_INTERNAL;
   std::vector<std::uint8_t> bytes;
   QString error;  // "CODE: message" of a failure
+  // Copies ovt_container_tree, so it runs under the container guard (#1270).
+  bool tree_copy = false;
 };
 
 class StreamSession : public QObject {
@@ -202,6 +205,8 @@ class StreamSession : public QObject {
   // for an elementary stream. Null until Ready. It stays valid after close() but then reads nothing, so a holder (the
   // Hex model, a running search) can never touch a closed container.
   [[nodiscard]] std::shared_ptr<const ByteSource> byteSource() const;
+  // The same guard as the Container panel's tree and expand calls (WI-1.460); null unless Ready with a container.
+  [[nodiscard]] std::shared_ptr<ContainerSource> containerSource() const;
 
   // The chosen track's HdrMetadata FlatBuffer, read by the open job (WI-1.462 AT1 real-file run, #682, #1262); empty
   // while not Ready or when the core has none for the file (hdrUnavailable() then says why).
@@ -245,8 +250,8 @@ class StreamSession : public QObject {
   int track_ = -1;
   std::vector<TrackEntry> tracks_;
   std::shared_ptr<const StreamIndexHandle> index_;
-  std::shared_ptr<SessionByteSource> byte_source_;
-  std::shared_ptr<StreamGuard> stream_guard_;
+  std::shared_ptr<StreamGuard> stream_guard_;        // the ovt_Stream calls outside the index job
+  std::shared_ptr<ContainerGuard> container_guard_;  // tree, expand and bytes (§12.3.1 rule 4)
   QByteArray hdr_metadata_;
   QString hdr_unavailable_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session

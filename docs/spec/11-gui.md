@@ -1118,7 +1118,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Split (§16.2.6, PR #948 merged; part b PR #970):** part a (this block) delivers the aggregator, the Frame/Selection/Range scopes with incremental analysis, the table panel and the CSV export; part b (WI-2.485b, below) delivers the Qt Graphs 2D charts (`StatisticsCharts.qml`, the `OVT_STUDIO_GRAPHS` CMake switch for Qt ≥ 6.8, the chart loader and the Bar/Pie combo). Both parts test AT1 and AT2 on in-memory `FrameAnalysis` buffers of the `syn_h265_gop60_1080p` shape (480 × 270 cells) with a fake analyzer until the file-open chain of WI-2.490 (#941) exists; AT2's chart half is part b's.
 **Depends on:** WI-2.480.
 **Produces:** `app/src/models/stats_aggregator.{h,cpp}`, `app/qml/panels/StatisticsPanel.qml`, `app/tests/models/test_stats_aggregator.cpp`.
-**Interface:** §11.3.12; scope {Frame, Range, Selection}; CSV via the core exporter of WI-0.089.
+**Interface:** §11.3.12; scope {Frame, Range, Selection}; CSV via the §12.2.20 writer (WI-2.524 part a; the WI-0.089 YUView CSV was the stopgap until then, #1288).
 **Steps:** 1. Aggregator over `FrameAnalysis` grids. 2. Charts (Qt Graphs 2D). 3. Scope handling and incremental analysis. 4. Export.
 **Acceptance tests:** 1. Given an analysed frame of `syn_h265_gop60_1080p`, When the Statistics panel shows it, Then "Pred kind by area" percentages equal the per-cell counts/total (unit test). 2. Given 10 frames of which 4 are unanalysed, When the scope is set to Range over them, Then analysis jobs run and the table (part a) and the chart (part b) update incrementally.
 **Size:** M.
@@ -1207,9 +1207,9 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 
 ### WI-2.492 — Extract dialog and FrameAnalysis/Diagnostics exports (FR-GUI-028 remainder, #1238)
 **Goal:** File ▸ Extract… dialog exposing the FR-SYN-018 selectors (unit, frame, minimum CVS, RAPs) over `ovt_stream_extract`; Export ▸ FrameAnalysis (FlatBuffers/JSON/YUView CSV/MV CSV, byte-identical to `ovt analyze`) and Export ▸ Diagnostics (JSON/CSV).
-**Depends on:** WI-2.488, WI-2.521, WI-1.508b, WI-0.089.
+**Depends on:** WI-2.488, WI-2.521b, WI-1.508b, WI-0.089.
 **Produces:** `app/qml/dialogs/ExtractDialog.qml`, `app/src/extract_actions.{h,cpp}`, the two Export entries in `app/src/export_actions.cpp`, `app/tests/models/test_extract_and_fa_export.cpp`.
-**Interface:** §11.2.3 File row entries; `ovt_stream_extract`, `ovt_stream_min_cvs_units` (§12.3.8); the `ovt analyze` exporters (WI-2.521, WI-0.089); `DiagnosticList` JSON/CSV.
+**Interface:** §11.2.3 File row entries; `ovt_stream_extract`, `ovt_stream_min_cvs_units` (§12.3.8); the `ovt analyze` exporters (WI-2.521b, WI-0.089); `DiagnosticList` JSON/CSV. Export ▸ FrameAnalysis as YUView CSV / aom-inspect hands `write_yuview_csv` the records in display order and `write_aom_inspect_json` the records in decode order, with the writers' own defaults (all types, `display_index` POC column), exactly as `ovt analyze --format yuview|aom-inspect` does (§12.2.8, #1289), so AT2's byte identity holds for the same frame set and defaults.
 **Steps:** 1. Extract dialog over the selectors and `--to` framing. 2. FrameAnalysis export through the `ovt analyze` exporters. 3. Diagnostics export. 4. Byte-identity tests against the subcommands.
 **Acceptance tests:** 1. Given a frame `N`, When Extract… with minimum CVS runs, Then the written bytes equal `ovt extract --frames N`. 2. Given a frame range, When Export ▸ FrameAnalysis as YUView CSV runs, Then the file is byte-identical to `ovt analyze --format yuview` of the same range. 3. Given a file with diagnostics, When Export ▸ Diagnostics as JSON runs, Then the file parses as a `DiagnosticList` and lists every diagnostic the Diagnostics panel shows.
 **Size:** M.

@@ -212,7 +212,7 @@ endif()
 # Sets <Package>_TARGET in the caller's scope. Call it in the directory whose targets link the package:
 # imported targets are visible only in the directory that created them.
 function(ovt_find_package package)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "HEADER_ONLY;OPTIONAL" "SPDX;PKG_CONFIG" "TARGETS;NAMES")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "HEADER_ONLY;OPTIONAL;PKG_CONFIG_IN_VCPKG" "SPDX;PKG_CONFIG" "TARGETS;NAMES")
   if(NOT arg_SPDX OR NOT arg_TARGETS)
     message(FATAL_ERROR "ovt_find_package(${package}): SPDX and TARGETS are required.")
   endif()
@@ -233,7 +233,9 @@ function(ovt_find_package package)
   # Some packages extend the module path from their config file (Catch2 adds the directory of Catch.cmake).
   set(CMAKE_MODULE_PATH "${CMAKE_MODULE_PATH}" PARENT_SCOPE)
 
-  if(NOT found_target AND arg_PKG_CONFIG AND NOT OVT_USE_VCPKG)
+  # A vcpkg port without a CMake config (zimg: pkg-config only) opts in with PKG_CONFIG_IN_VCPKG; vcpkg's toolchain puts its
+  # lib/pkgconfig directory on PKG_CONFIG_PATH.
+  if(NOT found_target AND arg_PKG_CONFIG AND (NOT OVT_USE_VCPKG OR arg_PKG_CONFIG_IN_VCPKG))
     find_package(PkgConfig QUIET)
     if(PkgConfig_FOUND)
       pkg_check_modules(_ovt_pc_${package} QUIET IMPORTED_TARGET ${arg_PKG_CONFIG})

@@ -13,11 +13,12 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <shared_mutex>
 #include <span>
 #include <utility>
 
 #include "flatbuffers/flatbuffers.h"
-#include "models/hex_model.h"
+#include "models/container_tree_model.h"
 #include "ovt_container_generated.h"
 
 namespace ovt::app {
@@ -286,29 +287,6 @@ struct StreamHandles {
   }
 };
 
-// The Hex panel's bytes over the session's container. close() invalidates it before any handle closes, so a reader that
-// outlives the session (a search job, the model's page loads) reads nothing instead of a freed container.
-class SessionByteSource final : public ByteSource {
- public:
-  explicit SessionByteSource(ovt_Container* container) : container_(container) {}
-  [[nodiscard]] std::uint64_t size() const override {
-    const std::scoped_lock lock(mutex_);
-    return container_ != nullptr ? ContainerByteSource(container_).size() : 0;
-  }
-  [[nodiscard]] std::size_t read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const override {
-    const std::scoped_lock lock(mutex_);
-    return container_ != nullptr ? ContainerByteSource(container_).read(offset, dst, len) : 0;
-  }
-  void invalidate() {
-    const std::scoped_lock lock(mutex_);
-    container_ = nullptr;
-  }
-
- private:
-  mutable std::mutex mutex_;
-  ovt_Container* container_;
-};
-
 // What the job hands back to the GUI thread. Written by the worker, read after jobFinished (the job's phase is an
 // atomic written after the body returns, so the writes happen before the read).
 struct StreamSession::Result {
@@ -468,11 +446,16 @@ quint64 StreamSession::requestExport(const QString& title, const std::shared_ptr
   StreamHandles* handles = handles_.get();  // outlives the job: close() waits for it (or defers to ownerIdle)
   const quint64 id = jobs_->enqueue(
       title,
-      [api = api_, handles, request, guard = stream_guard_](JobContext& ctx) {
+      [api = api_, handles, request, stream_guard = stream_guard_,
+       container_guard = container_guard_](JobContext& ctx) {
         if (ctx.cancelled()) {
           return OVT_E_CANCELLED;
         }
-        const std::scoped_lock lock(*guard->mutex);
+        // Lock order: the stream first, then the container (only for a tree copy).
+        const std::scoped_lock stream_lock(*stream_guard->mutex);
+        // An expand of the Container panel would free the tree buffer while it is copied (#1270).
+        const auto container_lock = container_guard && request->tree_copy ? container_guard->exclusive()
+                                                                          : std::unique_lock<std::shared_mutex>();
         request->status = request->call(*api, handles->stream, handles->container, request->bytes);
         if (request->status != OVT_OK) {
           request->error = api->last_error();
@@ -521,7 +504,7 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   }
   index_model_ = new StreamIndexModel(this);
   index_model_->setIndex(index_);
-  byte_source_ = std::make_shared<SessionByteSource>(handles_->container);
+  container_guard_ = std::make_shared<ContainerGuard>(handles_->container);
   stream_guard_ = handles_->guard;
   stream_guard_->api = api_;
   stream_guard_->stream = handles_->stream;
@@ -551,7 +534,11 @@ std::function<std::vector<std::uint8_t>(int)> StreamSession::unitSyntaxSource() 
 }
 
 std::shared_ptr<const ByteSource> StreamSession::byteSource() const {
-  return byte_source_;
+  return container_guard_;
+}
+
+std::shared_ptr<ContainerSource> StreamSession::containerSource() const {
+  return state_ == State::Ready && handles_ && handles_->container != nullptr ? container_guard_ : nullptr;
 }
 
 FrameDecoder* StreamSession::decoder() const {
@@ -578,8 +565,8 @@ void StreamSession::close() {
   if (stream_guard_) {
     stream_guard_->closed = true;
   }
-  if (byte_source_) {
-    byte_source_->invalidate();  // before any handle closes; holders keep an object that reads nothing
+  if (container_guard_) {
+    container_guard_->invalidate();  // before any handle closes; holders keep an object that reads nothing
   }
   // Wait until every job of the session has returned; a JobsModel already destroyed has waited for its pool.
   const bool finished = jobs_ == nullptr || jobs_->cancelOwner(owner_, cancel_wait_);

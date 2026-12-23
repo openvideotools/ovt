@@ -35,6 +35,8 @@ ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "tests" / "corpora" / "manifest.json"
 FILM_GRAIN = ("aom_av1_1_b8_23_film_grain_50", "aom_av1_1_b10_23_film_grain_50")
 SKIP = 77
+# Corpus ids the reference comparison actually ran on; test_dump_md5_ran_in_ci reads it last.
+COMPARED: set[str] = set()
 
 # (display_index, decode_index, md5) per output picture, and the sequence MD5.
 Frames = list[tuple[int, int, str]]
@@ -102,7 +104,10 @@ def reference(corpus_id: str, tmp: Path) -> tuple[dict[int, str], str, bool]:
     *pairs, sequence = lines
     frames = {int(pairs[i + 1]): pairs[i] for i in range(0, len(pairs), 2)}
     assert len(frames) * 2 == len(pairs), "duplicate decode_index in the reference list"
-    return frames, sequence, "returned OVT_E_CORRUPT" in r.stdout
+    corrupt = "returned OVT_E_CORRUPT" in r.stdout
+    # The suite counts a corrupt decode as equal only when FFmpeg decodes nothing either; exit 0 is that verdict.
+    assert not corrupt or r.returncode == 0, r.stdout
+    return frames, sequence, corrupt
 
 
 def dump_text(path: Path, *extra: str) -> tuple[Frames, str]:
@@ -136,6 +141,7 @@ def test_dump_md5_equals_reference(corpus_id: str, tmp_path: Path) -> None:
         # The library decode yields no picture: the CLI must print no MD5 and fail with the same status, in both
         # formats, rather than invent hashes.
         assert not want
+        COMPARED.add(corpus_id)
         for fmt in ("text", "json"):
             r = run([tool("OVT_CLI"), "dump", path, "--md5", "--format", fmt])
             assert r.returncode != 0, r.stdout
@@ -151,6 +157,7 @@ def test_dump_md5_equals_reference(corpus_id: str, tmp_path: Path) -> None:
     assert sequence == want_sequence
     # AT2: the json output normalises to the text output.
     assert dump_json(path) == (frames, sequence)
+    COMPARED.add(corpus_id)
 
 
 def y4m_frames(data: bytes) -> tuple[int, list[bytes]]:
@@ -220,3 +227,13 @@ def test_dump_md5_no_film_grain(corpus_id: str) -> None:
     plain, _ = dump_text(path, "--no-film-grain")
     assert [f[:2] for f in plain] == [f[:2] for f in grain]  # the same pictures, in the same order
     assert [f[2] for f in plain] != [f[2] for f in grain]  # the AOM reference lists are grain-applied
+
+
+def test_dump_md5_ran_in_ci() -> None:
+    """CI fetches the fast corpora (setup-ovt `corpora: fast`), so there a run that compared nothing is a failure.
+
+    Defined last so that pytest runs it after the parametrized comparisons.
+    """
+    if not os.environ.get("CI"):
+        pytest.skip("CI is not set: an all-skipped local run is allowed")
+    assert COMPARED, "no fast md5 entry was compared: corpus cache or tool paths missing"

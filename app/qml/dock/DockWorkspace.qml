@@ -152,7 +152,7 @@ Item {
             id: panel
 
             required property string panelId
-            // The empty states are §11.8's sentences; the Container slot says "not available yet" until WI-1.460.
+            // The empty states of panels not built yet are §11.8's sentences (EmptyState.placeholderTextFor).
             readonly property string emptyText: emptyState.placeholderTextFor(panelId, DockModel.panelTitle(panelId))
 
             color: OvtStyle.panel
