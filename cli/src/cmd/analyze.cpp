@@ -587,8 +587,7 @@ struct Run {
   std::size_t next = 0;                // position in sel->emit of the next record to write
   std::map<std::int32_t, Bytes> held;  // the reorder window: records waiting for an earlier display index
   std::int32_t cur = 0;                // decode index of the next callback (decode order, first..last of the run)
-  bool failed = false;                 // an exception in the callback (stops the range)
-  std::string failure;
+  std::exception_ptr failure;          // an exception in the callback (stops the range); rethrown after the call
 };
 
 void emit(Run& r, std::int32_t d, std::span<const std::uint8_t> rec) {
@@ -620,6 +619,16 @@ void flush_held(Run& r) {
   }
 }
 
+std::string failure_text(const std::exception_ptr& e) {
+  try {
+    std::rethrow_exception(e);
+  } catch (const std::exception& x) {
+    return x.what();
+  } catch (...) {
+    return "unknown error";
+  }
+}
+
 int on_frame(const ovt_Buffer* fa, void* user) noexcept {
   auto& r = *static_cast<Run*>(user);
   try {
@@ -639,12 +648,8 @@ int on_frame(const ovt_Buffer* fa, void* user) noexcept {
       r.held.emplace(d, std::move(rec));
     }
     return r.sink->broken() ? 1 : 0;
-  } catch (const std::exception& e) {
-    r.failed = true;
-    r.failure = e.what();
   } catch (...) {
-    r.failed = true;
-    r.failure = "unknown error";
+    r.failure = std::current_exception();  // noexcept; the message is read after ovt_analysis_range returns
   }
   return 1;
 }
@@ -671,11 +676,11 @@ LoopResult analyse(ovt_Analysis* an, ovt_Job* job, const Plan& plan, const Selec
       out.code = ExitCode::Io;  // the caller reports CLI-0004 from the sink's state
       return out;
     }
-    if (st != OVT_OK || r.failed) {
+    if (st != OVT_OK || r.failure) {
       drain_held(r);
     }
-    if (r.failed) {
-      log_message(OVT_LOG_ERROR, "cli", fmt::format("ovt analyze: {}", r.failure));
+    if (r.failure) {
+      log_message(OVT_LOG_ERROR, "cli", fmt::format("ovt analyze: {}", failure_text(r.failure)));
       out.code = ExitCode::Error;
       return out;
     }
