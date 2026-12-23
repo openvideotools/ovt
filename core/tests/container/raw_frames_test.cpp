@@ -126,11 +126,11 @@ TEST_CASE("raw frames: NV21 swaps U and V, P010 is right-aligned", "[container][
   auto p = r.value()->picture(0);
   REQUIRE(p.has_value());
   CHECK(p.value().plane(1)[0] == nv[32 * 16 + 1]);
-  CHECK(p.value().plane(2)[0] == nv[32 * 16]);
+  CHECK(p.value().plane(2)[0] == nv[size_t{32} * 16]);
 
   // P010: 10-bit samples live in the high bits of each 16-bit word.
   std::vector<uint8_t> p010(16 * 8 * 2 * 3 / 2, 0);
-  const uint16_t luma0 = static_cast<uint16_t>(0x3FFU << 6U);
+  const auto luma0 = static_cast<uint16_t>(0x3FFU << 6U);
   p010[0] = static_cast<uint8_t>(luma0 & 0xFFU);
   p010[1] = static_cast<uint8_t>(luma0 >> 8U);
   const ovt::io::MemoryFile mem2(p010);
@@ -143,7 +143,7 @@ TEST_CASE("raw frames: NV21 swaps U and V, P010 is right-aligned", "[container][
 }
 
 TEST_CASE("raw frames: gray and 4:4:4 geometry, big-endian input is swapped", "[container][raw][fast]") {
-  std::vector<uint8_t> gray(8 * 4 * 2, 0);
+  std::vector<uint8_t> gray(size_t{8} * 4 * 2, 0);
   gray[0] = 0x12;  // big endian 0x1234
   gray[1] = 0x34;
   const ovt::io::MemoryFile mem(gray);
@@ -155,7 +155,7 @@ TEST_CASE("raw frames: gray and 4:4:4 geometry, big-endian input is swapped", "[
   CHECK(p.value().plane(0)[0] == 0x34);
   CHECK(p.value().plane(0)[1] == 0x12);
 
-  std::vector<uint8_t> yuv(8 * 4 * 3, 7);
+  std::vector<uint8_t> yuv(size_t{8} * 4 * 3, 7);
   const ovt::io::MemoryFile mem2(yuv);
   auto r2 = RawFrames::open(mem2, "8x4:yuv444p");
   REQUIRE(r2.has_value());
@@ -166,7 +166,7 @@ TEST_CASE("raw frames: gray and 4:4:4 geometry, big-endian input is swapped", "[
 }
 
 TEST_CASE("raw frames: packed and RGB formats are unsupported", "[container][raw][fast]") {
-  const std::vector<uint8_t> bytes(64 * 32 * 2 * 2, 0);
+  const std::vector<uint8_t> bytes(size_t{64} * 32 * 2 * 2, 0);
   const ovt::io::MemoryFile mem(bytes);
   for (const char* fmt : {"64x32:yuyv422", "64x32:rgb24", "64x32:gbrp"}) {
     auto r = RawFrames::open(mem, fmt);
@@ -218,7 +218,7 @@ TEST_CASE("raw frames: Y4M with a zero or missing frame rate falls back to 25:1 
 }
 
 TEST_CASE("raw frames: a headerless file without a stated rate is flagged as assumed", "[container][raw][fast]") {
-  const std::vector<uint8_t> bytes(16 * 8 * 3 / 2 * 2, 9);
+  const std::vector<uint8_t> bytes(size_t{16} * 8 * 3 / 2 * 2, 9);
   const ovt::io::MemoryFile mem(bytes);
   auto assumed = RawFrames::open(mem, "16x8:yuv420p");
   REQUIRE(assumed.has_value());
@@ -285,7 +285,7 @@ TEST_CASE("raw frames: a P010 buffer declared as yuv420p10le counts nearly every
 
 TEST_CASE("raw frames: odd dimensions round the chroma planes up", "[container][raw][fast]") {
   // 33x17 yuv420p: chroma 17x9.
-  constexpr size_t luma = 33 * 17;
+  constexpr size_t luma = size_t{33} * 17;
   constexpr size_t cw = 17;
   constexpr size_t ch = 9;
   const auto bytes = frame_bytes(0, luma + 2 * cw * ch);
@@ -317,7 +317,7 @@ TEST_CASE("raw frames: P010 chroma is split and right-aligned in both byte order
   // 4x2 p010: luma 8 samples, chroma 2x1 pairs (U0 V0 U1 V1), values 10-bit in the high bits.
   const std::array<uint16_t, 4> uv = {0x1AB, 0x2CD, 0x055, 0x3FF};
   for (const bool be : {false, true}) {
-    std::vector<uint8_t> bytes(8 * 2, 0);
+    std::vector<uint8_t> bytes(size_t{8} * 2, 0);
     for (const uint16_t v : uv) {
       const auto w = static_cast<uint16_t>(v << 6U);
       bytes.push_back(static_cast<uint8_t>(be ? w >> 8U : w & 0xFFU));

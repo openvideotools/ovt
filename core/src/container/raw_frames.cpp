@@ -93,6 +93,7 @@ std::string_view packed_yuv_name(std::string_view format) {
 
 RawFrames::~RawFrames() = default;
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one flat pass over the Y4M and raw header checks
 Result<std::unique_ptr<RawFrames>> RawFrames::open(const io::RandomAccessFile& file, std::string_view explicit_format,
                                                    const Overrides& overrides) {
   using R = Result<std::unique_ptr<RawFrames>>;
@@ -204,6 +205,7 @@ Result<std::unique_ptr<RawFrames>> RawFrames::open(const io::RandomAccessFile& f
   }
 }
 
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): read, copy planes, then the per-layout sample fix-ups
 Result<RawPicture> RawFrames::picture(uint64_t index) const {
   using R = Result<RawPicture>;
   if (index >= info_.frame_count) {

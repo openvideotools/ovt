@@ -49,7 +49,7 @@ TEST_CASE("FrameSource: a raw file gives PictureViews with timing and ids", "[me
   CHECK(v.plane_w[1] == 8);
   CHECK(v.stride[0] == 16);
   CHECK(v.data[0][0] == bytes[2 * fb]);
-  CHECK(v.data[2][0] == bytes[2 * fb + 16 * 8 + 8 * 4]);
+  CHECK(v.data[2][0] == bytes[2 * fb + size_t{16} * 8 + size_t{8} * 4]);
   CHECK(v.color.struct_size == sizeof(ovt_ColorDescription));
   CHECK(v.color.transfer == 2);  // unspecified: the pipeline reports VQ-NORM-0001
   CHECK(p.value().id.decode_index == 2);
