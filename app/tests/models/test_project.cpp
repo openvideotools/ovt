@@ -288,6 +288,11 @@ TEST_CASE("RecentFiles: bind feeds the list from Project::fileOpened", "[fast][g
   // A file that is missing opens in the error state and is not listed.
   project.openAs(dir.filePath(QStringLiteral("missing.mp4")), static_cast<int>(Project::Replace));
   CHECK(recent.entries().size() == 2);
+  // A relaunch (a fresh RecentFiles over the same config directory) lists the same files, newest first.
+  const RecentFiles relaunched(dir.filePath(QStringLiteral("cfg")));
+  REQUIRE(relaunched.entries().size() == 2);
+  CHECK(relaunched.entries().constFirst().toMap().value(QStringLiteral("path")).toString() ==
+        QStringLiteral("content://media/b.mp4"));
   recent.bind(nullptr);  // unbound: later files are not listed
   project.openAs(c, static_cast<int>(Project::Replace));
   CHECK(recent.entries().size() == 2);

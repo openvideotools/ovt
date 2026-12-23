@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // WI-1.454c (chapter 11 §11.2.3, FR-GUI-027), through the real main window with a real MP4: File ▸ Open… shows the
-// file chooser and opens the chosen file; the file lands in the recent list; File ▸ Open Recent lists it and opens
+// file chooser, which is driven as a user would (file clicked, Open pressed), and opens the chosen file; the file lands in the recent list; File ▸ Open Recent lists it and opens
 // it again; Open Reference… adds compare slot B; Clear Recent Files empties the list; the Welcome page's Open
 // button is enabled and shows the chooser.
 
@@ -17,9 +17,9 @@ TestCase {
     name: "FileMenu"
     when: windowShown
 
-    // SPEC-ASSUMPTION(#1275): acceptance tests of WI-1.454c; the real clip is the HDR10 fixture of core/tests/data/hdr.
-    readonly property url clip: Qt.resolvedUrl("../../../core/tests/data/hdr/hdr_pq.mp4")
-    readonly property url other: Qt.resolvedUrl("../../../core/tests/data/hdr/hdr_pq.265")
+    // SPEC-ASSUMPTION(#1275): acceptance tests of WI-1.454c; the real clip is the in-tree fixtures of core/tests/data/container_stream (ruling on #1275).
+    readonly property url clip: Qt.resolvedUrl("../../../core/tests/data/container_stream/hevc.mp4")
+    readonly property url other: Qt.resolvedUrl("../../../core/tests/data/container_stream/h264.mp4")
 
     Component {
         id: mainComponent
@@ -47,6 +47,18 @@ TestCase {
         return null
     }
 
+    function findByText(item, text, anyItem) {
+        if (item.text === text && (anyItem === true || item.clicked !== undefined))
+            return item
+        const kids = item.children
+        for (let i = 0; i < kids.length; ++i) {
+            const found = findByText(kids[i], text, anyItem)
+            if (found)
+                return found
+        }
+        return null
+    }
+
     function fileMenu(window) {
         return window.menuBar.menuAt(0)
     }
@@ -68,15 +80,49 @@ TestCase {
         return titles
     }
 
-    function chooseThrough(window, id, url) {
+    // Drives the chooser the way a person does: the action (or button) is triggered, the FileDialog shows, the file's
+    // file is clicked in its list and Open is pressed. A missing QtQuick.Dialogs plugin fails here (the
+    // dialog never shows), it does not skip.
+    function driveChooser(window, trigger, url) {
         const chooser = window.fileChooserItem
-        window.menuBar.actions.trigger(id)
+        const text = url.toString()
+        chooser.currentFolder = text.substring(0, text.lastIndexOf("/") + 1)
+        trigger()
         tryVerify(function () { return chooser.visible })
-        // The dialog's own list (a native dialog in the app) cannot be clicked in a test: hand the chosen file to the
-        // chooser's accepted handler, which is what a click on Open runs.
-        chooser.choose(url)
-        chooser.close()
+        const overlay = window.contentItem.parent
+        // The folder lists on a model thread; click the delegate of the file (its text is the file name).
+        const fileName = text.substring(text.lastIndexOf("/") + 1)
+        const list = findByName(overlay, "fileDialogListView")
+        verify(list !== null)
+        let delegate = null
+        tryVerify(function () {
+            delegate = null
+            for (let i = 0; i < list.contentItem.children.length; ++i) {
+                const d = list.contentItem.children[i]
+                if (d.objectName.indexOf("fileDialogDelegate") === 0 && findByText(d, fileName, true) !== null)
+                    delegate = d
+            }
+            return delegate !== null
+        })
+        // The controls are Qt's own: the test emits what a click on them emits (the TestCase's mouse events go to
+        // the test window, not to the Main window under test).
+        delegate.clicked()
+        const open = findByText(list.parent.parent, "Open")
+        verify(open !== null)
+        tryVerify(function () { return open.enabled })
+        open.clicked()
         tryVerify(function () { return !chooser.visible })
+    }
+
+    function chooseThrough(window, id, url) {
+        driveChooser(window, function () { window.menuBar.actions.trigger(id) }, url)
+    }
+
+    function recentJson() {
+        const request = new XMLHttpRequest()
+        request.open("GET", "file://" + Platform.configDir + "/recent_files.json", false)
+        request.send()
+        return JSON.parse(request.responseText).recent
     }
 
     function test_openRecentCloseThroughMenu() {
@@ -89,12 +135,15 @@ TestCase {
 
         chooseThrough(window, "file.open", clip)
         compare(Project.fileCount, 1)
-        compare(Project.files[0].name, "hdr_pq.mp4")
-        compare(RecentFiles.entries.length, 1)
-        compare(RecentFiles.entries[0].name, "hdr_pq.mp4")
-        compare(recentTitles(window).join("|"), "hdr_pq.mp4||Clear Recent Files")
+        compare(Project.files[0].name, "hevc.mp4")
+        // The session reaches Ready with frames.
+        tryVerify(function () { return StreamSessions.activeIndex !== null && StreamSessions.activeIndex.frameCount > 0 }, 20000)
+        compare(RecentFiles.entries[0].name, "hevc.mp4")
+        compare(recentJson().length, 1)
+        verify(recentJson()[0].path.endsWith("/hevc.mp4"))
+        compare(recentTitles(window).join("|"), "hevc.mp4||Clear Recent Files")
 
-        // Open Recent opens it again (a second file asks "Open as"; here the first is closed, as after Close File).
+        // Open Recent opens it again (a second file asks "Open as"; here the first is closed first).
         Project.closeAll()
         compare(Project.fileCount, 0)
         actions.trigger(actions.recentOpenPrefix + RecentFiles.entries[0].path)
@@ -107,18 +156,36 @@ TestCase {
         compare(RecentFiles.entries.length, 2)
 
         actions.trigger("file.recent.clear")
-        compare(RecentFiles.entries.length, 0)
+        compare(recentJson().length, 0)
         compare(recentTitles(window).join("|"), "No recent files")
     }
 
-    function test_welcomeOpenButton() {
+    // The submenu shows the newest recent_files_count entries.
+    function test_recentCountLimit() {
+        const window = createTemporaryObject(mainComponent, null)
+        verify(window !== null)
+        Settings.setValue("general", "recent_files_count", 2)
+        RecentFiles.add("/media/a.mp4")
+        RecentFiles.add("/media/b.mp4")
+        RecentFiles.add("/media/c.mp4")
+        compare(recentTitles(window).join("|"), "c.mp4|b.mp4||Clear Recent Files")
+        Settings.setValue("general", "recent_files_count", 10)
+    }
+
+    function test_welcomeAndToolbarOpen() {
         const window = createTemporaryObject(mainComponent, null)
         verify(window !== null)
         const button = findByName(window.contentItem, "welcomeOpenFile")
         verify(button !== null)
         verify(button.enabled)
-        button.clicked()
-        tryVerify(function () { return window.fileChooserItem.visible })
-        window.fileChooserItem.close()
+        const chooser = window.fileChooserItem
+        driveChooser(window, function () { button.clicked() }, clip)
+        compare(Project.fileCount, 1)
+        // The toolbar's Open and Open Reference buttons are enabled on the desktop and show the chooser.
+        const toolbarOpen = findByName(window.header, "toolbarOpenReference")
+        verify(toolbarOpen !== null)
+        verify(toolbarOpen.enabled)
+        driveChooser(window, function () { toolbarOpen.clicked() }, other)
+        compare(Project.fileCount, 2)
     }
 }

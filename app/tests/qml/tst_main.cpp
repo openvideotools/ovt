@@ -160,6 +160,8 @@ class Setup : public QObject {
     if (config_dir_.isValid()) {
       qputenv("OVT_CONFIG_DIR", config_dir_.path().toLocal8Bit());
     }
+    // tst_file_menu.qml reads recent_files.json from the config directory (WI-1.454c).
+    qputenv("QML_XHR_ALLOW_FILE_READ", "1");
     // A fresh profile: decide first-run now, before any test writes settings.json (WI-1.464).
     static_cast<void>(ovt::app::Platform::isFirstRun());
     ovt::app::Platform::selectGraphicsApi();

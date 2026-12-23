@@ -65,6 +65,8 @@ ApplicationWindow {
     header: MainToolBar {
         id: toolBar
 
+        actions: shell.actions
+
         onJobsClicked: shell.toggleJobs()
     }
 
