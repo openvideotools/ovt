@@ -6,12 +6,9 @@
 // opening a box that still carries CNT-0007 calls ovt_container_expand on that box only (a spinner shows while the
 // job runs) and then inserts its children. `mdat` is never expanded or read (§11.3.7 Performance).
 //
-// The core calls (ovt_container_tree, ovt_container_expand) run as jobs of the file's session (its JobsModel owner),
-// so closing the file waits for them; ContainerSource serialises them and copies the tree buffer, which the core only
-// keeps valid until the next expand. A click on a box selects its bytes (Selection.setBytes); a box selected elsewhere
-// (bytes from Hex) marks the deepest loaded box that contains them. Box paths are fourccs from the top level joined by
-// '/', with "[k]" (0-based) where siblings share the fourcc ("moov/trak[1]/tkhd"); "trak" and "trak[0]" are the same
-// box.
+// The core calls run as jobs of the file's session (its JobsModel owner) under the session's ContainerGuard, so
+// closing the file waits for them. A click on a box selects its bytes (Selection.setBytes). Box paths are fourccs
+// joined by '/', with "[k]" (0-based) where siblings share the fourcc ("moov/trak[1]/tkhd"); "trak" == "trak[0]".
 
 #ifndef OVT_APP_MODELS_CONTAINER_TREE_MODEL_H
 #define OVT_APP_MODELS_CONTAINER_TREE_MODEL_H

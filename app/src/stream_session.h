@@ -139,6 +139,8 @@ struct ExportCallRequest {
   ovt_status status = OVT_E_INTERNAL;
   std::vector<std::uint8_t> bytes;
   QString error;  // "CODE: message" of a failure
+  // Copies ovt_container_tree, so it runs under the container guard (#1270).
+  bool tree_copy = false;
 };
 
 class StreamSession : public QObject {

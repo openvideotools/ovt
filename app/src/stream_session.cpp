@@ -434,9 +434,8 @@ quint64 StreamSession::requestExport(const QString& title, const std::shared_ptr
         if (ctx.cancelled()) {
           return OVT_E_CANCELLED;
         }
-        // Container as JSON copies the ovt_container_tree buffer, which an expand of the Container panel would free
-        // (#1270): the whole call runs under the guard's exclusive lock.
-        const auto lock = guard ? guard->exclusive() : std::unique_lock<std::shared_mutex>();
+        // An expand of the Container panel would free the tree buffer while it is copied (#1270).
+        const auto lock = guard && request->tree_copy ? guard->exclusive() : std::unique_lock<std::shared_mutex>();
         request->status = request->call(*api, handles->stream, handles->container, request->bytes);
         if (request->status != OVT_OK) {
           request->error = api->last_error();
