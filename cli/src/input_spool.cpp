@@ -28,10 +28,10 @@ namespace ovt::cli {
 
 // SPEC-ASSUMPTION(#1369): stdin is always copied to a spool file, whether or not it is seekable (FR-CLI-012 says "when
 // the input is not seekable"; one path keeps the behaviour the same for pipes and `< file`), under `<cache-dir>/spool`
-// for every format (FR-CLI-106 names that directory for ISOBMFF; the format is not known before the copy). The spec sets
-// no size limit, so none is applied: a full disk is CLI-0004, exit 3. A spool file left by SIGKILL is not collected.
-// SPEC-ASSUMPTION(#1369): `--raw-format` is not wired into any subcommand yet, so headerless YUV from stdin is not
-// covered by this item.
+// for every format (FR-CLI-106 names that directory for ISOBMFF; the format is not known before the copy). The spec
+// sets no size limit, so none is applied: a full disk is CLI-0004, exit 3. A spool file left by SIGKILL is not
+// collected. SPEC-ASSUMPTION(#1369): `--raw-format` is not wired into any subcommand yet, so headerless YUV from stdin
+// is not covered by this item.
 
 namespace {
 
