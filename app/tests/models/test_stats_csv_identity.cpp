@@ -8,9 +8,6 @@
 // the empty area field of the #1288 ruling. WI-2.524b acceptance test 1: the panel's export of a Range and
 // `ovt stats --frames r --order decode --format csv` on the same file are byte-identical (the ovt binary of this
 // build over the mock analysis plugin; skipped in a build without the CLI).
-//
-// SPEC-ASSUMPTION(#1288): histogram names, bin spelling and order, the empty area_pct and the file shape as ruled
-// there (comment 7979220569), until the spec pass folds them in.
 
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>

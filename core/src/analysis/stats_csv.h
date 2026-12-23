@@ -8,7 +8,6 @@
 // the number of leaf blocks, counted once at the first cell (raster order) of each block. The Statistics panel
 // (WI-2.485) and `ovt stats` both aggregate with it and write the CSV with write_stats_csv(), so the two files are
 // byte-identical. Internal to the core sources: ovt-studio and ovt compile it in, as they do core/src/model.
-// SPEC-ASSUMPTION(#1288): histogram names, bin spelling, empty area_pct and the file shape as proposed there.
 
 #ifndef OVT_CORE_ANALYSIS_STATS_CSV_H
 #define OVT_CORE_ANALYSIS_STATS_CSV_H
