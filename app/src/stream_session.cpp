@@ -69,8 +69,8 @@ class CoreApi final : public StreamCoreApi {
     return std::make_unique<CoreFrameAnalyzer>(analysis);
   }
   std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream,
-                                             std::shared_ptr<std::timed_mutex> stream_lock) override {
-    return std::make_unique<CoreFrameDecoder>(stream, std::move(stream_lock));
+                                             const std::shared_ptr<std::timed_mutex>& stream_lock) override {
+    return std::make_unique<CoreFrameDecoder>(stream, stream_lock);
   }
   ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out) override {
     ovt_HrdOptions options{};
@@ -154,7 +154,7 @@ bool parse_track(const std::vector<std::uint8_t>& bytes, int index, TrackEntry& 
 }  // namespace
 
 std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/,
-                                                          std::shared_ptr<std::timed_mutex> /*stream_lock*/) {
+                                                          const std::shared_ptr<std::timed_mutex>& /*stream_lock*/) {
   return nullptr;
 }
 

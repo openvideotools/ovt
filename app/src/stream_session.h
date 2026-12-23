@@ -73,7 +73,8 @@ class StreamCoreApi {
   // The playback decoder of the Picture panel (WI-1.468) over the indexed `stream`; it opens on its first decode and
   // closes before the stream. The default has none (the panel then shows no picture).
   // `stream_lock` is the session's StreamGuard mutex: a decoder that calls the stream itself takes it for that call.
-  virtual std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream, std::shared_ptr<std::timed_mutex> stream_lock);
+  virtual std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream,
+                                                     const std::shared_ptr<std::timed_mutex>& stream_lock);
   // The HrdTrace FlatBuffer of an indexed stream (ovt_index_hrd_trace, WI-4.470). The default has none.
   virtual ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out);
   // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata, WI-1.223) for the HDR panel (#1262). The

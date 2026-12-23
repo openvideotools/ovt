@@ -555,7 +555,8 @@ class NoTreesApi final : public ovt::app::StreamCoreApi {
     }
     flatbuffers::FlatBufferBuilder fbb;
     fbb.Finish(fb::StreamIndex::Pack(fbb, &index));
-    out.assign(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
+    const auto packed = fbb.GetBufferSpan();
+    out.assign(packed.begin(), packed.end());
     return OVT_OK;
   }
   ovt_status analysis_open(ovt_Stream* stream, ovt_Analysis** out) override {
