@@ -436,7 +436,12 @@ Cp = (17933·L' − 17390·M' −   543·S') / 4096
 ΔE_ITP = 720 · sqrt( ΔI² + 0.25·ΔCt² + ΔCp² )          (T = 0.5·Ct, P = Cp; BT.2124 Eq. 1)
 ```
 
-**(g) `model_rgb`** — RGB float in the layout a learned model expects; defined per model (UVQ: §9.6.4). Conversion path: code_value → (b) → BT.1886/PQ/HLG display-referred linear → BT.709 primaries → sRGB-encoded 8-bit equivalent → model normalisation. For SDR BT.709 sources this reduces to the reference implementation's `yuv420p → rgb24` conversion (limited-range BT.709 matrix, no transfer change), which is what the UVQ reference uses; HDR sources are tone-mapped by the display model to 100 nits (BT.2390 EETF via libplacebo CPU path, Chapter 10) before encoding to sRGB, and the UI shows the caveat in §9.6.7.
+**(g) `model_rgb`** — RGB float in the layout a learned model expects; defined per model (UVQ: §9.6.4). Conversion path: code_value → (a), (b) → R′G′B′ (#1340):
+- **SDR, primaries 1:** R′G′B′ unchanged (no transfer change). For a tagged BT.709 source this is FFmpeg's `format=rgb24` with the stream's matrix, which is what the UVQ reference uses.
+- **SDR, other primaries:** linearise with `L = E′^2.4` (BT.1886, Lb = 0), convert to BT.709 (d), clip to [0, 1], then `E′ = L^(1/2.4)`.
+- **HDR (PQ or HLG):** (c) gives absolute BT.2020 linear light, with HLG through the resolved display model. PQ-encode each channel, then apply the BT.2390 EETF (ITU-R BT.2390 §5.4: Hermite knee, `KS = 1.5·maxLum − 0.5`) from the display model's `[black_nits, peak_nits]` to `[0, 100]` cd/m². PQ-decode, convert to BT.709 (d), clip to [0, 100], then `E′ = (L/100)^(1/2.4)`. The UI shows the caveat in §9.6.7.
+
+All paths then compute `round_half_up(255·E′)`, stored as float32 in 0 to 255. Model normalisation follows per model (UVQ: §9.6.4 step 5). OVT's own kernel implements the EETF (WI-3.303c); libplacebo's CPU `pl_tone_map_sample(&pl_tone_map_bt2390)` is used only as a test oracle, because core does not link libplacebo (ADR-003).
 
 #### Display-model presets
 
@@ -520,11 +525,11 @@ struct AlignmentReport {           // serialised into normalization.alignment
 
 Runs after temporal alignment on the 8 best-correlated frame pairs when `spatial.mode == "search"`:
 
-1. For every integer `(dx, dy)` with `|dx|,|dy| ≤ max_shift_px` (default 2 → 25 candidates), compute luma MSE between the reference and the distorted frame shifted by `(dx, dy)` over the common area (borders excluded).
-2. Pick the minimum MSE; `shift_x, shift_y` are recorded; the normalisation `crop` step offsets the distorted picture by `(shift_x, shift_y)` and shrinks both to the common area (recorded in `applied.dist.crop`).
+1. For every integer `(dx, dy)` with `|dx|,|dy| ≤ max_shift_px` (default 2 → 25 candidates), compute luma MSE between the reference and the distorted frame shifted by `(dx, dy)` over the common area (borders excluded) over one window for every candidate, `[m, W−m) × [m, H−m)` in reference coordinates with `m = max_shift_px + 2`; the error is the exact integer sum of squared luma differences over the selected pairs. The pairs are the up to 8 frame pairs with the highest per-pair signature NCC at the chosen offset (§9.3.1), ties to the earlier index; with fewer than 8 pairs all are used, with none the result is `(0, 0)` and no diagnostic. Planes of different size or sample format, or an empty window (`W` or `H ≤ 2m`), are `OVT_E_INVALID_ARG` (#1341).
+2. Pick the minimum. Ties go to the smaller `|dx|+|dy|`, then the smaller `dy`, then the smaller `dx`, so `(0, 0)` wins on flat content. `(shift_x, shift_y)` is the `(dx, dy)` for which `dist(x+dx, y+dy)` matches `ref(x, y)`, so a distorted picture moved right by one sample has `shift_x = +1`. (The temporal offset of §9.3.3 is the other way round: dist frame `i` ↔ ref frame `i + offset_frames`; the two conventions are fixed by AT1 of WI-3.305 and D9 and are not to be harmonised, #1341.) `shift_x, shift_y` are recorded; the normalisation `crop` step offsets the distorted picture by `(shift_x, shift_y)` and shrinks both to the common area (recorded in `applied.dist.crop`).
 3. If the best shift is non-zero, emit `Diagnostic{code:"VQ-ALIGN-0002", Warning, "distorted stream is shifted by (dx,dy) samples"}`. Chroma is shifted by `dx / sub_w`, `dy / sub_h` only when divisible; otherwise the shift is applied to luma and the chroma siting mismatch is noted.
 
-**Crop detection** (`crop.auto_detect`): on the first 16 reference frames compute per-row and per-column mean luma; rows/columns whose mean ≤ `16·2^(b−8) + 2·2^(b−8)` and whose standard deviation ≤ `2^(b−8)` are letterbox; the largest such border on each side is proposed as `ref_crop_detected` (same for dist). The detection is *applied* only when `crop.auto_apply` is true (`--normalize '{"crop":{"auto_detect":true,"auto_apply":true}}'`); otherwise it is reported in `AlignmentReport.ref_crop_detected/dist_crop_detected` only.
+**Crop detection** (`crop.auto_detect`): on the first 16 reference frames compute per-row and per-column mean luma; rows/columns whose mean ≤ `16·2^(b−8) + 2·2^(b−8)` and whose standard deviation ≤ `2^(b−8)` are letterbox in every one of the first `min(16, N)` frames (both tests as exact integer comparisons on line sums: `sum ≤ limit·n` and `n·Σv² − (Σv)² ≤ sd²·n²`); the contiguous run of such lines from each edge, rounded down to a multiple of the chroma subsampling on that axis (`sub_h` top and bottom, `sub_w` left and right), is proposed as `ref_crop_detected` (same for dist); a dark line inside the picture does not count, and a picture that is letterbox throughout proposes no crop (#1341). The detection is *applied* only when `crop.auto_apply` is true (`--normalize '{"crop":{"auto_detect":true,"auto_apply":true}}'`); otherwise it is reported in `AlignmentReport.ref_crop_detected/dist_crop_detected` only.
 
 ### 9.3.3 Frame pairing
 
@@ -858,7 +863,7 @@ The host reproduces the reference CLI's preprocessing exactly. **The exact geome
 
 1. **Frame sampling.** Option `fps` (default `1`, CLI `--opt uvq.fps=<n>`, chapter 12 §12.2.9; `-1` = every frame). UVQ 1.5 samples with FFmpeg `fps=<fps>:start_time=0:round=up` semantics and scores every sampled frame on its own (`F = 1`); UVQ 1.0 is fixed at 5 fps (`-r 5`) in 1-second chunks of 5 frames. Both score `ceil(duration) × fps` frames and pad any shortfall with black frames that count in the mean.
 2. **Rotation.** Apply the container display matrix (`TrackInfo.rotation`, Chapter 8) so the frame is upright, as the reference does via `--transpose`/ffprobe rotation. Option `{"rotation":"auto"|0|90|180|270}`.
-3. **Colour.** Decode → `model_rgb` domain (§9.2.5 g): limited/full range per stream, matrix per stream; result is 8-bit-equivalent sRGB-encoded RGB float. For SDR BT.709 this equals FFmpeg's `format=rgb24` output used by the reference (bit-exact except for rounding, which the ≤ 0.01 MOS tolerance absorbs).
+3. **Colour.** Decode → `model_rgb` domain (§9.2.5 g): limited/full range per stream, matrix per stream; result is 8-bit-rounded R′G′B′ as float (§9.2.5 g). For SDR BT.709 this equals FFmpeg's `format=rgb24` output used by the reference when swscale uses the stream's matrix (bit-exact except for rounding, which the ≤ 0.01 MOS tolerance absorbs). For untagged input swscale uses BT.601. `docs/dev/uvq_preprocessing.md` records the reference's behaviour, and WI-3.315 matches it through its options if it differs (#1340).
 4. **Resize** to the model input geometry with the reference's **bicubic** kernel (FFmpeg swscale `flags=bicubic`; zimg bicubic with `b = 0, c = 0.6` matches swscale's defaults) as `docs/dev/uvq_preprocessing.md` §2 records it: UVQ 1.5 stretches to 1920×1080 (no letterbox); UVQ 1.0 letterboxes to 1280×720 with `force_original_aspect_ratio` and a black pad, then a bilinear 496×496 pass for ContentNet. The reference scales in Y'CbCr inside one swscale context with the RGB conversion and 8-bit rounding at the output; WI-3.315's `metrics_uvq_parity` test decides whether resizing in float RGB stays within the 0.01 tolerance.
 5. **Normalisation** per model (`× 2/255 − 1` after 8-bit rounding, as in the source); **chunking** into 1-second windows of `F` frames (`F = 1` for 1.5, `F = 5` for 1.0); padding per step 1.
 6. **Inference**: run the feature nets per chunk (two for 1.5, three for 1.0), concatenate, run AggregationNet; the official MOS is AggregationNet's single output (`tanh(x) × 2 + 3`) for 1.5 and `compression_content_distortion` for 1.0.
@@ -1232,6 +1237,16 @@ All WIs below use the backbone template (§0.1.6). Phase-3 items are WI-3.300–
 **Size:** M.
 **Notes / pitfalls:** the reference is converted in step 7 (§9.2.4 rule); keep the float planes per stream and never re-quantise.
 
+### WI-3.303c — Implement the `model_rgb` working domain (§9.2.5 g) (part c of WI-3.303, §16.2.6, #1340)
+**Goal:** the `model_rgb` domain of §9.2.5 (g) for SDR and HDR sources.
+**Depends on:** WI-3.303b.
+**Produces:** `core/src/metrics/normalize/{model_rgb.cpp,eetf.cpp}`, `tests/oracles/domain_ref.py` (`model_rgb` subcommand), a `render/tests` oracle case.
+**Interface:** §9.2.5 (g); `OVT_METRIC_DOMAIN_MODEL_RGB` (exists).
+**Steps:** 1. SDR passthrough and SDR gamut path. 2. BT.2390 EETF kernel. 3. HDR path: PQ/HLG → EETF → 709 → BT.1886 encode. 4. 8-bit rounding. 5. `convert_to_domain` stops returning `OVT_E_UNSUPPORTED` for `model_rgb`.
+**Acceptance tests:** 1. Given a tagged BT.709 limited-range 8-bit 4:4:4 fixture, When converted to `model_rgb`, Then every sample is within ±1 of `ffmpeg -vf scale=in_color_matrix=bt709:in_range=tv:flags=accurate_rnd,format=rgb24` (FFmpeg pinned per chapter 13 §13.1). 2. Given 1000 PQ values and source peaks 1000 and 4000 cd/m², When the EETF maps them to 100 cd/m², Then max |Δ| ≤ 1e-4 in PQ units against `pl_tone_map_sample(&pl_tone_map_bt2390)`. 3. Given 10 000 random 10-bit PQ and HLG Y′CbCr triples, When converted by OVT and by `domain_ref.py model_rgb`, Then the pre-rounding values agree within 1e-3 and the rounded codes are identical except at exact .5 ties. 4. Given SDR BT.709 R′G′B′, Then the path is the identity before rounding.
+**Size:** M.
+**Notes / pitfalls:** do not link `tp::placebo` into `ovt_core` (ADR-003). Clip after the gamut conversion, never before the EETF.
+
 ### WI-3.320 — Normalisation notes into `MetricsResult.diagnostics`, the CLI envelope and the Diagnostics panel
 **Goal:** `NormalizationPipeline::notes()` (`VQ-NORM-0001` assumed colour description, `VQ-NORM-0002` area kernel on upscale; §9.11.4) is produced by the pipeline but no work item carries it anywhere: the metrics host copies each note once per run into `MetricsResult.diagnostics` (chapter 06 §6.5) with the registry severity and the stream it concerns, `ovt metrics`/`ovt compare` pass them through the envelope `diagnostics[]` (chapter 12 §12.1.4; a Warning does not change the exit code), and the GUI results model publishes them to `DiagnosticsModel` under the publisher `<file>/metrics` (chapter 11 §11.3.16, the WI-1.453b pattern) so the Diagnostics panel shows them. Proposed by the spec thread at the coordinator's request (2026-12-23); the owner may refine it through a `spec-question`.
 **Depends on:** WI-3.303b, WI-3.312, WI-3.316, WI-3.450.
@@ -1260,7 +1275,7 @@ All WIs below use the backbone template (§0.1.6). Phase-3 items are WI-3.300–
 **Steps:** 1. 25-candidate MSE shift search on 8 frames. 2. Apply shift via crop step. 3. Letterbox detection by row/column statistics. 4. Diagnostics `VQ-ALIGN-0002`.
 **Acceptance tests:** 1. Given a dist shifted right by 1 sample, When spatial alignment runs, Then `shift_x == 1, shift_y == 0`. 2. Given a ref with 140-row black bars top and bottom, When crop detection runs, Then `ref_crop_detected == {0,140,W,H−280}`.
 **Size:** S.
-**Notes / pitfalls:** exclude a 2-sample border from the MSE; the dark threshold scales with bit depth.
+**Notes / pitfalls:** exclude a 2-sample border from the MSE; the dark threshold scales with bit depth. SSE and line statistics in exact integers; `select_best_pairs` (the 8 best-correlated pairs from the alignment scores) is provided here and the caller passes the §9.3.1 scores (#1341).
 
 ### WI-3.306 — Implement the PSNR kernel with combinations, APSNR and maps
 **Goal:** §9.4.2 + §9.4.7 for PSNR.
@@ -1355,7 +1370,7 @@ All WIs below use the backbone template (§0.1.6). Phase-3 items are WI-3.300–
 
 ### WI-3.315 — UVQ host plugin on ONNX Runtime
 **Goal:** §9.6.4–9.6.6 in C++.
-**Depends on:** WI-3.314, WI-3.303 (model_rgb), WI-0.017 (`third_party/onnxruntime.cmake`), WI-1.217 (track rotation from the `tkhd` matrix in `TrackInfo`).
+**Depends on:** WI-3.314, WI-3.303c (model_rgb, #1340), WI-0.017 (`third_party/onnxruntime.cmake`), WI-1.217 (track rotation from the `tkhd` matrix in `TrackInfo`).
 **Produces:** `core/src/metrics/uvq/{uvq_metric.cpp,uvq_preprocess.cpp,model_fetch.cpp}` (`third_party/onnxruntime.cmake` is WI-0.017).
 **Interface:** descriptor §9.6.5; options JSON; `ovt models fetch uvq`.
 **Steps:** 1. ORT session creation with EP selection and `OVT_UVQ_FORCE_CPU`. 2. Model download/verify/cache. 3. Frame sampling, rotation, `model_rgb`, bilinear resize (zimg), normalisation, chunking exactly per `docs/dev/uvq_preprocessing.md`. 4. Inference, seven outputs, maps, labels. 5. Caveat text.
