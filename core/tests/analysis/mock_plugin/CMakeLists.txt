@@ -62,6 +62,8 @@ ovt_add_mock_plugin(
   "OVT_MOCK_ID=\"tinyplayback\""
   OVT_MOCK_PLAYBACK
   OVT_MOCK_PLAYBACK_API_SIZE=4)
+# WI-2.524b: a pred grid with PCM cells, for `ovt stats --toolset`.
+ovt_add_mock_plugin(ovt_plugin_mock_pred DIR pred ID mockpred DEFINES "OVT_MOCK_ID=\"mockpred\"" OVT_MOCK_PRED)
 ovt_add_mock_plugin(ovt_plugin_mock_dup DIR mock_dup ID mock DEFINES "OVT_MOCK_VERSION=\"2.0.0-duplicate\"")
 ovt_add_mock_plugin(ovt_plugin_mock_abi2 DIR bad_abi ID abi2 DEFINES "OVT_MOCK_ID=\"abi2\"" OVT_MOCK_ABI_VERSION=2)
 # Rejected: wrong caps->id, bad codec, struct_size < v1, NULL entry. mock_hevc: an H265 id for default_for().

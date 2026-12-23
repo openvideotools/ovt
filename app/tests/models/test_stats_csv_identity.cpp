@@ -5,7 +5,9 @@
 // that `ovt stats --format csv` uses. Acceptance tests: (a) every exported row equals the panel table's class, count
 // and area % for its histogram; (b) two exports of the same scope are byte-identical; (c) every non-empty area_pct
 // column sums to 100 +- 0.01. A unit test checks the export with a Selection rectangle, and one the bin order and
-// the empty area field of the #1288 ruling.
+// the empty area field of the #1288 ruling. WI-2.524b acceptance test 1: the panel's export of a Range and
+// `ovt stats --frames r --order decode --format csv` on the same file are byte-identical (the ovt binary of this
+// build over the mock analysis plugin; skipped in a build without the CLI).
 //
 // SPEC-ASSUMPTION(#1288): histogram names, bin spelling and order, the empty area_pct and the file shape as ruled
 // there (comment 7979220569), until the spec pass folds them in.
@@ -14,6 +16,7 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QFile>
+#include <QProcess>
 #include <QRect>
 #include <QTemporaryDir>
 #include <QVariantMap>
@@ -21,6 +24,9 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <locale>
 #include <map>
 #include <memory>
@@ -36,6 +42,11 @@
 #include "models/frame_analysis_store.h"
 #include "models/jobs_model.h"
 #include "models/stats_aggregator.h"
+#include "ovt/analysis.h"
+#include "ovt/container.h"
+#include "ovt/index.h"
+#include "ovt/io.h"
+#include "ovt/plugins.h"
 #include "ovt_model_generated.h"
 #include "qt_test_app.h"
 
@@ -437,4 +448,71 @@ TEST_CASE("stats CSV: percentages in the §12.1.4 number form", "[fast][stats]")
   CHECK(ovt::analysis::percent_text(0.0000004) == "0");
   CHECK(ovt::analysis::percent_text(-0.0) == "0");
   CHECK(ovt::analysis::percent_text(0.0) == "0");
+}
+
+TEST_CASE("stats CSV: WI-2.524b AT1, the panel's Range export equals ovt stats --order decode", "[fast][gui][stats]") {
+#if !defined(OVT_TEST_OVT_EXE) || !defined(OVT_MOCK_PLUGIN_ROOT)
+  SKIP("built without the ovt CLI or the mock analysis plugin");
+#else
+  ovt::app::testing::qt_app();
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  // The H.264 index_builder seed with I, P and B frames (the seed's first byte is the fuzzer's selector).
+  std::ifstream seed(std::filesystem::path(OVT_TEST_SEEDS_DIR) / "seed_2_h264_bframes.bin", std::ios::binary);
+  const std::string bytes{std::istreambuf_iterator<char>(seed), std::istreambuf_iterator<char>()};
+  REQUIRE(bytes.size() > 1);
+  const std::string file = dir.filePath(QStringLiteral("b.264")).toStdString();
+  const std::string stream = bytes.substr(1);
+  std::ofstream(file, std::ios::binary).write(stream.data(), static_cast<std::streamsize>(stream.size()));
+  const std::string plugin_dir = std::string(OVT_MOCK_PLUGIN_ROOT) + "/mock";
+
+  // The panel side: the production analyzer over an analysis session of the mock plugin.
+  REQUIRE(ovt_plugins_add_search_path(plugin_dir.c_str()) == OVT_OK);
+  REQUIRE(ovt_analysis_rescan_plugins() == OVT_OK);
+  ovt_File* f = nullptr;
+  REQUIRE(ovt_file_open(file.c_str(), &f) == OVT_OK);
+  ovt_Container* c = nullptr;
+  REQUIRE(ovt_container_open(f, &c) == OVT_OK);
+  ovt_Stream* s = nullptr;
+  REQUIRE(ovt_stream_open(c, -1, &s) == OVT_OK);
+  ovt_Buffer index{nullptr, 0};
+  REQUIRE(ovt_stream_build_index(s, nullptr, &index) == OVT_OK);
+  ovt_buffer_free(&index);
+  ovt_Analysis* analysis = nullptr;
+  REQUIRE(ovt_analysis_open(s, "mock", &analysis) == OVT_OK);
+  QString panel;
+  {
+    ovt::app::CoreFrameAnalyzer analyzer(analysis);
+    JobsModel jobs{2, nullptr};
+    FrameAnalysisStore store(&jobs, &analyzer);
+    StatisticsModel model;
+    model.setStore(&store);
+    model.setRangeFirst(2);
+    model.setRangeLast(9);
+    model.setScope(StatisticsModel::Range);  // analyses the missing frames of the range, one job at a time
+    REQUIRE(spin_until([&] { return model.framesAnalysed() == 8; }, 30s));
+    panel = dir.filePath(QStringLiteral("panel.csv"));
+    REQUIRE(model.exportCsv(panel));
+  }
+  ovt_analysis_close(analysis);
+  ovt_stream_close(s);
+  ovt_container_close(c);
+  ovt_file_close(f);
+
+  QProcess ovt;
+  ovt.setProgram(QStringLiteral(OVT_TEST_OVT_EXE));
+  ovt.setArguments({QStringLiteral("stats"), QString::fromStdString(file), QStringLiteral("--frames"),
+                    QStringLiteral("2-9"), QStringLiteral("--order"), QStringLiteral("decode"),
+                    QStringLiteral("--format"), QStringLiteral("csv"), QStringLiteral("--plugin"),
+                    QStringLiteral("mock"), QStringLiteral("--plugin-dir"), QString::fromStdString(plugin_dir),
+                    QStringLiteral("-o"), dir.filePath(QStringLiteral("cli.csv"))});
+  ovt.start();
+  REQUIRE(ovt.waitForFinished(60000));
+  INFO(ovt.readAllStandardError().toStdString());
+  REQUIRE(ovt.exitStatus() == QProcess::NormalExit);
+  REQUIRE(ovt.exitCode() == 0);
+  const std::string panel_csv = read_file(panel);
+  CHECK(read_file(dir.filePath(QStringLiteral("cli.csv"))) == panel_csv);
+  CHECK(panel_csv.starts_with("histogram,bin,count,area_pct\nqp,"));
+#endif
 }

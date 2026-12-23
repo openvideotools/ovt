@@ -31,6 +31,8 @@
 //    per pushed base-layer VCL NAL unit; AV1: two parentless Tiles per frame, as the aom plugin writes them.
 //  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1): AV1 the eight slots of §6.3.1 with
 //    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]".
+//  - OVT_MOCK_PRED (WI-2.524b): also a pred grid: cell i is PCM when (decode_index + i) % 5 == 0, else Intra, for
+//    the `ovt stats --toolset` tests.
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -100,10 +102,14 @@ const ovt_AnalysisCaps kCaps = {
 #else
     0U,  // plane_stages: none
 #endif
+#ifdef OVT_MOCK_PRED
+    OVT_GRID_QP | OVT_GRID_BITS_X8 | OVT_GRID_PRED,  // grid_fields
+#else
     OVT_GRID_QP | OVT_GRID_BITS_X8,  // grid_fields
-    0,                               // has_symbol_accounting
-    1,                               // bit_exact: synthetic output is deterministic
-    0,                               // supports_threads
+#endif
+    0,  // has_symbol_accounting
+    1,  // bit_exact: synthetic output is deterministic
+    0,  // supports_threads
     OVT_MOCK_ID,
     OVT_MOCK_VERSION,
     "LGPL-2.1-or-later",
@@ -374,12 +380,23 @@ std::unique_ptr<flatbuffers::FlatBufferBuilder> build(const ovt_AnalysisDecoder:
   bits[0] += static_cast<uint32_t>(total * 8 % cells);
 
   auto fbb = std::make_unique<flatbuffers::FlatBufferBuilder>(1024);
+#ifdef OVT_MOCK_PRED
+  std::vector<uint8_t> pred(cells);
+  for (std::size_t i = 0; i < cells; ++i) {
+    pred[i] = static_cast<uint8_t>((static_cast<std::size_t>(f.decode_index) + i) % 5 == 0 ? ovt::fb::PredKind::PCM
+                                                                                           : ovt::fb::PredKind::Intra);
+  }
+  const auto pred_v = fbb->CreateVector(pred);
+#endif
   const auto qp_v = fbb->CreateVector(qp);
   const auto bits_v = fbb->CreateVector(bits);
   ovt::fb::CellGridBuilder grid(*fbb);
   grid.add_cells_w(cells_w);
   grid.add_cells_h(cells_h);
   grid.add_qp(qp_v);
+#ifdef OVT_MOCK_PRED
+  grid.add_pred(pred_v);
+#endif
   grid.add_bits_x8(bits_v);
   const auto grid_off = grid.Finish();
 
