@@ -335,6 +335,12 @@ std::string errno_text(int err) {
   return std::error_code(err, std::generic_category()).message();  // strerror() is not thread-safe
 }
 
+#ifdef MSG_NOSIGNAL
+constexpr int kSendFlags = MSG_NOSIGNAL | MSG_DONTWAIT;
+#else
+constexpr int kSendFlags = MSG_DONTWAIT;  // SO_NOSIGPIPE is set on the socket (macOS)
+#endif
+
 void set_cloexec(int fd) noexcept {
   (void)::fcntl(fd, F_SETFD, FD_CLOEXEC);
 }
@@ -346,20 +352,37 @@ void close_fd(int& fd) noexcept {
   }
 }
 
-// waitpid() for up to `ms`; the exit status when the child was reaped.
-std::optional<int> wait_exit(pid_t pid, std::chrono::milliseconds ms) {
+enum class Child : uint8_t { Running, Exited, Gone };
+
+// Waits up to `ms` for the child to exit without reaping it (WNOWAIT): the zombie leader pins the group id, so
+// kill(-pid) cannot reach a group that reused it. Gone: no such child (reaped elsewhere, or SIGCHLD set to SIG_IGN).
+Child wait_exited(pid_t pid, std::chrono::milliseconds ms) {
   const auto end = std::chrono::steady_clock::now() + ms;
   for (;;) {
-    int st = 0;
-    const pid_t r = ::waitpid(pid, &st, WNOHANG);
-    if (r == pid || (r < 0 && errno == ECHILD)) {
-      return st;
+    siginfo_t info{};
+    if (::waitid(P_PID, static_cast<id_t>(pid), &info, WEXITED | WNOHANG | WNOWAIT) != 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return Child::Gone;
+    }
+    if (info.si_pid == pid) {
+      return Child::Exited;
     }
     if (std::chrono::steady_clock::now() >= end) {
-      return std::nullopt;
+      return Child::Running;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(10));
   }
+}
+
+// Kills what is left of the exited leader's group, then reaps the leader; its wait status.
+int finish_group(pid_t pid) {
+  (void)::kill(-pid, SIGKILL);  // descendants that outlived the leader; the zombie still pins the group id
+  int st = 0;
+  while (::waitpid(pid, &st, 0) < 0 && errno == EINTR) {
+  }
+  return st;
 }
 
 std::string status_text(int st) {
@@ -447,7 +470,14 @@ Result<std::unique_ptr<SidecarHost>> SidecarHost::start(const Manifest& manifest
 Result<void> SidecarHost::spawn() {
   std::array<int, 2> sv{-1, -1};
   std::array<int, 2> ep{-1, -1};
-  if (::socketpair(AF_UNIX, SOCK_STREAM, 0, sv.data()) != 0 || ::pipe(ep.data()) != 0) {
+  // Atomic close-on-exec where possible (Linux): a spawn on another thread must not inherit our ends (no EOF then).
+#if defined(SOCK_CLOEXEC)
+  const bool made =
+      ::socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv.data()) == 0 && ::pipe2(ep.data(), O_CLOEXEC) == 0;
+#else
+  const bool made = ::socketpair(AF_UNIX, SOCK_STREAM, 0, sv.data()) == 0 && ::pipe(ep.data()) == 0;
+#endif
+  if (!made) {
     const int err = errno;
     for (int& fd : sv) {
       close_fd(fd);
@@ -458,7 +488,7 @@ Result<void> SidecarHost::spawn() {
     return Result<void>::error(OVT_E_IO, "sidecar " + id() + ": cannot create pipes: " + errno_text(err));
   }
   for (const int fd : {sv[0], sv[1], ep[0], ep[1]}) {
-    set_cloexec(fd);  // dup2() onto 0/1/2 in the child clears the flag on the copies
+    set_cloexec(fd);  // macOS (no SOCK_CLOEXEC); dup2() onto 0/1/2 in the child clears the flag on the copies
   }
 #ifdef SO_NOSIGPIPE
   const int one = 1;
@@ -471,6 +501,9 @@ Result<void> SidecarHost::spawn() {
   ::posix_spawn_file_actions_adddup2(&fa, sv[1], STDIN_FILENO);
   ::posix_spawn_file_actions_adddup2(&fa, sv[1], STDOUT_FILENO);
   ::posix_spawn_file_actions_adddup2(&fa, ep[1], STDERR_FILENO);
+#if defined(__GLIBC__) && __GLIBC_PREREQ(2, 34)
+  ::posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // no other host descriptor leaks into the child either
+#endif
   if (manifest_.cwd) {
     ::posix_spawn_file_actions_addchdir_np(&fa, manifest_.cwd->c_str());
   }
@@ -599,16 +632,17 @@ Result<void> SidecarHost::configure(const Configure& c) {
                      {"transfer", c.color.transfer},
                      {"matrix", c.color.matrix},
                      {"full_range", c.color.full_range}}}};
-  if (auto r = send(
-          {{"cmd", "configure"}, {"options", options}, {"display_model", c.display_model}, {"geometry", geometry}});
-      !r) {
-    return r;
-  }
   const auto deadline = Clock::now() + std::chrono::duration_cast<Clock::duration>(
                                            std::chrono::duration<double>(manifest_.handshake_timeout_s));
   // SPEC-ASSUMPTION(#1351): configure waits handshake_timeout_s; a miss is VQ-SIDE-0001 (ruled template).
-  auto reply =
-      receive(deadline, "VQ-SIDE-0001", "no configure reply within " + seconds(manifest_.handshake_timeout_s) + " s");
+  const std::string late = "no configure reply within " + seconds(manifest_.handshake_timeout_s) + " s";
+  if (auto r =
+          send({{"cmd", "configure"}, {"options", options}, {"display_model", c.display_model}, {"geometry", geometry}},
+               deadline, "VQ-SIDE-0001", late);
+      !r) {
+    return r;
+  }
+  auto reply = receive(deadline, "VQ-SIDE-0001", late);
   if (!reply) {
     return Result<void>::error(reply.status(), reply.message());
   }
@@ -662,7 +696,8 @@ Result<std::vector<FrameResult>> SidecarHost::submit(const ovt_MetricPlanes* ref
                      {"ref", full_reference_ ? url(ref_.at(slot)) : json(nullptr)},
                      {"dist", url(dist_.at(slot))},
                      {"map", url(map_.at(slot))},
-                     {"display_index", id_in.display_index}});
+                     {"display_index", id_in.display_index}},
+                    frame_deadline(), "VQ-SIDE-0002", frame_late(id_in.decode_index));
       !r) {
     return R::error(r.status(), r.message());
   }
@@ -673,11 +708,7 @@ Result<std::vector<FrameResult>> SidecarHost::submit(const ovt_MetricPlanes* ref
 Result<FrameResult> SidecarHost::collect_oldest() {
   using R = Result<FrameResult>;
   const InFlight f = in_flight_.front();
-  const auto deadline = Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                                           std::chrono::duration<double>(manifest_.frame_timeout_s));
-  auto msg = receive(deadline, "VQ-SIDE-0002",
-                     "no response for frame " + std::to_string(f.id.decode_index) + " within " +
-                         seconds(manifest_.frame_timeout_s) + " s");
+  auto msg = receive(frame_deadline(), "VQ-SIDE-0002", frame_late(f.id.decode_index));
   if (!msg) {
     return R::error(msg.status(), msg.message());
   }
@@ -715,15 +746,18 @@ Result<FrameResult> SidecarHost::collect_oldest() {
     out.values.push_back(v.is_null() ? std::numeric_limits<double>::quiet_NaN() : v.get<double>());
   }
   // SPEC-ASSUMPTION(#1351): a map reply names the object it was given (ruled); the object is checked with fstat
-  // before anyone reads it.
+  // and read with pread() (ShmObject::read), never through the mapping.
   out.map = at_or_null(m, "map");
   if (!out.map.is_null()) {
     const ShmObject* given = map_.at(f.slot).get();
-    if (given == nullptr || out.map != json("shm://" + given->name()) || !given->intact()) {
+    std::vector<uint8_t> bytes(given != nullptr ? given->size() : 0);
+    if (given == nullptr || out.map != json("shm://" + given->name()) || !given->intact() || !given->read(bytes)) {
       auto e =
           fail("VQ-SIDE-0003", "protocol error: frame " + std::to_string(f.id.decode_index) + ": map object mismatch");
       return R::error(e.status(), e.message());
     }
+    out.map_values.resize(bytes.size() / sizeof(float));
+    std::memcpy(out.map_values.data(), bytes.data(), out.map_values.size() * sizeof(float));
   }
   value_count_ = out.values.size();
   consecutive_errors_ = 0;
@@ -743,13 +777,10 @@ Result<SidecarHost::Finished> SidecarHost::finish() {
     }
     out.frames.push_back(std::move(r).value());
   }
-  if (auto r = send({{"cmd", "finish"}}); !r) {
+  if (auto r = send({{"cmd", "finish"}}, frame_deadline(), "VQ-SIDE-0002", frame_late(std::nullopt)); !r) {
     return R::error(r.status(), r.message());
   }
-  const auto deadline = Clock::now() + std::chrono::duration_cast<Clock::duration>(
-                                           std::chrono::duration<double>(manifest_.frame_timeout_s));
-  auto msg = receive(deadline, "VQ-SIDE-0002",
-                     "no response for frame (finish) within " + seconds(manifest_.frame_timeout_s) + " s");
+  auto msg = receive(frame_deadline(), "VQ-SIDE-0002", frame_late(std::nullopt));
   if (!msg) {
     return R::error(msg.status(), msg.message());
   }
@@ -777,17 +808,36 @@ std::vector<std::string> SidecarHost::shm_names() const {
 
 // ---- I/O ---------------------------------------------------------------------------------------------------------
 
-Result<void> SidecarHost::send(const json& message) {
+SidecarHost::Clock::time_point SidecarHost::frame_deadline() const {
+  return Clock::now() +
+         std::chrono::duration_cast<Clock::duration>(std::chrono::duration<double>(manifest_.frame_timeout_s));
+}
+
+std::string SidecarHost::frame_late(std::optional<int32_t> frame) const {
+  return "no response for frame " + (frame ? std::to_string(*frame) : std::string("(finish)")) + " within " +
+         seconds(manifest_.frame_timeout_s) + " s";
+}
+
+Result<void> SidecarHost::send(const json& message, Clock::time_point deadline, std::string_view timeout_code,
+                               const std::string& timeout_text) {
   const std::string line = to_line(message);
   size_t off = 0;
   while (off < line.size() && io_fd_ >= 0) {
     const std::string_view rest = std::string_view(line).substr(off);
-#ifdef MSG_NOSIGNAL
-    const ssize_t n = ::send(io_fd_, rest.data(), rest.size(), MSG_NOSIGNAL);
-#else
-    const ssize_t n = ::send(io_fd_, rest.data(), rest.size(), 0);  // SO_NOSIGPIPE is set (macOS)
-#endif
+    // Non-blocking, so a child that stops reading its input (a full socket buffer) runs into the same deadline as
+    // a missing reply instead of hanging the host inside send() (#1400 R4).
+    const ssize_t n = ::send(io_fd_, rest.data(), rest.size(), kSendFlags);
     if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n < 0 && errno == EAGAIN) {  // == EWOULDBLOCK on Linux and macOS
+      const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(deadline - Clock::now());
+      if (left.count() <= 0) {
+        auto f = fail(timeout_code, timeout_text);
+        return Result<void>::error(f.status(), f.message());
+      }
+      pollfd p{io_fd_, POLLOUT, 0};
+      (void)::poll(&p, 1, static_cast<int>(std::min<std::chrono::milliseconds::rep>(left.count(), 60000)));
       continue;
     }
     if (n <= 0) {
@@ -874,7 +924,19 @@ Result<json> SidecarHost::fail(std::string_view code, std::string message, ovt_s
   if (code == "VQ-SIDE-0004") {
     // An exit: collect what it wrote to stderr and its status before composing the diagnostic.
     drain_stderr(1000);
-    const std::optional<int> st = pid_ > 0 ? wait_exit(pid_, std::chrono::milliseconds(2000)) : std::nullopt;
+    std::optional<int> st;
+    if (pid_ > 0) {
+      switch (wait_exited(pid_, std::chrono::milliseconds(2000))) {
+        case Child::Exited:
+          st = finish_group(pid_);
+          break;
+        case Child::Gone:
+          pid_ = -1;  // reaped elsewhere: its group id may be reused, so no group kill
+          break;
+        case Child::Running:
+          break;
+      }
+    }
     std::string tail;
     for (const std::string& l : stderr_tail_) {
       tail += (tail.empty() ? "" : "\n") + l;
@@ -882,7 +944,8 @@ Result<json> SidecarHost::fail(std::string_view code, std::string message, ovt_s
     if (st) {
       pid_ = -1;
     }
-    message = "exited with status " + (st ? status_text(*st) : std::string("unknown (still running)")) +
+    message = "exited with status " +
+              (st ? status_text(*st) : std::string(pid_ > 0 ? "unknown (still running)" : "unknown")) +
               "; last stderr: " + tail;
   }
   std::string text = "sidecar " + id() + (code == "VQ-SIDE-0004" ? " " : ": ") + message;
@@ -930,12 +993,21 @@ void SidecarHost::kill_group() {
   if (pid_ <= 0) {
     return;
   }
-  (void)::kill(-pid_, SIGTERM);
-  if (!wait_exit(pid_, options_.term_grace)) {
-    (void)::kill(-pid_, SIGKILL);
-    (void)wait_exit(pid_, std::chrono::milliseconds(10000));
+  Child c = wait_exited(pid_, std::chrono::milliseconds(0));
+  if (c == Child::Running) {
+    (void)::kill(-pid_, SIGTERM);
+    c = wait_exited(pid_, options_.term_grace);
   }
-  (void)::kill(-pid_, SIGKILL);  // descendants that outlived the leader
+  if (c == Child::Running) {
+    (void)::kill(-pid_, SIGKILL);
+    c = wait_exited(pid_, std::chrono::milliseconds(10000));
+  }
+  if (c == Child::Exited) {
+    (void)finish_group(pid_);
+  } else {
+    OVT_LOG(ovt::log::Level::Warn, kModule, "sidecar {}: pid {} {}", id(), pid_,
+            c == Child::Gone ? "was reaped elsewhere; group kill skipped" : "survived SIGKILL for 10 s; left unreaped");
+  }
   pid_ = -1;
 }
 
@@ -943,13 +1015,11 @@ void SidecarHost::stop(bool graceful) {
   if (pid_ > 0) {
     if (graceful && io_fd_ >= 0) {
       const std::string quit = to_line({{"cmd", "quit"}});
-#ifdef MSG_NOSIGNAL
-      (void)::send(io_fd_, quit.data(), quit.size(), MSG_NOSIGNAL);
-#else
-      (void)::send(io_fd_, quit.data(), quit.size(), 0);
-#endif
-      if (wait_exit(pid_, options_.quit_grace)) {
-        (void)::kill(-pid_, SIGKILL);
+      (void)::send(io_fd_, quit.data(), quit.size(), kSendFlags);  // best effort: never blocks
+      if (const Child c = wait_exited(pid_, options_.quit_grace); c != Child::Running) {
+        if (c == Child::Exited) {
+          (void)finish_group(pid_);
+        }
         pid_ = -1;
       }
     }

@@ -34,6 +34,7 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -187,6 +188,9 @@ class ShmObject {
   // Whether the object still has at least size() bytes. A sidecar runs as the same user and could ftruncate() it;
   // touching the mapping past the new end raises SIGBUS, so the host checks before it reads what a child wrote.
   [[nodiscard]] bool intact() const noexcept;
+  // Copies the first min(out.size(), size()) bytes into `out` without touching the mapping on Linux (pread), so an
+  // object a child shrank is an OVT_E_IO error, not SIGBUS. Returns the bytes copied.
+  [[nodiscard]] Result<size_t> read(std::span<uint8_t> out) const;
 
  private:
   ShmObject(std::string name, uint8_t* data, size_t size, int fd)
@@ -236,8 +240,9 @@ struct Configure {
 
 struct FrameResult {
   ovt_FrameId id{};
-  std::vector<double> values;  // NaN-filled after a per-frame {"error":…} reply (VQ-SIDE-0005)
-  nlohmann::json map;          // the reply's "map" member (null when absent)
+  std::vector<double> values;     // NaN-filled after a per-frame {"error":…} reply (VQ-SIDE-0005)
+  nlohmann::json map;             // the reply's "map" member (null when absent)
+  std::vector<float> map_values;  // the map object's floats (one per 16×16 block, row-major), copied by pread()
 };
 
 struct HostOptions {
@@ -282,10 +287,8 @@ class SidecarHost {
   [[nodiscard]] bool running() const noexcept { return pid_ > 0; }
   [[nodiscard]] const std::string& id() const noexcept { return manifest_.id; }
   [[nodiscard]] const nlohmann::json& descriptor() const noexcept { return descriptor_; }
-  [[nodiscard]] const nlohmann::json& capabilities() const noexcept { return capabilities_; }
   [[nodiscard]] std::vector<std::string> shm_names() const;
   [[nodiscard]] const std::vector<Diagnostic>& diagnostics() const noexcept { return diagnostics_; }
-  [[nodiscard]] std::vector<std::string> stderr_tail() const { return {stderr_tail_.begin(), stderr_tail_.end()}; }
 
  private:
   struct InFlight {
@@ -297,7 +300,11 @@ class SidecarHost {
   SidecarHost(Manifest manifest, HostOptions options);
   [[nodiscard]] Result<void> spawn();
   [[nodiscard]] Result<void> handshake();
-  [[nodiscard]] Result<void> send(const nlohmann::json& message);
+  // Writes one line without blocking past `deadline`; a child that stops reading is the timeout (`timeout_code`).
+  [[nodiscard]] Result<void> send(const nlohmann::json& message, Clock::time_point deadline,
+                                  std::string_view timeout_code, const std::string& timeout_text);
+  [[nodiscard]] Clock::time_point frame_deadline() const;
+  [[nodiscard]] std::string frame_late(std::optional<int32_t> frame) const;
   // The next non-heartbeat message, or the VQ-SIDE error of a timeout (`timeout_code`, `timeout_text`), a protocol
   // error or an exit. Every failure stops the child and records the diagnostic.
   [[nodiscard]] Result<nlohmann::json> receive(Clock::time_point deadline, std::string_view timeout_code,

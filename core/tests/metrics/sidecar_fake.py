@@ -12,21 +12,23 @@ Speaks the protocol of §9.7.2-§9.7.3 with the standard library only. ``sidecar
   errors   answers every score with {"error": ...} (VQ-SIDE-0005; the third in a row is VQ-SIDE-0006)
   noconfig handshakes, then never answers configure (VQ-SIDE-0001)
   badmap   offers a map, then names an object it was not given in the reply (VQ-SIDE-0003)
+  map      offers a map and fills it with 1.5 for every block
+  stubborn ignores SIGTERM and "quit" (the host must fall back to SIGKILL)
+  signal   writes to stderr and kills itself with SIGKILL on the first score
+  grandkid forks a grandchild that sleeps, reports its pid in the descriptor, answers a score with non-JSON
+  deaf     handshakes, then never reads its input again
   env      reports its environment and process group in the descriptor, then behaves as mse
 """
 
+import _posixshmem  # CPython 3.8+ shm_open; multiprocessing.shared_memory would unlink the host's objects
 import json
 import mmap
 import operator
 import os
+import signal
 import struct
 import sys
 import time
-
-try:
-    import _posixshmem  # CPython's shm_open; multiprocessing.shared_memory would unlink the host's objects
-except ImportError:  # pragma: no cover
-    _posixshmem = None
 
 HEADER = struct.Struct("<8s13I4s")  # ovt_ShmFrameHeader, 64 bytes
 
@@ -37,11 +39,7 @@ def write(msg):
 
 
 def open_shm(url):
-    name = url[len("shm://") :]
-    if _posixshmem is not None:
-        fd = _posixshmem.shm_open(name, os.O_RDONLY, 0)
-    else:  # pragma: no cover
-        fd = os.open("/dev/shm" + name, os.O_RDONLY)
+    fd = _posixshmem.shm_open(url[len("shm://") :], os.O_RDONLY, 0)
     try:
         return mmap.mmap(fd, 0, prot=mmap.PROT_READ)
     finally:
@@ -74,8 +72,21 @@ def mse(ref, dist):
     return sse / n
 
 
+def fill_map(url):
+    fd = _posixshmem.shm_open(url[len("shm://") :], os.O_RDWR, 0)
+    try:
+        m = mmap.mmap(fd, 0)
+    finally:
+        os.close(fd)
+    n = len(m) // 4
+    struct.pack_into(f"<{n}f", m, 0, *([1.5] * n))
+    m.close()
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "mse"
+    if mode == "stubborn":
+        signal.signal(signal.SIGTERM, signal.SIG_IGN)
     descriptor = {
         "id": "fake_mse",
         "display_name": "Fake MSE",
@@ -87,14 +98,22 @@ def main():
         descriptor["env"] = dict(os.environ)
         descriptor["pgid"] = os.getpgid(0)
         descriptor["pid"] = os.getpid()
+    if mode == "grandkid":
+        kid = os.fork()
+        if kid == 0:
+            time.sleep(3600)
+            os._exit(0)
+        descriptor["grandchild"] = kid
     write({"status": "loading", "message": "fake model"})
     write(
         {
             "ovt_sidecar": 1,
             "descriptor": descriptor,
-            "capabilities": {"shm": ["posix"], "domains": ["code_value"], "map": mode == "badmap"},
+            "capabilities": {"shm": ["posix"], "domains": ["code_value"], "map": mode in ("badmap", "map")},
         }
     )
+    if mode == "deaf":
+        time.sleep(3600)
     for line in sys.stdin:
         msg = json.loads(line)
         cmd = msg.get("cmd")
@@ -112,6 +131,16 @@ def main():
                 sys.stderr.write("fake: out of cheese\n")
                 sys.stderr.flush()
                 sys.exit(3)
+            elif mode == "signal":
+                sys.stderr.write("fake: about to crash\n")
+                sys.stderr.flush()
+                os.kill(os.getpid(), signal.SIGKILL)
+            elif mode == "grandkid":
+                sys.stdout.write("not json either\n")
+                sys.stdout.flush()
+            elif mode == "map":
+                fill_map(msg["map"])
+                write({"frame": msg["frame"], "values": [0.0], "map": msg["map"]})
             elif mode == "badmap":
                 write({"frame": msg["frame"], "values": [0.0], "map": msg["map"] + "x"})
             elif mode == "errors":
@@ -121,6 +150,8 @@ def main():
         elif cmd == "finish":
             write({"values": None})
         elif cmd == "quit":
+            if mode == "stubborn":
+                time.sleep(3600)
             return 0
     return 0
 

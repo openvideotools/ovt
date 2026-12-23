@@ -26,6 +26,7 @@
 #include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "metrics/kernels/psnr_metric.h"
@@ -50,6 +51,25 @@ bool shm_exists(const std::string& name) {
 
 bool process_gone(pid_t pid) {
   return ::kill(pid, 0) != 0 && errno == ESRCH;
+}
+
+// A process that is not our child (a sidecar's grandchild) is dead once it is gone or a zombie waiting for init.
+bool dies_soon(pid_t pid) {
+  for (int i = 0; i < 300; ++i) {
+    if (process_gone(pid)) {
+      return true;
+    }
+#ifdef __linux__
+    std::ifstream stat("/proc/" + std::to_string(pid) + "/stat");
+    std::string field;
+    stat >> field >> field >> field;  // pid, (comm), state; comm has no spaces for python
+    if (field == "Z") {
+      return true;
+    }
+#endif
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return false;
 }
 
 sc::Manifest fake(const std::string& mode, double frame_timeout_s = 30.0) {
@@ -125,6 +145,19 @@ std::vector<Pic> read_y4m(const fs::path& path) {
 
 bool has_code(const sc::SidecarHost& host, const std::string& code) {
   return std::ranges::any_of(host.diagnostics(), [&code](const sc::Diagnostic& d) { return d.code == code; });
+}
+
+// Configures a 64×32 job, submits one frame and finishes.
+ovt::Result<sc::SidecarHost::Finished> one_frame(sc::SidecarHost& host) {
+  const Pic r(64, 32, 1);
+  const auto rp = r.planes();
+  if (auto c = host.configure(geometry(64, 32)); !c) {
+    return ovt::Result<sc::SidecarHost::Finished>::error(c.status(), c.message());
+  }
+  if (auto f = host.submit(&rp, rp, {0, 0}); !f) {
+    return ovt::Result<sc::SidecarHost::Finished>::error(f.status(), f.message());
+  }
+  return host.finish();
 }
 
 }  // namespace
@@ -244,7 +277,18 @@ TEST_CASE("sidecar: shared-memory names and frames", "[metrics][sidecar][fast]")
     CHECK(o.value()->data()[h.plane_offset[2] + (8 * h.plane_stride[2]) + 16] == 9);
     CHECK(shm_exists(name));
     CHECK(o.value()->intact());
-    auto small = sc::ShmObject::create(*owner.value(), "ref", 0, 64);
+    {  // frames the child only reads are created 0400, so it cannot open them for writing or truncate them
+      const int ro = ::shm_open(name.c_str(), O_RDONLY, 0);
+      REQUIRE(ro >= 0);
+      struct stat st{};
+      REQUIRE(::fstat(ro, &st) == 0);
+      CHECK((st.st_mode & 0777) == 0400);
+      ::close(ro);
+      std::array<uint8_t, 8> magic{};
+      REQUIRE(o.value()->read(magic));
+      CHECK(std::string(magic.begin(), magic.end()) == "OVTSHM01");
+    }
+    auto small = sc::ShmObject::create(*owner.value(), "map", 0, 64);
     REQUIRE(small);
     CHECK(sc::write_frame(*small.value(), planes, 0).status() == OVT_E_INVALID_ARG);
 #ifdef __linux__  // macOS refuses ftruncate() on a shm object once it has a size, so there it cannot shrink
@@ -254,6 +298,8 @@ TEST_CASE("sidecar: shared-memory names and frames", "[metrics][sidecar][fast]")
     REQUIRE(::ftruncate(fd, 0) == 0);
     ::close(fd);
     CHECK_FALSE(small.value()->intact());
+    std::array<uint8_t, 64> back{};
+    CHECK(small.value()->read(back).status() == OVT_E_IO);  // a short pread(), not SIGBUS
 #endif
   }
   CHECK_FALSE(shm_exists(name));  // the destructor unlinks
@@ -374,7 +420,10 @@ TEST_CASE("sidecar: the child runs in its own process group with the restricted 
   CHECK(d.at("env").at("OVT_SIDECAR_PROTOCOL") == "1");
   CHECK_FALSE(d.at("env").contains("SECRET_TOKEN"));
   const pid_t pid = host.value()->pid();
+  const auto t0 = std::chrono::steady_clock::now();
   host.value()->stop(/*graceful=*/true);
+  // It answered "quit" inside the 2 s quit grace, so no SIGTERM was needed (§9.7.4).
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::milliseconds(1900));
   CHECK(process_gone(pid));
 }
 
@@ -459,18 +508,14 @@ TEST_CASE("sidecar: a sidecar printing non-JSON fails with VQ-SIDE-0003", "[metr
   auto started = sc::SidecarHost::start(fake("garbage"));
   REQUIRE(started);
   auto& host = *started.value();
-  REQUIRE(host.configure(geometry(64, 32)));
-  const Pic r(64, 32, 1);
-  const auto rp = r.planes();
-  REQUIRE(host.submit(&rp, rp, {0, 0}));
-  const auto fin = host.finish();
+  const auto fin = one_frame(host);
   REQUIRE_FALSE(fin);
   CHECK(fin.message().rfind("VQ-SIDE-0003 sidecar fake_mse: protocol error: line is not JSON", 0) == 0);
   CHECK(has_code(host, "VQ-SIDE-0003"));
   CHECK_FALSE(host.running());
 }
 
-TEST_CASE("sidecar: an exit is VQ-SIDE-0004 with the stderr tail; frame errors are VQ-SIDE-0005, then 0006",
+TEST_CASE("sidecar: an exit or a signal is VQ-SIDE-0004 with the stderr tail; frame errors are 0005, then 0006",
           "[metrics][sidecar][fast]") {
   const Pic r(64, 32, 1);
   const auto rp = r.planes();
@@ -478,18 +523,23 @@ TEST_CASE("sidecar: an exit is VQ-SIDE-0004 with the stderr tail; frame errors a
     auto started = sc::SidecarHost::start(fake("crash"));
     REQUIRE(started);
     auto& host = *started.value();
-    REQUIRE(host.configure(geometry(64, 32)));
-    REQUIRE(host.submit(&rp, rp, {0, 0}));
-    const auto fin = host.finish();
+    const auto fin = one_frame(host);
     REQUIRE_FALSE(fin);
     CHECK(fin.message() == "VQ-SIDE-0004 sidecar fake_mse exited with status 3; last stderr: fake: out of cheese");
+  }
+  {  // death by a signal
+    auto started = sc::SidecarHost::start(fake("signal"));
+    REQUIRE(started);
+    const auto fin = one_frame(*started.value());
+    REQUIRE_FALSE(fin);
+    CHECK(fin.message() == "VQ-SIDE-0004 sidecar fake_mse exited with status signal " + std::to_string(SIGKILL) +
+                               "; last stderr: fake: about to crash");
   }
   {
     auto started = sc::SidecarHost::start(fake("errors"));
     REQUIRE(started);
     auto& host = *started.value();
     REQUIRE(host.configure(geometry(64, 32)));
-    std::vector<sc::FrameResult> got;
     REQUIRE(host.submit(&rp, rp, {0, 0}));
     REQUIRE(host.submit(&rp, rp, {1, 1}));
     auto third = host.submit(&rp, rp, {2, 2});
@@ -558,5 +608,77 @@ TEST_CASE("sidecar: a map reply naming another object is VQ-SIDE-0003", "[metric
   CHECK_FALSE(host.running());
   for (const std::string& n : names) {
     CHECK_FALSE(shm_exists(n));
+  }
+}
+
+TEST_CASE("sidecar: a child that ignores SIGTERM is killed with SIGKILL and leaves no shm",
+          "[metrics][sidecar][fast]") {
+  sc::HostOptions opt;
+  opt.quit_grace = std::chrono::milliseconds(200);
+  opt.term_grace = std::chrono::milliseconds(200);
+  auto started = sc::SidecarHost::start(fake("stubborn"), opt);
+  REQUIRE(started);
+  auto& host = *started.value();
+  REQUIRE(host.configure(geometry(64, 32)));
+  const std::vector<std::string> names = host.shm_names();
+  const pid_t pid = host.pid();
+  const auto t0 = std::chrono::steady_clock::now();
+  host.stop(/*graceful=*/true);
+  CHECK(std::chrono::steady_clock::now() - t0 >= std::chrono::milliseconds(400));  // quit, then TERM, both ignored
+  CHECK(process_gone(pid));
+  for (const std::string& n : names) {
+    CHECK_FALSE(shm_exists(n));
+  }
+}
+
+TEST_CASE("sidecar: stop() and a failure also kill the sidecar's own children", "[metrics][sidecar][fast]") {
+  {
+    auto started = sc::SidecarHost::start(fake("grandkid"));
+    REQUIRE(started);
+    const auto kid = started.value()->descriptor().at("grandchild").get<pid_t>();
+    started.value()->stop(/*graceful=*/true);
+    CHECK(dies_soon(kid));
+  }
+  {
+    auto started = sc::SidecarHost::start(fake("grandkid"));
+    REQUIRE(started);
+    auto& host = *started.value();
+    const auto kid = host.descriptor().at("grandchild").get<pid_t>();
+    const auto fin = one_frame(host);
+    REQUIRE_FALSE(fin);
+    CHECK(fin.message().rfind("VQ-SIDE-0003 ", 0) == 0);
+    CHECK(dies_soon(kid));
+  }
+}
+
+TEST_CASE("sidecar: a child that stops reading its input runs into the configure deadline",
+          "[metrics][sidecar][fast]") {
+  sc::Manifest m = fake("deaf");
+  m.handshake_timeout_s = 0.3;
+  auto started = sc::SidecarHost::start(m);
+  REQUIRE(started);
+  auto& host = *started.value();
+  sc::Configure c = geometry(64, 32);
+  const std::string big = json{{"pad", std::string(size_t{4} << 20, 'x')}}.dump();  // more than any socket buffer
+  c.options_json = big;
+  const auto t0 = std::chrono::steady_clock::now();
+  const auto r = host.configure(c);
+  REQUIRE_FALSE(r);
+  CHECK(r.message() == "VQ-SIDE-0001 sidecar fake_mse: no configure reply within 0.3 s");
+  CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(10));
+  CHECK_FALSE(host.running());
+}
+
+TEST_CASE("sidecar: a map the child filled is read back", "[metrics][sidecar][fast]") {
+  auto started = sc::SidecarHost::start(fake("map"));
+  REQUIRE(started);
+  auto& host = *started.value();
+  const auto fin = one_frame(host);
+  REQUIRE(fin);
+  REQUIRE(fin.value().frames.size() == 1);
+  const auto& map = fin.value().frames[0].map_values;
+  REQUIRE(map.size() == 8);  // (64 / 16) × (32 / 16) blocks
+  for (const float v : map) {
+    CHECK(v == 1.5F);
   }
 }
