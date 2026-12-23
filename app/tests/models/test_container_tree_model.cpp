@@ -10,6 +10,7 @@
 #include <QSignalSpy>
 #include <QTemporaryFile>
 
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <memory>
@@ -245,7 +246,7 @@ TEST_CASE("Container tree: elementary streams, expand failures and closing", "[f
   // A damaged MP4 (moov cut short) never claims to have no container.
   {
     const fx::Mp4 mp4 = fx::make_mp4();
-    fx::Bytes cut(mp4.bytes.begin(), mp4.bytes.end() - 40);
+    const fx::Bytes cut(mp4.bytes.begin(), mp4.bytes.end() - 40);
     const OpenFile damaged(cut);
     model.setSource(damaged.source);
     REQUIRE(model.state() != QStringLiteral("elementary"));
@@ -253,9 +254,9 @@ TEST_CASE("Container tree: elementary streams, expand failures and closing", "[f
   }
 
   // The same guard serves the Hex panel's bytes; once the file closes, it reads nothing.
-  std::uint8_t head[8] = {};
-  REQUIRE(f.source->read(0, head, sizeof head) == sizeof head);
-  REQUIRE(std::string(std::next(head, 4), std::end(head)) == "ftyp");
+  std::array<std::uint8_t, 8> head{};
+  REQUIRE(f.source->read(0, head.data(), head.size()) == head.size());
+  REQUIRE(std::string(std::next(head.begin(), 4), head.end()) == "ftyp");
   f.source->invalidate();
   REQUIRE(f.source->size() == 0);
   model.setSource(f.source);
