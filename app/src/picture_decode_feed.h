@@ -79,11 +79,6 @@ class CoreFrameDecoder final : public FrameDecoder {
 // description, frame id and conformance window carried over. nullptr for a picture make_picture_frame() refuses.
 [[nodiscard]] std::shared_ptr<PictureFrame> picture_frame_from(const ovt_Picture& picture);
 
-// The reverse view for the core exporters (ovt_picture_export_plane, WI-2.488b): an ovt_Picture whose planes point
-// into `frame`'s samples (no copy; `opaque` is null, so it is never passed to ovt_picture_release()). Valid while the
-// frame lives. Colour description, frame id and conformance window carried over; pts / timebase are 0 (unknown).
-[[nodiscard]] ovt_Picture picture_view_of(const PictureFrame& frame);
-
 class PictureDecodeFeed : public QObject {
   Q_OBJECT
   QML_ELEMENT

@@ -48,7 +48,6 @@
 #include "ovt/render/overlay_set.h"
 #include "ovt/render/video_surface.h"
 #include "ovt/status.h"
-#include "picture_decode_feed.h"  // picture_view_of
 #include "picture_host_android.h"
 #include "picture_overlays.h"
 #include "render_stub.h"
