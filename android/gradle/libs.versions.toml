@@ -6,7 +6,7 @@
 # Renovate proposes the AndroidX/Kotlin/AGP bumps (§13.3.7); qt, ndk and compileSdk move only by maintainer PR.
 
 [versions]
-agp = "8.6.0"
+agp = "8.10.1"
 kotlin = "2.0.21"
 qt = "6.8.3"
 qtGradlePlugin = "1.2"
