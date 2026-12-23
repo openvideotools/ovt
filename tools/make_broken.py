@@ -77,6 +77,7 @@ import argparse
 import struct
 import sys
 from dataclasses import dataclass, replace
+from typing import Any
 from pathlib import Path
 
 from bitstream import unescape
@@ -129,6 +130,7 @@ class Tweak:
     pre_defined: int = -1  # the last field of VisualSampleEntry
     stsd_count: int = 1  # stsd.entry_count (one entry is written)
     matrix_a: int = 0x10000  # tkhd.matrix[0]
+    tkhd_duration: int = SAMPLES * 1000 // 30  # movie timescale 1000: 1 s
     mdhd_timescale: int = 30000
     mdia_extra: bytes = b""  # boxes after minf in mdia
     edts: bytes = b""  # an `edts` after tkhd
@@ -192,7 +194,7 @@ def trak(
         b"tkhd",
         0,
         3,
-        struct.pack(">IIIII", 0, 0, track_id, 0, SAMPLES * 1000 // 30),  # movie timescale 1000: 1 s
+        struct.pack(">IIIII", 0, 0, track_id, 0, tw.tkhd_duration),
         bytes(8),
         struct.pack(">hhhH", 0, 0, 0, 0),
         struct.pack(">9I", tw.matrix_a, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000),
@@ -427,6 +429,7 @@ class Frag:
     tw: Tweak = BASE  # changes to the trak (sample entry, stbl_extra)
     tables: tuple[bytes, ...] = ()  # stts/stsc/stsz/stco in place of the empty ones
     mvex: bool = True
+    mehd: bool = False  # an mehd in mvex (CMAF files)
 
 
 def frag_file(f: Frag) -> bytes:
@@ -436,7 +439,8 @@ def frag_file(f: Frag) -> bytes:
     empty += [full(b"stsz", 0, 0, bytes(8)), full(b"stco", 0, 0, bytes(4))]
     trex = full(b"trex", 0, 0, struct.pack(">IIIII", f.trex_track, 1, 1000, 0, f.trex_flags))
     tw = replace(f.tw, edts=f.edts) if f.edts else f.tw
-    mvex = [box(b"mvex", trex)] if f.mvex else []
+    mehd = [full(b"mehd", 0, 0, struct.pack(">I", 1000))] if f.mehd else []
+    mvex = [box(b"mvex", *mehd, trex)] if f.mvex else []
     moov = box(b"moov", mvhd(2), trak(1, list(f.tables) or empty, tw=tw), *mvex)
 
     def moof(k: int, data_offset: int, at: int = 0) -> bytes:
@@ -612,24 +616,35 @@ ONE_ENTRY_STCO = full(b"stco", 0, 0, struct.pack(">II", 1, 0))
 TFHD_DEFAULTS = struct.pack(">IIII", 1, 1000, SAMPLE_SIZE, 0)  # sample_description_index, duration, size, flags
 EMSG = full(b"emsg", 0, 0, b"\0\0", struct.pack(">IIII", 1000, 0, 0, 1))
 
+COLR_BTRT = box(b"colr", b"nclx", struct.pack(">HHHB", 1, 1, 1, 0)) + box(b"btrt", bytes(12))
+
+
+def cmaf(brand: bytes, tw: Tweak = BASE, **fields: Any) -> Frag:
+    """A CMAF fragmented file: the mehd, colr and btrt CMAF asks for, so only the mode's change is a defect."""
+    return Frag(brand=brand, mehd=True, tw=replace(tw, entry_extra=COLR_BTRT + tw.entry_extra), **fields)
+
+
 # WI-1.224c part 3: the brand checks of §8.4.5 (check_brands at the Standard level).
 CODE_MODES |= {
     "tfdt-without-iso5": ("CNT-7001", Frag(brand=b"isom", compat=b"isom")),
-    "mp42-mp4v-no-esds": ("CNT-7002", Tweak(head=ftyp_of(b"mp42", b"mp42isom"), entry=b"mp4v")),
+    "mp42-mp4v-no-esds": ("CNT-7002", Tweak(head=ftyp_of(b"mp42", b"mp42isom"), entry=b"mp4v", config=b"")),
     "avcc-no-sps": ("CNT-7003", Tweak(config=AVCC_NO_SPS)),
     "hvcc-incomplete-array": ("CNT-7006", Tweak(entry=b"hvc1", config=HVCC_INCOMPLETE)),
     "av1c-no-sequence-header": ("CNT-7007", Tweak(entry=b"av01", config=AV1C_NO_SEQ)),
-    "cmfc-no-mvex": ("CNT-7011", Frag(brand=b"cmfc", mvex=False, tfhd_flags=0x02003A, tfhd_fields=TFHD_DEFAULTS)),
-    "cmfc-stco-entries": ("CNT-7013", Frag(brand=b"cmfc", tables=(*FRAG_EMPTY[:3], ONE_ENTRY_STCO))),
-    "cmfc-tfhd-no-base-is-moof": ("CNT-7015", Frag(brand=b"cmfc", tfhd_flags=0)),
-    "cmfc-no-tfdt": ("CNT-7016", Frag(brand=b"cmfc", tfdt=(None, None))),
-    "cmfc-stss": ("CNT-7017", Frag(brand=b"cmfc", tw=Tweak(stbl_extra=(full(b"stss", 0, 0, bytes(4)),)))),
-    "cmf2-elst-media-time": ("CNT-7020", Frag(brand=b"cmf2", edts=elst((1000, 500, 1)))),
-    "cmf2-cslg": ("CNT-7021", Frag(brand=b"cmf2", tw=Tweak(stbl_extra=(full(b"cslg", 0, 0, bytes(20)),)))),
-    "cmf2-avc3": ("CNT-7022", Frag(brand=b"cmf2", tw=Tweak(entry=b"avc3"))),
-    "cmfs-no-styp": ("CNT-7023", Frag(brand=b"cmfs")),
-    "cmfl-two-moofs": ("CNT-7024", Frag(brand=b"cmfl")),
-    "cmff-emsg-after-moof": ("CNT-7025", Frag(brand=b"cmff", gap=EMSG)),
+    "cmfc-no-mvex": ("CNT-7011", cmaf(b"cmfc", mvex=False, tfhd_flags=0x02003A, tfhd_fields=TFHD_DEFAULTS)),
+    "cmfc-stco-entries": ("CNT-7013", cmaf(b"cmfc", tables=(*FRAG_EMPTY[:3], ONE_ENTRY_STCO))),
+    "cmfc-tfhd-no-base-is-moof": ("CNT-7015", cmaf(b"cmfc", tfhd_flags=0)),
+    "cmfc-no-tfdt": ("CNT-7016", cmaf(b"cmfc", tfdt=(None, None))),
+    "cmfc-sdtp": (
+        "CNT-7017",
+        cmaf(b"cmfc", tw=Tweak(stbl_extra=(full(b"sdtp", 0, 0),))),
+    ),  # one byte per moov sample: 0
+    "cmf2-elst-media-time": ("CNT-7020", cmaf(b"cmf2", edts=elst((983, 500, 1)), tw=Tweak(tkhd_duration=983))),
+    "cmf2-cslg": ("CNT-7021", cmaf(b"cmf2", tw=Tweak(stbl_extra=(full(b"cslg", 0, 0, bytes(20)),)))),
+    "cmf2-avc3": ("CNT-7022", cmaf(b"cmf2", tw=Tweak(entry=b"avc3", config=AVCC_NO_SPS))),
+    "cmfs-no-styp": ("CNT-7023", cmaf(b"cmfs")),
+    "cmfl-two-moofs": ("CNT-7024", cmaf(b"cmfl")),
+    "cmff-emsg-after-moof": ("CNT-7025", cmaf(b"cmff", gap=EMSG)),
     "dash-no-mvex": ("CNT-7030", Tweak(head=ftyp_of(b"dash", b"isomdash"))),
     "msix-moof-not-in-sidx": ("CNT-7032", Frag(brand=b"msix", sidx={"refs": 1})),
     "lmsg-not-last": ("CNT-7033", Frag(styp=(b"lmsg", b"lmsg"))),
@@ -637,7 +652,16 @@ CODE_MODES |= {
     "mif1-no-meta": ("CNT-8010", Tweak(head=ftyp_of(b"mif1", b"mif1isom"))),
 }
 
-ALSO_EXPECTED: dict[str, tuple[str, ...]] = {"trun-no-data-offset": ("CNT-4021",)}
+# Second codes that are part of the defect itself (WI-1.224c part 3: the part-3 files raise nothing else at Info
+# or above, diag_coverage_test.cpp checks this).
+ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
+    "trun-no-data-offset": ("CNT-4021",),  # without data_offset the samples start at the moof, outside the mdat
+    "cmfc-no-tfdt": ("CNT-4008",),
+    "cmfc-no-mvex": (
+        "CNT-7012",
+    ),  # mehd lives in mvex: no mvex is also no mehd for a non-zero mvhd.duration  # with no tfdt the DTS is inferred by continuity
+    "cmff-emsg-after-moof": ("CNT-4004",),  # an emsg after the moof is also a moof not followed by its mdat
+}
 
 
 def code_mode_file(mode: str) -> bytes:

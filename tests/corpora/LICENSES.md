@@ -830,8 +830,8 @@ the licence gate fails when this file is stale.
 | syn_mp4_broken_cmf2_elst_media_time | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_cmfc_no_mvex | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_cmfc_no_tfdt | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cmfc_sdtp | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_cmfc_stco_entries | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
-| syn_mp4_broken_cmfc_stss | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_cmfc_tfhd_no_base_is_moof | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_cmfc_two_tracks | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_cmff_emsg_after_moof | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |

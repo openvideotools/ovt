@@ -23405,10 +23405,10 @@
           "CNT-7002"
         ]
       },
-      "sha256": "5cd6c724dc77680e67fd9951567a918a0c08dc34ae0abc64c45e568db046e46d",
-      "size_bytes": 19857,
+      "sha256": "37417e78d4fb12153dbb1bdd500417644b6910732e7aeb084f45e23e7d4996f0",
+      "size_bytes": 19807,
       "files": {
-        "mp42_mp4v_no_esds.mp4": "5cd6c724dc77680e67fd9951567a918a0c08dc34ae0abc64c45e568db046e46d"
+        "mp42_mp4v_no_esds.mp4": "37417e78d4fb12153dbb1bdd500417644b6910732e7aeb084f45e23e7d4996f0"
       }
     },
     {
@@ -23522,13 +23522,14 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-7011"
+          "CNT-7011",
+          "CNT-7012"
         ]
       },
-      "sha256": "3bd226c268b9dac5e4e2152ba33a7c17def5732f1e74dfb1fa5befa3d192db9f",
-      "size_bytes": 20281,
+      "sha256": "6b4cf3229ca60ee38f1ceaa361c9e6a03c953d519af71fef595de8ddc655c8bb",
+      "size_bytes": 20320,
       "files": {
-        "cmfc_no_mvex.mp4": "3bd226c268b9dac5e4e2152ba33a7c17def5732f1e74dfb1fa5befa3d192db9f"
+        "cmfc_no_mvex.mp4": "6b4cf3229ca60ee38f1ceaa361c9e6a03c953d519af71fef595de8ddc655c8bb"
       }
     },
     {
@@ -23555,10 +23556,10 @@
           "CNT-7013"
         ]
       },
-      "sha256": "4ca8a0457c133318ea0b7fc7652ab990a14ac0a45631a9558833bc45131809e4",
-      "size_bytes": 20293,
+      "sha256": "6c87069f9bc407c9ed30ecb0dc82ec33163dc6a74c3808a45ccd76009caaeac3",
+      "size_bytes": 20348,
       "files": {
-        "cmfc_stco_entries.mp4": "4ca8a0457c133318ea0b7fc7652ab990a14ac0a45631a9558833bc45131809e4"
+        "cmfc_stco_entries.mp4": "6c87069f9bc407c9ed30ecb0dc82ec33163dc6a74c3808a45ccd76009caaeac3"
       }
     },
     {
@@ -23585,10 +23586,10 @@
           "CNT-7015"
         ]
       },
-      "sha256": "e67e37a8315254fa2aae3598a67f6f1c3a24bdc45bba2ee5b1dd89f0655770b2",
-      "size_bytes": 20289,
+      "sha256": "be100219736d14c1d8187466744b5bd3e6ad04be902c00408c6096e1e813c557",
+      "size_bytes": 20344,
       "files": {
-        "cmfc_tfhd_no_base_is_moof.mp4": "e67e37a8315254fa2aae3598a67f6f1c3a24bdc45bba2ee5b1dd89f0655770b2"
+        "cmfc_tfhd_no_base_is_moof.mp4": "be100219736d14c1d8187466744b5bd3e6ad04be902c00408c6096e1e813c557"
       }
     },
     {
@@ -23612,17 +23613,18 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-7016"
+          "CNT-7016",
+          "CNT-4008"
         ]
       },
-      "sha256": "a4cf2d8966c7bfd0675d9615c5bbd66b037d39044d381d7012d3c65511ae1f20",
-      "size_bytes": 20249,
+      "sha256": "8eca7b25f97efacc2aec0e016346a493e2f9c2b063f7be8c0464dbcf41530ac7",
+      "size_bytes": 20304,
       "files": {
-        "cmfc_no_tfdt.mp4": "a4cf2d8966c7bfd0675d9615c5bbd66b037d39044d381d7012d3c65511ae1f20"
+        "cmfc_no_tfdt.mp4": "8eca7b25f97efacc2aec0e016346a493e2f9c2b063f7be8c0464dbcf41530ac7"
       }
     },
     {
-      "id": "syn_mp4_broken_cmfc_stss",
+      "id": "syn_mp4_broken_cmfc_sdtp",
       "source": "syn",
       "kind": "stream",
       "recipe": "72",
@@ -23637,7 +23639,7 @@
         "isobmff-broken"
       ],
       "aliases": [
-        "cmfc_stss.mp4"
+        "cmfc_sdtp.mp4"
       ],
       "expected": {
         "format": "isobmff",
@@ -23645,10 +23647,10 @@
           "CNT-7017"
         ]
       },
-      "sha256": "354653faac444c1efd47ae3f54c33e1eb3e509360324dc83661e2d94be7c8210",
-      "size_bytes": 20305,
+      "sha256": "2572cf9f95ce3a1fdbddc12685bc7d081cd8f2bb9ebe21ac5a17d2b9ace45587",
+      "size_bytes": 20356,
       "files": {
-        "cmfc_stss.mp4": "354653faac444c1efd47ae3f54c33e1eb3e509360324dc83661e2d94be7c8210"
+        "cmfc_sdtp.mp4": "2572cf9f95ce3a1fdbddc12685bc7d081cd8f2bb9ebe21ac5a17d2b9ace45587"
       }
     },
     {
@@ -23675,10 +23677,10 @@
           "CNT-7020"
         ]
       },
-      "sha256": "6ed1d51577a4a1942393ebabf6f68bc8486c1a9d052ae434ae397c1ef7ffef21",
-      "size_bytes": 20325,
+      "sha256": "34e845abce501b6e94c23dde74ac97b3fef08221cb0ab62f598ab101f79a0a7c",
+      "size_bytes": 20380,
       "files": {
-        "cmf2_elst_media_time.mp4": "6ed1d51577a4a1942393ebabf6f68bc8486c1a9d052ae434ae397c1ef7ffef21"
+        "cmf2_elst_media_time.mp4": "34e845abce501b6e94c23dde74ac97b3fef08221cb0ab62f598ab101f79a0a7c"
       }
     },
     {
@@ -23705,10 +23707,10 @@
           "CNT-7021"
         ]
       },
-      "sha256": "e59b20e8a59f36ffe116c17c24d071df586eb5f53a8db142b855bf51c0b5bce3",
-      "size_bytes": 20321,
+      "sha256": "9890541e16c80721de0467ff0a699c532596da3e6d5f21e1f40afaf31912c312",
+      "size_bytes": 20376,
       "files": {
-        "cmf2_cslg.mp4": "e59b20e8a59f36ffe116c17c24d071df586eb5f53a8db142b855bf51c0b5bce3"
+        "cmf2_cslg.mp4": "9890541e16c80721de0467ff0a699c532596da3e6d5f21e1f40afaf31912c312"
       }
     },
     {
@@ -23735,10 +23737,10 @@
           "CNT-7022"
         ]
       },
-      "sha256": "667e2fc8c819dc9e792fcf0d9d0e09a295630b90e7cfc4675c73beb4c873ccc1",
-      "size_bytes": 20289,
+      "sha256": "c10039313433a7cc0815cb21c94c9080f1ca099087ba8b3cdd284e05a2734dda",
+      "size_bytes": 20309,
       "files": {
-        "cmf2_avc3.mp4": "667e2fc8c819dc9e792fcf0d9d0e09a295630b90e7cfc4675c73beb4c873ccc1"
+        "cmf2_avc3.mp4": "c10039313433a7cc0815cb21c94c9080f1ca099087ba8b3cdd284e05a2734dda"
       }
     },
     {
@@ -23765,10 +23767,10 @@
           "CNT-7023"
         ]
       },
-      "sha256": "a0901d10837d8ef91dec4c50ee3e57d0f65730bba4c9d17baa907668fda0b84e",
-      "size_bytes": 20289,
+      "sha256": "438b0ab485356624d153851d6f221e41e67b0e2d7d294bd89889899e8667603c",
+      "size_bytes": 20344,
       "files": {
-        "cmfs_no_styp.mp4": "a0901d10837d8ef91dec4c50ee3e57d0f65730bba4c9d17baa907668fda0b84e"
+        "cmfs_no_styp.mp4": "438b0ab485356624d153851d6f221e41e67b0e2d7d294bd89889899e8667603c"
       }
     },
     {
@@ -23795,10 +23797,10 @@
           "CNT-7024"
         ]
       },
-      "sha256": "229812775c6b99cf1d54bb7e4dbcfc30941bad370e293aa856e7131573655b50",
-      "size_bytes": 20289,
+      "sha256": "93cb18cefb0b69923e32d0f7be07ce79e94729670f1457dc95e32ee01838cf05",
+      "size_bytes": 20344,
       "files": {
-        "cmfl_two_moofs.mp4": "229812775c6b99cf1d54bb7e4dbcfc30941bad370e293aa856e7131573655b50"
+        "cmfl_two_moofs.mp4": "93cb18cefb0b69923e32d0f7be07ce79e94729670f1457dc95e32ee01838cf05"
       }
     },
     {
@@ -23822,13 +23824,14 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-7025"
+          "CNT-7025",
+          "CNT-4004"
         ]
       },
-      "sha256": "9a7a126b150b1601dcd0ce9b645d9022a033cd3df61fb4309e3e34f3b1f6cb78",
-      "size_bytes": 20349,
+      "sha256": "6b07a66ac2958b9a27da419e8efd887a5c23c7c6c825f06da1e4d430668ac6a8",
+      "size_bytes": 20404,
       "files": {
-        "cmff_emsg_after_moof.mp4": "9a7a126b150b1601dcd0ce9b645d9022a033cd3df61fb4309e3e34f3b1f6cb78"
+        "cmff_emsg_after_moof.mp4": "6b07a66ac2958b9a27da419e8efd887a5c23c7c6c825f06da1e4d430668ac6a8"
       }
     },
     {
