@@ -438,3 +438,64 @@ TEST_CASE("pairing: match_timestamps applies the offset as a time shift", "[metr
     REQUIRE(pr.first >= 12);
   }
 }
+
+TEST_CASE("normalize: the spatial shift is applied through the crop step (4:2:0)", "[metrics][normalize][fast]") {
+  const Pic a = make_pic(64, 48, 8, 1, 1);
+  const Pic b = make_pic(64, 48, 8, 1, 2);
+  auto run = [&](int sx, int sy) {
+    NormalizeConfig cfg;
+    cfg.shift_x = sx;
+    cfg.shift_y = sy;
+    auto pipe = NormalizationPipeline::create(cfg, a.view, b.view);
+    REQUIRE(pipe.has_value());
+    return pipe.value().applied();
+  };
+  SECTION("shift 1 is not divisible by the chroma subsampling: luma moves, chroma keeps its origin") {
+    const nlohmann::json j = run(1, 0);
+    CHECK(j["ref"]["crop"] == nlohmann::json({{"h", 48}, {"w", 63}, {"x", 0}, {"y", 0}}));
+    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 48}, {"w", 63}, {"x", 1}, {"y", 0}}));
+    CHECK(j["dist"]["width"] == 63);
+    CHECK(j["spatial"] == nlohmann::json({{"chroma_siting_mismatch", true}, {"shift_x", 1}, {"shift_y", 0}}));
+    // Both chroma windows have the same size, and the distorted one starts at the same chroma column as the reference.
+    const auto rc = crop_picture(a.view, true, Rect{0, 0, 63, 48});
+    const auto dc = crop_picture(b.view, true, Rect{1, 0, 63, 48});
+    REQUIRE((rc.has_value() && dc.has_value()));
+    CHECK(rc.value().plane_w[1] == dc.value().plane_w[1]);
+    CHECK(dc.value().data[1] == b.view.data[1]);
+  }
+  SECTION("shift 2 is divisible: chroma follows by one sample") {
+    const nlohmann::json j = run(2, 2);
+    CHECK(j["ref"]["crop"] == nlohmann::json({{"h", 46}, {"w", 62}, {"x", 0}, {"y", 0}}));
+    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 46}, {"w", 62}, {"x", 2}, {"y", 2}}));
+    CHECK(j["spatial"]["chroma_siting_mismatch"] == false);
+    const auto dc = crop_picture(b.view, true, Rect{2, 2, 62, 46});
+    REQUIRE(dc.has_value());
+    CHECK(dc.value().data[1] == b.view.data[1] + b.view.stride[1] + 1);
+    CHECK(dc.value().plane_w[1] == 31);
+  }
+  SECTION("negative shifts move the reference window, and compose with a user crop") {
+    NormalizeConfig cfg;
+    cfg.shift_x = -2;
+    cfg.ref_crop = Rect{4, 4, 40, 30};
+    cfg.dist_crop = Rect{4, 4, 40, 30};
+    auto pipe = NormalizationPipeline::create(cfg, a.view, b.view);
+    REQUIRE(pipe.has_value());
+    const nlohmann::json j = pipe.value().applied();
+    CHECK(j["ref"]["crop"] == nlohmann::json({{"h", 30}, {"w", 38}, {"x", 6}, {"y", 4}}));
+    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 30}, {"w", 38}, {"x", 4}, {"y", 4}}));
+  }
+  SECTION("no shift leaves the applied description alone; a shift larger than the picture is an error") {
+    CHECK_FALSE(run(0, 0).contains("spatial"));
+    NormalizeConfig cfg;
+    cfg.shift_x = 64;
+    CHECK_FALSE(NormalizationPipeline::create(cfg, a.view, b.view).has_value());
+  }
+  SECTION("the resolved config carries the shift") {
+    auto set = resolve_normalization_config(R"({"spatial":{"mode":"search","shift_x":1,"shift_y":-1}})");
+    REQUIRE(set.has_value());
+    const auto cfg = normalize_config_from_json(set.value());
+    REQUIRE(cfg.has_value());
+    CHECK(cfg.value().shift_x == 1);
+    CHECK(cfg.value().shift_y == -1);
+  }
+}

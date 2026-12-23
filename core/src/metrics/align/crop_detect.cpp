@@ -33,10 +33,12 @@ uint32_t sample_at(const LumaPlane& p, uint32_t x, uint32_t y) noexcept {
 
 }  // namespace
 
-Result<Rect> detect_letterbox(std::span<const LumaPlane> frames, uint8_t bit_depth) {
-  if (bit_depth < 8 || bit_depth > 16) {
-    return Result<Rect>::error(OVT_E_INVALID_ARG, "crop detection: bit depth outside 8..16");
+Result<Rect> detect_letterbox(std::span<const LumaPlane> frames, uint8_t bit_depth, uint8_t chroma_format) {
+  if (bit_depth < 8 || bit_depth > 16 || chroma_format > 3) {
+    return Result<Rect>::error(OVT_E_INVALID_ARG, "crop detection: bit depth outside 8..16 or chroma format above 3");
   }
+  const uint32_t sub_w = (chroma_format == 1 || chroma_format == 2) ? 2U : 1U;
+  const uint32_t sub_h = chroma_format == 1 ? 2U : 1U;
   if (frames.empty()) {
     return Result<Rect>::ok(Rect{});
   }
@@ -88,15 +90,17 @@ Result<Rect> detect_letterbox(std::span<const LumaPlane> frames, uint8_t bit_dep
     }
     return n;
   };
-  const uint32_t top = run_from_start(row_box);
-  const uint32_t left = run_from_start(col_box);
-  if (top == h || left == w) {  // letterbox throughout: nothing sensible to crop to
+  const uint32_t raw_top = run_from_start(row_box);
+  const uint32_t raw_left = run_from_start(col_box);
+  if (raw_top == h || raw_left == w) {  // letterbox throughout: nothing sensible to crop to
     return Result<Rect>::ok(Rect{0, 0, static_cast<int>(w), static_cast<int>(h)});
   }
+  const uint32_t top = raw_top / sub_h * sub_h;
+  const uint32_t left = raw_left / sub_w * sub_w;
   const std::vector<bool> rows_rev(row_box.rbegin(), row_box.rend());
   const std::vector<bool> cols_rev(col_box.rbegin(), col_box.rend());
-  const uint32_t bottom = run_from_start(rows_rev);
-  const uint32_t right = run_from_start(cols_rev);
+  const uint32_t bottom = run_from_start(rows_rev) / sub_h * sub_h;
+  const uint32_t right = run_from_start(cols_rev) / sub_w * sub_w;
   return Result<Rect>::ok(Rect{static_cast<int>(left), static_cast<int>(top), static_cast<int>(w - left - right),
                                static_cast<int>(h - top - bottom)});
 }

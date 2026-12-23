@@ -86,7 +86,8 @@ Result<void> align_spatial(const SpatialConfig& config, std::span<const FramePai
   const auto b = static_cast<uint32_t>(config.max_shift_px + kBorder);
   for (const FramePair& f : pairs) {
     if (f.ref.data == nullptr || f.dist.data == nullptr || f.ref.width != f.dist.width ||
-        f.ref.height != f.dist.height || (f.ref.sample_bytes != 1 && f.ref.sample_bytes != 2) ||
+        f.ref.height != f.dist.height || f.ref.sample_bytes != f.dist.sample_bytes ||
+        (f.ref.sample_bytes != 1 && f.ref.sample_bytes != 2) ||
         (f.dist.sample_bytes != 1 && f.dist.sample_bytes != 2) || f.ref.width <= 2 * b || f.ref.height <= 2 * b) {
       return Result<void>::error(OVT_E_INVALID_ARG, "spatial alignment: invalid frame pair");
     }

@@ -107,6 +107,10 @@ TEST_CASE("spatial: identical, flat and disabled inputs report no shift", "[metr
   const std::vector<uint8_t> small(size_t{32} * 24, 0);
   const std::vector<FramePair> bad{{view(ref), {small.data(), 32, 32, 24, 1}}};
   CHECK_FALSE(align_spatial(SpatialConfig{true, 2}, bad, r, diag).has_value());
+  // Different sample sizes (8-bit codes against 16-bit codes) are an error too.
+  const std::vector<uint16_t> wide(size_t{kW} * kH, 0);
+  const std::vector<FramePair> mixed{{view(ref), {reinterpret_cast<const uint8_t*>(wide.data()), kW * 2, kW, kH, 2}}};
+  CHECK_FALSE(align_spatial(SpatialConfig{true, 2}, mixed, r, diag).has_value());
 }
 
 TEST_CASE("spatial: 16-bit samples, config, write-back, windows, pair selection", "[metrics][align][fast]") {
@@ -168,6 +172,27 @@ TEST_CASE("crop detect: 140-row black bars", "[metrics][align][fast]") {
   const auto r = detect_letterbox(planes, 8);
   REQUIRE(r.has_value());
   CHECK((r.value().x == 0 && r.value().y == 140 && r.value().w == 96 && r.value().h == 120));
+  // A 141-row bar: 4:2:0 keeps chroma whole, so each border rounds down to an even number; 4:4:4 keeps 141.
+  std::vector<std::vector<uint8_t>> odd;
+  for (uint32_t k = 0; k < 3; ++k) {
+    std::vector<uint8_t> f(size_t{w} * h, 16);
+    for (uint32_t y = 141; y < h - 141; ++y) {
+      for (uint32_t x = 0; x < w; ++x) {
+        f[y * w + x] = static_cast<uint8_t>(40 + content(static_cast<int>(x), static_cast<int>(y), k) / 2);
+      }
+    }
+    odd.push_back(std::move(f));
+  }
+  std::vector<LumaPlane> odd_planes;
+  for (const auto& f : odd) {
+    odd_planes.push_back({f.data(), w, w, h, 1});
+  }
+  const auto r420 = detect_letterbox(odd_planes, 8, 1);
+  REQUIRE(r420.has_value());
+  CHECK((r420.value().y == 140 && r420.value().h == 120));
+  const auto r444 = detect_letterbox(odd_planes, 8, 3);
+  REQUIRE(r444.has_value());
+  CHECK((r444.value().y == 141 && r444.value().h == 118));
 }
 
 TEST_CASE("crop detect: pillarbox, thresholds, 10-bit, degenerate inputs", "[metrics][align][fast]") {

@@ -56,7 +56,8 @@ struct FramePair {
 // of max_shift_px + 2 samples is excluded, so each candidate sums the same number of samples) and keeps the lowest
 // summed squared error; equal errors prefer the smaller |dx| + |dy|, so flat content reports (0,0). Sets
 // report.shift_x/shift_y and appends VQ-ALIGN-0002 when the shift is not (0,0). When search is off the report is left
-// alone. A reference and distorted plane of different sizes, or a window smaller than 1x1, is OVT_E_INVALID_ARG.
+// alone. A reference and distorted plane of different sizes or sample sizes, or a window smaller than 1x1, is
+// OVT_E_INVALID_ARG.
 [[nodiscard]] Result<void> align_spatial(const SpatialConfig& config, std::span<const FramePair> pairs,
                                          AlignmentReport& report, std::vector<AlignDiagnostic>& diagnostics);
 
