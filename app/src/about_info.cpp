@@ -68,10 +68,16 @@ QString AboutInfo::versionLine() {
 }
 
 QString AboutInfo::versionText() {
+  // WI-1.450 (ovt_studio_version): "core <v>" and "Qt <v> (built with <v>)" stay the second and third lines; the Qt row
+  // is not repeated in the third-party list of the text.
   QString out = versionLine() + QStringLiteral("\ncore ") + QString::fromLatin1(ovt_version_string()) +
-                QStringLiteral("\nthird-party:\n");
+                QStringLiteral("\nQt ") + QString::fromLatin1(qVersion()) +
+                QString::fromLatin1(" (built with " QT_VERSION_STR ")\nthird-party:\n");
   for (const QVariant& v : thirdParty()) {
     const QVariantMap m = v.toMap();
+    if (m.value(QStringLiteral("name")).toString() == QStringLiteral("Qt")) {
+      continue;
+    }
     out += QStringLiteral("  %1 %2\n")
                .arg(m.value(QStringLiteral("name")).toString(), m.value(QStringLiteral("version")).toString());
   }

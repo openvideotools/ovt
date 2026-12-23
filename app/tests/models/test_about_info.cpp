@@ -33,7 +33,8 @@ TEST_CASE("AboutInfo: the --version text has the version line, the third-party a
           "[fast][gui][about]") {
   const QString text = AboutInfo::versionText();
   CHECK(text.startsWith(AboutInfo::versionLine()));
-  CHECK(text.contains(QStringLiteral("\nthird-party:\n  ffmpeg ")));
+  CHECK(text.contains(QStringLiteral("\nQt ")));
+  CHECK(text.contains(QStringLiteral("\nthird-party:\n")));
   CHECK(text.contains(QStringLiteral("\nplugins:\n")));
 }
 
