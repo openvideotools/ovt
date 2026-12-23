@@ -732,8 +732,9 @@ jobs:
       # every packaged native library, so that Android 15+ shows no "isn't 16 KB compatible" dialog and 16 KB-page
       # devices can load the app. check_apk_alignment.py fails on any lib/<abi>/*.so with a LOAD segment aligned below
       # 0x4000 and on a stored entry that zipalign -P 16 would move; the SDK's own zipalign -c -P 16 4 is the second
-      # opinion (https://developer.android.com/guide/practices/page-sizes). The FFmpeg libraries are --require'd so the
-      # check cannot pass by losing them. Allow-list: only file names of the Qt 6.8.3 kit, which no open-source 6.8
+      # opinion (https://developer.android.com/guide/practices/page-sizes). The FFmpeg libraries the APK packages are
+      # --require'd so the check cannot pass by losing them (libswscale is built but not packaged: nothing in the app
+      # links it, and androiddeployqt packages only NEEDED libraries). Allow-list: only file names of the Qt 6.8.3 kit, which no open-source 6.8
       # kit builds for 16 KB: its libraries (libQt6*), its Qt plugins (libplugins_*) and its QML plugins, which
       # androiddeployqt names libqml_<URI>_<plugin>_<abi>.so with a Qt* URI (libqml_Qt*; never a bare libqml_*, which
       # would hide an OVT QML plugin). #1390: the Qt 6.10 pin (WI-0.059) removes every --allow. The step summary keeps
@@ -748,7 +749,7 @@ jobs:
             python -I tools/android/check_apk_alignment.py "$apk" \
               --allow 'libQt6*' --allow 'libplugins_*' --allow 'libqml_Qt*' \
               --require 'libavcodec*.so' --require 'libavformat*.so' --require 'libavutil*.so' \
-              --require 'libswscale*.so' --require 'libswresample*.so' > "${RUNNER_TEMP}/align.txt" || status=1
+              --require 'libswresample*.so' > "${RUNNER_TEMP}/align.txt" || status=1
             cat "${RUNNER_TEMP}/align.txt"
             grep -v '^allowed:' "${RUNNER_TEMP}/align.txt" >> "$GITHUB_STEP_SUMMARY" || true
             if ! "$zipalign" -c -P 16 4 "$apk" > "${RUNNER_TEMP}/zipalign.txt" 2>&1; then
