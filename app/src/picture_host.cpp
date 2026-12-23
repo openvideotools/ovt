@@ -11,6 +11,7 @@
 #include <rhi/qshader.h>
 #include <QByteArray>
 #include <QCoreApplication>
+#include <QEvent>
 #include <QFile>
 #include <QMetaMethod>
 #include <QMetaObject>
@@ -826,7 +827,55 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
 
 // ---- Item (GUI thread) -----------------------------------------------------------------------------------------
 
-PictureHost::PictureHost(QQuickItem* parent) : QQuickRhiItem(parent) {}
+namespace {
+
+// Frame as PNG results, posted from the render thread to a relay on the GUI thread, which emits pngExported() only
+// if the item still exists (the item may go while render() runs; a posted functor would trip clang-analyzer inside
+// Qt's header, as noted at statsChanged below).
+class PngExportEvent final : public QEvent {
+ public:
+  static QEvent::Type kind() {
+    static const auto type = static_cast<QEvent::Type>(QEvent::registerEventType());
+    return type;
+  }
+  PngExportEvent(QPointer<PictureHost> h, std::vector<PngExportRequest> d)
+      : QEvent(kind()), host(std::move(h)), done(std::move(d)) {}
+  QPointer<PictureHost> host;
+  std::vector<PngExportRequest> done;
+};
+
+class PngExportRelay final : public QObject {
+ public:
+  using QObject::QObject;
+
+ protected:
+  bool event(QEvent* e) override {
+    if (e->type() != PngExportEvent::kind()) {
+      return QObject::event(e);
+    }
+    const auto* pe = static_cast<const PngExportEvent*>(e);
+    if (pe->host != nullptr) {
+      for (const PngExportRequest& r : pe->done) {
+        Q_EMIT pe->host->pngExported(r.id, r.ok, r.error);
+      }
+    }
+    return true;
+  }
+};
+
+// Made on the GUI thread by the first PictureHost; a child of the application.
+QPointer<PngExportRelay>& png_export_relay() {
+  static QPointer<PngExportRelay> relay;
+  return relay;
+}
+
+}  // namespace
+
+PictureHost::PictureHost(QQuickItem* parent) : QQuickRhiItem(parent) {
+  if (png_export_relay() == nullptr && QCoreApplication::instance() != nullptr) {
+    png_export_relay() = new PngExportRelay(QCoreApplication::instance());
+  }
+}
 
 PictureHost::~PictureHost() = default;
 
@@ -1156,18 +1205,11 @@ void PictureHost::report_png_exports(const QPointer<PictureHost>& host, std::vec
   if (done.empty()) {
     return;
   }
-  // Called on the render thread: the item may go before the GUI thread runs this, so it checks the guard there.
-  QMetaObject::invokeMethod(
-      QCoreApplication::instance(),
-      [host, done = std::move(done)] {
-        if (host == nullptr) {
-          return;
-        }
-        for (const PngExportRequest& r : done) {
-          Q_EMIT host->pngExported(r.id, r.ok, r.error);
-        }
-      },
-      Qt::QueuedConnection);
+  // Called on the render thread: the relay checks the guard on the GUI thread.
+  PngExportRelay* relay = png_export_relay().data();
+  if (relay != nullptr) {
+    QCoreApplication::postEvent(relay, new PngExportEvent(host, std::move(done)));
+  }
 }
 
 void PictureHost::report_stats(const PictureHostStats& stats) {
