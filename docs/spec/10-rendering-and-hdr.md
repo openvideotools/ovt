@@ -212,12 +212,14 @@ struct ViewState {
   Downscale downscale = Downscale::Bilinear;
   bool show_sample_values = true;     // text values when zoom >= 24
   bool dither = true;                 // disabled automatically for float targets
-  uint32_t background_rgba = 0x202020FF;
+  uint32_t background_rgba = 0x202020FF;  // WI-1.472b (#1369): becomes 0x000000FF by default, with background_checkerboard beside it
   uint16_t rotation = 0;              // 0, 90, 180, 270 degrees clockwise; default from TrackInfo.rotation (§10.6.1)
   enum class FieldMode : uint8_t { Weave, Frame, TopField, BottomField } field_mode = FieldMode::Weave;   // interlaced pictures (§10.6.1)
   bool show_field_tint = false;       // FieldMode::Frame: tint odd rows to make field parity visible
 };
 ```
+
+Background on HDR outputs (WI-1.472b, #1369): `background_rgba` is sRGB relative to SDR white and is converted to the output encoding (ScRgb, PQ, HLG), so 18 % grey stays 0.18 × `sdr_white_nits`; a `background_checkerboard` flag selects a checkerboard clear (`pl_frame_clear_tiles`) instead of the solid colour.
 
 Viewport mapping (normative, used by picking and the GUI): device pixel `(px, py)` ↔ image coordinate `(ix, iy)`:
 
