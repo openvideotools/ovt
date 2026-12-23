@@ -1,5 +1,5 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // Block statistics over FrameAnalysis records and their CSV (chapter 12 §12.2.20, chapter 11 §11.3.12; WI-2.524).
 //
