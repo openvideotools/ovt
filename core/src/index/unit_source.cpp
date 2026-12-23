@@ -180,6 +180,17 @@ class SampleTableSource final : public UnitSource {
   [[nodiscard]] fb::Codec codec() const noexcept override { return config_.codec; }
   [[nodiscard]] int track_index() const noexcept override { return track_; }
 
+  [[nodiscard]] demux::CodecPrivateBytes codec_private() const override {
+    demux::StreamInfo stream;
+    stream.codec = config_.codec;
+    const std::vector<uint8_t> info = container_->reader->track_info(track_);
+    if (info.empty()) {
+      return {};
+    }
+    const std::unique_ptr<fb::TrackInfoT> track(flatbuffers::GetRoot<fb::TrackInfo>(info.data())->UnPack());
+    return demux::resolve_codec_private(stream, track.get());
+  }
+
   void run(const SourceUnitCallback& unit, const SourceDiagnosticCallback& diag) const override {
     diag(SourceDiagnostic{
         fb::Severity::Info, "CNT-0001",
@@ -471,6 +482,15 @@ class PacketSource final : public UnitSource {
 
   [[nodiscard]] fb::Codec codec() const noexcept override { return codec_; }
   [[nodiscard]] int track_index() const noexcept override { return stream_; }
+
+  // SPEC-ASSUMPTION(#1358): libavformat's extradata of the stream, the bytes a Matroska CodecPrivate holds.
+  [[nodiscard]] demux::CodecPrivateBytes codec_private() const override {
+    auto opened = open_demuxer(*container_);
+    if (!opened) {
+      throw io::IoError(opened.status(), 0, opened.message());
+    }
+    return demux::resolve_codec_private(opened.value()->streams().at(static_cast<size_t>(stream_)), nullptr);
+  }
 
   void run(const SourceUnitCallback& unit, const SourceDiagnosticCallback& diag) const override {
     diag(SourceDiagnostic{fb::Severity::Info, "CNT-0001",

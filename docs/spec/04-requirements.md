@@ -1099,7 +1099,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GEN | FR-GEN-108 | 0 | must | WI-0.605 |
 | CNT | FR-CNT-001 | 1 | must | WI-1.201 |
 | CNT | FR-CNT-002 | 1 | must | WI-1.205, WI-1.206, WI-1.207, WI-1.208, WI-1.209, WI-1.210, WI-1.211, WI-1.212, WI-1.213, WI-1.214, WI-1.215, WI-1.216 |
-| CNT | FR-CNT-003 | 1 | must | WI-1.203, WI-1.571 |
+| CNT | FR-CNT-003 | 1 | must | WI-1.203, WI-1.571, WI-1.571b |
 | CNT | FR-CNT-004 | 1 | must | WI-1.204 |
 | CNT | FR-CNT-005 | 1 | must | WI-1.217 |
 | CNT | FR-CNT-006 | 1 | must | WI-1.218, WI-1.219 |
@@ -1199,7 +1199,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | HDR | FR-HDR-006 | 3 | should | WI-3.532, WI-3.532b, WI-4.452, WI-4.457 |
 | HDR | FR-HDR-007 | 1 | must | WI-1.456, WI-1.463, WI-1.463b, WI-1.468 |
 | HDR | FR-HDR-008 | 1 | must | WI-1.403 |
-| HDR | FR-HDR-009 | 3 | should | WI-3.303 |
+| HDR | FR-HDR-009 | 3 | should | WI-3.303, WI-3.303b |
 | HDR | FR-HDR-010 | 4 | nice | WI-4.453, WI-4.454 |
 | HDR | FR-HDR-011 | 1 | must | WI-1.411 |
 | HDR | FR-HDR-012 | 4 | nice | WI-4.455 |
@@ -1323,7 +1323,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577 |
 | AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |
 | AND | FR-AND-016 | A/1 | must | WI-0.053, WI-A.456 |
-| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b |
+| AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b, WI-A.452c |
 | AND | FR-AND-018 | A/0 | must | WI-0.056, WI-A.456 |
 | MAC | FR-MAC-001 | 0 | must | WI-0.060, WI-0.063 |
 | MAC | FR-MAC-002 | 1 | must | WI-1.406 |
