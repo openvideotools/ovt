@@ -147,10 +147,19 @@ jobs:
         if: steps.diff.outputs.run == 'true'
         run: python -I tools/check_ovt_flags.py --build-dir "build/$PRESET"
 
-      # Build once: the generated sources (FlatBuffers headers) that clang-tidy needs.
-      - name: Build
+      # clang-tidy reads sources, not objects: build only what a translation unit needs before it can compile, which
+      # is each target's generated sources (FlatBuffers headers, Qt autogen, the third_party ExternalProjects and any
+      # in-tree generator they run). Ninja's cmake_object_order_depends_target_<t> phony targets are exactly those
+      # prerequisites, without compiling or linking OVT itself. The whole build (2078 steps, 38 minutes cold on hosted
+      # macos-15) left the PR job no time for clang-tidy within its 60 minutes (#1393, #1359 on 2026-12-23).
+      - name: Build the generated sources
         if: steps.diff.outputs.run == 'true'
-        run: cmake --build --preset "$PRESET"
+        run: |
+          targets="$(ninja -C "build/$PRESET" -t targets all | sed -n 's/^\(cmake_object_order_depends_target_[^:]*\):.*/\1/p')"
+          if [ -z "$targets" ]; then echo "::error::no cmake_object_order_depends_target_* in build/$PRESET"; exit 1; fi
+          echo "$(echo "$targets" | wc -l | tr -d ' ') targets' generated sources"
+          # shellcheck disable=SC2086 # one target name per word
+          ninja -C "build/$PRESET" $targets
 
       # Save the hosted macOS build caches now, before the long whole-tree step: setup-ovt's actions/cache entries save
       # only when the job succeeds, and a nightly that fails or times out (every night from 2026-11-20 to 12-22) left
