@@ -276,6 +276,8 @@ class StreamSessions : public QObject {
   Q_INVOKABLE void bind(QObject* project, QObject* jobs, QObject* host, QObject* selection);
 
   [[nodiscard]] StreamSession* session(const QString& file_id) const { return sessions_.value(file_id); }
+  // The number of open sessions, one per file of the project (the tests check that a closed file left none).
+  Q_INVOKABLE [[nodiscard]] int sessionCount() const { return static_cast<int>(sessions_.size()); }
   // The active file's session while its index is ready (the Picture panel's decode feed, WI-1.468); else null.
   [[nodiscard]] StreamSession* activeSession() const { return active_; }
   [[nodiscard]] StreamIndexModel* activeIndex() const;

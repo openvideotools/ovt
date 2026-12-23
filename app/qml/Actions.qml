@@ -88,13 +88,20 @@ QtObject {
         if (id === "file.open" && openHandler)
             return true
         // On Android Container as JSON… runs the Kotlin SAF export (WI-A.452b) instead of the Export dialog.
-        // SPEC-ASSUMPTION(#1322): it writes the info JSON, not the desktop's container tree, until WI-A.452c.
+        // It writes the info JSON (#1322, spec pass 88), not the desktop's container tree, until WI-A.452c.
         if (id === "file.export.containerJson" && exportHandler)
             return Project.fileCount > 0
         // File ▸ Open…, Open Reference…, Open project… and Open Recent (WI-1.454c). Android opens through the Storage
         // Access Framework (WI-A.452b, the toolbar button and recents by touch are WI-A.453c).
         if (id === "file.open" || id === "file.openReference" || id === "file.openProject")
             return Qt.platform.os !== "android"
+        // New Window, Save Project, Save Project As… and Close File (WI-1.454d): desktop only, like the chooser.
+        if (id === "file.newWindow")
+            return Qt.platform.os !== "android"
+        if (id === "file.save" || id === "file.saveAs")
+            return Qt.platform.os !== "android" && Project.fileCount > 0
+        if (id === "file.close")
+            return Project.fileCount > 0
         if (id.indexOf(recentOpenPrefix) === 0)
             return desktopRecents
         if (id === "file.recent.clear")
@@ -175,6 +182,8 @@ QtObject {
             Project.openFile(id.substring(recentOpenPrefix.length))
         else if (id === "file.recent.clear")
             RecentFiles.clear()
+        else if (id === "file.newWindow")
+            Project.launchNewWindow("")
         else if (id === "file.quit")
             Qt.quit()
         else if (id === "analysis.cancelAll")

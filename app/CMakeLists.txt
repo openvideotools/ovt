@@ -112,6 +112,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/dialogs/KeymapDialog.qml"
       "${app_dir}/qml/dialogs/OpenAsDialog.qml"
       "${app_dir}/qml/dialogs/FileChooser.qml"
+      "${app_dir}/qml/dialogs/RecoveryDialog.qml"
       "${app_dir}/qml/dialogs/RawFormatDialog.qml"
       "${app_dir}/qml/dialogs/SampleStreamsDialog.qml"
       "${app_dir}/qml/WelcomePage.qml"
