@@ -513,6 +513,26 @@ else()
 endif()
 
 qt_finalize_executable(ovt_studio)
+if(ANDROID)
+  # #1398: keep the QML tests' imports out of the APK. androiddeployqt runs qmlimportscanner over every "qml-root-path"
+  # of the deployment settings, and Qt (Qt6AndroidQmlMacros.cmake, 6.8 and 6.10 alike) always appends the target's
+  # SOURCE_DIR, app/, as a "primitive" root. The scan is recursive, so the `import QtTest` of app/tests/qml/*.qml and
+  # app/tests/a11y made every APK (release too) ship libqml_QtTest_quicktestplugin, libQt6QuickTest and libQt6Test,
+  # which the app never uses. The other roots Qt adds are the directories of the OvtStudio module's QML files
+  # (app/qml/...), which are all the app's QML. The settings file is generated from this property at generate time,
+  # so dropping app/ here, after finalisation, takes effect. A private Qt property: re-check on a Qt pin move
+  # (WI-0.059); the android-build job's APK check forbids those three libraries.
+  get_target_property(_ovt_qml_roots ovt_studio _qt_android_native_qml_root_paths)
+  file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}" _ovt_app_dir)
+  if(NOT _ovt_qml_roots OR NOT _ovt_app_dir IN_LIST _ovt_qml_roots)
+    message(FATAL_ERROR "app/CMakeLists.txt: ovt_studio's _qt_android_native_qml_root_paths does not hold "
+                        "${_ovt_app_dir} (got '${_ovt_qml_roots}'); Qt's Android QML deployment changed, see #1398.")
+  endif()
+  list(REMOVE_ITEM _ovt_qml_roots "${_ovt_app_dir}")
+  set_property(TARGET ovt_studio PROPERTY _qt_android_native_qml_root_paths "${_ovt_qml_roots}")
+  unset(_ovt_qml_roots)
+  unset(_ovt_app_dir)
+endif()
 ovt_studio_silence_generated(ovt_studio)
 _ovt_studio_describe_qt(ovt_studio) # after finalisation: it adds the QML plugin and cache links
 
