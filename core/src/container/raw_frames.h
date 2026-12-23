@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -40,7 +41,9 @@ struct RawPicture {
   uint64_t clamped_samples = 0;  // samples above 2^bit_depth - 1 that were clamped (0 for well-formed input)
 
   [[nodiscard]] uint8_t planes() const noexcept { return chroma_format == 0 ? 1 : 3; }
-  [[nodiscard]] const uint8_t* plane(int i) const noexcept { return storage.data() + offset[static_cast<size_t>(i)]; }
+  [[nodiscard]] const uint8_t* plane(int i) const noexcept {
+    return std::span<const uint8_t>(storage).subspan(offset[static_cast<size_t>(i)]).data();
+  }
   [[nodiscard]] ptrdiff_t stride(int i) const noexcept {
     return static_cast<ptrdiff_t>(plane_w[static_cast<size_t>(i)]) * sample_bytes;
   }

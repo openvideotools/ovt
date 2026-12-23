@@ -9,6 +9,7 @@
 #include <array>
 #include <cstring>
 #include <new>
+#include <span>
 #include <utility>
 
 #include "container/y4m.hpp"
@@ -227,25 +228,27 @@ Result<RawPicture> RawFrames::picture(uint64_t index) const {
     size_t src = 0;
     const int nplanes = pic.planes();
     const size_t luma = static_cast<size_t>(pic.plane_w[0]) * pic.plane_h[0] * sb;
-    std::memcpy(pic.storage.data(), bytes.data(), luma);
+    const std::span<const uint8_t> in(bytes);
+    const std::span<uint8_t> out(pic.storage);
+    std::memcpy(out.data(), in.data(), luma);
     src = luma;
     if (pix_.interleaved_uv && nplanes == 3) {
       // nv12 / nv21 / p010 / ...: one plane of U,V pairs (V,U for nv21).
       const bool v_first = pix_.name == "nv21";
       const size_t cw = pic.plane_w[1];
       const size_t ch = pic.plane_h[1];
-      uint8_t* u = pic.storage.data() + pic.offset[1];
-      uint8_t* v = pic.storage.data() + pic.offset[2];
+      const std::span<uint8_t> u = out.subspan(pic.offset[1]);
+      const std::span<uint8_t> v = out.subspan(pic.offset[2]);
       for (size_t i = 0; i < cw * ch; ++i) {
-        const uint8_t* pair = bytes.data() + src + i * 2 * sb;
-        std::memcpy(u + i * sb, pair + (v_first ? sb : 0), sb);
-        std::memcpy(v + i * sb, pair + (v_first ? 0 : sb), sb);
+        const std::span<const uint8_t> pair = in.subspan(src + i * 2 * sb, 2 * sb);
+        std::memcpy(u.subspan(i * sb, sb).data(), pair.subspan(v_first ? sb : 0, sb).data(), sb);
+        std::memcpy(v.subspan(i * sb, sb).data(), pair.subspan(v_first ? 0 : sb, sb).data(), sb);
       }
     } else {
       for (int p = 1; p < nplanes; ++p) {
         const size_t n =
             static_cast<size_t>(pic.plane_w[static_cast<size_t>(p)]) * pic.plane_h[static_cast<size_t>(p)] * sb;
-        std::memcpy(pic.storage.data() + pic.offset[static_cast<size_t>(p)], bytes.data() + src, n);
+        std::memcpy(out.subspan(pic.offset[static_cast<size_t>(p)], n).data(), in.subspan(src, n).data(), n);
         src += n;
       }
     }
