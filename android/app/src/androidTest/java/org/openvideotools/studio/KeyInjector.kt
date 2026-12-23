@@ -6,9 +6,11 @@ package org.openvideotools.studio
 import android.app.Instrumentation
 import android.os.ParcelFileDescriptor
 import android.os.SystemClock
+import android.util.Log
 import android.view.InputDevice
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.accessibility.AccessibilityNodeInfo
 
 /**
  * Types keys into [MainActivity] the way a hardware keyboard does (#1366), for HardwareKeysTest and BackHandlingTest.
@@ -35,9 +37,27 @@ internal class KeyInjector(
             var focused = false
             instrumentation.runOnMainSync { focused = activity.hasWindowFocus() }
             if (focused) return
+            dismissPageSizeDialog()
             check(System.nanoTime() < deadline) { "the Activity's window never got the input focus (${focusedWindow()})" }
             Thread.sleep(POLL_MS)
         }
+    }
+
+    /**
+     * Closes Android's "App Compatibility" dialog ("This app isn't 16 KB compatible", #1390), which takes the window
+     * focus at every launch of a build with 4 KB-aligned libraries. Only that dialog: the system's window (package
+     * "android") with "16 KB" in its text, through its OK button. Logged when it happens.
+     */
+    private fun dismissPageSizeDialog() {
+        val root = instrumentation.uiAutomation.rootInActiveWindow ?: return
+        if (root.packageName?.toString() != SYSTEM_PACKAGE) return
+        if (root.findAccessibilityNodeInfosByText(PAGE_SIZE_TEXT).isEmpty()) return
+        val ok =
+            root.findAccessibilityNodeInfosByText(OK_TEXT).firstOrNull {
+                it.isClickable && it.text?.toString().equals(OK_TEXT, ignoreCase = true)
+            } ?: return
+        Log.i(TAG, "OVT-TEST: closing the system's 16 KB App Compatibility dialog (#1390)")
+        ok.performAction(AccessibilityNodeInfo.ACTION_CLICK)
     }
 
     fun inject(event: KeyEvent) {
@@ -60,7 +80,15 @@ internal class KeyInjector(
             state: Int,
         ) = inject(
             KeyEvent(
-                down, SystemClock.uptimeMillis(), action, code, 0, state, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, 0,
+                down,
+                SystemClock.uptimeMillis(),
+                action,
+                code,
+                0,
+                state,
+                KeyCharacterMap.VIRTUAL_KEYBOARD,
+                0,
+                0,
                 InputDevice.SOURCE_KEYBOARD,
             ),
         )
@@ -84,5 +112,9 @@ internal class KeyInjector(
         const val CTRL = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
         private const val FOCUS_TIMEOUT_NS = 10_000_000_000L
         private const val POLL_MS = 50L
+        private const val TAG = "OVT"
+        private const val SYSTEM_PACKAGE = "android"
+        private const val PAGE_SIZE_TEXT = "16 KB"
+        private const val OK_TEXT = "OK"
     }
 }

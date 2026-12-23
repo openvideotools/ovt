@@ -6,6 +6,7 @@
 #include <qpa/qwindowsysteminterface.h>
 #include <QChar>
 #include <QEvent>
+#include <QLoggingCategory>
 #include <QString>
 #include <QtGlobal>
 
@@ -18,10 +19,19 @@
 
 namespace ovt::app {
 
+namespace {
+#if defined(NDEBUG)
+Q_LOGGING_CATEGORY(lcSymbols, "ovt.keys.symbols", QtWarningMsg)
+#else
+Q_LOGGING_CATEGORY(lcSymbols, "ovt.keys.symbols", QtInfoMsg)
+#endif
+}  // namespace
+
 void deliverSymbolKey(bool press, char16_t symbol, Qt::KeyboardModifiers modifiers, bool auto_repeat) {
   const QChar character(symbol);
   const auto key = static_cast<int>(character.toUpper().unicode());
   const Qt::KeyboardModifiers mods = modifiers & ~Qt::ShiftModifier;
+  qCInfo(lcSymbols, "OVT: symbol '%s' %s as key 0x%x", qUtf8Printable(QString(character)), press ? "down" : "up", key);
   QWindowSystemInterface::handleKeyEvent(nullptr, press ? QEvent::KeyPress : QEvent::KeyRelease, key, mods,
                                          QString(character), auto_repeat);
 }

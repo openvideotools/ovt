@@ -10,6 +10,8 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QKeyEvent>
+#include <QLoggingCategory>
 #include <QObject>
 #include <QPoint>
 #include <QPointer>
@@ -30,6 +32,13 @@
 namespace ovt::app {
 
 namespace {
+
+// Each key event a window gets, with the focus (#1366): on in builds without NDEBUG (the debuggable APK).
+#if defined(NDEBUG)
+Q_LOGGING_CATEGORY(lcKeys, "ovt.keys", QtWarningMsg)
+#else
+Q_LOGGING_CATEGORY(lcKeys, "ovt.keys", QtInfoMsg)
+#endif
 
 // Re-reports a window's native geometry. QWindow::geometry() is derived from the native geometry and the current
 // ratio on every call, so the window "has" its new size in dp at once, but QWindow only sends a QResizeEvent from a
@@ -63,6 +72,15 @@ class RatioWatcher final : public QObject {
       return false;
     }
     auto* window = static_cast<QWindow*>(watched);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
+    if (event->type() == QEvent::KeyPress && lcKeys().isInfoEnabled()) {
+      const auto* key = static_cast<QKeyEvent*>(event);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
+      const QObject* focus = window->focusObject();
+      qCInfo(lcKeys, "OVT: Qt key 0x%x text '%s' modifiers 0x%x to %s, focus window %s, focus object %s", key->key(),
+             qUtf8Printable(key->text()), key->modifiers().toInt(), window->metaObject()->className(),
+             QGuiApplication::focusWindow() != nullptr ? QGuiApplication::focusWindow()->metaObject()->className()
+                                                       : "none",
+             focus != nullptr ? focus->metaObject()->className() : "none");
+    }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     // QWindowPrivate::updateDevicePixelRatio sends QEvent::DevicePixelRatioChange to each window whose ratio changed,
     // after the new high-DPI factors are in place. On the Pixel Fold that is the only sign: QScreen's
