@@ -111,6 +111,10 @@ TestCase {
                         walk(it.children[i], d + 1)
             }
             walk(overlay, 0)
+            console.warn("platform " + Qt.platform.pluginName + " options " + chooser.options + " parentWindow "
+                         + chooser.parentWindow + " window " + window + " visible " + chooser.visible
+                         + " overlay children " + overlay.children.length + " last " + overlay.children[overlay.children.length - 1]
+                         + " transientChildren? " + (window.transientChildren ? window.transientChildren.length : "n/a"))
             console.warn("file dialog list not found; items:\n" + names.join("\n"))
         }
         verify(list !== null)
