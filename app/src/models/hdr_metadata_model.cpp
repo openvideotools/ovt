@@ -278,7 +278,7 @@ void HdrMetadataModel::on_sessions_changed() {
     return;
   }
   if (!setHdrMetadata(session->hdrMetadata())) {
-    unavailable_ = session->hdrUnavailable().isEmpty() ? QStringLiteral("The core returned no HDR metadata table.")
+    unavailable_ = session->hdrUnavailable().isEmpty() ? tr("The core returned no HDR metadata table.")
                                                        : session->hdrUnavailable();
     Q_EMIT metadataChanged();
   }

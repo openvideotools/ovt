@@ -292,7 +292,7 @@ ovt_status read_hdr_metadata(JobContext& ctx, StreamCoreApi& api, StreamHandles&
                              StreamSession::Result& result) {
   const auto chosen = std::ranges::find(result.tracks, result.track, &TrackEntry::index);
   if (chosen != result.tracks.end() && chosen->elementary) {
-    result.hdr_unavailable = QStringLiteral(
+    result.hdr_unavailable = StreamSession::tr(
         "A raw elementary stream has no container metadata, and the panel does not read the bitstream's VUI and SEI "
         "yet.");
     return OVT_OK;
@@ -303,11 +303,11 @@ ovt_status read_hdr_metadata(JobContext& ctx, StreamCoreApi& api, StreamHandles&
   }
   result.hdr.clear();
   if (status == OVT_E_UNSUPPORTED) {
-    result.hdr_unavailable = QStringLiteral("The core does not read HDR metadata from this container format yet.");
+    result.hdr_unavailable = StreamSession::tr("The core does not read HDR metadata from this container format yet.");
   } else {
     const QString detail = api.last_error();
-    result.hdr_unavailable = detail.isEmpty() ? QStringLiteral("The core could not read it.")
-                                              : QStringLiteral("The core could not read it (%1).").arg(detail);
+    result.hdr_unavailable = detail.isEmpty() ? StreamSession::tr("The core could not read it.")
+                                              : StreamSession::tr("The core could not read it (%1).").arg(detail);
   }
   return OVT_OK;
 }
