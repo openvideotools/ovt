@@ -30,7 +30,8 @@ Status: **owed on the real `syn_mkv_hdr10` corpus file; run on a stand-in here.*
 
 `syn_mkv_hdr10` (recipe 71) cannot be produced in the cloud container:
 `tools/fetch_corpora.py --ids syn_mkv_hdr10` reports "not fetchable (no url, manual download or unverified hash)".
-The CI corpus job builds it, and the test `corpus: hdr10.mkv MaxCLL and MaxFALL equal mediainfo` runs there.
+The CI corpus job builds it, but `mediainfo` is installed only in the oracle image, so the test
+`corpus: hdr10.mkv MaxCLL and MaxFALL equal mediainfo` skips in CI. It runs only where both the corpus file and `mediainfo` exist.
 
 Stand-in run (not the corpus file): a small `mkvmerge`-built Matroska with `--colour-max-cll 1000 --colour-max-fall 400`
 and mastering-display options (18 144 bytes, not the corpus file's sha256), Ubuntu `mediainfo` 24.01.1-1build2
@@ -44,4 +45,5 @@ OVT_CORPORA_DIR=/tmp/corpora ./test "corpus: hdr10.mkv*"
 ```
 
 The model's `max_cll`/`max_fall` equal mediainfo's 1000 and 400. To close AT2 on the corpus file, run
-`ctest --preset linux-x64-debug -R matroska_model --output-on-failure` with the CI corpus cache and add the output here.
+`ctest --preset linux-x64-debug -R matroska_model --output-on-failure` in the oracle image (or any machine with
+`mediainfo` and the `syn_mkv_hdr10` corpus file) and add the output here.
