@@ -95,7 +95,7 @@ void walk_boxes(const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* roo
   std::vector<PendingBox> stack;
   push_boxes(roots, QString(), stack);
   while (!stack.empty()) {
-    PendingBox current = std::move(stack.back());
+    const PendingBox current = std::move(stack.back());
     stack.pop_back();
     if (current.box->diagnostics() != nullptr) {
       for (const fb::Diagnostic* d : *current.box->diagnostics()) {
