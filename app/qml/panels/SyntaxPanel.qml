@@ -189,7 +189,7 @@ Item {
                 required property int severity
                 required property string diagnosticText
 
-                readonly property bool selected: path === Selection.fieldPath && path.length > 0
+                readonly property bool selected: !Selection.containerField && path === Selection.fieldPath && path.length > 0
                 implicitWidth: 80
                 implicitHeight: OvtStyle.minHitTarget
                 // Diagnostics tint the row (§11.4.5).

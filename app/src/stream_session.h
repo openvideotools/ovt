@@ -119,6 +119,7 @@ struct StreamHandles;
 class ByteSource;  // models/hex_model.h
 class ContainerSource;
 class ContainerGuard;
+struct HexBand;  // models/hex_model.h
 
 // One HRD trace request of the Buffer panel (WI-4.470): filled by the job, read by the requester once
 // StreamSession::hrdTraceFinished() names the job.
@@ -203,6 +204,10 @@ class StreamSession : public QObject {
   [[nodiscard]] std::shared_ptr<const ByteSource> byteSource() const;
   // The same guard as the Container panel's tree and expand calls (WI-1.460); null unless Ready with a container.
   [[nodiscard]] std::shared_ptr<ContainerSource> containerSource() const;
+  // The Container panel's loaded boxes as Hex bands and its current box (WI-1.460b); boxesChanged() follows.
+  void setBoxes(std::shared_ptr<const std::vector<HexBand>> bands, ByteSpan current);
+  [[nodiscard]] const std::shared_ptr<const std::vector<HexBand>>& boxBands() const { return box_bands_; }
+  [[nodiscard]] ByteSpan boxSpan() const { return box_span_; }
 
   // The chosen track's HdrMetadata FlatBuffer, read by the open job (WI-1.462 AT1 real-file run, #682, #1262); empty
   // while not Ready or when the core has none for the file (hdrUnavailable() then says why).
@@ -220,6 +225,7 @@ class StreamSession : public QObject {
   void closed(const QString& id);
   void hrdTraceFinished(quint64 job_id, int status);
   void exportFinished(quint64 job_id, int status);
+  void boxesChanged();
 
  public:
   struct Result;  // what the job hands back to the GUI thread (stream_session.cpp)
@@ -243,6 +249,8 @@ class StreamSession : public QObject {
   std::vector<TrackEntry> tracks_;
   std::shared_ptr<const StreamIndexHandle> index_;
   std::shared_ptr<ContainerGuard> container_guard_;  // tree, expand and bytes (§12.3.1 rule 4)
+  std::shared_ptr<const std::vector<HexBand>> box_bands_;
+  ByteSpan box_span_;
   QByteArray hdr_metadata_;
   QString hdr_unavailable_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
