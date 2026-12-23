@@ -1392,7 +1392,7 @@ namespace {
 // ---- part b: the CellGrid against hm_cu_dump --------------------------------------------------------------------
 
 // The hm-grid goldens: tests/oracles/hm_cu_dump.cpp output normalised by tests/oracles/normalize/hm_grid.py.
-constexpr std::array<std::string_view, 32> kGridGoldens = {
+constexpr std::array<std::string_view, 33> kGridGoldens = {
     "jctvc_CAINIT_A_SHARP_4",
     "jctvc_CONFWIN_A_Sony_1",
     "jctvc_EXT_A_ericsson_4",
@@ -1402,6 +1402,7 @@ constexpr std::array<std::string_view, 32> kGridGoldens = {
     "jctvc_MERGE_B_TI_3",
     "jctvc_MVCLIP_A_qualcomm_3",
     "jctvc_MVEDGE_A_qualcomm_3",
+    "jctvc_Main_422_10_A_RExt_Sony_2",  // WI-4.596 AT1: 4:2:2 10-bit RExt
     "jctvc_NUT_A_ericsson_5",
     "jctvc_NoOutPrior_A_Qualcomm_1",
     "jctvc_OPFLAG_A_Qualcomm_1",

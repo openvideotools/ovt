@@ -122,6 +122,7 @@ add_subdirectory(model)
 
 # ---- Schema code generation (WI-0.003) ---------------------------------------------------------------
 add_subdirectory(schema)
+add_subdirectory(verify) # WI-4.596: picture hash verification over the corrupt set
 
 # ---- Third-party probes (build scripts of chapter 13 §13.3) ---------------------------------------
 # WI-0.011: tp::dav1d (Meson wrapper) links into a test that calls dav1d_version().

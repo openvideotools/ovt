@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, overload
 
@@ -14,6 +14,7 @@ from ovt import _core, _fb
 if TYPE_CHECKING:
     import numpy as np
 
+    from ovt._analysis import FrameAnalysis
     from ovt._container import Container
     from ovt._picture import Decoder, Picture
 
@@ -306,6 +307,7 @@ class Stream:
         self._handle = handle
         self.container = container
         self._index: StreamIndex | None = None
+        self._analyses: dict[str | None, _core.Analysis] = {}  # analysis sessions by plugin id (None = default)
 
     @property
     def codec(self) -> str:
@@ -352,6 +354,49 @@ class Stream:
             if frame is not None and (u.frame is None or u.frame.decode_index != frame):
                 continue
             yield Unit(self, u)
+
+    def analyze(
+        self, frame: int, *, plugin: str | None = None, planes: Iterable[str] = (), order: str = "display"
+    ) -> FrameAnalysis:
+        """Block-level analysis of one frame (chapter 12 §12.4.2): decodes GOP-locally with the analysis plugin
+        (``plugin`` or the codec's default) and returns its :class:`~ovt.FrameAnalysis`. ``frame`` is a display
+        index (``order="decode"``: a decode index); ``planes`` names the plane stages to deliver (``"recon"``,
+        ``"pred"``, ``"residual"``, ...). The session keeps the last 4 frames' planes; a plane view must be deleted
+        before the next analysis call.
+
+        Example::
+
+            fa = s.analyze(5, planes=["recon"])
+            qp = fa.grid.qp
+        """
+        from ovt import _analysis
+
+        return _analysis.analyze(self, frame, plugin=plugin, planes=planes, order=order)
+
+    def analyze_range(
+        self,
+        first: int,
+        last: int,
+        *,
+        plugin: str | None = None,
+        planes: Iterable[str] = (),
+        order: str = "display",
+    ) -> Iterator[FrameAnalysis]:
+        """Analyses frames ``first`` to ``last`` (both included) one after another. With ``order="display"`` each
+        frame is analysed when the iterator reaches it, so :meth:`~ovt.FrameAnalysis.plane` is available while that
+        frame is current; with ``order="decode"`` one native call decodes the whole range first and only the planes
+        of its last 4 frames remain readable (the session is busy during that call). A plane view of one frame must
+        be deleted or copied before the iterator advances, or the next step raises ``RuntimeError``.
+
+        Example::
+
+            for fa in s.analyze_range(0, 9, planes=["recon"]):
+                y = fa.plane().copy()      # a copy may outlive the loop step; the view itself may not
+                print(fa.frame.id.display_index, fa.grid.qp.mean(), y.mean())
+        """
+        from ovt import _analysis
+
+        return _analysis.analyze_range(self, first, last, plugin=plugin, planes=planes, order=order)
 
     def decoder(self, *, hw: bool = False, id: str | None = None) -> Decoder:
         """A playback :class:`~ovt.Decoder` (software by default; ``hw=True`` prefers the platform decoder)."""

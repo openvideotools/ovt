@@ -260,7 +260,6 @@ void HdrMetadataModel::setSessions(QObject* sessions) {
     connect(streams, &StreamSessions::indexReady, this, &HdrMetadataModel::on_sessions_changed);
   }
   on_sessions_changed();
-  Q_EMIT sessionsChanged();
 }
 
 void HdrMetadataModel::on_sessions_changed() {

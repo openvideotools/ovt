@@ -14,7 +14,7 @@
 //  - DisplayCapsModel (QML singleton `DisplayCaps`): the §10.4.5 "Panel contents" table of display_probe() (WI-1.407),
 //    re-probe, the test-pattern toggle, Copy report, and the status-bar text of FR-GUI-016.
 //
-// HdrMetadataModel follows the active file through `sessions` (the StreamSessions singleton, #1262): the open job reads
+// HdrMetadataModel follows the active file through bind(StreamSessions) (Main.qml, #1262): the open job reads
 // the chosen track's table with ovt_container_hdr_metadata, the model shows it once the index is ready and clears it on
 // switch and close. The Measurements tab shows declared values only (#682), and the test pattern is a property the
 // Picture host draws once it can.
@@ -113,8 +113,6 @@ class HdrMetadataModel : public QAbstractListModel {
   Q_PROPERTY(int declaredMaxCll READ declared_max_cll NOTIFY metadataChanged)
   Q_PROPERTY(int declaredMaxFall READ declared_max_fall NOTIFY metadataChanged)
   Q_PROPERTY(int warningCount READ warning_count NOTIFY metadataChanged)
-  // The StreamSessions singleton (Main.qml binds it): the model shows the active file's table (#1262).
-  Q_PROPERTY(QObject* sessions READ sessions WRITE setSessions NOTIFY sessionsChanged)
   // What the Metadata tab says while there is no table: "No HDR metadata (open a file)." without a file, else why the
   // core has none for it.
   Q_PROPERTY(QString emptyText READ empty_text NOTIFY metadataChanged)
@@ -135,6 +133,9 @@ class HdrMetadataModel : public QAbstractListModel {
   void setInput(HdrInput input);
   Q_INVOKABLE void clear();
 
+  // Follows the StreamSessions singleton: the model shows the active file's table (#1262). Main.qml calls bind() like
+  // StreamSessions.bind(); a method, not a QObject* property, so the singleton is never handed back to QML.
+  Q_INVOKABLE void bind(QObject* sessions) { setSessions(sessions); }
   [[nodiscard]] QObject* sessions() const { return sessions_; }
   void setSessions(QObject* sessions);
   [[nodiscard]] QString empty_text() const;
@@ -162,7 +163,6 @@ class HdrMetadataModel : public QAbstractListModel {
 
  Q_SIGNALS:
   void metadataChanged();
-  void sessionsChanged();
 
  private:
   void on_sessions_changed();
