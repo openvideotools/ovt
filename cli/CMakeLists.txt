@@ -240,6 +240,8 @@ if(OVT_BUILD_TESTS)
   add_test(NAME cli_index_1h_1080p COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/perf/index_1h_1080p.sh"
                                            $<TARGET_FILE:ovt_cli> "${OVT_CORPORA_DIR}")
   set_tests_properties(cli_index_1h_1080p PROPERTIES LABELS "perf;cli;needs-corpus" SKIP_RETURN_CODE 77)
+  # WI-1.510: the CLI golden-test harness and determinism check (one test per case of tests/cases.toml).
+  add_subdirectory(tests)
 endif()
 
 # ---- JSON Schemas of the -f json output (chapter 12 §12.6, WI-1.501) -----------------------------------

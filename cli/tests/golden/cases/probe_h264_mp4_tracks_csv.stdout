@@ -1,0 +1,4 @@
+index,handler,codec,codec_string,coded_w,coded_h,crop_w,crop_h,chroma_format,bit_depth_luma,bit_depth_chroma,fps,sample_count,bitrate_bps,language,encrypted
+0,soun,Unknown,mp4a.40.2,0,0,0,0,,,,8.223684,5,486,und,0
+1,vide,H264,avc1.4D400A,64,48,64,48,,,,25,12,31066,und,0
+2,vide,H265,hvc1.1.6.L30.90,64,48,64,48,,,,25,12,17833,und,0

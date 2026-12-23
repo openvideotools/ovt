@@ -44,6 +44,13 @@ path = ["tests/golden/**", "core/tests/golden/**", "**/tests/data/**"]
 SPDX-FileCopyrightText = "2026 The Open Video Tools contributors"
 SPDX-License-Identifier = "LGPL-2.1-or-later"
 
+# Golden outputs of the CLI harness (WI-1.510) are the exact bytes of `ovt` output, so they cannot carry a header;
+# they are test data of the CLI, which is GPL-3.0-or-later.
+[[annotations]]
+path = ["cli/tests/golden/cases/**"]
+SPDX-FileCopyrightText = "2026 The Open Video Tools contributors"
+SPDX-License-Identifier = "GPL-3.0-or-later"
+
 # Per-frame MD5 lists copied verbatim from the AOM test data bucket (<vector>.md5, the reference of the decoded-picture
 # MD5 suite, WI-1.574); same terms as the test vectors (chapter 14 §14.3.1 `aom` row).
 [[annotations]]
