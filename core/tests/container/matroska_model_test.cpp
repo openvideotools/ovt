@@ -701,7 +701,7 @@ TEST_CASE("corpus: hdr10.mkv MaxCLL and MaxFALL equal mediainfo --Output=JSON",
 }
 
 TEST_CASE("corpus: dv_p5.mkv is Dolby Vision profile 5 with an mkv_blockadd_dv signal",
-          "[container][matroska][hdr][needs-corpus][fast]") {
+          "[container][matroska][hdr][needs-corpus][slow]") {
   const auto path = ovt::test::corpus_or_skip("syn_mkv_dv_p5");
   const auto file = ovt::io::RandomAccessFile::open(path.string());
   const auto walk = ebml::walk(*file);
