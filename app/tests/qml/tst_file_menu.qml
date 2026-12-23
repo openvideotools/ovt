@@ -8,6 +8,7 @@
 
 import QtQuick
 import QtQuick.Controls
+import QtQuick.Dialogs
 import QtTest
 import OvtStudio
 
@@ -86,6 +87,8 @@ TestCase {
     function driveChooser(window, trigger, url) {
         const chooser = window.fileChooserItem
         const text = url.toString()
+        // Qt's own (Qt Quick) dialog, whatever native dialog the platform theme offers.
+        chooser.options = FileDialog.DontUseNativeDialog
         chooser.currentFolder = text.substring(0, text.lastIndexOf("/") + 1)
         trigger()
         tryVerify(function () { return chooser.visible })
@@ -93,6 +96,17 @@ TestCase {
         // The folder lists on a model thread; click the delegate of the file (its text is the file name).
         const fileName = text.substring(text.lastIndexOf("/") + 1)
         const list = findByName(overlay, "fileDialogListView")
+        if (list === null) {
+            const names = []
+            const walk = function (it, d) {
+                names.push(" ".repeat(d) + it + " " + it.objectName)
+                if (d < 4)
+                    for (let i = 0; i < it.children.length; ++i)
+                        walk(it.children[i], d + 1)
+            }
+            walk(overlay, 0)
+            console.warn("file dialog list not found; items:\n" + names.join("\n"))
+        }
         verify(list !== null)
         let delegate = null
         tryVerify(function () {
