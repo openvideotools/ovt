@@ -43,7 +43,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "app.h"
@@ -285,14 +284,9 @@ std::optional<UsageIssue> check_stored(const AnalyzeArgs& a) {
 }
 
 std::optional<UsageIssue> plan_yuview(const AnalyzeArgs& a, const Globals& g, Plan& p) {
-  const std::string_view fmt_name = format_name(g.format);
-  if (g.format != Format::Yuview) {
-    if (!a.yuview_types.empty()) {
-      return exclusive("--yuview-types", fmt::format("--format {}", fmt_name));
-    }
-    if (!a.yuview_poc_column.empty()) {
-      return exclusive("--yuview-poc-column", fmt::format("--format {}", fmt_name));
-    }
+  if (g.format != Format::Yuview && (!a.yuview_types.empty() || !a.yuview_poc_column.empty())) {
+    return exclusive(a.yuview_types.empty() ? "--yuview-poc-column" : "--yuview-types",
+                     fmt::format("--format {}", format_name(g.format)));
   }
   if (auto bad = parse_yuview_types(a.yuview_types, p.yuview.types)) {
     return usage("CLI-0001", fmt::format("option '--yuview-types': unknown statistics type '{}'", *bad));
@@ -914,34 +908,28 @@ Diagnostic stored_error(const std::string& path, const std::string& why) {
 // aom-inspect on stored records (#1401 point 7, D's review): records of more than one codec are a mixed input
 // (exit 4), records of one codec other than AV1, or of a codec nothing decides, are a usage error (exit 2), and an AV1
 // record without blocks[] cannot be written (exit 4). Records that do not verify are left to the validator.
-std::optional<std::variant<UsageIssue, Diagnostic>> check_stored_codec(const std::string& path, const StoredInput& in) {
-  std::vector<RecordCodec> codecs;
-  codecs.reserve(in.records.size());
-  for (const auto& rec : in.records) {
-    codecs.push_back(record_codec(rec));
-  }
+// False with `o` filled when the records cannot be written as aom-inspect.
+bool check_stored_codec(const std::string& path, const StoredInput& in, AnalyzeOutcome& o) {
   std::optional<fb::Codec> first;
-  for (const RecordCodec& rc : codecs) {
-    if (!rc.verified) {
-      continue;
+  std::optional<std::size_t> blockless;
+  for (std::size_t i = 0; i < in.records.size(); ++i) {
+    const RecordCodec rc = record_codec(in.records[i]);
+    if (rc.verified && first && rc.codec != *first) {
+      o.code = ExitCode::Unsupported;
+      o.diagnostics.push_back(stored_error(path, "records of more than one codec"));
+      return false;
     }
-    if (first && rc.codec != *first) {
-      return stored_error(path, "records of more than one codec");
-    }
-    first = rc.codec;
+    first = rc.verified ? rc.codec : first;
+    blockless = rc.verified && !rc.has_blocks && !blockless ? i : blockless;
   }
-  if (!first) {
-    return std::nullopt;
+  if (first && *first != fb::Codec::AV1) {
+    o.usage = not_av1("the stored records are not AV1");
+  } else if (blockless) {
+    o.code = ExitCode::Unsupported;
+    o.diagnostics.push_back(
+        stored_error(path, fmt::format("record {} has no blocks[], which format aom-inspect needs", *blockless)));
   }
-  if (*first != fb::Codec::AV1) {
-    return not_av1("the stored records are not AV1");
-  }
-  for (std::size_t i = 0; i < codecs.size(); ++i) {
-    if (codecs[i].verified && !codecs[i].has_blocks) {
-      return stored_error(path, fmt::format("record {} has no blocks[], which format aom-inspect needs", i));
-    }
-  }
-  return std::nullopt;
+  return !o.usage && !blockless;
 }
 
 LoopResult validate_stored(const std::string& path, const Plan& plan, const StoredInput& in, Sink& sink,
@@ -958,11 +946,8 @@ LoopResult validate_stored(const std::string& path, const Plan& plan, const Stor
     }
     flatbuffers::Verifier verifier(rec.data(), rec.size());
     if (!verifier.VerifyBuffer<fb::FrameAnalysis>(fb::FrameAnalysisIdentifier())) {
-      Violations shown;
-      shown.report = true;  // a record that cannot be written: its findings go to the run (V-001)
-      shown.note(v);
-      viol.error = viol.error || shown.error;
-      std::ranges::move(shown.run, std::back_inserter(res.diagnostics));
+      viol.error = viol.error || v.error;  // a record that cannot be written: its findings go to the run (V-001)
+      std::ranges::transform(v.found, std::back_inserter(res.diagnostics), [](const auto& d) { return to_cli(*d); });
       continue;
     }
     viol.note(v);
@@ -1019,16 +1004,8 @@ AnalyzeOutcome run_stored(const AnalyzeArgs& args, const Globals& g, std::FILE* 
     o.usage = usage("CLI-0006", "option --format yuview needs a cache entry (index.fb) for a stored input");
     return o;
   }
-  if (g.format == Format::AomInspect) {
-    if (auto bad = check_stored_codec(args.file, in)) {
-      if (auto* u = std::get_if<UsageIssue>(&*bad)) {
-        o.usage = std::move(*u);
-      } else {
-        o.code = ExitCode::Unsupported;
-        o.diagnostics.push_back(std::get<Diagnostic>(std::move(*bad)));
-      }
-      return o;
-    }
+  if (g.format == Format::AomInspect && !check_stored_codec(args.file, in, o)) {
+    return o;
   }
   Envelope env;
   env.command = "analyze";

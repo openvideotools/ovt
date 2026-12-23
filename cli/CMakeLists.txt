@@ -213,8 +213,10 @@ if(OVT_BUILD_TESTS)
                                                             ${nlohmann_json_TARGET})
     target_include_directories(ovt_tests_cli_analyze_aom PRIVATE "${PROJECT_SOURCE_DIR}/core/tests")
     target_compile_definitions(
-      ovt_tests_cli_analyze_aom PRIVATE "OVT_AOM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_aom>\""
-                                        "OVT_AV1_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/av1\"")
+      ovt_tests_cli_analyze_aom
+      PRIVATE "OVT_AOM_PLUGIN_DIR=\"$<TARGET_FILE_DIR:ovt_plugin_aom>\""
+              "OVT_AV1_GOLDEN_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/av1\""
+              "OVT_AOM_INSPECT_NAMES=\"${PROJECT_SOURCE_DIR}/tests/oracles/normalize/aom_inspect_names.json\"")
     add_dependencies(ovt_tests_cli_analyze_aom ovt_plugin_aom)
     ovt_set_license(ovt_tests_cli_analyze_aom "GPL-3.0-or-later")
     ovt_catch_discover_tests(ovt_tests_cli_analyze_aom)

@@ -2,10 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // WI-2.521b acceptance test 1: `ovt analyze --frame 0 --format aom-inspect` with ovt-plugin-aom on AV1 corpus streams,
-// in-process through ovt::cli::run(). Every `blockSize` entry equals libaom `inspect`'s: the oracle is the committed
-// golden tests/golden/av1/<id>.aom-inspect.json.gz (WI-0.566, the `block-grid` normalisation of `inspect -A -a`; its
-// `fields.bsize` is the same per-MI layer, row-major). The corpus files come from tools/fetch_corpora.py (`fast` set);
-// a missing one skips the stream (OVT_REQUIRE_CORPORA=1 fails instead).
+// in-process through ovt::cli::run(). Every per-MI layer equals libaom `inspect`'s (#1406 ruling: blockSize and all
+// the others the oracle has): the oracle is the committed golden tests/golden/av1/<id>.aom-inspect.json.gz (WI-0.566,
+// the `block-grid` normalisation of `inspect -A -a`), whose `fields` are those layers flattened row-major under the
+// names and scales of tests/oracles/normalize/aom_inspect_names.json, applied here to our output the same way. The
+// corpus files come from tools/fetch_corpora.py (`fast` set); a missing one skips the stream (OVT_REQUIRE_CORPORA=1
+// fails instead).
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
@@ -13,6 +15,7 @@
 #include <array>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
 #include <optional>
 #include <string>
 #include <vector>
@@ -32,6 +35,12 @@ std::string slurp(std::FILE* f) {
     s.push_back(static_cast<char>(c));
   }
   return s;
+}
+
+json names_map() {
+  std::ifstream in(OVT_AOM_INSPECT_NAMES);
+  REQUIRE(in.good());
+  return json::parse(in);
 }
 
 json golden(const std::string& id) {
@@ -78,7 +87,7 @@ Result analyze_frame0(const std::filesystem::path& file) {
 
 }  // namespace
 
-TEST_CASE("WI-2.521b AT1: --frame 0 --format aom-inspect blockSize equals libaom inspect",
+TEST_CASE("WI-2.521b AT1: --frame 0 --format aom-inspect layers equal libaom inspect",
           "[cli][analyze][fast][golden][third_party][needs-corpus]") {
   std::size_t streams = 0;
   for (const char* id : {"aom_av1_1_b8_01_size_16x16", "aom_av1_1_b8_01_size_66x66", "aom_av1_1_b10_00_quantizer_00"}) {
@@ -95,17 +104,34 @@ TEST_CASE("WI-2.521b AT1: --frame 0 --format aom-inspect blockSize equals libaom
     REQUIRE(out.is_array());
     REQUIRE(out.size() == 2);  // one frame object, then the closing `null` of inspect's format
     CHECK(out[1].is_null());
-    std::vector<int> ours;
-    for (const json& row : out[0].at("blockSize")) {
-      for (const json& v : row) {
-        ours.push_back(v.get<int>());
-      }
-    }
     const json all = golden(id);
     const json& oracle = all.at("frames").at(0);
     CHECK(oracle.at("frame") == 0);
-    CHECK(out[0].at("blockSize").size() == oracle.at("h4").get<std::size_t>());
-    CHECK(ours == oracle.at("fields").at("bsize").get<std::vector<int>>());
+    const auto h4 = oracle.at("h4").get<std::size_t>();
+    const auto w4 = oracle.at("w4").get<std::size_t>();
+    const json names = names_map();
+    for (const auto& [layer, outs] : names.at("layers").items()) {
+      INFO(layer);
+      const json& grid = out[0].at(layer);
+      REQUIRE(grid.size() == h4);
+      const int scale = names.at("scale").value(layer, 1);
+      std::vector<std::vector<int>> fields(outs.size());
+      for (const json& row : grid) {
+        REQUIRE(row.size() == w4);
+        for (const json& cell : row) {
+          const json values = cell.is_array() ? cell : json::array({cell});
+          REQUIRE(values.size() == outs.size());
+          for (std::size_t k = 0; k < outs.size(); ++k) {
+            fields[k].push_back(values[k].get<int>() * scale);
+          }
+        }
+      }
+      for (std::size_t k = 0; k < outs.size(); ++k) {
+        const auto field = outs[k].get<std::string>();
+        INFO(field);
+        CHECK(fields[k] == oracle.at("fields").at(field).get<std::vector<int>>());
+      }
+    }
     ++streams;
   }
   if (streams == 0) {

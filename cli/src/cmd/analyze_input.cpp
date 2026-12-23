@@ -46,16 +46,6 @@ constexpr std::size_t kPrefix = 4;  // the uoffset_t of a size prefix
 constexpr std::array<std::uint8_t, 4> kZstdMagic = {0x28, 0xB5, 0x2F, 0xFD};
 constexpr std::string_view kRecordId = "OVTA";
 
-struct BufferFree {
-  ovt_Buffer b{nullptr, 0};
-  BufferFree() = default;
-  BufferFree(const BufferFree&) = delete;
-  BufferFree& operator=(const BufferFree&) = delete;
-  BufferFree(BufferFree&&) = delete;
-  BufferFree& operator=(BufferFree&&) = delete;
-  ~BufferFree() { ovt_buffer_free(&b); }
-};
-
 std::string_view identifier_at(std::span<const std::uint8_t> bytes, std::size_t offset) {
   if (bytes.size() < offset + kPrefix) {
     return {};
@@ -100,15 +90,12 @@ std::optional<DiffLoadError> split_stream(std::span<const std::uint8_t> bytes, S
     }
     const std::span<const std::uint8_t> rec = bytes.subspan(pos, kPrefix + size);
     pos += kPrefix + size;
+    if (identifier_at(rec, 2 * kPrefix) != (envelope ? kRecordId : kEnvelopeIdentifier)) {
+      return not_recognised();
+    }
     if (!envelope) {
-      if (identifier_at(rec, 2 * kPrefix) != kEnvelopeIdentifier) {
-        return not_recognised();
-      }
       envelope = true;
       continue;
-    }
-    if (identifier_at(rec, 2 * kPrefix) != kRecordId) {
-      return not_recognised();
     }
     // A record that does not verify is kept as it is (still size-prefixed): only the validator reads it.
     auto plain = plain_record(rec);
@@ -119,14 +106,8 @@ std::optional<DiffLoadError> split_stream(std::span<const std::uint8_t> bytes, S
 
 std::optional<DiffLoadError> read_file(const fs::path& path, Bytes& out) {
   std::ifstream f(path, std::ios::binary);
-  if (!f) {
-    return DiffLoadError{ExitCode::Io, std::make_error_code(std::errc::no_such_file_or_directory).message()};
-  }
   out.assign(std::istreambuf_iterator<char>(f), std::istreambuf_iterator<char>());
-  if (f.bad()) {
-    return DiffLoadError{ExitCode::Io, std::make_error_code(std::errc::io_error).message()};
-  }
-  return std::nullopt;
+  return f.is_open() && !f.bad() ? std::nullopt : std::optional(DiffLoadError{ExitCode::Io, "cannot read the file"});
 }
 
 // One record file: any form `ovt dump --diff` reads, as long as it is a FrameAnalysis.
@@ -150,15 +131,13 @@ bool is_record_file(const fs::directory_entry& e) {
 
 // 64 lowercase hex digits as 32 bytes (the cache entry's directory name, §6.7.1).
 std::optional<std::array<std::uint8_t, 32>> hash_of_hex(std::string_view hex) {
-  if (hex.size() != 64) {
+  const auto digit = [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); };
+  if (hex.size() != 64 || !std::ranges::all_of(hex, digit)) {
     return std::nullopt;
   }
   std::array<std::uint8_t, 32> h{};
   for (std::size_t i = 0; i < h.size(); ++i) {
     const std::string_view pair = hex.substr(2 * i, 2);
-    if (!std::ranges::all_of(pair, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); })) {
-      return std::nullopt;
-    }
     std::from_chars(pair.data(), std::next(pair.data(), 2), h[i], 16);
   }
   return h;
@@ -176,18 +155,16 @@ std::optional<std::array<std::uint8_t, 32>> entry_hash(const fs::path& dir, cons
       return h;
     }
   }
-  if (!index.empty()) {
-    flatbuffers::Verifier v(index.data(), index.size());
-    if (v.VerifyBuffer<fb::StreamIndex>(nullptr)) {
-      const auto* sh = flatbuffers::GetRoot<fb::StreamIndex>(index.data())->source_hash();
-      if (sh != nullptr && sh->size() == 32) {
-        std::array<std::uint8_t, 32> h{};
-        std::copy(sh->begin(), sh->end(), h.begin());
-        return h;
-      }
-    }
+  flatbuffers::Verifier v(index.data(), index.size());
+  const auto* sh = !index.empty() && v.VerifyBuffer<fb::StreamIndex>(nullptr)
+                       ? flatbuffers::GetRoot<fb::StreamIndex>(index.data())->source_hash()
+                       : nullptr;
+  if (sh == nullptr || sh->size() != 32) {
+    return std::nullopt;
   }
-  return std::nullopt;
+  std::array<std::uint8_t, 32> h{};
+  std::copy(sh->begin(), sh->end(), h.begin());
+  return h;
 }
 
 std::optional<std::int64_t> decode_index_of(const Bytes& record) {
@@ -305,17 +282,18 @@ std::optional<std::uint16_t> yuview_type_id(std::string_view item) {
 
 Validation validate_record(std::span<const std::uint8_t> record, const std::uint8_t* expected_hash) {
   Validation v;
-  BufferFree list;
-  v.status = ovt_validate_frame_analysis(record.data(), record.size(), expected_hash, -1, &list.b);
-  if (v.status != OVT_OK || list.b.data == nullptr) {
+  ovt_Buffer buf{nullptr, 0};
+  const std::unique_ptr<ovt_Buffer, void (*)(ovt_Buffer*)> list(&buf, ovt_buffer_free);
+  v.status = ovt_validate_frame_analysis(record.data(), record.size(), expected_hash, -1, &buf);
+  if (v.status != OVT_OK || buf.data == nullptr) {
     return v;
   }
-  flatbuffers::Verifier verifier(list.b.data, list.b.size);
+  flatbuffers::Verifier verifier(buf.data, buf.size);
   if (!verifier.VerifyBuffer<fb::DiagnosticList>(nullptr)) {
     v.status = OVT_E_INTERNAL;
     return v;
   }
-  const auto* dl = flatbuffers::GetRoot<fb::DiagnosticList>(list.b.data);
+  const auto* dl = flatbuffers::GetRoot<fb::DiagnosticList>(buf.data);
   if (dl->diagnostics() != nullptr) {
     for (const fb::Diagnostic* d : *dl->diagnostics()) {
       v.error = v.error || d->severity() == fb::Severity::Error || d->severity() == fb::Severity::Fatal;
@@ -372,33 +350,19 @@ RecordCodec record_codec(std::span<const std::uint8_t> record) {
   // The validator's rule (§6.9 implementation note): blocks[1].kind, else the codec tables' type names.
   if (const auto* blocks = fa->blocks(); blocks != nullptr && blocks->size() >= 2) {
     rc.has_blocks = true;
-    switch (blocks->Get(1)->kind()) {
-      case fb::BlockKind::MB:
-        rc.codec = fb::Codec::H264;
-        break;
-      case fb::BlockKind::CTU:
-        rc.codec = fb::Codec::H265;
-        break;
-      case fb::BlockKind::SB:
-        rc.codec = fb::Codec::AV1;
-        break;
-      default:
-        break;
-    }
+    const fb::BlockKind k = blocks->Get(1)->kind();
+    rc.codec = k == fb::BlockKind::MB    ? fb::Codec::H264
+               : k == fb::BlockKind::CTU ? fb::Codec::H265
+               : k == fb::BlockKind::SB  ? fb::Codec::AV1
+                                         : fb::Codec::Unknown;
     return rc;
   }
   const auto from_name = [](const flatbuffers::String* s) {
-    const std::string_view name = s == nullptr ? std::string_view() : s->string_view();
-    if (name.starts_with("Avc")) {
-      return fb::Codec::H264;
-    }
-    if (name.starts_with("Hevc")) {
-      return fb::Codec::H265;
-    }
-    if (name.starts_with("Av1")) {
-      return fb::Codec::AV1;
-    }
-    return fb::Codec::Unknown;
+    const std::string_view n = s == nullptr ? std::string_view() : s->string_view();
+    return n.starts_with("Avc")    ? fb::Codec::H264
+           : n.starts_with("Hevc") ? fb::Codec::H265
+           : n.starts_with("Av1")  ? fb::Codec::AV1
+                                   : fb::Codec::Unknown;
   };
   rc.codec = from_name(fa->filter_params_type());
   if (rc.codec == fb::Codec::Unknown && fa->frame() != nullptr) {
