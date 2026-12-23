@@ -454,7 +454,8 @@ def frag_file(f: Frag) -> bytes:
     def mdat(k: int) -> bytes:
         return box(b"mdat", bytes((i * 11 + k) & 0xFF for i in range(n * SAMPLE_SIZE)), bytes(f.mdat_pad))
 
-    pairs, styps = [], []
+    pairs: list[bytes] = []
+    styps: list[bytes] = []
     for k in range(f.fragments):
         styps.append(box(b"styp", f.styp[k], struct.pack(">I", 0), f.styp[k]) if f.styp else b"")
         size = len(moof(k, 0))
