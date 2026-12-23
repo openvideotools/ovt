@@ -18,6 +18,7 @@
 
 #include "ovt/color.h"
 #include "ovt_container_generated.h"
+#include "stream_session.h"
 #include "syntax/common/h273_names.h"
 
 #ifdef OVT_HAVE_PICTURE_HOST
@@ -246,11 +247,60 @@ void HdrMetadataModel::setInput(HdrInput input) {
   Q_EMIT metadataChanged();
 }
 
+void HdrMetadataModel::setSessions(QObject* sessions) {
+  if (sessions_ == sessions) {
+    return;
+  }
+  if (sessions_ != nullptr) {
+    disconnect(sessions_, nullptr, this, nullptr);
+  }
+  sessions_ = sessions;
+  if (auto* streams = qobject_cast<StreamSessions*>(sessions_); streams != nullptr) {
+    connect(streams, &StreamSessions::activeChanged, this, &HdrMetadataModel::on_sessions_changed);
+    connect(streams, &StreamSessions::indexReady, this, &HdrMetadataModel::on_sessions_changed);
+  }
+  on_sessions_changed();
+  Q_EMIT sessionsChanged();
+}
+
+void HdrMetadataModel::on_sessions_changed() {
+  auto* streams = qobject_cast<StreamSessions*>(sessions_);
+  StreamSession* session = streams != nullptr ? streams->activeSession() : nullptr;
+  if (session != nullptr && session->state() != StreamSession::State::Ready) {
+    session = nullptr;
+  }
+  if (session == shown_session_ && (session != nullptr || !has_)) {
+    return;  // the same file: keep the table (and a hand-fed one while no file is active)
+  }
+  // Switch and close: the previous file's rows go before anything else is shown, so none survive a switch.
+  shown_session_ = session;
+  clear();
+  if (session == nullptr) {
+    return;
+  }
+  if (!setHdrMetadata(session->hdrMetadata())) {
+    unavailable_ = session->hdrUnavailable().isEmpty() ? QStringLiteral("the core returned no HDR metadata table")
+                                                       : session->hdrUnavailable();
+    Q_EMIT metadataChanged();
+  }
+}
+
+QString HdrMetadataModel::empty_text() const {
+  if (has_) {
+    return {};
+  }
+  if (shown_session_ == nullptr) {
+    return tr("No HDR metadata (open a file).");
+  }
+  return tr("No HDR metadata for this file: %1").arg(unavailable_);
+}
+
 void HdrMetadataModel::clear() {
   beginResetModel();
   input_ = HdrInput{};
   has_ = false;
   rows_.clear();
+  unavailable_.clear();
   endResetModel();
   Q_EMIT metadataChanged();
 }

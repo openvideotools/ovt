@@ -79,6 +79,13 @@ class CoreApi final : public StreamCoreApi {
     out = take(buffer);
     return status;
   }
+  ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
+                          std::vector<std::uint8_t>& out) override {
+    ovt_Buffer buffer{nullptr, 0};
+    const ovt_status status = ovt_container_hdr_metadata(container, track_index, job, &buffer, nullptr);
+    out = take(buffer);
+    return status;
+  }
   void analysis_close(ovt_Analysis* analysis) override { ovt_analysis_close(analysis); }
   void stream_close(ovt_Stream* stream) override { ovt_stream_close(stream); }
   void container_close(ovt_Container* container) override { ovt_container_close(container); }
@@ -124,6 +131,11 @@ std::unique_ptr<FrameDecoder> StreamCoreApi::make_decoder(ovt_Stream* /*stream*/
 
 ovt_status StreamCoreApi::hrd_trace(ovt_Stream* /*stream*/, int /*sched_sel_idx*/, bool /*nal_hrd*/,
                                     std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
+ovt_status StreamCoreApi::hdr_metadata(ovt_Container* /*container*/, int /*track_index*/, ovt_Job* /*job*/,
+                                       std::vector<std::uint8_t>& /*out*/) {
   return OVT_E_UNSUPPORTED;
 }
 
@@ -225,6 +237,8 @@ struct StreamSession::Result {
   std::vector<TrackEntry> tracks;
   int track = -1;
   std::vector<std::uint8_t> index;
+  std::vector<std::uint8_t> hdr;  // HdrMetadata; empty when the core has none (hdr_unavailable says why)
+  QString hdr_unavailable;
   QString error;
 };
 
@@ -278,6 +292,17 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   }
   if (ctx.cancelled()) {
     return OVT_E_CANCELLED;
+  }
+  // The HDR panel's table (#1262). The file opens without one: the core has none for elementary streams and formats
+  // other than ISOBMFF yet, and a probe failure only empties the panel.
+  if (const ovt_status status = api.hdr_metadata(handles.container, result.track, ctx.handle(), result.hdr);
+      status != OVT_OK) {
+    if (status == OVT_E_CANCELLED) {
+      return status;
+    }
+    result.hdr.clear();
+    const QString detail = api.last_error();
+    result.hdr_unavailable = detail.isEmpty() ? QString::fromUtf8(ovt_status_string(status)) : detail;
   }
   handles.decoder = api.make_decoder(handles.stream);  // opens on the Picture panel's first frame
   // Without an analysis plugin for the codec the file still opens; block analysis stays off (AnalysisHost empty).
@@ -386,6 +411,9 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   }
   index_model_ = new StreamIndexModel(this);
   index_model_->setIndex(index_);
+  hdr_metadata_ = QByteArray(reinterpret_cast<const char*>(result_->hdr.data()),  // NOLINT(*-reinterpret-cast)
+                             static_cast<qsizetype>(result_->hdr.size()));
+  hdr_unavailable_ = result_->hdr_unavailable;
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
 }

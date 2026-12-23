@@ -6,17 +6,18 @@
 //  - HdrMetadataModel (QML singleton `HdrMetadataModel`): the Metadata tab. One row per HDR/colour item with its value
 //    and provenance (`container colr/mdcv/clli`, `SEI #unit`, `OBU #unit`, `DV RPU`), merged by the core into one
 //    HdrMetadata table (chapter 8 §8.10, `ovt_container_hdr_metadata`), and one ⚠ row per Diagnostic the core attached
-//    (e.g. `DEC-HDR-0001` when container and bitstream disagree). The model only displays: the classification, the
-//    consistency check and the diagnostics all come from the core (FR-GUI-101).
+//    (e.g. `CNT-5001` when the container `colr` and the SPS VUI disagree, #1269). The model only displays: the
+//    classification, the consistency check and the diagnostics all come from the core (FR-GUI-101).
 //  - HdrViewSettings (QML singleton `HdrView`): the Display tab controls, i.e. the HDR fields of the Picture panel's
 //    ViewState (§10.2.3: tone map, gamut map, clip nits, target peak override, false colour, gamut-clip overlay,
 //    dither) plus the "HDR output" request and the macOS encoding choice that the NATIVE host (WI-1.463) acts on.
 //  - DisplayCapsModel (QML singleton `DisplayCaps`): the §10.4.5 "Panel contents" table of display_probe() (WI-1.407),
 //    re-probe, the test-pattern toggle, Copy report, and the status-bar text of FR-GUI-016.
 //
-// SPEC-ASSUMPTION(#682): ovt_container_hdr_metadata (WI-1.223) and the container path of Project (#243) are not merged,
-// so nothing feeds HdrMetadataModel in the application yet; the Measurements tab shows declared values only, and the
-// test pattern is a property the Picture host draws once it can.
+// HdrMetadataModel follows the active file through `sessions` (the StreamSessions singleton, #1262): the open job reads
+// the chosen track's table with ovt_container_hdr_metadata, the model shows it once the index is ready and clears it on
+// switch and close. The Measurements tab shows declared values only (#682), and the test pattern is a property the
+// Picture host draws once it can.
 //
 // None of the three needs a renderer: where libovt-render is not linked (distro Qt < 6.7, the model tests) the probe
 // reports "none" with the reason, so the panels and the tests run everywhere.
@@ -30,6 +31,7 @@
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVariant>
 #include <QVariantList>
@@ -111,6 +113,11 @@ class HdrMetadataModel : public QAbstractListModel {
   Q_PROPERTY(int declaredMaxCll READ declared_max_cll NOTIFY metadataChanged)
   Q_PROPERTY(int declaredMaxFall READ declared_max_fall NOTIFY metadataChanged)
   Q_PROPERTY(int warningCount READ warning_count NOTIFY metadataChanged)
+  // The StreamSessions singleton (Main.qml binds it): the model shows the active file's table (#1262).
+  Q_PROPERTY(QObject* sessions READ sessions WRITE setSessions NOTIFY sessionsChanged)
+  // What the Metadata tab says while there is no table: "No HDR metadata (open a file)." without a file, else why the
+  // core has none for it.
+  Q_PROPERTY(QString emptyText READ empty_text NOTIFY metadataChanged)
 
  public:
   enum Role { ItemRole = Qt::UserRole + 1, ValueRole, ProvenanceRole, WarningRole, CodeRole };
@@ -127,6 +134,10 @@ class HdrMetadataModel : public QAbstractListModel {
   Q_INVOKABLE bool setFromJson(const QVariantMap& json);
   void setInput(HdrInput input);
   Q_INVOKABLE void clear();
+
+  [[nodiscard]] QObject* sessions() const { return sessions_; }
+  void setSessions(QObject* sessions);
+  [[nodiscard]] QString empty_text() const;
 
   // {item, value, provenance, warning, code} of `row`, for tests and Copy.
   [[nodiscard]] Q_INVOKABLE QVariantMap row(int row) const;
@@ -151,8 +162,10 @@ class HdrMetadataModel : public QAbstractListModel {
 
  Q_SIGNALS:
   void metadataChanged();
+  void sessionsChanged();
 
  private:
+  void on_sessions_changed();
   void rebuild();
   void rebuild_static_rows();
   // The first present signal among `sources`, or nullptr.
@@ -161,6 +174,9 @@ class HdrMetadataModel : public QAbstractListModel {
   HdrInput input_;
   bool has_ = false;
   std::vector<HdrRow> rows_;
+  QPointer<QObject> sessions_;
+  QPointer<QObject> shown_session_;  // the StreamSession whose table is shown (null: none, or hand-fed)
+  QString unavailable_;              // why the shown session has no table
 };
 
 // ---- Display tab (ViewState HDR fields) ---------------------------------------------------------------------------

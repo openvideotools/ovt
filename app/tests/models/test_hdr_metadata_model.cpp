@@ -4,13 +4,18 @@
 // Tests of the HDR panel models (WI-1.462; chapter 11 §11.3.14, §11.3.15): the Metadata rows and provenance from an
 // HdrMetadata FlatBuffer, the ⚠ row of the core's DEC-HDR-0001 (AT1, model half), the Dolby label, and the
 // DisplayCaps table and status text of an SDR display (AT2, model half). The QML half is
-// app/tests/qml/tst_HdrMetadataModel.qml.
+// app/tests/qml/tst_HdrMetadataModel.qml. The "(#1262)" cases open real files through the app's session setup and are
+// the real-file run of AT1 that #682 deferred.
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QByteArray>
+#include <QFile>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QVariantMap>
 
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -19,10 +24,15 @@
 
 #include <flatbuffers/flatbuffers.h>
 
+#include "models/analysis_host.h"
 #include "models/hdr_metadata_model.h"
+#include "models/jobs_model.h"
 #include "models/qt_test_app.h"
+#include "models/selection_model.h"
 #include "ovt/color.h"
 #include "ovt_container_generated.h"
+#include "project.h"
+#include "stream_session.h"
 
 using ovt::app::DisplayCapsInfo;
 using ovt::app::DisplayCapsModel;
@@ -254,4 +264,188 @@ TEST_CASE("an XDR display: capable, headroom status, PQ pass-through and re-prob
   caps.set_output_encoding(QStringLiteral("Pq10"));
   CHECK(caps.status_text() == QStringLiteral("PQ pass-through"));
   CHECK(caps.row(3).value(QStringLiteral("value")).toString() == QStringLiteral("Pq10"));
+}
+
+// ---- #1262: the Metadata tab follows the active file ---------------------------------------------------------------
+//
+// Nothing in the app fed HdrMetadataModel. These cases go through the app's real session setup (Project, JobsModel and
+// StreamSessions over the core, bound as Main.qml binds them), with the in-tree fixtures of
+// core/tests/data/hdr/make_hdr_fixtures.sh: HDR10 (hdr_pq.mp4), HLG (hdr_hlg.mp4) and SDR (sdr_bt709.mp4).
+
+namespace {
+
+using namespace std::chrono_literals;
+
+QString hdr_fixture(const char* name) {
+  return QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/hdr/") + QString::fromLatin1(name);
+}
+
+struct HdrApp {
+  QTemporaryDir dir;
+  ovt::app::Project project{dir.filePath(QStringLiteral("cfg"))};
+  ovt::app::JobsModel jobs{2};
+  ovt::app::AnalysisHost host{nullptr};
+  ovt::app::SelectionModel selection;
+  ovt::app::StreamSessions sessions{ovt::app::coreStreamApi()};
+  HdrMetadataModel hdr;
+
+  HdrApp() {
+    sessions.bind(&project, &jobs, &host, &selection);
+    hdr.setSessions(&sessions);
+  }
+
+  // Opens `path`, makes it the active file (a later file joins the project as File ▸ Open as reference does, then the
+  // user switches to it) and waits for its index; returns the file id.
+  QString open(const QString& path) {
+    if (project.files().isEmpty()) {
+      project.openFile(path);
+    } else {
+      project.openAs(path, ovt::app::Project::Reference);
+      project.setActiveFile(project.files().constLast().id);
+    }
+    const QString id = project.activeFile();
+    ovt::app::StreamSession* session = sessions.session(id);
+    REQUIRE(session != nullptr);
+    REQUIRE(ovt::app::testing::spin_until([&] { return session->state() != ovt::app::StreamSession::State::Indexing; },
+                                          20s));
+    REQUIRE(session->state() == ovt::app::StreamSession::State::Ready);
+    return id;
+  }
+
+  // The value of the first row named `item`, or "<missing>".
+  [[nodiscard]] QString value(const QString& item) const {
+    for (const auto& r : hdr.rows()) {
+      if (r.item == item) {
+        return r.value;
+      }
+    }
+    return QStringLiteral("<missing>");
+  }
+};
+
+// hdr_pq.mp4 with its `colr` nclx rewritten to BT.709 (1/1/1) against the BT.2020/PQ VUI: the container/bitstream
+// mismatch of syn_h265_main10_pq_hdr_mismatch, written next to the test's project.
+QString write_mismatch(const QTemporaryDir& dir) {
+  QFile in(hdr_fixture("hdr_pq.mp4"));
+  REQUIRE(in.open(QIODevice::ReadOnly));
+  QByteArray bytes = in.readAll();
+  const qsizetype at = bytes.indexOf("colrnclx");
+  REQUIRE(at > 0);
+  for (qsizetype k = 0; k < 3; ++k) {  // colour_primaries, transfer_characteristics, matrix_coefficients (u16 BE)
+    bytes[at + 8 + 2 * k] = 0;
+    bytes[at + 9 + 2 * k] = 1;
+  }
+  const QString path = dir.filePath(QStringLiteral("hdr_pq_colr709.mp4"));
+  QFile out(path);
+  REQUIRE(out.open(QIODevice::WriteOnly));
+  REQUIRE(out.write(bytes) == bytes.size());
+  return path;
+}
+
+}  // namespace
+
+TEST_CASE("HdrMetadataModel: an HDR10 file opened through the app fills the Metadata tab (#1262)", "[fast][gui][hdr]") {
+  ovt::app::testing::qt_app();
+  HdrApp app;
+  CHECK_FALSE(app.hdr.has_metadata());
+  CHECK(app.hdr.empty_text() == QStringLiteral("No HDR metadata (open a file)."));
+  app.open(hdr_fixture("hdr_pq.mp4"));
+  REQUIRE(app.hdr.has_metadata());
+  CHECK(app.hdr.kind_text() == QStringLiteral("HDR10"));
+  CHECK_FALSE(app.hdr.is_sdr());
+  CHECK(app.hdr.declared_max_cll() == 1000);
+  CHECK(app.hdr.declared_max_fall() == 400);
+  CHECK(app.value(QStringLiteral("Transfer characteristics")).contains(QStringLiteral("(16)")));
+  CHECK(app.value(QStringLiteral("Colour primaries")).contains(QStringLiteral("(9)")));
+  CHECK(app.value(QStringLiteral("Mastering luminance")) != QStringLiteral("<missing>"));
+  CHECK(app.hdr.warning_count() == 0);
+  app.project.closeAll();
+  CHECK_FALSE(app.hdr.has_metadata());
+  CHECK(app.hdr.rowCount() == 0);
+  CHECK(app.hdr.empty_text() == QStringLiteral("No HDR metadata (open a file)."));
+}
+
+TEST_CASE("HdrMetadataModel: HLG and SDR files opened through the app (#1262)", "[fast][gui][hdr]") {
+  ovt::app::testing::qt_app();
+  {
+    HdrApp app;
+    app.open(hdr_fixture("hdr_hlg.mp4"));
+    REQUIRE(app.hdr.has_metadata());
+    CHECK(app.hdr.kind_text() == QStringLiteral("HLG"));
+    CHECK(app.value(QStringLiteral("Transfer characteristics")).contains(QStringLiteral("(18)")));
+    CHECK(app.hdr.declared_max_cll() == 0);
+    CHECK(app.value(QStringLiteral("Mastering luminance")) == QStringLiteral("<missing>"));
+  }
+  {
+    HdrApp app;
+    app.open(hdr_fixture("sdr_bt709.mp4"));
+    REQUIRE(app.hdr.has_metadata());
+    CHECK(app.hdr.is_sdr());
+    CHECK(app.hdr.kind_text().startsWith(QStringLiteral("SDR")));
+    CHECK(app.value(QStringLiteral("Transfer characteristics")).contains(QStringLiteral("(1)")));
+    CHECK(app.hdr.declared_max_cll() == 0);
+  }
+}
+
+TEST_CASE("HdrMetadataModel: a colr/VUI mismatch file shows the core's CNT-5001 warning row (#1262, #682 AT1)",
+          "[fast][gui][hdr]") {
+  ovt::app::testing::qt_app();
+  HdrApp app;
+  app.open(write_mismatch(app.dir));
+  REQUIRE(app.hdr.has_metadata());
+  // SPEC-ASSUMPTION(#1269): the container table reports the colr/VUI disagreement as CNT-5001; DEC-HDR-0001 (AT1's
+  // wording) is the playback host's log line (WI-2.172) and never in HdrMetadata.
+  const int row = app.hdr.findCode(QStringLiteral("CNT-5001"));
+  REQUIRE(row >= 0);
+  CHECK(app.hdr.row(row).value(QStringLiteral("warning")).toBool());
+  CHECK(app.hdr.warning_count() > 0);
+  CHECK(app.value(QStringLiteral("Bitstream colour")) != QStringLiteral("<missing>"));
+}
+
+TEST_CASE("HdrMetadataModel: switching files never leaves the previous file's values (#1262)", "[fast][gui][hdr]") {
+  ovt::app::testing::qt_app();
+  HdrApp app;
+  const QString hdr10 = app.open(hdr_fixture("hdr_pq.mp4"));
+  REQUIRE(app.hdr.kind_text() == QStringLiteral("HDR10"));
+  // Every state the model passes through while the active file changes, as QML would see it on each signal.
+  std::vector<QString> seen;
+  QObject::connect(&app.hdr, &HdrMetadataModel::metadataChanged, [&] {
+    seen.push_back(app.hdr.has_metadata()
+                       ? app.hdr.kind_text() + QStringLiteral(" ") + QString::number(app.hdr.declared_max_cll())
+                       : QStringLiteral("empty"));
+  });
+  const QString sdr = app.open(hdr_fixture("sdr_bt709.mp4"));
+  CHECK(app.hdr.is_sdr());
+  CHECK(app.hdr.declared_max_cll() == 0);
+  // The HDR10 rows went before the next file's rows came: no state mixes HDR10 values into the SDR file.
+  REQUIRE_FALSE(seen.empty());
+  CHECK(seen.front() == QStringLiteral("empty"));
+  for (const QString& state : seen) {
+    CHECK_FALSE(state.startsWith(QStringLiteral("HDR10")));
+  }
+  seen.clear();
+  app.project.setActiveFile(hdr10);
+  CHECK(app.hdr.kind_text() == QStringLiteral("HDR10"));
+  CHECK(app.hdr.declared_max_cll() == 1000);
+  app.project.setActiveFile(sdr);
+  CHECK(app.hdr.is_sdr());
+  CHECK(app.hdr.declared_max_cll() == 0);
+  app.open(hdr_fixture("hdr_hlg.mp4"));
+  CHECK(app.hdr.kind_text() == QStringLiteral("HLG"));
+  app.project.closeAll();
+  CHECK_FALSE(app.hdr.has_metadata());
+  CHECK(app.hdr.rowCount() == 0);
+}
+
+TEST_CASE("HdrMetadataModel: a file the core has no table for says why, and the next file still fills it (#1262)",
+          "[fast][gui][hdr]") {
+  ovt::app::testing::qt_app();
+  HdrApp app;
+  app.open(hdr_fixture("hdr_pq.265"));  // an elementary stream: ovt_container_hdr_metadata has none yet
+  CHECK_FALSE(app.hdr.has_metadata());
+  CHECK(app.hdr.rowCount() == 0);
+  CHECK(app.hdr.empty_text().startsWith(QStringLiteral("No HDR metadata for this file: ")));
+  app.open(hdr_fixture("hdr_pq.mp4"));
+  CHECK(app.hdr.kind_text() == QStringLiteral("HDR10"));
+  CHECK(app.hdr.empty_text().isEmpty());
 }

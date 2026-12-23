@@ -16,6 +16,7 @@
 #define OVT_APP_STREAM_SESSION_H
 
 #include <QtQml/qqmlregistration.h>
+#include <QByteArray>
 #include <QHash>
 #include <QObject>
 #include <QPointer>
@@ -72,6 +73,10 @@ class StreamCoreApi {
   virtual std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream);
   // The HrdTrace FlatBuffer of an indexed stream (ovt_index_hrd_trace, WI-4.470). The default has none.
   virtual ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out);
+  // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata, WI-1.223) for the HDR panel (#1262). The
+  // default has none (OVT_E_UNSUPPORTED).
+  virtual ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
+                                  std::vector<std::uint8_t>& out);
   virtual void stream_close(ovt_Stream* stream) = 0;
   virtual void container_close(ovt_Container* container) = 0;
   virtual void file_close(ovt_File* file) = 0;
@@ -166,6 +171,10 @@ class StreamSession : public QObject {
   // Queues ovt_index_hrd_trace as a job of owner() (WI-4.470); 0 when the session is not Ready. The job fills
   // `request`; hrdTraceFinished(job, status) follows on the GUI thread.
   quint64 requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& request);
+  // The chosen track's HdrMetadata FlatBuffer, read by the open job (WI-1.462 AT1 real-file run, #682, #1262); empty
+  // while not Ready or when the core has none for the file (hdrUnavailable() then says why).
+  [[nodiscard]] const QByteArray& hdrMetadata() const { return hdr_metadata_; }
+  [[nodiscard]] const QString& hdrUnavailable() const { return hdr_unavailable_; }
   // The §11.7 close wait (tests shorten it).
   void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
 
@@ -195,6 +204,8 @@ class StreamSession : public QObject {
   int track_ = -1;
   std::vector<TrackEntry> tracks_;
   std::shared_ptr<const StreamIndexHandle> index_;
+  QByteArray hdr_metadata_;
+  QString hdr_unavailable_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
   QPointer<AnalysisHost> attached_host_;
   QString error_;

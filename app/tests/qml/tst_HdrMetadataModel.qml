@@ -72,6 +72,15 @@ TestCase {
         return null
     }
 
+    // Without a file the Metadata tab says so (#1262: the text comes from HdrMetadataModel.emptyText).
+    function test_noFileSaysOpenAFile() {
+        HdrMetadataModel.clear()
+        const panel = createTemporaryObject(hdrComponent, testCase)
+        verify(panel !== null)
+        compare(findChild(panel, "hdrKind").text, "No HDR metadata (open a file).")
+        compare(HdrMetadataModel.emptyText, "No HDR metadata (open a file).")
+    }
+
     function test_mismatchShowsWarningRow() {
         verify(HdrMetadataModel.setFromJson(mismatch))
         const panel = createTemporaryObject(hdrComponent, testCase)

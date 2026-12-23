@@ -49,6 +49,7 @@ ApplicationWindow {
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
+        HdrMetadataModel.sessions = StreamSessions  // the HDR panel's Metadata tab follows the active file (#1262)
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         if (initialFile !== "")
             Project.openFile(initialFile)
