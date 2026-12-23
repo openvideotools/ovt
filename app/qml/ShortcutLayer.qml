@@ -27,8 +27,8 @@ Item {
             required property string modelData
 
             sequences: (Keymap.revision, Keymap.keys(modelData))
-            // A disabled action's key stays free for the item that has the focus (Space for the Picture panel's pan
-            // mode until play/pause exists, the arrows for the Timeline until the step actions did, WI-1.469). The
+            // A disabled action's key stays free for the item that has the focus (the arrows for the Timeline until the
+            // step actions existed, WI-1.469; Space for the Picture panel's pan mode until play/pause did, WI-1.470). The
             // recorder of the tests has no isEnabled(): every action counts as enabled there.
             enabled: !layer.blocked && (typeof layer.actions.isEnabled !== "function" || layer.actions.isEnabled(
                                             modelData.substring("action.".length)))

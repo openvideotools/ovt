@@ -42,7 +42,16 @@ ToolBar {
             onClicked: toolBar.actions.trigger("file.openReference")
         }
         ToolSeparator {}
-        ToolButton { text: "Play/Pause"; enabled: false }
+        // Play/Pause (WI-1.470): plays the active file at 1×; lit while playing.
+        ToolButton {
+            objectName: "playPauseButton"
+            text: Playback.playing ? "Pause" : "Play"
+            checkable: true
+            checked: Playback.playing
+            enabled: Playback.available
+            Accessible.name: "Play/Pause"
+            onClicked: Playback.toggle()
+        }
         // Step ◁ / ▷ and the frame box (WI-1.469): one frame in the current order, like ← / →; the box shows the
         // selected frame's position in that order (0-based, SPEC-ASSUMPTION(#1368)) and goes to the one typed.
         ToolButton {

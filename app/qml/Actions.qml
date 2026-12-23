@@ -27,7 +27,8 @@ QtObject {
     // WI-2.486) are handled by PicturePanel's CompareController through activated(); they were only reachable with the
     // picture region focused until the decode feed (WI-1.468) put a B picture on screen for the IPC tests. Every
     // Navigate move except play/pause, the error moves and the bookmark moves (WI-1.469) is carried out by
-    // FrameNavigator and enabled while the active file has frames, see isEnabled().
+    // FrameNavigator and enabled while the active file has frames, see isEnabled(); Play/Pause (WI-1.470) is carried
+    // out by Playback and enabled under the same condition.
     readonly property var enabledIds: ["file.quit", "analysis.cancelAll", "view.theme.system", "view.theme.light", "view.theme.dark",
         "view.jobs", "navigate.addBookmark", "navigate.addComment", "navigate.nextBookmark", "navigate.previousBookmark", "edit.goTo", "edit.preferences", "help.keyboardMap",
         "view.layout.analyze", "view.layout.syntax", "view.layout.quality", "view.layout.hdr", "view.layout.compare",
@@ -109,6 +110,10 @@ QtObject {
         // Every panel but the Picture can be closed and re-opened (FR-GUI-001).
         if (id.indexOf("view.panels.") === 0)
             return id !== "view.panels.picture"
+        // Play/Pause (WI-1.470) works while the active file has frames. SPEC-ASSUMPTION(#1419): its Space key then
+        // wins over the Picture panel's Space+drag pan (ShortcutLayer disables the shortcut without a file).
+        if (id === "navigate.playPause")
+            return Playback.available
         // The Navigate moves (WI-1.469) work while the active file has frames.
         if (FrameNavigator.handles(id))
             return FrameNavigator.available
@@ -200,6 +205,8 @@ QtObject {
             HdrMonitor.open = !HdrMonitor.open
         else if (OverlayModes.handles(id))
             OverlayModes.activate(id)
+        else if (id === "navigate.playPause")
+            Playback.toggle()
         else if (FrameNavigator.handles(id))
             FrameNavigator.navigate(id)
         else if (id === "view.area.left")

@@ -53,6 +53,7 @@ ApplicationWindow {
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
         FrameNavigator.bind(StreamSessions, Selection)  // Navigate actions and toolbar stepping (WI-1.469)
+        Playback.bind(StreamSessions, Selection)  // Play/Pause at 1× (WI-1.470)
         ExportActions.bind(StreamSessions, Selection)  // File ▸ Export (WI-2.488)
         HdrMetadataModel.bind(StreamSessions)  // the HDR panel's Metadata tab follows the active file (#1262)
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)

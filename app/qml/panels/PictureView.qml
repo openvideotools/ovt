@@ -112,6 +112,11 @@ Item {
         fileId: view.fileId
         jobs: JobsModel
         host: host
+        // Playback counts the pictures that reach the main window's panel (WI-1.470).
+        onShown: (displayIndex) => {
+            if (!view.monitor && !view.secondary && view.fileId === "")
+                Playback.framePresented(displayIndex)
+        }
     }
     readonly property alias feed: feed
 

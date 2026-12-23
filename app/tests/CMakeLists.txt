@@ -59,6 +59,9 @@ add_executable(
   models/test_frame_navigation.cpp
   ../src/frame_navigator.cpp
   ../src/models/frame_navigation.cpp
+  models/test_playback.cpp
+  ../src/playback_controller.cpp
+  ../src/models/playback_schedule.cpp
   models/test_compare_controller.cpp
   models/test_dual_view_controller.cpp
   models/test_panel_state_roundtrip.cpp
