@@ -365,6 +365,11 @@ ExitCode open_decoder(const std::string& file, Opened& in, const Selection& sel,
   return ExitCode::Ok;
 }
 
+// An H.273 code-point name, or "Reserved" for a value the table does not name.
+std::string h273_or_reserved(std::string_view n) {
+  return n.empty() ? std::string("Reserved") : std::string(n);
+}
+
 // Measures one selected picture into the report; takes the declared colour from it when no container view gave one.
 ExitCode measure_picture(const ovt_Picture& pic, std::uint64_t d, bool first, Report& r,
                          std::vector<Diagnostic>& diags) {
@@ -382,9 +387,8 @@ ExitCode measure_picture(const ovt_Picture& pic, std::uint64_t d, bool first, Re
       // case (the measurement is the command's whole result), exit 4.
       diags.push_back(
           make_diag("Error", "CLI-0012",
-                    fmt::format("measurement is not available: display index {} has matrix coefficients {} or a sample "
-                                "layout ovt_hdr_measure does not convert",
-                                d, pic.color.matrix)));
+                    fmt::format("measure is not available: matrix {} ({}) is not converted", pic.color.matrix,
+                                h273_or_reserved(syntax::h273_matrix_coefficients_name(pic.color.matrix)))));
       return ExitCode::Unsupported;
     }
     diags.push_back(

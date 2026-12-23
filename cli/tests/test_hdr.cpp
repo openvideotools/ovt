@@ -113,9 +113,9 @@ TEST_CASE("hdr: --measure gives one HdrFrameMeasure per frame and the sequence m
     CHECK(fall <= max_nits);
     CHECK(p99 <= max_nits);
     CHECK(min_nits <= p99);
-    // testsrc2 carries a full-white patch: code 940 (limited range 10-bit) is the PQ peak of 10000 cd/m².
-    CHECK(max_nits > 9000.0);
-    CHECK(max_nits <= 10000.5);
+    // testsrc2 carries a full-white patch: code 940 (limited range 10-bit) is the PQ peak of 10 000 cd/m², so the
+    // AT1 anchor on this fixture is 10 000 within 1 % (not the synthetic 769 → 1000 of the core test).
+    CHECK(max_nits == Catch::Approx(10000.0).epsilon(0.01));
     const auto hist = m.at("histogram").get<std::vector<std::uint64_t>>();
     REQUIRE(hist.size() == 64);
     std::uint64_t sum = 0;
