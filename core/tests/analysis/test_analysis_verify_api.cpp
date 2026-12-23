@@ -352,7 +352,8 @@ TEST_CASE("ovt_VerifyOptions: checks select the comparisons, tolerance hides sma
   SECTION("grids and trees only: the flipped plane is not compared") {
     ovt_VerifyOptions options{sizeof(ovt_VerifyOptions), 0U, 0U, OVT_VERIFY_GRIDS | OVT_VERIFY_TREES};
     o.open_verify(&options);
-    const ovt::fb::VerifyFrame* f = as_report(verify_frame(o, 1))->frames()->Get(0);
+    const Bytes one = verify_frame(o, 1);  // owns the bytes `f` points into
+    const ovt::fb::VerifyFrame* f = as_report(one)->frames()->Get(0);
     CHECK(f->ok());
     CHECK(f->plane_mismatch_mask() == 0);
     CHECK((f->mismatch_map_blob() == nullptr || f->mismatch_map_blob()->empty()));
@@ -363,7 +364,8 @@ TEST_CASE("ovt_VerifyOptions: checks select the comparisons, tolerance hides sma
   SECTION("the hash SEI check alone compares nothing on an H.264 stream: every check skipped, the frame ok") {
     ovt_VerifyOptions options{sizeof(ovt_VerifyOptions), 0U, 0U, OVT_VERIFY_HASH_SEI};
     o.open_verify(&options);
-    const ovt::fb::VerifyFrame* f = as_report(verify_frame(o, 1))->frames()->Get(0);
+    const Bytes one = verify_frame(o, 1);
+    const ovt::fb::VerifyFrame* f = as_report(one)->frames()->Get(0);
     CHECK(f->ok());
     CHECK(f->frame()->decode_index() == 1);
     ovt_Buffer buf{nullptr, 0};
@@ -376,8 +378,9 @@ TEST_CASE("ovt_VerifyOptions: checks select the comparisons, tolerance hides sma
   SECTION("a tolerance of 16 accepts the xor-0x10 flip; max_positions caps the VER-0001 list") {
     ovt_VerifyOptions options{sizeof(ovt_VerifyOptions), 16U, 1U, 0U};
     o.open_verify(&options);
-    CHECK(as_report(verify_frame(o, 1))->frames()->Get(0)->ok());
-    CHECK(as_report(verify_frame(o, 1))->tolerance() == 16);
+    const Bytes one = verify_frame(o, 1);
+    CHECK(as_report(one)->frames()->Get(0)->ok());
+    CHECK(as_report(one)->tolerance() == 16);
   }
 }
 
