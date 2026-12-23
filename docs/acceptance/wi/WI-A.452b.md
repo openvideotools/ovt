@@ -102,10 +102,7 @@ run 2: tests=10 failures=0 errors=0 skipped=0  time=5.924
 run 3: tests=10 failures=2 errors=0 skipped=0  (screen dozed/locked during the run; see note)
 run 4: tests=10 failures=0 errors=0 skipped=0  (wake + dismiss-keyguard every 5 s)
 run 5: tests=10 failures=0 errors=0 skipped=0  time=5.889  "Starting 10 tests on <device>" / "Finished 10 tests on <device>" / BUILD SUCCESSFUL in 55s
-Note: the two failures in runs 1 and 3 were shellGetsDocumentsAndRecentsAndRunsTheFlows ("timed out waiting until the shell is ready")
-and documentOpensShowsInRecentListAndReopens ("timed out waiting until Qt has started"). Logcat for run 3 shows the test activity
-starting while the display was dozing/locked (PowerManagerService "Waking up from Dozing" ~9 s into the test, window insets b=0),
-then "OVT: Qt did not start within 2000 ms, finishing anyway". With the screen kept awake and unlocked (runs 2, 4, 5): 10/10.
+(The failures in runs 1 and 3 and their cause are described above.)
 
 ## The 7 steps (connectedAndroidTest uninstalls the app, so reinstall first)
 $ adb -s <serial> install -r android/app/build/outputs/apk/foss/debug/app-foss-arm64-v8a-debug.apk
@@ -154,32 +151,7 @@ Result: 20/20 opened (opened fd + shell opens), 0 crashes, 0 ANRs, the app staye
 ## Three force-stop relaunches
 $ adb -s <serial> shell am force-stop org.openvideotools.studio.debug
 $ adb -s <serial> shell am start -W -n org.openvideotools.studio.debug/org.openvideotools.studio.MainActivity
-relaunch 1 focus=org.openvideotools.studio.MainActivity
-I OVT     : OVT: window insets l=0 t=110 r=0 b=84
-I default : OVT: Platform read widthDp=841 ok=1 appState=4
-D qml     : OVT: layout two widthDp=841 frame=-1
-I qml     : OVT: Welcome page shown
-D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=0
-D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=1152
-D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=841
-I OVT     : OVT: QML root status READY
-I OVT     : OVT: configuration screenWidthDp=841 shellReady=true
-I OVT     : OVT: restoring saved GUI state: 0 chars
-D qml     : OVT: configuration widthDp=841
-I OVT     : OVT: QML root ready, title 'OVT Studio'
-relaunch 2 focus=org.openvideotools.studio.MainActivity
-I OVT     : OVT: window insets l=0 t=110 r=0 b=84
-I default : OVT: Platform read widthDp=841 ok=1 appState=4
-D qml     : OVT: layout two widthDp=841 frame=-1
-I qml     : OVT: Welcome page shown
-D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=0
-D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=1152
-D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=841
-I OVT     : OVT: QML root status READY
-I OVT     : OVT: configuration screenWidthDp=841 shellReady=true
-I OVT     : OVT: restoring saved GUI state: 0 chars
-D qml     : OVT: configuration widthDp=841
-I OVT     : OVT: QML root ready, title 'OVT Studio'
+# relaunches 1 and 2 logged the same lines as relaunch 3 (full log in the project files: fold-1205-26146f2-log.txt)
 relaunch 3 focus=org.openvideotools.studio.MainActivity
 I OVT     : OVT: window insets l=0 t=110 r=0 b=84
 I default : OVT: Platform read widthDp=841 ok=1 appState=4
@@ -228,10 +200,6 @@ Screenshots (not committed): `fold-1205-cb12642-s1-start`, `-s4-file-menu`, `-s5
 # Device: Pixel Fold, unfolded, inner display 2208x1840 px, density 2.625, Android 17 user build. <serial> = device serial.
 # Build: arm64 FOSS debug APK, JDK 17, Qt 6.8.3, on the Mac Mini.
 
-## Build
-$ ./android/gradlew -p android --no-daemon -Povt.abis=arm64-v8a :app:assembleFossDebug :app:assembleFossDebugAndroidTest
-BUILD SUCCESSFUL
-
 ## SafFlowsTest (2 runs)
 # Keeping the phone awake and unlocked: for the whole Gradle run a background loop sends
 #   adb -s <serial> shell input keyevent KEYCODE_WAKEUP; adb -s <serial> shell wm dismiss-keyguard
@@ -267,17 +235,12 @@ D qml     : OVT: scale devicePixelRatio=2.625 rootWidth=2208
 # The recent row is not reachable inside a session on this build: the Welcome page is gone once a file is open,
 # File > Close File is disabled, and tapping File > Open Recent closes the whole menu (the non-cascading submenu
 # problem on Android, fixed separately in WI-A.453c). The toolbar "Open" button is a disabled placeholder, so
-# opens 2/4/6/8/10 below did nothing (no picker); opens 11-15 replace them.
+# five toolbar tries did nothing (no picker) and are left out; opens 11-15 replace them.
 open 1 via=picker(Ctrl+O)+Replace between=none picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
-open 2 via=picker(toolbar Open)+Replace between=keyboard-map picker=org.openvideotools.studio.MainActivity focus=org.openvideotools.studio.MainActivity fd=0 shell_opens=0 fatal=0 anr=0 same_pid=yes
 open 3 via=picker(Ctrl+O)+Replace between=drawer picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
-open 4 via=picker(toolbar Open)+Replace between=diagnostics-tab picker=org.openvideotools.studio.MainActivity focus=org.openvideotools.studio.MainActivity fd=0 shell_opens=0 fatal=0 anr=0 same_pid=yes
 open 5 via=picker(Ctrl+O)+Replace between=none picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
-open 6 via=picker(toolbar Open)+Replace between=keyboard-map picker=org.openvideotools.studio.MainActivity focus=org.openvideotools.studio.MainActivity fd=0 shell_opens=0 fatal=0 anr=0 same_pid=yes
 open 7 via=picker(Ctrl+O)+Replace between=drawer picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
-open 8 via=picker(toolbar Open)+Replace between=diagnostics-tab picker=org.openvideotools.studio.MainActivity focus=org.openvideotools.studio.MainActivity fd=0 shell_opens=0 fatal=0 anr=0 same_pid=yes
 open 9 via=picker(Ctrl+O)+Replace between=none picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
-open 10 via=picker(toolbar Open)+Replace between=keyboard-map picker=org.openvideotools.studio.MainActivity focus=org.openvideotools.studio.MainActivity fd=0 shell_opens=0 fatal=0 anr=0 same_pid=yes
 open 11 via=picker(Ctrl+O)+Replace between=none picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
 open 12 via=picker(Ctrl+O)+Replace between=keyboard-map picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
 open 13 via=picker(Ctrl+O)+Replace between=drawer picker=com.android.documentsui.picker.PickActivity focus=org.openvideotools.studio.MainActivity fd=1 shell_opens=1 fatal=0 anr=0 same_pid=yes
