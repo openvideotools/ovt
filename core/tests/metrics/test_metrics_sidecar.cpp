@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// Tests of the sidecar protocol host (chapter 9 §9.7.1–§9.7.4; WI-4.304a): framing, manifests, the environment
-// filter, shared-memory frames and the stale-object sweep. The process tests and acceptance tests are WI-4.304b.
+// Tests of the sidecar protocol host (chapter 9 §9.7.1–§9.7.4; WI-4.304). The child is sidecar_fake.py, run by the
+// Python 3 that CMake found (OVT_SIDECAR_PYTHON); without one the process tests skip. Every SidecarHost stops its
+// child and unlinks its objects in its destructor, so a failing REQUIRE leaves no process or object behind.
 
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -10,18 +11,27 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <array>
 #include <catch2/catch_test_macros.hpp>
 #include <cerrno>
+#include <chrono>
+#include <cmath>
+#include <csignal>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <memory>
 #include <nlohmann/json.hpp>
 #include <string>
 #include <vector>
 
+#include "metrics/kernels/psnr_metric.h"
 #include "metrics/sidecar/sidecar_host.h"
+#include "ovt_metrics_generated.h"
+#include "test_support/corpus.h"
 
 namespace {
 
@@ -36,6 +46,22 @@ bool shm_exists(const std::string& name) {
     return true;
   }
   return false;
+}
+
+bool process_gone(pid_t pid) {
+  return ::kill(pid, 0) != 0 && errno == ESRCH;
+}
+
+sc::Manifest fake(const std::string& mode, double frame_timeout_s = 30.0) {
+  if (std::string(OVT_SIDECAR_PYTHON).empty()) {
+    SKIP("no Python 3 interpreter for sidecar_fake.py");
+  }
+  sc::Manifest m;
+  m.id = "fake_mse";
+  m.exec = {OVT_SIDECAR_PYTHON, "-I", OVT_SIDECAR_FAKE, mode};
+  m.handshake_timeout_s = 30.0;
+  m.frame_timeout_s = frame_timeout_s;
+  return m;
 }
 
 // One 8-bit 4:2:0 picture.
@@ -66,6 +92,40 @@ struct Pic {
     return p;
   }
 };
+
+sc::Configure geometry(uint32_t w, uint32_t h) {
+  sc::Configure c;
+  c.width = w;
+  c.height = h;
+  c.fps = 24.0;
+  return c;
+}
+
+// The frames of an 8-bit 4:2:0 Y4M file.
+std::vector<Pic> read_y4m(const fs::path& path) {
+  std::ifstream f(path, std::ios::binary);
+  REQUIRE(f);
+  std::string header;
+  std::getline(f, header);
+  uint32_t w = 0;
+  uint32_t h = 0;
+  REQUIRE(std::sscanf(header.c_str(), "YUV4MPEG2 W%u H%u", &w, &h) == 2);  // NOLINT(cert-err34-c)
+  std::vector<Pic> out;
+  std::string line;
+  while (std::getline(f, line)) {
+    REQUIRE(line.rfind("FRAME", 0) == 0);
+    Pic p(w, h, 0);
+    f.read(reinterpret_cast<char*>(p.bytes.data()),  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+           static_cast<std::streamsize>(p.bytes.size()));
+    REQUIRE(f.gcount() == static_cast<std::streamsize>(p.bytes.size()));
+    out.push_back(std::move(p));
+  }
+  return out;
+}
+
+bool has_code(const sc::SidecarHost& host, const std::string& code) {
+  return std::ranges::any_of(host.diagnostics(), [&code](const sc::Diagnostic& d) { return d.code == code; });
+}
 
 }  // namespace
 
@@ -296,4 +356,207 @@ TEST_CASE("sidecar: the stale-object sweep goes by the ledger lock, not by pid",
   foreign_obj.value().reset();
   foreign.value().reset();
   CHECK_FALSE(fs::exists(foreign_path));  // the owner removes its entry when it lets go
+}
+
+TEST_CASE("sidecar: the child runs in its own process group with the restricted environment",
+          "[metrics][sidecar][fast]") {
+  sc::Manifest m = fake("env");
+  m.env = {{"FAKE_FLAG", "on"}};
+  const std::array<const char*, 3> parent = {"PATH=/usr/bin:/bin", "SECRET_TOKEN=s3cr3t", nullptr};
+  sc::HostOptions opt;
+  opt.environment = parent.data();
+  auto host = sc::SidecarHost::start(m, opt);
+  REQUIRE(host);
+  const json& d = host.value()->descriptor();
+  CHECK(d.at("pid") == host.value()->pid());
+  CHECK(d.at("pgid") == host.value()->pid());
+  CHECK(d.at("env").at("FAKE_FLAG") == "on");
+  CHECK(d.at("env").at("OVT_SIDECAR_PROTOCOL") == "1");
+  CHECK_FALSE(d.at("env").contains("SECRET_TOKEN"));
+  const pid_t pid = host.value()->pid();
+  host.value()->stop(/*graceful=*/true);
+  CHECK(process_gone(pid));
+}
+
+// WI-4.304 acceptance test 1.
+TEST_CASE("sidecar: sidecar_fake.py's MSE equals psnr.mse_y on the Netflix pair",
+          "[metrics][sidecar][golden][needs-corpus][fast]") {
+  const auto ref = read_y4m(ovt::test::corpus_or_skip("netflix_src01_hrc00_576x324"));
+  const auto dist = read_y4m(ovt::test::corpus_or_skip("netflix_src01_hrc01_576x324"));
+  REQUIRE(ref.size() == dist.size());
+  auto started = sc::SidecarHost::start(fake("mse"));
+  REQUIRE(started);
+  auto& host = *started.value();
+  REQUIRE(host.configure(geometry(ref[0].w, ref[0].h)));
+
+  const ovt_MetricApi* psnr = ovt::metrics::psnr_metric_api();
+  ovt_Metric* inst = nullptr;
+  REQUIRE(psnr->create("{}", &inst) == OVT_OK);
+  const std::unique_ptr<ovt_Metric, void (*)(ovt_Metric*)> guard(inst, psnr->destroy);
+  std::vector<double> expected;
+  std::vector<sc::FrameResult> got;
+  for (size_t i = 0; i < ref.size(); ++i) {
+    const auto r = ref[i].planes();
+    const auto d = dist[i].planes();
+    const ovt_FrameId id{static_cast<int32_t>(i), static_cast<int32_t>(i)};
+    ovt_Buffer out{};
+    REQUIRE(psnr->score(inst, &r, &d, id, &out) == OVT_OK);
+    expected.push_back(flatbuffers::GetRoot<ovt::fb::FrameScore>(out.data)->values()->Get(5));  // mse_y
+    auto done = host.submit(&r, d, id);
+    REQUIRE(done);
+    got.insert(got.end(), done.value().begin(), done.value().end());
+  }
+  auto fin = host.finish();
+  REQUIRE(fin);
+  got.insert(got.end(), fin.value().frames.begin(), fin.value().frames.end());
+  CHECK_FALSE(fin.value().sequence);
+  REQUIRE(got.size() == expected.size());
+  for (size_t i = 0; i < got.size(); ++i) {
+    CAPTURE(i);
+    CHECK(got[i].id.decode_index == static_cast<int32_t>(i));
+    REQUIRE(got[i].values.size() == 1);
+    CHECK(std::fabs(got[i].values[0] - expected[i]) <= 1e-9 * std::max(1.0, expected[i]));
+  }
+  CHECK(host.diagnostics().empty());
+}
+
+// WI-4.304 acceptance test 2.
+TEST_CASE("sidecar: a sidecar that never answers fails with VQ-SIDE-0002, is killed and leaves no shm",
+          "[metrics][sidecar][fast]") {
+  auto started = sc::SidecarHost::start(fake("silent", 0.3));
+  REQUIRE(started);
+  auto& host = *started.value();
+  REQUIRE(host.configure(geometry(64, 32)));
+  const std::vector<std::string> names = host.shm_names();
+  REQUIRE(names.size() == 4);  // ref and dist, two slots each; no map
+  for (const std::string& n : names) {
+    CHECK(shm_exists(n));
+  }
+  const pid_t pid = host.pid();
+  const Pic r(64, 32, 1);
+  const Pic d(64, 32, 2);
+  const auto rp = r.planes();
+  const auto dp = d.planes();
+  const auto t0 = std::chrono::steady_clock::now();
+  REQUIRE(host.submit(&rp, dp, {0, 0}));  // two frames fit in flight without waiting
+  REQUIRE(host.submit(&rp, dp, {1, 1}));
+  const auto third = host.submit(&rp, dp, {2, 2});  // has to wait for frame 0
+  const double waited = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+  REQUIRE_FALSE(third);
+  CHECK(third.status() == OVT_E_PLUGIN);
+  CHECK(third.message().rfind("VQ-SIDE-0002 sidecar fake_mse: no response for frame 0 within 0.3 s", 0) == 0);
+  CHECK(waited >= 0.3);
+  CHECK(has_code(host, "VQ-SIDE-0002"));
+  CHECK_FALSE(host.running());
+  CHECK(process_gone(pid));
+  for (const std::string& n : names) {
+    CHECK_FALSE(shm_exists(n));
+  }
+}
+
+// WI-4.304 acceptance test 3.
+TEST_CASE("sidecar: a sidecar printing non-JSON fails with VQ-SIDE-0003", "[metrics][sidecar][fast]") {
+  auto started = sc::SidecarHost::start(fake("garbage"));
+  REQUIRE(started);
+  auto& host = *started.value();
+  REQUIRE(host.configure(geometry(64, 32)));
+  const Pic r(64, 32, 1);
+  const auto rp = r.planes();
+  REQUIRE(host.submit(&rp, rp, {0, 0}));
+  const auto fin = host.finish();
+  REQUIRE_FALSE(fin);
+  CHECK(fin.message().rfind("VQ-SIDE-0003 sidecar fake_mse: protocol error: line is not JSON", 0) == 0);
+  CHECK(has_code(host, "VQ-SIDE-0003"));
+  CHECK_FALSE(host.running());
+}
+
+TEST_CASE("sidecar: an exit is VQ-SIDE-0004 with the stderr tail; frame errors are VQ-SIDE-0005, then 0006",
+          "[metrics][sidecar][fast]") {
+  const Pic r(64, 32, 1);
+  const auto rp = r.planes();
+  {
+    auto started = sc::SidecarHost::start(fake("crash"));
+    REQUIRE(started);
+    auto& host = *started.value();
+    REQUIRE(host.configure(geometry(64, 32)));
+    REQUIRE(host.submit(&rp, rp, {0, 0}));
+    const auto fin = host.finish();
+    REQUIRE_FALSE(fin);
+    CHECK(fin.message() == "VQ-SIDE-0004 sidecar fake_mse exited with status 3; last stderr: fake: out of cheese");
+  }
+  {
+    auto started = sc::SidecarHost::start(fake("errors"));
+    REQUIRE(started);
+    auto& host = *started.value();
+    REQUIRE(host.configure(geometry(64, 32)));
+    std::vector<sc::FrameResult> got;
+    REQUIRE(host.submit(&rp, rp, {0, 0}));
+    REQUIRE(host.submit(&rp, rp, {1, 1}));
+    auto third = host.submit(&rp, rp, {2, 2});
+    REQUIRE(third);
+    REQUIRE(third.value().size() == 1);
+    CHECK(std::isnan(third.value()[0].values.at(0)));
+    const auto fin = host.finish();  // frames 1 and 2 are the second and third consecutive errors
+    REQUIRE_FALSE(fin);
+    CHECK(fin.message() ==
+          "VQ-SIDE-0006 sidecar fake_mse: 3 consecutive frame errors, metric abandoned (last: no score)");
+    size_t warnings = 0;
+    size_t errors = 0;
+    for (const auto& diag : host.diagnostics()) {
+      warnings += diag.code == "VQ-SIDE-0005" && diag.severity == 1 ? 1U : 0U;
+      errors += diag.code == "VQ-SIDE-0006" && diag.severity == 2 ? 1U : 0U;
+    }
+    CHECK(warnings == 3);
+    CHECK(errors == 1);
+    CHECK_FALSE(host.running());
+  }
+  {
+    sc::Manifest m = fake("mse");
+    m.exec = {"/nonexistent/ovt-sidecar-binary"};
+    const auto started = sc::SidecarHost::start(m);
+    REQUIRE_FALSE(started);
+    CHECK(started.message().rfind("VQ-SIDE-0004 ", 0) == 0);
+  }
+}
+
+TEST_CASE("sidecar: no handshake in time is VQ-SIDE-0001", "[metrics][sidecar][fast]") {
+  sc::Manifest m = fake("mse");
+  m.exec = {"/bin/sh", "-c", "sleep 30"};
+  m.handshake_timeout_s = 0.2;
+  const auto started = sc::SidecarHost::start(m);
+  REQUIRE_FALSE(started);
+  CHECK(started.message() == "VQ-SIDE-0001 sidecar fake_mse: no handshake within 0.2 s");
+}
+
+TEST_CASE("sidecar: no configure reply in time is VQ-SIDE-0001", "[metrics][sidecar][fast]") {
+  sc::Manifest m = fake("noconfig");
+  m.handshake_timeout_s = 0.3;
+  auto started = sc::SidecarHost::start(m);
+  REQUIRE(started);
+  auto& host = *started.value();
+  const pid_t pid = host.pid();
+  const auto r = host.configure(geometry(64, 32));
+  REQUIRE_FALSE(r);
+  CHECK(r.message() == "VQ-SIDE-0001 sidecar fake_mse: no configure reply within 0.3 s");
+  CHECK_FALSE(host.running());
+  CHECK(process_gone(pid));
+}
+
+TEST_CASE("sidecar: a map reply naming another object is VQ-SIDE-0003", "[metrics][sidecar][fast]") {
+  auto started = sc::SidecarHost::start(fake("badmap"));
+  REQUIRE(started);
+  auto& host = *started.value();
+  REQUIRE(host.configure(geometry(64, 32)));
+  const std::vector<std::string> names = host.shm_names();
+  CHECK(names.size() == 6);  // ref, dist and map, two slots each
+  const Pic r(64, 32, 1);
+  const auto rp = r.planes();
+  REQUIRE(host.submit(&rp, rp, {0, 0}));
+  const auto fin = host.finish();
+  REQUIRE_FALSE(fin);
+  CHECK(fin.message() == "VQ-SIDE-0003 sidecar fake_mse: protocol error: frame 0: map object mismatch");
+  CHECK_FALSE(host.running());
+  for (const std::string& n : names) {
+    CHECK_FALSE(shm_exists(n));
+  }
 }
