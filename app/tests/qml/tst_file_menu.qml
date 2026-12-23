@@ -154,11 +154,11 @@ TestCase {
         // AT2: a relaunched shell (a fresh engine with its own Project and RecentFiles over the same config
         // directory) lists the file first in File ▸ Open Recent, and triggering it opens the file.
         const path = RecentFiles.entries[0].path
-        const shell = testSetup.launchShell()
-        verify(shell !== null)
+        // The shell is driven through testSetup: the test engine must not hold another engine's objects.
+        verify(testSetup.launchShell())
         compare(testSetup.shellFileCount(), 0)
-        compare(recentTitles(shell)[0], "hevc.mp4")
-        shell.menuBar.actions.trigger(shell.menuBar.actions.recentOpenPrefix + path)
+        compare(testSetup.shellRecentTitles().join("|"), "hevc.mp4||Clear Recent Files")
+        testSetup.shellTrigger(actions.recentOpenPrefix + path)
         compare(testSetup.shellFileCount(), 1)
         testSetup.closeShell()
 

@@ -11,15 +11,19 @@
 #include <QEvent>
 #include <QEventLoop>
 #include <QGuiApplication>
+#include <QMetaObject>
 #include <QObject>
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlEngine>
+#include <QQmlListReference>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QUrl>
+#include <QVariant>
 #include <QtGlobal>
 
 #include <atomic>
@@ -167,18 +171,36 @@ class Setup : public QObject {
 
   // Called by tst_file_menu.qml (WI-1.454c AT2): a relaunch is a fresh shell, a second QQmlApplicationEngine with its
   // own singletons (Project, RecentFiles, Settings, ...) loading Main.qml as main.cpp does, over the same config
-  // directory. Returns its main window, or null when Main.qml does not load.
-  QObject* launchShell() {
+  // directory. The test engine never holds the shell's objects: Qt 6.8's garbage collector then crashes once the
+  // shell's engine is gone (marking compilation units of the deleted engine), so the shell is driven from here.
+  bool launchShell() {
     shell_engine_ = std::make_unique<QQmlApplicationEngine>();
     shell_engine_->addImageProvider(QStringLiteral("rawpreview"), new ovt::app::RawPreviewProvider);
     shell_engine_->setInitialProperties({{QStringLiteral("title"), QStringLiteral("OVT Studio")}});
     shell_engine_->load(QUrl(QStringLiteral("qrc:/qt/qml/OvtStudio/Main.qml")));
-    if (shell_engine_->rootObjects().isEmpty()) {
-      return nullptr;
+    return !shell_engine_->rootObjects().isEmpty();
+  }
+  // The item texts of the relaunched shell's File ▸ Open Recent, as the submenu shows them when it opens.
+  QStringList shellRecentTitles() const {
+    QStringList titles;
+    QObject* recent = shellRecentMenu();
+    if (recent == nullptr) {
+      return titles;
     }
-    QObject* window = shell_engine_->rootObjects().constFirst();
-    QQmlEngine::setObjectOwnership(window, QQmlEngine::CppOwnership);  // the shell's engine owns it, not the test's
-    return window;
+    QMetaObject::invokeMethod(recent, "aboutToShow");
+    const int count = recent->property("count").toInt();
+    for (int i = 0; i < count; ++i) {
+      QQuickItem* item = nullptr;
+      QMetaObject::invokeMethod(recent, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i));
+      titles.push_back(item != nullptr ? item->property("text").toString() : QString());
+    }
+    return titles;
+  }
+  // Triggers an action of the relaunched shell (Actions.trigger), e.g. an Open Recent entry.
+  void shellTrigger(const QString& id) const {
+    if (QObject* actions = shellActions()) {
+      QMetaObject::invokeMethod(actions, "trigger", Q_ARG(QVariant, QVariant(id)));
+    }
   }
   // The relaunched shell's Project.fileCount (its singletons are not the test engine's), or -1 without a shell.
   int shellFileCount() const {
@@ -239,6 +261,35 @@ class Setup : public QObject {
   }
 
  private:
+  [[nodiscard]] QObject* shellActions() const {
+    if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
+      return nullptr;
+    }
+    auto* menu_bar = shell_engine_->rootObjects().constFirst()->property("menuBar").value<QObject*>();
+    return menu_bar != nullptr ? menu_bar->property("actions").value<QObject*>() : nullptr;
+  }
+  [[nodiscard]] QObject* shellRecentMenu() const {
+    if (shell_engine_ == nullptr || shell_engine_->rootObjects().isEmpty()) {
+      return nullptr;
+    }
+    auto* menu_bar = shell_engine_->rootObjects().constFirst()->property("menuBar").value<QObject*>();
+    const QQmlListReference menus(menu_bar, "menus");
+    QObject* file = menus.isValid() && menus.count() > 0 ? menus.at(0) : nullptr;
+    if (file == nullptr) {
+      return nullptr;
+    }
+    const int count = file->property("count").toInt();
+    for (int i = 0; i < count; ++i) {
+      QQuickItem* item = nullptr;
+      QMetaObject::invokeMethod(file, "itemAt", Q_RETURN_ARG(QQuickItem*, item), Q_ARG(int, i));
+      auto* sub = item != nullptr ? item->property("subMenu").value<QObject*>() : nullptr;
+      if (sub != nullptr && sub->property("title").toString() == QStringLiteral("Open Recent")) {
+        return sub;
+      }
+    }
+    return nullptr;
+  }
+
   static std::vector<std::uint8_t> syntax_index() {
     using namespace ovt::fb;
     const std::vector<std::uint8_t> bytes = ovt::app::testing::build_index(ovt::app::testing::gop60(2, 1500), 1, 90000);
