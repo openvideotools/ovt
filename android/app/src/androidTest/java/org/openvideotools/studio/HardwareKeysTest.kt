@@ -30,13 +30,14 @@ class HardwareKeysTest {
     fun keymapShortcutsEscapeAndCtrlOReachQt() {
         val picker = PickerMonitor().also { instrumentation.addMonitor(it) }
         try {
+            keys.wakeScreen()
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 var activity: MainActivity? = null
                 scenario.onActivity { activity = it }
                 val main = activity!!
                 waitUntil("Qt has started") { main.qtStarted }
                 waitUntil("the shell is ready") { main.shellValue("dialogOpen") == false }
-                keys.prepare(main)
+                keys.awaitFocus(main)
 
                 // "?" (Shift+/) is help.keyboardMap: the Keyboard map opens.
                 keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, SHIFT)

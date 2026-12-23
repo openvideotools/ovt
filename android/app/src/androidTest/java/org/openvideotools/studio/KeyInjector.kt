@@ -16,15 +16,20 @@ import android.view.KeyEvent
  * On the Pixel Fold, Instrumentation.sendKeySync's events never reached the Activity while `adb shell input` did:
  * sendKeySync ignores UiAutomation.injectInputEvent's result, and the system refuses an injection into a window the
  * test does not own, such as the keyguard of a screen that went off during the run, or a window that has not taken
- * the input focus yet. [prepare] wakes the screen, dismisses the keyguard and waits until the Activity's window has
- * the focus; [inject] fails the test when the system refuses an event, naming the window that had the focus.
+ * the input focus yet. [wakeScreen] wakes the screen and dismisses the keyguard before the launch, [awaitFocus] waits
+ * until the Activity's window has the focus; [inject] fails the test when the system refuses an event, naming the window that had the focus.
  */
 internal class KeyInjector(
     private val instrumentation: Instrumentation,
 ) {
-    fun prepare(activity: MainActivity) {
+    /** Before ActivityScenario.launch: with the display off the Activity never shows, and Qt never attaches. */
+    fun wakeScreen() {
         shell("input keyevent KEYCODE_WAKEUP")
         shell("wm dismiss-keyguard")
+    }
+
+    /** After the launch: waits until the Activity's window has the input focus. */
+    fun awaitFocus(activity: MainActivity) {
         val deadline = System.nanoTime() + FOCUS_TIMEOUT_NS
         while (true) {
             var focused = false
