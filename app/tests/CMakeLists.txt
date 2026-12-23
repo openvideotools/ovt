@@ -34,6 +34,7 @@ add_executable(
   ../src/stream_session.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
+  models/test_stats_csv_identity.cpp
   models/test_fb_reflection.cpp
   models/test_selection_info_model.cpp
   ../src/models/selection_info_model.cpp
@@ -91,6 +92,7 @@ add_executable(
   ../src/models/bookmarks_model.cpp
   ../src/models/frame_analysis_store.cpp
   ../src/models/stats_aggregator.cpp
+  ../../core/src/analysis/stats_csv.cpp
   ../../core/src/model/yuview_csv.cpp
   ../src/dock/dock_model.cpp)
 set_target_properties(ovt_tests_app_models PROPERTIES AUTOMOC ON)

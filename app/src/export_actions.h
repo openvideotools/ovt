@@ -4,7 +4,8 @@
 // File ▸ Export (chapter 11 §11.2.3, WI-2.488): the Export ▸ items and the Export dialog, each wired to a core
 // exporter so the GUI formats no number itself. ExportActions is the QML singleton `ExportActions`.
 //   Frame as PNG (SDR/HDR)  VideoSurface::export_png SdrPng8 / HdrPng16 (§10.8) via PictureHost::requestPngExport.
-//   Statistics CSV          the Statistics panel's own Export CSV (the WI-0.089 YUView CSV of the panel's scope).
+//   Statistics CSV          the Statistics panel's own Export CSV (the §12.2.20 statistics CSV of the panel's
+//                           scope, WI-2.524a; SPEC-ASSUMPTION(#1288)).
 //   Syntax / Container JSON ovt_fb_to_json(pretty) of ovt_stream_unit_syntax (SyntaxNode) / ovt_container_tree.
 //   Selected Unit bytes     ovt_stream_extract of the unit in `ovt extract`'s default framing (annexb / obu).
 //   Plane, Metrics          disabled: ovt_picture_export_plane is WI-2.488b; metrics export is WI-3.450.

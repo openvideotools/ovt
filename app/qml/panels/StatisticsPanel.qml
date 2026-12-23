@@ -4,7 +4,8 @@
 // Statistics panel (chapter 11 §11.3.12, WI-2.485): distributions of block sizes, prediction kinds, modes, QP, transform
 // sizes and types, reference usage, partitions and motion vectors over a frame, the Selection rectangle or a range of
 // frames, as a chart (Qt Graphs 2D, StatisticsCharts.qml, where the module exists) and the table beside it. All numbers
-// come from StatisticsModel (C++ StatsAggregator over the FrameAnalysis grids); the CSV is the core's YUView exporter.
+// come from StatisticsModel (C++ StatsAggregator over the FrameAnalysis grids); the CSV is the `ovt stats` CSV of the
+// core writer (WI-2.524a, SPEC-ASSUMPTION(#1288)).
 // Frames without an analysis are analysed first, one job at a time, and the table follows each arrival.
 
 import QtQuick
@@ -167,7 +168,7 @@ Item {
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "exportPathField"
                 Layout.fillWidth: true
-                placeholderText: qsTr("YUView statistics CSV file")
+                placeholderText: qsTr("Statistics CSV file")
                 text: decodeURIComponent(StandardPaths.writableLocation(StandardPaths.DocumentsLocation).toString()
                                          .replace(/^file:\/\//, "")) + "/ovt-statistics.csv"
                 Accessible.name: "File path"
