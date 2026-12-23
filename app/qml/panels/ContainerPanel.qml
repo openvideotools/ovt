@@ -4,8 +4,8 @@
 // Container panel (chapter 11 §11.3.7, FR-GUI-015; WI-1.460a): the Boxes view. Left, the box tree (fourcc, offset,
 // size, version/flags, description, ⚠ count), expanded lazily: opening a box that is not decoded yet runs
 // ovt_container_expand for that box (a spinner shows meanwhile) and then opens it; `mdat` is never opened. A box
-// click selects its bytes (Hex highlights them). The Field table arrives with WI-1.460b and the derived tabs
-// (Tracks, Samples, Edit list, Fragments, Encryption, HDR) with WI-1.460c/d; until then the panel has no tab bar.
+// click selects its bytes, a field click (Field table, right; WI-1.460b) its bits: Hex highlights them at file
+// offsets. The derived tabs (Tracks, Samples, Edit list, Fragments, Encryption, HDR) come with WI-1.460c/d.
 
 import QtQuick
 import QtQuick.Controls
@@ -19,12 +19,14 @@ Item {
     property string panelId: "container"
     readonly property alias boxes: boxes
     readonly property alias boxTree: boxTree
+    readonly property alias fieldTree: fieldTree
 
     objectName: "containerPanel"
     implicitHeight: 300
     Accessible.name: "Container"
 
     readonly property var boxColumnWidths: [150, 96, 96, 92, 260, 44]
+    readonly property var fieldColumnWidths: [170, 200, 80, 150]
     readonly property var severityColor: ["", "#c58a00", OvtStyle.error, OvtStyle.error]
 
     ContainerTreeModel {
@@ -63,7 +65,10 @@ Item {
     }
 
     ColumnLayout {
-        anchors.fill: parent
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: fieldPane.left
         visible: boxes.state === "ready"
         spacing: 0
 
@@ -184,6 +189,117 @@ Item {
                         panel.openBox(activeRow)
                     event.accepted = true
                 }
+            }
+        }
+    }
+
+    // Right: the Field table of the current box, with the "hex" and "payload" buttons (WI-1.460b).
+    ColumnLayout {
+        id: fieldPane
+
+        anchors.top: parent.top
+        anchors.bottom: parent.bottom
+        anchors.right: parent.right
+        width: Math.min(420, panel.width / 2)
+        visible: boxes.state === "ready"
+        spacing: OvtStyle.spacing
+
+        Label {
+            Layout.fillWidth: true
+            Layout.leftMargin: 4
+            text: boxes.currentPath.length > 0 ? boxes.currentPath : qsTr("Select a box to see its fields.")
+            color: boxes.currentPath.length > 0 ? OvtStyle.text : OvtStyle.textMuted
+            elide: Text.ElideMiddle
+        }
+
+        Label {
+            Layout.leftMargin: 4
+            visible: boxes.fields.undecoded
+            text: qsTr("fields: not decoded (unknown box)")
+            color: OvtStyle.textMuted
+        }
+
+        TreeView {
+            id: fieldTree
+
+            objectName: "containerFieldTable"
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            clip: true
+            reuseItems: true
+            boundsBehavior: Flickable.StopAtBounds
+            model: boxes.fields
+            columnWidthProvider: column => panel.fieldColumnWidths[column]
+            rowHeightProvider: () => OvtStyle.minHitTarget
+            ScrollBar.vertical: ScrollBar {}
+            ScrollBar.horizontal: ScrollBar {}
+
+            delegate: Rectangle {
+                id: fieldCell
+
+                required property TreeView treeView
+                required property bool expanded
+                required property bool hasChildren
+                required property int depth
+                required property int row
+                required property int column
+                required property string display
+                required property string path
+
+                readonly property bool selected: Selection.containerField && path === Selection.fieldPath
+                implicitWidth: 80
+                implicitHeight: OvtStyle.minHitTarget
+                color: selected ? OvtStyle.highlight : "transparent"
+
+                Row {
+                    anchors.fill: parent
+                    anchors.leftMargin: fieldCell.column === 0 ? 4 + fieldCell.depth * 14 : 4
+                    spacing: 2
+
+                    Label {
+                        width: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: fieldCell.column === 0
+                        text: fieldCell.hasChildren ? (fieldCell.expanded ? "▾" : "▸") : ""
+                        color: OvtStyle.textMuted
+                        TapHandler {
+                            onTapped: fieldCell.treeView.toggleExpanded(fieldCell.row)
+                        }
+                    }
+                    Label {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width - 18
+                        elide: Text.ElideRight
+                        text: fieldCell.display
+                        color: fieldCell.selected ? OvtStyle.highlightedText : OvtStyle.text
+                    }
+                }
+                TapHandler {
+                    onTapped: boxes.fields.select(fieldTree.modelIndex(Qt.point(0, fieldCell.row)), panel.panelId)
+                    onDoubleTapped: fieldCell.treeView.toggleExpanded(fieldCell.row)
+                }
+            }
+        }
+
+        RowLayout {
+            Layout.margins: OvtStyle.spacing
+            spacing: OvtStyle.spacing
+            visible: boxes.currentPath.length > 0
+
+            Button {
+                objectName: "containerHexButton"
+                implicitHeight: OvtStyle.hitHeight(this)
+                text: qsTr("hex ▸")
+                onClicked: boxes.showBoxInHex(panel.panelId)
+                Accessible.name: "Show the box in Hex"
+            }
+            Button {
+                objectName: "containerPayloadButton"
+                implicitHeight: OvtStyle.hitHeight(this)
+                visible: boxes.payloadSize > 0
+                text: qsTr("raw payload %1 B ▸").arg(boxes.payloadSize)
+                onClicked: boxes.showPayloadInHex(panel.panelId)
+                Accessible.name: "Show the undecoded payload in Hex"
             }
         }
     }
