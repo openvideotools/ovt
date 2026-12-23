@@ -320,6 +320,39 @@ TestCase {
         compare(FrameNavigator.position, 5)
     }
 
+    // The Container panel's field table claims ← / → the same way: they open and close the active field (WI-1.460).
+    function test_containerFieldTableArrowsDoNotStep() {
+        const panel = createTemporaryObject(containerComponent, testCase, { height: 700 })
+        verify(panel !== null)
+        tryCompare(panel.boxes, "state", "ready")
+        // Step first: a frame selection makes the box holding its bytes current, which would replace tkhd's fields.
+        verify(FrameNavigator.goToPosition(4))
+        verify(panel.boxes.selectByPath("moov/trak/tkhd", "test"))
+        verify(panel.boxes.fields.fieldCount > 0)
+        const fields = panel.boxes.fields
+        let field = null
+        for (let r = 0; r < fields.rowCount() && field === null; ++r) {
+            if (fields.hasChildren(fields.index(r, 0)))
+                field = fields.index(r, 0)
+        }
+        verify(field !== null, "tkhd has a field with children")
+        tryVerify(function () { return panel.fieldTree.rowAtIndex(field) >= 0 })
+        const row = panel.fieldTree.rowAtIndex(field)
+        panel.fieldTree.activeRow = row
+        panel.fieldTree.forceActiveFocus()
+        tryVerify(function () { return panel.fieldTree.activeFocus })
+        verify(!panel.fieldTree.isExpanded(row))
+        keyClick(Qt.Key_Right)
+        tryVerify(function () { return panel.fieldTree.isExpanded(row) })
+        keyClick(Qt.Key_Left)
+        tryVerify(function () { return !panel.fieldTree.isExpanded(row) })
+        compare(FrameNavigator.position, 4)
+        // With no active field the key is the window's again.
+        panel.fieldTree.activeRow = -1
+        keyClick(Qt.Key_Right)
+        compare(FrameNavigator.position, 5)
+    }
+
     function test_syntaxTreeArrowsExpandAndCollapse() {
         const panel = createTemporaryObject(syntaxComponent, testCase)
         verify(panel !== null)

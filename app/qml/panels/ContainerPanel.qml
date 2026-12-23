@@ -279,10 +279,35 @@ Item {
             reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
             model: boxes.fields
+            property int activeRow: -1
             columnWidthProvider: column => panel.fieldColumnWidths[column]
             rowHeightProvider: () => OvtStyle.minHitTarget
             ScrollBar.vertical: ScrollBar {}
             ScrollBar.horizontal: ScrollBar {}
+
+            // As in the Boxes tree: ← / → collapse and expand the active field and are claimed from the window's Next /
+            // Previous frame shortcut while the table has focus (§11.4.3, WI-1.469).
+            Keys.onShortcutOverride: event => {
+                if (activeRow >= 0 && event.modifiers === Qt.NoModifier
+                        && (event.key === Qt.Key_Left || event.key === Qt.Key_Right))
+                    event.accepted = true
+            }
+            Keys.onPressed: event => {
+                if (activeRow < 0 || event.modifiers !== Qt.NoModifier)
+                    return
+                if (event.key === Qt.Key_Left) {
+                    collapse(activeRow)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_Right) {
+                    expand(activeRow)
+                    event.accepted = true
+                }
+            }
+            onModelChanged: activeRow = -1
+            Connections {
+                target: boxes.fields
+                function onModelReset() { fieldTree.activeRow = -1 }
+            }
 
             delegate: Rectangle {
                 id: fieldCell
@@ -325,7 +350,11 @@ Item {
                     }
                 }
                 TapHandler {
-                    onTapped: boxes.fields.select(fieldTree.modelIndex(Qt.point(0, fieldCell.row)), panel.panelId)
+                    onTapped: {
+                        fieldTree.activeRow = fieldCell.row
+                        fieldTree.forceActiveFocus()
+                        boxes.fields.select(fieldTree.modelIndex(Qt.point(0, fieldCell.row)), panel.panelId)
+                    }
                     onDoubleTapped: fieldCell.treeView.toggleExpanded(fieldCell.row)
                 }
             }
