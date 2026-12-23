@@ -17,6 +17,7 @@ fetched so that the three conformance streams join the five seeds):
 
 ```sh
 export OVT_CORPORA_DIR="$PWD/build/corpora"  # the fetcher and the tests read the same cache
+export OVT_REQUIRE_CORPORA=1  # a missing stream fails instead of skipping
 python3 tools/fetch_corpora.py --ids jvt_BA1_Sony_D,jctvc_AMP_A_Samsung_7,jctvc_WPP_A_ericsson_MAIN10_2
 cmake --build --preset macos-arm64-debug --target ovt_tests_decode
 build/macos-arm64-debug/core/tests/decode/ovt_tests_decode "decode_hw_vs_sw*" 2>&1 | grep -E "hw_vs_sw|FAILED|passed|failed|skipped"

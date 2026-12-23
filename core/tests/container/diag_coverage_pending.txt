@@ -214,3 +214,8 @@ CNT-EBML-0002
 CNT-EBML-0003
 CNT-EBML-0004
 CNT-EBML-0005
+
+# matroska_model_test.cpp (WI-4.202): the model-level EBML findings need synthetic files, not isobmff-broken ones
+CNT-EBML-0006
+CNT-EBML-0007
+CNT-EBML-0008

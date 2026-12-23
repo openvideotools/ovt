@@ -148,17 +148,26 @@ Item {
 
     // Main-window hosts are what the HDR monitor window follows. Later than onCompleted: PicturePanel sets `monitor`
     // in the Loader's onLoaded.
+    // The same host is what File ▸ Export ▸ Frame as PNG exports (WI-2.488).
     function syncMonitorSource() {
         if (view.secondary)
             return
-        if (view.monitor)
+        if (view.monitor) {
             HdrMonitor.unregisterSource(host)
-        else
+            if (ExportActions.pictureHost === host)
+                ExportActions.pictureHost = null
+        } else {
             HdrMonitor.registerSource(host)
+            ExportActions.pictureHost = host
+        }
     }
     onMonitorChanged: syncMonitorSource()
     Component.onCompleted: Qt.callLater(view.syncMonitorSource)
-    Component.onDestruction: HdrMonitor.unregisterSource(host)
+    Component.onDestruction: {
+        HdrMonitor.unregisterSource(host)
+        if (ExportActions.pictureHost === host)
+            ExportActions.pictureHost = null
+    }
 
     EmptyState {
         id: emptyState
