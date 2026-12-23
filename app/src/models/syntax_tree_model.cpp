@@ -12,6 +12,7 @@
 #include <utility>
 
 #include "models/syntax_glossary.h"
+#include "stream_session.h"
 
 namespace ovt::app {
 
@@ -256,6 +257,29 @@ void SyntaxTreeModel::setHandle(std::shared_ptr<const StreamIndexHandle> handle)
 
 void SyntaxTreeModel::setSyntaxSource(SyntaxSource source) {
   source_ = std::move(source);
+  if (source_ && unit_ >= 0 && !tree_) {  // the unit shown had no tree until now
+    show(load(unit_), unit_);
+  }
+}
+
+void SyntaxTreeModel::setSessions(QObject* sessions) {
+  if (sessions_ == sessions) {
+    return;
+  }
+  if (sessions_ != nullptr) {
+    disconnect(sessions_, nullptr, this, nullptr);
+  }
+  sessions_ = sessions;
+  auto* streams = qobject_cast<StreamSessions*>(sessions_);
+  if (streams != nullptr) {
+    const auto follow = [this, streams] { setSyntaxSource(streams->activeSyntaxSource()); };
+    connect(streams, &StreamSessions::activeChanged, this, follow);
+    connect(streams, &StreamSessions::indexReady, this, follow);
+    setSyntaxSource(streams->activeSyntaxSource());
+  } else {
+    setSyntaxSource({});
+  }
+  Q_EMIT sessionsChanged();
 }
 
 void SyntaxTreeModel::setTree(std::shared_ptr<const SyntaxTree> tree, int unit_index) {
