@@ -5,7 +5,7 @@
 # Android emulator smoke test (chapter 13 §13.7.1 row android-emulator-smoke, WI-0.035). Runs against a booted
 # emulator or device that `adb` can see; the CI job starts the emulator and calls this script.
 #
-#   tools/android/smoke.sh --apk <foss-x86_64.apk> --out <dir> [--cli <ovt>] [--sample <mini.mp4>] [--libdir <dir with libovt_core.so, libc++_shared.so, ...>]
+#   tools/android/smoke.sh --apk <foss-x86_64.apk> --out <dir> [--cli <ovt>] [--sample <mini.mp4>] [--libdir <dir with libovt_core.so, libc++_shared.so, ...>] [--symbols <dir>[:<dir>...]]
 #
 # Checks, in order (any failure exits 1 after printing the logcat excerpt that explains it):
 #   1. adb install of the APK and `am start` of MainActivity;
@@ -19,8 +19,10 @@
 #      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
 #      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
 #      OVT_SMOKE_PICTURE_SELFTEST=0 skips the step.
-# The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. No secrets,
-# no network.
+# The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. When the
+# self-check hangs it also receives threads.txt, the native and Java stacks of every app thread. Crash and hang stacks
+# are symbolised from unstripped copies of the app's libraries found under the --symbols directories (matched by name
+# and GNU build ID; needs llvm-symbolizer from the NDK in android/local.properties, or on PATH). No secrets, no network.
 #
 # SPEC-ASSUMPTION(#486): chapter 13 §13.7.1 asks for `ovt info mini.mp4` to exit 0, but the CLI of this tree has no
 # `info` subcommand yet (chapter 12 WI-1.5xx). Until it has one the script runs `ovt --version` and prints a notice;
@@ -35,7 +37,7 @@ ACTIVITY="$PKG/org.openvideotools.studio.MainActivity"
 REMOTE_DIR="/data/local/tmp/ovt-smoke"
 APP_TEXT="OVT Studio"
 
-apk="" out="" cli="" sample="" libdir=""
+apk="" out="" cli="" sample="" libdir="" symbols=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --apk) apk="$2"; shift ;;
@@ -43,6 +45,7 @@ while [ $# -gt 0 ]; do
     --cli) cli="$2"; shift ;;
     --sample) sample="$2"; shift ;;
     --libdir) libdir="$2"; shift ;;
+    --symbols) symbols="$2"; shift ;;
     -h|--help) sed -n '6,12p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -71,6 +74,13 @@ excerpt() {
     if [ -n "$pid" ]; then grep -E "^[0-9-]+ [0-9:.]+ +$pid " "$out/logcat.txt" || true; fi
   } | grep -vE 'RuntimeInit|Using default boot image|Leaving lock profiling|Calling main entry|Shutting down VM|AppsFilter' |
     sort -u | tail -n 80 || true
+  # The tombstone in its own order (the excerpt above is sorted and cut), symbolised where the libraries allow.
+  if grep -q ' F DEBUG  ' "$out/logcat.txt"; then
+    echo "---- last native crash report (tombstone lines in order) ----"
+    grep ' F DEBUG  ' "$out/logcat.txt" | sed 's/^.* F DEBUG   *: //' | tail -n 140 > "$out/tombstone.txt" || true
+    grep -vE '^ +#[0-9]+ pc .*/apex/com\.android\.art/' "$out/tombstone.txt" || true
+    symbolise < "$out/tombstone.txt"
+  fi
   echo "---- window dump (text/content-desc/class of every node) ----"
   if [ -f "$out/window.xml" ]; then
     grep -oE '(class|text|content-desc)="[^"]*"' "$out/window.xml" | paste -sd' ' | fold -w 200 | head -n 20 || true
@@ -80,6 +90,78 @@ excerpt() {
   echo "---- top activity ----"
   adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 3 || true
   echo "---- end of excerpt (full log: $out/logcat.txt) ----"
+}
+
+# llvm-symbolizer of the NDK named in android/local.properties, else the one on PATH, else nothing.
+symbolizer() {
+  local ndk=""
+  if [ -f android/local.properties ]; then ndk="$(sed -n 's/^ndk.dir=//p' android/local.properties)"; fi
+  if [ -n "$ndk" ] && [ -x "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-symbolizer" ]; then
+    echo "$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-symbolizer"
+  else
+    command -v llvm-symbolizer || true
+  fi
+}
+
+# Reads backtrace lines ("#05 pc 00000000005cd8ae  /data/app/.../libQt6Quick_x86_64.so (BuildId: 0a31...)") on stdin
+# and prints function and source line for each frame whose library has an unstripped copy with the same build ID
+# under one of the --symbols directories.
+symbolise() {
+  local tool
+  tool="$(symbolizer)"
+  if [ -z "$symbols" ] || [ -z "$tool" ]; then
+    echo "(not symbolised: no --symbols directories or no llvm-symbolizer)"
+    cat > /dev/null
+    return 0
+  fi
+  echo "---- symbolised frames (--symbols $symbols) ----"
+  local line frame pc path id lib copy dir found stripped
+  local -A copies=()
+  while IFS= read -r line; do
+    read -r frame _ pc path _ <<< "$line"
+    case "$frame" in '#'[0-9]*) ;; *) continue ;; esac
+    case "$path" in /data/app/*.so) ;; *) continue ;; esac
+    lib="$(basename "$path")"
+    id="$(sed -n 's/.*(BuildId: \([0-9a-f]*\)).*/\1/p' <<< "$line")"
+    if [ -z "${copies[$lib]+set}" ]; then
+      # A copy with a symbol table first (the APK's are stripped of it but keep the build ID and .dynsym).
+      found="" stripped=""
+      IFS=: read -ra dirs <<< "$symbols"
+      for dir in "${dirs[@]}"; do
+        [ -d "$dir" ] || continue
+        while IFS= read -r copy; do
+          if [ -n "$id" ] && ! readelf -n "$copy" 2> /dev/null | grep -qi "Build ID: $id"; then continue; fi
+          if readelf -S "$copy" 2> /dev/null | grep -q '\.symtab'; then found="$copy"; break; fi
+          [ -n "$stripped" ] || stripped="$copy"
+        done < <(find "$dir" -name "$lib" -type f 2> /dev/null)
+        [ -n "$found" ] && break
+      done
+      copies[$lib]="${found:-$stripped}"
+    fi
+    copy="${copies[$lib]}"
+    if [ -n "$copy" ]; then
+      echo "$frame $lib+0x$pc: $("$tool" --obj="$copy" --demangle --inlining --relative-address "0x$pc" 2> /dev/null | paste -sd' ')"
+    else
+      echo "$frame $lib+0x$pc: (no copy with build ID $id)"
+    fi
+  done
+}
+
+# The native and Java stacks of every thread of a live app process, for a hang. debuggerd needs root, which the CI
+# emulator's userdebug image grants (adb root); on a user build this prints why it could not.
+dump_threads() {
+  local pid="$1"
+  echo "---- stacks of every thread of the app (pid $pid) ----"
+  if ! adb root > /dev/null 2>&1 || ! timeout 30 adb wait-for-device; then
+    echo "(adb root failed: no thread stacks)"
+    return 0
+  fi
+  { adb shell debuggerd -b "$pid" 2>&1 || true; adb shell debuggerd -j "$pid" 2>&1 || true; } | tr -d '\r' > "$out/threads.txt"
+  # The main (UI) thread and Qt's thread first: the two that can wait on each other.
+  awk '/^"(main|qtMainLoopThread)"|^"[^"]*" .*(tid=|sysTid=)/ { keep = ($0 ~ /^"(main|qtMainLoopThread)"/) } keep' \
+    "$out/threads.txt" | head -n 160 || true
+  echo "(all threads: $out/threads.txt, $(grep -c '^"' "$out/threads.txt" || true) thread headers)"
+  grep -E '^ +#[0-9]+ pc ' "$out/threads.txt" | symbolise | head -n 200 || true
 }
 
 echo "== 1. install and launch"
@@ -183,6 +265,10 @@ else
     sleep 2
   done
   stop_stream
+  if [ "$done_line" = 0 ] && [ "$offline" = 0 ]; then
+    hung_pid="$(adb shell pidof "$PKG" 2> /dev/null | tr -d '\r' | awk '{print $1}')" || hung_pid=""
+    if [ -n "$hung_pid" ]; then dump_threads "$hung_pid"; fi
+  fi
   grep -o 'OVT: picture-selftest.*' "$out/logcat.txt" > "$out/selftest.txt" || true
   cat "$out/selftest.txt"
   echo "---- renderer messages (libplacebo via stderr) ----"

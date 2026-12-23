@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
     /** True only inside a finishing onDestroy (issue #614). */
     private var keepQtAlive = false
 
-    /** True once the QML root is READY: QtQuickView.setProperty needs the root (WI-A.451). */
+    /** True once the QML root is READY: ShellBridge writes need the root (WI-A.451). */
     @Volatile
     private var shellReady = false
 
@@ -232,10 +232,10 @@ class MainActivity : AppCompatActivity() {
         }
         if (shellReady) {
             val density = resources.displayMetrics.density.toDouble()
-            qtView.setProperty(SHELL_INSET_LEFT_PROPERTY, bars.left / density)
-            qtView.setProperty(SHELL_INSET_TOP_PROPERTY, bars.top / density)
-            qtView.setProperty(SHELL_INSET_RIGHT_PROPERTY, bars.right / density)
-            qtView.setProperty(SHELL_INSET_BOTTOM_PROPERTY, bars.bottom / density)
+            ShellBridge.setDouble(SHELL_INSET_LEFT_PROPERTY, bars.left / density)
+            ShellBridge.setDouble(SHELL_INSET_TOP_PROPERTY, bars.top / density)
+            ShellBridge.setDouble(SHELL_INSET_RIGHT_PROPERTY, bars.right / density)
+            ShellBridge.setDouble(SHELL_INSET_BOTTOM_PROPERTY, bars.bottom / density)
         }
     }
 
@@ -311,7 +311,14 @@ class MainActivity : AppCompatActivity() {
      * Android string resource.
      */
     private fun exposeShellTitle() {
-        val title = qtView.getProperty<String?>(SHELL_TITLE_PROPERTY)
+        // Read on the Qt thread (ShellBridge): QtQuickView.getProperty raced the Qt thread and crashed the app.
+        val view = qtView
+        ShellBridge.readString(SHELL_TITLE_PROPERTY) { title ->
+            runOnUiThread { if (!isDestroyed && view === qtView) showShellTitle(title) }
+        }
+    }
+
+    private fun showShellTitle(title: String?) {
         if (title.isNullOrEmpty()) {
             Log.w(TAG, "OVT: the QML root has no '$SHELL_TITLE_PROPERTY' property; no accessibility title")
             return
@@ -344,7 +351,7 @@ class MainActivity : AppCompatActivity() {
         val restore = pendingRestore
         pendingRestore = null
         Log.i(TAG, "OVT: restoring saved GUI state: ${restore?.length ?: 0} chars")
-        qtView.setProperty(SHELL_RESTORE_PROPERTY, restore ?: NO_SAVED_STATE)
+        ShellBridge.setString(SHELL_RESTORE_PROPERTY, restore ?: NO_SAVED_STATE)
     }
 
     /** Called by Qt (any thread) with the state the QML root published. */
@@ -391,7 +398,7 @@ class MainActivity : AppCompatActivity() {
     @VisibleForTesting
     internal fun applyUiStateForTest(json: String) {
         check(shellReady) { "the QML root is not READY" }
-        qtView.setProperty(SHELL_RESTORE_PROPERTY, json)
+        ShellBridge.setString(SHELL_RESTORE_PROPERTY, json)
     }
 
     /**
@@ -406,7 +413,10 @@ class MainActivity : AppCompatActivity() {
         val host = qtView.parent as View
         val density = resources.displayMetrics.density.toDouble()
 
-        fun insetPx(name: String): Int = ((qtView.getProperty<Number?>(name)?.toDouble() ?: 0.0) * density).roundToInt()
+        fun insetPx(name: String): Int {
+            val dp = ShellBridge.readNumber(name, TEST_READ_TIMEOUT_MS)
+            return ((if (dp.isNaN()) 0.0 else dp) * density).roundToInt()
+        }
         return ShellGeometry(
             viewLeft = location[0],
             viewTop = location[1],
@@ -481,7 +491,7 @@ class MainActivity : AppCompatActivity() {
     private fun pushWindowWidth(config: Configuration) {
         Log.i(TAG, "OVT: configuration screenWidthDp=${config.screenWidthDp} shellReady=$shellReady")
         if (shellReady && config.screenWidthDp != Configuration.SCREEN_WIDTH_DP_UNDEFINED) {
-            qtView.setProperty(SHELL_WIDTH_PROPERTY, config.screenWidthDp)
+            ShellBridge.setInt(SHELL_WIDTH_PROPERTY, config.screenWidthDp)
         }
     }
 
@@ -586,6 +596,9 @@ class MainActivity : AppCompatActivity() {
 
         /** Root property of AndroidShell.qml holding the product name it displays. */
         const val SHELL_TITLE_PROPERTY = "productName"
+
+        /** How long a test hook waits for the Qt thread to answer a ShellBridge read. */
+        const val TEST_READ_TIMEOUT_MS = 5000
 
         /** Root property of AndroidShell.qml taking Configuration.screenWidthDp (WI-A.451). */
         const val SHELL_WIDTH_PROPERTY = "configurationWidthDp"
