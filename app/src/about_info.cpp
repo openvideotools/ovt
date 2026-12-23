@@ -64,7 +64,7 @@ QVariantList AboutInfo::plugins() {
 }
 
 QString AboutInfo::versionLine() {
-  return QStringLiteral(OVT_PRODUCT_NAME_VALUE " ") + QString::fromLatin1(OVT_VERSION_FULL);
+  return QString::fromLatin1(OVT_PRODUCT_NAME_VALUE " " OVT_VERSION_FULL);
 }
 
 QString AboutInfo::versionText() {

@@ -154,6 +154,8 @@ if(OVT_MOCK_PLUGIN_ROOT AND _ovt_mock_plugins)
   add_dependencies(ovt_tests_app_models ${_ovt_mock_plugins})
   target_compile_definitions(ovt_tests_app_models PRIVATE OVT_HAVE_MOCK_PLUGIN=1)
 endif()
+# about_info.cpp prints the product name (app/CMakeLists.txt defines it for ovt_studio only).
+target_compile_definitions(ovt_tests_app_models PRIVATE "OVT_PRODUCT_NAME_VALUE=\"${OVT_PRODUCT_NAME}\"")
 set(_ovt_models_env "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
 if(OVT_MOCK_PLUGIN_ROOT)
   list(APPEND _ovt_models_env "OVT_PLUGIN_PATH=path_list_append:${OVT_MOCK_PLUGIN_ROOT}/mock")
