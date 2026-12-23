@@ -145,7 +145,7 @@ struct ParsedMovie {
   std::vector<std::string> brands;                   // ftyp major + compatible brands (deduplicated, in file order)
   std::vector<const BoxNodeT*> moofs;                // top-level moof nodes in file order (fragment timeline input, §8.4.3)
   std::vector<DiagnosticT> diagnostics;              // walk-time (Quick level) diagnostics, §8.5
-  const BoxNodeT* find(std::string_view path) const; // "moov/trak[0]/mdia/minf/stbl/stsz"; nullptr when absent
+  const BoxNodeT* find(std::string_view path) const; // "moov/trak[0]/mdia/minf/stbl/stsz"; nullptr when absent. Canonical paths write [k] only where siblings share the fourcc (chapter 11 §11.4.1, #1258); an explicit [0] on a fourcc that occurs once is accepted too: "trak" and "trak[0]" name the same box
 };
 }
 ```
