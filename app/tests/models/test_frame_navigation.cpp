@@ -47,7 +47,7 @@ namespace {
 std::vector<SyntheticFrame> ibbp(int hidden_decode_index = -1) {
   std::vector<SyntheticFrame> frames;
   for (int gop = 0; gop < 3; ++gop) {
-    const std::int64_t base = gop * 6;
+    const std::int64_t base = static_cast<std::int64_t>(gop) * 6;
     frames.push_back({base, 5000, 20, true, 0, FrameType::I});
     frames.push_back({base + 3, 800, 26, false, 0, FrameType::P});
     frames.push_back({base + 1, 300, 30, false, 1, FrameType::B});
@@ -302,7 +302,7 @@ TEST_CASE("FrameNavigator: moves over a real .mp4 in both orders", "[fast][gui][
 
 TEST_CASE("FrameNavigator: the toolbar frame box goes to a position", "[fast][gui][navigate][open]") {
   OpenFile f(container_clip("h264.mp4"));
-  QSignalSpy changed(&f.navigator, &FrameNavigator::stateChanged);
+  const QSignalSpy changed(&f.navigator, &FrameNavigator::stateChanged);
   CHECK(f.navigator.goToPosition(5));
   CHECK(f.navigator.position() == 5);
   CHECK_FALSE(f.navigator.goToPosition(5));  // already there

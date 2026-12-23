@@ -51,7 +51,7 @@ void FrameNavigator::on_active_changed() {
   Q_EMIT stateChanged();
 }
 
-bool FrameNavigator::handles(const QString& action_id) const {
+bool FrameNavigator::handles(const QString& action_id) {
   return parse_move(action_id.toStdString()).has_value();
 }
 
@@ -90,7 +90,7 @@ void FrameNavigator::select(int decode_index) {
   selection_->selectFrame(decode_index, index_->displayIndexOf(decode_index), QString::fromLatin1(kOrigin));
 }
 
-int FrameNavigator::targetFor(StreamIndexModel* model, int current, const QString& action_id) const {
+int FrameNavigator::targetFor(StreamIndexModel* model, int current, const QString& action_id) {
   const auto move = parse_move(action_id.toStdString());
   if (!move || model == nullptr) {
     return -1;

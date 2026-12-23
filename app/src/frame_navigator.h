@@ -51,12 +51,12 @@ class FrameNavigator : public QObject {
   Q_INVOKABLE void bind(QObject* sessions, QObject* selection);
 
   // True for an action id this class carries out (the moves of navigation_target(), not play/pause).
-  Q_INVOKABLE [[nodiscard]] bool handles(const QString& action_id) const;
+  Q_INVOKABLE [[nodiscard]] static bool handles(const QString& action_id);
   // Carries out the action; true when the selection moved.
   Q_INVOKABLE bool navigate(const QString& action_id);
   // The decode index the action leads to from `current` in `model`'s current order, or -1: navigation_target() for
   // callers that select the frame themselves (the Timeline's own ← / →, which names itself as the origin).
-  Q_INVOKABLE [[nodiscard]] int targetFor(StreamIndexModel* model, int current, const QString& action_id) const;
+  Q_INVOKABLE [[nodiscard]] static int targetFor(StreamIndexModel* model, int current, const QString& action_id);
   // Selects the frame at `position` of the current order (the toolbar's frame box); true when it moved.
   Q_INVOKABLE bool goToPosition(int position);
 
