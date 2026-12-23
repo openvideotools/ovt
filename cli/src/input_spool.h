@@ -16,6 +16,9 @@
 #ifndef OVT_CLI_INPUT_SPOOL_H
 #define OVT_CLI_INPUT_SPOOL_H
 
+#include <chrono>
+#include <cstdint>
+#include <filesystem>
 #include <optional>
 #include <string>
 
@@ -38,15 +41,27 @@ class StdinSpool {
 
  private:
   friend std::optional<int> prepare_stdin_input(Cli&, Globals&, Context&, StdinSpool&);
-  void adopt(std::string path);
+  void adopt(std::string path, int fd);
   void release() noexcept;
   std::string path_;
+  int fd_ = -1;  // open and flock(LOCK_EX)ed for the whole run
 };
 
 // Spools stdin when a parsed subcommand's `file` is `-`. Returns nullopt to continue, or the exit code after the
 // error has been printed: CLI-0007 (exit 2) when `-` is given twice or stdin is a terminal or directory, CLI-0004
 // (exit 3) when the spool file cannot be created or written (full disk), exit 7 when interrupted.
 [[nodiscard]] std::optional<int> prepare_stdin_input(Cli& cli, Globals& g, Context& ctx, StdinSpool& spool);
+
+// A spool directory is used only when lstat says it is a real directory (not a symlink) owned by the effective user
+// and not writable by group or others.
+[[nodiscard]] bool spool_directory_trusted(const std::filesystem::path& dir);
+
+// Removes `stdin-*` files of `dir` that this user owns, that are older than `min_age`, that no running ovt holds a
+// flock on and whose inode did not change between lstat and open (the leftovers of a crashed run).
+void sweep_stale_spool(const std::filesystem::path& dir, std::chrono::seconds min_age);
+
+// min(1 GiB, 5 % of `capacity`): the free space the spooler leaves on the filesystem.
+[[nodiscard]] std::uintmax_t spool_reserve_bytes(std::uintmax_t capacity) noexcept;
 
 // Async-signal-safe: unlinks the spool file of this run, if any (the second-signal handler's last act).
 void unlink_spool_signal_safe() noexcept;

@@ -6,13 +6,19 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+#include <fcntl.h>
+#include <sys/file.h>
+
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -39,6 +45,9 @@ namespace fs = std::filesystem;
 
 constexpr std::size_t kPathMax = 4096;
 constexpr std::size_t kChunk = 1U << 20U;
+constexpr std::uintmax_t kCheckEvery = 64ULL << 20U;  // free space is checked every 64 MiB written
+constexpr std::uintmax_t kReserveCap = 1ULL << 30U;
+constexpr std::chrono::seconds kStaleAfter{600};
 
 // The path the second-signal handler unlinks (async-signal-safe: a fixed buffer, no allocation).
 std::array<char, kPathMax> g_unlink_path{};
@@ -97,8 +106,9 @@ StdinSpool::~StdinSpool() {
   release();
 }
 
-void StdinSpool::adopt(std::string path) {
+void StdinSpool::adopt(std::string path, int fd) {
   path_ = std::move(path);
+  fd_ = fd;
   g_alias = path_;
   std::snprintf(g_unlink_path.data(), g_unlink_path.size(), "%s", path_.c_str());
 }
@@ -107,6 +117,10 @@ void StdinSpool::release() noexcept {
   if (!path_.empty()) {
     static_cast<void>(::unlink(path_.c_str()));
     path_.clear();
+  }
+  if (fd_ >= 0) {
+    static_cast<void>(::close(fd_));  // drops the flock
+    fd_ = -1;
   }
   g_unlink_path[0] = '\0';
   g_alias.clear();
@@ -129,22 +143,80 @@ std::string display_input(std::string_view text) {
   return out;
 }
 
+bool spool_directory_trusted(const fs::path& dir) {
+  struct stat st{};
+  // lstat: a symlink is never trusted, whatever it points at.
+  return ::lstat(dir.c_str(), &st) == 0 && S_ISDIR(st.st_mode) && st.st_uid == ::geteuid() &&
+         (st.st_mode & (S_IWGRP | S_IWOTH)) == 0;
+}
+
+void sweep_stale_spool(const fs::path& dir, std::chrono::seconds min_age) {
+  std::error_code ec;
+  fs::directory_iterator it(dir, ec);
+  if (ec) {
+    return;
+  }
+  const auto now = std::time(nullptr);
+  for (const auto& entry : it) {
+    const std::string name = entry.path().filename().string();
+    if (!name.starts_with("stdin-")) {
+      continue;
+    }
+    struct stat before{};
+    if (::lstat(entry.path().c_str(), &before) != 0 || !S_ISREG(before.st_mode) || before.st_uid != ::geteuid() ||
+        now - before.st_mtime < min_age.count()) {
+      continue;
+    }
+    const int fd = ::open(entry.path().c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+      continue;
+    }
+    struct stat after{};
+    // A running ovt holds LOCK_EX on its file; the inode check keeps a file replaced since the lstat.
+    if (::flock(fd, LOCK_EX | LOCK_NB) == 0 && ::fstat(fd, &after) == 0 && after.st_ino == before.st_ino &&
+        after.st_dev == before.st_dev) {
+      static_cast<void>(::unlink(entry.path().c_str()));
+    }
+    static_cast<void>(::close(fd));
+  }
+}
+
+std::uintmax_t spool_reserve_bytes(std::uintmax_t capacity) noexcept {
+  return std::min<std::uintmax_t>(kReserveCap, capacity / 20);
+}
+
 namespace {
 
-// The directory of the spool files: <cache-dir>/spool, else the system temporary directory.
-fs::path spool_directory(const Globals& g) {
+// The directory of the spool files: <cache-dir>/spool when it is ours, else the system temporary directory.
+fs::path spool_directory(const Globals& g, bool& own_dir) {
   std::error_code ec;
+  own_dir = false;
   if (!g.cache_dir.empty()) {
     const fs::path dir = fs::path(g.cache_dir) / "spool";
-    if (fs::is_directory(dir, ec)) {
-      return dir;
-    }
-    if (fs::create_directories(dir, ec) || fs::is_directory(dir, ec)) {
-      fs::permissions(dir, fs::perms::owner_all, fs::perm_options::replace, ec);
+    fs::create_directories(dir.parent_path(), ec);
+    // mkdir is a no-op when the entry exists; whatever is there is then judged by lstat, never followed.
+    static_cast<void>(::mkdir(dir.c_str(), S_IRWXU));
+    if (spool_directory_trusted(dir)) {
+      own_dir = true;
       return dir;
     }
   }
   return fs::temp_directory_path(ec);
+}
+
+// CLI-0004 text when the next `lookahead` bytes would leave less than the reserve free in `dir`, else empty.
+std::string reserve_error(const fs::path& dir, std::uintmax_t lookahead) {
+  std::error_code ec;
+  const fs::space_info sp = fs::space(dir, ec);
+  if (ec) {
+    return {};
+  }
+  const std::uintmax_t reserve = spool_reserve_bytes(sp.capacity);
+  if (sp.available >= reserve + lookahead) {
+    return {};
+  }
+  return fmt::format("stdin spool stopped: less than {} MiB free in '{}'; write the input to a file and pass its path",
+                     reserve >> 20U, dir.string());
 }
 
 }  // namespace
@@ -171,7 +243,11 @@ std::optional<int> prepare_stdin_input(Cli& cli, Globals& g, Context& ctx, Stdin
     return usage_error(ctx, command, std::string(kStdinRule));
   }
 
-  const fs::path dir = spool_directory(g);
+  bool own_dir = false;
+  const fs::path dir = spool_directory(g, own_dir);
+  if (own_dir) {
+    sweep_stale_spool(dir, kStaleAfter);  // files left by a crashed run
+  }
   std::string templ = (dir / "stdin-XXXXXX").string();
   const int out_fd = ::mkstemp(templ.data());  // mode 0600
   if (out_fd < 0) {
@@ -179,11 +255,24 @@ std::optional<int> prepare_stdin_input(Cli& cli, Globals& g, Context& ctx, Stdin
                 fmt::format("cannot create a spool file for stdin in '{}': {}", dir.string(), std::strerror(errno)));
     return static_cast<int>(ExitCode::Io);
   }
-  spool.adopt(templ);
+  // Held until the spool is released: a later run's sweep leaves a locked file alone.
+  static_cast<void>(::flock(out_fd, LOCK_EX));
+  spool.adopt(templ, out_fd);
 
   std::vector<char> buf(kChunk);
   std::optional<int> failure;
+  std::uintmax_t written = 0;
+  std::uintmax_t next_check = 0;
   while (!failure) {
+    if (written >= next_check) {
+      next_check = written + kCheckEvery;
+      if (const std::string msg = reserve_error(dir, written == 0 ? 0 : kCheckEvery); !msg.empty()) {
+        report_diag(ctx, "CLI-0004", msg);
+        failure = static_cast<int>(ExitCode::Io);
+        break;
+      }
+    }
+    // SIGINT/SIGTERM are installed without SA_RESTART on purpose: this read returns EINTR so a cancel is seen.
     const ssize_t n = ::read(in_fd, buf.data(), buf.size());
     if (n < 0) {
       if (errno == EINTR) {
@@ -211,13 +300,10 @@ std::optional<int> prepare_stdin_input(Cli& cli, Globals& g, Context& ctx, Stdin
       }
       off += static_cast<std::size_t>(w);
     }
+    written += static_cast<std::uintmax_t>(n);
     if (!failure && cancel_requested()) {
       failure = static_cast<int>(ExitCode::Cancelled);
     }
-  }
-  if (::close(out_fd) != 0 && !failure) {
-    report_diag(ctx, "CLI-0004", fmt::format("cannot spool stdin to '{}': {}", dir.string(), std::strerror(errno)));
-    failure = static_cast<int>(ExitCode::Io);
   }
   if (failure) {
     spool.release();

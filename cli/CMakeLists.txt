@@ -139,6 +139,7 @@ if(OVT_BUILD_TESTS)
   add_executable(
     ovt_tests_cli
     tests/test_globals.cpp
+    tests/test_input_spool.cpp
     tests/test_writers.cpp
     tests/test_cache_cmd.cpp
     tests/test_info.cpp

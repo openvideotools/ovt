@@ -14,6 +14,7 @@ Standard library only (Python 3.11+). The executable comes from $OVT_CLI.
 
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import resource
@@ -185,6 +186,82 @@ class StdinTests(unittest.TestCase):
                     p.kill()
                     p.wait()
                 self.assertEqual(list((cache / "spool").iterdir()), [])
+
+    def make_stale(self, cache: Path, name: str) -> Path:
+        spool = cache / "spool"
+        spool.mkdir(parents=True, exist_ok=True)
+        f = spool / name
+        f.write_bytes(b"x" * 10)
+        old = time.time() - 3600
+        os.utime(f, (old, old))
+        return f
+
+    def test_sweep_removes_stale_unlocked_files_only(self):
+        cache = self.cache()
+        stale = self.make_stale(cache, "stdin-aaaaaa")
+        locked = self.make_stale(cache, "stdin-bbbbbb")
+        young = cache / "spool" / "stdin-cccccc"
+        young.write_bytes(b"y")
+        other = self.make_stale(cache, "keep-dddddd")
+        with open(locked, "rb") as held:  # another running ovt holds its file like this
+            fcntl.flock(held, fcntl.LOCK_EX)
+            r = self.run_ovt(["probe", "-"], stdin=self.files["annexb_h264"], cache=cache)
+            self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertFalse(stale.exists(), "an unlocked, old stdin-* file is swept")
+        self.assertTrue(locked.exists(), "a file another run still holds is kept")
+        self.assertTrue(young.exists(), "a recent file is kept")
+        self.assertTrue(other.exists(), "only stdin-* files are swept")
+
+    def test_symlinked_spool_directory_is_not_used(self):
+        cache = self.cache()
+        cache.mkdir(parents=True)
+        target = self.tmp / "elsewhere"
+        shutil.rmtree(target, ignore_errors=True)
+        target.mkdir()
+        victim = self.make_stale(target.parent / "unused", "stdin-eeeeee")  # created for its age only
+        shutil.move(str(victim), str(target / "stdin-eeeeee"))
+        (cache / "spool").symlink_to(target)
+        r = self.run_ovt(["probe", "-"], stdin=self.files["annexb_h264"], cache=cache)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(sorted(p.name for p in target.iterdir()), ["stdin-eeeeee"], "nothing used or swept there")
+
+    def test_group_writable_spool_directory_is_not_used(self):
+        cache = self.cache()
+        spool = cache / "spool"
+        spool.mkdir(parents=True)
+        spool.chmod(0o770)
+        stale = self.make_stale(cache, "stdin-ffffff")
+        spool.chmod(0o770)
+        r = self.run_ovt(["probe", "-"], stdin=self.files["annexb_h264"], cache=cache)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertTrue(stale.exists(), "an untrusted directory is neither used nor swept")
+        self.assertEqual(sorted(p.name for p in spool.iterdir()), ["stdin-ffffff"])
+
+    def test_spool_survives_a_second_concurrent_run(self):
+        cache = self.cache()
+        first = subprocess.Popen(
+            [OVT, "probe", "-", "--cache-dir", str(cache)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        try:
+            spool = cache / "spool"
+            deadline = time.time() + 20
+            while time.time() < deadline and not (spool.is_dir() and any(spool.iterdir())):
+                time.sleep(0.05)
+            live = next(spool.iterdir())
+            old = time.time() - 3600
+            os.utime(live, (old, old))  # looks stale by age; only its lock says it is alive
+            r = self.run_ovt(["probe", "-"], stdin=self.files["annexb_h264"], cache=cache)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertTrue(live.exists(), "a running ovt's spool file must survive another run's sweep")
+            first.stdin.write(self.files["annexb_h264"])
+            first.stdin.close()
+            self.assertEqual(first.wait(timeout=60), 0)
+        finally:
+            first.kill()
+            first.wait()
 
     def test_missing_input_still_works_by_path(self):
         r = self.run_ovt(["probe", str(self.tmp / "nope.264")])
