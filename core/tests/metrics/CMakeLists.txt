@@ -129,7 +129,7 @@ unset(_ovt_vi)
 
 # ---- WI-4.304: the sidecar protocol host (chapter 9 §9.7), driven against sidecar_fake.py (WI-4.304b) ------------
 if(NOT ANDROID)
-  find_package(Python3 3.8 COMPONENTS Interpreter QUIET)  # _posixshmem: 3.8
+  find_package(Python3 3.8 COMPONENTS Interpreter QUIET) # _posixshmem: 3.8
   add_executable(ovt_tests_metrics_sidecar test_metrics_sidecar.cpp)
   target_include_directories(ovt_tests_metrics_sidecar PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
   target_link_libraries(
