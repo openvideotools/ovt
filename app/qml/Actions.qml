@@ -74,6 +74,11 @@ QtObject {
             return Qt.platform.os !== "android"
         if (id === "file.recent.clear")
             return RecentFiles.entries.length > 0
+        // File ▸ Export (WI-2.488): the items whose exporter can run now; the Export menu key opens the dialog.
+        if (id === "file.export.menu")
+            return true
+        if (id.indexOf("file.export.") === 0)
+            return ExportActions.enabledItems.indexOf(id) >= 0
         // Every panel but the Picture can be closed and re-opened (FR-GUI-001).
         if (id.indexOf("view.panels.") === 0)
             return id !== "view.panels.picture"

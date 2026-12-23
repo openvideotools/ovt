@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// The dialogs of WI-1.466 (Go to, Preferences, Keyboard map) and the actions that open them. Declared once in
+// The dialogs of WI-1.466 (Go to, Preferences, Keyboard map), the Export dialog (File ▸ Export, WI-2.488) and the actions
+// that open them. Declared once in
 // Main.qml; the shortcut layer is blocked while one is open.
 
 import QtQuick
@@ -13,7 +14,8 @@ QtObject {
 
     required property var actions
     required property Item overlayParent
-    readonly property bool anyOpen: goToDialog.opened || preferencesDialog.opened || keymapDialog.opened || fileChooser.visible
+    readonly property bool anyOpen: goToDialog.opened || preferencesDialog.opened || keymapDialog.opened
+                                     || exportDialog.opened || fileChooser.visible
 
     property Connections connections: Connections {
         target: dialogs.actions
@@ -29,6 +31,8 @@ QtObject {
                 fileChooser.mode = id === "file.open" ? "file" : id === "file.openProject" ? "project" : "reference"
                 fileChooser.open()
             }
+            else if (id.indexOf("file.export.") === 0)
+                exportDialog.openFor(id)  // an Export ▸ item, or the Export menu key (Ctrl+E)
         }
     }
 
@@ -53,6 +57,12 @@ QtObject {
 
     property KeymapDialog keymap: KeymapDialog {
         id: keymapDialog
+
+        parent: dialogs.overlayParent
+    }
+
+    property ExportDialog exportDialog: ExportDialog {
+        id: exportDialog
 
         parent: dialogs.overlayParent
     }

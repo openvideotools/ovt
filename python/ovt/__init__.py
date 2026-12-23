@@ -16,12 +16,16 @@ Importing ``ovt`` loads ``libovt_core`` but scans no plugins and does not import
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import TYPE_CHECKING, Any
 
 from ovt import _core
 from ovt._container import Container, open
 from ovt._errors import Cancelled, Corrupt, InvalidArgument, IOError_, OvtError, PluginError, Unsupported
 from ovt._picture import Decoder, Picture
 from ovt._stream import ColorDescription, FrameTable, Progress, Stream, StreamIndex, SyntaxNode, Unit
+
+if TYPE_CHECKING:
+    from ovt._analysis import BlockTable, CellGrid, FrameAnalysis, MotionVectorTable, SymbolTable
 
 IOError = IOError_
 
@@ -31,20 +35,25 @@ api_version: tuple[int, int, int] = tuple(_core.API_VERSION)  # type: ignore[ass
 _LEVELS = {"trace": 0, "debug": 1, "info": 2, "warn": 3, "error": 4, "fatal": 5, "off": 6}
 
 __all__ = [
+    "BlockTable",
     "Cancelled",
+    "CellGrid",
     "ColorDescription",
     "Container",
     "Corrupt",
     "Decoder",
+    "FrameAnalysis",
     "FrameTable",
     "IOError",
     "InvalidArgument",
+    "MotionVectorTable",
     "OvtError",
     "Picture",
     "PluginError",
     "Progress",
     "Stream",
     "StreamIndex",
+    "SymbolTable",
     "SyntaxNode",
     "Unit",
     "Unsupported",
@@ -84,3 +93,15 @@ def build_info() -> dict[str, object]:
 
     info: dict[str, object] = json.loads(_core.build_info_json())
     return info
+
+
+_ANALYSIS_NAMES = ("BlockTable", "CellGrid", "FrameAnalysis", "MotionVectorTable", "SymbolTable")
+
+
+def __getattr__(name: str) -> Any:
+    # The analysis types live in a module that imports NumPy; importing ovt must not (FR-API-106).
+    if name in _ANALYSIS_NAMES:
+        from ovt import _analysis
+
+        return getattr(_analysis, name)
+    raise AttributeError(f"module 'ovt' has no attribute {name!r}")
