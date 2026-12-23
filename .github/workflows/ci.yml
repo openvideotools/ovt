@@ -739,7 +739,9 @@ jobs:
       # androiddeployqt names libqml_<URI>_<plugin>_<abi>.so with a Qt* URI (libqml_Qt*; never a bare libqml_*, which
       # would hide an OVT QML plugin). #1390: the Qt 6.10 pin (WI-0.059) removes every --allow. The step summary keeps
       # one "N allowed" count per APK so that removal can be seen; the allowed names are in the log only.
-      - name: 16 KB alignment of the APK native libraries
+      # #1398: no APK may package Qt's test libraries (QtTest, QtQuickTest and the QtTest QML plugin); the app never
+      # uses them, and only the scan of app/tests/qml pulled them in (app/CMakeLists.txt, after qt_finalize_executable).
+      - name: 16 KB alignment of the APK native libraries (and no Qt test libraries)
         run: |
           status=0
           apks="$(find android/app/build/outputs/apk/foss -name '*.apk' | sort)"
@@ -749,7 +751,9 @@ jobs:
             python -I tools/android/check_apk_alignment.py "$apk" \
               --allow 'libQt6*' --allow 'libplugins_*' --allow 'libqml_Qt*' \
               --require 'libavcodec*.so' --require 'libavformat*.so' --require 'libavutil*.so' \
-              --require 'libswresample*.so' > "${RUNNER_TEMP}/align.txt" || status=1
+              --require 'libswresample*.so' \
+              --forbid 'libQt6Test_*' --forbid 'libQt6QuickTest_*' --forbid 'libqml_QtTest_*' \
+              > "${RUNNER_TEMP}/align.txt" || status=1
             cat "${RUNNER_TEMP}/align.txt"
             grep -v '^allowed:' "${RUNNER_TEMP}/align.txt" >> "$GITHUB_STEP_SUMMARY" || true
             if ! "$zipalign" -c -P 16 4 "$apk" > "${RUNNER_TEMP}/zipalign.txt" 2>&1; then
