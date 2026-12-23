@@ -31,6 +31,7 @@ unset(_ovt_zstd_targets)
 add_library(
   ovt_cli_lib STATIC
   src/app.cpp
+  src/input_spool.cpp
   src/cmd/cache.cpp
   src/cmd/doctor.cpp
   src/cmd/dump.cpp
