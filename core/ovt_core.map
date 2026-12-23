@@ -135,6 +135,11 @@ OVT_1.0 {
     ovt_thread_count;
     ovt_validate_frame_analysis;
     ovt_validate_stream_index;
+    ovt_verify_close;
+    ovt_verify_frame;
+    ovt_verify_map;
+    ovt_verify_open;
+    ovt_verify_report;
     ovt_version;
     ovt_version_string;
   local:

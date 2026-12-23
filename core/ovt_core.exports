@@ -129,5 +129,10 @@ _ovt_syntax_trace
 _ovt_thread_count
 _ovt_validate_frame_analysis
 _ovt_validate_stream_index
+_ovt_verify_close
+_ovt_verify_frame
+_ovt_verify_map
+_ovt_verify_open
+_ovt_verify_report
 _ovt_version
 _ovt_version_string

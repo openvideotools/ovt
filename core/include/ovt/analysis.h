@@ -9,7 +9,8 @@
  * ovt_analysis_plugin_id(), ovt_analysis_caps(), ovt_analysis_frame(), ovt_analysis_plane(),
  * ovt_analysis_plane_copy() and ovt_analysis_close(). WI-2.523 implements ovt_analysis_range() and the
  * ANA-LRU-0001 diagnostic of the plane LRU. Plugin discovery (ovt/plugins.h, §12.3.11) is WI-2.520; until then the
- * search path is $OVT_PLUGIN_PATH and the platform defaults of chapter 07 §7.5.1.
+ * search path is $OVT_PLUGIN_PATH and the platform defaults of chapter 07 §7.5.1. WI-2.521d adds the verify handle
+ * (ovt_Verify, ovt_verify_open() … ovt_verify_close(); chapter 07 §7.6.4, #1289) over two ovt_Analysis handles.
  *
  * Ownership (chapter 12 §12.3.1 rule 3): the FrameAnalysis of ovt_analysis_frame() and the copy of
  * ovt_analysis_plane_copy() are owned by the caller and released with ovt_buffer_free(). The memory an
@@ -113,6 +114,71 @@ OVT_API ovt_status ovt_analysis_plane_copy(ovt_Analysis* analysis, const char* b
 
 /** Destroys the decoder instance and the plane store, then frees the handle. NULL is a no-op. */
 OVT_API void ovt_analysis_close(ovt_Analysis* analysis) OVT_NOEXCEPT;
+
+/* ---- Verify mode (chapter 07 §7.6.4, WI-4.106; driver WI-2.521d, #1289) ------------------------------------------
+ * A verify handle drives the plugin-vs-plugin comparator over two ovt_Analysis handles bound to the same stream:
+ * the primary plugin's output and the oracle's (typically `hm`). The core resolves the plane blob ids itself, so
+ * nothing of the comparator crosses the ABI. `ovt analyze --verify-with`, `ovt verify --against` (WI-4.543), the GUI
+ * "Verify" action and the Python bindings share it. */
+
+/**
+ * Options of ovt_verify_open(). The caller sets struct_size to sizeof(ovt_VerifyOptions) (D4 d, §12.3.1 rule 7): a
+ * smaller value is OVT_E_INVALID_ARG, a larger one (a later header) is accepted and only the members known here
+ * are read.
+ */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef struct ovt_VerifyOptions {
+  uint32_t struct_size;   /**< sizeof(ovt_VerifyOptions). */
+  uint32_t tolerance;     /**< Maximum |a - b| accepted per sample; 0 = bit-exact (§12.2.12 --tolerance). */
+  uint32_t max_positions; /**< VER-0001 positions kept per frame; 0 = the §7.6.4 default of 100. */
+  uint32_t checks;        /**< OVT_VERIFY_* bits; 0 = OVT_VERIFY_ALL. An unknown bit is OVT_E_INVALID_ARG. */
+} ovt_VerifyOptions;
+
+#define OVT_VERIFY_PLANES 0x01u /**< (1) Reconstruction planes sample by sample: VER-0001 and the heat map. */
+#define OVT_VERIFY_GRIDS 0x02u  /**< (2) the CellGrid vectors both plugins fill: VER-0002. */
+#define OVT_VERIFY_TREES 0x04u  /**< (3) the block trees (same leaf rectangles and kinds): VER-0003. */
+#define OVT_VERIFY_HASH_SEI \
+  0x08u /**< (4) the decoded_picture_hash SEI vs each plugin: VER-0004; skipped without SEI. */
+#define OVT_VERIFY_ALL 0x0Fu
+
+/** Opaque verify handle. Released with ovt_verify_close(). */
+/* NOLINTNEXTLINE(modernize-use-using): a C11 header */
+typedef struct ovt_Verify ovt_Verify;
+
+/**
+ * Opens a verify run over @p primary and @p oracle, two analysis handles bound to the same ovt_Stream (else
+ * OVT_E_INVALID_ARG). Both stay owned by the caller and must outlive the verify handle; the verify handle uses them
+ * only inside ovt_verify_* calls, and the caller makes no other call on either while one runs (§12.3.1 rule 4).
+ * @p options is nullable (defaults: bit-exact, 100 positions, every check).
+ */
+OVT_API ovt_status ovt_verify_open(ovt_Analysis* primary, ovt_Analysis* oracle, const ovt_VerifyOptions* options,
+                                   ovt_Verify** out) OVT_NOEXCEPT;
+/**
+ * Analyses @p decode_index on both handles (Reconstruction stage; ovt_analysis_frame() on each, so the frames are
+ * then grid-cache hits for the caller), compares them per §7.6.4 and appends a VerifyFrame to the run. @p out is
+ * nullable; when given it receives a VerifyReport (not size-prefixed) holding only this frame, caller-owned
+ * (ovt_buffer_free()). Returns OVT_OK whether or not the frame matches (read VerifyFrame.ok), OVT_E_CANCELLED when
+ * @p job (nullable) is cancelled, and the status of ovt_analysis_frame() when a plugin fails. A frame's
+ * VerifyFrame.diagnostics carry its VER-0001..VER-0004; its mismatch_map_blob is "verify/<decode_index>" when a
+ * plane differs and empty when none does.
+ */
+OVT_API ovt_status ovt_verify_frame(ovt_Verify* verify, int decode_index, ovt_Job* job, ovt_Buffer* out) OVT_NOEXCEPT;
+/**
+ * The mismatch heat map named by VerifyFrame.mismatch_map_blob: U8, one byte per 4x4 luma cell, row-major,
+ * mismatch_cells_w x mismatch_cells_h, bit p set when plane p differs in that cell, stage 0xFE (a metric map). The
+ * memory is owned by the handle and valid until the next ovt_verify_frame() call or ovt_verify_close(); the maps of
+ * the last 4 verified frames stay resident (2 on Android). OVT_E_INVALID_ARG for an unknown id; for the id of a frame
+ * this handle verified whose map has since been evicted, the thread-local last error is ANA-LRU-0001 (the rule of
+ * ovt_analysis_plane()).
+ */
+OVT_API ovt_status ovt_verify_map(ovt_Verify* verify, const char* blob_id, ovt_PlaneView* out) OVT_NOEXCEPT;
+/**
+ * The VerifyReport of every frame verified so far (mode "against", plugin and oracle ids, tolerance, frames[],
+ * frames_ok / frames_failed, checks[] "hash", "levels" and "against", run-level diagnostics), caller-owned.
+ */
+OVT_API ovt_status ovt_verify_report(const ovt_Verify* verify, ovt_Buffer* out) OVT_NOEXCEPT;
+/** Frees the handle and its resident maps; the two analysis handles are untouched. NULL is a no-op. */
+OVT_API void ovt_verify_close(ovt_Verify* verify) OVT_NOEXCEPT;
 
 #ifdef __cplusplus
 }
