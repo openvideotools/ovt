@@ -22,6 +22,10 @@ on:
         type: choice
         options: ["", abort]
         default: ""
+      smoke_cold_starts:
+        description: "android-emulator-smoke: this many extra cold starts, failing on any that stalls or crashes (#1386); 0 skips"
+        type: string
+        default: "0"
   push:
     # main for the artefacts; ci/** lets a maintainer try a stack of open PRs merged together.
     branches: [main, "ci/**"]
@@ -924,6 +928,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@0a638108440efd5c7f980e6ba145dbcdd8f32009 # v2.37.0
         env:
           OVT_SMOKE_PROBE: ${{ inputs.smoke_probe }}
+          OVT_SMOKE_COLD_STARTS: ${{ inputs.smoke_cold_starts || '100' }}
         with:
           api-level: 36
           target: google_apis
@@ -945,6 +950,8 @@ jobs:
             build/smoke-out/excerpt.txt
             build/smoke-out/tombstone.txt
             build/smoke-out/threads.txt
+            build/smoke-out/stall-logcat.txt
+            build/smoke-out/crash-logcat.txt
             build/smoke-out/window.xml
             build/smoke-out/screenshot.png
           if-no-files-found: warn

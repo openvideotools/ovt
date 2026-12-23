@@ -169,6 +169,49 @@ dump_threads() {
     "$out/threads.txt" | head -n 160 || true
   echo "(all threads: $out/threads.txt, $(grep -c '^"' "$out/threads.txt" || true) thread headers)"
   grep -E '^ +#[0-9]+ pc ' "$out/threads.txt" | symbolise | head -n 200 || true
+  echo "---- state of every app thread (ART) ----"
+  grep -E '^"[^"]+" .*prio=' "$out/threads.txt" | head -n 80 || true
+  # Visibility (V/I/G), flags and bounds of every view: shows whether Qt's surface container (QtTextureView or
+  # QtSurface) was laid out and visible while Qt's render thread waited for its surface (#1386).
+  echo "---- view hierarchy of the top activity ----"
+  timeout 30 adb shell dumpsys activity top 2> /dev/null | tr -d '\r' | sed -n '/View Hierarchy:/,/^ *Looper/p' | head -n 80 || true
+}
+
+# OVT_SMOKE_COLD_STARTS=N (#1386): N more cold starts of the app, each passing only when the QML root reports its
+# title within 30 s. Prints the count of each outcome and fails if any start stalled; the first stall also gets the
+# thread stacks and the view hierarchy. 0 (the default) skips it.
+cold_starts() {
+  local n="$1" i ok=0 stalled=0 crashed=0 pid
+  echo "== 2b. $n cold starts (#1386)"
+  for i in $(seq 1 "$n"); do
+    adb shell am force-stop "$PKG"
+    adb logcat -c
+    adb shell am start -W -n "$ACTIVITY" > /dev/null || true
+    for _ in $(seq 1 30); do
+      if adb logcat -d 2> /dev/null | grep -q "QML root ready, title '$APP_TEXT'"; then break; fi
+      sleep 1
+    done
+    adb logcat -d > "$out/cold-start.txt" 2> /dev/null || true
+    if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/cold-start.txt"; then
+      crashed=$((crashed + 1))
+      echo "cold start $i: crashed"
+      cp "$out/cold-start.txt" "$out/crash-logcat.txt"
+    elif grep -q "QML root ready, title '$APP_TEXT'" "$out/cold-start.txt"; then
+      ok=$((ok + 1))
+    else
+      stalled=$((stalled + 1))
+      echo "cold start $i: no title within 30 s"
+      pid="$(adb shell pidof "$PKG" 2> /dev/null | tr -d '\r' | awk '{print $1}')" || pid=""
+      if [ "$stalled" = 1 ]; then
+        cp "$out/cold-start.txt" "$out/stall-logcat.txt"
+        if [ -n "$pid" ]; then dump_threads "$pid"; fi
+      fi
+    fi
+  done
+  echo "cold starts: $ok ok, $stalled stalled, $crashed crashed, of $n"
+  if [ "$stalled" != 0 ] || [ "$crashed" != 0 ]; then
+    fail "$stalled of $n cold starts stalled before the QML root's title and $crashed crashed (#1386)"
+  fi
 }
 
 echo "== 1. install and launch"
@@ -195,6 +238,7 @@ for _ in $(seq 1 30); do
 done
 [ "$found" = 1 ] || fail "uiautomator found no node with text \"$APP_TEXT\" within 60 s"
 echo "found \"$APP_TEXT\""
+if [ "${OVT_SMOKE_COLD_STARTS:-0}" -gt 0 ]; then cold_starts "$OVT_SMOKE_COLD_STARTS"; fi
 # Every pid the app had since step 2; a native crash line names the pid, not the (15-character) kernel comm.
 app_pids="$(adb shell pidof "$PKG" | tr -d '\r')"
 
