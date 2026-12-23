@@ -20,6 +20,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -69,26 +70,39 @@ int usage_error(const Context& ctx, const std::string& command, const std::strin
 
 constexpr std::string_view kStdinRule = "stdin ('-') may be used for one input only and must be a regular file or pipe";
 
-// The `file` options of the parsed subcommands, depth first.
+// The parsed subcommands, outermost first (an explicit stack: no recursion).
+std::vector<CLI::App*> parsed_subcommands(CLI::App& app) {
+  std::vector<CLI::App*> all;
+  std::vector<CLI::App*> pending{&app};
+  while (!pending.empty()) {
+    CLI::App* cur = pending.back();
+    pending.pop_back();
+    for (CLI::App* sub : cur->get_subcommands(nullptr)) {
+      all.push_back(sub);
+      pending.push_back(sub);
+    }
+  }
+  return all;
+}
+
+// The `file` options of the parsed subcommands that were given.
 void collect_file_options(CLI::App& app, std::vector<CLI::Option*>& out) {
-  for (CLI::App* sub : app.get_subcommands(nullptr)) {
+  for (CLI::App* sub : parsed_subcommands(app)) {
     if (CLI::Option* o = sub->get_option_no_throw("file"); o != nullptr && o->count() > 0) {
       out.push_back(o);
     }
-    collect_file_options(*sub, out);
   }
 }
 
 // Number of positional values equal to `-` over the parsed subcommands (CLI-0007 when more than one).
 std::size_t count_dash(CLI::App& app) {
   std::size_t n = 0;
-  for (CLI::App* sub : app.get_subcommands(nullptr)) {
+  for (CLI::App* sub : parsed_subcommands(app)) {
     for (const CLI::Option* o : sub->get_options()) {
       if (o->get_positional()) {
         n += static_cast<std::size_t>(std::count(o->results().begin(), o->results().end(), std::string("-")));
       }
     }
-    n += count_dash(*sub);
   }
   return n;
 }
@@ -251,9 +265,10 @@ int io_error(const Context& ctx, const std::string& message) {
 }
 
 // 0, or the errno of the first failed write.
-int write_all(int fd, const char* data, std::size_t size) {
-  for (std::size_t off = 0; off < size;) {
-    const ssize_t w = ::write(fd, data + off, size - off);
+int write_all(int fd, std::span<const char> data) {
+  for (std::size_t off = 0; off < data.size();) {
+    const auto rest = data.subspan(off);
+    const ssize_t w = ::write(fd, rest.data(), rest.size());
     if (w < 0) {
       if (errno == EINTR) {
         continue;
@@ -287,7 +302,7 @@ std::optional<int> copy_stdin(int in_fd, int out_fd, const fs::path& dir, const 
       return std::nullopt;
     }
     if (n > 0) {
-      if (const int e = write_all(out_fd, buf.data(), static_cast<std::size_t>(n)); e != 0) {
+      if (const int e = write_all(out_fd, std::span<const char>(buf).first(static_cast<std::size_t>(n))); e != 0) {
         return io_error(ctx, to + errno_text(e));
       }
       written += static_cast<std::uintmax_t>(n);
