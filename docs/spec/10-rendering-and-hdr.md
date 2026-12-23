@@ -890,7 +890,7 @@ Q = vec4(maxrgb, Y, pq, out_of_gamut_flags)   // flags bit0: outside BT.709, bit
 
 ### 10.7.4 Running (sequence) values
 
-The GUI/CLI compute MaxCLL/MaxFALL over a range by stepping frames and calling `measure()`; the surface itself is per-frame. `ovt hdr --measure` (Chapter 12 §12.2.11; this chapter's WIs call it "hdr-scan") uses an offscreen surface at `s = 1`.
+The GUI/CLI compute MaxCLL/MaxFALL over a range by stepping frames and calling `measure()`; the surface itself is per-frame. `ovt hdr --measure` (Chapter 12 §12.2.11; this chapter's WIs call it "hdr-scan") uses the CPU twin `ovt_hdr_measure` (chapter 12 §12.3.12, FR-HDR-006 phase 3), not a surface (#1295; chapter 4 wins).
 
 ### 10.7.5 False colour (Table 10.7-1)
 
@@ -1373,7 +1373,7 @@ Conventions: all paths relative to the repository root; "render tests" = `ctest 
 ### WI-4.457 — Scope and HDR exports in the CLI (`ovt render`; `ovt hdr --measure` is WI-3.532)
 **Goal:** Headless use of the surface for sequence MaxCLL/MaxFALL and PNG dumps.
 **Overlap:** this WI delivers only `ovt render`; the earlier HDR-scan subcommand is folded into `ovt hdr --measure --frames a-b` of WI-3.532 and `hdr_scan.schema.json` is not written. See chapter 16 §16.3.
-**Depends on:** WI-4.452, WI-1.412, WI-1.500 (CLI skeleton), WI-3.532 (`ovt hdr` owns sequence measurement; this WI delivers `ovt render` only).
+**Depends on:** WI-4.452, WI-1.412, WI-1.500 (CLI skeleton), WI-3.532, WI-3.532b (`ovt hdr` owns sequence measurement; this WI delivers `ovt render` only).
 **Produces:** `cli/src/cmd/render.cpp` (`ovt render`, Chapter 12 §12.2.18) and the headless `render/src/export/headless_surface.cpp` helper that WI-3.532's `cli/src/cmd/hdr.cpp` (`ovt hdr --measure`) also links; the JSON shape is `HdrReport` (Chapter 6 §6.3), no separate schema file.
 **Interface:** `ovt hdr <file> --measure [--track N] [--frames a-b] -f json -o out.json` → `HdrReport.measures[]` per frame (`max_nits`, `fall_nits`, `p99_nits`, …) + `max_cll_measured`/`max_fall_measured` (the subcommand name `hdr-scan` is **not** accepted; Chapter 12 §12.2.11 is normative); `ovt render <file> --frame N --kind hdr16|sdr8|view --out f.png` (Chapter 12 §12.2.18).
 **Steps:** 1. Offscreen surface at `s = 1`. 2. Frame iteration via the playback decoder. 3. JSON writer. 4. Tests on patterns.
