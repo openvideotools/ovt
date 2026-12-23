@@ -151,10 +151,21 @@ TestCase {
         verify(recentJson()[0].path.endsWith("/hevc.mp4"))
         compare(recentTitles(window).join("|"), "hevc.mp4||Clear Recent Files")
 
-        // Open Recent opens it again (a second file asks "Open as"; here the first is closed first).
+        // AT2: a relaunched shell (a fresh engine with its own Project and RecentFiles over the same config
+        // directory) lists the file first in File ▸ Open Recent, and triggering it opens the file.
+        const path = RecentFiles.entries[0].path
+        const shell = testSetup.launchShell()
+        verify(shell !== null)
+        compare(testSetup.shellFileCount(), 0)
+        compare(recentTitles(shell)[0], "hevc.mp4")
+        shell.menuBar.actions.trigger(shell.menuBar.actions.recentOpenPrefix + path)
+        compare(testSetup.shellFileCount(), 1)
+        testSetup.closeShell()
+
+        // Open Recent in this shell opens it again (a second file asks "Open as"; here the first is closed first).
         Project.closeAll()
         compare(Project.fileCount, 0)
-        actions.trigger(actions.recentOpenPrefix + RecentFiles.entries[0].path)
+        actions.trigger(actions.recentOpenPrefix + path)
         compare(Project.fileCount, 1)
 
         // Open Reference… adds compare slot B.

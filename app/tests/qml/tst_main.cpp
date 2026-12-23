@@ -8,12 +8,14 @@
 #include <QtQuickTest/quicktest.h>
 #include <QGuiApplication>
 #include <QObject>
+#include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
 #include <QQuickWindow>
 #include <QTemporaryDir>
+#include <QUrl>
 #include <QtGlobal>
 
 #include <atomic>
@@ -159,6 +161,32 @@ class Setup : public QObject {
     }
   }
 
+  // Called by tst_file_menu.qml (WI-1.454c AT2): a relaunch is a fresh shell, a second QQmlApplicationEngine with its
+  // own singletons (Project, RecentFiles, Settings, ...) loading Main.qml as main.cpp does, over the same config
+  // directory. Returns its main window, or null when Main.qml does not load.
+  QObject* launchShell() {
+    shell_engine_ = std::make_unique<QQmlApplicationEngine>();
+    shell_engine_->addImageProvider(QStringLiteral("rawpreview"), new ovt::app::RawPreviewProvider);
+    shell_engine_->setInitialProperties({{QStringLiteral("title"), QStringLiteral("OVT Studio")}});
+    shell_engine_->load(QUrl(QStringLiteral("qrc:/qt/qml/OvtStudio/Main.qml")));
+    if (shell_engine_->rootObjects().isEmpty()) {
+      return nullptr;
+    }
+    QObject* window = shell_engine_->rootObjects().constFirst();
+    QQmlEngine::setObjectOwnership(window, QQmlEngine::CppOwnership);  // the shell's engine owns it, not the test's
+    return window;
+  }
+  // The relaunched shell's Project.fileCount (its singletons are not the test engine's), or -1 without a shell.
+  int shellFileCount() const {
+    if (shell_engine_ == nullptr) {
+      return -1;
+    }
+    const int type_id = qmlTypeId("OvtStudio", 1, 0, "Project");
+    const auto* project = shell_engine_->singletonInstance<ovt::app::Project*>(type_id);
+    return project == nullptr ? -1 : project->fileCount();
+  }
+  void closeShell() { shell_engine_.reset(); }
+
   // Called by tst_file_menu.qml (WI-1.454c): the content item of the visible popup window, or null. From Qt 6.8,
   // Qt's Qt Quick file dialog is a Popup.Window and shows in a QQuickPopupWindow of its own rather than in the
   // window's overlay, where QML cannot reach it.
@@ -219,6 +247,7 @@ class Setup : public QObject {
   std::unique_ptr<ovt::app::FrameAnalysisStore> b_store_;
   QTemporaryDir config_dir_;
   QQmlEngine* engine_ = nullptr;
+  std::unique_ptr<QQmlApplicationEngine> shell_engine_;  // the relaunched shell of tst_file_menu.qml
   ovt::app::StreamIndexModel index_model_;
   ovt::app::StreamIndexModel syntax_model_;
 };
