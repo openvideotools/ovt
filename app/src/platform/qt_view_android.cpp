@@ -25,7 +25,13 @@
 #include <array>
 
 #include "platform/display_density.h"
+#include "platform/qt_android_pin.h"
 #include "platform/shell_bridge.h"
+
+#if !OVT_QT_ANDROID_VERIFIED
+#error \
+    "Qt is no longer 6.8.x: re-verify #1272 before moving Qt. Compare createRootWindow and resizeWindow in qtbase src/plugins/platforms/android/androidwindowembedding.cpp with the replacements here (does Qt convert pixels to dp itself now, which would convert twice, or do more work that these drop?), then widen OVT_QT_ANDROID_VERIFIED in platform/qt_android_pin.h and the note in third_party/VERSIONS.md"
+#endif
 
 namespace ovt::app {
 
@@ -82,7 +88,9 @@ bool registerQtViewNatives() {
   const bool ok =
       env.registerNativeMethods("org/qtproject/qt/android/QtView", methods.data(), static_cast<int>(methods.size()));
   if (!ok) {
-    qWarning("OVT: QtView natives not replaced; the window geometry stays in pixels after a relaunch (#1272)");
+    workaroundNotInstalled(
+        "OVT: QtView natives not replaced; the window geometry stays in pixels after a relaunch "
+        "(#1272)");
   }
   return ok;
 }

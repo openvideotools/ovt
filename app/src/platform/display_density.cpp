@@ -3,6 +3,7 @@
 
 #include "platform/display_density.h"
 
+// Qt's private API (QHighDpi), tied to Qt's private ABI: on Android it is covered by the Qt pin below.
 #include <private/qhighdpiscaling_p.h>
 #include <qpa/qplatformwindow.h>
 #include <qpa/qwindowsysteminterface.h>
@@ -18,6 +19,13 @@
 #include <QtGlobal>
 
 #include "platform/shell_bridge.h"
+
+#include "platform/qt_android_pin.h"
+
+#if defined(__ANDROID__) && !OVT_QT_ANDROID_VERIFIED
+#error \
+    "Qt is no longer 6.8.x: re-verify the private QHighDpi use (setGeometryFromPixels) and the late-density re-sync (#1272, WI-A.451) against the new Qt, then widen OVT_QT_ANDROID_VERIFIED in platform/qt_android_pin.h and the note in third_party/VERSIONS.md"
+#endif
 
 namespace ovt::app {
 

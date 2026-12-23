@@ -36,7 +36,8 @@ bool fitToParent(QWindow* window);
 // QWindow::setGeometry, which takes device-independent pixels: right only while the ratio is 1. On the Pixel Fold that
 // held at a cold start (the density arrives later, and the watcher above converts), but a relaunch after Back in the
 // same process, or a rotation, found the ratio already 2.625 and made the window 2208 "dp" wide (#1272).
-// platform_android.cpp re-registers those two natives to call this.
+// qt_view_android.cpp re-registers those two natives to call this. It uses Qt's private QHighDpi API (private ABI);
+// on Android the Qt pin in platform/qt_android_pin.h covers it, and a Qt move off 6.8 stops the build there.
 void setGeometryFromPixels(QWindow* window, const QRect& pixels);
 
 }  // namespace ovt::app

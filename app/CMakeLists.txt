@@ -173,6 +173,7 @@ function(ovt_studio_add_qml_module target)
         "${app_dir}/src/platform/shell_bridge_android.cpp"
         "${app_dir}/src/platform/display_density.h"
         "${app_dir}/src/platform/display_density.cpp"
+        "${app_dir}/src/platform/qt_android_pin.h"
         "${app_dir}/src/platform/qt_view_android.h"
         "${app_dir}/src/platform/qt_view_android.cpp")
   endif()
