@@ -47,3 +47,18 @@ OVT_CORPORA_DIR=/tmp/corpora ./test "corpus: hdr10.mkv*"
 The model's `max_cll`/`max_fall` equal mediainfo's 1000 and 400. To close AT2 on the corpus file, run
 `ctest --preset linux-x64-debug -R matroska_model --output-on-failure` in the oracle image (or any machine with
 `mediainfo` and the `syn_mkv_hdr10` corpus file) and add the output here.
+
+## AT3 (part b): `lacing_xiph.webm` frames equal `mkvinfo -v -v -z`
+
+Run on 2026-12-23, Ubuntu 24.04 cloud container, mkvtoolnix `mkvinfo` from the distribution package, tree at the
+head of the part-b PR (matroska_model_test built with the mini g++ script, not the CMake preset). The input is
+`tools/make_mkv_lacing.py` output (Xiph-laced Opus; the `syn_webm_lacing_xiph` corpus file is built by the same recipe).
+
+```sh
+OVT_CORPORA_DIR=/tmp/corpora ./test "[matroska]"
+  All tests passed (4444 assertions in 18 test cases)
+```
+
+That run includes `corpus: lacing_xiph.webm frames equal the mkvinfo -v -v -z listing` and the same comparison for
+`mkv_test1`, `2`, `3`, `5`, `6` and `8` (offset and size of every frame, per track). `test4.mkv` and `test7.mkv` have
+unit tests instead (frame counts 1642/3762 and 864/1691 equal `mkvinfo`'s counts; no oracle comparison of offsets).
