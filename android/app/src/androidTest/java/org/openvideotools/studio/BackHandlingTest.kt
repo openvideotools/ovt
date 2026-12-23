@@ -3,13 +3,14 @@
 
 package org.openvideotools.studio
 
+import android.content.Context
+import android.content.Intent
 import android.os.SystemClock
-import android.view.KeyCharacterMap
 import android.view.KeyEvent
-import androidx.lifecycle.Lifecycle
-import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
@@ -25,58 +26,64 @@ import org.junit.runner.RunWith
 @RunWith(AndroidJUnit4::class)
 class BackHandlingTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val keys = KeyInjector(instrumentation)
+    private val context: Context = instrumentation.targetContext
 
     @Test
     fun backClosesTheOpenDialogThenBackgroundsWithoutFinishing() {
-        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            var activity: MainActivity? = null
-            scenario.onActivity { activity = it }
-            val main = activity!!
+        keys.wakeScreen()
+        val main = launchFromLauncher()
+        try {
             waitUntil("Qt has started") { main.qtStarted }
             waitUntil("the shell is ready") { main.shellValue("dialogOpen") == false }
 
             // AT1: with a popup open, Back closes it and the Activity stays in the foreground.
-            typeQuestionMark()
+            keys.awaitFocus(main)
+            keys.type(KeyEvent.KEYCODE_SLASH, KeyEvent.KEYCODE_SHIFT_LEFT, KeyInjector.SHIFT)
             waitUntil("the Keyboard map is open") { main.shellValue("dialogOpen") == true }
             waitUntil("Back goes to the shell") { main.backGoesToShell }
             onMain { main.onBackPressedDispatcher.onBackPressed() }
             waitUntil("the Keyboard map is closed") { main.shellValue("dialogOpen") == false }
-            assertFalse(onMain { main.isFinishing })
-            assertEquals(Lifecycle.State.RESUMED, scenario.state) // ActivityScenario.getState: not on the main thread
+            assertEquals(Stage.RESUMED, onMain { stageOf(main) })
 
-            // AT2: with nothing open, Back moves the task to the background and does not finish the Activity.
+            // AT2: with nothing open, Back moves the task to the background: the Activity stops and is neither
+            // finishing nor destroyed (a destroyed one is what this must catch).
             waitUntil("Back no longer goes to the shell") { !main.backGoesToShell }
             onMain { main.onBackPressedDispatcher.onBackPressed() }
-            waitUntilState(scenario, Lifecycle.State.CREATED)
-            assertFalse(onMain { main.isFinishing })
+            waitUntil("the Activity is stopped") { stageOf(main) != Stage.RESUMED && stageOf(main) != Stage.PAUSED }
+            SystemClock.sleep(SETTLE_MS) // a finish would follow the stop
+            assertEquals(Stage.STOPPED, onMain { stageOf(main) })
+            assertFalse(onMain { main.isFinishing || main.isDestroyed })
+        } finally {
+            onMain { if (!main.isDestroyed) main.finish() }
         }
     }
 
-    private fun typeQuestionMark() {
-        val shift = KeyEvent.META_SHIFT_ON or KeyEvent.META_SHIFT_LEFT_ON
-        val down = SystemClock.uptimeMillis()
-        for ((action, code, meta) in listOf(
-            Triple(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SHIFT_LEFT, shift),
-            Triple(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_SLASH, shift),
-            Triple(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SLASH, shift),
-            Triple(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_SHIFT_LEFT, 0),
-        )) {
-            instrumentation.sendKeySync(
-                KeyEvent(down, SystemClock.uptimeMillis(), action, code, 0, meta, KeyCharacterMap.VIRTUAL_KEYBOARD, 0),
-            )
+    /**
+     * Starts the app the way the launcher does (ACTION_MAIN, CATEGORY_LAUNCHER, a new task), so that the system's own
+     * Back rule for a launcher task root applies; ActivityScenario's own launch is not one, and the system destroyed
+     * the Activity it had launched on Back (Fold run, 2026-12-23).
+     */
+    private fun launchFromLauncher(): MainActivity {
+        val intent =
+            context.packageManager.getLaunchIntentForPackage(context.packageName)!!
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+        context.startActivity(intent)
+        var launched: MainActivity? = null
+        waitUntil("MainActivity is resumed") {
+            launched =
+                ActivityLifecycleMonitorRegistry
+                    .getInstance()
+                    .getActivitiesInStage(Stage.RESUMED)
+                    .filterIsInstance<MainActivity>()
+                    .firstOrNull()
+            launched != null
         }
+        return launched!!
     }
 
-    private fun waitUntilState(
-        scenario: ActivityScenario<MainActivity>,
-        state: Lifecycle.State,
-    ) {
-        val deadline = System.nanoTime() + TIMEOUT_NS
-        while (scenario.state != state) {
-            check(System.nanoTime() < deadline) { "timed out waiting for $state, the Activity is ${scenario.state}" }
-            Thread.sleep(POLL_MS)
-        }
-    }
+    private fun stageOf(activity: MainActivity): Stage =
+        ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(activity)
 
     private fun <T> onMain(block: () -> T): T {
         var result: Result<T>? = null
@@ -98,5 +105,6 @@ class BackHandlingTest {
     private companion object {
         const val TIMEOUT_NS = 10_000_000_000L
         const val POLL_MS = 50L
+        const val SETTLE_MS = 1_000L
     }
 }
