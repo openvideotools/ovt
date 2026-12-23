@@ -113,7 +113,7 @@ void StdinSpool::adopt(std::string path, int fd) {
   path_ = std::move(path);
   fd_ = fd;
   g_alias = path_;
-  std::snprintf(g_unlink_path.data(), g_unlink_path.size(), "%s", path_.c_str());
+  static_cast<void>(std::snprintf(g_unlink_path.data(), g_unlink_path.size(), "%s", path_.c_str()));
 }
 
 int StdinSpool::close_checked() {
@@ -170,7 +170,7 @@ bool spool_directory_trusted(const fs::path& dir) {
 
 void sweep_stale_spool(const fs::path& dir, std::chrono::seconds min_age) {
   std::error_code ec;
-  fs::directory_iterator it(dir, ec);
+  const fs::directory_iterator it(dir, ec);
   if (ec) {
     return;
   }
@@ -239,25 +239,93 @@ std::string reserve_error(const fs::path& dir, std::uintmax_t lookahead) {
 
 }  // namespace
 
-std::optional<int> prepare_stdin_input(Cli& cli, Globals& g, Context& ctx, StdinSpool& spool) {
+namespace {
+
+std::string errno_text(int e) {
+  return std::generic_category().message(e);
+}
+
+int io_error(const Context& ctx, const std::string& message) {
+  report_diag(ctx, "CLI-0004", message);
+  return static_cast<int>(ExitCode::Io);
+}
+
+// 0, or the errno of the first failed write.
+int write_all(int fd, const char* data, std::size_t size) {
+  for (std::size_t off = 0; off < size;) {
+    const ssize_t w = ::write(fd, data + off, size - off);
+    if (w < 0) {
+      if (errno == EINTR) {
+        continue;
+      }
+      return errno;
+    }
+    off += static_cast<std::size_t>(w);
+  }
+  return 0;
+}
+
+// Copies in_fd to out_fd; nullopt when all of it was copied, else the exit code (the error is already printed).
+std::optional<int> copy_stdin(int in_fd, int out_fd, const fs::path& dir, const Context& ctx) {
+  std::vector<char> buf(kChunk);
+  std::uintmax_t written = 0;
+  std::uintmax_t next_check = 0;
+  const std::string to = fmt::format("cannot spool stdin to '{}': ", dir.string());
+  for (;;) {
+    if (written >= next_check) {
+      next_check = written + kCheckEvery;
+      if (const std::string msg = reserve_error(dir, written == 0 ? 0 : kCheckEvery); !msg.empty()) {
+        return io_error(ctx, msg);
+      }
+    }
+    // SIGINT/SIGTERM are installed without SA_RESTART on purpose: this read returns EINTR so a cancel is seen.
+    const ssize_t n = ::read(in_fd, buf.data(), buf.size());
+    if (n < 0 && errno != EINTR) {
+      return io_error(ctx, "cannot read stdin: " + errno_text(errno));
+    }
+    if (n == 0) {
+      return std::nullopt;
+    }
+    if (n > 0) {
+      if (const int e = write_all(out_fd, buf.data(), static_cast<std::size_t>(n)); e != 0) {
+        return io_error(ctx, to + errno_text(e));
+      }
+      written += static_cast<std::uintmax_t>(n);
+    }
+    if (cancel_requested()) {
+      return static_cast<int>(ExitCode::Cancelled);
+    }
+  }
+}
+
+// The parsed `file` options whose value is `-`.
+std::vector<CLI::Option*> dash_options(CLI::App& app) {
   std::vector<CLI::Option*> files;
-  collect_file_options(cli.app(), files);
+  collect_file_options(app, files);
   std::vector<CLI::Option*> dashes;
   for (CLI::Option* o : files) {
     if (o->results().size() == 1 && o->results().front() == "-") {
       dashes.push_back(o);
     }
   }
+  return dashes;
+}
+
+bool stdin_unusable(const Context& ctx, int in_fd) {
+  struct stat st{};
+  return ctx.stdin_tty || in_fd < 0 || ::fstat(in_fd, &st) != 0 || S_ISDIR(st.st_mode);
+}
+
+}  // namespace
+
+std::optional<int> prepare_stdin_input(Cli& cli, Globals& g, Context& ctx, StdinSpool& spool) {
+  const std::vector<CLI::Option*> dashes = dash_options(cli.app());
   if (dashes.empty()) {
     return std::nullopt;
   }
   const std::string command = innermost_name(cli.app());
-  if (count_dash(cli.app()) > 1) {
-    return usage_error(ctx, command, std::string(kStdinRule));
-  }
   const int in_fd = ::fileno(ctx.in);
-  struct stat st{};
-  if (ctx.stdin_tty || in_fd < 0 || ::fstat(in_fd, &st) != 0 || S_ISDIR(st.st_mode)) {
+  if (count_dash(cli.app()) > 1 || stdin_unusable(ctx, in_fd)) {
     return usage_error(ctx, command, std::string(kStdinRule));
   }
 
@@ -269,64 +337,17 @@ std::optional<int> prepare_stdin_input(Cli& cli, Globals& g, Context& ctx, Stdin
   std::string templ = (dir / "stdin-XXXXXX").string();
   const int out_fd = ::mkstemp(templ.data());  // mode 0600
   if (out_fd < 0) {
-    report_diag(ctx, "CLI-0004",
-                fmt::format("cannot create a spool file for stdin in '{}': {}", dir.string(), std::strerror(errno)));
-    return static_cast<int>(ExitCode::Io);
+    return io_error(ctx,
+                    fmt::format("cannot create a spool file for stdin in '{}': {}", dir.string(), errno_text(errno)));
   }
   // Held until the spool is released: a later run's sweep leaves a locked file alone.
   static_cast<void>(::flock(out_fd, LOCK_EX));
   spool.adopt(templ, out_fd);
 
-  std::vector<char> buf(kChunk);
-  std::optional<int> failure;
-  std::uintmax_t written = 0;
-  std::uintmax_t next_check = 0;
-  while (!failure) {
-    if (written >= next_check) {
-      next_check = written + kCheckEvery;
-      if (const std::string msg = reserve_error(dir, written == 0 ? 0 : kCheckEvery); !msg.empty()) {
-        report_diag(ctx, "CLI-0004", msg);
-        failure = static_cast<int>(ExitCode::Io);
-        break;
-      }
-    }
-    // SIGINT/SIGTERM are installed without SA_RESTART on purpose: this read returns EINTR so a cancel is seen.
-    const ssize_t n = ::read(in_fd, buf.data(), buf.size());
-    if (n < 0) {
-      if (errno == EINTR) {
-        if (cancel_requested()) {
-          failure = static_cast<int>(ExitCode::Cancelled);
-        }
-        continue;
-      }
-      report_diag(ctx, "CLI-0004", fmt::format("cannot read stdin: {}", std::strerror(errno)));
-      failure = static_cast<int>(ExitCode::Io);
-      break;
-    }
-    if (n == 0) {
-      break;
-    }
-    for (std::size_t off = 0; off < static_cast<std::size_t>(n);) {
-      const ssize_t w = ::write(out_fd, buf.data() + off, static_cast<std::size_t>(n) - off);
-      if (w < 0) {
-        if (errno == EINTR) {
-          continue;
-        }
-        report_diag(ctx, "CLI-0004", fmt::format("cannot spool stdin to '{}': {}", dir.string(), std::strerror(errno)));
-        failure = static_cast<int>(ExitCode::Io);
-        break;
-      }
-      off += static_cast<std::size_t>(w);
-    }
-    written += static_cast<std::uintmax_t>(n);
-    if (!failure && cancel_requested()) {
-      failure = static_cast<int>(ExitCode::Cancelled);
-    }
-  }
+  std::optional<int> failure = copy_stdin(in_fd, out_fd, dir, ctx);
   // close() is where a delayed write error (NFS, quota) shows up; the lock is retaken on a read-only descriptor.
   if (!failure && spool.close_checked() != 0) {
-    report_diag(ctx, "CLI-0004", fmt::format("cannot spool stdin to '{}': {}", dir.string(), std::strerror(errno)));
-    failure = static_cast<int>(ExitCode::Io);
+    failure = io_error(ctx, fmt::format("cannot spool stdin to '{}': {}", dir.string(), errno_text(errno)));
   }
   if (failure) {
     spool.release();
