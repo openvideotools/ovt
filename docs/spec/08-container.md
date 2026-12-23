@@ -1050,11 +1050,13 @@ All codes are stable identifiers (backbone §0.7.6). Format of the ISOBMFF famil
 | CNT-OBU-0002 | Info | both Section 5 and Annex B framings parse; `framing` chosen by the first-byte rule | §8.6.4 OBU detection | AV1 §5.2, Annex B |
 | CNT-OBU-0003 | Warning | length at offset `o` exceeds the bytes left in the file or enclosing unit; unit clamped to `N` bytes | §8.6.4 OBU walk, WI-1.227 | AV1 §5.3, Annex B |
 | CNT-OBU-0004 | Error | OBU header, `leb128` or length at offset `o` is malformed (incl. `obu_length` 0); the OBU or the rest of its enclosing unit is skipped | §8.6.4 OBU walk, WI-1.227 | AV1 §4.10.5, §5.3.2 |
-| CNT-Y4M-0001 | Info | Y4M header without `F` tag; 25:1 assumed | §8.6.5 Y4M reader | yuv4mpeg(5) |
+| CNT-Y4M-0001 | Info | Y4M header with an absent or zero `F` tag (either term 0); 25:1 assumed and `rate_assumed` set | §8.6.5 Y4M reader; WI-3.322 `raw_frames` | yuv4mpeg(5) |
 | CNT-Y4M-0002 | Error | Y4M `C` tag `value` unknown; open fails with `OVT_E_UNSUPPORTED` | §8.6.5 Y4M reader | yuv4mpeg(5), FFmpeg `yuv4mpegdec.c` |
 | CNT-Y4M-0003 | Error | `FRAME` magic missing at offset `o` (frame `i`); walk stopped | §8.6.5 Y4M reader | yuv4mpeg(5) |
 | CNT-RAW-0001 | Warning | `N` trailing bytes do not form a whole frame (ignored) | §8.6.6 raw YUV | — |
 | CNT-RAW-0002 | Error | raw format undetermined; `N` candidates (`list`) — supply `--raw-format` or a sidecar (CLI exit 2) | §8.6.6 raw YUV step 5 | — |
+| CNT-RAW-0003 | Warning | `N` samples above 2^bd−1 clamped to the declared bit depth; check the pix_fmt (P010 vs `yuv420p10le`?) — one per input per run | WI-3.322 `raw_frames` (planar and gray input at 9–15 bits is clamped after the endian swap and the count carried as `clamped_samples`); emitted by the metrics host, WI-3.321 (PR #1393 review) | — |
+| CNT-RAW-0004 | Info | headerless raw input states no frame rate; 25:1 assumed (§12.1.5) and `rate_assumed` set | WI-3.322 `raw_frames` (a `--raw-format` or sidecar without `fps`); emitted by the metrics host, WI-3.321, which picks `CNT-Y4M-0001` or `CNT-RAW-0004` by the input kind it adds to `FrameSourceInfo` (Reviewer D, PR #1393 comment 7996661784) | — |
 | CNT-DASH-0001 | Info | dynamic MPD snapshotted at parse time | WI-4.208 MPD parser | 23009-1 §5.3.1.2 |
 | CNT-DASH-0002 | Info | `xlink` reference on `element` ignored | WI-4.208 MPD parser | 23009-1 §5.5 |
 | CNT-DASH-0003 | Info | `SegmentBase` of representation `id` not resolved (no `sidx` resolver); one whole-resource segment assumed | WI-4.208 MPD parser | 23009-1 §5.3.9.2 |
@@ -1178,7 +1180,7 @@ Spec: the `yuv4mpeg` man page (mjpegtools) and FFmpeg `libavformat/yuv4mpegdec.c
 |---|---|---|
 | `W<n>` | width | required |
 | `H<n>` | height | required |
-| `F<num>:<den>` | frame rate | e.g. `F30000:1001`; absent → 25:1 with `CNT-Y4M-0001` Info |
+| `F<num>:<den>` | frame rate | e.g. `F30000:1001`; absent, or either term 0 → 25:1 with `CNT-Y4M-0001` Info and `rate_assumed` set (a zero term says no more than a missing `F`; an unknown rate would leave §9.3.4 pairing with nothing to work from) |
 | `I<c>` | interlacing | `p` progressive, `t` top-field-first, `b` bottom-field-first, `m` mixed, `?` unknown |
 | `A<num>:<den>` | pixel aspect ratio | `0:0` unknown |
 | `C<cs>` | colour space (table below) | absent → `420jpeg` |
@@ -1999,7 +2001,7 @@ Common conventions for every WI below: all code is C++20 under `core/src/contain
 **Depends on:** WI-4.201.
 **Produces:** `core/tests/fuzz/fuzz_ebml_tree.cpp`, its row in `core/tests/fuzz/CMakeLists.txt`, MKV seeds (§8.8.3 table row).
 **Interface:** `ebml_walk` entry point of WI-4.201; chapter 13 §13.7.1 fuzz lanes.
-**Steps:** 1. Target over the walker with the node and depth bounds in force; 2. seeds from the Matroska test files trimmed to the first Cluster and the WI-4.201 unit-test inputs; 3. 60 s CI run (DoD rule 3) and the 10 min nightly run.
+**Steps:** 1. Target over the walker with the node and depth bounds in force; 2. synthetic seeds and the WI-4.201 unit-test inputs (the Matroska test files `mkv_test1..8` are treated as not redistributable in `tests/corpora/LICENSES.md`, so nothing trimmed from them is committed; Reviewer C on PR #1396); 3. 60 s CI run (DoD rule 3) and the 10 min nightly run.
 **Acceptance tests:** 1. Given the seed corpus of `fuzz_ebml_tree`, When the target runs for 10 min under ASan/UBSan (`fuzz-nightly` lane, chapter 13 §13.7.1), Then no crash, leak or sanitizer report occurs.
 **Size:** S.
 **Notes / pitfalls:** The walker's bounds (1 000 000 nodes, depth 32, `CNT-EBML-0007`) are what keep the target within the libFuzzer time limit on deeply nested inputs.
