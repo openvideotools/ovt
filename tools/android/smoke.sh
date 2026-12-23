@@ -19,8 +19,9 @@
 #      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
 #      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
 #      OVT_SMOKE_PICTURE_SELFTEST=0 skips the step.
-# The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. When the
-# self-check hangs it also receives threads.txt, the native and Java stacks of every app thread. Crash and hang stacks
+# The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. When a
+# check fails with the app still running (a hang) it also receives threads.txt, the native and Java stacks of every
+# app thread. Crash and hang stacks
 # are symbolised from unstripped copies of the app's libraries found under the --symbols directories (matched by name
 # and GNU build ID; needs llvm-symbolizer from the NDK in android/local.properties, or on PATH). No secrets, no network.
 #
@@ -58,6 +59,11 @@ mkdir -p "$out"
 fail() {
   echo "::error::smoke: $*"
   excerpt | tee "$out/excerpt.txt"
+  # A failure with the app still running (a check that timed out, such as step 2 waiting for the title that the Qt
+  # thread provides) also gets the stacks of every app thread, unless step 5 already took them.
+  local alive
+  alive="$(adb shell pidof "$PKG" 2> /dev/null | tr -d '\r' | awk '{print $1}')" || alive=""
+  if [ -n "$alive" ] && [ ! -f "$out/threads.txt" ]; then dump_threads "$alive" | tee -a "$out/excerpt.txt"; fi
   exit 1
 }
 
