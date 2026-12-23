@@ -1,0 +1,136 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: LGPL-2.1-or-later
+//
+// Fuzz target of the EBML reader core (chapter 8 §8.6.7 and §8.9.4, WI-4.201). The whole input is the file.
+// Invariants, each an abort when violated: no exception escapes; read_vint never reads past its span and agrees with
+// its own length; the walk is deterministic; every node lies inside its parent and inside the file, siblings are in
+// file order and do not overlap, children start after the header of their parent; header_length fits the span;
+// field spans and payload spans lie inside the node; every Cluster expands (twice, with the same result) and its
+// children obey the same rules; the tree serialises to a verifiable ContainerTree FlatBuffer; the Matroska model
+// (WI-4.202a) is deterministic and its model-level diagnostics are CNT-EBML-*.
+
+#include <flatbuffers/flatbuffers.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <memory>
+#include <span>
+
+#include "container/ebml/ebml_walk.hpp"
+#include "container/ebml/matroska_model.hpp"
+#include "io/memory_file.hpp"
+#include "ovt_container_generated.h"
+
+namespace {
+
+namespace ebml = ovt::container::ebml;
+
+void require(bool ok) {
+  if (!ok) {
+    std::abort();
+  }
+}
+
+// Number of nodes; checks the structural rules on the way.
+uint64_t check_nodes(const ebml::BoxNodes& nodes, uint64_t begin, uint64_t end) {
+  uint64_t count = 0;
+  uint64_t cursor = begin;
+  for (const auto& n : nodes) {
+    ++count;
+    require(n->file_span != nullptr);
+    const uint64_t off = n->file_span->offset();
+    const uint64_t len = n->file_span->length();
+    require(off >= cursor && off <= end && len <= end - off);
+    require(n->header_length >= 2 && n->header_length <= len);
+    require(n->fourcc.size() >= 4 && n->fourcc.starts_with("0x"));
+    require(!n->description.empty());
+    for (const auto& f : n->fields) {
+      require(f->span != nullptr);
+      require(f->span->bit_offset() % 8 == 0 && f->span->bit_length() % 8 == 0);
+      require(f->span->bit_offset() / 8 + f->span->bit_length() / 8 <= len);
+    }
+    if (n->payload_span) {
+      require(n->payload_span->offset() >= off + n->header_length);
+      require(n->payload_span->length() <= len - n->header_length);
+      require(n->payload_span->offset() + n->payload_span->length() <= off + len);
+    }
+    require(n->fields.empty() || n->children.empty());
+    for (const auto& d : n->diagnostics) {
+      require(d->code.starts_with("CNT-EBML-") && d->span != nullptr);
+    }
+    count += check_nodes(n->children, off + n->header_length, off + len);
+    cursor = off + len;
+  }
+  return count;
+}
+
+uint64_t expand_all(const ovt::io::RandomAccessFile& file, ebml::BoxNodes& nodes) {
+  uint64_t clusters = 0;
+  for (auto& n : nodes) {
+    if (ebml::is_cluster(*n)) {
+      ++clusters;
+      ebml::expand_node(file, *n);
+      const size_t children = n->children.size();
+      const size_t diags = n->diagnostics.size();
+      ebml::expand_node(file, *n);  // idempotent
+      require(n->children.size() == children && n->diagnostics.size() == diags);
+    }
+    clusters += expand_all(file, n->children);
+  }
+  return clusters;
+}
+
+// The Matroska model, twice.
+void check_model(const ovt::io::RandomAccessFile& file, const ebml::WalkResult& walk) {
+  const ebml::MatroskaModel model = ebml::build_matroska_model(file, walk);
+  require(ebml::build_matroska_model(file, walk).diagnostics.size() == model.diagnostics.size());
+  for (const auto& d : model.diagnostics) {
+    require(d->code.starts_with("CNT-EBML-") && d->span != nullptr);
+  }
+}
+
+}  // namespace
+
+extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
+  try {
+    // read_vint on every prefix of the head of the input (the sanitizers check the bounds).
+    for (size_t n = 0; n <= 10 && n <= size; ++n) {
+      const auto v = ebml::read_vint(std::span<const uint8_t>(data, n));
+      require(v.status != ebml::VintStatus::Ok || (v.length >= 1 && v.length <= n && v.value <= v.with_marker));
+      const auto id = ebml::read_element_id(std::span<const uint8_t>(data, n));
+      require(id.status != ebml::VintStatus::Ok || id.length <= 4);
+    }
+
+    const ovt::io::MemoryFile file(std::span<const uint8_t>(data, size));
+    auto a = ebml::walk(file);
+    auto b = ebml::walk(file);
+    const uint64_t eager = check_nodes(a.top_level, 0, size);
+    require(eager == check_nodes(b.top_level, 0, size));
+    require(a.diagnostics.size() == b.diagnostics.size() && a.bound_hit == b.bound_hit);
+    for (const auto& d : a.diagnostics) {
+      require(d->code.starts_with("CNT-EBML-"));
+    }
+
+    check_model(file, a);  // before the Clusters are expanded: the model reads them itself, lazily
+
+    const uint64_t clusters_a = expand_all(file, a.top_level);
+    const uint64_t clusters_b = expand_all(file, b.top_level);
+    require(clusters_a == clusters_b);
+    const uint64_t total = check_nodes(a.top_level, 0, size);
+    require(total == check_nodes(b.top_level, 0, size) && total >= eager);
+
+    ovt::fb::ContainerTreeT tree;
+    tree.format = "ebml";
+    for (const auto& n : a.top_level) {
+      tree.root.push_back(std::make_unique<ovt::fb::BoxNodeT>(*n));
+    }
+    flatbuffers::FlatBufferBuilder fbb;
+    fbb.Finish(ovt::fb::ContainerTree::Pack(fbb, &tree));
+    flatbuffers::Verifier verifier(fbb.GetBufferPointer(), fbb.GetSize());
+    require(verifier.VerifyBuffer<ovt::fb::ContainerTree>(nullptr));
+  } catch (...) {
+    std::abort();
+  }
+  return 0;
+}

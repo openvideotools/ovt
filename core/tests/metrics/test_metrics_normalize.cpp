@@ -275,21 +275,16 @@ TEST_CASE("normalize: crop by pointer offsets", "[metrics][normalize]") {
   }
 }
 
-TEST_CASE("normalize: the pipeline refuses what needs zimg", "[metrics][normalize]") {
+TEST_CASE("normalize: chroma formats that differ are refused unless chroma_upsample is always",
+          "[metrics][normalize]") {
   const Pic a = make_pic(32, 32, 8, 1, 1);
   const Pic b = make_pic(32, 32, 8, 2, 2);
-  const Pic c = make_pic(16, 16, 8, 1, 3);
   NormalizeConfig cfg;
   auto r = NormalizationPipeline::create(cfg, a.view, b.view);
   REQUIRE(r.status() == OVT_E_UNSUPPORTED);
   REQUIRE(r.message().find("VQ-NORM-0003") != std::string::npos);
-  r = NormalizationPipeline::create(cfg, a.view, c.view);
-  REQUIRE(r.status() == OVT_E_UNSUPPORTED);
-  // A user crop that makes the sizes equal is fine.
-  cfg.ref_crop = Rect{0, 0, 16, 16};
-  REQUIRE(NormalizationPipeline::create(cfg, a.view, c.view).has_value());
-  cfg.chroma_upsample = "always";
-  REQUIRE(NormalizationPipeline::create(cfg, a.view, c.view).status() == OVT_E_UNSUPPORTED);
+  cfg.chroma_upsample = "always";  // zimg up-samples both to 4:4:4 (test_metrics_zimg.cpp)
+  REQUIRE(NormalizationPipeline::create(cfg, a.view, b.view).has_value());
 }
 
 TEST_CASE("normalize: config from the resolved NormalizationConfig and the applied description",

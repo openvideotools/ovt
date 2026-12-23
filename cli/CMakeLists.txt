@@ -207,6 +207,36 @@ if(OVT_BUILD_TESTS)
   add_test(NAME cli_dump_md5_vs_ffmpeg COMMAND sh "${CMAKE_CURRENT_SOURCE_DIR}/tests/dump_md5_vs_ffmpeg.sh"
                                                $<TARGET_FILE:ovt_cli> "${OVT_CORPORA_DIR}")
   set_tests_properties(cli_dump_md5_vs_ffmpeg PROPERTIES LABELS "fast;cli;needs-corpus" SKIP_RETURN_CODE 77)
+  # WI-1.574b: `ovt dump --md5` (text and json) equals the WI-1.574 reference run `ovt_decode_md5_run --list` for every
+  # fast `md5` corpus entry, plus the --bitdepth 16 and --no-film-grain cases. Entries not in the cache are skipped.
+  find_package(Python3 3.11 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND AND TARGET ovt_decode_md5_run)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import pytest" RESULT_VARIABLE _ovt_no_pytest OUTPUT_QUIET
+                                                                                                      ERROR_QUIET)
+    if(_ovt_no_pytest EQUAL 0)
+      add_test(NAME cli_dump_md5 COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider -rs
+                                         "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_dump_md5.py")
+      set_tests_properties(
+        cli_dump_md5
+        PROPERTIES
+          LABELS
+          "fast;cli;needs-corpus"
+          ENVIRONMENT
+          "OVT_CLI=$<TARGET_FILE:ovt_cli>;OVT_DECODE_MD5_RUN=$<TARGET_FILE:ovt_decode_md5_run>;OVT_CORPORA_DIR_DEFAULT=${OVT_CORPORA_DIR}"
+      )
+    elseif(DEFINED ENV{CI})
+      # CI installs tools/requirements-test.txt (setup-ovt), so a missing pytest there is a setup fault that would
+      # otherwise pass silently: register a test that fails and says why.
+      message(WARNING "pytest not found for ${Python3_EXECUTABLE} in CI: cli_dump_md5 registered as failing")
+      add_test(NAME cli_dump_md5 COMMAND "${CMAKE_COMMAND}" -E echo
+                                         "cli_dump_md5: pytest is not installed for ${Python3_EXECUTABLE}")
+      set_tests_properties(cli_dump_md5 PROPERTIES LABELS "fast;cli;needs-corpus" FAIL_REGULAR_EXPRESSION
+                                                   "pytest is not installed")
+    else()
+      message(STATUS "pytest not found for ${Python3_EXECUTABLE}: cli_dump_md5 not registered")
+    endif()
+    unset(_ovt_no_pytest)
+  endif()
   # WI-1.508 acceptance test 1: the min-CVS chain of `ovt extract --frames` decoded by ffmpeg ends with the target
   # picture of `ovt dump --md5`. Runs over the committed seeds (no corpus); skips (77) without an ffmpeg executable.
   add_test(NAME cli_extract_min_cvs_vs_ffmpeg
