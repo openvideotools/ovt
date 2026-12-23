@@ -477,7 +477,7 @@ Some chapters cite a fixture by a descriptive file name or a legacy `corpus/<dir
 | `mini.mp4` | `syn_h264_multislice_cavlc_mp4` | `syn` (recipe 29) | ✓ | 13 WI-0.051 |
 | `nero_chapters.mp4` | `syn_mp4_nero_chapters` | `syn` (recipe 70) | ✓ | 08 WI-1.215 |
 | `smooth_piff.ismv` | `syn_mp4_piff` | `syn` (recipe 69) | — | 08 WI-1.216, WI-4.212 |
-| `dv_p5.mkv` | `syn_mkv_dv_p5` | `syn` (recipe 71) | ✓ | 08 WI-4.202 |
+| `dv_p5.mkv` | `syn_mkv_dv_p5` | `syn` (recipe 71) | — | 08 WI-4.202 |
 | `hdr10.mkv` | `syn_mkv_hdr10` | `syn` (recipe 71) | ✓ | 08 WI-4.202 |
 | `lacing_xiph.webm` | `syn_webm_lacing_xiph` | `syn` (recipe 71) | ✓ | 08 WI-4.202, WI-4.203 |
 | `test1.mkv` … `test8.mkv` | `mkv_test1` … `mkv_test8` | `mkv` | `test1/3/5` | 08 WI-4.201–WI-4.203 |

@@ -117,6 +117,7 @@ class NormalizedFrame {
   std::array<std::vector<uint8_t>, 3> promoted_;  // step 4 output when the stream is promoted
   std::array<std::vector<uint8_t>, 3> area_;
   std::array<std::vector<uint8_t>, 3> zimg_;
+  std::array<std::vector<uint8_t>, 3> zimg_in_;  // aligned copy of an input plane zimg cannot read in place
   ZimgScratch tmp_;
 };
 

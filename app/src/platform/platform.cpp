@@ -16,6 +16,8 @@
 #include <cstdio>
 #include <string_view>
 
+#include "platform/shell_bridge.h"
+
 namespace ovt::app {
 
 namespace {
@@ -79,6 +81,14 @@ void Platform::setWindowingMode(const QString& value) {
     windowing_mode_ = value;
     Q_EMIT windowingModeChanged();
   }
+}
+
+void Platform::attachShell(QObject* root) {
+  shell_bridge::attach(root);
+}
+
+bool Platform::isGuiThread() {
+  return shell_bridge::onGuiThread();
 }
 
 QString Platform::layoutClassForWidth(double width_dp) {

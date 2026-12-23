@@ -14,10 +14,10 @@
  },
  {
   "fields": {
-   "creation_time": "2017-07-12T13:34:39Z",
+   "creation_time": 3582711279,
    "duration": 0,
    "flags": 0,
-   "modification_time": "2017-07-12T13:34:39Z",
+   "modification_time": 3582711279,
    "timescale": 200,
    "version": 0
   },
@@ -47,11 +47,11 @@
  },
  {
   "fields": {
-   "creation_time": "2017-07-12T13:34:39Z",
+   "creation_time": 3582711279,
    "duration": 0,
    "flags": 7,
    "height": 141557760,
-   "modification_time": "2017-07-12T13:34:39Z",
+   "modification_time": 3582711279,
    "track_ID": 1,
    "version": 0,
    "width": 251658240
@@ -65,10 +65,10 @@
  },
  {
   "fields": {
-   "creation_time": "2017-07-12T13:34:39Z",
+   "creation_time": 3582711279,
    "flags": 0,
    "language": "und",
-   "modification_time": "2017-07-12T13:34:39Z",
+   "modification_time": 3582711279,
    "timescale": 200,
    "version": 0
   },

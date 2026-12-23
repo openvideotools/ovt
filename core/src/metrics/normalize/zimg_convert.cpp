@@ -106,6 +106,25 @@ std::string last_error() {
   return std::string(buf.data()) + " (zimg error " + std::to_string(static_cast<int>(code)) + ")";
 }
 
+}  // namespace
+
+size_t zimg_stride(size_t row_bytes) noexcept {
+  return (row_bytes + kZimgAlign - 1) / kZimgAlign * kZimgAlign;
+}
+
+bool zimg_aligned(const void* data, ptrdiff_t stride) noexcept {
+  const auto s = static_cast<size_t>(stride < 0 ? -stride : stride);
+  return reinterpret_cast<uintptr_t>(data) % kZimgAlign == 0 && s % kZimgAlign == 0;
+}
+
+uint8_t* zimg_alloc(std::vector<uint8_t>& buf, size_t bytes) {
+  buf.assign(bytes + kZimgAlign, 0);
+  const size_t pad = (kZimgAlign - (reinterpret_cast<uintptr_t>(buf.data()) % kZimgAlign)) % kZimgAlign;
+  return buf.data() + pad;  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): pad < 64 <= size
+}
+
+namespace {
+
 unsigned plane_count(const ZimgFormat& f) noexcept {
   return f.chroma_format == 0 ? 1U : 3U;
 }
@@ -236,6 +255,18 @@ Result<std::shared_ptr<const ZimgGraph>> ZimgGraph::build(const ZimgFormat& src,
 
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-constant-array-index): plane index < 3 by plane_count().
 Result<void> ZimgGraph::process(const ConstPlanes& src, const MutPlanes& dst, ZimgScratch& scratch) const {
+  for (unsigned i = 0; i < plane_count(src_); ++i) {
+    if (!zimg_aligned(src.data.at(i), src.stride.at(i))) {
+      return Result<void>::error(OVT_E_INVALID_ARG,
+                                 "zimg source plane " + std::to_string(i) + " is not 64-byte aligned");
+    }
+  }
+  for (unsigned i = 0; i < plane_count(dst_); ++i) {
+    if (!zimg_aligned(dst.data.at(i), dst.stride.at(i))) {
+      return Result<void>::error(OVT_E_INVALID_ARG,
+                                 "zimg destination plane " + std::to_string(i) + " is not 64-byte aligned");
+    }
+  }
   zimg_image_buffer_const zs{};
   zimg_image_buffer zd{};
   zs.version = ZIMG_API_VERSION;

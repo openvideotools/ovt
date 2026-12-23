@@ -461,7 +461,7 @@ std::vector<fs::path> sorted_files(const fs::path& dir) {
 }  // namespace
 
 TEST_CASE("conformance: damaged streams never crash and fail only as OVT_E_CORRUPT",
-          "[conformance][analysis][corrupt]") {
+          "[conformance][analysis][corrupt][fast]") {
   REQUIRE(g_plugin_path_set);
   std::size_t variants = 0;
   std::size_t analysed = 0;

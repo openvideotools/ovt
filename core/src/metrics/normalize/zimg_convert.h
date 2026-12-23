@@ -68,6 +68,14 @@ struct MutPlanes {
   std::array<ptrdiff_t, 3> stride{};
 };
 
+// ZIMG_CPU_AUTO_64B: every plane address and stride handed to zimg must be a multiple of this.
+constexpr size_t kZimgAlign = 64;
+// Row stride in bytes that keeps every row of a plane aligned.
+[[nodiscard]] size_t zimg_stride(size_t row_bytes) noexcept;
+[[nodiscard]] bool zimg_aligned(const void* data, ptrdiff_t stride) noexcept;
+// Sizes buf for `bytes` of zeroed storage and returns its first 64-byte aligned address (valid while buf is untouched).
+[[nodiscard]] uint8_t* zimg_alloc(std::vector<uint8_t>& buf, size_t bytes);
+
 // The temporary buffer of zimg_filter_graph_process(): grown on demand and 64-byte aligned. One scratch per
 // concurrently processing thread; a graph itself is shared.
 class ZimgScratch {
@@ -90,6 +98,7 @@ class ZimgGraph {
   [[nodiscard]] static Result<std::shared_ptr<const ZimgGraph>> build(const ZimgFormat& src, const ZimgFormat& dst,
                                                                       const ZimgParams& params);
 
+  // Every plane address and stride must be a multiple of 64 bytes (ZIMG_CPU_AUTO_64B): OVT_E_INVALID_ARG otherwise.
   // OVT_E_INTERNAL on a zimg failure (zimg_get_last_error text in the message).
   [[nodiscard]] Result<void> process(const ConstPlanes& src, const MutPlanes& dst, ZimgScratch& scratch) const;
 
