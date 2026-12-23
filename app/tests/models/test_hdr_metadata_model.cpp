@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Tests of the HDR panel models (WI-1.462; chapter 11 §11.3.14, §11.3.15): the Metadata rows and provenance from an
-// HdrMetadata FlatBuffer, the ⚠ row of the core's DEC-HDR-0001 (AT1, model half), the Dolby label, and the
+// HdrMetadata FlatBuffer, the ⚠ row of the core's CNT-5001 (AT1, model half), the Dolby label, and the
 // DisplayCaps table and status text of an SDR display (AT2, model half). The QML half is
 // app/tests/qml/tst_HdrMetadataModel.qml. The "(#1262)" cases open real files through the app's session setup and are
 // the real-file run of AT1 that #682 deferred.
@@ -41,7 +41,7 @@ using ovt::app::HdrMetadataModel;
 namespace {
 
 // syn_h265_main10_pq_hdr_mismatch (chapter 14 §14.x row 23): `colr` nclc 1/1/1 (BT.709) wins for the colour fields,
-// the SPS VUI says BT.2020/PQ, MDCV and CLL come from SEI, and the core attached DEC-HDR-0001.
+// the SPS VUI says BT.2020/PQ, MDCV and CLL come from SEI, and the core attached CNT-5001.
 QByteArray mismatch_buffer() {
   flatbuffers::FlatBufferBuilder b;
   ovt_ColorDescription c{};
@@ -73,8 +73,8 @@ QByteArray mismatch_buffer() {
   };
   const auto sig = b.CreateVector(signal_list);
   const std::vector<flatbuffers::Offset<ovt::fb::Diagnostic>> diags{ovt::fb::CreateDiagnosticDirect(
-      b, ovt::fb::Severity::Warning, "DEC-HDR-0001",
-      "colour signalling differs between container (BT.709/BT.709) and bitstream (BT.2020/PQ)")};
+      b, ovt::fb::Severity::Warning, "CNT-5001",
+      "colr nclx 1/1/1 differs from SPS VUI 9/16/9 (decoders use the bitstream value)")};
   const auto dv = b.CreateVector(diags);
   ovt::fb::HdrMetadataBuilder m(b);
   m.add_track_id(1);
@@ -90,7 +90,7 @@ QByteArray mismatch_buffer() {
 
 }  // namespace
 
-TEST_CASE("HDR metadata rows carry value, provenance and the core's DEC-HDR-0001", "[fast][gui][hdr]") {
+TEST_CASE("HDR metadata rows carry value, provenance and the core's CNT-5001", "[fast][gui][hdr]") {
   ovt::app::testing::qt_app();
   HdrMetadataModel model;
   const QSignalSpy changed(&model, &HdrMetadataModel::metadataChanged);
@@ -102,12 +102,12 @@ TEST_CASE("HDR metadata rows carry value, provenance and the core's DEC-HDR-0001
   CHECK(model.declared_max_fall() == 400);
 
   // AT1 (model half): the ⚠ row with the core's diagnostic, verbatim.
-  const int diag = model.findCode(QStringLiteral("DEC-HDR-0001"));
+  const int diag = model.findCode(QStringLiteral("CNT-5001"));
   REQUIRE(diag >= 0);
   const QVariantMap row = model.row(diag);
   CHECK(row.value(QStringLiteral("warning")).toBool());
-  CHECK(row.value(QStringLiteral("item")).toString() == QStringLiteral("DEC-HDR-0001"));
-  CHECK(row.value(QStringLiteral("value")).toString().startsWith(QStringLiteral("colour signalling differs")));
+  CHECK(row.value(QStringLiteral("item")).toString() == QStringLiteral("CNT-5001"));
+  CHECK(row.value(QStringLiteral("value")).toString().startsWith(QStringLiteral("colr nclx 1/1/1 differs")));
 
   // The colour rows show the container's values (boxes win) with the ⚠ and the bitstream's own signal next to them.
   const QVariantMap primaries = model.row(1);
@@ -115,7 +115,7 @@ TEST_CASE("HDR metadata rows carry value, provenance and the core's DEC-HDR-0001
   CHECK(primaries.value(QStringLiteral("value")).toString() == QStringLiteral("BT.709 (1)"));
   CHECK(primaries.value(QStringLiteral("provenance")).toString() == QStringLiteral("container colr"));
   CHECK(primaries.value(QStringLiteral("warning")).toBool());
-  CHECK(primaries.value(QStringLiteral("code")).toString() == QStringLiteral("DEC-HDR-0001"));
+  CHECK(primaries.value(QStringLiteral("code")).toString() == QStringLiteral("CNT-5001"));
   bool bitstream_row = false;
   bool mdcv_row = false;
   bool cll_row = false;
@@ -164,7 +164,7 @@ TEST_CASE("SDR content reads SDR (BT.709) and Dolby Vision gets its label", "[fa
   CHECK(model.is_sdr());
   CHECK(model.kind_text() == QStringLiteral("SDR (BT.709)"));
   CHECK(model.dolby_label().isEmpty());
-  CHECK(model.findCode(QStringLiteral("DEC-HDR-0001")) == -1);
+  CHECK(model.findCode(QStringLiteral("CNT-5001")) == -1);
 
   REQUIRE(model.setFromJson(
       {{QStringLiteral("kind"), 5},
@@ -190,7 +190,7 @@ TEST_CASE("SDR content reads SDR (BT.709) and Dolby Vision gets its label", "[fa
   CHECK_FALSE(model.has_metadata());
 }
 
-TEST_CASE("only DEC-HDR-0001 marks the colour rows; an Info DEC-HDR-0002 does not", "[fast][gui][hdr]") {
+TEST_CASE("only CNT-5001 marks the colour rows; an Info CNT-5003 does not", "[fast][gui][hdr]") {
   ovt::app::testing::qt_app();
   HdrMetadataModel model;
   REQUIRE(model.setFromJson(
@@ -200,16 +200,16 @@ TEST_CASE("only DEC-HDR-0001 marks the colour rows; an Info DEC-HDR-0002 does no
         QVariantMap{{QStringLiteral("primaries"), 9}, {QStringLiteral("transfer"), 16}, {QStringLiteral("matrix"), 9}}},
        {QStringLiteral("diagnostics"),
         QVariantList{QVariantMap{{QStringLiteral("severity"), QStringLiteral("Info")},
-                                 {QStringLiteral("code"), QStringLiteral("DEC-HDR-0002")},
-                                 {QStringLiteral("message"), QStringLiteral("Dolby Vision RPU not applied")}}}}}));
+                                 {QStringLiteral("code"), QStringLiteral("CNT-5003")},
+                                 {QStringLiteral("message"), QStringLiteral("mdcv differs from SEI 137")}}}}}));
   for (int i = 0; i < model.rowCount(); ++i) {
     CHECK_FALSE(model.row(i).value(QStringLiteral("warning")).toBool());
   }
   CHECK(model.warning_count() == 0);
-  CHECK(model.findCode(QStringLiteral("DEC-HDR-0002")) == -1);  // shown, but not as a warning row
+  CHECK(model.findCode(QStringLiteral("CNT-5003")) == -1);  // shown, but not as a warning row
   bool shown = false;
   for (int i = 0; i < model.rowCount(); ++i) {
-    shown = shown || model.row(i).value(QStringLiteral("item")).toString() == QStringLiteral("DEC-HDR-0002");
+    shown = shown || model.row(i).value(QStringLiteral("item")).toString() == QStringLiteral("CNT-5003");
   }
   CHECK(shown);
 }
@@ -393,13 +393,24 @@ TEST_CASE("HdrMetadataModel: a colr/VUI mismatch file shows the core's CNT-5001 
   HdrApp app;
   app.open(write_mismatch(app.dir));
   REQUIRE(app.hdr.has_metadata());
-  // SPEC-ASSUMPTION(#1269): the container table reports the colr/VUI disagreement as CNT-5001; DEC-HDR-0001 (AT1's
-  // wording) is the playback host's log line (WI-2.172) and never in HdrMetadata.
+  // SPEC-ASSUMPTION(#1269): the container table reports the colr/VUI disagreement as CNT-5001 (ruled 7974123682);
+  // DEC-HDR-0001, which AT1 names, is the playback host's log line (WI-2.172) and never in HdrMetadata.
   const int row = app.hdr.findCode(QStringLiteral("CNT-5001"));
   REQUIRE(row >= 0);
   CHECK(app.hdr.row(row).value(QStringLiteral("warning")).toBool());
   CHECK(app.hdr.warning_count() > 0);
   CHECK(app.value(QStringLiteral("Bitstream colour")) != QStringLiteral("<missing>"));
+  // The colour rows carry the code of the disagreement, not just the ⚠.
+  bool primaries = false;
+  for (int i = 0; i < app.hdr.rowCount(); ++i) {
+    const QVariantMap r = app.hdr.row(i);
+    if (r.value(QStringLiteral("item")).toString() == QStringLiteral("Colour primaries")) {
+      primaries = true;
+      CHECK(r.value(QStringLiteral("warning")).toBool());
+      CHECK(r.value(QStringLiteral("code")).toString() == QStringLiteral("CNT-5001"));
+    }
+  }
+  CHECK(primaries);
 }
 
 TEST_CASE("HdrMetadataModel: switching files never leaves the previous file's values (#1262)", "[fast][gui][hdr]") {

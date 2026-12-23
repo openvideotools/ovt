@@ -7,16 +7,16 @@ The panels only display what the core produces (WI notes; FR-GUI-101). Two of th
 the acceptance tests run against the HdrMetadata table and DisplayCaps the core would return, and the end-to-end parts
 are deferred (spec question #682).
 
-## AT1: `DEC-HDR-0001` ⚠ row
+## AT1: container colour-mismatch ⚠ row (`CNT-5001`, #1269)
 
 Automated, model and panel halves:
 
-- `ovt_tests_app_models` "HDR metadata rows carry value, provenance and the core's DEC-HDR-0001": an HdrMetadata
+- `ovt_tests_app_models` "HDR metadata rows carry value, provenance and the core's CNT-5001": an HdrMetadata
   FlatBuffer shaped like `syn_h265_main10_pq_hdr_mismatch` (container `colr` nclc 1/1/1 wins, SPS VUI BT.2020/PQ,
-  `box_vs_bitstream_mismatch`, the core's `DEC-HDR-0001`) gives a ⚠ row with the diagnostic verbatim, ⚠ on the colour
+  `box_vs_bitstream_mismatch`, the core's `CNT-5001`) gives a ⚠ row with the diagnostic verbatim, ⚠ on the colour
   rows (provenance `container colr`) and a "Bitstream colour" row from `SPS VUI #1`.
 - `ovt_tests_app_qml` `HdrMetadataModel::test_mismatchShowsWarningRow`: the HDR panel opens on the Metadata tab, the
-  tab reads "Metadata ⚠" and the list shows the `DEC-HDR-0001` row with its ⚠ icon.
+  tab reads "Metadata ⚠" and the list shows the `CNT-5001` row with its ⚠ icon.
 
 ```console
 $ build/linux-x64-debug/app/tests/ovt_tests_app_models "[hdr]"
@@ -32,7 +32,8 @@ Real-file run (was deferred by #682; done with #1262 on 2026-12-23, spec 1.0-rc1
 - `ovt_tests_app_models` "HdrMetadataModel: a colr/VUI mismatch file shows the core's CNT-5001 warning row (#1262,
   #682 AT1)": `hdr_pq.mp4` with its `colr` rewritten to 1/1/1 against the BT.2020/PQ VUI (the
   `syn_h265_main10_pq_hdr_mismatch` disagreement) gives the core's ⚠ row. The container table names it `CNT-5001`,
-  not `DEC-HDR-0001`, which is the playback host's log line (spec question #1269).
+  not `DEC-HDR-0001`, which is the playback host's log line (spec question #1269, ruled in comment 7974123682). The
+  hand-fed cases above use `CNT-5001` too since #1271.
 - "… an HDR10 file …", "… HLG and SDR files …", "… switching files never leaves the previous file's values …" and
   "… a file the core has no table for says why …" (an elementary stream: `ovt_container_hdr_metadata` has no table
   for it yet).

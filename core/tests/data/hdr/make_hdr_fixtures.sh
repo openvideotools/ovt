@@ -7,8 +7,9 @@
 # VUI and the mastering display and content light level SEI of chapter 07 WI-2.172 acceptance test 1 (the x265 vector
 # of the syn_h265_main10_pq_hdr corpus recipe), as an ISOBMFF file whose `colr` (nclx 9/16/9) agrees with the VUI and
 # as an Annex B elementary stream. The colr-mismatch and Dolby Vision 8.1 variants are derived from hdr_pq.mp4 in
-# memory by the tests. hdr_hlg.mp4 (BT.2020 / HLG, no mastering SEI) and sdr_bt709.mp4 (BT.709 tagged) are the HLG and
-# SDR files of the HDR panel's app test (app/tests/models/test_hdr_metadata_model.cpp, #1262). Run from this directory with FFmpeg (libx265) on PATH; the committed files were made with the
+# memory by the tests. hdr_hlg.mp4 (BT.2020 / HLG, no mastering SEI) and sdr_bt709.mp4 (BT.709 tagged) are the
+# HLG and SDR files of the HDR panel's app test (app/tests/models/test_hdr_metadata_model.cpp, #1262).
+# Run from this directory with FFmpeg (libx265) on PATH; the committed files were made with the
 # Ubuntu 24.04 FFmpeg 6.1.1 packages (x265 3.5).
 set -eu
 ff() { ffmpeg -y -hide_banner -loglevel error "$@"; }

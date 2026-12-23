@@ -96,7 +96,7 @@ struct HdrRow {
   QString value;
   QString provenance;
   bool warning = false;  // ⚠: a core diagnostic, or a colour row the core found inconsistent
-  QString code;          // the diagnostic code of a ⚠ row ("DEC-HDR-0001"), else empty
+  QString code;          // the diagnostic code of a ⚠ row ("CNT-5001"), else empty
 };
 
 class HdrMetadataModel : public QAbstractListModel {

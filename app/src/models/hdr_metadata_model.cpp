@@ -347,7 +347,7 @@ void HdrMetadataModel::rebuild() {
   // The code of the core's consistency diagnostic, which marks the colour rows (§11.3.14 consistency ⚠).
   QString mismatch_code;
   for (const HdrDiagnostic& d : input_.diagnostics) {
-    if (d.code == QLatin1String("DEC-HDR-0001")) {
+    if (d.code == QLatin1String("CNT-5001")) {  // the container colr/VUI disagreement (#1269)
       mismatch_code = d.code;
       break;
     }
