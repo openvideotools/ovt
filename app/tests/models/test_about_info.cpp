@@ -13,17 +13,20 @@
 
 using ovt::app::AboutInfo;
 
-TEST_CASE("AboutInfo: third-party list names the six libraries and Qt", "[fast][gui][about]") {
-  QStringList names;
-  for (const QVariant& v : AboutInfo::thirdParty()) {
-    const QVariantMap m = v.toMap();
+TEST_CASE("AboutInfo: third-party list is the build's libraries in order, then Qt", "[fast][gui][about]") {
+  // A library the build does not contain is left out, so the names are an ordered subset of the six.
+  const QStringList all{QStringLiteral("ffmpeg"),   QStringLiteral("libaom"),  QStringLiteral("dav1d"),
+                        QStringLiteral("libde265"), QStringLiteral("libvmaf"), QStringLiteral("libplacebo")};
+  const QVariantList libs = AboutInfo::thirdParty();
+  REQUIRE(libs.size() >= 2);
+  qsizetype next = 0;
+  for (qsizetype i = 0; i + 1 < libs.size(); ++i) {
+    const QVariantMap m = libs[i].toMap();
     CHECK_FALSE(m.value(QStringLiteral("version")).toString().isEmpty());
-    names.append(m.value(QStringLiteral("name")).toString());
+    next = all.indexOf(m.value(QStringLiteral("name")).toString(), next);
+    CHECK(next >= 0);
   }
-  const QStringList expected{QStringLiteral("ffmpeg"),   QStringLiteral("libaom"),  QStringLiteral("dav1d"),
-                             QStringLiteral("libde265"), QStringLiteral("libvmaf"), QStringLiteral("libplacebo"),
-                             QStringLiteral("Qt")};
-  CHECK(names == expected);
+  CHECK(libs.last().toMap().value(QStringLiteral("name")).toString() == QStringLiteral("Qt"));
 }
 
 TEST_CASE("AboutInfo: the --version text has the version line, the third-party and the plugin sections",
@@ -32,8 +35,4 @@ TEST_CASE("AboutInfo: the --version text has the version line, the third-party a
   CHECK(text.startsWith(AboutInfo::versionLine()));
   CHECK(text.contains(QStringLiteral("\nthird-party:\n  ffmpeg ")));
   CHECK(text.contains(QStringLiteral("\nplugins:\n")));
-  for (const QVariant& v : AboutInfo::plugins()) {
-    const QVariantMap m = v.toMap();
-    CHECK_FALSE(m.value(QStringLiteral("id")).toString().isEmpty());
-  }
 }

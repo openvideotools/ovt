@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <csignal>
 #include <cstdio>
@@ -91,21 +92,20 @@ TEST_CASE("AT2: ovt --version --format json has the keys ovt core api build feat
   CHECK(j["features"].is_array());
 }
 
-TEST_CASE("FR-GEN-010: ovt --version lists plugins and the six third-party versions", "[fast][cli]") {
+TEST_CASE("FR-GEN-010: ovt --version lists the third-party versions", "[fast][cli]") {
   const auto j = nlohmann::json::parse(invoke({"--version", "--format", "json"}).out);
-  REQUIRE(j["plugins"].is_array());
-  for (const auto& p : j["plugins"]) {
-    CHECK(p.contains("id"));
-    CHECK(p.contains("version"));
-    CHECK(p.contains("license"));
-  }
+  REQUIRE(j["plugins"].is_array());  // its content is tested over the mock plugins in test_plugins_cmd.cpp
   REQUIRE(j["third_party"].is_array());
-  std::vector<std::string> names;
+  // A dependency the build does not contain (a plugin or render option OFF) is left out, so the names are an
+  // ordered subset of the six; a system dependency reads "<version> (system)".
+  const std::vector<std::string> all{"ffmpeg", "libaom", "dav1d", "libde265", "libvmaf", "libplacebo"};
+  auto next = all.begin();
+  CHECK_FALSE(j["third_party"].empty());
   for (const auto& e : j["third_party"]) {
+    next = std::find(next, all.end(), e["name"].get<std::string>());
+    CHECK(next != all.end());
     CHECK_FALSE(e["version"].get<std::string>().empty());
-    names.push_back(e["name"].get<std::string>());
   }
-  CHECK(names == std::vector<std::string>{"ffmpeg", "libaom", "dav1d", "libde265", "libvmaf", "libplacebo"});
   const std::string text = invoke({"--version"}, {}, true).out;
   CHECK(text.starts_with("ovt "));
   CHECK(text.find("\nthird-party:\n  ffmpeg ") != std::string::npos);

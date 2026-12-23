@@ -408,8 +408,10 @@ std::vector<PluginVersion> plugin_versions() {
   return out;
 }
 
-// SPEC-ASSUMPTION(#1369): third_party[] is the "third_party" array of ovt_build_info_json(); Qt is not linked by the
-// CLI, so it is not in this list (the GUI appends its own Qt entry).
+// SPEC-ASSUMPTION(#1369): chapter 12 §12.2 defines the text as one line and the JSON with five keys. Here the text
+// continues with a "third-party:" and a "plugins:" section after that line, and the JSON gains "plugins" and
+// "third_party" (FR-GEN-010). third_party[] is the array of ovt_build_info_json(); Qt is not linked by the CLI, so it
+// is not in this list (the GUI appends its own Qt entry).
 bool write_version(const Globals& g, std::FILE* out) {
   const auto build = nlohmann::json::parse(ovt_build_info_json(), nullptr, false);
   const auto third_party = [&](const auto& visit) {
@@ -1242,7 +1244,7 @@ void log_message(int level, std::string_view module, std::string_view msg) noexc
 }
 
 void install_signal_handlers() {
-  struct sigaction sa {};
+  struct sigaction sa{};
   sa.sa_handler = &ovt_cli_on_signal;
   sigemptyset(&sa.sa_mask);
   static_cast<void>(sigaction(SIGINT, &sa, nullptr));

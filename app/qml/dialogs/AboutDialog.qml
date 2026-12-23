@@ -47,6 +47,12 @@ Dialog {
             text: qsTr("Third-party libraries")
             font.bold: true
         }
+        Label {
+            Layout.fillWidth: true
+            text: qsTr("The libraries this build carries; a plugin loaded at run time reports its own version below.")
+            color: OvtStyle.textMuted
+            wrapMode: Text.Wrap
+        }
         Repeater {
             model: dialog.thirdParty
 

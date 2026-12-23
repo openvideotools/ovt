@@ -23,8 +23,7 @@ TEST_CASE("version entry points", "[version][fast]") {
 
     const char* text = ovt_version_string();
     REQUIRE(text != nullptr);
-    const std::string expected =
-        std::to_string(major) + "." + std::to_string(minor) + "." + std::to_string(patch);
+    const std::string expected = std::to_string(major) + "." + std::to_string(minor) + "." + std::to_string(patch);
     CHECK(std::string(text).rfind(expected, 0) == 0);  // a suffix such as "-dev" may follow
   }
 
@@ -51,18 +50,23 @@ TEST_CASE("version entry points", "[version][fast]") {
     CHECK(std::string(json).find("\"platform\"") != std::string::npos);
   }
 
-  SECTION("ovt_build_info_json lists the six third-party components (FR-GEN-010)") {
+  SECTION("ovt_build_info_json has a third_party array of {name, version} objects (FR-GEN-010)") {
     const std::string json = ovt_build_info_json();
     const std::size_t at = json.find("\"third_party\":[");
     REQUIRE(at != std::string::npos);
-    std::size_t prev = at;
-    for (const char* name : {"ffmpeg", "libaom", "dav1d", "libde265", "libvmaf", "libplacebo"}) {
-      const std::string key = std::string("{\"name\":\"") + name + "\",\"version\":\"";
-      const std::size_t pos = json.find(key, prev);
-      REQUIRE(pos != std::string::npos);
-      const std::size_t value = pos + key.size();
-      CHECK(json.find('"', value) > value);  // a non-empty version, "system" included
-      prev = pos;
+    CHECK(json.back() == '}');
+    // Every entry is {"name":"<dep>","version":"<v>"}; a dependency the build lacks is left out, so only the
+    // shape is checked here (the CLI test checks the names against the six).
+    const std::size_t end = json.find(']', at);
+    REQUIRE(end != std::string::npos);
+    const std::string body = json.substr(at, end - at);
+    std::size_t entries = 0;
+    for (std::size_t pos = body.find("{\"name\":\""); pos != std::string::npos;
+         pos = body.find("{\"name\":\"", pos + 1)) {
+      ++entries;
+      CHECK(body.find("\",\"version\":\"", pos) != std::string::npos);
     }
+    CHECK(entries >= 1);
   }
+}
 }

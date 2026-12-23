@@ -41,7 +41,8 @@ OVT_API const char* ovt_version_string(void) OVT_NOEXCEPT;
 
 /**
  * Build information as a JSON object:
- * `{"commit":"<sha>","profile":"<debug|release|...>","platform":"<os>-<arch>","features":[...]}`.
+ * `{"commit":"<sha>","profile":"<debug|release|...>","platform":"<os>-<arch>","features":[...],
+ * "third_party":[{"name":"<dep>","version":"<v>"},...]}`; third_party lists the libraries this build carries.
  * Never fails. Static string owned by the library; MUST NOT be freed.
  */
 OVT_API const char* ovt_build_info_json(void) OVT_NOEXCEPT;
