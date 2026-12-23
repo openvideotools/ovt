@@ -216,7 +216,7 @@ std::uint32_t le32(const Bytes& b, std::size_t at) {
 
 }  // namespace
 
-TEST_CASE("ovt extract --units writes exactly these units behind 4-byte start codes", "[cli][extract]") {
+TEST_CASE("ovt extract --units writes exactly these units behind 4-byte start codes", "[cli][extract][fast]") {
   const Scratch s(kAvc);
   const std::vector<std::string> original = unit_types(s.file.string());
   REQUIRE(original.size() > 6);
@@ -238,7 +238,7 @@ TEST_CASE("ovt extract --units writes exactly these units behind 4-byte start co
   CHECK(bad.err.find("CLI-0003") != std::string::npos);
 }
 
-TEST_CASE("ovt extract --frames min-CVS decodes to the target picture (AT1 on the seeds)", "[cli][extract]") {
+TEST_CASE("ovt extract --frames min-CVS decodes to the target picture (AT1 on the seeds)", "[cli][extract][fast]") {
   for (const char* seed : {kHevcBframes, kAvcPyramid, kHevcHdr, kAv1}) {
     DYNAMIC_SECTION(seed) {
       const Scratch s(seed);
@@ -265,7 +265,7 @@ TEST_CASE("ovt extract --frames min-CVS decodes to the target picture (AT1 on th
   }
 }
 
-TEST_CASE("ovt extract --frames on an open GOP: a RASL target takes the previous RAP", "[cli][extract]") {
+TEST_CASE("ovt extract --frames on an open GOP: a RASL target takes the previous RAP", "[cli][extract][fast]") {
   const Scratch s(kHevcOpenGop);
   const std::vector<Md5Line> full = md5_lines(s.file.string());
   const json frames = frames_of(s.file.string());
@@ -327,7 +327,7 @@ unsigned hevc_nal_type(const Bytes& nal) {
 
 // Regression for #1235: a parameter set re-sent between two RAPs, with the next RAP carrying its own copy, is
 // written once (the RAP's own), not twice.
-TEST_CASE("ovt extract --raps writes a parameter set once when the RAP carries its own copy", "[cli][extract]") {
+TEST_CASE("ovt extract --raps writes a parameter set once when the RAP carries its own copy", "[cli][extract][fast]") {
   constexpr unsigned kCra = 21;
   constexpr unsigned kSps = 33;
   constexpr unsigned kPps = 34;
@@ -395,7 +395,7 @@ TEST_CASE("ovt extract --raps writes a parameter set once when the RAP carries i
 }
 
 TEST_CASE("ovt extract --units --to ivf: the header's frame_count equals the temporal units written (AT2)",
-          "[cli][extract]") {
+          "[cli][extract][fast]") {
   const Scratch s(kAv1);
   const std::vector<std::string> types = unit_types(s.file.string());
   REQUIRE(types.size() > 21);
@@ -426,7 +426,7 @@ TEST_CASE("ovt extract --units --to ivf: the header's frame_count equals the tem
   CHECK(md5_lines(s.at("c.obu")).size() == 4);
 }
 
-TEST_CASE("ovt extract --temporal-id and --no-sei filter the units", "[cli][extract]") {
+TEST_CASE("ovt extract --temporal-id and --no-sei filter the units", "[cli][extract][fast]") {
   SECTION("temporal sub-stream") {
     const Scratch s(kHevcLayers);
     const std::vector<json> all = units_of(s.file.string());
@@ -463,7 +463,7 @@ TEST_CASE("ovt extract --temporal-id and --no-sei filter the units", "[cli][extr
   }
 }
 
-TEST_CASE("ovt extract from containers: whole track, --samples, Role B packets", "[cli][extract]") {
+TEST_CASE("ovt extract from containers: whole track, --samples, Role B packets", "[cli][extract][fast]") {
   for (const char* fixture : {"h264.mp4", "hevc.mp4", "h264.mkv", "h264.mpegts", "av1.mp4"}) {
     DYNAMIC_SECTION(fixture) {
       const Scratch s(nullptr, fixture);
@@ -492,7 +492,7 @@ TEST_CASE("ovt extract from containers: whole track, --samples, Role B packets",
 }
 
 TEST_CASE("ovt extract -o - writes the stream to stdout and the envelope to stderr; text and fb manifests",
-          "[cli][extract]") {
+          "[cli][extract][fast]") {
   const Scratch s(kAvc);
   const Result r = extract(s, {"--units", "0-1"});
   INFO(r.err);
@@ -520,7 +520,7 @@ TEST_CASE("ovt extract -o - writes the stream to stdout and the envelope to stde
   CHECK(read_file(s.dir / "t.264") == read_file(s.dir / "f.264"));
 }
 
-TEST_CASE("ovt extract --decode hands the selected frames to dump", "[cli][extract]") {
+TEST_CASE("ovt extract --decode hands the selected frames to dump", "[cli][extract][fast]") {
   const Scratch s(kHevcBframes);
   const Result d = extract(s, {"--frames", "3", "--decode", "-o", s.at("f3.y4m"), "-f", "json"});
   INFO(d.err);
@@ -533,7 +533,7 @@ TEST_CASE("ovt extract --decode hands the selected frames to dump", "[cli][extra
   CHECK(read_file(s.dir / "f3.y4m") == read_file(s.dir / "ref.y4m"));
 }
 
-TEST_CASE("ovt extract usage errors and unavailable formats", "[cli][extract]") {
+TEST_CASE("ovt extract usage errors and unavailable formats", "[cli][extract][fast]") {
   const Scratch avc(kAvc);
   const Scratch av1(kAv1);
   const auto code_of = [](const Scratch& s, std::vector<std::string> extra, const char* code) {

@@ -29,6 +29,7 @@ using ovt::app::Project;
 using ovt::app::RawFormat;
 using ovt::app::RawFormatModel;
 using ovt::app::RecentFiles;
+using ovt::app::uriDisplayName;
 
 void touch(const QString& path, const QByteArray& bytes = QByteArray(16, 'x')) {
   REQUIRE(QDir().mkpath(QFileInfo(path).absolutePath()));
@@ -262,6 +263,24 @@ TEST_CASE("RecentFiles: 20 entries, newest first, pinned first, persisted", "[fa
   const RecentFiles again(dir.path());
   CHECK(again.entries().size() == RecentFiles::kCapacity - 1);
   CHECK(again.entries().constFirst().toMap().value(QStringLiteral("pinned")).toBool());
+}
+
+// WI-A.452b: the Android shell hands over the display names of the documents it opens; content:// URIs are shown
+// by those names.
+TEST_CASE("Project: openDocument shows a content:// file by its display name", "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  const QString uri = QStringLiteral("content://media/external/video/media/99");
+  project.openDocument(uri, QStringLiteral("Holiday.mp4"));
+  REQUIRE(project.fileCount() == 1);
+  const QVariantMap file = project.fileList().constFirst().toMap();
+  CHECK(file.value(QStringLiteral("path")).toString() == uri);
+  CHECK(file.value(QStringLiteral("name")).toString() == QStringLiteral("Holiday.mp4"));
+  // Without a reported name: the last path segment, percent-decoded.
+  CHECK(uriDisplayName(QStringLiteral("content://x.documents/document/primary%3AMovies%2Fclip.mp4")) ==
+        QStringLiteral("clip.mp4"));
+  CHECK(uriDisplayName(QStringLiteral("/media/clip.mp4")) == QStringLiteral("clip.mp4"));
 }
 
 TEST_CASE("RawFormat: frame sizes per chroma format and bit depth", "[fast][gui][project]") {

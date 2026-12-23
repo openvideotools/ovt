@@ -19,6 +19,7 @@
 #include "flatbuffers/flatbuffers.h"
 #include "models/container_tree_model.h"
 #include "ovt_container_generated.h"
+#include "platform/android_content.h"
 
 namespace ovt::app {
 
@@ -42,6 +43,18 @@ std::vector<std::uint8_t> take(ovt_Buffer& buffer) {
 class CoreApi final : public StreamCoreApi {
  public:
   ovt_status file_open(const QString& path, ovt_File** out) override {
+    // Android keeps a Storage Access Framework document as its content:// URI (§11.2.6); the core reads it through a
+    // descriptor from the ContentResolver, which it takes over (WI-A.452b): by URI, not through the ovt_jni_open_fd
+    // handle of OvtSession (§11.5.6, #1204).
+    if (isContentUri(path)) {
+      const int fd = openContentFd(path);
+      if (fd < 0) {
+        *out = nullptr;
+        return OVT_E_IO;
+      }
+      const QByteArray name = uriDisplayName(path).toUtf8();
+      return ovt_file_open_fd(fd, 0, 1, name.constData(), out);
+    }
     return ovt_file_open(path.toUtf8().constData(), out);
   }
   ovt_status container_open(ovt_File* file, ovt_Container** out) override { return ovt_container_open(file, out); }

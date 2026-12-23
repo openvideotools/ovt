@@ -197,7 +197,7 @@ void check_contiguous(const Decoded& d, uint64_t from_bit = 64) {
   CHECK(at == 64 + 8 * d.payload_bytes);
 }
 
-TEST_CASE("every group B row with fields has a registered decoder", "[container][decoders][stsd]") {
+TEST_CASE("every group B row with fields has a registered decoder", "[container][decoders][stsd][fast]") {
   const std::array<std::pair<std::string_view, std::string_view>, 18> rows = {{
       {"stsd", "stbl"},
       {"avc1", "stsd"},
@@ -231,7 +231,8 @@ TEST_CASE("every group B row with fields has a registered decoder", "[container]
   }
 }
 
-TEST_CASE("stsd: entry_count, the child offset and the stsd version in the context", "[container][decoders][stsd]") {
+TEST_CASE("stsd: entry_count, the child offset and the stsd version in the context",
+          "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = ctx_of({"moov", "trak", "mdia", "minf", "stbl"});
   Decoded d = run("stsd", cat({be(0, 4), be(2, 4), zeros(40)}), ctx);
   REQUIRE(d.found);
@@ -245,7 +246,7 @@ TEST_CASE("stsd: entry_count, the child offset and the stsd version in the conte
   CHECK(v1.outcome.children_offset == 4);
 }
 
-TEST_CASE("stsd of an unknown version is not decoded and has no children", "[container][decoders][stsd]") {
+TEST_CASE("stsd of an unknown version is not decoded and has no children", "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = ctx_of({"moov", "trak", "mdia", "minf", "stbl"});
   const Decoded d = run("stsd", cat({be(0x02000000, 4), be(1, 4), zeros(12)}), ctx);
   CHECK(has_code(d.node, "CNT-1003"));
@@ -254,7 +255,7 @@ TEST_CASE("stsd of an unknown version is not decoded and has no children", "[con
 }
 
 TEST_CASE("check_stsd_entry_count: CNT-1010 when entry_count differs from the entries found",
-          "[container][decoders][stsd]") {
+          "[container][decoders][stsd][fast]") {
   const auto stsd_with = [](uint64_t count, size_t entries) {
     BoxNodeT n;
     n.fourcc = "stsd";
@@ -283,7 +284,7 @@ TEST_CASE("check_stsd_entry_count: CNT-1010 when entry_count differs from the en
 }
 
 TEST_CASE("VisualSampleEntry: size, depth, resolution, compressorname and the children offset",
-          "[container][decoders][stsd]") {
+          "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("vide");
   const Bytes payload = visual_fixed(1920, 1080, 24, "HEVC Coding");
   Decoded d = run("hvc1", payload, ctx);
@@ -303,7 +304,7 @@ TEST_CASE("VisualSampleEntry: size, depth, resolution, compressorname and the ch
   check_contiguous(d);
 }
 
-TEST_CASE("VisualSampleEntry compressorname is a counted string of 32 bytes", "[container][decoders][stsd]") {
+TEST_CASE("VisualSampleEntry compressorname is a counted string of 32 bytes", "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("vide");
   Decoded d = run("avc1", visual_fixed(16, 16, 24, ""), ctx);
   CHECK(field(d.node, "compressorname").svalue.empty());
@@ -317,7 +318,7 @@ TEST_CASE("VisualSampleEntry compressorname is a counted string of 32 bytes", "[
 }
 
 TEST_CASE("garbage in pre_defined is CNT-1007 Info, never a failure; QuickTime files are not checked",
-          "[container][decoders][stsd]") {
+          "[container][decoders][stsd][fast]") {
   Bytes garbage = visual_fixed(320, 240, 24);
   garbage[8] = 0x12;
   garbage[9] = 0x34;
@@ -331,7 +332,7 @@ TEST_CASE("garbage in pre_defined is CNT-1007 Info, never a failure; QuickTime f
   CHECK(run("avc1", garbage, qt).node.diagnostics.empty());
 }
 
-TEST_CASE("a visual entry cut short keeps the fields before the cut", "[container][decoders][stsd]") {
+TEST_CASE("a visual entry cut short keeps the fields before the cut", "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("vide");
   Bytes payload = visual_fixed(640, 480, 24);
   payload.resize(8 + 24 + 2);  // width, height and part of the resolution are there
@@ -355,7 +356,7 @@ Bytes wave_with_esds() {
   return box("wave", cat({box("frma", str("mp4a")), box("mp4a", zeros(12)), box("esds", cat({zeros(4), zeros(10)}))}));
 }
 
-TEST_CASE("AudioSampleEntry ISO v0: channels, sample size and rate", "[container][decoders][stsd]") {
+TEST_CASE("AudioSampleEntry ISO v0: channels, sample size and rate", "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("soun");
   const Bytes payload = iso_audio(2, 16, 48000);
   const Decoded d = run("mp4a", payload, ctx);
@@ -371,7 +372,7 @@ TEST_CASE("AudioSampleEntry ISO v0: channels, sample size and rate", "[container
   check_contiguous(d);
 }
 
-TEST_CASE("AudioSampleEntry ISO V1 is chosen by the stsd version", "[container][decoders][stsd]") {
+TEST_CASE("AudioSampleEntry ISO V1 is chosen by the stsd version", "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("soun");
   ctx.stsd_version = 1;
   const Bytes payload =
@@ -385,7 +386,7 @@ TEST_CASE("AudioSampleEntry ISO V1 is chosen by the stsd version", "[container][
 }
 
 TEST_CASE("AudioSampleEntry QuickTime v1: packet fields are present and the wave child follows",
-          "[container][decoders][stsd]") {
+          "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("soun");
   ctx.quicktime = true;
   const Bytes payload = qt_audio_v1();
@@ -404,7 +405,7 @@ TEST_CASE("AudioSampleEntry QuickTime v1: packet fields are present and the wave
   check_contiguous(d);
 }
 
-TEST_CASE("AudioSampleEntry QuickTime v2 reads the 64-bit float sample rate", "[container][decoders][stsd]") {
+TEST_CASE("AudioSampleEntry QuickTime v2 reads the 64-bit float sample rate", "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("soun");
   ctx.quicktime = true;
   const Bytes payload = cat({prefix(), be(2, 2), be(0, 2), str("appl"), be(3, 2), be(16, 2), be(0xFFFE, 2), be(0, 2),
@@ -421,7 +422,7 @@ TEST_CASE("AudioSampleEntry QuickTime v2 reads the 64-bit float sample rate", "[
 }
 
 TEST_CASE("R-AUDIO: a version 1 layout without QuickTime context is QuickTime only when a wave child follows",
-          "[container][decoders][stsd]") {
+          "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("soun");  // no ftyp qt, not ctx.quicktime
   const Decoded with_wave = run("mp4a", cat({qt_audio_v1(), wave_with_esds()}), ctx);
   CHECK(has_field(with_wave.node, "samples_per_packet"));
@@ -438,7 +439,8 @@ TEST_CASE("R-AUDIO: a version 1 layout without QuickTime context is QuickTime on
   CHECK(v0.node.diagnostics.empty());
 }
 
-TEST_CASE("an unknown entry fourcc is decoded as the layout of the track's handler", "[container][decoders][stsd]") {
+TEST_CASE("an unknown entry fourcc is decoded as the layout of the track's handler",
+          "[container][decoders][stsd][fast]") {
   iso::BoxContext vide = entry_ctx("vide");
   CHECK(has_field(run("zzzz", visual_fixed(8, 8, 24), vide).node, "width"));
   iso::BoxContext soun = entry_ctx("soun");
@@ -451,7 +453,7 @@ TEST_CASE("an unknown entry fourcc is decoded as the layout of the track's handl
   CHECK(run("mp4s", cat({prefix(), zeros(4)}), none).outcome.children_offset == 8);
 }
 
-TEST_CASE("tx3g: display flags, records and the ftab font list", "[container][decoders][stsd]") {
+TEST_CASE("tx3g: display flags, records and the ftab font list", "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("text");
   const Bytes payload =
       cat({prefix(), be(0x00020060, 4), be(1, 1), be(0xFF, 1), be(0x00000000, 4), be(0, 2), be(0, 2), be(40, 2),
@@ -482,7 +484,7 @@ TEST_CASE("tx3g: display flags, records and the ftab font list", "[container][de
   check_contiguous(f);
 }
 
-TEST_CASE("wvtt has the prefix only; vttC and vlab are strings", "[container][decoders][stsd]") {
+TEST_CASE("wvtt has the prefix only; vttC and vlab are strings", "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("text");
   const Decoded w = run("wvtt", prefix(), ctx);
   CHECK(w.outcome.children_offset == 8);
@@ -492,7 +494,7 @@ TEST_CASE("wvtt has the prefix only; vttC and vlab are strings", "[container][de
   CHECK(field(run("vlab", str("English"), c).node, "source_label").svalue == "English");
 }
 
-TEST_CASE("stpp and mett strings, then the children offset", "[container][decoders][stsd]") {
+TEST_CASE("stpp and mett strings, then the children offset", "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("subt");
   const Bytes stpp = cat(
       {prefix(), str("http://www.w3.org/ns/ttml"), be(0, 1), str("schema.xsd"), be(0, 1), str("image/png"), be(0, 1)});
@@ -511,7 +513,7 @@ TEST_CASE("stpp and mett strings, then the children offset", "[container][decode
   CHECK(m.outcome.children_offset == 8 + 1 + 11);  // the btrt child starts after the strings
 }
 
-TEST_CASE("urim and its uri / uriI children, txtC", "[container][decoders][stsd]") {
+TEST_CASE("urim and its uri / uriI children, txtC", "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("meta");
   CHECK(run("urim", prefix(), ctx).outcome.children_offset == 8);
   iso::BoxContext u = entry_ctx("meta");
@@ -525,7 +527,7 @@ TEST_CASE("urim and its uri / uriI children, txtC", "[container][decoders][stsd]
   CHECK(field(run("txtC", cat({zeros(4), str("cfg"), be(0, 1)}), t).node, "text_config").svalue == "cfg");
 }
 
-TEST_CASE("tmcd: flags, frame rate and the name child", "[container][decoders][stsd]") {
+TEST_CASE("tmcd: flags, frame rate and the name child", "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = entry_ctx("tmcd");
   const Bytes payload = cat({prefix(), be(0, 4), be(0x3, 4), be(30000, 4), be(1001, 4), be(30, 1), be(0, 1)});
   const Decoded d = run("tmcd", payload, ctx);
@@ -616,7 +618,7 @@ std::vector<std::string> child_types(const BoxNodeT& n) {
 }
 
 TEST_CASE("a hvc1 entry is walked: size, depth and the hvcC, colr, pasp and btrt children",
-          "[container][decoders][stsd]") {
+          "[container][decoders][stsd][fast]") {
   const Bytes entry =
       box("hvc1", cat({visual_fixed(1920, 1080, 24), box("hvcC", zeros(23)), box("colr", cat({str("nclx"), zeros(7)})),
                        box("pasp", zeros(8)), box("btrt", zeros(12))}));
@@ -636,7 +638,7 @@ TEST_CASE("a hvc1 entry is walked: size, depth and the hvcC, colr, pasp and btrt
 }
 
 TEST_CASE("a QuickTime mp4a v1 entry in a .mov: samples_per_packet and esds under wave",
-          "[container][decoders][stsd]") {
+          "[container][decoders][stsd][fast]") {
   const Bytes entry = box("mp4a", cat({qt_audio_v1(), wave_with_esds()}));
   const Bytes file = file_with_stsd("soun", cat({be(0, 4), be(1, 4), entry}), "qt  ");
   const ovt::io::MemoryFile mem(file);
@@ -652,7 +654,7 @@ TEST_CASE("a QuickTime mp4a v1 entry in a .mov: samples_per_packet and esds unde
 }
 
 TEST_CASE("the walker raises CNT-1010 when stsd.entry_count differs from the entries it walked",
-          "[container][decoders][stsd]") {
+          "[container][decoders][stsd][fast]") {
   const Bytes entry = box("hvc1", cat({visual_fixed(64, 64, 24), box("hvcC", zeros(23))}));
   SECTION("two declared, one present") {
     const ovt::io::MemoryFile mem(file_with_stsd("vide", cat({be(0, 4), be(2, 4), entry})));
