@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdio>
 #include <string_view>
+#include <utility>
 
 #include "platform/shell_bridge.h"
 
@@ -94,33 +95,73 @@ bool Platform::isGuiThread() {
   return shell_bridge::onGuiThread();
 }
 
-bool Platform::closeTopmostPopup(QQuickItem* overlay) {
+namespace {
+
+// The shown Popups whose items sit in `overlay`, each with its item. A Popup's content item is a child of its popup
+// item, which a shown popup puts into the overlay.
+QList<std::pair<QObject*, QQuickItem*>> shownPopups(QQuickItem* overlay) {
+  QList<std::pair<QObject*, QQuickItem*>> popups;
   if (overlay == nullptr || overlay->window() == nullptr) {
-    return false;
+    return popups;
   }
   const QList<QQuickItem*> stack = overlay->childItems();
-  QObject* top = nullptr;
-  qreal top_z = 0;
-  qsizetype top_index = -1;
-  // A Popup's content item is a child of its popup item, which an open popup puts into the overlay.
   const QList<QObject*> objects = overlay->window()->contentItem()->findChildren<QObject*>();
   for (QObject* object : objects) {
-    if (!object->inherits("QQuickPopup") || !object->property("opened").toBool()) {
+    if (!object->inherits("QQuickPopup") || !object->property("visible").toBool()) {
       continue;
     }
     const auto* content = object->property("contentItem").value<QQuickItem*>();
     QQuickItem* popup_item = content != nullptr ? content->parentItem() : nullptr;
-    const qsizetype index = stack.indexOf(popup_item);
-    if (index < 0) {
-      continue;
+    if (popup_item != nullptr && stack.contains(popup_item)) {
+      popups.append({object, popup_item});
     }
-    if (top == nullptr || popup_item->z() > top_z || (popup_item->z() == top_z && index > top_index)) {
-      top = object;
-      top_z = popup_item->z();
+  }
+  return popups;
+}
+
+// QQuickPopup::ClosePolicy bits.
+constexpr int kCloseOnPressOutside = 0x1;
+constexpr int kCloseOnPressOutsideParent = 0x2;
+constexpr int kCloseOnReleaseOutside = 0x4;
+constexpr int kCloseOnReleaseOutsideParent = 0x8;
+
+}  // namespace
+
+bool Platform::closeTopmostPopup(QQuickItem* overlay) {
+  const QList<QQuickItem*> stack = overlay != nullptr ? overlay->childItems() : QList<QQuickItem*>();
+  QObject* top = nullptr;
+  qreal top_z = 0;
+  qsizetype top_index = -1;
+  for (const auto& [popup, item] : shownPopups(overlay)) {
+    const qsizetype index = stack.indexOf(item);
+    if (top == nullptr || item->z() > top_z || (item->z() == top_z && index > top_index)) {
+      top = popup;
+      top_z = item->z();
       top_index = index;
     }
   }
   return top != nullptr && QMetaObject::invokeMethod(top, "close");
+}
+
+int Platform::closeOnReleaseOutside(QQuickItem* overlay) {
+  int changed = 0;
+  for (const auto& [popup, item] : shownPopups(overlay)) {
+    const int policy = popup->property("closePolicy").toInt();
+    if ((policy & (kCloseOnPressOutside | kCloseOnPressOutsideParent)) == 0) {
+      continue;
+    }
+    int release = policy & ~(kCloseOnPressOutside | kCloseOnPressOutsideParent);
+    if ((policy & kCloseOnPressOutside) != 0) {
+      release |= kCloseOnReleaseOutside;
+    }
+    if ((policy & kCloseOnPressOutsideParent) != 0) {
+      release |= kCloseOnReleaseOutsideParent;
+    }
+    if (popup->setProperty("closePolicy", release)) {
+      ++changed;
+    }
+  }
+  return changed;
 }
 
 QString Platform::layoutClassForWidth(double width_dp) {

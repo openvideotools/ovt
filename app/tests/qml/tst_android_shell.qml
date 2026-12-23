@@ -127,6 +127,24 @@ TestCase {
         signalName: "backConsumableReported"
     }
 
+    // WI-A.453d, from the Fold: the Back gesture's first touch reaches Qt and is then cancelled, so a popup must not
+    // close on that press; a tap outside still closes it, on the release.
+    function test_popupsCloseOnTheReleaseOutside() {
+        const shell = createShell()
+        const menu = findChild(shell, "toolOverflowMenu")
+        verify(menu !== null)
+        menu.open()
+        tryVerify(() => menu.opened)
+        tryVerify(() => (menu.closePolicy & Popup.CloseOnReleaseOutside) !== 0)
+        verify((menu.closePolicy & Popup.CloseOnPressOutside) === 0)
+        verify((menu.closePolicy & Popup.CloseOnEscape) !== 0)
+        mousePress(host.contentItem, 5, host.height - 5)
+        wait(50)
+        verify(menu.opened, "a press outside alone leaves the menu open")
+        mouseRelease(host.contentItem, 5, host.height - 5)
+        tryVerify(() => !menu.opened)
+    }
+
     function test_backClosesTheTopmostPopupThenTheDrawer() {
         const shell = createShell()
         backSpy.target = shell

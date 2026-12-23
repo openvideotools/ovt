@@ -93,6 +93,13 @@ Page {
     property int backRequests: 0
     onBackRequestsChanged: handleBack()
 
+    // A popup that closes on a press outside closes on the release instead: the Back gesture's first touch reaches
+    // Qt and is then cancelled (Platform.closeOnReleaseOutside).
+    Connections {
+        target: root.Overlay.overlay
+        function onChildrenChanged() { Qt.callLater(() => Platform.closeOnReleaseOutside(root.Overlay.overlay)) }
+    }
+
     function openOverlayItems() {
         const overlay = root.Overlay.overlay
         if (!overlay)
