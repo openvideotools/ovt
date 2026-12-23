@@ -164,6 +164,33 @@ void check_no_emitter_section(const std::filesystem::path& root, const std::vect
   }
 }
 
+// The broken files checked for one defect at every severity, not only at Error (WI-1.224c part 3, the brand
+// checks; part 4 extends this to the files of parts 1 and 2). make_broken.py's ALSO_EXPECTED lists the second codes
+// a defect itself implies, and the manifest entry expects them too.
+const std::set<std::string, std::less<>> kSingleDefect = {
+    "tfdt_without_iso5.mp4",
+    "mp42_mp4v_no_esds.mp4",
+    "avcc_no_sps.mp4",
+    "hvcc_incomplete_array.mp4",
+    "av1c_no_sequence_header.mp4",
+    "cmfc_no_mvex.mp4",
+    "cmfc_stco_entries.mp4",
+    "cmfc_tfhd_no_base_is_moof.mp4",
+    "cmfc_no_tfdt.mp4",
+    "cmfc_sdtp.mp4",
+    "cmf2_elst_media_time.mp4",
+    "cmf2_cslg.mp4",
+    "cmf2_avc3.mp4",
+    "cmfs_no_styp.mp4",
+    "cmfl_two_moofs.mp4",
+    "cmff_emsg_after_moof.mp4",
+    "dash_no_mvex.mp4",
+    "msix_moof_not_in_sidx.mp4",
+    "lmsg_not_last.mp4",
+    "m4v_no_ilst.mp4",
+    "mif1_no_meta.mp4",
+};
+
 }  // namespace
 
 TEST_CASE("diag_coverage: every committed isobmff-broken file emits the codes its manifest entry expects",
@@ -197,8 +224,9 @@ TEST_CASE("diag_coverage: every committed isobmff-broken file emits the codes it
         // Nothing is emitted that the registry does not list (SYN-* are syntax-module findings on a box).
         const auto* info = code.starts_with("CNT-") ? ovt::container::diag(code) : nullptr;
         CHECK((!code.starts_with("CNT-") || info != nullptr));
-        // No Error beyond the expected codes (WI-1.224c AT2): each file has one defect.
-        if (info != nullptr && info->severity >= ovt::container::Severity::Error) {
+        // No Error beyond the expected codes (WI-1.224c AT2): each file has one defect. The single-defect files raise
+        // nothing at all beyond them, at any severity (their base files raise nothing).
+        if (info != nullptr && (info->severity >= ovt::container::Severity::Error || kSingleDefect.contains(name))) {
           CHECK(std::find(expected.begin(), expected.end(), code) != expected.end());
         }
       }

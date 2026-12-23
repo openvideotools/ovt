@@ -5,7 +5,8 @@
 // bound to the keys the user has now (keymap.json). A key press calls `actions.trigger(id)` with the menu id (the
 // action id without "action."), exactly once; the Actions object decides whether the action does anything yet.
 // Single-letter shortcuts never fire while a text field has focus (the field takes the key first, Qt's
-// ShortcutOverride) and nothing fires while a modal dialog is open (`blocked`).
+// ShortcutOverride), nothing fires while a modal dialog is open (`blocked`), and the shortcut of an action that
+// `actions.isEnabled()` reports as disabled is switched off, so its key reaches the focused item.
 
 import QtQuick
 import OvtStudio
@@ -26,7 +27,11 @@ Item {
             required property string modelData
 
             sequences: (Keymap.revision, Keymap.keys(modelData))
-            enabled: !layer.blocked
+            // A disabled action's key stays free for the item that has the focus (Space for the Picture panel's pan
+            // mode until play/pause exists, the arrows for the Timeline until the step actions did, WI-1.469). The
+            // recorder of the tests has no isEnabled(): every action counts as enabled there.
+            enabled: !layer.blocked && (typeof layer.actions.isEnabled !== "function" || layer.actions.isEnabled(
+                                            modelData.substring("action.".length)))
             context: Qt.WindowShortcut
             onActivated: layer.actions.trigger(modelData.substring("action.".length))
         }
