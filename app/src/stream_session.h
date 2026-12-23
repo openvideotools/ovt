@@ -116,7 +116,7 @@ struct TrackEntry {
 [[nodiscard]] QString codecName(std::uint8_t codec);
 
 struct StreamHandles;
-class ByteSource;  // models/hex_model.h
+class ByteSource;       // models/hex_model.h
 class ContainerSource;  // models/container_tree_model.h
 class ContainerGuard;
 
