@@ -700,8 +700,9 @@ bool write_measure_text(std::FILE* out, const Report& r, bool color) {
                nits(m->min_nits), fmt::format("{:.2f}", m->pct_above_threshold)});
   }
   return put(out, "\n") && t.write(out, color) &&
-         put(out, fmt::format("\nsequence   MaxCLL {} cd/m²  MaxFALL {} cd/m²  ({} frames)\n", nits(r.max_cll_measured),
-                              nits(r.max_fall_measured), r.measures.size()));
+         put(out,
+             fmt::format("\nsequence   MaxCLL {} cd/m²  MaxFALL {} cd/m²  ({} {})\n", nits(r.max_cll_measured),
+                         nits(r.max_fall_measured), r.measures.size(), r.measures.size() == 1 ? "frame" : "frames"));
 }
 
 // The HDR10+ / Dolby Vision RPU records of --dynamic.
