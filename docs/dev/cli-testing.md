@@ -37,11 +37,11 @@ python3 -I cli/tests/golden_runner.py run --all --ovt build/linux-x64-debug/cli/
    §12.1.4 (a `(u)long` above 2^53 written as a string equals the same integer; floats equal when they denote the same
    double), so a change of spelling does not matter, a change of value does. Everything else is compared byte for byte.
    `"ovt_version":"<release>"` is replaced by `@OVT_VERSION@` before storing and comparing, so a release bump does not
-   touch every golden (SPEC-ASSUMPTION(#1290): the spec masks only `elapsed_ms` and timestamps).
+   touch every golden (#1290).
 
 A case sets `mask_cache_dir = true` when the command prints the cache directory (`cache stats`, `cache path`): the runner
 fixes `OVT_CACHE_DIR` inside the scratch directory and replaces that path by `@CACHE_DIR@` before the byte-identity
-check (SPEC-ASSUMPTION(#1292): FR-CLI-104 forbids absolute cache paths, §12.2.13 prints one).
+check (FR-CLI-104 forbids absolute cache paths, §12.2.13 prints one; #1292).
 
 `cli_golden.version` checks that `ovt -V` reports a well-formed SemVer 2.0.0 version, because that string is what the
 `@OVT_VERSION@` mask relies on (#1290).
