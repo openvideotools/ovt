@@ -246,6 +246,7 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
   set(_tg_containers "")
   set(_tg_fast "") # manifest ids tagged fast (AV1 speed label and the registration check below)
   set(_tg_registered "")
+  set(_iso_fast "")
   math(EXPR _tg_last "${_tg_count} - 1")
   foreach(i RANGE ${_tg_last})
     string(JSON _tg_entry GET "${_tg_entries}" ${i})
@@ -278,6 +279,9 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
       endif()
     endif()
     string(JSON _tg_id GET "${_tg_entry}" id)
+    if(_tg_container STREQUAL "isobmff" AND _tg_id IN_LIST _tg_fast)
+      list(APPEND _iso_fast "${_tg_id}") # WI-1.571: the fast ISOBMFF entries the box-tree suite must cover
+    endif()
     if(_tg_container STREQUAL "annexb" OR _tg_raw)
       list(APPEND _tg_annexb "${_tg_id}")
     elseif(_tg_container MATCHES "^(isobmff|matroska|mp4)$" OR _tg_mp4)
@@ -446,4 +450,104 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
            COMMAND "${CMAKE_COMMAND}" "-DUNREGISTERED=${_tg_unregistered}" -P
                    "${CMAKE_CURRENT_SOURCE_DIR}/check_trace_registered.cmake")
   set_tests_properties(golden_syntax_trace_golden_all_registered PROPERTIES LABELS "golden;fast;syntax_trace_golden")
+
+  # ---- ISOBMFF reader against the five oracles (WI-1.571, chapter 14 §14.4.6-§14.4.9, chapter 8 §8.9.2) ----------
+  # `ctest -L golden -R isobmff`: one test golden_isobmff_<oracle>_<id> per committed golden <id>.<oracle>.json of
+  # tests/golden/isobmff (WI-0.564). tools/box_tree_diff.py runs `ovt probe` and prints its box tree (`boxes`) or its
+  # sample tables (`samples`) in the oracle's family, aligned to the golden under the §8.9.2 rules and the
+  # KNOWN_DIFFS.md rows; ovt_golden_run compares the two. Streams not tagged fast in the manifest are SLOW.
+  set(_iso_dir "${CMAKE_CURRENT_SOURCE_DIR}/isobmff")
+  set(_iso_with_golden "")
+  file(GLOB _iso_goldens RELATIVE "${_iso_dir}" "${_iso_dir}/*.json")
+  list(SORT _iso_goldens)
+  foreach(_iso_name IN LISTS _iso_goldens)
+    if(NOT _iso_name MATCHES "^([^.]+)\\.(mp4box-diso|mp4box-dts|mp4ff-info|mediainfo-trace|mp4boxjs)\\.json$")
+      continue()
+    endif()
+    set(_iso_id "${CMAKE_MATCH_1}")
+    set(_iso_oracle "${CMAKE_MATCH_2}")
+    list(APPEND _iso_with_golden "${_iso_id}")
+    set(_iso_speed "")
+    if(NOT _iso_id IN_LIST _tg_fast)
+      set(_iso_speed SLOW)
+    endif()
+    if(_iso_oracle STREQUAL "mp4box-dts")
+      set(_iso_family sample-table)
+      set(_iso_cmd
+          samples
+          --golden
+          "${_iso_dir}/${_iso_name}"
+          --
+          $<TARGET_FILE:ovt_cli>
+          probe
+          @CORPUS@
+          --format
+          json
+          --samples)
+    else()
+      set(_iso_family box-tree)
+      set(_iso_cmd
+          boxes
+          --oracle
+          ${_iso_oracle}
+          --golden
+          "${_iso_dir}/${_iso_name}"
+          --
+          $<TARGET_FILE:ovt_cli>
+          probe
+          @CORPUS@
+          --format
+          json
+          --expand
+          all)
+    endif()
+    ovt_add_golden_test(
+      NAME
+      isobmff_${_iso_oracle}_${_iso_id}
+      GOLDEN
+      "${_iso_dir}/${_iso_name}"
+      FAMILY
+      ${_iso_family}
+      CORPUS
+      ${_iso_id}
+      ${_iso_speed}
+      LABELS
+      isobmff
+      CMD
+      "${Python3_EXECUTABLE}"
+      -I
+      "${PROJECT_SOURCE_DIR}/tools/box_tree_diff.py"
+      ${_iso_cmd})
+  endforeach()
+  set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_iso_dir}")
+
+  # The tkhd.track_ID regression of the former WI-1.236 test 2 (chapter 16 §16.3.9): a golden whose tkhd.track_ID is
+  # one more than the committed 2 KiB fixture's must fail, and the failure must name the box path and the field.
+  add_test(
+    NAME golden_isobmff_track_id_regression
+    COMMAND
+      ovt_golden_run --golden "${_iso_dir}/regression/ovt_min_structural.mp4box-diso.json" --family box-tree --out
+      "${CMAKE_CURRENT_BINARY_DIR}/golden_out/isobmff_track_id_regression.json" -- "${Python3_EXECUTABLE}" -I
+      "${PROJECT_SOURCE_DIR}/tools/box_tree_diff.py" boxes --oracle mp4box-diso --known "${_iso_dir}/KNOWN_DIFFS.md"
+      --golden "${_iso_dir}/regression/ovt_min_structural.mp4box-diso.json" -- $<TARGET_FILE:ovt_cli> probe
+      "${_iso_dir}/ovt_min_structural.mp4" --format json --expand all)
+  set_tests_properties(
+    golden_isobmff_track_id_regression
+    PROPERTIES LABELS "golden;fast;isobmff" PASS_REGULAR_EXPRESSION
+               "moov/trak/tkhd fields\\.track_ID: golden 2, ovt 1.*golden mismatch.*\\$\\[4\\]\\.fields\\.track_ID")
+
+  # WI-1.571 AT1: every fast ISOBMFF manifest entry has goldens. hdr_hdr10plus_dv81 is the exception: its primary file
+  # is made by the fetcher's post step (an MP4Box Dolby Vision remux with hdr10plus_tool injection) and has no pinned
+  # hash, so no oracle golden of it can be committed; it is checked by WI-1.223's HDR tests instead.
+  set(_iso_unregistered "")
+  foreach(_iso_id IN LISTS _iso_fast)
+    if(NOT _iso_id IN_LIST _iso_with_golden AND NOT _iso_id STREQUAL "hdr_hdr10plus_dv81")
+      list(APPEND _iso_unregistered "${_iso_id}")
+    endif()
+  endforeach()
+  string(REPLACE ";" "," _iso_unregistered "${_iso_unregistered}")
+  add_test(NAME golden_isobmff_all_registered
+           COMMAND "${CMAKE_COMMAND}" "-DUNREGISTERED=${_iso_unregistered}" -DWHAT=isobmff -P
+                   "${CMAKE_CURRENT_SOURCE_DIR}/check_trace_registered.cmake")
+  set_tests_properties(golden_isobmff_all_registered PROPERTIES LABELS "golden;fast;isobmff")
 endif()

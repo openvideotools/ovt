@@ -14,10 +14,10 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-30T23:11:12Z",
+   "creation_time": 3231875472,
    "duration": 614,
    "flags": 0,
-   "modification_time": "2006-05-30T23:11:12Z",
+   "modification_time": 3231875472,
    "timescale": 600,
    "version": 0
   },
@@ -34,10 +34,10 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-30T23:11:12Z",
+   "creation_time": 3231875472,
    "duration": 614,
    "flags": 7,
-   "modification_time": "2006-05-30T23:11:12Z",
+   "modification_time": 3231875472,
    "track_ID": 1,
    "version": 0
   },
@@ -50,10 +50,10 @@
  },
  {
   "fields": {
-   "creation_time": "2006-05-30T23:11:12Z",
+   "creation_time": 3231875472,
    "flags": 0,
    "language": "und",
-   "modification_time": "2006-05-30T23:11:12Z",
+   "modification_time": 3231875472,
    "timescale": 48000,
    "version": 0
   },

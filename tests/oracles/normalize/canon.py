@@ -17,6 +17,7 @@ not know; 4 the result does not match its family schema (a normaliser bug).
 from __future__ import annotations
 
 import argparse
+import datetime
 import json
 import math
 import os
@@ -254,6 +255,8 @@ def numbered_frames(numbers: list[int], what: str) -> None:
 # --------------------------------------------------------------------------------------------------------
 # box-tree helpers shared by the ISOBMFF normalisers (§14.4.6-§14.4.9)
 
+# Seconds from 1904-01-01 (the ISOBMFF time base) to 1970-01-01 UTC.
+MP4_EPOCH_OFFSET = 2082844800
 HEX_RE = re.compile(r"^(?:0x)?([0-9a-fA-F]+)$")
 FIXED_RE = re.compile(r"^-?\d+(?:\.\d+)?$")
 
@@ -303,6 +306,16 @@ def field_value(text: str, conv: str = "auto") -> Any:
         return to_int(text, "value") - 1
     if conv == "str":
         return text
+    if conv == "mp4time":
+        # mp4ff prints the 1904-based seconds of mvhd/tkhd/mdhd as UTC ISO 8601 and every value before 1970 as "0"
+        # (timeStr in mp4ff mp4/mvhd.go), so "0" is not a value: None drops the field.
+        if text == "0":
+            return None
+        try:
+            stamp = datetime.datetime.strptime(text, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=datetime.timezone.utc)
+        except ValueError as exc:
+            raise NormalizeError(f"{text!r} is not an mp4ff time") from exc
+        return int(stamp.timestamp()) + MP4_EPOCH_OFFSET
     if INT_RE.match(text):
         return int(text)
     if text.startswith("0x") and HEX_RE.match(text):
@@ -327,6 +340,8 @@ def map_fields(raw: Iterable[tuple[str, str]], spec: dict[str, Any], keep_unmapp
             continue
         key, conv = (target, "auto") if isinstance(target, str) else target
         value = field_value(text, conv)
+        if value is None:  # the oracle printed no value (see field_value)
+            continue
         if key.endswith("[]"):
             out.setdefault(key[:-2], []).append(value)
         else:

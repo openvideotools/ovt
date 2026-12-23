@@ -369,7 +369,9 @@ std::optional<std::string> check_family_shape(Family family, const json& documen
     case Family::kSyntaxElements:
       return array_rows_have(family, document, {"unit", "name", "bit_offset", "bit_length", "value"});
     case Family::kBoxTree:
-      return array_rows_have(family, document, {"path", "offset", "size", "fields"});
+      // offset and fields are per oracle: MP4Box -diso and mp4ff-info print no offsets, the MediaInfo trace no
+      // fields (§14.4.6-§14.4.8), so a golden row holds what its oracle prints (WI-1.571).
+      return array_rows_have(family, document, {"path", "size"});
     case Family::kSampleTable:
       return array_rows_have(family, document, {"i", "dts", "cts", "size", "offset", "sync"});
     case Family::kHeaderStruct:
