@@ -87,7 +87,7 @@ Rules:
 
 | Menu | Items (shortcut) |
 |---|---|
-| **File** | Open… (Ctrl+O) · Open Reference… (Ctrl+Shift+O, sets role `reference`) · Open Recent ▸ · New Window (Ctrl+N) · Save Project (Ctrl+S) · Save Project As… · Close File (Ctrl+W) · Export ▸ {Frame as PNG (SDR/HDR)…, Plane as PGM/Y4M…, Statistics CSV…, Metrics CSV/JSON…, Syntax as JSON…, Container as JSON…, Selected Unit bytes…} · Quit (Ctrl+Q; macOS: app menu) |
+| **File** | Open… (Ctrl+O) · Open Reference… (Ctrl+Shift+O, sets role `reference`) · Open Recent ▸ · New Window (Ctrl+N) · Save Project (Ctrl+S) · Save Project As… · Close File (Ctrl+W) · Extract… (WI-2.492) · Export ▸ {Frame as PNG (SDR/HDR)…, Plane as PGM/Y4M… (WI-2.488b), Statistics CSV…, FrameAnalysis… (FB/JSON/YUView CSV/MV CSV, WI-2.492), Diagnostics… (JSON/CSV, WI-2.492), Metrics CSV/JSON… (WI-3.450), Syntax as JSON…, Container as JSON…, Selected Unit bytes…} · Quit (Ctrl+Q; macOS: app menu) |
 | **Edit** | Copy (Ctrl+C: context-dependent — selected node as text, hex selection as bytes, block as JSON) · Copy as JSON (Ctrl+Shift+C) · Find… (Ctrl+F, in focused panel) · Go to… (Ctrl+G: frame / time / byte offset / unit index) · Preferences… (Ctrl+,) |
 | **View** | Layout ▸ {Analyze, Syntax, Quality, HDR, Compare, Save current…, Manage…} · Panels ▸ (checkable list of all 19) · Picture only (Ctrl+Shift+F) · Dual view (Ctrl+D, checkable; Arrangement ▸ Horizontal/Vertical) · Full screen (F) · Decode order / Display order (O) · Zoom ▸ {In (+), Out (−), Fit (R), 100 % (Ctrl+1), 200 % (Ctrl+2), 400 % (Ctrl+4)} · Plane ▸ {YUV (1), Y (2), U (3), V (4), Gray (5)} · HDR output (Ctrl+H, checkable) · HDR monitor window (checkable, desktop only; WI-1.463b) · Theme ▸ {System, Light, Dark} |
 | **Overlays** | Modes F1–F12 (§11.4.2) · Toggles: Picture (P), Info labels (I), Grid (G), Motion vectors (M), Heatmap (T), Legend (L), Hex/Dec (H / D) · Heatmap colour map ▸ · Colour-blind-safe palette (checkable) |
@@ -496,7 +496,9 @@ struct SelectionState {
 };
 ```
 
-API: `setFrame(FrameId, origin)`, `setBlock(block_id, level, origin)`, `setMv`, `setUnit`, `setSample`, `setBytes`, `setField(unit_index, path, bit_range, origin)`, `setProbe`, `setRect`, `clearBlock()`, `clear()`; one signal `changed(SelectionChange mask)` with bits {Frame, Block, Mv, Unit, Sample, Bytes, Field, Probe, Rect, Order}. Derived fields are filled by the model itself (never by panels): setting `frame` fills `unit_index` = first VCL unit of the frame and `sample_index` from it; setting `unit_index` fills `frame` (if VCL), `byte_range = file_span`, `sample_index`; setting `field` fills `byte_range` by the RBSP→raw algorithm (§11.3.5); setting `sample_index` fills `byte_range` and `frame`; setting `block` clears `mv_index`; setting `frame` to a different frame clears `block_id`, `mv_index`, `probe` **unless** "lock pixel selection" is on (probe kept). Changes are applied synchronously; panels react in slots connected to `changed` and MUST ignore changes whose `origin` is themselves.
+API: `setFrame(FrameId, origin)`, `setBlock(block_id, level, origin)`, `setMv`, `setUnit`, `setSample`, `setBytes`, `setField(unit_index, path, bit_range, origin)`, `setContainerField(path, file_bits, origin)`, `setProbe`, `setRect`, `clearBlock()`, `clear()`; one signal `changed(SelectionChange mask)` with bits {Frame, Block, Mv, Unit, Sample, Bytes, Field, Probe, Rect, Order}. Derived fields are filled by the model itself (never by panels): setting `frame` fills `unit_index` = first VCL unit of the frame and `sample_index` from it; setting `unit_index` fills `frame` (if VCL), `byte_range = file_span`, `sample_index`; setting `field` fills `byte_range` by the RBSP→raw algorithm (§11.3.5); setting `sample_index` fills `byte_range` and `frame`; setting `block` clears `mv_index`; setting `frame` to a different frame clears `block_id`, `mv_index`, `probe` **unless** "lock pixel selection" is on (probe kept). Changes are applied synchronously; panels react in slots connected to `changed` and MUST ignore changes whose `origin` is themselves.
+
+**Container fields (#704, #1258).** A container (box) field adds no `SelectionState` member: it is `unit_index == −1` with a non-empty `field_path`, a non-empty `byte_range` and a non-empty `bit_range`, where `bit_range` counts from bit 0 of the file (`BoxNode.file_span.offset * 8 + Field.span.bit_offset`). `bit_range` is unit-relative when `unit_index ≥ 0` and file-absolute when `containerField` is true; it is meaningless otherwise. The one predicate is `SelectionModel::is_container_field()` (QML `Selection.containerField`, a read-only property notified on `changed`): true iff `unit_index == −1 && !field_path.isEmpty() && bit_range.bit_length > 0 && byte_range.length > 0`; panels and models test that property and never re-derive it. `setContainerField(path, file_bits, origin)` sets `unit_index = −1`, `sample_index = −1`, `field_path = path`, `bit_range = file_bits` and `byte_range` to the bytes covering the bits (`[⌊bit_offset / 8⌋, ⌈(bit_offset + bit_length) / 8⌉)`); it leaves `frame`, `block_id`, `level`, `mv_index`, `probe` and `selection_rect` untouched (selecting a box field does not move the picture); the mask follows `diff()`; an empty path or `bit_length == 0` is a no-op. `setField` with `unit_index < 0` is a no-op (no commit, no signal), so only `setContainerField` produces the container shape. Every other setter goes through the unit derivation, which clears `field_path` and `bit_range`, so `setFrame`, `setUnit`, `setSample` and `setBytes` end a container field. Hex (FR-GUI-015): when `containerField` is true, `HexModel` switches from Unit scope to file-offset scope and highlights `bit_range` directly as file bits (first byte `bit_offset / 8`, last byte `(bit_offset + bit_length − 1) / 8`, the usual edge masks, no EPB mapping); a Hex click in that mode still calls `setBytes`, which ends the container field. **Path grammar:** box fourccs joined by `/`, `[k]` (0-based) only where siblings share the fourcc, then the `Field.name` chain with the same `[k]` rule for repeated field names inside a box (`moov/trak[1]/tkhd/duration`; a lone `trak` is written `trak`; `trak[0]` is accepted on reading). Paths are produced in that canonical form everywhere: Selection, Diagnostics `box …` locations, `.ovtproj` `box.path` and chapter 14 §14.10 `box-tree`. Readers also accept an explicit `[0]` on a fourcc that occurs once (chapter 8 `BoxTree::find` writes `moov/trak[0]/…`): `trak` and `trak[0]` name the same box.
 
 **Who updates on what:**
 
@@ -507,7 +509,7 @@ API: `setFrame(FrameId, origin)`, `setBlock(block_id, level, origin)`, `setMv`, 
 | MV | — | arrow highlight | — | — | — | — | MV row | — | ref frame highlight | — | — | — | — |
 | Unit | (VCL) frame | (VCL) frame | tree for unit | band + scroll | row | Samples row | — | — | — | — | — | (SEI) row | — |
 | Bytes | — | — | deepest field covering | highlight | containing unit | containing box | — | — | — | — | — | — | — |
-| Field | — | — | row | bits | — | (container field) row | — | — | — | — | — | — | — |
+| Field | — | — | row | bits (file-absolute for a container field) | — | (container field) row | — | — | — | — | — | — | — |
 | Sample | frame | frame | — | bytes | units of sample | Samples row | — | — | — | — | — | — | — |
 | Probe / Rect | — | crosshair / rect | — | — | — | — | probe values | hover cell | — | scope Selection | — | — | — |
 | Order toggle | re-sort axis | — | — | — | — | — | — | — | row mode | — | plot x | — | labels |
@@ -619,6 +621,8 @@ Hit targets ≥ 24×24 dip on desktop, ≥ 48×48 dip on touch (§11.5). Gesture
 
 Manifest essentials: `android:resizeableActivity="true"`, `android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"` (no Activity restart on resize/rotation), `<meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="maximize"/>`, `<meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape"/>` (ChromeOS defaults), `android:colorMode="hdr"`, `<uses-feature android:name="android.hardware.touchscreen" android:required="false"/>`, `<uses-feature android:name="android.software.leanback" android:required="false"/>`, intent filters for `video/*`, `application/octet-stream` with extensions `.mp4 .mov .m4v .ivf .obu .h264 .264 .h265 .hevc .y4m .yuv .ovtproj`, `ACTION_VIEW` + `ACTION_SEND` (share-to).
 
+**Back** (#1252, WI-A.453d). `MainActivity` registers one AndroidX `OnBackPressedCallback` (the `OnBackPressedDispatcher` serves predictive back on API 33+ and the classic key below); `android:enableOnBackInvokedCallback="true"` is set explicitly in the manifest. Its `isEnabled` follows the QML property `AndroidShell.backConsumable`, true while a QML `Popup`/`Menu`/`Dialog` is open (the `Overlay.overlay` child count the §11.5.5 popup rule watches) or the two-pane drawer is open; Back then goes to `AndroidShell.handleBack()`, which closes the topmost popup, menu or dialog, or else the drawer (predictive-back progress is not animated in phase 1; the callback commits only on `handleOnBackPressed`, a cancelled gesture does nothing). With nothing open the callback is disabled and the system handles Back: on Android 12+ a task-root launcher Activity moves to the background with the predictive back-to-home animation; on API 28–30 the callback stays enabled and calls `moveTaskToBack(true)` so every version behaves the same. Jobs, the open project and the selection survive and return from recents unchanged; `finish()` is never the result of Back (so §11.5.7's `onDestroy`/`isFinishing` job cancellation is not triggered by it).
+
 ### 11.5.2 Layouts by width (smallest-width breakpoints; `Platform.widthDp`)
 
 | Width | Layout | Panels |
@@ -705,7 +709,7 @@ Core handles (`ovt_File`, `ovt_Container`, `ovt_Stream`, caches) are owned by a 
 
 - **Welcome page** (shown in the Center area when no file is open): big "Open file… (Ctrl+O)" and "Open project…", drag-and-drop zone ("Drop a video, elementary stream or .ovtproj"), Recent files (name, path/URI, codec, last opened) with pin/remove, "Sample streams" (at most 5 entries tagged `fast` with a URL from the corpus manifest, smallest first; the manifest is read from `OVT_CORPORA_MANIFEST`, else `<application dir>/../share/ovt/corpora/manifest.json`, and the list is empty when absent; a consent dialog showing size, SPDX id and licence text and the URL is shown every time and emits `sampleConsented(id)`; the download itself is a later WI; the Open buttons trigger `file.open` / `file.openProject` and are disabled until the file-open WI enables them), and a three-line "How it works" (Timeline → Picture → Syntax/Hex) with the keyboard map link.
 - **First run**: a one-time, dismissible banner "ovt-studio sends no data anywhere: no telemetry, no crash reporter." On Android an additional banner explains SAF file access and the cache location.
-- **Panel empty states** (one sentence each, `qsTr`): Timeline "Open a file to see its frames."; Picture (file open, nothing decoded yet) "Decoding first frame…"; Syntax "Select a unit in the Unit list or a frame."; Hex "Select bytes, a unit, a box or a syntax field."; Container "This file has no container (elementary stream)."; Selection Info "Click a block in the Picture (analysis required: press A)."; Block Samples "Select a block."; Ref graph "Index in progress…"; Statistics "No analysed frames in scope — press A."; Metrics "Open a reference (Ctrl+Shift+O) or run a no-reference metric."; HDR "SDR content — measurements use 203 cd/m² reference white."; Display Capabilities (never empty); Diagnostics "No diagnostics."; Bookmarks "Press B to bookmark the current frame."
+- **Panel empty states** (one sentence each, `qsTr`): Timeline "Open a file to see its frames."; Picture (file open, nothing decoded yet) "Decoding first frame…"; Syntax "Select a unit in the Unit list or a frame."; Hex "Select bytes, a unit, a box or a syntax field."; Container: "Open a file to see its boxes." with no file open, "Reading the box tree…" while the tree loads, the `last_error` text when the tree failed to load (a failure is never shown as "no container"), and "This file has no container (elementary stream)." only when the container has no boxes (#1258); Selection Info "Click a block in the Picture (analysis required: press A)."; Block Samples "Select a block."; Ref graph "Index in progress…"; Statistics "No analysed frames in scope — press A."; Metrics "Open a reference (Ctrl+Shift+O) or run a no-reference metric."; HDR "SDR content — measurements use 203 cd/m² reference white."; Display Capabilities (never empty); Diagnostics "No diagnostics."; Bookmarks "Press B to bookmark the current frame."
 - **Second file opened while one is open**: dialog "Open as: [Replace] [Reference (B), current becomes distorted] [Distorted (A), current becomes reference] [New window]". Replace keeps one file with role `single`.
 
 ---
@@ -835,15 +839,45 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Size:** M (was S; step 4 and AT3 added by #848).
 **Notes / pitfalls:** unit types are shown with their spec names (`nal_unit_type` names, OBU type names). The search job reuses the WI-1.504 engine; do not write a second expression parser: move `cli/src/syntax_filter.{h,cpp}` (`SyntaxFilter`, §12.2.3.2) to a place `app/` can link (for example `core/src/syntax/filter/` behind the C++ API, or a small shared library under `cli/`) and switch the Syntax panel's own `name op literal` comparison parser (WI-1.457 part b, #867) to it in the same PR.
 
-### WI-1.460 — Container tree panel with derived tabs
-**Goal:** §11.3.7.
+### WI-1.460 — Container tree panel with derived tabs (part a, §16.2.6)
+**Goal:** §11.3.7. Split for size on 2026-12-22/23 (§16.2.6) into four parts, in order: part a (this block) is step 1 and the shell registration — the lazy box tree, `ContainerPanel.qml` with the tree only (no tab bar) and the `StreamSession` container hook that replaces the "not available yet" placeholder; it has no acceptance test of its own (the model and QML tests cover it). WI-1.460b is steps 2 and 4 (field table, the selection convention for container fields, Hex bit highlighting, the hex and payload buttons) and owns acceptance test 2. WI-1.460c is the first half of step 3 (Tracks, Samples, Edit list and Fragments tabs) and owns acceptance test 1. WI-1.460d is the second half of step 3 plus step 5 (Encryption and HDR tabs, search, the context menu and Validate).
 **Depends on:** WI-1.452, WI-1.218, WI-1.219, WI-1.220, WI-1.221, WI-1.223 (container derived views).
 **Produces:** `app/src/models/{container_tree_model,field_table_model,sample_table_model,edit_list_model,fragment_model,encryption_model}.{h,cpp}`, `app/qml/panels/ContainerPanel.qml`, `app/qml/panels/container/{Tracks,Samples,EditList,Fragments,Encryption,Hdr}Tab.qml`, `app/tests/models/test_container_tree_model.cpp`.
 **Interface:** §11.3.7; `ovt_container_expand`; `Selection.setBytes/setSample/setField`.
 **Steps:** 1. Lazy tree with `ovt_container_expand`. 2. Field table. 3. Tabs Tracks/Samples/Edit list/Fragments/Encryption/HDR. 4. Hex links. 5. Validate action.
 **Acceptance tests:** 1. Given `syn_mp4_frag_cmaf` (chapter 14 §14.3.3 recipe 21), When the Container panel opens, Then Fragments lists every `moof` with correct base decode times. 2. Given the Container tree, When `tkhd.duration` is clicked, Then Hex highlights the field's bytes.
-**Size:** L.
+**Size:** L (umbrella; part a ≈ M).
 **Notes / pitfalls:** expansion is lazy (FR-GUI-013 analogue for boxes); never walk the whole `mdat`.
+
+### WI-1.460b — Container panel: field table, selection convention and hex links (part b of WI-1.460, §16.2.6)
+**Goal:** WI-1.460 steps 2 and 4: the field table of §11.3.7, the selection convention for container fields (#1258), Hex bit highlighting of the selected field, and the hex and payload buttons.
+**Depends on:** WI-1.460.
+**Produces:** `app/src/models/field_table_model.{h,cpp}`, the field table, hex and payload buttons in `app/qml/panels/ContainerPanel.qml`, their cases in `app/tests/models/test_container_tree_model.cpp`.
+**Interface:** §11.3.7; §11.3.5 (Hex); `Selection.setBytes/setField`.
+**Steps:** 1. Field table. 2. Selection convention and Hex bit highlighting. 3. Hex and payload buttons.
+**Acceptance tests:** 1. Given the Container tree, When `tkhd.duration` is clicked, Then Hex highlights the field's bytes (WI-1.460 AT2, moved here by the split).
+**Size:** M.
+**Notes / pitfalls:** the selection convention for container fields is ruled in #1258 (Reviewer D); cite it with a `SPEC-ASSUMPTION` until folded.
+
+### WI-1.460c — Container panel: Tracks, Samples, Edit list and Fragments tabs (part c of WI-1.460, §16.2.6)
+**Goal:** The first half of WI-1.460 step 3: the Tracks, Samples, Edit list and Fragments tabs of §11.3.7 over the derived views of WI-1.218 to WI-1.223.
+**Depends on:** WI-1.460b.
+**Produces:** `app/src/models/{sample_table_model,edit_list_model,fragment_model}.{h,cpp}`, `app/qml/panels/container/{Tracks,Samples,EditList,Fragments}Tab.qml`, their cases in `app/tests/models/test_container_tree_model.cpp`.
+**Interface:** §11.3.7; `Selection.setSample`.
+**Steps:** 1. Tracks and Samples tabs. 2. Edit list tab. 3. Fragments tab.
+**Acceptance tests:** 1. Given `syn_mp4_frag_cmaf` (chapter 14 §14.3.3 recipe 21), When the Container panel opens, Then Fragments lists every `moof` with correct base decode times (WI-1.460 AT1, moved here by the split).
+**Size:** M.
+**Notes / pitfalls:** the tabs read the derived views lazily per track; never walk the whole `mdat`.
+
+### WI-1.460d — Container panel: Encryption and HDR tabs, search, context menu and Validate (part d of WI-1.460, §16.2.6)
+**Goal:** The second half of WI-1.460 step 3 plus step 5: the Encryption and HDR tabs, box search, the context menu (Copy JSON, Export box bytes, Show in Hex) and the Validate action of §11.3.7.
+**Depends on:** WI-1.460c.
+**Produces:** `app/src/models/encryption_model.{h,cpp}`, `app/qml/panels/container/{Encryption,Hdr}Tab.qml`, the search field, context menu and Validate action in `app/qml/panels/ContainerPanel.qml`, their cases in `app/tests/models/test_container_tree_model.cpp`.
+**Interface:** §11.3.7.
+**Steps:** 1. Encryption and HDR tabs. 2. Search. 3. Context menu. 4. Validate.
+**Acceptance tests:** none yet — the owner proposes one or two (a `spec-question` issue or the PR body) before starting this part; they are folded in by the next amendment pass.
+**Size:** M.
+**Notes / pitfalls:** no acceptance test is inherited from WI-1.460; do not start without proposing one.
 
 ### WI-1.461 — Stream Info panel
 **Goal:** §11.3.8 summary.
@@ -1090,15 +1124,46 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Size:** S.
 **Notes / pitfalls:** anchors reference `decode_index`, which is stable across order toggles.
 
-### WI-2.488 — Export menu (PNG/PGM/Y4M/CSV/JSON/unit bytes) and Copy-as-JSON everywhere
-**Goal:** File ▸ Export items wired to Chapter 10 exports and core exporters; `Ctrl+Shift+C` in all panels.
+### WI-2.488 — Export menu (PNG/PGM/Y4M/CSV/JSON/unit bytes) (part a, §16.2.6, #1238)
+**Goal:** File ▸ Export items wired to Chapter 10 exports and core exporters: Frame as PNG (SDR/HDR), Statistics CSV (the panel's own core CSV exporter), Syntax as JSON and Container as JSON (`ovt_fb_to_json(pretty = 1)` of the current unit's `ovt_stream_unit_syntax` buffer, root `SyntaxNode`, and of `ovt_container_tree`, root `ContainerTree`; no §12.1.4 envelope), Selected Unit bytes; Plane as PGM/Y4M visible and disabled (tooltip "needs WI-2.488b"); Metrics CSV/JSON disabled until WI-3.450 step 6.
+**Split (§16.2.6, #1238):** part a (this block) = steps 1–2; WI-2.488b = `ovt_picture_export_plane` and the Plane export; WI-2.488c = Copy-as-JSON in every panel; WI-2.492 = the Extract dialog and the FrameAnalysis/Diagnostics exports of FR-GUI-028; WI-2.524 owns `ovt stats` (§12.2.20) and the CLI-identical Statistics CSV. The FR-GUI-028 mapping of this row is partial.
 **Depends on:** WI-1.412 (PNG export), WI-0.088 (JSON exporter), WI-0.089 (YUView CSV exporter), WI-1.508 (`ovt extract` unit bytes), WI-2.485.
 **Produces:** `app/src/export_actions.{h,cpp}`, `app/qml/dialogs/ExportDialog.qml`, `app/tests/models/test_export_actions.cpp`.
-**Interface:** File ▸ Export items (§11.2.3); core exporters (`ovt_render_export_png`, `ovt_metrics_export_*`, JSON/CSV exporters of WI-0.088/WI-0.089).
-**Steps:** 1. Export dialog. 2. Per-item wiring. 3. Copy-as-JSON in every panel.
-**Acceptance tests:** 1. Given an HDR frame shown, When Export ▸ Frame as HDR PNG runs, Then the file validates (cICP present). 2. Given the Statistics panel, When CSV export runs, Then columns equal the panel table.
+**Interface:** File ▸ Export items (§11.2.3); core exporters (`ovt_render_export_png`, `ovt_fb_to_json`, the JSON/CSV exporters of WI-0.088/WI-0.089, `StatsAggregator::exportCsv` = the WI-0.089 YUView CSV until WI-2.524).
+**Steps:** 1. Export dialog. 2. Per-item wiring.
+**Acceptance tests:** 1. Given an HDR frame shown, When Export ▸ Frame as HDR PNG runs, Then the file validates (cICP present). 2. Given the Statistics panel, When File ▸ Export ▸ Statistics CSV runs, Then the file is byte-identical to the panel's own Export CSV of the same scope (the CLI-identity form of this test moved whole to WI-2.524 AT1, #1238).
 **Size:** S.
-**Notes / pitfalls:** the GUI never formats numbers for export itself; all exports call core exporters so CLI and GUI files are byte-identical.
+**Notes / pitfalls:** the GUI never formats numbers for export itself; all exports call core exporters, and where an `ovt` subcommand writes the same record through the same exporter the files are byte-identical (`ovt syntax`/`ovt probe` write `result` through the CLI's streaming `fb_json` printer, so no byte guarantee there, #1238).
+
+### WI-2.488b — Plane export: `ovt_picture_export_plane` and Export ▸ Plane as PGM/Y4M (part b of WI-2.488, §16.2.6, #1238)
+**Goal:** Add `ovt_picture_export_plane(const ovt_Picture*, int plane, const char* format, const char* path)` to `ovt/decode.h` with exactly the §12.3.9 signature, exported per the `ovt_core.map` header rule; Y4M bytes follow the `ovt dump` rules of §12.2.6 (FFmpeg `yuv4mpeg` tags, `XCOLORRANGE=`, `XCSITING=`; one frame; `plane < 0` only), the header builder moves from `cli/src/output/y4m_writer.cpp` into core and the CLI calls it; PGM as chapter 10 §10.8 (`P5`, `maxval 2^bd−1`, big-endian when `bd > 8`); the Export ▸ Plane menu item is enabled.
+**Depends on:** WI-2.488, WI-2.171c (`ovt_Picture`), WI-1.507.
+**Produces:** `ovt_picture_export_plane` in `core/include/ovt/decode.h` and `core/src/decode/picture_export.cpp`, the Y4M header builder in core (`core/src/io/y4m_header.{h,cpp}` or a sibling) used by `cli/src/output/y4m_writer.cpp`, `core/tests/api/test_picture_export.cpp`, the enabled menu item in `app/src/export_actions.cpp`.
+**Interface:** §12.3.9 `ovt_picture_export_plane` (public C header addition: Fable reviewer, check-in item); §12.2.6 Y4M header rules; §10.8 PGM.
+**Steps:** 1. Move the Y4M header builder to core. 2. The entry point and its export. 3. Enable the menu item. 4. Tests.
+**Acceptance tests:** 1. Given a 10-bit decoded frame, When plane 0 is exported as `pgm`, Then the file is the `P5` header plus the big-endian samples of the decoded plane. 2. Given the same frame, When exported as `y4m` with `plane = −1`, Then the bytes equal `ovt dump --frames <i> --container y4m -o` of that frame.
+**Size:** S.
+**Notes / pitfalls:** one builder for both paths is the point of the item; do not re-implement the tag table in the app.
+
+### WI-2.488c — Copy-as-JSON in every panel (part c of WI-2.488, §16.2.6, #1238)
+**Goal:** `Ctrl+Shift+C` in all 19 panels per the §11.3 common rule (f): JSON from `ovt_fb_to_json` of the focused record, or a `syntax_subtree_json`-style helper where the focused row is not a whole table.
+**Depends on:** WI-2.488, WI-0.088.
+**Produces:** `app/src/copy_as_json.{h,cpp}`, the per-panel hooks, `app/tests/models/test_copy_as_json.cpp`.
+**Interface:** §11.3 common rule (f); `ovt_fb_to_json` (WI-0.088).
+**Steps:** 1. Shared helper. 2. Hook every panel's focused row. 3. Test over all panels.
+**Acceptance tests:** 1. Given a focused row in every panel, When `Ctrl+Shift+C` is pressed, Then the clipboard parses as JSON and round-trips through the record's schema.
+**Size:** S.
+**Notes / pitfalls:** panels whose rows are projections (Statistics bins, timeline points) copy the nearest whole record plus the projection fields.
+
+### WI-2.492 — Extract dialog and FrameAnalysis/Diagnostics exports (FR-GUI-028 remainder, #1238)
+**Goal:** File ▸ Extract… dialog exposing the FR-SYN-018 selectors (unit, frame, minimum CVS, RAPs) over `ovt_stream_extract`; Export ▸ FrameAnalysis (FlatBuffers/JSON/YUView CSV/MV CSV, byte-identical to `ovt analyze`) and Export ▸ Diagnostics (JSON/CSV).
+**Depends on:** WI-2.488, WI-2.521, WI-1.508b, WI-0.089.
+**Produces:** `app/qml/dialogs/ExtractDialog.qml`, `app/src/extract_actions.{h,cpp}`, the two Export entries in `app/src/export_actions.cpp`, `app/tests/models/test_extract_and_fa_export.cpp`.
+**Interface:** §11.2.3 File row entries; `ovt_stream_extract`, `ovt_stream_min_cvs_units` (§12.3.8); the `ovt analyze` exporters (WI-2.521, WI-0.089); `DiagnosticList` JSON/CSV.
+**Steps:** 1. Extract dialog over the selectors and `--to` framing. 2. FrameAnalysis export through the `ovt analyze` exporters. 3. Diagnostics export. 4. Byte-identity tests against the subcommands.
+**Acceptance tests:** 1. Given a frame `N`, When Extract… with minimum CVS runs, Then the written bytes equal `ovt extract --frames N`. 2. Given a frame range, When Export ▸ FrameAnalysis as YUView CSV runs, Then the file is byte-identical to `ovt analyze --format yuview` of the same range. 3. Given a file with diagnostics, When Export ▸ Diagnostics as JSON runs, Then the file parses as a `DiagnosticList` and lists every diagnostic the Diagnostics panel shows.
+**Size:** M.
+**Notes / pitfalls:** FR-GUI-028 is realised by WI-2.488, WI-2.488b/c, WI-2.492, WI-2.524 and, for metrics, WI-3.450 step 6.
 
 ### WI-2.489 — Dual view (two `VideoSurface` instances, synchronised and unlockable) (part a, §16.2.6, PR #1122)
 **Goal:** FR-GUI-021 (part a: `DualViewController`, `StreamSession::releaseAnalysis` and the controller/session/decode-feed tests; the QML panes, `PictureDecodeFeed.fileId` and the interaction script are WI-2.489b): two `PictureHost`/`VideoSurface` instances for slots A and B in one panel, horizontal or vertical, with frame, zoom, pan, plane mode and overlay mode synchronised by default and individually unlockable; B shows its own `FrameAnalysis` overlays.
@@ -1229,6 +1294,16 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Size:** M.
 **Notes / pitfalls:** breakpoints use smallest-width dp from `Configuration.screenWidthDp` of the window, not the display.
 
+### WI-A.451b — Vertical-class layout fits the window (follow-up to WI-A.451, §16.2.6, #1251)
+**Goal:** In the §11.5.2 vertical class (600–839 dp, e.g. a Pixel Fold in portrait at about 701 dp) the Picture, the Timeline strip, the tabbed area, the toolbar and the status bar all lie inside the window; today only the bottom of the Syntax table and the status bar are visible (#1251: `CompactLayout`/`DockWorkspace` give the column an implicit height larger than the window).
+**Depends on:** WI-A.451, WI-A.453c.
+**Produces:** the layout fix in `app/qml/dock/CompactLayout.qml` (and `DockWorkspace` if needed), a `tst_breakpoints.qml` case at 701×841 dp asserting that every pane and the header/footer intersect the window, a Fold portrait screenshot in `docs/acceptance/wi/WI-A.451.md`.
+**Interface:** §11.5.2 vertical layout (picture on top, Timeline strip, tabbed area; toolbar and status bar visible).
+**Steps:** 1. QML test at 701×841 dp. 2. Fix the column height. 3. Device screenshot.
+**Acceptance tests:** 1. Given a 701×841 dp window with a file open, When the vertical layout is shown, Then every pane, the toolbar and the status bar intersect the window and the Picture is the topmost pane. 2. Given a Pixel Fold in portrait, When the app is rotated from landscape, Then the same holds on the device (record).
+**Size:** S.
+**Notes / pitfalls:** `tst_breakpoints` checked the class and pane order at 700 dp but not that each pane lies inside the window.
+
 ### WI-A.452 — Storage Access Framework open/recent/export
 **Goal:** §11.5.6.
 **Overlap:** this WI delivers only the GUI flows (recent list, export, `GUI-AND-0001` copy action, Espresso tests) over `FilePicker.kt` and `ovt_jni_open_fd` of WI-0.051; no `Files.kt` and no `file_fd_bridge.cpp`. See chapter 16 §16.3.
@@ -1280,6 +1355,16 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Acceptance tests:** 1. Given the shell at 900 dp with `OvtStyle.touch = true`, When the `test_a11y` shell-chrome case runs, Then every visible menu-bar, toolbar and status-bar control is ≥ 48 × 48 dp. 2. Given the shell at 840 dp on touch, When it is laid out, Then the menu bar is one "☰ Menu" button whose menu holds the eight desktop menus and the toolbar fits the width with the remaining controls in the "⋯" overflow menu. 3. Given the shell at ≥ 1200 dp on touch, When laid out, Then the desktop menu bar is shown with 48 dp items.
 **Size:** S.
 **Notes / pitfalls:** QML only, no public interface; WI-A.453 stays Done-gated on its own acceptance tests; every test that sets `OvtStyle.touch` resets it in `cleanup()`.
+
+### WI-A.453d — Android Back handling (follow-up to WI-A.453c, §16.2.6, #1252)
+**Goal:** The §11.5.1 Back rule: one `OnBackPressedCallback` in `MainActivity` driven by `AndroidShell.backConsumable`, `AndroidShell.handleBack()` closing the topmost popup, menu, dialog or drawer, background (never `finish()`) with nothing open, `moveTaskToBack(true)` on API 28–30, predictive back supported, `android:enableOnBackInvokedCallback="true"` in the manifest.
+**Depends on:** WI-A.453c.
+**Produces:** the callback in `android/app/src/main/java/.../MainActivity.kt`, `AndroidShell.backConsumable`/`handleBack()` in `app/qml/shell/AndroidShell.qml`, the manifest attribute, an instrumented test (Back with a menu open closes the menu; Back with nothing open backgrounds the task and the Activity is not finished), a QML test for `handleBack`.
+**Interface:** §11.5.1 Back paragraph; §11.5.5 popup rule (`Overlay.overlay` child count); §11.5.7 lifecycle.
+**Steps:** 1. `backConsumable` and `handleBack()` in QML. 2. The AndroidX callback and the API 28–30 branch. 3. Manifest attribute. 4. Tests.
+**Acceptance tests:** 1. Given the compact Menu open, When Back is pressed, Then the menu closes and the Activity stays in the foreground. 2. Given nothing open, When Back is pressed, Then the task moves to the background, `isFinishing` is false and the open project and selection are unchanged on return. 3. Given a popup open on API 33+, When a predictive-back gesture is started and cancelled, Then nothing changes.
+**Size:** S.
+**Notes / pitfalls:** from targetSdk 36 the gesture never reaches `onBackPressed()`/`KEYCODE_BACK`; only the dispatcher callbacks see it.
 
 ### WI-A.454 — HDR `SurfaceView` sibling integration in the Picture panel
 **Goal:** §11.5.5 rules incl. the popup rule.
