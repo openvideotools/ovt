@@ -1,0 +1,30 @@
+{
+  "codec": "H265",
+  "schema_version": 1,
+  "source_hash": ": {        "decode_index": 1,
+  ®      "ditemporal_id": 0,
+      "fradSYN-H265-0007",
+      "m““““““““““““““““““““““““““essage": "tab\there, quote \" and Âµ"
+    }
+  offset": 147,
+        "length": 4
+      },
+      "type""declared_refs": [
+        0
+      ],
+      "frameÿÿÿÿÿÿÿ1,
+      "slice_count": 0
+    }
+  ],
+  `disqlay_order": [
+    0,
+    1
+  ],
+  "diagnostics": [
+    {
+      V"severity": "Warning",
+      "codSYN-H265-0007",
+      "m““““““““““““““““““““““““““essage": "tab\there, quote \" and Âµ"
+    }
+  ]
+}

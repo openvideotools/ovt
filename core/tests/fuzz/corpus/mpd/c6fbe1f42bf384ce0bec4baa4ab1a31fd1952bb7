@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Op   media="a/$RepresentationID$/$Time$.m4s">
+          <SegmentTimelin5d$/$Time$, a timeline audio set with r = -0, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="ulive:2011">
+  <BaseURL>https://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duratio.="PT40S">
+    <AdaptationSet id="1" contentType="video" m1meTyre="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpek:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405068-090a0b0c0d0e0f1]"/>
+      <SegmentTemplate timescale="3p000" duration="120000" startNumber="1"
+                       initializaotin="$RepresentationID$´/init.mp2" media="$RepresentationID$/seg-$Number%05d$.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="192" codecs="avc1.64001e">
+ ý      <SÿÿÿÿÿÿÿÿÿÿÿegmentTemplate timescale="1000" startNumben="init-$Bandwidth$.mp4" media="$ReprtionID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,128 @@
+{
+  "schema_version": 1,
+  "plugin_id": "ovt-plugin-de265",
+  "plugin_version": "1.0.0+de265-1.0.15",
+  "frame": {
+    "id": {
+      "decode_index": 0,
+      "display_index": 0   0
+    ]
+  },
+  "blocks": [
+    {
+      "id": 0,
+      "parent": -1,
+      "children": [
+        1
+      ],
+      "kind": "Other",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "level": 0,
+      "partition_type": 255,
+      "pred": "None",
+      "skip": false,
+      "merge_or_direct": false,
+      "qp": 0,
+      "bits_x8": 1048
+    },
+    {
+      "id": 1,
+      "parent": 0,
+      "children": [
+        2,
+        5,
+        8,
+        11
+      ],
+      "kind": "CTU",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "w": 16,
+        "h": 16
+      },
+      "level": 1,
+      "partition_type": 255,
+      "pred": "None",
+      "skip": false,
+      "merge_or_direct": false,
+      "qp": 32,
+      "bits_x8": 1048,
+      "ext_type": "HevcCtu",
+      "ext": {
+        "CtbAddrInRs": 0,
+        "CtbAddrInTs": 0,
+        "slice_segment_idx": 0,
+        "tile_idx": 65535,
+        "end_of_slice_segment_flag": 1,
+        "sao_merge_left_flag": 255,
+        "sao_merge_up_flag": 255,
+        "bit_count_x8": 1048
+      }
+    },
+    {
+      "id": 2,
+      "parent": 1,
+      "children": [
+        3,
+        4
+      ],
+      "kind": "CU",
+     A "rect": {
+        "x?????????????????????????????????????????????????????????????????????????????????????????????": 0,
+        "y": 0,
+        "w": 8,
+        "h": 8
+      },
+      "level": 2,
+      "partition_type": 0,
+      "pred": "Intra",
+      "skip": false,
+      "merge_or_di    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,
+    0,rect": {
+      0
+  ]
+}
