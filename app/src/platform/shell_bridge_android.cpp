@@ -54,7 +54,8 @@ constexpr double kNone = std::numeric_limits<double>::quiet_NaN();  // readNumbe
 
 // The loaded root of MainActivity's QtQuickView, or nullptr. Qt thread only.
 QQuickItem* shell_root() {
-  const auto windows = QGuiApplication::topLevelWindows();
+  // allWindows(): QtQuickView parents its QQuickView to the Activity's Qt window, so it is no top-level window.
+  const auto windows = QGuiApplication::allWindows();
   for (QWindow* window : windows) {
     auto* view = qobject_cast<QQuickView*>(window);
     if (view != nullptr && view->source().path().endsWith(kShellQml)) {
