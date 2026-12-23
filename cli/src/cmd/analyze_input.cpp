@@ -277,7 +277,9 @@ std::optional<std::uint16_t> yuview_type_id(std::string_view item) {
   std::uint16_t id = 0;
   if (const auto [end, ec] = std::from_chars(item.data(), last, id);
       !item.empty() && ec == std::errc() && end == last) {
-    return id;
+    // Ids beyond §6.8.2 (the names, then OVT_BlockGrid_MB .. OVT_BlockGrid_TXB) are unknown types.
+    constexpr auto kCount = kNames.size() + static_cast<std::size_t>(fb::BlockKind::TXB) + 1;
+    return id < kCount ? std::optional<std::uint16_t>(id) : std::nullopt;
   }
   std::string name = lower(item);
   if (name.starts_with("ovt_")) {
@@ -291,7 +293,7 @@ std::optional<std::uint16_t> yuview_type_id(std::string_view item) {
     return std::nullopt;
   }
   const std::string kind = name.substr(kGrid.size());
-  for (auto k = static_cast<int>(fb::BlockKind::MIN); k <= static_cast<int>(fb::BlockKind::MAX); ++k) {
+  for (auto k = static_cast<int>(fb::BlockKind::MIN); k <= static_cast<int>(fb::BlockKind::TXB); ++k) {
     if (lower(fb::EnumNameBlockKind(static_cast<fb::BlockKind>(k))) == kind) {
       return static_cast<std::uint16_t>(kNames.size() + static_cast<std::size_t>(k));
     }
@@ -359,16 +361,50 @@ std::optional<DiffLoadError> load_stored_input(const std::string& path, StoredIn
   return std::nullopt;
 }
 
-std::optional<fb::BlockKind> record_top_kind(std::span<const std::uint8_t> record) {
+RecordCodec record_codec(std::span<const std::uint8_t> record) {
+  RecordCodec rc;
   flatbuffers::Verifier v(record.data(), record.size());
   if (!v.VerifyBuffer<fb::FrameAnalysis>(fb::FrameAnalysisIdentifier())) {
-    return std::nullopt;
+    return rc;
   }
-  const auto* blocks = flatbuffers::GetRoot<fb::FrameAnalysis>(record.data())->blocks();
-  if (blocks == nullptr || blocks->size() < 2) {
-    return std::nullopt;
+  rc.verified = true;
+  const auto* fa = flatbuffers::GetRoot<fb::FrameAnalysis>(record.data());
+  // The validator's rule (§6.9 implementation note): blocks[1].kind, else the codec tables' type names.
+  if (const auto* blocks = fa->blocks(); blocks != nullptr && blocks->size() >= 2) {
+    rc.has_blocks = true;
+    switch (blocks->Get(1)->kind()) {
+      case fb::BlockKind::MB:
+        rc.codec = fb::Codec::H264;
+        break;
+      case fb::BlockKind::CTU:
+        rc.codec = fb::Codec::H265;
+        break;
+      case fb::BlockKind::SB:
+        rc.codec = fb::Codec::AV1;
+        break;
+      default:
+        break;
+    }
+    return rc;
   }
-  return blocks->Get(1)->kind();
+  const auto from_name = [](const flatbuffers::String* s) {
+    const std::string_view name = s == nullptr ? std::string_view() : s->string_view();
+    if (name.starts_with("Avc")) {
+      return fb::Codec::H264;
+    }
+    if (name.starts_with("Hevc")) {
+      return fb::Codec::H265;
+    }
+    if (name.starts_with("Av1")) {
+      return fb::Codec::AV1;
+    }
+    return fb::Codec::Unknown;
+  };
+  rc.codec = from_name(fa->filter_params_type());
+  if (rc.codec == fb::Codec::Unknown && fa->frame() != nullptr) {
+    rc.codec = from_name(fa->frame()->ref_state_type());
+  }
+  return rc;
 }
 
 std::optional<std::string> parse_yuview_types(const std::vector<std::string>& lists, std::vector<std::uint16_t>& out) {

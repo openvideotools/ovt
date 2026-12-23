@@ -13,6 +13,7 @@
 #include <unistd.h>
 
 #include <flatbuffers/flatbuffers.h>
+#include <fmt/format.h>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
@@ -246,6 +247,31 @@ TEST_CASE("analyze --validate: stored inputs and the #1401 ruling", "[cli][analy
   const Result hevc = analyze({"--validate", fixture("tiny16_hevc.fa"), "-f", "aom-inspect"});
   CHECK(hevc.code == 2);
   CHECK(hevc.err.find("CLI-0001 format aom-inspect is only for AV1") != std::string::npos);
+  // The codec comes from the validator's rule, so an AV1 record without blocks[] is AV1, not "not AV1"; the writer
+  // needs blocks[], so it is unsupported (4). An HEVC + AV1 directory is a mixed input (4), whichever sorts first.
+  const auto no_blocks = [](fb::FrameAnalysisT& t) {
+    t.blocks.clear();
+    t.grid.reset();
+  };
+  write_all(s.dir / "av1nb" / "a.fa", mutated("tiny64_av1.fa", no_blocks));
+  const Result nb = analyze({"--validate", (s.dir / "av1nb").string(), "-f", "aom-inspect"});
+  CHECK(nb.code == 4);
+  CHECK(nb.err.find("only for AV1") == std::string::npos);
+  CHECK(nb.err.find("has no blocks[]") != std::string::npos);
+  for (const int av1_index : {0, 1}) {
+    const fs::path dir = s.dir / fmt::format("hevc_av1_{}", av1_index);
+    write_all(dir / "a.fa", mutated("tiny16_hevc.fa", [&](fb::FrameAnalysisT& t) {
+                REQUIRE((t.frame && t.frame->id));
+                *t.frame->id = fb::FrameId(1 - av1_index, t.frame->id->display_index());
+              }));
+    write_all(dir / "b.fa", mutated("tiny64_av1.fa", [&](fb::FrameAnalysisT& t) {
+                REQUIRE((t.frame && t.frame->id));
+                *t.frame->id = fb::FrameId(av1_index, t.frame->id->display_index());
+              }));
+    const Result mix = analyze({"--validate", dir.string(), "-f", "aom-inspect"});
+    CHECK(mix.code == 4);
+    CHECK(mix.err.find("records of more than one codec") != std::string::npos);
+  }
   const Result noindex = analyze({"--validate", fixture("tiny16_hevc.fa"), "-f", "yuview"});
   CHECK(noindex.code == 2);
   CHECK(noindex.err.find("needs a cache entry (index.fb)") != std::string::npos);
@@ -295,6 +321,10 @@ TEST_CASE("analyze goldens: yuview and aom-inspect through the chapter 06 writer
   CHECK(qp.out.find(";OVT_BlockGrid_CU;") != std::string::npos);
   CHECK(qp.out.find(";OVT_PredMode;") == std::string::npos);
   CHECK(analyze({"--validate", entry.string(), "-f", "yuview", "--yuview-poc-column", "poc"}).code == 0);
+  // Numeric ids are bounded by §6.8.2 (23 names, then OVT_BlockGrid_MB .. OVT_BlockGrid_TXB: ids 0..31).
+  CHECK(analyze({"--validate", entry.string(), "-f", "yuview", "--yuview-types", "1,31"}).code == 0);
+  CHECK(analyze({"--validate", entry.string(), "-f", "yuview", "--yuview-types", "32"})
+            .err.find("CLI-0001 option '--yuview-types': unknown statistics type '32'") != std::string::npos);
 
   // aom-inspect: decode order, the product version in "configString" (masked as @OVT_VERSION@ in the golden).
   const Result aom = analyze({"--validate", fixture("tiny64_av1.fa"), "-f", "aom-inspect"});

@@ -911,16 +911,34 @@ Diagnostic stored_error(const std::string& path, const std::string& why) {
   return make_diag("Error", "CLI-0009", fmt::format("input '{}': {}", path, why));
 }
 
-// aom-inspect on stored records: the first must be AV1 (exit 2), a later one of another codec is a mixed input (exit
-// 4); records that do not verify are left to the validator.
+// aom-inspect on stored records (#1401 point 7, D's review): records of more than one codec are a mixed input
+// (exit 4), records of one codec other than AV1, or of a codec nothing decides, are a usage error (exit 2), and an AV1
+// record without blocks[] cannot be written (exit 4). Records that do not verify are left to the validator.
 std::optional<std::variant<UsageIssue, Diagnostic>> check_stored_codec(const std::string& path, const StoredInput& in) {
-  const auto first = record_top_kind(in.records.front());
-  if (first != fb::BlockKind::SB) {
+  std::vector<RecordCodec> codecs;
+  codecs.reserve(in.records.size());
+  for (const auto& rec : in.records) {
+    codecs.push_back(record_codec(rec));
+  }
+  std::optional<fb::Codec> first;
+  for (const RecordCodec& rc : codecs) {
+    if (!rc.verified) {
+      continue;
+    }
+    if (first && rc.codec != *first) {
+      return stored_error(path, "records of more than one codec");
+    }
+    first = rc.codec;
+  }
+  if (!first) {
+    return std::nullopt;
+  }
+  if (*first != fb::Codec::AV1) {
     return not_av1("the stored records are not AV1");
   }
-  for (const auto& rec : in.records) {
-    if (const auto kind = record_top_kind(rec); kind && *kind != *first) {
-      return stored_error(path, "records of more than one codec");
+  for (std::size_t i = 0; i < codecs.size(); ++i) {
+    if (codecs[i].verified && !codecs[i].has_blocks) {
+      return stored_error(path, fmt::format("record {} has no blocks[], which format aom-inspect needs", i));
     }
   }
   return std::nullopt;

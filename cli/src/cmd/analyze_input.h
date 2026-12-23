@@ -50,9 +50,14 @@ struct StoredInput {
 // caller's CLI-0009.
 [[nodiscard]] std::optional<DiffLoadError> load_stored_input(const std::string& path, StoredInput& out);
 
-// The codec family of a record by its top-level blocks (the rule of write_aom_inspect_json): blocks[1].kind, or
-// nullopt for a record without them or one that does not verify.
-[[nodiscard]] std::optional<fb::BlockKind> record_top_kind(std::span<const std::uint8_t> record);
+// The codec of a record by the validator's rule: blocks[1].kind, else filter_params_type, else
+// frame.ref_state_type. Unknown when none decides it; verified is false for a buffer that does not verify.
+struct RecordCodec {
+  bool verified = false;
+  bool has_blocks = false;  // blocks[0..1] present, as write_aom_inspect_json needs
+  fb::Codec codec = fb::Codec::Unknown;
+};
+[[nodiscard]] RecordCodec record_codec(std::span<const std::uint8_t> record);
 
 // `--yuview-types`: comma lists of §6.8.2 type names (case-insensitive, `OVT_` prefix optional, `BlockGrid_<Kind>`)
 // or numeric ids, appended to `out`. Returns the first name it does not know.
