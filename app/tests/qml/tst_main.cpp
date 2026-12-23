@@ -6,6 +6,10 @@
 
 #include <QtQml/qqml.h>
 #include <QtQuickTest/quicktest.h>
+#include <QCoreApplication>
+#include <QDeadlineTimer>
+#include <QEvent>
+#include <QEventLoop>
 #include <QGuiApplication>
 #include <QObject>
 #include <QQmlApplicationEngine>
@@ -185,7 +189,28 @@ class Setup : public QObject {
     const auto* project = shell_engine_->singletonInstance<ovt::app::Project*>(type_id);
     return project == nullptr ? -1 : project->fileCount();
   }
-  void closeShell() { shell_engine_.reset(); }
+  // Shuts the relaunched shell down the way the tests leave a file between cases: its files close (their sessions
+  // stop) and its jobs finish or cancel before the engine and its singletons go, so that no worker or queued call
+  // of the shell's file reaches a deleted object after the test moves on.
+  void closeShell() {
+    if (shell_engine_ == nullptr) {
+      return;
+    }
+    if (auto* project = shell_engine_->singletonInstance<ovt::app::Project*>(qmlTypeId("OvtStudio", 1, 0, "Project"))) {
+      project->closeAll();
+    }
+    if (auto* jobs =
+            shell_engine_->singletonInstance<ovt::app::JobsModel*>(qmlTypeId("OvtStudio", 1, 0, "JobsModel"))) {
+      jobs->cancelAll();
+      const QDeadlineTimer deadline(10000);
+      while (jobs->activeCount() > 0 && !deadline.hasExpired()) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+      }
+    }
+    QCoreApplication::processEvents();
+    shell_engine_.reset();
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+  }
 
   // Called by tst_file_menu.qml (WI-1.454c): the content item of the visible popup window, or null. From Qt 6.8,
   // Qt's Qt Quick file dialog is a Popup.Window and shows in a QQuickPopupWindow of its own rather than in the
