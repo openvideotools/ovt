@@ -419,12 +419,17 @@ TestCase {
 
     // The toolbar's zoom, plane, overlay and compare controls trigger the actions the menus and keys do and show the
     // state of the main Picture panel.
+    function test_toolbarFitsTheDefaultWindow() {
+        // The Jobs button sits at the right end; the 1280 px window must still hold the whole bar.
+        verify(toolBar.implicitWidth <= 1, "toolbar implicitWidth " + toolBar.implicitWidth)
+    }
+
     function test_toolbarPictureControls() {
         const panel = createTemporaryObject(pictureComponent, testCase)
         verify(panel !== null)
         const plane = findByName(toolBar, "planeCombo")
         const overlay = findByName(toolBar, "overlayModeCombo")
-        const compareBox = findByName(toolBar, "compareCombo")
+        const compareBox = findByName(toolBar, "toolbarCompareCombo")
         const zoomIn = findByName(toolBar, "zoomInButton")
         verify(plane && overlay && compareBox && zoomIn)
         verify(plane.enabled && overlay.enabled && compareBox.enabled && zoomIn.enabled)
