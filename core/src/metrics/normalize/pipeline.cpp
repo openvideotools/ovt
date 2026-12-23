@@ -46,11 +46,17 @@ Rect window_of(const PictureView& coded, bool honour, const std::optional<Rect>&
 // windows are whatever crop_picture() derives from the luma windows: each origin is floor(luma origin / sub), so the
 // chroma planes follow to the nearest whole chroma sample (a shift of 1 with an even origin leaves them in place, a
 // shift of 3 moves them by one). `applied.spatial` flags the siting mismatch whenever a shift is not divisible by the
-// subsampling.
+// subsampling. The common area is also trimmed at its right and bottom edge to a multiple of the chroma subsampling
+// (at most one sample), because zimg refuses a subsampled picture whose size is not (an odd 4:2:0 width, error 1027).
 void apply_spatial_shift(NormalizeConfig& cfg, const PictureView& ref_first, const PictureView& dist_first) {
   if (cfg.shift_x == 0 && cfg.shift_y == 0) {
     return;
   }
+  auto sub_of = [](const PictureView& v) {
+    return std::pair<int, int>{v.chroma_format == 3 || v.chroma_format == 0 ? 1 : 2, v.chroma_format == 1 ? 2 : 1};
+  };
+  const int sub_w = std::max(sub_of(ref_first).first, sub_of(dist_first).first);
+  const int sub_h = std::max(sub_of(ref_first).second, sub_of(dist_first).second);
   auto compose = [&](const PictureView& first, const std::optional<Rect>& user, bool dist_side) {
     Rect base = user.value_or(Rect{0, 0, 0, 0});
     if (!user.has_value()) {
@@ -59,12 +65,14 @@ void apply_spatial_shift(NormalizeConfig& cfg, const PictureView& ref_first, con
     }
     const int ax = std::abs(cfg.shift_x);
     const int ay = std::abs(cfg.shift_y);
-    if (ax >= base.w || ay >= base.h) {  // leaves nothing: crop_picture reports it with the usual message
+    if (base.w - ax < sub_w || base.h - ay < sub_h) {  // leaves nothing: crop_picture reports it with the usual message
       return std::optional<Rect>(Rect{base.x, base.y, 0, 0});
     }
     const int ox = dist_side ? std::max(0, cfg.shift_x) : std::max(0, -cfg.shift_x);
     const int oy = dist_side ? std::max(0, cfg.shift_y) : std::max(0, -cfg.shift_y);
-    return std::optional<Rect>(Rect{base.x + ox, base.y + oy, base.w - ax, base.h - ay});
+    const int w = (base.w - ax) / sub_w * sub_w;
+    const int h = (base.h - ay) / sub_h * sub_h;
+    return std::optional<Rect>(Rect{base.x + ox, base.y + oy, w, h});
   };
   cfg.ref_crop = compose(ref_first, cfg.ref_crop, false);
   cfg.dist_crop = compose(dist_first, cfg.dist_crop, true);

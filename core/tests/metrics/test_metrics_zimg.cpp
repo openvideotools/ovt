@@ -473,6 +473,42 @@ TEST_CASE("zimg: a cropped dist view at an odd offset gives the same result as t
   }
 }
 
+TEST_CASE("zimg: a spatial shift of 3 on 4:2:0 equals the same crop given as explicit rectangles",
+          "[metrics][normalize][zimg][align][fast]") {
+  // The shift becomes an odd luma origin (3) and a chroma origin of 1 in the distorted view (the common area is 60
+  // wide: 64 - 3, trimmed to an even width), so zimg gets unaligned source pointers, and the full-range dist against a
+  // limited reference forces a zimg conversion graph.
+  const Pic ref = make_pic(64, 48, 8, 1, false, [](double x, double y, uint8_t plane) -> uint32_t {
+    return plane == 0 ? 16U + static_cast<uint32_t>(200.0 * (0.5 * x + 0.5 * y)) : 128U;
+  });
+  const Pic dist = make_pic(64, 48, 8, 1, true, gradient_full);
+  NormalizeConfig shifted = config_from("{}");
+  shifted.shift_x = 3;
+  NormalizeConfig explicit_crop = config_from("{}");
+  explicit_crop.ref_crop = Rect{0, 0, 60, 48};
+  explicit_crop.dist_crop = Rect{3, 0, 60, 48};
+  auto p1 = NormalizationPipeline::create(shifted, ref.view, dist.view);
+  auto p2 = NormalizationPipeline::create(explicit_crop, ref.view, dist.view);
+  REQUIRE(p1.has_value());
+  REQUIRE(p2.has_value());
+  NormalizedFrame r1;
+  NormalizedFrame d1;
+  NormalizedFrame r2;
+  NormalizedFrame d2;
+  REQUIRE(p1.value().normalize_pair(ref.view, dist.view, r1, d1).has_value());
+  REQUIRE(p2.value().normalize_pair(ref.view, dist.view, r2, d2).has_value());
+  REQUIRE(d1.planes().width[0] == 60);
+  REQUIRE(d1.planes().width[1] == d2.planes().width[1]);
+  for (uint8_t plane = 0; plane < 3; ++plane) {
+    for (uint32_t y = 0; y < d1.planes().height[plane]; ++y) {
+      for (uint32_t x = 0; x < d1.planes().width[plane]; ++x) {
+        REQUIRE(at(d1.planes(), plane, x, y) == at(d2.planes(), plane, x, y));
+        REQUIRE(at(r1.planes(), plane, x, y) == at(r2.planes(), plane, x, y));
+      }
+    }
+  }
+}
+
 TEST_CASE("zimg: ZimgGraph::process refuses a misaligned plane", "[metrics][normalize][zimg][align]") {
   ZimgFormat f;
   f.width = 64;

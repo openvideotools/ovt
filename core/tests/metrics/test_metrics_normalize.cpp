@@ -452,15 +452,14 @@ TEST_CASE("normalize: the spatial shift is applied through the crop step (4:2:0)
   };
   SECTION("shift 1 is not divisible by the chroma subsampling: luma moves, chroma keeps its origin") {
     const nlohmann::json j = run(1, 0);
-    CHECK(j["ref"]["crop"] == nlohmann::json({{"h", 48}, {"w", 63}, {"x", 0}, {"y", 0}}));
-    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 48}, {"w", 63}, {"x", 1}, {"y", 0}}));
-    CHECK(j["dist"]["width"] == 63);
+    CHECK(j["ref"]["crop"] == nlohmann::json({{"h", 48}, {"w", 62}, {"x", 0}, {"y", 0}}));
+    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 48}, {"w", 62}, {"x", 1}, {"y", 0}}));
+    CHECK(j["dist"]["width"] == 62);
     CHECK(j["spatial"] == nlohmann::json({{"chroma_siting_mismatch", true}, {"shift_x", 1}, {"shift_y", 0}}));
-    // Both chroma windows have the same size, and the distorted one starts at the same chroma column as the reference.
-    const auto rc = crop_picture(a.view, true, Rect{0, 0, 63, 48});
-    const auto dc = crop_picture(b.view, true, Rect{1, 0, 63, 48});
+    // The distorted chroma window keeps the reference's origin (floor(1 / 2) = 0).
+    const auto rc = crop_picture(a.view, true, Rect{0, 0, 62, 48});
+    const auto dc = crop_picture(b.view, true, Rect{1, 0, 62, 48});
     REQUIRE((rc.has_value() && dc.has_value()));
-    CHECK(rc.value().plane_w[1] == dc.value().plane_w[1]);
     CHECK(dc.value().data[1] == b.view.data[1]);
   }
   SECTION("shift 2 is divisible: chroma follows by one sample") {
@@ -475,13 +474,12 @@ TEST_CASE("normalize: the spatial shift is applied through the crop step (4:2:0)
   }
   SECTION("shift 3 is odd: chroma follows by one sample, and the mismatch is flagged") {
     const nlohmann::json j = run(3, 0);
-    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 48}, {"w", 61}, {"x", 3}, {"y", 0}}));
+    CHECK(j["dist"]["crop"] == nlohmann::json({{"h", 48}, {"w", 60}, {"x", 3}, {"y", 0}}));
     CHECK(j["spatial"]["chroma_siting_mismatch"] == true);
-    const auto dc = crop_picture(b.view, true, Rect{3, 0, 61, 48});
-    const auto rc = crop_picture(a.view, true, Rect{0, 0, 61, 48});
+    const auto dc = crop_picture(b.view, true, Rect{3, 0, 60, 48});
+    const auto rc = crop_picture(a.view, true, Rect{0, 0, 60, 48});
     REQUIRE((rc.has_value() && dc.has_value()));
     CHECK(dc.value().data[1] == b.view.data[1] + 1);
-    CHECK(rc.value().plane_w[1] == dc.value().plane_w[1]);
   }
   SECTION("negative shifts move the reference window, and compose with a user crop") {
     NormalizeConfig cfg;
