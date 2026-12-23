@@ -2,7 +2,7 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
-## 1.0.0-rc120 — 2026-12-23
+## 1.0.0-rc121 — 2026-12-23
 
 PATCH-level: records seven accepted `spec-question` answers and the work items they imply (WI-4.202d, WI-1.460e, WI-4.304b, WI-1.454e, WI-1.240a, WI-1.240b). The sidecar metric protocol of §9.7.2–§9.7.4 and §9.11.4 is a public interface and changes here (#1351: `bit_depth`/`chroma_format` in the geometry and the shared-memory header, `score.map` and its rules, frame identity by reference `decode_index`, awaited `configure` reply within `handshake_timeout_s`, heartbeats, launch-failure row, two `VQ-SIDE-0001` templates, new `VQ-SIDE-0006`); no schema change; no new diagnostic code outside `VQ-SIDE-0006`. Counts 1 → 159, 3 → 34, 4 → 87 (total 477).
 
