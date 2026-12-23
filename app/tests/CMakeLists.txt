@@ -138,6 +138,15 @@ if(TARGET ovt::render)
 else()
   target_include_directories(ovt_tests_app_models PRIVATE "${PROJECT_SOURCE_DIR}/render/include")
 endif()
+# WI-1.471: with the HEVC plugin the histogram ATs fail rather than skip without an H.265 decoder; AT5 compares with
+# the built `ovt dump --histogram y`.
+if(OVT_BUILD_PLUGIN_DE265)
+  target_compile_definitions(ovt_tests_app_models PRIVATE OVT_TEST_EXPECT_H265_DECODER=1)
+endif()
+if(TARGET ovt_cli)
+  add_dependencies(ovt_tests_app_models ovt_cli)
+  target_compile_definitions(ovt_tests_app_models PRIVATE "OVT_TEST_CLI_EXE=\"$<TARGET_FILE:ovt_cli>\"")
+endif()
 # Picture overlay plumbing (WI-2.481b): the feed and apply_overlays() against a recording VideoSurface. render/src for
 # the complete OverlaySet the recorded set is read through.
 if(OVT_STUDIO_PICTURE_HOST)

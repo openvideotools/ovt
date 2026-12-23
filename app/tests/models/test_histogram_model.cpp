@@ -9,8 +9,10 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <QObject>
+#include <QProcess>
 #include <QRect>
 #include <QSize>
+#include <QStringList>
 #include <QTemporaryDir>
 #include <QVariantList>
 
@@ -47,6 +49,16 @@ using ovt::app::testing::spin_until;
 
 // FR-PLN-006: "updated within 100 ms after a pan/zoom or frame change".
 constexpr double kBudgetMs = 100.0;
+
+// A build with the HEVC plugin (OVT_BUILD_PLUGIN_DE265) must decode the H.265 fixtures: the acceptance tests fail there
+// rather than pass by skipping. Other builds skip.
+void no_h265_decoder() {
+#if defined(OVT_TEST_EXPECT_H265_DECODER)
+  FAIL("this build has OVT_BUILD_PLUGIN_DE265 but ovt_decoder_open() has no playback decoder for H.265");
+#else
+  SKIP("this build has no playback decoder for H.265");
+#endif
+}
 
 QString fixture(const char* name) {
   return QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/") + QString::fromLatin1(name);
@@ -152,7 +164,7 @@ TEST_CASE("WI-1.471 AT1: an opened file's picture at fit counts every sample of 
   const QString path = fixture("hevc.mp4");
   const Oracle oracle(path, 0);
   if (oracle.picture == nullptr) {
-    SKIP("this build has no playback decoder for H.265");
+    no_h265_decoder();
   }
   App app;
   app.histogram.set_view(0.0, 0.0, 0.0, true, QSize(640, 360), 0);  // fit, plane mode YUV
@@ -183,7 +195,7 @@ TEST_CASE("WI-1.471 AT2: a pan or zoom recounts the visible region within 100 ms
   const QString path = fixture("hevc.mp4");
   const Oracle oracle(path, 0);
   if (oracle.picture == nullptr) {
-    SKIP("this build has no playback decoder for H.265");
+    no_h265_decoder();
   }
   App app;
   app.histogram.set_view(0.0, 0.0, 0.0, true, QSize(640, 360), 0);
@@ -228,7 +240,7 @@ TEST_CASE("WI-1.471 AT3: a frame change recounts the new frame within 100 ms", "
   constexpr int kTarget = 5;
   const Oracle oracle(path, kTarget);
   if (oracle.picture == nullptr) {
-    SKIP("this build has no playback decoder for H.265");
+    no_h265_decoder();
   }
   App app;
   app.histogram.set_view(0.0, 0.0, 0.0, true, QSize(640, 360), 0);
@@ -252,7 +264,7 @@ TEST_CASE("WI-1.471 AT4: the plane follows the Picture's plane selector, chroma 
   const QString path = fixture("hevc.mp4");
   const Oracle oracle(path, 0);
   if (oracle.picture == nullptr) {
-    SKIP("this build has no playback decoder for H.265");
+    no_h265_decoder();
   }
   REQUIRE(oracle.picture->chroma_format == 1);  // the fixture is 4:2:0
   App app;
@@ -286,6 +298,55 @@ TEST_CASE("WI-1.471 AT4: the plane follows the Picture's plane selector, chroma 
   app.histogram.refresh_now();
   CHECK(app.histogram.plane() == 2);
   app.project.closeAll();
+}
+
+// FR-PLN-006's own test (#1369, H1): a 10-bit picture at fit, the full (cropped) frame, every one of the 1024 Y bins
+// equal to `ovt dump --histogram y` of the same frame, run with the built `ovt` (the CLI's histogram code).
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.471 AT5: a 10-bit frame's Y bins at fit equal ovt dump --histogram y", "[fast][gui][histogram]") {
+#if !defined(OVT_TEST_CLI_EXE)
+  SKIP("this build has no `ovt` CLI (OVT_BUILD_CLI=OFF)");
+#else
+  const QString path = QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/hdr/hdr_pq.mp4");
+  const Oracle oracle(path, 0);
+  if (oracle.picture == nullptr) {
+    no_h265_decoder();
+  }
+  REQUIRE(oracle.picture->planes[0].bit_depth == 10);
+  App app;
+  app.histogram.set_view(0.0, 0.0, 0.0, true, QSize(640, 360), 0);  // fit, plane mode YUV
+  app.project.openFile(path);
+  REQUIRE(spin_until([&] { return app.histogram.valid() && app.histogram.display_index() == 0; }, 10s));
+  CHECK(app.histogram.plane() == 0);
+  CHECK(app.histogram.bit_depth() == 10);
+  REQUIRE(app.histogram.bin_count() == 1024);
+  CHECK(app.histogram.luma_region() == oracle.crop());
+
+  QProcess cli;
+  cli.setProcessChannelMode(QProcess::SeparateChannels);
+  cli.start(
+      QString::fromUtf8(OVT_TEST_CLI_EXE),
+      {QStringLiteral("dump"), path, QStringLiteral("--histogram"), QStringLiteral("y"), QStringLiteral("--frames"),
+       QStringLiteral("0"), QStringLiteral("-f"), QStringLiteral("text"), QStringLiteral("--no-cache")});
+  REQUIRE(cli.waitForFinished(60000));
+  INFO("ovt stderr: " << cli.readAllStandardError().toStdString());
+  REQUIRE(cli.exitStatus() == QProcess::NormalExit);
+  REQUIRE(cli.exitCode() == 0);
+  // The text form: one line "<display_index>,y,<bin 0>,...,<bin 1023>".
+  const QStringList fields = QString::fromUtf8(cli.readAllStandardOutput()).trimmed().split(QLatin1Char(','));
+  REQUIRE(fields.size() == 2 + 1024);
+  CHECK(fields.at(0) == QStringLiteral("0"));
+  CHECK(fields.at(1) == QStringLiteral("y"));
+  std::vector<std::uint32_t> want;
+  want.reserve(1024);
+  for (qsizetype i = 2; i < fields.size(); ++i) {
+    bool ok = false;
+    want.push_back(fields.at(i).toUInt(&ok));
+    REQUIRE(ok);
+  }
+  CHECK(equal_counts(app.histogram, want));
+  app.project.closeAll();
+#endif
 }
 
 TEST_CASE("WI-1.471: bins per bit depth, columns and the inactive panel", "[fast][gui][histogram]") {
