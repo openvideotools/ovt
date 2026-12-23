@@ -229,9 +229,10 @@ void check_case_params(const nlohmann::json& g, const Case& c) {
 
 TEST_CASE("si_ti descriptor, registration and options", "[metrics][si_ti][fast]") {
   const auto* api = si_ti_metric_api();
-  std::string id;
+  const std::string id = "si_ti";
   std::string err;
   const auto bytes = ovt::metrics::validate_metric_api(api, &id, err);
+  INFO(err);
   REQUIRE(bytes.has_value());
   const auto* d = flatbuffers::GetRoot<ovt::fb::MetricDescriptor>(bytes->data());
   REQUIRE(d->id() != nullptr);
