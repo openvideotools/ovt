@@ -6,6 +6,8 @@
 // of the index_builder fuzz target (a seed is the stream with one selector byte in front; display order 0 1 2 3 4 5 =
 // decode order 0 3 2 4 1 6). Acceptance test 3 = "AT3: --fields qp". The rulings are those of #1289.
 
+#include <unistd.h>
+
 #include <flatbuffers/flatbuffers.h>
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
