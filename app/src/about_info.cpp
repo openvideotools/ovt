@@ -36,7 +36,8 @@ QVariantMap entry(const QString& name, const QString& version) {
 QVariantList AboutInfo::thirdParty() {
   QVariantList out;
   const QJsonObject build = QJsonDocument::fromJson(QByteArray(ovt_build_info_json())).object();
-  for (const QJsonValue& v : build.value(QStringLiteral("third_party")).toArray()) {
+  const QJsonArray libs = build.value(QStringLiteral("third_party")).toArray();
+  for (const QJsonValue& v : libs) {
     const QJsonObject o = v.toObject();
     out.append(entry(o.value(QStringLiteral("name")).toString(), o.value(QStringLiteral("version")).toString()));
   }
