@@ -303,10 +303,19 @@ def parse_json(data: bytes):
     return normalise_json(json.loads(data.decode("utf-8"), parse_float=lambda s: float(s)))
 
 
+def _is_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
+
+
 def equal_within(a, b, tol: float) -> bool:
     """Structural equality where two floats may differ by `tol` (absolute, or relative to the larger magnitude).
 
-    Integers, strings, booleans, null, keys and array lengths stay exact; a float and an integer never match."""
+    Integers, strings, booleans, null, keys and array lengths stay exact. Without a tolerance a float and an integer
+    never match; with one, a number the writer printed without a fraction (`2`) matches a float next to it (`2.0000001`).
+
+    SPEC-ASSUMPTION(#1338): §14.4 names the tolerance in the test name but not its meaning; this is the combined rule."""
+    if tol > 0 and _is_number(a) and _is_number(b) and (isinstance(a, float) or isinstance(b, float)):
+        return abs(a - b) <= tol * max(1.0, abs(a), abs(b))
     if isinstance(a, float) and isinstance(b, float):
         return abs(a - b) <= tol * max(1.0, abs(a), abs(b))
     if isinstance(a, dict) and isinstance(b, dict):
@@ -505,7 +514,11 @@ class SelfTest(unittest.TestCase):
         self.assertFalse(equal_within(a, b, 1e-9))
         self.assertTrue(equal_within(a, b, 1e-6))
         self.assertFalse(equal_within(parse_json(b"[3]"), parse_json(b"[4]"), 1e-6))
-        self.assertFalse(equal_within(parse_json(b"[1.0]"), parse_json(b"[1]"), 1e-6))
+        self.assertFalse(equal_within(parse_json(b"[1.0]"), parse_json(b"[1]"), 0.0))
+        # the writer prints a whole-number double without a fraction: 2 on one machine, 2.0000001 on another
+        self.assertTrue(equal_within(parse_json(b"[2]"), parse_json(b"[2.0000001]"), 1e-6))
+        self.assertFalse(equal_within(parse_json(b"[2]"), parse_json(b"[2.1]"), 1e-6))
+        self.assertFalse(equal_within(parse_json(b"[true]"), parse_json(b"[1.0]"), 1e-6))
         self.assertFalse(equal_within(parse_json(b'{"a":1.0}'), parse_json(b'{"b":1.0}'), 1e-6))
 
     def test_tolerance_case_end_to_end(self):
