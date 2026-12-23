@@ -21,6 +21,9 @@ namespace ovt::container::isobmff {
 // ` key_ids=[<uuid>,...]`. Never throws.
 void fill_pssh_summary(fb::PsshInfoT& info, std::span<const uint8_t> data);
 
+// SPEC-ASSUMPTION(#1309): key_rotation() is internal; the WI's step 3 output (CLI/JSON) waits for a schema field in a
+// follow-up work item.
+//
 // One run of consecutive samples that share a KID.
 struct KeyRun {
   std::vector<uint8_t> kid;  // empty for a run of unprotected samples

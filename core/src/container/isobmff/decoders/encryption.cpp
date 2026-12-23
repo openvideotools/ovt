@@ -837,6 +837,58 @@ uint64_t decode_pssh(BoxContext& /*ctx*/, BitReader& br, FieldBuilder& fb) {
   return 0;
 }
 
+constexpr size_t kMaxSummaryField = 256;  // bytes of one file-supplied text field in `PsshInfo.summary`
+
+// Length of the well-formed UTF-8 sequence at the start of `s` (RFC 3629: no overlong forms, surrogates or values above
+// U+10FFFF), 0 when there is none.
+size_t utf8_sequence(std::string_view s) {
+  const auto b = [&](size_t i) { return static_cast<uint8_t>(s[i]); };
+  const auto cont = [&](size_t i) { return i < s.size() && (b(i) & 0xC0U) == 0x80U; };
+  if (s.empty() || b(0) < 0x80U) {
+    return s.empty() ? 0 : 1;
+  }
+  if (b(0) >= 0xC2U && b(0) <= 0xDFU) {
+    return cont(1) ? 2 : 0;
+  }
+  if (b(0) >= 0xE0U && b(0) <= 0xEFU) {
+    const bool second = cont(1) && (b(0) != 0xE0U || b(1) >= 0xA0U) && (b(0) != 0xEDU || b(1) < 0xA0U);
+    return second && cont(2) ? 3 : 0;
+  }
+  if (b(0) >= 0xF0U && b(0) <= 0xF4U) {
+    const bool second = cont(1) && (b(0) != 0xF0U || b(1) >= 0x90U) && (b(0) != 0xF4U || b(1) < 0x90U);
+    return second && cont(2) && cont(3) ? 4 : 0;
+  }
+  return 0;
+}
+
+// Text from the file made safe for a one-line, UTF-8 summary: control characters (and DEL) and bytes that are not
+// well-formed UTF-8 become `\xNN`, and the result is cut at kMaxSummaryField bytes with a `…` marker.
+std::string summary_text(std::string_view in) {
+  static constexpr std::string_view kHex = "0123456789abcdef";
+  std::string out;
+  size_t at = 0;
+  while (at < in.size()) {
+    const size_t n = utf8_sequence(in.substr(at));
+    const auto c = static_cast<uint8_t>(in[at]);
+    const bool plain = n != 0 && c >= 0x20U && c != 0x7FU;
+    const size_t add = plain ? n : 4;
+    if (out.size() + add > kMaxSummaryField) {
+      out += "\xE2\x80\xA6";  // U+2026
+      return out;
+    }
+    if (plain) {
+      out.append(in.substr(at, n));
+      at += n;
+    } else {
+      out += "\\x";
+      out += kHex[c >> 4U];
+      out += kHex[c & 15U];
+      ++at;
+    }
+  }
+  return out;
+}
+
 // The ALGID of a WRMHEADER: `<ALGID>` (4.0.0.0) or the ALGID attribute of a `<KID .../>` (4.1.0.0 and later).
 std::string wrm_algid(std::string_view xml) {
   if (const std::string_view e = element_text(xml, "ALGID"); !e.empty()) {
@@ -876,8 +928,8 @@ std::string playready_summary(std::span<const uint8_t> data) {
       kids += (kids.empty() ? "" : ";") + playready_kid_text(raw);
     }
   }
-  return "PlayReady: KID=" + kids + ", LA_URL=" + std::string(element_text(xml, "LA_URL")) +
-         ", ALGID=" + wrm_algid(xml);
+  return "PlayReady: KID=" + kids + ", LA_URL=" + summary_text(element_text(xml, "LA_URL")) +
+         ", ALGID=" + summary_text(wrm_algid(xml));
 }
 
 std::string widevine_summary(std::span<const uint8_t> data) {
@@ -898,7 +950,7 @@ std::string widevine_summary(std::span<const uint8_t> data) {
       policy.assign(f.payload.begin(), f.payload.end());
     }
   }
-  return "Widevine: provider=" + provider + ", key_ids=[" + kids + "], policy=" + policy;
+  return "Widevine: provider=" + summary_text(provider) + ", key_ids=[" + kids + "], policy=" + summary_text(policy);
 }
 
 }  // namespace

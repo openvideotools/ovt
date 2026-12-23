@@ -37,7 +37,14 @@ constexpr size_t kMaxNalWalk = size_t{1} << 20U;        // NAL length prefixes r
 constexpr uint32_t kMaxGroupEntries = 1U << 20U;
 constexpr uint32_t kSencSubsamples = 0x2;
 constexpr uint32_t kPiffOverride = 0x1;  // PIFF 1.3 §5.3.2: an AlgorithmID/IV_size/KID block follows the flags
-constexpr size_t kPiffOverrideSize = 20;
+
+// The override block of a PIFF 1.3 SampleEncryptionBox (§5.3.2, flag 1): it replaces the tenc defaults for the samples
+// of that box. AlgorithmID 0 means the samples are not encrypted.
+struct PiffOverrideBlock {
+  uint32_t algorithm = 0;
+  uint8_t iv_size = 0;
+  Bytes kid;
+};
 
 // ---- reading -------------------------------------------------------------------------------------------------
 
@@ -439,7 +446,13 @@ class Senc {
     Cursor c(data_);
     flags_ = c.u32() & 0xFFFFFFU;
     if (piff && (flags_ & kPiffOverride) != 0) {
-      c.take(kPiffOverrideSize);
+      PiffOverrideBlock o;
+      o.algorithm = static_cast<uint32_t>(c.be(3));
+      o.iv_size = c.u8();
+      o.kid = c.take(16);
+      if (c.ok()) {
+        override_block_ = std::move(o);
+      }
     }
     count_ = c.u32();
     valid_ = c.ok();
@@ -447,6 +460,8 @@ class Senc {
     pos_ = body_;
   }
   [[nodiscard]] bool valid() const noexcept { return valid_; }
+  // The PIFF override block (flag 1): AlgorithmID, IV size and KID of the samples of this box.
+  [[nodiscard]] const std::optional<PiffOverrideBlock>& piff_override() const noexcept { return override_block_; }
   [[nodiscard]] bool with_subs() const noexcept { return (flags_ & kSencSubsamples) != 0; }
   [[nodiscard]] uint32_t count() const noexcept { return count_; }
 
@@ -522,6 +537,7 @@ class Senc {
   uint32_t flags_ = 0;
   uint32_t count_ = 0;
   bool valid_ = false;
+  std::optional<PiffOverrideBlock> override_block_;
   size_t body_ = 8;  // offset of the first record
   size_t pos_ = 8;
   uint64_t next_ = 0;
@@ -884,6 +900,19 @@ class Builder {
 
   // §8.4.4 step 1: the seig entry of the sample, else the tenc defaults of its sample entry.
   [[nodiscard]] Params params_for(uint64_t i, const TrafCtx* t) const {
+    Params p = base_params(i, t);
+    if (t != nullptr && t->senc && t->senc->piff_override()) {
+      const PiffOverrideBlock& o = *t->senc->piff_override();
+      p.is_protected = o.algorithm != 0;
+      p.iv_known = true;
+      p.iv_size = o.iv_size;
+      p.kid = o.kid;
+      p.constant_iv.clear();
+    }
+    return p;
+  }
+
+  [[nodiscard]] Params base_params(uint64_t i, const TrafCtx* t) const {
     const EntryInfo* e = entry_of(i);
     Params p = e != nullptr ? e->defaults : Params{};
     if (e == nullptr || !e->has_tenc) {

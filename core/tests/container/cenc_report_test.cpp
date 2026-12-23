@@ -12,11 +12,13 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <initializer_list>
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -121,18 +123,28 @@ Bytes le(uint64_t v, unsigned nbytes) {
 constexpr std::string_view kLaUrl = "https://license.example/rightsmanager.asmx";
 
 // A PlayReady `pssh` v0 whose WRMHEADER 4.0.0.0 carries `kid`.
-Bytes playready_pssh(const Bytes& kid) {
+Bytes playready_pssh(const Bytes& kid, std::string_view la_url = kLaUrl, std::string_view algid = "AESCTR") {
   const std::string xml =
       "<WRMHEADER xmlns=\"http://schemas.microsoft.com/DRM/2007/03/PlayReadyHeader\" version=\"4.0.0.0\"><DATA>"
-      "<PROTECTINFO><KEYLEN>16</KEYLEN><ALGID>AESCTR</ALGID></PROTECTINFO><KID>" +
-      base64(guid_of(kid)) + "</KID><LA_URL>" + std::string(kLaUrl) + "</LA_URL></DATA></WRMHEADER>";
+      "<PROTECTINFO><KEYLEN>16</KEYLEN><ALGID>" +
+      std::string(algid) + "</ALGID></PROTECTINFO><KID>" + base64(guid_of(kid)) + "</KID><LA_URL>" +
+      std::string(la_url) + "</LA_URL></DATA></WRMHEADER>";
   const Bytes record = cat({le(1, 2), le(utf16le(xml).size(), 2), utf16le(xml)});
   const Bytes object = cat({le(6 + record.size(), 4), le(1, 2), record});
   return box("pssh", full(0, 0, cat({Bytes(kPlayReadyId.begin(), kPlayReadyId.end()), be(object.size(), 4), object})));
 }
 
-Bytes widevine_pssh() {
-  const Bytes data = cat({Bytes{0x12, 16}, kKid, Bytes{0x1a, 4}, str("test"), Bytes{0x32, 3}, str("pol")});
+Bytes widevine_pssh(const Bytes& provider = str("test"), const Bytes& policy = str("pol")) {
+  const auto varint = [](size_t n) {
+    Bytes b;
+    for (; n >= 0x80; n >>= 7U) {
+      b.push_back(static_cast<uint8_t>(0x80U | (n & 0x7FU)));
+    }
+    b.push_back(static_cast<uint8_t>(n));
+    return b;
+  };
+  const Bytes data = cat({Bytes{0x12, 16}, kKid, Bytes{0x1a}, varint(provider.size()), provider, Bytes{0x32},
+                          varint(policy.size()), policy});
   return box("pssh", full(0, 0, cat({Bytes(kWidevineId.begin(), kWidevineId.end()), be(data.size(), 4), data})));
 }
 
@@ -166,18 +178,27 @@ Bytes trex() {
 
 constexpr uint32_t kSampleSize = 64;
 
-// The PIFF senc payload of two samples (8-byte IV 1.. and one subsample 5 + 59 each); flag 1 adds the override block.
-Bytes piff_senc_payload(bool override_block) {
+// The override block of a PIFF senc (flag 1): AlgorithmID, IV size and KID of the samples of the box.
+struct PiffOverride {
+  uint32_t algorithm = 1;
+  uint8_t iv_size = 8;
+  Bytes kid = kKid;
+};
+
+// The PIFF senc payload of two samples (IV `iv_size` bytes of 1.. and one subsample 5 + 59 each); with `o` flag 1 adds
+// the override block and the records use its IV size.
+Bytes piff_senc_payload(const std::optional<PiffOverride>& o) {
   Bytes records;
+  const uint8_t iv_size = o ? o->iv_size : 8;
   for (uint8_t i = 1; i <= 2; ++i) {
-    records = cat({records, Bytes(8, i), be(1, 2), be(5, 2), be(kSampleSize - 5, 4)});
+    records = cat({records, Bytes(iv_size, i), be(1, 2), be(5, 2), be(kSampleSize - 5, 4)});
   }
-  const Bytes override_bytes = override_block ? cat({be(1, 3), be(8, 1), kKid}) : Bytes{};
-  return full(0, override_block ? 3 : 2, cat({override_bytes, be(2, 4), records}));
+  const Bytes override_bytes = o ? cat({be(o->algorithm, 3), be(o->iv_size, 1), o->kid}) : Bytes{};
+  return full(0, o ? 3 : 2, cat({override_bytes, be(2, 4), records}));
 }
 
 // A fragmented PIFF file: moov (+ `moov_extra`) without samples, one moof with two samples and a PIFF senc.
-Bytes piff_file(bool override_block, const Bytes& moov_extra = {}) {
+Bytes piff_file(const std::optional<PiffOverride>& o, const Bytes& moov_extra = {}) {
   Bytes payload;
   Bytes trun = cat({be(2, 4), be(0, 4)});
   for (int i = 0; i < 2; ++i) {
@@ -187,9 +208,8 @@ Bytes piff_file(bool override_block, const Bytes& moov_extra = {}) {
   const auto build = [&](uint32_t data_offset) {
     Bytes t = trun;
     std::copy_n(be(data_offset, 4).begin(), 4, t.begin() + 4);
-    const Bytes traf =
-        box("traf", cat({box("tfhd", full(0, 0x20000, be(kTrack, 4))), box("tfdt", full(1, 0, be(0, 8))),
-                         box("trun", full(0, 0x201, t)), uuid_box(kPiffSenc, piff_senc_payload(override_block))}));
+    const Bytes traf = box("traf", cat({box("tfhd", full(0, 0x20000, be(kTrack, 4))), box("tfdt", full(1, 0, be(0, 8))),
+                                        box("trun", full(0, 0x201, t)), uuid_box(kPiffSenc, piff_senc_payload(o))}));
     return box("moof", cat({box("mfhd", full(0, 0, be(1, 4))), traf}));
   };
   const Bytes moov = box("moov", cat({trak(piff_entry(1, 8)), trex(), moov_extra}));
@@ -250,7 +270,7 @@ Bytes append_to_moov(Bytes file, const Bytes& extra) {
 
 TEST_CASE("cenc report: the PlayReady pssh summary shows the KID, the licence URL and the algorithm",
           "[container][cenc][report]") {
-  const Opened o(piff_file(false, playready_pssh(kKid)));
+  const Opened o(piff_file(std::nullopt, playready_pssh(kKid)));
   const auto info = encryption_of(o.c);
   REQUIRE(info->pssh.size() == 1);
   CHECK(info->pssh[0]->system_name == "PlayReady");
@@ -260,7 +280,7 @@ TEST_CASE("cenc report: the PlayReady pssh summary shows the KID, the licence UR
 
 TEST_CASE("cenc report: the Widevine pssh summary shows the provider, the key ids and the policy",
           "[container][cenc][report]") {
-  const Opened o(piff_file(false, widevine_pssh()));
+  const Opened o(piff_file(std::nullopt, widevine_pssh()));
   const auto info = encryption_of(o.c);
   REQUIRE(info->pssh.size() == 1);
   CHECK(info->pssh[0]->summary == "Widevine: provider=test, key_ids=[" + std::string(kKidText) + "], policy=pol");
@@ -279,23 +299,97 @@ TEST_CASE("cenc report: a pssh of another system is summarised by its name", "[c
 }
 
 TEST_CASE("cenc report: PIFF uuid boxes fill the same EncryptionInfo fields", "[container][cenc][report][piff]") {
-  for (const bool override_block : {false, true}) {
-    CAPTURE(override_block);
-    const Opened o(piff_file(override_block));
+  const Opened o(piff_file(std::nullopt));
+  const auto info = encryption_of(o.c);
+  CHECK(info->scheme_type == "piff");
+  CHECK(info->default_kid == kKid);
+  CHECK(info->default_iv_size == 8);
+  REQUIRE(info->samples.size() == 2);
+  for (uint8_t i = 0; i < 2; ++i) {
+    const auto& s = *info->samples[i];
+    CHECK(s.is_protected);
+    CHECK(s.kid == kKid);
+    CHECK(s.iv == Bytes(8, static_cast<uint8_t>(i + 1)));
+    REQUIRE(s.subsamples.size() == 1);
+    CHECK(s.subsamples[0]->clear_bytes == 5);
+    CHECK(s.subsamples[0]->protected_bytes == kSampleSize - 5);
+  }
+}
+
+TEST_CASE("cenc report: a PIFF senc override block replaces the tenc KID and IV size",
+          "[container][cenc][report][piff]") {
+  const Bytes other_kid(16, 0x5C);
+  {
+    const Opened o(piff_file(PiffOverride{1, 16, other_kid}));
     const auto info = encryption_of(o.c);
-    CHECK(info->scheme_type == "piff");
-    CHECK(info->default_kid == kKid);
-    CHECK(info->default_iv_size == 8);
+    CHECK(info->default_kid == kKid);  // the track default is still the tenc's
     REQUIRE(info->samples.size() == 2);
     for (uint8_t i = 0; i < 2; ++i) {
       const auto& s = *info->samples[i];
       CHECK(s.is_protected);
-      CHECK(s.kid == kKid);
-      CHECK(s.iv == Bytes(8, static_cast<uint8_t>(i + 1)));
+      CHECK(s.kid == other_kid);
+      CHECK(s.iv == Bytes(16, static_cast<uint8_t>(i + 1)));
       REQUIRE(s.subsamples.size() == 1);
-      CHECK(s.subsamples[0]->clear_bytes == 5);
       CHECK(s.subsamples[0]->protected_bytes == kSampleSize - 5);
     }
+    const auto runs = iso::key_rotation(*info);
+    REQUIRE(runs.size() == 1);
+    CHECK(runs[0].kid == other_kid);
+  }
+  {
+    const Opened o(piff_file(PiffOverride{0, 8, other_kid}));  // AlgorithmID 0: not encrypted
+    const auto info = encryption_of(o.c);
+    REQUIRE(info->samples.size() == 2);
+    for (const auto& s : info->samples) {
+      CHECK_FALSE(s->is_protected);
+    }
+  }
+}
+
+namespace {
+
+bool printable_utf8(std::string_view s) {
+  for (const char ch : s) {
+    const auto c = static_cast<uint8_t>(ch);
+    if (c < 0x20 || c == 0x7F) {
+      return false;
+    }
+  }
+  return true;
+}
+
+}  // namespace
+
+TEST_CASE("cenc report: file text in a summary is escaped and capped", "[container][cenc][report]") {
+  SECTION("Widevine provider and policy") {
+    Bytes provider = str("a");
+    provider.push_back(0);
+    provider.push_back('\n');
+    provider.push_back(0xFF);                       // not UTF-8
+    provider.insert(provider.end(), {0xC3, 0xA9});  // é, well-formed
+    const Opened o(piff_file(std::nullopt, widevine_pssh(provider, Bytes(200, 'p'))));
+    const auto info = encryption_of(o.c);
+    REQUIRE(info->pssh.size() == 1);
+    const std::string& text = info->pssh[0]->summary;
+    CHECK(printable_utf8(text));
+    CHECK(text.find("provider=a\\x00\\x0a\\xff\xC3\xA9,") != std::string::npos);
+    CHECK(text.find(std::string(200, 'p')) != std::string::npos);  // under the cap: untouched
+  }
+  SECTION("an oversized provider is cut with a marker") {
+    const Opened o(piff_file(std::nullopt, widevine_pssh(Bytes(300, 'y'), str("z"))));
+    const std::string text = encryption_of(o.c)->pssh[0]->summary;
+    CHECK(text.find(std::string(256, 'y') + "\xE2\x80\xA6, key_ids") != std::string::npos);
+  }
+  SECTION("PlayReady licence URL and algorithm") {
+    std::string url = "http://x/";
+    url.push_back('\x01');
+    url += std::string(300, 'u');
+    const Opened o(piff_file(std::nullopt, playready_pssh(kKid, url, "A\x07")));
+    const std::string text = encryption_of(o.c)->pssh[0]->summary;
+    CHECK(printable_utf8(text));
+    CHECK(text.find("LA_URL=http://x/\\x01") != std::string::npos);
+    CHECK(text.find("\xE2\x80\xA6, ALGID=A\\x07") != std::string::npos);  // cut, then the marker
+    CHECK(text.find(std::string(257, 'u')) == std::string::npos);
   }
 }
 
@@ -332,6 +426,7 @@ TEST_CASE("cenc report: key_rotation lists the runs of one KID", "[container][ce
 
 // ---- the real files (AT1, AT2) ---------------------------------------------------------------------------------
 
+// SPEC-ASSUMPTION(#1309): AT1 is checked through the C API instead of `ovt probe --enc --format json`.
 TEST_CASE("cenc report: syn_mp4_cenc_cbcs with a PlayReady pssh reports the WRMHEADER KID",
           "[container][cenc][report][needs-corpus]") {
   const auto primary = ovt::test::corpus_or_skip("syn_mp4_edit_list_frag_cenc");  // the entry's files sit side by side
@@ -376,4 +471,19 @@ TEST_CASE("cenc report: smooth_piff.ismv is scheme piff with per-sample IVs",
     CHECK(s->is_protected);
     CHECK_FALSE(s->iv.empty());
   }
+}
+
+// Writes the fuzz seeds for fuzz_isobmff_tree built from the same fixtures; run by hand:
+//   ovt_tests_container "cenc report: write the fuzz seeds" with OVT_FUZZ_SEED_DIR set.
+TEST_CASE("cenc report: write the fuzz seeds", "[.][fuzz-seeds]") {
+  const char* dir = std::getenv("OVT_FUZZ_SEED_DIR");  // NOLINT(concurrency-mt-unsafe)
+  REQUIRE(dir != nullptr);
+  const auto write = [&](std::string_view name, const Bytes& bytes) {
+    std::ofstream out(std::filesystem::path(dir) / std::string(name), std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    REQUIRE(out.good());
+  };
+  write("seed_pssh_playready_wrmheader.bin", piff_file(std::nullopt, playready_pssh(kKid)));
+  write("seed_pssh_widevine.bin", piff_file(std::nullopt, widevine_pssh()));
+  write("seed_piff_tenc_senc_override.bin", piff_file(PiffOverride{1, 16, Bytes(16, 0x5C)}));
 }
