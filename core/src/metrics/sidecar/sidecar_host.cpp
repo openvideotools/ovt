@@ -6,13 +6,17 @@
 
 #include "metrics/sidecar/sidecar_host.h"
 
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <array>
+#include <cerrno>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <map>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,6 +34,7 @@ namespace fs = std::filesystem;
 using json = nlohmann::json;
 constexpr std::string_view kModule = "metrics";
 constexpr std::string_view kManifestSuffix = ".ovt-sidecar.json";
+constexpr size_t kMaxManifestBytes = size_t{64} << 10;
 
 bool valid_id(std::string_view id) noexcept {
   return !id.empty() && id.size() <= 32 && std::all_of(id.begin(), id.end(), [](char c) {
@@ -49,6 +54,12 @@ bool inherited(std::string_view name) noexcept {
 // ---- Manifests ---------------------------------------------------------------------------------------------------
 
 namespace {
+
+bool valid_env_name(std::string_view n) noexcept {
+  const auto word = [](char c) { return (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == '_'; };
+  return !n.empty() && word(n[0]) &&
+         std::all_of(n.begin(), n.end(), [&word](char c) { return word(c) || (c >= '0' && c <= '9'); });
+}
 
 bool all_strings(const json& v) {
   return std::all_of(v.begin(), v.end(), [](const json& a) { return a.is_string(); });
@@ -90,8 +101,8 @@ Why set_env(Manifest& m, const json& v) {
     return "must be an object of strings";
   }
   for (const auto& item : v.items()) {
-    if (item.key().empty() || item.key().find('=') != std::string::npos) {
-      return "has an invalid variable name";
+    if (!valid_env_name(item.key())) {
+      return "has a variable name that is not [A-Za-z_][A-Za-z0-9_]*";
     }
     m.env.emplace_back(item.key(), item.value().get<std::string>());
   }
@@ -134,6 +145,47 @@ Why apply_manifest_key(Manifest& m, const std::string& key, const json& v) {
   return it == kManifestKeys.end() ? Why("is unknown") : it->second(m, v);
 }
 
+// The text of a manifest file, or the reason it is refused: only a regular file (a symlink to one is fine) of at most
+// kMaxManifestBytes, so that a FIFO or device cannot block discovery and a huge file cannot exhaust memory. The type
+// is checked on the opened descriptor (O_NONBLOCK, so opening a FIFO returns at once), not on the path.
+Result<std::string> read_manifest(const fs::path& file) {
+  using R = Result<std::string>;
+  const int fd =
+      ::open(file.c_str(), O_RDONLY | O_NONBLOCK | O_NOCTTY | O_CLOEXEC);  // NOLINT(cppcoreguidelines-pro-type-vararg)
+  if (fd < 0) {
+    return R::error(OVT_E_IO, "sidecar manifest cannot be opened");
+  }
+  struct stat st{};
+  if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+    ::close(fd);
+    return R::error(OVT_E_INVALID_ARG, "sidecar manifest is not a regular file");
+  }
+  std::string text(kMaxManifestBytes + 1, '\0');
+  size_t used = 0;
+  while (used < text.size()) {
+    const ssize_t n = ::read(fd, std::span(text).subspan(used).data(), text.size() - used);
+    if (n < 0 && errno == EINTR) {
+      continue;
+    }
+    if (n <= 0) {
+      break;
+    }
+    used += static_cast<size_t>(n);
+  }
+  ::close(fd);
+  if (used > kMaxManifestBytes) {
+    return R::error(OVT_E_INVALID_ARG, "sidecar manifest is larger than 64 KiB");
+  }
+  text.resize(used);
+  return R::ok(std::move(text));
+}
+
+// A manifest file read and parsed, or the reason it is refused.
+Result<Manifest> load_manifest(const fs::path& file) {
+  const auto text = read_manifest(file);
+  return text ? parse_manifest(text.value(), file.string()) : Result<Manifest>::error(text.status(), text.message());
+}
+
 // The *.ovt-sidecar.json files of `dir`, sorted; none when it cannot be listed.
 std::vector<fs::path> manifest_files(const std::string& dir) {
   std::vector<fs::path> files;
@@ -141,7 +193,7 @@ std::vector<fs::path> manifest_files(const std::string& dir) {
   for (const auto& entry : fs::directory_iterator(dir, ec)) {
     const std::string name = entry.path().filename().string();
     if (name.size() > kManifestSuffix.size() && name.ends_with(kManifestSuffix)) {
-      files.push_back(entry.path());
+      files.push_back(entry.path());  // the type and size are checked when it is read (read_manifest)
     }
   }
   std::sort(files.begin(), files.end());
@@ -192,9 +244,7 @@ Discovery discover_manifests(const std::vector<std::string>& dirs) {
   std::map<std::string, Manifest> by_id;
   for (const std::string& dir : dirs) {
     for (const fs::path& file : manifest_files(dir)) {
-      std::ifstream in(file, std::ios::binary);
-      const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-      auto m = parse_manifest(text, file.string());
+      auto m = load_manifest(file);
       if (!m) {
         d.rejected.emplace_back(file.string(), m.message());
         OVT_LOG(ovt::log::Level::Warn, kModule, "sidecar manifest {} rejected: {}", file.string(), m.message());

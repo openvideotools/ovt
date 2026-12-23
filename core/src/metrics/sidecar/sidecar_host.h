@@ -75,7 +75,7 @@ struct Discovery {
 };
 
 // Reads every `*.ovt-sidecar.json` of `dirs` (files sorted by name within a directory). Missing directories are
-// skipped silently.
+// skipped silently; an entry that is not a regular file, or is larger than 64 KiB, is rejected unread.
 [[nodiscard]] Discovery discover_manifests(const std::vector<std::string>& dirs);
 
 // The child's environment as "NAME=value" strings: of `parent` (an environ-style array, may be null) only PATH,
@@ -125,7 +125,8 @@ struct ShmFrameHeader {
   std::array<uint32_t, 3> plane_offset;  // bytes from the start of the object
   std::array<uint32_t, 3> plane_stride;  // bytes
   uint32_t frame_number;
-  std::array<uint8_t, 4> reserved;
+  uint8_t chroma_format;  // 0 4:0:0, 1 4:2:0, 2 4:2:2, 3 4:4:4 (ovt_ColorDescription codes; #1351), 3 for RGB domains
+  std::array<uint8_t, 3> reserved;
 };
 static_assert(sizeof(ShmFrameHeader) == 64, "ovt_ShmFrameHeader is 64 bytes (§9.7.3)");
 
@@ -133,10 +134,45 @@ static_assert(sizeof(ShmFrameHeader) == 64, "ovt_ShmFrameHeader is 64 bytes (§9
 // job a host can produce (macOS PSHMNAMLEN); see shm_posix.cpp.
 [[nodiscard]] std::string shm_name(pid_t pid, uint32_t job, std::string_view role, int slot);
 
-// One shared-memory object created, mapped and owned by this process; unlinked and unmapped by the destructor.
+// The private per-user directory of the ledger (#1350): $XDG_RUNTIME_DIR/ovt-shm on Linux when set (else
+// <tmp>/ovt-shm-<uid>), confstr(_CS_DARWIN_USER_TEMP_DIR)/ovt-shm on macOS. Created 0700 when missing, and refused
+// (OVT_E_IO) unless lstat() shows a real directory owned by this user with no group or other permission bits.
+[[nodiscard]] Result<std::string> ledger_dir();
+// The check ledger_dir() applies to an existing or newly created `path`; exposed for the tests.
+[[nodiscard]] Result<void> private_dir(const std::string& path);
+
+// The ledger entry "<pid>-<job>" of one host job: created O_EXCL|O_NOFOLLOW (0600) in ledger_dir() and held with an
+// exclusive flock() for as long as the job owns shared-memory objects. The sweep takes an entry's objects only when
+// it can take that lock, so a live owner, even one in another pid namespace, never loses its objects. The
+// destructor removes the file and releases the lock.
+class LedgerEntry {
+ public:
+  [[nodiscard]] static Result<std::unique_ptr<LedgerEntry>> acquire(pid_t pid, uint32_t job);
+  ~LedgerEntry();
+  LedgerEntry(const LedgerEntry&) = delete;
+  LedgerEntry& operator=(const LedgerEntry&) = delete;
+  LedgerEntry(LedgerEntry&&) = delete;
+  LedgerEntry& operator=(LedgerEntry&&) = delete;
+  [[nodiscard]] pid_t pid() const noexcept { return pid_; }
+  [[nodiscard]] uint32_t job() const noexcept { return job_; }
+  [[nodiscard]] const std::string& path() const noexcept { return path_; }
+
+ private:
+  LedgerEntry(pid_t pid, uint32_t job, std::string path, int fd)
+      : pid_(pid), job_(job), path_(std::move(path)), fd_(fd) {}
+  pid_t pid_;
+  uint32_t job_;
+  std::string path_;
+  int fd_;
+};
+
+// One shared-memory object created, mapped and owned by this process; unlinked and unmapped by the destructor. Its
+// name is shm_name(owner.pid(), owner.job(), role, slot): an object cannot exist without its ledger entry, which must
+// outlive it.
 class ShmObject {
  public:
-  [[nodiscard]] static Result<std::unique_ptr<ShmObject>> create(std::string name, size_t size);
+  [[nodiscard]] static Result<std::unique_ptr<ShmObject>> create(const LedgerEntry& owner, std::string_view role,
+                                                                 int slot, size_t size);
   ~ShmObject();
   ShmObject(const ShmObject&) = delete;
   ShmObject& operator=(const ShmObject&) = delete;
@@ -145,28 +181,31 @@ class ShmObject {
   [[nodiscard]] const std::string& name() const noexcept { return name_; }
   [[nodiscard]] uint8_t* data() const noexcept { return data_; }
   [[nodiscard]] size_t size() const noexcept { return size_; }
+  // Whether the object still has at least size() bytes. A sidecar runs as the same user and could ftruncate() it;
+  // touching the mapping past the new end raises SIGBUS, so the host checks before it reads what a child wrote.
+  [[nodiscard]] bool intact() const noexcept;
 
  private:
-  ShmObject(std::string name, uint8_t* data, size_t size) : name_(std::move(name)), data_(data), size_(size) {}
+  ShmObject(std::string name, uint8_t* data, size_t size, int fd)
+      : name_(std::move(name)), data_(data), size_(size), fd_(fd) {}
   std::string name_;
   uint8_t* data_;
   size_t size_;
+  int fd_;
 };
 
-// Records that `pid`'s job `job` owns shared-memory objects (a ledger file under the temporary directory, because
-// macOS cannot list shm objects), or forgets it again. Used by SidecarHost.
-void ledger_add(pid_t pid, uint32_t job);
-void ledger_remove(pid_t pid, uint32_t job);
-
-// Unlinks the objects of processes that no longer exist: every ledger entry of a dead pid and, on Linux, every
-// /dev/shm/ovt-<dead pid>-* object. Returns the number of objects unlinked. SidecarHost::start() runs it once per
-// process.
+// Unlinks the objects of hosts that are gone: the six names (ref/dist/map × slot 0/1) of every ledger entry whose
+// lock can be taken, then the entry, and on Linux every /dev/shm/ovt-<pid>-<job>-* object whose pid no longer
+// exists and which has no ledger entry. Returns the number of objects unlinked. SidecarHost::start() runs it once
+// per process.
 size_t sweep_stale_shm();
 
 // The size of one frame object for `planes` laid out by write_frame(): header, then each plane with a 64-byte
 // aligned offset and its rows packed at a 64-byte aligned stride.
 [[nodiscard]] size_t frame_object_size(const ovt_MetricPlanes& planes);
-// Copies `planes` into `object` and fills the header. OVT_E_INVALID_ARG when the object is too small.
+// Copies `planes` into `object` and fills the header; chroma_format follows from the plane sizes (one plane: 4:0:0;
+// chroma halved in both directions: 4:2:0; horizontally only: 4:2:2; else 4:4:4). OVT_E_INVALID_ARG when the object
+// is too small.
 [[nodiscard]] Result<void> write_frame(ShmObject& object, const ovt_MetricPlanes& planes, uint32_t frame_number);
 
 }  // namespace ovt::metrics::sidecar

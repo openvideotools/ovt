@@ -7,12 +7,15 @@
 // is at most 2^22) + "-" + 10 job digits + "-dist-1" = 30 characters, inside macOS's PSHMNAMLEN of 31; create()
 // still refuses a longer name rather than let macOS fail with ENAMETOOLONG later.
 //
-// Stale objects: a host that crashed leaves its objects behind. Linux lists them in /dev/shm; macOS has no way to
-// list shm objects, so every host also writes a ledger file "<pid>-<job>" under <tmp>/ovt-shm-<uid>/ while it owns
-// objects. sweep_stale_shm() unlinks the objects of every ledger entry and /dev/shm object whose pid is dead.
-// SPEC-ASSUMPTION(#1350): the ledger is how the start-up sweep of §9.7.4 finds stale objects on macOS.
+// Stale objects: a host that crashed leaves its objects behind, and macOS has no way to list shm objects. So every
+// host job first creates a ledger entry "<pid>-<job>" in a private per-user directory and holds an exclusive flock()
+// on it while it owns objects; sweep_stale_shm() takes the objects of entries whose lock is free. A lock, unlike
+// kill(pid, 0), also tells a live host in another pid namespace (Flatpak --device=shm, a container with --ipc=host)
+// from a dead one, and is immune to pid reuse.
+// SPEC-ASSUMPTION(#1350): the ledger, as ruled with Reviewer C's two conditions, until the spec pass that folds it.
 
 #include <fcntl.h>
+#include <sys/file.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -24,10 +27,11 @@
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
-#include <fstream>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -55,27 +59,56 @@ std::string errno_text(int err) {
   return std::error_code(err, std::generic_category()).message();
 }
 
-bool pid_alive(pid_t pid) noexcept {
-  return pid > 0 && (::kill(pid, 0) == 0 || errno != ESRCH);
+// "<pid>-<job>[-...]" → (pid, job), or nullopt.
+std::optional<std::pair<pid_t, uint32_t>> pid_job(std::string_view s) noexcept {
+  pid_t pid = 0;
+  uint32_t job = 0;
+  const char* end =
+      s.data() + s.size();  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic): a [first, last) range
+  const auto a = std::from_chars(s.data(), end, pid);
+  if (a.ec != std::errc{} || a.ptr == end || *a.ptr != '-' || pid <= 0) {
+    return std::nullopt;
+  }
+  const auto b = std::from_chars(a.ptr + 1, end, job);  // NOLINT(cppcoreguidelines-pro-bounds-pointer-arithmetic)
+  if (b.ec != std::errc{} || (b.ptr != end && *b.ptr != '-')) {
+    return std::nullopt;
+  }
+  return std::make_pair(pid, job);
 }
 
-fs::path ledger_dir() {
+std::string base_dir() {
+#ifdef __APPLE__
+  std::array<char, 1024> buf{};
+  const size_t n = ::confstr(_CS_DARWIN_USER_TEMP_DIR, buf.data(), buf.size());
+  if (n > 0 && n <= buf.size()) {
+    return std::string(buf.data()) + "/ovt-shm";
+  }
+#else
+  const char* xdg = std::getenv("XDG_RUNTIME_DIR");  // NOLINT(concurrency-mt-unsafe): read-only lookup
+  if (xdg != nullptr && std::string_view(xdg).starts_with('/')) {
+    return std::string(xdg) + "/ovt-shm";
+  }
+#endif
   std::error_code ec;
   fs::path tmp = fs::temp_directory_path(ec);
   if (ec) {
     tmp = "/tmp";
   }
-  return tmp / ("ovt-shm-" + std::to_string(::getuid()));
+  return (tmp / ("ovt-shm-" + std::to_string(::getuid()))).string();
 }
 
-// "<pid>-..." → pid, or 0 when the text does not start with digits and a '-'.
-pid_t leading_pid(std::string_view s) noexcept {
-  pid_t pid = 0;
-  size_t i = 0;
-  for (; i < s.size() && i < 10 && s[i] >= '0' && s[i] <= '9'; ++i) {
-    pid = (pid * 10) + (s[i] - '0');
+// Takes the entry's lock without waiting; the descriptor (to unlock by closing) or -1.
+int lock_entry(const std::string& path) {
+  const int fd = ::open(path.c_str(), O_RDWR | O_NOFOLLOW | O_CLOEXEC);  // NOLINT(cppcoreguidelines-pro-type-vararg)
+  if (fd < 0) {
+    return -1;
   }
-  return (i > 0 && i < s.size() && s[i] == '-') ? pid : 0;
+  struct stat st{};
+  if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != ::getuid() || ::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+    ::close(fd);
+    return -1;
+  }
+  return fd;
 }
 
 }  // namespace
@@ -85,15 +118,68 @@ std::string shm_name(pid_t pid, uint32_t job, std::string_view role, int slot) {
          std::to_string(slot);
 }
 
-Result<std::unique_ptr<ShmObject>> ShmObject::create(std::string name, size_t size) {
+Result<void> private_dir(const std::string& path) {
+  if (::mkdir(path.c_str(), S_IRWXU) != 0 && errno != EEXIST) {
+    return Result<void>::error(OVT_E_IO, "cannot create ledger directory " + path + ": " + errno_text(errno));
+  }
+  struct stat st{};
+  if (::lstat(path.c_str(), &st) != 0 || !S_ISDIR(st.st_mode) || st.st_uid != ::getuid() ||
+      (st.st_mode & (S_IRWXG | S_IRWXO)) != 0) {
+    return Result<void>::error(
+        OVT_E_IO, "ledger directory " + path + " is not a private directory of this user (symlink, owner or mode)");
+  }
+  return Result<void>::ok();
+}
+
+Result<std::string> ledger_dir() {
+  std::string dir = base_dir();
+  if (auto r = private_dir(dir); !r) {
+    return Result<std::string>::error(r.status(), r.message());
+  }
+  return Result<std::string>::ok(std::move(dir));
+}
+
+Result<std::unique_ptr<LedgerEntry>> LedgerEntry::acquire(pid_t pid, uint32_t job) {
+  using R = Result<std::unique_ptr<LedgerEntry>>;
+  auto dir = ledger_dir();
+  if (!dir) {
+    return R::error(dir.status(), dir.message());
+  }
+  std::string path = dir.value() + "/" + std::to_string(pid) + "-" + std::to_string(job);
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg): open() is variadic
+  const int fd = ::open(path.c_str(), O_CREAT | O_EXCL | O_NOFOLLOW | O_WRONLY | O_CLOEXEC, S_IRUSR | S_IWUSR);
+  if (fd < 0) {
+    return R::error(OVT_E_IO, "cannot create ledger entry " + path + ": " + errno_text(errno));
+  }
+  // A sweeper may have taken and removed the file between open() and flock(): only a lock on the inode that is still
+  // at `path` protects the objects.
+  struct stat held{};
+  struct stat named{};
+  if (::flock(fd, LOCK_EX | LOCK_NB) != 0 || ::fstat(fd, &held) != 0 || ::lstat(path.c_str(), &named) != 0 ||
+      held.st_ino != named.st_ino || held.st_dev != named.st_dev) {
+    ::close(fd);
+    return R::error(OVT_E_IO, "ledger entry " + path + " was taken by another process");
+  }
+  return R::ok(std::unique_ptr<LedgerEntry>(new LedgerEntry(pid, job, std::move(path), fd)));
+}
+
+LedgerEntry::~LedgerEntry() {
+  ::unlink(path_.c_str());  // while still locked, so no sweeper sees a free entry with live objects
+  ::close(fd_);
+}
+
+Result<std::unique_ptr<ShmObject>> ShmObject::create(const LedgerEntry& owner, std::string_view role, int slot,
+                                                     size_t size) {
   using R = Result<std::unique_ptr<ShmObject>>;
-  if (name.size() > kMaxShmName || name.size() < 2 || name[0] != '/') {
-    return R::error(OVT_E_INVALID_ARG, "shared-memory name " + name + " is not /<name> of at most 31 characters");
+  std::string name = shm_name(owner.pid(), owner.job(), role, slot);
+  if (name.size() > kMaxShmName) {
+    return R::error(OVT_E_INVALID_ARG, "shared-memory name " + name + " is longer than 31 characters");
   }
   if (size == 0) {
     return R::error(OVT_E_INVALID_ARG, "shared-memory object " + name + " of size 0");
   }
-  // O_EXCL: a leftover object of the same name (a recycled pid) is never reused with stale contents.
+  // O_EXCL: a leftover object of the same name is never reused with stale contents. Another user's object under a
+  // guessed name cannot be unlinked (sticky /dev/shm), so the retry fails too and the job is refused.
   int fd = ::shm_open(name.c_str(), O_RDWR | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR);
   if (fd < 0 && errno == EEXIST) {
     (void)::shm_unlink(name.c_str());
@@ -110,65 +196,66 @@ Result<std::unique_ptr<ShmObject>> ShmObject::create(std::string name, size_t si
                     "ftruncate(" + name + "): " + errno_text(err));
   }
   void* p = ::mmap(nullptr, size, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
-  ::close(fd);
   if (p == MAP_FAILED) {
     const int err = errno;
+    ::close(fd);
     (void)::shm_unlink(name.c_str());
     return R::error(OVT_E_NOMEM, "mmap(" + name + "): " + errno_text(err));
   }
-  return R::ok(std::unique_ptr<ShmObject>(new ShmObject(std::move(name), static_cast<uint8_t*>(p), size)));
+  return R::ok(std::unique_ptr<ShmObject>(new ShmObject(std::move(name), static_cast<uint8_t*>(p), size, fd)));
 }
 
 ShmObject::~ShmObject() {
   ::munmap(data_, size_);
+  ::close(fd_);
   (void)::shm_unlink(name_.c_str());
 }
 
-void ledger_add(pid_t pid, uint32_t job) {
-  std::error_code ec;
-  const fs::path dir = ledger_dir();
-  fs::create_directories(dir, ec);
-  std::ofstream((dir / (std::to_string(pid) + "-" + std::to_string(job))).string()).put('\n');
-}
-
-void ledger_remove(pid_t pid, uint32_t job) {
-  std::error_code ec;
-  fs::remove(ledger_dir() / (std::to_string(pid) + "-" + std::to_string(job)), ec);
+bool ShmObject::intact() const noexcept {
+  struct stat st{};
+  return ::fstat(fd_, &st) == 0 && st.st_size >= static_cast<off_t>(size_);
 }
 
 size_t sweep_stale_shm() {
   size_t removed = 0;
+  const auto dir = ledger_dir();
+  if (!dir) {
+    return 0;
+  }
   std::error_code ec;
-  for (const auto& entry : fs::directory_iterator(ledger_dir(), ec)) {
+  for (const auto& entry : fs::directory_iterator(dir.value(), ec)) {
     const std::string file = entry.path().filename().string();
-    const pid_t pid = leading_pid(file);
-    if (pid == 0 || pid_alive(pid)) {
-      continue;
+    const auto id = pid_job(file);
+    if (!id) {
+      continue;  // not an entry
     }
-    uint32_t job = 0;
-    const std::string_view rest = std::string_view(file).substr(file.find('-') + 1);
-    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): from_chars takes a [first, last) range
-    if (std::from_chars(rest.data(), rest.data() + rest.size(), job).ec != std::errc{}) {
-      continue;
+    const auto [pid, job] = *id;
+    const int fd = lock_entry(entry.path().string());
+    if (fd < 0) {
+      continue;  // held by a live host, whatever its pid namespace
     }
     for (const std::string_view role : kRoles) {
       for (int slot = 0; slot < 2; ++slot) {
         removed += ::shm_unlink(shm_name(pid, job, role, slot).c_str()) == 0 ? 1U : 0U;
       }
     }
-    std::error_code rm;
-    fs::remove(entry.path(), rm);
+    ::unlink(entry.path().c_str());
+    ::close(fd);
   }
 #ifdef __linux__
+  // Objects with no ledger entry (a host whose ledger lives in another directory, e.g. a different XDG_RUNTIME_DIR):
+  // only when their pid is gone here too. An existing entry was handled above; a locked one is a live host's.
   for (const auto& entry : fs::directory_iterator("/dev/shm", ec)) {
     const std::string file = entry.path().filename().string();
-    if (file.rfind("ovt-", 0) != 0) {
+    const auto id = file.rfind("ovt-", 0) == 0 ? pid_job(std::string_view(file).substr(4)) : std::nullopt;
+    if (!id || ::kill(id->first, 0) == 0 || errno != ESRCH) {
       continue;
     }
-    const pid_t pid = leading_pid(std::string_view(file).substr(4));
-    if (pid != 0 && !pid_alive(pid)) {
-      removed += ::shm_unlink(("/" + file).c_str()) == 0 ? 1U : 0U;
+    std::error_code exists;
+    if (fs::exists(fs::path(dir.value()) / (std::to_string(id->first) + "-" + std::to_string(id->second)), exists)) {
+      continue;
     }
+    removed += ::shm_unlink(("/" + file).c_str()) == 0 ? 1U : 0U;
   }
 #endif
   return removed;
@@ -196,6 +283,13 @@ Result<void> write_frame(ShmObject& object, const ovt_MetricPlanes& planes, uint
   h.bit_depth = planes.bit_depth;
   h.domain = planes.domain;
   h.frame_number = frame_number;
+  if (planes.planes == 1) {
+    h.chroma_format = 0;
+  } else {
+    const bool sub_w = planes.width[1] < planes.width[0];
+    const bool sub_h = planes.height[1] < planes.height[0];
+    h.chroma_format = sub_w ? (sub_h ? 1 : 2) : 3;
+  }
   const std::span<uint8_t> dst(object.data(), object.size());
   size_t offset = sizeof(ShmFrameHeader);
   for (uint32_t p = 0; p < planes.planes; ++p) {
