@@ -195,7 +195,6 @@ D qml     : OVT: configuration widthDp=841
 I OVT     : OVT: QML root ready, title 'OVT Studio'
 ```
 
-
 ## Head cb12642: the shell's calls queued with postEvent
 
 Date: 2026-12-22 (Pacific). Same device and build setup as above, from `cb1264200f8d40760a738d66406aeb652b5bfe2d` with
