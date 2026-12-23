@@ -51,15 +51,32 @@ The model's `max_cll`/`max_fall` equal mediainfo's 1000 and 400. To close AT2 on
 
 ## AT3 (part b): `lacing_xiph.webm` frames equal `mkvinfo -v -v -z`
 
-Run on 2026-12-23, Ubuntu 24.04 cloud container, mkvtoolnix `mkvinfo` from the distribution package, tree at the
-head of the part-b PR (matroska_model_test built with the mini g++ script, not the CMake preset). The input is
-`tools/make_mkv_lacing.py` output (Xiph-laced Opus; the `syn_webm_lacing_xiph` corpus file is built by the same recipe).
+Status: **run on a stand-in file locally; skips in CI.** The test
+`corpus: lacing_xiph.webm frames equal the mkvinfo -v -v -z listing` needs `mkvinfo`, which only the oracle image has,
+so it skips in the CI lanes that lack that image. It runs where both the corpus file and `mkvinfo` exist.
+
+Local run, 2026-12-23, Ubuntu 24.04 cloud container, distribution `mkvinfo`, tree at the head of the part-b PR
+(`matroska_model_test` built with the mini g++ script, not the CMake preset). The file is the output of the recipe 71
+steps for `syn_webm_lacing_xiph`, run by hand:
+
+```sh
+ffmpeg -y -f lavfi -i sine=f=440:d=3 -c:a libopus -b:a 64k -f webm sine_opus.webm
+python3 tools/make_mkv_lacing.py --lacing xiph --frames-per-block 4 --input sine_opus.webm syn_webm_lacing_xiph.webm
+sha256sum syn_webm_lacing_xiph.webm
+  0726ea47ecb041af219c9b8b75150e08e6ca5869631b9c127b2b605a08903200
+```
+
+That hash is **not** the manifest's (`e54ae954...a1a3`): this container's ffmpeg/libopus encode differently, so the
+tested file is a **stand-in**, not the manifest file. The comparison is structural (every frame's offset and size
+against mkvinfo), so it does not depend on the exact bytes, but the manifest file itself has not been run.
 
 ```sh
 OVT_CORPORA_DIR=/tmp/corpora ./test "[matroska]"
   All tests passed (4444 assertions in 18 test cases)
 ```
 
-That run includes `corpus: lacing_xiph.webm frames equal the mkvinfo -v -v -z listing` and the same comparison for
-`mkv_test1`, `2`, `3`, `5`, `6` and `8` (offset and size of every frame, per track). `test4.mkv` and `test7.mkv` have
-unit tests instead (frame counts 1642/3762 and 864/1691 equal `mkvinfo`'s counts; no oracle comparison of offsets).
+That run includes the `lacing_xiph.webm` comparison and the same comparison for `mkv_test1`, `2`, `3`, `5`, `6` and
+`8` (offset and size of every frame, per track). `test4.mkv` and `test7.mkv` have unit tests instead (frame counts
+1642/3762 and 864/1691 equal `mkvinfo`'s counts; no oracle comparison of offsets).
+
+Owed: run the same test in the oracle image on the manifest's `syn_webm_lacing_xiph` file and add the output here.
