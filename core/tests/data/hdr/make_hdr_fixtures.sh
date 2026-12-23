@@ -28,3 +28,9 @@ sdrp="keyint=50:bframes=0:log-level=0:info=0:colorprim=bt709:transfer=bt709:colo
 ff -f lavfi -i testsrc2=size=64x48:rate=25 -frames:v 3 -c:v libx265 -preset fast -x265-params "$sdrp" \
   -color_primaries bt709 -color_trc bt709 -colorspace bt709 -pix_fmt yuv420p -tag:v hvc1 \
   -movflags +write_colr sdr_bt709.mp4
+# sdr_unspecified.265 (WI-1.472a acceptance test 0, FR-HDR-005; the fast-lane form of corpus recipe 42
+# syn_h265_vui_unspecified): an Annex B stream whose VUI has no colour description (primaries, transfer and matrix
+# unspecified, limited range), lossless, black (Y 16) on the left half and white (Y 235) on the right half.
+unsp="keyint=50:bframes=0:log-level=0:info=0:lossless=1"
+ff -f lavfi -i "color=c=black:s=64x48:r=25,drawbox=x=32:y=0:w=32:h=48:color=white:t=fill,format=yuv420p" \
+  -frames:v 3 -c:v libx265 -preset fast -x265-params "$unsp" -f hevc sdr_unspecified.265
