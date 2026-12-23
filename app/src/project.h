@@ -187,7 +187,7 @@ class Project : public QObject {
   Q_INVOKABLE [[nodiscard]] bool hasRecovery() const;
   Q_INVOKABLE bool recover();
   // Deletes the autosave (the recovery prompt's Discard, and closing an unsaved project), so it is not offered again.
-  Q_INVOKABLE void discardRecovery();
+  Q_INVOKABLE void discardRecovery() const;
   void setAutosaveIntervalMs(int ms);
 
   static constexpr int kDefaultAutosaveMs = 60'000;

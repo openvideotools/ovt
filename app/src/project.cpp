@@ -747,7 +747,7 @@ bool Project::hasRecovery() const {
   return QFileInfo::exists(autosavePath());
 }
 
-void Project::discardRecovery() {
+void Project::discardRecovery() const {
   QFile::remove(autosavePath());
 }
 
