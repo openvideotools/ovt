@@ -11,10 +11,12 @@
 #include <QVariantMap>
 
 #include <algorithm>
+#include <mutex>
 #include <span>
 #include <utility>
 
 #include "flatbuffers/flatbuffers.h"
+#include "models/hex_model.h"
 #include "ovt_container_generated.h"
 
 namespace ovt::app {
@@ -269,6 +271,29 @@ struct StreamHandles {
   }
 };
 
+// The Hex panel's bytes over the session's container. close() invalidates it before any handle closes, so a reader that
+// outlives the session (a search job, the model's page loads) reads nothing instead of a freed container.
+class SessionByteSource final : public ByteSource {
+ public:
+  explicit SessionByteSource(ovt_Container* container) : container_(container) {}
+  [[nodiscard]] std::uint64_t size() const override {
+    const std::scoped_lock lock(mutex_);
+    return container_ != nullptr ? ContainerByteSource(container_).size() : 0;
+  }
+  [[nodiscard]] std::size_t read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const override {
+    const std::scoped_lock lock(mutex_);
+    return container_ != nullptr ? ContainerByteSource(container_).read(offset, dst, len) : 0;
+  }
+  void invalidate() {
+    const std::scoped_lock lock(mutex_);
+    container_ = nullptr;
+  }
+
+ private:
+  mutable std::mutex mutex_;
+  ovt_Container* container_;
+};
+
 // What the job hands back to the GUI thread. Written by the worker, read after jobFinished (the job's phase is an
 // atomic written after the body returns, so the writes happen before the read).
 struct StreamSession::Result {
@@ -479,11 +504,16 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   }
   index_model_ = new StreamIndexModel(this);
   index_model_->setIndex(index_);
+  byte_source_ = std::make_shared<SessionByteSource>(handles_->container);
   hdr_metadata_ = QByteArray(reinterpret_cast<const char*>(result_->hdr.data()),  // NOLINT(*-reinterpret-cast)
                              static_cast<qsizetype>(result_->hdr.size()));
   hdr_unavailable_ = result_->hdr_unavailable;
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
+}
+
+std::shared_ptr<const ByteSource> StreamSession::byteSource() const {
+  return byte_source_;
 }
 
 FrameDecoder* StreamSession::decoder() const {
@@ -507,6 +537,9 @@ void StreamSession::close() {
     return;
   }
   state_ = State::Closed;  // a jobFinished delivered during the wait below is ignored
+  if (byte_source_) {
+    byte_source_->invalidate();  // before any handle closes; holders keep an object that reads nothing
+  }
   // Wait until every job of the session has returned; a JobsModel already destroyed has waited for its pool.
   const bool finished = jobs_ == nullptr || jobs_->cancelOwner(owner_, cancel_wait_);
   if (attached_host_ != nullptr) {
@@ -693,6 +726,10 @@ void StreamSessions::update_active() {
     }
   }
   Q_EMIT activeChanged();
+}
+
+std::shared_ptr<const ByteSource> StreamSessions::activeBytes() const {
+  return active_ != nullptr ? active_->byteSource() : nullptr;
 }
 
 StreamIndexModel* StreamSessions::activeIndex() const {
