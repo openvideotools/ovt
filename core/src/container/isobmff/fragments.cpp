@@ -838,7 +838,7 @@ class Builder {
   }
 
   // The PIFF 1.3 SampleEncryptionBox: a `uuid` box of usertype a2394f52-5a9b-4f14-a244-6c427c648df4 (WI-4.212).
-  const Hdr* piff_senc(const std::vector<Hdr>& kids) const {
+  [[nodiscard]] const Hdr* piff_senc(const std::vector<Hdr>& kids) const {
     static constexpr std::array<uint8_t, 16> kUserType = {0xa2, 0x39, 0x4f, 0x52, 0x5a, 0x9b, 0x4f, 0x14,
                                                           0xa2, 0x44, 0x6c, 0x42, 0x7c, 0x64, 0x8d, 0xf4};
     for (const Hdr& k : kids) {

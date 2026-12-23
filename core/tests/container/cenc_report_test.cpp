@@ -349,13 +349,10 @@ TEST_CASE("cenc report: a PIFF senc override block replaces the tenc KID and IV 
 namespace {
 
 bool printable_utf8(std::string_view s) {
-  for (const char ch : s) {
+  return std::ranges::none_of(s, [](char ch) {
     const auto c = static_cast<uint8_t>(ch);
-    if (c < 0x20 || c == 0x7F) {
-      return false;
-    }
-  }
-  return true;
+    return c < 0x20 || c == 0x7F;
+  });
 }
 
 }  // namespace

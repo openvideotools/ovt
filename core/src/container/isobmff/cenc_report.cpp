@@ -33,7 +33,8 @@ void fill_pssh_summary(fb::PsshInfoT& info, std::span<const uint8_t> data) {
   if (info.kids.size() >= 16) {
     std::string kids;
     for (size_t i = 0; i + 16 <= info.kids.size(); i += 16) {
-      kids += (kids.empty() ? "" : ",") + uuid_text(std::span<const uint8_t, 16>(info.kids.data() + i, 16));
+      kids += (kids.empty() ? "" : ",") +
+              uuid_text(std::span<const uint8_t, 16>(std::span<const uint8_t>(info.kids).subspan(i, 16)));
     }
     info.summary += " key_ids=[" + kids + "]";
   }
