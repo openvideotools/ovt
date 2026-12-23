@@ -264,6 +264,35 @@ TEST_CASE("RecentFiles: 20 entries, newest first, pinned first, persisted", "[fa
   CHECK(again.entries().constFirst().toMap().value(QStringLiteral("pinned")).toBool());
 }
 
+TEST_CASE("RecentFiles: bind feeds the list from Project::fileOpened", "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const auto touch = [&dir](const QString& name) {
+    QFile f(dir.filePath(name));
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    return QDir::cleanPath(f.fileName());
+  };
+  const QString a = touch(QStringLiteral("a.mp4"));
+  const QString c = touch(QStringLiteral("c.mp4"));
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  RecentFiles recent(dir.filePath(QStringLiteral("cfg")));
+  recent.bind(&project);
+  project.openFile(a);
+  REQUIRE(recent.entries().size() == 1);
+  CHECK(recent.entries().constFirst().toMap().value(QStringLiteral("path")).toString() == a);
+  // A content:// URI is stored verbatim.
+  project.openAs(QStringLiteral("content://media/b.mp4"), static_cast<int>(Project::Replace));
+  REQUIRE(recent.entries().size() == 2);
+  CHECK(recent.entries().constFirst().toMap().value(QStringLiteral("path")).toString() ==
+        QStringLiteral("content://media/b.mp4"));
+  // A file that is missing opens in the error state and is not listed.
+  project.openAs(dir.filePath(QStringLiteral("missing.mp4")), static_cast<int>(Project::Replace));
+  CHECK(recent.entries().size() == 2);
+  recent.bind(nullptr);  // unbound: later files are not listed
+  project.openAs(c, static_cast<int>(Project::Replace));
+  CHECK(recent.entries().size() == 2);
+}
+
 TEST_CASE("RawFormat: frame sizes per chroma format and bit depth", "[fast][gui][project]") {
   RawFormat f;
   f.width = 64;

@@ -17,6 +17,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QObject>
+#include <QPointer>
 #include <QQuickImageProvider>
 #include <QString>
 #include <QTimer>
@@ -236,6 +237,10 @@ class RecentFiles : public QObject {
   Q_INVOKABLE void remove(const QString& path);
   Q_INVOKABLE void setPinned(const QString& path, bool pinned);
   Q_INVOKABLE void clear();
+  // Feeds the list: every file that enters `project` (Project::fileOpened, which also covers the files of a loaded
+  // .ovtproj and a file given on the command line) is added, except one that is in the error state. A null or
+  // non-Project object does nothing; binding again replaces the previous project.
+  Q_INVOKABLE void bind(QObject* project);
 
  Q_SIGNALS:
   void entriesChanged();
@@ -253,6 +258,7 @@ class RecentFiles : public QObject {
 
   QString file_;
   QVector<Entry> entries_;
+  QPointer<Project> project_;
 };
 
 // Model of the Raw format dialog (§11.8, WI-1.454 acceptance test 3): width, height, chroma format, bit depth and

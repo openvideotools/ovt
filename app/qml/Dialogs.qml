@@ -13,7 +13,7 @@ QtObject {
 
     required property var actions
     required property Item overlayParent
-    readonly property bool anyOpen: goToDialog.opened || preferencesDialog.opened || keymapDialog.opened
+    readonly property bool anyOpen: goToDialog.opened || preferencesDialog.opened || keymapDialog.opened || fileChooser.visible
 
     property Connections connections: Connections {
         target: dialogs.actions
@@ -25,6 +25,10 @@ QtObject {
                 preferencesDialog.open()
             else if (id === "help.keyboardMap")
                 keymapDialog.open()
+            else if (id === "file.open" || id === "file.openReference" || id === "file.openProject") {
+                fileChooser.mode = id === "file.open" ? "file" : id === "file.openProject" ? "project" : "reference"
+                fileChooser.open()
+            }
         }
     }
 
@@ -40,6 +44,11 @@ QtObject {
 
         parent: dialogs.overlayParent
         onKeymapRequested: keymapDialog.open()
+    }
+
+    // File ▸ Open…, Open Reference… and Open project… (WI-1.454c).
+    property FileChooser fileChooser: FileChooser {
+        id: fileChooser
     }
 
     property KeymapDialog keymap: KeymapDialog {

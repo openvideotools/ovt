@@ -31,6 +31,8 @@ Item {
     readonly property alias actions: actions
     // The Open-as dialog, for tests.
     readonly property alias openAsDialogItem: openAsDialog
+    // The file chooser of File ▸ Open… (for tests).
+    readonly property var fileChooserItem: dialogs.fileChooser
     // The Jobs popover, for tests.
     readonly property alias jobsPopoverItem: jobsPopover
 

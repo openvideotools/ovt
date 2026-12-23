@@ -749,6 +749,22 @@ void RecentFiles::add(const QString& path, const QString& codec) {
   Q_EMIT entriesChanged();
 }
 
+void RecentFiles::bind(QObject* project) {
+  if (project_ != nullptr) {
+    disconnect(project_, nullptr, this, nullptr);
+  }
+  project_ = qobject_cast<Project*>(project);
+  if (project_ == nullptr) {
+    return;
+  }
+  connect(project_, &Project::fileOpened, this, [this](const QString& id) {
+    const ProjectFile* f = project_ != nullptr ? project_->file(id) : nullptr;
+    if (f != nullptr && f->error_code.isEmpty()) {
+      add(f->path);
+    }
+  });
+}
+
 void RecentFiles::remove(const QString& path) {
   const auto it = std::ranges::find(entries_, path, &Entry::path);
   if (it != entries_.end()) {
