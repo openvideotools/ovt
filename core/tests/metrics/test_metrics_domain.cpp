@@ -113,9 +113,9 @@ TEST_CASE("metrics_domain_pu21_anchors: the asserts of section 9.2.5 (e) (WI-3.3
   const std::array<float, 3> in{0.005F, 100.0F, 10000.0F};
   std::array<float, 3> out{};
   pu21_plane(in.data(), out.data(), in.size());
-  CHECK(close_rel(out[0], pu21_encode(0.005), 0.0, 1e-3));
-  CHECK(close_rel(out[1], pu21_encode(100.0), 1e-5, 0.0));
-  CHECK(close_rel(out[2], pu21_encode(10000.0), 1e-5, 0.0));
+  CHECK(close_rel(static_cast<double>(out[0]), pu21_encode(0.005), 0.0, 1e-3));
+  CHECK(close_rel(static_cast<double>(out[1]), pu21_encode(100.0), 1e-5, 0.0));
+  CHECK(close_rel(static_cast<double>(out[2]), pu21_encode(10000.0), 1e-5, 0.0));
 }
 
 TEST_CASE("metrics_domain_ictcp_oracle: 10 000 random triples vs domain_ref.py (WI-3.303 AT4)",
@@ -266,7 +266,7 @@ TEST_CASE("metrics_domain_hwy: the Highway PQ and PU21 kernels match the scalar 
   const auto worst = [&](double floor) {
     double w = 0.0;
     for (size_t i = 0; i < want.size(); ++i) {
-      const double ref = want[i];
+      const auto ref = static_cast<double>(want[i]);
       w = std::max(w, std::abs(static_cast<double>(got[i]) - ref) / std::max(std::abs(ref), floor));
     }
     return w;

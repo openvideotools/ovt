@@ -43,7 +43,8 @@ std::array<double, 3> ictcp_from_linear(double r, double g, double b) noexcept {
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): three flat float planes of n samples.
 void ictcp_planes(std::array<float*, 3> rgb, size_t n) noexcept {
   for (size_t i = 0; i < n; ++i) {
-    const std::array<double, 3> lms = lms_from_rgb(rgb[0][i], rgb[1][i], rgb[2][i]);
+    const std::array<double, 3> lms =
+        lms_from_rgb(static_cast<double>(rgb[0][i]), static_cast<double>(rgb[1][i]), static_cast<double>(rgb[2][i]));
     for (size_t p = 0; p < 3; ++p) {
       rgb.at(p)[i] = static_cast<float>(lms.at(p));
     }
@@ -52,7 +53,8 @@ void ictcp_planes(std::array<float*, 3> rgb, size_t n) noexcept {
     pq_inverse_eotf_plane(plane, plane, n);
   }
   for (size_t i = 0; i < n; ++i) {
-    const std::array<double, 3> v = ictcp_from_lms_prime(rgb[0][i], rgb[1][i], rgb[2][i]);
+    const std::array<double, 3> v = ictcp_from_lms_prime(static_cast<double>(rgb[0][i]), static_cast<double>(rgb[1][i]),
+                                                         static_cast<double>(rgb[2][i]));
     for (size_t p = 0; p < 3; ++p) {
       rgb.at(p)[i] = static_cast<float>(v.at(p));
     }

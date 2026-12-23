@@ -43,7 +43,7 @@ double pu21_encode(double nits) noexcept {
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): flat float planes of n samples.
 void pu21_plane_scalar(const float* in, float* out, size_t n) noexcept {
   for (size_t i = 0; i < n; ++i) {
-    out[i] = static_cast<float>(pu21_encode(in[i]));
+    out[i] = static_cast<float>(pu21_encode(static_cast<double>(in[i])));
   }
 }
 // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)

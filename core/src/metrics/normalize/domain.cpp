@@ -21,9 +21,9 @@ namespace {
 void apply_matrix(const Mat3& m, std::array<float*, 3> rgb, size_t n) noexcept {
   // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): three flat float planes of n samples.
   for (size_t i = 0; i < n; ++i) {
-    const double r = rgb[0][i];
-    const double g = rgb[1][i];
-    const double b = rgb[2][i];
+    const auto r = static_cast<double>(rgb[0][i]);
+    const auto g = static_cast<double>(rgb[1][i]);
+    const auto b = static_cast<double>(rgb[2][i]);
     for (size_t p = 0; p < 3; ++p) {
       rgb.at(p)[i] = static_cast<float>((m.at(3 * p) * r) + (m.at((3 * p) + 1) * g) + (m.at((3 * p) + 2) * b));
     }
@@ -40,9 +40,9 @@ void apply_eotf(Eotf eotf, const DisplayModel& m, std::array<float*, 3> rgb, siz
     }
   } else if (eotf == Eotf::Hlg) {
     for (size_t i = 0; i < n; ++i) {
-      double r = hlg_inverse_oetf(rgb[0][i]);
-      double g = hlg_inverse_oetf(rgb[1][i]);
-      double b = hlg_inverse_oetf(rgb[2][i]);
+      double r = hlg_inverse_oetf(static_cast<double>(rgb[0][i]));
+      double g = hlg_inverse_oetf(static_cast<double>(rgb[1][i]));
+      double b = hlg_inverse_oetf(static_cast<double>(rgb[2][i]));
       hlg_ootf(r, g, b, m.peak_nits, m.black_nits, m.hlg_gamma);
       rgb[0][i] = static_cast<float>(r);
       rgb[1][i] = static_cast<float>(g);
@@ -51,8 +51,9 @@ void apply_eotf(Eotf eotf, const DisplayModel& m, std::array<float*, 3> rgb, siz
   } else {
     for (float* plane : rgb) {
       for (size_t i = 0; i < n; ++i) {
-        plane[i] = static_cast<float>(eotf == Eotf::Srgb ? srgb_eotf(plane[i], m.peak_nits)
-                                                         : bt1886_eotf(plane[i], m.peak_nits, m.black_nits));
+        plane[i] = static_cast<float>(eotf == Eotf::Srgb
+                                          ? srgb_eotf(static_cast<double>(plane[i]), m.peak_nits)
+                                          : bt1886_eotf(static_cast<double>(plane[i]), m.peak_nits, m.black_nits));
       }
     }
   }

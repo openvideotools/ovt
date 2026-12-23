@@ -101,13 +101,13 @@ double srgb_eotf(double e, double lw) noexcept {
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic): flat float planes of n samples.
 void pq_eotf_plane_scalar(const float* in, float* out, size_t n) noexcept {
   for (size_t i = 0; i < n; ++i) {
-    out[i] = static_cast<float>(pq_eotf(in[i]));
+    out[i] = static_cast<float>(pq_eotf(static_cast<double>(in[i])));
   }
 }
 
 void pq_inverse_eotf_plane_scalar(const float* in, float* out, size_t n) noexcept {
   for (size_t i = 0; i < n; ++i) {
-    out[i] = static_cast<float>(pq_inverse_eotf(in[i]));
+    out[i] = static_cast<float>(pq_inverse_eotf(static_cast<double>(in[i])));
   }
 }
 // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
