@@ -47,18 +47,19 @@ bool MatroskaReader::open() {
   if (walk_.top_level.empty() || walk_.top_level.front()->description != "EBML") {
     return false;
   }
-  jobs::Cancel never;
+  const jobs::Cancel never;
   model_ = build_matroska_model(file_, walk_, never);
   index(walk_.top_level);
   return true;
 }
 
+// NOLINTNEXTLINE(misc-no-recursion): the walk bounds the depth (kMaxDepth)
 void MatroskaReader::index(const BoxNodes& nodes) {
   for (const auto& n : nodes) {
     if (n->file_span) {
       offsets_.insert(n->file_span->offset());
     }
-    index(n->children);  // NOLINT(misc-no-recursion): the walk bounds the depth (kMaxDepth)
+    index(n->children);
   }
 }
 
