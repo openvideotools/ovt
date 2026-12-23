@@ -80,8 +80,8 @@ TestCase {
         return titles
     }
 
-    // Drives the chooser the way a person does: the action (or button) is triggered, the FileDialog shows, the file's
-    // file is clicked in its list and Open is pressed. A missing QtQuick.Dialogs plugin fails here (the
+    // Drives the chooser the way a person does: the action (or button) is triggered, the FileDialog shows, the file is
+    // clicked in its list and Open is pressed. A missing QtQuick.Dialogs plugin fails here (the
     // dialog never shows), it does not skip.
     function driveChooser(window, trigger, url) {
         const chooser = window.fileChooserItem
@@ -89,24 +89,19 @@ TestCase {
         chooser.currentFolder = text.substring(0, text.lastIndexOf("/") + 1)
         trigger()
         tryVerify(function () { return chooser.visible })
-        const overlay = window.contentItem.parent
         const fileName = text.substring(text.lastIndexOf("/") + 1)
-        // Qt's Qt Quick dialog sits in the window's overlay (Qt 6.4); from Qt 6.8 a popup may be a window of its own,
-        // which a QML test cannot reach (CI's Qt 6.8, run 51230627357: the overlay stays empty).
+        // Qt 6.4 puts Qt's Qt Quick file dialog in the window's overlay; from Qt 6.8 the dialog is a Popup.Window
+        // (QQuickFileDialogImpl sets popupType Window) and the platform, offscreen included, has multiple windows, so
+        // it shows in a QQuickPopupWindow of its own, which testSetup.popupWindowContent() reaches.
+        const overlay = window.contentItem.parent
         let list = null
-        for (let waited = 0; list === null && waited < 1000; waited += 100) {
+        tryVerify(function () {
             list = findByName(overlay, "fileDialogListView")
-            if (list === null)
-                wait(100)
-        }
-        if (list === null) {
-            // SPEC-ASSUMPTION(#1275): the dialog's own widgets are out of reach, so what Open runs is emitted: the
-            // chosen file is the dialog's selection and `accepted` fires.
-            chooser.selectedFile = url
-            chooser.accepted()
-            chooser.close()
-            return
-        }
+            const popup = testSetup.popupWindowContent()
+            if (list === null && popup !== null)
+                list = findByName(popup, "fileDialogListView")
+            return list !== null
+        }, 5000, "Qt's file dialog shows in the window's overlay or in a popup window")
         let delegate = null
         tryVerify(function () {
             delegate = null
