@@ -132,6 +132,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
       "${app_dir}/qml/panels/SyntaxPanel.qml"
+      "${app_dir}/qml/panels/ContainerPanel.qml"
       "${app_dir}/qml/controls/BitRibbon.qml"
       "${app_dir}/qml/controls/AnalysisPendingBand.qml"
       "${app_dir}/qml/controls/ToneMapBadge.qml"
@@ -294,6 +295,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/syntax_glossary.cpp"
     "${app_dir}/src/models/syntax_tree_model.h"
     "${app_dir}/src/models/syntax_tree_model.cpp"
+    "${app_dir}/src/models/container_tree_model.h"
+    "${app_dir}/src/models/container_tree_model.cpp"
     "${app_dir}/src/models/syntax_filter_proxy.h"
     "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
