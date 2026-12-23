@@ -126,3 +126,13 @@ unset(_expect)
 unset(_fails)
 unset(_ovt_vi_expect)
 unset(_ovt_vi)
+
+# ---- WI-4.304: the sidecar protocol host (chapter 9 §9.7) -----------------------------------------------------------
+if(NOT ANDROID)
+  add_executable(ovt_tests_metrics_sidecar test_metrics_sidecar.cpp)
+  target_include_directories(ovt_tests_metrics_sidecar PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+  target_link_libraries(ovt_tests_metrics_sidecar PRIVATE ovt_core_objects ovt_test_support ovt::flags
+                                                          ${nlohmann_json_TARGET} ${Catch2_TARGET})
+  ovt_set_license(ovt_tests_metrics_sidecar "LGPL-2.1-or-later")
+  ovt_catch_discover_tests(ovt_tests_metrics_sidecar)
+endif()
