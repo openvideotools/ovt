@@ -140,7 +140,18 @@ void check_test_section(const std::filesystem::path& root, const std::string& fi
   }
 }
 
-// The "no emitter yet" section: no file under core/src but the registry names its codes.
+// True when a source file raises `code`: the DiagCode::CNT_xxxx enumerator or the quoted "CNT-xxxx" string. A
+// comment that only mentions the code does not count.
+bool raises_code(const std::filesystem::path& file, const std::string& code) {
+  const std::vector<uint8_t> bytes = read_file(file);
+  const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+  std::string spelled = code;
+  std::ranges::replace(spelled, '-', '_');
+  return text.find("DiagCode::" + spelled) != std::string_view::npos ||
+         text.find('"' + code + '"') != std::string_view::npos;
+}
+
+// The "no emitter yet" section: no file under core/src but the registry raises its codes.
 void check_no_emitter_section(const std::filesystem::path& root, const std::vector<std::string>& codes) {
   for (const auto& f : std::filesystem::recursive_directory_iterator(root / "core/src")) {
     if (!f.is_regular_file() || f.path().filename() == "diag_codes.inc") {
@@ -148,7 +159,7 @@ void check_no_emitter_section(const std::filesystem::path& root, const std::vect
     }
     for (const auto& code : codes) {
       CAPTURE(f.path(), code);
-      CHECK_FALSE(names_code(f.path(), code));  // emitted now: move the line to its test's section, or delete it
+      CHECK_FALSE(raises_code(f.path(), code));  // emitted now: move the line to its test's section, or delete it
     }
   }
 }

@@ -163,7 +163,7 @@ TEST_CASE("obu_detect rejects a Section 5 stream without obu_has_size_field", "[
   CHECK(has(walk(d, ObuFraming::Section5), DiagCode::CNT_OBU_0001));
 }
 
-TEST_CASE("obu_detect: both framings parse, the first-byte rule decides (CNT-OBU-0002)", "[container][obu][fast]") {
+TEST_CASE("obu_detect: both framings parse, the first-byte rule decides", "[container][obu][fast]") {
   // Section 5: sequence header (0A 04, 4 payload bytes), two temporal delimiters (12 00); Annex B: one temporal
   // unit of 10 bytes holding a frame unit of 4 bytes holding a 1-byte temporal delimiter (obu_length 1).
   const Bytes d = {0x0A, 0x04, 0x01, 0x10, 0x00, 0x00, 0x12, 0x00, 0x12, 0x00, 0x00};

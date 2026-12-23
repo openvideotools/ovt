@@ -3,7 +3,7 @@
 # Registry codes that no committed isobmff-broken file emits yet (diag_coverage_test.cpp, WI-1.224b).
 # One code per line; the comment names who covers it. A code leaves this list in the PR that adds its file.
 # A comment line opens a section. A section named after a test file lists codes that test emits; the codes of
-# "no emitter yet" appear nowhere in core/src (diag_coverage_test.cpp checks both, #1318).
+# "no emitter yet" are raised nowhere in core/src, as DiagCode::CNT_x or "CNT-x" (diag_coverage_test.cpp checks both, #1318).
 
 # ISOBMFF reader: broken file still to add (WI-1.224 part c)
 CNT-0005
@@ -82,7 +82,7 @@ CNT-9001
 CNT-9002
 CNT-9003
 
-# no emitter yet (WI-1.224e): §8.5 rows without a check; each line leaves with its emitter
+# no emitter yet (WI-1.224e): registry rows without a check; each line leaves with its emitter
 CNT-0040
 CNT-1004
 CNT-1031
@@ -94,6 +94,7 @@ CNT-2033
 CNT-6011
 CNT-6012
 CNT-6013
+CNT-OBU-0002
 
 # ivf_test.cpp (WI-1.225)
 CNT-IVF-0001
@@ -109,7 +110,6 @@ CNT-ESB-0005
 
 # obu_test.cpp (WI-1.227)
 CNT-OBU-0001
-CNT-OBU-0002
 CNT-OBU-0003
 CNT-OBU-0004
 
