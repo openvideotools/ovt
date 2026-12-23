@@ -31,11 +31,6 @@ Menu {
     rightMargin: OvtStyle.safeRight
     bottomMargin: OvtStyle.safeBottom
 
-    // The items Menu makes for submenus (addMenu) are hit targets as well (§11.5.4, WI-A.453c).
-    delegate: MenuItem {
-        implicitHeight: OvtStyle.hitHeight(this)
-    }
-
     Component {
         id: itemComponent
 
@@ -45,9 +40,6 @@ Menu {
             required property var entry
 
             implicitHeight: OvtStyle.hitHeight(menuItem)
-            // Android's Open Recent entries carry the document's URI here (#1273).
-            ToolTip.text: menuItem.entry.tooltip ?? ""
-            ToolTip.visible: hovered && ToolTip.text !== ""
 
             // The label and, right-aligned, the key bound in the Keymap (the Action has no shortcut of its own:
             // the shortcut layer owns the keys, so a rebinding in keymap.json changes both, WI-1.466).
@@ -120,6 +112,11 @@ Menu {
                 const sub = menuComponent.createObject(menuParent, {"title": entry.text, "entries": entry.items, "actions": menu.actions, "menuComponent": menu.menuComponent})
                 sub.populate()
                 menu.addMenu(sub)
+                // The item Menu makes for a submenu is a hit target as well (§11.5.4, WI-A.453c). Not through
+                // Menu.delegate: on Qt 6.4 an inline delegate crashed the QML tests when the window was destroyed.
+                const subItem = menu.itemAt(menu.count - 1)
+                if (subItem)
+                    subItem.implicitHeight = Qt.binding(() => OvtStyle.hitHeight(subItem))
                 if (entry.recent === true)
                     sub.aboutToShow.connect(() => sub.refill(menu.actions.recentItems()))
             } else {

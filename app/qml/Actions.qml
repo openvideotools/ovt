@@ -172,15 +172,14 @@ QtObject {
     // Clear Recent Files; "No recent files" (disabled) when the list is empty. OvtMenu rebuilds them each time the
     // submenu opens.
     // On Android (no desktop list) the entries are `platformRecents`, the RecentFiles.kt list the Welcome page shows:
-    // display names in its order, the URI only as the tooltip, and no Clear item, which would also have to release
+    // display names in its order (the URI is never shown), and no Clear item, which would also have to release
     // the persisted grants (#1273, WI-A.453c); choosing one runs `recentHandler` (AndroidShell.recentOpenRequested).
     function recentItems() {
         const entries = desktopRecents ? RecentFiles.entries : (platformRecents ?? [])
         if (entries.length === 0)
             return [item("file.recent.none", "No recent files")]
         const limit = Settings.value("general", "recent_files_count", 10)
-        const items = entries.slice(0, limit).map(e => desktopRecents ? item(recentOpenPrefix + e.path, e.name)
-            : Object.assign(item(recentOpenPrefix + e.path, e.name), {"tooltip": e.path}))
+        const items = entries.slice(0, limit).map(e => item(recentOpenPrefix + e.path, e.name))
         if (!desktopRecents)
             return items
         items.push(separator)
