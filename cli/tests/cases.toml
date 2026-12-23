@@ -72,6 +72,12 @@ id = "syntax_hevc_parameter_sets"
 args = ["syntax", "hevc.265", "--type", "SPS", "--type", "PPS", "-f", "json", "--no-cache"]
 inputs = ["data:container_stream/hevc.265"]
 
+# `--trace` writes the §12.2.3 text trace to stdout.
+[[case]]
+id = "syntax_h264_frame0_trace"
+args = ["syntax", "h264.264", "--frame", "0", "--trace", "--no-cache"]
+inputs = ["data:container_stream/h264.264"]
+
 [[case]]
 id = "syntax_av1_list_csv"
 args = ["syntax", "av1.ivf", "--list", "-f", "csv", "--no-cache"]
@@ -160,7 +166,7 @@ pre = [["index", "hevc.mp4", "--summary", "-f", "json"]]
 timestamps = true
 
 # `cache stats` and `cache path` print the cache directory (§12.2.13); the harness masks it as @CACHE_DIR@
-# (SPEC-ASSUMPTION(#1292), FR-CLI-104). Determinism only: `stats` also carries the hit and miss counters of the process.
+# (FR-CLI-104 and §12.2.13, #1292). Determinism only: `stats` also carries the hit and miss counters of the process.
 [[case]]
 id = "cache_stats_empty_deterministic"
 args = ["cache", "stats", "-f", "json"]

@@ -154,6 +154,13 @@ class Session {
   // cache. A no-op without a cache.
   void cache_store(uint32_t t, const std::vector<uint8_t>& fa, uint32_t stage_mask) const;
   ovt_status post_process(int t, uint32_t stage_mask, Pulled& result);
+  // A6 on the verified FrameAnalysis `fb` of frame `t`, in place: identity and FrameInfo fill from the index, plane
+  // blob ids, RefSlot.frame, qp_hist; and, when `stage_mask` names stages the plugin did not deliver, ANA-0001.
+  void rewrite_delivered(int t, uint32_t stage_mask, const std::vector<std::string>& blob_ids,
+                         std::vector<uint8_t>& fb);
+  // A4: the cache record of an intermediate frame `idx` (verified plugin bytes, still owned by the plugin), in the
+  // form A6 delivers, unless the cache already holds one for `idx` (#1298). A failure only skips the store.
+  void cache_intermediate(int idx, std::span<const uint8_t> plugin_bytes) noexcept;
   // A6: RefSlot.frame from the index's reference lists / slot state when the plugin only gave names (§6.3.1).
   [[nodiscard]] std::optional<ovt::fb::FrameId> ref_slot_frame(const ovt::fb::RefSlot& slot, int t) const;
   void diag(ovt::fb::Severity severity, std::string code, std::string message);
