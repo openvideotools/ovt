@@ -378,7 +378,7 @@
       {"cmd": ["mkvmerge", "--no-date", "--deterministic", "1", "-o", "syn_mkv_h264.mkv", "syn_h264_multislice_cavlc.mp4"]}]},
     {"recipe": "71", "id": "syn_mkv_hdr10", "features": ["mkv", "hdr10"], "tags": ["fast"], "needs": ["syn_h265_main10_pq_hdr"], "files": ["syn_mkv_hdr10.mkv"], "aliases": ["hdr10.mkv"], "steps": [
       {"cmd": ["mkvmerge", "--no-date", "--deterministic", "1", "-o", "syn_mkv_hdr10.mkv", "syn_h265_main10_pq_hdr.mp4"]}]},
-    {"recipe": "71", "id": "syn_mkv_dv_p5", "features": ["mkv", "dolby_vision"], "tags": ["fast"], "files": ["syn_mkv_dv_p5.mkv"], "aliases": ["dv_p5.mkv"], "note": "input is the fetched corpus entry hdr_dovi_p5 (OVT_CORPORA_DIR)", "licence_override": {"licence": "Remux of the hdr_dovi_p5 corpus entry; same terms as hdr_dovi_p5", "licence_spdx": "LicenseRef-hdr-dovi-p5-terms", "redistributable": false}, "steps": [
+    {"recipe": "71", "id": "syn_mkv_dv_p5", "features": ["mkv", "dolby_vision"], "tags": ["slow"], "files": ["syn_mkv_dv_p5.mkv"], "aliases": ["dv_p5.mkv"], "note": "input is the fetched corpus entry hdr_dovi_p5 (OVT_CORPORA_DIR)", "licence_override": {"licence": "Remux of the hdr_dovi_p5 corpus entry; CC BY 4.0, \"SolLevante\" by Netflix, modified by Dolby Laboratories", "licence_spdx": "CC-BY-4.0", "redistributable": true}, "steps": [
       {"cmd": ["mkvmerge", "--no-date", "--deterministic", "1", "-o", "syn_mkv_dv_p5.mkv", "{corpus:hdr_dovi_p5}"]}]},
     {"recipe": "71", "id": "syn_webm_lacing_xiph", "features": ["webm", "lacing"], "tags": ["fast"], "files": ["syn_webm_lacing_xiph.webm"], "aliases": ["lacing_xiph.webm"], "steps": [
       {"cmd": ["ffmpeg", "-y", "-f", "lavfi", "-i", "sine=f=440:d=3", "-c:a", "libopus", "-b:a", "64k", "-f", "webm", "sine_opus.webm"]},

@@ -190,7 +190,7 @@ int compare_with_golden(const Args& args, ovt::test::Family family) {
   std::string golden_text;
   ovt::test::read_golden_text(args.golden, golden_text);
   const nlohmann::json golden = nlohmann::json::parse(golden_text, nullptr, /*allow_exceptions=*/false);
-  if (const auto problem = ovt::test::check_family_shape(family, golden)) {
+  if (const auto problem = ovt::test::check_family_shape(family, golden, ovt::test::ShapeSide::kGolden)) {
     std::cerr << "ovt_golden_run: golden " << args.golden << ": " << *problem << "\n";
     return 1;
   }

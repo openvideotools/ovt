@@ -1003,7 +1003,7 @@ struct TempDir {
 }  // namespace
 
 TEST_CASE("fragments: offsets, sizes and DTS equal ffprobe on generated fragmented files",
-          "[container][fragments][ffprobe]") {
+          "[container][fragments][ffprobe][slow]") {
   // Acceptance test 1 on files made here: ffmpeg's own fragmenter and, when MP4Box is present, the MP4Box DASH
   // segmenter of corpus recipe 20 (b) (init + segments with sidx, styp, tfdt; the syn_mp4_frag recipe).
   if (!on_path("ffmpeg") || !on_path("ffprobe")) {

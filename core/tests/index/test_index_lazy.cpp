@@ -268,14 +268,49 @@ bool has_node_diag(const fb::SyntaxNode& tree, std::string_view code) {
 }  // namespace
 
 // ---- allocation counter -------------------------------------------------------------------------------------
-// The replaced global operator new counts while `g_count_allocations` is set (the audit of §7.4.6: no heap
-// allocation per unit when recording is off). Every unaligned form of new and delete is replaced, so that a
-// block always comes from malloc and goes back to free whichever form allocates and releases it (libstdc++'s
-// temporary buffers use the nothrow form, ovt_job_create too; a sanitizer flags a mix of new and free).
+// The audit of §7.4.6 (no heap allocation per unit when recording is off) counts allocations while
+// `g_count_allocations` is set.
+//
+// Without ThreadSanitizer, the replaced global operator new counts. Every unaligned form of new and delete is
+// replaced, so that a block always comes from malloc and goes back to free whichever form allocates and releases it
+// (libstdc++'s temporary buffers use the nothrow form, ovt_job_create too; a sanitizer flags a mix of new and free).
+//
+// Under ThreadSanitizer the replacements cannot link: the static TSan runtime (libclang_rt.tsan_cxx) defines every
+// form of operator new and delete itself ("multiple definition of operator delete[]"), which broke the nightly tsan
+// build from 2026-12-22. There the sanitizer runtime's malloc hook counts instead
+// (__sanitizer_install_malloc_and_free_hooks, <sanitizer/allocator_interface.h>, supported by the TSan runtime
+// of the pinned Clang 16). The hook sees operator new and malloc alike, so it counts at least what the replaced
+// operator new counts, and the same case runs and asserts the same budget.
+#if defined(__SANITIZE_THREAD__)
+#define OVT_TEST_TSAN 1
+#elif defined(__has_feature)
+#if __has_feature(thread_sanitizer)
+#define OVT_TEST_TSAN 1
+#endif
+#endif
+
 namespace {
 std::atomic<bool> g_count_allocations{false};
 std::atomic<size_t> g_allocations{0};
+}  // namespace
 
+#ifdef OVT_TEST_TSAN
+#include <sanitizer/allocator_interface.h>
+
+namespace {
+void count_malloc_hook(const volatile void* /*ptr*/, size_t /*size*/) {
+  if (g_count_allocations.load(std::memory_order_relaxed)) {
+    g_allocations.fetch_add(1, std::memory_order_relaxed);
+  }
+}
+void ignore_free_hook(const volatile void* /*ptr*/) {}
+// Installed during static initialisation, before Catch2 starts any test or thread (the header asks for the main
+// thread, before other threads start).
+[[maybe_unused]] const int g_hooks_installed =
+    __sanitizer_install_malloc_and_free_hooks(&count_malloc_hook, &ignore_free_hook);
+}  // namespace
+#else
+namespace {
 void* counted_malloc(size_t n) noexcept {
   if (g_count_allocations.load(std::memory_order_relaxed)) {
     g_allocations.fetch_add(1, std::memory_order_relaxed);
@@ -324,6 +359,7 @@ void operator delete(void* p, const std::nothrow_t& /*tag*/) noexcept {
 void operator delete[](void* p, const std::nothrow_t& /*tag*/) noexcept {
   counted_free(p);
 }
+#endif  // OVT_TEST_TSAN
 
 // ---- lazy EPB stripping ----------------------------------------------------------------------------------------
 

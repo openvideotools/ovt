@@ -119,6 +119,76 @@ TestCase {
         }
     }
 
+    // WI-A.452b: MainActivity hands every document it opened to the shell by URI, and the Storage Access Framework
+    // recent list to the Welcome page; File ▸ Open…, a recent entry and the export action go back to it.
+    SignalSpy {
+        id: openSpy
+
+        signalName: "openRequested"
+    }
+    SignalSpy {
+        id: recentSpy
+
+        signalName: "recentOpenRequested"
+    }
+    SignalSpy {
+        id: exportSpy
+
+        signalName: "exportRequested"
+    }
+
+    function test_documentsFromKotlinReachTheProject() {
+        const shell = createShell()
+        const uri = "content://com.android.providers.media.documents/document/video%3A1000"
+        shell.openedDocument = JSON.stringify({"uri": uri, "name": "syn_h265_gop60_1080p.mp4", "seq": 1})
+        compare(Project.fileCount, 1)
+        compare(Project.files[0].path, uri)
+        compare(Project.files[0].name, "syn_h265_gop60_1080p.mp4")
+        tryCompare(findChild(shell, "statusFile"), "text", "syn_h265_gop60_1080p.mp4", 2000,
+                   "status bar: " + findChild(shell, "statusFile").text)
+        // AT3: with a document open, File ▸ Export ▸ Container as JSON… asks Kotlin for ACTION_CREATE_DOCUMENT.
+        exportSpy.target = shell
+        exportSpy.clear()
+        const actions = shell.shellItem.actions
+        verify(actions.isEnabled("file.export.containerJson"))
+        actions.trigger("file.export.containerJson")
+        compare(exportSpy.count, 1)
+    }
+
+    function test_recentListAndRequestsGoBackToKotlin() {
+        const shell = createShell()
+        openSpy.target = shell
+        openSpy.clear()
+        recentSpy.target = shell
+        recentSpy.clear()
+        const uri = "content://com.android.externalstorage.documents/document/primary%3AMovies%2Fa.mp4"
+        shell.recentDocuments = JSON.stringify([{"uri": uri, "name": "a.mp4", "codec": "isobmff",
+                                                 "lastOpened": 1700000000000}])
+        const actions = shell.shellItem.actions
+        // AT1: the Welcome page lists the Kotlin list (not the desktop singleton), without pin or remove.
+        compare(actions.platformRecents.length, 1)
+        const row = findShown(shell, "recentOpen_0")
+        verify(row !== null)
+        compare(row.Accessible.name, "a.mp4")
+        let welcome = row
+        while (welcome !== null && welcome.objectName !== "welcomePage")
+            welcome = welcome.parent
+        verify(welcome !== null)
+        verify(welcome.platformRecent)
+        verify(!findShown(shell, "recentPin_0"))
+        verify(!findShown(shell, "welcomeDropZone"))
+        // AT2: File ▸ Open… runs the Kotlin picker.
+        verify(actions.isEnabled("file.open"))
+        verify(!actions.isEnabled("file.export.containerJson"))  // nothing open yet
+        actions.trigger("file.open")
+        compare(openSpy.count, 1)
+        // AT1: the Welcome page's recent row asks Kotlin to reopen the entry (persisted grant, list order).
+        row.clicked()
+        compare(recentSpy.count, 1)
+        compare(recentSpy.signalArguments[0][0], uri)
+        compare(Project.fileCount, 0)
+    }
+
     // The Qt view covers the whole window (Qt 6.8 maps touches wrongly in a view off the window's origin, see
     // MainActivity.keepInsideSystemBars); MainActivity hands the system-bar insets to the root in dp, which keeps the
     // menu bar, toolbar, content and status bar out of them.
