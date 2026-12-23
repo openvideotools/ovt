@@ -39,6 +39,7 @@ Item {
         objectName: "syntaxTree"
         streamIndex: panel.streamIndex
         selection: Selection
+        sessions: StreamSessions
     }
 
     SyntaxFilterProxy {
