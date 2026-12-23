@@ -90,13 +90,14 @@ class MainActivity : AppCompatActivity() {
     private var headroomDisplay: Display? = null
 
     /**
-     * §11.5.1 Back (WI-A.453d, #1252). Enabled while the shell has something Back closes (`backConsumable`): Back
-     * then goes to the shell's handleBack(). Disabled otherwise when the system moves the task to the background by
-     * itself (API 31+, launched from the launcher: with the predictive back-to-home animation). Everywhere else the
-     * system would finish the Activity (API 28-30, or a task started by another app or `am start`), so the callback
-     * stays enabled and moves the task back itself. Back never finishes the Activity (§11.5.7).
+     * §11.5.1 Back (WI-A.453d, #1252). While the shell has something Back closes (`backConsumable`), Back goes to the
+     * shell's handleBack(); otherwise this moves the task to the background itself. The callback is always enabled:
+     * the system backgrounds a task root by itself only when the home app launched it (ActivityClientController
+     * shouldMoveTaskToBack: launch source HOME and a MAIN intent), which the Activity cannot see, and finishes it in
+     * every other case (a shortcut or notification of another app, `am start`, a test; Fold run, 2026-12-23). The
+     * price is the predictive back-to-home animation. Back never finishes the Activity (§11.5.7).
      */
-    private var systemBackgrounds = false
+    // SPEC-ASSUMPTION(#1392): §11.5.1 disables the callback with nothing open; it stays enabled (see above).
     private val backCallback =
         object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -105,8 +106,8 @@ class MainActivity : AppCompatActivity() {
                     Log.i(TAG, "OVT: Back goes to the shell")
                     shell.write(SHELL_BACK_PROPERTY, backRequests)
                 } else {
-                    Log.i(TAG, "OVT: Back moves the task to the background")
-                    moveTaskToBack(true)
+                    val moved = moveTaskToBack(true)
+                    Log.i(TAG, "OVT: Back moves the task to the background (moved=$moved)")
                 }
             }
         }
@@ -171,9 +172,6 @@ class MainActivity : AppCompatActivity() {
         createdWithState = pendingRestore != null
         if (createdWithState) restoreStartedAt = SystemClock.uptimeMillis()
         setContentView(R.layout.activity_main)
-        systemBackgrounds =
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && isTaskRoot && launchedFromLauncher(intent)
-        backCallback.isEnabled = !systemBackgrounds
         onBackPressedDispatcher.addCallback(this, backCallback)
 
         // §13.4.4 item 6 (WI-0.053): bundled, codec pack and user plugin directories, in search order.
@@ -454,11 +452,7 @@ class MainActivity : AppCompatActivity() {
     private fun onBackConsumable(consumable: Boolean) {
         if (isDestroyed) return
         shellBackConsumable = consumable
-        backCallback.isEnabled = consumable || !systemBackgrounds
     }
-
-    private fun launchedFromLauncher(intent: Intent?): Boolean =
-        intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_LAUNCHER)
 
     @VisibleForTesting
     internal fun onOpenRequested() {

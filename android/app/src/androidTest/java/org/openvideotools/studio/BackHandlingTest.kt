@@ -6,9 +6,11 @@ package org.openvideotools.studio
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.util.Log
 import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertEquals
@@ -31,6 +33,12 @@ class BackHandlingTest {
 
     @Test
     fun backClosesTheOpenDialogThenBackgroundsWithoutFinishing() {
+        // Each lifecycle stage of every Activity, with the time: shows who stops or destroys the Activity, and when.
+        val stages =
+            ActivityLifecycleCallback { activity, stage ->
+                Log.i(TAG, "OVT-TEST: $stage ${activity.javaClass.simpleName}@${System.identityHashCode(activity)}")
+            }
+        ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(stages)
         keys.wakeScreen()
         val main = launchFromLauncher()
         try {
@@ -55,18 +63,21 @@ class BackHandlingTest {
             assertEquals(Stage.STOPPED, onMain { stageOf(main) })
             assertFalse(onMain { main.isFinishing || main.isDestroyed })
         } finally {
+            Log.i(TAG, "OVT-TEST: teardown finishes the Activity")
             onMain { if (!main.isDestroyed) main.finish() }
+            ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(stages)
         }
     }
 
     /**
-     * Starts the app the way the launcher does (ACTION_MAIN, CATEGORY_LAUNCHER, a new task), so that the system's own
-     * Back rule for a launcher task root applies; ActivityScenario's own launch is not one, and the system destroyed
-     * the Activity it had launched on Back (Fold run, 2026-12-23).
+     * Starts the app with the launcher's intent (ACTION_MAIN, CATEGORY_LAUNCHER, a new task). The system still finishes
+     * a task root on Back unless the home app itself launched it (Fold run v10, 2026-12-23), so this is the case the
+     * Activity's own Back callback has to handle: only a test or another app can launch it this way.
      */
     private fun launchFromLauncher(): MainActivity {
         val intent =
-            context.packageManager.getLaunchIntentForPackage(context.packageName)!!
+            context.packageManager
+                .getLaunchIntentForPackage(context.packageName)!!
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         context.startActivity(intent)
         var launched: MainActivity? = null
@@ -82,8 +93,7 @@ class BackHandlingTest {
         return launched!!
     }
 
-    private fun stageOf(activity: MainActivity): Stage =
-        ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(activity)
+    private fun stageOf(activity: MainActivity): Stage = ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(activity)
 
     private fun <T> onMain(block: () -> T): T {
         var result: Result<T>? = null
@@ -103,6 +113,7 @@ class BackHandlingTest {
     }
 
     private companion object {
+        const val TAG = "OVT"
         const val TIMEOUT_NS = 10_000_000_000L
         const val POLL_MS = 50L
         const val SETTLE_MS = 1_000L
