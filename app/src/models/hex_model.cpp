@@ -13,6 +13,7 @@
 #include <cstring>
 
 #include "goto_parser.h"
+#include "models/syntax_tree_model.h"
 #include "ovt/status.h"
 #include "stream_session.h"
 
@@ -276,6 +277,10 @@ void HexModel::setSessions(QObject* sessions) {
   if (auto* streams = qobject_cast<StreamSessions*>(sessions_); streams != nullptr) {
     connect(streams, &StreamSessions::activeChanged, this, &HexModel::on_sessions_changed);
     connect(streams, &StreamSessions::indexReady, this, &HexModel::on_sessions_changed);
+    // Byte → field lookup (#704): the model reads the unit trees itself, so the Syntax panel need not be open.
+    setFieldProvider([self = QPointer<HexModel>(this)](int unit) {
+      return self != nullptr ? self->session_fields(unit) : std::vector<HexField>{};
+    });
   }
   on_sessions_changed();
   Q_EMIT sessionsChanged();
@@ -294,6 +299,9 @@ void HexModel::on_sessions_changed() {
     }
     on_session_boxes();
   }
+  session_syntax_ =
+      streams != nullptr ? streams->activeSyntaxSource() : std::function<std::vector<std::uint8_t>(int)>();
+  field_cache_.clear();
   auto source = streams != nullptr ? streams->activeBytes() : nullptr;
   if (source == session_source_) {
     return;
@@ -306,6 +314,14 @@ void HexModel::on_session_boxes() {
   const auto bands = box_session_ != nullptr ? box_session_->boxBands() : nullptr;
   setBoxBands(bands ? *bands : std::vector<HexBand>());
   setBoxSpan(box_session_ != nullptr ? box_session_->boxSpan() : ByteSpan{});
+}
+
+std::vector<HexField> HexModel::session_fields(int unit_index) const {
+  auto tree = SyntaxTree::from_index(handle_, unit_index);
+  if (!tree && session_syntax_) {
+    tree = SyntaxTree::from_bytes(session_syntax_(unit_index));
+  }
+  return tree ? tree->fields() : std::vector<HexField>{};
 }
 
 void HexModel::setSource(std::shared_ptr<const ByteSource> source) {
@@ -619,7 +635,10 @@ QVariant HexModel::data(const QModelIndex& idx, int role) const {
   }
   const auto row_offset = static_cast<std::uint64_t>(offsetOfRow(idx.row()));
   if (idx.column() == ColOffset) {
-    return role == Qt::DisplayRole ? QVariant(offsetText(static_cast<qlonglong>(row_offset))) : QVariant();
+    if (role == Qt::DisplayRole) {
+      return offsetText(static_cast<qlonglong>(row_offset));
+    }
+    return role == LoadedRole ? QVariant(true) : QVariant();  // the offset is computed, never paged in
   }
   if (idx.column() == ColAscii) {
     if (role == Qt::DisplayRole) {
