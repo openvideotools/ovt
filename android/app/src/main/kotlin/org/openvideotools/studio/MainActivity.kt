@@ -68,6 +68,7 @@ class MainActivity : AppCompatActivity() {
     /** What the display could show when the surface was configured; compared on a colour-mode change. */
     private var displayCaps: DisplayCaps? = null
     private var lastFontScale = 0f
+    private lateinit var surfaceParams: FrameLayout.LayoutParams
 
     /** This instance's binding to [OvtSession]: shows the open file in the debug overlay. */
     private val sessionListener =
@@ -158,7 +159,7 @@ class MainActivity : AppCompatActivity() {
         // WI-A.450 shell covers it until WI-A.400 gives it the Picture panel's geometry.
         hdrSurface = HdrSurfaceView(this)
         hdrSurface.configure(caps, PATTERN_HEADROOM)
-        val surfaceParams =
+        surfaceParams =
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         host.addView(hdrSurface, surfaceParams)
         lastFontScale = resources.configuration.fontScale
@@ -616,12 +617,15 @@ class MainActivity : AppCompatActivity() {
             val now = DisplayCaps.query(currentDisplay())
             displayCaps = now
             if (now.hdrCapable != before.hdrCapable) {
-                // Never recreate() here: during a cold start Qt still holds the old Activity (#1416). The surface
-                // format is applied to the live SurfaceView instead; setFormat makes it recreate its surface, which
-                // HdrSurfaceView's callbacks already handle.
+                // Never recreate() here: during a cold start Qt still holds the old Activity (#1416). Nor setFormat on
+                // the live view: from API 31 it can arrive as surfaceChanged, which keeps the old dataspace. Re-attach
+                // instead: the launch path (configure before attach) with its detach/attach ordering.
                 Log.i(TAG, "OVT: display HDR capability changed ($before -> $now)")
-                if (now.hdrCapable) window.colorMode = ActivityInfo.COLOR_MODE_HDR
+                window.colorMode = if (now.hdrCapable) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
+                val host = findViewById<FrameLayout>(R.id.ovt_host)
+                host.removeView(hdrSurface) // surfaceDestroyed -> surfaceDetach
                 hdrSurface.configure(now, PATTERN_HEADROOM)
+                host.addView(hdrSurface, 0, surfaceParams) // index 0: below the Qt view; surfaceCreated -> attach
             } else {
                 now.pushToNative(hdrSurface.session)
             }
