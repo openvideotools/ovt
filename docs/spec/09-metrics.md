@@ -125,7 +125,7 @@ const ovt_MetricApi* ovt_metric_v1(void);
 Rules (binding on all plugins, in-tree or third-party):
 
 1. One `ovt_Metric` instance is used by exactly one thread. The host creates one instance per (job, metric, chunk).
-2. `score` MUST be called with frames in increasing `id.decode_index` order within an instance; a plugin MAY keep state (motion features need the previous frame).
+2. `score` MUST be called once per frame pair, in increasing reference display index (the host's pair order, §9.3.3; for a NoReference job, the distorted display index) within an instance. `id` is the distorted picture's id: its `display_index` never decreases between calls (it repeats when the host duplicates a distorted frame under `resample_to_reference`, §9.3.4) and its `decode_index` follows no order. A plugin MAY keep state (motion features need the previous displayed frame). The contract text changed with #1394; signatures and layouts did not, so `OVT_METRIC_ABI_VERSION` stays 1.
 3. `score` MAY return `out->data == NULL` (e.g. a chunked metric that emits one `FrameScore` every N frames, `temporal_unit_frames = N`); the host then expects the chunk's score on a later call or from `finish`. A plugin whose score of frame `t` needs frame `t+1` (libvmaf's `integer_motion2`, §9.5.2) emits the score of frame `t` on the `score` call of frame `t+1` and the score of its last frame from `finish`. A `FrameScore` returned by `finish` **with `frame` present** is such a late per-frame score and the host stores it exactly like a `score` result; a `FrameScore` returned by `finish` **without `frame`** is the sequence-level score (APSNR, UVQ sequence MOS, …). The libvmaf ids have no sequence-level score (OVT pools their per-frame values, §9.8). (#394)
 4. The `FrameScore` returned is owned by the plugin until the next `score`/`finish`/`destroy` call on that instance; the host copies it immediately.
 5. Plugins MUST NOT write to `ref`/`dist` buffers.
@@ -1049,14 +1049,14 @@ Per-frame-type grouping and scene columns are populated only when the index/scen
 ```json
 { "ovt_metrics": 1, "engine_versions": {"ovt":"0.3.0","libvmaf":"3.0.0","onnxruntime":"1.20.1"},
   "spec": {<JobSpec as given>}, "normalization": {<resolved NormalizationConfig incl. applied + alignment>},
-  "results": [ { "descriptor": {...}, "frames": [ {"frame":{"decode_index":0,"display_index":0}, "values":[...], "map_blob_id":"", "map_block_size":0} ],
+  "results": [ { "descriptor": {...}, "frames": [ {"frame":{"decode_index":0,"display_index":0}, "values":[...], "map_blob_id":"", "map_block_size":0, "ref_frame":{"decode_index":0,"display_index":0}} ],
                  "pooled_mean":[...], "pooled_harmonic":[...], "pooled_min":[...], "pooled_p1":[...], "pooled_p5":[...], "pooled_std":[...],
                  "alignment_offset_frames":0, "alignment_confidence":1.0, "engine":"ovt-kernels 1.0",
                  "sequence":{"values":[...]}, "groups":[{"group":"scene:0","first":0,"last":119,"pooled_mean":[...], "...":[]}],
                  "extra": {"uvq_labels": [...]} } ],
   "scenes": {"cuts":[...], "threshold":10.0, "source":"ovt_scdet"} }
 ```
-Keys are emitted in schema order; numbers use the shortest round-trip representation (`std::to_chars`), NaN as `null`. `normalization` here is the export-level object of §9.2.4 (resolved config + `applied` + `alignment`); `results[].normalization` (inside each reflected `MetricsResult`) is the canonical sorted-key string of chapter 06.
+Keys are emitted in schema order; numbers use the shortest round-trip representation (`std::to_chars`), NaN as `null`. `results[].sequence` is the reflected `MetricsResult.sequence` (the `finish` score of §9.2.2 rule 3, without `frame`), omitted when the metric has none; each `frames[]` entry carries `ref_frame`, the reference picture of the pair, except in a NoReference job (#1394). `normalization` here is the export-level object of §9.2.4 (resolved config + `applied` + `alignment`); `results[].normalization` (inside each reflected `MetricsResult`) is the canonical sorted-key string of chapter 06.
 
 ### 9.9.3 FlatBuffers
 

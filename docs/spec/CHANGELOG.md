@@ -2,6 +2,14 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc118 — 2026-12-23
+
+MINOR-level (FlatBuffers schema, additive): the implementation PR of `spec-question` #1394 (its work item is created by spec-amendment pass 92) folds in points 1 and 4 of Reviewer D's ruling on `spec-question` #1394 (comment 7996573708). Two fields appended to `core/schema/ovt_metrics.fbs`; no field renumbering, no new diagnostic code, no CLI grammar change. The plugin ABI header `core/include/ovt/abi/metric_v1.h` changes a contract comment only (rule 2); signatures and struct layouts are unchanged and `OVT_METRIC_ABI_VERSION` stays 1. The work-item block, its §16.4 row, the §9.2.2 rule 3 sentence and the chunking/`frames_total` prose (points 2, 3 and 5) arrive with spec-amendment pass 92.
+
+- `core/schema/ovt_metrics.fbs`, `06-data-model.md` §6.5 block, `00-backbone.md` §0.5.7 excerpt (#1394 points 1 and 4): `FrameScore.ref_frame:FrameId`, the reference picture of the pair, filled by the host and never by a plugin, absent for a NoReference job and in a sequence-level score; `MetricsResult.frames[]` is ordered by increasing `ref_frame.display_index`; `MetricsResult.sequence:FrameScore`, the `finish` sequence-level score (`frame` and `ref_frame` absent), absent when the metric has none. `frames_total` = pairs planned after range, pairing and `subsample` (point 5b). `docs/spec/schemas/MetricsResult.schema.json`, `MetricsReport.schema.json` and `ovt-cli-1.schema.json` regenerated — WI-3.300, WI-3.312, WI-3.316, WI-3.450, WI-3.530
+- `09-metrics.md` §9.2.2 rule 2 and `core/include/ovt/abi/metric_v1.h` (#1394 point 4): `score` is called once per pair in increasing reference display index (the host's pair order, §9.3.3; the distorted display index for a NoReference job); `id` is the distorted picture's id, whose `display_index` never decreases (it repeats under `resample_to_reference`) and whose `decode_index` follows no order. The libvmaf host checks the display index instead of the decode index — WI-3.300, WI-3.309
+- `09-metrics.md` §9.9.2: `results[].sequence` and `frames[].ref_frame` keys named in the JSON export — WI-3.312
+
 ## 1.0.0-rc117 — 2026-12-23
 
 PATCH-level: records eleven accepted `spec-question` answers, the WI-1.571 and WI-3.303 splits (§16.2.6) and the new work items they imply (WI-1.224d, WI-1.224e, WI-1.571b, WI-1.571c, WI-3.303b, WI-3.303c, WI-3.320, WI-A.452c). One public header gains a comment only (`ovt_picture_export_plane`, §12.3.9, #1315; the signature is unchanged); no schema change; no new diagnostic code; the `CNT-4021` condition is loosened to any top-level `mdat` (#1335) and its message cell reworded; the HDR → `model_rgb` path re-encodes with the inverse BT.1886 curve instead of the sRGB curve (#1340). Counts 1 → 156, 3 → 34, A → 36 (total 471).
