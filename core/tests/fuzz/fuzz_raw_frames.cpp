@@ -55,6 +55,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       require(a.value().width == info.width && a.value().height == info.height);
       require(a.value().sample_bytes == info.sample_bytes && a.value().chroma_format == info.chroma_format);
       require(a.value().plane_w[0] == info.width);
+      require(a.value().storage.size() <= static_cast<size_t>(info.width) * info.height * 8U + 64U);
+      require(info.fps_num != 0 && info.fps_den != 0);
     }
     require(rf.picture(n).status() == OVT_E_INVALID_ARG);
   } catch (...) {

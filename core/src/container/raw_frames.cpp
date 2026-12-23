@@ -30,7 +30,7 @@ bool is_y4m(const io::RandomAccessFile& file) {
 }
 
 // Fills the plane geometry of `pic` for the given format; false when the chroma format has no planar mapping.
-void layout(RawPicture& pic, uint32_t w, uint32_t h, uint8_t sub_x, uint8_t sub_y) {
+size_t layout_bytes(RawPicture& pic, uint32_t w, uint32_t h, uint8_t sub_x, uint8_t sub_y) {
   pic.width = w;
   pic.height = h;
   pic.plane_w = {w, ceil_div(w, sub_x), ceil_div(w, sub_x)};
@@ -45,8 +45,14 @@ void layout(RawPicture& pic, uint32_t w, uint32_t h, uint8_t sub_x, uint8_t sub_
     pic.offset[i] = total;
     total += static_cast<size_t>(pic.plane_w[i]) * pic.plane_h[i] * pic.sample_bytes;
   }
-  pic.storage.assign(total, 0);
+  return total;
 }
+
+void layout(RawPicture& pic, uint32_t w, uint32_t h, uint8_t sub_x, uint8_t sub_y) {
+  pic.storage.assign(layout_bytes(pic, w, h, sub_x, sub_y), 0);
+}
+
+}  // namespace
 
 // The pix_fmt token of `WxH:pix_fmt[:fps]` when it names a packed YUV layout that the §8.6.6 grammar does not
 // accept yet (FR-CNT-014: "added by a later WI"); empty otherwise.
@@ -61,8 +67,6 @@ std::string_view packed_yuv_name(std::string_view format) {
   const std::string_view token = rest.substr(0, rest.find(':'));
   return std::find(kPacked.begin(), kPacked.end(), token) != kPacked.end() ? token : std::string_view{};
 }
-
-}  // namespace
 
 RawFrames::~RawFrames() = default;
 
@@ -98,8 +102,10 @@ Result<std::unique_ptr<RawFrames>> RawFrames::open(const io::RandomAccessFile& f
       info.y4m = true;
       info.width = parsed->width;
       info.height = parsed->height;
-      info.fps_num = parsed->fps_num;
-      info.fps_den = parsed->fps_den;
+      // A header with F0:1 or F1:0 would give a NaN / infinite pts: use the 25:1 default of §8.6.5 instead.
+      const bool rate_ok = parsed->fps_num != 0 && parsed->fps_den != 0;
+      info.fps_num = rate_ok ? parsed->fps_num : 25;
+      info.fps_den = rate_ok ? parsed->fps_den : 1;
       info.frame_count = parsed->frames.size();
       info.full_range = parsed->full_range;
       info.chroma_siting = cs.siting;
@@ -145,6 +151,17 @@ Result<std::unique_ptr<RawFrames>> RawFrames::open(const io::RandomAccessFile& f
     if (out->frame_bytes_ == 0) {
       return R::error(OVT_E_INVALID_ARG, "frame size is zero");
     }
+    {
+      // The planes laid out below must not need more bytes than a frame holds (untrusted geometry).
+      RawPicture probe;
+      probe.chroma_format = pix.chroma_format;
+      probe.sample_bytes = pix.bytes_per_sample;
+      const size_t need =
+          layout_bytes(probe, info.width, info.height, pix.sub_x == 0 ? 1 : pix.sub_x, pix.sub_y == 0 ? 1 : pix.sub_y);
+      if (need > out->frame_bytes_) {
+        return R::error(OVT_E_CORRUPT, "picture planes need more bytes than a frame holds");
+      }
+    }
     info.chroma_format = pix.chroma_format;
     info.bit_depth = pix.bit_depth;
     info.sample_bytes = pix.bytes_per_sample;
@@ -173,6 +190,9 @@ Result<RawPicture> RawFrames::picture(uint64_t index) const {
     pic.bit_depth = pix_.bit_depth;
     pic.sample_bytes = pix_.bytes_per_sample;
     layout(pic, info_.width, info_.height, pix_.sub_x == 0 ? 1 : pix_.sub_x, pix_.sub_y == 0 ? 1 : pix_.sub_y);
+    if (pic.storage.size() > bytes.size()) {
+      return R::error(OVT_E_CORRUPT, "picture planes need more bytes than a frame holds");
+    }
     const size_t sb = pic.sample_bytes;
     const bool swap = sb == 2 && !pix_.little_endian;
     size_t src = 0;
@@ -203,6 +223,18 @@ Result<RawPicture> RawFrames::picture(uint64_t index) const {
     if (swap) {
       for (size_t i = 0; i + 1 < pic.storage.size(); i += 2) {
         std::swap(pic.storage[i], pic.storage[i + 1]);
+      }
+    }
+    if (pix_.layout != PixLayout::SemiPlanar && sb == 2 && pic.bit_depth < 16) {
+      // Samples above the coded depth (garbage in the unused high bits) would break the kernels' range
+      // assumptions: clamp to 2^bit_depth - 1.
+      const unsigned peak = (1U << pic.bit_depth) - 1U;
+      for (size_t i = 0; i + 1 < pic.storage.size(); i += 2) {
+        const unsigned v = pic.storage[i] | (static_cast<unsigned>(pic.storage[i + 1]) << 8U);
+        if (v > peak) {
+          pic.storage[i] = static_cast<uint8_t>(peak & 0xFFU);
+          pic.storage[i + 1] = static_cast<uint8_t>(peak >> 8U);
+        }
       }
     }
     if (pix_.layout == PixLayout::SemiPlanar && sb == 2 && pic.bit_depth < 16) {

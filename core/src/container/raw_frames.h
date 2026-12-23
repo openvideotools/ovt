@@ -66,6 +66,11 @@ struct RawFramesInfo {
   uint8_t chroma_siting = 0;
 };
 
+// The pix_fmt token of `WxH:pix_fmt[:fps]` when it names a packed YUV layout that the §8.6.6 grammar does not accept
+// yet (yuyv422, uyvy422, v210, ...); empty otherwise. The JobSpec parser accepts such a string so that the reader
+// answers OVT_E_UNSUPPORTED instead of the parser answering OVT_E_INVALID_ARG.
+[[nodiscard]] std::string_view packed_yuv_name(std::string_view format);
+
 class RawFrames {
  public:
   // `file` must outlive the result. `explicit_format` is the `WxH:pix_fmt[:fps]` string (empty: sidecar, then

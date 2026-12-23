@@ -5,6 +5,7 @@
 
 #include "metrics/jobspec_json.h"
 
+#include "container/raw_frames.h"
 #include "container/rawyuv.hpp"
 
 #include <nlohmann/json.hpp>
@@ -151,7 +152,8 @@ R parse_job_spec(std::string_view text) {
       }
     } else if (key == "ref_raw_format" || key == "dist_raw_format") {
       // SPEC-ASSUMPTION(#1389): optional `WxH:pix_fmt[:fps]` (§8.6.6 grammar) of a headerless raw input.
-      if (!value.is_string() || !container::raw::parse_format_string(value.get_ref<const std::string&>())) {
+      if (!value.is_string() || (!container::raw::parse_format_string(value.get_ref<const std::string&>()) &&
+                                 container::raw::packed_yuv_name(value.get_ref<const std::string&>()).empty())) {
         return field_error(key, "must be a raw format string WxH:pix_fmt[:fps]");
       }
       (key == "ref_raw_format" ? spec.ref_raw_format : spec.dist_raw_format) = value.get<std::string>();

@@ -32,6 +32,15 @@ std::vector<uint8_t> frame_bytes(uint64_t frame, size_t n) {
   return v;
 }
 
+// Little-endian 10-bit samples: the high byte keeps only two bits, so every sample is a legal 10-bit value.
+std::vector<uint8_t> ten_bit(uint64_t frame, size_t n) {
+  auto v = frame_bytes(frame, n);
+  for (size_t i = 1; i < v.size(); i += 2) {
+    v[i] &= 0x03U;
+  }
+  return v;
+}
+
 void append(std::vector<uint8_t>& out, std::string_view text) {
   out.insert(out.end(), text.begin(), text.end());
 }
@@ -48,7 +57,7 @@ TEST_CASE("raw frames: Y4M 10-bit 4:2:0, 30 frames, planes equal the frame bytes
   append(file, "YUV4MPEG2 W64 H36 F30000:1001 Ip A1:1 C420p10 XCOLORRANGE=FULL\n");
   for (uint64_t f = 0; f < 30; ++f) {
     append(file, "FRAME\n");
-    const auto bytes = frame_bytes(f, fb);
+    const auto bytes = ten_bit(f, fb);
     file.insert(file.end(), bytes.begin(), bytes.end());
   }
   const ovt::io::MemoryFile mem(file);
@@ -66,7 +75,7 @@ TEST_CASE("raw frames: Y4M 10-bit 4:2:0, 30 frames, planes equal the frame bytes
   for (uint64_t f = 0; f < 30; ++f) {
     auto p = rf.picture(f);
     REQUIRE(p.has_value());
-    const auto want = frame_bytes(f, fb);
+    const auto want = ten_bit(f, fb);
     const auto& pic = p.value();
     REQUIRE(pic.planes() == 3);
     CHECK(pic.plane_w[0] == w);
@@ -180,4 +189,98 @@ TEST_CASE("raw frames: undetermined format and truncated tail", "[container][raw
   auto r = RawFrames::open(mem2, "16x8:nv12");
   REQUIRE(r.has_value());
   CHECK(r.value()->info().frame_count == 2);
+}
+
+TEST_CASE("raw frames: Y4M with a zero frame-rate term falls back to 25:1", "[container][raw][y4m][fast]") {
+  for (const char* tag : {"F0:1", "F1:0"}) {
+    std::vector<uint8_t> file;
+    append(file, std::string("YUV4MPEG2 W8 H8 ") + tag + " C420\n");
+    append(file, "FRAME\n");
+    file.insert(file.end(), 96, 5);
+    const ovt::io::MemoryFile mem(file);
+    auto r = RawFrames::open(mem);
+    INFO(tag);
+    REQUIRE(r.has_value());
+    CHECK(r.value()->info().fps_num != 0);
+    CHECK(r.value()->info().fps_den != 0);
+  }
+}
+
+TEST_CASE("raw frames: samples above the coded bit depth are clamped", "[container][raw][fast]") {
+  std::vector<uint8_t> bytes(8 * 4 * 2 * 3 / 2, 0xFF);  // every 16-bit sample is 0xFFFF
+  const ovt::io::MemoryFile mem(bytes);
+  for (const char* fmt : {"8x4:yuv420p10le", "8x4:yuv420p10be"}) {
+    auto r = RawFrames::open(mem, fmt);
+    INFO(fmt);
+    REQUIRE(r.has_value());
+    auto p = r.value()->picture(0);
+    REQUIRE(p.has_value());
+    for (int pl = 0; pl < 3; ++pl) {
+      const size_t n = size_t{p.value().plane_w[static_cast<size_t>(pl)]} * p.value().plane_h[static_cast<size_t>(pl)];
+      for (size_t i = 0; i < n; ++i) {
+        const unsigned v = p.value().plane(pl)[2 * i] | (unsigned{p.value().plane(pl)[2 * i + 1]} << 8U);
+        REQUIRE(v == 1023);
+      }
+    }
+  }
+}
+
+TEST_CASE("raw frames: odd dimensions round the chroma planes up", "[container][raw][fast]") {
+  // 33x17 yuv420p: chroma 17x9.
+  constexpr size_t luma = 33 * 17;
+  constexpr size_t cw = 17;
+  constexpr size_t ch = 9;
+  const auto bytes = frame_bytes(0, luma + 2 * cw * ch);
+  const ovt::io::MemoryFile mem(bytes);
+  auto r = RawFrames::open(mem, "33x17:yuv420p");
+  REQUIRE(r.has_value());
+  auto p = r.value()->picture(0);
+  REQUIRE(p.has_value());
+  CHECK(p.value().plane_w[1] == cw);
+  CHECK(p.value().plane_h[1] == ch);
+  CHECK(std::memcmp(p.value().plane(0), bytes.data(), luma) == 0);
+  CHECK(std::memcmp(p.value().plane(1), bytes.data() + luma, cw * ch) == 0);
+  CHECK(std::memcmp(p.value().plane(2), bytes.data() + luma + cw * ch, cw * ch) == 0);
+
+  // 33x17 nv12: every chroma sample is checked against the interleaved bytes.
+  const auto nv = frame_bytes(1, luma + 2 * cw * ch);
+  const ovt::io::MemoryFile mem2(nv);
+  auto r2 = RawFrames::open(mem2, "33x17:nv12");
+  REQUIRE(r2.has_value());
+  auto q = r2.value()->picture(0);
+  REQUIRE(q.has_value());
+  for (size_t i = 0; i < cw * ch; ++i) {
+    REQUIRE(q.value().plane(1)[i] == nv[luma + 2 * i]);
+    REQUIRE(q.value().plane(2)[i] == nv[luma + 2 * i + 1]);
+  }
+}
+
+TEST_CASE("raw frames: P010 chroma is split and right-aligned in both byte orders", "[container][raw][fast]") {
+  // 4x2 p010: luma 8 samples, chroma 2x1 pairs (U0 V0 U1 V1), values 10-bit in the high bits.
+  const std::array<uint16_t, 4> uv = {0x1AB, 0x2CD, 0x055, 0x3FF};
+  for (const bool be : {false, true}) {
+    std::vector<uint8_t> bytes(8 * 2, 0);
+    for (const uint16_t v : uv) {
+      const auto w = static_cast<uint16_t>(v << 6U);
+      bytes.push_back(static_cast<uint8_t>(be ? w >> 8U : w & 0xFFU));
+      bytes.push_back(static_cast<uint8_t>(be ? w & 0xFFU : w >> 8U));
+    }
+    const ovt::io::MemoryFile mem(bytes);
+    auto r = RawFrames::open(mem, be ? "4x2:p010be" : "4x2:p010le");
+    INFO(be);
+    if (!r.has_value()) {
+      // p010be is not in the §8.6.6 grammar on every revision; the le case still has to work.
+      REQUIRE(be);
+      continue;
+    }
+    auto p = r.value()->picture(0);
+    REQUIRE(p.has_value());
+    auto sample = [&](int pl, size_t i) {
+      return static_cast<unsigned>(p.value().plane(pl)[2 * i]) | (unsigned{p.value().plane(pl)[2 * i + 1]} << 8U);
+    };
+    CHECK(sample(1, 0) == uv[0]);
+    CHECK(sample(2, 0) == uv[1]);
+    CHECK(sample(1, 1) == uv[2]);
+    CHECK(sample(2, 1) == uv[3]);
+  }
 }

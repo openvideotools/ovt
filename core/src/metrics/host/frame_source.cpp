@@ -6,6 +6,7 @@
 #include "metrics/host/frame_source.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <climits>
 #include <cstdint>
