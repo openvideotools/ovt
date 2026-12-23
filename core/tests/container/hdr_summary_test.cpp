@@ -415,7 +415,8 @@ TEST_CASE("Dolby Vision from the configuration box: CNT-5021, CNT-5022", "[conta
   CHECK(p5.meta.dv_profile == 5);
 }
 
-TEST_CASE("AV1: av1C vs its sequence header (CNT-5005) and color_config as the bitstream colour", "[container][hdr][fast]") {
+TEST_CASE("AV1: av1C vs its sequence header (CNT-5005) and color_config as the bitstream colour",
+          "[container][hdr][fast]") {
   const Run r = summarize(visual_entry("av01", av1c(false, av1_seq_header(true, 9, 16, 9))));
   CHECK(has_diag(r, "CNT-5005"));
   CHECK(r.meta.box_vs_bitstream_mismatch);

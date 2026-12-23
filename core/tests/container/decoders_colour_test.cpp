@@ -302,7 +302,8 @@ TEST_CASE("clli: content light levels in cd/m²", "[container][decoders][colour]
   check_contiguous(d);
 }
 
-TEST_CASE("AT1: an HDR10 hvc1 entry with colr, mdcv and clli is walked and decoded", "[container][decoders][colour][fast]") {
+TEST_CASE("AT1: an HDR10 hvc1 entry with colr, mdcv and clli is walked and decoded",
+          "[container][decoders][colour][fast]") {
   const Bytes entry = visual_entry(1920, 1080,
                                    cat({box("colr", nclx(9, 16, 9, false)), box("mdcv", mdcv_recipe10()),
                                         box("clli", cat({be(1000, 2), be(400, 2)}))}));

@@ -163,7 +163,8 @@ std::vector<std::uint16_t> luma_of_frame0(const Scratch& s) {
 
 // AT1: Given --info --frames 0-9 and no -o, When ovt dump runs, Then nothing is written to disk and the manifest
 // carries ten info records.
-TEST_CASE("ovt dump --info --frames 0-9 without -o writes nothing and gives ten info records (AT1)", "[cli][dump][fast]") {
+TEST_CASE("ovt dump --info --frames 0-9 without -o writes nothing and gives ten info records (AT1)",
+          "[cli][dump][fast]") {
   const Scratch s(kMain10);
   const json m = manifest(dump(s, {"--info", "--frames", "0-9"}));
   CHECK(s.extra_files().empty());
@@ -332,7 +333,8 @@ TEST_CASE("ovt dump png usage errors (#1223 item 5)", "[cli][dump][fast]") {
   CHECK(s.extra_files().empty());
 }
 
-TEST_CASE("ColorDescription table mirrors ovt_ColorDescription member for member (#1223 item 1c)", "[cli][dump][fast]") {
+TEST_CASE("ColorDescription table mirrors ovt_ColorDescription member for member (#1223 item 1c)",
+          "[cli][dump][fast]") {
   ovt_ColorDescription c{};
   c.struct_size = sizeof(ovt_ColorDescription);
   c.primaries = 9;
@@ -462,7 +464,8 @@ ovt::render::ViewState render_defaults() {
 // AT2: Given a 10-bit PQ clip, When `ovt dump --png --frames 0 -o f_{display_index}.png` runs, Then the PNG equals,
 // byte for byte, the libovt-render offscreen PNG of the same frame rendered from the test with the §12.2.18 `ovt
 // render` defaults, and --png16 writes 16-bit code values.
-TEST_CASE("ovt dump --png equals the libovt-render offscreen PNG; --png16 is 16-bit (AT2)", "[cli][dump][vulkan][slow]") {
+TEST_CASE("ovt dump --png equals the libovt-render offscreen PNG; --png16 is 16-bit (AT2)",
+          "[cli][dump][vulkan][slow]") {
   const Scratch s(kMain10);
   const Result r = dump(s, {"--png", "--frames", "0", "-o", s.at("f_{display_index}.png"), "--md5", "-f", "text"});
   if (r.code == 4 && r.err.find("png output is not available") != std::string::npos) {

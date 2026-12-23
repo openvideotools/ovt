@@ -276,7 +276,8 @@ TEST_CASE("sgpd: a description_length beyond the box is truncation; an entry lon
   CHECK(has(*w.parent->children[4], "CNT-1014"));
 }
 
-TEST_CASE("sgpd with four billion empty entries visits only the materialised ones", "[container][decoders][sgpd][fast]") {
+TEST_CASE("sgpd with four billion empty entries visits only the materialised ones",
+          "[container][decoders][sgpd][fast]") {
   const Bytes data = stbl_file({full("sgpd", 0, 0, cat({str("tsas"), u32s({0xFFFFFFFFU})}))});
   const Walked w = walk_stbl(data);
   const BoxNodeT& sgpd = *w.parent->children[0];

@@ -180,7 +180,8 @@ TEST_CASE("ovt dump --md5 equals ffmpeg -f framemd5 and -f md5 (AT1 on the seeds
 // grain-applied ones (the libaom behaviour, golden *.framemd5). AT2: a playback table without the capability is exit 4
 // with one Error CLI-0012; the CI libavcodec has libdav1d, so that arm runs only on a libaom-only libavcodec (the
 // host-side refusal is tested at the C API in core/tests/decode).
-TEST_CASE("ovt dump --no-film-grain: grain-less MD5s on AV1, no-op elsewhere (WI-1.507d AT1, AT2)", "[cli][dump][fast]") {
+TEST_CASE("ovt dump --no-film-grain: grain-less MD5s on AV1, no-op elsewhere (WI-1.507d AT1, AT2)",
+          "[cli][dump][fast]") {
   const Scratch s(kFilmGrain);
   const std::vector<std::string> with_grain = lines(golden(kFilmGrain));
   const std::vector<std::string> without_grain = lines(golden("av1_aom_film_grain_nograin"));

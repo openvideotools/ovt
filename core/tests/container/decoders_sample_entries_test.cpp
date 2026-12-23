@@ -231,7 +231,8 @@ TEST_CASE("every group B row with fields has a registered decoder", "[container]
   }
 }
 
-TEST_CASE("stsd: entry_count, the child offset and the stsd version in the context", "[container][decoders][stsd][fast]") {
+TEST_CASE("stsd: entry_count, the child offset and the stsd version in the context",
+          "[container][decoders][stsd][fast]") {
   iso::BoxContext ctx = ctx_of({"moov", "trak", "mdia", "minf", "stbl"});
   Decoded d = run("stsd", cat({be(0, 4), be(2, 4), zeros(40)}), ctx);
   REQUIRE(d.found);
@@ -438,7 +439,8 @@ TEST_CASE("R-AUDIO: a version 1 layout without QuickTime context is QuickTime on
   CHECK(v0.node.diagnostics.empty());
 }
 
-TEST_CASE("an unknown entry fourcc is decoded as the layout of the track's handler", "[container][decoders][stsd][fast]") {
+TEST_CASE("an unknown entry fourcc is decoded as the layout of the track's handler",
+          "[container][decoders][stsd][fast]") {
   iso::BoxContext vide = entry_ctx("vide");
   CHECK(has_field(run("zzzz", visual_fixed(8, 8, 24), vide).node, "width"));
   iso::BoxContext soun = entry_ctx("soun");

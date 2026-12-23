@@ -146,7 +146,8 @@ Bytes trex_body(uint32_t track, uint32_t duration, uint32_t size, uint32_t flags
 
 }  // namespace
 
-TEST_CASE("trex fills the shared track table and its flags decode into sub-fields", "[container][decoders][moof][fast]") {
+TEST_CASE("trex fills the shared track table and its flags decode into sub-fields",
+          "[container][decoders][moof][fast]") {
   iso::BoxContext ctx = ctx_in("mvex");
   const Decoded d = run("trex", "mvex", full(0, 0, trex_body(201, 1000, 0, kNonSync)), ctx);
   CHECK(field(d.node, "track_ID").uvalue == 201);

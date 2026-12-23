@@ -331,7 +331,8 @@ TEST_CASE("cenc: a fragment's senc gives the IVs, subsamples and entry offsets",
   CHECK(codes(*info).empty());
 }
 
-TEST_CASE("cenc: cbcs uses the constant IV and the 1:9 pattern shades 16 bytes in every 160", "[container][cenc][fast]") {
+TEST_CASE("cenc: cbcs uses the constant IV and the 1:9 pattern shades 16 bytes in every 160",
+          "[container][cenc][fast]") {
   MoovSpec m;
   m.scheme = "cbcs";
   m.tenc = tenc_cbcs(1, 9, filled(16, 0x5A));
@@ -517,7 +518,8 @@ TEST_CASE("cenc: a senc without tenc infers its IV size (CNT-6014)", "[container
   CHECK(has(*info, "CNT-6014"));
 }
 
-TEST_CASE("cenc: a senc that does not fit the tenc IV size uses the inferred size (CNT-6014)", "[container][cenc][fast]") {
+TEST_CASE("cenc: a senc that does not fit the tenc IV size uses the inferred size (CNT-6014)",
+          "[container][cenc][fast]") {
   // tenc says 16-byte IVs, the records were written with 8-byte IVs.
   FragSpec f;
   f.tenc = tenc_v0(1, 16);

@@ -237,7 +237,8 @@ TEST_CASE("ovt_hdr_measure: a saturated colour uses max(R, G, B), not luminance"
   CHECK(m.max_nits <= 10000.0F);
 }
 
-TEST_CASE("ovt_hdr_measure: p99, min, pct_above_threshold and the histogram over a two-level picture", "[color][hdr][fast]") {
+TEST_CASE("ovt_hdr_measure: p99, min, pct_above_threshold and the histogram over a two-level picture",
+          "[color][hdr][fast]") {
   Pic pic(100, 10, 1, 10, 16, 9, 1);
   // Left half code 520 (~100 cd/m²), right half code 769 (~1000 cd/m²). Chroma is neutral everywhere.
   pic.fill_grey(520);

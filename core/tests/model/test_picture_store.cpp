@@ -257,7 +257,8 @@ TEST_CASE("PictureStore refuses to evict pinned frames to make room", "[model][p
   CHECK(store.get(id(3, 0)) == nullptr);
 }
 
-TEST_CASE("PictureStore copies into 64-byte aligned rows, or adopts memory without a copy", "[model][picture_store][fast]") {
+TEST_CASE("PictureStore copies into 64-byte aligned rows, or adopts memory without a copy",
+          "[model][picture_store][fast]") {
   PictureStore store(PictureStore::Limits{});
   const auto p = make_plane(33, 5, SampleFormat::U16LE, 10, 1);  // 66-byte rows → stride 128
   const auto blob = store.put(id(0, 1), p.view);

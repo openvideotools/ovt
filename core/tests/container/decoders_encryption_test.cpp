@@ -337,7 +337,8 @@ TEST_CASE("pssh v1 lists the KIDs; the box size is checked (CNT-6004); unknown s
   CHECK(field(unknown.node, "SystemID").svalue == "99999999-9999-9999-9999-999999999999");
 }
 
-TEST_CASE("pssh PlayReady: the object, its records and the WRMHEADER KID and LA_URL", "[container][decoders][cenc][fast]") {
+TEST_CASE("pssh PlayReady: the object, its records and the WRMHEADER KID and LA_URL",
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("moov");
   // KID bytes 00112233-4455-6677-8899-aabbccddeeff in CENC order; the GUID in the base64 has the first three
   // groups little-endian: 33 22 11 00 55 44 77 66 88 99 aa bb cc dd ee ff -> "MyIRAFVEd2aImaq7zN3u/w==".
@@ -384,7 +385,8 @@ TEST_CASE("pssh PlayReady: WRMHEADER 4.1 KID attributes, no BOM, a second record
   CHECK(has_code(tiny.node, "CNT-1005"));
 }
 
-TEST_CASE("pssh Widevine data that is not protobuf keeps the fields before the error", "[container][decoders][cenc][fast]") {
+TEST_CASE("pssh Widevine data that is not protobuf keeps the fields before the error",
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("moov");
   const Bytes data = cat({Bytes{0x08, 0x01}, Bytes{0x12, 0x40, 0x01}});  // key_id longer than the message
   const Decoded p = run("pssh", full(0, 0, cat({kWidevineId, be(data.size(), 4), data})), ctx);
@@ -477,7 +479,8 @@ TEST_CASE("senc without subsample flag lists only IVs; 16-byte IVs", "[container
   CHECK(d.node.diagnostics.empty());
 }
 
-TEST_CASE("senc with a constant IV (Per_Sample_IV_Size 0) holds only subsample pairs", "[container][decoders][cenc][fast]") {
+TEST_CASE("senc with a constant IV (Per_Sample_IV_Size 0) holds only subsample pairs",
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   ctx.per_sample_iv_size = 0;
   const Bytes s0 = senc_sample({}, {{32, 160}}, true);
@@ -610,7 +613,8 @@ const Bytes kFtyp = box("ftyp", cat({str("isom"), be(0, 4), str("isom"), str("cm
 
 }  // namespace
 
-TEST_CASE("the walk carries the tenc IV size from the moov to the senc of a moof", "[container][decoders][cenc][fast]") {
+TEST_CASE("the walk carries the tenc IV size from the moov to the senc of a moof",
+          "[container][decoders][cenc][fast]") {
   const Bytes sample_a = senc_sample(filled(8, 1), {{16, 100}}, true);
   const Bytes senc_box = box("senc", full(0, 2, cat({be(2, 4), sample_a, sample_a})));
   const Bytes file = cat({kFtyp, box("moov", encrypted_track(3, box("tenc", tenc_v0(1, 8)))), fragment(3, senc_box)});

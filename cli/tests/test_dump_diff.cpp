@@ -149,7 +149,8 @@ struct Pair {
 
 }  // namespace
 
-TEST_CASE("ovt dump --diff: one grid.qp[5] line, exit 8; identical records exit 0 (WI-1.507b AT1)", "[cli][dump][fast]") {
+TEST_CASE("ovt dump --diff: one grid.qp[5] line, exit 8; identical records exit 0 (WI-1.507b AT1)",
+          "[cli][dump][fast]") {
   const Pair p;
   const Result diff = text({"--diff", p.a, p.b});
   CHECK(diff.code == 8);

@@ -498,7 +498,8 @@ TEST_CASE("hdlr: handler type, description, name and the track context", "[conta
   }
 }
 
-TEST_CASE("hdlr.name of a QuickTime file is a counted string without its length byte", "[container][decoders][movie][fast]") {
+TEST_CASE("hdlr.name of a QuickTime file is a counted string without its length byte",
+          "[container][decoders][movie][fast]") {
   // Acceptance test 2.
   iso::BoxContext ctx = ctx_of({"moov", "trak", "mdia"});
   ctx.quicktime = true;

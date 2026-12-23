@@ -299,7 +299,8 @@ TEST_CASE("avcC High profile: the extension, and spans across an emulation preve
   check_contiguous(d);
 }
 
-TEST_CASE("avcC High profile without the extension bytes decodes without them", "[container][decoders][codec_config][fast]") {
+TEST_CASE("avcC High profile without the extension bytes decodes without them",
+          "[container][decoders][codec_config][fast]") {
   const Bytes rec = cat({hex("0164000affe1"), nal(kSpsHigh), be(1, 1), nal(kPpsHigh)});
   const Decoded d = run("avcC", rec, "avc1");
   CHECK_FALSE(has_field(d.node, "chroma_format"));
@@ -512,7 +513,8 @@ TEST_CASE("esds of the recipe-75 encode: AAC LC, 48000 Hz, stereo", "[container]
   check_contiguous(d);
 }
 
-TEST_CASE("esds: HE-AAC by hierarchical and by backward-compatible signalling", "[container][decoders][codec_config][fast]") {
+TEST_CASE("esds: HE-AAC by hierarchical and by backward-compatible signalling",
+          "[container][decoders][codec_config][fast]") {
   // ffmpeg aac -profile:a aac_he writes audioObjectType 5 (explicit hierarchical signalling).
   const std::string he = "000000000380808025000100048080801740150000000001f4000001dad20580808005299056e500068080800102";
   const Decoded h = run("esds", hex(he), "mp4a");

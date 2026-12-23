@@ -100,7 +100,8 @@ StreamTiming timing(size_t n, int64_t tick_num, int64_t ticks_per_s, int64_t fir
 
 }  // namespace
 
-TEST_CASE("normalize: 8-bit promoted to 10-bit equals the 10-bit samples (WI-3.301 AT1)", "[metrics][normalize][fast]") {
+TEST_CASE("normalize: 8-bit promoted to 10-bit equals the 10-bit samples (WI-3.301 AT1)",
+          "[metrics][normalize][fast]") {
   Pic p8 = make_pic(35, 21, 8, 1, 7);
   // The same content as 10-bit: every 8-bit sample times four.
   Pic p10 = make_pic(35, 21, 10, 1, 9);
@@ -371,7 +372,8 @@ TEST_CASE("pairing: frame rate is the median pts delta, not the nominal rate", "
   REQUIRE(median_frame_rate(timing(1, 1000, 30000)) == 0.0);
 }
 
-TEST_CASE("pairing: 29.97 against 30 fps skips one reference frame in 1000 (WI-3.301 AT2)", "[metrics][normalize][fast]") {
+TEST_CASE("pairing: 29.97 against 30 fps skips one reference frame in 1000 (WI-3.301 AT2)",
+          "[metrics][normalize][fast]") {
   const StreamTiming ref = timing(1000, 1000, 30000);  // 30 fps
   const StreamTiming dist = timing(999, 1001, 30000);  // 30000/1001 fps, the same 33.33 s
   PairingConfig cfg;

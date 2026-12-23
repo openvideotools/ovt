@@ -200,7 +200,8 @@ TEST_CASE("ctts v1 keeps negative offsets without a finding", "[container][decod
   CHECK(ivalue_of(entry(ctts, 0), "sample_offset") == -2);
 }
 
-TEST_CASE("ctts_v0_negative.mp4 raises CNT-2002 and the offset is negative", "[container][decoders][stbl][ctts][fast]") {
+TEST_CASE("ctts_v0_negative.mp4 raises CNT-2002 and the offset is negative",
+          "[container][decoders][stbl][ctts][fast]") {
   const Bytes data = read_broken("ctts_v0_negative.mp4");
   const ovt::io::MemoryFile f(data);
   const iso::WalkResult r = iso::walk(f);
@@ -287,7 +288,8 @@ TEST_CASE("stsz: per-sample sizes, a constant size and zero-size samples", "[con
   CHECK(field(constant.fields, "entries") == nullptr);
 }
 
-TEST_CASE("stsz with a sample_count the payload cannot hold raises CNT-1014", "[container][decoders][stbl][stsz][fast]") {
+TEST_CASE("stsz with a sample_count the payload cannot hold raises CNT-1014",
+          "[container][decoders][stbl][stsz][fast]") {
   const Walked stsz_walked = walk_stbl(file_with({full("stsz", 0, u32s({0, 1000, 5, 6}))}));
   const BoxNodeT& stsz = box_of(stsz_walked, "stsz");
   CHECK(has(stsz, "CNT-1014"));
