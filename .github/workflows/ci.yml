@@ -38,12 +38,16 @@ jobs:
   # Decides whether android-build runs on a pull request: it is skipped when every changed file is documentation,
   # golden or oracle data, or a workflow other than this one, to save hosted runners. Pushes and manual runs always
   # build Android. The checkout is the PR's merge commit, whose first parent is the base.
+  # It also decides whether build-macos-arm64 runs: only a pull request that changes nothing but manual acceptance
+  # records (docs/acceptance/) skips it, to save the Mac Mini. No build, test or tool reads those files; docs/spec/
+  # and docs/dev/ are read by tests (glossary, JSON schemas, budget and doc checks), so they always build.
   changes:
     if: vars.OVT_HOSTED_RUNNERS != 'off' # the owner's switch; see the header
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     outputs:
       android: ${{ steps.diff.outputs.android }}
+      macos: ${{ steps.diff.outputs.macos }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         if: github.event_name == 'pull_request'
@@ -59,6 +63,7 @@ jobs:
         run: |
           if [ "$EVENT" != pull_request ]; then
             echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "macos=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
@@ -70,6 +75,12 @@ jobs:
             echo "android=false" >> "$GITHUB_OUTPUT"
           else
             echo "android=true" >> "$GITHUB_OUTPUT"
+          fi
+          # A file outside docs/acceptance/ (or an empty diff) means macOS must build.
+          if [ -s "$RUNNER_TEMP/changed.txt" ] && ! grep -qv '^docs/acceptance/' "$RUNNER_TEMP/changed.txt"; then
+            echo "macos=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "macos=true" >> "$GITHUB_OUTPUT"
           fi
 
   lint:
@@ -191,6 +202,11 @@ jobs:
       # the commits pinned in tools/registry_inputs/INPUTS.sha256 and checks their hashes.
       - name: registry-check
         run: python -I tools/gen_box_registry.py --check
+
+      # WI-4.200 (chapter 08 §8.6.7): the EBML/Matroska element table is regenerated from the committed CELLAR
+      # schemas in tools/registry_inputs/ebml/ and must match ebml_schema.gen.cpp byte for byte. No network.
+      - name: ebml-schema-check
+        run: python -I tools/gen_ebml_schema.py --check
 
       - name: Rename dry run
         run: |
@@ -365,7 +381,12 @@ jobs:
   build-macos-arm64:
     # The owner's Mac Mini (self-hosted runner) instead of the GitHub macos-15 image (§13.7.1): the private
     # repository's hosted macOS minutes are scarce and the Mini is the macOS reference build host.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    # Skipped (the check still reports, as skipped) only when `changes` says the PR touches nothing but acceptance
+    # records. If `changes` did not run (OVT_HOSTED_RUNNERS=off) or failed, its output is empty and the build runs.
+    needs: changes
+    if: >-
+      !cancelled() && needs.changes.outputs.macos != 'false' &&
+      (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, macos-arm64]
     timeout-minutes: 90
     env:
@@ -597,18 +618,36 @@ jobs:
       # The x86_64 prefix is the preset cache of setup-ovt; the arm64-v8a one has its own step below. The vcpkg cache
       # key names one triplet but the archive directory holds both.
       - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: android-x86_64
           triplet: android-ovt
 
+      # Pull requests save these only when they change the files the key hashes (setup-ovt's cache save policy).
       - name: third_party install prefix cache (arm64-v8a)
+        if: steps.setup.outputs.save-tp == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: build/third_party/android-arm64-v8a
           key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}
 
+      - name: third_party install prefix cache (arm64-v8a) (restore only)
+        if: steps.setup.outputs.save-tp != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/android-arm64-v8a
+          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}
+
       - name: Qt for Android cache
+        if: steps.setup.outputs.save-qt == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
+
+      - name: Qt for Android cache (restore only)
+        if: steps.setup.outputs.save-qt != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/Qt
           key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
@@ -626,7 +665,18 @@ jobs:
           echo "QT_ROOT_DIR=$root" >> "$GITHUB_ENV"
 
       - name: Gradle cache
+        if: steps.setup.outputs.save-gradle == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Gradle cache (restore only)
+        if: steps.setup.outputs.save-gradle != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.gradle/caches
@@ -645,9 +695,16 @@ jobs:
 
       # One native build (QtBuildTask) serves every variant. bundlePlayRelease runs on every build rather than on tags
       # only, so that WI-0.050 acceptance test 3 (an unsigned AAB) is checked on each pull request.
+      # WI-0.053: the JVM tests of PluginStore run here (testFossDebugUnitTest) and the instrumented test sources must
+      # compile (compileFossDebugAndroidTestKotlin); the emulator run of the latter is a recorded manual step.
       - name: Gradle build
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace :app:assembleFossDebug :app:assembleFossRelease :app:bundlePlayRelease
+        run: ./gradlew --no-daemon --stacktrace :app:assembleFossDebug :app:assembleFossRelease :app:bundlePlayRelease :app:testFossDebugUnitTest :app:compileFossDebugAndroidTestKotlin
+
+      # WI-0.053b: the test-only sibling package (stub plugin, same key and generated other key) must build.
+      - name: Gradle build (codec pack stub package)
+        working-directory: android
+        run: ./gradlew --no-daemon --stacktrace -Povt.abis=x86_64 -Povt.codecPackStub=true :codecpackstub:assembleDebug :codecpackstub:assembleOtherkey
 
       - name: Check outputs
         run: |
@@ -724,12 +781,21 @@ jobs:
       # The x86_64 prefix is the preset cache of setup-ovt. Only x86_64 is built here (-Povt.abis=x86_64), so there is
       # no arm64-v8a prefix step as in android-build.
       - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: android-x86_64
           triplet: android-ovt
 
       - name: Qt for Android cache
+        if: steps.setup.outputs.save-qt == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/Qt
+          key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
+
+      - name: Qt for Android cache (restore only)
+        if: steps.setup.outputs.save-qt != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: ${{ runner.temp }}/Qt
           key: qt-android-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
@@ -747,7 +813,18 @@ jobs:
           echo "QT_ROOT_DIR=$root" >> "$GITHUB_ENV"
 
       - name: Gradle cache
+        if: steps.setup.outputs.save-gradle == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('android/gradle/wrapper/gradle-wrapper.properties', 'android/gradle/libs.versions.toml', 'android/**/*.gradle.kts') }}
+          restore-keys: gradle-${{ runner.os }}-
+
+      - name: Gradle cache (restore only)
+        if: steps.setup.outputs.save-gradle != 'true'
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.gradle/caches

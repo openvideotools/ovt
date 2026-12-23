@@ -34,6 +34,12 @@ Item {
     // True in the HDR monitor window (set by PicturePanel when loaded).
     property bool monitor: false
     readonly property var displayCaps: view.monitor ? HdrMonitor.caps : DisplayCaps
+    // Dual view slot B (see the header): set by DualViewPanel before the first frame.
+    property bool secondary: false
+    property var overlayModes: view.monitor ? null : OverlayModes
+    property var overlayStore: AnalysisHost.store
+    property int overlayFrame: Selection.frameDecodeIndex
+    property string fileId: ""
 
     PictureHost {
         id: host
@@ -60,6 +66,8 @@ Item {
         gamutClipOverlay: HdrView.gamutClipOverlay
         dither: HdrView.dither
         nativeHost: nativeHost
+        // The active overlay mode and the frame's FrameAnalysis (WI-2.481b).
+        overlaySource: overlayFeed
 
         compareKind: view.compare ? view.compare.kind : 0
         splitAxis: view.compare ? view.compare.splitAxis : 0
@@ -71,7 +79,19 @@ Item {
 
         onPictureChanged: view.pushPicture()
         // The Display Capabilities panel and the status bar show the encoding in use ("Srgb8" while EMBEDDED).
-        onOutputEncodingChanged: view.displayCaps.outputEncoding = host.outputEncoding
+        onOutputEncodingChanged: {
+            if (!view.secondary)
+                view.displayCaps.outputEncoding = host.outputEncoding
+        }
+    }
+
+    // Follows OverlayModes, the analysis store and the frame on screen; asks for the analysis when a mode needs it.
+    PictureOverlayFeed {
+        id: overlayFeed
+
+        modes: view.overlayModes
+        store: view.overlayStore
+        frameDecodeIndex: view.overlayFrame
     }
 
     // The monitor's host shows the main window's picture (WI-1.463b).
@@ -89,6 +109,7 @@ Item {
         objectName: "pictureDecodeFeed"
         controller: view.monitor ? null : view.controller
         sessions: view.monitor || !view.controller ? null : StreamSessions
+        fileId: view.fileId
         jobs: JobsModel
         host: host
     }
@@ -99,7 +120,7 @@ Item {
 
         item: host
         overlay: view.Overlay.overlay
-        requested: view.monitor ? HdrMonitor.hdrOutput : HdrView.hdrOutput
+        requested: view.secondary ? false : (view.monitor ? HdrMonitor.hdrOutput : HdrView.hdrOutput)
         hdrCapable: view.displayCaps.hdrCapable
         headroom: view.displayCaps.headroom
         encoding: HdrView.macEncoding
@@ -128,6 +149,8 @@ Item {
     // Main-window hosts are what the HDR monitor window follows. Later than onCompleted: PicturePanel sets `monitor`
     // in the Loader's onLoaded.
     function syncMonitorSource() {
+        if (view.secondary)
+            return
         if (view.monitor)
             HdrMonitor.unregisterSource(host)
         else

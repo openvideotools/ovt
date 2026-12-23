@@ -129,8 +129,11 @@ Item {
         anchors.fill: parent
         spacing: 0
 
+        // The banner root is itself a layout, whose Layout.fillHeight defaults to true: left alone it takes a share of
+        // the height from the dock workspace even while no banner shows.
         FirstRunBanner {
             Layout.fillWidth: true
+            Layout.fillHeight: false
         }
         CompactLayout {
             id: compactLayout
@@ -146,6 +149,7 @@ Item {
                                "syntax": syntaxComponent, "statistics": statisticsComponent,
                                "selection_info": selectionInfoComponent,
                                "block_samples": blockSamplesComponent,
+                               "buffer": bufferComponent,
                                "timeline": timelineComponent, "units": unitsComponent})
         }
     }
@@ -242,5 +246,12 @@ Item {
         id: blockSamplesComponent
 
         BlockSamplesPanel {}
+    }
+
+    // The Buffer (HRD) panel (§11.3.20, WI-4.470): the CPB fullness curve of the active stream.
+    Component {
+        id: bufferComponent
+
+        BufferPanel {}
     }
 }

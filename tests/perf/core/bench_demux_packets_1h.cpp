@@ -10,6 +10,7 @@
 
 #include <benchmark/benchmark.h>
 
+#include <unistd.h>
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
@@ -123,7 +124,8 @@ std::string synthetic_file() {
   const auto mdat_offset = static_cast<uint32_t>(ftyp.size() + moov_size + 8);
   const Bytes head = cat({ftyp, moov(mdat_offset)});
   const uint64_t mdat_payload = uint64_t{kFrames} * kSampleBytes;
-  const fs::path path = fs::temp_directory_path() / "ovt_bench_demux_packets_1h.mp4";
+  const fs::path path =
+      fs::temp_directory_path() / ("ovt_bench_demux_packets_1h_" + std::to_string(::getpid()) + ".mp4");
   {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out.write(reinterpret_cast<const char*>(head.data()), static_cast<std::streamsize>(head.size()));

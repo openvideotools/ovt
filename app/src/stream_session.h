@@ -16,6 +16,7 @@
 #define OVT_APP_STREAM_SESSION_H
 
 #include <QtQml/qqmlregistration.h>
+#include <QByteArray>
 #include <QHash>
 #include <QObject>
 #include <QPointer>
@@ -25,6 +26,7 @@
 
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -36,6 +38,7 @@
 #include "models/stream_index_model.h"
 #include "ovt/analysis.h"
 #include "ovt/container.h"
+#include "ovt/hrd.h"
 #include "ovt/index.h"
 #include "ovt/io.h"
 #include "ovt/status.h"
@@ -69,6 +72,20 @@ class StreamCoreApi {
   // The playback decoder of the Picture panel (WI-1.468) over the indexed `stream`; it opens on its first decode and
   // closes before the stream. The default has none (the panel then shows no picture).
   virtual std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream);
+  // The HrdTrace FlatBuffer of an indexed stream (ovt_index_hrd_trace, WI-4.470). The default has none.
+  virtual ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out);
+  // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata, WI-1.223) for the HDR panel (#1262). The
+  // default has none (OVT_E_UNSUPPORTED).
+  virtual ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
+                                  std::vector<std::uint8_t>& out);
+  // The File ▸ Export calls of WI-2.488 (chapter 11 §11.2.3). The defaults have none (OVT_E_UNSUPPORTED).
+  // ovt_stream_unit_syntax: the SyntaxNode FlatBuffer of one unit of an indexed stream.
+  virtual ovt_status unit_syntax(ovt_Stream* stream, std::uint32_t unit_index, std::vector<std::uint8_t>& out);
+  // ovt_stream_extract: the units re-framed as `to_format` ("annexb", "obu", "ivf"), as `ovt extract` writes them.
+  virtual ovt_status extract(ovt_Stream* stream, const std::vector<std::uint32_t>& units, const char* to_format,
+                             std::vector<std::uint8_t>& out);
+  // ovt_container_tree: a copy of the ContainerTree FlatBuffer.
+  virtual ovt_status container_tree(ovt_Container* container, std::vector<std::uint8_t>& out);
   virtual void stream_close(ovt_Stream* stream) = 0;
   virtual void container_close(ovt_Container* container) = 0;
   virtual void file_close(ovt_File* file) = 0;
@@ -100,6 +117,27 @@ struct TrackEntry {
 
 struct StreamHandles;
 
+// One HRD trace request of the Buffer panel (WI-4.470): filled by the job, read by the requester once
+// StreamSession::hrdTraceFinished() names the job.
+struct HrdTraceRequest {
+  int sched_sel_idx = 0;
+  bool nal_hrd = true;
+  ovt_status status = OVT_E_INTERNAL;
+  std::vector<std::uint8_t> bytes;  // the HrdTrace FlatBuffer when status == OVT_OK
+  QString error;                    // "CODE: message" of a failure
+};
+
+// One export call of File ▸ Export (WI-2.488): `call` runs in a job of the session with the session's handles and fills
+// `bytes`; the requester reads the result once StreamSession::exportFinished() names the job.
+struct ExportCallRequest {
+  std::function<ovt_status(StreamCoreApi& api, ovt_Stream* stream, ovt_Container* container,
+                           std::vector<std::uint8_t>& out)>
+      call;
+  ovt_status status = OVT_E_INTERNAL;
+  std::vector<std::uint8_t> bytes;
+  QString error;  // "CODE: message" of a failure
+};
+
 class StreamSession : public QObject {
   Q_OBJECT
 
@@ -124,10 +162,17 @@ class StreamSession : public QObject {
   // detaches it again on close() unless releaseAnalysis() said another session took the host over.
   void attachAnalysis(AnalysisHost* host);
   void releaseAnalysis() { attached_host_ = nullptr; }
+  // As above, only when `host` is the one attached: the host's owner is dropping its store itself (Dual view's slot B).
+  void releaseAnalysis(const AnalysisHost* host) {
+    if (attached_host_ == host) {
+      attached_host_ = nullptr;
+    }
+  }
   [[nodiscard]] bool analysisAttached() const { return attached_host_ != nullptr; }
 
   [[nodiscard]] const QString& fileId() const { return file_id_; }
   [[nodiscard]] const QString& owner() const { return owner_; }
+  [[nodiscard]] const QString& path() const { return path_; }
   [[nodiscard]] State state() const { return state_; }
   [[nodiscard]] int trackIndex() const { return track_; }
   [[nodiscard]] const std::vector<TrackEntry>& tracks() const { return tracks_; }
@@ -144,6 +189,16 @@ class StreamSession : public QObject {
   // The playback decoder of the Picture panel (WI-1.468) while Ready, else null. Used by one job of owner() at a
   // time; close() waits for those jobs before it closes the decoder.
   [[nodiscard]] FrameDecoder* decoder() const;
+  // Queues ovt_index_hrd_trace as a job of owner() (WI-4.470); 0 when the session is not Ready. The job fills
+  // `request`; hrdTraceFinished(job, status) follows on the GUI thread.
+  quint64 requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& request);
+  // The chosen track's HdrMetadata FlatBuffer, read by the open job (WI-1.462 AT1 real-file run, #682, #1262); empty
+  // while not Ready or when the core has none for the file (hdrUnavailable() then says why).
+  [[nodiscard]] const QByteArray& hdrMetadata() const { return hdr_metadata_; }
+  [[nodiscard]] const QString& hdrUnavailable() const { return hdr_unavailable_; }
+  // Queues one export call as a job of owner() (WI-2.488); 0 when the session is not Ready. The job fills `request`;
+  // exportFinished(job, status) follows on the GUI thread.
+  quint64 requestExport(const QString& title, const std::shared_ptr<ExportCallRequest>& request);
   // The §11.7 close wait (tests shorten it).
   void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
 
@@ -151,6 +206,8 @@ class StreamSession : public QObject {
   void indexReady(const QString& id);
   void failed(const QString& id, int code);
   void closed(const QString& id);
+  void hrdTraceFinished(quint64 job_id, int status);
+  void exportFinished(quint64 job_id, int status);
 
  public:
   struct Result;  // what the job hands back to the GUI thread (stream_session.cpp)
@@ -167,10 +224,14 @@ class StreamSession : public QObject {
   std::unique_ptr<StreamHandles> handles_;
   std::shared_ptr<Result> result_;
   quint64 job_id_ = 0;
+  std::vector<quint64> hrd_jobs_;
+  std::vector<quint64> export_jobs_;
   State state_ = State::Idle;
   int track_ = -1;
   std::vector<TrackEntry> tracks_;
   std::shared_ptr<const StreamIndexHandle> index_;
+  QByteArray hdr_metadata_;
+  QString hdr_unavailable_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
   QPointer<AnalysisHost> attached_host_;
   QString error_;

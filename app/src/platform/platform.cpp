@@ -53,8 +53,7 @@ Platform::Platform()
       windowing_mode_(isAndroid() ? QStringLiteral("fullscreen") : QStringLiteral("desktop")) {
   if (isAndroid()) {
     // The start-up width. Later changes are pushed by MainActivity.onConfigurationChanged through AndroidShell.qml
-    // and refresh(), at the moment Android reports them (no polling), never from a QML item width, which is in
-    // device pixels on Android.
+    // and refresh(), at the moment Android reports them (no polling), never from a QML item width (see refresh()).
     refreshFromAndroid(true);
   }
 }
@@ -98,8 +97,8 @@ QString Platform::layoutClassForWidth(double width_dp) {
 
 void Platform::refresh(double window_width_dp) {
   // On Android the width is Configuration.screenWidthDp (pushed by MainActivity, or read here when none is given),
-  // never a Qt item width: the QtQuickView content is sized in device pixels there (device pixel ratio 1 on the
-  // emulator).
+  // never a Qt item width: the QtQuickView content lacks the system bars, and before refreshFromAndroid() turns on
+  // high-DPI scaling it is in device pixels.
   if (isAndroid()) {
     refreshFromAndroid(window_width_dp <= 0);
   }
@@ -235,6 +234,20 @@ void Platform::selectGraphicsApi() {
   }
   g_selected = api;
   QQuickWindow::setGraphicsApi(api);
+}
+
+void Platform::requestVulkanDeviceExtensions() {
+  constexpr std::string_view kHdrMetadata = "VK_EXT_hdr_metadata";
+  QByteArray value = qgetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  const QByteArray name(kHdrMetadata.data(), static_cast<qsizetype>(kHdrMetadata.size()));
+  if (value.split(';').contains(name)) {
+    return;
+  }
+  if (!value.isEmpty()) {
+    value += ';';
+  }
+  value += name;
+  qputenv("QT_VULKAN_DEVICE_EXTENSIONS", value);
 }
 
 }  // namespace ovt::app

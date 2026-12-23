@@ -23,8 +23,6 @@ constexpr std::array<uint32_t, 64> kRound = {
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
 
-constexpr uint64_t kHashedPrefix = uint64_t{1} << 20U;  // 1 MiB
-
 std::array<uint8_t, 8> le64(uint64_t v) {
   std::array<uint8_t, 8> out{};
   for (size_t i = 0; i < out.size(); ++i) {
@@ -95,13 +93,11 @@ std::array<uint8_t, 32> Sha256::finish() {
   return out;
 }
 
-std::array<uint8_t, 32> source_hash(const io::RandomAccessFile& file) {
-  const io::FileInfo& info = file.info();
+std::array<uint8_t, 32> source_hash_of(std::span<const uint8_t> prefix, uint64_t size, int64_t mtime_ns) {
   Sha256 sha;
-  const auto prefix = file.view(0, static_cast<size_t>(std::min(info.size, kHashedPrefix)));
-  sha.update(prefix.bytes);
-  sha.update(le64(info.size));
-  sha.update(le64(static_cast<uint64_t>(info.mtime_ns)));
+  sha.update(prefix.first(static_cast<size_t>(std::min<uint64_t>(prefix.size(), kHashedPrefix))));
+  sha.update(le64(size));
+  sha.update(le64(static_cast<uint64_t>(mtime_ns)));
   return sha.finish();
 }
 

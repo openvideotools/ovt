@@ -37,8 +37,17 @@
 class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
  public:
   std::atomic<bool> hold{false};
+  std::atomic<int> calls{0};                // analyses started (tst_block_samples.qml)
+  std::atomic<std::uint32_t> last_mask{0};  // the plane_stage_mask of the last one
+
+  ovt_status analyse_with_planes(int decode_index, std::uint32_t mask, ovt_Job* job,
+                                 std::vector<std::uint8_t>& out) override {
+    last_mask = mask;
+    return analyse(decode_index, job, out);
+  }
 
   ovt_status analyse(int decode_index, ovt_Job* job, std::vector<std::uint8_t>& out) override {
+    ++calls;
     while (hold.load()) {
       if (ovt_job_is_cancelled(job) != 0) {
         return OVT_E_CANCELLED;
@@ -114,6 +123,8 @@ class Setup : public QObject {
   // the first job running until releaseAnalysis().
   void attachAnalysis(bool hold) {
     analyzer_.hold = hold;
+    analyzer_.calls = 0;
+    analyzer_.last_mask = 0;
     const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
     const int host_id = qmlTypeId("OvtStudio", 1, 0, "AnalysisHost");
     auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id);
@@ -122,7 +133,18 @@ class Setup : public QObject {
     }
   }
   void releaseAnalysis() { analyzer_.hold = false; }
+  int analysisCalls() const { return analyzer_.calls; }
+  int lastPlaneMask() const { return static_cast<int>(analyzer_.last_mask.load()); }
+  // Called by tst_block_samples.qml: the store of the B side (Dual view), over its own fake analyzer.
+  QObject* attachBStore() {
+    const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
+    auto* jobs = engine_->singletonInstance<ovt::app::JobsModel*>(jobs_id);
+    b_store_ = std::make_unique<ovt::app::FrameAnalysisStore>(jobs, &b_analyzer_, QStringLiteral("test/analysis-b"));
+    QQmlEngine::setObjectOwnership(b_store_.get(), QQmlEngine::CppOwnership);
+    return b_store_.get();
+  }
   void detachAnalysis() {
+    b_store_.reset();
     analyzer_.hold = false;
     const int jobs_id = qmlTypeId("OvtStudio", 1, 0, "JobsModel");
     const int host_id = qmlTypeId("OvtStudio", 1, 0, "AnalysisHost");
@@ -175,6 +197,8 @@ class Setup : public QObject {
   }
 
   FakeAnalyzer analyzer_;
+  FakeAnalyzer b_analyzer_;
+  std::unique_ptr<ovt::app::FrameAnalysisStore> b_store_;
   QTemporaryDir config_dir_;
   QQmlEngine* engine_ = nullptr;
   ovt::app::StreamIndexModel index_model_;

@@ -7,6 +7,7 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <unistd.h>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -32,6 +33,7 @@ OVT_RULE7(ovt_ColorDescription, 44);
 OVT_RULE7(ovt_HdrMeasurement, 280);
 OVT_RULE7(ovt_JobProgress, 40);
 OVT_RULE7(ovt_HrdOptions, 24);
+OVT_RULE7(ovt_DecoderOptions, 16);  // WI-1.507d, #1207
 OVT_RULE7(ovt_BdResult, 96);
 OVT_RULE7(ovt_MapView, 24);
 OVT_RULE7(ovt_PlanePair, 88);
@@ -42,6 +44,7 @@ OVT_RULE7(ovt_MetricPlanes, 128);
 #undef OVT_RULE7
 // Frozen because embedded by value (rule 7): ovt_ColorDescription and ovt_PlaneView inside ovt_Picture.
 static_assert(offsetof(ovt_Picture, opaque) == 224, "ovt_Picture.opaque stays the last member");
+static_assert(offsetof(ovt_DecoderOptions, decoder_id) == 8, "ovt_DecoderOptions.decoder_id at offset 8 (#1207)");
 static_assert(sizeof(ovt_status) == sizeof(int), "ovt_status is a plain C enum");
 
 namespace {
@@ -59,7 +62,8 @@ std::string json() {
 
 // A file that exists, for a call that succeeds through the boundary guard.
 std::filesystem::path existing_file() {
-  const auto path = std::filesystem::temp_directory_path() / "ovt_c_api_abi_test.bin";
+  const auto path =
+      std::filesystem::temp_directory_path() / ("ovt_c_api_abi_test_" + std::to_string(::getpid()) + ".bin");
   std::ofstream(path, std::ios::binary) << "ovt";
   return path;
 }

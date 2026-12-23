@@ -71,8 +71,10 @@ OVT_1.0 {
     ovt_decoder_id;
     ovt_decoder_next;
     ovt_decoder_open;
+    ovt_decoder_open_ex;
     ovt_decoder_open_with;
     ovt_decoder_seek;
+    ovt_fb_structural_diff;
     ovt_fb_to_json;
     ovt_file_close;
     ovt_file_display_name;

@@ -17,7 +17,12 @@ Local run (2026-11-16, cloud container, Ubuntu 24.04, lavapipe, system libplaceb
 
 ## Test 2: `SdrPng8` with BT.2390 vs the mpv reference (`imgdiff.py --mode hdr-parity`)
 
-**Deferred to WI-1.575** (#637 item 5). The mpv `gpu-next` references of chapter 14 §14.4.15
+**Automated by WI-1.575**: `render_test_parity: SdrPng8 of pq_patches_1000 f0 matches mpv (WI-1.412 AT2)` in
+`render/tests/test_render_parity.cpp` decodes `tests/corpora/patterns/pq_patches_1000.mp4` frame 0, exports `SdrPng8`
+with BT.2390 and compares it with the mpv reference `tests/golden/render/syn_pat_pq_patches_1000_f0_sdr.png` (p99
+ΔE_ITP ≤ 1.0, mean ≤ 0.3; measured 0.0 on lavapipe, `docs/acceptance/wi/WI-1.575.md`). The history below is kept.
+
+Originally deferred to WI-1.575 (#637 item 5). The mpv `gpu-next` references of chapter 14 §14.4.15
 (`tests/corpora/render-ref/*.png`) are produced by `tests/oracles/mpv_capture.py` of WI-1.575, which depends on this work
 item, so no reference exists yet. WI-1.575's parity suite exports through `SdrPng8` and runs this comparison.
 

@@ -44,8 +44,13 @@ struct HostOptions {
   uint8_t prefer_hw = OVT_PLAYBACK_SOFTWARE;  // OVT_PLAYBACK_SOFTWARE / PREFER_HW / REQUIRE_HW
   uint32_t hw_mask = OVT_PLAYBACK_HW_ALL;     // the paths a named decoder id allows
   bool want_dav1d = false;                    // ovt_decoder_open_with("dav1d"): AV1 only
+  bool skip_film_grain = false;               // OVT_FILM_GRAIN_SKIP (WI-1.507d, #1207): AV1 only, a no-op elsewhere
   int threads = 0;                            // 0 = libavcodec's choice
 };
+
+// True when `table` declares OVT_PLAYBACK_CAP_NO_FILM_GRAIN: its struct_size covers `caps` (a v1 table's does not) and
+// the bit is set (chapter 7 §7.6.3, WI-1.507d, #1207).
+[[nodiscard]] bool table_can_skip_film_grain(const ovt_PlaybackDecoderApi& table) noexcept;
 
 // Parses an ovt_decoder_open_with() id ("ffmpeg", "ffmpeg:hevc_videotoolbox", "dav1d") for a stream of `codec`
 // (ovt.fb.Codec). False when the id is unknown or names another codec.
@@ -84,6 +89,7 @@ class PlaybackHost {
   ovt_status push_units(std::span<const uint32_t> units, uint32_t decode_index, HostError* err);
   ovt_status unit_bytes(uint32_t unit, std::vector<uint8_t>* out, HostError* err);
   ovt_status pull_ready(HostError* err);
+  ovt_status end_of_stream(HostError* err) const;
   [[nodiscard]] int resolve_decode_index(const ovt_PlaybackFrame& frame) const noexcept;
   [[nodiscard]] bool wrap(const ovt_PlaybackFrame& frame, int decode_index, ovt_Picture** out);
   void drop_ready() noexcept;
@@ -111,6 +117,11 @@ class PlaybackHost {
   uint32_t pushed_since_rap_ = 0;
   uint32_t rejected_since_rap_ = 0;
   uint32_t emitted_since_rap_ = 0;
+  // §7.6.3 end of stream (#1190): access units pushed since the table last output a frame (dropped ones included),
+  // the rejected ones among them, and the decode index of the first.
+  uint32_t pushed_since_output_ = 0;
+  uint32_t rejected_since_output_ = 0;
+  int first_since_output_ = -1;
   // §7.6.3 colour merge (WI-2.172): the stream's container and VUI colour, absent when unknown.
   std::optional<ovt_ColorDescription> container_color_;
   std::optional<ovt_ColorDescription> vui_color_;

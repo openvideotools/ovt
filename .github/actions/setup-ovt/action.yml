@@ -36,6 +36,18 @@ outputs:
   tp-key:
     description: Cache key of the third_party install prefix, so that a job can save it early (see the prefix cache step).
     value: ${{ steps.tpkey.outputs.key }}
+  save-vcpkg:
+    description: "'true' when this run may save the vcpkg binary cache (see the cache save policy step)."
+    value: ${{ steps.savepolicy.outputs.vcpkg }}
+  save-tp:
+    description: "'true' when this run may save third_party install prefix caches."
+    value: ${{ steps.savepolicy.outputs.tp }}
+  save-qt:
+    description: "'true' when this run may save Qt caches."
+    value: ${{ steps.savepolicy.outputs.qt }}
+  save-gradle:
+    description: "'true' when this run may save the Gradle cache."
+    value: ${{ steps.savepolicy.outputs.gradle }}
 
 runs:
   using: composite
@@ -205,8 +217,46 @@ runs:
           !third_party/vcpkg/downloads/tools
         key: ${{ steps.vcpkg-checkout.outputs.tool-key }}
 
+    # Which of the caches below this run may save. A pull request's cache is scoped to refs/pull/<n>/merge, which no
+    # other branch can read, so its save only helps that PR's own reruns. When main's entry has been evicted, every
+    # open PR used to save its own copy of the same key (Qt 0.3-1.4 GB, third_party prefixes up to 0.4 GB), which
+    # evicted more of main's entries: the cold-cache loop of #1009. Pushes, schedules and manual runs save as before;
+    # a pull request saves an entry only when it changes the files that entry's key hashes (a pin bump keeps its
+    # prefix for its reruns). Unknown (the base commit cannot be fetched) means save, the old behaviour.
+    - name: Cache save policy
+      id: savepolicy
+      shell: bash
+      env:
+        EVENT: ${{ github.event_name }}
+        BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      run: |
+        all() { for c in vcpkg tp qt gradle; do echo "$c=$1" >> "$GITHUB_OUTPUT"; done; }
+        if [ "$EVENT" != pull_request ]; then all true; exit 0; fi
+        if [ -z "$BASE_SHA" ] || ! git fetch --quiet --no-tags --depth=1 origin "$BASE_SHA"; then
+          echo "::warning::cannot fetch the base commit; this pull request saves its caches"
+          all true
+          exit 0
+        fi
+        # Pathspecs are a superset of each key's hashFiles() patterns (`*` also matches `/` here).
+        changed() { git diff --quiet "$BASE_SHA" HEAD -- "$@" && echo false || echo true; }
+        {
+          echo "vcpkg=$(changed vcpkg.json third_party/vcpkg-triplets third_party/vcpkg-overlays)"
+          echo "tp=$(changed third_party/VERSIONS.md 'third_party/*.cmake' third_party/patches 'plugins/*/patches/*')"
+          echo "qt=$(changed tools/install_qt.py)"
+          echo "gradle=$(changed android/gradle/wrapper/gradle-wrapper.properties android/gradle/libs.versions.toml 'android/*.gradle.kts')"
+        } | tee -a "$GITHUB_OUTPUT"
+
     - name: vcpkg binary cache
+      if: steps.savepolicy.outputs.vcpkg == 'true'
       uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: build/vcpkg-archives
+        key: vcpkg-${{ runner.os }}-${{ inputs.triplet }}-${{ hashFiles('vcpkg.json', 'third_party/vcpkg-triplets/**', 'third_party/vcpkg-overlays/**') }}
+        restore-keys: vcpkg-${{ runner.os }}-${{ inputs.triplet }}-
+
+    - name: vcpkg binary cache (restore only)
+      if: steps.savepolicy.outputs.vcpkg != 'true'
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: build/vcpkg-archives
         key: vcpkg-${{ runner.os }}-${{ inputs.triplet }}-${{ hashFiles('vcpkg.json', 'third_party/vcpkg-triplets/**', 'third_party/vcpkg-overlays/**') }}
@@ -218,7 +268,7 @@ runs:
       run: echo "key=tp-${{ runner.os }}-${{ runner.environment == 'github-hosted' && 'hosted' || runner.name }}-${{ inputs.preset }}-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}" >> "$GITHUB_OUTPUT"
 
     - name: third_party install prefix cache
-      id: tpcache
+      if: steps.savepolicy.outputs.tp == 'true'
       uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: build/third_party/${{ inputs.preset }}
@@ -226,6 +276,13 @@ runs:
         # prefix holds CMake build trees (CMakeCache.txt names the checkout directory), which CMake refuses to
         # reuse from another runner's workspace (the Mini's runners are actions-runner, -runner-2, ...). Hosted runners
         # all use the same workspace path but a different runner.name per job, so they share one `hosted` entry.
+        key: ${{ steps.tpkey.outputs.key }}
+
+    - name: third_party install prefix cache (restore only)
+      if: steps.savepolicy.outputs.tp != 'true'
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: build/third_party/${{ inputs.preset }}
         key: ${{ steps.tpkey.outputs.key }}
 
     - name: third_party downloads cache
@@ -281,27 +338,72 @@ runs:
       shell: bash
       run: echo "CCACHE_DIR=$(dirname "$RUNNER_WORKSPACE")/.ccache" >> "$GITHUB_ENV"
 
+    # The Mac's release build is link-bound: ThinLTO code generation runs again in each of ~170 links, and ccache does
+    # not cover it. cmake/OvtCompilerFlags.cmake passes -cache_path_lto to Apple's linker when this variable is set,
+    # so a link whose inputs did not change reuses the last one's code generation; the linked output is the same.
+    # Per runner, beside the ccache; trimmed to 4 GB (oldest files first) before each job, so the Mini holds at most
+    # 3 x 5 GB ccache + 3 x 4 GB here. A release or signing build must never set OVT_THINLTO_CACHE_DIR.
+    - name: ThinLTO link cache (per self-hosted runner)
+      if: runner.environment == 'self-hosted' && runner.os == 'macOS'
+      shell: bash
+      run: |
+        dir="$(dirname "$RUNNER_WORKSPACE")/.thinlto-cache"
+        mkdir -p "$dir"
+        limit=$((4 * 1024 * 1024)) # KiB
+        used=$(du -sk "$dir" | cut -f1)
+        if [ "$used" -gt "$limit" ]; then
+          # Keep the newest 3 GB, delete the rest. The cache is one flat directory of files; /bin/bash 3.2 and BSD
+          # stat on the Mini (no mapfile, no find -printf).
+          keep=$((3 * 1024 * 1024 * 1024))
+          total=0
+          ls -t "$dir" | while read -r f; do
+            total=$((total + $(stat -f %z "$dir/$f")))
+            if [ "$total" -gt "$keep" ]; then rm -rf "${dir:?}/$f"; fi
+          done
+        fi
+        echo "ThinLTO cache $dir: $(du -sh "$dir" | cut -f1)"
+        echo "OVT_THINLTO_CACHE_DIR=$dir" >> "$GITHUB_ENV"
+
     - name: ccache day
       id: ccacheday
       shell: bash
       run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
 
+    # On the self-hosted Mac the per-runner directory persists between jobs, so it is the cache: no GitHub cache round
+    # trip (the restore found nothing there anyway), and every job, pull requests included, writes to it. Until
+    # 2026-12-22 every Mini build compiled all ~4 250 files with 0 hits: ccache-action writes read_only=true into the
+    # directory's ccache.conf for a job that does not save (any PR), never writes it back, and the conf persists, so
+    # the cache stayed read-only and empty. 5 GB per runner holds the release, debug (coverage) and asan trees.
+    # A release or signing build must not compile through this shared local cache: run it with CCACHE_DISABLE=1 or
+    # on a clean runner.
     - name: ccache
       uses: hendrikmuhs/ccache-action@63069e3931dedbf3b63792097479563182fe70d1 # v1.2.18
       with:
         key: ccache-${{ runner.os }}-${{ inputs.preset }}-${{ steps.ccacheday.outputs.day }}
         restore-keys: ccache-${{ runner.os }}-${{ inputs.preset }}-
         append-timestamp: false
-        save: ${{ github.event_name != 'pull_request' }}
-        max-size: 1G
+        restore: ${{ runner.environment != 'self-hosted' }}
+        save: ${{ github.event_name != 'pull_request' && runner.environment != 'self-hosted' }}
+        max-size: ${{ runner.environment == 'self-hosted' && '5G' || '1G' }}
 
     - name: ccache settings
       shell: bash
-      run: ccache --set-config=compiler_check=content
+      env:
+        SELF_HOSTED: ${{ runner.environment == 'self-hosted' }}
+      run: |
+        ccache --set-config=compiler_check=content
+        if [ "$SELF_HOSTED" = true ]; then ccache --set-config=read_only=false; fi
 
     - name: Qt cache
-      if: inputs.qt == 'true'
+      if: inputs.qt == 'true' && steps.savepolicy.outputs.qt == 'true'
       uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+      with:
+        path: ${{ runner.temp }}/Qt
+        key: qt-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}
+
+    - name: Qt cache (restore only)
+      if: inputs.qt == 'true' && steps.savepolicy.outputs.qt != 'true'
+      uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: ${{ runner.temp }}/Qt
         key: qt-${{ runner.os }}-6.8.3-${{ hashFiles('tools/install_qt.py') }}

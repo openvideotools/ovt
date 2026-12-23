@@ -9,8 +9,10 @@
 //
 //   Vulkan (Linux)  Interop::VulkanSharedDevice: libplacebo imports Qt's VkDevice; Qt wraps the VkImage.
 //   Metal (macOS)   Interop::MetalTexture: the surface exports an id<MTLTexture>; Qt wraps it.
+//   GLES (Android)  Interop::GlTexture: the surface draws on a context shared with Qt's and fences the texture name
+//                   Qt wraps (picture_host_android.h, WI-A.403).
 //   anything else   Interop::None: the surface renders on its own device and the renderer uploads a CPU copy (no
-//                   zero-copy row exists for it in phase 1; Android's GlTexture host is WI-A.403).
+//                   zero-copy row exists for it in phase 1).
 //
 // NATIVE mode (WI-1.463, §10.1.2): with a NativeSurfaceHost attached, the renderer follows the host's target: it calls
 // VideoSurface::retarget() with the host's child-window target (macOS: the CAMetalLayer) and from then on renders and
@@ -38,13 +40,15 @@
 
 #include "native_surface_host.h"
 #include "picture_frame.h"
+#include "picture_overlays.h"
 
 namespace ovt::app {
 
 // What the renderer last reported to the item (copied in QQuickRhiItemRenderer::synchronize, when the GUI thread
 // is blocked).
 struct PictureHostStats {
-  QString interop;      // "vulkan-shared-device", "metal-texture", "cpu-copy" or "" before the first frame
+  QString interop;      // "vulkan-shared-device", "metal-texture", "gl-texture", "cpu-copy" or "" before the
+                        // first frame
   QString error;        // VideoSurface::last_error() or the renderer's own reason; "" when none
   bool native = false;  // the surface presents to the NativeSurfaceHost's target (WI-1.463)
   QString encoding;     // VideoSurface::active_encoding(): "Srgb8", "ScRgbLinear16F", "Pq10", "Hlg10"; "" before
@@ -98,6 +102,9 @@ class PictureHost : public QQuickRhiItem {
   // overlay passes (OverlayConfig.probe_x/y, selection_rect; chapter 10 §10.5.6 pass 12, WI-2.436, issue #650).
   Q_PROPERTY(QPoint probe READ probe WRITE set_probe NOTIFY viewChanged)
   Q_PROPERTY(QRect selectionRect READ selection_rect WRITE set_selection_rect NOTIFY viewChanged)
+  // The overlay snapshot source (a PictureOverlayFeed, WI-2.481b): the active mode's OverlayConfig and the on-screen
+  // frame's FrameAnalysis, drawn with the probe and selection above. Null = probe and selection only.
+  Q_PROPERTY(QObject* overlaySource READ overlay_source WRITE set_overlay_source NOTIFY overlaySourceChanged)
   // Renderer state for the status strip and the tests.
   Q_PROPERTY(QString interop READ interop NOTIFY statsChanged)
   Q_PROPERTY(QString lastError READ last_error NOTIFY statsChanged)
@@ -159,6 +166,11 @@ class PictureHost : public QQuickRhiItem {
 
   [[nodiscard]] bool has_picture() const noexcept { return frame_ != nullptr; }
 
+  [[nodiscard]] QObject* overlay_source() const { return overlay_object_; }
+  // `source` must be a QObject that is also an OverlaySnapshotSource and has a snapshotChanged() signal; anything
+  // else clears the source.
+  void set_overlay_source(QObject* source);
+
   // ---- Compare (slot B) ------------------------------------------------------------------------------------------
   [[nodiscard]] int compare_kind() const noexcept { return compare_kind_; }
   void set_compare_kind(int kind);
@@ -216,6 +228,7 @@ class PictureHost : public QQuickRhiItem {
   void pictureChanged();
   void statsChanged();
   void nativeHostChanged();
+  void overlaySourceChanged();
   void followChanged();
 
  protected:
@@ -264,6 +277,9 @@ class PictureHost : public QQuickRhiItem {
   QPoint probe_{-1, -1};
   QRect selection_rect_;
   PictureHostStats stats_;
+  QPointer<QObject> overlay_object_;
+  OverlaySnapshotSource* overlay_source_ = nullptr;
+  QMetaObject::Connection overlay_connection_;
   QPointer<NativeSurfaceHost> native_host_;
   QMetaObject::Connection native_target_connection_;
   QMetaObject::Connection native_refresh_connection_;

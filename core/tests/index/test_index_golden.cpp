@@ -131,7 +131,9 @@ Bytes index_section5(const Bytes& stream) {
       stream, 0, ovt::syntax::kNoContainerSample, ovt::syntax::ObuSpanKind::Section5Stream,
       [&b](const ovt::syntax::ScannedUnit& u) { b.add_unit(input_of(u)); },
       [&b](const ovt::syntax::ScanDiagnostic& d) { b.add_scan_diagnostic(d); });
-  return b.finish(kHash);
+  const flatbuffers::DetachedBuffer finished = b.finish(kHash);
+  Bytes index(finished.data(), finished.data() + finished.size());
+  return index;
 }
 
 // libaom frame_type (0 KEY, 1 INTER, 2 INTRA_ONLY, 3 S_FRAME) as the index names it.
@@ -228,7 +230,9 @@ Bytes index_h265(const Bytes& stream) {
   idx::StreamIndexBuilder b(idx::BuilderOptions{fb::Codec::H265});
   ovt::syntax::scan_annexb(stream, 0, ovt::syntax::kNoContainerSample,
                            [&b](const ovt::syntax::ScannedUnit& u) { b.add_unit(input_of(u)); });
-  return b.finish(kHash);
+  const flatbuffers::DetachedBuffer finished = b.finish(kHash);
+  Bytes index(finished.data(), finished.data() + finished.size());
+  return index;
 }
 
 // nal_unit_type of the first VCL unit of frame `f`; 64 when it has none.

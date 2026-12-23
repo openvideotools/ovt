@@ -18347,8 +18347,8 @@
       "sha256": "4e829985a09b466dfde7b0d6f2b2e2707b1030ef80f8c1de4a2043248088d49e",
       "size_bytes": 167230,
       "files": {
-        "syn_av1_422_profile2.ivf": "04ef510873e0e1c49cb2282044a58644cbb0bae9dba040b6bddd39aa01650d72",
-        "syn_av1_444_profile1.ivf": "4e829985a09b466dfde7b0d6f2b2e2707b1030ef80f8c1de4a2043248088d49e"
+        "syn_av1_444_profile1.ivf": "4e829985a09b466dfde7b0d6f2b2e2707b1030ef80f8c1de4a2043248088d49e",
+        "syn_av1_422_profile2.ivf": "85c05bf189c92e36d5aaa5bebec71c31d55911098cc188d321022461840c28d5"
       }
     },
     {

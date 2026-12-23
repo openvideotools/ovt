@@ -131,6 +131,7 @@ struct OvtRun {
   std::vector<OvtPicture> pictures;
   std::string sequence_md5;
   std::string decoder_id;
+  std::string corrupt;  // ovt_decoder_next's OVT_E_CORRUPT error (DEC-PLAY-0001), empty when the stream played out
 };
 
 struct ReleasePicture {
@@ -168,10 +169,16 @@ class OvtDecode {
   [[nodiscard]] bool supported() const { return decoder_ != nullptr; }
   [[nodiscard]] std::string id() const { return ovt_decoder_id(decoder_); }
 
-  /// The next output picture, or nullptr at the end of the stream.
-  PicturePtr next() {
+  /// The next output picture, or nullptr at the end of the stream. With `corrupt`, OVT_E_CORRUPT (the decoder output
+  /// nothing since the random access point, #1190) ends the stream and leaves the error there.
+  PicturePtr next(std::string* corrupt = nullptr) {
     ovt_Picture* raw = nullptr;
-    check(ovt_decoder_next(decoder_, &raw), "ovt_decoder_next");
+    const ovt_status st = ovt_decoder_next(decoder_, &raw);
+    if (st == OVT_E_CORRUPT && corrupt != nullptr) {
+      *corrupt = ovt_last_error_json();
+      return nullptr;
+    }
+    check(st, "ovt_decoder_next");
     return PicturePtr(raw);
   }
 
@@ -197,7 +204,7 @@ std::optional<OvtRun> run_ovt(const std::filesystem::path& path) {
   OvtRun run;
   run.decoder_id = dec.id();
   dt::SequenceMd5 sequence;
-  while (const PicturePtr pic = dec.next()) {
+  while (const PicturePtr pic = dec.next(&run.corrupt)) {
     if (pic->hw_decoded != 0) {
       throw std::runtime_error("the software path returned a hardware picture");
     }
@@ -355,7 +362,12 @@ int run(const Args& args) {
 
   bool equal = false;
   std::optional<size_t> k;
-  if (!ref_sequence.empty()) {
+  if (!ovt->corrupt.empty()) {
+    // OVT_E_CORRUPT: no picture came out. Equal only to an FFmpeg reference that decodes no frame either (a stream
+    // this libavcodec cannot decode, e.g. 12-bit luma with 8-bit chroma); a package hash or list always differs.
+    std::cout << name << ": ovt_decoder_next returned OVT_E_CORRUPT: " << ovt->corrupt << "\n";
+    equal = ref_sequence.empty() && ref_frames.empty() && ref_kind.starts_with("FFmpeg");
+  } else if (!ref_sequence.empty()) {
     equal = ovt->sequence_md5 == ref_sequence;
   } else {
     k = first_frame_difference(ovt->pictures, ref_frames);

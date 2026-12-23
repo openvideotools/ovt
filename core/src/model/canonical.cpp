@@ -794,7 +794,7 @@ std::string indexed(const std::string& path, std::size_t index) {
 
 class Differ {
  public:
-  Differ(const reflection::Schema& schema, Budget& budget, std::vector<std::string>& out)
+  Differ(const reflection::Schema& schema, Budget& budget, std::vector<DiffEntry>& out)
       : schema_(schema), budget_(budget), out_(out) {}
 
   // NOLINTNEXTLINE(misc-no-recursion): bounded by the schema, the verifier depth and the nested-buffer limit
@@ -842,15 +842,15 @@ class Differ {
 
   const reflection::Schema& schema_;
   Budget& budget_;
-  std::vector<std::string>& out_;
+  std::vector<DiffEntry>& out_;
   FieldOrder field_order_;
   int nesting_ = 0;  ///< nested-buffer levels above the tables being compared
 
   static std::string presence(bool present) { return present ? "<present>" : "<absent>"; }
 
   void report(const std::string& path, const std::string& a, const std::string& b) {
-    out_.push_back(path + ": " + a + " != " + b);
-    budget_.charge(out_.back().size());
+    budget_.charge(path.size() + a.size() + b.size() + 6);  // the length of the structural_diff() line
+    out_.push_back(DiffEntry{path, a, b});
   }
 
   void compare(const std::string& path, const reflection::Type& type, bool element, const Scalar& a, const Scalar& b) {
@@ -1059,8 +1059,8 @@ std::vector<std::uint8_t> canonicalize(std::span<const std::uint8_t> buffer, Sch
   return Canonicalizer(*resolved.schema, budget).finish(*resolved.root, copy, identifier, {});
 }
 
-std::vector<std::string> structural_diff(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b,
-                                         SchemaId schema, std::string_view root_table) {
+std::vector<DiffEntry> structural_diff_entries(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b,
+                                               SchemaId schema, std::string_view root_table) {
   const auto resolved = resolve(schema, root_table, "structural_diff");
   const AlignedCopy ca(a);
   const AlignedCopy cb(b);
@@ -1070,11 +1070,20 @@ std::vector<std::string> structural_diff(std::span<const std::uint8_t> a, std::s
   if (!verifies(*resolved.schema, *resolved.root, cb)) {
     throw std::invalid_argument("structural_diff: buffer B is not a valid " + std::string(root_table));
   }
-  std::vector<std::string> out;
+  std::vector<DiffEntry> out;
   Budget budget(ca.size() + cb.size(), "structural_diff");
   Differ(*resolved.schema, budget, out)
       .tables(*resolved.root, *flatbuffers::GetAnyRoot(ca.data()), *flatbuffers::GetAnyRoot(cb.data()), {});
   return out;
+}
+
+std::vector<std::string> structural_diff(std::span<const std::uint8_t> a, std::span<const std::uint8_t> b,
+                                         SchemaId schema, std::string_view root_table) {
+  std::vector<std::string> lines;
+  for (auto& e : structural_diff_entries(a, b, schema, root_table)) {
+    lines.push_back(std::move(e.path) + ": " + e.a + " != " + e.b);
+  }
+  return lines;
 }
 
 }  // namespace ovt::model

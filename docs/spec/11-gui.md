@@ -87,7 +87,7 @@ Rules:
 
 | Menu | Items (shortcut) |
 |---|---|
-| **File** | Open… (Ctrl+O) · Open Reference… (Ctrl+Shift+O, sets role `reference`) · Open Recent ▸ · New Window (Ctrl+N) · Save Project (Ctrl+S) · Save Project As… · Close File (Ctrl+W) · Export ▸ {Frame as PNG (SDR/HDR)…, Plane as PGM/Y4M…, Statistics CSV…, Metrics CSV/JSON…, Syntax as JSON…, Container as JSON…, Selected Unit bytes…} · Quit (Ctrl+Q; macOS: app menu) |
+| **File** | Open… (Ctrl+O) · Open Reference… (Ctrl+Shift+O, sets role `reference`) · Open Recent ▸ · New Window (Ctrl+N) · Save Project (Ctrl+S) · Save Project As… · Close File (Ctrl+W) · Extract… (WI-2.492) · Export ▸ {Frame as PNG (SDR/HDR)…, Plane as PGM/Y4M… (WI-2.488b), Statistics CSV…, FrameAnalysis… (FB/JSON/YUView CSV/MV CSV, WI-2.492), Diagnostics… (JSON/CSV, WI-2.492), Metrics CSV/JSON… (WI-3.450), Syntax as JSON…, Container as JSON…, Selected Unit bytes…} · Quit (Ctrl+Q; macOS: app menu) |
 | **Edit** | Copy (Ctrl+C: context-dependent — selected node as text, hex selection as bytes, block as JSON) · Copy as JSON (Ctrl+Shift+C) · Find… (Ctrl+F, in focused panel) · Go to… (Ctrl+G: frame / time / byte offset / unit index) · Preferences… (Ctrl+,) |
 | **View** | Layout ▸ {Analyze, Syntax, Quality, HDR, Compare, Save current…, Manage…} · Panels ▸ (checkable list of all 19) · Picture only (Ctrl+Shift+F) · Dual view (Ctrl+D, checkable; Arrangement ▸ Horizontal/Vertical) · Full screen (F) · Decode order / Display order (O) · Zoom ▸ {In (+), Out (−), Fit (R), 100 % (Ctrl+1), 200 % (Ctrl+2), 400 % (Ctrl+4)} · Plane ▸ {YUV (1), Y (2), U (3), V (4), Gray (5)} · HDR output (Ctrl+H, checkable) · HDR monitor window (checkable, desktop only; WI-1.463b) · Theme ▸ {System, Light, Dark} |
 | **Overlays** | Modes F1–F12 (§11.4.2) · Toggles: Picture (P), Info labels (I), Grid (G), Motion vectors (M), Heatmap (T), Legend (L), Hex/Dec (H / D) · Heatmap colour map ▸ · Colour-blind-safe palette (checkable) |
@@ -155,7 +155,7 @@ JSON, UTF-8, schema `docs/spec/schemas/ovtproj.schema.json` (JSON Schema 2020-12
 }
 ```
 
-Rules: paths are stored relative when under the project directory; on load, missing files raise a per-file error state (§11.7) but the project still opens. `source_hash` mismatch → warning "file changed since project was saved" (cache invalid). Autosave to `<name>.ovtproj.autosave` every 60 s when dirty; offered for recovery on next start.
+`panel_state` sections (#1227): one object per panel under a snake_case key chosen by the panel; `overlay_modes` is `OverlayModes::toJson()` (§11.4.2) and `dual` is `DualViewController::toJson()` of the one Picture panel that is not a monitor window — if several attach, the last to attach owns it (no merge); unknown sections are kept and written back unchanged (WI-2.491). Rules: paths are stored relative when under the project directory; on load, missing files raise a per-file error state (§11.7) but the project still opens. `source_hash` mismatch → warning "file changed since project was saved" (cache invalid). Autosave to `<name>.ovtproj.autosave` every 60 s when dirty; offered for recovery on next start.
 
 ---
 
@@ -210,7 +210,7 @@ Common rules for every panel: (a) title bar with name, context menu (Detach / Cl
 **Zoom/pan rules.** Zoom levels: fit, then powers of two 1/32 … 64 (ViewState.zoom = device px per luma sample). Wheel zooms about the cursor (the image point under the cursor stays fixed: `pan' = ix − (px − w/2)/zoom'`); `+`/`−` zoom about the viewport centre; `R` fit; `Ctrl+1/2/4` = 100/200/400 %; double-click resets to fit. Drag with left button on empty area (or middle button/Space+drag) pans; pan clamps so ≥ 64 device px of picture stay visible. Pan/zoom are shared between A and B when "Lock pan/zoom" is on (default).
 **Plane selector.** `1–5` keys (YUV, Y, U, V, Gray = `plane_mode` 0–4) / segmented control → `ViewState.plane_mode`; Stage combo (visible when a `FrameAnalysis` with planes exists) chooses `PlaneStage` (Reconstruction default; Prediction, Residual (shown signed: mid-grey = 0), PreDeblock, PreSaoOrCdef, PreLoopRestoration) — Residual/Coefficients use a diverging LUT option.
 **Compare modes.** Compare combo / `C` cycles Single → Side by side → Split V → Split H → Overlay → Difference → Flicker (requires B: a file with role `reference`/`distorted` or "Picture ▸ Set as B from memory" which snapshots the current frame as B). Split divider draggable; Overlay alpha slider; Difference gain combo and false-colour toggle; the status strip shows region PSNR (`Measurements.region_psnr`).
-**Dual view (FR-GUI-021, phase 2).** View ▸ Dual view (`Ctrl+D`; arrangement Horizontal/Vertical) replaces the single Picture with two `VideoSurface` instances hosted by two `PictureHost` items in one panel: A left/top, B right/bottom, each with its own `ViewState` and `OverlayConfig` and its own `FrameAnalysis` overlays (B's analysis is requested from B's stream). A **sync set** {frame, zoom, pan, plane mode, overlay mode} is synchronised by default; each item is unlockable from a padlock row in the panel header (`Platform`-independent; persisted in `panel_state.dual.locks`). While locked, input on either surface writes `ViewState`/`SelectionModel` for both; unlocked properties diverge and the status strip shows both values. B's frame follows `SelectionB` (§11.4.1). The compare modes below remain available in single-surface mode only (Compare and Dual view are mutually exclusive; switching to Dual view sets `CompareMode::Single`). NATIVE HDR mode uses the first surface only; the second surface stays EMBEDDED (SDR badge). Delivered by WI-2.489.
+**Dual view (FR-GUI-021, phase 2).** View ▸ Dual view (`Ctrl+D`; arrangement Horizontal/Vertical) replaces the single Picture with two `VideoSurface` instances hosted by two `PictureHost` items in one panel: A left/top, B right/bottom, each with its own `ViewState` and `OverlayConfig` and its own `FrameAnalysis` overlays (B's analysis is requested from B's stream). With one file open, B is the active file again — a second view of the same stream, so two frames of one stream can be compared once the frame lock is off; with two or more files B is the first file other than the active one, reference/distorted first, and when B's file becomes the active one B moves to the next other file or shares A. B uses the application's `AnalysisHost` store when it shows the same stream and its own store otherwise, never a second store on the same analyzer (#1121). A **sync set** {frame, zoom, pan, plane mode, overlay mode} is synchronised by default; each item is unlockable from a padlock row in the panel header (`Platform`-independent; persisted in `panel_state.dual.locks` once WI-2.491 wires `panel_state` into `Project`, #1121; `panel_state.dual` belongs to the one Picture panel that is not a monitor window, and when several attach the last to attach owns it, #1227). While locked, input on either surface writes `ViewState`/`SelectionModel` for both; unlocked properties diverge and the status strip shows both values. B's frame follows `SelectionB` (§11.4.1). The compare modes below remain available in single-surface mode only (Compare and Dual view are mutually exclusive; switching to Dual view sets `CompareMode::Single`). NATIVE HDR mode uses the first surface only; the second surface stays EMBEDDED (SDR badge). Delivered by WI-2.489 (controller) and WI-2.489b (panes); B from a second file by WI-2.486b.
 **Overlay toggles.** `P` picture on/off (overlays over a flat `#202020`), `I` labels, `G` grid, `M` motion vectors, `T` heatmap, `L` legend; the Mode combo selects the F1–F12 preset (§11.4.2). Each toggle maps to `OverlayLayer` bits (§11.4.2 table).
 **HDR toggle.** `Ctrl+H`/toolbar: requests NATIVE mode (Chapter 10 R-ARCH-2). Disabled with tooltip = `DisplayCaps.reason` when not capable. The tone-map/gamut/clip controls live in the HDR panel (§11.3.14).
 **Pixel probe.** Hover shows the read-out in the status bar; `Ctrl+click` (or long-press on touch) **pins** the probe (crosshair at the pixel; `OverlayConfig.probe_x/y`; the Selection Info panel shows the full `Pick` incl. nits/xy; `Esc` unpins). Pinned probes survive panning.
@@ -224,7 +224,7 @@ Common rules for every panel: (a) title bar with name, context menu (Detach / Cl
 **Purpose.** Explain the colours/shapes of the active overlay mode; configure heatmap range and LUT.
 **Data source.** `ovt_render_legend(OverlayConfig)` (Chapter 10 WI-2.439), `OverlayConfig`.
 **Layout.** Vertical list `[swatch] name` (swatch kinds: fill, line, arrow, hatch); below, for heatmaps: LUT combo (viridis, cividis, turbo, jet, hot), range mode (auto / fixed with two spin boxes), gradient bar with min/max/unit labels (e.g. `QP 22 … 40`, `bits 64 … 8192 (log)`), alpha slider.
-**Interactions.** Clicking a legend entry toggles that layer; hovering highlights blocks of that class on the Picture (sets `OverlayConfig::highlight_class`, chapter 10 §10.2.5; the fill passes dim other classes to 20 %, chapter 10 WI-2.431b; until that lands the hover state lives in the app's `OverlayModes`, #1034).
+**Interactions.** Clicking a legend entry toggles that layer; hovering highlights blocks of that class on the Picture (sets `OverlayConfig::highlight_class`, chapter 10 §10.2.5; the fill passes dim other classes to 20 %, chapter 10 WI-2.431b, PR #1123; the hover state lives in the app's `OverlayModes`, #1034).
 **States.** Hidden when no overlays; shows "Analysis pending" when the mode needs block data that is missing.
 **Performance.** Trivial.
 
@@ -462,9 +462,9 @@ See §11.8.
 
 **Data source.** `ovt_index_hrd_trace(stream, &opts, &buf)` → `HrdTrace` (chapter 7 §7.8; one `HrdPoint` per access unit in decode order with `init_arrival_time_90k`, `final_arrival_time_90k`, `removal_time_90k`, fullness in bits, plus `cpb_size_bits`, `bit_rate_bps` and the `DEC-HRD-0010` overflow / `DEC-HRD-0011` underflow diagnostics). Computed once per stream as a job (§11.7); `HrdModel` caches it.
 
-**Layout.** Header row: `sched_sel_idx` combo, NAL/VCL HRD toggle (only the types the stream signals), CBR/VBR and low-delay badges. Body: a Qt Graphs 2D line chart, x = time (seconds, from `removal_time_90k`), y = CPB fullness in bits with a dashed horizontal line at `cpb_size_bits`; a vertical cursor at the current frame's access unit; underflow/overflow events as red markers (`#E53935`) with the diagnostic text as tooltip. Footer: fullness at the cursor in bits and as % of `CpbSize`.
+**Layout.** Header row: `sched_sel_idx` combo, NAL/VCL HRD toggle (only the types the stream signals), CBR/VBR and low-delay badges. Body: a 2D line chart (QtQuick.Shapes — a `PathPolyline` for the curve, a dashed `ShapePath` for `CpbSize`, items for the cursor and markers, so the panel exists on every Qt the app builds with and shares one coordinate system with the markers; Qt Graphs is optional in the build, `OVT_STUDIO_GRAPHS`, and is not used here, #1137), x = time (seconds, from `removal_time_90k`), y = CPB fullness in bits with a dashed horizontal line at `cpb_size_bits`; a vertical cursor at the current frame's access unit; underflow/overflow events as red markers (`#E53935`) with the diagnostic text as tooltip. Footer: fullness at the cursor in bits and as % of `CpbSize`.
 
-**Interactions.** Click on the curve → `Selection.frame` of the nearest access unit; double-click on a red marker → seek to that access unit and select its diagnostic in Diagnostics. Streams without HRD parameters show the empty state "No HRD parameters in this stream".
+**Interactions.** Click on the curve → `Selection.frame` of the nearest access unit; double-click on a red marker → seek to that access unit; the trace's `DEC-HRD-0010`/`DEC-HRD-0011` diagnostics are published to the Diagnostics panel. Selecting the matching Diagnostics row is an open follow-up (#1137): it waits for a row-selection API on `DiagnosticsModel` and a frame location on core `Diagnostic`s. Streams without HRD parameters show the empty state "No HRD parameters in this stream".
 
 **States.** Computing (progress band), empty (no HRD), error (diagnostic row). Delivered by WI-4.470.
 
@@ -496,7 +496,9 @@ struct SelectionState {
 };
 ```
 
-API: `setFrame(FrameId, origin)`, `setBlock(block_id, level, origin)`, `setMv`, `setUnit`, `setSample`, `setBytes`, `setField(unit_index, path, bit_range, origin)`, `setProbe`, `setRect`, `clearBlock()`, `clear()`; one signal `changed(SelectionChange mask)` with bits {Frame, Block, Mv, Unit, Sample, Bytes, Field, Probe, Rect, Order}. Derived fields are filled by the model itself (never by panels): setting `frame` fills `unit_index` = first VCL unit of the frame and `sample_index` from it; setting `unit_index` fills `frame` (if VCL), `byte_range = file_span`, `sample_index`; setting `field` fills `byte_range` by the RBSP→raw algorithm (§11.3.5); setting `sample_index` fills `byte_range` and `frame`; setting `block` clears `mv_index`; setting `frame` to a different frame clears `block_id`, `mv_index`, `probe` **unless** "lock pixel selection" is on (probe kept). Changes are applied synchronously; panels react in slots connected to `changed` and MUST ignore changes whose `origin` is themselves.
+API: `setFrame(FrameId, origin)`, `setBlock(block_id, level, origin)`, `setMv`, `setUnit`, `setSample`, `setBytes`, `setField(unit_index, path, bit_range, origin)`, `setContainerField(path, file_bits, origin)`, `setProbe`, `setRect`, `clearBlock()`, `clear()`; one signal `changed(SelectionChange mask)` with bits {Frame, Block, Mv, Unit, Sample, Bytes, Field, Probe, Rect, Order}. Derived fields are filled by the model itself (never by panels): setting `frame` fills `unit_index` = first VCL unit of the frame and `sample_index` from it; setting `unit_index` fills `frame` (if VCL), `byte_range = file_span`, `sample_index`; setting `field` fills `byte_range` by the RBSP→raw algorithm (§11.3.5); setting `sample_index` fills `byte_range` and `frame`; setting `block` clears `mv_index`; setting `frame` to a different frame clears `block_id`, `mv_index`, `probe` **unless** "lock pixel selection" is on (probe kept). Changes are applied synchronously; panels react in slots connected to `changed` and MUST ignore changes whose `origin` is themselves.
+
+**Container fields (#704, #1258).** A container (box) field adds no `SelectionState` member: it is `unit_index == −1` with a non-empty `field_path`, a non-empty `byte_range` and a non-empty `bit_range`, where `bit_range` counts from bit 0 of the file (`BoxNode.file_span.offset * 8 + Field.span.bit_offset`). `bit_range` is unit-relative when `unit_index ≥ 0` and file-absolute when `containerField` is true; it is meaningless otherwise. The one predicate is `SelectionModel::is_container_field()` (QML `Selection.containerField`, a read-only property notified on `changed`): true iff `unit_index == −1 && !field_path.isEmpty() && bit_range.bit_length > 0 && byte_range.length > 0`; panels and models test that property and never re-derive it. `setContainerField(path, file_bits, origin)` sets `unit_index = −1`, `sample_index = −1`, `field_path = path`, `bit_range = file_bits` and `byte_range` to the bytes covering the bits (`[⌊bit_offset / 8⌋, ⌈(bit_offset + bit_length) / 8⌉)`); it leaves `frame`, `block_id`, `level`, `mv_index`, `probe` and `selection_rect` untouched (selecting a box field does not move the picture); the mask follows `diff()`; an empty path or `bit_length == 0` is a no-op. `setField` with `unit_index < 0` is a no-op (no commit, no signal), so only `setContainerField` produces the container shape. Every other setter goes through the unit derivation, which clears `field_path` and `bit_range`, so `setFrame`, `setUnit`, `setSample` and `setBytes` end a container field. Hex (FR-GUI-015): when `containerField` is true, `HexModel` switches from Unit scope to file-offset scope and highlights `bit_range` directly as file bits (first byte `bit_offset / 8`, last byte `(bit_offset + bit_length − 1) / 8`, the usual edge masks, no EPB mapping); a Hex click in that mode still calls `setBytes`, which ends the container field. **Path grammar:** box fourccs joined by `/`, `[k]` (0-based) only where siblings share the fourcc, then the `Field.name` chain with the same `[k]` rule for repeated field names inside a box (`moov/trak[1]/tkhd/duration`; a lone `trak` is written `trak`; `trak[0]` is accepted on reading). Paths are produced in that canonical form everywhere: Selection, Diagnostics `box …` locations, `.ovtproj` `box.path` and chapter 14 §14.10 `box-tree`. Readers also accept an explicit `[0]` on a fourcc that occurs once (chapter 8 `BoxTree::find` writes `moov/trak[0]/…`): `trak` and `trak[0]` name the same box.
 
 **Who updates on what:**
 
@@ -507,7 +509,7 @@ API: `setFrame(FrameId, origin)`, `setBlock(block_id, level, origin)`, `setMv`, 
 | MV | — | arrow highlight | — | — | — | — | MV row | — | ref frame highlight | — | — | — | — |
 | Unit | (VCL) frame | (VCL) frame | tree for unit | band + scroll | row | Samples row | — | — | — | — | — | (SEI) row | — |
 | Bytes | — | — | deepest field covering | highlight | containing unit | containing box | — | — | — | — | — | — | — |
-| Field | — | — | row | bits | — | (container field) row | — | — | — | — | — | — | — |
+| Field | — | — | row | bits (file-absolute for a container field) | — | (container field) row | — | — | — | — | — | — | — |
 | Sample | frame | frame | — | bytes | units of sample | Samples row | — | — | — | — | — | — | — |
 | Probe / Rect | — | crosshair / rect | — | — | — | — | probe values | hover cell | — | scope Selection | — | — | — |
 | Order toggle | re-sort axis | — | — | — | — | — | — | — | row mode | — | plot x | — | labels |
@@ -516,7 +518,7 @@ Compare (B side): a second, read-only `SelectionState` `SelectionB` is derived, 
 
 ### 11.4.2 Overlay modes (F1–F12) and letter toggles
 
-A **mode** is a preset of `OverlayConfig` (layers, heatmap source, label content, stage). Letter toggles modify the active preset (changes persist per mode in `panel_state`).
+A **mode** is a preset of `OverlayConfig` (layers, heatmap source, label content, stage). Letter toggles modify the active preset (changes persist per mode in `panel_state.overlay_modes`, the `OverlayModes::toJson()` object, #1227; the `Project` round trip is wired by WI-2.491, #1121).
 
 | Key | Mode | `layers` | `heatmap` | `label` | Stage |
 |---|---|---|---|---|---|
@@ -619,6 +621,8 @@ Hit targets ≥ 24×24 dip on desktop, ≥ 48×48 dip on touch (§11.5). Gesture
 
 Manifest essentials: `android:resizeableActivity="true"`, `android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode"` (no Activity restart on resize/rotation), `<meta-data android:name="WindowManagerPreference:FreeformWindowSize" android:value="maximize"/>`, `<meta-data android:name="WindowManagerPreference:FreeformWindowOrientation" android:value="landscape"/>` (ChromeOS defaults), `android:colorMode="hdr"`, `<uses-feature android:name="android.hardware.touchscreen" android:required="false"/>`, `<uses-feature android:name="android.software.leanback" android:required="false"/>`, intent filters for `video/*`, `application/octet-stream` with extensions `.mp4 .mov .m4v .ivf .obu .h264 .264 .h265 .hevc .y4m .yuv .ovtproj`, `ACTION_VIEW` + `ACTION_SEND` (share-to).
 
+**Back** (#1252, WI-A.453d). `MainActivity` registers one AndroidX `OnBackPressedCallback` (the `OnBackPressedDispatcher` serves predictive back on API 33+ and the classic key below); `android:enableOnBackInvokedCallback="true"` is set explicitly in the manifest. Its `isEnabled` follows the QML property `AndroidShell.backConsumable`, true while a QML `Popup`/`Menu`/`Dialog` is open (the `Overlay.overlay` child count the §11.5.5 popup rule watches) or the two-pane drawer is open; Back then goes to `AndroidShell.handleBack()`, which closes the topmost popup, menu or dialog, or else the drawer (predictive-back progress is not animated in phase 1; the callback commits only on `handleOnBackPressed`, a cancelled gesture does nothing). With nothing open the callback is disabled and the system handles Back: on Android 12+ a task-root launcher Activity moves to the background with the predictive back-to-home animation; on API 28–30 the callback stays enabled and calls `moveTaskToBack(true)` so every version behaves the same. Jobs, the open project and the selection survive and return from recents unchanged; `finish()` is never the result of Back (so §11.5.7's `onDestroy`/`isFinishing` job cancellation is not triggered by it).
+
 ### 11.5.2 Layouts by width (smallest-width breakpoints; `Platform.widthDp`)
 
 | Width | Layout | Panels |
@@ -705,7 +709,7 @@ Core handles (`ovt_File`, `ovt_Container`, `ovt_Stream`, caches) are owned by a 
 
 - **Welcome page** (shown in the Center area when no file is open): big "Open file… (Ctrl+O)" and "Open project…", drag-and-drop zone ("Drop a video, elementary stream or .ovtproj"), Recent files (name, path/URI, codec, last opened) with pin/remove, "Sample streams" (at most 5 entries tagged `fast` with a URL from the corpus manifest, smallest first; the manifest is read from `OVT_CORPORA_MANIFEST`, else `<application dir>/../share/ovt/corpora/manifest.json`, and the list is empty when absent; a consent dialog showing size, SPDX id and licence text and the URL is shown every time and emits `sampleConsented(id)`; the download itself is a later WI; the Open buttons trigger `file.open` / `file.openProject` and are disabled until the file-open WI enables them), and a three-line "How it works" (Timeline → Picture → Syntax/Hex) with the keyboard map link.
 - **First run**: a one-time, dismissible banner "ovt-studio sends no data anywhere: no telemetry, no crash reporter." On Android an additional banner explains SAF file access and the cache location.
-- **Panel empty states** (one sentence each, `qsTr`): Timeline "Open a file to see its frames."; Picture (file open, nothing decoded yet) "Decoding first frame…"; Syntax "Select a unit in the Unit list or a frame."; Hex "Select bytes, a unit, a box or a syntax field."; Container "This file has no container (elementary stream)."; Selection Info "Click a block in the Picture (analysis required: press A)."; Block Samples "Select a block."; Ref graph "Index in progress…"; Statistics "No analysed frames in scope — press A."; Metrics "Open a reference (Ctrl+Shift+O) or run a no-reference metric."; HDR "SDR content — measurements use 203 cd/m² reference white."; Display Capabilities (never empty); Diagnostics "No diagnostics."; Bookmarks "Press B to bookmark the current frame."
+- **Panel empty states** (one sentence each, `qsTr`): Timeline "Open a file to see its frames."; Picture (file open, nothing decoded yet) "Decoding first frame…"; Syntax "Select a unit in the Unit list or a frame."; Hex "Select bytes, a unit, a box or a syntax field."; Container: "Open a file to see its boxes." with no file open, "Reading the box tree…" while the tree loads, the `last_error` text when the tree failed to load (a failure is never shown as "no container"), and "This file has no container (elementary stream)." only when the container has no boxes (#1258); Selection Info "Click a block in the Picture (analysis required: press A)."; Block Samples "Select a block."; Ref graph "Index in progress…"; Statistics "No analysed frames in scope — press A."; Metrics "Open a reference (Ctrl+Shift+O) or run a no-reference metric."; HDR "SDR content — measurements use 203 cd/m² reference white."; Display Capabilities (never empty); Diagnostics "No diagnostics."; Bookmarks "Press B to bookmark the current frame."
 - **Second file opened while one is open**: dialog "Open as: [Replace] [Reference (B), current becomes distorted] [Distorted (A), current becomes reference] [New window]". Replace keeps one file with role `single`.
 
 ---
@@ -835,15 +839,45 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Size:** M (was S; step 4 and AT3 added by #848).
 **Notes / pitfalls:** unit types are shown with their spec names (`nal_unit_type` names, OBU type names). The search job reuses the WI-1.504 engine; do not write a second expression parser: move `cli/src/syntax_filter.{h,cpp}` (`SyntaxFilter`, §12.2.3.2) to a place `app/` can link (for example `core/src/syntax/filter/` behind the C++ API, or a small shared library under `cli/`) and switch the Syntax panel's own `name op literal` comparison parser (WI-1.457 part b, #867) to it in the same PR.
 
-### WI-1.460 — Container tree panel with derived tabs
-**Goal:** §11.3.7.
+### WI-1.460 — Container tree panel with derived tabs (part a, §16.2.6)
+**Goal:** §11.3.7. Split for size on 2026-12-22/23 (§16.2.6) into four parts, in order: part a (this block) is step 1 and the shell registration — the lazy box tree, `ContainerPanel.qml` with the tree only (no tab bar) and the `StreamSession` container hook that replaces the "not available yet" placeholder; it has no acceptance test of its own (the model and QML tests cover it). WI-1.460b is steps 2 and 4 (field table, the selection convention for container fields, Hex bit highlighting, the hex and payload buttons) and owns acceptance test 2. WI-1.460c is the first half of step 3 (Tracks, Samples, Edit list and Fragments tabs) and owns acceptance test 1. WI-1.460d is the second half of step 3 plus step 5 (Encryption and HDR tabs, search, the context menu and Validate).
 **Depends on:** WI-1.452, WI-1.218, WI-1.219, WI-1.220, WI-1.221, WI-1.223 (container derived views).
 **Produces:** `app/src/models/{container_tree_model,field_table_model,sample_table_model,edit_list_model,fragment_model,encryption_model}.{h,cpp}`, `app/qml/panels/ContainerPanel.qml`, `app/qml/panels/container/{Tracks,Samples,EditList,Fragments,Encryption,Hdr}Tab.qml`, `app/tests/models/test_container_tree_model.cpp`.
 **Interface:** §11.3.7; `ovt_container_expand`; `Selection.setBytes/setSample/setField`.
 **Steps:** 1. Lazy tree with `ovt_container_expand`. 2. Field table. 3. Tabs Tracks/Samples/Edit list/Fragments/Encryption/HDR. 4. Hex links. 5. Validate action.
 **Acceptance tests:** 1. Given `syn_mp4_frag_cmaf` (chapter 14 §14.3.3 recipe 21), When the Container panel opens, Then Fragments lists every `moof` with correct base decode times. 2. Given the Container tree, When `tkhd.duration` is clicked, Then Hex highlights the field's bytes.
-**Size:** L.
+**Size:** L (umbrella; part a ≈ M).
 **Notes / pitfalls:** expansion is lazy (FR-GUI-013 analogue for boxes); never walk the whole `mdat`.
+
+### WI-1.460b — Container panel: field table, selection convention and hex links (part b of WI-1.460, §16.2.6)
+**Goal:** WI-1.460 steps 2 and 4: the field table of §11.3.7, the selection convention for container fields (#1258), Hex bit highlighting of the selected field, and the hex and payload buttons.
+**Depends on:** WI-1.460.
+**Produces:** `app/src/models/field_table_model.{h,cpp}`, the field table, hex and payload buttons in `app/qml/panels/ContainerPanel.qml`, their cases in `app/tests/models/test_container_tree_model.cpp`.
+**Interface:** §11.3.7; §11.3.5 (Hex); `Selection.setBytes/setField`.
+**Steps:** 1. Field table. 2. Selection convention and Hex bit highlighting. 3. Hex and payload buttons.
+**Acceptance tests:** 1. Given the Container tree, When `tkhd.duration` is clicked, Then Hex highlights the field's bytes (WI-1.460 AT2, moved here by the split).
+**Size:** M.
+**Notes / pitfalls:** the selection convention for container fields is ruled in #1258 (Reviewer D); cite it with a `SPEC-ASSUMPTION` until folded.
+
+### WI-1.460c — Container panel: Tracks, Samples, Edit list and Fragments tabs (part c of WI-1.460, §16.2.6)
+**Goal:** The first half of WI-1.460 step 3: the Tracks, Samples, Edit list and Fragments tabs of §11.3.7 over the derived views of WI-1.218 to WI-1.223.
+**Depends on:** WI-1.460b.
+**Produces:** `app/src/models/{sample_table_model,edit_list_model,fragment_model}.{h,cpp}`, `app/qml/panels/container/{Tracks,Samples,EditList,Fragments}Tab.qml`, their cases in `app/tests/models/test_container_tree_model.cpp`.
+**Interface:** §11.3.7; `Selection.setSample`.
+**Steps:** 1. Tracks and Samples tabs. 2. Edit list tab. 3. Fragments tab.
+**Acceptance tests:** 1. Given `syn_mp4_frag_cmaf` (chapter 14 §14.3.3 recipe 21), When the Container panel opens, Then Fragments lists every `moof` with correct base decode times (WI-1.460 AT1, moved here by the split).
+**Size:** M.
+**Notes / pitfalls:** the tabs read the derived views lazily per track; never walk the whole `mdat`.
+
+### WI-1.460d — Container panel: Encryption and HDR tabs, search, context menu and Validate (part d of WI-1.460, §16.2.6)
+**Goal:** The second half of WI-1.460 step 3 plus step 5: the Encryption and HDR tabs, box search, the context menu (Copy JSON, Export box bytes, Show in Hex) and the Validate action of §11.3.7.
+**Depends on:** WI-1.460c.
+**Produces:** `app/src/models/encryption_model.{h,cpp}`, `app/qml/panels/container/{Encryption,Hdr}Tab.qml`, the search field, context menu and Validate action in `app/qml/panels/ContainerPanel.qml`, their cases in `app/tests/models/test_container_tree_model.cpp`.
+**Interface:** §11.3.7.
+**Steps:** 1. Encryption and HDR tabs. 2. Search. 3. Context menu. 4. Validate.
+**Acceptance tests:** none yet — the owner proposes one or two (a `spec-question` issue or the PR body) before starting this part; they are folded in by the next amendment pass.
+**Size:** M.
+**Notes / pitfalls:** no acceptance test is inherited from WI-1.460; do not start without proposing one.
 
 ### WI-1.461 — Stream Info panel
 **Goal:** §11.3.8 summary.
@@ -954,7 +988,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Depends on:** WI-2.480, WI-2.431, WI-2.432, WI-2.433, WI-2.434, WI-2.435, WI-2.436, WI-2.439.
 **Produces:** `app/src/overlay_modes.{h,cpp}` (presets, toggles, the Legend data model), `app/tests/models/test_overlay_modes.cpp`; `app/qml/panels/LegendPanel.qml` moved to WI-2.481d (§16.2.6 size cap, PR #1036).
 **Interface:** §11.4.2 table → `OverlayConfig` (chapter 10 §10.2.3); `ovt_render_legend`.
-**Steps:** 1. Preset table. 2. Letter toggles with per-mode persistence. 3. Legend data model bound to `ovt_render_legend` (the `LegendPanel.qml` view with its shell, CMake and accessibility lines is WI-2.481d). 4. Highlight-class hover (app-side state; `OverlayConfig::highlight_class` and the render-side dimming are WI-2.431b, #1034). The `K` toggle sets `OverlayModes.cvdPalette`; the render side of `OverlayConfig::cvd_palette` (chapter 10 §10.2.5) is WI-2.481c.
+**Steps:** 1. Preset table. 2. Letter toggles with per-mode persistence. 3. Legend data model bound to `ovt_render_legend` (the `LegendPanel.qml` view with its shell, CMake and accessibility lines is WI-2.481d). 4. Highlight-class hover (app-side state; `OverlayConfig::highlight_class` and the render-side dimming are WI-2.431b, landed in PR #1123, #1034). The `K` toggle sets `OverlayModes.cvdPalette`; the render side of `OverlayConfig::cvd_palette` (chapter 10 §10.2.5) is WI-2.481c.
 **Acceptance tests:** 1. Given an analysed frame, When `F3` then `M` are pressed, Then `layers` has no `Mv*` bits, and When `M` is pressed again, Then they are restored. 2. Given an analysed HEVC or AV1 frame, When `F5` is pressed, Then the legend shows the QP gradient 0–51 for HEVC and 0–255 for AV1.
 **Size:** M.
 **Notes / pitfalls:** presets are data, not code paths; a mode the plugin cannot serve shows "n/a (plugin)" instead of an empty picture. This WI ends at `OverlayConfig`: handing `OverlayModes.config()` and the current frame's `FrameAnalysis` to `PictureHost` so the presets draw is WI-2.481b (#1052); until it lands F1–F10 select a preset and a legend but the picture shows no block overlays. **Size-cap split (PR #1036 comment 7669815241, §16.2.6, coordinator ruling 2026-12-13):** the render-side `cvd_palette` change is WI-2.481c and `LegendPanel.qml` (view, `overlay_legend` shell registration, CMake and accessibility scan entry) is WI-2.481d; the Legend data model, acceptance tests 1 and 2, the corpus tests and the pending Mini record stay here. WI-2.481 is Done when parts c and d are too; WI-2.481b (#1052) is the separate plumbing gap WI.
@@ -965,7 +999,7 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Produces:** overlay wiring in `app/src/picture_host.cpp` (drops its "No FrameAnalysis reaches the Picture panel yet" note), `app/tests/models/test_picture_overlays.cpp`.
 **Interface:** §11.2 Picture panel data source; chapter 10 §10.2.5 `OverlayBuilder`/`OverlayConfig`; WI-2.480 `FrameAnalysisStore::get`/`arrived`; WI-2.481 `OverlayModes.config()`.
 **Steps:** 1. Subscribe to `OverlayModes` config changes and `FrameAnalysisStore::arrived` for the on-screen `FrameId`. 2. On either, `request(frame)` when missing (pending band) else build + `set_overlays`; the host's draw-time fields are merged after the build so they never enter the cache key. 3. Clear overlays on frame change until the new frame's analysis is present (keep the picture). 4. Tests with a fake store and a recorded `set_overlays` call.
-**Acceptance tests:** 1. Given an analysed frame and `F3` pressed, When the frame is shown, Then `VideoSurface::set_overlays` receives a set whose `OverlayConfig` equals `OverlayModes.config()` with the host's probe/selection fields merged (`test_picture_overlays`). 2. Given a frame whose `FrameAnalysis` is missing, When an overlay mode is active, Then the "analysis pending" band of §11.3.2 shows, `request(frame)` is issued once, and the overlays appear on `arrived(frame)` without a further user action. 3. Given overlays shown, When `F1` (picture only) is pressed, Then `set_overlays` is called with an empty set within one frame.
+**Acceptance tests:** 1. Given an analysed frame and `F3` pressed, When the frame is shown, Then `VideoSurface::set_overlays` receives a set whose `OverlayConfig` equals `OverlayModes.config()` with the host's probe/selection fields merged (`test_picture_overlays`). 2. Given a frame whose `FrameAnalysis` is missing, When an overlay mode is active, Then the "analysis pending" band of §11.3.2 shows, `request(frame)` is issued once, and the overlays appear on `arrived(frame)` without a further user action. 3. Given overlays shown, When `F11` (Plain picture, §11.4.2) is pressed, Then `set_overlays` is called with an empty set within one frame (#1102: F1 is Coding flow per FR-GUI-008; the earlier `F1` here was a slip).
 **Size:** M.
 **Notes / pitfalls:** a gap WI, not a split: WI-2.481 keeps its scope (presets, toggles, Legend data model, model bindings) and its acceptance tests (ruling on #1052, 2026-12-13); the size-cap parts of WI-2.481 are WI-2.481c and WI-2.481d below. Dual view (WI-2.489) repeats this per `PictureHost`.
 
@@ -1068,7 +1102,17 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Steps:** 1. Mode cycling and combo. 2. Divider/alpha/gain controls. 3. `SelectionB` derivation including the manual-offset rule (§11.4.1). 4. Memory snapshot. 5. "Find first mismatch" toolbar action (FR-PLN-009): run the core compare job (chapter 9 §9.3.3) as a cancellable job, post `VQ-DIFF-0001`, and jump to the frame with the probe pinned at (x, y).
 **Acceptance tests:** 1. Given A and B open, When `C` is pressed 6 times, Then modes cycle in the documented order (script). 2. Given Split mode, When the divider is dragged to 25 %, Then `CompareMode.split_position == 0.25 ± 0.01`. 3. Given `src_1080p_8bit` as A and `syn_metrics_1080p_bitflip_f37` as B (chapter 14 §14.3.3 recipe 52), When "Find first mismatch" runs, Then `VQ-DIFF-0001` reports frame 37, plane Y, (611, 203) with the values recorded in `tests/corpora/compare_expected.json`, `Selection.frame.display_index == 37` and the probe is pinned at (611, 203). 4. Given a manual offset of +3 and B shorter than A by 2 frames, When A's last frame is selected, Then `SelectionB` is empty and Selection Info's B column shows `—`.
 **Size:** M.
-**Notes / pitfalls:** compare modes are single-surface only; entering Dual view (WI-2.489) resets the mode to `Single`.
+**Notes / pitfalls:** compare modes are single-surface only; entering Dual view (WI-2.489) resets the mode to `Single`. Deferred from this WI (#1121): `CompareController::setFileB` (B from a second open file) and the `aFrameCount`/`bFrameCount` feed are WI-2.486b; until then `SelectionB` uses its fallback (the same display index, or the manual offset).
+
+### WI-2.486b — Compare slot B from a second file: `CompareController::setFileB` (follow-up to WI-2.486, §16.2.6)
+**Goal:** Wire `CompareController::setFileB` so slot B can be a second open file (reference/distorted first, §11.3.2), feed `aFrameCount`/`bFrameCount` from the two streams, and make `SelectionB` (§11.4.1) derive from B's own frame count and offset instead of its same-display-index fallback (#1121).
+**Depends on:** WI-2.486, WI-2.490.
+**Produces:** the `setFileB` path in `app/src/compare_controller.{h,cpp}`, the frame-count feed from `StreamSessions`, tests in `app/tests/models/test_compare_controller.cpp`.
+**Interface:** WI-2.486 Interface line; `SelectionB` (§11.4.1); `StreamSessions` (WI-2.490).
+**Steps:** 1. `setFileB(fileId)` and the active-file rule of §11.3.2. 2. `aFrameCount`/`bFrameCount` from the sessions. 3. `SelectionB` derivation uses them. 4. Tests.
+**Acceptance tests:** 1. Given two files open with B shorter by 2 frames and a manual offset of +3, When A's last frame is selected, Then `SelectionB` is empty and Selection Info's B column shows `—` (WI-2.486 acceptance test 4, now against a real second file). 2. Given B set from a second file, When the active file is switched to B's file, Then B moves to the next other file or shares A (§11.3.2).
+**Size:** S.
+**Notes / pitfalls:** split out of WI-2.486 by #1121 (reviewer D): WI-2.486 and WI-2.489 both left `setFileB` unwired.
 
 ### WI-2.487 — Bookmarks & Comments panel
 **Goal:** §11.3.17 with anchors and timeline markers.
@@ -1080,25 +1124,76 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Size:** S.
 **Notes / pitfalls:** anchors reference `decode_index`, which is stable across order toggles.
 
-### WI-2.488 — Export menu (PNG/PGM/Y4M/CSV/JSON/unit bytes) and Copy-as-JSON everywhere
-**Goal:** File ▸ Export items wired to Chapter 10 exports and core exporters; `Ctrl+Shift+C` in all panels.
+### WI-2.488 — Export menu (PNG/PGM/Y4M/CSV/JSON/unit bytes) (part a, §16.2.6, #1238)
+**Goal:** File ▸ Export items wired to Chapter 10 exports and core exporters: Frame as PNG (SDR/HDR), Statistics CSV (the panel's own core CSV exporter), Syntax as JSON and Container as JSON (`ovt_fb_to_json(pretty = 1)` of the current unit's `ovt_stream_unit_syntax` buffer, root `SyntaxNode`, and of `ovt_container_tree`, root `ContainerTree`; no §12.1.4 envelope), Selected Unit bytes; Plane as PGM/Y4M visible and disabled (tooltip "needs WI-2.488b"); Metrics CSV/JSON disabled until WI-3.450 step 6.
+**Split (§16.2.6, #1238):** part a (this block) = steps 1–2; WI-2.488b = `ovt_picture_export_plane` and the Plane export; WI-2.488c = Copy-as-JSON in every panel; WI-2.492 = the Extract dialog and the FrameAnalysis/Diagnostics exports of FR-GUI-028; WI-2.524 owns `ovt stats` (§12.2.20) and the CLI-identical Statistics CSV. The FR-GUI-028 mapping of this row is partial.
 **Depends on:** WI-1.412 (PNG export), WI-0.088 (JSON exporter), WI-0.089 (YUView CSV exporter), WI-1.508 (`ovt extract` unit bytes), WI-2.485.
 **Produces:** `app/src/export_actions.{h,cpp}`, `app/qml/dialogs/ExportDialog.qml`, `app/tests/models/test_export_actions.cpp`.
-**Interface:** File ▸ Export items (§11.2.3); core exporters (`ovt_render_export_png`, `ovt_metrics_export_*`, JSON/CSV exporters of WI-0.088/WI-0.089).
-**Steps:** 1. Export dialog. 2. Per-item wiring. 3. Copy-as-JSON in every panel.
-**Acceptance tests:** 1. Given an HDR frame shown, When Export ▸ Frame as HDR PNG runs, Then the file validates (cICP present). 2. Given the Statistics panel, When CSV export runs, Then columns equal the panel table.
+**Interface:** File ▸ Export items (§11.2.3); core exporters (`ovt_render_export_png`, `ovt_fb_to_json`, the JSON/CSV exporters of WI-0.088/WI-0.089, `StatsAggregator::exportCsv` = the WI-0.089 YUView CSV until WI-2.524).
+**Steps:** 1. Export dialog. 2. Per-item wiring.
+**Acceptance tests:** 1. Given an HDR frame shown, When Export ▸ Frame as HDR PNG runs, Then the file validates (cICP present). 2. Given the Statistics panel, When File ▸ Export ▸ Statistics CSV runs, Then the file is byte-identical to the panel's own Export CSV of the same scope (the CLI-identity form of this test moved whole to WI-2.524 AT1, #1238).
 **Size:** S.
-**Notes / pitfalls:** the GUI never formats numbers for export itself; all exports call core exporters so CLI and GUI files are byte-identical.
+**Notes / pitfalls:** the GUI never formats numbers for export itself; all exports call core exporters, and where an `ovt` subcommand writes the same record through the same exporter the files are byte-identical (`ovt syntax`/`ovt probe` write `result` through the CLI's streaming `fb_json` printer, so no byte guarantee there, #1238).
 
-### WI-2.489 — Dual view (two `VideoSurface` instances, synchronised and unlockable)
-**Goal:** FR-GUI-021: two `PictureHost`/`VideoSurface` instances for slots A and B in one panel, horizontal or vertical, with frame, zoom, pan, plane mode and overlay mode synchronised by default and individually unlockable; B shows its own `FrameAnalysis` overlays.
-**Depends on:** WI-2.486 (compare controller, `SelectionB`), WI-2.481 (overlay modes), WI-1.405 (`PictureHost`).
-**Produces:** `app/src/dual_view_controller.{h,cpp}`, `app/qml/panels/DualViewPanel.qml`, `app/qml/controls/SyncLockRow.qml`, `app/tests/models/test_dual_view_controller.cpp`, `app/tests/scripts/test_dual_view.py`.
-**Interface:** §11.3.2 "Dual view"; `DualViewController { arrangement, locks{frame,zoom,pan,plane,overlay}, viewStateA/B, overlayA/B }`; `panel_state.dual`.
-**Steps:** 1. Second `PictureHost` + `VideoSurface` (EMBEDDED) and second `FrameAnalysisStore`. 2. Sync set propagation with per-property locks. 3. Padlock row and arrangement toggle (`Ctrl+D`). 4. Mutual exclusion with compare modes. 5. Persistence in `panel_state`.
-**Acceptance tests:** 1. Given `syn_metrics_1080p_pair` (chapter 14 §14.3.3) open in Dual view, When the left surface is panned by (100, 50) device px, Then the right surface's `ViewState.pan` changes identically; When "unlock pan" is enabled and the left surface is panned again, Then the right `pan` is unchanged (FR-GUI-021 acceptance). 2. Given Dual view with overlay unlocked, When `F3` is set on A and `F5` on B, Then the two surfaces show different overlays from their own `FrameAnalysis`. 3. Given Split compare active, When Dual view is enabled, Then `CompareMode == Single` and the Compare combo is disabled.
+### WI-2.488b — Plane export: `ovt_picture_export_plane` and Export ▸ Plane as PGM/Y4M (part b of WI-2.488, §16.2.6, #1238)
+**Goal:** Add `ovt_picture_export_plane(const ovt_Picture*, int plane, const char* format, const char* path)` to `ovt/decode.h` with exactly the §12.3.9 signature, exported per the `ovt_core.map` header rule; Y4M bytes follow the `ovt dump` rules of §12.2.6 (FFmpeg `yuv4mpeg` tags, `XCOLORRANGE=`, `XCSITING=`; one frame; `plane < 0` only), the header builder moves from `cli/src/output/y4m_writer.cpp` into core and the CLI calls it; PGM as chapter 10 §10.8 (`P5`, `maxval 2^bd−1`, big-endian when `bd > 8`); the Export ▸ Plane menu item is enabled.
+**Depends on:** WI-2.488, WI-2.171c (`ovt_Picture`), WI-1.507.
+**Produces:** `ovt_picture_export_plane` in `core/include/ovt/decode.h` and `core/src/decode/picture_export.cpp`, the Y4M header builder in core (`core/src/io/y4m_header.{h,cpp}` or a sibling) used by `cli/src/output/y4m_writer.cpp`, `core/tests/api/test_picture_export.cpp`, the enabled menu item in `app/src/export_actions.cpp`.
+**Interface:** §12.3.9 `ovt_picture_export_plane` (public C header addition: Fable reviewer, check-in item); §12.2.6 Y4M header rules; §10.8 PGM.
+**Steps:** 1. Move the Y4M header builder to core. 2. The entry point and its export. 3. Enable the menu item. 4. Tests.
+**Acceptance tests:** 1. Given a 10-bit decoded frame, When plane 0 is exported as `pgm`, Then the file is the `P5` header plus the big-endian samples of the decoded plane. 2. Given the same frame, When exported as `y4m` with `plane = −1`, Then the bytes equal `ovt dump --frames <i> --container y4m -o` of that frame.
+**Size:** S.
+**Notes / pitfalls:** one builder for both paths is the point of the item; do not re-implement the tag table in the app.
+
+### WI-2.488c — Copy-as-JSON in every panel (part c of WI-2.488, §16.2.6, #1238)
+**Goal:** `Ctrl+Shift+C` in all 19 panels per the §11.3 common rule (f): JSON from `ovt_fb_to_json` of the focused record, or a `syntax_subtree_json`-style helper where the focused row is not a whole table.
+**Depends on:** WI-2.488, WI-0.088.
+**Produces:** `app/src/copy_as_json.{h,cpp}`, the per-panel hooks, `app/tests/models/test_copy_as_json.cpp`.
+**Interface:** §11.3 common rule (f); `ovt_fb_to_json` (WI-0.088).
+**Steps:** 1. Shared helper. 2. Hook every panel's focused row. 3. Test over all panels.
+**Acceptance tests:** 1. Given a focused row in every panel, When `Ctrl+Shift+C` is pressed, Then the clipboard parses as JSON and round-trips through the record's schema.
+**Size:** S.
+**Notes / pitfalls:** panels whose rows are projections (Statistics bins, timeline points) copy the nearest whole record plus the projection fields.
+
+### WI-2.492 — Extract dialog and FrameAnalysis/Diagnostics exports (FR-GUI-028 remainder, #1238)
+**Goal:** File ▸ Extract… dialog exposing the FR-SYN-018 selectors (unit, frame, minimum CVS, RAPs) over `ovt_stream_extract`; Export ▸ FrameAnalysis (FlatBuffers/JSON/YUView CSV/MV CSV, byte-identical to `ovt analyze`) and Export ▸ Diagnostics (JSON/CSV).
+**Depends on:** WI-2.488, WI-2.521, WI-1.508b, WI-0.089.
+**Produces:** `app/qml/dialogs/ExtractDialog.qml`, `app/src/extract_actions.{h,cpp}`, the two Export entries in `app/src/export_actions.cpp`, `app/tests/models/test_extract_and_fa_export.cpp`.
+**Interface:** §11.2.3 File row entries; `ovt_stream_extract`, `ovt_stream_min_cvs_units` (§12.3.8); the `ovt analyze` exporters (WI-2.521, WI-0.089); `DiagnosticList` JSON/CSV.
+**Steps:** 1. Extract dialog over the selectors and `--to` framing. 2. FrameAnalysis export through the `ovt analyze` exporters. 3. Diagnostics export. 4. Byte-identity tests against the subcommands.
+**Acceptance tests:** 1. Given a frame `N`, When Extract… with minimum CVS runs, Then the written bytes equal `ovt extract --frames N`. 2. Given a frame range, When Export ▸ FrameAnalysis as YUView CSV runs, Then the file is byte-identical to `ovt analyze --format yuview` of the same range. 3. Given a file with diagnostics, When Export ▸ Diagnostics as JSON runs, Then the file parses as a `DiagnosticList` and lists every diagnostic the Diagnostics panel shows.
 **Size:** M.
-**Notes / pitfalls:** two surfaces double GPU memory — B uses the same decoder cache limits (§0.7.3); NATIVE HDR applies to A only; keep one `render()` per vsync for both surfaces.
+**Notes / pitfalls:** FR-GUI-028 is realised by WI-2.488, WI-2.488b/c, WI-2.492, WI-2.524 and, for metrics, WI-3.450 step 6.
+
+### WI-2.489 — Dual view (two `VideoSurface` instances, synchronised and unlockable) (part a, §16.2.6, PR #1122)
+**Goal:** FR-GUI-021 (part a: `DualViewController`, `StreamSession::releaseAnalysis` and the controller/session/decode-feed tests; the QML panes, `PictureDecodeFeed.fileId` and the interaction script are WI-2.489b): two `PictureHost`/`VideoSurface` instances for slots A and B in one panel, horizontal or vertical, with frame, zoom, pan, plane mode and overlay mode synchronised by default and individually unlockable; B shows its own `FrameAnalysis` overlays.
+**Depends on:** WI-2.486 (compare controller, `SelectionB`), WI-2.481 (overlay modes), WI-1.405 (`PictureHost`).
+**Produces:** `app/src/dual_view_controller.{h,cpp}`, `StreamSession::releaseAnalysis` in `app/src/stream_session.{h,cpp}`, `app/tests/models/test_dual_view_controller.cpp` and the session/decode-feed tests under `app/tests/` (part a); `app/qml/panels/DualViewPanel.qml`, `app/qml/controls/SyncLockRow.qml`, `app/tests/scripts/test_dual_view.py` moved to WI-2.489b.
+**Interface:** §11.3.2 "Dual view"; `DualViewController { arrangement, locks{frame,zoom,pan,plane,overlay}, viewStateA/B, overlayA/B }`; `panel_state.dual` (`DualViewController::toJson()/fromJson()` here; the `Project` round trip is WI-2.491, #1121).
+**Steps:** 1. Second `PictureHost` + `VideoSurface` (EMBEDDED) and second `FrameAnalysisStore`. 2. Sync set propagation with per-property locks. 3. Padlock row and arrangement toggle (`Ctrl+D`). 4. Mutual exclusion with compare modes. 5. `toJson()/fromJson()` of arrangement and locks (the `panel_state` round trip is WI-2.491, #1121).
+**Acceptance tests:** (tests 1–3 are delivered through the panes of WI-2.489b; part a covers sync-set propagation with per-property locks, slot-B selection and the JSON round trip in `test_dual_view_controller.cpp`) 1. Given `syn_metrics_1080p_pair` (chapter 14 §14.3.3) open in Dual view, When the left surface is panned by (100, 50) device px, Then the right surface's `ViewState.pan` changes identically; When "unlock pan" is enabled and the left surface is panned again, Then the right `pan` is unchanged (FR-GUI-021 acceptance). 2. Given Dual view with overlay unlocked, When `F3` is set on A and `F5` on B, Then the two surfaces show different overlays from their own `FrameAnalysis`. 3. Given Split compare active, When Dual view is enabled, Then `CompareMode == Single` and the Compare combo is disabled.
+**Size:** M.
+**Notes / pitfalls:** two surfaces double GPU memory — B uses the same decoder cache limits (§0.7.3); NATIVE HDR applies to A only; keep one `render()` per vsync for both surfaces. #1121 (reviewer D): slot B with one file is the active file again (§11.3.2); `panel_state.dual` is written by WI-2.491; `CompareController::setFileB` stays unwired here and is WI-2.486b, so `SelectionB` uses its fallback meanwhile. Split a/b by the coordinator (2026-12-20).
+
+### WI-2.489b — Dual view panes: `DualViewPanel.qml`, `SyncLockRow.qml`, `PictureDecodeFeed.fileId`, interaction script (follow-up to WI-2.489, §16.2.6)
+**Goal:** The user-facing half of FR-GUI-021 on top of WI-2.489's controller: the two `PictureHost` panes, the padlock row and arrangement toggle, `PictureDecodeFeed.fileId` so B's feed decodes B's stream, and the interaction script.
+**Depends on:** WI-2.489, WI-1.468.
+**Produces:** `app/qml/panels/DualViewPanel.qml`, `app/qml/controls/SyncLockRow.qml`, the `fileId` property of `app/src/picture_decode_feed.{h,cpp}`, `app/tests/scripts/test_dual_view.py`.
+**Interface:** WI-2.489 Interface line; §11.3.2 "Dual view"; `Ctrl+D` (§11.4.2).
+**Steps:** 1. Panes and padlock row bound to `DualViewController`. 2. `PictureDecodeFeed.fileId` and B's feed. 3. `Ctrl+D` and the arrangement toggle. 4. Interaction script.
+**Acceptance tests:** WI-2.489 acceptance tests 1–3, run through `app/tests/scripts/test_dual_view.py`.
+**Size:** S.
+**Notes / pitfalls:** part b of the WI-2.489 split (coordinator, 2026-12-20); FR-GUI-021 is met when both parts are Done.
+
+### WI-2.491 — Wire `panel_state` persistence: overlay modes and Dual view
+**Goal:** `panel_state` of `.ovtproj` (§11.2.6) is written and read for the first two panels that define sections: `OverlayModes` per-mode changes (§11.4.2) and `DualViewController` arrangement and locks (`panel_state.dual`, §11.3.2), through `Project` (WI-1.454). Added under the D28 procedure (#1121, reviewer D): no WI owned the `panel_state` round trip.
+**Depends on:** WI-1.454, WI-2.481, WI-2.489.
+**Produces:** the `panel_state` save/load hooks in `app/src/project.{h,cpp}`, the `OverlayModes::toJson()/fromJson()` and `DualViewController::toJson()/fromJson()` registrations, `app/tests/models/test_panel_state_roundtrip.cpp`.
+**Interface:** §11.2.6 `panel_state` (`{ "<panel>": { … } }`, `additionalProperties` objects, no schema change); sections `overlay_modes` (`OverlayModes`, WI-2.481) and `dual` (`DualViewController`, WI-2.489; owned by the one non-monitor Picture panel, last to attach wins, #1227).
+**Steps:** 1. A `PanelStateRegistry` on `Project` where a panel registers its section name and `toJson`/`fromJson`. 2. Register `OverlayModes` and `DualViewController`. 3. Round-trip test.
+**Acceptance tests:** 1. Given a project with Dual view vertical, pan unlocked and `F3` modified by two letter toggles, When the project is saved and reopened, Then the Dual view arrangement and locks and the per-mode overlay changes are restored (`test_panel_state_roundtrip.cpp`). 2. Given an `.ovtproj` with an unknown `panel_state` section, When it is opened, Then the section is kept and written back unchanged.
+**Size:** S.
+**Notes / pitfalls:** later panels add their sections through the same registry; `ovtproj_version` stays 1 (additive). Section names are fixed by #1227 (coordinator, 2026-12-22): `overlay_modes` and `dual`; both end up in saved `.ovtproj` files, so a rename needs a migration. A later WI that adds several main Picture panels keys `dual` by panel id.
 
 ### WI-2.490 — App file-open chain: container → track → index → analysis session
 **Goal:** Own the chain that WI-1.454 step 1 left to a later WI: after `Project` emits `fileOpened(id)`, open the container, choose the track, build the `StreamIndex` as a job, hand it to the models, create the `ovt_Analysis` session and call `AnalysisHost::attach()` (WI-2.480); tear everything down in reverse on close (#941).
@@ -1145,14 +1240,36 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 ### Phase 4 — Buffer panel
 
 ### WI-4.470 — HRD buffer graph panel (Buffer panel)
-**Goal:** §11.3.20 Buffer (HRD) panel realising FR-GUI-032: CPB fullness curve, cursor synchronised to the current frame, fullness in bits and % of `CpbSize`, underflow/overflow marks. Added under the D28 procedure (chapter 16 §16.2, sub-range 4.470–4.479); phase 4, milestone M4.3.
-**Depends on:** WI-4.112 (HRD model and `HrdTrace`), WI-1.455 (timeline cursor), WI-2.483 (panel pattern for per-frame grids and Qt Graphs use).
-**Produces:** `app/src/models/HrdModel.{h,cpp}`, `app/qml/panels/BufferPanel.qml`, `app/tests/models/test_hrd_model.cpp`, `app/tests/qml/tst_BufferPanel.qml`, registration of the panel in the View menu and in the dock presets (§11.2.2).
+**Goal:** §11.3.20 Buffer (HRD) panel realising FR-GUI-032: CPB fullness curve, cursor synchronised to the current frame, fullness in bits and % of `CpbSize`, underflow/overflow marks. Added under the D28 procedure (chapter 16 §16.2, sub-range 4.470–4.479); phase 4, milestone M4.3. Split by the coordinator (2026-12-21, §16.2.6; the single PR was 1 901 lines): WI-4.470a = the `bit_rate_value_minus1` halving tool and its pytest (PR #1138), WI-4.470b = the Buffer panel itself (this block's Produces, Steps and acceptance tests). WI-4.470 is Done when both parts are.
+**Depends on:** WI-4.112 (HRD model and `HrdTrace`), WI-1.455 (timeline cursor), WI-2.483 (panel pattern for per-frame grids; the chart itself is QtQuick.Shapes, #1137).
+**Produces:** `app/src/models/hrd_model.{h,cpp}`, `app/qml/panels/BufferPanel.qml`, `app/tests/models/test_hrd_model.cpp`, `app/tests/qml/tst_buffer_panel.qml` (snake_case like every other app file, #1137), registration of the panel in the View menu and in the dock presets (§11.2.2).
 **Interface:** `ovt_index_hrd_trace(ovt_Stream*, const ovt_HrdOptions*, ovt_Buffer*)` → `HrdTrace`/`HrdPoint` (chapter 7 §7.8, FR-DEC-013; schema chapter 6 §6.3); diagnostics `DEC-HRD-0010` (overflow) and `DEC-HRD-0011` (underflow); `Selection.frame` (§11.4.1); the `ovt hrd --format json` output of chapter 12 as the oracle.
-**Steps:** 1. `HrdModel` runs `ovt_index_hrd_trace` as a job and exposes points, `cpb_size_bits` and events. 2. Chart with the CPB-size line, cursor and red event markers. 3. Header controls (`sched_sel_idx`, NAL/VCL) re-run the trace. 4. Cursor/click synchronisation with `Selection.frame`. 5. Empty state for streams without HRD parameters.
-**Acceptance tests:** 1. Given `syn_h264_hrd_cbr` (chapter 14 §14.3.3 recipe 65) at frame 100, When the Buffer panel is open, Then the cursor is at frame 100 and the shown fullness in bits equals `ovt hrd --format json | jq .frames[100].fullness_bits` and the percentage equals that value / `cpb_size_bits` × 100 rounded to 0.1 (FR-GUI-032 acceptance). 2. Given `jctvc_HRD_A_Fujitsu_3`, When the panel opens, Then the curve has one point per access unit and no underflow/overflow marker appears. 3. Given the patched copy of `jctvc_HRD_A_Fujitsu_3` with halved `bit_rate_value_minus1` (chapter 14 §14.11 phase 4), When the panel opens, Then a red underflow marker appears at the first access unit for which `ovt hrd` reports `DEC-HRD-0011`. 4. Given a stream without HRD parameters (`syn_h264_gop60_1080p`, chapter 14 §14.3.3 recipe 26), When the panel opens, Then it shows "No HRD parameters in this stream" and no job error.
+**Steps:** 1. `HrdModel` runs `ovt_index_hrd_trace` as a job and exposes points, `cpb_size_bits` and events. 2. Chart on QtQuick.Shapes with the CPB-size line, cursor and red event markers (#1137). 3. Header controls (`sched_sel_idx`, NAL/VCL) re-run the trace. 4. Cursor/click synchronisation with `Selection.frame`. 5. Empty state for streams without HRD parameters.
+**Acceptance tests:** 1. Given `syn_h264_hrd_cbr` (chapter 14 §14.3.3 recipe 65) at frame 100, When the Buffer panel is open, Then the cursor is at frame 100 and the shown fullness in bits equals `ovt hrd --format json | jq .frames[100].fullness_bits` and the percentage equals that value / `cpb_size_bits` × 100 rounded to 0.1 (FR-GUI-032 acceptance). 2. Given `jctvc_HRD_A_Fujitsu_3`, When the panel opens, Then the curve has one point per access unit and no underflow/overflow marker appears. 3. Given the patched copy of `jctvc_HRD_A_Fujitsu_3` with halved `bit_rate_value_minus1` (made by `tools/hevc_halve_bit_rate.py` of WI-4.470a; chapter 14 §14.11 phase 4), When the panel opens, Then a red underflow marker appears at the first access unit for which `ovt hrd` reports `DEC-HRD-0011`. 4. Given a stream without HRD parameters (`syn_h264_gop60_1080p`, chapter 14 §14.3.3 recipe 26), When the panel opens, Then it shows "No HRD parameters in this stream" and no job error.
 **Size:** M.
-**Notes / pitfalls:** the trace is integer 90 kHz arithmetic in the core; the panel only converts to seconds for the x axis and never recomputes fullness; one trace per (`sched_sel_idx`, NAL/VCL) pair is cached.
+**Notes / pitfalls:** the trace is integer 90 kHz arithmetic in the core; the panel only converts to seconds for the x axis and never recomputes fullness; one trace per (`sched_sel_idx`, NAL/VCL) pair is cached. #1137 (reviewer D): chart on QtQuick.Shapes, not Qt Graphs; snake_case file names; marker double-click seeks and publishes the trace diagnostics — selecting the Diagnostics row is an open follow-up until `DiagnosticsModel` gains row selection and core diagnostics carry a frame location.
+
+**Oracle note (Reviewer D, 2026-12-22):** AT1 and AT3 compare against the raw `ovt_index_hrd_trace` output while `ovt hrd` (WI-4.543) does not exist; WI-4.543 owes the check that `ovt hrd --format json` equals the trace on `syn_h264_hrd_cbr` and on the halved Fujitsu clip (its Notes).
+
+### WI-4.470a — HRD test fixture: `tools/hevc_halve_bit_rate.py` (part a of WI-4.470, §16.2.6, PR #1138)
+**Goal:** The "patched copy" of `jctvc_HRD_A_Fujitsu_3` that WI-4.470 acceptance test 3 and chapter 14 §14.11 phase 4 item 4 need: a deterministic mutator that halves every `bit_rate_value_minus1` of the NAL and VCL `hrd_parameters()` (H.265 E.2.2 / E.2.3, including sub-layer and sub-picture HRD) of every SPS and copies every other byte unchanged.
+**Depends on:** WI-4.112 (HRD model, whose `DEC-HRD-0011` the patched copy must trigger).
+**Produces:** `tools/hevc_halve_bit_rate.py`, `tools/tests/test_hevc_halve_bit_rate.py`.
+**Interface:** `python3 tools/hevc_halve_bit_rate.py <in.265> <out.265>`; exit 2 when the stream has no HRD parameters; the output is consumed by WI-4.470b's `[needs-corpus]` acceptance test 3.
+**Steps:** 1. H.265 SPS parse up to the VUI HRD (E.2.2). 2. Rewrite `bit_rate_value_minus1` as `(v + 1) // 2 − 1` (halving the actual `BitRate = (v + 1) × 2^(6 + bit_rate_scale)`; 0 stays 0) with byte-exact re-emulation. 3. pytest.
+**Acceptance tests:** 1. Given synthetic SPSs (with and without sub-layers and sub-picture HRD), When halved, Then the output equals an SPS written with the halved values (`test_halved_sps_equals_an_sps_written_with_halved_values`). 2. Given a value of 0 and non-SPS NAL units, When halved, Then 0 stays 0 and the other units are byte-identical (`test_zero_stays_zero_and_the_stream_round_trips`). 3. Given a stream without HRD parameters, When run, Then exit 2 (`test_a_stream_without_hrd_parameters_is_refused`).
+**Size:** S.
+**Notes / pitfalls:** a test-fixture tool under `tools/`, not part of the product; `cpb_size_value_minus1` is left alone so only the rate changes.
+
+### WI-4.470b — HRD buffer graph panel: `HrdModel`, `BufferPanel.qml`, tests and record (part b of WI-4.470, §16.2.6)
+**Goal:** The Buffer panel of WI-4.470: everything in that block's Produces, Steps and acceptance tests 1–4, with acceptance test 3 run on the copy made by WI-4.470a.
+**Depends on:** WI-4.470a, WI-4.112, WI-1.455, WI-2.483.
+**Produces:** `app/src/models/hrd_model.{h,cpp}`, `app/qml/panels/BufferPanel.qml`, `app/tests/models/test_hrd_model.cpp`, `app/tests/qml/tst_buffer_panel.qml`, View-menu and dock-preset registration (§11.2.2), `docs/acceptance/wi/WI-4.470.md`.
+**Interface:** as WI-4.470.
+**Steps:** steps 1–5 of WI-4.470.
+**Acceptance tests:** acceptance tests 1–4 of WI-4.470 (test 3 `[needs-corpus]`, on the WI-4.470a output).
+**Size:** M.
+**Notes / pitfalls:** as WI-4.470; #1148 (thread safety of `ovt_index_hrd_trace`) applies here.
 
 ### Phase A — Android shell, layouts, SAF
 
@@ -1177,6 +1294,16 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Size:** M.
 **Notes / pitfalls:** breakpoints use smallest-width dp from `Configuration.screenWidthDp` of the window, not the display.
 
+### WI-A.451b — Vertical-class layout fits the window (follow-up to WI-A.451, §16.2.6, #1251)
+**Goal:** In the §11.5.2 vertical class (600–839 dp, e.g. a Pixel Fold in portrait at about 701 dp) the Picture, the Timeline strip, the tabbed area, the toolbar and the status bar all lie inside the window; today only the bottom of the Syntax table and the status bar are visible (#1251: `CompactLayout`/`DockWorkspace` give the column an implicit height larger than the window).
+**Depends on:** WI-A.451, WI-A.453c.
+**Produces:** the layout fix in `app/qml/dock/CompactLayout.qml` (and `DockWorkspace` if needed), a `tst_breakpoints.qml` case at 701×841 dp asserting that every pane and the header/footer intersect the window, a Fold portrait screenshot in `docs/acceptance/wi/WI-A.451.md`.
+**Interface:** §11.5.2 vertical layout (picture on top, Timeline strip, tabbed area; toolbar and status bar visible).
+**Steps:** 1. QML test at 701×841 dp. 2. Fix the column height. 3. Device screenshot.
+**Acceptance tests:** 1. Given a 701×841 dp window with a file open, When the vertical layout is shown, Then every pane, the toolbar and the status bar intersect the window and the Picture is the topmost pane. 2. Given a Pixel Fold in portrait, When the app is rotated from landscape, Then the same holds on the device (record).
+**Size:** S.
+**Notes / pitfalls:** `tst_breakpoints` checked the class and pane order at 700 dp but not that each pane lies inside the window.
+
 ### WI-A.452 — Storage Access Framework open/recent/export
 **Goal:** §11.5.6.
 **Overlap:** this WI delivers only the GUI flows (recent list, export, `GUI-AND-0001` copy action, Espresso tests) over `FilePicker.kt` and `ovt_jni_open_fd` of WI-0.051; no `Files.kt` and no `file_fd_bridge.cpp`. See chapter 16 §16.3.
@@ -1186,7 +1313,17 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Steps:** 1. Recent list over persisted URIs. 2. Non-seekable detection (`fstat` on the fd) → `GUI-AND-0001` + copy action streaming to `getExternalFilesDir`. 3. Export via `ACTION_CREATE_DOCUMENT`. 4. Instrumentation tests.
 **Acceptance tests:** 1. Given a document URI, When opened, Then `ovt_file_open_fd` succeeds and the recent list shows its display name; after process restart the URI reopens. 2. Given a non-seekable provider, When a document is opened, Then `GUI-AND-0001` is raised with the copy action, and after the copy the file opens.
 **Size:** M.
-**Notes / pitfalls:** never read the whole file to detect seekability; persisted URI permissions are capped by the platform (128/512), evict oldest.
+**Notes / pitfalls:** never read the whole file to detect seekability; persisted URI permissions are capped by the platform (128/512), evict oldest. #724 (2026-12-21): this WI ships the flows in Kotlin with native Android UI — the `GUI-AND-0001` prompt and the copy progress are `AlertDialog`s owned by `MainActivity`, the recent list and an export entry appear in the WI-0.051 debug overlay next to its "Open file…" button; bridging them into the QML shell is WI-A.452b, so in release builds the recent list is not visible until that part lands.
+
+### WI-A.452b — SAF flows bridged into the QML shell (follow-up to WI-A.452, §16.2.6, #724)
+**Goal:** The Kotlin recent list, open and export flows of WI-A.452 reach the QML shell: the Welcome page shows the Android recent list, and the shell's open, recent-open and export actions run the Kotlin flows, so a document opened through SAF reaches `Project`.
+**Depends on:** WI-A.452, WI-A.450.
+**Produces:** `app/qml/android/AndroidShell.qml` (recent-list property fed from `RecentFiles.kt`, root-item signals `openRequested`, `recentOpenRequested(uri)`, `exportRequested`), the Welcome page's Android branch, `MainActivity` signal listener over `QtQuickView` wiring the signals to `FilePicker.kt`, `RecentFiles.kt` and `ExportDocument.kt`, Espresso cases appended to `SafFlowsTest.kt`.
+**Interface:** §11.5.1 (`Platform` singleton, same QML as desktop); §11.5.6 flows; `QtQuickView` signal listener; `ovt_file_open_fd` on a ContentResolver descriptor (`ContentFds.openReadFd` over JNI; #1204).
+**Steps:** 1. Push `RecentFiles.kt` entries {uri, display name, codec} into an `AndroidShell.qml` list property. 2. Welcome page shows that list on Android instead of the desktop `RecentFiles` singleton. 3. `file.open`, recent-open and export actions emit root-item signals; `MainActivity` listens and runs the Kotlin flows; the document reaches `Project` by URI: `Project` keeps the `content://` URI as its path (§11.2.6) and, when the core opens that path, the app gets a fresh read descriptor from the ContentResolver (`ContentFds.openReadFd`, over JNI) and opens it with `ovt_file_open_fd` — the same core call `ovt_jni_open_fd` makes, but not that handle, which belongs to `OvtSession` (debug overlay and HDR surface, §11.5.7). Recents, `.ovtproj` files and restored state all reopen through this one path; each opened document therefore holds two descriptors (#1204). 4. Espresso tests.
+**Acceptance tests:** 1. Given a document opened once through SAF, When the app restarts to the Welcome page, Then its display name is listed and tapping it opens the file into `Project`. 2. Given the shell's `file.open` action on Android, When triggered, Then `FilePicker.kt` runs and the picked document opens. 3. Given an open stream, When the export action is triggered, Then `ExportDocument.kt` runs `ACTION_CREATE_DOCUMENT`.
+**Size:** S.
+**Notes / pitfalls:** QML and Kotlin only, no public interface; WI-A.452 is complete without this part (its flows are tested in Kotlin), this part only exposes them in release builds. `Project`/`StreamSession` take a path, not a native handle, so the `OvtSession` handle is not threaded through them (#1204, coordinator ruling 2026-12-22; marker in PR #1205).
 
 ### WI-A.453 — Touch, hover, right-click and keyboard parity
 **Goal:** §11.4.4 touch column and §11.5.3/11.5.4.
@@ -1208,6 +1345,26 @@ All GUI WIs produce files under `app/` (or `android/`) and add tests to `app/tes
 **Acceptance tests:** 1. Given every panel open at 900 dp width, When the automated `test_a11y` check runs, Then all touch targets are ≥ 48 dp (the WI-A.453 AT3 rule over every panel). 2. Given a Timeline with wheel zoom, When a pinch is performed on a touch device, Then zoom changes about the centroid.
 **Size:** S.
 **Notes / pitfalls:** every test that sets `OvtStyle.touch` resets it in `cleanup()`. Part b, not a narrowing: WI-A.453 is Done only when both parts are (#931 review, coordinator ruling 2026-12-01).
+
+### WI-A.453c — Touch shell chrome: menu bar, toolbar and status bar (follow-up to WI-A.453, §16.2.6, #1183)
+**Goal:** The §11.5.4 touch rule applied to the shell chrome, which the WI-A.453b panel scan does not cover: with `OvtStyle.touch`, menu-bar entries, toolbar controls and status-bar controls use the 48 dp hit sizes, and below 1200 dp the chrome is reorganised so it fits an 840 dp two-pane layout.
+**Depends on:** WI-A.451, WI-A.453b.
+**Produces:** QML changes to the shell chrome (`app/qml/`): menu bar, main toolbar and status bar sized with `OvtStyle.hitHeight()` / `hitWidth()` when `OvtStyle.touch`; below 1200 dp one "☰ Menu" button at the start of the compact bar (CompactLayout) opening the eight menus as submenus of one `OvtMenu`, and a toolbar that keeps the controls with a working action plus Play/Pause, Step ◁/▷, Fit, the plane and overlay-mode combo boxes and Jobs, moving the rest into a "⋯" overflow menu; a shell-chrome case in `app/tests/a11y/test_a11y.cpp`.
+**Interface:** §11.5.4 rules; §11.5.2 width classes; §11.2.4 toolbar; `OvtStyle.touch`.
+**Steps:** 1. Touch hit sizes on the three bars. 2. Compact (< 1200 dp) menu button and toolbar overflow. 3. `test_a11y` case.
+**Acceptance tests:** 1. Given the shell at 900 dp with `OvtStyle.touch = true`, When the `test_a11y` shell-chrome case runs, Then every visible menu-bar, toolbar and status-bar control is ≥ 48 × 48 dp. 2. Given the shell at 840 dp on touch, When it is laid out, Then the menu bar is one "☰ Menu" button whose menu holds the eight desktop menus and the toolbar fits the width with the remaining controls in the "⋯" overflow menu. 3. Given the shell at ≥ 1200 dp on touch, When laid out, Then the desktop menu bar is shown with 48 dp items.
+**Size:** S.
+**Notes / pitfalls:** QML only, no public interface; WI-A.453 stays Done-gated on its own acceptance tests; every test that sets `OvtStyle.touch` resets it in `cleanup()`.
+
+### WI-A.453d — Android Back handling (follow-up to WI-A.453c, §16.2.6, #1252)
+**Goal:** The §11.5.1 Back rule: one `OnBackPressedCallback` in `MainActivity` driven by `AndroidShell.backConsumable`, `AndroidShell.handleBack()` closing the topmost popup, menu, dialog or drawer, background (never `finish()`) with nothing open, `moveTaskToBack(true)` on API 28–30, predictive back supported, `android:enableOnBackInvokedCallback="true"` in the manifest.
+**Depends on:** WI-A.453c.
+**Produces:** the callback in `android/app/src/main/java/.../MainActivity.kt`, `AndroidShell.backConsumable`/`handleBack()` in `app/qml/shell/AndroidShell.qml`, the manifest attribute, an instrumented test (Back with a menu open closes the menu; Back with nothing open backgrounds the task and the Activity is not finished), a QML test for `handleBack`.
+**Interface:** §11.5.1 Back paragraph; §11.5.5 popup rule (`Overlay.overlay` child count); §11.5.7 lifecycle.
+**Steps:** 1. `backConsumable` and `handleBack()` in QML. 2. The AndroidX callback and the API 28–30 branch. 3. Manifest attribute. 4. Tests.
+**Acceptance tests:** 1. Given the compact Menu open, When Back is pressed, Then the menu closes and the Activity stays in the foreground. 2. Given nothing open, When Back is pressed, Then the task moves to the background, `isFinishing` is false and the open project and selection are unchanged on return. 3. Given a popup open on API 33+, When a predictive-back gesture is started and cancelled, Then nothing changes.
+**Size:** S.
+**Notes / pitfalls:** from targetSdk 36 the gesture never reaches `onBackPressed()`/`KEYCODE_BACK`; only the dispatcher callbacks see it.
 
 ### WI-A.454 — HDR `SurfaceView` sibling integration in the Picture panel
 **Goal:** §11.5.5 rules incl. the popup rule.

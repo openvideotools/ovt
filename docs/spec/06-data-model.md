@@ -25,7 +25,7 @@
 
 | Schema file | `root_type` | `file_identifier` | Other root tables and their identifier (passed explicitly to `Finish()`) |
 |---|---|---|---|
-| `ovt_model.fbs` | `FrameAnalysis` | `"OVTA"` | `StreamIndex` → `"OVTI"`, standalone `SyntaxNode` → `"OVTS"`, `CliEnvelope` → `"OVTE"`, `PluginList` → `"OVTP"`, `DiagnosticList` → `"OVTD"` (CLI report tables, §6.3 end; chapter 12) |
+| `ovt_model.fbs` | `FrameAnalysis` | `"OVTA"` | `StreamIndex` → `"OVTI"`, standalone `SyntaxNode` → `"OVTS"`, standalone `FrameInfo` → `"OVTF"` (`ovt frames` records, #1212), `CliEnvelope` → `"OVTE"`, `PluginList` → `"OVTP"`, `DiagnosticList` → `"OVTD"` (CLI report tables, §6.3 end; chapter 12) |
 | `ovt_container.fbs` | `ContainerRoot` | `"OVTC"` | `DiagnosticRegistry` → no identifier (the out-buffer of `ovt_container_list_diagnostics`, chapter 12 §12.3.7; §6.4). `ContainerTree` is nested in `ContainerRoot.tree` (§6.4) |
 | `ovt_metrics.fbs` | `MetricsReport` | `"OVTR"` | `MetricsResult` → `"OVTM"` |
 
@@ -851,8 +851,18 @@ table FrameHash     { frame:FrameId; md5:string; }                              
 table DumpOutput    { stage:PlaneStage; path:string; container:string; width:uint; height:uint; chroma_format:ubyte; bit_depth:ubyte;
                       frames_written:uint; md5:[FrameHash];
                       sequence_md5:string; }                                           // used by chapter 12 §12.2.6; sequence_md5 = MD5 over all per-frame hashed bytes in output order (`--md5` last line `sequence,<md5>`)
-table DumpManifest  { outputs:[DumpOutput]; decoder_id:string; decoder_version:string; order:string; crop:bool; }   // used by chapter 12 §12.2.6
+table ColorDescription { primaries:ubyte; transfer:ubyte; matrix:ubyte; full_range:ubyte /* 0/1, as `ovt info` tracks[].color */; chroma_siting:ubyte; chroma_format:ubyte; bit_depth:ubyte;
+                         mdcv_primaries:[ushort] /* the struct's [3][2] array in memory order: Rx,Ry,Gx,Gy,Bx,By (§0.5.6), 0.00002 units; empty when absent */; mdcv_white_point:[ushort] /* 2 values; empty when absent */;
+                         mdcv_max_luminance:uint; mdcv_min_luminance:uint; max_cll:ushort; max_fall:ushort;
+                         has_hdr10plus:bool; has_dolby_vision:bool; dv_profile:ubyte; dv_level:ubyte; }   // the JSON image of ovt_ColorDescription (§0.5.6) as a table, member for member; used by chapter 12 §12.2.6 (`ovt dump --info`)
+table DumpFrameInfo { frame:FrameId; coded_size:Rect /* x = y = 0 */; crop:Rect; chroma_format:ubyte; bit_depth_luma:ubyte; bit_depth_chroma:ubyte /* 0 for 4:0:0 */;
+                      color:ColorDescription; }                                        // used by chapter 12 §12.2.6 (`ovt dump --info`): one per selected frame
+table DumpPixel     { display_index:uint; x:uint; y:uint; y_value:int; u:int; v:int; }  // used by chapter 12 §12.2.6 (`ovt dump --pixel`): coded coordinates, chroma at (x >> sub_x, y >> sub_y); u = v = -1 for 4:0:0
+table DumpHistogram { frame:FrameId; plane:ubyte; bins:[uint]; }                       // used by chapter 12 §12.2.6 (`ovt dump --histogram`): 2^bit_depth bins of the plane over the cropped frame
+table DumpManifest  { outputs:[DumpOutput]; decoder_id:string; decoder_version:string; order:string; crop:bool;
+                      info:[DumpFrameInfo]; pixels:[DumpPixel]; histograms:[DumpHistogram]; }   // used by chapter 12 §12.2.6; info/pixels/histograms are the --info/--pixel/--histogram views (WI-1.507c, #1223)
 table ExtractManifest { path:string; format:string; units:[uint]; bytes:ulong; frames:[FrameId]; decode_chain_length:uint; }   // used by chapter 12 §12.2.7
+table UIntList      { values:[uint]; }                                                   // used by chapter 12 §12.3.8 (`ovt_stream_min_cvs_units`): unit indices ascending, which for a stream's `Unit.index` is decode order
 table PluginInfo    { id:string; kind:string /* "analysis","metric","decoder" */; codec:Codec; version:string; license:string;
                       abi_version:uint; path:string /* "(built-in)" for static */; sha256:string; plane_stages:[string]; grid_fields:[string];
                       bit_exact:bool; has_symbol_accounting:bool; notes:string; }      // used by chapter 12 §12.2.14, §12.3.11
@@ -863,10 +873,14 @@ table HdrReport     { declared:[ubyte] /* ovt_ColorDescription as little-endian 
                       conflicts:[Diagnostic]; measures:[HdrFrameMeasure]; max_cll_measured:float; max_fall_measured:float;
                       dynamic:[HdrDynamicRecord]; threshold_nits:float; }              // used by chapter 12 §12.2.11 (`ovt hdr`)
 table VerifyFrame   { frame:FrameId; ok:bool; plane_mismatch_mask:ubyte; max_abs_diff:uint; first_mismatch_x:int; first_mismatch_y:int;
-                      declared_hash:string; computed_hash:string; }                    // used by chapter 12 §12.2.12
+                      declared_hash:string; computed_hash:string;                      // used by chapter 12 §12.2.12
+                      diagnostics:[Diagnostic];        // WI-4.106 (#606): the VER-0001..VER-0004 Diagnostics of this frame (chapter 7 §7.6.4)
+                      mismatch_map_blob:string;        // Picture-store key of the mismatch heat map: U8, one byte per 4x4 luma cell, row-major, bit p set when plane p differs in that cell; empty when the frame matches
+                      mismatch_cells_w:uint; mismatch_cells_h:uint; }   // dimensions of that map (ceil(coded_w/4), ceil(coded_h/4)); 0 when there is no map
 table VerifyCheck   { name:string /* "hash", "levels", "against" */; status:string /* "pass" | "fail" | "skipped" */; detail:string; }   // used by chapter 12 §12.2.12
 table VerifyReport  { mode:string /* "hash_sei","against" */; plugin:string; oracle:string; tolerance:uint; frames:[VerifyFrame];
-                      frames_ok:uint; frames_failed:uint; checks:[VerifyCheck]; }       // used by chapter 12 §12.2.12 (`ovt verify`); one VerifyCheck per requested check
+                      frames_ok:uint; frames_failed:uint; checks:[VerifyCheck];        // used by chapter 12 §12.2.12 (`ovt verify`); one VerifyCheck per requested check
+                      diagnostics:[Diagnostic]; }      // WI-4.106 (#606): Diagnostics of the run that belong to no single frame (e.g. a plane stage one plugin cannot export)
 table CacheEntry    { key:string; kind:string; source_basename:string; size_bytes:ulong; created:string; last_used:string; }   // used by chapter 12 §12.2.13
 table CacheReport   { dir:string; entries:[CacheEntry]; total_bytes:ulong; max_bytes:ulong; hits:ulong; misses:ulong; }        // used by chapter 12 §12.2.13 (`ovt cache`)
 table HrdPoint      { decode_index:uint; init_arrival_time_90k:ulong; final_arrival_time_90k:ulong; removal_time_90k:ulong;
@@ -1502,7 +1516,7 @@ Pinning: the frame currently displayed and the A/B comparison frames are pinned.
   cache.json                                    cache-wide: {"cache_format": 1, "size_cap_bytes": N, "entries": [{"source_hash": "...", "last_used": "<ISO-8601 UTC>", "bytes": N}]}
   <source_hash>/                                64 lowercase hex chars
     meta.json                                   see 6.7.2
-    index.fb                                    StreamIndex FlatBuffer, size-prefixed, identifier "OVTI", UNCOMPRESSED (mmap-ed on open)
+    index.fb                                    StreamIndex FlatBuffer, size-prefixed, identifier "OVTI", UNCOMPRESSED (mmap-ed on open); the FR-GEN-005 default track only — an explicit --track builds without the cache (#1174)
     container.fb.zst                            ContainerRoot FlatBuffer ("OVTC"), zstd
     frames/
       <decode_index>.fa.zst                     FrameAnalysis ("OVTA"), size-prefixed, zstd level 3; <decode_index> = 8-digit zero-padded decimal, e.g. 00000142.fa.zst

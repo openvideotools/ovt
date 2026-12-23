@@ -35,6 +35,24 @@ Item {
     readonly property bool stacked: layoutClass === "vertical" || layoutClass === "single"
     // Dock drag-and-drop is off below 1200 dp (§11.5.2); tabs reorder by long-press there (WI-A.453).
     readonly property bool dragEnabled: !compact
+    // §11.5.2 two-pane and vertical: "Right tabbed area" plus the Timeline strip. Every panel of the Right and Bottom
+    // areas except the Timeline becomes one tab of the Right area (Syntax, Selection Info, …, Hex: one scrollable tab
+    // bar), and the Bottom area shows the Timeline alone, without a tab bar. The model keeps its groups.
+    readonly property bool tabbedArea: layoutClass === "two" || layoutClass === "vertical"
+    // The current tab of the tabbed area (a panel id; the first tab when empty or closed).
+    property string tabbedPanel: ""
+    function areaPanels(name) {
+        const result = []
+        for (const g of (DockModel.areas[name] || []))
+            for (const id of g.panelIds)
+                result.push(id)
+        return result
+    }
+    // Strings, so that the merged groups change only when their panels do.
+    readonly property string tabbedJson: tabbedArea
+        ? JSON.stringify(areaPanels("right").concat(areaPanels("bottom").filter(id => id !== "timeline"))) : ""
+    readonly property string stripJson: tabbedArea
+        ? JSON.stringify(areaPanels("bottom").filter(id => id === "timeline")) : ""
     readonly property real handleSize: Platform.isAndroid ? 12 : 6 // §11.2.2: 6 dip, 12 dip touch area
 
     property var panelItems: ({})
@@ -69,6 +87,8 @@ Item {
     function focusPanel(id) {
         if (!DockModel.setCurrentPanel(id))
             return
+        if (rightArea.merged && rightArea.mergedPanels.indexOf(id) >= 0)
+            tabbedPanel = id
         focusedPanel = id
         panelItem(id).forceActiveFocus()
     }
@@ -132,8 +152,8 @@ Item {
             id: panel
 
             required property string panelId
-            // Panel is the panel's title for the not-yet-built ones; the empty states are §11.8's sentences.
-            readonly property string emptyText: emptyState.textFor(panelId)
+            // The empty states are §11.8's sentences; the Container slot says "not available yet" until WI-1.460.
+            readonly property string emptyText: emptyState.placeholderTextFor(panelId, DockModel.panelTitle(panelId))
 
             color: OvtStyle.panel
             Accessible.name: DockModel.panelTitle(panelId)
@@ -149,7 +169,7 @@ Item {
 
                 anchors.fill: parent
                 visible: !(panel.panelId === "picture" && Project.fileCount === 0)
-                text: panel.emptyText !== "" ? panel.emptyText : qsTr("%1 (not available yet)").arg(DockModel.panelTitle(panel.panelId))
+                text: panel.emptyText
             }
         }
     }
@@ -225,8 +245,10 @@ Item {
                 objectName: "dockArea_bottom"
                 areaName: "bottom"
                 workspace: workspace
-                visible: DockModel.bottomVisible && !DockModel.pictureOnly && groupCount > 0
+                visible: DockModel.bottomVisible && !DockModel.pictureOnly && shownCount > 0
                          && (!workspace.single || workspace.singleIndex === 1)
+                mergedPanels: workspace.stripJson !== "" ? JSON.parse(workspace.stripJson) : null
+                mergedTabBar: false
                 SplitView.fillHeight: workspace.single
                 SplitView.minimumHeight: workspace.compact && !workspace.single ? 0 : 80
                 SplitView.maximumHeight: workspace.compact && !workspace.single ? preferredHeightCompact : Infinity
@@ -241,8 +263,11 @@ Item {
             objectName: "dockArea_right"
             areaName: "right"
             workspace: workspace
-            visible: DockModel.rightVisible && !DockModel.pictureOnly && groupCount > 0
+            visible: DockModel.rightVisible && !DockModel.pictureOnly && shownCount > 0
                      && (!workspace.single || workspace.singleIndex === 2)
+            mergedPanels: workspace.tabbedJson !== "" ? JSON.parse(workspace.tabbedJson) : null
+            mergedCurrent: workspace.tabbedPanel
+            onMergedSelected: (panelId) => workspace.tabbedPanel = panelId
             SplitView.minimumWidth: workspace.stacked ? 0 : 120
             SplitView.minimumHeight: workspace.stacked ? 60 : 0
             SplitView.fillHeight: workspace.stacked

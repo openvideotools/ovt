@@ -33,15 +33,14 @@ inline constexpr uint64_t kMaxListedCencFindings = 16;
 // like expand_sample_table().
 //
 // The EncryptionInfo of the track at `trak_ordinal` (0-based, file order, as find_trak()) with one SampleEncryption per
-// sample of [first, first + count) of `table` (the track's SampleTable; count 0 = to the end; a range past the end is
-// clamped). Only the samples of the moov part are covered (aux data of `stbl`, WI-1.221a); the fragment samples
-// follow in WI-1.221b. A track without encryption signalling yields an EncryptionInfo with no scheme and no samples.
-// Never throws for malformed input (every problem is a diagnostic on the result); throws ovt::Cancelled when `cancel`
-// is requested (checked every 4096 samples) and io::IoError on an I/O failure. Deterministic.
-[[nodiscard]] std::unique_ptr<fb::EncryptionInfoT> build_encryption_map(const io::RandomAccessFile& file,
-                                                                        const BoxNodes& top_level, size_t trak_ordinal,
-                                                                        const fb::SampleTableT& table, uint64_t first,
-                                                                        uint64_t count, jobs::Cancel& cancel);
+// sample of [first, first + count) of `table` (the track's SampleTable including the fragment part; count 0 = to the
+// end; a range past the end is clamped). `timeline` is the track's FragmentTimeline, nullptr for a file without
+// fragments. A track without encryption signalling yields an EncryptionInfo with no scheme and no samples. Never
+// throws for malformed input (every problem is a diagnostic on the result); throws ovt::Cancelled when `cancel` is
+// requested (checked every 4096 samples) and io::IoError on an I/O failure. Deterministic.
+[[nodiscard]] std::unique_ptr<fb::EncryptionInfoT> build_encryption_map(
+    const io::RandomAccessFile& file, const BoxNodes& top_level, size_t trak_ordinal, const fb::SampleTableT& table,
+    const fb::FragmentTimelineT* timeline, uint64_t first, uint64_t count, jobs::Cancel& cancel);
 
 // The absolute byte ranges of a sample, alternating clear, protected, clear, ... (even indices are clear, odd are
 // protected; a range may be empty, and adjacent ranges of one kind are merged). A sample that is not protected is one

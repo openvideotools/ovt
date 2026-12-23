@@ -7,9 +7,9 @@
 // only in the Picture, FR-GUI-101). One instance shows one grid: A (the selected frame), B (the compared frame) or
 // the difference A - B; the panel creates up to three over the same selection.
 //
-// Which component sets plane_stage_mask of the GUI's ovt_analysis_frame() requests is WI-2.483b (§11.3.10, #1082,
-// spec 1.0-rc91): until it lands CoreFrameAnalyzer passes 0, and the model reads whatever planes the FrameAnalysis
-// carries.
+// The panel sets the store's plane_stage_mask while it is open (§11.3.10 "Plane requests", WI-2.483b); the model reads
+// whatever planes the FrameAnalysis carries, and re-analyses a frame once when the core no longer holds a listed
+// plane (evicted from its plane LRU).
 //
 // The planes come from FrameAnalysisStore::readPlane(), which never blocks the GUI thread: while an analysis job
 // holds the analyzer the state is "loading" and the model fills in when the store reports progress.
@@ -24,6 +24,8 @@
 #include <QVariantList>
 
 #include <cstdint>
+#include <set>
+#include <utility>
 #include <vector>
 
 #include "models/frame_analysis_store.h"
@@ -136,6 +138,7 @@ class BlockGridModel : public QAbstractTableModel {
  private:
   [[nodiscard]] QString grid_text(QChar separator) const;
   void clear_grid();
+  Q_SLOT void flush_reanalysis();
   void build_stages(const fb::FrameAnalysis& a);
   // Loads the grid of the selected source and returns the state it ends in.
   [[nodiscard]] QString load_grid(const fb::Rect& rect, FrameId b_frame);
@@ -167,6 +170,9 @@ class BlockGridModel : public QAbstractTableModel {
   double energy_ = 0.0;
   std::int64_t ramp_span_ = 1;
   QVariantList stages_;
+  std::set<int> retried_a_;  // frames re-analysed after a plane was evicted, until a load succeeds
+  std::set<int> retried_b_;
+  std::vector<std::pair<QPointer<FrameAnalysisStore>, FrameId>> reanalyse_queue_;  // run after refresh() returns
 };
 
 }  // namespace ovt::app

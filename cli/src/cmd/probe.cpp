@@ -103,14 +103,9 @@ Diagnostic not_available(std::string_view view, std::string_view reason) {
   return diag("Info", "CLI-0012", fmt::format("{} is not available: {}", view, reason));
 }
 
-// ---- --samples selector (§12.1.5 grammar) --------------------------------------------------------------------
+}  // namespace
 
-struct SelectorPart {
-  enum class Kind : std::uint8_t { All, Rap, Every, Range } kind = Kind::All;
-  std::uint64_t first = 0;
-  std::uint64_t last = UINT64_MAX;
-  std::uint64_t step = 1;
-};
+// ---- the §12.1.5 selector (probe.h; also `ovt dump --frames`) ---------------------------------------------------
 
 std::optional<std::vector<SelectorPart>> parse_selector(std::string_view s) {
   std::vector<SelectorPart> parts;
@@ -172,6 +167,8 @@ bool selected(const std::vector<SelectorPart>& parts, std::uint64_t i, bool sync
     return false;
   });
 }
+
+namespace {
 
 // "100ms", "1s", "2.5s" -> milliseconds (> 0), truncated. Parsed with integer from_chars only:
 // floating-point std::from_chars is unavailable in Apple libc++ before macOS 26 (the presets target 13.0),
@@ -546,8 +543,8 @@ void compute_bitrate(Probe& p, std::uint64_t window_ms) {
 // --demux-check (§12.2.2, WI-1.232b): the CNT-0901..0904 findings of ovt_container_demux_check go to the root
 // `diagnostics` like the --validate findings. A format without a libavformat demuxer (OVT_E_UNSUPPORTED) is one
 // CLI-0012 naming the format; any other failure is one CLI-0012 naming the status. Neither changes the exit code.
-// SPEC-ASSUMPTION(#894): the raw case (acceptance test 3) reaches this code only once `--raw-format` is wired into
-// `ovt probe`; until then the C API test covers it.
+// The raw case (acceptance test 3) reaches this code only once `--raw-format` is wired into `ovt probe`; until then
+// the C API test covers it.
 void demux_check(Probe& p, std::vector<Diagnostic>& diags) {
   ovt_Buffer b{nullptr, 0};
   const ovt_status st = ovt_container_demux_check(p.c, &b);
