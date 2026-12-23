@@ -310,6 +310,33 @@ TEST_CASE("fragments: base_data_offset and data-offset-less truns", "[container]
   }
 }
 
+TEST_CASE("fragments: CNT-4021 means a sample in no top-level mdat (#1335)", "[container][fragments][fast]") {
+  const Bytes head = cat({ftyp(), moov({kTrack})});
+  // The fragment's samples start at an absolute base_data_offset; its own (paired) mdat is empty.
+  const auto at_base = [](uint64_t base) {
+    TrafSpec t = at(0);
+    t.tfhd_flags = 0x1;
+    t.tfhd_extra = be(base, 8);
+    t.with_data_offset = false;
+    return fragment(1, {t}, 0);
+  };
+  SECTION("base_data_offset into an earlier mdat, in bounds") {
+    const Built r = build(cat({head, box("mdat", Bytes(3 * kSize, 0xCD)), at_base(head.size() + 8)}));
+    CHECK(r.b.samples.offset[0] == head.size() + 8);
+    CHECK_FALSE(has(r.b, "CNT-4021"));
+  }
+  SECTION("a sample that runs from one mdat into the next") {
+    const Bytes a = box("mdat", Bytes(kSize + (kSize / 2), 0xCD));
+    const Bytes b = box("mdat", Bytes(3 * kSize, 0xEF));
+    const Built r = build(cat({head, a, b, at_base(head.size() + 8)}));
+    CHECK(has(r.b, "CNT-4021"));  // sample 2 starts in `a` and ends in `b`'s header and payload
+  }
+  SECTION("a sample that starts inside an mdat header") {
+    const Built r = build(cat({head, box("mdat", Bytes(4 * kSize, 0xCD)), at_base(head.size() + 4)}));
+    CHECK(has(r.b, "CNT-4021"));
+  }
+}
+
 TEST_CASE("fragments: pairing, defaults, bounds and count diagnostics", "[container][fragments][fast]") {
   const Bytes head = cat({ftyp(), moov({kTrack})});
   SECTION("moof without mdat (CNT-4004) and samples outside it (CNT-4021)") {
@@ -1003,7 +1030,7 @@ struct TempDir {
 }  // namespace
 
 TEST_CASE("fragments: offsets, sizes and DTS equal ffprobe on generated fragmented files",
-          "[container][fragments][ffprobe]") {
+          "[container][fragments][ffprobe][slow]") {
   // Acceptance test 1 on files made here: ffmpeg's own fragmenter and, when MP4Box is present, the MP4Box DASH
   // segmenter of corpus recipe 20 (b) (init + segments with sidx, styp, tfdt; the syn_mp4_frag recipe).
   if (!on_path("ffmpeg") || !on_path("ffprobe")) {

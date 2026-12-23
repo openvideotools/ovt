@@ -10,6 +10,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <string>
 #include <utility>
 
@@ -37,6 +39,56 @@ Rect window_of(const PictureView& coded, bool honour, const std::optional<Rect>&
     r.h = user->h;
   }
   return r;
+}
+
+// §9.3.2 step 2: composes the spatial shift into the crop rectangles. The user rectangle (or the container-cropped
+// picture) of each stream is shrunk to the common area, the distorted one offset by (shift_x, shift_y). The chroma
+// windows are whatever crop_picture() derives from the luma windows: each starts at floor(luma origin / sub) and is
+// ceil(w / sub) x ceil(h / sub), so both streams get equal chroma planes and the chroma follows to the nearest whole
+// chroma sample (a shift of 1 with an even origin leaves it in place, a shift of 3 moves it by one). Nothing is
+// resampled (#1341): when a shift is not divisible by the subsampling, `applied.spatial.chroma_siting_mismatch` is set
+// and the chroma metric values are approximate, up to half a chroma sample off. The common area is also trimmed at its
+// right and bottom edge to a multiple of the chroma subsampling (at most one sample), because zimg refuses a
+// subsampled picture whose size is not (an odd 4:2:0 width, error 1027).
+// SPEC-ASSUMPTION(#1375): the trim to the chroma grid and the chroma window size are not in §9.3.2 yet.
+void apply_spatial_shift(NormalizeConfig& cfg, const PictureView& ref_first, const PictureView& dist_first) {
+  if (cfg.shift_x == 0 && cfg.shift_y == 0) {
+    return;
+  }
+  auto sub_of = [](const PictureView& v) {
+    return std::pair<int, int>{v.chroma_format == 3 || v.chroma_format == 0 ? 1 : 2, v.chroma_format == 1 ? 2 : 1};
+  };
+  const int sub_w = std::max(sub_of(ref_first).first, sub_of(dist_first).first);
+  const int sub_h = std::max(sub_of(ref_first).second, sub_of(dist_first).second);
+  auto compose = [&](const PictureView& first, const std::optional<Rect>& user, bool dist_side) {
+    Rect base = user.value_or(Rect{0, 0, 0, 0});
+    if (!user.has_value()) {
+      const Rect w = window_of(first, cfg.honour_container_crop, std::nullopt);
+      base = Rect{0, 0, w.w, w.h};
+    }
+    const int ax = std::abs(cfg.shift_x);
+    const int ay = std::abs(cfg.shift_y);
+    if (base.w - ax < sub_w || base.h - ay < sub_h) {  // leaves nothing: crop_picture reports it with the usual message
+      return std::optional<Rect>(Rect{base.x, base.y, 0, 0});
+    }
+    const int ox = dist_side ? std::max(0, cfg.shift_x) : std::max(0, -cfg.shift_x);
+    const int oy = dist_side ? std::max(0, cfg.shift_y) : std::max(0, -cfg.shift_y);
+    const int w = (base.w - ax) / sub_w * sub_w;
+    const int h = (base.h - ay) / sub_h * sub_h;
+    return std::optional<Rect>(Rect{base.x + ox, base.y + oy, w, h});
+  };
+  cfg.ref_crop = compose(ref_first, cfg.ref_crop, false);
+  cfg.dist_crop = compose(dist_first, cfg.dist_crop, true);
+}
+
+// True when the shift has a component the chroma planes cannot follow (not divisible by the subsampling).
+bool shift_misses_chroma(const NormalizeConfig& cfg, uint8_t chroma_format) noexcept {
+  if (chroma_format == 0 || (cfg.shift_x == 0 && cfg.shift_y == 0)) {
+    return false;
+  }
+  const int sub_w = chroma_format == 3 ? 1 : 2;
+  const int sub_h = chroma_format == 1 ? 2 : 1;
+  return cfg.shift_x % sub_w != 0 || cfg.shift_y % sub_h != 0;
 }
 
 uint32_t bytes_for(uint8_t depth) noexcept {
@@ -101,6 +153,40 @@ bool resolve_unspecified(ovt_ColorDescription& c, uint8_t chroma_format, const A
     assumed = true;
   }
   return assumed;
+}
+
+// Copies a plane into an aligned buffer with an aligned stride (zimg_stride of the row length).
+const uint8_t* stage_aligned(const uint8_t* src, ptrdiff_t stride, size_t row_bytes, uint32_t rows,
+                             std::vector<uint8_t>& buf) {
+  const size_t row = zimg_stride(row_bytes);
+  uint8_t* copy = zimg_alloc(buf, row * rows);
+  for (uint32_t y = 0; y < rows; ++y) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): y < rows, inside both planes
+    std::memcpy(copy + (y * row), src + (static_cast<ptrdiff_t>(y) * stride), row_bytes);
+  }
+  return copy;
+}
+
+// Fills zimg's source planes in zimg's order, staging any plane that is not 64-byte aligned.
+void gather_sources(const PictureView& v, const std::array<uint8_t, 3>& order, uint32_t in_bytes,
+                    std::array<std::vector<uint8_t>, 3>& staging, ConstPlanes& sp) {
+  for (uint8_t i = 0; i < v.planes(); ++i) {
+    const uint8_t p = order.at(i);
+    const uint8_t* src = v.data.at(p);
+    ptrdiff_t stride = v.stride.at(p);
+    if (!zimg_aligned(src, stride)) {  // a cropped view or a decoder stride
+      const size_t row_bytes = static_cast<size_t>(v.plane_w.at(p)) * in_bytes;
+      src = stage_aligned(src, stride, row_bytes, v.plane_h.at(p), staging.at(p));
+      stride = static_cast<ptrdiff_t>(zimg_stride(row_bytes));
+    }
+    sp.data.at(i) = src;
+    sp.stride.at(i) = stride;
+  }
+}
+
+// True when zimg sees this format as RGB and the picture stores it as G,B,R (H.273 matrix 0).
+bool gbr_order(const ZimgFormat& f) noexcept {
+  return f.matrix == 0 && f.chroma_format == 3;
 }
 
 ZimgFormat zimg_format_of(const PictureView& v) {
@@ -318,15 +404,20 @@ Result<NormalizeConfig> normalize_config_from_json(const Json& resolved) {
                                                            : FrameRatePolicy::MatchTimestamps;
     c.pairing.epsilon_seconds = fr.value("epsilon_seconds", 0.0005);
     c.pairing.offset_frames = resolved.value("temporal", Json::object()).value("offset_frames", 0);
+    const Json sp = resolved.value("spatial", Json::object());
+    c.shift_x = sp.value("shift_x", 0);
+    c.shift_y = sp.value("shift_y", 0);
     return Result<NormalizeConfig>::ok(std::move(c));
   } catch (const Json::exception& e) {
     return Result<NormalizeConfig>::error(OVT_E_INVALID_ARG, std::string("normalization config: ") + e.what());
   }
 }
 
-Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfig& cfg, const PictureView& ref_first,
+Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfig& cfg_in, const PictureView& ref_first,
                                                             const PictureView& dist_first) {
   using R = Result<NormalizationPipeline>;
+  NormalizeConfig cfg = cfg_in;
+  apply_spatial_shift(cfg, ref_first, dist_first);
   auto ref_c = crop_picture(ref_first, cfg.honour_container_crop, cfg.ref_crop);
   if (!ref_c) {
     return R::error(ref_c.status(), "reference: " + ref_c.message());
@@ -357,6 +448,7 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
   p.dist_first_ = d;
   p.ref_window_ = window_of(ref_first, cfg.honour_container_crop, cfg.ref_crop);
   p.dist_window_ = window_of(dist_first, cfg.honour_container_crop, cfg.dist_crop);
+  p.chroma_siting_mismatch_ = shift_misses_chroma(cfg, r.chroma_format) || shift_misses_chroma(cfg, d.chroma_format);
   p.ref_in_depth_ = r.bit_depth;
   p.dist_in_depth_ = d.bit_depth;
 
@@ -464,18 +556,23 @@ Result<void> NormalizationPipeline::normalize_one(const PictureView& in, const s
     set_geometry(next, df.width, df.height, df.chroma_format);
     ConstPlanes sp;
     MutPlanes dp;
+    // zimg's RGB planes are R,G,B; matrix 0 (H.273 GBR) stores G,B,R. zimg plane i is picture plane order[i].
+    constexpr std::array<uint8_t, 3> kIdentity{0, 1, 2};
+    constexpr std::array<uint8_t, 3> kGbr{2, 0, 1};
+    const auto& dst_order = gbr_order(df) ? kGbr : kIdentity;
+    const auto& src_order = gbr_order(plan.graph->src_format()) ? kGbr : kIdentity;
+    std::array<uint8_t*, 3> dbuf{};
     for (uint8_t p = 0; p < next.planes(); ++p) {
-      const size_t row = static_cast<size_t>(next.plane_w.at(p)) * in_bytes;
-      out.zimg_.at(p).assign(row * next.plane_h.at(p), 0);
-      next.data.at(p) = out.zimg_.at(p).data();
+      const size_t row = zimg_stride(static_cast<size_t>(next.plane_w.at(p)) * in_bytes);
+      dbuf.at(p) = zimg_alloc(out.zimg_.at(p), row * next.plane_h.at(p));
+      next.data.at(p) = dbuf.at(p);
       next.stride.at(p) = static_cast<ptrdiff_t>(row);
-      dp.data.at(p) = out.zimg_.at(p).data();
-      dp.stride.at(p) = static_cast<ptrdiff_t>(row);
     }
-    for (uint8_t p = 0; p < v.planes(); ++p) {
-      sp.data.at(p) = v.data.at(p);
-      sp.stride.at(p) = v.stride.at(p);
+    for (uint8_t i = 0; i < next.planes(); ++i) {
+      dp.data.at(i) = dbuf.at(dst_order.at(i));
+      dp.stride.at(i) = next.stride.at(dst_order.at(i));
     }
+    gather_sources(v, src_order, in_bytes, out.zimg_in_, sp);
     auto st = plan.graph->process(sp, dp, out.tmp_);
     if (!st) {
       return st;
@@ -545,6 +642,10 @@ Json NormalizationPipeline::applied() const {
   }
   j["scale"] = std::move(scale);
   j["colour"] = Json{{"dither", to_string(cfg_.dither)}};
+  if (cfg_.shift_x != 0 || cfg_.shift_y != 0) {
+    j["spatial"] =
+        Json{{"chroma_siting_mismatch", chroma_siting_mismatch_}, {"shift_x", cfg_.shift_x}, {"shift_y", cfg_.shift_y}};
+  }
   return j;
 }
 

@@ -43,6 +43,7 @@
 #include <utility>
 
 #include "container/diagnostics.h"
+#include "container/ebml/codec_private.hpp"
 #include "container/ebml/ebml_schema.h"
 #include "ovt/color.h"
 
@@ -406,6 +407,7 @@ std::string fourcc_text(uint64_t v) {
 struct DolbyConfig {
   std::string fourcc;
   uint64_t mapping_offset = 0;
+  uint64_t record_begin = 0;  // file offset of the first byte of the record (BlockAddIDExtraData payload)
   uint8_t profile = 0;
   uint8_t level = 0;
   bool rpu = false;
@@ -434,6 +436,7 @@ std::optional<DolbyConfig> dolby_config(const io::RandomAccessFile& file, const 
     }
     c.fourcc = type;
     c.mapping_offset = abs_offset(*m);
+    c.record_begin = payload_begin(*extra);
     c.profile = static_cast<uint8_t>(c.record[2] >> 1U);
     c.level = static_cast<uint8_t>(((c.record[2] & 1U) << 5U) | (c.record[3] >> 3U));
     c.rpu = ((c.record[3] >> 2U) & 1U) != 0;
@@ -796,6 +799,26 @@ std::unique_ptr<fb::TrackInfoT> build_track(const io::RandomAccessFile& file, co
   return t;
 }
 
+// The configuration records of one TrackEntry through the group C decoders: CodecPrivate (avcC / hvcC / av1C by
+// CodecID) and the Dolby Vision BlockAddIDExtraData (§8.6.7, WI-4.202c).
+void decode_records(const io::RandomAccessFile& file, const Node& entry, const fb::TrackInfoT& track,
+                    std::vector<CodecPrivateTree>& out) {
+  const auto add = [&](std::string_view fourcc, const Bytes& bytes, uint64_t begin) {
+    if (auto node = decode_codec_private(fourcc, bytes, begin); node != nullptr) {
+      out.push_back({track.track_id, std::string(fourcc), std::move(node)});
+    }
+  };
+  if (const Node* cp = child(entry, "CodecPrivate"); cp != nullptr) {
+    const std::string fourcc = config_fourcc(track.codec);
+    if (!fourcc.empty()) {
+      add(fourcc, payload_bytes(file, *cp), payload_begin(*cp));
+    }
+  }
+  if (const std::optional<DolbyConfig> dv = dolby_config(file, entry); dv) {
+    add(dv->fourcc, dv->record, dv->record_begin);
+  }
+}
+
 std::unique_ptr<fb::EncryptionInfoT> build_encryption(const io::RandomAccessFile& file, const Node& entry) {
   const Node* encodings = child(entry, "ContentEncodings");
   const Node* encoding = encodings != nullptr ? child(*encodings, "ContentEncoding") : nullptr;
@@ -965,6 +988,7 @@ MatroskaModel build_matroska_model(const io::RandomAccessFile& file, const WalkR
   for (const Node* entry : track_entries(segment)) {
     cancel.throw_if_requested();
     m.tracks.push_back(build_track(file, *entry, index++, scale, duration));
+    decode_records(file, *entry, *m.tracks.back(), m.codec_private);
     if (uint_or(*entry, "TrackType", 0) == 1) {
       m.hdr.push_back(build_hdr(file, segment, *entry, uint_or(*entry, "TrackNumber", 0), cancel));
     }

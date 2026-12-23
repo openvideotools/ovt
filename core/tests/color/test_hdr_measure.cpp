@@ -154,7 +154,7 @@ double grey_nits(uint32_t code, uint8_t bit_depth, uint8_t transfer, bool full_r
 }  // namespace
 
 TEST_CASE("ovt_hdr_measure: a flat 10-bit full-range PQ picture at code 769 measures about 1000 cd/m² (AT1)",
-          "[color][hdr]") {
+          "[color][hdr][fast]") {
   Pic pic(64, 48, 1, 10, 16, 9, 1);
   pic.fill_grey(769);
   const ovt_HdrMeasurement m = measure(pic, 1000.0F);
@@ -176,7 +176,7 @@ TEST_CASE("ovt_hdr_measure: a flat 10-bit full-range PQ picture at code 769 meas
   CHECK(nonzero == 1);
 }
 
-TEST_CASE("ovt_hdr_measure: limited-range PQ codes 723 and 940 are 1000 and 10000 cd/m²", "[color][hdr]") {
+TEST_CASE("ovt_hdr_measure: limited-range PQ codes 723 and 940 are 1000 and 10000 cd/m²", "[color][hdr][fast]") {
   Pic pic(16, 16, 1, 10, 16, 9, 0);
   pic.fill_grey(723);
   CHECK(measure(pic, 0.0F).max_nits == Approx(grey_nits(723, 10, 16, false)).epsilon(0.01));
@@ -187,7 +187,7 @@ TEST_CASE("ovt_hdr_measure: limited-range PQ codes 723 and 940 are 1000 and 1000
   CHECK(measure(pic, 0.0F).max_nits == Approx(0.0).margin(1e-6));
 }
 
-TEST_CASE("ovt_hdr_measure: HLG 75 % signal through the BT.2100 OOTF at Lw 1000", "[color][hdr]") {
+TEST_CASE("ovt_hdr_measure: HLG 75 % signal through the BT.2100 OOTF at Lw 1000", "[color][hdr][fast]") {
   Pic pic(16, 16, 1, 10, 18, 9, 0);
   const uint32_t code = 64 + (219 * 4 * 3) / 4;  // 0.75 of the limited range
   pic.fill_grey(code);
@@ -199,14 +199,14 @@ TEST_CASE("ovt_hdr_measure: HLG 75 % signal through the BT.2100 OOTF at Lw 1000"
   CHECK(measure(pic, 0.0F).max_nits == Approx(1000.0).epsilon(0.01));
 }
 
-TEST_CASE("ovt_hdr_measure: HLG uses the mastering display peak as Lw when present", "[color][hdr]") {
+TEST_CASE("ovt_hdr_measure: HLG uses the mastering display peak as Lw when present", "[color][hdr][fast]") {
   Pic pic(16, 16, 1, 10, 18, 9, 0);
   pic.p.color.mdcv_max_luminance = 4000U * 10000U;  // 4000 cd/m² in 0.0001 units
   pic.fill_grey(940);
   CHECK(measure(pic, 0.0F).max_nits == Approx(4000.0).epsilon(0.01));
 }
 
-TEST_CASE("ovt_hdr_measure: SDR 8-bit BT.709 white is 203 cd/m² and sRGB follows its own curve", "[color][hdr]") {
+TEST_CASE("ovt_hdr_measure: SDR 8-bit BT.709 white is 203 cd/m² and sRGB follows its own curve", "[color][hdr][fast]") {
   Pic sdr(16, 16, 1, 8, 1, 1, 0);
   sdr.fill_grey(235);
   CHECK(measure(sdr, 0.0F).max_nits == Approx(203.0).epsilon(0.01));
@@ -220,7 +220,7 @@ TEST_CASE("ovt_hdr_measure: SDR 8-bit BT.709 white is 203 cd/m² and sRGB follow
   CHECK(measure(lin, 0.0F).max_nits == Approx(203.0).epsilon(0.01));
 }
 
-TEST_CASE("ovt_hdr_measure: a saturated colour uses max(R, G, B), not luminance", "[color][hdr]") {
+TEST_CASE("ovt_hdr_measure: a saturated colour uses max(R, G, B), not luminance", "[color][hdr][fast]") {
   // Pure red in BT.2020 NCL, 10-bit limited range: Y' = 0.2627 of the range, Cb low, Cr at the top.
   Pic pic(16, 16, 1, 10, 16, 9, 0);
   const double kr = 0.2627;
@@ -237,7 +237,8 @@ TEST_CASE("ovt_hdr_measure: a saturated colour uses max(R, G, B), not luminance"
   CHECK(m.max_nits <= 10000.0F);
 }
 
-TEST_CASE("ovt_hdr_measure: p99, min, pct_above_threshold and the histogram over a two-level picture", "[color][hdr]") {
+TEST_CASE("ovt_hdr_measure: p99, min, pct_above_threshold and the histogram over a two-level picture",
+          "[color][hdr][fast]") {
   Pic pic(100, 10, 1, 10, 16, 9, 1);
   // Left half code 520 (~100 cd/m²), right half code 769 (~1000 cd/m²). Chroma is neutral everywhere.
   pic.fill_grey(520);
@@ -269,7 +270,7 @@ TEST_CASE("ovt_hdr_measure: p99, min, pct_above_threshold and the histogram over
   CHECK(measure(pic, 0.0F).pct_above_threshold == Approx(100.0));
 }
 
-TEST_CASE("ovt_hdr_measure: the conformance window limits the measured area", "[color][hdr]") {
+TEST_CASE("ovt_hdr_measure: the conformance window limits the measured area", "[color][hdr][fast]") {
   Pic pic(64, 32, 1, 10, 16, 9, 1);
   pic.fill_grey(520);
   for (uint32_t y = 0; y < 32; ++y) {
@@ -292,7 +293,7 @@ TEST_CASE("ovt_hdr_measure: the conformance window limits the measured area", "[
   measure(pic, 0.0F, OVT_E_INVALID_ARG);
 }
 
-TEST_CASE("ovt_hdr_measure: 4:4:4, 4:2:2, 4:0:0 and 12-bit pictures measure alike", "[color][hdr]") {
+TEST_CASE("ovt_hdr_measure: 4:4:4, 4:2:2, 4:0:0 and 12-bit pictures measure alike", "[color][hdr][fast]") {
   for (const uint8_t cf : {uint8_t{0}, uint8_t{1}, uint8_t{2}, uint8_t{3}}) {
     Pic pic(17, 11, cf, 10, 16, 9, 1);  // odd sizes exercise the rounded-up chroma planes
     pic.fill_grey(769);
@@ -304,7 +305,7 @@ TEST_CASE("ovt_hdr_measure: 4:4:4, 4:2:2, 4:0:0 and 12-bit pictures measure alik
   CHECK(measure(twelve, 0.0F).max_nits == Approx(grey_nits(723 * 4, 12, 16, false)).epsilon(0.01));
 }
 
-TEST_CASE("ovt_hdr_measure: argument and support errors", "[color][hdr]") {
+TEST_CASE("ovt_hdr_measure: argument and support errors", "[color][hdr][fast]") {
   Pic pic(8, 8, 1, 10, 16, 9, 1);
   pic.fill_grey(769);
   ovt_HdrMeasurement m{};
@@ -327,7 +328,7 @@ TEST_CASE("ovt_hdr_measure: argument and support errors", "[color][hdr]") {
 }
 
 TEST_CASE("ovt_hdr_measure: a random picture matches the float64 reference within 1 % and is deterministic",
-          "[color][hdr]") {
+          "[color][hdr][fast]") {
   Pic pic(40, 24, 1, 10, 16, 9, 0);
   std::mt19937 rng(3532);  // NOLINT(cert-msc32-c,cert-msc51-cpp): a fixed seed makes the reference reproducible
   std::uniform_int_distribution<uint32_t> luma(64, 940);

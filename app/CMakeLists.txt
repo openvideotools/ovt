@@ -111,6 +111,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/dialogs/PreferencesDialog.qml"
       "${app_dir}/qml/dialogs/KeymapDialog.qml"
       "${app_dir}/qml/dialogs/OpenAsDialog.qml"
+      "${app_dir}/qml/dialogs/FileChooser.qml"
       "${app_dir}/qml/dialogs/RawFormatDialog.qml"
       "${app_dir}/qml/dialogs/SampleStreamsDialog.qml"
       "${app_dir}/qml/WelcomePage.qml"
@@ -166,7 +167,9 @@ function(ovt_studio_add_qml_module target)
   # Android reads its Configuration, input devices and windowing mode in platform_android.cpp (WI-A.451).
   set(platform_sources "")
   if(ANDROID)
-    set(platform_sources "${app_dir}/src/platform/platform_android.cpp")
+    set(platform_sources
+        "${app_dir}/src/platform/platform_android.cpp" "${app_dir}/src/platform/shell_bridge_android.h"
+        "${app_dir}/src/platform/shell_bridge_android.cpp")
   endif()
   # The dock manager (WI-1.451). Floating windows are compiled out of Android builds, not just hidden (§11.5.2).
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)
@@ -206,6 +209,10 @@ function(ovt_studio_add_qml_module target)
     SOURCES
     "${app_dir}/src/platform/platform.h"
     "${app_dir}/src/platform/platform.cpp"
+    "${app_dir}/src/platform/android_content.h"
+    "${app_dir}/src/platform/android_content.cpp"
+    "${app_dir}/src/platform/shell_bridge.h"
+    "${app_dir}/src/platform/shell_bridge.cpp"
     ${platform_sources}
     "${app_dir}/src/settings.h"
     "${app_dir}/src/settings.cpp"
@@ -287,6 +294,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/hdr_metadata_model.cpp"
     "${app_dir}/src/models/hdr_monitor_window.h"
     "${app_dir}/src/models/hdr_monitor_window.cpp"
+    "${app_dir}/src/models/histogram_model.h"
+    "${app_dir}/src/models/histogram_model.cpp"
     "${app_dir}/src/native_surface_host.h"
     "${app_dir}/src/native_surface_host.cpp"
     "${app_dir}/src/models/hex_model.h"
@@ -340,6 +349,8 @@ function(ovt_studio_add_qml_module target)
   if(TARGET ovt::render)
     target_link_libraries(${target} PRIVATE ovt::render)
     target_compile_definitions(${target} PRIVATE OVT_HAVE_RENDER=1)
+    # render/src for the Histogram panel's code-value reduction (measure/code_histogram.h, exported, WI-1.471).
+    target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/render/src")
   else()
     target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/render/include")
   endif()

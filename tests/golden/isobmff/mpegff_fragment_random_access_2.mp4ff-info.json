@@ -14,10 +14,10 @@
  },
  {
   "fields": {
-   "creation_time": "2008-04-01T09:54:39Z",
+   "creation_time": 3289888479,
    "duration": 450000,
    "flags": 0,
-   "modification_time": "2008-04-01T09:54:39Z",
+   "modification_time": 3289888479,
    "timescale": 90000,
    "version": 0
   },
@@ -30,11 +30,11 @@
  },
  {
   "fields": {
-   "creation_time": "2008-04-01T09:54:39Z",
+   "creation_time": 3289888479,
    "duration": 450000,
    "flags": 1,
    "height": 15728640,
-   "modification_time": "2008-04-01T09:54:39Z",
+   "modification_time": 3289888479,
    "track_ID": 1,
    "version": 0,
    "width": 20971520
@@ -48,10 +48,10 @@
  },
  {
   "fields": {
-   "creation_time": "2008-04-01T09:54:39Z",
+   "creation_time": 3289888479,
    "flags": 0,
    "language": "```",
-   "modification_time": "2008-04-01T09:54:39Z",
+   "modification_time": 3289888479,
    "timescale": 90000,
    "version": 0
   },

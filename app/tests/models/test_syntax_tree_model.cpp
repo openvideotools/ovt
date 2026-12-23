@@ -19,6 +19,7 @@
 #include <QTemporaryDir>
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -26,7 +27,9 @@
 #include <string>
 #include <vector>
 
+#include "models/analysis_host.h"
 #include "models/hex_model.h"
+#include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/syntax_filter_proxy.h"
 #include "models/syntax_glossary.h"
@@ -35,8 +38,10 @@
 #include "ovt/index.h"
 #include "ovt/io.h"
 #include "ovt_model_generated.h"
+#include "project.h"
 #include "qt_test_app.h"
 #include "spec_ref.h"
+#include "stream_session.h"
 #include "synthetic_index.h"
 #include "test_support/corpus.h"
 
@@ -518,4 +523,115 @@ TEST_CASE("SyntaxTreeModel: AT3 the tooltip of a ue(v) node is spec_ref, descrip
   CHECK(tip.size() <= sentence.size() + QStringLiteral("H.264 7.4.2.1.1").size() + QStringLiteral("ue(v)").size() + 4);
   // No glossary entry: only the two fields.
   CHECK(model.toolTip(model.index(1, 0, top)) == "H.264 7.4.2.1.1 · ue(v)");
+}
+
+// WI-1.457b: the Syntax panel over a lazily indexed unit. A real file goes through the app's file-open chain (Project,
+// JobsModel, StreamSessions over the core), with the core API wrapped so that the StreamIndex it builds carries no
+// header trees, as for the frames beyond the first 10 000 (chapter 07 §7.4.5). The tree must then come from the
+// session's on-demand ovt_stream_unit_syntax through `sessions`.
+namespace {
+
+class NoTreesApi final : public ovt::app::StreamCoreApi {
+ public:
+  ovt_status file_open(const QString& path, ovt_File** out) override { return core_->file_open(path, out); }
+  ovt_status container_open(ovt_File* file, ovt_Container** out) override { return core_->container_open(file, out); }
+  int track_count(ovt_Container* container) override { return core_->track_count(container); }
+  ovt_status track_info(ovt_Container* container, int track, std::vector<std::uint8_t>& out) override {
+    return core_->track_info(container, track, out);
+  }
+  ovt_status stream_open(ovt_Container* container, int track, ovt_Stream** out) override {
+    return core_->stream_open(container, track, out);
+  }
+  std::uint8_t stream_codec(ovt_Stream* stream) override { return core_->stream_codec(stream); }
+  ovt_status build_index(ovt_Stream* stream, ovt_Job* job, std::vector<std::uint8_t>& out) override {
+    const ovt_status status = core_->build_index(stream, job, out);
+    if (status != OVT_OK) {
+      return status;
+    }
+    fb::StreamIndexT index;
+    flatbuffers::GetRoot<fb::StreamIndex>(out.data())->UnPackTo(&index);
+    for (auto& unit : index.units) {
+      unit->header.reset();
+    }
+    flatbuffers::FlatBufferBuilder fbb;
+    fbb.Finish(fb::StreamIndex::Pack(fbb, &index));
+    const auto packed = fbb.GetBufferSpan();
+    out.assign(packed.begin(), packed.end());
+    return OVT_OK;
+  }
+  ovt_status analysis_open(ovt_Stream* stream, ovt_Analysis** out) override {
+    return core_->analysis_open(stream, out);
+  }
+  std::unique_ptr<ovt::app::FrameAnalyzer> make_analyzer(ovt_Analysis* analysis) override {
+    return core_->make_analyzer(analysis);
+  }
+  void analysis_close(ovt_Analysis* analysis) override { core_->analysis_close(analysis); }
+  ovt_status unit_syntax(ovt_Stream* stream, std::uint32_t unit, std::vector<std::uint8_t>& out) override {
+    return core_->unit_syntax(stream, unit, out);
+  }
+  void stream_close(ovt_Stream* stream) override { core_->stream_close(stream); }
+  void container_close(ovt_Container* container) override { core_->container_close(container); }
+  void file_close(ovt_File* file) override { core_->file_close(file); }
+  QString last_error() override { return core_->last_error(); }
+
+ private:
+  std::shared_ptr<ovt::app::StreamCoreApi> core_ = ovt::app::coreStreamApi();
+};
+
+}  // namespace
+
+TEST_CASE("SyntaxTreeModel: a unit without an index header tree is parsed on demand through the session (WI-1.457b)",
+          "[fast][gui][syntax]") {
+  using namespace std::chrono_literals;
+  ovt::app::testing::qt_app();
+  const QTemporaryDir dir;
+  ovt::app::Project project{dir.filePath(QStringLiteral("cfg"))};
+  ovt::app::JobsModel jobs{2};
+  ovt::app::AnalysisHost host{nullptr};
+  ovt::app::SelectionModel selection;
+  ovt::app::StreamSessions sessions(std::make_shared<NoTreesApi>());
+  sessions.bind(&project, &jobs, &host, &selection);
+  SyntaxTreeModel with_sessions;
+  with_sessions.setSessions(&sessions);
+  SyntaxTreeModel without_sessions;  // the bug: nothing gave it a source
+
+  project.openFile(QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/h264.264"));
+  auto* session = sessions.session(project.activeFile());
+  REQUIRE(session != nullptr);
+  REQUIRE(
+      ovt::app::testing::spin_until([&] { return session->state() != ovt::app::StreamSession::State::Indexing; }, 20s));
+  REQUIRE(session->state() == ovt::app::StreamSession::State::Ready);
+  with_sessions.set_stream_index(sessions.activeIndex());
+  without_sessions.set_stream_index(sessions.activeIndex());
+
+  const auto* units = session->index()->index().units();
+  REQUIRE(units != nullptr);
+  int sps = -1;
+  for (flatbuffers::uoffset_t u = 0; u < units->size(); ++u) {
+    REQUIRE(units->Get(u)->header() == nullptr);  // the wrapper removed every tree
+    if (sps < 0 && units->Get(u)->type() == 7) {
+      sps = static_cast<int>(u);
+    }
+  }
+  REQUIRE(sps >= 0);
+
+  without_sessions.set_unit_index(sps);
+  CHECK(without_sessions.rowCount() == 0);
+  QElapsedTimer clock;
+  clock.start();
+  with_sessions.set_unit_index(sps);
+  CHECK(clock.elapsed() < 200);
+  CHECK(with_sessions.rowCount() > 0);
+  // The same tree the core gives for that unit: the node count equals the parser's.
+  const std::vector<std::uint8_t> bytes =
+      sps_syntax_of(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/h264.264");
+  REQUIRE_FALSE(bytes.empty());
+  QStringList expected;
+  walk(*flatbuffers::GetRoot<fb::SyntaxNode>(bytes.data()), expected);
+  CHECK(with_sessions.node_count() == expected.size());
+
+  project.closeAll();  // after close the source reads nothing
+  with_sessions.set_unit_index(-1);
+  with_sessions.set_unit_index(sps);
+  CHECK(with_sessions.rowCount() == 0);
 }

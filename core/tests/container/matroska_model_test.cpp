@@ -28,6 +28,8 @@
 #include <vector>
 
 #include "container/ebml/matroska_model.hpp"
+#include "container/isobmff/box_context.h"
+#include "container/isobmff/box_walk.h"
 #include "io/memory_file.hpp"
 #include "ovt/color.h"
 #include "ovt/cxx/jobs.hpp"
@@ -699,7 +701,7 @@ TEST_CASE("corpus: hdr10.mkv MaxCLL and MaxFALL equal mediainfo --Output=JSON",
 }
 
 TEST_CASE("corpus: dv_p5.mkv is Dolby Vision profile 5 with an mkv_blockadd_dv signal",
-          "[container][matroska][hdr][needs-corpus][fast]") {
+          "[container][matroska][hdr][needs-corpus][slow]") {
   const auto path = ovt::test::corpus_or_skip("syn_mkv_dv_p5");
   const auto file = ovt::io::RandomAccessFile::open(path.string());
   const auto walk = ebml::walk(*file);
@@ -834,4 +836,113 @@ TEST_CASE("corpus: test7.mkv (damaged) builds the model and tables without throw
   }
   INFO(codes.size());
   CHECK(std::ranges::any_of(codes, [](const auto& c) { return c == "CNT-EBML-0003" || c == "CNT-EBML-0005"; }));
+}
+
+namespace {
+
+namespace iso = ovt::container::isobmff;
+
+// The ISOBMFF decode of `record` as the payload of box `fourcc` inside a sample entry of `entry`.
+std::unique_ptr<ovt::fb::BoxNodeT> isobmff_decode(std::string_view fourcc, const Bytes& record,
+                                                  std::string_view entry) {
+  Bytes box;
+  const auto size = static_cast<uint32_t>(8 + record.size());
+  box = {static_cast<uint8_t>(size >> 24U), static_cast<uint8_t>(size >> 16U), static_cast<uint8_t>(size >> 8U),
+         static_cast<uint8_t>(size)};
+  box.insert(box.end(), fourcc.begin(), fourcc.end());
+  append(box, record);
+  const ovt::io::MemoryFile file(box);
+  iso::BoxContext ctx;
+  for (const char* a : {"moov", "trak", "mdia", "minf", "stbl", "stsd"}) {
+    ctx.ancestors.push_back({a[0], a[1], a[2], a[3]});
+  }
+  ctx.ancestors.push_back({entry[0], entry[1], entry[2], entry[3]});
+  ctx.sample_entry = {entry[0], entry[1], entry[2], entry[3]};
+  ctx.file_size = box.size();
+  iso::WalkState st;
+  st.file = &file;
+  iso::DiagList diags;
+  auto nodes = iso::walk_children(st, 0, 0, box.size(), 0, ctx, diags);
+  REQUIRE(nodes.size() == 1);
+  return std::move(nodes.front());
+}
+
+void check_same_field(const ovt::fb::FieldT& a, const ovt::fb::FieldT& b) {
+  INFO(a.name);
+  CHECK(a.name == b.name);
+  CHECK(a.kind == b.kind);
+  CHECK(a.uvalue == b.uvalue);
+  CHECK(a.ivalue == b.ivalue);
+  CHECK(a.svalue == b.svalue);
+  CHECK(a.bytes == b.bytes);
+  CHECK((a.span == nullptr) == (b.span == nullptr));
+  if (a.span != nullptr && b.span != nullptr) {
+    CHECK(a.span->bit_offset() == b.span->bit_offset());
+    CHECK(a.span->bit_length() == b.span->bit_length());
+  }
+  REQUIRE(a.children.size() == b.children.size());
+  for (size_t i = 0; i < a.children.size(); ++i) {
+    check_same_field(*a.children[i], *b.children[i]);
+  }
+}
+
+void check_same_node(const ovt::fb::BoxNodeT& mkv, const ovt::fb::BoxNodeT& ref) {
+  INFO(ref.fourcc);
+  CHECK(mkv.fourcc == ref.fourcc);
+  CHECK(mkv.description == ref.description);
+  CHECK(mkv.header_length == ref.header_length);
+  REQUIRE(mkv.fields.size() == ref.fields.size());
+  CHECK(!ref.fields.empty());
+  for (size_t i = 0; i < ref.fields.size(); ++i) {
+    check_same_field(*mkv.fields[i], *ref.fields[i]);
+  }
+  REQUIRE(mkv.diagnostics.size() == ref.diagnostics.size());
+  for (size_t i = 0; i < ref.diagnostics.size(); ++i) {
+    CHECK(mkv.diagnostics[i]->code == ref.diagnostics[i]->code);
+  }
+  REQUIRE(mkv.children.size() == ref.children.size());
+  for (size_t i = 0; i < ref.children.size(); ++i) {
+    check_same_node(*mkv.children[i], *ref.children[i]);
+  }
+}
+
+}  // namespace
+
+TEST_CASE("matroska model: CodecPrivate fields equal the ISOBMFF decode of the same bytes",
+          "[container][matroska][fast]") {
+  const Bytes avcc = {0x01, 0x64, 0x00, 0x28, 0xFF, 0xE1, 0x00, 0x1A, 0x67, 0x64, 0x00, 0x28, 0xAC, 0xD9, 0x40,
+                      0x78, 0x02, 0x27, 0xE5, 0xC0, 0x44, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x00, 0x03, 0x00,
+                      0xF0, 0x3C, 0x60, 0xC6, 0x58, 0x01, 0x00, 0x06, 0x68, 0xEB, 0xE3, 0xCB, 0x22, 0xC0};
+  Bytes hvcc(23, 0);  // configurationVersion 1, no parameter-set arrays
+  hvcc[0] = 1;
+  hvcc[1] = 0x02;  // general_profile_idc 2
+  hvcc[21] = 0x03;
+  const Bytes av1c = {0x81, 0x04, 0x0C, 0x00};
+  const auto b =
+      build(cat({info(), element(kTracks, cat({track(1, 1, "V_MPEG4/ISO/AVC", element(0x63A2, avcc)),
+                                               track(2, 1, "V_MPEGH/ISO/HEVC",
+                                                     cat({element(0x63A2, hvcc), video(64, 64), dv_mapping(8, 4, 1)})),
+                                               track(3, 1, "V_AV1", element(0x63A2, av1c)),
+                                               track(4, 2, "A_OPUS", element(0x63A2, {0x4F, 0x70}))}))}));
+  const auto& cp = b->model.codec_private;
+  REQUIRE(cp.size() == 4);  // avcC, hvcC, dvvC, av1C: the audio CodecPrivate has no group C decoder
+  CHECK(cp[0].track_id == 1);
+  CHECK(cp[0].fourcc == "avcC");
+  CHECK(cp[1].fourcc == "hvcC");
+  CHECK(cp[2].fourcc == "dvvC");
+  CHECK(cp[2].track_id == 2);
+  CHECK(cp[3].fourcc == "av1C");
+  check_same_node(*cp[0].node, *isobmff_decode("avcC", avcc, "avc1"));
+  check_same_node(*cp[1].node, *isobmff_decode("hvcC", hvcc, "hvc1"));
+  check_same_node(*cp[3].node, *isobmff_decode("av1C", av1c, "av01"));
+  SECTION("the spans address the record in the file") {
+    // The synthetic 8-byte header sits right before the record; the first field's bytes are the record's first byte.
+    const auto& node = *cp[0].node;
+    const uint64_t record_begin = b->model.tracks[0]->codec_private[0]->box_offset;
+    CHECK(node.file_span->offset() + 8 <= record_begin + 64);  // within the CodecPrivate element header slack
+    Bytes at_span(1);
+    REQUIRE(b->file->read(node.file_span->offset() + 8, 1, at_span.data()) == 1);
+    CHECK(at_span[0] == avcc[0]);
+    CHECK(node.file_span->length() == 8 + avcc.size());
+  }
 }

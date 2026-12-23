@@ -36,7 +36,7 @@ static_assert(offsetof(ovt_Picture, opaque) == 224);
 static_assert(sizeof(ovt_Picture) == 232);
 #endif
 
-TEST_CASE("ovt/decode.h view types have the chapter 12 layout", "[model][c_api]") {
+TEST_CASE("ovt/decode.h view types have the chapter 12 layout", "[model][c_api][fast]") {
   // The static_asserts above are the test; this case registers the file with CTest and checks that a
   // zero-initialised picture describes absent planes, as §12.3.9 requires for 4:0:0.
   ovt_Picture picture{};

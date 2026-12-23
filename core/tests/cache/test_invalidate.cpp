@@ -202,10 +202,10 @@ TEST_CASE("test_invalidate: open_entry deletes and recreates a directory failing
     fs::remove(dir / "meta.json");
     expected = InvalidationReason::CacheFormat;
   }
-  SECTION("I2: cache_format 2") {
+  SECTION("I2: cache_format 1 (an entry written before #1298)") {
     std::string text =
         ovt::cache::serialize_meta(ovt::cache::parse_meta(ovt::cache::read_file(dir / "meta.json", kBig)));
-    text.replace(text.find("\"cache_format\": 1"), 17, "\"cache_format\": 2");
+    text.replace(text.find("\"cache_format\": 2"), 17, "\"cache_format\": 1");
     ovt::cache::write_file_atomic(dir / "meta.json", as_bytes(text));
     expected = InvalidationReason::CacheFormat;
   }

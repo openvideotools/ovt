@@ -62,6 +62,11 @@ class Platform : public QObject {
   // (AndroidShell.qml `configurationWidthDp`): a resize recreates no Activity and is not otherwise seen in time.
   Q_INVOKABLE void refresh(double window_width_dp = 0);
 
+  // The Android shell's root registers itself as the target of MainActivity's property writes, which the bridge
+  // moves to the Qt thread (shell_bridge.h; WI-A.452b, #1255). isGuiThread() lets QML handlers check where they run.
+  Q_INVOKABLE static void attachShell(QObject* root);
+  Q_INVOKABLE static bool isGuiThread();
+
  Q_SIGNALS:
   void hasHoverChanged();
   void widthDpChanged();

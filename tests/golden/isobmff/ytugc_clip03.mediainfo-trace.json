@@ -1,0 +1,206 @@
+[
+ {
+  "header_length": 8,
+  "offset": 0,
+  "path": "ftyp",
+  "size": 32
+ },
+ {
+  "header_length": 8,
+  "offset": 32,
+  "path": "free",
+  "size": 8
+ },
+ {
+  "header_length": 8,
+  "offset": 40,
+  "path": "mdat",
+  "size": 3619917
+ },
+ {
+  "header_length": 8,
+  "offset": 3619957,
+  "path": "moov",
+  "size": 7701
+ },
+ {
+  "header_length": 8,
+  "offset": 3619965,
+  "path": "moov/mvhd",
+  "size": 108
+ },
+ {
+  "header_length": 8,
+  "offset": 3620073,
+  "path": "moov/trak",
+  "size": 7494
+ },
+ {
+  "header_length": 8,
+  "offset": 3620081,
+  "path": "moov/trak/tkhd",
+  "size": 92
+ },
+ {
+  "header_length": 8,
+  "offset": 3620173,
+  "path": "moov/trak/edts",
+  "size": 36
+ },
+ {
+  "header_length": 8,
+  "offset": 3620181,
+  "path": "moov/trak/edts/elst",
+  "size": 28
+ },
+ {
+  "header_length": 8,
+  "offset": 3620209,
+  "path": "moov/trak/mdia",
+  "size": 7358
+ },
+ {
+  "header_length": 8,
+  "offset": 3620217,
+  "path": "moov/trak/mdia/mdhd",
+  "size": 32
+ },
+ {
+  "header_length": 8,
+  "offset": 3620249,
+  "path": "moov/trak/mdia/hdlr",
+  "size": 45
+ },
+ {
+  "header_length": 8,
+  "offset": 3620294,
+  "path": "moov/trak/mdia/minf",
+  "size": 7273
+ },
+ {
+  "header_length": 8,
+  "offset": 3620302,
+  "path": "moov/trak/mdia/minf/vmhd",
+  "size": 20
+ },
+ {
+  "header_length": 8,
+  "offset": 3620322,
+  "path": "moov/trak/mdia/minf/dinf",
+  "size": 36
+ },
+ {
+  "header_length": 8,
+  "offset": 3620330,
+  "path": "moov/trak/mdia/minf/dinf/dref",
+  "size": 28
+ },
+ {
+  "header_length": 8,
+  "offset": 3620346,
+  "path": "moov/trak/mdia/minf/dinf/dref/url ",
+  "size": 12
+ },
+ {
+  "header_length": 8,
+  "offset": 3620358,
+  "path": "moov/trak/mdia/minf/stbl",
+  "size": 7209
+ },
+ {
+  "header_length": 8,
+  "offset": 3620366,
+  "path": "moov/trak/mdia/minf/stbl/stsd",
+  "size": 169
+ },
+ {
+  "header_length": 8,
+  "offset": 3620382,
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1",
+  "size": 153
+ },
+ {
+  "header_length": 8,
+  "offset": 3620468,
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1/avcC",
+  "size": 51
+ },
+ {
+  "header_length": 8,
+  "offset": 3620519,
+  "path": "moov/trak/mdia/minf/stbl/stsd/avc1/pasp",
+  "size": 16
+ },
+ {
+  "header_length": 8,
+  "offset": 3620535,
+  "path": "moov/trak/mdia/minf/stbl/stts",
+  "size": 24
+ },
+ {
+  "header_length": 8,
+  "offset": 3620559,
+  "path": "moov/trak/mdia/minf/stbl/stss",
+  "size": 28
+ },
+ {
+  "header_length": 8,
+  "offset": 3620587,
+  "path": "moov/trak/mdia/minf/stbl/ctts",
+  "size": 4464
+ },
+ {
+  "header_length": 8,
+  "offset": 3625051,
+  "path": "moov/trak/mdia/minf/stbl/stsc",
+  "size": 64
+ },
+ {
+  "header_length": 8,
+  "offset": 3625115,
+  "path": "moov/trak/mdia/minf/stbl/stsz",
+  "size": 2420
+ },
+ {
+  "header_length": 8,
+  "offset": 3627535,
+  "path": "moov/trak/mdia/minf/stbl/stco",
+  "size": 32
+ },
+ {
+  "header_length": 8,
+  "offset": 3627567,
+  "path": "moov/udta",
+  "size": 91
+ },
+ {
+  "header_length": 8,
+  "offset": 3627575,
+  "path": "moov/udta/meta",
+  "size": 83
+ },
+ {
+  "header_length": 8,
+  "offset": 3627587,
+  "path": "moov/udta/meta/hdlr",
+  "size": 33
+ },
+ {
+  "header_length": 8,
+  "offset": 3627620,
+  "path": "moov/udta/meta/ilst",
+  "size": 38
+ },
+ {
+  "header_length": 8,
+  "offset": 3627628,
+  "path": "moov/udta/meta/ilst/©too",
+  "size": 30
+ },
+ {
+  "header_length": 8,
+  "offset": 3627636,
+  "path": "moov/udta/meta/ilst/©too/data",
+  "size": 22
+ }
+]
