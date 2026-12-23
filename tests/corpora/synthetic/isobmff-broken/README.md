@@ -139,7 +139,7 @@ regenerate a file with the command in the table (the output is byte-for-byte rep
 | `dash_no_mvex.mp4` | `--dash-no-mvex` (a non-fragmented `dash` file (no `mvex`, `stsz` samples)) | `CNT-7030` | nothing |
 | `msix_moof_not_in_sidx.mp4` | `--msix-moof-not-in-sidx` (an `msix` file whose `sidx` references only the first fragment) | `CNT-7032` | nothing |
 | `lmsg_not_last.mp4` | `--lmsg-not-last` (two `styp` boxes that both carry `lmsg`) | `CNT-7033` | nothing |
-| `m4v_no_ilst.mp4` | `--m4v-no-ilst` (an `M4V ` file without `ilst`) | `CNT-7050` | nothing |
+| `m4v_no_ilst.mp4` | `--m4v-no-ilst` (a file branded `M4V` (with its trailing space) without `ilst`) | `CNT-7050` | nothing |
 | `mif1_no_meta.mp4` | `--mif1-no-meta` (a `mif1` file without a top-level `meta`) | `CNT-8010` | nothing |
 
 The other truncation offsets and the 0/1/7/0xFFFFFFFF size words are exercised in memory by the test, which

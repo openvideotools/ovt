@@ -656,10 +656,8 @@ CODE_MODES |= {
 # or above, diag_coverage_test.cpp checks this).
 ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
     "trun-no-data-offset": ("CNT-4021",),  # without data_offset the samples start at the moof, outside the mdat
-    "cmfc-no-tfdt": ("CNT-4008",),
-    "cmfc-no-mvex": (
-        "CNT-7012",
-    ),  # mehd lives in mvex: no mvex is also no mehd for a non-zero mvhd.duration  # with no tfdt the DTS is inferred by continuity
+    "cmfc-no-tfdt": ("CNT-4008",),  # with no tfdt the DTS is inferred by continuity
+    "cmfc-no-mvex": ("CNT-7012",),  # mehd lives in mvex: no mvex is also no mehd (mvhd.duration is not 0)
     "cmff-emsg-after-moof": ("CNT-4004",),  # an emsg after the moof is also a moof not followed by its mdat
 }
 
