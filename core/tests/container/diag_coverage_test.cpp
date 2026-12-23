@@ -20,14 +20,19 @@
 #include <filesystem>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "container/diagnostics.h"
 #include "container/isobmff/box_walk.h"
 #include "container/isobmff/brands.h"
+#include "container/isobmff/edit_list.h"
+#include "container/isobmff/fragments.h"
 #include "container/isobmff/sample_table.h"
+#include "container/isobmff/tracks.h"
 #include "container/isobmff/validate.h"
 #include "io/memory_file.hpp"
 #include "ovt/cxx/jobs.hpp"
@@ -47,12 +52,9 @@ void collect_codes(const BoxNodeT& n, std::set<std::string>& out) {
   }
 }
 
-// Codes of the file at `path` after the walk and the Standard-level validation driver (`walk` plus `validate`; the
-// per-box findings of the decoders and the tree-level findings of the walk are included).
-std::set<std::string> emitted_codes(const std::filesystem::path& path) {
-  std::ifstream in(path, std::ios::binary);
-  REQUIRE(in.good());
-  const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+// Codes of `bytes` after the walk and the Standard-level validation driver (`walk` plus `validate`; the per-box
+// findings of the decoders and the tree-level findings of the walk are included).
+std::set<std::string> emitted_codes(const std::vector<uint8_t>& bytes) {
   const ovt::io::MemoryFile file(bytes);
   auto r = iso::walk(file);
   iso::validate(r.top_level, iso::ValidationLevel::Standard);
@@ -60,12 +62,27 @@ std::set<std::string> emitted_codes(const std::filesystem::path& path) {
   ovt::jobs::Cancel cancel;
   iso::check_sample_layout(file, r.top_level, iso::ValidationLevel::Standard, cancel);
   std::set<std::string> codes;
+  const auto add = [&codes](const auto& diagnostics) {
+    for (const auto& d : diagnostics) {
+      codes.insert(d->code);
+    }
+  };
+  // Per track: the moov sample table, the fragment timeline (§8.4.3) and the edit list with its elst/tfdt check
+  // (§8.4.2), as the reader builds them for ovt_container_sample_table / _fragments / _edit_list.
+  const auto tracks = iso::build_tracks(file, r.top_level);
   for (size_t i = 0; iso::find_trak(r.top_level, i) != nullptr; ++i) {
     const auto* trak = iso::find_trak(r.top_level, i);
     const auto table = iso::expand_sample_table(file, *trak, cancel);
-    for (const auto& d : table->diagnostics) {
-      codes.insert(d->code);
+    add(table->diagnostics);
+    if (i >= tracks.size()) {
+      continue;
     }
+    const auto fragments = iso::build_fragments(
+        file, r.top_level, iso::fragment_track_input(file, r.top_level, *tracks[i], *table), cancel);
+    add(fragments.timeline.diagnostics);
+    auto edits = iso::build_edit_list(file, r.top_level, i, *table, cancel);
+    iso::check_elst_tfdt(edits, fragments);
+    add(edits.list->diagnostics);
   }
   for (const auto& d : r.diagnostics) {
     codes.insert(d->code);
@@ -74,6 +91,77 @@ std::set<std::string> emitted_codes(const std::filesystem::path& path) {
     collect_codes(*n, codes);
   }
   return codes;
+}
+
+std::vector<uint8_t> read_file(const std::filesystem::path& path) {
+  std::ifstream in(path, std::ios::binary);
+  REQUIRE(in.good());
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+std::set<std::string> emitted_codes(const std::filesystem::path& path) {
+  return emitted_codes(read_file(path));
+}
+
+// Fixtures the coverage test generates instead of committing, each because a committed file would exceed 2 MB raw
+// (#1318). They count towards the ledger like the committed files.
+std::vector<std::vector<uint8_t>> generated_fixtures() {
+  // CNT-0111: an `ftyp` and 1 000 000 empty `free` boxes (8 MB), one box past the walk's node bound.
+  std::vector<uint8_t> many{0, 0, 0, 16, 'f', 't', 'y', 'p', 'i', 's', 'o', 'm', 0, 0, 0, 0};
+  many.reserve(many.size() + (8 * iso::kMaxBoxNodes));
+  for (uint64_t i = 0; i < iso::kMaxBoxNodes; ++i) {
+    many.insert(many.end(), {0, 0, 0, 8, 'f', 'r', 'e', 'e'});
+  }
+  return {std::move(many)};
+}
+
+// True when the text of `file` names `code`, as "CNT-xxxx" or as the DiagCode spelling "CNT_xxxx".
+bool names_code(const std::filesystem::path& file, const std::string& code) {
+  const std::vector<uint8_t> bytes = read_file(file);
+  const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+  std::string spelled = code;
+  std::ranges::replace(spelled, '-', '_');
+  return text.find(code) != std::string_view::npos || text.find(spelled) != std::string_view::npos;
+}
+
+// A ledger section named after a test file: exactly one such file exists under core/tests, and it names every code.
+void check_test_section(const std::filesystem::path& root, const std::string& file,
+                        const std::vector<std::string>& codes) {
+  std::vector<std::filesystem::path> hits;
+  for (const auto& f : std::filesystem::recursive_directory_iterator(root / "core/tests")) {
+    if (f.path().filename() == file) {
+      hits.push_back(f.path());
+    }
+  }
+  REQUIRE(hits.size() == 1);  // the section names an existing test file
+  for (const auto& code : codes) {
+    CAPTURE(code);
+    CHECK(names_code(hits[0], code));
+  }
+}
+
+// True when a source file raises `code`: the DiagCode::CNT_xxxx enumerator or the quoted "CNT-xxxx" string. A
+// comment that only mentions the code does not count.
+bool raises_code(const std::filesystem::path& file, const std::string& code) {
+  const std::vector<uint8_t> bytes = read_file(file);
+  const std::string_view text(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+  std::string spelled = code;
+  std::ranges::replace(spelled, '-', '_');
+  return text.find("DiagCode::" + spelled) != std::string_view::npos ||
+         text.find('"' + code + '"') != std::string_view::npos;
+}
+
+// The "no emitter yet" section: no file under core/src but the registry raises its codes.
+void check_no_emitter_section(const std::filesystem::path& root, const std::vector<std::string>& codes) {
+  for (const auto& f : std::filesystem::recursive_directory_iterator(root / "core/src")) {
+    if (!f.is_regular_file() || f.path().filename() == "diag_codes.inc") {
+      continue;
+    }
+    for (const auto& code : codes) {
+      CAPTURE(f.path(), code);
+      CHECK_FALSE(raises_code(f.path(), code));  // emitted now: move the line to its test's section, or delete it
+    }
+  }
 }
 
 }  // namespace
@@ -134,11 +222,22 @@ TEST_CASE("diag_coverage: every registry code is emitted by a committed file or 
       emitted.merge(emitted_codes(f.path()));
     }
   }
-  // The ledger: one code per line, `#` starts a comment that names the owner of the missing file.
+  for (const auto& bytes : generated_fixtures()) {
+    emitted.merge(emitted_codes(bytes));
+  }
+  // The ledger: one code per line, `#` starts a comment that names the owner of the missing file. A comment line
+  // opens a section; a section named after a test file lists codes that test emits (#1318), and the "no emitter yet"
+  // section codes nothing in core/src raises yet (the first emitter forces its line out).
   std::ifstream pending_in(root / "core/tests/container/diag_coverage_pending.txt");
   REQUIRE(pending_in.good());
   std::set<std::string> pending;
+  std::map<std::string, std::vector<std::string>> sections;
+  std::string section;
   for (std::string line; std::getline(pending_in, line);) {
+    if (line.starts_with("# ")) {
+      section = line.substr(2);
+      continue;
+    }
     line = line.substr(0, line.find('#'));
     line.erase(std::ranges::remove_if(line, [](char c) { return c == ' ' || c == '\t' || c == '\r'; }).begin(),
                line.end());
@@ -146,6 +245,15 @@ TEST_CASE("diag_coverage: every registry code is emitted by a committed file or 
       CAPTURE(line);
       CHECK(ovt::container::diag(line) != nullptr);  // a typo or a retired code
       CHECK(pending.insert(line).second);            // listed twice
+      sections[section].push_back(line);
+    }
+  }
+  for (const auto& [name, codes] : sections) {
+    CAPTURE(name);
+    if (const auto end = name.find("_test.cpp"); end != std::string::npos && name.find(' ') > end) {
+      check_test_section(root, name.substr(0, end + 9), codes);
+    } else if (name.starts_with("no emitter yet")) {
+      check_no_emitter_section(root, codes);
     }
   }
   size_t covered = 0;

@@ -60,12 +60,16 @@ TestCase {
         verify(window.menuBar.actions.enabledIds.indexOf("view.plane.y") >= 0)
     }
 
-    // Features that do not exist yet are visible but disabled; Quit and the themes work.
+    // Features that do not exist yet are visible but disabled; Open, Quit and the themes work.
     function test_disabledActions() {
         const window = createMain()
         const file = window.menuBar.menuAt(0)
         compare(file.itemAt(0).text, "Open…")
-        verify(!file.itemAt(0).enabled)
+        verify(file.itemAt(0).enabled)  // File ▸ Open… works since WI-1.454c
+        for (let i = 0; i < file.count; ++i) {
+            if (file.itemAt(i).text === "Close File")
+                verify(!file.itemAt(i).enabled)  // WI-1.454d
+        }
         compare(file.itemAt(file.count - 1).text, "Quit")
         verify(file.itemAt(file.count - 1).enabled)
     }
