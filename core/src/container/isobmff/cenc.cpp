@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "container/diagnostics.h"
+#include "container/isobmff/cenc_report.h"
 #include "container/isobmff/decoders/pssh_systems.h"
 #include "container/isobmff/sample_table.h"
 
@@ -35,6 +36,8 @@ constexpr uint64_t kBlock = 16;                         // AES block
 constexpr size_t kMaxNalWalk = size_t{1} << 20U;        // NAL length prefixes read per sample for CNT-6007
 constexpr uint32_t kMaxGroupEntries = 1U << 20U;
 constexpr uint32_t kSencSubsamples = 0x2;
+constexpr uint32_t kPiffOverride = 0x1;  // PIFF 1.3 §5.3.2: an AlgorithmID/IV_size/KID block follows the flags
+constexpr size_t kPiffOverrideSize = 20;
 
 // ---- reading -------------------------------------------------------------------------------------------------
 
@@ -238,6 +241,18 @@ struct EntryInfo {
   uint8_t nal_header_size = 0;  // 1 for AVC, 2 for HEVC (the NAL unit header the clear bytes must cover)
 };
 
+// The PIFF 1.3 TrackEncryptionBox in `schi`: a `uuid` box of usertype 8974dbce-7be7-4c51-84f9-7148f9882554.
+const fb::BoxNodeT* piff_tenc(const fb::BoxNodeT* schi) {
+  static constexpr std::array<uint8_t, 16> kUserType = {0x89, 0x74, 0xdb, 0xce, 0x7b, 0xe7, 0x4c, 0x51,
+                                                        0x84, 0xf9, 0x71, 0x48, 0xf9, 0x88, 0x25, 0x54};
+  if (schi == nullptr) {
+    return nullptr;
+  }
+  const auto it = std::ranges::find_if(
+      schi->children, [](const auto& c) { return c && c->fourcc == "uuid" && std::ranges::equal(c->uuid, kUserType); });
+  return it == schi->children.end() ? nullptr : it->get();
+}
+
 EntryInfo read_entry(const io::RandomAccessFile& file, const fb::BoxNodeT& entry) {
   EntryInfo e;
   if (const fb::BoxNodeT* avcc = child(&entry, "avcC")) {
@@ -280,6 +295,16 @@ EntryInfo read_entry(const io::RandomAccessFile& file, const fb::BoxNodeT& entry
     const uint8_t version = c.u8();
     c.take(3);
     e.has_tenc = parse_params(c, version >= 1, e.defaults);
+  } else if (const fb::BoxNodeT* piff = piff_tenc(child(sinf, "schi"))) {
+    // PIFF 1.3 §5.3.1: flags, AlgorithmID (u24; 0 = not encrypted), IV_size (u8), KID (16 bytes).
+    const Bytes q = payload(file, piff);
+    Cursor c(q);
+    c.take(4);
+    e.defaults.is_protected = c.be(3) != 0;
+    e.defaults.iv_size = c.u8();
+    e.defaults.kid = c.take(16);
+    e.defaults.iv_known = c.ok();
+    e.has_tenc = c.ok();
   }
   return e;
 }
@@ -407,12 +432,19 @@ bool parse_record(Cursor& c, uint8_t iv_size, bool with_subs, Raw& r) {
 class Senc {
  public:
   Senc() = default;
-  Senc(Bytes data, uint64_t payload_offset) : data_(std::move(data)), payload_offset_(payload_offset) {
+  // `piff`: the box is the PIFF 1.3 SampleEncryptionBox (a `uuid` box), whose flag 1 adds an override block of
+  // AlgorithmID (u24), IV_size (u8) and KID (16 bytes) before the sample count; the records are those of `senc`.
+  Senc(Bytes data, uint64_t payload_offset, bool piff = false)
+      : data_(std::move(data)), payload_offset_(payload_offset) {
     Cursor c(data_);
     flags_ = c.u32() & 0xFFFFFFU;
+    if (piff && (flags_ & kPiffOverride) != 0) {
+      c.take(kPiffOverrideSize);
+    }
     count_ = c.u32();
     valid_ = c.ok();
-    pos_ = 8;
+    body_ = c.pos();
+    pos_ = body_;
   }
   [[nodiscard]] bool valid() const noexcept { return valid_; }
   [[nodiscard]] bool with_subs() const noexcept { return (flags_ & kSencSubsamples) != 0; }
@@ -427,7 +459,7 @@ class Senc {
       if (candidate == 0 && !with_subs()) {
         continue;
       }
-      Cursor c(std::span<const uint8_t>(data_).subspan(8));
+      Cursor c(std::span<const uint8_t>(data_).subspan(body_));
       bool fits = true;
       for (uint32_t i = 0; i < count_ && fits; ++i) {
         Raw r;
@@ -446,7 +478,7 @@ class Senc {
     if (!valid_) {
       return false;
     }
-    Cursor c(std::span<const uint8_t>(data_).subspan(8));
+    Cursor c(std::span<const uint8_t>(data_).subspan(body_));
     for (uint32_t i = 0; i < count_; ++i) {
       Raw r;
       if (!parse_record(c, iv_size_of(i), with_subs(), r)) {
@@ -465,7 +497,7 @@ class Senc {
     }
     if (index < next_) {
       next_ = 0;
-      pos_ = 8;
+      pos_ = body_;
     }
     while (next_ <= index) {
       Cursor c(std::span<const uint8_t>(data_).subspan(pos_));
@@ -490,6 +522,7 @@ class Senc {
   uint32_t flags_ = 0;
   uint32_t count_ = 0;
   bool valid_ = false;
+  size_t body_ = 8;  // offset of the first record
   size_t pos_ = 8;
   uint64_t next_ = 0;
 };
@@ -699,6 +732,7 @@ class Builder {
       }
       info->system_name = std::string(pssh_system_name(std::span<const uint8_t, 16>(info->system_id)));
       info->location = "moov";
+      fill_pssh_summary(*info, c.take(std::min<size_t>(info->data_size, c.remaining())));
       info_->pssh.push_back(std::move(info));
     }
   }
@@ -825,7 +859,7 @@ class Builder {
     }
     if (t.info->senc_offset != 0) {
       if (const std::optional<Hdr> h = read_hdr(file_, t.info->senc_offset, file_.size())) {
-        t.senc.emplace(payload(file_, *h), h->payload());
+        t.senc.emplace(payload(file_, *h), h->payload(), h->type == "uuid");
         t.has_source = true;
         t.inferred_iv = t.senc->infer_iv_size();
         return;

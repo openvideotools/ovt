@@ -837,6 +837,70 @@ uint64_t decode_pssh(BoxContext& /*ctx*/, BitReader& br, FieldBuilder& fb) {
   return 0;
 }
 
+// The ALGID of a WRMHEADER: `<ALGID>` (4.0.0.0) or the ALGID attribute of a `<KID .../>` (4.1.0.0 and later).
+std::string wrm_algid(std::string_view xml) {
+  if (const std::string_view e = element_text(xml, "ALGID"); !e.empty()) {
+    return std::string(e);
+  }
+  const size_t kid = xml.find("<KID ");
+  const size_t end = kid == std::string_view::npos ? kid : xml.find('>', kid);
+  if (end == std::string_view::npos) {
+    return {};
+  }
+  const std::string_view tag = xml.substr(kid, end - kid);
+  const size_t a = tag.find("ALGID=\"");
+  const size_t q = a == std::string_view::npos ? a : tag.find('"', a + 7U);
+  return q == std::string_view::npos ? std::string{} : std::string(tag.substr(a + 7U, q - a - 7U));
+}
+
+std::string playready_summary(std::span<const uint8_t> data) {
+  std::string xml;
+  if (data.size() >= 6) {
+    const uint32_t count = le16(data, 4);
+    size_t at = 6;
+    for (uint32_t i = 0; i < count && i < kMaxChildFields && data.size() - at >= 4U; ++i) {
+      const uint32_t type = le16(data, at);
+      const uint32_t len = le16(data, at + 2U);
+      if (len > data.size() - at - 4U) {
+        break;
+      }
+      if (type == 1 && xml.empty()) {
+        xml = utf16le_to_utf8(data.subspan(at + 4U, len));
+      }
+      at += 4U + len;
+    }
+  }
+  std::string kids;
+  for (const std::string& b64 : wrm_kids(xml)) {
+    if (const std::vector<uint8_t> raw = base64_decode(b64); raw.size() == 16) {
+      kids += (kids.empty() ? "" : ";") + playready_kid_text(raw);
+    }
+  }
+  return "PlayReady: KID=" + kids + ", LA_URL=" + std::string(element_text(xml, "LA_URL")) +
+         ", ALGID=" + wrm_algid(xml);
+}
+
+std::string widevine_summary(std::span<const uint8_t> data) {
+  std::string provider;
+  std::string policy;
+  std::string kids;
+  pb::Reader r(data);
+  pb::Field f;
+  while (r.next(f)) {
+    if (f.wire != pb::WireType::LengthDelimited) {
+      continue;
+    }
+    if (f.number == 2 && f.payload.size() == 16) {
+      kids += (kids.empty() ? "" : ",") + uuid_text(as_uuid(f.payload));
+    } else if (f.number == 3) {
+      provider.assign(f.payload.begin(), f.payload.end());
+    } else if (f.number == 6) {
+      policy.assign(f.payload.begin(), f.payload.end());
+    }
+  }
+  return "Widevine: provider=" + provider + ", key_ids=[" + kids + "], policy=" + policy;
+}
+
 }  // namespace
 
 uint64_t decode_senc_fields(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
@@ -845,6 +909,16 @@ uint64_t decode_senc_fields(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
 
 uint64_t decode_pssh_fields(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   return decode_pssh(ctx, br, fb);
+}
+
+std::string pssh_data_summary(std::span<const uint8_t, 16> system_id, std::span<const uint8_t> data) {
+  if (std::ranges::equal(system_id, kWidevineId)) {
+    return widevine_summary(data);
+  }
+  if (std::ranges::equal(system_id, kPlayReadyId)) {
+    return playready_summary(data);
+  }
+  return {};
 }
 
 // One registration per §8.3.8 row with fields (`sinf` and `schi` are containers).

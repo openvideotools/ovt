@@ -522,7 +522,7 @@ class Builder {
     Defaults d;
     const auto trex = in_.trex.find(t.track_id);
     const TrexDefaults* x = trex == in_.trex.end() ? nullptr : &trex->second;
-    const auto pick = [&](uint32_t flag, uint32_t tf, uint32_t TrexDefaults::* m) -> std::optional<uint32_t> {
+    const auto pick = [&](uint32_t flag, uint32_t tf, uint32_t TrexDefaults::*m) -> std::optional<uint32_t> {
       if ((t.flags & flag) != 0) {
         return tf;
       }
@@ -837,10 +837,24 @@ class Builder {
     return true;
   }
 
+  // The PIFF 1.3 SampleEncryptionBox: a `uuid` box of usertype a2394f52-5a9b-4f14-a244-6c427c648df4 (WI-4.212).
+  const Hdr* piff_senc(const std::vector<Hdr>& kids) const {
+    static constexpr std::array<uint8_t, 16> kUserType = {0xa2, 0x39, 0x4f, 0x52, 0x5a, 0x9b, 0x4f, 0x14,
+                                                          0xa2, 0x44, 0x6c, 0x42, 0x7c, 0x64, 0x8d, 0xf4};
+    for (const Hdr& k : kids) {
+      std::array<uint8_t, 16> u{};
+      if (k.type == "uuid" && k.header >= 24 && file_.read(k.payload() - 16, 16, u.data()) == 16 && u == kUserType) {
+        return &k;
+      }
+    }
+    return nullptr;
+  }
+
   // §8.4.3 2.7.
   void saio(const std::vector<Hdr>& kids, fb::TrafInfoT& ti) {
     const Hdr* senc = first_of(kids, "senc");
-    ti.senc_offset = senc != nullptr ? senc->offset : 0;
+    const Hdr* piff = senc == nullptr ? piff_senc(kids) : nullptr;
+    ti.senc_offset = senc != nullptr ? senc->offset : (piff != nullptr ? piff->offset : 0);
     const Hdr* saio_box = first_of(kids, "saio");
     if (saio_box == nullptr) {
       return;
