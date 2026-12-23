@@ -40,6 +40,9 @@ Record, 2026-12-20, Mac Mini (Apple M4, macOS 15.8.2, macos-arm64-debug with GUI
 - `BlockGrid: AT1/AT2 on syn_h265_gop60_1080p (real de265 planes)`: Passed, 2.89 s.
 - `BlockGrid: a real core plane eviction re-analyses once and the grid fills`: Passed, 32.03 s.
 
+Both tests also skip in the pull request `gui` job, which has no corpus, so this Mini run is their only evidence
+until the nightly GUI coverage lands.
+
 An earlier Mini run of the eviction test failed because a bound grid reads frame 0 on every arrival and keeps its planes
 most recently used; the test now unbinds the grid while it analyses newer frames. The nightly builds with
 `OVT_BUILD_GUI=OFF`, so these two tests run only on the Mini.

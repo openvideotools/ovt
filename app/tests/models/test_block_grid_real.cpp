@@ -56,6 +56,9 @@ struct RealFixture {
                                           60s));
     REQUIRE(session->state() == ovt::app::StreamSession::State::Ready);
     if (host.store() == nullptr) {
+      if (ovt::test::require_corpora()) {
+        FAIL("no analysis plugin for H.265 in this build (OVT_REQUIRE_CORPORA=1)");
+      }
       SKIP("no analysis plugin for H.265 in this build");
     }
     host.store()->setPlaneStageMask(0x7F);  // what the open Block Samples panel requests (WI-2.483b)
