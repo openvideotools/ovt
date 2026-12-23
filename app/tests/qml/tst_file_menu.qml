@@ -95,7 +95,13 @@ TestCase {
         const overlay = window.contentItem.parent
         // The folder lists on a model thread; click the delegate of the file (its text is the file name).
         const fileName = text.substring(text.lastIndexOf("/") + 1)
-        const list = findByName(overlay, "fileDialogListView")
+        // The popup is created after `visible` turns true.
+        let list = null
+        for (let waited = 0; list === null && waited < 5000; waited += 100) {
+            list = findByName(overlay, "fileDialogListView")
+            if (list === null)
+                wait(100)
+        }
         if (list === null) {
             const names = []
             const walk = function (it, d) {
