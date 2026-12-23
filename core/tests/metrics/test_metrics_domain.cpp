@@ -3,7 +3,8 @@
 //
 // Tests of the working-domain conversions (chapter 9 §9.2.5; WI-3.303 acceptance tests 1-5): the PQ, HLG and PU21
 // anchors, ICtCp against tests/oracles/domain_ref.py, the display-model presets with the #1314 rulings, the
-// Highway kernels against the scalar ones under every target. The pipeline's step 7 is tested with WI-3.303b.
+// Highway kernels against the scalar ones under every target, and step 7 of the pipeline (4:4:4 plan for RGB-like
+// domains under chroma_upsample = auto).
 
 #include <hwy/targets.h>
 
@@ -13,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <memory>
 #include <nlohmann/json.hpp>
@@ -21,6 +23,7 @@
 
 #include "metrics/normalize/domain.h"
 #include "metrics/normalize/normalization_config.h"
+#include "metrics/normalize/pipeline.h"
 
 namespace {
 
@@ -328,4 +331,181 @@ TEST_CASE("metrics_domain_code_to_rgb: H.273 range and matrix equations", "[metr
   CHECK(rgb[0] == 1.0F);
   CHECK(rgb[2] == 1.0F);
   CHECK(rgb[1] < 1.0F);
+}
+
+namespace {
+
+// A flat picture: every sample of plane p is v[p].
+struct FlatPic {
+  std::array<std::vector<uint16_t>, 3> buf;
+  PictureView view;
+};
+
+FlatPic flat_pic(uint32_t w, uint32_t h, uint8_t cf, std::array<uint16_t, 3> v, uint8_t matrix, uint8_t primaries,
+                 uint8_t transfer) {
+  FlatPic p;
+  p.view.width = w;
+  p.view.height = h;
+  p.view.chroma_format = cf;
+  p.view.bit_depth = 10;
+  p.view.sample_bytes = 2;
+  p.view.color.struct_size = sizeof(ovt_ColorDescription);
+  p.view.color.matrix = matrix;
+  p.view.color.primaries = primaries;
+  p.view.color.transfer = transfer;
+  p.view.color.mdcv_max_luminance = 1000U * 10000U;
+  for (uint8_t i = 0; i < p.view.planes(); ++i) {
+    const uint32_t pw = (i == 0 || cf == 3) ? w : w / 2;
+    const uint32_t ph = (i == 0 || cf != 1) ? h : h / 2;
+    p.buf.at(i).assign(static_cast<size_t>(pw) * ph, v.at(i));
+    p.view.data.at(i) = reinterpret_cast<const uint8_t*>(p.buf.at(i).data());
+    p.view.stride.at(i) = static_cast<ptrdiff_t>(pw) * 2;
+    p.view.plane_w.at(i) = pw;
+    p.view.plane_h.at(i) = ph;
+  }
+  return p;
+}
+
+NormalizeConfig domain_config(const std::string& json, uint32_t domains) {
+  auto resolved = resolve_normalization_config(json);
+  REQUIRE(resolved.has_value());
+  auto cfg = normalize_config_from_json(resolved.value());
+  REQUIRE(cfg.has_value());
+  cfg.value().domains = domains;
+  return cfg.value();
+}
+
+float sample(const ovt_MetricPlanes& mp, uint8_t plane, uint32_t i) {
+  float v = 0.0F;
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index)
+  std::memcpy(&v, mp.data[plane] + (static_cast<size_t>(i) * sizeof(float)), sizeof v);
+  return v;
+}
+
+constexpr uint32_t kCode = 1U << OVT_METRIC_DOMAIN_CODE_VALUE;
+constexpr uint32_t kLinear = 1U << OVT_METRIC_DOMAIN_LINEAR_LIGHT;
+constexpr uint32_t kPu21 = 1U << OVT_METRIC_DOMAIN_PU21;
+constexpr uint32_t kIctcp = 1U << OVT_METRIC_DOMAIN_ICTCP;
+
+}  // namespace
+
+TEST_CASE("metrics_domain_pipeline: chroma_upsample = auto brings RGB-like domains to 4:4:4",
+          "[metrics][domain][fast]") {
+  // 10-bit limited PQ BT.2020 grey at E' = 0.5 (Y = 502), 4:2:0.
+  const FlatPic a = flat_pic(16, 8, 1, {502, 512, 512}, 9, 9, 16);
+  const NormalizeConfig cfg = domain_config("{}", kCode | kLinear | kPu21 | kIctcp);
+  auto pipe = NormalizationPipeline::create(cfg, a.view, a.view);
+  REQUIRE(pipe.has_value());
+  CHECK(pipe.value().display_model().preset == "pq_1000");
+  NormalizedFrame r;
+  NormalizedFrame d;
+  REQUIRE(pipe.value().normalize_pair(a.view, a.view, r, d).has_value());
+  CHECK(r.planes().domain == OVT_METRIC_DOMAIN_CODE_VALUE);
+  CHECK(r.planes().width[1] == 8);  // CodeValue keeps 4:2:0
+  const double nits = pq_eotf(0.5);
+  REQUIRE(pipe.value().normalize_pair(a.view, a.view, r, d, OVT_METRIC_DOMAIN_LINEAR_LIGHT).has_value());
+  const ovt_MetricPlanes& lin = d.planes();
+  CHECK(lin.domain == OVT_METRIC_DOMAIN_LINEAR_LIGHT);
+  CHECK(lin.sample_format == OVT_METRIC_SAMPLE_FLOAT32);
+  CHECK(lin.planes == 3);
+  CHECK(lin.width[1] == 16);
+  CHECK(lin.height[2] == 8);
+  CHECK(lin.display_peak_nits == 1000.0);
+  for (uint8_t p = 0; p < 3; ++p) {
+    CHECK(close_rel(sample(lin, p, 77), nits, 1e-4, 0.0));
+  }
+  REQUIRE(pipe.value().normalize_pair(a.view, a.view, r, d, OVT_METRIC_DOMAIN_PU21).has_value());
+  CHECK(close_rel(sample(d.planes(), 1, 3), pu21_encode(nits), 1e-4, 0.0));
+  REQUIRE(pipe.value().normalize_pair(a.view, a.view, r, d, OVT_METRIC_DOMAIN_ICTCP).has_value());
+  CHECK(close_rel(sample(d.planes(), 0, 5), ictcp_from_linear(nits, nits, nits)[0], 1e-4, 0.0));
+  CHECK(std::abs(sample(d.planes(), 1, 5)) < 1e-4F);
+  CHECK(d.planes().color.matrix == 14);
+}
+
+TEST_CASE("metrics_domain_pipeline_rules: never, mismatch, unrequested domain, zimg matrices",
+          "[metrics][domain][fast]") {
+  const FlatPic a = flat_pic(16, 8, 1, {502, 512, 512}, 1, 1, 1);
+  SECTION("never refuses an RGB-like domain on 4:2:0") {
+    auto p = NormalizationPipeline::create(domain_config(R"({"chroma_upsample":{"enabled":"never"}})", kLinear), a.view,
+                                           a.view);
+    REQUIRE_FALSE(p.has_value());
+    CHECK(p.status() == OVT_E_UNSUPPORTED);
+  }
+  SECTION("a subsampling mismatch is fine without CodeValue output, refused with it") {
+    const FlatPic b = flat_pic(16, 8, 3, {502, 512, 512}, 1, 1, 1);
+    CHECK(NormalizationPipeline::create(domain_config("{}", kLinear), a.view, b.view).has_value());
+    auto p = NormalizationPipeline::create(domain_config("{}", kLinear | kCode), a.view, b.view);
+    REQUIRE_FALSE(p.has_value());
+    CHECK(p.message().rfind("VQ-NORM-0003", 0) == 0);
+  }
+  SECTION("a domain not requested at creation is refused") {
+    auto p = NormalizationPipeline::create(domain_config("{}", kCode), a.view, a.view);
+    REQUIRE(p.has_value());
+    NormalizedFrame r;
+    NormalizedFrame d;
+    CHECK(p.value().normalize_pair(a.view, a.view, r, d, OVT_METRIC_DOMAIN_PU21).status() == OVT_E_INVALID_ARG);
+  }
+  SECTION("BT.601 (matrix 6) goes through zimg's float R'G'B'; grey stays grey") {
+    const FlatPic m6 = flat_pic(16, 8, 1, {502, 512, 512}, 6, 1, 1);
+    auto p = NormalizationPipeline::create(domain_config("{}", kLinear), m6.view, m6.view);
+    REQUIRE(p.has_value());
+    NormalizedFrame r;
+    NormalizedFrame d;
+    REQUIRE(p.value().normalize_pair(m6.view, m6.view, r, d, OVT_METRIC_DOMAIN_LINEAR_LIGHT).has_value());
+    const double want = bt1886_eotf(0.5, 100.0, 0.1);
+    for (uint8_t pl = 0; pl < 3; ++pl) {
+      CHECK(close_rel(sample(d.planes(), pl, 20), want, 1e-3, 0.0));
+    }
+  }
+  SECTION("an untagged transfer under auto raises VQ-HDR-0001 only for RGB-like domains") {
+    const FlatPic u = flat_pic(16, 8, 1, {502, 512, 512}, 1, 1, 2);
+    CHECK(NormalizationPipeline::create(domain_config("{}", kCode), u.view, u.view).has_value());
+    auto p = NormalizationPipeline::create(domain_config("{}", kLinear), u.view, u.view);
+    REQUIRE_FALSE(p.has_value());
+    CHECK(p.message().rfind("VQ-HDR-0001", 0) == 0);
+  }
+  SECTION("HLG grey 0.75 in the pipeline is 203 cd/m^2 at the hlg_1000 preset") {
+    // 10-bit limited E' = 0.75: Y = 64 + 876·0.75 = 721.
+    const FlatPic h = flat_pic(16, 8, 1, {721, 512, 512}, 9, 9, 18);
+    auto p = NormalizationPipeline::create(domain_config("{}", kLinear), h.view, h.view);
+    REQUIRE(p.has_value());
+    NormalizedFrame r;
+    NormalizedFrame d;
+    REQUIRE(p.value().normalize_pair(h.view, h.view, r, d, OVT_METRIC_DOMAIN_LINEAR_LIGHT).has_value());
+    CHECK(close_rel(sample(d.planes(), 1, 0), 203.0, 0.01, 0.0));
+  }
+}
+
+TEST_CASE("metrics_domain_pipeline_gbr: matrix-0 G,B,R planes come out as R,G,B", "[metrics][domain][fast]") {
+  // 10-bit limited E' = 0.25 / 0.5 / 0.75 is 283 / 502 / 721 (64 + 876·E').
+  const double lo = bt1886_eotf(0.25, 100.0, 0.1);
+  const double mid = bt1886_eotf(0.5, 100.0, 0.1);
+  const double hi = bt1886_eotf(0.75, 100.0, 0.1);
+  NormalizedFrame r;
+  NormalizedFrame d;
+  SECTION("a 4:4:4 matrix-0 picture stores G, B, R (H.273)") {
+    const FlatPic g = flat_pic(16, 8, 3, {283, 502, 721}, 0, 1, 1);  // G' = 0.25, B' = 0.5, R' = 0.75
+    auto p = NormalizationPipeline::create(domain_config("{}", kLinear), g.view, g.view);
+    REQUIRE(p.has_value());
+    REQUIRE(p.value().normalize_pair(g.view, g.view, r, d, OVT_METRIC_DOMAIN_LINEAR_LIGHT).has_value());
+    CHECK(close_rel(sample(d.planes(), 0, 9), hi, 1e-4, 0.0));
+    CHECK(close_rel(sample(d.planes(), 1, 9), lo, 1e-4, 0.0));
+    CHECK(close_rel(sample(d.planes(), 2, 9), mid, 1e-4, 0.0));
+  }
+  SECTION("zimg's float R'G'B' (matrix 6) is stored G, B, R and read back as R, G, B") {
+    // BT.601: Y' = 0.5, Cb = +100/896, Cr = -80/896 → R' = Y' + 1.402·Cr, G' = Y' − 0.344136·Cb − 0.714136·Cr,
+    // B' = Y' + 1.772·Cb (Kr = 0.299, Kb = 0.114).
+    const FlatPic m6 = flat_pic(16, 8, 3, {502, 612, 432}, 6, 1, 1);
+    const double cb = 100.0 / 896.0;
+    const double cr = -80.0 / 896.0;
+    const double rp = 0.5 + (1.402 * cr);
+    const double gp = 0.5 - (0.344136 * cb) - (0.714136 * cr);
+    const double bp = 0.5 + (1.772 * cb);
+    auto p = NormalizationPipeline::create(domain_config("{}", kLinear), m6.view, m6.view);
+    REQUIRE(p.has_value());
+    REQUIRE(p.value().normalize_pair(m6.view, m6.view, r, d, OVT_METRIC_DOMAIN_LINEAR_LIGHT).has_value());
+    CHECK(close_rel(sample(d.planes(), 0, 9), bt1886_eotf(rp, 100.0, 0.1), 1e-3, 0.0));
+    CHECK(close_rel(sample(d.planes(), 1, 9), bt1886_eotf(gp, 100.0, 0.1), 1e-3, 0.0));
+    CHECK(close_rel(sample(d.planes(), 2, 9), bt1886_eotf(bp, 100.0, 0.1), 1e-3, 0.0));
+  }
 }

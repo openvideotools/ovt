@@ -101,8 +101,8 @@ void code_to_rgb_prime(const CodePlanes& in, std::array<float*, 3> rgb) noexcept
     const uint8_t* row2 = in.planes == 3 ? in.data[2] + (static_cast<ptrdiff_t>(y) * in.stride[2]) : nullptr;
     const size_t base = static_cast<size_t>(y) * in.width;
     for (uint32_t x = 0; x < in.width; ++x) {
-      if (in.float_rgb) {  // zimg's R'G'B' float output, plane order R, G, B (zimg.h)
-        const std::array<const uint8_t*, 3> rows{row0, row1, row2};
+      if (in.float_rgb) {  // zimg's R'G'B' float output, stored like any matrix-0 picture as G, B, R (H.273)
+        const std::array<const uint8_t*, 3> rows{row2, row0, row1};
         for (size_t p = 0; p < 3; ++p) {
           float v = 0.0F;
           std::memcpy(&v, rows[p] + (4 * static_cast<size_t>(x)), sizeof v);
