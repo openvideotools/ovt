@@ -175,6 +175,9 @@ target_compile_definitions(ovt_tests_render PRIVATE "OVT_RENDER_FIXTURE_DIR=\"${
 # only; the grid golden is tests/golden/render/grid_zoom8.png (OVT_UPDATE_GOLDEN=1 rewrites it, never on CI).
 target_sources(ovt_tests_render PRIVATE test_view_transform.cpp)
 
+# WI-1.471: the code-value histogram of the visible region (FR-PLN-006); CPU only.
+target_sources(ovt_tests_render PRIVATE test_code_histogram.cpp)
+
 # WI-1.412: PNG export (§10.8): HdrPng16 / SdrPng8 / ViewPng8 and their cICP, mDCV and cLLi chunks. The test decodes the
 # exports with the vendored lodepng (third_party/lodepng), linked statically into the test as well.
 target_sources(ovt_tests_render PRIVATE test_export.cpp)
