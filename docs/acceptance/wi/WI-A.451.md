@@ -151,11 +151,13 @@ either bar.
 
 ## Late density, relaunch in a live process and the vertical round trip (#1272, #1365)
 
-Device: Pixel Fold, inner screen, 2208 × 1840 px at density 2.625 (841 × 701 dp), Android 17, debug APK with this
-PR's commits (Fold runs v3 to v11 on 2026-12-23; `<serial>` stands for the device serial). Each line is the
+Device: Pixel Fold, inner screen, 2208 × 1840 px at density 2.625 (841 × 701 dp), Android 17, debug APK with the
+density fixes as of Fold runs v3 to v11 (2026-12-23). This PR's final form (v13: the Qt 6.8.x pin and the
+debuggable-APK fatal when the natives are not replaced) was compiled (Mac Mini assembleFossDebug) but not run on the
+Fold. `<serial>` stands for the device serial. Each line is the
 `OVT: scale devicePixelRatio=… rootWidth=…` sequence the shell logs, from `adb logcat -s OVT default qml`.
 
-| Step | Before (run v2, without the #1272 fix) | With this PR (run v3, repeated in v6 and v7) |
+| Step | Before (run v2, without the #1272 fix) | With the fix (run v3, repeated in v6 and v7) |
 |---|---|---|
 | Cold start | `rootWidth=0 641 841` | `rootWidth=0 641 841` |
 | Back, then relaunch in the same process (3 times) | `rootWidth=0 641 2208`: menus and Welcome page off screen | `rootWidth=0 641 2208 841`, no fatal log |
