@@ -34,7 +34,7 @@ Case fields (cases.toml, see docs/dev/cli-testing.md):
   compare   "json" | "bytes" (default: json when stdout parses as JSON, else bytes)
   outputs   files the command writes, compared like stdout (golden `<id>.<name>`)
   timestamps true: the output holds ISO-8601 timestamps and `elapsed_ms`, which are masked in both checks
-  mask_cache_dir true: the output names the cache directory, which is replaced by `@CACHE_DIR@` (SPEC-ASSUMPTION(#1292))
+  mask_cache_dir true: the output names the cache directory, which is replaced by `@CACHE_DIR@`
   env       extra environment variables
 """
 
@@ -222,7 +222,7 @@ def run_once(ovt: Path, case: Case) -> Result:
             files[name] = path.read_bytes()
         stdout = done.stdout
         if case.mask_cache_dir:
-            # SPEC-ASSUMPTION(#1292): FR-CLI-104 forbids absolute cache paths, §12.2.13 prints the directory.
+            # FR-CLI-104 forbids absolute cache paths, §12.2.13 prints the directory (#1292).
             stdout = stdout.replace(str(work / "cache").encode(), CACHE_DIR_PLACEHOLDER.encode())
         return Result(done.returncode, stdout, done.stderr, files)
 
@@ -279,8 +279,7 @@ def ovt_version(ovt: Path) -> str:
 def mask_version(data: bytes, version: str) -> bytes:
     """The release number is not part of the golden: `"ovt_version":"<v>"` becomes `@OVT_VERSION@`.
 
-    SPEC-ASSUMPTION(#1290): the spec masks only `elapsed_ms` and timestamps; without this every release bump would
-    change every golden."""
+    Without this every release bump would change every golden (#1290)."""
     pattern = re.compile(rb'("ovt_version"\s*:\s*)"' + re.escape(version.encode()) + rb'"')
     return pattern.sub(rb'\g<1>"' + VERSION_PLACEHOLDER.encode() + rb'"', data)
 

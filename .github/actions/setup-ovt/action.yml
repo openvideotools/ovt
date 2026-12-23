@@ -36,6 +36,9 @@ outputs:
   tp-key:
     description: Cache key of the third_party install prefix, so that a job can save it early (see the prefix cache step).
     value: ${{ steps.tpkey.outputs.key }}
+  vcpkg-key:
+    description: Key of the vcpkg binary cache, for a workflow that saves it itself before a long step
+    value: ${{ steps.vcpkgkey.outputs.key }}
   save-vcpkg:
     description: "'true' when this run may save the vcpkg binary cache (see the cache save policy step)."
     value: ${{ steps.savepolicy.outputs.vcpkg }}
@@ -246,21 +249,32 @@ runs:
           echo "gradle=$(changed android/gradle/wrapper/gradle-wrapper.properties android/gradle/libs.versions.toml 'android/*.gradle.kts')"
         } | tee -a "$GITHUB_OUTPUT"
 
+    # Hosted macOS and the self-hosted Mini need separate entries: their compilers differ, so vcpkg's package ABI
+    # hashes differ, and an entry the Mini saved first restored 0 of 23 packages on hosted macos-15 (static-analysis
+    # rebuilt them all, about 6 minutes, on every run). Linux and the Mini keep their existing keys.
+    - name: vcpkg binary cache key
+      id: vcpkgkey
+      shell: bash
+      run: |
+        prefix="vcpkg-${{ runner.os }}${{ runner.os == 'macOS' && runner.environment == 'github-hosted' && '-hosted' || '' }}-${{ inputs.triplet }}-"
+        echo "prefix=$prefix" >> "$GITHUB_OUTPUT"
+        echo "key=${prefix}${{ hashFiles('vcpkg.json', 'third_party/vcpkg-triplets/**', 'third_party/vcpkg-overlays/**') }}" >> "$GITHUB_OUTPUT"
+
     - name: vcpkg binary cache
       if: steps.savepolicy.outputs.vcpkg == 'true'
       uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: build/vcpkg-archives
-        key: vcpkg-${{ runner.os }}-${{ inputs.triplet }}-${{ hashFiles('vcpkg.json', 'third_party/vcpkg-triplets/**', 'third_party/vcpkg-overlays/**') }}
-        restore-keys: vcpkg-${{ runner.os }}-${{ inputs.triplet }}-
+        key: ${{ steps.vcpkgkey.outputs.key }}
+        restore-keys: ${{ steps.vcpkgkey.outputs.prefix }}
 
     - name: vcpkg binary cache (restore only)
       if: steps.savepolicy.outputs.vcpkg != 'true'
       uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
       with:
         path: build/vcpkg-archives
-        key: vcpkg-${{ runner.os }}-${{ inputs.triplet }}-${{ hashFiles('vcpkg.json', 'third_party/vcpkg-triplets/**', 'third_party/vcpkg-overlays/**') }}
-        restore-keys: vcpkg-${{ runner.os }}-${{ inputs.triplet }}-
+        key: ${{ steps.vcpkgkey.outputs.key }}
+        restore-keys: ${{ steps.vcpkgkey.outputs.prefix }}
 
     - name: third_party install prefix key
       id: tpkey
@@ -380,7 +394,11 @@ runs:
       uses: hendrikmuhs/ccache-action@63069e3931dedbf3b63792097479563182fe70d1 # v1.2.18
       with:
         key: ccache-${{ runner.os }}-${{ inputs.preset }}-${{ steps.ccacheday.outputs.day }}
-        restore-keys: ccache-${{ runner.os }}-${{ inputs.preset }}-
+        # No trailing "-": ccache-action v1.2.18 reads append-timestamp as a string, so "false" still counts as set,
+        # and it prefixes "ccache-" and appends "-" to every key. The saved key is "ccache-<key>-"; with a trailing
+        # "-" here the restore key became "...-<preset>--", which matches no earlier day, so each UTC day started
+        # with an empty cache until that day's first save.
+        restore-keys: ccache-${{ runner.os }}-${{ inputs.preset }}
         append-timestamp: false
         restore: ${{ runner.environment != 'self-hosted' }}
         save: ${{ github.event_name != 'pull_request' && runner.environment != 'self-hosted' }}
