@@ -88,8 +88,7 @@ TEST_CASE("File diagnostics: AT1 stream-level and unit-level diagnostics of a St
   }
   flatbuffers::FlatBufferBuilder fbb;
   fbb.Finish(ovt::fb::StreamIndex::Pack(fbb, &index));
-  const auto handle =
-      ovt::app::StreamIndexHandle::adopt({fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize()});
+  const auto handle = ovt::app::StreamIndexHandle::adopt({fbb.GetBufferSpan().begin(), fbb.GetBufferSpan().end()});
   REQUIRE(handle != nullptr);
 
   const auto rows = ovt::app::index_diagnostics(handle->index());
@@ -134,7 +133,8 @@ TEST_CASE("File diagnostics: AT2 box and tree-level diagnostics of a ContainerTr
     moov->children.push_back(std::move(trak));
   }
   tree.root.push_back(std::move(moov));
-  tree.diagnostics.push_back(diag(ovt::fb::Severity::Warning, "CNT-0002", "trailing bytes", "", 8 * 0x1f4, 0));
+  tree.diagnostics.push_back(
+      diag(ovt::fb::Severity::Warning, "CNT-0002", "trailing bytes", "", std::uint64_t{8} * 0x1f4, 0));
   tree.diagnostics.push_back(diag(ovt::fb::Severity::Info, "CNT-0004", "no ftyp"));  // no extent known
   flatbuffers::FlatBufferBuilder fbb;
   fbb.Finish(ovt::fb::ContainerTree::Pack(fbb, &tree));

@@ -8,8 +8,11 @@
 #include <QHash>
 
 #include <algorithm>
+#include <iterator>
+#include <ranges>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace ovt::app {
 
@@ -52,8 +55,15 @@ void locate_in_file(DiagnosticEntry& entry, const fb::BitSpan* span) {
   }
 }
 
-void walk_boxes(const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* boxes, const QString& parent_path,
-                std::vector<DiagnosticEntry>& out) {
+struct PendingBox {
+  const fb::BoxNode* box;
+  QString path;
+};
+
+// Names the boxes of one sibling list ("trak[1]" when several share a fourcc) and pushes them so that popping gives
+// them in file order.
+void push_boxes(const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* boxes, const QString& parent_path,
+                std::vector<PendingBox>& stack) {
   if (boxes == nullptr) {
     return;
   }
@@ -64,6 +74,7 @@ void walk_boxes(const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* box
     }
   }
   QHash<QString, qsizetype> seen;
+  std::vector<PendingBox> level;
   for (const fb::BoxNode* box : *boxes) {
     if (box == nullptr) {
       continue;
@@ -74,18 +85,30 @@ void walk_boxes(const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* box
     if (total.value(name) > 1) {
       path += QStringLiteral("[%1]").arg(ordinal);
     }
-    if (box->diagnostics() != nullptr) {
-      for (const fb::Diagnostic* d : *box->diagnostics()) {
+    level.push_back({box, std::move(path)});
+  }
+  std::ranges::move(level | std::views::reverse, std::back_inserter(stack));
+}
+
+// Depth first, in file order, without recursion (the tree is as deep as the file makes it).
+void walk_boxes(const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* roots, std::vector<DiagnosticEntry>& out) {
+  std::vector<PendingBox> stack;
+  push_boxes(roots, QString(), stack);
+  while (!stack.empty()) {
+    PendingBox current = std::move(stack.back());
+    stack.pop_back();
+    if (current.box->diagnostics() != nullptr) {
+      for (const fb::Diagnostic* d : *current.box->diagnostics()) {
         if (d == nullptr || (d->code() != nullptr && d->code()->string_view() == kCodeMoofNotExpanded)) {
           continue;
         }
         DiagnosticEntry entry = entry_of(*d);
         entry.location.kind = DiagnosticLocation::Kind::Box;
-        entry.location.box_path = path;
+        entry.location.box_path = current.path;
         out.push_back(std::move(entry));
       }
     }
-    walk_boxes(box->children(), path, out);
+    push_boxes(current.box->children(), current.path, stack);
   }
 }
 
@@ -136,7 +159,7 @@ std::vector<DiagnosticEntry> container_diagnostics(const std::uint8_t* tree, std
     return out;
   }
   const auto* root = flatbuffers::GetRoot<fb::ContainerTree>(tree);
-  walk_boxes(root->root(), QString(), out);
+  walk_boxes(root->root(), out);
   if (root->diagnostics() != nullptr) {
     for (const fb::Diagnostic* d : *root->diagnostics()) {
       if (d != nullptr) {
