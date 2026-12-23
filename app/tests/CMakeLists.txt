@@ -60,6 +60,8 @@ add_executable(
   models/test_hdr_metadata_model.cpp
   models/test_hdr_monitor_window.cpp
   ../src/models/hdr_monitor_window.cpp
+  models/test_histogram_model.cpp
+  ../src/models/histogram_model.cpp
   models/test_android_state.cpp
   ../src/platform/android_state.cpp
   models/test_hex_model.cpp
@@ -131,6 +133,8 @@ target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS "OVT_TEST
 if(TARGET ovt::render)
   target_link_libraries(ovt_tests_app_models PRIVATE ovt::render)
   target_compile_definitions(ovt_tests_app_models PRIVATE OVT_HAVE_RENDER=1)
+  # The Histogram panel's code-value reduction (measure/code_histogram.h, WI-1.471).
+  target_include_directories(ovt_tests_app_models PRIVATE "${PROJECT_SOURCE_DIR}/render/src")
 else()
   target_include_directories(ovt_tests_app_models PRIVATE "${PROJECT_SOURCE_DIR}/render/include")
 endif()
@@ -202,6 +206,9 @@ ovt_catch_discover_tests(ovt_tests_app_native_host EXTRA_LABELS gui)
 if(OVT_STUDIO_PICTURE_HOST)
   add_executable(ovt_tests_app_picture picture/test_picture_host.cpp ../src/picture_host.cpp ../src/picture_host.h
                                        ../src/picture_overlays.cpp ../src/render_stub.cpp)
+  # WI-1.471: the Histogram panel's model bound to a real PictureHost (picture, zoom, pan, pixel size).
+  target_sources(ovt_tests_app_picture PRIVATE ../src/models/histogram_model.cpp)
+  target_compile_definitions(ovt_tests_app_picture PRIVATE OVT_HAVE_RENDER=1 OVT_HAVE_PICTURE_HOST=1)
   set_target_properties(ovt_tests_app_picture PROPERTIES AUTOMOC ON)
   ovt_studio_add_native_host(ovt_tests_app_picture) # PictureHost follows a NativeSurfaceHost (WI-1.463)
   ovt_studio_add_picture_shaders(ovt_tests_app_picture)
