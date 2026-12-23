@@ -577,7 +577,7 @@ PYBIND11_MODULE(_core, m) {  // NOLINT(misc-use-anonymous-namespace,readability-
           },
           py::arg("offset"), py::arg("length"))
       .def("hdr_metadata", &Container::hdr_metadata, py::arg("track"))
-      // WI-4.216b (SPEC-ASSUMPTION(#1304)): the EditList of one track and the MPEG-TS TsTiming table.
+      // WI-4.216b (chapter 12 §12.3.7, #1304): the EditList of one track and the MPEG-TS TsTiming table.
       .def(
           "edit_list",
           [](const Container& c, int t) {

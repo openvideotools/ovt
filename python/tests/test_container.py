@@ -3,7 +3,7 @@
 """Derived container views of ``ovt.open(path)`` (chapter 08 §8.10, chapter 12 §12.4.2, WI-4.216a).
 
 Inputs are the committed fixtures of core/tests/data/container_stream/ (OVT_TEST_DATA_DIR, set by CTest).
-``edit_list`` and ``ts_timing`` are WI-4.216b (SPEC-ASSUMPTION(#1304)); their corpus-backed tests skip without
+``edit_list`` and ``ts_timing`` are WI-4.216b (chapter 12 §12.4, #1304); their corpus-backed tests skip without
 OVT_CORPORA_DIR (set by CTest) and the fetched entry.
 """
 

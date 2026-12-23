@@ -204,7 +204,7 @@ Built build_from(Bytes data) {
 // Six samples of 40 ticks in decode order with CTS 80, 200, 120, 160, 280, 240 (the display order is 0 2 3 1 5 4).
 const std::vector<uint32_t> kDelay = {80, 160, 40, 40, 120, 40};
 
-// ---- the C entry point (WI-4.216b, SPEC-ASSUMPTION(#1304)) ----
+// ---- the C entry point (WI-4.216b, #1304) ----
 
 struct Opened {
   Bytes data;

@@ -385,7 +385,7 @@ OVT_API ovt_status ovt_container_hdr_metadata(ovt_Container* container, int trac
   });
 }
 
-// SPEC-ASSUMPTION(#1304): signature and error mapping as ruled there (an `ovt_Job*` like ovt_container_fragments).
+// §12.3.7 (#1304): signature and error mapping as ruled there (an `ovt_Job*` like ovt_container_fragments).
 OVT_API ovt_status ovt_container_edit_list(ovt_Container* container, int track_index, ovt_Job* job,
                                            ovt_Buffer* out) noexcept {
   ovt::api::clear_last_error();
@@ -411,7 +411,7 @@ OVT_API ovt_status ovt_container_edit_list(ovt_Container* container, int track_i
   });
 }
 
-// SPEC-ASSUMPTION(#1304).
+// §12.3.7 (#1304).
 OVT_API ovt_status ovt_container_ts_timing(ovt_Container* container, ovt_Job* job, ovt_Buffer* out) noexcept {
   ovt::api::clear_last_error();
   if (container == nullptr || out == nullptr) {

@@ -643,7 +643,7 @@ TEST_CASE("reader: handler and codec of each PES stream follow its stream_type",
   }
 }
 
-// WI-4.216b (SPEC-ASSUMPTION(#1304)): ovt_container_ts_timing returns the reader's TsTiming table.
+// WI-4.216b (#1304): ovt_container_ts_timing returns the reader's TsTiming table.
 TEST_CASE("timing: ovt_container_ts_timing returns the TsTiming table of a transport stream",
           "[container][mpegts][timing][c_api][fast]") {
   Bytes file = psi_packets(0x0200, {{kVideoPid, 0x1B}});

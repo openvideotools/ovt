@@ -13,7 +13,7 @@
 // CLI-only key `bitrate`; --brands, --validate and --demux-check findings go to the root `diagnostics`.
 // §12.2.2 (#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, the
 // ovt_container_validate rules until WI-1.224b) is left out with one CLI-0012 Info; --edits reads
-// ovt_container_edit_list (WI-4.216b, SPEC-ASSUMPTION(#1304): per --track, csv columns ruled there); --validate then
+// ovt_container_edit_list (WI-4.216b, #1304: per --track, csv columns of §12.2.2); --validate then
 // reports the findings already on the box tree, and --validate-level quick keeps the §8.5 group 0 and 1 codes
 // (CNT-0xxx, CNT-1xxx) only.
 
@@ -811,7 +811,7 @@ Rows fragment_rows(const Probe& p) {
   return r;
 }
 
-// --edits -f csv (SPEC-ASSUMPTION(#1304)): one row per EditSegment; media_rate in the §12.1.4 number format.
+// --edits -f csv (§12.2.2, #1304): one row per EditSegment; media_rate in the §12.1.4 number format.
 Rows edit_rows(const Probe& p) {
   Rows r{{"index", "kind", "segment_duration", "media_time", "media_rate", "presentation_start", "presentation_end",
           "first_sample", "last_sample"},

@@ -48,7 +48,7 @@ class IsobmffReader final : public Reader {
   // SampleTable (default HdrProbeOptions). An unknown track yields an empty vector.
   [[nodiscard]] std::vector<uint8_t> hdr_metadata(int track_index, jobs::Cancel& cancel) const override;
   // EditList FlatBuffer (§8.4.2, WI-1.220) of one track over its SampleTable (moov part plus the fragment part):
-  // steps 1-4 of build_edit_list(). An unknown track yields an empty vector. SPEC-ASSUMPTION(#1304).
+  // steps 1-4 of build_edit_list(). An unknown track yields an empty vector (#1304).
   [[nodiscard]] std::vector<uint8_t> edit_list(int track_index, jobs::Cancel& cancel) const override;
   // The `ItemInfo` index of the file's `meta` (WI-4.213), built on first use; a ContainerRoot buffer with an empty
   // `items` vector for a file without HEIF items.

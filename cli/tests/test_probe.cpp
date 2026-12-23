@@ -288,7 +288,7 @@ TEST_CASE("probe AT1: --fragments -f csv has one row per moof", "[cli][probe][fa
   check_golden("syn_frag5.fragments.csv", r.out);
 }
 
-// WI-4.216b AT1 (SPEC-ASSUMPTION(#1304)): an empty edit then a normal edit, in json, csv and text.
+// WI-4.216b AT1 (#1304): an empty edit then a normal edit, in json, csv and text.
 TEST_CASE("probe WI-4.216b AT1: --edits lists the empty and the normal edit of the elst", "[cli][probe][fast]") {
   // Five fragments of four 100-tick samples: 500 ticks of nothing, then the media from tick 100 on.
   const TempFile f(fragmented_mp4(5, false, elst_box({{500, -1}, {1900, 100}})));
@@ -352,7 +352,7 @@ TEST_CASE("probe: --edits on a track without elst is the implicit normal segment
 
 TEST_CASE("probe --enc -f csv: header in SampleEncryption schema order, no rows for a clear track",
           "[cli][probe][fast]") {
-  // SPEC-ASSUMPTION(#1304): the csv column set of --enc.
+  // §12.2.2 (#1304): the csv column set of --enc.
   const TempFile f(fragmented_mp4(2));
   const Result r = invoke({f.path.string(), "--enc", "-f", "csv"});
   REQUIRE(r.code == 0);
@@ -366,7 +366,7 @@ TEST_CASE("probe --enc -f csv: header in SampleEncryption schema order, no rows 
 }
 
 TEST_CASE("WI-4.216a AT3: probe --enc -f csv of a cenc file has one row per protected sample", "[cli][probe][fast]") {
-  // SPEC-ASSUMPTION(#1304): the csv column set of --enc (ruled in #1304).
+  // §12.2.2 (#1304): the csv column set of --enc.
   const TempFile f(fragmented_mp4(2, true));
   const Result r = invoke({f.path.string(), "--enc", "-f", "csv"});
   REQUIRE(r.code == 0);
