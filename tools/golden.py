@@ -194,7 +194,7 @@ def cmd_coverage(args) -> int:
     types, nfiles = corpus_types(Path(args.features))
     ok = {t for t, s in types.items() if is_covered(t, s, reg)}
     missing = sorted(set(types) - ok)
-    # SPEC-ASSUMPTION(#1109): "boxes exercised by the corpus" are (box type, file) pairs, so a type that 70 files
+    # WI-1.236 AT1 (ruled in #1109): "boxes exercised by the corpus" are (box type, file) pairs, so a type that 70 files
     # exercise weighs 70 times; the distinct-type figure is printed beside it and `--metric types` gates on it.
     pairs = sum(len(s.files) for s in types.values())
     pairs_ok = sum(len(types[t].files) for t in ok)

@@ -19,8 +19,9 @@
 
 namespace ovt::cache {
 
-/// `meta.cache_format`: the only value this reader accepts (§6.7.2 `"const": 1`).
-inline constexpr std::uint32_t kCacheFormat = 1;
+/// `meta.cache_format`: the only value this reader accepts (§6.7.2 `"const": 2`). 2 since #1298: format-1 entries
+/// may hold A4 intermediate records stored raw, so a format-1 entry is retired (§6.7.3 I2) instead of served.
+inline constexpr std::uint32_t kCacheFormat = 2;
 
 /// One `schemas.<name>` object: the schema major the writer was built with and the SHA-256 of its .fbs text.
 struct SchemaRev {
@@ -61,7 +62,7 @@ struct Meta {
 /// Parses and validates a `meta.json` document. Throws CacheError(OVT_E_CORRUPT) naming the first violated
 /// rule when the text is not JSON, a required member is missing, a member has the wrong type, a string does
 /// not match its pattern or enum, or an integer is negative or too large. Unknown members are ignored
-/// (additive evolution within cache_format 1).
+/// (additive evolution within cache_format 2).
 [[nodiscard]] Meta parse_meta(std::span<const std::uint8_t> bytes);
 [[nodiscard]] Meta parse_meta(std::string_view text);
 

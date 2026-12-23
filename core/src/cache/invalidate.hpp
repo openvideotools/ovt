@@ -21,8 +21,9 @@
 
 namespace ovt::cache {
 
-/// I2 on the raw meta.json text: CacheFormat when the text is not a JSON object, its `cache_format` is not 1,
-/// or the document does not parse as a §6.7.2 record. On None, @p out (if given) receives the record.
+/// I2 on the raw meta.json text: CacheFormat when the text is not a JSON object, its `cache_format` is not
+/// kCacheFormat, or the document does not parse as a §6.7.2 record. On None, @p out (if given) receives the
+/// record.
 [[nodiscard]] InvalidationReason check_cache_format(std::span<const std::uint8_t> meta_json, Meta* out = nullptr);
 
 /// I1: SourceHash when meta.source_hash differs from @p dir_name. (Recomputing the hash from the file is the
