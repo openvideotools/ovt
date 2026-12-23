@@ -55,6 +55,7 @@
 #include <utility>
 #include <vector>
 
+#include "models/histogram_model.h"
 #include "ovt/render/video_surface.h"
 #include "picture_frame.h"
 #include "picture_host.h"
@@ -614,4 +615,86 @@ TEST_CASE("WI-2.488 AT1: Frame as HDR PNG of a PQ frame carries cICP 9,16,0,1", 
   };
   check_png(hdr, 16, {9, 16, 0, 1});
   check_png(sdr, 8, {1, 13, 0, 1});
+}
+
+// WI-1.471 (FR-PLN-006): the Histogram panel's model bound to a real PictureHost follows the item's picture, zoom,
+// pan, plane mode and pixel size. Frame 0 of sdr709_ramp has luma code(x) = round(876 * x / 1919 + 64) on every row
+// and Cb = Cr = 512, so the expected bins follow from the visible columns alone.
+// Catch2's REQUIRE/CHECK expand to branches; the test itself is straight-line.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.471: the histogram follows the PictureHost's picture, zoom, pan and plane", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  const std::shared_ptr<PictureFrame> frame = sdr709_ramp_frame0();
+  const auto width = static_cast<int>(frame->picture.coded_width);
+  const auto height = static_cast<int>(frame->picture.coded_height);
+  const auto ramp = [width](int x) {
+    return static_cast<int>(std::lround((876.0 * x / static_cast<double>(width - 1)) + 64.0));
+  };
+  // Expected luma bins over columns [x0, x1) and `rows` rows.
+  const auto luma_bins = [&ramp](int x0, int x1, int rows) {
+    std::vector<std::uint32_t> bins(1024, 0);
+    for (int x = x0; x < x1; ++x) {
+      bins.at(static_cast<std::size_t>(ramp(x))) += static_cast<std::uint32_t>(rows);
+    }
+    return bins;
+  };
+
+  Harness harness;
+  REQUIRE(harness.init(QSize(480, 270)).empty());
+  harness.host().set_picture(frame);
+  ovt::app::HistogramModel model;
+  model.set_host(&harness.host());
+  const auto settle = [&model](int after) {
+    for (int i = 0; i < 200 && model.revision() <= after; ++i) {
+      QCoreApplication::processEvents();
+    }
+    REQUIRE(model.revision() > after);
+  };
+
+  // Fit (zoom 0): the whole picture.
+  settle(0);
+  REQUIRE(model.valid());
+  CHECK(model.luma_region() == QRect(0, 0, width, height));
+  CHECK(model.bin_count() == 1024);
+  CHECK(model.counts() == luma_bins(0, width, height));
+  CHECK(model.range_low() == 64);
+  CHECK(model.range_high() == 940);
+  CHECK(model.latency_ms() <= 100.0);
+  static_cast<void>(harness.frame());  // the surface renders the same picture meanwhile
+
+  // 100 % at the centre: the 480 x 270 samples around (960, 540).
+  int revision = model.revision();
+  harness.host().set_zoom(1.0);
+  harness.host().set_pan_x(width / 2.0);
+  harness.host().set_pan_y(height / 2.0);
+  settle(revision);
+  CHECK(model.revision() == revision + 1);  // three property changes, one count
+  const QRect centre((width / 2) - 240, (height / 2) - 135, 480, 270);
+  CHECK(model.luma_region() == centre);
+  CHECK(model.counts() == luma_bins(centre.left(), centre.right() + 1, centre.height()));
+  CHECK(model.latency_ms() <= 100.0);
+
+  // The plane selector's U: the chroma samples under the same region, all 512, with the chroma markers.
+  revision = model.revision();
+  harness.host().set_plane_mode(2);
+  settle(revision);
+  CHECK(model.plane() == 1);
+  CHECK(model.plane_region() == QRect(centre.left() / 2, centre.top() / 2, 240, 136));
+  CHECK(model.count(512) == model.samples());
+  CHECK(model.range_high() == 960);
+
+  // The item grows: more of the picture is visible.
+  revision = model.revision();
+  harness.host().set_plane_mode(1);
+  harness.resize(QSize(960, 270));
+  settle(revision);
+  CHECK(model.luma_region() == QRect((width / 2) - 480, (height / 2) - 135, 960, 270));
+
+  // The picture goes: nothing to count.
+  revision = model.revision();
+  harness.host().set_picture(nullptr);
+  settle(revision);
+  CHECK_FALSE(model.valid());
 }
