@@ -43,6 +43,7 @@
 #include <system_error>
 #include <utility>
 
+#include "measure/code_histogram.h"    // ovt::render::detail::picture_area, resolve_fit (exported, WI-1.471)
 #include "overlay/overlay_set_impl.h"  // the complete OverlaySet: the host owns built sets until set_overlays()
 #include "ovt/decode.h"
 #include "ovt/render/overlay_set.h"
@@ -131,26 +132,11 @@ ViewState view_for(const HostState& s, int w, int h) {
   v.pan_x = s.pan_x;
   v.pan_y = s.pan_y;
   if (s.zoom <= 0.0) {
-    double x0 = 0.0;
-    double y0 = 0.0;
-    double pw = 1.0;
-    double ph = 1.0;
-    if (s.frame != nullptr) {
-      const ovt::render::Picture& pic = s.frame->picture;
-      const ovt::fb::Rect& crop = pic.crop;
-      if (s.show_cropped && crop.w() > 0 && crop.h() > 0) {
-        x0 = crop.x();
-        y0 = crop.y();
-        pw = crop.w();
-        ph = crop.h();
-      } else {
-        pw = pic.coded_width;
-        ph = pic.coded_height;
-      }
-    }
-    v.zoom = std::min(static_cast<double>(w) / pw, static_cast<double>(h) / ph);
-    v.pan_x = x0 + (pw / 2.0);
-    v.pan_y = y0 + (ph / 2.0);
+    // The same fit the Histogram panel's visible region uses (WI-1.471): one definition in libovt-render.
+    const ovt::render::detail::SampleRect area =
+        s.frame != nullptr ? ovt::render::detail::picture_area(s.frame->picture, s.show_cropped)
+                           : ovt::render::detail::SampleRect{};
+    v = ovt::render::detail::resolve_fit(v, w, h, area);
   }
   return v;
 }

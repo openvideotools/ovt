@@ -265,6 +265,57 @@ TEST_CASE("RecentFiles: 20 entries, newest first, pinned first, persisted", "[fa
   CHECK(again.entries().constFirst().toMap().value(QStringLiteral("pinned")).toBool());
 }
 
+TEST_CASE("RecentFiles: bind feeds the list from Project::fileOpened", "[fast][gui][project]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const auto touch = [&dir](const QString& name) {
+    QFile f(dir.filePath(name));
+    REQUIRE(f.open(QIODevice::WriteOnly));
+    return QDir::cleanPath(f.fileName());
+  };
+  const QString a = touch(QStringLiteral("a.mp4"));
+  const QString c = touch(QStringLiteral("c.mp4"));
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  RecentFiles recent(dir.filePath(QStringLiteral("cfg")));
+  recent.bind(&project);
+  project.openFile(a);
+  REQUIRE(recent.entries().size() == 1);
+  CHECK(recent.entries().constFirst().toMap().value(QStringLiteral("path")).toString() == a);
+  // A content:// URI is stored verbatim.
+  project.openAs(QStringLiteral("content://media/b.mp4"), static_cast<int>(Project::Replace));
+  REQUIRE(recent.entries().size() == 2);
+  CHECK(recent.entries().constFirst().toMap().value(QStringLiteral("path")).toString() ==
+        QStringLiteral("content://media/b.mp4"));
+  // A file that is missing opens in the error state and is not listed.
+  project.openAs(dir.filePath(QStringLiteral("missing.mp4")), static_cast<int>(Project::Replace));
+  CHECK(recent.entries().size() == 2);
+  // A relaunch (a fresh RecentFiles over the same config directory) lists the same files, newest first.
+  const RecentFiles relaunched(dir.filePath(QStringLiteral("cfg")));
+  REQUIRE(relaunched.entries().size() == 2);
+  CHECK(relaunched.entries().constFirst().toMap().value(QStringLiteral("path")).toString() ==
+        QStringLiteral("content://media/b.mp4"));
+  recent.bind(nullptr);  // unbound: later files are not listed
+  project.openAs(c, static_cast<int>(Project::Replace));
+  CHECK(recent.entries().size() == 2);
+}
+
+TEST_CASE("RecentFiles: bind does not feed the list on Android", "[fast][gui][project]") {
+  // #1273: Android's recents are RecentFiles.kt (WI-A.452b); recent_files.json is not written there.
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  QFile f(dir.filePath(QStringLiteral("a.mp4")));
+  REQUIRE(f.open(QIODevice::WriteOnly));
+  f.close();
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  RecentFiles recent(dir.filePath(QStringLiteral("cfg")));
+  recent.setAndroid(true);
+  recent.bind(&project);
+  project.openFile(dir.filePath(QStringLiteral("a.mp4")));
+  CHECK(project.fileCount() == 1);
+  CHECK(recent.entries().isEmpty());
+  CHECK_FALSE(QFile::exists(dir.filePath(QStringLiteral("cfg/recent_files.json"))));
+}
+
 // WI-A.452b: the Android shell hands over the display names of the documents it opens; content:// URIs are shown
 // by those names.
 TEST_CASE("Project: openDocument shows a content:// file by its display name", "[fast][gui][project]") {

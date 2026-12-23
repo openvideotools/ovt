@@ -111,6 +111,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/dialogs/PreferencesDialog.qml"
       "${app_dir}/qml/dialogs/KeymapDialog.qml"
       "${app_dir}/qml/dialogs/OpenAsDialog.qml"
+      "${app_dir}/qml/dialogs/FileChooser.qml"
       "${app_dir}/qml/dialogs/RawFormatDialog.qml"
       "${app_dir}/qml/dialogs/SampleStreamsDialog.qml"
       "${app_dir}/qml/WelcomePage.qml"
@@ -293,6 +294,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/hdr_metadata_model.cpp"
     "${app_dir}/src/models/hdr_monitor_window.h"
     "${app_dir}/src/models/hdr_monitor_window.cpp"
+    "${app_dir}/src/models/histogram_model.h"
+    "${app_dir}/src/models/histogram_model.cpp"
     "${app_dir}/src/native_surface_host.h"
     "${app_dir}/src/native_surface_host.cpp"
     "${app_dir}/src/models/hex_model.h"
@@ -346,6 +349,8 @@ function(ovt_studio_add_qml_module target)
   if(TARGET ovt::render)
     target_link_libraries(${target} PRIVATE ovt::render)
     target_compile_definitions(${target} PRIVATE OVT_HAVE_RENDER=1)
+    # render/src for the Histogram panel's code-value reduction (measure/code_histogram.h, exported, WI-1.471).
+    target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/render/src")
   else()
     target_include_directories(${target} PRIVATE "${PROJECT_SOURCE_DIR}/render/include")
   endif()

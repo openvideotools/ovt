@@ -38,7 +38,8 @@ std::string_view sv(const Fourcc& cc) {
 // SPEC-ASSUMPTION(#567, #574): §8.3.1 takes brand and handler descriptions from the generated kBrands / kHandlers
 // tables of WI-1.203 (brand_description() / handler_description()). Their descriptions stay empty until the owner
 // rules on the MP4RA data licence, so these short tables of the MP4RA entries seen in the container-smoke corpus
-// are the fallback; a code in neither has no derived text (no CNT-1031, which needs the full kHandlers table).
+// are the fallback; a code in neither has no derived text (no unknown-handler finding: it needs the full kHandlers
+// table, WI-1.224e).
 struct Name {
   std::string_view code;
   std::string_view text;

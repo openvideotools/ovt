@@ -23,6 +23,7 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include "metrics/host/metric_job.h"
+#include "metrics/normalize/domain.h"
 #include "metrics/normalize/zimg_convert.h"
 #include "ovt/abi/metric_v1.h"
 #include "ovt/abi/playback_decoder_v1.h"
@@ -57,8 +58,8 @@ struct PictureView {
 
 // Applies the container crop (when `honour_container`, from the view's crop_* fields) and then `user` (luma
 // samples, relative to the container-cropped picture). Pointer arithmetic only, no copy. The luma window is exact;
-// chroma starts at floor(x0 / sub) and ends at ceil((x0 + w) / sub). OVT_E_INVALID_ARG when the window is empty or
-// leaves the picture.
+// chroma starts at floor(x0 / sub) and is ceil(w / sub) x ceil(h / sub) samples (SPEC-ASSUMPTION(#1375)), so equal
+// luma windows give equal chroma planes. OVT_E_INVALID_ARG when the window is empty or leaves the picture.
 [[nodiscard]] Result<PictureView> crop_picture(const PictureView& in, bool honour_container,
                                                const std::optional<Rect>& user);
 
@@ -170,6 +171,9 @@ struct AssumedColour {
 struct NormalizeConfig {
   bool honour_container_crop = true;
   std::optional<Rect> ref_crop, dist_crop;
+  // spatial alignment result (§9.3.2, WI-3.305): the distorted picture is offset by (shift_x, shift_y) and both streams
+  // shrink to the common area, composed with the crop rectangles above when the pipeline is created.
+  int shift_x = 0, shift_y = 0;
   // scale (§9.2.4 step 2)
   ScaleKernel scale_kernel = ScaleKernel::Bicubic;
   double bicubic_b = 0.3333333333, bicubic_c = 0.3333333333;
@@ -190,12 +194,6 @@ struct NormalizeConfig {
   DitherKind dither = DitherKind::ErrorDiffusion;
   AssumedColour assume_unknown;
   PairingConfig pairing;
-};
-
-// A diagnostic raised while the pipeline was set up (reported by the job host, §9.10).
-struct NormalizationNote {
-  std::string code;  // e.g. "VQ-NORM-0001"
-  std::string message;
 };
 
 // Reads a *resolved* NormalizationConfig (resolve_normalization_config()). OVT_E_INVALID_ARG for a malformed one.
@@ -252,6 +250,7 @@ class NormalizationPipeline {
   std::string scale_kernel_ = "bicubic";  // the kernel actually used for the distorted scale
   std::string scale_note_;                // "area requested, upscale → bicubic" when it fell back
   Rect ref_window_, dist_window_;         // the final luma windows in coded coordinates, for `applied`
+  bool chroma_siting_mismatch_ = false;   // a spatial shift the chroma planes could not follow (§9.3.2)
   uint8_t ref_in_depth_ = 8, dist_in_depth_ = 8;
   double ref_fps_ = 0.0, dist_fps_ = 0.0;
 };
