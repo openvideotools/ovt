@@ -789,7 +789,7 @@ ovt render clip.hevc --frame 0 --overlays F4 --plane y --out mv_overlay.png
 
 ### 12.2.20 `ovt stats`
 
-**Purpose.** Aggregate block statistics over a frame range from `FrameAnalysis` records (what the GUI Statistics panel shows, chapter 11 §11.3; chapter 4 FR-BLK-0xx): histograms of block sizes, prediction modes, QP, MV magnitude, transform sizes, reference usage, bits per block, plus the AV1/HEVC coding-tool usage table.
+**Purpose.** Aggregate block statistics over a frame range from `FrameAnalysis` records (what the GUI Statistics panel shows, chapter 11 §11.3; chapter 4 FR-BLK-0xx; owned by WI-2.524 together with the core statistics CSV writer — until then the panel's CSV is the YUView CSV of WI-0.089, #1238): histograms of block sizes, prediction modes, QP, MV magnitude, transform sizes, reference usage, bits per block, plus the AV1/HEVC coding-tool usage table.
 
 | Flag | Type | Default | Description |
 |---|---|---|---|
@@ -1111,8 +1111,9 @@ void ovt_picture_release(ovt_Picture*);       /* -1; frees planes and the struct
 /* These two functions are produced by the first decoder WI that hands out an ovt_Picture (chapter 07 decoder wrapper); WI-0.087 produces
    the types only. `opaque` holds a library-private box carrying the atomic count and the std::shared_ptr owner (chapter 06 §6.6.1 Picture.owner).
    The layouts in this section are authoritative; chapter 0 §0.6.1 abbreviates them. */
-/* Per-plane export on CPU planes (chapter 10 §10.6.3): format "pgm" (P5, maxval 2^bd−1, 16-bit big-endian when bd > 8) or "y4m"
-   (single-frame Y4M with C420jpeg/C420mpeg2/C420paldv/C422/C444 + XYSCSS=/XCOLORRANGE=). plane < 0 exports all planes (y4m only). */
+/* Per-plane export on CPU planes (chapter 10 §10.8; WI-2.488b, #1238): format "pgm" (P5, maxval 2^bd−1, 16-bit big-endian when bd > 8) or "y4m"
+   (single-frame Y4M whose header follows the `ovt dump` rules of §12.2.6: FFmpeg yuv4mpeg chroma tags, XCOLORRANGE=, XCSITING=; the same core builder
+   the CLI uses, so the bytes equal `ovt dump --container y4m` of that frame). plane < 0 exports all planes (y4m only). */
 ovt_status ovt_picture_export_plane(const ovt_Picture*, int plane, const char* format, const char* path);
 
 typedef struct ovt_Decoder ovt_Decoder;
@@ -1310,7 +1311,7 @@ int main(int argc, char** argv) {
 | Binding technology | **pybind11** (header-only, BSD-3-Clause; taken from PyPI and pinned in `python/pyproject.toml` `build-system.requires` and in `tools/requirements-test.txt`, no vcpkg port — the vcpkg port would build its own CPython, which is not the interpreter the extension must match, #1133) over the **C API only** (no C++ internals), in `python/src/_core.cpp` → extension module `ovt._core`. Pure-Python layer `python/ovt/*.py` provides the object model. |
 | Python versions | CPython 3.11, 3.12, 3.13 — **one wheel per interpreter version and platform** (`cibuildwheel` `CIBW_BUILD="cp311-* cp312-* cp313-*"`). pybind11 (verified 2.13) does not support the Limited API / abi3, so a single abi3 wheel is not possible; 3.11 is the oldest supported interpreter (D5). |
 | Wheels | `macosx_13_0_arm64`, `macosx_13_0_x86_64` (`MACOSX_DEPLOYMENT_TARGET=13.0`, equal to the app's deployment target, chapter 13 §13.1), `manylinux_2_28_x86_64`, `manylinux_2_28_aarch64` — 12 files per release (3 interpreters × 4 platforms). manylinux_2_28 caps the system `libstdc++` at `GLIBCXX_3.4.25` (GCC 8), so the extension and the bundled `libovt_core` are built with `-static-libstdc++ -static-libgcc` and `auditwheel repair` is the gate. Built by **cibuildwheel** in CI (chapter 13 §13.7.1). **No Android wheel** (Android uses the Qt app; `ovt_py` is not built in android presets). Windows is a non-target. |
-| Bundled native code | `libovt_core` (the shared library: `ovt_py` links `ovt::core` through the C API only; the wheel places it beside `ovt/_core*.so` with RPATH `$ORIGIN` / `@loader_path`, and `auditwheel` / `delocate` pull in its dependencies; there is no `ovt_core_static` link, #1133), the LGPL FFmpeg core flavour as the split build (`OVT_PATENT_CODECS_IN_CORE=OFF`): demux + AV1/VP9 playback, no AVC/HEVC decoder, until the owner's legal check of a wheel with pool-covered decoders (chapter 15 POL-PAT-2), `libovt_plugin_aom`, libvmaf, zimg, ONNX Runtime (x86_64/arm64 CPU EP). **No AVC/HEVC decoder plugins** (ADR-015): they are found via `OVT_PLUGIN_PATH` / `ovt.plugins.add_path()` or installed by the `ovt-codecs` optional extra that downloads the codec pack from the project's release page with SHA-256 verification (`pip install ovt[codecs]` runs nothing at install time; the download happens on first `ovt.plugins.install_codec_pack()` call and prints the patent notice). |
+| Bundled native code | `libovt_core` (the shared library: `ovt_py` links `ovt::core` through the C API only, plus the self-contained model helpers `core/src/model/{yuview_csv,tree,grid}.cpp` compiled into the extension (#1239: they include only `ovt/cxx/model/*.hpp`, FlatBuffers and the standard library and read FrameAnalysis bytes obtained through the C API; `python/CMakeLists.txt` lists exactly those three sources, no glob and no `ovt_core_objects`; a helper that comes to need logging, `last_error` or any other core state is a new spec question); the wheel places it beside `ovt/_core*.so` with RPATH `$ORIGIN` / `@loader_path`, and `auditwheel` / `delocate` pull in its dependencies; there is no `ovt_core_static` link, #1133), the LGPL FFmpeg core flavour as the split build (`OVT_PATENT_CODECS_IN_CORE=OFF`): demux + AV1/VP9 playback, no AVC/HEVC decoder, until the owner's legal check of a wheel with pool-covered decoders (chapter 15 POL-PAT-2), `libovt_plugin_aom`, libvmaf, zimg, ONNX Runtime (x86_64/arm64 CPU EP). **No AVC/HEVC decoder plugins** (ADR-015): they are found via `OVT_PLUGIN_PATH` / `ovt.plugins.add_path()` or installed by the `ovt-codecs` optional extra that downloads the codec pack from the project's release page with SHA-256 verification (`pip install ovt[codecs]` runs nothing at install time; the download happens on first `ovt.plugins.install_codec_pack()` call and prints the patent notice). |
 | Licence | `python/` is GPL-3.0-or-later (ADR-002); the wheel's `METADATA` `License-Expression: GPL-3.0-or-later`; `THIRD_PARTY_NOTICES.md` and AOM `PATENTS` in the wheel's `.dist-info/licenses/`. |
 | Dependencies | `numpy >= 1.24` (required), `flatbuffers >= 24.3` (required, for generated readers), optional extras: `plot` (`matplotlib`), `pandas`, `codecs`. |
 | Build | `pyproject.toml` with **scikit-build-core**; `cmake --preset <platform>-release -DOVT_BUILD_PYTHON=ON` builds `ovt_py` as target; `pip wheel python/` works from an already configured build tree when scikit-build-core's `build-dir` setting (environment variable `SKBUILD_BUILD_DIR`) points at it; otherwise scikit-build-core configures its own tree. |
@@ -1336,6 +1337,7 @@ class Cancelled(OvtError): ...
 class PluginError(OvtError): ...
 
 def open(path: str | os.PathLike | int, *, format: str | None = None, raw: str | None = None, codec: str | None = None) -> "Container": ...
+def export_yuview_csv(path: str, frames: Iterable["FrameAnalysis"], *, types: Iterable[str] | None = None) -> None: ...   # one exact YUView CSV: header from the first frame, rows of every frame (#1239)
 # int = an already open file descriptor (ovt_file_open_fd). Container is a context manager.
 
 class Container:
@@ -1388,6 +1390,8 @@ class FrameAnalysis:
     def block_at(self, x: int, y: int, kind: str | None = None) -> "Block": ...
     def to_json(self) -> str: ...
     def to_yuview_csv(self, path: str, *, types: Iterable[str] | None = None, append: bool = False) -> None: ...
+        # append=True writes only the data rows; before appending, the frame's statistic types (ids, names, value kinds) must match the header
+        # already in the file, else ValueError naming ovt.export_yuview_csv; rows the header does not describe are never written (#1239)
     @property
     def raw(self) -> memoryview: ...       # the FlatBuffer bytes (for saving / sending)
 
@@ -1426,7 +1430,7 @@ ovt.set_threads(n); ovt.set_log_level("warn"); ovt.set_logger(callable)
 ovt.doctor() -> dict
 ```
 
-**Zero-copy rule.** `CellGrid` vectors, `Picture` planes and analysis planes are exposed through the buffer protocol (`py::buffer_info`) on a holder object that keeps the owning `ovt_Buffer`/`ovt_Picture` alive as long as any numpy view references it (pybind11 `keep_alive` + `py::capsule` destructor calling `ovt_buffer_free` / `ovt_picture_release`; D4 b — the picture holds its own reference, so a view outlives any later `Decoder.__next__()` safely). Arrays are `writeable=False`. A copy is made only when the user calls `np.array(view)` or `.copy()`. Strided planes use `strides=(stride_bytes, sample_bytes)`.
+**Zero-copy rule.** `CellGrid` vectors, `Picture` planes and analysis planes are exposed through the buffer protocol (`py::buffer_info`) on a holder object that keeps the owning `ovt_Buffer`/`ovt_Picture` alive as long as any numpy view references it (pybind11 `keep_alive` + `py::capsule` destructor calling `ovt_buffer_free` / `ovt_picture_release`; D4 b — the picture holds its own reference, so a view outlives any later `Decoder.__next__()` safely). Arrays are `writeable=False`. A copy is made only when the user calls `np.array(view)` or `.copy()`. Strided planes use `strides=(stride_bytes, sample_bytes)`. **Analysis planes** (`FrameAnalysis.plane()`, #1243) are the exception to "alive as long as any view references it": the C API keeps `ovt_analysis_plane()` memory only until the next `ovt_analysis_frame()`/`ovt_analysis_range()` call of the session and no C function pins it, so `plane()` stays zero-copy and the session's next analysis call **refuses** (raises) while any view of this session is alive. The live count sits on the view's base holder, so slices, `np.asarray`, `.T`, `memoryview` and `.view()` count until the last one dies and `.copy()` does not; `plane()` and every call that can reclaim planes are serialised on the session's busy flag and the live-view check runs after the flag is taken (so `plane()` raises "busy" inside a native `analyze_range` call); the error names the number of live views and the fixes (`del` the view, `.copy()`, clear IPython's output history or `gc.collect()` for a cycle; the check may run `gc.collect()` once before raising). `for fa in s.analyze_range(a, b): y = fa.plane()` therefore raises on the second iteration: write `y = fa.plane().copy()` or `del y` at the end of the body. Closing (`__exit__`, `__del__`, explicit `close`, `Stream`/`Container` close) never raises: with live views the native `ovt_analysis_close()` is deferred until the last holder releases the session. `fa.grid.*` views are unaffected (caller-owned FrameAnalysis buffer). A pinning C API (`ovt_analysis_plane_retain`/`_release`) that would lift the restriction is a future spec question for the Fable reviewer.
 
 **Thread rule.** The GIL is released (`py::gil_scoped_release`) around every C call that takes an `ovt_Job*`; progress callbacks re-acquire it. A `Stream` MUST NOT be used from two Python threads concurrently (same as the C rule); the Python layer enforces this with a non-blocking lock and raises `RuntimeError("Stream is busy in another thread")`.
 
@@ -1456,8 +1460,7 @@ import sys, ovt
 with ovt.open(sys.argv[1]) as c:
     s = c.video
     first, last = map(int, sys.argv[2].split("-"))
-    for i, fa in enumerate(s.analyze_range(first, last)):
-        fa.to_yuview_csv(sys.argv[3], append=i > 0)      # header once, then rows grouped by POC
+    ovt.export_yuview_csv(sys.argv[3], s.analyze_range(first, last))   # one exact file: header once, then rows grouped by POC (#1239)
 print("open the decoded YUV in YUView and add", sys.argv[3], "as statistics file")
 ```
 
@@ -1606,7 +1609,7 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 **Steps:** 1. `ovt_DecoderOptions`, the two defines and `ovt_decoder_open_ex`; route the two existing open functions through it; exports (`tools/check_c_api.py --write`), guard call first statement, `api_example.c` untouched; 2. ABI members `open_flags` and `caps` (appended, read only when the peer's `struct_size` covers them; header comment on the append-only rule and ignored flag bits); builtin and `ffmpeg` tables set the cap and the libavcodec side-data export; 3. host rule: on AV1 with `OVT_FILM_GRAIN_SKIP` require the cap, else `OVT_E_UNSUPPORTED` + `DEC-PLAY-0003` at open; `prefer_hw = 1` → software AV1 path with the level-2 fallback log, `prefer_hw = 2` → `DEC-PLAY-0003`; 4. `--no-film-grain` in `ovt dump`; 5. tests: AV1 film-grain stream hashes equal the grain-less reference, a table without the capability fails at open, conformance case with a short `struct_size`.
 **Acceptance tests:** 1. Given an AV1 stream with film grain, When `ovt dump --md5 --no-film-grain` runs, Then the per-frame MD5s equal the grain-less reference list and without the flag they equal the libaom test-vector hashes. 2. Given a playback table without the capability flag, When `ovt dump --no-film-grain` runs, Then exit 4 with one Error `CLI-0012` `film-grain control is not available: <decoder id> cannot disable film grain`.
 **Size:** M.
-**Notes / pitfalls:** public C header plus playback ABI flag: Fable reviewer and the owner's approval (CLAUDE.md §2 rule 3). Never apply grain silently when it cannot be disabled. WI-1.574b step 3 waits for this part. A split, not a narrowing (§16.2.6).
+**Notes / pitfalls:** public C header plus playback ABI flag: Fable reviewer and the owner's approval (CLAUDE.md §2 rule 3). Never apply grain silently when it cannot be disabled: the cap is set only when the AV1 software decoder honours `AV_CODEC_EXPORT_DATA_FILM_GRAIN` (libdav1d, FFmpeg's native av1 decoder); the libaom-av1 wrapper always applies grain, so a libaom-only libavcodec carries no cap and reports `DEC-PLAY-0003` (#1254). WI-1.574b step 3 waits for this part. A split, not a narrowing (§16.2.6).
 ### WI-1.508 — `ovt extract` (part a, §16.2.6, #1215)
 **Goal:** Implement the two C entry points of §12.3.8 behind §12.2.7: `ovt_stream_min_cvs_units` and `ovt_stream_extract` (already declared, exported and stubbed on `main`), with the `UIntList` table their result needs and the core API tests. The `ovt extract` subcommand is WI-1.508b.
 **Split (§16.2.6, #1215):** the full item is about 2 300 changed lines; part a (this block, about 900 lines) is the core API, part b (WI-1.508b, below, about 1 400 lines) the CLI subcommand, its tests and the FFmpeg acceptance script. WI-1.508 is Done only when both parts are.
@@ -1719,6 +1722,16 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 **Acceptance tests:** 1. Given a 60-frame GOP, When `ovt_analysis_range(0,59)`, Then callback invoked 60 times in decode order and RSS stays < 1 GB at 4K. 2. Given a `blob_id` of a frame evicted from the LRU, When `ovt_analysis_plane` is called with it, Then `ovt_analysis_plane` returns `OVT_E_INVALID_ARG` with diagnostic `ANA-LRU-0001`.
 **Size:** S.
 **Notes / pitfalls:** The LRU holds decoded planes, not FlatBuffers: at 4K 4:2:0 10-bit a frame is ~25 MB per stage, so 4 frames × 3 stages must stay under the RSS budget (D5); evict by frame, never by single plane, so the `blob_id`s of one frame are all valid or all `ANA-LRU-0001`.
+### WI-2.524 — `ovt stats` and the core statistics CSV writer (#1238)
+**Goal:** Implement §12.2.20 and the core statistics CSV writer (`histogram,bin,count,area_pct` rows) that both the subcommand and the Statistics panel's Export CSV call, so the two files are byte-identical.
+**Depends on:** WI-2.523, WI-2.485, WI-2.488.
+**Produces:** `cli/src/cmd/stats.cpp`, `core/src/analysis/stats_csv.{h,cpp}`, the panel wiring in `app/src/models/stats_aggregator.cpp`, `cli/tests/test_stats.cpp`, `app/tests/models/test_stats_csv_identity.cpp`.
+**Interface:** §12.2.20 flags and output; `StatsAggregator` (WI-2.485); File ▸ Export ▸ Statistics CSV (WI-2.488).
+**Steps:** 1. Core CSV writer. 2. `ovt stats` flags, `--by`, `--toolset`, outputs. 3. Panel export through the writer. 4. Identity test.
+**Acceptance tests:** 1. Given the Statistics panel with scope Range `r`, When File ▸ Export ▸ Statistics CSV and `ovt stats --frames r --format csv` run on the same file, Then the files are byte-identical and the columns equal the panel table (moved whole from WI-2.488 AT2 and strengthened, #1238). 2. Given `--by type --toolset`, When `ovt stats -f json` runs, Then every `toolset.<tool>` entry carries `blocks`, `frames`, `area_pct` and the per-type groups sum to the `all` totals.
+**Size:** M.
+**Notes / pitfalls:** no owning work item cited §12.2.20 before #1238; WI-2.521 stays `ovt analyze` and the dump stages.
+
 ### WI-3.530 — `ovt metrics` and `ovt compare`
 **Goal:** Implement §12.2.9 including the libvmaf-compatible `--vmaf-json <path>` / `-f vmaf-json` export, `--maps`, `--fail-below`, path templates, and `ovt compare` of §12.2.19 (first-mismatch finder, identity report, difference image; chapter 04 FR-CLI-016, FR-PLN-009).
 **Depends on:** WI-1.507, WI-3.301, WI-3.302, WI-3.309, WI-3.311, WI-3.312 (core exporters), WI-3.316, WI-1.500.
@@ -1796,15 +1809,25 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 **Acceptance tests:** WI-4.540 acceptance test 1 run against the installed wheel as cibuildwheel's test step (`pytest python/tests/test_open.py` on cp311–cp313, manylinux_2_28 and macOS 13.0).
 **Size:** M.
 **Notes / pitfalls:** deviations from the §13.7.1 `python-wheels` row, recorded here until the owner rules: build only — no PyPI trusted-publishing step and no `id-token` permission (publishing waits for the owner); pull requests build the Linux x86_64 wheels only, pushes to `main` and tags the full matrix; the wheel's core is built with `OVT_PATENT_CODECS_IN_CORE=OFF` and without plugins or UVQ (§12.4.1 Bundled native code).
-### WI-4.541 — Python analysis bindings (`FrameAnalysis`, zero-copy grids, planes, YUView export)
-**Goal:** §12.4.2 `Stream.analyze/analyze_range`, `FrameAnalysis`, `plane()`, `to_yuview_csv`, `block_at`.
+### WI-4.541 — Python analysis bindings: `Analysis`, `Stream.analyze/analyze_range`, `FrameAnalysis`, planes (part a, §16.2.6)
+**Goal:** §12.4.2 `ovt._core.Analysis`, `Stream.analyze/analyze_range`, `FrameAnalysis` with zero-copy grids, `plane()`. `block_at`, `to_yuview_csv` and `ovt.export_yuview_csv` are WI-4.541b.
+**Split (§16.2.6, coordinator 2026-12-22, PR #1246):** part a (this block) = the bindings and acceptance tests 1 and 2; part b (WI-4.541b, below) = `block_at`, the YUView export, the two examples and acceptance test 3, which depends on `tools/yuview_csv_lint.py`. WI-4.541 is Done only when both parts are.
 **Depends on:** WI-4.540, WI-2.523.
-**Produces:** `python/ovt/_analysis.py`, `python/src/_analysis.cpp`, `python/tests/test_analysis.py`, `python/examples/plot_qp_map.py`, `python/examples/export_yuview.py`.
+**Produces:** `python/ovt/_analysis.py`, `python/src/_analysis.cpp`, `python/tests/test_analysis.py`.
 **Interface:** §12.4.2 `FrameAnalysis`, `Stream.analyze/analyze_range`; C API §12.3.10.
-**Steps:** 1. `ovt_analysis_frame`/`_range` wrappers releasing the GIL; 2. `CellGrid` vectors as read-only numpy views over the FlatBuffer (holder keeps the `ovt_Buffer`); 3. `plane()` over `ovt_analysis_plane` with `keep_alive`; 4. `to_yuview_csv` via the chapter 06 exporter; 5. `block_at` via the model helper library (chapter 06 WI-0.084); 6. examples and tests.
-**Acceptance tests:** 1. Given the FR-API-002 acceptance line (chapter 04), When it is run against the wheel, Then it passes. 2. Given a `FrameAnalysis` `fa`, When `fa.grid.qp.shape` is read, Then it equals `(cells_h, cells_w)`. 3. Given `export_yuview.py` on the `fast` AV1 corpus, When its output is checked, Then `tools/yuview_csv_lint.py` (chapter 14 WI-0.567) passes.
+**Steps:** 1. `ovt_analysis_frame`/`_range` wrappers releasing the GIL; 2. `CellGrid` vectors as read-only numpy views over the FlatBuffer (holder keeps the `ovt_Buffer`); 3. `plane()` over `ovt_analysis_plane` as a zero-copy view whose holder counts live views on the session; the next `analyze`/`analyze_range` call refuses while views are alive, serialised on the busy flag, closing never raises (#1243; tests: a slice outliving `del y` still blocks and the block lifts when it dies; the `analyze_range` loop pattern); 4. tests.
+**Acceptance tests:** 1. Given the FR-API-002 acceptance line (chapter 04), When it is run against the wheel, Then it passes. 2. Given a `FrameAnalysis` `fa`, When `fa.grid.qp.shape` is read, Then it equals `(cells_h, cells_w)`. 3. Moved to WI-4.541b.
 **Size:** M.
 **Notes / pitfalls:** numpy views over a FlatBuffer vector must keep the owning `ovt_Buffer` alive (capsule as base object); `writeable=False`. Release the GIL only around the C calls, never while touching Python objects.
+### WI-4.541b — Python analysis bindings: `block_at`, YUView export and examples (part b of WI-4.541, §16.2.6)
+**Goal:** §12.4.2 `FrameAnalysis.block_at`, `FrameAnalysis.to_yuview_csv`, `ovt.export_yuview_csv`, and the two examples.
+**Depends on:** WI-4.541, WI-2.584 (`tools/yuview_csv_lint.py`).
+**Produces:** the `block_at`/`to_yuview_csv`/`export_yuview_csv` additions in `python/ovt/_analysis.py` and `python/src/_analysis.cpp`, `python/examples/plot_qp_map.py`, `python/examples/export_yuview.py`, their tests in `python/tests/test_analysis.py`.
+**Interface:** §12.4.2 `FrameAnalysis.block_at`, `to_yuview_csv`; the chapter 06 YUView CSV exporter (WI-0.089); the model helper library (chapter 06 WI-0.084).
+**Steps:** 1. `to_yuview_csv` via the chapter 06 exporter compiled into the extension (§12.4.1, #1239); `append=True` writes rows only after checking the header's statistic types, `ValueError` otherwise; `ovt.export_yuview_csv(path, frames)` for one exact file; 2. `block_at` via the model helper library (`tree`/`grid` helpers compiled in, #1239); 3. examples (`export_yuview.py` uses `ovt.export_yuview_csv`) and tests.
+**Acceptance tests:** 1. Given `export_yuview.py` on the `fast` AV1 corpus, When its output is checked, Then `tools/yuview_csv_lint.py` (chapter 14 WI-0.567 / WI-2.584) passes.
+**Size:** S.
+**Notes / pitfalls:** the export must call the core exporter, never format CSV in Python (the byte-identity rule of WI-2.488 Notes applies to the Python package too).
 ### WI-4.542 — Python metrics and BD-rate bindings
 **Goal:** `ovt.metrics.run`, `score_frames`, `MetricsResult.to_pandas/to_vmaf_json/map`, `ovt.bdrate`.
 **Depends on:** WI-4.540, WI-3.530–WI-3.533.
