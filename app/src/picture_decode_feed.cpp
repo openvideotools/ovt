@@ -47,6 +47,10 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
   out = nullptr;
   if (decoder_ == nullptr) {
     // Hardware first (§11.3.2 Performance: the playback path is the HW decoder), else the software fallback.
+    std::unique_lock<std::timed_mutex> lock;
+    if (stream_lock_) {
+      lock = std::unique_lock<std::timed_mutex>(*stream_lock_);  // off the GUI thread: a blocking lock is fine
+    }
     if (const ovt_status status = ovt_decoder_open(stream_, 1, &decoder_); status != OVT_OK) {
       decoder_ = nullptr;
       error = last_core_error();
