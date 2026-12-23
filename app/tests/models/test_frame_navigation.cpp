@@ -316,7 +316,7 @@ TEST_CASE("FrameNavigator: the toolbar frame box goes to a position", "[fast][gu
   CHECK_FALSE(f.navigator.navigate(QStringLiteral("navigate.next")));
 }
 
-TEST_CASE("FrameNavigator: next RAP three times reaches the third RAP (HEVC with EOS and CRAs)", "[fast][gui][navigate][open]") {
+TEST_CASE("FrameNavigator: next and previous RAP on an HEVC clip with a CRA", "[fast][gui][navigate][open]") {
   OpenFile f(container_clip("hevc_eos_cra.hevc"));
   rap_moves(f, 2);
 }
