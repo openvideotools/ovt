@@ -80,6 +80,10 @@ mode with the string `"banding"` (l. 399). The oracle script `tests/oracles/run_
 | FFmpeg `siti` (2008) | `tests/oracles/run_ffmpeg_siti.py` | `core/tests/metrics/golden/si_ti_ffmpeg.json` | 1e-3 on the 6-decimal sequence values; 0.0051 on the 2-decimal per-frame values |
 | siti-tools 0.6.0 (2023) | `tests/oracles/run_siti_tools.py` | `core/tests/metrics/golden/si_ti_siti_tools.json` | 1e-6 (acceptance: 1e-3) |
 
+The checked-in FFmpeg golden was made with Ubuntu's FFmpeg 6.1.1 (`ffmpeg_version` in the file), not the 7.1.1 pinned in
+the oracle image (`tests/oracles/ORACLE_VERSIONS.md`); `libavfilter/vf_siti.c` is the same in n6.1.1 and n7.1.1 apart from two `#include` lines (checked by `diff`). The `box_8full_2008` case marks the clip full
+range (`XCOLORRANGE=FULL` in the Y4M header) and so exercises the path without the expansion.
+
 Both scripts build the same synthetic clips from `tests/oracles/siti_clips.py` (64 x 48, 8 frames; the C++ test mirrors
 the integer formulas), so the goldens need no media. The case table, with the clip, bit depth, transfer, range, definition
 and domain of each case, is in that file and in `core/tests/metrics/test_metrics_si_ti.cpp`.

@@ -65,9 +65,7 @@ def luma(clip: str, bits: int, t: int) -> np.ndarray:
     if clip == "pq":
         assert bits == 10
         x, y = _grid()
-        return 64 + (
-            (x * 13 + y * 7 + t * 29 + (_hash(4, t, x, y).astype(np.int64) & 15)) % 877
-        )
+        return 64 + ((x * 13 + y * 7 + t * 29 + (_hash(4, t, x, y).astype(np.int64) & 15)) % 877)
     v8 = luma8(clip, t)
     if bits == 8:
         return v8
@@ -81,6 +79,7 @@ CASES: dict[str, tuple[str, int, int, bool, str, str]] = {}
 for _clip in ("ramp", "noise", "static_noise", "box", "flicker"):
     CASES[f"{_clip}_8_2008"] = (_clip, 8, 1, False, "2008", "pq")
 CASES["noise_10_2008"] = ("noise", 10, 1, False, "2008", "pq")
+CASES["box_8full_2008"] = ("box", 8, 1, True, "2008", "pq")
 for _clip in ("ramp", "noise", "static_noise", "box", "flicker"):
     CASES[f"{_clip}_sdr8_pq"] = (_clip, 8, 1, False, "2023", "pq")
     CASES[f"{_clip}_sdr8_pu21"] = (_clip, 8, 1, False, "2023", "pu21")
@@ -92,13 +91,15 @@ CASES["ramp_hlg10_pq"] = ("ramp", 10, 18, False, "2023", "pq")
 CASES["ramp_hlg10_pu21"] = ("ramp", 10, 18, False, "2023", "pu21")
 
 
-def write_y4m(path: Path, clip: str, bits: int, shift_to_8: bool = False) -> None:
+def write_y4m(path: Path, clip: str, bits: int, shift_to_8: bool = False, full_range: bool = False) -> None:
     """Writes the clip as 4:2:0 Y4M; chroma is constant mid-grey. ``shift_to_8`` writes a 10-bit clip as ``>> 2``."""
     out_bits = 8 if shift_to_8 else bits
     chroma = (1 << (out_bits - 1)).to_bytes(2 if out_bits > 8 else 1, "little")
     pix = "420p10" if out_bits == 10 else "420"
     with path.open("wb") as f:
-        f.write(f"YUV4MPEG2 W{WIDTH} H{HEIGHT} F25:1 Ip A1:1 C{pix}\n".encode())
+        f.write(
+            f"YUV4MPEG2 W{WIDTH} H{HEIGHT} F25:1 Ip A1:1 C{pix}{' XCOLORRANGE=FULL' if full_range else ''}\n".encode()
+        )
         for t in range(FRAMES):
             y = luma(clip, bits, t)
             if shift_to_8:

@@ -26,35 +26,23 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import siti_clips as sc
 
 
-def run_case(
-    ffmpeg: str, tmp: Path, name: str, clip: str, bits: int
-) -> dict[str, object]:
+def run_case(ffmpeg: str, tmp: Path, name: str, clip: str, bits: int, full_range: bool) -> dict[str, object]:
     y4m = tmp / f"{name}.y4m"
-    sc.write_y4m(y4m, clip, bits, shift_to_8=True)
+    sc.write_y4m(y4m, clip, bits, shift_to_8=True, full_range=full_range)
     proc = subprocess.run(
         [ffmpeg, "-nostdin", "-hide_banner", "-i", str(y4m), "-vf", "siti=print_summary=1,metadata=print:file=-",
          "-f", "null", "-"],
         check=True, capture_output=True, text=True,
     )  # fmt: skip
-    si = [
-        float(v)
-        for v in re.findall(r"lavfi\.siti\.si=([-0-9.eE+naninf]+)", proc.stdout)
-    ]
-    ti = [
-        float(v)
-        for v in re.findall(r"lavfi\.siti\.ti=([-0-9.eE+naninf]+)", proc.stdout)
-    ]
+    si = [float(v) for v in re.findall(r"lavfi\.siti\.si=([-0-9.eE+naninf]+)", proc.stdout)]
+    ti = [float(v) for v in re.findall(r"lavfi\.siti\.ti=([-0-9.eE+naninf]+)", proc.stdout)]
     # The filter prints a summary for every graph it flushes; the last one is the run's ("Total frames: 8").
-    nums = [float(v) for v in re.findall(r"(?:Average|Max|Min): (\S+)", proc.stderr)][
-        -6:
-    ]
+    nums = [float(v) for v in re.findall(r"(?:Average|Max|Min): (\S+)", proc.stderr)][-6:]
     if len(si) != sc.FRAMES or len(ti) != sc.FRAMES or len(nums) != 6:
         raise RuntimeError(f"{name}: unexpected FFmpeg output")
     return {
         "frames": [{"si": a, "ti": b} for a, b in zip(si, ti)],
-        "summary": dict(
-            zip(("si_avg", "si_max", "si_min", "ti_avg", "ti_max", "ti_min"), nums)
-        ),
+        "summary": dict(zip(("si_avg", "si_max", "si_min", "ti_avg", "ti_max", "ti_min"), nums)),
     }
 
 
@@ -63,15 +51,15 @@ def main() -> int:
     ap.add_argument("--ffmpeg", default="ffmpeg")
     ap.add_argument("-o", "--output", required=True, type=Path)
     args = ap.parse_args()
-    version = subprocess.run(
-        [args.ffmpeg, "-version"], check=True, capture_output=True, text=True
-    ).stdout.splitlines()[0]
+    version = subprocess.run([args.ffmpeg, "-version"], check=True, capture_output=True, text=True).stdout.splitlines()[
+        0
+    ]
     cases: dict[str, object] = {}
     with tempfile.TemporaryDirectory() as tmp:
         for name, (clip, bits, transfer, full, definition, domain) in sc.CASES.items():
             if definition != "2008":
                 continue
-            result = run_case(args.ffmpeg, Path(tmp), name, clip, bits)
+            result = run_case(args.ffmpeg, Path(tmp), name, clip, bits, full)
             cases[name] = {
                 "clip": clip,
                 "bits": bits,

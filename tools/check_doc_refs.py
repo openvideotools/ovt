@@ -54,9 +54,7 @@ def is_separator(cells: list[str]) -> bool:
     return bool(cells) and all(re.fullmatch(r":?-{3,}:?", c) for c in cells)
 
 
-def check(
-    text: str, name: str, pattern: str, source_root: Path | None
-) -> tuple[list[str], int]:
+def check(text: str, name: str, pattern: str, source_root: Path | None) -> tuple[list[str], int]:
     """Returns (problems, number of constant rows seen)."""
     rx = re.compile(pattern)
     problems: list[str] = []
@@ -65,20 +63,13 @@ def check(
     i = 0
     while i < len(lines):
         header = split_row(lines[i]) if lines[i].lstrip().startswith("|") else []
-        if (
-            header
-            and header[0].lower() == "constant"
-            and i + 1 < len(lines)
-            and is_separator(split_row(lines[i + 1]))
-        ):
+        if header and header[0].lower() == "constant" and i + 1 < len(lines) and is_separator(split_row(lines[i + 1])):
             i += 2
             while i < len(lines) and lines[i].lstrip().startswith("|"):
                 rows += 1
                 refs = list(rx.finditer(lines[i]))
                 if not refs:
-                    problems.append(
-                        f"{name}:{i + 1}: constant row without a reference: {lines[i].strip()[:80]}"
-                    )
+                    problems.append(f"{name}:{i + 1}: constant row without a reference: {lines[i].strip()[:80]}")
                 elif source_root is not None:
                     for m in refs:
                         problems.extend(verify(m, source_root, f"{name}:{i + 1}"))
@@ -91,14 +82,10 @@ def check(
 def verify(match: re.Match[str], root: Path, where: str) -> list[str]:
     ref = match.group(0)
     path_text = ref.rsplit(":", 1)[0]
-    candidates = [
-        p for p in root.rglob(Path(path_text).name) if p.as_posix().endswith(path_text)
-    ]
+    candidates = [p for p in root.rglob(Path(path_text).name) if p.as_posix().endswith(path_text)]
     if not candidates:
         return [f"{where}: {ref}: file not found below {root}"]
-    n_lines = len(
-        candidates[0].read_text(encoding="utf-8", errors="replace").splitlines()
-    )
+    n_lines = len(candidates[0].read_text(encoding="utf-8", errors="replace").splitlines())
     last = int(match.group(2) or match.group(1))
     if int(match.group(1)) < 1 or last > n_lines or last < int(match.group(1)):
         return [f"{where}: {ref}: line outside the file ({n_lines} lines)"]

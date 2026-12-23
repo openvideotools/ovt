@@ -15,7 +15,6 @@
 #include <cmath>
 #include <cstdint>
 #include <fstream>
-#include <limits>
 #include <map>
 #include <nlohmann/json.hpp>
 #include <random>
@@ -39,7 +38,6 @@ using ovt::metrics::si_ti_metric_api;
 constexpr uint32_t kW = 64;
 constexpr uint32_t kH = 48;
 constexpr uint32_t kFrames = 8;
-constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
 
 // ---- the clips of tests/oracles/siti_clips.py ------------------------------------------------------------------
 
@@ -183,6 +181,7 @@ const std::map<std::string, Case>& cases() {
       t[clip + "_sdr8_pu21"] = {clip, 8, 1, false, "2023", "pu21"};
     }
     t["noise_10_2008"] = {"noise", 10, 1, false, "2008", "pq"};
+    t["box_8full_2008"] = {"box", 8, 1, true, "2008", "pq"};
     t["flicker_sdr10_pq"] = {"flicker", 10, 1, false, "2023", "pq"};
     t["box_sdr8full_pu21"] = {"box", 8, 1, true, "2023", "pu21"};
     t["pq_hdr10_pq"] = {"pq", 10, 16, false, "2023", "pq"};
@@ -221,6 +220,9 @@ void check_case_params(const nlohmann::json& g, const Case& c) {
   CHECK(g.at("clip").get<std::string>() == c.clip);
   CHECK(g.at("bits").get<uint32_t>() == c.bits);
   CHECK(g.at("definition").get<std::string>() == c.definition);
+  if (g.contains("full_range")) {
+    CHECK(g.at("full_range").get<bool>() == c.full_range);
+  }
 }
 
 }  // namespace
@@ -295,7 +297,7 @@ TEST_CASE("si_ti 2008 matches FFmpeg siti on five clips", "[metrics][si_ti][fast
       ++checked;
     }
   }
-  CHECK(checked == 6);
+  CHECK(checked == 7);
 }
 
 // WI-4.303 acceptance test 2: the 2023 definition within 1e-3 of siti-tools, on the SDR clips (pq and pu21 domains)
