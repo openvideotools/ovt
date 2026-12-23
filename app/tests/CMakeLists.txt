@@ -212,7 +212,7 @@ ovt_catch_discover_tests(ovt_tests_app_native_host EXTRA_LABELS gui)
 # ---- Late display density (WI-A.451): applyLogicalDpi on the offscreen platform, whose screen DPI a test can change
 # (its "setConfiguration" native resource); menus, a combo box and a dialog must stay inside the window afterwards --
 add_executable(ovt_tests_app_display_density models/test_display_density.cpp ../src/platform/display_density.cpp
-                                             ../src/platform/display_density.h)
+                                             ../src/platform/shell_bridge.cpp ../src/platform/display_density.h)
 target_include_directories(ovt_tests_app_display_density PRIVATE ../src)
 target_link_libraries(ovt_tests_app_display_density PRIVATE Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick
                                                             Qt6::Test ovt::flags ${Catch2_TARGET})

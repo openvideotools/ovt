@@ -71,6 +71,7 @@ void nativeResizeWindow(JNIEnv* /*env*/, jclass /*clazz*/, jlong window_ref, jin
 }  // namespace
 
 bool registerQtViewNatives() {
+  watchDevicePixelRatio();  // also fits the window QtQuickView embeds to the view (#1272), from the first one on
   const std::array<JNINativeMethod, 2> methods{{
       {"createRootWindow", "(Landroid/view/View;IIII)V",
        reinterpret_cast<void*>(&nativeCreateRootWindow)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)

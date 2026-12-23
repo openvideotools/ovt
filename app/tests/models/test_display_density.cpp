@@ -27,6 +27,7 @@
 #include <QSize>
 #include <QString>
 #include <QVariant>
+#include <QWindow>
 #include <QtTest/QTest>
 
 #include <array>
@@ -246,4 +247,23 @@ TEST_CASE("Display density: a view size in pixels becomes the window's size in d
   // Portrait after a rotation: 1840 x 2208 px.
   ovt::app::setGeometryFromPixels(&window, QRect(0, 0, kHeightPx, kWidthPx));
   CHECK(QTest::qWaitFor([&] { return near(window.contentItem()->width(), kHeightDp); }));
+}
+
+// #1272: QtQuickView's own createQuickView sizes its window from the view's pixels as dp; the watcher puts an embedded
+// child back to its parent's size. (The watcher reacts only under a foreign parent, which offscreen cannot create, so
+// this checks the fitting itself.)
+TEST_CASE("Display density: an embedded child window is fitted to its parent", "[display_density]") {
+  app();
+  QWindow parent;
+  parent.resize(static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+  parent.show();
+  REQUIRE(QTest::qWaitForWindowExposed(&parent));
+  QQuickWindow child(&parent);
+  child.setGeometry(0, 0, kWidthPx, kHeightPx);  // what createQuickView does with the Fold's view
+  child.show();
+  REQUIRE(QTest::qWaitFor([&] { return near(child.contentItem()->width(), kWidthPx); }));
+  CHECK(ovt::app::fitToParent(&child));
+  CHECK(QTest::qWaitFor([&] { return near(child.contentItem()->width(), parent.width()); }));
+  CHECK(near(child.height(), parent.height()));
+  CHECK_FALSE(ovt::app::fitToParent(&child));  // already fitted
 }

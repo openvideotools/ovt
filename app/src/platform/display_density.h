@@ -27,6 +27,10 @@ void watchDevicePixelRatio();
 // evaluation and gives every window on the screen the new ratio; watchDevicePixelRatio() resizes them.
 void applyLogicalDpi(QScreen* screen, qreal dpi_x, qreal dpi_y);
 
+// Gives a child window its parent's size (at 0, 0) when the two differ; true if it changed anything. The watcher
+// calls it for the window QtQuickView embeds in the Android view's foreign window (#1272).
+bool fitToParent(QWindow* window);
+
 // Sets a window's geometry from a rectangle in device pixels, converted with the window's ratio. Qt 6.8's QtView
 // (QtAndroidWindowEmbedding createRootWindow / resizeWindow) passes the Android view's size in pixels straight to
 // QWindow::setGeometry, which takes device-independent pixels: right only while the ratio is 1. On the Pixel Fold that

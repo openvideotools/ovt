@@ -10,10 +10,14 @@
 #include <QEvent>
 #include <QGuiApplication>
 #include <QObject>
+#include <QPoint>
+#include <QPointer>
 #include <QRect>
 #include <QScreen>
 #include <QWindow>
 #include <QtGlobal>
+
+#include "platform/shell_bridge.h"
 
 namespace ovt::app {
 
@@ -30,23 +34,48 @@ void reportGeometry(QWindow* window) {
   }
 }
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
-// QWindowPrivate::updateDevicePixelRatio sends QEvent::DevicePixelRatioChange to each window whose ratio changed, after
-// the new high-DPI factors are in place. On the Pixel Fold that is the only sign: QScreen's logicalDotsPerInchChanged
-// is not emitted there, because the screen already reported the new DPI and only the factors were stale.
+// The window Qt 6.8's QtQuickView embeds (QAndroidQuickView) is a child of the Android view's foreign window and
+// fills it: QtAndroidWindowEmbedding::resizeWindow sizes both alike. Its first size, though, comes from
+// QtAndroidQuickViewEmbedding::createQuickView (qtdeclarative), which, like QtView, takes the view's size in pixels as
+// dp (view->setWidth/setHeight). Its natives cannot be replaced without Qt's private QAndroidQuickView, so the
+// watcher answers the child's resize instead: an embedded child at another size than its parent is put back to the
+// parent's size. On a relaunch after Back (same process) the Fold's view was 2208 dp in a parent of 841 (#1272).
+bool isEmbeddedChild(const QWindow* window) {
+  const QWindow* parent = window->parent();
+  return parent != nullptr && parent->type() == Qt::ForeignWindow;
+}
+
 class RatioWatcher final : public QObject {
  public:
   using QObject::QObject;
 
  protected:
   bool eventFilter(QObject* watched, QEvent* event) override {
-    if (event->type() == QEvent::DevicePixelRatioChange && watched->isWindowType()) {
-      reportGeometry(static_cast<QWindow*>(watched));  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
+    if (!watched->isWindowType()) {
+      return false;
+    }
+    auto* window = static_cast<QWindow*>(watched);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
+#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
+    // QWindowPrivate::updateDevicePixelRatio sends QEvent::DevicePixelRatioChange to each window whose ratio changed,
+    // after the new high-DPI factors are in place. On the Pixel Fold that is the only sign: QScreen's
+    // logicalDotsPerInchChanged is not emitted there, because the screen already reported the new DPI and only the
+    // factors were stale.
+    if (event->type() == QEvent::DevicePixelRatioChange) {
+      reportGeometry(window);
+    }
+#endif
+    if ((event->type() == QEvent::Resize || event->type() == QEvent::Show) && isEmbeddedChild(window)) {
+      // Queued: not from inside the window's own resize.
+      const QPointer<QWindow> guarded(window);
+      shell_bridge::runOnQtThread([guarded] {
+        if (guarded != nullptr) {
+          fitToParent(guarded.data());
+        }
+      });
     }
     return false;
   }
 };
-#endif
 
 }  // namespace
 
@@ -56,12 +85,11 @@ void watchDevicePixelRatio() {
     return;
   }
   installed = true;
-#if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
   // For the life of the application: an application-wide filter sees the event of every window, also of a window
   // that exists only later and of a ratio that changes again (a fold, a display-size setting).
   auto* watcher = new RatioWatcher(QCoreApplication::instance());  // NOLINT(cppcoreguidelines-owning-memory)
   QCoreApplication::instance()->installEventFilter(watcher);
-#else
+#if QT_VERSION < QT_VERSION_CHECK(6, 6, 0)
   // Qt before 6.6 has no DevicePixelRatioChange event: the screens' signal, emitted after the factors are updated and
   // before the windows' ratios, will do (the geometry is converted with the screen's new factor).
   for (QScreen* screen : QGuiApplication::screens()) {
@@ -82,6 +110,17 @@ void applyLogicalDpi(QScreen* screen, qreal dpi_x, qreal dpi_y) {
   }
   watchDevicePixelRatio();
   QWindowSystemInterface::handleScreenLogicalDotsPerInchChange(screen, dpi_x, dpi_y);
+}
+
+bool fitToParent(QWindow* window) {
+  const QWindow* parent = window != nullptr ? window->parent() : nullptr;
+  if (parent == nullptr || window->size() == parent->size()) {
+    return false;
+  }
+  qInfo("OVT: embedded window %dx%d dp in a parent of %dx%d dp at ratio %.3f; fitting it", window->width(),
+        window->height(), parent->width(), parent->height(), window->devicePixelRatio());
+  window->setGeometry(QRect(QPoint(0, 0), parent->size()));
+  return true;
 }
 
 void setGeometryFromPixels(QWindow* window, const QRect& pixels) {
