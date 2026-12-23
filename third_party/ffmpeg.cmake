@@ -170,16 +170,6 @@ if(_ovt_ff_platform STREQUAL "android")
   list(JOIN _ovt_ff_pkg_dirs ":" _ovt_ff_pkg_path)
   list(APPEND _ovt_ff_env "PKG_CONFIG_LIBDIR=${_ovt_ff_pkg_path}" "PKG_CONFIG_PATH=")
   list(APPEND _ovt_ff_platform_libs z m mediandk)
-  # WI-0.057, SPEC-ASSUMPTION(#1390) (chapter 13 §13.4.6 item 2 as staged in spec pass 91: every packaged .so is
-  # 16 KB-aligned): 16 KB ELF alignment of every LOAD segment, so libavcodec_ovt.so & co. load on 16 KB-page devices and
-  # Android 15+ shows no "isn't 16 KB compatible" dialog. NDK r27c does not default to it (r28 does); these are the
-  # two flags of Android's "Support 16 KB page sizes" guide for NDK r27 and lower
-  # (https://developer.android.com/guide/practices/page-sizes). OVT's own libraries get the first one from ovt::flags
-  # (cmake/OvtCompilerFlags.cmake, chapter 13 §13.4.6 item 2). They are set here, not in ffmpeg/android_toolchain.sh,
-  # so that the configure command line and the third_party cache key (which hashes third_party/*.cmake, not
-  # third_party/ffmpeg/*) both change and a cached 4 KB build is rebuilt. CI checks the APK: tools/android/
-  # check_apk_alignment.py.
-  string(APPEND _ovt_ff_ldflags " -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384")
 else()
   set(_ovt_ff_cc "${CMAKE_C_COMPILER}")
   if(CMAKE_C_COMPILER_LAUNCHER)
