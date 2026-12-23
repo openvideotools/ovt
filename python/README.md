@@ -17,6 +17,19 @@ with ovt.open("clip.mp4") as f:
     print(s.codec, len(s.frames), s.frames[0].type)
 ```
 
+## Block-level analysis
+
+```python
+fa = s.analyze(5, planes=["recon"])          # display index 5; needs an analysis plugin
+fa.grid.qp.shape                             # (cells_h, cells_w) int16 NumPy view, no copy
+y = fa.plane("recon", 0)                     # (H, W) read-only view of the reconstructed luma
+```
+
+`Stream.analyze` and `analyze_range` decode with an analysis plugin (libaom, libde265, FFmpeg). The wheel bundles
+none, so they raise `ovt.Unsupported` until a plugin is on `OVT_PLUGIN_PATH` or the plugin search path
+(`ovt doctor`). Grid vectors are views over the FrameAnalysis buffer. A plane view is memory of the analysis
+session: delete it (or take `.copy()`) before the next `analyze` call, which raises `RuntimeError` while one is alive.
+
 ## Building
 
 From a configured checkout (see `CLAUDE.md` §5 for the dependencies):

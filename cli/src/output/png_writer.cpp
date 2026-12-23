@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // PNG output of `ovt dump` (chapter 12 §12.2.6, WI-1.507c) through VideoSurface::export_png() of libovt-render.
-// SPEC-ASSUMPTION(#1223): `png` = SdrPng8 with the §12.2.18 `ovt render` defaults (tone map BT.2390, perceptual gamut
+// §12.2.6 (#1223, rc112): `png` = SdrPng8 with the §12.2.18 `ovt render` defaults (tone map BT.2390, perceptual gamut
 // mapping, no dither, bilinear scaler, YUV plane mode); `png16` = HdrPng16 (code values); --range replaces the
 // picture's full_range before the render; a missing renderer is reported by open() and becomes exit 4.
 
