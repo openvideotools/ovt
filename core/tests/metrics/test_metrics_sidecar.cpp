@@ -197,6 +197,32 @@ TEST_CASE("sidecar: shared-memory names and frames", "[metrics][sidecar][fast]")
 #endif
   }
   CHECK_FALSE(shm_exists(name));  // the destructor unlinks
+  // chroma_format follows from the plane sizes; a 1-pixel 4:2:0 dimension is not taken for 4:4:4.
+  struct Case {
+    uint32_t w, h, cw, ch;
+    uint8_t expected;
+  };
+  for (const Case& c :
+       {Case{1, 1, 1, 1, 1}, Case{1, 7, 1, 4, 1}, Case{9, 1, 5, 1, 1}, Case{8, 4, 4, 4, 2}, Case{8, 4, 8, 4, 3}}) {
+    CAPTURE(c.w, c.h, c.cw, c.ch);
+    std::vector<uint8_t> px((size_t{c.w} * c.h) + (2 * size_t{c.cw} * c.ch), 0);
+    ovt_MetricPlanes p = Pic(1, 1, 0).planes();
+    p.data[0] = px.data();
+    p.data[1] = px.data() + (size_t{c.w} * c.h);
+    p.data[2] = p.data[1] + (size_t{c.cw} * c.ch);
+    p.stride_bytes[0] = static_cast<int32_t>(c.w);
+    p.stride_bytes[1] = p.stride_bytes[2] = static_cast<int32_t>(c.cw);
+    p.width[0] = c.w;
+    p.height[0] = c.h;
+    p.width[1] = p.width[2] = c.cw;
+    p.height[1] = p.height[2] = c.ch;
+    auto o = sc::ShmObject::create(*owner.value(), "map", 1, sc::frame_object_size(p));
+    REQUIRE(o);
+    REQUIRE(sc::write_frame(*o.value(), p, 0));
+    sc::ShmFrameHeader h{};
+    std::memcpy(&h, o.value()->data(), sizeof h);
+    CHECK(h.chroma_format == c.expected);
+  }
   auto long_owner = sc::LedgerEntry::acquire(::getpid(), 999997);
   REQUIRE(long_owner);
   CHECK(sc::ShmObject::create(*long_owner.value(), std::string(20, 'r'), 0, 64).status() == OVT_E_INVALID_ARG);

@@ -24,7 +24,6 @@
 #include <array>
 #include <cerrno>
 #include <charconv>
-#include <csignal>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -97,14 +96,18 @@ std::string base_dir() {
   return (tmp / ("ovt-shm-" + std::to_string(::getuid()))).string();
 }
 
-// Takes the entry's lock without waiting; the descriptor (to unlock by closing) or -1.
+// Takes the entry's lock without waiting; the descriptor (to unlock by closing) or -1. After the lock, the file must
+// still be the one at `path`: another sweeper may have taken, emptied and unlinked it between our open() and flock(),
+// and a new host with the same "<pid>-<job>" may already have created a fresh entry there.
 int lock_entry(const std::string& path) {
   const int fd = ::open(path.c_str(), O_RDWR | O_NOFOLLOW | O_CLOEXEC);  // NOLINT(cppcoreguidelines-pro-type-vararg)
   if (fd < 0) {
     return -1;
   }
   struct stat st{};
-  if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != ::getuid() || ::flock(fd, LOCK_EX | LOCK_NB) != 0) {
+  struct stat now{};
+  if (::fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != ::getuid() || ::flock(fd, LOCK_EX | LOCK_NB) != 0 ||
+      ::lstat(path.c_str(), &now) != 0 || now.st_dev != st.st_dev || now.st_ino != st.st_ino) {
     ::close(fd);
     return -1;
   }
@@ -242,22 +245,10 @@ size_t sweep_stale_shm() {
     ::unlink(entry.path().c_str());
     ::close(fd);
   }
-#ifdef __linux__
-  // Objects with no ledger entry (a host whose ledger lives in another directory, e.g. a different XDG_RUNTIME_DIR):
-  // only when their pid is gone here too. An existing entry was handled above; a locked one is a live host's.
-  for (const auto& entry : fs::directory_iterator("/dev/shm", ec)) {
-    const std::string file = entry.path().filename().string();
-    const auto id = file.rfind("ovt-", 0) == 0 ? pid_job(std::string_view(file).substr(4)) : std::nullopt;
-    if (!id || ::kill(id->first, 0) == 0 || errno != ESRCH) {
-      continue;
-    }
-    std::error_code exists;
-    if (fs::exists(fs::path(dir.value()) / (std::to_string(id->first) + "-" + std::to_string(id->second)), exists)) {
-      continue;
-    }
-    removed += ::shm_unlink(("/" + file).c_str()) == 0 ? 1U : 0U;
-  }
-#endif
+  // There is deliberately no pass over /dev/shm for objects without a ledger entry: such an object may belong to a
+  // live host in another container or pid namespace whose ledger is elsewhere, and no age limit is safe against a
+  // long job. Every OVT host writes a ledger entry, so its own crashes are covered above; an object with no entry
+  // (an older build, or a ledger directory that was deleted) stays until reboot (#1350).
   return removed;
 }
 
@@ -286,8 +277,10 @@ Result<void> write_frame(ShmObject& object, const ovt_MetricPlanes& planes, uint
   if (planes.planes == 1) {
     h.chroma_format = 0;
   } else {
-    const bool sub_w = planes.width[1] < planes.width[0];
-    const bool sub_h = planes.height[1] < planes.height[0];
+    // ovt_MetricPlanes has no chroma field, so the format follows from the sizes. A 1-pixel dimension is the same
+    // subsampled or not and counts as subsampled.
+    const bool sub_w = planes.width[1] == (planes.width[0] + 1) / 2;
+    const bool sub_h = planes.height[1] == (planes.height[0] + 1) / 2;
     h.chroma_format = sub_w ? (sub_h ? 1 : 2) : 3;
   }
   const std::span<uint8_t> dst(object.data(), object.size());

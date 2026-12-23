@@ -195,9 +195,8 @@ class ShmObject {
 };
 
 // Unlinks the objects of hosts that are gone: the six names (ref/dist/map × slot 0/1) of every ledger entry whose
-// lock can be taken, then the entry, and on Linux every /dev/shm/ovt-<pid>-<job>-* object whose pid no longer
-// exists and which has no ledger entry. Returns the number of objects unlinked. SidecarHost::start() runs it once
-// per process.
+// lock can be taken, then the entry. Objects without an entry are left alone (#1350). Returns the number of objects
+// unlinked. SidecarHost::start() runs it once per process.
 size_t sweep_stale_shm();
 
 // The size of one frame object for `planes` laid out by write_frame(): header, then each plane with a 64-byte
