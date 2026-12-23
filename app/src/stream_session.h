@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <vector>
 
 #include "models/analysis_host.h"
@@ -71,7 +72,9 @@ class StreamCoreApi {
   virtual void analysis_close(ovt_Analysis* analysis) = 0;
   // The playback decoder of the Picture panel (WI-1.468) over the indexed `stream`; it opens on its first decode and
   // closes before the stream. The default has none (the panel then shows no picture).
-  virtual std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream);
+  // `stream_lock` is the session's StreamGuard mutex: a decoder that calls the stream itself takes it for that call.
+  virtual std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream,
+                                                     const std::shared_ptr<std::timed_mutex>& stream_lock);
   // The HrdTrace FlatBuffer of an indexed stream (ovt_index_hrd_trace, WI-4.470). The default has none.
   virtual ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out);
   // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata, WI-1.223) for the HDR panel (#1262). The
@@ -117,6 +120,7 @@ struct TrackEntry {
 
 struct StreamHandles;
 class ByteSource;  // models/hex_model.h
+struct StreamGuard;
 class ContainerSource;
 class ContainerGuard;
 
@@ -211,6 +215,10 @@ class StreamSession : public QObject {
   // Queues one export call as a job of owner() (WI-2.488); 0 when the session is not Ready. The job fills `request`;
   // exportFinished(job, status) follows on the GUI thread.
   quint64 requestExport(const QString& title, const std::shared_ptr<ExportCallRequest>& request);
+  // The on-demand syntax of units the index holds no header tree for (WI-1.457b; ovt_stream_unit_syntax, lazy trees of
+  // chapter 07 §7.4.5): the SyntaxNode bytes of a unit, or {}. Call it on the GUI thread only. It waits at most 200 ms
+  // for a job that is using the stream (an ovt_Stream is used by one thread at a time) and returns {} after close().
+  [[nodiscard]] std::function<std::vector<std::uint8_t>(int)> unitSyntaxSource() const;
   // The §11.7 close wait (tests shorten it).
   void setCancelWait(std::chrono::milliseconds wait) { cancel_wait_ = wait; }
 
@@ -242,6 +250,7 @@ class StreamSession : public QObject {
   int track_ = -1;
   std::vector<TrackEntry> tracks_;
   std::shared_ptr<const StreamIndexHandle> index_;
+  std::shared_ptr<StreamGuard> stream_guard_;        // the ovt_Stream calls outside the index job
   std::shared_ptr<ContainerGuard> container_guard_;  // tree, expand and bytes (§12.3.1 rule 4)
   QByteArray hdr_metadata_;
   QString hdr_unavailable_;
@@ -281,6 +290,8 @@ class StreamSessions : public QObject {
   [[nodiscard]] StreamIndexModel* activeIndex() const;
   // The active file's bytes (the Hex panel); null while none is ready.
   [[nodiscard]] std::shared_ptr<const ByteSource> activeBytes() const;
+  // The active file's on-demand syntax source (see StreamSession::unitSyntaxSource); empty while none is ready.
+  [[nodiscard]] std::function<std::vector<std::uint8_t>(int)> activeSyntaxSource() const;
   [[nodiscard]] QString trackText() const;
   // The ovt.fb.Codec of the active file's chosen track (0 without one): the Overlay Legend's QP range follows it.
   [[nodiscard]] int activeCodec() const { return active_ != nullptr ? active_->codec() : 0; }

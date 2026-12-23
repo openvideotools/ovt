@@ -199,6 +199,15 @@ foreach(
 endforeach()
 unset(_module)
 
+# No dependency may put the C++ runtime on libovt-core's link line (cmake/OvtCxxRuntime.cmake): it aborted the
+# Linux wheels, which link the runtime statically, on the first exception.
+include(OvtCxxRuntime)
+get_target_property(_ovt_core_links ovt_core LINK_LIBRARIES)
+get_target_property(_ovt_core_object_links ovt_core_objects LINK_LIBRARIES)
+ovt_assert_no_cxx_runtime(${_ovt_core_links} ${_ovt_core_object_links})
+unset(_ovt_core_links)
+unset(_ovt_core_object_links)
+
 if(OVT_BUILD_TESTS)
   add_subdirectory(tests)
 endif()

@@ -2,6 +2,12 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc118 — 2026-12-23
+
+PATCH-level: the analysis cache format value moves from 1 to 2 (point 4 of the accepted `spec-question` #1298 answer; the behaviour change itself landed in PR #1301 and was recorded by pass 87). No requirement sentence, acceptance line, public C interface or WI scope changes; the public C++ helper constant `ovt::cache::kCacheFormat` (semi-public, D22) changes value. Schema file names are unchanged.
+
+- `06-data-model.md` §6.7.1 (`cache.json` line), §6.7.2 (`"cache_format": { "const": 2 }` and the example), §6.7.3 I2 (`meta.cache_format == 2`, why: a format-1 entry may hold A4 intermediate records stored raw before #1301's fix, so it is retired instead of served; `cache.json` of another format is rebuilt; the `-1` in the schema file names is the schema document's series) — WI-0.091, WI-0.092, WI-2.151, WI-2.152.
+- `cache-meta-1.schema.json`, `cache-json-1.schema.json`: `cache_format` `const` 1 → 2, titles updated — WI-0.091, WI-0.092.
 ## 1.0.0-rc117 — 2026-12-23
 
 PATCH-level: records eleven accepted `spec-question` answers, the WI-1.571 and WI-3.303 splits (§16.2.6) and the new work items they imply (WI-1.224d, WI-1.224e, WI-1.571b, WI-1.571c, WI-3.303b, WI-3.303c, WI-3.320, WI-A.452c). One public header gains a comment only (`ovt_picture_export_plane`, §12.3.9, #1315; the signature is unchanged); no schema change; no new diagnostic code; the `CNT-4021` condition is loosened to any top-level `mdat` (#1335) and its message cell reworded; the HDR → `model_rgb` path re-encodes with the inverse BT.1886 curve instead of the sRGB curve (#1340). Counts 1 → 156, 3 → 34, A → 36 (total 471).

@@ -14,6 +14,8 @@ ToolBar {
 
     // The Jobs indicator was clicked: the shell opens or closes the Jobs popover.
     signal jobsClicked()
+    // The shell's Actions (Main.qml); null on Android, where the Open buttons wait for WI-A.453c.
+    property var actions: null
 
     objectName: "toolBar"
     Accessible.name: "Toolbar"
@@ -25,8 +27,20 @@ ToolBar {
         spacing: 2
 
         // Left to right as in §11.2.4; each control is disabled until its work item lands.
-        ToolButton { text: "Open"; enabled: false }
-        ToolButton { text: "Open Reference"; enabled: false }
+        // Open and Open Reference trigger File ▸ Open… and Open Reference… (WI-1.454c); on Android they stay disabled
+        // until WI-A.453c (no `actions` there, and the actions are not enabled on Android).
+        ToolButton {
+            objectName: "toolbarOpen"
+            text: "Open"
+            enabled: toolBar.actions !== null && toolBar.actions.isEnabled("file.open")
+            onClicked: toolBar.actions.trigger("file.open")
+        }
+        ToolButton {
+            objectName: "toolbarOpenReference"
+            text: "Open Reference"
+            enabled: toolBar.actions !== null && toolBar.actions.isEnabled("file.openReference")
+            onClicked: toolBar.actions.trigger("file.openReference")
+        }
         ToolSeparator {}
         ToolButton { text: "Play/Pause"; enabled: false }
         ToolButton { text: "Step ◁"; enabled: false }
