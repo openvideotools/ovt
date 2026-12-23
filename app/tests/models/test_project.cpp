@@ -298,6 +298,23 @@ TEST_CASE("RecentFiles: bind feeds the list from Project::fileOpened", "[fast][g
   CHECK(recent.entries().size() == 2);
 }
 
+TEST_CASE("RecentFiles: bind does not feed the list on Android", "[fast][gui][project]") {
+  // SPEC-ASSUMPTION(#1273): Android's recents are RecentFiles.kt (WI-A.452b); recent_files.json is not written there.
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  QFile f(dir.filePath(QStringLiteral("a.mp4")));
+  REQUIRE(f.open(QIODevice::WriteOnly));
+  f.close();
+  Project project(dir.filePath(QStringLiteral("cfg")));
+  RecentFiles recent(dir.filePath(QStringLiteral("cfg")));
+  recent.setAndroid(true);
+  recent.bind(&project);
+  project.openFile(dir.filePath(QStringLiteral("a.mp4")));
+  CHECK(project.fileCount() == 1);
+  CHECK(recent.entries().isEmpty());
+  CHECK_FALSE(QFile::exists(dir.filePath(QStringLiteral("cfg/recent_files.json"))));
+}
+
 TEST_CASE("RawFormat: frame sizes per chroma format and bit depth", "[fast][gui][project]") {
   RawFormat f;
   f.width = 64;

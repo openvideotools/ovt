@@ -191,6 +191,20 @@ TestCase {
         Settings.setValue("general", "recent_files_count", 10)
     }
 
+    // On Android the desktop submenu is off (#1273): it reads "No recent files" whatever RecentFiles holds, and its
+    // entries cannot be triggered; Android's own list is WI-A.453c.
+    function test_noDesktopRecentsOnAndroid() {
+        const window = createTemporaryObject(mainComponent, null)
+        verify(window !== null)
+        const actions = window.menuBar.actions
+        RecentFiles.add("/media/a.mp4")
+        compare(recentTitles(window).join("|"), "a.mp4||Clear Recent Files")
+        actions.desktopRecents = false
+        compare(recentTitles(window).join("|"), "No recent files")
+        verify(!actions.isEnabled(actions.recentOpenPrefix + "/media/a.mp4"))
+        verify(!actions.isEnabled("file.recent.clear"))
+    }
+
     function test_welcomeAndToolbarOpen() {
         const window = createTemporaryObject(mainComponent, null)
         verify(window !== null)

@@ -71,9 +71,9 @@ QtObject {
         if (id === "file.open" || id === "file.openReference" || id === "file.openProject")
             return Qt.platform.os !== "android"
         if (id.indexOf(recentOpenPrefix) === 0)
-            return Qt.platform.os !== "android"
+            return desktopRecents
         if (id === "file.recent.clear")
-            return RecentFiles.entries.length > 0
+            return desktopRecents && RecentFiles.entries.length > 0
         // File ▸ Export (WI-2.488): the items whose exporter can run now; the Export menu key opens the dialog.
         if (id === "file.export.menu")
             return true
@@ -120,12 +120,15 @@ QtObject {
 
     // The Open Recent entries carry their path in the id: "file.recent.open:<path>".
     readonly property string recentOpenPrefix: "file.recent.open:"
+    // The desktop Open Recent submenu (RecentFiles, recent_files.json) is off on Android, where the submenu lists
+    // AndroidShell.recentDocuments instead (WI-A.453c). SPEC-ASSUMPTION(#1273). The tests set it.
+    property bool desktopRecents: !Platform.isAndroid
 
     // The entries of the Open Recent submenu: the newest `recent_files_count` of RecentFiles (pinned first), then
     // Clear Recent Files; "No recent files" (disabled) when the list is empty. OvtMenu rebuilds them each time the
     // submenu opens.
     function recentItems() {
-        const entries = RecentFiles.entries
+        const entries = desktopRecents ? RecentFiles.entries : []
         if (entries.length === 0)
             return [item("file.recent.none", "No recent files")]
         const limit = Settings.value("general", "recent_files_count", 10)
