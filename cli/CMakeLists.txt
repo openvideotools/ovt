@@ -31,6 +31,8 @@ unset(_ovt_zstd_targets)
 add_library(
   ovt_cli_lib STATIC
   src/app.cpp
+  src/input_spool.cpp
+  src/cmd/analyze.cpp
   src/cmd/cache.cpp
   src/cmd/doctor.cpp
   src/cmd/dump.cpp
@@ -45,6 +47,7 @@ add_library(
   src/cmd/record_io_c.cpp
   src/cmd/syntax.cpp
   src/syntax_filter.cpp
+  src/output/cell_csv.cpp
   src/output/json_writer.cpp
   src/output/fb_json.cpp
   src/output/fb_writer.cpp
@@ -138,6 +141,7 @@ if(OVT_BUILD_TESTS)
   add_executable(
     ovt_tests_cli
     tests/test_globals.cpp
+    tests/test_input_spool.cpp
     tests/test_writers.cpp
     tests/test_cache_cmd.cpp
     tests/test_info.cpp
@@ -180,6 +184,18 @@ if(OVT_BUILD_TESTS)
   add_dependencies(ovt_tests_cli_plugins ${_ovt_mock_plugins} ovt_plugin_fake)
   ovt_set_license(ovt_tests_cli_plugins "GPL-3.0-or-later")
   ovt_catch_discover_tests(ovt_tests_cli_plugins)
+
+  # WI-2.521a: `ovt analyze` over the mock analysis plugin (own executable: the plugin host is a process singleton).
+  add_executable(ovt_tests_cli_analyze tests/test_analyze.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+  target_link_libraries(ovt_tests_cli_analyze PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
+                                                      ${nlohmann_json_TARGET})
+  target_compile_definitions(
+    ovt_tests_cli_analyze
+    PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+            "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+  add_dependencies(ovt_tests_cli_analyze ovt_plugin_mock)
+  ovt_set_license(ovt_tests_cli_analyze "GPL-3.0-or-later")
+  ovt_catch_discover_tests(ovt_tests_cli_analyze)
 
   # WI-4.544: `ovt doctor` in-process (own executable: the plugin host is a process singleton).
   add_executable(ovt_tests_cli_doctor tests/test_doctor.cpp $<TARGET_OBJECTS:ovt_cli_completions>)

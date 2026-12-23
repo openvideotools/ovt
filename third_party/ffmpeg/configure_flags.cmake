@@ -120,6 +120,16 @@ function(ovt_ffmpeg_configure_flags out_var)
     if(arg_HW_DECODE)
       list(APPEND flags --enable-mediacodec --enable-jni)
     endif()
+    # WI-0.057, SPEC-ASSUMPTION(#1390) (chapter 13 §13.4.6 item 2 as staged in spec pass 91: every packaged .so is
+    # 16 KB-aligned): 16 KB alignment of every ELF LOAD segment, so libavcodec_ovt.so & co. load on 16 KB-page
+    # devices and Android 15+ shows no "isn't 16 KB compatible" dialog. NDK r27c does not default to it (r28 does);
+    # these are the two flags of Android's "Support 16 KB page sizes" guide for NDK r27 and lower
+    # (https://developer.android.com/guide/practices/page-sizes). OVT's own libraries get the first one from ovt::flags
+    # (cmake/OvtCompilerFlags.cmake). configure appends every --extra-ldflags to LDFLAGS, which the shared-library
+    # link uses, so this one adds to the --extra-ldflags of third_party/ffmpeg.cmake. Here rather than in
+    # android_toolchain.sh so that the configure command line changes and an existing build tree rebuilds FFmpeg. CI
+    # checks the APK: tools/android/check_apk_alignment.py.
+    list(APPEND flags "--extra-ldflags=-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384")
   endif()
 
   # ---- flavour part ---------------------------------------------------------------------------------

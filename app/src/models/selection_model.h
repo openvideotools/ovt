@@ -106,6 +106,8 @@ class SelectionModel : public QObject {
   Q_PROPERTY(qlonglong bitOffset READ bit_offset NOTIFY changed)
   Q_PROPERTY(int bitLength READ bit_length NOTIFY changed)
   Q_PROPERTY(QString fieldPath READ field_path NOTIFY changed)
+  // The field is a container field (setContainerField): bitOffset/bitLength count from bit 0 of the file.
+  Q_PROPERTY(bool containerField READ is_container_field NOTIFY changed)
   Q_PROPERTY(QPoint probe READ probe NOTIFY changed)
   Q_PROPERTY(QRect selectionRect READ selection_rect NOTIFY changed)
   Q_PROPERTY(QString origin READ origin NOTIFY changed)
@@ -158,6 +160,10 @@ class SelectionModel : public QObject {
   void setSample(int sample_index, const QString& origin);
   void setBytes(ByteSpan bytes, const QString& origin);
   void setField(int unit_index, const QString& path, BitSpan bits, const QString& origin);
+  // A field of a container box (§11.4.1 Container fields): `path` is "moov/trak[1]/tkhd/duration", `file_bits` count
+  // from bit 0 of the file (BoxNode.file_span.offset * 8 + Field.span.bit_offset). unit and sample become -1,
+  // byte_range the bytes the bits touch; an empty path or no bits is a no-op. setField with unit_index < 0 is a no-op.
+  void setContainerField(const QString& path, BitSpan file_bits, const QString& origin);
   void setProbe(QPoint probe, const QString& origin);
   void setRect(QRect rect, const QString& origin);
   void setDisplayOrder(bool display_order, const QString& origin);
@@ -174,6 +180,8 @@ class SelectionModel : public QObject {
   Q_INVOKABLE void selectBytes(qlonglong offset, qlonglong length, const QString& origin);
   Q_INVOKABLE void selectField(int unit_index, const QString& path, qlonglong bit_offset, int bit_length,
                                const QString& origin);
+  Q_INVOKABLE void selectContainerField(const QString& path, qlonglong file_bit_offset, int bit_length,
+                                        const QString& origin);
   Q_INVOKABLE void selectProbe(int x, int y, const QString& origin);
   Q_INVOKABLE void selectRect(const QRect& rect, const QString& origin);
   Q_INVOKABLE void selectDisplayOrder(bool display_order, const QString& origin);
@@ -200,6 +208,10 @@ class SelectionModel : public QObject {
   [[nodiscard]] qlonglong bit_offset() const { return static_cast<qlonglong>(s_.bit_range.bit_offset); }
   [[nodiscard]] int bit_length() const { return static_cast<int>(s_.bit_range.bit_length); }
   [[nodiscard]] QString field_path() const { return s_.field_path; }
+  // §11.4.1 Container fields: the one predicate; panels test it and never re-derive it.
+  [[nodiscard]] bool is_container_field() const {
+    return s_.unit_index < 0 && s_.bit_range.bit_length > 0 && s_.byte_range.length > 0 && !s_.field_path.isEmpty();
+  }
   [[nodiscard]] QPoint probe() const { return s_.probe; }
   [[nodiscard]] QRect selection_rect() const { return s_.selection_rect; }
   [[nodiscard]] QString origin() const { return s_.origin; }

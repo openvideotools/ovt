@@ -190,7 +190,7 @@ Item {
                 required property int severity
                 required property string diagnosticText
 
-                readonly property bool selected: path === Selection.fieldPath && path.length > 0
+                readonly property bool selected: !Selection.containerField && path === Selection.fieldPath && path.length > 0
                 implicitWidth: 80
                 implicitHeight: OvtStyle.minHitTarget
                 // Diagnostics tint the row (§11.4.5).
@@ -256,6 +256,14 @@ Item {
                     acceptedButtons: Qt.RightButton
                     onTapped: panel.openRowMenu(cell.row, cell)
                 }
+            }
+
+            // ← / → collapse and expand the active row (§11.4.3: panel-local keys win while the panel has focus); claimed
+            // here so that the window shortcut of Next / Previous frame does not take them (WI-1.469).
+            Keys.onShortcutOverride: event => {
+                if (activeRow >= 0 && event.modifiers === Qt.NoModifier
+                        && (event.key === Qt.Key_Left || event.key === Qt.Key_Right))
+                    event.accepted = true
             }
 
             Keys.onPressed: event => {

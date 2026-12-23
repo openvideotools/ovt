@@ -42,6 +42,8 @@
 
 namespace ovt::app {
 
+class StreamSession;  // stream_session.h
+
 // Random access to the bytes of the open file. read() is thread-safe.
 class ByteSource {
  public:
@@ -283,6 +285,7 @@ class HexModel : public QAbstractTableModel {
   };
 
   void on_sessions_changed();
+  void on_session_boxes();
   void apply_index(std::shared_ptr<const SelectionIndex> index, std::shared_ptr<const StreamIndexHandle> handle);
   void rebuild_bands();
   void rebuild_view();
@@ -303,6 +306,7 @@ class HexModel : public QAbstractTableModel {
   QPointer<JobsModel> jobs_;
   QPointer<QObject> sessions_;
   std::shared_ptr<const ByteSource> session_source_;  // what `sessions` last gave
+  QPointer<StreamSession> box_session_;               // whose boxesChanged() feeds the box bands
   StreamIndexModel* stream_index_ = nullptr;
   SelectionModel* selection_ = nullptr;
   std::shared_ptr<const ByteSource> source_;
