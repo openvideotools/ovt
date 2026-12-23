@@ -901,13 +901,14 @@ class Builder {
   // §8.4.4 step 1: the seig entry of the sample, else the tenc defaults of its sample entry.
   [[nodiscard]] Params params_for(uint64_t i, const TrafCtx* t) const {
     Params p = base_params(i, t);
-    if (t != nullptr && t->senc && t->senc->piff_override().has_value()) {
-      const PiffOverrideBlock& o = t->senc->piff_override().value();
-      p.is_protected = o.algorithm != 0;
-      p.iv_known = true;
-      p.iv_size = o.iv_size;
-      p.kid = o.kid;
-      p.constant_iv.clear();
+    if (t != nullptr && t->senc) {
+      if (const auto& o = t->senc->piff_override(); o) {
+        p.is_protected = o->algorithm != 0;
+        p.iv_known = true;
+        p.iv_size = o->iv_size;
+        p.kid = o->kid;
+        p.constant_iv.clear();
+      }
     }
     return p;
   }

@@ -423,7 +423,7 @@ TEST_CASE("cenc report: key_rotation lists the runs of one KID", "[container][ce
 
 // ---- the real files (AT1, AT2) ---------------------------------------------------------------------------------
 
-// SPEC-ASSUMPTION(#1309): AT1 is checked through the C API instead of `ovt probe --enc --format json`.
+// AT1 is checked through the C API instead of `ovt probe --enc --format json` (#1309).
 TEST_CASE("cenc report: syn_mp4_cenc_cbcs with a PlayReady pssh reports the WRMHEADER KID",
           "[container][cenc][report][needs-corpus]") {
   const auto primary = ovt::test::corpus_or_skip("syn_mp4_edit_list_frag_cenc");  // the entry's files sit side by side
