@@ -26,7 +26,7 @@ namespace {
 constexpr std::string_view kModule = "decode";
 constexpr std::string_view kSpecRef = "chapter 10 §10.8";
 
-// SPEC-ASSUMPTION(#1315): a picture never carries a frame rate, so the one-frame Y4M takes the §12.2.6 default.
+// A picture never carries a frame rate, so the one-frame Y4M takes the §12.2.6 default (§12.3.9).
 constexpr std::uint32_t kDefaultFpsNum = 25;
 constexpr std::uint32_t kDefaultFpsDen = 1;
 
@@ -53,7 +53,7 @@ ovt_status build(const ovt_Picture& pic, int plane, std::string_view format, std
       why = fmt::format("plane {} is not an unsigned 1- or 2-byte sample plane", plane);
       return OVT_E_UNSUPPORTED;
     }
-    // SPEC-ASSUMPTION(#1315): the conformance window of that plane, at the plane's own depth.
+    // The conformance window of that plane, at the plane's own depth (§10.8, §12.3.9).
     const ovt::io::PlaneRect r = ovt::io::plane_rect(pic, plane, true);
     const std::string header = fmt::format("P5\n{} {}\n{}\n", r.w, r.h, (1U << v.bit_depth) - 1U);
     out.assign(header.begin(), header.end());
@@ -125,7 +125,6 @@ OVT_API ovt_status ovt_picture_export_plane(const ovt_Picture* picture, int plan
     }
     std::vector<std::uint8_t> bytes;
     std::string why;
-    // SPEC-ASSUMPTION(#1315): the statuses of the argument checks.
     if (const ovt_status st = build(*picture, plane, format, bytes, why); st != OVT_OK) {
       ovt::api::set_last_error("API-0004", why, kSpecRef);
       return st;

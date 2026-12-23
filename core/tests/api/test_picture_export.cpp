@@ -155,7 +155,7 @@ TEST_CASE("ovt_picture_export_plane: PGM is P5 + the cropped plane, big-endian a
     Bytes mono_want = bytes_of("P5\n5 3\n255\n");
     mono_want.insert(mono_want.end(), gray.begin(), gray.end());
     CHECK(read_file(s.dir / "g.pgm") == mono_want);
-    // SPEC-ASSUMPTION(#1315): a chroma plane of a 4:0:0 picture is an argument error.
+    // A chroma plane of a 4:0:0 picture is an argument error (§12.3.9).
     CHECK(ovt_picture_export_plane(&mono, 1, "pgm", s.at("none.pgm").c_str()) == OVT_E_INVALID_ARG);
     CHECK_FALSE(fs::exists(s.dir / "none.pgm"));
   }
@@ -167,7 +167,7 @@ TEST_CASE("ovt_picture_export_plane: y4m is the one-frame `ovt dump` Y4M, F25:1,
   const Synthetic syn;
   const ovt_Picture& pic = syn.picture;
   REQUIRE(ovt_picture_export_plane(&pic, -1, "y4m", s.at("f.y4m").c_str()) == OVT_OK);
-  // SPEC-ASSUMPTION(#1315): one picture has no rate, so F is the §12.2.6 default.
+  // One picture has no rate, so F is the §12.2.6 default (§12.3.9).
   Bytes want = bytes_of("YUV4MPEG2 W6 H2 F25:1 Ip A0:0 C420p10 XCOLORRANGE=LIMITED XCSITING=TOPLEFT\nFRAME\n");
   for (int p = 0; p < 3; ++p) {
     const Bytes plane = plane_words(pic, p, p == 0 ? 6 : 3, p == 0 ? 2 : 1, false);
@@ -187,7 +187,6 @@ TEST_CASE("ovt_picture_export_plane: y4m is the one-frame `ovt dump` Y4M, F25:1,
     CHECK(header == "YUV4MPEG2 W6 H2 F25:1 Ip A0:0 C420p10 XCOLORRANGE=FULL");
   }
   SECTION("y4m takes every plane: a plane index is an argument error") {
-    // SPEC-ASSUMPTION(#1315)
     CHECK(ovt_picture_export_plane(&pic, 0, "y4m", s.at("p.y4m").c_str()) == OVT_E_INVALID_ARG);
     CHECK_FALSE(fs::exists(s.dir / "p.y4m"));
   }
@@ -198,7 +197,7 @@ TEST_CASE("ovt_picture_export_plane: argument and I/O statuses", "[api][decode][
   Synthetic syn;
   ovt_Picture& pic = syn.picture;
   const std::string path = s.at("x.pgm");
-  // SPEC-ASSUMPTION(#1315): the statuses below.
+  // The statuses of §12.3.9.
   CHECK(ovt_picture_export_plane(nullptr, 0, "pgm", path.c_str()) == OVT_E_INVALID_ARG);
   CHECK(ovt_picture_export_plane(&pic, 0, nullptr, path.c_str()) == OVT_E_INVALID_ARG);
   CHECK(ovt_picture_export_plane(&pic, 0, "pgm", nullptr) == OVT_E_INVALID_ARG);

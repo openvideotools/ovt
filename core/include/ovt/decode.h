@@ -109,7 +109,6 @@ OVT_API void ovt_picture_release(ovt_Picture* picture) OVT_NOEXCEPT;
  * cannot be created or written (the last error carries the path and the system message; a partial file is removed).
  * The picture is read only; @p format and @p path are owned by the caller and read during the call.
  */
-/* SPEC-ASSUMPTION(#1315): F25:1 for the one-frame Y4M, PGM cropped at the plane's own depth, and the statuses above. */
 OVT_API ovt_status ovt_picture_export_plane(const ovt_Picture* picture, int plane, const char* format,
                                             const char* path) OVT_NOEXCEPT;
 
