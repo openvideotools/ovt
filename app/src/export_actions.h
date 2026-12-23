@@ -8,7 +8,7 @@
 //   Syntax / Container JSON ovt_fb_to_json(pretty) of ovt_stream_unit_syntax (SyntaxNode) / ovt_container_tree.
 //   Selected Unit bytes     ovt_stream_extract of the unit in `ovt extract`'s default framing (annexb / obu).
 //   Plane, Metrics          disabled: ovt_picture_export_plane is WI-2.488b; metrics export is WI-3.450.
-// SPEC-ASSUMPTION(#1238): this list as ruled on #1238 (comment 7959713139); Copy-as-JSON is WI-2.488c, the Extract
+// The list as ruled on #1238 (spec pass 84); Copy-as-JSON is WI-2.488c, the Extract
 // dialog and FrameAnalysis/Diagnostics exports WI-2.492, the `ovt stats` CSV WI-2.524. Session calls run as jobs of
 // the file's StreamSession; files are written atomically (a sibling temporary file renamed over the target), an
 // existing file only with `replace`; finished() reports on the GUI thread, also when the session closes first.

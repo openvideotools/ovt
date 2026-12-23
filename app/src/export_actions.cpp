@@ -25,7 +25,7 @@ namespace ovt::app {
 
 namespace {
 
-// SPEC-ASSUMPTION(#1238): the ids of app/qml/Actions.qml's Export ▸ submenu (§11.2.3).
+// The ids of app/qml/Actions.qml's Export ▸ submenu (§11.2.3).
 const QString kFramePng = QStringLiteral("file.export.framePng");
 const QString kPlane = QStringLiteral("file.export.plane");
 const QString kStatisticsCsv = QStringLiteral("file.export.statisticsCsv");

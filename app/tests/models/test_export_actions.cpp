@@ -478,7 +478,7 @@ class GridAnalyzer final : public ovt::app::FrameAnalyzer {
 }  // namespace
 
 TEST_CASE("ExportActions: AT2 Statistics CSV is byte-identical to the panel's own Export CSV", "[fast][gui][export]") {
-  // SPEC-ASSUMPTION(#1238): AT2 as ruled (the panel-table / `ovt stats` comparison is WI-2.524's).
+  // AT2 as amended by #1238 (the panel-table / `ovt stats` comparison is WI-2.524's).
   Fixture f;
   GridAnalyzer analyzer;
   ovt::app::FrameAnalysisStore store(&f.jobs, &analyzer);
