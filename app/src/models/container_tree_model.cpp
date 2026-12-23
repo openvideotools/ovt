@@ -1,0 +1,711 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+#include "models/container_tree_model.h"
+
+#include <flatbuffers/flatbuffers.h>
+
+#include <QLocale>
+#include <QStringList>
+
+#include <algorithm>
+#include <iterator>
+#include <utility>
+
+#include "stream_session.h"
+
+namespace ovt::app {
+
+namespace {
+
+constexpr std::string_view kUnexpanded = "CNT-0007";
+
+QString str(const flatbuffers::String* s) {
+  return s == nullptr ? QString() : QString::fromUtf8(s->data(), static_cast<qsizetype>(s->size()));
+}
+
+QString grouped(std::uint64_t v) {
+  return QLocale::c().toString(static_cast<qulonglong>(v)).replace(QLatin1Char(','), QChar(0x2009));
+}
+
+bool is_unexpanded_diag(const fb::Diagnostic* d) {
+  return d != nullptr && d->code() != nullptr && d->code()->string_view() == kUnexpanded;
+}
+
+// The diagnostics other than CNT-0007 (which only says "not expanded yet"): count, worst severity (-1 none), text.
+struct BoxDiagnostics {
+  int count = 0;
+  int worst = -1;
+  QString text;
+};
+
+BoxDiagnostics diagnostics_of(const fb::BoxNode& box) {
+  BoxDiagnostics out;
+  if (box.diagnostics() == nullptr) {
+    return out;
+  }
+  for (const fb::Diagnostic* d : *box.diagnostics()) {
+    if (d == nullptr || is_unexpanded_diag(d)) {
+      continue;
+    }
+    ++out.count;
+    out.worst = std::max(out.worst, static_cast<int>(d->severity()));
+    out.text += (out.text.isEmpty() ? QString() : QStringLiteral("\n")) +
+                QStringLiteral("%1 %2: %3")
+                    .arg(QString::fromUtf8(fb::EnumNameSeverity(d->severity())), str(d->code()), str(d->message()));
+  }
+  return out;
+}
+
+const fb::Field* field_named(const fb::BoxNode& box, std::string_view name) {
+  if (box.fields() == nullptr) {
+    return nullptr;
+  }
+  for (const fb::Field* f : *box.fields()) {
+    if (f != nullptr && f->name() != nullptr && f->name()->string_view() == name) {
+      return f;
+    }
+  }
+  return nullptr;
+}
+
+QString field_text(const fb::BoxNode& box, std::string_view name) {
+  const fb::Field* f = field_named(box, name);
+  if (f == nullptr) {
+    return {};
+  }
+  // Fourccs, fixed-point and named values carry their text in svalue (#415); plain numbers do not.
+  const QString text = str(f->svalue());
+  return text.isEmpty() ? grouped(f->uvalue()) : text;
+}
+
+// "trak" and "trak[0]" name the same box.
+QString normalized_path(const QString& path) {
+  QStringList segments = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
+  for (QString& s : segments) {
+    if (s.endsWith(QStringLiteral("[0]"))) {
+      s.chop(3);
+    }
+  }
+  return segments.join(QLatin1Char('/'));
+}
+
+}  // namespace
+
+// ---- CoreContainerSource -----------------------------------------------------------------------------------------
+
+std::vector<std::uint8_t> CoreContainerSource::tree() {
+  const std::lock_guard lock(mutex_);
+  if (container_ == nullptr) {
+    return {};
+  }
+  // The buffer is valid until the next expand, which this mutex keeps out while it is copied.
+  const ovt_Buffer buffer = ovt_container_tree(container_);
+  if (buffer.data == nullptr || buffer.size == 0) {
+    return {};
+  }
+  return {buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size))};
+}
+
+ovt_status CoreContainerSource::expand(std::uint64_t box_offset) {
+  const std::lock_guard lock(mutex_);
+  return container_ == nullptr ? OVT_E_INVALID_ARG : ovt_container_expand(container_, box_offset);
+}
+
+void CoreContainerSource::detach() {
+  const std::lock_guard lock(mutex_);
+  container_ = nullptr;
+}
+
+// ---- ContainerTreeSnapshot ---------------------------------------------------------------------------------------
+
+std::shared_ptr<const ContainerTreeSnapshot> verified_tree(std::vector<std::uint8_t> bytes) {
+  flatbuffers::Verifier verifier(bytes.data(), bytes.size());
+  if (bytes.empty() || !verifier.VerifyBuffer<fb::ContainerTree>(nullptr)) {
+    return nullptr;
+  }
+  auto out = std::make_shared<ContainerTreeSnapshot>();
+  out->bytes = std::move(bytes);  // the heap buffer moves with the vector: the root pointer stays valid
+  out->tree = flatbuffers::GetRoot<fb::ContainerTree>(out->bytes.data());
+  return out;
+}
+
+// ---- box helpers -------------------------------------------------------------------------------------------------
+
+QString box_display_name(const fb::BoxNode& box) {
+  QString fourcc = str(box.fourcc());
+  if (fourcc == QStringLiteral("uuid") && box.uuid() != nullptr && box.uuid()->size() >= 4) {
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): FlatBuffers bytes as chars
+    const QByteArray head(reinterpret_cast<const char*>(box.uuid()->data()), 4);
+    return QStringLiteral("uuid:%1").arg(QString::fromLatin1(head.toHex()));
+  }
+  return fourcc;
+}
+
+bool box_unexpanded(const fb::BoxNode& box) {
+  return box.diagnostics() != nullptr && std::ranges::any_of(*box.diagnostics(), is_unexpanded_diag);
+}
+
+QString box_summary(const fb::BoxNode& box) {
+  const QString fourcc = str(box.fourcc());
+  QString key;
+  if (fourcc == QStringLiteral("mdat") || fourcc == QStringLiteral("idat")) {
+    key = QObject::tr("(not parsed)");
+  } else if (box_unexpanded(box)) {
+    key = QObject::tr("(not expanded)");
+  } else if (fourcc == QStringLiteral("ftyp") || fourcc == QStringLiteral("styp")) {
+    key = field_text(box, "major_brand");
+  } else if (fourcc == QStringLiteral("tkhd")) {
+    const QString w = field_text(box, "width");
+    const QString h = field_text(box, "height");
+    key = w.isEmpty() ? QString() : QStringLiteral("%1×%2").arg(w, h);
+  } else if (fourcc == QStringLiteral("hdlr")) {
+    key = field_text(box, "handler_type");
+  } else if (fourcc == QStringLiteral("mvhd") || fourcc == QStringLiteral("mdhd")) {
+    key = QStringLiteral("timescale %1").arg(field_text(box, "timescale"));
+  } else if (fourcc == QStringLiteral("stsz") || fourcc == QStringLiteral("stz2")) {
+    key = QStringLiteral("sample_count %1").arg(field_text(box, "sample_count"));
+  } else if (fourcc == QStringLiteral("stsd") && box.children() != nullptr && !box.children()->empty()) {
+    key = str(box.children()->Get(0)->fourcc());
+  } else if (field_named(box, "entry_count") != nullptr) {
+    key = QStringLiteral("entry_count %1").arg(field_text(box, "entry_count"));
+  } else if (fourcc == QStringLiteral("mfhd")) {
+    key = QStringLiteral("sequence_number %1").arg(field_text(box, "sequence_number"));
+  }
+  QString description = str(box.description());
+  if (key.isEmpty()) {
+    return description;
+  }
+  return description.isEmpty() ? key : QStringLiteral("%1 · %2").arg(key, description);
+}
+
+// ---- ContainerTreeModel -------------------------------------------------------------------------------------------
+
+ContainerTreeModel::ContainerTreeModel(QObject* parent) : QAbstractItemModel(parent) {}
+
+ContainerTreeModel::~ContainerTreeModel() = default;
+
+QObject* ContainerTreeModel::sessions() const {
+  return sessions_.data();
+}
+
+void ContainerTreeModel::set_sessions(QObject* sessions) {
+  auto* s = qobject_cast<StreamSessions*>(sessions);
+  if (sessions_ == s) {
+    return;
+  }
+  if (sessions_ != nullptr) {
+    disconnect(sessions_, nullptr, this, nullptr);
+  }
+  sessions_ = s;
+  if (s != nullptr) {
+    connect(s, &StreamSessions::activeChanged, this, &ContainerTreeModel::on_active_changed);
+  }
+  Q_EMIT sessionsChanged();
+  on_active_changed();
+}
+
+void ContainerTreeModel::on_active_changed() {
+  StreamSession* session = sessions_ != nullptr ? sessions_->activeSession() : nullptr;
+  std::shared_ptr<ContainerSource> source = session != nullptr ? session->containerSource() : nullptr;
+  if (source == source_) {
+    return;
+  }
+  setSource(std::move(source), session != nullptr ? session->owner() : QString());
+}
+
+void ContainerTreeModel::set_selection(SelectionModel* selection) {
+  if (selection_ == selection) {
+    return;
+  }
+  if (selection_ != nullptr) {
+    disconnect(selection_, nullptr, this, nullptr);
+  }
+  selection_ = selection;
+  if (selection_ != nullptr) {
+    connect(selection_, &SelectionModel::changed, this, &ContainerTreeModel::on_selection_changed);
+  }
+  Q_EMIT selectionChanged();
+}
+
+void ContainerTreeModel::set_jobs(JobsModel* jobs) {
+  if (jobs_ == jobs) {
+    return;
+  }
+  if (jobs_ != nullptr) {
+    disconnect(jobs_, nullptr, this, nullptr);
+  }
+  jobs_ = jobs;
+  pending_jobs_.clear();
+  if (jobs_ != nullptr) {
+    connect(jobs_, &JobsModel::jobFinished, this, [this](quint64 id, int /*status*/) {
+      if (const auto it = pending_jobs_.find(id); it != pending_jobs_.end()) {
+        const std::function<void()> done = std::move(it.value());
+        pending_jobs_.erase(it);
+        done();
+      }
+    });
+  }
+  Q_EMIT jobsChanged();
+}
+
+void ContainerTreeModel::set_state(const QString& state, const QString& error) {
+  if (state_ == state && error_ == error) {
+    return;
+  }
+  state_ = state;
+  error_ = error;
+  Q_EMIT stateChanged();
+}
+
+void ContainerTreeModel::setSource(std::shared_ptr<ContainerSource> source, const QString& owner) {
+  ++generation_;
+  pending_jobs_.clear();
+  beginResetModel();
+  nodes_.clear();
+  roots_.clear();
+  snapshot_.reset();
+  current_ = -1;
+  source_ = std::move(source);
+  owner_ = owner;
+  endResetModel();
+  Q_EMIT currentChanged();
+  if (!source_) {
+    set_state(QStringLiteral("none"));
+    return;
+  }
+  set_state(QStringLiteral("loading"));
+  load_tree();
+}
+
+void ContainerTreeModel::run(const QString& name, std::function<void()> body, std::function<void()> done) {
+  const quint64 generation = generation_;
+  auto checked = [this, generation, done = std::move(done)] {
+    if (generation == generation_) {
+      done();
+    }
+  };
+  if (jobs_ == nullptr) {
+    body();
+    checked();
+    return;
+  }
+  const quint64 id = jobs_->enqueue(
+      name,
+      [body = std::move(body)](JobContext& ctx) {
+        if (ctx.cancelled()) {
+          return OVT_E_CANCELLED;
+        }
+        body();
+        return OVT_OK;
+      },
+      owner_);
+  pending_jobs_.insert(id, std::move(checked));
+}
+
+void ContainerTreeModel::load_tree() {
+  auto bytes = std::make_shared<std::vector<std::uint8_t>>();
+  run(
+      tr("Container tree"), [source = source_, bytes] { *bytes = source->tree(); },
+      [this, bytes] { apply_tree(verified_tree(std::move(*bytes)), -1); });
+}
+
+bool ContainerTreeModel::requestExpand(const QModelIndex& index) {
+  const int node = node_of(index);
+  if (node < 0 || !source_) {
+    return false;
+  }
+  Node& n = nodes_[static_cast<std::size_t>(node)];
+  const QString fourcc = str(n.box->fourcc());
+  if (!box_unexpanded(*n.box) || fourcc == QStringLiteral("mdat") || fourcc == QStringLiteral("idat")) {
+    return false;
+  }
+  if (n.pending) {
+    return true;
+  }
+  n.pending = true;
+  const QModelIndex first = index_of_node(node, 0);
+  Q_EMIT dataChanged(first, index_of_node(node, ColumnCount - 1), {PendingRole});
+  const std::uint64_t offset = n.box->file_span() != nullptr ? n.box->file_span()->offset() : 0;
+  struct Result {
+    ovt_status status = OVT_E_INTERNAL;
+    std::vector<std::uint8_t> bytes;
+  };
+  auto result = std::make_shared<Result>();
+  run(
+      tr("Expand box"),
+      [source = source_, offset, result] {
+        result->status = source->expand(offset);
+        result->bytes = source->tree();
+      },
+      [this, node, result] {
+        if (node >= static_cast<int>(nodes_.size())) {
+          return;
+        }
+        nodes_[static_cast<std::size_t>(node)].pending = false;
+        if (result->status != OVT_OK) {
+          error_ = tr("Expanding the box failed: %1").arg(QString::fromUtf8(ovt_status_string(result->status)));
+          Q_EMIT stateChanged();
+        }
+        apply_tree(verified_tree(std::move(result->bytes)), node);
+      });
+  return true;
+}
+
+void ContainerTreeModel::apply_tree(std::shared_ptr<const ContainerTreeSnapshot> snapshot, int expanded_node) {
+  if (!snapshot) {
+    set_state(QStringLiteral("error"), tr("The container tree could not be read."));
+    return;
+  }
+  const QString current_path = current_ >= 0 ? nodes_[static_cast<std::size_t>(current_)].path : QString();
+  const auto* roots = snapshot->tree->root();
+  snapshot_ = std::move(snapshot);
+  const bool synced = !nodes_.empty() && sync_children(-1, roots);
+  if (!synced) {
+    // First load, or the tree changed shape beyond the expanded box: rebuild (the view collapses).
+    beginResetModel();
+    nodes_.clear();
+    roots_.clear();
+    build_children(-1, roots, 0);
+    endResetModel();
+    expanded_node = -1;
+  }
+  if (!nodes_.empty()) {
+    Q_EMIT dataChanged(index(0, 0), index(rowCount() - 1, ColumnCount - 1));
+  }
+  if (expanded_node >= 0) {
+    const QModelIndex first = index_of_node(expanded_node, 0);
+    Q_EMIT dataChanged(first, index_of_node(expanded_node, ColumnCount - 1));
+  }
+  set_current(current_path.isEmpty() ? -1 : find_path(current_path));
+  set_state(roots == nullptr || roots->empty() ? QStringLiteral("elementary") : QStringLiteral("ready"), error_);
+  if (expanded_node >= 0) {
+    Q_EMIT expanded(index_of_node(expanded_node, 0));
+  }
+}
+
+// NOLINTNEXTLINE(misc-no-recursion): box depth is bounded by the core (kMaxBoxDepth)
+void ContainerTreeModel::build_children(int parent, const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* boxes,
+                                        std::size_t first) {
+  if (boxes == nullptr) {
+    return;
+  }
+  for (std::size_t i = first; i < boxes->size(); ++i) {
+    const fb::BoxNode* b = boxes->Get(static_cast<flatbuffers::uoffset_t>(i));
+    const int id = static_cast<int>(nodes_.size());
+    Node n;
+    n.box = b;
+    n.parent = parent;
+    n.row = static_cast<int>(children_of(parent).size());
+    nodes_.push_back(std::move(n));
+    (parent < 0 ? roots_ : nodes_[static_cast<std::size_t>(parent)].children).push_back(id);
+    build_children(id, b->children(), 0);
+  }
+  name_children(parent);
+}
+
+// NOLINTNEXTLINE(misc-no-recursion): box depth is bounded by the core (kMaxBoxDepth)
+void ContainerTreeModel::name_children(int parent) {
+  const std::vector<int>& kids = children_of(parent);
+  QHash<QString, int> totals;
+  for (const int id : kids) {
+    totals[box_display_name(*nodes_[static_cast<std::size_t>(id)].box)] += 1;
+  }
+  QHash<QString, int> seen;
+  const QString prefix = parent >= 0 ? nodes_[static_cast<std::size_t>(parent)].path + QLatin1Char('/') : QString();
+  for (const int id : kids) {
+    Node& n = nodes_[static_cast<std::size_t>(id)];
+    const QString name = box_display_name(*n.box);
+    const int k = seen[name]++;
+    const QString path = prefix + (totals.value(name) > 1 ? QStringLiteral("%1[%2]").arg(name).arg(k) : name);
+    if (path != n.path) {
+      n.path = path;
+      name_children(id);  // the children's paths start with this one
+    }
+  }
+}
+
+// NOLINTNEXTLINE(misc-no-recursion): box depth is bounded by the core (kMaxBoxDepth)
+bool ContainerTreeModel::sync_children(int parent, const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* boxes) {
+  const std::size_t now = boxes == nullptr ? 0 : boxes->size();
+  const std::vector<int> kids = children_of(parent);  // a copy: build_children may grow nodes_
+  // An expand adds children after the ones the header walk kept (a moof keeps its mfhd); anything else is a new shape.
+  if (kids.size() > now) {
+    return false;
+  }
+  for (std::size_t i = 0; i < kids.size(); ++i) {
+    const fb::BoxNode* b = boxes->Get(static_cast<flatbuffers::uoffset_t>(i));
+    Node& n = nodes_[static_cast<std::size_t>(kids[i])];
+    const auto offset_of = [](const fb::BoxNode* x) {
+      return x->file_span() != nullptr ? x->file_span()->offset() : 0;
+    };
+    if (box_display_name(*b) != box_display_name(*n.box) || offset_of(b) != offset_of(n.box)) {
+      return false;
+    }
+    n.box = b;
+    if (!sync_children(kids[i], b->children())) {
+      return false;
+    }
+  }
+  if (now > kids.size()) {
+    beginInsertRows(index_of_node(parent, 0), static_cast<int>(kids.size()), static_cast<int>(now) - 1);
+    build_children(parent, boxes, kids.size());
+    endInsertRows();
+  }
+  return true;
+}
+
+void ContainerTreeModel::set_current(int node) {
+  current_ = node;
+  Q_EMIT currentChanged();
+}
+
+int ContainerTreeModel::node_of(const QModelIndex& index) const {
+  if (!index.isValid() || index.model() != this) {
+    return -1;
+  }
+  const auto id = static_cast<int>(index.internalId());
+  return id >= 0 && id < static_cast<int>(nodes_.size()) ? id : -1;
+}
+
+QModelIndex ContainerTreeModel::index_of_node(int node, int column) const {
+  if (node < 0) {
+    return {};
+  }
+  return createIndex(nodes_[static_cast<std::size_t>(node)].row, column, static_cast<quintptr>(node));
+}
+
+const std::vector<int>& ContainerTreeModel::children_of(int node) const {
+  return node < 0 ? roots_ : nodes_[static_cast<std::size_t>(node)].children;
+}
+
+int ContainerTreeModel::find_path(const QString& path) const {
+  const QString wanted = normalized_path(path);
+  for (std::size_t i = 0; i < nodes_.size(); ++i) {
+    if (normalized_path(nodes_[i].path) == wanted) {
+      return static_cast<int>(i);
+    }
+  }
+  return -1;
+}
+
+int ContainerTreeModel::deepest_containing(std::uint64_t offset, std::uint64_t length) const {
+  int found = -1;
+  const std::vector<int>* level = &roots_;
+  bool descended = true;
+  while (descended) {
+    descended = false;
+    for (const int id : *level) {
+      const fb::ByteSpan* span = nodes_[static_cast<std::size_t>(id)].box->file_span();
+      if (span != nullptr && offset >= span->offset() && offset + length <= span->offset() + span->length()) {
+        found = id;
+        level = &nodes_[static_cast<std::size_t>(id)].children;
+        descended = true;
+        break;
+      }
+    }
+  }
+  return found;
+}
+
+QModelIndex ContainerTreeModel::index(int row, int column, const QModelIndex& parent) const {
+  if (parent.isValid() && parent.column() != 0) {
+    return {};
+  }
+  const int p = parent.isValid() ? node_of(parent) : -1;
+  if (parent.isValid() && p < 0) {
+    return {};
+  }
+  const std::vector<int>& kids = children_of(p);
+  if (row < 0 || column < 0 || column >= ColumnCount || row >= static_cast<int>(kids.size())) {
+    return {};
+  }
+  return createIndex(row, column, static_cast<quintptr>(kids[static_cast<std::size_t>(row)]));
+}
+
+QModelIndex ContainerTreeModel::parent(const QModelIndex& child) const {
+  const int node = node_of(child);
+  if (node < 0) {
+    return {};
+  }
+  return index_of_node(nodes_[static_cast<std::size_t>(node)].parent, 0);
+}
+
+int ContainerTreeModel::rowCount(const QModelIndex& parent) const {
+  if (parent.isValid() && (parent.column() != 0 || node_of(parent) < 0)) {
+    return 0;
+  }
+  return static_cast<int>(children_of(parent.isValid() ? node_of(parent) : -1).size());
+}
+
+int ContainerTreeModel::columnCount(const QModelIndex& /*parent*/) const {
+  return ColumnCount;
+}
+
+bool ContainerTreeModel::hasChildren(const QModelIndex& parent) const {
+  if (!parent.isValid()) {
+    return !roots_.empty();
+  }
+  const int node = node_of(parent);
+  if (node < 0 || parent.column() != 0) {
+    return false;
+  }
+  const Node& n = nodes_[static_cast<std::size_t>(node)];
+  const QString fourcc = str(n.box->fourcc());
+  return !n.children.empty() ||
+         (box_unexpanded(*n.box) && fourcc != QStringLiteral("mdat") && fourcc != QStringLiteral("idat"));
+}
+
+QVariant ContainerTreeModel::data(const QModelIndex& index, int role) const {
+  const int node = node_of(index);
+  if (node < 0) {
+    return {};
+  }
+  const Node& n = nodes_[static_cast<std::size_t>(node)];
+  const fb::BoxNode& b = *n.box;
+  const fb::ByteSpan* span = b.file_span();
+  switch (role) {
+    case Qt::DisplayRole:
+      switch (index.column()) {
+        case ColName:
+          return box_display_name(b);
+        case ColOffset:
+          return span != nullptr ? grouped(span->offset()) : QString();
+        case ColSize:
+          return span != nullptr ? grouped(span->length()) : QString();
+        case ColVersionFlags:
+          return b.version() < 0 ? QString()
+                                 : QStringLiteral("v%1 · 0x%2")
+                                       .arg(b.version())
+                                       .arg(static_cast<unsigned>(std::max(b.flags(), 0)), 6, 16, QLatin1Char('0'));
+        case ColSummary:
+          return box_summary(b);
+        case ColDiagnostics: {
+          const int count = diagnostics_of(b).count;
+          return count > 0 ? QStringLiteral("⚠ %1").arg(count) : QString();
+        }
+        default:
+          return {};
+      }
+    case Qt::ToolTipRole: {
+      const QString text = diagnostics_of(b).text;
+      return text.isEmpty() ? str(b.spec_ref()) : text;
+    }
+    case PathRole:
+      return n.path;
+    case OffsetRole:
+      return static_cast<qulonglong>(span != nullptr ? span->offset() : 0U);
+    case SizeRole:
+      return static_cast<qulonglong>(span != nullptr ? span->length() : 0U);
+    case UnexpandedRole:
+      return box_unexpanded(b);
+    case PendingRole:
+      return n.pending;
+    case SeverityRole:
+      return diagnostics_of(b).worst;
+    case DiagnosticTextRole:
+      return diagnostics_of(b).text;
+    case SpecRefRole:
+      return str(b.spec_ref());
+    default:
+      return {};
+  }
+}
+
+QVariant ContainerTreeModel::headerData(int section, Qt::Orientation orientation, int role) const {
+  if (orientation != Qt::Horizontal || role != Qt::DisplayRole) {
+    return {};
+  }
+  switch (section) {
+    case ColName:
+      return tr("Box");
+    case ColOffset:
+      return tr("Offset");
+    case ColSize:
+      return tr("Size");
+    case ColVersionFlags:
+      return tr("Version / flags");
+    case ColSummary:
+      return tr("Description");
+    case ColDiagnostics:
+      return QStringLiteral("⚠");
+    default:
+      return {};
+  }
+}
+
+QHash<int, QByteArray> ContainerTreeModel::roleNames() const {
+  auto roles = QAbstractItemModel::roleNames();
+  roles.insert(Qt::ToolTipRole, "toolTip");
+  roles.insert(PathRole, "path");
+  roles.insert(OffsetRole, "boxOffset");
+  roles.insert(SizeRole, "boxSize");
+  roles.insert(UnexpandedRole, "unexpanded");
+  roles.insert(PendingRole, "pending");
+  roles.insert(SeverityRole, "severity");
+  roles.insert(DiagnosticTextRole, "diagnosticText");
+  roles.insert(SpecRefRole, "specRef");
+  return roles;
+}
+
+void ContainerTreeModel::select(const QModelIndex& index, const QString& origin) {
+  const int node = node_of(index);
+  if (node < 0) {
+    return;
+  }
+  set_current(node);
+  showBoxInHex(origin);
+}
+
+bool ContainerTreeModel::selectByPath(const QString& path, const QString& origin) {
+  const int node = find_path(path);
+  if (node < 0) {
+    return false;
+  }
+  select(index_of_node(node, 0), origin);
+  return true;
+}
+
+QModelIndex ContainerTreeModel::indexOfPath(const QString& path) const {
+  return index_of_node(find_path(path), 0);
+}
+
+void ContainerTreeModel::showBoxInHex(const QString& origin) {
+  if (selection_ != nullptr && current_size() > 0) {
+    selection_->setBytes(ByteSpan{current_offset(), current_size()}, origin);
+  }
+}
+
+void ContainerTreeModel::on_selection_changed(int mask) {
+  const auto bits = static_cast<unsigned>(mask);
+  if ((bits & (SelectionModel::ChangeBytes | SelectionModel::ChangeField)) == 0 || selection_ == nullptr ||
+      selection_->isEcho(QStringLiteral("container"))) {
+    return;
+  }
+  // §11.4.1: bytes → the containing box; a container field → its box. Only loaded boxes are searched.
+  if (selection_->byte_length() > 0) {
+    const int node = deepest_containing(static_cast<std::uint64_t>(selection_->byte_offset()),
+                                        static_cast<std::uint64_t>(selection_->byte_length()));
+    if (node != current_) {
+      set_current(node);
+    }
+  }
+}
+
+QString ContainerTreeModel::format() const {
+  return snapshot_ ? str(snapshot_->tree->format()) : QString();
+}
+
+QString ContainerTreeModel::current_path() const {
+  return current_ >= 0 ? nodes_[static_cast<std::size_t>(current_)].path : QString();
+}
+
+qulonglong ContainerTreeModel::current_offset() const {
+  return current_ >= 0 ? data(index_of_node(current_, 0), OffsetRole).toULongLong() : 0U;
+}
+
+qulonglong ContainerTreeModel::current_size() const {
+  return current_ >= 0 ? data(index_of_node(current_, 0), SizeRole).toULongLong() : 0U;
+}
+
+}  // namespace ovt::app

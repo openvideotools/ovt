@@ -1,0 +1,219 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// ContainerTreeModel (chapter 11 §11.3.7, FR-GUI-015; WI-1.460a): the Boxes tab of the Container panel. A tree of the
+// file's ContainerTree with the columns fourcc · Offset · Size · Version/Flags · Description · ⚠, expanded lazily:
+// opening a box that still carries CNT-0007 calls ovt_container_expand on that box only (a spinner shows while the
+// job runs) and then inserts its children. `mdat` is never expanded or read (§11.3.7 Performance).
+//
+// The core calls (ovt_container_tree, ovt_container_expand) run as jobs of the file's session (its JobsModel owner),
+// so closing the file waits for them; ContainerSource serialises them and copies the tree buffer, which the core only
+// keeps valid until the next expand. A click on a box selects its bytes (Selection.setBytes); a box selected elsewhere
+// (bytes from Hex) marks the deepest loaded box that contains them. Box paths are fourccs from the top level joined by
+// '/', with "[k]" (0-based) where siblings share the fourcc ("moov/trak[1]/tkhd"); "trak" and "trak[0]" are the same
+// box.
+
+#ifndef OVT_APP_MODELS_CONTAINER_TREE_MODEL_H
+#define OVT_APP_MODELS_CONTAINER_TREE_MODEL_H
+
+#include <QtQml/qqmlregistration.h>
+#include <QAbstractItemModel>
+#include <QHash>
+#include <QPointer>
+#include <QString>
+
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <vector>
+
+#include "models/jobs_model.h"
+#include "models/selection_model.h"
+#include "ovt/container.h"
+#include "ovt/status.h"
+#include "ovt_container_generated.h"
+
+namespace ovt::app {
+
+class StreamSessions;
+
+// The two core calls of the Boxes tab. Implementations are thread-safe (the model calls them from job threads).
+class ContainerSource {
+ public:
+  ContainerSource() = default;
+  virtual ~ContainerSource() = default;
+  ContainerSource(const ContainerSource&) = delete;
+  ContainerSource& operator=(const ContainerSource&) = delete;
+  ContainerSource(ContainerSource&&) = delete;
+  ContainerSource& operator=(ContainerSource&&) = delete;
+
+  // A copy of the current ContainerTree FlatBuffer; empty when there is none.
+  [[nodiscard]] virtual std::vector<std::uint8_t> tree() = 0;
+  virtual ovt_status expand(std::uint64_t box_offset) = 0;
+};
+
+// ContainerSource over an open ovt_Container, which must outlive it.
+class CoreContainerSource final : public ContainerSource {
+ public:
+  explicit CoreContainerSource(ovt_Container* container) : container_(container) {}
+  [[nodiscard]] std::vector<std::uint8_t> tree() override;
+  ovt_status expand(std::uint64_t box_offset) override;
+  // The container is closing: every later call returns nothing. Waits for a call in flight.
+  void detach();
+
+ private:
+  std::mutex mutex_;
+  ovt_Container* container_;
+};
+
+// One verified ContainerTree buffer; `tree` points into `bytes`, so it is only ever shared, never copied.
+struct ContainerTreeSnapshot {
+  std::vector<std::uint8_t> bytes;
+  const fb::ContainerTree* tree = nullptr;
+};
+// nullptr when `bytes` is empty or does not verify as a ContainerTree.
+[[nodiscard]] std::shared_ptr<const ContainerTreeSnapshot> verified_tree(std::vector<std::uint8_t> bytes);
+
+// "ftyp", or "uuid:1a2b3c4d" (the first 4 bytes of the extended type) for a uuid box.
+[[nodiscard]] QString box_display_name(const fb::BoxNode& box);
+// True when the box still carries CNT-0007 (its fields and children are not decoded yet).
+[[nodiscard]] bool box_unexpanded(const fb::BoxNode& box);
+// The summary column: the registry description and the key fields of the box (§11.3.7 Boxes tab).
+[[nodiscard]] QString box_summary(const fb::BoxNode& box);
+
+class ContainerTreeModel : public QAbstractItemModel {
+  Q_OBJECT
+  QML_ELEMENT
+  // The application's sessions: the model follows the active file's container. Tests use setSource() instead.
+  Q_PROPERTY(QObject* sessions READ sessions WRITE set_sessions NOTIFY sessionsChanged)
+  Q_PROPERTY(SelectionModel* selection READ selection WRITE set_selection NOTIFY selectionChanged)
+  Q_PROPERTY(JobsModel* jobs READ jobs WRITE set_jobs NOTIFY jobsChanged)
+  // "none" (no file), "loading", "ready", "elementary" (the file has no container boxes), "error".
+  Q_PROPERTY(QString state READ state NOTIFY stateChanged)
+  Q_PROPERTY(QString format READ format NOTIFY stateChanged)
+  Q_PROPERTY(QString errorText READ error_text NOTIFY stateChanged)
+  // The box the selection is in (clicked here, or the deepest loaded box containing Selection's bytes); "" for none.
+  Q_PROPERTY(QString currentPath READ current_path NOTIFY currentChanged)
+  Q_PROPERTY(qulonglong currentOffset READ current_offset NOTIFY currentChanged)
+  Q_PROPERTY(qulonglong currentSize READ current_size NOTIFY currentChanged)
+
+ public:
+  enum Column : int { ColName = 0, ColOffset, ColSize, ColVersionFlags, ColSummary, ColDiagnostics, ColumnCount };
+  Q_ENUM(Column)
+
+  enum Role : int {
+    PathRole = Qt::UserRole + 1,
+    OffsetRole,      // file_span.offset (qulonglong)
+    SizeRole,        // file_span.length
+    UnexpandedRole,  // still carries CNT-0007; the first expand fetches the children
+    PendingRole,     // the expand job is running (spinner)
+    SeverityRole,    // highest diagnostic severity: -1 none, 0 Info … 3 Fatal
+    DiagnosticTextRole,
+    SpecRefRole,
+  };
+  Q_ENUM(Role)
+
+  explicit ContainerTreeModel(QObject* parent = nullptr);
+  ~ContainerTreeModel() override;
+  ContainerTreeModel(const ContainerTreeModel&) = delete;
+  ContainerTreeModel& operator=(const ContainerTreeModel&) = delete;
+  ContainerTreeModel(ContainerTreeModel&&) = delete;
+  ContainerTreeModel& operator=(ContainerTreeModel&&) = delete;
+
+  [[nodiscard]] QObject* sessions() const;
+  void set_sessions(QObject* sessions);
+  [[nodiscard]] SelectionModel* selection() const { return selection_; }
+  void set_selection(SelectionModel* selection);
+  [[nodiscard]] JobsModel* jobs() const { return jobs_.data(); }
+  void set_jobs(JobsModel* jobs);
+  // The container to show and the JobsModel owner of its jobs (nullptr clears). Loads the tree (a job when `jobs`
+  // is set, else at once).
+  void setSource(std::shared_ptr<ContainerSource> source, const QString& owner = QString());
+
+  [[nodiscard]] QString state() const { return state_; }
+  [[nodiscard]] QString format() const;
+  [[nodiscard]] QString error_text() const { return error_; }
+  [[nodiscard]] QString current_path() const;
+  [[nodiscard]] qulonglong current_offset() const;
+  [[nodiscard]] qulonglong current_size() const;
+
+  // QAbstractItemModel
+  [[nodiscard]] QModelIndex index(int row, int column, const QModelIndex& parent = QModelIndex()) const override;
+  [[nodiscard]] QModelIndex parent(const QModelIndex& child) const override;
+  [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex()) const override;
+  [[nodiscard]] int columnCount(const QModelIndex& parent = QModelIndex()) const override;
+  [[nodiscard]] bool hasChildren(const QModelIndex& parent = QModelIndex()) const override;
+  [[nodiscard]] QVariant data(const QModelIndex& index, int role = Qt::DisplayRole) const override;
+  [[nodiscard]] QVariant headerData(int section, Qt::Orientation orientation,
+                                    int role = Qt::DisplayRole) const override;
+  [[nodiscard]] QHash<int, QByteArray> roleNames() const override;
+
+  // Before the view opens a node: an unexpanded box starts its expand job and returns true (the view opens the node
+  // once expanded(index) arrives); a loaded box, `mdat` or a box without children returns false.
+  Q_INVOKABLE bool requestExpand(const QModelIndex& index);
+  // Click: the box becomes current and Selection.setBytes(file_span).
+  Q_INVOKABLE void select(const QModelIndex& index, const QString& origin = QStringLiteral("container"));
+  // Selects the box with this path (fourcc segments, "[k]" optional for k = 0); false when it is not loaded.
+  Q_INVOKABLE bool selectByPath(const QString& path, const QString& origin = QStringLiteral("container"));
+  Q_INVOKABLE [[nodiscard]] QModelIndex indexOfPath(const QString& path) const;
+  // Selection.setBytes over the whole current box.
+  Q_INVOKABLE void showBoxInHex(const QString& origin = QStringLiteral("container"));
+
+ Q_SIGNALS:
+  void sessionsChanged();
+  void selectionChanged();
+  void jobsChanged();
+  void stateChanged();
+  void currentChanged();
+  // The children of an expanded box are in the model: the view opens `index` now.
+  void expanded(const QModelIndex& index);
+
+ private:
+  struct Node {
+    const fb::BoxNode* box = nullptr;
+    int parent = -1;  // node id; -1 = top level
+    int row = 0;
+    std::vector<int> children;
+    QString path;
+    bool pending = false;
+  };
+
+  void on_active_changed();
+  void on_selection_changed(int mask);
+  void run(const QString& name, std::function<void()> body, std::function<void()> done);
+  void load_tree();
+  void apply_tree(std::shared_ptr<const ContainerTreeSnapshot> snapshot, int expanded_node);
+  // Adds nodes for boxes[first..] under `parent` and (re)names the parent's children.
+  void build_children(int parent, const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* boxes,
+                      std::size_t first);
+  void name_children(int parent);
+  // Points the nodes of `parent`'s subtree at the new buffer and inserts boxes an expand added after the existing
+  // children; false when the shapes differ otherwise (the caller resets).
+  bool sync_children(int parent, const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* boxes);
+  void set_current(int node);
+  [[nodiscard]] int node_of(const QModelIndex& index) const;
+  [[nodiscard]] QModelIndex index_of_node(int node, int column = 0) const;
+  [[nodiscard]] const std::vector<int>& children_of(int node) const;
+  [[nodiscard]] int find_path(const QString& path) const;
+  [[nodiscard]] int deepest_containing(std::uint64_t offset, std::uint64_t length) const;
+  void set_state(const QString& state, const QString& error = QString());
+
+  QPointer<StreamSessions> sessions_;
+  QPointer<SelectionModel> selection_;
+  QPointer<JobsModel> jobs_;
+  std::shared_ptr<ContainerSource> source_;
+  QString owner_;
+  quint64 generation_ = 0;  // bumped by setSource: results of jobs for an earlier source are dropped
+  QHash<quint64, std::function<void()>> pending_jobs_;
+  std::shared_ptr<const ContainerTreeSnapshot> snapshot_;
+  std::vector<Node> nodes_;
+  std::vector<int> roots_;
+  int current_ = -1;
+  QString state_ = QStringLiteral("none");
+  QString error_;
+};
+
+}  // namespace ovt::app
+
+#endif  // OVT_APP_MODELS_CONTAINER_TREE_MODEL_H

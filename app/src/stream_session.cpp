@@ -15,6 +15,7 @@
 #include <utility>
 
 #include "flatbuffers/flatbuffers.h"
+#include "models/container_tree_model.h"
 #include "ovt_container_generated.h"
 
 namespace ovt::app {
@@ -386,8 +387,15 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   }
   index_model_ = new StreamIndexModel(this);
   index_model_->setIndex(index_);
+  if (handles_->container != nullptr) {
+    container_source_ = std::make_shared<CoreContainerSource>(handles_->container);
+  }
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
+}
+
+std::shared_ptr<ContainerSource> StreamSession::containerSource() const {
+  return state_ == State::Ready ? container_source_ : nullptr;
 }
 
 FrameDecoder* StreamSession::decoder() const {
@@ -413,6 +421,12 @@ void StreamSession::close() {
   state_ = State::Closed;  // a jobFinished delivered during the wait below is ignored
   // Wait until every job of the session has returned; a JobsModel already destroyed has waited for its pool.
   const bool finished = jobs_ == nullptr || jobs_->cancelOwner(owner_, cancel_wait_);
+  // The Container panel may still hold the source: from now on it reads nothing (a detached job of its own waits on
+  // the source's mutex and then finds no container).
+  if (container_source_ != nullptr) {
+    container_source_->detach();
+  }
+  container_source_.reset();
   if (attached_host_ != nullptr) {
     attached_host_->detach();  // drops the FrameAnalysisStore before the analyzer goes
     attached_host_ = nullptr;

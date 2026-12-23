@@ -102,6 +102,8 @@ struct TrackEntry {
 [[nodiscard]] QString codecName(std::uint8_t codec);
 
 struct StreamHandles;
+class ContainerSource;
+class CoreContainerSource;
 
 // One HRD trace request of the Buffer panel (WI-4.470): filled by the job, read by the requester once
 // StreamSession::hrdTraceFinished() names the job.
@@ -163,6 +165,9 @@ class StreamSession : public QObject {
   // The playback decoder of the Picture panel (WI-1.468) while Ready, else null. Used by one job of owner() at a
   // time; close() waits for those jobs before it closes the decoder.
   [[nodiscard]] FrameDecoder* decoder() const;
+  // The container of the file while Ready (the Container panel, WI-1.460), else null. Its calls run as jobs of
+  // owner(), so close() waits for them before the container closes.
+  [[nodiscard]] std::shared_ptr<ContainerSource> containerSource() const;
   // Queues ovt_index_hrd_trace as a job of owner() (WI-4.470); 0 when the session is not Ready. The job fills
   // `request`; hrdTraceFinished(job, status) follows on the GUI thread.
   quint64 requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& request);
@@ -195,6 +200,7 @@ class StreamSession : public QObject {
   int track_ = -1;
   std::vector<TrackEntry> tracks_;
   std::shared_ptr<const StreamIndexHandle> index_;
+  std::shared_ptr<CoreContainerSource> container_source_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
   QPointer<AnalysisHost> attached_host_;
   QString error_;
