@@ -86,6 +86,7 @@ Item {
 
         actions: actions
         overlayParent: Overlay.overlay
+        window: shell.Window.window
     }
 
     Connections {

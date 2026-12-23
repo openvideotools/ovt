@@ -8,7 +8,6 @@
 
 import QtQuick
 import QtQuick.Controls
-import QtQuick.Dialogs
 import QtTest
 import OvtStudio
 
@@ -87,8 +86,6 @@ TestCase {
     function driveChooser(window, trigger, url) {
         const chooser = window.fileChooserItem
         const text = url.toString()
-        // Qt's own (Qt Quick) dialog, whatever native dialog the platform theme offers.
-        chooser.options = FileDialog.DontUseNativeDialog
         chooser.currentFolder = text.substring(0, text.lastIndexOf("/") + 1)
         trigger()
         tryVerify(function () { return chooser.visible })
@@ -111,7 +108,7 @@ TestCase {
                         walk(it.children[i], d + 1)
             }
             walk(overlay, 0)
-            console.warn("platform " + Qt.platform.pluginName + " options " + chooser.options + " parentWindow "
+            console.warn("platform " + Qt.platform.pluginName + " parentWindow "
                          + chooser.parentWindow + " window " + window + " visible " + chooser.visible
                          + " overlay children " + overlay.children.length + " last " + overlay.children[overlay.children.length - 1]
                          + " transientChildren? " + (window.transientChildren ? window.transientChildren.length : "n/a"))
