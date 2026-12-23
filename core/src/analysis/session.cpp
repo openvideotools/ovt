@@ -940,10 +940,10 @@ ovt_status Session::post_process(int t, uint32_t stage_mask, Pulled& result) {
   return OVT_OK;
 }
 
-// SPEC-ASSUMPTION(#1298): §7.5.3 A4 and the §7.5.5 table store an intermediate frame as the plugin returned it. A
-// later cache hit at A1 then served that raw record (no index identity, qp_hist or RefSlot.frame), so the bytes of a
-// frame depended on what had been decoded before. The record is stored in the form A6 delivers instead, and an A4
-// store never replaces a record the cache already holds, in particular one a target stored with its planes.
+// §7.5.3 A4 / §7.5.5 (#1298): an intermediate frame is stored in the form A6 delivers, never as the plugin returned
+// it (a raw record served from a later A1 hit lacked the index identity, qp_hist and RefSlot.frame, so a frame's
+// bytes depended on what had been decoded before), and an A4 store never replaces a record the cache already holds,
+// in particular one a target stored with its planes.
 void Session::cache_intermediate(int idx, std::span<const uint8_t> plugin_bytes) noexcept {
   try {
     if (options_.cache->lookup(static_cast<uint32_t>(idx))) {

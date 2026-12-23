@@ -28,6 +28,8 @@ target_sources(ovt_render PRIVATE src/platform/offscreen.cpp)
 # WI-4.453 adds the false-colour and gamut-clip views (§10.7.5, §10.7.8) on the same Q.
 target_sources(ovt_render PRIVATE src/measure/linear_pass.cpp src/measure/reduce.cpp src/measure/histogram.cpp
                                   src/measure/measurer.cpp src/measure/false_color.cpp)
+# WI-1.471: the code-value histogram of the visible region (FR-PLN-006), CPU only, for the Histogram panel.
+target_sources(ovt_render PRIVATE src/measure/code_histogram.cpp)
 # WI-4.454: waveform, vectorscope and CIE xy scope textures (§10.7.6-§10.7.7).
 target_sources(ovt_render PRIVATE src/measure/scopes.cpp src/measure/gamut_tables.cpp)
 # WI-1.412: PNG export of the picture and the view (§10.8) with the vendored lodepng (third_party/lodepng, Zlib), linked
