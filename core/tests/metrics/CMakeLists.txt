@@ -21,6 +21,7 @@ add_executable(
   test_metrics_pooling.cpp
   test_metrics_psnr.cpp
   test_metrics_scene_cut.cpp
+  test_metrics_spatial.cpp
   test_metrics_ssim.cpp
   test_metrics_identity.cpp
   test_metrics_ssim_x264.cpp
