@@ -27,6 +27,7 @@
 #include <random>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 #include "index/source_hash.h"
@@ -36,9 +37,11 @@
 #include "metrics/host/metric_job.h"
 #include "metrics/host/plugin_registry.h"
 #include "metrics/host/score_loop.h"
+#include "metrics/host/sequence_combine.h"
 #include "metrics/kernels/psnr_metric.h"
 #include "metrics/normalize/normalization_config.h"
 #include "metrics/normalize/pipeline.h"
+#include "metrics/vmaf/vmaf_host.h"
 #include "ovt/abi/metric_v1.h"
 #include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/jobs.hpp"
@@ -565,13 +568,13 @@ TEST_CASE("WI-3.321b: scenes are detected once on the reference, also across sub
 
 // `frames` 32x32 4:2:0 8-bit frames of deterministic noise (a 32-bit LCG seeded with `seed`), with a level change
 // every 97 frames so that scdet finds cuts, also across the 240-pair chunk boundaries.
-std::vector<uint8_t> noise420(uint32_t frames, uint32_t seed, uint32_t amplitude) {
+std::vector<uint8_t> noise420(uint32_t frames, uint32_t seed, uint32_t amplitude, size_t frame_bytes = 1536) {
   std::vector<uint8_t> out;
-  out.reserve(static_cast<size_t>(frames) * 1536);
+  out.reserve(static_cast<size_t>(frames) * frame_bytes);
   uint32_t x = seed;
   for (uint32_t k = 0; k < frames; ++k) {
     const uint32_t level = 40 + ((k / 97) % 3) * 70;
-    for (int i = 0; i < 1536; ++i) {
+    for (size_t i = 0; i < frame_bytes; ++i) {
       x = (x * 1664525U) + 1013904223U;
       out.push_back(static_cast<uint8_t>(level + ((x >> 24U) % amplitude)));
     }
@@ -761,6 +764,132 @@ TEST_CASE("WI-3.321c: two pairs that repeat a distorted frame keep two maps, als
     CHECK(job->maps().contains(keys[k]));
   }
   CHECK(job->maps().size() == 500);
+}
+
+// Frames [0, equal) of the distorted stream are the reference's; from `equal` on they are other noise.
+std::vector<uint8_t> diverging420(const std::vector<uint8_t>& ref, uint32_t equal) {
+  std::vector<uint8_t> out = noise420(static_cast<uint32_t>(ref.size() / 1536), 1, 52);
+  std::copy_n(ref.begin(), static_cast<size_t>(equal) * 1536, out.begin());
+  return out;
+}
+
+TEST_CASE("WI-3.321e: VQ-DIFF-0001 is raised once per job, at the first differing frame, however the job is chunked",
+          "[metrics][job][run][fast]") {
+  // 500 pairs = three chunks; the streams agree up to frame 300, so chunks 2 and 3 each find a first difference.
+  const std::vector<uint8_t> ref_bytes = noise420(500, 1, 40);
+  const TempInput ref(".yuv", ref_bytes);
+  const TempInput dist(".yuv", diverging420(ref_bytes, 300));
+  std::vector<std::string> messages;
+  for (const int threads : {1, 8}) {
+    CAPTURE(threads);
+    Fixture f;
+    JobSpec spec;
+    spec.ref_path = ref.path();
+    spec.ref_raw_format = "32x32:yuv420p:25";
+    spec.dist_path = dist.path();
+    spec.dist_raw_format = "32x32:yuv420p:25";
+    spec.metrics.push_back({"identity", "{}"});
+    spec.normalization_json = R"({"temporal":{"mode":"fixed"}})";
+    spec.threads = threads;
+    auto job = f.make(spec);
+    REQUIRE(job->run(nullptr) == OVT_OK);
+    const auto& r = job->results().front();
+    std::vector<std::string> found;
+    for (const auto& d : r.diagnostics) {
+      if (d->code == "VQ-DIFF-0001") {
+        CHECK(d->severity == ovt::fb::Severity::Info);
+        found.push_back(d->message);
+      }
+    }
+    REQUIRE(found.size() == 1);
+    CHECK(found.front().starts_with("first differing sample: frame 300, plane 0, "));
+    messages.push_back(found.front());
+  }
+  CHECK(messages[0] == messages[1]);
+}
+
+TEST_CASE("WI-3.321e: two jobs that score at the same time keep their own maps (#1457)", "[metrics][job][run][fast]") {
+  const ChunkedPair a;
+  const TempInput b_ref(".yuv", noise420(500, 9, 40));
+  const TempInput b_dist(".yuv", noise420(500, 9, 60));
+  auto spec_b = [&b_ref, &b_dist](int threads) {
+    JobSpec spec;
+    spec.ref_path = b_ref.path();
+    spec.ref_raw_format = "32x32:yuv420p:25";
+    spec.dist_path = b_dist.path();
+    spec.dist_raw_format = "32x32:yuv420p:25";
+    spec.metrics.push_back({"psnr", R"({"map_block":16})"});
+    spec.metrics.push_back({"identity", R"({"map_block":8})"});
+    spec.normalization_json = R"({"temporal":{"mode":"fixed"}})";
+    spec.threads = threads;
+    return spec;
+  };
+  // Each job on its own first.
+  Fixture fa;
+  auto alone_a = fa.make(chunked_spec(a, 2));
+  REQUIRE(alone_a->run(nullptr) == OVT_OK);
+  Fixture fb;
+  auto alone_b = fb.make(spec_b(2));
+  REQUIRE(alone_b->run(nullptr) == OVT_OK);
+  REQUIRE(alone_a->maps().size() == size_t{500} * 3);
+  REQUIRE(alone_b->maps().size() == size_t{500} * 6);
+  // Then both at once, each on its own thread with its own chunk workers.
+  Fixture ga;
+  Fixture gb;
+  auto job_a = ga.make(chunked_spec(a, 2));
+  auto job_b = gb.make(spec_b(2));
+  ovt_status sa = OVT_E_INTERNAL;
+  ovt_status sb = OVT_E_INTERNAL;
+  std::thread ta([&] { sa = job_a->run(nullptr); });
+  std::thread tb([&] { sb = job_b->run(nullptr); });
+  ta.join();
+  tb.join();
+  REQUIRE(sa == OVT_OK);
+  REQUIRE(sb == OVT_OK);
+  CHECK(job_a->maps() == alone_a->maps());
+  CHECK(job_b->maps() == alone_b->maps());
+}
+
+TEST_CASE("WI-3.321e: vmaf runs chunked, and threads=1 and threads=8 give identical scores",
+          "[metrics][job][run][fast]") {
+  // libvmaf's adm wants more than 32 samples per side: 64x64.
+  const TempInput ref(".yuv", noise420(500, 1, 40, 6144));
+  const TempInput dist(".yuv", noise420(500, 1, 52, 6144));
+  std::vector<std::unique_ptr<MetricJob>> jobs;
+  std::vector<std::unique_ptr<Fixture>> fixtures;
+  for (const int threads : {1, 8}) {
+    auto& f = fixtures.emplace_back(std::make_unique<Fixture>());
+    REQUIRE(ovt::metrics::vmaf::register_builtin_vmaf(f->registry) > 0);
+    JobSpec spec;
+    spec.ref_path = ref.path();
+    spec.ref_raw_format = "64x64:yuv420p:25";
+    spec.dist_path = dist.path();
+    spec.dist_raw_format = "64x64:yuv420p:25";
+    spec.metrics.push_back({"vmaf", "{}"});
+    spec.normalization_json = R"({"temporal":{"mode":"fixed"}})";
+    spec.threads = threads;
+    auto& job = jobs.emplace_back(f->make(spec));
+    REQUIRE(job->run(nullptr) == OVT_OK);
+  }
+  // vmaf is an in-tree id with a known overlap (one frame each side), so 500 pairs run as three chunks: a single-chunk
+  // job would say so in its Scoring event.
+  const auto* const plugin = fixtures.front()->registry.find("vmaf");
+  REQUIRE(plugin != nullptr);
+  const auto overlap = ovt::metrics::chunk_overlap(*plugin);
+  REQUIRE(overlap.has_value());
+  CHECK(overlap->lookbehind == 1);
+  CHECK(overlap->lookahead == 1);
+  const ovt::fb::MetricsResultT& a = jobs[0]->results().front();
+  const ovt::fb::MetricsResultT& b = jobs[1]->results().front();
+  REQUIRE(a.frames.size() == 500);
+  REQUIRE(b.frames.size() == 500);
+  for (size_t k = 0; k < a.frames.size(); ++k) {
+    CAPTURE(k);
+    CHECK(a.frames[k]->frame->display_index() == static_cast<int32_t>(k));
+    check_same(*a.frames[k], *b.frames[k]);
+  }
+  check_same(a.pooled_mean, b.pooled_mean);
+  check_same(a.pooled_harmonic, b.pooled_harmonic);
 }
 
 TEST_CASE("WI-3.321 AT3: a cancel during Scoring ends Cancelled within 50 ms of a frame", "[metrics][job][run][fast]") {

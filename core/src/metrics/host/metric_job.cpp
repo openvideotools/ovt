@@ -510,14 +510,19 @@ ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::ve
     }
   };
   JobMaps maps;
+  JobDiags diags;
   Result<ChunkedOutput> out = [&] {
-    const ScopedMapSink sink(&maps);
+    const ScopedMapSink map_scope(&maps);
+    const ScopedDiagSink diag_scope(&diags);
     return score_chunked(in, chunks, scored, cb);
   }();
   if (!out) {
     return out.status() == OVT_E_CANCELLED ? OVT_E_CANCELLED : fail(out.status(), out.message());
   }
   maps_ = maps.take();
+  for (JobDiags::Entry& d : diags.take()) {
+    add_diagnostic(static_cast<ovt::fb::Severity>(d.severity), std::move(d.code), std::move(d.message));
+  }
   report_clamped(out.value().clamped);
   scenes_ = std::move(out.value().scenes);
   pipeline = std::move(out.value().pipeline);

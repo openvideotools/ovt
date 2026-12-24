@@ -13,8 +13,10 @@
 #include <map>
 #include <mutex>
 #include <string>
+#include <utility>
 #include <vector>
 
+#include "metrics/kernels/diag_sink.h"
 #include "metrics/kernels/map_sink.h"
 
 namespace ovt::metrics {
@@ -22,6 +24,9 @@ namespace ovt::metrics {
 // "<metric_id>/<component>/<local:06>/<B>" with the third field replaced by `pair_index` as six digits (§9.4.7). A
 // key without four '/'-separated fields is returned unchanged.
 [[nodiscard]] std::string pair_map_key(const std::string& local_key, int64_t pair_index);
+
+// The pair the calling thread is scoring (-1: none).
+[[nodiscard]] int64_t current_map_pair() noexcept;
 
 // Sets the pair the calling thread is scoring, for the job's MapSink, for its lifetime (-1: none, keys pass through).
 class CurrentMapPair {
@@ -37,8 +42,8 @@ class CurrentMapPair {
   int64_t previous_;
 };
 
-// The in-memory map store of one job: installed as the kernels' MapSink while the job scores (SPEC-ASSUMPTION(#385):
-// the sink is process-wide, so one scoring job at a time keeps maps), it stores each blob under its pair key.
+// The in-memory map store of one job: installed as the kernels' MapSink on the threads that score the job (the sink
+// is per thread, #1457, so two jobs that run at once keep their own maps); it stores each blob under its pair key.
 class JobMaps final : public MapSink {
  public:
   JobMaps() = default;
@@ -50,7 +55,30 @@ class JobMaps final : public MapSink {
   std::map<std::string, std::vector<uint8_t>> maps_;
 };
 
-// Installs `maps` as the process-wide MapSink for its lifetime and restores the previous sink after.
+// The kernel diagnostics of one job, installed as the kernels' DiagSink next to JobMaps. A kernel raises a once-per-
+// sequence diagnostic once per instance, and a chunked job runs one instance per chunk, so the job keeps one entry per
+// (metric, code): the one of the lowest pair index, which is the one an unchunked run raises (identity's
+// VQ-DIFF-0001: the first differing sample in reference display order).
+class JobDiags final : public DiagSink {
+ public:
+  struct Entry {
+    int64_t pair_index = -1;
+    uint8_t severity = 0;
+    std::string metric_id;
+    std::string code;
+    std::string message;
+  };
+  JobDiags() = default;
+  void report(const KernelDiagnostic& diagnostic) override;
+  // The kept entries, ordered by pair index, then metric id, then code.
+  [[nodiscard]] std::vector<Entry> take();
+
+ private:
+  std::mutex mu_;
+  std::map<std::pair<std::string, std::string>, Entry> kept_;
+};
+
+// Installs `maps` as the calling thread's MapSink for its lifetime and restores the previous sink after.
 class ScopedMapSink {
  public:
   explicit ScopedMapSink(MapSink* sink) noexcept;
@@ -62,6 +90,20 @@ class ScopedMapSink {
 
  private:
   MapSink* previous_;
+};
+
+// Installs `diags` as the calling thread's DiagSink for its lifetime and restores the previous sink after.
+class ScopedDiagSink {
+ public:
+  explicit ScopedDiagSink(DiagSink* sink) noexcept;
+  ScopedDiagSink(const ScopedDiagSink&) = delete;
+  ScopedDiagSink& operator=(const ScopedDiagSink&) = delete;
+  ScopedDiagSink(ScopedDiagSink&&) = delete;
+  ScopedDiagSink& operator=(ScopedDiagSink&&) = delete;
+  ~ScopedDiagSink();
+
+ private:
+  DiagSink* previous_;
 };
 
 }  // namespace ovt::metrics
