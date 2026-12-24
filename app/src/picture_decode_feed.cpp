@@ -47,10 +47,8 @@ CoreFrameDecoder::~CoreFrameDecoder() {
   ovt_decoder_close(decoder_);
 }
 
-// The picture of `display_index` from the decoder's next output pictures, or nullptr (a failure, or the decoder is
-// already past it) when a seek is needed. The target is the next output picture, or a few pictures on (playback that
-// fell behind, WI-1.470): no seek, the decoder goes on from where it stopped and the pictures in between are released
-// unseen.
+// The picture of `display_index` from the decoder's next output pictures (playback that fell behind steps over the ones
+// before it, WI-1.470), or nullptr when a seek is needed: a failure, or the decoder is already past it.
 ovt_Picture* CoreFrameDecoder::take_ahead(int display_index) {
   for (;;) {
     ovt_Picture* candidate = nullptr;

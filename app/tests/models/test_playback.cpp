@@ -6,10 +6,9 @@
 //  - AT1 (pacing with a fake clock, in CI): a PlaybackController over a real opened file moves the Selection to every
 //    frame at its due time, in display order, and the Picture feed behind it shows every one with 0 drops.
 //  - Slower than real time: the selection keeps the clock, the feed skips frames and the drop count says how many.
-//  - Stops: end of stream, a step or jump, the active file closing; the controller never blocks on a decode.
+//  - Stops: end of stream, a step or jump, the file closing or changing track; no blocking on a decode.
 // The real-time run on the Mac Mini (script, CTest entry and record) is WI-1.470b.
-// SPEC-ASSUMPTION(#1368): see playback_controller.h (drop counting, 60 Hz selection limit) and playback_schedule.h
-// (25 fps fallback).
+// SPEC-ASSUMPTION(#1368): see playback_controller.h and playback_schedule.h (drops, 60 Hz limit, 25 fps fallback).
 
 #include <catch2/catch_test_macros.hpp>
 

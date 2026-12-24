@@ -117,7 +117,6 @@ TestCase {
         verify(!button.enabled)
     }
 
-    // The bar with the Play/Pause button still fits the default 1280 px window, playing or not (the label changes).
     function test_toolbarFitsTheDefaultWindowWhilePlaying() {
         verify(toolBar.implicitWidth <= 1280, "toolbar implicitWidth " + toolBar.implicitWidth)
         const idle = toolBar.implicitWidth
