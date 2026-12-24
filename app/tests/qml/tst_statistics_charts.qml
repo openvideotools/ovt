@@ -69,8 +69,9 @@ TestCase {
         const chart = chartFor(model)
         const seen = []
         model.resultChanged.connect(function() {
-            // One frame arrives per event loop turn; the chart rebuilds on the same signal.
-            Qt.callLater(function() { if (chart.barValues.length > 0) seen.push(chart.barValues[0]) })
+            // The chart connected first, so it has rebuilt on this signal already: read its bars here, not later (a later
+            // read sees the last of several arrivals when jobs end at once).
+            if (chart.barValues.length > 0) seen.push(chart.barValues[0])
         })
         const before = chart.rebuilds
         model.rangeFirst = 10

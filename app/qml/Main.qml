@@ -11,6 +11,7 @@ import QtQuick.Controls
 import OvtStudio
 
 ApplicationWindow {
+    objectName: "mainWindow"
     id: root
 
     // A file path from the command line (main.cpp): opened once the window exists (FR-GUI-027).
