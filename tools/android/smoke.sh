@@ -19,8 +19,9 @@
 #      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
 #      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
 #      OVT_SMOKE_PICTURE_SELFTEST=0 skips the step.
-# The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. When the
-# self-check hangs it also receives threads.txt, the native and Java stacks of every app thread. Crash and hang stacks
+# The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. When a
+# check fails with the app still running (a hang) it also receives threads.txt, the native and Java stacks of every
+# app thread. Crash and hang stacks
 # are symbolised from unstripped copies of the app's libraries found under the --symbols directories (matched by name
 # and GNU build ID; needs llvm-symbolizer from the NDK in android/local.properties, or on PATH). No secrets, no network.
 #
@@ -58,6 +59,11 @@ mkdir -p "$out"
 fail() {
   echo "::error::smoke: $*"
   excerpt | tee "$out/excerpt.txt"
+  # A failure with the app still running (a check that timed out, such as step 2 waiting for the title that the Qt
+  # thread provides) also gets the stacks of every app thread, unless step 5 already took them.
+  local alive
+  alive="$(adb shell pidof "$PKG" 2> /dev/null | tr -d '\r' | awk '{print $1}')" || alive=""
+  if [ -n "$alive" ] && [ ! -f "$out/threads.txt" ]; then dump_threads "$alive" | tee -a "$out/excerpt.txt"; fi
   exit 1
 }
 
@@ -86,6 +92,15 @@ excerpt() {
     grep -oE '(class|text|content-desc)="[^"]*"' "$out/window.xml" | paste -sd' ' | fold -w 200 | head -n 20 || true
   else
     echo "(no window.xml)"
+  fi
+  # #1416: a FATAL EXCEPTION after a relaunch means the Activity was recreated by a configuration change. Show the
+  # configuration the device had and every relaunch / configuration line, to learn which change fired.
+  if grep -qE 'FATAL EXCEPTION|relaunch' "$out/logcat.txt"; then
+    echo "---- configuration (crash or relaunch in the log) ----"
+    grep -iE 'relaunch|configuration changed|OVT: configuration' "$out/logcat.txt" | tail -n 20 || true
+    adb shell dumpsys activity activities 2>/dev/null | grep -E 'mLastReportedConfiguration|mOverrideConfiguration|Configuration:' | head -n 8 || true
+    adb shell settings get system font_scale 2>/dev/null || true
+    adb shell getprop persist.sys.locale 2>/dev/null || true
   fi
   echo "---- top activity ----"
   adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 3 || true
@@ -148,15 +163,16 @@ symbolise() {
 }
 
 # The native and Java stacks of every thread of a live app process, for a hang. debuggerd needs root, which the CI
-# emulator's userdebug image grants (adb root); on a user build this prints why it could not.
+# emulator's userdebug image grants (adb root); on a user build this prints why it could not. Each
+# call is capped at 60 s so a hung dump cannot turn a clear failure into a job timeout.
 dump_threads() {
   local pid="$1"
   echo "---- stacks of every thread of the app (pid $pid) ----"
-  if ! adb root > /dev/null 2>&1 || ! timeout 30 adb wait-for-device; then
+  if ! timeout 60 adb root > /dev/null 2>&1 || ! timeout 30 adb wait-for-device; then
     echo "(adb root failed: no thread stacks)"
     return 0
   fi
-  { adb shell debuggerd -b "$pid" 2>&1 || true; adb shell debuggerd -j "$pid" 2>&1 || true; } | tr -d '\r' > "$out/threads.txt"
+  { timeout 60 adb shell debuggerd -b "$pid" 2>&1 || true; timeout 60 adb shell debuggerd -j "$pid" 2>&1 || true; } | tr -d '\r' > "$out/threads.txt"
   # The main (UI) thread and Qt's thread first: the two that can wait on each other.
   awk '/^"(main|qtMainLoopThread)"|^"[^"]*" .*(tid=|sysTid=)/ { keep = ($0 ~ /^"(main|qtMainLoopThread)"/) } keep' \
     "$out/threads.txt" | head -n 160 || true

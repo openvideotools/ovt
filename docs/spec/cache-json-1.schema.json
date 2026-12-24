@@ -1,12 +1,12 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://openvideotools.org/schema/cache-json-1.json",
-  "title": "OVT cache-wide index (cache.json), cache_format 1",
+  "title": "OVT cache-wide index (cache.json), cache_format 2",
   "description": "Chapter 06 §6.7.1 and §6.7.4 of the OVT specification; written by core/src/cache/cache.cpp (WI-0.091, WI-0.092).",
   "type": "object",
   "required": ["cache_format", "size_cap_bytes", "entries"],
   "properties": {
-    "cache_format": { "const": 1 },
+    "cache_format": { "const": 2, "description": "2 since #1298, in step with meta.json; a cache.json of another format is rebuilt from the entry directories" },
     "size_cap_bytes": { "type": "integer", "minimum": 0, "description": "size cap of the cache in bytes (§6.7.4); default 20 GiB desktop, 2 GiB Android" },
     "entries": {
       "type": "array",

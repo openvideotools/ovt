@@ -21,6 +21,7 @@
 #include <string_view>
 #include <vector>
 
+#include "cmd/analyze.h"
 #include "cmd/cache.h"
 #include "cmd/doctor.h"
 #include "cmd/dump.h"
@@ -130,6 +131,7 @@ class Cli {
   [[nodiscard]] const Raw& raw() const noexcept { return raw_; }
   [[nodiscard]] bool given(std::string_view long_name) const;  // the option appeared on the command line
   [[nodiscard]] CLI::App* completion() const noexcept { return completion_; }
+  [[nodiscard]] const cmd::AnalyzeArgs& analyze() const noexcept { return analyze_; }
   [[nodiscard]] const cmd::CacheArgs& cache() const noexcept { return cache_; }
   [[nodiscard]] const cmd::DoctorArgs& doctor() const noexcept { return doctor_; }
   [[nodiscard]] const cmd::DumpArgs& dump() const noexcept { return dump_; }
@@ -150,6 +152,7 @@ class Cli {
   CLI::App app_;
   Raw raw_;
   CLI::App* completion_ = nullptr;
+  cmd::AnalyzeArgs analyze_;
   cmd::CacheArgs cache_;
   cmd::DoctorArgs doctor_;
   cmd::DumpArgs dump_;

@@ -18,7 +18,9 @@ unset(OVT_NORMALIZATION_SCHEMA_TEXT)
 
 target_sources(
   ovt_core_objects
-  PRIVATE align/signature.cpp
+  PRIVATE align/crop_detect.cpp
+          align/signature.cpp
+          align/spatial.cpp
           align/temporal.cpp
           host/c_api.cpp
           host/frame_source.cpp
@@ -75,3 +77,15 @@ target_link_libraries(ovt_core_objects PUBLIC "$<BUILD_INTERFACE:${nlohmann_json
 set_source_files_properties(
   host/c_api.cpp TARGET_DIRECTORY ovt_core_objects
   PROPERTIES COMPILE_DEFINITIONS "OVT_VERSION_STRING_VALUE=\"${PROJECT_VERSION}${OVT_VERSION_SUFFIX}\"")
+# WI-4.304: the sidecar protocol host (chapter 9 §9.7). POSIX shared memory and posix_spawn(); Android has no Python
+# runtime for sidecars (§9.7) and no shm_open(), so the host is not built there.
+if(NOT ANDROID)
+  target_sources(ovt_core_objects PRIVATE sidecar/jsonl.cpp sidecar/shm_posix.cpp sidecar/sidecar_host.cpp)
+  # glibc before 2.34 keeps shm_open()/shm_unlink() in librt. Link it by its bare name, which the licence manifest
+  # treats as a platform library (cmake/OvtLicenseTags.cmake), and only where libc lacks shm_open.
+  include(CheckSymbolExists)
+  check_symbol_exists(shm_open "sys/mman.h" OVT_HAVE_SHM_OPEN_IN_LIBC)
+  if(NOT OVT_HAVE_SHM_OPEN_IN_LIBC)
+    target_link_libraries(ovt_core_objects PRIVATE "$<BUILD_INTERFACE:rt>")
+  endif()
+endif()

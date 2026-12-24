@@ -798,6 +798,17 @@ class Builder {
     return __builtin_add_overflow(first, total, &end) ? UINT64_MAX : end;
   }
 
+  static bool in_mdat(const Hdr* mdat, uint64_t offset, uint32_t size) {
+    return mdat != nullptr && offset >= mdat->payload() && offset <= mdat->end() && size <= mdat->end() - offset;
+  }
+
+  // §8.4.3 step 2.6: a base_data_offset may point into any top-level mdat, not only the one after the moof
+  // (14496-12 §8.8.7; mpegff_10_fragments puts each moof after its mdat), so CNT-4021 means "in no mdat".
+  [[nodiscard]] bool in_any_mdat(uint64_t offset, uint32_t size) const {
+    const auto after = std::ranges::upper_bound(top_, offset, {}, &Hdr::offset);
+    return after != top_.begin() && std::prev(after)->type == "mdat" && in_mdat(&*std::prev(after), offset, size);
+  }
+
   // Appends one sample of this track; false when the expansion stops (bound or overflow).
   bool sample(uint64_t offset, uint32_t size, uint32_t dur, uint32_t flags, int32_t cts, uint32_t sdi,
               const TrafRun& fr, TrunState& st) {
@@ -816,8 +827,7 @@ class Builder {
     if (o.count() % kCancelEvery == 0) {
       cancel_.throw_if_requested();
     }
-    const bool inside = fr.mdat != nullptr && offset >= fr.mdat->payload() && offset <= fr.mdat->end() &&
-                        size <= fr.mdat->end() - offset;
+    const bool inside = in_mdat(fr.mdat, offset, size) || in_any_mdat(offset, size);
     if (!inside && st.out_of_mdat++ == 0) {
       st.first_out = offset;
     }
@@ -837,10 +847,24 @@ class Builder {
     return true;
   }
 
+  // The PIFF 1.3 SampleEncryptionBox: a `uuid` box of usertype a2394f52-5a9b-4f14-a244-6c427c648df4 (WI-4.212).
+  [[nodiscard]] const Hdr* piff_senc(const std::vector<Hdr>& kids) const {
+    static constexpr std::array<uint8_t, 16> kUserType = {0xa2, 0x39, 0x4f, 0x52, 0x5a, 0x9b, 0x4f, 0x14,
+                                                          0xa2, 0x44, 0x6c, 0x42, 0x7c, 0x64, 0x8d, 0xf4};
+    for (const Hdr& k : kids) {
+      std::array<uint8_t, 16> u{};
+      if (k.type == "uuid" && k.header >= 24 && file_.read(k.payload() - 16, 16, u.data()) == 16 && u == kUserType) {
+        return &k;
+      }
+    }
+    return nullptr;
+  }
+
   // §8.4.3 2.7.
   void saio(const std::vector<Hdr>& kids, fb::TrafInfoT& ti) {
     const Hdr* senc = first_of(kids, "senc");
-    ti.senc_offset = senc != nullptr ? senc->offset : 0;
+    const Hdr* piff = senc == nullptr ? piff_senc(kids) : nullptr;
+    ti.senc_offset = senc != nullptr ? senc->offset : (piff != nullptr ? piff->offset : 0);
     const Hdr* saio_box = first_of(kids, "saio");
     if (saio_box == nullptr) {
       return;

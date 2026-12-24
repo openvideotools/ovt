@@ -241,6 +241,10 @@ if(TARGET ovt_fuzz_syntax_stream)
 endif()
 ovt_add_fuzz_target(av1_obus fuzz_av1_obus.cpp)
 ovt_add_fuzz_target(sidx fuzz_sidx.cpp) # WI-4.210b: sidx reader of DASH SegmentBase resolution
+# WI-4.304a: the sidecar protocol's JSON Lines framing, message parser and manifest parser (chapter 9 §9.7.1).
+if(NOT ANDROID)
+  ovt_add_fuzz_target(sidecar_messages fuzz_sidecar_messages.cpp)
+endif()
 
 # The canary (WI-0.033): inert unless OVT_FUZZ_CANARY is set, then it aborts on its seed. fuzz_canary_trips passes
 # only if that replay crashes (expect_crash.cmake; WILL_FAIL cannot invert a signal). Label `canary`: no lane runs it.

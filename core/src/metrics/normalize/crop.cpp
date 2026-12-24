@@ -5,8 +5,13 @@
 // rectangle are applied as pointer offsets and size changes; no sample is copied.
 //
 // WI-3.301 step 1 (#1125): a luma window with an odd origin in a subsampled direction has no whole chroma origin.
-// The luma window stays exact; the chroma window is [floor(x0 / sub), ceil((x0 + w) / sub)), the chroma samples
-// nearest the luma origin (the tie goes to the lower index for left, centre and top-left siting).
+// The luma window stays exact; the chroma window starts at floor(x0 / sub), the chroma sample nearest the luma origin
+// (the tie goes to the lower index for left, centre and top-left siting).
+// SPEC-ASSUMPTION(#1375): the chroma window is ceil(w / sub) x ceil(h / sub) samples from that origin, not
+// [floor(x0 / sub), ceil((x0 + w) / sub)) as #1125 wrote it. The size then depends on the luma size alone, so two
+// streams with equal luma windows always get equal chroma planes whatever the parity of their origins (with the old
+// end, x0 = 0 and x0 = 1 at w = 62 on 4:2:0 gave 31 and 32 chroma samples). It never runs past the plane:
+// floor(x0 / s) + ceil(w / s) <= ceil((x0 + w) / s) <= ceil(W / s) for x0 + w <= W.
 
 #include <algorithm>
 #include <cstdint>
@@ -119,8 +124,8 @@ Result<PictureView> crop_picture(const PictureView& in, bool honour_container, c
     const uint32_t sh = p == 0 ? 1 : s.h;
     const auto cx0 = static_cast<uint32_t>(x0 / sw);
     const auto cy0 = static_cast<uint32_t>(y0 / sh);
-    const uint32_t cx1 = ceil_div(static_cast<uint32_t>(x0 + w), sw);
-    const uint32_t cy1 = ceil_div(static_cast<uint32_t>(y0 + h), sh);
+    const uint32_t cx1 = cx0 + ceil_div(static_cast<uint32_t>(w), sw);
+    const uint32_t cy1 = cy0 + ceil_div(static_cast<uint32_t>(h), sh);
     out.data.at(p) = in.data.at(p) + (static_cast<ptrdiff_t>(cy0) * in.stride.at(p)) +
                      (static_cast<ptrdiff_t>(cx0) * static_cast<ptrdiff_t>(in.sample_bytes));
     out.plane_w.at(p) = std::min(cx1, in.plane_w.at(p)) - cx0;
