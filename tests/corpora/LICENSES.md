@@ -864,6 +864,7 @@ the licence gate fails when this file is stale.
 | syn_mp4_broken_hdr_colr_vs_av1 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_hdr_dovi_compat_sdr | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_hdr_dovi_no_rpu | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_hdr_dvh1_compat | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_hdr_mdcv_vs_sei | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_hdr_no_colr | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_hdr_pq_no_static | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |

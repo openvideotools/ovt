@@ -557,9 +557,23 @@ QT_META = box(b"udta", box(b"meta", full(b"hdlr", 0, 0, bytes(4), b"mdir", bytes
 CSLG_NEGATIVE = full(b"cslg", 0, 0, struct.pack(">5i", -1, 0, 0, 0, SAMPLES * 1000))
 STSS_ALL = full(b"stss", 0, 0, struct.pack(">I", SAMPLES), *(struct.pack(">I", n + 1) for n in range(SAMPLES)))
 
+
 # WI-1.224c: one mode per ISOBMFF code of chapter 8 §8.5 that the walk, a box decoder or the sample-table expansion
 # raises. Mode -> (code, the change to the base file, or the whole file).
-CODE_MODES: dict[str, tuple[str, "Tweak | Frag | Heif | bytes"]] = {
+@dataclass(frozen=True)
+class Heif:
+    """One change to the HEIF base file (WI-1.224c part 5): a `mif1`/`miaf` image whose primary `hvc1` item 1 has the
+    `hvcC`, `ispe`, `pixi` and `colr` MIAF asks for, its data in the `mdat`."""
+
+    props: tuple[str, ...] = ("hvcC", "ispe", "pixi", "colr")  # the ipco properties, all associated with item 1
+    extra_assoc: tuple[int, ...] = ()  # 1-based property indices associated after those
+    iinf_count: int = 1  # iinf.entry_count (one infe is written)
+    offset_size: int = 4  # iloc offset_size and length_size
+    extent_offset: int = 0  # added to the extent offset (the mdat payload)
+    pitm: int = 1
+
+
+CODE_MODES: dict[str, tuple[str, Tweak | Frag | Heif | bytes]] = {
     "no-ftyp": ("CNT-0002", Tweak(head=b"")),
     "tiny-file": ("CNT-0006", b"\0\0\0\x10"),
     "largesize-at-eof": ("CNT-0102", Tweak(tail=struct.pack(">I", 1) + b"free" + bytes(4))),
@@ -777,20 +791,12 @@ CODE_MODES |= {
         "CNT-5021",
         replace(HEVC, entry_extra=COLR + dovi(b"dvvC", 8), units=(HEVC_RPU, *HEVC_IDR)),
     ),
+    # a DV-only entry whose base layer says it is HDR10-compatible (#1437: hvcC is allowed in dvh1)
+    "hdr-dvh1-compat": (
+        "CNT-5022",
+        replace(HEVC, entry=b"dvh1", entry_extra=COLR_PQ + dovi(b"dvcC", 5), units=(HEVC_RPU, *HEVC_IDR)),
+    ),
 }
-
-
-@dataclass(frozen=True)
-class Heif:
-    """One change to the HEIF base file (WI-1.224c part 5): a `mif1`/`miaf` image whose primary `hvc1` item 1 has the
-    `hvcC`, `ispe`, `pixi` and `colr` MIAF asks for, its data in the `mdat`."""
-
-    props: tuple[str, ...] = ("hvcC", "ispe", "pixi", "colr")  # the ipco properties, all associated with item 1
-    extra_assoc: tuple[int, ...] = ()  # 1-based property indices associated after those
-    iinf_count: int = 1  # iinf.entry_count (one infe is written)
-    offset_size: int = 4  # iloc offset_size and length_size
-    extent_offset: int = 0  # added to the extent offset (the mdat payload)
-    pitm: int = 1
 
 
 HEIF_PROPS = {

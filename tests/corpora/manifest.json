@@ -24740,6 +24740,36 @@
       }
     },
     {
+      "id": "syn_mp4_broken_hdr_dvh1_compat",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "hdr_dvh1_compat.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-5022"
+        ]
+      },
+      "sha256": "e75938bdbbb2977442219f2a74e18174127ebd721661c502068a9655c3ba8a82",
+      "size_bytes": 19984,
+      "files": {
+        "hdr_dvh1_compat.mp4": "e75938bdbbb2977442219f2a74e18174127ebd721661c502068a9655c3ba8a82"
+      }
+    },
+    {
       "id": "syn_av1_globalmotion",
       "source": "syn",
       "kind": "stream",
