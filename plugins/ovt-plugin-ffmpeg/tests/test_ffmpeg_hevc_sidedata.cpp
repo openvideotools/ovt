@@ -79,10 +79,17 @@ struct Cell {
   bool operator==(const Cell&) const = default;
 };
 
+/// A cell's CellGrid values as stored (pred, qp, mv0_x, mv0_y, ref0, mv1_x, mv1_y, ref1; vectors in 1/16 samples).
+using RawCell = std::array<int, 8>;
+
 struct Grid {
   int cells_w = 0;
   int cells_h = 0;
   std::vector<Cell> cells;
+  std::vector<RawCell> raw;  // plugin grids only (#1427 reports)
+  int64_t poc = 0;
+  int type = -1;  // ovt.fb.FrameType
+  int decode_index = -1;
 };
 
 std::string describe(const Cell& c) {
@@ -155,7 +162,16 @@ Grid plugin_grid(const ovt::fb::FrameAnalysis* fa) {
   REQUIRE(g->pred()->size() == cells);
   REQUIRE(g->qp()->size() == cells);
   out.cells.resize(cells);
+  out.raw.resize(cells);
+  if (const ovt::fb::FrameInfo* info = fa->frame(); info != nullptr) {
+    out.poc = info->poc();
+    out.type = static_cast<int>(info->type());
+    out.decode_index = info->id() != nullptr ? info->id()->decode_index() : -1;
+  }
   for (size_t i = 0; i < cells; ++i) {
+    const auto ix = static_cast<flatbuffers::uoffset_t>(i);
+    out.raw[i] = {g->pred()->Get(ix), g->qp()->Get(ix),    g->mv0_x()->Get(ix), g->mv0_y()->Get(ix),
+                  g->ref0()->Get(ix), g->mv1_x()->Get(ix), g->mv1_y()->Get(ix), g->ref1()->Get(ix)};
     Cell& c = out.cells[i];
     c.pred = g->pred()->Get(static_cast<flatbuffers::uoffset_t>(i));
     c.qp = g->qp()->Get(static_cast<flatbuffers::uoffset_t>(i));
@@ -253,6 +269,72 @@ bool same_grid(const Grid& a, const Grid& b) {
   return a.cells_w == b.cells_w && a.cells_h == b.cells_h && a.cells == b.cells;
 }
 
+std::string raw_text(const Grid& g, size_t i) {
+  if (i >= g.raw.size()) {
+    return "-";
+  }
+  std::ostringstream s;
+  const RawCell& r = g.raw[i];
+  s << "pred " << r[0] << " qp " << r[1] << " mv0 (" << r[2] << "," << r[3] << ") ref0 " << r[4] << " mv1 (" << r[5]
+    << "," << r[6] << ") ref1 " << r[7] << " [hex";
+  for (const int v : r) {
+    s << ' ' << std::hex << (static_cast<unsigned>(v) & 0xFFFFU) << std::dec;
+  }
+  s << ']';
+  return s.str();
+}
+
+/// #1427: every cell where two grids of one picture differ (up to 64 listed), with both values as compared and as
+/// stored, the bounding box of the differences, and whether a stored value carries a malloc scribble byte pattern
+/// (0xAA: memory never written, 0x55: memory already freed, with macOS MallocPreScribble / MallocScribble).
+std::string grid_differences(const Grid& a, const std::string& a_name, const Grid& b, const std::string& b_name) {
+  std::ostringstream s;
+  const auto w = static_cast<size_t>(a.cells_w);
+  s << a_name << " picture: poc " << a.poc << " type " << a.type << " decode index " << a.decode_index;
+  if (!b.raw.empty()) {
+    s << "; " << b_name << ": poc " << b.poc << " type " << b.type << " decode index " << b.decode_index;
+  }
+  s << "; " << a.cells_w << "x" << a.cells_h << " cells of 4x4\n";
+  size_t count = 0;
+  size_t x0 = SIZE_MAX;
+  size_t y0 = SIZE_MAX;
+  size_t x1 = 0;
+  size_t y1 = 0;
+  bool scribble = false;
+  for (size_t i = 0; i < a.cells.size() && i < b.cells.size(); ++i) {
+    if (a.cells[i] == b.cells[i]) {
+      continue;
+    }
+    const size_t x = i % w;
+    const size_t y = i / w;
+    x0 = std::min(x0, x);
+    y0 = std::min(y0, y);
+    x1 = std::max(x1, x);
+    y1 = std::max(y1, y);
+    for (const Grid* g : {&a, &b}) {
+      if (i < g->raw.size()) {
+        for (const int v : g->raw[i]) {
+          const unsigned u = static_cast<unsigned>(v) & 0xFFFFU;
+          scribble = scribble || u == 0xAAAAU || u == 0x5555U || u == 0xAAU || u == 0x55U || v == -86 || v == 85;
+        }
+      }
+    }
+    if (++count <= 64) {
+      s << "cell (" << x * 4 << "," << y * 4 << "): " << a_name << " " << describe(a.cells[i]) << " {" << raw_text(a, i)
+        << "}, " << b_name << " " << describe(b.cells[i]) << " {" << raw_text(b, i) << "}\n";
+    }
+  }
+  if (count > 64) {
+    s << "... " << count - 64 << " more\n";
+  }
+  s << count << " of " << a.cells.size() << " cells differ";
+  if (count != 0) {
+    s << ", luma box (" << x0 * 4 << "," << y0 * 4 << ")-(" << x1 * 4 + 3 << "," << y1 * 4 + 3 << ")";
+  }
+  s << (scribble ? "; a stored value matches a malloc scribble pattern (0xAA/0x55)" : "");
+  return s.str();
+}
+
 void compare_with_de265(const std::string& id) {
   if (kDe265GridDump == nullptr) {
     SKIP("this build has no patched libde265 for the oracle");
@@ -281,14 +363,8 @@ void compare_with_de265(const std::string& id) {
     REQUIRE(g < got.size());
     REQUIRE(got[g].cells_w == ref[pic].cells_w);
     REQUIRE(got[g].cells_h == ref[pic].cells_h);
-    for (size_t i = 0; i < ref[pic].cells.size(); ++i) {
-      const Cell& a = got[g].cells[i];
-      const Cell& b = ref[pic].cells[i];
-      if (!(a == b)) {
-        const auto w = static_cast<size_t>(ref[pic].cells_w);
-        FAIL("cell (" << (i % w) * 4 << "," << (i / w) * 4 << "): ffmpeg_hevc " << describe(a) << ", libde265 "
-                      << describe(b));
-      }
+    if (got[g].cells != ref[pic].cells) {
+      FAIL(grid_differences(got[g], "ffmpeg_hevc", ref[pic], "libde265"));
     }
   }
   if (skips > 0) {
@@ -298,8 +374,12 @@ void compare_with_de265(const std::string& id) {
   const std::vector<Grid> threaded = plugin_grids(bytes, 4);
   REQUIRE(threaded.size() == got.size());
   for (size_t pic = 0; pic < got.size(); ++pic) {
-    INFO("picture " << pic << " with 4 threads");
-    REQUIRE(threaded[pic].cells == got[pic].cells);
+    INFO("picture " << pic << " (output order): 4 threads against 1 thread");
+    REQUIRE(threaded[pic].cells_w == got[pic].cells_w);
+    REQUIRE(threaded[pic].cells_h == got[pic].cells_h);
+    if (threaded[pic].cells != got[pic].cells) {
+      FAIL(grid_differences(threaded[pic], "4 threads", got[pic], "1 thread"));
+    }
   }
 }
 
