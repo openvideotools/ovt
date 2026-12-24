@@ -283,12 +283,29 @@ void HexModel::setSessions(QObject* sessions) {
 
 void HexModel::on_sessions_changed() {
   auto* streams = qobject_cast<StreamSessions*>(sessions_);
+  // The active file's box bands and current box come from its Container panel (WI-1.460b).
+  if (StreamSession* session = streams != nullptr ? streams->activeSession() : nullptr; session != box_session_) {
+    if (box_session_ != nullptr) {
+      disconnect(box_session_, &StreamSession::boxesChanged, this, nullptr);
+    }
+    box_session_ = session;
+    if (session != nullptr) {
+      connect(session, &StreamSession::boxesChanged, this, &HexModel::on_session_boxes);
+    }
+    on_session_boxes();
+  }
   auto source = streams != nullptr ? streams->activeBytes() : nullptr;
   if (source == session_source_) {
     return;
   }
   session_source_ = source;
   setSource(std::move(source));
+}
+
+void HexModel::on_session_boxes() {
+  const auto bands = box_session_ != nullptr ? box_session_->boxBands() : nullptr;
+  setBoxBands(bands ? *bands : std::vector<HexBand>());
+  setBoxSpan(box_session_ != nullptr ? box_session_->boxSpan() : ByteSpan{});
 }
 
 void HexModel::setSource(std::shared_ptr<const ByteSource> source) {
@@ -644,6 +661,9 @@ void HexModel::on_selection_changed(int mask) {
   if ((bits & (SelectionModel::ChangeBytes | SelectionModel::ChangeField | SelectionModel::ChangeUnit)) == 0) {
     return;
   }
+  if (scope_ == ScopeUnit && selection_ != nullptr && selection_->is_container_field()) {
+    set_scope(ScopeFile);  // §11.4.1: a container field is shown at its file offset
+  }
   const bool unit_scope_change = scope_ == ScopeUnit && (bits & SelectionModel::ChangeUnit) != 0;
   recompute_highlight();
   if (unit_scope_change) {
@@ -669,6 +689,16 @@ void HexModel::recompute_highlight() {
       next.is_field = true;
       next.first = SelectionModel::raw_offset_of_bit(*unit, bits.bit_offset);
       next.last = SelectionModel::raw_offset_of_bit(*unit, last_bit);
+      next.first_mask = static_cast<std::uint8_t>(0xFFU >> (bits.bit_offset % 8U));
+      next.last_mask = static_cast<std::uint8_t>((0xFFU << (7U - last_bit % 8U)) & 0xFFU);
+      next.name = selection_->field_path();
+    } else if (selection_->is_container_field()) {
+      // A box field (§11.4.1 Container fields, FR-GUI-015): the bits count from bit 0 of the file, no EPBs.
+      const std::uint64_t last_bit = bits.bit_offset + bits.bit_length - 1;
+      next.active = true;
+      next.is_field = true;
+      next.first = bits.bit_offset / 8U;
+      next.last = last_bit / 8U;
       next.first_mask = static_cast<std::uint8_t>(0xFFU >> (bits.bit_offset % 8U));
       next.last_mask = static_cast<std::uint8_t>((0xFFU << (7U - last_bit % 8U)) & 0xFFU);
       next.name = selection_->field_path();

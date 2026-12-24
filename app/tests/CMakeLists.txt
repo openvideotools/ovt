@@ -35,12 +35,14 @@ add_executable(
   ../src/platform/android_content.cpp
   models/test_container_tree_model.cpp
   ../src/models/container_tree_model.cpp
+  ../src/models/field_table_model.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_fb_reflection.cpp
   models/test_selection_info_model.cpp
   ../src/models/selection_info_model.cpp
   models/test_block_grid_model.cpp
+  models/test_block_grid_real.cpp
   ../src/models/block_grid_model.cpp
   models/test_hrd_model.cpp
   ../src/models/hrd_model.cpp
@@ -54,6 +56,9 @@ add_executable(
   ../src/picture_decode_feed.cpp
   models/test_overlay_modes.cpp
   ../src/overlay_modes.cpp
+  models/test_frame_navigation.cpp
+  ../src/frame_navigator.cpp
+  ../src/models/frame_navigation.cpp
   models/test_compare_controller.cpp
   models/test_dual_view_controller.cpp
   models/test_panel_state_roundtrip.cpp

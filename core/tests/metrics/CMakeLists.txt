@@ -12,6 +12,7 @@ add_executable(
   abi_header_c.c
   metrics_golden_suite.cpp
   test_metrics_domain.cpp
+  test_metrics_frame_source.cpp
   test_metric_abi.cpp
   test_metrics_align.cpp
   test_metric_job.cpp
@@ -22,6 +23,7 @@ add_executable(
   test_metrics_pooling.cpp
   test_metrics_psnr.cpp
   test_metrics_scene_cut.cpp
+  test_metrics_spatial.cpp
   test_metrics_ssim.cpp
   test_metrics_identity.cpp
   test_metrics_ssim_x264.cpp

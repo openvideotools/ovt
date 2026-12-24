@@ -341,6 +341,7 @@ std::optional<RawFormat> parse_format_string(std::string_view text) {
     }
     f.fps_num = fps->first;
     f.fps_den = fps->second;
+    f.fps_given = true;
   }
   if (!finalize(f)) {
     return std::nullopt;
@@ -439,6 +440,7 @@ std::optional<RawFormat> parse_sidecar(std::string_view json) {
     }
     f.fps_num = fps->first;
     f.fps_den = fps->second;
+    f.fps_given = true;
   }
   if (doc.contains("header_bytes")) {
     const auto hb = json_unsigned(doc, "header_bytes");
@@ -621,6 +623,7 @@ std::vector<Candidate> candidates(std::string_view display_name, uint64_t file_s
       f.pix = p;
       f.fps_num = fps_num;
       f.fps_den = fps_den;
+      f.fps_given = hints.fps.has_value();
       f.header_bytes = header_bytes;
       if (!finalize(f)) {
         continue;
@@ -651,6 +654,7 @@ Resolution resolve(const io::RandomAccessFile& file, std::string_view explicit_f
     if (overrides.fps) {
       f.fps_num = overrides.fps->first;
       f.fps_den = overrides.fps->second;
+      f.fps_given = true;
     }
   };
 
@@ -683,6 +687,7 @@ Resolution resolve(const io::RandomAccessFile& file, std::string_view explicit_f
     for (Candidate& c : r.candidates) {
       c.format.fps_num = fps_num;
       c.format.fps_den = fps_den;
+      c.format.fps_given = true;
     }
   }
   if (r.candidates.size() == 1) {
