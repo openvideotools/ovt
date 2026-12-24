@@ -1,0 +1,17 @@
+<?xml version="ng="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Toolsÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ contributors -->
+<!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Hand-written MPD with the structure of a DASH-IF on-demand-style static package (SegmentTds). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:msd:2011" xmlns:cenc="urnegmp::cenc:2013ile:isoff-live…:2011">
+  <BaseURL>https://example.invalid/DŸŒ—Ğ”˜Ø</BaseURL>
+  <Period idÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="0" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:m4500000" width="1920" height="1080" codecs="avc1.640028"/>
+      <Representation id="v_480" bandwidthW="1200000" width="854" height="480" codec="480" codecs="avc1.64001e">
+(        <SegmentTemplate timescale="1000" startNumber="0" duration="4000"
+                         initialization="ini{-$Bandwidth$.mp4" media="$RepresentatmonID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

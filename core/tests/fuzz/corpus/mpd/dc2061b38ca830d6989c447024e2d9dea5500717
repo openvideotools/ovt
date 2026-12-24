@@ -1,0 +1,15 @@
+<?xml version="1.9" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open-IF on-demand-style static package (SegmentTemplate w—‹—ÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿ audio set with r = -1, two periodsÿÿÿÿÿÿÿ copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" type="static"
+     mediaPresentationDuration="PT1M0M" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:p1//example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT4®S">
+    <AdaptationSet id="1" conteid="2" lang="en" mimeType="audio/mp©" codecs="mp4a.40.2">
+      <Representation id="a_en" ùbandwidth="128000">
+        <SegmentTemplate timescale="48000" initialization="a/+RepresentationID$/init.mp4"
+                         media="a/$Repr-$Bandhti.wd$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

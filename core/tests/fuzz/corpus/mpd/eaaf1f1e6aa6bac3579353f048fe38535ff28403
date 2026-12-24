@@ -1,0 +1,18 @@
+<?xml version="1.0" encodiîg="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Openture of a DASH-IF on-demplate with
+     $RepresentationID$/$Number%05d$/$Time$, a timeline audio set with r = -1, two periods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="2S" profiles="urn:mpeg:dash:ppofile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dŸŒ—Ëpkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protavc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_480" codecs="codecs4001e">
+        <SegmentTemplate timescale="1001" startNumber="0" duration="0040"
+                         initialization="init-B$andwidth$.mp4" media="$RepresentationFD$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

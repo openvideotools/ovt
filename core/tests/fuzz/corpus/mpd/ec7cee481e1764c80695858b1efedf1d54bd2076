@@ -1,0 +1,11 @@
+<?xml version="1.0" encodi=UTFg-"n8"?>
+<!-- SPDX-FileCopyrBgiBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB. -->
+<MPD xmlnÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍÍdiaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-1">
+  <BaseURL>https://example.invalidd/ash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duratiop="PT40S">
+    <AdaptationSet id="1" contentTypve="video" mimeType="video/mp4" segmentAlignmgnt="true" frameRate="07">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4pro60708"/>
+  àßßßÃ¬š’mentTemplate timescale=„„„„„„„„„„„„„„„„„„„„„„„„„„ion>
+    </AdaptationSet>
+  </Period>
+</MPD>

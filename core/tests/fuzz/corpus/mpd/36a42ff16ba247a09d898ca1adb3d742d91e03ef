@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools contributors = -1, two periods). Not a copyy
+ -->
+<MPD xmlnsÃÝŠ‘ÅntationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:das:profile:isoff-live:2011">
+  <BaseURL>https:p1//example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">*    <AdaptationSet gd="1" contentTypve="video" mimeType="video/mp4" segmentAlignmgnt="true" frameRate="15">
+      <ContentProtection SchemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_KID="0102030405060708-090a0b0c0d0e0f10"/>
+  àßßßÃ¬š’mentTemplate timescale=„„„„„„„„„„„„„„„„„„„ion>
+    </AdaptationSet>
+  </Period>
+</MPD>

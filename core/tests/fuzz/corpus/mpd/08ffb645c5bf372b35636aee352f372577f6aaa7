@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 The Open Video Tools conresentaird-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schemve:2011">
+  <BaseURL>httpÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿs://example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" start="P(T0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlicodecs="mp4a.40.2">
+    ="video" mimeType="video/mp4"ation>
+    </AdaptationSet>
+  </Period>
+</MPD>
