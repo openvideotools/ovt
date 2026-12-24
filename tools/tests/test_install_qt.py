@@ -32,9 +32,11 @@ FAKE_AQT = textwrap.dedent(
     if os.environ.get("FAKE_AQT_FAIL"):
         sys.exit(3)
     qmake = dest / version / kit / "bin" / "qmake"
-    qmake.parent.mkdir(parents=True)
+    qmake.parent.mkdir(parents=True, exist_ok=True)
     qmake.write_text("#!/bin/sh\\necho " + os.environ.get("FAKE_QT_VERSION", version) + "\\n")
     qmake.chmod(0o755)
+    if os.environ.get("FAKE_AQT_FAIL_AFTER"):
+        sys.exit(4)  # stopped partway: qmake is there, the rest of the kit may not be
     """
 )
 
@@ -155,6 +157,44 @@ def test_aqt_failure_propagates(tmp_path, fake):
         env={"FAKE_AQT_FAIL": "1"},
     )
     assert r.returncode == 3 and "aqt failed" in r.stderr
+
+
+@pytest.mark.skipif(not HOST_IS_SUPPORTED, reason="host kits exist for Linux and macOS only")
+def test_a_kit_from_a_stopped_install_is_installed_again(tmp_path, fake):
+    # The install stops after qmake exists: no marker, so the next run installs the kit again instead of skipping it.
+    dest = tmp_path / "Qt"
+    args = ["--target", "desktop", "--dest", str(dest)]
+    kit = dest / "6.8.3" / install_qt.host_kit()[2]
+    r = run(*args, env={"FAKE_AQT_FAIL_AFTER": "1"})
+    assert r.returncode == 4 and "aqt failed" in r.stderr
+    assert (kit / "bin" / "qmake").exists()
+    assert not (kit / install_qt.MARKER).exists()
+
+    r2 = run(*args)
+    assert r2.returncode == 0, r2.stderr
+    assert "skipped" not in r2.stderr
+    assert "has no completion marker" in r2.stderr and "installing it again" in r2.stderr
+    assert len(fake.read_text().splitlines()) == 2  # aqt ran again
+    assert (kit / install_qt.MARKER).read_text() == install_qt.marker_text()
+
+    r3 = run(*args)
+    assert r3.returncode == 0 and "skipped" in r3.stderr
+    assert len(fake.read_text().splitlines()) == 2
+
+
+@pytest.mark.skipif(not HOST_IS_SUPPORTED, reason="host kits exist for Linux and macOS only")
+def test_no_marker_when_qmake_disagrees_or_marker_is_stale(tmp_path, fake):
+    dest = tmp_path / "Qt"
+    args = ["--target", "desktop", "--dest", str(dest)]
+    kit = dest / "6.8.3" / install_qt.host_kit()[2]
+    r = run(*args, env={"FAKE_QT_VERSION": "6.7.0"})
+    assert r.returncode == 1 and not (kit / install_qt.MARKER).exists()
+
+    assert run(*args).returncode == 0
+    (kit / install_qt.MARKER).write_text("qt 6.8.3\nmodules qtshadertools\n")  # another module set
+    r2 = run(*args)
+    assert r2.returncode == 0 and "installing it again" in r2.stderr
+    assert (kit / install_qt.MARKER).read_text() == install_qt.marker_text()
 
 
 # A stand-in for aqt's installer: a spawn pool of 4 workers that ignore SIGINT, as aqtinstall 3.1 starts. It writes the

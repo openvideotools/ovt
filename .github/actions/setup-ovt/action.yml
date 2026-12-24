@@ -449,7 +449,7 @@ runs:
         # job on a self-hosted runner.
         python -I tools/install_qt.py --target desktop --dest "${RUNNER_TEMP}/Qt" > "${RUNNER_TEMP}/install-qt.out" &
         qt_pid=$!
-        trap 'kill -TERM "$qt_pid" 2>/dev/null; wait "$qt_pid" || true; exit 130' INT TERM
+        trap 'kill -TERM "$qt_pid" 2>/dev/null || true; wait "$qt_pid" || true; exit 130' INT TERM
         rc=0
         wait "$qt_pid" || rc=$?
         trap - INT TERM

@@ -11,7 +11,9 @@
 
 One `aqt install-qt` runs per kit, with `-m qtshadertools qtquick3d qtgraphs qtimageformats` (add-on modules only:
 qtbase, qtdeclarative and qtsvg are implicit and aqt rejects them). A kit whose
-`<dest>/6.8.3/<kit>/bin/qmake -query QT_VERSION` already prints 6.8.3 is skipped, so a re-run is fast.
+`<dest>/6.8.3/<kit>/bin/qmake -query QT_VERSION` already prints 6.8.3 and that holds the completion marker
+`<kit>/.ovt-install-complete` is skipped, so a re-run is fast. The marker is written last, only after aqt returned 0
+and qmake answered, so a kit left by an install that stopped partway is installed again rather than taken as complete.
 The last stdout line is `QT_ROOT_DIR=<dest>/6.8.3`; CMakePresets.json appends `/<kit>` to it.
 Everything else goes to stderr. Run with `python -I`; needs aqtinstall (tools/requirements.txt).
 """
@@ -36,6 +38,7 @@ MODULES = (
 )  # add-on modules only (§13.3.1)
 ANDROID_KITS = ("android_arm64_v8a", "android_x86_64")
 DEFAULT_DEST = Path.home() / "Qt" / "ovt"
+MARKER = ".ovt-install-complete"
 
 
 def run_aqt(cmd: list[str]) -> int:
@@ -98,7 +101,27 @@ def plan(targets: list[str]) -> list[tuple[str, str, str, str]]:
     return kits
 
 
-def installed(qt_root: Path, kit_dir: str) -> bool:
+def marker_text() -> str:
+    # What the kit was installed with; a kit whose marker says anything else is installed again.
+    return f"qt {QT_VERSION}\nmodules {' '.join(MODULES)}\n"
+
+
+def marker_ok(qt_root: Path, kit_dir: str) -> bool:
+    try:
+        return (qt_root / kit_dir / MARKER).read_text() == marker_text()
+    except OSError:
+        return False
+
+
+def write_marker(qt_root: Path, kit_dir: str) -> None:
+    # Written to a temporary name and renamed, so a stop in the middle leaves no marker rather than half of one.
+    path = qt_root / kit_dir / MARKER
+    tmp = path.with_name(MARKER + ".tmp")
+    tmp.write_text(marker_text())
+    os.replace(tmp, path)
+
+
+def qmake_ok(qt_root: Path, kit_dir: str) -> bool:
     qmake = qt_root / kit_dir / "bin" / "qmake"
     if not qmake.exists():
         return False
@@ -113,6 +136,10 @@ def installed(qt_root: Path, kit_dir: str) -> bool:
     except (OSError, subprocess.TimeoutExpired):
         return False
     return out.returncode == 0 and out.stdout.strip() == QT_VERSION
+
+
+def installed(qt_root: Path, kit_dir: str) -> bool:
+    return marker_ok(qt_root, kit_dir) and qmake_ok(qt_root, kit_dir)
 
 
 def aqt_command(dest: Path, host: str, target: str, arch: str) -> list[str]:
@@ -143,6 +170,12 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
             continue
+        if (qt_root / kit_dir).exists():
+            print(
+                f"install_qt: {qt_root / kit_dir} has no completion marker ({MARKER}) for this Qt and module set,"
+                " because an earlier install stopped partway or predates the marker; installing it again (download)",
+                file=sys.stderr,
+            )
         cmd = aqt_command(dest, host, target, arch)
         print("install_qt: " + " ".join(cmd), file=sys.stderr)
         sys.stderr.flush()
@@ -151,12 +184,13 @@ def main(argv: list[str] | None = None) -> int:
             print(f"install_qt: aqt failed for {kit_dir} (exit {rc}); is aqtinstall installed (tools/bootstrap.sh)?",
                   file=sys.stderr)  # fmt: skip
             return rc
-        if not installed(qt_root, kit_dir):
+        if not qmake_ok(qt_root, kit_dir):
             print(
                 f"install_qt: {kit_dir}: qmake -query QT_VERSION did not print {QT_VERSION}",
                 file=sys.stderr,
             )
             return 1
+        write_marker(qt_root, kit_dir)
     print(f"QT_ROOT_DIR={qt_root}")
     return 0
 
