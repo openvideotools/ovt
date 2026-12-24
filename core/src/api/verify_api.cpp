@@ -364,8 +364,9 @@ int parse_map_blob_id(std::string_view id) noexcept {
   if (!id.starts_with(kPrefix) || id.size() == kPrefix.size() || id.size() > kPrefix.size() + 9) {
     return -1;
   }
+  id.remove_prefix(kPrefix.size());  // noexcept, unlike substr() (clang-tidy bugprone-exception-escape)
   int value = 0;
-  for (const char c : id.substr(kPrefix.size())) {
+  for (const char c : id) {
     if (c < '0' || c > '9') {
       return -1;
     }
