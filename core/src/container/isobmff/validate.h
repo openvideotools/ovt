@@ -29,7 +29,9 @@ enum class ValidationLevel : uint8_t { Quick, Standard, Deep };
 // are appended to the diagnostics of the box they describe (a missing child goes to its parent, with the span of the
 // parent's header). Idempotent: a finding already on the node, with the same code and message, is not added again.
 // A subtree with a walk error (CNT-0102..CNT-0110, CNT-0111) is not checked for missing boxes: its children are cut
-// short, so a missing box there is a consequence, not a finding. Returns the number of diagnostics added.
+// short, so a missing box there is a consequence, not a finding. Above `quick` it also runs the per-track header rules
+// on each `tkhd` (WI-1.224e): CNT-1033 (tkhd/mdhd durations), CNT-1034 (presentation size against the sample entry)
+// and CNT-1035 (no track_in_movie for a video/audio track). Returns the number of diagnostics added.
 // Appends the registry diagnostic `code` with `message` to `n` (span: its header). False, and nothing added, when the
 // node already holds the same code with the same message.
 bool add_finding(fb::BoxNodeT& n, DiagCode code, std::string message);

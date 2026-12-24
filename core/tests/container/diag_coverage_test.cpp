@@ -21,9 +21,11 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "container/diagnostics.h"
@@ -312,8 +314,10 @@ TEST_CASE("diag_coverage: the uncorrupted base file raises no error at the Stand
   }
 }
 
-TEST_CASE("diag_coverage: no clean ISOBMFF corpus file raises an Error at the Standard level",
-          "[container][isobmff][diag_coverage][needs-corpus][fast]") {
+// Calls `check(entry, codes)` for every fetched non-synthetic ISOBMFF/HEIF corpus file of the fast and container-smoke
+// lanes (the files a valid-file rule is checked against); returns how many were checked.
+template <typename Check>
+size_t for_each_clean_isobmff(Check check) {
   const std::filesystem::path root(OVT_TEST_SOURCE_DIR);
   std::ifstream in(root / "tests/corpora/manifest.json");
   REQUIRE(in.good());
@@ -337,18 +341,27 @@ TEST_CASE("diag_coverage: no clean ISOBMFF corpus file raises an Error at the St
       continue;
     }
     CAPTURE(id);
-    for (const auto& code : emitted_codes(*path)) {
-      if (!code.starts_with("CNT-")) {
-        continue;  // syntax-module findings copied onto a box (SYN-*) are chapter 7's, not the container's
-      }
-      CAPTURE(code);
-      const auto* info = ovt::container::diag(code);
-      REQUIRE(info != nullptr);
-      CHECK(info->severity != ovt::container::Severity::Error);
-      CHECK(info->severity != ovt::container::Severity::Fatal);
-    }
+    check(entry, emitted_codes(*path));
     ++checked;
   }
+  return checked;
+}
+
+TEST_CASE("diag_coverage: no clean ISOBMFF corpus file raises an Error at the Standard level",
+          "[container][isobmff][diag_coverage][needs-corpus][fast]") {
+  const size_t checked =
+      for_each_clean_isobmff([](const nlohmann::json& /*entry*/, const std::set<std::string>& codes) {
+        for (const auto& code : codes) {
+          if (!code.starts_with("CNT-")) {
+            continue;  // syntax-module findings copied onto a box (SYN-*) are chapter 7's, not the container's
+          }
+          CAPTURE(code);
+          const auto* info = ovt::container::diag(code);
+          REQUIRE(info != nullptr);
+          CHECK(info->severity != ovt::container::Severity::Error);
+          CHECK(info->severity != ovt::container::Severity::Fatal);
+        }
+      });
   if (checked == 0) {
     SKIP("no ISOBMFF corpus file fetched (tools/fetch_corpora.py --tags container-smoke)");
   }
@@ -431,4 +444,156 @@ TEST_CASE("diag_coverage: WI-1.224d AT2 a fragment sample outside every mdat is 
   CHECK(codes.contains("CNT-4021"));
   CHECK_FALSE(codes.contains("CNT-2017"));
   CHECK_FALSE(layout_findings(bytes).contains("CNT-2017"));
+}
+
+// ---- WI-1.224e: the edges of the new emitters, on committed files with one field patched -------------------------
+
+std::vector<uint8_t> broken_bytes(std::string_view name) {
+  return read_file(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "tests/corpora/synthetic/isobmff-broken" / name);
+}
+
+// The offset of the type field of the first box `fourcc` in `bytes` (the base files hold one of each).
+size_t type_at(const std::vector<uint8_t>& bytes, std::string_view fourcc) {
+  const auto it = std::search(bytes.begin(), bytes.end(), fourcc.begin(), fourcc.end());
+  REQUIRE(it != bytes.end());
+  return static_cast<size_t>(it - bytes.begin());
+}
+
+void put(std::vector<uint8_t>& bytes, size_t at, std::string_view value) {
+  REQUIRE(at + value.size() <= bytes.size());
+  std::ranges::copy(value, bytes.begin() + static_cast<std::ptrdiff_t>(at));
+}
+
+void put32(std::vector<uint8_t>& bytes, size_t at, uint32_t v) {
+  const std::array<char, 4> be = {static_cast<char>(v >> 24U), static_cast<char>(v >> 16U), static_cast<char>(v >> 8U),
+                                  static_cast<char>(v)};
+  put(bytes, at, std::string_view(be.data(), be.size()));
+}
+
+TEST_CASE("diag_coverage: WI-1.224e CNT-1033 allows tkhd and mdhd to differ by one sample duration",
+          "[container][isobmff][diag_coverage][fast]") {
+  // mdhd: 30 000 ticks at 30 000 Hz (1 s); one sample lasts 1000 ticks (33.3 ms); tkhd is in milliseconds.
+  auto bytes = broken_bytes("tkhd_mdhd_duration.mp4");
+  CHECK(emitted_codes(bytes).contains("CNT-1033"));
+  const size_t duration = type_at(bytes, "tkhd") + 4 + 4 + 16;  // after version/flags and four 32-bit fields
+  put32(bytes, duration, 1033);
+  CHECK_FALSE(emitted_codes(bytes).contains("CNT-1033"));
+  put32(bytes, duration, 1034);
+  CHECK(emitted_codes(bytes).contains("CNT-1033"));
+  put32(bytes, duration, 0xFFFFFFFFU);  // all ones: duration unknown
+  CHECK_FALSE(emitted_codes(bytes).contains("CNT-1033"));
+}
+
+TEST_CASE("diag_coverage: WI-1.224e CNT-1035 is a rule for video and audio tracks only",
+          "[container][isobmff][diag_coverage][fast]") {
+  auto bytes = broken_bytes("tkhd_not_in_movie.mp4");
+  CHECK(emitted_codes(bytes).contains("CNT-1035"));
+  const size_t handler = type_at(bytes, "hdlr") + 4 + 4 + 4;  // after version/flags and pre_defined
+  put(bytes, handler, "soun");
+  CHECK(emitted_codes(bytes).contains("CNT-1035"));
+  put(bytes, handler, "meta");
+  CHECK_FALSE(emitted_codes(bytes).contains("CNT-1035"));
+}
+
+// CNT-2032 findings of the first track: in its fragment timeline and in its fragment-extended sample table.
+std::pair<size_t, size_t> zero_duration_findings(const std::vector<uint8_t>& bytes) {
+  const ovt::io::MemoryFile file(bytes);
+  const auto r = iso::walk(file);
+  ovt::jobs::Cancel cancel;
+  const auto tracks = iso::build_tracks(file, r.top_level);
+  REQUIRE(!tracks.empty());
+  auto table = iso::expand_sample_table(file, *iso::find_trak(r.top_level, 0), cancel);
+  auto built =
+      iso::build_fragments(file, r.top_level, iso::fragment_track_input(file, r.top_level, *tracks[0], *table), cancel);
+  const auto count = [](const auto& diagnostics) {
+    return static_cast<size_t>(std::ranges::count_if(diagnostics, [](const auto& d) { return d->code == "CNT-2032"; }));
+  };
+  const size_t timeline = count(built.timeline.diagnostics);
+  iso::append_fragment_samples(*table, built.timeline, std::move(built.samples));
+  return {timeline, count(table->diagnostics)};
+}
+
+constexpr std::string_view kTrun = "trun";
+
+TEST_CASE("diag_coverage: WI-1.224e CNT-2032 is one finding per video track and spares a zero last sample",
+          "[container][isobmff][diag_coverage][fast]") {
+  auto bytes = broken_bytes("frag_zero_duration.mp4");
+  CHECK(zero_duration_findings(bytes) == std::pair<size_t, size_t>{1, 1});
+  // Each traf's trun: count and data_offset, then 15 (duration, size) rows; the second sample lasts 0, the third 2000.
+  std::vector<size_t> truns;
+  for (size_t at = type_at(bytes, "trun"); at != std::string_view::npos;) {
+    truns.push_back(at + 4 + 4 + 8);
+    const auto next =
+        std::search(bytes.begin() + static_cast<std::ptrdiff_t>(at + 4), bytes.end(), kTrun.begin(), kTrun.end());
+    at = next == bytes.end() ? std::string_view::npos : static_cast<size_t>(next - bytes.begin());
+  }
+  REQUIRE(truns.size() == 2);
+  for (const size_t rows : truns) {
+    put32(bytes, rows + 8, 1000);
+    put32(bytes, rows + 16, 1000);
+  }
+  CHECK(zero_duration_findings(bytes) == std::pair<size_t, size_t>{0, 0});
+  // The last sample of the track may last 0: no sample follows it.
+  put32(bytes, truns.back() + size_t{14} * 8, 0);
+  CHECK(zero_duration_findings(bytes) == std::pair<size_t, size_t>{0, 0});
+  // A non-video track is not checked.
+  auto audio = broken_bytes("frag_zero_duration.mp4");
+  put(audio, type_at(audio, "hdlr") + 4 + 4 + 4, "soun");
+  CHECK(zero_duration_findings(audio).first == 0);
+}
+
+TEST_CASE("diag_coverage: WI-1.224e a zero stts delta of a moov sample is CNT-2001 and not CNT-2032",
+          "[container][isobmff][diag_coverage][fast]") {
+  const auto codes = emitted_codes(broken_bytes("stts_zero_delta.mp4"));
+  CHECK(codes.contains("CNT-2001"));
+  CHECK_FALSE(codes.contains("CNT-2032"));
+}
+
+TEST_CASE("diag_coverage: WI-1.224e CNT-2033 needs a first presented CTS other than 0",
+          "[container][isobmff][diag_coverage][fast]") {
+  auto bytes = broken_bytes("ctts_late_start.mp4");
+  CHECK(emitted_codes(bytes).contains("CNT-2033"));
+  put32(bytes, type_at(bytes, "ctts") + 4 + 4 + 4 + 4, 0);  // the offset of the single (30, 1000) run
+  CHECK_FALSE(emitted_codes(bytes).contains("CNT-2033"));
+}
+
+TEST_CASE("diag_coverage: WI-1.224e CNT-6013 needs an all-zero KID of a protected track",
+          "[container][isobmff][diag_coverage][fast]") {
+  const auto bytes = broken_bytes("tenc_zero_kid.mp4");
+  CHECK(emitted_codes(bytes).contains("CNT-6013"));
+  const size_t tenc = type_at(bytes, "tenc");
+  auto kid = bytes;
+  put(kid, tenc + 4 + 4 + 2 + 2 + 15, "\x01");  // the last KID byte
+  CHECK_FALSE(emitted_codes(kid).contains("CNT-6013"));
+  auto unprotected = bytes;
+  put(unprotected, tenc + 4 + 4 + 2, std::string_view("\0", 1));  // default_isProtected 0
+  CHECK_FALSE(emitted_codes(unprotected).contains("CNT-6013"));
+}
+
+TEST_CASE("diag_coverage: WI-1.224e PIFF signalling alone is not CNT-6011",
+          "[container][isobmff][diag_coverage][fast]") {
+  const auto codes = emitted_codes(broken_bytes("piff_tenc.mp4"));
+  CHECK(codes.contains("CNT-6010"));
+  CHECK_FALSE(codes.contains("CNT-6011"));
+}
+
+TEST_CASE("diag_coverage: WI-1.224e no clean ISOBMFF corpus file raises a new Warning it does not declare",
+          "[container][isobmff][diag_coverage][needs-corpus][fast]") {
+  // The Warning rows of WI-1.224e part a: a valid file that hits one lists it in its manifest `expected.diagnostics`
+  // (the Info rows describe valid files: CNT-1034 anamorphic presentation, CNT-1035 a track not marked in the movie,
+  // as MPEG conformance files write it, #1475, CNT-6011 dual PIFF/CENC signalling).
+  static constexpr std::array<std::string_view, 6> kNew = {"CNT-1031", "CNT-1033", "CNT-2032",
+                                                           "CNT-2033", "CNT-6012", "CNT-6013"};
+  const size_t checked = for_each_clean_isobmff([&](const nlohmann::json& entry, const std::set<std::string>& codes) {
+    const auto& declared =
+        entry.value("expected", nlohmann::json::object()).value("diagnostics", nlohmann::json::array());
+    for (const std::string_view code : kNew) {
+      CAPTURE(code);
+      CHECK((!codes.contains(std::string(code)) ||
+             std::find(declared.begin(), declared.end(), std::string(code)) != declared.end()));
+    }
+  });
+  if (checked == 0) {
+    SKIP("no ISOBMFF corpus file fetched (tools/fetch_corpora.py --tags container-smoke)");
+  }
 }

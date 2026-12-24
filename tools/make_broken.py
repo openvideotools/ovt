@@ -148,6 +148,8 @@ class Tweak:
     pre_defined: int = -1  # the last field of VisualSampleEntry
     stsd_count: int = 1  # stsd.entry_count (one entry is written)
     matrix_a: int = 0x10000  # tkhd.matrix[0]
+    tkhd_flags: int = 3  # track_enabled | track_in_movie
+    tkhd_size: tuple[int, int] | None = None  # tkhd.width/height in pixels (default: the sample entry's W x H)
     tkhd_duration: int = SAMPLES * 1000 // 30  # movie timescale 1000: 1 s
     mdhd_timescale: int = 30000
     mdia_extra: bytes = b""  # boxes after minf in mdia
@@ -220,12 +222,12 @@ def trak(
     tkhd = full(
         b"tkhd",
         0,
-        3,
+        tw.tkhd_flags,
         struct.pack(">IIIII", 0, 0, track_id, 0, tw.tkhd_duration),
         bytes(8),
         struct.pack(">hhhH", 0, 0, 0, 0),
         struct.pack(">9I", tw.matrix_a, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000),
-        struct.pack(">II", W << 16, H << 16),
+        struct.pack(">II", *((v << 16) for v in (tw.tkhd_size or (W, H)))),
         tkhd_extra,
     )
     mdhd = full(b"mdhd", 0, 0, struct.pack(">IIIIHH", 0, 0, tw.mdhd_timescale, SAMPLES * 1000, 0x55C4, 0))
@@ -453,6 +455,7 @@ class Frag:
     traf_extra: bytes = b""  # boxes after trun in each traf
     empty_trun: bool = False  # a second trun with sample_count 0 in each traf
     overlap: int = 0  # the first traf as two truns, the second starting this many bytes before the first ends
+    durations: tuple[int, ...] = ()  # sample_duration of the first samples of each traf (the rest last 1000)
     other_traf: bool = False  # a second traf (track 2, no samples) after track 1's in each moof
     base_offset: bool = False  # tfhd base_data_offset = the moof's offset (flag 0x000001)
     styp: tuple[bytes, ...] = ()  # an styp with this major brand before each moof
@@ -489,9 +492,9 @@ def frag_file(f: Frag) -> bytes:
             head += struct.pack(">i", data_offset + (f.offset_delta if k == f.fragments - 1 else 0))
         if f.trun_flags & 0x004:
             head += struct.pack(">I", f.first_flags or 0)
-        row = struct.pack(">I", 1000) if f.trun_flags & 0x100 else b""
-        row += (struct.pack(">I", SAMPLE_SIZE) if f.trun_flags & 0x200 else b"") + f.trun_extra
-        rows = [row] * n
+        tail = (struct.pack(">I", SAMPLE_SIZE) if f.trun_flags & 0x200 else b"") + f.trun_extra
+        durations = [f.durations[i] if i < len(f.durations) else 1000 for i in range(n)]
+        rows = [(struct.pack(">I", d) if f.trun_flags & 0x100 else b"") + tail for d in durations]
         truns = [full(b"trun", 0, f.trun_flags, head, *rows)]
         if f.overlap and k == 0:  # two halves; the mdat is `overlap` bytes shorter, so every byte is still referenced
             half, second = n // 2, data_offset + (n // 2) * SAMPLE_SIZE - f.overlap
@@ -851,11 +854,12 @@ CODE_MODES |= {
 KID = bytes(range(1, 17))
 PIFF_TENC = bytes.fromhex("8974dbce7be74c5184f97148f9882554")
 WIDEVINE = bytes.fromhex("edef8ba979d64acea3c827dcd51d21ed")
+PIFF_TENC_BOX = box(b"uuid", PIFF_TENC, struct.pack(">I", 0), b"\0\0\x01\x08", KID)  # AES-CTR, 8-byte IVs
 
 
-def tenc(iv_size: int = 8, protected: int = 1, pattern: int | None = None) -> bytes:
+def tenc(iv_size: int = 8, protected: int = 1, pattern: int | None = None, kid: bytes = KID) -> bytes:
     """A `tenc` (23001-7 §8.2): v0, or v1 with the crypt:skip ``pattern`` byte (cbcs)."""
-    head = bytes([0, pattern or 0, protected, iv_size]) + KID
+    head = bytes([0, pattern or 0, protected, iv_size]) + kid
     return full(
         b"tenc", 0 if pattern is None else 1, 0, head, bytes([16]) + bytes(16) if protected and not iv_size else b""
     )
@@ -899,15 +903,35 @@ CODE_MODES |= {
     "frag-elst-media-time": ("CNT-3010", Frag(edts=elst((800, 5000, 1)), tw=Tweak(tkhd_duration=800))),
     # part 2's file, now an encrypted track: a senc without the tenc of its track also raises CNT-6001 and CNT-6015
     "saio-not-senc": ("CNT-6005", cenc(traf=senc() + full(b"saio", 0, 0, struct.pack(">II", 1, 0)))),
-    "piff-tenc": (
-        "CNT-6010",
-        cenc(entry_sinf=sinf(b"piff", box(b"uuid", PIFF_TENC, struct.pack(">I", 0), b"\0\0\x01\x08", KID))),
-    ),
+    "piff-tenc": ("CNT-6010", cenc(entry_sinf=sinf(b"piff", PIFF_TENC_BOX))),
 }
 
 # WI-1.224d: the sample-layout check over fragment samples (§8.4.1 step 6): two truns of the first traf whose data
 # ranges overlap by 100 bytes.
 CODE_MODES |= {"frag-samples-overlap": ("CNT-2016", Frag(overlap=100))}
+
+# WI-1.224e part a: the §8.5 rows that had no emitter. CNT-1031 (hdlr decoder), CNT-1033..1035 (validation driver,
+# Standard level), CNT-2032 (fragment part, SPEC-ASSUMPTION(#1473)), CNT-2033 (sample table expansion) and
+# CNT-6011..6013 (CENC map and tenc decoder).
+CODE_MODES |= {
+    # in a moov `meta`, so the trak keeps its video handler (a sample entry is read by its track's handler)
+    "hdlr-unknown-handler": (
+        "CNT-1031",
+        Tweak(moov_extra=full(b"meta", 0, 0, full(b"hdlr", 0, 0, b"\0\0\0\0zzzz", bytes(12), b"\0"))),
+    ),
+    "tkhd-mdhd-duration": ("CNT-1033", Tweak(tkhd_duration=2 * SAMPLES * 1000 // 30)),
+    "tkhd-size-scaled": ("CNT-1034", Tweak(tkhd_size=(2 * W, H))),
+    "tkhd-not-in-movie": ("CNT-1035", Tweak(tkhd_flags=1)),
+    # the second sample lasts 0 ticks and the third 2000, so each traf still spans what the next tfdt says
+    "frag-zero-duration": ("CNT-2032", Frag(durations=(1000, 0, 2000))),
+    "ctts-late-start": (
+        "CNT-2033",
+        Tweak(stbl_extra=(full(b"ctts", 0, 0, struct.pack(">I", 1), struct.pack(">II", SAMPLES, 1000)),)),
+    ),
+    "piff-and-cenc": ("CNT-6011", cenc(entry_sinf=sinf(schi=tenc() + PIFF_TENC_BOX))),
+    "encv-no-sinf": ("CNT-6012", cenc(entry_sinf=b"", traf=b"")),
+    "tenc-zero-kid": ("CNT-6013", cenc(entry_sinf=sinf(schi=tenc(kid=bytes(16))))),
+}
 
 # Second codes that are part of the defect itself (WI-1.224c part 3: the part-3 files raise nothing else at Info
 # or above, diag_coverage_test.cpp checks this).
@@ -915,7 +939,7 @@ ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
     # without data_offset the samples start at the moof, outside the mdat, which no trun references then
     "trun-no-data-offset": ("CNT-4021", "CNT-4022"),
     # with no duration default every sample lasts 0: the next tfdt is a gap
-    "trun-no-defaults": ("CNT-4020",),
+    "trun-no-defaults": ("CNT-4020", "CNT-2032"),
     # a version-0 sgpd of an unknown type has no entry length: its entry bytes are left unparsed
     "sgpd-v0-unknown": ("CNT-1005",),
     # with no tfdt the DTS is inferred by continuity
@@ -929,6 +953,8 @@ ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
     "cenc-iv-size-unknown": ("CNT-6015",),
     # an emsg after the moof is also a moof not followed by its mdat
     "cmff-emsg-after-moof": ("CNT-4004",),
+    # the PIFF TrackEncryptionBox next to the CENC tenc is also a PIFF box
+    "piff-and-cenc": ("CNT-6010",),
 }
 
 
