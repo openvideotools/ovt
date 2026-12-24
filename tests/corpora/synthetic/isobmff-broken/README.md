@@ -152,8 +152,7 @@ regenerate a file with the command in the table (the output is byte-for-byte rep
 The files of the third table (WI-1.224c part 5) each break one rule of the HDR summary of §8.4.6, which
 `diag_coverage_test.cpp` runs on the `hdr_*.mp4` files only (the other files have no `colr`, so each would raise
 `CNT-5007`), or one item rule of §8.3.6 or MIAF (§8.4.5). The `heif_*.mp4` files are a `mif1`/`miaf` image built
-from the `Heif` description of `tools/make_broken.py`. Each file raises its code and nothing else. `CNT-5022` has
-no file yet: a `dvh1` entry also raises `CNT-1013` until the box registry lists `dvh1` as a parent of `hvcC` (#1437).
+from the `Heif` description of `tools/make_broken.py`. Each file raises its code and nothing else.
 
 | File | `tools/make_broken.py` arguments | Expected code |
 |---|---|---|
@@ -168,6 +167,7 @@ no file yet: a `dvh1` entry also raises `CNT-1013` until the box registry lists 
 | `hdr_dovi_no_rpu.mp4` | `--hdr-dovi-no-rpu` (an `hvc1` PQ file with a `dvvC` (profile 8) and no RPU in its samples) | `CNT-5011` |
 | `hdr_pq_no_static.mp4` | `--hdr-pq-no-static` (an `avc1` file whose `colr` says PQ, with no `mdcv`, `clli` or SEI 137/144) | `CNT-5012` |
 | `hdr_dovi_compat_sdr.mp4` | `--hdr-dovi-compat-sdr` (an `hvc1` file with RPUs and a `dvvC` whose `bl_signal_compatibility_id` 1 (HDR10) contradicts its BT.709 `colr`) | `CNT-5021` |
+| `hdr_dvh1_compat.mp4` | `--hdr-dvh1-compat` (a `dvh1` entry, not cross-compatible, whose `dvcC` says `bl_signal_compatibility_id` 1) | `CNT-5022` |
 | `heif_iinf_count.mp4` | `--heif-iinf-count` (an `iinf` whose `entry_count` is 2 over one `infe`) | `CNT-8001` |
 | `heif_iloc_size.mp4` | `--heif-iloc-size` (an `iloc` whose `offset_size` and `length_size` are 2) | `CNT-8002` |
 | `heif_iloc_beyond_eof.mp4` | `--heif-iloc-beyond-eof` (an `iloc` extent that starts 4096 bytes past the `mdat` payload) | `CNT-8003` |

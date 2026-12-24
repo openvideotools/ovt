@@ -625,6 +625,8 @@
       {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--heif-imir-before-irot", "-o", "heif_imir_before_irot.mp4"]}]},
     {"recipe": "72", "id": "syn_mp4_broken_heif_no_colr", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-8014"]}, "files": ["heif_no_colr.mp4"], "aliases": ["heif_no_colr.mp4"], "steps": [
       {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--heif-no-colr", "-o", "heif_no_colr.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_hdr_dvh1_compat", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-5022"]}, "files": ["hdr_dvh1_compat.mp4"], "aliases": ["hdr_dvh1_compat.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--hdr-dvh1-compat", "-o", "hdr_dvh1_compat.mp4"]}]},
     {"recipe": "73", "id": "syn_pat_pq_patches_1000", "features": ["patterns"], "tags": ["fast", "patterns"], "files": ["pq_patches_1000.mp4", "pq_patches_1000.expected.json"], "aliases": ["pq_patches_1000.mp4"], "note": "generator delivered by chapter 10 WI-1.413", "steps": [
       {"cmd": ["{python}", "{repo}/tools/gen_hdr_patterns.py", "--only", "pq_patches_1000", "--out", ".", "--no-manifest"]}]},
     {"recipe": "73", "id": "syn_pat_hlg_patches", "features": ["patterns"], "tags": ["fast", "patterns"], "files": ["hlg_patches.mp4", "hlg_patches.expected.json"], "aliases": ["hlg_patches.mp4"], "note": "generator delivered by chapter 10 WI-1.413", "steps": [

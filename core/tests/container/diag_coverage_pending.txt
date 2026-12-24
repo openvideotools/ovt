@@ -18,7 +18,6 @@ CNT-6007
 CNT-6008
 CNT-6015
 CNT-6010
-CNT-5022  # a DV-only entry (dvh1) also raises CNT-1013 until the registry lists it as hvcC's parent (#1437)
 CNT-7004
 CNT-7008
 CNT-7009

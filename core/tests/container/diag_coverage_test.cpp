@@ -110,9 +110,9 @@ std::vector<uint8_t> read_file(const std::filesystem::path& path) {
   return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-// A broken file named hls_*.mp4 is checked as an HLS segment (BrandOptions::hls_context: CNT-7040, CNT-7041); one
-// named hdr_*.mp4 also gets the HDR summary (CNT-50xx). The other files carry no colr, so the summary would add
-// CNT-5007 to each of them.
+// Two file-name conventions under isobmff-broken/: hls_*.mp4 is checked as an HLS segment (BrandOptions::hls_context,
+// CNT-7040/7041) and hdr_*.mp4 also gets the HDR summary (CNT-50xx), which the other files, having no colr, would
+// fail with CNT-5007.
 std::set<std::string> emitted_codes(const std::filesystem::path& path) {
   const bool broken = path.parent_path().filename() == "isobmff-broken";
   const std::string name = path.filename().string();
