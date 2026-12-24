@@ -241,7 +241,7 @@ if(OVT_BUILD_TESTS)
           LABELS
           "fast;cli;needs-corpus"
           ENVIRONMENT
-          "OVT_CLI=$<TARGET_FILE:ovt_cli>;OVT_DECODE_MD5_RUN=$<TARGET_FILE:ovt_decode_md5_run>;OVT_CORPORA_DIR_DEFAULT=${OVT_CORPORA_DIR}"
+          "OVT_CLI=$<TARGET_FILE:ovt_cli>;OVT_DECODE_MD5_RUN=$<TARGET_FILE:ovt_decode_md5_run>;OVT_CORPORA_DIR_DEFAULT=${OVT_CORPORA_DIR};OVT_TEST_DIAGNOSTICS_DIR=${CMAKE_BINARY_DIR}/test-diagnostics"
       )
     elseif(DEFINED ENV{CI})
       # CI installs tools/requirements-test.txt (setup-ovt), so a missing pytest there is a setup fault that would

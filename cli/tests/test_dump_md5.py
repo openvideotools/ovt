@@ -17,7 +17,9 @@ Y4M `ovt dump` writes), and `--no-film-grain` changes the hashes of the AOM film
 WI-1.507a's cli_dump_md5_vs_ffmpeg compares one stream with `ffmpeg -f framemd5`; this file compares the CLI with
 the library reference run over the whole fast `md5` set, so the two do not overlap.
 
-An entry whose stream is not in the cache is skipped; OVT_REQUIRE_CORPORA=1 turns that into a failure.
+An entry whose stream is not in the cache is skipped; OVT_REQUIRE_CORPORA=1 turns that into a failure. When the first
+comparison of an entry mismatches, the test still fails, after rerunning the decodes for its report
+(dump_md5_diagnose.py, #1427); the report goes to OVT_TEST_DIAGNOSTICS_DIR when set.
 """
 
 from __future__ import annotations
@@ -25,11 +27,20 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import re
 import subprocess
 from pathlib import Path
 
 import pytest
+from dump_md5_diagnose import (
+    DumpRun,
+    FirstRun,
+    Geometry,
+    check_first_run,
+    damage_map,
+    diagnose,
+    read_y4m_pictures,
+    y4m_geometry,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 MANIFEST = ROOT / "tests" / "corpora" / "manifest.json"
@@ -88,39 +99,55 @@ def run(args: list[str | Path]) -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(a) for a in args], capture_output=True, text=True, timeout=600, check=False)
 
 
-def reference(corpus_id: str, tmp: Path) -> tuple[dict[int, str], str, bool]:
+def library_list(corpus_id: str, tmp: Path) -> tuple[subprocess.CompletedProcess[str], dict[int, str], str, int]:
     """`ovt_decode_md5_run --list`: `<md5>  <decode_index>` per picture, then the sequence MD5.
 
-    The flag is true when the library decode returned OVT_E_CORRUPT (no picture came out); the suite counts that as
-    equal only for a stream this libavcodec cannot decode either, e.g. 12-bit luma with 8-bit chroma.
+    Returns the run, the MD5 per decode_index, the sequence MD5 and the number of picture lines ({}, "", 0 if none).
     """
     listing = tmp / "reference.txt"
+    listing.unlink(missing_ok=True)
     r = run([tool("OVT_DECODE_MD5_RUN"), "--corpus", corpus_id, "--list", listing])
+    if not listing.is_file():
+        return r, {}, "", 0
+    *pairs, sequence = listing.read_text(encoding="utf-8").split()
+    return r, {int(pairs[i + 1]): pairs[i] for i in range(0, len(pairs), 2)}, sequence, len(pairs) // 2
+
+
+def reference(corpus_id: str, tmp: Path) -> tuple[dict[int, str], str, bool]:
+    """The library reference of an entry, and whether its decode returned OVT_E_CORRUPT (no picture came out).
+
+    The suite counts a corrupt decode as equal only for a stream this libavcodec cannot decode either, e.g. 12-bit luma
+    with 8-bit chroma.
+    """
+    r, frames, sequence, lines = library_list(corpus_id, tmp)
     if r.returncode == SKIP:
         pytest.skip(f"ovt_decode_md5_run skipped {corpus_id}: {r.stdout.strip()}")
     # Exit 1 is a mismatch with the package hash, which decode_md5_<id> reports; the list is written before it.
-    assert listing.is_file(), r.stdout + r.stderr
-    lines = listing.read_text(encoding="utf-8").split()
-    *pairs, sequence = lines
-    frames = {int(pairs[i + 1]): pairs[i] for i in range(0, len(pairs), 2)}
-    assert len(frames) * 2 == len(pairs), "duplicate decode_index in the reference list"
+    assert sequence, r.stdout + r.stderr
+    assert len(frames) == lines, "duplicate decode_index in the reference list"
     corrupt = "returned OVT_E_CORRUPT" in r.stdout
     # The suite counts a corrupt decode as equal only when FFmpeg decodes nothing either; exit 0 is that verdict.
     assert not corrupt or r.returncode == 0, r.stdout
     return frames, sequence, corrupt
 
 
-def dump_text(path: Path, *extra: str) -> tuple[Frames, str]:
-    r = run([tool("OVT_CLI"), "dump", path, "--md5", "--format", "text", *extra])
-    assert r.returncode == 0, r.stderr
+def md5_lines(text: str) -> tuple[Frames, str]:
+    """The `<display_index>,<decode_index>,<md5>` lines and the `sequence,<md5>` digest of `ovt dump --md5` text."""
     frames: Frames = []
     sequence = ""
-    for line in r.stdout.splitlines():
+    for line in text.splitlines():
         fields = line.split(",")
         if fields[0] == "sequence":
             sequence = fields[1]
         elif len(fields) == 3:
             frames.append((int(fields[0]), int(fields[1]), fields[2]))
+    return frames, sequence
+
+
+def dump_text(path: Path, *extra: str) -> tuple[Frames, str]:
+    r = run([tool("OVT_CLI"), "dump", path, "--md5", "--format", "text", *extra])
+    assert r.returncode == 0, r.stderr
+    frames, sequence = md5_lines(r.stdout)
     assert sequence, r.stdout
     return frames, sequence
 
@@ -128,7 +155,11 @@ def dump_text(path: Path, *extra: str) -> tuple[Frames, str]:
 def dump_json(path: Path) -> tuple[Frames, str]:
     r = run([tool("OVT_CLI"), "dump", path, "--md5", "--format", "json"])
     assert r.returncode == 0, r.stderr
-    output = json.loads(r.stdout)["result"]["outputs"][0]
+    return parse_json(r.stdout)
+
+
+def parse_json(text: str) -> tuple[Frames, str]:
+    output = json.loads(text)["result"]["outputs"][0]
     frames = [(h["frame"].get("display_index", 0), h["frame"].get("decode_index", 0), h["md5"]) for h in output["md5"]]
     return frames, output["sequence_md5"]
 
@@ -152,25 +183,103 @@ def test_dump_md5_equals_reference(corpus_id: str, tmp_path: Path) -> None:
     frames, sequence = dump_text(path)
     got = {decode: md5 for _, decode, md5 in frames}
     assert len(got) == len(frames), "duplicate decode_index in ovt dump --md5"
-    # AT1: matched by decode_index, then the sequence digest.
-    assert got == want
-    assert sequence == want_sequence
-    # AT2: the json output normalises to the text output.
-    assert dump_json(path) == (frames, sequence)
+    json_frames, json_sequence = dump_json(path)
+    # AT1: matched by decode_index, then the sequence digest. AT2: the json output normalises to the text output.
+    first = FirstRun(
+        want=want,
+        want_sequence=want_sequence,
+        text=got,
+        text_sequence=sequence,
+        json={decode: md5 for _, decode, md5 in json_frames},
+        json_sequence=json_sequence,
+        text_order=[(display, decode) for display, decode, _ in frames],
+        json_order=[(display, decode) for display, decode, _ in json_frames],
+    )
+    out_dir = Path(os.environ.get("OVT_TEST_DIAGNOSTICS_DIR") or tmp_path / "diagnostics")
+    versions = run([tool("OVT_CLI"), "--version"]).stdout if first.problems() else ""
+    check_first_run(
+        corpus_id,
+        first,
+        lambda: rerun_library(corpus_id, tmp_path),
+        lambda fmt, wanted: rerun_dump(path, fmt, wanted, tmp_path),
+        out_dir,
+        versions,
+    )
     COMPARED.add(corpus_id)
+
+
+def rerun_library(corpus_id: str, tmp: Path) -> dict[int, str] | str:
+    r, frames, _, _ = library_list(corpus_id, tmp)
+    return frames or f"no list (exit {r.returncode})"
+
+
+def rerun_dump(path: Path, fmt: str, wanted: list[int], tmp: Path) -> DumpRun:
+    """`ovt dump --md5` again; the text run also writes the pictures and keeps those whose decode_index is wanted."""
+    if fmt == "json":
+        r = run([tool("OVT_CLI"), "dump", path, "--md5", "--format", "json"])
+        if r.returncode != 0:
+            return DumpRun({}, error=f"exit {r.returncode}")
+        frames, _ = parse_json(r.stdout)
+        return DumpRun({decode: md5 for _, decode, md5 in frames})
+    y4m, listing = tmp / "rerun.y4m", tmp / "rerun.md5"
+    r = run([tool("OVT_CLI"), "dump", path, "--md5", "--md5-file", listing, "-o", y4m])
+    try:
+        if r.returncode != 0 or not listing.is_file():
+            return DumpRun({}, error=f"exit {r.returncode}")
+        frames, _ = md5_lines(listing.read_text(encoding="utf-8"))
+        positions = {decode: i for i, (_, decode, _) in enumerate(frames) if decode in wanted}
+        geometry, pictures = read_y4m_pictures(y4m, positions)
+        return DumpRun({decode: md5 for _, decode, md5 in frames}, pictures, geometry)
+    finally:
+        y4m.unlink(missing_ok=True)  # a 1080p stream is ~3 MB a picture
+
+
+def test_diagnose_fails_when_only_the_first_run_mismatched(tmp_path: Path) -> None:
+    """The failure path itself (#1427): a first mismatch fails even when every rerun agrees with the reference."""
+    want = {0: "a" * 32, 1: "b" * 32}
+    bad = {0: "a" * 32, 1: "c" * 32}
+    order = [(0, 0), (1, 1)]
+    first = FirstRun(want, "s", want, "s", bad, "t", order, order)  # the json run had one wrong picture
+    g = Geometry(8, 8, "420", 1)
+    with pytest.raises(pytest.fail.Exception) as failed:
+        check_first_run("id", first, lambda: dict(want), lambda fmt, wanted: DumpRun(dict(want), {}, g), tmp_path)
+    message = str(failed.value)
+    assert "json vs text: decode_index [1]" in message
+    assert "every rerun agrees with the reference" in message
+    record = json.loads((tmp_path / "id.diagnose.json").read_text(encoding="utf-8"))
+    assert [p["decode_index"] for p in record["pictures"]] == [1]
+    # And a clean first run passes without calling the reruns.
+    check_first_run("id", FirstRun(want, "s", want, "s", want, "s", order, order), pytest.fail, pytest.fail, tmp_path)
+
+
+def test_diagnose_maps_the_damage_between_a_right_and_a_wrong_copy(tmp_path: Path) -> None:
+    g = Geometry(128, 128, "420", 1)
+    good = bytes(g.frame_size())
+    damaged = bytearray(good)
+    damaged[10 * 128 + 70] = 9  # luma (70, 10): block (1, 0)
+    damaged[128 * 128 + 40 * 64 + 40] = 3  # Cb (40, 40): luma block (1, 1)
+    assert [p.get("blocks") for p in damage_map(good, bytes(damaged), g)] == [[[1, 0]], [[1, 1]], None]
+    want = {5: "r" * 32}
+    first = FirstRun(want, "s", {5: "w" * 32}, "s", {5: "w" * 32}, "s", [(5, 5)], [(5, 5)])
+    copies = iter([DumpRun(dict(want), {5: good}, g), DumpRun({5: "w" * 32}, {5: bytes(damaged)}, g)])
+    report = diagnose("id", first, lambda: dict(want), lambda fmt, wanted: next(copies, DumpRun(dict(want))), tmp_path)
+    assert "a rerun disagrees with the reference too" in report
+    damage = json.loads((tmp_path / "id.decode5.damage.json").read_text(encoding="utf-8"))
+    assert damage["planes"][0] == {
+        "plane": 0,
+        "differing_samples": 1,
+        "max_abs_diff": 9,
+        "bbox": [70, 10, 70, 10],
+        "blocks": [[1, 0]],
+        "block_count": 1,
+    }
 
 
 def y4m_frames(data: bytes) -> tuple[int, list[bytes]]:
     """(bit depth, the frame payloads) of a Y4M file with a constant frame size."""
     header, _, rest = data.partition(b"\n")
-    tags = {t[:1]: t[1:] for t in header.split()[1:]}
-    w, h = int(tags[b"W"]), int(tags[b"H"])
-    m = re.fullmatch(r"(mono|420|422|444)(?:jpeg|mpeg2|paldv)?(?:p?(\d+))?", tags.get(b"C", b"420jpeg").decode())
-    assert m, header
-    layout, depth = m.group(1), int(m.group(2) or 8)
-    sample = 2 if depth > 8 else 1
-    chroma = {"mono": 0, "444": 2 * w * h, "422": 2 * ((w + 1) // 2) * h, "420": 2 * ((w + 1) // 2) * ((h + 1) // 2)}
-    size = (w * h + chroma[layout]) * sample
+    geometry, depth = y4m_geometry(header)
+    size = geometry.frame_size()
     frames = []
     while rest:
         marker, _, rest = rest.partition(b"\n")
