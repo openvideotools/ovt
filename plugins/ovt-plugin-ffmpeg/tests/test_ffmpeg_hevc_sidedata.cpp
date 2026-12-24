@@ -18,6 +18,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -123,40 +124,103 @@ int in_cell_grid_range(int quarter) {
   return std::clamp(quarter * 4, -kMax, kMax) / 4;
 }
 
-/// The pictures of the oracle's dump, in output order, with the vectors in the CellGrid's range.
-std::vector<Grid> de265_grids(const std::filesystem::path& stream) {
-  const std::string cmd = std::string("\"") + kDe265GridDump + "\" \"" + stream.string() + "\"";
-  FILE* p = popen(cmd.c_str(), "r");  // NOLINT(cert-env33-c): the oracle executable of this build
-  REQUIRE(p != nullptr);
-  std::string text;
-  std::array<char, 65536> buf{};
-  size_t n = 0;
-  while ((n = std::fread(buf.data(), 1, buf.size(), p)) > 0) {
-    text.append(buf.data(), n);
+/// The oracle's dump, read one picture at a time in output order, with the vectors in the CellGrid's range. The test
+/// holds only the pictures it is comparing, not every grid of the stream (#1427: a 1080p stream's grids, all held at
+/// once, took over a gigabyte on a runner that was already swapping).
+class De265Pictures {
+ public:
+  explicit De265Pictures(const std::filesystem::path& stream) {
+    const std::string cmd = std::string("\"") + kDe265GridDump + "\" \"" + stream.string() + "\"";
+    pipe_ = popen(cmd.c_str(), "r");  // NOLINT(cert-env33-c): the oracle executable of this build
+    REQUIRE(pipe_ != nullptr);
   }
-  REQUIRE(pclose(p) == 0);
-  std::istringstream in(text);
-  std::vector<Grid> out;
-  std::string word;
-  while (in >> word) {
+  ~De265Pictures() {
+    if (pipe_ != nullptr) {
+      (void)pclose(pipe_);  // a test that already failed: the oracle's status adds nothing
+    }
+  }
+  De265Pictures(const De265Pictures&) = delete;
+  De265Pictures& operator=(const De265Pictures&) = delete;
+  De265Pictures(De265Pictures&&) = delete;
+  De265Pictures& operator=(De265Pictures&&) = delete;
+
+  /// The next picture into `g`, or false at the end of the dump, where the oracle must have exited 0.
+  bool next(Grid& g) {
+    if (!skip_space()) {
+      const int status = pclose(pipe_);
+      pipe_ = nullptr;
+      REQUIRE(status == 0);
+      return false;
+    }
+    std::string word;
+    while (peek() > ' ') {
+      word.push_back(static_cast<char>(get()));
+    }
     REQUIRE(word == "picture");
-    int index = 0;
-    int poc = 0;
-    Grid g;
-    in >> index >> poc >> g.cells_w >> g.cells_h;
+    (void)number();  // index
+    (void)number();  // poc
+    g = Grid{};
+    g.cells_w = number();
+    g.cells_h = number();
     g.cells.resize(static_cast<size_t>(g.cells_w) * static_cast<size_t>(g.cells_h));
     for (Cell& c : g.cells) {
-      in >> c.pred >> c.qp >> c.pf[0] >> c.mv_x[0] >> c.mv_y[0] >> c.pf[1] >> c.mv_x[1] >> c.mv_y[1];
+      c.pred = number();
+      c.qp = number();
       for (size_t l = 0; l < 2; ++l) {
-        c.mv_x.at(l) = in_cell_grid_range(c.mv_x.at(l));
-        c.mv_y.at(l) = in_cell_grid_range(c.mv_y.at(l));
+        c.pf.at(l) = number();
+        c.mv_x.at(l) = in_cell_grid_range(number());
+        c.mv_y.at(l) = in_cell_grid_range(number());
       }
     }
-    REQUIRE(in.good());
-    out.push_back(std::move(g));
+    return true;
   }
-  return out;
-}
+
+ private:
+  int peek() {
+    if (at_ == len_) {
+      len_ = std::fread(buf_.data(), 1, buf_.size(), pipe_);
+      at_ = 0;
+      if (len_ == 0) {
+        return EOF;
+      }
+    }
+    return static_cast<unsigned char>(buf_[at_]);
+  }
+  int get() {
+    const int c = peek();
+    if (c != EOF) {
+      ++at_;
+    }
+    return c;
+  }
+  bool skip_space() {
+    int c = peek();
+    while (c != EOF && c <= ' ') {
+      ++at_;
+      c = peek();
+    }
+    return c != EOF;
+  }
+  int number() {
+    REQUIRE(skip_space());
+    const bool negative = peek() == '-';
+    if (negative) {
+      ++at_;
+    }
+    REQUIRE((peek() >= '0' && peek() <= '9'));
+    long v = 0;
+    while (peek() >= '0' && peek() <= '9') {
+      v = v * 10 + (get() - '0');
+      REQUIRE(v <= 1'000'000'000L);
+    }
+    return static_cast<int>(negative ? -v : v);
+  }
+
+  FILE* pipe_ = nullptr;
+  std::array<char, 65536> buf_{};
+  size_t len_ = 0;
+  size_t at_ = 0;
+};
 
 /// The plugin's CellGrid in the oracle's form: vectors from 1/16 to quarter samples.
 Grid plugin_grid(const ovt::fb::FrameAnalysis* fa) {
@@ -229,49 +293,76 @@ std::vector<std::pair<size_t, size_t>> split_nals(const std::vector<uint8_t>& by
   return nals;
 }
 
-/// Pushes an Annex B H.265 stream NAL by NAL (decode_index_hint = access unit index) and returns the grids of the
-/// frames in pull() order.
-std::vector<Grid> plugin_grids(const std::vector<uint8_t>& bytes, int threads) {
-  Instance in(threads);
-  REQUIRE(in.status == OVT_OK);
-  std::vector<Grid> out;
-  const auto drain = [&] {
+/// Pushes an Annex B H.265 stream NAL by NAL (decode_index_hint = access unit index) and hands out the grids of the
+/// frames in pull() order, one at a time (#1427).
+class PluginPictures {
+ public:
+  PluginPictures(const std::vector<uint8_t>& bytes, int threads)
+      : bytes_(bytes), nals_(split_nals(bytes)), in_(threads) {
+    REQUIRE(in_.status == OVT_OK);
+  }
+
+  /// The next frame's grid into `g`, or false once the decoder is flushed and empty.
+  bool next(Grid& g) {
+    while (ready_.empty()) {
+      if (nal_ < nals_.size()) {
+        push(nals_[nal_++]);
+      } else if (!flushed_) {
+        REQUIRE(api().flush(in_.dec) == OVT_OK);
+        flushed_ = true;
+        drain();
+      } else {
+        return false;
+      }
+    }
+    g = std::move(ready_.front());
+    ready_.pop_front();
+    return true;
+  }
+
+ private:
+  void drain() {
     for (;;) {
       ovt_Buffer fb{};
-      REQUIRE(api().pull(in.dec, 0, &fb) == OVT_OK);
+      REQUIRE(api().pull(in_.dec, 0, &fb) == OVT_OK);
       if (fb.data == nullptr) {
         return;
       }
       flatbuffers::Verifier verifier(fb.data, fb.size);
       REQUIRE(ovt::fb::VerifyFrameAnalysisBuffer(verifier));
-      out.push_back(plugin_grid(ovt::fb::GetFrameAnalysis(fb.data)));
-      api().release(in.dec, fb);
+      ready_.push_back(plugin_grid(ovt::fb::GetFrameAnalysis(fb.data)));
+      api().release(in_.dec, fb);
     }
-  };
-  int au = 0;
-  bool seen_vcl = false;
-  for (const auto& [pos, len] : split_nals(bytes)) {
+  }
+  void push(std::pair<size_t, size_t> unit) {
+    const auto [pos, len] = unit;
     if (len < 3) {
-      continue;
+      return;
     }
-    const uint8_t* nal = &bytes[pos];
+    const uint8_t* nal = &bytes_[pos];
     const int type = (nal[0] >> 1) & 0x3F;
     // H.265 7.4.2.4.4: an access unit starts at the first VCL unit with first_slice_segment_in_pic_flag, or at an
     // AUD, VPS, SPS, PPS, prefix SEI or reserved 41..44 / 48..55 unit after a VCL unit.
     const bool starts_au = type == 35 || type == 32 || type == 33 || type == 34 || type == 39 ||
                            (type >= 41 && type <= 44) || (type >= 48 && type <= 55);
-    if (seen_vcl && ((vcl(type) && (nal[2] & 0x80) != 0) || starts_au)) {
-      ++au;
-      seen_vcl = false;
+    if (seen_vcl_ && ((vcl(type) && (nal[2] & 0x80) != 0) || starts_au)) {
+      ++au_;
+      seen_vcl_ = false;
     }
-    seen_vcl = seen_vcl || vcl(type);
-    (void)api().push(in.dec, nal, len, au, 1000 + au);
+    seen_vcl_ = seen_vcl_ || vcl(type);
+    (void)api().push(in_.dec, nal, len, au_, 1000 + au_);
     drain();
   }
-  REQUIRE(api().flush(in.dec) == OVT_OK);
-  drain();
-  return out;
-}
+
+  const std::vector<uint8_t>& bytes_;
+  std::vector<std::pair<size_t, size_t>> nals_;
+  Instance in_;
+  std::deque<Grid> ready_;
+  size_t nal_ = 0;
+  int au_ = 0;
+  bool seen_vcl_ = false;
+  bool flushed_ = false;
+};
 
 bool same_grid(const Grid& a, const Grid& b) {
   return a.cells_w == b.cells_w && a.cells_h == b.cells_h && a.cells == b.cells;
@@ -469,51 +560,114 @@ std::string grid_differences(const Grid& a, const std::string& a_name, const Gri
   return s.str();
 }
 
+/// ffmpeg_hevc's output pictures, decoded with 1 thread and, by a second decoder, with 4, read ahead only as far as the
+/// match with libde265 needs (#1427).
+class PluginOutput {
+ public:
+  explicit PluginOutput(const std::vector<uint8_t>& bytes) : single_(bytes, 1), threaded_(bytes, 4) {}
+
+  /// The output index of the first picture not yet retired.
+  [[nodiscard]] size_t index() const { return index_; }
+  /// The picture at `k` after the first one not yet retired, or nullptr after the last picture.
+  const Grid* at(size_t k) {
+    while (ahead_.size() <= k) {
+      Pair p;
+      const bool more = single_.next(p.one);
+      INFO("ffmpeg_hevc picture " << index_ + ahead_.size() << " (output order): 4 threads against 1 thread");
+      REQUIRE(threaded_.next(p.four) == more);
+      if (!more) {
+        return nullptr;
+      }
+      ahead_.push_back(std::move(p));
+    }
+    return &ahead_[k].one;
+  }
+  /// Checks the first picture not yet retired against its 4-thread decode, then drops both. The plugin's grid does not
+  /// depend on libavcodec slice threads.
+  void retire() {
+    const Pair& p = ahead_.front();
+    INFO("picture " << index_ << " (output order): 4 threads against 1 thread");
+    REQUIRE(p.four.cells_w == p.one.cells_w);
+    REQUIRE(p.four.cells_h == p.one.cells_h);
+    if (p.four.cells != p.one.cells) {
+      FAIL(grid_differences(p.four, "4 threads", p.one, "1 thread"));
+    }
+    ahead_.pop_front();
+    ++index_;
+  }
+
+ private:
+  struct Pair {
+    Grid one;
+    Grid four;
+  };
+  PluginPictures single_;
+  PluginPictures threaded_;
+  std::deque<Pair> ahead_;
+  size_t index_ = 0;
+};
+
+// libde265 1.0.15 never outputs the last picture it decodes in some streams (WI-2.162 note, #251), so ffmpeg_hevc
+// outputs every libde265 picture and at most this many more.
+constexpr size_t kMaxWithheld = 2;
+
+/// How many ffmpeg_hevc pictures libde265 withheld before `ref`: in a hierarchical-B stream the withheld picture is
+/// not the last in output order, so the pictures are matched in order. `ref` must equal the next unmatched ffmpeg_hevc
+/// picture or, while fewer than kMaxWithheld pictures were withheld in all, one of the pictures after it; 0 when none
+/// matches, and the next picture is then reported against `ref`.
+size_t withheld_before(PluginOutput& out, const Grid& ref, size_t withheld) {
+  const Grid* next = out.at(0);
+  INFO("ffmpeg_hevc output fewer pictures than libde265");
+  REQUIRE(next != nullptr);
+  if (same_grid(*next, ref)) {
+    return 0;
+  }
+  for (size_t k = 1; k + withheld <= kMaxWithheld; ++k) {
+    const Grid* later = out.at(k);
+    if (later == nullptr) {
+      return 0;
+    }
+    if (same_grid(*later, ref)) {
+      return k;
+    }
+  }
+  return 0;
+}
+
 void compare_with_de265(const std::string& id) {
   if (kDe265GridDump == nullptr) {
     SKIP("this build has no patched libde265 for the oracle");
   }
   const std::filesystem::path path = ovt::test::corpus_or_skip(id);
   INFO("stream " << id);
-  const std::vector<Grid> ref = de265_grids(path);
   const std::vector<uint8_t> bytes = read_file(path);
-  const std::vector<Grid> got = plugin_grids(bytes, 1);
-  REQUIRE(!got.empty());
-  // libde265 1.0.15 never outputs the last picture it decodes in some streams (WI-2.162 note, #251). In a
-  // hierarchical-B stream that picture is not the last in output order, so the pictures are matched in order: every
-  // libde265 picture must equal the next unmatched ffmpeg_hevc picture or, while fewer pictures were withheld than
-  // the difference in counts, one of the pictures after it.
-  REQUIRE(ref.size() <= got.size());
-  REQUIRE(ref.size() + 2 >= got.size());
-  size_t skips = got.size() - ref.size();
-  size_t g = 0;
-  for (size_t pic = 0; pic < ref.size(); ++pic, ++g) {
-    while (skips > 0 && g + 1 < got.size() && !same_grid(got[g], ref[pic])) {
-      WARN(id << ": libde265 did not output the picture at ffmpeg_hevc output index " << g);
-      --skips;
-      ++g;
+  De265Pictures oracle(path);
+  PluginOutput out(bytes);
+  size_t withheld = 0;
+  size_t pic = 0;
+  for (Grid ref; oracle.next(ref); ++pic) {
+    for (size_t k = withheld_before(out, ref, withheld); k > 0; --k, ++withheld) {
+      WARN(id << ": libde265 did not output the picture at ffmpeg_hevc output index " << out.index());
+      out.retire();
     }
-    INFO("libde265 picture " << pic << ", ffmpeg_hevc picture " << g << " (output order)");
-    REQUIRE(g < got.size());
-    REQUIRE(got[g].cells_w == ref[pic].cells_w);
-    REQUIRE(got[g].cells_h == ref[pic].cells_h);
-    if (got[g].cells != ref[pic].cells) {
-      FAIL(grid_differences(got[g], "ffmpeg_hevc", ref[pic], "libde265"));
+    const Grid& got = *out.at(0);
+    INFO("libde265 picture " << pic << ", ffmpeg_hevc picture " << out.index() << " (output order)");
+    REQUIRE(got.cells_w == ref.cells_w);
+    REQUIRE(got.cells_h == ref.cells_h);
+    if (got.cells != ref.cells) {
+      FAIL(grid_differences(got, "ffmpeg_hevc", ref, "libde265"));
     }
+    out.retire();
   }
-  if (skips > 0) {
-    WARN(id << ": libde265 did not output the last " << skips << " ffmpeg_hevc picture(s)");
+  size_t trailing = 0;
+  for (; out.at(0) != nullptr; ++trailing) {
+    out.retire();
   }
-  // The plugin's grid does not depend on libavcodec slice threads.
-  const std::vector<Grid> threaded = plugin_grids(bytes, 4);
-  REQUIRE(threaded.size() == got.size());
-  for (size_t pic = 0; pic < got.size(); ++pic) {
-    INFO("picture " << pic << " (output order): 4 threads against 1 thread");
-    REQUIRE(threaded[pic].cells_w == got[pic].cells_w);
-    REQUIRE(threaded[pic].cells_h == got[pic].cells_h);
-    if (threaded[pic].cells != got[pic].cells) {
-      FAIL(grid_differences(threaded[pic], "4 threads", got[pic], "1 thread"));
-    }
+  INFO("libde265 output " << pic << " pictures, ffmpeg_hevc " << out.index());
+  REQUIRE(out.index() > 0);
+  REQUIRE(withheld + trailing <= kMaxWithheld);
+  if (trailing > 0) {
+    WARN(id << ": libde265 did not output the last " << trailing << " ffmpeg_hevc picture(s)");
   }
 }
 
