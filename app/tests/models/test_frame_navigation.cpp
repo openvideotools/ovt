@@ -264,7 +264,11 @@ TEST_CASE("FrameNavigator: moves over a real .mp4 in both orders", "[fast][gui][
   const int count = f.index()->frame_count();
   REQUIRE(count >= 12);
   CHECK(f.navigator.frame_count() == count);
-  CHECK(f.navigator.position() == -1);  // nothing selected yet
+  // WI-2.486c AT1: the index is ready and nothing was selected, so the first frame in display order is selected,
+  // origin "open".
+  CHECK(f.navigator.position() == f.index()->positionOf(f.index()->frames().decode_index_of_display(0)));
+  CHECK(f.selection.frame_display_index() == 0);
+  CHECK(f.selection.origin() == QStringLiteral("open"));
 
   for (const bool display : {false, true}) {
     CAPTURE(display);

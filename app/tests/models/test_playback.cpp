@@ -351,7 +351,7 @@ TEST_CASE("WI-1.470: playback pauses on a step, a jump and when the file closes"
 TEST_CASE("WI-1.470: play starts at the selected frame, from the first when nothing or the last is selected",
           "[fast][gui][playback][open]") {
   OpenFile f(container_clip("h264.mp4"));
-  f.playback.play();  // nothing selected
+  f.playback.play();  // the first frame is selected on open (WI-2.486c)
   REQUIRE(f.playback.playing());
   CHECK(f.playback.schedule().frame(0).display_index == 0);
   CHECK(f.selection.frame_display_index() == 0);
