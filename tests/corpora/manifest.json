@@ -20933,10 +20933,10 @@
       "aliases": [
         "asset_3gpp.3gp"
       ],
-      "sha256": "546ba01cdbab23b2ca61aebbb737da21df9b22303ff2191708095ef7af5ea46d",
-      "size_bytes": 18819,
+      "sha256": "5cfb6581080f4c129c2a94fcd8d984ea2bcee06ad37b9cd58b0b768181a55136",
+      "size_bytes": 18805,
       "files": {
-        "syn_3gp_asset.3gp": "546ba01cdbab23b2ca61aebbb737da21df9b22303ff2191708095ef7af5ea46d"
+        "syn_3gp_asset.3gp": "5cfb6581080f4c129c2a94fcd8d984ea2bcee06ad37b9cd58b0b768181a55136"
       }
     },
     {
