@@ -16,6 +16,7 @@ add_executable(
   test_metric_abi.cpp
   test_metrics_align.cpp
   test_metric_job.cpp
+  test_metric_job_run.cpp
   test_metrics_jobspec.cpp
   test_metrics_maps.cpp
   test_metrics_normalize.cpp
@@ -44,6 +45,7 @@ target_compile_definitions(
   PRIVATE "OVT_EXAMPLE_METRIC_ROOT=\"${OVT_EXAMPLE_METRIC_ROOT}\""
           "OVT_METRICS_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/golden\""
           "OVT_GOLDEN_METRICS_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/metrics\""
+          "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
           "OVT_CORPORA_COMPARE_EXPECTED=\"${PROJECT_SOURCE_DIR}/tests/corpora/compare_expected.json\"")
 set_source_files_properties(abi_header_c.c PROPERTIES LANGUAGE C)
 set_target_properties(ovt_tests_metrics PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

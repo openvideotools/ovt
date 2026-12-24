@@ -1,0 +1,395 @@
+{
+ "ffmpeg_version": "ffmpeg version 6.1.1-3ubuntu5",
+ "frames": [
+  {
+   "ffmpeg": {
+    "mse_avg": 11.81,
+    "mse_u": 11.84,
+    "mse_v": 13.79,
+    "mse_y": 11.31,
+    "psnr_avg": 37.41,
+    "psnr_u": 37.4,
+    "psnr_v": 36.73,
+    "psnr_y": 37.6
+   },
+   "i": 0
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 20.8,
+    "mse_u": 20.84,
+    "mse_v": 23.32,
+    "mse_y": 20.15,
+    "psnr_avg": 34.95,
+    "psnr_u": 34.94,
+    "psnr_v": 34.45,
+    "psnr_y": 35.09
+   },
+   "i": 1
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 25.24,
+    "mse_u": 26.01,
+    "mse_v": 27.16,
+    "mse_y": 24.57,
+    "psnr_avg": 34.11,
+    "psnr_u": 33.98,
+    "psnr_v": 33.79,
+    "psnr_y": 34.23
+   },
+   "i": 2
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 21.01,
+    "mse_u": 20.8,
+    "mse_v": 23.0,
+    "mse_y": 20.57,
+    "psnr_avg": 34.91,
+    "psnr_u": 34.95,
+    "psnr_v": 34.51,
+    "psnr_y": 35.0
+   },
+   "i": 3
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 23.85,
+    "mse_u": 23.46,
+    "mse_v": 26.35,
+    "mse_y": 23.32,
+    "psnr_avg": 34.36,
+    "psnr_u": 34.43,
+    "psnr_v": 33.92,
+    "psnr_y": 34.45
+   },
+   "i": 4
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 25.31,
+    "mse_u": 27.01,
+    "mse_v": 27.16,
+    "mse_y": 24.42,
+    "psnr_avg": 34.1,
+    "psnr_u": 33.82,
+    "psnr_v": 33.79,
+    "psnr_y": 34.25
+   },
+   "i": 5
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 24.24,
+    "mse_u": 23.92,
+    "mse_v": 24.67,
+    "mse_y": 24.21,
+    "psnr_avg": 34.29,
+    "psnr_u": 34.34,
+    "psnr_v": 34.21,
+    "psnr_y": 34.29
+   },
+   "i": 6
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 28.6,
+    "mse_u": 27.96,
+    "mse_v": 30.5,
+    "mse_y": 28.29,
+    "psnr_avg": 33.57,
+    "psnr_u": 33.67,
+    "psnr_v": 33.29,
+    "psnr_y": 33.61
+   },
+   "i": 7
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 30.89,
+    "mse_u": 29.98,
+    "mse_v": 33.23,
+    "mse_y": 30.53,
+    "psnr_avg": 33.23,
+    "psnr_u": 33.36,
+    "psnr_v": 32.92,
+    "psnr_y": 33.28
+   },
+   "i": 8
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 25.79,
+    "mse_u": 26.98,
+    "mse_v": 26.41,
+    "mse_y": 25.34,
+    "psnr_avg": 34.02,
+    "psnr_u": 33.82,
+    "psnr_v": 33.91,
+    "psnr_y": 34.09
+   },
+   "i": 9
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 30.55,
+    "mse_u": 27.88,
+    "mse_v": 33.64,
+    "mse_y": 30.44,
+    "psnr_avg": 33.28,
+    "psnr_u": 33.68,
+    "psnr_v": 32.86,
+    "psnr_y": 33.3
+   },
+   "i": 10
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 25.83,
+    "mse_u": 25.23,
+    "mse_v": 28.58,
+    "mse_y": 25.3,
+    "psnr_avg": 34.01,
+    "psnr_u": 34.11,
+    "psnr_v": 33.57,
+    "psnr_y": 34.1
+   },
+   "i": 11
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 12.61,
+    "mse_u": 13.01,
+    "mse_v": 13.81,
+    "mse_y": 12.22,
+    "psnr_avg": 37.12,
+    "psnr_u": 36.99,
+    "psnr_v": 36.73,
+    "psnr_y": 37.26
+   },
+   "i": 12
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 21.82,
+    "mse_u": 20.93,
+    "mse_v": 23.42,
+    "mse_y": 21.63,
+    "psnr_avg": 34.74,
+    "psnr_u": 34.92,
+    "psnr_v": 34.43,
+    "psnr_y": 34.78
+   },
+   "i": 13
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 27.9,
+    "mse_u": 27.82,
+    "mse_v": 32.95,
+    "mse_y": 26.66,
+    "psnr_avg": 33.67,
+    "psnr_u": 33.69,
+    "psnr_v": 32.95,
+    "psnr_y": 33.87
+   },
+   "i": 14
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 23.92,
+    "mse_u": 22.29,
+    "mse_v": 26.48,
+    "mse_y": 23.69,
+    "psnr_avg": 34.34,
+    "psnr_u": 34.65,
+    "psnr_v": 33.9,
+    "psnr_y": 34.39
+   },
+   "i": 15
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 26.44,
+    "mse_u": 24.34,
+    "mse_v": 29.54,
+    "mse_y": 26.19,
+    "psnr_avg": 33.91,
+    "psnr_u": 34.27,
+    "psnr_v": 33.43,
+    "psnr_y": 33.95
+   },
+   "i": 16
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 28.56,
+    "mse_u": 28.07,
+    "mse_v": 33.38,
+    "mse_y": 27.48,
+    "psnr_avg": 33.57,
+    "psnr_u": 33.65,
+    "psnr_v": 32.9,
+    "psnr_y": 33.74
+   },
+   "i": 17
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 23.66,
+    "mse_u": 23.65,
+    "mse_v": 24.17,
+    "mse_y": 23.53,
+    "psnr_avg": 34.39,
+    "psnr_u": 34.39,
+    "psnr_v": 34.3,
+    "psnr_y": 34.41
+   },
+   "i": 18
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 28.25,
+    "mse_u": 28.35,
+    "mse_v": 30.71,
+    "mse_y": 27.61,
+    "psnr_avg": 33.62,
+    "psnr_u": 33.61,
+    "psnr_v": 33.26,
+    "psnr_y": 33.72
+   },
+   "i": 19
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 31.61,
+    "mse_u": 32.39,
+    "mse_v": 33.33,
+    "mse_y": 30.98,
+    "psnr_avg": 33.13,
+    "psnr_u": 33.03,
+    "psnr_v": 32.9,
+    "psnr_y": 33.22
+   },
+   "i": 20
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 27.35,
+    "mse_u": 28.13,
+    "mse_v": 31.07,
+    "mse_y": 26.23,
+    "psnr_avg": 33.76,
+    "psnr_u": 33.64,
+    "psnr_v": 33.21,
+    "psnr_y": 33.94
+   },
+   "i": 21
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 31.23,
+    "mse_u": 31.35,
+    "mse_v": 37.16,
+    "mse_y": 29.71,
+    "psnr_avg": 33.19,
+    "psnr_u": 33.17,
+    "psnr_v": 32.43,
+    "psnr_y": 33.4
+   },
+   "i": 22
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 27.02,
+    "mse_u": 26.81,
+    "mse_v": 28.59,
+    "mse_y": 26.68,
+    "psnr_avg": 33.81,
+    "psnr_u": 33.85,
+    "psnr_v": 33.57,
+    "psnr_y": 33.87
+   },
+   "i": 23
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 14.57,
+    "mse_u": 14.06,
+    "mse_v": 15.7,
+    "mse_y": 14.42,
+    "psnr_avg": 36.5,
+    "psnr_u": 36.65,
+    "psnr_v": 36.17,
+    "psnr_y": 36.54
+   },
+   "i": 24
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 24.58,
+    "mse_u": 24.72,
+    "mse_v": 29.37,
+    "mse_y": 23.35,
+    "psnr_avg": 34.23,
+    "psnr_u": 34.2,
+    "psnr_v": 33.45,
+    "psnr_y": 34.45
+   },
+   "i": 25
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 26.98,
+    "mse_u": 28.73,
+    "mse_v": 32.6,
+    "mse_y": 25.14,
+    "psnr_avg": 33.82,
+    "psnr_u": 33.55,
+    "psnr_v": 33.0,
+    "psnr_y": 34.13
+   },
+   "i": 26
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 24.6,
+    "mse_u": 25.36,
+    "mse_v": 27.23,
+    "mse_y": 23.75,
+    "psnr_avg": 34.22,
+    "psnr_u": 34.09,
+    "psnr_v": 33.78,
+    "psnr_y": 34.37
+   },
+   "i": 27
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 29.18,
+    "mse_u": 29.88,
+    "mse_v": 34.36,
+    "mse_y": 27.71,
+    "psnr_avg": 33.48,
+    "psnr_u": 33.38,
+    "psnr_v": 32.77,
+    "psnr_y": 33.71
+   },
+   "i": 28
+  },
+  {
+   "ffmpeg": {
+    "mse_avg": 24.24,
+    "mse_u": 25.11,
+    "mse_v": 26.09,
+    "mse_y": 23.56,
+    "psnr_avg": 34.29,
+    "psnr_u": 34.13,
+    "psnr_v": 33.97,
+    "psnr_y": 34.41
+   },
+   "i": 29
+  }
+ ]
+}

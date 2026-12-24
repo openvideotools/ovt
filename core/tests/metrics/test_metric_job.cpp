@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
 // WI-3.300 step 4: the MetricJob state machine (chapter 9 §9.2.3) with its events, Probing validation,
-// cancellation and the skeleton's OVT_E_UNSUPPORTED answer once a metric would have to be scored.
+// cancellation, and the failure of a job whose inputs cannot be opened (WI-3.321).
 
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
@@ -139,17 +139,21 @@ TEST_CASE("Probing rejects unknown metric ids and full-reference metrics without
   }
 }
 
-TEST_CASE("the skeleton stops with OVT_E_UNSUPPORTED once a metric would be scored", "[metrics][job][fast]") {
+TEST_CASE("a job with a metric opens its inputs in Probing and fails there when they do not exist",
+          "[metrics][job][fast]") {
+  // WI-3.321 replaced the skeleton's OVT_E_UNSUPPORTED answer: Probing now opens both streams (the run states on
+  // real files are in test_metric_job_run.cpp).
   Fixture f;
   JobSpec spec;
   spec.ref_path = "ref.y4m";
   spec.dist_path = "dist.mp4";
   spec.metrics.push_back({"example", "{}"});
   auto job = f.make(spec);
-  CHECK(job->run(nullptr) == OVT_E_UNSUPPORTED);
+  CHECK(job->run(nullptr) != OVT_OK);
   CHECK(job->state() == JobState::Failed);
   CHECK(states_of(f.events) == std::vector<JobState>{JobState::Probing, JobState::Failed});
-  CHECK(f.events.back().message.find("WI-3.306") != std::string::npos);
+  CHECK(f.events.back().message.find("distorted input") != std::string::npos);
+  CHECK(f.events.back().message.find("dist.mp4") != std::string::npos);
   CHECK(job->domains() == 1U << OVT_METRIC_DOMAIN_CODE_VALUE);  // the example metric declares CodeValue
 }
 
