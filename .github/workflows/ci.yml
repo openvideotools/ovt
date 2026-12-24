@@ -943,8 +943,9 @@ jobs:
           # The second line runs the instrumentation tests on the same emulator after smoke.sh passed; it fails on a failing
           # test, a crash and on zero tests ran.
           # --symbols: unstripped app and Qt libraries, for symbolised crash and hang stacks (Gradle's pre-strip copies).
-          script: tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
-          tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out
+          script: |
+            tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
+            tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out
 
       # Logcat, window dump and screenshot (no APK). Also on failure: WI-0.035 acceptance test 2 wants the logcat excerpt.
       - name: Upload logcat and screenshot

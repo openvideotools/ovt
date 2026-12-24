@@ -31,11 +31,17 @@ class_arg="$(printf '%s\n' "$wanted" | paste -sd, -)"
 
 # Every test class (a file with @RunWith) must be listed in the classes file or, with a reason, in the excluded one.
 unlisted=0
+class_re='^[[:space:]]*((public|internal|open|abstract|final)[[:space:]]+)*class[[:space:]]+([A-Za-z0-9_]+)'
 while IFS= read -r f; do
-  pkg="$(sed -n 's/^package \(.*\)$/\1/p' "$f" | head -n 1 | tr -d '\r')"
-  for name in $(sed -n 's/^class \([A-Za-z0-9_]*\).*/\1/p' "$f" | tr -d '\r'); do
+  pkg="$(sed -n 's/^package \([A-Za-z0-9_.]*\).*/\1/p' "$f" | head -n 1 | tr -d '\r')"
+  names="$(sed -nE "s/$class_re.*/\3/p" "$f" | tr -d '\r')"
+  if [ -z "$names" ]; then
+    echo "::error::$f has @RunWith but no top-level class name was found"
+    unlisted=1
+  fi
+  for name in $names; do
     full="$pkg.$name"
-    if ! printf '%s\n' "$wanted" | grep -Fxq "$full" && ! grep -Eq "^$full " "$excluded"; then
+    if ! printf '%s\n' "$wanted" | grep -Fxq "$full" && ! awk -v c="$full" '$1 == c { found = 1 } END { exit !found }' "$excluded"; then
       echo "::error::$full is in neither $(basename "$classes") nor $(basename "$excluded") (add it, with a reason if excluded)"
       unlisted=1
     fi
