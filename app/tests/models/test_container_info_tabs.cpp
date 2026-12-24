@@ -101,7 +101,7 @@ OracleField oracle(const OpenFile& f, std::string_view fourcc, std::string_view 
         fields.insert(fields.end(), field->children()->rbegin(), field->children()->rend());
       }
       if (field->name() != nullptr && field->name()->string_view() == name) {
-        OracleField out{true, field->uvalue(), field->svalue() != nullptr ? field->svalue()->str() : std::string()};
+        OracleField out{true, field->uvalue(), field->svalue() != nullptr ? field->svalue()->str() : std::string(), {}};
         if (field->bytes() != nullptr) {
           out.bytes.assign(field->bytes()->begin(), field->bytes()->end());
         }
