@@ -88,9 +88,7 @@ def test_merge_commit_ignores_a_stale_base_sha(repo: Path) -> None:
     _git(repo, "checkout", "-q", "main")
     _commit(repo, "core/main_only.cpp", "int m;\n")  # main moved on after the event
     _git(repo, "checkout", "-q", "--detach")
-    _git(
-        repo, "merge", "-q", "--no-ff", "-m", "merge", "pr"
-    )  # what refs/pull/N/merge is
+    _git(repo, "merge", "-q", "--no-ff", "-m", "merge", "pr")  # what refs/pull/N/merge is
     run, diff = _run(repo, stale)
     assert run == "run=true"
     assert "core/pr.cpp" in diff
