@@ -76,8 +76,8 @@ struct JobsModel::Wake {
   void post() {
     const std::scoped_lock lock(mutex);
     if (model != nullptr && !pending) {
-      pending = true;
-      QMetaObject::invokeMethod(model, "tick", Qt::QueuedConnection);
+      pending = QMetaObject::invokeMethod(model, "tick", Qt::QueuedConnection);
+      Q_ASSERT_X(pending, "JobsModel::Wake::post", "tick() is not invokable by name");
     }
   }
 };
