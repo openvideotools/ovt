@@ -1,3 +1,5 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
 # Instrumentation test classes that do not run in the android-emulator-smoke job, each with the reason
 # ("<class> <reason>"). tools/android/instrumented.sh fails when an androidTest class is in neither this file nor
 # instrumented_classes.txt, so a new test cannot silently never run.
