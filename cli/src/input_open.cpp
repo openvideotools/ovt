@@ -13,11 +13,12 @@
 
 #include "ovt/status.h"
 
-// SPEC-ASSUMPTION(#1369): an undetermined raw format (CNT-RAW-0002, from the sidecar/heuristics of §8.6.6) is exit 4
-// with the diagnostic whether or not `--raw-candidates` was given; the flag only selects the raw reader for an input
-// whose name carries no `.yuv` hint. `--raw-fps` (§12.1.5) is not part of WI-1.516b: the rate is the optional third
-// part of `--raw-format`. A geometry that does not have the shape WxH:pix_fmt[:fps] is CLI-0001; whether the pix_fmt
-// is one the reader accepts is the reader's answer (CLI-0009).
+// SPEC-ASSUMPTION(#1369): `--raw-fps` (§12.1.5) is not part of WI-1.516b: the rate is the optional third part of
+// `--raw-format`. A geometry that does not have the shape WxH:pix_fmt[:fps] is CLI-0001; whether the pix_fmt is one the
+// reader accepts is the reader's answer (CLI-0009). The candidates of an undetermined raw format are the failed-open
+// diagnostic of §12.1.4 (one JSON line on stderr), not an envelope member.
+//
+// The options live in one process-global InputOptions that Cli::Cli() resets: one run() at a time.
 
 namespace ovt::cli {
 

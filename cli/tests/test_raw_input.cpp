@@ -42,12 +42,13 @@ struct Raw {
   fs::path dir;
   fs::path file;
   std::string bytes;
-  Raw() {
+  // `frame_bytes` x `frames` bytes of yuv420p: three 64x64 frames by default.
+  explicit Raw(const char* name = "raw64.yuv", int frame_bytes = 64 * 64 * 3 / 2, int frames = 3) {
     static int n = 0;
     dir = fs::temp_directory_path() / ("ovt_raw_input_" + std::to_string(n++));
     fs::create_directories(dir);
-    file = dir / "raw64.yuv";
-    for (int i = 0; i < 64 * 64 * 3 / 2 * 3; ++i) {  // three 64x64 yuv420p frames
+    file = dir / name;
+    for (int i = 0; i < frame_bytes * frames; ++i) {
       bytes.push_back(static_cast<char>((i * 7) % 256));
     }
     std::ofstream(file, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
@@ -125,13 +126,38 @@ TEST_CASE("raw input: --input-format raw takes the geometry from --raw-format", 
   CHECK(normalised(a) == normalised(b));
 }
 
-TEST_CASE("raw input: --raw-candidates is CNT-RAW-0002 and exit 4 (AT2)", "[cli][raw][fast]") {
-  const Raw raw;
+// The first stderr line of a failed open is one JSON diagnostic (§12.1.4).
+json first_diag(const Result& r) {
+  INFO(r.err);
+  return json::parse(r.err.substr(0, r.err.find('\n')));
+}
+
+TEST_CASE("raw input: --raw-candidates lists the candidates as CNT-RAW-0002, exit 4 (AT2)", "[cli][raw][fast]") {
+  const Raw raw("cand_176x144.yuv", 176 * 144 * 3 / 2, 2);  // 76032 bytes: two QCIF yuv420p frames
   const Result r = run_ovt(raw, {"probe", "--raw-candidates", "-f", "json"}, false);
   CHECK(r.code == 4);
-  // A failed open writes the diagnostic to stderr, one JSON line (§12.1.4).
-  const json diag = json::parse(r.err.substr(0, r.err.find('\n')));
+  const json diag = first_diag(r);
   CHECK(diag["code"] == "CNT-RAW-0002");
+  const std::string msg = diag["message"];
+  CHECK(msg.find("176x144:yuv420p") != std::string::npos);
+  CHECK(msg.find("`0` candidates") == std::string::npos);
+}
+
+TEST_CASE("raw input: an undetermined format without --raw-candidates is exit 2", "[cli][raw][fast]") {
+  const Raw raw("cand_176x144.yuv", 176 * 144 * 3 / 2, 2);
+  for (const char* command : {"probe", "info"}) {
+    CAPTURE(command);
+    const Result r = run_ovt(raw, {command, "--input-format", "raw", "-f", "json"}, false);
+    CHECK(r.code == 2);
+    CHECK(first_diag(r)["code"] == "CNT-RAW-0002");
+  }
+}
+
+TEST_CASE("raw input: a size without candidates is still CNT-RAW-0002 (exit 4 with the flag)", "[cli][raw][fast]") {
+  const Raw raw;  // three 64x64 frames: not a common size
+  const Result r = run_ovt(raw, {"probe", "--raw-candidates", "-f", "json"}, false);
+  CHECK(r.code == 4);
+  CHECK(first_diag(r)["code"] == "CNT-RAW-0002");
 }
 
 TEST_CASE("raw input: a malformed geometry is CLI-0001, exit 2", "[cli][raw][fast]") {
@@ -147,5 +173,6 @@ TEST_CASE("raw input: a malformed geometry is CLI-0001, exit 2", "[cli][raw][fas
 TEST_CASE("raw input: an unknown pix_fmt is an input error, not a crash", "[cli][raw][fast]") {
   const Raw raw;
   const Result r = run_ovt(raw, {"probe", "--raw-format", "64x64:nosuchfmt", "-f", "json"}, false);
-  CHECK(r.code != 0);
+  CHECK(r.code == 2);  // OVT_E_INVALID_ARG
+  CHECK(first_diag(r)["code"] == "CLI-0009");
 }
