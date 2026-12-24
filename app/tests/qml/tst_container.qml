@@ -90,6 +90,15 @@ TestCase {
         compare(Selection.byteOffset, panel.boxes.currentOffset)
     }
 
+    // The Boxes column headers are wider than their side of a narrow panel: they are clipped at the field pane, so
+    // they never run under its box path or empty-state text (Mini run of 2026-12-24).
+    function test_2b_box_headers_stop_at_the_field_pane() {
+        tryCompare(panel.boxes, "state", "ready")
+        panel.tabs.currentIndex = 0
+        verify(panel.boxPane.clip)
+        compare(panel.boxPane.x + panel.boxPane.width, panel.fieldPane.x)
+    }
+
     function test_3_tracks_and_fragments_tabs() {
         tryCompare(panel.boxes, "state", "ready")
         panel.tabs.currentIndex = 1

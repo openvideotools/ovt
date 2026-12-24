@@ -21,6 +21,8 @@ Item {
     readonly property alias boxes: boxes
     readonly property alias boxTree: boxTree
     readonly property alias fieldTree: fieldTree
+    readonly property alias boxPane: boxPane
+    readonly property alias fieldPane: fieldPane
     readonly property alias tabs: tabs
     readonly property alias tracksTab: tracksTab
     readonly property alias fragmentsTab: fragmentsTab
@@ -278,12 +280,17 @@ Item {
     }
 
     ColumnLayout {
+        id: boxPane
+
         anchors.top: tabs.bottom
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: fieldPane.left
         visible: boxes.state === "ready" && tabs.currentIndex === 0
         spacing: 0
+        // The column headers are as wide as the tree's columns, which can exceed this side: clip them, so they
+        // never run under the field pane's box path and empty-state text.
+        clip: true
 
         // Box search (§11.3.7): a fourcc or a field name; Enter goes to the next loaded match, wrapping.
         TextField {
