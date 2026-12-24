@@ -60,6 +60,7 @@ add_executable(
   mpegts_descriptors_sweep_test.cpp
   mpegts_pes_test.cpp
   tr101290_test.cpp
+  test_container_isobmff_views.cpp
   tracks_test.cpp
   ts_packets_robustness_test.cpp
   ts_packets_test.cpp

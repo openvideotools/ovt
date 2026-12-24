@@ -29,7 +29,7 @@ from typing import Any
 
 HERE = Path(__file__).resolve().parent
 SCHEMA_DIR = HERE / "schema"
-FAMILIES = ("syntax-elements", "header-struct", "block-grid", "box-tree", "sample-table", "scores")
+FAMILIES = ("syntax-elements", "header-struct", "block-grid", "box-tree", "sample-table", "scores", "nal-list")
 
 EXIT_INPUT = 3
 EXIT_SCHEMA = 4

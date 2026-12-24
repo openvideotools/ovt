@@ -236,3 +236,50 @@ def test_box_the_oracle_prints_without_fields_compares_nothing(tmp_path: Path) -
     rules = btd.Rules(known(tmp_path), "mp4box-diso", "x")
     out, count = btd.align_boxes([{"path": "moov/udta/©swr", "size": 24}], ovt, rules, False)
     assert out[0]["fields"] == {} and count.no_fields == ["moov/udta/©swr"] and not count.differ
+
+
+def test_nal_rows_from_the_config_record_and_the_units_per_sample() -> None:
+    """WI-1.571b `nals`: the avcC/hvcC decode gives row i = -1, units inside a sample's bytes give its row."""
+    sps = {"name": "sequenceParameterSetNALUnit", "kind": "Bytes", "bytes": "6742c01f", "span": {"bit_length": 184}}
+    pps = {"name": "pictureParameterSetNALUnit", "kind": "Bytes", "bytes": "68ce3c80", "span": {"bit_length": 40}}
+    avcc = node("avcC", 300, 40, fields=[{"name": "sequenceParameterSets", "kind": "None", "children": [sps]}, pps])
+    vps = {"name": "nalUnit", "kind": "Bytes", "bytes": "40010c01", "span": {"bit_length": 192}}
+    hvcc = node("hvcC", 600, 40, fields=[{"name": "arrays", "kind": "None", "children": [vps]}])
+    result = {
+        "root": [
+            node(
+                "moov",
+                200,
+                800,
+                children=[
+                    node(
+                        "trak",
+                        210,
+                        300,
+                        children=[node("stsd", 250, 100, children=[node("avc1", 260, 90, children=[avcc])])],
+                    ),
+                    node(
+                        "trak",
+                        510,
+                        300,
+                        children=[node("stsd", 550, 100, children=[node("hvc1", 560, 90, children=[hvcc])])],
+                    ),
+                ],
+            )
+        ]
+    }
+    configs = btd.track_configs(result, {210: 1, 510: 2})
+    assert configs == {1: [{"type": 7, "size": 23}, {"type": 8, "size": 5}], 2: [{"type": 32, "size": 24}]}
+    table = {"count": 2, "offset": [1000, 2000], "size": [100, 50]}
+    units = [
+        {"type": 5, "file_span": {"offset": 1060, "length": 40}, "sample_index": 0},
+        {"type": 7, "file_span": {"offset": 302, "length": 23}, "sample_index": 0},  # avcC copy: not listed again
+        {"type": 6, "file_span": {"offset": 1004, "length": 52}, "sample_index": 0},
+    ]
+    rows = btd.nal_rows(1, configs[1], units, table)
+    assert rows == [
+        {"track": 1, "i": -1, "nals": configs[1]},
+        {"track": 1, "i": 0, "nals": [{"type": 6, "size": 52}, {"type": 5, "size": 40}]},  # file order
+        {"track": 1, "i": 1, "nals": []},  # a sample with no unit still has its row
+    ]
+    assert btd.nal_rows(2, [], [], {"count": 0})[:1] == []

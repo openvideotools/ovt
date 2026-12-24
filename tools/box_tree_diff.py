@@ -7,6 +7,7 @@ chapter 8 §8.9.2; WI-1.571).
     box_tree_diff.py boxes   --oracle O --golden G [--id ID] [--known K] [--strict-fields]
                              -- ovt probe <in> --format json --expand all
     box_tree_diff.py samples --golden G -- ovt probe <in> --format json --samples
+    box_tree_diff.py nals    --golden G -- ovt <in>
 
 The command after ``--`` is run and its JSON envelope (chapter 12 §12.2.2) is turned into the canonical family of
 §14.4.0, printed on stdout for ``ovt_golden_run``'s comparison with ``G``.
@@ -40,6 +41,14 @@ with ``--track <i>``; every ``SampleTable`` row becomes ``{i, dts, cts: dts + ct
 (raw media times, no edit list, as ``MP4Box -dts``), the tracks in ``trak`` order as MP4Box dumps them. When the golden has a
 ``track`` key the rows carry ``track_ID`` there, and tracks the golden prints no row for are left out (MP4Box prints
 nothing for a track with no samples).
+
+``nals`` (``nal-list``, the MP4Box ``-dnal`` golden of §14.4.6, WI-1.571b): for every track_ID of the golden, ``ovt
+--no-cache index <in> --track <i> --with-units --format json`` gives the units and ``ovt probe <in> --samples --track
+<i>`` the sample byte ranges: a unit inside sample ``n``'s range joins row ``{track, i: n}`` as ``{type, size:
+file_span.length}``, in file order, and every sample gets a row (an empty one when it has no unit). The configuration
+row ``i: -1`` lists the parameter sets of OVT's ``avcC``/``hvcC`` decode (``ovt probe --expand all``), the record
+MP4Box's ``<NALUConfig>`` dumps; the copies of them the index emits before a first sample without parameter sets
+of its own (chapter 7, WI-1.131) lie outside every sample and are not listed again.
 
 Exit: 0 printed, 1 a stale OVT row, 2 usage, 3 the command failed or printed no JSON.
 """
@@ -337,10 +346,106 @@ def cmd_samples(args: argparse.Namespace) -> int:
     return 0
 
 
+# -- nal-list --------------------------------------------------------------------------------------------------
+
+# SPEC-ASSUMPTION(#1456): the nal-list family and its OVT side (sample rows from the index, the i = -1 row from the
+# avcC/hvcC decode) are not in §14.4.0/§14.4.6 yet.
+
+# The Bytes fields of OVT's avcC/hvcC decode that hold one parameter-set NAL unit each (ISO/IEC 14496-15 §5.3.3.1.2,
+# §8.3.2.1.2).
+CONFIG_NAL_FIELDS = {
+    "avcC": ("sequenceParameterSetNALUnit", "pictureParameterSetNALUnit", "sequenceParameterSetExtNALUnit"),
+    "hvcC": ("nalUnit",),
+}
+
+
+def config_nals(record: dict[str, Any]) -> list[dict[str, int]]:
+    """The parameter-set NAL units of one avcC/hvcC BoxNode in record order, as {type, size}."""
+    names = CONFIG_NAL_FIELDS[str(record["fourcc"])]
+    out: list[dict[str, int]] = []
+
+    def walk(fields: list[dict[str, Any]]) -> None:
+        for f in fields:
+            if f.get("kind") == "Bytes" and f.get("name") in names:
+                size = int((f.get("span") or {}).get("bit_length", 0)) // 8
+                first = int(str(f.get("bytes", ""))[:2] or "0", 16)
+                nal_type = first & 0x1F if record["fourcc"] == "avcC" else (first >> 1) & 0x3F
+                out.append({"type": nal_type, "size": size})
+            else:
+                walk(f.get("children") or [])
+
+    walk(record.get("fields") or [])
+    return out
+
+
+def track_configs(result: dict[str, Any], trak_ids: dict[int, int]) -> dict[int, list[dict[str, int]]]:
+    """track_ID -> the NAL units of every avcC/hvcC under that trak's stsd, from `ovt probe --expand all`."""
+    configs: dict[int, list[dict[str, int]]] = {}
+
+    def walk(nodes: list[dict[str, Any]], track_id: int | None) -> None:
+        for node in nodes:
+            here = track_id
+            if node.get("fourcc") == "trak":
+                here = trak_ids.get(int((node.get("file_span") or {}).get("offset", -1)))
+            if node.get("fourcc") in CONFIG_NAL_FIELDS and here is not None:
+                configs.setdefault(here, []).extend(config_nals(node))
+            walk(node.get("children") or [], here)
+
+    walk(result.get("root") or [], None)
+    return configs
+
+
+def nal_rows(
+    track_id: int, config: list[dict[str, int]], units: list[dict[str, Any]], table: dict[str, Any]
+) -> list[dict[str, Any]]:
+    """The nal-list rows of one track: its configuration record, then its StreamIndex units per sample."""
+    count = int(table.get("count", 0))
+    offsets = table.get("offset") or []
+    sizes = table.get("size") or []
+    if len(offsets) != count or len(sizes) != count:
+        raise InputError(f"track {track_id}: sample table columns do not have {count} rows")
+    samples: list[list[dict[str, int]]] = [[] for _ in range(count)]
+    for u in sorted(units, key=lambda u: int(u["file_span"]["offset"])):
+        start = int(u["file_span"]["offset"])
+        n = int(u.get("sample_index", -1))
+        # A unit outside its sample is a configuration-record parameter set the index emits before the first sample
+        # (chapter 7 WI-1.131 step 1); the configuration row lists the record itself.
+        if 0 <= n < count and offsets[n] <= start < offsets[n] + sizes[n]:
+            samples[n].append({"type": int(u["type"]), "size": int(u["file_span"]["length"])})
+    rows = [{"track": track_id, "i": -1, "nals": config}] if config else []
+    rows += [{"track": track_id, "i": n, "nals": nals} for n, nals in enumerate(samples)]
+    return rows
+
+
+def cmd_nals(args: argparse.Namespace) -> int:
+    golden = canon.read_json(args.golden)
+    if len(args.command) != 2:
+        raise InputError("nals: the command after -- is <ovt> <in>")
+    ovt, src = args.command
+    wanted = sorted({int(r["track"]) for r in golden})
+    tracks = (run_json([ovt, "probe", src, "--format", "json", "--tracks"]).get("tree") or {}).get("tracks") or []
+    index_of = {int(t["track_id"]): int(t["index"]) for t in tracks}
+    trak_ids = {int(t["trak_offset"]): int(t["track_id"]) for t in tracks if "trak_offset" in t}
+    configs = track_configs(run_json([ovt, "probe", src, "--format", "json", "--expand", "all"]), trak_ids)
+    rows: list[dict[str, Any]] = []
+    for track_id in wanted:
+        if track_id not in index_of:
+            raise InputError(f"ovt lists no track with track_ID {track_id}")
+        i = str(index_of[track_id])
+        index = run_json([ovt, "--no-cache", "index", src, "--track", i, "--with-units", "--format", "json"])
+        result = run_json([ovt, "probe", src, "--format", "json", "--samples", "--track", i])
+        table = next((t for t in result.get("sample_tables") or [] if int(t.get("track_id", 0)) == track_id), None)
+        if table is None:
+            raise InputError(f"ovt prints no sample table for track_ID {track_id}")
+        rows += nal_rows(track_id, configs.get(track_id, []), index.get("units") or [], table)
+    sys.stdout.write(canon.dumps(rows))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     if "--" not in argv:
-        print("usage: box_tree_diff.py boxes|samples [options] -- <ovt probe command>", file=sys.stderr)
+        print("usage: box_tree_diff.py boxes|samples|nals [options] -- <ovt probe command>", file=sys.stderr)
         return EXIT_USAGE
     split = argv.index("--")
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -354,13 +459,15 @@ def main(argv: list[str] | None = None) -> int:
     b.add_argument("--limit", type=int, default=40)
     s = sub.add_parser("samples")
     s.add_argument("--golden", required=True)
+    n = sub.add_parser("nals")
+    n.add_argument("--golden", required=True)
     args = parser.parse_args(argv[:split])
     args.command = argv[split + 1 :]
     if not args.command:
         print("box_tree_diff.py: no command after --", file=sys.stderr)
         return EXIT_USAGE
     try:
-        return cmd_boxes(args) if args.mode == "boxes" else cmd_samples(args)
+        return {"boxes": cmd_boxes, "samples": cmd_samples, "nals": cmd_nals}[args.mode](args)
     except (InputError, canon.NormalizeError, OSError) as exc:
         print(f"box_tree_diff.py: {exc}", file=sys.stderr)
         return EXIT_INPUT

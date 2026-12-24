@@ -52,6 +52,14 @@
  },
  {
   "fields": {
+   "entries": [
+    {
+     "media_rate_fraction": 0,
+     "media_rate_integer": 1,
+     "media_time": 1024,
+     "segment_duration": 20000
+    }
+   ],
    "flags": 0,
    "version": 0
   },
