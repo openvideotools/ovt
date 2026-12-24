@@ -28,6 +28,9 @@
 #include <vector>
 
 #include <sys/mman.h>
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 #include <unistd.h>
 
 #include "ovt/abi/analysis_decoder_v1.h"
@@ -289,6 +292,40 @@ std::string raw_text(const Grid& g, size_t i) {
   return s.str();
 }
 
+/// #1427: the machine's memory state when a grid mismatch is seen: on macOS the memory pressure level
+/// (kern.memorystatus_vm_pressure_level: 1 normal, 2 warn, 4 critical) and swap use (vm.swapusage); elsewhere the
+/// MemAvailable, SwapTotal and SwapFree lines of /proc/meminfo.
+std::string memory_state() {
+  std::ostringstream s;
+#if defined(__APPLE__)
+  int level = 0;
+  size_t len = sizeof(level);
+  if (::sysctlbyname("kern.memorystatus_vm_pressure_level", &level, &len, nullptr, 0) == 0) {
+    s << "memory pressure level " << level;
+  } else {
+    s << "memory pressure level unknown";
+  }
+  xsw_usage swap{};
+  len = sizeof(swap);
+  if (::sysctlbyname("vm.swapusage", &swap, &len, nullptr, 0) == 0) {
+    constexpr double kMiB = 1048576.0;
+    s << "; swap used " << static_cast<double>(swap.xsu_used) / kMiB << " of "
+      << static_cast<double>(swap.xsu_total) / kMiB << " MiB";
+  }
+#else
+  std::ifstream meminfo("/proc/meminfo");
+  std::string line;
+  const char* sep = "";
+  while (std::getline(meminfo, line)) {
+    if (line.starts_with("MemAvailable:") || line.starts_with("SwapTotal:") || line.starts_with("SwapFree:")) {
+      s << sep << line;
+      sep = "; ";
+    }
+  }
+#endif
+  return s.str();
+}
+
 /// The cell that a stored CellGrid entry gives (plugin_grid's conversion).
 Cell cell_of(const RawCell& r) {
   Cell c;
@@ -417,7 +454,7 @@ std::string grid_differences(const Grid& a, const std::string& a_name, const Gri
   }
   s << (scribble ? "; a stored value matches a malloc scribble pattern (0xAA/0x55)" : "");
   if (count != 0) {
-    s << "\n" << memory_report(a, a_name) << "\n" << memory_report(b, b_name);
+    s << "\n" << memory_report(a, a_name) << "\n" << memory_report(b, b_name) << "\n" << memory_state();
   }
   return s.str();
 }
