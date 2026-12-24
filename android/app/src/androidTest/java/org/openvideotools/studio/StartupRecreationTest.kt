@@ -5,6 +5,7 @@ package org.openvideotools.studio
 
 import android.content.Context
 import android.content.Intent
+import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
@@ -12,6 +13,7 @@ import androidx.test.runner.lifecycle.Stage
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.qtproject.qt.android.OvtQtResume
 
 /**
  * Issue #1464 (and #1416): recreating MainActivity before Qt's start-up actions ran must not crash the process. Qt
@@ -34,7 +36,10 @@ class StartupRecreationTest {
         MainActivity.afterQtViewCreatedForTest = { activity ->
             MainActivity.afterQtViewCreatedForTest = null
             first = activity
+            Log.i(TAG, "event 1: the first QtQuickView was created")
+            OvtQtResume.traceStartup(TAG)
             activity.recreate()
+            Log.i(TAG, "event 2: recreate() called")
         }
         try {
             context.startActivity(
@@ -51,6 +56,7 @@ class StartupRecreationTest {
             second = activityIn(Stage.RESUMED)
             second != null && second !== first && second!!.isShellReady
         }
+        Log.i(TAG, "event 3: the second MainActivity has a ready QML root")
         assertTrue("the second MainActivity started Qt", onMain { second!!.qtStarted })
         onMain { second!!.finish() }
     }
@@ -86,6 +92,8 @@ class StartupRecreationTest {
     }
 
     private companion object {
+        /** The job log shows the lines with this tag, pass or fail (tools/android/instrumented.sh). */
+        const val TAG = "OVT_STARTUP_TEST"
         const val SHELL_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
     }
 }

@@ -135,6 +135,8 @@ class MainActivity : AppCompatActivity() {
         // of the debug APK. Read once, when Qt's logging starts; it is the first Activity of the process that counts.
         if (logKeys) Os.setenv("QT_LOGGING_RULES", "ovt.keys*.info=true", false)
         super.onCreate(savedInstanceState)
+        // Issue #1464: the two lines of a recreation differ in the field that caused it.
+        Log.i(TAG, "OVT: lifecycle onCreate recreated=${savedInstanceState != null} config=${resources.configuration}")
         // WI-A.455: the GUI state of the Activity this one replaces; kept as the state to save until the QML root has
         // taken it and published its own, so a second recreation before that loses nothing.
         pendingRestore = savedInstanceState?.getString(KEY_UI_STATE)
@@ -754,6 +756,7 @@ class MainActivity : AppCompatActivity() {
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
     // cancelled on onDestroy with isFinishing).
     override fun onDestroy() {
+        Log.i(TAG, "OVT: lifecycle onDestroy finishing=$isFinishing config=${resources.configuration}")
         if (logKeys) {
             Log.i(
                 TAG,

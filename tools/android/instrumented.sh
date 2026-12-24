@@ -65,10 +65,15 @@ adb shell am instrument -w -e class "$class_arg" "$runner" 2>&1 | tr -d '\r' | t
 set -e
 adb logcat -d > "$out/instrumentation-logcat.txt" 2>&1 || true
 
+# The order of events, pass or fail (StartupRecreationTest logs OVT_STARTUP_TEST lines; MainActivity the OVT: ones).
+echo "---- event order (instrumentation logcat) ----"
+grep -E 'OVT_STARTUP_TEST|OVT: (lifecycle|Qt started|finish|destroyed)|FATAL EXCEPTION' "$out/instrumentation-logcat.txt" |
+  cut -c1-240 | tail -n 60 || true
+
 if grep -Eq 'FAILURES!!!|Process crashed|INSTRUMENTATION_FAILED|shortMsg=' "$out/instrumentation.txt" ||
   grep -q 'FATAL EXCEPTION' "$out/instrumentation-logcat.txt"; then
   echo "::error::instrumentation tests failed or the app crashed"
-  grep -E 'FATAL EXCEPTION|OVT: on(Create|Destroy)|OVT: destroyed' "$out/instrumentation-logcat.txt" | tail -n 30 || true
+  grep -E 'FATAL EXCEPTION|OVT: (lifecycle|destroyed)' "$out/instrumentation-logcat.txt" | tail -n 30 || true
   exit 1
 fi
 ran="$(sed -n 's/^OK (\([0-9][0-9]*\) tests\?)/\1/p' "$out/instrumentation.txt" | tail -n 1)"

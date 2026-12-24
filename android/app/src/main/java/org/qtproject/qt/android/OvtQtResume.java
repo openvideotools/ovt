@@ -52,4 +52,25 @@ public final class OvtQtResume {
             }
         });
     }
+
+    /**
+     * Logs, with {@code tag}, when Qt's native plugin becomes ready and when the UI-thread action queued after it has run
+     * (Qt's display-metrics action runs first). A diagnostic of StartupRecreationTest (#1464); call on the UI thread
+     * after constructing the QtQuickView.
+     */
+    public static void traceStartup(String tag) {
+        QtNative.registerAppStateListener(new QtNative.AppStateDetailsListener() {
+            @Override
+            public void onNativePluginIntegrationReadyChanged(boolean ready) {
+                if (!ready)
+                    return;
+                android.util.Log.i(tag, "native plugin ready");
+                final QtNative.AppStateDetailsListener self = this;
+                QtNative.runAction(() -> {
+                    QtNative.unregisterAppStateListener(self);
+                    android.util.Log.i(tag, "action queued after the native-ready one has run");
+                });
+            }
+        });
+    }
 }
