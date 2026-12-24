@@ -132,7 +132,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--allow-non-redistributable",
         action="store_true",
-        help="accept inputs the manifest marks not redistributable (only for seeds that are never committed)",
+        help=(
+            "accept inputs the manifest marks not redistributable; for the non-committed nightly corpus cache only: "
+            "never add the output to core/tests/fuzz/corpus/ (test_mp4_shrink checks every committed seed)"
+        ),
     )
     args = ap.parse_args(argv)
     if args.keep < 0 or args.max_bytes < 8:

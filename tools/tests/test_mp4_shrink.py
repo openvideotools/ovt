@@ -139,3 +139,22 @@ def test_the_real_manifest_refuses_a_conformance_file_by_hash() -> None:
     ids, digests = mp4_shrink.non_redistributable(mp4_shrink.DEFAULT_MANIFEST)
     assert "mpegff_a1_foreman_qcif" in ids
     assert "cad789a5b38cd4fd6dbe9b8a24a1b4df06d9a5104f4ee48c1a08e587654b41eb" in digests
+
+
+REPO = TOOLS.parent
+SEEDS = REPO / "core" / "tests" / "fuzz" / "corpus" / "container_isobmff"
+FIXTURES = REPO / "tests" / "corpora" / "synthetic" / "isobmff-broken"
+
+
+def test_every_committed_seed_is_a_shrunk_ovt_fixture() -> None:
+    """§14.7.2 (review C, #1482): each committed seed of fuzz_container_isobmff equals shrink(fixture, keep=256) of the
+    OVT-generated isobmff-broken fixture with the same stem, so a seed cut from any other file fails here. The check
+    runs seed -> fixture only: the coverage merge may leave fixtures without a seed."""
+    seeds = sorted(SEEDS.iterdir())
+    assert seeds
+    for seed in seeds:
+        fixture = FIXTURES / f"{seed.stem}.mp4"
+        assert fixture.is_file(), f"{seed.name}: no isobmff-broken fixture of that name"
+        assert seed.read_bytes() == mp4_shrink.shrink(
+            fixture.read_bytes(), keep=256
+        ), f"{seed.name}: not the shrunk fixture"
