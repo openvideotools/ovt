@@ -119,9 +119,23 @@ def obu(obu_type: int, payload: bytes, sized: bool = True) -> bytes:
     return bytes([header]) + (leb128(len(payload)) if sized else b"") + payload
 
 
-# profile 0, level 4.0 (seq_level_idx 8), 320x240, order hints, 8-bit 4:2:0 (WI-1.224c part 4: complete, so the
-# syntax module parses it without a BR-0001 overrun)
-AV1_SEQUENCE_HEADER = obu(1, bytes.fromhex("00000042227eef009e0010"))
+def av1_sequence_header(high_bitdepth: bool = False, colour: tuple[int, int, int] | None = None) -> bytes:
+    """A sequence header OBU (AV1 §5.5): profile 0, level 4.0 (seq_level_idx 8), 320x240, order hints, 4:2:0.
+
+    The fields up to color_config are fixed; ``high_bitdepth`` and ``colour`` (primaries, transfer, matrix: not the
+    sRGB triple) set color_config, then come film_grain_params_present 0 and the trailing bits.
+    """
+    bits = f"{int.from_bytes(bytes.fromhex('00000042227eef009e00'), 'big'):080b}"[:75]
+    bits += f"{int(high_bitdepth)}0"  # high_bitdepth, mono_chrome
+    bits += "1" + "".join(f"{v:08b}" for v in colour) if colour else "0"  # color_description_present_flag
+    # color_range 0, chroma_sample_position 0, separate_uv_delta_q 0, film_grain_params_present 0, trailing one bit
+    bits += "000001"
+    bits += "0" * (-len(bits) % 8)
+    return obu(1, int(bits, 2).to_bytes(len(bits) // 8, "big"))
+
+
+# 8-bit, no colour description (WI-1.224c part 4: complete, so the syntax module parses it without a BR-0001 overrun)
+AV1_SEQUENCE_HEADER = av1_sequence_header()
 
 
 @dataclass(frozen=True)
@@ -145,28 +159,37 @@ class Tweak:
     sdtp_stss: bool = False  # sdtp marks sample 2 as an I picture that stss does not list
     moov_extra: bytes = b""  # boxes at the end of moov
     head: bytes | None = None  # bytes in place of ftyp
+    units: tuple[bytes, ...] = ()  # NAL units of every sample (4-byte lengths), the last one filling SAMPLE_SIZE
     tail: bytes = b""  # bytes after the last box
 
 
 BASE = Tweak()
 
 
+def hvcc(nals: list[bytes], complete: bool = True) -> bytes:
+    """An hvcC with the VPS, SPS and PPS of ``nals`` (one array each) and 4-byte NAL lengths."""
+    arrays = [bytes([0x80 * complete | (32 + i)]) + struct.pack(">HH", 1, len(n)) + n for i, n in enumerate(nals)]
+    return box(
+        b"hvcC",
+        bytes([1]) + unescape(HEVC_PS[1])[3:15],
+        bytes.fromhex("f000fcfdf8f800000f"),
+        bytes([len(arrays)]),
+        *arrays,
+    )
+
+
+def units_sample(units: tuple[bytes, ...], n: int) -> bytes:
+    """One sample of NAL units with 4-byte lengths; the last unit is padded with filler to SAMPLE_SIZE bytes."""
+    head = b"".join(struct.pack(">I", len(u)) + u for u in units[:-1])
+    last = units[-1] + bytes((n * 13 + i) & 0x7F | 1 for i in range(SAMPLE_SIZE - len(head) - 4 - len(units[-1])))
+    return head + struct.pack(">I", len(last)) + last
+
+
 def sample_entry(hevc: bool, strip_ps: bool, av1: bool = False, tw: Tweak = BASE) -> bytes:
     if av1:
         config = box(b"av1C", bytes([0x81, 0x08, 0x0C, 0x00]), AV1_SEQUENCE_HEADER)
     elif hevc:
-        arrays = (
-            []
-            if strip_ps
-            else [bytes([0x80 | (32 + i)]) + struct.pack(">HH", 1, len(n)) + n for i, n in enumerate(HEVC_PS)]
-        )
-        config = box(
-            b"hvcC",
-            bytes([1]) + unescape(HEVC_PS[1])[3:15],
-            bytes.fromhex("f000fcfdf8f800000f"),
-            bytes([len(arrays)]),
-            *arrays,
-        )
+        config = hvcc(HEVC_PS if not strip_ps else [])
     else:
         config = box(
             b"avcC",
@@ -317,6 +340,8 @@ def progressive(mode: str, inject: bytes = b"", moov_first: bool = True, tw: Twe
     mdat = box(b"mdat", bytes((i * 7) & 0xFF for i in range(SAMPLES * SAMPLE_SIZE)))
     if mode in ("avc1-inband-ps", "av01-td-in-sample", "av01-unsized-obu"):
         mdat = box(b"mdat", b"".join(sample_bytes(mode, n) for n in range(SAMPLES)))
+    elif tw.units:
+        mdat = box(b"mdat", b"".join(units_sample(tw.units, n) for n in range(SAMPLES)))
     if mode == "stco-beyond-eof":
         offsets[-1] = data_start + len(mdat) + 4096
     elif mode == "samples-overlap":
@@ -519,9 +544,11 @@ def sbgp(grouping: bytes, runs: list[tuple[int, int]]) -> bytes:
     return full(b"sbgp", 0, 0, grouping, struct.pack(">I", len(runs)), *(struct.pack(">II", c, i) for c, i in runs))
 
 
-def dovi(kind: bytes, profile: int) -> bytes:
-    """A Dolby Vision configuration box: version 1.0, ``profile``, level 6, RPU and BL present, compatibility 1."""
-    return box(kind, bytes([1, 0]), struct.pack(">H", profile << 9 | 6 << 3 | 1 << 2 | 1), bytes([1 << 4]), bytes(19))
+def dovi(kind: bytes, profile: int, compat: int = 1) -> bytes:
+    """A Dolby Vision configuration box: version 1.0, ``profile``, level 6, RPU and BL present, ``compat``."""
+    return box(
+        kind, bytes([1, 0]), struct.pack(">H", profile << 9 | 6 << 3 | 1 << 2 | 1), bytes([compat << 4]), bytes(19)
+    )
 
 
 AV1C_PADDING = box(b"av1C", bytes([0x81, 0x08, 0x0C, 0x00]), AV1_SEQUENCE_HEADER, obu(15, bytes(1)))
@@ -532,7 +559,7 @@ STSS_ALL = full(b"stss", 0, 0, struct.pack(">I", SAMPLES), *(struct.pack(">I", n
 
 # WI-1.224c: one mode per ISOBMFF code of chapter 8 §8.5 that the walk, a box decoder or the sample-table expansion
 # raises. Mode -> (code, the change to the base file, or the whole file).
-CODE_MODES: dict[str, tuple[str, Tweak | Frag | bytes]] = {
+CODE_MODES: dict[str, tuple[str, "Tweak | Frag | Heif | bytes"]] = {
     "no-ftyp": ("CNT-0002", Tweak(head=b"")),
     "tiny-file": ("CNT-0006", b"\0\0\0\x10"),
     "largesize-at-eof": ("CNT-0102", Tweak(tail=struct.pack(">I", 1) + b"free" + bytes(4))),
@@ -600,21 +627,13 @@ CODE_MODES: dict[str, tuple[str, Tweak | Frag | bytes]] = {
     ),
 }
 
-# A mode whose one change necessarily raises a second code: a first trun without data_offset starts at the moof.
-
 
 def ftyp_of(major: bytes, *compat: bytes) -> bytes:
     return box(b"ftyp", major, struct.pack(">I", 0), *compat)
 
 
 AVCC_NO_SPS = box(b"avcC", bytes([1, 0x64, 0x00, 0x0D, 0xFF, 0xE0]), bytes([0]))
-HVCC_INCOMPLETE = box(
-    b"hvcC",
-    bytes([1]) + unescape(HEVC_PS[1])[3:15],
-    bytes.fromhex("f000fcfdf8f800000f"),
-    bytes([len(HEVC_PS)]),
-    *(bytes([32 + i]) + struct.pack(">HH", 1, len(n)) + n for i, n in enumerate(HEVC_PS)),
-)
+HVCC_INCOMPLETE = hvcc(HEVC_PS, complete=False)
 AV1C_NO_SEQ = box(b"av1C", bytes([0x81, 0x08, 0x0C, 0x00]))
 FRAG_EMPTY = (
     full(b"stts", 0, 0, bytes(4)),
@@ -670,20 +689,170 @@ CODE_MODES |= {
     "cmfc-no-btrt": ("CNT-7019", Frag(brand=b"cmfc", mehd=True, tw=Tweak(entry_extra=COLR))),
 }
 
+
+def nclx(primaries: int, transfer: int, matrix: int) -> bytes:
+    return box(b"colr", b"nclx", struct.pack(">HHHB", primaries, transfer, matrix, 0))
+
+
+def st2086(max_luminance: int) -> bytes:
+    """The 24 bytes of mdcv and of SEI 137: BT.2020 primaries, D65 white, ``max_luminance``, 0.005 cd/m² min."""
+    return struct.pack(">8HII", 8500, 39850, 6550, 2300, 35400, 14600, 15635, 16450, max_luminance, 50)
+
+
+def avc_sei(payload_type: int, payload: bytes) -> bytes:
+    """An H.264 SEI NAL with one message (H.264 §7.3.2.3), with emulation prevention bytes."""
+    rbsp = bytes([payload_type, len(payload)]) + payload + b"\x80"
+    out = bytearray([0x06])
+    zeros = 0
+    for b in rbsp:
+        if zeros >= 2 and b <= 3:
+            out.append(3)
+            zeros = 0
+        out.append(b)
+        zeros = zeros + 1 if b == 0 else 0
+    return bytes(out)
+
+
+IDR = (bytes([0x65]),)  # the H.264 IDR slice that fills a sample
+HEVC_IDR = (bytes([0x26, 0x01]),)  # IDR_W_RADL
+HEVC_RPU = bytes([0x7C, 0x01]) + bytes(range(1, 33))  # NAL type 62 (UNSPEC62), the Dolby Vision RPU
+COLR_PQ = nclx(9, 16, 9)
+MDCV = box(b"mdcv", st2086(10000000))
+HEVC = Tweak(entry=b"hvc1", config=hvcc(HEVC_PS))
+AV1 = Tweak(entry=b"av01", config=box(b"av1C", bytes([0x81, 0x08, 0x0C, 0x00]), AV1_SEQUENCE_HEADER))
+AV1C_10BIT = bytes([0x81, 0x08, 0x4C, 0x00])  # high_bitdepth 1
+
+# WI-1.224c part 5: the HDR summary of §8.4.6 (hdr_*.mp4 files: diag_coverage_test.cpp runs summarize_hdr on them).
+# Each file has a colr, except hdr_no_colr: the other files of this directory have none and would all raise CNT-5007.
+CODE_MODES |= {
+    "hdr-colr-vs-av1": (
+        "CNT-5001",
+        replace(
+            AV1,
+            config=box(b"av1C", bytes([0x81, 0x08, 0x0C, 0x00]), av1_sequence_header(colour=(9, 16, 9))),
+            entry_extra=COLR,
+        ),
+    ),
+    "hdr-mdcv-vs-sei": (
+        "CNT-5003",
+        Tweak(entry_extra=COLR_PQ + MDCV, units=(avc_sei(137, st2086(40000000)), *IDR)),
+    ),
+    "hdr-clli-vs-sei": (
+        "CNT-5004",
+        Tweak(
+            entry_extra=COLR_PQ + MDCV + box(b"clli", struct.pack(">HH", 1000, 400)),
+            units=(avc_sei(144, struct.pack(">HH", 4000, 400)), *IDR),
+        ),
+    ),
+    "hdr-av1c-depth": (
+        "CNT-5005",
+        replace(AV1, config=box(b"av1C", AV1C_10BIT, AV1_SEQUENCE_HEADER), entry_extra=COLR),
+    ),
+    "hdr-avcc-profile": (
+        "CNT-5006",
+        Tweak(
+            config=box(
+                b"avcC",
+                bytes([1, 0x4D, 0x00, 0x0D, 0xFF, 0xE1]),
+                struct.pack(">H", len(AVC_SPS)),
+                AVC_SPS,
+                bytes([1]),
+                struct.pack(">H", len(AVC_PPS)),
+                AVC_PPS,
+            ),
+            entry_extra=COLR,
+        ),
+    ),
+    "hdr-no-colr": ("CNT-5007", BASE),
+    "hdr-transfer-unspecified": (
+        "CNT-5008",
+        replace(
+            AV1, config=box(b"av1C", AV1C_10BIT, av1_sequence_header(high_bitdepth=True)), entry_extra=nclx(9, 2, 9)
+        ),
+    ),
+    "hdr-rpu-no-dovi": ("CNT-5010", replace(HEVC, entry_extra=COLR_PQ + MDCV, units=(HEVC_RPU, *HEVC_IDR))),
+    "hdr-dovi-no-rpu": ("CNT-5011", replace(HEVC, entry_extra=COLR_PQ + dovi(b"dvvC", 8))),
+    "hdr-pq-no-static": ("CNT-5012", Tweak(entry_extra=COLR_PQ)),
+    "hdr-dovi-compat-sdr": (
+        "CNT-5021",
+        replace(HEVC, entry_extra=COLR + dovi(b"dvvC", 8), units=(HEVC_RPU, *HEVC_IDR)),
+    ),
+}
+
+
+@dataclass(frozen=True)
+class Heif:
+    """One change to the HEIF base file (WI-1.224c part 5): a `mif1`/`miaf` image whose primary `hvc1` item 1 has the
+    `hvcC`, `ispe`, `pixi` and `colr` MIAF asks for, its data in the `mdat`."""
+
+    props: tuple[str, ...] = ("hvcC", "ispe", "pixi", "colr")  # the ipco properties, all associated with item 1
+    extra_assoc: tuple[int, ...] = ()  # 1-based property indices associated after those
+    iinf_count: int = 1  # iinf.entry_count (one infe is written)
+    offset_size: int = 4  # iloc offset_size and length_size
+    extent_offset: int = 0  # added to the extent offset (the mdat payload)
+    pitm: int = 1
+
+
+HEIF_PROPS = {
+    "hvcC": hvcc(HEVC_PS),
+    "ispe": full(b"ispe", 0, 0, struct.pack(">II", W, H)),
+    "pixi": full(b"pixi", 0, 0, bytes([3, 8, 8, 8])),
+    "colr": COLR,
+    "imir": box(b"imir", bytes([0])),
+    "irot": box(b"irot", bytes([1])),
+}
+
+
+def heif_file(h: Heif) -> bytes:
+    ftyp = ftyp_of(b"mif1", b"mif1miaf")
+    data = units_sample(HEVC_IDR, 0)[:64]
+    props = [HEIF_PROPS[p] for p in h.props]
+    assoc = [*range(1, len(props) + 1), *h.extra_assoc]
+    ipma = full(b"ipma", 0, 0, struct.pack(">IHB", 1, 1, len(assoc)), bytes(0x80 | i for i in assoc))
+    iinf = full(
+        b"iinf", 0, 0, struct.pack(">H", h.iinf_count), full(b"infe", 2, 0, struct.pack(">HH", 1, 0), b"hvc1\0")
+    )
+    size = {4: ">I", 8: ">Q"}.get(h.offset_size, ">I")
+
+    def meta(offset: int) -> bytes:
+        extent = struct.pack(">HHHH", 1, 0, 0, 1) + struct.pack(size, offset) + struct.pack(size, len(data))
+        iloc = full(b"iloc", 0, 0, bytes([h.offset_size << 4 | h.offset_size, 0]), extent)
+        hdlr = full(b"hdlr", 0, 0, b"\0\0\0\0pict", bytes(12), b"\0")
+        pitm = full(b"pitm", 0, 0, struct.pack(">H", h.pitm))
+        return full(b"meta", 0, 0, hdlr, pitm, iloc, iinf, box(b"iprp", box(b"ipco", *props), ipma))
+
+    offset = len(ftyp) + len(meta(0)) + 8
+    return ftyp + meta(offset + h.extent_offset) + box(b"mdat", data)
+
+
+CODE_MODES |= {
+    "heif-iinf-count": ("CNT-8001", Heif(iinf_count=2)),
+    "heif-iloc-size": ("CNT-8002", Heif(offset_size=2)),
+    "heif-iloc-beyond-eof": ("CNT-8003", Heif(extent_offset=4096)),
+    "heif-ipma-index": ("CNT-8004", Heif(extra_assoc=(9,))),
+    "heif-pitm-unknown": ("CNT-8005", Heif(pitm=2)),
+    "heif-no-ispe": ("CNT-8011", Heif(props=("hvcC", "pixi", "colr"))),
+    "heif-no-pixi": ("CNT-8012", Heif(props=("hvcC", "ispe", "colr"))),
+    "heif-imir-before-irot": ("CNT-8013", Heif(props=(*Heif().props, "imir", "irot"))),
+    "heif-no-colr": ("CNT-8014", Heif(props=("hvcC", "ispe", "pixi"))),
+}
+
 # Second codes that are part of the defect itself (WI-1.224c part 3: the part-3 files raise nothing else at Info
 # or above, diag_coverage_test.cpp checks this).
 ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
     # without data_offset the samples start at the moof, outside the mdat, which no trun references then
     "trun-no-data-offset": ("CNT-4021", "CNT-4022"),
+    # with no duration default every sample lasts 0: the next tfdt is a gap
     "trun-no-defaults": ("CNT-4020",),
     # a version-0 sgpd of an unknown type has no entry length: its entry bytes are left unparsed
-    "sgpd-v0-unknown": ("CNT-1005",),  # with no duration default every sample lasts 0: the next tfdt is a gap
-    "cmfc-no-tfdt": ("CNT-4008",),  # with no tfdt the DTS is inferred by continuity
+    "sgpd-v0-unknown": ("CNT-1005",),
+    # with no tfdt the DTS is inferred by continuity
+    "cmfc-no-tfdt": ("CNT-4008",),
+    "hls-no-tfdt": ("CNT-4008",),
+    # mehd lives in mvex: no mvex is also no mehd (mvhd.duration is not 0)
     "cmfc-no-mvex": ("CNT-7012",),
-    "hls-no-tfdt": (
-        "CNT-4008",
-    ),  # with no tfdt the DTS is inferred by continuity  # mehd lives in mvex: no mvex is also no mehd (mvhd.duration is not 0)
-    "cmff-emsg-after-moof": ("CNT-4004",),  # an emsg after the moof is also a moof not followed by its mdat
+    # an emsg after the moof is also a moof not followed by its mdat
+    "cmff-emsg-after-moof": ("CNT-4004",),
 }
 
 
@@ -691,6 +860,8 @@ def code_mode_file(mode: str) -> bytes:
     change = CODE_MODES[mode][1]
     if isinstance(change, Frag):
         return frag_file(change)
+    if isinstance(change, Heif):
+        return heif_file(change)
     return change if isinstance(change, bytes) else progressive("none", tw=change)
 
 

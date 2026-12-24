@@ -149,6 +149,35 @@ regenerate a file with the command in the table (the output is byte-for-byte rep
 | `hls_no_tfdt.mp4` | `--hls-no-tfdt` (a fragmented file without `tfdt`, checked as an HLS segment) | `CNT-7040` | `CNT-4008`: with no `tfdt` the DTS is inferred |
 | `hls_cmfc_avc3.mp4` | `--hls-cmfc-avc3` (a `cmfc` file with an `avc3` sample entry, checked as an HLS segment) | `CNT-7041` | nothing |
 
+The files of the third table (WI-1.224c part 5) each break one rule of the HDR summary of §8.4.6, which
+`diag_coverage_test.cpp` runs on the `hdr_*.mp4` files only (the other files have no `colr`, so each would raise
+`CNT-5007`), or one item rule of §8.3.6 or MIAF (§8.4.5). The `heif_*.mp4` files are a `mif1`/`miaf` image built
+from the `Heif` description of `tools/make_broken.py`. Each file raises its code and nothing else. `CNT-5022` has
+no file yet: a `dvh1` entry also raises `CNT-1013` until the box registry lists `dvh1` as a parent of `hvcC` (#1437).
+
+| File | `tools/make_broken.py` arguments | Expected code |
+|---|---|---|
+| `hdr_colr_vs_av1.mp4` | `--hdr-colr-vs-av1` (an `av01` file whose `colr` says BT.709 and whose sequence header `color_config` says BT.2020 PQ) | `CNT-5001` |
+| `hdr_mdcv_vs_sei.mp4` | `--hdr-mdcv-vs-sei` (an `avc1` PQ file whose `mdcv` max luminance (1000 cd/m²) differs from the SEI 137 in each sample (4000 cd/m²)) | `CNT-5003` |
+| `hdr_clli_vs_sei.mp4` | `--hdr-clli-vs-sei` (an `avc1` PQ file whose `clli` MaxCLL (1000) differs from the SEI 144 in each sample (4000)) | `CNT-5004` |
+| `hdr_av1c_depth.mp4` | `--hdr-av1c-depth` (an `av01` file whose `av1C` says `high_bitdepth` 1 over an 8-bit sequence header) | `CNT-5005` |
+| `hdr_avcc_profile.mp4` | `--hdr-avcc-profile` (an `avc1` file whose `avcC` says Main (77) over a High (100) SPS) | `CNT-5006` |
+| `hdr_no_colr.mp4` | `--hdr-no-colr` (the base file, checked with the HDR summary: a video track without `colr`) | `CNT-5007` |
+| `hdr_transfer_unspecified.mp4` | `--hdr-transfer-unspecified` (a 10-bit `av01` file whose `colr` says BT.2020 primaries with `transfer_characteristics` 2) | `CNT-5008` |
+| `hdr_rpu_no_dovi.mp4` | `--hdr-rpu-no-dovi` (an `hvc1` PQ file with a Dolby Vision RPU NAL (type 62) in each sample and no `dvcC`/`dvvC`) | `CNT-5010` |
+| `hdr_dovi_no_rpu.mp4` | `--hdr-dovi-no-rpu` (an `hvc1` PQ file with a `dvvC` (profile 8) and no RPU in its samples) | `CNT-5011` |
+| `hdr_pq_no_static.mp4` | `--hdr-pq-no-static` (an `avc1` file whose `colr` says PQ, with no `mdcv`, `clli` or SEI 137/144) | `CNT-5012` |
+| `hdr_dovi_compat_sdr.mp4` | `--hdr-dovi-compat-sdr` (an `hvc1` file with RPUs and a `dvvC` whose `bl_signal_compatibility_id` 1 (HDR10) contradicts its BT.709 `colr`) | `CNT-5021` |
+| `heif_iinf_count.mp4` | `--heif-iinf-count` (an `iinf` whose `entry_count` is 2 over one `infe`) | `CNT-8001` |
+| `heif_iloc_size.mp4` | `--heif-iloc-size` (an `iloc` whose `offset_size` and `length_size` are 2) | `CNT-8002` |
+| `heif_iloc_beyond_eof.mp4` | `--heif-iloc-beyond-eof` (an `iloc` extent that starts 4096 bytes past the `mdat` payload) | `CNT-8003` |
+| `heif_ipma_index.mp4` | `--heif-ipma-index` (an `ipma` that associates property 9 of an `ipco` with four) | `CNT-8004` |
+| `heif_pitm_unknown.mp4` | `--heif-pitm-unknown` (a `pitm` that names item 2, which no `infe` declares) | `CNT-8005` |
+| `heif_no_ispe.mp4` | `--heif-no-ispe` (a MIAF image item without `ispe`) | `CNT-8011` |
+| `heif_no_pixi.mp4` | `--heif-no-pixi` (a MIAF primary item without `pixi`) | `CNT-8012` |
+| `heif_imir_before_irot.mp4` | `--heif-imir-before-irot` (an image item whose `imir` is associated before its `irot`) | `CNT-8013` |
+| `heif_no_colr.mp4` | `--heif-no-colr` (a MIAF image item without `colr`) | `CNT-8014` |
+
 The other truncation offsets and the 0/1/7/0xFFFFFFFF size words are exercised in memory by the test, which
 mutates a base file of its own, so the committed set stays small.
 
