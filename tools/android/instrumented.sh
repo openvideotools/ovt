@@ -21,7 +21,10 @@ while [ $# -gt 0 ]; do
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
-[ -f "$apk" ] && [ -f "$test_apk" ] && [ -n "$out" ] || { echo "usage: --apk A --test-apk T --out DIR [--classes FILE]" >&2; exit 2; }
+if [ ! -f "$apk" ] || [ ! -f "$test_apk" ] || [ -z "$out" ]; then
+  echo "usage: --apk A --test-apk T --out DIR [--classes FILE] [--sources DIR]" >&2
+  exit 2
+fi
 mkdir -p "$out"
 
 wanted="$(grep -Ev '^[[:space:]]*(#|$)' "$classes" | tr -d '\r' || true)"
@@ -41,7 +44,7 @@ while IFS= read -r f; do
   fi
   for name in $names; do
     full="$pkg.$name"
-    if ! printf '%s\n' "$wanted" | grep -Fxq "$full" && ! awk -v c="$full" '$1 == c { found = 1 } END { exit !found }' "$excluded"; then
+    if ! grep -Fxq "$full" <<< "$wanted" && ! awk -v c="$full" '$1 == c { found = 1 } END { exit !found }' "$excluded"; then
       echo "::error::$full is in neither $(basename "$classes") nor $(basename "$excluded") (add it, with a reason if excluded)"
       unlisted=1
     fi
