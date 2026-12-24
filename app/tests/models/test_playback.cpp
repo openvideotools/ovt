@@ -275,6 +275,36 @@ TEST_CASE("WI-1.470: a late tick skips to the frame due and the skipped frames c
   CHECK(f.playback.status_text().isEmpty());
 }
 
+TEST_CASE("WI-1.470: the wake-up after a frame is timed from the clock after the selection, not before it",
+          "[fast][gui][playback][open]") {
+  // Every panel's handler of the selection runs on the GUI thread inside selectFrame(): here one costs 30 ms of the
+  // fake clock. The next wake-up must be the time left to the next frame's due time from then, not from before.
+  OpenFile f(container_clip("h264.mp4"));
+  REQUIRE(f.navigator.goToPosition(0));
+  const std::int64_t handler_cost = 30'000'000;
+  QObject::connect(&f.selection, &SelectionModel::changed, &f.selection, [&](int) { f.clock->now += handler_cost; });
+  f.playback.play();
+  const std::int64_t start = f.clock->now;
+  const PlaybackSchedule schedule = f.playback.schedule();
+  REQUIRE(schedule.size() >= 6);
+  CAPTURE(schedule.due_ns(2) - schedule.due_ns(1));
+  REQUIRE(schedule.due_ns(2) - schedule.due_ns(1) > handler_cost);  // a clip that can keep up with that cost
+  f.clock->now = start + schedule.due_ns(1);
+  f.playback.tick();
+  CHECK(f.selection.frame_display_index() == schedule.frame(1).display_index);
+  f.playback.framePresented(schedule.frame(1).display_index);
+  const std::int64_t left = start + schedule.due_ns(2) - f.clock->now;  // after the handler cost
+  REQUIRE(left > 0);
+  CHECK(f.playback.wakeIntervalMs() == static_cast<int>((left + 999'999) / 1'000'000));
+  // Followed to the end with every wake-up on time, no frame is skipped.
+  while (f.playback.playing()) {
+    f.clock->now += static_cast<std::int64_t>(f.playback.wakeIntervalMs()) * 1'000'000;
+    f.playback.tick();
+    f.playback.framePresented(f.selection.frame_display_index());
+  }
+  CHECK(f.playback.dropped_frames() == 0);
+}
+
 TEST_CASE("WI-1.470: playback pauses on a step, a jump and when the file closes", "[fast][gui][playback][open]") {
   OpenFile f(container_clip("h264.mp4"));
   const QSignalSpy playing_changed(&f.playback, &PlaybackController::playingChanged);

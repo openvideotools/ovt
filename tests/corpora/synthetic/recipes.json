@@ -651,6 +651,8 @@
       {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--piff-tenc", "-o", "piff_tenc.mp4"]}]},
     {"recipe": "72", "id": "syn_mp4_broken_frag_elst_media_time", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-3010"]}, "files": ["frag_elst_media_time.mp4"], "aliases": ["frag_elst_media_time.mp4"], "steps": [
       {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--frag-elst-media-time", "-o", "frag_elst_media_time.mp4"]}]},
+    {"recipe": "72", "id": "syn_mp4_broken_frag_samples_overlap", "features": ["broken"], "tags": ["fast", "isobmff-broken"], "expected": {"format": "isobmff", "diagnostics": ["CNT-2016"]}, "files": ["frag_samples_overlap.mp4"], "aliases": ["frag_samples_overlap.mp4"], "steps": [
+      {"cmd": ["{python}", "{repo}/tools/make_broken.py", "--frag-samples-overlap", "-o", "frag_samples_overlap.mp4"]}]},
     {"recipe": "73", "id": "syn_pat_pq_patches_1000", "features": ["patterns"], "tags": ["fast", "patterns"], "files": ["pq_patches_1000.mp4", "pq_patches_1000.expected.json"], "aliases": ["pq_patches_1000.mp4"], "note": "generator delivered by chapter 10 WI-1.413", "steps": [
       {"cmd": ["{python}", "{repo}/tools/gen_hdr_patterns.py", "--only", "pq_patches_1000", "--out", ".", "--no-manifest"]}]},
     {"recipe": "73", "id": "syn_pat_hlg_patches", "features": ["patterns"], "tags": ["fast", "patterns"], "files": ["hlg_patches.mp4", "hlg_patches.expected.json"], "aliases": ["hlg_patches.mp4"], "note": "generator delivered by chapter 10 WI-1.413", "steps": [

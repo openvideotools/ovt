@@ -368,6 +368,16 @@ jobs:
           path: build/linux-x64-release/junit.xml
           if-no-files-found: warn
 
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-linux-x64
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
+
       # Build artefacts only while the repository is private: on a public repository anyone signed in to GitHub can
       # download them, which is binary distribution, and they carry no THIRD_PARTY_NOTICES yet (chapter 15 §15.6;
       # the release work items ship them with notices).
@@ -434,6 +444,16 @@ jobs:
             build/macos-arm64-release/junit.xml
             build/pr-macos/junit.xml
           if-no-files-found: warn
+
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-macos-arm64
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
 
       # Karl downloads main builds to his MacBook with `gh run download -n ovt-macos-arm64`. Private repository only,
       # like ovt-linux-x64 above: a public artefact is a binary distribution without notices.
@@ -552,6 +572,16 @@ jobs:
           path: build/sanitizers/junit.xml
           if-no-files-found: warn
 
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-asan-ubsan
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
+
   asan-ubsan-macos:
     # The sanitizer gate while hosted Linux runners are off: the nightly macos-asan workflow preset (ASan+UBSan on
     # Apple clang) run on every pull request, on the Mini. Not a §13.7.1 job; it disappears from the picture when
@@ -584,6 +614,16 @@ jobs:
           name: junit-asan-ubsan-macos
           path: build/sanitizers-macos/junit.xml
           if-no-files-found: warn
+
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-asan-ubsan-macos
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
 
   coverage:
     # Clang source-based coverage (OVT_COVERAGE, chapter 13 §13.2.2) of the unit tests, gated by

@@ -198,6 +198,10 @@ built on the same file since part 6: a `senc` without the `tenc` of its track wo
 | `cenc_senc_short.mp4` | `--cenc-senc-short` (a `senc` with one record fewer than the samples of its `traf`) | `CNT-6015` | nothing |
 | `piff_tenc.mp4` | `--piff-tenc` (a `piff` track whose `schi` holds the PIFF 1.3 TrackEncryptionBox (`uuid`) instead of a `tenc`) | `CNT-6010` | nothing |
 
+`frag_samples_overlap.mp4` (WI-1.224d, `--frag-samples-overlap`) is the fragmented base file whose first `traf` holds
+two `trun`s; the second starts 100 bytes before the first ends, so one pair of samples overlaps (`CNT-2016`, from the
+sample-layout check over the fragment-extended sample tables, §8.4.1 step 6).
+
 The other truncation offsets and the 0/1/7/0xFFFFFFFF size words are exercised in memory by the test, which
 mutates a base file of its own, so the committed set stays small.
 

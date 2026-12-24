@@ -865,6 +865,7 @@ the licence gate fails when this file is stale.
 | syn_mp4_broken_elst_starts_beyond_media | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_frag_elst_media_time | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_frag_late_start_no_elst | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_frag_samples_overlap | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_frag_two_edits | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_fragments_without_moov | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_free_between_moof_mdat | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |

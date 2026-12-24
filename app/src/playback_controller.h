@@ -100,6 +100,8 @@ class PlaybackController : public QObject {
   [[nodiscard]] QString status_text() const;
   // Why the last run stopped.
   [[nodiscard]] Stop lastStop() const { return last_stop_; }
+  // Test hook: the interval of the wake-up timer as last armed, in ms.
+  [[nodiscard]] int wakeIntervalMs() const { return timer_.interval(); }
   [[nodiscard]] const PlaybackSchedule& schedule() const { return schedule_; }
 
  Q_SIGNALS:
@@ -111,7 +113,7 @@ class PlaybackController : public QObject {
   void on_active_changed();
   void on_selection_changed(int mask);
   void stop(Stop reason);
-  void arm(std::int64_t now_ns);
+  void arm();
   void select(std::size_t slot);
 
   QPointer<StreamSessions> sessions_;
@@ -129,6 +131,14 @@ class PlaybackController : public QObject {
   int presented_count_ = 0;
   std::size_t max_presented_slot_ = 0;
   Stop last_stop_ = Stop::User;
+  std::vector<std::int64_t> selected_at_;  // per slot: when it was selected (the clock)
+  int skipped_by_tick_ = 0;                // slots a late tick jumped over without selecting them
+  std::int64_t present_ns_ = 0;            // selection -> picture shown, summed, and the longest
+  std::int64_t max_present_ns_ = 0;
+  int late_pictures_ = 0;  // shown after the next slot was already due
+  int selects_ = 0;        // selections this run made, and the real time their handlers took
+  std::int64_t select_ns_ = 0;
+  std::int64_t max_select_ns_ = 0;
 };
 
 }  // namespace ovt::app

@@ -33,6 +33,7 @@
 #include "container/isobmff/edit_list.h"
 #include "container/isobmff/fragments.h"
 #include "container/isobmff/hdr_summary.h"
+#include "container/isobmff/lazy.h"
 #include "container/isobmff/sample_table.h"
 #include "container/isobmff/tracks.h"
 #include "container/isobmff/validate.h"
@@ -386,4 +387,48 @@ TEST_CASE("diag_coverage: samples without a chunk are no layout spans, but overl
     collect_codes(*n, codes);
   }
   CHECK(codes.contains("CNT-2016"));
+}
+
+// WI-1.224d: the layout findings check_sample_layout alone adds to the walked tree (code -> count), with the tables
+// built inside the check (no SampleTableSource).
+std::map<std::string, int> layout_findings(const std::vector<uint8_t>& bytes) {
+  const ovt::io::MemoryFile file(bytes);
+  auto r = iso::walk(file);
+  ovt::jobs::Cancel cancel;
+  iso::check_sample_layout(file, r.top_level, iso::ValidationLevel::Standard, cancel);
+  std::map<std::string, int> found;
+  for (size_t i = 0; iso::find_trak(r.top_level, i) != nullptr; ++i) {
+    for (const auto& d : iso::find_trak(r.top_level, i)->diagnostics) {
+      ++found[d->code];
+    }
+  }
+  return found;
+}
+
+TEST_CASE("diag_coverage: WI-1.224d AT1 two truns whose data overlap raise CNT-2016 once",
+          "[container][isobmff][diag_coverage][fast]") {
+  const auto bytes = read_file(
+      std::filesystem::path(OVT_TEST_SOURCE_DIR "/tests/corpora/synthetic/isobmff-broken/frag_samples_overlap.mp4"));
+  CHECK(layout_findings(bytes) == std::map<std::string, int>{{"CNT-2016", 1}});
+  // Through the reader, which hands the check its cached fragment-extended tables: the same single finding.
+  const ovt::io::MemoryFile file(bytes);
+  iso::IsobmffReader reader(file);
+  REQUIRE(reader.open());
+  CHECK(reader.validate(iso::ValidationLevel::Standard) == 1);
+  // No other Error at the Standard level (the manifest entry expects CNT-2016 alone; the strict check above).
+  for (const auto& code : emitted_codes(bytes)) {
+    CAPTURE(code);
+    CHECK((code == "CNT-2016" || ovt::container::diag(code)->severity != ovt::container::Severity::Error));
+  }
+}
+
+TEST_CASE("diag_coverage: WI-1.224d AT2 a fragment sample outside every mdat is CNT-4021, not CNT-2017",
+          "[container][isobmff][diag_coverage][fast]") {
+  // Without data_offset the trun samples start at the moof, outside every mdat payload.
+  const auto bytes = read_file(
+      std::filesystem::path(OVT_TEST_SOURCE_DIR "/tests/corpora/synthetic/isobmff-broken/trun_no_data_offset.mp4"));
+  const auto codes = emitted_codes(bytes);
+  CHECK(codes.contains("CNT-4021"));
+  CHECK_FALSE(codes.contains("CNT-2017"));
+  CHECK_FALSE(layout_findings(bytes).contains("CNT-2017"));
 }

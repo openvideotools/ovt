@@ -32,6 +32,7 @@ def playing_studio(request: pytest.FixtureRequest) -> Iterator[Studio]:
     if not SAMPLE.exists():
         pytest.skip(f"{SAMPLE} not found")
     try:
+        request.getfixturevalue("monkeypatch").setenv("QT_LOGGING_RULES", "ovt.picture.stats.info=true")
         studio = request.getfixturevalue("studio")
     except IpcError as err:
         pytest.skip(f"ovt-studio does not serve the test IPC yet (WI-1.465): {err}")
@@ -45,6 +46,12 @@ def playing_studio(request: pytest.FixtureRequest) -> Iterator[Studio]:
     except IpcError as err:
         pytest.skip(f"the test IPC cannot drive Playback yet: {err}")
     yield studio
+
+
+def _studio_log(studio: Studio) -> list[str]:
+    """The "OVT:" lines the application has written to stderr so far (drained by the IPC helper)."""
+    lines = getattr(getattr(studio.ipc, "_process", None), "log_lines", ())
+    return [line for line in list(lines) if "OVT:" in line]
 
 
 def test_space_plays_the_clip_at_one_times(playing_studio: Studio) -> None:
@@ -67,6 +74,13 @@ def test_space_plays_the_clip_at_one_times(playing_studio: Studio) -> None:
         f"playback: {SAMPLE.name} {fps:.2f} fps, {elapsed:.2f} s, frames {first} -> {reached}, presented {presented}, "
         f"dropped {dropped}, ended at the end of the stream: {not still_playing}"
     )
+    for name in ("active", "visible", "visibility"):
+        try:  # a window that is not frontmost or is occluded gets fewer drawables from macOS: say which it was
+            print(f"mainWindow.{name} = {studio.get(f'mainWindow.{name}')}")
+        except IpcError as err:
+            print(f"mainWindow.{name}: {err}")
+    for line in _studio_log(studio):
+        print(line)  # the "playback stopped" line and the decoder lines of the application
     assert reached > first
     if not still_playing:
         return  # the clip is shorter than SECONDS: it stopped at its end by itself

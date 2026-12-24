@@ -496,6 +496,59 @@ TestCase {
         verify(!overlay.enabled && !compareBox.enabled && !zoomIn.enabled)
     }
 
+    // The compact row's "⋯" menu (WI-A.453c) runs the same actions as the row: Zoom + changes the main Picture
+    // panel's zoom, and a compare mode from its Compare mode submenu becomes the panel's mode (Pixel Fold, 2026-12-24).
+    SignalSpy {
+        id: activatedSpy
+
+        target: actions
+        signalName: "activated"
+    }
+
+    function test_overflowMenuRunsZoomAndCompare() {
+        const panel = createTemporaryObject(pictureComponent, testCase)
+        verify(panel !== null)
+        toolBar.layoutClass = "two"
+        try {
+            const overflow = findChild(toolBar, "toolOverflow")
+            verify(overflow && overflow.visible)
+            verify(!findChild(toolBar, "zoomInButton").visible)
+            overflow.clicked()
+            const menu = findChild(toolBar, "toolOverflowMenu")
+            tryVerify(function () { return menu.opened })
+            const zoomIn = findChild(toolBar, "toolOverflowZoomIn")
+            verify(zoomIn && zoomIn.enabled)
+            const before = panel.controller.zoom
+            activatedSpy.clear()
+            zoomIn.triggered()
+            compare(activatedSpy.count, 1)
+            compare(activatedSpy.signalArguments[0][0], "view.zoom.in")
+            // Without a decoded picture (no decoder in some test builds) the zoom has nothing to scale, as in
+            // test_toolbarPictureControls.
+            if (panel.controller.hasPicture)
+                tryVerify(function () { return panel.controller.zoom > before }, 2000,
+                          "zoom " + panel.controller.zoom + " after " + before)
+            // A compare mode needs a reference (#1468: with one file the mode stays Single).
+            Project.openReference(clip)
+            tryVerify(function () { return Project.fileCount === 2 }, 20000)
+            const compareMenu = findChild(toolBar, "toolOverflowCompare")
+            verify(compareMenu && compareMenu.enabled)
+            compare(compareMenu.count, 7)
+            const sideBySide = compareMenu.itemAt(1)
+            compare(sideBySide.text, "Side by side")
+            sideBySide.triggered()
+            tryCompare(panel.compare, "mode", 1)
+            compare(actions.compareMode, 1)
+            verify(sideBySide.checked)
+            verify(!compareMenu.itemAt(0).checked)
+            compareMenu.itemAt(0).triggered()
+            tryCompare(panel.compare, "mode", 0)
+            menu.close()
+        } finally {
+            toolBar.layoutClass = "three"
+        }
+    }
+
     // Ctrl+F in the Hex panel focuses its search field when the panel has the focus (FR-GUI-014), also while the table
     // inside holds it.
     function test_ctrlFFocusesTheHexSearch() {

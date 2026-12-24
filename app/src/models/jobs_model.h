@@ -111,7 +111,7 @@ class JobsModel : public QAbstractListModel {
   Q_INVOKABLE void clearFinished();
 
   // Reads progress, moves finished jobs to their final state and drops the expired ones. The timer calls it.
-  void tick();
+  Q_INVOKABLE void tick();  // by name: the workers queue it (Wake in the .cpp)
   void prune(std::chrono::steady_clock::time_point now);
 
   [[nodiscard]] int activeCount() const;
@@ -139,6 +139,9 @@ class JobsModel : public QAbstractListModel {
   static bool update_entry(Entry& entry);
   [[nodiscard]] static QString text_of(const Entry& entry);
 
+  // How a worker wakes this model when its body returns (WI-1.470); cut off by the destructor, see the .cpp.
+  struct Wake;
+  std::shared_ptr<Wake> wake_;
   QThreadPool pool_;
   QTimer timer_;
   std::vector<std::unique_ptr<Entry>> entries_;
