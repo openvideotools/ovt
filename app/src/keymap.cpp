@@ -463,10 +463,3 @@ bool Keymap::matches(const QString& id, int key, int modifiers) const {
 }
 
 }  // namespace ovt::app
-
-// TEMPORARY proof (#1411): a changed line in a file whose header uses Q_OBJECT; reverted before merge.
-namespace ovt::app {
-[[maybe_unused]] static int tidyProofKeymap() {
-  return 0;
-}
-}  // namespace ovt::app
