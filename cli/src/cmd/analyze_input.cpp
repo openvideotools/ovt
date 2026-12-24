@@ -212,9 +212,7 @@ std::optional<DiffLoadError> load_directory(const fs::path& dir, StoredInput& ou
       out.index = std::move(idx.fb);
     }
   }
-  if (entry) {
-    out.source_hash = entry_hash(dir, out.index);
-  }
+  out.source_hash = entry ? entry_hash(dir, out.index) : std::nullopt;
   std::vector<fs::path> files;
   for (const fs::directory_entry& e : fs::directory_iterator(frames, ec)) {
     if (is_record_file(e)) {

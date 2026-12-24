@@ -968,9 +968,8 @@ LoopResult validate_stored(const std::string& path, const Plan& plan, const Stor
     res.diagnostics.push_back(
         make_diag("Info", "CLI-0014", "source hash not checked: no StreamIndex for a stored input"));
   }
-  for (const std::string& bad : in.bad_members) {
-    res.diagnostics.push_back(stored_error(path, bad));
-  }
+  const auto bad_member = [&](const std::string& bad) { return stored_error(path, bad); };
+  std::ranges::transform(in.bad_members, std::back_inserter(res.diagnostics), bad_member);
   if (!in.bad_members.empty()) {
     res.code = ExitCode::Unsupported;  // #1401 1b: after validating the rest
   } else if (res.code == ExitCode::Ok && viol.error) {
@@ -990,16 +989,14 @@ AnalyzeOutcome run_stored(const AnalyzeArgs& args, const Globals& g, std::FILE* 
   if (in.records.empty()) {  // #1401 1a: never an empty success
     o.code = ExitCode::Unsupported;
     o.diagnostics.push_back(stored_error(args.file, "no records"));
-    for (const std::string& bad : in.bad_members) {
-      o.diagnostics.push_back(stored_error(args.file, bad));
-    }
+    std::ranges::transform(in.bad_members, std::back_inserter(o.diagnostics),
+                           [&](const std::string& bad) { return stored_error(args.file, bad); });
     return o;
   }
-  const fb::StreamIndex* idx = nullptr;
-  if (!in.index.empty()) {
-    flatbuffers::Verifier v(in.index.data(), in.index.size());
-    idx = v.VerifyBuffer<fb::StreamIndex>(nullptr) ? flatbuffers::GetRoot<fb::StreamIndex>(in.index.data()) : nullptr;
-  }
+  flatbuffers::Verifier v(in.index.data(), in.index.size());
+  const fb::StreamIndex* idx = !in.index.empty() && v.VerifyBuffer<fb::StreamIndex>(nullptr)
+                                   ? flatbuffers::GetRoot<fb::StreamIndex>(in.index.data())
+                                   : nullptr;
   if (g.format == Format::Yuview && idx == nullptr) {
     o.usage = usage("CLI-0006", "option --format yuview needs a cache entry (index.fb) for a stored input");
     return o;

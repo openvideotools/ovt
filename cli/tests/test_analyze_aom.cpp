@@ -85,6 +85,23 @@ Result analyze_frame0(const std::filesystem::path& file) {
   return r;
 }
 
+// One per-MI layer of our output flattened row-major, one field per element of a cell, times `scale`: the block-grid
+// normalisation of tests/oracles/normalize/aom_inspect.py.
+std::vector<std::vector<int>> flatten(const json& grid, std::size_t width, std::size_t n, int scale) {
+  std::vector<std::vector<int>> fields(n);
+  for (const json& row : grid) {
+    REQUIRE(row.size() == width);
+    for (const json& cell : row) {
+      const json values = cell.is_array() ? cell : json::array({cell});
+      REQUIRE(values.size() == n);
+      for (std::size_t k = 0; k < n; ++k) {
+        fields[k].push_back(values[k].get<int>() * scale);
+      }
+    }
+  }
+  return fields;
+}
+
 }  // namespace
 
 TEST_CASE("WI-2.521b AT1: --frame 0 --format aom-inspect layers equal libaom inspect",
@@ -104,28 +121,15 @@ TEST_CASE("WI-2.521b AT1: --frame 0 --format aom-inspect layers equal libaom ins
     REQUIRE(out.is_array());
     REQUIRE(out.size() == 2);  // one frame object, then the closing `null` of inspect's format
     CHECK(out[1].is_null());
-    const json all = golden(id);
-    const json& oracle = all.at("frames").at(0);
+    const json oracle = golden(id).at("frames").at(0);
     CHECK(oracle.at("frame") == 0);
-    const auto h4 = oracle.at("h4").get<std::size_t>();
-    const auto w4 = oracle.at("w4").get<std::size_t>();
     const json names = names_map();
     for (const auto& [layer, outs] : names.at("layers").items()) {
       INFO(layer);
       const json& grid = out[0].at(layer);
-      REQUIRE(grid.size() == h4);
-      const int scale = names.at("scale").value(layer, 1);
-      std::vector<std::vector<int>> fields(outs.size());
-      for (const json& row : grid) {
-        REQUIRE(row.size() == w4);
-        for (const json& cell : row) {
-          const json values = cell.is_array() ? cell : json::array({cell});
-          REQUIRE(values.size() == outs.size());
-          for (std::size_t k = 0; k < outs.size(); ++k) {
-            fields[k].push_back(values[k].get<int>() * scale);
-          }
-        }
-      }
+      REQUIRE(grid.size() == oracle.at("h4").get<std::size_t>());
+      const auto fields =
+          flatten(grid, oracle.at("w4").get<std::size_t>(), outs.size(), names.at("scale").value(layer, 1));
       for (std::size_t k = 0; k < outs.size(); ++k) {
         const auto field = outs[k].get<std::string>();
         INFO(field);
