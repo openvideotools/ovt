@@ -1281,6 +1281,3 @@ void ProgressReporter::finish() {
 }
 
 }  // namespace ovt::cli
-
-// TEMPORARY proof (#1411); reverted before merge. Missing header on purpose:
-#include "ovt_proof_nonexistent_header.h"
