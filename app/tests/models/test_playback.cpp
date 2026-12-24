@@ -292,6 +292,7 @@ TEST_CASE("WI-1.470: the wake-up after a frame is timed from the clock after the
   f.clock->now = start + schedule.due_ns(1);
   f.playback.tick();
   CHECK(f.selection.frame_display_index() == schedule.frame(1).display_index);
+  f.playback.framePresented(schedule.frame(1).display_index);
   const std::int64_t left = start + schedule.due_ns(2) - f.clock->now;  // after the handler cost
   REQUIRE(left > 0);
   CHECK(f.playback.wakeIntervalMs() == static_cast<int>((left + 999'999) / 1'000'000));
