@@ -58,6 +58,7 @@ ToolBar {
             checkable: true
             checked: Playback.playing
             enabled: Playback.available
+            Layout.preferredWidth: 64  // "Play" and "Pause" take the same room, so the bar does not shift
             Accessible.name: "Play/Pause"
             onClicked: Playback.toggle()
         }
@@ -104,16 +105,16 @@ ToolBar {
             }
         }
         ToolSeparator {}
-        ToolButton { objectName: "zoomOutButton"; text: "Zoom −"; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.out") }
+        ToolButton { objectName: "zoomOutButton"; text: "−"; Accessible.name: "Zoom out"; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.out") }
         ToolButton { objectName: "zoomFitButton"; text: "Fit"; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.fit") }
-        ToolButton { objectName: "zoomInButton"; text: "Zoom +"; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.in") }
+        ToolButton { objectName: "zoomInButton"; text: "+"; Accessible.name: "Zoom in"; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.in") }
         ComboBox {
             objectName: "planeCombo"
             model: ["YUV", "Y", "U", "V", "Gray"]
             readonly property var ids: ["view.plane.yuv", "view.plane.y", "view.plane.u", "view.plane.v", "view.plane.gray"]
             enabled: toolBar.hasFile && toolBar.actions !== null
             currentIndex: toolBar.actions ? toolBar.actions.planeMode : 0
-            Layout.preferredWidth: 80
+            Layout.preferredWidth: 72
             Accessible.name: "Plane"
             onActivated: index => {
                 toolBar.fire(ids[index])
@@ -134,7 +135,7 @@ ToolBar {
             }
             enabled: toolBar.hasFile && toolBar.actions !== null
             currentIndex: OverlayModes.mode - 1
-            Layout.preferredWidth: 180
+            Layout.preferredWidth: 130
             Accessible.name: "Overlay mode"
             onActivated: index => {
                 toolBar.fire("overlays.mode.f" + (index + 1))
@@ -143,14 +144,14 @@ ToolBar {
         }
         ToolSeparator {}
         ComboBox {
-            objectName: "compareCombo"
+            objectName: "toolbarCompareCombo"
             model: ["Single", "Side by side", "Split vertical", "Split horizontal", "Overlay", "Difference", "Flicker"]
             readonly property var ids: ["compare.single", "compare.sideBySide", "compare.splitVertical",
                                         "compare.splitHorizontal", "compare.overlay", "compare.difference",
                                         "compare.flicker"]
             enabled: toolBar.hasFile && toolBar.actions !== null
             currentIndex: toolBar.actions ? toolBar.actions.compareMode : 0
-            Layout.preferredWidth: 120
+            Layout.preferredWidth: 110
             Accessible.name: "Compare mode"
             onActivated: index => {
                 toolBar.fire(ids[index])

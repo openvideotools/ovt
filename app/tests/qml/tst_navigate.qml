@@ -332,6 +332,39 @@ TestCase {
         compare(FrameNavigator.position, 5)
     }
 
+    // The Container panel's field table claims ← / → the same way: they open and close the active field (WI-1.460).
+    function test_containerFieldTableArrowsDoNotStep() {
+        const panel = createTemporaryObject(containerComponent, testCase, { height: 700 })
+        verify(panel !== null)
+        tryCompare(panel.boxes, "state", "ready")
+        // Step first: a frame selection makes the box holding its bytes current, which would replace tkhd's fields.
+        verify(FrameNavigator.goToPosition(4))
+        verify(panel.boxes.selectByPath("moov/trak/tkhd", "test"))
+        verify(panel.boxes.fields.fieldCount > 0)
+        const fields = panel.boxes.fields
+        let field = null
+        for (let r = 0; r < fields.rowCount() && field === null; ++r) {
+            if (fields.hasChildren(fields.index(r, 0)))
+                field = fields.index(r, 0)
+        }
+        verify(field !== null, "tkhd has a field with children")
+        tryVerify(function () { return panel.fieldTree.rowAtIndex(field) >= 0 })
+        const row = panel.fieldTree.rowAtIndex(field)
+        panel.fieldTree.activeRow = row
+        panel.fieldTree.forceActiveFocus()
+        tryVerify(function () { return panel.fieldTree.activeFocus })
+        verify(!panel.fieldTree.isExpanded(row))
+        keyClick(Qt.Key_Right)
+        tryVerify(function () { return panel.fieldTree.isExpanded(row) })
+        keyClick(Qt.Key_Left)
+        tryVerify(function () { return !panel.fieldTree.isExpanded(row) })
+        compare(FrameNavigator.position, 4)
+        // With no active field the key is the window's again.
+        panel.fieldTree.activeRow = -1
+        keyClick(Qt.Key_Right)
+        compare(FrameNavigator.position, 5)
+    }
+
     function test_syntaxTreeArrowsExpandAndCollapse() {
         const panel = createTemporaryObject(syntaxComponent, testCase)
         verify(panel !== null)
@@ -419,12 +452,19 @@ TestCase {
 
     // The toolbar's zoom, plane, overlay and compare controls trigger the actions the menus and keys do and show the
     // state of the main Picture panel.
+    function test_toolbarFitsTheDefaultWindow() {
+        // The Jobs button sits at the right end; Main.qml's default window is 1280 px wide and must still hold the
+        // whole bar (the Play/Pause button of WI-1.470 comes next, so keep it well below that).
+        verify(toolBar.implicitWidth > 0, "toolbar has no width")
+        verify(toolBar.implicitWidth <= 1280, "toolbar implicitWidth " + toolBar.implicitWidth)
+    }
+
     function test_toolbarPictureControls() {
         const panel = createTemporaryObject(pictureComponent, testCase)
         verify(panel !== null)
         const plane = findByName(toolBar, "planeCombo")
         const overlay = findByName(toolBar, "overlayModeCombo")
-        const compareBox = findByName(toolBar, "compareCombo")
+        const compareBox = findByName(toolBar, "toolbarCompareCombo")
         const zoomIn = findByName(toolBar, "zoomInButton")
         verify(plane && overlay && compareBox && zoomIn)
         verify(plane.enabled && overlay.enabled && compareBox.enabled && zoomIn.enabled)

@@ -7,6 +7,7 @@
 
 #include <cmath>
 
+#include "input_display.h"
 #include "ovt/version.h"
 
 namespace ovt::cli {
@@ -181,7 +182,7 @@ void write_diagnostic(JsonWriter& w, const Diagnostic& d) {
   w.key("code");
   w.string(d.code);
   w.key("message");
-  w.string(d.message);
+  w.string(display_input(d.message));
   if (d.span) {
     w.key("span");
     w.begin_object();
@@ -214,7 +215,7 @@ bool write_json_envelope(std::FILE* out, bool pretty, const Envelope& env,
     w.key("input");
     w.begin_object();
     w.key("path");
-    w.string(env.input->path);
+    w.string(display_input(env.input->path));
     w.key("size_bytes");
     w.unsigned_integer(env.input->size_bytes);
     w.key("source_hash");
