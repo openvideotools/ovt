@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import struct
 import sys
 from pathlib import Path
@@ -65,6 +67,12 @@ def test_max_bytes_cuts_at_a_box_boundary() -> None:
     assert mp4_shrink.shrink(free, max_bytes=20) == free[:20]
 
 
+def manifest(tmp_path: Path, entries: list[dict[str, object]] | None = None) -> str:
+    path = tmp_path / "manifest.json"
+    path.write_text(json.dumps({"entries": entries or []}), "utf-8")
+    return str(path)
+
+
 def test_cli_writes_dedups_and_is_deterministic(tmp_path: Path) -> None:
     src = tmp_path / "src"
     src.mkdir()
@@ -72,7 +80,15 @@ def test_cli_writes_dedups_and_is_deterministic(tmp_path: Path) -> None:
     (src / "b.m4s").write_bytes(FTYP + box(b"mdat", b"other") + MOOV)  # same bytes once shrunk
     (src / "c.ismv").write_bytes(MOOV)
     out = tmp_path / "out"
-    args = [str(src / "a.mp4"), str(src / "b.m4s"), str(src / "c.ismv"), "-o", str(out)]
+    args = [
+        str(src / "a.mp4"),
+        str(src / "b.m4s"),
+        str(src / "c.ismv"),
+        "-o",
+        str(out),
+        "--manifest",
+        manifest(tmp_path),
+    ]
     assert mp4_shrink.main(args) == 0
     assert sorted(p.name for p in out.iterdir()) == ["a.mp4", "c.mp4"]
     first = (out / "a.mp4").read_bytes()
@@ -85,4 +101,41 @@ def test_cli_refuses_two_different_inputs_with_one_name(tmp_path: Path) -> None:
         (tmp_path / d).mkdir()
         (tmp_path / d / "same.mp4").write_bytes(body)
     args = [str(tmp_path / "x" / "same.mp4"), str(tmp_path / "y" / "same.mp4"), "-o", str(tmp_path / "out")]
+    assert mp4_shrink.main([*args, "--manifest", manifest(tmp_path)]) == 1
+
+
+@pytest.mark.parametrize("by", ["entry_dir", "sha256", "sha256_post"])
+def test_cli_refuses_non_redistributable_inputs(tmp_path: Path, by: str) -> None:
+    """§14.7.2: a committed seed is never cut from a corpus entry that may not be redistributed."""
+    body = FTYP + MDAT + MOOV
+    digest = hashlib.sha256(body).hexdigest()
+    entry: dict[str, object] = {"id": "vendor_clip", "redistributable": False}
+    folder = tmp_path / ("vendor_clip" if by == "entry_dir" else "elsewhere")
+    if by != "entry_dir":
+        entry[by] = digest
+    folder.mkdir()
+    (folder / "clip.mp4").write_bytes(body)
+    ok = tmp_path / "ok.mp4"
+    ok.write_bytes(MOOV)
+    out = tmp_path / "out"
+    args = [str(ok), str(folder / "clip.mp4"), "-o", str(out), "--manifest", manifest(tmp_path, [entry])]
     assert mp4_shrink.main(args) == 1
+    assert not out.exists()  # nothing is written when any input is refused
+    assert mp4_shrink.main([*args, "--allow-non-redistributable"]) == 0
+    assert sorted(p.name for p in out.iterdir()) == ["clip.mp4", "ok.mp4"]
+
+
+def test_redistributable_entry_is_accepted(tmp_path: Path) -> None:
+    body = FTYP + MOOV
+    folder = tmp_path / "syn_clip"
+    folder.mkdir()
+    (folder / "clip.mp4").write_bytes(body)
+    entry = {"id": "syn_clip", "redistributable": True, "sha256": hashlib.sha256(body).hexdigest()}
+    args = [str(folder / "clip.mp4"), "-o", str(tmp_path / "out"), "--manifest", manifest(tmp_path, [entry])]
+    assert mp4_shrink.main(args) == 0
+
+
+def test_the_real_manifest_refuses_a_conformance_file_by_hash() -> None:
+    ids, digests = mp4_shrink.non_redistributable(mp4_shrink.DEFAULT_MANIFEST)
+    assert "mpegff_a1_foreman_qcif" in ids
+    assert "cad789a5b38cd4fd6dbe9b8a24a1b4df06d9a5104f4ee48c1a08e587654b41eb" in digests

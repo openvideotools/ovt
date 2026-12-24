@@ -20,9 +20,15 @@ bytes) are copied as they are, so a broken fixture stays broken in the same way.
 Output names are ``<input stem>.mp4`` in OUT_DIR; an input whose shrunk bytes equal an earlier input's is skipped. The
 tool is deterministic: the same inputs give the same bytes.
 
+Licence gate (§14.7.2: a committed seed MUST be OVT-generated or cut from a corpus entry whose licence allows
+redistribution): the tool refuses an input that ``tests/corpora/manifest.json`` (``--manifest``) marks
+``"redistributable": false``, matched by its SHA-256 (``sha256`` or ``sha256_post``) or by a path component equal to
+the entry id (the layout of the corpus cache, ``<cache>/<id>/<file>``). ``--allow-non-redistributable`` lifts that, for
+seeds that are never committed (the nightly corpus cache).
+
 The committed seeds (``core/tests/fuzz/corpus/container_isobmff/``) were made with ``--keep 256`` (enough sample bytes
-for the ``Deep`` checks and the HDR probe) from the ``fast`` ISOBMFF files of the ``mpegff`` and ``gpac`` sources and
-every ``tests/corpora/synthetic/isobmff-broken/*.mp4``, then minimised by coverage with the libFuzzer build::
+for the ``Deep`` checks and the HDR probe) from ``tests/corpora/synthetic/isobmff-broken/*.mp4`` only, the
+OVT-generated fixtures of ``tools/make_broken.py``, then minimised by coverage with the libFuzzer build::
 
     ovt_fuzz_container_isobmff -merge=1 -use_counters=0 SEEDS_DIR SHRUNK_DIR
 
@@ -32,11 +38,14 @@ and renamed back to the shrunk file names.
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import struct
 import sys
 from pathlib import Path
 
 DEFAULT_MAX_BYTES = 64 * 1024
+DEFAULT_MANIFEST = Path(__file__).resolve().parents[1] / "tests" / "corpora" / "manifest.json"
 
 
 def _top_level(data: bytes) -> list[tuple[int, int, int, bytes]]:
@@ -92,20 +101,54 @@ def shrink(data: bytes, keep: int = 0, max_bytes: int = DEFAULT_MAX_BYTES) -> by
     return b"".join(parts)
 
 
+def non_redistributable(manifest: Path) -> tuple[set[str], set[str]]:
+    """(entry ids, SHA-256 digests) of the manifest entries marked ``"redistributable": false``."""
+    ids: set[str] = set()
+    digests: set[str] = set()
+    for entry in json.loads(manifest.read_text("utf-8"))["entries"]:
+        if entry.get("redistributable") is False:
+            ids.add(entry["id"])
+            digests.update(entry[k] for k in ("sha256", "sha256_post") if entry.get(k))
+    return ids, digests
+
+
+def refusal(path: Path, data: bytes, ids: set[str], digests: set[str]) -> str | None:
+    """Why `path` may not become a committed seed, or None."""
+    hit = next((part for part in path.resolve().parts if part in ids), None)
+    if hit is not None:
+        return f"it is in the corpus entry {hit}, which is not redistributable"
+    if hashlib.sha256(data).hexdigest() in digests:
+        return "its SHA-256 is a corpus entry that is not redistributable"
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     ap.add_argument("inputs", nargs="+", type=Path)
     ap.add_argument("-o", "--out", type=Path, required=True, help="output directory")
     ap.add_argument("--keep", type=int, default=0, help="mdat payload bytes to keep (default 0)")
     ap.add_argument("--max-bytes", type=int, default=DEFAULT_MAX_BYTES, help="seed size bound (default 65536)")
+    ap.add_argument("--manifest", type=Path, default=DEFAULT_MANIFEST, help="corpus manifest (licence gate)")
+    ap.add_argument(
+        "--allow-non-redistributable",
+        action="store_true",
+        help="accept inputs the manifest marks not redistributable (only for seeds that are never committed)",
+    )
     args = ap.parse_args(argv)
     if args.keep < 0 or args.max_bytes < 8:
         ap.error("--keep must be >= 0 and --max-bytes >= 8")
+    ids, digests = (set(), set()) if args.allow_non_redistributable else non_redistributable(args.manifest)
+    inputs = [(path, path.read_bytes()) for path in args.inputs]
+    refused = [(path, why) for path, data in inputs if (why := refusal(path, data, ids, digests)) is not None]
+    for path, why in refused:
+        print(f"{path}: refused, {why} (chapter 14 §14.7.2)", file=sys.stderr)
+    if refused:
+        return 1
     args.out.mkdir(parents=True, exist_ok=True)
     seen: set[bytes] = set()
     names: set[str] = set()
-    for path in args.inputs:
-        out = shrink(path.read_bytes(), args.keep, args.max_bytes)
+    for path, data in inputs:
+        out = shrink(data, args.keep, args.max_bytes)
         if out in seen:
             print(f"{path}: same bytes as an earlier input, skipped", file=sys.stderr)
             continue
