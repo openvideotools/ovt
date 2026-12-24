@@ -16,11 +16,11 @@
 #include <QtQml/qqmlregistration.h>
 #include <QObject>
 #include <QPointer>
+#include <QQuickWindow>
 
 #include "models/space_tap.h"
 
 class QEvent;
-class QQuickWindow;
 
 namespace ovt::app {
 
