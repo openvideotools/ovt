@@ -7,8 +7,8 @@ SPDX-License-Identifier: CC-BY-SA-4.0
 `<corpus id>.<oracle>.json` for the `fast` ISOBMFF corpus files that `tools/fetch_corpora.py` can fetch
 (chapter 14 §14.4.6-§14.4.9, WI-0.564). Oracles: `mp4box-diso` and `mp4ff-info` and `mediainfo-trace` and
 `mp4boxjs` (`box-tree`), `mp4box-dts` (`sample-table`), and `mp4box-dnal` (`nal-list`, WI-1.571b, #1456: the NAL
-units per sample of every track with an `avcC` or `hvcC`, row `i: -1` the configuration record). `ORACLES.json` records the oracle versions and the
-files an oracle refused. The goldens hold box metadata only, no media bytes.
+units per sample of every track with an `avcC` or `hvcC`, row `i: -1` the configuration record). `ORACLES.json`
+records the oracle versions and the files an oracle refused. The goldens hold box metadata only, no media bytes.
 
 Regenerate inside the oracle image, with the `fast` corpora fetched:
 
