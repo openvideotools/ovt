@@ -190,6 +190,8 @@ TestCase {
     // #1419: a Play/Pause bound to another key fires on press; Space is then only the pan modifier.
     function test_reboundKeyFiresOnPressAndSpaceStillPans() {
         compare(Keymap.setKeys("action.navigate.playPause", ["J"]), "")
+        compare(Keymap.keys("action.navigate.playPause"), ["J"])
+        verify(!layer.spaceTap)
         const panel = focusedPicturePanel()
         const input = findByName(panel, "pictureInput")
         const c = panel.controller

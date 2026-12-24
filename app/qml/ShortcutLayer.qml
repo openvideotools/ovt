@@ -23,13 +23,20 @@ Item {
     // Play/Pause on a bare Space (WI-1.470, #1419): Space is also the Picture panel's pan modifier, so it is no Shortcut
     // but a tap on release (SpaceTapFilter); a Play/Pause bound to any other key is an ordinary Shortcut below.
     readonly property string playPauseId: "action.navigate.playPause"
-    readonly property bool spaceTap: (Keymap.revision, Keymap.keys(playPauseId).indexOf("Space") >= 0)
+    readonly property bool spaceTap: (Keymap.revision, boundToSpace())
+
+    function boundToSpace() {
+        return Keymap.keys(playPauseId).indexOf("Space") >= 0
+    }
 
     SpaceTapFilter {
         window: layer.Window.window
         active: !layer.blocked && layer.spaceTap && (typeof layer.actions.isEnabled !== "function"
                                                      || layer.actions.isEnabled("navigate.playPause"))
-        onTapped: layer.actions.trigger("navigate.playPause")
+        onTapped: {
+            if (layer.boundToSpace())  // asked again: the key may have been rebound since `active` was last set
+                layer.actions.trigger("navigate.playPause")
+        }
     }
 
     Instantiator {
