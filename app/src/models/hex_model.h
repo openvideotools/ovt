@@ -286,6 +286,8 @@ class HexModel : public QAbstractTableModel {
 
   void on_sessions_changed();
   void on_session_boxes();
+  // The flattened fields of a unit for the reverse lookup: the index's header tree, else the session's on-demand one.
+  [[nodiscard]] std::vector<HexField> session_fields(int unit_index) const;
   void apply_index(std::shared_ptr<const SelectionIndex> index, std::shared_ptr<const StreamIndexHandle> handle);
   void rebuild_bands();
   void rebuild_view();
@@ -305,8 +307,9 @@ class HexModel : public QAbstractTableModel {
 
   QPointer<JobsModel> jobs_;
   QPointer<QObject> sessions_;
-  std::shared_ptr<const ByteSource> session_source_;  // what `sessions` last gave
-  QPointer<StreamSession> box_session_;               // whose boxesChanged() feeds the box bands
+  std::shared_ptr<const ByteSource> session_source_;              // what `sessions` last gave
+  QPointer<StreamSession> box_session_;                           // whose boxesChanged() feeds the box bands
+  std::function<std::vector<std::uint8_t>(int)> session_syntax_;  // the active session's on-demand unit syntax
   StreamIndexModel* stream_index_ = nullptr;
   SelectionModel* selection_ = nullptr;
   std::shared_ptr<const ByteSource> source_;
