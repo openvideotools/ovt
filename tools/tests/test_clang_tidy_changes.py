@@ -12,14 +12,29 @@ import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "ci" / "clang_tidy_changes.sh"
 
-pytestmark = pytest.mark.skipif(shutil.which("git") is None or shutil.which("bash") is None, reason="git/bash missing")
+pytestmark = pytest.mark.skipif(
+    shutil.which("git") is None or shutil.which("bash") is None,
+    reason="git/bash missing",
+)
 
 
 def _git(repo: Path, *args: str) -> str:
-    env = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.com", "GIT_COMMITTER_NAME": "t",
-           "GIT_COMMITTER_EMAIL": "t@example.com", "PATH": "/usr/bin:/bin:/usr/local/bin", "HOME": str(repo)}
-    out = subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=repo, check=True, capture_output=True,
-                         text=True, env=env)
+    env = {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.com",
+        "PATH": "/usr/bin:/bin:/usr/local/bin",
+        "HOME": str(repo),
+    }
+    out = subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", *args],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+        env=env,
+    )
     return out.stdout.strip()
 
 
@@ -34,8 +49,14 @@ def _commit(repo: Path, name: str, text: str) -> str:
 
 def _run(repo: Path, base: str) -> tuple[str, str]:
     out = repo / "pr.diff"
-    res = subprocess.run(["bash", str(SCRIPT), base, str(out)], cwd=repo, check=True, capture_output=True, text=True,
-                         env={"OVT_DIRS": "core app", "PATH": "/usr/bin:/bin:/usr/local/bin"})
+    res = subprocess.run(
+        ["bash", str(SCRIPT), base, str(out)],
+        cwd=repo,
+        check=True,
+        capture_output=True,
+        text=True,
+        env={"OVT_DIRS": "core app", "PATH": "/usr/bin:/bin:/usr/local/bin"},
+    )
     return res.stdout.strip(), out.read_text()
 
 
@@ -67,7 +88,9 @@ def test_merge_commit_ignores_a_stale_base_sha(repo: Path) -> None:
     _git(repo, "checkout", "-q", "main")
     _commit(repo, "core/main_only.cpp", "int m;\n")  # main moved on after the event
     _git(repo, "checkout", "-q", "--detach")
-    _git(repo, "merge", "-q", "--no-ff", "-m", "merge", "pr")  # what refs/pull/N/merge is
+    _git(
+        repo, "merge", "-q", "--no-ff", "-m", "merge", "pr"
+    )  # what refs/pull/N/merge is
     run, diff = _run(repo, stale)
     assert run == "run=true"
     assert "core/pr.cpp" in diff
