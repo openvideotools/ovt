@@ -290,7 +290,11 @@ def field_value(text: str, conv: str = "auto") -> Any:
     """One oracle field value in the §8.9.2 rule-3 form: integers as integers, fixed point as the raw integer
     (``fixed16`` = 16.16, ``fixed8`` = 8.8), hex as integers (``hex``), byte blobs as lowercase hex
     (``blob``; GPAC writes ``data:application/octet-string,<HEX>``), booleans 0/1, the rest as strings."""
-    text = text.strip()
+    # Trailing spaces are part of a four-character code (`qt  `, `url `), so only line ends and leading blanks go;
+    # a value that is not exactly four characters is still stripped (oracles pad some columns).
+    text = text.lstrip(" \t").rstrip("\r\n\t")
+    if len(text) != 4:
+        text = text.rstrip(" ")
     if conv in ("fixed16", "fixed8"):
         if not FIXED_RE.match(text):
             raise NormalizeError(f"{text!r} is not a fixed-point number")

@@ -224,3 +224,11 @@ def test_failed_command(tmp_path: Path) -> None:
     g = write(tmp_path / "g.json", [])
     proc = run(["boxes", "--oracle", "o", "--golden", str(g), "--", sys.executable, "-c", "raise SystemExit(4)"])
     assert proc.returncode == btd.EXIT_INPUT and "exited 4" in proc.stderr
+
+
+def test_box_the_oracle_prints_without_fields_compares_nothing(tmp_path: Path) -> None:
+    """MP4Box prints QuickTime udta text atoms (`©swr`) with no fields; OVT's entry list is then not compared."""
+    golden = golden_like_ovt()
+    golden[3]["fields"] = {}
+    code, out, err = boxes_run(tmp_path, golden, known(tmp_path))
+    assert code == 0 and out[3]["fields"] == {} and "differs" not in err

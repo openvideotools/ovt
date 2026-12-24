@@ -691,3 +691,11 @@ def test_validate_cli(tmp_path: Path) -> None:
     assert subprocess.run([*cli, str(good)], check=False).returncode == 0
     good.write_text('[{"i": 0}]', encoding="utf-8")
     assert subprocess.run([*cli, str(good)], capture_output=True, check=False).returncode == canon.EXIT_SCHEMA
+
+
+def test_fourcc_values_keep_their_trailing_spaces() -> None:
+    """`qt  ` and `url ` are four-character codes; other values are still stripped (#1446)."""
+    assert canon.field_value("qt  ") == "qt  "
+    assert canon.field_value(" url \n") == "url "
+    assert canon.field_value("VideoHandler  ") == "VideoHandler"
+    assert canon.field_value(" 42 ") == 42

@@ -197,6 +197,8 @@ class Counter:
 
 def align_fields(golden: Any, ovt: Any, where: str, rules: Rules, box: str, strict: bool, count: Counter) -> Any:
     """OVT's value spelled for the comparer: the intersection of object keys (§8.9.2 rule 3)."""
+    if isinstance(golden, dict) and not golden and not where:
+        return {}  # the oracle prints no fields for this box (QuickTime udta text atoms): nothing to compare
     if isinstance(golden, dict) and isinstance(ovt, dict):
         out: dict[str, Any] = {}
         for key, gval in golden.items():
