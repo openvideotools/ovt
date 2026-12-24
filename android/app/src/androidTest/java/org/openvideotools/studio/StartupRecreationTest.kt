@@ -28,20 +28,22 @@ class StartupRecreationTest {
 
     @Test
     fun recreationBeforeQtStartedDoesNotCrash() {
-        context.startActivity(
-            Intent(context, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
-        )
-        // Recreate as soon as the first Activity has its QtQuickView (and so Qt's delegate for it), before Qt's native
-        // plugin is ready: an earlier recreation leaves no delegate holding the Activity, and so no crash.
+        // Recreate in the same UI-thread turn that creates the first Activity's QtQuickView (and so Qt's delegate for
+        // it), long before Qt's native plugin is ready. A poll from the test thread lost this race on a warm emulator.
         var first: MainActivity? = null
-        waitUntil("the first MainActivity has its QtQuickView") {
-            first = activityIn(Stage.CREATED, Stage.STARTED, Stage.RESUMED)
-            first != null && onMain { first!!.qtViewCreated }
+        MainActivity.afterQtViewCreatedForTest = { activity ->
+            MainActivity.afterQtViewCreatedForTest = null
+            first = activity
+            activity.recreate()
         }
-        onMain {
-            check(!first!!.qtStarted) { "Qt already started: the test must recreate before that" }
-            first!!.recreate()
+        try {
+            context.startActivity(
+                Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+            )
+            waitUntil("the first MainActivity was recreated") { first != null }
+        } finally {
+            MainActivity.afterQtViewCreatedForTest = null
         }
 
         var second: MainActivity? = null

@@ -91,10 +91,6 @@ class MainActivity : AppCompatActivity() {
     /** True once Qt's start-up actions have run (OvtQtResume.whenStartupActionsRan); [finish] waits for it. */
     internal var qtStarted = false
         private set
-
-    /** True once the QtQuickView exists (and so Qt's delegate for this Activity); test hook of StartupRecreationTest. */
-    internal val qtViewCreated: Boolean
-        get() = ::qtView.isInitialized
     private var finishWhenQtStarted = false
 
     /** True only inside a finishing onDestroy (issue #614). */
@@ -300,6 +296,7 @@ class MainActivity : AppCompatActivity() {
     private fun addQtView(host: FrameLayout) {
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
+        afterQtViewCreatedForTest?.invoke(this)
         // A status change after onDestroy finds the native QQuickView gone (SIGSEGV in rootObject()): drop it.
         view.setStatusChangeListener { status ->
             Log.i(TAG, "OVT: QML root status $status")
@@ -792,6 +789,13 @@ class MainActivity : AppCompatActivity() {
 
     internal companion object {
         const val TAG = "OVT"
+
+        /**
+         * Test seam of StartupRecreationTest (#1464): called on the UI thread right after the QtQuickView is created, so
+         * a test can recreate the Activity before Qt's native plugin is ready. Null in production.
+         */
+        @Volatile
+        var afterQtViewCreatedForTest: ((MainActivity) -> Unit)? = null
 
         /** Longest wait of a deferred [finish] for Qt's start-up action. */
         const val FINISH_DEFER_MS = 2_000L
