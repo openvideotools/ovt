@@ -43,9 +43,33 @@ ToolBar {
         }
         ToolSeparator {}
         ToolButton { text: "Play/Pause"; enabled: false }
-        ToolButton { text: "Step ◁"; enabled: false }
-        ToolButton { text: "Step ▷"; enabled: false }
-        SpinBox { enabled: false; editable: true; Layout.preferredWidth: 84; Accessible.name: "Frame" }
+        // Step ◁ / ▷ and the frame box (WI-1.469): one frame in the current order, like ← / →; the box shows the
+        // selected frame's position in that order (0-based, SPEC-ASSUMPTION(#1368)) and goes to the one typed.
+        ToolButton {
+            objectName: "stepBackButton"
+            text: "Step ◁"
+            enabled: FrameNavigator.canStepBack
+            Accessible.name: "Step back"
+            onClicked: FrameNavigator.navigate("navigate.previous")
+        }
+        ToolButton {
+            objectName: "stepForwardButton"
+            text: "Step ▷"
+            enabled: FrameNavigator.canStepForward
+            Accessible.name: "Step forward"
+            onClicked: FrameNavigator.navigate("navigate.next")
+        }
+        SpinBox {
+            objectName: "frameSpinBox"
+            enabled: FrameNavigator.available
+            editable: true
+            from: 0
+            to: Math.max(0, FrameNavigator.frameCount - 1)
+            value: Math.max(0, FrameNavigator.position)
+            Layout.preferredWidth: 84
+            Accessible.name: "Frame"
+            onValueModified: FrameNavigator.goToPosition(value)
+        }
         ToolButton { text: "Dec/Disp"; enabled: false }
         ToolSeparator {}
         ToolButton { text: "Zoom −"; enabled: false }

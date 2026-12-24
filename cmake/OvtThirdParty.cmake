@@ -10,6 +10,7 @@ include_guard(GLOBAL)
 
 include(OvtThirdPartyCommon) # ExternalProject conventions (§13.3.4), filled by WI-0.010
 include(OvtMeson) # Meson wrapper (§13.3.5), WI-0.011
+include(OvtCxxRuntime) # keeps -lstdc++ off the link line of pkg-config targets
 
 # ---- dav1d (WI-0.011) -------------------------------------------------------------------------------
 # tp::dav1d from third_party/dav1d.cmake, or from the system library with OVT_SYSTEM_DAV1D=ON.
@@ -241,6 +242,9 @@ function(ovt_find_package package)
       pkg_check_modules(_ovt_pc_${package} QUIET IMPORTED_TARGET ${arg_PKG_CONFIG})
       if(TARGET PkgConfig::_ovt_pc_${package})
         list(GET arg_TARGETS 0 found_target)
+        # A static port's .pc can list the C++ runtime (zimg: -lstdc++), which would defeat -static-libstdc++ in
+        # the Linux wheels; the compiler driver links the runtime anyway (cmake/OvtCxxRuntime.cmake).
+        ovt_strip_cxx_runtime(PkgConfig::_ovt_pc_${package})
         add_library(${found_target} INTERFACE IMPORTED)
         target_link_libraries(${found_target} INTERFACE PkgConfig::_ovt_pc_${package})
         set(version "${_ovt_pc_${package}_VERSION}")

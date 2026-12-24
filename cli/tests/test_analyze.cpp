@@ -299,3 +299,61 @@ TEST_CASE("analyze: usage errors and the formats of later parts", "[cli][analyze
   // An explicit plugin that exists is accepted.
   CHECK(analyze(s, {"--frame", "0", "--plugin", "mock", "-f", "json"}).code == 0);
 }
+
+// WI-1.516 (FR-CLI-106): `ovt analyze -` spools stdin and gives the same output as the same file read by path.
+// Only the input name (`-` against the path) and the source hash, which covers the modification time (§6.2.8), differ.
+TEST_CASE("analyze -: stdin gives the same output as the path and leaves no spool file",
+          "[cli][analyze][stdin][fast]") {
+  const Stream s;
+  const fs::path cache = s.dir / "cache";
+  const std::string bytes = read_all(s.file);
+
+  const auto run_with = [&](const std::vector<std::string>& args, bool from_stdin) {
+    std::FILE* in = std::tmpfile();
+    std::FILE* out = std::tmpfile();
+    std::FILE* err = std::tmpfile();
+    REQUIRE((in != nullptr && out != nullptr && err != nullptr));
+    REQUIRE(std::fwrite(bytes.data(), 1, bytes.size(), in) == bytes.size());
+    std::rewind(in);
+    ovt::cli::Context ctx;
+    ctx.in = in;
+    ctx.out = out;
+    ctx.err = err;
+    ctx.completions = ovt::cli::embedded_completions();
+    ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+    std::vector<std::string> argv = {"--plugin-dir", std::string(OVT_MOCK_PLUGIN_ROOT) + "/mock",
+                                     "--cache-dir",  cache.string(),
+                                     "analyze",      from_stdin ? std::string("-") : s.file};
+    argv.insert(argv.end(), args.begin(), args.end());
+    Result r;
+    r.code = ovt::cli::run(argv, ctx);
+    r.out = slurp(out);
+    r.err = slurp(err);
+    static_cast<void>(std::fclose(in));
+    static_cast<void>(std::fclose(out));
+    static_cast<void>(std::fclose(err));
+    return r;
+  };
+  const auto normalised = [](const Result& r) {
+    INFO(r.err);
+    json doc = json::parse(r.out);
+    REQUIRE(doc.contains("input"));
+    doc["input"]["path"] = "<input>";
+    doc["input"]["source_hash"] = "<hash>";
+    return doc.dump();
+  };
+
+  const std::vector<std::string> args = {"--all", "--fields", "qp", "-f", "json"};
+  const Result piped = run_with(args, true);
+  std::vector<std::string> by_path_args = args;
+  by_path_args.emplace_back("--no-cache");
+  const Result by_path = run_with(by_path_args, false);
+
+  CHECK(piped.code == by_path.code);
+  CHECK(piped.code == 0);
+  CHECK(json::parse(piped.out)["input"]["path"] == "-");
+  CHECK(piped.err.find("stdin-") == std::string::npos);
+  CHECK(normalised(piped) == normalised(by_path));
+  const fs::path spool = cache / "spool";
+  CHECK((!fs::exists(spool) || fs::is_empty(spool)));
+}

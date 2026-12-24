@@ -65,6 +65,8 @@ expansion raises; ``CODE_MODES`` below maps each mode to its code and its one ch
 lists them. Part 2 adds the edit-list and fragment-timeline modes: ``Frag`` describes a fragmented file (ftyp, a
 moov with empty tables and a ``trex``, then moof+mdat pairs with an optional ``sidx``, ``styp`` and ``mfra``) and
 ``frag_file`` builds it, for example ``--tfdt-gap`` (``CNT-4020``).
+Part 3 adds the brand-check modes (``--dash-no-mvex``: a ``dash`` file without ``mvex``, ``CNT-7030``); ``Frag``
+gained ``compat``, ``tw``, ``tables`` and ``mvex`` for them.
 
 Exit 0 ok, 2 usage.
 """
@@ -74,7 +76,8 @@ from __future__ import annotations
 import argparse
 import struct
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Any
 from pathlib import Path
 
 from bitstream import unescape
@@ -127,6 +130,7 @@ class Tweak:
     pre_defined: int = -1  # the last field of VisualSampleEntry
     stsd_count: int = 1  # stsd.entry_count (one entry is written)
     matrix_a: int = 0x10000  # tkhd.matrix[0]
+    tkhd_duration: int = SAMPLES * 1000 // 30  # movie timescale 1000: 1 s
     mdhd_timescale: int = 30000
     mdia_extra: bytes = b""  # boxes after minf in mdia
     edts: bytes = b""  # an `edts` after tkhd
@@ -190,7 +194,7 @@ def trak(
         b"tkhd",
         0,
         3,
-        struct.pack(">IIIII", 0, 0, track_id, 0, SAMPLES * 1000 // 30),  # movie timescale 1000: 1 s
+        struct.pack(">IIIII", 0, 0, track_id, 0, tw.tkhd_duration),
         bytes(8),
         struct.pack(">hhhH", 0, 0, 0, 0),
         struct.pack(">9I", tw.matrix_a, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000),
@@ -421,15 +425,23 @@ class Frag:
     mfra: dict[str, int] | None = None  # an mfra at the end: field -> delta
     edts: bytes = b""
     brand: bytes = b"iso6"
+    compat: bytes = b"iso6"  # compatible brands before `brand`
+    tw: Tweak = BASE  # changes to the trak (sample entry, stbl_extra)
+    tables: tuple[bytes, ...] = ()  # stts/stsc/stsz/stco in place of the empty ones
+    mvex: bool = True
+    mehd: bool = False  # an mehd in mvex (CMAF files)
 
 
 def frag_file(f: Frag) -> bytes:
     n = SAMPLES // f.fragments
-    ftyp = box(b"ftyp", f.brand, struct.pack(">I", 0), b"iso6" + f.brand)
+    ftyp = box(b"ftyp", f.brand, struct.pack(">I", 0), f.compat + f.brand)
     empty = [full(k, 0, 0, struct.pack(">I", 0)) for k in (b"stts", b"stsc")]
     empty += [full(b"stsz", 0, 0, bytes(8)), full(b"stco", 0, 0, bytes(4))]
     trex = full(b"trex", 0, 0, struct.pack(">IIIII", f.trex_track, 1, 1000, 0, f.trex_flags))
-    moov = box(b"moov", mvhd(2), trak(1, empty, tw=Tweak(edts=f.edts)), box(b"mvex", trex))
+    tw = replace(f.tw, edts=f.edts) if f.edts else f.tw
+    mehd = [full(b"mehd", 0, 0, struct.pack(">I", 1000))] if f.mehd else []
+    mvex = [box(b"mvex", *mehd, trex)] if f.mvex else []
+    moov = box(b"moov", mvhd(2), trak(1, list(f.tables) or empty, tw=tw), *mvex)
 
     def moof(k: int, data_offset: int, at: int = 0) -> bytes:
         fields = struct.pack(">Q", at) if f.base_offset else f.tfhd_fields
@@ -472,7 +484,7 @@ def frag_file(f: Frag) -> bytes:
                 sx.get("sap", 0x90000000),
             )
             for k, p in enumerate(pairs)
-        ]
+        ][: sx.get("refs", len(pairs))]
         fields = struct.pack(">IIII", 1, sx.get("timescale", 30000), sx.get("ept", 0), 0)
         body += full(b"sidx", 0, 0, fields, struct.pack(">HH", 0, len(refs)), *refs)
     moofs = []
@@ -579,7 +591,75 @@ CODE_MODES: dict[str, tuple[str, Tweak | Frag | bytes]] = {
 }
 
 # A mode whose one change necessarily raises a second code: a first trun without data_offset starts at the moof.
-ALSO_EXPECTED: dict[str, tuple[str, ...]] = {"trun-no-data-offset": ("CNT-4021",)}
+
+
+def ftyp_of(major: bytes, *compat: bytes) -> bytes:
+    return box(b"ftyp", major, struct.pack(">I", 0), *compat)
+
+
+AVCC_NO_SPS = box(b"avcC", bytes([1, 0x64, 0x00, 0x0D, 0xFF, 0xE0]), bytes([0]))
+HVCC_INCOMPLETE = box(
+    b"hvcC",
+    bytes([1]) + unescape(HEVC_PS[1])[3:15],
+    bytes.fromhex("f000fcfdf8f800000f"),
+    bytes([len(HEVC_PS)]),
+    *(bytes([32 + i]) + struct.pack(">HH", 1, len(n)) + n for i, n in enumerate(HEVC_PS)),
+)
+AV1C_NO_SEQ = box(b"av1C", bytes([0x81, 0x08, 0x0C, 0x00]))
+FRAG_EMPTY = (
+    full(b"stts", 0, 0, bytes(4)),
+    full(b"stsc", 0, 0, bytes(4)),
+    full(b"stsz", 0, 0, bytes(8)),
+    full(b"stco", 0, 0, bytes(4)),
+)
+ONE_ENTRY_STCO = full(b"stco", 0, 0, struct.pack(">II", 1, 0))
+TFHD_DEFAULTS = struct.pack(">IIII", 1, 1000, SAMPLE_SIZE, 0)  # sample_description_index, duration, size, flags
+EMSG = full(b"emsg", 0, 0, b"\0\0", struct.pack(">IIII", 1000, 0, 0, 1))
+
+COLR_BTRT = box(b"colr", b"nclx", struct.pack(">HHHB", 1, 1, 1, 0)) + box(b"btrt", bytes(12))
+
+
+def cmaf(brand: bytes, tw: Tweak = BASE, **fields: Any) -> Frag:
+    """A CMAF fragmented file: the mehd, colr and btrt CMAF asks for, so only the mode's change is a defect."""
+    return Frag(brand=brand, mehd=True, tw=replace(tw, entry_extra=COLR_BTRT + tw.entry_extra), **fields)
+
+
+# WI-1.224c part 3: the brand checks of §8.4.5 (check_brands at the Standard level).
+CODE_MODES |= {
+    "tfdt-without-iso5": ("CNT-7001", Frag(brand=b"isom", compat=b"isom")),
+    "mp42-mp4v-no-esds": ("CNT-7002", Tweak(head=ftyp_of(b"mp42", b"mp42isom"), entry=b"mp4v", config=b"")),
+    "avcc-no-sps": ("CNT-7003", Tweak(config=AVCC_NO_SPS)),
+    "hvcc-incomplete-array": ("CNT-7006", Tweak(entry=b"hvc1", config=HVCC_INCOMPLETE)),
+    "av1c-no-sequence-header": ("CNT-7007", Tweak(entry=b"av01", config=AV1C_NO_SEQ)),
+    "cmfc-no-mvex": ("CNT-7011", cmaf(b"cmfc", mvex=False, tfhd_flags=0x02003A, tfhd_fields=TFHD_DEFAULTS)),
+    "cmfc-stco-entries": ("CNT-7013", cmaf(b"cmfc", tables=(*FRAG_EMPTY[:3], ONE_ENTRY_STCO))),
+    "cmfc-tfhd-no-base-is-moof": ("CNT-7015", cmaf(b"cmfc", tfhd_flags=0)),
+    "cmfc-no-tfdt": ("CNT-7016", cmaf(b"cmfc", tfdt=(None, None))),
+    "cmfc-sdtp": (
+        "CNT-7017",
+        cmaf(b"cmfc", tw=Tweak(stbl_extra=(full(b"sdtp", 0, 0),))),
+    ),  # one byte per moov sample: 0
+    "cmf2-elst-media-time": ("CNT-7020", cmaf(b"cmf2", edts=elst((983, 500, 1)), tw=Tweak(tkhd_duration=983))),
+    "cmf2-cslg": ("CNT-7021", cmaf(b"cmf2", tw=Tweak(stbl_extra=(full(b"cslg", 0, 0, bytes(20)),)))),
+    "cmf2-avc3": ("CNT-7022", cmaf(b"cmf2", tw=Tweak(entry=b"avc3", config=AVCC_NO_SPS))),
+    "cmfs-no-styp": ("CNT-7023", cmaf(b"cmfs")),
+    "cmfl-two-moofs": ("CNT-7024", cmaf(b"cmfl")),
+    "cmff-emsg-after-moof": ("CNT-7025", cmaf(b"cmff", gap=EMSG)),
+    "dash-no-mvex": ("CNT-7030", Tweak(head=ftyp_of(b"dash", b"isomdash"))),
+    "msix-moof-not-in-sidx": ("CNT-7032", Frag(brand=b"msix", sidx={"refs": 1})),
+    "lmsg-not-last": ("CNT-7033", Frag(styp=(b"lmsg", b"lmsg"))),
+    "m4v-no-ilst": ("CNT-7050", Tweak(head=ftyp_of(b"M4V ", b"M4V isom"))),
+    "mif1-no-meta": ("CNT-8010", Tweak(head=ftyp_of(b"mif1", b"mif1isom"))),
+}
+
+# Second codes that are part of the defect itself (WI-1.224c part 3: the part-3 files raise nothing else at Info
+# or above, diag_coverage_test.cpp checks this).
+ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
+    "trun-no-data-offset": ("CNT-4021",),  # without data_offset the samples start at the moof, outside the mdat
+    "cmfc-no-tfdt": ("CNT-4008",),  # with no tfdt the DTS is inferred by continuity
+    "cmfc-no-mvex": ("CNT-7012",),  # mehd lives in mvex: no mvex is also no mehd (mvhd.duration is not 0)
+    "cmff-emsg-after-moof": ("CNT-4004",),  # an emsg after the moof is also a moof not followed by its mdat
+}
 
 
 def code_mode_file(mode: str) -> bytes:
