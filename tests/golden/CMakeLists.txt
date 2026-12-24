@@ -9,9 +9,10 @@
 #
 #   Registers the CTest test `golden_<name>`. The test runs ovt_golden_run, which runs CMD with stdout redirected to a
 #   scratch file that is unique per NAME (so `ctest -L golden -j8` never collides), checks that the output is a
-#   canonical document of FAMILY (syntax-elements, header-struct, block-grid, box-tree, sample-table, scores) and
-#   compares it with the golden file tests/golden/<AREA>/<ID>.<ORACLE>.json (or GOLDEN) by the tolerant semantics of
-#   core/tests/test_support/golden_compare.h: the golden is the oracle and a lower bound of what OVT reports.
+#   canonical document of FAMILY (syntax-elements, header-struct, block-grid, box-tree, sample-table, scores,
+#   nal-list) and compares it with the golden file tests/golden/<AREA>/<ID>.<ORACLE>.json (or GOLDEN) by the tolerant
+#   semantics of core/tests/test_support/golden_compare.h: the golden is the oracle and a lower bound of what OVT
+#   reports.
 #   A mismatch prints the differing JSON paths and a unified diff. OVT_UPDATE_GOLDEN=1 rewrites the golden with OVT's
 #   own output, but only for a test registered UPDATABLE (an OVT-side golden) and never when CI is set; for any other
 #   test the run is refused, because an oracle golden is the lower bound OVT is measured against.
@@ -461,7 +462,8 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
   file(GLOB _iso_goldens RELATIVE "${_iso_dir}" "${_iso_dir}/*.json")
   list(SORT _iso_goldens)
   foreach(_iso_name IN LISTS _iso_goldens)
-    if(NOT _iso_name MATCHES "^([^.]+)\\.(mp4box-diso|mp4box-dts|mp4ff-info|mediainfo-trace|mp4boxjs)\\.json$")
+    if(NOT _iso_name MATCHES
+       "^([^.]+)\\.(mp4box-diso|mp4box-dts|mp4box-dnal|mp4ff-info|mediainfo-trace|mp4boxjs)\\.json$")
       continue()
     endif()
     set(_iso_id "${CMAKE_MATCH_1}")
@@ -471,7 +473,12 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
     if(NOT _iso_id IN_LIST _tg_fast)
       set(_iso_speed SLOW)
     endif()
-    if(_iso_oracle STREQUAL "mp4box-dts")
+    if(_iso_oracle STREQUAL "mp4box-dnal")
+      # WI-1.571b AT2 (`ctest -L golden -R isobmff_mp4box-dnal`): the NAL units of every H.264/HEVC track, per sample.
+      # SPEC-ASSUMPTION(#1456): the nal-list family is not in chapter 14 §14.4.0 yet.
+      set(_iso_family nal-list)
+      set(_iso_cmd nals --golden "${_iso_dir}/${_iso_name}" -- $<TARGET_FILE:ovt_cli> @CORPUS@)
+    elseif(_iso_oracle STREQUAL "mp4box-dts")
       set(_iso_family sample-table)
       set(_iso_cmd
           samples

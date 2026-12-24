@@ -43,6 +43,7 @@ CASES = [
     ("mp4box_diso", "mp4box_diso_tiny.xml", [], "box-tree"),
     ("mp4box_diso", "mp4box_diso_frag.xml", [], "box-tree"),
     ("mp4box_dts", "mp4box_dts.txt", [], "sample-table"),
+    ("mp4box_dnal", "mp4box_dnal.xml", [], "nal-list"),
     ("mp4ff_info", "mp4ff_info_frag.txt", [], "box-tree"),
     ("mediainfo_trace", "mediainfo_trace_frag.xml", [], "box-tree"),
     ("mediainfo_trace", "mediainfo_hdr10.json", ["--hdr"], "header-struct"),
@@ -402,6 +403,18 @@ def test_dts_rows_and_track_filter(tmp_path: Path) -> None:
     assert len(normalise("mp4box_dts", str(two), "--track", "2")) == 3
     two.write_text(text.replace("CTS\tSize", "Size\tCTS"))
     assert run("mp4box_dts", str(two)).returncode == canon.EXIT_INPUT
+
+
+def test_mp4box_dnal_rows_per_track_config_and_sample(tmp_path: Path) -> None:
+    """WI-1.571b: the -dnal configuration record is row i = -1, each sample one row; SampleCount is checked."""
+    rows = normalise("mp4box_dnal", "mp4box_dnal.xml")
+    assert [(r["track"], r["i"]) for r in rows] == [(1, -1), (1, 0), (1, 1), (3, 0)]  # no row for an empty config
+    assert rows[0]["nals"] == [{"type": 7, "size": 26}, {"type": 8, "size": 6}]
+    assert rows[1]["nals"] == [{"type": 6, "size": 50}, {"type": 5, "size": 173532}]  # SEI payloads are not units
+    assert rows[3]["nals"] == [{"type": 32, "size": 24}, {"type": 19, "size": 17105}]
+    bad = tmp_path / "bad.xml"
+    bad.write_text((FIX / "mp4box_dnal.xml").read_text().replace('SampleCount="2"', 'SampleCount="3"'))
+    assert run("mp4box_dnal", str(bad)).returncode == canon.EXIT_INPUT
 
 
 def test_mp4ff_agrees_with_gpac_on_tree_and_shared_fields() -> None:

@@ -214,10 +214,13 @@ TEST_CASE("golden_compare: family shapes", "[test_support][golden][fast]") {
   CHECK_FALSE(check_family_shape(Family::kHeaderStruct, json::object()));
   CHECK_FALSE(check_family_shape(Family::kSyntaxElements, json::array()));
   CHECK_FALSE(check_family_shape(Family::kSampleTable, json::array()));
+  CHECK_FALSE(check_family_shape(Family::kNalList, json::parse(R"([{"track":1,"i":-1,"nals":[]}])")));
+  CHECK(check_family_shape(Family::kNalList, json::parse(R"([{"track":1,"nals":[]}])")));
 }
 
 TEST_CASE("golden_compare: family names", "[test_support][golden][fast]") {
-  for (const char* name : {"syntax-elements", "header-struct", "block-grid", "box-tree", "sample-table", "scores"}) {
+  for (const char* name :
+       {"syntax-elements", "header-struct", "block-grid", "box-tree", "sample-table", "scores", "nal-list"}) {
     const auto family = ovt::test::family_from_name(name);
     REQUIRE(family);
     CHECK(ovt::test::family_name(*family) == name);
