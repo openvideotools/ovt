@@ -111,7 +111,7 @@ class JobsModel : public QAbstractListModel {
   Q_INVOKABLE void clearFinished();
 
   // Reads progress, moves finished jobs to their final state and drops the expired ones. The timer calls it.
-  void tick();
+  Q_INVOKABLE void tick();  // by name: the workers queue it (Wake in the .cpp)
   void prune(std::chrono::steady_clock::time_point now);
 
   [[nodiscard]] int activeCount() const;

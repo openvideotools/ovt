@@ -77,7 +77,7 @@ struct JobsModel::Wake {
     const std::scoped_lock lock(mutex);
     if (model != nullptr && !pending) {
       pending = true;
-      QMetaObject::invokeMethod(model, &JobsModel::tick, Qt::QueuedConnection);
+      QMetaObject::invokeMethod(model, "tick", Qt::QueuedConnection);
     }
   }
 };
