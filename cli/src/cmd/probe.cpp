@@ -10,7 +10,9 @@
 // only with --boxes; `tree.tracks` with --tracks; the view vectors of the flags given). --bytes (`{offset, length,
 // data}`) and --list-diagnostics (the DiagnosticRegistry table) are standalone results. --hdr conflicts are
 // `hdr[].box_vs_bitstream_mismatch` with the CNT-50xx rows of `hdr[].diagnostics` (§8.4.6 rule 4); --bitrate adds the
-// CLI-only key `bitrate`; --brands, --validate and --demux-check findings go to the root `diagnostics`.
+// CLI-only key `bitrate`, --enc the CLI-only key `key_rotation` (the KID runs of `samples[]`, derived by
+// ovt/cxx/model/key_rotation.hpp, not a table field; WI-4.212b, #1309); --brands, --validate and --demux-check
+// findings go to the root `diagnostics`.
 // §12.2.2 (#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, the
 // ovt_container_validate rules until WI-1.224b) or has no C entry point (--edits) is left
 // out with one CLI-0012 Info; --validate then reports the findings already on the box tree, and --validate-level quick
@@ -50,6 +52,7 @@
 #include "output/text_writer.h"
 #include "output/tree_flatten.h"
 #include "ovt/container.h"
+#include "ovt/cxx/model/key_rotation.hpp"
 #include "ovt/io.h"
 #include "ovt/jobs.h"
 #include "ovt/status.h"
@@ -960,12 +963,37 @@ std::string hdr_text(const Probe& p, const std::string& track) {
   return s;
 }
 
+std::string hex_bytes(std::span<const std::uint8_t> v) {
+  std::string s;
+  for (const std::uint8_t b : v) {
+    s += fmt::format("{:02x}", b);
+  }
+  return s;
+}
+
+// The key-rotation lines of `--enc` text (§12.2.2, WI-4.212b): one per run, or the `none` line when the track does not
+// rotate (§8.4.4 rule 7).
+std::string key_rotation_text(const fb::EncryptionInfo& e) {
+  const std::vector<model::KeyRun> runs = model::key_rotation(e);
+  if (!model::rotates_keys(e, runs)) {
+    // SPEC-ASSUMPTION(#1453): a track without a per-sample map says so instead of claiming a single KID.
+    return runs.empty() ? "  key_rotation: none (no samples)\n" : "  key_rotation: none (single KID = default_KID)\n";
+  }
+  std::string s;
+  for (const model::KeyRun& r : runs) {
+    // SPEC-ASSUMPTION(#1453): a run of unprotected samples prints `kid=clear` (the JSON key carries "").
+    s += fmt::format("  key_rotation: kid={} samples {}..{} ({})\n", r.kid.empty() ? "clear" : hex_bytes(r.kid),
+                     r.first_sample, r.last_sample, r.last_sample - r.first_sample + 1U);
+  }
+  return s;
+}
+
 std::string encryption_text(const Probe& p, const std::string& track) {
   if (p.encryption.empty()) {
     return {};
   }
   const auto* e = flatbuffers::GetRoot<fb::EncryptionInfo>(p.encryption.data());
-  return fmt::format("\nencryption {}\n  scheme = {}\n", track, sv(e->scheme_type()));
+  return fmt::format("\nencryption {}\n  scheme = {}\n{}", track, sv(e->scheme_type()), key_rotation_text(*e));
 }
 
 bool write_text(std::FILE* out, const ProbeArgs& a, const Probe& p, bool color) {
@@ -1087,6 +1115,27 @@ flatbuffers::DetachedBuffer build_root(const ProbeArgs& a, const Probe& p, const
   return fbb.Release();
 }
 
+// `key_rotation` (§12.2.2, WI-4.212b): one entry per KID run of `samples[]`, `kid` hex ("" for unprotected runs).
+void write_json_key_rotation(JsonWriter& w, const fb::EncryptionInfo& e) {
+  w.key("key_rotation");
+  w.begin_array();
+  for (const model::KeyRun& r : model::key_rotation(e)) {
+    w.begin_object();
+    w.key("track_id");
+    w.unsigned_integer(e.track_id());
+    w.key("kid");
+    w.string(hex_bytes(r.kid));
+    w.key("first_sample");
+    w.unsigned_integer(r.first_sample);
+    w.key("last_sample");
+    w.unsigned_integer(r.last_sample);
+    w.key("sample_count");
+    w.unsigned_integer(r.last_sample - r.first_sample + 1U);
+    w.end_object();
+  }
+  w.end_array();
+}
+
 void write_json_result(JsonWriter& w, const ProbeArgs& a, const Probe& p, const std::string& path) {
   if (a.list_diagnostics) {
     write_json_registry(w);
@@ -1096,23 +1145,25 @@ void write_json_result(JsonWriter& w, const ProbeArgs& a, const Probe& p, const 
     write_json_tree(w, p);
   } else {
     // The ContainerRoot image (#829): the same table -f fb writes, already pruned by the --expand filter, plus the
-    // CLI-only `bitrate`.
+    // CLI-only `bitrate` and `key_rotation` (WI-4.212b, #1309).
     const flatbuffers::DetachedBuffer root = build_root(a, p, path, false);
     ContainerJson().write_root(w, root.data(), "ovt.fb.ContainerRoot", [&](JsonWriter& jw) {
-      if (a.bitrate.empty()) {
-        return;
+      if (!a.bitrate.empty()) {
+        jw.key("bitrate");
+        jw.begin_array();
+        for (const BitrateRow& r : p.bitrate) {
+          jw.begin_object();
+          jw.key("t_ms");
+          jw.unsigned_integer(r.t_ms);
+          jw.key("bps");
+          jw.unsigned_integer(r.bps);
+          jw.end_object();
+        }
+        jw.end_array();
       }
-      jw.key("bitrate");
-      jw.begin_array();
-      for (const BitrateRow& r : p.bitrate) {
-        jw.begin_object();
-        jw.key("t_ms");
-        jw.unsigned_integer(r.t_ms);
-        jw.key("bps");
-        jw.unsigned_integer(r.bps);
-        jw.end_object();
+      if (a.enc && !p.encryption.empty()) {
+        write_json_key_rotation(jw, *flatbuffers::GetRoot<fb::EncryptionInfo>(p.encryption.data()));
       }
-      jw.end_array();
     });
   }
 }
