@@ -219,8 +219,17 @@ ovt_catch_discover_tests(ovt_tests_app_native_host EXTRA_LABELS gui)
 add_executable(ovt_tests_app_display_density models/test_display_density.cpp ../src/platform/display_density.cpp
                                              ../src/platform/shell_bridge.cpp ../src/platform/display_density.h)
 target_include_directories(ovt_tests_app_display_density PRIVATE ../src)
-target_link_libraries(ovt_tests_app_display_density PRIVATE Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Qml Qt6::Quick
-                                                            Qt6::Test ovt::flags ${Catch2_TARGET})
+target_link_libraries(
+  ovt_tests_app_display_density
+  PRIVATE Qt6::Core
+          Qt6::Gui
+          Qt6::GuiPrivate
+          Qt6::Qml
+          Qt6::Quick
+          Qt6::QuickControls2
+          Qt6::Test
+          ovt::flags
+          ${Catch2_TARGET})
 target_compile_definitions(ovt_tests_app_display_density PRIVATE QT_NO_KEYWORDS)
 ovt_set_license(ovt_tests_app_display_density "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_display_density)
