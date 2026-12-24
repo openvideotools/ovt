@@ -22,10 +22,13 @@ const Mat3& bt709_to_bt2020() noexcept {
   return m;
 }
 
+// Full double precision (SMPTE RP 177 from the xy chromaticities, as tests/oracles/domain_ref.py derives it): the
+// model_rgb gamut path cancels saturated BT.2020 colours to near 0 before E' = L^(1/2.4), where 7-digit coefficients
+// move 255·E' by up to 2e-3 (WI-3.303c acceptance test 3).
 const Mat3& bt2020_to_bt709() noexcept {
-  static constexpr Mat3 m{1.6604910,  -0.5876411, -0.0728499,  //
-                          -0.1245505, 1.1328999,  -0.0083494,  //
-                          -0.0181508, -0.1005789, 1.1187297};
+  static constexpr Mat3 m{1.6604910021084338,   -0.5876411387885495, -0.07284986331988479,  //
+                          -0.12455047452159049, 1.13289989712596,    -0.00834942260436949,  //
+                          -0.01815076335490523, -0.1005788980080074, 1.1187296613629125};
   return m;
 }
 
