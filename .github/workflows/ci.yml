@@ -334,7 +334,7 @@ jobs:
       # use and swap, to tell a slower runner from memory pressure.
       - name: Configure, build, test
         env:
-          LINK_POOL: "2"
+          LINK_POOL: "99"
         run: |
           echo "runner: $(nproc) CPUs, $(lscpu | sed -n 's/^Model name: *//p'), $(free -g | awk '/^Mem:/ {print $2}') GB RAM"
           (while :; do free -m | awk '/^Mem:/ {m = $3} /^Swap:/ {s = $3} END {print m, s}'; sleep 5; done) > "$RUNNER_TEMP/mem.txt" &
