@@ -133,17 +133,38 @@ then starts the document picker. Before the native-view fix (v10, same day) the 
 focus on a debug-overlay Button and Escape never reached Qt; the overlay's buttons are touch-only now, and they still
 work by touch (Open file… opens `PickActivity`, Details toggles; Export info… does nothing with no file open, as
 designed: it needs `OvtSession.current`).
+
+## WI-A.453c hardware keys: Pixel Fold check of the merged form (#1472)
+
+Date: 2026-12-24. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, Android 17,
+debug APK of #1472 at 29fce9f, whose Android code is the merged form's (the later commits change only lint, a C++
+test helper on macOS and the record). Screenshot `fold-1472-keyboard-map.png`.
+
+| Check | Result |
+|---|---|
+| "?" after a cold start, and again mid-session | the Keyboard map opens; Escape closes it (`OVT: Escape closes the Keyboard map`) both times |
+| Ctrl+O | starts the document picker; Back returns to the app |
+| debug overlay DETAILS by touch | works |
+| volume keys; Back with nothing open | as on the launcher; Back as before |
+| key log | "a" logs `printable key`, Escape logs its code |
+
+Not checked: AltGr+Q → "@" (adb's virtual keyboard has no AltGr layer; `KeyLogTest` and the display-density case
+cover the rule), and `HardwareKeysTest` on this build. With a panel tab's Detach/Close menu open, "?" goes to that
+popup and opens no map, which is ordinary popup behaviour.
+
 ## WI-A.453d Back: Pixel Fold record
 
 Date: 2026-12-23. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, Android 17,
-debug APK.
+debug APK with Back as of Fold run v11 (callback always enabled, #1392). This PR's final form, moved onto main after
+the touch chrome (#1460) and the keys (#1472), was not run on the Fold.
 
-Automated: `BackHandlingTest.backClosesTheOpenDialogThenBackgroundsWithoutFinishing` (AT1, AT2), 1 test, 0 failures
-(3.35 s), and `tst_android_shell.qml` (`test_backClosesTheTopmostPopupThenTheDrawer`, AT1 for the menu and the
-drawer; `test_popupsCloseOnTheReleaseOutside`: the Back gesture's first touch reaches Qt and is then cancelled, so a
-popup that closed on that press was gone before Back arrived). The instrumented run's stages:
+Automated: `BackHandlingTest.backClosesTheOpenDialogThenBackgroundsWithoutFinishing` (AT1, AT2; instrumented, run on
+the Mac Mini, not in CI), 1 test, 0 failures (3.35 s), and `tst_android_shell.qml`
+(`test_backClosesTheTopmostPopupThenTheDrawer`, AT1 for the menu and the drawer; `test_popupsCloseOnTheReleaseOutside`:
+the Back gesture's first touch reaches Qt and is then cancelled, so a popup that closed on that press was gone before
+Back arrived). The instrumented run's stages:
 
-```
+```text
 OVT: Back goes to the shell
 OVT: Back closes the topmost popup
 OVT: Back moves the task to the background (moved=true)
