@@ -614,7 +614,7 @@ size_t count_code(const ovt::fb::BoxNode& n, std::string_view code) {
   size_t found = 0;
   if (n.diagnostics() != nullptr) {
     for (const auto* d : *n.diagnostics()) {
-      found += d->code()->string_view() == code ? 1 : 0;
+      found += d->code()->string_view() == code ? 1U : 0U;
     }
   }
   if (n.children() != nullptr) {
