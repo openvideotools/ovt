@@ -39,7 +39,8 @@ QtObject {
         "view.zoom.in", "view.zoom.out", "view.zoom.fit", "view.zoom.100", "view.zoom.200", "view.zoom.400",
         "view.hdrOutput",
         "compare.nextMode", "compare.previousMode", "compare.swap", "compare.gainDown", "compare.gainUp",
-        "compare.falseColour",
+        "compare.falseColour", "compare.single", "compare.sideBySide", "compare.splitVertical",
+        "compare.splitHorizontal", "compare.overlay", "compare.difference", "compare.flicker", "edit.find",
         "overlays.mode.f1", "overlays.mode.f2", "overlays.mode.f3", "overlays.mode.f4", "overlays.mode.f5",
         "overlays.mode.f6", "overlays.mode.f7", "overlays.mode.f8", "overlays.mode.f9", "overlays.mode.f10",
         "overlays.mode.f11", "overlays.mode.f12", "overlays.picture", "overlays.info", "overlays.grid",
@@ -68,6 +69,10 @@ QtObject {
     // View ▸ Dual view (WI-2.489): the Picture panel's DualViewController does the work (it listens to activated()) and
     // reports whether Dual view is on, for the menu check.
     property bool dualViewActive: false
+    // The main Picture panel's plane mode (0 YUV, Y, U, V, 4 Gray) and compare mode (CompareController.Mode), reported
+    // for the toolbar's combos (WI-1.469b).
+    property int planeMode: 0
+    property int compareMode: 0
 
     readonly property var presetIds: ({"view.layout.analyze": "Analyze", "view.layout.syntax": "Syntax",
                                        "view.layout.quality": "Quality", "view.layout.hdr": "HDR",
@@ -109,8 +114,8 @@ QtObject {
         // Every panel but the Picture can be closed and re-opened (FR-GUI-001).
         if (id.indexOf("view.panels.") === 0)
             return id !== "view.panels.picture"
-        // The Navigate moves (WI-1.469) work while the active file has frames.
-        if (FrameNavigator.handles(id))
+        // The Navigate moves (WI-1.469) and the decode / display order switch work while the active file has frames.
+        if (FrameNavigator.handles(id) || id === "view.order")
             return FrameNavigator.available
         // Analyse frame (A, WI-2.480) needs a stream with an analysis session (AnalysisHost.store).
         if (id === "analysis.frame")
@@ -133,6 +138,8 @@ QtObject {
     }
 
     function isChecked(id) {
+        if (id === "view.order")
+            return FrameNavigator.displayOrder
         if (id.indexOf("view.theme.") === 0)
             return Settings.theme === id.substring("view.theme.".length)
         if (id.indexOf("view.panels.") === 0)
@@ -202,6 +209,8 @@ QtObject {
             OverlayModes.activate(id)
         else if (FrameNavigator.handles(id))
             FrameNavigator.navigate(id)
+        else if (id === "view.order")
+            FrameNavigator.toggleOrder()
         else if (id === "view.area.left")
             DockModel.leftVisible = !DockModel.leftVisible
         else if (id === "view.area.right")
