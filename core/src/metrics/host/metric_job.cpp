@@ -9,16 +9,19 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
-#include "metrics/align/signature.h"
 #include "metrics/align/temporal.h"
+#include "metrics/host/align_inputs.h"
 #include "metrics/host/coded_frame_source.h"
+#include "metrics/host/frame_source.h"
 #include "metrics/host/plugin_registry.h"
+#include "metrics/host/scene_feed.h"
 #include "metrics/host/score_loop.h"
 #include "metrics/normalize/normalization_config.h"
 #include "metrics/normalize/pipeline.h"
@@ -150,81 +153,71 @@ ovt_status MetricJob::probe() {
 
 ovt_status MetricJob::open_inputs(ovt_Job* cancel) {
   // §9.2.3 Probing: open both streams with the software decoder (coded_frame_source.h) and read their geometry.
-  Result<std::unique_ptr<FrameSource>> dist = open_frame_source(spec_.dist_path, spec_.dist_track, cancel);
+  Result<std::unique_ptr<FrameSource>> dist =
+      open_frame_source(spec_.dist_path, spec_.dist_track, spec_.dist_raw_format.value_or(""), cancel);
   if (!dist) {
     return fail(dist.status(), "distorted input: " + dist.message());
   }
   dist_ = std::move(dist.value());
   if (spec_.ref_path) {
-    Result<std::unique_ptr<FrameSource>> ref = open_frame_source(*spec_.ref_path, spec_.ref_track, cancel);
+    Result<std::unique_ptr<FrameSource>> ref =
+        open_frame_source(*spec_.ref_path, spec_.ref_track, spec_.ref_raw_format.value_or(""), cancel);
     if (!ref) {
       return fail(ref.status(), "reference input: " + ref.message());
     }
     ref_ = std::move(ref.value());
+    report_assumed_rate("reference", *ref_);
   }
+  report_assumed_rate("distorted", *dist_);
   return OVT_OK;
 }
 
-ovt_status MetricJob::align(ovt_Job* cancel, nlohmann::json& resolved) {
-  Result<align::TemporalConfig> temporal = align::temporal_config_from_json(resolved);
-  if (!temporal) {
-    return fail(temporal.status(), temporal.message());
+void MetricJob::report_assumed_rate(const char* side, const FrameSource& src) {
+  // §9.2.3 "Fields the job fills" (pass 92): an input with no frame rate is timed at 25/1 and says so. A coded
+  // stream without a timebase has no code of its own; it pairs by index like the others (#1394 point 5d).
+  const FrameSourceInfo& info = src.info();
+  if (!info.rate_assumed) {
+    return;
   }
-  const align::TemporalConfig& tc = temporal.value();
-  // SPEC-ASSUMPTION(#1389): WI-3.321a runs the §9.3.1 global offset search only. The options that need more than
-  // the one global offset, and the spatial search of WI-3.305, end the job here instead of being ignored; they
-  // arrive with WI-3.321b.
-  const auto refuse = [this](const std::string& what) {
-    return fail(OVT_E_UNSUPPORTED, what + " is not supported by the metrics job yet (WI-3.321b)");
+  if (info.kind == InputKind::Y4m) {
+    add_diagnostic(ovt::fb::Severity::Info, "CNT-Y4M-0001",
+                   std::string(side) + " input: Y4M header without F tag; 25:1 assumed");
+  } else if (info.kind == InputKind::Raw) {
+    add_diagnostic(ovt::fb::Severity::Info, "CNT-RAW-0004",
+                   std::string(side) + " input: raw YUV states no frame rate; 25:1 assumed");
+  }
+}
+
+void MetricJob::report_clamped(const ClampCounts& counts) {
+  // One CNT-RAW-0003 per input per run (pass 92): samples above 2^bd - 1 of a raw input, clamped by the reader.
+  const auto report = [this](const char* side, uint64_t n, const FrameSource* src) {
+    if (n == 0 || src == nullptr) {
+      return;
+    }
+    add_diagnostic(ovt::fb::Severity::Warning, "CNT-RAW-0003",
+                   std::string(side) + " input: " + std::to_string(n) + " samples above 2^" +
+                       std::to_string(src->info().bit_depth) +
+                       "-1 clamped to the declared bit depth; check the pix_fmt (P010 vs yuv420p10le?)");
   };
-  if (!tc.fixed && tc.drift_search) {
-    return refuse("temporal.drift_search");
-  }
-  if (!tc.fixed && tc.realign_per_gop) {
-    return refuse("temporal.realign_per_gop");
-  }
-  if (resolved.at("spatial").at("mode").get<std::string>() != "none") {
-    return refuse("spatial.mode = search");
-  }
-  if (resolved.at("crop").at("auto_detect").get<bool>()) {
-    return refuse("crop.auto_detect");
-  }
-  // §9.2.3: Aligning is skipped for a fixed offset; a job without a reference has nothing to align.
-  if (tc.fixed || !ref_) {
+  report("reference", counts.ref, ref_.get());
+  report("distorted", counts.dist, dist_.get());
+}
+
+ovt_status MetricJob::align(ovt_Job* cancel, nlohmann::json& resolved) {
+  // §9.2.3: Aligning is skipped for a fixed offset without a spatial search or crop detection; a job without a
+  // reference has nothing to align.
+  const bool fixed = resolved.at("temporal").at("mode").get<std::string>() == "fixed";
+  const bool spatial = resolved.at("spatial").at("mode").get<std::string>() != "none";
+  const bool detect = resolved.at("crop").at("auto_detect").get<bool>();
+  if (!ref_ || (fixed && !spatial && !detect)) {
     alignment_.status = "fixed";
     return OVT_OK;
   }
-  const auto signatures = [cancel](FrameSource& src, uint32_t count) {
-    align::SignatureSource s;
-    s.count = static_cast<uint32_t>(std::min<uint64_t>(count, src.info().frame_count));
-    s.get = [&src, cancel](uint32_t i) -> Result<align::Signature> {
-      if (cancelled(cancel)) {
-        return Result<align::Signature>::error(OVT_E_CANCELLED, "cancelled");
-      }
-      Result<SourcePicture> pic = src.picture(i);
-      if (!pic) {
-        return Result<align::Signature>::error(pic.status(), pic.message());
-      }
-      // §9.3.1 step 2: the cropped luma plane (the container window).
-      Result<PictureView> cropped = crop_picture(pic.value().view, true, std::nullopt);
-      if (!cropped) {
-        return Result<align::Signature>::error(cropped.status(), cropped.message());
-      }
-      return align::compute_signature(cropped.value());
-    };
-    return s;
-  };
-  align::TemporalInputs inputs;
-  inputs.ref = signatures(*ref_, static_cast<uint32_t>(tc.probe_frames));
-  inputs.dist = signatures(*dist_, static_cast<uint32_t>(tc.probe_frames + 2 * tc.search_frames));
   std::vector<align::AlignDiagnostic> diags;
-  if (const Result<void> r = align::align_temporal(tc, inputs, alignment_, diags); !r) {
-    if (r.status() == OVT_E_CANCELLED) {
-      return OVT_E_CANCELLED;
-    }
-    return fail(r.status(), "temporal alignment: " + r.message());
+  const std::function<bool()> stop = [cancel] { return cancelled(cancel); };
+  if (const Result<void> r = align_inputs(*ref_, *dist_, resolved, alignment_, diags, stop); !r) {
+    return r.status() == OVT_E_CANCELLED ? OVT_E_CANCELLED : fail(r.status(), r.message());
   }
-  align::write_back_offset(resolved, alignment_);
   for (align::AlignDiagnostic& d : diags) {
     add_diagnostic(static_cast<ovt::fb::Severity>(d.severity), std::move(d.code), std::move(d.message));
   }
@@ -262,6 +255,14 @@ ovt_status MetricJob::pair_with_reference(const NormalizeConfig& cfg) {
                        " frames skipped");
   }
   pairs_ = std::move(plan.value().pairs);
+  // A drift or per-GOP segments (§9.3.1 steps 4 and 7) change the offset along the stream, which plan_frame_pairs
+  // does not model: the pairs then come from the alignment by display index (§9.3.3 "plus per-segment offsets").
+  // SPEC-ASSUMPTION(#1389): this index pairing replaces the frame-rate policy, as drift forces match_timestamps
+  // semantics and both inputs have one rate per segment.
+  if (alignment_.drift_per_1000 != 0.0 || alignment_.segments.size() > 1) {
+    pairs_ = pair_by_segments(static_cast<uint32_t>(rt.value().pts_seconds.size()),
+                              static_cast<uint32_t>(dt.value().pts_seconds.size()), alignment_);
+  }
   plan_ = std::make_unique<PairingPlan>(std::move(plan.value()));
   return OVT_OK;
 }
@@ -349,6 +350,11 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     for (const auto& d : diagnostics_) {
       r.diagnostics.emplace_back(std::make_unique<ovt::fb::DiagnosticT>(*d));
     }
+    // SPEC-ASSUMPTION(#1389): the segments are in reference display indices (§9.8.2) while FrameScore.frame is the
+    // distorted picture; per-scene pooling by the exporters matches them once WI-3.323 adds FrameScore.ref_frame.
+    for (const auto& s : scenes_) {
+      r.scenes.emplace_back(std::make_unique<ovt::fb::SceneSegmentT>(*s));
+    }
     pool::pool_result(r);  // §9.8.1 fixed statistics
     results_.push_back(std::move(r));
     sequences_.push_back(std::move(m.sequence));
@@ -395,11 +401,6 @@ ovt_status MetricJob::run(ovt_Job* cancel) {
     return cancelled(cancel) ? stop() : st;
   }
   nlohmann::json resolved = nlohmann::json::parse(normalization_);
-  Result<NormalizeConfig> cfg = normalize_config_from_json(resolved);
-  if (!cfg) {
-    return fail(cfg.status(), cfg.message());
-  }
-  cfg.value().domains = domains_;
 
   if (cancelled(cancel)) {
     return stop();
@@ -408,6 +409,13 @@ ovt_status MetricJob::run(ovt_Job* cancel) {
   if (const ovt_status st = align(cancel, resolved); st != OVT_OK) {
     return st == OVT_E_CANCELLED ? stop() : st;
   }
+  // The pipeline configuration is read after Aligning, which writes the offset, the spatial shift and an applied
+  // crop back into `resolved` (§9.3.1 step 6, §9.3.2).
+  Result<NormalizeConfig> cfg = normalize_config_from_json(resolved);
+  if (!cfg) {
+    return fail(cfg.status(), cfg.message());
+  }
+  cfg.value().domains = domains_;
   if (const ovt_status st = plan_pairs(cfg.value()); st != OVT_OK) {
     return st;
   }
@@ -415,7 +423,13 @@ ovt_status MetricJob::run(ovt_Job* cancel) {
   if (cancelled(cancel)) {
     return stop();
   }
-  transition(JobState::Scoring);
+  // SPEC-ASSUMPTION(#1389): until WI-3.321c adds the chunked loop, Scoring is one pass on the job's thread; the
+  // Scoring event says so when more threads were asked for, so that the request is not dropped silently.
+  if (spec_.threads != 1) {
+    transition(JobState::Scoring, "scoring runs as a single pass on one thread (threads > 1 arrives with WI-3.321c)");
+  } else {
+    transition(JobState::Scoring);
+  }
   std::vector<ScoredMetric> scored;
   scored.reserve(spec_.metrics.size());
   for (const MetricRequest& req : spec_.metrics) {
@@ -429,7 +443,12 @@ ovt_status MetricJob::run(ovt_Job* cancel) {
   in.dist = dist_.get();
   in.config = cfg.value();
   in.pairs = pairs_;
+  ClampCounts clamped;
+  // §9.8.2: scenes once per job, on the reference (the distorted stream without one), default scdet threshold.
+  SceneFeed scenes(ref_ ? *ref_ : *dist_, cfg.value().honour_container_crop);
   ScoreCallbacks cb;
+  cb.clamped = &clamped;
+  cb.scenes = &scenes;
   cb.cancelled = [cancel]() { return cancelled(cancel); };
   cb.progress = [this](uint32_t done, uint32_t total) {
     if (on_event_) {
@@ -444,6 +463,8 @@ ovt_status MetricJob::run(ovt_Job* cancel) {
   if (!pipeline) {
     return pipeline.status() == OVT_E_CANCELLED ? stop() : fail(pipeline.status(), pipeline.message());
   }
+  report_clamped(clamped);
+  scenes_ = scenes.segments();
 
   if (cancelled(cancel)) {
     return stop();

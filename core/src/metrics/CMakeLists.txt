@@ -22,11 +22,13 @@ target_sources(
           align/signature.cpp
           align/spatial.cpp
           align/temporal.cpp
+          host/align_inputs.cpp
           host/c_api.cpp
           host/coded_frame_source.cpp
           host/frame_source.cpp
           host/metric_job.cpp
           host/plugin_registry.cpp
+          host/scene_feed.cpp
           host/score_loop.cpp
           jobspec_json.cpp
           kernels/identity.cpp

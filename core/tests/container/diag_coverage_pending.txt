@@ -113,6 +113,10 @@ CNT-Y4M-0003
 CNT-RAW-0001
 CNT-RAW-0002
 
+# test_metric_job_run.cpp (WI-3.321b)
+CNT-RAW-0003
+CNT-RAW-0004
+
 # mpd_test.cpp (WI-4.x DASH manifests)
 CNT-DASH-0001
 CNT-DASH-0002

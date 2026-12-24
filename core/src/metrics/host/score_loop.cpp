@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "metrics/host/scene_feed.h"
 #include "ovt/abi/metric_v1.h"
 #include "ovt/status.h"
 
@@ -145,6 +146,33 @@ Result<std::pair<SourcePicture, SourcePicture>> read_pair(const ScoreInput& in, 
   return R::ok({std::move(ref.value()), std::move(dist.value())});
 }
 
+void count_clamped(ClampCounts* out, bool has_ref, const std::pair<SourcePicture, SourcePicture>& pics, uint32_t r,
+                   uint32_t d, std::pair<int64_t, int64_t>& last) {
+  if (out == nullptr) {
+    return;
+  }
+  if (has_ref && static_cast<int64_t>(r) > last.first) {
+    out->ref += pics.first.clamped_samples;
+    last.first = r;
+  }
+  if (static_cast<int64_t>(d) > last.second) {
+    out->dist += pics.second.clamped_samples;
+    last.second = d;
+  }
+}
+
+// What the job reads off each pair besides the scores: the clamp counts and the scene detector's frames.
+Result<void> observe_pair(const ScoreInput& in, const ScoreCallbacks& callbacks,
+                          const std::pair<SourcePicture, SourcePicture>& pics, uint32_t r, uint32_t d,
+                          std::pair<int64_t, int64_t>& last_counted) {
+  count_clamped(callbacks.clamped, in.ref != nullptr, pics, r, d, last_counted);
+  if (callbacks.scenes == nullptr) {
+    return Result<void>::ok();
+  }
+  const bool by_ref = in.ref != nullptr;
+  return callbacks.scenes->advance_to(by_ref ? r : d, by_ref ? pics.first.view : pics.second.view);
+}
+
 // §9.2.3 Scoring for one pair: the pipeline runs once per required domain, every metric of the domain reads its
 // output.
 Result<void> score_pair(const ScoreInput& in, const NormalizationPipeline& pipeline, const PictureView& ref_view,
@@ -185,6 +213,7 @@ Result<std::optional<NormalizationPipeline>> score_pairs(const ScoreInput& in, s
   std::optional<NormalizationPipeline> pipeline;
   NormalizedFrame ref_out;  // reused across pairs: the pipeline keeps its intermediate buffers in them
   NormalizedFrame dist_out;
+  std::pair<int64_t, int64_t> last_counted{-1, -1};  // the last ref / dist index whose clamp count was added
   const auto total = static_cast<uint32_t>(in.pairs.size());
   uint32_t done = 0;
   for (const auto& [r, d] : in.pairs) {
@@ -197,6 +226,9 @@ Result<std::optional<NormalizationPipeline>> score_pairs(const ScoreInput& in, s
     }
     const PictureView& ref_view = pics.value().first.view;
     const PictureView& dist_view = pics.value().second.view;
+    if (const Result<void> ob = observe_pair(in, callbacks, pics.value(), r, d, last_counted); !ob) {
+      return R::error(ob.status(), ob.message());
+    }
     if (!pipeline) {
       Result<NormalizationPipeline> created = NormalizationPipeline::create(in.config, ref_view, dist_view);
       if (!created) {

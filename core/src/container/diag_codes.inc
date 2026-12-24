@@ -165,6 +165,9 @@ X(CNT_Y4M_0003, "CNT-Y4M-0003", Error, "`FRAME` magic missing at offset `o` (fra
 X(CNT_RAW_0001, "CNT-RAW-0001", Warning, "`N` trailing bytes do not form a whole frame (ignored)", "")
 X(CNT_RAW_0002, "CNT-RAW-0002", Error,
   "raw format undetermined; `N` candidates (`list`); supply `--raw-format` or a sidecar", "")
+X(CNT_RAW_0003, "CNT-RAW-0003", Warning,
+  "`N` samples above 2^bd-1 clamped to the declared bit depth; check the pix_fmt (P010 vs yuv420p10le?)", "")
+X(CNT_RAW_0004, "CNT-RAW-0004", Info, "raw YUV states no frame rate; 25:1 assumed", "")
 
 // WI-1.220 (EditList and the elst <-> tfdt sanity check, §8.4.2).
 X(CNT_3001, "CNT-3001", Error, "edit starts beyond media duration", "14496-12 §8.6.6")

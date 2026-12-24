@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
 #include <chrono>
 #include <cmath>
@@ -23,9 +24,12 @@
 #include <memory>
 #include <new>
 #include <nlohmann/json.hpp>
+#include <random>
 #include <string>
+#include <system_error>
 #include <vector>
 
+#include "metrics/host/align_inputs.h"
 #include "metrics/host/coded_frame_source.h"
 #include "metrics/host/metric_job.h"
 #include "metrics/host/plugin_registry.h"
@@ -244,17 +248,121 @@ TEST_CASE("MetricJob honours frames, subsample and a fixed offset", "[metrics][j
   CHECK(r.diagnostics.front()->code == "VQ-ALIGN-0003");
 }
 
-TEST_CASE("MetricJob refuses alignment options that WI-3.321a does not run", "[metrics][job][run][fast]") {
-  for (const char* cfg : {R"({"spatial":{"mode":"search"}})", R"({"temporal":{"drift_search":true}})",
-                          R"({"temporal":{"realign_per_gop":true}})", R"({"crop":{"auto_detect":true}})"}) {
-    INFO(cfg);
+JobSpec long_spec(const char* dist, const char* normalization) {
+  JobSpec spec;
+  spec.ref_path = fixture("long_ref_h264.mp4");
+  spec.dist_path = fixture(dist);
+  spec.metrics.push_back({"psnr", "{}"});
+  spec.normalization_json = normalization;
+  return spec;
+}
+
+bool has_code(const ovt::fb::MetricsResultT& r, const std::string& code) {
+  return std::any_of(r.diagnostics.begin(), r.diagnostics.end(), [&](const auto& d) { return d->code == code; });
+}
+
+double mean_y(const ovt::fb::MetricsResultT& r) {
+  double sum = 0.0;
+  for (const auto& fs : r.frames) {
+    sum += fs->values.front();
+  }
+  return r.frames.empty() ? 0.0 : sum / static_cast<double>(r.frames.size());
+}
+
+TEST_CASE("WI-3.321b: auto temporal alignment finds a 7-frame lead drop and pairs by it", "[metrics][job][run][fast]") {
+  Fixture f;
+  auto job = f.make(long_spec("long_drop7_h264.mp4", "{}"));
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  CHECK(job->alignment().offset_frames == 7);  // D9: dist frame i <-> ref frame i + 7
+  CHECK(job->alignment().status == "ok");
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  REQUIRE(r.frames.size() == 89);  // every distorted frame has a partner; ref 0..6 are skipped
+  CHECK(r.frames.front()->frame->display_index() == 0);
+  CHECK(r.alignment_offset_frames == 7);
+  CHECK(has_code(r, "VQ-ALIGN-0004"));
+  CHECK(nlohmann::json::parse(r.normalization).at("temporal").at("offset_frames") == 7);
+  CHECK(mean_y(r) > 30.0);  // aligned pairs of one source at QP 20 / 30
+}
+
+TEST_CASE("WI-3.321b: realign_per_gop follows three inserted frames from the next reference RAP",
+          "[metrics][job][run][fast]") {
+  Fixture f;
+  auto job = f.make(long_spec("long_dup3_h264.mp4", R"({"temporal":{"realign_per_gop":true}})"));
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const ovt::metrics::AlignmentReport& a = job->alignment();
+  CHECK(a.offset_frames == 0);
+  REQUIRE(a.segments.size() >= 2);
+  CHECK(a.segments.front() == std::pair<int, int>{0, 0});
+  CHECK(std::find(a.segments.begin(), a.segments.end(), std::pair<int, int>{48, -3}) != a.segments.end());
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  // ref 0..47 <-> dist 0..47 (offset 0), ref 48..92 <-> dist 51..95 (offset -3); dist 48..50 have no partner.
+  // (Dist 46 and 47 repeat source frames 43 and 44: the GOP before the RAP keeps offset 0, by design of step 7.)
+  REQUIRE(r.frames.size() == 93);
+  CHECK(r.frames[47]->frame->display_index() == 47);
+  CHECK(r.frames[48]->frame->display_index() == 51);
+  CHECK(mean_y(r) > 30.0);
+}
+
+TEST_CASE("WI-3.321b: spatial search finds a 2-sample shift and crop detection reports the letterbox",
+          "[metrics][job][run][fast]") {
+  const auto run = [](const char* cfg) {
     Fixture f;
-    JobSpec spec = pair_spec("psnr");
+    JobSpec spec;
+    spec.ref_path = fixture("lb_ref_h264.mp4");
+    spec.dist_path = fixture("lb_shift2_h264.mp4");
+    spec.metrics.push_back({"psnr", "{}"});
     spec.normalization_json = cfg;
     auto job = f.make(spec);
-    CHECK(job->run(nullptr) == OVT_E_UNSUPPORTED);
-    CHECK(job->state() == JobState::Failed);
-    CHECK(f.events.back().message.find("WI-3.321b") != std::string::npos);
+    REQUIRE(job->run(nullptr) == OVT_OK);
+    return std::make_pair(job->alignment(), job->results().front());
+  };
+  const auto [plain, plain_r] = run(R"({"temporal":{"mode":"fixed"}})");
+  const auto [found, found_r] =
+      run(R"({"temporal":{"mode":"fixed"},"spatial":{"mode":"search"},"crop":{"auto_detect":true}})");
+  CHECK(found.shift_x == 2);  // dist(x + 2, y) matches ref(x, y)
+  CHECK(found.shift_y == 0);
+  CHECK(has_code(found_r, "VQ-ALIGN-0002"));
+  CHECK(mean_y(found_r) > mean_y(plain_r) + 5.0);
+  // Letterbox rows 0..15 and 80..95 on both; the distorted picture also has two black columns on the left.
+  CHECK(found.ref_crop_detected.x == 0);
+  CHECK(found.ref_crop_detected.y == 16);
+  CHECK(found.ref_crop_detected.w == 160);
+  CHECK(found.ref_crop_detected.h == 64);
+  CHECK(found.dist_crop_detected.x == 2);
+  CHECK(found.dist_crop_detected.w == 158);
+  // Reported only: without auto_apply the configuration keeps no crop rectangle.
+  CHECK_FALSE(nlohmann::json::parse(found_r.normalization).at("crop").at("ref").is_object());
+
+  const auto [applied, applied_r] =
+      run(R"({"temporal":{"mode":"fixed"},"crop":{"auto_detect":true,"auto_apply":true}})");
+  const nlohmann::json crop = nlohmann::json::parse(applied_r.normalization).at("crop");
+  CHECK(crop.at("ref") == nlohmann::json{{"h", 64}, {"w", 160}, {"x", 0}, {"y", 16}});
+  CHECK(crop.at("dist") == nlohmann::json{{"h", 64}, {"w", 158}, {"x", 2}, {"y", 16}});
+}
+
+TEST_CASE("pair_by_segments applies per-segment offsets and a drift one-to-one", "[metrics][job][fast]") {
+  ovt::metrics::AlignmentReport rep;
+  rep.offset_frames = 0;
+  rep.segments = {{0, 0}, {10, -3}};
+  const auto seg = ovt::metrics::pair_by_segments(20, 20, rep);
+  // ref 0..9 <-> dist 0..9, then ref 10..16 <-> dist 13..19.
+  REQUIRE(seg.size() == 17);
+  CHECK(seg[9] == std::pair<uint32_t, uint32_t>{9, 9});
+  CHECK(seg[10] == std::pair<uint32_t, uint32_t>{10, 13});
+  CHECK(rep.paired_frames == 17);
+  CHECK(rep.skipped_ref_frames == 3);
+  CHECK(rep.skipped_dist_frames == 3);
+
+  ovt::metrics::AlignmentReport drift;
+  drift.offset_frames = 2;
+  drift.drift_per_1000 = 1.0;
+  const auto d = ovt::metrics::pair_by_segments(3000, 3000, drift);
+  // ref r <-> dist round((r - 2) / 1.001): one-to-one, ascending.
+  CHECK(d.front() == std::pair<uint32_t, uint32_t>{2, 0});
+  CHECK(d.back() == std::pair<uint32_t, uint32_t>{2999, 2994});  // round(2997 / 1.001) = round(2994.006)
+  for (size_t k = 1; k < d.size(); ++k) {
+    CHECK(d[k].first > d[k - 1].first);
+    CHECK(d[k].second > d[k - 1].second);
   }
 }
 
@@ -267,6 +375,168 @@ TEST_CASE("MetricJob fails in Probing when an input cannot be opened", "[metrics
   CHECK(job->state() == JobState::Failed);
   CHECK(f.events.back().message.find("reference input") != std::string::npos);
   CHECK(f.events.back().message.find("missing.mp4") != std::string::npos);
+}
+
+// A temporary raw / Y4M input, removed at scope end; the name is unique per process and call (#1175).
+class TempInput {
+ public:
+  TempInput(const std::string& ext, const std::vector<uint8_t>& bytes) {
+    static int counter = 0;
+    path_ = std::filesystem::temp_directory_path() /
+            ("ovt_metric_job_" + std::to_string(std::random_device{}()) + "_" + std::to_string(++counter) + ext);
+    std::ofstream out(path_, std::ios::binary);
+    out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+  }
+  TempInput(const TempInput&) = delete;
+  TempInput& operator=(const TempInput&) = delete;
+  TempInput(TempInput&&) = delete;
+  TempInput& operator=(TempInput&&) = delete;
+  ~TempInput() {
+    std::error_code ec;
+    std::filesystem::remove(path_, ec);
+  }
+  [[nodiscard]] std::string path() const { return path_.string(); }
+
+ private:
+  std::filesystem::path path_;
+};
+
+// `frames` 16x16 4:2:0 frames; frame k holds `base + k` in every luma sample and 128 in chroma; with `wide`, 2-byte
+// little-endian samples (yuv420p10le) and `luma` overriding the luma value.
+std::vector<uint8_t> yuv420(uint32_t frames, uint32_t base, bool wide = false, int luma = -1) {
+  std::vector<uint8_t> out;
+  const auto put = [&](uint32_t v) {
+    out.push_back(static_cast<uint8_t>(v & 0xFFU));
+    if (wide) {
+      out.push_back(static_cast<uint8_t>(v >> 8U));
+    }
+  };
+  for (uint32_t k = 0; k < frames; ++k) {
+    for (int i = 0; i < 256; ++i) {
+      put(luma >= 0 ? static_cast<uint32_t>(luma) : base + k + static_cast<uint32_t>(i % 3));
+    }
+    for (int i = 0; i < 128; ++i) {
+      put(wide ? 512U : 128U);
+    }
+  }
+  return out;
+}
+
+const ovt::fb::DiagnosticT* find_code(const ovt::fb::MetricsResultT& r, const std::string& code) {
+  for (const auto& d : r.diagnostics) {
+    if (d->code == code) {
+      return d.get();
+    }
+  }
+  return nullptr;
+}
+
+TEST_CASE("WI-3.321b: raw and Y4M inputs are scored and say when their frame rate is assumed",
+          "[metrics][job][run][fast]") {
+  const TempInput ref(".yuv", yuv420(4, 60));
+  std::vector<uint8_t> y4m_bytes;
+  const std::string header = "YUV4MPEG2 W16 H16 C420jpeg\n";  // no F tag
+  y4m_bytes.insert(y4m_bytes.end(), header.begin(), header.end());
+  const std::vector<uint8_t> frames = yuv420(4, 62);
+  for (std::ptrdiff_t k = 0; k < 4; ++k) {
+    const std::string tag = "FRAME\n";
+    y4m_bytes.insert(y4m_bytes.end(), tag.begin(), tag.end());
+    y4m_bytes.insert(y4m_bytes.end(), frames.begin() + (k * 384), frames.begin() + ((k + 1) * 384));
+  }
+  const TempInput dist(".y4m", y4m_bytes);
+  Fixture f;
+  JobSpec spec;
+  spec.ref_path = ref.path();
+  spec.ref_raw_format = "16x16:yuv420p";
+  spec.dist_path = dist.path();
+  spec.metrics.push_back({"psnr", "{}"});
+  auto job = f.make(spec);
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  REQUIRE(r.frames.size() == 4);
+  // Luma differs by 2 everywhere: MSE 4, PSNR = 10·log10(255² / 4).
+  CHECK(r.frames.front()->values.front() == Catch::Approx(10.0 * std::log10(255.0 * 255.0 / 4.0)).epsilon(1e-12));
+  const ovt::fb::DiagnosticT* raw = find_code(r, "CNT-RAW-0004");
+  REQUIRE(raw != nullptr);
+  CHECK(raw->severity == ovt::fb::Severity::Info);
+  CHECK(raw->message.find("reference input") != std::string::npos);
+  const ovt::fb::DiagnosticT* y4m = find_code(r, "CNT-Y4M-0001");
+  REQUIRE(y4m != nullptr);
+  CHECK(y4m->message.find("distorted input") != std::string::npos);
+  CHECK(find_code(r, "CNT-RAW-0003") == nullptr);
+}
+
+TEST_CASE("WI-3.321b: clamped raw samples are reported once per input", "[metrics][job][run][fast]") {
+  const TempInput ref(".yuv", yuv420(3, 400, true));
+  const TempInput dist(".yuv", yuv420(3, 0, true, 0xFFFF));  // every luma sample above 1023
+  Fixture f;
+  JobSpec spec;
+  spec.ref_path = ref.path();
+  spec.ref_raw_format = "16x16:yuv420p10le:25";
+  spec.dist_path = dist.path();
+  spec.dist_raw_format = "16x16:yuv420p10le:25";
+  spec.metrics.push_back({"psnr", "{}"});
+  spec.threads = 1;
+  auto job = f.make(spec);
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  CHECK(std::count_if(r.diagnostics.begin(), r.diagnostics.end(),
+                      [](const auto& d) { return d->code == "CNT-RAW-0003"; }) == 1);
+  const ovt::fb::DiagnosticT* clamp = find_code(r, "CNT-RAW-0003");
+  REQUIRE(clamp != nullptr);
+  CHECK(clamp->severity == ovt::fb::Severity::Warning);
+  CHECK(clamp->message.find("distorted input: 768 samples above 2^10-1") != std::string::npos);  // 3 x 256
+  CHECK(find_code(r, "CNT-RAW-0004") == nullptr);  // the format string gives the rate
+  // threads = 1 asks for nothing the single pass does not do: the Scoring event carries no note.
+  for (const JobEvent& e : f.events) {
+    if (e.state == JobState::Scoring && e.frames_done == 0) {
+      CHECK(e.message.empty());
+    }
+  }
+}
+
+TEST_CASE("WI-3.321b: scenes are detected once on the reference, also across subsampled frames",
+          "[metrics][job][run][fast]") {
+  // Frames 0..4 around luma 60, frames 5..9 around luma 200: scdet cuts at 5 (§9.8.2).
+  std::vector<uint8_t> bytes = yuv420(5, 60);
+  const std::vector<uint8_t> second = yuv420(5, 200);
+  bytes.insert(bytes.end(), second.begin(), second.end());
+  const TempInput ref(".yuv", bytes);
+  const TempInput dist(".yuv", bytes);
+  for (const int subsample : {1, 4}) {
+    INFO("subsample " << subsample);
+    Fixture f;
+    JobSpec spec;
+    spec.ref_path = ref.path();
+    spec.ref_raw_format = "16x16:yuv420p:25";
+    spec.dist_path = dist.path();
+    spec.dist_raw_format = "16x16:yuv420p:25";
+    spec.metrics.push_back({"psnr", "{}"});
+    spec.subsample = subsample;  // 4: pairs 0, 4, 8; the detector still sees frames 0..8
+    auto job = f.make(spec);
+    REQUIRE(job->run(nullptr) == OVT_OK);
+    const ovt::fb::MetricsResultT& r = job->results().front();
+    REQUIRE(r.scenes.size() == 2);
+    CHECK(r.scenes[0]->first_display_index == 0);
+    CHECK(r.scenes[0]->last_display_index == 4);
+    CHECK(r.scenes[1]->first_display_index == 5);
+    CHECK(r.scenes[1]->last_display_index == (subsample == 1 ? 9 : 8));
+    CHECK(r.scenes[1]->boundary_score >= 10.0F);
+    CHECK(r.scenes[1]->method == "ffmpeg-scdet");
+  }
+}
+
+TEST_CASE("WI-3.321b: a job asking for several threads says that it scores in one pass", "[metrics][job][run][fast]") {
+  Fixture f;
+  JobSpec spec = pair_spec("psnr");
+  spec.threads = 8;
+  spec.normalization_json = R"({"temporal":{"mode":"fixed"}})";
+  auto job = f.make(spec);
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const auto it = std::find_if(f.events.begin(), f.events.end(), [](const JobEvent& e) {
+    return e.state == JobState::Scoring && e.message.find("single pass") != std::string::npos;
+  });
+  CHECK(it != f.events.end());
 }
 
 // WI-3.321 acceptance test 3.
