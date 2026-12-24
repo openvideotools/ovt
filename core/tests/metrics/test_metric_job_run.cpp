@@ -354,8 +354,7 @@ ovt_status linear_score(ovt_Metric* m, const ovt_MetricPlanes* ref, const ovt_Me
   }
   double sum = 0.0;
   for (uint32_t y = 0; y < ref->height[0]; ++y) {
-    const auto* row =
-        reinterpret_cast<const float*>(ref->data[0] + static_cast<ptrdiff_t>(y) * ref->stride_bytes[0]);  // NOLINT
+    const auto* row = reinterpret_cast<const float*>(ref->data[0] + static_cast<ptrdiff_t>(y) * ref->stride_bytes[0]);
     for (uint32_t x = 0; x < ref->width[0]; ++x) {
       sum += static_cast<double>(row[x]);  // NOLINT(*-pointer-arithmetic)
     }
