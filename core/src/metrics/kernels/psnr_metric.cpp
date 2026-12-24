@@ -429,9 +429,9 @@ ovt_status psnr_finish(ovt_Metric* m, ovt_Buffer* out) noexcept {
       jvet = apsnr[0];
     }
     auto fbb = std::make_unique<flatbuffers::FlatBufferBuilder>(256);
-    const ovt::fb::FrameId fid(-1, -1);  // a sequence-level score belongs to no frame
+    // A sequence-level score belongs to no frame: `frame` is left out (§9.2.2 rule 3, #1394 point 2).
     const auto values = fbb->CreateVector(std::vector<double>{apsnr[0], apsnr[1], apsnr[2], jvet});
-    fbb->Finish(ovt::fb::CreateFrameScore(*fbb, &fid, values));
+    fbb->Finish(ovt::fb::CreateFrameScore(*fbb, nullptr, values));
     m->last = std::move(fbb);
     *out = ovt_Buffer{m->last->GetBufferPointer(), m->last->GetSize()};
     return OVT_OK;

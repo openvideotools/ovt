@@ -7,11 +7,23 @@
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
+#include <cstdint>
+#include <memory>
+#include <optional>
 #include <string>
 #include <utility>
+#include <vector>
 
+#include "metrics/align/signature.h"
+#include "metrics/align/temporal.h"
+#include "metrics/host/coded_frame_source.h"
 #include "metrics/host/plugin_registry.h"
+#include "metrics/host/score_loop.h"
 #include "metrics/normalize/normalization_config.h"
+#include "metrics/normalize/pipeline.h"
+#include "metrics/pool/pooling.h"
+#include "metrics/vmaf/vmaf_host.h"
 #include "ovt/cxx/log.hpp"
 #include "ovt_metrics_generated.h"
 
@@ -136,31 +148,217 @@ ovt_status MetricJob::probe() {
   return OVT_OK;
 }
 
-ovt_status MetricJob::run(ovt_Job* cancel) {
-  if (started_) {
-    return OVT_E_INVALID_ARG;
+ovt_status MetricJob::open_inputs(ovt_Job* cancel) {
+  // §9.2.3 Probing: open both streams with the software decoder (coded_frame_source.h) and read their geometry.
+  Result<std::unique_ptr<FrameSource>> dist = open_frame_source(spec_.dist_path, spec_.dist_track, cancel);
+  if (!dist) {
+    return fail(dist.status(), "distorted input: " + dist.message());
   }
-  started_ = true;
-  (void)pool_;  // the chunked Scoring state of WI-3.306 submits its chunks here
-  if (cancelled(cancel)) {
-    status_ = OVT_E_CANCELLED;
-    transition(JobState::Cancelled);
-    return status_;
+  dist_ = std::move(dist.value());
+  if (spec_.ref_path) {
+    Result<std::unique_ptr<FrameSource>> ref = open_frame_source(*spec_.ref_path, spec_.ref_track, cancel);
+    if (!ref) {
+      return fail(ref.status(), "reference input: " + ref.message());
+    }
+    ref_ = std::move(ref.value());
   }
-  transition(JobState::Probing);
-  if (const ovt_status st = probe(); st != OVT_OK) {
-    return st;
+  return OVT_OK;
+}
+
+ovt_status MetricJob::align(ovt_Job* cancel, nlohmann::json& resolved) {
+  Result<align::TemporalConfig> temporal = align::temporal_config_from_json(resolved);
+  if (!temporal) {
+    return fail(temporal.status(), temporal.message());
   }
-  if (!spec_.metrics.empty()) {
-    // Opening the streams is the next step of Probing (§9.2.3: ovt_decoder_open, prefer_hw = 0); the decoder
-    // arrives with WI-2.171 and the scoring loop with WI-3.301/WI-3.306.
-    return fail(OVT_E_UNSUPPORTED, "scoring is not implemented yet (WI-3.301, WI-3.306): no metric can run");
+  const align::TemporalConfig& tc = temporal.value();
+  // SPEC-ASSUMPTION(#1389): WI-3.321a runs the §9.3.1 global offset search only. The options that need more than
+  // the one global offset, and the spatial search of WI-3.305, end the job here instead of being ignored; they
+  // arrive with WI-3.321b.
+  const auto refuse = [this](const std::string& what) {
+    return fail(OVT_E_UNSUPPORTED, what + " is not supported by the metrics job yet (WI-3.321b)");
+  };
+  if (!tc.fixed && tc.drift_search) {
+    return refuse("temporal.drift_search");
   }
+  if (!tc.fixed && tc.realign_per_gop) {
+    return refuse("temporal.realign_per_gop");
+  }
+  if (resolved.at("spatial").at("mode").get<std::string>() != "none") {
+    return refuse("spatial.mode = search");
+  }
+  if (resolved.at("crop").at("auto_detect").get<bool>()) {
+    return refuse("crop.auto_detect");
+  }
+  // §9.2.3: Aligning is skipped for a fixed offset; a job without a reference has nothing to align.
+  if (tc.fixed || !ref_) {
+    alignment_.status = "fixed";
+    return OVT_OK;
+  }
+  const auto signatures = [cancel](FrameSource& src, uint32_t count) {
+    align::SignatureSource s;
+    s.count = static_cast<uint32_t>(std::min<uint64_t>(count, src.info().frame_count));
+    s.get = [&src, cancel](uint32_t i) -> Result<align::Signature> {
+      if (cancelled(cancel)) {
+        return Result<align::Signature>::error(OVT_E_CANCELLED, "cancelled");
+      }
+      Result<SourcePicture> pic = src.picture(i);
+      if (!pic) {
+        return Result<align::Signature>::error(pic.status(), pic.message());
+      }
+      // §9.3.1 step 2: the cropped luma plane (the container window).
+      Result<PictureView> cropped = crop_picture(pic.value().view, true, std::nullopt);
+      if (!cropped) {
+        return Result<align::Signature>::error(cropped.status(), cropped.message());
+      }
+      return align::compute_signature(cropped.value());
+    };
+    return s;
+  };
+  align::TemporalInputs inputs;
+  inputs.ref = signatures(*ref_, static_cast<uint32_t>(tc.probe_frames));
+  inputs.dist = signatures(*dist_, static_cast<uint32_t>(tc.probe_frames + 2 * tc.search_frames));
+  std::vector<align::AlignDiagnostic> diags;
+  if (const Result<void> r = align::align_temporal(tc, inputs, alignment_, diags); !r) {
+    if (r.status() == OVT_E_CANCELLED) {
+      return OVT_E_CANCELLED;
+    }
+    return fail(r.status(), "temporal alignment: " + r.message());
+  }
+  align::write_back_offset(resolved, alignment_);
+  for (align::AlignDiagnostic& d : diags) {
+    add_diagnostic(static_cast<ovt::fb::Severity>(d.severity), std::move(d.code), std::move(d.message));
+  }
+  return OVT_OK;
+}
+
+ovt_status MetricJob::pair_with_reference(const NormalizeConfig& cfg) {
+  Result<StreamTiming> rt = ref_->timing();
+  Result<StreamTiming> dt = dist_->timing();
+  if (!rt || !dt) {
+    return fail(!rt ? rt.status() : dt.status(), !rt ? rt.message() : dt.message());
+  }
+  // SPEC-ASSUMPTION(#1394) point 5d: the frame-rate policy never runs on an assumed rate. When either input's rate
+  // is assumed, both are timed by index at one rate, so the pairing is by display index plus the offset.
+  if (ref_->info().rate_assumed || dist_->info().rate_assumed) {
+    for (StreamTiming* t : {&rt.value(), &dt.value()}) {
+      for (size_t i = 0; i < t->pts_seconds.size(); ++i) {
+        t->pts_seconds[i] = static_cast<double>(i) / 25.0;
+      }
+    }
+  }
+  PairingConfig pc = cfg.pairing;
+  pc.offset_frames = alignment_.offset_frames;
+  Result<PairingPlan> plan = plan_frame_pairs(rt.value(), dt.value(), pc);
+  if (!plan) {
+    return fail(plan.status(), plan.message());
+  }
+  const PairingPlan& p = plan.value();
+  fill_alignment_counts(p, alignment_);
+  if (p.frame_count_mismatch) {
+    add_diagnostic(ovt::fb::Severity::Warning, "VQ-ALIGN-0003",
+                   "frame counts differ after alignment: ref " + std::to_string(p.ref_frames) + ", dist " +
+                       std::to_string(p.dist_frames) + ", offset " + std::to_string(alignment_.offset_frames) + "; " +
+                       std::to_string(p.skipped_ref_frames) + "+" + std::to_string(p.skipped_dist_frames) +
+                       " frames skipped");
+  }
+  pairs_ = std::move(plan.value().pairs);
+  plan_ = std::make_unique<PairingPlan>(std::move(plan.value()));
+  return OVT_OK;
+}
+
+ovt_status MetricJob::plan_pairs(const NormalizeConfig& cfg) {
+  if (ref_) {
+    if (const ovt_status st = pair_with_reference(cfg); st != OVT_OK) {
+      return st;
+    }
+  } else {
+    // No reference: every distorted frame is scored on its own.
+    for (uint32_t i = 0; i < dist_->info().frame_count; ++i) {
+      pairs_.emplace_back(i, i);
+    }
+    alignment_.ref_frames = 0;
+    alignment_.dist_frames = static_cast<uint32_t>(dist_->info().frame_count);
+    alignment_.paired_frames = alignment_.dist_frames;
+  }
+  // JobSpec.frames ([begin, end) display indices on the reference, or the distorted stream without one) and
+  // subsample (every Nth pair of that range).
+  std::vector<std::pair<uint32_t, uint32_t>> kept;
+  uint32_t in_range = 0;
+  for (const auto& pr : pairs_) {
+    const auto key = static_cast<int64_t>(pr.first);
+    const bool inside =
+        (!spec_.frame_begin || key >= *spec_.frame_begin) && (!spec_.frame_end || key < *spec_.frame_end);
+    if (inside && in_range++ % static_cast<uint32_t>(spec_.subsample) == 0) {
+      kept.push_back(pr);
+    }
+  }
+  pairs_ = std::move(kept);
+  return OVT_OK;
+}
+
+void MetricJob::add_diagnostic(ovt::fb::Severity severity, std::string code, std::string message) {
+  auto d = std::make_unique<ovt::fb::DiagnosticT>();
+  d->severity = severity;
+  d->code = std::move(code);
+  d->message = std::move(message);
+  diagnostics_.push_back(std::move(d));
+}
+
+std::string MetricJob::engine_of(const MetricPlugin& plugin) {
+  if (vmaf::metric_api(plugin.id) == plugin.api) {
+    return vmaf::engine();
+  }
+  if (plugin.path.empty()) {
+    return "ovt-kernels 1.0";  // §0.5.7 MetricsResult.engine of the in-tree kernels
+  }
+  const auto* version = plugin.descriptor()->version();
+  return plugin.id + " " + (version != nullptr ? version->str() : std::string());
+}
+
+void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<NormalizationPipeline>& pipeline,
+                              nlohmann::json& resolved) {
+  // MetricsResult.normalization (§9.2.4): the resolved configuration with the alignment written back, what the
+  // pipeline actually did (`applied`), the resolved display model and the AlignmentReport.
+  // SPEC-ASSUMPTION(#1394) point 5a: `applied` and `alignment` are keys of the canonical string, as the export-level
+  // object of §9.9.2 has them.
+  if (pipeline.has_value()) {
+    if (plan_) {
+      pipeline->record_frame_rates(*plan_);
+    }
+    resolved["applied"] = pipeline->applied();
+    resolved["applied"]["subsample"] = spec_.subsample;
+    pipeline->echo_display_model(resolved);
+  }
+  resolved["alignment"] = nlohmann::json::parse(alignment_json(alignment_));
+  const std::string normalization = resolved.dump();
+  results_.clear();
+  sequences_.clear();
+  for (ScoredMetric& m : scored) {
+    ovt::fb::MetricsResultT r;
+    r.descriptor.reset(m.plugin->descriptor()->UnPack());
+    r.normalization = normalization;
+    r.frames = std::move(m.frames);
+    r.alignment_offset_frames = alignment_.offset_frames;
+    r.alignment_confidence = alignment_.confidence;
+    r.engine = engine_of(*m.plugin);
+    r.schema_version = 1;
+    // SPEC-ASSUMPTION(#1394) point 5b: frames_total counts the pairs planned after range, pairing and subsample, so
+    // frames_scored < frames_total only when frames were lost.
+    r.frames_total = static_cast<uint32_t>(pairs_.size());
+    r.frames_scored = static_cast<uint32_t>(r.frames.size());
+    for (const auto& d : diagnostics_) {
+      r.diagnostics.emplace_back(std::make_unique<ovt::fb::DiagnosticT>(*d));
+    }
+    pool::pool_result(r);  // §9.8.1 fixed statistics
+    results_.push_back(std::move(r));
+    sequences_.push_back(std::move(m.sequence));
+  }
+}
+
+ovt_status MetricJob::walk_without_metrics(ovt_Job* cancel) {
   for (const JobState next : {JobState::Aligning, JobState::Scoring, JobState::Pooling}) {
     if (cancelled(cancel)) {
-      status_ = OVT_E_CANCELLED;
-      transition(JobState::Cancelled);
-      return status_;
+      return cancel_now();
     }
     transition(next);
   }
@@ -168,6 +366,97 @@ ovt_status MetricJob::run(ovt_Job* cancel) {
   status_ = OVT_OK;
   transition(JobState::Done);
   return status_;
+}
+
+ovt_status MetricJob::cancel_now() {
+  status_ = OVT_E_CANCELLED;
+  transition(JobState::Cancelled);
+  return status_;
+}
+
+ovt_status MetricJob::run(ovt_Job* cancel) {
+  if (started_) {
+    return OVT_E_INVALID_ARG;
+  }
+  started_ = true;
+  (void)pool_;  // the chunked Scoring of WI-3.321b submits its chunks here
+  const auto stop = [this]() { return cancel_now(); };
+  if (cancelled(cancel)) {
+    return stop();
+  }
+  transition(JobState::Probing);
+  if (const ovt_status st = probe(); st != OVT_OK) {
+    return st;
+  }
+  if (spec_.metrics.empty()) {
+    return walk_without_metrics(cancel);
+  }
+  if (const ovt_status st = open_inputs(cancel); st != OVT_OK) {
+    return cancelled(cancel) ? stop() : st;
+  }
+  nlohmann::json resolved = nlohmann::json::parse(normalization_);
+  Result<NormalizeConfig> cfg = normalize_config_from_json(resolved);
+  if (!cfg) {
+    return fail(cfg.status(), cfg.message());
+  }
+  cfg.value().domains = domains_;
+
+  if (cancelled(cancel)) {
+    return stop();
+  }
+  transition(JobState::Aligning);
+  if (const ovt_status st = align(cancel, resolved); st != OVT_OK) {
+    return st == OVT_E_CANCELLED ? stop() : st;
+  }
+  if (const ovt_status st = plan_pairs(cfg.value()); st != OVT_OK) {
+    return st;
+  }
+
+  if (cancelled(cancel)) {
+    return stop();
+  }
+  transition(JobState::Scoring);
+  std::vector<ScoredMetric> scored;
+  scored.reserve(spec_.metrics.size());
+  for (const MetricRequest& req : spec_.metrics) {
+    ScoredMetric m;
+    m.plugin = registry_.find(req.id);
+    m.options_json = req.options_json;
+    scored.push_back(std::move(m));
+  }
+  ScoreInput in;
+  in.ref = ref_.get();
+  in.dist = dist_.get();
+  in.config = cfg.value();
+  in.pairs = pairs_;
+  ScoreCallbacks cb;
+  cb.cancelled = [cancel]() { return cancelled(cancel); };
+  cb.progress = [this](uint32_t done, uint32_t total) {
+    if (on_event_) {
+      JobEvent e;
+      e.state = JobState::Scoring;
+      e.frames_done = done;
+      e.frames_total = total;
+      on_event_(e);
+    }
+  };
+  Result<std::optional<NormalizationPipeline>> pipeline = score_pairs(in, scored, cb);
+  if (!pipeline) {
+    return pipeline.status() == OVT_E_CANCELLED ? stop() : fail(pipeline.status(), pipeline.message());
+  }
+
+  if (cancelled(cancel)) {
+    return stop();
+  }
+  transition(JobState::Pooling);
+  build_results(scored, pipeline.value(), resolved);
+  status_ = OVT_OK;
+  transition(JobState::Done);
+  return status_;
+}
+
+const std::vector<std::unique_ptr<ovt::fb::FrameScoreT>>& MetricJob::sequence_scores() const noexcept {
+  return sequences_;
 }
 
 const std::vector<ovt::fb::MetricsResultT>& MetricJob::results() const noexcept {
