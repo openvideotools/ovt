@@ -7,8 +7,10 @@
 // job runs) and then inserts its children. `mdat` is never expanded or read (§11.3.7 Performance).
 //
 // The core calls run as jobs of the file's session (its JobsModel owner) under the session's ContainerGuard, so
-// closing the file waits for them. A click on a box selects its bytes (Selection.setBytes). Box paths are fourccs
-// joined by '/', with "[k]" (0-based) where siblings share the fourcc ("moov/trak[1]/tkhd"); "trak" == "trak[0]".
+// closing the file waits for them. A click on a box selects its bytes (Selection.setBytes) and shows its fields in the
+// Field table (FieldTableModel); bytes or a container field selected elsewhere mark the deepest loaded box holding
+// them, and the loaded boxes go to the session as Hex box bands (WI-1.460b). Box paths are fourccs joined by '/', with
+// "[k]" (0-based) where siblings share the fourcc ("moov/trak[1]/tkhd"); "trak" == "trak[0]".
 
 #ifndef OVT_APP_MODELS_CONTAINER_TREE_MODEL_H
 #define OVT_APP_MODELS_CONTAINER_TREE_MODEL_H
@@ -26,6 +28,8 @@
 #include <shared_mutex>
 #include <vector>
 
+#include "models/field_table_model.h"
+#include "models/fragment_model.h"
 #include "models/hex_model.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
@@ -35,6 +39,7 @@
 
 namespace ovt::app {
 
+class StreamSession;
 class StreamSessions;
 
 // The two core calls of the Boxes tab. Implementations are thread-safe (the model calls them from job threads).
@@ -50,6 +55,8 @@ class ContainerSource {
   // A copy of the current ContainerTree FlatBuffer; empty when there is none.
   [[nodiscard]] virtual std::vector<std::uint8_t> tree() = 0;
   virtual ovt_status expand(std::uint64_t box_offset) = 0;
+  // The FragmentTimeline FlatBuffer of one track (ovt_container_fragments); empty when there is none.
+  [[nodiscard]] virtual std::vector<std::uint8_t> fragments(int /*track_index*/) { return {}; }
 };
 
 // The one guard over a session's ovt_Container (§12.3.1 rule 4; #1268 review). The core serialises its own calls, but
@@ -61,6 +68,7 @@ class ContainerGuard final : public ContainerSource, public ByteSource {
   explicit ContainerGuard(ovt_Container* container) : container_(container) {}
   [[nodiscard]] std::vector<std::uint8_t> tree() override;
   ovt_status expand(std::uint64_t box_offset) override;
+  [[nodiscard]] std::vector<std::uint8_t> fragments(int track_index) override;
   [[nodiscard]] std::uint64_t size() const override;
   [[nodiscard]] std::size_t read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const override;
   // For another caller of ovt_container_tree (File ▸ Export ▸ Container as JSON): hold this while copying the buffer.
@@ -85,7 +93,7 @@ struct ContainerTreeSnapshot {
 [[nodiscard]] QString box_display_name(const fb::BoxNode& box);
 // True when the box still carries CNT-0007 (its fields and children are not decoded yet).
 [[nodiscard]] bool box_unexpanded(const fb::BoxNode& box);
-// The summary column: the registry description, marking mdat/idat and unexpanded boxes (key fields: part b).
+// The summary column: the key fields of the box and the registry description (§11.3.7 Boxes tab).
 [[nodiscard]] QString box_summary(const fb::BoxNode& box);
 
 class ContainerTreeModel : public QAbstractItemModel {
@@ -99,10 +107,17 @@ class ContainerTreeModel : public QAbstractItemModel {
   Q_PROPERTY(QString state READ state NOTIFY stateChanged)
   Q_PROPERTY(QString format READ format NOTIFY stateChanged)
   Q_PROPERTY(QString errorText READ error_text NOTIFY stateChanged)
-  // The box last clicked here; "" for none.
+  // The box the selection is in (clicked here, or the deepest loaded box holding Selection's bytes); "" for none.
   Q_PROPERTY(QString currentPath READ current_path NOTIFY currentChanged)
   Q_PROPERTY(qulonglong currentOffset READ current_offset NOTIFY currentChanged)
   Q_PROPERTY(qulonglong currentSize READ current_size NOTIFY currentChanged)
+  Q_PROPERTY(qulonglong payloadOffset READ payload_offset NOTIFY currentChanged)
+  Q_PROPERTY(qulonglong payloadSize READ payload_size NOTIFY currentChanged)
+  // The Field table of the current box.
+  Q_PROPERTY(ovt::app::FieldTableModel* fields READ fields CONSTANT)
+  // The Tracks and Fragments tabs (WI-1.460c).
+  Q_PROPERTY(ovt::app::TrackTableModel* tracks READ tracks CONSTANT)
+  Q_PROPERTY(ovt::app::FragmentModel* fragments READ fragments CONSTANT)
 
  public:
   enum Column : int { ColName = 0, ColOffset, ColSize, ColVersionFlags, ColSummary, ColDiagnostics, ColumnCount };
@@ -143,6 +158,11 @@ class ContainerTreeModel : public QAbstractItemModel {
   [[nodiscard]] QString current_path() const;
   [[nodiscard]] qulonglong current_offset() const;
   [[nodiscard]] qulonglong current_size() const;
+  [[nodiscard]] qulonglong payload_offset() const;
+  [[nodiscard]] qulonglong payload_size() const;
+  [[nodiscard]] FieldTableModel* fields() const { return fields_; }
+  [[nodiscard]] TrackTableModel* tracks() const { return tracks_; }
+  [[nodiscard]] FragmentModel* fragments() const { return fragments_; }
 
   // QAbstractItemModel
   [[nodiscard]] QModelIndex index(int row, int column, const QModelIndex& parent = QModelIndex()) const override;
@@ -158,13 +178,18 @@ class ContainerTreeModel : public QAbstractItemModel {
   // Before the view opens a node: an unexpanded box starts its expand job and returns true (the view opens the node
   // once expanded(index) arrives); a loaded box, `mdat` or a box without children returns false.
   Q_INVOKABLE bool requestExpand(const QModelIndex& index);
-  // Click: the box becomes current and Selection.setBytes(file_span).
+  // Click: the box becomes current (its fields fill the Field table) and Selection.setBytes(file_span).
   Q_INVOKABLE void select(const QModelIndex& index, const QString& origin = QStringLiteral("container"));
   // Selects the box with this path (fourcc segments, "[k]" optional for k = 0); false when it is not loaded.
   Q_INVOKABLE bool selectByPath(const QString& path, const QString& origin = QStringLiteral("container"));
   Q_INVOKABLE [[nodiscard]] QModelIndex indexOfPath(const QString& path) const;
-  // Selection.setBytes over the whole current box.
+  // The "hex" and "payload" buttons: Selection.setBytes over the whole current box / its undecoded payload.
   Q_INVOKABLE void showBoxInHex(const QString& origin = QStringLiteral("container"));
+  Q_INVOKABLE void showPayloadInHex(const QString& origin = QStringLiteral("container"));
+  // Loads the Fragments tab for track `track_index` (ovt_container_fragments, in a job of the session).
+  Q_INVOKABLE void loadFragments(int track_index);
+  // Makes the loaded box starting at `offset` current and selects its bytes (a Tracks or Fragments row click).
+  Q_INVOKABLE bool selectBoxAt(qulonglong offset, const QString& origin = QStringLiteral("container"));
 
  Q_SIGNALS:
   void sessionsChanged();
@@ -186,6 +211,9 @@ class ContainerTreeModel : public QAbstractItemModel {
   };
 
   void on_active_changed();
+  void on_selection_changed(int mask);
+  // The loaded boxes and the current box to the session, for the Hex panel's bands and Box scope.
+  void publish_boxes();
   void run(const QString& name, std::function<void()> body, std::function<void()> done);
   void load_tree();
   void apply_tree(std::shared_ptr<const ContainerTreeSnapshot> snapshot, int expanded_node);
@@ -201,9 +229,11 @@ class ContainerTreeModel : public QAbstractItemModel {
   [[nodiscard]] QModelIndex index_of_node(int node, int column = 0) const;
   [[nodiscard]] const std::vector<int>& children_of(int node) const;
   [[nodiscard]] int find_path(const QString& path) const;
+  [[nodiscard]] int deepest_containing(std::uint64_t offset, std::uint64_t length) const;
   void set_state(const QString& state, const QString& error = QString());
 
   QPointer<StreamSessions> sessions_;
+  QPointer<StreamSession> session_;  // the active session: gets the box bands
   QPointer<SelectionModel> selection_;
   QPointer<JobsModel> jobs_;
   std::shared_ptr<ContainerSource> source_;
@@ -216,6 +246,9 @@ class ContainerTreeModel : public QAbstractItemModel {
   int current_ = -1;
   QString state_ = QStringLiteral("none");
   QString error_;
+  FieldTableModel* fields_;   // child
+  TrackTableModel* tracks_;   // child
+  FragmentModel* fragments_;  // child
 };
 
 }  // namespace ovt::app

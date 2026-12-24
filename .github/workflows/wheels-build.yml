@@ -1,0 +1,91 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# The python-wheels job of .github/workflows/wheels.yml (chapter 13 §13.7.1, WI-4.540), called once for the Linux
+# platforms and once for macOS so that each caller job can have its own concurrency (see wheels.yml). `platforms` is
+# the JSON matrix: a list of {name, os, arch, triplet}.
+name: wheels-build
+
+on:
+  workflow_call:
+    inputs:
+      platforms:
+        description: JSON list of {name, os, arch, triplet}
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  python-wheels:
+    name: python-wheels (${{ matrix.name }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(inputs.platforms) }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: vcpkg checkout
+        # On the host, so the Linux container receives it with the project copy.
+        run: git submodule update --init --depth 1 third_party/vcpkg
+
+      - name: Build and test wheels
+        uses: pypa/cibuildwheel@8d2b08b68458a16aeb24b64e68a09ab1c8e82084 # v3.4.1
+        with:
+          package-dir: python
+          output-dir: wheelhouse
+        env:
+          CIBW_BUILD: "cp311-* cp312-* cp313-*"
+          CIBW_SKIP: "*-musllinux_*"
+          CIBW_ARCHS: ${{ matrix.arch }}
+          CIBW_MANYLINUX_X86_64_IMAGE: manylinux_2_28
+          CIBW_MANYLINUX_AARCH64_IMAGE: manylinux_2_28
+          CIBW_BUILD_VERBOSITY: 1
+          CIBW_BEFORE_ALL: bash tools/ci/wheel-before-all.sh
+          # One CMake tree per platform (SKBUILD_BUILD_DIR), so libovt_core and the vcpkg/third_party builds happen
+          # once and only ovt._core is rebuilt per interpreter. {project} is the checkout (/project in the container).
+          # Linux wheels build without VA-API (OVT_ENABLE_HW_DECODE=OFF): a grafted libva would not match the
+          # distribution's VA drivers. macOS keeps VideoToolbox (a system framework).
+          CIBW_ENVIRONMENT_LINUX: >-
+            LDFLAGS="-static-libstdc++ -static-libgcc"
+            VCPKG_FORCE_SYSTEM_BINARIES=1
+            SKBUILD_BUILD_DIR=/project/build/wheel
+            CMAKE_ARGS="-DCMAKE_TOOLCHAIN_FILE=/project/third_party/vcpkg/scripts/buildsystems/vcpkg.cmake
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_INSTALLED_DIR=/project/build/vcpkg_installed
+            -DOVT_THIRD_PARTY_PREFIX=/project/build/third_party/wheel -DOVT_ENABLE_HW_DECODE=OFF"
+          CIBW_ENVIRONMENT_MACOS: >-
+            MACOSX_DEPLOYMENT_TARGET=13.0
+            PATH="$GITHUB_WORKSPACE/build/hosttools/bin:$PATH"
+            SKBUILD_BUILD_DIR=$GITHUB_WORKSPACE/build/wheel
+            CMAKE_ARGS="-DCMAKE_TOOLCHAIN_FILE=$GITHUB_WORKSPACE/third_party/vcpkg/scripts/buildsystems/vcpkg.cmake
+            -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_INSTALLED_DIR=$GITHUB_WORKSPACE/build/vcpkg_installed
+            -DOVT_THIRD_PARTY_PREFIX=$GITHUB_WORKSPACE/build/third_party/wheel
+            -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0"
+          # The repair tools' default commands, then tools/ci/wheel-check-runtime.sh on every shared object in the
+          # wheel (libovt_core, the ovt._core extension and what was grafted): no shared C++ runtime on Linux, whose
+          # wheels link it statically, and no library that nothing loads (#1413). auditwheel finds the core FFmpeg
+          # flavour through LD_LIBRARY_PATH (OVT_THIRD_PARTY_PREFIX above); delocate through its install names.
+          CIBW_REPAIR_WHEEL_COMMAND_LINUX: >-
+            LD_LIBRARY_PATH=/project/build/third_party/wheel/ffmpeg-core/lib:$LD_LIBRARY_PATH
+            auditwheel repair -w {dest_dir} {wheel} &&
+            bash {project}/tools/ci/wheel-check-runtime.sh {dest_dir}
+          CIBW_REPAIR_WHEEL_COMMAND_MACOS: >-
+            delocate-wheel --require-archs {delocate_archs} -w {dest_dir} -v {wheel} &&
+            bash {project}/tools/ci/wheel-check-runtime.sh {dest_dir}
+          CIBW_TEST_REQUIRES: pytest==8.3.4
+          CIBW_TEST_COMMAND: >-
+            OVT_TEST_DATA_DIR={project}/core/tests/data pytest -q {project}/python/tests/test_open.py
+
+      - name: Upload wheels
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: wheels-${{ matrix.name }}
+          path: wheelhouse/*.whl
+          retention-days: 14
+          if-no-files-found: error

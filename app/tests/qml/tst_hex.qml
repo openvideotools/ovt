@@ -125,8 +125,11 @@ TestCase {
         find.text = "2F 2F"
         find.accepted()
         tryVerify(function () { return panel.hex.matchCount > 2 })
+        compare(panel.hex.currentMatch, -1)
+        compare(panel.status(), panel.hex.matchCount + " match(es)", "no match is current yet: not \"0 of N\"")
         keyClick(Qt.Key_F3)
         compare(panel.hex.currentMatch, 0)
+        compare(panel.status(), "1 of " + panel.hex.matchCount)
         const first = Selection.byteOffset
         keyClick(Qt.Key_F3)
         compare(panel.hex.currentMatch, 1)

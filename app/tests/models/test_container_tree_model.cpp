@@ -1,29 +1,43 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// ContainerTreeModel (chapter 11 §11.3.7, FR-GUI-015; WI-1.460a). The tree comes from the real core
-// (ovt_container_open over a small MP4 written to a temporary file), so the lazy expansion is the one the application
-// gets.
+// ContainerTreeModel and FieldTableModel (chapter 11 §11.3.7, FR-GUI-015; WI-1.460a/b). The tree comes from the real
+// core (ovt_container_open over a small MP4 written to a temporary file, or a fixture opened through the app's
+// session chain), so the lazy expansion and the field spans are the ones the application gets.
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QFile>
+#include <QRegularExpression>
 #include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <future>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "demux/mp4_fixture.h"
+#include "models/analysis_host.h"
 #include "models/container_tree_model.h"
+#include "models/field_table_model.h"
+#include "models/fragment_model.h"
+#include "models/hex_model.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "ovt/container.h"
 #include "ovt/io.h"
+#include "project.h"
 #include "qt_test_app.h"
+#include "stream_session.h"
+#include "test_support/corpus.h"
 
 namespace {
 
@@ -67,6 +81,75 @@ struct OpenFile {
 
 QString cell(const ContainerTreeModel& model, const QModelIndex& index, int column) {
   return model.data(model.index(index.row(), column, index.parent())).toString();
+}
+
+QVariant hex_cell(const HexModel& model, std::uint64_t offset, int role) {
+  return model.data(model.index(model.rowOfOffset(static_cast<qlonglong>(offset)),
+                                HexModel::ColByte0 + static_cast<int>(offset % 16)),
+                    role);
+}
+
+// The application chain (Project, JobsModel, StreamSessions) with a Container and a Hex panel on one Selection.
+struct ContainerApp {
+  QTemporaryDir dir;
+  Project project{dir.filePath(QStringLiteral("cfg"))};
+  JobsModel jobs{2};
+  AnalysisHost host{nullptr};
+  SelectionModel selection;
+  StreamSessions sessions{coreStreamApi()};
+  HexModel hex;
+  ContainerTreeModel boxes;
+
+  ContainerApp() {
+    sessions.bind(&project, &jobs, &host, &selection);
+    hex.setSessions(&sessions);
+    hex.set_selection(&selection);
+    boxes.set_selection(&selection);
+    boxes.set_jobs(&jobs);
+    boxes.set_sessions(&sessions);
+  }
+  void open(const char* fixture) {
+    project.openAs(QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/") + fixture,
+                   Project::Distorted);
+    const QString id = project.files().constLast().id;
+    StreamSession* session = sessions.session(id);
+    REQUIRE(session != nullptr);
+    REQUIRE(testing::spin_until([&] { return session->state() != StreamSession::State::Indexing; }, 20s));
+    project.setActiveFile(id);
+    REQUIRE(testing::spin_until([&] { return boxes.state() == QStringLiteral("ready"); }, 20s));
+  }
+};
+
+// Every top-level moof is a Fragments row, and each row's base decode time is the tfdt the Boxes tree decoded for that
+// moof (an oracle independent of the core's FragmentTimeline). Returns the base decode times.
+std::vector<std::uint64_t> check_fragments(ContainerTreeModel& model, int track) {
+  model.loadFragments(track);
+  const FragmentModel& fragments = *model.fragments();
+  int moofs = 0;
+  for (int row = 0; row < model.rowCount(); ++row) {
+    moofs += cell(model, model.index(row, 0), ContainerTreeModel::ColName) == QStringLiteral("moof") ? 1 : 0;
+  }
+  REQUIRE(moofs > 0);
+  REQUIRE(fragments.rowCount() == moofs);
+  std::vector<std::uint64_t> times;
+  for (int k = 0; k < moofs; ++k) {
+    INFO("moof " << k);
+    const QString moof = moofs == 1 ? QStringLiteral("moof") : QStringLiteral("moof[%1]").arg(k);
+    REQUIRE(fragments.data(fragments.index(k, 0), FragmentModel::MoofOffsetRole).toULongLong() ==
+            model.data(model.indexOfPath(moof), ContainerTreeModel::OffsetRole).toULongLong());
+    if (!model.indexOfPath(moof + QStringLiteral("/traf/tfdt")).isValid()) {
+      model.requestExpand(model.indexOfPath(moof));  // a header-only moof
+    }
+    REQUIRE(model.selectByPath(moof + QStringLiteral("/traf/tfdt")));
+    const QModelIndex field = model.fields()->indexOfPath(QStringLiteral("baseMediaDecodeTime"));
+    const QString text = model.fields()->data(model.fields()->index(field.row(), FieldTableModel::ColValue)).toString();
+    const std::uint64_t tfdt =
+        text.section(QLatin1Char('('), 0, 0).remove(QRegularExpression(QStringLiteral("\\D"))).toULongLong();
+    INFO("tfdt text " << text.toStdString());
+    REQUIRE(fragments.base_decode_time(k) == tfdt);
+    times.push_back(tfdt);
+  }
+  return times;
 }
 
 // ftyp, moov (mvhd, mvex/trex) and 70 moof + mdat pairs: past the core's eager limit (64, §8.2.4 rule 3) the moofs
@@ -143,6 +226,7 @@ TEST_CASE("Container tree: the top-level boxes with offset, size and the FR-GUI-
   // mdat is never expanded or read (§11.3.7 Performance).
   REQUIRE_FALSE(model.hasChildren(mdat));
   REQUIRE_FALSE(model.requestExpand(mdat));
+  REQUIRE(cell(model, ftyp, ContainerTreeModel::ColSummary).startsWith(QStringLiteral("isom")));
   // moov is decoded eagerly: its children are there without an expand.
   REQUIRE(model.hasChildren(moov));
   REQUIRE(model.rowCount(moov) == 2);
@@ -150,6 +234,7 @@ TEST_CASE("Container tree: the top-level boxes with offset, size and the FR-GUI-
   REQUIRE(tkhd.isValid());
   REQUIRE(model.indexOfPath(QStringLiteral("moov/trak[0]/tkhd")) == tkhd);
   REQUIRE(cell(model, tkhd, ContainerTreeModel::ColVersionFlags) == QStringLiteral("v0 · 0x000003"));
+  REQUIRE(cell(model, tkhd, ContainerTreeModel::ColSummary).startsWith(QStringLiteral("16")));
   REQUIRE(model.data(tkhd, ContainerTreeModel::PathRole).toString() == QStringLiteral("moov/trak/tkhd"));
   REQUIRE(model.parent(tkhd).parent() == moov);
   REQUIRE_FALSE(model.indexOfPath(QStringLiteral("moov/trak[1]")).isValid());
@@ -196,7 +281,8 @@ TEST_CASE("Container tree: a header-only moof expands lazily in a job and insert
   REQUIRE_FALSE(model.requestExpand(again));
 }
 
-TEST_CASE("Container tree: a click makes the box current and selects its bytes", "[fast][gui][container]") {
+TEST_CASE("Container tree: bytes selected elsewhere mark the containing box; a click selects the box",
+          "[fast][gui][container]") {
   testing::qt_app();
   const fx::Mp4 mp4 = fx::make_mp4();
   const OpenFile f(mp4.bytes);
@@ -204,6 +290,14 @@ TEST_CASE("Container tree: a click makes the box current and selects its bytes",
   ContainerTreeModel model;
   model.set_selection(&selection);
   model.setSource(f.source);
+  const QModelIndex stsz = model.indexOfPath(QStringLiteral("moov/trak/mdia/minf/stbl/stsz"));
+  REQUIRE(stsz.isValid());
+  const auto at = model.data(stsz, ContainerTreeModel::OffsetRole).toULongLong();
+  const QSignalSpy current(&model, &ContainerTreeModel::currentChanged);
+  selection.setBytes(ByteSpan{at + 10U, 2}, QStringLiteral("hex"));
+  REQUIRE(current.count() == 1);
+  REQUIRE(model.current_path() == QStringLiteral("moov/trak/mdia/minf/stbl/stsz"));
+  // A click here makes the box current and selects its bytes (Hex highlights the box).
   REQUIRE(model.selectByPath(QStringLiteral("moov/trak/tkhd")));
   REQUIRE(model.current_size() == 92U);  // 8-byte header + the 84-byte version 0 payload
   REQUIRE(static_cast<std::uint64_t>(selection.byte_offset()) == model.current_offset());
@@ -264,4 +358,200 @@ TEST_CASE("Container tree: elementary streams, expand failures and closing", "[f
   model.setSource(nullptr);
   REQUIRE(model.state() == QStringLiteral("none"));
   REQUIRE(model.current_path().isEmpty());
+}
+
+TEST_CASE("Container acceptance 2: clicking tkhd.duration highlights the field's bytes in Hex",
+          "[fast][gui][container][hex]") {
+  testing::qt_app();
+  ContainerApp app;
+  app.open("h264.mp4");
+  REQUIRE(app.boxes.selectByPath(QStringLiteral("moov/trak/tkhd")));
+  const std::uint64_t tkhd_at = app.boxes.current_offset();
+  const std::uint64_t tkhd_size = app.boxes.current_size();
+  REQUIRE(cell(app.boxes, app.boxes.indexOfPath(QStringLiteral("moov/trak/tkhd")), ContainerTreeModel::ColVersionFlags)
+              .startsWith(QStringLiteral("v0")));
+  // Hex gets the box bands and the current box through the session: Box scope shows exactly tkhd.
+  REQUIRE(app.hex.lookup(static_cast<qlonglong>(tkhd_at + 8U)).value(QStringLiteral("box")).toInt() >= 0);
+  app.hex.set_scope(HexModel::ScopeBox);
+  REQUIRE(app.hex.rowOfOffset(static_cast<qlonglong>(tkhd_at)) == 0);
+  REQUIRE(app.hex.rowOfOffset(static_cast<qlonglong>(tkhd_at + tkhd_size)) == -1);
+  app.hex.set_scope(HexModel::ScopeUnit);
+
+  FieldTableModel* fields = app.boxes.fields();
+  REQUIRE(fields->box_path() == QStringLiteral("moov/trak/tkhd"));
+  const QModelIndex duration = fields->indexOfPath(QStringLiteral("duration"));
+  REQUIRE(duration.isValid());
+  // Version 0 tkhd: header 8, version/flags 4, creation 4, modification 4, track_ID 4, reserved 4 → duration at +28.
+  REQUIRE(fields->data(fields->index(duration.row(), FieldTableModel::ColBits, duration.parent())).toString() ==
+          QStringLiteral("224:32"));
+  fields->select(duration, QStringLiteral("container"));
+
+  REQUIRE(app.selection.is_container_field());
+  REQUIRE(app.selection.field_path() == QStringLiteral("moov/trak/tkhd/duration"));
+  REQUIRE(static_cast<std::uint64_t>(app.selection.bit_offset()) == (tkhd_at + 28U) * 8U);
+  REQUIRE(static_cast<std::uint64_t>(app.selection.byte_offset()) == tkhd_at + 28U);
+  REQUIRE(app.selection.byte_length() == 4);
+  // Hex leaves Unit scope for file offsets and highlights exactly the four bytes of the field, whole.
+  REQUIRE(app.hex.scope() == HexModel::ScopeFile);
+  for (std::uint64_t off = tkhd_at + 26U; off < tkhd_at + 34U; ++off) {
+    INFO("offset " << off);
+    const bool inside = off >= tkhd_at + 28U && off < tkhd_at + 32U;
+    REQUIRE(hex_cell(app.hex, off, HexModel::HighlightRole).toInt() == (inside ? 0xFF : 0));
+  }
+  REQUIRE(app.boxes.current_path() == QStringLiteral("moov/trak/tkhd"));  // the field's own box stays current
+}
+
+TEST_CASE("Container field: the §11.4.1 rules and a field that starts inside a byte", "[fast][gui][container][hex]") {
+  testing::qt_app();
+  SelectionModel selection;
+  HexModel hex;
+  hex.set_selection(&selection);
+  hex.openBytes(QByteArray(64, '\0'));
+  selection.setSample(3, QStringLiteral("test"));
+  // 3 bits at bits 21..23 (inside byte 2), then a field that crosses a byte boundary.
+  selection.setContainerField(QStringLiteral("moov/x/flag"), BitSpan{21, 3}, QStringLiteral("test"));
+  REQUIRE(selection.is_container_field());
+  REQUIRE(selection.unit_index() == -1);
+  REQUIRE(selection.sample_index() == -1);
+  REQUIRE(hex_cell(hex, 2, HexModel::HighlightRole).toInt() == 0x07);
+  REQUIRE(hex_cell(hex, 3, HexModel::HighlightRole).toInt() == 0);
+  selection.setContainerField(QStringLiteral("moov/x/span"), BitSpan{36, 8}, QStringLiteral("test"));
+  REQUIRE(selection.byte_offset() == 4);
+  REQUIRE(selection.byte_length() == 2);
+  REQUIRE(hex_cell(hex, 4, HexModel::HighlightRole).toInt() == 0x0F);
+  REQUIRE(hex_cell(hex, 5, HexModel::HighlightRole).toInt() == 0xF0);
+  // setField without a unit and setContainerField without bits are no-ops.
+  const QSignalSpy changed(&selection, &SelectionModel::changed);
+  selection.setField(-1, QStringLiteral("slice_header/x"), BitSpan{8, 8}, QStringLiteral("test"));
+  selection.setContainerField(QStringLiteral("moov/x/none"), BitSpan{8, 0}, QStringLiteral("test"));
+  REQUIRE(changed.isEmpty());
+  REQUIRE(selection.field_path() == QStringLiteral("moov/x/span"));
+  // Every other setter ends the container field.
+  const auto again = [&] {
+    selection.setContainerField(QStringLiteral("moov/x/span"), BitSpan{36, 8}, QStringLiteral("test"));
+    REQUIRE(selection.is_container_field());
+  };
+  selection.setBytes(ByteSpan{1, 2}, QStringLiteral("test"));
+  REQUIRE_FALSE(selection.is_container_field());
+  again();
+  selection.setUnit(0, QStringLiteral("test"));
+  REQUIRE_FALSE(selection.is_container_field());
+  again();
+  selection.setFrame(FrameId{}, QStringLiteral("test"));
+  REQUIRE_FALSE(selection.is_container_field());
+  again();
+  selection.setSample(1, QStringLiteral("test"));
+  REQUIRE_FALSE(selection.is_container_field());
+}
+
+TEST_CASE("Container tabs: Tracks lists the tracks; Fragments lists every moof with its tfdt",
+          "[fast][gui][container]") {
+  testing::qt_app();
+  SelectionModel selection;
+  ContainerTreeModel model;
+  model.set_selection(&selection);
+  const QString path = QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/h264_frag.mp4");
+  QFile file(path);
+  REQUIRE(file.open(QIODevice::ReadOnly));
+  const QByteArray bytes = file.readAll();
+  const OpenFile f(fx::Bytes(bytes.begin(), bytes.end()));
+  model.setSource(f.source);
+  const TrackTableModel& tracks = *model.tracks();
+  REQUIRE(tracks.rowCount() == 1);
+  REQUIRE(tracks.data(tracks.index(0, TrackTableModel::ColHandler)).toString() == QStringLiteral("vide"));
+  REQUIRE(tracks.data(tracks.index(0, TrackTableModel::ColCodec)).toString().startsWith(QStringLiteral("avc1")));
+  REQUIRE(tracks.data(tracks.index(0, TrackTableModel::ColSize)).toString() == QStringLiteral("64×48"));
+  // A Tracks row click makes the trak box current.
+  REQUIRE(model.selectBoxAt(tracks.data(tracks.index(0, 0), TrackTableModel::TrakOffsetRole).toULongLong()));
+  REQUIRE(model.current_path() == QStringLiteral("moov/trak"));
+
+  const std::vector<std::uint64_t> times = check_fragments(model, 0);
+  REQUIRE(times.size() > 1);
+  REQUIRE(std::is_sorted(times.begin(), times.end()));
+  // A Fragments row click makes the moof current.
+  REQUIRE(model.selectBoxAt(
+      model.fragments()->data(model.fragments()->index(1, 0), FragmentModel::MoofOffsetRole).toULongLong()));
+  REQUIRE(model.current_path() == QStringLiteral("moof[1]"));
+  // A track without fragments, and a source without a file, give no rows.
+  model.loadFragments(5);
+  REQUIRE(model.fragments()->rowCount() == 0);
+  model.setSource(nullptr);
+  REQUIRE(tracks.rowCount() == 0);
+}
+
+// A source whose fragments() for track 0 waits for a gate, so a later request can finish first.
+class GatedSource final : public ContainerSource {
+ public:
+  explicit GatedSource(std::shared_ptr<ContainerSource> inner) : inner_(std::move(inner)) {}
+  std::vector<std::uint8_t> tree() override { return inner_->tree(); }
+  ovt_status expand(std::uint64_t box_offset) override { return inner_->expand(box_offset); }
+  std::vector<std::uint8_t> fragments(int track) override {
+    if (track == 0) {
+      gate_.wait();
+    }
+    auto bytes = inner_->fragments(track);
+    if (track == 0) {
+      gated_done = true;
+    }
+    return bytes;
+  }
+  void open() { opened_.set_value(); }
+  std::atomic<bool> gated_done{false};
+
+ private:
+  std::shared_ptr<ContainerSource> inner_;
+  std::promise<void> opened_;
+  std::shared_future<void> gate_ = opened_.get_future().share();
+};
+
+TEST_CASE("Container tabs: a slower job for an earlier track does not replace the later track's fragments",
+          "[fast][gui][container]") {
+  testing::qt_app();
+  const QString path = QString::fromUtf8(OVT_TEST_SOURCE_DIR "/core/tests/data/container_stream/h264_frag.mp4");
+  QFile file(path);
+  REQUIRE(file.open(QIODevice::ReadOnly));
+  const QByteArray bytes = file.readAll();
+  const OpenFile f(fx::Bytes(bytes.begin(), bytes.end()));
+  auto gated = std::make_shared<GatedSource>(f.source);
+  JobsModel jobs{2};
+  ContainerTreeModel model;
+  model.set_jobs(&jobs);
+  model.setSource(gated);
+  REQUIRE(testing::spin_until([&] { return model.state() == QStringLiteral("ready"); }, 5000ms));
+  const FragmentModel& fragments = *model.fragments();
+  model.loadFragments(0);  // waits at the gate
+  model.loadFragments(5);  // no such track: finishes first with no rows
+  REQUIRE(testing::spin_until([&] { return !fragments.loading(); }, 5000ms));
+  REQUIRE(fragments.track() == 5);
+  gated->open();
+  REQUIRE(testing::spin_until([&] { return gated->gated_done.load(); }, 5000ms));
+  testing::spin_until([] { return false; }, 300ms);  // let track 0's completion arrive
+  CHECK(fragments.track() == 5);
+  CHECK(fragments.rowCount() == 0);
+  CHECK_FALSE(fragments.loading());
+}
+
+TEST_CASE("Container acceptance 1: syn_mp4_frag_cmaf lists every moof with the right base decode time",
+          "[gui][container][needs-corpus]") {
+  testing::qt_app();
+  const std::filesystem::path clip = ovt::test::corpus_or_skip("syn_mp4_frag_cmaf");
+  QFile file(QString::fromStdString(clip.string()));
+  REQUIRE(file.open(QIODevice::ReadOnly));
+  const QByteArray bytes = file.readAll();
+  const OpenFile f(fx::Bytes(bytes.begin(), bytes.end()));
+  ContainerTreeModel model;
+  model.setSource(f.source);
+  REQUIRE(model.tracks()->rowCount() == 1);
+  const std::vector<std::uint64_t> times = check_fragments(model, 0);
+  // Recipe 21: three RAP-aligned segments of 20 frames at 30 fps, back to back from 0.
+  REQUIRE(times.size() == 3);
+  const std::uint64_t timescale = model.tracks()
+                                      ->data(model.tracks()->index(0, TrackTableModel::ColTimescale))
+                                      .toString()
+                                      .remove(QRegularExpression(QStringLiteral("\\D")))
+                                      .toULongLong();
+  for (std::size_t k = 0; k < times.size(); ++k) {
+    INFO("segment " << k);
+    REQUIRE(times[k] == k * 20U * timescale / 30U);
+  }
 }

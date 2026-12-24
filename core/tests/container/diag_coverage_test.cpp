@@ -54,11 +54,11 @@ void collect_codes(const BoxNodeT& n, std::set<std::string>& out) {
 
 // Codes of `bytes` after the walk and the Standard-level validation driver (`walk` plus `validate`; the per-box
 // findings of the decoders and the tree-level findings of the walk are included).
-std::set<std::string> emitted_codes(const std::vector<uint8_t>& bytes) {
+std::set<std::string> emitted_codes(const std::vector<uint8_t>& bytes, bool hls = false) {
   const ovt::io::MemoryFile file(bytes);
   auto r = iso::walk(file);
   iso::validate(r.top_level, iso::ValidationLevel::Standard);
-  iso::check_brands(file, r.top_level, iso::ValidationLevel::Standard);
+  iso::check_brands(file, r.top_level, iso::ValidationLevel::Standard, {.hls_context = hls});
   ovt::jobs::Cancel cancel;
   iso::check_sample_layout(file, r.top_level, iso::ValidationLevel::Standard, cancel);
   std::set<std::string> codes;
@@ -99,8 +99,10 @@ std::vector<uint8_t> read_file(const std::filesystem::path& path) {
   return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
+// A broken file named hls_*.mp4 is checked as an HLS segment (BrandOptions::hls_context: CNT-7040, CNT-7041).
 std::set<std::string> emitted_codes(const std::filesystem::path& path) {
-  return emitted_codes(read_file(path));
+  const bool hls = path.parent_path().filename() == "isobmff-broken" && path.filename().string().starts_with("hls_");
+  return emitted_codes(read_file(path), hls);
 }
 
 // Fixtures the coverage test generates instead of committing, each because a committed file would exceed 2 MB raw
@@ -197,10 +199,10 @@ TEST_CASE("diag_coverage: every committed isobmff-broken file emits the codes it
         // Nothing is emitted that the registry does not list (SYN-* are syntax-module findings on a box).
         const auto* info = code.starts_with("CNT-") ? ovt::container::diag(code) : nullptr;
         CHECK((!code.starts_with("CNT-") || info != nullptr));
-        // No Error beyond the expected codes (WI-1.224c AT2): each file has one defect.
-        if (info != nullptr && info->severity >= ovt::container::Severity::Error) {
-          CHECK(std::find(expected.begin(), expected.end(), code) != expected.end());
-        }
+        // Nothing beyond the expected codes, at any severity and SYN-* included (WI-1.224c AT2, reviewer D on #1399):
+        // each file has one defect, and its base file raises nothing. Second codes the defect itself implies are in
+        // the manifest entry too (make_broken.py ALSO_EXPECTED, the README's "also raises" column).
+        CHECK(std::find(expected.begin(), expected.end(), code) != expected.end());
       }
       ++checked;
     }

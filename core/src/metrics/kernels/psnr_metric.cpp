@@ -37,6 +37,7 @@
 #include "metrics/kernels/identity.h"
 #include "metrics/kernels/map_sink.h"
 #include "metrics/kernels/psnr_kernels.h"
+#include "metrics/kernels/si_ti.h"
 #include "metrics/kernels/ssim_metric.h"
 #include "metrics/kernels/ssim_x264.h"
 #include "ovt_metrics_generated.h"
@@ -428,9 +429,9 @@ ovt_status psnr_finish(ovt_Metric* m, ovt_Buffer* out) noexcept {
       jvet = apsnr[0];
     }
     auto fbb = std::make_unique<flatbuffers::FlatBufferBuilder>(256);
-    const ovt::fb::FrameId fid(-1, -1);  // a sequence-level score belongs to no frame
+    // A sequence-level score belongs to no frame: `frame` is left out (§9.2.2 rule 3, #1394 point 2).
     const auto values = fbb->CreateVector(std::vector<double>{apsnr[0], apsnr[1], apsnr[2], jvet});
-    fbb->Finish(ovt::fb::CreateFrameScore(*fbb, &fid, values));
+    fbb->Finish(ovt::fb::CreateFrameScore(*fbb, nullptr, values));
     m->last = std::move(fbb);
     *out = ovt_Buffer{m->last->GetBufferPointer(), m->last->GetSize()};
     return OVT_OK;
@@ -455,6 +456,7 @@ void register_builtin_kernels(PluginRegistry& registry) {
   (void)registry.register_builtin(ssim_metric_api(), "(built-in)");
   (void)registry.register_builtin(ssim_x264_metric_api(), "(built-in)");
   (void)registry.register_builtin(identity_metric_api(), "(built-in)");
+  (void)registry.register_builtin(si_ti_metric_api(), "(built-in)");
 }
 
 }  // namespace ovt::metrics

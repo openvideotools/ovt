@@ -26,6 +26,7 @@
 
 #include "cmd/dump_diff.h"
 #include "cmd/record_io_c.h"
+#include "input_spool.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
 #include "ovt/log.h"
@@ -300,7 +301,7 @@ void report(const Context& ctx, const Globals& g, const Diagnostic& d) {
   } else {
     std::string severity = d.severity;
     std::transform(severity.begin(), severity.end(), severity.begin(), [](char c) { return std::tolower(c); });
-    const std::string line = fmt::format("{}: {} {}\n", severity, d.code, d.message);
+    const std::string line = fmt::format("{}: {} {}\n", severity, d.code, display_input(d.message));
     static_cast<void>(std::fwrite(line.data(), 1, line.size(), ctx.err));
   }
 }
@@ -432,6 +433,7 @@ std::atomic<void*> g_cancel_arg{nullptr};
 
 extern "C" void ovt_cli_on_signal(int /*signo*/) {
   if (g_signal_count.fetch_add(1) > 0) {
+    unlink_spool_signal_safe();
     _exit(kExitSecondSignal);
   }
   void (*fn)(void*) = g_cancel_fn.load();
@@ -1180,7 +1182,11 @@ int run(const std::vector<std::string>& args, Context& ctx) {
     print_usage_error(ctx, res.error.value_or(UsageError{}));
     return static_cast<int>(ExitCode::Usage);
   }
-  const Globals& g = *res.globals;
+  Globals g = *res.globals;
+  StdinSpool spool;  // removes its file on every way out of run()
+  if (const auto stop = prepare_stdin_input(cli, g, ctx, spool)) {
+    return *stop;
+  }
 
   LogTarget log{ctx.err, g.format == Format::Json, false, g.log_level};
   std::FILE* log_file = nullptr;

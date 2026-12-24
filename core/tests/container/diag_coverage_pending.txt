@@ -6,7 +6,6 @@
 # "no emitter yet" are raised nowhere in core/src, as DiagCode::CNT_x or "CNT-x" (diag_coverage_test.cpp checks both, #1318).
 
 # ISOBMFF reader: broken file still to add (WI-1.224 part c)
-CNT-0005
 CNT-0007
 CNT-3010
 CNT-6001
@@ -32,29 +31,6 @@ CNT-5011
 CNT-5012
 CNT-5021
 CNT-5022
-CNT-7001
-CNT-7002
-CNT-7003
-CNT-7006
-CNT-7007
-CNT-7011
-CNT-7013
-CNT-7015
-CNT-7016
-CNT-7017
-CNT-7020
-CNT-7021
-CNT-7022
-CNT-7023
-CNT-7024
-CNT-7025
-CNT-7030
-CNT-7032
-CNT-7033
-CNT-7040
-CNT-7041
-CNT-7050
-CNT-8010
 CNT-8011
 CNT-8012
 CNT-8013

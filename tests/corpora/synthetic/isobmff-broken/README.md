@@ -13,6 +13,12 @@ test (`core/tests/container/diag_coverage_pending.txt`). The thirty files after 
 each raise one more code of the walk, a box decoder or the sample-table expansion and leave the ledger with it.
 The 27 files after them (WI-1.224c part 2) raise a code of the edit list or the fragment timeline; all but the four
 `elst_*` files are fragmented files that `tools/make_broken.py` builds from its `Frag` description.
+The files of the second table (WI-1.224c parts 3 and 4) each break one brand rule of §8.4.5 that `check_brands` checks at
+the Standard level. The CMAF ones are built with the `mehd`, `colr` and `btrt` CMAF asks for, and each file raises its
+code and nothing else at Info or above, except where the last column names a code the defect itself implies.
+Since part 4 `diag_coverage_test.cpp` checks this for every file of both tables, `SYN-*` findings included: a second
+code a defect implies is named in the row and expected by the manifest entry.
+`diag_coverage_test.cpp` checks the `hls_*.mp4` files as segments of an HLS playlist (`BrandOptions::hls_context`).
 Each is the base file of `tools/make_broken.py` (the fragmented file for `traf_no_tfhd.mp4`) with one change;
 regenerate a file with the command in the table (the output is byte-for-byte reproducible).
 
@@ -50,7 +56,7 @@ regenerate a file with the command in the table (the output is byte-for-byte rep
 | `ctts_short.mp4` | `--ctts-short` | `CNT-2011` |
 | `stsz_zero_size.mp4` | `--stsz-zero-size` | `CNT-2013` |
 | `co64_near_max.mp4` | `--co64-near-max` | `CNT-2017` (and `CNT-2030`) |
-| `syn_mp4_broken_cmfc_two_tracks.mp4` | `--cmfc-two-tracks` | `CNT-7010` |
+| `syn_mp4_broken_cmfc_two_tracks.mp4` | `--cmfc-two-tracks` | `CNT-7010` (and `CNT-7014`: each `moof` has a `traf` per track) |
 | `syn_mp4_broken_msix_without_sidx.mp4` | `--msix-no-sidx` | `CNT-7031` |
 | `syn_mp4_broken_hvc1_no_ps.mp4` | `--hvc1-strip-ps` | `CNT-7005` |
 | `syn_mp4_broken_avc1_inband_ps.mp4` | `--avc1-inband-ps` | `CNT-7004` (Deep) |
@@ -83,7 +89,7 @@ regenerate a file with the command in the table (the output is byte-for-byte rep
 | `stco_two_chunks.mp4` | `--stco-two-chunks` (`stco` lists 2 of the 3 chunks, so 10 samples have no chunk) | `CNT-2015` |
 | `sdtp_i_not_sync.mp4` | `--sdtp-i-not-sync` (`sdtp` marks sample 2 an I picture, `stss` lists sample 1 only) | `CNT-2018` |
 | `stss_every_sample.mp4` | `--stss-every-sample` (an `stss` listing all 30 samples) | `CNT-2019` |
-| `sgpd_v0_unknown.mp4` | `--sgpd-v0-unknown` (a version-0 `sgpd` of the unknown grouping type `zzzz`) | `CNT-2020` |
+| `sgpd_v0_unknown.mp4` | `--sgpd-v0-unknown` (a version-0 `sgpd` of the unknown grouping type `zzzz`) | `CNT-2020` (and `CNT-1005`: with no entry length the entry is left unparsed) |
 | `sbgp_without_sgpd.mp4` | `--sbgp-without-sgpd` (an `sbgp` `roll` with no `sgpd`) | `CNT-2021` |
 | `sbgp_too_many_samples.mp4` | `--sbgp-too-many-samples` (an `sbgp` `roll` covering 40 of 30 samples) | `CNT-2022` |
 | `elst_starts_beyond_media.mp4` | `--elst-starts-beyond-media` (an `elst` edit whose `media_time` 60000 is past the 30-sample media) | `CNT-3001` |
@@ -96,16 +102,16 @@ regenerate a file with the command in the table (the output is byte-for-byte rep
 | `tfhd_base_and_moof.mp4` | `--tfhd-base-and-moof` (a `tfhd` with both `base_data_offset` and `default-base-is-moof`) | `CNT-4002` |
 | `trun_both_flags.mp4` | `--trun-both-flags` (a `trun` with both `first_sample_flags` and per-sample flags) | `CNT-4003` |
 | `free_between_moof_mdat.mp4` | `--free-between-moof-mdat` (a `free` box between each `moof` and its `mdat`) | `CNT-4004` |
-| `trun_no_defaults.mp4` | `--trun-no-defaults` (a `trun` without sample durations and no `trex` for the track) | `CNT-4005` |
+| `trun_no_defaults.mp4` | `--trun-no-defaults` (a `trun` without sample durations and no `trex` for the track) | `CNT-4005` (and `CNT-4020`: zero-length samples leave a gap before the next `tfdt`) |
 | `traf_implicit_bases.mp4` | `--traf-implicit-bases` (a `tfhd` with no base flags in a `moof` with two `traf` boxes) | `CNT-4006` |
-| `trun_no_data_offset.mp4` | `--trun-no-data-offset` (a `trun` without `data_offset`) | `CNT-4007` (and `CNT-4021`) |
+| `trun_no_data_offset.mp4` | `--trun-no-data-offset` (a `trun` without `data_offset`) | `CNT-4007` (and `CNT-4021`, `CNT-4022`: the samples start at the `moof`, so no `trun` references the `mdat`) |
 | `no_tfdt.mp4` | `--no-tfdt` (a second fragment with no `tfdt`) | `CNT-4008` |
 | `tfra_wrong_moof.mp4` | `--tfra-wrong-moof` (an `mfra` whose `tfra` points 4 bytes past the `moof`) | `CNT-4010` |
 | `mfro_wrong_size.mp4` | `--mfro-wrong-size` (an `mfro` size 4 bytes too large) | `CNT-4011` |
 | `tfdt_gap.mp4` | `--tfdt-gap` (a second `tfdt` that leaves a gap after the first fragment) | `CNT-4020` |
 | `trun_past_mdat.mp4` | `--trun-past-mdat` (a `trun.data_offset` 4096 bytes past its `mdat`) | `CNT-4021` |
 | `mdat_unreferenced_tail.mp4` | `--mdat-unreferenced-tail` (an `mdat` with 100 bytes no `trun` references) | `CNT-4022` |
-| `sidx_wrong_size.mp4` | `--sidx-wrong-size` (a `sidx` `referenced_size` 4 bytes too large) | `CNT-4030` |
+| `sidx_wrong_size.mp4` | `--sidx-wrong-size` (the last `sidx` reference's `referenced_size` 4 bytes too large) | `CNT-4030` |
 | `sidx_other_timescale.mp4` | `--sidx-other-timescale` (a `sidx` with timescale 1000) | `CNT-4031` |
 | `sidx_wrong_duration.mp4` | `--sidx-wrong-duration` (a `sidx` `subsegment_duration` 1000 ticks too long) | `CNT-4032` |
 | `sidx_wrong_ept.mp4` | `--sidx-wrong-ept` (a `sidx` whose `earliest_presentation_time` is 1000) | `CNT-4033` |
@@ -113,6 +119,35 @@ regenerate a file with the command in the table (the output is byte-for-byte rep
 | `trun_empty.mp4` | `--trun-empty` (an extra `trun` with no samples) | `CNT-4035` |
 | `styp_brands_differ.mp4` | `--styp-brands-differ` (`styp` boxes whose brands differ from the `ftyp`) | `CNT-4036` |
 | `saio_not_senc.mp4` | `--saio-not-senc` (a `saio` whose offset does not point at the `senc`) | `CNT-6005` |
+
+| File | `tools/make_broken.py` arguments | Expected code | Also raises (why) |
+|---|---|---|---|
+| `tfdt_without_iso5.mp4` | `--tfdt-without-iso5` (a fragmented file using `tfdt` and default-base-is-moof whose `ftyp` lists only `isom`) | `CNT-7001` | nothing |
+| `mp42_mp4v_no_esds.mp4` | `--mp42-mp4v-no-esds` (an `mp42` file whose `mp4v` sample entry has no `esds` (and no other configuration box)) | `CNT-7002` | nothing |
+| `avcc_no_sps.mp4` | `--avcc-no-sps` (an `avcC` with `numOfSequenceParameterSets` 0) | `CNT-7003` | nothing |
+| `hvcc_incomplete_array.mp4` | `--hvcc-incomplete-array` (an `hvc1` entry whose `hvcC` arrays have `array_completeness` 0) | `CNT-7006` | nothing |
+| `av1c_no_sequence_header.mp4` | `--av1c-no-sequence-header` (an `av01` entry whose `av1C` has no sequence header OBU) | `CNT-7007` | nothing |
+| `cmfc_no_mvex.mp4` | `--cmfc-no-mvex` (a `cmfc` file without `mvex` (defaults in `tfhd`)) | `CNT-7011` | `CNT-7012`: no `mvex` is also no `mehd` |
+| `cmfc_stco_entries.mp4` | `--cmfc-stco-entries` (a `cmfc` file whose `stco` has one entry) | `CNT-7013` | nothing |
+| `cmfc_tfhd_no_base_is_moof.mp4` | `--cmfc-tfhd-no-base-is-moof` (a `cmfc` file whose `tfhd` lacks default-base-is-moof (one `traf`, so the base is still the `moof`)) | `CNT-7015` | nothing |
+| `cmfc_no_tfdt.mp4` | `--cmfc-no-tfdt` (a `cmfc` file without `tfdt`) | `CNT-7016` | `CNT-4008`: with no `tfdt` the DTS is inferred |
+| `cmfc_sdtp.mp4` | `--cmfc-sdtp` (a `cmfc` file with an `sdtp` (empty: the moov has no samples)) | `CNT-7017` | nothing |
+| `cmf2_elst_media_time.mp4` | `--cmf2-elst-media-time` (a `cmf2` file whose `elst` starts at `media_time` 500) | `CNT-7020` | nothing |
+| `cmf2_cslg.mp4` | `--cmf2-cslg` (a `cmf2` file with a `cslg`) | `CNT-7021` | nothing |
+| `cmf2_avc3.mp4` | `--cmf2-avc3` (a `cmf2` file with an `avc3` sample entry (no parameter sets in `avcC`)) | `CNT-7022` | nothing |
+| `cmfs_no_styp.mp4` | `--cmfs-no-styp` (a `cmfs` file without `styp`) | `CNT-7023` | nothing |
+| `cmfl_two_moofs.mp4` | `--cmfl-two-moofs` (a `cmfl` file with two `moof` boxes and no `styp` between them) | `CNT-7024` | nothing |
+| `cmff_emsg_after_moof.mp4` | `--cmff-emsg-after-moof` (a `cmff` file with an `emsg` between each `moof` and its `mdat`) | `CNT-7025` | `CNT-4004`: the `moof` is not followed by its `mdat` |
+| `dash_no_mvex.mp4` | `--dash-no-mvex` (a non-fragmented `dash` file (no `mvex`, `stsz` samples)) | `CNT-7030` | nothing |
+| `msix_moof_not_in_sidx.mp4` | `--msix-moof-not-in-sidx` (an `msix` file whose `sidx` references only the first fragment) | `CNT-7032` | nothing |
+| `lmsg_not_last.mp4` | `--lmsg-not-last` (two `styp` boxes that both carry `lmsg`) | `CNT-7033` | nothing |
+| `m4v_no_ilst.mp4` | `--m4v-no-ilst` (a file branded `M4V` (with its trailing space) without `ilst`) | `CNT-7050` | nothing |
+| `mif1_no_meta.mp4` | `--mif1-no-meta` (a `mif1` file without a top-level `meta`) | `CNT-8010` | nothing |
+| `cmfc_no_colr.mp4` | `--cmfc-no-colr` (a `cmfc` file whose sample entry has a `btrt` but no `colr`) | `CNT-7018` | nothing |
+| `cmfc_no_btrt.mp4` | `--cmfc-no-btrt` (a `cmfc` file whose sample entry has a `colr` but no `btrt`) | `CNT-7019` | nothing |
+| `fragments_without_moov.mp4` | `--fragments-without-moov` (a fragmented file without its `moov`: a media segment alone) | `CNT-0005` | nothing |
+| `hls_no_tfdt.mp4` | `--hls-no-tfdt` (a fragmented file without `tfdt`, checked as an HLS segment) | `CNT-7040` | `CNT-4008`: with no `tfdt` the DTS is inferred |
+| `hls_cmfc_avc3.mp4` | `--hls-cmfc-avc3` (a `cmfc` file with an `avc3` sample entry, checked as an HLS segment) | `CNT-7041` | nothing |
 
 The other truncation offsets and the 0/1/7/0xFFFFFFFF size words are exercised in memory by the test, which
 mutates a base file of its own, so the committed set stays small.

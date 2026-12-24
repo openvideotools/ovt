@@ -57,6 +57,28 @@ BoxDiagnostics diagnostics_of(const fb::BoxNode& box) {
   return out;
 }
 
+const fb::Field* field_named(const fb::BoxNode& box, std::string_view name) {
+  if (box.fields() == nullptr) {
+    return nullptr;
+  }
+  for (const fb::Field* f : *box.fields()) {
+    if (f != nullptr && f->name() != nullptr && f->name()->string_view() == name) {
+      return f;
+    }
+  }
+  return nullptr;
+}
+
+QString field_text(const fb::BoxNode& box, std::string_view name) {
+  const fb::Field* f = field_named(box, name);
+  if (f == nullptr) {
+    return {};
+  }
+  // Fourccs, fixed-point and named values carry their text in svalue (#415); plain numbers do not.
+  const QString text = str(f->svalue());
+  return text.isEmpty() ? grouped(f->uvalue()) : text;
+}
+
 // "trak" and "trak[0]" name the same box.
 QString normalized_path(const QString& path) {
   QStringList segments = path.split(QLatin1Char('/'), Qt::SkipEmptyParts);
@@ -88,6 +110,18 @@ std::vector<std::uint8_t> ContainerGuard::tree() {
 ovt_status ContainerGuard::expand(std::uint64_t box_offset) {
   const std::unique_lock lock(mutex_);
   return container_ == nullptr ? OVT_E_INVALID_ARG : ovt_container_expand(container_, box_offset);
+}
+
+std::vector<std::uint8_t> ContainerGuard::fragments(int track_index) {
+  const std::unique_lock lock(mutex_);
+  ovt_Buffer buffer{nullptr, 0};
+  if (container_ == nullptr || ovt_container_fragments(container_, track_index, nullptr, &buffer) != OVT_OK) {
+    ovt_buffer_free(&buffer);
+    return {};
+  }
+  std::vector<std::uint8_t> out(buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
+  ovt_buffer_free(&buffer);
+  return out;
 }
 
 std::uint64_t ContainerGuard::size() const {
@@ -141,17 +175,39 @@ QString box_summary(const fb::BoxNode& box) {
     key = QObject::tr("(not parsed)");
   } else if (box_unexpanded(box)) {
     key = QObject::tr("(not expanded)");
+  } else if (fourcc == QStringLiteral("ftyp") || fourcc == QStringLiteral("styp")) {
+    key = field_text(box, "major_brand");
+  } else if (fourcc == QStringLiteral("tkhd")) {
+    const QString w = field_text(box, "width");
+    const QString h = field_text(box, "height");
+    key = w.isEmpty() ? QString() : QStringLiteral("%1×%2").arg(w, h);
+  } else if (fourcc == QStringLiteral("hdlr")) {
+    key = field_text(box, "handler_type");
+  } else if (fourcc == QStringLiteral("mvhd") || fourcc == QStringLiteral("mdhd")) {
+    key = QStringLiteral("timescale %1").arg(field_text(box, "timescale"));
+  } else if (fourcc == QStringLiteral("stsz") || fourcc == QStringLiteral("stz2")) {
+    key = QStringLiteral("sample_count %1").arg(field_text(box, "sample_count"));
+  } else if (fourcc == QStringLiteral("stsd") && box.children() != nullptr && !box.children()->empty()) {
+    key = str(box.children()->Get(0)->fourcc());
+  } else if (field_named(box, "entry_count") != nullptr) {
+    key = QStringLiteral("entry_count %1").arg(field_text(box, "entry_count"));
+  } else if (fourcc == QStringLiteral("mfhd")) {
+    key = QStringLiteral("sequence_number %1").arg(field_text(box, "sequence_number"));
   }
-  const QString description = str(box.description());
-  if (key.isEmpty() || description.isEmpty()) {
-    return key + description;
+  QString description = str(box.description());
+  if (key.isEmpty()) {
+    return description;
   }
-  return QStringLiteral("%1 · %2").arg(key, description);
+  return description.isEmpty() ? key : QStringLiteral("%1 · %2").arg(key, description);
 }
 
 // ---- ContainerTreeModel -------------------------------------------------------------------------------------------
 
-ContainerTreeModel::ContainerTreeModel(QObject* parent) : QAbstractItemModel(parent) {}
+ContainerTreeModel::ContainerTreeModel(QObject* parent)
+    : QAbstractItemModel(parent),
+      fields_(new FieldTableModel(this)),
+      tracks_(new TrackTableModel(this)),
+      fragments_(new FragmentModel(this)) {}
 
 ContainerTreeModel::~ContainerTreeModel() = default;
 
@@ -181,6 +237,7 @@ void ContainerTreeModel::on_active_changed() {
   if (source == source_) {
     return;
   }
+  session_ = session;
   setSource(std::move(source), session != nullptr ? session->owner() : QString());
 }
 
@@ -188,7 +245,14 @@ void ContainerTreeModel::set_selection(SelectionModel* selection) {
   if (selection_ == selection) {
     return;
   }
+  if (selection_ != nullptr) {
+    disconnect(selection_, nullptr, this, nullptr);
+  }
   selection_ = selection;
+  fields_->set_selection(selection);
+  if (selection_ != nullptr) {
+    connect(selection_, &SelectionModel::changed, this, &ContainerTreeModel::on_selection_changed);
+  }
   Q_EMIT selectionChanged();
 }
 
@@ -229,6 +293,8 @@ void ContainerTreeModel::setSource(std::shared_ptr<ContainerSource> source, cons
   nodes_.clear();
   roots_.clear();
   snapshot_.reset();
+  tracks_->setTree(nullptr);
+  fragments_->setTimeline(-1, {});
   current_ = -1;
   source_ = std::move(source);
   owner_ = owner;
@@ -325,6 +391,7 @@ void ContainerTreeModel::apply_tree(std::shared_ptr<const ContainerTreeSnapshot>
   const QString current_path = current_ >= 0 ? nodes_[static_cast<std::size_t>(current_)].path : QString();
   const auto* roots = snapshot->tree->root();
   snapshot_ = std::move(snapshot);
+  tracks_->setTree(snapshot_);
   const bool synced = !nodes_.empty() && sync_children(-1, roots);
   if (!synced) {
     // First load, or the tree changed shape beyond the expanded box: rebuild (the view collapses).
@@ -432,7 +499,35 @@ bool ContainerTreeModel::sync_children(int parent, const flatbuffers::Vector<fla
 
 void ContainerTreeModel::set_current(int node) {
   current_ = node;
+  if (node >= 0) {
+    const Node& n = nodes_[static_cast<std::size_t>(node)];
+    fields_->setBox(snapshot_, n.box, n.path);
+  } else {
+    fields_->setBox(nullptr, nullptr, QString());
+  }
+  publish_boxes();
   Q_EMIT currentChanged();
+}
+
+void ContainerTreeModel::publish_boxes() {
+  if (session_ == nullptr) {
+    return;
+  }
+  // Hex bands must not overlap: a box with loaded children gives only its header, a leaf box all of itself.
+  auto bands = std::make_shared<std::vector<HexBand>>();
+  std::vector<int> pending(roots_.rbegin(), roots_.rend());  // depth first, in file order
+  while (!pending.empty()) {
+    const int id = pending.back();
+    pending.pop_back();
+    const Node& n = nodes_[static_cast<std::size_t>(id)];
+    if (const fb::ByteSpan* span = n.box->file_span(); span != nullptr) {
+      const std::uint64_t header = std::min<std::uint64_t>(n.box->header_length(), span->length());
+      const std::uint64_t rest = n.children.empty() ? span->length() - header : 0;
+      bands->push_back(HexBand{span->offset(), header, rest, HexBand::Kind::Box, id});
+    }
+    pending.insert(pending.end(), n.children.rbegin(), n.children.rend());
+  }
+  session_->setBoxes(std::move(bands), ByteSpan{current_offset(), current_size()});
 }
 
 int ContainerTreeModel::node_of(const QModelIndex& index) const {
@@ -462,6 +557,25 @@ int ContainerTreeModel::find_path(const QString& path) const {
     }
   }
   return -1;
+}
+
+int ContainerTreeModel::deepest_containing(std::uint64_t offset, std::uint64_t length) const {
+  int found = -1;
+  const std::vector<int>* level = &roots_;
+  bool descended = true;
+  while (descended) {
+    descended = false;
+    for (const int id : *level) {
+      const fb::ByteSpan* span = nodes_[static_cast<std::size_t>(id)].box->file_span();
+      if (span != nullptr && offset >= span->offset() && offset + length <= span->offset() + span->length()) {
+        found = id;
+        level = &nodes_[static_cast<std::size_t>(id)].children;
+        descended = true;
+        break;
+      }
+    }
+  }
+  return found;
 }
 
 QModelIndex ContainerTreeModel::index(int row, int column, const QModelIndex& parent) const {
@@ -632,6 +746,56 @@ void ContainerTreeModel::showBoxInHex(const QString& origin) {
   }
 }
 
+void ContainerTreeModel::showPayloadInHex(const QString& origin) {
+  if (selection_ != nullptr && payload_size() > 0) {
+    selection_->setBytes(ByteSpan{payload_offset(), payload_size()}, origin);
+  }
+}
+
+void ContainerTreeModel::loadFragments(int track_index) {
+  if (!source_ || track_index < 0) {
+    fragments_->setTimeline(-1, {});
+    return;
+  }
+  fragments_->setLoading(track_index);
+  auto bytes = std::make_shared<std::vector<std::uint8_t>>();
+  run(
+      tr("Fragments"), [source = source_, track_index, bytes] { *bytes = source->fragments(track_index); },
+      [this, track_index, bytes] {
+        // Pool jobs can finish out of order: a result for a track the user has since left is dropped.
+        if (fragments_->loading() && fragments_->track() == track_index) {
+          fragments_->setTimeline(track_index, std::move(*bytes));
+        }
+      });
+}
+
+bool ContainerTreeModel::selectBoxAt(qulonglong offset, const QString& origin) {
+  for (std::size_t i = 0; i < nodes_.size(); ++i) {
+    const fb::ByteSpan* span = nodes_[i].box->file_span();
+    if (span != nullptr && span->offset() == offset) {
+      select(index_of_node(static_cast<int>(i), 0), origin);
+      return true;
+    }
+  }
+  return false;
+}
+
+void ContainerTreeModel::on_selection_changed(int mask) {
+  const auto bits = static_cast<unsigned>(mask);
+  if ((bits & (SelectionModel::ChangeBytes | SelectionModel::ChangeField)) == 0 || selection_ == nullptr ||
+      selection_->isEcho(QStringLiteral("container"))) {
+    return;
+  }
+  // §11.4.1: bytes → the containing box; a container field → its box. Only loaded boxes are searched.
+  if (selection_->byte_length() > 0) {
+    const int node = deepest_containing(static_cast<std::uint64_t>(selection_->byte_offset()),
+                                        static_cast<std::uint64_t>(selection_->byte_length()));
+    if (node != current_) {
+      set_current(node);
+    }
+  }
+}
+
 QString ContainerTreeModel::format() const {
   return snapshot_ ? str(snapshot_->tree->format()) : QString();
 }
@@ -646,6 +810,16 @@ qulonglong ContainerTreeModel::current_offset() const {
 
 qulonglong ContainerTreeModel::current_size() const {
   return current_ >= 0 ? data(index_of_node(current_, 0), SizeRole).toULongLong() : 0U;
+}
+
+qulonglong ContainerTreeModel::payload_offset() const {
+  const fb::ByteSpan* s = current_ >= 0 ? nodes_[static_cast<std::size_t>(current_)].box->payload_span() : nullptr;
+  return s != nullptr ? s->offset() : 0U;
+}
+
+qulonglong ContainerTreeModel::payload_size() const {
+  const fb::ByteSpan* s = current_ >= 0 ? nodes_[static_cast<std::size_t>(current_)].box->payload_span() : nullptr;
+  return s != nullptr ? s->length() : 0U;
 }
 
 }  // namespace ovt::app

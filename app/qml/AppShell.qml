@@ -148,7 +148,8 @@ Item {
             actions: actions
             panelComponents: ({"picture": pictureComponent, "diagnostics": diagnosticsComponent,
                                "bookmarks": bookmarksComponent, "hdr": hdrComponent, "overlay_legend": legendComponent,
-                               "display_caps": displayCapsComponent, "hex": hexComponent,
+                               "display_caps": displayCapsComponent, "histogram": histogramComponent,
+                               "hex": hexComponent,
                                "syntax": syntaxComponent, "statistics": statisticsComponent,
                                "selection_info": selectionInfoComponent,
                                "block_samples": blockSamplesComponent,
@@ -198,6 +199,13 @@ Item {
         id: displayCapsComponent
 
         DisplayCapsPanel {}
+    }
+
+    // The Histogram panel (FR-GUI-001, FR-PLN-006, WI-1.471): code values of the visible region of the current plane.
+    Component {
+        id: histogramComponent
+
+        HistogramPanel {}
     }
 
     // The Hex panel (§11.3.5, WI-1.458): bytes with bands, the selected field's bits, Go to and the byte search.

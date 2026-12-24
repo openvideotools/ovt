@@ -65,6 +65,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var exporter: ExportDocument
     private var overlay: DebugInfoOverlay? = null
 
+    /** What the display could show when the surface was configured; compared on a colour-mode change. */
+    private var displayCaps: DisplayCaps? = null
+    private var lastFontScale = 0f
+    private lateinit var surfaceParams: FrameLayout.LayoutParams
+
     /** This instance's binding to [OvtSession]: shows the open file in the debug overlay. */
     private val sessionListener =
         OvtSession.Listener { file -> overlay?.show(file?.let { OvtNative.infoJson(it.handle) }) }
@@ -144,6 +149,7 @@ class MainActivity : AppCompatActivity() {
 
         // Item 2: what the display can show decides the encoding. COLOR_MODE_HDR before the surface exists (§10.4.3).
         val caps = DisplayCaps.query(currentDisplay())
+        displayCaps = caps
         Log.i(TAG, "OVT: $caps")
         if (caps.hdrCapable) {
             window.colorMode = ActivityInfo.COLOR_MODE_HDR
@@ -153,9 +159,10 @@ class MainActivity : AppCompatActivity() {
         // WI-A.450 shell covers it until WI-A.400 gives it the Picture panel's geometry.
         hdrSurface = HdrSurfaceView(this)
         hdrSurface.configure(caps, PATTERN_HEADROOM)
-        val surfaceParams =
+        surfaceParams =
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         host.addView(hdrSurface, surfaceParams)
+        lastFontScale = resources.configuration.fontScale
         host.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
             val top = windowInsets.top + ((view.height - windowInsets.top) * SHELL_HEADER_FRACTION).toInt()
             if (surfaceParams.topMargin != top) {
@@ -592,6 +599,37 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         pushWindowWidth(newConfig)
+        // #1416: locale, layout direction, font scale, mcc/mnc and colour mode no longer recreate the Activity. The
+        // line names what arrived, so a crash report shows which change fired.
+        Log.i(
+            TAG,
+            "OVT: configuration changed fontScale=${newConfig.fontScale} locales=${newConfig.locales} " +
+                "layoutDirection=${newConfig.layoutDirection} mcc=${newConfig.mcc} mnc=${newConfig.mnc} " +
+                "colorMode=0x${Integer.toHexString(newConfig.colorMode)}",
+        )
+        if (newConfig.fontScale != lastFontScale) {
+            lastFontScale = newConfig.fontScale
+            overlay?.applyFontScale() // a TextView keeps the pixel size it resolved at creation
+        }
+        // The shell's strings come from QML and the dialogs use system strings, so a locale change needs nothing more.
+        val before = displayCaps
+        if (before != null && ::hdrSurface.isInitialized) {
+            val now = DisplayCaps.query(currentDisplay())
+            displayCaps = now
+            if (now.hdrCapable != before.hdrCapable) {
+                // Never recreate() here: during a cold start Qt still holds the old Activity (#1416). Nor setFormat on
+                // the live view: from API 31 it can arrive as surfaceChanged, which keeps the old dataspace. Re-attach
+                // instead: the launch path (configure before attach) with its detach/attach ordering.
+                Log.i(TAG, "OVT: display HDR capability changed ($before -> $now)")
+                window.colorMode = if (now.hdrCapable) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
+                val host = findViewById<FrameLayout>(R.id.ovt_host)
+                host.removeView(hdrSurface) // surfaceDestroyed -> surfaceDetach
+                hdrSurface.configure(now, PATTERN_HEADROOM)
+                host.addView(hdrSurface, 0, surfaceParams) // index 0: below the Qt view; surfaceCreated -> attach
+            } else {
+                now.pushToNative(hdrSurface.session)
+            }
+        }
     }
 
     private fun pushWindowWidth(config: Configuration) {

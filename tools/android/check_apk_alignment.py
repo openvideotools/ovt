@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: LGPL-2.1-or-later
 """16 KB page-size check of Android APKs (WI-0.057).
 
-    tools/android/check_apk_alignment.py [--allow <glob>]... [--require <glob>]... <apk>...
+    tools/android/check_apk_alignment.py [--allow <glob>]... [--require <glob>]... [--forbid <glob>]... <apk>...
 
 For every native library ``lib/<abi>/*.so`` in each APK, checks that
 
@@ -15,7 +15,8 @@ For every native library ``lib/<abi>/*.so`` in each APK, checks that
 
 A library whose file name matches an ``--allow`` glob is reported but does not fail the check; every other library
 with a 4 KB segment does. Each ``--require`` glob must match at least one library of every APK, so that a packaging
-change cannot make the check pass by dropping the libraries it is meant to watch.
+change cannot make the check pass by dropping the libraries it is meant to watch. A library matching a ``--forbid``
+glob is a finding whatever its alignment (#1398: test-only Qt libraries that the app must not ship).
 
 SPEC-ASSUMPTION(#1390): chapter 13 §13.4.6 item 2 (staged in spec pass 91) asks for 16 KB alignment of every
 packaged library; CI allows only the Qt 6.8.3 kit libraries until the Qt 6.10 pin.
@@ -106,7 +107,7 @@ class Report:
     checked: int = 0
 
 
-def check_apk(path: str, allow: list[str], require: list[str]) -> Report:
+def check_apk(path: str, allow: list[str], require: list[str], forbid: list[str] | None = None) -> Report:
     rep = Report()
     with open(path, "rb") as f:
         raw = f.read()
@@ -144,6 +145,10 @@ def check_apk(path: str, allow: list[str], require: list[str]) -> Report:
                 rep.findings.append(what)
         if not libs_seen:
             rep.findings.append(f"{path}: no lib/<abi>/*.so in the APK")
+        for b in libs_seen:
+            for g in forbid or []:
+                if fnmatch.fnmatchcase(b, g):
+                    rep.findings.append(f"{path}: {b}: packaged, but matches --forbid {g!r}")
         for g in require:
             if not any(fnmatch.fnmatchcase(b, g) for b in libs_seen):
                 rep.findings.append(f"{path}: no native library matches --require {g!r}")
@@ -167,12 +172,19 @@ def main(argv: list[str] | None = None) -> int:
         metavar="GLOB",
         help="library file name glob that must match at least one library of each APK",
     )
+    ap.add_argument(
+        "--forbid",
+        action="append",
+        default=[],
+        metavar="GLOB",
+        help="library file name glob that must match no library of any APK",
+    )
     args = ap.parse_args(argv)
 
     status = 0
     for apk in args.apk:
         try:
-            rep = check_apk(apk, args.allow, args.require)
+            rep = check_apk(apk, args.allow, args.require, args.forbid)
         except (OSError, zipfile.BadZipFile) as e:
             print(f"error: {apk}: {e}", file=sys.stderr)
             status = 2

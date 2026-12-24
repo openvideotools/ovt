@@ -52,3 +52,8 @@ add_test(NAME cli_golden.self_test COMMAND "${Python3_EXECUTABLE}" -I "${_ovt_go
 set_tests_properties(cli_golden.cases_check cli_golden.self_test PROPERTIES LABELS "fast;golden;cli")
 message(STATUS "cli_golden: ${_ovt_golden_count} CLI golden cases registered")
 unset(_ovt_golden_ids)
+
+# `-` as an input path (WI-1.516, FR-CLI-012 / FR-CLI-106): real files piped through the built `ovt`, compared with the same
+# file read by path; spool-file cleanup, privacy, full disk, Ctrl+C. Standard library only, like the golden runner.
+add_test(NAME cli_stdin COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/test_stdin.py")
+set_tests_properties(cli_stdin PROPERTIES LABELS "fast;cli" ENVIRONMENT "OVT_CLI=$<TARGET_FILE:ovt_cli>" TIMEOUT 300)

@@ -238,6 +238,9 @@ void SelectionModel::setBytes(ByteSpan bytes, const QString& origin) {
 }
 
 void SelectionModel::setField(int unit_index, const QString& path, BitSpan bits, const QString& origin) {
+  if (unit_index < 0) {
+    return;  // §11.4.1: only setContainerField makes a field without a unit
+  }
   State next = s_;
   derive_from_unit(next, unit_index, false);
   if (index_ && unit_index >= 0) {
@@ -251,6 +254,21 @@ void SelectionModel::setField(int unit_index, const QString& path, BitSpan bits,
   }
   next.field_path = path;
   next.bit_range = bits;
+  commit(std::move(next), origin);
+}
+
+void SelectionModel::setContainerField(const QString& path, BitSpan file_bits, const QString& origin) {
+  if (file_bits.bit_length == 0 || path.isEmpty()) {
+    return;
+  }
+  State next = s_;
+  derive_from_unit(next, -1, false);  // leaves frame, block, mv, probe and rect as they are
+  next.sample_index = -1;
+  const std::uint64_t first = file_bits.bit_offset / 8U;
+  const std::uint64_t last = (file_bits.bit_offset + file_bits.bit_length - 1U) / 8U;
+  next.byte_range = ByteSpan{first, last - first + 1U};
+  next.field_path = path;
+  next.bit_range = file_bits;
   commit(std::move(next), origin);
 }
 
@@ -322,6 +340,14 @@ void SelectionModel::selectField(int unit_index, const QString& path, qlonglong 
            BitSpan{static_cast<std::uint64_t>(std::max<qlonglong>(bit_offset, 0)),
                    static_cast<std::uint32_t>(std::max(bit_length, 0))},
            origin);
+}
+
+void SelectionModel::selectContainerField(const QString& path, qlonglong file_bit_offset, int bit_length,
+                                          const QString& origin) {
+  setContainerField(path,
+                    BitSpan{static_cast<std::uint64_t>(std::max<qlonglong>(file_bit_offset, 0)),
+                            static_cast<std::uint32_t>(std::max(bit_length, 0))},
+                    origin);
 }
 
 void SelectionModel::selectProbe(int x, int y, const QString& origin) {
