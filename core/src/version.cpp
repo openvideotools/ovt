@@ -59,3 +59,6 @@ OVT_API ovt_status ovt_check_version(uint32_t header_api_version) noexcept {
 }
 
 }  // extern "C"
+
+// TEMPORARY proof (#1411); reverted before merge. Missing header on purpose:
+#include "ovt_proof_nonexistent_header.h"
