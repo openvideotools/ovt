@@ -984,7 +984,7 @@ TEST_CASE("matroska reader: tree with lazy Clusters, tracks, sample table", "[co
   std::vector<uint64_t> cluster_offsets;
   for (const auto* c : *segment->children()) {
     if (c->description()->str() == "Cluster") {
-      CHECK((c->children() == nullptr || c->children()->size() == 0));  // lazy
+      CHECK((c->children() == nullptr || c->children()->empty()));  // lazy
       cluster_offsets.push_back(c->file_span()->offset());
     }
   }
@@ -1015,7 +1015,7 @@ TEST_CASE("matroska reader: tree with lazy Clusters, tracks, sample table", "[co
   const auto* seg2 = tree_of(expanded)->root()->Get(1);
   size_t read = 0;
   for (const auto* c : *seg2->children()) {
-    if (c->description()->str() == "Cluster" && c->children() != nullptr && c->children()->size() > 0) {
+    if (c->description()->str() == "Cluster" && c->children() != nullptr && !c->children()->empty()) {
       ++read;
     }
   }
