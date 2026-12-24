@@ -129,6 +129,7 @@ Item {
         compare: view.monitor || view.secondary ? null : view.compare
         sessions: StreamSessions
         jobs: JobsModel
+        playback: Playback
         host: host
     }
     readonly property alias compareFeedB: compareFeedB

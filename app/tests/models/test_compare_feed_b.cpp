@@ -19,9 +19,11 @@
 #include "frame_navigator.h"
 #include "models/analysis_host.h"
 #include "models/jobs_model.h"
+#include "models/playback_schedule.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
 #include "picture_decode_feed.h"
+#include "playback_controller.h"
 #include "project.h"
 #include "qt_test_app.h"
 #include "stream_session.h"
@@ -44,6 +46,12 @@ QByteArray luma(const PictureFrame& frame) {
   return {reinterpret_cast<const char*>(plane.data()), static_cast<qsizetype>(plane.size())};
 }
 
+class FakeClock final : public PlaybackClock {
+ public:
+  std::int64_t now_ns() override { return now; }
+  std::int64_t now = 1'000'000'000;
+};
+
 struct TwoFiles {
   QTemporaryDir dir;
   Project project{dir.filePath(QStringLiteral("cfg"))};
@@ -52,6 +60,8 @@ struct TwoFiles {
   SelectionModel selection;
   std::unique_ptr<StreamSessions> sessions;
   FrameNavigator navigator;
+  PlaybackController playback;
+  std::shared_ptr<FakeClock> clock = std::make_shared<FakeClock>();
   CompareController compare;
   CompareFeedB feed;
   std::shared_ptr<const PictureFrame> slot;  // what the feed put into slot B
@@ -63,6 +73,8 @@ struct TwoFiles {
     sessions = std::make_unique<StreamSessions>(coreStreamApi());
     sessions->bind(&project, &jobs, &host, &selection);
     navigator.bind(sessions.get(), &selection);
+    playback.bind(sessions.get(), &selection);
+    playback.setClock(clock);
     compare.set_selection(&selection);
     compare.bindProject(&project);
     compare.bindSessions(sessions.get());
@@ -80,6 +92,7 @@ struct TwoFiles {
     });
     feed.set_jobs(&jobs);
     feed.set_sessions(sessions.get());
+    feed.set_playback(&playback);
     feed.set_compare(&compare);
   }
 
@@ -164,7 +177,9 @@ TEST_CASE("Compare B feed: past B's end the slot is empty and nothing is decoded
   REQUIRE(spin_until([&] { return f.compare.b_pair_exact(); }, 20s));
   REQUIRE(f.slot != nullptr);
 
+  const int a_frame = f.selection.frame_decode_index();
   f.compare.set_frame_offset(f.compare.b_frame_count());  // SelectionB falls off B's end
+  CHECK(f.selection.frame_decode_index() == a_frame);     // A is unchanged
   REQUIRE(f.compare.b_frame_index() == -1);
   CHECK(f.slot == nullptr);
   CHECK(f.feed.held_frame() == -1);
@@ -185,4 +200,30 @@ TEST_CASE("Compare B feed: Set as B from memory is left alone", "[fast][gui][com
   QCoreApplication::processEvents();
   CHECK(f.slot_writes == writes);  // the feed lets go of the slot: nothing it writes can replace the snapshot
   CHECK(f.compare.b_pair_exact());
+}
+
+TEST_CASE("Compare B feed: B is not requested while A plays, and the stop requests B's exact frame",
+          "[fast][gui][compare][playback][open]") {
+  TwoFiles f;
+  f.select(0);
+  REQUIRE(spin_until([&] { return f.compare.b_pair_exact(); }, 20s));
+  f.playback.play();
+  REQUIRE(f.playback.playing());
+  const std::int64_t start = f.clock->now;
+  const PlaybackSchedule& schedule = f.playback.schedule();
+  REQUIRE(schedule.size() >= 4);
+  // The first step of playback: SelectionB moved, but B is not decoded for it and the slot holds nothing.
+  f.clock->now = start + schedule.due_ns(1);
+  f.playback.tick();
+  REQUIRE(f.selection.frame_display_index() == schedule.frame(1).display_index);
+  CHECK(f.slot == nullptr);
+  CHECK(f.feed.decoding_frame() == -1);
+  CHECK_FALSE(f.compare.b_pair_exact());
+  QCoreApplication::processEvents();
+  CHECK(f.slot == nullptr);
+
+  f.playback.pause();  // the stop: B's exact frame is requested once
+  REQUIRE(spin_until([&] { return f.compare.b_pair_exact(); }, 20s));
+  REQUIRE(f.slot != nullptr);
+  CHECK(f.slot->picture.id.display_index() == f.selection.frame_display_index());
 }

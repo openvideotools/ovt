@@ -8,6 +8,7 @@
 #include "compare_controller.h"
 #include "models/jobs_model.h"
 #include "picture_decode_feed.h"
+#include "playback_controller.h"
 #ifdef OVT_HAVE_PICTURE_HOST
 #include "picture_host.h"
 #endif
@@ -16,7 +17,8 @@ namespace ovt::app {
 
 CompareFeedB::CompareFeedB(QObject* parent) : QObject(parent), feed_(new PictureDecodeFeed(this)) {
   feed_->setSink([this](const std::shared_ptr<const PictureFrame>& frame) { on_picture(frame); });
-  connect(feed_, &PictureDecodeFeed::errorChanged, this, [this] { on_feed_error(); });
+  connect(feed_, &PictureDecodeFeed::errorChanged, this, [this] { on_feed_state(); });
+  connect(feed_, &PictureDecodeFeed::loadingChanged, this, [this] { on_feed_state(); });
 }
 
 CompareFeedB::~CompareFeedB() = default;
@@ -62,6 +64,26 @@ void CompareFeedB::set_sessions(QObject* sessions) {
 void CompareFeedB::set_jobs(QObject* jobs) {
   feed_->set_jobs(jobs);
   Q_EMIT bindingChanged();
+}
+
+QObject* CompareFeedB::playback() const {
+  return playback_;
+}
+
+void CompareFeedB::set_playback(QObject* playback) {
+  auto* controller = qobject_cast<PlaybackController*>(playback);
+  if (playback_ == controller) {
+    return;
+  }
+  if (playback_ != nullptr) {
+    disconnect(playback_, nullptr, this, nullptr);
+  }
+  playback_ = controller;
+  if (playback_ != nullptr) {
+    connect(playback_, &PlaybackController::playingChanged, this, [this] { refresh(); });
+  }
+  Q_EMIT bindingChanged();
+  refresh();
 }
 
 void CompareFeedB::set_host(QObject* host) {
@@ -113,7 +135,10 @@ void CompareFeedB::refresh() {
       wanted_ = -1;
     } else if (want != held_) {
       put(nullptr, -1);  // not B's frame of the pair: never shown as if it were
-      if (want != wanted_ || (!feed_->loading() && error_.isEmpty())) {
+      if (playback_ != nullptr && playback_->playing()) {
+        decoding_ = -1;  // SPEC-ASSUMPTION(#1493): no B request while playing; the stop requests the exact frame
+        wanted_ = -1;
+      } else if (want != wanted_ || (!feed_->loading() && error_.isEmpty())) {
         wanted_ = want;
         error_.clear();
         decoding_ = want;
@@ -145,8 +170,11 @@ void CompareFeedB::on_picture(const std::shared_ptr<const PictureFrame>& frame) 
   Q_EMIT stateChanged();
 }
 
-void CompareFeedB::on_feed_error() {
-  if (file_.isEmpty() || feed_->error().isEmpty()) {
+// The feed's state changed: when it is idle and the frame being waited for did not arrive, the decode failed (or was
+// cancelled). Keyed on the feed going idle, not on its error text changing, so the same message twice in a row at
+// different frames still ends the "decoding" state.
+void CompareFeedB::on_feed_state() {
+  if (file_.isEmpty() || feed_->loading() || decoding_ < 0 || held_ == decoding_ || feed_->error().isEmpty()) {
     return;
   }
   // A failed decode empties the slot (no last picture is kept) and the message stays until the next success.

@@ -11,6 +11,11 @@
 // empty. CompareController::bPairExact and the "—" in Selection Info B follow it. This feed serves a B file other
 // than A's; a B that shares A's file needs a second decoder instance (WI-2.486d). "Set as B from memory" is not
 // touched: while bSource is not "file" the feed does nothing.
+//
+// SPEC-ASSUMPTION(#1493): the pair-validity rule above is the ruling on #1493 (comment 8049512435), not yet in
+// docs/spec/ (§11.3.2 is amended with WI-2.486c's block). While playback runs B is not requested and the slot stays
+// empty: a late B would not be the exact pair, and a seek per step would cost A frames. WI-2.486d adds B during
+// playback with the "B not in step" marker; stopping requests B's exact frame once.
 
 #ifndef OVT_APP_COMPARE_FEED_B_H
 #define OVT_APP_COMPARE_FEED_B_H
@@ -29,6 +34,7 @@ namespace ovt::app {
 
 class CompareController;
 class JobsModel;
+class PlaybackController;
 class PictureDecodeFeed;
 
 class CompareFeedB : public QObject {
@@ -37,6 +43,8 @@ class CompareFeedB : public QObject {
   Q_PROPERTY(QObject* compare READ compare WRITE set_compare NOTIFY bindingChanged)
   Q_PROPERTY(QObject* sessions READ sessions WRITE set_sessions NOTIFY bindingChanged)
   Q_PROPERTY(QObject* jobs READ jobs WRITE set_jobs NOTIFY bindingChanged)
+  // The PlaybackController: B is not requested while it plays.
+  Q_PROPERTY(QObject* playback READ playback WRITE set_playback NOTIFY bindingChanged)
   // The PictureHost whose slot B this feed fills.
   Q_PROPERTY(QObject* host READ host WRITE set_host NOTIFY bindingChanged)
   // The B display index the slot holds (always SelectionB's, or -1: empty).
@@ -62,6 +70,8 @@ class CompareFeedB : public QObject {
   void set_sessions(QObject* sessions);
   [[nodiscard]] QObject* jobs() const;
   void set_jobs(QObject* jobs);
+  [[nodiscard]] QObject* playback() const;
+  void set_playback(QObject* playback);
   [[nodiscard]] QObject* host() const { return host_; }
   void set_host(QObject* host);
 
@@ -79,13 +89,14 @@ class CompareFeedB : public QObject {
  private:
   void refresh();
   void on_picture(const std::shared_ptr<const PictureFrame>& frame);
-  void on_feed_error();
+  void on_feed_state();
   void put(std::shared_ptr<const PictureFrame> frame, int display_index);
   // (display_index: the B frame the slot now holds, -1 = empty.)
   [[nodiscard]] bool serves_file() const;
 
   QPointer<CompareController> compare_;
   QPointer<QObject> sessions_;
+  QPointer<PlaybackController> playback_;
   QPointer<QObject> host_;
   PictureDecodeFeed* feed_;  // child
   Slot slot_;
