@@ -152,6 +152,7 @@ constexpr std::array<MapEntry, 1> kConfigMap{{{"MI_SIZE", 4}}};
 constexpr int kUvCflPred = 13;
 constexpr int kUvModeInvalid = 14;
 constexpr int kIntraModes = 13;  // YMode < 13 is an intra mode (Av1YMode NEARESTMV = 13)
+constexpr int kCdefUnit = 64;    // luma samples
 constexpr int kCdefSecStrengthCoded3 = 3;
 constexpr int kCdefSecStrength3Means = 4;
 constexpr int kMaxInterpFilter = 3;  // BILINEAR; SWITCHABLE and Unknown never reach a block
@@ -230,13 +231,19 @@ bool contains(const fb::Rect& rect, int x, int y) {
   return x >= rect.x() && x < rect.x() + rect.w() && y >= rect.y() && y < rect.y() + rect.h();
 }
 
-// cdef_level / cdef_strength of the block's 64x64 (§6.8.3); both stay 0 when CDEF is off.
-void cdef_values(const fb::Av1Block& b, const fb::Av1FilterParams* filter, Cell& v) {
+// cdef_level / cdef_strength (§6.8.3); both stay 0 when CDEF is off.
+// SPEC-ASSUMPTION(#1423): libaom's read_cdef() stores the index only in the leaf that covers the origin of its 64x64
+// unit, and inspect shows cdef_strengths[0] for every other leaf and for an all-skip unit (cdef_idx = -1). So a leaf
+// gets its index only when its top-left corner is 64-aligned in both directions; any other leaf stays at index 0.
+// Values libaom carries over from earlier frames are not reproduced.
+void cdef_values(const fb::Av1Block& b, const fb::Rect& rect, const fb::Av1FilterParams* filter, Cell& v) {
   // NOLINTNEXTLINE(bugprone-signed-char-misuse,cert-str34-c): a number (-1 = no CDEF index), not a character
-  const int cdef_idx = b.cdef_idx();
-  if (filter == nullptr || filter->enable_cdef() == 0 || filter->cdef() == nullptr || cdef_idx < 0) {
+  const int coded_idx = b.cdef_idx();
+  if (filter == nullptr || filter->enable_cdef() == 0 || filter->cdef() == nullptr) {
     return;
   }
+  const bool unit_origin = rect.x() % kCdefUnit == 0 && rect.y() % kCdefUnit == 0;
+  const int cdef_idx = unit_origin && coded_idx >= 0 ? coded_idx : 0;
   const auto idx = static_cast<flatbuffers::uoffset_t>(cdef_idx);
   const auto* pri = filter->cdef()->cdef_y_pri_strength();
   const auto* sec = filter->cdef()->cdef_y_sec_strength();
@@ -312,9 +319,12 @@ BlockValues block_values(const fb::FrameAnalysis& fa, const fb::Block& node, con
   if (const auto* filters = b->interp_filter(); filters != nullptr && filters->size() == 2) {
     v.filter = {interp_filter(filters->Get(0)), interp_filter(filters->Get(1))};
   }
-  cdef_values(*b, filter, v);
+  if (node.rect() != nullptr) {
+    cdef_values(*b, *node.rect(), filter, v);
+  }
   if (intra && b->UVMode() == kUvCflPred) {
-    v.cfl_alpha_idx = ((std::abs(b->CflAlphaU()) - 1) << 4) + (std::abs(b->CflAlphaV()) - 1);
+    // SPEC-ASSUMPTION(#1423): libaom's read_cfl_alphas() codes |alpha| - 1 and codes nothing for a zero alpha.
+    v.cfl_alpha_idx = (std::max(std::abs(b->CflAlphaU()) - 1, 0) << 4) + std::max(std::abs(b->CflAlphaV()) - 1, 0);
     v.cfl_alpha_sign = b->cfl_alpha_signs();
   }
   v.delta_q = b->CurrentQIndex();
