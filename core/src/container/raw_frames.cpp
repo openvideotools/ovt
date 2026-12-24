@@ -93,110 +93,197 @@ std::string_view packed_yuv_name(std::string_view format) {
 
 RawFrames::~RawFrames() = default;
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): one flat pass over the Y4M and raw header checks
+namespace {
+
+// Deinterleaves nv12 / nv21 / p010 / ...: one plane of U,V pairs (V,U for nv21) into the U and V planes.
+void split_uv(RawPicture& pic, std::span<const uint8_t> in, bool v_first) {
+  const size_t sb = pic.sample_bytes;
+  const size_t n = static_cast<size_t>(pic.plane_w[1]) * pic.plane_h[1];
+  const std::span<uint8_t> out(pic.storage);
+  const std::span<uint8_t> u = out.subspan(pic.offset[1]);
+  const std::span<uint8_t> v = out.subspan(pic.offset[2]);
+  for (size_t i = 0; i < n; ++i) {
+    const std::span<const uint8_t> pair = in.subspan(i * 2 * sb, 2 * sb);
+    std::memcpy(u.subspan(i * sb, sb).data(), pair.subspan(v_first ? sb : 0, sb).data(), sb);
+    std::memcpy(v.subspan(i * sb, sb).data(), pair.subspan(v_first ? 0 : sb, sb).data(), sb);
+  }
+}
+
+// Copies the frame bytes into the laid-out planes of `pic`.
+void copy_planes(RawPicture& pic, std::span<const uint8_t> in, const PixFmt& pix) {
+  const size_t sb = pic.sample_bytes;
+  const std::span<uint8_t> out(pic.storage);
+  size_t src = 0;
+  const int nplanes = pic.planes();
+  if (pix.interleaved_uv && nplanes == 3) {
+    const size_t luma = static_cast<size_t>(pic.plane_w[0]) * pic.plane_h[0] * sb;
+    std::memcpy(out.data(), in.data(), luma);
+    split_uv(pic, in.subspan(luma), pix.name == "nv21");
+    return;
+  }
+  for (int p = 0; p < nplanes; ++p) {
+    const auto i = static_cast<size_t>(p);
+    const size_t n = static_cast<size_t>(pic.plane_w[i]) * pic.plane_h[i] * sb;
+    std::memcpy(out.subspan(pic.offset[i], n).data(), in.subspan(src, n).data(), n);
+    src += n;
+  }
+}
+
+void swap_bytes(RawPicture& pic) {
+  for (size_t i = 0; i + 1 < pic.storage.size(); i += 2) {
+    std::swap(pic.storage[i], pic.storage[i + 1]);
+  }
+}
+
+// Samples above the coded depth (garbage in the unused high bits) would break the kernels' range assumptions:
+// clamp to 2^bit_depth - 1 and count them.
+void clamp_to_depth(RawPicture& pic) {
+  const unsigned peak = (1U << pic.bit_depth) - 1U;
+  for (size_t i = 0; i + 1 < pic.storage.size(); i += 2) {
+    const unsigned v = pic.storage[i] | (static_cast<unsigned>(pic.storage[i + 1]) << 8U);
+    if (v > peak) {
+      ++pic.clamped_samples;
+      pic.storage[i] = static_cast<uint8_t>(peak & 0xFFU);
+      pic.storage[i + 1] = static_cast<uint8_t>(peak >> 8U);
+    }
+  }
+}
+
+// pXXX keeps the samples in the high bits (MSB-aligned); metrics want them right-aligned.
+void right_align(RawPicture& pic) {
+  const unsigned shift = 16U - pic.bit_depth;
+  for (size_t i = 0; i + 1 < pic.storage.size(); i += 2) {
+    const auto v = static_cast<uint16_t>((pic.storage[i] | (pic.storage[i + 1] << 8U)) >> shift);
+    pic.storage[i] = static_cast<uint8_t>(v & 0xFFU);
+    pic.storage[i + 1] = static_cast<uint8_t>(v >> 8U);
+  }
+}
+
+// True when the Y4M header states no usable rate: no `F` tag (CNT-Y4M-0001) or a zero term.
+bool y4m_rate_assumed(const y4m::File& parsed) {
+  if (parsed.fps_num == 0 || parsed.fps_den == 0) {
+    return true;
+  }
+  return std::any_of(parsed.diagnostics.begin(), parsed.diagnostics.end(),
+                     [](const auto& d) { return d.code == DiagCode::CNT_Y4M_0001; });
+}
+
+}  // namespace
+
+Result<void> RawFrames::load_y4m(const io::RandomAccessFile& file) {
+  using R = Result<void>;
+  auto parsed = y4m::parse(file);
+  if (!parsed) {
+    return R::error(OVT_E_CORRUPT, "not a usable Y4M stream header");
+  }
+  if (parsed->unsupported_colour) {
+    return R::error(OVT_E_UNSUPPORTED, "Y4M colour space `" + parsed->c_value + "` is not supported");
+  }
+  const y4m::ColourSpace& cs = parsed->colour;
+  if (cs.chroma_format > 3) {
+    return R::error(OVT_E_UNSUPPORTED, "Y4M 4:1:1 has no planar picture mapping");
+  }
+  auto pix = parse_pix_fmt(cs.pix_fmt);
+  if (!pix) {
+    return R::error(OVT_E_UNSUPPORTED, "Y4M pix_fmt `" + cs.pix_fmt + "` is not supported");
+  }
+  pix_ = *pix;
+  frame_bytes_ = parsed->frame_bytes;
+  y4m_offsets_.reserve(parsed->frames.size());
+  for (const auto& fr : parsed->frames) {
+    y4m_offsets_.push_back(fr.data_offset);
+  }
+  info_.y4m = true;
+  info_.width = parsed->width;
+  info_.height = parsed->height;
+  // F0:1 or F1:0 would give a NaN / infinite pts: use the 25:1 default of §8.6.5 instead, as for a missing F.
+  info_.rate_assumed = y4m_rate_assumed(*parsed);
+  const bool rate_ok = parsed->fps_num != 0 && parsed->fps_den != 0;
+  info_.fps_num = rate_ok ? parsed->fps_num : 25;
+  info_.fps_den = rate_ok ? parsed->fps_den : 1;
+  info_.frame_count = parsed->frames.size();
+  info_.full_range = parsed->full_range;
+  info_.chroma_siting = cs.siting;
+  info_.colour_known = false;  // Y4M carries no primaries / transfer / matrix
+  return R::ok();
+}
+
+Result<void> RawFrames::load_raw(const io::RandomAccessFile& file, std::string_view explicit_format,
+                                 const Overrides& overrides) {
+  using R = Result<void>;
+  Resolution res = resolve(file, explicit_format, overrides);
+  if (!res.format) {
+    if (const std::string_view packed = packed_yuv_name(explicit_format); !packed.empty()) {
+      return R::error(OVT_E_UNSUPPORTED, "packed pix_fmt `" + std::string(packed) +
+                                             "` is not supported by the metrics raw reader (planar and "
+                                             "semi-planar YUV, gray only)");
+    }
+    std::string msg = "raw format undetermined";
+    if (!res.diagnostics.empty()) {
+      msg += ": " + res.diagnostics.front().message;
+    }
+    return R::error(res.status == OVT_OK ? OVT_E_INVALID_ARG : res.status, std::move(msg));
+  }
+  const RawFormat& f = *res.format;
+  pix_ = f.pix;
+  raw_base_ = f.header_bytes;
+  frame_bytes_ = f.frame_bytes;
+  info_.width = f.width;
+  info_.height = f.height;
+  info_.fps_num = f.fps_num;
+  info_.fps_den = f.fps_den;
+  info_.rate_assumed = !f.fps_given;
+  info_.frame_count = frame_count_of(f, file.size());
+  if (f.color.present) {
+    info_.colour_known = true;
+    info_.primaries = f.color.primaries;
+    info_.transfer = f.color.transfer;
+    info_.matrix = f.color.matrix;
+    info_.full_range = f.color.full_range;
+  }
+  return R::ok();
+}
+
+Result<void> RawFrames::check_layout() {
+  using R = Result<void>;
+  if (pix_.layout == PixLayout::PackedRgb || pix_.layout == PixLayout::PlanarRgb) {
+    return R::error(OVT_E_UNSUPPORTED, "pix_fmt `" + pix_.name + "` is RGB; metrics read planar YUV or gray");
+  }
+  if (pix_.chroma_format > 3) {
+    return R::error(OVT_E_UNSUPPORTED, "pix_fmt `" + pix_.name + "` has no planar picture mapping");
+  }
+  if (frame_bytes_ == 0) {
+    return R::error(OVT_E_INVALID_ARG, "frame size is zero");
+  }
+  // The planes laid out by picture() must not need more bytes than a frame holds (untrusted geometry).
+  RawPicture probe;
+  probe.chroma_format = pix_.chroma_format;
+  probe.sample_bytes = pix_.bytes_per_sample;
+  const size_t need = layout_bytes(probe, info_.width, info_.height, pix_.sub_x == 0 ? 1 : pix_.sub_x,
+                                   pix_.sub_y == 0 ? 1 : pix_.sub_y);
+  if (need > frame_bytes_) {
+    return R::error(OVT_E_CORRUPT, "picture planes need more bytes than a frame holds");
+  }
+  info_.chroma_format = pix_.chroma_format;
+  info_.bit_depth = pix_.bit_depth;
+  info_.sample_bytes = pix_.bytes_per_sample;
+  info_.pix_fmt = pix_.name;
+  return R::ok();
+}
+
 Result<std::unique_ptr<RawFrames>> RawFrames::open(const io::RandomAccessFile& file, std::string_view explicit_format,
                                                    const Overrides& overrides) {
   using R = Result<std::unique_ptr<RawFrames>>;
   try {
     auto out = std::unique_ptr<RawFrames>(new RawFrames());
     out->file_ = &file;
-    RawFramesInfo& info = out->info_;
-    if (is_y4m(file)) {
-      auto parsed = y4m::parse(file);
-      if (!parsed) {
-        return R::error(OVT_E_CORRUPT, "not a usable Y4M stream header");
-      }
-      if (parsed->unsupported_colour) {
-        return R::error(OVT_E_UNSUPPORTED, "Y4M colour space `" + parsed->c_value + "` is not supported");
-      }
-      const y4m::ColourSpace& cs = parsed->colour;
-      if (cs.chroma_format > 3) {
-        return R::error(OVT_E_UNSUPPORTED, "Y4M 4:1:1 has no planar picture mapping");
-      }
-      auto pix = parse_pix_fmt(cs.pix_fmt);
-      if (!pix) {
-        return R::error(OVT_E_UNSUPPORTED, "Y4M pix_fmt `" + cs.pix_fmt + "` is not supported");
-      }
-      out->pix_ = *pix;
-      out->frame_bytes_ = parsed->frame_bytes;
-      out->y4m_offsets_.reserve(parsed->frames.size());
-      for (const auto& fr : parsed->frames) {
-        out->y4m_offsets_.push_back(fr.data_offset);
-      }
-      info.y4m = true;
-      info.width = parsed->width;
-      info.height = parsed->height;
-      // A header with F0:1 or F1:0 would give a NaN / infinite pts: use the 25:1 default of §8.6.5 instead.
-      const bool rate_ok = parsed->fps_num != 0 && parsed->fps_den != 0;
-      info.rate_assumed = !rate_ok;
-      for (const auto& d : parsed->diagnostics) {
-        if (d.code == DiagCode::CNT_Y4M_0001) {  // header without an `F` tag
-          info.rate_assumed = true;
-        }
-      }
-      info.fps_num = rate_ok ? parsed->fps_num : 25;
-      info.fps_den = rate_ok ? parsed->fps_den : 1;
-      info.frame_count = parsed->frames.size();
-      info.full_range = parsed->full_range;
-      info.chroma_siting = cs.siting;
-      info.colour_known = false;  // Y4M carries no primaries / transfer / matrix
-    } else {
-      Resolution res = resolve(file, explicit_format, overrides);
-      if (!res.format) {
-        if (const std::string_view packed = packed_yuv_name(explicit_format); !packed.empty()) {
-          return R::error(OVT_E_UNSUPPORTED, "packed pix_fmt `" + std::string(packed) +
-                                                 "` is not supported by the metrics raw reader (planar and "
-                                                 "semi-planar YUV, gray only)");
-        }
-        std::string msg = "raw format undetermined";
-        if (!res.diagnostics.empty()) {
-          msg += ": " + res.diagnostics.front().message;
-        }
-        return R::error(res.status == OVT_OK ? OVT_E_INVALID_ARG : res.status, std::move(msg));
-      }
-      const RawFormat& f = *res.format;
-      out->pix_ = f.pix;
-      out->raw_base_ = f.header_bytes;
-      out->frame_bytes_ = f.frame_bytes;
-      info.width = f.width;
-      info.height = f.height;
-      info.fps_num = f.fps_num;
-      info.fps_den = f.fps_den;
-      info.rate_assumed = !f.fps_given;
-      info.frame_count = frame_count_of(f, file.size());
-      if (f.color.present) {
-        info.colour_known = true;
-        info.primaries = f.color.primaries;
-        info.transfer = f.color.transfer;
-        info.matrix = f.color.matrix;
-        info.full_range = f.color.full_range;
-      }
+    Result<void> st = is_y4m(file) ? out->load_y4m(file) : out->load_raw(file, explicit_format, overrides);
+    if (st) {
+      st = out->check_layout();
     }
-    const PixFmt& pix = out->pix_;
-    if (pix.layout == PixLayout::PackedRgb || pix.layout == PixLayout::PlanarRgb) {
-      return R::error(OVT_E_UNSUPPORTED, "pix_fmt `" + pix.name + "` is RGB; metrics read planar YUV or gray");
+    if (!st) {
+      return R::error(st.status(), st.message());
     }
-    if (pix.chroma_format > 3) {
-      return R::error(OVT_E_UNSUPPORTED, "pix_fmt `" + pix.name + "` has no planar picture mapping");
-    }
-    if (out->frame_bytes_ == 0) {
-      return R::error(OVT_E_INVALID_ARG, "frame size is zero");
-    }
-    {
-      // The planes laid out below must not need more bytes than a frame holds (untrusted geometry).
-      RawPicture probe;
-      probe.chroma_format = pix.chroma_format;
-      probe.sample_bytes = pix.bytes_per_sample;
-      const size_t need =
-          layout_bytes(probe, info.width, info.height, pix.sub_x == 0 ? 1 : pix.sub_x, pix.sub_y == 0 ? 1 : pix.sub_y);
-      if (need > out->frame_bytes_) {
-        return R::error(OVT_E_CORRUPT, "picture planes need more bytes than a frame holds");
-      }
-    }
-    info.chroma_format = pix.chroma_format;
-    info.bit_depth = pix.bit_depth;
-    info.sample_bytes = pix.bytes_per_sample;
-    info.pix_fmt = pix.name;
     return R::ok(std::move(out));
   } catch (const io::IoError& e) {
     return R::error(OVT_E_IO, e.what());
@@ -205,7 +292,6 @@ Result<std::unique_ptr<RawFrames>> RawFrames::open(const io::RandomAccessFile& f
   }
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): read, copy planes, then the per-layout sample fix-ups
 Result<RawPicture> RawFrames::picture(uint64_t index) const {
   using R = Result<RawPicture>;
   if (index >= info_.frame_count) {
@@ -225,61 +311,16 @@ Result<RawPicture> RawFrames::picture(uint64_t index) const {
     if (pic.storage.size() > bytes.size()) {
       return R::error(OVT_E_CORRUPT, "picture planes need more bytes than a frame holds");
     }
-    const size_t sb = pic.sample_bytes;
-    const bool swap = sb == 2 && !pix_.little_endian;
-    size_t src = 0;
-    const int nplanes = pic.planes();
-    const size_t luma = static_cast<size_t>(pic.plane_w[0]) * pic.plane_h[0] * sb;
-    const std::span<const uint8_t> in(bytes);
-    const std::span<uint8_t> out(pic.storage);
-    std::memcpy(out.data(), in.data(), luma);
-    src = luma;
-    if (pix_.interleaved_uv && nplanes == 3) {
-      // nv12 / nv21 / p010 / ...: one plane of U,V pairs (V,U for nv21).
-      const bool v_first = pix_.name == "nv21";
-      const size_t cw = pic.plane_w[1];
-      const size_t ch = pic.plane_h[1];
-      const std::span<uint8_t> u = out.subspan(pic.offset[1]);
-      const std::span<uint8_t> v = out.subspan(pic.offset[2]);
-      for (size_t i = 0; i < cw * ch; ++i) {
-        const std::span<const uint8_t> pair = in.subspan(src + i * 2 * sb, 2 * sb);
-        std::memcpy(u.subspan(i * sb, sb).data(), pair.subspan(v_first ? sb : 0, sb).data(), sb);
-        std::memcpy(v.subspan(i * sb, sb).data(), pair.subspan(v_first ? 0 : sb, sb).data(), sb);
-      }
-    } else {
-      for (int p = 1; p < nplanes; ++p) {
-        const size_t n =
-            static_cast<size_t>(pic.plane_w[static_cast<size_t>(p)]) * pic.plane_h[static_cast<size_t>(p)] * sb;
-        std::memcpy(out.subspan(pic.offset[static_cast<size_t>(p)], n).data(), in.subspan(src, n).data(), n);
-        src += n;
-      }
+    copy_planes(pic, bytes, pix_);
+    const bool wide = pic.sample_bytes == 2 && pic.bit_depth < 16;
+    if (pic.sample_bytes == 2 && !pix_.little_endian) {
+      swap_bytes(pic);
     }
-    if (swap) {
-      for (size_t i = 0; i + 1 < pic.storage.size(); i += 2) {
-        std::swap(pic.storage[i], pic.storage[i + 1]);
-      }
+    if (wide && pix_.layout != PixLayout::SemiPlanar) {
+      clamp_to_depth(pic);
     }
-    if (pix_.layout != PixLayout::SemiPlanar && sb == 2 && pic.bit_depth < 16) {
-      // Samples above the coded depth (garbage in the unused high bits) would break the kernels' range
-      // assumptions: clamp to 2^bit_depth - 1.
-      const unsigned peak = (1U << pic.bit_depth) - 1U;
-      for (size_t i = 0; i + 1 < pic.storage.size(); i += 2) {
-        const unsigned v = pic.storage[i] | (static_cast<unsigned>(pic.storage[i + 1]) << 8U);
-        if (v > peak) {
-          ++pic.clamped_samples;
-          pic.storage[i] = static_cast<uint8_t>(peak & 0xFFU);
-          pic.storage[i + 1] = static_cast<uint8_t>(peak >> 8U);
-        }
-      }
-    }
-    if (pix_.layout == PixLayout::SemiPlanar && sb == 2 && pic.bit_depth < 16) {
-      // pXXX keeps the samples in the high bits (MSB-aligned); metrics want them right-aligned.
-      const unsigned shift = 16U - pic.bit_depth;
-      for (size_t i = 0; i + 1 < pic.storage.size(); i += 2) {
-        const auto v = static_cast<uint16_t>((pic.storage[i] | (pic.storage[i + 1] << 8U)) >> shift);
-        pic.storage[i] = static_cast<uint8_t>(v & 0xFFU);
-        pic.storage[i + 1] = static_cast<uint8_t>(v >> 8U);
-      }
+    if (wide && pix_.layout == PixLayout::SemiPlanar) {
+      right_align(pic);
     }
     return R::ok(std::move(pic));
   } catch (const io::IoError& e) {

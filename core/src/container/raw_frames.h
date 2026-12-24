@@ -101,6 +101,11 @@ class RawFrames {
  private:
   RawFrames() = default;
 
+  // The steps of open(): read the Y4M header or resolve the raw format, then check the plane layout.
+  Result<void> load_y4m(const io::RandomAccessFile& file);
+  Result<void> load_raw(const io::RandomAccessFile& file, std::string_view explicit_format, const Overrides& overrides);
+  Result<void> check_layout();
+
   const io::RandomAccessFile* file_ = nullptr;
   RawFramesInfo info_;
   PixFmt pix_;
