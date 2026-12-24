@@ -281,7 +281,7 @@ TEST_CASE("Display density: an embedded child window is fitted to its parent", "
   CHECK_FALSE(ovt::app::fitToParent(&child));  // already fitted
 }
 
-TEST_CASE("Display density: an embedded window takes the key focus nobody has", "[display_density]") {
+TEST_CASE("Display density: an embedded window takes the key focus nobody has", "[display_density][fast]") {
   app();
   QWindow parent;
   parent.resize(static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
@@ -327,7 +327,7 @@ class DyingWindow final : public QQuickView {
 }  // namespace
 
 TEST_CASE("Display density: a deleted view window no longer reports focus changes to the application",
-          "[display_density]") {
+          "[display_density][fast]") {
   app();
   ovt::app::watchDevicePixelRatio();
   auto* parent = new QWindow;  // NOLINT(cppcoreguidelines-owning-memory): deleteLater() below
@@ -368,7 +368,7 @@ TEST_CASE("Display density: a deleted view window no longer reports focus change
   CHECK(QGuiApplication::focusWindow() == nullptr);
 }
 
-TEST_CASE("Display density: a shifted symbol reaches a shortcut of that symbol", "[display_density]") {
+TEST_CASE("Display density: a shifted symbol reaches a shortcut of that symbol", "[display_density][fast]") {
   app();
   QQmlEngine engine;
   QQmlComponent component(&engine);
