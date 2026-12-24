@@ -290,11 +290,11 @@ def field_value(text: str, conv: str = "auto") -> Any:
     """One oracle field value in the §8.9.2 rule-3 form: integers as integers, fixed point as the raw integer
     (``fixed16`` = 16.16, ``fixed8`` = 8.8), hex as integers (``hex``), byte blobs as lowercase hex
     (``blob``; GPAC writes ``data:application/octet-string,<HEX>``), booleans 0/1, the rest as strings."""
-    # Trailing spaces are part of a four-character code (`qt  `, `url `), so only line ends and leading blanks go;
-    # a value that is not exactly four characters is still stripped (oracles pad some columns).
-    text = text.lstrip(" \t").rstrip("\r\n\t")
-    if len(text) != 4:
-        text = text.rstrip(" ")
+    # Trailing spaces are part of a four-character code (`qt  `, `url `): the string results below keep them for a
+    # value of exactly four characters; every numeric conversion works on the stripped text (#1446).
+    unpadded = text.lstrip(" \t").rstrip("\r\n\t")
+    as_string = unpadded if len(unpadded) == 4 else unpadded.rstrip(" ")
+    text = text.strip()
     if conv in ("fixed16", "fixed8"):
         if not FIXED_RE.match(text):
             raise NormalizeError(f"{text!r} is not a fixed-point number")
@@ -309,7 +309,7 @@ def field_value(text: str, conv: str = "auto") -> Any:
     if conv == "minus1":
         return to_int(text, "value") - 1
     if conv == "str":
-        return text
+        return as_string
     if conv == "mp4time":
         # mp4ff prints the 1904-based seconds of mvhd/tkhd/mdhd as UTC ISO 8601 and every value before 1970 as "0"
         # (timeStr in mp4ff mp4/mvhd.go), so "0" is not a value: None drops the field.
@@ -328,7 +328,7 @@ def field_value(text: str, conv: str = "auto") -> Any:
         return text.rsplit(",", 1)[-1].lower()
     if text in ("true", "false"):
         return int(text == "true")
-    return text
+    return as_string
 
 
 def map_fields(raw: Iterable[tuple[str, str]], spec: dict[str, Any], keep_unmapped: bool = False) -> dict[str, Any]:

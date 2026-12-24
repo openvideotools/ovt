@@ -232,3 +232,7 @@ def test_box_the_oracle_prints_without_fields_compares_nothing(tmp_path: Path) -
     golden[3]["fields"] = {}
     code, out, err = boxes_run(tmp_path, golden, known(tmp_path))
     assert code == 0 and out[3]["fields"] == {} and "differs" not in err
+    ovt = [{"path": "moov/udta/©swr", "offset": 8, "size": 24, "header_length": 8, "fields": [{"text": "Lavf"}]}]
+    rules = btd.Rules(known(tmp_path), "mp4box-diso", "x")
+    out, count = btd.align_boxes([{"path": "moov/udta/©swr", "size": 24}], ovt, rules, False)
+    assert out[0]["fields"] == {} and count.no_fields == ["moov/udta/©swr"] and not count.differ

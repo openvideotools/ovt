@@ -699,3 +699,6 @@ def test_fourcc_values_keep_their_trailing_spaces() -> None:
     assert canon.field_value(" url \n") == "url "
     assert canon.field_value("VideoHandler  ") == "VideoHandler"
     assert canon.field_value(" 42 ") == 42
+    assert canon.field_value("123 ") == 123  # four characters, but a number: converted on the stripped text
+    assert canon.field_value("0x1f") == 31
+    assert canon.field_value("abc ", "str") == "abc "
