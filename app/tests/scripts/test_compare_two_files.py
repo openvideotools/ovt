@@ -35,10 +35,12 @@ B_CLIP = CLIPS / "hevc.mp4"
 MODES = {1: "Side by side", 2: "Split V", 3: "Split H", 4: "Overlay", 5: "Difference", 6: "Flicker"}
 
 
-def _until(studio: Studio, name: str, expected: object, seconds: float = 20.0) -> bool:
+def _until(studio: Studio, name: str, expected: object, seconds: float = 20.0, idle: bool = True) -> bool:
+    """Polls a property; ``idle=False`` for Flicker, whose timer keeps the window rendering (wait-idle never ends)."""
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
-        studio.wait_idle()
+        if idle:
+            studio.wait_idle()
         if studio.get(name) == expected:
             return True
         time.sleep(0.05)
@@ -76,9 +78,9 @@ def _shot(studio: Studio, path: Path) -> object:
     return pix
 
 
-def _exact(studio: Studio) -> None:
+def _exact(studio: Studio, idle: bool = True) -> None:
     """The pair is exact: B's frame of SelectionB is in slot B."""
-    assert _until(studio, "compareController.bPairExact", True), "slot B never held B's frame of the pair"
+    assert _until(studio, "compareController.bPairExact", True, idle=idle), "slot B never held B's frame of the pair"
     held = studio.get("compareFeedB.heldFrame")
     assert held == studio.get("compareController.bFrameIndex")
     assert held >= 0
@@ -104,12 +106,13 @@ def test_every_mode_shows_b_and_follows_a_step(two_files: Studio, tmp_path: Path
     for mode, name in MODES.items():
         studio.key("C")
         assert studio.get("compareController.mode") == mode, name
-        _exact(studio)
+        idle = mode != 6  # Flicker's timer re-renders for ever
+        _exact(studio, idle)
         if mode != 6:  # Flicker alternates A and B on a timer: its window is whichever phase the grab caught
             shot = _shot(studio, tmp_path / f"mode{mode}.png")
             assert (shot != single).any(), f"{name}: the window is the Single window, B did not reach the screen"
         studio.key("Right")  # a step: B's frame follows A's, the pair is exact again
-        _exact(studio)
+        _exact(studio, idle)
         assert studio.get("compareFeedB.heldFrame") == studio.get("Selection.frameDisplayIndex")
         studio.key("Left")
-        _exact(studio)
+        _exact(studio, idle)
