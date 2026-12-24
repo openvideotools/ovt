@@ -64,6 +64,18 @@ def test_open_registers_the_file(window: Studio) -> None:
     window.wait_idle()
 
 
+def test_a_file_the_core_cannot_index_is_reported_and_the_app_stays_up(window: Studio) -> None:
+    """The real core refuses a non-media file (GUI-PROJ-0003). The job's end is reported at once, so the error can
+    arrive inside the ``open`` command or just after it; either way it is the project's diagnostic."""
+    try:
+        window.open(REPO / "VERSION")
+    except IpcError as err:
+        assert "GUI-PROJ-0003" in str(err)
+    window.wait_idle()
+    assert window.get("Project.diagnosticCode") == "GUI-PROJ-0003"
+    assert window.get("JobsModel.activeCount") == 0  # the app still answers
+
+
 def test_click_opens_the_jobs_popover(window: Studio) -> None:
     assert window.get("jobsPopover.opened") is False
     window.click("jobsButton")
