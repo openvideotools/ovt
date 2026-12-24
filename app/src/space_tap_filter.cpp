@@ -9,6 +9,7 @@
 #include <QQuickItem>
 #include <QQuickWindow>
 
+#include <array>
 #include <cstring>
 
 namespace ovt::app {
@@ -51,7 +52,7 @@ bool SpaceTapFilter::focus_keeps_space() const {
   if ((item->flags() & QQuickItem::ItemAcceptsInputMethod) != 0) {
     return true;  // a text input
   }
-  static constexpr const char* kKeepers[] = {"QQuickAbstractButton", "QQuickComboBox", "QQuickSpinBox"};
+  static constexpr std::array<const char*, 3> kKeepers = {{"QQuickAbstractButton", "QQuickComboBox", "QQuickSpinBox"}};
   for (const QMetaObject* meta = item->metaObject(); meta != nullptr; meta = meta->superClass()) {
     for (const char* keeper : kKeepers) {
       if (std::strcmp(meta->className(), keeper) == 0) {
