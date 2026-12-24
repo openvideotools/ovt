@@ -47,6 +47,7 @@ add_executable(
   obu_test.cpp
   probe_test.cpp
   psi_test.cpp
+  raw_frames_test.cpp
   rawyuv_test.cpp
   registry_gen_test.cpp
   registry_lookup_test.cpp

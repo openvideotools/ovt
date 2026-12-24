@@ -35,7 +35,19 @@ TestCase {
     MainToolBar {
         id: toolBar
 
+        actions: actions
         width: 1200
+    }
+
+    Component {
+        id: hexComponent
+
+        HexPanel {
+            width: 800
+            height: 300
+            streamIndex: StreamSessions.activeIndex
+            shellActions: actions
+        }
     }
 
     Component {
@@ -320,6 +332,39 @@ TestCase {
         compare(FrameNavigator.position, 5)
     }
 
+    // The Container panel's field table claims ← / → the same way: they open and close the active field (WI-1.460).
+    function test_containerFieldTableArrowsDoNotStep() {
+        const panel = createTemporaryObject(containerComponent, testCase, { height: 700 })
+        verify(panel !== null)
+        tryCompare(panel.boxes, "state", "ready")
+        // Step first: a frame selection makes the box holding its bytes current, which would replace tkhd's fields.
+        verify(FrameNavigator.goToPosition(4))
+        verify(panel.boxes.selectByPath("moov/trak/tkhd", "test"))
+        verify(panel.boxes.fields.fieldCount > 0)
+        const fields = panel.boxes.fields
+        let field = null
+        for (let r = 0; r < fields.rowCount() && field === null; ++r) {
+            if (fields.hasChildren(fields.index(r, 0)))
+                field = fields.index(r, 0)
+        }
+        verify(field !== null, "tkhd has a field with children")
+        tryVerify(function () { return panel.fieldTree.rowAtIndex(field) >= 0 })
+        const row = panel.fieldTree.rowAtIndex(field)
+        panel.fieldTree.activeRow = row
+        panel.fieldTree.forceActiveFocus()
+        tryVerify(function () { return panel.fieldTree.activeFocus })
+        verify(!panel.fieldTree.isExpanded(row))
+        keyClick(Qt.Key_Right)
+        tryVerify(function () { return panel.fieldTree.isExpanded(row) })
+        keyClick(Qt.Key_Left)
+        tryVerify(function () { return !panel.fieldTree.isExpanded(row) })
+        compare(FrameNavigator.position, 4)
+        // With no active field the key is the window's again.
+        panel.fieldTree.activeRow = -1
+        keyClick(Qt.Key_Right)
+        compare(FrameNavigator.position, 5)
+    }
+
     function test_syntaxTreeArrowsExpandAndCollapse() {
         const panel = createTemporaryObject(syntaxComponent, testCase)
         verify(panel !== null)
@@ -362,5 +407,109 @@ TestCase {
         compare(OverlayModes.mode, 2)
         keyClick(Qt.Key_F1)
         compare(OverlayModes.mode, 1)
+    }
+
+    // WI-1.469b: the decode / display order is one setting: the O key, the toolbar's Dec/Disp button, View ▸ Order and the
+    // Timeline's combo all drive and show the same StreamIndexModel.displayOrder, and Selection follows it.
+    function test_orderIsOneSetting() {
+        const index = StreamSessions.activeIndex
+        const button = findByName(toolBar, "orderButton")
+        const timeline = createTemporaryObject(timelineComponent, testCase)
+        const combo = findByName(timeline, "orderBox")
+        verify(button && timeline)
+        verify(button.enabled)
+        verify(actions.isEnabled("view.order"))
+        verify(!index.displayOrder)
+        verify(!button.checked)
+        verify(FrameNavigator.goToPosition(3))
+        const frame = Selection.frameDecodeIndex
+        keyClick(Qt.Key_O)
+        verify(index.displayOrder)
+        verify(FrameNavigator.displayOrder)
+        verify(Selection.displayOrder)
+        verify(button.checked)
+        compare(Selection.frameDecodeIndex, frame)  // the selected frame stays selected
+        compare(FrameNavigator.position, index.positionOf(frame))
+        if (combo)
+            compare(combo.currentIndex, 1)
+        button.clicked()
+        verify(!index.displayOrder)
+        verify(!Selection.displayOrder)
+        verify(!button.checked)
+        actions.trigger("view.order")
+        verify(index.displayOrder)
+        verify(actions.isChecked("view.order"))
+        // The Timeline's own combo sets the same thing.
+        index.displayOrder = false
+        verify(!FrameNavigator.displayOrder)
+        verify(!Selection.displayOrder)
+        verify(!button.checked)
+        Project.closeAll()
+        tryVerify(function () { return !FrameNavigator.available })
+        verify(!button.enabled)
+        verify(!actions.isEnabled("view.order"))
+    }
+
+    // The toolbar's zoom, plane, overlay and compare controls trigger the actions the menus and keys do and show the
+    // state of the main Picture panel.
+    function test_toolbarFitsTheDefaultWindow() {
+        // The Jobs button sits at the right end; Main.qml's default window is 1280 px wide and must still hold the
+        // whole bar (the Play/Pause button of WI-1.470 comes next, so keep it well below that).
+        verify(toolBar.implicitWidth > 0, "toolbar has no width")
+        verify(toolBar.implicitWidth <= 1280, "toolbar implicitWidth " + toolBar.implicitWidth)
+    }
+
+    function test_toolbarPictureControls() {
+        const panel = createTemporaryObject(pictureComponent, testCase)
+        verify(panel !== null)
+        const plane = findByName(toolBar, "planeCombo")
+        const overlay = findByName(toolBar, "overlayModeCombo")
+        const compareBox = findByName(toolBar, "toolbarCompareCombo")
+        const zoomIn = findByName(toolBar, "zoomInButton")
+        verify(plane && overlay && compareBox && zoomIn)
+        verify(plane.enabled && overlay.enabled && compareBox.enabled && zoomIn.enabled)
+        compare(plane.currentIndex, 0)
+        // The combos are the actions: the plane keys and the combo agree.
+        keyClick(Qt.Key_3)
+        compare(panel.controller.planeMode, 2)
+        compare(plane.currentIndex, 2)
+        plane.activated(4)
+        compare(panel.controller.planeMode, 4)
+        compare(plane.currentIndex, 4)
+        plane.activated(0)
+        // Overlay mode F1–F12.
+        overlay.activated(4)
+        compare(OverlayModes.mode, 5)
+        compare(overlay.currentIndex, 4)
+        overlay.activated(0)
+        compare(OverlayModes.mode, 1)
+        // Zoom buttons.
+        const before = panel.controller.zoom
+        zoomIn.clicked()
+        verify(panel.controller.zoom !== before || panel.controller.hasPicture === false)
+        // Compare: the state is the panel's.
+        compare(compareBox.currentIndex, panel.compare.mode)
+        compareBox.activated(0)
+        compare(panel.compare.mode, 0)
+        Project.closeAll()
+        tryVerify(function () { return !plane.enabled })
+        verify(!overlay.enabled && !compareBox.enabled && !zoomIn.enabled)
+    }
+
+    // Ctrl+F in the Hex panel focuses its search field when the panel has the focus (FR-GUI-014), also while the table
+    // inside holds it.
+    function test_ctrlFFocusesTheHexSearch() {
+        const panel = createTemporaryObject(hexComponent, testCase)
+        verify(panel !== null)
+        const table = findByName(panel, "hexTable")
+        const field = findByName(panel, "hexFind")
+        verify(table && field)
+        verify(actions.isEnabled("edit.find"))
+        table.forceActiveFocus()
+        tryVerify(function () { return table.activeFocus })
+        verify(!field.activeFocus)
+        keyClick(Qt.Key_F, Qt.ControlModifier)
+        tryVerify(function () { return field.activeFocus })
+        compare(FrameNavigator.position, -1)  // nothing else happened
     }
 }

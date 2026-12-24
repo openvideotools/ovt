@@ -70,8 +70,8 @@ void pq_inverse_eotf_plane_scalar(const float* in, float* out, size_t n) noexcep
 [[nodiscard]] double pu21_encode(double nits) noexcept;
 void pu21_plane(const float* in, float* out, size_t n) noexcept;
 void pu21_plane_scalar(const float* in, float* out, size_t n) noexcept;
-// SPEC-ASSUMPTION(#1313): the PU21-PSNR/SSIM peak P_pu is 256, the literal of gfxdisp/pu21 pu21_metric.m
-// (§9.2.5 (e) says V(100)); WI-4.301 records it as "peak": 256 and uses it for the SSIM C1/C2.
+// The PU21-PSNR/SSIM peak P_pu is 256, the literal of gfxdisp/pu21 pu21_metric.m (§9.2.5 (e), #1313); WI-4.301
+// records it as "peak": 256 and uses it for the SSIM C1/C2.
 inline constexpr double kPu21PsnrPeak = 256.0;
 
 // ---- (b), (d) matrices (matrices.cpp) ---------------------------------------------------------------------
@@ -96,8 +96,8 @@ struct CodePlanes {
   uint8_t sample_bytes = 1;
   uint8_t matrix = 1;  // 0, 1 or 9
   bool full_range = false;
-  bool float_rgb = false;  // float32 R'G'B' planes (zimg order R, G, B) in [0,1] from zimg (matrix outside 0/1/9,
-                           // #1314); matrix ignored
+  bool float_rgb = false;  // float32 G'B'R' planes (matrix-0 order, as the pipeline stores zimg's RGB output) in
+                           // [0,1] from zimg (matrix outside 0/1/9, #1314); matrix ignored
 };
 
 // (a) + (b): code values → R'G'B' ∈ [0,1] (clamped, as for every RGB-like domain), written as three tightly packed
@@ -156,7 +156,7 @@ struct DisplayModelInput {
 // "VQ-HDR-0001" when the preset is auto, no peak_nits is given, the signalled transfer is 2 and the transfer was not
 // assumed explicitly; OVT_E_INVALID_ARG for an unknown preset or black_nits >= peak_nits. A named preset whose EOTF
 // family differs from the stream's appends a VQ-HDR-0003 warning to `notes`.
-// SPEC-ASSUMPTION(#1314): parameters only from presets, overrides on every preset, γ from the resolved Lw.
+// Parameters come only from presets, overrides apply on every preset, γ from the resolved Lw (§9.2.5, #1314).
 [[nodiscard]] Result<DisplayModel> resolve_display_model(const DisplayModelInput& in,
                                                          std::vector<NormalizationNote>* notes);
 
@@ -173,9 +173,9 @@ void write_resolved_display_model(nlohmann::json& resolved, const DisplayModel& 
 
 // Converts a 4:4:4 code-value picture with colour description `color` into `domain` (LinearLight, PU21 or ICtCp)
 // using the display model. The three float planes are written to `out` (resized), width·height samples each.
-// SPEC-ASSUMPTION(#1314): the EOTF is the one of `color.transfer`; the model supplies Lw, Lb and γ.
+// The EOTF is the one of `color.transfer`; the model supplies Lw, Lb and γ (§9.2.5, #1314).
 // OVT_E_UNSUPPORTED for ModelRGB (per model, §9.6.4) and for a matrix, transfer or (ICtCp) primaries the own kernels
-// do not cover; the pipeline's RGB plan (WI-3.303b) avoids those.
+// do not cover; the pipeline's RGB plan avoids those.
 [[nodiscard]] Result<void> convert_to_domain(const CodePlanes& in, const ovt_ColorDescription& color, uint8_t domain,
                                              const DisplayModel& model, std::array<std::vector<float>, 3>& out);
 

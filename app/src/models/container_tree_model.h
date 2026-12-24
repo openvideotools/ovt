@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "models/field_table_model.h"
+#include "models/fragment_model.h"
 #include "models/hex_model.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
@@ -54,6 +55,8 @@ class ContainerSource {
   // A copy of the current ContainerTree FlatBuffer; empty when there is none.
   [[nodiscard]] virtual std::vector<std::uint8_t> tree() = 0;
   virtual ovt_status expand(std::uint64_t box_offset) = 0;
+  // The FragmentTimeline FlatBuffer of one track (ovt_container_fragments); empty when there is none.
+  [[nodiscard]] virtual std::vector<std::uint8_t> fragments(int /*track_index*/) { return {}; }
 };
 
 // The one guard over a session's ovt_Container (§12.3.1 rule 4; #1268 review). The core serialises its own calls, but
@@ -65,6 +68,7 @@ class ContainerGuard final : public ContainerSource, public ByteSource {
   explicit ContainerGuard(ovt_Container* container) : container_(container) {}
   [[nodiscard]] std::vector<std::uint8_t> tree() override;
   ovt_status expand(std::uint64_t box_offset) override;
+  [[nodiscard]] std::vector<std::uint8_t> fragments(int track_index) override;
   [[nodiscard]] std::uint64_t size() const override;
   [[nodiscard]] std::size_t read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const override;
   // For another caller of ovt_container_tree (File ▸ Export ▸ Container as JSON): hold this while copying the buffer.
@@ -111,6 +115,9 @@ class ContainerTreeModel : public QAbstractItemModel {
   Q_PROPERTY(qulonglong payloadSize READ payload_size NOTIFY currentChanged)
   // The Field table of the current box.
   Q_PROPERTY(ovt::app::FieldTableModel* fields READ fields CONSTANT)
+  // The Tracks and Fragments tabs (WI-1.460c).
+  Q_PROPERTY(ovt::app::TrackTableModel* tracks READ tracks CONSTANT)
+  Q_PROPERTY(ovt::app::FragmentModel* fragments READ fragments CONSTANT)
 
  public:
   enum Column : int { ColName = 0, ColOffset, ColSize, ColVersionFlags, ColSummary, ColDiagnostics, ColumnCount };
@@ -154,6 +161,8 @@ class ContainerTreeModel : public QAbstractItemModel {
   [[nodiscard]] qulonglong payload_offset() const;
   [[nodiscard]] qulonglong payload_size() const;
   [[nodiscard]] FieldTableModel* fields() const { return fields_; }
+  [[nodiscard]] TrackTableModel* tracks() const { return tracks_; }
+  [[nodiscard]] FragmentModel* fragments() const { return fragments_; }
 
   // QAbstractItemModel
   [[nodiscard]] QModelIndex index(int row, int column, const QModelIndex& parent = QModelIndex()) const override;
@@ -177,6 +186,10 @@ class ContainerTreeModel : public QAbstractItemModel {
   // The "hex" and "payload" buttons: Selection.setBytes over the whole current box / its undecoded payload.
   Q_INVOKABLE void showBoxInHex(const QString& origin = QStringLiteral("container"));
   Q_INVOKABLE void showPayloadInHex(const QString& origin = QStringLiteral("container"));
+  // Loads the Fragments tab for track `track_index` (ovt_container_fragments, in a job of the session).
+  Q_INVOKABLE void loadFragments(int track_index);
+  // Makes the loaded box starting at `offset` current and selects its bytes (a Tracks or Fragments row click).
+  Q_INVOKABLE bool selectBoxAt(qulonglong offset, const QString& origin = QStringLiteral("container"));
 
  Q_SIGNALS:
   void sessionsChanged();
@@ -233,7 +246,9 @@ class ContainerTreeModel : public QAbstractItemModel {
   int current_ = -1;
   QString state_ = QStringLiteral("none");
   QString error_;
-  FieldTableModel* fields_;  // child
+  FieldTableModel* fields_;   // child
+  TrackTableModel* tracks_;   // child
+  FragmentModel* fragments_;  // child
 };
 
 }  // namespace ovt::app
