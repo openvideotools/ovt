@@ -338,7 +338,7 @@ TEST_CASE("Display density: a deleted view window no longer reports focus change
   QPointer<QQuickView> child(new DyingWindow(parent, &destroying));
   child->setGeometry(0, 0, static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
   // A popup with the focus, as in SafFlowsTest's crash (~QQuickPopup cleared the focus in its scope).
-  QTemporaryDir dir;
+  const QTemporaryDir dir;
   REQUIRE(dir.isValid());
   const QString qml = dir.filePath("Popup.qml");
   {

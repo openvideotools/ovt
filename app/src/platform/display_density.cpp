@@ -3,6 +3,8 @@
 
 #include "platform/display_density.h"
 
+#include <algorithm>
+
 // Qt's private API (QHighDpi), tied to Qt's private ABI: on Android it is covered by the Qt pin below.
 #include <private/qhighdpiscaling_p.h>
 #include <qpa/qplatformwindow.h>
@@ -124,12 +126,7 @@ bool keyCodeIsLoggable(int key, const QString& text) {
   if (key >= Qt::Key_Escape) {
     return true;
   }
-  for (const QChar c : text) {
-    if (c.isPrint()) {
-      return false;
-    }
-  }
-  return true;
+  return std::ranges::none_of(text, [](QChar c) { return c.isPrint(); });
 }
 
 void setFocusWindow(QWindow* window, bool synchronous) {
