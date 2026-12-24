@@ -428,9 +428,24 @@ int CompareController::b_frame_index() const {
   return selectionBFrame(selection_ != nullptr ? selection_->frame_display_index() : -1);
 }
 
+bool CompareController::b_pair_exact() const {
+  if (b_source_ != BSource::File || b_file_.isEmpty() || b_shares_a_) {
+    return true;  // a bare frame count or a B that shares A's file (WI-2.486d) has no feed to wait for
+  }
+  const int b = b_frame_index();
+  return b >= 0 && held_b_ == b;
+}
+
+void CompareController::setHeldB(int display_index) {
+  if (held_b_ != display_index) {
+    held_b_ = display_index;
+    Q_EMIT selectionBChanged();
+  }
+}
+
 QString CompareController::b_column_text() const {
   const int b = b_frame_index();
-  return b < 0 ? QStringLiteral("—") : QString::number(b);
+  return b < 0 || !b_pair_exact() ? QStringLiteral("—") : QString::number(b);
 }
 
 // ---- First mismatch ------------------------------------------------------------------------------------------------

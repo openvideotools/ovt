@@ -120,6 +120,31 @@ Item {
     }
     readonly property alias feed: feed
 
+    // Slot B decoded from B's own file (WI-2.486c). The main window only: the monitor and Dual view's slot B have
+    // no compare slot of their own.
+    CompareFeedB {
+        id: compareFeedB
+
+        objectName: "compareFeedB"
+        compare: view.monitor || view.secondary ? null : view.compare
+        sessions: StreamSessions
+        jobs: JobsModel
+        host: host
+    }
+    readonly property alias compareFeedB: compareFeedB
+
+    // §11.3.2: B's frame of the pair is being decoded (the slot shows no B until it is exact), or B failed.
+    Label {
+        objectName: "compareDecodingB"
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: OvtStyle.spacing }
+        visible: view.compare && view.compare.kind !== 0 && !view.monitor && !view.secondary &&
+                 (compareFeedB.decodingFrame >= 0 || compareFeedB.error !== "")
+        text: compareFeedB.error !== "" ? qsTr("B: %1").arg(compareFeedB.error)
+                                        : qsTr("B: decoding frame %1…").arg(compareFeedB.decodingFrame)
+        color: "#FB8C00"
+        z: 5
+    }
+
     NativeSurfaceHost {
         id: nativeHost
 
