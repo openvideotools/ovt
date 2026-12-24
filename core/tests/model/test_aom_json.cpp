@@ -79,6 +79,33 @@ std::vector<std::string> keys_of(const nlohmann::ordered_json& frame) {
   return keys;
 }
 
+// tiny64_av1.fa with the CfL alphas of its one CfL block (U = 3, V = -2 in the fixture) replaced.
+Bytes with_cfl_alphas(const Bytes& fixture, int alpha_u, int alpha_v) {
+  fb::FrameAnalysisT native;
+  fb::GetFrameAnalysis(fixture.data())->UnPackTo(&native);
+  bool patched = false;
+  for (auto& block : native.blocks) {
+    if (block->ext_type != "Av1Block" || block->ext.empty()) {
+      continue;
+    }
+    fb::Av1BlockT inner;
+    flatbuffers::GetRoot<fb::Av1Block>(block->ext.data())->UnPackTo(&inner);
+    if (inner.UVMode != 13) {  // UV_CFL_PRED
+      continue;
+    }
+    inner.CflAlphaU = static_cast<std::int8_t>(alpha_u);
+    inner.CflAlphaV = static_cast<std::int8_t>(alpha_v);
+    flatbuffers::FlatBufferBuilder builder;
+    builder.Finish(fb::Av1Block::Pack(builder, &inner));
+    block->ext.assign(builder.GetBufferPointer(), std::next(builder.GetBufferPointer(), builder.GetSize()));
+    patched = true;
+  }
+  REQUIRE(patched);
+  flatbuffers::FlatBufferBuilder builder;
+  fb::FinishFrameAnalysisBuffer(builder, fb::FrameAnalysis::Pack(builder, &native));
+  return {builder.GetBufferPointer(), std::next(builder.GetBufferPointer(), builder.GetSize())};
+}
+
 // tiny64_av1.fa with accounting added: two positions, three aggregated SymbolCost records.
 Bytes with_symbols(const Bytes& fixture) {
   fb::FrameAnalysisT native;
@@ -322,6 +349,44 @@ TEST_CASE("test_aom_json: an odd cell grid pads to libaom's 8-aligned MI grid", 
       CHECK(f["tileRows"] == 16);
     }
   }
+}
+
+// SPEC-ASSUMPTION(#1423). The fixture's CDEF table is pri {0, 2, 5, 9}, sec {0, 1, 3, 2} (sec 3 is exported as 4) and
+// its leaves' cdef_idx is 2. libaom stores the index only in the leaf at the origin of the 64x64 unit and inspect
+// shows cdef_strengths[0] = (pri 0, sec 0) for every other leaf, so by hand: the 32x32 leaf at (0, 0) holds
+// (level 5, strength 4) and the leaves at (32, 0), (0, 32) and (32, 32) hold (0, 0).
+TEST_CASE("test_aom_json: CDEF index lives only in the leaf at the 64x64 origin", "[model][fast]") {
+  const Bytes fixture = read_bytes("tiny64_av1.fa");
+  const auto doc = nlohmann::ordered_json::parse(export_json({root_of(fixture)}, golden_options()));
+  const auto& frame = doc.front();
+  // (row, col) of a cell in each of the four leaves.
+  CHECK(frame["cdef_level"][0][0] == 5);
+  CHECK(frame["cdef_strength"][0][0] == 4);
+  CHECK(frame["cdef_level"][7][7] == 5);  // the same leaf's far corner
+  CHECK(frame["cdef_strength"][7][7] == 4);
+  CHECK(frame["cdef_level"][0][8] == 0);
+  CHECK(frame["cdef_strength"][0][8] == 0);
+  CHECK(frame["cdef_level"][8][0] == 0);
+  CHECK(frame["cdef_strength"][8][0] == 0);
+  CHECK(frame["cdef_level"][8][8] == 0);
+  CHECK(frame["cdef_strength"][8][8] == 0);
+  CHECK(frame["cdef_level"][15][15] == 0);
+  CHECK(frame["cdef_strength"][15][15] == 0);
+}
+
+// SPEC-ASSUMPTION(#1423). read_cfl_alphas() codes |alpha| - 1 per component and nothing for a zero alpha, so by hand
+// with |other| = 2: U = 0 gives 0 << 4 | 1 = 1, V = 0 gives (2 - 1) << 4 | 0 = 16, both zero give 0.
+TEST_CASE("test_aom_json: cfl_alpha_idx is zero for a zero alpha component", "[model][fast]") {
+  const Bytes base = read_bytes("tiny64_av1.fa");
+  const auto idx_of = [&](int alpha_u, int alpha_v) {
+    const Bytes patched = with_cfl_alphas(base, alpha_u, alpha_v);
+    const auto doc = nlohmann::ordered_json::parse(export_json({root_of(patched)}, golden_options()));
+    return doc.front()["cfl_alpha_idx"][0][0].get<int>();
+  };
+  CHECK(idx_of(3, -2) == 33);  // unchanged: (3 - 1) << 4 | (2 - 1)
+  CHECK(idx_of(0, 2) == 1);
+  CHECK(idx_of(2, 0) == 16);
+  CHECK(idx_of(0, 0) == 0);
 }
 
 TEST_CASE("test_aom_json: framing, ordinals and configString over several records", "[model][fast]") {
