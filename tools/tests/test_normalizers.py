@@ -437,6 +437,25 @@ def test_mp4ff_skips_descriptor_hex_and_bare_pair_lines(tmp_path: Path) -> None:
     assert {"moov", "moov/trak", "moov/trak/esds", "moov/trak/sgpd"} <= set(boxes)
 
 
+def test_mp4ff_elst_entries_with_the_comma_after_media_time(tmp_path: Path) -> None:
+    """mp4ff-info v0.48.0 prints `mediaTime=N,` in elst rows; the comma is not part of the value (WI-1.571b)."""
+    text = (
+        "[moov] size=100\n"
+        "  [trak] size=90\n"
+        "    [edts] size=36\n"
+        "      [elst] size=28 version=0 flags=000000\n"
+        "      - entry[1]: segmentDuration=20000 mediaTime=1024, mediaRateInteger=1 mediaRateFraction=0\n"
+        "      - entry[2]: segmentDuration=500 mediaTime=-1, mediaRateInteger=1 mediaRateFraction=0\n"
+    )
+    path = tmp_path / "x.txt"
+    path.write_text(text, encoding="utf-8")
+    elst = by_path(normalise("mp4ff_info", str(path)))["moov/trak/edts/elst"]
+    assert elst["fields"]["entries"] == [
+        {"segment_duration": 20000, "media_time": 1024, "media_rate_integer": 1, "media_rate_fraction": 0},
+        {"segment_duration": 500, "media_time": -1, "media_rate_integer": 1, "media_rate_fraction": 0},
+    ]
+
+
 def test_mediainfo_offsets_and_header_length() -> None:
     boxes = by_path(normalise("mediainfo_trace", "mediainfo_trace_frag.xml"))
     gpac = by_path(normalise("mp4box_diso", "mp4box_diso_frag.xml"))
