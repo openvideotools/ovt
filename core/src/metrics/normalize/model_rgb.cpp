@@ -42,9 +42,9 @@ std::array<double, 3> sdr_sample(const std::array<double, 3>& e, bool from_2020)
   if (!from_2020) {
     return e;  // no transfer change (§9.2.5 g)
   }
-  std::array<double, 3> lin{};
-  for (size_t c = 0; c < 3; ++c) {
-    lin.at(c) = std::pow(e.at(c), kGamma);
+  std::array<double, 3> lin = e;
+  for (double& c : lin) {
+    c = std::pow(c, kGamma);
   }
   return encode_709(mul(bt2020_to_bt709(), lin));
 }
@@ -59,9 +59,9 @@ std::array<double, 3> hdr_sample(const std::array<double, 3>& e, Eotf eotf, bool
     hlg_ootf(r, g, b, m.peak_nits, m.black_nits, m.hlg_gamma);
     pq = {pq_inverse_eotf(r), pq_inverse_eotf(g), pq_inverse_eotf(b)};
   }
-  std::array<double, 3> nits{};
-  for (size_t c = 0; c < 3; ++c) {
-    nits.at(c) = pq_eotf(bt2390_eetf(pq.at(c), eetf));
+  std::array<double, 3> nits = pq;
+  for (double& c : nits) {
+    c = pq_eotf(bt2390_eetf(c, eetf));
   }
   if (from_2020) {
     nits = mul(bt2020_to_bt709(), nits);
@@ -70,6 +70,12 @@ std::array<double, 3> hdr_sample(const std::array<double, 3>& e, Eotf eotf, bool
     c /= kSdrNits;  // the clip to [0, 100] cd/m² is the clip to [0, 1] in encode_709
   }
   return encode_709(nits);
+}
+
+// 255·E', rounded half up (§9.2.5 g) unless the caller wants the pre-rounding value.
+float code(double e, bool round) noexcept {
+  const double v = 255.0 * e;
+  return static_cast<float>(round ? std::floor(v + 0.5) : v);
 }
 
 }  // namespace
@@ -84,10 +90,9 @@ void model_rgb_planes(std::array<float*, 3> rgb, size_t n, Eotf eotf, uint8_t pr
     const std::array<double, 3> e{static_cast<double>(rgb[0][i]), static_cast<double>(rgb[1][i]),
                                   static_cast<double>(rgb[2][i])};
     const std::array<double, 3> out = hdr ? hdr_sample(e, eotf, from_2020, m, eetf) : sdr_sample(e, from_2020);
-    for (size_t c = 0; c < 3; ++c) {
-      const double v = 255.0 * out.at(c);
-      rgb.at(c)[i] = static_cast<float>(round ? std::floor(v + 0.5) : v);  // round half up (§9.2.5 g)
-    }
+    rgb[0][i] = code(out[0], round);
+    rgb[1][i] = code(out[1], round);
+    rgb[2][i] = code(out[2], round);
   }
   // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic)
 }
