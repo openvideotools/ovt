@@ -76,30 +76,39 @@ struct OracleField {
   std::string s;
   std::vector<std::uint8_t> bytes;
 };
+// Appends `list` so that its first element is popped first (flatbuffers' reverse iterators do not satisfy libc++'s
+// vector::insert).
+template <typename T>
+void push_reversed(std::vector<const T*>& stack, const flatbuffers::Vector<flatbuffers::Offset<T>>* list) {
+  if (list == nullptr) {
+    return;
+  }
+  const std::size_t at = stack.size();
+  for (const T* item : *list) {
+    stack.push_back(item);
+  }
+  std::reverse(stack.begin() + static_cast<std::ptrdiff_t>(at), stack.end());
+}
+
 OracleField oracle(const OpenFile& f, std::string_view fourcc, std::string_view name) {
   REQUIRE(ovt_container_expand_all(f.container, nullptr) == OVT_OK);
   const auto snapshot = verified_tree(f.source->tree());
   REQUIRE(snapshot != nullptr);
   std::vector<const ovt::fb::BoxNode*> boxes;
-  if (snapshot->tree->root() != nullptr) {
-    boxes.assign(snapshot->tree->root()->rbegin(), snapshot->tree->root()->rend());
-  }
+  push_reversed(boxes, snapshot->tree->root());
   while (!boxes.empty()) {
     const ovt::fb::BoxNode* box = boxes.back();
     boxes.pop_back();
-    if (box->children() != nullptr) {
-      boxes.insert(boxes.end(), box->children()->rbegin(), box->children()->rend());
-    }
+    push_reversed(boxes, box->children());
     if (box->fourcc() == nullptr || box->fourcc()->string_view() != fourcc || box->fields() == nullptr) {
       continue;
     }
-    std::vector<const ovt::fb::Field*> fields(box->fields()->rbegin(), box->fields()->rend());
+    std::vector<const ovt::fb::Field*> fields;
+    push_reversed(fields, box->fields());
     while (!fields.empty()) {
       const ovt::fb::Field* field = fields.back();
       fields.pop_back();
-      if (field->children() != nullptr) {
-        fields.insert(fields.end(), field->children()->rbegin(), field->children()->rend());
-      }
+      push_reversed(fields, field->children());
       if (field->name() != nullptr && field->name()->string_view() == name) {
         OracleField out{true, field->uvalue(), field->svalue() != nullptr ? field->svalue()->str() : std::string(), {}};
         if (field->bytes() != nullptr) {
