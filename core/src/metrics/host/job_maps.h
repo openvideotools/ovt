@@ -59,6 +59,9 @@ class JobMaps final : public MapSink {
 // sequence diagnostic once per instance, and a chunked job runs one instance per chunk, so the job keeps one entry per
 // (metric, code): the one of the lowest pair index, which is the one an unchunked run raises (identity's
 // VQ-DIFF-0001: the first differing sample in reference display order).
+// The pair index is current_map_pair(), which score_loop sets only when ScoreInput::map_keys is true: a caller that
+// installs a JobDiags must set map_keys (MetricJob always does), or every entry has pair -1 and the first to arrive
+// wins.
 class JobDiags final : public DiagSink {
  public:
   struct Entry {
