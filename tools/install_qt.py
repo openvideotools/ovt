@@ -19,7 +19,9 @@ Everything else goes to stderr. Run with `python -I`; needs aqtinstall (tools/re
 from __future__ import annotations
 
 import argparse
+import os
 import platform
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -34,6 +36,40 @@ MODULES = (
 )  # add-on modules only (§13.3.1)
 ANDROID_KITS = ("android_arm64_v8a", "android_x86_64")
 DEFAULT_DEST = Path.home() / "Qt" / "ovt"
+
+
+def run_aqt(cmd: list[str]) -> int:
+    """Run one aqt command and leave none of its processes behind.
+
+    aqt installs through a multiprocessing pool of 4 spawned workers (aqtinstall 3.1, Settings.concurrency). The
+    workers ignore SIGINT, and the pool starts a replacement as soon as one dies, so when aqt itself is killed (a
+    cancelled CI job), the workers can outlive it: the Mac Mini runners had 12 such orphans on 2026-12-24, 4 per
+    runner, the oldest 33 hours old. On POSIX, aqt runs in its own process group, and the whole group is killed at
+    once (no replacement can start) when this script gets SIGINT, SIGTERM or SIGHUP, and again after aqt exits, for
+    any worker it left.
+    """
+    if os.name != "posix":
+        return subprocess.run(cmd, stdout=sys.stderr, check=False).returncode
+    proc = subprocess.Popen(cmd, stdout=sys.stderr, start_new_session=True)
+
+    def kill_group() -> None:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass  # the group is already gone
+
+    def on_signal(signum: int, _frame: object) -> None:
+        kill_group()
+        raise SystemExit(128 + signum)
+
+    previous = {s: signal.signal(s, on_signal) for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)}
+    try:
+        return proc.wait()
+    finally:
+        kill_group()
+        proc.wait()
+        for s, handler in previous.items():
+            signal.signal(s, handler)
 
 
 class UnsupportedHost(Exception):
@@ -110,7 +146,7 @@ def main(argv: list[str] | None = None) -> int:
         cmd = aqt_command(dest, host, target, arch)
         print("install_qt: " + " ".join(cmd), file=sys.stderr)
         sys.stderr.flush()
-        rc = subprocess.run(cmd, stdout=sys.stderr, check=False).returncode
+        rc = run_aqt(cmd)
         if rc != 0:
             print(f"install_qt: aqt failed for {kit_dir} (exit {rc}); is aqtinstall installed (tools/bootstrap.sh)?",
                   file=sys.stderr)  # fmt: skip

@@ -444,8 +444,21 @@ runs:
       run: |
         # WI-0.018: the last stdout line is QT_ROOT_DIR=<dest>/6.8.3 (the aqt layout); CMakePresets.json
         # appends the kit directory (gcc_64, macos) to it.
-        out="$(python -I tools/install_qt.py --target desktop --dest "${RUNNER_TEMP}/Qt")"
+        # A cancelled job signals only this shell, not its children, so run the installer in the background and
+        # pass INT/TERM on: tools/install_qt.py then kills aqt and its worker pool, which would otherwise outlive the
+        # job on a self-hosted runner.
+        python -I tools/install_qt.py --target desktop --dest "${RUNNER_TEMP}/Qt" > "${RUNNER_TEMP}/install-qt.out" &
+        qt_pid=$!
+        trap 'kill -TERM "$qt_pid" 2>/dev/null; wait "$qt_pid" || true; exit 130' INT TERM
+        rc=0
+        wait "$qt_pid" || rc=$?
+        trap - INT TERM
+        out="$(cat "${RUNNER_TEMP}/install-qt.out")"
         printf '%s\n' "$out"
+        if [ "$rc" -ne 0 ]; then
+          echo "::error::tools/install_qt.py failed (exit $rc)"
+          exit "$rc"
+        fi
         root="$(printf '%s\n' "$out" | sed -n 's/^QT_ROOT_DIR=//p' | tail -n 1)"
         if [ -z "$root" ] || [ ! -d "$root" ]; then
           echo "::error::tools/install_qt.py printed no usable QT_ROOT_DIR"

@@ -155,3 +155,92 @@ def test_aqt_failure_propagates(tmp_path, fake):
         env={"FAKE_AQT_FAIL": "1"},
     )
     assert r.returncode == 3 and "aqt failed" in r.stderr
+
+
+# A stand-in for aqt's installer: a spawn pool of 4 workers that ignore SIGINT, as aqtinstall 3.1 starts. It writes the
+# worker pids to $FAKE_POOL_PIDS and either sleeps (to be killed) or exits at once and leaves a sleeping child behind.
+FAKE_POOL = textwrap.dedent(
+    """
+    import multiprocessing, os, signal, subprocess, sys, time
+
+    def ignore_sigint():
+        signal.signal(signal.SIGINT, signal.SIG_IGN)
+
+    def pid(_):
+        time.sleep(0.2)
+        return os.getpid()
+
+    if __name__ == "__main__":
+        out = os.environ["FAKE_POOL_PIDS"]
+        if sys.argv[1] == "leave-child":
+            child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+            open(out, "w").write(f"{child.pid}\\n")
+            sys.exit(0)
+        pool = multiprocessing.get_context("spawn").Pool(4, ignore_sigint)
+        pids = set(pool.map(pid, range(16), chunksize=1))
+        open(out, "w").write("\\n".join(map(str, sorted(pids))) + "\\n")
+        time.sleep(60)
+    """
+)
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    stat = Path(f"/proc/{pid}/stat")
+    try:
+        return stat.read_text().rsplit(")", 1)[1].split()[0] != "Z"  # a zombie has ended; only its reaper is late
+    except OSError:
+        return True  # no /proc (macOS): launchd reaps orphans, so a pid that answers is running
+
+
+def _wait_until(cond, timeout: float = 20.0) -> bool:
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if cond():
+            return True
+        time.sleep(0.1)
+    return cond()
+
+
+def _run_aqt_driver(tmp_path: Path, mode: str) -> tuple[subprocess.Popen[bytes], Path]:
+    fake = tmp_path / "fake_pool.py"
+    fake.write_text(FAKE_POOL)
+    pids = tmp_path / "pids.txt"
+    driver = (
+        f"import sys; sys.path.insert(0, {str(TOOLS)!r}); import install_qt; "
+        f"sys.exit(install_qt.run_aqt([sys.executable, {str(fake)!r}, {mode!r}]))"
+    )
+    env = dict(os.environ, FAKE_POOL_PIDS=str(pids))
+    return subprocess.Popen([sys.executable, "-c", driver], env=env, stderr=subprocess.DEVNULL), pids
+
+
+def _pids(path: Path) -> list[int]:
+    return [int(p) for p in path.read_text().split()] if path.exists() else []
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX; Windows keeps subprocess.run")
+@pytest.mark.parametrize("signum", ["SIGTERM", "SIGINT"])
+def test_a_signal_kills_aqt_and_its_worker_pool(tmp_path: Path, signum: str) -> None:
+    import signal
+
+    proc, pids_file = _run_aqt_driver(tmp_path, "pool")
+    assert _wait_until(lambda: len(_pids(pids_file)) >= 4), "the fake pool did not start"
+    workers = _pids(pids_file)
+    assert all(_alive(p) for p in workers)
+    proc.send_signal(getattr(signal, signum))
+    assert proc.wait(timeout=20) == 128 + getattr(signal, signum)
+    assert _wait_until(lambda: not any(_alive(p) for p in workers)), f"workers left: {workers}"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="process groups are POSIX; Windows keeps subprocess.run")
+def test_a_process_aqt_leaves_behind_is_killed_when_aqt_exits(tmp_path: Path) -> None:
+    proc, pids_file = _run_aqt_driver(tmp_path, "leave-child")
+    assert proc.wait(timeout=20) == 0
+    left = _pids(pids_file)
+    assert left
+    assert _wait_until(lambda: not any(_alive(p) for p in left)), f"left behind: {left}"
