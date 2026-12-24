@@ -24,6 +24,8 @@ from pathlib import Path
 import pytest
 
 RERUNS = 3
+MAX_DIAGNOSED = 2  # entries that get reruns per session: a broad regression must not turn into a job timeout
+_diagnosed: list[str] = []
 BLOCK = 64  # luma samples per damage-map block side: the largest HEVC CTB and the AV1 superblock
 MAX_BLOCKS = 256  # blocks listed per plane; the count is always given
 
@@ -213,9 +215,23 @@ def check_first_run(
     out_dir: Path,
     versions: str = "",
 ) -> None:
-    """Fails the test when the first comparison mismatched, whatever the reruns give; they only add to the message."""
-    if first.problems():
-        pytest.fail(diagnose(corpus_id, first, library, dump, out_dir, versions), pytrace=False)
+    """Fails the test when the first comparison mismatched, whatever the reruns give; they only add to the message.
+
+    Only the first MAX_DIAGNOSED failing entries of a session are rerun; later ones, and a diagnose() that raises,
+    still fail with the comparison's own problems.
+    """
+    problems = first.problems()
+    if not problems:
+        return
+    summary = f"{corpus_id}: first comparison failed: " + "; ".join(problems)
+    if len(_diagnosed) >= MAX_DIAGNOSED:
+        pytest.fail(f"{summary}\n  (no reruns: already diagnosed {', '.join(_diagnosed)})", pytrace=False)
+    _diagnosed.append(corpus_id)
+    try:
+        report = diagnose(corpus_id, first, library, dump, out_dir, versions)
+    except Exception as e:  # noqa: BLE001 - the comparison's failure must survive any fault in the diagnostics
+        pytest.fail(f"{summary}\n  (diagnostics failed: {type(e).__name__}: {e})", pytrace=False)
+    pytest.fail(report, pytrace=False)
 
 
 def _mark(value: str | None, want: str) -> str:

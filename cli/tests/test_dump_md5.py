@@ -31,6 +31,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import dump_md5_diagnose
 from dump_md5_diagnose import (
     DumpRun,
     FirstRun,
@@ -234,8 +235,9 @@ def rerun_dump(path: Path, fmt: str, wanted: list[int], tmp: Path) -> DumpRun:
         y4m.unlink(missing_ok=True)  # a 1080p stream is ~3 MB a picture
 
 
-def test_diagnose_fails_when_only_the_first_run_mismatched(tmp_path: Path) -> None:
+def test_diagnose_fails_when_only_the_first_run_mismatched(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """The failure path itself (#1427): a first mismatch fails even when every rerun agrees with the reference."""
+    monkeypatch.setattr(dump_md5_diagnose, "_diagnosed", [])
     want = {0: "a" * 32, 1: "b" * 32}
     bad = {0: "a" * 32, 1: "c" * 32}
     order = [(0, 0), (1, 1)]
@@ -250,6 +252,26 @@ def test_diagnose_fails_when_only_the_first_run_mismatched(tmp_path: Path) -> No
     assert [p["decode_index"] for p in record["pictures"]] == [1]
     # And a clean first run passes without calling the reruns.
     check_first_run("id", FirstRun(want, "s", want, "s", want, "s", order, order), pytest.fail, pytest.fail, tmp_path)
+
+
+def test_diagnose_keeps_the_failure_when_capped_or_broken(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Past MAX_DIAGNOSED entries no reruns happen, and a diagnose() that raises still fails with the problems."""
+    monkeypatch.setattr(dump_md5_diagnose, "_diagnosed", [])
+    want = {0: "a" * 32}
+    first = FirstRun(want, "s", {0: "b" * 32}, "s", {0: "b" * 32}, "s", [(0, 0)], [(0, 0)])
+
+    def broken() -> dict[int, str]:
+        raise OSError("disk full")
+
+    with pytest.raises(pytest.fail.Exception) as failed:
+        check_first_run("one", first, broken, pytest.fail, tmp_path)
+    assert "text vs reference: decode_index [0]" in str(failed.value)
+    assert "diagnostics failed: OSError: disk full" in str(failed.value)
+    for corpus_id in ("two", "three"):
+        with pytest.raises(pytest.fail.Exception) as failed:
+            check_first_run(corpus_id, first, lambda: dict(want), lambda fmt, wanted: DumpRun(dict(want)), tmp_path)
+    assert "no reruns: already diagnosed one, two" in str(failed.value)
+    assert not (tmp_path / "three.diagnose.json").exists()
 
 
 def test_diagnose_maps_the_damage_between_a_right_and_a_wrong_copy(tmp_path: Path) -> None:
