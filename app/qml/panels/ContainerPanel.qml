@@ -5,7 +5,7 @@
 // size, version/flags, description, ⚠ count), expanded lazily: opening a box that is not decoded yet runs
 // ovt_container_expand for that box (a spinner shows meanwhile) and then opens it; `mdat` is never opened. A box
 // click selects its bytes, a field click (Field table, right; WI-1.460b) its bits: Hex highlights them at file
-// offsets. Tabs: Tracks and Fragments (WI-1.460c), Encryption and HDR (WI-1.460d); Samples and Edit list follow (WI-1.460e).
+// offsets. Tabs: Tracks and Fragments (WI-1.460c), Encryption and HDR (WI-1.460d), Samples (WI-1.460e); Edit list follows (WI-1.460g).
 
 import QtQuick
 import QtQuick.Controls
@@ -25,6 +25,7 @@ Item {
     readonly property alias fieldPane: fieldPane
     readonly property alias tabs: tabs
     readonly property alias tracksTab: tracksTab
+    readonly property alias samplesTab: samplesTab
     readonly property alias fragmentsTab: fragmentsTab
     readonly property alias encryptionTab: encryptionTab
     readonly property alias hdrTab: hdrTab
@@ -213,7 +214,7 @@ Item {
               : qsTr("Open a file to see its boxes.")
     }
 
-    // The Boxes view and the derived tabs (Tracks, Fragments: WI-1.460c; Encryption, HDR: WI-1.460d; the rest: WI-1.460e).
+    // The Boxes view and the derived tabs (Tracks, Fragments: WI-1.460c; Encryption, HDR: WI-1.460d; Samples: WI-1.460e; Edit list: WI-1.460g).
     TabBar {
         id: tabs
 
@@ -224,6 +225,7 @@ Item {
         visible: boxes.state === "ready"
         TabButton { text: qsTr("Boxes") }
         TabButton { text: qsTr("Tracks") }
+        TabButton { text: qsTr("Samples") }
         TabButton { text: qsTr("Fragments") }
         TabButton { text: qsTr("Encryption") }
         TabButton { text: qsTr("HDR") }
@@ -241,6 +243,19 @@ Item {
         panelId: panel.panelId
     }
 
+    SamplesTab {
+        id: samplesTab
+
+        anchors.top: tabs.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready" && tabs.currentIndex === 2
+        boxes: boxes
+        panelId: panel.panelId
+        track: tracksTab.track
+    }
+
     FragmentsTab {
         id: fragmentsTab
 
@@ -248,7 +263,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: boxes.state === "ready" && tabs.currentIndex === 2
+        visible: boxes.state === "ready" && tabs.currentIndex === 3
         boxes: boxes
         panelId: panel.panelId
         track: tracksTab.track
@@ -261,7 +276,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: boxes.state === "ready" && tabs.currentIndex === 3
+        visible: boxes.state === "ready" && tabs.currentIndex === 4
         boxes: boxes
         panelId: panel.panelId
         track: tracksTab.track
@@ -274,7 +289,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: boxes.state === "ready" && tabs.currentIndex === 4
+        visible: boxes.state === "ready" && tabs.currentIndex === 5
         boxes: boxes
         track: tracksTab.track
     }

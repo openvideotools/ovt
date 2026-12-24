@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// WI-1.460a/b/c/d (chapter 11 §11.3.7, FR-GUI-015): the Container panel's Boxes view over the core's tree of a small MP4
+// WI-1.460a–f (chapter 11 §11.3.7, FR-GUI-015): the Container panel's Boxes view over the core's tree of a small MP4
 // (tst_main.cpp, openContainer). Without a file the panel shows its empty state; with one, the box tree; clicking
 // tkhd shows its fields and clicking `duration` selects the field's bits as a container field, which Hex highlights
 // (acceptance test 2; the byte-exact Hex check is in app/tests/models/test_container_tree_model.cpp); the Tracks and
@@ -109,7 +109,7 @@ TestCase {
         mouseClick(panel.tracksTab.table.itemAtCell(Qt.point(0, 0)))
         compare(panel.boxes.currentPath, "moov/trak")
         // This file is not fragmented: the Fragments tab says so.
-        panel.tabs.currentIndex = 2
+        panel.tabs.currentIndex = 3
         verify(panel.fragmentsTab.visible)
         tryVerify(() => !panel.boxes.fragments.loading)
         compare(panel.fragmentsTab.table.rows, 0)
@@ -117,15 +117,31 @@ TestCase {
         verify(panel.boxTree.visible)
     }
 
+    // WI-1.460e: the Samples tab lists the chosen track's samples; a row click selects the sample's bytes.
+    function test_3b_samples_tab() {
+        tryCompare(panel.boxes, "state", "ready")
+        panel.tabs.currentIndex = 2
+        verify(panel.samplesTab.visible)
+        tryVerify(() => panel.boxes.samples.track === 0 && !panel.boxes.samples.loading)
+        waitForRendering(panel.samplesTab.table)
+        verify(panel.samplesTab.table.rows > 1)
+        const cell = panel.samplesTab.table.itemAtCell(Qt.point(0, 1))
+        verify(cell !== null)
+        mouseClick(cell)
+        compare(Selection.byteOffset, cell.sampleOffset)
+        compare(Selection.byteLength, cell.sampleSize)
+        panel.tabs.currentIndex = 0
+    }
+
     // WI-1.460d: the Encryption and HDR tabs load for the chosen track, and the search field finds a box.
     function test_4_encryption_hdr_tabs_and_search() {
         tryCompare(panel.boxes, "state", "ready")
-        panel.tabs.currentIndex = 3
+        panel.tabs.currentIndex = 4
         verify(panel.encryptionTab.visible)
         tryVerify(() => panel.boxes.encryption.track === 0 && !panel.boxes.encryption.loading)
         verify(!panel.boxes.encryption.encrypted)  // h264.mp4 is clear
         compare(panel.encryptionTab.list.count, 0)
-        panel.tabs.currentIndex = 4
+        panel.tabs.currentIndex = 5
         verify(panel.hdrTab.visible)
         tryVerify(() => panel.boxes.hdrTrack === 0 && !panel.boxes.hdrLoading)
         panel.tabs.currentIndex = 0
