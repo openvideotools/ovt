@@ -3,18 +3,24 @@
 
 #include "platform/display_density.h"
 
+#include <algorithm>
+
 // Qt's private API (QHighDpi), tied to Qt's private ABI: on Android it is covered by the Qt pin below.
 #include <private/qhighdpiscaling_p.h>
 #include <qpa/qplatformwindow.h>
 #include <qpa/qwindowsysteminterface.h>
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
+#include <QKeyEvent>
+#include <QLoggingCategory>
 #include <QObject>
 #include <QPoint>
 #include <QPointer>
 #include <QRect>
 #include <QScreen>
+#include <QString>
 #include <QWindow>
 #include <QtGlobal>
 
@@ -30,6 +36,13 @@
 namespace ovt::app {
 
 namespace {
+
+// Each key event a window gets, with the focus (#1366): on in builds without NDEBUG (the debuggable APK).
+#if defined(NDEBUG)
+Q_LOGGING_CATEGORY(lcKeys, "ovt.keys", QtWarningMsg)
+#else
+Q_LOGGING_CATEGORY(lcKeys, "ovt.keys", QtInfoMsg)
+#endif
 
 // Re-reports a window's native geometry. QWindow::geometry() is derived from the native geometry and the current
 // ratio on every call, so the window "has" its new size in dp at once, but QWindow only sends a QResizeEvent from a
@@ -63,6 +76,20 @@ class RatioWatcher final : public QObject {
       return false;
     }
     auto* window = static_cast<QWindow*>(watched);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
+    if (event->type() == QEvent::KeyPress && lcKeys().isInfoEnabled()) {
+      const auto* key = static_cast<QKeyEvent*>(event);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
+      const QObject* focus = window->focusObject();
+      // Never the text, and the code only where it types nothing (keyCodeIsLoggable; Reviewer D).
+      const QByteArray what = keyCodeIsLoggable(key->key(), key->text())
+                                  ? QByteArray("key 0x") + QByteArray::number(key->key(), 16) + " modifiers 0x" +
+                                        QByteArray::number(key->modifiers().toInt(), 16)
+                                  : QByteArray("printable key");
+      qCInfo(lcKeys, "OVT: Qt %s to %s, focus window %s, focus object %s", what.constData(),
+             window->metaObject()->className(),
+             QGuiApplication::focusWindow() != nullptr ? QGuiApplication::focusWindow()->metaObject()->className()
+                                                       : "none",
+             focus != nullptr ? focus->metaObject()->className() : "none");
+    }
 #if QT_VERSION >= QT_VERSION_CHECK(6, 6, 0)
     // QWindowPrivate::updateDevicePixelRatio sends QEvent::DevicePixelRatioChange to each window whose ratio changed,
     // after the new high-DPI factors are in place. On the Pixel Fold that is the only sign: QScreen's
@@ -72,12 +99,16 @@ class RatioWatcher final : public QObject {
       reportGeometry(window);
     }
 #endif
+    if (event->type() == QEvent::DeferredDelete) {
+      releaseKeyFocus(window);
+    }
     if ((event->type() == QEvent::Resize || event->type() == QEvent::Show) && isEmbeddedChild(window)) {
       // Queued: not from inside the window's own resize.
       const QPointer<QWindow> guarded(window);
       shell_bridge::runOnQtThread([guarded] {
         if (guarded != nullptr) {
           fitToParent(guarded.data());
+          takeKeyFocus(guarded.data());
         }
       });
     }
@@ -86,6 +117,45 @@ class RatioWatcher final : public QObject {
 };
 
 }  // namespace
+
+bool keyCodeIsLoggable(int key, const QString& text) {
+  // A dead key types the accent of the next character, as a printable key does (Android's getUnicodeChar says so too).
+  if (key >= Qt::Key_Dead_Grave && key <= Qt::Key_Dead_Longsolidusoverlay) {
+    return false;
+  }
+  if (key >= Qt::Key_Escape) {
+    return true;
+  }
+  return std::ranges::none_of(text, [](QChar c) { return c.isPrint(); });
+}
+
+void setFocusWindow(QWindow* window, bool synchronous) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+  if (synchronous) {
+    QWindowSystemInterface::handleFocusWindowChanged<QWindowSystemInterface::SynchronousDelivery>(
+        window, Qt::ActiveWindowFocusReason);
+  } else {
+    QWindowSystemInterface::handleFocusWindowChanged(window, Qt::ActiveWindowFocusReason);
+  }
+#else
+  if (synchronous) {
+    QWindowSystemInterface::handleWindowActivated<QWindowSystemInterface::SynchronousDelivery>(
+        window, Qt::ActiveWindowFocusReason);
+  } else {
+    QWindowSystemInterface::handleWindowActivated(window, Qt::ActiveWindowFocusReason);
+  }
+#endif
+}
+
+bool releaseKeyFocus(QWindow* window) {
+  const QWindow* focus = QGuiApplication::focusWindow();
+  if (window == nullptr || focus == nullptr || (focus != window && !window->isAncestorOf(focus))) {
+    return false;
+  }
+  qInfo("OVT: a window that is being deleted gives up the key focus");
+  setFocusWindow(nullptr, true);
+  return true;
+}
 
 void watchDevicePixelRatio() {
   static bool installed = false;
@@ -128,6 +198,19 @@ bool fitToParent(QWindow* window) {
   qInfo("OVT: embedded window %dx%d dp in a parent of %dx%d dp at ratio %.3f; fitting it", window->width(),
         window->height(), parent->width(), parent->height(), window->devicePixelRatio());
   window->setGeometry(QRect(QPoint(0, 0), parent->size()));
+  return true;
+}
+
+bool takeKeyFocus(QWindow* window) {
+  if (window == nullptr || !window->isVisible()) {
+    return false;
+  }
+  const QWindow* focus = QGuiApplication::focusWindow();
+  if (focus == window || (focus != nullptr && focus->isVisible() && focus->type() != Qt::ForeignWindow)) {
+    return false;
+  }
+  qInfo("OVT: embedded window takes the key focus (it was %s)", focus == nullptr ? "nobody's" : "a hidden window's");
+  setFocusWindow(window);
   return true;
 }
 
