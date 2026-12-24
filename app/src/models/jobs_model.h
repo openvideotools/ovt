@@ -139,6 +139,9 @@ class JobsModel : public QAbstractListModel {
   static bool update_entry(Entry& entry);
   [[nodiscard]] static QString text_of(const Entry& entry);
 
+  // How a worker wakes this model when its body returns (WI-1.470); cut off by the destructor, see the .cpp.
+  struct Wake;
+  std::shared_ptr<Wake> wake_;
   QThreadPool pool_;
   QTimer timer_;
   std::vector<std::unique_ptr<Entry>> entries_;

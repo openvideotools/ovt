@@ -15,6 +15,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -116,6 +117,36 @@ TEST_CASE("JobsModel: a job that ends at once is reported well within one frame 
   }
   CAPTURE(best_ns);
   CHECK(best_ns < 25'000'000);
+}
+
+TEST_CASE("JobsModel: jobs that finish while the model is destroyed leave it alone", "[fast][gui][jobs]") {
+  // The worker's wake-up of the model must not touch a destroyed one (run under ASan/TSan in CI).
+  for (int round = 0; round < 40; ++round) {
+    auto model = std::make_unique<JobsModel>(4, nullptr);
+    for (int i = 0; i < 8; ++i) {
+      model->enqueue(QStringLiteral("Job"), [i](JobContext&) {
+        std::this_thread::sleep_for(std::chrono::microseconds(100 * i));
+        return OVT_OK;
+      });
+    }
+    if (round % 2 == 0) {
+      spin_until([] { return false; }, 2ms);  // some already finished and posted their wake-up
+    }
+    model.reset();
+    spin_until([] { return false; }, 1ms);  // a wake-up posted before the destruction is gone with the object
+  }
+  SUCCEED();
+}
+
+TEST_CASE("JobsModel: many jobs that finish together are all reported", "[fast][gui][jobs]") {
+  JobsModel model(4, nullptr);
+  int finished = 0;
+  QObject::connect(&model, &JobsModel::jobFinished, &model, [&](quint64, int) { ++finished; });
+  for (int i = 0; i < 30; ++i) {
+    model.enqueue(QStringLiteral("Burst"), [](JobContext&) { return OVT_OK; });
+  }
+  REQUIRE(spin_until([&] { return finished == 30; }, 2000ms));
+  CHECK(model.activeCount() == 0);
 }
 
 TEST_CASE("JobsModel: a failed job keeps its error for five minutes", "[fast][gui][jobs]") {
