@@ -34,7 +34,7 @@ Item {
         active: !layer.blocked && layer.spaceTap && (typeof layer.actions.isEnabled !== "function"
                                                      || layer.actions.isEnabled("navigate.playPause"))
         onTapped: {
-            if (layer.boundToSpace())  // asked again: the key may have been rebound since `active` was last set
+            if (layer.boundToSpace())  // asked again: the key may have been rebound since `active` was set
                 layer.actions.trigger("navigate.playPause")
         }
     }

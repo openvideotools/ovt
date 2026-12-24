@@ -1,14 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// SpaceTapFilter (chapter 11 §11.4.3 `Space`, §11.3.2 pan; WI-1.470, #1419): `Space` is both Play/Pause and the Picture
+// SpaceTapFilter (chapter 11 §11.4.3 `Space`, §11.3.2 pan; WI-1.470, #1419): Space is both Play/Pause and the Picture
 // panel's pan modifier. While Play/Pause is bound to a bare Space, ShortcutLayer registers no Shortcut for it and this
-// filter, installed on the window, reports a TAP instead: Space pressed and released with no pointer press in between.
-// Space held while the pointer is pressed (the Picture panel's Space+drag pan) is not a tap and toggles nothing.
-// Auto-repeat presses are ignored. A focused text input, button, combo box or spin box keeps its Space (a character, a
-// click, the popup), so a Space there is never a tap. The filter never consumes an event: the Picture panel still
-// sees the same key and mouse events.
-// SPEC-ASSUMPTION(#1419): the ruling of that issue; the wording is folded into §11.4.3 by a later spec pass.
+// filter, installed on the window, reports a TAP instead (see SpaceTap): Space held while the pointer is pressed (the
+// pan) toggles nothing, and a focused text input, button, combo box or spin box keeps its Space. It never consumes an
+// event. SPEC-ASSUMPTION(#1419): the ruling on that issue.
 
 #ifndef OVT_APP_SPACE_TAP_FILTER_H
 #define OVT_APP_SPACE_TAP_FILTER_H

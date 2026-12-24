@@ -9,16 +9,14 @@
 // controller only moves the selection and never decodes or waits, so the GUI thread is never blocked by playback.
 //
 // Slower than real time: the schedule does not wait for the decoder. The selection (Timeline cursor, panels) keeps the
-// clock; the feed shows the newest requested picture when its decode in flight ends and skips the frames in between
-// (frame drops, §11.3.2 loading), and the status bar counts them. A frame counts as dropped when a later frame of the
-// run reached the screen and it did not.
-// SPEC-ASSUMPTION(#1368): that reading of "dropping frames only when decoding falls behind"; the selection updates at
-// most every 16 ms (a rate above 60 fps skips frames in the selection, which count as dropped).
-//
+// clock; the feed shows the newest requested picture when its decode in flight ends, skipping the frames in between
+// (§11.3.2 loading), and the status bar counts them: a frame is dropped when a later frame of the run reached the
+// screen and it did not. SPEC-ASSUMPTION(#1368): that reading of "dropping frames only when decoding falls behind"; the
+// selection updates at most every 16 ms (above 60 fps frames are skipped in the selection and count as dropped).
+
 // Playback pauses by itself at the last frame, on any change of the selected frame that it did not make (a step, a
-// jump, a click in the Timeline), and when the active file changes or closes. Play at the last frame starts again from
-// the first. The time comes from a PlaybackClock so that the tests can run on a fake one: tick() takes the time from
-// the clock, and the QTimer only calls tick().
+// jump, a click in the Timeline) and when the active file changes or closes; play at the last frame starts over. The
+// time comes from a PlaybackClock (a fake one in the tests): tick() reads it, and the QTimer only calls tick().
 
 #ifndef OVT_APP_PLAYBACK_CONTROLLER_H
 #define OVT_APP_PLAYBACK_CONTROLLER_H

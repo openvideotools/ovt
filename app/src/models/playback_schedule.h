@@ -6,8 +6,7 @@
 // at (pts_k - pts_0) × time base seconds after the start, which is the container frame rate for a constant-rate
 // stream and follows the timestamps of a variable-rate one. When the index has no time base, or the timestamps do not
 // increase along display order, every frame is due one kFallbackFrameNs after the one before.
-// SPEC-ASSUMPTION(#1368): the 25 fps fallback (the rate FFmpeg assumes for a raw elementary stream) is not in the spec.
-// No Qt types.
+// SPEC-ASSUMPTION(#1368): the 25 fps fallback (FFmpeg's rate for a raw elementary stream) is not in the spec. No Qt.
 
 #ifndef OVT_APP_MODELS_PLAYBACK_SCHEDULE_H
 #define OVT_APP_MODELS_PLAYBACK_SCHEDULE_H

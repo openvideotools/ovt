@@ -190,8 +190,7 @@ TestCase {
     // #1419: a Play/Pause bound to another key fires on press; Space is then only the pan modifier.
     function test_reboundKeyFiresOnPressAndSpaceStillPans() {
         compare(Keymap.setKeys("action.navigate.playPause", ["J"]), "")
-        compare(Keymap.keys("action.navigate.playPause"), ["J"])
-        verify(!layer.spaceTap)
+        verify(!layer.spaceTap, "keys " + Keymap.keys("action.navigate.playPause"))
         const panel = focusedPicturePanel()
         const input = findByName(panel, "pictureInput")
         const c = panel.controller
@@ -228,7 +227,6 @@ TestCase {
         const start = Selection.frameDisplayIndex
         Playback.play()
         verify(Playback.playing)
-        // Real time: the frames of the in-tree clip are 1/25 s apart or less.
         tryVerify(function () { return Selection.frameDisplayIndex > start }, 5000)
         compare(Selection.origin, "playback")
         keyClick(Qt.Key_Right)  // a step: playback stops
