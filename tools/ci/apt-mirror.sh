@@ -38,8 +38,11 @@ speed() { # bytes/s for the first 512 KiB of the mirror's Packages index, 0 on a
   printf '%.0f\n' "${s:-0}" 2>/dev/null || echo 0
 }
 
-# The archive mirrors of the file (security.ubuntu.com is a separate suite and keeps its place).
-mapfile -t listed < <(awk '{print $1}' "$file" | grep -E '^https?://' | grep -v 'security\.ubuntu\.com')
+# The archive mirrors of the file. security.ubuntu.com serves a separate suite, so it is never probed or moved first;
+# like every other line it stays in the file, in its order, and is renumbered behind the chosen mirror.
+listed=()
+while IFS= read -r m; do listed+=("$m"); done < <(awk '{print $1}' "$file" | grep -E '^https?://' |
+  grep -v 'security\.ubuntu\.com')
 [ "${#listed[@]}" -gt 0 ] || {
   log "no archive mirror in $file; leaving it"
   exit 0
@@ -69,18 +72,23 @@ fi
 
 echo "::warning::apt-mirror: $first serves ${first_speed} B/s; apt uses $best (${best_speed} B/s) first"
 tmp=$(mktemp)
-# The best mirror gets priority 1 and every other line keeps its place behind it (apt tries lower priorities first and
-# shuffles equal ones), with its other attributes.
-{
-  printf '%s\tpriority:1\n' "$best"
-  awk -v best="$best" '$1 != best && NF {
-    n++; line = $0
-    if (line ~ /priority:[0-9]+/) sub(/priority:[0-9]+/, "priority:" (n + 1), line)
-    else line = line "\tpriority:" (n + 1)
-    print line
-  }' "$file"
-} >"$tmp"
-if ! $sudo_cmd cp "$tmp" "$file"; then
+# The best mirror gets priority 1, keeping its other attributes when it is in the file, and every other line keeps
+# its place and attributes behind it, renumbered from 2 (apt tries lower priorities first and shuffles equal ones).
+awk -v best="$best" '
+  function prio(line, p) {
+    if (line ~ /priority:[0-9]+/) sub(/priority:[0-9]+/, "priority:" p, line)
+    else line = line "\tpriority:" p
+    return line
+  }
+  NF && $1 == best && !seen { seen = 1; first = prio($0, 1); next }
+  NF { rest[++n] = $0 }
+  END {
+    print (seen ? first : best "\tpriority:1")
+    for (i = 1; i <= n; i++) print prio(rest[i], i + 1)
+  }' "$file" >"$tmp" || : >"$tmp"
+if [ ! -s "$tmp" ]; then
+  log "could not build the new list; leaving $file"
+elif ! $sudo_cmd cp "$tmp" "$file"; then
   log "could not rewrite $file; leaving it"
 fi
 rm -f "$tmp"

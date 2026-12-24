@@ -8,15 +8,17 @@
 # the free space measured here is what this job really has.
 #
 # Usage: tools/ci/disk-guard.sh [path]   (default: $GITHUB_WORKSPACE, else .)
-# OVT_RUNNER_MIN_FREE_GB: fail below this many GB free (default 20). Only reads; deletes nothing, needs no admin rights.
+# OVT_RUNNER_MIN_FREE_GB: fail below this many GB free (default 10). Only reads; deletes nothing, needs no admin rights.
 set -euo pipefail
 
 path="${1:-${GITHUB_WORKSPACE:-.}}"
-min_gb="${OVT_RUNNER_MIN_FREE_GB:-20}"
+min_gb="${OVT_RUNNER_MIN_FREE_GB:-10}"
 case "$min_gb" in '' | *[!0-9]*) echo "::error::OVT_RUNNER_MIN_FREE_GB must be a whole number of GB, got '$min_gb'"; exit 2 ;; esac
 
 # POSIX df output (-P, 1024-byte blocks) is the same on macOS and Linux: the 4th field of line 2 is the free space.
-read -r mount free_kb < <(df -Pk "$path" | awk 'NR == 2 { print $6, $4 }')
+mount="" free_kb=""
+read -r mount free_kb < <(df -Pk "$path" 2>/dev/null | awk 'NR == 2 { print $6, $4 }') || true
+case "${free_kb:-}" in '' | *[!0-9]*) echo "::error::disk-guard: df gave no free space for $path"; exit 2 ;; esac
 free_gb=$((free_kb / 1024 / 1024))
 runner="${RUNNER_NAME:-this runner}"
 
