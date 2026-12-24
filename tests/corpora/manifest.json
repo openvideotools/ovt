@@ -10461,7 +10461,10 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H264"
+        "codec": "H264",
+        "diagnostics": [
+          "CNT-0040"
+        ]
       }
     },
     {
@@ -10633,7 +10636,10 @@
       ],
       "expected": {
         "format": "isobmff",
-        "codec": "H264"
+        "codec": "H264",
+        "diagnostics": [
+          "CNT-0040"
+        ]
       }
     },
     {
@@ -11997,6 +12003,7 @@
         "format": "isobmff",
         "codec": "H265",
         "diagnostics": [
+          "CNT-0040",
           "CNT-2033"
         ]
       }
@@ -12027,7 +12034,11 @@
       "note": "SPEC-ASSUMPTION(#160): media/encryption/enc_cenc.mp4 does not exist upstream (the folder holds only GPAC config files); stands in with the CENC-protected dolby_vision_cenc.ismv",
       "expected": {
         "format": "isobmff",
-        "codec": "H265"
+        "codec": "H265",
+        "diagnostics": [
+          "CNT-0040",
+          "CNT-2033"
+        ]
       }
     },
     {
@@ -23351,7 +23362,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6005"
+          "CNT-6005",
+          "CNT-0040"
         ]
       },
       "sha256": "09e34f3c5c277d8ae5c56db6d812b0afb52433ee2d0dc8690742503f769a988a",
@@ -24796,7 +24808,8 @@
         "format": "isobmff",
         "diagnostics": [
           "CNT-6001",
-          "CNT-6015"
+          "CNT-6015",
+          "CNT-0040"
         ]
       },
       "sha256": "adf18cdac7f89a035c54e5e750005dbe216997f20ebf4984b602a5824479e4e1",
@@ -24827,7 +24840,8 @@
         "format": "isobmff",
         "diagnostics": [
           "CNT-6003",
-          "CNT-6001"
+          "CNT-6001",
+          "CNT-0040"
         ]
       },
       "sha256": "0442dd3d8fd6a3420774819882fd3ad2a95072203fe7adae1b8d9ded8136df83",
@@ -24857,7 +24871,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6004"
+          "CNT-6004",
+          "CNT-0040"
         ]
       },
       "sha256": "6a2a56f439bfd41cca2fe71d6f379b08e5685eb9d30fa5fcd8ddf875718c2328",
@@ -24887,7 +24902,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6009"
+          "CNT-6009",
+          "CNT-0040"
         ]
       },
       "sha256": "9564e4db6b8e805876b9bc9a522ef08a0055a48b6ae0202227b9eca970b7357f",
@@ -24917,7 +24933,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6014"
+          "CNT-6014",
+          "CNT-0040"
         ]
       },
       "sha256": "d7fc1902ce44970cb156420fe56de32aebd7e79e61652084e6b646e8d0e8e201",
@@ -24947,7 +24964,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6002"
+          "CNT-6002",
+          "CNT-0040"
         ]
       },
       "sha256": "940a9f679226e07eb3d79766036d77416bff700c376c969090bdc4a046ef2b59",
@@ -24977,7 +24995,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6006"
+          "CNT-6006",
+          "CNT-0040"
         ]
       },
       "sha256": "60368c7af5d14f14d5e435ba90f82cb56435798331653749152c8aa5c2d58414",
@@ -25007,7 +25026,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6007"
+          "CNT-6007",
+          "CNT-0040"
         ]
       },
       "sha256": "ef016331471f92c7086658fcae09b5c13aabc9cc71984bedbbde17089269cc85",
@@ -25037,7 +25057,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6008"
+          "CNT-6008",
+          "CNT-0040"
         ]
       },
       "sha256": "483ff8d663ff7de5f7051902a2070509b0309424d3184b21100fd218b1e6d1c2",
@@ -25067,7 +25088,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6015"
+          "CNT-6015",
+          "CNT-0040"
         ]
       },
       "sha256": "e759f7dbb9cd1c9e3a2fc7dfdbe47216f5b04434f5e41d9098ed77f1582e643c",
@@ -25097,7 +25119,8 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6010"
+          "CNT-6010",
+          "CNT-0040"
         ]
       },
       "sha256": "85b1ae14c8c0e3a616b49faebc11f85a115a315c3fdb4ef847c5b260efdcf1d6",
@@ -25368,7 +25391,8 @@
         "format": "isobmff",
         "diagnostics": [
           "CNT-6011",
-          "CNT-6010"
+          "CNT-6010",
+          "CNT-0040"
         ]
       },
       "sha256": "635165143b269b25dd3e9f84040933ac0ddb0371fd77870432f32ae1cd5c9eda",
@@ -25428,13 +25452,44 @@
       "expected": {
         "format": "isobmff",
         "diagnostics": [
-          "CNT-6013"
+          "CNT-6013",
+          "CNT-0040"
         ]
       },
       "sha256": "67e5f6bc095dffac2dd3c687931e136a9978f375c883758c779a8ef949397d6c",
       "size_bytes": 20881,
       "files": {
         "tenc_zero_kid.mp4": "67e5f6bc095dffac2dd3c687931e136a9978f375c883758c779a8ef949397d6c"
+      }
+    },
+    {
+      "id": "syn_mp4_broken_tkhd_flags_reserved",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "tkhd_flags_reserved.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-1004"
+        ]
+      },
+      "sha256": "07438934525a477c26dbd4cf081cfe5dc5b960edb68acdf460fa74b3e5ee600c",
+      "size_bytes": 19865,
+      "files": {
+        "tkhd_flags_reserved.mp4": "07438934525a477c26dbd4cf081cfe5dc5b960edb68acdf460fa74b3e5ee600c"
       }
     },
     {

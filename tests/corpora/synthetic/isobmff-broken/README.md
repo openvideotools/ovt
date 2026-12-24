@@ -220,6 +220,11 @@ raise one more code each: `trun_no_defaults.mp4` also `CNT-2032` (every fragment
 | `encv_no_sinf.mp4` | `--encv-no-sinf` (an `encv` sample entry with no `sinf`, and no `senc`) | `CNT-6012` | nothing |
 | `tenc_zero_kid.mp4` | `--tenc-zero-kid` (a protected `tenc` whose `default_KID` is all zero) | `CNT-6013` | nothing |
 
+`tkhd_flags_reserved.mp4` (WI-1.224e part b, `--tkhd-flags-reserved`) sets `tkhd.flags` 0x13: bit 0x10 is outside the
+flags its registry row defines (`CNT-1004`, validation driver at `Standard`). Since part b every encrypted file (a
+sample entry with a `sinf`) also raises `CNT-0040`, the encrypted-track notice of the walk, once per track; their
+manifest entries list it after their own code.
+
 The other truncation offsets and the 0/1/7/0xFFFFFFFF size words are exercised in memory by the test, which
 mutates a base file of its own, so the committed set stays small.
 

@@ -954,6 +954,7 @@ the licence gate fails when this file is stale.
 | syn_mp4_broken_tfhd_base_and_moof | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_tfra_wrong_moof | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_tiny_file | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_tkhd_flags_reserved | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_tkhd_mdhd_duration | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_tkhd_not_in_movie | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_tkhd_padded | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |

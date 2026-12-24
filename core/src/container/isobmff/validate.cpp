@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "container/diagnostics.h"
+#include "container/isobmff/box_context.h"
 #include "container/isobmff/box_registry.h"
 
 namespace ovt::container::isobmff {
@@ -195,6 +196,8 @@ uint64_t max_sample_delta(const BoxNodeT* stts) {
   return out;
 }
 
+constexpr uint32_t kAnyFlags = 0xFFFFFFU;  // a registry flag mask that means "do not check"
+
 std::string hex6(uint32_t v) {
   static constexpr std::string_view kDigits = "0123456789abcdef";
   std::string out(6, '0');
@@ -280,6 +283,43 @@ size_t check_presentation_size(BoxNodeT& tkhd, const BoxNodeT& trak) {
              : 0;
 }
 
+// CNT-1004 (§8.2.6 step 3; SPEC-ASSUMPTION(#1470)): a FullBox whose flags set a bit its registry row does not define.
+// Only rows with a real mask are checked: a row that lists no flags has 0xFFFFFF, "do not check" (§8.2.10 step 4).
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the walk's kMaxBoxDepth
+size_t check_flags(BoxNodes& children, BoxContext& ctx) {
+  size_t added = 0;
+  for (auto& n : children) {
+    if (!n || n->fourcc.size() != 4) {
+      continue;
+    }
+    const RegistryEntry* row = nullptr;
+    if (n->fourcc == "uuid" && n->uuid.size() == 16) {
+      std::array<uint8_t, 16> usertype{};
+      std::ranges::copy(n->uuid, usertype.begin());
+      row = global_registry().lookup_uuid(usertype);
+    } else if (n->fourcc != "uuid") {
+      row = global_registry().lookup(n->fourcc, ctx);
+    }
+    if (row != nullptr && row->is_fullbox && n->flags >= 0 && row->known_flag_mask != kAnyFlags) {
+      const uint32_t stray = static_cast<uint32_t>(n->flags) & ~row->known_flag_mask & kAnyFlags;
+      if (stray != 0 &&
+          add_finding(*n, DiagCode::CNT_1004,
+                      n->fourcc + ".flags 0x" + hex6(static_cast<uint32_t>(n->flags)) + " set reserved bits 0x" +
+                          hex6(stray) + " (defined: 0x" + hex6(row->known_flag_mask) + ")")) {
+        ++added;
+      }
+    }
+    if (!n->children.empty()) {
+      FourCC type{};
+      std::ranges::copy(n->fourcc, type.begin());
+      ctx.ancestors.push_back(type);
+      added += check_flags(n->children, ctx);
+      ctx.ancestors.pop_back();
+    }
+  }
+  return added;
+}
+
 size_t check_tracks(BoxNodes& top_level) {
   const auto moov = std::ranges::find_if(top_level, [](const auto& n) { return n && n->fourcc == "moov"; });
   if (moov == top_level.end()) {
@@ -336,6 +376,8 @@ size_t validate(BoxNodes& top_level, ValidationLevel level) {
   size_t added = visit(nullptr, top_level, "file", damaged);
   if (level != ValidationLevel::Quick) {  // the sample rules are check_sample_layout()
     added += check_tracks(top_level);
+    BoxContext ctx;
+    added += check_flags(top_level, ctx);
   }
   return added;
 }

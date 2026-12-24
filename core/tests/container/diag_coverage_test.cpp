@@ -8,10 +8,13 @@
 // sample-layout codes (CNT-2xxx) and the registry-wide ledger: every code of diag_codes.inc is either emitted by a
 // committed file or listed, with its owner, in diag_coverage_pending.txt (a shrinking list: a listed code that a file
 // now covers fails the test, so the entry is removed in the PR that adds the file). WI-1.224c adds one file per
-// remaining ISOBMFF code, and each file raises no Error besides its expected codes.
+// remaining ISOBMFF code, and each file raises no Error besides its expected codes. WI-1.224e adds the emitters of the
+// rows that had none, empties the ledger's "no emitter yet" section, and keeps their Warnings off valid corpus files
+// unless a file's manifest entry declares them.
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <flatbuffers/flatbuffers.h>
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
@@ -41,6 +44,7 @@
 #include "container/isobmff/validate.h"
 #include "io/memory_file.hpp"
 #include "ovt/cxx/jobs.hpp"
+#include "ovt_container_generated.h"
 #include "test_support/corpus.h"
 
 namespace {
@@ -577,20 +581,100 @@ TEST_CASE("diag_coverage: WI-1.224e PIFF signalling alone is not CNT-6011",
   CHECK_FALSE(codes.contains("CNT-6011"));
 }
 
+TEST_CASE("diag_coverage: WI-1.224e CNT-1004 marks only flag bits outside a real registry mask",
+          "[container][isobmff][diag_coverage][fast]") {
+  auto bytes = broken_bytes("tkhd_flags_reserved.mp4");  // tkhd.flags 0x13: 0x10 is outside the mask 0x0F
+  CHECK(emitted_codes(bytes).contains("CNT-1004"));
+  const size_t tkhd_flags = type_at(bytes, "tkhd") + 4 + 1;  // the 24 bits after the version byte
+  put(bytes, tkhd_flags, std::string_view("\0\0\x0f", 3));   // every defined bit (enabled, in movie, preview, aspect)
+  CHECK_FALSE(emitted_codes(bytes).contains("CNT-1004"));
+  put(bytes, tkhd_flags, std::string_view("\x80\0\x03", 3));  // the top bit only
+  CHECK(emitted_codes(bytes).contains("CNT-1004"));
+  // mvhd lists no flags in the registry (mask 0xFFFFFF, "do not check", §8.2.10 step 4): any flags pass.
+  auto mvhd = broken_bytes("tkhd_mdhd_duration.mp4");
+  put(mvhd, type_at(mvhd, "mvhd") + 4 + 1, std::string_view("\0\0\x01", 3));
+  CHECK_FALSE(emitted_codes(mvhd).contains("CNT-1004"));
+  // The Quick level runs no flag check.
+  const ovt::io::MemoryFile file(broken_bytes("tkhd_flags_reserved.mp4"));
+  auto r = iso::walk(file);
+  iso::validate(r.top_level, iso::ValidationLevel::Quick);
+  std::set<std::string> quick;
+  for (const auto& n : r.top_level) {
+    collect_codes(*n, quick);
+  }
+  CHECK_FALSE(quick.contains("CNT-1004"));
+}
+
+size_t count_code(const ovt::fb::BoxNode& n, std::string_view code) {
+  size_t found = 0;
+  if (n.diagnostics() != nullptr) {
+    for (const auto* d : *n.diagnostics()) {
+      found += d->code()->string_view() == code ? 1 : 0;
+    }
+  }
+  if (n.children() != nullptr) {
+    for (const auto* c : *n.children()) {
+      found += count_code(*c, code);
+    }
+  }
+  return found;
+}
+
+size_t count_in_tree(const std::vector<uint8_t>& buf, std::string_view code) {
+  const auto* tree = flatbuffers::GetRoot<ovt::fb::ContainerTree>(buf.data());
+  size_t found = 0;
+  for (const auto* n : *tree->root()) {
+    found += count_code(*n, code);
+  }
+  return found;
+}
+
+TEST_CASE("diag_coverage: WI-1.224e CNT-0040 is one notice per encrypted track, also after moof expansion",
+          "[container][isobmff][diag_coverage][fast]") {
+  // The fragmented cenc file with its two moof+mdat pairs repeated 40 times: 80 moofs, more than the walk expands
+  // eagerly (kEagerMoofLimit), so the reader defers them until expand().
+  auto bytes = broken_bytes("cenc_unprotected.mp4");
+  const size_t first_moof = type_at(bytes, "moof") - 4;
+  const std::vector<uint8_t> fragments(bytes.begin() + static_cast<std::ptrdiff_t>(first_moof), bytes.end());
+  for (int i = 1; i < 40; ++i) {
+    bytes.insert(bytes.end(), fragments.begin(), fragments.end());
+  }
+  const ovt::io::MemoryFile file(bytes);
+  iso::IsobmffReader reader(file);
+  REQUIRE(reader.open());
+  REQUIRE(reader.unexpanded() > 0);
+  CHECK(count_in_tree(reader.tree(), "CNT-0040") == 1);
+  for (size_t at = first_moof; at + 8 <= bytes.size();) {
+    const uint32_t size = (uint32_t{bytes[at]} << 24U) | (uint32_t{bytes[at + 1]} << 16U) |
+                          (uint32_t{bytes[at + 2]} << 8U) | bytes[at + 3];
+    REQUIRE(size >= 8);
+    CHECK(reader.expand(at) == OVT_OK);
+    at += size;
+  }
+  CHECK(reader.unexpanded() == 0);
+  CHECK(count_in_tree(reader.tree(), "CNT-0040") == 1);
+  static_cast<void>(reader.validate(iso::ValidationLevel::Standard));
+  CHECK(count_in_tree(reader.tree(), "CNT-0040") == 1);
+  // A track without a sinf raises nothing (encv_no_sinf.mp4 is CNT-6012's file), nor does a clear file.
+  CHECK_FALSE(emitted_codes(broken_bytes("encv_no_sinf.mp4")).contains("CNT-0040"));
+  CHECK_FALSE(emitted_codes(broken_bytes("tkhd_mdhd_duration.mp4")).contains("CNT-0040"));
+}
+
 TEST_CASE("diag_coverage: WI-1.224e no clean ISOBMFF corpus file raises a new Warning it does not declare",
           "[container][isobmff][diag_coverage][needs-corpus][fast]") {
-  // The Warning rows of WI-1.224e part a: a valid file that hits one lists it in its manifest `expected.diagnostics`
+  // The Warning rows of WI-1.224e: a valid file that hits one lists it in its manifest `expected.diagnostics`
   // (the Info rows describe valid files: CNT-1034 anamorphic presentation, CNT-1035 a track not marked in the movie,
   // as MPEG conformance files write it, #1475, CNT-6011 dual PIFF/CENC signalling).
-  static constexpr std::array<std::string_view, 6> kNew = {"CNT-1031", "CNT-1033", "CNT-2032",
+  // CNT-0040 is the encrypted-track notice (#1471): every encrypted corpus file declares it.
+  static constexpr std::array<std::string_view, 7> kNew = {"CNT-0040", "CNT-1031", "CNT-1033", "CNT-2032",
                                                            "CNT-2033", "CNT-6012", "CNT-6013"};
   const size_t checked = for_each_clean_isobmff([&](const nlohmann::json& entry, const std::set<std::string>& codes) {
     const auto& declared =
         entry.value("expected", nlohmann::json::object()).value("diagnostics", nlohmann::json::array());
     for (const std::string_view code : kNew) {
       CAPTURE(code);
-      CHECK((!codes.contains(std::string(code)) ||
-             std::find(declared.begin(), declared.end(), std::string(code)) != declared.end()));
+      const bool listed = std::find(declared.begin(), declared.end(), std::string(code)) != declared.end();
+      CHECK(codes.contains(std::string(code)) == listed);  // a declared Warning is expected, not exempted
     }
   });
   if (checked == 0) {

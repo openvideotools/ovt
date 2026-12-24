@@ -933,6 +933,10 @@ CODE_MODES |= {
     "tenc-zero-kid": ("CNT-6013", cenc(entry_sinf=sinf(schi=tenc(kid=bytes(16))))),
 }
 
+# WI-1.224e part b: CNT-1004 (validation driver, a flag bit the registry row of tkhd does not define) and CNT-0040,
+# which every encrypted track raises (the walk, on the trak; #1471).
+CODE_MODES |= {"tkhd-flags-reserved": ("CNT-1004", Tweak(tkhd_flags=0x13))}
+
 # Second codes that are part of the defect itself (WI-1.224c part 3: the part-3 files raise nothing else at Info
 # or above, diag_coverage_test.cpp checks this).
 ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
@@ -956,6 +960,12 @@ ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
     # the PIFF TrackEncryptionBox next to the CENC tenc is also a PIFF box
     "piff-and-cenc": ("CNT-6010",),
 }
+
+
+# A track whose sample entry carries a `sinf` is encrypted: the walk raises CNT-0040 for it (FR-CNT-008, #1471).
+for _mode, (_code, _change) in CODE_MODES.items():
+    if isinstance(_change, Frag) and b"sinf" in _change.tw.entry_extra:
+        ALSO_EXPECTED[_mode] = (*ALSO_EXPECTED.get(_mode, ()), "CNT-0040")
 
 
 def code_mode_file(mode: str) -> bytes:
