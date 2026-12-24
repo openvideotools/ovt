@@ -5,7 +5,7 @@
 // size, version/flags, description, ⚠ count), expanded lazily: opening a box that is not decoded yet runs
 // ovt_container_expand for that box (a spinner shows meanwhile) and then opens it; `mdat` is never opened. A box
 // click selects its bytes, a field click (Field table, right; WI-1.460b) its bits: Hex highlights them at file
-// offsets. Tabs: Tracks and Fragments (WI-1.460c); Samples, Edit list, Encryption and HDR follow (WI-1.460d/e).
+// offsets. Tabs: Tracks and Fragments (WI-1.460c), Encryption and HDR (WI-1.460d); Samples and Edit list follow (WI-1.460e).
 
 import QtQuick
 import QtQuick.Controls
@@ -23,6 +23,9 @@ Item {
     readonly property alias tabs: tabs
     readonly property alias tracksTab: tracksTab
     readonly property alias fragmentsTab: fragmentsTab
+    readonly property alias encryptionTab: encryptionTab
+    readonly property alias hdrTab: hdrTab
+    readonly property alias searchField: searchField
 
     objectName: "containerPanel"
     implicitHeight: 300
@@ -67,7 +70,7 @@ Item {
               : qsTr("Open a file to see its boxes.")
     }
 
-    // The Boxes view and the derived tabs (Tracks, Fragments: WI-1.460c; the others follow with WI-1.460d/e).
+    // The Boxes view and the derived tabs (Tracks, Fragments: WI-1.460c; Encryption, HDR: WI-1.460d; the rest: WI-1.460e).
     TabBar {
         id: tabs
 
@@ -79,6 +82,8 @@ Item {
         TabButton { text: qsTr("Boxes") }
         TabButton { text: qsTr("Tracks") }
         TabButton { text: qsTr("Fragments") }
+        TabButton { text: qsTr("Encryption") }
+        TabButton { text: qsTr("HDR") }
     }
 
     TracksTab {
@@ -106,6 +111,31 @@ Item {
         track: tracksTab.track
     }
 
+    EncryptionTab {
+        id: encryptionTab
+
+        anchors.top: tabs.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready" && tabs.currentIndex === 3
+        boxes: boxes
+        panelId: panel.panelId
+        track: tracksTab.track
+    }
+
+    HdrTab {
+        id: hdrTab
+
+        anchors.top: tabs.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready" && tabs.currentIndex === 4
+        boxes: boxes
+        track: tracksTab.track
+    }
+
     ColumnLayout {
         anchors.top: tabs.bottom
         anchors.bottom: parent.bottom
@@ -113,6 +143,27 @@ Item {
         anchors.right: fieldPane.left
         visible: boxes.state === "ready" && tabs.currentIndex === 0
         spacing: 0
+
+        // Box search (§11.3.7): a fourcc or a field name; Enter goes to the next loaded match, wrapping.
+        TextField {
+            id: searchField
+
+            objectName: "containerSearchField"
+            Layout.fillWidth: true
+            Layout.margins: 4
+            placeholderText: qsTr("Find box or field (fourcc or field name)")
+            property bool noMatch: false
+            onTextChanged: noMatch = false
+            onAccepted: noMatch = text.length > 0 && !boxes.findNext(text, panel.panelId)
+            Accessible.name: "Find box or field"
+        }
+        Label {
+            objectName: "containerSearchNoMatch"
+            Layout.leftMargin: 4
+            visible: searchField.noMatch
+            text: qsTr("No loaded box or field matches “%1”.").arg(searchField.text)
+            color: OvtStyle.textMuted
+        }
 
         Row {
             Layout.fillWidth: true

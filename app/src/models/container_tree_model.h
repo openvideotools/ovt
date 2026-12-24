@@ -28,8 +28,10 @@
 #include <shared_mutex>
 #include <vector>
 
+#include "models/encryption_model.h"
 #include "models/field_table_model.h"
 #include "models/fragment_model.h"
+#include "models/hdr_metadata_model.h"
 #include "models/hex_model.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
@@ -57,6 +59,10 @@ class ContainerSource {
   virtual ovt_status expand(std::uint64_t box_offset) = 0;
   // The FragmentTimeline FlatBuffer of one track (ovt_container_fragments); empty when there is none.
   [[nodiscard]] virtual std::vector<std::uint8_t> fragments(int /*track_index*/) { return {}; }
+  // The EncryptionInfo FlatBuffer of one track, track-level summary only (ovt_container_encryption).
+  [[nodiscard]] virtual std::vector<std::uint8_t> encryption(int /*track_index*/) { return {}; }
+  // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata).
+  [[nodiscard]] virtual std::vector<std::uint8_t> hdr(int /*track_index*/) { return {}; }
 };
 
 // The one guard over a session's ovt_Container (§12.3.1 rule 4; #1268 review). The core serialises its own calls, but
@@ -69,6 +75,8 @@ class ContainerGuard final : public ContainerSource, public ByteSource {
   [[nodiscard]] std::vector<std::uint8_t> tree() override;
   ovt_status expand(std::uint64_t box_offset) override;
   [[nodiscard]] std::vector<std::uint8_t> fragments(int track_index) override;
+  [[nodiscard]] std::vector<std::uint8_t> encryption(int track_index) override;
+  [[nodiscard]] std::vector<std::uint8_t> hdr(int track_index) override;
   [[nodiscard]] std::uint64_t size() const override;
   [[nodiscard]] std::size_t read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const override;
   // For another caller of ovt_container_tree (File ▸ Export ▸ Container as JSON): hold this while copying the buffer.
@@ -118,6 +126,11 @@ class ContainerTreeModel : public QAbstractItemModel {
   // The Tracks and Fragments tabs (WI-1.460c).
   Q_PROPERTY(ovt::app::TrackTableModel* tracks READ tracks CONSTANT)
   Q_PROPERTY(ovt::app::FragmentModel* fragments READ fragments CONSTANT)
+  // The Encryption and HDR tabs (WI-1.460d). The HDR tab shows the HDR panel's own table for the chosen track.
+  Q_PROPERTY(ovt::app::EncryptionModel* encryption READ encryption CONSTANT)
+  Q_PROPERTY(ovt::app::HdrMetadataModel* hdr READ hdr CONSTANT)
+  Q_PROPERTY(int hdrTrack READ hdr_track NOTIFY hdrLoaded)
+  Q_PROPERTY(bool hdrLoading READ hdr_loading NOTIFY hdrLoaded)
 
  public:
   enum Column : int { ColName = 0, ColOffset, ColSize, ColVersionFlags, ColSummary, ColDiagnostics, ColumnCount };
@@ -163,6 +176,10 @@ class ContainerTreeModel : public QAbstractItemModel {
   [[nodiscard]] FieldTableModel* fields() const { return fields_; }
   [[nodiscard]] TrackTableModel* tracks() const { return tracks_; }
   [[nodiscard]] FragmentModel* fragments() const { return fragments_; }
+  [[nodiscard]] EncryptionModel* encryption() const { return encryption_; }
+  [[nodiscard]] HdrMetadataModel* hdr() const { return hdr_; }
+  [[nodiscard]] int hdr_track() const { return hdr_track_; }
+  [[nodiscard]] bool hdr_loading() const { return hdr_loading_; }
 
   // QAbstractItemModel
   [[nodiscard]] QModelIndex index(int row, int column, const QModelIndex& parent = QModelIndex()) const override;
@@ -190,6 +207,13 @@ class ContainerTreeModel : public QAbstractItemModel {
   Q_INVOKABLE void loadFragments(int track_index);
   // Makes the loaded box starting at `offset` current and selects its bytes (a Tracks or Fragments row click).
   Q_INVOKABLE bool selectBoxAt(qulonglong offset, const QString& origin = QStringLiteral("container"));
+  // The Encryption and HDR tabs for track `track_index`, each in a job of the session (WI-1.460d).
+  Q_INVOKABLE void loadEncryption(int track_index);
+  Q_INVOKABLE void loadHdr(int track_index);
+  // Box search (§11.3.7): the next loaded box after the current one, in tree order and wrapping, whose fourcc or one of
+  // whose field names contains `text` (case-insensitive) becomes current; a field match also selects that field.
+  // False, and nothing changes, when no loaded box matches.
+  Q_INVOKABLE bool findNext(const QString& text, const QString& origin = QStringLiteral("container"));
 
  Q_SIGNALS:
   void sessionsChanged();
@@ -199,6 +223,7 @@ class ContainerTreeModel : public QAbstractItemModel {
   void currentChanged();
   // The children of an expanded box are in the model: the view opens `index` now.
   void expanded(const QModelIndex& index);
+  void hdrLoaded();
 
  private:
   struct Node {
@@ -246,9 +271,13 @@ class ContainerTreeModel : public QAbstractItemModel {
   int current_ = -1;
   QString state_ = QStringLiteral("none");
   QString error_;
-  FieldTableModel* fields_;   // child
-  TrackTableModel* tracks_;   // child
-  FragmentModel* fragments_;  // child
+  FieldTableModel* fields_;      // child
+  TrackTableModel* tracks_;      // child
+  FragmentModel* fragments_;     // child
+  EncryptionModel* encryption_;  // child
+  HdrMetadataModel* hdr_;        // child
+  int hdr_track_ = -1;
+  bool hdr_loading_ = false;
 };
 
 }  // namespace ovt::app

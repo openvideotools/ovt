@@ -124,6 +124,32 @@ std::vector<std::uint8_t> ContainerGuard::fragments(int track_index) {
   return out;
 }
 
+std::vector<std::uint8_t> ContainerGuard::encryption(int track_index) {
+  const std::unique_lock lock(mutex_);
+  ovt_Buffer buffer{nullptr, 0};
+  // One sample is enough for the track-level summary (count 0 would build the map of every sample).
+  if (container_ == nullptr || ovt_container_encryption(container_, track_index, 0, 1, &buffer) != OVT_OK) {
+    ovt_buffer_free(&buffer);
+    return {};
+  }
+  std::vector<std::uint8_t> out(buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
+  ovt_buffer_free(&buffer);
+  return out;
+}
+
+std::vector<std::uint8_t> ContainerGuard::hdr(int track_index) {
+  const std::unique_lock lock(mutex_);
+  ovt_Buffer buffer{nullptr, 0};
+  if (container_ == nullptr ||
+      ovt_container_hdr_metadata(container_, track_index, nullptr, &buffer, nullptr) != OVT_OK) {
+    ovt_buffer_free(&buffer);
+    return {};
+  }
+  std::vector<std::uint8_t> out(buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
+  ovt_buffer_free(&buffer);
+  return out;
+}
+
 std::uint64_t ContainerGuard::size() const {
   const std::shared_lock lock(mutex_);
   return container_ != nullptr ? ContainerByteSource(container_).size() : 0;
@@ -207,7 +233,11 @@ ContainerTreeModel::ContainerTreeModel(QObject* parent)
     : QAbstractItemModel(parent),
       fields_(new FieldTableModel(this)),
       tracks_(new TrackTableModel(this)),
-      fragments_(new FragmentModel(this)) {}
+      fragments_(new FragmentModel(this)),
+      encryption_(new EncryptionModel(this)),
+      hdr_(new HdrMetadataModel()) {
+  hdr_->setParent(this);
+}
 
 ContainerTreeModel::~ContainerTreeModel() = default;
 
@@ -295,6 +325,11 @@ void ContainerTreeModel::setSource(std::shared_ptr<ContainerSource> source, cons
   snapshot_.reset();
   tracks_->setTree(nullptr);
   fragments_->setTimeline(-1, {});
+  encryption_->setInfo(-1, {});
+  hdr_->clear();
+  hdr_track_ = -1;
+  hdr_loading_ = false;
+  Q_EMIT hdrLoaded();
   current_ = -1;
   source_ = std::move(source);
   owner_ = owner;
@@ -767,6 +802,119 @@ void ContainerTreeModel::loadFragments(int track_index) {
           fragments_->setTimeline(track_index, std::move(*bytes));
         }
       });
+}
+
+void ContainerTreeModel::loadEncryption(int track_index) {
+  if (!source_ || track_index < 0) {
+    encryption_->setInfo(-1, {});
+    return;
+  }
+  encryption_->setLoading(track_index);
+  auto bytes = std::make_shared<std::vector<std::uint8_t>>();
+  run(
+      tr("Encryption"), [source = source_, track_index, bytes] { *bytes = source->encryption(track_index); },
+      [this, track_index, bytes] {
+        if (encryption_->loading() && encryption_->track() == track_index) {  // a later track was asked for since
+          encryption_->setInfo(track_index, *bytes);
+        }
+      });
+}
+
+void ContainerTreeModel::loadHdr(int track_index) {
+  hdr_->clear();
+  hdr_track_ = track_index;
+  hdr_loading_ = source_ != nullptr && track_index >= 0;
+  Q_EMIT hdrLoaded();
+  if (!hdr_loading_) {
+    return;
+  }
+  auto bytes = std::make_shared<std::vector<std::uint8_t>>();
+  run(
+      tr("HDR metadata"), [source = source_, track_index, bytes] { *bytes = source->hdr(track_index); },
+      [this, track_index, bytes] {
+        if (!hdr_loading_ || hdr_track_ != track_index) {
+          return;
+        }
+        if (!bytes->empty()) {
+          hdr_->setHdrMetadata(
+              QByteArray(reinterpret_cast<const char*>(bytes->data()), static_cast<qsizetype>(bytes->size())));
+        }
+        hdr_loading_ = false;
+        Q_EMIT hdrLoaded();
+      });
+}
+
+namespace {
+
+// The '/'-joined path of the first field under `fields` whose name contains `text`; empty when none does.
+QString matching_field(const flatbuffers::Vector<flatbuffers::Offset<fb::Field>>* fields, const QString& text) {
+  struct Item {
+    const fb::Field* field;
+    QString path;
+  };
+  std::vector<Item> stack;
+  // Pushes `list` so that its first field is popped first (depth-first, in field order).
+  auto push = [&stack](const flatbuffers::Vector<flatbuffers::Offset<fb::Field>>* list, const QString& parent) {
+    if (list == nullptr) {
+      return;
+    }
+    const std::size_t at = stack.size();
+    for (const fb::Field* f : *list) {
+      stack.push_back({f, parent});
+    }
+    std::reverse(stack.begin() + static_cast<std::ptrdiff_t>(at), stack.end());
+  };
+  push(fields, QString());
+  while (!stack.empty()) {
+    const Item item = stack.back();
+    stack.pop_back();
+    if (item.field == nullptr || item.field->name() == nullptr) {
+      continue;
+    }
+    const QString name = QString::fromUtf8(item.field->name()->c_str());
+    const QString path = item.path.isEmpty() ? name : item.path + QLatin1Char('/') + name;
+    if (name.contains(text, Qt::CaseInsensitive)) {
+      return path;
+    }
+    push(item.field->children(), path);
+  }
+  return {};
+}
+
+}  // namespace
+
+bool ContainerTreeModel::findNext(const QString& text, const QString& origin) {
+  const QString wanted = text.trimmed();
+  if (wanted.isEmpty()) {
+    return false;
+  }
+  // The loaded boxes in tree order (nodes_ holds expanded children after their parents' later siblings).
+  std::vector<int> order;
+  std::vector<int> stack(roots_.rbegin(), roots_.rend());
+  while (!stack.empty()) {
+    const int id = stack.back();
+    stack.pop_back();
+    order.push_back(id);
+    const std::vector<int>& kids = nodes_[static_cast<std::size_t>(id)].children;
+    stack.insert(stack.end(), kids.rbegin(), kids.rend());
+  }
+  const auto at = std::find(order.begin(), order.end(), current_);
+  const std::size_t start = at == order.end() ? 0 : static_cast<std::size_t>(std::distance(order.begin(), at)) + 1;
+  for (std::size_t k = 0; k < order.size(); ++k) {
+    const int id = order[(start + k) % order.size()];
+    const fb::BoxNode& box = *nodes_[static_cast<std::size_t>(id)].box;
+    const bool fourcc = box_display_name(box).contains(wanted, Qt::CaseInsensitive);
+    const QString field = fourcc ? QString() : matching_field(box.fields(), wanted);
+    if (!fourcc && field.isEmpty()) {
+      continue;
+    }
+    select(index_of_node(id, 0), origin);
+    if (!field.isEmpty()) {
+      fields_->selectByName(field, origin);
+    }
+    return true;
+  }
+  return false;
 }
 
 bool ContainerTreeModel::selectBoxAt(qulonglong offset, const QString& origin) {

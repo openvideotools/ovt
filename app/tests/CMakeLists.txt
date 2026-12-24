@@ -34,9 +34,11 @@ add_executable(
   ../src/stream_session.cpp
   ../src/platform/android_content.cpp
   models/test_container_tree_model.cpp
+  models/test_container_info_tabs.cpp
   ../src/models/container_tree_model.cpp
   ../src/models/field_table_model.cpp
   ../src/models/fragment_model.cpp
+  ../src/models/encryption_model.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_fb_reflection.cpp
