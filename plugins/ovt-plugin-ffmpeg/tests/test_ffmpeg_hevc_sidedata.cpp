@@ -342,8 +342,8 @@ Cell cell_of(const RawCell& r) {
 }
 
 /// #1427: where a grid's cell vector sits in memory and whether it still agrees with the raw copy written in the same
-/// loop: the address, the page size, the cells that disagree now and again 200 ms later, and every page of the vector
-/// that holds only zero bytes, with its residency (mincore).
+/// loop: the address, the page size, the cells that disagree, every page of the vector that holds only zero bytes with
+/// its residency (mincore), all read at the same moment, and then the disagreeing cells again 200 ms later.
 std::string memory_report(const Grid& g, const std::string& name) {
   std::ostringstream s;
   const auto page = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
@@ -351,22 +351,21 @@ std::string memory_report(const Grid& g, const std::string& name) {
   const size_t bytes = g.cells.size() * sizeof(Cell);
   s << name << " cells at 0x" << std::hex << base << std::dec << " (" << bytes << " bytes, " << sizeof(Cell)
     << " per cell, offset " << base % page << " in a " << page << "-byte page)";
-  if (g.raw.size() == g.cells.size()) {
-    const auto disagree = [&g] {
-      size_t n = 0;
-      size_t first = SIZE_MAX;
-      for (size_t i = 0; i < g.cells.size(); ++i) {
-        if (!(g.cells[i] == cell_of(g.raw[i]))) {
-          first = std::min(first, i);
-          ++n;
-        }
+  const bool has_raw = g.raw.size() == g.cells.size();
+  const auto disagree = [&g] {
+    size_t n = 0;
+    size_t first = SIZE_MAX;
+    for (size_t i = 0; i < g.cells.size(); ++i) {
+      if (!(g.cells[i] == cell_of(g.raw[i]))) {
+        first = std::min(first, i);
+        ++n;
       }
-      return std::make_pair(n, first);
-    };
+    }
+    return std::make_pair(n, first);
+  };
+  if (has_raw) {
     const auto now = disagree();
-    std::this_thread::sleep_for(std::chrono::milliseconds(200));
-    const auto later = disagree();
-    s << "; cells that disagree with the raw copy: " << now.first << ", 200 ms later " << later.first;
+    s << "; cells that disagree with the raw copy: " << now.first;
     if (now.first != 0) {
       s << " (first at cell " << now.second << ", byte offset " << now.second * sizeof(Cell) << ")";
     }
@@ -402,6 +401,10 @@ std::string memory_report(const Grid& g, const std::string& name) {
     }
   }
   s << "\n  " << zero_pages << " whole pages of " << name << " cells are all zero bytes";
+  if (has_raw) {  // after the scan, so the count above and the zero pages describe the same moment
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    s << "\n  200 ms later, cells that disagree with the raw copy: " << disagree().first;
+  }
   return s.str();
 }
 
@@ -434,9 +437,16 @@ std::string grid_differences(const Grid& a, const std::string& a_name, const Gri
     y1 = std::max(y1, y);
     for (const Grid* g : {&a, &b}) {
       if (i < g->raw.size()) {
-        for (const int v : g->raw[i]) {
-          const unsigned u = static_cast<unsigned>(v) & 0xFFFFU;
-          scribble = scribble || u == 0xAAAAU || u == 0x5555U || u == 0xAAU || u == 0x55U || v == -86 || v == 85;
+        // A field whose every byte is 0xAA or 0x55 at its stored width: pred is ubyte, qp and the vectors short,
+        // ref0/ref1 byte (RawCell order: pred, qp, mv0_x, mv0_y, ref0, mv1_x, mv1_y, ref1).
+        const RawCell& r = g->raw[i];
+        for (const int pat : {0xAA, 0x55}) {
+          const int b8 = static_cast<int8_t>(pat);
+          const int b16 = static_cast<int16_t>(pat * 0x101);
+          scribble = scribble || r[0] == pat || r[4] == b8 || r[7] == b8;
+          for (const size_t f : std::array<size_t, 5>{1, 2, 3, 5, 6}) {
+            scribble = scribble || r.at(f) == b16;
+          }
         }
       }
     }
@@ -452,7 +462,7 @@ std::string grid_differences(const Grid& a, const std::string& a_name, const Gri
   if (count != 0) {
     s << ", luma box (" << x0 * 4 << "," << y0 * 4 << ")-(" << x1 * 4 + 3 << "," << y1 * 4 + 3 << ")";
   }
-  s << (scribble ? "; a stored value matches a malloc scribble pattern (0xAA/0x55)" : "");
+  s << (scribble ? "; possible malloc scribble: a stored field is all 0xAA or all 0x55 bytes at its width" : "");
   if (count != 0) {
     s << "\n" << memory_report(a, a_name) << "\n" << memory_report(b, b_name) << "\n" << memory_state();
   }
