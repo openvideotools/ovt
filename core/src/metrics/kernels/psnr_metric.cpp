@@ -19,7 +19,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -47,7 +46,8 @@ namespace ovt::metrics {
 
 namespace {
 
-std::atomic<MapSink*> g_map_sink{nullptr};
+// Per thread (#1457): a process-wide sink would mix the maps of two jobs that score at once.
+thread_local MapSink* t_map_sink = nullptr;
 
 constexpr std::array<std::string_view, 3> kComponentNames = {"y", "u", "v"};
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
@@ -163,11 +163,11 @@ double psnr_from_mse(double mse, double peak, double psnr_max) {
 }  // namespace
 
 void set_map_sink(MapSink* sink) noexcept {
-  g_map_sink.store(sink, std::memory_order_release);
+  t_map_sink = sink;
 }
 
 MapSink* map_sink() noexcept {
-  return g_map_sink.load(std::memory_order_acquire);
+  return t_map_sink;
 }
 
 }  // namespace ovt::metrics

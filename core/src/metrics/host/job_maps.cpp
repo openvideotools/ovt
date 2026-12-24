@@ -5,6 +5,7 @@
 
 #include "metrics/host/job_maps.h"
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <utility>
@@ -28,6 +29,10 @@ std::string pair_map_key(const std::string& local_key, int64_t pair_index) {
   return local_key.substr(0, b + 1) + digits.data() + local_key.substr(c);
 }
 
+int64_t current_map_pair() noexcept {
+  return t_current_pair;
+}
+
 CurrentMapPair::CurrentMapPair(int64_t pair_index) noexcept : previous_(std::exchange(t_current_pair, pair_index)) {}
 
 CurrentMapPair::~CurrentMapPair() {
@@ -45,12 +50,48 @@ std::map<std::string, std::vector<uint8_t>> JobMaps::take() {
   return std::exchange(maps_, {});
 }
 
+void JobDiags::report(const KernelDiagnostic& diagnostic) {
+  Entry e{current_map_pair(), diagnostic.severity, std::string(diagnostic.metric_id), std::string(diagnostic.code),
+          diagnostic.message};
+  const std::scoped_lock lock(mu_);
+  auto key = std::make_pair(e.metric_id, e.code);
+  const auto it = kept_.find(key);
+  if (it == kept_.end()) {
+    kept_.emplace(std::move(key), std::move(e));
+  } else if (e.pair_index < it->second.pair_index) {
+    it->second = std::move(e);
+  }
+}
+
+std::vector<JobDiags::Entry> JobDiags::take() {
+  std::map<std::pair<std::string, std::string>, Entry> kept;
+  {
+    const std::scoped_lock lock(mu_);
+    kept = std::exchange(kept_, {});
+  }
+  std::vector<Entry> out;
+  out.reserve(kept.size());
+  for (auto& [key, e] : kept) {
+    out.push_back(std::move(e));
+  }
+  std::stable_sort(out.begin(), out.end(), [](const Entry& a, const Entry& b) { return a.pair_index < b.pair_index; });
+  return out;
+}
+
 ScopedMapSink::ScopedMapSink(MapSink* sink) noexcept : previous_(map_sink()) {
   set_map_sink(sink);
 }
 
 ScopedMapSink::~ScopedMapSink() {
   set_map_sink(previous_);
+}
+
+ScopedDiagSink::ScopedDiagSink(DiagSink* sink) noexcept : previous_(diag_sink()) {
+  set_diag_sink(sink);
+}
+
+ScopedDiagSink::~ScopedDiagSink() {
+  set_diag_sink(previous_);
 }
 
 }  // namespace ovt::metrics

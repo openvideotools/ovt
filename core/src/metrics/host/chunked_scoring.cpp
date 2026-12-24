@@ -11,7 +11,10 @@
 #include <thread>
 #include <utility>
 
+#include "metrics/host/job_maps.h"
 #include "metrics/host/scene_feed.h"
+#include "metrics/kernels/diag_sink.h"
+#include "metrics/kernels/map_sink.h"
 
 namespace ovt::metrics {
 namespace {
@@ -50,10 +53,17 @@ class ChunkRunner {
       work();
       return;
     }
+    // The kernels' sinks are per thread (#1457): each worker scores into the sinks of the thread that runs the job.
+    MapSink* const maps = map_sink();
+    DiagSink* const diags = diag_sink();
     std::vector<std::thread> pool;
     pool.reserve(workers);
     for (unsigned w = 0; w < workers; ++w) {
-      pool.emplace_back([this] { work(); });
+      pool.emplace_back([this, maps, diags] {
+        const ScopedMapSink map_scope(maps);
+        const ScopedDiagSink diag_scope(diags);
+        work();
+      });
     }
     for (std::thread& t : pool) {
       t.join();

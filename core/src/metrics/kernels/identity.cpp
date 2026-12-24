@@ -23,7 +23,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cstdint>
 #include <cstring>
 #include <limits>
@@ -42,15 +41,16 @@
 namespace ovt::metrics {
 
 namespace {
-std::atomic<DiagSink*> g_diag_sink{nullptr};
+// Per thread, like the MapSink (#1457).
+thread_local DiagSink* t_diag_sink = nullptr;
 }  // namespace
 
 void set_diag_sink(DiagSink* sink) noexcept {
-  g_diag_sink.store(sink, std::memory_order_release);
+  t_diag_sink = sink;
 }
 
 DiagSink* diag_sink() noexcept {
-  return g_diag_sink.load(std::memory_order_acquire);
+  return t_diag_sink;
 }
 
 }  // namespace ovt::metrics

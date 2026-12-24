@@ -4,7 +4,7 @@
 // Where the own kernels deliver their per-block maps (chapter 9 §9.4.7). The MapStore itself is WI-3.316; until it
 // exists the kernels write to a MapSink the host installs, and WI-3.316 implements the sink on the store. A kernel
 // finding no sink installed computes no maps. Also the .ovtmap encoder, which is the on-disk layout of §9.4.7.
-// SPEC-ASSUMPTION(#385): the sink is a process-wide hook because ovt_MetricApi.create() takes only options_json.
+// SPEC-ASSUMPTION(#385): the sink is a per-thread hook because ovt_MetricApi.create() takes only options_json.
 
 #ifndef OVT_SRC_METRICS_KERNELS_MAP_SINK_H
 #define OVT_SRC_METRICS_KERNELS_MAP_SINK_H
@@ -31,7 +31,9 @@ class MapSink {
   virtual void put(const std::string& blob_id, std::vector<uint8_t> ovtmap) = 0;
 };
 
-// Installs (or, with nullptr, removes) the process-wide sink. The caller keeps the sink alive until removed.
+// Installs (or, with nullptr, removes) the calling thread's sink (#1457: per thread, so that two jobs scoring at once
+// keep their own maps; a host that scores on several threads installs the sink on each). The caller keeps the sink
+// alive until removed.
 void set_map_sink(MapSink* sink) noexcept;
 [[nodiscard]] MapSink* map_sink() noexcept;
 
