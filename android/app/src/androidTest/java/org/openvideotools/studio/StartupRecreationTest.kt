@@ -38,25 +38,36 @@ class StartupRecreationTest {
             first = activityIn(Stage.CREATED, Stage.STARTED, Stage.RESUMED)
             first != null
         }
-        check(!first!!.qtStarted) { "Qt already started: the test must recreate before that" }
-        instrumentation.runOnMainSync { first!!.recreate() }
+        onMain {
+            check(!first!!.qtStarted) { "Qt already started: the test must recreate before that" }
+            first!!.recreate()
+        }
 
         var second: MainActivity? = null
         waitUntil("a second MainActivity has a ready QML root", SHELL_TIMEOUT_MS) {
             second = activityIn(Stage.RESUMED)
             second != null && second !== first && second!!.isShellReady
         }
-        instrumentation.runOnMainSync { second!!.finish() }
-        assertTrue("the second MainActivity started Qt", second!!.qtStarted)
+        assertTrue("the second MainActivity started Qt", onMain { second!!.qtStarted })
+        onMain { second!!.finish() }
+    }
+
+    // The lifecycle monitor may only be queried on the main thread.
+    private fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        instrumentation.runOnMainSync { result = runCatching(block) }
+        return result!!.getOrThrow()
     }
 
     private fun activityIn(vararg stages: Stage): MainActivity? =
-        stages.firstNotNullOfOrNull { stage ->
-            ActivityLifecycleMonitorRegistry
-                .getInstance()
-                .getActivitiesInStage(stage)
-                .filterIsInstance<MainActivity>()
-                .firstOrNull()
+        onMain {
+            stages.firstNotNullOfOrNull { stage ->
+                ActivityLifecycleMonitorRegistry
+                    .getInstance()
+                    .getActivitiesInStage(stage)
+                    .filterIsInstance<MainActivity>()
+                    .firstOrNull()
+            }
         }
 
     private fun waitUntil(
