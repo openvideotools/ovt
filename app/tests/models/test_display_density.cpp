@@ -34,6 +34,14 @@
 #include <cmath>
 #include <memory>
 
+// DIAGNOSTIC (#1410, to be removed): prints the stack when the macOS run crashes; no crash report is written there.
+#if __has_include(<execinfo.h>)
+#include <execinfo.h>
+#include <signal.h>
+#include <unistd.h>
+#define OVT_DD_BACKTRACE 1
+#endif
+
 #include "platform/display_density.h"
 
 namespace {
@@ -43,7 +51,32 @@ constexpr int kHeightPx = 1840;
 constexpr qreal kBaseDpi = 96.0;
 constexpr qreal kFoldDpi = 96.0 * 420.0 / 160.0;  // Android density 2.625
 
+#ifdef OVT_DD_BACKTRACE
+// NOLINTBEGIN(bugprone-signal-handler,cert-sig30-c): diagnostic only; the process is ending anyway
+extern "C" void ovtDdPrintStack(int sig) {
+  std::array<void*, 64> frames{};
+  const int count = backtrace(frames.data(), static_cast<int>(frames.size()));
+  constexpr const char kHeader[] = "OVT-DIAG: fatal signal, stack:\n";
+  (void)!write(STDERR_FILENO, kHeader, sizeof(kHeader) - 1);
+  backtrace_symbols_fd(frames.data(), count, STDERR_FILENO);
+  raise(sig);  // SA_RESETHAND: the default action ends the process as before
+}
+// NOLINTEND(bugprone-signal-handler,cert-sig30-c)
+
+void installStackPrinter() {
+  struct sigaction action{};
+  action.sa_handler = ovtDdPrintStack;
+  action.sa_flags = static_cast<int>(SA_RESETHAND);  // NOLINT(hicpp-signed-bitwise): glibc defines it unsigned
+  sigemptyset(&action.sa_mask);
+  sigaction(SIGSEGV, &action, nullptr);
+  sigaction(SIGBUS, &action, nullptr);
+}
+#endif
+
 QGuiApplication& app() {
+#ifdef OVT_DD_BACKTRACE
+  installStackPrinter();  // every case: Catch2 puts its own handler in place when a case starts
+#endif
   static QGuiApplication* instance = [] {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QQuickWindow::setSceneGraphBackend(QStringLiteral("software"));
