@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
-# SPDX-License-Identifier: GPL-3.0-or-later
+# SPDX-License-Identifier: LGPL-2.1-or-later
 #
 # Runs the instrumentation test classes of tools/android/instrumented_classes.txt on the connected emulator (issue
 # #1464): installs the app and test APKs, runs `am instrument`, and fails when a test fails, when the app crashes,
