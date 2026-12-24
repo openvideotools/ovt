@@ -5,10 +5,14 @@
 1. The committed senc golden of the fragmented CENC file equals what `mp4ff-info -l senc:1` prints for every
    sample: the two programs read the same boxes through the same mp4ff module, so this shows that the dump
    adds and drops nothing.
-2. Every committed senc golden is what `mp4ff_senc` prints today (determinism and reproducibility).
+2. The same for the constant-IV path (per-sample IV size 0, cbcs) of syn_mp4_cenc_cbcs. mp4ff-info v0.48.0 parses
+   a senc only inside moof/traf; the file's senc is in the trak ("NOT YET PARSED"), so mp4ff-info is run on a copy
+   that the pinned MP4Box fragments (`-frag 1000`). Its samples, in order, must equal the golden, and mp4ff_senc
+   must print the same samples for the copy.
+3. Every committed senc golden is what `mp4ff_senc` prints today (determinism and reproducibility).
 
 Both run only where the oracle tools (on PATH, or OVT_MP4FF_INFO / OVT_MP4FF_SENC) and the corpus files
-(OVT_CORPORA_DIR, default ~/.cache/ovt/corpora) exist, as in the oracle image; elsewhere they skip.
+(OVT_CORPORA_DIR, default ~/.cache/ovt/corpora; MP4Box for test 2) exist, as in the oracle image; elsewhere they skip.
 """
 
 from __future__ import annotations
@@ -97,6 +101,30 @@ def test_senc_golden_of_the_fragmented_file_equals_mp4ff_info() -> None:
     info_samples = mp4ff_info_samples(out)
     assert len(info_samples) == len(golden_samples) > 0
     assert info_samples == golden_samples
+
+
+def test_constant_iv_golden_equals_mp4ff_info_on_a_fragmented_copy(tmp_path: Path) -> None:
+    info_exe = tool("mp4ff-info", "OVT_MP4FF_INFO")
+    mp4box = tool("MP4Box", "OVT_MP4BOX")
+    path = corpus_file("syn_mp4_cenc_cbcs")
+    golden = json.loads((GOLDENS / "syn_mp4_cenc_cbcs.mp4ff-senc.json").read_text(encoding="utf-8"))
+    golden_samples = [s for track in golden["tracks"] for s in track["samples"]]
+    assert golden["tracks"][0]["per_sample_iv_size"] == 0 and all(s["iv"] == "" for s in golden_samples)
+    # On the file itself mp4ff-info gives only the count of the trak-level senc.
+    plain = subprocess.run([info_exe, "-l", "senc:1", str(path)], capture_output=True, text=True, check=True).stdout  # noqa: S603
+    assert f"sampleCount: {len(golden_samples)}" in plain and "NOT YET PARSED" in plain
+    copy = tmp_path / "cbcs_frag.mp4"
+    subprocess.run([mp4box, "-noprog", "-frag", "1000", str(path), "-out", str(copy)], capture_output=True, check=True)  # noqa: S603
+    out = subprocess.run([info_exe, "-l", "senc:1", str(copy)], capture_output=True, text=True, check=True).stdout  # noqa: S603
+    assert "perSampleIVSize: 0" in out
+    info_samples = mp4ff_info_samples(out)
+    assert len(info_samples) == len(golden_samples) > 0
+    assert info_samples == golden_samples
+    senc_exe = os.environ.get("OVT_MP4FF_SENC") or shutil.which("mp4ff_senc")
+    if senc_exe:
+        dump = json.loads(subprocess.run([senc_exe, str(copy)], capture_output=True, check=True).stdout)  # noqa: S603
+        assert [s for track in dump["tracks"] for s in track["samples"]] == info_samples
+        assert dump["tracks"][0]["default_constant_iv"] == golden["tracks"][0]["default_constant_iv"]
 
 
 @pytest.mark.parametrize("golden_id", sorted(FILES))
