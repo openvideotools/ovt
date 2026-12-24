@@ -537,6 +537,11 @@ TEST_CASE("diag_coverage: WI-1.224e CNT-2032 is one finding per video track and 
     put32(bytes, rows + 16, 1000);
   }
   CHECK(zero_duration_findings(bytes) == std::pair<size_t, size_t>{0, 0});
+  // The last sample of the first traf lasts 0, but the second traf's tfdt (written for 1000) still moves the DTS on.
+  REQUIRE(bytes.size() > type_at(bytes, "tfdt"));
+  put32(bytes, truns.front() + size_t{14} * 8, 0);
+  CHECK(zero_duration_findings(bytes) == std::pair<size_t, size_t>{0, 0});
+  put32(bytes, truns.front() + size_t{14} * 8, 1000);
   // The last sample of the track may last 0: no sample follows it.
   put32(bytes, truns.back() + size_t{14} * 8, 0);
   CHECK(zero_duration_findings(bytes) == std::pair<size_t, size_t>{0, 0});

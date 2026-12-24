@@ -421,7 +421,8 @@ class Builder {
     uint64_t count = 0;
     size_t first = 0;
     for (size_t i = 0; i + 1 < s.duration.size(); ++i) {
-      if (s.duration[i] == 0 && count++ == 0) {
+      // A zero duration only matters when the next DTS is the same: a later traf's tfdt may move the clock on.
+      if (s.duration[i] == 0 && s.dts[i + 1] == s.dts[i] && count++ == 0) {
         first = i;
       }
     }
