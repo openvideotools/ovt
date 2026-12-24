@@ -476,7 +476,7 @@ def frag_file(f: Frag) -> bytes:
     tw = replace(f.tw, edts=f.edts) if f.edts else f.tw
     mehd = [full(b"mehd", 0, 0, struct.pack(">I", 1000))] if f.mehd else []
     mvex = [box(b"mvex", *mehd, trex)] if f.mvex else []
-    moov = box(b"moov", mvhd(2), trak(1, list(f.tables) or empty, tw=tw), *mvex)
+    moov = box(b"moov", mvhd(2), trak(1, list(f.tables) or empty, tw=tw), *mvex, tw.moov_extra)
 
     def moof(k: int, data_offset: int, at: int = 0) -> bytes:
         fields = struct.pack(">Q", at) if f.base_offset else f.tfhd_fields
@@ -635,10 +635,6 @@ CODE_MODES: dict[str, tuple[str, Tweak | Frag | Heif | bytes]] = {
     "sidx-sap-not-sync": ("CNT-4034", Frag(sidx={}, trex_flags=0x10000)),
     "trun-empty": ("CNT-4035", Frag(empty_trun=True)),
     "styp-brands-differ": ("CNT-4036", Frag(styp=(b"msdh", b"iso6"))),
-    "saio-not-senc": (
-        "CNT-6005",
-        Frag(traf_extra=full(b"senc", 0, 0, bytes(4)) + full(b"saio", 0, 0, struct.pack(">II", 1, 0))),
-    ),
 }
 
 
@@ -843,6 +839,64 @@ CODE_MODES |= {
     "heif-no-colr": ("CNT-8014", Heif(props=("hvcC", "ispe", "pixi"))),
 }
 
+
+KID = bytes(range(1, 17))
+PIFF_TENC = bytes.fromhex("8974dbce7be74c5184f97148f9882554")
+WIDEVINE = bytes.fromhex("edef8ba979d64acea3c827dcd51d21ed")
+
+
+def tenc(iv_size: int = 8, protected: int = 1, pattern: int | None = None) -> bytes:
+    """A `tenc` (23001-7 §8.2): v0, or v1 with the crypt:skip ``pattern`` byte (cbcs)."""
+    head = bytes([0, pattern or 0, protected, iv_size]) + KID
+    return full(
+        b"tenc", 0 if pattern is None else 1, 0, head, bytes([16]) + bytes(16) if protected and not iv_size else b""
+    )
+
+
+def sinf(scheme: bytes = b"cenc", schi: bytes | None = None) -> bytes:
+    """`sinf` of an encrypted `avc1` (encv): frma, schm and schi with the track's tenc (14496-12 §8.12)."""
+    schm = full(b"schm", 0, 0, scheme, struct.pack(">I", 0x10000))
+    return box(b"sinf", box(b"frma", b"avc1"), schm, box(b"schi", tenc() if schi is None else schi))
+
+
+def senc(records: int = SAMPLES // 2, iv_size: int = 8, clear: int = 16, total: int = SAMPLE_SIZE) -> bytes:
+    """A `senc` with subsamples (flag 2): ``records`` samples, each an IV and one (clear, protected) pair."""
+    rec = bytes(range(iv_size)) + struct.pack(">HHI", 1, clear, total - clear)
+    return full(b"senc", 0, 2, struct.pack(">I", records), rec * records)
+
+
+def pssh(system_id: bytes = WIDEVINE, data: bytes = b"\x08\x01", size_delta: int = 0) -> bytes:
+    return full(b"pssh", 0, 0, system_id, struct.pack(">I", len(data) + size_delta), data)
+
+
+def cenc(entry_sinf: bytes | None = None, traf: bytes | None = None, moov_extra: bytes = b"") -> Frag:
+    """A fragmented `cenc` file: an encv entry with its sinf, and a senc for the 15 samples of each traf."""
+    tw = Tweak(entry=b"encv", entry_extra=sinf() if entry_sinf is None else entry_sinf, moov_extra=moov_extra)
+    return Frag(tw=tw, traf_extra=senc() if traf is None else traf)
+
+
+# WI-1.224c part 6: the CENC checks of §8.4.4 (build_encryption_map) and of the encryption box decoders.
+CODE_MODES |= {
+    "cenc-iv-size-unknown": ("CNT-6001", cenc(entry_sinf=sinf(schi=b""), traf=senc(iv_size=3))),
+    "cenc-tenc-iv-size": ("CNT-6003", cenc(entry_sinf=sinf(schi=tenc(iv_size=4)), traf=senc(iv_size=4))),
+    "cenc-pssh-data-size": ("CNT-6004", cenc(moov_extra=pssh(size_delta=4))),
+    "cenc-pssh-unknown-system": ("CNT-6009", cenc(moov_extra=pssh(system_id=bytes(range(16))))),
+    "cenc-iv-size-inferred": ("CNT-6014", cenc(entry_sinf=sinf(schi=b""))),
+    "cenc-subsamples-short": ("CNT-6002", cenc(traf=senc(total=SAMPLE_SIZE - 10))),
+    "cenc-unprotected": ("CNT-6006", cenc(entry_sinf=sinf(schi=tenc(iv_size=0, protected=0)), traf=b"")),
+    "cenc-clear-nal-header": ("CNT-6007", cenc(traf=senc(clear=2))),
+    "cbcs-per-sample-iv": ("CNT-6008", cenc(entry_sinf=sinf(b"cbcs", tenc(pattern=0x19)))),
+    "cenc-senc-short": ("CNT-6015", cenc(traf=senc(records=SAMPLES // 2 - 1))),
+    # §8.4.2 rule 3 (check_elst_tfdt): an elst media_time of 5000 against a first fragment presented at 0
+    "frag-elst-media-time": ("CNT-3010", Frag(edts=elst((800, 5000, 1)), tw=Tweak(tkhd_duration=800))),
+    # part 2's file, now an encrypted track: a senc without the tenc of its track also raises CNT-6001 and CNT-6015
+    "saio-not-senc": ("CNT-6005", cenc(traf=senc() + full(b"saio", 0, 0, struct.pack(">II", 1, 0)))),
+    "piff-tenc": (
+        "CNT-6010",
+        cenc(entry_sinf=sinf(b"piff", box(b"uuid", PIFF_TENC, struct.pack(">I", 0), b"\0\0\x01\x08", KID))),
+    ),
+}
+
 # Second codes that are part of the defect itself (WI-1.224c part 3: the part-3 files raise nothing else at Info
 # or above, diag_coverage_test.cpp checks this).
 ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
@@ -857,6 +911,10 @@ ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
     "hls-no-tfdt": ("CNT-4008",),
     # mehd lives in mvex: no mvex is also no mehd (mvhd.duration is not 0)
     "cmfc-no-mvex": ("CNT-7012",),
+    # a tenc IV size the decoder rejects leaves the senc's IV size unknown, and 4 is not one it can infer
+    "cenc-tenc-iv-size": ("CNT-6001",),
+    # without an IV size no record of the senc can be read
+    "cenc-iv-size-unknown": ("CNT-6015",),
     # an emsg after the moof is also a moof not followed by its mdat
     "cmff-emsg-after-moof": ("CNT-4004",),
 }

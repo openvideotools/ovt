@@ -119,6 +119,7 @@ regenerate a file with the command in the table (the output is byte-for-byte rep
 | `trun_empty.mp4` | `--trun-empty` (an extra `trun` with no samples) | `CNT-4035` |
 | `styp_brands_differ.mp4` | `--styp-brands-differ` (`styp` boxes whose brands differ from the `ftyp`) | `CNT-4036` |
 | `saio_not_senc.mp4` | `--saio-not-senc` (a `saio` whose offset does not point at the `senc`) | `CNT-6005` |
+| `frag_elst_media_time.mp4` | `--frag-elst-media-time` (a fragmented file whose `elst` starts at `media_time` 5000, while its first fragment is presented at 0) | `CNT-3010` |
 
 | File | `tools/make_broken.py` arguments | Expected code | Also raises (why) |
 |---|---|---|---|
@@ -177,6 +178,25 @@ from the `Heif` description of `tools/make_broken.py`. Each file raises its code
 | `heif_no_pixi.mp4` | `--heif-no-pixi` (a MIAF primary item without `pixi`) | `CNT-8012` |
 | `heif_imir_before_irot.mp4` | `--heif-imir-before-irot` (an image item whose `imir` is associated before its `irot`) | `CNT-8013` |
 | `heif_no_colr.mp4` | `--heif-no-colr` (a MIAF image item without `colr`) | `CNT-8014` |
+
+The files of the fourth table (WI-1.224c part 6) break one rule of the CENC encryption map of §8.4.4 or of the
+encryption box decoders. Each is a fragmented `encv` file (an `avc1` stream behind `sinf`: `frma`, `schm` `cenc`
+and a `tenc` with 8-byte IVs) with a `senc` for the samples of each `traf`. `saio_not_senc.mp4` of the first table is
+built on the same file since part 6: a `senc` without the `tenc` of its track would raise `CNT-6001` and `CNT-6015`.
+
+| File | `tools/make_broken.py` arguments | Expected code | Also raises (why) |
+|---|---|---|---|
+| `cenc_iv_size_unknown.mp4` | `--cenc-iv-size-unknown` (a `senc` with 3-byte IVs in a track whose `schi` has no `tenc`) | `CNT-6001` | `CNT-6015`: with no IV size no record can be read |
+| `cenc_tenc_iv_size.mp4` | `--cenc-tenc-iv-size` (a `tenc` with `default_Per_Sample_IV_Size` 4 (and 4-byte IVs in the `senc`)) | `CNT-6003` | `CNT-6001`: the rejected size leaves the IV size unknown |
+| `cenc_pssh_data_size.mp4` | `--cenc-pssh-data-size` (a `pssh` whose `DataSize` is 4 more than its data) | `CNT-6004` | nothing |
+| `cenc_pssh_unknown_system.mp4` | `--cenc-pssh-unknown-system` (a `pssh` with a SystemID no DRM system registers) | `CNT-6009` | nothing |
+| `cenc_iv_size_inferred.mp4` | `--cenc-iv-size-inferred` (a `senc` with 8-byte IVs in a track whose `schi` has no `tenc`) | `CNT-6014` | nothing |
+| `cenc_subsamples_short.mp4` | `--cenc-subsamples-short` (a `senc` whose subsamples cover 10 bytes less than the sample) | `CNT-6002` | nothing |
+| `cenc_unprotected.mp4` | `--cenc-unprotected` (a `tenc` with `default_isProtected` 0 and no `seig` group) | `CNT-6006` | nothing |
+| `cenc_clear_nal_header.mp4` | `--cenc-clear-nal-header` (a `senc` whose subsamples leave only 2 clear bytes, less than the NAL length and header) | `CNT-6007` | nothing |
+| `cbcs_per_sample_iv.mp4` | `--cbcs-per-sample-iv` (a `cbcs` track whose `tenc` (v1, pattern 1:9) has 8-byte per-sample IVs) | `CNT-6008` | nothing |
+| `cenc_senc_short.mp4` | `--cenc-senc-short` (a `senc` with one record fewer than the samples of its `traf`) | `CNT-6015` | nothing |
+| `piff_tenc.mp4` | `--piff-tenc` (a `piff` track whose `schi` holds the PIFF 1.3 TrackEncryptionBox (`uuid`) instead of a `tenc`) | `CNT-6010` | nothing |
 
 The other truncation offsets and the 0/1/7/0xFFFFFFFF size words are exercised in memory by the test, which
 mutates a base file of its own, so the committed set stays small.

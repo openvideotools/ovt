@@ -29,6 +29,7 @@
 #include "container/diagnostics.h"
 #include "container/isobmff/box_walk.h"
 #include "container/isobmff/brands.h"
+#include "container/isobmff/cenc.h"
 #include "container/isobmff/edit_list.h"
 #include "container/isobmff/fragments.h"
 #include "container/isobmff/hdr_summary.h"
@@ -88,12 +89,19 @@ std::set<std::string> emitted_codes(const std::vector<uint8_t>& bytes, Context c
     if (i >= tracks.size()) {
       continue;
     }
-    const auto fragments = iso::build_fragments(
-        file, r.top_level, iso::fragment_track_input(file, r.top_level, *tracks[i], *table), cancel);
+    auto fragments = iso::build_fragments(file, r.top_level,
+                                          iso::fragment_track_input(file, r.top_level, *tracks[i], *table), cancel);
     add(fragments.timeline.diagnostics);
     auto edits = iso::build_edit_list(file, r.top_level, i, *table, cancel);
     iso::check_elst_tfdt(edits, fragments);
     add(edits.list->diagnostics);
+    // §8.4.4: the encryption map over the moov and fragment samples, as ovt_container_encryption builds it.
+    const bool fragmented = !fragments.timeline.fragments.empty();
+    auto full_table = std::make_unique<ovt::fb::SampleTableT>(*table);
+    iso::append_fragment_samples(*full_table, fragments.timeline, std::move(fragments.samples));
+    add(iso::build_encryption_map(file, r.top_level, i, *full_table, fragmented ? &fragments.timeline : nullptr, 0, 0,
+                                  cancel)
+            ->diagnostics);
   }
   for (const auto& d : r.diagnostics) {
     codes.insert(d->code);
