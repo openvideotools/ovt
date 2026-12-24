@@ -25,6 +25,7 @@
 #include <QtGlobal>
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -75,12 +76,16 @@ class CoreFrameDecoder final : public FrameDecoder {
  private:
   // The picture of `display_index` stepping over the output pictures before it, or nullptr when a seek is needed.
   ovt_Picture* take_ahead(int display_index);
+  void report_stats();
 
   ovt_Stream* stream_;
   std::shared_ptr<std::timed_mutex> stream_lock_;
   ovt_Decoder* decoder_ = nullptr;
   int next_display_ = -1;  // the display index ovt_decoder_next() returns next; -1 = unknown (seek)
   int seeks_ = 0;
+  int decodes_ = 0;             // pictures made since the last stats line
+  std::int64_t decode_ns_ = 0;  // their time in the library (ovt_decoder_next / ovt_decoder_frame)
+  std::int64_t copy_ns_ = 0;    // and in picture_frame_from()
 };
 
 // An ovt_Picture as a PictureFrame that owns its samples: planes copied row by row (the stride dropped), colour

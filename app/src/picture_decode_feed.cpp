@@ -4,6 +4,8 @@
 #include "picture_decode_feed.h"
 
 #include <QByteArray>
+#include <QDebug>
+#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
 
@@ -68,6 +70,20 @@ ovt_Picture* CoreFrameDecoder::take_ahead(int display_index) {
   }
 }
 
+// One line per 50 pictures: where the time of a decode goes (a playback that cannot keep its rate, WI-1.470).
+void CoreFrameDecoder::report_stats() {
+  constexpr int kEvery = 50;
+  if (++decodes_ < kEvery) {
+    return;
+  }
+  qInfo("OVT: picture decoder %s: %d pictures, %d seeks in all, %.1f ms each in the library, %.1f ms each copying",
+        ovt_decoder_id(decoder_), decodes_, seeks_, static_cast<double>(decode_ns_) / 1e6 / decodes_,
+        static_cast<double>(copy_ns_) / 1e6 / decodes_);
+  decodes_ = 0;
+  decode_ns_ = 0;
+  copy_ns_ = 0;
+}
+
 ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
   out = nullptr;
   if (decoder_ == nullptr) {
@@ -82,7 +98,10 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
       return status;
     }
     next_display_ = -1;
+    qInfo("OVT: picture decoder opened: %s", ovt_decoder_id(decoder_));
   }
+  QElapsedTimer timer;
+  timer.start();
   ovt_Picture* picture = nullptr;
   if (next_display_ >= 0 && display_index >= next_display_ && display_index - next_display_ <= kMaxSkippedPictures) {
     picture = take_ahead(display_index);
@@ -102,7 +121,11 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
     }
   }
   next_display_ = picture->id.display_index + 1;
+  decode_ns_ += timer.nsecsElapsed();
+  timer.restart();
   out = picture_frame_from(*picture);
+  copy_ns_ += timer.nsecsElapsed();
+  report_stats();
   ovt_picture_release(picture);
   if (out == nullptr) {
     error = QStringLiteral("the decoded picture has a sample format the Picture panel cannot show");

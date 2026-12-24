@@ -47,6 +47,20 @@ def playing_studio(request: pytest.FixtureRequest) -> Iterator[Studio]:
     yield studio
 
 
+def _studio_log(studio: Studio) -> list[str]:
+    """The "OVT:" lines the application has written to stderr so far (the pipe is read without blocking)."""
+    stream = getattr(getattr(studio.ipc, "_process", None), "stderr", None)
+    if stream is None:
+        return []
+    os.set_blocking(stream.fileno(), False)
+    try:
+        data = stream.read() or b""
+    except OSError:
+        return []
+    text = data.decode(errors="replace") if isinstance(data, bytes) else str(data)
+    return [line for line in text.splitlines() if "OVT:" in line]
+
+
 def test_space_plays_the_clip_at_one_times(playing_studio: Studio) -> None:
     """AT2: Space plays, the selection follows the clock, Space pauses; the drop count is reported."""
     studio = playing_studio
@@ -67,6 +81,8 @@ def test_space_plays_the_clip_at_one_times(playing_studio: Studio) -> None:
         f"playback: {SAMPLE.name} {fps:.2f} fps, {elapsed:.2f} s, frames {first} -> {reached}, presented {presented}, "
         f"dropped {dropped}, ended at the end of the stream: {not still_playing}"
     )
+    for line in _studio_log(studio):
+        print(line)  # the "playback stopped" line and the decoder lines of the application
     assert reached > first
     if not still_playing:
         return  # the clip is shorter than SECONDS: it stopped at its end by itself
