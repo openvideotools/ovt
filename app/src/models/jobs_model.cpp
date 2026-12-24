@@ -5,8 +5,10 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QMetaObject>
 #include <QModelIndex>
 #include <QObject>
+#include <QPointer>
 #include <QThread>
 
 #include <algorithm>
@@ -113,7 +115,7 @@ quint64 JobsModel::enqueue(const QString& name, JobBody body, const QString& own
     shared->status = created;
     shared->phase = kFinished;
   } else {
-    pool_.start([shared, body = std::move(body)]() mutable {
+    pool_.start([shared, body = std::move(body), self = QPointer<JobsModel>(this)]() mutable {
       shared->started_ns = now_ns();
       shared->phase = kRunning;
       JobContext ctx(shared->job.get(), shared);
@@ -127,6 +129,11 @@ quint64 JobsModel::enqueue(const QString& name, JobBody body, const QString& own
       }
       shared->status = result;
       shared->phase = kFinished;
+      // The end of a job is reported at once, not at the next 50 ms tick: playback waits on a decode job per frame
+      // (WI-1.470). The tick keeps polling progress.
+      if (self != nullptr) {
+        QMetaObject::invokeMethod(self.data(), &JobsModel::tick, Qt::QueuedConnection);
+      }
     });
   }
   // The timer idles at 1 s while only finished entries linger (tick()); a new job needs the fast tick at once, or

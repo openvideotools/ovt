@@ -6,12 +6,15 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
 #include <thread>
 #include <vector>
 
@@ -93,6 +96,26 @@ TEST_CASE("JobsModel: cancel and cancel all stop the jobs", "[fast][gui][jobs]")
   model.cancelAll();
   REQUIRE(spin_until([&] { return model.activeCount() == 0; }, 2000ms));
   CHECK(state_of(model, 1) == QStringLiteral("cancelled"));
+}
+
+TEST_CASE("JobsModel: a job that ends at once is reported well within one frame period", "[fast][gui][jobs]") {
+  // Playback decodes one picture per frame through a job (WI-1.470): the end of a job must not wait for the 50 ms
+  // progress tick. The best of five is compared, so that a busy test machine does not fail it.
+  JobsModel model(1, nullptr);
+  std::int64_t best_ns = INT64_MAX;
+  for (int i = 0; i < 5; ++i) {
+    bool finished = false;
+    const QMetaObject::Connection connection =
+        QObject::connect(&model, &JobsModel::jobFinished, &model, [&](quint64, int) { finished = true; });
+    QElapsedTimer waited;
+    waited.start();
+    model.enqueue(QStringLiteral("Instant"), [](JobContext&) { return OVT_OK; });
+    REQUIRE(spin_until([&] { return finished; }, 2000ms));
+    best_ns = std::min<std::int64_t>(best_ns, waited.nsecsElapsed());
+    QObject::disconnect(connection);
+  }
+  CAPTURE(best_ns);
+  CHECK(best_ns < 25'000'000);
 }
 
 TEST_CASE("JobsModel: a failed job keeps its error for five minutes", "[fast][gui][jobs]") {
