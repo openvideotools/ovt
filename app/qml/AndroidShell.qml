@@ -217,6 +217,11 @@ Page {
     property real insetBottom: 0
     leftPadding: insetLeft
     rightPadding: insetRight
+    // Menus clamp themselves to the window minus the system bars (OvtMenu margins, WI-A.453c).
+    Binding { target: OvtStyle; property: "safeLeft"; value: root.insetLeft }
+    Binding { target: OvtStyle; property: "safeTop"; value: root.insetTop }
+    Binding { target: OvtStyle; property: "safeRight"; value: root.insetRight }
+    Binding { target: OvtStyle; property: "safeBottom"; value: root.insetBottom }
 
     header: ColumnLayout {
         spacing: 0
@@ -225,18 +230,23 @@ Page {
             objectName: "insetTopSpacer"
             Layout.preferredHeight: root.insetTop
         }
+        // Below 1200 dp the menus open from the compact bar's Menu button instead (WI-A.453c):
+        // eight 48 dp menu titles and the toolbar do not both fit. The single pane (< 600 dp) has no compact bar.
         OvtMenuBar {
             objectName: "menuBar"
             Layout.fillWidth: true
             Layout.leftMargin: root.insetLeft
             Layout.rightMargin: root.insetRight
             actions: shell.actions
+            visible: shell.layoutClass === "three" || shell.layoutClass === "single"
         }
         MainToolBar {
             objectName: "toolBar"
             Layout.fillWidth: true
             Layout.leftMargin: root.insetLeft
             Layout.rightMargin: root.insetRight
+            layoutClass: shell.layoutClass
+            actions: shell.actions
             onJobsClicked: shell.toggleJobs()
         }
     }

@@ -73,6 +73,8 @@ ToolBar {
         // The Diagnostics badge: red when Errors > 0 (§11.3.16). Click opens or closes the Diagnostics panel.
         ToolButton {
             objectName: "statusDiagnostics"
+            implicitWidth: OvtStyle.hitWidth(this)
+            implicitHeight: OvtStyle.hitHeight(this)
             text: DiagnosticsModel.errorCount > 0 ? DiagnosticsModel.errorCount + " errors" : "Diagnostics"
             onClicked: DockModel.togglePanel("diagnostics")
             Accessible.name: "Diagnostics"

@@ -67,3 +67,22 @@ drag is mirrored). The Statistics charts and the other scope panels have no whee
 - Emulator pinch run (Timeline, Ref graph drag) and Chromebook mouse right-click (WI-A.453 tests 1 and 2): need real touch
   input and a mouse; not producible in the cloud.
 - Shell-wide 48 dp scan on the device with every panel open and a file loaded (`test_desktop_idioms.py`).
+
+## WI-A.453c touch chrome: Pixel Fold record
+
+Date: 2026-12-23. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, inner display
+2208 × 1840 px at density 2.625 = 841 × 701 dp, Android 17, debug APK with the touch chrome as of Fold runs v3 to v11
+(2026-12-23). This PR's final form was not run on the Fold: it is moved onto main after WI-1.469, whose working
+toolbar controls (frame box, Dec/Disp, zoom, compare mode) now sit in the compact row and the "⋯" overflow menu
+(automated in `tst_a11y`, `test_shell_chrome_has_48dip_targets`). The automated ATs (AT1 to AT4) are the QML cases
+named in the PR body; this record adds the device run of AT4 ("File ▸ Open Recent → document reopened").
+
+| Check | Command or action | Result |
+|---|---|---|
+| Layout at 841 dp | cold start, `logcat -s OVT default qml` | `rootWidth=0 641 841`, `layout two widthDp=841`: compact "☰ Menu" and the "⋯" overflow |
+| Portrait and fold/unfold | rotate; fold, unfold | `rootWidth=701`; `411` then `841`, no relaunch |
+| Menus cascade on touch | tap ☰ Menu, then File, View, Help, Compare | each submenu opens beside its parent, inside the system bars (screenshots `fold-v3-1223-5-*.png`) |
+| AT4 on the device | tap ☰ Menu ▸ File ▸ Open Recent, then the first entry | the entry's document reopened (`fd=1 shell_opens=1`; `fold-v7-1223-5-recent.png`, `-5-reopened.png`) |
+| Escape closes the Keyboard map | "?" then Escape on a hardware keyboard | `OVT: Escape closes the Keyboard map` (`fold-v11-1223-r-esc.png`) |
+
+Owed (unchanged): the emulator pinch run, the Chromebook right-click and the shell-wide 48 dp scan listed above.
