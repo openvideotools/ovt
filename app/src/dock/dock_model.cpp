@@ -42,6 +42,9 @@ constexpr std::array kPanels{
     PanelInfo{"metrics", QT_TRANSLATE_NOOP("Dock", "Metrics"), DockArea::Right},
     PanelInfo{"hdr", QT_TRANSLATE_NOOP("Dock", "HDR"), DockArea::Right},
     PanelInfo{"display_caps", QT_TRANSLATE_NOOP("Dock", "Display Capabilities"), DockArea::Right},
+    // SPEC-ASSUMPTION(#1369): the Histogram panel of FR-GUI-001 / FR-PLN-006 (WI-1.471) is a dock panel of its own,
+    // id `histogram`, home area Right, in no preset (View ▸ Panels opens it).
+    PanelInfo{"histogram", QT_TRANSLATE_NOOP("Dock", "Histogram"), DockArea::Right},
     PanelInfo{"diagnostics", QT_TRANSLATE_NOOP("Dock", "Diagnostics"), DockArea::Bottom},
     PanelInfo{"buffer", QT_TRANSLATE_NOOP("Dock", "Buffer"), DockArea::Bottom},
     PanelInfo{"bookmarks", QT_TRANSLATE_NOOP("Dock", "Bookmarks"), DockArea::Left},

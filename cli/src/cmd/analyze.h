@@ -1,11 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// `ovt analyze` (chapter 12 §12.2.8, WI-2.521a): block-level FrameAnalysis export over the analysis path
-// (ovt/analysis.h, ADR-009). Part a of the #1289 split: the frame selectors, --order, --plugin, --fields and the
-// --no-* switches, streamed fb/json/csv/mv-csv output and the text summary. --format yuview/aom-inspect and
-// --validate are WI-2.521b, --planes WI-2.521c and --verify-with WI-2.521d; until those parts land their flags are
-// unknown options (CLI-0001) and the two formats exit 4 with one Error CLI-0012.
+// `ovt analyze` (chapter 12 §12.2.8): block-level FrameAnalysis export over the analysis path (ovt/analysis.h,
+// ADR-009). WI-2.521a: the frame selectors, --order, --plugin, --fields and the --no-* switches, streamed
+// fb/json/csv/mv-csv output and the text summary. WI-2.521b: --format yuview/aom-inspect and --validate (also on a
+// stored input). --planes is WI-2.521c and --verify-with WI-2.521d; until they land their flags are unknown options.
 
 #ifndef OVT_CLI_CMD_ANALYZE_H
 #define OVT_CLI_CMD_ANALYZE_H
@@ -44,8 +43,11 @@ struct AnalyzeArgs {
   bool no_mvs = false;
   bool no_symbols = false;
   bool no_ext = false;
-  bool include_parts = false;  // --blocks/--mvs/--symbols/--ext: accepted no-ops (§12.2.0 alias table)
-  std::string csv_rows;        // --csv-rows cell|mv; empty = not given (cell)
+  bool include_parts = false;             // --blocks/--mvs/--symbols/--ext: accepted no-ops (§12.2.0 alias table)
+  std::string csv_rows;                   // --csv-rows cell|mv; empty = not given (cell)
+  std::vector<std::string> yuview_types;  // --yuview-types <list>, comma lists, repeatable; empty = all types
+  std::string yuview_poc_column;          // --yuview-poc-column display_index|poc; empty = not given
+  bool validate = false;                  // --validate
 };
 
 // Adds `analyze` to cli.app().

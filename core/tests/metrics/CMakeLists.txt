@@ -12,9 +12,11 @@ add_executable(
   abi_header_c.c
   metrics_golden_suite.cpp
   test_metrics_domain.cpp
+  test_metrics_frame_source.cpp
   test_metric_abi.cpp
   test_metrics_align.cpp
   test_metric_job.cpp
+  test_metric_job_run.cpp
   test_metrics_jobspec.cpp
   test_metrics_maps.cpp
   test_metrics_normalize.cpp
@@ -25,11 +27,13 @@ add_executable(
   test_metrics_spatial.cpp
   test_metrics_ssim.cpp
   test_metrics_identity.cpp
+  test_metrics_si_ti.cpp
   test_metrics_ssim_x264.cpp
   test_metrics_vmaf.cpp
   test_metrics_xarch.cpp
   test_metrics_zimg.cpp
-  test_normalization_config.cpp)
+  test_normalization_config.cpp
+  test_pipeline_domain.cpp)
 target_include_directories(ovt_tests_metrics PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 # Highway: test_metrics_xarch.cpp runs the kernels under every generated target (hwy::SetSupportedTargetsForTest).
 target_link_libraries(ovt_tests_metrics PRIVATE ovt_core_objects ovt_test_support ovt::flags ${flatbuffers_TARGET}
@@ -41,6 +45,7 @@ target_compile_definitions(
   PRIVATE "OVT_EXAMPLE_METRIC_ROOT=\"${OVT_EXAMPLE_METRIC_ROOT}\""
           "OVT_METRICS_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/golden\""
           "OVT_GOLDEN_METRICS_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/metrics\""
+          "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
           "OVT_CORPORA_COMPARE_EXPECTED=\"${PROJECT_SOURCE_DIR}/tests/corpora/compare_expected.json\"")
 set_source_files_properties(abi_header_c.c PROPERTIES LANGUAGE C)
 set_target_properties(ovt_tests_metrics PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)

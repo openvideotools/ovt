@@ -23,13 +23,17 @@ target_sources(
           align/spatial.cpp
           align/temporal.cpp
           host/c_api.cpp
+          host/coded_frame_source.cpp
+          host/frame_source.cpp
           host/metric_job.cpp
           host/plugin_registry.cpp
+          host/score_loop.cpp
           jobspec_json.cpp
           kernels/identity.cpp
           kernels/psnr_hwy.cpp
           kernels/psnr_metric.cpp
           kernels/psnr_scalar.cpp
+          kernels/si_ti.cpp
           kernels/ssim_hwy.cpp
           kernels/ssim_metric.cpp
           kernels/ssim_scalar.cpp

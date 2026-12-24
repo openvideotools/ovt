@@ -5,12 +5,16 @@
 // Internal header of the metrics module (not installed). The declarations follow §9.2.3; AlignmentReport is
 // §9.3.1's. Additions, recorded in the WI-3.300 PR: state(), status() and the `message` of a terminal event.
 //
-// WI-3.300 lands the skeleton: run() walks Created → Probing → Aligning → Scoring → Pooling → Done, emitting
-// a JobEvent per transition and checking cancellation at every step, and Probing validates the request
-// (NormalizationConfig resolved, every metric id registered, full-reference metrics given a reference). No
-// stream is opened and no frame is scored yet: a job with metrics ends in Failed with OVT_E_UNSUPPORTED once
-// it would have to decode (the decoders arrive with WI-2.171, the normaliser with WI-3.301, the kernels with
-// WI-3.306); a job without metrics runs through to Done with no results, which is what the tests use.
+// run() walks Created → Probing → Aligning → Scoring → Pooling → Done, emitting a JobEvent per transition (and one
+// per scored pair in Scoring) and checking cancellation before every state and every pair (WI-3.300, WI-3.321):
+//  - Probing validates the request (NormalizationConfig resolved, every metric id registered, full-reference metrics
+//    given a reference) and opens both inputs through a FrameSource (coded_frame_source.h, software decoder);
+//  - Aligning runs the §9.3.1 offset search unless temporal.mode is fixed, then pairs the frames (§9.3.3, §9.3.4) and
+//    applies JobSpec.frames and subsample;
+//  - Scoring is score_loop.h; Pooling fills the fixed §9.8.1 statistics and the MetricsResult fields.
+// A job without metrics opens nothing and ends in Done with no results. WI-3.321b adds the spatial search, drift and
+// per-GOP alignment, chunked parallel scoring and scene / frame-type groups; until then a configuration asking for
+// those fails with OVT_E_UNSUPPORTED rather than being ignored.
 
 #ifndef OVT_SRC_METRICS_HOST_METRIC_JOB_H
 #define OVT_SRC_METRICS_HOST_METRIC_JOB_H
@@ -25,6 +29,7 @@
 #include <vector>
 
 #include <flatbuffers/flatbuffers.h>
+#include <nlohmann/json_fwd.hpp>
 
 #include "ovt/cxx/jobs.hpp"
 #include "ovt/jobs.h"
@@ -33,7 +38,13 @@
 
 namespace ovt::metrics {
 
+class FrameSource;
 class PluginRegistry;
+struct MetricPlugin;
+struct NormalizeConfig;
+struct PairingPlan;
+struct ScoredMetric;
+class NormalizationPipeline;
 
 enum class JobState : uint8_t { Created, Probing, Aligning, Scoring, Pooling, Done, Failed, Cancelled };
 
@@ -48,6 +59,10 @@ struct MetricRequest {
 struct JobSpec {
   std::optional<std::string> ref_path;  // required for FullReference ids
   std::string dist_path;
+  // §9.2.3 (WI-3.322, SPEC-ASSUMPTION(#1389)): `WxH:pix_fmt[:fps]` of a headerless raw input; unset = the Y4M header,
+  // the §8.6.6 sidecar or the heuristics decide.
+  std::optional<std::string> ref_raw_format;
+  std::optional<std::string> dist_raw_format;
   int ref_track = 0;
   int dist_track = 0;
   std::vector<MetricRequest> metrics;
@@ -115,12 +130,18 @@ class MetricJob {
   // state() == Done.
   [[nodiscard]] const std::vector<ovt::fb::MetricsResultT>& results() const noexcept;
   [[nodiscard]] const AlignmentReport& alignment() const noexcept;
+  // The sequence-level FrameScore of each MetricRequest (finish() without `frame`, §9.2.2 rule 3; APSNR for psnr),
+  // nullptr when the metric has none; parallel to results(). SPEC-ASSUMPTION(#1394): MetricsResult has no field for it.
+  [[nodiscard]] const std::vector<std::unique_ptr<ovt::fb::FrameScoreT>>& sequence_scores() const noexcept;
   [[nodiscard]] JobState state() const noexcept;
   // The status run() returned (OVT_OK before run()).
   [[nodiscard]] ovt_status status() const noexcept;
   [[nodiscard]] const JobSpec& spec() const noexcept;
   // The resolved NormalizationConfig in canonical form; empty before Probing.
   [[nodiscard]] const std::string& normalization() const noexcept;
+  // The working domains the job's metrics declare (bit 1 << OVT_METRIC_DOMAIN_* per descriptor.domain), set in
+  // Probing: the scoring loop passes it as NormalizeConfig::domains (§9.2.4 step 7, WI-3.303b). 0 before Probing.
+  [[nodiscard]] uint32_t domains() const noexcept { return domains_; }
 
  private:
   MetricJob(JobSpec spec, jobs::Pool& pool, EventFn on_event, PluginRegistry& registry);
@@ -128,6 +149,16 @@ class MetricJob {
   [[nodiscard]] ovt_status fail(ovt_status st, std::string message);
   [[nodiscard]] static bool cancelled(const ovt_Job* cancel) noexcept;
   [[nodiscard]] ovt_status probe();
+  [[nodiscard]] ovt_status open_inputs(ovt_Job* cancel);
+  [[nodiscard]] ovt_status align(ovt_Job* cancel, nlohmann::json& resolved);
+  [[nodiscard]] ovt_status plan_pairs(const NormalizeConfig& cfg);
+  [[nodiscard]] ovt_status pair_with_reference(const NormalizeConfig& cfg);
+  void add_diagnostic(ovt::fb::Severity severity, std::string code, std::string message);
+  [[nodiscard]] static std::string engine_of(const MetricPlugin& plugin);
+  void build_results(std::vector<ScoredMetric>& scored, std::optional<NormalizationPipeline>& pipeline,
+                     nlohmann::json& resolved);
+  [[nodiscard]] ovt_status walk_without_metrics(ovt_Job* cancel);
+  [[nodiscard]] ovt_status cancel_now();
 
   JobSpec spec_;
   jobs::Pool& pool_;
@@ -138,7 +169,14 @@ class MetricJob {
   bool started_ = false;
   std::string normalization_;
   AlignmentReport alignment_;
+  uint32_t domains_ = 0;
   std::vector<ovt::fb::MetricsResultT> results_;
+  std::vector<std::unique_ptr<ovt::fb::FrameScoreT>> sequences_;
+  // Run state (WI-3.321): the opened inputs, the frame pairs to score and the job's diagnostics.
+  std::unique_ptr<FrameSource> ref_, dist_;
+  std::unique_ptr<PairingPlan> plan_;
+  std::vector<std::pair<uint32_t, uint32_t>> pairs_;
+  std::vector<std::unique_ptr<ovt::fb::DiagnosticT>> diagnostics_;
 };
 
 }  // namespace ovt::metrics

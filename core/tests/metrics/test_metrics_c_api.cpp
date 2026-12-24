@@ -117,10 +117,10 @@ TEST_CASE("ovt_metrics_job_create rejects bad specs and run reports probing fail
   CHECK(job == nullptr);
   CHECK(ovt_metrics_job_create(R"({"distorted":["a","b"]})", nullptr, nullptr, &job) == OVT_E_UNSUPPORTED);
 
-  SECTION("a metric that would be scored is OVT_E_UNSUPPORTED in the skeleton") {
+  SECTION("a metric job whose inputs do not exist fails in Probing (WI-3.321 opens them there)") {
     REQUIRE(ovt_metrics_job_create(R"({"reference":"r","distorted":"d","metrics":["example"]})", nullptr, nullptr,
                                    &job) == OVT_OK);
-    CHECK(ovt_metrics_job_run(job, nullptr) == OVT_E_UNSUPPORTED);
+    CHECK(ovt_metrics_job_run(job, nullptr) == OVT_E_IO);
     ovt_metrics_job_release(job);
   }
   SECTION("an unknown metric id fails in Probing") {

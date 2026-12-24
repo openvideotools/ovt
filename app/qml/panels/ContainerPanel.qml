@@ -5,7 +5,7 @@
 // size, version/flags, description, ⚠ count), expanded lazily: opening a box that is not decoded yet runs
 // ovt_container_expand for that box (a spinner shows meanwhile) and then opens it; `mdat` is never opened. A box
 // click selects its bytes, a field click (Field table, right; WI-1.460b) its bits: Hex highlights them at file
-// offsets. The derived tabs (Tracks, Samples, Edit list, Fragments, Encryption, HDR) come with WI-1.460c/d.
+// offsets. Tabs: Tracks and Fragments (WI-1.460c); Samples, Edit list, Encryption and HDR follow (WI-1.460d/e).
 
 import QtQuick
 import QtQuick.Controls
@@ -20,6 +20,9 @@ Item {
     readonly property alias boxes: boxes
     readonly property alias boxTree: boxTree
     readonly property alias fieldTree: fieldTree
+    readonly property alias tabs: tabs
+    readonly property alias tracksTab: tracksTab
+    readonly property alias fragmentsTab: fragmentsTab
 
     objectName: "containerPanel"
     implicitHeight: 300
@@ -64,12 +67,51 @@ Item {
               : qsTr("Open a file to see its boxes.")
     }
 
-    ColumnLayout {
+    // The Boxes view and the derived tabs (Tracks, Fragments: WI-1.460c; the others follow with WI-1.460d/e).
+    TabBar {
+        id: tabs
+
+        objectName: "containerTabs"
         anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready"
+        TabButton { text: qsTr("Boxes") }
+        TabButton { text: qsTr("Tracks") }
+        TabButton { text: qsTr("Fragments") }
+    }
+
+    TracksTab {
+        id: tracksTab
+
+        anchors.top: tabs.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready" && tabs.currentIndex === 1
+        boxes: boxes
+        panelId: panel.panelId
+    }
+
+    FragmentsTab {
+        id: fragmentsTab
+
+        anchors.top: tabs.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready" && tabs.currentIndex === 2
+        boxes: boxes
+        panelId: panel.panelId
+        track: tracksTab.track
+    }
+
+    ColumnLayout {
+        anchors.top: tabs.bottom
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: fieldPane.left
-        visible: boxes.state === "ready"
+        visible: boxes.state === "ready" && tabs.currentIndex === 0
         spacing: 0
 
         Row {
@@ -205,11 +247,11 @@ Item {
     ColumnLayout {
         id: fieldPane
 
-        anchors.top: parent.top
+        anchors.top: tabs.bottom
         anchors.bottom: parent.bottom
         anchors.right: parent.right
         width: Math.min(420, panel.width / 2)
-        visible: boxes.state === "ready"
+        visible: boxes.state === "ready" && tabs.currentIndex === 0
         spacing: OvtStyle.spacing
 
         Label {
@@ -237,10 +279,35 @@ Item {
             reuseItems: true
             boundsBehavior: Flickable.StopAtBounds
             model: boxes.fields
+            property int activeRow: -1
             columnWidthProvider: column => panel.fieldColumnWidths[column]
             rowHeightProvider: () => OvtStyle.minHitTarget
             ScrollBar.vertical: ScrollBar {}
             ScrollBar.horizontal: ScrollBar {}
+
+            // As in the Boxes tree: ← / → collapse and expand the active field and are claimed from the window's Next /
+            // Previous frame shortcut while the table has focus (§11.4.3, WI-1.469).
+            Keys.onShortcutOverride: event => {
+                if (activeRow >= 0 && event.modifiers === Qt.NoModifier
+                        && (event.key === Qt.Key_Left || event.key === Qt.Key_Right))
+                    event.accepted = true
+            }
+            Keys.onPressed: event => {
+                if (activeRow < 0 || event.modifiers !== Qt.NoModifier)
+                    return
+                if (event.key === Qt.Key_Left) {
+                    collapse(activeRow)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_Right) {
+                    expand(activeRow)
+                    event.accepted = true
+                }
+            }
+            onModelChanged: activeRow = -1
+            Connections {
+                target: boxes.fields
+                function onModelReset() { fieldTree.activeRow = -1 }
+            }
 
             delegate: Rectangle {
                 id: fieldCell
@@ -283,7 +350,11 @@ Item {
                     }
                 }
                 TapHandler {
-                    onTapped: boxes.fields.select(fieldTree.modelIndex(Qt.point(0, fieldCell.row)), panel.panelId)
+                    onTapped: {
+                        fieldTree.activeRow = fieldCell.row
+                        fieldTree.forceActiveFocus()
+                        boxes.fields.select(fieldTree.modelIndex(Qt.point(0, fieldCell.row)), panel.panelId)
+                    }
                     onDoubleTapped: fieldCell.treeView.toggleExpanded(fieldCell.row)
                 }
             }

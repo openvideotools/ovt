@@ -81,8 +81,8 @@ zimg_image_format to_zimg(const ZimgFormat& f) {
   zimg_image_format_default(&z, ZIMG_API_VERSION);
   z.width = f.width;
   z.height = f.height;
-  z.pixel_type = f.bit_depth <= 8 ? ZIMG_PIXEL_BYTE : ZIMG_PIXEL_WORD;
-  z.depth = f.bit_depth;
+  z.pixel_type = f.float32 ? ZIMG_PIXEL_FLOAT : f.bit_depth <= 8 ? ZIMG_PIXEL_BYTE : ZIMG_PIXEL_WORD;
+  z.depth = f.float32 ? 32U : f.bit_depth;
   z.subsample_w = log2_subsample(f.chroma_format, true);
   z.subsample_h = log2_subsample(f.chroma_format, false);
   if (f.chroma_format == 0) {
@@ -132,7 +132,8 @@ unsigned plane_count(const ZimgFormat& f) noexcept {
 std::string key_of(const ZimgFormat& f) {
   return std::to_string(f.width) + "x" + std::to_string(f.height) + "/c" + std::to_string(f.chroma_format) + "/d" +
          std::to_string(f.bit_depth) + "/m" + std::to_string(f.matrix) + "p" + std::to_string(f.primaries) + "t" +
-         std::to_string(f.transfer) + (f.full_range ? "/full/s" : "/lim/s") + std::to_string(f.chroma_siting);
+         std::to_string(f.transfer) + (f.full_range ? "/full/s" : "/lim/s") + std::to_string(f.chroma_siting) +
+         (f.float32 ? "/f32" : "");
 }
 
 std::string key_of(const ZimgParams& p) {
@@ -235,7 +236,7 @@ Result<std::shared_ptr<const ZimgGraph>> ZimgGraph::build(const ZimgFormat& src,
   p.resample_filter_uv = to_zimg(params.filter_uv);
   p.filter_param_a_uv = params.has_filter_params_uv ? params.filter_a_uv : kNan;
   p.filter_param_b_uv = params.has_filter_params_uv ? params.filter_b_uv : kNan;
-  p.dither_type = to_zimg(params.dither);  // the destination is always integer in this stage
+  p.dither_type = dst.float32 ? ZIMG_DITHER_NONE : to_zimg(params.dither);  // dither only into integers
   p.cpu_type = ZIMG_CPU_AUTO_64B;
   p.allow_approximate_gamma = 0;  // exactness over speed (§9.2.4)
   std::unique_ptr<ZimgGraph> g(new ZimgGraph());
