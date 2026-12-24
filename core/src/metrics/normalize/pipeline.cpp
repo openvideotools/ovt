@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -38,6 +39,56 @@ Rect window_of(const PictureView& coded, bool honour, const std::optional<Rect>&
     r.h = user->h;
   }
   return r;
+}
+
+// §9.3.2 step 2: composes the spatial shift into the crop rectangles. The user rectangle (or the container-cropped
+// picture) of each stream is shrunk to the common area, the distorted one offset by (shift_x, shift_y). The chroma
+// windows are whatever crop_picture() derives from the luma windows: each starts at floor(luma origin / sub) and is
+// ceil(w / sub) x ceil(h / sub), so both streams get equal chroma planes and the chroma follows to the nearest whole
+// chroma sample (a shift of 1 with an even origin leaves it in place, a shift of 3 moves it by one). Nothing is
+// resampled (#1341): when a shift is not divisible by the subsampling, `applied.spatial.chroma_siting_mismatch` is set
+// and the chroma metric values are approximate, up to half a chroma sample off. The common area is also trimmed at its
+// right and bottom edge to a multiple of the chroma subsampling (at most one sample), because zimg refuses a
+// subsampled picture whose size is not (an odd 4:2:0 width, error 1027).
+// SPEC-ASSUMPTION(#1375): the trim to the chroma grid and the chroma window size are not in §9.3.2 yet.
+void apply_spatial_shift(NormalizeConfig& cfg, const PictureView& ref_first, const PictureView& dist_first) {
+  if (cfg.shift_x == 0 && cfg.shift_y == 0) {
+    return;
+  }
+  auto sub_of = [](const PictureView& v) {
+    return std::pair<int, int>{v.chroma_format == 3 || v.chroma_format == 0 ? 1 : 2, v.chroma_format == 1 ? 2 : 1};
+  };
+  const int sub_w = std::max(sub_of(ref_first).first, sub_of(dist_first).first);
+  const int sub_h = std::max(sub_of(ref_first).second, sub_of(dist_first).second);
+  auto compose = [&](const PictureView& first, const std::optional<Rect>& user, bool dist_side) {
+    Rect base = user.value_or(Rect{0, 0, 0, 0});
+    if (!user.has_value()) {
+      const Rect w = window_of(first, cfg.honour_container_crop, std::nullopt);
+      base = Rect{0, 0, w.w, w.h};
+    }
+    const int ax = std::abs(cfg.shift_x);
+    const int ay = std::abs(cfg.shift_y);
+    if (base.w - ax < sub_w || base.h - ay < sub_h) {  // leaves nothing: crop_picture reports it with the usual message
+      return std::optional<Rect>(Rect{base.x, base.y, 0, 0});
+    }
+    const int ox = dist_side ? std::max(0, cfg.shift_x) : std::max(0, -cfg.shift_x);
+    const int oy = dist_side ? std::max(0, cfg.shift_y) : std::max(0, -cfg.shift_y);
+    const int w = (base.w - ax) / sub_w * sub_w;
+    const int h = (base.h - ay) / sub_h * sub_h;
+    return std::optional<Rect>(Rect{base.x + ox, base.y + oy, w, h});
+  };
+  cfg.ref_crop = compose(ref_first, cfg.ref_crop, false);
+  cfg.dist_crop = compose(dist_first, cfg.dist_crop, true);
+}
+
+// True when the shift has a component the chroma planes cannot follow (not divisible by the subsampling).
+bool shift_misses_chroma(const NormalizeConfig& cfg, uint8_t chroma_format) noexcept {
+  if (chroma_format == 0 || (cfg.shift_x == 0 && cfg.shift_y == 0)) {
+    return false;
+  }
+  const int sub_w = chroma_format == 3 ? 1 : 2;
+  const int sub_h = chroma_format == 1 ? 2 : 1;
+  return cfg.shift_x % sub_w != 0 || cfg.shift_y % sub_h != 0;
 }
 
 uint32_t bytes_for(uint8_t depth) noexcept {
@@ -353,15 +404,20 @@ Result<NormalizeConfig> normalize_config_from_json(const Json& resolved) {
                                                            : FrameRatePolicy::MatchTimestamps;
     c.pairing.epsilon_seconds = fr.value("epsilon_seconds", 0.0005);
     c.pairing.offset_frames = resolved.value("temporal", Json::object()).value("offset_frames", 0);
+    const Json sp = resolved.value("spatial", Json::object());
+    c.shift_x = sp.value("shift_x", 0);
+    c.shift_y = sp.value("shift_y", 0);
     return Result<NormalizeConfig>::ok(std::move(c));
   } catch (const Json::exception& e) {
     return Result<NormalizeConfig>::error(OVT_E_INVALID_ARG, std::string("normalization config: ") + e.what());
   }
 }
 
-Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfig& cfg, const PictureView& ref_first,
+Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfig& cfg_in, const PictureView& ref_first,
                                                             const PictureView& dist_first) {
   using R = Result<NormalizationPipeline>;
+  NormalizeConfig cfg = cfg_in;
+  apply_spatial_shift(cfg, ref_first, dist_first);
   auto ref_c = crop_picture(ref_first, cfg.honour_container_crop, cfg.ref_crop);
   if (!ref_c) {
     return R::error(ref_c.status(), "reference: " + ref_c.message());
@@ -392,6 +448,7 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
   p.dist_first_ = d;
   p.ref_window_ = window_of(ref_first, cfg.honour_container_crop, cfg.ref_crop);
   p.dist_window_ = window_of(dist_first, cfg.honour_container_crop, cfg.dist_crop);
+  p.chroma_siting_mismatch_ = shift_misses_chroma(cfg, r.chroma_format) || shift_misses_chroma(cfg, d.chroma_format);
   p.ref_in_depth_ = r.bit_depth;
   p.dist_in_depth_ = d.bit_depth;
 
@@ -585,6 +642,10 @@ Json NormalizationPipeline::applied() const {
   }
   j["scale"] = std::move(scale);
   j["colour"] = Json{{"dither", to_string(cfg_.dither)}};
+  if (cfg_.shift_x != 0 || cfg_.shift_y != 0) {
+    j["spatial"] =
+        Json{{"chroma_siting_mismatch", chroma_siting_mismatch_}, {"shift_x", cfg_.shift_x}, {"shift_y", cfg_.shift_y}};
+  }
   return j;
 }
 

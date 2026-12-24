@@ -119,12 +119,14 @@ Item {
 
                 onFrameClicked: (decodeIndex, displayIndex) => Selection.selectFrame(decodeIndex, displayIndex,
                                                                                        panel.panelId)
+                // ← / → while the chart has the focus (§11.3.1): the Navigate action, so display order skips hidden
+                // frames as the menu and the window shortcut do. With the shortcut layer the window shortcut takes the key
+                // first and this signal never fires for it, so a press steps once.
                 onStepRequested: delta => {
-                    // From the selected frame, or the first frame when none is selected.
-                    const current = panel.index.positionOf(Selection.frameDecodeIndex)
-                    const target = Math.max(0, Math.min(panel.index.frameCount - 1, current < 0 ? 0 : current + delta))
-                    const decode = panel.index.decodeIndexAt(target)
-                    Selection.selectFrame(decode, panel.index.displayIndexOf(decode), panel.panelId)
+                    const decode = FrameNavigator.targetFor(panel.index, Selection.frameDecodeIndex,
+                                                            delta < 0 ? "navigate.previous" : "navigate.next")
+                    if (decode >= 0)
+                        Selection.selectFrame(decode, panel.index.displayIndexOf(decode), panel.panelId)
                 }
                 onHovered: (position, x) => {
                     hoverTip.text = position >= 0 ? chart.frameTooltip(position) : ""

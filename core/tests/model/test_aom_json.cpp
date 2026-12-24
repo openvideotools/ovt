@@ -10,6 +10,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -165,6 +166,162 @@ TEST_CASE("test_aom_json: layer values follow §6.8.3", "[model][fast]") {
   CHECK(frame["blockSize"][15][15] == 9);  // BLOCK_32X32
   CHECK(frame["frame"] == 0);
   CHECK(frame["config"] == nlohmann::json{{"MI_SIZE", 4}});
+}
+
+// SPEC-ASSUMPTION(#1406): libaom's MI grid is 8-aligned (mi_cols = 2 * ceil(cells_w / 2), rows alike). tiny64_av1.fa
+// grown to 66x64, 64x66 or 66x66 by an edge strip of leaves: per odd side an 8x8 leaf straddling the edge (cells
+// 16..17 of rows/cols 0..1), a 4x4 in-frame leaf at cell 16 of row/col 2, a 4x4 leaf wholly in the padding at cell
+// 17 beside it with another mode, skip and TxSize (left out for the clamp fallback), and one filler leaf for the
+// rest of the strip.
+struct Leaf {
+  int x, y, w, h;
+  fb::Av1BlockSize bsize;
+  fb::Av1YMode mode;
+  std::uint8_t skip;
+  fb::Av1TxSize tx;
+};
+
+constexpr int kBlock8x8 = 3;
+constexpr int kBlock4x4 = 0;
+constexpr int kFillerMode = 9;  // SMOOTH_PRED
+
+std::vector<Leaf> strip_leaves(bool odd_w, bool odd_h, bool with_padding_leaf) {
+  std::vector<Leaf> leaves;
+  using S = fb::Av1BlockSize;
+  using M = fb::Av1YMode;
+  using T = fb::Av1TxSize;
+  const int h = odd_h ? 72 : 64;
+  if (odd_w) {
+    leaves.push_back({64, 0, 8, 8, S::BLOCK_8X8, M::D45_PRED, 0, T::TX_8X8});
+    leaves.push_back({64, 8, 4, 4, S::BLOCK_4X4, M::DC_PRED, 0, T::TX_4X4});
+    if (with_padding_leaf) {
+      leaves.push_back({68, 8, 4, 4, S::BLOCK_4X4, M::V_PRED, 1, T::TX_8X4});
+    }
+    leaves.push_back({64, 12, 8, h - 12, S::BLOCK_8X16, M::SMOOTH_PRED, 0, T::TX_8X16});
+  }
+  if (odd_h) {
+    leaves.push_back({0, 64, 8, 8, S::BLOCK_8X8, M::D45_PRED, 0, T::TX_8X8});
+    leaves.push_back({8, 64, 4, 4, S::BLOCK_4X4, M::DC_PRED, 0, T::TX_4X4});
+    if (with_padding_leaf) {
+      leaves.push_back({8, 68, 4, 4, S::BLOCK_4X4, M::V_PRED, 1, T::TX_8X4});
+    }
+    leaves.push_back({12, 64, 52, 8, S::BLOCK_16X8, M::SMOOTH_PRED, 0, T::TX_16X8});
+  }
+  return leaves;
+}
+
+Bytes grown(bool odd_w, bool odd_h, bool with_padding_leaf) {
+  const Bytes fixture = read_bytes("tiny64_av1.fa");
+  fb::FrameAnalysisT native;
+  fb::GetFrameAnalysis(fixture.data())->UnPackTo(&native);
+  REQUIRE(native.grid);
+  REQUIRE(native.frame);
+  REQUIRE(native.grid->cells_w == 16);
+  const std::uint32_t w = odd_w ? 17 : 16;
+  const std::uint32_t h = odd_h ? 17 : 16;
+  const std::vector<Leaf> leaves = strip_leaves(odd_w, odd_h, with_padding_leaf);
+  const auto first = static_cast<std::uint32_t>(native.blocks.size());
+  for (const Leaf& leaf : leaves) {
+    fb::Av1BlockT ext;
+    ext.bsize = leaf.bsize;
+    ext.YMode = leaf.mode;
+    ext.skip = leaf.skip;
+    ext.TxSize = leaf.tx;
+    flatbuffers::FlatBufferBuilder inner;
+    inner.Finish(fb::Av1Block::Pack(inner, &ext));
+    auto block = std::make_unique<fb::BlockT>();
+    block->id = static_cast<std::uint32_t>(native.blocks.size());
+    block->parent = 1;
+    block->kind = fb::BlockKind::Block;
+    block->rect = std::make_unique<fb::Rect>(leaf.x, leaf.y, leaf.w, leaf.h);
+    block->ext_type = "Av1Block";
+    block->ext.assign(inner.GetBufferPointer(), std::next(inner.GetBufferPointer(), inner.GetSize()));
+    native.blocks.push_back(std::move(block));
+  }
+  std::vector<std::uint32_t> ids;
+  for (std::uint32_t y4 = 0; y4 < h; ++y4) {
+    for (std::uint32_t x4 = 0; x4 < w; ++x4) {
+      if (x4 < 16 && y4 < 16) {
+        ids.push_back(native.grid->block_id.at((y4 * 16) + x4));
+        continue;
+      }
+      const auto px = static_cast<int>(x4 * 4);
+      const auto py = static_cast<int>(y4 * 4);
+      const auto it = std::find_if(leaves.begin(), leaves.end(), [&](const Leaf& l) {
+        return px >= l.x && px < l.x + l.w && py >= l.y && py < l.y + l.h;
+      });
+      REQUIRE(it != leaves.end());
+      ids.push_back(first + static_cast<std::uint32_t>(std::distance(leaves.begin(), it)));
+    }
+  }
+  native.grid->block_id = ids;
+  native.grid->cells_w = w;
+  native.grid->cells_h = h;
+  native.frame->coded_size = std::make_unique<fb::Rect>(0, 0, odd_w ? 66 : 64, odd_h ? 66 : 64);
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(fb::FrameAnalysis::Pack(fbb, &native), fb::FrameAnalysisIdentifier());
+  return {fbb.GetBufferPointer(), std::next(fbb.GetBufferPointer(), fbb.GetSize())};
+}
+
+// Checks one padding side (the padding column when `column`, else the padding row) of an exported odd-grid frame.
+void check_padding_side(const nlohmann::ordered_json& f, bool column, bool with_padding_leaf) {
+  // (col, row) of the straddling 8x8, the in-frame 4x4 and the padding 4x4 along one odd side.
+  const auto at = [&](const char* layer, std::size_t along, std::size_t across) {
+    return column ? f[layer][along][across] : f[layer][across][along];
+  };
+  INFO("padding " << (column ? "column" : "row"));
+  // (b) the straddling 8x8 fills its in-frame and its padding cells.
+  for (const std::size_t along : {std::size_t{0}, std::size_t{1}}) {
+    for (const std::size_t across : {std::size_t{16}, std::size_t{17}}) {
+      CHECK(at("blockSize", along, across) == kBlock8x8);
+      CHECK(at("mode", along, across) == 3);  // D45_PRED
+    }
+  }
+  CHECK(at("blockSize", 2, 16) == kBlock4x4);
+  CHECK(at("mode", 2, 16) == 0);
+  if (with_padding_leaf) {
+    // (a) the leaf wholly in the padding carries its own values.
+    CHECK(at("blockSize", 2, 17) == kBlock4x4);
+    CHECK(at("mode", 2, 17) == 1);  // V_PRED
+    CHECK(at("skip", 2, 17) == 1);
+    CHECK(at("transformSize", 2, 17) == 6);  // TX_8X4
+  } else {
+    // (c) without it, the padding cell repeats the nearest in-frame cell.
+    CHECK(at("mode", 2, 17) == at("mode", 2, 16));
+    CHECK(at("skip", 2, 17) == at("skip", 2, 16));
+    CHECK(at("transformSize", 2, 17) == at("transformSize", 2, 16));
+  }
+  CHECK(at("mode", 5, 17) == kFillerMode);  // the filler straddles too
+}
+
+TEST_CASE("test_aom_json: an odd cell grid pads to libaom's 8-aligned MI grid", "[model][fast]") {
+  for (const auto& [odd_w, odd_h] : {std::pair{true, false}, std::pair{false, true}, std::pair{true, true}}) {
+    for (const bool with_padding_leaf : {true, false}) {
+      INFO("odd_w " << odd_w << ", odd_h " << odd_h << ", padding leaf " << with_padding_leaf);
+      const Bytes record = grown(odd_w, odd_h, with_padding_leaf);
+      const auto doc = nlohmann::ordered_json::parse(export_json({root_of(record)}, golden_options()));
+      const auto& f = doc.front();
+      const std::size_t mi_cols = odd_w ? 18 : 16;
+      const std::size_t mi_rows = odd_h ? 18 : 16;
+      for (const char* layer : {"blockSize", "mode", "skip", "transformSize", "motionVectors"}) {
+        INFO(layer);
+        REQUIRE(f[layer].size() == mi_rows);
+        for (const auto& row : f[layer]) {
+          REQUIRE(row.size() == mi_cols);
+        }
+      }
+      if (odd_w) {
+        check_padding_side(f, true, with_padding_leaf);
+      }
+      if (odd_h) {
+        check_padding_side(f, false, with_padding_leaf);
+      }
+      // The corner cell (mi_cols - 1, mi_rows - 1) lies in a filler leaf in all three shapes.
+      CHECK(f["mode"][mi_rows - 1][mi_cols - 1] == kFillerMode);
+      CHECK(f["tileCols"] == 16);  // unchanged: the fixture's tile rect stays 64x64
+      CHECK(f["tileRows"] == 16);
+    }
+  }
 }
 
 TEST_CASE("test_aom_json: framing, ordinals and configString over several records", "[model][fast]") {

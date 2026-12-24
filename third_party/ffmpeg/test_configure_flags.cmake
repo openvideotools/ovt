@@ -40,6 +40,13 @@ foreach(platform linux macos android)
       DAV1D
       ON)
     set(ctx "core/${platform}/hw=${hw}")
+    # WI-0.057: 16 KB ELF alignment on Android only; the desktop configure lines are unchanged.
+    set(page16k "--extra-ldflags=-Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384")
+    if(platform STREQUAL "android")
+      expect_has("${f}" "${page16k}" "${ctx}")
+    else()
+      expect_not("${f}" "^--extra-ldflags=" "${ctx}")
+    endif()
     foreach(common IN LISTS OVT_FFMPEG_COMMON_FLAGS)
       expect_has("${f}" "${common}" "${ctx}")
     endforeach()

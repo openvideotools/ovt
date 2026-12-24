@@ -276,10 +276,12 @@ runs:
         key: ${{ steps.vcpkgkey.outputs.key }}
         restore-keys: ${{ steps.vcpkgkey.outputs.prefix }}
 
+    # The android-* presets also hash third_party/ffmpeg/** (WI-0.057: the Android 16 KB link flag is in
+    # configure_flags.cmake), appended so that every other preset's key stays byte-for-byte the same.
     - name: third_party install prefix key
       id: tpkey
       shell: bash
-      run: echo "key=tp-${{ runner.os }}-${{ runner.environment == 'github-hosted' && 'hosted' || runner.name }}-${{ inputs.preset }}-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}" >> "$GITHUB_OUTPUT"
+      run: echo "key=tp-${{ runner.os }}-${{ runner.environment == 'github-hosted' && 'hosted' || runner.name }}-${{ inputs.preset }}-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}${{ startsWith(inputs.preset, 'android-') && format('-{0}', hashFiles('third_party/ffmpeg/**')) || '' }}" >> "$GITHUB_OUTPUT"
 
     - name: third_party install prefix cache
       if: steps.savepolicy.outputs.tp == 'true'
