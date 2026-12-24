@@ -5,23 +5,6 @@
 # A comment line opens a section. A section named after a test file lists codes that test emits; the codes of
 # "no emitter yet" are raised nowhere in core/src, as DiagCode::CNT_x or "CNT-x" (diag_coverage_test.cpp checks both, #1318).
 
-# ISOBMFF reader: broken file still to add (WI-1.224 part c)
-CNT-3010
-CNT-6001
-CNT-6003
-CNT-6004
-CNT-6009
-CNT-6014
-CNT-6002
-CNT-6006
-CNT-6007
-CNT-6008
-CNT-6015
-CNT-6010
-CNT-7004
-CNT-7008
-CNT-7009
-
 # container_stream_test.cpp (WI-1.131)
 CNT-0001
 
@@ -30,6 +13,11 @@ CNT-0901
 CNT-0902
 CNT-0903
 CNT-0904
+
+# brands_test.cpp (WI-1.222b): Deep-level sample checks, asserted at Deep there; this harness runs Standard
+CNT-7004
+CNT-7008
+CNT-7009
 
 # lazy_test.cpp (WI-1.204): a header-only moof of the lazy walk, a state that the complete walk never reaches
 CNT-0007

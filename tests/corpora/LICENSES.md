@@ -824,6 +824,16 @@ the licence gate fails when this file is stale.
 | syn_mp4_broken_av1c_padding_obu | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_avc3_ps_in_avcc | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_avcc_no_sps | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cbcs_per_sample_iv | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_clear_nal_header | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_iv_size_inferred | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_iv_size_unknown | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_pssh_data_size | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_pssh_unknown_system | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_senc_short | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_subsamples_short | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_tenc_iv_size | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_cenc_unprotected | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_clap_zero_den | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_cmf2_avc3 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_cmf2_cslg | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
@@ -853,6 +863,7 @@ the licence gate fails when this file is stale.
 | syn_mp4_broken_elst_rate_2 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_elst_short | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_elst_starts_beyond_media | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_frag_elst_media_time | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_frag_late_start_no_elst | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_frag_two_edits | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_fragments_without_moov | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
@@ -899,6 +910,7 @@ the licence gate fails when this file is stale.
 | syn_mp4_broken_no_tfdt | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_pasp_trailing | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_pasp_truncated | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mp4_broken_piff_tenc | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_pre_defined_zero | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_qt_meta | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_saio_not_senc | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
