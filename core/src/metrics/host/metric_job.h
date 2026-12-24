@@ -125,6 +125,10 @@ class MetricJob {
   [[nodiscard]] const JobSpec& spec() const noexcept;
   // The resolved NormalizationConfig in canonical form; empty before Probing.
   [[nodiscard]] const std::string& normalization() const noexcept;
+  // The working domains the job's metrics declare (bit 1 << OVT_METRIC_DOMAIN_* per descriptor.domain), set in
+  // Probing: the scoring loop passes it as NormalizeConfig::domains (§9.2.4 step 7, WI-3.303b). 0 before Probing.
+  // SPEC-ASSUMPTION(#1389): the Scoring state that consumes it has no work item yet.
+  [[nodiscard]] uint32_t domains() const noexcept { return domains_; }
 
  private:
   MetricJob(JobSpec spec, jobs::Pool& pool, EventFn on_event, PluginRegistry& registry);
@@ -142,6 +146,7 @@ class MetricJob {
   bool started_ = false;
   std::string normalization_;
   AlignmentReport alignment_;
+  uint32_t domains_ = 0;
   std::vector<ovt::fb::MetricsResultT> results_;
 };
 

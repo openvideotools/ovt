@@ -33,7 +33,8 @@ enum class DitherKind : uint8_t { None, Ordered, Random, ErrorDiffusion };
 
 // One side of a conversion. Colour codes are H.273 and are handed to zimg unchanged, so "unspecified" (2) must have
 // been resolved by the caller (assume_unknown_as). `chroma_siting` is the ovt_ColorDescription code (0 unknown is
-// treated as left, 1 left, 2 center, 3 top-left). Integer samples only: bit_depth <= 8 is one byte, else two bytes.
+// treated as left, 1 left, 2 center, 3 top-left). Integer samples: bit_depth <= 8 is one byte, else two bytes;
+// `float32` selects 4-byte floats.
 struct ZimgFormat {
   uint32_t width = 0, height = 0;
   uint8_t chroma_format = 1;  // 0 = 4:0:0, 1 = 4:2:0, 2 = 4:2:2, 3 = 4:4:4
@@ -41,6 +42,7 @@ struct ZimgFormat {
   uint8_t matrix = 1, primaries = 1, transfer = 1;
   bool full_range = false;
   uint8_t chroma_siting = 0;
+  bool float32 = false;  // float32 samples (bit_depth ignored), only as a 4:4:4 R'G'B' destination (WI-3.303)
 
   [[nodiscard]] bool operator==(const ZimgFormat& o) const noexcept = default;
 };

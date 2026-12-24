@@ -13,6 +13,7 @@
 
 #include "metrics/host/metric_job.h"
 #include "metrics/host/plugin_registry.h"
+#include "ovt/abi/metric_v1.h"
 #include "ovt/cxx/jobs.hpp"
 #include "ovt/jobs.h"
 
@@ -149,6 +150,7 @@ TEST_CASE("the skeleton stops with OVT_E_UNSUPPORTED once a metric would be scor
   CHECK(job->state() == JobState::Failed);
   CHECK(states_of(f.events) == std::vector<JobState>{JobState::Probing, JobState::Failed});
   CHECK(f.events.back().message.find("WI-3.306") != std::string::npos);
+  CHECK(job->domains() == 1U << OVT_METRIC_DOMAIN_CODE_VALUE);  // the example metric declares CodeValue
 }
 
 TEST_CASE("a cancelled ovt_Job ends the job with OVT_E_CANCELLED", "[metrics][job][fast]") {
