@@ -137,6 +137,8 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/ContainerPanel.qml"
       "${app_dir}/qml/panels/container/TracksTab.qml"
       "${app_dir}/qml/panels/container/FragmentsTab.qml"
+      "${app_dir}/qml/panels/container/EncryptionTab.qml"
+      "${app_dir}/qml/panels/container/HdrTab.qml"
       "${app_dir}/qml/controls/BitRibbon.qml"
       "${app_dir}/qml/controls/AnalysisPendingBand.qml"
       "${app_dir}/qml/controls/ToneMapBadge.qml"
@@ -317,6 +319,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/field_table_model.cpp"
     "${app_dir}/src/models/fragment_model.h"
     "${app_dir}/src/models/fragment_model.cpp"
+    "${app_dir}/src/models/encryption_model.h"
+    "${app_dir}/src/models/encryption_model.cpp"
     "${app_dir}/src/models/syntax_filter_proxy.h"
     "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
