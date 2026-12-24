@@ -45,6 +45,7 @@ ovt_add_fuzz_target(annexb_split fuzz_annexb_split.cpp)
 ovt_add_fuzz_target(bitreader fuzz_bitreader.cpp)
 ovt_add_fuzz_target(canonical fuzz_canonical.cpp) # WI-0.085: canonicalize / structural_diff
 ovt_add_fuzz_target(container_sniff fuzz_container_sniff.cpp)
+ovt_add_fuzz_target(container_isobmff fuzz_container_isobmff.cpp) # WI-1.571c: ISOBMFF reader + every view
 ovt_add_fuzz_target(isobmff_box_decoders fuzz_isobmff_box_decoders.cpp) # WI-1.205: ISOBMFF hand box decoders
 ovt_add_fuzz_target(isobmff_tree fuzz_isobmff_tree.cpp) # WI-1.204: ISOBMFF open + tree + expand of every box
 ovt_add_fuzz_target(isobmff_fragments fuzz_isobmff_fragments.cpp) # WI-1.219: FragmentTimeline builder

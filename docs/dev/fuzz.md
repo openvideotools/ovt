@@ -199,6 +199,7 @@ FR-CNT-106 asks for a libFuzzer target for every container parser (chapter 8 §8
 | Target | Input | What runs |
 |---|---|---|
 | `isobmff_tree` | the whole file | open, tree, expand of every box, track info, sample table, fragments, HDR, edit list, validation, brands |
+| `container_isobmff` | the whole file | `IsobmffReader` itself (WI-1.571c): open, every top-level box expanded until none is deferred, validation, then every track's views (track info, sample table whole and sliced, fragments, CENC whole and sliced, HDR, edit list) and the HEIF items; seeds are the `fast` files and `isobmff-broken` fixtures shrunk by `tools/mp4_shrink.py` |
 | `isobmff_sample_table` | the whole file | `expand_sample_table()` per `trak` (twice, byte-identical), `slice_sample_table()` with clamped ranges, column lengths against `count` |
 | `isobmff_fragments`, `isobmff_hdr_summary` | the whole file | `FragmentTimeline` builder; HdrMetadata summary and probe |
 | `heif_items` | the whole file | item index (`iloc`, `iinf`, `iref`, `ipma`), `grid`/`iovl` payload decoders, `ovt_container_items`, `ovt_container_item_bytes` |
