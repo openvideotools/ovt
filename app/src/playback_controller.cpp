@@ -3,6 +3,8 @@
 
 #include "playback_controller.h"
 
+#include <QElapsedTimer>
+
 #include <algorithm>
 #include <chrono>
 #include <utility>
@@ -172,6 +174,9 @@ void PlaybackController::play() {
   presented_.assign(schedule_.size(), 0);
   presented_count_ = 0;
   max_presented_slot_ = 0;
+  selects_ = 0;
+  select_ns_ = 0;
+  max_select_ns_ = 0;
   current_slot_ = 0;
   start_ns_ = clock_->now_ns();
   last_select_ns_ = start_ns_;
@@ -179,7 +184,7 @@ void PlaybackController::play() {
   if (schedule_.frame(0).decode_index != selection_->frame_decode_index()) {
     select(0);  // started over from the first frame, or from the next shown one: the selection starts at slot 0
   }
-  arm(start_ns_);
+  arm();
   Q_EMIT playingChanged();
   Q_EMIT statsChanged();
 }
@@ -197,9 +202,12 @@ void PlaybackController::stop(Stop reason) {
   timer_.stop();
   playing_ = false;
   last_stop_ = reason;
-  qInfo("OVT: playback stopped (%s): %d of %zu scheduled frames reached the Picture panel, %d dropped, %.0f ms",
-        stop_name(reason), presented_count_, !schedule_.empty() ? schedule_.size() - 1 : 0, dropped_frames(),
-        static_cast<double>(clock_->now_ns() - start_ns_) / 1e6);
+  qInfo(
+      "OVT: playback stopped (%s): %d of %zu scheduled frames reached the Picture panel, %d dropped, %.0f ms; a "
+      "selection took %.1f ms on average, %.1f ms at most",
+      stop_name(reason), presented_count_, !schedule_.empty() ? schedule_.size() - 1 : 0, dropped_frames(),
+      static_cast<double>(clock_->now_ns() - start_ns_) / 1e6,
+      selects_ > 0 ? static_cast<double>(select_ns_) / 1e6 / selects_ : 0.0, static_cast<double>(max_select_ns_) / 1e6);
   Q_EMIT playingChanged();
   Q_EMIT statsChanged();
 }
@@ -208,11 +216,21 @@ void PlaybackController::select(std::size_t slot) {
   const PlaybackFrame& frame = schedule_.frame(slot);
   current_slot_ = slot;
   selecting_ = true;
+  QElapsedTimer handlers;
+  handlers.start();
   selection_->selectFrame(frame.decode_index, frame.display_index, QString::fromLatin1(kOrigin));
   selecting_ = false;
+  const std::int64_t cost = handlers.nsecsElapsed();
+  ++selects_;
+  select_ns_ += cost;
+  max_select_ns_ = std::max(max_select_ns_, cost);
 }
 
-void PlaybackController::arm(std::int64_t now_ns) {
+// Wakes at the next frame's due time, measured from the clock as it is now: selecting a frame runs every panel's
+// handler on this thread, so a time read before select() would be stale by their cost and every frame would wake that
+// late.
+void PlaybackController::arm() {
+  const std::int64_t now_ns = clock_->now_ns();
   if (current_slot_ + 1 >= schedule_.size()) {
     return;
   }
@@ -239,7 +257,7 @@ void PlaybackController::tick() {
     stop(Stop::End);
     return;
   }
-  arm(now);
+  arm();
 }
 
 void PlaybackController::framePresented(int display_index) {
