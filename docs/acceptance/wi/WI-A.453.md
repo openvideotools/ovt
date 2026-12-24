@@ -117,7 +117,7 @@ compiled (Mac Mini assembleFossDebug) but not run on the Fold.
 `./gradlew -p android :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.HardwareKeysTest`:
 1 test, 0 failures (2.78 s). The log shows each injected key with `focus=QtWindow` and the route it took:
 
-```
+```text
 OVT: key action=0 code=76 meta=0x41 ... focus=QtWindow ... aheadOfNativeView=false
 OVT: key action=0 code=111 meta=0x0 ... focus=QtWindow ...
 OVT: Escape closes the Keyboard map
