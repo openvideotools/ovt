@@ -166,8 +166,9 @@ cmake --preset macos-arm64-release > "$OUT/configure-cached.log" 2>&1 || { tail 
 known=$(ninja -C "$B" -t targets all | sed 's/:.*//')
 kept=()
 for t in "${TARGETS[@]}"; do
-  if echo "$known" | grep -qx "$t"; then kept+=("$t"); else echo "target $t not in this build: skipped"; fi
+  if grep -qx "$t" <<< "$known"; then kept+=("$t"); else echo "target $t not in this build: skipped"; fi
 done
+[ ${#kept[@]} -gt 0 ] || { echo "::error::none of the targets is in $B"; exit 1; }
 TARGETS=("${kept[@]}")
 cmake --build "$B" --target "${TARGETS[@]}" > "$OUT/build-cached.log" 2>&1 || { tail -40 "$OUT/build-cached.log"; exit 1; }
 stamp "cached configure + build in $((SECONDS - t0)) s"
