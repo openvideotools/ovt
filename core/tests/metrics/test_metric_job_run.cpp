@@ -306,7 +306,7 @@ struct LinearMetric {
   std::unique_ptr<flatbuffers::FlatBufferBuilder> last;
 };
 
-ovt_Buffer linear_descriptor() noexcept {
+const std::vector<uint8_t>& linear_descriptor_bytes() {
   static const std::vector<uint8_t> bytes = [] {
     flatbuffers::FlatBufferBuilder fbb;
     const auto id = fbb.CreateString("test_linear");
@@ -320,7 +320,17 @@ ovt_Buffer linear_descriptor() noexcept {
     fbb.Finish(d.Finish());
     return std::vector<uint8_t>(fbb.GetBufferPointer(), fbb.GetBufferPointer() + fbb.GetSize());
   }();
-  return ovt_Buffer{bytes.data(), bytes.size()};
+  return bytes;
+}
+
+// The ABI entry point is noexcept: a failure to build the descriptor (out of memory) gives an empty buffer.
+ovt_Buffer linear_descriptor() noexcept {
+  try {
+    const std::vector<uint8_t>& bytes = linear_descriptor_bytes();
+    return ovt_Buffer{bytes.data(), bytes.size()};
+  } catch (...) {
+    return ovt_Buffer{nullptr, 0};
+  }
 }
 
 ovt_status linear_create(const char* /*options*/, ovt_Metric** out) noexcept {
