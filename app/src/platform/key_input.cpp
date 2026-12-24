@@ -6,6 +6,7 @@
 #include <qpa/qwindowsysteminterface.h>
 #include <QChar>
 #include <QEvent>
+#include <QGuiApplication>
 #include <QLoggingCategory>
 #include <QString>
 #include <QtGlobal>
@@ -40,6 +41,15 @@ void deliverSymbolKey(bool press, char16_t symbol, Qt::KeyboardModifiers modifie
   const Qt::KeyboardModifiers mods = modifiers & ~Qt::ShiftModifier;
   // Never the character itself, not even in a debug build: that would log typed text (Reviewer D).
   qCInfo(lcSymbols, "OVT: shifted symbol %s", press ? "down" : "up");
+#if defined(Q_OS_MACOS)
+  // Off macOS Qt matches shortcuts while it processes the key event; on macOS it leaves that to the platform plugin,
+  // which asks first (QCocoa calls handleShortcutEvent before the key event), so do the same. Production delivers
+  // symbols only on Android; this keeps the function, and its test, the same on the macOS runner.
+  if (press && QWindowSystemInterface::handleShortcutEvent(QGuiApplication::focusWindow(), 0, key, mods, 0, 0, 0,
+                                                           QString(character), auto_repeat)) {
+    return;
+  }
+#endif
   QWindowSystemInterface::handleKeyEvent(nullptr, press ? QEvent::KeyPress : QEvent::KeyRelease, key, mods,
                                          QString(character), auto_repeat);
 }
