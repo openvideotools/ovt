@@ -494,8 +494,8 @@ Result<void> SidecarHost::spawn() {
   const int one = 1;
   (void)::setsockopt(sv[0], SOL_SOCKET, SO_NOSIGPIPE, &one, sizeof one);
 #endif
-  posix_spawn_file_actions_t fa;
-  posix_spawnattr_t attr;
+  posix_spawn_file_actions_t fa{};
+  posix_spawnattr_t attr{};
   ::posix_spawn_file_actions_init(&fa);
   ::posix_spawnattr_init(&attr);
   ::posix_spawn_file_actions_adddup2(&fa, sv[1], STDIN_FILENO);
@@ -517,8 +517,8 @@ Result<void> SidecarHost::spawn() {
   const int flags = POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF | kCloexecDefault;
   ::posix_spawnattr_setflags(&attr, static_cast<short>(flags));
   ::posix_spawnattr_setpgroup(&attr, 0);  // its own process group: kill(-pid) reaches every descendant
-  sigset_t none;
-  sigset_t defaults;
+  sigset_t none{};
+  sigset_t defaults{};
   sigemptyset(&none);
   sigemptyset(&defaults);
   for (const int s : {SIGPIPE, SIGTERM, SIGINT, SIGHUP, SIGQUIT, SIGCHLD, SIGUSR1, SIGUSR2}) {
