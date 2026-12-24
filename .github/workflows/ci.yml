@@ -882,7 +882,7 @@ jobs:
       # x86_64 only (the emulator's ABI): the Qt Gradle plugin builds just the listed ABIs.
       - name: Gradle build (x86_64 debug APK)
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace -Povt.abis=x86_64 :app:assembleFossDebug
+        run: ./gradlew --no-daemon --stacktrace -Povt.abis=x86_64 :app:assembleFossDebug :app:assembleFossDebugAndroidTest
 
       # The CLI of §13.4.5 item 8 (the Gradle build has OVT_BUILD_CLI=OFF) and the NDK's libc++_shared.so it needs.
       - name: CLI (x86_64)
@@ -908,6 +908,10 @@ jobs:
             while read -r n; do [ -e "build/smoke-inputs/lib/$n" ] || echo "::warning::needed but not shipped to the emulator: $n"; done
           apk="$(find android/app/build/outputs/apk/foss/debug -name '*-x86_64-*.apk' | head -n 1)"
           cp "$apk" build/smoke-inputs/ovt-studio-x86_64.apk
+          # The instrumentation tests of tools/android/instrumented_classes.txt (issue #1464).
+          test_apk="$(find android/app/build/outputs/apk/androidTest -name '*.apk' | head -n 1)"
+          [ -n "$test_apk" ] || { echo "::error::no androidTest APK was built"; exit 1; }
+          cp "$test_apk" build/smoke-inputs/ovt-studio-test-x86_64.apk
 
       - name: Sample MP4
         run: |
@@ -936,8 +940,11 @@ jobs:
           force-avd-creation: true
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # The second line runs the instrumentation tests on the same emulator after smoke.sh passed; it fails on a failing
+          # test, a crash and on zero tests ran.
           # --symbols: unstripped app and Qt libraries, for symbolised crash and hang stacks (Gradle's pre-strip copies).
           script: tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
+          tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out
 
       # Logcat, window dump and screenshot (no APK). Also on failure: WI-0.035 acceptance test 2 wants the logcat excerpt.
       - name: Upload logcat and screenshot
@@ -952,4 +959,6 @@ jobs:
             build/smoke-out/threads.txt
             build/smoke-out/window.xml
             build/smoke-out/screenshot.png
+            build/smoke-out/instrumentation.txt
+            build/smoke-out/instrumentation-logcat.txt
           if-no-files-found: warn

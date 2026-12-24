@@ -1,0 +1,77 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package org.openvideotools.studio
+
+import android.content.Context
+import android.content.Intent
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * Issue #1464 (and #1416): recreating MainActivity before Qt's start-up actions ran must not crash the process. Qt
+ * 6.8.3 runs its display-metrics action on the Activity it started with, whose decor view is gone by then (null
+ * insets, NullPointerException in QtDisplayManager.setApplicationDisplayMetrics). The crash takes the instrumentation
+ * process down too, so without the guard in MainActivity.onDestroy this class fails; with it, the second Activity
+ * reaches a ready QML root. Run alone from `android/` with `./gradlew :app:connectedFossDebugAndroidTest`.
+ * Not yet run on a device: written without an emulator at hand.
+ */
+@RunWith(AndroidJUnit4::class)
+class StartupRecreationTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+
+    @Test
+    fun recreationBeforeQtStartedDoesNotCrash() {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        // Recreate as soon as the first Activity exists, long before Qt's native plugin is ready.
+        var first: MainActivity? = null
+        waitUntil("the first MainActivity exists") {
+            first = activityIn(Stage.CREATED, Stage.STARTED, Stage.RESUMED)
+            first != null
+        }
+        check(!first!!.qtStarted) { "Qt already started: the test must recreate before that" }
+        instrumentation.runOnMainSync { first!!.recreate() }
+
+        var second: MainActivity? = null
+        waitUntil("a second MainActivity has a ready QML root", SHELL_TIMEOUT_MS) {
+            second = activityIn(Stage.RESUMED)
+            second != null && second !== first && second!!.isShellReady
+        }
+        instrumentation.runOnMainSync { second!!.finish() }
+        assertTrue("the second MainActivity started Qt", second!!.qtStarted)
+    }
+
+    private fun activityIn(vararg stages: Stage): MainActivity? =
+        stages.firstNotNullOfOrNull { stage ->
+            ActivityLifecycleMonitorRegistry
+                .getInstance()
+                .getActivitiesInStage(stage)
+                .filterIsInstance<MainActivity>()
+                .firstOrNull()
+        }
+
+    private fun waitUntil(
+        what: String,
+        timeoutMs: Long = 10_000L,
+        condition: () -> Boolean,
+    ) {
+        val deadline = System.nanoTime() + timeoutMs * 1_000_000L
+        while (!condition()) {
+            check(System.nanoTime() < deadline) { "timed out waiting until $what" }
+            Thread.sleep(20L)
+        }
+    }
+
+    private companion object {
+        const val SHELL_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
+    }
+}

@@ -1,0 +1,9 @@
+# Instrumentation test classes that do not run in the android-emulator-smoke job, each with the reason
+# ("<class> <reason>"). tools/android/instrumented.sh fails when an androidTest class is in neither this file nor
+# instrumented_classes.txt, so a new test cannot silently never run.
+org.openvideotools.studio.StateRestoreTest needs "Don't keep activities" on and an emulator reboot (docs/acceptance/wi/WI-A.455.md)
+org.openvideotools.studio.CodecPackSiblingInstrumentedTest needs the sibling codec pack APK and -e ovt.expect (tools/android/codecpack_at1.sh)
+org.openvideotools.studio.PluginStoreInstrumentedTest needs the codec pack stub build (-Povt.codecPack=true -Povt.codecPackStub=true)
+org.openvideotools.studio.SafFlowsTest run on the Mini emulator only so far; move to instrumented_classes.txt once it has passed in CI
+org.openvideotools.studio.WindowInsetsTest run on the Mini emulator only so far; move to instrumented_classes.txt once it has passed in CI
+org.openvideotools.studio.SessionTest run on the Mini emulator only so far; move to instrumented_classes.txt once it has passed in CI
