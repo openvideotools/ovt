@@ -248,6 +248,7 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
   set(_tg_fast "") # manifest ids tagged fast (AV1 speed label and the registration check below)
   set(_tg_registered "")
   set(_iso_fast "")
+  set(_iso_unpinned "")
   math(EXPR _tg_last "${_tg_count} - 1")
   foreach(i RANGE ${_tg_last})
     string(JSON _tg_entry GET "${_tg_entries}" ${i})
@@ -281,7 +282,15 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
     endif()
     string(JSON _tg_id GET "${_tg_entry}" id)
     if(_tg_container STREQUAL "isobmff" AND _tg_id IN_LIST _tg_fast)
-      list(APPEND _iso_fast "${_tg_id}") # WI-1.571: the fast ISOBMFF entries the box-tree suite must cover
+      # WI-1.571: the fast ISOBMFF entries the box-tree suite must cover. An entry whose primary file is made by a
+      # fetcher `post` step and pinned by no `sha256_post` (#1332) has no reproducible bytes to commit goldens of.
+      string(JSON _tg_post ERROR_VARIABLE _tg_no_post GET "${_tg_entry}" post)
+      string(JSON _tg_post_hash ERROR_VARIABLE _tg_no_post_hash GET "${_tg_entry}" sha256_post)
+      if(NOT _tg_no_post AND _tg_no_post_hash)
+        list(APPEND _iso_unpinned "${_tg_id}")
+      else()
+        list(APPEND _iso_fast "${_tg_id}")
+      endif()
     endif()
     if(_tg_container STREQUAL "annexb" OR _tg_raw)
       list(APPEND _tg_annexb "${_tg_id}")
@@ -543,13 +552,15 @@ if(TARGET ovt_cli AND Python3_Interpreter_FOUND)
     PROPERTIES LABELS "golden;fast;isobmff" PASS_REGULAR_EXPRESSION
                "moov/trak/tkhd fields\\.track_ID: golden 2, ovt 1.*golden mismatch.*\\$\\[4\\]\\.fields\\.track_ID")
 
-  # WI-1.571 AT1: every fast ISOBMFF manifest entry has goldens. hdr_hdr10plus_dv81 is the exception: its primary file
-  # is made by the fetcher's post step (an MP4Box Dolby Vision remux with hdr10plus_tool injection) and has no pinned
-  # hash, so no oracle golden of it can be committed; it is checked by WI-1.223's HDR tests instead.
-  # SPEC-ASSUMPTION(#1332): AT1 covers the fast entries whose primary file is pinned (sha256 or sha256_post).
+  # WI-1.571 AT1: every fast ISOBMFF manifest entry whose primary file is pinned (sha256, or sha256_post after a post
+  # step) has goldens (#1332). The unpinned post-step entries (today hdr_hdr10plus_dv81, an MP4Box Dolby Vision remux
+  # with hdr10plus_tool injection) are left out of _iso_fast above; their HDR content is checked by WI-1.217/1.223.
+  if(_iso_unpinned)
+    message(STATUS "golden_isobmff_all_registered: not required (post step without sha256_post): ${_iso_unpinned}")
+  endif()
   set(_iso_unregistered "")
   foreach(_iso_id IN LISTS _iso_fast)
-    if(NOT _iso_id IN_LIST _iso_with_golden AND NOT _iso_id STREQUAL "hdr_hdr10plus_dv81")
+    if(NOT _iso_id IN_LIST _iso_with_golden)
       list(APPEND _iso_unregistered "${_iso_id}")
     endif()
   endforeach()
