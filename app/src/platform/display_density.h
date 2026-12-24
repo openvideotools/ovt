@@ -6,10 +6,10 @@
 
 #pragma once
 
-#include <Qt>
 #include <QtGlobal>
 
 class QRect;
+class QString;
 class QScreen;
 class QWindow;
 
@@ -45,10 +45,12 @@ bool takeKeyFocus(QWindow* window);
 // the Qt thread in SafFlowsTest (#1366).
 bool releaseKeyFocus(QWindow* window);
 
-// Whether the debug key log (ovt.keys) may name a key's code: a key that types nothing (Escape, arrows, F-keys,
-// modifiers: codes from Qt::Key_Escape up) or a chord with Ctrl, Alt or Meta. Any other key is logged as "printable
-// key" so that the log never spells out typed text; Shift alone is no chord ("?" is Shift+/). Reviewer D on #1472.
-bool keyCodeIsLoggable(int key, Qt::KeyboardModifiers modifiers);
+// Whether the debug key log (ovt.keys) may name a key's code: a key that types nothing, that is a code from
+// Qt::Key_Escape up (Escape, arrows, F-keys, modifiers; not the dead keys, which type an accent) or an event whose text
+// is empty or not printable (Ctrl+O's is U+000F). A key that types a character is logged as "printable key" so that the
+// log never spells out typed text; the test is the text, not the modifiers, as AltGr+Q types "@" on a German keyboard.
+// Reviewer D on #1472.
+bool keyCodeIsLoggable(int key, const QString& text);
 
 // Reports a new focus window to Qt as a platform plugin would, queued or at once; nullptr clears it.
 void setFocusWindow(QWindow* window, bool synchronous = false);

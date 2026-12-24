@@ -675,9 +675,10 @@ class MainActivity : AppCompatActivity() {
         val aheadOfNativeView =
             qtStarted && focus != null && !inQtView(focus) && OvtQtKeys.forQt(event.keyCode, event)
         if (logKeys) {
+            val key = KeyLog.describe(event.keyCode, event.getUnicodeChar(event.metaState), event.metaState)
             Log.d(
                 TAG,
-                "OVT: key action=${event.action} ${KeyLog.describe(event.keyCode, event.isPrintingKey, event.metaState)} " +
+                "OVT: key action=${event.action} $key " +
                     "device=${event.deviceId} source=0x${Integer.toHexString(event.source)} " +
                     "focus=${focus?.javaClass?.simpleName} " +
                     "windowFocus=${hasWindowFocus()} qtStarted=$qtStarted aheadOfNativeView=$aheadOfNativeView",

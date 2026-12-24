@@ -126,8 +126,8 @@ OVT: shell asks for the document picker
 ```
 
 (The run's build also logged the typed character, and every key's code. Both are gone since: a debug APK now logs
-the code only of a key that types nothing or of a Ctrl, Alt or Meta chord, and "printable key" otherwise, so the "?"
-line above reads `key action=0 printable key ...`.) "?"
+the code only of a key that types nothing (Escape, arrows, Ctrl+O), and "printable key" for one that types a
+character, AltGr and dead keys included, so the "?" line above reads `key action=0 printable key ...`.) "?"
 (Shift+/, and a bare device-0 event) opens the Keyboard map, Escape closes it, Ctrl+O waits under the dialog and
 then starts the document picker. Before the native-view fix (v10, same day) the system's 16 KB dialog left the key
 focus on a debug-overlay Button and Escape never reached Qt; the overlay's buttons are touch-only now, and they still

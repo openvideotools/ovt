@@ -398,20 +398,24 @@ TEST_CASE("Display density: a shifted symbol reaches a shortcut of that symbol",
   CHECK(QTest::qWaitFor([&] { return root->property("keyboardMap").toInt() == 1; }));
 }
 
-// Reviewer D on #1472: the debug key log names a code only where the key types nothing or is a Ctrl, Alt or Meta
-// chord; Shift alone ("?" is Shift+/) is no chord.
-TEST_CASE("Display density: the key log names only non-printing keys and chords", "[display_density][fast]") {
+// Reviewer D on #1472: the debug key log names a code only where the key types nothing; what decides is the event's
+// text, not the modifiers (AltGr+Q types "@" on a German keyboard, and Qt reports AltGr as Alt there).
+TEST_CASE("Display density: the key log names only keys that type nothing", "[display_density][fast]") {
   using ovt::app::keyCodeIsLoggable;
-  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_A, Qt::NoModifier));
-  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Question, Qt::ShiftModifier));
-  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Space, Qt::NoModifier));
-  CHECK_FALSE(keyCodeIsLoggable(0x00e9, Qt::KeypadModifier));  // é
-  CHECK(keyCodeIsLoggable(Qt::Key_Escape, Qt::NoModifier));
-  CHECK(keyCodeIsLoggable(Qt::Key_Left, Qt::ShiftModifier));
-  CHECK(keyCodeIsLoggable(Qt::Key_F5, Qt::NoModifier));
-  CHECK(keyCodeIsLoggable(Qt::Key_Shift, Qt::ShiftModifier));
-  CHECK(keyCodeIsLoggable(Qt::Key_O, Qt::ControlModifier));
-  CHECK(keyCodeIsLoggable(Qt::Key_A, Qt::AltModifier));
-  CHECK(keyCodeIsLoggable(Qt::Key_A, Qt::MetaModifier));
-  CHECK(keyCodeIsLoggable(Qt::Key_Question, Qt::ShiftModifier | Qt::ControlModifier));
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_A, QStringLiteral("a")));
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Question, QStringLiteral("?")));  // Shift+/
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_At, QStringLiteral("@")));        // AltGr+Q
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Q, QStringLiteral("@")));         // AltGr+Q, reported by its key
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_BraceLeft, QStringLiteral("{")));
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Space, QStringLiteral(" ")));
+  CHECK_FALSE(keyCodeIsLoggable(0x20ac, QString(QChar(0x20ac))));  // €
+  CHECK(keyCodeIsLoggable(Qt::Key_O, QString(QChar(0x0f))));       // Ctrl+O
+  CHECK(keyCodeIsLoggable(Qt::Key_A, QString()));
+  CHECK(keyCodeIsLoggable(Qt::Key_Escape, QString(QChar(0x1b))));
+  CHECK(keyCodeIsLoggable(Qt::Key_Left, QString()));
+  CHECK(keyCodeIsLoggable(Qt::Key_F5, QString()));
+  CHECK(keyCodeIsLoggable(Qt::Key_Shift, QString()));
+  // A dead key types an accent: no code, as on the Android side (getUnicodeChar has COMBINING_ACCENT set).
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Dead_Acute, QString()));
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Dead_Circumflex, QString()));
 }

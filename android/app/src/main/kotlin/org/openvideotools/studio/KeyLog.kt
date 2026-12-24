@@ -3,28 +3,24 @@
 
 package org.openvideotools.studio
 
-import android.view.KeyEvent
-
 /**
- * What the debug key log may say about a key (#1366, Reviewer D on #1472): the code of a key that types nothing (Escape,
- * arrows, F-keys, modifiers) or of a chord with Ctrl, Alt or Meta, so the routing can be read; for a key that types a
- * character only "printable key", so the log never spells out typed text. Shift alone does not make a chord ("?" is
- * Shift+/).
+ * What the debug key log may say about a key (#1366, Reviewer D on #1472): the code of a key that types nothing in its
+ * current meta state (Escape, arrows, F-keys, modifiers, Ctrl+O), so the routing can be read; for a key that types a
+ * character only "printable key", so the log never spells out typed text. The test is what the key types, not which
+ * modifiers are held: AltGr+Q types "@" on a German keyboard, and a dead key types a combining accent.
+ *
+ * [unicodeChar] is KeyEvent.getUnicodeChar(metaState): 0 when the key types nothing, the character otherwise, with
+ * KeyCharacterMap.COMBINING_ACCENT set for a dead key.
  */
 object KeyLog {
-    private const val CHORD_META = KeyEvent.META_CTRL_ON or KeyEvent.META_ALT_ON or KeyEvent.META_META_ON
-
-    fun codeIsLoggable(
-        printing: Boolean,
-        metaState: Int,
-    ): Boolean = !printing || metaState and CHORD_META != 0
+    fun codeIsLoggable(unicodeChar: Int): Boolean = unicodeChar == 0
 
     fun describe(
         keyCode: Int,
-        printing: Boolean,
+        unicodeChar: Int,
         metaState: Int,
     ): String =
-        if (codeIsLoggable(printing, metaState)) {
+        if (codeIsLoggable(unicodeChar)) {
             "code=$keyCode meta=0x${Integer.toHexString(metaState)}"
         } else {
             "printable key"

@@ -18,6 +18,7 @@
 #include <QPointer>
 #include <QRect>
 #include <QScreen>
+#include <QString>
 #include <QWindow>
 #include <QtGlobal>
 
@@ -77,7 +78,7 @@ class RatioWatcher final : public QObject {
       const auto* key = static_cast<QKeyEvent*>(event);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
       const QObject* focus = window->focusObject();
       // Never the text, and the code only where it types nothing (keyCodeIsLoggable; Reviewer D).
-      const QByteArray what = keyCodeIsLoggable(key->key(), key->modifiers())
+      const QByteArray what = keyCodeIsLoggable(key->key(), key->text())
                                   ? QByteArray("key 0x") + QByteArray::number(key->key(), 16) + " modifiers 0x" +
                                         QByteArray::number(key->modifiers().toInt(), 16)
                                   : QByteArray("printable key");
@@ -115,9 +116,20 @@ class RatioWatcher final : public QObject {
 
 }  // namespace
 
-bool keyCodeIsLoggable(int key, Qt::KeyboardModifiers modifiers) {
-  constexpr Qt::KeyboardModifiers kChord = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
-  return key >= Qt::Key_Escape || (modifiers & kChord) != Qt::NoModifier;
+bool keyCodeIsLoggable(int key, const QString& text) {
+  // A dead key types the accent of the next character, as a printable key does (Android's getUnicodeChar says so too).
+  if (key >= Qt::Key_Dead_Grave && key <= Qt::Key_Dead_Longsolidusoverlay) {
+    return false;
+  }
+  if (key >= Qt::Key_Escape) {
+    return true;
+  }
+  for (const QChar c : text) {
+    if (c.isPrint()) {
+      return false;
+    }
+  }
+  return true;
 }
 
 void setFocusWindow(QWindow* window, bool synchronous) {
