@@ -90,11 +90,11 @@ class MainActivity : AppCompatActivity() {
 
     /** True once Qt's start-up actions have run (OvtQtResume.whenStartupActionsRan); [finish] waits for it. */
     internal var qtStarted = false
+        private set
 
     /** True once the QtQuickView exists (and so Qt's delegate for this Activity); test hook of StartupRecreationTest. */
     internal val qtViewCreated: Boolean
         get() = ::qtView.isInitialized
-        private set
     private var finishWhenQtStarted = false
 
     /** True only inside a finishing onDestroy (issue #614). */
