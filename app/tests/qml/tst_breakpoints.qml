@@ -155,6 +155,24 @@ TestCase {
         compare(right.width, shell.dockWorkspace.width)
     }
 
+    // Pixel Fold, 2026-12-23: portrait (vertical) and back to landscape (two) left the right area at the full width and
+    // no Picture, while the model still had every area. Folding (two, single, two) brought it back.
+    function test_verticalBackToTwoKeepsThePicture() {
+        const shell = createShell()
+        const ws = shell.dockWorkspace
+        const center = findChild(shell, "dockGroup_center")
+        const right = findChild(shell, "dockArea_right")
+        Platform.widthDp = 841
+        tryVerify(function () { return shown(center) && Math.abs(right.width / ws.width - 0.4) < 0.02 },
+                  5000, "two: right " + right.width + " of " + ws.width)
+        Platform.widthDp = 701
+        tryVerify(function () { return right.visible && right.width === ws.width }, 5000, "vertical")
+        Platform.widthDp = 841
+        tryVerify(function () { return shown(center) && Math.abs(right.width / ws.width - 0.4) < 0.02 },
+                  5000, "two again: picture " + center.width + ", right " + right.width + " of " + ws.width)
+        verify(center.width > ws.width * 0.5, "picture " + center.width + " of " + ws.width)
+    }
+
     // < 600 dp: a single pane with bottom navigation; it must not crash and every entry shows one area.
     function test_singlePaneBottomNavigation() {
         const shell = createShell()
