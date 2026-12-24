@@ -114,7 +114,7 @@ debug APK with the key forwarding as of Fold runs v10 and v11; started with the 
 PR's final form (v13: the Qt 6.8.x pin on `OvtQtKeys.java` and `key_input.cpp`, no typed characters in the log) was
 compiled (Mac Mini assembleFossDebug) but not run on the Fold.
 
-`./gradlew -p android :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.HardwareKeysTest`:
+Run on the Mac Mini, not in CI (the emulator job only compiles the instrumented tests): `./gradlew -p android :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.HardwareKeysTest`:
 1 test, 0 failures (2.78 s). The log shows each injected key with `focus=QtWindow` and the route it took:
 
 ```text
@@ -124,7 +124,7 @@ OVT: Escape closes the Keyboard map
 OVT: shell asks for the document picker
 ```
 
-(The run's build also logged the typed character; that field is gone since, so a debug APK logs no text.) "?"
+(The run's build also logged the typed character, and every key's code. Both are gone since: a debug APK now logs the code only of a key that types nothing or of a Ctrl, Alt or Meta chord, and "printable key" otherwise, so the "?" line above reads `key action=0 printable key ...`.) "?"
 (Shift+/, and a bare device-0 event) opens the Keyboard map, Escape closes it, Ctrl+O waits under the dialog and
 then starts the document picker. Before the native-view fix (v10, same day) the system's 16 KB dialog left the key
 focus on a debug-overlay Button and Escape never reached Qt; the overlay's buttons are touch-only now, and they still

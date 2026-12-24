@@ -7,6 +7,7 @@
 #include <private/qhighdpiscaling_p.h>
 #include <qpa/qplatformwindow.h>
 #include <qpa/qwindowsysteminterface.h>
+#include <QByteArray>
 #include <QCoreApplication>
 #include <QEvent>
 #include <QGuiApplication>
@@ -75,9 +76,13 @@ class RatioWatcher final : public QObject {
     if (event->type() == QEvent::KeyPress && lcKeys().isInfoEnabled()) {
       const auto* key = static_cast<QKeyEvent*>(event);  // NOLINT(cppcoreguidelines-pro-type-static-cast-downcast)
       const QObject* focus = window->focusObject();
-      // The key code and modifiers, never the text: a debug build must not log typed characters (Reviewer D).
-      qCInfo(lcKeys, "OVT: Qt key 0x%x modifiers 0x%x to %s, focus window %s, focus object %s", key->key(),
-             key->modifiers().toInt(), window->metaObject()->className(),
+      // Never the text, and the code only where it types nothing (keyCodeIsLoggable; Reviewer D).
+      const QByteArray what = keyCodeIsLoggable(key->key(), key->modifiers())
+                                  ? QByteArray("key 0x") + QByteArray::number(key->key(), 16) + " modifiers 0x" +
+                                        QByteArray::number(key->modifiers().toInt(), 16)
+                                  : QByteArray("printable key");
+      qCInfo(lcKeys, "OVT: Qt %s to %s, focus window %s, focus object %s", what.constData(),
+             window->metaObject()->className(),
              QGuiApplication::focusWindow() != nullptr ? QGuiApplication::focusWindow()->metaObject()->className()
                                                        : "none",
              focus != nullptr ? focus->metaObject()->className() : "none");
@@ -109,6 +114,11 @@ class RatioWatcher final : public QObject {
 };
 
 }  // namespace
+
+bool keyCodeIsLoggable(int key, Qt::KeyboardModifiers modifiers) {
+  constexpr Qt::KeyboardModifiers kChord = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
+  return key >= Qt::Key_Escape || (modifiers & kChord) != Qt::NoModifier;
+}
 
 void setFocusWindow(QWindow* window, bool synchronous) {
 #if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)

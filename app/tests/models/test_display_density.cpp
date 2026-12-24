@@ -397,3 +397,21 @@ TEST_CASE("Display density: a shifted symbol reaches a shortcut of that symbol",
   ovt::app::deliverSymbolKey(false, u'?', Qt::ShiftModifier, false);
   CHECK(QTest::qWaitFor([&] { return root->property("keyboardMap").toInt() == 1; }));
 }
+
+// Reviewer D on #1472: the debug key log names a code only where the key types nothing or is a Ctrl, Alt or Meta
+// chord; Shift alone ("?" is Shift+/) is no chord.
+TEST_CASE("Display density: the key log names only non-printing keys and chords", "[display_density][fast]") {
+  using ovt::app::keyCodeIsLoggable;
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_A, Qt::NoModifier));
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Question, Qt::ShiftModifier));
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Space, Qt::NoModifier));
+  CHECK_FALSE(keyCodeIsLoggable(0x00e9, Qt::KeypadModifier));  // é
+  CHECK(keyCodeIsLoggable(Qt::Key_Escape, Qt::NoModifier));
+  CHECK(keyCodeIsLoggable(Qt::Key_Left, Qt::ShiftModifier));
+  CHECK(keyCodeIsLoggable(Qt::Key_F5, Qt::NoModifier));
+  CHECK(keyCodeIsLoggable(Qt::Key_Shift, Qt::ShiftModifier));
+  CHECK(keyCodeIsLoggable(Qt::Key_O, Qt::ControlModifier));
+  CHECK(keyCodeIsLoggable(Qt::Key_A, Qt::AltModifier));
+  CHECK(keyCodeIsLoggable(Qt::Key_A, Qt::MetaModifier));
+  CHECK(keyCodeIsLoggable(Qt::Key_Question, Qt::ShiftModifier | Qt::ControlModifier));
+}

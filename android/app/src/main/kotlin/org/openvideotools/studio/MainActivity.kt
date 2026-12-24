@@ -677,7 +677,7 @@ class MainActivity : AppCompatActivity() {
         if (logKeys) {
             Log.d(
                 TAG,
-                "OVT: key action=${event.action} code=${event.keyCode} meta=0x${Integer.toHexString(event.metaState)} " +
+                "OVT: key action=${event.action} ${KeyLog.describe(event.keyCode, event.isPrintingKey, event.metaState)} " +
                     "device=${event.deviceId} source=0x${Integer.toHexString(event.source)} " +
                     "focus=${focus?.javaClass?.simpleName} " +
                     "windowFocus=${hasWindowFocus()} qtStarted=$qtStarted aheadOfNativeView=$aheadOfNativeView",
