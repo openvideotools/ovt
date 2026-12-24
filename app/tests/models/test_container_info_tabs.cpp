@@ -5,11 +5,18 @@
 // is checked against an independent oracle: the fields the Boxes tree decodes from schm / tenc / pssh and colr / mdcv /
 // clli of the same file (ovt_container_expand_all, then the ContainerTree), never the tab model's own source. The
 // [fast] cases run on small files built here (the tree holds no encrypted or mdcv fixture); the [needs-corpus] case is
-// the acceptance test on syn_mp4_cenc.
+// the acceptance test on syn_mp4_cenc. WI-1.460f adds the context menu, Export box bytes and Validate.
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTemporaryDir>
 #include <QTemporaryFile>
 
 #include <algorithm>
@@ -24,6 +31,7 @@
 
 #include "demux/mp4_fixture.h"
 #include "models/container_tree_model.h"
+#include "models/diagnostics_model.h"
 #include "models/encryption_model.h"
 #include "models/hdr_metadata_model.h"
 #include "models/jobs_model.h"
@@ -406,4 +414,153 @@ TEST_CASE("Container acceptance d-3: search finds a box by fourcc and by field n
   CHECK_FALSE(model.findNext(QStringLiteral("zzzz")));
   CHECK(model.current_path() == before);
   CHECK_FALSE(model.findNext(QStringLiteral("  ")));
+}
+
+// ---- WI-1.460f: context menu, Export box bytes, Validate ----------------------------------------------------------
+
+namespace {
+
+QByteArray file_bytes(const QString& path) {
+  QFile f(path);
+  return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+// The fixture with its stco pointing past the end of the file (CNT-2007, like syn_mp4_broken_stco_beyond_eof).
+fx::Bytes stco_beyond_eof_file() {
+  fx::Bytes file = fx::make_mp4().bytes;
+  const std::string_view whole(reinterpret_cast<const char*>(file.data()), file.size());  // NOLINT(*-reinterpret-cast)
+  const std::size_t at = whole.find("stco");
+  REQUIRE(at != std::string_view::npos);
+  set_be32(file, at + 4 + 8, 0x7FFFFF00U);  // after fourcc: version/flags, entry_count, then chunk_offset[0]
+  return file;
+}
+
+std::vector<QString> codes_of(const DiagnosticsModel& d) {
+  std::vector<QString> out;
+  for (int r = 0; r < d.rowCount(); ++r) {
+    out.push_back(d.data(d.index(r, 0), DiagnosticsModel::CodeRole).toString());
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("Container acceptance f-1: Export box bytes writes the box's span, atomically, and asks before replacing",
+          "[fast][gui][container]") {
+  testing::qt_app();
+  const OpenFile f(std::string(OVT_TEST_SOURCE_DIR) + "/core/tests/data/container_stream/h264.mp4");
+  JobsModel jobs{2};
+  ContainerTreeModel model;
+  model.set_jobs(&jobs);
+  model.setSource(f.source);
+  REQUIRE(testing::spin_until([&] { return model.state() == QStringLiteral("ready"); }, 5s));
+  const QModelIndex tkhd = model.indexOfPath(QStringLiteral("moov/trak/tkhd"));
+  REQUIRE(tkhd.isValid());
+  const auto offset = model.data(tkhd, ContainerTreeModel::OffsetRole).toULongLong();
+  const auto size = model.data(tkhd, ContainerTreeModel::SizeRole).toULongLong();
+  // The oracle: the same span read through the session's byte source.
+  std::vector<std::uint8_t> expected(size);
+  REQUIRE(f.source->read(offset, expected.data(), expected.size()) == size);
+
+  const QTemporaryDir dir;
+  const QString path = dir.filePath(QStringLiteral("tkhd.bin"));
+  QSignalSpy finished(&model, &ContainerTreeModel::exportFinished);
+  REQUIRE(model.exportBoxBytes(tkhd, path));
+  REQUIRE(testing::spin_until([&] { return finished.count() == 1; }, 5s));
+  CHECK(finished.at(0).at(0).toBool());
+  const QByteArray written = file_bytes(path);
+  CHECK(written == QByteArray(reinterpret_cast<const char*>(expected.data()),  // NOLINT(*-reinterpret-cast)
+                              static_cast<qsizetype>(expected.size())));
+  CHECK(written.left(8).mid(4) == QByteArrayLiteral("tkhd"));
+  CHECK(QDir(dir.path()).entryList(QDir::Files).size() == 1);  // no temporary file left behind
+
+  // An existing target is not replaced without being asked; declining leaves it byte-identical.
+  {
+    QFile other(path);
+    REQUIRE(other.open(QIODevice::WriteOnly));
+    other.write("keep me");
+  }
+  CHECK(model.fileExists(path));
+  CHECK_FALSE(model.exportBoxBytes(tkhd, path));
+  CHECK(file_bytes(path) == QByteArrayLiteral("keep me"));
+  REQUIRE(model.exportBoxBytes(tkhd, path, true));
+  REQUIRE(testing::spin_until([&] { return finished.count() == 2; }, 5s));
+  CHECK(file_bytes(path) == written);
+  // A path that cannot be written reports the error and leaves no file.
+  const QString bad = dir.filePath(QStringLiteral("missing/dir/x.bin"));
+  REQUIRE(model.exportBoxBytes(tkhd, bad));
+  REQUIRE(testing::spin_until([&] { return finished.count() == 3; }, 5s));
+  CHECK_FALSE(finished.at(2).at(0).toBool());
+  CHECK_FALSE(QFileInfo::exists(bad));
+}
+
+TEST_CASE("Container context menu: Copy JSON names the box, its fields and its children", "[fast][gui][container]") {
+  testing::qt_app();
+  const OpenFile f(std::string(OVT_TEST_SOURCE_DIR) + "/core/tests/data/container_stream/h264.mp4");
+  ContainerTreeModel model;
+  model.setSource(f.source);
+  const QJsonObject tkhd =
+      QJsonDocument::fromJson(model.boxJson(model.indexOfPath(QStringLiteral("moov/trak/tkhd"))).toUtf8()).object();
+  CHECK(tkhd.value(QStringLiteral("fourcc")).toString() == QStringLiteral("tkhd"));
+  CHECK(tkhd.value(QStringLiteral("path")).toString() == QStringLiteral("moov/trak/tkhd"));
+  bool duration = false;
+  for (const QJsonValue v : tkhd.value(QStringLiteral("fields")).toArray()) {
+    duration = duration || v.toObject().value(QStringLiteral("name")).toString() == QStringLiteral("duration");
+  }
+  CHECK(duration);
+  const QJsonObject moov =
+      QJsonDocument::fromJson(model.boxJson(model.indexOfPath(QStringLiteral("moov"))).toUtf8()).object();
+  CHECK(moov.value(QStringLiteral("children")).toArray().contains(QStringLiteral("moov/trak")));
+  CHECK(model.boxJson(QModelIndex()).isEmpty());
+}
+
+TEST_CASE("Container acceptance f-2: Validate lists CNT-2007 for an stco past the end, and no warning for a clean file",
+          "[fast][gui][container]") {
+  testing::qt_app();
+  DiagnosticsModel diagnostics;
+  JobsModel jobs{2};
+  ContainerTreeModel model;
+  model.set_jobs(&jobs);
+  model.set_diagnostics(&diagnostics);
+  QSignalSpy validated(&model, &ContainerTreeModel::validated);
+
+  const OpenFile broken(stco_beyond_eof_file());
+  model.setSource(broken.source, QStringLiteral("f0"));
+  REQUIRE(testing::spin_until([&] { return model.state() == QStringLiteral("ready"); }, 5s));
+  REQUIRE(model.validate());
+  CHECK(model.busy());
+  CHECK_FALSE(model.validate());  // one at a time
+  REQUIRE(testing::spin_until([&] { return validated.count() == 1; }, 10s));
+  CHECK_FALSE(model.busy());
+  const std::vector<QString> found = codes_of(diagnostics);
+  CHECK(std::find(found.begin(), found.end(), QStringLiteral("CNT-2007")) != found.end());
+
+  // Validate replaces the file's container findings: a clean file leaves none.
+  const OpenFile clean(std::string(OVT_TEST_SOURCE_DIR) + "/core/tests/data/container_stream/h264.mp4");
+  model.setSource(clean.source, QStringLiteral("f0"));
+  REQUIRE(testing::spin_until([&] { return model.state() == QStringLiteral("ready"); }, 5s));
+  REQUIRE(model.validate());
+  REQUIRE(testing::spin_until([&] { return validated.count() == 2; }, 10s));
+  // Only Info notes remain (h264.mp4: CNT-0003 moov after mdat, CNT-1007 a reserved hdlr field): no Warning or Error.
+  CHECK(diagnostics.errorCount() == 0);
+  CHECK(diagnostics.warningCount() == 0);
+  for (int r = 0; r < diagnostics.rowCount(); ++r) {
+    CHECK(diagnostics.data(diagnostics.index(r, 0), DiagnosticsModel::SeverityRole).toInt() == 0);
+  }
+  const std::vector<QString> clean_codes = codes_of(diagnostics);
+  CHECK(std::find(clean_codes.begin(), clean_codes.end(), QStringLiteral("CNT-2007")) == clean_codes.end());
+}
+
+TEST_CASE("Container acceptance f-2: syn_mp4_broken_stco_beyond_eof validates to CNT-2007",
+          "[gui][container][needs-corpus]") {
+  testing::qt_app();
+  const std::filesystem::path clip = ovt::test::corpus_or_skip("syn_mp4_broken_stco_beyond_eof");
+  const OpenFile f(clip.string());
+  DiagnosticsModel diagnostics;
+  ContainerTreeModel model;
+  model.set_diagnostics(&diagnostics);
+  model.setSource(f.source, QStringLiteral("f0"));
+  REQUIRE(model.validate());  // no JobsModel: runs at once
+  const std::vector<QString> found = codes_of(diagnostics);
+  CHECK(std::find(found.begin(), found.end(), QStringLiteral("CNT-2007")) != found.end());
 }

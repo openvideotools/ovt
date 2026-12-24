@@ -10,6 +10,7 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
+import QtCore
 import OvtStudio
 
 Item {
@@ -26,6 +27,145 @@ Item {
     readonly property alias encryptionTab: encryptionTab
     readonly property alias hdrTab: hdrTab
     readonly property alias searchField: searchField
+    readonly property alias boxMenu: boxMenu
+    readonly property alias exportPopup: exportPopup
+
+    // The context menu of one box: Copy JSON, Export box bytes…, Show in Hex, Validate (§11.3.7; WI-1.460f).
+    function openBoxMenu(row) {
+        boxTree.activeRow = row
+        const index = boxTree.modelIndex(Qt.point(0, row))
+        boxes.select(index, panelId)
+        boxMenu.index = index
+        boxMenu.popup()
+    }
+
+    Menu {
+        id: boxMenu
+
+        property var index
+
+        objectName: "containerBoxMenu"
+        MenuItem {
+            text: qsTr("Copy JSON")
+            onTriggered: boxes.copyBoxJson(boxMenu.index)
+        }
+        MenuItem {
+            objectName: "containerExportBoxItem"
+            text: qsTr("Export box bytes…")
+            enabled: !boxes.busy
+            onTriggered: exportPopup.openFor(boxMenu.index)
+        }
+        MenuItem {
+            text: qsTr("Show in Hex")
+            onTriggered: boxes.showBoxInHex(panel.panelId)
+        }
+        MenuSeparator {}
+        MenuItem {
+            objectName: "containerValidateItem"
+            text: qsTr("Validate")
+            enabled: !boxes.busy
+            onTriggered: boxes.validate()
+        }
+    }
+
+    // Export box bytes: a path in a field (no QtQuick.Dialogs), and a question before an existing file is replaced.
+    Popup {
+        id: exportPopup
+
+        property var index
+        property alias path: exportPath
+        property alias result: exportResult
+        property alias replaceDialog: replaceDialog
+
+        function openFor(index) {
+            exportPopup.index = index
+            exportResult.text = ""
+            const dir = StandardPaths.writableLocation(StandardPaths.DocumentsLocation).toString()
+            const name = boxes.currentPath.replace(/[\/\[\]]+/g, "_")
+            exportPath.text = decodeURIComponent(dir.replace(/^file:\/\//, "")) + "/" + name + ".bin"
+            open()
+        }
+        function submit(replace) {
+            exportResult.text = ""
+            if (!replace && boxes.fileExists(exportPath.text)) {
+                replaceDialog.open()
+                return
+            }
+            if (!boxes.exportBoxBytes(exportPopup.index, exportPath.text, replace))
+                exportResult.text = qsTr("The export could not start.")
+        }
+
+        objectName: "containerExportPopup"
+        parent: Overlay.overlay
+        anchors.centerIn: parent
+        width: Math.min(480, parent.width - 2 * OvtStyle.spacing)
+        modal: true
+        padding: OvtStyle.spacing
+
+        ColumnLayout {
+            anchors.fill: parent
+            spacing: OvtStyle.spacing
+            Label {
+                text: qsTr("Export the bytes of %1 to").arg(boxes.currentPath)
+                color: OvtStyle.text
+            }
+            TextField {
+                id: exportPath
+
+                objectName: "containerExportPath"
+                implicitHeight: OvtStyle.hitHeight(this)
+                Layout.fillWidth: true
+                Accessible.name: "File path"
+                onAccepted: exportPopup.submit(false)
+            }
+            Label {
+                id: exportResult
+
+                objectName: "containerExportResult"
+                visible: text !== ""
+                color: OvtStyle.textMuted
+                Layout.fillWidth: true
+                wrapMode: Text.Wrap
+            }
+            RowLayout {
+                Layout.alignment: Qt.AlignRight
+                Button {
+                    objectName: "containerExportGo"
+                    text: qsTr("Export")
+                    enabled: !boxes.busy && exportPath.text !== ""
+                    onClicked: exportPopup.submit(false)
+                }
+                Button {
+                    text: qsTr("Close")
+                    onClicked: exportPopup.close()
+                }
+            }
+        }
+
+        Dialog {
+            id: replaceDialog
+
+            objectName: "containerExportReplace"
+            parent: Overlay.overlay
+            anchors.centerIn: parent
+            modal: true
+            title: qsTr("Replace file?")
+            standardButtons: Dialog.Yes | Dialog.No
+            onAccepted: exportPopup.submit(true)
+            Label {
+                width: 420
+                wrapMode: Text.Wrap
+                text: qsTr("%1 already exists. Replace it?").arg(exportPath.text)
+            }
+        }
+    }
+
+    Connections {
+        target: boxes
+        function onExportFinished(ok, path, message) {
+            exportResult.text = ok ? qsTr("Saved %1").arg(path) : qsTr("Not saved: %1").arg(message)
+        }
+    }
 
     objectName: "containerPanel"
     implicitHeight: 300
@@ -42,6 +182,7 @@ Item {
         sessions: StreamSessions
         selection: Selection
         jobs: JobsModel
+        diagnostics: DiagnosticsModel
         // The children of a box that was not decoded have arrived: open it.
         onExpanded: function (index) {
             const row = boxTree.rowAtIndex(index)
@@ -268,6 +409,15 @@ Item {
                         boxes.select(boxTree.modelIndex(Qt.point(0, cell.row)), panel.panelId)
                     }
                     onDoubleTapped: panel.openBox(cell.row)
+                }
+                // Right-click (long press on touch): the box's context menu (§11.3.7; WI-1.460f).
+                TapHandler {
+                    acceptedButtons: Qt.RightButton
+                    onTapped: panel.openBoxMenu(cell.row)
+                }
+                TapHandler {
+                    acceptedDevices: PointerDevice.TouchScreen
+                    onLongPressed: panel.openBoxMenu(cell.row)
                 }
             }
 
