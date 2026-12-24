@@ -226,7 +226,7 @@ Item {
                     }
 
                     Label { text: qsTr("Clip at (cd/m²)") }
-                    SpinBox {
+                    OvtSpinBox {
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "clipNits"
                         from: 1
@@ -251,7 +251,7 @@ Item {
                     }
 
                     Label { text: qsTr("Target peak (cd/m², 0 = display)") }
-                    SpinBox {
+                    OvtSpinBox {
                         implicitHeight: OvtStyle.hitHeight(this)
                         objectName: "targetPeak"
                         from: 0

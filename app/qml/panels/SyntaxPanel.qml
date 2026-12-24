@@ -71,7 +71,7 @@ Item {
                     onDoubleTapped: syntaxTree.seekToFrame()
                 }
             }
-            SpinBox {
+            OvtSpinBox {
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "syntaxUnitSpin"
                 from: 0
@@ -104,7 +104,7 @@ Item {
                 text: qsTr("Collapse all")
                 onClicked: tree.collapseRecursively()
             }
-            SpinBox {
+            OvtSpinBox {
                 id: levelSpin
 
                 implicitHeight: OvtStyle.hitHeight(this)

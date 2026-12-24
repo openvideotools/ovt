@@ -523,6 +523,8 @@ Rectangle {
             cursorShape: mode === 1 ? Qt.ClosedHandCursor : (spaceHeld ? Qt.OpenHandCursor : Qt.CrossCursor)
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("Picture")
+            // For the device run of test_desktop_idioms.py (logcat tag `qml`): the tap that gives the picture the keys.
+            onActiveFocusChanged: if (activeFocus) console.log("OVT: idiom picture focused")
 
             function toDevice(v) { return v * canvas.dpr }
 
@@ -673,20 +675,24 @@ Rectangle {
         objectName: "pictureContextMenu"
         property point pointer
 
+        // Its entries are touch targets (28 dp on the Pixel Fold before, WI-A.453b).
         // For the device record of test_desktop_idioms.py (logcat tag `qml`): which route opened the menu.
         onOpened: console.log("OVT: idiom pictureContextMenu opened")
 
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuProbe"
             text: qsTr("Pin pixel probe here")
             onTriggered: controller.toggleProbe(contextMenu.pointer.x * canvas.dpr, contextMenu.pointer.y * canvas.dpr)
         }
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuFit"
             text: qsTr("Fit to window")
             onTriggered: controller.fitToView()
         }
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuActualSize"
             text: qsTr("Actual size (100 %)")
             onTriggered: controller.zoomTo(1)
@@ -695,6 +701,7 @@ Rectangle {
         // Block under the pointer: needs FrameAnalysis overlays (WI-2.436) to know what a block is.
         // §11.4.4 / §11.5.3 (rc63): "Details" is present but disabled until block hit-testing exists; long-press pins the probe.
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuDetails"
             text: qsTr("Details")
             enabled: false

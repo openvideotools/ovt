@@ -34,6 +34,7 @@ SAMPLE = REPO / "tests" / "corpora" / "patterns" / "hlg_patches.mp4"
 PACKAGE = os.environ.get("OVT_ANDROID_PACKAGE", "org.openvideotools.studio.debug")
 SERIAL = os.environ.get("OVT_ANDROID_SERIAL")
 OPENED = "OVT: idiom pictureContextMenu opened"
+FOCUSED = "OVT: idiom picture focused"
 
 
 class Backend(Protocol):
@@ -101,7 +102,33 @@ class AdbBackend:
         return None  # not readable without the test IPC
 
     def focus_picture(self) -> bool:
-        return True
+        """Tap the picture so the keys reach it, and wait for the app to say the picture has the focus.
+
+        Without the test IPC the script cannot ask where the Picture panel is, so it taps OVT_IDIOMS_PICTURE_TAP
+        ("x,y" in screen pixels) or, by default, a point in the upper left of the screen, where the default layouts put
+        the picture. Before, nothing was tapped, and on the Pixel Fold Shift+F10 reached Qt with QQuickRootItem as
+        the focus object, so the menu could not open (WI-A.453b).
+        """
+        self.adb("logcat", "-c")
+        point = self.picture_point()
+        self.adb("shell", "input", "tap", *point)
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if FOCUSED in self.adb("logcat", "-d", "-s", "qml:D"):
+                return True
+            time.sleep(0.25)
+        raise AssertionError(f"the tap at {','.join(point)} did not focus the picture; set OVT_IDIOMS_PICTURE_TAP")
+
+    def picture_point(self) -> tuple[str, str]:
+        override = os.environ.get("OVT_IDIOMS_PICTURE_TAP")
+        if override:
+            x, y = (part.strip() for part in override.split(","))
+            return x, y
+        size = re.search(r"(\d+)x(\d+)\s*$", self.adb("shell", "wm", "size").strip().splitlines()[-1])
+        if size is None:
+            raise RuntimeError("cannot read the screen size from `wm size`")
+        width, height = int(size.group(1)), int(size.group(2))
+        return str(width * 3 // 10), str(height * 4 // 10)
 
 
 @pytest.fixture
@@ -159,6 +186,7 @@ def test_shift_f10_opens_the_context_menu(backend: Backend) -> None:
 
 
 def test_logcat_marker_format() -> None:
-    """The marker the device run greps for is the one the QML writes (no device needed)."""
+    """The markers the device run greps for are the ones the QML writes (no device needed)."""
     qml = (REPO / "app" / "qml" / "panels" / "PicturePanel.qml").read_text(encoding="utf-8")
-    assert re.search(r'console\.log\("' + re.escape(OPENED) + r'"\)', qml)
+    for marker in (OPENED, FOCUSED):
+        assert re.search(r'console\.log\("' + re.escape(marker) + r'"\)', qml), marker

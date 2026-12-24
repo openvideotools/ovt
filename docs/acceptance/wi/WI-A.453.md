@@ -220,3 +220,49 @@ Three things the Fold checks found, all of which the desktop shows too, so the t
 Owed on the Fold: open the Picture panel unfolded in Side by side, and the folded screen, and check that nothing
 overlaps; Escape on a hardware keyboard closes Open as; the compare submenu reads "Compare mode (open a reference
 first)" with one file.
+
+## Pixel Fold check of #1492 and the on-device 48 dp check
+
+Date: 2026-12-24. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, Android 17,
+2208 × 1840 px at density 420 (48 dp = 126 px). Debug APK of #1492's head 5193108 (the native build line names it),
+installed as an update with no data cleared. Clips: `core/tests/data/container_stream/h264.mp4` as A and `hevc.mp4`
+as B, opened through the Android file picker. Touch and keys were injected with `adb shell input`.
+
+| Step | Result |
+|---|---|
+| "⋯" with one file | pass: "Compare mode (open a reference first)" is greyed, and a tap opens nothing |
+| second file | pass: "Open as" shows |
+| Escape (`input keyevent KEYCODE_ESCAPE`) | pass: the dialog closes (`qml: OVT: Escape closes Open as`), still one file |
+| Reference (B) | pass: two files open; Swap A/B and Find first mismatch appear |
+| Side by side | layout pass: the planes on the first header row, the compare controls on the second, no overlap; B's picture was not shown, because no code decodes a second file into the compare view yet (WI-2.486c) |
+| scroll the compare row | not needed: the row fits unfolded |
+
+The 48 dp check on the device used the five layout presets plus the ☰, "⋯" and context menus. Sizes were measured
+from screenshots, because `uiautomator dump` lists no Qt controls. Under 48 dp, and fixed in this PR:
+
+| Control | Measured | Fix | Automated |
+|---|---|---|---|
+| Dismiss on the two first-run banners | 25 dp tall | the touch hit size | `tst_a11y.qml::test_first_run_banners_have_48dip_targets` |
+| SpinBox step arrows (Syntax Unit, the "⋯" frame box, every other spin box) | about 24 × 12 dp each | `OvtSpinBox`: on touch, − at the left and + at the right, each full height and 48 dp wide | `tst_a11y.qml` panel and chrome scans now check a spin box's step buttons |
+| Picture context menu entries | 28 dp | the touch hit size | `tst_touch.qml::test_at3_contextMenuEntries48dip` |
+
+Why CI's `test_a11y` passed before: it checks each control's own bounds. The SpinBox box was 48 dp, while its
+arrows are separate items drawn inside it. The banners sit outside every panel and the three bars it scans. The
+context menu only exists once it is opened, and neither scan opened it.
+
+Not misses:
+
+- The checkboxes (Mean line, Reference arrows, the Dec/Disp check in "⋯") draw a 13 dp box, but the whole control,
+  box and label, is the hit area, and it is 48 dp (`hitHeight`/`hitWidth`, covered by the scans).
+- The controls measured at 123–124 px (47 dp) border to border have 48 dp bounds. The style draws the border 1 px
+  inside.
+- At or above 48 dp: the toolbar row, the panel tabs, the ☰ and "⋯" menu entries, and the overlay buttons.
+
+The debug overlay, a native view in debug builds only, covers the right half of "Difference" in the compare submenu.
+Release builds have no overlay.
+
+`test_desktop_idioms.py` over adb: `test_shift_f10_opens_the_context_menu` failed, because
+`AdbBackend.focus_picture()` tapped nothing, so the focus object was QQuickRootItem. Tapping the picture by hand and
+then sending Shift+F10 opened the menu (`OVT: idiom pictureContextMenu opened`). The script now taps the picture
+(`OVT_IDIOMS_PICTURE_TAP`, or by default a point at 30 % of the width and 40 % of the height) and waits for
+`OVT: idiom picture focused`. The device run of the fixed script, and of the new touch sizes, is owed.
