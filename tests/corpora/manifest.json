@@ -25132,6 +25132,36 @@
       }
     },
     {
+      "id": "syn_mp4_broken_frag_samples_overlap",
+      "source": "syn",
+      "kind": "stream",
+      "recipe": "72",
+      "licence": "OVT synthetic stream generated from lavfi sources (CC0)",
+      "licence_spdx": "CC0-1.0",
+      "redistributable": true,
+      "features": [
+        "broken"
+      ],
+      "tags": [
+        "fast",
+        "isobmff-broken"
+      ],
+      "aliases": [
+        "frag_samples_overlap.mp4"
+      ],
+      "expected": {
+        "format": "isobmff",
+        "diagnostics": [
+          "CNT-2016"
+        ]
+      },
+      "sha256": "4d04893802942dff988d1c9eec0ff91d86684d1a2277033e972cd01c052faffa",
+      "size_bytes": 20209,
+      "files": {
+        "frag_samples_overlap.mp4": "4d04893802942dff988d1c9eec0ff91d86684d1a2277033e972cd01c052faffa"
+      }
+    },
+    {
       "id": "syn_av1_globalmotion",
       "source": "syn",
       "kind": "stream",
