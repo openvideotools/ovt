@@ -35,8 +35,8 @@ BT.1886 EOTF with Lw = 100, Lb = 0, E' = (L/100)^(1/2.4).
 
 ``rgb24-ffmpeg`` (WI-3.303c acceptance test 1) pipes the 64×64 8-bit limited-range BT.709 4:4:4 fixture of
 ``rgb24_fixture`` through ``ffmpeg -vf scale=in_color_matrix=bt709:in_range=tv:flags=accurate_rnd,format=rgb24``
-and stores the R, G, B codes with the FFmpeg version. The checked-in copy was made with FFmpeg 6.1.1; the test
-allows ±1 per code, which the oracle image's FFmpeg of tests/oracles/ORACLE_VERSIONS.md also meets.
+and stores the R, G, B codes with the FFmpeg version. The checked-in copy was made with the pinned FFmpeg n7.1.1 of
+tests/oracles/ORACLE_VERSIONS.md (#1441; FFmpeg 6.1.1 gave the same codes). The test allows ±1 per code.
 
 ``anchors`` prints the values acceptance tests 1-3 assert (PQ 0.5081, HLG 0.75 at 1000 nits, the PU21 anchors).
 
