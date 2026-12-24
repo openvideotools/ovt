@@ -294,7 +294,25 @@ def test_diagnose_maps_the_damage_between_a_right_and_a_wrong_copy(tmp_path: Pat
         "bbox": [70, 10, 70, 10],
         "blocks": [[1, 0]],
         "block_count": 1,
+        "byte_span": [10 * 128 + 70, 10 * 128 + 70],
     }
+
+
+def test_damage_map_reports_a_zeroed_page_as_a_zero_run() -> None:
+    # #1427: one 16 KiB page of a 1920x1080 luma plane read back as zeros.
+    g = Geometry(1920, 1080, "420", 1)
+    good = bytes(range(251)) * (g.frame_size() // 251 + 1)
+    good = good[: g.frame_size()].replace(b"\0", b"\1")  # no zero sample in the right copy
+    damaged = bytearray(good)
+    start = 100 * 16384  # inside the 2,073,600-byte luma plane
+    damaged[start : start + 16384] = bytes(16384)
+    luma = damage_map(good, bytes(damaged), g)[0]
+    assert luma["byte_span"] == [start, start + 16383]
+    assert luma["zero_run"] == [start, 16384]
+    assert luma["bbox"] == [0, start // 1920, 1919, (start + 16383) // 1920]  # the page spans 9 rows
+    # A damaged run that is not all zeros has no zero_run.
+    damaged[start] = 7
+    assert "zero_run" not in damage_map(good, bytes(damaged), g)[0]
 
 
 def y4m_frames(data: bytes) -> tuple[int, list[bytes]]:
