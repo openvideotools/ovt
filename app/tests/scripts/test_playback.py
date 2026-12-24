@@ -81,6 +81,11 @@ def test_space_plays_the_clip_at_one_times(playing_studio: Studio) -> None:
         f"playback: {SAMPLE.name} {fps:.2f} fps, {elapsed:.2f} s, frames {first} -> {reached}, presented {presented}, "
         f"dropped {dropped}, ended at the end of the stream: {not still_playing}"
     )
+    for name in ("active", "visible", "visibility"):
+        try:  # a window that is not frontmost or is occluded gets fewer drawables from macOS: say which it was
+            print(f"mainWindow.{name} = {studio.get(f'mainWindow.{name}')}")
+        except IpcError as err:
+            print(f"mainWindow.{name}: {err}")
     for line in _studio_log(studio):
         print(line)  # the "playback stopped" line and the decoder lines of the application
     assert reached > first

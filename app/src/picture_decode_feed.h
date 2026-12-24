@@ -19,6 +19,7 @@
 #define OVT_APP_PICTURE_DECODE_FEED_H
 
 #include <QtQml/qqmlregistration.h>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QString>
@@ -182,6 +183,17 @@ class PictureDecodeFeed : public QObject {
   int wanted_ = -1;   // the last display index requested
   int shown_display_ = -1;
   int jobs_started_ = 0;
+  // Drop accounting for the log line of report_flow() (WI-1.470): requests that waited in the one pending slot and
+  // were replaced, how long the others waited, and how long a job took from enqueue until the GUI thread handled it.
+  void report_flow();
+  int flow_requests_ = 0;
+  int flow_replaced_ = 0;
+  int flow_jobs_ = 0;
+  QElapsedTimer pending_clock_;
+  QElapsedTimer job_clock_;
+  std::int64_t flow_wait_ns_ = 0;
+  std::int64_t flow_job_ns_ = 0;
+  std::int64_t flow_max_job_ns_ = 0;
   QString error_;
   std::shared_ptr<Stats> stats_ = std::make_shared<Stats>();
 };

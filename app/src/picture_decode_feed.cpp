@@ -309,8 +309,14 @@ void PictureDecodeFeed::request(int decode_index, int display_index) {
     return;  // a frame that is never shown, or no stream to decode
   }
   wanted_ = display_index;
+  ++flow_requests_;
   const bool was_loading = loading();
   if (running_ != 0) {
+    if (pending_ >= 0) {
+      ++flow_replaced_;
+    } else {
+      pending_clock_.start();
+    }
     pending_ = display_index;  // supersedes the request that waited
   } else {
     start(display_index);
@@ -341,6 +347,7 @@ void PictureDecodeFeed::start(int display_index) {
       owner_);
   result_ = std::move(result);
   ++jobs_started_;
+  job_clock_.start();
 }
 
 void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
@@ -349,6 +356,9 @@ void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
   }
   const std::shared_ptr<Result> result = std::move(result_);
   running_ = 0;
+  flow_job_ns_ += job_clock_.nsecsElapsed();
+  flow_max_job_ns_ = std::max<std::int64_t>(flow_max_job_ns_, job_clock_.nsecsElapsed());
+  ++flow_jobs_;
   if (status == OVT_OK && result != nullptr && result->frame != nullptr) {
     set_error(QString());
     shown_display_ = result->display_index;
@@ -362,9 +372,27 @@ void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
   if (pending_ >= 0 && decoder_ != nullptr && jobs_ != nullptr) {
     const int next = pending_;
     pending_ = -1;
+    flow_wait_ns_ += pending_clock_.nsecsElapsed();
     start(next);
   }
+  report_flow();
   Q_EMIT loadingChanged();
+}
+
+// One line per 50 jobs: how many requests were replaced while waiting, how long the rest waited for the job in flight
+// and how long a job took from its enqueue until the GUI thread handled its end (decode time plus the thread hand-off).
+void PictureDecodeFeed::report_flow() {
+  constexpr int kEvery = 50;
+  if (flow_jobs_ < kEvery) {
+    return;
+  }
+  qInfo(
+      "OVT: picture feed: %d requests, %d replaced while waiting, %d jobs; a job took %.1f ms from enqueue to handled "
+      "(%.1f ms at most), a waiting request waited %.1f ms",
+      flow_requests_, flow_replaced_, flow_jobs_, static_cast<double>(flow_job_ns_) / 1e6 / flow_jobs_,
+      static_cast<double>(flow_max_job_ns_) / 1e6, static_cast<double>(flow_wait_ns_) / 1e6 / flow_jobs_);
+  flow_requests_ = flow_replaced_ = flow_jobs_ = 0;
+  flow_wait_ns_ = flow_job_ns_ = flow_max_job_ns_ = 0;
 }
 
 void PictureDecodeFeed::deliver(std::shared_ptr<const PictureFrame> frame) {
