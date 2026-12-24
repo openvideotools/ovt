@@ -473,6 +473,7 @@ jobs:
         run: >-
           cmake --build --preset linux-x64-release --target ovt_studio ovt_studio_screenshots ovt_tests_app_models
           ovt_tests_app_testipc ovt_tests_app_qml ovt_tests_app_a11y ovt_tests_app_picture
+          ovt_tests_app_display_density
 
       # QT_QPA_PLATFORM=offscreen is set by the tests themselves; ovt-studio runs with OVT_RENDER_STUB=1 (conftest.py).
       - name: GUI tests (ctest -L gui)

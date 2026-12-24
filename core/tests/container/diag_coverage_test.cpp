@@ -31,6 +31,7 @@
 #include "container/isobmff/brands.h"
 #include "container/isobmff/edit_list.h"
 #include "container/isobmff/fragments.h"
+#include "container/isobmff/hdr_summary.h"
 #include "container/isobmff/sample_table.h"
 #include "container/isobmff/tracks.h"
 #include "container/isobmff/validate.h"
@@ -54,11 +55,17 @@ void collect_codes(const BoxNodeT& n, std::set<std::string>& out) {
 
 // Codes of `bytes` after the walk and the Standard-level validation driver (`walk` plus `validate`; the per-box
 // findings of the decoders and the tree-level findings of the walk are included).
-std::set<std::string> emitted_codes(const std::vector<uint8_t>& bytes, bool hls = false) {
+// How a file is checked: as an HLS segment (BrandOptions::hls_context), and with the §8.4.6 HDR summary.
+struct Context {
+  bool hls = false;
+  bool hdr = false;
+};
+
+std::set<std::string> emitted_codes(const std::vector<uint8_t>& bytes, Context ctx = {}) {
   const ovt::io::MemoryFile file(bytes);
   auto r = iso::walk(file);
   iso::validate(r.top_level, iso::ValidationLevel::Standard);
-  iso::check_brands(file, r.top_level, iso::ValidationLevel::Standard, {.hls_context = hls});
+  iso::check_brands(file, r.top_level, iso::ValidationLevel::Standard, {.hls_context = ctx.hls});
   ovt::jobs::Cancel cancel;
   iso::check_sample_layout(file, r.top_level, iso::ValidationLevel::Standard, cancel);
   std::set<std::string> codes;
@@ -74,6 +81,10 @@ std::set<std::string> emitted_codes(const std::vector<uint8_t>& bytes, bool hls 
     const auto* trak = iso::find_trak(r.top_level, i);
     const auto table = iso::expand_sample_table(file, *trak, cancel);
     add(table->diagnostics);
+    if (ctx.hdr) {
+      // §8.4.6: the boxes and the probe of the first sync samples, as ovt_container_hdr_metadata runs them.
+      add(iso::summarize_hdr(*trak, static_cast<uint32_t>(i + 1), *table, file, {}, cancel).diagnostics);
+    }
     if (i >= tracks.size()) {
       continue;
     }
@@ -99,10 +110,14 @@ std::vector<uint8_t> read_file(const std::filesystem::path& path) {
   return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
-// A broken file named hls_*.mp4 is checked as an HLS segment (BrandOptions::hls_context: CNT-7040, CNT-7041).
+// A broken file named hls_*.mp4 is checked as an HLS segment (BrandOptions::hls_context: CNT-7040, CNT-7041); one
+// named hdr_*.mp4 also gets the HDR summary (CNT-50xx). The other files carry no colr, so the summary would add
+// CNT-5007 to each of them.
 std::set<std::string> emitted_codes(const std::filesystem::path& path) {
-  const bool hls = path.parent_path().filename() == "isobmff-broken" && path.filename().string().starts_with("hls_");
-  return emitted_codes(read_file(path), hls);
+  const bool broken = path.parent_path().filename() == "isobmff-broken";
+  const std::string name = path.filename().string();
+  return emitted_codes(read_file(path),
+                       {.hls = broken && name.starts_with("hls_"), .hdr = broken && name.starts_with("hdr_")});
 }
 
 // Fixtures the coverage test generates instead of committing, each because a committed file would exceed 2 MB raw

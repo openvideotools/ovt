@@ -367,6 +367,13 @@ TEST_CASE("analyze -: stdin gives the same output as the path and leaves no spoo
   CHECK(json::parse(piped.out)["input"]["path"] == "-");
   CHECK(piped.err.find("stdin-") == std::string::npos);
   CHECK(normalised(piped) == normalised(by_path));
-  const fs::path spool = cache / "spool";
-  CHECK((!fs::exists(spool) || fs::is_empty(spool)));
+  // Nothing is left anywhere in the cache folder: no spool file, no cache entry under a temporary path.
+  std::vector<fs::path> left;
+  std::error_code ec;
+  for (const auto& e : fs::recursive_directory_iterator(cache, ec)) {
+    if (e.is_regular_file()) {
+      left.push_back(e.path());
+    }
+  }
+  CHECK(left.empty());
 }
