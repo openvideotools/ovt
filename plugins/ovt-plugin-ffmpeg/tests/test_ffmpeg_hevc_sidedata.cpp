@@ -499,6 +499,24 @@ std::string memory_report(const Grid& g, const std::string& name) {
   return s.str();
 }
 
+/// Whether a stored field of `r` is all 0xAA or all 0x55 bytes at its stored width: pred is ubyte, qp and the vectors
+/// short, ref0/ref1 byte (RawCell order: pred, qp, mv0_x, mv0_y, ref0, mv1_x, mv1_y, ref1).
+bool scribbled(const RawCell& r) {
+  // Per pattern: the value as ubyte, as byte and as short (0xAA as int8 is -0x56, 0xAAAA as int16 is -0x5556).
+  constexpr std::array<std::array<int, 3>, 2> kPatterns{{{0xAA, -0x56, -0x5556}, {0x55, 0x55, 0x5555}}};
+  for (const auto& [u8, s8, s16] : kPatterns) {
+    if (r[0] == u8 || r[4] == s8 || r[7] == s8) {
+      return true;
+    }
+    for (const size_t f : std::array<size_t, 5>{1, 2, 3, 5, 6}) {
+      if (r.at(f) == s16) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /// #1427: every cell where two grids of one picture differ (up to 64 listed), with both values as compared and as
 /// stored, the bounding box of the differences, and whether a stored value carries a malloc scribble byte pattern
 /// (0xAA: memory never written, 0x55: memory already freed, with macOS MallocPreScribble / MallocScribble).
@@ -527,19 +545,7 @@ std::string grid_differences(const Grid& a, const std::string& a_name, const Gri
     x1 = std::max(x1, x);
     y1 = std::max(y1, y);
     for (const Grid* g : {&a, &b}) {
-      if (i < g->raw.size()) {
-        // A field whose every byte is 0xAA or 0x55 at its stored width: pred is ubyte, qp and the vectors short,
-        // ref0/ref1 byte (RawCell order: pred, qp, mv0_x, mv0_y, ref0, mv1_x, mv1_y, ref1).
-        const RawCell& r = g->raw[i];
-        for (const int pat : {0xAA, 0x55}) {
-          const int b8 = static_cast<int8_t>(pat);
-          const int b16 = static_cast<int16_t>(pat * 0x101);
-          scribble = scribble || r[0] == pat || r[4] == b8 || r[7] == b8;
-          for (const size_t f : std::array<size_t, 5>{1, 2, 3, 5, 6}) {
-            scribble = scribble || r.at(f) == b16;
-          }
-        }
-      }
+      scribble = scribble || (i < g->raw.size() && scribbled(g->raw[i]));
     }
     if (++count <= 64) {
       s << "cell (" << x * 4 << "," << y * 4 << "): " << a_name << " " << describe(a.cells[i]) << " {" << raw_text(a, i)
