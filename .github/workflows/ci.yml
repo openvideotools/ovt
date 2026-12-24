@@ -413,13 +413,13 @@ jobs:
           corpora: fast # tools/fetch_corpora.py --tags fast, cached by manifest hash (chapter 14 §14.2.4)
           qt: "true" # ovt_studio and its --self-test CTest test (WI-0.019)
 
-      - name: Configure, build, test
-        run: cmake --workflow --preset ci-macos-arm64 # JUnit at build/macos-arm64-release/junit.xml
-
-      - name: pr lane
-        run: tools/ctest.sh pr macos-arm64-release # ctest --preset pr-macos; JUnit at build/pr-macos/junit.xml
+      # TEMPORARY (#1427): the ThinLTO-cache experiment replaces the build and test steps; reverted before review.
+      - name: "#1427 ThinLTO cache experiment (temporary)"
+        timeout-minutes: 80
+        run: tools/ci/exp_1427.sh
 
       - name: Ad-hoc sign, bundle and smoke test
+        if: false # TEMPORARY (#1427)
         run: |
           mkdir -p dist/ovt-macos-arm64
           cp build/macos-arm64-release/cli/ovt dist/ovt-macos-arm64/
