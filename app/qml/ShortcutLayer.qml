@@ -23,7 +23,8 @@ Item {
     // Play/Pause on a bare Space (WI-1.470, #1419): Space is also the Picture panel's pan modifier, so it is no Shortcut
     // but a tap on release (SpaceTapFilter); a Play/Pause bound to any other key is an ordinary Shortcut below.
     readonly property string playPauseId: "action.navigate.playPause"
-    // `revision >= 0` is a real read of the revision, so the binding re-evaluates when a key is rebound
+    // Reads the keymap revision so that a rebind re-evaluates it. (Why a plain `(Keymap.revision, boundToSpace())` stayed
+    // stale on CI once is not known: #1459, #1488.)
     readonly property bool spaceTap: Keymap.revision >= 0 && boundToSpace()
 
     function boundToSpace() {
