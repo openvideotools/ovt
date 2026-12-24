@@ -32,11 +32,12 @@ class StartupRecreationTest {
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
         )
-        // Recreate as soon as the first Activity exists, long before Qt's native plugin is ready.
+        // Recreate as soon as the first Activity has its QtQuickView (and so Qt's delegate for it), before Qt's native
+        // plugin is ready: an earlier recreation leaves no delegate holding the Activity, and so no crash.
         var first: MainActivity? = null
-        waitUntil("the first MainActivity exists") {
+        waitUntil("the first MainActivity has its QtQuickView") {
             first = activityIn(Stage.CREATED, Stage.STARTED, Stage.RESUMED)
-            first != null
+            first != null && onMain { first!!.qtViewCreated }
         }
         onMain {
             check(!first!!.qtStarted) { "Qt already started: the test must recreate before that" }
