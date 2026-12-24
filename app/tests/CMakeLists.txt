@@ -259,10 +259,23 @@ if(Python3_Interpreter_FOUND)
   if(_ovt_no_gui_py EQUAL 0)
     add_test(
       NAME gui_scripts_pytest
-      COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider "${CMAKE_CURRENT_SOURCE_DIR}/scripts"
-              --ovt-studio-screenshots "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      COMMAND
+        "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider "${CMAKE_CURRENT_SOURCE_DIR}/scripts" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_histogram_panel.py" --ovt-studio-screenshots
+        "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_scripts_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+    # WI-1.471 part b: the Histogram panel script on its own, so its CTest line shows it ran. Where ovt_studio has the
+    # test IPC (the `gui` job), a skip fails it; other builds (no IPC) skip it like the rest of the lane.
+    add_test(
+      NAME gui_histogram_panel_pytest
+      COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider
+              "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_histogram_panel.py" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(gui_histogram_panel_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+    if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+      set_tests_properties(gui_histogram_panel_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+    endif()
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "
                    "registered (pip install -r tools/requirements-test.txt)")
