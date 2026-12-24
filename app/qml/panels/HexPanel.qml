@@ -12,7 +12,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-Item {
+// A FocusScope, so that panel.activeFocus is true while the table or the search field inside has the focus (Ctrl+F).
+FocusScope {
     id: panel
 
     // The StreamIndexModel of the open file (null: no bands, no EPB marks).
