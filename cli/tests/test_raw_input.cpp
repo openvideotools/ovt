@@ -7,6 +7,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
@@ -113,8 +114,12 @@ TEST_CASE("raw input: stdin with --raw-format equals the file by path (AT1)", "[
     CHECK(json::parse(piped.out)["result"]["format"] == "raw");
   }
   // Nothing is left in the cache folder.
+  std::size_t left = 0;
   std::error_code ec;
-  CHECK((!fs::exists(raw.dir / "cache" / "spool") || fs::is_empty(raw.dir / "cache" / "spool")));
+  for (const auto& e : fs::recursive_directory_iterator(raw.dir / "cache", ec)) {
+    left += e.is_regular_file() ? 1U : 0U;
+  }
+  CHECK(left == 0);
 }
 
 TEST_CASE("raw input: --input-format raw takes the geometry from --raw-format", "[cli][raw][fast]") {
