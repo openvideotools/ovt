@@ -21,11 +21,13 @@
 #include <string_view>
 #include <vector>
 
+#include "cmd/analyze.h"
 #include "cmd/cache.h"
 #include "cmd/doctor.h"
 #include "cmd/dump.h"
 #include "cmd/extract.h"
 #include "cmd/frames.h"
+#include "cmd/hdr.h"
 #include "cmd/index.h"
 #include "cmd/info.h"
 #include "cmd/plugins.h"
@@ -129,11 +131,13 @@ class Cli {
   [[nodiscard]] const Raw& raw() const noexcept { return raw_; }
   [[nodiscard]] bool given(std::string_view long_name) const;  // the option appeared on the command line
   [[nodiscard]] CLI::App* completion() const noexcept { return completion_; }
+  [[nodiscard]] const cmd::AnalyzeArgs& analyze() const noexcept { return analyze_; }
   [[nodiscard]] const cmd::CacheArgs& cache() const noexcept { return cache_; }
   [[nodiscard]] const cmd::DoctorArgs& doctor() const noexcept { return doctor_; }
   [[nodiscard]] const cmd::DumpArgs& dump() const noexcept { return dump_; }
   [[nodiscard]] const cmd::ExtractArgs& extract() const noexcept { return extract_; }
   [[nodiscard]] const cmd::FramesArgs& frames() const noexcept { return frames_; }
+  [[nodiscard]] const cmd::HdrArgs& hdr() const noexcept { return hdr_; }
   [[nodiscard]] const cmd::IndexArgs& index() const noexcept { return index_; }
   [[nodiscard]] const cmd::InfoArgs& info() const noexcept { return info_; }
   [[nodiscard]] const cmd::PluginsArgs& plugins() const noexcept { return plugins_; }
@@ -148,11 +152,13 @@ class Cli {
   CLI::App app_;
   Raw raw_;
   CLI::App* completion_ = nullptr;
+  cmd::AnalyzeArgs analyze_;
   cmd::CacheArgs cache_;
   cmd::DoctorArgs doctor_;
   cmd::DumpArgs dump_;
   cmd::ExtractArgs extract_;
   cmd::FramesArgs frames_;
+  cmd::HdrArgs hdr_;
   cmd::IndexArgs index_;
   cmd::InfoArgs info_;
   cmd::PluginsArgs plugins_;

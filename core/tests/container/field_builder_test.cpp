@@ -46,7 +46,7 @@ const ovt::fb::FieldT& field(const ovt::fb::BoxNodeT& n, size_t i) {
 
 }  // namespace
 
-TEST_CASE("FieldBuilder records spans relative to the box start", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder records spans relative to the box start", "[container][fieldbuilder][fast]") {
   const Bytes payload = {0, 0, 0, 1, 0, 0, 0, 2};
   ovt::BitReader br(payload);
   auto node = make_node();
@@ -65,7 +65,7 @@ TEST_CASE("FieldBuilder records spans relative to the box start", "[container][f
   CHECK(fb.bytes_consumed() == 8);
 }
 
-TEST_CASE("FieldBuilder: an explicit payload base moves every span", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder: an explicit payload base moves every span", "[container][fieldbuilder][fast]") {
   const Bytes payload = {0xAA, 0xBB};
   ovt::BitReader br(payload);
   auto node = make_node();
@@ -76,7 +76,7 @@ TEST_CASE("FieldBuilder: an explicit payload base moves every span", "[container
   CHECK(field(node, 1).span->bit_offset() == 104);
 }
 
-TEST_CASE("FieldBuilder integer readers and sub-byte spans", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder integer readers and sub-byte spans", "[container][fieldbuilder][fast]") {
   // 3 bits 0b101, 5 bits 0b00111, then i16 -2, u24, i32or64 narrow, u32or64 wide
   Bytes p = {0b10100111, 0xFF, 0xFE, 0x01, 0x02, 0x03};
   put32(p, 0xFFFFFFFEU);
@@ -101,7 +101,7 @@ TEST_CASE("FieldBuilder integer readers and sub-byte spans", "[container][fieldb
   CHECK(field(node, 5).span->bit_length() == 64);
 }
 
-TEST_CASE("FieldBuilder fixed point", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder fixed point", "[container][fieldbuilder][fast]") {
   Bytes p;
   put32(p, 0x00010000);             // 1.0
   put32(p, 0x00008000);             // 0.5
@@ -128,7 +128,7 @@ TEST_CASE("FieldBuilder fixed point", "[container][fieldbuilder]") {
   CHECK(field(node, 5).svalue == "0.0");
 }
 
-TEST_CASE("FieldBuilder unsigned 16.16 keeps large values", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder unsigned 16.16 keeps large values", "[container][fieldbuilder][fast]") {
   Bytes p;
   put32(p, 0xF0000000U);  // width 61440.0, would be negative if signed
   ovt::BitReader br(p);
@@ -138,7 +138,7 @@ TEST_CASE("FieldBuilder unsigned 16.16 keeps large values", "[container][fieldbu
   CHECK(field(node, 0).svalue == "61440.0");
 }
 
-TEST_CASE("FieldBuilder fourcc, strings and blobs", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder fourcc, strings and blobs", "[container][fieldbuilder][fast]") {
   Bytes p = {'i', 's', 'o', 'm', 'h', 'i', 0, 'x', 'a', 'b', 'c', 0, 0, 1, 2, 3, 4, 5};
   ovt::BitReader br(p);
   auto node = make_node();
@@ -162,7 +162,7 @@ TEST_CASE("FieldBuilder fourcc, strings and blobs", "[container][fieldbuilder]")
   CHECK(node.fields.size() == 4);
 }
 
-TEST_CASE("FieldBuilder fourcc with non-printable bytes", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder fourcc with non-printable bytes", "[container][fieldbuilder][fast]") {
   const Bytes p = {0xA9, 'n', 'a', 'm', 0, 1, 2, 3};
   ovt::BitReader br(p);
   auto node = make_node();
@@ -173,7 +173,7 @@ TEST_CASE("FieldBuilder fourcc with non-printable bytes", "[container][fieldbuil
   CHECK(field(node, 1).svalue == "\\x00\\x01\\x02\\x03");
 }
 
-TEST_CASE("FieldBuilder bytes keeps a prefix of a huge blob", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder bytes keeps a prefix of a huge blob", "[container][fieldbuilder][fast]") {
   const Bytes p((1U << 20U) + 5, 7);
   ovt::BitReader br(p);
   auto node = make_node();
@@ -187,7 +187,7 @@ TEST_CASE("FieldBuilder bytes keeps a prefix of a huge blob", "[container][field
   CHECK(field(node, 1).bytes.size() == 4);
 }
 
-TEST_CASE("FieldBuilder lang_packed", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder lang_packed", "[container][fieldbuilder][fast]") {
   const Bytes p = {0x15, 0xC7, 0x55, 0xC4, 0x00, 0x00, 0x95, 0xC7};
   ovt::BitReader br(p);
   auto node = make_node();
@@ -199,7 +199,7 @@ TEST_CASE("FieldBuilder lang_packed", "[container][fieldbuilder]") {
   CHECK(field(node, 0).uvalue == 0x15C7);
 }
 
-TEST_CASE("FieldBuilder reserved", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder reserved", "[container][fieldbuilder][fast]") {
   const Bytes p = {0, 0, 0, 5, 0xFF, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0};
   ovt::BitReader br(p);
   auto node = make_node();
@@ -218,7 +218,7 @@ TEST_CASE("FieldBuilder reserved", "[container][fieldbuilder]") {
   CHECK(field(node, 0).name == "reserved");
 }
 
-TEST_CASE("FieldBuilder datetime1904", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder datetime1904", "[container][fieldbuilder][fast]") {
   Bytes p;
   put32(p, 0);
   put32(p, 2082844800U);  // 1970-01-01
@@ -242,7 +242,7 @@ TEST_CASE("FieldBuilder datetime1904", "[container][fieldbuilder]") {
   CHECK(field(node, 0).kind == SyntaxValueKind::UInt);
 }
 
-TEST_CASE("FieldBuilder duration", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder duration", "[container][fieldbuilder][fast]") {
   Bytes p;
   put32(p, 12345);
   put32(p, 0xFFFFFFFFU);
@@ -261,7 +261,7 @@ TEST_CASE("FieldBuilder duration", "[container][fieldbuilder]") {
   CHECK(field(node, 3).svalue == "1.999 s");
 }
 
-TEST_CASE("FieldBuilder matrix", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder matrix", "[container][fieldbuilder][fast]") {
   const auto words = [](std::array<uint32_t, 9> w) {
     Bytes b;
     for (uint32_t v : w) {
@@ -292,7 +292,7 @@ TEST_CASE("FieldBuilder matrix", "[container][fieldbuilder]") {
   CHECK(derived_of(words({kOne, 0, 1, 0, kOne, 0, 0, 0, kW})) == "custom");
 }
 
-TEST_CASE("FieldBuilder groups, arrays and the large-array policy", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder groups, arrays and the large-array policy", "[container][fieldbuilder][fast]") {
   SECTION("materialise()") {
     const Bytes none;
     ovt::BitReader br(none);
@@ -361,7 +361,7 @@ TEST_CASE("FieldBuilder groups, arrays and the large-array policy", "[container]
   }
 }
 
-TEST_CASE("FieldBuilder annotations and diagnostics", "[container][fieldbuilder]") {
+TEST_CASE("FieldBuilder annotations and diagnostics", "[container][fieldbuilder][fast]") {
   const Bytes p = {0, 0, 0, 16, 0, 0, 0, 2, 'e', 'n', 'g', 0};
   ovt::BitReader br(p);
   auto node = make_node();
@@ -401,7 +401,7 @@ uint64_t decode_prefix(iso::BoxContext& /*ctx*/, ovt::BitReader& /*br*/, iso::Fi
 }
 }  // namespace
 
-TEST_CASE("A decoder that throws keeps its earlier fields and adds CNT-1002", "[container][fieldbuilder]") {
+TEST_CASE("A decoder that throws keeps its earlier fields and adds CNT-1002", "[container][fieldbuilder][fast]") {
   const Bytes p = {0, 0, 0, 1, 0, 2, 0, 3};
   ovt::BitReader br(p);
   auto node = make_node("tkhd");
@@ -424,7 +424,7 @@ TEST_CASE("A decoder that throws keeps its earlier fields and adds CNT-1002", "[
   CHECK(d.span->bit_offset() == kHeaderBits + 48);  // where the failing read started
 }
 
-TEST_CASE("run_decoder returns the ContainerWithPrefix offset", "[container][fieldbuilder]") {
+TEST_CASE("run_decoder returns the ContainerWithPrefix offset", "[container][fieldbuilder][fast]") {
   const Bytes p = {0, 7, 9};
   ovt::BitReader br(p);
   auto node = make_node("stsd");

@@ -1,0 +1,1 @@
+{"schema": 1, "id": "cvvdp", "exec": ["python3", "-m", "ovt_sidecar_cvvdp"], "cwd": null, "env": {"PYTORCH_ENABLE_MPS_FALLBACK": "1"}, "handshake_timeout_s": 120, "frame_timeout_s": 120, "shm": "posix"}

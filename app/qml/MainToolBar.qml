@@ -14,6 +14,8 @@ ToolBar {
 
     // The Jobs indicator was clicked: the shell opens or closes the Jobs popover.
     signal jobsClicked()
+    // The shell's Actions (Main.qml); null on Android, where the Open buttons wait for WI-A.453c.
+    property var actions: null
 
     objectName: "toolBar"
     Accessible.name: "Toolbar"
@@ -25,13 +27,49 @@ ToolBar {
         spacing: 2
 
         // Left to right as in §11.2.4; each control is disabled until its work item lands.
-        ToolButton { text: "Open"; enabled: false }
-        ToolButton { text: "Open Reference"; enabled: false }
+        // Open and Open Reference trigger File ▸ Open… and Open Reference… (WI-1.454c); on Android they stay disabled
+        // until WI-A.453c (no `actions` there, and the actions are not enabled on Android).
+        ToolButton {
+            objectName: "toolbarOpen"
+            text: "Open"
+            enabled: toolBar.actions !== null && toolBar.actions.isEnabled("file.open")
+            onClicked: toolBar.actions.trigger("file.open")
+        }
+        ToolButton {
+            objectName: "toolbarOpenReference"
+            text: "Open Reference"
+            enabled: toolBar.actions !== null && toolBar.actions.isEnabled("file.openReference")
+            onClicked: toolBar.actions.trigger("file.openReference")
+        }
         ToolSeparator {}
         ToolButton { text: "Play/Pause"; enabled: false }
-        ToolButton { text: "Step ◁"; enabled: false }
-        ToolButton { text: "Step ▷"; enabled: false }
-        SpinBox { enabled: false; editable: true; Layout.preferredWidth: 84; Accessible.name: "Frame" }
+        // Step ◁ / ▷ and the frame box (WI-1.469): one frame in the current order, like ← / →; the box shows the
+        // selected frame's position in that order (0-based, SPEC-ASSUMPTION(#1368)) and goes to the one typed.
+        ToolButton {
+            objectName: "stepBackButton"
+            text: "Step ◁"
+            enabled: FrameNavigator.canStepBack
+            Accessible.name: "Step back"
+            onClicked: FrameNavigator.navigate("navigate.previous")
+        }
+        ToolButton {
+            objectName: "stepForwardButton"
+            text: "Step ▷"
+            enabled: FrameNavigator.canStepForward
+            Accessible.name: "Step forward"
+            onClicked: FrameNavigator.navigate("navigate.next")
+        }
+        SpinBox {
+            objectName: "frameSpinBox"
+            enabled: FrameNavigator.available
+            editable: true
+            from: 0
+            to: Math.max(0, FrameNavigator.frameCount - 1)
+            value: Math.max(0, FrameNavigator.position)
+            Layout.preferredWidth: 84
+            Accessible.name: "Frame"
+            onValueModified: FrameNavigator.goToPosition(value)
+        }
         ToolButton { text: "Dec/Disp"; enabled: false }
         ToolSeparator {}
         ToolButton { text: "Zoom −"; enabled: false }

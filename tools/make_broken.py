@@ -62,7 +62,11 @@ WI-1.224b adds the sample-table and sample-layout modes (each file is the base f
 WI-1.224c adds one mode per remaining ISOBMFF code of chapter 8 §8.5 that the walk, a box decoder or the sample-table
 expansion raises; ``CODE_MODES`` below maps each mode to its code and its one change to the base file (for example
 ``--stsh-present``: an ``stsh`` in ``stbl``, ``CNT-1030``), and ``tests/corpora/synthetic/isobmff-broken/README.md``
-lists them.
+lists them. Part 2 adds the edit-list and fragment-timeline modes: ``Frag`` describes a fragmented file (ftyp, a
+moov with empty tables and a ``trex``, then moof+mdat pairs with an optional ``sidx``, ``styp`` and ``mfra``) and
+``frag_file`` builds it, for example ``--tfdt-gap`` (``CNT-4020``).
+Part 3 adds the brand-check modes (``--dash-no-mvex``: a ``dash`` file without ``mvex``, ``CNT-7030``); ``Frag``
+gained ``compat``, ``tw``, ``tables`` and ``mvex`` for them.
 
 Exit 0 ok, 2 usage.
 """
@@ -72,7 +76,8 @@ from __future__ import annotations
 import argparse
 import struct
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from typing import Any
 from pathlib import Path
 
 from bitstream import unescape
@@ -125,8 +130,10 @@ class Tweak:
     pre_defined: int = -1  # the last field of VisualSampleEntry
     stsd_count: int = 1  # stsd.entry_count (one entry is written)
     matrix_a: int = 0x10000  # tkhd.matrix[0]
+    tkhd_duration: int = SAMPLES * 1000 // 30  # movie timescale 1000: 1 s
     mdhd_timescale: int = 30000
     mdia_extra: bytes = b""  # boxes after minf in mdia
+    edts: bytes = b""  # an `edts` after tkhd
     stbl_extra: tuple[bytes, ...] = ()  # boxes after stco/co64 in stbl
     stts: bytes | None = None
     stsc: bytes | None = None
@@ -187,7 +194,7 @@ def trak(
         b"tkhd",
         0,
         3,
-        struct.pack(">IIIII", 0, 0, track_id, 0, SAMPLES * 1000 // 30),  # movie timescale 1000: 1 s
+        struct.pack(">IIIII", 0, 0, track_id, 0, tw.tkhd_duration),
         bytes(8),
         struct.pack(">hhhH", 0, 0, 0, 0),
         struct.pack(">9I", tw.matrix_a, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000),
@@ -200,7 +207,7 @@ def trak(
     stsd = full(b"stsd", 0, 0, struct.pack(">I", tw.stsd_count), sample_entry(hevc, strip_ps, av1, tw))
     stbl_box = box(b"stbl", *([stsd] if stsd_box else []), *stbl, *tw.stbl_extra)
     minf = box(b"minf", full(b"vmhd", 0, 1, bytes(8)), dinf, stbl_box)
-    return box(b"trak", tkhd, box(b"mdia", mdhd, hdlr, minf, tw.mdia_extra))
+    return box(b"trak", tkhd, tw.edts, box(b"mdia", mdhd, hdlr, minf, tw.mdia_extra))
 
 
 def mvhd(next_id: int) -> bytes:
@@ -385,6 +392,114 @@ def fragmented(brand: bytes, tracks: int, no_tfhd: bool = False) -> bytes:
     return ftyp + moov + moof(len(first) + 8) + mdat
 
 
+def elst(*entries: tuple[int, int, int]) -> bytes:
+    """An ``edts`` with a version-0 ``elst`` of (segment_duration, media_time, media_rate_integer) entries."""
+    rows = (struct.pack(">IiHH", d, t, r, 0) for d, t, r in entries)
+    return box(b"edts", full(b"elst", 0, 0, struct.pack(">I", len(entries)), *rows))
+
+
+@dataclass(frozen=True)
+class Frag:
+    """A fragmented file (WI-1.224c): ftyp, a moov with empty tables, then `fragments` moof+mdat pairs of
+    SAMPLES // fragments samples each; the defaults are a consistent file, each field one change to it."""
+
+    fragments: int = 2
+    seq: tuple[int, ...] = ()  # mfhd.sequence_number per fragment (default 1, 2, ...)
+    tfhd_flags: int = 0x020000  # default-base-is-moof
+    tfhd_fields: bytes = b""  # the optional tfhd fields its flags announce
+    trun_flags: int = 0x000301  # data_offset, sample_duration, sample_size
+    trun_extra: bytes = b""  # per-sample bytes after duration and size (flags, cts offset: as trun_flags say)
+    first_flags: int | None = None  # first_sample_flags (with trun_flags 0x004)
+    tfdt: tuple[int | None, ...] = ()  # baseMediaDecodeTime per fragment, None = no tfdt (default continuous)
+    trex_track: int = 1  # track_ID of the trex
+    trex_flags: int = 0  # trex default_sample_flags
+    gap: bytes = b""  # a box between each moof and its mdat
+    mdat_pad: int = 0  # unreferenced bytes at the end of each mdat
+    offset_delta: int = 0  # added to the data_offset of the last trun
+    traf_extra: bytes = b""  # boxes after trun in each traf
+    empty_trun: bool = False  # a second trun with sample_count 0 in each traf
+    other_traf: bool = False  # a second traf (track 2, no samples) after track 1's in each moof
+    base_offset: bool = False  # tfhd base_data_offset = the moof's offset (flag 0x000001)
+    styp: tuple[bytes, ...] = ()  # an styp with this major brand before each moof
+    sidx: dict[str, int] | None = None  # a sidx before the first moof: field -> delta / value
+    mfra: dict[str, int] | None = None  # an mfra at the end: field -> delta
+    edts: bytes = b""
+    brand: bytes = b"iso6"
+    compat: bytes = b"iso6"  # compatible brands before `brand`
+    tw: Tweak = BASE  # changes to the trak (sample entry, stbl_extra)
+    tables: tuple[bytes, ...] = ()  # stts/stsc/stsz/stco in place of the empty ones
+    mvex: bool = True
+    mehd: bool = False  # an mehd in mvex (CMAF files)
+
+
+def frag_file(f: Frag) -> bytes:
+    n = SAMPLES // f.fragments
+    ftyp = box(b"ftyp", f.brand, struct.pack(">I", 0), f.compat + f.brand)
+    empty = [full(k, 0, 0, struct.pack(">I", 0)) for k in (b"stts", b"stsc")]
+    empty += [full(b"stsz", 0, 0, bytes(8)), full(b"stco", 0, 0, bytes(4))]
+    trex = full(b"trex", 0, 0, struct.pack(">IIIII", f.trex_track, 1, 1000, 0, f.trex_flags))
+    tw = replace(f.tw, edts=f.edts) if f.edts else f.tw
+    mehd = [full(b"mehd", 0, 0, struct.pack(">I", 1000))] if f.mehd else []
+    mvex = [box(b"mvex", *mehd, trex)] if f.mvex else []
+    moov = box(b"moov", mvhd(2), trak(1, list(f.tables) or empty, tw=tw), *mvex)
+
+    def moof(k: int, data_offset: int, at: int = 0) -> bytes:
+        fields = struct.pack(">Q", at) if f.base_offset else f.tfhd_fields
+        tfhd = full(b"tfhd", 0, f.tfhd_flags | (1 if f.base_offset else 0), struct.pack(">I", 1), fields)
+        base = f.tfdt[k] if f.tfdt else k * n * 1000
+        tfdt = [] if base is None else [full(b"tfdt", 1, 0, struct.pack(">Q", base))]
+        head = struct.pack(">I", n)
+        if f.trun_flags & 0x001:
+            head += struct.pack(">i", data_offset + (f.offset_delta if k == f.fragments - 1 else 0))
+        if f.trun_flags & 0x004:
+            head += struct.pack(">I", f.first_flags or 0)
+        row = struct.pack(">I", 1000) if f.trun_flags & 0x100 else b""
+        row += (struct.pack(">I", SAMPLE_SIZE) if f.trun_flags & 0x200 else b"") + f.trun_extra
+        rows = [row] * n
+        truns = [full(b"trun", 0, f.trun_flags, head, *rows)]
+        if f.empty_trun:
+            truns.append(full(b"trun", 0, 0x000301, struct.pack(">Ii", 0, data_offset)))
+        mfhd = full(b"mfhd", 0, 0, struct.pack(">I", f.seq[k] if f.seq else k + 1))
+        other = [box(b"traf", full(b"tfhd", 0, 0, struct.pack(">I", 2)))] if f.other_traf else []
+        return box(b"moof", mfhd, box(b"traf", tfhd, *tfdt, *truns, f.traf_extra), *other)
+
+    def mdat(k: int) -> bytes:
+        return box(b"mdat", bytes((i * 11 + k) & 0xFF for i in range(n * SAMPLE_SIZE)), bytes(f.mdat_pad))
+
+    pairs: list[bytes] = []
+    styps: list[bytes] = []
+    for k in range(f.fragments):
+        styps.append(box(b"styp", f.styp[k], struct.pack(">I", 0), f.styp[k]) if f.styp else b"")
+        size = len(moof(k, 0))
+        at = len(ftyp + moov) + sum(len(p) for p in pairs) + len(styps[k])  # without a sidx
+        pairs.append(styps[k] + moof(k, size + len(f.gap) + 8, at) + f.gap + mdat(k))
+    body = ftyp + moov
+    if f.sidx is not None:  # one reference per fragment, each starting with a SAP of type 1
+        sx = f.sidx
+        refs = [
+            struct.pack(
+                ">III",
+                len(p) + (sx.get("size", 0) if k == 0 else 0),
+                n * 1000 + sx.get("duration", 0),
+                sx.get("sap", 0x90000000),
+            )
+            for k, p in enumerate(pairs)
+        ][: sx.get("refs", len(pairs))]
+        fields = struct.pack(">IIII", 1, sx.get("timescale", 30000), sx.get("ept", 0), 0)
+        body += full(b"sidx", 0, 0, fields, struct.pack(">HH", 0, len(refs)), *refs)
+    moofs = []
+    for k, p in enumerate(pairs):
+        moofs.append(len(body) + len(styps[k]))
+        body += p
+    if f.mfra is not None:  # one tfra entry per fragment, then the mfro
+        mx = f.mfra
+        rows = (struct.pack(">IIBBB", k * n * 1000, o + mx.get("offset", 0), 1, 1, 1) for k, o in enumerate(moofs))
+        tfra = full(b"tfra", 0, 0, struct.pack(">III", 1, 0, len(moofs)), *rows)
+        size = 8 + len(tfra) + 16
+        body += box(b"mfra", tfra, full(b"mfro", 0, 0, struct.pack(">I", size + mx.get("size", 0))))
+    return body
+
+
 def roll_sgpd(entries: int) -> bytes:
     """A version-1 ``sgpd`` of ``roll`` entries (default_length 2, roll_distance -1)."""
     return full(b"sgpd", 1, 0, b"roll", struct.pack(">II", 2, entries), struct.pack(">h", -1) * entries)
@@ -407,7 +522,7 @@ STSS_ALL = full(b"stss", 0, 0, struct.pack(">I", SAMPLES), *(struct.pack(">I", n
 
 # WI-1.224c: one mode per ISOBMFF code of chapter 8 §8.5 that the walk, a box decoder or the sample-table expansion
 # raises. Mode -> (code, the change to the base file, or the whole file).
-CODE_MODES: dict[str, tuple[str, Tweak | bytes]] = {
+CODE_MODES: dict[str, tuple[str, Tweak | Frag | bytes]] = {
     "no-ftyp": ("CNT-0002", Tweak(head=b"")),
     "tiny-file": ("CNT-0006", b"\0\0\0\x10"),
     "largesize-at-eof": ("CNT-0102", Tweak(tail=struct.pack(">I", 1) + b"free" + bytes(4))),
@@ -438,11 +553,119 @@ CODE_MODES: dict[str, tuple[str, Tweak | bytes]] = {
     "sgpd-v0-unknown": ("CNT-2020", Tweak(stbl_extra=(full(b"sgpd", 0, 0, b"zzzz", struct.pack(">I", 1), bytes(2)),))),
     "sbgp-without-sgpd": ("CNT-2021", Tweak(stbl_extra=(sbgp(b"roll", [(SAMPLES, 1)]),))),
     "sbgp-too-many-samples": ("CNT-2022", Tweak(stbl_extra=(roll_sgpd(1), sbgp(b"roll", [(SAMPLES + 10, 1)])))),
+    # Edit lists (§8.4.2) of the base file (media 1 s, tkhd 1 s) and of the fragmented file.
+    "elst-starts-beyond-media": ("CNT-3001", Tweak(edts=elst((1000, 60000, 1)))),
+    "elst-exceeds-media": ("CNT-3002", Tweak(edts=elst((1000, 15000, 1)))),
+    "elst-rate-2": ("CNT-3003", Tweak(edts=elst((500, 0, 2)))),
+    "elst-short": ("CNT-3004", Tweak(edts=elst((500, 0, 1)))),
+    "frag-late-start-no-elst": (
+        "CNT-3011",
+        Frag(tfdt=(3000, 18000), trun_flags=0xB01, trun_extra=struct.pack(">I", 1000)),
+    ),
+    "frag-two-edits": ("CNT-3012", Frag(edts=elst((500, 0, 1), (500, 15000, 1)))),
+    # Fragments (§8.4.3) of the fragmented file.
+    "mfhd-seq-repeats": ("CNT-4001", Frag(seq=(1, 1))),
+    "tfhd-base-and-moof": ("CNT-4002", Frag(base_offset=True)),
+    "trun-both-flags": ("CNT-4003", Frag(trun_flags=0x705, first_flags=0, trun_extra=bytes(4))),
+    "free-between-moof-mdat": ("CNT-4004", Frag(gap=box(b"free"))),
+    "trun-no-defaults": ("CNT-4005", Frag(trex_track=9, trun_flags=0x201)),
+    "traf-implicit-bases": ("CNT-4006", Frag(tfhd_flags=0, other_traf=True)),
+    "trun-no-data-offset": ("CNT-4007", Frag(trun_flags=0x300)),
+    "no-tfdt": ("CNT-4008", Frag(tfdt=(0, None))),
+    "tfra-wrong-moof": ("CNT-4010", Frag(mfra={"offset": 4})),
+    "mfro-wrong-size": ("CNT-4011", Frag(mfra={"size": 4})),
+    "tfdt-gap": ("CNT-4020", Frag(tfdt=(0, 30000))),
+    "trun-past-mdat": ("CNT-4021", Frag(offset_delta=4096)),
+    "mdat-unreferenced-tail": ("CNT-4022", Frag(mdat_pad=100)),
+    "sidx-wrong-size": ("CNT-4030", Frag(sidx={"size": 4})),
+    "sidx-other-timescale": ("CNT-4031", Frag(sidx={"timescale": 1000})),
+    "sidx-wrong-duration": ("CNT-4032", Frag(sidx={"duration": 1000})),
+    "sidx-wrong-ept": ("CNT-4033", Frag(sidx={"ept": 1000})),
+    "sidx-sap-not-sync": ("CNT-4034", Frag(sidx={}, trex_flags=0x10000)),
+    "trun-empty": ("CNT-4035", Frag(empty_trun=True)),
+    "styp-brands-differ": ("CNT-4036", Frag(styp=(b"msdh", b"iso6"))),
+    "saio-not-senc": (
+        "CNT-6005",
+        Frag(traf_extra=full(b"senc", 0, 0, bytes(4)) + full(b"saio", 0, 0, struct.pack(">II", 1, 0))),
+    ),
+}
+
+# A mode whose one change necessarily raises a second code: a first trun without data_offset starts at the moof.
+
+
+def ftyp_of(major: bytes, *compat: bytes) -> bytes:
+    return box(b"ftyp", major, struct.pack(">I", 0), *compat)
+
+
+AVCC_NO_SPS = box(b"avcC", bytes([1, 0x64, 0x00, 0x0D, 0xFF, 0xE0]), bytes([0]))
+HVCC_INCOMPLETE = box(
+    b"hvcC",
+    bytes([1]) + unescape(HEVC_PS[1])[3:15],
+    bytes.fromhex("f000fcfdf8f800000f"),
+    bytes([len(HEVC_PS)]),
+    *(bytes([32 + i]) + struct.pack(">HH", 1, len(n)) + n for i, n in enumerate(HEVC_PS)),
+)
+AV1C_NO_SEQ = box(b"av1C", bytes([0x81, 0x08, 0x0C, 0x00]))
+FRAG_EMPTY = (
+    full(b"stts", 0, 0, bytes(4)),
+    full(b"stsc", 0, 0, bytes(4)),
+    full(b"stsz", 0, 0, bytes(8)),
+    full(b"stco", 0, 0, bytes(4)),
+)
+ONE_ENTRY_STCO = full(b"stco", 0, 0, struct.pack(">II", 1, 0))
+TFHD_DEFAULTS = struct.pack(">IIII", 1, 1000, SAMPLE_SIZE, 0)  # sample_description_index, duration, size, flags
+EMSG = full(b"emsg", 0, 0, b"\0\0", struct.pack(">IIII", 1000, 0, 0, 1))
+
+COLR_BTRT = box(b"colr", b"nclx", struct.pack(">HHHB", 1, 1, 1, 0)) + box(b"btrt", bytes(12))
+
+
+def cmaf(brand: bytes, tw: Tweak = BASE, **fields: Any) -> Frag:
+    """A CMAF fragmented file: the mehd, colr and btrt CMAF asks for, so only the mode's change is a defect."""
+    return Frag(brand=brand, mehd=True, tw=replace(tw, entry_extra=COLR_BTRT + tw.entry_extra), **fields)
+
+
+# WI-1.224c part 3: the brand checks of §8.4.5 (check_brands at the Standard level).
+CODE_MODES |= {
+    "tfdt-without-iso5": ("CNT-7001", Frag(brand=b"isom", compat=b"isom")),
+    "mp42-mp4v-no-esds": ("CNT-7002", Tweak(head=ftyp_of(b"mp42", b"mp42isom"), entry=b"mp4v", config=b"")),
+    "avcc-no-sps": ("CNT-7003", Tweak(config=AVCC_NO_SPS)),
+    "hvcc-incomplete-array": ("CNT-7006", Tweak(entry=b"hvc1", config=HVCC_INCOMPLETE)),
+    "av1c-no-sequence-header": ("CNT-7007", Tweak(entry=b"av01", config=AV1C_NO_SEQ)),
+    "cmfc-no-mvex": ("CNT-7011", cmaf(b"cmfc", mvex=False, tfhd_flags=0x02003A, tfhd_fields=TFHD_DEFAULTS)),
+    "cmfc-stco-entries": ("CNT-7013", cmaf(b"cmfc", tables=(*FRAG_EMPTY[:3], ONE_ENTRY_STCO))),
+    "cmfc-tfhd-no-base-is-moof": ("CNT-7015", cmaf(b"cmfc", tfhd_flags=0)),
+    "cmfc-no-tfdt": ("CNT-7016", cmaf(b"cmfc", tfdt=(None, None))),
+    "cmfc-sdtp": (
+        "CNT-7017",
+        cmaf(b"cmfc", tw=Tweak(stbl_extra=(full(b"sdtp", 0, 0),))),
+    ),  # one byte per moov sample: 0
+    "cmf2-elst-media-time": ("CNT-7020", cmaf(b"cmf2", edts=elst((983, 500, 1)), tw=Tweak(tkhd_duration=983))),
+    "cmf2-cslg": ("CNT-7021", cmaf(b"cmf2", tw=Tweak(stbl_extra=(full(b"cslg", 0, 0, bytes(20)),)))),
+    "cmf2-avc3": ("CNT-7022", cmaf(b"cmf2", tw=Tweak(entry=b"avc3", config=AVCC_NO_SPS))),
+    "cmfs-no-styp": ("CNT-7023", cmaf(b"cmfs")),
+    "cmfl-two-moofs": ("CNT-7024", cmaf(b"cmfl")),
+    "cmff-emsg-after-moof": ("CNT-7025", cmaf(b"cmff", gap=EMSG)),
+    "dash-no-mvex": ("CNT-7030", Tweak(head=ftyp_of(b"dash", b"isomdash"))),
+    "msix-moof-not-in-sidx": ("CNT-7032", Frag(brand=b"msix", sidx={"refs": 1})),
+    "lmsg-not-last": ("CNT-7033", Frag(styp=(b"lmsg", b"lmsg"))),
+    "m4v-no-ilst": ("CNT-7050", Tweak(head=ftyp_of(b"M4V ", b"M4V isom"))),
+    "mif1-no-meta": ("CNT-8010", Tweak(head=ftyp_of(b"mif1", b"mif1isom"))),
+}
+
+# Second codes that are part of the defect itself (WI-1.224c part 3: the part-3 files raise nothing else at Info
+# or above, diag_coverage_test.cpp checks this).
+ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
+    "trun-no-data-offset": ("CNT-4021",),  # without data_offset the samples start at the moof, outside the mdat
+    "cmfc-no-tfdt": ("CNT-4008",),  # with no tfdt the DTS is inferred by continuity
+    "cmfc-no-mvex": ("CNT-7012",),  # mehd lives in mvex: no mvex is also no mehd (mvhd.duration is not 0)
+    "cmff-emsg-after-moof": ("CNT-4004",),  # an emsg after the moof is also a moof not followed by its mdat
 }
 
 
 def code_mode_file(mode: str) -> bytes:
     change = CODE_MODES[mode][1]
+    if isinstance(change, Frag):
+        return frag_file(change)
     return change if isinstance(change, bytes) else progressive("none", tw=change)
 
 

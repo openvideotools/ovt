@@ -1,0 +1,4 @@
+{"status":"loading","message":"model"}
+{"ovt_sidecar":1,"descriptor":{"id":"cvvdp","kind":"FullReference"},"capabilities":{"shm":["posix"],"domains":["linear_light"],"map":true}}
+{"ok":true}
+{"frame":123,"values":[7.81],"map":{"shm":"/ovt-4242-7-map-1","blocks_w":120,"blocks_h":68,"block_size":16}}

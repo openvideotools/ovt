@@ -35,12 +35,14 @@ add_executable(
   ../src/platform/android_content.cpp
   models/test_container_tree_model.cpp
   ../src/models/container_tree_model.cpp
+  ../src/models/field_table_model.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_fb_reflection.cpp
   models/test_selection_info_model.cpp
   ../src/models/selection_info_model.cpp
   models/test_block_grid_model.cpp
+  models/test_block_grid_real.cpp
   ../src/models/block_grid_model.cpp
   models/test_hrd_model.cpp
   ../src/models/hrd_model.cpp
@@ -54,12 +56,17 @@ add_executable(
   ../src/picture_decode_feed.cpp
   models/test_overlay_modes.cpp
   ../src/overlay_modes.cpp
+  models/test_frame_navigation.cpp
+  ../src/frame_navigator.cpp
+  ../src/models/frame_navigation.cpp
   models/test_compare_controller.cpp
   models/test_dual_view_controller.cpp
   models/test_panel_state_roundtrip.cpp
   models/test_hdr_metadata_model.cpp
   models/test_hdr_monitor_window.cpp
   ../src/models/hdr_monitor_window.cpp
+  models/test_histogram_model.cpp
+  ../src/models/histogram_model.cpp
   models/test_android_state.cpp
   ../src/platform/android_state.cpp
   models/test_hex_model.cpp
@@ -131,8 +138,19 @@ target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS "OVT_TEST
 if(TARGET ovt::render)
   target_link_libraries(ovt_tests_app_models PRIVATE ovt::render)
   target_compile_definitions(ovt_tests_app_models PRIVATE OVT_HAVE_RENDER=1)
+  # The Histogram panel's code-value reduction (measure/code_histogram.h, WI-1.471).
+  target_include_directories(ovt_tests_app_models PRIVATE "${PROJECT_SOURCE_DIR}/render/src")
 else()
   target_include_directories(ovt_tests_app_models PRIVATE "${PROJECT_SOURCE_DIR}/render/include")
+endif()
+# WI-1.471: with the HEVC plugin the histogram ATs fail rather than skip without an H.265 decoder; AT5 compares with
+# the built `ovt dump --histogram y`.
+if(OVT_BUILD_PLUGIN_DE265)
+  target_compile_definitions(ovt_tests_app_models PRIVATE OVT_TEST_EXPECT_H265_DECODER=1)
+endif()
+if(TARGET ovt_cli)
+  add_dependencies(ovt_tests_app_models ovt_cli)
+  target_compile_definitions(ovt_tests_app_models PRIVATE "OVT_TEST_CLI_EXE=\"$<TARGET_FILE:ovt_cli>\"")
 endif()
 # Picture overlay plumbing (WI-2.481b): the feed and apply_overlays() against a recording VideoSurface. render/src for
 # the complete OverlaySet the recorded set is read through.
@@ -202,6 +220,9 @@ ovt_catch_discover_tests(ovt_tests_app_native_host EXTRA_LABELS gui)
 if(OVT_STUDIO_PICTURE_HOST)
   add_executable(ovt_tests_app_picture picture/test_picture_host.cpp ../src/picture_host.cpp ../src/picture_host.h
                                        ../src/picture_overlays.cpp ../src/render_stub.cpp)
+  # WI-1.471: the Histogram panel's model bound to a real PictureHost (picture, zoom, pan, pixel size).
+  target_sources(ovt_tests_app_picture PRIVATE ../src/models/histogram_model.cpp)
+  target_compile_definitions(ovt_tests_app_picture PRIVATE OVT_HAVE_RENDER=1 OVT_HAVE_PICTURE_HOST=1)
   set_target_properties(ovt_tests_app_picture PROPERTIES AUTOMOC ON)
   ovt_studio_add_native_host(ovt_tests_app_picture) # PictureHost follows a NativeSurfaceHost (WI-1.463)
   ovt_studio_add_picture_shaders(ovt_tests_app_picture)

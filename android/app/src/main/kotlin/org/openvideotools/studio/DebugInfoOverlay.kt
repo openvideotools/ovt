@@ -33,7 +33,7 @@ internal class DebugInfoOverlay(
     private val info =
         TextView(context).apply {
             typeface = Typeface.MONOSPACE
-            textSize = 12f
+            textSize = INFO_SP
             setTextColor(Color.WHITE)
             contentDescription = "ovt-debug-info"
             text = EMPTY
@@ -124,7 +124,14 @@ internal class DebugInfoOverlay(
                 Gravity.BOTTOM or Gravity.END,
             ).apply { this.bottomMargin = bottomMargin }
 
+    /** Re-applies the text size after a font-scale change, which no longer recreates the Activity (#1416). */
+    fun applyFontScale() {
+        info.textSize = INFO_SP
+    }
+
     companion object {
+        private const val INFO_SP = 12f
+
         /** Text of the button; tools/android/uiautomator/pick_file.py finds it by this text. */
         const val OPEN_LABEL = "Open file…"
         const val EXPORT_LABEL = "Export info…"

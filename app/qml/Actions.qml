@@ -25,7 +25,9 @@ QtObject {
     // (WI-1.463; enabled only on an HDR-capable display, see isEnabled()). View ▸ HDR monitor window (WI-1.463b) is
     // enabled on the desktop only, also in isEnabled(). The compare keys (C, Shift+C, X, [, ], the false-colour toggle;
     // WI-2.486) are handled by PicturePanel's CompareController through activated(); they were only reachable with the
-    // picture region focused until the decode feed (WI-1.468) put a B picture on screen for the IPC tests.
+    // picture region focused until the decode feed (WI-1.468) put a B picture on screen for the IPC tests. Every
+    // Navigate move except play/pause, the error moves and the bookmark moves (WI-1.469) is carried out by
+    // FrameNavigator and enabled while the active file has frames, see isEnabled().
     readonly property var enabledIds: ["file.quit", "analysis.cancelAll", "view.theme.system", "view.theme.light", "view.theme.dark",
         "view.jobs", "navigate.addBookmark", "navigate.addComment", "navigate.nextBookmark", "navigate.previousBookmark", "edit.goTo", "edit.preferences", "help.keyboardMap",
         "view.layout.analyze", "view.layout.syntax", "view.layout.quality", "view.layout.hdr", "view.layout.compare",
@@ -91,6 +93,14 @@ QtObject {
         // SPEC-ASSUMPTION(#1322): it writes the info JSON, not the desktop's container tree, until WI-A.452c.
         if (id === "file.export.containerJson" && exportHandler)
             return Project.fileCount > 0
+        // File ▸ Open…, Open Reference…, Open project… and Open Recent (WI-1.454c). Android opens through the Storage
+        // Access Framework (WI-A.452b, the toolbar button and recents by touch are WI-A.453c).
+        if (id === "file.open" || id === "file.openReference" || id === "file.openProject")
+            return Qt.platform.os !== "android"
+        if (id.indexOf(recentOpenPrefix) === 0)
+            return desktopRecents
+        if (id === "file.recent.clear")
+            return desktopRecents && RecentFiles.entries.length > 0
         // File ▸ Export (WI-2.488): the items whose exporter can run now; the Export menu key opens the dialog.
         if (id === "file.export.menu")
             return true
@@ -99,6 +109,9 @@ QtObject {
         // Every panel but the Picture can be closed and re-opened (FR-GUI-001).
         if (id.indexOf("view.panels.") === 0)
             return id !== "view.panels.picture"
+        // The Navigate moves (WI-1.469) work while the active file has frames.
+        if (FrameNavigator.handles(id))
+            return FrameNavigator.available
         // Analyse frame (A, WI-2.480) needs a stream with an analysis session (AnalysisHost.store).
         if (id === "analysis.frame")
             return AnalysisHost.store !== null
@@ -113,7 +126,9 @@ QtObject {
             return HdrMonitor.available
         // Overlay modes the plugin cannot serve stay visible but disabled ("n/a (plugin)", WI-2.481).
         if (id.indexOf("overlays.mode.f") === 0)
-            return OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
+            // modeAvailable() is invokable and notifies nothing; mode is a property of the same `changed` signal as
+            // setUnavailableModes(), so a binding that calls isEnabled() (the shortcut layer's) is re-evaluated with it.
+            return OverlayModes.mode >= 1 && OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
         return enabledIds.indexOf(id) >= 0
     }
 
@@ -135,6 +150,26 @@ QtObject {
         return false
     }
 
+    // The Open Recent entries carry their path in the id: "file.recent.open:<path>".
+    readonly property string recentOpenPrefix: "file.recent.open:"
+    // The desktop Open Recent submenu (RecentFiles, recent_files.json) is off on Android, where the submenu lists
+    // AndroidShell.recentDocuments instead (WI-A.453c). (#1273) The tests set it.
+    property bool desktopRecents: !Platform.isAndroid
+
+    // The entries of the Open Recent submenu: the newest `recent_files_count` of RecentFiles (pinned first), then
+    // Clear Recent Files; "No recent files" (disabled) when the list is empty. OvtMenu rebuilds them each time the
+    // submenu opens.
+    function recentItems() {
+        const entries = desktopRecents ? RecentFiles.entries : []
+        if (entries.length === 0)
+            return [item("file.recent.none", "No recent files")]
+        const limit = Settings.value("general", "recent_files_count", 10)
+        const items = entries.slice(0, limit).map(e => item(recentOpenPrefix + e.path, e.name))
+        items.push(separator)
+        items.push(item("file.recent.clear", "Clear Recent Files"))
+        return items
+    }
+
     function trigger(id) {
         if (!isEnabled(id))
             return
@@ -143,6 +178,10 @@ QtObject {
             openHandler()
         else if (id === "file.export.containerJson" && exportHandler)
             exportHandler()
+        else if (id.indexOf(recentOpenPrefix) === 0)
+            Project.openFile(id.substring(recentOpenPrefix.length))
+        else if (id === "file.recent.clear")
+            RecentFiles.clear()
         else if (id === "file.quit")
             Qt.quit()
         else if (id === "analysis.cancelAll")
@@ -161,6 +200,8 @@ QtObject {
             HdrMonitor.open = !HdrMonitor.open
         else if (OverlayModes.handles(id))
             OverlayModes.activate(id)
+        else if (FrameNavigator.handles(id))
+            FrameNavigator.navigate(id)
         else if (id === "view.area.left")
             DockModel.leftVisible = !DockModel.leftVisible
         else if (id === "view.area.right")
@@ -187,7 +228,7 @@ QtObject {
         {"text": "File", "items": [
             item("file.open", "Open…"),
             item("file.openReference", "Open Reference…"),
-            {"text": "Open Recent", "items": [item("file.recent.none", "No recent files")]},
+            {"text": "Open Recent", "recent": true, "items": [item("file.recent.none", "No recent files")]},
             item("file.newWindow", "New Window"),
             separator,
             item("file.save", "Save Project"),
