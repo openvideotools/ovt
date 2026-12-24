@@ -87,10 +87,32 @@ named in the PR body; this record adds the device run of AT4 ("File ▸ Open Rec
 
 Owed (unchanged): the emulator pinch run, the Chromebook right-click and the shell-wide 48 dp scan listed above.
 
+## WI-A.453c touch chrome: Pixel Fold check of the merged form (#1460)
+
+Date: 2026-12-24. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded (841 × 701 dp),
+Android 17, debug APK of #1460's head 315a9ef. Folded was not checked. 10 of 10 cold starts were clean.
+
+| Step | Action | Result |
+|---|---|---|
+| 1 | cold start | pass: `layout two widthDp=841`, "☰ Menu" and "⋯", the toolbar row fits (`fold-1460-1-start.png`) |
+| 2 | tap ⋯ | pass: every item about 126 px (48 dp); Zoom + took the picture from 34 % to 50 %; Compare mode ▸ lists the seven modes (`fold-1460-2-*.png`) |
+| 3 | ☰ Menu ▸ File, View, Help, Compare | pass: each submenu opens beside its parent (`fold-1460-3-*.png`) |
+| 4 | ☰ Menu ▸ File ▸ Open Recent ▸ first entry | pass: the document reopened |
+| 5 | hardware "?" then Escape | fail on #1460 alone: "?" opened nothing, because the key forwarding (#1366, below) was not in that build |
+| 6 | rotate | pass: portrait and back, same pid (`fold-1460-6-portrait.png`) |
+| 7 | Play/Pause with a file open | pass: the picture moves (`fold-1460-7-playing.png`) |
+
+Step 5 is the hardware-keys part below. The ⋯ menu's Zoom + and compare mode are also automated in
+`tst_navigate.qml::test_overflowMenuRunsZoomAndCompare`. Found during this check and tracked in #1468: in Side by side,
+"Swap A/B" and "Find first mismatch" overlap the Picture header's plane buttons; Escape doesn't close "Open as"; a
+compare mode with one file open changes nothing visible.
+
 ## WI-A.453c hardware keys (#1366): Pixel Fold record
 
 Date: 2026-12-23. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, Android 17,
-debug APK; started with the display dozing (no wake loop).
+debug APK with the key forwarding as of Fold runs v10 and v11; started with the display dozing (no wake loop). This
+PR's final form (v13: the Qt 6.8.x pin on `OvtQtKeys.java` and `key_input.cpp`, no typed characters in the log) was
+compiled (Mac Mini assembleFossDebug) but not run on the Fold.
 
 `./gradlew -p android :app:connectedFossDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.HardwareKeysTest`:
 1 test, 0 failures (2.78 s). The log shows each injected key with `focus=QtWindow` and the route it took:
