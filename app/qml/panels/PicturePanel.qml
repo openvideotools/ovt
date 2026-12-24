@@ -104,6 +104,22 @@ Rectangle {
         restoreMode: Binding.RestoreNone
     }
 
+    // The plane and compare modes, for the toolbar's combos (WI-1.469b).
+    Binding {
+        target: panel.shellActions
+        property: "planeMode"
+        value: controller.planeMode
+        when: panel.shellActions !== null && !panel.monitor
+        restoreMode: Binding.RestoreNone
+    }
+    Binding {
+        target: panel.shellActions
+        property: "compareMode"
+        value: compare.mode
+        when: panel.shellActions !== null && !panel.monitor
+        restoreMode: Binding.RestoreNone
+    }
+
     Connections {
         target: panel.shellActions
         ignoreUnknownSignals: true

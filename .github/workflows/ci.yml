@@ -624,19 +624,21 @@ jobs:
           triplet: android-ovt
 
       # Pull requests save these only when they change the files the key hashes (setup-ovt's cache save policy).
+      # third_party/ffmpeg/** is hashed for the Android prefixes only (WI-0.057: the 16 KB link flag lives in
+      # configure_flags.cmake), as setup-ovt does for the android-* presets; the desktop keys leave it out.
       - name: third_party install prefix cache (arm64-v8a)
         if: steps.setup.outputs.save-tp == 'true'
         uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: build/third_party/android-arm64-v8a
-          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}
+          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/ffmpeg/**', 'third_party/patches/**', 'plugins/*/patches/**') }}
 
       - name: third_party install prefix cache (arm64-v8a) (restore only)
         if: steps.setup.outputs.save-tp != 'true'
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: build/third_party/android-arm64-v8a
-          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/patches/**', 'plugins/*/patches/**') }}
+          key: tp-${{ runner.os }}-hosted-android-arm64-v8a-${{ hashFiles('third_party/VERSIONS.md', 'third_party/*.cmake', 'third_party/ffmpeg/**', 'third_party/patches/**', 'plugins/*/patches/**') }}
 
       - name: Qt for Android cache
         if: steps.setup.outputs.save-qt == 'true'
@@ -724,6 +726,41 @@ jobs:
           done
           aab="$(find "$out/bundle/playRelease" -name '*.aab' | head -n 1)"
           if [ -z "$aab" ]; then echo "::error::no play release AAB"; status=1; else echo "$aab: $(stat -c %s "$aab") bytes" | tee -a "$GITHUB_STEP_SUMMARY"; fi
+          exit "$status"
+
+      # WI-0.057, SPEC-ASSUMPTION(#1390) (chapter 13 §13.4.6 item 2, staged in spec pass 91): 16 KB page support of
+      # every packaged native library, so that Android 15+ shows no "isn't 16 KB compatible" dialog and 16 KB-page
+      # devices can load the app. check_apk_alignment.py fails on any lib/<abi>/*.so with a LOAD segment aligned below
+      # 0x4000 and on a stored entry that zipalign -P 16 would move; the SDK's own zipalign -c -P 16 4 is the second
+      # opinion (https://developer.android.com/guide/practices/page-sizes). The FFmpeg libraries the APK packages are
+      # --require'd so the check cannot pass by losing them (libswscale is built but not packaged: nothing in the app
+      # links it, and androiddeployqt packages only NEEDED libraries). Allow-list: only file names of the Qt 6.8.3 kit, which no open-source 6.8
+      # kit builds for 16 KB: its libraries (libQt6*), its Qt plugins (libplugins_*) and its QML plugins, which
+      # androiddeployqt names libqml_<URI>_<plugin>_<abi>.so with a Qt* URI (libqml_Qt*; never a bare libqml_*, which
+      # would hide an OVT QML plugin). #1390: the Qt 6.10 pin (WI-0.059) removes every --allow. The step summary keeps
+      # one "N allowed" count per APK so that removal can be seen; the allowed names are in the log only.
+      # #1398: no APK may package Qt's test libraries (QtTest, QtQuickTest and the QtTest QML plugin); the app never
+      # uses them, and only the scan of app/tests/qml pulled them in (app/CMakeLists.txt, after qt_finalize_executable).
+      - name: 16 KB alignment of the APK native libraries (and no Qt test libraries)
+        run: |
+          status=0
+          apks="$(find android/app/build/outputs/apk/foss -name '*.apk' | sort)"
+          if [ -z "$apks" ]; then echo "::error::no foss APK to check"; exit 1; fi
+          zipalign="$ANDROID_SDK_ROOT/build-tools/$(sed -n 's/^buildTools *= *"\(.*\)"/\1/p' android/gradle/libs.versions.toml)/zipalign"
+          for apk in $apks; do
+            python -I tools/android/check_apk_alignment.py "$apk" \
+              --allow 'libQt6*' --allow 'libplugins_*' --allow 'libqml_Qt*' \
+              --require 'libavcodec*.so' --require 'libavformat*.so' --require 'libavutil*.so' \
+              --require 'libswresample*.so' \
+              --forbid 'libQt6Test_*' --forbid 'libQt6QuickTest_*' --forbid 'libqml_QtTest_*' \
+              > "${RUNNER_TEMP}/align.txt" || status=1
+            cat "${RUNNER_TEMP}/align.txt"
+            grep -v '^allowed:' "${RUNNER_TEMP}/align.txt" >> "$GITHUB_STEP_SUMMARY" || true
+            if ! "$zipalign" -c -P 16 4 "$apk" > "${RUNNER_TEMP}/zipalign.txt" 2>&1; then
+              tail -n 20 "${RUNNER_TEMP}/zipalign.txt"
+              echo "::error::$apk fails zipalign -c -P 16 4"; status=1
+            fi
+          done
           exit "$status"
 
       # Build artefacts only while the repository is private (see build-linux-x64): public artefacts are binary
