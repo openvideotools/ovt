@@ -1,10 +1,11 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// WI-1.460a/b (chapter 11 §11.3.7, FR-GUI-015): the Container panel's Boxes view over the core's tree of a small MP4
+// WI-1.460a/b/c (chapter 11 §11.3.7, FR-GUI-015): the Container panel's Boxes view over the core's tree of a small MP4
 // (tst_main.cpp, openContainer). Without a file the panel shows its empty state; with one, the box tree; clicking
 // tkhd shows its fields and clicking `duration` selects the field's bits as a container field, which Hex highlights
-// (acceptance test 2; the byte-exact Hex check is in app/tests/models/test_container_tree_model.cpp).
+// (acceptance test 2; the byte-exact Hex check is in app/tests/models/test_container_tree_model.cpp); the Tracks and
+// Fragments tabs (WI-1.460c).
 
 import QtQuick
 import QtQuick.Controls
@@ -86,5 +87,23 @@ TestCase {
         mouseClick(hexButton)
         verify(!Selection.containerField)
         compare(Selection.byteOffset, panel.boxes.currentOffset)
+    }
+
+    function test_3_tracks_and_fragments_tabs() {
+        tryCompare(panel.boxes, "state", "ready")
+        panel.tabs.currentIndex = 1
+        verify(panel.tracksTab.visible)
+        verify(!panel.boxTree.visible)
+        waitForRendering(panel.tracksTab.table)
+        compare(panel.tracksTab.table.rows, 1)
+        mouseClick(panel.tracksTab.table.itemAtCell(Qt.point(0, 0)))
+        compare(panel.boxes.currentPath, "moov/trak")
+        // This file is not fragmented: the Fragments tab says so.
+        panel.tabs.currentIndex = 2
+        verify(panel.fragmentsTab.visible)
+        tryVerify(() => !panel.boxes.fragments.loading)
+        compare(panel.fragmentsTab.table.rows, 0)
+        panel.tabs.currentIndex = 0
+        verify(panel.boxTree.visible)
     }
 }

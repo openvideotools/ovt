@@ -112,6 +112,18 @@ ovt_status ContainerGuard::expand(std::uint64_t box_offset) {
   return container_ == nullptr ? OVT_E_INVALID_ARG : ovt_container_expand(container_, box_offset);
 }
 
+std::vector<std::uint8_t> ContainerGuard::fragments(int track_index) {
+  const std::unique_lock lock(mutex_);
+  ovt_Buffer buffer{nullptr, 0};
+  if (container_ == nullptr || ovt_container_fragments(container_, track_index, nullptr, &buffer) != OVT_OK) {
+    ovt_buffer_free(&buffer);
+    return {};
+  }
+  std::vector<std::uint8_t> out(buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
+  ovt_buffer_free(&buffer);
+  return out;
+}
+
 std::uint64_t ContainerGuard::size() const {
   const std::shared_lock lock(mutex_);
   return container_ != nullptr ? ContainerByteSource(container_).size() : 0;
@@ -192,7 +204,10 @@ QString box_summary(const fb::BoxNode& box) {
 // ---- ContainerTreeModel -------------------------------------------------------------------------------------------
 
 ContainerTreeModel::ContainerTreeModel(QObject* parent)
-    : QAbstractItemModel(parent), fields_(new FieldTableModel(this)) {}
+    : QAbstractItemModel(parent),
+      fields_(new FieldTableModel(this)),
+      tracks_(new TrackTableModel(this)),
+      fragments_(new FragmentModel(this)) {}
 
 ContainerTreeModel::~ContainerTreeModel() = default;
 
@@ -278,6 +293,8 @@ void ContainerTreeModel::setSource(std::shared_ptr<ContainerSource> source, cons
   nodes_.clear();
   roots_.clear();
   snapshot_.reset();
+  tracks_->setTree(nullptr);
+  fragments_->setTimeline(-1, {});
   current_ = -1;
   source_ = std::move(source);
   owner_ = owner;
@@ -374,6 +391,7 @@ void ContainerTreeModel::apply_tree(std::shared_ptr<const ContainerTreeSnapshot>
   const QString current_path = current_ >= 0 ? nodes_[static_cast<std::size_t>(current_)].path : QString();
   const auto* roots = snapshot->tree->root();
   snapshot_ = std::move(snapshot);
+  tracks_->setTree(snapshot_);
   const bool synced = !nodes_.empty() && sync_children(-1, roots);
   if (!synced) {
     // First load, or the tree changed shape beyond the expanded box: rebuild (the view collapses).
@@ -732,6 +750,34 @@ void ContainerTreeModel::showPayloadInHex(const QString& origin) {
   if (selection_ != nullptr && payload_size() > 0) {
     selection_->setBytes(ByteSpan{payload_offset(), payload_size()}, origin);
   }
+}
+
+void ContainerTreeModel::loadFragments(int track_index) {
+  if (!source_ || track_index < 0) {
+    fragments_->setTimeline(-1, {});
+    return;
+  }
+  fragments_->setLoading(track_index);
+  auto bytes = std::make_shared<std::vector<std::uint8_t>>();
+  run(
+      tr("Fragments"), [source = source_, track_index, bytes] { *bytes = source->fragments(track_index); },
+      [this, track_index, bytes] {
+        // Pool jobs can finish out of order: a result for a track the user has since left is dropped.
+        if (fragments_->loading() && fragments_->track() == track_index) {
+          fragments_->setTimeline(track_index, std::move(*bytes));
+        }
+      });
+}
+
+bool ContainerTreeModel::selectBoxAt(qulonglong offset, const QString& origin) {
+  for (std::size_t i = 0; i < nodes_.size(); ++i) {
+    const fb::ByteSpan* span = nodes_[i].box->file_span();
+    if (span != nullptr && span->offset() == offset) {
+      select(index_of_node(static_cast<int>(i), 0), origin);
+      return true;
+    }
+  }
+  return false;
 }
 
 void ContainerTreeModel::on_selection_changed(int mask) {
