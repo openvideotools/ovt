@@ -26,7 +26,10 @@ class SceneFeed {
  public:
   // `src` is the stream the scenes are detected on; it outlives the feed. `honour_container_crop` is the
   // NormalizationConfig's crop.honour_container_crop: the detector reads the picture as the decoder shows it.
-  SceneFeed(FrameSource& src, bool honour_container_crop, double threshold = pool::kSceneThreshold);
+  // A chunk of a parallel job (§9.2.3) feeds from `warmup_from` (the detector needs two frames of history: a cut
+  // score depends on the previous frame's mafd) and reports only the cuts at or after `keep_from`.
+  SceneFeed(FrameSource& src, bool honour_container_crop, double threshold = pool::kSceneThreshold,
+            int64_t warmup_from = -1, uint32_t keep_from = 0);
 
   // Feeds every frame up to and including display index `index` that has not been fed yet; `view` is the picture
   // at `index` (the caller has it decoded already), the frames before it are read from the source. An index at or
@@ -36,11 +39,17 @@ class SceneFeed {
   // The SceneSegments over the fed frames (empty when nothing was fed).
   [[nodiscard]] std::vector<std::unique_ptr<ovt::fb::SceneSegmentT>> segments() const;
 
+  // The SceneSegments of consecutive chunk feeds, in chunk order, as one feed over all their kept frames would give.
+  [[nodiscard]] static std::vector<std::unique_ptr<ovt::fb::SceneSegmentT>> segments(
+      const std::vector<const SceneFeed*>& chunks);
+
  private:
   Result<void> push(uint32_t index, const PictureView& view);
 
   FrameSource& src_;
   bool honour_;
+  int64_t warmup_from_;
+  uint32_t keep_from_;
   pool::SceneCutDetector detector_;
   int64_t first_ = -1;
   int64_t last_ = -1;

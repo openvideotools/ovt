@@ -6,8 +6,8 @@
 // plugins of that domain (§9.2.2 rules 1-4) and collection of their FrameScores. Internal header of the metrics
 // module (not installed).
 //
-// WI-3.321a scores every pair in one chunk on the calling thread (one decoder pair, one pipeline, one plugin instance
-// per metric); the chunked, parallel loop of the §9.2.3 Parallelism paragraph is WI-3.321b.
+// score_pairs() scores one chunk on the calling thread (one decoder pair, one pipeline, one plugin instance per
+// metric); chunked_scoring.h splits a job into chunks and runs them in parallel (§9.2.3 Parallelism, WI-3.321c).
 
 #ifndef OVT_SRC_METRICS_HOST_SCORE_LOOP_H
 #define OVT_SRC_METRICS_HOST_SCORE_LOOP_H
@@ -34,11 +34,16 @@ class SceneFeed;
 struct ScoredMetric {
   const MetricPlugin* plugin = nullptr;
   std::string options_json = "{}";
-  // Per-frame scores in scoring order (§9.2.2 rule 3: late per-frame scores from finish() are appended).
+  // Per-frame scores in scoring order (§9.2.2 rule 3: late per-frame scores from finish() are appended), and for
+  // each the position in ScoreInput::pairs of the pair it belongs to.
   std::vector<std::unique_ptr<ovt::fb::FrameScoreT>> frames;
+  std::vector<uint32_t> pair_of;
   // The sequence-level FrameScore of finish() (one without `frame`), if the plugin has one.
   // SPEC-ASSUMPTION(#1394): MetricsResult has no field for it; the job keeps it beside the result.
   std::unique_ptr<ovt::fb::FrameScoreT> sequence;
+  // The planes the metric was given (its working bit depth and plane count), from the first pair; 0 before.
+  uint8_t bit_depth = 0;
+  uint8_t planes = 0;
 };
 
 struct ScoreInput {
@@ -48,6 +53,13 @@ struct ScoreInput {
   // (reference display index, distorted display index) of every pair to score, ascending in the reference. A job
   // without a reference pairs each distorted frame with itself.
   std::vector<std::pair<uint32_t, uint32_t>> pairs;
+  // The positions of `pairs` whose results the caller keeps, [kept_begin, kept_end): the others are a chunk's
+  // overlap (§9.2.3), scored for the metrics' history but not counted, reported or fed to the scene detector.
+  uint32_t kept_begin = 0;
+  uint32_t kept_end = UINT32_MAX;
+  // The map key of each pair (§9.4.7 pair_index): the reference display index, or the distorted one without a
+  // reference. Set as the current pair of the job's map sink around every score() call when `map_keys` is set.
+  bool map_keys = false;
 };
 
 // Samples a raw input clamped to its declared bit depth (SourcePicture::clamped_samples), summed over the distinct
@@ -59,7 +71,7 @@ struct ClampCounts {
 
 struct ScoreCallbacks {
   std::function<bool()> cancelled;                              // polled before every pair; nullable
-  std::function<void(uint32_t done, uint32_t total)> progress;  // after every pair; nullable
+  std::function<void(uint32_t done, uint32_t total)> progress;  // after every kept pair; nullable
   ClampCounts* clamped = nullptr;                               // filled when not null
   SceneFeed* scenes = nullptr;  // fed the reference picture of every pair (the distorted one without a reference)
 };

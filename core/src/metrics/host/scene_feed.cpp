@@ -5,6 +5,7 @@
 
 #include "metrics/host/scene_feed.h"
 
+#include <algorithm>
 #include <optional>
 
 #include "metrics/host/frame_source.h"
@@ -34,8 +35,13 @@ ovt_MetricPlanes planes_of(const PictureView& v) {
 
 }  // namespace
 
-SceneFeed::SceneFeed(FrameSource& src, bool honour_container_crop, double threshold)
-    : src_(src), honour_(honour_container_crop), detector_(threshold) {}
+SceneFeed::SceneFeed(FrameSource& src, bool honour_container_crop, double threshold, int64_t warmup_from,
+                     uint32_t keep_from)
+    : src_(src),
+      honour_(honour_container_crop),
+      warmup_from_(warmup_from),
+      keep_from_(keep_from),
+      detector_(threshold) {}
 
 Result<void> SceneFeed::push(uint32_t index, const PictureView& view) {
   Result<PictureView> cropped = crop_picture(view, honour_, std::nullopt);
@@ -46,7 +52,7 @@ Result<void> SceneFeed::push(uint32_t index, const PictureView& view) {
   if (const ovt_status st = detector_.push(planes_of(cropped.value()), out); st != OVT_OK) {
     return Result<void>::error(st, "scene detection: frame " + std::to_string(index) + " has no code-value planes");
   }
-  if (out.cut) {
+  if (out.cut && index >= keep_from_) {
     cuts_.push_back(static_cast<int32_t>(index));
     scores_.push_back(out.score);
   }
@@ -56,8 +62,12 @@ Result<void> SceneFeed::push(uint32_t index, const PictureView& view) {
 
 Result<void> SceneFeed::advance_to(uint32_t index, const PictureView& view) {
   if (first_ < 0) {
-    first_ = index;
-    return push(index, view);
+    if (warmup_from_ < 0 || warmup_from_ >= static_cast<int64_t>(index)) {
+      first_ = index;
+      return push(index, view);
+    }
+    first_ = warmup_from_;
+    last_ = warmup_from_ - 1;
   }
   if (static_cast<int64_t>(index) <= last_) {
     return Result<void>::ok();
@@ -73,6 +83,28 @@ Result<void> SceneFeed::advance_to(uint32_t index, const PictureView& view) {
     }
   }
   return push(index, view);
+}
+
+std::vector<std::unique_ptr<ovt::fb::SceneSegmentT>> SceneFeed::segments(const std::vector<const SceneFeed*>& chunks) {
+  std::vector<int32_t> cuts;
+  std::vector<double> scores;
+  int64_t first = -1;
+  int64_t last = -1;
+  for (const SceneFeed* f : chunks) {
+    if (f->first_ < 0) {
+      continue;
+    }
+    if (first < 0) {
+      first = std::max<int64_t>(f->first_, f->keep_from_);
+    }
+    last = f->last_;
+    cuts.insert(cuts.end(), f->cuts_.begin(), f->cuts_.end());
+    scores.insert(scores.end(), f->scores_.begin(), f->scores_.end());
+  }
+  if (first < 0) {
+    return {};
+  }
+  return pool::scene_segments(cuts, scores, static_cast<int32_t>(first), static_cast<int32_t>(last));
 }
 
 std::vector<std::unique_ptr<ovt::fb::SceneSegmentT>> SceneFeed::segments() const {

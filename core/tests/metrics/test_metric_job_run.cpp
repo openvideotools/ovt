@@ -29,14 +29,18 @@
 #include <system_error>
 #include <vector>
 
+#include "index/source_hash.h"
 #include "metrics/host/align_inputs.h"
+#include "metrics/host/chunked_scoring.h"
 #include "metrics/host/coded_frame_source.h"
 #include "metrics/host/metric_job.h"
 #include "metrics/host/plugin_registry.h"
 #include "metrics/host/score_loop.h"
 #include "metrics/kernels/psnr_metric.h"
+#include "metrics/normalize/normalization_config.h"
 #include "metrics/normalize/pipeline.h"
 #include "ovt/abi/metric_v1.h"
+#include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/jobs.hpp"
 #include "ovt/jobs.h"
 #include "ovt_metrics_generated.h"
@@ -129,6 +133,14 @@ TEST_CASE("WI-3.321 AT1: PSNR of a coded pair through MetricJob equals the kerne
   CHECK(r.schema_version == 1);
   REQUIRE(r.descriptor);
   CHECK(r.descriptor->id == "psnr");
+  // The two source hashes are the §6.2.8 source_hash of each file (the StreamIndex and cache key value).
+  const auto hash_of = [](const std::string& path) {
+    const std::array<uint8_t, 32> h = ovt::index::source_hash(*ovt::io::RandomAccessFile::open(path));
+    return std::vector<uint8_t>(h.begin(), h.end());
+  };
+  CHECK(r.reference_source_hash == hash_of(fixture("ref_h264.mp4")));
+  CHECK(r.distorted_source_hash == hash_of(fixture("dist_h264.mp4")));
+  CHECK(r.reference_source_hash != r.distorted_source_hash);
 
   // The same pictures scored by the WI-3.306 kernel directly: bit-identical values.
   auto ref = ovt::metrics::open_coded_frame_source(fixture("ref_h264.mp4"), -1, nullptr);
@@ -338,6 +350,31 @@ TEST_CASE("WI-3.321b: spatial search finds a 2-sample shift and crop detection r
   const nlohmann::json crop = nlohmann::json::parse(applied_r.normalization).at("crop");
   CHECK(crop.at("ref") == nlohmann::json{{"h", 64}, {"w", 160}, {"x", 0}, {"y", 16}});
   CHECK(crop.at("dist") == nlohmann::json{{"h", 64}, {"w", 158}, {"x", 2}, {"y", 16}});
+  // SPEC-ASSUMPTION(#1444): the two windows now differ, so Scoring rescales the distorted picture, and the job says so.
+  const auto it = std::find_if(applied_r.diagnostics.begin(), applied_r.diagnostics.end(),
+                               [](const auto& d) { return d->code == "VQ-ALIGN-0005"; });
+  REQUIRE(it != applied_r.diagnostics.end());
+  const ovt::fb::DiagnosticT* rescaled = it->get();
+  CHECK(rescaled->severity == ovt::fb::Severity::Warning);
+  CHECK(rescaled->message ==
+        "auto-applied crops differ in size: reference 160x64, distorted 158x64; the distorted picture is rescaled to "
+        "the reference");
+  CHECK_FALSE(has_code(found_r, "VQ-ALIGN-0005"));  // detected but not applied: nothing is rescaled
+}
+
+TEST_CASE("WI-3.321c: auto-applied crops of the same size raise no rescale warning", "[metrics][job][run][fast]") {
+  Fixture f;
+  JobSpec spec;
+  spec.ref_path = fixture("lb_ref_h264.mp4");
+  spec.dist_path = fixture("lb_ref_h264.mp4");
+  spec.metrics.push_back({"psnr", "{}"});
+  spec.normalization_json = R"({"temporal":{"mode":"fixed"},"crop":{"auto_detect":true,"auto_apply":true}})";
+  auto job = f.make(spec);
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  const nlohmann::json crop = nlohmann::json::parse(r.normalization).at("crop");
+  CHECK(crop.at("ref") == crop.at("dist"));
+  CHECK_FALSE(has_code(r, "VQ-ALIGN-0005"));
 }
 
 TEST_CASE("pair_by_segments applies per-segment offsets and a drift one-to-one", "[metrics][job][fast]") {
@@ -526,20 +563,206 @@ TEST_CASE("WI-3.321b: scenes are detected once on the reference, also across sub
   }
 }
 
-TEST_CASE("WI-3.321b: a job asking for several threads says that it scores in one pass", "[metrics][job][run][fast]") {
-  Fixture f;
-  JobSpec spec = pair_spec("psnr");
-  spec.threads = 8;
-  spec.normalization_json = R"({"temporal":{"mode":"fixed"}})";
-  auto job = f.make(spec);
-  REQUIRE(job->run(nullptr) == OVT_OK);
-  const auto it = std::find_if(f.events.begin(), f.events.end(), [](const JobEvent& e) {
-    return e.state == JobState::Scoring && e.message.find("single pass") != std::string::npos;
-  });
-  CHECK(it != f.events.end());
+// `frames` 32x32 4:2:0 8-bit frames of deterministic noise (a 32-bit LCG seeded with `seed`), with a level change
+// every 97 frames so that scdet finds cuts, also across the 240-pair chunk boundaries.
+std::vector<uint8_t> noise420(uint32_t frames, uint32_t seed, uint32_t amplitude) {
+  std::vector<uint8_t> out;
+  out.reserve(static_cast<size_t>(frames) * 1536);
+  uint32_t x = seed;
+  for (uint32_t k = 0; k < frames; ++k) {
+    const uint32_t level = 40 + ((k / 97) % 3) * 70;
+    for (int i = 0; i < 1536; ++i) {
+      x = (x * 1664525U) + 1013904223U;
+      out.push_back(static_cast<uint8_t>(level + ((x >> 24U) % amplitude)));
+    }
+  }
+  return out;
 }
 
-// WI-3.321 acceptance test 3.
+struct ChunkedPair {
+  TempInput ref{".yuv", noise420(500, 1, 40)};
+  TempInput dist{".yuv", noise420(500, 1, 52)};
+};
+
+JobSpec chunked_spec(const ChunkedPair& p, int threads) {
+  JobSpec spec;
+  spec.ref_path = p.ref.path();
+  spec.ref_raw_format = "32x32:yuv420p:25";
+  spec.dist_path = p.dist.path();
+  spec.dist_raw_format = "32x32:yuv420p:25";
+  spec.metrics.push_back({"psnr", R"({"map_block":16})"});
+  spec.metrics.push_back({"ssim", "{}"});
+  spec.metrics.push_back({"identity", "{}"});
+  spec.metrics.push_back({"si_ti", "{}"});
+  spec.normalization_json = R"({"temporal":{"mode":"fixed"}})";
+  spec.threads = threads;
+  return spec;
+}
+
+void check_same(const std::vector<double>& a, const std::vector<double>& b) {
+  REQUIRE(a.size() == b.size());
+  for (size_t v = 0; v < a.size(); ++v) {
+    CAPTURE(v);
+    if (std::isnan(a[v])) {
+      CHECK(std::isnan(b[v]));
+    } else {
+      CHECK(a[v] == b[v]);  // bit-identical (§0.7.5)
+    }
+  }
+}
+
+void check_same(const ovt::fb::FrameScoreT& a, const ovt::fb::FrameScoreT& b, bool map_ids = true) {
+  check_same(a.values, b.values);
+  if (map_ids) {
+    CHECK(a.map_blob_id == b.map_blob_id);
+  }
+}
+
+TEST_CASE("plan_chunks cuts ceil(pairs / 240) chunks and widens each by the metric overlap", "[metrics][job][fast]") {
+  using ovt::metrics::ChunkRange;
+  using ovt::metrics::plan_chunks;
+  CHECK(plan_chunks(0, {}, false).empty());
+  CHECK(plan_chunks(240, {}, false) == std::vector<ChunkRange>{{0, 240, 0, 240}});
+  CHECK(plan_chunks(500, {1, 0}, false) ==
+        std::vector<ChunkRange>{{0, 240, 0, 240}, {240, 480, 239, 480}, {480, 500, 479, 500}});
+  CHECK(plan_chunks(500, {1, 1}, false) ==
+        std::vector<ChunkRange>{{0, 240, 0, 241}, {240, 480, 239, 481}, {480, 500, 479, 500}});
+  CHECK(plan_chunks(500, {}, true) == std::vector<ChunkRange>{{0, 500, 0, 500}});  // a loaded plugin: one chunk
+}
+
+TEST_CASE("WI-3.321 AT2: threads=1 and threads=8 give identical results over three chunks",
+          "[metrics][job][run][fast]") {
+  const ChunkedPair pair;
+  Fixture f1;
+  auto one = f1.make(chunked_spec(pair, 1));
+  REQUIRE(one->run(nullptr) == OVT_OK);
+  Fixture f8;
+  auto eight = f8.make(chunked_spec(pair, 8));
+  REQUIRE(eight->run(nullptr) == OVT_OK);
+  REQUIRE(one->results().size() == 4);
+  for (size_t m = 0; m < 4; ++m) {
+    const ovt::fb::MetricsResultT& a = one->results()[m];
+    const ovt::fb::MetricsResultT& b = eight->results()[m];
+    INFO(a.descriptor->id);
+    REQUIRE(a.frames.size() == 500);  // ceil(500 / 240) = 3 chunks, every kept frame once
+    REQUIRE(b.frames.size() == 500);
+    for (size_t k = 0; k < a.frames.size(); ++k) {
+      CAPTURE(k);
+      CHECK(a.frames[k]->frame->display_index() == static_cast<int32_t>(k));
+      CHECK(b.frames[k]->frame->display_index() == static_cast<int32_t>(k));
+      check_same(*a.frames[k], *b.frames[k]);
+    }
+    check_same(a.pooled_mean, b.pooled_mean);
+    REQUIRE(a.scenes.size() == b.scenes.size());
+    for (size_t s = 0; s < a.scenes.size(); ++s) {
+      CHECK(a.scenes[s]->first_display_index == b.scenes[s]->first_display_index);
+    }
+    const auto& sa = one->sequence_scores()[m];
+    const auto& sb = eight->sequence_scores()[m];
+    REQUIRE((sa == nullptr) == (sb == nullptr));
+    if (sa) {
+      check_same(*sa, *sb);
+    }
+  }
+  // Level changes at 97, 194, 291, 388 and 485 (three of them in chunks after the first): six scenes either way.
+  CHECK(one->results().front().scenes.size() == 6);
+  CHECK(one->maps().size() == size_t{500} * 3);  // psnr y/u/v maps of every pair
+  CHECK(one->maps() == eight->maps());
+}
+
+// The unchunked reference run: every pair in one score_pairs() call on fresh sources, as a one-chunk job would.
+std::vector<ovt::metrics::ScoredMetric> unchunked(const JobSpec& spec, PluginRegistry& registry) {
+  auto ref = ovt::metrics::open_frame_source(*spec.ref_path, 0, *spec.ref_raw_format, nullptr);
+  auto dist = ovt::metrics::open_frame_source(spec.dist_path, 0, *spec.dist_raw_format, nullptr);
+  REQUIRE(ref);
+  REQUIRE(dist);
+  ovt::metrics::ScoreInput in;
+  in.ref = ref.value().get();
+  in.dist = dist.value().get();
+  auto cfg = ovt::metrics::normalize_config_from_json(
+      nlohmann::json::parse(ovt::metrics::resolve_normalization_config_json(spec.normalization_json).value()));
+  REQUIRE(cfg);
+  in.config = cfg.value();
+  in.config.domains = 1U;
+  for (uint32_t i = 0; i < 500; ++i) {
+    in.pairs.emplace_back(i, i);
+  }
+  std::vector<ovt::metrics::ScoredMetric> metrics;
+  for (const auto& req : spec.metrics) {
+    ovt::metrics::ScoredMetric m;
+    m.plugin = registry.find(req.id);
+    m.options_json = req.options_json;
+    metrics.push_back(std::move(m));
+  }
+  REQUIRE(ovt::metrics::score_pairs(in, metrics, {}));
+  return metrics;
+}
+
+TEST_CASE("WI-3.321c: chunked si_ti, psnr and identity equal one unchunked run, per frame and in sequence",
+          "[metrics][job][run][fast]") {
+  const ChunkedPair pair;
+  Fixture f;
+  JobSpec spec = chunked_spec(pair, 3);
+  spec.metrics.erase(spec.metrics.begin() + 1);  // psnr, identity, si_ti
+  auto job = f.make(spec);
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const std::vector<ovt::metrics::ScoredMetric> ref = unchunked(spec, f.registry);
+  for (size_t m = 0; m < ref.size(); ++m) {
+    INFO(spec.metrics[m].id);
+    const ovt::fb::MetricsResultT& r = job->results()[m];
+    REQUIRE(r.frames.size() == ref[m].frames.size());
+    for (size_t k = 0; k < r.frames.size(); ++k) {
+      CAPTURE(k);
+      check_same(*r.frames[k], *ref[m].frames[k], false);  // TI of frames 240 and 480 included: si_ti has lookbehind 1
+    }
+    // The host's sequence score equals the kernel's own finish() over the whole range (pass 92: within 1e-12).
+    REQUIRE(ref[m].sequence);
+    REQUIRE(job->sequence_scores()[m]);
+    const auto& host = job->sequence_scores()[m]->values;
+    const auto& kernel = ref[m].sequence->values;
+    REQUIRE(host.size() == kernel.size());
+    for (size_t v = 0; v < host.size(); ++v) {
+      CAPTURE(v);
+      CHECK(host[v] == Catch::Approx(kernel[v]).epsilon(1e-12));
+    }
+  }
+}
+
+TEST_CASE("WI-3.321c: two pairs that repeat a distorted frame keep two maps, also across parallel chunks",
+          "[metrics][job][run][fast]") {
+  // A 25 fps reference against a 25/3 fps distorted stream, resample_to_reference: each distorted frame serves three
+  // reference frames, and distorted frame 80 serves reference frames 239, 240 and 241, on both sides of the first
+  // chunk boundary (240 pairs), so two chunks score it at the same time.
+  const TempInput ref(".yuv", noise420(500, 7, 40));
+  const TempInput dist(".yuv", noise420(167, 7, 52));
+  Fixture f;
+  JobSpec spec;
+  spec.ref_path = ref.path();
+  spec.ref_raw_format = "32x32:yuv420p:25";
+  spec.dist_path = dist.path();
+  spec.dist_raw_format = "32x32:yuv420p:25/3";
+  spec.metrics.push_back({"psnr", R"({"map_block":16,"planes":["y"]})"});
+  spec.normalization_json = R"({"temporal":{"mode":"fixed"},"frame_rate":{"policy":"resample_to_reference"}})";
+  spec.threads = 4;
+  auto job = f.make(spec);
+  const ovt_status st = job->run(nullptr);
+  INFO(f.events.back().message);
+  REQUIRE(st == OVT_OK);
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  REQUIRE(r.frames.size() == 500);
+  CHECK(r.frames[239]->frame->display_index() == 80);
+  CHECK(r.frames[240]->frame->display_index() == 80);
+  CHECK(r.frames[241]->frame->display_index() == 80);
+  // One map per reference frame, keyed by the reference display index.
+  const std::array<std::string, 3> keys = {"psnr/y/000239/16", "psnr/y/000240/16", "psnr/y/000241/16"};
+  for (size_t k = 0; k < keys.size(); ++k) {
+    CAPTURE(k);
+    CHECK(r.frames[239 + k]->map_blob_id == keys[k]);
+    CHECK(job->maps().contains(keys[k]));
+  }
+  CHECK(job->maps().size() == 500);
+}
+
 TEST_CASE("WI-3.321 AT3: a cancel during Scoring ends Cancelled within 50 ms of a frame", "[metrics][job][run][fast]") {
   Fixture f;
   ovt_Job* cancel = nullptr;
@@ -564,6 +787,32 @@ TEST_CASE("WI-3.321 AT3: a cancel during Scoring ends Cancelled within 50 ms of 
   CHECK(job->state() == JobState::Cancelled);
   CHECK(f.events.back().state == JobState::Cancelled);
   CHECK(max_done == 3);  // checked before the next pair: no frame is scored after the cancel
+  CHECK(elapsed < std::chrono::milliseconds(50));
+  CHECK(job->results().empty());
+  ovt_job_free(cancel);
+}
+
+TEST_CASE("WI-3.321c: a cancel during Aligning ends Cancelled before Scoring", "[metrics][job][run][fast]") {
+  // The auto temporal search decodes both streams; every picture read checks the cancel (align_inputs.cpp).
+  Fixture f;
+  ovt_Job* cancel = nullptr;
+  REQUIRE(ovt_job_create(&cancel) == OVT_OK);
+  std::chrono::steady_clock::time_point cancelled_at;
+  auto job = MetricJob::create(
+      long_spec("long_drop7_h264.mp4", "{}"), f.pool,
+      [&](const JobEvent& e) {
+        f.events.push_back(e);
+        if (e.state == JobState::Aligning) {
+          cancelled_at = std::chrono::steady_clock::now();
+          ovt_job_cancel(cancel);
+        }
+      },
+      f.registry);
+  CHECK(job->run(cancel) == OVT_E_CANCELLED);
+  const auto elapsed = std::chrono::steady_clock::now() - cancelled_at;
+  CHECK(job->state() == JobState::Cancelled);
+  CHECK(f.events.back().state == JobState::Cancelled);
+  CHECK(std::none_of(f.events.begin(), f.events.end(), [](const JobEvent& e) { return e.state == JobState::Scoring; }));
   CHECK(elapsed < std::chrono::milliseconds(50));
   CHECK(job->results().empty());
   ovt_job_free(cancel);
