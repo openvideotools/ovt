@@ -71,6 +71,8 @@ Page {
     property string openedDocument: ""
     property string recentDocuments: ""
     property bool documentOnGuiThread: false
+    // Whether a modal dialog (Keyboard map, Go to, Preferences) is open, for HardwareKeysTest (#1366).
+    readonly property bool dialogOpen: shell.dialogOpen
     onOpenedDocumentChanged: {
         if (openedDocument.length === 0)
             return

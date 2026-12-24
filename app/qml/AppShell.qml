@@ -35,6 +35,8 @@ Item {
     readonly property var fileChooserItem: dialogs.fileChooser
     // The Jobs popover, for tests.
     readonly property alias jobsPopoverItem: jobsPopover
+    // True while a modal dialog of Dialogs.qml is open (the Keymap's shortcuts wait), for tests.
+    readonly property bool dialogOpen: dialogs.anyOpen
 
     // Opens or closes the Jobs popover (toolbar indicator, Ctrl+J).
     function toggleJobs() {

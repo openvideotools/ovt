@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.system.Os
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
@@ -27,6 +28,7 @@ import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
 import org.json.JSONObject
+import org.qtproject.qt.android.OvtQtKeys
 import org.qtproject.qt.android.OvtQtResume
 import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQuickView
@@ -129,6 +131,9 @@ class MainActivity : AppCompatActivity() {
     private var restoreStartedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Debuggable builds: Qt logs each key a window gets (ovt.keys, #1366), also in the RelWithDebInfo native build
+        // of the debug APK. Read once, when Qt's logging starts; it is the first Activity of the process that counts.
+        if (logKeys) Os.setenv("QT_LOGGING_RULES", "ovt.keys*.info=true", false)
         super.onCreate(savedInstanceState)
         // WI-A.455: the GUI state of the Activity this one replaces; kept as the state to save until the QML root has
         // taken it and published its own, so a second recreation before that loses nothing.
@@ -657,16 +662,72 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    // Ctrl+O opens the picker (ChromeOS and hardware keyboards) until the Qt shell has its own File menu.
+    // Hardware-keyboard keys go to Qt (#1366): with QtQuickView in our own Activity, Qt 6.8.3 forwards none. Keys
+    // that the focused Qt view does not take reach onKeyDown/onKeyUp, so Qt's text field keeps its input connection.
+    // A key that would go to a native view instead (the debug overlay, or whatever view Android focuses when the
+    // window regains focus in keyboard mode; Android 17 then takes Escape for itself) goes to Qt here, before the
+    // view hierarchy: the whole UI is Qt's. Ctrl+O is the Keymap's file.open (openRequested runs the picker), which
+    // waits while a modal dialog is open (ShortcutLayer.blocked). Back and the other system keys stay with Android.
+    // Debuggable builds log each key the Activity sees and where it goes (#1366: injected and real keys differ): the
+    // key code, meta state and source, never the character it types (Reviewer D).
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val focus = currentFocus
+        val aheadOfNativeView =
+            qtStarted && focus != null && !inQtView(focus) && OvtQtKeys.forQt(event.keyCode, event)
+        if (logKeys) {
+            val key = KeyLog.describe(event.keyCode, event.getUnicodeChar(event.metaState), event.metaState)
+            Log.d(
+                TAG,
+                "OVT: key action=${event.action} $key " +
+                    "device=${event.deviceId} source=0x${Integer.toHexString(event.source)} " +
+                    "focus=${focus?.javaClass?.simpleName} " +
+                    "windowFocus=${hasWindowFocus()} qtStarted=$qtStarted aheadOfNativeView=$aheadOfNativeView",
+            )
+        }
+        if (aheadOfNativeView) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> OvtQtKeys.keyDown(event.keyCode, event)
+                KeyEvent.ACTION_UP -> OvtQtKeys.keyUp(event.keyCode, event)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Whether [view] is the Qt view or inside it. */
+    private fun inQtView(view: View): Boolean {
+        if (!::qtView.isInitialized) return false
+        var v: View? = view
+        while (v != null) {
+            if (v === qtView) return true
+            v = v.parent as? View
+        }
+        return false
+    }
+
+    private val logKeys: Boolean
+        get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
     override fun onKeyDown(
         keyCode: Int,
         event: KeyEvent,
     ): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_O && event.isCtrlPressed) {
-            filePicker.pick()
+        if (qtStarted && OvtQtKeys.forQt(keyCode, event)) {
+            OvtQtKeys.keyDown(keyCode, event)
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean {
+        if (qtStarted && OvtQtKeys.forQt(keyCode, event)) {
+            OvtQtKeys.keyUp(keyCode, event)
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     // Finishing before Qt's display-metrics action ran crashes Qt 6.8 on null insets (WI-A.452): defer until then.
@@ -692,6 +753,13 @@ class MainActivity : AppCompatActivity() {
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
     // cancelled on onDestroy with isFinishing).
     override fun onDestroy() {
+        if (logKeys) {
+            Log.i(
+                TAG,
+                "OVT: onDestroy isFinishing=$isFinishing changingConfigurations=${super.isChangingConfigurations()} " +
+                    "taskRoot=$isTaskRoot",
+            )
+        }
         shell.close()
         filePicker.shutdown()
         exporter.shutdown()
