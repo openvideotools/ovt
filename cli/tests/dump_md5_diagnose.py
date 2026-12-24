@@ -91,7 +91,9 @@ def read_y4m_pictures(path: Path, positions: dict[int, int]) -> tuple[Geometry, 
 
 
 def damage_map(good: bytes, bad: bytes, g: Geometry) -> list[dict[str, object]]:
-    """Per plane: differing samples, the largest difference, the bounding box and the differing BLOCK-sized blocks."""
+    """Per plane: differing samples, the largest difference, the bounding box, the differing BLOCK-sized blocks and
+    the byte span of the differences in the plane. When the wrong copy holds only zero bytes over that span, zero_run
+    gives the whole run of zero bytes around it (#1427: a lost 16 KiB page reads as 16384 zero bytes)."""
     planes = []
     offset = 0
     for index, (pw, ph, sx, sy) in enumerate(g.planes()):
@@ -101,6 +103,7 @@ def damage_map(good: bytes, bad: bytes, g: Geometry) -> list[dict[str, object]]:
         worst = 0
         blocks: set[tuple[int, int]] = set()
         x0, y0, x1, y1 = pw, ph, -1, -1
+        first_byte, last_byte = -1, -1
         for y in range(ph):
             row = offset + y * stride
             a, b = good[row : row + stride], bad[row : row + stride]
@@ -111,17 +114,28 @@ def damage_map(good: bytes, bad: bytes, g: Geometry) -> list[dict[str, object]]:
                 va = int.from_bytes(a[i : i + g.sample_bytes], "little")
                 vb = int.from_bytes(b[i : i + g.sample_bytes], "little")
                 if va != vb:
+                    if first_byte < 0:
+                        first_byte = y * stride + i
+                    last_byte = y * stride + i + g.sample_bytes - 1
                     count += 1
                     worst = max(worst, abs(va - vb))
                     blocks.add((x // bw, y // bh))
                     x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
-        offset += stride * ph
         plane: dict[str, object] = {"plane": index, "differing_samples": count, "max_abs_diff": worst}
         if count:
             plane["bbox"] = [x0, y0, x1, y1]
             plane["blocks"] = [list(blk) for blk in sorted(blocks, key=lambda b: (b[1], b[0]))[:MAX_BLOCKS]]
             plane["block_count"] = len(blocks)
+            plane["byte_span"] = [first_byte, last_byte]
+            if not any(bad[offset + first_byte : offset + last_byte + 1]):
+                start, end = first_byte, last_byte + 1
+                while start > 0 and bad[offset + start - 1] == 0:
+                    start -= 1
+                while end < stride * ph and bad[offset + end] == 0:
+                    end += 1
+                plane["zero_run"] = [start, end - start]
         planes.append(plane)
+        offset += stride * ph
     return planes
 
 
