@@ -79,7 +79,7 @@ loop() {
     round=$((round + 1))
     "$hevc" "$HEVC_TEST" > "$dir/hevc.$round.log" 2>&1 &
     local hpid=$!
-    local w
+    local w workers=""
     for w in 1 2 3; do
       (
         n=0
@@ -95,10 +95,13 @@ loop() {
           done
         done
       ) &
+      workers="$workers $!"
     done
     wait $hpid
     echo "hevc test exit $?" >> "$dir/hevc.$round.log"
-    wait
+    # Only the workers: a bare wait would also wait for the CPU hogs, which never end.
+    # shellcheck disable=SC2086
+    wait $workers
   done
   kill $hog1 $hog2 2> /dev/null
   wait 2> /dev/null
