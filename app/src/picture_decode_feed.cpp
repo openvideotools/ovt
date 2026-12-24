@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLoggingCategory>
 
 #include <algorithm>
 #include <cstddef>
@@ -40,6 +41,10 @@ QString last_core_error() {
 // How many output pictures a decode may step over with ovt_decoder_next() before a seek (from the preceding RAP) is
 // cheaper.
 constexpr int kMaxSkippedPictures = 8;
+
+// The per-50-picture timing lines (WI-1.470): off by default, QT_LOGGING_RULES="ovt.picture.stats.info=true" turns them
+// on (test_playback.py does).
+Q_LOGGING_CATEGORY(lcPictureStats, "ovt.picture.stats", QtWarningMsg)
 
 }  // namespace
 
@@ -76,9 +81,10 @@ void CoreFrameDecoder::report_stats() {
   if (++decodes_ < kEvery) {
     return;
   }
-  qInfo("OVT: picture decoder %s: %d pictures, %d seeks in all, %.1f ms each in the library, %.1f ms each copying",
-        ovt_decoder_id(decoder_), decodes_, seeks_, static_cast<double>(decode_ns_) / 1e6 / decodes_,
-        static_cast<double>(copy_ns_) / 1e6 / decodes_);
+  qCInfo(lcPictureStats,
+         "OVT: picture decoder %s: %d pictures, %d seeks in all, %.1f ms each in the library, %.1f ms each copying",
+         ovt_decoder_id(decoder_), decodes_, seeks_, static_cast<double>(decode_ns_) / 1e6 / decodes_,
+         static_cast<double>(copy_ns_) / 1e6 / decodes_);
   decodes_ = 0;
   decode_ns_ = 0;
   copy_ns_ = 0;
@@ -386,7 +392,8 @@ void PictureDecodeFeed::report_flow() {
   if (flow_jobs_ < kEvery) {
     return;
   }
-  qInfo(
+  qCInfo(
+      lcPictureStats,
       "OVT: picture feed: %d requests, %d replaced while waiting, %d jobs; a job took %.1f ms from enqueue to handled "
       "(%.1f ms at most), a waiting request waited %.1f ms",
       flow_requests_, flow_replaced_, flow_jobs_, static_cast<double>(flow_job_ns_) / 1e6 / flow_jobs_,

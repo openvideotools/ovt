@@ -32,6 +32,7 @@ def playing_studio(request: pytest.FixtureRequest) -> Iterator[Studio]:
     if not SAMPLE.exists():
         pytest.skip(f"{SAMPLE} not found")
     try:
+        request.getfixturevalue("monkeypatch").setenv("QT_LOGGING_RULES", "ovt.picture.stats.info=true")
         studio = request.getfixturevalue("studio")
     except IpcError as err:
         pytest.skip(f"ovt-studio does not serve the test IPC yet (WI-1.465): {err}")
@@ -48,17 +49,9 @@ def playing_studio(request: pytest.FixtureRequest) -> Iterator[Studio]:
 
 
 def _studio_log(studio: Studio) -> list[str]:
-    """The "OVT:" lines the application has written to stderr so far (the pipe is read without blocking)."""
-    stream = getattr(getattr(studio.ipc, "_process", None), "stderr", None)
-    if stream is None:
-        return []
-    os.set_blocking(stream.fileno(), False)
-    try:
-        data = stream.read() or b""
-    except OSError:
-        return []
-    text = data.decode(errors="replace") if isinstance(data, bytes) else str(data)
-    return [line for line in text.splitlines() if "OVT:" in line]
+    """The "OVT:" lines the application has written to stderr so far (drained by the IPC helper)."""
+    lines = getattr(getattr(studio.ipc, "_process", None), "log_lines", ())
+    return [line for line in list(lines) if "OVT:" in line]
 
 
 def test_space_plays_the_clip_at_one_times(playing_studio: Studio) -> None:

@@ -120,7 +120,8 @@ TEST_CASE("JobsModel: a job that ends at once is reported well within one frame 
 }
 
 TEST_CASE("JobsModel: jobs that finish while the model is destroyed leave it alone", "[fast][gui][jobs]") {
-  // The worker's wake-up of the model must not touch a destroyed one (run under ASan/TSan in CI).
+  // The worker's wake-up of the model must not touch a destroyed one (CI's asan-ubsan job runs it with
+  // AddressSanitizer; a data race needs a linux-x64-tsan run by hand).
   for (int round = 0; round < 40; ++round) {
     auto model = std::make_unique<JobsModel>(4, nullptr);
     for (int i = 0; i < 8; ++i) {

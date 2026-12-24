@@ -279,11 +279,13 @@ void PlaybackController::framePresented(int display_index) {
     return;  // not a frame of this run, the one playback started at, or one already counted
   }
   presented_[slot] = 1;
-  const std::int64_t took = clock_->now_ns() - selected_at_[slot];
-  present_ns_ += took;
-  max_present_ns_ = std::max(max_present_ns_, took);
-  if (slot + 1 < schedule_.size() && took > schedule_.due_ns(slot + 1) - schedule_.due_ns(slot)) {
-    ++late_pictures_;
+  if (selected_at_[slot] > 0) {  // 0: this slot was never selected by playback (a picture shown some other way)
+    const std::int64_t took = clock_->now_ns() - selected_at_[slot];
+    present_ns_ += took;
+    max_present_ns_ = std::max(max_present_ns_, took);
+    if (slot + 1 < schedule_.size() && took > schedule_.due_ns(slot + 1) - schedule_.due_ns(slot)) {
+      ++late_pictures_;
+    }
   }
   ++presented_count_;
   max_presented_slot_ = std::max(max_presented_slot_, slot);

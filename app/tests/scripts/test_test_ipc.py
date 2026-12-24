@@ -57,7 +57,7 @@ def test_get_errors_name_the_problem(window: Studio) -> None:
 
 
 def test_open_registers_the_file(window: Studio) -> None:
-    result = window.open(REPO / "VERSION")
+    result = window.open(REPO / "core" / "tests" / "data" / "container_stream" / "h264.mp4")
     assert result["fileCount"] == 1
     assert window.get("Project.fileCount") == 1
     assert window.get("Project.activeFile") == result["activeFile"]
