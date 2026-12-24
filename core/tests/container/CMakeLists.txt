@@ -11,6 +11,7 @@ add_executable(
   brands_test.cpp
   byte_service_test.cpp
   c_api_test.cpp
+  cenc_report_test.cpp
   cenc_test.cpp
   decoders_fragment_boxes_test.cpp
   decoders_heif_test.cpp
@@ -46,6 +47,7 @@ add_executable(
   obu_test.cpp
   probe_test.cpp
   psi_test.cpp
+  raw_frames_test.cpp
   rawyuv_test.cpp
   registry_gen_test.cpp
   registry_lookup_test.cpp

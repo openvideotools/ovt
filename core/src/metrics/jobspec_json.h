@@ -10,6 +10,7 @@
 //   metrics    [ "id" | {"id":..,"options":{}} ]   normalize  object (NormalizationConfig, validated by the job)
 //   align      "auto" | integer | "none"    maps       boolean (accepted; maps arrive with WI-3.316)
 //   subsample  integer >= 1                 max_frames integer >= 0 (0 = all)
+//   ref_raw_format, dist_raw_format  string "WxH:pix_fmt[:fps]" (optional; headerless raw input, WI-3.322)
 //   frames     "a-b" (display indices [a, b] on the reference, inclusive)   threads integer >= 0
 // `align` N writes temporal.mode = "fixed", offset_frames = N into the normalisation object; "none" writes
 // offset 0 (§9.3.1 step 8).

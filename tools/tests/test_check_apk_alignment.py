@@ -172,3 +172,21 @@ def test_not_elf_library_and_unreadable_apk(tmp_path: Path, capsys: pytest.Captu
     junk.write_bytes(b"not a zip")
     rc, _ = run(capsys, str(junk))
     assert rc == 2
+
+
+def test_forbid_fails_on_a_packaged_test_library(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    forbid = ["--forbid", "libQt6Test_*", "--forbid", "libQt6QuickTest_*", "--forbid", "libqml_QtTest_*"]
+    entries = [
+        ("lib/x86_64/libQt6Core_x86_64.so", elf64([0x4000]), False),
+        ("lib/x86_64/libQt6QuickTest_x86_64.so", elf64([0x4000]), False),  # 16 KB, still a finding
+        ("lib/x86_64/libqml_QtTest_quicktestplugin_x86_64.so", elf64([0x1000]), False),
+    ]
+    apk = write_apk(tmp_path / "a.apk", entries)
+    rc, out = run(capsys, str(apk), *ALLOW_QT, *forbid)
+    assert rc == 1
+    assert "libQt6QuickTest_x86_64.so: packaged, but matches --forbid 'libQt6QuickTest_*'" in out
+    assert "libqml_QtTest_quicktestplugin_x86_64.so: packaged, but matches --forbid 'libqml_QtTest_*'" in out
+    assert "libQt6Core_x86_64.so: packaged" not in out
+    clean = write_apk(tmp_path / "clean.apk", entries[:1])
+    rc, out = run(capsys, str(clean), *ALLOW_QT, *forbid)
+    assert rc == 0, out

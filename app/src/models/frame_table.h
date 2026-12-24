@@ -88,6 +88,10 @@ class FrameTable {
   // The decode indices in the DPB after decoding this frame (`dpb_after`); empty when the plugin cannot derive it.
   [[nodiscard]] std::span<const int> dpb_after(int decode_index) const;
 
+  // The track time base in seconds per tick (num / den); den is 0 when the index has no time base.
+  [[nodiscard]] std::int64_t timebase_num() const noexcept { return timebase_num_; }
+  [[nodiscard]] std::int64_t timebase_den() const noexcept { return timebase_den_; }
+
   // The positions (in the current order) of the random access points, ascending: the GOP markers.
   [[nodiscard]] std::vector<std::size_t> rap_positions() const;
 

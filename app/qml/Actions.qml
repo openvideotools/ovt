@@ -25,7 +25,9 @@ QtObject {
     // (WI-1.463; enabled only on an HDR-capable display, see isEnabled()). View ▸ HDR monitor window (WI-1.463b) is
     // enabled on the desktop only, also in isEnabled(). The compare keys (C, Shift+C, X, [, ], the false-colour toggle;
     // WI-2.486) are handled by PicturePanel's CompareController through activated(); they were only reachable with the
-    // picture region focused until the decode feed (WI-1.468) put a B picture on screen for the IPC tests.
+    // picture region focused until the decode feed (WI-1.468) put a B picture on screen for the IPC tests. Every
+    // Navigate move except play/pause, the error moves and the bookmark moves (WI-1.469) is carried out by
+    // FrameNavigator and enabled while the active file has frames, see isEnabled().
     readonly property var enabledIds: ["file.quit", "analysis.cancelAll", "view.theme.system", "view.theme.light", "view.theme.dark",
         "view.jobs", "navigate.addBookmark", "navigate.addComment", "navigate.nextBookmark", "navigate.previousBookmark", "edit.goTo", "edit.preferences", "help.keyboardMap",
         "view.layout.analyze", "view.layout.syntax", "view.layout.quality", "view.layout.hdr", "view.layout.compare",
@@ -37,7 +39,8 @@ QtObject {
         "view.zoom.in", "view.zoom.out", "view.zoom.fit", "view.zoom.100", "view.zoom.200", "view.zoom.400",
         "view.hdrOutput",
         "compare.nextMode", "compare.previousMode", "compare.swap", "compare.gainDown", "compare.gainUp",
-        "compare.falseColour",
+        "compare.falseColour", "compare.single", "compare.sideBySide", "compare.splitVertical",
+        "compare.splitHorizontal", "compare.overlay", "compare.difference", "compare.flicker", "edit.find",
         "overlays.mode.f1", "overlays.mode.f2", "overlays.mode.f3", "overlays.mode.f4", "overlays.mode.f5",
         "overlays.mode.f6", "overlays.mode.f7", "overlays.mode.f8", "overlays.mode.f9", "overlays.mode.f10",
         "overlays.mode.f11", "overlays.mode.f12", "overlays.picture", "overlays.info", "overlays.grid",
@@ -66,6 +69,10 @@ QtObject {
     // View ▸ Dual view (WI-2.489): the Picture panel's DualViewController does the work (it listens to activated()) and
     // reports whether Dual view is on, for the menu check.
     property bool dualViewActive: false
+    // The main Picture panel's plane mode (0 YUV, Y, U, V, 4 Gray) and compare mode (CompareController.Mode), reported
+    // for the toolbar's combos (WI-1.469b).
+    property int planeMode: 0
+    property int compareMode: 0
 
     readonly property var presetIds: ({"view.layout.analyze": "Analyze", "view.layout.syntax": "Syntax",
                                        "view.layout.quality": "Quality", "view.layout.hdr": "HDR",
@@ -107,6 +114,9 @@ QtObject {
         // Every panel but the Picture can be closed and re-opened (FR-GUI-001).
         if (id.indexOf("view.panels.") === 0)
             return id !== "view.panels.picture"
+        // The Navigate moves (WI-1.469) and the decode / display order switch work while the active file has frames.
+        if (FrameNavigator.handles(id) || id === "view.order")
+            return FrameNavigator.available
         // Analyse frame (A, WI-2.480) needs a stream with an analysis session (AnalysisHost.store).
         if (id === "analysis.frame")
             return AnalysisHost.store !== null
@@ -121,11 +131,15 @@ QtObject {
             return HdrMonitor.available
         // Overlay modes the plugin cannot serve stay visible but disabled ("n/a (plugin)", WI-2.481).
         if (id.indexOf("overlays.mode.f") === 0)
-            return OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
+            // modeAvailable() is invokable and notifies nothing; mode is a property of the same `changed` signal as
+            // setUnavailableModes(), so a binding that calls isEnabled() (the shortcut layer's) is re-evaluated with it.
+            return OverlayModes.mode >= 1 && OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
         return enabledIds.indexOf(id) >= 0
     }
 
     function isChecked(id) {
+        if (id === "view.order")
+            return FrameNavigator.displayOrder
         if (id.indexOf("view.theme.") === 0)
             return Settings.theme === id.substring("view.theme.".length)
         if (id.indexOf("view.panels.") === 0)
@@ -193,6 +207,10 @@ QtObject {
             HdrMonitor.open = !HdrMonitor.open
         else if (OverlayModes.handles(id))
             OverlayModes.activate(id)
+        else if (FrameNavigator.handles(id))
+            FrameNavigator.navigate(id)
+        else if (id === "view.order")
+            FrameNavigator.toggleOrder()
         else if (id === "view.area.left")
             DockModel.leftVisible = !DockModel.leftVisible
         else if (id === "view.area.right")
