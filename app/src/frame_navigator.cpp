@@ -46,9 +46,30 @@ void FrameNavigator::on_active_changed() {
   index_ = sessions_ != nullptr ? sessions_->activeIndex() : nullptr;
   if (index_ != nullptr) {
     connect(index_, &StreamIndexModel::indexChanged, this, &FrameNavigator::stateChanged);
-    connect(index_, &StreamIndexModel::orderChanged, this, &FrameNavigator::stateChanged);
+    connect(index_, &StreamIndexModel::orderChanged, this, [this] { sync_order(); });
+  }
+  sync_order();
+}
+
+void FrameNavigator::sync_order() {
+  if (index_ != nullptr && selection_ != nullptr) {
+    selection_->setDisplayOrder(index_->display_order(), QString::fromLatin1(kOrigin));
   }
   Q_EMIT stateChanged();
+}
+
+bool FrameNavigator::display_order() const {
+  return index_ != nullptr && index_->display_order();
+}
+
+void FrameNavigator::set_display_order(bool display) {
+  if (index_ != nullptr && index_->display_order() != display) {
+    index_->set_display_order(display);  // orderChanged -> sync_order()
+  }
+}
+
+void FrameNavigator::toggleOrder() {
+  set_display_order(!display_order());
 }
 
 bool FrameNavigator::handles(const QString& action_id) {

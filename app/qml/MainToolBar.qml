@@ -12,6 +12,15 @@ import OvtStudio
 ToolBar {
     id: toolBar
 
+    // The zoom, plane, overlay and compare controls trigger the same `actions` as the menus and keys and show its state
+    // (WI-1.469b); without them (Android until WI-A.453c) those controls stay off.
+    readonly property bool hasFile: Project.fileCount > 0
+
+    function fire(id) {
+        if (actions)
+            actions.trigger(id)
+    }
+
     // The Jobs indicator was clicked: the shell opens or closes the Jobs popover.
     signal jobsClicked()
     // The shell's Actions (Main.qml); null on Android, where the Open buttons wait for WI-A.453c.
@@ -70,16 +79,75 @@ ToolBar {
             Accessible.name: "Frame"
             onValueModified: FrameNavigator.goToPosition(value)
         }
-        ToolButton { text: "Dec/Disp"; enabled: false }
+        // Decode / display order (FR-GUI-005): lit in display order; the O key, View ▸ Order and the Timeline's
+        // combo drive the same order.
+        ToolButton {
+            objectName: "orderButton"
+            text: "Dec/Disp"
+            checkable: true
+            checked: FrameNavigator.displayOrder
+            enabled: FrameNavigator.available
+            Accessible.name: "Decode or display order"
+            Accessible.description: FrameNavigator.displayOrder ? "Display order" : "Decode order"
+            onClicked: {
+                FrameNavigator.toggleOrder()
+                checked = Qt.binding(() => FrameNavigator.displayOrder)  // the click toggled it; the order decides
+            }
+        }
         ToolSeparator {}
-        ToolButton { text: "Zoom −"; enabled: false }
-        ToolButton { text: "Fit"; enabled: false }
-        ToolButton { text: "Zoom +"; enabled: false }
-        ComboBox { model: ["YUV", "Y", "U", "V", "Gray"]; enabled: false; Layout.preferredWidth: 80; Accessible.name: "Plane" }
+        ToolButton { objectName: "zoomOutButton"; text: "−"; Accessible.name: "Zoom out"; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.out") }
+        ToolButton { objectName: "zoomFitButton"; text: "Fit"; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.fit") }
+        ToolButton { objectName: "zoomInButton"; text: "+"; Accessible.name: "Zoom in"; enabled: toolBar.hasFile && toolBar.actions !== null; onClicked: toolBar.fire("view.zoom.in") }
+        ComboBox {
+            objectName: "planeCombo"
+            model: ["YUV", "Y", "U", "V", "Gray"]
+            readonly property var ids: ["view.plane.yuv", "view.plane.y", "view.plane.u", "view.plane.v", "view.plane.gray"]
+            enabled: toolBar.hasFile && toolBar.actions !== null
+            currentIndex: toolBar.actions ? toolBar.actions.planeMode : 0
+            Layout.preferredWidth: 72
+            Accessible.name: "Plane"
+            onActivated: index => {
+                toolBar.fire(ids[index])
+                currentIndex = Qt.binding(() => toolBar.actions ? toolBar.actions.planeMode : 0)
+            }
+        }
         ToolSeparator {}
-        ComboBox { model: ["Overlay mode"]; enabled: false; Layout.preferredWidth: 120; Accessible.name: "Overlay mode" }
+        // F1–F12 (§11.4.2); a mode the plugin cannot serve is listed as n/a and does nothing.
+        ComboBox {
+            objectName: "overlayModeCombo"
+            model: {
+                const names = []
+                // OverlayModes.mode is read so that the names are rebuilt with its `changed`, which also reports the plugin's
+                // available modes (modeText() itself notifies nothing).
+                for (let k = 1; k <= 12 && OverlayModes.mode >= 1; ++k)
+                    names.push("F" + k + " " + OverlayModes.modeText(k))
+                return names
+            }
+            enabled: toolBar.hasFile && toolBar.actions !== null
+            currentIndex: OverlayModes.mode - 1
+            Layout.preferredWidth: 130
+            Accessible.name: "Overlay mode"
+            onActivated: index => {
+                toolBar.fire("overlays.mode.f" + (index + 1))
+                currentIndex = Qt.binding(() => OverlayModes.mode - 1)
+            }
+        }
         ToolSeparator {}
-        ComboBox { model: ["Single"]; enabled: false; Layout.preferredWidth: 84; Accessible.name: "Compare mode" }
+        ComboBox {
+            objectName: "toolbarCompareCombo"
+            model: ["Single", "Side by side", "Split vertical", "Split horizontal", "Overlay", "Difference", "Flicker"]
+            readonly property var ids: ["compare.single", "compare.sideBySide", "compare.splitVertical",
+                                        "compare.splitHorizontal", "compare.overlay", "compare.difference",
+                                        "compare.flicker"]
+            enabled: toolBar.hasFile && toolBar.actions !== null
+            currentIndex: toolBar.actions ? toolBar.actions.compareMode : 0
+            Layout.preferredWidth: 110
+            Accessible.name: "Compare mode"
+            onActivated: index => {
+                toolBar.fire(ids[index])
+                currentIndex = Qt.binding(() => toolBar.actions ? toolBar.actions.compareMode : 0)
+            }
+        }
         ToolSeparator {}
         // Lit while the picture is in NATIVE (HDR) mode; disabled with the reason on an SDR display (§11.2.4, WI-1.463).
         Item {
