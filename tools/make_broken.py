@@ -452,6 +452,7 @@ class Frag:
     offset_delta: int = 0  # added to the data_offset of the last trun
     traf_extra: bytes = b""  # boxes after trun in each traf
     empty_trun: bool = False  # a second trun with sample_count 0 in each traf
+    overlap: int = 0  # the first traf as two truns, the second starting this many bytes before the first ends
     other_traf: bool = False  # a second traf (track 2, no samples) after track 1's in each moof
     base_offset: bool = False  # tfhd base_data_offset = the moof's offset (flag 0x000001)
     styp: tuple[bytes, ...] = ()  # an styp with this major brand before each moof
@@ -492,6 +493,12 @@ def frag_file(f: Frag) -> bytes:
         row += (struct.pack(">I", SAMPLE_SIZE) if f.trun_flags & 0x200 else b"") + f.trun_extra
         rows = [row] * n
         truns = [full(b"trun", 0, f.trun_flags, head, *rows)]
+        if f.overlap and k == 0:  # two halves; the mdat is `overlap` bytes shorter, so every byte is still referenced
+            half, second = n // 2, data_offset + (n // 2) * SAMPLE_SIZE - f.overlap
+            truns = [
+                full(b"trun", 0, f.trun_flags, struct.pack(">Ii", c, at), *rows[:c])
+                for c, at in ((half, data_offset), (n - half, second))
+            ]
         if f.empty_trun:
             truns.append(full(b"trun", 0, 0x000301, struct.pack(">Ii", 0, data_offset)))
         mfhd = full(b"mfhd", 0, 0, struct.pack(">I", f.seq[k] if f.seq else k + 1))
@@ -499,7 +506,8 @@ def frag_file(f: Frag) -> bytes:
         return box(b"moof", mfhd, box(b"traf", tfhd, *tfdt, *truns, f.traf_extra), *other)
 
     def mdat(k: int) -> bytes:
-        return box(b"mdat", bytes((i * 11 + k) & 0xFF for i in range(n * SAMPLE_SIZE)), bytes(f.mdat_pad))
+        size = n * SAMPLE_SIZE - (f.overlap if k == 0 else 0)
+        return box(b"mdat", bytes((i * 11 + k) & 0xFF for i in range(size)), bytes(f.mdat_pad))
 
     pairs: list[bytes] = []
     styps: list[bytes] = []
@@ -896,6 +904,10 @@ CODE_MODES |= {
         cenc(entry_sinf=sinf(b"piff", box(b"uuid", PIFF_TENC, struct.pack(">I", 0), b"\0\0\x01\x08", KID))),
     ),
 }
+
+# WI-1.224d: the sample-layout check over fragment samples (§8.4.1 step 6): two truns of the first traf whose data
+# ranges overlap by 100 bytes.
+CODE_MODES |= {"frag-samples-overlap": ("CNT-2016", Frag(overlap=100))}
 
 # Second codes that are part of the defect itself (WI-1.224c part 3: the part-3 files raise nothing else at Info
 # or above, diag_coverage_test.cpp checks this).
