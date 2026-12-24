@@ -141,8 +141,16 @@ bool is_full_frame(const Rect& r, const FrameSourceInfo& info) {
   return r.x == 0 && r.y == 0 && static_cast<uint32_t>(r.w) == info.width && static_cast<uint32_t>(r.h) == info.height;
 }
 
-Result<void> run_crop_detection(AlignStream& ref, AlignStream& dist, nlohmann::json& resolved,
-                                AlignmentReport& report) {
+// The window a stream is scored on after crop detection: the crop rectangle if it has one, else the whole picture.
+std::pair<int, int> window_size(const nlohmann::json& crop, const char* key, const FrameSourceInfo& info) {
+  if (const std::optional<Rect> r = rect_of(crop.value(key, nlohmann::json()))) {
+    return {r->w, r->h};
+  }
+  return {static_cast<int>(info.width), static_cast<int>(info.height)};
+}
+
+Result<void> run_crop_detection(AlignStream& ref, AlignStream& dist, nlohmann::json& resolved, AlignmentReport& report,
+                                std::vector<align::AlignDiagnostic>& diagnostics) {
   nlohmann::json& crop = resolved["crop"];
   if (!crop.value("auto_detect", false)) {
     return Result<void>::ok();
@@ -164,13 +172,24 @@ Result<void> run_crop_detection(AlignStream& ref, AlignStream& dist, nlohmann::j
   // when a border was found; a user rectangle always wins over the detected one.
   const auto apply = [&crop](const char* key, const Rect& found, const FrameSourceInfo& info, AlignStream& s) {
     if (rect_of(crop.value(key, nlohmann::json())) || is_full_frame(found, info)) {
-      return;
+      return false;
     }
     crop[key] = nlohmann::json{{"h", found.h}, {"w", found.w}, {"x", found.x}, {"y", found.y}};
     s.set_user_crop(found);
+    return true;
   };
-  apply("ref", r.value(), ref.source().info(), ref);
-  apply("dist", d.value(), dist.source().info(), dist);
+  const bool applied_ref = apply("ref", r.value(), ref.source().info(), ref);
+  const bool applied_dist = apply("dist", d.value(), dist.source().info(), dist);
+  // SPEC-ASSUMPTION(#1444): when an auto-applied crop leaves the two windows at different sizes, the §9.2.4 scale step
+  // rescales the distorted picture to the reference, which changes every score: say so once (VQ-ALIGN-0005).
+  const auto [rw, rh] = window_size(crop, "ref", ref.source().info());
+  const auto [dw, dh] = window_size(crop, "dist", dist.source().info());
+  if ((applied_ref || applied_dist) && (rw != dw || rh != dh)) {
+    diagnostics.push_back({"VQ-ALIGN-0005", 1,
+                           "auto-applied crops differ in size: reference " + std::to_string(rw) + "x" +
+                               std::to_string(rh) + ", distorted " + std::to_string(dw) + "x" + std::to_string(dh) +
+                               "; the distorted picture is rescaled to the reference"});
+  }
   return Result<void>::ok();
 }
 
@@ -251,7 +270,7 @@ Result<void> align_inputs(FrameSource& ref, FrameSource& dist, nlohmann::json& r
   const bool honour = crop.value("honour_container_crop", true);
   AlignStream rs(ref, {honour, rect_of(crop.value("ref", nlohmann::json()))}, cancelled);
   AlignStream ds(dist, {honour, rect_of(crop.value("dist", nlohmann::json()))}, cancelled);
-  if (Result<void> c = run_crop_detection(rs, ds, resolved, report); !c) {
+  if (Result<void> c = run_crop_detection(rs, ds, resolved, report, diagnostics); !c) {
     return c;
   }
   Result<align::TemporalConfig> temporal = align::temporal_config_from_json(resolved);

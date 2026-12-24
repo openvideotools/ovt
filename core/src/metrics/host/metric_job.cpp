@@ -8,31 +8,50 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "index/source_hash.h"
 #include "metrics/align/temporal.h"
 #include "metrics/host/align_inputs.h"
+#include "metrics/host/chunked_scoring.h"
 #include "metrics/host/coded_frame_source.h"
 #include "metrics/host/frame_source.h"
+#include "metrics/host/job_maps.h"
 #include "metrics/host/plugin_registry.h"
-#include "metrics/host/scene_feed.h"
 #include "metrics/host/score_loop.h"
+#include "metrics/host/sequence_combine.h"
 #include "metrics/normalize/normalization_config.h"
 #include "metrics/normalize/pipeline.h"
 #include "metrics/pool/pooling.h"
+#include "metrics/pool/scene_cut.h"
 #include "metrics/vmaf/vmaf_host.h"
+#include "ovt/cxx/io/random_access_file.hpp"
 #include "ovt/cxx/log.hpp"
 #include "ovt_metrics_generated.h"
 
 namespace ovt::metrics {
 
 namespace {
+
+// MetricsResult.*_source_hash (§9.2.3 "Fields the job fills"): the §6.2.8 source_hash of the input file. Probing has
+// just opened the file, so a failure here leaves the hash empty instead of failing a job that can score.
+std::vector<uint8_t> file_source_hash(const std::string& path) {
+  try {
+    const std::unique_ptr<ovt::io::RandomAccessFile> file = ovt::io::RandomAccessFile::open(path);
+    const std::array<uint8_t, 32> h = ovt::index::source_hash(*file);
+    return {h.begin(), h.end()};
+  } catch (const ovt::io::IoError&) {
+    return {};
+  }
+}
 constexpr std::string_view kModule = "metrics";
 }  // namespace
 
@@ -159,6 +178,7 @@ ovt_status MetricJob::open_inputs(ovt_Job* cancel) {
     return fail(dist.status(), "distorted input: " + dist.message());
   }
   dist_ = std::move(dist.value());
+  dist_hash_ = file_source_hash(spec_.dist_path);
   if (spec_.ref_path) {
     Result<std::unique_ptr<FrameSource>> ref =
         open_frame_source(*spec_.ref_path, spec_.ref_track, spec_.ref_raw_format.value_or(""), cancel);
@@ -166,6 +186,7 @@ ovt_status MetricJob::open_inputs(ovt_Job* cancel) {
       return fail(ref.status(), "reference input: " + ref.message());
     }
     ref_ = std::move(ref.value());
+    ref_hash_ = file_source_hash(*spec_.ref_path);
     report_assumed_rate("reference", *ref_);
   }
   report_assumed_rate("distorted", *dist_);
@@ -347,6 +368,8 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     // frames_scored < frames_total only when frames were lost.
     r.frames_total = static_cast<uint32_t>(pairs_.size());
     r.frames_scored = static_cast<uint32_t>(r.frames.size());
+    r.distorted_source_hash = dist_hash_;
+    r.reference_source_hash = ref_hash_;  // empty without a reference
     for (const auto& d : diagnostics_) {
       r.diagnostics.emplace_back(std::make_unique<ovt::fb::DiagnosticT>(*d));
     }
@@ -423,32 +446,59 @@ ovt_status MetricJob::run(ovt_Job* cancel) {
   if (cancelled(cancel)) {
     return stop();
   }
-  // SPEC-ASSUMPTION(#1389): until WI-3.321c adds the chunked loop, Scoring is one pass on the job's thread; the
-  // Scoring event says so when more threads were asked for, so that the request is not dropped silently.
-  if (spec_.threads != 1) {
-    transition(JobState::Scoring, "scoring runs as a single pass on one thread (threads > 1 arrives with WI-3.321c)");
-  } else {
-    transition(JobState::Scoring);
-  }
   std::vector<ScoredMetric> scored;
-  scored.reserve(spec_.metrics.size());
+  std::optional<NormalizationPipeline> pipeline;
+  if (const ovt_status st = score(cancel, cfg.value(), scored, pipeline); st != OVT_OK) {
+    return st == OVT_E_CANCELLED ? stop() : st;
+  }
+
+  if (cancelled(cancel)) {
+    return stop();
+  }
+  transition(JobState::Pooling);
+  build_results(scored, pipeline, resolved);
+  status_ = OVT_OK;
+  transition(JobState::Done);
+  return status_;
+}
+
+ovt_status MetricJob::score(ovt_Job* cancel, const NormalizeConfig& cfg, std::vector<ScoredMetric>& scored,
+                            std::optional<NormalizationPipeline>& pipeline) {
+  // §9.2.3 Parallelism: ceil(pairs / 240) chunks whatever `threads` is. SPEC-ASSUMPTION(#1394) ruling (e): a metric
+  // whose overlap the host does not know (a loaded plugin) cannot be chunked, so the job then runs as one chunk and
+  // the Scoring event says why; threads = 1 and threads = 8 still give the same result.
+  ChunkOverlap overlap;
+  std::string unchunked;
   for (const MetricRequest& req : spec_.metrics) {
     ScoredMetric m;
     m.plugin = registry_.find(req.id);
     m.options_json = req.options_json;
+    if (const std::optional<ChunkOverlap> o = chunk_overlap(*m.plugin); o) {
+      overlap.lookbehind = std::max(overlap.lookbehind, o->lookbehind);
+      overlap.lookahead = std::max(overlap.lookahead, o->lookahead);
+    } else if (unchunked.empty()) {
+      unchunked = req.id;
+    }
     scored.push_back(std::move(m));
   }
-  ScoreInput in;
-  in.ref = ref_.get();
-  in.dist = dist_.get();
-  in.config = cfg.value();
-  in.pairs = pairs_;
-  ClampCounts clamped;
-  // §9.8.2: scenes once per job, on the reference (the distorted stream without one), default scdet threshold.
-  SceneFeed scenes(ref_ ? *ref_ : *dist_, cfg.value().honour_container_crop);
+  const auto n = static_cast<uint32_t>(pairs_.size());
+  const std::vector<ChunkRange> chunks = plan_chunks(n, overlap, !unchunked.empty());
+  if (!unchunked.empty() && n > kChunkPairs) {
+    transition(JobState::Scoring, "scoring runs as one chunk: metric " + unchunked +
+                                      " is a loaded plugin, whose chunk overlap the host cannot know");
+  } else {
+    transition(JobState::Scoring);
+  }
+  ChunkedInput in;
+  in.base.ref = ref_.get();
+  in.base.dist = dist_.get();
+  in.base.config = cfg;
+  in.base.pairs = pairs_;
+  in.base.map_keys = true;
+  in.threads = spec_.threads;
+  in.scene_threshold = pool::kSceneThreshold;
+  in.open_sources = [this, cancel]() { return open_chunk_sources(cancel); };
   ScoreCallbacks cb;
-  cb.clamped = &clamped;
-  cb.scenes = &scenes;
   cb.cancelled = [cancel]() { return cancelled(cancel); };
   cb.progress = [this](uint32_t done, uint32_t total) {
     if (on_event_) {
@@ -459,21 +509,51 @@ ovt_status MetricJob::run(ovt_Job* cancel) {
       on_event_(e);
     }
   };
-  Result<std::optional<NormalizationPipeline>> pipeline = score_pairs(in, scored, cb);
-  if (!pipeline) {
-    return pipeline.status() == OVT_E_CANCELLED ? stop() : fail(pipeline.status(), pipeline.message());
+  JobMaps maps;
+  Result<ChunkedOutput> out = [&] {
+    const ScopedMapSink sink(&maps);
+    return score_chunked(in, chunks, scored, cb);
+  }();
+  if (!out) {
+    return out.status() == OVT_E_CANCELLED ? OVT_E_CANCELLED : fail(out.status(), out.message());
   }
-  report_clamped(clamped);
-  scenes_ = scenes.segments();
+  maps_ = maps.take();
+  report_clamped(out.value().clamped);
+  scenes_ = std::move(out.value().scenes);
+  pipeline = std::move(out.value().pipeline);
+  scored = std::move(out.value().metrics);
+  for (ScoredMetric& m : scored) {
+    // The in-tree sequence scores are always the host's, from the kept per-frame values (pass 92, #1394); a loaded
+    // plugin's own is kept (it always runs as one chunk).
+    if (host_combines(*m.plugin)) {
+      m.sequence = combine_sequence(m);
+    }
+  }
+  return OVT_OK;
+}
 
-  if (cancelled(cancel)) {
-    return stop();
+Result<std::pair<std::unique_ptr<FrameSource>, std::unique_ptr<FrameSource>>> MetricJob::open_chunk_sources(
+    ovt_Job* cancel) const {
+  using R = Result<std::pair<std::unique_ptr<FrameSource>, std::unique_ptr<FrameSource>>>;
+  Result<std::unique_ptr<FrameSource>> dist =
+      open_frame_source(spec_.dist_path, spec_.dist_track, spec_.dist_raw_format.value_or(""), cancel);
+  if (!dist) {
+    return R::error(dist.status(), "distorted input: " + dist.message());
   }
-  transition(JobState::Pooling);
-  build_results(scored, pipeline.value(), resolved);
-  status_ = OVT_OK;
-  transition(JobState::Done);
-  return status_;
+  std::unique_ptr<FrameSource> ref;
+  if (spec_.ref_path) {
+    Result<std::unique_ptr<FrameSource>> r =
+        open_frame_source(*spec_.ref_path, spec_.ref_track, spec_.ref_raw_format.value_or(""), cancel);
+    if (!r) {
+      return R::error(r.status(), "reference input: " + r.message());
+    }
+    ref = std::move(r.value());
+  }
+  return R::ok({std::move(ref), std::move(dist.value())});
+}
+
+const std::map<std::string, std::vector<uint8_t>>& MetricJob::maps() const noexcept {
+  return maps_;
 }
 
 const std::vector<std::unique_ptr<ovt::fb::FrameScoreT>>& MetricJob::sequence_scores() const noexcept {
