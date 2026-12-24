@@ -306,9 +306,10 @@ if(Python3_Interpreter_FOUND)
     # by skipping (a missing decoder or IPC) as in #1402.
     add_test(
       NAME gui_playback_pytest
-      COMMAND "${Python3_EXECUTABLE}" -m pytest -q -rs -p no:cacheprovider
-              "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ovt-studio-screenshots
-              "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      COMMAND
+        "${Python3_EXECUTABLE}" -m pytest -q -rs -p no:cacheprovider
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ovt-studio-screenshots
+        "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_playback_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
     if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
