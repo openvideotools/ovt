@@ -46,7 +46,7 @@ bool rotates_keys(const fb::EncryptionInfo& info, std::span<const KeyRun> runs) 
   }
   const flatbuffers::Vector<std::uint8_t>* d = info.default_kid();
   const std::vector<std::uint8_t>& kid = runs.front().kid;
-  if (d == nullptr || d->size() == 0) {
+  if (d == nullptr || d->empty()) {
     return !kid.empty();
   }
   return !std::equal(kid.begin(), kid.end(), d->begin(), d->end());
