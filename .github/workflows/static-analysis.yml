@@ -147,11 +147,12 @@ jobs:
         if: steps.diff.outputs.run == 'true'
         run: python -I tools/check_ovt_flags.py --build-dir "build/$PRESET"
 
-      # clang-tidy reads sources, not objects: build only what a translation unit needs before it can compile, which
-      # is each target's generated sources (FlatBuffers headers, Qt autogen, the third_party ExternalProjects and any
-      # in-tree generator they run). Ninja's cmake_object_order_depends_target_<t> phony targets are exactly those
-      # prerequisites, without compiling or linking OVT itself. The whole build (2078 steps, 38 minutes cold on hosted
-      # macos-15) left the PR job no time for clang-tidy within its 60 minutes (#1393, #1359 on 2026-12-23).
+      # clang-tidy reads sources, not objects, so build only what a translation unit needs before it can compile. Ninja's
+      # cmake_object_order_depends_target_<t> phony targets are each target's prerequisites: its generated sources
+      # (FlatBuffers headers, Qt autogen), the third_party ExternalProjects, and the libraries it links, which are
+      # compiled and linked. Executables, tests and apps are not built. That is about 726 steps instead of the whole
+      # tree's 2078 (38 minutes cold on hosted macos-15, which left no time for clang-tidy within the 60 minutes of the
+      # PR job: #1393, #1359 on 2026-12-23). A missing generated header still fails the job, here or in clang-tidy.
       - name: Build the generated sources
         if: steps.diff.outputs.run == 'true'
         run: |
