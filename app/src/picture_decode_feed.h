@@ -73,6 +73,9 @@ class CoreFrameDecoder final : public FrameDecoder {
   [[nodiscard]] int seeks() const { return seeks_; }
 
  private:
+  // The picture of `display_index` stepping over the output pictures before it, or nullptr when a seek is needed.
+  ovt_Picture* take_ahead(int display_index);
+
   ovt_Stream* stream_;
   std::shared_ptr<std::timed_mutex> stream_lock_;
   ovt_Decoder* decoder_ = nullptr;

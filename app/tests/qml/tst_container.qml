@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// WI-1.460a/b/c (chapter 11 §11.3.7, FR-GUI-015): the Container panel's Boxes view over the core's tree of a small MP4
+// WI-1.460a/b/c/d (chapter 11 §11.3.7, FR-GUI-015): the Container panel's Boxes view over the core's tree of a small MP4
 // (tst_main.cpp, openContainer). Without a file the panel shows its empty state; with one, the box tree; clicking
 // tkhd shows its fields and clicking `duration` selects the field's bits as a container field, which Hex highlights
 // (acceptance test 2; the byte-exact Hex check is in app/tests/models/test_container_tree_model.cpp); the Tracks and
@@ -11,6 +11,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Window
 import QtTest
+import QtCore
 import OvtStudio
 
 TestCase {
@@ -105,5 +106,63 @@ TestCase {
         compare(panel.fragmentsTab.table.rows, 0)
         panel.tabs.currentIndex = 0
         verify(panel.boxTree.visible)
+    }
+
+    // WI-1.460d: the Encryption and HDR tabs load for the chosen track, and the search field finds a box.
+    function test_4_encryption_hdr_tabs_and_search() {
+        tryCompare(panel.boxes, "state", "ready")
+        panel.tabs.currentIndex = 3
+        verify(panel.encryptionTab.visible)
+        tryVerify(() => panel.boxes.encryption.track === 0 && !panel.boxes.encryption.loading)
+        verify(!panel.boxes.encryption.encrypted)  // h264.mp4 is clear
+        compare(panel.encryptionTab.list.count, 0)
+        panel.tabs.currentIndex = 4
+        verify(panel.hdrTab.visible)
+        tryVerify(() => panel.boxes.hdrTrack === 0 && !panel.boxes.hdrLoading)
+        panel.tabs.currentIndex = 0
+        // Enter in the field (the key events of this TestCase go to its own window, not the stage).
+        panel.searchField.text = "tkhd"
+        panel.searchField.accepted()
+        compare(panel.boxes.currentPath, "moov/trak/tkhd")
+        verify(!findByObjectName(panel, "containerSearchNoMatch").visible)
+        panel.searchField.text = "zzzz"
+        panel.searchField.accepted()
+        compare(panel.boxes.currentPath, "moov/trak/tkhd")
+        verify(findByObjectName(panel, "containerSearchNoMatch").visible)
+        panel.searchField.text = ""
+    }
+
+    // WI-1.460f: the box context menu; Export box bytes asks before it replaces a file; Validate fills Diagnostics.
+    function test_5_box_menu_export_and_validate() {
+        tryCompare(panel.boxes, "state", "ready")
+        panel.tabs.currentIndex = 0
+        waitForRendering(panel.boxTree)
+        panel.openBoxMenu(0)
+        tryVerify(() => panel.boxMenu.opened)
+        compare(panel.boxes.currentPath, panel.boxes.data(panel.boxTree.modelIndex(Qt.point(0, 0)),
+                                                          ContainerTreeModel.PathRole))
+        panel.boxMenu.close()
+        panel.exportPopup.openFor(panel.boxMenu.index)
+        tryVerify(() => panel.exportPopup.opened)
+        const dir = decodeURIComponent(StandardPaths.writableLocation(StandardPaths.TempLocation).toString()
+                                       .replace(/^file:\/\//, ""))
+        panel.exportPopup.path.text = dir + "/ovt-tst-container-" + Date.now() + ".bin"
+        panel.exportPopup.submit(false)
+        tryVerify(() => panel.exportPopup.result.text.indexOf("Saved") === 0)
+        verify(panel.boxes.fileExists(panel.exportPopup.path.text))
+        // The same path again: the question comes first, nothing is written until it is answered.
+        panel.exportPopup.submit(false)
+        const replace = panel.exportPopup.replaceDialog
+        tryVerify(() => replace.opened)
+        replace.reject()
+        compare(panel.exportPopup.result.text, "")
+        panel.exportPopup.close()
+
+        const spy = createTemporaryQmlObject("import QtTest; SignalSpy { signalName: \"validated\" }", testCase)
+        spy.target = panel.boxes
+        verify(panel.boxes.validate())
+        tryCompare(spy, "count", 1)
+        verify(!panel.boxes.busy)
+        verify(spy.signalArguments[0][0] > 0)  // h264.mp4 has Info notes (moov after mdat, a reserved hdlr field)
     }
 }

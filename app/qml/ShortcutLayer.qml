@@ -20,15 +20,36 @@ Item {
 
     visible: false
 
+    // Play/Pause on a bare Space (WI-1.470, #1419): Space is also the Picture panel's pan modifier, so it is no Shortcut
+    // but a tap on release (SpaceTapFilter); a Play/Pause bound to any other key is an ordinary Shortcut below.
+    readonly property string playPauseId: "action.navigate.playPause"
+    // `revision >= 0` is a real read of the revision, so the binding re-evaluates when a key is rebound
+    readonly property bool spaceTap: Keymap.revision >= 0 && boundToSpace()
+
+    function boundToSpace() {
+        return Keymap.keys(playPauseId).indexOf("Space") >= 0
+    }
+
+    SpaceTapFilter {
+        window: layer.Window.window
+        active: !layer.blocked && layer.spaceTap && (typeof layer.actions.isEnabled !== "function"
+                                                     || layer.actions.isEnabled("navigate.playPause"))
+        onTapped: {
+            if (layer.boundToSpace())  // asked again: the key may have been rebound since `active` was set
+                layer.actions.trigger("navigate.playPause")
+        }
+    }
+
     Instantiator {
         model: Keymap.windowActionIds
 
         delegate: Shortcut {
             required property string modelData
 
-            sequences: (Keymap.revision, Keymap.keys(modelData))
-            // A disabled action's key stays free for the item that has the focus (Space for the Picture panel's pan
-            // mode until play/pause exists, the arrows for the Timeline until the step actions did, WI-1.469). The
+            sequences: (Keymap.revision, Keymap.keys(modelData).filter(
+                            key => modelData !== layer.playPauseId || key !== "Space"))
+            // A disabled action's key stays free for the item that has the focus (the arrows for the Timeline until the
+            // step actions existed, WI-1.469). The
             // recorder of the tests has no isEnabled(): every action counts as enabled there.
             enabled: !layer.blocked && (typeof layer.actions.isEnabled !== "function" || layer.actions.isEnabled(
                                             modelData.substring("action.".length)))

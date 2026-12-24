@@ -146,7 +146,7 @@ TestCase {
                      "navigate.backSecond"]
         for (let i = 0; i < ids.length; ++i)
             verify(actions.isEnabled(ids[i]), ids[i])
-        // Play/pause and the error moves are other work items' (WI-1.470, WI-1.462).
+        // Play/pause (WI-1.470, tst_playback.qml binds Playback; this file does not) and the error moves (WI-1.462).
         verify(!actions.isEnabled("navigate.playPause"))
         Project.closeAll()
         tryVerify(function () { return !FrameNavigator.available })
@@ -284,7 +284,7 @@ TestCase {
         compare(box.value, 6)
     }
 
-    // The Picture panel focused: one → is one frame, and Space still reaches its pan mode (play/pause is disabled).
+    // The Picture panel focused: one → is one frame, and Space still reaches its pan mode (Playback is not bound here, so play/pause is disabled).
     function test_picturePanelKeys() {
         const panel = createTemporaryObject(pictureComponent, testCase)
         verify(panel !== null)

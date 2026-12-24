@@ -185,7 +185,8 @@ const qreal kHeightDp = kHeightPx / 2.625;
 // The state the Fold showed (fold-a453c-densitydiag.txt): after the platform screen reports the new DPI, the window
 // is 841 x 701 dp at ratio 2.625, but no resize reached it, so its content item is still 2208 x 1840. Declared first
 // (Catch2 runs in declaration order): the second case installs the watcher for the rest of the process.
-TEST_CASE("Display density: without the watcher the window is in dp but its content item is not", "[display_density]") {
+TEST_CASE("Display density: without the watcher the window is in dp but its content item is not",
+          "[display_density][fast]") {
   auto stage = stageAtBaseDpi();
   setScreen(kFoldDpi);  // the platform reports the density; Qt updates the ratio but sends no resize
   CHECK(QTest::qWaitFor([&] { return stage->window.devicePixelRatio() == 2.625; }));
@@ -196,7 +197,7 @@ TEST_CASE("Display density: without the watcher the window is in dp but its cont
 }
 
 TEST_CASE("Display density: a late density change resizes the window, its overlay and its popups to dp",
-          "[display_density]") {
+          "[display_density][fast]") {
   auto stage = stageAtBaseDpi();
   QQuickWindow& window = stage->window;
   // The density arrives: the platform screen reports 420 dpi and Platform (platform_android.cpp) tells Qt.
@@ -227,7 +228,7 @@ TEST_CASE("Display density: a late density change resizes the window, its overla
 // density (a relaunch after Back keeps the process; a rotation) that made the window 2208 "dp" wide on the Fold.
 // setGeometryFromPixels, which qt_view_android.cpp puts in place of Qt's natives, converts first. Runs after the
 // cases above, so the screen is at 420 dpi.
-TEST_CASE("Display density: a view size in pixels becomes the window's size in dp", "[display_density]") {
+TEST_CASE("Display density: a view size in pixels becomes the window's size in dp", "[display_density][fast]") {
   app();
   setScreen(kFoldDpi);
   ovt::app::applyLogicalDpi(QGuiApplication::primaryScreen(), kFoldDpi, kFoldDpi);
@@ -256,7 +257,7 @@ TEST_CASE("Display density: a view size in pixels becomes the window's size in d
 // #1272: QtQuickView's own createQuickView sizes its window from the view's pixels as dp; the watcher puts an embedded
 // child back to its parent's size. (The watcher reacts only under a foreign parent, which offscreen cannot create, so
 // this checks the fitting itself.)
-TEST_CASE("Display density: an embedded child window is fitted to its parent", "[display_density]") {
+TEST_CASE("Display density: an embedded child window is fitted to its parent", "[display_density][fast]") {
   app();
   QWindow parent;
   parent.resize(static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));

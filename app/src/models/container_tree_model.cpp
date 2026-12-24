@@ -5,7 +5,15 @@
 
 #include <flatbuffers/flatbuffers.h>
 
+#include <QByteArray>
+#include <QClipboard>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLocale>
+#include <QSaveFile>
 #include <QStringList>
 
 #include <algorithm>
@@ -124,6 +132,32 @@ std::vector<std::uint8_t> ContainerGuard::fragments(int track_index) {
   return out;
 }
 
+std::vector<std::uint8_t> ContainerGuard::encryption(int track_index) {
+  const std::unique_lock lock(mutex_);
+  ovt_Buffer buffer{nullptr, 0};
+  // One sample is enough for the track-level summary (count 0 would build the map of every sample).
+  if (container_ == nullptr || ovt_container_encryption(container_, track_index, 0, 1, &buffer) != OVT_OK) {
+    ovt_buffer_free(&buffer);
+    return {};
+  }
+  std::vector<std::uint8_t> out(buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
+  ovt_buffer_free(&buffer);
+  return out;
+}
+
+std::vector<std::uint8_t> ContainerGuard::hdr(int track_index) {
+  const std::unique_lock lock(mutex_);
+  ovt_Buffer buffer{nullptr, 0};
+  if (container_ == nullptr ||
+      ovt_container_hdr_metadata(container_, track_index, nullptr, &buffer, nullptr) != OVT_OK) {
+    ovt_buffer_free(&buffer);
+    return {};
+  }
+  std::vector<std::uint8_t> out(buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
+  ovt_buffer_free(&buffer);
+  return out;
+}
+
 std::uint64_t ContainerGuard::size() const {
   const std::shared_lock lock(mutex_);
   return container_ != nullptr ? ContainerByteSource(container_).size() : 0;
@@ -132,6 +166,22 @@ std::uint64_t ContainerGuard::size() const {
 std::size_t ContainerGuard::read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const {
   const std::shared_lock lock(mutex_);
   return container_ != nullptr ? ContainerByteSource(container_).read(offset, dst, len) : 0;
+}
+
+ovt_status ContainerGuard::validate(std::vector<std::uint8_t>& out) {
+  const std::unique_lock lock(mutex_);
+  ovt_Buffer buffer{nullptr, 0};
+  const ovt_status st = container_ != nullptr ? ovt_container_validate(container_, &buffer) : OVT_E_INVALID_ARG;
+  if (st == OVT_OK) {
+    out.assign(buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
+  }
+  ovt_buffer_free(&buffer);
+  return st;
+}
+
+ovt_status ContainerGuard::expand_all() {
+  const std::unique_lock lock(mutex_);
+  return container_ != nullptr ? ovt_container_expand_all(container_, nullptr) : OVT_E_INVALID_ARG;
 }
 
 void ContainerGuard::invalidate() {
@@ -207,7 +257,11 @@ ContainerTreeModel::ContainerTreeModel(QObject* parent)
     : QAbstractItemModel(parent),
       fields_(new FieldTableModel(this)),
       tracks_(new TrackTableModel(this)),
-      fragments_(new FragmentModel(this)) {}
+      fragments_(new FragmentModel(this)),
+      encryption_(new EncryptionModel(this)),
+      hdr_(new HdrMetadataModel()) {
+  hdr_->setParent(this);
+}
 
 ContainerTreeModel::~ContainerTreeModel() = default;
 
@@ -295,6 +349,15 @@ void ContainerTreeModel::setSource(std::shared_ptr<ContainerSource> source, cons
   snapshot_.reset();
   tracks_->setTree(nullptr);
   fragments_->setTimeline(-1, {});
+  encryption_->setInfo(-1, {});
+  if (busy_ != 0) {  // the jobs of the old source no longer report
+    busy_ = 0;
+    Q_EMIT busyChanged();
+  }
+  hdr_->clear();
+  hdr_track_ = -1;
+  hdr_loading_ = false;
+  Q_EMIT hdrLoaded();
   current_ = -1;
   source_ = std::move(source);
   owner_ = owner;
@@ -767,6 +830,378 @@ void ContainerTreeModel::loadFragments(int track_index) {
           fragments_->setTimeline(track_index, std::move(*bytes));
         }
       });
+}
+
+void ContainerTreeModel::loadEncryption(int track_index) {
+  if (!source_ || track_index < 0) {
+    encryption_->setInfo(-1, {});
+    return;
+  }
+  encryption_->setLoading(track_index);
+  auto bytes = std::make_shared<std::vector<std::uint8_t>>();
+  run(
+      tr("Encryption"), [source = source_, track_index, bytes] { *bytes = source->encryption(track_index); },
+      [this, track_index, bytes] {
+        if (encryption_->loading() && encryption_->track() == track_index) {  // a later track was asked for since
+          encryption_->setInfo(track_index, *bytes);
+        }
+      });
+}
+
+void ContainerTreeModel::loadHdr(int track_index) {
+  hdr_->clear();
+  hdr_track_ = track_index;
+  hdr_loading_ = source_ != nullptr && track_index >= 0;
+  Q_EMIT hdrLoaded();
+  if (!hdr_loading_) {
+    return;
+  }
+  auto bytes = std::make_shared<std::vector<std::uint8_t>>();
+  run(
+      tr("HDR metadata"), [source = source_, track_index, bytes] { *bytes = source->hdr(track_index); },
+      [this, track_index, bytes] {
+        if (!hdr_loading_ || hdr_track_ != track_index) {
+          return;
+        }
+        if (!bytes->empty()) {
+          hdr_->setHdrMetadata(
+              QByteArray(reinterpret_cast<const char*>(bytes->data()), static_cast<qsizetype>(bytes->size())));
+        }
+        hdr_loading_ = false;
+        Q_EMIT hdrLoaded();
+      });
+}
+
+namespace {
+
+// The '/'-joined path of the first field under `fields` whose name contains `text`; empty when none does.
+QString matching_field(const flatbuffers::Vector<flatbuffers::Offset<fb::Field>>* fields, const QString& text) {
+  struct Item {
+    const fb::Field* field;
+    QString path;
+  };
+  std::vector<Item> stack;
+  // Pushes `list` so that its first field is popped first (depth-first, in field order).
+  auto push = [&stack](const flatbuffers::Vector<flatbuffers::Offset<fb::Field>>* list, const QString& parent) {
+    if (list == nullptr) {
+      return;
+    }
+    const std::size_t at = stack.size();
+    for (const fb::Field* f : *list) {
+      stack.push_back({f, parent});
+    }
+    std::reverse(stack.begin() + static_cast<std::ptrdiff_t>(at), stack.end());
+  };
+  push(fields, QString());
+  while (!stack.empty()) {
+    const Item item = stack.back();
+    stack.pop_back();
+    if (item.field == nullptr || item.field->name() == nullptr) {
+      continue;
+    }
+    const QString name = QString::fromUtf8(item.field->name()->c_str());
+    const QString path = item.path.isEmpty() ? name : item.path + QLatin1Char('/') + name;
+    if (name.contains(text, Qt::CaseInsensitive)) {
+      return path;
+    }
+    push(item.field->children(), path);
+  }
+  return {};
+}
+
+}  // namespace
+
+bool ContainerTreeModel::findNext(const QString& text, const QString& origin) {
+  const QString wanted = text.trimmed();
+  if (wanted.isEmpty()) {
+    return false;
+  }
+  // The loaded boxes in tree order (nodes_ holds expanded children after their parents' later siblings).
+  std::vector<int> order;
+  std::vector<int> stack(roots_.rbegin(), roots_.rend());
+  while (!stack.empty()) {
+    const int id = stack.back();
+    stack.pop_back();
+    order.push_back(id);
+    const std::vector<int>& kids = nodes_[static_cast<std::size_t>(id)].children;
+    stack.insert(stack.end(), kids.rbegin(), kids.rend());
+  }
+  const auto at = std::find(order.begin(), order.end(), current_);
+  const std::size_t start = at == order.end() ? 0 : static_cast<std::size_t>(std::distance(order.begin(), at)) + 1;
+  for (std::size_t k = 0; k < order.size(); ++k) {
+    const int id = order[(start + k) % order.size()];
+    const fb::BoxNode& box = *nodes_[static_cast<std::size_t>(id)].box;
+    const bool fourcc = box_display_name(box).contains(wanted, Qt::CaseInsensitive);
+    const QString field = fourcc ? QString() : matching_field(box.fields(), wanted);
+    if (!fourcc && field.isEmpty()) {
+      continue;
+    }
+    select(index_of_node(id, 0), origin);
+    if (!field.isEmpty()) {
+      fields_->selectByName(field, origin);
+    }
+    return true;
+  }
+  return false;
+}
+
+void ContainerTreeModel::set_diagnostics(DiagnosticsModel* diagnostics) {
+  if (diagnostics_ == diagnostics) {
+    return;
+  }
+  diagnostics_ = diagnostics;
+  Q_EMIT diagnosticsChanged();
+}
+
+namespace {
+
+QString field_value(const fb::Field& f) {
+  switch (f.kind()) {
+    case fb::SyntaxValueKind::Int:
+      return QString::number(f.ivalue());
+    case fb::SyntaxValueKind::Bytes:
+      return f.bytes() != nullptr ? QString::fromLatin1(QByteArray(reinterpret_cast<const char*>(f.bytes()->data()),
+                                                                   static_cast<qsizetype>(f.bytes()->size()))
+                                                            .toHex())
+                                  : QString();
+    case fb::SyntaxValueKind::String:
+      return f.svalue() != nullptr ? QString::fromUtf8(f.svalue()->c_str()) : QString();
+    default:
+      return QString::number(f.uvalue());
+  }
+}
+
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the field depth (16)
+QJsonArray fields_json(const flatbuffers::Vector<flatbuffers::Offset<fb::Field>>* fields, int depth) {
+  QJsonArray out;
+  if (fields == nullptr || depth > 16) {
+    return out;
+  }
+  for (const fb::Field* f : *fields) {
+    if (f == nullptr) {
+      continue;
+    }
+    QJsonObject o{{QStringLiteral("name"), f->name() != nullptr ? QString::fromUtf8(f->name()->c_str()) : QString()},
+                  {QStringLiteral("value"), field_value(*f)}};
+    if (f->kind() != fb::SyntaxValueKind::String && f->svalue() != nullptr && !f->svalue()->empty()) {
+      o.insert(QStringLiteral("text"), QString::fromUtf8(f->svalue()->c_str()));
+    }
+    if (f->span() != nullptr) {
+      o.insert(QStringLiteral("bits"),
+               QStringLiteral("%1:%2").arg(f->span()->bit_offset()).arg(f->span()->bit_length()));
+    }
+    if (f->children() != nullptr && !f->children()->empty()) {
+      o.insert(QStringLiteral("children"), fields_json(f->children(), depth + 1));
+    }
+    out.append(o);
+  }
+  return out;
+}
+
+DiagSeverity severity_of(fb::Severity s) {
+  switch (s) {
+    case fb::Severity::Warning:
+      return DiagSeverity::Warning;
+    case fb::Severity::Error:
+      return DiagSeverity::Error;
+    case fb::Severity::Fatal:
+      return DiagSeverity::Fatal;
+    default:
+      return DiagSeverity::Info;
+  }
+}
+
+DiagnosticEntry entry_of(const fb::Diagnostic& d, const QString& box_path) {
+  DiagnosticEntry e;
+  e.severity = severity_of(d.severity());
+  e.code = d.code() != nullptr ? QString::fromUtf8(d.code()->c_str()) : QString();
+  e.message = d.message() != nullptr ? QString::fromUtf8(d.message()->c_str()) : QString();
+  e.spec_ref = d.spec_ref() != nullptr ? QString::fromUtf8(d.spec_ref()->c_str()) : QString();
+  if (!box_path.isEmpty()) {
+    e.location.kind = DiagnosticLocation::Kind::Box;
+    e.location.box_path = box_path;
+  }
+  return e;
+}
+
+// Every diagnostic on the boxes of `tree`, depth-first, with the box path of §11.3.7 (fourccs, "[k]" for k > 0 among
+// siblings that share the fourcc).
+std::vector<DiagnosticEntry> tree_findings(const fb::ContainerTree& tree) {
+  std::vector<DiagnosticEntry> out;
+  struct Item {
+    const fb::BoxNode* box;
+    QString path;
+  };
+  std::vector<Item> stack;
+  auto push = [&stack](const flatbuffers::Vector<flatbuffers::Offset<fb::BoxNode>>* boxes, const QString& parent) {
+    if (boxes == nullptr) {
+      return;
+    }
+    QHash<QString, int> seen;
+    const std::size_t at = stack.size();
+    for (const fb::BoxNode* b : *boxes) {
+      if (b == nullptr) {
+        continue;
+      }
+      const QString name = box_display_name(*b);
+      const int k = seen[name]++;
+      const QString segment = k == 0 ? name : QStringLiteral("%1[%2]").arg(name).arg(k);
+      stack.push_back({b, parent.isEmpty() ? segment : parent + QLatin1Char('/') + segment});
+    }
+    std::reverse(stack.begin() + static_cast<std::ptrdiff_t>(at), stack.end());
+  };
+  push(tree.root(), QString());
+  while (!stack.empty()) {
+    const Item item = stack.back();
+    stack.pop_back();
+    if (item.box->diagnostics() != nullptr) {
+      for (const fb::Diagnostic* d : *item.box->diagnostics()) {
+        if (d != nullptr && (d->code() == nullptr || d->code()->string_view() != "CNT-0007")) {  // "not expanded"
+          out.push_back(entry_of(*d, item.path));
+        }
+      }
+    }
+    push(item.box->children(), item.path);
+  }
+  return out;
+}
+
+// The entries of an ovt_container_validate DiagnosticList (none when it does not verify).
+void add_list_findings(const std::vector<std::uint8_t>& list, std::vector<DiagnosticEntry>& out) {
+  flatbuffers::Verifier verifier(list.data(), list.size());
+  if (list.empty() || !verifier.VerifyBuffer<fb::DiagnosticList>(nullptr)) {
+    return;
+  }
+  const auto* l = flatbuffers::GetRoot<fb::DiagnosticList>(list.data());
+  if (l->diagnostics() == nullptr) {
+    return;
+  }
+  for (const fb::Diagnostic* d : *l->diagnostics()) {
+    if (d != nullptr) {
+      out.push_back(entry_of(*d, QString()));
+    }
+  }
+}
+
+}  // namespace
+
+QString ContainerTreeModel::boxJson(const QModelIndex& index) const {
+  const int node = node_of(index);
+  if (node < 0) {
+    return {};
+  }
+  const Node& n = nodes_[static_cast<std::size_t>(node)];
+  const fb::BoxNode& box = *n.box;
+  QJsonObject o{{QStringLiteral("path"), n.path}, {QStringLiteral("fourcc"), box_display_name(box)}};
+  if (box.file_span() != nullptr) {
+    o.insert(QStringLiteral("offset"), static_cast<qint64>(box.file_span()->offset()));
+    o.insert(QStringLiteral("size"), static_cast<qint64>(box.file_span()->length()));
+  }
+  o.insert(QStringLiteral("header_length"), box.header_length());
+  o.insert(QStringLiteral("fields"), fields_json(box.fields(), 0));
+  QJsonArray diags;
+  if (box.diagnostics() != nullptr) {
+    for (const fb::Diagnostic* d : *box.diagnostics()) {
+      if (d != nullptr) {
+        const DiagnosticEntry e = entry_of(*d, QString());
+        diags.append(QJsonObject{{QStringLiteral("code"), e.code}, {QStringLiteral("message"), e.message}});
+      }
+    }
+  }
+  o.insert(QStringLiteral("diagnostics"), diags);
+  QJsonArray children;
+  for (const int c : n.children) {
+    children.append(nodes_[static_cast<std::size_t>(c)].path);
+  }
+  o.insert(QStringLiteral("children"), children);
+  return QString::fromUtf8(QJsonDocument(o).toJson(QJsonDocument::Indented));
+}
+
+void ContainerTreeModel::copyBoxJson(const QModelIndex& index) const {
+  if (QClipboard* clipboard = QGuiApplication::clipboard(); clipboard != nullptr) {
+    clipboard->setText(boxJson(index));
+  }
+}
+
+// NOLINTNEXTLINE(readability-convert-member-functions-to-static): a Q_INVOKABLE for the panel
+bool ContainerTreeModel::fileExists(const QString& path) const {
+  return !path.isEmpty() && QFileInfo::exists(path);
+}
+
+bool ContainerTreeModel::exportBoxBytes(const QModelIndex& index, const QString& path, bool replace) {
+  const int node = node_of(index);
+  const fb::ByteSpan* span = node >= 0 ? nodes_[static_cast<std::size_t>(node)].box->file_span() : nullptr;
+  if (span == nullptr || !source_ || path.isEmpty() || busy_ > 0 || (!replace && fileExists(path))) {
+    return false;
+  }
+  ++busy_;
+  Q_EMIT busyChanged();
+  auto error = std::make_shared<QString>();
+  run(
+      tr("Export box bytes"),
+      [source = source_, offset = span->offset(), length = span->length(), path, error] {
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly)) {
+          *error = file.errorString();
+          return;
+        }
+        std::vector<std::uint8_t> chunk(std::size_t{1} << 20U);
+        for (std::uint64_t done = 0; done < length;) {
+          const auto want = static_cast<std::size_t>(std::min<std::uint64_t>(chunk.size(), length - done));
+          const std::size_t got = source->read(offset + done, chunk.data(), want);
+          if (got != want || file.write(reinterpret_cast<const char*>(chunk.data()), static_cast<qint64>(got)) !=
+                                 static_cast<qint64>(got)) {
+            *error = got != want ? tr("the file ended before the box did") : file.errorString();
+            file.cancelWriting();
+            return;
+          }
+          done += got;
+        }
+        if (!file.commit()) {
+          *error = file.errorString();
+        }
+      },
+      [this, path, error] {
+        --busy_;
+        Q_EMIT busyChanged();
+        Q_EMIT exportFinished(error->isEmpty(), path, *error);
+      });
+  return true;
+}
+
+bool ContainerTreeModel::validate() {
+  if (!source_ || busy_ > 0) {
+    return false;
+  }
+  ++busy_;
+  Q_EMIT busyChanged();
+  auto entries = std::make_shared<std::vector<DiagnosticEntry>>();
+  run(
+      tr("Validate container"),
+      [source = source_, entries] {
+        std::vector<std::uint8_t> list;
+        if (source->validate(list) == OVT_OK) {
+          add_list_findings(list, *entries);
+        }
+        // SPEC-ASSUMPTION(#1433): ovt_container_validate returns OVT_E_UNSUPPORTED until its rules land, so the
+        // findings the decoders put on the fully expanded tree are the checks, as `ovt probe --validate` reports them.
+        static_cast<void>(source->expand_all());
+        if (const auto snapshot = verified_tree(source->tree())) {
+          std::vector<DiagnosticEntry> tree = tree_findings(*snapshot->tree);
+          entries->insert(entries->end(), std::make_move_iterator(tree.begin()), std::make_move_iterator(tree.end()));
+        }
+      },
+      [this, entries] {
+        --busy_;
+        Q_EMIT busyChanged();
+        const int count = static_cast<int>(entries->size());
+        if (diagnostics_ != nullptr) {
+          diagnostics_->setSource((owner_.isEmpty() ? QStringLiteral("file") : owner_) + QStringLiteral("/container"),
+                                  std::move(*entries));
+        }
+        Q_EMIT validated(count);
+      });
+  return true;
 }
 
 bool ContainerTreeModel::selectBoxAt(qulonglong offset, const QString& origin) {

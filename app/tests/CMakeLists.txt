@@ -34,9 +34,11 @@ add_executable(
   ../src/stream_session.cpp
   ../src/platform/android_content.cpp
   models/test_container_tree_model.cpp
+  models/test_container_info_tabs.cpp
   ../src/models/container_tree_model.cpp
   ../src/models/field_table_model.cpp
   ../src/models/fragment_model.cpp
+  ../src/models/encryption_model.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_fb_reflection.cpp
@@ -60,6 +62,9 @@ add_executable(
   models/test_frame_navigation.cpp
   ../src/frame_navigator.cpp
   ../src/models/frame_navigation.cpp
+  models/test_playback.cpp
+  ../src/playback_controller.cpp
+  ../src/models/playback_schedule.cpp
   models/test_compare_controller.cpp
   models/test_dual_view_controller.cpp
   models/test_panel_state_roundtrip.cpp
@@ -283,7 +288,8 @@ if(Python3_Interpreter_FOUND)
       NAME gui_scripts_pytest
       COMMAND
         "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider "${CMAKE_CURRENT_SOURCE_DIR}/scripts" --ignore
-        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_histogram_panel.py" --ovt-studio-screenshots
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_histogram_panel.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ovt-studio-screenshots
         "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_scripts_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
@@ -297,6 +303,19 @@ if(Python3_Interpreter_FOUND)
     set_tests_properties(gui_histogram_panel_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
     if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
       set_tests_properties(gui_histogram_panel_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+    endif()
+    # Playback at 1x (WI-1.470 part b): its own entry, and a skip is a failure where the test IPC exists, so it cannot pass
+    # by skipping (a missing decoder or IPC) as in #1402.
+    add_test(
+      NAME gui_playback_pytest
+      COMMAND
+        "${Python3_EXECUTABLE}" -m pytest -q -rs -p no:cacheprovider
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ovt-studio-screenshots
+        "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(gui_playback_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+    if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+      set_tests_properties(gui_playback_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
     endif()
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "

@@ -191,12 +191,15 @@ class Rules:
 class Counter:
     def __init__(self) -> None:
         self.echoed: list[str] = []
+        self.no_fields: list[str] = []  # boxes OVT decodes fields of and the oracle prints none for
         self.copied: list[str] = []  # golden boxes OVT lacks, filled in by an OVT `box` row
         self.differ: list[str] = []  # named by box path, for the reader of a failed test
 
 
 def align_fields(golden: Any, ovt: Any, where: str, rules: Rules, box: str, strict: bool, count: Counter) -> Any:
     """OVT's value spelled for the comparer: the intersection of object keys (§8.9.2 rule 3)."""
+    if isinstance(golden, dict) and not golden and not where:
+        return {}  # the oracle prints no fields for this box (QuickTime udta text atoms): nothing to compare
     if isinstance(golden, dict) and isinstance(ovt, dict):
         out: dict[str, Any] = {}
         for key, gval in golden.items():
@@ -248,6 +251,10 @@ def align_boxes(
             rec[key] = g[key] if key in g and rules.suppressed(path, key, o[key] != g[key]) else o[key]
             if key in g and rec[key] != g[key]:
                 count.differ.append(f"{path} {key}: golden {g[key]}, ovt {o[key]}")
+        if not g.get("fields") and o.get("fields") and not isinstance(o["fields"], dict):
+            # the oracle prints no fields and OVT has an entry list (QuickTime udta text atoms such as ©swr):
+            # nothing is compared, and the test says so
+            count.no_fields.append(path)
         rec["fields"] = align_fields(g.get("fields", {}), o.get("fields", {}), "", rules, path, strict, count)
         out.append(rec)
     extra = [{**b, "fields": {}} for b in by_path.values() if b["path"] not in golden_paths]
@@ -266,6 +273,10 @@ def cmd_boxes(args: argparse.Namespace) -> int:
     if count.differ:
         print(f"OVT differs from {args.oracle} in {len(count.differ)} place(s):", file=sys.stderr)
         for line in count.differ[: args.limit]:
+            print(f"  {line}", file=sys.stderr)
+    if count.no_fields:
+        print(f"{len(count.no_fields)} box(es) the oracle prints no fields for (fields not compared):", file=sys.stderr)
+        for line in count.no_fields[: args.limit]:
             print(f"  {line}", file=sys.stderr)
     if count.copied:
         print(

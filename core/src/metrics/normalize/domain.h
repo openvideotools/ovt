@@ -171,11 +171,28 @@ void write_resolved_display_model(nlohmann::json& resolved, const DisplayModel& 
   return domain != OVT_METRIC_DOMAIN_CODE_VALUE;
 }
 
-// Converts a 4:4:4 code-value picture with colour description `color` into `domain` (LinearLight, PU21 or ICtCp)
-// using the display model. The three float planes are written to `out` (resized), width·height samples each.
-// The EOTF is the one of `color.transfer`; the model supplies Lw, Lb and γ (§9.2.5, #1314).
-// OVT_E_UNSUPPORTED for ModelRGB (per model, §9.6.4) and for a matrix, transfer or (ICtCp) primaries the own kernels
-// do not cover; the pipeline's RGB plan avoids those.
+// ---- (g) model_rgb (eetf.cpp, model_rgb.cpp) ---------------------------------------------------------------
+
+// The BT.2390 EETF (ITU-R BT.2390 §5.4.1) from a source range [src_black, src_peak] to [dst_black, dst_peak] cd/m²,
+// in PQ code values: the PQ codes of the source range, and minLum, maxLum and KS = 1.5·maxLum − 0.5 normalised to it.
+struct Bt2390 {
+  double src_lo = 0.0, src_range = 1.0, min_lum = 0.0, max_lum = 1.0, ks = 1.0;
+};
+[[nodiscard]] Bt2390 bt2390_params(double src_black, double src_peak, double dst_black, double dst_peak) noexcept;
+// PQ code value in → PQ code value out. Inputs outside the source range are clipped to it.
+[[nodiscard]] double bt2390_eetf(double e, const Bt2390& p) noexcept;
+// R'G'B' ∈ [0, 1] (code_to_rgb_prime) of a stream with EOTF `eotf` and primaries 1 or 9 → model_rgb in place:
+// 255·E' of BT.709 R'G'B', rounded half up unless `round` is false (§9.2.5 g; the tests compare the pre-rounding
+// values). HDR (PQ, HLG) is tone-mapped by the BT.2390 EETF from the display model's [black_nits, peak_nits] to
+// [0, 100] cd/m² and re-encoded with the inverse BT.1886 (Lw = 100, Lb = 0).
+void model_rgb_planes(std::array<float*, 3> rgb, size_t n, Eotf eotf, uint8_t primaries, const DisplayModel& m,
+                      bool round = true) noexcept;
+
+// Converts a 4:4:4 code-value picture with colour description `color` into `domain` (LinearLight, PU21, ICtCp or
+// ModelRGB) using the display model. The three float planes are written to `out` (resized), width·height samples
+// each. The EOTF is the one of `color.transfer`; the model supplies Lw, Lb and γ (§9.2.5, #1314).
+// OVT_E_UNSUPPORTED for a matrix, transfer or (PU21, ICtCp, ModelRGB) primaries the own kernels do not cover; the
+// pipeline's RGB plan avoids those.
 [[nodiscard]] Result<void> convert_to_domain(const CodePlanes& in, const ovt_ColorDescription& color, uint8_t domain,
                                              const DisplayModel& model, std::array<std::vector<float>, 3>& out);
 

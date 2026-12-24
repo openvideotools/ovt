@@ -74,11 +74,6 @@ Result<void> convert_to_domain(const CodePlanes& in, const ovt_ColorDescription&
   if (domain == OVT_METRIC_DOMAIN_CODE_VALUE || domain > OVT_METRIC_DOMAIN_MODEL_RGB) {
     return R::error(OVT_E_INVALID_ARG, "convert_to_domain: not an RGB-like domain");
   }
-  if (domain == OVT_METRIC_DOMAIN_MODEL_RGB) {
-    return R::error(OVT_E_UNSUPPORTED,
-                    "working domain model_rgb is defined per model (\xc2\xa7"
-                    "9.6.4)");
-  }
   if (!in.float_rgb && in.planes == 3 && !own_ycbcr_matrix(in.matrix)) {
     return R::error(OVT_E_UNSUPPORTED, "working domain: matrix " + std::to_string(in.matrix) + " needs zimg first");
   }
@@ -99,6 +94,10 @@ Result<void> convert_to_domain(const CodePlanes& in, const ovt_ColorDescription&
     rgb.at(p) = out.at(p).data();
   }
   code_to_rgb_prime(in, rgb);
+  if (domain == OVT_METRIC_DOMAIN_MODEL_RGB) {  // (g): its own transfer handling, from R'G'B'
+    model_rgb_planes(rgb, n, *eotf, color.primaries, model);
+    return R::ok();
+  }
   apply_eotf(*eotf, model, rgb, n);
   if (to_2020) {  // (d): gamut conversion in linear light
     apply_matrix(bt709_to_bt2020(), rgb, n);

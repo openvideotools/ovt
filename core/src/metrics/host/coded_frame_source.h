@@ -34,10 +34,11 @@ namespace ovt::metrics {
 [[nodiscard]] Result<std::unique_ptr<FrameSource>> open_coded_frame_source(const std::string& path, int track,
                                                                            ovt_Job* cancel);
 
-// The source a MetricJob reads one input through. SPEC-ASSUMPTION(#1389): coded input only until WI-3.322 adds the
-// raw / Y4M source (looks_raw() then picks it here).
+// The source a MetricJob reads one input through: the raw / Y4M source of WI-3.322 when looks_raw(path) (with
+// `raw_format`, the JobSpec ref_raw_format / dist_raw_format string, empty = sidecar or heuristics), else the coded
+// source. `track` applies to coded files only.
 [[nodiscard]] Result<std::unique_ptr<FrameSource>> open_frame_source(const std::string& path, int track,
-                                                                     ovt_Job* cancel);
+                                                                     const std::string& raw_format, ovt_Job* cancel);
 
 }  // namespace ovt::metrics
 

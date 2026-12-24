@@ -287,6 +287,29 @@ TEST_CASE("WI-1.468: the decoder is reused and seeks only when the target is not
   CHECK(decoder.seeks() == 2);
 }
 
+TEST_CASE("WI-1.470: a decode a few pictures ahead steps over the pictures in between instead of seeking",
+          "[fast][gui][picture]") {
+  const Chain chain(fixture("hevc.mp4"));
+  ovt_Decoder* probe = nullptr;
+  if (ovt_decoder_open(chain.stream, 1, &probe) == OVT_E_UNSUPPORTED) {
+    SKIP("this build has no playback decoder for H.265");
+  }
+  ovt_decoder_close(probe);
+  CoreFrameDecoder decoder(chain.stream);
+  std::shared_ptr<PictureFrame> out;
+  QString error;
+  REQUIRE(decoder.decode(0, out, error) == OVT_OK);
+  CHECK(decoder.seeks() == 1);
+  // Playback that fell behind asks for display index 3 while the decoder is at 1: pictures 1 and 2 are released.
+  REQUIRE(decoder.decode(3, out, error) == OVT_OK);
+  REQUIRE(out != nullptr);
+  CHECK(out->picture.id.display_index() == 3);
+  CHECK(decoder.seeks() == 1);
+  REQUIRE(decoder.decode(4, out, error) == OVT_OK);  // and the next one is still sequential
+  CHECK(out->picture.id.display_index() == 4);
+  CHECK(decoder.seeks() == 1);
+}
+
 TEST_CASE("WI-1.468 AT2: 30 rapid steps keep one decode job in flight and show the last frame requested",
           "[fast][gui][picture]") {
   FeedFixture fx;

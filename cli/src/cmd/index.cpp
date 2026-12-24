@@ -45,6 +45,7 @@
 
 #include "app.h"
 #include "index/source_hash.h"
+#include "input_open.h"
 #include "output/fb_json.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
@@ -721,7 +722,7 @@ ovt_status open_input(const std::string& file, int track, Opened& in) {
   }
   in.file.reset(f);
   ovt_Container* c = nullptr;
-  if (const ovt_status st = ovt_container_open(in.file.get(), &c); st != OVT_OK) {
+  if (const ovt_status st = open_container(in.file.get(), &c); st != OVT_OK) {
     return st;
   }
   in.container.reset(c);
