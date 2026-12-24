@@ -177,7 +177,9 @@ TEST_CASE("WI-1.470 AT1: a fake clock presents every frame at its due tick with 
           "[fast][gui][playback][open]") {
   OpenFile f(container_clip("h264.mp4"));
   f.index()->set_display_order(false);  // playback is in display order whatever the Timeline shows
-  REQUIRE(f.navigator.goToPosition(0));
+  if (f.navigator.position() != 0) {    // a file opens on its first frame (WI-2.486c)
+    REQUIRE(f.navigator.goToPosition(0));
+  }
   CHECK_FALSE(f.playback.playing());
   f.playback.play();
   REQUIRE(f.playback.playing());
@@ -220,7 +222,9 @@ TEST_CASE("WI-1.470: the Picture feed behind playback shows every frame, and the
     shown.push_back(display);
     f.playback.framePresented(display);
   });
-  REQUIRE(f.navigator.goToPosition(0));
+  if (f.navigator.position() != 0) {  // a file opens on its first frame (WI-2.486c)
+    REQUIRE(f.navigator.goToPosition(0));
+  }
   REQUIRE(spin_until([&] { return !feed.loading(); }, 5s));
 
   f.playback.play();
@@ -259,7 +263,9 @@ TEST_CASE("WI-1.470: the Picture feed behind playback shows every frame, and the
 TEST_CASE("WI-1.470: a late tick skips to the frame due and the skipped frames count as dropped",
           "[fast][gui][playback][open]") {
   OpenFile f(container_clip("h264.mp4"));
-  REQUIRE(f.navigator.goToPosition(0));
+  if (f.navigator.position() != 0) {  // a file opens on its first frame (WI-2.486c)
+    REQUIRE(f.navigator.goToPosition(0));
+  }
   f.playback.play();
   const std::int64_t start = f.clock->now;
   const PlaybackSchedule schedule = f.playback.schedule();
@@ -280,7 +286,9 @@ TEST_CASE("WI-1.470: the wake-up after a frame is timed from the clock after the
   // Every panel's handler of the selection runs on the GUI thread inside selectFrame(): here one costs 30 ms of the
   // fake clock. The next wake-up must be the time left to the next frame's due time from then, not from before.
   OpenFile f(container_clip("h264.mp4"));
-  REQUIRE(f.navigator.goToPosition(0));
+  if (f.navigator.position() != 0) {  // a file opens on its first frame (WI-2.486c)
+    REQUIRE(f.navigator.goToPosition(0));
+  }
   const std::int64_t handler_cost = 30'000'000;
   QObject::connect(&f.selection, &SelectionModel::changed, &f.selection, [&](int) { f.clock->now += handler_cost; });
   f.playback.play();
@@ -310,7 +318,9 @@ TEST_CASE("WI-1.470: playback pauses on a step, a jump and when the file closes"
   const QSignalSpy playing_changed(&f.playback, &PlaybackController::playingChanged);
 
   SECTION("a step") {
-    REQUIRE(f.navigator.goToPosition(0));
+    if (f.navigator.position() != 0) {  // a file opens on its first frame (WI-2.486c)
+      REQUIRE(f.navigator.goToPosition(0));
+    }
     f.playback.play();
     REQUIRE(f.playback.playing());
     CHECK(f.navigator.navigate(QStringLiteral("navigate.next")));
@@ -318,14 +328,18 @@ TEST_CASE("WI-1.470: playback pauses on a step, a jump and when the file closes"
     CHECK(f.playback.lastStop() == PlaybackController::Stop::Navigation);
   }
   SECTION("a jump to a position") {
-    REQUIRE(f.navigator.goToPosition(0));
+    if (f.navigator.position() != 0) {  // a file opens on its first frame (WI-2.486c)
+      REQUIRE(f.navigator.goToPosition(0));
+    }
     f.playback.play();
     REQUIRE(f.navigator.goToPosition(7));
     CHECK_FALSE(f.playback.playing());
     CHECK(f.playback.lastStop() == PlaybackController::Stop::Navigation);
   }
   SECTION("closing the file") {
-    REQUIRE(f.navigator.goToPosition(0));
+    if (f.navigator.position() != 0) {  // a file opens on its first frame (WI-2.486c)
+      REQUIRE(f.navigator.goToPosition(0));
+    }
     f.playback.play();
     f.project.closeAll();
     CHECK_FALSE(f.playback.playing());
@@ -335,7 +349,9 @@ TEST_CASE("WI-1.470: playback pauses on a step, a jump and when the file closes"
     CHECK_FALSE(f.playback.playing());
   }
   SECTION("pause and toggle") {
-    REQUIRE(f.navigator.goToPosition(0));
+    if (f.navigator.position() != 0) {  // a file opens on its first frame (WI-2.486c)
+      REQUIRE(f.navigator.goToPosition(0));
+    }
     CHECK(f.playback.activate(QStringLiteral("navigate.playPause")));
     CHECK(f.playback.playing());
     CHECK_FALSE(f.playback.activate(QStringLiteral("navigate.next")));

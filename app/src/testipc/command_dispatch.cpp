@@ -338,17 +338,31 @@ QObject* CommandDispatch::findObject(const QString& name) const {
 }
 
 CommandDispatch::Outcome CommandDispatch::open(const QJsonArray& args) {
+  // SPEC-ASSUMPTION(#1493): `open <path> reference` opens the file as the project's reference file (compare slot B) and
+  // keeps the active file; chapter 14 §14.10.3 lists `open <path>` only. WI-2.486c's end-to-end test needs a B file.
   QString path;
-  if (args.size() != 1 || !stringArg(args, 0, &path)) {
-    return fail(QStringLiteral("usage: open <path>"));
+  QString role;
+  const bool bad_shape = args.isEmpty() || args.size() > 2 || !stringArg(args, 0, &path) ||
+                         (args.size() == 2 && (!stringArg(args, 1, &role) || role != QLatin1String("reference")));
+  if (bad_shape) {
+    return fail(QStringLiteral("usage: open <path> [reference]"));
   }
   QObject* project = singleton(QStringLiteral("Project"));
   if (project == nullptr) {
     return fail(QStringLiteral("the Project singleton is not available"));
   }
   const QString before = project->property("diagnosticCode").toString();
-  if (!QMetaObject::invokeMethod(project, "openFile", Q_ARG(QString, path))) {
+  const QString active = project->property("activeFile").toString();
+  const bool as_reference = role == QLatin1String("reference") && !active.isEmpty();
+  constexpr int kOpenAsReference = 1;  // Project::OpenAs::Reference
+  const bool opened =
+      as_reference ? QMetaObject::invokeMethod(project, "openAs", Q_ARG(QString, path), Q_ARG(int, kOpenAsReference))
+                   : QMetaObject::invokeMethod(project, "openFile", Q_ARG(QString, path));
+  if (!opened) {
     return fail(QStringLiteral("Project.openFile is not callable"));
+  }
+  if (as_reference) {
+    project->setProperty("activeFile", active);  // A stays the active file
   }
   QCoreApplication::processEvents();
   const QString code = project->property("diagnosticCode").toString();

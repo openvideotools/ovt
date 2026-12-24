@@ -56,9 +56,9 @@ def two_files(request: pytest.FixtureRequest) -> Iterator[Studio]:
     except IpcError as err:
         pytest.skip(f"ovt-studio does not serve the test IPC yet (WI-1.465): {err}")
     try:
-        studio.open(B_CLIP)  # opened first: the file opened last is the active one, so A = h264.mp4
-        studio.wait_idle()
         studio.open(A_CLIP)
+        studio.wait_idle()
+        studio.open(B_CLIP, "reference")  # B: the reference file; A stays the active file
         studio.wait_idle()
         if not studio.get("pictureController.hasPicture"):
             pytest.skip("no picture was decoded (the decoder path of WI-2.171 is not in this build)")

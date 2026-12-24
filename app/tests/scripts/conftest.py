@@ -86,8 +86,9 @@ class Studio:
     def __init__(self, ipc: IpcClient) -> None:
         self.ipc = ipc
 
-    def open(self, path: str | os.PathLike) -> Any:
-        return self.ipc.request("open", os.fspath(path))
+    def open(self, path: str | os.PathLike, role: str | None = None) -> Any:
+        """``open(path)``; ``open(path, "reference")`` opens it as the reference file (compare slot B), A stays active."""
+        return self.ipc.request("open", os.fspath(path), *([role] if role else []))
 
     def click(self, object_name: str, *where: int) -> Any:
         """``click("timeline", 37)`` (a row/frame index) or ``click("picture", 200, 120)`` (item-local x, y)."""

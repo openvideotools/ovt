@@ -241,7 +241,9 @@ void rap_moves(OpenFile& f, std::size_t min_raps) {
   const std::vector<int> raps = f.raps();
   REQUIRE(raps.size() >= min_raps);
   REQUIRE(f.navigator.available());
-  REQUIRE(f.navigator.goToPosition(0));
+  if (f.navigator.position() != 0) {  // a file opens on its first frame (WI-2.486c)
+    REQUIRE(f.navigator.goToPosition(0));
+  }
   CHECK(f.frame() == 0);
   std::size_t reached = 0;
   for (std::size_t i = 1; i < raps.size() && i <= 3; ++i) {
@@ -278,9 +280,9 @@ TEST_CASE("FrameNavigator: moves over a real .mp4 in both orders", "[fast][gui][
     }
     CHECK(f.navigator.position() == 0);
     const int first = f.frame();
-    CHECK(f.selection.origin() == QStringLiteral("navigator"));
     // →: the next frame in the current order, and the Selection's decode and display indices agree with the index.
     CHECK(f.navigator.navigate(QStringLiteral("navigate.next")));
+    CHECK(f.selection.origin() == QStringLiteral("navigator"));
     CHECK(f.navigator.position() == 1);
     CHECK(f.frame() == f.index()->decodeIndexAt(1));
     CHECK(f.selection.frame_display_index() == f.index()->displayIndexOf(f.frame()));
