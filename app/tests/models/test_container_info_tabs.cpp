@@ -193,7 +193,8 @@ fx::Bytes encrypted_file() {
   const std::string_view whole(reinterpret_cast<const char*>(file.data()), file.size());  // NOLINT(*-reinterpret-cast)
   const std::size_t at = whole.find("avc1", whole.find("stsd"));
   REQUIRE(at != std::string_view::npos);
-  std::copy_n("encv", 4, file.begin() + static_cast<std::ptrdiff_t>(at));
+  const std::string_view encv("encv");
+  std::copy(encv.begin(), encv.end(), file.begin() + static_cast<std::ptrdiff_t>(at));
   fx::Bytes pssh;
   pssh.insert(pssh.end(), kWidevine.begin(), kWidevine.end());
   fx::put32(pssh, 1);
