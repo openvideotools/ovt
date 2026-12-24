@@ -6,7 +6,6 @@
 # "no emitter yet" are raised nowhere in core/src, as DiagCode::CNT_x or "CNT-x" (diag_coverage_test.cpp checks both, #1318).
 
 # ISOBMFF reader: broken file still to add (WI-1.224 part c)
-CNT-0007
 CNT-3010
 CNT-6001
 CNT-6003
@@ -19,27 +18,7 @@ CNT-6007
 CNT-6008
 CNT-6015
 CNT-6010
-CNT-5001
-CNT-5003
-CNT-5004
-CNT-5005
-CNT-5006
-CNT-5007
-CNT-5008
-CNT-5010
-CNT-5011
-CNT-5012
-CNT-5021
-CNT-5022
-CNT-8011
-CNT-8012
-CNT-8013
-CNT-8014
-CNT-8001
-CNT-8002
-CNT-8003
-CNT-8004
-CNT-8005
+CNT-5022  # a DV-only entry (dvh1) also raises CNT-1013 until the registry lists it as hvcC's parent (#1437)
 CNT-7004
 CNT-7008
 CNT-7009
@@ -52,6 +31,9 @@ CNT-0901
 CNT-0902
 CNT-0903
 CNT-0904
+
+# lazy_test.cpp (WI-1.204): a header-only moof of the lazy walk, a state that the complete walk never reaches
+CNT-0007
 
 # unit_split_test.cpp (WI-1.231)
 CNT-9001
