@@ -64,6 +64,7 @@ target_sources(
           obu.cpp
           page_cache.cpp
           pix_fmt_grammar.cpp
+          raw_frames.cpp
           rawyuv.cpp
           unit_source.cpp
           virtual_file/fetcher.cpp

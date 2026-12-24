@@ -23,6 +23,7 @@ target_sources(
           align/spatial.cpp
           align/temporal.cpp
           host/c_api.cpp
+          host/frame_source.cpp
           host/metric_job.cpp
           host/plugin_registry.cpp
           jobspec_json.cpp
