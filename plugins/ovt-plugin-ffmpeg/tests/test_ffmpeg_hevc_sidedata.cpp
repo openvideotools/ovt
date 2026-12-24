@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -22,8 +23,12 @@
 #include <iterator>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
+
+#include <sys/mman.h>
+#include <unistd.h>
 
 #include "ovt/abi/analysis_decoder_v1.h"
 #include "ovt/cxx/analysis/decoder_plugin_registry.hpp"
@@ -284,6 +289,85 @@ std::string raw_text(const Grid& g, size_t i) {
   return s.str();
 }
 
+/// The cell that a stored CellGrid entry gives (plugin_grid's conversion).
+Cell cell_of(const RawCell& r) {
+  Cell c;
+  c.pred = r[0];
+  c.qp = r[1];
+  const std::array<size_t, 2> ref = {4, 7};
+  const std::array<size_t, 2> mx = {2, 5};
+  for (size_t l = 0; l < 2; ++l) {
+    c.pf.at(l) = r.at(ref.at(l)) >= 0 ? 1 : 0;
+    c.mv_x.at(l) = c.pf.at(l) != 0 ? r.at(mx.at(l)) / 4 : 0;
+    c.mv_y.at(l) = c.pf.at(l) != 0 ? r.at(mx.at(l) + 1) / 4 : 0;
+  }
+  return c;
+}
+
+/// #1427: where a grid's cell vector sits in memory and whether it still agrees with the raw copy written in the same
+/// loop: the address, the page size, the cells that disagree now and again 200 ms later, and every page of the vector
+/// that holds only zero bytes, with its residency (mincore).
+std::string memory_report(const Grid& g, const std::string& name) {
+  std::ostringstream s;
+  const auto page = static_cast<size_t>(::sysconf(_SC_PAGESIZE));
+  const auto base = reinterpret_cast<uintptr_t>(g.cells.data());  // NOLINT(*-reinterpret-cast)
+  const size_t bytes = g.cells.size() * sizeof(Cell);
+  s << name << " cells at 0x" << std::hex << base << std::dec << " (" << bytes << " bytes, " << sizeof(Cell)
+    << " per cell, offset " << base % page << " in a " << page << "-byte page)";
+  if (g.raw.size() == g.cells.size()) {
+    const auto disagree = [&g] {
+      size_t n = 0;
+      size_t first = SIZE_MAX;
+      for (size_t i = 0; i < g.cells.size(); ++i) {
+        if (!(g.cells[i] == cell_of(g.raw[i]))) {
+          first = std::min(first, i);
+          ++n;
+        }
+      }
+      return std::make_pair(n, first);
+    };
+    const auto now = disagree();
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    const auto later = disagree();
+    s << "; cells that disagree with the raw copy: " << now.first << ", 200 ms later " << later.first;
+    if (now.first != 0) {
+      s << " (first at cell " << now.second << ", byte offset " << now.second * sizeof(Cell) << ")";
+    }
+  }
+  const auto* p = reinterpret_cast<const unsigned char*>(g.cells.data());  // NOLINT(*-reinterpret-cast)
+  const uintptr_t first_page = base - (base % page);
+  size_t zero_pages = 0;
+  for (uintptr_t pg = first_page; pg < base + bytes; pg += page) {
+    const uintptr_t lo = std::max(pg, base);
+    const uintptr_t hi = std::min(pg + page, base + bytes);
+    if (hi - lo < page) {
+      continue;  // a partial page at either end
+    }
+    bool zero = true;
+    for (uintptr_t a = lo; a < hi && zero; ++a) {
+      zero = p[a - base] == 0;  // NOLINT(*-pointer-arithmetic)
+    }
+    if (!zero) {
+      continue;
+    }
+    ++zero_pages;
+#if defined(__APPLE__)
+    char vec = 0;
+#else
+    unsigned char vec = 0;
+#endif
+    // NOLINTNEXTLINE(*-reinterpret-cast,performance-no-int-to-ptr)
+    const int rc = ::mincore(reinterpret_cast<void*>(pg), page, &vec);
+    if (zero_pages <= 16) {
+      s << "\n  zero page at vector byte " << lo - base << " (cells " << (lo - base) / sizeof(Cell) << "-"
+        << (hi - base) / sizeof(Cell) - 1 << "), mincore "
+        << (rc == 0 ? std::to_string(static_cast<int>(vec)) : "failed");
+    }
+  }
+  s << "\n  " << zero_pages << " whole pages of " << name << " cells are all zero bytes";
+  return s.str();
+}
+
 /// #1427: every cell where two grids of one picture differ (up to 64 listed), with both values as compared and as
 /// stored, the bounding box of the differences, and whether a stored value carries a malloc scribble byte pattern
 /// (0xAA: memory never written, 0x55: memory already freed, with macOS MallocPreScribble / MallocScribble).
@@ -332,6 +416,9 @@ std::string grid_differences(const Grid& a, const std::string& a_name, const Gri
     s << ", luma box (" << x0 * 4 << "," << y0 * 4 << ")-(" << x1 * 4 + 3 << "," << y1 * 4 + 3 << ")";
   }
   s << (scribble ? "; a stored value matches a malloc scribble pattern (0xAA/0x55)" : "");
+  if (count != 0) {
+    s << "\n" << memory_report(a, a_name) << "\n" << memory_report(b, b_name);
+  }
   return s.str();
 }
 
