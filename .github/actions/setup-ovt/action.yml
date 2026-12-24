@@ -55,6 +55,13 @@ outputs:
 runs:
   using: composite
   steps:
+    # First, so that a full self-hosted disk fails the job here with "runner disk full: N GB free" rather than as a
+    # confusing error deep in configure, the build or a cache restore. Hosted runners start from a fresh image.
+    - name: Free disk space (self-hosted)
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: tools/ci/disk-guard.sh
+
     - name: GCC 13 packages cache (Linux)
       id: gcc13-cache
       # The PPA's .debs that tools/ci/install-gcc13.sh installed on main, so other runs need neither the PPA nor
@@ -74,6 +81,9 @@ runs:
         # GCC 13 is not in the ubuntu-22.04 archive (chapter 13 §13.1); the script takes it from the toolchain PPA,
         # like tools/bootstrap.sh prints for 22.04 hosts, and falls back to the PPA's files on Launchpad when the
         # PPA host is down (503s for hours on 2026-11-17).
+        # First, the fastest Ubuntu mirror: apt does not leave a slow one (azure.archive.ubuntu.com at 25 kB/s for an
+        # hour on 2026-12-23, up to 54 minutes of apt per job). Later apt-get calls of the job use the same list.
+        tools/ci/apt-mirror.sh
         tools/ci/install-gcc13.sh "${RUNNER_TEMP}/ovt-gcc13-debs"
         if [ -f "${RUNNER_TEMP}/ovt-gcc13-debs/complete" ]; then echo "gcc13-debs=complete" >> "$GITHUB_OUTPUT"; fi
         grep -v '^\s*#' tools/apt-packages.txt |
