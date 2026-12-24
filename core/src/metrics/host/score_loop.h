@@ -28,6 +28,8 @@
 
 namespace ovt::metrics {
 
+class SceneFeed;
+
 // One requested metric and what it produced.
 struct ScoredMetric {
   const MetricPlugin* plugin = nullptr;
@@ -48,9 +50,18 @@ struct ScoreInput {
   std::vector<std::pair<uint32_t, uint32_t>> pairs;
 };
 
+// Samples a raw input clamped to its declared bit depth (SourcePicture::clamped_samples), summed over the distinct
+// pictures the loop read (a picture paired twice counts once).
+struct ClampCounts {
+  uint64_t ref = 0;
+  uint64_t dist = 0;
+};
+
 struct ScoreCallbacks {
   std::function<bool()> cancelled;                              // polled before every pair; nullable
   std::function<void(uint32_t done, uint32_t total)> progress;  // after every pair; nullable
+  ClampCounts* clamped = nullptr;                               // filled when not null
+  SceneFeed* scenes = nullptr;  // fed the reference picture of every pair (the distorted one without a reference)
 };
 
 // Scores `in.pairs` for every entry of `metrics` (their `frames` and `sequence` are filled). Returns the pipeline

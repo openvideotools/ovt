@@ -8,13 +8,15 @@
 // run() walks Created → Probing → Aligning → Scoring → Pooling → Done, emitting a JobEvent per transition (and one
 // per scored pair in Scoring) and checking cancellation before every state and every pair (WI-3.300, WI-3.321):
 //  - Probing validates the request (NormalizationConfig resolved, every metric id registered, full-reference metrics
-//    given a reference) and opens both inputs through a FrameSource (coded_frame_source.h, software decoder);
-//  - Aligning runs the §9.3.1 offset search unless temporal.mode is fixed, then pairs the frames (§9.3.3, §9.3.4) and
-//    applies JobSpec.frames and subsample;
+//    given a reference) and opens both inputs through a FrameSource (coded_frame_source.h: the software decoder, or
+//    the raw / Y4M reader);
+//  - Aligning runs crop detection, the §9.3.1 offset search (with drift and per-GOP re-alignment) and the §9.3.2
+//    spatial search as configured (align_inputs.h), then pairs the frames (§9.3.3, §9.3.4) and applies JobSpec.frames
+//    and subsample;
 //  - Scoring is score_loop.h; Pooling fills the fixed §9.8.1 statistics and the MetricsResult fields.
-// A job without metrics opens nothing and ends in Done with no results. WI-3.321b adds the spatial search, drift and
-// per-GOP alignment, chunked parallel scoring and scene / frame-type groups; until then a configuration asking for
-// those fails with OVT_E_UNSUPPORTED rather than being ignored.
+// A job without metrics opens nothing and ends in Done with no results. WI-3.321c adds the chunked, parallel Scoring
+// (until then the Scoring event says that the job runs as one pass when more threads were asked for), the host-made
+// sequence scores and the per-pair map keys.
 
 #ifndef OVT_SRC_METRICS_HOST_METRIC_JOB_H
 #define OVT_SRC_METRICS_HOST_METRIC_JOB_H
@@ -38,6 +40,7 @@
 
 namespace ovt::metrics {
 
+struct ClampCounts;
 class FrameSource;
 class PluginRegistry;
 struct MetricPlugin;
@@ -79,7 +82,7 @@ struct JobEvent {
   uint32_t frames_done = 0;
   uint32_t frames_total = 0;
   double eta_seconds = -1.0;  // -1 = unknown
-  std::string message;        // empty, or the failure reason for Failed
+  std::string message;        // empty, the failure reason for Failed, or a note on the state (Scoring)
 };
 
 // The JobEvent as the C API's event_json (ovt/metrics.h): keys sorted, no whitespace.
@@ -153,6 +156,8 @@ class MetricJob {
   [[nodiscard]] ovt_status align(ovt_Job* cancel, nlohmann::json& resolved);
   [[nodiscard]] ovt_status plan_pairs(const NormalizeConfig& cfg);
   [[nodiscard]] ovt_status pair_with_reference(const NormalizeConfig& cfg);
+  void report_assumed_rate(const char* side, const FrameSource& src);
+  void report_clamped(const ClampCounts& counts);
   void add_diagnostic(ovt::fb::Severity severity, std::string code, std::string message);
   [[nodiscard]] static std::string engine_of(const MetricPlugin& plugin);
   void build_results(std::vector<ScoredMetric>& scored, std::optional<NormalizationPipeline>& pipeline,
@@ -176,6 +181,7 @@ class MetricJob {
   std::unique_ptr<FrameSource> ref_, dist_;
   std::unique_ptr<PairingPlan> plan_;
   std::vector<std::pair<uint32_t, uint32_t>> pairs_;
+  std::vector<std::unique_ptr<ovt::fb::SceneSegmentT>> scenes_;  // §9.8.2, filled after Scoring
   std::vector<std::unique_ptr<ovt::fb::DiagnosticT>> diagnostics_;
 };
 
