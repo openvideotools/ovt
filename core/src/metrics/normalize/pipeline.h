@@ -227,7 +227,8 @@ class NormalizationPipeline {
 
   // Steps 1-7 for one pair in `domain` (one of the requested domains). Every picture of a stream must have the
   // geometry of its first picture. CodeValue output is integer at the stream's subsampling; LinearLight, PU21 and
-  // ICtCp output is three float32 4:4:4 planes with display_peak_nits set. create() refuses ModelRGB until WI-3.303c.
+  // ICtCp output is three float32 4:4:4 planes with display_peak_nits set; ModelRGB output is BT.709 R'G'B' codes
+  // 0..255 as float32 (§9.2.5 g).
   [[nodiscard]] Result<void> normalize_pair(const PictureView& ref, const PictureView& dist, NormalizedFrame& ref_out,
                                             NormalizedFrame& dist_out,
                                             uint8_t domain = OVT_METRIC_DOMAIN_CODE_VALUE) const;

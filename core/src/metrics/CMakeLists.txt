@@ -43,9 +43,11 @@ target_sources(
           normalize/crop.cpp
           normalize/display_model.cpp
           normalize/domain.cpp
+          normalize/eetf.cpp
           normalize/frame_pairing.cpp
           normalize/ictcp.cpp
           normalize/matrices.cpp
+          normalize/model_rgb.cpp
           normalize/normalization_config.cpp
           normalize/pipeline.cpp
           normalize/pu21.cpp
