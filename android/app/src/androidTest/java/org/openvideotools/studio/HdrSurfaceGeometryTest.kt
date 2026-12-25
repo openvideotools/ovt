@@ -3,6 +3,7 @@
 
 package org.openvideotools.studio
 
+import android.app.Application
 import android.app.UiAutomation
 import android.graphics.Rect
 import android.os.SystemClock
@@ -12,13 +13,16 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
+import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
+import leakcanary.AppWatcher
 import leakcanary.DetectLeaksAfterTestSuccess
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -39,6 +43,19 @@ import kotlin.math.abs
 class HdrSurfaceGeometryTest {
     @get:Rule
     val leaks = DetectLeaksAfterTestSuccess()
+
+    // LeakCanary's auto-installer is a content provider of the test APK, so it starts in the test APK's own process and
+    // never in the app process the tests run in: without this the rule checks a watcher that watches nothing.
+    @Before
+    fun watchTheAppProcess() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            if (!AppWatcher.isInstalled) {
+                AppWatcher.manualInstall(ApplicationProvider.getApplicationContext<Application>())
+            }
+        }
+        assertTrue("LeakCanary watches the app process", AppWatcher.isInstalled)
+        Log.i("OVT", "OVT: LeakCanary AppWatcher installed in the app process")
+    }
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 

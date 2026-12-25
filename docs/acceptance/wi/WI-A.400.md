@@ -12,13 +12,8 @@ splitter narrows the area, the report follows each move), `test_popupOverThePict
 a popup, 1 after it closes). Rerun on 2026-12-25 after the merge of main (the skips need Qt 6.7, Qt Graphs or
 libovt-render):
 
-```console
-$ QT_QPA_PLATFORM=offscreen build/linux-x64-debug/app/tests/ovt_tests_app_qml
-PASS   : tst_main::AndroidShell::test_pictureSurfaceFollowsThePanel()
-PASS   : tst_main::AndroidShell::test_popupOverThePictureHidesTheSibling()
-PASS   : tst_main::AndroidShell::test_splitterDragMovesThePictureSurface()
-Totals: 288 passed, 0 failed, 13 skipped, 0 blacklisted
-```
+`QT_QPA_PLATFORM=offscreen build/linux-x64-debug/app/tests/ovt_tests_app_qml`: all three PASS; totals 288 passed,
+0 failed, 13 skipped.
 
 Emulator, `HdrSurfaceGeometryTest.surfaceFollowsThePanelOnEveryFrameDuringASplitterDrag`: 40 moves, one per frame. A
 Choreographer callback records each frame's reported area and laid-out `SurfaceView` bounds; every frame must match
@@ -33,10 +28,7 @@ Host, `android/app/src/test/cpp/test_surface_lifecycle.cpp` (`[wi-a.400]`): fake
 create/resize/destroy, the same window again, rotation then recreation, a new window without a destroy, a failed
 init and hide/show; after every step acquired − released == held ≤ 1, and zero at the end.
 
-```console
-$ build/linux-x64-debug/tests/android_hdr/ovt_tests_android_hdr
-All tests passed (112 assertions in 12 test cases)
-```
+`build/linux-x64-debug/tests/android_hdr/ovt_tests_android_hdr`: all tests passed (112 assertions in 12 test cases).
 
 Emulator, under LeakCanary `DetectLeaksAfterTestSuccess` (test-only, Apache-2.0):
 `rotationKeepsExactlyOneWindowAndAReadySurface` (`UiAutomation.setRotation`: held == 1, acquired − released == 1,
@@ -63,8 +55,13 @@ Mac Mini, API 36 arm64 AVD, `-gpu host`, 2560x1600 at density 320 (an x86_64 ima
   splitter (#862), which led to the per-frame resize above.
 - Run 3 (ae3b3b3): all 3 PASS. The resize ran 1459 → 1455 → 1451 … with every frame matching; rotation
   1598x1110 → 902x1413. Files: `/mnt/project-files/wiA400-pr854-ae3b3b3-*`.
+- Run 4 (1c1d87d, 2026-12-25): all 3 PASS; the resize ran 1433 → … → 1293 (×537) with every frame matching.
+  Two earlier attempts failed only because the emulator still had `enable_freeform_support=1` and
+  `force_resizable_activities=1` from `tools/android/freeform_resize.sh`; reset both before this test.
+  File: `/mnt/project-files/wi-a400-result.md`.
 
-The test APK's own process crashes in LeakCanary's file provider (`NoClassDefFoundError` for kotlin-stdlib, which AGP
-leaves out of the test APK); the tests run in the app process and are unaffected. A retained object fails a passing
-test under `DetectLeaksAfterTestSuccess`, so run 3 found no leak, but its files hold no `LeakCanary` lines: the
-`adb logcat -d -s LeakCanary` output of the next run is owed here.
+LeakCanary did not check runs 1 to 4 (still owed): `DetectLeaksAfterTestSuccess` asserts only on objects `AppWatcher`
+watches, and LeakCanary's installer is a provider of the test APK, so it starts in that APK's process (where it
+crashes: AGP leaves kotlin-stdlib out), never in the app process, which logged 0 `LeakCanary` lines. The test now
+installs `AppWatcher` in the app process and asserts it; the next run's `adb logcat -d -s LeakCanary` goes here.
+LeakCanary cannot see the native `ANativeWindow`; the reference counts above cover it.
