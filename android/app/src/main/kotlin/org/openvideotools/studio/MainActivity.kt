@@ -128,6 +128,10 @@ class MainActivity : AppCompatActivity() {
         private set
     private var finishWhenQtStarted = false
 
+    /** True once this Activity has created its QtQuickView (addQtView). */
+    internal val hasQtView: Boolean
+        get() = ::qtView.isInitialized
+
     /** Short identity of this instance for the #1464 diagnostic lines. */
     private val diagId: String
         get() = Integer.toHexString(System.identityHashCode(this))
@@ -358,7 +362,7 @@ class MainActivity : AppCompatActivity() {
     private fun addQtView(host: FrameLayout) {
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
-        if (logKeys) Log.i(TAG, "OVT: diag Qt view created id=$diagId ${OvtQtResume.describe(this)}")
+        if (logKeys) Log.i(TAG, "OVT: diag Qt view created id=$diagId ${OvtQtResume.describe()}")
         afterQtViewCreatedForTest?.invoke(this)
         // A status change after onDestroy finds the native QQuickView gone (SIGSEGV in rootObject()): drop it.
         view.setStatusChangeListener { status ->
@@ -645,12 +649,12 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         resumedInstance = java.lang.ref.WeakReference(this)
-        if (logKeys) Log.i(TAG, "OVT: diag onResume id=$diagId ${OvtQtResume.describe(this)}")
+        if (logKeys) Log.i(TAG, "OVT: diag onResume id=$diagId ${OvtQtResume.describe()}")
     }
 
     override fun onPause() {
         if (resumedInstance?.get() === this) resumedInstance = null
-        if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId ${OvtQtResume.describe(this)}")
+        if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId ${OvtQtResume.describe()}")
         super.onPause()
     }
 
@@ -666,7 +670,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        if (logKeys) Log.i(TAG, "OVT: diag onStop id=$diagId ${OvtQtResume.describe(this)}")
+        if (logKeys) Log.i(TAG, "OVT: diag onStop id=$diagId ${OvtQtResume.describe()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             headroomDisplay?.unregisterHdrSdrRatioChangedListener(headroomListener)
         }
@@ -676,8 +680,9 @@ class MainActivity : AppCompatActivity() {
         // onActivityStopped (inside super.onStop above). When a newer MainActivity has resumed already (a relaunch:
         // the new one resumes before the old one stops) that leaves Qt Suspended under a visible Activity for good: the
         // QML loads but its actions are parked, no status, blank UI. Put the state back to Active.
+        // Only when that Activity has its Qt view: one that has not created it yet sets Qt Active itself, from addQtView.
         val current = resumedInstance?.get()
-        if (!raceFixOff && current != null && current !== this) {
+        if (!raceFixOff && current != null && current !== this && current.hasQtView) {
             Log.i(TAG, "OVT: stopped while another MainActivity is resumed, Qt back to Active")
             OvtQtResume.activityAlreadyResumed()
         }
@@ -874,13 +879,13 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing) OvtSession.close()
         // Issue #614: keep Qt running when the Activity finishes (see isChangingConfigurations).
         keepQtAlive = isFinishing
-        if (logKeys) Log.i(TAG, "OVT: diag onDestroy before super id=$diagId ${OvtQtResume.describe(this)}")
+        if (logKeys) Log.i(TAG, "OVT: diag onDestroy before super id=$diagId ${OvtQtResume.describe()}")
         try {
             super.onDestroy()
         } finally {
             keepQtAlive = false
         }
-        if (logKeys) Log.i(TAG, "OVT: diag onDestroy after super id=$diagId ${OvtQtResume.describe(this)}")
+        if (logKeys) Log.i(TAG, "OVT: diag onDestroy after super id=$diagId ${OvtQtResume.describe()}")
     }
 
     /**

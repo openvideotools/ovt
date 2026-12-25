@@ -90,14 +90,14 @@ public final class OvtQtResume {
     }
 
     /**
-     * Describes Qt's process-wide state for a diagnostic line (#1464): the Activity Qt currently holds, the
-     * Activity's delegate, the application state and the ready flags. Call on any thread.
+     * Describes Qt's process-wide state for a diagnostic line (#1464): the Activity Qt currently holds, the application
+     * state and the ready flags. Free of side effects: it must not create a delegate (QtEmbeddedViewInterfaceFactory
+     * .create() builds one for an Activity that has none). Call on any thread.
      */
-    public static String describe(android.app.Activity activity) {
+    public static String describe() {
         QtNative.ApplicationStateDetails d = QtNative.getStateDetails();
         android.app.Activity held = QtNative.activity();
         return "qtActivity=" + (held == null ? "null" : Integer.toHexString(System.identityHashCode(held)))
-            + " delegate=" + Integer.toHexString(System.identityHashCode(QtEmbeddedViewInterfaceFactory.create(activity)))
             + " state=" + d.state + " started=" + d.isStarted + " nativeReady=" + d.nativePluginIntegrationReady;
     }
 
