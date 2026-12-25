@@ -68,9 +68,25 @@ struct MatroskaModel {
 // ClusterTimestamp + the block's relative timestamp (+ i x DefaultDuration for frame i of a laced block) in
 // TimestampScale ticks, `timescale = 1e9 / TimestampScale`. An unknown track yields an empty table. Throws
 // ovt::Cancelled when `cancel` is requested (checked per Cluster and every 64 Ki frames).
+// `block_pos`, when given, receives for each sample the file offset of the payload of the SimpleBlock / Block that
+// holds it (the position libavformat reports as `pkt->pos`; all frames of a laced block share it;
+// SPEC-ASSUMPTION(#1559)).
 [[nodiscard]] std::unique_ptr<fb::SampleTableT> build_sample_table(const io::RandomAccessFile& file,
                                                                    const WalkResult& walk, uint64_t track_number,
-                                                                   const jobs::Cancel& cancel);
+                                                                   const jobs::Cancel& cancel,
+                                                                   std::vector<uint64_t>* block_pos = nullptr);
+
+// Moves each decoded record of `model.codec_private` under its element in the walked tree of `walk`: the CodecPrivate
+// node for avcC / hvcC / av1C, the BlockAddIDExtraData node for dvcC / dvvC. `walk` must be the walk `model` was built
+// from. The moved `CodecPrivateTree::node` is null afterwards; a record whose element cannot be found stays in the
+// model. Under its element a node is the record itself: it starts at the record's first byte (`header_length` 0) and
+// the spans of its fields are relative to that start. A tree that went through this is no longer the plain WI-4.201
+// walk (its goldens compare the walk alone).
+// SPEC-ASSUMPTION(#1347): WI-4.202d is not in the spec yet; the attach point (the model merge, not the walker), the
+// rebasing into the element and "truncated records are not decoded" are the answers proposed on the issue.
+// `visited`, when given, receives the number of nodes of the Segment looked at (one pass: it does not grow with the
+// number of records).
+void attach_codec_private(WalkResult& walk, MatroskaModel& model, size_t* visited = nullptr);
 
 }  // namespace ovt::container::ebml
 

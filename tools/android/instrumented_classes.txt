@@ -1,0 +1,9 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Instrumentation test classes that the android-emulator-smoke job runs after smoke.sh (tools/android/instrumented.sh),
+# one fully qualified class per line. Only classes that pass on the CI emulator without setup belong here: not
+# StateRestoreTest (needs "Don't keep activities" and a reboot), not CodecPackSiblingInstrumentedTest (needs a sibling APK).
+# A new class that should gate CI is one more line here.
+org.openvideotools.studio.BackHandlingTest
+org.openvideotools.studio.StartupRecreationTest
+org.openvideotools.studio.AnalysisPluginTest

@@ -270,6 +270,50 @@ TEST_CASE("WI-3.321 AT1: PSNR of a coded pair through MetricJob equals the kerne
   CHECK(last_done == kFrames);
 }
 
+// #1537: an Annex B H.264 stream without VUI timing gets the index's 1/1 frame-count base (§6.2.6, SYN-GEN-0104).
+// That base is not a rate: the source must say its rate is assumed rather than report 1 fps.
+TEST_CASE("Coded source: an Annex B stream in the index's frame-count time base has an assumed 25 fps (#1537)",
+          "[metrics][job][fast]") {
+  auto annexb = ovt::metrics::open_coded_frame_source(fixture("dist_h264_notiming.264"), -1, nullptr);
+  REQUIRE(annexb);
+  const ovt::metrics::FrameSourceInfo& info = annexb.value()->info();
+  CHECK(info.rate_assumed);
+  CHECK(info.frame_count == kFrames);
+  CHECK(static_cast<double>(info.fps_num) / info.fps_den == Catch::Approx(25.0));
+  auto t = annexb.value()->timing();
+  REQUIRE(t);
+  REQUIRE(t.value().pts_seconds.size() == kFrames);
+  for (size_t k = 0; k < kFrames; ++k) {
+    CAPTURE(k);
+    CHECK(t.value().pts_seconds[k] == Catch::Approx(static_cast<double>(k) / 25.0));
+  }
+  // The same frames in MP4 carry container timing, which is real.
+  auto mp4 = ovt::metrics::open_coded_frame_source(fixture("dist_h264.mp4"), -1, nullptr);
+  REQUIRE(mp4);
+  CHECK_FALSE(mp4.value()->info().rate_assumed);
+}
+
+TEST_CASE("MetricJob pairs an MP4 reference with the same frames as Annex B by index (#1537)",
+          "[metrics][job][run][fast]") {
+  Fixture f;
+  auto mp4 = f.make(pair_spec("psnr"));
+  REQUIRE(mp4->run(nullptr) == OVT_OK);
+  JobSpec spec = pair_spec("psnr");
+  spec.dist_path = fixture("dist_h264_notiming.264");
+  Fixture g;
+  auto annexb = g.make(spec);
+  REQUIRE(annexb->run(nullptr) == OVT_OK);
+  const ovt::fb::MetricsResultT& a = mp4->results().front();
+  const ovt::fb::MetricsResultT& b = annexb->results().front();
+  REQUIRE(b.frames.size() == kFrames);  // timed at 1 fps against 25 fps, timestamp matching paired only 2 frames
+  CHECK(b.frames_total == kFrames);
+  for (size_t k = 0; k < kFrames; ++k) {
+    CAPTURE(k);
+    CHECK(b.frames[k]->frame->display_index() == static_cast<int32_t>(k));
+    CHECK(b.frames[k]->values == a.frames[k]->values);
+  }
+}
+
 TEST_CASE("MetricJob honours frames, subsample and a fixed offset", "[metrics][job][run][fast]") {
   Fixture f;
   JobSpec spec = pair_spec("psnr");
@@ -655,6 +699,11 @@ void check_same(const std::vector<double>& a, const std::vector<double>& b) {
 
 void check_same(const ovt::fb::FrameScoreT& a, const ovt::fb::FrameScoreT& b, bool map_ids = true) {
   check_same(a.values, b.values);
+  REQUIRE((a.ref_frame == nullptr) == (b.ref_frame == nullptr));
+  if (a.ref_frame) {
+    CHECK(a.ref_frame->decode_index() == b.ref_frame->decode_index());
+    CHECK(a.ref_frame->display_index() == b.ref_frame->display_index());
+  }
   if (map_ids) {
     CHECK(a.map_blob_id == b.map_blob_id);
   }
@@ -795,6 +844,12 @@ TEST_CASE("WI-3.321c: two pairs that repeat a distorted frame keep two maps, als
   CHECK(r.frames[239]->frame->display_index() == 80);
   CHECK(r.frames[240]->frame->display_index() == 80);
   CHECK(r.frames[241]->frame->display_index() == 80);
+  // FrameScore.ref_frame (#1394): frames[] follows the reference, one entry per reference frame, while `frame` repeats.
+  for (size_t k = 0; k < r.frames.size(); ++k) {
+    CAPTURE(k);
+    REQUIRE(r.frames[k]->ref_frame);
+    CHECK(r.frames[k]->ref_frame->display_index() == static_cast<int32_t>(k));
+  }
   // One map per reference frame, keyed by the reference display index.
   const std::array<std::string, 3> keys = {"psnr/y/000239/16", "psnr/y/000240/16", "psnr/y/000241/16"};
   for (size_t k = 0; k < keys.size(); ++k) {
@@ -1004,6 +1059,57 @@ TEST_CASE("WI-3.321d: a no-reference job's normalization_config has no alignment
   CHECK(r.normalization_config->alignment == ovt::fb::AlignmentMode::NoAlignment);
   CHECK(r.reference_source_hash.empty());
   CHECK(r.distorted_source_hash.size() == 32);
+}
+
+TEST_CASE("WI-3.321g: frames carry their reference picture and the result carries the sequence score",
+          "[metrics][job][run][fast]") {
+  Fixture f;
+  auto job = f.make(pair_spec("psnr"));
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  REQUIRE(r.frames.size() == kFrames);
+  // The reference's own ids, in display order: the fixture has B-frames, so decode and display order differ.
+  auto ref = ovt::metrics::open_coded_frame_source(fixture("ref_h264.mp4"), -1, nullptr);
+  REQUIRE(ref);
+  bool decode_differs = false;
+  for (uint32_t k = 0; k < kFrames; ++k) {
+    CAPTURE(k);
+    auto pic = ref.value()->picture(k);
+    REQUIRE(pic);
+    const auto& fs = *r.frames[k];
+    REQUIRE(fs.ref_frame);
+    CHECK(fs.ref_frame->display_index() == static_cast<int32_t>(k));  // ordered by the reference display index
+    CHECK(fs.ref_frame->decode_index() == pic.value().id.decode_index);
+    decode_differs = decode_differs || fs.ref_frame->decode_index() != fs.ref_frame->display_index();
+  }
+  CHECK(decode_differs);
+  // MetricsResult.sequence is the finish() score (APSNR here), without `frame` or `ref_frame`.
+  REQUIRE(r.sequence);
+  REQUIRE(job->sequence_scores().front());
+  CHECK(r.sequence->values == job->sequence_scores().front()->values);
+  CHECK(r.sequence->values.size() == 4);
+  CHECK_FALSE(r.sequence->frame);
+  CHECK_FALSE(r.sequence->ref_frame);
+}
+
+TEST_CASE("WI-3.321g: a no-reference job leaves ref_frame absent", "[metrics][job][run][fast]") {
+  const TempInput dist(".yuv", yuv420(4, 60));
+  Fixture f;
+  JobSpec spec;
+  spec.dist_path = dist.path();
+  spec.dist_raw_format = "16x16:yuv420p:25";
+  spec.metrics.push_back({"si_ti", "{}"});
+  auto job = f.make(spec);
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  REQUIRE(r.frames.size() == 4);
+  for (size_t k = 0; k < r.frames.size(); ++k) {
+    CAPTURE(k);
+    CHECK(r.frames[k]->frame->display_index() == static_cast<int32_t>(k));
+    CHECK_FALSE(r.frames[k]->ref_frame);
+  }
+  REQUIRE(r.sequence);  // si_ti's sequence score, combined by the host
+  CHECK_FALSE(r.sequence->frame);
 }
 
 TEST_CASE("WI-3.321 AT3: a cancel during Scoring ends Cancelled within 50 ms of a frame", "[metrics][job][run][fast]") {

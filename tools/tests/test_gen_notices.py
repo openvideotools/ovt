@@ -276,3 +276,27 @@ def test_system_zlib_and_qt_texts(tree: dict, tmp_path: Path) -> None:
     text = out.read_text()
     assert "Jean-loup Gailly and Mark Adler" in text and "zstd BSD" in text
     assert text.count("### Qt6::") == 1  # one component, one copy of the text
+
+
+def test_key_of_curl_and_openssl_use_the_vcpkg_port_names() -> None:
+    """The Mini run of WI-0.060 stopped on E-NOTICE-MISSING CURL::libcurl, OpenSSL::Crypto, OpenSSL::SSL: vcpkg's
+    curl[ssl] links OpenSSL on macOS too, and the ports' share/<port>/copyright files are named curl and openssl."""
+    assert gn.key_of("CURL::libcurl") == "curl"
+    assert gn.key_of("OpenSSL::SSL") == "openssl"
+    assert gn.key_of("OpenSSL::Crypto") == "openssl"
+    assert gn.key_of("ZLIB::ZLIB") == "zlib"
+
+
+def test_curl_and_openssl_texts_come_from_the_vcpkg_share(tree: dict, tmp_path: Path) -> None:
+    report = json.loads((tree["root"] / "report.json").read_text())
+    for name, lic in (("CURL::libcurl", "curl"), ("OpenSSL::SSL", "Apache-2.0"), ("OpenSSL::Crypto", "Apache-2.0")):
+        report["inventory"].append(entry(name, "", lic, ["ovt_core"]))
+    (tree["root"] / "report.json").write_text(json.dumps(report))
+    for port, text in (("curl", "curl COPYING"), ("openssl", "OpenSSL LICENSE")):
+        (tmp_path / "share" / port).mkdir(parents=True)
+        (tmp_path / "share" / port / "copyright").write_text(text + "\n")
+    out = tmp_path / "N.md"
+    code, err = run(tree, out, "--vcpkg-share", str(tmp_path / "share"))
+    assert code == 0, err
+    body = out.read_text()
+    assert "curl COPYING" in body and "OpenSSL LICENSE" in body

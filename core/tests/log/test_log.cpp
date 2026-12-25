@@ -159,3 +159,46 @@ TEST_CASE("ovt_status_string", "[log][fast]") {
   CHECK(std::string(ovt_status_string(OVT_E_CANCELLED)) == "OVT_E_CANCELLED");
   CHECK(std::string(ovt_status_string(OVT_E_INTERNAL)) == "OVT_E_INTERNAL");
 }
+
+// WI-1.513 (#1362) acceptance test 5: ovt_log_write reaches the installed C logger exactly as the core's own lines.
+TEST_CASE("ovt_log_write AT5 (WI-1.513): one line through the installed logger, nothing below the threshold",
+          "[log][fast]") {
+  int user = 0;
+  g_c_lines.clear();
+  ovt_set_logger(&c_logger, &user);
+  ovt_log_write(OVT_LOG_WARN, "render", "RND-0001", "x");
+  ovt_log_write(OVT_LOG_INFO, "render", nullptr, "below the default threshold");  // Warn is the default
+  REQUIRE(g_c_lines.size() == 1);
+  CHECK(g_c_lines[0] == CLine{OVT_LOG_WARN, "render", "[RND-0001] x", &user});
+  // The same words through the core's own path give the same callback arguments.
+  g_c_lines.clear();
+  OVT_LOG_CODE(Level::Warn, "render", "RND-0001", "x");
+  REQUIRE(g_c_lines.size() == 1);
+  CHECK(g_c_lines[0] == CLine{OVT_LOG_WARN, "render", "[RND-0001] x", &user});
+  ovt_set_logger(nullptr, nullptr);
+}
+
+TEST_CASE("ovt_log_write AT5 (WI-1.513): no code, NULL arguments, clamped levels, no logger", "[log][fast]") {
+  int user = 0;
+  g_c_lines.clear();
+  ovt_set_logger(&c_logger, &user);
+  // No code: no bracket prefix; NULL module or message: dropped, no crash; the level clamps to 0..6.
+  ovt_log_write(OVT_LOG_ERROR, "render", "", "plain");
+  ovt_log_write(OVT_LOG_ERROR, nullptr, "RND-0002", "no module");
+  ovt_log_write(OVT_LOG_ERROR, "render", "RND-0002", nullptr);
+  ovt_log_write(99, "render", nullptr, "clamped to Off: dropped");
+  ovt_log_write(-5, "render", nullptr, "clamped to Trace: below Warn");
+  REQUIRE(g_c_lines.size() == 1);
+  CHECK(g_c_lines[0] == CLine{OVT_LOG_ERROR, "render", "plain", &user});
+  // Lowering the threshold lets the Info line through; without a logger nothing is delivered.
+  ovt_set_log_level(OVT_LOG_INFO);
+  g_c_lines.clear();
+  ovt_log_write(OVT_LOG_INFO, "render", nullptr, "now shown");
+  REQUIRE(g_c_lines.size() == 1);
+  CHECK(g_c_lines[0].msg == "now shown");
+  ovt_set_logger(nullptr, nullptr);
+  ovt_set_log_level(OVT_LOG_WARN);
+  g_c_lines.clear();
+  ovt_log_write(OVT_LOG_FATAL, "render", "RND-0003", "silent");
+  CHECK(g_c_lines.empty());
+}

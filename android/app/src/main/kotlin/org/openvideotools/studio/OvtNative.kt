@@ -9,8 +9,8 @@ import android.view.Surface
  * Kotlin side of the JNI glue `android/app/src/main/cpp/ovt_jni.cpp` (chapter 13 §13.4.4). The native functions
  * are registered with RegisterNatives from JNI_OnLoad of libovt_jni.so; they are internal to the app and not part
  * of the C API of chapter 12. WI-0.050 added `ovt_jni_version`, WI-0.051 the file entry points and WI-0.052 the
- * surface, headroom and display entry points and WI-0.053 the plugin entry points; the lifecycle entry points are not
- * here yet.
+ * surface, headroom and display entry points, WI-0.053 the plugin entry points and #1624 the analysis probe; the
+ * lifecycle entry points are not here yet.
  */
 object OvtNative {
     init {
@@ -99,4 +99,17 @@ object OvtNative {
      */
     @JvmStatic
     external fun pluginsList(): ByteArray?
+
+    /**
+     * `ovt_jni_analysis_probe`: analyses decode index [decodeIndex] of track [trackIndex] of [session] with the
+     * codec's default analysis plugin (the path of the app's analysis band) and returns
+     * `{"plugin":"<id>","codec":<n>,"decode_index":<n>,"blocks":<n>,"leaf_blocks":<n>,"cells":<n>,"mvs":<n>}`, or
+     * `{"error":"<step>: <status>","last_error":{...}}`. Null only when memory runs out. Used by AnalysisPluginTest.
+     */
+    @JvmStatic
+    external fun analysisProbe(
+        session: Long,
+        trackIndex: Int,
+        decodeIndex: Int,
+    ): String?
 }

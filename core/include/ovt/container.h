@@ -87,6 +87,22 @@ OVT_API ovt_status ovt_container_encryption(ovt_Container* container, int track_
 /** HdrMetadata FlatBuffer; @p job and @p out_color may be NULL; *@p out is caller-owned. */
 OVT_API ovt_status ovt_container_hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job, ovt_Buffer* out,
                                               ovt_ColorDescription* out_color) OVT_NOEXCEPT;
+/**
+ * EditList FlatBuffer of one track (chapter 08 §8.4.2): the resolved presentation timeline with per-segment sample
+ * ranges. OVT_OK for a track without `elst`: its list holds the one implicit normal segment of §8.4.2 step 1 (media
+ * time 0, rate 1, `implied_start_offset` 0). Needs the sample table, so it
+ * takes a job like ovt_container_fragments(); @p job may be NULL. OVT_E_INVALID_ARG for NULL or a bad track;
+ * OVT_E_UNSUPPORTED for a format without edit lists; OVT_E_CANCELLED, OVT_E_NOMEM, OVT_E_IO as the siblings.
+ * *@p out is caller-owned (chapter 12 §12.3.7, WI-4.216b, #1304).
+ */
+OVT_API ovt_status ovt_container_edit_list(ovt_Container* container, int track_index, ovt_Job* job,
+                                           ovt_Buffer* out) OVT_NOEXCEPT;
+/**
+ * TsTiming FlatBuffer (chapter 06 §6.4; MPEG-TS only): the PCR points of `pcr_pid`, one TsPtsPoint per PES and the
+ * bitrate per PID. OVT_E_UNSUPPORTED for every other format; @p job may be NULL; *@p out is caller-owned
+ * (chapter 12 §12.3.7, WI-4.216b, #1304).
+ */
+OVT_API ovt_status ovt_container_ts_timing(ovt_Container* container, ovt_Job* job, ovt_Buffer* out) OVT_NOEXCEPT;
 /** Phase 4 (WI-4.213): HEIF/AVIF items. *@p out is a ContainerRoot FlatBuffer that carries only `items` (the ItemInfo
  *  table; empty for an ISOBMFF file without HEIF items); OVT_E_UNSUPPORTED for other formats. Caller-owned. */
 OVT_API ovt_status ovt_container_items(ovt_Container* container, ovt_Buffer* out) OVT_NOEXCEPT;

@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -200,6 +201,7 @@ struct Block {
   uint64_t track = 0;
   int64_t ts = 0;  // Cluster timestamp + the block's relative timestamp
   uint64_t element_offset = 0;
+  uint64_t payload_pos = 0;         // first byte of the SimpleBlock / Block payload: libavformat's `pkt->pos` (#1559)
   uint64_t duration = 0;            // BlockDuration, 0 = none
   bool keyframe = false;            // SimpleBlock flag, or a BlockGroup without ReferenceBlock
   std::vector<Addition> additions;  // BlockMore elements of a BlockGroup's BlockAdditions
@@ -349,6 +351,7 @@ void add_blocks(const io::RandomAccessFile& file, const Node& n, int64_t cluster
       }
     }
   }
+  b.payload_pos = payload_begin(*data);
   if (!parse_block(file, payload_begin(*data), payload_size(*data), b)) {
     return;
   }
@@ -404,10 +407,17 @@ std::string fourcc_text(uint64_t v) {
   return s;
 }
 
+// The walk reported the element as extending past its parent or the end of the file (CNT-EBML-0003): its payload is
+// cut, so a configuration record read from it would be partial.
+bool is_truncated(const Node& n) {
+  return std::ranges::any_of(n.diagnostics, [](const auto& d) { return d->code == "CNT-EBML-0003"; });
+}
+
 struct DolbyConfig {
   std::string fourcc;
   uint64_t mapping_offset = 0;
   uint64_t record_begin = 0;  // file offset of the first byte of the record (BlockAddIDExtraData payload)
+  bool truncated = false;     // the BlockAddIDExtraData element extends past its parent or the file (CNT-EBML-0003)
   uint8_t profile = 0;
   uint8_t level = 0;
   bool rpu = false;
@@ -437,6 +447,7 @@ std::optional<DolbyConfig> dolby_config(const io::RandomAccessFile& file, const 
     c.fourcc = type;
     c.mapping_offset = abs_offset(*m);
     c.record_begin = payload_begin(*extra);
+    c.truncated = is_truncated(*extra);
     c.profile = static_cast<uint8_t>(c.record[2] >> 1U);
     c.level = static_cast<uint8_t>(((c.record[2] & 1U) << 5U) | (c.record[3] >> 3U));
     c.rpu = ((c.record[3] >> 2U) & 1U) != 0;
@@ -803,6 +814,8 @@ std::unique_ptr<fb::TrackInfoT> build_track(const io::RandomAccessFile& file, co
 // CodecID) and the Dolby Vision BlockAddIDExtraData (§8.6.7, WI-4.202c).
 void decode_records(const io::RandomAccessFile& file, const Node& entry, const fb::TrackInfoT& track,
                     std::vector<CodecPrivateTree>& out) {
+  // A record from a truncated element is not decoded: the walk already reported CNT-EBML-0003 on the element, and
+  // partial fields must not look like a complete record.
   const auto add = [&](std::string_view fourcc, const Bytes& bytes, uint64_t begin) {
     if (auto node = decode_codec_private(fourcc, bytes, begin); node != nullptr) {
       out.push_back({track.track_id, std::string(fourcc), std::move(node)});
@@ -810,11 +823,11 @@ void decode_records(const io::RandomAccessFile& file, const Node& entry, const f
   };
   if (const Node* cp = child(entry, "CodecPrivate"); cp != nullptr) {
     const std::string fourcc = config_fourcc(track.codec);
-    if (!fourcc.empty()) {
+    if (!fourcc.empty() && !is_truncated(*cp)) {
       add(fourcc, payload_bytes(file, *cp), payload_begin(*cp));
     }
   }
-  if (const std::optional<DolbyConfig> dv = dolby_config(file, entry); dv) {
+  if (const std::optional<DolbyConfig> dv = dolby_config(file, entry); dv && !dv->truncated) {
     add(dv->fourcc, dv->record, dv->record_begin);
   }
 }
@@ -950,7 +963,8 @@ std::set<CueKey> cued_blocks(const Node& segment) {
 }
 
 // Appends the frames of `b` to `t`; false once the table is full.
-bool append_frames(fb::SampleTableT& t, const Block& b, bool sync, uint64_t default_ticks) {
+bool append_frames(fb::SampleTableT& t, const Block& b, bool sync, uint64_t default_ticks,
+                   std::vector<uint64_t>* block_pos) {
   const uint64_t per_frame = b.duration != 0 ? b.duration / b.frames.size() : default_ticks;
   for (size_t i = 0; i < b.frames.size(); ++i) {
     if (t.count >= kMaxSamples) {
@@ -963,6 +977,9 @@ bool append_frames(fb::SampleTableT& t, const Block& b, bool sync, uint64_t defa
     t.cts_offset.push_back(0);
     t.duration.push_back(static_cast<uint32_t>(std::min<uint64_t>(per_frame, std::numeric_limits<uint32_t>::max())));
     t.offset.push_back(b.frames[i].offset);
+    if (block_pos != nullptr) {
+      block_pos->push_back(b.payload_pos);
+    }
     t.size.push_back(b.frames[i].size);
     t.is_sync.push_back(sync);
     t.sample_description_index.push_back(1);
@@ -1008,7 +1025,11 @@ MatroskaModel build_matroska_model(const io::RandomAccessFile& file, const WalkR
 }
 
 std::unique_ptr<fb::SampleTableT> build_sample_table(const io::RandomAccessFile& file, const WalkResult& walk,
-                                                     uint64_t track_number, const jobs::Cancel& cancel) {
+                                                     uint64_t track_number, const jobs::Cancel& cancel,
+                                                     std::vector<uint64_t>* block_pos) {
+  if (block_pos != nullptr) {
+    block_pos->clear();
+  }
   auto t = std::make_unique<fb::SampleTableT>();
   const Node* segment = first_segment(walk);
   const uint64_t scale = timestamp_scale(segment);
@@ -1032,12 +1053,104 @@ std::unique_ptr<fb::SampleTableT> build_sample_table(const io::RandomAccessFile&
         continue;
       }
       const bool sync = b.keyframe || cued.contains({track_number, cb.offset, b.element_offset - cb.payload_start});
-      if (!append_frames(*t, b, sync, default_ticks)) {
+      if (!append_frames(*t, b, sync, default_ticks, block_pos)) {
         return t;
       }
     }
   }
   return t;
+}
+
+namespace {
+
+// Every CodecPrivate and BlockAddIDExtraData node below `root`, keyed by (is Dolby, payload offset), found in one pass
+// (iterative, so a deep tree cannot exhaust the stack): O(N) in the nodes of the Segment, whatever the number of
+// records. `visited` counts the nodes looked at.
+using HolderMap = std::map<std::pair<bool, uint64_t>, Node*>;
+HolderMap index_holders(Node& root, size_t* visited) {
+  HolderMap out;
+  std::vector<Node*> stack{&root};
+  while (!stack.empty()) {
+    Node* n = stack.back();
+    stack.pop_back();
+    if (visited != nullptr) {
+      ++*visited;
+    }
+    const bool dolby = n->description == "BlockAddIDExtraData";
+    if ((dolby || n->description == "CodecPrivate") && n->file_span) {
+      out.try_emplace({dolby, n->file_span->offset() + n->header_length}, n);
+    }
+    for (auto& c : n->children) {
+      stack.push_back(c.get());
+    }
+  }
+  return out;
+}
+
+// The decoded node stands for a box with an 8-byte header that is not in the file. Under its element the node is the
+// record itself: it starts at the first byte of the record with no header (header_length 0), so it lies inside its
+// parent, and the spans of its own fields and diagnostics (relative to its start) lose the 64 header bits.
+void rebase_to_record(fb::BoxNodeT& node) {
+  constexpr uint64_t kHeaderBits = 64;
+  if (!node.file_span || node.file_span->length() < 8) {
+    return;
+  }
+  node.file_span = std::make_unique<fb::ByteSpan>(node.file_span->offset() + 8, node.file_span->length() - 8);
+  node.header_length = 0;
+  // A span that starts inside the synthetic header describes the header, not the record: it is clamped to the start
+  // of the record (offset 0) and keeps only the part that lies in the record.
+  const auto move_span = [](const std::unique_ptr<fb::BitSpan>& span) {
+    const uint64_t begin = span->bit_offset();
+    const uint64_t end = begin + span->bit_length();
+    const uint64_t new_end = end > kHeaderBits ? end - kHeaderBits : 0;
+    const uint64_t new_begin = begin >= kHeaderBits ? begin - kHeaderBits : 0;
+    return std::make_unique<fb::BitSpan>(static_cast<uint32_t>(new_begin), static_cast<uint32_t>(new_end - new_begin));
+  };
+  const auto move_field = [&](auto& self, fb::FieldT& f) -> void {  // NOLINT(misc-no-recursion)
+    if (f.span) {
+      f.span = move_span(f.span);
+    }
+    for (auto& c : f.children) {
+      self(self, *c);
+    }
+  };
+  for (auto& f : node.fields) {
+    move_field(move_field, *f);
+  }
+  for (auto& d : node.diagnostics) {
+    if (d->span) {
+      d->span = move_span(d->span);
+    }
+  }
+}
+
+}  // namespace
+
+void attach_codec_private(WalkResult& walk, MatroskaModel& model, size_t* visited) {
+  Node* segment = nullptr;
+  for (auto& n : walk.top_level) {
+    if (n->description == "Segment") {
+      segment = n.get();
+      break;
+    }
+  }
+  if (segment == nullptr) {
+    return;
+  }
+  HolderMap holders = index_holders(*segment, visited);
+  for (CodecPrivateTree& t : model.codec_private) {
+    if (!t.node || !t.node->file_span) {
+      continue;
+    }
+    // The decoded node starts 8 bytes (the synthetic box header) before the record.
+    const uint64_t record_at = t.node->file_span->offset() + 8;
+    const bool dolby = t.fourcc == "dvcC" || t.fourcc == "dvvC" || t.fourcc == "dvwC";
+    const auto it = holders.find({dolby, record_at});
+    if (it != holders.end()) {
+      rebase_to_record(*t.node);
+      it->second->children.push_back(std::move(t.node));
+    }
+  }
 }
 
 }  // namespace ovt::container::ebml

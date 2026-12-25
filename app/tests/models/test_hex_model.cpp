@@ -302,6 +302,44 @@ TEST_CASE("Hex reverse lookup: byte → unit and the deepest field", "[fast][gui
   REQUIRE(selection.byte_length() == 3);
 }
 
+// The rule for a byte that holds several fields (#1548 review G1): a click resolves the byte through its first bit
+// (the MSB, bit = RBSP byte × 8) to the deepest field covering that bit, the one with the shortest span. A field
+// that starts later in the same byte is not chosen; the Syntax tree and the highlight still show it bit-exact.
+TEST_CASE("Hex reverse lookup: several sub-byte fields in one byte resolve through its first bit", "[fast][gui][hex]") {
+  auto handle = one_unit(1000, 30, {});
+  SelectionModel selection;
+  selection.setIndex(std::make_shared<StreamIndexAdapter>(handle));
+  HexModel model;
+  model.setSource(ramp(1100));
+  model.setHandle(handle);
+  model.set_selection(&selection);
+  model.setFieldProvider([](int) {
+    return std::vector<HexField>{
+        {QStringLiteral("flags"), {8, 8}},    {QStringLiteral("flags.y"), {10, 5}}, {QStringLiteral("flags.x"), {8, 2}},
+        {QStringLiteral("flags.z"), {15, 1}}, {QStringLiteral("g"), {16, 8}},       {QStringLiteral("g.p"), {18, 3}},
+        {QStringLiteral("pad"), {24, 4}},     {QStringLiteral("h"), {28, 8}},       {QStringLiteral("tail.a"), {36, 2}},
+        {QStringLiteral("tail.b"), {38, 2}},
+    };
+  });
+  auto at = [&](qlonglong offset) { return model.lookup(offset); };
+  const QString path = QStringLiteral("fieldPath");
+  // Byte 1 holds flags.x (2 bits), flags.y (5) and flags.z (1) inside flags: the deepest at bit 8 is flags.x.
+  CHECK(at(1001).value(path).toString() == QStringLiteral("flags.x"));
+  CHECK(at(1001).value(QStringLiteral("bitOffset")).toULongLong() == 8);
+  CHECK(at(1001).value(QStringLiteral("bitLength")).toInt() == 2);
+  // Byte 2: g.p starts at bit 18, so the first bit (16) is only in g.
+  CHECK(at(1002).value(path).toString() == QStringLiteral("g"));
+  // Byte 3 holds pad (24..27) and the first half of h; byte 4 holds the rest of h and tail.a/tail.b.
+  CHECK(at(1003).value(path).toString() == QStringLiteral("pad"));
+  CHECK(at(1004).value(path).toString() == QStringLiteral("h"));
+  CHECK(at(1004).value(QStringLiteral("bitOffset")).toULongLong() == 28);
+  // Byte 5 (bit 40) is past every field.
+  CHECK(at(1005).value(path).toString().isEmpty());
+  // A click selects that field; a field later in the byte is reached through the Syntax tree.
+  model.selectByteRange(1001, 1001);
+  CHECK(selection.field_path() == QStringLiteral("flags.x"));
+}
+
 TEST_CASE("Hex scope restricts the rows to the unit, offsets stay absolute", "[fast][gui][hex]") {
   const auto bytes = ovt::app::testing::build_index(ovt::app::testing::gop60(3, 1000), 1, 1000);
   auto handle = StreamIndexHandle::adopt(bytes);

@@ -24,6 +24,7 @@
 
 #include "app.h"
 #include "completions.h"
+#include "test_support/corpus.h"
 
 namespace {
 
@@ -320,16 +321,77 @@ TEST_CASE("info: the colour view comes from the HDR metadata; a PQ colr gives tr
   CHECK_FALSE(has_diag(env, "CLI-0012", "'tracks[].color' omitted"));
 }
 
-TEST_CASE("info: an unsupported index view is omitted with an Info diagnostic", "[cli][info][fast]") {
+TEST_CASE("info: index_summary appears only with --full", "[cli][info][fast]") {
   const TempFile f(build_mp4(true, false));
   const json plain = run_json({}, f);
   CHECK(plain.at("result").at("tracks")[0].contains("color"));
   CHECK_FALSE(plain.at("result").contains("index_summary"));
   CHECK_FALSE(has_diag(plain, "CLI-0012", "'tracks[].color' omitted"));
+  CHECK_FALSE(has_diag(plain, "CLI-0012", "'index_summary' omitted"));
   CHECK(plain.at("status") == "OK");
+  // The synthetic file's mdat holds no slices: the index is built (empty) or refused; either way exit 0 and exactly
+  // one of the view and its CLI-0012.
   const json full = run_json({"--full"}, f);
-  CHECK_FALSE(full.at("result").contains("index_summary"));
-  CHECK(has_diag(full, "CLI-0012", "'index_summary' omitted"));
+  CHECK(full.at("status") == "OK");
+  CHECK(full.at("result").contains("index_summary") != has_diag(full, "CLI-0012", "'index_summary' omitted"));
+}
+
+// A fixture of core/tests/data/container_stream copied next to the test's temporary files.
+Bytes fixture(const char* name) {
+  std::ifstream in(fs::path(OVT_CLI_TEST_CORE_DATA_DIR) / "container_stream" / name, std::ios::binary);
+  REQUIRE(in.good());
+  return Bytes{std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
+}
+
+TEST_CASE("info: --full renders the IndexSummary of the video track (WI-1.125c)", "[cli][info][fast]") {
+  // SPEC-ASSUMPTION(#1361): `index_summary` = frames, units, raps, hidden_frames, gop_len_max, frame_types,
+  // avg_frame_bytes (§12.2.1 image of the IndexSummary table), and no CLI-0012 once the index is built.
+  const TempFile f(fixture("h264.mp4"), "h264.mp4");
+  const json env = run_json({"--full"}, f);
+  CHECK_FALSE(has_diag(env, "CLI-0012", "'index_summary' omitted"));
+  const json& s = env.at("result").at("index_summary");
+  const std::uint64_t frames = s.at("frames").get<std::uint64_t>();
+  CHECK(frames > 0);
+  CHECK(frames == env.at("result").at("tracks")[0].at("sample_count").get<std::uint64_t>());
+  CHECK(s.at("units").get<std::uint64_t>() >= frames);
+  CHECK(s.at("raps").get<std::uint64_t>() >= 1);
+  CHECK(s.at("hidden_frames").get<std::uint64_t>() == 0);
+  CHECK(s.at("gop_len_max").get<std::uint64_t>() >= 1);
+  CHECK(s.at("gop_len_max").get<std::uint64_t>() <= frames);
+  std::uint64_t typed = 0;
+  for (const auto& [type, count] : s.at("frame_types").items()) {
+    CHECK(s.at("avg_frame_bytes").contains(type));
+    CHECK(s.at("avg_frame_bytes").at(type).get<std::uint64_t>() > 0);
+    typed += count.get<std::uint64_t>();
+  }
+  CHECK(typed == frames);
+  CHECK(s.at("frame_types").contains("I"));
+  // Deterministic (§0.7.5): the same bytes twice.
+  const Result a = invoke({"info", "--full", f.path.string(), "-f", "json"});
+  const Result b = invoke({"info", "--full", f.path.string(), "-f", "json"});
+  REQUIRE(a.code == 0);
+  CHECK(a.out == b.out);
+  // Text: one `index` line and one `types` line after the track table.
+  const Result text = invoke({"info", "--full", f.path.string(), "-f", "text"});
+  REQUIRE(text.code == 0);
+  CHECK(text.out.find("\nindex     ") != std::string::npos);
+  CHECK(text.out.find("\ntypes     I ") != std::string::npos);
+  CHECK(invoke({"info", f.path.string(), "-f", "text"}).out.find("\nindex     ") == std::string::npos);
+}
+
+TEST_CASE("info AT4 (WI-1.125c): --full on syn_h264_gop60_1080p is present and byte-identical twice",
+          "[cli][info][fast][needs-corpus]") {
+  const fs::path path = ovt::test::corpus_or_skip("syn_h264_gop60_1080p");  // the primary file is the MP4
+  const Result a = invoke({"info", "--full", path.string(), "-f", "json", "--no-cache"});
+  const Result b = invoke({"info", "--full", path.string(), "-f", "json", "--no-cache"});
+  REQUIRE(a.code == 0);
+  CHECK(a.out == b.out);
+  const json env = json::parse(a.out);
+  CHECK_FALSE(has_diag(env, "CLI-0012", "'index_summary' omitted"));
+  const json& s = env.at("result").at("index_summary");
+  CHECK(s.at("frames").get<std::uint64_t>() > 0);
+  CHECK(s.at("gop_len_max").get<std::uint64_t>() == 60);
+  CHECK(s.at("frame_types").contains("I"));
 }
 
 TEST_CASE("info: -f csv is a usage error", "[cli][info][fast]") {

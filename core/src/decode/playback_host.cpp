@@ -27,6 +27,7 @@
 #include "color/merge.hpp"
 #include "container/container.hpp"
 #include "container/isobmff/hdr_summary.h"
+#include "decode/unsupported_tools.hpp"
 #include "index/rap_map.h"
 #include "io/ovt_file.hpp"
 #include "ovt/abi/playback_decoder_v1.h"
@@ -155,6 +156,12 @@ ovt_status PlaybackHost::open(ovt_Stream& stream, const HostOptions& options, st
     set_error(err, "DEC-PLUGIN-0001", "decoder plugin not installed (unknown codec)");
     return OVT_E_UNSUPPORTED;
   }
+  // SPEC-ASSUMPTION(#1538): DEC-PLAY-0004, a tool the libavcodec decoders do not decode refuses the whole stream, so
+  // that no picture of it is passed off as right (reviewer ruling on #1538).
+  if (const std::string_view tool = unsupported_tool(host->index(), *host->file_); !tool.empty()) {
+    set_error(err, std::string(kUnsupportedToolCode), unsupported_tool_message(tool));
+    return OVT_E_UNSUPPORTED;
+  }
   if (const ovt_status st = host->open_table(options, err); st != OVT_OK) {
     return st;
   }
@@ -248,11 +255,16 @@ std::string hardware_id(const std::string& codec_name, uint32_t hw_mask) {
   return "ffmpeg:" + codec_name + (path != kHwPaths.end() ? std::string(path->suffix) : " (hardware)");
 }
 
+// The table the caller handed in (tests), else the one the codec resolves to.
+const ovt_PlaybackDecoderApi* pick_table(const HostOptions& options, uint8_t codec) {
+  return options.table != nullptr ? options.table : resolve_table(codec);
+}
+
 }  // namespace
 
 ovt_status PlaybackHost::open_table(const HostOptions& options, HostError* err) {
   const auto codec = static_cast<uint8_t>(stream_->codec);
-  const ovt_PlaybackDecoderApi* table = resolve_table(codec);
+  const ovt_PlaybackDecoderApi* table = pick_table(options, codec);
   if (table == nullptr) {
     set_error(err, "DEC-PLUGIN-0001", fmt::format("decoder plugin not installed ({})", codec_name_));
     return OVT_E_UNSUPPORTED;
@@ -312,9 +324,11 @@ ovt_status PlaybackHost::open_table(const HostOptions& options, HostError* err) 
     id_ = "dav1d";
   } else if (api_->is_hardware(dec_) != 0) {
     id_ = "ffmpeg:" + codec_name_ + "_" + std::string(path.substr(0, path.find(' ')));
+    hw_ = true;
   } else {
     id_ = "ffmpeg:" + codec_name_;
   }
+  soft_id_ = "ffmpeg:" + codec_name_;
   if (options.want_dav1d && id_ != "dav1d") {
     set_error(err, "DEC-PLUGIN-0001", "decoder plugin not installed (dav1d): this libavcodec has no libdav1d");
     return OVT_E_UNSUPPORTED;
@@ -327,7 +341,9 @@ ovt_status PlaybackHost::open_table(const HostOptions& options, HostError* err) 
 }
 
 // True when frame `d` cannot be decoded from its own random access point `rap`: an H.265 RASL picture (marked by the
-// index) or an H.264 open-GOP leading picture (shown before the recovery-point I it follows in decode order).
+// index) or an H.264 open-GOP leading picture (shown before the recovery-point I it follows in decode order). A
+// picture shown before an H.264 IDR picture is not one: the IDR empties the DPB (§8.2.5.1), so every picture after it
+// in decode order references only it and later pictures, and conformance decoders output it (CVPA1_TOSHIBA_B).
 bool PlaybackHost::leads_rap(uint32_t d, int rap) const noexcept {
   if (rap < 0 || stream_->raps.rap_before(d) != rap) {
     return false;
@@ -339,8 +355,23 @@ bool PlaybackHost::leads_rap(uint32_t d, int rap) const noexcept {
     return false;
   }
   const auto* frames = index().frames();
+  const auto* rap_frame = frames->Get(static_cast<uint32_t>(rap));
+  if (h264_idr(*rap_frame)) {
+    return false;
+  }
   const int32_t shown_at = frames->Get(d)->id()->display_index();
-  return shown_at >= 0 && shown_at < frames->Get(static_cast<uint32_t>(rap))->id()->display_index();
+  return shown_at >= 0 && shown_at < rap_frame->id()->display_index();
+}
+
+// True when the H.264 frame `f` is an IDR picture: its slices are NAL units of type 5.
+bool PlaybackHost::h264_idr(const ovt::fb::FrameInfo& f) const noexcept {
+  constexpr uint8_t kIdrSlice = 5;
+  const auto* units = index().units();
+  if (f.units() == nullptr || units == nullptr) {
+    return false;
+  }
+  return std::ranges::any_of(*f.units(),
+                             [units](uint32_t u) { return u < units->size() && units->Get(u)->type() == kIdrSlice; });
 }
 
 // Starts decoding at the random access point `rap`: reset(), the parameter sets before it, the feed cursor on it.
@@ -689,6 +720,9 @@ ovt_status PlaybackHost::feed_next(HostError* err) {
   const auto d = static_cast<uint32_t>(next_decode_++);
   const bool enhancement = stream_->codec == ovt::fb::Codec::H264 && index().frames()->Get(d)->layer_id() > 0;
   if (leads_rap(d, current_rap_) || enhancement) {
+    ovt::log::write(ovt::log::Level::Debug, kModule, "",
+                    fmt::format("playback: frame {} not pushed: {} of random access point {}", d,
+                                enhancement ? "enhancement layer" : "leading picture", current_rap_));
     return OVT_OK;
   }
   return push_frame(d, err);
@@ -712,9 +746,24 @@ ovt_status PlaybackHost::end_of_stream(HostError* err) const {
   return OVT_OK;
 }
 
+// A hardware table whose path libavcodec rejects (the hwaccel fails to initialise at the first packet) decodes in
+// software from then on and reports it through is_hardware() (#1550). The id follows, once.
+void PlaybackHost::note_fallback() noexcept {
+  if (!hw_ || fell_back_.load() || api_->is_hardware(dec_) != 0) {
+    return;
+  }
+  fell_back_.store(true);
+  try {
+    ovt::log::write(ovt::log::Level::Info, kModule, "",
+                    fmt::format("playback: {} fell back to software; decoding as {}", id_, soft_id_));
+  } catch (...) {  // the log must not stop a decode
+  }
+}
+
 ovt_status PlaybackHost::next(ovt_Picture** out, HostError* err) {
   *out = nullptr;
   for (;;) {
+    note_fallback();
     while (!ready_.empty()) {
       ovt_Picture* pic = ready_.front();
       ready_.pop_front();
@@ -738,6 +787,7 @@ ovt_status PlaybackHost::next(ovt_Picture** out, HostError* err) {
     if (const ovt_status st = pull_ready(err); st != OVT_OK) {
       return st;
     }
+    note_fallback();
     if (flushed_ && ready_.empty()) {
       ended_ = true;
     }

@@ -10,11 +10,14 @@
 // only with --boxes; `tree.tracks` with --tracks; the view vectors of the flags given). --bytes (`{offset, length,
 // data}`) and --list-diagnostics (the DiagnosticRegistry table) are standalone results. --hdr conflicts are
 // `hdr[].box_vs_bitstream_mismatch` with the CNT-50xx rows of `hdr[].diagnostics` (§8.4.6 rule 4); --bitrate adds the
-// CLI-only key `bitrate`; --brands, --validate and --demux-check findings go to the root `diagnostics`.
+// CLI-only key `bitrate`, --enc the CLI-only key `key_rotation` (the KID runs of `samples[]`, derived by
+// ovt/cxx/model/key_rotation.hpp, not a table field; WI-4.212b, #1309); --brands, --validate and --demux-check
+// findings go to the root `diagnostics`.
 // §12.2.2 (#829): a view whose core function answers OVT_E_UNSUPPORTED (--enc until WI-1.221, the
-// ovt_container_validate rules until WI-1.224b) or has no C entry point (--edits) is left
-// out with one CLI-0012 Info; --validate then reports the findings already on the box tree, and --validate-level quick
-// keeps the §8.5 group 0 and 1 codes (CNT-0xxx, CNT-1xxx) only.
+// ovt_container_validate rules until WI-1.224b) is left out with one CLI-0012 Info; --edits reads
+// ovt_container_edit_list (WI-4.216b, #1304: per --track, csv columns of §12.2.2); --validate then
+// reports the findings already on the box tree, and --validate-level quick keeps the §8.5 group 0 and 1 codes
+// (CNT-0xxx, CNT-1xxx) only.
 
 #include "cmd/probe.h"
 
@@ -50,6 +53,7 @@
 #include "output/text_writer.h"
 #include "output/tree_flatten.h"
 #include "ovt/container.h"
+#include "ovt/cxx/model/key_rotation.hpp"
 #include "ovt/io.h"
 #include "ovt/jobs.h"
 #include "ovt/status.h"
@@ -304,6 +308,7 @@ struct Probe {
   std::vector<std::uint8_t> samples;
   std::vector<std::uint64_t> sample_index;  // the original index of each kept row of `samples`
   std::vector<std::uint8_t> fragments;
+  std::vector<std::uint8_t> edits;
   std::vector<std::uint8_t> encryption;
   std::vector<std::uint8_t> hdr;
   std::vector<BitrateRow> bitrate;
@@ -587,7 +592,8 @@ int first_video(const Probe& p) {
   return video == p.tracks.end() ? 0 : static_cast<int>(std::distance(p.tracks.begin(), video));
 }
 
-ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Diagnostic>& diags) {
+// The TrackInfo of every track, in order.
+void read_tracks(Probe& p) {
   for (int i = 0; i < ovt_container_track_count(p.c); ++i) {
     ovt_Buffer b{nullptr, 0};
     if (p.format == "ebml") {  // Matroska: sample_count is 0 until the SampleTable is built (#1358)
@@ -599,13 +605,14 @@ ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Di
       p.tracks.push_back(take(b));
     }
   }
-  if (a.edits) {
-    diags.push_back(not_available("edit_lists", "no C entry point exposes the EditList view yet"));
-  }
+}
+
+ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Diagnostic>& diags) {
+  read_tracks(p);
   if (a.demux_check) {
     demux_check(p, diags);
   }
-  const bool per_track = a.samples_opt->count() > 0 || a.fragments || a.hdr || a.enc || !a.bitrate.empty();
+  const bool per_track = a.samples_opt->count() > 0 || a.fragments || a.edits || a.hdr || a.enc || !a.bitrate.empty();
   if (!per_track) {
     return OVT_OK;
   }
@@ -633,6 +640,9 @@ ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Di
   if (st == OVT_OK && a.fragments) {
     st = fetch("fragment_timelines", "ovt_container_fragments", ovt_container_fragments(p.c, p.track, job, &b), b,
                p.fragments);
+  }
+  if (st == OVT_OK && a.edits) {
+    st = fetch("edit_lists", "ovt_container_edit_list", ovt_container_edit_list(p.c, p.track, job, &b), b, p.edits);
   }
   if (st == OVT_OK && a.enc) {
     st = fetch("encryption", "ovt_container_encryption", ovt_container_encryption(p.c, p.track, 0, 0, &b), b,
@@ -815,6 +825,25 @@ Rows fragment_rows(const Probe& p) {
   return r;
 }
 
+// --edits -f csv (§12.2.2, #1304): one row per EditSegment; media_rate in the §12.1.4 number format.
+Rows edit_rows(const Probe& p) {
+  Rows r{{"index", "kind", "segment_duration", "media_time", "media_rate", "presentation_start", "presentation_end",
+          "first_sample", "last_sample"},
+         {}};
+  const auto* list = p.edits.empty() ? nullptr : flatbuffers::GetRoot<fb::EditList>(p.edits.data());
+  if (list == nullptr || list->segments() == nullptr) {
+    return r;
+  }
+  for (flatbuffers::uoffset_t i = 0; i < list->segments()->size(); ++i) {
+    const fb::EditSegment* seg = list->segments()->Get(i);
+    r.rows.push_back({std::to_string(i), std::string(sv(seg->kind())), std::to_string(seg->segment_duration()),
+                      std::to_string(seg->media_time()), CsvWriter::number(seg->media_rate()),
+                      std::to_string(seg->presentation_start()), std::to_string(seg->presentation_end()),
+                      std::to_string(seg->first_sample()), std::to_string(seg->last_sample())});
+  }
+  return r;
+}
+
 Rows sample_rows(const Probe& p) {
   Rows r{{"index", "offset", "size", "dts", "pts", "duration", "sync", "chunk", "sample_group_flags"}, {}};
   if (p.samples.empty()) {
@@ -909,6 +938,9 @@ std::optional<Rows> csv_table(const ProbeArgs& a, const Probe& p) {
   if (a.fragments) {
     return fragment_rows(p);
   }
+  if (a.edits) {
+    return edit_rows(p);
+  }
   if (a.enc) {
     return encryption_rows(p);
   }
@@ -965,12 +997,37 @@ std::string hdr_text(const Probe& p, const std::string& track) {
   return s;
 }
 
+std::string hex_bytes(std::span<const std::uint8_t> v) {
+  std::string s;
+  for (const std::uint8_t b : v) {
+    s += fmt::format("{:02x}", b);
+  }
+  return s;
+}
+
+// The key-rotation lines of `--enc` text (§12.2.2, WI-4.212b): one per run, or the `none` line when the track does not
+// rotate (§8.4.4 rule 7).
+std::string key_rotation_text(const fb::EncryptionInfo& e) {
+  const std::vector<model::KeyRun> runs = model::key_rotation(e);
+  if (!model::rotates_keys(e, runs)) {
+    // SPEC-ASSUMPTION(#1453): a track without a per-sample map says so instead of claiming a single KID.
+    return runs.empty() ? "  key_rotation: none (no samples)\n" : "  key_rotation: none (single KID = default_KID)\n";
+  }
+  std::string s;
+  for (const model::KeyRun& r : runs) {
+    // SPEC-ASSUMPTION(#1453): a run of unprotected samples prints `kid=clear` (the JSON key carries "").
+    s += fmt::format("  key_rotation: kid={} samples {}..{} ({})\n", r.kid.empty() ? "clear" : hex_bytes(r.kid),
+                     r.first_sample, r.last_sample, r.last_sample - r.first_sample + 1U);
+  }
+  return s;
+}
+
 std::string encryption_text(const Probe& p, const std::string& track) {
   if (p.encryption.empty()) {
     return {};
   }
   const auto* e = flatbuffers::GetRoot<fb::EncryptionInfo>(p.encryption.data());
-  return fmt::format("\nencryption {}\n  scheme = {}\n", track, sv(e->scheme_type()));
+  return fmt::format("\nencryption {}\n  scheme = {}\n{}", track, sv(e->scheme_type()), key_rotation_text(*e));
 }
 
 bool write_text(std::FILE* out, const ProbeArgs& a, const Probe& p, bool color) {
@@ -995,6 +1052,9 @@ bool write_text(std::FILE* out, const ProbeArgs& a, const Probe& p, bool color) 
     }
     if (a.fragments) {
       section("fragments " + track, fragment_rows(p));
+    }
+    if (a.edits) {
+      section("edits " + track, edit_rows(p));
     }
     if (a.brands) {
       section("brands", brand_rows(p));
@@ -1071,6 +1131,9 @@ flatbuffers::DetachedBuffer build_root(const ProbeArgs& a, const Probe& p, const
   if (!p.fragments.empty()) {
     root.fragment_timelines.emplace_back(flatbuffers::GetRoot<fb::FragmentTimeline>(p.fragments.data())->UnPack());
   }
+  if (!p.edits.empty()) {
+    root.edit_lists.emplace_back(flatbuffers::GetRoot<fb::EditList>(p.edits.data())->UnPack());
+  }
   if (!p.encryption.empty()) {
     root.encryption.emplace_back(flatbuffers::GetRoot<fb::EncryptionInfo>(p.encryption.data())->UnPack());
   }
@@ -1092,6 +1155,27 @@ flatbuffers::DetachedBuffer build_root(const ProbeArgs& a, const Probe& p, const
   return fbb.Release();
 }
 
+// `key_rotation` (§12.2.2, WI-4.212b): one entry per KID run of `samples[]`, `kid` hex ("" for unprotected runs).
+void write_json_key_rotation(JsonWriter& w, const fb::EncryptionInfo& e) {
+  w.key("key_rotation");
+  w.begin_array();
+  for (const model::KeyRun& r : model::key_rotation(e)) {
+    w.begin_object();
+    w.key("track_id");
+    w.unsigned_integer(e.track_id());
+    w.key("kid");
+    w.string(hex_bytes(r.kid));
+    w.key("first_sample");
+    w.unsigned_integer(r.first_sample);
+    w.key("last_sample");
+    w.unsigned_integer(r.last_sample);
+    w.key("sample_count");
+    w.unsigned_integer(r.last_sample - r.first_sample + 1U);
+    w.end_object();
+  }
+  w.end_array();
+}
+
 void write_json_result(JsonWriter& w, const ProbeArgs& a, const Probe& p, const std::string& path) {
   if (a.list_diagnostics) {
     write_json_registry(w);
@@ -1101,23 +1185,25 @@ void write_json_result(JsonWriter& w, const ProbeArgs& a, const Probe& p, const 
     write_json_tree(w, p);
   } else {
     // The ContainerRoot image (#829): the same table -f fb writes, already pruned by the --expand filter, plus the
-    // CLI-only `bitrate`.
+    // CLI-only `bitrate` and `key_rotation` (WI-4.212b, #1309).
     const flatbuffers::DetachedBuffer root = build_root(a, p, path, false);
     ContainerJson().write_root(w, root.data(), "ovt.fb.ContainerRoot", [&](JsonWriter& jw) {
-      if (a.bitrate.empty()) {
-        return;
+      if (!a.bitrate.empty()) {
+        jw.key("bitrate");
+        jw.begin_array();
+        for (const BitrateRow& r : p.bitrate) {
+          jw.begin_object();
+          jw.key("t_ms");
+          jw.unsigned_integer(r.t_ms);
+          jw.key("bps");
+          jw.unsigned_integer(r.bps);
+          jw.end_object();
+        }
+        jw.end_array();
       }
-      jw.key("bitrate");
-      jw.begin_array();
-      for (const BitrateRow& r : p.bitrate) {
-        jw.begin_object();
-        jw.key("t_ms");
-        jw.unsigned_integer(r.t_ms);
-        jw.key("bps");
-        jw.unsigned_integer(r.bps);
-        jw.end_object();
+      if (a.enc && !p.encryption.empty()) {
+        write_json_key_rotation(jw, *flatbuffers::GetRoot<fb::EncryptionInfo>(p.encryption.data()));
       }
-      jw.end_array();
     });
   }
 }
@@ -1225,7 +1311,7 @@ void add_probe_command(Cli& cli, ProbeArgs& args) {
           ->expected(0, 1);
   app->add_flag("--fragments", args.fragments, "Include the FragmentTimeline of --track (one row per moof)");
   app->add_flag("--hdr", args.hdr, "Include HdrMetadata (container vs bitstream mismatches as CNT-50xx findings)");
-  app->add_flag("--edits", args.edits, "Include the EditList");
+  app->add_flag("--edits", args.edits, "Include the EditList of --track (one row per edit segment)");
   app->add_flag("--enc", args.enc, "Include EncryptionInfo (never decrypts)");
   app->add_flag("--brands", args.brands, "Include the ftyp brands and the brand-rule findings");
   app->add_option("--offset", args.offset, "Print only the box at this file offset and its subtree");
@@ -1245,9 +1331,10 @@ namespace {
 // -f csv prints one table: at most one table view, and no view without a table.
 std::optional<UsageIssue> check_csv(const ProbeArgs& a) {
   std::vector<std::string_view> tables;
-  for (const auto& [on, name] : {std::pair{a.tracks, "--tracks"}, std::pair{a.samples_opt->count() > 0, "--samples"},
-                                 std::pair{a.fragments, "--fragments"}, std::pair{a.enc, "--enc"},
-                                 std::pair{a.brands, "--brands"}, std::pair{!a.bitrate.empty(), "--bitrate"}}) {
+  for (const auto& [on, name] :
+       {std::pair{a.tracks, "--tracks"}, std::pair{a.samples_opt->count() > 0, "--samples"},
+        std::pair{a.fragments, "--fragments"}, std::pair{a.edits, "--edits"}, std::pair{a.enc, "--enc"},
+        std::pair{a.brands, "--brands"}, std::pair{!a.bitrate.empty(), "--bitrate"}}) {
     if (on) {
       tables.emplace_back(name);
     }
@@ -1258,8 +1345,7 @@ std::optional<UsageIssue> check_csv(const ProbeArgs& a) {
   if (tables.size() > 1) {
     return issue(tables[0], fmt::format("{} with --format csv", tables[1]));
   }
-  for (const auto& [on, name] :
-       {std::pair{a.hdr, "--hdr"}, std::pair{a.edits, "--edits"}, std::pair{!a.bytes.empty(), "--bytes"}}) {
+  for (const auto& [on, name] : {std::pair{a.hdr, "--hdr"}, std::pair{!a.bytes.empty(), "--bytes"}}) {
     if (on) {
       return issue(name, "--format csv");
     }

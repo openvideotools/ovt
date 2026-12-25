@@ -35,10 +35,12 @@ target_sources(
           host/score_loop.cpp
           host/sequence_combine.cpp
           jobspec_json.cpp
+          kernels/de_itp.cpp
           kernels/identity.cpp
           kernels/psnr_hwy.cpp
           kernels/psnr_metric.cpp
           kernels/psnr_scalar.cpp
+          kernels/pu21_metrics.cpp
           kernels/si_ti.cpp
           kernels/ssim_hwy.cpp
           kernels/ssim_metric.cpp
@@ -98,5 +100,15 @@ if(NOT ANDROID)
   check_symbol_exists(shm_open "sys/mman.h" OVT_HAVE_SHM_OPEN_IN_LIBC)
   if(NOT OVT_HAVE_SHM_OPEN_IN_LIBC)
     target_link_libraries(ovt_core_objects PRIVATE "$<BUILD_INTERFACE:rt>")
+  endif()
+  # posix_spawn_file_actions_addchdir_np() is glibc 2.29+ and macOS 10.15+; the manylinux_2_28 wheels have 2.28, so
+  # sidecar_host.cpp falls back to a /bin/sh trampoline where it is missing.
+  include(CheckCXXSymbolExists)
+  set(CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
+  check_cxx_symbol_exists(posix_spawn_file_actions_addchdir_np "spawn.h" OVT_HAVE_SPAWN_ADDCHDIR)
+  unset(CMAKE_REQUIRED_DEFINITIONS)
+  if(OVT_HAVE_SPAWN_ADDCHDIR)
+    set_property(SOURCE sidecar/sidecar_host.cpp TARGET_DIRECTORY ovt_core_objects APPEND
+                 PROPERTY COMPILE_DEFINITIONS OVT_HAVE_SPAWN_ADDCHDIR=1)
   endif()
 endif()

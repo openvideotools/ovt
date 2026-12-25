@@ -863,6 +863,10 @@ table DumpManifest  { outputs:[DumpOutput]; decoder_id:string; decoder_version:s
                       info:[DumpFrameInfo]; pixels:[DumpPixel]; histograms:[DumpHistogram]; }   // used by chapter 12 §12.2.6; info/pixels/histograms are the --info/--pixel/--histogram views (WI-1.507c, #1223)
 table ExtractManifest { path:string; format:string; units:[uint]; bytes:ulong; frames:[FrameId]; decode_chain_length:uint; }   // used by chapter 12 §12.2.7
 table UIntList      { values:[uint]; }                                                   // used by chapter 12 §12.3.8 (`ovt_stream_min_cvs_units`): unit indices ascending, which for a stream's `Unit.index` is decode order
+struct FrameTypeStat { type:FrameType; count:uint; avg_bytes:uint; }                   // one FrameType that occurs in the index: its frame count and floor(Σ size_bytes / count), clamped to uint32 (added for the §12.3.8 frame-level accessors, #1361)
+table IndexSummary  { frames:uint; units:uint; raps:uint; hidden_frames:uint /* frames with shown == false */;
+                      gop_len_max:uint /* longest RAP-to-RAP span in decode order (frames before the first RAP belong to none; 0 without a RAP) */;
+                      stats:[FrameTypeStat]; }                                           // used by chapter 12 §12.3.8 (`ovt_stream_index_summary`, #1361): stats in FrameType order, one entry per type that occurs; no file_identifier (§6.1.1)
 table PluginInfo    { id:string; kind:string /* "analysis","metric","decoder" */; codec:Codec; version:string; license:string;
                       abi_version:uint; path:string /* "(built-in)" for static */; sha256:string; plane_stages:[string]; grid_fields:[string];
                       bit_exact:bool; has_symbol_accounting:bool; notes:string; }      // used by chapter 12 §12.2.14, §12.3.11
@@ -897,6 +901,8 @@ root_type FrameAnalysis;
 file_identifier "OVTA";
 file_extension "fa";
 ```
+
+**Pending additive tables (#1361):** WI-1.125c adds `struct FrameTypeStat { type: FrameType; count: uint32; avg_bytes: uint32; }` and `table IndexSummary { frames: uint32; units: uint32; raps: uint32; hidden_frames: uint32; gop_len_max: uint32; stats: [FrameTypeStat]; }` to the block above and to `core/schema/ovt_model.fbs` in the same PR (`stats` in `FrameType` enum order, one entry per type that occurs; additive within `schema_version` 1). It is the `IndexSummary` of chapter 12 §12.3.8 `ovt_stream_index_summary`; the `index_summary` JSON of chapter 12 §12.2.1 is `ovt info`'s rendering of it.
 
 ### 6.3.1 Encoding of the neutral `CellGrid` / `Block` fields per codec
 
@@ -1322,7 +1328,10 @@ table MetricDescriptor { id:string /* "psnr", "ssim", "ssim_x264", "ms_ssim", "v
   display_name:string; kind:MetricKind; domain:WorkingDomain; per_plane:bool; higher_is_better:bool;
   range_min:double; range_max:double; temporal_unit_frames:uint /* 1 = per frame; N = per N-frame chunk (UVQ sets N = round(fps), one 1-second chunk; chapter 0 §0.5.7); 0 = per sequence */;
   outputs:[string] /* e.g. ["score","map16"] */; license:string; version:string; }
-table FrameScore { frame:FrameId; values:[double] /* per plane or [combined] */; map_blob_id:string; map_block_size:ushort; }
+table FrameScore { frame:FrameId; values:[double] /* per plane or [combined] */; map_blob_id:string; map_block_size:ushort;
+  ref_frame:FrameId; }   // the reference picture of the pair (§9.3.3), filled by the host, never by a plugin; absent for a NoReference
+                         // job and in a sequence-level score. `frame` is the distorted picture and repeats under resample_to_reference
+                         // (§9.3.4); MetricsResult.frames[] is ordered by increasing ref_frame.display_index (#1394)
 table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON of NormalizationConfig */; frames:[FrameScore];
   pooled_mean:[double]; pooled_harmonic:[double]; pooled_min:[double]; pooled_p1:[double]; pooled_p5:[double]; pooled_std:[double];
   alignment_offset_frames:int; alignment_confidence:double; engine:string /* "libvmaf 3.0.0", "ovt-kernels 1.0", "onnxruntime 1.2x" */;
@@ -1332,9 +1341,11 @@ table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON 
   pooling:[PoolingResult];                    // additional pooling methods beyond the fixed pooled_* vectors
   scenes:[SceneSegment];                      // scene segmentation used for per-scene pooling (empty = none)
   schema_version:uint;                        // = 1
-  frames_total:uint; frames_scored:uint;      // frames_scored < frames_total when frames were skipped (decode errors / mismatched lengths)
+  frames_total:uint; frames_scored:uint;      // frames_total = pairs planned after range, pairing and subsample (#1394); frames_scored < frames_total when frames were lost (decode errors / mismatched lengths)
   distorted_source_hash:[ubyte]; reference_source_hash:[ubyte];   // 32-byte hashes (reference empty for NoReference)
   diagnostics:[Diagnostic];
+  sequence:FrameScore;                        // the sequence-level score returned by finish() (§9.2.2 rule 3: APSNR, sequence XPSNR, UVQ sequence
+                                              // MOS, identity counts), `frame` and `ref_frame` absent; absent when the metric has none (#1394)
 }
 
 // =====================================================================================

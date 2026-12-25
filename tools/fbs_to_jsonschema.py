@@ -62,6 +62,7 @@ TABLE_FILES = (
     "FrameAnalysis",
     "FrameInfo",
     "HdrReport",
+    "IndexSummary",
     "MetricsReport",
     "MetricsResult",
     "PluginList",
@@ -153,11 +154,29 @@ def probe_defs(defs: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
             "additionalProperties": False,
         },
     }
+    # --enc (WI-4.212b, #1309): the KID runs of EncryptionInfo.samples[], derived by ovt/cxx/model/key_rotation.hpp;
+    # `kid` is lower-case hex, "" for a run of unprotected samples.
+    key_rotation = {
+        "type": "array",
+        "items": {
+            "type": "object",
+            "properties": {
+                "track_id": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+                "kid": {"type": "string", "pattern": "^([0-9a-f]{32})?$"},
+                "first_sample": u64,
+                "last_sample": u64,
+                "sample_count": u64,
+            },
+            "required": ["track_id", "kid", "first_sample", "last_sample", "sample_count"],
+            "additionalProperties": False,
+        },
+    }
     return {
-        # The ContainerRoot image plus the CLI-only `bitrate` of --bitrate; `tree` always carries `format` (FR-CLI-004).
+        # The ContainerRoot image plus the CLI-only `bitrate` of --bitrate and `key_rotation` of --enc; `tree` always
+        # carries `format` (FR-CLI-004).
         "ProbeContainerRoot": {
             "type": "object",
-            "properties": {**defs["ContainerRoot"]["properties"], "bitrate": bitrate},
+            "properties": {**defs["ContainerRoot"]["properties"], "bitrate": bitrate, "key_rotation": key_rotation},
             "required": ["tree"],
             "additionalProperties": False,
         },

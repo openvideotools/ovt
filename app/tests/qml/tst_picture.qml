@@ -68,6 +68,24 @@ TestCase {
         }
     }
 
+    // The HDR monitor window's panel (WI-1.463b): it shows the main window's picture and reports nothing itself.
+    Component {
+        id: monitorPanelComponent
+
+        PicturePanel {
+            property Window stage: Window {
+                width: 900
+                height: 760
+                visible: true
+            }
+            parent: stage.contentItem
+            panelId: "picture"
+            monitor: true
+            width: 900
+            height: 760
+        }
+    }
+
     function init() {
         Project.closeAll()
         Selection.clearSelection("test")
@@ -399,5 +417,162 @@ TestCase {
         verify(Project.dirty)
         compare(Project.panelState().overlay_modes.mode, 3)
         OverlayModes.mode = 1
+    }
+
+    // ---- #1501: renderer errors beside the picture, the §10.2.7 error state, Diagnostics --------------------------
+
+    function errorPanel() {
+        if (!Platform.pictureHostAvailable)
+            skip("this build has no PictureHost")
+        const panel = openPanel()
+        DiagnosticsModel.clear()
+        return panel
+    }
+
+    // (a) An overlay-style error with a picture: the badge, no error state, one Diagnostics row however many reports.
+    function test_1501_overlayErrorIsABadge() {
+        const panel = errorPanel()
+        const message = "RND-0002 renderer init failed: overlays: overlay passes need libplacebo's Vulkan backend"
+        panel.host.setRendererStateForTest(message, false)
+        const badge = findByName(panel, "pictureRenderError")
+        tryVerify(function () { return badge.visible })  // statsChanged is queued
+        compare(findByName(panel, "pictureRenderErrorText").text, message)
+        verify(!findByName(panel, "pictureEmptyState").visible)
+        tryCompare(DiagnosticsModel, "errorCount", 1)
+        for (let i = 0; i < 3; ++i) {
+            panel.host.update()  // more frames, more statsChanged
+            waitForRendering(panel)
+        }
+        compare(DiagnosticsModel.errorCount, 1)
+        // The badge sits at the bottom left while no decode error is shown.
+        verify(!findByName(panel, "pictureDecodeError").visible)
+        compare(badge.y + badge.height, badge.parent.height - OvtStyle.spacing)
+
+        // (b) the same message again adds no row; (c) a new one adds one.
+        panel.host.setRendererStateForTest("", false)
+        tryVerify(function () { return !badge.visible })
+        panel.host.setRendererStateForTest(message, false)
+        tryVerify(function () { return badge.visible })
+        waitForRendering(panel)
+        compare(DiagnosticsModel.errorCount, 1)
+        panel.host.setRendererStateForTest("RND-0040 no HDR surface format; falling back to Srgb8", false)
+        tryVerify(function () { return DiagnosticsModel.warningCount === 1 })
+        compare(DiagnosticsModel.errorCount, 1)
+        panel.host.setRendererStateForTest("", false)
+    }
+
+    // The badge sits above the compare mode's centred "B: decoding…" line (#1494), never over it.
+    function test_1501_badgeClearsTheCompareLine() {
+        const panel = errorPanel()
+        panel.host.setRendererStateForTest("RND-0040 no HDR surface format; falling back to Srgb8", false)
+        const badge = findByName(panel, "pictureRenderError")
+        tryVerify(function () { return badge.visible })
+        const line = findByName(panel, "compareDecodingB")
+        verify(line !== null)
+        line.text = "B: decoding frame 12…"
+        line.visible = true  // a temporary panel: the binding of a pair being decoded is not needed here
+        waitForRendering(panel)
+        const b = badge.mapToItem(panel, 0, 0, badge.width, badge.height)
+        const l = line.mapToItem(panel, 0, 0, line.width, line.height)
+        verify(b.y + b.height <= l.y, "badge bottom " + (b.y + b.height) + " is below the line's top " + l.y)
+        panel.host.setRendererStateForTest("", false)
+    }
+
+    // The badge also clears the "B not in step" line of compare playback (#1531), alone or above the decoding line.
+    function test_1501_badgeClearsTheNotInStepLine() {
+        const panel = errorPanel()
+        panel.host.setRendererStateForTest("RND-0040 no HDR surface format; falling back to Srgb8", false)
+        const badge = findByName(panel, "pictureRenderError")
+        tryVerify(function () { return badge.visible })
+        const notInStep = findByName(panel, "compareNotInStepB")
+        const decoding = findByName(panel, "compareDecodingB")
+        verify(notInStep !== null && decoding !== null)
+        notInStep.text = "B not in step (frame 12)"
+        notInStep.visible = true  // a temporary panel: the binding of a lagging B is not needed here
+        waitForRendering(panel)
+        let b = badge.mapToItem(panel, 0, 0, badge.width, badge.height)
+        let n = notInStep.mapToItem(panel, 0, 0, notInStep.width, notInStep.height)
+        verify(b.y + b.height <= n.y, "badge bottom " + (b.y + b.height) + " is below the line's top " + n.y)
+        decoding.text = "B: decoding frame 13…"
+        decoding.visible = true
+        waitForRendering(panel)
+        b = badge.mapToItem(panel, 0, 0, badge.width, badge.height)
+        n = notInStep.mapToItem(panel, 0, 0, notInStep.width, notInStep.height)
+        const d = decoding.mapToItem(panel, 0, 0, decoding.width, decoding.height)
+        verify(n.y + n.height <= d.y, "the not-in-step line overlaps the decoding line")
+        verify(b.y + b.height <= n.y, "badge bottom " + (b.y + b.height) + " is below the line's top " + n.y)
+        notInStep.visible = false
+        decoding.visible = false
+        panel.host.setRendererStateForTest("", false)
+    }
+
+    // (d) Nothing drawn: the error state with the message, no badge, and its Diagnostics row.
+    function test_1501_noPictureShowsTheErrorState() {
+        const panel = errorPanel()
+        const message = "could not create the picture pipeline"
+        panel.host.setRendererStateForTest(message, true)
+        const empty = findByName(panel, "pictureEmptyState")
+        tryVerify(function () { return empty.visible && empty.text === message })
+        verify(!findByName(panel, "pictureRenderError").visible)
+        tryCompare(DiagnosticsModel, "errorCount", 1)
+        panel.host.setRendererStateForTest("", false)
+    }
+
+    // The Details link opens the Diagnostics panel.
+    function test_1501_detailsOpensDiagnostics() {
+        const panel = errorPanel()
+        panel.host.setRendererStateForTest("RND-0002 renderer init failed: overlays: x", false)
+        tryVerify(function () { return findByName(panel, "pictureRenderError").visible })
+        DockModel.closePanel("diagnostics")
+        verify(DockModel.openPanels.indexOf("diagnostics") < 0)
+        findByName(panel, "pictureRenderErrorDetails").linkActivated("diagnostics")
+        verify(DockModel.openPanels.indexOf("diagnostics") >= 0)
+        panel.host.setRendererStateForTest("", false)
+    }
+
+    // (e) The monitor window's view shows the badge but adds no row: the main window's view reports it.
+    function test_1501_monitorAddsNoDiagnostics() {
+        if (!Platform.pictureHostAvailable)
+            skip("this build has no PictureHost")
+        Project.openFile(Qt.resolvedUrl("tst_picture.qml"))
+        const panel = createTemporaryObject(monitorPanelComponent, testCase)
+        verify(panel !== null)
+        tryVerify(function () { return panel.host !== null })
+        DiagnosticsModel.clear()
+        panel.host.setRendererStateForTest("RND-0002 renderer init failed: overlays: x", false)
+        tryVerify(function () { return findByName(panel, "pictureRenderError").visible })
+        waitForRendering(panel)
+        compare(DiagnosticsModel.errorCount, 0)
+        panel.host.setRendererStateForTest("", false)
+    }
+
+    // ---- WI-A.408a AT3 (SPEC-ASSUMPTION(#1530)): a pass the renderer cannot run is a Warning, not an error ----------
+
+    function test_1530_unavailablePassIsOneWarningRow() {
+        const panel = errorPanel()
+        OverlayModes.setUnavailableModes(0)
+        panel.host.setRendererStateForTest("", false)  // no error, and a picture when the host has none
+        panel.host.setRendererCapsForTest(1, true)     // OverlayPass::Fill
+        tryCompare(DiagnosticsModel, "warningCount", 1)
+        for (let i = 0; i < 3; ++i) {
+            panel.host.update()  // more frames, more stats syncs
+            waitForRendering(panel)
+        }
+        compare(DiagnosticsModel.warningCount, 1)
+        compare(DiagnosticsModel.errorCount, 0)
+        compare(panel.host.lastError, "")
+        verify(!findByName(panel, "pictureRenderError").visible)  // no badge
+        verify(!findByName(panel, "pictureEmptyState").visible)   // the picture still renders
+        compare(panel.host.overlayPassMessage(1), "RND-0080 overlay pass fill unavailable: forced by the test")
+        verify(!OverlayModes.modeAvailable(5))
+        verify(OverlayModes.modeText(5).endsWith("n/a (renderer)"))
+        verify(OverlayModes.modeAvailable(1))
+
+        // The measurements too: one more Warning row, and the false colour view is n/a.
+        panel.host.setRendererCapsForTest(1, false)
+        tryCompare(DiagnosticsModel, "warningCount", 2)
+        verify(!panel.host.measurementsAvailable)
+        verify(!OverlayModes.modeAvailable(12))
+        OverlayModes.setRendererCaps(0, true)
     }
 }

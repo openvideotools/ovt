@@ -74,8 +74,11 @@ Item {
                 hoverEnabled: true  // the §11.3.3 hover highlight must not depend on the style's default
                 width: ListView.view.width
                 implicitHeight: Math.max(OvtStyle.minHitTarget, contentItem.implicitHeight)
-                opacity: modelData.enabled ? 1.0 : 0.45
-                Accessible.name: modelData.name + (modelData.enabled ? "" : " (hidden)")
+                // A layer the renderer cannot draw (#1530) is listed, disabled, as "n/a (renderer)".
+                enabled: modelData.available
+                opacity: modelData.enabled && modelData.available ? 1.0 : 0.45
+                Accessible.name: !modelData.available ? modelData.name.split(" — ")[0] + ", " + qsTr("unavailable")
+                                 : modelData.name + (modelData.enabled ? "" : " (hidden)")
                 Accessible.checkable: true
                 Accessible.checked: modelData.enabled
                 onClicked: OverlayModes.toggleLayer(modelData.layer)

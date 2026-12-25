@@ -18,6 +18,11 @@
 #      Interop::None reference surface (libplacebo's Vulkan backend; SwiftShader may have none), the step prints a
 #      warning that AT1/AT2 are NOT evidenced by this run and does not fail: that result is no acceptance evidence.
 #      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
+#      The same step runs WI-A.408's AT4 (SPEC-ASSUMPTION(#1530)): with the fill, lines and misc overlays on, a shown
+#      frame prints result=PASS, and the step's logcat has no RND-0002 and no RND-0080 except the fixed allow-list
+#      below: the arrows, labels and id buffer passes, whose entries WI-A.408b removes, and the measurements (#1534,
+#      no compute on GLES), whose entry WI-A.409 removes. Each AT4 pass must also visibly draw (fill_drawn,
+#      lines_drawn, misc_drawn). There is no SwiftShader exemption for AT4.
 #      OVT_SMOKE_PICTURE_SELFTEST=0 skips the step.
 # The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. When a
 # check fails with the app still running (a hang) it also receives threads.txt, the native and Java stacks of every
@@ -178,6 +183,82 @@ dump_threads() {
     "$out/threads.txt" | head -n 160 || true
   echo "(all threads: $out/threads.txt, $(grep -c '^"' "$out/threads.txt" || true) thread headers)"
   grep -E '^ +#[0-9]+ pc ' "$out/threads.txt" | symbolise | head -n 200 || true
+  echo "---- state of every app thread (ART) ----"
+  grep -E '^"[^"]+" .*prio=' "$out/threads.txt" | head -n 80 || true
+  # Visibility (V/I/G), flags and bounds of every view: shows whether Qt's surface container (QtTextureView or
+  # QtSurface) was laid out and visible while Qt's render thread waited for its surface (#1386).
+  # `dumpsys activity top` lists the top activity of every visible task (the launcher's too): print only the app's.
+  echo "---- view hierarchy of the app's activity ----"
+  timeout 30 adb shell dumpsys activity top 2> /dev/null | tr -d '\r' |
+    awk -v pkg="$PKG" '/^ *TASK / { mine = 0 } /^ *ACTIVITY / { mine = index($0, pkg) > 0 } mine' | head -n 80 || true
+  echo "---- which activity is resumed and focused ----"
+  timeout 30 adb shell dumpsys activity activities 2> /dev/null | tr -d '\r' |
+    grep -E 'ResumedActivity|mFocusedApp|mCurrentFocus|state=' | grep -v -E '^ *$' | head -n 20 || true
+}
+
+# OVT_SMOKE_COLD_STARTS=N (#1386): N more cold starts of the app, each passing only when the QML root reports its
+# title within 30 s. Prints the count of each outcome and fails if any start stalled; the first stall also gets the
+# thread stacks and the view hierarchy. 0 (the default) skips it. Each start is set up like step 5's, where most
+# stalls were seen (self-check property set, 16 MB log buffer); the stall comes before the self-check would run.
+cold_starts() {
+  local n="$1" i ok=0 stalled=0 crashed=0 handed=0 pid
+  : > "$out/first-frame-ms.txt"
+  echo "== 2b. $n cold starts (#1386)"
+  adb shell setprop debug.ovt.picture_selftest 1
+  adb logcat -G 16M || true
+  for i in $(seq 1 "$n"); do
+    adb shell am force-stop "$PKG"
+    adb logcat -c
+    adb shell am start -W -n "$ACTIVITY" > /dev/null || true
+    for _ in $(seq 1 30); do
+      if adb logcat -d 2> /dev/null | grep -q "QML root ready, title '$APP_TEXT'"; then break; fi
+      sleep 1
+    done
+    adb logcat -d -b main,system,crash,events > "$out/cold-start.txt" 2> /dev/null || true # events: wm_on_*
+    if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/cold-start.txt"; then
+      crashed=$((crashed + 1))
+      echo "cold start $i: crashed"
+      cp "$out/cold-start.txt" "$out/crash-logcat.txt"
+    elif grep -q "QML root ready, title '$APP_TEXT'" "$out/cold-start.txt"; then
+      ok=$((ok + 1))
+      # OvtQtSurface's timing: how long after its surface Qt drew, and whether the hand-over was needed.
+      sed -n "s/.*OVT: first Qt frame \([0-9]*\) ms after Qt's surface.*/\1/p" "$out/cold-start.txt" |
+        head -n 1 >> "$out/first-frame-ms.txt"
+      if grep -q "handing the surface to Qt again" "$out/cold-start.txt"; then
+        handed=$((handed + 1))
+        echo "cold start $i: Qt drew only after the surface hand-over:"
+        grep -E "OVT: (no Qt frame|first Qt frame)" "$out/cold-start.txt" || true
+      fi
+    else
+      stalled=$((stalled + 1))
+      echo "cold start $i: no title within 30 s"
+      pid="$(adb shell pidof "$PKG" 2> /dev/null | tr -d '\r' | awk '{print $1}')" || pid=""
+      if [ "$stalled" = 1 ]; then
+        cp "$out/cold-start.txt" "$out/stall-logcat.txt"
+        echo "---- this start's log: the app, Qt and the activity manager ----"
+        grep -E "OVT|Qt|qt\.|AndroidRuntime|ActivityTaskManager|wm_on_|wm_set_resumed|surfaceview_|$PKG" "$out/stall-logcat.txt" |
+          grep -v -E 'nativeloader|LauncherActivityCachingLogic' | tail -n 120 || true
+        if [ -n "$pid" ]; then dump_threads "$pid"; fi
+      fi
+    fi
+  done
+  adb shell setprop debug.ovt.picture_selftest 0
+  echo "cold starts: $ok ok ($handed after the surface hand-over), $stalled stalled, $crashed crashed, of $n"
+  # The hand-over waits 2 s (OvtQtSurface.RECOVERY_DELAY_MS); this shows how far below that a normal start draws.
+  sort -n "$out/first-frame-ms.txt" | awk '{ v[NR] = $1 } END {
+    if (NR == 0) { print "first Qt frame after its surface: no samples"; exit }
+    printf "first Qt frame after its surface, ms (%d starts): min %d, median %d, p95 %d, max %d\n",
+      NR, v[1], v[int((NR + 1) / 2)], v[int(NR * 0.95 + 0.999)], v[NR] }'
+  # Every drawn start must have its delay, and a delay longer than the 30 s wait is a clock bug (the first version
+  # logged the uptime), not a slow start.
+  samples="$(grep -c . "$out/first-frame-ms.txt" || true)"
+  if [ "$samples" != "$ok" ]; then fail "2b: $ok starts drew but $samples logged a first-frame delay"; fi
+  if awk '$1 < 0 || $1 > 30000 { bad = 1 } END { exit !bad }' "$out/first-frame-ms.txt"; then
+    fail "2b: a first-frame delay outside 0..30000 ms: $(sort -n "$out/first-frame-ms.txt" | tr '\n' ' ')"
+  fi
+  if [ "$stalled" != 0 ] || [ "$crashed" != 0 ]; then
+    fail "$stalled of $n cold starts stalled before the QML root's title and $crashed crashed (#1386)"
+  fi
 }
 
 echo "== 1. install and launch"
@@ -204,6 +285,53 @@ for _ in $(seq 1 30); do
 done
 [ "$found" = 1 ] || fail "uiautomator found no node with text \"$APP_TEXT\" within 60 s"
 echo "found \"$APP_TEXT\""
+
+# 2c (#1386). Qt 6.8 can drop the first surface of its window and then never draw; OvtQtSurface hands the surface over
+# again. The debuggable APK's intent extras withhold the first surface on purpose: without the hand-over the start must
+# hang, with it the UI must come up. Waits for log lines, never for a fixed time when it passes.
+echo "== 2c. dropped first Qt surface (#1386)"
+dropped_start() { # $1: extra --ez arguments; leaves this start's log in $out/dropped.txt
+  adb shell am force-stop "$PKG"
+  adb logcat -c
+  # shellcheck disable=SC2086 # $1 is a fixed list of --ez options
+  adb shell am start -W -n "$ACTIVITY" --ez ovt_drop_first_qt_surface true $1 > /dev/null || fail "am start (2c) failed"
+}
+dropped_log() { adb logcat -d > "$out/dropped.txt" 2> /dev/null || true; }
+dropped_start "--ez ovt_no_qt_surface_recovery true"
+seen=0
+for _ in $(seq 1 30); do
+  dropped_log
+  if grep -q "no Qt frame .* recovery off" "$out/dropped.txt"; then seen=1; break; fi
+  sleep 1
+done
+[ "$seen" = 1 ] || fail "2c: with the first surface withheld and no recovery, the watcher logged nothing in 30 s"
+sleep 5 # the hang must outlast the recovery delay by more than the normal time to a first frame
+dropped_log
+if grep -Eq "first Qt frame|QML root ready, title" "$out/dropped.txt"; then
+  fail "2c: the start drew without the surface hand-over, so withholding it no longer reproduces #1386"
+fi
+echo "without the hand-over: no frame (the #1386 hang)"
+dropped_start ""
+seen=0
+for _ in $(seq 1 30); do
+  dropped_log
+  if grep -q "QML root ready, title '$APP_TEXT'" "$out/dropped.txt"; then seen=1; break; fi
+  sleep 1
+done
+grep -E "OVT: (test: withholding|no Qt frame|first Qt frame)" "$out/dropped.txt" || true
+[ "$seen" = 1 ] || fail "2c: with the first surface withheld, the hand-over did not bring the UI up within 30 s"
+grep -q "handing the surface to Qt again" "$out/dropped.txt" || fail "2c: the UI came up without the hand-over"
+# The withheld surface counts from its delivery: about the 2 s delay plus the time to draw, never the uptime.
+delays="$(sed -n "s/.*OVT: first Qt frame \([0-9]*\) ms after Qt's surface, \([0-9]*\) ms after handing.*/\1 \2/p" \
+  "$out/dropped.txt" | head -n 1)"
+read -r total after <<< "${delays:-x x}"
+case "$total$after" in *[!0-9]*) fail "2c: no first-frame line with both delays after the hand-over" ;; esac
+if [ "$total" -lt 2000 ] || [ "$total" -gt 30000 ] || [ "$after" -gt 10000 ]; then
+  fail "2c: implausible delays: first frame $total ms after the surface, $after ms after the hand-over"
+fi
+echo "with the hand-over: the UI came up"
+
+if [ "${OVT_SMOKE_COLD_STARTS:-0}" -gt 0 ]; then cold_starts "$OVT_SMOKE_COLD_STARTS"; fi
 # Every pid the app had since step 2; a native crash line names the pid, not the (15-character) kernel comm.
 app_pids="$(adb shell pidof "$PKG" | tr -d '\r')"
 
@@ -333,6 +461,26 @@ else
       *) fail "picture self-check AT$at did not pass: ${line:-no result line}" ;;
     esac
   done
+  # WI-A.408 AT4. The allow-list is fixed: WI-A.408b removes the arrows, labels and id-buffer entries, WI-A.409 the
+  # measurements entry.
+  line="$(grep -E 'picture-selftest AT4 .*result=' "$out/selftest.txt" | tail -n 1 || true)"
+  case "$line" in
+    *result=PASS*) echo "AT4: PASS ($line)" ;;
+    *) fail "picture self-check AT4 did not pass: ${line:-no result line}" ;;
+  esac
+  if grep -q 'RND-0002' "$out/logcat.txt"; then
+    grep 'RND-0002' "$out/logcat.txt" | head -n 5
+    fail "AT4: the picture self-check raised RND-0002"
+  fi
+  allowed='RND-0080 (overlay pass (arrows|labels|id buffer)|measurements) unavailable'
+  if grep 'RND-0080' "$out/logcat.txt" | grep -Ev "$allowed" | grep -q .; then
+    grep 'RND-0080' "$out/logcat.txt" | grep -Ev "$allowed" | head -n 5
+    fail "AT4: RND-0080 for a pass outside the allow-list (fill, lines or misc)"
+  fi
+  if grep -Eq "$allowed" "$out/logcat.txt"; then
+    echo "AT4: allowed until WI-A.408b (arrows, labels, id buffer) and WI-A.409 (measurements); no evidence for those:"
+    grep -Eo "$allowed.*" "$out/logcat.txt" | sort -u
+  fi
 fi
 excerpt > "$out/excerpt.txt"
 echo "smoke: OK (screenshot: $out/screenshot.png)"

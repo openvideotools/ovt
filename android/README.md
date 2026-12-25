@@ -18,6 +18,11 @@ The native code is built by the Qt Gradle plugin, which configures the repositor
 
 ## Plugins and the codec pack (WI-0.053)
 
+The base APK bundles one analysis plugin, the AV1 one (`libovt_plugin_aom.so`, libaom with inspection; #1624), in
+both ABIs; it lands in the app's `nativeLibraryDir`. `AnalysisPluginTest` (emulator, run by the
+android-emulator-smoke job) checks that it loads and that an AV1 clip gives block data. The FFmpeg and libde265
+analysis plugins (H.264, H.265) are codec-pack only.
+
 `PluginStore.kt` collects the plugin directories in the order of chapter 13 §13.4.6 (the app's `nativeLibraryDir`, the
 codec pack's directory when its signing certificate matches the app's, else `ANA-PLG-0003` in logcat tag `OVT`, then
 the W^X copies of user plugins when "Allow user plugins" is on) and `MainActivity` hands them to

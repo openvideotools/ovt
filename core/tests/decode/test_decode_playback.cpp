@@ -29,6 +29,7 @@ extern "C" {
 #include <fstream>
 #include <iterator>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -318,6 +319,65 @@ TEST_CASE("ovt_decoder: AT1 + AT3 on container fixtures: Role A, contiguous Role
   // and since WI-1.123b the index does not show them either.
   CHECK(stream.frames == static_cast<int>(want.size()));
   check_seeks(stream, want, check_sequential(stream, want), 1);
+}
+
+// #1521: H.264 without a VUI bitstream_restriction (gen_h264_reorder.py). libavcodec at its default reorder depth of 0
+// dropped the pictures that arrived out of order, and the host skipped B pictures shown before an IDR as if they were
+// open-GOP leading pictures. Every shown picture must come out once, in display order, matching the framemd5 oracle.
+TEST_CASE("ovt_decoder: H.264 pictures that arrive out of order without a bitstream_restriction (#1521)",
+          "[decode][fast][third_party]") {
+  const char* name = GENERATE("h264_reorder2_novui.264", "h264_paff_idr_leading.264");
+  CAPTURE(name);
+  const std::filesystem::path path =
+      std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/container_stream" / name;
+  const std::vector<std::string> want = oracle(read_file(path));
+  Stream stream(path);
+  REQUIRE(stream.frames == static_cast<int>(want.size()));  // 9 frames / 4 field pairs, every one shown
+  const std::vector<int> shown = check_sequential(stream, want);
+  std::vector<int> every(static_cast<size_t>(stream.frames));
+  std::iota(every.begin(), every.end(), 0);
+  CHECK(shown == every);
+  check_seeks(stream, want, shown, 1);
+}
+
+// #1538 (SPEC-ASSUMPTION(#1538)): libavcodec does not decode FMO. A stream whose slice refers to a PPS with slice
+// groups is refused at open with exactly one DEC-PLAY-0004, by both open calls, and no picture comes out, also when
+// the parameter sets are only in avcC or Matroska CodecPrivate; a stream that only carries such a PPS, unused, still
+// decodes (gen_h264_reorder.py --fmo-pps, make_container_fixtures.sh).
+TEST_CASE("ovt_decoder: a stream that uses FMO is refused with DEC-PLAY-0004 (#1538)", "[decode][fast][third_party]") {
+  const std::filesystem::path dir = std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/container_stream";
+  const auto count = [](std::string_view text, std::string_view needle) {
+    int n = 0;
+    for (auto at = text.find(needle); at != std::string_view::npos; at = text.find(needle, at + 1)) {
+      ++n;
+    }
+    return n;
+  };
+  SECTION("a slice refers to the FMO PPS") {
+    const char* name = GENERATE("h264_fmo.264", "h264_fmo_out_of_band.mp4", "h264_fmo_out_of_band.mkv");
+    CAPTURE(name);
+    Stream stream(dir / name);
+    REQUIRE(stream.frames == 2);
+    ovt_Decoder* dec = nullptr;
+    CHECK(ovt_decoder_open(stream.stream, OVT_PLAYBACK_SOFTWARE, &dec) == OVT_E_UNSUPPORTED);
+    CHECK(dec == nullptr);
+    const std::string err(ovt_last_error_json());
+    CHECK(count(err, "DEC-PLAY-0004") == 1);
+    CHECK(err.find("FMO (slice groups)") != std::string::npos);
+    ovt_DecoderOptions options{};
+    options.struct_size = sizeof(options);
+    CHECK(ovt_decoder_open_ex(stream.stream, &options, &dec) == OVT_E_UNSUPPORTED);
+    CHECK(dec == nullptr);
+    CHECK(count(ovt_last_error_json(), "DEC-PLAY-0004") == 1);
+  }
+  SECTION("the FMO PPS is present but unused") {
+    const std::filesystem::path path = dir / "h264_fmo_unused.264";
+    const std::vector<std::string> want = oracle(read_file(path));
+    Stream stream(path);
+    REQUIRE(stream.frames == static_cast<int>(want.size()));
+    const std::vector<int> shown = check_sequential(stream, want);
+    CHECK(shown == std::vector<int>{0, 1});
+  }
 }
 
 TEST_CASE("ovt_decoder: argument checks and decoder ids", "[decode][fast][third_party]") {
@@ -760,6 +820,59 @@ TEST_CASE("ovt_decoder_open_ex: OVT_FILM_GRAIN_SKIP on AV1 film grain (WI-1.507d
     CHECK(std::string(ovt_decoder_id(d.get())) == "dav1d");
     CHECK(all_md5(d.get()) == without_grain);
   }
+}
+
+// #1550: a hardware table whose path libavcodec rejects at the first packet decodes in software from then on (the real
+// VideoToolbox fails like that on a stream it cannot set up) and says so through is_hardware(). The host's id must
+// follow: "ffmpeg:h264_videotoolbox" before, "ffmpeg:h264" after, and a pointer ovt_decoder_id returned stays valid.
+namespace fallback_table {
+const ovt_PlaybackDecoderApi* real = nullptr;
+int pictures = 0;  // the fake hardware path "works" until it has produced a picture, then drops to software
+
+const char* info(const ovt_PlaybackDecoder* /*dec*/) {
+  return "h264 / videotoolbox";
+}
+int is_hardware(const ovt_PlaybackDecoder* /*dec*/) {
+  return pictures == 0 ? 1 : 0;
+}
+ovt_status next(ovt_PlaybackDecoder* dec, ovt_PlaybackFrame* out) {
+  const ovt_status st = real->next(dec, out);
+  if (st == OVT_OK && out->ref != nullptr) {
+    ++pictures;
+  }
+  return st;
+}
+}  // namespace fallback_table
+
+TEST_CASE("ovt_decoder_id follows a hardware path that fell back to software (#1550)", "[decode][fast][third_party]") {
+  const ovt_PlaybackDecoderApi* builtin = ovt_playback_decoder_v1_builtin();
+  REQUIRE(builtin != nullptr);
+  fallback_table::real = builtin;
+  fallback_table::pictures = 0;
+  ovt_PlaybackDecoderApi fake = *builtin;
+  fake.info = &fallback_table::info;
+  fake.is_hardware = &fallback_table::is_hardware;
+  fake.next = &fallback_table::next;
+
+  Stream stream(std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/container_stream/h264.mp4");
+  ovt::decode::HostOptions options;
+  options.prefer_hw = OVT_PLAYBACK_PREFER_HW;
+  options.table = &fake;
+  std::unique_ptr<ovt::decode::PlaybackHost> host;
+  ovt::decode::HostError err;
+  REQUIRE(ovt::decode::PlaybackHost::open(*stream.stream, options, &host, &err) == OVT_OK);
+  CHECK(host->id() == "ffmpeg:h264_videotoolbox");
+  const char* before = host->id().c_str();
+  const std::string before_text = before;
+
+  ovt_Picture* picture = nullptr;
+  REQUIRE(host->seek(0, &err) == OVT_OK);
+  REQUIRE(host->next(&picture, &err) == OVT_OK);
+  REQUIRE(picture != nullptr);
+  ovt_picture_release(picture);
+  CHECK(host->id() == "ffmpeg:h264");
+  CHECK(before_text == "ffmpeg:h264_videotoolbox");  // the earlier pointer's text was not overwritten (it is a member)
+  CHECK(std::string(before) == "ffmpeg:h264_videotoolbox");
 }
 
 TEST_CASE("deinterleave_semi_planar: NV12 and P010 rows become Cb and Cr planes", "[decode][fast]") {
