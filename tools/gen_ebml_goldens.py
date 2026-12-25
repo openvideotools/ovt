@@ -28,6 +28,8 @@ OUT = ROOT / "tests/golden/ebml"
 
 def load_normaliser():
     spec = importlib.util.spec_from_file_location("mkvinfo_norm", ROOT / "tests/oracles/normalize/mkvinfo.py")
+    assert spec is not None
+    assert spec.loader is not None
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     return mod.normalise

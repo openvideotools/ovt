@@ -21,6 +21,7 @@
 
 #include "container/ebml/matroska_reader.hpp"
 #include "demux/demuxer.h"
+#include "demux/mkv_fixture.h"
 #include "demux/mp4_fixture.h"
 #include "io/memory_file.hpp"
 #include "io/ovt_file.hpp"
@@ -34,6 +35,7 @@ namespace {
 
 using Bytes = std::vector<uint8_t>;
 using ovt::demux::Demuxer;
+using ovt::test::demux_fixture::make_mkv;
 using ovt::test::demux_fixture::make_mp4;
 
 // A (code, message) pair per diagnostic: what the acceptance test compares.
@@ -248,14 +250,15 @@ namespace {
 // order, after installing the SampleMap (with the block positions) the way ovt_container_demux_check does.
 struct MkvMapping {
   std::map<uint64_t, std::vector<int64_t>> indices;
-  std::map<uint64_t, std::vector<int64_t>> positions;  // AVPacket::pos per packet
-  std::map<uint64_t, uint32_t> samples;                // SampleTable.count per track
+  std::map<uint64_t, std::vector<int64_t>> positions;         // AVPacket::pos per packet
+  std::map<uint64_t, uint64_t> samples;                       // SampleTable.count per track
+  std::map<uint64_t, std::vector<uint64_t>> table_offset;     // SampleTable.offset per track
+  std::map<uint64_t, std::vector<uint64_t>> table_block_pos;  // Reader::sample_positions per track
   std::vector<ovt::fb::DiagnosticT> diagnostics;
 };
 
-MkvMapping map_mkv(const std::filesystem::path& path, bool with_block_pos) {
+MkvMapping map_mkv(std::shared_ptr<ovt::io::RandomAccessFile> file, bool with_block_pos) {
   MkvMapping out;
-  std::shared_ptr<ovt::io::RandomAccessFile> file = ovt::io::RandomAccessFile::open(path.string());
   ovt_status why = OVT_OK;
   const auto reader = ovt::container::ebml::make_reader(*file, &why);
   REQUIRE(reader != nullptr);
@@ -282,6 +285,8 @@ MkvMapping map_mkv(const std::filesystem::path& path, bool with_block_pos) {
     }
     track_of[tracks[i]->avstream_index] = tracks[i]->track_id;
     out.samples[tracks[i]->track_id] = tables[i]->count;
+    out.table_offset[tracks[i]->track_id] = tables[i]->offset;
+    out.table_block_pos[tracks[i]->track_id] = positions[i];
     ovt::demux::SampleMap map = ovt::demux::sample_map_from(*tables[i]);
     if (with_block_pos) {
       REQUIRE(positions[i].size() == map.offset.size());
@@ -304,6 +309,11 @@ MkvMapping map_mkv(const std::filesystem::path& path, bool with_block_pos) {
   const auto& more = d.diagnostics();
   out.diagnostics.insert(out.diagnostics.end(), more.begin(), more.end());
   return out;
+}
+
+MkvMapping map_mkv(const std::filesystem::path& path, bool with_block_pos) {
+  return map_mkv(std::shared_ptr<ovt::io::RandomAccessFile>(ovt::io::RandomAccessFile::open(path.string())),
+                 with_block_pos);
 }
 
 // Every packet of every mapped track got its own sample, in order: sample_index = 0, 1, 2, ...
@@ -337,16 +347,36 @@ TEST_CASE("demux: lacing_xiph.webm packets of one laced block map to consecutive
   CHECK(pos[3] != pos[4]);
 }
 
-TEST_CASE("demux: a SimpleBlock file and a BlockGroup file map every packet to its sample",
-          "[container][demux_check][needs-corpus][slow]") {
-  // mkv_test1: SimpleBlocks only; mkv_test2: BlockGroups beside SimpleBlocks (libavformat's pos is the inner Block's
-  // payload start there, which the golden of WI-4.203 has as the B record's payload_pos).
-  for (const char* id : {"mkv_test1", "mkv_test2"}) {
-    DYNAMIC_SECTION(id) {
-      const MkvMapping m = map_mkv(ovt::test::corpus_or_skip(id), true);
-      check_one_to_one(m);
-    }
+TEST_CASE("demux: a synthetic Matroska file with SimpleBlocks, BlockGroups and lacing maps every packet",
+          "[container][demux_check][fast]") {
+  // WI-4.203 / #1559: libavformat's `pos` is the payload of the SimpleBlock, or of the inner Block of a BlockGroup,
+  // for every frame of a laced block; the frames map to consecutive samples in order.
+  const auto fx = make_mkv();
+  const MkvMapping m = map_mkv(std::make_shared<ovt::io::MemoryFile>(fx.bytes, "fixture.mkv"), true);
+  check_one_to_one(m);
+  REQUIRE(m.indices.contains(1));
+  CHECK(m.table_offset.at(1) == fx.frame_offset);
+  std::vector<uint64_t> expected_pos;
+  for (const uint64_t blk : fx.frame_block) {
+    expected_pos.push_back(fx.block_pos[blk]);
   }
+  CHECK(m.table_block_pos.at(1) == expected_pos);
+  const auto& pos = m.positions.at(1);
+  REQUIRE(pos.size() == expected_pos.size());
+  for (size_t i = 0; i < pos.size(); ++i) {
+    INFO("packet " << i);
+    CHECK(pos[i] == static_cast<int64_t>(expected_pos[i]));
+  }
+}
+
+TEST_CASE("demux: mkv_test1 (SimpleBlocks only) maps every packet to its sample",
+          "[container][demux_check][needs-corpus][fast]") {
+  check_one_to_one(map_mkv(ovt::test::corpus_or_skip("mkv_test1"), true));
+}
+
+TEST_CASE("demux: mkv_test2 (BlockGroups beside SimpleBlocks) maps every packet to its sample",
+          "[container][demux_check][needs-corpus][slow]") {
+  check_one_to_one(map_mkv(ovt::test::corpus_or_skip("mkv_test2"), true));
 }
 
 TEST_CASE("demux: sample_by_block_pos orders the frames of a block and falls back on a miss",
