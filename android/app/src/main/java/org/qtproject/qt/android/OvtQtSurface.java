@@ -32,10 +32,34 @@ import android.view.ViewGroup;
  */
 public final class OvtQtSurface {
     private static final String TAG = "OVT";
-    /** Normal starts draw the first frame within about 0.2 s of the surface; a stalled one never does. */
+    /** A normal start draws far sooner (smoke step 2b prints the times); a stalled one never does. */
     static final long RECOVERY_DELAY_MS = 2000;
 
     private OvtQtSurface() {}
+
+    /** Uptime of Qt's first frame in this process, -1 before it (written on Qt's render thread). */
+    private static volatile long s_firstFrameAt = -1;
+    /** The watch of the newest QtTextureView, which the first frame is timed against. UI thread only. */
+    private static OvtSurfaceWatch s_current;
+
+    /**
+     * Called once by native code (Platform::attachShell, platform.cpp) on Qt's render thread, at the shell window's
+     * first frameSwapped. TextureView's onSurfaceTextureUpdated cannot tell: it also fires after a mere resize.
+     */
+    @UsedFromNativeCode
+    static void qtFrameSwapped() {
+        final long now = SystemClock.uptimeMillis();
+        s_firstFrameAt = now;
+        new Handler(Looper.getMainLooper()).post(() -> {
+            OvtSurfaceWatch watch = s_current;
+            if (watch == null || !watch.framed(now))
+                return;
+            // With a hand-over, a first frame right after it shows that the dropped surface was the stall.
+            long after = watch.frameDelayAfterHandOver();
+            Log.i(TAG, "OVT: first Qt frame " + watch.firstFrameDelay() + " ms after Qt's surface"
+                + (after >= 0 ? ", " + after + " ms after handing it over again" : ""));
+        });
+    }
 
     /**
      * Watches the windows Qt adds to {@code qtView} (a QtQuickView) for a dropped first surface. Call on the UI
@@ -84,13 +108,17 @@ public final class OvtQtSurface {
             watchTexture((QtTextureView)child, (QtWindow)parent, options);
     }
 
-    // QtTextureView is its own listener; this one forwards every call to it unchanged and notes the first delivery and
-    // the first frame (OvtSurfaceWatch).
+    // QtTextureView is its own listener; this one forwards every call to it unchanged and notes the first delivery
+    // (OvtSurfaceWatch). The first frame comes from qtFrameSwapped().
     private static void watchTexture(QtTextureView view, QtWindow window, Options options) {
         final OvtSurfaceWatch watch = new OvtSurfaceWatch(options.recover, options.dropNext);
         options.dropNext = false;
+        s_current = watch;
+        s_firstFrameAt = -1; // a new Qt view (an Activity recreated in this process) draws its own first frame
         final Handler handler = new Handler(Looper.getMainLooper());
         final Runnable check = () -> {
+            if (s_firstFrameAt >= 0)
+                return; // drawn; its line is on its way to the UI thread
             SurfaceTexture texture = view.getSurfaceTexture();
             boolean active = QtNative.getStateDetails().state == QtNative.ApplicationState.ApplicationActive;
             boolean usable = texture != null && view.isAvailable() && view.isAttachedToWindow();
@@ -123,12 +151,6 @@ public final class OvtQtSurface {
 
             @Override
             public void onSurfaceTextureUpdated(SurfaceTexture texture) {
-                if (watch.framed(SystemClock.uptimeMillis())) {
-                    // With a hand-over, a first frame right after it shows that the dropped surface was the stall.
-                    long after = watch.frameDelayAfterHandOver();
-                    Log.i(TAG, "OVT: first Qt frame " + watch.firstFrameDelay() + " ms after Qt's surface"
-                        + (after >= 0 ? ", " + after + " ms after handing it over again" : ""));
-                }
                 view.onSurfaceTextureUpdated(texture);
             }
 

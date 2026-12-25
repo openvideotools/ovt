@@ -12,7 +12,8 @@ import org.junit.Test
  * The #1386 surface watch, in the callback orders the devices show. QtTextureView sets its own SurfaceTexture, so
  * TextureView never calls onSurfaceTextureAvailable: Qt gets its surface from the first onSurfaceTextureSizeChanged.
  * The first version started its clock only in onSurfaceTextureAvailable, so on the Pixel Fold it never checked for a
- * stall and logged the uptime as the first-frame delay (#1412, Fold run of 90c46f7).
+ * stall and logged the uptime as the first-frame delay (#1412, Fold run of 90c46f7). The frame times come from Qt's
+ * first frameSwapped (OvtQtSurface.qtFrameSwapped), not from onSurfaceTextureUpdated, which a resize also fires.
  */
 class OvtSurfaceWatchTest {
     @Test
