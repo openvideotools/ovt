@@ -183,6 +183,133 @@ TestCase {
         verify(Math.abs(after.y - before.y) <= 1)
     }
 
+    // AT1 with the fingers landing apart (#1522), as real fingers and the emulator's injected pinch do: the first finger
+    // drags 30 px before the second lands, which starts the one-finger pan. The second finger takes that pan back, so
+    // the image point under the centroid still stays within one image pixel.
+    function test_at1_pinchWithALateSecondFingerZoomsAboutCentroid() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const touch = findByName(panel, "pictureTouch")
+        const c = panel.controller
+        c.zoomTo(1)
+        const dpr = c.viewportWidth / input.width
+        const cx = 400 / dpr
+        const cy = 300 / dpr
+        const before = c.imagePoint(400, 300)
+        const t = touchEvent(input)
+        t.press(0, input, cx - 40, cy).commit()
+        for (let i = 1; i <= 3; ++i) {
+            wait(20)
+            t.move(0, input, cx - 40 - 10 * i, cy).commit()
+        }
+        compare(touch.touchPoints, 1)
+        t.stationary(0).press(1, input, cx + 70, cy).commit()
+        compare(touch.touchPoints, 2)
+        verify(touch.multiTouch)
+        for (let i = 1; i <= 10; ++i) {
+            wait(20)
+            const d = 70 + 10 * i
+            t.move(0, input, cx - d, cy).move(1, input, cx + d, cy).commit()
+        }
+        t.release(0, input, cx - 170, cy).release(1, input, cx + 170, cy).commit()
+        compare(touch.touchPoints, 0)
+        verify(c.zoom > 1.5, "zoom " + c.zoom)
+        const after = c.imagePoint(400, 300)
+        verify(Math.abs(after.x - before.x) <= 1, "x " + before.x + " -> " + after.x)
+        verify(Math.abs(after.y - before.y) <= 1, "y " + before.y + " -> " + after.y)
+    }
+
+    // #1522, reviewer T1: a second finger that lands and lifts again at once. The first finger's pan is taken back, the
+    // first finger then moves the picture no more until it is lifted, and the next one-finger drag pans as usual.
+    function test_briefSecondFingerTakesBackThePanUntilTheFirstLifts() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const touch = findByName(panel, "pictureTouch")
+        const c = panel.controller
+        c.zoomTo(4)
+        const dpr = c.viewportWidth / input.width
+        const cx = 400 / dpr
+        const cy = 300 / dpr
+        const start = Qt.point(c.panX, c.panY)
+        const t = touchEvent(input)
+        t.press(0, input, cx, cy).commit()
+        for (let i = 1; i <= 3; ++i) {
+            wait(20)
+            t.move(0, input, cx - 10 * i, cy).commit()
+        }
+        t.stationary(0).press(1, input, cx + 100, cy).commit()
+        verify(touch.multiTouch)
+        fuzzyCompare(c.panX, start.x, 1e-6)
+        fuzzyCompare(c.panY, start.y, 1e-6)
+        wait(20)
+        t.stationary(0).release(1, input, cx + 100, cy).commit()
+        compare(touch.touchPoints, 1)
+        for (let i = 1; i <= 4; ++i) {
+            wait(20)
+            t.move(0, input, cx - 30 - 10 * i, cy).commit()
+        }
+        fuzzyCompare(c.panX, start.x, 1e-6)
+        fuzzyCompare(c.panY, start.y, 1e-6)
+        t.release(0, input, cx - 70, cy).commit()
+        compare(touch.touchPoints, 0)
+        // A new one-finger drag, after the double-click interval so that it is not read as a second click.
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        t.press(0, input, cx, cy).commit()
+        for (let i = 1; i <= 4; ++i) {
+            wait(20)
+            t.move(0, input, cx - 10 * i, cy).commit()
+        }
+        t.release(0, input, cx - 40, cy).commit()
+        verify(c.panX > start.x + 1, "panX " + c.panX + " from " + start.x)
+    }
+
+    // Reviewer R1: a tap straight after a pinch, where the pinch's first finger went down, pairs with that finger's
+    // press into a synthesized double-click. It must not fit the picture; a deliberate double-tap still does
+    // (§11.4.4).
+    function test_tapStraightAfterAPinchKeepsTheZoom() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        c.zoomTo(1)
+        const dpr = c.viewportWidth / input.width
+        const cx = 400 / dpr
+        const cy = 300 / dpr
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        pinchOut(input, cx, cy, 40, 120)
+        const zoom = c.zoom
+        verify(zoom > 1.5, "zoom " + zoom)
+        const t = touchEvent(input)
+        t.press(0, input, cx - 40, cy).commit()
+        t.release(0, input, cx - 40, cy).commit()
+        wait(50)
+        verify(!c.fit, "the tap fitted the picture")
+        fuzzyCompare(c.zoom, zoom, 1e-9)
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        t.press(0, input, cx, cy).commit()
+        t.release(0, input, cx, cy).commit()
+        wait(50)
+        t.press(0, input, cx, cy).commit()
+        t.release(0, input, cx, cy).commit()
+        tryVerify(function () { return c.fit }, 1000, "a deliberate double-tap fits")
+    }
+
+    // Reviewer R1, the rule itself: a double-click within a double-click interval after a two-finger gesture doesn't
+    // fit the picture; a later one does.
+    function test_doubleClickRightAfterATwoFingerGestureDoesNotFit() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const touch = findByName(panel, "pictureTouch")
+        const c = panel.controller
+        c.zoomTo(2)
+        touch.multiTouchEndedAt = Date.now()
+        mouseDoubleClickSequence(input, input.width / 2, input.height / 2)
+        verify(!c.fit)
+        compare(c.zoom, 2)
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        mouseDoubleClickSequence(input, input.width / 2, input.height / 2)
+        verify(c.fit)
+    }
+
     // AT2: Given a mouse, When the picture is right-clicked, Then the context menu opens (ChromeOS delivers the
     // right button as a mouse event). Its "Details" entry waits for block hit-testing (§11.4.4 / §11.5.3, rc63).
     function test_at2_rightClickOpensContextMenu() {
@@ -277,5 +404,28 @@ TestCase {
             verify(control.width >= 48, control.objectName + " width " + control.width)
         }
         Platform.widthDp = 1280
+    }
+
+    // The context menu's entries are touch targets too: 28 dp on the Pixel Fold before (WI-A.453b), and the scan above
+    // never opened the menu.
+    function test_at3_contextMenuEntries48dip() {
+        OvtStyle.touch = true
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const t = touchEvent(input)
+        t.press(0, input, 300, 300).press(1, input, 380, 300).commit()
+        wait(60)
+        t.release(0, input, 300, 300).release(1, input, 380, 300).commit()
+        tryVerify(function () { return panel.contextMenu.opened })
+        let entries = 0
+        for (let i = 0; i < panel.contextMenu.count; ++i) {
+            const item = panel.contextMenu.itemAt(i)
+            if (!item.visible || item.text === undefined || item.text === "")
+                continue
+            ++entries
+            verify(item.height >= 48, item.text + " height " + item.height)
+        }
+        compare(entries, 4)
+        panel.contextMenu.close()
     }
 }

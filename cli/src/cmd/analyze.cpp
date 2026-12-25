@@ -1,8 +1,8 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// `ovt analyze` (chapter 12 §12.2.8, WI-2.521a). Flow: check the flags, open the stream and build its index, open one
-// ovt_Analysis on the chosen (or default) plugin, turn the selectors into the decode indices to emit in `--order`,
+// `ovt analyze` (chapter 12 §12.2.8, WI-2.521a and b). Flow: check the flags, open the stream and build its index, open
+// one ovt_Analysis on the chosen (or default) plugin, turn the selectors into the decode indices to emit in `--order`,
 // run ovt_analysis_range over each contiguous run of them, and stream every delivered record to the writer of the
 // format as it arrives. Frames the host decodes on the way from the preceding RAP are not emitted (§12.2.8).
 //
@@ -12,8 +12,20 @@
 //  - display order holds only the reorder window: a record waits while a frame shown before it has not arrived.
 //  - --fields names CellGrid vectors (cells_w/cells_h always kept, unknown name CLI-0001); --fields and --no-* apply
 //    to fb/json/csv and are CLI-0006 with yuview/aom-inspect; the record is rebuilt without the dropped members.
-//  - text is a one-row-per-frame summary; yuview/aom-inspect exit 4 with one Error CLI-0012 until WI-2.521b.
+//  - text is a one-row-per-frame summary.
 //  - fb: the envelope's record_count is the number of selected frames; a run that stops early writes fewer records.
+//  - yuview and aom-inspect hold the selected records and hand them to write_yuview_csv in display order and to
+//    write_aom_inspect_json in decode order, with the writers' own defaults (WI-2.521b).
+//  - --validate appends the §6.9 violations to each record's diagnostics[] (exit 5 on an Error); with a stored input
+//    instead of a stream nothing is decoded.
+//  - --verify-with <id> (WI-2.521d, #1289): a second analysis handle on plugin <id> (not loaded or another codec:
+//    CLI-0008, exit 6) and an ovt_verify_* handle over both. Frames are then driven through ovt_analysis_frame, not
+//    ovt_analysis_range (the range callback may not call back into the handle): ovt_verify_frame runs before the
+//    frame's record is fetched (a grid-cache hit), its VerifyFrame.diagnostics (VER-0001..0004) are appended to the
+//    emitted record's diagnostics[], and the run exits 8 when any frame mismatched. The VerifyReport itself is
+//    `ovt verify`'s output (WI-4.543), not this command's.
+// SPEC-ASSUMPTION(#1401): the stored inputs, the flags they exclude, aom-inspect on non-AV1 input, where violations
+// go for yuview/aom-inspect/text and the Info lines CLI-0013/CLI-0014 (ruling 7999777031).
 
 #include "cmd/analyze.h"
 
@@ -25,19 +37,24 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <filesystem>
 #include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
 #include <set>
 #include <span>
+#include <sstream>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "app.h"
+#include "cmd/analyze_input.h"
 #include "cmd/probe.h"  // the §12.1.5 selector
+#include "input_open.h"
 #include "output/cell_csv.h"
 #include "output/fb_json.h"
 #include "output/fb_writer.h"
@@ -45,6 +62,8 @@
 #include "output/text_writer.h"
 #include "ovt/analysis.h"
 #include "ovt/container.h"
+#include "ovt/cxx/model/aom_inspect_json.hpp"
+#include "ovt/cxx/model/yuview_csv.hpp"
 #include "ovt/index.h"
 #include "ovt/io.h"
 #include "ovt/jobs.h"
@@ -72,6 +91,9 @@ struct StreamClose {
 };
 struct AnalysisClose {
   void operator()(ovt_Analysis* a) const noexcept { ovt_analysis_close(a); }
+};
+struct VerifyClose {
+  void operator()(ovt_Verify* v) const noexcept { ovt_verify_close(v); }
 };
 struct JobFree {
   void operator()(ovt_Job* j) const noexcept {
@@ -160,9 +182,12 @@ struct Filter {
   bool no_mvs = false;
   bool no_symbols = false;
   bool no_ext = false;
+  // Verify mode (WI-2.521d): the verify handle decodes the reconstruction, so the record read afterwards is a
+  // grid-cache hit that still lists those planes; the CLI asked for no plane stage (--planes is WI-2.521c).
+  bool no_planes = false;
 
   [[nodiscard]] bool active() const noexcept {
-    return !drop_grid.empty() || no_blocks || no_mvs || no_symbols || no_ext;
+    return !drop_grid.empty() || no_blocks || no_mvs || no_symbols || no_ext || no_planes;
   }
 };
 
@@ -195,14 +220,17 @@ std::optional<UsageIssue> parse_fields(const std::vector<std::string>& lists, Fi
   return std::nullopt;
 }
 
-// The record as written: rebuilt without the filtered members (object API), size-prefixed for the fb stream.
-// Rebuilt also without a filter when `size_prefixed` is set, so that every fb record carries "OVTA" and the
-// alignment of a size-prefixed buffer.
-Bytes shape_record(std::span<const std::uint8_t> fa, const Filter& f, bool size_prefixed) {
-  if (!f.active() && !size_prefixed) {
+using DiagnosticTs = std::vector<std::unique_ptr<fb::DiagnosticT>>;
+
+// The record as written: rebuilt without the filtered members (object API) and with the --validate findings appended
+// to diagnostics[], size-prefixed for the fb stream. Rebuilt also without a change when `size_prefixed` is set, so
+// that every fb record carries "OVTA" and the alignment of a size-prefixed buffer.
+Bytes shape_record(std::span<const std::uint8_t> fa, const Filter& f, bool size_prefixed, DiagnosticTs extra = {}) {
+  if (!f.active() && !size_prefixed && extra.empty()) {
     return {fa.begin(), fa.end()};
   }
   std::unique_ptr<fb::FrameAnalysisT> t(flatbuffers::GetRoot<fb::FrameAnalysis>(fa.data())->UnPack());
+  std::ranges::move(extra, std::back_inserter(t->diagnostics));
   if (t->grid) {
     for (const GridClear clear : f.drop_grid) {
       clear(*t->grid);
@@ -217,6 +245,9 @@ Bytes shape_record(std::span<const std::uint8_t> fa, const Filter& f, bool size_
   if (f.no_symbols) {
     t->symbols.clear();
     t->symbol_names.clear();
+  }
+  if (f.no_planes) {
+    t->planes.clear();
   }
   if (f.no_ext) {
     for (const auto& b : t->blocks) {
@@ -246,9 +277,39 @@ struct Plan {
   Filter filter;
   CsvRows csv_rows = CsvRows::Cell;
   bool decode_order = false;
-  std::vector<SelectorPart> parts;  // --range/--frames
-  std::string unsupported;          // a CLI-0012 message: exit 4 before the input is opened
+  std::vector<SelectorPart> parts;   // --range/--frames
+  bool validate = false;             // --validate
+  bool stored = false;               // --validate on a stored input (nothing is decoded)
+  ovt::model::YuviewOptions yuview;  // --yuview-types, --yuview-poc-column; the writer's defaults otherwise
 };
+
+// #1401 point 2: a stored input has no StreamIndex and decodes nothing, so the selectors and --plugin are CLI-0006.
+std::optional<UsageIssue> check_stored(const AnalyzeArgs& a) {
+  const std::array<std::pair<bool, std::string_view>, 5> flags = {
+      {{!a.frame.empty(), "--frame"},
+       {a.app->get_option("--range")->count() > 0, "--range"},
+       {a.app->get_option("--frames")->count() > 0, "--frames"},
+       {a.all, "--all"},
+       {!a.plugin.empty(), "--plugin"}}};
+  for (const auto& [on, flag] : flags) {
+    if (on) {
+      return exclusive(flag, "a stored input");
+    }
+  }
+  return std::nullopt;
+}
+
+std::optional<UsageIssue> plan_yuview(const AnalyzeArgs& a, const Globals& g, Plan& p) {
+  if (g.format != Format::Yuview && (!a.yuview_types.empty() || !a.yuview_poc_column.empty())) {
+    return exclusive(a.yuview_types.empty() ? "--yuview-poc-column" : "--yuview-types",
+                     fmt::format("--format {}", format_name(g.format)));
+  }
+  if (auto bad = parse_yuview_types(a.yuview_types, p.yuview.types)) {
+    return usage("CLI-0001", fmt::format("option '--yuview-types': unknown statistics type '{}'", *bad));
+  }
+  p.yuview.poc_column_is_poc = a.yuview_poc_column == "poc";
+  return std::nullopt;
+}
 
 std::optional<UsageIssue> plan_selection(const AnalyzeArgs& a, Plan& p) {
   if (a.all && (!a.frame.empty() || !a.range.empty())) {
@@ -282,7 +343,12 @@ std::optional<UsageIssue> make_plan(const AnalyzeArgs& a, const Globals& g, Plan
   if (a.include_hidden && a.order == "display" && a.app->get_option("--order")->count() > 0) {
     return exclusive("--include-hidden", "--order display");
   }
-  if (auto bad = plan_selection(a, p)) {
+  p.validate = a.validate;
+  p.stored = a.validate && is_stored_input(a.file);
+  if (auto bad = p.stored ? check_stored(a) : plan_selection(a, p)) {
+    return bad;
+  }
+  if (auto bad = plan_yuview(a, g, p)) {
     return bad;
   }
   const bool other_format = g.format == Format::Yuview || g.format == Format::AomInspect;
@@ -315,9 +381,7 @@ std::optional<UsageIssue> make_plan(const AnalyzeArgs& a, const Globals& g, Plan
   p.filter.no_mvs = a.no_mvs;
   p.filter.no_symbols = a.no_symbols;
   p.filter.no_ext = a.no_ext;
-  if (other_format) {
-    p.unsupported = fmt::format("format {} is not available: arrives with WI-2.521b", fmt_name);
-  }
+  p.filter.no_planes = !a.verify_with.empty();
   return std::nullopt;
 }
 
@@ -347,7 +411,7 @@ ovt_status open_input(const AnalyzeArgs& a, Opened& in) {
   if (st == OVT_OK) {
     in.file_size = ovt_file_size(in.file.get());
     ovt_Container* c = nullptr;
-    st = ovt_container_open(in.file.get(), &c);
+    st = open_container(in.file.get(), &c);
     in.container.reset(c);
   }
   if (st == OVT_OK) {
@@ -372,23 +436,26 @@ ovt_status open_input(const AnalyzeArgs& a, Opened& in) {
   return st == OVT_OK && in.index.empty() ? OVT_E_CORRUPT : st;
 }
 
-// --plugin <id> must name a loaded analysis plugin (CLI-0008, exit 6); the list goes into the message.
-std::optional<Diagnostic> check_plugin(const std::string& id) {
+// --plugin <id> / --verify-with <id> must name a loaded analysis plugin for the stream's codec (CLI-0008, exit 6);
+// the message lists the loaded analysis plugins that take that codec, so that a plugin of another codec is "not
+// found" for this stream and the list says what would work.
+// SPEC-ASSUMPTION(#1573, reviewer C's ruling 8062879203): a loaded plugin of another codec takes CLI-0008 as well.
+std::optional<Diagnostic> check_plugin(const std::string& id, fb::Codec codec) {
   BufferFree list;
-  if (ovt_plugins_list(&list.b) != OVT_OK || list.b.data == nullptr) {
-    return make_diag("Error", "CLI-0008", fmt::format("plugin '{}' not found; installed: ", id));
-  }
-  const auto* pl = flatbuffers::GetRoot<fb::PluginList>(list.b.data);
   std::string installed;
-  if (pl->plugins() != nullptr) {
-    for (const fb::PluginInfo* p : *pl->plugins()) {
-      if (p->id() == nullptr || p->kind() == nullptr || p->kind()->string_view() != "analysis") {
-        continue;
+  if (ovt_plugins_list(&list.b) == OVT_OK && list.b.data != nullptr) {
+    const auto* pl = flatbuffers::GetRoot<fb::PluginList>(list.b.data);
+    if (pl->plugins() != nullptr) {
+      for (const fb::PluginInfo* p : *pl->plugins()) {
+        if (p->id() == nullptr || p->kind() == nullptr || p->kind()->string_view() != "analysis" ||
+            p->codec() != codec) {
+          continue;
+        }
+        if (p->id()->string_view() == id) {
+          return std::nullopt;
+        }
+        installed += (installed.empty() ? "" : ", ") + p->id()->str();
       }
-      if (p->id()->string_view() == id) {
-        return std::nullopt;
-      }
-      installed += (installed.empty() ? "" : ", ") + p->id()->str();
     }
   }
   return make_diag("Error", "CLI-0008", fmt::format("plugin '{}' not found; installed: {}", id, installed));
@@ -577,6 +644,61 @@ class TextSink : public Sink {
   Table table_;
 };
 
+// yuview and aom-inspect: the writers take the whole set, so the records are held until the end (§12.2.8).
+class CollectSink : public Sink {
+ public:
+  void frame(std::span<const std::uint8_t> record, std::int32_t decode_index, std::int32_t display_index) override {
+    held_.push_back(Held{decode_index, display_index, Bytes(record.begin(), record.end())});
+  }
+  // The records in display order (hidden frames last, by decode index) or in decode order.
+  [[nodiscard]] std::vector<const fb::FrameAnalysis*> roots(bool display_order) {
+    std::ranges::sort(held_, [&](const Held& x, const Held& y) {
+      if (display_order && (x.display < 0) != (y.display < 0)) {
+        return y.display < 0;
+      }
+      return display_order && x.display >= 0 ? x.display < y.display : x.decode < y.decode;
+    });
+    std::vector<const fb::FrameAnalysis*> out;
+    out.reserve(held_.size());
+    for (const Held& h : held_) {
+      out.push_back(flatbuffers::GetRoot<fb::FrameAnalysis>(h.bytes.data()));
+    }
+    return out;
+  }
+
+ private:
+  struct Held {
+    std::int32_t decode;
+    std::int32_t display;
+    Bytes bytes;
+  };
+  std::vector<Held> held_;
+};
+
+// ---- --validate -----------------------------------------------------------------------------------------------
+
+Diagnostic to_cli(const fb::DiagnosticT& d) {
+  Diagnostic out = make_diag(fb::EnumNameSeverity(d.severity), d.code, d.message);
+  out.spec_ref = d.spec_ref;
+  return out;
+}
+
+// The §6.9 findings of one record: Error/Fatal ones make the run exit 5; with `report` (yuview, aom-inspect and text,
+// whose output does not carry diagnostics[]; #1401 point 7) each is also a run diagnostic.
+struct Violations {
+  bool report = false;
+  bool error = false;
+  std::vector<Diagnostic> run;
+  void note(const Validation& v) {
+    error = error || v.error;
+    if (report) {
+      for (const auto& d : v.found) {
+        run.push_back(to_cli(*d));
+      }
+    }
+  }
+};
+
 // ---- the analysis loop ----------------------------------------------------------------------------------------
 
 struct Run {
@@ -588,6 +710,8 @@ struct Run {
   std::map<std::int32_t, Bytes> held;  // the reorder window: records waiting for an earlier display index
   std::int32_t cur = 0;                // decode index of the next callback (decode order, first..last of the run)
   std::exception_ptr failure;          // an exception in the callback (stops the range); its message is read later
+  const std::uint8_t* expected_hash = nullptr;  // --validate: the stream's source hash (32 bytes) or null
+  Violations* violations = nullptr;             // --validate: non-null
 };
 
 void emit(Run& r, std::int32_t d, std::span<const std::uint8_t> rec) {
@@ -629,6 +753,28 @@ std::string failure_text(const std::exception_ptr& e) {
   }
 }
 
+// One delivered record of decode index `d`: validated when --validate is on, shaped with the --validate findings and
+// the `extra` (VER-*) diagnostics appended, then written now or held for an earlier --order position.
+void deliver(Run& r, std::int32_t d, std::span<const std::uint8_t> raw, DiagnosticTs extra) {
+  DiagnosticTs found;
+  if (r.violations != nullptr) {
+    Validation v = validate_record(raw, r.expected_hash);
+    if (v.status != OVT_OK) {
+      throw std::runtime_error(fmt::format("--validate of decode index {}: {}", d, ovt_status_string(v.status)));
+    }
+    r.violations->note(v);
+    found = std::move(v.found);
+  }
+  std::ranges::move(extra, std::back_inserter(found));
+  Bytes rec = shape_record(raw, r.plan->filter, r.sink->size_prefixed(), std::move(found));
+  if (r.next < r.sel->emit.size() && r.sel->emit[r.next] == d) {
+    emit(r, d, rec);
+    flush_held(r);
+  } else {
+    r.held.emplace(d, std::move(rec));
+  }
+}
+
 int on_frame(const ovt_Buffer* fa, void* user) noexcept {
   auto& r = *static_cast<Run*>(user);
   try {
@@ -639,14 +785,7 @@ int on_frame(const ovt_Buffer* fa, void* user) noexcept {
     if (static_cast<std::size_t>(d) >= r.wanted.size() || !r.wanted[static_cast<std::size_t>(d)]) {
       return 0;  // decoded on the way from the RAP, not emitted (§12.2.8)
     }
-    Bytes rec =
-        shape_record(std::span<const std::uint8_t>(fa->data, fa->size), r.plan->filter, r.sink->size_prefixed());
-    if (r.next < r.sel->emit.size() && r.sel->emit[r.next] == d) {
-      emit(r, d, rec);
-      flush_held(r);
-    } else {
-      r.held.emplace(d, std::move(rec));
-    }
+    deliver(r, d, std::span<const std::uint8_t>(fa->data, fa->size), {});
     return r.sink->broken() ? 1 : 0;
   } catch (...) {
     r.failure = std::current_exception();  // noexcept; the message is read after ovt_analysis_range returns
@@ -657,17 +796,109 @@ int on_frame(const ovt_Buffer* fa, void* user) noexcept {
 struct LoopResult {
   ExitCode code = ExitCode::Ok;
   std::vector<Diagnostic> diagnostics;
+  bool mismatch = false;  // --verify-with: some VerifyFrame.ok was false (exit 8, §12.2.8)
 };
 
-LoopResult analyse(ovt_Analysis* an, ovt_Job* job, const Plan& plan, const Selection& sel, Sink& sink) {
+Run start_run(const Plan& plan, const Selection& sel, Sink& sink, const std::uint8_t* expected_hash,
+              Violations& violations) {
   Run r;
   r.plan = &plan;
   r.sel = &sel;
   r.sink = &sink;
+  r.expected_hash = expected_hash;
+  r.violations = plan.validate ? &violations : nullptr;
   r.wanted.assign(sel.display_of.size(), false);
   for (const std::int32_t d : sel.emit) {
     r.wanted[static_cast<std::size_t>(d)] = true;
   }
+  return r;
+}
+
+// The one-frame VerifyReport of ovt_verify_frame(): the frame's VER-* Diagnostics and whether it matched. A report
+// that does not verify or has no frame is nullopt: nothing that was not compared counts as verified. The core
+// always writes exactly one frame (ovt_verify_frame(), §12.3.10), so no test reaches that branch.
+struct Verdict {
+  DiagnosticTs diagnostics;
+  bool ok = false;
+};
+
+std::optional<Verdict> read_verdict(const ovt_Buffer& report) {
+  flatbuffers::Verifier verifier(report.data, report.size);
+  if (report.data == nullptr || !verifier.VerifyBuffer<fb::VerifyReport>(nullptr)) {
+    return std::nullopt;
+  }
+  const auto* frames = flatbuffers::GetRoot<fb::VerifyReport>(report.data)->frames();
+  if (frames == nullptr || frames->empty()) {
+    return std::nullopt;
+  }
+  const fb::VerifyFrame* frame = frames->Get(0);
+  Verdict v;
+  v.ok = frame->ok();
+  if (frame->diagnostics() != nullptr) {
+    for (const fb::Diagnostic* d : *frame->diagnostics()) {
+      v.diagnostics.emplace_back(d->UnPack());
+    }
+  }
+  return v;
+}
+
+// --verify-with (WI-2.521d): the selected frames in ascending decode order (GOP-local on both handles), each verified
+// before its record is fetched; the §12.2.8 streaming and --order rules are those of analyse().
+LoopResult analyse_verified(ovt_Analysis* an, ovt_Verify* verify, ovt_Job* job, const Plan& plan, const Selection& sel,
+                            Sink& sink, const std::uint8_t* expected_hash, Violations& violations) {
+  Run r = start_run(plan, sel, sink, expected_hash, violations);
+  LoopResult out;
+  std::vector<std::int32_t> order = sel.emit;
+  std::ranges::sort(order);
+  const auto unique_end = std::ranges::unique(order);
+  order.erase(unique_end.begin(), unique_end.end());
+  for (const std::int32_t d : order) {
+    BufferFree report;
+    ovt_status st = ovt_verify_frame(verify, d, job, &report.b);
+    Verdict verdict;
+    BufferFree fa;
+    if (st == OVT_OK) {
+      std::optional<Verdict> read = read_verdict(report.b);
+      if (!read) {  // fail closed: an unreadable verdict is an internal error, not a match
+        drain_held(r);
+        out.code = ExitCode::Error;
+        log_message(
+            OVT_LOG_ERROR, "cli",
+            fmt::format("ovt analyze --verify-with: no verdict for decode index {} (unreadable VerifyReport)", d));
+        return out;
+      }
+      verdict = std::move(*read);
+      st = ovt_analysis_frame(an, d, 0U, job, &fa.b);
+    }
+    if (st != OVT_OK) {
+      drain_held(r);
+      out.code = from_status(st);
+      if (auto diag = last_error()) {
+        out.diagnostics.push_back(std::move(*diag));
+      }
+      return out;
+    }
+    out.mismatch = out.mismatch || !verdict.ok;
+    try {
+      deliver(r, d, std::span<const std::uint8_t>(fa.b.data, fa.b.size), std::move(verdict.diagnostics));
+    } catch (const std::exception& e) {  // a --validate failure of this record
+      drain_held(r);
+      log_message(OVT_LOG_ERROR, "cli", fmt::format("ovt analyze: {}", e.what()));
+      out.code = ExitCode::Error;
+      return out;
+    }
+    if (sink.broken()) {
+      out.code = ExitCode::Io;
+      return out;
+    }
+  }
+  flush_held(r);
+  return out;
+}
+
+LoopResult analyse(ovt_Analysis* an, ovt_Job* job, const Plan& plan, const Selection& sel, Sink& sink,
+                   const std::uint8_t* expected_hash, Violations& violations) {
+  Run r = start_run(plan, sel, sink, expected_hash, violations);
   LoopResult out;
   for (const auto& [first, last] : runs_of(sel.emit, sel)) {
     r.cur = first;
@@ -696,10 +927,221 @@ LoopResult analyse(ovt_Analysis* an, ovt_Job* job, const Plan& plan, const Selec
   return out;
 }
 
+// ---- output ---------------------------------------------------------------------------------------------------
+
+// §12.1.4: aom-inspect is only for AV1 (#1401 point 4, exit 2).
+UsageIssue not_av1(std::string_view what) {
+  return usage("CLI-0001", fmt::format("format aom-inspect is only for AV1; {}", what));
+}
+
+// The formats whose output carries each record's diagnostics[].
+bool carries_diagnostics(Format f) {
+  return f == Format::Fb || f == Format::Json || f == Format::Csv || f == Format::MvCsv;
+}
+
+// yuview and aom-inspect: the held records through the chapter 06 writers (display order, decode order).
+LoopResult write_whole_set(const Globals& g, std::FILE* out, const Plan& plan, const fb::StreamIndex* idx,
+                           const std::function<LoopResult(Sink&)>& drive, AnalyzeOutcome& o) {
+  CollectSink sink;
+  LoopResult res = drive(sink);
+  std::ostringstream text;
+  try {
+    if (g.format == Format::Yuview) {
+      const auto roots = sink.roots(true);
+      ovt::model::write_yuview_csv(text, *idx, roots, plan.yuview);
+    } else {
+      const auto roots = sink.roots(false);
+      ovt::model::write_aom_inspect_json(text, roots);
+    }
+  } catch (const std::exception& e) {
+    log_message(OVT_LOG_ERROR, "cli", fmt::format("ovt analyze: {}", e.what()));
+    if (res.code == ExitCode::Ok || res.code == ExitCode::Corrupt) {
+      res.code = ExitCode::Error;
+    }
+    return res;
+  }
+  const std::string bytes = std::move(text).str();
+  o.write_failed = std::fwrite(bytes.data(), 1, bytes.size(), out) != bytes.size() || std::fflush(out) != 0;
+  return res;
+}
+
+// Writes the records `drive` delivers in the format of the run; `count` is the fb envelope's record_count.
+LoopResult write_output(const Globals& g, std::FILE* out, Envelope& env, const Plan& plan, const fb::StreamIndex* idx,
+                        std::uint32_t count, const std::function<LoopResult(Sink&)>& drive, AnalyzeOutcome& o) {
+  LoopResult res;
+  switch (g.format) {
+    case Format::Fb: {
+      FbStreamWriter w(out);
+      const flatbuffers::DetachedBuffer rec = build_envelope_record(env, count);
+      const bool head = w.write_record(std::span<const std::uint8_t>(rec.data(), rec.size()));
+      FbSink sink(w);
+      res = drive(sink);
+      o.write_failed = !(w.finish() && head && sink.ok());
+      break;
+    }
+    case Format::Json: {
+      o.write_failed = !write_json_envelope(out, g.pretty, env, [&](JsonWriter& w) {
+        w.begin_array();
+        JsonSink sink(w);
+        res = drive(sink);
+        w.end_array();
+        env.diagnostics = res.diagnostics;  // read by write_json_envelope after the result
+        env.status = res.code;
+      });
+      o.diagnostics_written = !o.write_failed;
+      break;
+    }
+    case Format::Csv:
+    case Format::MvCsv: {
+      AnalysisCsvWriter w(out, plan.csv_rows);
+      w.begin();
+      CsvSink sink(w);
+      res = drive(sink);
+      o.write_failed = !w.finish();
+      break;
+    }
+    case Format::Yuview:
+    case Format::AomInspect:
+      res = write_whole_set(g, out, plan, idx, drive, o);
+      break;
+    default: {
+      TextSink sink;
+      res = drive(sink);
+      o.write_failed = !sink.write(out, g.color == ColorMode::Always);
+      break;
+    }
+  }
+  return res;
+}
+
+// ---- --validate on a stored input (#1401) -------------------------------------------------------------------
+
+Diagnostic stored_error(const std::string& path, const std::string& why) {
+  return make_diag("Error", "CLI-0009", fmt::format("input '{}': {}", path, why));
+}
+
+// aom-inspect on stored records (#1401 point 7, D's review): records of more than one codec are a mixed input
+// (exit 4), records of one codec other than AV1, or of a codec nothing decides, are a usage error (exit 2), and an AV1
+// record without blocks[] cannot be written (exit 4). Records that do not verify are left to the validator.
+// False with `o` filled when the records cannot be written as aom-inspect.
+bool check_stored_codec(const std::string& path, const StoredInput& in, AnalyzeOutcome& o) {
+  std::optional<fb::Codec> first;
+  std::optional<std::size_t> blockless;
+  for (std::size_t i = 0; i < in.records.size(); ++i) {
+    const RecordCodec rc = record_codec(in.records[i]);
+    if (rc.verified && first && rc.codec != *first) {
+      o.code = ExitCode::Unsupported;
+      o.diagnostics.push_back(stored_error(path, "records of more than one codec"));
+      return false;
+    }
+    first = rc.verified ? rc.codec : first;
+    blockless = rc.verified && !rc.has_blocks && !blockless ? i : blockless;
+  }
+  if (first && *first != fb::Codec::AV1) {
+    o.usage = not_av1("the stored records are not AV1");
+  } else if (blockless) {
+    o.code = ExitCode::Unsupported;
+    o.diagnostics.push_back(
+        stored_error(path, fmt::format("record {} has no blocks[], which format aom-inspect needs", *blockless)));
+  }
+  return !o.usage && !blockless;
+}
+
+LoopResult validate_stored(const std::string& path, const Plan& plan, const StoredInput& in, Sink& sink,
+                           Violations& viol) {
+  LoopResult res;
+  const std::uint8_t* hash = in.source_hash ? in.source_hash->data() : nullptr;
+  for (const auto& rec : in.records) {
+    Validation v = validate_record(rec, hash);
+    if (v.status != OVT_OK) {
+      res.diagnostics.push_back(
+          make_diag("Error", "MDL-VAL-0001", fmt::format("--validate could not run: {}", ovt_status_string(v.status))));
+      res.code = ExitCode::Error;
+      continue;
+    }
+    flatbuffers::Verifier verifier(rec.data(), rec.size());
+    if (!verifier.VerifyBuffer<fb::FrameAnalysis>(fb::FrameAnalysisIdentifier())) {
+      viol.error = viol.error || v.error;  // a record that cannot be written: its findings go to the run (V-001)
+      std::ranges::transform(v.found, std::back_inserter(res.diagnostics), [](const auto& d) { return to_cli(*d); });
+      continue;
+    }
+    viol.note(v);
+    const auto* fa = flatbuffers::GetRoot<fb::FrameAnalysis>(rec.data());
+    const fb::FrameId* id = fa->frame() != nullptr ? fa->frame()->id() : nullptr;
+    const Bytes shaped = shape_record(rec, plan.filter, sink.size_prefixed(), std::move(v.found));
+    sink.frame(shaped, id != nullptr ? id->decode_index() : -1, id != nullptr ? id->display_index() : -1);
+    if (sink.broken()) {
+      res.code = ExitCode::Io;
+      return res;
+    }
+  }
+  std::ranges::move(viol.run, std::back_inserter(res.diagnostics));
+  // #1401 points 1e and 7: what was checked is always said (CLI-0013 and CLI-0014, Info; registered by spec pass 93).
+  res.diagnostics.push_back(
+      make_diag("Info", "CLI-0013", fmt::format("validated {} record(s) from {}", in.records.size(), path)));
+  if (hash == nullptr) {
+    res.diagnostics.push_back(
+        make_diag("Info", "CLI-0014", "source hash not checked: no StreamIndex for a stored input"));
+  }
+  const auto bad_member = [&](const std::string& bad) { return stored_error(path, bad); };
+  std::ranges::transform(in.bad_members, std::back_inserter(res.diagnostics), bad_member);
+  if (!in.bad_members.empty()) {
+    res.code = ExitCode::Unsupported;  // #1401 1b: after validating the rest
+  } else if (res.code == ExitCode::Ok && viol.error) {
+    res.code = ExitCode::Corrupt;
+  }
+  return res;
+}
+
+AnalyzeOutcome run_stored(const AnalyzeArgs& args, const Globals& g, std::FILE* out, const Plan& plan) {
+  AnalyzeOutcome o;
+  StoredInput in;
+  if (auto err = load_stored_input(args.file, in)) {
+    o.code = err->code;
+    o.diagnostics.push_back(stored_error(args.file, err->why));
+    return o;
+  }
+  if (in.records.empty()) {  // #1401 1a: never an empty success
+    o.code = ExitCode::Unsupported;
+    o.diagnostics.push_back(stored_error(args.file, "no records"));
+    std::ranges::transform(in.bad_members, std::back_inserter(o.diagnostics),
+                           [&](const std::string& bad) { return stored_error(args.file, bad); });
+    return o;
+  }
+  flatbuffers::Verifier v(in.index.data(), in.index.size());
+  const fb::StreamIndex* idx = !in.index.empty() && v.VerifyBuffer<fb::StreamIndex>(nullptr)
+                                   ? flatbuffers::GetRoot<fb::StreamIndex>(in.index.data())
+                                   : nullptr;
+  if (g.format == Format::Yuview && idx == nullptr) {
+    o.usage = usage("CLI-0006", "option --format yuview needs a cache entry (index.fb) for a stored input");
+    return o;
+  }
+  if (g.format == Format::AomInspect && !check_stored_codec(args.file, in, o)) {
+    return o;
+  }
+  Envelope env;
+  env.command = "analyze";
+  std::error_code ec;
+  const std::uint64_t size =
+      std::filesystem::is_regular_file(args.file, ec) ? std::filesystem::file_size(args.file, ec) : 0;
+  env.input = EnvelopeInput{args.file, ec ? 0 : size, {}};
+  if (in.source_hash) {
+    env.input->source_hash.assign(in.source_hash->begin(), in.source_hash->end());
+  }
+  Violations viol;
+  viol.report = !carries_diagnostics(g.format);
+  const auto drive = [&](Sink& sink) { return validate_stored(args.file, plan, in, sink, viol); };
+  const LoopResult res = write_output(g, out, env, plan, idx, static_cast<std::uint32_t>(in.records.size()), drive, o);
+  o.code = res.code;
+  o.diagnostics = res.diagnostics;
+  return o;
+}
+
 }  // namespace
 
 void add_analyze_command(Cli& cli, AnalyzeArgs& args) {
-  args.app = cli.app().add_subcommand("analyze", "Block-level FrameAnalysis export (fb, json, csv, mv-csv, text)");
+  args.app = cli.app().add_subcommand(
+      "analyze", "Block-level FrameAnalysis export (fb, json, csv, mv-csv, yuview, aom-inspect, text)");
   CLI::App& a = *args.app;
   a.add_option("file", args.file, "Input file")->required();
   a.add_option("-t,--track", args.track, "Track index as listed by `ovt info` (default: first video track)");
@@ -722,45 +1164,77 @@ void add_analyze_command(Cli& cli, AnalyzeArgs& args) {
     a.add_flag(noop, args.include_parts, "Accepted no-op (included by default)")->group("Aliases");
   }
   cli.add_choice(a, "--csv-rows", args.csv_rows, "Row kind of --format csv: cell or mv", {"cell", "mv"});
+  a.add_option("--yuview-types", args.yuview_types, "Comma list of YUView statistics types (OVT_QP,OVT_MV0,...)")
+      ->allow_extra_args(false);
+  cli.add_choice(a, "--yuview-poc-column", args.yuview_poc_column, "Value of the YUView POC column",
+                 {"display_index", "poc"});
+  a.add_flag("--validate", args.validate,
+             "Check every record against the chapter 06 rules; also on a stored .fa/.fa.zst/fb file or cache entry");
+  a.add_option("--verify-with", args.verify_with,
+               "Decode every emitted frame again with this plugin and compare (verify mode; exit 8 on a mismatch)");
 }
 
-AnalyzeOutcome run_analyze(const AnalyzeArgs& args, const Globals& g, std::FILE* out) {
-  AnalyzeOutcome o;
-  Plan plan;
-  if (auto bad = make_plan(args, g, plan)) {
-    o.usage = std::move(bad);
-    return o;
-  }
-  if (!plan.unsupported.empty()) {
-    o.code = ExitCode::Unsupported;
-    o.diagnostics.push_back(make_diag("Error", "CLI-0012", plan.unsupported));
-    return o;
-  }
-  Opened in;
-  if (const ovt_status st = open_input(args, in); st != OVT_OK) {
-    o.code = from_status(st);
-    o.diagnostics.push_back(input_failure(args.file, st));
-    return o;
-  }
-  const auto* idx = flatbuffers::GetRoot<fb::StreamIndex>(in.index.data());
-  Selection sel;
-  if (auto bad = select_frames(*idx, args, plan, sel)) {
-    o.usage = std::move(bad);
-    return o;
-  }
+// --verify-with (WI-2.521d): the oracle ovt_Analysis on the named plugin and the ovt_Verify handle over both.
+struct VerifyHandles {
+  std::unique_ptr<ovt_Analysis, AnalysisClose> oracle;  // closed after the verify handle (declared first)
+  std::unique_ptr<ovt_Verify, VerifyClose> verify;
+};
 
-  apply_plugin_search_path(g);
-  static_cast<void>(ovt_plugins_scan());
-  if (!args.plugin.empty()) {
-    if (auto missing = check_plugin(args.plugin)) {
+// Opens both handles, or fills `o` with the exit code and diagnostic of the failure and answers false. An oracle
+// that is not loaded, or is loaded for another codec, is the §12.1.3 CLI-0008 plugin-unavailable exit (6) and its
+// message lists the plugins that do take the stream's codec (check_plugin()). A verify handle that does not open
+// is a library failure, reported with its own status and diagnostic.
+bool open_verify(const std::string& plugin, ovt_Stream* stream, ovt_Analysis* primary, VerifyHandles& vh,
+                 AnalyzeOutcome& o) {
+  if (auto missing = check_plugin(plugin, static_cast<fb::Codec>(ovt_stream_codec(stream)))) {
+    o.code = ExitCode::Plugin;
+    o.diagnostics.push_back(std::move(*missing));
+    return false;
+  }
+  ovt_Analysis* raw_oracle = nullptr;
+  const ovt_status vst = ovt_analysis_open(stream, plugin.c_str(), &raw_oracle);
+  vh.oracle.reset(raw_oracle);
+  if (vst != OVT_OK) {
+    o.code = from_status(vst);
+    if (auto d = last_error()) {
+      o.diagnostics.push_back(std::move(*d));
+    } else {
+      log_message(
+          OVT_LOG_ERROR, "cli",
+          fmt::format("ovt analyze --verify-with: plugin '{}' did not open: {}", plugin, ovt_status_string(vst)));
+    }
+    return false;
+  }
+  ovt_Verify* raw_verify = nullptr;
+  const ovt_status hst = ovt_verify_open(primary, vh.oracle.get(), nullptr, &raw_verify);
+  vh.verify.reset(raw_verify);
+  if (hst != OVT_OK) {
+    o.code = from_status(hst);
+    if (auto d = last_error()) {
+      o.diagnostics.push_back(std::move(*d));
+    } else {
+      log_message(OVT_LOG_ERROR, "cli",
+                  fmt::format("ovt analyze --verify-with: verify handle not opened for '{}': {}", plugin,
+                              ovt_status_string(hst)));
+    }
+    return false;
+  }
+  return true;
+}
+
+// Opens the analysis handle on --plugin (or the codec's default), or fills `o` with the failure and answers null.
+std::unique_ptr<ovt_Analysis, AnalysisClose> open_primary(const std::string& plugin, ovt_Stream* stream,
+                                                          AnalyzeOutcome& o) {
+  if (!plugin.empty()) {
+    if (auto missing = check_plugin(plugin, static_cast<fb::Codec>(ovt_stream_codec(stream)))) {
       o.code = ExitCode::Plugin;
       o.diagnostics.push_back(std::move(*missing));
-      return o;
+      return nullptr;
     }
   }
   ovt_Analysis* raw = nullptr;
-  const ovt_status ost = ovt_analysis_open(in.stream.get(), args.plugin.empty() ? nullptr : args.plugin.c_str(), &raw);
-  const std::unique_ptr<ovt_Analysis, AnalysisClose> an(raw);
+  const ovt_status ost = ovt_analysis_open(stream, plugin.empty() ? nullptr : plugin.c_str(), &raw);
+  std::unique_ptr<ovt_Analysis, AnalysisClose> an(raw);
   if (ost != OVT_OK) {
     o.code = ost == OVT_E_INVALID_ARG ? ExitCode::Plugin : from_status(ost);
     if (auto d = last_error()) {
@@ -770,56 +1244,87 @@ AnalyzeOutcome run_analyze(const AnalyzeArgs& args, const Globals& g, std::FILE*
           make_diag("Error", "DEC-PLUGIN-0001",
                     fmt::format("no analysis plugin for the stream's codec: {}", ovt_status_string(ost))));
     }
+    return nullptr;
+  }
+  return an;
+}
+
+// The run's exit code once the records are written: a verify mismatch (8) or a --validate Error (5) on an
+// otherwise successful run (§12.2.8: the records are still written in both cases).
+// SPEC-ASSUMPTION(#1573, reviewer C's ruling 8062879203): 8 wins over 5 when a run has both; §12.1.3's "first
+// error" rule covers only the aborting codes 3–7.
+ExitCode final_code(const LoopResult& res, const Violations& viol) {
+  if (res.code != ExitCode::Ok) {
+    return res.code;
+  }
+  if (res.mismatch) {
+    return ExitCode::Mismatch;
+  }
+  return viol.error ? ExitCode::Corrupt : ExitCode::Ok;
+}
+
+AnalyzeOutcome run_analyze(const AnalyzeArgs& args, const Globals& g, std::FILE* out) {
+  AnalyzeOutcome o;
+  Plan plan;
+  if (auto bad = make_plan(args, g, plan)) {
+    o.usage = std::move(bad);
+    return o;
+  }
+  if (plan.stored) {
+    return run_stored(args, g, out, plan);
+  }
+  Opened in;
+  if (const ovt_status st = open_input(args, in); st != OVT_OK) {
+    o.code = from_status(st);
+    o.diagnostics.push_back(input_failure(args.file, st));
+    return o;
+  }
+  const auto* idx = flatbuffers::GetRoot<fb::StreamIndex>(in.index.data());
+  if (g.format == Format::AomInspect) {
+    if (const auto codec = static_cast<fb::Codec>(ovt_stream_codec(in.stream.get())); codec != fb::Codec::AV1) {
+      o.usage = not_av1(fmt::format("the stream is {}", fb::EnumNameCodec(codec)));
+      return o;
+    }
+  }
+  Selection sel;
+  if (auto bad = select_frames(*idx, args, plan, sel)) {
+    o.usage = std::move(bad);
+    return o;
+  }
+
+  apply_plugin_search_path(g);
+  static_cast<void>(ovt_plugins_scan());
+  const std::unique_ptr<ovt_Analysis, AnalysisClose> an = open_primary(args.plugin, in.stream.get(), o);
+  if (an == nullptr) {
+    return o;
+  }
+
+  // --verify-with (WI-2.521d): the oracle handle on the named plugin and the verify handle over both.
+  VerifyHandles vh;
+  if (!args.verify_with.empty() && !open_verify(args.verify_with, in.stream.get(), an.get(), vh, o)) {
     return o;
   }
 
   Envelope env;
   env.command = "analyze";
   env.input = EnvelopeInput{args.file, in.file_size, {}};
+  const std::uint8_t* hash = nullptr;
   if (idx->source_hash() != nullptr) {
     env.input->source_hash.assign(idx->source_hash()->begin(), idx->source_hash()->end());
+    hash = idx->source_hash()->size() == 32 ? idx->source_hash()->data() : nullptr;
   }
-  LoopResult res;
-  switch (g.format) {
-    case Format::Fb: {
-      FbStreamWriter w(out);
-      const flatbuffers::DetachedBuffer rec = build_envelope_record(env, static_cast<std::uint32_t>(sel.emit.size()));
-      const bool head = w.write_record(std::span<const std::uint8_t>(rec.data(), rec.size()));
-      FbSink sink(w);
-      res = analyse(an.get(), in.job.get(), plan, sel, sink);
-      o.write_failed = !(w.finish() && head && sink.ok());
-      break;
-    }
-    case Format::Json: {
-      o.write_failed = !write_json_envelope(out, g.pretty, env, [&](JsonWriter& w) {
-        w.begin_array();
-        JsonSink sink(w);
-        res = analyse(an.get(), in.job.get(), plan, sel, sink);
-        w.end_array();
-        env.diagnostics = res.diagnostics;  // read by write_json_envelope after the result
-        env.status = res.code;
-      });
-      o.diagnostics_written = !o.write_failed;
-      break;
-    }
-    case Format::Csv:
-    case Format::MvCsv: {
-      AnalysisCsvWriter w(out, plan.csv_rows);
-      w.begin();
-      CsvSink sink(w);
-      res = analyse(an.get(), in.job.get(), plan, sel, sink);
-      o.write_failed = !w.finish();
-      break;
-    }
-    default: {
-      TextSink sink;
-      res = analyse(an.get(), in.job.get(), plan, sel, sink);
-      o.write_failed = !sink.write(out, g.color == ColorMode::Always);
-      break;
-    }
-  }
+  Violations viol;
+  viol.report = !carries_diagnostics(g.format);
+  const auto drive = [&](Sink& sink) {
+    LoopResult res = vh.verify ? analyse_verified(an.get(), vh.verify.get(), in.job.get(), plan, sel, sink, hash, viol)
+                               : analyse(an.get(), in.job.get(), plan, sel, sink, hash, viol);
+    std::ranges::move(viol.run, std::back_inserter(res.diagnostics));
+    res.code = final_code(res, viol);
+    return res;
+  };
+  const LoopResult res = write_output(g, out, env, plan, idx, static_cast<std::uint32_t>(sel.emit.size()), drive, o);
   o.code = res.code;
-  o.diagnostics = std::move(res.diagnostics);
+  o.diagnostics = res.diagnostics;
   return o;
 }
 

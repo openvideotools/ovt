@@ -4,11 +4,13 @@
 // File ▸ Export (chapter 11 §11.2.3, WI-2.488): the Export ▸ items and the Export dialog, each wired to a core
 // exporter so the GUI formats no number itself. ExportActions is the QML singleton `ExportActions`.
 //   Frame as PNG (SDR/HDR)  VideoSurface::export_png SdrPng8 / HdrPng16 (§10.8) via PictureHost::requestPngExport.
+//   Plane as PGM/Y4M        ovt_picture_export_plane (§10.8, WI-2.488b) via PictureHost::exportPlane: one plane as
+//                           binary PGM, or every plane as a one-frame Y4M with `ovt dump --container y4m`'s header.
 //   Statistics CSV          the Statistics panel's own Export CSV (the §12.2.20 statistics CSV of the panel's
 //                           scope, WI-2.524a; SPEC-ASSUMPTION(#1288)).
 //   Syntax / Container JSON ovt_fb_to_json(pretty) of ovt_stream_unit_syntax (SyntaxNode) / ovt_container_tree.
 //   Selected Unit bytes     ovt_stream_extract of the unit in `ovt extract`'s default framing (annexb / obu).
-//   Plane, Metrics          disabled: ovt_picture_export_plane is WI-2.488b; metrics export is WI-3.450.
+//   Metrics                 disabled: metrics export is WI-3.450.
 // The list as ruled on #1238 (spec pass 84); Copy-as-JSON is WI-2.488c, the Extract
 // dialog and FrameAnalysis/Diagnostics exports WI-2.492, the `ovt stats` CSV WI-2.524. Session calls run as jobs of
 // the file's StreamSession; files are written atomically (a sibling temporary file renamed over the target), an
@@ -24,6 +26,7 @@
 #include <QPointer>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryFile>
 #include <QVariantList>
 #include <QtGlobal>
 
@@ -86,12 +89,14 @@ class ExportActions : public QObject {
   Q_INVOKABLE [[nodiscard]] QString title(const QString& id) const;
   // "" when the item can run now, else why not, as the dialog shows it.
   Q_INVOKABLE [[nodiscard]] QString unavailableReason(const QString& id) const;
-  // The choices of an item as [{value, text}]: Frame as PNG has "sdr" and "hdr"; the others have none.
+  // The choices of an item as [{value, text}]: Frame as PNG has "sdr" and "hdr"; Plane has "pgm:0", "pgm:1", "pgm:2"
+  // (one plane as PGM) and "y4m" (every plane); the others have none.
   Q_INVOKABLE [[nodiscard]] QVariantList options(const QString& id) const;
-  // The option the dialog starts with ("sdr" for Frame as PNG; "" for the others).
+  // The option the dialog starts with ("sdr" for Frame as PNG, "pgm:0" for Plane; "" for the others).
   Q_INVOKABLE [[nodiscard]] QString defaultOption(const QString& id) const;
   // The suggested file name (no directory): `<stream>_<decode_index>_<display_index>_<kind>.png` for a frame
-  // (chapter 10 §10.8), `<stream>_unit<n>.<h264|h265|obu>`, `<stream>_unit<n>_syntax.json`, `<stream>_container.json`,
+  // (chapter 10 §10.8), `<stream>_<decode_index>_<display_index>_<Y|U|V>.pgm` or `..._<display_index>.y4m` for a
+  // plane, `<stream>_unit<n>.<h264|h265|obu>`, `<stream>_unit<n>_syntax.json`, `<stream>_container.json`,
   // `<stream>_statistics.csv`.
   Q_INVOKABLE [[nodiscard]] QString defaultFileName(const QString& id, const QString& option) const;
   // The dialog's note for an HDR picture (FR-AND-017): the SDR PNG is tone-mapped; the HDR PNG keeps the signal. ""
@@ -132,11 +137,15 @@ class ExportActions : public QObject {
   [[nodiscard]] QString streamBaseName() const;
   [[nodiscard]] int pictureTransfer() const;
   bool run_png(const QString& path, const QString& option);
+  // "" or the error: the host writes a sibling temporary file that replaces `path` once complete.
+  QString export_plane(const QString& path, const QString& option);
   // Fails every pending Frame as PNG request with `error` (the host went, or another replaced it).
   void fail_png(const QString& error);
   bool run_session(const QString& id, const QString& path);
   // "" or the error.
   QString export_statistics(const QString& path);
+  // Renames the complete temporary file `part` over `path` with the usual permissions; "" or the error.
+  static QString finish_part(QTemporaryFile& part, const QString& path);
   void complete(const QString& id, const QString& path, const QString& error);
 
   QPointer<StreamSessions> sessions_;

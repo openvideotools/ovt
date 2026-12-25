@@ -19,6 +19,7 @@
 #include <libde265/de265.h>
 #include <libde265/de265_internals.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -301,6 +302,44 @@ std::vector<RefPicture> run_reference(const std::vector<uint8_t>& bytes, bool de
   return out;
 }
 
+// How two copies of one plane differ: every byte of the buffers (padding included) and every sample, with the
+// first differing sample in raster order. Catch2 cannot print two whole planes, so the checks compare these counts.
+struct PlaneDiff {
+  std::size_t bytes = 0;    // differing bytes over the whole buffer, plus the size difference
+  std::size_t samples = 0;  // differing samples inside width x height
+  uint32_t first_x = 0;
+  uint32_t first_y = 0;
+  int64_t first_a = 0;
+  int64_t first_b = 0;
+};
+
+PlaneDiff plane_diff(const PlaneCopy& a, const PlaneCopy& b) {
+  PlaneDiff d;
+  const std::size_t n = std::min(a.data.size(), b.data.size());
+  d.bytes = std::max(a.data.size(), b.data.size()) - n;
+  for (std::size_t k = 0; k < n; ++k) {
+    d.bytes += a.data[k] != b.data[k] ? 1U : 0U;
+  }
+  if (a.width != b.width || a.height != b.height || a.stride_bytes != b.stride_bytes ||
+      a.sample_bytes != b.sample_bytes || a.data.size() != b.data.size()) {
+    return d;  // the geometry check of the caller fails; samples are not comparable
+  }
+  for (uint32_t y = 0; y < a.height; ++y) {
+    for (uint32_t x = 0; x < a.width; ++x) {
+      if (a.at(x, y) != b.at(x, y)) {
+        if (d.samples == 0) {
+          d.first_x = x;
+          d.first_y = y;
+          d.first_a = a.at(x, y);
+          d.first_b = b.at(x, y);
+        }
+        ++d.samples;
+      }
+    }
+  }
+  return d;
+}
+
 // Number of samples of the crop window of @p plane (component @p c) that differ from the reference picture.
 std::size_t cropped_mismatches(const FrameOut& f, const PlaneCopy& plane, int c, const RefPicture& ref) {
   const auto ci = static_cast<std::size_t>(c);
@@ -421,8 +460,18 @@ TEST_CASE("de265 planes: de265_pred_plus_resid", "[fast][third_party][needs-corp
         }
       }
       CHECK(mismatches == 0U);
-      // Snapshots change nothing in the decoded picture.
-      CHECK(f.stages.at(0).at(c).data == recon_only[i].stages.at(0).at(c).data);
+      // Snapshots change nothing in the decoded picture: every byte of the reconstruction is equal.
+      const PlaneCopy& with = f.stages.at(0).at(c);
+      const PlaneCopy& without = recon_only[i].stages.at(0).at(c);
+      REQUIRE((with.width == without.width && with.height == without.height &&
+               with.stride_bytes == without.stride_bytes && with.sample_bytes == without.sample_bytes &&
+               with.data.size() == without.data.size()));
+      const PlaneDiff d = plane_diff(with, without);
+      INFO("reconstruction with snapshots vs without: "
+           << d.samples << " of " << (std::size_t{with.width} * with.height) << " samples differ; first at ("
+           << d.first_x << ", " << d.first_y << "): " << d.first_a << " vs " << d.first_b);
+      CHECK(d.samples == 0U);
+      CHECK(d.bytes == 0U);
     }
   }
 }

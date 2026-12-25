@@ -41,6 +41,7 @@ struct RawFormat {
   PixFmt pix;
   uint32_t fps_num = 25;  // §12.1.5: the frame rate defaults to 25/1
   uint32_t fps_den = 1;
+  bool fps_given = false;     // the rate was stated (format string, sidecar, file name or --raw-fps), not defaulted
   uint64_t header_bytes = 0;  // the skipped prefix (`--raw-offset`, sidecar `header_bytes`)
   RawColor color;
   uint64_t frame_bytes = 0;  // derived: frame_bytes(pix, width, height)

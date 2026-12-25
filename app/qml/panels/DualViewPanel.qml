@@ -50,6 +50,14 @@ Item {
         value: slot.height * slot.dpr
     }
 
+    // B is A's own file (the only file open): the main window's feed already drives the session's decoder, and one
+    // decoder is used by one thread at a time (FR-API-005), so slot B decodes with the session's second decoder.
+    Binding {
+        target: view.feed
+        property: "secondDecoder"
+        value: slot.dual ? slot.dual.bSharesA : false
+    }
+
     // The frame B shows follows SelectionB (locked) or its own stepper. The feed decodes it as soon as B's stream has a
     // decoder; Qt.callLater runs after the feed's own first-picture request for the file.
     function wantB() {

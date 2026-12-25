@@ -169,15 +169,10 @@ TEST_CASE("analyze: frames are emitted in --order, the reorder window holds only
   CHECK(decode_indices(result_of(analyze(s, {"--frame", "4", "--range", "1", "-f", "json"}))) ==
         std::vector<int>{3, 1});
   // Sparse selections inside one GOP are one analysis span (#1296 review): every:2 equals the --frame union.
-  // Host-filled frame fields (display_index, qp_hist) depend on the decode span, so compare indices and grids.
-  const json sparse = result_of(analyze(s, {"--range", "every:2", "--order", "decode", "-f", "json"}));
-  const json unioned = result_of(analyze(s, {"--frame", "0", "--frame", "2", "--frame", "4", "--frame", "6", "--frame",
-                                             "8", "--frame", "10", "--order", "decode", "-f", "json"}));
-  CHECK(decode_indices(sparse) == decode_indices(unioned));
-  REQUIRE(sparse.size() == unioned.size());
-  for (std::size_t i = 0; i < sparse.size(); ++i) {
-    CHECK(sparse[i].value("grid", json()) == unioned[i].value("grid", json()));
-  }
+  // Whole records: since #1301 a record no longer depends on the decode span it came from (#1298).
+  CHECK(result_of(analyze(s, {"--range", "every:2", "--order", "decode", "-f", "json"})) ==
+        result_of(analyze(s, {"--frame", "0", "--frame", "2", "--frame", "4", "--frame", "6", "--frame", "8", "--frame",
+                              "10", "--order", "decode", "-f", "json"})));
   const json every = result_of(analyze(s, {"--all", "-f", "json"}));
   CHECK(every.size() == result_of(analyze(s, {"--range", "all", "-f", "json"})).size());
   CHECK(every.size() > 6);
@@ -281,16 +276,19 @@ TEST_CASE("analyze: usage errors and the formats of later parts", "[cli][analyze
   CHECK(usage_error(analyze(s, {"--frame", "0", "--csv-rows", "mv", "-f", "json"}),
                     "CLI-0006 options --csv-rows and --format json are mutually exclusive"));
   CHECK(usage_error(analyze(s, {"--frame", "0", "--csv-rows", "cell", "-f", "mv-csv"}), "CLI-0006"));
-  // Part-b/c/d flags are not registered yet (CLI-0001).
-  for (const char* later : {"--validate", "--planes", "--verify-with"}) {
+  // The part-c flag is not registered yet (CLI-0001).
+  for (const char* later : {"--planes"}) {
     CHECK(usage_error(analyze(s, {"--frame", "0", later, "x"}), "CLI-0001"));
   }
 
-  const Result yuview = analyze(s, {"--frame", "0", "-f", "yuview"});
-  CHECK(yuview.code == 4);
-  CHECK(yuview.err.find("CLI-0012") != std::string::npos);
-  CHECK(yuview.err.find("format yuview is not available: arrives with WI-2.521b") != std::string::npos);
-  CHECK(analyze(s, {"--frame", "0", "-f", "aom-inspect"}).code == 4);
+  // aom-inspect is only for AV1 (§12.1.4, #1401 point 4); the YUView flags only go with yuview.
+  CHECK(usage_error(analyze(s, {"--frame", "0", "-f", "aom-inspect"}),
+                    "CLI-0001 format aom-inspect is only for AV1; the stream is H264"));
+  CHECK(usage_error(analyze(s, {"--frame", "0", "--yuview-types", "QP", "-f", "json"}),
+                    "CLI-0006 options --yuview-types and --format json are mutually exclusive"));
+  CHECK(usage_error(analyze(s, {"--frame", "0", "--yuview-poc-column", "poc", "-f", "csv"}), "CLI-0006"));
+  CHECK(usage_error(analyze(s, {"--frame", "0", "--yuview-types", "QP,Nope", "-f", "yuview"}),
+                    "CLI-0001 option '--yuview-types': unknown statistics type 'Nope'"));
 
   const Result missing = analyze(s, {"--frame", "0", "--plugin", "nosuch", "-f", "json"});
   CHECK(missing.code == 6);
@@ -298,4 +296,84 @@ TEST_CASE("analyze: usage errors and the formats of later parts", "[cli][analyze
   CHECK(missing.err.find("plugin 'nosuch' not found; installed: mock") != std::string::npos);
   // An explicit plugin that exists is accepted.
   CHECK(analyze(s, {"--frame", "0", "--plugin", "mock", "-f", "json"}).code == 0);
+}
+
+TEST_CASE("analyze --validate and -f yuview on a stream", "[cli][analyze][fast]") {
+  const Stream s;
+  // The mock records are valid: --validate adds nothing and exits 0; the records are those of a plain run.
+  const Result plain = analyze(s, {"--range", "0-5", "-f", "json"});
+  const Result checked = analyze(s, {"--range", "0-5", "--validate", "-f", "json"});
+  INFO(checked.err);
+  CHECK(checked.code == 0);
+  CHECK(result_of(checked) == result_of(plain));
+  // yuview holds the records and writes one file (display order; §12.2.8).
+  const Result yuview = analyze(s, {"--range", "0-5", "-f", "yuview"});
+  CHECK(yuview.code == 0);
+  CHECK(yuview.out.starts_with("%;syntax-version;v1.2\n"));
+  CHECK(analyze(s, {"--range", "0-5", "-f", "yuview"}).out == yuview.out);
+}
+
+// WI-1.516 (FR-CLI-106): `ovt analyze -` spools stdin and gives the same output as the same file read by path.
+// Only the input name (`-` against the path) and the source hash, which covers the modification time (§6.2.8), differ.
+TEST_CASE("analyze -: stdin gives the same output as the path and leaves no spool file",
+          "[cli][analyze][stdin][fast]") {
+  const Stream s;
+  const fs::path cache = s.dir / "cache";
+  const std::string bytes = read_all(s.file);
+
+  const auto run_with = [&](const std::vector<std::string>& args, bool from_stdin) {
+    std::FILE* in = std::tmpfile();
+    std::FILE* out = std::tmpfile();
+    std::FILE* err = std::tmpfile();
+    REQUIRE((in != nullptr && out != nullptr && err != nullptr));
+    REQUIRE(std::fwrite(bytes.data(), 1, bytes.size(), in) == bytes.size());
+    std::rewind(in);
+    ovt::cli::Context ctx;
+    ctx.in = in;
+    ctx.out = out;
+    ctx.err = err;
+    ctx.completions = ovt::cli::embedded_completions();
+    ctx.getenv = [](const std::string&) -> std::optional<std::string> { return std::nullopt; };
+    std::vector<std::string> argv = {"--plugin-dir", std::string(OVT_MOCK_PLUGIN_ROOT) + "/mock",
+                                     "--cache-dir",  cache.string(),
+                                     "analyze",      from_stdin ? std::string("-") : s.file};
+    argv.insert(argv.end(), args.begin(), args.end());
+    Result r;
+    r.code = ovt::cli::run(argv, ctx);
+    r.out = slurp(out);
+    r.err = slurp(err);
+    static_cast<void>(std::fclose(in));
+    static_cast<void>(std::fclose(out));
+    static_cast<void>(std::fclose(err));
+    return r;
+  };
+  const auto normalised = [](const Result& r) {
+    INFO(r.err);
+    json doc = json::parse(r.out);
+    REQUIRE(doc.contains("input"));
+    doc["input"]["path"] = "<input>";
+    doc["input"]["source_hash"] = "<hash>";
+    return doc.dump();
+  };
+
+  const std::vector<std::string> args = {"--all", "--fields", "qp", "-f", "json"};
+  const Result piped = run_with(args, true);
+  std::vector<std::string> by_path_args = args;
+  by_path_args.emplace_back("--no-cache");
+  const Result by_path = run_with(by_path_args, false);
+
+  CHECK(piped.code == by_path.code);
+  CHECK(piped.code == 0);
+  CHECK(json::parse(piped.out)["input"]["path"] == "-");
+  CHECK(piped.err.find("stdin-") == std::string::npos);
+  CHECK(normalised(piped) == normalised(by_path));
+  // Nothing is left anywhere in the cache folder: no spool file, no cache entry under a temporary path.
+  std::vector<fs::path> left;
+  std::error_code ec;
+  for (const auto& e : fs::recursive_directory_iterator(cache, ec)) {
+    if (e.is_regular_file()) {
+      left.push_back(e.path());
+    }
+  }
+  CHECK(left.empty());
 }

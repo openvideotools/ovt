@@ -6,6 +6,10 @@
 // Step 2 / acceptance test 2: a MetricsReport with one MetricsResult (two FrameScores, one MapBlob, one
 // PoolingResult) and one BdRateResult with Interpolator::Pchip finishes with "OVTR", passes
 // VerifyMetricsReportBuffer and reads back unchanged; Interpolator::Akima == 2.
+//
+// WI-3.323 (#1394): FrameScore.ref_frame and MetricsResult.sequence round trip; a report written with the
+// pre-#1394 schema (evolution/ovt_metrics_pre1394.fbs, namespace ovt.fb.pre1394) reads with both fields absent, and
+// a pre-#1394 reader reads today's buffers.
 
 #include <flatbuffers/flatbuffers.h>
 #include <catch2/catch_test_macros.hpp>
@@ -15,6 +19,7 @@
 #include <vector>
 
 #include "ovt_metrics_generated.h"
+#include "ovt_metrics_pre1394_generated.h"
 
 namespace {
 
@@ -199,4 +204,200 @@ TEST_CASE("test_metrics_schema: enum numbering of §6.5", "[schema][fast]") {
   CHECK(static_cast<int>(ovt::fb::BitDepthPolicy::KeepIfEqualElseError) == 3);
   CHECK(static_cast<int>(ovt::fb::MetricKind::Bitstream) == 3);
   CHECK(static_cast<int>(ovt::fb::WorkingDomain::ModelRGB) == 4);
+}
+
+namespace {
+
+// A MetricsResult of a 3-frame display-order run with B-frames: distorted decode order 0,2,1 shows as display
+// 0,1,2; pair k = (reference display k, distorted display k). The third pair repeats the distorted frame, as
+// resample_to_reference does (§9.3.4), so `frame` repeats while `ref_frame` does not.
+flatbuffers::DetachedBuffer build_report_with_sequence() {
+  flatbuffers::FlatBufferBuilder fbb;
+  const auto metric_id = fbb.CreateString("psnr");
+  const auto descriptor = ovt::fb::CreateMetricDescriptor(fbb, metric_id);
+
+  const ovt::fb::FrameId dist0(0, 0);
+  const ovt::fb::FrameId dist1(2, 1);  // a B-frame: decoded third, shown second
+  const ovt::fb::FrameId ref0(0, 0);
+  const ovt::fb::FrameId ref1(1, 1);
+  const ovt::fb::FrameId ref2(2, 2);
+  const auto v0 = fbb.CreateVector(std::vector<double>{40.0});
+  const auto v1 = fbb.CreateVector(std::vector<double>{38.5});
+  const auto v2 = fbb.CreateVector(std::vector<double>{38.5});
+  const std::vector<flatbuffers::Offset<ovt::fb::FrameScore>> frames{
+      ovt::fb::CreateFrameScore(fbb, &dist0, v0, /*map_blob_id=*/0, /*map_block_size=*/0, &ref0),
+      ovt::fb::CreateFrameScore(fbb, &dist1, v1, 0, 0, &ref1),
+      ovt::fb::CreateFrameScore(fbb, &dist1, v2, 0, 0, &ref2),  // duplicated distorted frame
+  };
+  const auto frames_vec = fbb.CreateVector(frames);
+
+  // The sequence-level score: APSNR, `frame` and `ref_frame` absent (§9.2.2 rule 3).
+  const auto seq_values = fbb.CreateVector(std::vector<double>{39.125});
+  const auto sequence = ovt::fb::CreateFrameScore(fbb, /*frame=*/nullptr, seq_values);
+
+  ovt::fb::MetricsResultBuilder result(fbb);
+  result.add_descriptor(descriptor);
+  result.add_frames(frames_vec);
+  result.add_schema_version(1);
+  result.add_frames_total(3);
+  result.add_frames_scored(3);
+  result.add_sequence(sequence);
+  const std::vector<flatbuffers::Offset<ovt::fb::MetricsResult>> results{result.Finish()};
+  const auto results_vec = fbb.CreateVector(results);
+  ovt::fb::MetricsReportBuilder report(fbb);
+  report.add_schema_version(1);
+  report.add_results(results_vec);
+  ovt::fb::FinishMetricsReportBuffer(fbb, report.Finish());
+  return fbb.Release();
+}
+
+// The same report as build_metrics_report()'s MetricsResult, written by the pre-#1394 schema: what a report on
+// disk from before the two fields looks like.
+flatbuffers::DetachedBuffer build_pre1394_report() {
+  namespace pre = ovt::fb::pre1394;
+  flatbuffers::FlatBufferBuilder fbb;
+  const auto metric_id = fbb.CreateString("psnr");
+  const auto descriptor = pre::CreateMetricDescriptor(fbb, metric_id, 0, pre::MetricKind::FullReference);
+  const ovt::fb::FrameId frame0(0, 0);
+  const ovt::fb::FrameId frame1(1, 2);
+  const auto values0 = fbb.CreateVector(std::vector<double>{38.25, 41.5, 42.0});
+  const auto values1 = fbb.CreateVector(std::vector<double>{36.125, 40.0, 40.75});
+  const std::vector<flatbuffers::Offset<pre::FrameScore>> frames{
+      pre::CreateFrameScore(fbb, &frame0, values0),
+      pre::CreateFrameScore(fbb, &frame1, values1, 0, /*map_block_size=*/4),
+  };
+  const auto frames_vec = fbb.CreateVector(frames);
+  const auto engine = fbb.CreateString("ovt-kernels 1.0");
+  pre::MetricsResultBuilder result(fbb);
+  result.add_descriptor(descriptor);
+  result.add_frames(frames_vec);
+  result.add_engine(engine);
+  result.add_schema_version(1);
+  result.add_frames_total(2);
+  result.add_frames_scored(2);
+  const std::vector<flatbuffers::Offset<pre::MetricsResult>> results{result.Finish()};
+  const auto results_vec = fbb.CreateVector(results);
+  pre::MetricsReportBuilder report(fbb);
+  report.add_schema_version(1);
+  report.add_results(results_vec);
+  pre::FinishMetricsReportBuffer(fbb, report.Finish());
+  return fbb.Release();
+}
+
+}  // namespace
+
+TEST_CASE("test_metrics_schema: FrameScore.ref_frame and MetricsResult.sequence round trip (#1394)", "[schema][fast]") {
+  // Appended, so every older field keeps its id (chapter 06 §6.1 P7).
+  STATIC_CHECK(ovt::fb::FrameScore::VT_REF_FRAME > ovt::fb::FrameScore::VT_MAP_BLOCK_SIZE);
+  STATIC_CHECK(ovt::fb::MetricsResult::VT_SEQUENCE > ovt::fb::MetricsResult::VT_DIAGNOSTICS);
+
+  const auto buf = build_report_with_sequence();
+  flatbuffers::Verifier verifier(buf.data(), buf.size());
+  REQUIRE(ovt::fb::VerifyMetricsReportBuffer(verifier));
+  const auto* result = ovt::fb::GetMetricsReport(buf.data())->results()->Get(0);
+
+  REQUIRE(result->frames() != nullptr);
+  REQUIRE(result->frames()->size() == 3);
+  const auto* pair0 = result->frames()->Get(0);
+  const auto* pair1 = result->frames()->Get(1);
+  const auto* pair2 = result->frames()->Get(2);
+  REQUIRE(pair0->ref_frame() != nullptr);
+  REQUIRE(pair1->ref_frame() != nullptr);
+  REQUIRE(pair2->ref_frame() != nullptr);
+  // frames[] runs in increasing reference display index ...
+  CHECK(pair0->ref_frame()->display_index() == 0);
+  CHECK(pair1->ref_frame()->display_index() == 1);
+  CHECK(pair2->ref_frame()->display_index() == 2);
+  // ... while `frame` is the distorted picture: decode order differs and a duplicate repeats.
+  CHECK(pair1->frame()->decode_index() == 2);
+  CHECK(pair1->frame()->display_index() == 1);
+  CHECK(pair2->frame()->decode_index() == pair1->frame()->decode_index());
+  CHECK(pair2->frame()->display_index() == pair1->frame()->display_index());
+  CHECK(pair2->values()->Get(0) == 38.5);
+
+  REQUIRE(result->sequence() != nullptr);
+  CHECK(result->sequence()->frame() == nullptr);
+  CHECK(result->sequence()->ref_frame() == nullptr);
+  REQUIRE(result->sequence()->values() != nullptr);
+  REQUIRE(result->sequence()->values()->size() == 1);
+  CHECK(result->sequence()->values()->Get(0) == 39.125);
+
+  // The object API carries both fields through UnPack/Pack unchanged.
+  ovt::fb::MetricsReportT obj;
+  ovt::fb::GetMetricsReport(buf.data())->UnPackTo(&obj);
+  REQUIRE(obj.results.size() == 1);
+  REQUIRE(obj.results[0]->sequence != nullptr);
+  CHECK(obj.results[0]->sequence->frame == nullptr);
+  CHECK(obj.results[0]->sequence->values == std::vector<double>{39.125});
+  REQUIRE(obj.results[0]->frames[2]->ref_frame != nullptr);
+  CHECK(obj.results[0]->frames[2]->ref_frame->display_index() == 2);
+  flatbuffers::FlatBufferBuilder again;
+  again.Finish(ovt::fb::MetricsReport::Pack(again, &obj), ovt::fb::MetricsReportIdentifier());
+  flatbuffers::Verifier again_verifier(again.GetBufferPointer(), again.GetSize());
+  REQUIRE(ovt::fb::VerifyMetricsReportBuffer(again_verifier));
+  const auto* repacked = ovt::fb::GetMetricsReport(again.GetBufferPointer())->results()->Get(0);
+  REQUIRE(repacked->sequence() != nullptr);
+  CHECK(repacked->sequence()->values()->Get(0) == 39.125);
+  CHECK(repacked->frames()->Get(2)->ref_frame()->display_index() == 2);
+}
+
+TEST_CASE("test_metrics_schema: a report written before #1394 reads with ref_frame and sequence absent",
+          "[schema][fast]") {
+  const auto buf = build_pre1394_report();
+  CHECK(ovt::fb::MetricsReportBufferHasIdentifier(buf.data()));
+  flatbuffers::Verifier verifier(buf.data(), buf.size());
+  REQUIRE(ovt::fb::VerifyMetricsReportBuffer(verifier));
+  const auto* report = ovt::fb::GetMetricsReport(buf.data());
+  REQUIRE(report->results() != nullptr);
+  REQUIRE(report->results()->size() == 1);
+  const auto* result = report->results()->Get(0);
+
+  CHECK(result->sequence() == nullptr);  // the metric had none, or the writer predates the field: same reading
+  REQUIRE(result->frames() != nullptr);
+  REQUIRE(result->frames()->size() == 2);
+  for (const ovt::fb::FrameScore* score : *result->frames()) {
+    CHECK(score->ref_frame() == nullptr);
+  }
+  // Every pre-existing field reads as written.
+  CHECK(result->descriptor()->id()->str() == "psnr");
+  CHECK(result->descriptor()->kind() == ovt::fb::MetricKind::FullReference);
+  CHECK(result->engine()->str() == "ovt-kernels 1.0");
+  CHECK(result->frames_total() == 2U);
+  CHECK(result->frames_scored() == 2U);
+  CHECK(result->frames()->Get(1)->frame()->display_index() == 2);
+  CHECK(result->frames()->Get(1)->values()->Get(2) == 40.75);
+  CHECK(result->frames()->Get(1)->map_block_size() == 4U);
+
+  // The object API reads it too, with the new members empty.
+  ovt::fb::MetricsReportT obj;
+  report->UnPackTo(&obj);
+  REQUIRE(obj.results.size() == 1);
+  CHECK(obj.results[0]->sequence == nullptr);
+  CHECK(obj.results[0]->frames[0]->ref_frame == nullptr);
+}
+
+TEST_CASE("test_metrics_schema: a pre-#1394 reader reads a buffer that carries ref_frame and sequence",
+          "[schema][fast]") {
+  namespace pre = ovt::fb::pre1394;
+  const auto buf = build_report_with_sequence();
+  flatbuffers::Verifier verifier(buf.data(), buf.size());
+  REQUIRE(pre::VerifyMetricsReportBuffer(verifier));
+  const auto* result = pre::GetMetricsReport(buf.data())->results()->Get(0);
+  REQUIRE(result->frames() != nullptr);
+  REQUIRE(result->frames()->size() == 3);
+  CHECK(result->frames()->Get(1)->frame()->decode_index() == 2);
+  CHECK(result->frames()->Get(2)->values()->Get(0) == 38.5);
+  CHECK(result->frames_total() == 3U);
+
+  // Re-emitted by the older reader, the two fields are gone (why the cache keeps the writer's bytes, §6.7).
+  pre::MetricsReportT obj;
+  pre::GetMetricsReport(buf.data())->UnPackTo(&obj);
+  flatbuffers::FlatBufferBuilder again;
+  again.Finish(pre::MetricsReport::Pack(again, &obj), pre::MetricsReportIdentifier());
+  flatbuffers::Verifier again_verifier(again.GetBufferPointer(), again.GetSize());
+  REQUIRE(ovt::fb::VerifyMetricsReportBuffer(again_verifier));
+  const auto* dropped = ovt::fb::GetMetricsReport(again.GetBufferPointer())->results()->Get(0);
+  CHECK(dropped->sequence() == nullptr);
+  CHECK(dropped->frames()->Get(2)->ref_frame() == nullptr);
+  CHECK(dropped->frames()->Get(2)->values()->Get(0) == 38.5);
 }

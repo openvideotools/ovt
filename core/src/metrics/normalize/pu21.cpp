@@ -36,7 +36,7 @@ double pu21_encode(double nits) noexcept {
   const double yc = std::clamp(nits, kMinNits, kMaxNits);
   const double yp = std::pow(yc, kP4);
   const double v = kP7 * (std::pow((kP1 + (kP2 * yp)) / (1.0 + (kP3 * yp)), kP5) - kP6);
-  // SPEC-ASSUMPTION(#1313): the reference encoder clamps V at 0; §9.2.5 (e) omits the max.
+  // V is clamped at 0 as in the reference encoder (§9.2.5 (e), #1313).
   return std::max(v, 0.0);
 }
 

@@ -55,6 +55,13 @@ outputs:
 runs:
   using: composite
   steps:
+    # First, so that a full self-hosted disk fails the job here with "runner disk full: N GB free" rather than as a
+    # confusing error deep in configure, the build or a cache restore. Hosted runners start from a fresh image.
+    - name: Free disk space (self-hosted)
+      if: runner.environment == 'self-hosted'
+      shell: bash
+      run: tools/ci/disk-guard.sh
+
     - name: GCC 13 packages cache (Linux)
       id: gcc13-cache
       # The PPA's .debs that tools/ci/install-gcc13.sh installed on main, so other runs need neither the PPA nor
@@ -74,6 +81,9 @@ runs:
         # GCC 13 is not in the ubuntu-22.04 archive (chapter 13 §13.1); the script takes it from the toolchain PPA,
         # like tools/bootstrap.sh prints for 22.04 hosts, and falls back to the PPA's files on Launchpad when the
         # PPA host is down (503s for hours on 2026-11-17).
+        # First, the fastest Ubuntu mirror: apt does not leave a slow one (azure.archive.ubuntu.com at 25 kB/s for an
+        # hour on 2026-12-23, up to 54 minutes of apt per job). Later apt-get calls of the job use the same list.
+        tools/ci/apt-mirror.sh
         tools/ci/install-gcc13.sh "${RUNNER_TEMP}/ovt-gcc13-debs"
         if [ -f "${RUNNER_TEMP}/ovt-gcc13-debs/complete" ]; then echo "gcc13-debs=complete" >> "$GITHUB_OUTPUT"; fi
         grep -v '^\s*#' tools/apt-packages.txt |
@@ -380,10 +390,18 @@ runs:
         echo "ThinLTO cache $dir: $(du -sh "$dir" | cut -f1)"
         echo "OVT_THINLTO_CACHE_DIR=$dir" >> "$GITHUB_ENV"
 
+    # One entry per preset per 3-hour UTC block: `ccache-<os>-<preset>-<YYYYMMDD>-b<0..7>`. With one key per UTC day,
+    # every main save after the day's first failed ("Unable to reserve cache ... another job may be creating this
+    # cache", 2026-12-24 19:06Z), so the entry pull requests restored stayed at the day's first build while main moved
+    # on. A block, not a run id, caps the saves at 8 a day per preset whatever the merge rate (the first main save of a
+    # block wins, later ones fail as before). The prefix restore takes the newest entry; fuzz-smoke's cleanup job
+    # deletes the older ones of each preset.
     - name: ccache day
       id: ccacheday
       shell: bash
-      run: echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+      run: |
+        now=$(date -u +%Y%m%d-%H)
+        echo "day=${now%-*}-b$(( 10#${now#*-} / 3 ))" >> "$GITHUB_OUTPUT"
 
     # On the self-hosted Mac the per-runner directory persists between jobs, so it is the cache: no GitHub cache round
     # trip (the restore found nothing there anyway), and every job, pull requests included, writes to it. Until
@@ -404,7 +422,9 @@ runs:
         append-timestamp: false
         restore: ${{ runner.environment != 'self-hosted' }}
         save: ${{ github.event_name != 'pull_request' && runner.environment != 'self-hosted' }}
-        max-size: ${{ runner.environment == 'self-hosted' && '5G' || '1G' }}
+        # 2G on hosted runners: linux-x64-release (GUI, LTO objects) filled 1G on main with 3 cleanups and 28-44 % hits
+        # (2026-12-24); asan-ubsan (0.48G) and fuzz (0.34G) stay below 1G anyway, so they do not grow.
+        max-size: ${{ runner.environment == 'self-hosted' && '5G' || '2G' }}
 
     - name: ccache settings
       shell: bash
@@ -434,8 +454,21 @@ runs:
       run: |
         # WI-0.018: the last stdout line is QT_ROOT_DIR=<dest>/6.8.3 (the aqt layout); CMakePresets.json
         # appends the kit directory (gcc_64, macos) to it.
-        out="$(python -I tools/install_qt.py --target desktop --dest "${RUNNER_TEMP}/Qt")"
+        # A cancelled job signals only this shell, not its children, so run the installer in the background and
+        # pass INT/TERM on: tools/install_qt.py then kills aqt and its worker pool, which would otherwise outlive the
+        # job on a self-hosted runner.
+        python -I tools/install_qt.py --target desktop --dest "${RUNNER_TEMP}/Qt" > "${RUNNER_TEMP}/install-qt.out" &
+        qt_pid=$!
+        trap 'kill -TERM "$qt_pid" 2>/dev/null || true; wait "$qt_pid" || true; exit 130' INT TERM
+        rc=0
+        wait "$qt_pid" || rc=$?
+        trap - INT TERM
+        out="$(cat "${RUNNER_TEMP}/install-qt.out")"
         printf '%s\n' "$out"
+        if [ "$rc" -ne 0 ]; then
+          echo "::error::tools/install_qt.py failed (exit $rc)"
+          exit "$rc"
+        fi
         root="$(printf '%s\n' "$out" | sed -n 's/^QT_ROOT_DIR=//p' | tail -n 1)"
         if [ -z "$root" ] || [ ! -d "$root" ]; then
           echo "::error::tools/install_qt.py printed no usable QT_ROOT_DIR"

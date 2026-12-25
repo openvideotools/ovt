@@ -409,11 +409,49 @@ void defer_moof(WalkState& st, BoxNodeT& n, uint64_t children_begin, uint64_t en
   st.deferred->push_back(DeferredBox{pos, ctx});
 }
 
+const BoxNodeT* child_box(const BoxNodeT* n, std::string_view type) {
+  if (n == nullptr) {
+    return nullptr;
+  }
+  const auto it = std::ranges::find_if(n->children, [&](const auto& c) { return c && c->fourcc == type; });
+  return it == n->children.end() ? nullptr : it->get();
+}
+
+const fb::FieldT* field_named(const BoxNodeT* n, std::string_view name) {
+  if (n == nullptr) {
+    return nullptr;
+  }
+  const auto it = std::ranges::find_if(n->fields, [&](const auto& f) { return f && f->name == name; });
+  return it == n->fields.end() ? nullptr : it->get();
+}
+
+// CNT-0040 (§8.1.3, FR-CNT-008; SPEC-ASSUMPTION(#1471)): once per `trak` whose first sample entry carries a `sinf`
+// (TrackInfo.is_encrypted), on the `trak` node, at every level. The walk reaches each `trak` once (a later `moof`
+// expansion does not revisit `moov`), so the notice is never repeated.
+void check_encrypted_track(BoxNodeT& trak) {
+  const BoxNodeT* stsd = child_box(child_box(child_box(child_box(&trak, "mdia"), "minf"), "stbl"), "stsd");
+  const BoxNodeT* entry = stsd != nullptr && !stsd->children.empty() ? stsd->children.front().get() : nullptr;
+  const BoxNodeT* sinf = child_box(entry, "sinf");
+  if (sinf == nullptr) {
+    return;
+  }
+  const fb::FieldT* id = field_named(child_box(&trak, "tkhd"), "track_ID");
+  const fb::FieldT* scheme = field_named(child_box(sinf, "schm"), "scheme_type");
+  add_diag(trak, DiagCode::CNT_0040,
+           "track " + (id != nullptr ? std::to_string(id->uvalue) : std::string("?")) + " is encrypted (" +
+               (scheme != nullptr ? scheme->svalue : std::string("unknown scheme")) +
+               "); slice/OBU payloads are not parsed and the stream is reported as not decodable",
+           trak.file_span->offset());
+}
+
 // Checks that need a node's children: CNT-1010 on a decoded `stsd` (§8.3.2), CNT-1011 on a
-// `moof` / `traf` (§8.3.5) and CNT-8001/8003/8004/8005 on `iinf` / `iprp` / `meta` (§8.3.6).
+// `moof` / `traf` (§8.3.5), CNT-8001/8003/8004/8005 on `iinf` / `iprp` / `meta` (§8.3.6) and CNT-0040 on a `trak`.
 void check_after_children(BoxNodeT& n, const FourCC& type, bool decoded) {
   if (decoded && sv(type) == "stsd") {
     check_stsd_entry_count(n);
+  }
+  if (sv(type) == "trak") {
+    check_encrypted_track(n);
   }
   check_item_boxes(n);  // §8.3.6, WI-1.214: acts on iinf, iprp and meta only
   check_fragment_children(n);

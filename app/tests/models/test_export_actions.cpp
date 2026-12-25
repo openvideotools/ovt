@@ -3,8 +3,10 @@
 //
 // Tests of ExportActions (WI-2.488; chapter 11 §11.2.3 File ▸ Export) over a stub of the ovt_* calls and, for the unit
 // bytes and the syntax JSON, the real core on a checked-in H.264 stream (ovt_stream_extract in the framing `ovt extract
-// --units <n>` uses). AT2 (as ruled on #1238): Statistics CSV is byte-identical to the panel's own Export CSV. AT1 (the
-// HDR PNG carries cICP) renders through the Picture host: app/tests/picture/test_picture_host.cpp.
+// --units <n>` uses). WI-2.488b: Plane as PGM/Y4M over the host stand-in (the core call itself is tested in
+// picture/test_picture_decode_feed.cpp and core/tests/api/test_picture_export.cpp). AT2 (as ruled on #1238): Statistics
+// CSV is byte-identical to the panel's own Export CSV. AT1 (the HDR PNG carries cICP) renders through the Picture host:
+// app/tests/picture/test_picture_host.cpp.
 
 #include <catch2/catch_test_macros.hpp>
 
@@ -228,6 +230,26 @@ class FakePictureHost : public QObject {
     last_kind = kind;
     return next;
   }
+  // PictureHost::exportPlane: records the call and writes a stand-in file (ExportActions renames it over the target).
+  int last_plane = -9;
+  QString last_format;
+  QString last_plane_path;
+  QString plane_error;
+  Q_INVOKABLE QString exportPlane(int plane, const QString& format, const QString& path) {
+    last_plane = plane;
+    last_format = format;
+    last_plane_path = path;
+    if (!plane_error.isEmpty()) {
+      return plane_error;
+    }
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) {
+      return f.errorString();
+    }
+    f.write(format == QStringLiteral("pgm") ? "P5\n1 1\n255\n\x40"
+                                            : "YUV4MPEG2 W1 H1 F25:1 Ip A0:0 Cmono\nFRAME\n\x40");
+    return {};
+  }
   void finish(bool ok, const QString& error) { Q_EMIT pngExported(next, ok, error); }
 
  Q_SIGNALS:
@@ -238,8 +260,7 @@ class FakePictureHost : public QObject {
 
 }  // namespace
 
-TEST_CASE("ExportActions: the §11.2.3 items, and Plane and Metrics stay disabled with a reason",
-          "[fast][gui][export]") {
+TEST_CASE("ExportActions: the §11.2.3 items; Metrics stays disabled with a reason", "[fast][gui][export]") {
   ovt::app::testing::qt_app();
   ExportActions actions;
   CHECK(actions.items() ==
@@ -252,9 +273,68 @@ TEST_CASE("ExportActions: the §11.2.3 items, and Plane and Metrics stay disable
     CHECK_FALSE(actions.unavailableReason(id).isEmpty());
     CHECK_FALSE(actions.run(id, QStringLiteral("/tmp/never-written"), QString()));
   }
-  CHECK(actions.unavailableReason(kPlane).contains(QStringLiteral("plane exporter")));
+  CHECK(actions.unavailableReason(kPlane) == QStringLiteral("No Picture panel."));
   CHECK(actions.unavailableReason(kMetrics).contains(QStringLiteral("Metrics")));
   CHECK(actions.unavailableReason(kFramePng) == QStringLiteral("No Picture panel."));
+}
+
+TEST_CASE("ExportActions: Plane as PGM/Y4M runs ovt_picture_export_plane through the Picture host (WI-2.488b)",
+          "[fast][gui][export]") {
+  Fixture f;
+  FakePictureHost host;
+  f.actions.setPictureHost(&host);
+  f.selection.selectFrame(5, 4, QStringLiteral("timeline"));
+  REQUIRE(f.actions.enabledItems().contains(kPlane));
+  CHECK(f.actions.title(kPlane) == QStringLiteral("Plane as PGM/Y4M…"));
+  CHECK(f.actions.defaultOption(kPlane) == QStringLiteral("pgm:0"));
+  const QVariantList options = f.actions.options(kPlane);
+  REQUIRE(options.size() == 4);
+  CHECK(options.at(0).toMap().value(QStringLiteral("value")) == QStringLiteral("pgm:0"));
+  CHECK(options.at(3).toMap().value(QStringLiteral("value")) == QStringLiteral("y4m"));
+  const int display = f.selection.frame_display_index();
+  CHECK(f.actions.defaultFileName(kPlane, QStringLiteral("pgm:0")) == QStringLiteral("clip_5_%1_Y.pgm").arg(display));
+  CHECK(f.actions.defaultFileName(kPlane, QStringLiteral("pgm:2")) == QStringLiteral("clip_5_%1_V.pgm").arg(display));
+  CHECK(f.actions.defaultFileName(kPlane, QStringLiteral("y4m")) == QStringLiteral("clip_5_%1.y4m").arg(display));
+  CHECK(f.actions.hdrNote(kPlane).isEmpty());  // the plane export keeps the code values: no tone-mapping note
+
+  const QSignalSpy spy(&f.actions, &ExportActions::finished);
+  const QString u_path = f.dir.filePath(QStringLiteral("u.pgm"));
+  REQUIRE(f.actions.run(kPlane, u_path, QStringLiteral("pgm:1")));
+  REQUIRE(spy.size() == 1);
+  CHECK(spy.at(0).at(2).toBool());
+  CHECK(host.last_plane == 1);
+  CHECK(host.last_format == QStringLiteral("pgm"));
+  // The host wrote a sibling temporary file that now stands at the target, with the usual permissions.
+  CHECK(host.last_plane_path != u_path);
+  CHECK(host.last_plane_path.startsWith(u_path));
+  CHECK_FALSE(QFile::exists(host.last_plane_path));
+  CHECK(read_file(u_path).startsWith("P5\n"));
+  CHECK(QFile::permissions(u_path).testFlag(QFileDevice::ReadGroup));
+
+  const QString y4m_path = f.dir.filePath(QStringLiteral("f.y4m"));
+  REQUIRE(f.actions.run(kPlane, y4m_path, QStringLiteral("y4m")));
+  REQUIRE(spy.size() == 2);
+  CHECK(spy.at(1).at(2).toBool());
+  CHECK(host.last_plane == -1);
+  CHECK(host.last_format == QStringLiteral("y4m"));
+  CHECK(read_file(y4m_path).startsWith("YUV4MPEG2 "));
+
+  // The core's error reaches finished() and no file appears.
+  host.plane_error = QStringLiteral("plane 2 is not present in a 4:0:0 picture");
+  const QString v_path = f.dir.filePath(QStringLiteral("v.pgm"));
+  REQUIRE(f.actions.run(kPlane, v_path, QStringLiteral("pgm:2")));
+  REQUIRE(spy.size() == 3);
+  CHECK_FALSE(spy.at(2).at(2).toBool());
+  CHECK(spy.at(2).at(3).toString() == host.plane_error);
+  CHECK_FALSE(QFile::exists(v_path));
+
+  // An unknown variant does not start; without a shown picture the item is disabled.
+  CHECK_FALSE(f.actions.run(kPlane, f.dir.filePath(QStringLiteral("x.pgm")), QStringLiteral("pgm:3")));
+  CHECK(spy.size() == 3);
+  host.has_picture = false;
+  CHECK(f.actions.unavailableReason(kPlane) == QStringLiteral("No picture is shown."));
+  f.actions.setPictureHost(nullptr);
+  CHECK(f.actions.unavailableReason(kPlane) == QStringLiteral("No Picture panel."));
 }
 
 TEST_CASE("ExportActions: Selected Unit bytes are ovt_stream_extract of the unit in the codec's default framing",

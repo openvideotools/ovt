@@ -29,6 +29,15 @@ if(TARGET tp::placebo)
   ovt_catch_discover_tests(ovt_tests_placebo_probe ${placebo_env})
 endif()
 
+# WI-3.303c acceptance test 2: core's BT.2390 EETF (metrics/normalize/eetf.cpp) against libplacebo's CPU
+# pl_tone_map_sample(). ovt_core never links libplacebo (ADR-003); this test binary links the core objects and libplacebo.
+if(TARGET tp::placebo)
+  add_executable(ovt_tests_render_eetf test_eetf_oracle.cpp)
+  target_link_libraries(ovt_tests_render_eetf PRIVATE ovt_core_objects tp::placebo ovt::flags ${Catch2_TARGET})
+  ovt_set_license(ovt_tests_render_eetf "LGPL-2.1-or-later")
+  ovt_catch_discover_tests(ovt_tests_render_eetf)
+endif()
+
 # libplacebo's GLES backend on a surfaceless Mesa EGL context, as OVT's shared context on Android has (patch 0003 of
 # third_party/patches/libplacebo). Linux builds libplacebo with OpenGL (third_party/libplacebo.cmake); a system
 # libplacebo (OVT_SYSTEM_LIBPLACEBO) lacks the patch, so the test is only built against the patched one.
@@ -169,6 +178,8 @@ target_sources(ovt_tests_render PRIVATE test_pick.cpp)
 # WI-2.436: deblocking edges, reference-index fill and selection / probe / rectangle passes (§10.5.6 passes 3, 7, 10, 12),
 # goldens tests/golden/render/{deblock_edges,refidx_fill,selection}.png; fixture in fixtures/make_misc.cpp.
 target_sources(ovt_tests_render PRIVATE test_overlay_misc.cpp fixtures/make_misc.cpp)
+# WI-A.408a AT3: VideoSurface::caps() and the unavailable overlay passes (also in gles/).
+target_sources(ovt_tests_render PRIVATE test_renderer_caps.cpp)
 target_compile_definitions(ovt_tests_render PRIVATE "OVT_RENDER_FIXTURE_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/fixtures\"")
 
 # WI-1.409: view transform, zoom thresholds, sample grid and sample value (§10.2.3, §10.6.2). The transform tests are CPU
@@ -189,3 +200,8 @@ target_link_libraries(ovt_tests_render PRIVATE lodepng::lodepng)
 # cache (nightly corpora jobs); the pq_patches_1000 cases read the committed pattern.
 target_sources(ovt_tests_render PRIVATE test_render_parity.cpp)
 target_link_libraries(ovt_tests_render PRIVATE ovt_test_support)
+
+# WI-A.408a: the [gles] cases again on libplacebo's GLES backend (gles/CMakeLists.txt), where ovt_render_gles_test exists.
+if(TARGET ovt_render_gles_test)
+  add_subdirectory(gles)
+endif()

@@ -82,7 +82,7 @@ Item {
                 Accessible.name: "Scope"
                 onActivated: stats.scope = currentIndex
             }
-            SpinBox {
+            OvtSpinBox {
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "rangeFirstBox"
                 visible: stats.scope === StatisticsModel.Range
@@ -93,7 +93,7 @@ Item {
                 Accessible.name: "First frame of the range"
                 onValueModified: stats.rangeFirst = value
             }
-            SpinBox {
+            OvtSpinBox {
                 implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "rangeLastBox"
                 visible: stats.scope === StatisticsModel.Range

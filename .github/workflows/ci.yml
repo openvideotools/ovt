@@ -22,6 +22,10 @@ on:
         type: choice
         options: ["", abort]
         default: ""
+      smoke_cold_starts:
+        description: "android-emulator-smoke: this many extra cold starts (30 by default), failing on any that stalls or crashes, with their first-frame times (#1386); 0 skips"
+        type: string
+        default: "30"
   push:
     # main for the artefacts; ci/** lets a maintainer try a stack of open PRs merged together.
     branches: [main, "ci/**"]
@@ -306,17 +310,20 @@ jobs:
             exit 1
           }
 
-  # 80 minutes: the budget with a warm cache is 40 min (WI-0.030 acceptance test 2), but the repository's caches are over
+  # Job limit: the budget with a warm cache is 40 min (WI-0.030 acceptance test 2), but the repository's caches are over
   # the 10 GB cap and get evicted within hours. A run that finds none of them (ccache, third_party prefix, Qt, corpora,
   # ffmpeg image) needs about 57 min to build and 5 min to test, and 60 minutes cancelled it in the tests (#998, #1006).
   build-linux-x64:
     if: vars.OVT_HOSTED_RUNNERS != 'off' # the owner's switch; see the header
     runs-on: ubuntu-22.04
-    timeout-minutes: 80
+    # 100 since 2026-12-25: main's fd468a4, with the ccache and the third_party prefix both cold after #1515's pin change,
+    # took 79 of the 80 minutes (setup 2, configure + build + test 77). The third_party step below has its own 40.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: linux-x64-release
           triplet: x64-linux-ovt
@@ -324,11 +331,50 @@ jobs:
           ffmpeg-container: "true" # ffmpeg 6.1 for the byte-exact pattern check of tools_pytest
           qt: "true" # ovt_studio and its --self-test CTest test (WI-0.019)
 
+      # The third-party ExternalProjects first, and their prefix saved at once (as asan-ubsan and fuzz-smoke do):
+      # setup-ovt's cache step saves only after a green job, so a run cut by the limit left the next one cold too.
+      # The workflow below configures again (a no-op) and finds these targets up to date.
+      - name: Build third_party
+        id: tp
+        timeout-minutes: 40
+        shell: bash
+        run: |
+          set -eo pipefail
+          cmake --preset linux-x64-release
+          mapfile -t eps < <(ninja -C build/linux-x64-release -t targets all | sed -n 's/^\(tp_[A-Za-z0-9_]*\): phony$/\1/p' | sort -u)
+          echo "building ${#eps[@]} third_party targets: ${eps[*]}"
+          [ ${#eps[@]} -gt 0 ] || { echo "::error::no tp_ targets found in build/linux-x64-release"; exit 1; }
+          cmake --build --preset linux-x64-release --target "${eps[@]}"
+
+      - name: Save third_party prefix cache
+        if: steps.tp.outcome == 'success' && steps.setup.outputs.save-tp == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/linux-x64-release
+          key: ${{ steps.setup.outputs.tp-key }}
+
       # configure, build and the linux-x64-release test preset; JUnit at build/linux-x64-release/junit.xml.
       # The `pr` lane preset is bound to linux-x64-debug (§13.2.4), which this job does not build; the release
       # test preset runs a superset of the pr lane on the tree that is shipped (§13.7.1).
       - name: Configure, build, test
         run: cmake --workflow --preset ci-linux-x64
+
+      # The Linux wheels build on glibc 2.28 (manylinux_2_28) and this job on a newer one, and wheels.yml does not run
+      # for core/src changes: #1400's posix_spawn_file_actions_addchdir_np (glibc 2.29) linked here and broke main's
+      # wheels. Fail on any call to a glibc function that 2.28 does not have (a newer version of an old function, such
+      # as pthread_create@GLIBC_2.34, is fine: the wheel image binds the old one). Reviewed exceptions:
+      # tools/ci/glibc-floor-allow.txt.
+      - name: glibc 2.28 floor (manylinux_2_28 wheels)
+        run: |
+          mapfile -t libs < <(find build/linux-x64-release -name third_party -prune -o -type f \
+            \( -name 'libovt_core.so*' -o -path '*/plugins/lib/*.so' -o -name '_core*.so' \) -print | sort)
+          if [ "${#libs[@]}" -eq 0 ]; then
+            echo "::error::no libovt_core or plugin module under build/linux-x64-release"
+            exit 1
+          fi
+          printf '%s\n' "${libs[@]}"
+          python -I tools/ci/check_glibc_floor.py --floor 2.28 --allow tools/ci/glibc-floor-allow.txt "${libs[@]}"
 
       # WI-0.032: the licence gate on the built tree (chapter 13 §13.2.3). A transitive vcpkg dependency can pull in a
       # licence that vcpkg.json does not list, so the gate reads the manifest CMake wrote and the installed SPDX files.
@@ -367,6 +413,16 @@ jobs:
           name: junit-linux-x64
           path: build/linux-x64-release/junit.xml
           if-no-files-found: warn
+
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-linux-x64
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
 
       # Build artefacts only while the repository is private: on a public repository anyone signed in to GitHub can
       # download them, which is binary distribution, and they carry no THIRD_PARTY_NOTICES yet (chapter 15 §15.6;
@@ -435,6 +491,16 @@ jobs:
             build/pr-macos/junit.xml
           if-no-files-found: warn
 
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-macos-arm64
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
+
       # Karl downloads main builds to his MacBook with `gh run download -n ovt-macos-arm64`. Private repository only,
       # like ovt-linux-x64 above: a public artefact is a binary distribution without notices.
       - name: Upload build
@@ -473,6 +539,7 @@ jobs:
         run: >-
           cmake --build --preset linux-x64-release --target ovt_studio ovt_studio_screenshots ovt_tests_app_models
           ovt_tests_app_testipc ovt_tests_app_qml ovt_tests_app_a11y ovt_tests_app_picture
+          ovt_tests_app_display_density
 
       # QT_QPA_PLATFORM=offscreen is set by the tests themselves; ovt-studio runs with OVT_RENDER_STUB=1 (conftest.py).
       - name: GUI tests (ctest -L gui)
@@ -496,11 +563,12 @@ jobs:
       !cancelled() && vars.OVT_HOSTED_RUNNERS != 'off' &&
       (github.event_name != 'pull_request' || needs.build-linux-x64.result == 'success')
     runs-on: ubuntu-22.04
-    timeout-minutes: 100 # build step 70 + test step 30
+    timeout-minutes: 150 # all cold (2026-12-25): setup ~31 + third_party ~23 + build up to 90 + test ~20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: linux-x64-asan-ubsan
           triplet: x64-linux-ovt
@@ -521,8 +589,31 @@ jobs:
       - name: Configure (sanitizers)
         run: cmake --preset linux-x64-asan-ubsan
 
+      # The third-party ExternalProjects first, then their prefix is saved at once, as fuzz-smoke does. setup-ovt's
+      # cache step saves only after a green job, and a cold asan-ubsan job hits its limit before the end, so after a pin
+      # change (#1515, 2026-12-25) the tp-…-asan-ubsan-<hash> entry was never saved and every PR rebuilt it (#1557).
+      # The full build below then finds these targets up to date; nothing is built twice or left out.
+      - name: Build third_party (sanitizers)
+        id: tp
+        timeout-minutes: 40
+        shell: bash
+        run: |
+          set -eo pipefail
+          mapfile -t eps < <(ninja -C build/linux-x64-asan-ubsan -t targets all | sed -n 's/^\(tp_[A-Za-z0-9_]*\): phony$/\1/p' | sort -u)
+          echo "building ${#eps[@]} third_party targets: ${eps[*]}"
+          [ ${#eps[@]} -gt 0 ] || { echo "::error::no tp_ targets found in build/linux-x64-asan-ubsan"; exit 1; }
+          cmake --build --preset linux-x64-asan-ubsan --target "${eps[@]}"
+
+      - name: Save third_party prefix cache
+        if: steps.tp.outcome == 'success' && steps.setup.outputs.save-tp == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/linux-x64-asan-ubsan
+          key: ${{ steps.setup.outputs.tp-key }}
+
       - name: Build (sanitizers)
-        timeout-minutes: 70
+        timeout-minutes: 90 # 70 cut cold-ccache builds 5-35 steps short of the end (#1364, #1478, #1557, #1570; 2026-12-25)
         run: cmake --build --preset linux-x64-asan-ubsan
 
       - name: Test (sanitizers)
@@ -550,6 +641,16 @@ jobs:
           name: junit-asan-ubsan
           path: build/sanitizers/junit.xml
           if-no-files-found: warn
+
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-asan-ubsan
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
 
   asan-ubsan-macos:
     # The sanitizer gate while hosted Linux runners are off: the nightly macos-asan workflow preset (ASan+UBSan on
@@ -583,6 +684,16 @@ jobs:
           name: junit-asan-ubsan-macos
           path: build/sanitizers-macos/junit.xml
           if-no-files-found: warn
+
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-asan-ubsan-macos
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
 
   coverage:
     # Clang source-based coverage (OVT_COVERAGE, chapter 13 §13.2.2) of the unit tests, gated by
@@ -739,7 +850,9 @@ jobs:
       # androiddeployqt names libqml_<URI>_<plugin>_<abi>.so with a Qt* URI (libqml_Qt*; never a bare libqml_*, which
       # would hide an OVT QML plugin). #1390: the Qt 6.10 pin (WI-0.059) removes every --allow. The step summary keeps
       # one "N allowed" count per APK so that removal can be seen; the allowed names are in the log only.
-      - name: 16 KB alignment of the APK native libraries
+      # #1398: no APK may package Qt's test libraries (QtTest, QtQuickTest and the QtTest QML plugin); the app never
+      # uses them, and only the scan of app/tests/qml pulled them in (app/CMakeLists.txt, after qt_finalize_executable).
+      - name: 16 KB alignment of the APK native libraries (and no Qt test libraries)
         run: |
           status=0
           apks="$(find android/app/build/outputs/apk/foss -name '*.apk' | sort)"
@@ -749,7 +862,9 @@ jobs:
             python -I tools/android/check_apk_alignment.py "$apk" \
               --allow 'libQt6*' --allow 'libplugins_*' --allow 'libqml_Qt*' \
               --require 'libavcodec*.so' --require 'libavformat*.so' --require 'libavutil*.so' \
-              --require 'libswresample*.so' > "${RUNNER_TEMP}/align.txt" || status=1
+              --require 'libswresample*.so' \
+              --forbid 'libQt6Test_*' --forbid 'libQt6QuickTest_*' --forbid 'libqml_QtTest_*' \
+              > "${RUNNER_TEMP}/align.txt" || status=1
             cat "${RUNNER_TEMP}/align.txt"
             grep -v '^allowed:' "${RUNNER_TEMP}/align.txt" >> "$GITHUB_STEP_SUMMARY" || true
             if ! "$zipalign" -c -P 16 4 "$apk" > "${RUNNER_TEMP}/zipalign.txt" 2>&1; then
@@ -877,7 +992,7 @@ jobs:
       # x86_64 only (the emulator's ABI): the Qt Gradle plugin builds just the listed ABIs.
       - name: Gradle build (x86_64 debug APK)
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace -Povt.abis=x86_64 :app:assembleFossDebug
+        run: ./gradlew --no-daemon --stacktrace -Povt.abis=x86_64 :app:assembleFossDebug :app:assembleFossDebugAndroidTest
 
       # The CLI of §13.4.5 item 8 (the Gradle build has OVT_BUILD_CLI=OFF) and the NDK's libc++_shared.so it needs.
       - name: CLI (x86_64)
@@ -903,6 +1018,10 @@ jobs:
             while read -r n; do [ -e "build/smoke-inputs/lib/$n" ] || echo "::warning::needed but not shipped to the emulator: $n"; done
           apk="$(find android/app/build/outputs/apk/foss/debug -name '*-x86_64-*.apk' | head -n 1)"
           cp "$apk" build/smoke-inputs/ovt-studio-x86_64.apk
+          # The instrumentation tests of tools/android/instrumented_classes.txt (issue #1464).
+          test_apk="$(find android/app/build/outputs/apk/androidTest -name '*.apk' | head -n 1)"
+          [ -n "$test_apk" ] || { echo "::error::no androidTest APK was built"; exit 1; }
+          cp "$test_apk" build/smoke-inputs/ovt-studio-test-x86_64.apk
 
       - name: Sample MP4
         run: |
@@ -924,6 +1043,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@0a638108440efd5c7f980e6ba145dbcdd8f32009 # v2.37.0
         env:
           OVT_SMOKE_PROBE: ${{ inputs.smoke_probe }}
+          OVT_SMOKE_COLD_STARTS: ${{ inputs.smoke_cold_starts || '30' }}
         with:
           api-level: 36
           target: google_apis
@@ -931,8 +1051,13 @@ jobs:
           force-avd-creation: true
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # The second line runs the instrumentation tests on the same emulator after smoke.sh passed; it fails on a failing
+          # test, a crash and on zero tests ran. The third line reproduces the SystemUI CLEAR_TASK relaunch of #1464.
           # --symbols: unstripped app and Qt libraries, for symbolised crash and hang stacks (Gradle's pre-strip copies).
-          script: tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
+          script: |
+            tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
+            tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out
+            tools/android/relaunch_race.sh --out build/smoke-out
 
       # Logcat, window dump and screenshot (no APK). Also on failure: WI-0.035 acceptance test 2 wants the logcat excerpt.
       - name: Upload logcat and screenshot
@@ -945,6 +1070,13 @@ jobs:
             build/smoke-out/excerpt.txt
             build/smoke-out/tombstone.txt
             build/smoke-out/threads.txt
+            build/smoke-out/stall-logcat.txt
+            build/smoke-out/crash-logcat.txt
             build/smoke-out/window.xml
             build/smoke-out/screenshot.png
+            build/smoke-out/instrumentation.txt
+            build/smoke-out/instrumentation-logcat.txt
+            build/smoke-out/race-*.logcat.txt
+            build/smoke-out/race-*.windows.txt
+            build/smoke-out/race-*.png
           if-no-files-found: warn
