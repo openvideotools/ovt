@@ -23,6 +23,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from collections.abc import Iterator
 from typing import Protocol
@@ -37,6 +38,10 @@ OPENED = "OVT: idiom pictureContextMenu opened"
 FOCUSED = "OVT: idiom picture focused"
 RECT = "OVT: idiom picture rect px="
 RECT_RE = re.compile(re.escape(RECT) + r"(\d+),(\d+),(\d+),(\d+)")
+# The newest picture rect seen in this session. The app writes the line on layout and when it comes to the front,
+# and every `logcat -c` (each test's fixture, pick_file.py, an earlier run) removes it, so the first one read is kept
+# for the later tests (Pixel Fold, WI-A.453b).
+_last_rect: tuple[int, ...] | None = None
 
 
 class Backend(Protocol):
@@ -132,11 +137,14 @@ class AdbBackend:
         if override:
             x, y = (part.strip() for part in override.split(","))
             return x, y
+        global _last_rect  # one picture rect per pytest session, see _last_rect
         deadline = time.monotonic() + 10
         while True:
             rects = RECT_RE.findall(self.earlier_log + self.adb("logcat", "-d", "-s", "qml:D"))
             if rects:
-                x, y, w, h = (int(v) for v in rects[-1])
+                _last_rect = tuple(int(v) for v in rects[-1])
+            if _last_rect is not None:
+                x, y, w, h = _last_rect
                 return str(x + w // 2), str(y + h // 2)
             if time.monotonic() > deadline:
                 raise AssertionError(f"no '{RECT}' line in logcat; set OVT_IDIOMS_PICTURE_TAP")
@@ -209,12 +217,17 @@ def test_logcat_marker_format() -> None:
 def test_adb_tap_point_is_the_centre_of_the_last_picture_rect(monkeypatch: pytest.MonkeyPatch) -> None:
     """The device backend taps the centre of the newest rect the app logged, also one from before the log was cleared."""
     monkeypatch.delenv("OVT_IDIOMS_PICTURE_TAP", raising=False)
+    monkeypatch.setattr(sys.modules[__name__], "_last_rect", None)
     device = AdbBackend()
     device.earlier_log = f"D qml: {RECT}0,0,10,10\n"
     monkeypatch.setattr(device, "adb", lambda *args: "")
     assert device.picture_point() == ("5", "5")
     newer = f"D qml: {RECT}100,640,1200,900\nD qml: something else\n"
     monkeypatch.setattr(device, "adb", lambda *args: newer)
+    assert device.picture_point() == ("700", "1090")
+    # A later test whose fixture cleared the log still taps the rect read before.
+    monkeypatch.setattr(device, "adb", lambda *args: "")
+    device.earlier_log = ""
     assert device.picture_point() == ("700", "1090")
     monkeypatch.setenv("OVT_IDIOMS_PICTURE_TAP", "1, 2")
     assert device.picture_point() == ("1", "2")

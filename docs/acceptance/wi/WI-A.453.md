@@ -294,3 +294,25 @@ Fixed after the re-run:
   script taps its centre (`test_adb_tap_point_is_the_centre_of_the_last_picture_rect`).
 
 The device re-run of these two fixes is owed.
+
+### Re-run on the Fold at cb1fc47
+
+Date: 2026-12-25, on the same machine and device, installed as an update, with no phone settings changed. The native
+build line names cb1fc47.
+
+| Check | Result |
+|---|---|
+| Syntax "Unit" box | pass: the field is 53 dp wide and − and + are 48 dp high. Over five taps (0 → 1 → 2 → 3 → 2 → 1) the box stayed at exactly the same position, also at unit 3 (`fold-1498b-2-unit-steps.png`, `fold-1498b-2-unit-3.png`) |
+| long unit names | cosmetic fail: at units 1 and 3 the name pushed the Filter box off the right edge and was cut without an ellipsis; at unit 2 a short name was elided although there was room |
+| `test_desktop_idioms.py`, no `OVT_IDIOMS_PICTURE_TAP` | fail in the normal flow and on every second run. The tap point was right (Shift+F10 alone passed once, right after a fresh launch and file open), but the rect line was written only on layout, and each `logcat -c` removed it: the fixture of the skipped plane test, `pick_file.py` and any earlier run |
+| rect line volume | 0 new lines in 58 s of use |
+
+Fixed after this run:
+
+- The name takes at most 260 px before its ellipsis, and the Filter keeps at least 120 px. The rows stack when both
+  don't fit beside the buttons. `test_touch_unit_box_stays_put_with_a_long_unit_name` now also runs at 841, 1100 and
+  1400 px and checks a short name. On cb1fc47's layout it fails with "1100: filter 81".
+- The app logs the rect again whenever it comes to the front, and the script keeps the first rect it reads for the
+  rest of the session (`test_adb_tap_point_is_the_centre_of_the_last_picture_rect`).
+
+One short Fold run of the script is owed, and it can follow the merge.

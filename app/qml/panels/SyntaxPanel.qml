@@ -74,7 +74,7 @@ Item {
                 id: unitRow
 
                 // The unit box, a short name and a usable filter.
-                readonly property real wantedWidth: unitSpin.implicitWidth + 2 * OvtStyle.minHitTarget + 200
+                readonly property real wantedWidth: unitSpin.implicitWidth + 260 + 200 + 2 * spacing
 
                 Layout.fillWidth: true
                 spacing: OvtStyle.spacing
@@ -97,9 +97,9 @@ Item {
                 Label {
                     objectName: "syntaxUnit"
                     text: syntaxTree.unitIndex < 0 ? qsTr("Unit: none") : qsTr("Unit: %1").arg(syntaxTree.unitLabel)
+                    // Up to 260 px of the name, then an ellipsis; the filter takes the rest and is never pushed out.
                     elide: Text.ElideRight
-                    Layout.fillWidth: true
-                    Layout.maximumWidth: implicitWidth
+                    Layout.preferredWidth: Math.min(implicitWidth, 260)
                     Layout.minimumWidth: Math.min(implicitWidth, OvtStyle.minHitTarget)
 
                     // §11.3.4: double-click a VCL unit → seek to its frame.
@@ -113,6 +113,7 @@ Item {
                     implicitHeight: OvtStyle.hitHeight(this)
                     objectName: "syntaxFilter"
                     Layout.fillWidth: true
+                    Layout.minimumWidth: 120
                     placeholderText: qsTr("Filter: name, value or name == value")
                     onTextChanged: filter.filterText = text
                     Accessible.name: "Syntax filter"

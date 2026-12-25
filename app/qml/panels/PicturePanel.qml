@@ -538,6 +538,16 @@ Rectangle {
                 function onXChanged() { idiomRect.restart() }
                 function onYChanged() { idiomRect.restart() }
             }
+            // Again whenever the app comes to the front (`am start` of a running app lays nothing out), so a line
+            // that an earlier `logcat -c` removed is written again.
+            Connections {
+                target: Qt.application
+
+                function onStateChanged() {
+                    if (Qt.application.state === Qt.ApplicationActive)
+                        idiomRect.restart()
+                }
+            }
 
             Timer {
                 id: idiomRect

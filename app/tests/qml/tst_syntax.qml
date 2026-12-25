@@ -131,6 +131,22 @@ TestCase {
         return null
     }
 
+    // Every visible control of the tool rows lies inside the panel.
+    function checkRowsInside(p, spin) {
+        const rows = spin.parent.parent
+        for (let j = 0; j < rows.children.length; ++j) {
+            const row = rows.children[j]
+            for (let i = 0; i < row.children.length; ++i) {
+                const c = row.children[i]
+                if (!c.visible)
+                    continue
+                const r = c.mapToItem(p, 0, 0, c.width, c.height)
+                verify(r.x >= -0.5 && r.x + r.width <= p.width + 0.5, p.width + ": " + (c.objectName || c.text)
+                       + " spans " + r.x + " to " + (r.x + r.width))
+            }
+        }
+    }
+
     function test_touch_unit_box_stays_put_with_a_long_unit_name() {
         OvtStyle.touch = true
         try {
@@ -152,18 +168,21 @@ TestCase {
             waitForRendering(p)
             compare(spin.mapToItem(p, 0, 0).x, x0)
             verify(label.truncated, "the long name is elided")
-            const rows = spin.parent.parent
-            for (let j = 0; j < rows.children.length; ++j) {
-                const row = rows.children[j]
-                for (let i = 0; i < row.children.length; ++i) {
-                    const c = row.children[i]
-                    if (!c.visible)
-                        continue
-                    const r = c.mapToItem(p, 0, 0, c.width, c.height)
-                    verify(r.x >= -0.5 && r.x + r.width <= p.width + 0.5, (c.objectName || c.text) + " spans " + r.x
-                           + " to " + (r.x + r.width) + " of " + p.width)
-                }
+            checkRowsInside(p, spin)
+            // The Fold's width (841 dp) and wider: the filter stays whole and usable next to a long name, and a short
+            // name is not elided while there is room.
+            const filterField = findByName(p, "syntaxFilter")
+            for (const width of [841, 1100, 1400]) {
+                w.width = width
+                waitForRendering(p)
+                compare(spin.mapToItem(p, 0, 0).x, x0)
+                verify(label.truncated, width + ": the long name is elided")
+                verify(filterField.width >= 120, width + ": filter " + filterField.width)
+                checkRowsInside(p, spin)
             }
+            label.text = "Unit: #2 SEI"
+            waitForRendering(p)
+            verify(!label.truncated, "a short name is elided at 1400 px")
         } finally {
             OvtStyle.touch = Qt.platform.os === "android"
         }
