@@ -703,7 +703,7 @@ ovt verify clip.obu --plugin aom --against dav1d --tolerance 0 --stop-on-first
 ```
 id       kind      codec  version    licence                 abi  path
 aom      analysis  AV1    3.12.1+ovt BSD-2-Clause+AOM-Patent 1    /Applications/OVT.app/Contents/PlugIns/libovt_plugin_aom.dylib
-de265    analysis  H265   1.0.15+p1  LGPL-3.0-or-later       1    ~/Library/Application Support/ovt/plugins/libovt_plugin_de265.dylib
+de265    analysis  H265   1.1.3+p1   LGPL-3.0-or-later       1    ~/Library/Application Support/ovt/plugins/libovt_plugin_de265.dylib
 ffmpeg   analysis  H264   7.1        LGPL-2.1-or-later       1    (built-in)
 vmaf     metric    -      3.2.1      BSD-2-Clause-Patent     1    (built-in)
 ```

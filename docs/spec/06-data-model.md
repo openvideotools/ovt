@@ -1600,7 +1600,7 @@ Example:
   "created": "2026-11-03T14:05:09Z", "last_used": "2026-11-03T15:00:00Z", "ovt_version": "0.3.0+g1a2b3c4",
   "schemas": { "ovt_model": {"major": 1, "sha256": "9c…"}, "ovt_container": {"major": 1, "sha256": "7a…"}, "ovt_metrics": {"major": 1, "sha256": "11…"} },
   "codec": "H265", "frame_count": 17982, "index_complete": true,
-  "plugins": [ { "plugin_id": "ovt-plugin-de265", "plugin_version": "1.0.0+de265-1.0.15", "plane_stage_mask": 1, "frames": 240 } ],
+  "plugins": [ { "plugin_id": "ovt-plugin-de265", "plugin_version": "1.0.0+de265-1.1.3", "plane_stage_mask": 1, "frames": 240 } ],
   "planes_cached": false, "index_revision": 1 }
 ```
 
@@ -1660,7 +1660,7 @@ Post-processing (the only departures from pure reflection): the fields `Block.ex
 {
   "schema_version": 1,
   "plugin_id": "ovt-plugin-de265",
-  "plugin_version": "1.0.0+de265-1.0.15",
+  "plugin_version": "1.0.0+de265-1.1.3",
   "frame": { "id": { "decode_index": 0, "display_index": 0 }, "type": "I", "shown": true, "show_existing_of": -1, "structure": "Frame", ... },
   "grid": { "cells_w": 4, "cells_h": 4, "block_id": [2,2,5,5, 2,2,5,5, 8,8,11,11, 8,8,11,11], ... },
   "blocks": [ { "id": 0, "parent": -1, "children": [1], "kind": "Other", "rect": {"x":0,"y":0,"w":16,"h":16}, "level": 0, "partition_type": 255, "pred": "None", "skip": false, "merge_or_direct": false, "qp": 0, "bits_x8": 0 }, ... ]
@@ -1889,7 +1889,7 @@ Block ids follow the pre-order rule: `0` root, `1` CTU, then per CU `{CU, PU, TU
 {
   "schema_version": 1,
   "plugin_id": "ovt-plugin-de265",
-  "plugin_version": "1.0.0+de265-1.0.15",
+  "plugin_version": "1.0.0+de265-1.1.3",
   "frame": {
     "id": { "decode_index": 0, "display_index": 0 },
     "type": "I", "shown": true, "show_existing_of": -1, "structure": "Frame",
