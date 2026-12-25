@@ -60,6 +60,8 @@ libegl1-mesa-dev
 # libplacebo's GLES backend on a surfaceless EGL context (render/tests/test_placebo_gles.cpp)
 libegl-mesa0
 libgl1-mesa-dri
+# libGLESv2 for the WI-A.408a GLES render tests (render/tests/gles/, ovt_render_gles_test); required on CI hosts
+libgles-dev
 libva-dev
 # FFmpeg flavours (third_party/ffmpeg.cmake, --enable-zlib)
 zlib1g-dev
