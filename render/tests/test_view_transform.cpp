@@ -212,7 +212,7 @@ TEST_CASE("render_test_view_transform: the sample value under the cursor is the 
 // Acceptance test 2: zoom 8 on an 8-bit frame draws the 1-px grid and matches grid_zoom8.png; the value under the
 // cursor over sample (10, 20) is the plane sample.
 TEST_CASE("render_test_view_transform: the sample grid at zoom 8 matches grid_zoom8.png (AT2)",
-          "[fast][render][vulkan]") {
+          "[fast][render][vulkan][gles][golden]") {
   constexpr uint32_t kW = 16;
   constexpr uint32_t kH = 12;
   constexpr int kZoom = 8;

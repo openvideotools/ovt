@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <string>
 #include <vector>
 
 #include "ovt/render/render_api.h"
@@ -42,6 +43,9 @@ OVT_RENDER_API void set_compare_clock(VideoSurface& surface, std::function<int64
 OVT_RENDER_API bool wait_id_readback(VideoSurface& surface, uint64_t timeout_ns);
 OVT_RENDER_API void set_id_region_mode(VideoSurface& surface, bool region);
 OVT_RENDER_API uint64_t probe_window_downloads(const VideoSurface& surface);
+
+// WI-A.408a AT3 (SPEC-ASSUMPTION(#1530)): `pass` becomes unavailable with `reason`, as on a GPU that cannot run it.
+OVT_RENDER_API bool force_overlay_pass_failure(VideoSurface& surface, OverlayPass pass, const std::string& reason);
 
 }  // namespace ovt::render::detail
 

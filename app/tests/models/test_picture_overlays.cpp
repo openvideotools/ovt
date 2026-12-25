@@ -113,6 +113,13 @@ class RecordingSurface final : public ovt::render::VideoSurface {
   }
   [[nodiscard]] ovt::render::DisplayTarget::OutputEncoding active_encoding() const override { return {}; }
   [[nodiscard]] const char* last_error() const override { return ""; }
+  [[nodiscard]] ovt::render::RendererCaps caps() const override {
+    ovt::render::RendererCaps caps;
+    caps.measurements_available = true;
+    return caps;
+  }
+  [[nodiscard]] const char* overlay_pass_error(ovt::render::OverlayPass /*pass*/) const override { return ""; }
+  [[nodiscard]] const char* measurements_error() const override { return ""; }
 };
 
 bool idle(const ovt::app::JobsModel& jobs) {
