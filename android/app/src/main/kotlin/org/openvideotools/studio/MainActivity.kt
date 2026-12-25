@@ -362,19 +362,6 @@ class MainActivity : AppCompatActivity() {
     private fun addQtView(host: FrameLayout) {
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
-        if (logKeys) {
-            view.addOnAttachStateChangeListener(
-                object : View.OnAttachStateChangeListener {
-                    override fun onViewAttachedToWindow(v: View) {
-                        Log.i(TAG, "OVT: diag Qt view attached id=$diagId ${v.width}x${v.height}")
-                    }
-
-                    override fun onViewDetachedFromWindow(v: View) {
-                        Log.i(TAG, "OVT: diag Qt view detached id=$diagId ${OvtQtResume.describe()}")
-                    }
-                },
-            )
-        }
         if (logKeys) Log.i(TAG, "OVT: diag Qt view created id=$diagId ${OvtQtResume.describe()}")
         afterQtViewCreatedForTest?.invoke(this)
         // A status change after onDestroy finds the native QQuickView gone (SIGSEGV in rootObject()): drop it.

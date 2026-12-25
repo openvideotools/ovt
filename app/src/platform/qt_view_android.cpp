@@ -46,15 +46,10 @@ void nativeCreateRootWindow(JNIEnv* /*env*/, jclass /*clazz*/, jobject root_view
                             jint height) {
   const QJniObject view(root_view);
   const QRect pixels(x, y, width, height);
-  // Issue #1561: one line when the call arrives and one when the Qt thread runs it, to see a root window that is
-  // asked for but never made (a relaunch with two MainActivities in one process).
-  qInfo("OVT: QtView createRootWindow called for view %p, %dx%d px", static_cast<const void*>(root_view), width,
-        height);
   shell_bridge::runOnQtThread([view, pixels] {
     QWindow* parent = QWindow::fromWinId(reinterpret_cast<WId>(  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         view.object()));
     if (parent == nullptr) {
-      qWarning("OVT: QtView createRootWindow: no QWindow for the view, no root window");
       return;
     }
     setGeometryFromPixels(parent, pixels);
