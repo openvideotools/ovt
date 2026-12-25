@@ -457,8 +457,27 @@ int64_t find_by_dts(const SampleMap& m, AVRational time_base, int64_t dts) {
 
 }  // namespace
 
+// The sample of the block at `pos` that follows `cursor` (SPEC-ASSUMPTION(#1559)): the next sample when it belongs to
+// that block, else the block's first sample unless `cursor` is already in it (more packets than frames: -1).
+int64_t sample_by_block_pos(const SampleMap& m, int64_t cursor, int64_t pos) {
+  if (m.block_pos.size() != m.offset.size() || pos < 0) {
+    return -1;
+  }
+  const auto upos = static_cast<uint64_t>(pos);
+  const auto n = static_cast<int64_t>(m.block_pos.size());
+  if (cursor + 1 < n && cursor + 1 >= 0 && m.block_pos[static_cast<size_t>(cursor + 1)] == upos) {
+    return cursor + 1;
+  }
+  if (cursor >= 0 && cursor < n && m.block_pos[static_cast<size_t>(cursor)] == upos) {
+    return -1;
+  }
+  const auto it = std::lower_bound(m.block_pos.begin(), m.block_pos.end(), upos);
+  return it != m.block_pos.end() && *it == upos ? static_cast<int64_t>(it - m.block_pos.begin()) : -1;
+}
+
 int64_t Demuxer::map_sample_index(StreamMapState& st, const StreamInfo& info, const AVPacket& pkt) {
-  int64_t found = find_by_offset(st.map, st.cursor, pkt.pos);
+  int64_t found = st.map.block_pos.empty() ? find_by_offset(st.map, st.cursor, pkt.pos)
+                                           : sample_by_block_pos(st.map, st.cursor, pkt.pos);
   if (found < 0) {
     found = find_by_dts(st.map, info.time_base, pkt.dts);
   }

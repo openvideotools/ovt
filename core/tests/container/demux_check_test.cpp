@@ -12,12 +12,14 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "container/ebml/matroska_reader.hpp"
 #include "demux/demuxer.h"
 #include "demux/mp4_fixture.h"
 #include "io/memory_file.hpp"
@@ -235,4 +237,133 @@ TEST_CASE("demux_check: every corpus MP4 gives the diagnostics of match_tracks (
   if (checked == 0) {
     SKIP("no corpus MP4 is present");
   }
+}
+
+// ---- Matroska: packet -> sample mapping through the block payload position (WI-4.203, SPEC-ASSUMPTION(#1559))
+// --------
+
+namespace {
+
+// The `sample_index` of every packet of the Matroska/WebM file at `path`, per container track number, in packet
+// order, after installing the SampleMap (with the block positions) the way ovt_container_demux_check does.
+struct MkvMapping {
+  std::map<uint64_t, std::vector<int64_t>> indices;
+  std::map<uint64_t, std::vector<int64_t>> positions;  // AVPacket::pos per packet
+  std::map<uint64_t, uint32_t> samples;                // SampleTable.count per track
+  std::vector<ovt::fb::DiagnosticT> diagnostics;
+};
+
+MkvMapping map_mkv(const std::filesystem::path& path, bool with_block_pos) {
+  MkvMapping out;
+  std::shared_ptr<ovt::io::RandomAccessFile> file = ovt::io::RandomAccessFile::open(path.string());
+  ovt_status why = OVT_OK;
+  const auto reader = ovt::container::ebml::make_reader(*file, &why);
+  REQUIRE(reader != nullptr);
+  std::vector<std::unique_ptr<ovt::fb::TrackInfoT>> tracks;
+  std::vector<std::unique_ptr<ovt::fb::SampleTableT>> tables;
+  std::vector<std::vector<uint64_t>> positions;
+  for (int i = 0; i < reader->track_count(); ++i) {
+    const Bytes info = reader->track_info(i);
+    REQUIRE_FALSE(info.empty());
+    tracks.emplace_back(flatbuffers::GetRoot<ovt::fb::TrackInfo>(info.data())->UnPack());
+    const Bytes table = reader->sample_table(i, 0, 0);
+    REQUIRE_FALSE(table.empty());
+    tables.emplace_back(flatbuffers::GetRoot<ovt::fb::SampleTable>(table.data())->UnPack());
+    positions.push_back(reader->sample_positions(i));
+  }
+  auto opened = Demuxer::open(file, "ebml");
+  REQUIRE(opened.has_value());
+  Demuxer& d = *opened.value();
+  out.diagnostics = ovt::demux::match_tracks(tracks, d);
+  std::map<int, uint64_t> track_of;
+  for (size_t i = 0; i < tracks.size(); ++i) {
+    if (tracks[i]->avstream_index < 0) {
+      continue;
+    }
+    track_of[tracks[i]->avstream_index] = tracks[i]->track_id;
+    out.samples[tracks[i]->track_id] = tables[i]->count;
+    ovt::demux::SampleMap map = ovt::demux::sample_map_from(*tables[i]);
+    if (with_block_pos) {
+      REQUIRE(positions[i].size() == map.offset.size());
+      map.block_pos = positions[i];
+    }
+    d.set_sample_map(tracks[i]->avstream_index, std::move(map));
+  }
+  for (;;) {
+    auto p = d.read_packet();
+    REQUIRE(p.has_value());
+    if (!p.value()) {
+      break;
+    }
+    const auto it = track_of.find(p.value()->avstream_index);
+    if (it != track_of.end()) {
+      out.indices[it->second].push_back(p.value()->sample_index);
+      out.positions[it->second].push_back(p.value()->file_pos);
+    }
+  }
+  const auto& more = d.diagnostics();
+  out.diagnostics.insert(out.diagnostics.end(), more.begin(), more.end());
+  return out;
+}
+
+// Every packet of every mapped track got its own sample, in order: sample_index = 0, 1, 2, ...
+void check_one_to_one(const MkvMapping& m) {
+  REQUIRE_FALSE(m.indices.empty());
+  for (const auto& [track, idx] : m.indices) {
+    INFO("track " << track);
+    CHECK(idx.size() == m.samples.at(track));
+    bool in_order = true;
+    for (size_t i = 0; i < idx.size(); ++i) {
+      in_order = in_order && idx[i] == static_cast<int64_t>(i);
+    }
+    CHECK(in_order);
+  }
+  for (const auto& dg : m.diagnostics) {
+    CHECK(dg.code != "CNT-0904");
+  }
+}
+
+}  // namespace
+
+TEST_CASE("demux: lacing_xiph.webm packets of one laced block map to consecutive samples",
+          "[container][demux_check][needs-corpus][fast]") {
+  const auto path = ovt::test::corpus_or_skip("syn_webm_lacing_xiph");
+  const MkvMapping m = map_mkv(path, true);
+  check_one_to_one(m);  // AT2: sample_index +1 per packet, all four packets of each block
+  const auto& pos = m.positions.at(1);
+  REQUIRE(pos.size() >= 8);
+  CHECK(pos[0] == pos[1]);  // libavformat reports the block payload for every frame of a laced block
+  CHECK(pos[0] == pos[3]);
+  CHECK(pos[3] != pos[4]);
+}
+
+TEST_CASE("demux: a SimpleBlock file and a BlockGroup file map every packet to its sample",
+          "[container][demux_check][needs-corpus][slow]") {
+  // mkv_test1: SimpleBlocks only; mkv_test2: BlockGroups beside SimpleBlocks (libavformat's pos is the inner Block's
+  // payload start there, which the golden of WI-4.203 has as the B record's payload_pos).
+  for (const char* id : {"mkv_test1", "mkv_test2"}) {
+    DYNAMIC_SECTION(id) {
+      const MkvMapping m = map_mkv(ovt::test::corpus_or_skip(id), true);
+      check_one_to_one(m);
+    }
+  }
+}
+
+TEST_CASE("demux: sample_by_block_pos orders the frames of a block and falls back on a miss",
+          "[container][demux_check][fast]") {
+  ovt::demux::SampleMap map;
+  map.offset = {100, 110, 120, 200, 210, 300};
+  map.block_pos = {90, 90, 90, 190, 190, 290};
+  using ovt::demux::sample_by_block_pos;
+  CHECK(sample_by_block_pos(map, -1, 90) == 0);
+  CHECK(sample_by_block_pos(map, 0, 90) == 1);
+  CHECK(sample_by_block_pos(map, 1, 90) == 2);
+  CHECK(sample_by_block_pos(map, 2, 90) == -1);  // a fourth packet of a three-frame block
+  CHECK(sample_by_block_pos(map, 2, 190) == 3);
+  CHECK(sample_by_block_pos(map, 4, 290) == 5);
+  CHECK(sample_by_block_pos(map, -1, 190) == 3);  // after a seek
+  CHECK(sample_by_block_pos(map, -1, 91) == -1);  // no such block
+  CHECK(sample_by_block_pos(map, 0, -1) == -1);   // pos unknown
+  map.block_pos.clear();
+  CHECK(sample_by_block_pos(map, -1, 90) == -1);  // no block positions: the offset search maps instead
 }
