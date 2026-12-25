@@ -154,6 +154,8 @@ Item {
 
     // §11.3.2: B's frame of the pair is being decoded (the slot shows no B until it is exact), or B failed.
     Label {
+        id: compareDecodingB
+
         objectName: "compareDecodingB"
         anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: OvtStyle.spacing }
         visible: view.compare && view.compare.kind !== 0 && !view.monitor && !view.secondary &&
@@ -311,7 +313,10 @@ Item {
     Rectangle {
         objectName: "pictureRenderError"
         anchors.left: parent.left
-        anchors.bottom: decodeError.visible ? decodeError.top : parent.bottom
+        // Stacked above the decode-error badge and above the compare mode's centred "B: decoding…" line, whichever
+        // is shown, so that neither covers the other.
+        anchors.bottom: decodeError.visible ? decodeError.top
+                                            : (compareDecodingB.visible ? compareDecodingB.top : parent.bottom)
         anchors.margins: OvtStyle.spacing
         visible: host.renderError !== "" && host.hasPicture
         width: Math.min(renderErrorRow.implicitWidth + OvtStyle.spacing * 2, parent.width - OvtStyle.spacing * 2)

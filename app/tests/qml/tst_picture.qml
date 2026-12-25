@@ -461,6 +461,23 @@ TestCase {
         panel.host.setRendererStateForTest("", false)
     }
 
+    // The badge sits above the compare mode's centred "B: decoding…" line (#1494), never over it.
+    function test_1501_badgeClearsTheCompareLine() {
+        const panel = errorPanel()
+        panel.host.setRendererStateForTest("RND-0040 no HDR surface format; falling back to Srgb8", false)
+        const badge = findByName(panel, "pictureRenderError")
+        tryVerify(function () { return badge.visible })
+        const line = findByName(panel, "compareDecodingB")
+        verify(line !== null)
+        line.text = "B: decoding frame 12…"
+        line.visible = true  // a temporary panel: the binding of a pair being decoded is not needed here
+        waitForRendering(panel)
+        const b = badge.mapToItem(panel, 0, 0, badge.width, badge.height)
+        const l = line.mapToItem(panel, 0, 0, line.width, line.height)
+        verify(b.y + b.height <= l.y, "badge bottom " + (b.y + b.height) + " is below the line's top " + l.y)
+        panel.host.setRendererStateForTest("", false)
+    }
+
     // (d) Nothing drawn: the error state with the message, no badge, and its Diagnostics row.
     function test_1501_noPictureShowsTheErrorState() {
         const panel = errorPanel()
