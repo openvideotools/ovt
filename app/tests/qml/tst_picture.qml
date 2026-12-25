@@ -478,6 +478,34 @@ TestCase {
         panel.host.setRendererStateForTest("", false)
     }
 
+    // The badge also clears the "B not in step" line of compare playback (#1531), alone or above the decoding line.
+    function test_1501_badgeClearsTheNotInStepLine() {
+        const panel = errorPanel()
+        panel.host.setRendererStateForTest("RND-0040 no HDR surface format; falling back to Srgb8", false)
+        const badge = findByName(panel, "pictureRenderError")
+        tryVerify(function () { return badge.visible })
+        const notInStep = findByName(panel, "compareNotInStepB")
+        const decoding = findByName(panel, "compareDecodingB")
+        verify(notInStep !== null && decoding !== null)
+        notInStep.text = "B not in step (frame 12)"
+        notInStep.visible = true  // a temporary panel: the binding of a lagging B is not needed here
+        waitForRendering(panel)
+        let b = badge.mapToItem(panel, 0, 0, badge.width, badge.height)
+        let n = notInStep.mapToItem(panel, 0, 0, notInStep.width, notInStep.height)
+        verify(b.y + b.height <= n.y, "badge bottom " + (b.y + b.height) + " is below the line's top " + n.y)
+        decoding.text = "B: decoding frame 13…"
+        decoding.visible = true
+        waitForRendering(panel)
+        b = badge.mapToItem(panel, 0, 0, badge.width, badge.height)
+        n = notInStep.mapToItem(panel, 0, 0, notInStep.width, notInStep.height)
+        const d = decoding.mapToItem(panel, 0, 0, decoding.width, decoding.height)
+        verify(n.y + n.height <= d.y, "the not-in-step line overlaps the decoding line")
+        verify(b.y + b.height <= n.y, "badge bottom " + (b.y + b.height) + " is below the line's top " + n.y)
+        notInStep.visible = false
+        decoding.visible = false
+        panel.host.setRendererStateForTest("", false)
+    }
+
     // (d) Nothing drawn: the error state with the message, no badge, and its Diagnostics row.
     function test_1501_noPictureShowsTheErrorState() {
         const panel = errorPanel()

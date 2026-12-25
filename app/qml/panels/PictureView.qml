@@ -154,8 +154,15 @@ Item {
 
     // §11.3.2 (playing): B is behind A. Slot B holds B's newest finished frame and says so.
     Label {
+        id: compareNotInStepB
+
         objectName: "compareNotInStepB"
-        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: OvtStyle.spacing }
+        anchors {
+            horizontalCenter: parent.horizontalCenter
+            // Above the "B: decoding…" line when both show, so that neither covers the other.
+            bottom: compareDecodingB.visible ? compareDecodingB.top : parent.bottom
+            bottomMargin: OvtStyle.spacing
+        }
         visible: view.compare && view.compare.kind !== 0 && !view.monitor && !view.secondary && compareFeedB.lagging
         text: qsTr("B not in step (frame %1)").arg(compareFeedB.heldFrame)
         color: "#FB8C00"
@@ -323,10 +330,11 @@ Item {
     Rectangle {
         objectName: "pictureRenderError"
         anchors.left: parent.left
-        // Stacked above the decode-error badge and above the compare mode's centred "B: decoding…" line, whichever
-        // is shown, so that neither covers the other.
+        // Stacked above the decode-error badge and above the compare mode's centred "B: decoding…" and "B not in step"
+        // lines, whichever is shown, so that neither covers the other.
         anchors.bottom: decodeError.visible ? decodeError.top
-                                            : (compareDecodingB.visible ? compareDecodingB.top : parent.bottom)
+                        : (compareNotInStepB.visible ? compareNotInStepB.top
+                           : (compareDecodingB.visible ? compareDecodingB.top : parent.bottom))
         anchors.margins: OvtStyle.spacing
         visible: host.renderError !== "" && host.hasPicture
         width: Math.min(renderErrorRow.implicitWidth + OvtStyle.spacing * 2, parent.width - OvtStyle.spacing * 2)

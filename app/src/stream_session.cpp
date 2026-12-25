@@ -254,7 +254,8 @@ int chooseTrack(const std::vector<TrackEntry>& tracks, int stored) {
 // 200 ms wait). Add any new off-index-job call on the stream here.
 // Lock order (D, #1531): a CoreFrameDecoder's decode mutex first, then this one, taken only while it opens. None of the
 // holders above calls FrameDecoder::decode() (they call the C API on the stream), so nothing takes the two in the other
-// order.
+// order. The ContainerGuard (tree, expand and byte reads, #1507) is a separate lock that decode() never takes: the
+// export jobs take the stream lock and then the container lock, and neither is held while a FrameDecoder runs.
 struct StreamGuard {
   std::shared_ptr<std::timed_mutex> mutex = std::make_shared<std::timed_mutex>();
   std::atomic<bool> closed{false};  // set by close() on the GUI thread, before any handle closes
