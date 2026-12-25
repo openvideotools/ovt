@@ -18503,11 +18503,11 @@
         "alignment",
         "leading_drop"
       ],
-      "sha256": "1614b3f2654826a455a7df6f49a7eb02f0408f165a4920d7417f1e470df1c709",
-      "size_bytes": 632086,
+      "sha256": "7201e60999cd32b4f7541c464557b67240c5f97268205787ebab966d79ab0ce9",
+      "size_bytes": 566583,
       "files": {
-        "syn_align_drop7.264": "1614b3f2654826a455a7df6f49a7eb02f0408f165a4920d7417f1e470df1c709",
-        "syn_align_drop7_ref.y4m": "4acce2037fa770c5d48ea56534284f721341d1756d16d46cd9785b21b37a98ea"
+        "syn_align_drop7.264": "7201e60999cd32b4f7541c464557b67240c5f97268205787ebab966d79ab0ce9",
+        "syn_align_drop7_ref.y4m": "83716795e6f71e5cd4f6690d8e6101adc798169fe8cc20f9bd8da1f8664eaa8b"
       }
     },
     {
