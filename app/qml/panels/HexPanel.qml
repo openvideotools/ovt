@@ -47,6 +47,12 @@ FocusScope {
         jobs: JobsModel
         sessions: StreamSessions
 
+        // Every reset (a new file, a new scope) starts at the first row. Qt 6.8's TableView keeps its top-left cell
+        // across a model reset and then walks row by row from there to the new position, which takes minutes past a
+        // few million rows (WI-1.576); scrolling to the top while the old rows still exist avoids the walk. A reveal
+        // after the reset positions the view again.
+        onModelAboutToBeReset: table.contentY = 0
+
         onRevealRequested: function (row) {
             // Keep the row in view, centred when it was off screen.
             if (row < table.topRow || row > table.bottomRow)
