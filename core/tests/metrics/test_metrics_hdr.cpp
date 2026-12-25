@@ -25,12 +25,14 @@
 #include <nlohmann/json.hpp>
 #include <random>
 #include <string>
+#include <string_view>
 #include <system_error>
 #include <vector>
 
 #include "metrics/host/metric_job.h"
 #include "metrics/host/plugin_registry.h"
 #include "metrics/kernels/de_itp.h"
+#include "metrics/kernels/diag_sink.h"
 #include "metrics/kernels/map_sink.h"
 #include "metrics/kernels/psnr_metric.h"
 #include "metrics/kernels/pu21_metrics.h"
@@ -138,6 +140,43 @@ class Instance {
   ovt_Metric* m_ = nullptr;
 };
 
+class CaptureDiag final : public DiagSink {
+ public:
+  CaptureDiag() { set_diag_sink(this); }
+  CaptureDiag(const CaptureDiag&) = delete;
+  CaptureDiag& operator=(const CaptureDiag&) = delete;
+  CaptureDiag(CaptureDiag&&) = delete;
+  CaptureDiag& operator=(CaptureDiag&&) = delete;
+  ~CaptureDiag() override { set_diag_sink(nullptr); }
+  void report(const KernelDiagnostic& d) override {
+    const std::scoped_lock lock(mu_);
+    entries.push_back({std::string(d.metric_id), d.severity, std::string(d.code), d.message});
+  }
+  struct Entry {
+    std::string metric_id;
+    uint8_t severity = 0;
+    std::string code;
+    std::string message;
+  };
+  std::vector<Entry> entries;
+
+ private:
+  std::mutex mu_;
+};
+
+// The w x h window at (x0, y0) of f.
+FloatPic crop(const FloatPic& f, uint32_t x0, uint32_t y0, uint32_t w, uint32_t h) {
+  FloatPic c = sized(w, h);
+  for (size_t i = 0; i < 3; ++i) {
+    for (uint32_t y = 0; y < h; ++y) {
+      for (uint32_t x = 0; x < w; ++x) {
+        c.p.at(i)[(static_cast<size_t>(y) * w) + x] = f.p.at(i)[(static_cast<size_t>(y0 + y) * f.w) + x0 + x];
+      }
+    }
+  }
+  return c;
+}
+
 class CaptureSink final : public MapSink {
  public:
   CaptureSink() { set_map_sink(this); }
@@ -221,9 +260,23 @@ TEST_CASE("pu21 metrics: identical pictures, defaults, options and inputs", "[me
     CHECK(pu21_ssim_metric_api()->create(R"({"psnr_max_db":60})", &m) == OVT_E_INVALID_ARG);
   }
   SECTION("primaries without luminance weights and other domains are refused") {
+    const CaptureDiag diags;
     Instance psnr(pu21_psnr_metric_api(), "{}");
     const ovt_MetricPlanes p3 = pair[0].planes(OVT_METRIC_DOMAIN_LINEAR_LIGHT, 12);
     CHECK(psnr.score(p3, p3) == OVT_E_UNSUPPORTED);
+    CHECK(psnr.score(p3, p3) == OVT_E_UNSUPPORTED);  // reported once per instance
+    Instance ssim(pu21_ssim_metric_api(), "{}");
+    CHECK(ssim.score(r, pair[1].planes(OVT_METRIC_DOMAIN_LINEAR_LIGHT, 1)) == OVT_E_UNSUPPORTED);
+    REQUIRE(diags.entries.size() == 2);
+    const auto& a = diags.entries.at(0);
+    CHECK(a.metric_id == "pu21_psnr");
+    CHECK(a.severity == 2);
+    CHECK(a.code == "VQ-HDR-0004");
+    CHECK(a.message.find("reference primaries 12, distorted primaries 12") != std::string::npos);
+    const auto& b = diags.entries.at(1);
+    CHECK(b.metric_id == "pu21_ssim");
+    CHECK(b.code == "VQ-HDR-0004");
+    CHECK(b.message.find("reference primaries 9, distorted primaries 1") != std::string::npos);
     const ovt_MetricPlanes pu = pair[0].planes(OVT_METRIC_DOMAIN_PU21);
     CHECK(psnr.score(pu, pu) == OVT_E_INVALID_ARG);
   }
@@ -255,6 +308,14 @@ TEST_CASE("pu21 metrics: per-block maps of the y channel", "[metrics][hdr][fast]
   CHECK(map_u32(pm, 12) == 2);  // ceil(64 / 32)
   for (size_t i = 0; i < 6; ++i) {
     CHECK(map_value(pm, i) > 20.0);
+  }
+  // A PSNR block equals pu21_psnr of that 32 x 32 window scored on its own (PU21 is per sample; the map holds float32).
+  for (const auto [i, bx, by] : {std::array<uint32_t, 3>{0, 0, 0}, std::array<uint32_t, 3>{5, 2, 1}}) {
+    Instance direct(pu21_psnr_metric_api(), "{}");
+    REQUIRE(direct.score(crop(pair[0], bx * 32, by * 32, 32, 32).planes(OVT_METRIC_DOMAIN_LINEAR_LIGHT),
+                         crop(pair[1], bx * 32, by * 32, 32, 32).planes(OVT_METRIC_DOMAIN_LINEAR_LIGHT)) == OVT_OK);
+    CAPTURE(i, direct.values.at(0));
+    CHECK(std::abs(map_value(pm, i) - direct.values.at(0)) <= 1e-4);
   }
   const auto& sm = sink.blobs.at("pu21_ssim/y/000007/64");
   REQUIRE(map_u32(sm, 8) == 2);
@@ -444,7 +505,18 @@ TEST_CASE("WI-4.301: a job without a display model for an untagged transfer fail
     INFO((events.empty() ? std::string() : events.back().message));
     REQUIRE(st == OVT_OK);
     REQUIRE(ok->results().size() == 1);
-    CHECK(ok->results().front().frames.size() == 2);
+    const ovt::fb::MetricsResultT& res = ok->results().front();
+    REQUIRE(res.frames.size() == 2);
+    if (std::string_view(id) != "de_itp") {
+      // Pooling skips NaN: the selected y pools to the mean of its frames, the unselected r, g, b pool to NaN.
+      REQUIRE(res.pooled_mean.size() == 4);
+      CHECK(std::abs(res.pooled_mean[0] - ((res.frames[0]->values[0] + res.frames[1]->values[0]) / 2.0)) <= 1e-9);
+      for (size_t k = 1; k < 4; ++k) {
+        CHECK(std::isnan(res.frames[0]->values[k]));
+        CHECK(std::isnan(res.pooled_mean[k]));
+        CHECK(std::isnan(res.pooled_min[k]));
+      }
+    }
   }
 }
 
