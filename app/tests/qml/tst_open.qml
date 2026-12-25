@@ -33,6 +33,14 @@ TestCase {
         }
     }
 
+    Component {
+        id: openAsComponent
+
+        OpenAsDialog {
+            parent: Overlay.overlay
+        }
+    }
+
     function init() {
         Project.closeAll()
     }
@@ -79,5 +87,19 @@ TestCase {
         verify(label !== null)
         verify(label.visible)
         verify(label.text.indexOf("GUI-RAW-0001") === 0)
+    }
+
+    // Escape closes "Open as" without opening anything (#1468: on the Pixel Fold it stayed open, as the Keyboard map
+    // did before its window shortcut), also when nothing inside the dialog was tapped first.
+    function test_escapeClosesOpenAs() {
+        const dialog = createTemporaryObject(openAsComponent, testCase)
+        verify(dialog !== null)
+        dialog.path = Qt.resolvedUrl("tst_main.qml").toString()
+        dialog.open()
+        tryVerify(function () { return dialog.opened })
+        testCase.forceActiveFocus()
+        keyClick(Qt.Key_Escape)
+        tryVerify(function () { return !dialog.visible })
+        compare(Project.fileCount, 0)
     }
 }

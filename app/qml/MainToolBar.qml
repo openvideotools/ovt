@@ -21,6 +21,11 @@ ToolBar {
     // The zoom, plane, overlay and compare controls trigger the same `actions` as the menus and keys and show its state
     // (WI-1.469b); without them those controls stay off.
     readonly property bool hasFile: Project.fileCount > 0
+    // The compare modes need a B picture (#1468): the Picture panel reports it through actions.compareAvailable.
+    readonly property bool compareAvailable: hasFile && actions !== null && actions.compareAvailable
+    readonly property string compareReason: !hasFile ? qsTr("open a file first")
+                                          : actions !== null && actions.dualViewActive ? qsTr("not in Dual view")
+                                          : qsTr("open a reference first")
 
     function fire(id) {
         if (actions)
@@ -174,19 +179,36 @@ ToolBar {
             }
         }
         ToolSeparator { visible: !toolBar.compact }
-        ComboBox {
-            objectName: "toolbarCompareCombo"
-            model: toolBar.compareNames
-            enabled: toolBar.hasFile && toolBar.actions !== null
+        Item {
             visible: !toolBar.compact
-            currentIndex: toolBar.actions ? toolBar.actions.compareMode : 0
-            implicitHeight: OvtStyle.hitHeight(this)
+            implicitWidth: compareCombo.implicitWidth
+            implicitHeight: compareCombo.implicitHeight
             Layout.preferredWidth: 110
-            Accessible.name: "Compare mode"
-            onActivated: index => {
-                toolBar.fire(toolBar.compareIds[index])
-                currentIndex = Qt.binding(() => toolBar.actions ? toolBar.actions.compareMode : 0)
+            ComboBox {
+                id: compareCombo
+
+                objectName: "toolbarCompareCombo"
+                anchors.fill: parent
+                model: toolBar.compareNames
+                enabled: toolBar.compareAvailable
+                currentIndex: toolBar.actions ? toolBar.actions.compareMode : 0
+                implicitHeight: OvtStyle.hitHeight(this)
+                Accessible.name: "Compare mode"
+                Accessible.description: compareHover.toolTipText
+                onActivated: index => {
+                    toolBar.fire(toolBar.compareIds[index])
+                    currentIndex = Qt.binding(() => toolBar.actions ? toolBar.actions.compareMode : 0)
+                }
             }
+            // Disabled without a reference (#1468), and a disabled combo gets no hover: the reason hangs on the parent.
+            HoverHandler {
+                id: compareHover
+
+                readonly property string toolTipText: toolBar.compareAvailable ? qsTr("Compare mode (C, Shift+C)")
+                                                                               : toolBar.compareReason
+            }
+            ToolTip.visible: compareHover.hovered && Platform.hasHover
+            ToolTip.text: compareHover.toolTipText
         }
         ToolSeparator { visible: !toolBar.compact }
         // Lit while the picture is in NATIVE (HDR) mode; disabled with the reason on an SDR display (§11.2.4, WI-1.463).
@@ -304,8 +326,9 @@ ToolBar {
             id: compareMenu
 
             objectName: "toolOverflowCompare"
-            title: "Compare mode"
-            enabled: toolBar.hasFile && toolBar.actions !== null
+            // Touch has no tooltip, so the title says why the submenu is off (#1468).
+            title: toolBar.compareAvailable ? "Compare mode" : "Compare mode (" + toolBar.compareReason + ")"
+            enabled: toolBar.compareAvailable
             leftMargin: OvtStyle.safeLeft
             topMargin: OvtStyle.safeTop
             rightMargin: OvtStyle.safeRight
