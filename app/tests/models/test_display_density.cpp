@@ -11,22 +11,29 @@
 #include <catch2/catch_test_macros.hpp>
 
 #include <qpa/qplatformnativeinterface.h>
+#include <qpa/qwindowsysteminterface.h>
 #include <QByteArray>
+#include <QCoreApplication>
+#include <QFile>
 #include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMetaObject>
 #include <QObject>
+#include <QPointer>
 #include <QQmlComponent>
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickStyle>
+#include <QQuickView>
 #include <QQuickWindow>
 #include <QRect>
 #include <QRectF>
 #include <QScreen>
 #include <QSize>
 #include <QString>
+#include <QTemporaryDir>
+#include <QUrl>
 #include <QVariant>
 #include <QWindow>
 #include <QtTest/QTest>
@@ -36,6 +43,7 @@
 #include <memory>
 
 #include "platform/display_density.h"
+#include "platform/key_input.h"
 
 namespace {
 
@@ -185,7 +193,8 @@ const qreal kHeightDp = kHeightPx / 2.625;
 // The state the Fold showed (fold-a453c-densitydiag.txt): after the platform screen reports the new DPI, the window
 // is 841 x 701 dp at ratio 2.625, but no resize reached it, so its content item is still 2208 x 1840. Declared first
 // (Catch2 runs in declaration order): the second case installs the watcher for the rest of the process.
-TEST_CASE("Display density: without the watcher the window is in dp but its content item is not", "[display_density]") {
+TEST_CASE("Display density: without the watcher the window is in dp but its content item is not",
+          "[display_density][fast]") {
   auto stage = stageAtBaseDpi();
   setScreen(kFoldDpi);  // the platform reports the density; Qt updates the ratio but sends no resize
   CHECK(QTest::qWaitFor([&] { return stage->window.devicePixelRatio() == 2.625; }));
@@ -196,7 +205,7 @@ TEST_CASE("Display density: without the watcher the window is in dp but its cont
 }
 
 TEST_CASE("Display density: a late density change resizes the window, its overlay and its popups to dp",
-          "[display_density]") {
+          "[display_density][fast]") {
   auto stage = stageAtBaseDpi();
   QQuickWindow& window = stage->window;
   // The density arrives: the platform screen reports 420 dpi and Platform (platform_android.cpp) tells Qt.
@@ -227,7 +236,7 @@ TEST_CASE("Display density: a late density change resizes the window, its overla
 // density (a relaunch after Back keeps the process; a rotation) that made the window 2208 "dp" wide on the Fold.
 // setGeometryFromPixels, which qt_view_android.cpp puts in place of Qt's natives, converts first. Runs after the
 // cases above, so the screen is at 420 dpi.
-TEST_CASE("Display density: a view size in pixels becomes the window's size in dp", "[display_density]") {
+TEST_CASE("Display density: a view size in pixels becomes the window's size in dp", "[display_density][fast]") {
   app();
   setScreen(kFoldDpi);
   ovt::app::applyLogicalDpi(QGuiApplication::primaryScreen(), kFoldDpi, kFoldDpi);
@@ -256,7 +265,7 @@ TEST_CASE("Display density: a view size in pixels becomes the window's size in d
 // #1272: QtQuickView's own createQuickView sizes its window from the view's pixels as dp; the watcher puts an embedded
 // child back to its parent's size. (The watcher reacts only under a foreign parent, which offscreen cannot create, so
 // this checks the fitting itself.)
-TEST_CASE("Display density: an embedded child window is fitted to its parent", "[display_density]") {
+TEST_CASE("Display density: an embedded child window is fitted to its parent", "[display_density][fast]") {
   app();
   QWindow parent;
   parent.resize(static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
@@ -270,4 +279,143 @@ TEST_CASE("Display density: an embedded child window is fitted to its parent", "
   CHECK(QTest::qWaitFor([&] { return near(child.contentItem()->width(), parent.width()); }));
   CHECK(near(child.height(), parent.height()));
   CHECK_FALSE(ovt::app::fitToParent(&child));  // already fitted
+}
+
+TEST_CASE("Display density: an embedded window takes the key focus nobody has", "[display_density][fast]") {
+  app();
+  QWindow parent;
+  parent.resize(static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+  parent.show();
+  REQUIRE(QTest::qWaitForWindowExposed(&parent));
+  ovt::app::setFocusWindow(nullptr);
+  REQUIRE(QTest::qWaitFor([] { return QGuiApplication::focusWindow() == nullptr; }));
+  QQuickWindow child(&parent);
+  CHECK_FALSE(ovt::app::takeKeyFocus(&child));  // not shown yet
+  child.setGeometry(0, 0, static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+  child.show();
+  REQUIRE(QTest::qWaitForWindowExposed(&child));
+  // The offscreen platform activates a shown window; Android's QtQuickView window waits for a touch.
+  ovt::app::setFocusWindow(nullptr);
+  REQUIRE(QTest::qWaitFor([] { return QGuiApplication::focusWindow() == nullptr; }));
+  CHECK(ovt::app::takeKeyFocus(&child));
+  CHECK(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &child; }));
+  CHECK_FALSE(ovt::app::takeKeyFocus(&child));  // already has it
+  QWindow other;
+  other.show();
+  ovt::app::setFocusWindow(&other);
+  REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == &other; }));
+  CHECK_FALSE(ovt::app::takeKeyFocus(&child));  // another live window keeps it
+}
+
+namespace {
+
+// Sets `destroying` when its destructor starts; ~QQuickWindow then deletes its items, whose focus changes a focus
+// window reports to QGuiApplication (and Qt's Android input context, which queried the half-destroyed item: #1366).
+class DyingWindow final : public QQuickView {
+ public:
+  DyingWindow(QWindow* parent, bool* destroying) : QQuickView(parent), destroying_(destroying) {}
+  DyingWindow(const DyingWindow&) = delete;
+  DyingWindow& operator=(const DyingWindow&) = delete;
+  DyingWindow(DyingWindow&&) = delete;
+  DyingWindow& operator=(DyingWindow&&) = delete;
+  ~DyingWindow() override { *destroying_ = true; }
+
+ private:
+  bool* destroying_;
+};
+
+}  // namespace
+
+TEST_CASE("Display density: a deleted view window no longer reports focus changes to the application",
+          "[display_density][fast]") {
+  app();
+  ovt::app::watchDevicePixelRatio();
+  auto* parent = new QWindow;  // NOLINT(cppcoreguidelines-owning-memory): deleteLater() below
+  parent->resize(static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+  parent->show();
+  REQUIRE(QTest::qWaitForWindowExposed(parent));
+  bool destroying = false;
+  QPointer<QQuickView> child(new DyingWindow(parent, &destroying));
+  child->setGeometry(0, 0, static_cast<int>(kWidthDp), static_cast<int>(kHeightDp));
+  // A popup with the focus, as in SafFlowsTest's crash (~QQuickPopup cleared the focus in its scope).
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  const QString qml = dir.filePath("Popup.qml");
+  {
+    QFile file(qml);
+    REQUIRE(file.open(QIODevice::WriteOnly));
+    file.write(
+        "import QtQuick\nimport QtQuick.Controls\nItem {\n  Popup { visible: true; focus: true;\n"
+        "    TextField { focus: true } }\n}\n");
+  }
+  child->setSource(QUrl::fromLocalFile(qml));
+  REQUIRE(child->status() == QQuickView::Ready);
+  child->show();
+  REQUIRE(QTest::qWaitForWindowExposed(child.data()));
+  ovt::app::setFocusWindow(child.data());
+  REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == child.data(); }));
+  REQUIRE(QTest::qWaitFor([&] { return child->activeFocusItem() != nullptr; }));
+  int reports_while_destroying = 0;
+  const auto connection = QObject::connect(qApp, &QGuiApplication::focusObjectChanged, [&] {
+    if (destroying) {
+      ++reports_while_destroying;
+    }
+  });
+  parent->deleteLater();  // what QtView's deleteWindow does with the view's foreign window
+  REQUIRE(QTest::qWaitFor([&] { return child.isNull(); }));
+  QObject::disconnect(connection);
+  CHECK(reports_while_destroying == 0);
+  CHECK(QGuiApplication::focusWindow() == nullptr);
+}
+
+TEST_CASE("Display density: a shifted symbol reaches a shortcut of that symbol", "[display_density][fast]") {
+  app();
+  QQmlEngine engine;
+  QQmlComponent component(&engine);
+  component.setData(R"(
+    import QtQuick
+    Window {
+      width: 200; height: 200; visible: true
+      property int keyboardMap: 0
+      Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: keyboardMap += 1 }
+    }
+  )",
+                    QUrl());
+  std::unique_ptr<QObject> root(component.create());
+  REQUIRE(root != nullptr);
+  auto* window = qobject_cast<QQuickWindow*>(root.get());
+  REQUIRE(QTest::qWaitForWindowExposed(window));
+  ovt::app::setFocusWindow(window);
+  REQUIRE(QTest::qWaitFor([&] { return QGuiApplication::focusWindow() == window; }));
+  // What Qt's Android plugin reports for Shift+/ matches no "?" shortcut (offscreen has no possibleKeys either).
+  QWindowSystemInterface::handleKeyEvent(nullptr, QEvent::KeyPress, Qt::Key_Slash, Qt::ShiftModifier, "?");
+  QWindowSystemInterface::handleKeyEvent(nullptr, QEvent::KeyRelease, Qt::Key_Slash, Qt::ShiftModifier, "?");
+  QWindowSystemInterface::flushWindowSystemEvents();
+  QCoreApplication::processEvents();
+  CHECK(root->property("keyboardMap").toInt() == 0);
+  ovt::app::deliverSymbolKey(true, u'?', Qt::ShiftModifier, false);
+  ovt::app::deliverSymbolKey(false, u'?', Qt::ShiftModifier, false);
+  CHECK(QTest::qWaitFor([&] { return root->property("keyboardMap").toInt() == 1; }));
+}
+
+// Reviewer D on #1472: the debug key log names a code only where the key types nothing; what decides is the event's
+// text, not the modifiers (AltGr+Q types "@" on a German keyboard, and Qt reports AltGr as Alt there).
+TEST_CASE("Display density: the key log names only keys that type nothing", "[display_density][fast]") {
+  using ovt::app::keyCodeIsLoggable;
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_A, QStringLiteral("a")));
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Question, QStringLiteral("?")));  // Shift+/
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_At, QStringLiteral("@")));        // AltGr+Q
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Q, QStringLiteral("@")));         // AltGr+Q, reported by its key
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_BraceLeft, QStringLiteral("{")));
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Space, QStringLiteral(" ")));
+  CHECK_FALSE(keyCodeIsLoggable(0x20ac, QString(QChar(0x20ac))));  // €
+  CHECK(keyCodeIsLoggable(Qt::Key_O, QString(QChar(0x0f))));       // Ctrl+O
+  CHECK(keyCodeIsLoggable(Qt::Key_A, QString()));
+  CHECK(keyCodeIsLoggable(Qt::Key_Escape, QString(QChar(0x1b))));
+  CHECK(keyCodeIsLoggable(Qt::Key_Left, QString()));
+  CHECK(keyCodeIsLoggable(Qt::Key_F5, QString()));
+  CHECK(keyCodeIsLoggable(Qt::Key_Shift, QString()));
+  // A dead key types an accent: no code, as on the Android side (getUnicodeChar has COMBINING_ACCENT set).
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Dead_Acute, QString()));
+  CHECK_FALSE(keyCodeIsLoggable(Qt::Key_Dead_Circumflex, QString()));
 }

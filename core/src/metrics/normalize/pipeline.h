@@ -227,7 +227,8 @@ class NormalizationPipeline {
 
   // Steps 1-7 for one pair in `domain` (one of the requested domains). Every picture of a stream must have the
   // geometry of its first picture. CodeValue output is integer at the stream's subsampling; LinearLight, PU21 and
-  // ICtCp output is three float32 4:4:4 planes with display_peak_nits set. create() refuses ModelRGB until WI-3.303c.
+  // ICtCp output is three float32 4:4:4 planes with display_peak_nits set; ModelRGB output is BT.709 R'G'B' codes
+  // 0..255 as float32 (§9.2.5 g).
   [[nodiscard]] Result<void> normalize_pair(const PictureView& ref, const PictureView& dist, NormalizedFrame& ref_out,
                                             NormalizedFrame& dist_out,
                                             uint8_t domain = OVT_METRIC_DOMAIN_CODE_VALUE) const;
@@ -236,6 +237,9 @@ class NormalizationPipeline {
   [[nodiscard]] const BitDepthTargets& depths() const noexcept { return depths_; }
   // The display model resolved for the RGB-like domains (bt1886_100 defaults when none is requested).
   [[nodiscard]] const DisplayModel& display_model() const noexcept { return model_; }
+  // Each input's first picture after the container crop, as the pipeline saw it (geometry and colour).
+  [[nodiscard]] const PictureView& ref_input() const noexcept { return ref_first_; }
+  [[nodiscard]] const PictureView& dist_input() const noexcept { return dist_first_; }
 
   // The `applied.{ref,dist}` descriptions of §9.2.4 (what was actually done to each stream); `fps` entries are
   // added by record_frame_rates() once pairing is planned. Keys are in sorted order (nlohmann::json default).

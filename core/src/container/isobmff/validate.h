@@ -10,6 +10,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <string>
 
 #include "container/diagnostics.h"
@@ -27,21 +29,30 @@ enum class ValidationLevel : uint8_t { Quick, Standard, Deep };
 // are appended to the diagnostics of the box they describe (a missing child goes to its parent, with the span of the
 // parent's header). Idempotent: a finding already on the node, with the same code and message, is not added again.
 // A subtree with a walk error (CNT-0102..CNT-0110, CNT-0111) is not checked for missing boxes: its children are cut
-// short, so a missing box there is a consequence, not a finding. Returns the number of diagnostics added.
+// short, so a missing box there is a consequence, not a finding. Above `quick` it also runs the per-track header rules
+// on each `tkhd` (WI-1.224e): CNT-1033 (tkhd/mdhd durations), CNT-1034 (presentation size against the sample entry)
+// and CNT-1035 (no track_in_movie for a video/audio track), and CNT-1004 on every FullBox whose flags set a bit its
+// registry row does not define. Returns the number of diagnostics added.
 // Appends the registry diagnostic `code` with `message` to `n` (span: its header). False, and nothing added, when the
 // node already holds the same code with the same message.
 bool add_finding(fb::BoxNodeT& n, DiagCode code, std::string message);
 
 size_t validate(BoxNodes& top_level, ValidationLevel level);
 
-// The sample-layout rows (§8.4.1 step 6, WI-1.224b): CNT-2016 (two samples of the file overlap, within or across
-// tracks; first 16 listed, then a count) and CNT-2017 (a sample outside every top-level `mdat` payload). They expand
-// the sample table of every `trak` of the first `moov`, so they run at Standard and Deep (Quick returns 0). A file with
-// a `rmra` reference movie is skipped, and so is a track whose `dref` names an external file. Findings go to the `trak`
-// of the sample. Throws ovt::Cancelled when `cancel` is requested and io::IoError on a failed read. Returns the number
-// of diagnostics added.
+// The SampleTable of the trak at a 0-based ordinal (file order, as find_trak()), fragment part included; nullptr when
+// there is none. The reader passes its cached tables (lazy.cpp).
+using SampleTableSource = std::function<std::shared_ptr<const fb::SampleTableT>(size_t ordinal)>;
+
+// The sample-layout rows (§8.4.1 step 6, WI-1.224b, WI-1.224d): CNT-2016 (two samples of the file overlap, within or
+// across tracks; first 16 listed, then a count) and CNT-2017 (a moov sample outside every top-level `mdat` payload; a
+// fragment sample there is CNT-4021 of the fragment timeline). They read the sample table of every `trak` of the first
+// `moov` with its fragment part, from `tables` or, when empty, expanded here (build_fragments + append_fragment_samples
+// when the file has moofs), so they run at Standard and Deep (Quick returns 0). At most kMaxLayoutSamples samples are
+// collected. A file with a `rmra` reference movie is skipped, and so is a track whose `dref` names an external file.
+// Findings go to the `trak` of the sample. Throws ovt::Cancelled when `cancel` is requested and io::IoError on a failed
+// read. Returns the number of diagnostics added.
 size_t check_sample_layout(const io::RandomAccessFile& file, BoxNodes& top_level, ValidationLevel level,
-                           jobs::Cancel& cancel);
+                           jobs::Cancel& cancel, const SampleTableSource& tables = {});
 
 }  // namespace ovt::container::isobmff
 

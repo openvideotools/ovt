@@ -14,6 +14,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "metrics/normalize/pipeline.h"
 #include "ovt/color.h"
@@ -21,7 +22,11 @@
 
 namespace ovt::metrics {
 
+// How an input is stored: it picks the assumed-rate diagnostic (CNT-Y4M-0001 for Y4M, CNT-RAW-0004 for raw).
+enum class InputKind : uint8_t { Coded, Y4m, Raw };
+
 struct FrameSourceInfo {
+  InputKind kind = InputKind::Coded;
   uint32_t width = 0;
   uint32_t height = 0;
   uint32_t fps_num = 25;
@@ -61,6 +66,10 @@ class FrameSource {
 
   // The display-order presentation time of every picture (§9.3.4 plan_frame_pairs needs it before Scoring).
   [[nodiscard]] virtual Result<StreamTiming> timing() const = 0;
+
+  // Display indices of the random access points, ascending (§9.3.1 step 7 realign_per_gop reads them from
+  // StreamIndex.frames[].is_rap). Empty for a source without an index (raw and Y4M), so no GOP is re-aligned.
+  [[nodiscard]] virtual std::vector<uint32_t> rap_display_indices() const { return {}; }
 };
 
 // The raw YUV / Y4M source. `raw_format` is the optional `WxH:pix_fmt[:fps]` string (JobSpec ref_raw_format /

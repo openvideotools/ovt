@@ -99,9 +99,12 @@ struct ViewState {
   bool gamut_clip_overlay = false;  // §10.7.8
   ChromaUpscale chroma_upscale = ChromaUpscale::Bilinear;
   Downscale downscale = Downscale::Bilinear;
-  bool show_sample_values = true;  // text values when zoom >= 24
-  bool dither = true;              // disabled automatically for float targets
-  uint32_t background_rgba = 0x202020FF;
+  bool show_sample_values = true;         // text values when zoom >= 24
+  bool dither = true;                     // disabled automatically for float targets
+  uint32_t background_rgba = 0x202020FF;  // sRGB relative to SDR white; converted for HDR outputs (WI-1.472b)
+  // SPEC-ASSUMPTION(#1505): FR-GUI-025 (WI-1.472b): a checkerboard of 16 x device_pixel_ratio px tiles, sRGB #666666
+  // and #999999, instead of background_rgba around and behind the picture.
+  bool background_checkerboard = false;
   uint16_t rotation = 0;  // 0, 90, 180, 270 degrees clockwise; default from TrackInfo.rotation (§10.6.1)
   enum class FieldMode : uint8_t {
     Weave,

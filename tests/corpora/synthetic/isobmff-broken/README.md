@@ -119,6 +119,7 @@ regenerate a file with the command in the table (the output is byte-for-byte rep
 | `trun_empty.mp4` | `--trun-empty` (an extra `trun` with no samples) | `CNT-4035` |
 | `styp_brands_differ.mp4` | `--styp-brands-differ` (`styp` boxes whose brands differ from the `ftyp`) | `CNT-4036` |
 | `saio_not_senc.mp4` | `--saio-not-senc` (a `saio` whose offset does not point at the `senc`) | `CNT-6005` |
+| `frag_elst_media_time.mp4` | `--frag-elst-media-time` (a fragmented file whose `elst` starts at `media_time` 5000, while its first fragment is presented at 0) | `CNT-3010` |
 
 | File | `tools/make_broken.py` arguments | Expected code | Also raises (why) |
 |---|---|---|---|
@@ -152,8 +153,7 @@ regenerate a file with the command in the table (the output is byte-for-byte rep
 The files of the third table (WI-1.224c part 5) each break one rule of the HDR summary of §8.4.6, which
 `diag_coverage_test.cpp` runs on the `hdr_*.mp4` files only (the other files have no `colr`, so each would raise
 `CNT-5007`), or one item rule of §8.3.6 or MIAF (§8.4.5). The `heif_*.mp4` files are a `mif1`/`miaf` image built
-from the `Heif` description of `tools/make_broken.py`. Each file raises its code and nothing else. `CNT-5022` has
-no file yet: a `dvh1` entry also raises `CNT-1013` until the box registry lists `dvh1` as a parent of `hvcC` (#1437).
+from the `Heif` description of `tools/make_broken.py`. Each file raises its code and nothing else.
 
 | File | `tools/make_broken.py` arguments | Expected code |
 |---|---|---|
@@ -168,6 +168,7 @@ no file yet: a `dvh1` entry also raises `CNT-1013` until the box registry lists 
 | `hdr_dovi_no_rpu.mp4` | `--hdr-dovi-no-rpu` (an `hvc1` PQ file with a `dvvC` (profile 8) and no RPU in its samples) | `CNT-5011` |
 | `hdr_pq_no_static.mp4` | `--hdr-pq-no-static` (an `avc1` file whose `colr` says PQ, with no `mdcv`, `clli` or SEI 137/144) | `CNT-5012` |
 | `hdr_dovi_compat_sdr.mp4` | `--hdr-dovi-compat-sdr` (an `hvc1` file with RPUs and a `dvvC` whose `bl_signal_compatibility_id` 1 (HDR10) contradicts its BT.709 `colr`) | `CNT-5021` |
+| `hdr_dvh1_compat.mp4` | `--hdr-dvh1-compat` (a `dvh1` entry, not cross-compatible, whose `dvcC` says `bl_signal_compatibility_id` 1) | `CNT-5022` |
 | `heif_iinf_count.mp4` | `--heif-iinf-count` (an `iinf` whose `entry_count` is 2 over one `infe`) | `CNT-8001` |
 | `heif_iloc_size.mp4` | `--heif-iloc-size` (an `iloc` whose `offset_size` and `length_size` are 2) | `CNT-8002` |
 | `heif_iloc_beyond_eof.mp4` | `--heif-iloc-beyond-eof` (an `iloc` extent that starts 4096 bytes past the `mdat` payload) | `CNT-8003` |
@@ -177,6 +178,52 @@ no file yet: a `dvh1` entry also raises `CNT-1013` until the box registry lists 
 | `heif_no_pixi.mp4` | `--heif-no-pixi` (a MIAF primary item without `pixi`) | `CNT-8012` |
 | `heif_imir_before_irot.mp4` | `--heif-imir-before-irot` (an image item whose `imir` is associated before its `irot`) | `CNT-8013` |
 | `heif_no_colr.mp4` | `--heif-no-colr` (a MIAF image item without `colr`) | `CNT-8014` |
+
+The files of the fourth table (WI-1.224c part 6) break one rule of the CENC encryption map of §8.4.4 or of the
+encryption box decoders. Each is a fragmented `encv` file (an `avc1` stream behind `sinf`: `frma`, `schm` `cenc`
+and a `tenc` with 8-byte IVs) with a `senc` for the samples of each `traf`. `saio_not_senc.mp4` of the first table is
+built on the same file since part 6: a `senc` without the `tenc` of its track would raise `CNT-6001` and `CNT-6015`.
+
+| File | `tools/make_broken.py` arguments | Expected code | Also raises (why) |
+|---|---|---|---|
+| `cenc_iv_size_unknown.mp4` | `--cenc-iv-size-unknown` (a `senc` with 3-byte IVs in a track whose `schi` has no `tenc`) | `CNT-6001` | `CNT-6015`: with no IV size no record can be read |
+| `cenc_tenc_iv_size.mp4` | `--cenc-tenc-iv-size` (a `tenc` with `default_Per_Sample_IV_Size` 4 (and 4-byte IVs in the `senc`)) | `CNT-6003` | `CNT-6001`: the rejected size leaves the IV size unknown |
+| `cenc_pssh_data_size.mp4` | `--cenc-pssh-data-size` (a `pssh` whose `DataSize` is 4 more than its data) | `CNT-6004` | nothing |
+| `cenc_pssh_unknown_system.mp4` | `--cenc-pssh-unknown-system` (a `pssh` with a SystemID no DRM system registers) | `CNT-6009` | nothing |
+| `cenc_iv_size_inferred.mp4` | `--cenc-iv-size-inferred` (a `senc` with 8-byte IVs in a track whose `schi` has no `tenc`) | `CNT-6014` | nothing |
+| `cenc_subsamples_short.mp4` | `--cenc-subsamples-short` (a `senc` whose subsamples cover 10 bytes less than the sample) | `CNT-6002` | nothing |
+| `cenc_unprotected.mp4` | `--cenc-unprotected` (a `tenc` with `default_isProtected` 0 and no `seig` group) | `CNT-6006` | nothing |
+| `cenc_clear_nal_header.mp4` | `--cenc-clear-nal-header` (a `senc` whose subsamples leave only 2 clear bytes, less than the NAL length and header) | `CNT-6007` | nothing |
+| `cbcs_per_sample_iv.mp4` | `--cbcs-per-sample-iv` (a `cbcs` track whose `tenc` (v1, pattern 1:9) has 8-byte per-sample IVs) | `CNT-6008` | nothing |
+| `cenc_senc_short.mp4` | `--cenc-senc-short` (a `senc` with one record fewer than the samples of its `traf`) | `CNT-6015` | nothing |
+| `piff_tenc.mp4` | `--piff-tenc` (a `piff` track whose `schi` holds the PIFF 1.3 TrackEncryptionBox (`uuid`) instead of a `tenc`) | `CNT-6010` | nothing |
+
+`frag_samples_overlap.mp4` (WI-1.224d, `--frag-samples-overlap`) is the fragmented base file whose first `traf` holds
+two `trun`s; the second starts 100 bytes before the first ends, so one pair of samples overlaps (`CNT-2016`, from the
+sample-layout check over the fragment-extended sample tables, §8.4.1 step 6).
+
+The files of the fifth table (WI-1.224e part a) each raise a §8.5 row that had no emitter before: the `hdlr` decoder
+(`CNT-1031`), the Standard-level validation driver (`CNT-1033`..`CNT-1035`), the sample-table expansion (`CNT-2033`)
+and its fragment part (`CNT-2032`), and the CENC map and `tenc` decoder (`CNT-6011`..`CNT-6013`). Two older files now
+raise one more code each: `trun_no_defaults.mp4` also `CNT-2032` (every fragment sample lasts 0) and
+`ctts_v0_negative.mp4` also `CNT-2033` (its negative offsets put the first presented CTS before 0, with no `elst`).
+
+| File | `tools/make_broken.py` arguments | Expected code | Also raises (why) |
+|---|---|---|---|
+| `hdlr_unknown_handler.mp4` | `--hdlr-unknown-handler` (a `moov/meta` whose `hdlr.handler_type` is `zzzz`) | `CNT-1031` | nothing |
+| `tkhd_mdhd_duration.mp4` | `--tkhd-mdhd-duration` (`tkhd.duration` 2 s against an `mdhd` of 1 s, no `elst`) | `CNT-1033` | nothing |
+| `tkhd_size_scaled.mp4` | `--tkhd-size-scaled` (`tkhd.width` twice the sample entry's, no `pasp`) | `CNT-1034` | nothing |
+| `tkhd_not_in_movie.mp4` | `--tkhd-not-in-movie` (`tkhd.flags` 0x1, a video track without `track_in_movie`) | `CNT-1035` | nothing |
+| `frag_zero_duration.mp4` | `--frag-zero-duration` (each `traf`'s second sample lasts 0 ticks, its third 2000) | `CNT-2032` | nothing |
+| `ctts_late_start.mp4` | `--ctts-late-start` (every `ctts` offset is 1000 and the track has no `elst`) | `CNT-2033` | nothing |
+| `piff_and_cenc.mp4` | `--piff-and-cenc` (a `schi` with a CENC `tenc` and the PIFF TrackEncryptionBox) | `CNT-6011` | `CNT-6010` (the PIFF box itself) |
+| `encv_no_sinf.mp4` | `--encv-no-sinf` (an `encv` sample entry with no `sinf`, and no `senc`) | `CNT-6012` | nothing |
+| `tenc_zero_kid.mp4` | `--tenc-zero-kid` (a protected `tenc` whose `default_KID` is all zero) | `CNT-6013` | nothing |
+
+`tkhd_flags_reserved.mp4` (WI-1.224e part b, `--tkhd-flags-reserved`) sets `tkhd.flags` 0x13: bit 0x10 is outside the
+flags its registry row defines (`CNT-1004`, validation driver at `Standard`). Since part b every encrypted file (a
+sample entry with a `sinf`) also raises `CNT-0040`, the encrypted-track notice of the walk, once per track; their
+manifest entries list it after their own code.
 
 The other truncation offsets and the 0/1/7/0xFFFFFFFF size words are exercised in memory by the test, which
 mutates a base file of its own, so the committed set stays small.

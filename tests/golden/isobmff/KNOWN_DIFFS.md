@@ -50,8 +50,11 @@ Fields an oracle prints and OVT does not decode are not compared (§8.9.2 rule 3
 
 | oracle | id | path | field | reason |
 |---|---|---|---|---|
-| `mediainfo-trace` | `gpac_*` | `*/uuid` | `header_length` | MediaInfo's Header block is the 8-byte box header; OVT's `header_length` includes the 16-byte `usertype` (§8.2.3 step 7, FR-CNT-001; SPEC-ASSUMPTION(#1321)). |
+| `mediainfo-trace` | `gpac_*` | `*/uuid` | `header_length` | MediaInfo's Header block is the 8-byte box header; OVT's `header_length` includes the 16-byte `usertype` (§8.2.3 step 7, FR-CNT-001, #1321). |
 | `mediainfo-trace` | `mpegff_hev1_clg1_segment` | `mdat` | `size` | MediaInfo prints the `mdat` block with its 8-byte header only (the oracle row above). |
 | `mp4boxjs` | `mpegff_fragment_random_access_2` | `moov/trak/mdia/mdhd` | `fields.language` | The packed language is 0, which is no ISO 639-2/T code: OVT reads it as `und` (§8.2.6 `mdhd` row, like MP4Box), mp4box.js decodes the three zero 5-bit codes as `` ``` ``. |
 | `mp4ff-info` | `mpegff_fragment_random_access_2` | `moov/trak/mdia/mdhd` | `fields.language` | Same as above for mp4ff. |
 | `mp4box-diso` | `mpegff_hev1_clg1_header` | `*/hev1/colr` | `box` | The sample entry carries two 19-byte `colr` boxes. OVT lists both as `colr[1]` and `colr[2]`, like mp4box.js, mp4ff and MediaInfo; GPAC prints one, unindexed (the oracle rows above). |
+| `mp4box-diso` | `syn_mov_text_chapters` | `moov/trak?1?/mdia/mdhd` | `fields.language` | QuickTime writes 0x7FFF, "unspecified": OVT reads it as `und` (§8.2.6 `mdhd` row); MP4Box decodes the three 5-bit codes as `0x7f` characters. |
+| `mp4ff-info` | `syn_mov_text_chapters` | `*/mdhd` | `fields.language` | Track 1 as above (0x7FFF); track 2's packed 0 is no ISO 639-2/T code, also `und` in OVT, `` ``` `` in mp4ff. |
+| `mp4ff-info` | `syn_mov_text_chapters` | `*/hdlr` | `fields.name` | A QuickTime `hdlr` name is a counted (Pascal) string: OVT drops the length byte (§8.2.6 `hdlr` row, #567); mp4ff prints it as the first character (`\f`, `\v`, `\x0f`). MP4Box drops it too. |

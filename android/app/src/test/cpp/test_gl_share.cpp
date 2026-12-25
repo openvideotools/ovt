@@ -160,7 +160,7 @@ GLuint attach_framebuffer(GLuint tex) {
 
 }  // namespace
 
-TEST_CASE("GlShareContext needs a current context to share with", "[android][gl_share]") {
+TEST_CASE("GlShareContext needs a current context to share with", "[android][gl_share][fast]") {
   eglMakeCurrent(eglGetCurrentDisplay(), EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
   GlShareContext share;
   std::string reason;
@@ -170,7 +170,7 @@ TEST_CASE("GlShareContext needs a current context to share with", "[android][gl_
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 macros count as branches
-TEST_CASE("GlShareContext shares with the current context and Scope restores it", "[android][gl_share]") {
+TEST_CASE("GlShareContext shares with the current context and Scope restores it", "[android][gl_share][fast]") {
   const HostContext host;
   if (!host.ok()) {
     SKIP("no host GLES 3 context: " << host.why());
@@ -202,7 +202,7 @@ TEST_CASE("GlShareContext shares with the current context and Scope restores it"
 // WI-A.403 acceptance test 2, host half: 300 frames drawn on the shared context, each fenced and waited on by the
 // host's context, which reads back exactly the frame the shared context finished (no partially drawn texture).
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): Catch2 macros count as branches
-TEST_CASE("Fenced frames from the shared context read back complete on the host context", "[android][gl_share]") {
+TEST_CASE("Fenced frames from the shared context read back complete on the host context", "[android][gl_share][fast]") {
   const HostContext host;
   if (!host.ok()) {
     SKIP("no host GLES 3 context: " << host.why());

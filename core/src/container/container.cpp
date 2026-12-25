@@ -22,12 +22,16 @@
 #include "api/buffer.hpp"
 #include "api/last_error.hpp"
 #include "container/diagnostics.h"
+#include "container/ebml/matroska_reader.hpp"
 #include "container/isobmff/hdr_summary.h"
 #include "container/isobmff/lazy.h"
 #include "container/ivf.hpp"
 #include "container/mpegts/ts_packets.hpp"
 #include "container/mxf_placeholder.hpp"
+#include "container/obu.hpp"
 #include "container/rawyuv.hpp"
+#include "container/split_types.hpp"
+#include "container/tree_fb.hpp"
 #include "container/virtual_file/manifest_open.hpp"
 #include "container/virtual_file/virtual_file.hpp"
 #include "container/y4m.hpp"
@@ -53,8 +57,10 @@ bool has_reader(Format f) noexcept {
     case Format::Raw:
     case Format::Mpegts:
     case Format::Mxf:  // libavformat-backed placeholder (WI-4.211)
-    // Spec (#953): Matroska opens with the empty-tree stub so that ovt_stream_open reaches libavformat.
-    case Format::Ebml:  // stub until WI-4.202: the analysis path reads Matroska through libavformat (WI-1.131)
+    // Matroska: the container tree, tracks and sample table come from the EBML reader (WI-4.202e,
+    // SPEC-ASSUMPTION(#1358)); the analysis path still reads the units through libavformat (unit_source_policy, until
+    // WI-4.215b).
+    case Format::Ebml:
       return true;
     default:  // phase 4 formats and unknown
       return false;
@@ -76,9 +82,10 @@ std::unique_ptr<Reader> make_reader(Format f, const io::RandomAccessFile& file, 
       return mxf::make_reader(file, why);
     case Format::Isobmff:
       return isobmff::make_reader(file, why);
+    case Format::Ebml:
+      return ebml::make_reader(file, why);
     case Format::AnnexB:
     case Format::Obu:
-    case Format::Ebml:
       return std::make_unique<Reader>();  // stub until the format's reader lands
     case Format::Raw:
       if (why != nullptr) {
@@ -92,19 +99,51 @@ std::unique_ptr<Reader> make_reader(Format f, const io::RandomAccessFile& file, 
 
 namespace {
 
-// Serialises an empty ContainerTree for the format (no root boxes, no tracks).
-std::vector<uint8_t> empty_tree(Format f) {
+constexpr uint64_t kObuDetectWindow = uint64_t{64} * 1024;  // obu_detect() looks at the first 64 KiB (§8.6.4)
+
+// Serialises an empty ContainerTree for the format (no root boxes, no tracks), with `findings` as its root-level
+// diagnostics.
+std::vector<uint8_t> empty_tree(Format f, const std::vector<Finding>& findings = {}) {
   flatbuffers::FlatBufferBuilder fbb;
   const auto name = fbb.CreateString(std::string(format_name(f)));
-  fbb.Finish(ovt::fb::CreateContainerTree(fbb, name));
+  std::vector<flatbuffers::Offset<ovt::fb::Diagnostic>> diagnostics;
+  diagnostics.reserve(findings.size());
+  for (const Finding& x : findings) {
+    diagnostics.push_back(treefb::diagnostic(fbb, x.code, x.message, x.file_offset));
+  }
+  const auto vec = diagnostics.empty() ? 0 : fbb.CreateVector(diagnostics);
+  fbb.Finish(ovt::fb::CreateContainerTree(fbb, name, 0, 0, vec));
   const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
   return {bytes.begin(), bytes.end()};
+}
+
+// The detection finding of a raw OBU stream (§8.6.4 step 3): CNT-OBU-0002 when both framings parse. It reads only the
+// first 64 KiB, so the open stays cheap; the OBU reader is still the empty-tree stub, so it is the tree's root-level
+// diagnostic (#1484). The walk's CNT-OBU-0001/0003/0004 read every OBU header of the file and are not raised here.
+std::vector<Finding> obu_findings(const io::RandomAccessFile& file) {
+  std::vector<Finding> found;
+  const FindingSink sink = [&found](const Finding& x) { found.push_back(x); };
+  const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kObuDetectWindow)));
+  static_cast<void>(obu_detect(head.bytes, file.size(), sink));
+  return found;
+}
+
+// A file the sniffer did not recognise whose first OBU is valid but for obu_has_size_field == 0 (and that no Annex B
+// parse explains): rejected with CNT-OBU-0001 (Error) and OVT_E_UNSUPPORTED (§8.6.4 step 1, FR-CNT-012). The code
+// reaches the caller as the last error, as CNT-RAW-0002 does.
+void report_obu_without_size_field(const io::RandomAccessFile& file) {
+  const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kObuDetectWindow)));
+  if (obu_detect(head.bytes, file.size()).missing_size_field) {
+    const DiagInfo& info = diag(DiagCode::CNT_OBU_0001);
+    ovt::api::set_last_error(
+        info.code, "OBU at offset 0 has obu_has_size_field == 0 outside Annex B framing (undecodable)", info.spec_ref);
+  }
 }
 
 ovt_status finish_container(ovt_File* file, Format f, std::unique_ptr<Reader> reader, ovt_Container** out) {
   auto tree = reader->tree();
   if (tree.empty()) {
-    tree = empty_tree(f);
+    tree = f == Format::Obu ? empty_tree(f, obu_findings(*file->file)) : empty_tree(f);
   }
   *out = new ovt_Container{file, f, std::move(reader), std::move(tree), {}, false, {}, nullptr};
   return OVT_OK;
@@ -115,6 +154,9 @@ ovt_status make_container(ovt_File* file, Format f, ovt_Container** out) {
   ovt_status why = OVT_E_UNSUPPORTED;
   auto reader = make_reader(f, *file->file, &why);
   if (!reader) {
+    if (f == Format::Unknown) {
+      report_obu_without_size_field(*file->file);
+    }
     return why;  // OVT_E_CORRUPT: a reader exists, the bytes are not that format
   }
   return finish_container(file, f, std::move(reader), out);

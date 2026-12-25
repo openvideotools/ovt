@@ -141,10 +141,16 @@ TEST_CASE("pipeline_domain rules: never, mismatch, unrequested domain, zimg matr
     REQUIRE_FALSE(p.has_value());
     CHECK(p.message().rfind("VQ-NORM-0003", 0) == 0);
   }
-  SECTION("model_rgb is refused until WI-3.303c") {
+  SECTION("model_rgb (WI-3.303c): BT.709 grey Y' = 502 is code 128, tagged BT.709 for 100 cd/m^2") {
     auto p = NormalizationPipeline::create(domain_config("{}", 1U << OVT_METRIC_DOMAIN_MODEL_RGB), a.view, a.view);
-    REQUIRE_FALSE(p.has_value());
-    CHECK(p.status() == OVT_E_UNSUPPORTED);
+    REQUIRE(p.has_value());
+    NormalizedFrame r;
+    NormalizedFrame d;
+    REQUIRE(p.value().normalize_pair(a.view, a.view, r, d, OVT_METRIC_DOMAIN_MODEL_RGB).has_value());
+    CHECK(d.planes().display_peak_nits == 100.0);
+    for (uint8_t pl = 0; pl < 3; ++pl) {
+      CHECK(sample(d.planes(), pl, 20) == 128.0);  // 255·(502 − 64)/876 = 127.5, rounded half up
+    }
   }
   SECTION("a domain not requested at creation is refused") {
     auto p = NormalizationPipeline::create(domain_config("{}", kCode), a.view, a.view);

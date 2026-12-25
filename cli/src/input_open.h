@@ -43,6 +43,11 @@ void add_input_options(CLI::App& app);
 // format is undetermined, else nullopt. Call it right after the failure, on the same thread.
 [[nodiscard]] std::optional<Diagnostic> raw_open_diagnostic();
 
+// The Diagnostic behind a failed open_container() that the core reports as the last error and that leaves the exit
+// code as it is: CNT-OBU-0001 (a raw OBU stream without obu_has_size_field, §8.6.4 step 1), else nullopt. Call it right
+// after the failure, on the same thread (#1484).
+[[nodiscard]] std::optional<Diagnostic> format_open_diagnostic();
+
 }  // namespace ovt::cli
 
 #endif  // OVT_CLI_INPUT_OPEN_H

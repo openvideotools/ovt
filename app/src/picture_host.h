@@ -34,11 +34,13 @@
 #include <QRect>
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 
 #include <cstdint>
 #include <memory>
 #include <vector>
 
+#include "color_override.h"
 #include "native_surface_host.h"
 #include "picture_frame.h"
 #include "picture_overlays.h"
@@ -82,6 +84,9 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(int planeMode READ plane_mode WRITE set_plane_mode NOTIFY viewChanged)  // 0 YUV, 1 Y, 2 U, 3 V, 4 gray
   Q_PROPERTY(bool showCropped READ show_cropped WRITE set_show_cropped NOTIFY viewChanged)
   Q_PROPERTY(QColor backgroundColor READ background_color WRITE set_background_color NOTIFY viewChanged)
+  // FR-GUI-025 (WI-1.472b): the renderer's checkerboard instead of backgroundColor (ViewState.background_checkerboard).
+  Q_PROPERTY(
+      bool backgroundCheckerboard READ background_checkerboard WRITE set_background_checkerboard NOTIFY viewChanged)
   // The HDR fields of ViewState (§10.2.3), set from the HDR panel's Display tab (HdrView, WI-1.462). Enum values are
   // the indices of render::ToneMap and render::GamutMap.
   Q_PROPERTY(int toneMap READ tone_map WRITE set_tone_map NOTIFY viewChanged)
@@ -109,6 +114,18 @@ class PictureHost : public QQuickRhiItem {
   // ovt_ColorDescription.transfer of the picture (H.273: 16 PQ, 18 HLG); 0 without one. The Tone-mapped badge
   // (FR-HDR-007, WI-1.468) shows for PQ and HLG input on an SDR output.
   Q_PROPERTY(int pictureTransfer READ picture_transfer NOTIFY pictureChanged)
+  // Colour override (FR-HDR-005, WI-1.472a; color_override.h), from the HDR panel's Display tab: H.273 codes, -1 =
+  // from the file (range: 0 limited, 1 full). While any is set the host shows with_color_override() of each picture,
+  // which a following host (the HDR monitor window) shows too. An A/B swap clears it. pictureTransfer above is the
+  // effective transfer; fileColor is the picture's own description ({primaries, transfer, matrix, fullRange,
+  // hasDolbyVision}; {} without a picture) and colorOverridden whether the shown picture carries an override (also
+  // on a following host, whose own override stays unset).
+  Q_PROPERTY(int matrixOverride READ matrix_override WRITE set_matrix_override NOTIFY colorOverrideChanged)
+  Q_PROPERTY(int rangeOverride READ range_override WRITE set_range_override NOTIFY colorOverrideChanged)
+  Q_PROPERTY(int primariesOverride READ primaries_override WRITE set_primaries_override NOTIFY colorOverrideChanged)
+  Q_PROPERTY(int transferOverride READ transfer_override WRITE set_transfer_override NOTIFY colorOverrideChanged)
+  Q_PROPERTY(bool colorOverridden READ color_overridden NOTIFY pictureChanged)
+  Q_PROPERTY(QVariantMap fileColor READ file_color NOTIFY pictureChanged)
   // The pinned probe and the selection rectangle (luma samples; (-1, -1) / empty = none), drawn by libplacebo's
   // overlay passes (OverlayConfig.probe_x/y, selection_rect; chapter 10 §10.5.6 pass 12, WI-2.436, issue #650).
   Q_PROPERTY(QPoint probe READ probe WRITE set_probe NOTIFY viewChanged)
@@ -141,7 +158,19 @@ class PictureHost : public QQuickRhiItem {
 
   // The picture to show; nullptr clears it (the item then shows the background). GUI thread.
   void set_picture(std::shared_ptr<const PictureFrame> frame);
+  // The picture shown: the one set, or its colour-override view (with_color_override) while an override is set.
   [[nodiscard]] std::shared_ptr<const PictureFrame> picture() const { return frame_; }
+
+  [[nodiscard]] int matrix_override() const noexcept { return override_.matrix; }
+  void set_matrix_override(int code) { set_override(ColorField::Matrix, override_.matrix, code); }
+  [[nodiscard]] int range_override() const noexcept { return override_.range; }
+  void set_range_override(int code) { set_override(ColorField::Range, override_.range, code); }
+  [[nodiscard]] int primaries_override() const noexcept { return override_.primaries; }
+  void set_primaries_override(int code) { set_override(ColorField::Primaries, override_.primaries, code); }
+  [[nodiscard]] int transfer_override() const noexcept { return override_.transfer; }
+  void set_transfer_override(int code) { set_override(ColorField::Transfer, override_.transfer, code); }
+  [[nodiscard]] bool color_overridden() const noexcept { return frame_ != nullptr && frame_->color_overridden; }
+  [[nodiscard]] QVariantMap file_color() const;
 
   [[nodiscard]] double zoom() const noexcept { return zoom_; }
   void set_zoom(double zoom);
@@ -155,6 +184,8 @@ class PictureHost : public QQuickRhiItem {
   void set_show_cropped(bool on);
   [[nodiscard]] QColor background_color() const { return background_; }
   void set_background_color(const QColor& color);
+  [[nodiscard]] bool background_checkerboard() const noexcept { return background_checkerboard_; }
+  void set_background_checkerboard(bool on) { set_view(background_checkerboard_, on); }
   [[nodiscard]] int tone_map() const noexcept { return tone_map_; }
   void set_tone_map(int value) { set_view(tone_map_, value); }
   [[nodiscard]] int gamut_map() const noexcept { return gamut_map_; }
@@ -247,6 +278,7 @@ class PictureHost : public QQuickRhiItem {
 
  Q_SIGNALS:
   void viewChanged();
+  void colorOverrideChanged();
   void compareChanged();
   void pictureChanged();
   void statsChanged();
@@ -274,8 +306,13 @@ class PictureHost : public QQuickRhiItem {
 
   void set_compare(int& field, int value);
   void update_flicker_timer();
+  void set_override(ColorField field, int& slot, int code);
+  // frame_ from source_ and override_; a view under a new generation whenever an override is or was applied.
+  void apply_override();
 
-  std::shared_ptr<const PictureFrame> frame_;
+  std::shared_ptr<const PictureFrame> source_;  // the picture set (set_picture, the A/B swap)
+  std::shared_ptr<const PictureFrame> frame_;   // the picture shown: source_ or its colour-override view
+  ColorOverride override_;
   std::shared_ptr<const PictureFrame> frame_b_;
   int compare_kind_ = 0;
   int split_axis_ = 0;
@@ -291,8 +328,9 @@ class PictureHost : public QQuickRhiItem {
   int plane_mode_ = 0;
   bool show_cropped_ = true;
   QColor background_{0x20, 0x20, 0x20};  // ViewState::background_rgba default 0x202020FF
-  int tone_map_ = 0;                     // ToneMap::Auto
-  int gamut_map_ = 0;                    // GamutMap::Perceptual
+  bool background_checkerboard_ = false;
+  int tone_map_ = 0;   // ToneMap::Auto
+  int gamut_map_ = 0;  // GamutMap::Perceptual
   double clip_nits_ = 1000.0;
   double target_peak_override_ = 0.0;
   bool false_color_ = false;

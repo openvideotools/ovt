@@ -149,7 +149,7 @@ TEST_CASE("a job with a metric opens its inputs in Probing and fails there when 
   spec.dist_path = "dist.mp4";
   spec.metrics.push_back({"example", "{}"});
   auto job = f.make(spec);
-  CHECK(job->run(nullptr) != OVT_OK);
+  CHECK(job->run(nullptr) == OVT_E_IO);  // ovt_file_open of a missing file
   CHECK(job->state() == JobState::Failed);
   CHECK(states_of(f.events) == std::vector<JobState>{JobState::Probing, JobState::Failed});
   CHECK(f.events.back().message.find("distorted input") != std::string::npos);

@@ -43,6 +43,10 @@ internal class DebugInfoOverlay(
 
     init {
         orientation = VERTICAL
+        // Touch only: none of these buttons may take the key focus, or Android gives it to the first of them when the
+        // window regains focus in keyboard mode, and the keys meant for Qt reach a button instead (#1366).
+        descendantFocusability = FOCUS_BLOCK_DESCENDANTS
+        isFocusable = false
         setBackgroundColor(Color.argb(160, 0, 0, 0))
         setPadding(PAD, PAD, PAD, PAD)
         addView(
