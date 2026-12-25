@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "decode/unsupported_tools.hpp"
 #include "fb_rewrite.hpp"
 #include "ovt/cxx/log.hpp"
 #include "ovt/cxx/model/plane.hpp"
@@ -32,6 +33,9 @@
 
 namespace ovt::analysis {
 namespace {
+
+// #1538: the analysis plugin whose H.264 decoder is libavcodec (plugins/ovt-plugin-ffmpeg, caps.id).
+constexpr std::string_view kLibavcodecH264Plugin = "ffmpeg";
 
 constexpr std::string_view kModule = "analysis";
 constexpr int kMaxConsecutiveCorrupt = 32;  // §7.5.3 A4, §7.5.4
@@ -485,8 +489,26 @@ bool Session::enhancement_layer(uint32_t d) const {
   return index().codec() == Codec::H264 && index().frames()->Get(d)->layer_id() > 0;
 }
 
+bool Session::refuses_tool() {
+  // SPEC-ASSUMPTION(#1538): the ffmpeg H.264 analysis plugin decodes through libavcodec (h264_analysis.cpp), so a tool
+  // libavcodec does not decode refuses every frame with the playback host's DEC-PLAY-0004, reported once per session;
+  // the index and syntax views stay. Other plugins (a JM-based oracle, the mocks) decide for themselves.
+  if (!unsupported_tool_) {
+    unsupported_tool_ = plugin_.id == kLibavcodecH264Plugin ? std::string(ovt::decode::unsupported_tool(index(), file_))
+                                                            : std::string();
+    if (!unsupported_tool_->empty()) {
+      diag(Severity::Error, std::string(ovt::decode::kUnsupportedToolCode),
+           ovt::decode::unsupported_tool_message(*unsupported_tool_));
+    }
+  }
+  return !unsupported_tool_->empty();
+}
+
 ovt_status Session::decode_target(int t, uint32_t stage_mask, const ovt::jobs::Cancel* cancel,
                                   std::vector<uint8_t>& out, FrameRequest request) {
+  if (refuses_tool()) {
+    return OVT_E_UNSUPPORTED;
+  }
   // WI-4.111: the decoder plugins decode the H.264 base layer / base view only (§7.3.4 row 22, "headers-only").
   if (enhancement_layer(static_cast<uint32_t>(t))) {
     diag(Severity::Info, "ANA-0012",
