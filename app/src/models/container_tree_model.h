@@ -77,13 +77,18 @@ class ContainerSource {
   virtual ovt_status expand_all() { return OVT_E_UNSUPPORTED; }
 };
 
-// The one guard over a session's ovt_Container (§12.3.1 rule 4; #1268 review). The core serialises its own calls, but
-// the buffer ovt_container_tree returns lives only until an expand and the next tree read, so every tree copy and every
-// expand takes the exclusive lock; the Hex panel's byte reads share it. invalidate() (the session closing) leaves an
-// object that reads nothing, so a holder (a job, the Hex model) never touches a closed container.
+// The one guard over a session's ovt_Container (§12.3.1 rule 4; #1268 review). Concurrent calls on one container handle
+// are undefined except the byte service among themselves, and the buffer ovt_container_tree returns lives only until an
+// expand and the next tree read, so every container call takes the exclusive lock (the byte service shares it). With
+// the session's ovt_File, the Hex panel's byte reads go to ovt_file_read instead, which rule 4 allows concurrently on
+// that other handle (ovt/io.h: "Thread-safe: may be called concurrently on the same handle"), under a lock of their
+// own: a long container call (the first sample table of a long fragmented file, #1480) never stalls the GUI thread.
+// invalidate() (the session closing) leaves an object that reads nothing, so a holder (a job, the Hex model) never
+// touches a closed container or file.
 class ContainerGuard final : public ContainerSource, public ByteSource {
  public:
-  explicit ContainerGuard(ovt_Container* container) : container_(container) {}
+  // `file` (nullable) is the ovt_File the container was opened on and must outlive the guard's last read.
+  explicit ContainerGuard(ovt_Container* container, ovt_File* file = nullptr) : container_(container), file_(file) {}
   [[nodiscard]] std::vector<std::uint8_t> tree() override;
   ovt_status expand(std::uint64_t box_offset) override;
   [[nodiscard]] std::vector<std::uint8_t> fragments(int track_index) override;
@@ -102,6 +107,8 @@ class ContainerGuard final : public ContainerSource, public ByteSource {
  private:
   mutable std::shared_mutex mutex_;
   ovt_Container* container_;
+  mutable std::shared_mutex file_mutex_;  // byte reads through file_; exclusive only in invalidate()
+  ovt_File* file_;
 };
 
 // One verified ContainerTree buffer; `tree` points into `bytes`, so it is only ever shared, never copied.
