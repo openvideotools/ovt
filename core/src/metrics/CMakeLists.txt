@@ -39,6 +39,7 @@ target_sources(
           kernels/psnr_hwy.cpp
           kernels/psnr_metric.cpp
           kernels/psnr_scalar.cpp
+          kernels/pu21_metrics.cpp
           kernels/si_ti.cpp
           kernels/ssim_hwy.cpp
           kernels/ssim_metric.cpp
