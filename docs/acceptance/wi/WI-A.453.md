@@ -326,3 +326,58 @@ After the reviewer's delta on c36ea38:
   1280 px. Before the Flow, the one-line buttons made the tool area 565 px wide at 307 px.
 - The name's width is rounded up to a whole pixel, so a name that fits is not elided. This was the "short name
   elided although there's room" seen at cb1fc47.
+
+## Emulator pinch run and the gesture fixes (#1522, #1523, #1524)
+
+AT1 and the two-finger drag need two pointers, which `adb shell input` cannot send to the Fold, so section 3 of the
+run file ran on the Mac Mini's arm64 Android emulator: phone image, 1080×2400 px, density 420, the debug APK at
+cb1fc47 (#1498), `a453-a.mp4` open. Touch went in through `adb -s <serial> emu event send`, protocol B, one slot per
+finger. That image has no `BTN_TOUCH` and no `SYN_REPORT` alias (`EV_SYN:0:0` instead), its touch range is 0..32767,
+and the pinch registered only with `ABS_MT_PRESSURE` and `ABS_MT_TOUCH_MAJOR` set and 100 ms between steps.
+Screenshots `emu-1492-*.png` (project files).
+
+| Step | Gesture | Result |
+| --- | --- | --- |
+| 3.1 | Picture: pinch about C = (810,1420), fingers 200 → 600 px apart, 10 steps | FAIL: zoom Fit 1678 % → 3595 %, but the spot under C moved from (808,1424) to (721,1429): −87 px, 8.1 % of the 1074 px panel (limit 5 %) |
+| 3.2 | Timeline: the same pinch | PASS: bars 125 → 250 px, frame #2 stayed under C. It also left a range selection, "range: 1–1" |
+| 3.3 | Timeline: two fingers 150 px apart, both 200 px to the left | FAIL: no pan, bars 250 → 213 px, range now "2–2" |
+| — | View menu and its Panels submenu | Text drawn about three times too large, labels over the shortcuts |
+
+Which of these come from the app, checked offscreen against Qt 6.8.3 (the APK's Qt) with the same gestures:
+
+- **3.1 is an app bug (#1522).** While only the first finger is down, its synthesized mouse drag starts the Picture
+  panel's one-finger pan. `TouchHandlers.multiTouch` should have stopped it, but it counted the PinchHandler's passive
+  grabs, and with Qt 6.8.3 that count is 1 while two fingers are down. So the pan from before the second finger stays,
+  and the pinch then magnifies it. The run's numbers match: two solo steps of 20 px × the zoom gain of 2.14 ≈ 86 px,
+  and the zoom (×2.14 rather than ×3) is that of a pinch that began 280 px apart. Late registration of the second
+  injected finger made it worse, but real fingers land apart too. Offscreen, 30 px of solo movement left 30 image px
+  of drift at 100 %.
+- **The range in 3.2 and 3.3 is an app bug (#1523).** The first finger's synthesized drag reaches `TimelineChart`
+  and sets a range before the pinch takes the touch.
+- **3.3's zoom-out and missing pan come from the injection.** Offscreen, the same drag from the start of the view pans
+  to later frames and keeps the zoom. The likely cause is the two slots arriving in separate frames, which makes the
+  finger spacing jitter.
+- **The menu text is an app bug that depends on the device (#1524).** The Fold draws the same menu at the normal size.
+  On Android the shell is an Item in a plain window, so a Menu (parented to the window's overlay) doesn't inherit the
+  shell's `font.pixelSize`. It takes the Qt Quick Controls default, which is the platform font. A Menu inside a Page
+  with `font.pixelSize: 13` in a plain Qt 6.8.3 window resolves to 12 px, and to 13 px once the application font is
+  set.
+
+Fixes:
+
+- `TouchHandlers.qml` counts fingers with two PointHandlers (passive grabs).
+- When the second finger lands, the Picture panel undoes the one-finger pan (`takeBackOneFingerPan`), and
+  `TimelineChart.multiTouch` ends the first finger's press and puts back the range from before it.
+- `Platform::applyAppFont()` makes OvtStyle.fontSize (13 px) the application font in `main()`.
+
+| Check | Test (Qt 6.8.3 offscreen; also passes on Qt 6.4) | Without the fix |
+| --- | --- | --- |
+| Pinch with the second finger 30 px late keeps the centroid point within one image pixel | `tst_touch::test_at1_pinchWithALateSecondFingerZoomsAboutCentroid` | fails: x 910 → 940 |
+| A pinch and a two-finger drag keep the range (10–20, then none) | `tst_timeline::test_twoFingerGesturesLeaveTheRangeAlone` | fails |
+| A late second finger takes back the range the first one started, and the drag then pans | `tst_timeline::test_lateSecondFingerTakesTheRangeBack` | fails: range 17–19 |
+| A second finger that lands and lifts at once takes the pan back; the first finger then pans no more until lifted; the next one-finger drag pans | `tst_touch::test_briefSecondFingerTakesBackThePanUntilTheFirstLifts` | fails |
+| The same on the Timeline: the range goes back, the first finger selects nothing and its lift is no click; the next one-finger drag selects | `tst_timeline::test_briefSecondFingerTakesBackTheRangeUntilTheFirstLifts` | fails: range 112–135 |
+| 3.3's drag pans and keeps the zoom | `tst_timeline::test_twoFingerDragFromTheStartPansWithoutZooming` | passes (injection) |
+| The Android shell's menus use OvtStyle.fontSize | `tst_android_shell::test_menuTextUsesTheAppFontSize` | fails: 12 vs 13 |
+
+Still owed for AT1: the pinch of section 3 again, on the emulator or the Fold, with a build that has these fixes.

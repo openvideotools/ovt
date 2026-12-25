@@ -300,6 +300,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/picture_decode_feed.cpp"
     "${app_dir}/src/overlay_modes.h"
     "${app_dir}/src/overlay_modes.cpp"
+    "${app_dir}/src/render_error.h"
+    "${app_dir}/src/render_error.cpp"
     "${app_dir}/src/frame_navigator.h"
     "${app_dir}/src/frame_navigator.cpp"
     "${app_dir}/src/models/space_tap.h"

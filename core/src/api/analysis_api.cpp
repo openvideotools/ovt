@@ -255,6 +255,33 @@ ovt::model::PictureStore::Stats analysis_store_stats(const ovt_Analysis& analysi
   return analysis.store->stats();
 }
 
+ovt_Stream* analysis_stream(const ovt_Analysis& analysis) noexcept {
+  return analysis.stream;
+}
+
+uint32_t analysis_plane_lru_frames(const ovt_Analysis& analysis) noexcept {
+  return analysis.plane_lru_frames;
+}
+
+ovt_status analysis_frame_bytes(ovt_Analysis& analysis, int decode_index, uint32_t plane_stage_mask, ovt_Job* job,
+                                std::vector<uint8_t>& out) noexcept {
+  const BusyGuard guard(analysis);
+  if (!guard.acquired()) {
+    return OVT_E_INVALID_ARG;
+  }
+  // jobs::run maps std::bad_alloc to OVT_E_NOMEM and anything else to OVT_E_INTERNAL; the Session returns its own
+  // codes (OVT_E_CANCELLED between frames, §7.5.3 A4) and never throws.
+  return ovt::jobs::run(job, "analysis", [&](ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink&) {
+    out.clear();
+    const ovt_status st = analysis.session->frame(decode_index, plane_stage_mask, &cancel, out);
+    if (st != OVT_OK) {
+      return st;
+    }
+    note_delivered_planes(analysis, out);
+    return OVT_OK;
+  });
+}
+
 }  // namespace ovt::api
 
 extern "C" {
@@ -331,21 +358,12 @@ OVT_API ovt_status ovt_analysis_frame(ovt_Analysis* analysis, int decode_index, 
   if (analysis == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
   }
-  const BusyGuard guard(*analysis);
-  if (!guard.acquired()) {
-    return OVT_E_INVALID_ARG;
+  std::vector<uint8_t> fb;
+  const ovt_status st = ovt::api::analysis_frame_bytes(*analysis, decode_index, plane_stage_mask, job, fb);
+  if (st != OVT_OK) {
+    return st;
   }
-  // jobs::run maps std::bad_alloc to OVT_E_NOMEM and anything else to OVT_E_INTERNAL; the Session returns its own
-  // codes (OVT_E_CANCELLED between frames, §7.5.3 A4) and never throws.
-  return ovt::jobs::run(job, "analysis", [&](ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink&) {
-    std::vector<uint8_t> fb;
-    const ovt_status st = analysis->session->frame(decode_index, plane_stage_mask, &cancel, fb);
-    if (st != OVT_OK) {
-      return st;
-    }
-    note_delivered_planes(*analysis, fb);
-    return ovt::api::make_buffer(fb.data(), fb.size(), out);
-  });
+  return ovt::api::make_buffer(fb.data(), fb.size(), out);
 }
 
 OVT_API ovt_status ovt_analysis_range(ovt_Analysis* analysis, int first_decode_index, int last_decode_index,

@@ -71,6 +71,11 @@ std::unique_ptr<fb::BoxNodeT> decode_codec_private(std::string_view fourcc, std:
     return nullptr;
   }
   std::unique_ptr<fb::BoxNodeT> node = std::move(nodes.front());
+  // Findings about the level itself (walk_children's `parent_diags`, e.g. a bound hit) belong to the synthetic box
+  // here: their spans are relative to the box start (parent_offset 0), like the node's own diagnostics.
+  for (auto& d : parent_diags) {
+    node->diagnostics.push_back(std::move(d));
+  }
   shift(*node, record_begin - kBoxHeaderBytes);
   return node;
 }

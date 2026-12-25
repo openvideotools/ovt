@@ -42,6 +42,10 @@ add_executable(ovt_decode_md5_run test_decode_md5_corpus.cpp md5_support.cpp)
 target_link_libraries(ovt_decode_md5_run PRIVATE ovt_core_objects ovt_test_support ovt::flags)
 ovt_set_license(ovt_decode_md5_run "LGPL-2.1-or-later")
 
+# #1538: streams that use a tool the playback decoder does not support (libavcodec has no FMO). Their test expects
+# ovt_decoder_open's refusal with that diagnostic instead of an MD5. Karl approved this for FMO only (2026-12-25), as an
+# exception to FR-DEC-007; every other entry must decode to its reference.
+set(_md5_refused "jvt_FM1_BT_B=DEC-PLAY-0004")
 set(_md5_manifest "${PROJECT_SOURCE_DIR}/tests/corpora/manifest.json")
 set(_md5_goldens "${PROJECT_SOURCE_DIR}/tests/golden/md5")
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_md5_manifest}")
@@ -64,6 +68,11 @@ foreach(i RANGE ${_md5_last})
   elseif(EXISTS "${_md5_goldens}/${_id}.md5")
     set(_ref --frame-md5 "${_md5_goldens}/${_id}.md5")
   endif()
+  foreach(_refusal IN LISTS _md5_refused)
+    if(_refusal MATCHES "^${_id}=(.+)$")
+      set(_ref --expect-refusal "${CMAKE_MATCH_1}")
+    endif()
+  endforeach()
   string(JSON _tags ERROR_VARIABLE _no_tags GET "${_entry}" tags)
   set(_labels "golden;needs_corpus;decode_md5")
   if(NOT _no_tags AND _tags MATCHES "\"fast\"")

@@ -132,6 +132,8 @@ class Session {
   [[nodiscard]] int rap_for(int t, bool from_previous_rap) const;
   /// WI-4.111: an H.264 frame of an SVC enhancement layer or MVC non-base view (layer_id > 0), which is never pushed
   /// to the plugin and is not a random access point for the base layer.
+  // #1538: true when this plugin cannot decode a tool the stream uses (DEC-PLAY-0004, reported once per session).
+  bool refuses_tool();
   [[nodiscard]] bool enhancement_layer(uint32_t d) const;
   ovt_status create_decoder(int rap, uint32_t stage_mask);
   void destroy_decoder() noexcept;
@@ -186,6 +188,7 @@ class Session {
   std::vector<HostDiagnostic> diagnostics_;
   std::vector<uint8_t> scratch_;  // unit bytes being pushed
   bool record_rejected_ = false;  // create() rejected options_.codec_private: later decoder starts skip it (ANA-0013)
+  std::optional<std::string> unsupported_tool_;  // DEC-PLAY-0004 (#1538): checked on the first decode; empty: none
 };
 
 // The parameter-set units a decoder starting at the unit `first_unit` needs (SPEC-ASSUMPTION(#253): the last one per

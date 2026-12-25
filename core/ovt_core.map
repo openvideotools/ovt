@@ -100,6 +100,7 @@ OVT_1.0 {
     ovt_metrics_job_results;
     ovt_metrics_job_run;
     ovt_metrics_list_descriptors;
+    ovt_picture_export_plane;
     ovt_picture_ref;
     ovt_picture_release;
     ovt_plugins_add_search_path;
@@ -135,6 +136,11 @@ OVT_1.0 {
     ovt_thread_count;
     ovt_validate_frame_analysis;
     ovt_validate_stream_index;
+    ovt_verify_close;
+    ovt_verify_frame;
+    ovt_verify_map;
+    ovt_verify_open;
+    ovt_verify_report;
     ovt_version;
     ovt_version_string;
   local:
