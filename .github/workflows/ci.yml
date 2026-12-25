@@ -306,23 +306,49 @@ jobs:
             exit 1
           }
 
-  # 80 minutes: the budget with a warm cache is 40 min (WI-0.030 acceptance test 2), but the repository's caches are over
+  # Job limit: the budget with a warm cache is 40 min (WI-0.030 acceptance test 2), but the repository's caches are over
   # the 10 GB cap and get evicted within hours. A run that finds none of them (ccache, third_party prefix, Qt, corpora,
   # ffmpeg image) needs about 57 min to build and 5 min to test, and 60 minutes cancelled it in the tests (#998, #1006).
   build-linux-x64:
     if: vars.OVT_HOSTED_RUNNERS != 'off' # the owner's switch; see the header
     runs-on: ubuntu-22.04
-    timeout-minutes: 80
+    # 100 since 2026-12-25: main's fd468a4, with the ccache and the third_party prefix both cold after #1515's pin change,
+    # took 79 of the 80 minutes (setup 2, configure + build + test 77). The third_party step below has its own 40.
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: linux-x64-release
           triplet: x64-linux-ovt
           corpora: fast # tools/fetch_corpora.py --tags fast, cached by manifest hash (chapter 14 §14.2.4)
           ffmpeg-container: "true" # ffmpeg 6.1 for the byte-exact pattern check of tools_pytest
           qt: "true" # ovt_studio and its --self-test CTest test (WI-0.019)
+
+      # The third-party ExternalProjects first, and their prefix saved at once (as asan-ubsan and fuzz-smoke do):
+      # setup-ovt's cache step saves only after a green job, so a run cut by the limit left the next one cold too.
+      # The workflow below configures again (a no-op) and finds these targets up to date.
+      - name: Build third_party
+        id: tp
+        timeout-minutes: 40
+        shell: bash
+        run: |
+          set -eo pipefail
+          cmake --preset linux-x64-release
+          mapfile -t eps < <(ninja -C build/linux-x64-release -t targets all | sed -n 's/^\(tp_[A-Za-z0-9_]*\): phony$/\1/p' | sort -u)
+          echo "building ${#eps[@]} third_party targets: ${eps[*]}"
+          [ ${#eps[@]} -gt 0 ] || { echo "::error::no tp_ targets found in build/linux-x64-release"; exit 1; }
+          cmake --build --preset linux-x64-release --target "${eps[@]}"
+
+      - name: Save third_party prefix cache
+        if: steps.tp.outcome == 'success' && steps.setup.outputs.save-tp == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/linux-x64-release
+          key: ${{ steps.setup.outputs.tp-key }}
 
       # configure, build and the linux-x64-release test preset; JUnit at build/linux-x64-release/junit.xml.
       # The `pr` lane preset is bound to linux-x64-debug (§13.2.4), which this job does not build; the release
