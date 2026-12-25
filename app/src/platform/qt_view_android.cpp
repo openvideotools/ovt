@@ -16,13 +16,8 @@
 #include "platform/qt_view_android.h"
 
 #include <jni.h>
-#include <QEvent>
-#include <QExposeEvent>
-#include <QGuiApplication>
 #include <QJniEnvironment>
 #include <QJniObject>
-#include <QObject>
-#include <QQuickWindow>
 #include <QRect>
 #include <QWindow>
 #include <QtGlobal>
@@ -47,89 +42,20 @@ void logGeometry(const char* what, const QWindow* window, const QRect& pixels) {
         window->devicePixelRatio(), window->width(), window->height());
 }
 
-// Issue #1561 diagnostics: log the first Show, Hide and Expose events of Qt's windows and every application state
-// change, to see whether the embedded window is exposed after a screen off and on.
-class WindowEventLogger final : public QObject {
- public:
-  bool eventFilter(QObject* watched, QEvent* event) override {
-    const auto* window = qobject_cast<QWindow*>(watched);
-    if (window == nullptr || count_ >= 60) {
-      return false;
-    }
-    switch (event->type()) {
-      case QEvent::Show:
-      case QEvent::Hide:
-      case QEvent::Expose:
-        ++count_;
-        qInfo("OVT: QtWindow event %d window %p visible=%d exposed=%d size=%dx%d", static_cast<int>(event->type()),
-              static_cast<const void*>(window), window->isVisible() ? 1 : 0, window->isExposed() ? 1 : 0,
-              window->width(), window->height());
-        break;
-      default:
-        break;
-    }
-    return false;
-  }
-
- private:
-  int count_ = 0;
-};
-
-void installWindowEventLogger() {
-  static WindowEventLogger* logger = nullptr;
-  if (logger != nullptr || qGuiApp == nullptr) {
-    return;
-  }
-  logger = new WindowEventLogger();
-  qGuiApp->installEventFilter(logger);
-  QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, qGuiApp, [](Qt::ApplicationState state) {
-    qInfo("OVT: QtApp applicationState=%d", static_cast<int>(state));
-  });
-}
-
 void nativeCreateRootWindow(JNIEnv* /*env*/, jclass /*clazz*/, jobject root_view, jint x, jint y, jint width,
                             jint height) {
   const QJniObject view(root_view);
   const QRect pixels(x, y, width, height);
-  // Issue #1561: one line when the call arrives and one when the Qt thread runs it, to see a root window that is
-  // asked for but never made (a relaunch with two MainActivities in one process).
-  qInfo("OVT: QtView createRootWindow called for view %p, %dx%d px", static_cast<const void*>(root_view), width,
-        height);
   shell_bridge::runOnQtThread([view, pixels] {
-    installWindowEventLogger();
-    qInfo("OVT: QtView createRootWindow runs on the Qt thread");
     QWindow* parent = QWindow::fromWinId(reinterpret_cast<WId>(  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
         view.object()));
     if (parent == nullptr) {
-      qWarning("OVT: QtView createRootWindow: no QWindow for the view, no root window");
       return;
     }
     setGeometryFromPixels(parent, pixels);
     logGeometry("root window", parent, pixels);
     view.callMethod<void>("createWindow", "(J)V",
                           reinterpret_cast<jlong>(parent));  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-  });
-}
-
-// Issue #1583 diagnostics, not for merge: step 1 asks every QQuickWindow to render again, step 2 hides and shows them.
-void nativeRetry(JNIEnv* /*env*/, jclass /*clazz*/, jint step) {
-  shell_bridge::runOnQtThread([step] {
-    const QList<QWindow*> windows = QGuiApplication::allWindows();
-    for (QWindow* window : windows) {
-      auto* quick = qobject_cast<QQuickWindow*>(window);
-      if (quick == nullptr) {
-        continue;
-      }
-      qInfo("OVT: QtRetry step %d on QQuickWindow %p visible=%d exposed=%d", static_cast<int>(step),
-            static_cast<const void*>(quick), quick->isVisible() ? 1 : 0, quick->isExposed() ? 1 : 0);
-      if (step == 1) {
-        quick->update();
-        quick->requestUpdate();
-      } else {
-        quick->hide();
-        quick->show();
-      }
-    }
   });
 }
 
@@ -159,11 +85,6 @@ bool registerQtViewNatives() {
        reinterpret_cast<void*>(&nativeResizeWindow)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   }};
   QJniEnvironment env;
-  const std::array<JNINativeMethod, 1> retry_methods{{
-      {"retry", "(I)V", reinterpret_cast<void*>(&nativeRetry)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
-  }};
-  env.registerNativeMethods("org/qtproject/qt/android/OvtQtRetry", retry_methods.data(),
-                            static_cast<int>(retry_methods.size()));
   const bool ok =
       env.registerNativeMethods("org/qtproject/qt/android/QtView", methods.data(), static_cast<int>(methods.size()));
   if (!ok) {

@@ -98,22 +98,7 @@ public final class OvtQtResume {
         QtNative.ApplicationStateDetails d = QtNative.getStateDetails();
         android.app.Activity held = QtNative.activity();
         return "qtActivity=" + (held == null ? "null" : Integer.toHexString(System.identityHashCode(held)))
-            + " state=" + d.state + " started=" + d.isStarted + " nativeReady=" + d.nativePluginIntegrationReady
-            + " lostActions=" + lostActions();
-    }
-
-    /**
-     * Issue #1561 diagnostics: how many Qt actions (QtWindow.createSurface among them) wait in QtNative's queue for
-     * the application to be Active. -1 if the field is not readable. Read only, takes no lock.
-     */
-    private static int lostActions() {
-        try {
-            java.lang.reflect.Field f = QtNative.class.getDeclaredField("m_lostActions");
-            f.setAccessible(true);
-            return ((java.util.List<?>) f.get(null)).size();
-        } catch (ReflectiveOperationException | RuntimeException e) {
-            return -1;
-        }
+            + " state=" + d.state + " started=" + d.isStarted + " nativeReady=" + d.nativePluginIntegrationReady;
     }
 
     /** Logs every change of Qt's application state with {@code tag} (#1464). Call once per process, on the UI thread. */
