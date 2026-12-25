@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# The ovt-sidecar wheel (chapter 9 §9.7.5, WI-4.305): protocol helpers, the SidecarMetric base class and the metric
+# adapters that OVT runs as sidecar processes. Pure Python, separate from the `ovt` wheel (python/pyproject.toml),
+# so a research dependency (PyTorch for ColorVideoVDP) never becomes a dependency of OVT itself. Nothing here
+# publishes: uploading the wheel to an index is an owner decision.
+[build-system]
+requires = ["setuptools==75.6.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ovt-sidecar"
+version = "0.1.0"
+description = "Open Video Tools sidecar metrics: run research metrics such as ColorVideoVDP from OVT"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "GPL-3.0-or-later" }
+dependencies = ["numpy>=1.24"]
+
+[project.optional-dependencies]
+# ColorVideoVDP 0.5.8 (MIT). The adapter drives its frame loop one frame at a time, so it is pinned exactly: an
+# upgrade is checked with tests/test_protocol.py::test_cvvdp_sequence_jod_equals_cvvdp first.
+cvvdp = ["cvvdp==0.5.8"]
+test = ["pytest"]
+
+[tool.setuptools]
+packages = ["ovt_sidecar", "ovt_sidecar.cvvdp"]

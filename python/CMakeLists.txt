@@ -192,3 +192,25 @@ if(OVT_BUILD_TESTS)
   endif()
   unset(_ovt_no_py_model)
 endif()
+
+# ---- WI-4.305: the ovt-sidecar package (chapter 9 §9.7.5) -------------------------------------------------------
+# Pure Python, its own wheel (python/ovt_sidecar/pyproject.toml). The protocol round trip runs against a fake host
+# wherever POSIX shared memory exists; its ColorVideoVDP cases skip unless `pip install ./python/ovt_sidecar[cvvdp]`.
+if(OVT_BUILD_TESTS AND NOT ANDROID AND NOT WIN32)
+  find_package(Python3 3.9 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    execute_process(COMMAND "${Python3_EXECUTABLE}" -c "import pytest, numpy, _posixshmem"
+                    RESULT_VARIABLE _ovt_no_py_sidecar OUTPUT_QUIET ERROR_QUIET)
+  else()
+    set(_ovt_no_py_sidecar 1)
+  endif()
+  if(_ovt_no_py_sidecar EQUAL 0)
+    add_test(NAME python_sidecar_pytest COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider
+                                                "${CMAKE_CURRENT_SOURCE_DIR}/ovt_sidecar/tests")
+    set_tests_properties(python_sidecar_pytest PROPERTIES LABELS "fast;python" TIMEOUT 300 ENVIRONMENT
+                                                          "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/ovt_sidecar")
+  else()
+    message(STATUS "pytest or numpy missing for ${Python3_EXECUTABLE}: python_sidecar_pytest not registered")
+  endif()
+  unset(_ovt_no_py_sidecar)
+endif()
