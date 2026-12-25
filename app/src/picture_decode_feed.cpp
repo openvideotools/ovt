@@ -11,6 +11,7 @@
 #include <QLoggingCategory>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <span>
 #include <utility>
@@ -51,6 +52,10 @@ Q_LOGGING_CATEGORY(lcPictureStats, "ovt.picture.stats", QtWarningMsg)
 // ---- CoreFrameDecoder ---------------------------------------------------------------------------------------------
 
 CoreFrameDecoder::~CoreFrameDecoder() {
+  shut();
+  // This waits for a decode in progress. It cannot protect a thread still waiting on the mutex: none can exist here,
+  // because StreamSession::close() has already waited for every job of the session before its handles go.
+  const std::scoped_lock lock(decode_mutex_);  // a decode in progress on another thread finishes first
   ovt_decoder_close(decoder_);
 }
 
@@ -90,7 +95,32 @@ void CoreFrameDecoder::report_stats() {
   copy_ns_ = 0;
 }
 
+QString CoreFrameDecoder::decoder_id() const {
+  return decoder_ != nullptr ? QString::fromUtf8(ovt_decoder_id(decoder_)) : QString();
+}
+
 ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
+  out = nullptr;
+  std::unique_lock<std::timed_mutex> lock(decode_mutex_, std::defer_lock);
+  if (!lock.try_lock()) {
+    if (!serialised_.exchange(true)) {
+      qDebug("OVT: two feeds share one picture decoder, so their decodes take turns (#1576)");
+    }
+    while (!lock.try_lock_for(std::chrono::milliseconds(50))) {
+      if (closing_.load(std::memory_order_acquire)) {
+        error = QStringLiteral("the decoder is closing");
+        return OVT_E_CANCELLED;
+      }
+    }
+  }
+  if (closing_.load(std::memory_order_acquire)) {
+    error = QStringLiteral("the decoder is closing");
+    return OVT_E_CANCELLED;
+  }
+  return decode_unguarded(display_index, out, error);
+}
+
+ovt_status CoreFrameDecoder::decode_unguarded(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
   out = nullptr;
   if (decoder_ == nullptr) {
     // Hardware first (§11.3.2 Performance: the playback path is the HW decoder), else the software fallback.
@@ -98,7 +128,7 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
     if (stream_lock_) {
       lock = std::unique_lock<std::timed_mutex>(*stream_lock_);  // off the GUI thread: a blocking lock is fine
     }
-    if (const ovt_status status = ovt_decoder_open(stream_, 1, &decoder_); status != OVT_OK) {
+    if (const ovt_status status = ovt_decoder_open(stream_, prefer_hw_, &decoder_); status != OVT_OK) {
       decoder_ = nullptr;
       error = last_core_error();
       return status;
@@ -127,6 +157,7 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
     }
   }
   next_display_ = picture->id.display_index + 1;
+  last_hw_decoded_ = picture->hw_decoded;
   decode_ns_ += timer.nsecsElapsed();
   timer.restart();
   out = picture_frame_from(*picture);
@@ -256,6 +287,14 @@ void PictureDecodeFeed::set_file_id(const QString& id) {
   }
 }
 
+void PictureDecodeFeed::set_second_decoder(bool second) {
+  if (second_decoder_ != second) {
+    second_decoder_ = second;
+    update_source();
+    Q_EMIT bindingChanged();
+  }
+}
+
 void PictureDecodeFeed::update_source() {
   auto* streams = qobject_cast<StreamSessions*>(sessions_);
   StreamSession* session = nullptr;
@@ -265,7 +304,7 @@ void PictureDecodeFeed::update_source() {
   if (session == nullptr) {
     setSource(nullptr, QString());
   } else {
-    setSource(session->decoder(), session->owner(), session->index());
+    setSource(second_decoder_ ? session->second_decoder() : session->decoder(), session->owner(), session->index());
   }
 }
 
