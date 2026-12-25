@@ -44,6 +44,9 @@ add_executable(
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_fb_reflection.cpp
+  models/test_stream_summary.cpp
+  ../src/models/stream_summary.cpp
+  ../src/models/stream_summary_model.cpp
   models/test_selection_info_model.cpp
   ../src/models/selection_info_model.cpp
   models/test_block_grid_model.cpp
