@@ -24,8 +24,8 @@ OVT_COMPARE_A=<A> OVT_COMPARE_B=<B or self> OVT_COMPARE_SECONDS=10 OVT_COMPARE_M
 - Decoders: hardware in every run (`ffmpeg:h264_videotoolbox` for A, `ffmpeg:hevc_videotoolbox` for B in case i)
 - Load: not idle. Three CI runner jobs ran before, during and after all four runs; the load average was about 40
   (1 minute), which makes the pass stronger, not weaker.
-- A: a generated 12 s 1080p30 H.264 clip with B-frames (`ffmpeg -f lavfi -i "testsrc2=size=1920x1080:rate=30,format=yuv420p" -t 12 -c:v libx264 -preset medium -crf 20 -bf 3 -g 60 -movflags +faststart`),
-  because the only H.264 1080p corpus clip, `syn_h264_gop60_1080p`, is 9.93 s.
+- A: a generated 12 s 1080p30 H.264 clip with B-frames (command below), because the only H.264 1080p corpus clip,
+  `syn_h264_gop60_1080p`, is 9.93 s.
 - B (i): corpus `syn_h265_gop60_1080p.mp4`, a long-GOP HEVC clip. B (ii): A's own file (the session's second decoder).
 
 | Case | Mode | Without B | With B |
@@ -34,6 +34,13 @@ OVT_COMPARE_A=<A> OVT_COMPARE_B=<B or self> OVT_COMPARE_SECONDS=10 OVT_COMPARE_M
 | (i) long-GOP HEVC B | 5 Difference | 299 presented, 0 dropped | 299 presented, 0 dropped, B max lag 2 frames |
 | (ii) B = A's own file | 1 Side by side | 299 presented, 0 dropped | 299 presented, 0 dropped, B max lag 1 frame |
 | (ii) B = A's own file | 5 Difference | 299 presented, 0 dropped | 299 presented, 0 dropped, B max lag 1 frame |
+
+A was made with:
+
+```console
+ffmpeg -f lavfi -i "testsrc2=size=1920x1080:rate=30,format=yuv420p" -t 12 \
+  -c:v libx264 -preset medium -crf 20 -bf 3 -g 60 -movflags +faststart a.mp4
+```
 
 In every run B held frame 299 at the stop (mean lag 1.0 frames) and the pair was exact after the stop. A's dropped
 count with B (0) is not higher than without B (0): the criterion is met.
