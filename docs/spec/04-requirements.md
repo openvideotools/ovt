@@ -365,7 +365,7 @@
 **FR-PLN-005** (Phase 2) — The picture region MUST display any `PlaneStage` present in the current `FrameAnalysis` (`Reconstruction`, `Prediction`, `Residual`, `PreDeblock`, `PreSaoOrCdef`, `PreLoopRestoration`) with the same plane modes, where `Residual` is shown with a signed-to-unsigned offset of `1 << (bit_depth − 1)` and a user gain of 1–16×.
 - Acceptance: Given `corpus/syn_h265_gop60_1080p` at frame 1, when the tester selects stage `Residual` and plane `Y` with gain 4, then the pixel (0, 0) grey equals `clamp(512 + 4 * residual_Y[0][0], 0, 1023)` for `bit_depth = 10` (`ui-test:ResidualStageView`).
 
-**FR-PLN-006** (Phase 1) — The picture region MUST provide a per-plane histogram (256 or 1024/4096 bins per bit depth) of the visible region of the current plane, updated within 100 ms after a pan/zoom or frame change, with limited-range markers at `16 << (bd−8)` and `235 << (bd−8)` (luma) / `240 << (bd−8)` (chroma).
+**FR-PLN-006** (Phase 1) — The picture region MUST provide a per-plane histogram (256 or 1024/4096 bins per bit depth) of the visible region of the current plane, updated within 100 ms after a pan/zoom or frame change, with limited-range markers at `16 << (bd−8)` and `235 << (bd−8)` (luma) / `240 << (bd−8)` (chroma); for a full-range picture the markers are 0 and 2^bd − 1 (#1369). The markers follow the effective range of the shown picture, including a colour override (FR-HDR-005).
 - Acceptance: Given `corpus/syn_h265_main10_pq_hdr`, when the Histogram panel is open and `ovt dump --frames 1 --histogram y --format json` runs, then the 1024 bin counts are equal for the full frame at fit zoom.
 
 **FR-PLN-007** (Phase 2) — The picture region MUST support the compare modes of chapter 10 §10.2.4 between surface slots A and B (`VideoSurface::set_compare`): `Single`, `SideBySide`, `Split` (`H`/`V`, draggable divider), `Overlay`, `Difference` (|A−B| with gain 1–64× via `[`/`]`, optional per-plane selection and false-colour mapping) and `Flicker`; `C`/`Shift+C` cycle the mode and `X` swaps A and B (chapter 11 §11.4.3).
@@ -392,7 +392,7 @@
 
 **Rationale.** The owner's one-sentence goal requires "correct HDR (PQ and HLG) display"; commitment B8 and matrix rows 33–35 (chapter 3). ADR-005 fixes libplacebo for the colour pipeline, ADR-014 the Android output path, and chapter 0 §0.5.6 the `ovt_ColorDescription` shared by decode, metrics and render. Appendix B.4 supplies the platform facts used in the acceptance lines.
 
-**FR-HDR-001** (Phase 1) — OVT MUST derive one `ovt_ColorDescription` per stream by precedence: (1) bitstream VUI/`color_config` (`colour_primaries`, `transfer_characteristics`, `matrix_coeffs`, `video_full_range_flag`, `chroma_sample_loc_type_*` per H.264 §E.2.1, H.265 §E.3.1, AV1 §6.4.2), (2) container `colr` (`nclx`) when the bitstream signals unspecified (code 2), (3) a user override; and MUST attach static metadata from MDCV/CLL SEI or AV1 metadata OBUs, falling back to `mdcv`/`clli` boxes.
+**FR-HDR-001** (Phase 1) — OVT MUST derive one `ovt_ColorDescription` per stream by precedence: (1) bitstream VUI/`color_config` (`colour_primaries`, `transfer_characteristics`, `matrix_coeffs`, `video_full_range_flag`, `chroma_sample_loc_type_*` per H.264 §E.2.1, H.265 §E.3.1, AV1 §6.4.2), (2) container `colr` (`nclx`) when the bitstream signals unspecified (code 2), (3) a user override, which is a display-time override applied by the app (WI-1.472a) and is never part of the `ovt_ColorDescription` that the core reports or that any CLI output carries; and MUST attach static metadata from MDCV/CLL SEI or AV1 metadata OBUs, falling back to `mdcv`/`clli` boxes.
 - Acceptance: Given `corpus/syn_h265_pq_sei_only`, `corpus/syn_h265_pq_colr_only` and `corpus/syn_av1_hlg_metadata`, when `ovt probe --color --format json` runs, then `transfer` is 16, 16, 18 respectively and `max_cll`/`mdcv_max_luminance` equal `tests/corpora/hdr_expected.json`.
 
 **FR-HDR-002** (Phase 1) — The HDR panel MUST display: primaries, transfer, matrix, range, chroma siting (names and H.273 codes), MDCV primaries and white point as CIE xy (converted from 0.00002 units), MDCV min/max luminance in cd/m², MaxCLL/MaxFALL, presence and version of HDR10+ (ST 2094-40 `application_version`, number of windows), presence of Dolby Vision RPU (`dvcC`/`dvvC` profile and level, or NAL type 62 for HEVC) with the note "RPU displayed, DV reshaping to PQ via libplacebo, no licensed DV display mapping", and per-frame HDR10+ values when present.
@@ -405,7 +405,7 @@
 - Acceptance: Given `corpus/syn_h265_pq_4000nit` on an SDR display, when the tester switches tone mapping from `BT2390` to `Clip` with `clip_nits = 1000`, then all samples above 1000 nits render as white (`R=G=B=255`) in the grab and the status bar reads `TM: Clip 1000 nit`.
 
 **FR-HDR-005** (Phase 1) — The user MUST be able to override matrix (BT.601/BT.709/BT.2020-NCL), range (limited/full), primaries and transfer for display and the override MUST apply to the picture region, the plane views and the measurement functions without re-decoding.
-- Acceptance: Given `corpus/syn_h265_vui_unspecified` (VUI absent, content BT.709 limited), when the tester sets range to `Full`, then the grab's black level at (0, 0) changes from `16/255`-equivalent to `0` and `ovt dump --range full --png` produces the same image.
+- Acceptance: Given `corpus/syn_h265_vui_unspecified` (VUI absent, content BT.709 limited), when the tester sets range to `Full`, then the grab's black level at (0, 0) changes from `0` to the `16/255` equivalent (limited-range code 16 renders as black by default; Full lifts it) and `ovt dump --range full --png` produces the same image (#1369, Reviewer D comment 7994681264).
 
 **FR-HDR-006** (Phase 3 — CPU measurement path of `ovt hdr --measure`, WI-3.532; the GPU `measure()` texture and the live HDR-panel read-out are phase 4, WI-4.452; re-phased, see chapter 17 §17.4 OI-15) — `VideoSurface::measure()` MUST compute per frame in linear light: MaxCLL (max over samples of max(R,G,B) in cd/m²), FALL (mean of max(R,G,B)), the 99.99th percentile luminance, and MUST accumulate MaxFALL over the frames viewed, using the PQ EOTF (ST 2084) or HLG inverse OETF + OOTF, with the result shown in the HDR panel and exported by `ovt hdr --measure` (chapter 12 §12.2.11).
 - Acceptance: Given `corpus/syn_h265_main10_pq_hdr`, when `ovt hdr --measure --frames 0 -f json` runs, then `max_cll_measured` is 1000 ± 1 and `measures[0].fall_nits` equals the analytically computed ramp mean ± 1 cd/m².
@@ -635,7 +635,7 @@
 
 **Rationale.** UX-11 (same engine for GUI and CLI) and persona commitments A10 and B7; chapter 3 row 53. ADR-003 fixes that the CLI is a thin front-end over `libovt-core`; ADR-010 fixes FlatBuffers/JSON as output. These requirements fix the subcommand grammar, output stability, exit codes and locale independence so that the CLI is scriptable from CI pipelines.
 
-**FR-CLI-001** (Phase 1) — The `ovt` executable MUST implement exactly the subcommands of chapter 12 §12.2.0: `info`, `probe`, `syntax`, `index`, `frames`, `dump`, `extract`, `cache`, `completion`, `render` in phase 1; `analyze`, `plugins`, `stats` in phase 2; `metrics`, `bdrate`, `hdr`, `compare`, `scenes`, `models` in phase 3; `verify`, `doctor`, `hrd` in phase 4 (aliases `decode` = `dump`, `units` = `syntax --list`), with kebab-case flags and `--help` for each subcommand generated from one declarative table per command in `cli/src/cmd/<name>.cpp`.
+**FR-CLI-001** (Phase 1) — The `ovt` executable MUST implement exactly the subcommands of chapter 12 §12.2.0: `info`, `probe`, `syntax`, `index`, `frames`, `dump`, `extract`, `cache`, `completion` in phase 1; `analyze`, `plugins`, `stats` in phase 2; `metrics`, `bdrate`, `hdr`, `compare`, `scenes`, `models` in phase 3; `verify`, `doctor`, `hrd`, `render` (WI-4.457, #1369) in phase 4 (aliases `decode` = `dump`, `units` = `syntax --list`), with kebab-case flags and `--help` for each subcommand generated from one declarative table per command in `cli/src/cmd/<name>.cpp`.
 - Acceptance: Given a build, when `ovt --help` runs, then it lists exactly the subcommands of the current phase and `ovt <sub> --help` exits 0 for each.
 
 **FR-CLI-002** (Phase 1) — Every subcommand MUST support `--format {text,json,fb,csv,…}` (chapter 12 §12.1.2; `--format json`, `--text` and `--flatbuffers` are aliases; `--pretty`/`--compact` select JSON layout), and `--output <path>` (`-o`, default stdout), and the JSON MUST validate against the published JSON Schemas in `docs/spec/schemas/*.schema.json`, which are generated from the FlatBuffers schemas by `tools/fbs_to_jsonschema.py`.
@@ -668,7 +668,7 @@
 **FR-CLI-011** (Phase 1) — The CLI MUST handle SIGINT by cancelling the running `ovt_Job`, flushing partial output when `--partial-ok` is set, and exiting with code 7 (CANCELLED) within 200 ms.
 - Acceptance: Given `ovt index corpus/syn_h264_1h_1080p --format json -o out.json`, when SIGINT is sent after 500 ms, then the process exits with 7 within 200 ms and `out.json` is absent (or valid partial JSON with `--partial-ok`).
 
-**FR-CLI-012** (Phase 1) — Reading from stdin (`ovt probe -`, `ovt index -`) MUST be supported for Annex B, OBU and Y4M inputs by spooling to a temporary file when the input is not seekable, and `--raw-format WxH:pix_fmt[:fps]` (chapter 12 §12.1.5, D21) MUST be accepted for headerless YUV from stdin.
+**FR-CLI-012** (Phase 1) — Reading from stdin (`ovt probe -`, `ovt index -`) MUST be supported for Annex B, OBU, IVF and Y4M inputs: `-` as an input is always copied to a private temporary file under `<cache-dir>/spool` (the system temporary directory when that cannot be created); the copy is removed when the command ends, the analysis cache is not used for it (as with `--no-cache`), and output names the input `-` (WI-1.516, #1369). `--raw-format WxH:pix_fmt[:fps]` (chapter 12 §12.1.5, D21) MUST be accepted for headerless YUV, from a file and from stdin (WI-1.516b).
 - Acceptance: Given `cat corpus/syn_h265_gop60_1080p | ovt index - --summary`, when it runs, then the summary equals `ovt index corpus/syn_h265_gop60_1080p --summary`.
 
 **FR-CLI-013** (Phase 1) — `ovt extract <file>` MUST implement FR-SYN-018 with the options of chapter 12 §12.2.7: `--units <sel>` (exactly these units), `--frames <sel>` (these frames plus, with `--min-cvs`, default on, the parameter sets and decode chain from the preceding RAP; `--no-min-cvs` copies only the frames' own units), `--raps` (every RAP picture with its parameter sets), `--to annexb|obu|ivf` (output framing) and `-o <path>`; the selector grammar is that of chapter 12 §12.1.2 `--frames`. (The earlier spellings `--unit` and `--frame` survive only as aliases in chapter 12 §12.2.0; `--format <annexb|obu|ivf>` does not, #1215.)
@@ -700,7 +700,7 @@
 **FR-CLI-105** (Phase 1) — All logs and progress MUST go to stderr; stdout carries only the result.
 - Acceptance: Given `ovt index f --log-level trace --progress 2>/dev/null`, when it runs, then stdout is valid JSON.
 
-**FR-CLI-106** (Phase 1) — `ovt` MUST accept `-` as an input path meaning stdin for formats that do not require random access (Annex B, OBU, IVF, Y4M); for ISOBMFF input from stdin it MUST spool to a temporary file under `--cache-dir` and continue.
+**FR-CLI-106** (Phase 1) — `ovt` MUST accept `-` as an input path meaning stdin for every format it reads (Annex B, OBU, IVF, Y4M, ISOBMFF and the other containers); the input is always spooled to a private temporary file under `<cache-dir>/spool` and the command continues on the copy (WI-1.516, #1369).
 - Acceptance: Given `cat a.h264 | ovt syntax -`, when it runs, then the output equals `ovt syntax a.h264`.
 
 **FR-CLI-107** (Phase 1) — `ovt` MUST be usable without a display server, GPU or Qt (no Qt dependency in `cli/`; `OVT_BUILD_CLI` independent of `OVT_BUILD_GUI`, chapter 13 §13.2.2).
@@ -1086,7 +1086,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GEN | FR-GEN-007 | 1 | must | WI-0.557, WI-2.150 |
 | GEN | FR-GEN-008 | 0 | must | WI-0.001, WI-0.030, WI-0.036 |
 | GEN | FR-GEN-009 | 1 | must | WI-0.085, WI-1.510 |
-| GEN | FR-GEN-010 | 1 | must | WI-0.000 |
+| GEN | FR-GEN-010 | 1 | must | WI-0.000, WI-1.515 |
 | GEN | FR-GEN-011 | 1 | must | WI-1.100, WI-1.204 |
 | GEN | FR-GEN-012 | 4 | must | WI-4.599 |
 | GEN | FR-GEN-101 | 0 | must | WI-0.006 |
@@ -1121,7 +1121,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CNT | FR-CNT-104 | 1 | must | WI-1.234 |
 | CNT | FR-CNT-105 | 1 | must | WI-1.229 |
 | CNT | FR-CNT-106 | 1 | must | WI-1.238 |
-| SYN | FR-SYN-001 | 0 | must | WI-1.102, WI-1.570 |
+| SYN | FR-SYN-001 | 0 | must | WI-1.102, WI-1.570, WI-1.513 |
 | SYN | FR-SYN-002 | 1 | must | WI-1.102, WI-1.103 |
 | SYN | FR-SYN-003 | 1 | must | WI-1.104 |
 | SYN | FR-SYN-004 | 1 | must | WI-1.108, WI-1.109, WI-1.110 |
@@ -1136,7 +1136,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | SYN | FR-SYN-013 | 1 | must | WI-1.102, WI-1.106, WI-0.086 |
 | SYN | FR-SYN-014 | 1 | must | WI-1.130, WI-1.458 |
 | SYN | FR-SYN-015 | 1 | must | WI-1.457, WI-1.459 |
-| SYN | FR-SYN-016 | 1 | must | WI-0.560, WI-1.125 |
+| SYN | FR-SYN-016 | 1 | must | WI-0.560, WI-1.125, WI-1.125b, WI-1.125c |
 | SYN | FR-SYN-017 | 2 | should | WI-1.457 |
 | SYN | FR-SYN-018 | 1 | must | WI-1.508, WI-1.508b |
 | SYN | FR-SYN-019 | 4 | nice | WI-4.109, WI-4.543 |
@@ -1149,7 +1149,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | DEC | FR-DEC-006 | 1 | must | WI-2.171, WI-2.171d |
 | DEC | FR-DEC-007 | 1 | must | WI-1.574, WI-2.171, WI-2.171b, WI-2.171c |
 | DEC | FR-DEC-008 | 1 | must | WI-1.507, WI-1.507b, WI-1.507c, WI-1.507d, WI-2.171, WI-2.171c |
-| DEC | FR-DEC-009 | 1 | must | WI-1.455, WI-1.456 |
+| DEC | FR-DEC-009 | 1 | must | WI-1.469, WI-1.470 |
 | DEC | FR-DEC-010 | 2 | should | WI-2.151, WI-2.152 |
 | DEC | FR-DEC-011 | 2 | must | WI-1.121, WI-2.484 |
 | DEC | FR-DEC-012 | 4 | must | WI-4.104, WI-4.105, WI-4.106, WI-4.106b, WI-4.106c |
@@ -1180,22 +1180,22 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-023 | 2 | should | WI-2.166, WI-2.483 |
 | BLK | FR-BLK-024 | 2 | should | WI-0.089, WI-2.521 |
 | PLN | FR-PLN-001 | 1 | must | WI-1.408 |
-| PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-2.435, WI-A.407 |
+| PLN | FR-PLN-002 | 1 | must | WI-1.401, WI-1.474, WI-2.435, WI-A.407 |
 | PLN | FR-PLN-003 | 1 | must | WI-1.409, WI-2.433, WI-2.433b |
-| PLN | FR-PLN-004 | 1 | must | WI-1.456 |
+| PLN | FR-PLN-004 | 1 | must | WI-1.475 |
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
-| PLN | FR-PLN-006 | 1 | must | WI-1.456, WI-4.452 |
+| PLN | FR-PLN-006 | 1 | must | WI-1.471, WI-1.471b, WI-4.452 |
 | PLN | FR-PLN-007 | 2 | must | WI-1.410 |
 | PLN | FR-PLN-008 | 1 | must | WI-1.229, WI-1.454 |
 | PLN | FR-PLN-009 | 3 | must | WI-2.486, WI-3.308 |
 | PLN | FR-PLN-010 | 1 | must | WI-1.412 |
 | PLN | FR-PLN-101 | 1 | must | WI-1.403, WI-1.575 |
 | PLN | FR-PLN-102 | 4 | nice | **GAP** (deferred, OI-08) |
-| HDR | FR-HDR-001 | 1 | must | WI-1.223, WI-1.402, WI-2.172 |
-| HDR | FR-HDR-002 | 1 | must | WI-1.462 |
+| HDR | FR-HDR-001 | 1 | must | WI-1.223, WI-1.402, WI-2.172, WI-1.240a, WI-1.472a |
+| HDR | FR-HDR-002 | 1 | must | WI-1.462, WI-1.240a, WI-1.240b, WI-1.514 |
 | HDR | FR-HDR-003 | 1 | must | WI-1.403, WI-1.406, WI-4.450, WI-A.401 |
-| HDR | FR-HDR-004 | 1 | must | WI-1.403 |
-| HDR | FR-HDR-005 | 1 | must | WI-1.402, WI-1.462 |
+| HDR | FR-HDR-004 | 1 | must | WI-1.403, WI-1.474 |
+| HDR | FR-HDR-005 | 1 | must | WI-1.472a |
 | HDR | FR-HDR-006 | 3 | should | WI-3.532, WI-3.532b, WI-4.452, WI-4.457 |
 | HDR | FR-HDR-007 | 1 | must | WI-1.456, WI-1.463, WI-1.463b, WI-1.468 |
 | HDR | FR-HDR-008 | 1 | must | WI-1.403 |
@@ -1224,18 +1224,18 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | VQ | FR-VQ-016 | 3 | must | WI-3.451 |
 | VQ | FR-VQ-017 | 3 | should | WI-3.313 |
 | VQ | FR-VQ-018 | 3 | should | WI-3.452 |
-| VQ | FR-VQ-019 | 4 | nice | WI-4.304, WI-4.306 |
+| VQ | FR-VQ-019 | 4 | nice | WI-4.304, WI-4.304b, WI-4.306 |
 | VQ | FR-VQ-020 | 4 | nice | WI-4.300, WI-4.303 |
 | VQ | FR-VQ-021 | 4 | nice | WI-3.311 |
 | VQ | FR-VQ-022 | 3 | should | WI-3.316, WI-3.451 |
 | VQ | FR-VQ-023 | 3 | should | WI-3.308 |
 | VQ | FR-VQ-024 | 3 | should | WI-3.301, WI-3.302 |
 | VQ | FR-VQ-101 | 4 | nice | WI-4.308 |
-| GUI | FR-GUI-001 | 1 | must | WI-1.450, WI-1.451 |
+| GUI | FR-GUI-001 | 1 | must | WI-1.450, WI-1.451, WI-1.471, WI-1.471b |
 | GUI | FR-GUI-002 | 1 | must | WI-1.450, WI-1.451 |
 | GUI | FR-GUI-003 | 1 | must | WI-1.455 |
 | GUI | FR-GUI-004 | 1 | must | WI-1.452, WI-1.455 |
-| GUI | FR-GUI-005 | 1 | must | WI-1.455 |
+| GUI | FR-GUI-005 | 1 | must | WI-1.455, WI-1.469 |
 | GUI | FR-GUI-006 | 1 | must | WI-1.466 |
 | GUI | FR-GUI-007 | 1 | must | WI-1.409, WI-1.456 |
 | GUI | FR-GUI-008 | 2 | must | WI-1.466 |
@@ -1244,18 +1244,18 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-011 | 2 | should | WI-1.452, WI-2.482, WI-2.482b |
 | GUI | FR-GUI-012 | 1 | must | WI-1.453, WI-1.457 |
 | GUI | FR-GUI-013 | 1 | must | WI-1.457, WI-1.460 |
-| GUI | FR-GUI-014 | 1 | must | WI-1.458 |
-| GUI | FR-GUI-015 | 1 | must | WI-1.460, WI-1.460b, WI-1.460c, WI-1.460d |
-| GUI | FR-GUI-016 | 1 | must | WI-1.462 |
+| GUI | FR-GUI-014 | 1 | must | WI-1.458, WI-1.469 |
+| GUI | FR-GUI-015 | 1 | must | WI-1.460, WI-1.460b, WI-1.460c, WI-1.460d, WI-1.460e |
+| GUI | FR-GUI-016 | 1 | must | WI-1.462, WI-1.240b |
 | GUI | FR-GUI-017 | 2 | must | WI-1.455 |
 | GUI | FR-GUI-018 | 2 | must | WI-2.484 |
 | GUI | FR-GUI-019 | 2 | should | WI-2.439, WI-2.481 |
 | GUI | FR-GUI-020 | 1 | must | WI-1.455, WI-2.439 |
 | GUI | FR-GUI-021 | 2 | should | WI-2.489, WI-2.489b, WI-1.577 |
 | GUI | FR-GUI-022 | 1 | must | WI-1.453 |
-| GUI | FR-GUI-023 | 1 | must | WI-1.450, WI-1.466 |
+| GUI | FR-GUI-023 | 1 | must | WI-1.476 |
 | GUI | FR-GUI-024 | 1 | must | WI-1.466, WI-A.453 |
-| GUI | FR-GUI-025 | 1 | must | WI-1.450 |
+| GUI | FR-GUI-025 | 1 | must | WI-1.450, WI-1.472b |
 | GUI | FR-GUI-026 | 1 | must | WI-1.453, WI-1.467 |
 | GUI | FR-GUI-027 | 1 | must | WI-1.454, WI-2.490 |
 | GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.524, WI-2.524b, WI-3.450 |
@@ -1277,7 +1277,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-009 | 3 | must | WI-3.530 |
 | CLI | FR-CLI-010 | 1 | must | WI-1.500 |
 | CLI | FR-CLI-011 | 1 | must | WI-1.500, WI-1.512 |
-| CLI | FR-CLI-012 | 1 | must | WI-1.500 |
+| CLI | FR-CLI-012 | 1 | must | WI-1.516, WI-1.516b |
 | CLI | FR-CLI-013 | 1 | must | WI-1.508, WI-1.508b |
 | CLI | FR-CLI-014 | 4 | nice | WI-4.543 |
 | CLI | FR-CLI-015 | 1 | must | WI-1.500 |
@@ -1287,16 +1287,16 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CLI | FR-CLI-103 | 1 | must | WI-1.500 |
 | CLI | FR-CLI-104 | 1 | must | WI-1.510 |
 | CLI | FR-CLI-105 | 1 | must | WI-1.500 |
-| CLI | FR-CLI-106 | 1 | must | WI-1.500 |
+| CLI | FR-CLI-106 | 1 | must | WI-1.516 |
 | CLI | FR-CLI-107 | 1 | must | WI-1.500 |
 | CLI | FR-CLI-108 | 1 | must | WI-0.034, WI-1.500 |
 | CLI | FR-CLI-109 | 1 | must | WI-1.500 |
 | API | FR-API-001 | 1 | must | WI-1.511, WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
-| API | FR-API-002 | 1 | must | WI-1.511, WI-1.511b, WI-4.541, WI-4.541b |
+| API | FR-API-002 | 1 | must | WI-1.511, WI-1.511b, WI-1.125c, WI-1.513, WI-1.514, WI-4.541, WI-4.541b |
 | API | FR-API-003 | 1 | must | WI-1.511 |
 | API | FR-API-004 | 1 | must | WI-1.512, WI-4.542 |
 | API | FR-API-005 | 1 | must | WI-1.511, WI-1.511b |
-| API | FR-API-006 | 1 | must | WI-1.512 |
+| API | FR-API-006 | 1 | must | WI-1.512, WI-1.513 |
 | API | FR-API-007 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c, WI-4.542 |
 | API | FR-API-008 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | API | FR-API-009 | 1 | must | WI-1.511, WI-2.520, WI-2.520b |
@@ -1341,7 +1341,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | LNX | FR-LNX-005 | 1 | must | WI-0.070, WI-0.072 |
 | LNX | FR-LNX-006 | 1 | must | WI-0.073, WI-1.405 |
 | LNX | FR-LNX-007 | 1 | must | WI-1.500 |
-| NFR | NFR-001 | 1 | must | WI-0.560, WI-1.125 |
+| NFR | NFR-001 | 1 | must | WI-0.560, WI-1.125, WI-1.125b |
 | NFR | NFR-002 | 1 | must | WI-0.560, WI-2.171, WI-2.171d |
 | NFR | NFR-003 | 2 | should | WI-2.438 |
 | NFR | NFR-004 | 2 | should | WI-0.560, WI-2.151 |
@@ -1360,7 +1360,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | NFR | NFR-017 | 1 | must | WI-0.085, WI-1.510 |
 | NFR | NFR-018 | 3 | should | WI-3.310, WI-3.590 |
 | NFR | NFR-019 | 0 | must | WI-0.001, WI-0.061 |
-| NFR | NFR-020 | 4 | nice | WI-4.304 |
+| NFR | NFR-020 | 4 | nice | WI-4.304, WI-4.304b |
 | NFR | NFR-021 | 1 | must | WI-1.450, WI-3.315, WI-4.210 |
 | NFR | NFR-022 | 1 | must | WI-0.002, WI-0.010 |
 | NFR | NFR-023 | 1 | must | WI-1.466, WI-2.439 |
