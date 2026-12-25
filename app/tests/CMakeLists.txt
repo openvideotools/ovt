@@ -173,9 +173,12 @@ endif()
 ovt_set_license(ovt_tests_app_models "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_models)
 # OVT_PLUGIN_PATH: the [needs-corpus] cases of the Statistics panel and the file-open chain analyse real frames with the
-# plugins built into this tree (plugins/lib), as the Mini run of WI-2.485 needed.
-ovt_catch_discover_tests(ovt_tests_app_models EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
-                         "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib")
+# plugins built into this tree (plugins/lib), as the Mini run of WI-2.485 needed. OVT_CACHE_DIR: the analyses these
+# tests open use a cache folder of the build tree, not the runner user's cache (#1539: the Mini keeps that one).
+ovt_catch_discover_tests(
+  ovt_tests_app_models EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
+  "OVT_PLUGIN_PATH=path_list_append:${PROJECT_BINARY_DIR}/plugins/lib"
+  "OVT_CACHE_DIR=set:${CMAKE_CURRENT_BINARY_DIR}/ovt_test_cache")
 
 # ---- Test IPC (WI-1.465): the command dispatch and the socket server against a small QML scene -----------------
 # Only with OVT_ENABLE_TEST_IPC (app/CMakeLists.txt). Its own executable: it needs a QGuiApplication on the offscreen platform, the model tests a QCoreApplication.
