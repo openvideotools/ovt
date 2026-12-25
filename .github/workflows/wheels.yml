@@ -51,6 +51,8 @@ on:
       # core's third-party and link setup: a new dependency or link item can break only the static-runtime wheel
       # (#1217's zimg -lstdc++). Module CMakeLists under core/src/ are left out; the configure guard of
       # cmake/OvtCxxRuntime.cmake covers their link items in every CI job.
+      # Sources under core/src/ are left out too, so a libc call newer than manylinux_2_28's glibc (#1400's
+      # posix_spawn_file_actions_addchdir_np) fails only main's run: a PR that may add one touches this file.
       - vcpkg.json
       - vcpkg-configuration.json
       - CMakeLists.txt
