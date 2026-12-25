@@ -402,7 +402,7 @@ std::string handler_of(const fb::TrackInfo& t) {
     case fb::HandlerType::Audio:
       return "soun";
     default:
-      return "";
+      return "data";  // an MPEG-TS PID of another or unknown stream_type (#1554)
   }
 }
 
