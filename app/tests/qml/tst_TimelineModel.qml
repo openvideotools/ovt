@@ -130,4 +130,33 @@ TestCase {
             reordered += index.decodeIndexAt(p) !== p ? 1 : 0
         verify(reordered > 0)
     }
+
+    // #1548 review G3: per-frame values at the tail. gop60 (synthetic_index.h): a RAP (I, 60000 + i bytes) every 60
+    // frames, P frames of 900 + (i × 37) mod 400 bytes between. Each RAP in view has exactly one GOP marker over it,
+    // and the hover text gives each frame's own type and size.
+    function test_atTheTailEachFrameShowsItsOwnSizeTypeAndRap() {
+        const panel = createPanel()
+        const chart = panel.chart
+        zoomToTail(chart, 300)
+        const first = Math.ceil(chart.viewFirst)
+        const end = Math.min(100000, Math.floor(chart.viewFirst + chart.viewCount))
+        let raps = []
+        for (let p = first; p < end; ++p) {
+            if (p % 60 === 0)
+                raps.push(p)
+        }
+        verify(raps.length >= 4, "RAPs in view: " + raps.length)
+        compare(chart.gopMarkers.length, raps.length)
+        for (let m = 0; m < chart.gopMarkers.length; ++m) {
+            compare(chart.positionAt(chart.gopMarkers[m].x), raps[m], "marker " + m)
+            compare(chart.gopMarkers[m].label, "I")
+        }
+        for (let p = end - 130; p < end; ++p) {
+            const tip = chart.frameTooltip(p)
+            const rap = p % 60 === 0
+            const size = rap ? 60000 + p : 900 + (p * 37) % 400
+            verify(tip.indexOf("#" + index.displayIndexOf(p) + "/#" + p + " · ") === 0, tip)
+            verify(tip.indexOf(" · " + (rap ? "I" : "P") + " · " + size + " B · ") > 0, "frame " + p + ": " + tip)
+        }
+    }
 }

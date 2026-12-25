@@ -30,6 +30,11 @@ FocusScope {
     Accessible.name: "Hex"
 
     readonly property real rowHeight: 18
+    // #1547: Qt 6.8's TableView never returns from positioning a row whose y is past 2^31 px (about 1.9 GB at 16 bytes
+    // and 18 px a row), and a large scroll past it walks every row. The view neither positions nor scrolls beyond
+    // this until the panel is redesigned; the bytes past it stay readable through the model, Find and Go to's text.
+    readonly property real maxContentY: Math.max(0, 2147483647 - 2 * rowHeight - table.height)
+    property string limitText: ""
     readonly property var columnWidths: [78, 22, 22, 22, 22, 22, 22, 22, 22, 28, 22, 22, 22, 22, 22, 22, 22, 150]
     readonly property color gold: "#FFD700"
     // §11.3.5: #1E88E5 at 12 % / 8 %, the prefix darker; boxes use the same scheme with darker headers.
@@ -54,10 +59,18 @@ FocusScope {
         onModelAboutToBeReset: table.contentY = 0
 
         onRevealRequested: function (row) {
+            // A row past the positioning limit stays where it is and the status line says why (#1547).
+            if (row * panel.rowHeight > panel.maxContentY) {
+                panel.limitText = qsTr("Offset %1 is beyond what the Hex view can scroll to yet (about 1.9 GB, #1547)")
+                                      .arg(hex.offsetText(hex.offsetOfRow(row)))
+                return
+            }
+            panel.limitText = ""
             // Keep the row in view, centred when it was off screen.
             if (row < table.topRow || row > table.bottomRow)
                 table.positionViewAtRow(Math.max(0, row - 2), Qt.AlignTop)
         }
+        onSourceChanged: panel.limitText = ""
     }
 
     Connections {
@@ -157,6 +170,14 @@ FocusScope {
                 text: panel.status()
                 color: OvtStyle.textMuted
             }
+            Label {
+                objectName: "hexLimitStatus"
+                visible: panel.limitText !== ""
+                text: panel.limitText
+                color: OvtStyle.error
+                elide: Text.ElideRight
+                Layout.maximumWidth: 420
+            }
             Item {
                 Layout.fillWidth: true
             }
@@ -202,6 +223,12 @@ FocusScope {
             }
 
             property real anchorOffset: -1
+
+            // #1547: the scroll stops at the positioning limit (see maxContentY).
+            onContentYChanged: {
+                if (contentY > panel.maxContentY)
+                    contentY = panel.maxContentY
+            }
 
             // F3 / Shift+F3 are panel-local here (§11.4.3 precedence) and window-global (Motion vectors) elsewhere: the
             // table claims them so that the window shortcut does not fire while it has focus.

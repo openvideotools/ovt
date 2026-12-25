@@ -52,9 +52,26 @@ TestCase {
         tryVerify(function () { return panel.table.rows === 0 })
     }
 
-    // The bytes of the generated source (Setup::openGeneratedHex): (offset × 7 + 3) mod 256.
+    // The bytes of the generated source (Setup::openGeneratedHex): the low byte of splitmix64(offset), which does not
+    // repeat with any period an offset cut to 32 bits could alias.
     function byteAt(offset) {
-        return (offset * 7 + 3) % 256
+        return testSetup.generatedByte(offset)
+    }
+
+    // The model's byte at `offset` (ByteRole), read without the view: the page is loaded on demand.
+    function modelByte(offset) {
+        const idx = panel.hex.index(panel.hex.rowOfOffset(offset), 1 + offset % 16)
+        let value = -1
+        tryVerify(function () {
+            panel.hex.loadPendingPages()
+            value = panel.hex.data(idx, 257)
+            return value >= 0
+        }, 5000, "byte " + offset + " never paged in")
+        return value
+    }
+
+    function limitStatus() {
+        return findChild(panel, "hexLimitStatus")
     }
 
     function hex2(value) {
@@ -139,5 +156,50 @@ TestCase {
         verify(!loadedCell(112).epb)
         verify(!textOf(loadedCell(112)).font.strikeout)
         verify(loadedCell(119).epb)
+    }
+
+    // R1 of the #1548 review: bytes past 2^31 and in the last, short page come from their own offsets, not from an
+    // offset cut to 32 bits (the pattern differs there).
+    function test_theModelReadsPastTwoGiBAndTheLastShortPage() {
+        const offsets = [2147483648, 2147483648 + 4097, 2147483648 + 65536, 2147483648 + 65536 + 20, fileSize - 1]
+        let differs = 0
+        for (const offset of offsets) {
+            compare(modelByte(offset), byteAt(offset), "byte at " + offset)
+            if (byteAt(offset) !== byteAt(offset % 4294967296 % 2147483648))
+                ++differs
+        }
+        verify(differs >= 3, "the pattern must tell these offsets from their low 31 bits")
+        compare(panel.hex.rowOfOffset(fileSize - 1), panel.hex.rowCount() - 1)
+        compare(panel.hex.data(panel.hex.index(panel.hex.rowCount() - 1, 1 + 5), 257), -1, "past the end of the file")
+    }
+
+    // R2 (#1547 guard): a selection past the positioning limit (2 GiB) neither hangs nor scrolls past it; the status
+    // line names the limit, and a selection back inside it scrolls there and clears the line.
+    function test_aSelectionPastTheScrollLimitSaysSoAndLeavesTheViewUsable() {
+        const far = fileSize - 37
+        Selection.selectBytes(far, 2, "test")
+        tryVerify(function () { return limitStatus().visible })
+        verify(limitStatus().text.indexOf("#1547") >= 0, limitStatus().text)
+        verify(panel.table.contentY <= panel.maxContentY, "contentY " + panel.table.contentY)
+        compare(modelByte(far), byteAt(far))
+        compare(panel.hex.data(panel.hex.index(panel.hex.rowOfOffset(far), 1 + far % 16), 257 + 5), true, "selected")
+
+        const near = 1610612736 + 3
+        Selection.selectBytes(near, 1, "test")
+        const cell = loadedCell(near)
+        verify(cell.selected)
+        verify(!limitStatus().visible)
+    }
+
+    // R2: a scroll (wheel, scroll bar, flick) stops at the limit instead of walking rows past it.
+    function test_scrollingStopsAtTheLimit() {
+        Selection.selectBytes(1610612736, 1, "test")
+        loadedCell(1610612736)
+        panel.table.contentY = panel.maxContentY + 1000000
+        compare(panel.table.contentY, panel.maxContentY)
+        const row = Math.floor(panel.maxContentY / panel.rowHeight)
+        tryVerify(function () { return panel.table.topRow <= row + 1 && row <= panel.table.bottomRow }, 5000,
+                  "top row " + panel.table.topRow)
+        compare(panel.table.contentY, panel.maxContentY)
     }
 }

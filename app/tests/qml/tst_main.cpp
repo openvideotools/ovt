@@ -93,7 +93,17 @@ class FakeAnalyzer final : public ovt::app::FrameAnalyzer {
   }
 };
 
-// The bytes of a file of any size without the memory (tst_HexViewModel.qml): byte i is (i * 7 + 3) mod 256.
+// The low byte of splitmix64(offset): it never repeats with a period a cut-down offset could alias (#1548 review R1),
+// so a read that drops the offset's high bits returns different bytes.
+namespace {
+std::uint8_t generated_byte(std::uint64_t offset) {
+  std::uint64_t z = offset + 0x9E3779B97F4A7C15ULL;
+  z = (z ^ (z >> 30U)) * 0xBF58476D1CE4E5B9ULL;
+  z = (z ^ (z >> 27U)) * 0x94D049BB133111EBULL;
+  return static_cast<std::uint8_t>((z ^ (z >> 31U)) & 0xFFU);
+}
+}  // namespace
+
 class GeneratedByteSource final : public ovt::app::ByteSource {
  public:
   explicit GeneratedByteSource(std::uint64_t size) : size_(size) {}
@@ -105,7 +115,7 @@ class GeneratedByteSource final : public ovt::app::ByteSource {
     const auto n = static_cast<std::size_t>(std::min<std::uint64_t>(len, size_ - offset));
     const std::span<std::uint8_t> out(dst, n);
     for (std::size_t i = 0; i < n; ++i) {
-      out[i] = static_cast<std::uint8_t>(((offset + i) * 7U + 3U) & 0xFFU);
+      out[i] = generated_byte(offset + i);
     }
     return n;
   }
@@ -147,6 +157,9 @@ class Setup : public QObject {
       model->setSource(std::make_shared<GeneratedByteSource>(size));
     }
   }
+
+  // The byte that openGeneratedHex's source holds at `offset`.
+  int generatedByte(qulonglong offset) const { return generated_byte(offset); }
 
   // Called by tst_TimelineModel.qml: a 100 000-frame index (GOP 60) whose inter frames are reordered in pairs, so
   // display and decode order differ. Built once and kept for every engine of the run.
