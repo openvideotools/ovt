@@ -115,6 +115,11 @@ Item {
                                     font.underline: row.modelData.link !== ""
                                     Layout.fillWidth: true
                                     wrapMode: Text.WrapAnywhere
+                                    ToolTip.visible: valueHover.hovered && row.modelData.tip !== ""
+                                    ToolTip.text: row.modelData.tip
+                                    HoverHandler {
+                                        id: valueHover
+                                    }
                                     TapHandler {
                                         enabled: row.modelData.link !== ""
                                         onTapped: DockModel.openPanel(row.modelData.link)

@@ -12,9 +12,12 @@
 #include <QJsonObject>
 #include <QTemporaryDir>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
+#include <string>
 #include <vector>
 
 #include <flatbuffers/flatbuffers.h>
@@ -26,10 +29,14 @@
 #include "models/stream_index_adapter.h"
 #include "models/stream_summary.h"
 #include "models/stream_summary_model.h"
+#include "ovt/container.h"
+#include "ovt/index.h"
+#include "ovt/io.h"
 #include "ovt_model_generated.h"
 #include "project.h"
 #include "stream_session.h"
 #include "synthetic_index.h"
+#include "test_support/corpus.h"
 
 using namespace ovt::app;           // NOLINT(google-build-using-namespace): test file
 using namespace ovt::app::testing;  // NOLINT(google-build-using-namespace): test file
@@ -51,7 +58,7 @@ std::unique_ptr<fb::SyntaxNodeT> derived(const char* name, const char* text) {
 }
 
 // An H.265 SPS header tree carrying the names the core's parser records.
-std::unique_ptr<fb::UnitT> h265_sps(bool high_tier) {
+std::unique_ptr<fb::UnitT> h265_sps(bool high_tier, const char* rate_text) {
   auto root = node("seq_parameter_set_rbsp");
   auto tier = node("general_tier_flag");
   tier->kind = fb::SyntaxValueKind::Bool;
@@ -60,7 +67,9 @@ std::unique_ptr<fb::UnitT> h265_sps(bool high_tier) {
   root->children.push_back(std::move(tier));
   root->children.push_back(derived("profile_name", "Main 10"));
   root->children.push_back(derived("level", "level = 5.1"));
-  root->children.push_back(derived("frame_rate", "frame_rate = 25 fps"));
+  if (rate_text != nullptr) {
+    root->children.push_back(derived("frame_rate", rate_text));
+  }
   auto unit = std::make_unique<fb::UnitT>();
   unit->header = std::move(root);
   return unit;
@@ -68,12 +77,12 @@ std::unique_ptr<fb::UnitT> h265_sps(bool high_tier) {
 
 // build_index() bytes with the SPS above and the first frame's picture format filled in.
 std::vector<std::uint8_t> with_sps(const std::vector<SyntheticFrame>& frames, std::int32_t tb_den, bool high_tier,
-                                   bool timing_assumed = false) {
+                                   bool timing_assumed = false, const char* rate_text = "frame_rate = 25 fps") {
   const std::vector<std::uint8_t> bytes = build_index(frames, 1, tb_den);
   fb::StreamIndexT index;
   flatbuffers::GetRoot<fb::StreamIndex>(bytes.data())->UnPackTo(&index);
   index.codec = fb::Codec::H265;
-  index.parameter_sets.push_back(h265_sps(high_tier));
+  index.parameter_sets.push_back(h265_sps(high_tier, rate_text));
   if (timing_assumed) {
     auto d = std::make_unique<fb::DiagnosticT>();
     d->code = "SYN-GEN-0104";
@@ -141,28 +150,69 @@ TEST_CASE("StreamSummary: the peak bit rate is the busiest second", "[fast][gui]
   CHECK(*s.peak_bitrate_bps == 8000.0);
 }
 
-TEST_CASE("StreamSummary: an assumed 1/1 time base gives no duration or bit rate (#1539)", "[fast][gui][stream_info]") {
-  auto handle = StreamIndexHandle::adopt(with_sps(gop60(10, 1), 1, false, /*timing_assumed=*/true));
+// The value of the Stream row `key`, or "<missing>".
+QString stream_row(const StreamSummary& s, const char* key) {
+  const auto groups = summary_groups(s, nullptr, ContainerBrief{}, ColourBrief{}, AnalysisBrief{});
+  for (const SummaryRow& r : groups.front().rows) {
+    if (r.key == QLatin1String(key)) {
+      return r.value;
+    }
+  }
+  return QStringLiteral("<missing>");
+}
+
+TEST_CASE("StreamSummary: an assumed 1/1 time base is timed at the assumed rate and labelled (#1539)",
+          "[fast][gui][stream_info]") {
+  // 10 frames, pts 0..9 in the frame-count base, no rate anywhere in the stream.
+  auto handle = StreamIndexHandle::adopt(with_sps(gop60(10, 1), 1, false, /*timing_assumed=*/true, nullptr));
   REQUIRE(handle != nullptr);
   const StreamSummary s = summarize_stream(handle->index(), nullptr);
   CHECK(s.timing_assumed);
-  CHECK_FALSE(s.duration_s.has_value());
-  CHECK_FALSE(s.mean_bitrate_bps.has_value());
-  CHECK_FALSE(s.peak_bitrate_bps.has_value());
-  const auto groups = summary_groups(s, nullptr, ContainerBrief{}, ColourBrief{}, AnalysisBrief{});
-  const std::vector<SummaryRow>& rows = groups.front().rows;
-  const auto value = [&](const char* key) {
-    for (const SummaryRow& r : rows) {
-      if (r.key == QLatin1String(key)) {
-        return r.value;
-      }
-    }
-    return QStringLiteral("<missing>");
-  };
-  CHECK(value("Timing").startsWith(QStringLiteral("assumed")));
-  CHECK(value("Duration") == QStringLiteral("—"));
-  CHECK(value("Mean bit rate") == QStringLiteral("—"));
-  CHECK(value("Peak bit rate (1 s)") == QStringLiteral("—"));
+  CHECK(s.rate_assumed);
+  REQUIRE(s.duration_s.has_value());
+  CHECK(*s.duration_s == 9.0 / kAssumedFrameRate * 10.0 / 9.0);  // the span of 9 intervals, one more for the last frame
+  REQUIRE(s.mean_bitrate_bps.has_value());
+  CHECK(*s.mean_bitrate_bps == static_cast<double>(s.total_bytes) * 8.0 / *s.duration_s);
+  REQUIRE(s.peak_bitrate_bps.has_value());
+  CHECK(stream_row(s, "Frame rate") == QStringLiteral("25 fps (assumed)"));
+  CHECK(stream_row(s, "Duration") == QStringLiteral("0.400 s (assumed)"));
+  CHECK(stream_row(s, "Mean bit rate").endsWith(QStringLiteral("(assumed)")));
+  CHECK(stream_row(s, "Peak bit rate (1 s)").endsWith(QStringLiteral("(assumed)")));
+}
+
+TEST_CASE("StreamSummary: a rate the stream states is not an assumption, with or without a unit",
+          "[fast][gui][stream_info]") {
+  // The H.265 VPS and VUI write "frame_rate = 50" with no unit, H.264 and AV1 "frame_rate = 50 fps".
+  for (const char* text : {"frame_rate = 50", "frame_rate = 50 fps"}) {
+    auto handle = StreamIndexHandle::adopt(with_sps(gop60(10, 1), 1, false, /*timing_assumed=*/true, text));
+    REQUIRE(handle != nullptr);
+    const StreamSummary s = summarize_stream(handle->index(), nullptr);
+    REQUIRE(s.vui_fps.has_value());
+    CHECK(*s.vui_fps == 50.0);
+    CHECK_FALSE(s.rate_assumed);
+    CHECK(stream_row(s, "Frame rate") == QStringLiteral("50 fps (stream timing only)"));
+    CHECK(stream_row(s, "Duration") == QStringLiteral("0.200 s"));
+  }
+}
+
+TEST_CASE("StreamSummary: the Stream duration stays the index span, the container's goes to its own group",
+          "[fast][gui][stream_info]") {
+  auto handle = StreamIndexHandle::adopt(with_sps(gop60(10, 1), 25, false));
+  REQUIRE(handle != nullptr);
+  fb::TrackInfoT info;
+  info.duration_seconds = 100.0;
+  info.sample_count = 10;
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(fb::TrackInfo::Pack(fbb, &info));
+  const auto* track = flatbuffers::GetRoot<fb::TrackInfo>(fbb.GetBufferPointer());
+  const StreamSummary s = summarize_stream(handle->index(), track);
+  REQUIRE(s.duration_s.has_value());
+  CHECK(*s.duration_s == 9.0 / 25.0 * 10.0 / 9.0);
+  const auto groups = summary_groups(s, track, ContainerBrief{}, ColourBrief{}, AnalysisBrief{});
+  const auto& container = groups[2].rows;
+  const auto it = std::ranges::find(container, QStringLiteral("Duration"), &SummaryRow::key);
+  REQUIRE(it != container.end());
+  CHECK(it->value == QStringLiteral("100.000 s"));
 }
 
 TEST_CASE("StreamSummary groups say what is missing instead of inventing values", "[fast][gui][stream_info]") {
@@ -187,6 +237,7 @@ TEST_CASE("StreamSummary groups say what is missing instead of inventing values"
   CHECK(find("Stream", "Chroma format / depth") == QStringLiteral("4:2:0 10-bit"));
   CHECK(find("Stream", "Coded size") == QStringLiteral("3840×2160"));
   CHECK(find("Stream", "Frame rate") == QStringLiteral("25 fps (stream timing only)"));
+  CHECK(find("Stream", "Peak bit rate (1 s)") != QStringLiteral("<missing>"));
   CHECK(find("Colour", "Format") == QStringLiteral("—"));
   CHECK(find("Container", "Format") == QStringLiteral("—"));
   CHECK(find("Analysis", "Analysis plugin") == QStringLiteral("none for this codec"));
@@ -246,4 +297,76 @@ TEST_CASE("Stream Info panel model: the HDR10 fixture shows profile, format, HDR
   model.refresh();
   CHECK(model.state() == QStringLiteral("empty"));
   CHECK(model.groups().isEmpty());
+}
+
+// ---- acceptance test 1 on the named fixture ----------------------------------------------------------------------
+
+namespace {
+
+// The StreamIndex of `path`'s first video track built straight through the C API, independent of the app's session.
+std::vector<std::uint8_t> index_through_core(const std::string& path) {
+  ovt_File* file = nullptr;
+  REQUIRE(ovt_file_open(path.c_str(), &file) == OVT_OK);
+  ovt_Container* container = nullptr;
+  REQUIRE(ovt_container_open(file, &container) == OVT_OK);
+  ovt_Stream* stream = nullptr;
+  REQUIRE(ovt_stream_open(container, 0, &stream) == OVT_OK);
+  ovt_Buffer out{nullptr, 0};
+  REQUIRE(ovt_stream_build_index(stream, nullptr, &out) == OVT_OK);
+  std::vector<std::uint8_t> bytes(out.data, out.data + out.size);
+  ovt_buffer_free(&out);
+  ovt_stream_close(stream);
+  ovt_container_close(container);
+  ovt_file_close(file);
+  return bytes;
+}
+
+}  // namespace
+
+TEST_CASE("Stream Info panel model: syn_h265_main10_pq_hdr.mp4 shows Main 10 @ L5.1, 4:2:0 10-bit and HDR10 (AT1)",
+          "[gui][stream_info][needs-corpus]") {
+  using namespace std::chrono_literals;
+  testing::qt_app();
+  const std::filesystem::path clip = ovt::test::corpus_or_skip("syn_h265_main10_pq_hdr");
+  QTemporaryDir dir;
+  Project project{dir.filePath(QStringLiteral("cfg"))};
+  JobsModel jobs{2};
+  AnalysisHost host{nullptr};
+  SelectionModel selection;
+  StreamSessions sessions{coreStreamApi()};
+  sessions.bind(&project, &jobs, &host, &selection);
+  StreamSummaryModel model;
+  model.bind(&sessions);
+  project.openFile(QString::fromStdString(clip.string()));
+  StreamSession* session = sessions.session(project.activeFile());
+  REQUIRE(session != nullptr);
+  REQUIRE(testing::spin_until([&] { return session->state() != StreamSession::State::Indexing; }, 60s));
+  REQUIRE(session->state() == StreamSession::State::Ready);
+  model.refresh();
+  REQUIRE(model.state() == QStringLiteral("ready"));
+
+  CHECK(model.value(QStringLiteral("Stream"), QStringLiteral("Profile / level")) ==
+        QStringLiteral("Main 10 @ L5.1 Main tier"));
+  CHECK(model.value(QStringLiteral("Stream"), QStringLiteral("Chroma format / depth")) ==
+        QStringLiteral("4:2:0 10-bit"));
+  CHECK(model.value(QStringLiteral("Colour"), QStringLiteral("Format")) == QStringLiteral("HDR10"));
+
+  // The counts of an index built on its own through the C API (the data `ovt index --format json` lists).
+  auto handle = StreamIndexHandle::adopt(index_through_core(clip.string()));
+  REQUIRE(handle != nullptr);
+  const StreamSummary expect = summarize_stream(handle->index(), nullptr);
+  std::uint64_t types[8]{};
+  for (const fb::FrameInfo* f : *handle->index().frames()) {
+    ++types[static_cast<std::size_t>(f->type())];
+  }
+  QStringList parts;
+  static constexpr const char* kNames[] = {"I", "P", "B"};
+  for (std::size_t t = 0; t < 3; ++t) {
+    if (types[t] > 0) {
+      parts << QStringLiteral("%1 %2").arg(QString::fromLatin1(kNames[t])).arg(types[t]);
+    }
+  }
+  CHECK(model.value(QStringLiteral("Stream"), QStringLiteral("Frames")) ==
+        QStringLiteral("%1  (%2)").arg(handle->index().frames()->size()).arg(parts.join(QStringLiteral(" · "))));
+  CHECK(expect.frames == handle->index().frames()->size());
 }

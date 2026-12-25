@@ -56,6 +56,9 @@ class StreamSummaryModel : public QObject {
   Q_INVOKABLE void copyJson() const;
   // The value of `key` in `group` (for tests and the link handlers), or an empty string.
   [[nodiscard]] Q_INVOKABLE QString value(const QString& group, const QString& key) const;
+  // Shows `groups` ([{title, rows: [{key, value, link, tip}]}]) as the ready summary, without a session: the test
+  // harness's hand-fed table, kept until a file becomes active.
+  Q_INVOKABLE void showGroups(const QVariantList& groups);
   // Rebuilds from the shown session; also called by the tests after feeding a fake session.
   void refresh();
 
@@ -67,6 +70,7 @@ class StreamSummaryModel : public QObject {
   QPointer<QObject> sessions_;
   QPointer<FrameAnalysisStore> store_;
   QPointer<StreamSession> shown_;
+  bool hand_fed_ = false;
   QString state_ = QStringLiteral("empty");
   std::vector<SummaryGroup> groups_;
 };

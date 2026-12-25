@@ -25,6 +25,11 @@
 
 namespace ovt::app {
 
+// The frame rate shown for a stream that states no timing (the index then carries the 1/1 base and SYN-GEN-0104,
+// #1539), labelled "(assumed)". SPEC-ASSUMPTION(#1539): defined here until the shared constant of the #1539 fix
+// (`ovt index`, metrics, playback) lands; the fix replaces this definition with that one and nothing else changes.
+inline constexpr double kAssumedFrameRate = 25.0;
+
 // What the open job reads from the container beside the chosen TrackInfo (§11.3.8 Container group).
 struct ContainerBrief {
   bool valid = false;
@@ -54,6 +59,7 @@ struct SummaryRow {
   QString key;
   QString value;
   QString link;  // "syntax", "hdr" or "timeline" when the value opens that panel; else empty
+  QString tip;   // how the value is derived, for the tooltip; empty without one
 };
 
 struct SummaryGroup {
@@ -86,14 +92,17 @@ struct StreamSummary {
   std::optional<double> duration_s;  // the track's, else the presentation span of the index
   std::uint64_t total_bytes = 0;     // Σ AU size_bytes
   std::optional<double> mean_bitrate_bps;
-  std::optional<double> peak_bitrate_bps;  // the largest sum of AU bytes over any 1 s window of presentation time
+  // The largest sum of AU bytes over any sliding 1 s window of the shown frames' presentation time. Not the fixed 1 s
+  // bins of `ovt probe --bitrate`: it is equal to or higher than the busiest of those bins.
+  std::optional<double> peak_bitrate_bps;
   std::uint64_t min_frame_bytes = 0;
   std::uint64_t max_frame_bytes = 0;
   std::array<TypeCount, 8> types{};  // by ovt.fb.FrameType
   bool has_index = false;
-  // The index carries the assumed 1/1 time base (SYN-GEN-0104: the stream states no timing): rate, duration and bit
-  // rates are then unknown, never read from the frame counter that stands in for time (#1539).
+  // The index carries SYN-GEN-0104: the stream states no timing (#1539).
   bool timing_assumed = false;
+  // The rate behind duration and bit rates is kAssumedFrameRate (or an unknown base): they are labelled "(assumed)".
+  bool rate_assumed = false;
 };
 
 // The summary of `index` (never null) and, when the container has one, the chosen track's `track`.

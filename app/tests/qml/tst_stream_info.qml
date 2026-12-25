@@ -37,4 +37,30 @@ TestCase {
         compare(panel.model.groups.length, 0)
         compare(panel.model.emptyText, "No stream (open a file).")
     }
+
+    function test_ready_state() {
+        const panel = createTemporaryObject(panelComponent, testCase)
+        verify(panel)
+        panel.model.showGroups([
+            {title: "Stream", rows: [{key: "Codec", value: "H.265", link: "", tip: ""},
+                                     {key: "Peak bit rate (1 s)", value: "9.00 Mb/s", link: "timeline",
+                                      tip: "sliding window"}]},
+            {title: "Colour", rows: [{key: "Format", value: "HDR10", link: "hdr", tip: ""}]}])
+        compare(panel.model.state, "ready")
+        const codec = findChild(panel, "value_Stream_Codec")
+        verify(codec)
+        compare(codec.text, "H.265")
+        const hdrLink = findChild(panel, "value_Colour_Format")
+        verify(hdrLink)
+        compare(hdrLink.text, "HDR10")
+        verify(findChild(panel, "copyTextButton").visible)
+        verify(findChild(panel, "copyJsonButton").visible)
+        compare(panel.model.text(), "Stream\n  Codec: H.265\n  Peak bit rate (1 s): 9.00 Mb/s\nColour\n  Format: HDR10\n")
+        verify(panel.model.json().indexOf("\"HDR10\"") >= 0)
+        // A link row opens its panel.
+        DockModel.closePanel("hdr")
+        verify(DockModel.openPanels.indexOf("hdr") < 0)
+        mouseClick(hdrLink)
+        verify(DockModel.openPanels.indexOf("hdr") >= 0)
+    }
 }

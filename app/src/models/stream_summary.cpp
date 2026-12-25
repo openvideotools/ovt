@@ -197,7 +197,13 @@ StreamSummary summarize_stream(const fb::StreamIndex& idx, const fb::TrackInfo* 
       }
     }
   }
-  const double tick = s.timing_assumed ? 0.0 : tick_seconds(idx);
+  double tick = tick_seconds(idx);
+  s.rate_assumed = s.timing_assumed;
+  if (s.timing_assumed && tick == 1.0) {  // the frame counter stands in for time: one tick per frame
+    const double fps = s.container_fps ? *s.container_fps : (s.vui_fps ? *s.vui_fps : kAssumedFrameRate);
+    tick = 1.0 / fps;
+    s.rate_assumed = !s.container_fps && !s.vui_fps;
+  }
   std::vector<Timed> shown;
   std::set<std::uint8_t> tids;
   std::int64_t lo = std::numeric_limits<std::int64_t>::max();
@@ -268,9 +274,6 @@ StreamSummary summarize_stream(const fb::StreamIndex& idx, const fb::TrackInfo* 
     }
     s.peak_bitrate_bps = static_cast<double>(peak) * 8.0;
   }
-  if (track != nullptr && track->duration_seconds() >= 0.0) {
-    s.duration_s = track->duration_seconds();
-  }
   return s;
 }
 
@@ -281,8 +284,13 @@ std::vector<SummaryGroup> summary_groups(const StreamSummary& s, const fb::Track
   std::vector<SummaryGroup> groups;
 
   SummaryGroup stream{QStringLiteral("Stream"), {}};
-  const auto add = [](SummaryGroup& g, const QString& key, const QString& value, const QString& link = {}) {
-    g.rows.push_back({key, value.isEmpty() ? QStringLiteral("—") : value, link});
+  const auto add = [](SummaryGroup& g, const QString& key, const QString& value, const QString& link = {},
+                      const QString& tip = {}) {
+    g.rows.push_back({key, value.isEmpty() ? QStringLiteral("—") : value, link, tip});
+  };
+  // "12.3 Mb/s (assumed)" while the rate behind the time base is an assumption.
+  const auto timed = [&s](const QString& text) {
+    return text.isEmpty() || !s.rate_assumed ? text : QStringLiteral("%1 (assumed)").arg(text);
   };
   add(stream, QStringLiteral("Codec"), s.codec);
   add(stream, QStringLiteral("Profile / level"), s.profile, QStringLiteral("syntax"));
@@ -308,10 +316,14 @@ std::vector<SummaryGroup> summary_groups(const StreamSummary& s, const fb::Track
   } else if (s.vui_fps) {
     rate = QStringLiteral("%1 (stream timing only)").arg(fps_text(*s.vui_fps));
   }
+  QString rate_tip;
   if (s.timing_assumed) {
-    add(stream, QStringLiteral("Timing"), QStringLiteral("assumed (no timing in the stream, SYN-GEN-0104)"));
+    rate_tip = QStringLiteral("The stream states no timing (SYN-GEN-0104); frames are timed at an assumed rate.");
+    if (s.rate_assumed && rate.isEmpty()) {
+      rate = QStringLiteral("%1 (assumed)").arg(fps_text(kAssumedFrameRate));
+    }
   }
-  add(stream, QStringLiteral("Frame rate"), rate);
+  add(stream, QStringLiteral("Frame rate"), rate, {}, rate_tip);
   if (s.has_index) {
     static constexpr std::array<const char*, 8> kTypes = {"I", "P", "B", "Key", "Inter", "IntraOnly", "Switch", "?"};
     QStringList counts;
@@ -330,12 +342,16 @@ std::vector<SummaryGroup> summary_groups(const StreamSummary& s, const fb::Track
                    : QString::number(s.raps));
     add(stream, QStringLiteral("Temporal layers"), QString::number(s.temporal_layers));
     add(stream, QStringLiteral("Duration"),
-        s.duration_s ? QStringLiteral("%1 s").arg(*s.duration_s, 0, 'f', 3) : QString());
+        timed(s.duration_s ? QStringLiteral("%1 s").arg(*s.duration_s, 0, 'f', 3) : QString()), {},
+        QStringLiteral("The span of the shown frames' presentation times; the Container group has the container's."));
     add(stream, QStringLiteral("Total bytes"), count_text(s.total_bytes));
-    add(stream, QStringLiteral("Mean bit rate"), s.mean_bitrate_bps ? bits_per_second(*s.mean_bitrate_bps) : QString(),
-        QStringLiteral("timeline"));
+    add(stream, QStringLiteral("Mean bit rate"),
+        timed(s.mean_bitrate_bps ? bits_per_second(*s.mean_bitrate_bps) : QString()), QStringLiteral("timeline"),
+        QStringLiteral("Total access-unit bytes over the shown frames' presentation span, as `ovt index --summary`."));
     add(stream, QStringLiteral("Peak bit rate (1 s)"),
-        s.peak_bitrate_bps ? bits_per_second(*s.peak_bitrate_bps) : QString(), QStringLiteral("timeline"));
+        timed(s.peak_bitrate_bps ? bits_per_second(*s.peak_bitrate_bps) : QString()), QStringLiteral("timeline"),
+        QStringLiteral("The largest sum of access-unit bytes in any sliding 1 s window of presentation time. "
+                       "`ovt probe --bitrate` uses fixed 1 s bins, so its busiest bin can be lower."));
     add(stream, QStringLiteral("Frame bytes min / mean / max"),
         QStringLiteral("%1 / %2 / %3")
             .arg(count_text(s.min_frame_bytes), count_text(s.total_bytes / std::max<std::uint64_t>(s.frames, 1)),
@@ -352,6 +368,9 @@ std::vector<SummaryGroup> summary_groups(const StreamSummary& s, const fb::Track
   }
   groups.push_back(std::move(stream));
 
+  // SPEC-ASSUMPTION(#1544): §11.3.8 rows left out until their source exists, with no placeholder row: chroma siting
+  // (HdrColor drops HdrMetadata.color.chroma_siting; follow-up WI), the Analysis group's default plugin id/version
+  // (AnalysisHost reading ovt/plugins.h, WI-2.520a) and cache status (app wiring of ovt/cache.h).
   SummaryGroup col{QStringLiteral("Colour"), {}};
   if (colour.valid) {
     add(col, QStringLiteral("Primaries"), colour.primaries);
@@ -422,8 +441,10 @@ QVariantList summary_variants(const std::vector<SummaryGroup>& groups) {
   for (const SummaryGroup& g : groups) {
     QVariantList rows;
     for (const SummaryRow& r : g.rows) {
-      rows.push_back(QVariantMap{
-          {QStringLiteral("key"), r.key}, {QStringLiteral("value"), r.value}, {QStringLiteral("link"), r.link}});
+      rows.push_back(QVariantMap{{QStringLiteral("key"), r.key},
+                                 {QStringLiteral("value"), r.value},
+                                 {QStringLiteral("link"), r.link},
+                                 {QStringLiteral("tip"), r.tip}});
     }
     out.push_back(QVariantMap{{QStringLiteral("title"), g.title}, {QStringLiteral("rows"), rows}});
   }

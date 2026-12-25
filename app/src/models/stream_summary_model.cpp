@@ -69,6 +69,10 @@ QString StreamSummaryModel::emptyText() const {
 void StreamSummaryModel::refresh() {
   auto* streams = qobject_cast<StreamSessions*>(sessions_);
   StreamSession* session = streams != nullptr ? streams->activeSession() : nullptr;
+  if (hand_fed_ && session == nullptr) {
+    return;  // a hand-fed table stays until a file takes over
+  }
+  hand_fed_ = false;
   groups_.clear();
   shown_ = session;
   if (session == nullptr || session->state() != StreamSession::State::Ready || !session->index()) {
@@ -102,6 +106,23 @@ void StreamSummaryModel::refresh() {
   analysis.available = session->hasAnalysis();
   analysis.analysed_frames = store_ != nullptr ? static_cast<int>(store_->size()) : 0;
   groups_ = summary_groups(summary, track, session->containerBrief(), colour, analysis);
+  state_ = QStringLiteral("ready");
+  Q_EMIT summaryChanged();
+}
+
+void StreamSummaryModel::showGroups(const QVariantList& groups) {
+  groups_.clear();
+  for (const QVariant& g : groups) {
+    const QVariantMap group = g.toMap();
+    SummaryGroup out{group.value(QStringLiteral("title")).toString(), {}};
+    for (const QVariant& r : group.value(QStringLiteral("rows")).toList()) {
+      const QVariantMap row = r.toMap();
+      out.rows.push_back({row.value(QStringLiteral("key")).toString(), row.value(QStringLiteral("value")).toString(),
+                          row.value(QStringLiteral("link")).toString(), row.value(QStringLiteral("tip")).toString()});
+    }
+    groups_.push_back(std::move(out));
+  }
+  hand_fed_ = true;
   state_ = QStringLiteral("ready");
   Q_EMIT summaryChanged();
 }
