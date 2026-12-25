@@ -22,8 +22,13 @@ import java.lang.ref.WeakReference
 
 /**
  * Issue #1646: no destroyed MainActivity stays reachable. Qt 6.8.3 kept every one (its per-Activity delegate stayed
- * registered in four places, its native side kept the first Activity, and the root signal listeners captured theirs),
+ * registered with QtNative, the delegate factory, the display manager and the Application's lifecycle callbacks),
  * one more per recreation, with no limit; OvtApplication and OvtQtResume.releaseDestroyed let go of them.
+ *
+ * One exception, bounded and accepted (#1622): the Activity Qt started with. Qt's QtClipboardManager is built once
+ * from it and its clipboard listener keeps it for the life of the process. FirstQtActivity opens and closes that
+ * Activity (it must reach a ready QML root first) before anything is watched; every MainActivity after it must be
+ * collected, and a separate check requires that at most that one old Activity plus the current one is alive.
  *
  * Each test also checks that #614 stays fixed: after the recreations and after a finish, a new MainActivity in the
  * same process reaches a ready QML root. The check runs while that new Activity is shown, because Qt's event loop
@@ -46,13 +51,16 @@ class ActivityReleaseTest {
     private val destroyed = mutableListOf<WeakReference<MainActivity>>()
     private val watchDestroyed =
         ActivityLifecycleCallback { activity, stage ->
-            if (stage == Stage.DESTROYED && activity is MainActivity) destroyed += WeakReference(activity)
+            if (stage == Stage.DESTROYED && activity is MainActivity && !FirstQtActivity.isFirst(activity)) {
+                destroyed += WeakReference(activity)
+            }
         }
 
     @Before
     fun watch() {
         arguments.getString("ovt.release_steps")?.let { OvtQtResume.releaseSteps = it.toInt() }
         Log.i(TAG, "OVT: release test recreations=$recreations steps=${OvtQtResume.releaseSteps}")
+        FirstQtActivity.ensureClosed()
         onMain { ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(watchDestroyed) }
     }
 
@@ -137,9 +145,13 @@ class ActivityReleaseTest {
             ++round
         }
         val watched = onMain { destroyed.size }
-        Log.i(TAG, "OVT: release check destroyed=$watched retained=${retained.size} rounds=$round")
+        val firstAlive = onMain { FirstQtActivity.activity != null }
+        Log.i(TAG, "OVT: release check destroyed=$watched retained=${retained.size} firstAlive=$firstAlive rounds=$round")
         assertTrue("watched $watched destroyed MainActivity instances, expected at least $expected", watched >= expected)
         assertEquals("destroyed MainActivity instances still reachable after GC: $retained", 0, retained.size)
+        // The bound itself: besides the current Activity, at most the one Qt started with (QtClipboardManager).
+        val old = retained.size + (if (firstAlive) 1 else 0)
+        assertTrue("$old old MainActivity instances alive besides the current one, at most 1 allowed", old <= 1)
     }
 
     /** Names, not references: the test thread must not hold one itself. */

@@ -22,8 +22,17 @@ import java.lang.ref.WeakReference
  * are dropped by OvtQtResume.releaseDestroyed.
  */
 class OvtApplication : Application() {
-    private companion object {
-        const val TAG = "OVT"
+    internal companion object {
+        private const val TAG = "OVT"
+
+        /**
+         * The Activity Qt started with (the owner of the first Qt lifecycle callback), weakly. Qt 6.8.3 builds its
+         * QtClipboardManager once, from that Activity, and its primary-clip listener keeps it for the life of the
+         * process (#1646; FirstQtActivity in the instrumentation tests leaves it out of the leak checks).
+         */
+        @Volatile
+        var qtStartActivity: WeakReference<Activity>? = null
+            private set
     }
 
     /** Qt's callbacks and their wrappers; the registration and every dispatch run on the UI thread. */
@@ -39,6 +48,7 @@ class OvtApplication : Application() {
         // finishing, destroyed or none, and dropping the callback at its destroy would take the new delegate's
         // resume handling with it (a Suspended Qt, as in #547). Then the callback is kept unwrapped: it leaks, no more.
         val owner = OvtQtResume.qtActivity()
+        if (qtStartActivity == null && owner != null) qtStartActivity = WeakReference(owner)
         if (owner == null || owner.isFinishing || owner.isDestroyed) {
             Log.w(TAG, "OVT: Qt's lifecycle callback has no live owner ($owner); kept registered (#1646)")
             super.registerActivityLifecycleCallbacks(callback) // nor is Qt's native Activity reference moved to it
