@@ -68,9 +68,13 @@ struct MatroskaModel {
 // ClusterTimestamp + the block's relative timestamp (+ i x DefaultDuration for frame i of a laced block) in
 // TimestampScale ticks, `timescale = 1e9 / TimestampScale`. An unknown track yields an empty table. Throws
 // ovt::Cancelled when `cancel` is requested (checked per Cluster and every 64 Ki frames).
+// `block_pos`, when given, receives for each sample the file offset of the payload of the SimpleBlock / Block that
+// holds it (the position libavformat reports as `pkt->pos`; all frames of a laced block share it;
+// SPEC-ASSUMPTION(#1559)).
 [[nodiscard]] std::unique_ptr<fb::SampleTableT> build_sample_table(const io::RandomAccessFile& file,
                                                                    const WalkResult& walk, uint64_t track_number,
-                                                                   const jobs::Cancel& cancel);
+                                                                   const jobs::Cancel& cancel,
+                                                                   std::vector<uint64_t>* block_pos = nullptr);
 
 // Moves each decoded record of `model.codec_private` under its element in the walked tree of `walk`: the CodecPrivate
 // node for avcC / hvcC / av1C, the BlockAddIDExtraData node for dvcC / dvvC. `walk` must be the walk `model` was built
