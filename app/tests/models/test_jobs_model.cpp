@@ -6,12 +6,16 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <QElapsedTimer>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdint>
+#include <memory>
 #include <thread>
 #include <vector>
 
@@ -93,6 +97,57 @@ TEST_CASE("JobsModel: cancel and cancel all stop the jobs", "[fast][gui][jobs]")
   model.cancelAll();
   REQUIRE(spin_until([&] { return model.activeCount() == 0; }, 2000ms));
   CHECK(state_of(model, 1) == QStringLiteral("cancelled"));
+}
+
+TEST_CASE("JobsModel: a job that ends at once is reported well within one frame period", "[fast][gui][jobs]") {
+  // Playback decodes one picture per frame through a job (WI-1.470): the end of a job must not wait for the 50 ms
+  // progress tick. The best of five is compared, so that a busy test machine does not fail it.
+  JobsModel model(1, nullptr);
+  std::int64_t best_ns = INT64_MAX;
+  for (int i = 0; i < 5; ++i) {
+    bool finished = false;
+    const QMetaObject::Connection connection =
+        QObject::connect(&model, &JobsModel::jobFinished, &model, [&](quint64, int) { finished = true; });
+    QElapsedTimer waited;
+    waited.start();
+    model.enqueue(QStringLiteral("Instant"), [](JobContext&) { return OVT_OK; });
+    REQUIRE(spin_until([&] { return finished; }, 2000ms));
+    best_ns = std::min<std::int64_t>(best_ns, waited.nsecsElapsed());
+    QObject::disconnect(connection);
+  }
+  CAPTURE(best_ns);
+  CHECK(best_ns < 25'000'000);
+}
+
+TEST_CASE("JobsModel: jobs that finish while the model is destroyed leave it alone", "[fast][gui][jobs]") {
+  // The worker's wake-up of the model must not touch a destroyed one (CI's asan-ubsan job runs it with
+  // AddressSanitizer; a data race needs a linux-x64-tsan run by hand).
+  for (int round = 0; round < 40; ++round) {
+    auto model = std::make_unique<JobsModel>(4, nullptr);
+    for (int i = 0; i < 8; ++i) {
+      model->enqueue(QStringLiteral("Job"), [i](JobContext&) {
+        std::this_thread::sleep_for(std::chrono::microseconds(100 * i));
+        return OVT_OK;
+      });
+    }
+    if (round % 2 == 0) {
+      spin_until([] { return false; }, 2ms);  // some already finished and posted their wake-up
+    }
+    model.reset();
+    spin_until([] { return false; }, 1ms);  // a wake-up posted before the destruction is gone with the object
+  }
+  SUCCEED();
+}
+
+TEST_CASE("JobsModel: many jobs that finish together are all reported", "[fast][gui][jobs]") {
+  JobsModel model(4, nullptr);
+  int finished = 0;
+  QObject::connect(&model, &JobsModel::jobFinished, &model, [&](quint64, int) { ++finished; });
+  for (int i = 0; i < 30; ++i) {
+    model.enqueue(QStringLiteral("Burst"), [](JobContext&) { return OVT_OK; });
+  }
+  REQUIRE(spin_until([&] { return finished == 30; }, 2000ms));
+  CHECK(model.activeCount() == 0);
 }
 
 TEST_CASE("JobsModel: a failed job keeps its error for five minutes", "[fast][gui][jobs]") {

@@ -132,12 +132,19 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/HdrPanel.qml"
       "${app_dir}/qml/panels/LegendPanel.qml"
       "${app_dir}/qml/panels/DisplayCapsPanel.qml"
+      "${app_dir}/qml/panels/HistogramPanel.qml"
       "${app_dir}/qml/panels/HexPanel.qml"
       "${app_dir}/qml/panels/SyntaxPanel.qml"
       "${app_dir}/qml/panels/ContainerPanel.qml"
+      "${app_dir}/qml/panels/container/TracksTab.qml"
+      "${app_dir}/qml/panels/container/FragmentsTab.qml"
+      "${app_dir}/qml/panels/container/SamplesTab.qml"
+      "${app_dir}/qml/panels/container/EncryptionTab.qml"
+      "${app_dir}/qml/panels/container/HdrTab.qml"
       "${app_dir}/qml/controls/BitRibbon.qml"
       "${app_dir}/qml/controls/AnalysisPendingBand.qml"
       "${app_dir}/qml/controls/ToneMapBadge.qml"
+      "${app_dir}/qml/controls/ColorOverrideBadge.qml"
       "${app_dir}/qml/controls/SyncLockRow.qml")
   # PictureView.qml instantiates PictureHost, so it exists only where the type does (PicturePanel loads it by URL).
   set(picture_sources "")
@@ -169,8 +176,16 @@ function(ovt_studio_add_qml_module target)
   set(platform_sources "")
   if(ANDROID)
     set(platform_sources
-        "${app_dir}/src/platform/platform_android.cpp" "${app_dir}/src/platform/shell_bridge_android.h"
-        "${app_dir}/src/platform/shell_bridge_android.cpp")
+        "${app_dir}/src/platform/platform_android.cpp"
+        "${app_dir}/src/platform/shell_bridge_android.h"
+        "${app_dir}/src/platform/shell_bridge_android.cpp"
+        "${app_dir}/src/platform/display_density.h"
+        "${app_dir}/src/platform/display_density.cpp"
+        "${app_dir}/src/platform/qt_android_pin.h"
+        "${app_dir}/src/platform/qt_view_android.h"
+        "${app_dir}/src/platform/qt_view_android.cpp"
+        "${app_dir}/src/platform/key_input.h"
+        "${app_dir}/src/platform/key_input.cpp")
   endif()
   # The dock manager (WI-1.451). Floating windows are compiled out of Android builds, not just hidden (§11.5.2).
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)
@@ -285,6 +300,17 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/picture_decode_feed.cpp"
     "${app_dir}/src/overlay_modes.h"
     "${app_dir}/src/overlay_modes.cpp"
+    "${app_dir}/src/frame_navigator.h"
+    "${app_dir}/src/frame_navigator.cpp"
+    "${app_dir}/src/models/space_tap.h"
+    "${app_dir}/src/space_tap_filter.h"
+    "${app_dir}/src/space_tap_filter.cpp"
+    "${app_dir}/src/playback_controller.h"
+    "${app_dir}/src/playback_controller.cpp"
+    "${app_dir}/src/models/playback_schedule.h"
+    "${app_dir}/src/models/playback_schedule.cpp"
+    "${app_dir}/src/models/frame_navigation.h"
+    "${app_dir}/src/models/frame_navigation.cpp"
     "${app_dir}/src/platform/android_state.h"
     "${app_dir}/src/platform/android_state.cpp"
     "${app_dir}/src/compare_controller.h"
@@ -295,6 +321,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/render_stub.cpp"
     "${app_dir}/src/models/hdr_metadata_model.h"
     "${app_dir}/src/models/hdr_metadata_model.cpp"
+    "${app_dir}/src/color_override.h"
+    "${app_dir}/src/color_override.cpp"
     "${app_dir}/src/models/hdr_monitor_window.h"
     "${app_dir}/src/models/hdr_monitor_window.cpp"
     "${app_dir}/src/models/histogram_model.h"
@@ -309,6 +337,14 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/models/syntax_tree_model.cpp"
     "${app_dir}/src/models/container_tree_model.h"
     "${app_dir}/src/models/container_tree_model.cpp"
+    "${app_dir}/src/models/field_table_model.h"
+    "${app_dir}/src/models/field_table_model.cpp"
+    "${app_dir}/src/models/fragment_model.h"
+    "${app_dir}/src/models/fragment_model.cpp"
+    "${app_dir}/src/models/sample_table_model.h"
+    "${app_dir}/src/models/sample_table_model.cpp"
+    "${app_dir}/src/models/encryption_model.h"
+    "${app_dir}/src/models/encryption_model.cpp"
     "${app_dir}/src/models/syntax_filter_proxy.h"
     "${app_dir}/src/models/syntax_filter_proxy.cpp"
     # H.273 code point names for the HDR panel: the core's table (internal to libovt-core, so compiled in here).
@@ -521,6 +557,40 @@ else()
 endif()
 
 qt_finalize_executable(ovt_studio)
+if(ANDROID)
+  # #1398: keep the QML tests' imports out of the APK. androiddeployqt runs qmlimportscanner over every "qml-root-path"
+  # of the deployment settings, and Qt (Qt6AndroidQmlMacros.cmake, 6.8 and 6.10 alike) always appends the target's
+  # SOURCE_DIR, app/, as a "primitive" root. The scan is recursive, so the `import QtTest` of app/tests/qml/*.qml and
+  # app/tests/a11y made every APK (release too) ship libqml_QtTest_quicktestplugin, libQt6QuickTest and libQt6Test,
+  # which the app never uses. The other roots Qt adds are the directories of the OvtStudio module's QML files
+  # (app/qml/...), which are all the app's QML. The settings file is generated from this property at generate time,
+  # so dropping app/ once the target is finalised takes effect. qt_finalize_executable defers itself to the end of
+  # this directory while the QML module's deferred calls are queued, so the fix-up is deferred too, and re-defers
+  # until Qt has finalised the target. A private Qt property: re-check on a Qt pin move (WI-0.059); configure fails
+  # if Qt stops adding app/, and the android-build job's APK check forbids those three libraries.
+  function(_ovt_studio_drop_app_qml_root target app_dir attempt)
+    get_target_property(finalized ${target} _qt_is_finalized)
+    if(NOT finalized)
+      if(attempt GREATER_EQUAL 50)
+        message(FATAL_ERROR "app/CMakeLists.txt: ${target} was never finalised by Qt; see #1398.")
+      endif()
+      math(EXPR attempt "${attempt} + 1")
+      cmake_language(EVAL CODE
+                     "cmake_language(DEFER CALL _ovt_studio_drop_app_qml_root [[${target}]] [[${app_dir}]] ${attempt})")
+      return()
+    endif()
+    get_target_property(roots ${target} _qt_android_native_qml_root_paths)
+    if(NOT roots OR NOT app_dir IN_LIST roots)
+      message(FATAL_ERROR "app/CMakeLists.txt: ${target}'s _qt_android_native_qml_root_paths does not hold "
+                          "${app_dir} (got '${roots}'); Qt's Android QML deployment changed, see #1398.")
+    endif()
+    list(REMOVE_ITEM roots "${app_dir}")
+    set_property(TARGET ${target} PROPERTY _qt_android_native_qml_root_paths "${roots}")
+  endfunction()
+  file(TO_CMAKE_PATH "${CMAKE_CURRENT_SOURCE_DIR}" _ovt_app_dir)
+  cmake_language(EVAL CODE "cmake_language(DEFER CALL _ovt_studio_drop_app_qml_root ovt_studio [[${_ovt_app_dir}]] 0)")
+  unset(_ovt_app_dir)
+endif()
 ovt_studio_silence_generated(ovt_studio)
 _ovt_studio_describe_qt(ovt_studio) # after finalisation: it adds the QML plugin and cache links
 

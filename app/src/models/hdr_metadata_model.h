@@ -43,6 +43,8 @@
 #include <initializer_list>
 #include <vector>
 
+#include "color_override.h"
+
 namespace ovt::app {
 
 // ---- Metadata ---------------------------------------------------------------------------------------------------
@@ -199,11 +201,38 @@ class HdrViewSettings : public QObject {
   // "HDR output" (§11.3.2, View ▸ HDR output): the user's request for NATIVE mode; only honoured when the display is
   // HDR capable (R-ARCH-2). The NATIVE host (WI-1.463) acts on it.
   Q_PROPERTY(bool hdrOutput MEMBER hdr_output_ NOTIFY changed)
+  // Colour override (FR-HDR-005, WI-1.472a; color_override.h): H.273 codes that replace the picture's own for display,
+  // -1 = from the file. Range: 0 limited, 1 full. A value the field does not offer is ignored.
+  Q_PROPERTY(int matrixOverride READ matrix_override WRITE set_matrix_override NOTIFY changed)
+  Q_PROPERTY(int rangeOverride READ range_override WRITE set_range_override NOTIFY changed)
+  Q_PROPERTY(int primariesOverride READ primaries_override WRITE set_primaries_override NOTIFY changed)
+  Q_PROPERTY(int transferOverride READ transfer_override WRITE set_transfer_override NOTIFY changed)
+  // True while any field is overridden, and the badge text ("range full, matrix BT.601"; "" without).
+  Q_PROPERTY(bool colorOverrideActive READ color_override_active NOTIFY changed)
+  Q_PROPERTY(QString colorOverrideText READ color_override_text NOTIFY changed)
 
  public:
   HdrViewSettings() = default;
-  // Back to the ViewState defaults of §10.2.3.
+  // Back to the ViewState defaults of §10.2.3, without a colour override.
   Q_INVOKABLE void reset();
+  // Every field back to "from the file" (the Display tab's Clear, and a change of the active file).
+  Q_INVOKABLE void clearColorOverride();
+  // The combo entries of `field` ("matrix", "range", "primaries", "transfer"): [{code, label}], without "From file".
+  [[nodiscard]] Q_INVOKABLE QVariantList colorChoices(const QString& field) const;
+  // The short label of a code of `field` ("BT.709", "full", "PQ (SMPTE ST 2084)", …).
+  [[nodiscard]] Q_INVOKABLE QString colorLabel(const QString& field, int code) const;
+
+  [[nodiscard]] ColorOverride color_override() const noexcept { return override_; }
+  [[nodiscard]] int matrix_override() const noexcept { return override_.matrix; }
+  void set_matrix_override(int code) { set_override(ColorField::Matrix, override_.matrix, code); }
+  [[nodiscard]] int range_override() const noexcept { return override_.range; }
+  void set_range_override(int code) { set_override(ColorField::Range, override_.range, code); }
+  [[nodiscard]] int primaries_override() const noexcept { return override_.primaries; }
+  void set_primaries_override(int code) { set_override(ColorField::Primaries, override_.primaries, code); }
+  [[nodiscard]] int transfer_override() const noexcept { return override_.transfer; }
+  void set_transfer_override(int code) { set_override(ColorField::Transfer, override_.transfer, code); }
+  [[nodiscard]] bool color_override_active() const noexcept { return override_.active(); }
+  [[nodiscard]] QString color_override_text() const { return color_override_summary(override_); }
 
  Q_SIGNALS:
   void changed();
@@ -218,6 +247,9 @@ class HdrViewSettings : public QObject {
   bool dither_ = true;
   int mac_encoding_ = 0;
   bool hdr_output_ = false;
+  ColorOverride override_;
+
+  void set_override(ColorField field, int& slot, int code);
 };
 
 // ---- Display Capabilities -----------------------------------------------------------------------------------------

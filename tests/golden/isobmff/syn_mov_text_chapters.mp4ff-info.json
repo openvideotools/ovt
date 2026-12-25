@@ -1,8 +1,8 @@
 [
  {
   "fields": {
-   "compatible_brands": ["qt"],
-   "major_brand": "qt",
+   "compatible_brands": ["qt  "],
+   "major_brand": "qt  ",
    "minor_version": 512
   },
   "path": "ftyp",
@@ -52,6 +52,14 @@
  },
  {
   "fields": {
+   "entries": [
+    {
+     "media_rate_fraction": 0,
+     "media_rate_integer": 1,
+     "media_time": 0,
+     "segment_duration": 2000
+    }
+   ],
    "flags": 0,
    "version": 0
   },
@@ -105,7 +113,7 @@
  {
   "fields": {
    "flags": 0,
-   "handler_type": "url",
+   "handler_type": "url ",
    "name": "\\vDataHandler",
    "version": 0
   },
@@ -232,6 +240,14 @@
  },
  {
   "fields": {
+   "entries": [
+    {
+     "media_rate_fraction": 0,
+     "media_rate_integer": 1,
+     "media_time": 0,
+     "segment_duration": 3000
+    }
+   ],
    "flags": 0,
    "version": 0
   },
@@ -273,7 +289,7 @@
  {
   "fields": {
    "flags": 0,
-   "handler_type": "url",
+   "handler_type": "url ",
    "name": "\\vDataHandler",
    "version": 0
   },

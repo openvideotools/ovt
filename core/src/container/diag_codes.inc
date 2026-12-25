@@ -165,6 +165,9 @@ X(CNT_Y4M_0003, "CNT-Y4M-0003", Error, "`FRAME` magic missing at offset `o` (fra
 X(CNT_RAW_0001, "CNT-RAW-0001", Warning, "`N` trailing bytes do not form a whole frame (ignored)", "")
 X(CNT_RAW_0002, "CNT-RAW-0002", Error,
   "raw format undetermined; `N` candidates (`list`); supply `--raw-format` or a sidecar", "")
+X(CNT_RAW_0003, "CNT-RAW-0003", Warning,
+  "`N` samples above 2^bd-1 clamped to the declared bit depth; check the pix_fmt (P010 vs yuv420p10le?)", "")
+X(CNT_RAW_0004, "CNT-RAW-0004", Info, "raw YUV states no frame rate; 25:1 assumed", "")
 
 // WI-1.220 (EditList and the elst <-> tfdt sanity check, §8.4.2).
 X(CNT_3001, "CNT-3001", Error, "edit starts beyond media duration", "14496-12 §8.6.6")
@@ -275,7 +278,9 @@ X(CNT_1004, "CNT-1004", Info, "reserved flag bits set", "")
 X(CNT_1031, "CNT-1031", Warning, "`hdlr.handler_type` unknown (not in `kHandlers`)", "14496-12 §8.4.3")
 X(CNT_1033, "CNT-1033", Warning, "`tkhd.duration` (rescaled) differs from `mdhd.duration` by more than one sample duration and no `elst` explains it", "14496-12 §8.3.2")
 X(CNT_1034, "CNT-1034", Info, "`tkhd.width/height` ≠ `VisualSampleEntry.width/height` after `pasp`/`clap` (anamorphic or scaled presentation)", "14496-12 §12.1.3")
-X(CNT_1035, "CNT-1035", Warning, "`tkhd` not `track_in_movie` for a video/audio track", "14496-12 §8.3.2")
+// SPEC-ASSUMPTION(#1475): Info, not the §8.5 row's Warning: MPEG conformance files write tkhd flags 0x1 and players
+// present such tracks anyway.
+X(CNT_1035, "CNT-1035", Info, "`tkhd` not `track_in_movie` for a video/audio track", "14496-12 §8.3.2")
 X(CNT_2016, "CNT-2016", Error, "sample byte ranges overlap (within or across tracks)", "")
 X(CNT_2017, "CNT-2017", Warning, "sample outside any `mdat` payload", "14496-12 §8.1.1")
 X(CNT_2032, "CNT-2032", Warning, "DTS not strictly increasing between consecutive samples (`delta 0`) in a video track", "14496-12 §8.6.1.2")

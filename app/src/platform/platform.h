@@ -10,6 +10,7 @@
 
 #include <QtQml/qqmlregistration.h>
 #include <QObject>
+#include <QQuickItem>
 #include <QSGRendererInterface>
 #include <QString>
 
@@ -66,6 +67,19 @@ class Platform : public QObject {
   // moves to the Qt thread (shell_bridge.h; WI-A.452b, #1255). isGuiThread() lets QML handlers check where they run.
   Q_INVOKABLE static void attachShell(QObject* root);
   Q_INVOKABLE static bool isGuiThread();
+
+  // Closes the topmost open Popup (a Menu, Dialog, ToolTip, ...) whose item sits in `overlay` (Overlay.overlay of the
+  // shell's window) and returns true, or returns false when none is open. Android Back (§11.5.1, WI-A.453d,
+  // AndroidShell.handleBack): QML cannot reach a Popup from its item in the overlay. "Topmost" is the highest z, then
+  // the last in the overlay's child order (a submenu after its parent menu).
+  Q_INVOKABLE static bool closeTopmostPopup(QQuickItem* overlay);
+
+  // Makes each shown Popup in `overlay` that closes on a press outside close on the release outside instead, and
+  // returns how many it changed. Android's Back gesture delivers its first touch to the app, then cancels it: a popup
+  // that closed on that press was gone before Back arrived, and Back left the app instead (WI-A.453d, Fold run). A
+  // cancelled touch has no release; a tap outside still closes the popup on lifting the finger. AndroidShell calls it
+  // whenever a popup shows.
+  Q_INVOKABLE static int closeOnReleaseOutside(QQuickItem* overlay);
 
  Q_SIGNALS:
   void hasHoverChanged();

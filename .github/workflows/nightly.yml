@@ -45,9 +45,10 @@ jobs:
           cmake --preset linux-x64-tsan
           cmake --build --preset linux-x64-tsan
 
-      # The multi-threaded modules only (chapter 13 §13.7.1); the test preset sets TSAN_OPTIONS.
-      - name: Test jobs, cache and analysis under ThreadSanitizer
-        run: ctest --preset linux-x64-tsan -L "jobs|cache|analysis"
+      # The multi-threaded modules only (chapter 13 §13.7.1), plus the cases tagged [threads]; the test preset sets
+      # TSAN_OPTIONS.
+      - name: Test jobs, cache, analysis and threads under ThreadSanitizer
+        run: ctest --preset linux-x64-tsan -L "jobs|cache|analysis|threads"
 
       - name: Upload JUnit
         if: always()

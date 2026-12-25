@@ -455,7 +455,11 @@ TEST_CASE("HdrMetadataModel: a file the core has no table for says why, and the 
   app.open(hdr_fixture("hdr_pq.265"));  // an elementary stream: ovt_container_hdr_metadata has none yet
   CHECK_FALSE(app.hdr.has_metadata());
   CHECK(app.hdr.rowCount() == 0);
-  CHECK(app.hdr.empty_text().startsWith(QStringLiteral("No HDR metadata for this file: ")));
+  // A plain sentence, never a status code (Mac Mini check of #1262: it read "OVT_E_INVALID_ARG").
+  CHECK(app.hdr.empty_text() ==
+        QStringLiteral("No HDR metadata for this file. A raw elementary stream has no container metadata, and the "
+                       "panel does not read the bitstream's VUI and SEI yet."));
+  CHECK_FALSE(app.hdr.empty_text().contains(QStringLiteral("OVT_E_")));
   app.open(hdr_fixture("hdr_pq.mp4"));
   CHECK(app.hdr.kind_text() == QStringLiteral("HDR10"));
   CHECK(app.hdr.empty_text().isEmpty());
