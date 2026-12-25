@@ -29,6 +29,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #include "models/analysis_host.h"
@@ -38,6 +39,7 @@
 #include "models/stream_index_adapter.h"
 #include "models/stream_index_model.h"
 #include "ovt/analysis.h"
+#include "ovt/color.h"
 #include "ovt/container.h"
 #include "ovt/hrd.h"
 #include "ovt/index.h"
@@ -81,6 +83,9 @@ class StreamCoreApi {
   // default has none (OVT_E_UNSUPPORTED).
   virtual ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
                                   std::vector<std::uint8_t>& out);
+  // The stream's own colour description (ovt_stream_color, WI-1.240a) of an indexed stream, for the HDR panel where
+  // the container has no HdrMetadata table (WI-1.240b). The default has none (OVT_E_UNSUPPORTED).
+  virtual ovt_status stream_color(ovt_Stream* stream, ovt_ColorDescription& out);
   // The File ▸ Export calls of WI-2.488 (chapter 11 §11.2.3). The defaults have none (OVT_E_UNSUPPORTED).
   // ovt_stream_unit_syntax: the SyntaxNode FlatBuffer of one unit of an indexed stream.
   virtual ovt_status unit_syntax(ovt_Stream* stream, std::uint32_t unit_index, std::vector<std::uint8_t>& out);
@@ -220,6 +225,9 @@ class StreamSession : public QObject {
   // while not Ready or when the core has none for the file (hdrUnavailable() then says why).
   [[nodiscard]] const QByteArray& hdrMetadata() const { return hdr_metadata_; }
   [[nodiscard]] const QString& hdrUnavailable() const { return hdr_unavailable_; }
+  // The bitstream's colour description where the file has no HdrMetadata table but ovt_stream_color answered
+  // (elementary streams, MPEG-TS; WI-1.240b); empty otherwise.
+  [[nodiscard]] const std::optional<ovt_ColorDescription>& streamColor() const { return stream_color_; }
   // Queues one export call as a job of owner() (WI-2.488); 0 when the session is not Ready. The job fills `request`;
   // exportFinished(job, status) follows on the GUI thread.
   quint64 requestExport(const QString& title, const std::shared_ptr<ExportCallRequest>& request);
@@ -264,6 +272,7 @@ class StreamSession : public QObject {
   std::shared_ptr<const std::vector<HexBand>> box_bands_;
   ByteSpan box_span_;
   QByteArray hdr_metadata_;
+  std::optional<ovt_ColorDescription> stream_color_;
   QString hdr_unavailable_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
   QPointer<AnalysisHost> attached_host_;
