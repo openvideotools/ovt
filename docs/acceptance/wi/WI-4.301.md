@@ -22,8 +22,9 @@ All are in binary `ovt_tests_metrics` (`[hdr]`), and they pass. Against the doub
 measured |Δ| = 2.4e-4 (mean), 1.7e-4 (p95) and 7.7e-3 (max) (#1542 point 9).
 
 The libplacebo ICtCp cross-check (#1542 point 8) is not run: libplacebo has no CPU path, and `domain_ref.py` already
-checks the ICtCp domain to 1e-4 in double precision. Dropping it replaces a planned test, so it waits for the owner's
-answer; part b does not merge before it.
+checks the ICtCp domain to 1e-4 in double precision. Dropping it replaces a planned test; the owner approved that on
+2026-12-25. libplacebo's CPU `pl_color_repr_decode()` matches OVT's ICtCp matrix within 2.1e-6, and its RGB/LMS and PQ
+constants agree with OVT's (#1564).
 
 ## AT1 on the corpus pair
 
