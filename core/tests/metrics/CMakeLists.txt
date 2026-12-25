@@ -13,6 +13,7 @@ add_executable(
   metrics_golden_suite.cpp
   test_metrics_domain.cpp
   test_metrics_frame_source.cpp
+  test_metrics_hdr.cpp
   test_metric_abi.cpp
   test_metrics_align.cpp
   test_metric_job.cpp

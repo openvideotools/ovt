@@ -819,6 +819,7 @@ the licence gate fails when this file is stale.
 | syn_mkv_dv_p5 | syn | Remux of the hdr_dovi_p5 corpus entry; CC BY 4.0, "SolLevante" by Netflix, modified by Dolby Laboratories | CC-BY-4.0 | yes |
 | syn_mkv_h264 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mkv_hdr10 | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
+| syn_mkv_hdr10_sei_only | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mov_text_chapters | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_av1c_no_sequence_header | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |
 | syn_mp4_broken_av1c_padding_obu | syn | OVT synthetic stream generated from lavfi sources (CC0) | CC0-1.0 | yes |

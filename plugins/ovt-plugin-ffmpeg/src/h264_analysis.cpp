@@ -239,6 +239,9 @@ ovt_status H264Analysis::create(Codec codec_id, const uint8_t* codec_private, si
   ctx->thread_type = FF_THREAD_SLICE;
   ctx->flags |= AV_CODEC_FLAG_COPY_OPAQUE;
   ctx->flags2 |= AV_CODEC_FLAG2_SHOW_ALL;
+  // #1521: without a VUI bitstream_restriction libavcodec starts at a reorder depth of 0 and drops the picture that
+  // shows it was too low; strict compliance takes the depth from the level's DPB size from the start, as playback does.
+  ctx->strict_std_compliance = FF_COMPLIANCE_STRICT;
   ctx->apply_cropping = 0;  // planes in coded-picture coordinates, like the grid; the crop rect goes to FrameInfo
 #ifdef FUZZING_BUILD_MODE_UNSAFE_FOR_PRODUCTION
   ctx->max_pixels = kFuzzMaxPictureSamples;

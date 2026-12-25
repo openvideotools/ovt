@@ -86,6 +86,32 @@ TestCase {
         verify(visibleOnScreen(shell.footer))
     }
 
+    // #1524: the shell is an Item in a plain window, so its menus don't inherit the shell's font.pixelSize; they take
+    // the application font, which main() sets to OvtStyle.fontSize. Without it the View menu's text came out about
+    // three times too large on an emulator phone image and ran over the shortcuts.
+    function test_menuTextUsesTheAppFontSize() {
+        compare(Platform.fontPixelSize, OvtStyle.fontSize)
+        const shell = createShell()
+        const view = findChild(shell, "menuBar").menuAt(2)
+        compare(view.title, "View")
+        view.open()
+        tryVerify(function () { return view.opened })
+        try {
+            compare(view.font.pixelSize, OvtStyle.fontSize)
+            let labels = 0
+            for (let i = 0; i < view.count; ++i) {
+                const item = view.itemAt(i)
+                if (!item || !item.text)
+                    continue
+                compare(item.font.pixelSize, OvtStyle.fontSize, item.text)
+                labels += 1
+            }
+            verify(labels > 5, "menu items checked: " + labels)
+        } finally {
+            view.close()
+        }
+    }
+
     // The toolbar's Jobs indicator opens the shell's Jobs popover below the toolbar, as on the desktop.
     function test_jobsPopover() {
         const shell = createShell()
