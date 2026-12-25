@@ -214,4 +214,44 @@ TestCase {
         verify(chart.viewFirst > first, "viewFirst " + chart.viewFirst + " from " + first)
         fuzzyCompare(chart.viewCount, count, 1e-6)
     }
+
+    // #1523, reviewer T1: a second finger that lands and lifts again at once. The range the first finger started goes
+    // back, the first finger then selects nothing (no range, no click) until it is lifted, and the next one-finger
+    // drag selects a range as usual.
+    function test_briefSecondFingerTakesBackTheRangeUntilTheFirstLifts() {
+        const panel = createPanel()
+        const chart = panel.chart
+        const cy = chart.height / 2
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        Selection.selectFrame(7, -1, "test")
+        const t = touchEvent(chart)
+        t.press(0, chart, 300, cy).commit()
+        for (let i = 1; i <= 3; ++i) {
+            wait(20)
+            t.move(0, chart, 300 + 20 * i, cy).commit()
+        }
+        verify(testIndex.hasRange)
+        t.stationary(0).press(1, chart, 500, cy).commit()
+        verify(!testIndex.hasRange, "range " + testIndex.rangeFirst + "-" + testIndex.rangeLast)
+        wait(20)
+        t.stationary(0).release(1, chart, 500, cy).commit()
+        for (let i = 1; i <= 4; ++i) {
+            wait(20)
+            t.move(0, chart, 360 + 20 * i, cy).commit()
+        }
+        verify(!testIndex.hasRange, "range " + testIndex.rangeFirst + "-" + testIndex.rangeLast)
+        t.release(0, chart, 440, cy).commit()
+        verify(!testIndex.hasRange)
+        compare(Selection.frameDecodeIndex, 7)  // the lift was no click
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        t.press(0, chart, 300, cy).commit()
+        for (let i = 1; i <= 4; ++i) {
+            wait(20)
+            t.move(0, chart, 300 + 20 * i, cy).commit()
+        }
+        t.release(0, chart, 380, cy).commit()
+        verify(testIndex.hasRange)
+        compare(testIndex.rangeFirst, chart.positionAt(300))
+        compare(testIndex.rangeLast, chart.positionAt(380))
+    }
 }

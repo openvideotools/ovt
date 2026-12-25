@@ -219,6 +219,50 @@ TestCase {
         verify(Math.abs(after.y - before.y) <= 1, "y " + before.y + " -> " + after.y)
     }
 
+    // #1522, reviewer T1: a second finger that lands and lifts again at once. The first finger's pan is taken back, the
+    // first finger then moves the picture no more until it is lifted, and the next one-finger drag pans as usual.
+    function test_briefSecondFingerTakesBackThePanUntilTheFirstLifts() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const touch = findByName(panel, "pictureTouch")
+        const c = panel.controller
+        c.zoomTo(4)
+        const dpr = c.viewportWidth / input.width
+        const cx = 400 / dpr
+        const cy = 300 / dpr
+        const start = Qt.point(c.panX, c.panY)
+        const t = touchEvent(input)
+        t.press(0, input, cx, cy).commit()
+        for (let i = 1; i <= 3; ++i) {
+            wait(20)
+            t.move(0, input, cx - 10 * i, cy).commit()
+        }
+        t.stationary(0).press(1, input, cx + 100, cy).commit()
+        verify(touch.multiTouch)
+        fuzzyCompare(c.panX, start.x, 1e-6)
+        fuzzyCompare(c.panY, start.y, 1e-6)
+        wait(20)
+        t.stationary(0).release(1, input, cx + 100, cy).commit()
+        compare(touch.touchPoints, 1)
+        for (let i = 1; i <= 4; ++i) {
+            wait(20)
+            t.move(0, input, cx - 30 - 10 * i, cy).commit()
+        }
+        fuzzyCompare(c.panX, start.x, 1e-6)
+        fuzzyCompare(c.panY, start.y, 1e-6)
+        t.release(0, input, cx - 70, cy).commit()
+        compare(touch.touchPoints, 0)
+        // A new one-finger drag, after the double-click interval so that it is not read as a second click.
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        t.press(0, input, cx, cy).commit()
+        for (let i = 1; i <= 4; ++i) {
+            wait(20)
+            t.move(0, input, cx - 10 * i, cy).commit()
+        }
+        t.release(0, input, cx - 40, cy).commit()
+        verify(c.panX > start.x + 1, "panX " + c.panX + " from " + start.x)
+    }
+
     // AT2: Given a mouse, When the picture is right-clicked, Then the context menu opens (ChromeOS delivers the
     // right button as a mouse event). Its "Details" entry waits for block hit-testing (§11.4.4 / §11.5.3, rc63).
     function test_at2_rightClickOpensContextMenu() {

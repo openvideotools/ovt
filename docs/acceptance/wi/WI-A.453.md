@@ -375,6 +375,8 @@ Fixes:
 | Pinch with the second finger 30 px late keeps the centroid point within one image pixel | `tst_touch::test_at1_pinchWithALateSecondFingerZoomsAboutCentroid` | fails: x 910 → 940 |
 | A pinch and a two-finger drag keep the range (10–20, then none) | `tst_timeline::test_twoFingerGesturesLeaveTheRangeAlone` | fails |
 | A late second finger takes back the range the first one started, and the drag then pans | `tst_timeline::test_lateSecondFingerTakesTheRangeBack` | fails: range 17–19 |
+| A second finger that lands and lifts at once takes the pan back; the first finger then pans no more until lifted; the next one-finger drag pans | `tst_touch::test_briefSecondFingerTakesBackThePanUntilTheFirstLifts` | fails |
+| The same on the Timeline: the range goes back, the first finger selects nothing and its lift is no click; the next one-finger drag selects | `tst_timeline::test_briefSecondFingerTakesBackTheRangeUntilTheFirstLifts` | fails: range 112–135 |
 | 3.3's drag pans and keeps the zoom | `tst_timeline::test_twoFingerDragFromTheStartPansWithoutZooming` | passes (injection) |
 | The Android shell's menus use OvtStyle.fontSize | `tst_android_shell::test_menuTextUsesTheAppFontSize` | fails: 12 vs 13 |
 
