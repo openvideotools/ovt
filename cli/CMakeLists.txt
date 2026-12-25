@@ -227,6 +227,19 @@ if(OVT_BUILD_TESTS)
     ovt_catch_discover_tests(ovt_tests_cli_analyze_aom)
   endif()
 
+  # WI-2.521d: `ovt analyze --verify-with` over the two plane-emitting mocks (own executable, same reason).
+  add_executable(ovt_tests_cli_analyze_verify tests/test_analyze_verify.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+  target_link_libraries(ovt_tests_cli_analyze_verify PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
+                                                             ${nlohmann_json_TARGET})
+  target_compile_definitions(
+    ovt_tests_cli_analyze_verify
+    PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+            "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+  add_dependencies(ovt_tests_cli_analyze_verify ovt_plugin_mock_planes ovt_plugin_mock_planes2
+                   ovt_plugin_mock_hevc_planes)
+  ovt_set_license(ovt_tests_cli_analyze_verify "GPL-3.0-or-later")
+  ovt_catch_discover_tests(ovt_tests_cli_analyze_verify)
+
   # WI-4.544: `ovt doctor` in-process (own executable: the plugin host is a process singleton).
   add_executable(ovt_tests_cli_doctor tests/test_doctor.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
   target_link_libraries(ovt_tests_cli_doctor PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}

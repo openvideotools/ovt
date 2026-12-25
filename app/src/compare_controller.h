@@ -71,7 +71,7 @@ class CompareController : public QObject {
   Q_PROPERTY(bool bEmpty READ b_empty NOTIFY selectionBChanged)
   Q_PROPERTY(QString bColumnText READ b_column_text NOTIFY selectionBChanged)
   // WI-2.486c: slot B holds exactly SelectionB's frame (B's display index and the held index agree). Always true while
-  // B is not a project file other than A's (a memory snapshot is "exact" for the frame it was taken from, §11.3.2).
+  // B is not a project file (a memory snapshot is "exact" for the frame it was taken from, §11.3.2).
   // While false the compare modes show no B and Selection Info B reads "—".
   Q_PROPERTY(bool bPairExact READ b_pair_exact NOTIFY selectionBChanged)
 
