@@ -56,8 +56,9 @@ FocusScope {
         onRevealRequested: function (row) {
             // Keep the row in view, centred when it was off screen. `row` is a table row of the current window.
             if (row < table.topRow || row > table.bottomRow)
-                table.positionViewAtRow(Math.max(0, row - 2), Qt.AlignTop)
+                panel.positionAt(Math.max(0, row - 2), false)
         }
+        onSourceChanged: panel.pendingRow = -1
     }
 
     // The first view row on screen, over the whole file: the table holds only a window of the rows (#1547), so its own
@@ -65,16 +66,39 @@ FocusScope {
     readonly property real topViewRow: hex.windowFirstRow + Math.max(0, table.topRow)
     readonly property real visibleRows: Math.max(1, table.height / rowHeight)
 
+    // A table row to bring to the top. A window move is a model reset and the TableView rebuilds after it, forgetting a
+    // position set meanwhile (WI-1.576), so the position is applied again at each layout until the row is there.
+    property int pendingRow: -1
+    property bool pendingExact: false
+
+    function positionAt(row, exact) {
+        pendingRow = row
+        pendingExact = exact
+        applyPending()
+    }
+
+    function applyPending() {
+        if (pendingRow < 0 || table.rows <= 0)
+            return
+        const atEnd = table.bottomRow === table.rows - 1 && pendingRow >= table.topRow
+        const done = pendingExact ? (table.topRow === pendingRow || atEnd)
+                                  : (pendingRow >= table.topRow && pendingRow <= table.bottomRow)
+        if (done)
+            pendingRow = -1
+        else
+            table.positionViewAtRow(pendingRow, Qt.AlignTop)
+    }
+
     // Scrolls so that this view row is at the top; moves the table's window when it is not in it.
     function scrollToViewRow(viewRow) {
         const row = hex.showViewRow(Math.max(0, Math.min(viewRow, hex.totalRows - 1)))
         if (row >= 0)
-            table.positionViewAtRow(row, Qt.AlignTop)
+            positionAt(row, true)
     }
 
     // Wheel, keys and flicks stay inside the window; near its edge the window follows, with the same row on top.
     function followWindow() {
-        if (hex.hasSource && table.topRow >= 0 && hex.nearWindowEdge(table.topRow, table.bottomRow))
+        if (pendingRow < 0 && hex.hasSource && table.topRow >= 0 && hex.nearWindowEdge(table.topRow, table.bottomRow))
             scrollToViewRow(topViewRow)
     }
 
@@ -221,6 +245,7 @@ FocusScope {
                 model: hex
                 columnWidthProvider: column => panel.columnWidths[column]
                 rowHeightProvider: () => panel.rowHeight
+                onLayoutChanged: panel.applyPending()
                 onTopRowChanged: panel.followWindow()
                 onBottomRowChanged: panel.followWindow()
 

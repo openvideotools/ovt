@@ -588,7 +588,7 @@ TEST_CASE("HexModel: a file over 4 GiB is scrolled through a window, never as on
   const qlonglong deep = static_cast<qlonglong>(kSixGiB / 16) - 100;
   const int row = model.showViewRow(deep);
   REQUIRE(row >= HexModel::kWindowMargin);
-  REQUIRE(row < HexModel::kWindowRows - HexModel::kWindowMargin);
+  REQUIRE(row < HexModel::kWindowRows);  // at the end of the file the window cannot centre the row
   REQUIRE(model.window_first_row() + row == deep);
   REQUIRE(model.offsetOfRow(row) == deep * 16);
   REQUIRE(model.offsetOfRow(row) > (qlonglong{1} << 32));  // an offset that does not fit 32 bits
@@ -623,15 +623,15 @@ TEST_CASE("HexModel: Go to and selecting a byte past 4 GiB move the window and r
   const QSignalSpy reveal(&model, &HexModel::revealRequested);
   const QSignalSpy moved(&model, &HexModel::windowChanged);
 
-  REQUIRE(model.goTo(QStringLiteral("0x1A0000123")).isEmpty());  // 6.5 GB: past 2^32 and past 2^31 px
-  REQUIRE(selection.byte_offset() == 0x1A0000123);
+  REQUIRE(model.goTo(QStringLiteral("0x170000123")).isEmpty());  // 6.5 GB: past 2^32 and past 2^31 px
+  REQUIRE(selection.byte_offset() == 0x170000123);
   REQUIRE(selection.byte_length() == 1);
   REQUIRE(moved.count() >= 1);
   REQUIRE(model.window_first_row() > 0);
   REQUIRE(reveal.count() == 1);
   const int row = reveal.at(0).at(0).toInt();
-  REQUIRE(model.window_first_row() + row == 0x1A0000123 / 16);
-  REQUIRE(model.rowOfOffset(0x1A0000123) == row);
+  REQUIRE(model.window_first_row() + row == 0x170000123 / 16);
+  REQUIRE(model.rowOfOffset(0x170000123) == row);
   // The selected cell is the byte at that offset.
   REQUIRE(model.data(model.index(row, HexModel::ColByte0 + 3), HexModel::SelectedRole).toBool());
 

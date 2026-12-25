@@ -203,13 +203,13 @@ TestCase {
         compare(panel.hex.totalRows, size / 16)
 
         const field = findChild(panel, "hexGoto")
-        field.text = "0x1A0000123"
+        field.text = "0x170000123"
         field.accepted()
-        compare(Selection.byteOffset, 0x1A0000123)
-        const cell = loadedCell(0x1A0000123)
-        compare(cell.display, hex2(byteAt(0x1A0000123)))
+        compare(Selection.byteOffset, 0x170000123)
+        const cell = loadedCell(0x170000123)
+        compare(cell.display, hex2(byteAt(0x170000123)))
         verify(cell.selected)
-        verify(panel.topViewRow <= 0x1A0000123 / 16 && panel.topViewRow + panel.visibleRows >= 0x1A0000123 / 16)
+        verify(panel.topViewRow <= 0x170000123 / 16 && panel.topViewRow + panel.visibleRows >= 0x170000123 / 16)
 
         // The scroll bar covers the whole file: its end is the last row, its start the first, and it follows.
         const bar = findChild(panel, "hexScrollBar")
