@@ -5,7 +5,7 @@
 // FrameScore carries none, so a kernel that has to report one (identity: VQ-DIFF-0001) writes it to a DiagSink the
 // host installs, the same way the per-block maps reach a MapSink (#385). The host turns the entries into
 // MetricsResult.diagnostics. A kernel finding no sink installed drops the diagnostic.
-// SPEC-ASSUMPTION(#419): process-wide hook, because ovt_MetricApi.create() takes only options_json.
+// SPEC-ASSUMPTION(#419): per-thread hook, because ovt_MetricApi.create() takes only options_json.
 
 #ifndef OVT_SRC_METRICS_KERNELS_DIAG_SINK_H
 #define OVT_SRC_METRICS_KERNELS_DIAG_SINK_H
@@ -37,7 +37,8 @@ class DiagSink {
   virtual void report(const KernelDiagnostic& diagnostic) = 0;
 };
 
-// Installs (or, with nullptr, removes) the process-wide sink. The caller keeps the sink alive until removed.
+// Installs (or, with nullptr, removes) the calling thread's sink (per thread, like the MapSink, #1457). The caller
+// keeps the sink alive until removed.
 void set_diag_sink(DiagSink* sink) noexcept;
 [[nodiscard]] DiagSink* diag_sink() noexcept;
 

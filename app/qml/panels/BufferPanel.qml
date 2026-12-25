@@ -74,7 +74,7 @@ Item {
                 text: qsTr("Schedule")
                 color: OvtStyle.text
             }
-            SpinBox {
+            OvtSpinBox {
                 id: schedule
 
                 objectName: "scheduleSpin"

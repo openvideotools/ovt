@@ -31,7 +31,7 @@ using ovt::app::testing::spin_until;
 
 }  // namespace
 
-TEST_CASE("ShellBridge: writes from another thread reach the root on the Qt thread, in order", "[shell_bridge]") {
+TEST_CASE("ShellBridge: writes from another thread reach the root on the Qt thread, in order", "[shell_bridge][fast]") {
   ovt::app::testing::qt_app();
   QObject root;
   bridge::attach(&root);
@@ -61,7 +61,7 @@ TEST_CASE("ShellBridge: writes from another thread reach the root on the Qt thre
   bridge::attach(nullptr);
 }
 
-TEST_CASE("ShellBridge: reads run on the Qt thread and never block the caller", "[shell_bridge]") {
+TEST_CASE("ShellBridge: reads run on the Qt thread and never block the caller", "[shell_bridge][fast]") {
   ovt::app::testing::qt_app();
   QObject root;
   root.setObjectName(QStringLiteral("AndroidShell"));
@@ -92,7 +92,7 @@ TEST_CASE("ShellBridge: reads run on the Qt thread and never block the caller", 
   bridge::attach(nullptr);
 }
 
-TEST_CASE("ShellBridge: writes pending for a destroyed root are dropped", "[shell_bridge]") {
+TEST_CASE("ShellBridge: writes pending for a destroyed root are dropped", "[shell_bridge][fast]") {
   ovt::app::testing::qt_app();
   auto old_root = std::make_unique<QObject>();
   bridge::attach(old_root.get());
@@ -106,7 +106,7 @@ TEST_CASE("ShellBridge: writes pending for a destroyed root are dropped", "[shel
   bridge::attach(nullptr);
 }
 
-TEST_CASE("ShellBridge: queued calls that Qt discards are freed and never run", "[shell_bridge]") {
+TEST_CASE("ShellBridge: queued calls that Qt discards are freed and never run", "[shell_bridge][fast]") {
   ovt::app::testing::qt_app();
   QObject root;
   bridge::attach(&root);
@@ -124,7 +124,7 @@ TEST_CASE("ShellBridge: queued calls that Qt discards are freed and never run", 
   bridge::attach(nullptr);
 }
 
-TEST_CASE("ShellBridge: a read pending for a destroyed root gets no value", "[shell_bridge]") {
+TEST_CASE("ShellBridge: a read pending for a destroyed root gets no value", "[shell_bridge][fast]") {
   ovt::app::testing::qt_app();
   auto old_root = std::make_unique<QObject>();
   old_root->setObjectName(QStringLiteral("old"));

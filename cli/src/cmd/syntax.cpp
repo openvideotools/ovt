@@ -39,6 +39,7 @@
 #include <vector>
 
 #include "app.h"
+#include "input_open.h"
 #include "output/csv_writer.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
@@ -937,7 +938,7 @@ ovt_status open_stream(const SyntaxArgs& args, Opened& o) {
   }
   o.file.reset(f);
   ovt_Container* c = nullptr;
-  if (const ovt_status st = ovt_container_open(o.file.get(), &c); st != OVT_OK) {
+  if (const ovt_status st = open_container(o.file.get(), &c); st != OVT_OK) {
     return st;
   }
   o.container.reset(c);

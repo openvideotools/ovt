@@ -118,6 +118,8 @@ ovt_status resolve(ovt_Container& container, int track_index, ovt_Stream& stream
       return stream.codec == fb::Codec::Unknown ? OVT_E_UNSUPPORTED : OVT_OK;
     case ovt::container::Format::Obu: {
       const auto head = file.view(0, static_cast<size_t>(std::min<uint64_t>(file.size(), kSniffWindow)));
+      // No FindingSink: this only picks the framing. The container open already put the detection's CNT-OBU-0002 on
+      // the tree, and a second report here would repeat it (#1484).
       const auto detected = ovt::container::obu_detect(head.bytes, file.size());
       if (detected.framing == ovt::container::ObuFraming::NotAv1) {
         return OVT_E_UNSUPPORTED;

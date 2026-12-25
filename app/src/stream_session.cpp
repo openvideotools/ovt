@@ -313,6 +313,33 @@ struct StreamSession::Result {
 
 namespace {
 
+// The HDR panel's table (#1262), after the index. The file opens without one: the core has none for elementary streams
+// and formats other than ISOBMFF yet, and a probe failure only empties the panel. The reason is a sentence for the
+// panel, never a bare status code. Returns OVT_E_CANCELLED when the job was cancelled, else OVT_OK.
+ovt_status read_hdr_metadata(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
+                             StreamSession::Result& result) {
+  const auto chosen = std::ranges::find(result.tracks, result.track, &TrackEntry::index);
+  if (chosen != result.tracks.end() && chosen->elementary) {
+    result.hdr_unavailable = StreamSession::tr(
+        "A raw elementary stream has no container metadata, and the panel does not read the bitstream's VUI and SEI "
+        "yet.");
+    return OVT_OK;
+  }
+  const ovt_status status = api.hdr_metadata(handles.container, result.track, ctx.handle(), result.hdr);
+  if (status == OVT_OK || status == OVT_E_CANCELLED) {
+    return status;
+  }
+  result.hdr.clear();
+  if (status == OVT_E_UNSUPPORTED) {
+    result.hdr_unavailable = StreamSession::tr("The core does not read HDR metadata from this container format yet.");
+  } else {
+    const QString detail = api.last_error();
+    result.hdr_unavailable = detail.isEmpty() ? StreamSession::tr("The core could not read it.")
+                                              : StreamSession::tr("The core could not read it (%1).").arg(detail);
+  }
+  return OVT_OK;
+}
+
 // Steps 1, 2 and the open half of step 4, on the job's worker thread.
 ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles, const QString& path, int stored,
                     StreamSession::Result& result) {
@@ -362,16 +389,8 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   if (ctx.cancelled()) {
     return OVT_E_CANCELLED;
   }
-  // The HDR panel's table (#1262). The file opens without one: the core has none for elementary streams and formats
-  // other than ISOBMFF yet, and a probe failure only empties the panel.
-  if (const ovt_status status = api.hdr_metadata(handles.container, result.track, ctx.handle(), result.hdr);
-      status != OVT_OK) {
-    if (status == OVT_E_CANCELLED) {
-      return status;
-    }
-    result.hdr.clear();
-    const QString detail = api.last_error();
-    result.hdr_unavailable = detail.isEmpty() ? QString::fromUtf8(ovt_status_string(status)) : detail;
+  if (read_hdr_metadata(ctx, api, handles, result) == OVT_E_CANCELLED) {
+    return OVT_E_CANCELLED;
   }
   handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on the Picture panel's first frame
   // Without an analysis plugin for the codec the file still opens; block analysis stays off (AnalysisHost empty).
@@ -552,6 +571,12 @@ std::shared_ptr<const ByteSource> StreamSession::byteSource() const {
 
 std::shared_ptr<ContainerSource> StreamSession::containerSource() const {
   return state_ == State::Ready && handles_ && handles_->container != nullptr ? container_guard_ : nullptr;
+}
+
+void StreamSession::setBoxes(std::shared_ptr<const std::vector<HexBand>> bands, ByteSpan current) {
+  box_bands_ = std::move(bands);
+  box_span_ = current;
+  Q_EMIT boxesChanged();
 }
 
 FrameDecoder* StreamSession::decoder() const {

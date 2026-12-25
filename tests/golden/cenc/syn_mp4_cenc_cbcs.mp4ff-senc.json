@@ -1,0 +1,1273 @@
+{
+ "oracle": "mp4ff v0.48.0 senc",
+ "tracks": [
+  {
+   "track_id": 1,
+   "per_sample_iv_size": 0,
+   "default_kid": "0123456789abcdef0123456789abcdef",
+   "default_constant_iv": "0a610676cb88f3020a610676cb88f302",
+   "samples": [
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 643,
+       "protected": 5143
+      },
+      {
+       "clear": 11,
+       "protected": 3999
+      },
+      {
+       "clear": 11,
+       "protected": 9437
+      },
+      {
+       "clear": 12,
+       "protected": 8826
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 1138
+      },
+      {
+       "clear": 11,
+       "protected": 354
+      },
+      {
+       "clear": 11,
+       "protected": 6632
+      },
+      {
+       "clear": 12,
+       "protected": 5969
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 1278
+      },
+      {
+       "clear": 11,
+       "protected": 573
+      },
+      {
+       "clear": 11,
+       "protected": 6329
+      },
+      {
+       "clear": 11,
+       "protected": 5622
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 1165
+      },
+      {
+       "clear": 11,
+       "protected": 375
+      },
+      {
+       "clear": 11,
+       "protected": 6199
+      },
+      {
+       "clear": 11,
+       "protected": 5667
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 849
+      },
+      {
+       "clear": 11,
+       "protected": 347
+      },
+      {
+       "clear": 11,
+       "protected": 6165
+      },
+      {
+       "clear": 11,
+       "protected": 5470
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 863
+      },
+      {
+       "clear": 11,
+       "protected": 410
+      },
+      {
+       "clear": 11,
+       "protected": 6208
+      },
+      {
+       "clear": 11,
+       "protected": 5570
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 891
+      },
+      {
+       "clear": 11,
+       "protected": 675
+      },
+      {
+       "clear": 11,
+       "protected": 6219
+      },
+      {
+       "clear": 11,
+       "protected": 5591
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 669
+      },
+      {
+       "clear": 11,
+       "protected": 366
+      },
+      {
+       "clear": 11,
+       "protected": 6290
+      },
+      {
+       "clear": 11,
+       "protected": 5691
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 716
+      },
+      {
+       "clear": 11,
+       "protected": 348
+      },
+      {
+       "clear": 11,
+       "protected": 6421
+      },
+      {
+       "clear": 11,
+       "protected": 5561
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 626
+      },
+      {
+       "clear": 11,
+       "protected": 330
+      },
+      {
+       "clear": 11,
+       "protected": 6480
+      },
+      {
+       "clear": 11,
+       "protected": 5741
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 683
+      },
+      {
+       "clear": 11,
+       "protected": 748
+      },
+      {
+       "clear": 11,
+       "protected": 6571
+      },
+      {
+       "clear": 11,
+       "protected": 5599
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 484
+      },
+      {
+       "clear": 11,
+       "protected": 367
+      },
+      {
+       "clear": 11,
+       "protected": 6305
+      },
+      {
+       "clear": 11,
+       "protected": 5576
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 481
+      },
+      {
+       "clear": 11,
+       "protected": 359
+      },
+      {
+       "clear": 11,
+       "protected": 6505
+      },
+      {
+       "clear": 11,
+       "protected": 5658
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 447
+      },
+      {
+       "clear": 11,
+       "protected": 414
+      },
+      {
+       "clear": 11,
+       "protected": 6551
+      },
+      {
+       "clear": 11,
+       "protected": 5674
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 501
+      },
+      {
+       "clear": 11,
+       "protected": 504
+      },
+      {
+       "clear": 11,
+       "protected": 6735
+      },
+      {
+       "clear": 11,
+       "protected": 5534
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 3996
+      },
+      {
+       "clear": 11,
+       "protected": 4525
+      },
+      {
+       "clear": 12,
+       "protected": 14019
+      },
+      {
+       "clear": 12,
+       "protected": 10991
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 305
+      },
+      {
+       "clear": 11,
+       "protected": 278
+      },
+      {
+       "clear": 11,
+       "protected": 6964
+      },
+      {
+       "clear": 12,
+       "protected": 5843
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 446
+      },
+      {
+       "clear": 11,
+       "protected": 652
+      },
+      {
+       "clear": 11,
+       "protected": 6986
+      },
+      {
+       "clear": 11,
+       "protected": 5756
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 414
+      },
+      {
+       "clear": 11,
+       "protected": 267
+      },
+      {
+       "clear": 11,
+       "protected": 6688
+      },
+      {
+       "clear": 11,
+       "protected": 5721
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 295
+      },
+      {
+       "clear": 11,
+       "protected": 276
+      },
+      {
+       "clear": 11,
+       "protected": 6883
+      },
+      {
+       "clear": 11,
+       "protected": 5742
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 316
+      },
+      {
+       "clear": 11,
+       "protected": 291
+      },
+      {
+       "clear": 11,
+       "protected": 6715
+      },
+      {
+       "clear": 11,
+       "protected": 5812
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 375
+      },
+      {
+       "clear": 11,
+       "protected": 458
+      },
+      {
+       "clear": 11,
+       "protected": 6728
+      },
+      {
+       "clear": 11,
+       "protected": 6032
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 286
+      },
+      {
+       "clear": 11,
+       "protected": 269
+      },
+      {
+       "clear": 11,
+       "protected": 6713
+      },
+      {
+       "clear": 11,
+       "protected": 5927
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 247
+      },
+      {
+       "clear": 11,
+       "protected": 192
+      },
+      {
+       "clear": 11,
+       "protected": 6592
+      },
+      {
+       "clear": 11,
+       "protected": 5917
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 447
+      },
+      {
+       "clear": 11,
+       "protected": 202
+      },
+      {
+       "clear": 11,
+       "protected": 6489
+      },
+      {
+       "clear": 11,
+       "protected": 5997
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 428
+      },
+      {
+       "clear": 11,
+       "protected": 395
+      },
+      {
+       "clear": 11,
+       "protected": 6747
+      },
+      {
+       "clear": 11,
+       "protected": 6079
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 279
+      },
+      {
+       "clear": 11,
+       "protected": 198
+      },
+      {
+       "clear": 11,
+       "protected": 6343
+      },
+      {
+       "clear": 11,
+       "protected": 6032
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 380
+      },
+      {
+       "clear": 11,
+       "protected": 190
+      },
+      {
+       "clear": 11,
+       "protected": 6599
+      },
+      {
+       "clear": 11,
+       "protected": 6075
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 360
+      },
+      {
+       "clear": 11,
+       "protected": 130
+      },
+      {
+       "clear": 11,
+       "protected": 6521
+      },
+      {
+       "clear": 11,
+       "protected": 6091
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 245
+      },
+      {
+       "clear": 11,
+       "protected": 226
+      },
+      {
+       "clear": 11,
+       "protected": 6746
+      },
+      {
+       "clear": 11,
+       "protected": 6167
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 4490
+      },
+      {
+       "clear": 11,
+       "protected": 1166
+      },
+      {
+       "clear": 11,
+       "protected": 14967
+      },
+      {
+       "clear": 12,
+       "protected": 12929
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 354
+      },
+      {
+       "clear": 11,
+       "protected": 105
+      },
+      {
+       "clear": 11,
+       "protected": 6680
+      },
+      {
+       "clear": 12,
+       "protected": 6718
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 332
+      },
+      {
+       "clear": 11,
+       "protected": 61
+      },
+      {
+       "clear": 11,
+       "protected": 6642
+      },
+      {
+       "clear": 11,
+       "protected": 6413
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 350
+      },
+      {
+       "clear": 11,
+       "protected": 138
+      },
+      {
+       "clear": 11,
+       "protected": 6432
+      },
+      {
+       "clear": 11,
+       "protected": 6136
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 261
+      },
+      {
+       "clear": 11,
+       "protected": 77
+      },
+      {
+       "clear": 11,
+       "protected": 6380
+      },
+      {
+       "clear": 11,
+       "protected": 6079
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 215
+      },
+      {
+       "clear": 11,
+       "protected": 125
+      },
+      {
+       "clear": 11,
+       "protected": 6311
+      },
+      {
+       "clear": 11,
+       "protected": 6097
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 310
+      },
+      {
+       "clear": 11,
+       "protected": 87
+      },
+      {
+       "clear": 11,
+       "protected": 6402
+      },
+      {
+       "clear": 11,
+       "protected": 6427
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 266
+      },
+      {
+       "clear": 11,
+       "protected": 104
+      },
+      {
+       "clear": 11,
+       "protected": 6288
+      },
+      {
+       "clear": 11,
+       "protected": 5983
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 220
+      },
+      {
+       "clear": 11,
+       "protected": 95
+      },
+      {
+       "clear": 11,
+       "protected": 6219
+      },
+      {
+       "clear": 11,
+       "protected": 6167
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 274
+      },
+      {
+       "clear": 11,
+       "protected": 93
+      },
+      {
+       "clear": 11,
+       "protected": 6286
+      },
+      {
+       "clear": 11,
+       "protected": 5938
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 325
+      },
+      {
+       "clear": 11,
+       "protected": 65
+      },
+      {
+       "clear": 11,
+       "protected": 6437
+      },
+      {
+       "clear": 11,
+       "protected": 6509
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 214
+      },
+      {
+       "clear": 11,
+       "protected": 13
+      },
+      {
+       "clear": 11,
+       "protected": 6308
+      },
+      {
+       "clear": 11,
+       "protected": 6245
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 310
+      },
+      {
+       "clear": 11,
+       "protected": 43
+      },
+      {
+       "clear": 11,
+       "protected": 6340
+      },
+      {
+       "clear": 11,
+       "protected": 6429
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 224
+      },
+      {
+       "clear": 11,
+       "protected": 43
+      },
+      {
+       "clear": 11,
+       "protected": 6340
+      },
+      {
+       "clear": 11,
+       "protected": 6366
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 299
+      },
+      {
+       "clear": 11,
+       "protected": 46
+      },
+      {
+       "clear": 11,
+       "protected": 6332
+      },
+      {
+       "clear": 12,
+       "protected": 6646
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 3744
+      },
+      {
+       "clear": 11,
+       "protected": 1536
+      },
+      {
+       "clear": 12,
+       "protected": 12095
+      },
+      {
+       "clear": 12,
+       "protected": 15958
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 9,
+       "protected": 180
+      },
+      {
+       "clear": 11,
+       "protected": 72
+      },
+      {
+       "clear": 11,
+       "protected": 6649
+      },
+      {
+       "clear": 11,
+       "protected": 7022
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 247
+      },
+      {
+       "clear": 11,
+       "protected": 70
+      },
+      {
+       "clear": 11,
+       "protected": 6678
+      },
+      {
+       "clear": 11,
+       "protected": 7089
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 210
+      },
+      {
+       "clear": 11,
+       "protected": 59
+      },
+      {
+       "clear": 11,
+       "protected": 6430
+      },
+      {
+       "clear": 11,
+       "protected": 6533
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 206
+      },
+      {
+       "clear": 11,
+       "protected": 70
+      },
+      {
+       "clear": 11,
+       "protected": 6472
+      },
+      {
+       "clear": 11,
+       "protected": 6407
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 262
+      },
+      {
+       "clear": 11,
+       "protected": 67
+      },
+      {
+       "clear": 11,
+       "protected": 6784
+      },
+      {
+       "clear": 11,
+       "protected": 6419
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 292
+      },
+      {
+       "clear": 11,
+       "protected": 59
+      },
+      {
+       "clear": 11,
+       "protected": 6564
+      },
+      {
+       "clear": 11,
+       "protected": 6459
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 222
+      },
+      {
+       "clear": 11,
+       "protected": 74
+      },
+      {
+       "clear": 11,
+       "protected": 6617
+      },
+      {
+       "clear": 11,
+       "protected": 6138
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 183
+      },
+      {
+       "clear": 11,
+       "protected": 56
+      },
+      {
+       "clear": 11,
+       "protected": 6478
+      },
+      {
+       "clear": 11,
+       "protected": 5977
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 310
+      },
+      {
+       "clear": 11,
+       "protected": 68
+      },
+      {
+       "clear": 11,
+       "protected": 6776
+      },
+      {
+       "clear": 11,
+       "protected": 5951
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 169
+      },
+      {
+       "clear": 11,
+       "protected": 63
+      },
+      {
+       "clear": 11,
+       "protected": 6552
+      },
+      {
+       "clear": 11,
+       "protected": 6227
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 8,
+       "protected": 201
+      },
+      {
+       "clear": 11,
+       "protected": 59
+      },
+      {
+       "clear": 11,
+       "protected": 6703
+      },
+      {
+       "clear": 11,
+       "protected": 5925
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 9,
+       "protected": 235
+      },
+      {
+       "clear": 11,
+       "protected": 59
+      },
+      {
+       "clear": 11,
+       "protected": 6528
+      },
+      {
+       "clear": 11,
+       "protected": 5718
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 9,
+       "protected": 212
+      },
+      {
+       "clear": 11,
+       "protected": 52
+      },
+      {
+       "clear": 11,
+       "protected": 6333
+      },
+      {
+       "clear": 11,
+       "protected": 5460
+      }
+     ]
+    },
+    {
+     "iv": "",
+     "subsamples": [
+      {
+       "clear": 9,
+       "protected": 153
+      },
+      {
+       "clear": 11,
+       "protected": 85
+      },
+      {
+       "clear": 11,
+       "protected": 5830
+      },
+      {
+       "clear": 11,
+       "protected": 5150
+      }
+     ]
+    }
+   ]
+  }
+ ]
+}

@@ -16,6 +16,7 @@ target_sources(
           isobmff/box_walk.cpp
           isobmff/brands.cpp
           isobmff/cenc.cpp
+          isobmff/cenc_report.cpp
           isobmff/brands_samples.cpp
           isobmff/decoders/fragment_boxes.cpp
           isobmff/decoders/index_boxes.cpp
@@ -49,6 +50,7 @@ target_sources(
           ebml/ebml_walk.cpp
           ebml/codec_private.cpp
           ebml/matroska_model.cpp
+          ebml/matroska_reader.cpp
           format_sniff.cpp
           hex_dump.cpp
           hex_format.cpp
@@ -63,6 +65,7 @@ target_sources(
           obu.cpp
           page_cache.cpp
           pix_fmt_grammar.cpp
+          raw_frames.cpp
           rawyuv.cpp
           unit_source.cpp
           virtual_file/fetcher.cpp

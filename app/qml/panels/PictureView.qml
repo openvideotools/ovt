@@ -40,6 +40,14 @@ Item {
     property var overlayStore: AnalysisHost.store
     property int overlayFrame: Selection.frameDecodeIndex
     property string fileId: ""
+    readonly property string background: String((Settings.revision, Settings.value("picture", "background", "black")))
+    readonly property bool ownsOverride: !view.monitor && !view.secondary
+    // An override belongs to the file it was set for: another active file clears it (WI-1.472a).
+    property string activeFile: Project.activeFile
+    onActiveFileChanged: {
+        if (view.ownsOverride)
+            HdrView.clearColorOverride()
+    }
 
     PictureHost {
         id: host
@@ -52,6 +60,10 @@ Item {
         panY: view.controller ? view.controller.panY : 0
         planeMode: view.controller ? view.controller.planeMode : 0
         showCropped: view.controller ? view.controller.showCropped : true
+        // SPEC-ASSUMPTION(#1505): FR-GUI-025 (WI-1.472b): Preferences > Picture > Picture background, independent of the theme. 18 % grey is
+        // linear 0.18 of SDR white (sRGB 118); the renderer converts it for HDR outputs.
+        backgroundColor: view.background === "grey18" ? "#767676" : "#000000"
+        backgroundCheckerboard: view.background === "checkerboard"
         // The pinned probe and the selection rectangle (the one being dragged, else the committed one) are drawn by
         // the renderer's overlay passes (chapter 10 §10.5.6 pass 12, WI-2.436, issue #650).
         probe: view.controller && view.controller.hasPicture ? view.controller.probe : Qt.point(-1, -1)
@@ -65,6 +77,12 @@ Item {
         falseColor: HdrView.falseColor
         gamutClipOverlay: HdrView.gamutClipOverlay
         dither: HdrView.dither
+        // The colour override (FR-HDR-005, WI-1.472a) applies to the main window's picture only: the HDR monitor
+        // window shows that overridden picture through `follow`, and dual view's slot B keeps its file's colours.
+        matrixOverride: view.ownsOverride ? HdrView.matrixOverride : -1
+        rangeOverride: view.ownsOverride ? HdrView.rangeOverride : -1
+        primariesOverride: view.ownsOverride ? HdrView.primariesOverride : -1
+        transferOverride: view.ownsOverride ? HdrView.transferOverride : -1
         nativeHost: nativeHost
         // The active overlay mode and the frame's FrameAnalysis (WI-2.481b).
         overlaySource: overlayFeed
@@ -112,8 +130,39 @@ Item {
         fileId: view.fileId
         jobs: JobsModel
         host: host
+        // Playback counts the pictures that reach the main window's panel (WI-1.470).
+        onShown: (displayIndex) => {
+            if (!view.monitor && !view.secondary && view.fileId === "")
+                Playback.framePresented(displayIndex)
+        }
     }
     readonly property alias feed: feed
+
+    // Slot B decoded from B's own file (WI-2.486c). The main window only: the monitor and Dual view's slot B have
+    // no compare slot of their own.
+    CompareFeedB {
+        id: compareFeedB
+
+        objectName: "compareFeedB"
+        compare: view.monitor || view.secondary ? null : view.compare
+        sessions: StreamSessions
+        jobs: JobsModel
+        playback: Playback
+        host: host
+    }
+    readonly property alias compareFeedB: compareFeedB
+
+    // §11.3.2: B's frame of the pair is being decoded (the slot shows no B until it is exact), or B failed.
+    Label {
+        objectName: "compareDecodingB"
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: OvtStyle.spacing }
+        visible: view.compare && view.compare.kind !== 0 && !view.monitor && !view.secondary &&
+                 (compareFeedB.decodingFrame >= 0 || compareFeedB.error !== "")
+        text: compareFeedB.error !== "" ? qsTr("B: %1").arg(compareFeedB.error)
+                                        : qsTr("B: decoding frame %1…").arg(compareFeedB.decodingFrame)
+        color: "#FB8C00"
+        z: 5
+    }
 
     NativeSurfaceHost {
         id: nativeHost
@@ -132,7 +181,10 @@ Item {
         ignoreUnknownSignals: true
 
         function onSnapshotRequested() { view.compare.snapshotTaken(host.snapshotAsB()) }
-        function onSwapRequested() { host.swapAB() }
+        function onSwapRequested() {
+            host.swapAB()
+            HdrView.clearColorOverride()  // the new A is another picture (WI-1.472a)
+        }
         function onBChanged() {
             if (view.compare.bSource === "none")
                 host.clearB()
@@ -228,6 +280,16 @@ Item {
             color: "#ffffff"
             elide: Text.ElideRight
         }
+    }
+
+    // FR-HDR-005: an overridden picture says so, in both windows (WI-1.472a).
+    ColorOverrideBadge {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.margins: OvtStyle.spacing
+        overridden: host.colorOverridden
+        fields: HdrView.colorOverrideText
+        dolbyVision: host.fileColor.hasDolbyVision === true
     }
 
     // FR-HDR-007: SDR output of HDR input says so, with the function and the mapping.

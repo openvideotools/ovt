@@ -523,6 +523,16 @@ ObuWalkSummary walk(const Source& src, ObuFraming framing, const ObuVisitor& vis
 
 }  // namespace
 
+ObuDetectResult obu_detect(std::span<const uint8_t> prefix, uint64_t file_size, const FindingSink& findings) {
+  const ObuDetectResult r = obu_detect(prefix, file_size);
+  if (r.both_framings) {
+    report(findings, DiagCode::CNT_OBU_0002, 0,
+           std::string("both Section 5 and Annex B framings parse; the first-byte rule chose ") +
+               std::string(obu_framing_name(r.framing)));
+  }
+  return r;
+}
+
 ObuWalkSummary obu_walk(const io::RandomAccessFile& file, ObuFraming framing, const ObuVisitor& visitor,
                         const FindingSink& findings) {
   file.advise(0, file.size(), io::RandomAccessFile::Access::Sequential);

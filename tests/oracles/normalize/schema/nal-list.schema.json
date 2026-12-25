@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://ovt.dev/schema/canonical/nal-list.schema.json",
+  "title": "nal-list (chapter 14 §14.4.6, WI-1.571b)",
+  "description": "The NAL units of an H.264/HEVC track of an ISOBMFF file: one row per track_ID and sample in decode order (i 0-based), and one row with i = -1 for the decoder configuration record (avcC/hvcC parameter-set arrays). nals lists each unit's nal_unit_type and its size in bytes without the length prefix, in file order.",
+  "type": "array",
+  "items": {
+    "type": "object",
+    "required": ["track", "i", "nals"],
+    "additionalProperties": false,
+    "properties": {
+      "track": {"type": "integer", "minimum": 1},
+      "i": {"type": "integer", "minimum": -1},
+      "nals": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "required": ["type", "size"],
+          "additionalProperties": false,
+          "properties": {
+            "type": {"type": "integer", "minimum": 0},
+            "size": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    }
+  }
+}

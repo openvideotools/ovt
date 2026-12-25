@@ -17,6 +17,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -279,6 +280,18 @@ TEST_CASE("info: container fields and the video track", "[cli][info][fast]") {
   CHECK(t.at("sample_count") == 30);
   CHECK(t.at("coded_size").at("w") == 1920);
   CHECK(t.at("language") == "eng");
+}
+
+TEST_CASE("info: a Matroska track shows its sample count and fps", "[cli][info][fast]") {
+  std::ifstream in(fs::path(OVT_CLI_TEST_CORE_DATA_DIR) / "container_stream" / "h264.mkv", std::ios::binary);
+  REQUIRE(in.good());
+  const Bytes bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  const TempFile f(bytes, "a.mkv");
+  const json r = run_json({}, f).at("result");
+  CHECK(r.at("format") == "ebml");
+  REQUIRE(r.at("tracks").size() == 1);
+  CHECK(r.at("tracks")[0].at("sample_count") == 12);
+  CHECK(r.at("tracks")[0].contains("fps"));
 }
 
 TEST_CASE("info: --all-tracks adds the audio track", "[cli][info][fast]") {

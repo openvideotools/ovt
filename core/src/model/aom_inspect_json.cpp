@@ -152,6 +152,7 @@ constexpr std::array<MapEntry, 1> kConfigMap{{{"MI_SIZE", 4}}};
 constexpr int kUvCflPred = 13;
 constexpr int kUvModeInvalid = 14;
 constexpr int kIntraModes = 13;  // YMode < 13 is an intra mode (Av1YMode NEARESTMV = 13)
+constexpr int kCdefUnit = 64;    // luma samples
 constexpr int kCdefSecStrengthCoded3 = 3;
 constexpr int kCdefSecStrength3Means = 4;
 constexpr int kMaxInterpFilter = 3;  // BILINEAR; SWITCHABLE and Unknown never reach a block
@@ -230,13 +231,19 @@ bool contains(const fb::Rect& rect, int x, int y) {
   return x >= rect.x() && x < rect.x() + rect.w() && y >= rect.y() && y < rect.y() + rect.h();
 }
 
-// cdef_level / cdef_strength of the block's 64x64 (§6.8.3); both stay 0 when CDEF is off.
-void cdef_values(const fb::Av1Block& b, const fb::Av1FilterParams* filter, Cell& v) {
+// cdef_level / cdef_strength (§6.8.3); both stay 0 when CDEF is off.
+// SPEC-ASSUMPTION(#1423): libaom's read_cdef() stores the index only in the leaf that covers the origin of its 64x64
+// unit, and inspect shows cdef_strengths[0] for every other leaf and for an all-skip unit (cdef_idx = -1). So a leaf
+// gets its index only when its top-left corner is 64-aligned in both directions; any other leaf stays at index 0.
+// Values libaom carries over from earlier frames are not reproduced.
+void cdef_values(const fb::Av1Block& b, const fb::Rect& rect, const fb::Av1FilterParams* filter, Cell& v) {
   // NOLINTNEXTLINE(bugprone-signed-char-misuse,cert-str34-c): a number (-1 = no CDEF index), not a character
-  const int cdef_idx = b.cdef_idx();
-  if (filter == nullptr || filter->enable_cdef() == 0 || filter->cdef() == nullptr || cdef_idx < 0) {
+  const int coded_idx = b.cdef_idx();
+  if (filter == nullptr || filter->enable_cdef() == 0 || filter->cdef() == nullptr) {
     return;
   }
+  const bool unit_origin = rect.x() % kCdefUnit == 0 && rect.y() % kCdefUnit == 0;
+  const int cdef_idx = unit_origin && coded_idx >= 0 ? coded_idx : 0;
   const auto idx = static_cast<flatbuffers::uoffset_t>(cdef_idx);
   const auto* pri = filter->cdef()->cdef_y_pri_strength();
   const auto* sec = filter->cdef()->cdef_y_sec_strength();
@@ -312,9 +319,12 @@ BlockValues block_values(const fb::FrameAnalysis& fa, const fb::Block& node, con
   if (const auto* filters = b->interp_filter(); filters != nullptr && filters->size() == 2) {
     v.filter = {interp_filter(filters->Get(0)), interp_filter(filters->Get(1))};
   }
-  cdef_values(*b, filter, v);
+  if (node.rect() != nullptr) {
+    cdef_values(*b, *node.rect(), filter, v);
+  }
   if (intra && b->UVMode() == kUvCflPred) {
-    v.cfl_alpha_idx = ((std::abs(b->CflAlphaU()) - 1) << 4) + (std::abs(b->CflAlphaV()) - 1);
+    // SPEC-ASSUMPTION(#1423): libaom's read_cfl_alphas() codes |alpha| - 1 and codes nothing for a zero alpha.
+    v.cfl_alpha_idx = (std::max(std::abs(b->CflAlphaU()) - 1, 0) << 4) + std::max(std::abs(b->CflAlphaV()) - 1, 0);
     v.cfl_alpha_sign = b->cfl_alpha_signs();
   }
   v.delta_q = b->CurrentQIndex();
@@ -327,6 +337,74 @@ BlockValues block_values(const fb::FrameAnalysis& fa, const fb::Block& node, con
   return values;
 }
 
+// libaom's MI grid: set_mb_mi() aligns the frame to 8 luma samples, so an odd cells_w/cells_h gains one column/row.
+std::size_t mi_extent(std::size_t cells) {
+  return cells + (cells % 2);
+}
+
+bool is_leaf(const fb::FrameAnalysis& fa, const fb::Block& b) {
+  if (b.kind() != fb::BlockKind::Block && b.kind() != fb::BlockKind::SB) {
+    return false;
+  }
+  const auto* children = b.children();
+  if (children == nullptr) {
+    return true;
+  }
+  return std::none_of(children->begin(), children->end(), [&](std::uint32_t c) {
+    return c < fa.blocks()->size() &&
+           (fa.blocks()->Get(c)->kind() == fb::BlockKind::Block || fa.blocks()->Get(c)->kind() == fb::BlockKind::SB);
+  });
+}
+
+// The leaf blocks whose rect reaches past the cell grid: the only candidates for padding cells.
+std::vector<std::uint32_t> edge_leaves(const fb::FrameAnalysis& fa, int grid_w, int grid_h) {
+  std::vector<std::uint32_t> leaves;
+  const auto* blocks = fa.blocks();
+  for (flatbuffers::uoffset_t i = 0; i < blocks->size(); ++i) {
+    const auto* b = blocks->Get(i);
+    const auto* r = b->rect();
+    if (r != nullptr && (r->x() + r->w() > grid_w || r->y() + r->h() > grid_h) && is_leaf(fa, *b)) {
+      leaves.push_back(i);
+    }
+  }
+  return leaves;
+}
+
+// Per-block values, computed once per block id.
+struct BlockCellCache {
+  const fb::FrameAnalysis& fa;
+  const fb::Av1FilterParams* filter;
+  std::vector<std::optional<BlockValues>> entries;
+
+  // The values of block `id` at luma position (x, y): the block's, with the transform layers of the TXB there.
+  Cell cell_at(std::uint32_t id, int x, int y) {
+    if (id >= entries.size()) {
+      throw std::invalid_argument("ovt::model::write_aom_inspect_json: grid.block_id names no block");
+    }
+    auto& entry = entries[id];
+    if (!entry) {
+      entry = block_values(fa, *fa.blocks()->Get(id), filter);
+    }
+    Cell cell = entry->cell;
+    const auto covering =
+        std::find_if(entry->txbs.begin(), entry->txbs.end(), [&](const LumaTxb& t) { return contains(t.rect, x, y); });
+    if (covering != entry->txbs.end()) {
+      if (entry->use_txb_size) {
+        cell.tx_size = covering->tx_size;
+      }
+      if (cell.skip == 1) {
+        cell.tx_type = covering->tx_type;  // ifd_inspect() quirk: only skipped blocks report the TXB's type
+      }
+    }
+    return cell;
+  }
+};
+
+// SPEC-ASSUMPTION(#1406): the layers cover libaom's 8-aligned MI grid (mi_cols = 2 * ceil(cells_w / 2), rows alike).
+// A padding cell (x4 >= cells_w or y4 >= cells_h) takes its values from the leaf block whose rect contains
+// (4 * x4, 4 * y4), its transform values from the luma TXB that contains it. Only when no leaf does (a producer that
+// drops leaves lying wholly outside the coded picture) it repeats the cell at (min(x4, cells_w - 1), min(y4,
+// cells_h - 1)), which can differ from inspect.
 std::vector<Cell> build_cells(const fb::FrameAnalysis& fa, const fb::Av1FilterParams* filter) {
   const auto& grid = *fa.grid();
   const auto cells_w = static_cast<std::size_t>(grid.cells_w());
@@ -337,33 +415,36 @@ std::vector<Cell> build_cells(const fb::FrameAnalysis& fa, const fb::Av1FilterPa
     throw std::invalid_argument("ovt::model::write_aom_inspect_json: grid.block_id does not cover the cell grid");
   }
 
-  std::vector<std::optional<BlockValues>> cache(blocks->size());
-  std::vector<Cell> cells(cells_w * cells_h);
-  for (std::size_t y4 = 0; y4 < cells_h; ++y4) {
-    for (std::size_t x4 = 0; x4 < cells_w; ++x4) {
-      const std::size_t i = (y4 * cells_w) + x4;
-      const std::uint32_t id = block_ids->Get(static_cast<flatbuffers::uoffset_t>(i));
-      if (id >= blocks->size()) {
-        throw std::invalid_argument("ovt::model::write_aom_inspect_json: grid.block_id names no block");
-      }
-      auto& entry = cache[id];
-      if (!entry) {
-        entry = block_values(fa, *blocks->Get(id), filter);
-      }
-      Cell& cell = cells[i];
-      cell = entry->cell;
+  const std::size_t mi_w = mi_extent(cells_w);
+  const std::size_t mi_h = mi_extent(cells_h);
+  const std::vector<std::uint32_t> padding_leaves =
+      mi_w == cells_w && mi_h == cells_h
+          ? std::vector<std::uint32_t>{}
+          : edge_leaves(fa, static_cast<int>(cells_w * 4), static_cast<int>(cells_h * 4));
+  BlockCellCache cache{fa, filter, std::vector<std::optional<BlockValues>>(blocks->size())};
+  const auto grid_id = [&](std::size_t x4, std::size_t y4) {
+    return block_ids->Get(static_cast<flatbuffers::uoffset_t>((y4 * cells_w) + x4));
+  };
+
+  std::vector<Cell> cells(mi_w * mi_h);
+  for (std::size_t y4 = 0; y4 < mi_h; ++y4) {
+    for (std::size_t x4 = 0; x4 < mi_w; ++x4) {
       const auto x = static_cast<int>(x4 * 4);
       const auto y = static_cast<int>(y4 * 4);
-      const auto covering = std::find_if(entry->txbs.begin(), entry->txbs.end(),
-                                         [&](const LumaTxb& t) { return contains(t.rect, x, y); });
-      if (covering != entry->txbs.end()) {
-        if (entry->use_txb_size) {
-          cell.tx_size = covering->tx_size;
-        }
-        if (cell.skip == 1) {
-          cell.tx_type = covering->tx_type;  // ifd_inspect() quirk: only skipped blocks report the TXB's type
-        }
+      Cell& cell = cells[(y4 * mi_w) + x4];
+      if (x4 < cells_w && y4 < cells_h) {
+        cell = cache.cell_at(grid_id(x4, y4), x, y);
+        continue;
       }
+      const auto leaf = std::find_if(padding_leaves.begin(), padding_leaves.end(),
+                                     [&](std::uint32_t id) { return contains(*blocks->Get(id)->rect(), x, y); });
+      if (leaf != padding_leaves.end()) {
+        cell = cache.cell_at(*leaf, x, y);
+        continue;
+      }
+      const std::size_t cx = std::min(x4, cells_w - 1);
+      const std::size_t cy = std::min(y4, cells_h - 1);
+      cell = cache.cell_at(grid_id(cx, cy), static_cast<int>(cx * 4), static_cast<int>(cy * 4));
     }
   }
   return cells;
@@ -491,7 +572,7 @@ void write_frame(std::ostream& out, const fb::FrameAnalysis& fa, int ordinal, co
                           : nullptr;
 
   const std::vector<Cell> cells = build_cells(fa, filter);
-  const auto width = static_cast<std::size_t>(fa.grid()->cells_w());
+  const auto width = mi_extent(static_cast<std::size_t>(fa.grid()->cells_w()));
 
   out << "{\n";
   write_map_member(out, "blockSize", kBlockSizeMap);
