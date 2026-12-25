@@ -80,7 +80,9 @@ struct MatroskaModel {
 // walk (its goldens compare the walk alone).
 // SPEC-ASSUMPTION(#1347): WI-4.202d is not in the spec yet; the attach point (the model merge, not the walker), the
 // rebasing into the element and "truncated records are not decoded" are the answers proposed on the issue.
-void attach_codec_private(WalkResult& walk, MatroskaModel& model);
+// `visited`, when given, receives the number of nodes of the Segment looked at (one pass: it does not grow with the
+// number of records).
+void attach_codec_private(WalkResult& walk, MatroskaModel& model, size_t* visited = nullptr);
 
 }  // namespace ovt::container::ebml
 

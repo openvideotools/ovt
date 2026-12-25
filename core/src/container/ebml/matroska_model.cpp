@@ -33,6 +33,7 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <span>
@@ -1052,17 +1053,28 @@ std::unique_ptr<fb::SampleTableT> build_sample_table(const io::RandomAccessFile&
 
 namespace {
 
-// The node with `description` whose payload starts at `payload_at`, searched below `n`.
-Node* find_payload(Node& n, std::string_view description, uint64_t payload_at) {  // NOLINT(misc-no-recursion)
-  if (n.description == description && n.file_span && n.file_span->offset() + n.header_length == payload_at) {
-    return &n;
-  }
-  for (auto& c : n.children) {
-    if (Node* r = find_payload(*c, description, payload_at); r != nullptr) {
-      return r;
+// Every CodecPrivate and BlockAddIDExtraData node below `root`, keyed by (is Dolby, payload offset), found in one pass
+// (iterative, so a deep tree cannot exhaust the stack): O(N) in the nodes of the Segment, whatever the number of
+// records. `visited` counts the nodes looked at.
+using HolderMap = std::map<std::pair<bool, uint64_t>, Node*>;
+HolderMap index_holders(Node& root, size_t* visited) {
+  HolderMap out;
+  std::vector<Node*> stack{&root};
+  while (!stack.empty()) {
+    Node* n = stack.back();
+    stack.pop_back();
+    if (visited != nullptr) {
+      ++*visited;
+    }
+    const bool dolby = n->description == "BlockAddIDExtraData";
+    if ((dolby || n->description == "CodecPrivate") && n->file_span) {
+      out.try_emplace({dolby, n->file_span->offset() + n->header_length}, n);
+    }
+    for (auto& c : n->children) {
+      stack.push_back(c.get());
     }
   }
-  return nullptr;
+  return out;
 }
 
 // The decoded node stands for a box with an 8-byte header that is not in the file. Under its element the node is the
@@ -1075,9 +1087,18 @@ void rebase_to_record(fb::BoxNodeT& node) {
   }
   node.file_span = std::make_unique<fb::ByteSpan>(node.file_span->offset() + 8, node.file_span->length() - 8);
   node.header_length = 0;
-  const auto move_field = [](auto& self, fb::FieldT& f) -> void {  // NOLINT(misc-no-recursion)
-    if (f.span && f.span->bit_offset() >= kHeaderBits) {
-      f.span = std::make_unique<fb::BitSpan>(f.span->bit_offset() - kHeaderBits, f.span->bit_length());
+  // A span that starts inside the synthetic header describes the header, not the record: it is clamped to the start
+  // of the record (offset 0) and keeps only the part that lies in the record.
+  const auto move_span = [](const std::unique_ptr<fb::BitSpan>& span) {
+    const uint64_t begin = span->bit_offset();
+    const uint64_t end = begin + span->bit_length();
+    const uint64_t new_end = end > kHeaderBits ? end - kHeaderBits : 0;
+    const uint64_t new_begin = begin >= kHeaderBits ? begin - kHeaderBits : 0;
+    return std::make_unique<fb::BitSpan>(static_cast<uint32_t>(new_begin), static_cast<uint32_t>(new_end - new_begin));
+  };
+  const auto move_field = [&](auto& self, fb::FieldT& f) -> void {  // NOLINT(misc-no-recursion)
+    if (f.span) {
+      f.span = move_span(f.span);
     }
     for (auto& c : f.children) {
       self(self, *c);
@@ -1087,15 +1108,15 @@ void rebase_to_record(fb::BoxNodeT& node) {
     move_field(move_field, *f);
   }
   for (auto& d : node.diagnostics) {
-    if (d->span && d->span->bit_offset() >= kHeaderBits) {
-      d->span = std::make_unique<fb::BitSpan>(d->span->bit_offset() - kHeaderBits, d->span->bit_length());
+    if (d->span) {
+      d->span = move_span(d->span);
     }
   }
 }
 
 }  // namespace
 
-void attach_codec_private(WalkResult& walk, MatroskaModel& model) {
+void attach_codec_private(WalkResult& walk, MatroskaModel& model, size_t* visited) {
   Node* segment = nullptr;
   for (auto& n : walk.top_level) {
     if (n->description == "Segment") {
@@ -1106,6 +1127,7 @@ void attach_codec_private(WalkResult& walk, MatroskaModel& model) {
   if (segment == nullptr) {
     return;
   }
+  HolderMap holders = index_holders(*segment, visited);
   for (CodecPrivateTree& t : model.codec_private) {
     if (!t.node || !t.node->file_span) {
       continue;
@@ -1113,10 +1135,10 @@ void attach_codec_private(WalkResult& walk, MatroskaModel& model) {
     // The decoded node starts 8 bytes (the synthetic box header) before the record.
     const uint64_t record_at = t.node->file_span->offset() + 8;
     const bool dolby = t.fourcc == "dvcC" || t.fourcc == "dvvC" || t.fourcc == "dvwC";
-    Node* holder = find_payload(*segment, dolby ? "BlockAddIDExtraData" : "CodecPrivate", record_at);
-    if (holder != nullptr) {
+    const auto it = holders.find({dolby, record_at});
+    if (it != holders.end()) {
       rebase_to_record(*t.node);
-      holder->children.push_back(std::move(t.node));
+      it->second->children.push_back(std::move(t.node));
     }
   }
 }

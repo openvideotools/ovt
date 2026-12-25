@@ -1008,6 +1008,52 @@ TEST_CASE("matroska model: attached CodecPrivate nodes sit under their element",
   CHECK(extra->children[0]->fourcc == "dvvC");
 }
 
+TEST_CASE("matroska model: attaching many CodecPrivate records is one pass over the Segment",
+          "[container][matroska][fast]") {
+  // A hostile file of many tiny TrackEntry elements, each with a valid CodecPrivate: the attach must not search the
+  // Segment once per record (R x N steps); it looks at each node once. Counted, not timed.
+  const Bytes avcc = {0x01, 0x64, 0x00, 0x28, 0xFF, 0xE1, 0x00, 0x1A, 0x67, 0x64, 0x00, 0x28, 0xAC, 0xD9, 0x40,
+                      0x78, 0x02, 0x27, 0xE5, 0xC0, 0x44, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x00, 0x03, 0x00,
+                      0xF0, 0x3C, 0x60, 0xC6, 0x58, 0x01, 0x00, 0x06, 0x68, 0xEB, 0xE3, 0xCB, 0x22, 0xC0};
+  Bytes tracks;
+  for (uint64_t n = 1; n <= 1500; ++n) {
+    const Bytes t = track(n, 1, "V_MPEG4/ISO/AVC", element(0x63A2, avcc));
+    tracks.insert(tracks.end(), t.begin(), t.end());
+  }
+  auto b = build(cat({info(), element(kTracks, tracks)}));
+  const size_t records = b->model.codec_private.size();
+  REQUIRE(records >= 1000);
+  size_t nodes = 0;
+  std::vector<const ovt::fb::BoxNodeT*> stack;
+  for (const auto& n : b->walk.top_level) {
+    stack.push_back(n.get());
+  }
+  while (!stack.empty()) {
+    const auto* n = stack.back();
+    stack.pop_back();
+    ++nodes;
+    for (const auto& c : n->children) {
+      stack.push_back(c.get());
+    }
+  }
+  size_t visited = 0;
+  ebml::attach_codec_private(b->walk, b->model, &visited);
+  CHECK(visited <= nodes);  // each node of the Segment once, not records x nodes
+  size_t attached = 0;
+  for (const auto& n : b->walk.top_level) {
+    std::vector<const ovt::fb::BoxNodeT*> st{n.get()};
+    while (!st.empty()) {
+      const auto* x = st.back();
+      st.pop_back();
+      attached += x->description == "CodecPrivate" && x->children.size() == 1 ? 1U : 0U;
+      for (const auto& c : x->children) {
+        st.push_back(c.get());
+      }
+    }
+  }
+  CHECK(attached == records);
+}
+
 TEST_CASE("matroska model: a truncated CodecPrivate is reported, not decoded as if complete",
           "[container][matroska][fast]") {
   // The element claims 100 bytes but its TrackEntry ends after 10: the walk raises CNT-EBML-0003 on the element.
