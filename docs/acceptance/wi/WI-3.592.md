@@ -27,8 +27,9 @@ the 1080p pair; the 60-frame `syn_align_drop7` pair of the new recipe 24). They 
 - On `testsrc2` content (recipe 24 before this PR) S(7) = 0.999998 and the next best offset scored 0.998493, so the
   confidence was 0.0015 and the status `low_confidence`. Recipe 24 now blends fixed-seed per-frame block noise into
   the reference: neighbour-frame signature NCC 0.144, confidence 0.856 (S(7) = 0.999988). #1536.
-- The coded source reads `syn_align_drop7.264` (VUI timing 1/60 present) as 1 fps, so only 2 pairs are scored and
-  `VQ-ALIGN-0003` is missing: #1537. The pairing parts of FR-VQ-003 are not asserted until it is fixed.
+- The coded source read `syn_align_drop7.264` as 1 fps, so only 2 pairs were scored (#1537, fixed by #1540). With the
+  fix the AT2 tests assert 53 scored pairs in both directions. `VQ-ALIGN-0003` is correctly absent: its condition is
+  ref_frames != dist_frames + offset and 60 = 53 + 7. A fixture where it fires is a follow-up.
 - FR-VQ-002's FFmpeg command (`scale=...:flags=bicubic,scale=in_range=full:out_range=limited`) converts the range
   twice (Y-PSNR 29.2 dB) and swscale's bicubic differs from zimg's default by about 0.4 dB on this pair
   (single-pass range-aware ffmpeg: 37.52 dB on frame 0 against OVT 37.06 dB). AT3 therefore uses an independent

@@ -393,8 +393,11 @@ TEST_CASE("WI-3.592 AT2: syn_align_drop7 aligns to +7, and to -7 with the stream
     CHECK_FALSE(has_diag(r, "VQ-ALIGN-0001"));
     CHECK(a.ref_frames == 60);
     CHECK(a.dist_frames == 53);
-    // SPEC-ASSUMPTION(#1537): the pairing checks of FR-VQ-003 (53 scored pairs, VQ-ALIGN-0003) are not asserted yet:
-    // the coded source reads this Annex B stream's timing as 1 fps, so only 2 pairs are scored. They come with the fix.
+    // FR-VQ-003 pairing: 53 scored pairs. ref_frames == dist_frames + offset (60 == 53 + 7), so VQ-ALIGN-0003 (counts
+    // differ after alignment, §9.3.3) is correctly absent. The coded source times this Annex B stream as an assumed
+    // 25 fps since #1540 (#1537).
+    CHECK(r.frames_scored == 53);
+    CHECK_FALSE(has_diag(r, "VQ-ALIGN-0003"));
   }
   SECTION("swapped: reference = the short stream, distorted = the full one") {
     auto job = run_job(pool, registry, f.stream, f.y4m, "{}");
@@ -402,6 +405,7 @@ TEST_CASE("WI-3.592 AT2: syn_align_drop7 aligns to +7, and to -7 with the stream
     CHECK(a.offset_frames == -7);
     CHECK(a.confidence >= 0.5);
     CHECK(a.status == "ok");
+    CHECK(job->results().front().frames_scored == 53);
   }
 }
 
