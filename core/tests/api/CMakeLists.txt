@@ -47,3 +47,14 @@ target_compile_definitions(ovt_tests_api_picture_export
                            PRIVATE OVT_INDEX_BUILDER_SEEDS="${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder")
 ovt_set_license(ovt_tests_api_picture_export "LGPL-2.1-or-later")
 ovt_catch_discover_tests(ovt_tests_api_picture_export)
+
+# WI-1.513 (#1362, #1615): ovt_syntax_parse_unit and ovt_file_open_memory; links the module objects for
+# ovt::index::replay_units and ovt::io::MemoryFile.
+add_executable(ovt_tests_api_syntax_parse_unit test_api_syntax_parse_unit.cpp)
+target_link_libraries(ovt_tests_api_syntax_parse_unit PRIVATE ovt_core_objects ovt_test_support ovt::flags
+                                                              ${Catch2_TARGET})
+target_include_directories(ovt_tests_api_syntax_parse_unit PRIVATE "${PROJECT_SOURCE_DIR}/core/src"
+                                                                   "${PROJECT_SOURCE_DIR}/core/tests")
+target_compile_definitions(ovt_tests_api_syntax_parse_unit PRIVATE "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+ovt_set_license(ovt_tests_api_syntax_parse_unit "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_api_syntax_parse_unit)
