@@ -29,16 +29,17 @@ tools/android/freeform_resize.sh --out build/freeform
 
 Expect `PASS: resized without recreation`: one `OVT: lifecycle onCreate count=1` line and a new
 `OVT: window resized to …` line after each of the two resizes, with two different sizes. The script picks both sizes
-above the manifest minimum (800x600 dp) at the device's density, and overrides the display size with `wm size` (reset
-on exit) when the display can't hold them, and puts `enable_freeform_support` and `force_resizable_activities` back to their earlier values on exit, also after a failure. If `am task resize` is missing on that image, rerun with `--manual 30` and
-drag a corner.
+above the manifest minimum (800x600 dp) at the device's density and overrides the display size with `wm size` when
+the display can't hold them. On exit, also after a failure, it resets the display size and puts
+`enable_freeform_support` and `force_resizable_activities` back to their earlier values. If `am task resize` is missing
+on that image, rerun with `--manual 30` and drag a corner.
 
 ### Run 1: 2026-12-25 about 19:02 UTC, head 03f87d5, PASS with a weakness
 
 Mac Mini, AVD `ovt-api36-arm64` (API 36, 1080x2400, density 420), `-feature FreeformWindowManagement`, arm64-v8a
 `assembleFossDebug`. Output:
 
-```
+```text
 am task resize 12 100 100 1300 900: ok
 am task resize 12 200 150 1000 1100: ok
 onCreate lines: 1 (want 1); resize lines: 1 (want >= 1)
@@ -64,4 +65,5 @@ adb -s <device> logcat -d | grep -E "OVT: Qt (context menu|wheel)"
 ```
 
 Expect the PASS line, then `OVT: Qt context menu request (right button) to …` (and the menu opens) and
-`OVT: Qt wheel …`. Attach a screenshot that shows the context menu open over the Syntax panel. Also check that the picture and the panels fill the window after each resize. Record: pending.
+`OVT: Qt wheel …`. Attach a screenshot that shows the context menu open over the Syntax panel. Also check that the
+picture and the panels fill the window after each resize. Record: pending.
