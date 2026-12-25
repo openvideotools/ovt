@@ -448,20 +448,23 @@ class MainActivity : AppCompatActivity() {
      * rule's verdict through `pictureSurfaceChanged(string)` whenever either changes; the HDR surface follows.
      */
     private fun bindPictureSurface() {
-        qtView.connectSignalListener(
-            SHELL_PICTURE_SIGNAL,
-            String::class.java,
-            QtSignalListener<String> { _, text ->
-                val geometry = PictureGeometry.parse(text)
-                if (geometry == null) {
-                    Log.w(TAG, "OVT: bad picture geometry '$text'")
-                } else {
-                    pictureGeometry = geometry
-                    hdrSurface.onPictureGeometry(geometry)
-                }
-            },
-        )
+        pictureListener =
+            qtView.connectSignalListener(
+                SHELL_PICTURE_SIGNAL,
+                String::class.java,
+                QtSignalListener<String> { _, text ->
+                    val geometry = PictureGeometry.parse(text)
+                    if (geometry == null) {
+                        Log.w(TAG, "OVT: bad picture geometry '$text'")
+                    } else {
+                        pictureGeometry = geometry
+                        hdrSurface.onPictureGeometry(geometry)
+                    }
+                },
+            )
     }
+
+    private var pictureListener = -1 // Qt holds that listener (so this Activity) by a JNI global ref (#1646)
 
     /** The last picture area the QML root reported (WI-A.400); written on the Qt thread. */
     @Volatile
@@ -926,6 +929,7 @@ class MainActivity : AppCompatActivity() {
             OvtQtResume.dropStartupActionsOf(this)
         }
         shell.close()
+        if (pictureListener >= 0) qtView.disconnectSignalListener(pictureListener) // #1646
         filePicker.shutdown()
         exporter.shutdown()
         copyPrompt.cancel()
