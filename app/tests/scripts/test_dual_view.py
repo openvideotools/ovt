@@ -106,4 +106,3 @@ def test_overlay_combos_pick_a_mode_per_surface(dual_studio: Studio) -> None:
     assert studio.get("dualViewController.modesA.mode") == 3
     assert studio.get("dualViewController.modesB.mode") == 5
     assert "overlay A F3 / B F5" in studio.get("dualStatus.text")
-
