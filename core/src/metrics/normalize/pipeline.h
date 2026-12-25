@@ -237,6 +237,9 @@ class NormalizationPipeline {
   [[nodiscard]] const BitDepthTargets& depths() const noexcept { return depths_; }
   // The display model resolved for the RGB-like domains (bt1886_100 defaults when none is requested).
   [[nodiscard]] const DisplayModel& display_model() const noexcept { return model_; }
+  // Each input's first picture after the container crop, as the pipeline saw it (geometry and colour).
+  [[nodiscard]] const PictureView& ref_input() const noexcept { return ref_first_; }
+  [[nodiscard]] const PictureView& dist_input() const noexcept { return dist_first_; }
 
   // The `applied.{ref,dist}` descriptions of §9.2.4 (what was actually done to each stream); `fps` entries are
   // added by record_frame_rates() once pairing is planned. Keys are in sorted order (nlohmann::json default).

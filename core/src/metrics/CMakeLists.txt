@@ -29,6 +29,7 @@ target_sources(
           host/frame_source.cpp
           host/job_maps.cpp
           host/metric_job.cpp
+          host/normalization_table.cpp
           host/plugin_registry.cpp
           host/scene_feed.cpp
           host/score_loop.cpp

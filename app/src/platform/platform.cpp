@@ -22,6 +22,10 @@
 
 #include "platform/shell_bridge.h"
 
+#if defined(Q_OS_ANDROID)
+#include "platform/qt_android_pin.h"
+#endif
+
 namespace ovt::app {
 
 namespace {
@@ -35,6 +39,17 @@ bool Platform::isAndroid() {
   return true;
 #else
   return false;
+#endif
+}
+
+bool Platform::isDebugBuild() {
+#if defined(Q_OS_ANDROID)
+  static const bool debuggable = ovt::app::apkIsDebuggable();
+  return debuggable;
+#elif defined(NDEBUG)
+  return false;
+#else
+  return true;
 #endif
 }
 

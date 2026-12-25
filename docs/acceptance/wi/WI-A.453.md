@@ -220,3 +220,109 @@ Three things the Fold checks found, all of which the desktop shows too, so the t
 Owed on the Fold: open the Picture panel unfolded in Side by side, and the folded screen, and check that nothing
 overlaps; Escape on a hardware keyboard closes Open as; the compare submenu reads "Compare mode (open a reference
 first)" with one file.
+
+## Pixel Fold check of #1492 and the on-device 48 dp check
+
+Date: 2026-12-24. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, Android 17,
+2208 × 1840 px at density 420 (48 dp = 126 px). Debug APK of #1492's head 5193108 (the native build line names it),
+installed as an update with no data cleared. Clips: `core/tests/data/container_stream/h264.mp4` as A and `hevc.mp4`
+as B, opened through the Android file picker. Touch and keys were injected with `adb shell input`.
+
+| Step | Result |
+|---|---|
+| "⋯" with one file | pass: "Compare mode (open a reference first)" is greyed, and a tap opens nothing |
+| second file | pass: "Open as" shows |
+| Escape (`input keyevent KEYCODE_ESCAPE`) | pass: the dialog closes (`qml: OVT: Escape closes Open as`), still one file |
+| Reference (B) | pass: two files open; Swap A/B and Find first mismatch appear |
+| Side by side | layout pass: the planes on the first header row, the compare controls on the second, no overlap; B's picture was not shown, because no code decodes a second file into the compare view yet (WI-2.486c) |
+| scroll the compare row | not needed: the row fits unfolded |
+
+The 48 dp check on the device used the five layout presets plus the ☰, "⋯" and context menus. Sizes were measured
+from screenshots, because `uiautomator dump` lists no Qt controls. Under 48 dp, and fixed in this PR:
+
+| Control | Measured | Fix | Automated |
+|---|---|---|---|
+| Dismiss on the two first-run banners | 25 dp tall | the touch hit size | `tst_a11y.qml::test_first_run_banners_have_48dip_targets` |
+| SpinBox step arrows (Syntax Unit, the "⋯" frame box, every other spin box) | about 24 × 12 dp each | `OvtSpinBox`: on touch, − at the left and + at the right, each full height and 48 dp wide | `tst_a11y.qml` panel and chrome scans now check a spin box's step buttons |
+| Picture context menu entries | 28 dp | the touch hit size | `tst_touch.qml::test_at3_contextMenuEntries48dip` |
+
+Why CI's `test_a11y` passed before: it checks each control's own bounds. The SpinBox box was 48 dp, while its
+arrows are separate items drawn inside it. The banners sit outside every panel and the three bars it scans. The
+context menu only exists once it is opened, and neither scan opened it.
+
+Not misses:
+
+- The checkboxes (Mean line, Reference arrows, the Dec/Disp check in "⋯") draw a 13 dp box, but the whole control,
+  box and label, is the hit area, and it is 48 dp (`hitHeight`/`hitWidth`, covered by the scans).
+- The controls measured at 123–124 px (47 dp) border to border have 48 dp bounds. The style draws the border 1 px
+  inside.
+- At or above 48 dp: the toolbar row, the panel tabs, the ☰ and "⋯" menu entries, and the overlay buttons.
+
+The debug overlay, a native view in debug builds only, covers the right half of "Difference" in the compare submenu.
+Release builds have no overlay.
+
+`test_desktop_idioms.py` over adb: `test_shift_f10_opens_the_context_menu` failed, because
+`AdbBackend.focus_picture()` tapped nothing, so the focus object was QQuickRootItem. Tapping the picture by hand and
+then sending Shift+F10 opened the menu (`OVT: idiom pictureContextMenu opened`). The script now taps the picture
+(`OVT_IDIOMS_PICTURE_TAP`, or by default a point at 30 % of the width and 40 % of the height) and waits for
+`OVT: idiom picture focused`. The device run of the fixed script, and of the new touch sizes, is owed.
+
+### Re-run on the Fold at c127ba2 (#1498's first head)
+
+Date: 2026-12-24, on the same machine and device, installed as an update.
+
+| Check | Result |
+|---|---|
+| banner Dismiss | pass: 48 × 80 dp (was 25 dp tall); a tap removes the banner |
+| frame box in "⋯" | pass: − and + are 48 dp each, the field is 101 dp; 0 → 1 → 2 → 1 |
+| Picture context menu | pass: 48 dp entries (were 28 dp) |
+| Syntax "Unit" box | fail: the steps are 48 dp and step by 1, but the box came after the unit's name, so it moved with every unit, and at unit 3 (`#3 slice_layer_without_partitioning_rbsp (IDR)`) the field and + were off the right edge. The field was 24 dp, too narrow for 3 or 4 digits |
+| long press on the picture | pins the pixel probe and opens no menu. This is the specified behaviour (WI-A.453 notes, §11.4.4): until block hit-testing exists, long press pins the probe, and right-click, two-finger tap and Shift+F10 open the menu |
+| `test_desktop_idioms.py` over adb | fail: the default tap point (30 %/40 % of the screen) landed on the Picture header in the Analyze layout; with `OVT_IDIOMS_PICTURE_TAP=700,1000` it passed twice in a row |
+
+Not tested: numbers of 1000 or more. Also seen: the text `RND-0002 renderer init failed: overlays: overlay passes
+need libplacebo's Vulkan backend` over the picture (the GLES path of Android, outside this WI).
+
+Fixed after the re-run:
+
+- The unit box comes first and the name after it, elided.
+- On a narrow panel the buttons take a second row.
+- `OvtSpinBox` keeps room for four digits on touch.
+- Automated: `tst_syntax.qml::test_touch_unit_box_stays_put_with_a_long_unit_name`, at 760 px with a long name. Before
+  the fix it failed with Copy JSON ending at 813 of 760 px.
+- The app logs the picture's rect in screen pixels (`OVT: idiom picture rect px=x,y,w,h`, Android only), and the
+  script taps its centre (`test_adb_tap_point_is_the_centre_of_the_last_picture_rect`).
+
+The device re-run of these two fixes is owed.
+
+### Re-run on the Fold at cb1fc47
+
+Date: 2026-12-25, on the same machine and device, installed as an update, with no phone settings changed. The native
+build line names cb1fc47.
+
+| Check | Result |
+|---|---|
+| Syntax "Unit" box | pass: the field is 53 dp wide and − and + are 48 dp high. Over five taps (0 → 1 → 2 → 3 → 2 → 1) the box stayed at exactly the same position, also at unit 3 (`fold-1498b-2-unit-steps.png`, `fold-1498b-2-unit-3.png`) |
+| long unit names | cosmetic fail: at units 1 and 3 the name pushed the Filter box off the right edge and was cut without an ellipsis; at unit 2 a short name was elided although there was room |
+| `test_desktop_idioms.py`, no `OVT_IDIOMS_PICTURE_TAP` | fail in the normal flow and on every second run. The tap point was right (Shift+F10 alone passed once, right after a fresh launch and file open), but the rect line was written only on layout, and each `logcat -c` removed it: the fixture of the skipped plane test, `pick_file.py` and any earlier run |
+| rect line volume | 0 new lines in 58 s of use |
+
+Fixed after this run:
+
+- The name takes at most 260 px before its ellipsis, and the Filter keeps at least 120 px. The rows stack when both
+  don't fit beside the buttons. `test_touch_unit_box_stays_put_with_a_long_unit_name` now also runs at 841, 1100 and
+  1400 px and checks a short name. On cb1fc47's layout it fails with "1100: filter 81".
+- The app logs the rect again whenever it comes to the front, and the script keeps the newest rect it has read for the
+  rest of the session (`test_adb_tap_point_is_the_centre_of_the_last_picture_rect`).
+
+One short Fold run of the script is owed, and it can follow the merge.
+
+After the reviewer's delta on c36ea38:
+
+- The "OVT: idiom" log lines are written only by debug builds: `Platform.isDebugBuild`, which is a debuggable APK
+  on Android and a build without `NDEBUG` elsewhere. The debug APK the device runs use still writes them.
+- The Syntax buttons are a Flow, so they wrap on a narrow dock. `test_desktop_tool_rows_fit_the_default_dock_widths`
+  runs the desktop layout at 307 px (the default right area of a 1280 px window), 461 px (the Syntax preset) and
+  1280 px. Before the Flow, the one-line buttons made the tool area 565 px wide at 307 px.
+- The name's width is rounded up to a whole pixel, so a name that fits is not elided. This was the "short name
+  elided although there's room" seen at cb1fc47.
