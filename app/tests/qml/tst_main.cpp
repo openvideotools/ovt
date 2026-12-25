@@ -363,6 +363,7 @@ class Setup : public QObject {
     ovt::app::Platform::selectGraphicsApi();
     // As in main.cpp: the default style on macOS is the native one, whose menus have no content item.
     QQuickStyle::setStyle(QStringLiteral("Fusion"));
+    ovt::app::Platform::applyAppFont();
   }
 
  private:

@@ -514,6 +514,8 @@ Rectangle {
             property bool spaceHeld: false
             property int mode: 0  // 0 none, 1 pan, 2 rectangle, 3 click (no drag yet)
             property point pressAt
+            // The pan when the left button went down, for takeBackOneFingerPan().
+            property point panAtPress
 
             anchors.fill: slotA
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
@@ -568,6 +570,19 @@ Rectangle {
 
             function toDevice(v) { return v * canvas.dpr }
 
+            // A second finger landed: the first finger's press is part of a pinch or a two-finger drag. The one-finger
+            // pan it started is undone, or the pinch keeps that shift and magnifies it, and the point under the
+            // centroid moves (§11.4.4 AT1, #1522). The zoom has not changed yet: the pinch starts after its threshold.
+            function takeBackOneFingerPan() {
+                if (mode === 1) {
+                    controller.endPan()
+                    controller.panBy((controller.panX - panAtPress.x) * controller.zoom,
+                                     (controller.panY - panAtPress.y) * controller.zoom)
+                }
+                if (mode === 1 || mode === 3)
+                    mode = 0
+            }
+
             onPressed: function (mouse) {
                 forceActiveFocus()
                 pressAt = Qt.point(mouse.x, mouse.y)
@@ -586,6 +601,7 @@ Rectangle {
                 } else if (mouse.button === Qt.LeftButton) {
                     // A left drag on an empty area pans; a click selects a block once FrameAnalysis overlays exist.
                     mode = 3
+                    panAtPress = Qt.point(controller.panX, controller.panY)
                 } else if (mouse.button === Qt.RightButton) {
                     mode = 0
                     panel.openContextMenu(mouse.x, mouse.y)  // §11.4.4: right-click = context menu
@@ -686,6 +702,7 @@ Rectangle {
             objectName: "pictureTouch"
             anchors.fill: slotA
             gesturesEnabled: controller.hasPicture
+            onMultiTouchChanged: if (multiTouch) input.takeBackOneFingerPan()
             onPinchZoom: function (factor, x, y) { controller.zoomAbout(controller.zoom * factor, input.toDevice(x), input.toDevice(y)) }
             onPinchPan: function (dx, dy) { controller.panBy(input.toDevice(dx), input.toDevice(dy)) }
             onLongPressed: function (x, y) { controller.toggleProbe(input.toDevice(x), input.toDevice(y)) }
