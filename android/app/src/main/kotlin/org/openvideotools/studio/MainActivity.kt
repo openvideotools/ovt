@@ -183,7 +183,16 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // Debuggable builds: Qt logs each key a window gets (ovt.keys, #1366), also in the RelWithDebInfo native build
         // of the debug APK. Read once, when Qt's logging starts; it is the first Activity of the process that counts.
-        if (logKeys) Os.setenv("QT_LOGGING_RULES", "ovt.keys*.info=true", false)
+        if (logKeys) {
+            // Issue #1583 diagnostics: Qt's window, scene graph and RHI messages (createSurface, onSurfaceChanged,
+            // the render loop and the GL context), to see where a window that never gets its surface is stuck.
+            Os.setenv(
+                "QT_LOGGING_RULES",
+                "ovt.keys*.info=true;qt.qpa.window.debug=true;qt.scenegraph.general=true;qt.rhi.general=true;" +
+                    "qt.scenegraph.renderloop=true",
+                false,
+            )
+        }
         super.onCreate(savedInstanceState)
         if (logKeys && !statesTraced) {
             statesTraced = true
