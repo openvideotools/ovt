@@ -102,6 +102,12 @@ excerpt() {
     adb shell settings get system font_scale 2>/dev/null || true
     adb shell getprop persist.sys.locale 2>/dev/null || true
   fi
+  # #1386 or #1583 (no Qt UI): whether Qt's window ever got its surface view (QtTextureView / QtSurface under QtWindow)
+  # and whether the app's windows have a surface. A frozen Qt thread (the title read of "QML root ready" never
+  # returns) with no surface view is #1386 or #1583; a surface view with nothing drawn is neither.
+  echo "---- Qt view tree and window surfaces ----"
+  adb shell dumpsys activity top 2>/dev/null | grep -E 'QtView|QtQuickView|QtWindow|QtTextureView|QtSurface|SurfaceView' | head -n 12 || true
+  adb shell dumpsys window windows 2>/dev/null | grep -E "Window #|mHasSurface|isReadyForDisplay" | grep -A2 "$PKG" | head -n 12 || true
   echo "---- top activity ----"
   adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 3 || true
   echo "---- end of excerpt (full log: $out/logcat.txt) ----"
