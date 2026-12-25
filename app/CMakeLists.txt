@@ -294,6 +294,8 @@ function(ovt_studio_add_qml_module target)
     "${app_dir}/src/dock/dock_model.cpp"
     "${app_dir}/src/picture_controller.h"
     "${app_dir}/src/picture_controller.cpp"
+    "${app_dir}/src/compare_feed_b.h"
+    "${app_dir}/src/compare_feed_b.cpp"
     "${app_dir}/src/picture_decode_feed.h"
     "${app_dir}/src/picture_decode_feed.cpp"
     "${app_dir}/src/overlay_modes.h"

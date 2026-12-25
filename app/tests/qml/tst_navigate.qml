@@ -133,7 +133,8 @@ TestCase {
 
     // Selects position 0 of the current order the way the frame box does.
     function toFirst() {
-        verify(FrameNavigator.goToPosition(0))
+        if (FrameNavigator.position !== 0)  // a file opens on its first frame (WI-2.486c)
+            verify(FrameNavigator.goToPosition(0))
         compare(FrameNavigator.position, 0)
     }
 
@@ -578,6 +579,6 @@ TestCase {
         verify(!field.activeFocus)
         keyClick(Qt.Key_F, Qt.ControlModifier)
         tryVerify(function () { return field.activeFocus })
-        compare(FrameNavigator.position, -1)  // nothing else happened
+        compare(FrameNavigator.position, 0)  // nothing else happened: still the first frame the file opened on
     }
 }
