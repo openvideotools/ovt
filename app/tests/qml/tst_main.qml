@@ -60,6 +60,27 @@ TestCase {
         verify(window.menuBar.actions.enabledIds.indexOf("view.plane.y") >= 0)
     }
 
+    // #1565: every dock panel is either registered with the shell or named as not built yet, never both, so a built
+    // panel can't sit on the placeholder unnoticed; and the Reference Graph slot holds the real panel.
+    function test_everyDockPanelIsRegisteredOrNamedNotBuilt() {
+        const window = createMain()
+        const shell = findChild(window, "appShell")
+        verify(shell !== null)
+        const panels = DockModel.allPanels()
+        verify(panels.length > 0)
+        for (const id of panels) {
+            const registered = shell.panelComponents[id] !== undefined
+            const notBuilt = shell.panelsNotBuilt.indexOf(id) >= 0
+            verify(registered !== notBuilt, id + (registered ? " is registered and also named not built"
+                                                             : " is neither registered nor named not built"))
+        }
+        for (const id of shell.panelsNotBuilt)
+            verify(panels.indexOf(id) >= 0, id + " is named not built but is no dock panel")
+        const refGraph = shell.dockWorkspace.panelItem("ref_graph")
+        compare(refGraph.objectName, "refGraphPanel")
+        verify(refGraph.index === StreamSessions.activeIndex)
+    }
+
     // Features that do not exist yet are visible but disabled; Open, Quit and the themes work.
     function test_disabledActions() {
         const window = createMain()
