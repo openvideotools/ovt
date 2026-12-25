@@ -502,7 +502,10 @@ TEST_CASE("AT b1: a raw HEVC stream fills the Metadata tab from its own VUI and 
   CHECK(app.value(QStringLiteral("Colour primaries")).contains(QStringLiteral("(9)")));
   CHECK(app.value(QStringLiteral("Matrix coefficients")).contains(QStringLiteral("(9)")));
   CHECK(app.value(QStringLiteral("Range")) == QStringLiteral("Limited"));
-  CHECK(app.value(QStringLiteral("Chroma siting")) != QStringLiteral("<missing>"));
+  CHECK(app.value(QStringLiteral("Chroma siting")) == QStringLiteral("Top-left (HEVC / AV1)"));
+  CHECK(app.value(QStringLiteral("Mastering display primaries")) ==
+        QStringLiteral("R (0.6800, 0.3200)  G (0.2650, 0.6900)  B (0.1500, 0.0600)"));
+  CHECK(app.value(QStringLiteral("Mastering white point")) == QStringLiteral("(0.3127, 0.3290)"));
   CHECK(app.value(QStringLiteral("MaxCLL")) == QStringLiteral("1000 cd/m²"));
   CHECK(app.value(QStringLiteral("MaxFALL")) == QStringLiteral("400 cd/m²"));
   CHECK(app.value(QStringLiteral("Mastering luminance")) == QStringLiteral("0.0001 – 1000 cd/m²"));
@@ -530,7 +533,8 @@ TEST_CASE("AT b2: an ISOBMFF file after a raw stream shows the container table, 
   REQUIRE(app.hdr.has_metadata());
   CHECK(app.hdr.findCode(QStringLiteral("CNT-5001")) >= 0);
   CHECK(app.source(QStringLiteral("MaxCLL")) != QStringLiteral("Bitstream"));
-  CHECK(app.value(QStringLiteral("Chroma siting")) == QStringLiteral("<missing>"));
+  CHECK(app.value(QStringLiteral("Chroma siting")) == QStringLiteral("Top-left (HEVC / AV1)"));
+  CHECK(app.source(QStringLiteral("Chroma siting")) == QStringLiteral("SPS VUI"));
   for (const auto& r : app.hdr.rows()) {
     CHECK(r.provenance != QStringLiteral("Bitstream"));
   }

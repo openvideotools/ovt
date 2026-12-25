@@ -390,13 +390,13 @@ void HdrMetadataModel::rebuild() {
                    colour_prov, mismatch, mismatch_code});
   rows_.push_back({QStringLiteral("Range"), c.full_range != 0 ? QStringLiteral("Full") : QStringLiteral("Limited"),
                    colour_prov, false, QString()});
-  if (input_.bitstream_only) {
+  {  // FR-HDR-002: chroma siting (ovt_ColorDescription.chroma_siting); a colr box has none, so it is the bitstream's
     static const std::array<const char*, 4> kSiting{"Unknown", "Left (MPEG-2)", "Center (MPEG-1 / JPEG)",
                                                     "Top-left (HEVC / AV1)"};
     const auto siting = static_cast<std::size_t>(c.chroma_siting);
     rows_.push_back({QStringLiteral("Chroma siting"),
                      siting < kSiting.size() ? QString::fromLatin1(kSiting.at(siting)) : QString::number(siting),
-                     colour_prov, false, QString()});
+                     prov({"sps_vui", "sequence_header", "av1C", "bitstream"}), false, QString()});
   }
   // Where the bitstream said something else, show its own signal too (the other side of the ⚠).
   if (mismatch) {
