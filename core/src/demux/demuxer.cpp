@@ -472,7 +472,7 @@ int64_t sample_by_block_pos(const SampleMap& m, int64_t cursor, int64_t pos) {
     return -1;
   }
   const auto it = std::lower_bound(m.block_pos.begin(), m.block_pos.end(), upos);
-  return it != m.block_pos.end() && *it == upos ? static_cast<int64_t>(it - m.block_pos.begin()) : -1;
+  return it != m.block_pos.end() && *it == upos ? it - m.block_pos.begin() : -1;
 }
 
 int64_t Demuxer::map_sample_index(StreamMapState& st, const StreamInfo& info, const AVPacket& pkt) {
