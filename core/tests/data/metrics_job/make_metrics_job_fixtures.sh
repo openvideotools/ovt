@@ -40,6 +40,8 @@ lb="testsrc2=size=160x64:rate=25,pad=160:96:0:16:black"
 enc lb_ref_h264.mp4 12 -f lavfi -i "$lb" -frames:v 30
 enc lb_shift2_h264.mp4 12 -f lavfi -i "$lb,pad=162:96:2:0:black,crop=160:96:0:0" -frames:v 30
 
-# #1537: dist_h264.mp4's frames as an Annex B elementary stream. x264's VUI has timing_info with
-# fixed_frame_rate_flag 0, so the index times it in the 1/1 frame-count base (§6.2.6, SYN-GEN-0104).
-ff -i dist_h264.mp4 -c:v copy -bsf:v h264_mp4toannexb -f h264 dist_h264.264
+# #1537: dist_h264.mp4's frames as an Annex B elementary stream without VUI timing (strip_vui_timing.py removes
+# timing_info from the SPS), so the index times it in the 1/1 frame-count base (§6.2.6, SYN-GEN-0104).
+ff -i dist_h264.mp4 -c:v copy -bsf:v h264_mp4toannexb -f h264 dist_h264_annexb.tmp.264
+python3 -I strip_vui_timing.py dist_h264_annexb.tmp.264 dist_h264_notiming.264
+rm dist_h264_annexb.tmp.264

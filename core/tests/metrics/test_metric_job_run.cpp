@@ -270,12 +270,11 @@ TEST_CASE("WI-3.321 AT1: PSNR of a coded pair through MetricJob equals the kerne
   CHECK(last_done == kFrames);
 }
 
-// #1537: an Annex B H.264 stream whose VUI timing has fixed_frame_rate_flag 0 (x264's default) gets the index's
-// 1/1 frame-count base (§6.2.6, SYN-GEN-0104). That base is not a rate: the source must say its rate is assumed
-// rather than report 1 fps.
+// #1537: an Annex B H.264 stream without VUI timing gets the index's 1/1 frame-count base (§6.2.6, SYN-GEN-0104).
+// That base is not a rate: the source must say its rate is assumed rather than report 1 fps.
 TEST_CASE("Coded source: an Annex B stream in the index's frame-count time base has an assumed 25 fps (#1537)",
           "[metrics][job][fast]") {
-  auto annexb = ovt::metrics::open_coded_frame_source(fixture("dist_h264.264"), -1, nullptr);
+  auto annexb = ovt::metrics::open_coded_frame_source(fixture("dist_h264_notiming.264"), -1, nullptr);
   REQUIRE(annexb);
   const ovt::metrics::FrameSourceInfo& info = annexb.value()->info();
   CHECK(info.rate_assumed);
@@ -300,7 +299,7 @@ TEST_CASE("MetricJob pairs an MP4 reference with the same frames as Annex B by i
   auto mp4 = f.make(pair_spec("psnr"));
   REQUIRE(mp4->run(nullptr) == OVT_OK);
   JobSpec spec = pair_spec("psnr");
-  spec.dist_path = fixture("dist_h264.264");
+  spec.dist_path = fixture("dist_h264_notiming.264");
   Fixture g;
   auto annexb = g.make(spec);
   REQUIRE(annexb->run(nullptr) == OVT_OK);
