@@ -88,4 +88,29 @@ public final class OvtQtResume {
         if (delegate instanceof QtNative.AppStateDetailsListener)
             QtNative.unregisterAppStateListener((QtNative.AppStateDetailsListener)delegate);
     }
+
+    /**
+     * Describes Qt's process-wide state for a diagnostic line (#1464): the Activity Qt currently holds, the
+     * Activity's delegate, the application state and the ready flags. Call on any thread.
+     */
+    public static String describe(android.app.Activity activity) {
+        QtNative.ApplicationStateDetails d = QtNative.getStateDetails();
+        android.app.Activity held = QtNative.activity();
+        return "qtActivity=" + (held == null ? "null" : Integer.toHexString(System.identityHashCode(held)))
+            + " delegate=" + Integer.toHexString(System.identityHashCode(QtEmbeddedViewInterfaceFactory.create(activity)))
+            + " state=" + d.state + " started=" + d.isStarted + " nativeReady=" + d.nativePluginIntegrationReady;
+    }
+
+    /** Logs every change of Qt's application state with {@code tag} (#1464). Call once per process, on the UI thread. */
+    public static void traceStates(String tag) {
+        QtNative.registerAppStateListener(new QtNative.AppStateDetailsListener() {
+            @Override
+            public void onAppStateDetailsChanged(QtNative.ApplicationStateDetails d) {
+                android.app.Activity held = QtNative.activity();
+                android.util.Log.i(tag, "Qt state=" + d.state + " started=" + d.isStarted + " nativeReady="
+                    + d.nativePluginIntegrationReady + " qtActivity="
+                    + (held == null ? "null" : Integer.toHexString(System.identityHashCode(held))));
+            }
+        });
+    }
 }

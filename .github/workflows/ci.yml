@@ -1004,4 +1004,6 @@ jobs:
             build/smoke-out/instrumentation.txt
             build/smoke-out/instrumentation-logcat.txt
             build/smoke-out/race-*.logcat.txt
+            build/smoke-out/race-*.windows.txt
+            build/smoke-out/race-*.png
           if-no-files-found: warn
