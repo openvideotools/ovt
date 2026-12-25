@@ -533,11 +533,12 @@ jobs:
       !cancelled() && vars.OVT_HOSTED_RUNNERS != 'off' &&
       (github.event_name != 'pull_request' || needs.build-linux-x64.result == 'success')
     runs-on: ubuntu-22.04
-    timeout-minutes: 125 # build step 90 + test step 30 + setup
+    timeout-minutes: 150 # all cold (2026-12-25): setup ~31 + third_party ~23 + build up to 90 + test ~20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - uses: ./.github/actions/setup-ovt
+        id: setup
         with:
           preset: linux-x64-asan-ubsan
           triplet: x64-linux-ovt
@@ -557,6 +558,29 @@ jobs:
       # left, so the job cap below is 90 and the ccache is saved by a main run even when the job is cancelled.
       - name: Configure (sanitizers)
         run: cmake --preset linux-x64-asan-ubsan
+
+      # The third-party ExternalProjects first, then their prefix is saved at once, as fuzz-smoke does. setup-ovt's
+      # cache step saves only after a green job, and a cold asan-ubsan job hits its limit before the end, so after a pin
+      # change (#1515, 2026-12-25) the tp-…-asan-ubsan-<hash> entry was never saved and every PR rebuilt it (#1557).
+      # The full build below then finds these targets up to date; nothing is built twice or left out.
+      - name: Build third_party (sanitizers)
+        id: tp
+        timeout-minutes: 40
+        shell: bash
+        run: |
+          set -eo pipefail
+          mapfile -t eps < <(ninja -C build/linux-x64-asan-ubsan -t targets all | sed -n 's/^\(tp_[A-Za-z0-9_]*\): phony$/\1/p' | sort -u)
+          echo "building ${#eps[@]} third_party targets: ${eps[*]}"
+          [ ${#eps[@]} -gt 0 ] || { echo "::error::no tp_ targets found in build/linux-x64-asan-ubsan"; exit 1; }
+          cmake --build --preset linux-x64-asan-ubsan --target "${eps[@]}"
+
+      - name: Save third_party prefix cache
+        if: steps.tp.outcome == 'success' && steps.setup.outputs.save-tp == 'true'
+        continue-on-error: true
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/linux-x64-asan-ubsan
+          key: ${{ steps.setup.outputs.tp-key }}
 
       - name: Build (sanitizers)
         timeout-minutes: 90 # 70 cut cold-ccache builds 5-35 steps short of the end (#1364, #1478, #1557, #1570; 2026-12-25)
