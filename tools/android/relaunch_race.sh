@@ -41,7 +41,7 @@ for d in $delays; do
   adb logcat -c
   adb shell am start -n "$ACTIVITY" > /dev/null
   sleep "$(awk -v ms="$d" 'BEGIN { printf "%.3f", ms / 1000 }')"
-  adb shell am start --activity-clear-task --activity-new-task -n "$ACTIVITY" > /dev/null
+  adb shell am start --activity-clear-task -n "$ACTIVITY" > /dev/null
 
   found=0
   for _ in $(seq 1 30); do
