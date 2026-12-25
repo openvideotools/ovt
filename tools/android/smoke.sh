@@ -179,10 +179,13 @@ dump_threads() {
 
 # OVT_SMOKE_COLD_STARTS=N (#1386): N more cold starts of the app, each passing only when the QML root reports its
 # title within 30 s. Prints the count of each outcome and fails if any start stalled; the first stall also gets the
-# thread stacks and the view hierarchy. 0 (the default) skips it.
+# thread stacks and the view hierarchy. 0 (the default) skips it. Each start is set up like step 5's, where most
+# stalls were seen (self-check property set, 16 MB log buffer); the stall comes before the self-check would run.
 cold_starts() {
   local n="$1" i ok=0 stalled=0 crashed=0 pid
   echo "== 2b. $n cold starts (#1386)"
+  adb shell setprop debug.ovt.picture_selftest 1
+  adb logcat -G 16M || true
   for i in $(seq 1 "$n"); do
     adb shell am force-stop "$PKG"
     adb logcat -c
@@ -208,6 +211,7 @@ cold_starts() {
       fi
     fi
   done
+  adb shell setprop debug.ovt.picture_selftest 0
   echo "cold starts: $ok ok, $stalled stalled, $crashed crashed, of $n"
   if [ "$stalled" != 0 ] || [ "$crashed" != 0 ]; then
     fail "$stalled of $n cold starts stalled before the QML root's title and $crashed crashed (#1386)"

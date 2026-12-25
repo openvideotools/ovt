@@ -928,7 +928,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@0a638108440efd5c7f980e6ba145dbcdd8f32009 # v2.37.0
         env:
           OVT_SMOKE_PROBE: ${{ inputs.smoke_probe }}
-          OVT_SMOKE_COLD_STARTS: ${{ inputs.smoke_cold_starts || '100' }}
+          OVT_SMOKE_COLD_STARTS: ${{ inputs.smoke_cold_starts || '1000' }}
         with:
           api-level: 36
           target: google_apis
