@@ -277,7 +277,7 @@ Item {
             anchors.rightMargin: OvtStyle.spacing
             verticalAlignment: Text.AlignVCenter
             text: feed.error
-            color: "#ffffff"
+            color: view.onErrorText
             elide: Text.ElideRight
         }
     }
