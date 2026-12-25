@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 # SPDX-License-Identifier: LGPL-2.1-or-later
-"""Writes tiny H.264 streams for #1521 that no encoder version changes.
+"""Writes tiny H.264 streams for #1521 and #1538 that no encoder version changes.
 
 I pictures are all I_PCM, P and B pictures all skipped macroblocks (CAVLC, Main profile, 64x64, no VUI and so no
 bitstream_restriction). Pictures are frames or fields (PAFF), in any decode order and with any POC.
 
-usage: gen_h264_reorder.py OUT SPEC
+usage: gen_h264_reorder.py [--fmo-pps] OUT SPEC
   SPEC is a comma-separated list of pictures in decode order, each <kind><structure>:<poc lsb>:fn=<frame_num>
   followed by optional :ref=0 (non-reference), :idr and :rp (a recovery point SEI before it). kind is I, P or B;
   structure is t (top field), b (bottom field) or f (frame).
+  --fmo-pps (#1538) adds a second PPS, id 1, with two interleaved slice groups (FMO, slice_group_map_type 0, run
+  length 1) and writes the stream as Extended profile, which allows FMO. A P frame with :fmo refers to it, as two
+  slices of skipped macroblocks, one per slice group.
 """
 
 from __future__ import annotations
@@ -65,9 +68,9 @@ def nal(ref_idc: int, nal_type: int, rbsp: bytes) -> bytes:
     return b"\x00\x00\x00\x01" + bytes(out)
 
 
-def sps() -> bytes:
+def sps(profile_idc: int) -> bytes:
     w = BitWriter()
-    w.u(8, 77)  # profile_idc Main
+    w.u(8, profile_idc)  # Main (77), or Extended (88) with --fmo-pps
     w.u(8, 0)  # constraint flags
     w.u(8, 30)  # level_idc 3.0
     w.ue(0)  # seq_parameter_set_id
@@ -87,13 +90,17 @@ def sps() -> bytes:
     return nal(3, 7, w.data())
 
 
-def pps() -> bytes:
+def pps(pps_id: int = 0, slice_groups: int = 1) -> bytes:
     w = BitWriter()
-    w.ue(0)  # pic_parameter_set_id
+    w.ue(pps_id)  # pic_parameter_set_id
     w.ue(0)  # seq_parameter_set_id
     w.u(1, 0)  # entropy_coding_mode_flag: CAVLC
     w.u(1, 0)  # bottom_field_pic_order_in_frame_present_flag
-    w.ue(0)  # num_slice_groups_minus1
+    w.ue(slice_groups - 1)  # num_slice_groups_minus1
+    if slice_groups > 1:
+        w.ue(0)  # slice_group_map_type 0: interleaved
+        for _ in range(slice_groups):
+            w.ue(0)  # run_length_minus1: the groups take turns, one macroblock each
     w.ue(0)  # num_ref_idx_l0_default_active_minus1
     w.ue(0)  # num_ref_idx_l1_default_active_minus1
     w.u(1, 0)  # weighted_pred_flag
@@ -134,15 +141,16 @@ class Picture:
     ref: bool = True
     idr: bool = False
     recovery_point: bool = False
+    fmo: bool = False
 
 
-def slice_nal(pic: Picture, seed: int) -> bytes:
+def slice_nal(pic: Picture, seed: int, group: int = 0, groups: int = 1) -> bytes:
     field = pic.structure != "f"
     mbs = (WIDTH // 16) * (HEIGHT // 16 // (2 if field else 1))
     w = BitWriter()
-    w.ue(0)  # first_mb_in_slice
+    w.ue(group)  # first_mb_in_slice: macroblock `group` is the first of its interleaved slice group
     w.ue(SLICE_TYPE[pic.kind])
-    w.ue(0)  # pic_parameter_set_id
+    w.ue(1 if pic.fmo else 0)  # pic_parameter_set_id
     w.u(LOG2_FRAME_NUM, pic.frame_num)
     w.u(1, 1 if field else 0)  # field_pic_flag
     if field:
@@ -172,7 +180,7 @@ def slice_nal(pic: Picture, seed: int) -> bytes:
             for i in range(384):  # 256 luma + 2 x 64 chroma samples, never 0
                 w.u(8, ((seed * 37 + m * 11 + i * 3) & 0xFF) or 1)
     else:
-        w.ue(mbs)  # mb_skip_run over the whole picture
+        w.ue(mbs // groups)  # mb_skip_run over the whole picture, or over this slice group
     w.trailing()
     return nal(2 if pic.ref else 0, 5 if pic.idr else 1, w.data())
 
@@ -191,6 +199,8 @@ def parse(spec: str) -> list[Picture]:
                 pic.frame_num = int(opt[3:])
             elif opt == "ref=0":
                 pic.ref = False
+            elif opt == "fmo":
+                pic.fmo = True
             else:
                 raise SystemExit(f"unknown option {opt!r} in {item!r}")
         if pic.frame_num < 0:
@@ -200,14 +210,25 @@ def parse(spec: str) -> list[Picture]:
 
 
 def main() -> None:
-    if len(sys.argv) != 3:
+    args = sys.argv[1:]
+    fmo_pps = bool(args) and args[0] == "--fmo-pps"
+    if fmo_pps:
+        args = args[1:]
+    if len(args) != 2:
         raise SystemExit(__doc__)
-    out = bytearray(sps() + pps())
-    for seed, pic in enumerate(parse(sys.argv[2])):
+    pictures = parse(args[1])
+    if any(p.fmo and (not fmo_pps or p.kind != "P" or p.structure != "f") for p in pictures):
+        raise SystemExit(":fmo needs --fmo-pps and a P frame")
+    out = bytearray(sps(88 if fmo_pps else 77) + pps())
+    if fmo_pps:
+        out += pps(pps_id=1, slice_groups=2)
+    for seed, pic in enumerate(pictures):
         if pic.recovery_point:
             out += recovery_point_sei()
-        out += slice_nal(pic, seed)
-    with open(sys.argv[1], "wb") as f:
+        groups = 2 if pic.fmo else 1
+        for group in range(groups):
+            out += slice_nal(pic, seed, group, groups)
+    with open(args[0], "wb") as f:
         f.write(out)
 
 
