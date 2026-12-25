@@ -19,12 +19,14 @@
 #define OVT_APP_PICTURE_DECODE_FEED_H
 
 #include <QtQml/qqmlregistration.h>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QtGlobal>
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -51,6 +53,10 @@ class FrameDecoder {
 
   // The picture of `display_index` as a new PictureFrame in `out`. On failure a status and `error` ("CODE: message").
   virtual ovt_status decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) = 0;
+
+  // The session is closing: a caller waiting for this decoder gives up (OVT_E_CANCELLED) and later calls fail at once.
+  // Called on the GUI thread before the session waits for its jobs. A decoder that never waits ignores it.
+  virtual void shut() noexcept {}
 };
 
 // The library's decoder over an indexed ovt_Stream (not owned; it must outlive this object). Opened on the first
@@ -59,25 +65,52 @@ class CoreFrameDecoder final : public FrameDecoder {
  public:
   // `stream_lock` (may be null) is taken while the decoder opens, the one call that uses the ovt_Stream itself
   // (chapter 12 §12.3.1 rule 4); the StreamSession passes its StreamGuard mutex.
-  explicit CoreFrameDecoder(ovt_Stream* stream, std::shared_ptr<std::timed_mutex> stream_lock = {})
-      : stream_(stream), stream_lock_(std::move(stream_lock)) {}
+  // `prefer_hw` is ovt_decoder_open()'s: 1 = hardware first (the application), 0 = software (tests that need a
+  // reference decode).
+  explicit CoreFrameDecoder(ovt_Stream* stream, std::shared_ptr<std::timed_mutex> stream_lock = {}, int prefer_hw = 1)
+      : stream_(stream), stream_lock_(std::move(stream_lock)), prefer_hw_(prefer_hw) {}
   ~CoreFrameDecoder() override;
   CoreFrameDecoder(const CoreFrameDecoder&) = delete;
   CoreFrameDecoder& operator=(const CoreFrameDecoder&) = delete;
   CoreFrameDecoder(CoreFrameDecoder&&) = delete;
   CoreFrameDecoder& operator=(CoreFrameDecoder&&) = delete;
 
+  // One decode at a time (FR-API-005, chapter 12 §12.3.1 rule 4; D's ruling on #1531, 8063910398): a call from a second
+  // thread waits for the one in progress (50 ms slices; shut() ends the wait), so two feeds that end up on one decoder
+  // take turns and each call returns the picture it asked for (#1576 is the speed cost of two feeds seeking back and
+  // forth). Lock order: this mutex first, then the session's stream lock, which a decode takes only to open the library
+  // decoder. Nothing may call decode() while holding the stream lock (see StreamGuard). Callers are job threads.
   ovt_status decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) override;
+  void shut() noexcept override { closing_.store(true, std::memory_order_release); }
 
   // How many decodes had to seek (ovt_decoder_frame) rather than take the next picture (ovt_decoder_next).
   [[nodiscard]] int seeks() const { return seeks_; }
+  // The decoder the library opened ("ffmpeg:h264_videotoolbox"); empty before the first decode.
+  [[nodiscard]] QString decoder_id() const;
+  // Whether the last picture came from a hardware decoder (ovt_Picture::hw_decoded): 1, 0, or -1 before any. The id
+  // above is the path chosen at open; a hardware path that libavcodec rejected falls back to software without changing
+  // it.
+  [[nodiscard]] int last_hw_decoded() const { return last_hw_decoded_; }
 
  private:
+  // The picture of `display_index` stepping over the output pictures before it, or nullptr when a seek is needed.
+  ovt_Picture* take_ahead(int display_index);
+  void report_stats();
+
   ovt_Stream* stream_;
   std::shared_ptr<std::timed_mutex> stream_lock_;
+  ovt_status decode_unguarded(int display_index, std::shared_ptr<PictureFrame>& out, QString& error);
+  std::timed_mutex decode_mutex_;        // held for the length of one decode
+  std::atomic<bool> closing_{false};     // shut(): waiting callers give up
+  std::atomic<bool> serialised_{false};  // the debug line about sharing was written
+  int prefer_hw_ = 1;
+  int last_hw_decoded_ = -1;
   ovt_Decoder* decoder_ = nullptr;
   int next_display_ = -1;  // the display index ovt_decoder_next() returns next; -1 = unknown (seek)
   int seeks_ = 0;
+  int decodes_ = 0;             // pictures made since the last stats line
+  std::int64_t decode_ns_ = 0;  // their time in the library (ovt_decoder_next / ovt_decoder_frame)
+  std::int64_t copy_ns_ = 0;    // and in picture_frame_from()
 };
 
 // An ovt_Picture as a PictureFrame that owns its samples: planes copied row by row (the stride dropped), colour
@@ -96,6 +129,9 @@ class PictureDecodeFeed : public QObject {
   // The file whose session to decode (Dual view's slot B, WI-2.489); empty = the active file's, as for the Picture
   // panel.
   Q_PROPERTY(QString fileId READ file_id WRITE set_file_id NOTIFY bindingChanged)
+  // Decode with the session's second decoder instead of its first (compare slot B of the active file itself,
+  // WI-2.486d), so that the feed of slot A and this one never share an ovt_Decoder.
+  Q_PROPERTY(bool secondDecoder READ second_decoder WRITE set_second_decoder NOTIFY bindingChanged)
   // §11.3.2 States "loading": a decode job runs or waits for the picture on screen.
   Q_PROPERTY(bool loading READ loading NOTIFY loadingChanged)
   // §11.3.2 States "error": the last decode failed ("CODE: message"); cleared by the next picture shown.
@@ -121,6 +157,8 @@ class PictureDecodeFeed : public QObject {
   void set_host(QObject* host);
   [[nodiscard]] QString file_id() const { return file_id_; }
   void set_file_id(const QString& id);
+  [[nodiscard]] bool second_decoder() const { return second_decoder_; }
+  void set_second_decoder(bool second);
 
   // Where the pictures go instead of the host (tests; nullptr returns to the host).
   void setSink(Sink sink) { sink_ = std::move(sink); }
@@ -138,6 +176,7 @@ class PictureDecodeFeed : public QObject {
   [[nodiscard]] int jobsStarted() const { return jobs_started_; }
   [[nodiscard]] int maxInFlight() const { return stats_->max_in_flight.load(); }
   [[nodiscard]] int shownDisplayIndex() const { return shown_display_; }
+  [[nodiscard]] const FrameDecoder* source_decoder() const { return decoder_; }
 
  Q_SIGNALS:
   void bindingChanged();
@@ -164,6 +203,7 @@ class PictureDecodeFeed : public QObject {
   QPointer<JobsModel> jobs_;
   QPointer<QObject> host_;
   QString file_id_;
+  bool second_decoder_ = false;
   Sink sink_;
   FrameDecoder* decoder_ = nullptr;
   QString owner_;
@@ -174,6 +214,17 @@ class PictureDecodeFeed : public QObject {
   int wanted_ = -1;   // the last display index requested
   int shown_display_ = -1;
   int jobs_started_ = 0;
+  // Drop accounting for the log line of report_flow() (WI-1.470): requests that waited in the one pending slot and
+  // were replaced, how long the others waited, and how long a job took from enqueue until the GUI thread handled it.
+  void report_flow();
+  int flow_requests_ = 0;
+  int flow_replaced_ = 0;
+  int flow_jobs_ = 0;
+  QElapsedTimer pending_clock_;
+  QElapsedTimer job_clock_;
+  std::int64_t flow_wait_ns_ = 0;
+  std::int64_t flow_job_ns_ = 0;
+  std::int64_t flow_max_job_ns_ = 0;
   QString error_;
   std::shared_ptr<Stats> stats_ = std::make_shared<Stats>();
 };

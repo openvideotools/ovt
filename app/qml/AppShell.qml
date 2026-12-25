@@ -16,6 +16,8 @@ import OvtStudio
 Item {
     id: shell
 
+    objectName: "appShell"
+
     // The Picture panel's probe read-out, for the Selection Info probe row (§11.3.9).
     property string pictureReadout: ""
 
@@ -35,6 +37,23 @@ Item {
     readonly property var fileChooserItem: dialogs.fileChooser
     // The Jobs popover, for tests.
     readonly property alias jobsPopoverItem: jobsPopover
+    // True while a modal dialog of Dialogs.qml is open (the Keymap's shortcuts wait), for tests.
+    readonly property bool dialogOpen: dialogs.anyOpen
+    // The dock panels this build has (panel id → Component). Every id of DockModel.allPanels() is either here or in
+    // panelsNotBuilt; tst_main checks that, so a built panel can't be left on the placeholder again (#1565).
+    readonly property var panelComponents: ({"picture": pictureComponent, "diagnostics": diagnosticsComponent,
+                                             "bookmarks": bookmarksComponent, "hdr": hdrComponent,
+                                             "overlay_legend": legendComponent, "display_caps": displayCapsComponent,
+                                             "histogram": histogramComponent, "hex": hexComponent,
+                                             "syntax": syntaxComponent, "statistics": statisticsComponent,
+                                             "selection_info": selectionInfoComponent,
+                                             "block_samples": blockSamplesComponent, "buffer": bufferComponent,
+                                             "container": containerComponent, "ref_graph": refGraphComponent,
+                                             "timeline": timelineComponent, "units": unitsComponent})
+    // The dock panels whose work items have not landed (panel id → the QML file that will hold it): Stream Info
+    // (WI-1.461) and Metrics (milestone M3). Their slots show the placeholder, which says so. tst_main fails once such a
+    // file is in the module, so a panel that gets built can't stay here.
+    readonly property var panelsNotBuilt: ({"stream_info": "StreamInfoPanel.qml", "metrics": "MetricsPanel.qml"})
 
     // Opens or closes the Jobs popover (toolbar indicator, Ctrl+J).
     function toggleJobs() {
@@ -146,15 +165,15 @@ Item {
             active: shell.compactEnabled
             widthDp: shell.widthDp
             actions: actions
-            panelComponents: ({"picture": pictureComponent, "diagnostics": diagnosticsComponent,
-                               "bookmarks": bookmarksComponent, "hdr": hdrComponent, "overlay_legend": legendComponent,
-                               "display_caps": displayCapsComponent, "hex": hexComponent,
-                               "syntax": syntaxComponent, "statistics": statisticsComponent,
-                               "selection_info": selectionInfoComponent,
-                               "block_samples": blockSamplesComponent,
-                               "buffer": bufferComponent, "container": containerComponent,
-                               "timeline": timelineComponent, "units": unitsComponent})
+            panelComponents: shell.panelComponents
         }
+    }
+
+    // The Reference / GOP graph panel (§11.3.11, WI-2.484); the dock binds its `index` to the active file (#1565).
+    Component {
+        id: refGraphComponent
+
+        RefGraphPanel {}
     }
 
     // The Picture panel (§11.3.2): the Welcome page while no file is open, the decoded picture after (WI-1.405).
@@ -198,6 +217,13 @@ Item {
         id: displayCapsComponent
 
         DisplayCapsPanel {}
+    }
+
+    // The Histogram panel (FR-GUI-001, FR-PLN-006, WI-1.471): code values of the visible region of the current plane.
+    Component {
+        id: histogramComponent
+
+        HistogramPanel {}
     }
 
     // The Hex panel (§11.3.5, WI-1.458): bytes with bands, the selected field's bits, Go to and the byte search.

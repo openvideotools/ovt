@@ -13,8 +13,9 @@ target_sources(ovt_core_objects PRIVATE buffer.cpp cache_api.cpp file_api.cpp jo
 # WI-1.121: ovt/index.h (§12.3.8), the ovt_Stream handle and ovt_stream_build_index().
 target_sources(ovt_core_objects PRIVATE stream_api.cpp)
 
-# WI-2.151b: ovt/analysis.h (§12.3.10), the ovt_Analysis handle over the analysis Session.
-target_sources(ovt_core_objects PRIVATE analysis_api.cpp)
+# WI-2.151b: ovt/analysis.h (§12.3.10), the ovt_Analysis handle over the analysis Session. WI-2.521d: the ovt_Verify
+# handle of the same header over two ovt_Analysis handles and the WI-4.106 comparator (verify_api.cpp, #1289).
+target_sources(ovt_core_objects PRIVATE analysis_api.cpp verify_api.cpp)
 
 # WI-2.520: ovt/plugins.h (§12.3.11), the plugin host over the analysis and metric registries.
 target_sources(ovt_core_objects PRIVATE plugins_api.cpp)

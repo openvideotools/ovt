@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.PixelFormat
 import android.os.Build
 import android.util.AttributeSet
+import android.util.Log
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 
@@ -53,6 +54,7 @@ class HdrSurfaceView
         }
 
         override fun surfaceCreated(holder: SurfaceHolder) {
+            ownership.created(this)
             attach(holder)
         }
 
@@ -62,15 +64,30 @@ class HdrSurfaceView
             width: Int,
             height: Int,
         ) {
-            attach(holder) // same window: native code only redraws at the new size
+            redraw(holder, "surfaceChanged") // same window: native code only redraws at the new size
         }
 
         override fun surfaceRedrawNeeded(holder: SurfaceHolder) {
-            attach(holder)
+            redraw(holder, "surfaceRedrawNeeded")
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
-            OvtNative.surfaceDetach(session) // releases the window even when the attach failed
+            if (ownership.destroyed(this)) {
+                OvtNative.surfaceDetach(session) // releases the window even when the attach failed
+            } else {
+                Log.i(TAG, "OVT: surfaceDestroyed of a replaced HdrSurfaceView ignored (#1464)")
+            }
+        }
+
+        private fun redraw(
+            holder: SurfaceHolder,
+            callback: String,
+        ) {
+            if (ownership.mayRedraw(this)) {
+                attach(holder)
+            } else {
+                Log.i(TAG, "OVT: $callback of a replaced HdrSurfaceView ignored (#1464)")
+            }
         }
 
         private fun attach(holder: SurfaceHolder) {
@@ -78,5 +95,12 @@ class HdrSurfaceView
             if (surface != null && surface.isValid) {
                 OvtNative.surfaceAttach(session, surface) // false: logged natively, nothing drawn
             }
+        }
+
+        private companion object {
+            const val TAG = "OVT"
+
+            /** Process-wide, like the native surface it guards (#1464). */
+            val ownership = SurfaceOwnership<HdrSurfaceView>()
         }
     }

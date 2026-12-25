@@ -63,6 +63,9 @@ ColumnLayout {
                 id: dismiss
 
                 text: qsTr("Dismiss")
+                // 25 dp tall on the Pixel Fold before (WI-A.453b): a touch target like every other button.
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 onClicked: Settings.setValue("privacy", banner.settingKey, true)
             }
         }

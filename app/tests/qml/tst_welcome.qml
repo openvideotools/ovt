@@ -197,7 +197,9 @@ TestCase {
         // The real Container panel (WI-1.460) owns the "no container" sentence; the placeholder must not say it of an MP4.
         compare(state.textFor("container"), "This file has no container (elementary stream).")
         compare(state.placeholderTextFor("container", "Container"), "Container (not available yet)")
-        compare(state.placeholderTextFor("timeline", "Timeline"), "Open a file to see its frames.")
+        // #1565: no unbuilt slot borrows a panel's §11.8 sentence ("Index in progress…" stayed up for ever).
+        compare(state.placeholderTextFor("ref_graph", "Reference Graph"), "Reference Graph (not available yet)")
+        compare(state.placeholderTextFor("stream_info", "Stream Info"), "Stream Info (not available yet)")
         compare(state.placeholderTextFor("display_caps", "Display Capabilities"), "Display Capabilities (not available yet)")
     }
 }

@@ -13,6 +13,8 @@
 #include <QCoreApplication>
 #include <QEvent>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QMetaMethod>
 #include <QMetaObject>
 #include <QPoint>
@@ -41,9 +43,12 @@
 #include <system_error>
 #include <utility>
 
+#include "measure/code_histogram.h"    // ovt::render::detail::picture_area, resolve_fit (exported, WI-1.471)
 #include "overlay/overlay_set_impl.h"  // the complete OverlaySet: the host owns built sets until set_overlays()
+#include "ovt/decode.h"
 #include "ovt/render/overlay_set.h"
 #include "ovt/render/video_surface.h"
+#include "ovt/status.h"
 #include "picture_host_android.h"
 #include "picture_overlays.h"
 #include "render_stub.h"
@@ -67,6 +72,7 @@ struct HostState {
   int plane_mode = 0;
   bool show_cropped = true;
   std::uint32_t background_rgba = 0x202020FFU;
+  bool background_checkerboard = false;
   int tone_map = 0;
   int gamut_map = 0;
   double clip_nits = 1000.0;
@@ -114,6 +120,7 @@ ViewState view_for(const HostState& s, int w, int h) {
   v.plane_mode = s.plane_mode;
   v.show_cropped = s.show_cropped;
   v.background_rgba = s.background_rgba;
+  v.background_checkerboard = s.background_checkerboard;
   v.tone_map =
       static_cast<ovt::render::ToneMap>(std::clamp(s.tone_map, 0, static_cast<int>(ovt::render::ToneMap::None)));
   v.gamut_map = static_cast<ovt::render::GamutMap>(
@@ -127,26 +134,11 @@ ViewState view_for(const HostState& s, int w, int h) {
   v.pan_x = s.pan_x;
   v.pan_y = s.pan_y;
   if (s.zoom <= 0.0) {
-    double x0 = 0.0;
-    double y0 = 0.0;
-    double pw = 1.0;
-    double ph = 1.0;
-    if (s.frame != nullptr) {
-      const ovt::render::Picture& pic = s.frame->picture;
-      const ovt::fb::Rect& crop = pic.crop;
-      if (s.show_cropped && crop.w() > 0 && crop.h() > 0) {
-        x0 = crop.x();
-        y0 = crop.y();
-        pw = crop.w();
-        ph = crop.h();
-      } else {
-        pw = pic.coded_width;
-        ph = pic.coded_height;
-      }
-    }
-    v.zoom = std::min(static_cast<double>(w) / pw, static_cast<double>(h) / ph);
-    v.pan_x = x0 + (pw / 2.0);
-    v.pan_y = y0 + (ph / 2.0);
+    // The same fit the Histogram panel's visible region uses (WI-1.471): one definition in libovt-render.
+    const ovt::render::detail::SampleRect area =
+        s.frame != nullptr ? ovt::render::detail::picture_area(s.frame->picture, s.show_cropped)
+                           : ovt::render::detail::SampleRect{};
+    v = ovt::render::detail::resolve_fit(v, w, h, area);
   }
   return v;
 }
@@ -235,6 +227,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     state_.plane_mode = host->plane_mode_;
     state_.show_cropped = host->show_cropped_;
     state_.background_rgba = to_rgba(host->background_);
+    state_.background_checkerboard = host->background_checkerboard_;
     state_.tone_map = host->tone_map_;
     state_.gamut_map = host->gamut_map_;
     state_.clip_nits = host->clip_nits_;
@@ -398,6 +391,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     stats_.error = QString::fromUtf8(surface_->last_error());
     surface_.reset();
     init_failed_ = true;  // no retry every frame; the panel shows lastError
+    update_no_picture();
   }
 
   // WI-1.463: follows the NativeSurfaceHost's target. retarget() keeps the surface's uploaded frames (§10.2.7).
@@ -666,10 +660,14 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
           wrapped_.reset(rhi_->newTexture(QRhiTexture::RGBA8, size, 1));
           if (!wrapped_->createFrom({object, layout})) {
             stats_.error = QStringLiteral("QRhiTexture::createFrom failed for the surface's output texture");
+            wrap_failed_ = true;  // on every frame until a texture wraps (§10.2.7 error state, #1501)
+            update_no_picture();
             wrapped_.reset();
             return nullptr;
           }
           wrapped_object_ = object;
+          wrap_failed_ = false;
+          update_no_picture();
         } else {
           wrapped_->setNativeLayout(layout);  // where the surface left the image (§10.2.2 Linux row)
         }
@@ -731,6 +729,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     const QShader fs = load_shader(":/qt/qml/OvtStudio/shaders/picture_quad.frag.qsb");
     if (!vs.isValid() || !fs.isValid()) {
       stats_.error = QStringLiteral("the picture shaders (picture_quad.*.qsb) are missing from the resources");
+      pipeline_failed_ = true;
+      update_no_picture();
       return;
     }
     // A layout-only binding set; the real one is made per source texture (update_bindings).
@@ -738,6 +738,9 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     bindings_->setBindings({QRhiShaderResourceBinding::sampledTexture(0, QRhiShaderResourceBinding::FragmentStage,
                                                                       nullptr, sampler_.get())});
     if (!bindings_->create()) {
+      stats_.error = QStringLiteral("could not create the picture's shader resource bindings");
+      pipeline_failed_ = true;
+      update_no_picture();
       bindings_.reset();
       return;
     }
@@ -753,8 +756,13 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     pipeline_->setRenderPassDescriptor(rp);
     if (!pipeline_->create()) {
       stats_.error = QStringLiteral("could not create the picture pipeline");
+      pipeline_failed_ = true;
+      update_no_picture();
       pipeline_.reset();
+      return;
     }
+    pipeline_failed_ = false;
+    update_no_picture();
   }
 
   // Points the binding set at `src`; recreated only when the source texture object changes.
@@ -793,6 +801,10 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
 #endif
   std::unique_ptr<AndroidGlInterop> gl_;  // the context shared with Qt's (GlTexture, Android only)
   bool init_failed_ = false;
+  // #1501: what leaves the panel with nothing drawn (§10.2.7 error state) rather than a picture with an error badge.
+  bool pipeline_failed_ = false;  // the picture shaders, bindings or pipeline, until one is created
+  bool wrap_failed_ = false;      // QRhiTexture::createFrom of the surface's output texture, until one wraps
+  void update_no_picture() { stats_.no_picture = init_failed_ || pipeline_failed_ || wrap_failed_; }
   bool native_ = false;                   // the surface presents to the host's target (WI-1.463)
   QSize native_size_;                     // its drawable size in device pixels
   std::uint64_t applied_generation_ = 0;  // the host target generation the surface follows
@@ -883,6 +895,22 @@ QQuickRhiItemRenderer* PictureHost::createRenderer() {
   return new PictureHostRenderer;
 }
 
+void PictureHost::setRendererStateForTest(const QString& error, bool noPicture) {
+  if (error.isEmpty() && !noPicture) {
+    test_renderer_state_.reset();
+  } else {
+    test_renderer_state_.emplace(error, noPicture);
+  }
+  if (frame_ == nullptr) {
+    ovt_ColorDescription color = {};
+    color.bit_depth = 8;
+    color.chroma_format = 1;
+    set_picture(make_picture_frame(16, 16, color));
+  }
+  report_stats(renderer_stats_);  // a cleared override shows the renderer's own state again
+  update();
+}
+
 void PictureHost::set_overlay_source(QObject* source) {
   auto* typed = dynamic_cast<OverlaySnapshotSource*>(source);
   if (typed == nullptr) {
@@ -908,17 +936,50 @@ void PictureHost::set_overlay_source(QObject* source) {
 }
 
 void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
-  if (frame == frame_) {
+  if (frame == source_) {
     return;
   }
-  frame_ = std::move(frame);
+  source_ = std::move(frame);
+  frame_ = override_.active() ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
   update();
+}
+
+void PictureHost::set_override(ColorField field, int& slot, int code) {
+  if (slot == code || !color_choice_valid(field, code)) {
+    return;
+  }
+  slot = code;
+  Q_EMIT colorOverrideChanged();
+  apply_override();
+}
+
+void PictureHost::apply_override() {
+  if (source_ == nullptr || (!override_.active() && frame_ == source_)) {
+    return;
+  }
+  // A new view also when the override was cleared: the generation never goes back (§10.2.1).
+  frame_ = with_color_override(source_, override_);
+  Q_EMIT pictureChanged();
+  update();
+}
+
+QVariantMap PictureHost::file_color() const {
+  if (frame_ == nullptr) {
+    return {};
+  }
+  const ovt_ColorDescription& c = owning_frame(*frame_).picture.color;
+  return {{QStringLiteral("primaries"), c.primaries},
+          {QStringLiteral("transfer"), c.transfer},
+          {QStringLiteral("matrix"), c.matrix},
+          {QStringLiteral("fullRange"), c.full_range},
+          {QStringLiteral("hasDolbyVision"), c.has_dolby_vision != 0}};
 }
 
 namespace {
 
 // A deep copy of `src` under a new generation: the planes are copied and the Picture's pointers re-aimed at them.
+// `src` owns its samples (owning_frame()), so the copy carries the file's own colour description.
 std::shared_ptr<const PictureFrame> clone_frame(const PictureFrame& src) {
   auto copy = std::make_shared<PictureFrame>();
   copy->picture = src.picture;
@@ -936,7 +997,7 @@ bool PictureHost::snapshotAsB() {
   if (frame_ == nullptr) {
     return false;
   }
-  set_picture_b(clone_frame(*frame_));
+  set_picture_b(clone_frame(owning_frame(*frame_)));  // slot B keeps the file's own colours
   return true;
 }
 
@@ -958,7 +1019,14 @@ void PictureHost::swapAB() {
   if (frame_b_ == nullptr) {
     return;
   }
-  std::swap(frame_, frame_b_);
+  // The new A is another picture: the override goes (C2 of the #1369 ruling), and the old A goes to B with its own
+  // colours. PictureView clears HdrView's fields too.
+  std::swap(source_, frame_b_);
+  if (override_.active()) {
+    override_ = {};
+    Q_EMIT colorOverrideChanged();
+  }
+  frame_ = frame_ != nullptr && frame_->color_overridden ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
   Q_EMIT compareChanged();
   update();
@@ -1197,6 +1265,22 @@ quint64 PictureHost::requestPngExport(const QString& path, int kind) {
   return next_png_export_;
 }
 
+QString PictureHost::exportPlane(int plane, const QString& format, const QString& path) const {
+  if (frame_ == nullptr) {
+    return tr("No picture is shown.");
+  }
+  const ovt_Picture view = picture_view_of(*frame_);
+  const QByteArray fmt = format.toLatin1();
+  const QByteArray file = QFile::encodeName(path);
+  if (ovt_picture_export_plane(&view, plane, fmt.constData(), file.constData()) == OVT_OK) {
+    return {};
+  }
+  const char* detail = ovt_last_error_json();
+  const QJsonObject error = QJsonDocument::fromJson(QByteArray(detail != nullptr ? detail : "")).object();
+  const QString message = error.value(QStringLiteral("message")).toString();
+  return message.isEmpty() ? tr("The plane export failed.") : message;
+}
+
 std::vector<PngExportRequest> PictureHost::take_png_exports() {
   return std::exchange(png_exports_, {});
 }
@@ -1212,9 +1296,15 @@ void PictureHost::report_png_exports(const QPointer<PictureHost>& host, std::vec
   }
 }
 
-void PictureHost::report_stats(const PictureHostStats& stats) {
+void PictureHost::report_stats(const PictureHostStats& reported) {
+  renderer_stats_ = reported;
+  PictureHostStats stats = reported;
+  if (test_renderer_state_.has_value()) {
+    stats.error = test_renderer_state_->first;
+    stats.no_picture = test_renderer_state_->second;
+  }
   const bool changed = stats.interop != stats_.interop || stats.error != stats_.error ||
-                       stats.surface_resizes != stats_.surface_resizes ||
+                       stats.no_picture != stats_.no_picture || stats.surface_resizes != stats_.surface_resizes ||
                        stats.frames_rendered != stats_.frames_rendered || stats.native != stats_.native ||
                        stats.encoding != stats_.encoding;
   if (stats.native_failed != 0 && stats.native_failed != stats_.native_failed && native_host_ != nullptr) {

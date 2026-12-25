@@ -39,22 +39,31 @@ Item {
         anchors.fill: parent
         spacing: OvtStyle.spacing
 
-        RowLayout {
+        // The controls wrap onto more lines when the panel is narrow (a phone, WI-A.453b). As a RowLayout their
+        // preferred widths set the column's minimum width, so on a 246 dp panel the chart was laid out 592 dp wide
+        // and the panel clipped it: the bars on screen were the left part of a wider chart (#1568).
+        Flow {
+            objectName: "timelineToolRow"
             Layout.fillWidth: true
             spacing: OvtStyle.spacing
 
-            Label {
-                text: "Series"
-                color: OvtStyle.text
-            }
-            ComboBox {
-                id: seriesBox
+            Row {
+                spacing: OvtStyle.spacing
 
-                implicitHeight: OvtStyle.hitHeight(this)
-                objectName: "seriesBox"
-                model: ["Bits", "QP", "Temporal id"]
-                Accessible.name: "Series"
-                onActivated: chart.series = currentIndex
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Series"
+                    color: OvtStyle.text
+                }
+                ComboBox {
+                    id: seriesBox
+
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    objectName: "seriesBox"
+                    model: ["Bits", "QP", "Temporal id"]
+                    Accessible.name: "Series"
+                    onActivated: chart.series = currentIndex
+                }
             }
             CheckBox {
                 implicitHeight: OvtStyle.hitHeight(this)
@@ -70,24 +79,26 @@ Item {
                 checked: chart.refArrows
                 onToggled: chart.refArrows = checked
             }
-            Item {
-                Layout.fillWidth: true
-            }
-            Label {
-                text: "Order"
-                color: OvtStyle.text
-            }
-            ComboBox {
-                id: orderBox
+            Row {
+                spacing: OvtStyle.spacing
 
-                implicitHeight: OvtStyle.hitHeight(this)
-                objectName: "orderBox"
-                model: ["Decode", "Display"]
-                currentIndex: panel.index && panel.index.displayOrder ? 1 : 0
-                Accessible.name: "Frame order"
-                onActivated: {
-                    panel.index.displayOrder = currentIndex === 1
-                    Selection.selectDisplayOrder(currentIndex === 1, panel.panelId)
+                Label {
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Order"
+                    color: OvtStyle.text
+                }
+                ComboBox {
+                    id: orderBox
+
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    objectName: "orderBox"
+                    model: ["Decode", "Display"]
+                    currentIndex: panel.index && panel.index.displayOrder ? 1 : 0
+                    Accessible.name: "Frame order"
+                    onActivated: {
+                        panel.index.displayOrder = currentIndex === 1
+                        Selection.selectDisplayOrder(currentIndex === 1, panel.panelId)
+                    }
                 }
             }
         }
@@ -117,14 +128,28 @@ Item {
                 Accessible.role: Accessible.Chart
                 Accessible.name: "Frame timeline"
 
+                // A second finger turns the first finger's press into part of a pinch or a two-finger drag: no range (#1523).
+                multiTouch: touchGestures.multiTouch
+                // The gesture log of the device runs (debug builds): every fit by double-click, and every double-click
+                // that a two-finger gesture made and the chart ignored.
+                onFitted: reason => {
+                    if (Platform.isDebugBuild)
+                        console.log("OVT: timeline fit (" + reason + ")")
+                }
+                onDoubleClickIgnored: {
+                    if (Platform.isDebugBuild)
+                        console.log("OVT: timeline double-click after a two-finger gesture ignored")
+                }
                 onFrameClicked: (decodeIndex, displayIndex) => Selection.selectFrame(decodeIndex, displayIndex,
                                                                                        panel.panelId)
+                // ← / → while the chart has the focus (§11.3.1): the Navigate action, so display order skips hidden
+                // frames as the menu and the window shortcut do. With the shortcut layer the window shortcut takes the key
+                // first and this signal never fires for it, so a press steps once.
                 onStepRequested: delta => {
-                    // From the selected frame, or the first frame when none is selected.
-                    const current = panel.index.positionOf(Selection.frameDecodeIndex)
-                    const target = Math.max(0, Math.min(panel.index.frameCount - 1, current < 0 ? 0 : current + delta))
-                    const decode = panel.index.decodeIndexAt(target)
-                    Selection.selectFrame(decode, panel.index.displayIndexOf(decode), panel.panelId)
+                    const decode = FrameNavigator.targetFor(panel.index, Selection.frameDecodeIndex,
+                                                            delta < 0 ? "navigate.previous" : "navigate.next")
+                    if (decode >= 0)
+                        Selection.selectFrame(decode, panel.index.displayIndexOf(decode), panel.panelId)
                 }
                 onHovered: (position, x) => {
                     hoverTip.text = position >= 0 ? chart.frameTooltip(position) : ""
@@ -145,6 +170,12 @@ Item {
                     // One wheel notch is a factor of kZoomPerNotch = 1.25 (TimelineViewport).
                     onPinchZoom: (factor, x, y) => chart.zoomAbout(Math.log(factor) / Math.log(1.25), x)
                     onPinchPan: (dx, dy) => chart.pan(-dx * chart.viewCount / Math.max(1, chart.width))
+                    // Device runs (debug builds, logcat tag `qml`): the view before and after each two-finger gesture,
+                    // to tell a zoom from a change of the chart's width.
+                    onPinchingChanged: if (Platform.isDebugBuild)
+                                           console.log("OVT: timeline gesture " + (pinching ? "start" : "end") + " first="
+                                                       + chart.viewFirst.toFixed(3) + " count=" + chart.viewCount.toFixed(3)
+                                                       + " width=" + chart.width.toFixed(1) + " panel=" + panel.width.toFixed(1))
                 }
             }
 

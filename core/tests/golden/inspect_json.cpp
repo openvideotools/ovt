@@ -260,14 +260,26 @@ std::string build_tiny64_av1_inspect_json(const Bytes& av1) {
       v.motion_mode = b.motion_mode == fb::Av1MotionMode::Av1MotionMode_Unknown ? 0 : static_cast<int>(b.motion_mode);
       v.compound_type = libaom_compound_type(b.compound_type);
       v.skip = b.skip == 1 ? 1 : 0;
-      if (filter.enable_cdef != 0 && b.cdef_idx >= 0) {
-        const auto idx = static_cast<std::size_t>(b.cdef_idx);
+      if (filter.enable_cdef != 0) {
+        // libaom: read_cdef() writes cdef_strength only into the MB_MODE_INFO that mi_grid_base points at for the
+        // origin of the 64x64 unit, and inspect.c prints cdef_strengths[mbmi->cdef_strength] for every MI. A cell
+        // therefore sees the unit's index iff its own block is the block covering its unit's origin; any other
+        // block (and an all-skip unit, cdef_idx = -1) keeps index 0 on a fresh frame. SPEC-ASSUMPTION(#1423)
+        const int origin_x4 = x4 - (x4 % 16);
+        const int origin_y4 = y4 - (y4 % 16);
+        const auto origin_i = (static_cast<std::size_t>(origin_y4) * static_cast<std::size_t>(cells_w)) +
+                              static_cast<std::size_t>(origin_x4);
+        const bool holds_index = fa.grid->block_id[origin_i] == fa.grid->block_id[i];
+        const auto idx = static_cast<std::size_t>(holds_index && b.cdef_idx >= 0 ? b.cdef_idx : 0);
         v.cdef_level = filter.cdef->cdef_y_pri_strength[idx];
         const int sec = filter.cdef->cdef_y_sec_strength[idx];
         v.cdef_strength = sec == 3 ? 4 : sec;
       }
       if (intra && b.UVMode == 13) {
-        v.cfl_alpha_idx = ((std::abs(b.CflAlphaU) - 1) << 4) + (std::abs(b.CflAlphaV) - 1);
+        // read_cfl_alphas(): each half is coded as |alpha| - 1 and only for a non-zero sign. SPEC-ASSUMPTION(#1423)
+        const int alpha_u = b.CflAlphaU == 0 ? 0 : std::abs(b.CflAlphaU) - 1;
+        const int alpha_v = b.CflAlphaV == 0 ? 0 : std::abs(b.CflAlphaV) - 1;
+        v.cfl_alpha_idx = (alpha_u << 4) + alpha_v;
         v.cfl_alpha_sign = b.cfl_alpha_signs;
       }
       v.delta_q = b.CurrentQIndex;

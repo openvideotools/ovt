@@ -62,13 +62,13 @@ TEST_CASE("test_cache_meta: serialize_meta and parse_meta round-trip, determinis
   const Meta m = sample();
   const std::string text = ovt::cache::serialize_meta(m);
   CHECK(text == ovt::cache::serialize_meta(m));
-  CHECK(text.find("\"cache_format\": 1") != std::string::npos);
+  CHECK(text.find("\"cache_format\": 2") != std::string::npos);
   CHECK(text.find("\"cache_format\"") < text.find("\"source_hash\""));  // schema order
   CHECK(text.find("\"schemas\"") < text.find("\"codec\""));
   CHECK(text.back() == '\n');
   CHECK(ovt::cache::parse_meta(text) == m);
   // The spec's example (§6.7.2) parses.
-  const std::string example = R"({ "cache_format": 1, "source_hash": ")" + kHex64 +
+  const std::string example = R"({ "cache_format": 2, "source_hash": ")" + kHex64 +
                               R"(", "source_name": "tears_of_steel_1080p.mp4", "source_size": 734003200,
   "created": "2026-11-03T14:05:09Z", "last_used": "2026-11-03T15:00:00Z", "ovt_version": "0.3.0+g1a2b3c4",
   "schemas": { "ovt_model": {"major": 1, "sha256": ")" +
@@ -91,8 +91,9 @@ TEST_CASE("test_cache_meta: parse_meta enforces the schema rules", "[cache][fast
   CHECK(parse_status(good) == OVT_OK);
   CHECK(parse_status("") == OVT_E_CORRUPT);
   CHECK(parse_status("[]") == OVT_E_CORRUPT);
-  CHECK(parse_status(with("\"cache_format\": 1", "\"cache_format\": 2")) == OVT_E_CORRUPT);
-  CHECK(parse_status(with("\"cache_format\": 1,", "")) == OVT_E_CORRUPT);  // required
+  // Format 1 (entries written before #1298's fix) is retired, not read.
+  CHECK(parse_status(with("\"cache_format\": 2", "\"cache_format\": 1")) == OVT_E_CORRUPT);
+  CHECK(parse_status(with("\"cache_format\": 2,", "")) == OVT_E_CORRUPT);  // required
   CHECK(parse_status(with("\"source_hash\": \"" + kHex64, "\"source_hash\": \"" + std::string(64, 'A'))) ==
         OVT_E_CORRUPT);  // pattern is lowercase
   CHECK(parse_status(with("\"created\": \"2026-11-03T14:05:09Z\"", "\"created\": \"yesterday\"")) == OVT_E_CORRUPT);

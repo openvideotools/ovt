@@ -9,6 +9,7 @@
 #ifndef OVT_APP_PICTURE_FRAME_H
 #define OVT_APP_PICTURE_FRAME_H
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cstddef>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "ovt/color.h"
+#include "ovt/decode.h"
 #include "ovt/render/picture.h"
 
 namespace ovt::app {
@@ -24,6 +26,10 @@ namespace ovt::app {
 struct PictureFrame {
   ovt::render::Picture picture;                     // planes[i].data point into planes[i] below
   std::array<std::vector<std::uint8_t>, 3> planes;  // tightly packed rows (stride = width * sample_bytes)
+  // A colour-override view (WI-1.472a, color_override.h): `planes` is empty, the Picture's plane pointers point into
+  // `source`'s samples and `source` keeps them alive. nullptr for a frame that owns its samples.
+  std::shared_ptr<const PictureFrame> source;
+  bool color_overridden = false;  // the Picture's colour description is the user's override, not the file's
 
   PictureFrame() = default;
   PictureFrame(const PictureFrame&) = delete;
@@ -44,6 +50,11 @@ struct PictureFrame {
     }
   }
 };
+
+// The frame that owns the samples: `frame` itself, or the frame a colour-override view was made from.
+inline const PictureFrame& owning_frame(const PictureFrame& frame) {
+  return frame.source != nullptr ? *frame.source : frame;
+}
 
 // A new generation number for Picture::generation: unique per process, so a host never mistakes a new frame for the
 // one it already uploaded (§10.2.1 skip rule).
@@ -81,6 +92,38 @@ inline std::shared_ptr<PictureFrame> make_picture_frame(std::uint32_t coded_widt
   }
   pic.generation = next_picture_generation();
   return frame;
+}
+
+// The reverse view for the core exporters (ovt_picture_export_plane, WI-2.488b): an ovt_Picture whose planes point
+// into `frame`'s samples (no copy; `opaque` is null, so it is never passed to ovt_picture_release()). Valid while the
+// frame lives. Colour description, frame id and conformance window carried over; pts / timebase are 0 (unknown).
+// Header-only so that every target that compiles picture_host.cpp has it without the decode feed's session stack.
+[[nodiscard]] inline ovt_Picture picture_view_of(const PictureFrame& frame) {
+  const ovt::render::Picture& src = frame.picture;
+  ovt_Picture pic{};
+  pic.struct_size = sizeof(ovt_Picture);
+  pic.chroma_format = src.color.chroma_format;
+  pic.color = src.color;
+  pic.color.struct_size = sizeof(ovt_ColorDescription);
+  pic.id = ovt_FrameId{src.id.decode_index(), src.id.display_index()};
+  pic.crop_x = src.crop.x();
+  pic.crop_y = src.crop.y();
+  pic.crop_w = src.crop.w();
+  pic.crop_h = src.crop.h();
+  for (std::size_t i = 0; i < std::min<std::size_t>(src.num_planes, 3); ++i) {
+    const ovt::render::PlaneData& from = src.planes[i];
+    ovt_PlaneView& to = pic.planes[i];
+    to.struct_size = sizeof(ovt_PlaneView);
+    to.data = static_cast<const std::uint8_t*>(from.data);
+    to.width = from.width;
+    to.height = from.height;
+    to.stride_bytes = from.stride_bytes;
+    to.bit_depth = src.color.bit_depth;
+    to.sample_bytes = from.sample_bytes;
+    to.plane = static_cast<std::uint8_t>(i);
+    to.stage = static_cast<std::uint8_t>(ovt::fb::PlaneStage::Reconstruction);
+  }
+  return pic;
 }
 
 }  // namespace ovt::app

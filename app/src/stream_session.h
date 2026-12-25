@@ -29,6 +29,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 #include "models/analysis_host.h"
@@ -38,6 +39,7 @@
 #include "models/stream_index_adapter.h"
 #include "models/stream_index_model.h"
 #include "ovt/analysis.h"
+#include "ovt/color.h"
 #include "ovt/container.h"
 #include "ovt/hrd.h"
 #include "ovt/index.h"
@@ -81,6 +83,9 @@ class StreamCoreApi {
   // default has none (OVT_E_UNSUPPORTED).
   virtual ovt_status hdr_metadata(ovt_Container* container, int track_index, ovt_Job* job,
                                   std::vector<std::uint8_t>& out);
+  // The stream's own colour description (ovt_stream_color, WI-1.240a) of an indexed stream, for the HDR panel where
+  // the container has no HdrMetadata table (WI-1.240b). The default has none (OVT_E_UNSUPPORTED).
+  virtual ovt_status stream_color(ovt_Stream* stream, ovt_ColorDescription& out);
   // The File ▸ Export calls of WI-2.488 (chapter 11 §11.2.3). The defaults have none (OVT_E_UNSUPPORTED).
   // ovt_stream_unit_syntax: the SyntaxNode FlatBuffer of one unit of an indexed stream.
   virtual ovt_status unit_syntax(ovt_Stream* stream, std::uint32_t unit_index, std::vector<std::uint8_t>& out);
@@ -123,6 +128,7 @@ class ByteSource;  // models/hex_model.h
 struct StreamGuard;
 class ContainerSource;
 class ContainerGuard;
+struct HexBand;  // models/hex_model.h
 
 // One HRD trace request of the Buffer panel (WI-4.470): filled by the job, read by the requester once
 // StreamSession::hrdTraceFinished() names the job.
@@ -198,6 +204,9 @@ class StreamSession : public QObject {
   // The playback decoder of the Picture panel (WI-1.468) while Ready, else null. Used by one job of owner() at a
   // time; close() waits for those jobs before it closes the decoder.
   [[nodiscard]] FrameDecoder* decoder() const;
+  // A second playback decoder over the same stream, independent of decoder() (an ovt_Decoder is used by one thread at
+  // a time): compare slot B when B is the active file itself (WI-2.486d). Same lifetime and rules as decoder().
+  [[nodiscard]] FrameDecoder* second_decoder() const;
   // Queues ovt_index_hrd_trace as a job of owner() (WI-4.470); 0 when the session is not Ready. The job fills
   // `request`; hrdTraceFinished(job, status) follows on the GUI thread.
   quint64 requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& request);
@@ -207,11 +216,18 @@ class StreamSession : public QObject {
   [[nodiscard]] std::shared_ptr<const ByteSource> byteSource() const;
   // The same guard as the Container panel's tree and expand calls (WI-1.460); null unless Ready with a container.
   [[nodiscard]] std::shared_ptr<ContainerSource> containerSource() const;
+  // The Container panel's loaded boxes as Hex bands and its current box (WI-1.460b); boxesChanged() follows.
+  void setBoxes(std::shared_ptr<const std::vector<HexBand>> bands, ByteSpan current);
+  [[nodiscard]] const std::shared_ptr<const std::vector<HexBand>>& boxBands() const { return box_bands_; }
+  [[nodiscard]] ByteSpan boxSpan() const { return box_span_; }
 
   // The chosen track's HdrMetadata FlatBuffer, read by the open job (WI-1.462 AT1 real-file run, #682, #1262); empty
   // while not Ready or when the core has none for the file (hdrUnavailable() then says why).
   [[nodiscard]] const QByteArray& hdrMetadata() const { return hdr_metadata_; }
   [[nodiscard]] const QString& hdrUnavailable() const { return hdr_unavailable_; }
+  // The bitstream's colour description where the file has no HdrMetadata table but ovt_stream_color answered
+  // (elementary streams, MPEG-TS; WI-1.240b); empty otherwise.
+  [[nodiscard]] const std::optional<ovt_ColorDescription>& streamColor() const { return stream_color_; }
   // Queues one export call as a job of owner() (WI-2.488); 0 when the session is not Ready. The job fills `request`;
   // exportFinished(job, status) follows on the GUI thread.
   quint64 requestExport(const QString& title, const std::shared_ptr<ExportCallRequest>& request);
@@ -228,6 +244,7 @@ class StreamSession : public QObject {
   void closed(const QString& id);
   void hrdTraceFinished(quint64 job_id, int status);
   void exportFinished(quint64 job_id, int status);
+  void boxesChanged();
 
  public:
   struct Result;  // what the job hands back to the GUI thread (stream_session.cpp)
@@ -252,7 +269,10 @@ class StreamSession : public QObject {
   std::shared_ptr<const StreamIndexHandle> index_;
   std::shared_ptr<StreamGuard> stream_guard_;        // the ovt_Stream calls outside the index job
   std::shared_ptr<ContainerGuard> container_guard_;  // tree, expand and bytes (§12.3.1 rule 4)
+  std::shared_ptr<const std::vector<HexBand>> box_bands_;
+  ByteSpan box_span_;
   QByteArray hdr_metadata_;
+  std::optional<ovt_ColorDescription> stream_color_;
   QString hdr_unavailable_;
   StreamIndexModel* index_model_ = nullptr;  // child of this session
   QPointer<AnalysisHost> attached_host_;

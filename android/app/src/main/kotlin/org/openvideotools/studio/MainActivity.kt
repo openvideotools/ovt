@@ -10,6 +10,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.system.Os
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
@@ -17,6 +18,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.FrameLayout
+import androidx.activity.OnBackPressedCallback
 import androidx.annotation.VisibleForTesting
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.graphics.Insets
@@ -27,7 +29,9 @@ import androidx.core.view.doOnAttach
 import androidx.lifecycle.Lifecycle
 import org.json.JSONArray
 import org.json.JSONObject
+import org.qtproject.qt.android.OvtQtKeys
 import org.qtproject.qt.android.OvtQtResume
+import org.qtproject.qt.android.OvtQtSurface
 import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQuickView
 import org.qtproject.qt.android.QtSignalListener
@@ -65,6 +69,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var exporter: ExportDocument
     private var overlay: DebugInfoOverlay? = null
 
+    /** What the display could show when the surface was configured; compared on a colour-mode change. */
+    private var displayCaps: DisplayCaps? = null
+    private var lastFontScale = 0f
+    private lateinit var surfaceParams: FrameLayout.LayoutParams
+
     /** This instance's binding to [OvtSession]: shows the open file in the debug overlay. */
     private val sessionListener =
         OvtSession.Listener { file -> overlay?.show(file?.let { OvtNative.infoJson(it.handle) }) }
@@ -81,10 +90,59 @@ class MainActivity : AppCompatActivity() {
         Consumer<Display> { changed -> OvtNative.setHeadroom(hdrSurface.session, changed.hdrSdrRatio) }
     private var headroomDisplay: Display? = null
 
+    // SPEC-ASSUMPTION(#1392): §11.5.1 disables the callback with nothing open; it stays enabled (below).
+
+    /**
+     * §11.5.1 Back (WI-A.453d, #1252). While the shell has something Back closes (`backConsumable`), Back goes to the
+     * shell's handleBack(); otherwise this moves the task to the background itself. The callback is always enabled:
+     * the system backgrounds a task root by itself only when the home app launched it (ActivityClientController
+     * shouldMoveTaskToBack: launch source HOME and a MAIN intent), which the Activity cannot see, and finishes it in
+     * every other case (a shortcut or notification of another app, `am start`, a test; Fold run, 2026-12-23). The
+     * price is the predictive back-to-home animation. Back never finishes the Activity (§11.5.7).
+     */
+    private val backCallback =
+        object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (shellBackConsumable) {
+                    backRequests += 1
+                    Log.i(TAG, "OVT: Back goes to the shell")
+                    shell.write(SHELL_BACK_PROPERTY, backRequests)
+                } else {
+                    val moved = moveTaskToBack(true)
+                    Log.i(TAG, "OVT: Back moves the task to the background (moved=$moved)")
+                }
+            }
+        }
+    private var shellBackConsumable = false
+    private var backRequests = 0
+
+    /** Whether Back goes to the shell's handleBack() now (the shell has a popup or the drawer open); for tests. */
+    internal val backGoesToShell: Boolean
+        get() = shellBackConsumable
+
+    /** Whether the Back callback is enabled; always true (#1392), for tests. */
+    internal val backCallbackEnabled: Boolean
+        get() = backCallback.isEnabled
+
     /** True once Qt's start-up actions have run (OvtQtResume.whenStartupActionsRan); [finish] waits for it. */
     internal var qtStarted = false
         private set
     private var finishWhenQtStarted = false
+
+    /** True once this Activity has created its QtQuickView (addQtView). */
+    internal val hasQtView: Boolean
+        get() = ::qtView.isInitialized
+
+    /** Short identity of this instance for the #1464 diagnostic lines. */
+    private val diagId: String
+        get() = Integer.toHexString(System.identityHashCode(this))
+
+    /**
+     * Debuggable builds only: `am start --ez ovt_no_race_fix true` switches off the #1464 fix (no skip of the Qt view
+     * of a finishing Activity, no unregister in onDestroy), so relaunch_race.sh can compare with and without it.
+     */
+    private val raceFixOff: Boolean
+        get() = logKeys && intent?.getBooleanExtra("ovt_no_race_fix", false) == true
 
     /** True only inside a finishing onDestroy (issue #614). */
     private var keepQtAlive = false
@@ -124,7 +182,16 @@ class MainActivity : AppCompatActivity() {
     private var restoreStartedAt = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Debuggable builds: Qt logs each key a window gets (ovt.keys, #1366), also in the RelWithDebInfo native build
+        // of the debug APK. Read once, when Qt's logging starts; it is the first Activity of the process that counts.
+        if (logKeys) Os.setenv("QT_LOGGING_RULES", "ovt.keys*.info=true", false)
         super.onCreate(savedInstanceState)
+        if (logKeys && !statesTraced) {
+            statesTraced = true
+            OvtQtResume.traceStates("OVT_QT")
+        }
+        // Issue #1464: the two lines of a recreation differ in the field that caused it.
+        Log.i(TAG, "OVT: lifecycle onCreate recreated=${savedInstanceState != null} config=${resources.configuration}")
         // WI-A.455: the GUI state of the Activity this one replaces; kept as the state to save until the QML root has
         // taken it and published its own, so a second recreation before that loses nothing.
         pendingRestore = savedInstanceState?.getString(KEY_UI_STATE)
@@ -132,6 +199,7 @@ class MainActivity : AppCompatActivity() {
         createdWithState = pendingRestore != null
         if (createdWithState) restoreStartedAt = SystemClock.uptimeMillis()
         setContentView(R.layout.activity_main)
+        onBackPressedDispatcher.addCallback(this, backCallback)
 
         // §13.4.4 item 6 (WI-0.053): bundled, codec pack and user plugin directories, in search order.
         try {
@@ -144,6 +212,7 @@ class MainActivity : AppCompatActivity() {
 
         // Item 2: what the display can show decides the encoding. COLOR_MODE_HDR before the surface exists (§10.4.3).
         val caps = DisplayCaps.query(currentDisplay())
+        displayCaps = caps
         Log.i(TAG, "OVT: $caps")
         if (caps.hdrCapable) {
             window.colorMode = ActivityInfo.COLOR_MODE_HDR
@@ -153,9 +222,10 @@ class MainActivity : AppCompatActivity() {
         // WI-A.450 shell covers it until WI-A.400 gives it the Picture panel's geometry.
         hdrSurface = HdrSurfaceView(this)
         hdrSurface.configure(caps, PATTERN_HEADROOM)
-        val surfaceParams =
+        surfaceParams =
             FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         host.addView(hdrSurface, surfaceParams)
+        lastFontScale = resources.configuration.fontScale
         host.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
             val top = windowInsets.top + ((view.height - windowInsets.top) * SHELL_HEADER_FRACTION).toInt()
             if (surfaceParams.topMargin != top) {
@@ -165,7 +235,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Top child: the Qt Quick UI, created once the window's decor view is attached (see addQtView).
-        window.decorView.doOnAttach { addQtView(host) }
+        window.decorView.doOnAttach {
+            // Issue #1464: a CLEAR_TASK relaunch (SystemUI after `adb install -r`) can finish this Activity before its
+            // window attaches. A QtQuickView made now would be a second Qt view and delegate in the same process, and
+            // the native QML root could bind to this dead one, leaving the live Activity's UI blank.
+            if (!raceFixOff && (isFinishing || isDestroyed)) {
+                Log.i(TAG, "OVT: not creating the Qt view, finishing=$isFinishing destroyed=$isDestroyed")
+            } else {
+                addQtView(host)
+            }
+        }
 
         // File opening (WI-0.051): picker, VIEW/SEND intents, drag-and-drop; the debug overlay on debuggable builds
         // (addQtView brings it back in front of the Qt view, which is added later). A newly opened file goes to
@@ -284,9 +363,15 @@ class MainActivity : AppCompatActivity() {
     private fun addQtView(host: FrameLayout) {
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
+        // Qt 6.8 can drop its first window surface and then never draw (#1386); this hands it over again. The test
+        // extras act in debuggable builds only (QtSurfaceSwitches).
+        val surface = QtSurfaceSwitches.from(logKeys) { intent?.getBooleanExtra(it, false) == true }
+        OvtQtSurface.watch(view, surface.recover, surface.dropFirstForTest)
+        if (logKeys) Log.i(TAG, "OVT: diag Qt view created id=$diagId ${OvtQtResume.describe()}")
+        afterQtViewCreatedForTest?.invoke(this)
         // A status change after onDestroy finds the native QQuickView gone (SIGSEGV in rootObject()): drop it.
         view.setStatusChangeListener { status ->
-            Log.i(TAG, "OVT: QML root status $status")
+            Log.i(TAG, "OVT: QML root status $status receiver=$diagId current=${view === qtView} destroyed=$isDestroyed")
             if (!isDestroyed && view === qtView) onShellStatus(status)
         }
         // Otherwise Qt's ActivityLifecycleCallbacks set the state at the next onResume.
@@ -298,7 +383,7 @@ class MainActivity : AppCompatActivity() {
                 Log.i(TAG, "OVT: Qt started, finishing now")
                 super.finish()
             } else if (!isFinishing && !isDestroyed) {
-                Log.i(TAG, "OVT: Qt started, attaching the QtQuickView")
+                Log.i(TAG, "OVT: Qt started, attaching the QtQuickView id=$diagId")
                 host.addView(
                     view,
                     FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT),
@@ -394,11 +479,21 @@ class MainActivity : AppCompatActivity() {
             Void::class.java,
             QtSignalListener<Void> { _, _ -> runOnUiThread { onExportRequested() } },
         )
+        qtView.connectSignalListener(
+            SHELL_BACK_SIGNAL,
+            Boolean::class.javaObjectType,
+            QtSignalListener<Boolean> { _, consumable -> runOnUiThread { onBackConsumable(consumable) } },
+        )
         pushRecentToShell(recentFiles.entries)
         pendingShellDocument?.let {
             pendingShellDocument = null
             shell.write(SHELL_DOCUMENT_PROPERTY, it)
         }
+    }
+
+    private fun onBackConsumable(consumable: Boolean) {
+        if (isDestroyed) return
+        shellBackConsumable = consumable
     }
 
     @VisibleForTesting
@@ -556,6 +651,33 @@ class MainActivity : AppCompatActivity() {
         val shellInsets: Insets,
     )
 
+    override fun onResume() {
+        super.onResume()
+        resumedInstance = java.lang.ref.WeakReference(this)
+        if (logKeys) Log.i(TAG, "OVT: diag onResume id=$diagId ${OvtQtResume.describe()}")
+    }
+
+    /**
+     * Issue #1525: an Activity that is being finished or recreated will be destroyed within ms. When Qt's native plugin
+     * becomes ready after this point its delegate would queue setApplicationDisplayMetrics on the dying Activity, and
+     * the action can run after onDestroy: null insets, NPE (seen on main's emulator smoke, 11 ms after nativeReady).
+     * Drop the delegate's start-up action now, not only in onDestroy. Called from onPause and onStop: an Activity that
+     * was paused earlier (notification shade, a dialog) and is finished later gets no second onPause.
+     */
+    private fun dropQtStartupWhenGoingAway(phase: String) {
+        if (::qtView.isInitialized && !qtStarted && (isFinishing || isChangingConfigurations) && !raceFixOff) {
+            Log.i(TAG, "OVT: $phase before Qt started and going away, finishing=$isFinishing")
+            OvtQtResume.dropStartupActionsOf(this)
+        }
+    }
+
+    override fun onPause() {
+        if (resumedInstance?.get() === this) resumedInstance = null
+        dropQtStartupWhenGoingAway("pausing")
+        if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId finishing=$isFinishing ${OvtQtResume.describe()}")
+        super.onPause()
+    }
+
     override fun onStart() {
         super.onStart()
         // §10.4.3: the live headroom (API 34+) for DisplayTarget.headroom.
@@ -568,11 +690,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        dropQtStartupWhenGoingAway("stopping")
+        if (logKeys) Log.i(TAG, "OVT: diag onStop id=$diagId ${OvtQtResume.describe()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             headroomDisplay?.unregisterHdrSdrRatioChangedListener(headroomListener)
         }
         headroomDisplay = null
         super.onStop()
+        // Issue #1464: Qt's delegate of THIS Activity sets the process-wide Qt state to Suspended in its
+        // onActivityStopped (inside super.onStop above). When a newer MainActivity has resumed already (a relaunch:
+        // the new one resumes before the old one stops) that leaves Qt Suspended under a visible Activity for good: the
+        // QML loads but its actions are parked, no status, blank UI. Put the state back to Active.
+        // Only when that Activity has its Qt view: one that has not created it yet sets Qt Active itself, from addQtView.
+        val current = resumedInstance?.get()
+        if (!raceFixOff && current != null && current !== this && current.hasQtView) {
+            Log.i(TAG, "OVT: stopped while another MainActivity is resumed, Qt back to Active")
+            OvtQtResume.activityAlreadyResumed()
+        }
     }
 
     /** The display the Activity is on (Context.getDisplay needs API 30; minSdk is 28). */
@@ -592,6 +726,37 @@ class MainActivity : AppCompatActivity() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         pushWindowWidth(newConfig)
+        // #1416: locale, layout direction, font scale, mcc/mnc and colour mode no longer recreate the Activity. The
+        // line names what arrived, so a crash report shows which change fired.
+        Log.i(
+            TAG,
+            "OVT: configuration changed fontScale=${newConfig.fontScale} locales=${newConfig.locales} " +
+                "layoutDirection=${newConfig.layoutDirection} mcc=${newConfig.mcc} mnc=${newConfig.mnc} " +
+                "colorMode=0x${Integer.toHexString(newConfig.colorMode)}",
+        )
+        if (newConfig.fontScale != lastFontScale) {
+            lastFontScale = newConfig.fontScale
+            overlay?.applyFontScale() // a TextView keeps the pixel size it resolved at creation
+        }
+        // The shell's strings come from QML and the dialogs use system strings, so a locale change needs nothing more.
+        val before = displayCaps
+        if (before != null && ::hdrSurface.isInitialized) {
+            val now = DisplayCaps.query(currentDisplay())
+            displayCaps = now
+            if (now.hdrCapable != before.hdrCapable) {
+                // Never recreate() here: during a cold start Qt still holds the old Activity (#1416). Nor setFormat on
+                // the live view: from API 31 it can arrive as surfaceChanged, which keeps the old dataspace. Re-attach
+                // instead: the launch path (configure before attach) with its detach/attach ordering.
+                Log.i(TAG, "OVT: display HDR capability changed ($before -> $now)")
+                window.colorMode = if (now.hdrCapable) ActivityInfo.COLOR_MODE_HDR else ActivityInfo.COLOR_MODE_DEFAULT
+                val host = findViewById<FrameLayout>(R.id.ovt_host)
+                host.removeView(hdrSurface) // surfaceDestroyed -> surfaceDetach
+                hdrSurface.configure(now, PATTERN_HEADROOM)
+                host.addView(hdrSurface, 0, surfaceParams) // index 0: below the Qt view; surfaceCreated -> attach
+            } else {
+                now.pushToNative(hdrSurface.session)
+            }
+        }
     }
 
     private fun pushWindowWidth(config: Configuration) {
@@ -619,16 +784,72 @@ class MainActivity : AppCompatActivity() {
         )
     }
 
-    // Ctrl+O opens the picker (ChromeOS and hardware keyboards) until the Qt shell has its own File menu.
+    // Hardware-keyboard keys go to Qt (#1366): with QtQuickView in our own Activity, Qt 6.8.3 forwards none. Keys
+    // that the focused Qt view does not take reach onKeyDown/onKeyUp, so Qt's text field keeps its input connection.
+    // A key that would go to a native view instead (the debug overlay, or whatever view Android focuses when the
+    // window regains focus in keyboard mode; Android 17 then takes Escape for itself) goes to Qt here, before the
+    // view hierarchy: the whole UI is Qt's. Ctrl+O is the Keymap's file.open (openRequested runs the picker), which
+    // waits while a modal dialog is open (ShortcutLayer.blocked). Back and the other system keys stay with Android.
+    // Debuggable builds log each key the Activity sees and where it goes (#1366: injected and real keys differ): the
+    // key code, meta state and source, never the character it types (Reviewer D).
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val focus = currentFocus
+        val aheadOfNativeView =
+            qtStarted && focus != null && !inQtView(focus) && OvtQtKeys.forQt(event.keyCode, event)
+        if (logKeys) {
+            val key = KeyLog.describe(event.keyCode, event.getUnicodeChar(event.metaState), event.metaState)
+            Log.d(
+                TAG,
+                "OVT: key action=${event.action} $key " +
+                    "device=${event.deviceId} source=0x${Integer.toHexString(event.source)} " +
+                    "focus=${focus?.javaClass?.simpleName} " +
+                    "windowFocus=${hasWindowFocus()} qtStarted=$qtStarted aheadOfNativeView=$aheadOfNativeView",
+            )
+        }
+        if (aheadOfNativeView) {
+            when (event.action) {
+                KeyEvent.ACTION_DOWN -> OvtQtKeys.keyDown(event.keyCode, event)
+                KeyEvent.ACTION_UP -> OvtQtKeys.keyUp(event.keyCode, event)
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    /** Whether [view] is the Qt view or inside it. */
+    private fun inQtView(view: View): Boolean {
+        if (!::qtView.isInitialized) return false
+        var v: View? = view
+        while (v != null) {
+            if (v === qtView) return true
+            v = v.parent as? View
+        }
+        return false
+    }
+
+    private val logKeys: Boolean
+        get() = applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+
     override fun onKeyDown(
         keyCode: Int,
         event: KeyEvent,
     ): Boolean {
-        if (keyCode == KeyEvent.KEYCODE_O && event.isCtrlPressed) {
-            filePicker.pick()
+        if (qtStarted && OvtQtKeys.forQt(keyCode, event)) {
+            OvtQtKeys.keyDown(keyCode, event)
             return true
         }
         return super.onKeyDown(keyCode, event)
+    }
+
+    override fun onKeyUp(
+        keyCode: Int,
+        event: KeyEvent,
+    ): Boolean {
+        if (qtStarted && OvtQtKeys.forQt(keyCode, event)) {
+            OvtQtKeys.keyUp(keyCode, event)
+            return true
+        }
+        return super.onKeyUp(keyCode, event)
     }
 
     // Finishing before Qt's display-metrics action ran crashes Qt 6.8 on null insets (WI-A.452): defer until then.
@@ -654,6 +875,22 @@ class MainActivity : AppCompatActivity() {
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
     // cancelled on onDestroy with isFinishing).
     override fun onDestroy() {
+        Log.i(TAG, "OVT: lifecycle onDestroy finishing=$isFinishing config=${resources.configuration}")
+        if (logKeys) {
+            Log.i(
+                TAG,
+                "OVT: onDestroy isFinishing=$isFinishing changingConfigurations=${super.isChangingConfigurations()} " +
+                    "taskRoot=$isTaskRoot",
+            )
+        }
+        // Issue #1464: destroyed before Qt's start-up actions ran (recreated): Qt would still run its display-metrics
+        // action on this Activity, whose decor view is gone by then (null insets, NPE). The next Activity has its own
+        // delegate. Also when the system finishes the Activity without calling finish() (CLEAR_TASK), which the
+        // deferral in finish() does not see.
+        if (::qtView.isInitialized && !qtStarted && !raceFixOff) {
+            Log.i(TAG, "OVT: destroyed before Qt started, finishing=$isFinishing")
+            OvtQtResume.dropStartupActionsOf(this)
+        }
         shell.close()
         filePicker.shutdown()
         exporter.shutdown()
@@ -663,11 +900,13 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing) OvtSession.close()
         // Issue #614: keep Qt running when the Activity finishes (see isChangingConfigurations).
         keepQtAlive = isFinishing
+        if (logKeys) Log.i(TAG, "OVT: diag onDestroy before super id=$diagId ${OvtQtResume.describe()}")
         try {
             super.onDestroy()
         } finally {
             keepQtAlive = false
         }
+        if (logKeys) Log.i(TAG, "OVT: diag onDestroy after super id=$diagId ${OvtQtResume.describe()}")
     }
 
     /**
@@ -682,6 +921,19 @@ class MainActivity : AppCompatActivity() {
 
     internal companion object {
         const val TAG = "OVT"
+
+        /** Debuggable builds: Qt's state changes are logged once per process (#1464). */
+        private var statesTraced = false
+
+        /** The MainActivity that is resumed now, if any (UI thread only; #1464). */
+        private var resumedInstance: java.lang.ref.WeakReference<MainActivity>? = null
+
+        /**
+         * Test seam of StartupRecreationTest (#1464): called on the UI thread right after the QtQuickView is created, so
+         * a test can recreate the Activity before Qt's native plugin is ready. Null in production.
+         */
+        @Volatile
+        var afterQtViewCreatedForTest: ((MainActivity) -> Unit)? = null
 
         /** Longest wait of a deferred [finish] for Qt's start-up action. */
         const val FINISH_DEFER_MS = 2_000L
@@ -726,6 +978,10 @@ class MainActivity : AppCompatActivity() {
         const val SHELL_OPEN_SIGNAL = "openRequested"
         const val SHELL_RECENT_SIGNAL = "recentOpenRequested"
         const val SHELL_EXPORT_SIGNAL = "exportRequested"
+
+        /** AndroidShell.qml's Back hooks (WI-A.453d): the root signal with `backConsumable`, the request counter. */
+        const val SHELL_BACK_SIGNAL = "backConsumableReported"
+        const val SHELL_BACK_PROPERTY = "backRequests"
 
         /** Root property of AndroidShell.qml taking each opened document as JSON {uri, name, seq} (WI-A.452b). */
         const val SHELL_DOCUMENT_PROPERTY = "openedDocument"

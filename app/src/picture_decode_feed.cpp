@@ -4,10 +4,14 @@
 #include "picture_decode_feed.h"
 
 #include <QByteArray>
+#include <QDebug>
+#include <QElapsedTimer>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLoggingCategory>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <span>
 #include <utility>
@@ -35,15 +39,88 @@ QString last_core_error() {
   return code.isEmpty() ? message : code + QStringLiteral(": ") + message;
 }
 
+// How many output pictures a decode may step over with ovt_decoder_next() before a seek (from the preceding RAP) is
+// cheaper.
+constexpr int kMaxSkippedPictures = 8;
+
+// The per-50-picture timing lines (WI-1.470): off by default, QT_LOGGING_RULES="ovt.picture.stats.info=true" turns them
+// on (test_playback.py does).
+Q_LOGGING_CATEGORY(lcPictureStats, "ovt.picture.stats", QtWarningMsg)
+
 }  // namespace
 
 // ---- CoreFrameDecoder ---------------------------------------------------------------------------------------------
 
 CoreFrameDecoder::~CoreFrameDecoder() {
+  shut();
+  // This waits for a decode in progress. It cannot protect a thread still waiting on the mutex: none can exist here,
+  // because StreamSession::close() has already waited for every job of the session before its handles go.
+  const std::scoped_lock lock(decode_mutex_);  // a decode in progress on another thread finishes first
   ovt_decoder_close(decoder_);
 }
 
+// The picture of `display_index` from the decoder's next output pictures (playback that fell behind steps over the ones
+// before it, WI-1.470), or nullptr when a seek is needed: a failure, or the decoder is already past it.
+ovt_Picture* CoreFrameDecoder::take_ahead(int display_index) {
+  for (;;) {
+    ovt_Picture* candidate = nullptr;
+    if (ovt_decoder_next(decoder_, &candidate) != OVT_OK || candidate == nullptr) {
+      ovt_picture_release(candidate);
+      return nullptr;
+    }
+    next_display_ = candidate->id.display_index + 1;
+    if (candidate->id.display_index == display_index) {
+      return candidate;
+    }
+    const bool passed = candidate->id.display_index > display_index;
+    ovt_picture_release(candidate);
+    if (passed) {
+      return nullptr;
+    }
+  }
+}
+
+// One line per 50 pictures: where the time of a decode goes (a playback that cannot keep its rate, WI-1.470).
+void CoreFrameDecoder::report_stats() {
+  constexpr int kEvery = 50;
+  if (++decodes_ < kEvery) {
+    return;
+  }
+  qCInfo(lcPictureStats,
+         "OVT: picture decoder %s: %d pictures, %d seeks in all, %.1f ms each in the library, %.1f ms each copying",
+         ovt_decoder_id(decoder_), decodes_, seeks_, static_cast<double>(decode_ns_) / 1e6 / decodes_,
+         static_cast<double>(copy_ns_) / 1e6 / decodes_);
+  decodes_ = 0;
+  decode_ns_ = 0;
+  copy_ns_ = 0;
+}
+
+QString CoreFrameDecoder::decoder_id() const {
+  return decoder_ != nullptr ? QString::fromUtf8(ovt_decoder_id(decoder_)) : QString();
+}
+
 ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
+  out = nullptr;
+  std::unique_lock<std::timed_mutex> lock(decode_mutex_, std::defer_lock);
+  if (!lock.try_lock()) {
+    if (!serialised_.exchange(true)) {
+      qDebug("OVT: two feeds share one picture decoder, so their decodes take turns (#1576)");
+    }
+    while (!lock.try_lock_for(std::chrono::milliseconds(50))) {
+      if (closing_.load(std::memory_order_acquire)) {
+        error = QStringLiteral("the decoder is closing");
+        return OVT_E_CANCELLED;
+      }
+    }
+  }
+  if (closing_.load(std::memory_order_acquire)) {
+    error = QStringLiteral("the decoder is closing");
+    return OVT_E_CANCELLED;
+  }
+  return decode_unguarded(display_index, out, error);
+}
+
+ovt_status CoreFrameDecoder::decode_unguarded(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
   out = nullptr;
   if (decoder_ == nullptr) {
     // Hardware first (§11.3.2 Performance: the playback path is the HW decoder), else the software fallback.
@@ -51,21 +128,19 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
     if (stream_lock_) {
       lock = std::unique_lock<std::timed_mutex>(*stream_lock_);  // off the GUI thread: a blocking lock is fine
     }
-    if (const ovt_status status = ovt_decoder_open(stream_, 1, &decoder_); status != OVT_OK) {
+    if (const ovt_status status = ovt_decoder_open(stream_, prefer_hw_, &decoder_); status != OVT_OK) {
       decoder_ = nullptr;
       error = last_core_error();
       return status;
     }
     next_display_ = -1;
+    qInfo("OVT: picture decoder opened: %s", ovt_decoder_id(decoder_));
   }
+  QElapsedTimer timer;
+  timer.start();
   ovt_Picture* picture = nullptr;
-  if (display_index == next_display_) {
-    // The target is the next output picture: no seek, the decoder goes on from where it stopped.
-    if (ovt_decoder_next(decoder_, &picture) != OVT_OK || picture == nullptr ||
-        picture->id.display_index != display_index) {
-      ovt_picture_release(picture);
-      picture = nullptr;
-    }
+  if (next_display_ >= 0 && display_index >= next_display_ && display_index - next_display_ <= kMaxSkippedPictures) {
+    picture = take_ahead(display_index);
   }
   if (picture == nullptr) {
     ++seeks_;
@@ -82,7 +157,12 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
     }
   }
   next_display_ = picture->id.display_index + 1;
+  last_hw_decoded_ = picture->hw_decoded;
+  decode_ns_ += timer.nsecsElapsed();
+  timer.restart();
   out = picture_frame_from(*picture);
+  copy_ns_ += timer.nsecsElapsed();
+  report_stats();
   ovt_picture_release(picture);
   if (out == nullptr) {
     error = QStringLiteral("the decoded picture has a sample format the Picture panel cannot show");
@@ -207,6 +287,14 @@ void PictureDecodeFeed::set_file_id(const QString& id) {
   }
 }
 
+void PictureDecodeFeed::set_second_decoder(bool second) {
+  if (second_decoder_ != second) {
+    second_decoder_ = second;
+    update_source();
+    Q_EMIT bindingChanged();
+  }
+}
+
 void PictureDecodeFeed::update_source() {
   auto* streams = qobject_cast<StreamSessions*>(sessions_);
   StreamSession* session = nullptr;
@@ -216,7 +304,7 @@ void PictureDecodeFeed::update_source() {
   if (session == nullptr) {
     setSource(nullptr, QString());
   } else {
-    setSource(session->decoder(), session->owner(), session->index());
+    setSource(second_decoder_ ? session->second_decoder() : session->decoder(), session->owner(), session->index());
   }
 }
 
@@ -266,8 +354,14 @@ void PictureDecodeFeed::request(int decode_index, int display_index) {
     return;  // a frame that is never shown, or no stream to decode
   }
   wanted_ = display_index;
+  ++flow_requests_;
   const bool was_loading = loading();
   if (running_ != 0) {
+    if (pending_ >= 0) {
+      ++flow_replaced_;
+    } else {
+      pending_clock_.start();
+    }
     pending_ = display_index;  // supersedes the request that waited
   } else {
     start(display_index);
@@ -298,6 +392,7 @@ void PictureDecodeFeed::start(int display_index) {
       owner_);
   result_ = std::move(result);
   ++jobs_started_;
+  job_clock_.start();
 }
 
 void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
@@ -306,6 +401,9 @@ void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
   }
   const std::shared_ptr<Result> result = std::move(result_);
   running_ = 0;
+  flow_job_ns_ += job_clock_.nsecsElapsed();
+  flow_max_job_ns_ = std::max<std::int64_t>(flow_max_job_ns_, job_clock_.nsecsElapsed());
+  ++flow_jobs_;
   if (status == OVT_OK && result != nullptr && result->frame != nullptr) {
     set_error(QString());
     shown_display_ = result->display_index;
@@ -319,9 +417,28 @@ void PictureDecodeFeed::on_job_finished(quint64 job_id, int status) {
   if (pending_ >= 0 && decoder_ != nullptr && jobs_ != nullptr) {
     const int next = pending_;
     pending_ = -1;
+    flow_wait_ns_ += pending_clock_.nsecsElapsed();
     start(next);
   }
+  report_flow();
   Q_EMIT loadingChanged();
+}
+
+// One line per 50 jobs: how many requests were replaced while waiting, how long the rest waited for the job in flight
+// and how long a job took from its enqueue until the GUI thread handled its end (decode time plus the thread hand-off).
+void PictureDecodeFeed::report_flow() {
+  constexpr int kEvery = 50;
+  if (flow_jobs_ < kEvery) {
+    return;
+  }
+  qCInfo(
+      lcPictureStats,
+      "OVT: picture feed: %d requests, %d replaced while waiting, %d jobs; a job took %.1f ms from enqueue to handled "
+      "(%.1f ms at most), a waiting request waited %.1f ms",
+      flow_requests_, flow_replaced_, flow_jobs_, static_cast<double>(flow_job_ns_) / 1e6 / flow_jobs_,
+      static_cast<double>(flow_max_job_ns_) / 1e6, static_cast<double>(flow_wait_ns_) / 1e6 / flow_jobs_);
+  flow_requests_ = flow_replaced_ = flow_jobs_ = 0;
+  flow_wait_ns_ = flow_job_ns_ = flow_max_job_ns_ = 0;
 }
 
 void PictureDecodeFeed::deliver(std::shared_ptr<const PictureFrame> frame) {

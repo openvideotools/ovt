@@ -139,6 +139,7 @@ class Expander {
       : file_(file),
         cancel_(cancel),
         stbl_(child(child(child(&trak, "mdia"), "minf"), "stbl")),
+        has_edits_(child(&trak, "edts") != nullptr),
         t_(std::make_unique<fb::SampleTableT>()) {
     t_->track_id = track_id_of(file, trak);
     if (const Bytes mdhd = payload_min(file, child(child(&trak, "mdia"), "mdhd"), 24); !mdhd.empty()) {
@@ -165,6 +166,7 @@ class Expander {
   const io::RandomAccessFile& file_;
   jobs::Cancel& cancel_;
   const fb::BoxNodeT* stbl_;
+  bool has_edits_;  // the trak has an `edts` (CNT-2033 needs none)
   std::unique_ptr<fb::SampleTableT> t_;
   uint64_t count_ = 0;       // samples the table keeps; only ever lowered after step 1
   bool overflowed_ = false;  // an offset overflow ended the chunk walk (CNT-2030)
@@ -321,6 +323,25 @@ class Expander {
     const int64_t derived = -min_off;  // max_i(dts[i] - cts[i]); negative when every offset is positive
     t_->composition_to_dts_shift = std::max<int64_t>(0, derived);
     apply_cslg(derived, min_off, max_off);
+    check_first_cts(ctts_box);
+  }
+
+  // CNT-2033: with no edit list the presentation starts at the smallest CTS, which players then shift to 0.
+  void check_first_cts(const fb::BoxNodeT* ctts_box) const {
+    const size_t n = std::min(t_->dts.size(), t_->cts_offset.size());
+    if (has_edits_ || n == 0) {
+      return;
+    }
+    constexpr int64_t kMax = std::numeric_limits<int64_t>::max();
+    int64_t min_cts = kMax;
+    for (size_t i = 0; i < n; ++i) {
+      const int64_t off = t_->cts_offset[i];
+      min_cts = std::min(min_cts, off > 0 && t_->dts[i] > kMax - off ? kMax : t_->dts[i] + off);
+    }
+    if (min_cts != 0) {
+      diag("CNT-2033", "first presented CTS is " + std::to_string(min_cts) + " (not 0) and the track has no elst",
+           offset_of(ctts_box != nullptr ? ctts_box : child(stbl_, "stts")));
+    }
   }
 
   void read_ctts(View p, const fb::BoxNodeT* box) {

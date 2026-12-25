@@ -34,13 +34,20 @@ add_executable(
   ../src/stream_session.cpp
   ../src/platform/android_content.cpp
   models/test_container_tree_model.cpp
+  models/test_container_info_tabs.cpp
   ../src/models/container_tree_model.cpp
+  ../src/models/field_table_model.cpp
+  ../src/models/fragment_model.cpp
+  ../src/models/sample_table_model.cpp
+  ../src/models/edit_list_model.cpp
+  ../src/models/encryption_model.cpp
   ../src/models/analysis_host.cpp
   models/test_stats_aggregator.cpp
   models/test_fb_reflection.cpp
   models/test_selection_info_model.cpp
   ../src/models/selection_info_model.cpp
   models/test_block_grid_model.cpp
+  models/test_block_grid_real.cpp
   ../src/models/block_grid_model.cpp
   models/test_hrd_model.cpp
   ../src/models/hrd_model.cpp
@@ -52,14 +59,28 @@ add_executable(
   models/test_picture_controller.cpp
   picture/test_picture_decode_feed.cpp
   ../src/picture_decode_feed.cpp
+  models/test_compare_feed_b.cpp
+  ../src/compare_feed_b.cpp
   models/test_overlay_modes.cpp
   ../src/overlay_modes.cpp
+  models/test_render_error.cpp
+  ../src/render_error.cpp
+  models/test_frame_navigation.cpp
+  ../src/frame_navigator.cpp
+  ../src/models/frame_navigation.cpp
+  models/test_playback.cpp
+  ../src/playback_controller.cpp
+  ../src/models/playback_schedule.cpp
   models/test_compare_controller.cpp
   models/test_dual_view_controller.cpp
   models/test_panel_state_roundtrip.cpp
   models/test_hdr_metadata_model.cpp
+  models/test_color_override.cpp
+  ../src/color_override.cpp
   models/test_hdr_monitor_window.cpp
   ../src/models/hdr_monitor_window.cpp
+  models/test_histogram_model.cpp
+  ../src/models/histogram_model.cpp
   models/test_android_state.cpp
   ../src/platform/android_state.cpp
   models/test_hex_model.cpp
@@ -131,8 +152,19 @@ target_compile_definitions(ovt_tests_app_models PRIVATE QT_NO_KEYWORDS "OVT_TEST
 if(TARGET ovt::render)
   target_link_libraries(ovt_tests_app_models PRIVATE ovt::render)
   target_compile_definitions(ovt_tests_app_models PRIVATE OVT_HAVE_RENDER=1)
+  # The Histogram panel's code-value reduction (measure/code_histogram.h, WI-1.471).
+  target_include_directories(ovt_tests_app_models PRIVATE "${PROJECT_SOURCE_DIR}/render/src")
 else()
   target_include_directories(ovt_tests_app_models PRIVATE "${PROJECT_SOURCE_DIR}/render/include")
+endif()
+# WI-1.471: with the HEVC plugin the histogram ATs fail rather than skip without an H.265 decoder; AT5 compares with
+# the built `ovt dump --histogram y`.
+if(OVT_BUILD_PLUGIN_DE265)
+  target_compile_definitions(ovt_tests_app_models PRIVATE OVT_TEST_EXPECT_H265_DECODER=1)
+endif()
+if(TARGET ovt_cli)
+  add_dependencies(ovt_tests_app_models ovt_cli)
+  target_compile_definitions(ovt_tests_app_models PRIVATE "OVT_TEST_CLI_EXE=\"$<TARGET_FILE:ovt_cli>\"")
 endif()
 # Picture overlay plumbing (WI-2.481b): the feed and apply_overlays() against a recording VideoSurface. render/src for
 # the complete OverlaySet the recorded set is read through.
@@ -195,21 +227,69 @@ ovt_set_license(ovt_tests_app_native_host "GPL-3.0-or-later")
 _ovt_studio_describe_qt(ovt_tests_app_native_host)
 ovt_catch_discover_tests(ovt_tests_app_native_host EXTRA_LABELS gui)
 
+# ---- Late display density (WI-A.451): applyLogicalDpi on the offscreen platform, whose screen DPI a test can change
+# (its "setConfiguration" native resource); menus, a combo box and a dialog must stay inside the window afterwards --
+add_executable(
+  ovt_tests_app_display_density
+  models/test_display_density.cpp ../src/platform/display_density.cpp ../src/platform/shell_bridge.cpp
+  ../src/platform/display_density.h ../src/platform/key_input.cpp ../src/platform/key_input.h)
+target_include_directories(ovt_tests_app_display_density PRIVATE ../src)
+target_link_libraries(
+  ovt_tests_app_display_density
+  PRIVATE Qt6::Core
+          Qt6::Gui
+          Qt6::GuiPrivate
+          Qt6::Qml
+          Qt6::Quick
+          Qt6::QuickControls2
+          Qt6::Test
+          ovt::flags
+          ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_app_display_density PRIVATE QT_NO_KEYWORDS)
+ovt_set_license(ovt_tests_app_display_density "GPL-3.0-or-later")
+_ovt_studio_describe_qt(ovt_tests_app_display_density)
+ovt_catch_discover_tests(ovt_tests_app_display_density EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
+                         "QT_QPA_PLATFORM=set:offscreen")
+
 # ---- PictureHost (WI-1.405): the item on a real RHI through QQuickRenderControl ---------------------------------
 # Vulkan on Linux needs an X display for Qt's Vulkan instance (the offscreen platform has none), so the test runs
 # under xvfb-run where it exists and skips (Catch2 exit code 4) without a display; macOS renders Metal on the
 # offscreen platform. Built only where the item is (OVT_STUDIO_PICTURE_HOST, app/CMakeLists.txt).
 if(OVT_STUDIO_PICTURE_HOST)
-  add_executable(ovt_tests_app_picture picture/test_picture_host.cpp ../src/picture_host.cpp ../src/picture_host.h
-                                       ../src/picture_overlays.cpp ../src/render_stub.cpp)
+  add_executable(
+    ovt_tests_app_picture
+    picture/test_picture_host.cpp
+    "${PROJECT_SOURCE_DIR}/cli/src/output/png_writer.cpp"
+    ../src/picture_host.cpp
+    ../src/picture_host.h
+    ../src/picture_overlays.cpp
+    ../src/render_stub.cpp
+    ../src/color_override.cpp
+    ../src/render_error.cpp
+    ../../core/src/syntax/common/h273_names.cpp)
+  # WI-1.471: the Histogram panel's model bound to a real PictureHost (picture, zoom, pan, pixel size).
+  target_sources(ovt_tests_app_picture PRIVATE ../src/models/histogram_model.cpp)
+  target_compile_definitions(ovt_tests_app_picture PRIVATE OVT_HAVE_RENDER=1 OVT_HAVE_PICTURE_HOST=1)
   set_target_properties(ovt_tests_app_picture PROPERTIES AUTOMOC ON)
   ovt_studio_add_native_host(ovt_tests_app_picture) # PictureHost follows a NativeSurfaceHost (WI-1.463)
   ovt_studio_add_picture_shaders(ovt_tests_app_picture)
-  target_include_directories(ovt_tests_app_picture PRIVATE ../src "${PROJECT_SOURCE_DIR}/render/src")
+  target_include_directories(
+    ovt_tests_app_picture PRIVATE ../src "${PROJECT_SOURCE_DIR}/render/src" "${PROJECT_SOURCE_DIR}/core/src"
+                                  "${PROJECT_SOURCE_DIR}/cli/src")
+  # WI-1.472a AT0 compares the app's export with `ovt dump --range full --png`, i.e. the CLI's PngWriter.
+  set_source_files_properties("${PROJECT_SOURCE_DIR}/cli/src/output/png_writer.cpp"
+                              PROPERTIES COMPILE_DEFINITIONS OVT_CLI_WITH_RENDER_PROBE=1)
   target_link_libraries(ovt_tests_app_picture PRIVATE Qt6::Core Qt6::Gui Qt6::GuiPrivate Qt6::Quick Qt6::Test
                                                       ovt::render ovt::flags ${Catch2_TARGET})
-  target_compile_definitions(ovt_tests_app_picture
-                             PRIVATE QT_NO_KEYWORDS "OVT_PATTERNS_DIR=\"${PROJECT_SOURCE_DIR}/tests/corpora/patterns\"")
+  target_compile_definitions(
+    ovt_tests_app_picture PRIVATE QT_NO_KEYWORDS "OVT_PATTERNS_DIR=\"${PROJECT_SOURCE_DIR}/tests/corpora/patterns\""
+                                  "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+  # WI-1.472a: with the pool-covered decoders in core the colour override's pixel tests must run, never skip.
+  if(OVT_PATENT_CODECS_IN_CORE)
+    target_compile_definitions(ovt_tests_app_picture PRIVATE OVT_TEST_H265_PLAYBACK_REQUIRED=1)
+  else()
+    target_compile_definitions(ovt_tests_app_picture PRIVATE OVT_TEST_H265_PLAYBACK_REQUIRED=0)
+  endif()
   ovt_set_license(ovt_tests_app_picture "GPL-3.0-or-later")
   _ovt_studio_describe_qt(ovt_tests_app_picture)
   set(_ovt_picture_cmd "$<TARGET_FILE:ovt_tests_app_picture>")
@@ -237,10 +317,50 @@ if(Python3_Interpreter_FOUND)
   if(_ovt_no_gui_py EQUAL 0)
     add_test(
       NAME gui_scripts_pytest
-      COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider "${CMAKE_CURRENT_SOURCE_DIR}/scripts"
-              --ovt-studio-screenshots "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      COMMAND
+        "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider "${CMAKE_CURRENT_SOURCE_DIR}/scripts" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_histogram_panel.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ignore
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_compare_two_files.py" --ovt-studio-screenshots
+        "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
       WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
     set_tests_properties(gui_scripts_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+    # WI-1.471 part b: the Histogram panel script on its own, so its CTest line shows it ran. Where ovt_studio has the
+    # test IPC (the `gui` job), a skip fails it; other builds (no IPC) skip it like the rest of the lane.
+    add_test(
+      NAME gui_histogram_panel_pytest
+      COMMAND "${Python3_EXECUTABLE}" -m pytest -q -p no:cacheprovider
+              "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_histogram_panel.py" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(gui_histogram_panel_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+    if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+      set_tests_properties(gui_histogram_panel_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+    endif()
+    # Playback at 1x (WI-1.470 part b): its own entry, and a skip is a failure where the test IPC exists, so it cannot pass
+    # by skipping (a missing decoder or IPC) as in #1402.
+    add_test(
+      NAME gui_playback_pytest
+      COMMAND
+        "${Python3_EXECUTABLE}" -m pytest -q -rs -p no:cacheprovider
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_playback.py" --ovt-studio-screenshots
+        "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(gui_playback_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+    if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+      set_tests_properties(gui_playback_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+    endif()
+    # Compare slot B from a second file (WI-2.486c): its own entry; a skip fails it where the test IPC exists.
+    add_test(
+      NAME gui_compare_two_files_pytest
+      COMMAND
+        "${Python3_EXECUTABLE}" -m pytest -q -rs -p no:cacheprovider
+        "${CMAKE_CURRENT_SOURCE_DIR}/scripts/test_compare_two_files.py" --ovt-studio-screenshots
+        "$<TARGET_FILE:ovt_studio_screenshots>" --ovt-studio "$<TARGET_FILE:ovt_studio>"
+      WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+    set_tests_properties(gui_compare_two_files_pytest PROPERTIES LABELS "fast;gui" TIMEOUT 120)
+    if(OVT_ENABLE_TEST_IPC AND NOT ANDROID)
+      set_tests_properties(gui_compare_two_files_pytest PROPERTIES FAIL_REGULAR_EXPRESSION "[1-9][0-9]* skipped")
+    endif()
   else()
     message(STATUS "pytest, numpy or scikit-image not found for ${Python3_EXECUTABLE}: app/tests/scripts not "
                    "registered (pip install -r tools/requirements-test.txt)")
