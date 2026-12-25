@@ -84,6 +84,9 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(int planeMode READ plane_mode WRITE set_plane_mode NOTIFY viewChanged)  // 0 YUV, 1 Y, 2 U, 3 V, 4 gray
   Q_PROPERTY(bool showCropped READ show_cropped WRITE set_show_cropped NOTIFY viewChanged)
   Q_PROPERTY(QColor backgroundColor READ background_color WRITE set_background_color NOTIFY viewChanged)
+  // FR-GUI-025 (WI-1.472b): the renderer's checkerboard instead of backgroundColor (ViewState.background_checkerboard).
+  Q_PROPERTY(
+      bool backgroundCheckerboard READ background_checkerboard WRITE set_background_checkerboard NOTIFY viewChanged)
   // The HDR fields of ViewState (§10.2.3), set from the HDR panel's Display tab (HdrView, WI-1.462). Enum values are
   // the indices of render::ToneMap and render::GamutMap.
   Q_PROPERTY(int toneMap READ tone_map WRITE set_tone_map NOTIFY viewChanged)
@@ -181,6 +184,8 @@ class PictureHost : public QQuickRhiItem {
   void set_show_cropped(bool on);
   [[nodiscard]] QColor background_color() const { return background_; }
   void set_background_color(const QColor& color);
+  [[nodiscard]] bool background_checkerboard() const noexcept { return background_checkerboard_; }
+  void set_background_checkerboard(bool on) { set_view(background_checkerboard_, on); }
   [[nodiscard]] int tone_map() const noexcept { return tone_map_; }
   void set_tone_map(int value) { set_view(tone_map_, value); }
   [[nodiscard]] int gamut_map() const noexcept { return gamut_map_; }
@@ -247,6 +252,10 @@ class PictureHost : public QQuickRhiItem {
   // VideoSurface::export_png(kind, the ViewState of that frame); kind 0 = HdrPng16, 1 = SdrPng8. Returns the request id
   // (> 0), or 0 without a picture or for another kind; pngExported(id, ok, error) follows on the GUI thread.
   Q_INVOKABLE quint64 requestPngExport(const QString& path, int kind);
+  // File ▸ Export ▸ Plane as PGM/Y4M (WI-2.488b, chapter 10 §10.8): ovt_picture_export_plane() of the shown picture's
+  // CPU samples, synchronously on the GUI thread; `format` is "pgm" (plane 0..2) or "y4m" (plane < 0). Returns "" on
+  // success, else the error ("No picture is shown.", or the core's last-error message).
+  Q_INVOKABLE [[nodiscard]] QString exportPlane(int plane, const QString& format, const QString& path) const;
 
   [[nodiscard]] QString interop() const { return stats_.interop; }
   [[nodiscard]] QString last_error() const { return stats_.error; }
@@ -319,8 +328,9 @@ class PictureHost : public QQuickRhiItem {
   int plane_mode_ = 0;
   bool show_cropped_ = true;
   QColor background_{0x20, 0x20, 0x20};  // ViewState::background_rgba default 0x202020FF
-  int tone_map_ = 0;                     // ToneMap::Auto
-  int gamut_map_ = 0;                    // GamutMap::Perceptual
+  bool background_checkerboard_ = false;
+  int tone_map_ = 0;   // ToneMap::Auto
+  int gamut_map_ = 0;  // GamutMap::Perceptual
   double clip_nits_ = 1000.0;
   double target_peak_override_ = 0.0;
   bool false_color_ = false;

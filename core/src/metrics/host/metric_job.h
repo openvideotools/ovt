@@ -50,6 +50,7 @@ struct NormalizeConfig;
 struct PairingPlan;
 struct ScoredMetric;
 class NormalizationPipeline;
+struct NormalizationTableInput;
 
 enum class JobState : uint8_t { Created, Probing, Aligning, Scoring, Pooling, Done, Failed, Cancelled };
 
@@ -164,6 +165,9 @@ class MetricJob {
   [[nodiscard]] ovt_status pair_with_reference(const NormalizeConfig& cfg);
   void report_assumed_rate(const char* side, const FrameSource& src);
   void report_clamped(const ClampCounts& counts);
+  [[nodiscard]] NormalizationTableInput table_input(const nlohmann::json& resolved,
+                                                    const std::optional<NormalizationPipeline>& pipeline,
+                                                    const ScoredMetric& m) const;
   [[nodiscard]] ovt_status score(ovt_Job* cancel, const NormalizeConfig& cfg, std::vector<ScoredMetric>& scored,
                                  std::optional<NormalizationPipeline>& pipeline);
   [[nodiscard]] Result<std::pair<std::unique_ptr<FrameSource>, std::unique_ptr<FrameSource>>> open_chunk_sources(

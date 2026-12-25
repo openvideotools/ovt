@@ -26,10 +26,13 @@ Item {
     property bool gesturesEnabled: true
 
     readonly property bool pinching: pinch.active
-    // Two or more fingers are down: a panel's one-finger pan (the synthesized mouse drag) must not start, the
-    // two-finger gestures own the touch.
+    // Two or more fingers are down: a panel's one-finger pan or range drag (the synthesized mouse drag) must not start,
+    // and one that started before the second finger landed is taken back; the two-finger gestures own the touch.
     readonly property bool multiTouch: touchPoints >= 2
-    property int touchPoints: 0
+    // Fingers down on the item, counted by the two PointHandlers below. Not from the PinchHandler's grabs: with Qt
+    // 6.8.3 it holds a passive grab of one point only while two fingers are down, so a count of grabs said 1 and the
+    // one-finger pan went on under the pinch (#1522).
+    readonly property int touchPoints: (finger1.active ? 1 : 0) + (finger2.active ? 1 : 0)
 
     // The zoom factor since the previous signal (> 1 zooms in) and the centroid it applies to.
     signal pinchZoom(real factor, real x, real y)
@@ -81,6 +84,21 @@ Item {
         }
     }
 
+    // Each PointHandler follows one finger (a passive grab, so nothing else loses the touch); two of them see the
+    // second finger the moment it lands.
+    PointHandler {
+        id: finger1
+
+        enabled: root.gesturesEnabled
+        acceptedDevices: PointerDevice.TouchScreen | PointerDevice.TouchPad
+    }
+    PointHandler {
+        id: finger2
+
+        enabled: root.gesturesEnabled
+        acceptedDevices: PointerDevice.TouchScreen | PointerDevice.TouchPad
+    }
+
     // One finger held 600 ms. TapHandler's longPressThreshold also cancels the press when the finger drags
     // farther than the drag threshold, so a pan never turns into a long-press.
     TapHandler {
@@ -110,7 +128,6 @@ Item {
         function onGrabChanged(transition, point) {
             if (transition === PointerDevice.GrabPassive) {
                 pointsDown += 1
-                root.touchPoints = pointsDown
                 if (pointsDown === 2) {
                     downAt = Date.now()
                     downCentroid = pinch.centroid.position
@@ -125,7 +142,6 @@ Item {
                     root.twoFingerTapped(c.x, c.y)
                 }
                 pointsDown = Math.max(0, pointsDown - 1)
-                root.touchPoints = pointsDown
             }
         }
     }

@@ -11,6 +11,7 @@
 // Selector (low two bits): 0 = "f.obu", 1 = "f.ivf", 2 = "f.h264", 3 = "f.h265". Bits 2-3 (WI-1.125) set the
 // lazy-tree threshold (0, 1, 2 frames, or the default), so most slices are parsed without a tree and stripped
 // lazily; ovt_stream_unit_syntax() then re-parses every unit (the first 64) and must give the same bytes twice.
+// WI-1.240a: ovt_stream_color() on the built stream must answer OVT_OK and give the same description twice.
 
 #include <algorithm>
 #include <array>
@@ -98,6 +99,14 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       if (rap > d || rap < -1 || ((d < 0 || d >= count) && rap != -1)) {
         std::abort();
       }
+    }
+    // WI-1.240a: ovt_stream_color answers OVT_OK with struct_size 44 and the same fields twice.
+    ovt_ColorDescription a{};
+    ovt_ColorDescription b{};
+    if (ovt_stream_color(stream, &a) != OVT_OK || ovt_stream_color(stream, &b) != OVT_OK || a.struct_size != 44 ||
+        a.primaries != b.primaries || a.transfer != b.transfer || a.matrix != b.matrix ||
+        a.mdcv_max_luminance != b.mdcv_max_luminance || a.max_cll != b.max_cll) {
+      std::abort();
     }
     ovt_stream_close(stream);
   }

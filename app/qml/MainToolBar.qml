@@ -109,7 +109,7 @@ ToolBar {
             Accessible.name: "Step forward"
             onClicked: FrameNavigator.navigate("navigate.next")
         }
-        SpinBox {
+        OvtSpinBox {
             objectName: "frameSpinBox"
             enabled: FrameNavigator.available
             editable: true
@@ -118,7 +118,7 @@ ToolBar {
             value: Math.max(0, FrameNavigator.position)
             visible: !toolBar.compact
             implicitHeight: OvtStyle.hitHeight(this)
-            Layout.preferredWidth: 84
+            Layout.preferredWidth: OvtStyle.touch ? 150 : 84
             Accessible.name: "Frame"
             onValueModified: FrameNavigator.goToPosition(value)
         }
@@ -285,7 +285,7 @@ ToolBar {
             onTriggered: toolBar.actions.trigger("file.openReference")
         }
         // The frame box, as in the row.
-        SpinBox {
+        OvtSpinBox {
             objectName: "toolOverflowFrame"
             enabled: FrameNavigator.available
             editable: true

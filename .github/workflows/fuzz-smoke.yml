@@ -98,7 +98,9 @@ jobs:
         id: ccachedir
         run: |
           echo "dir=$(ccache -k cache_dir)" >> "$GITHUB_OUTPUT"
-          echo "day=$(date -u +%Y%m%d)" >> "$GITHUB_OUTPUT"
+          # One entry per 3-hour UTC block (see setup-ovt's ccache day step); the cleanup job keeps only the newest.
+          now=$(date -u +%Y%m%d-%H)
+          echo "day=${now%-*}-b$(( 10#${now#*-} / 3 ))" >> "$GITHUB_OUTPUT"
 
       - name: Restore fuzz ccache
         uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
@@ -333,7 +335,10 @@ jobs:
             mkdir -p "corpus_cache/$t"
             echo "::group::$t"
             # pipefail (set above) keeps the fuzzer's exit status through tee.
-            "$bin" -max_total_time=60 -max_len=1048576 -timeout=10 -rss_limit_mb=2048 -print_final_stats=1 \
+            # WI-0.569b: the target's dictionary (chapter 14 §14.6), when it has one.
+            dict=()
+            [ -f "core/tests/fuzz/dictionaries/ovt_fuzz_$t.dict" ] && dict=(-dict="core/tests/fuzz/dictionaries/ovt_fuzz_$t.dict")
+            "$bin" "${dict[@]}" -max_total_time=60 -max_len=1048576 -timeout=10 -rss_limit_mb=2048 -print_final_stats=1 \
               -artifact_prefix=fuzz-artifacts/ "corpus_cache/$t" "core/tests/fuzz/corpus/$t" 2>&1 | tee "fuzz-artifacts/$t.log"
             echo "::endgroup::"
             # A fuzzer without coverage instrumentation runs but finds nothing: fail instead of passing blind.
@@ -374,6 +379,8 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      # Through env, not expanded into the scripts: this job holds a write token.
+      REF: ${{ github.ref }}
       PACK: fuzz-binaries-${{ github.sha }}
     steps:
       - name: Delete this commit's fuzz binaries once every shard has restored them
@@ -391,7 +398,7 @@ jobs:
               done=$(printf '%s\n' "$state" | grep -c '^1 ' || true)
               echo "$done of $total shard jobs past their restore"
               if [ "$total" -eq "$SHARDS" ] && [ "$done" -eq "$SHARDS" ]; then
-                gh api -X DELETE "repos/$GH_REPO/actions/caches?key=$PACK&ref=${{ github.ref }}" \
+                gh api -X DELETE "repos/$GH_REPO/actions/caches?key=$PACK&ref=$REF" \
                   || echo "::warning::could not delete $PACK (read-only token or already evicted)"
                 exit 0
               fi
@@ -410,7 +417,7 @@ jobs:
       - name: Delete this commit's fuzz binaries (run cancelled)
         if: cancelled()
         run: |
-          gh api -X DELETE "repos/$GH_REPO/actions/caches?key=$PACK&ref=${{ github.ref }}" \
+          gh api -X DELETE "repos/$GH_REPO/actions/caches?key=$PACK&ref=$REF" \
             || echo "::warning::could not delete $PACK (read-only token or already evicted)"
 
       - name: Delete stale fuzz binaries
@@ -424,7 +431,7 @@ jobs:
             gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" || echo "::warning::could not delete cache $id"
           done < stale.txt
 
-      # One ~1 GB entry per day under the 10 GB cap: keep only the newest fuzz-ccache entry (the one pull requests restore).
+      # At most one entry per 3-hour block under the 10 GB cap: keep only the newest fuzz-ccache entry (the one pull requests restore).
       - name: Delete older fuzz ccache entries
         run: |
           gh api --paginate "repos/$GH_REPO/actions/caches?key=fuzz-ccache-&per_page=100" \
@@ -434,6 +441,29 @@ jobs:
           while read -r id; do
             gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" || echo "::warning::could not delete cache $id"
           done < old-ccache.txt
+
+      # setup-ovt saves at most one `ccache-ccache-<os>-<preset>-<YYYYMMDD>-b<block>-` entry per 3 hours (ccache-action adds
+      # the outer "ccache-" and the trailing "-"). Keep the newest entry of each preset and ref, the one a restore picks,
+      # and delete the older ones once the newest has existed for 30 minutes: a restore picks the newest entry, so only a
+      # restore that started before the newest was saved can be on an older one, and none runs that long. A key that
+      # does not end in the date (and block) is never deleted.
+      - name: Delete older ccache entries of each preset
+        run: |
+          gh api --paginate "repos/$GH_REPO/actions/caches?key=ccache-ccache-&per_page=100" \
+            --jq '.actions_caches[] | [.created_at, .id, .key, .ref] | @tsv' > ccache-all.txt \
+            || { echo "::warning::could not list caches"; exit 0; }
+          sort -r ccache-all.txt | awk -F'\t' -v now="$(date -u +%s)" '
+            function epoch(t,  c) { c = "date -u -d " t " +%s"; c | getline e; close(c); return e }
+            { group = $3
+              if (!sub(/-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9](-b[0-7])?-$/, "", group)) next
+              group = group "\t" $4
+              if (!(group in newest)) { newest[group] = epoch($1); next }
+              if (now - newest[group] >= 1800) print $2 "\t" $3 }' > old-preset-ccache.txt
+          echo "$(wc -l < ccache-all.txt) ccache entries, $(wc -l < old-preset-ccache.txt) older ones to delete"
+          while IFS=$'\t' read -r id key; do
+            echo "deleting $key"
+            gh api -X DELETE "repos/$GH_REPO/actions/caches/$id" || echo "::warning::could not delete cache $id"
+          done < old-preset-ccache.txt
 
   # The stable name for the required-check list (chapter 13 §13.7.3): one result for the build and the whole matrix.
   # A failed fuzz-build skips the shards, so its own result is checked too.

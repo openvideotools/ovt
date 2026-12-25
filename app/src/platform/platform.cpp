@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QDir>
 #include <QFileInfo>
+#include <QFont>
 #include <QGuiApplication>
 #include <QList>
 #include <QMetaObject>
@@ -22,6 +23,10 @@
 
 #include "platform/shell_bridge.h"
 
+#if defined(Q_OS_ANDROID)
+#include "platform/qt_android_pin.h"
+#endif
+
 namespace ovt::app {
 
 namespace {
@@ -35,6 +40,17 @@ bool Platform::isAndroid() {
   return true;
 #else
   return false;
+#endif
+}
+
+bool Platform::isDebugBuild() {
+#if defined(Q_OS_ANDROID)
+  static const bool debuggable = ovt::app::apkIsDebuggable();
+  return debuggable;
+#elif defined(NDEBUG)
+  return false;
+#else
+  return true;
 #endif
 }
 
@@ -297,6 +313,12 @@ bool Platform::pictureHostAvailable() {
 
 QString Platform::rhiBackend() {
   return graphicsApiName(g_selected == QSGRendererInterface::Unknown ? defaultGraphicsApi() : g_selected);
+}
+
+void Platform::applyAppFont() {
+  QFont font = QGuiApplication::font();
+  font.setPixelSize(kFontPixelSize);
+  QGuiApplication::setFont(font);
 }
 
 void Platform::selectGraphicsApi() {

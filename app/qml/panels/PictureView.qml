@@ -40,6 +40,7 @@ Item {
     property var overlayStore: AnalysisHost.store
     property int overlayFrame: Selection.frameDecodeIndex
     property string fileId: ""
+    readonly property string background: String((Settings.revision, Settings.value("picture", "background", "black")))
     readonly property bool ownsOverride: !view.monitor && !view.secondary
     // An override belongs to the file it was set for: another active file clears it (WI-1.472a).
     property string activeFile: Project.activeFile
@@ -59,6 +60,10 @@ Item {
         panY: view.controller ? view.controller.panY : 0
         planeMode: view.controller ? view.controller.planeMode : 0
         showCropped: view.controller ? view.controller.showCropped : true
+        // SPEC-ASSUMPTION(#1505): FR-GUI-025 (WI-1.472b): Preferences > Picture > Picture background, independent of the theme. 18 % grey is
+        // linear 0.18 of SDR white (sRGB 118); the renderer converts it for HDR outputs.
+        backgroundColor: view.background === "grey18" ? "#767676" : "#000000"
+        backgroundCheckerboard: view.background === "checkerboard"
         // The pinned probe and the selection rectangle (the one being dragged, else the committed one) are drawn by
         // the renderer's overlay passes (chapter 10 §10.5.6 pass 12, WI-2.436, issue #650).
         probe: view.controller && view.controller.hasPicture ? view.controller.probe : Qt.point(-1, -1)
@@ -132,6 +137,32 @@ Item {
         }
     }
     readonly property alias feed: feed
+
+    // Slot B decoded from B's own file (WI-2.486c). The main window only: the monitor and Dual view's slot B have
+    // no compare slot of their own.
+    CompareFeedB {
+        id: compareFeedB
+
+        objectName: "compareFeedB"
+        compare: view.monitor || view.secondary ? null : view.compare
+        sessions: StreamSessions
+        jobs: JobsModel
+        playback: Playback
+        host: host
+    }
+    readonly property alias compareFeedB: compareFeedB
+
+    // §11.3.2: B's frame of the pair is being decoded (the slot shows no B until it is exact), or B failed.
+    Label {
+        objectName: "compareDecodingB"
+        anchors { horizontalCenter: parent.horizontalCenter; bottom: parent.bottom; bottomMargin: OvtStyle.spacing }
+        visible: view.compare && view.compare.kind !== 0 && !view.monitor && !view.secondary &&
+                 (compareFeedB.decodingFrame >= 0 || compareFeedB.error !== "")
+        text: compareFeedB.error !== "" ? qsTr("B: %1").arg(compareFeedB.error)
+                                        : qsTr("B: decoding frame %1…").arg(compareFeedB.decodingFrame)
+        color: "#FB8C00"
+        z: 5
+    }
 
     NativeSurfaceHost {
         id: nativeHost

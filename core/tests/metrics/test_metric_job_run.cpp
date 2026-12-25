@@ -144,6 +144,37 @@ TEST_CASE("WI-3.321 AT1: PSNR of a coded pair through MetricJob equals the kerne
   CHECK(r.reference_source_hash == hash_of(fixture("ref_h264.mp4")));
   CHECK(r.distorted_source_hash == hash_of(fixture("dist_h264.mp4")));
   CHECK(r.reference_source_hash != r.distorted_source_hash);
+  // MetricsResult.normalization_config: the structured form of `normalization` (#1435).
+  REQUIRE(r.normalization_config);
+  const ovt::fb::NormalizationConfigT& nc = *r.normalization_config;
+  const nlohmann::json applied = nlohmann::json::parse(r.normalization).at("applied");
+  CHECK(nc.domain == ovt::fb::WorkingDomain::CodeValue);
+  CHECK(nc.scale_filter == ovt::fb::ScaleFilter::Bicubic);
+  CHECK(nc.scale_which == 0);
+  CHECK(nc.target_width == 0);
+  CHECK(nc.bit_depth_policy == ovt::fb::BitDepthPolicy::PromoteToReference);
+  CHECK(nc.bit_depth_out == 8);
+  CHECK(nc.chroma_format_out == 1);
+  REQUIRE(nc.crop_reference);
+  CHECK(nc.crop_reference->x() == applied.at("ref").at("crop").at("x").get<int>());
+  CHECK(nc.crop_reference->w() == applied.at("ref").at("crop").at("w").get<int>());
+  CHECK(nc.crop_reference->h() == applied.at("ref").at("crop").at("h").get<int>());
+  REQUIRE(nc.crop_distorted);
+  CHECK(nc.primaries_out == applied.at("ref").at("primaries").get<int>());
+  CHECK(nc.transfer_out == applied.at("ref").at("transfer").get<int>());
+  CHECK(nc.matrix_out == applied.at("ref").at("matrix").get<int>());
+  CHECK(nc.alignment == ovt::fb::AlignmentMode::AutoPsnrSearch);
+  CHECK(nc.alignment_search_range == 30);
+  CHECK(nc.frame_range_start == 0);
+  CHECK(nc.frame_range_end == -1);
+  CHECK(nc.frame_step == 1);
+  CHECK_FALSE(nc.dither);
+  CHECK(nc.peak_luminance_nits == 10000.0F);  // the schema default: no absolute-light domain
+  CHECK_FALSE(nc.zimg_version.empty());
+  CHECK(nc.engine_options_json == "{}");
+  REQUIRE(nc.reference_color.size() == 44);
+  REQUIRE(nc.distorted_color.size() == 44);
+  CHECK(nc.reference_color[0] == 44);  // struct_size, little-endian
 
   // The same pictures scored by the WI-3.306 kernel directly: bit-identical values.
   auto ref = ovt::metrics::open_coded_frame_source(fixture("ref_h264.mp4"), -1, nullptr);
@@ -239,6 +270,50 @@ TEST_CASE("WI-3.321 AT1: PSNR of a coded pair through MetricJob equals the kerne
   CHECK(last_done == kFrames);
 }
 
+// #1537: an Annex B H.264 stream without VUI timing gets the index's 1/1 frame-count base (§6.2.6, SYN-GEN-0104).
+// That base is not a rate: the source must say its rate is assumed rather than report 1 fps.
+TEST_CASE("Coded source: an Annex B stream in the index's frame-count time base has an assumed 25 fps (#1537)",
+          "[metrics][job][fast]") {
+  auto annexb = ovt::metrics::open_coded_frame_source(fixture("dist_h264_notiming.264"), -1, nullptr);
+  REQUIRE(annexb);
+  const ovt::metrics::FrameSourceInfo& info = annexb.value()->info();
+  CHECK(info.rate_assumed);
+  CHECK(info.frame_count == kFrames);
+  CHECK(static_cast<double>(info.fps_num) / info.fps_den == Catch::Approx(25.0));
+  auto t = annexb.value()->timing();
+  REQUIRE(t);
+  REQUIRE(t.value().pts_seconds.size() == kFrames);
+  for (size_t k = 0; k < kFrames; ++k) {
+    CAPTURE(k);
+    CHECK(t.value().pts_seconds[k] == Catch::Approx(static_cast<double>(k) / 25.0));
+  }
+  // The same frames in MP4 carry container timing, which is real.
+  auto mp4 = ovt::metrics::open_coded_frame_source(fixture("dist_h264.mp4"), -1, nullptr);
+  REQUIRE(mp4);
+  CHECK_FALSE(mp4.value()->info().rate_assumed);
+}
+
+TEST_CASE("MetricJob pairs an MP4 reference with the same frames as Annex B by index (#1537)",
+          "[metrics][job][run][fast]") {
+  Fixture f;
+  auto mp4 = f.make(pair_spec("psnr"));
+  REQUIRE(mp4->run(nullptr) == OVT_OK);
+  JobSpec spec = pair_spec("psnr");
+  spec.dist_path = fixture("dist_h264_notiming.264");
+  Fixture g;
+  auto annexb = g.make(spec);
+  REQUIRE(annexb->run(nullptr) == OVT_OK);
+  const ovt::fb::MetricsResultT& a = mp4->results().front();
+  const ovt::fb::MetricsResultT& b = annexb->results().front();
+  REQUIRE(b.frames.size() == kFrames);  // timed at 1 fps against 25 fps, timestamp matching paired only 2 frames
+  CHECK(b.frames_total == kFrames);
+  for (size_t k = 0; k < kFrames; ++k) {
+    CAPTURE(k);
+    CHECK(b.frames[k]->frame->display_index() == static_cast<int32_t>(k));
+    CHECK(b.frames[k]->values == a.frames[k]->values);
+  }
+}
+
 TEST_CASE("MetricJob honours frames, subsample and a fixed offset", "[metrics][job][run][fast]") {
   Fixture f;
   JobSpec spec = pair_spec("psnr");
@@ -258,6 +333,14 @@ TEST_CASE("MetricJob honours frames, subsample and a fixed offset", "[metrics][j
   CHECK(nlohmann::json::parse(r.normalization).at("applied").at("subsample") == 3);
   CHECK(r.alignment_offset_frames == 2);
   CHECK(job->alignment().status == "fixed");
+  // The structured form says the same (#1435 points 3 and 4): [4, 20) is 4..19 inclusive, every third pair.
+  REQUIRE(r.normalization_config);
+  CHECK(r.normalization_config->alignment == ovt::fb::AlignmentMode::FixedOffset);
+  CHECK(r.normalization_config->alignment_offset_frames == 2);
+  CHECK(r.normalization_config->alignment_search_range == 0);
+  CHECK(r.normalization_config->frame_range_start == 4);
+  CHECK(r.normalization_config->frame_range_end == 19);
+  CHECK(r.normalization_config->frame_step == 3);
   // ref 30 frames, dist 30 + offset 2: two reference frames have no partner (VQ-ALIGN-0003).
   REQUIRE(r.diagnostics.size() == 1);
   CHECK(r.diagnostics.front()->code == "VQ-ALIGN-0003");
@@ -890,6 +973,81 @@ TEST_CASE("WI-3.321e: vmaf runs chunked, and threads=1 and threads=8 give identi
   }
   check_same(a.pooled_mean, b.pooled_mean);
   check_same(a.pooled_harmonic, b.pooled_harmonic);
+}
+
+JobSpec raw_spec(const TempInput& ref, const char* ref_fmt, const TempInput& dist, const char* dist_fmt,
+                 const char* normalization) {
+  JobSpec spec;
+  spec.ref_path = ref.path();
+  spec.ref_raw_format = ref_fmt;
+  spec.dist_path = dist.path();
+  spec.dist_raw_format = dist_fmt;
+  spec.metrics.push_back({"psnr", R"({ "planes" : ["y"] })"});
+  spec.normalization_json = normalization;
+  return spec;
+}
+
+TEST_CASE("WI-3.321d: normalization_config records the applied kernel and bit depth rule, or stays unset",
+          "[metrics][job][run][fast]") {
+  const TempInput small(".yuv", yuv420(4, 60));
+  const TempInput big(".yuv", noise420(4, 3, 40));
+  const TempInput deep(".yuv", yuv420(4, 240, true));
+  const auto run = [](const JobSpec& spec) {
+    Fixture f;
+    auto job = f.make(spec);
+    const ovt_status st = job->run(nullptr);
+    INFO(f.events.back().message);
+    REQUIRE(st == OVT_OK);
+    return ovt::fb::MetricsResultT(job->results().front());
+  };
+  constexpr const char* kFixed = R"({"temporal":{"mode":"fixed"}})";
+  SECTION("area applied on a 2:1 downscale: no ScaleFilter value yet, so the table is unset") {
+    // SPEC-ASSUMPTION(#1435) interim: the JSON is the only description.
+    const auto r = run(raw_spec(small, "16x16:yuv420p:25", big, "32x32:yuv420p:25",
+                                R"({"temporal":{"mode":"fixed"},"scale":{"kernel":"area"}})"));
+    CHECK(nlohmann::json::parse(r.normalization).at("applied").at("scale").at("kernel") == "area");
+    CHECK_FALSE(r.normalization_config);
+  }
+  SECTION("area requested on an upscale falls back to bicubic, which the table records") {
+    const auto r = run(raw_spec(big, "32x32:yuv420p:25", small, "16x16:yuv420p:25",
+                                R"({"temporal":{"mode":"fixed"},"scale":{"kernel":"area"}})"));
+    REQUIRE(r.normalization_config);
+    CHECK(r.normalization_config->scale_filter == ovt::fb::ScaleFilter::Bicubic);
+  }
+  SECTION("lanczos") {
+    const auto r = run(raw_spec(small, "16x16:yuv420p:25", big, "32x32:yuv420p:25",
+                                R"({"temporal":{"mode":"fixed"},"scale":{"kernel":"lanczos"}})"));
+    REQUIRE(r.normalization_config);
+    CHECK(r.normalization_config->scale_filter == ovt::fb::ScaleFilter::Lanczos);
+    CHECK(r.normalization_config->engine_options_json == R"({"planes":["y"]})");  // canonical
+  }
+  SECTION("bit_depth fixed at 10: no BitDepthPolicy value yet, so the table is unset") {
+    const auto r = run(raw_spec(small, "16x16:yuv420p:25", small, "16x16:yuv420p:25",
+                                R"({"temporal":{"mode":"fixed"},"bit_depth":{"rule":"fixed","fixed_depth":10}})"));
+    CHECK_FALSE(r.normalization_config);
+  }
+  SECTION("promote_lower towards a deeper distorted stream") {
+    const auto r = run(raw_spec(small, "16x16:yuv420p:25", deep, "16x16:yuv420p10le:25", kFixed));
+    REQUIRE(r.normalization_config);
+    CHECK(r.normalization_config->bit_depth_policy == ovt::fb::BitDepthPolicy::PromoteToDistorted);
+    CHECK(r.normalization_config->bit_depth_out == 10);
+  }
+}
+
+TEST_CASE("WI-3.321d: a no-reference job's normalization_config has no alignment", "[metrics][job][run][fast]") {
+  const TempInput dist(".yuv", yuv420(4, 60));
+  Fixture f;
+  JobSpec spec;
+  spec.dist_path = dist.path();
+  spec.dist_raw_format = "16x16:yuv420p:25";
+  spec.metrics.push_back({"si_ti", "{}"});
+  auto job = f.make(spec);
+  REQUIRE(job->run(nullptr) == OVT_OK);
+  const ovt::fb::MetricsResultT& r = job->results().front();
+  REQUIRE(r.normalization_config);
+  CHECK(r.normalization_config->alignment == ovt::fb::AlignmentMode::NoAlignment);
+  CHECK(r.reference_source_hash.empty());
+  CHECK(r.distorted_source_hash.size() == 32);
 }
 
 TEST_CASE("WI-3.321 AT3: a cancel during Scoring ends Cancelled within 50 ms of a frame", "[metrics][job][run][fast]") {

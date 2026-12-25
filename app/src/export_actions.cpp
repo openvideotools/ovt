@@ -13,6 +13,7 @@
 #include <array>
 #include <cstddef>
 #include <filesystem>
+#include <optional>
 #include <system_error>
 #include <utility>
 
@@ -36,6 +37,9 @@ const QString kUnitBytes = QStringLiteral("file.export.unitBytes");
 
 const QString kSdr = QStringLiteral("sdr");
 const QString kHdr = QStringLiteral("hdr");
+const QString kY4m = QStringLiteral("y4m");
+const QString kPgmPrefix = QStringLiteral("pgm:");  // + the plane index 0..2
+constexpr int kAllPlanes = -1;                      // ovt_picture_export_plane: every plane (y4m)
 
 constexpr int kHdrPng16 = 0;  // render::ExportKind::HdrPng16
 constexpr int kSdrPng8 = 1;   // render::ExportKind::SdrPng8
@@ -70,6 +74,20 @@ QByteArray fb_json(const std::vector<std::uint8_t>& bytes, const QString& root, 
                  static_cast<qsizetype>(text.size));
   ovt_buffer_free(&text);
   return out;
+}
+
+// The plane of a Plane option ("pgm:<n>" or "y4m"); -1 = every plane; nullopt for anything else.
+std::optional<int> plane_of(const QString& option) {
+  if (option == kY4m) {
+    return kAllPlanes;
+  }
+  if (option.size() == kPgmPrefix.size() + 1 && option.startsWith(kPgmPrefix)) {
+    const int plane = option.back().digitValue();
+    if (plane >= 0 && plane <= 2) {
+      return plane;
+    }
+  }
+  return std::nullopt;
 }
 
 QString write_file(const QString& path, const QByteArray& bytes) {
@@ -192,13 +210,10 @@ StreamSession* ExportActions::session() const {
 }
 
 QString ExportActions::unavailableReason(const QString& id) const {
-  if (id == kPlane) {
-    return tr("Plane export is not available yet: it needs the core plane exporter.");
-  }
   if (id == kMetrics) {
     return tr("Metrics export is not available yet: it arrives with the Metrics panel.");
   }
-  if (id == kFramePng) {
+  if (id == kFramePng || id == kPlane) {
     if (picture_host_ == nullptr) {
       return tr("No Picture panel.");
     }
@@ -231,6 +246,16 @@ QString ExportActions::unavailableReason(const QString& id) const {
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
 QVariantList ExportActions::options(const QString& id) const {
+  if (id == kPlane) {
+    return {QVariantMap{{QStringLiteral("value"), kPgmPrefix + QLatin1Char('0')},
+                        {QStringLiteral("text"), tr("Y plane as PGM (P5, 16-bit big-endian above 8 bits)")}},
+            QVariantMap{{QStringLiteral("value"), kPgmPrefix + QLatin1Char('1')},
+                        {QStringLiteral("text"), tr("U (Cb) plane as PGM")}},
+            QVariantMap{{QStringLiteral("value"), kPgmPrefix + QLatin1Char('2')},
+                        {QStringLiteral("text"), tr("V (Cr) plane as PGM")}},
+            QVariantMap{{QStringLiteral("value"), kY4m},
+                        {QStringLiteral("text"), tr("All planes as a one-frame Y4M (as ovt dump writes it)")}}};
+  }
   if (id != kFramePng) {
     return {};
   }
@@ -242,6 +267,9 @@ QVariantList ExportActions::options(const QString& id) const {
 
 // NOLINTNEXTLINE(readability-convert-member-functions-to-static): Q_INVOKABLE on the QML singleton
 QString ExportActions::defaultOption(const QString& id) const {
+  if (id == kPlane) {
+    return kPgmPrefix + QLatin1Char('0');
+  }
   return id == kFramePng ? kSdr : QString();
 }
 
@@ -264,6 +292,20 @@ QString ExportActions::defaultFileName(const QString& id, const QString& option)
         .arg(decode)
         .arg(display)
         .arg(option == kHdr ? QStringLiteral("HdrPng16") : QStringLiteral("SdrPng8"));
+  }
+  if (id == kPlane) {
+    const int decode = selection_ != nullptr ? selection_->frame_decode_index() : -1;
+    const int display = selection_ != nullptr ? selection_->frame_display_index() : -1;
+    const std::optional<int> plane = plane_of(option);
+    if (plane.has_value() && *plane >= 0) {
+      constexpr std::array<QLatin1Char, 3> kNames{QLatin1Char('Y'), QLatin1Char('U'), QLatin1Char('V')};
+      return QStringLiteral("%1_%2_%3_%4.pgm")
+          .arg(stream)
+          .arg(decode)
+          .arg(display)
+          .arg(kNames.at(static_cast<std::size_t>(*plane)));
+    }
+    return QStringLiteral("%1_%2_%3.y4m").arg(stream).arg(decode).arg(display);
   }
   if (id == kStatisticsCsv) {
     return stream + QStringLiteral("_statistics.csv");
@@ -307,6 +349,13 @@ bool ExportActions::run(const QString& id, const QString& path, const QString& o
   if (id == kFramePng) {
     return run_png(path, option);
   }
+  if (id == kPlane) {
+    if (!plane_of(option).has_value()) {
+      return false;
+    }
+    complete(id, path, export_plane(path, option));
+    return true;
+  }
   if (id == kStatisticsCsv) {
     complete(id, path, export_statistics(path));
     return true;
@@ -327,6 +376,32 @@ QString ExportActions::export_statistics(const QString& path) {
     return QFileInfo(part.fileName()).size() == 0 ? tr("Nothing to export in the panel's scope.")
                                                   : tr("Cannot write %1.").arg(path);
   }
+  return finish_part(part, path);
+}
+
+QString ExportActions::export_plane(const QString& path, const QString& option) {
+  // ovt_picture_export_plane() of the shown picture (WI-2.488b), through the host's CPU copy of the frame; into a
+  // sibling temporary file so that a failure leaves no partial export behind the target.
+  QTemporaryFile part(path + QStringLiteral(".XXXXXX.part"));
+  if (!part.open()) {
+    return tr("Cannot write %1: %2").arg(path, part.errorString());
+  }
+  part.close();
+  const int plane = plane_of(option).value_or(kAllPlanes);
+  const QString format = plane >= 0 ? QStringLiteral("pgm") : kY4m;
+  QString error;
+  if (!QMetaObject::invokeMethod(picture_host_.data(), "exportPlane", Qt::DirectConnection,
+                                 Q_RETURN_ARG(QString, error), Q_ARG(int, plane), Q_ARG(QString, format),
+                                 Q_ARG(QString, part.fileName()))) {
+    return tr("The Picture panel cannot export planes.");
+  }
+  if (!error.isEmpty()) {
+    return error;
+  }
+  return finish_part(part, path);
+}
+
+QString ExportActions::finish_part(QTemporaryFile& part, const QString& path) {
   std::error_code ec;
   std::filesystem::rename(std::filesystem::path(part.fileName().toStdU16String()),
                           std::filesystem::path(path.toStdU16String()), ec);

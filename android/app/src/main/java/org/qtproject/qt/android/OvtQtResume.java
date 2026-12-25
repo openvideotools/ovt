@@ -52,4 +52,65 @@ public final class OvtQtResume {
             }
         });
     }
+
+    /**
+     * Logs, with {@code tag}, when Qt's native plugin becomes ready and when the UI-thread action queued after it has run
+     * (Qt's display-metrics action runs first). A diagnostic of StartupRecreationTest (#1464); call on the UI thread
+     * after constructing the QtQuickView.
+     */
+    public static void traceStartup(String tag) {
+        QtNative.registerAppStateListener(new QtNative.AppStateDetailsListener() {
+            @Override
+            public void onNativePluginIntegrationReadyChanged(boolean ready) {
+                if (!ready)
+                    return;
+                android.util.Log.i(tag, "native plugin ready");
+                final QtNative.AppStateDetailsListener self = this;
+                QtNative.runAction(() -> {
+                    QtNative.unregisterAppStateListener(self);
+                    android.util.Log.i(tag, "action queued after the native-ready one has run");
+                });
+            }
+        });
+    }
+
+    /**
+     * Stops Qt's display-metrics action for {@code activity}, for an Activity that is destroyed before Qt's start-up
+     * actions ran (issue #1464, #1416). QtEmbeddedDelegate keeps the Activity it was created for and, when the native
+     * plugin becomes ready, queues setApplicationDisplayMetrics on it; by then the destroyed Activity's decor view is
+     * detached, its root insets are null, and Qt throws. The next Activity's own QtQuickView registers a delegate of
+     * its own, which sets the metrics from the live Activity. Call on the UI thread from onDestroy of an Activity whose
+     * QtQuickView was created and whose Qt start-up actions have not run (finishing or not: the system finishes a
+     * CLEAR_TASK relaunch without calling finish()).
+     */
+    public static void dropStartupActionsOf(android.app.Activity activity) {
+        QtEmbeddedViewInterface delegate = QtEmbeddedViewInterfaceFactory.create(activity);
+        if (delegate instanceof QtNative.AppStateDetailsListener)
+            QtNative.unregisterAppStateListener((QtNative.AppStateDetailsListener)delegate);
+    }
+
+    /**
+     * Describes Qt's process-wide state for a diagnostic line (#1464): the Activity Qt currently holds, the application
+     * state and the ready flags. Free of side effects: it must not create a delegate (QtEmbeddedViewInterfaceFactory
+     * .create() builds one for an Activity that has none). Call on any thread.
+     */
+    public static String describe() {
+        QtNative.ApplicationStateDetails d = QtNative.getStateDetails();
+        android.app.Activity held = QtNative.activity();
+        return "qtActivity=" + (held == null ? "null" : Integer.toHexString(System.identityHashCode(held)))
+            + " state=" + d.state + " started=" + d.isStarted + " nativeReady=" + d.nativePluginIntegrationReady;
+    }
+
+    /** Logs every change of Qt's application state with {@code tag} (#1464). Call once per process, on the UI thread. */
+    public static void traceStates(String tag) {
+        QtNative.registerAppStateListener(new QtNative.AppStateDetailsListener() {
+            @Override
+            public void onAppStateDetailsChanged(QtNative.ApplicationStateDetails d) {
+                android.app.Activity held = QtNative.activity();
+                android.util.Log.i(tag, "Qt state=" + d.state + " started=" + d.isStarted + " nativeReady="
+                    + d.nativePluginIntegrationReady + " qtActivity="
+                    + (held == null ? "null" : Integer.toHexString(System.identityHashCode(held))));
+            }
+        });
+    }
 }

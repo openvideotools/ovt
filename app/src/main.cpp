@@ -130,6 +130,7 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   ovt::app::request_linux_hdr_vulkan_extensions();  // before Qt Quick creates its VkInstance (§10.4.2, WI-4.450b)
 #endif
   QQuickStyle::setStyle(QStringLiteral("Fusion"));  // OvtStyle.qml supplies the palette (§11.4.5)
+  ovt::app::Platform::applyAppFont();               // popups outside an ApplicationWindow use it (#1524)
 
 #if defined(Q_OS_ANDROID)
   // SPEC-ASSUMPTION(#356), Android (chapter 13 §13.4.3; WI-0.050): MainActivity embeds Qt through QtQuickView, which

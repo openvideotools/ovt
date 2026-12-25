@@ -27,6 +27,7 @@
 #include <variant>
 #include <vector>
 
+#include "color/bitstream_probe.hpp"
 #include "container/diagnostics.h"
 #include "demux/unit_split.h"
 #include "ovt/cxx/bitreader.hpp"
@@ -45,6 +46,8 @@
 
 namespace ovt::container::isobmff {
 
+namespace bitstream = color::bitstream;
+
 static_assert(sizeof(ovt_ColorDescription) == 44, "HdrMetadata.color is the 44-byte ovt_ColorDescription image");
 
 namespace {
@@ -52,10 +55,8 @@ namespace {
 using fb::BoxNodeT;
 
 constexpr size_t kMaxConfigBytes = size_t{64} * 1024U;  // a configuration / colour box larger than this is not read
-constexpr uint8_t kUnspecified = 2;                     // H.273 "unspecified" for primaries, transfer and matrix
 constexpr uint8_t kTransferPq = 16;
 constexpr uint8_t kTransferHlg = 18;
-constexpr uint8_t kHdr10PlusApplication = 4;
 
 enum class Codec : uint8_t { Unknown, H264, H265, AV1, VP9 };
 
@@ -82,72 +83,17 @@ bool is_dolby_entry(std::string_view fourcc) {
 
 // ---- values collected from boxes and units ------------------------------------------------------------------
 
-struct Triple {
-  uint8_t primaries = kUnspecified;
-  uint8_t transfer = kUnspecified;
-  uint8_t matrix = kUnspecified;
-  bool full_range = false;
-  friend bool operator==(const Triple& a, const Triple& b) {
-    return a.primaries == b.primaries && a.transfer == b.transfer && a.matrix == b.matrix;
-  }
-};
-
-std::string text(const Triple& t) {
-  return fmt::format("{}/{}/{}", t.primaries, t.transfer, t.matrix);
-}
-
-// Static mastering display metadata in ovt_ColorDescription order (R, G, B), 0.00002 and 0.0001 cd/m² units.
-struct Mdcv {
-  std::array<uint16_t, 3> x{};
-  std::array<uint16_t, 3> y{};
-  uint16_t wx = 0;
-  uint16_t wy = 0;
-  uint32_t max = 0;
-  uint32_t min = 0;
-  friend bool operator==(const Mdcv&, const Mdcv&) = default;
-};
-
-// Orders three primaries R, G, B by their chromaticity (green has the largest y, red the largest x of the other
-// two), never by their position: the SEI and the box code G, B, R, AV1 codes R, G, B and some muxers reorder.
-Mdcv make_mdcv(const std::array<uint32_t, 3>& px, const std::array<uint32_t, 3>& py, uint32_t wx, uint32_t wy,
-               uint32_t max, uint32_t min) {
-  size_t g = 0;
-  for (size_t i = 1; i < 3; ++i) {
-    g = py.at(i) > py.at(g) ? i : g;
-  }
-  size_t r = (g + 1) % 3;
-  if (const size_t other = (g + 2) % 3; px.at(other) > px.at(r)) {
-    r = other;
-  }
-  const size_t b = 3 - g - r;
-  Mdcv m;
-  const std::array<size_t, 3> order{r, g, b};
-  for (size_t i = 0; i < 3; ++i) {
-    m.x.at(i) = static_cast<uint16_t>(px.at(order.at(i)));
-    m.y.at(i) = static_cast<uint16_t>(py.at(order.at(i)));
-  }
-  m.wx = static_cast<uint16_t>(wx);
-  m.wy = static_cast<uint16_t>(wy);
-  m.max = max;
-  m.min = min;
-  return m;
-}
-
-std::string text(const Mdcv& m) {
-  const auto c = [](uint32_t v) { return fmt::format("{:.4f}", v * 0.00002); };
-  return fmt::format("R ({}, {}) G ({}, {}) B ({}, {}) WP ({}, {}) max {:.4f} min {:.4f} cd/m²", c(m.x[0]), c(m.y[0]),
-                     c(m.x[1]), c(m.y[1]), c(m.x[2]), c(m.y[2]), c(m.wx), c(m.wy), m.max * 0.0001, m.min * 0.0001);
-}
-
-struct Cll {
-  uint16_t max_cll = 0;
-  uint16_t max_fall = 0;
-  friend bool operator==(const Cll&, const Cll&) = default;
-};
-
-std::string text(const Cll& c) {
-  return fmt::format("MaxCLL {} cd/m², MaxFALL {} cd/m²", c.max_cll, c.max_fall);
-}
+using bitstream::Cll;
+using bitstream::colour_of;
+using bitstream::kUnspecified;
+using bitstream::make_mdcv;
+using bitstream::Mdcv;
+using bitstream::sps_colour_h264;
+using bitstream::sps_colour_h265;
+using bitstream::StreamColour;
+using bitstream::sub;
+using bitstream::text;
+using bitstream::Triple;
 
 struct Dovi {
   std::string fourcc;  // dvcC / dvvC / dvwC
@@ -158,23 +104,6 @@ struct Dovi {
   bool el = false;
   bool bl = false;
   uint8_t compat = 0;
-};
-
-// The colour and format a parameter set / sequence header declares (SPS VUI, AV1 color_config).
-struct StreamColour {
-  std::string source;  // "sps_vui" | "color_config"
-  bool description_present = false;
-  Triple triple;
-  uint8_t chroma_siting = 0;
-  uint8_t chroma_format = 1;
-  uint8_t bit_depth = 8;
-  uint32_t profile_idc = 0;  // H.264 profile_idc, H.265 general_profile_idc
-  // AV1 color_config (CNT-5005)
-  bool high_bitdepth = false;
-  bool twelve_bit = false;
-  bool mono_chrome = false;
-  bool subsampling_x = true;
-  bool subsampling_y = true;
 };
 
 struct ConfigRecord {  // avcC / hvcC / av1C / vpcC header values
@@ -235,82 +164,6 @@ std::vector<uint8_t> payload(const io::RandomAccessFile& file, const BoxNodeT& n
   return bytes;
 }
 
-std::span<const uint8_t> sub(std::span<const uint8_t> s, size_t at, size_t len) {
-  if (at > s.size() || len > s.size() - at) {
-    throw ParseError("BR-0001", "length field past the end of the configuration record", at * 8U);
-  }
-  return s.subspan(at, len);
-}
-
-// ---- the parsers of chapter 7, recording off -----------------------------------------------------------------
-
-std::optional<StreamColour> sps_colour_h265(std::span<const uint8_t> nal) {
-  const Rbsp rbsp = rbsp_from_nal(nal);
-  BitReader br(rbsp.rbsp);
-  syntax::SyntaxBuilder b(br);
-  b.set_recording(false);
-  const syntax::h265::NalHeader h = syntax::h265::parse_nal_header(br, b);
-  if (h.nal_unit_type != 33) {
-    return std::nullopt;
-  }
-  const syntax::h265::Sps sps = syntax::h265::parse_sps(br, b, h.nuh_layer_id);
-  StreamColour s;
-  s.source = "sps_vui";
-  s.profile_idc = sps.profile_tier_level.general.profile_idc;
-  s.chroma_format = sps.chroma_format_idc;
-  s.bit_depth = static_cast<uint8_t>(sps.bit_depth_luma_minus8 + 8U);
-  if (sps.vui) {
-    s.description_present = sps.vui->colour_description_present_flag;
-    s.triple = {sps.vui->colour_primaries, sps.vui->transfer_characteristics, sps.vui->matrix_coeffs,
-                sps.vui->video_full_range_flag};
-    s.chroma_siting = sps.vui->color.chroma_siting;
-  }
-  return s;
-}
-
-std::optional<StreamColour> sps_colour_h264(std::span<const uint8_t> nal) {
-  const Rbsp rbsp = rbsp_from_nal(nal);
-  BitReader br(rbsp.rbsp);
-  syntax::SyntaxBuilder b(br);
-  b.set_recording(false);
-  const syntax::h264::NalHeader h = syntax::h264::parse_nal_header(br, b);
-  if (h.nal_unit_type != 7) {
-    return std::nullopt;
-  }
-  const syntax::h264::Sps sps = syntax::h264::parse_sps(br, b);
-  StreamColour s;
-  s.source = "sps_vui";
-  s.profile_idc = sps.profile_idc;
-  s.chroma_format = static_cast<uint8_t>(sps.chroma_format_idc);
-  s.bit_depth = static_cast<uint8_t>(sps.bit_depth_luma_minus8 + 8U);
-  if (sps.vui_parameters_present_flag) {
-    const syntax::h264::VuiParameters& v = sps.vui;
-    s.description_present = v.colour_description_present_flag;
-    s.triple = {static_cast<uint8_t>(v.colour_primaries), static_cast<uint8_t>(v.transfer_characteristics),
-                static_cast<uint8_t>(v.matrix_coefficients), v.video_full_range_flag};
-    s.chroma_siting = sps.color_description.chroma_siting;
-  }
-  return s;
-}
-
-StreamColour colour_of(const syntax::av1::SequenceHeader& seq) {
-  const syntax::av1::ColorConfig& c = seq.color_config;
-  const ovt_ColorDescription d = syntax::av1::color_description(seq);
-  StreamColour s;
-  s.source = "color_config";
-  s.description_present = c.color_description_present_flag;
-  s.triple = {c.color_primaries, c.transfer_characteristics, c.matrix_coefficients, c.color_range};
-  s.chroma_siting = d.chroma_siting;
-  s.chroma_format = c.chroma_format;
-  s.bit_depth = c.BitDepth;
-  s.high_bitdepth = c.high_bitdepth;
-  s.twelve_bit = c.twelve_bit;
-  s.mono_chrome = c.mono_chrome;
-  s.subsampling_x = c.subsampling_x;
-  s.subsampling_y = c.subsampling_y;
-  return s;
-}
-
 // ---- the summary under construction ------------------------------------------------------------------------
 
 class Summary {
@@ -337,14 +190,25 @@ class Summary {
   void entry_child(const BoxNodeT& c);
   // step 2
   void probe_sample(int64_t sample, std::span<const uint8_t> bytes);
-  void unit_h265(int64_t sample, int64_t unit, std::span<const uint8_t> nal);
-  void unit_h264(int64_t sample, int64_t unit, std::span<const uint8_t> nal);
-  void unit_av1(int64_t sample, int64_t unit, std::span<const uint8_t> obu);
-  void sei_h265(int64_t sample, int64_t unit, std::span<const uint8_t> nal);
-  void sei_h264(int64_t sample, int64_t unit, std::span<const uint8_t> nal);
-  void t35(std::string_view carrier, int64_t sample, int64_t unit, std::span<const uint8_t> message);
   void sei_mdcv(std::string_view source, int64_t sample, int64_t unit, const Mdcv& m);
   void sei_cll(std::string_view source, int64_t sample, int64_t unit, const Cll& c);
+  // The probe core's findings, recorded as HdrSignal rows and step-2 state.
+  class Probe final : public bitstream::Sink {
+   public:
+    explicit Probe(Summary& owner) : owner_(owner) {}
+    [[nodiscard]] bool wants_colour() const override { return !owner_.stream_; }
+    void colour(bitstream::StreamColour s, bitstream::UnitPos at) override;
+    void mdcv(std::string_view source, bitstream::UnitPos at, const Mdcv& m) override;
+    void cll(std::string_view source, bitstream::UnitPos at, const Cll& c) override;
+    void hdr10plus(std::string_view source, bitstream::UnitPos at, uint8_t application_version, uint8_t num_windows,
+                   std::string summary) override;
+    void dolby_rpu(std::string_view source, bitstream::UnitPos at, std::string summary) override;
+    void dolby_el(std::string_view source, bitstream::UnitPos at, std::string summary) override;
+    void note(std::string_view source, bitstream::UnitPos at, std::string summary) override;
+
+   private:
+    Summary& owner_;
+  };
   // steps 3-5
   void classify(Triple t);
   void mismatches(const Triple& t);
@@ -743,108 +607,56 @@ void Summary::probe_sample(int64_t sample, std::span<const uint8_t> bytes) {
   std::vector<uint8_t> scratch;
   const demux::Framing framing = codec_ == Codec::AV1 ? demux::Framing::Av1Obu : demux::Framing::LengthPrefixed;
   const demux::SplitResult split = demux::split_units(bytes, framing, nal_length_size_, scratch);
+  const bitstream::Codec codec = codec_ == Codec::H265   ? bitstream::Codec::H265
+                                 : codec_ == Codec::H264 ? bitstream::Codec::H264
+                                                         : bitstream::Codec::AV1;
+  const bool nal28_rpu = entry_ == "dvav" || entry_ == "dva1";
+  Probe sink(*this);
   for (size_t i = 0; i < split.units.size(); ++i) {
     const std::span<const uint8_t> unit = demux::unit_bytes(bytes, split, scratch, i);
     try {
-      switch (codec_) {
-        case Codec::H265:
-          unit_h265(sample, static_cast<int64_t>(i), unit);
-          break;
-        case Codec::H264:
-          unit_h264(sample, static_cast<int64_t>(i), unit);
-          break;
-        default:
-          unit_av1(sample, static_cast<int64_t>(i), unit);
-          break;
-      }
+      bitstream::probe_unit(codec, unit, {sample, static_cast<int64_t>(i)}, sink, nal28_rpu);
     } catch (const ParseError&) {
       // A malformed unit ends its own probe; what was found before it stays.
     }
   }
 }
 
-void Summary::unit_h265(int64_t sample, int64_t unit, std::span<const uint8_t> nal) {
-  if (nal.size() < 2) {
-    return;
-  }
-  const unsigned type = (nal[0] >> 1U) & 0x3FU;
-  const unsigned layer = ((nal[0] & 1U) << 5U) | (nal[1] >> 3U);
-  switch (type) {
-    case 62:
-      if (layer == 0) {
-        rpu_ = true;
-        (void)first("nal_62_rpu", sample, unit, fmt::format("Dolby Vision RPU, {} bytes", nal.size()));
-      }
-      break;
-    case 63:
-      el_ = true;
-      (void)first("nal_63_el", sample, unit, fmt::format("Dolby Vision enhancement layer, {} bytes", nal.size()));
-      break;
-    case 33:
-      if (!stream_) {
-        if (auto c = sps_colour_h265(nal); c) {
-          stream_colour(std::move(*c), -1, sample, unit);
-        }
-      }
-      break;
-    case 39:
-    case 40:
-      sei_h265(sample, unit, nal);
-      break;
-    default:
-      break;
-  }
+// ---- step 2: the bitstream probe core reports here (color/bitstream_probe.hpp) ------------------------
+
+void Summary::Probe::colour(bitstream::StreamColour s, bitstream::UnitPos at) {
+  owner_.stream_colour(std::move(s), -1, at.sample, at.unit);
 }
 
-void Summary::unit_h264(int64_t sample, int64_t unit, std::span<const uint8_t> nal) {
-  if (nal.empty()) {
-    return;
-  }
-  const unsigned type = nal[0] & 0x1FU;
-  if (type == 28 && (entry_ == "dvav" || entry_ == "dva1")) {
-    rpu_ = true;
-    (void)first("nal_28_rpu", sample, unit, fmt::format("Dolby Vision RPU, {} bytes", nal.size()));
-  } else if (type == 7 && !stream_) {
-    if (auto c = sps_colour_h264(nal); c) {
-      stream_colour(std::move(*c), -1, sample, unit);
-    }
-  } else if (type == 6) {
-    sei_h264(sample, unit, nal);
-  }
+void Summary::Probe::mdcv(std::string_view source, bitstream::UnitPos at, const Mdcv& m) {
+  owner_.sei_mdcv(source, at.sample, at.unit, m);
 }
 
-void Summary::unit_av1(int64_t sample, int64_t unit, std::span<const uint8_t> obu) {
-  if (obu.empty()) {
-    return;
+void Summary::Probe::cll(std::string_view source, bitstream::UnitPos at, const Cll& c) {
+  owner_.sei_cll(source, at.sample, at.unit, c);
+}
+
+void Summary::Probe::hdr10plus(std::string_view source, bitstream::UnitPos at, uint8_t application_version,
+                               uint8_t num_windows, std::string summary) {
+  if (owner_.first(source, at.sample, at.unit, std::move(summary)) && !owner_.hdr10plus_) {
+    owner_.out_.hdr10plus_application_version = application_version;
+    owner_.out_.hdr10plus_num_windows = num_windows;
   }
-  const auto type = static_cast<syntax::av1::ObuType>((obu[0] >> 3U) & 0xFU);
-  if (type != syntax::av1::ObuType::SequenceHeader && type != syntax::av1::ObuType::Metadata) {
-    return;
-  }
-  BitReader br(obu);
-  syntax::SyntaxBuilder b(br);
-  b.set_recording(false);
-  (void)syntax::av1::parse_obu_header(br, b);
-  if (type == syntax::av1::ObuType::SequenceHeader) {
-    if (!stream_) {
-      stream_colour(colour_of(syntax::av1::parse_sequence_header(br, b)), -1, sample, unit);
-    }
-    return;
-  }
-  const syntax::av1::Metadata m = syntax::av1::parse_metadata(br, b);
-  if (m.hdr_cll) {
-    sei_cll("obu_metadata_1", sample, unit, Cll{m.hdr_cll->max_cll, m.hdr_cll->max_fall});
-  } else if (m.hdr_mdcv) {
-    const auto& h = *m.hdr_mdcv;
-    sei_mdcv("obu_metadata_2", sample, unit,
-             make_mdcv({h.primary_chromaticity_x[0], h.primary_chromaticity_x[1], h.primary_chromaticity_x[2]},
-                       {h.primary_chromaticity_y[0], h.primary_chromaticity_y[1], h.primary_chromaticity_y[2]},
-                       h.white_point_chromaticity_x, h.white_point_chromaticity_y, h.luminance_max, h.luminance_min));
-  } else if (m.itut_t35) {
-    t35("obu_metadata_4", sample, unit, m.itut_t35->t35_message);
-  } else if (m.timecode) {
-    (void)first("obu_metadata_5", sample, unit, "timecode " + m.timecode->timecode_text);
-  }
+  owner_.hdr10plus_ = true;
+}
+
+void Summary::Probe::dolby_rpu(std::string_view source, bitstream::UnitPos at, std::string summary) {
+  owner_.rpu_ = true;
+  (void)owner_.first(source, at.sample, at.unit, std::move(summary));
+}
+
+void Summary::Probe::dolby_el(std::string_view source, bitstream::UnitPos at, std::string summary) {
+  owner_.el_ = true;
+  (void)owner_.first(source, at.sample, at.unit, std::move(summary));
+}
+
+void Summary::Probe::note(std::string_view source, bitstream::UnitPos at, std::string summary) {
+  (void)owner_.first(source, at.sample, at.unit, std::move(summary));
 }
 
 void Summary::sei_mdcv(std::string_view source, int64_t sample, int64_t unit, const Mdcv& m) {
@@ -856,84 +668,6 @@ void Summary::sei_mdcv(std::string_view source, int64_t sample, int64_t unit, co
 void Summary::sei_cll(std::string_view source, int64_t sample, int64_t unit, const Cll& c) {
   if (first(source, sample, unit, text(c)) && !sei_cll_) {
     sei_cll_ = c;
-  }
-}
-
-template <class Mdcv265or264>
-Mdcv mdcv_of(const Mdcv265or264& s) {
-  return make_mdcv(s.display_primaries_x, s.display_primaries_y, s.white_point_x, s.white_point_y,
-                   s.max_display_mastering_luminance, s.min_display_mastering_luminance);
-}
-
-void Summary::sei_h265(int64_t sample, int64_t unit, std::span<const uint8_t> nal) {
-  namespace h265 = syntax::h265;
-  const Rbsp rbsp = rbsp_from_nal(nal);
-  BitReader br(rbsp.rbsp);
-  syntax::SyntaxBuilder b(br);
-  b.set_recording(false);
-  const h265::NalHeader h = h265::parse_nal_header(br, b);
-  h265::SeiContext ctx;
-  const h265::SeiRbsp sei = h265::parse_sei_rbsp(br, b, h, ctx);
-  for (const h265::SeiMessage& m : sei.messages) {
-    if (const auto* md = std::get_if<h265::MasteringDisplayColourVolume>(&m.payload); md != nullptr) {
-      sei_mdcv("sei_137", sample, unit, mdcv_of(*md));
-    } else if (const auto* cl = std::get_if<h265::ContentLightLevelInfo>(&m.payload); cl != nullptr) {
-      sei_cll("sei_144", sample, unit,
-              Cll{static_cast<uint16_t>(cl->max_content_light_level),
-                  static_cast<uint16_t>(cl->max_pic_average_light_level)});
-    } else if (m.payload_type == 4) {
-      t35("sei", sample, unit, sub(rbsp.rbsp, m.payload_span.bit_offset / 8U, m.payload_size));
-    }
-  }
-}
-
-void Summary::sei_h264(int64_t sample, int64_t unit, std::span<const uint8_t> nal) {
-  namespace h264 = syntax::h264;
-  const Rbsp rbsp = rbsp_from_nal(nal);
-  BitReader br(rbsp.rbsp);
-  syntax::SyntaxBuilder b(br);
-  b.set_recording(false);
-  (void)h264::parse_nal_header(br, b);
-  h264::SeiContext ctx;
-  const h264::SeiRbsp sei = h264::parse_sei_rbsp(br, b, ctx);
-  for (const h264::SeiMessage& m : sei.messages) {
-    if (const auto* md = std::get_if<h264::MasteringDisplayColourVolume>(&m.payload); md != nullptr) {
-      sei_mdcv("sei_137", sample, unit, mdcv_of(*md));
-    } else if (const auto* cl = std::get_if<h264::ContentLightLevelInfo>(&m.payload); cl != nullptr) {
-      sei_cll("sei_144", sample, unit,
-              Cll{static_cast<uint16_t>(cl->max_content_light_level),
-                  static_cast<uint16_t>(cl->max_pic_average_light_level)});
-    } else if (m.payload_type == 4) {
-      t35("sei", sample, unit, sub(rbsp.rbsp, m.payload_span.bit_offset / 8U, m.payload_size));
-    }
-  }
-}
-
-// HDR10+: country 0xB5, provider 0x003C, oriented code 0x0001, application_identifier 4 (§8.4.6 step 2). Dolby:
-// provider 0x003B; in an AV1 metadata OBU that is the Dolby Vision RPU.
-void Summary::t35(std::string_view carrier, int64_t sample, int64_t unit, std::span<const uint8_t> message) {
-  const bool av1 = carrier == "obu_metadata_4";
-  const syntax::T35Result r =
-      syntax::parse_t35(message, av1 ? syntax::T35Carrier::Av1Metadata : syntax::T35Carrier::Sei);
-  if (r.country_code != syntax::kT35CountryUs || !r.provider_code) {
-    return;
-  }
-  if (*r.provider_code == 0x003C && r.provider_oriented_code.value_or(0) == 0x0001 && r.hdr10plus &&
-      r.hdr10plus->application_identifier == kHdr10PlusApplication) {
-    const std::string summary = fmt::format("HDR10+ (ST 2094-40) application_version {}, num_windows {}",
-                                            r.hdr10plus->application_version, r.hdr10plus->num_windows);
-    if (first(av1 ? "obu_metadata_4" : "sei_t35_hdr10plus", sample, unit, summary) && !hdr10plus_) {
-      out_.hdr10plus_application_version = r.hdr10plus->application_version;
-      out_.hdr10plus_num_windows = r.hdr10plus->num_windows;
-    }
-    hdr10plus_ = true;
-  } else if (*r.provider_code == 0x003B) {
-    if (av1) {
-      rpu_ = true;
-      (void)first("obu_metadata_4_dolby", sample, unit, "Dolby Vision RPU in T.35");
-    } else {
-      (void)first("sei_t35_dolby", sample, unit, "Dolby T.35 (ST 2094-10)");
-    }
   }
 }
 

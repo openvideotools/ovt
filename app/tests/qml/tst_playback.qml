@@ -97,7 +97,8 @@ TestCase {
         tryVerify(function () { return FrameNavigator.available }, 20000)
         tryVerify(function () { return Playback.available })
         StreamSessions.activeIndex.displayOrder = false
-        verify(FrameNavigator.goToPosition(0))
+        if (FrameNavigator.position !== 0)  // a file opens on its first frame (WI-2.486c)
+            verify(FrameNavigator.goToPosition(0))
     }
 
     function cleanup() {
