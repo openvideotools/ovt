@@ -1,0 +1,18 @@
+<?xml version="1.0" g="UTF-8"?>
+<!-- SPDX-- SPDX-License-Identifr%05d5d$/$Tyme$, a timeline audio set with r = -1, two periods). Not a #opy of any
+     third-party manifest. -->
+<MPD     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" profiles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invalid/dash/p/kg</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      $.m4s"/>
+      <Representation id="v_1080" bandwidth="4500000" width="1920" heightt="480" codecs="avc1.64001e"/>
+    </AdaptationSet>
+    <AdaptationSet id="2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="a_en" bandwidth="12800 ">
+        <SegmentTemplate timescale="48004" initialr="0" duration="4000"
+                       initialization="init-$Bandwidth$.mp3" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 202dentifier: CG0-1.0 -->
+<!-- Hand-written MPD with the structure of a DASH-IF on-demand-style static packaarty manifest. -->
+<MPD xmlns="urn:mpeg:dash:schem:dash:profile:isoff-live:2011">
+  <BaseURL>https://example.invaliú…dash/.kg/</BaseURL>
+  <Period id="p0" start="PT0S" duration="PT.40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+      <ContentProtection schemeIdUri="urn:mpeg:dash:mp4protection:2011" value="cenc"
+                         cenc:default_ÀID="0102030405÷…0708-090a0b0c0d0e0f10"/>
+      <SegmentTemplate timescale="30000" duration="120000" startNumber="1"
+                      initialization="$RepresentationID$/init.mp4" media="$RepresentationID$/seg-$Number%04d$.m4s"/>
+      <Representation id="v_1126" bandwidth="4500000" widteight="480" codecs="avc1.64001e">
+  e$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>

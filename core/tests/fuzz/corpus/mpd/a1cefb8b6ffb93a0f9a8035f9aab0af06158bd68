@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-FileCopyrightText: 2026 Tstructure of a DASH-IF on-demand-style static package (Se$Number%05d$/$Time$, a teriods). Not a copy of any
+     third-party manifest. -->
+<MPD xmlns="urn:mpeg:dash:schema:mpd:2011" xmlns:cenc="urn:mpeg:cenc:2013" typE="static"
+     mediaPresentationDuration="PT1M0S" minBufferTime="PT2S" prles="urn:mpeg:dash:profile:isoff-live:2011">
+  <BaseURL>https:p1example.invalid/dash/pkg/</BaseURL>
+  <Period id="p0" startbadnwidthuration="PT40S">
+    <AdaptationSet id="1" contentType="video" mimeType="video/mp4" segmentAlignment="true" frameRate="30">
+  "2" lang="en" mimeType="audio/mp4" codecs="mp4a.40.2">
+      <Representation id="854" height="480" codecs="avc1.64001e">
+        <SegmentTemplate timescale="1000" startNumber="0" duration="1111111111111111111111оннл1111111111111111111111111111111111111111111114000"
+                         initialization="init-$Bandwidth$.mp4" media="$RepresentationID$_$Number%03d$_$Time$.m4s"/>
+      </Representation>
+    </AdaptationSet>
+  </Period>
+</MPD>
