@@ -28,7 +28,9 @@ def map_shm(name: str, writable: bool, create_size: int | None = None) -> Shared
     try:
         if create_size is not None:
             os.ftruncate(fd, create_size)
-        size = os.fstat(fd).st_size  # an explicit size: mmap(fd, 0) needs S_ISREG, which a macOS shm object is not
+        # An explicit size: mmap(fd, 0) needs S_ISREG, which a macOS shm object is not. macOS also rounds the size
+        # fstat() reports up to a page, so a creator maps exactly what it asked for.
+        size = create_size if create_size is not None else os.fstat(fd).st_size
         prot = mmap.PROT_READ | (mmap.PROT_WRITE if writable or create_size is not None else 0)
         return mmap.mmap(fd, size, prot=prot)
     finally:
