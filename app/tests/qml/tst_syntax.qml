@@ -98,4 +98,74 @@ TestCase {
         tryCompare(panel.tree.itemAtCell(Qt.point(1, r)), "display", "0x2")
         panel.syntaxTree.hexValues = false
     }
+
+    // WI-A.453b (Pixel Fold): on touch the unit box stays put whatever the unit's name, the name is elided instead of
+    // pushing the box and the buttons after it off the panel, and the box's field has room for four digits.
+    Component {
+        id: touchStage
+
+        Window {
+            property alias panel: touchPanel
+
+            width: 760
+            height: 400
+            visible: true
+
+            SyntaxPanel {
+                id: touchPanel
+
+                anchors.fill: parent
+                streamIndex: testSyntaxIndex
+            }
+        }
+    }
+
+    function findByName(item, objectName) {
+        if (item.objectName === objectName)
+            return item
+        for (let i = 0; i < item.children.length; ++i) {
+            const found = findByName(item.children[i], objectName)
+            if (found)
+                return found
+        }
+        return null
+    }
+
+    function test_touch_unit_box_stays_put_with_a_long_unit_name() {
+        OvtStyle.touch = true
+        try {
+            const w = createTemporaryObject(touchStage, null)
+            verify(w !== null)
+            const p = w.panel
+            tryCompare(p.syntaxTree, "unitIndex", 1)
+            const spin = findByName(p, "syntaxUnitSpin")
+            const label = findByName(p, "syntaxUnit")
+            verify(spin && label)
+            waitForRendering(p)
+            const x0 = spin.mapToItem(p, 0, 0).x
+            verify(spin.up.indicator.width >= 48 && spin.down.indicator.width >= 48)
+            const digits = Qt.createQmlObject('import QtQuick; TextMetrics { text: "0000" }', testCase)
+            digits.font = spin.font
+            verify(spin.contentItem.width >= digits.advanceWidth, "field " + spin.contentItem.width + " for "
+                   + digits.advanceWidth)
+            label.text = "Unit: #3 slice_layer_without_partitioning_rbsp (IDR) with a name long enough to overflow"
+            waitForRendering(p)
+            compare(spin.mapToItem(p, 0, 0).x, x0)
+            verify(label.truncated, "the long name is elided")
+            const rows = spin.parent.parent
+            for (let j = 0; j < rows.children.length; ++j) {
+                const row = rows.children[j]
+                for (let i = 0; i < row.children.length; ++i) {
+                    const c = row.children[i]
+                    if (!c.visible)
+                        continue
+                    const r = c.mapToItem(p, 0, 0, c.width, c.height)
+                    verify(r.x >= -0.5 && r.x + r.width <= p.width + 0.5, (c.objectName || c.text) + " spans " + r.x
+                           + " to " + (r.x + r.width) + " of " + p.width)
+                }
+            }
+        } finally {
+            OvtStyle.touch = Qt.platform.os === "android"
+        }
+    }
 }

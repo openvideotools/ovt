@@ -266,3 +266,31 @@ Release builds have no overlay.
 then sending Shift+F10 opened the menu (`OVT: idiom pictureContextMenu opened`). The script now taps the picture
 (`OVT_IDIOMS_PICTURE_TAP`, or by default a point at 30 % of the width and 40 % of the height) and waits for
 `OVT: idiom picture focused`. The device run of the fixed script, and of the new touch sizes, is owed.
+
+### Re-run on the Fold at c127ba2 (#1498's first head)
+
+Date: 2026-12-24, on the same machine and device, installed as an update.
+
+| Check | Result |
+|---|---|
+| banner Dismiss | pass: 48 × 80 dp (was 25 dp tall); a tap removes the banner |
+| frame box in "⋯" | pass: − and + are 48 dp each, the field is 101 dp; 0 → 1 → 2 → 1 |
+| Picture context menu | pass: 48 dp entries (were 28 dp) |
+| Syntax "Unit" box | fail: the steps are 48 dp and step by 1, but the box came after the unit's name, so it moved with every unit, and at unit 3 (`#3 slice_layer_without_partitioning_rbsp (IDR)`) the field and + were off the right edge. The field was 24 dp, too narrow for 3 or 4 digits |
+| long press on the picture | pins the pixel probe and opens no menu. This is the specified behaviour (WI-A.453 notes, §11.4.4): until block hit-testing exists, long press pins the probe, and right-click, two-finger tap and Shift+F10 open the menu |
+| `test_desktop_idioms.py` over adb | fail: the default tap point (30 %/40 % of the screen) landed on the Picture header in the Analyze layout; with `OVT_IDIOMS_PICTURE_TAP=700,1000` it passed twice in a row |
+
+Not tested: numbers of 1000 or more. Also seen: the text `RND-0002 renderer init failed: overlays: overlay passes
+need libplacebo's Vulkan backend` over the picture (the GLES path of Android, outside this WI).
+
+Fixed after the re-run:
+
+- The unit box comes first and the name after it, elided.
+- On a narrow panel the buttons take a second row.
+- `OvtSpinBox` keeps room for four digits on touch.
+- Automated: `tst_syntax.qml::test_touch_unit_box_stays_put_with_a_long_unit_name`, at 760 px with a long name. Before
+  the fix it failed with Copy JSON ending at 813 of 760 px.
+- The app logs the picture's rect in screen pixels (`OVT: idiom picture rect px=x,y,w,h`, Android only), and the
+  script taps its centre (`test_adb_tap_point_is_the_centre_of_the_last_picture_rect`).
+
+The device re-run of these two fixes is owed.

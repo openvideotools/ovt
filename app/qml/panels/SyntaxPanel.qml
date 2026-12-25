@@ -58,87 +58,119 @@ Item {
         anchors.fill: parent
         spacing: OvtStyle.spacing
 
-        RowLayout {
+        // One row when it fits; on a narrow panel the buttons take a second row, so nothing runs off the panel
+        // (the Pixel Fold, WI-A.453b). Only implicit widths decide, so the switch cannot feed back into itself.
+        GridLayout {
+            id: toolRows
+
+            readonly property bool stacked: panel.width < unitRow.wantedWidth + buttonRow.implicitWidth + columnSpacing
+
             Layout.fillWidth: true
-            spacing: OvtStyle.spacing
+            columns: stacked ? 1 : 2
+            columnSpacing: OvtStyle.spacing
+            rowSpacing: OvtStyle.spacing
 
-            Label {
-                objectName: "syntaxUnit"
-                text: syntaxTree.unitIndex < 0 ? qsTr("Unit: none") : qsTr("Unit: %1").arg(syntaxTree.unitLabel)
+            RowLayout {
+                id: unitRow
 
-                // §11.3.4: double-click a VCL unit → seek to its frame.
-                TapHandler {
-                    onDoubleTapped: syntaxTree.seekToFrame()
-                }
-            }
-            OvtSpinBox {
-                implicitHeight: OvtStyle.hitHeight(this)
-                objectName: "syntaxUnitSpin"
-                from: 0
-                to: Math.max(0, syntaxTree.unitCount - 1)
-                enabled: syntaxTree.unitCount > 0
-                value: Math.max(0, syntaxTree.unitIndex)
-                editable: true
-                onValueModified: Selection.selectUnit(value, panel.panelId)
-                Accessible.name: "Unit"
-            }
-            TextField {
-                id: filterField
+                // The unit box, a short name and a usable filter.
+                readonly property real wantedWidth: unitSpin.implicitWidth + 2 * OvtStyle.minHitTarget + 200
 
-                implicitHeight: OvtStyle.hitHeight(this)
-                objectName: "syntaxFilter"
                 Layout.fillWidth: true
-                placeholderText: qsTr("Filter: name, value or name == value")
-                onTextChanged: filter.filterText = text
-                Accessible.name: "Syntax filter"
-            }
-            Button {
-                implicitHeight: OvtStyle.hitHeight(this)
-                implicitWidth: OvtStyle.hitWidth(this)
-                text: qsTr("Expand all")
-                onClicked: tree.expandRecursively()
-            }
-            Button {
-                implicitHeight: OvtStyle.hitHeight(this)
-                implicitWidth: OvtStyle.hitWidth(this)
-                text: qsTr("Collapse all")
-                onClicked: tree.collapseRecursively()
-            }
-            OvtSpinBox {
-                id: levelSpin
+                spacing: OvtStyle.spacing
 
-                implicitHeight: OvtStyle.hitHeight(this)
-                objectName: "syntaxLevel"
-                from: 1
-                to: 16
-                value: 2
-                Accessible.name: "Expand to level"
-            }
-            Button {
-                implicitHeight: OvtStyle.hitHeight(this)
-                implicitWidth: OvtStyle.hitWidth(this)
-                text: qsTr("Expand to level")
-                onClicked: {
-                    tree.collapseRecursively()
-                    tree.expandRecursively(-1, levelSpin.value)
+                OvtSpinBox {
+                    id: unitSpin
+
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    objectName: "syntaxUnitSpin"
+                    from: 0
+                    to: Math.max(0, syntaxTree.unitCount - 1)
+                    enabled: syntaxTree.unitCount > 0
+                    value: Math.max(0, syntaxTree.unitIndex)
+                    editable: true
+                    onValueModified: Selection.selectUnit(value, panel.panelId)
+                    Accessible.name: "Unit"
+                }
+                // The unit box comes first and the name after it, elided: with the name first the box moved with every
+                // unit and a long name pushed it off the panel (Pixel Fold, WI-A.453b).
+                Label {
+                    objectName: "syntaxUnit"
+                    text: syntaxTree.unitIndex < 0 ? qsTr("Unit: none") : qsTr("Unit: %1").arg(syntaxTree.unitLabel)
+                    elide: Text.ElideRight
+                    Layout.fillWidth: true
+                    Layout.maximumWidth: implicitWidth
+                    Layout.minimumWidth: Math.min(implicitWidth, OvtStyle.minHitTarget)
+
+                    // §11.3.4: double-click a VCL unit → seek to its frame.
+                    TapHandler {
+                        onDoubleTapped: syntaxTree.seekToFrame()
+                    }
+                }
+                TextField {
+                    id: filterField
+
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    objectName: "syntaxFilter"
+                    Layout.fillWidth: true
+                    placeholderText: qsTr("Filter: name, value or name == value")
+                    onTextChanged: filter.filterText = text
+                    Accessible.name: "Syntax filter"
                 }
             }
-            Button {
-                implicitHeight: OvtStyle.hitHeight(this)
-                implicitWidth: OvtStyle.hitWidth(this)
-                objectName: "syntaxHex"
-                text: syntaxTree.hexValues ? "Hex" : "Dec"
-                checkable: true
-                checked: syntaxTree.hexValues
-                onToggled: syntaxTree.hexValues = checked
-                Accessible.name: "Show values in hexadecimal"
-            }
-            Button {
-                implicitHeight: OvtStyle.hitHeight(this)
-                implicitWidth: OvtStyle.hitWidth(this)
-                text: qsTr("Copy JSON")
-                enabled: syntaxTree.nodeCount > 0
-                onClicked: panel.copy(syntaxTree.subtreeJson(syntaxTree.indexOfRow(0)))
+            RowLayout {
+                id: buttonRow
+
+                spacing: OvtStyle.spacing
+
+                Button {
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    implicitWidth: OvtStyle.hitWidth(this)
+                    text: qsTr("Expand all")
+                    onClicked: tree.expandRecursively()
+                }
+                Button {
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    implicitWidth: OvtStyle.hitWidth(this)
+                    text: qsTr("Collapse all")
+                    onClicked: tree.collapseRecursively()
+                }
+                OvtSpinBox {
+                    id: levelSpin
+
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    objectName: "syntaxLevel"
+                    from: 1
+                    to: 16
+                    value: 2
+                    Accessible.name: "Expand to level"
+                }
+                Button {
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    implicitWidth: OvtStyle.hitWidth(this)
+                    text: qsTr("Expand to level")
+                    onClicked: {
+                        tree.collapseRecursively()
+                        tree.expandRecursively(-1, levelSpin.value)
+                    }
+                }
+                Button {
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    implicitWidth: OvtStyle.hitWidth(this)
+                    objectName: "syntaxHex"
+                    text: syntaxTree.hexValues ? "Hex" : "Dec"
+                    checkable: true
+                    checked: syntaxTree.hexValues
+                    onToggled: syntaxTree.hexValues = checked
+                    Accessible.name: "Show values in hexadecimal"
+                }
+                Button {
+                    implicitHeight: OvtStyle.hitHeight(this)
+                    implicitWidth: OvtStyle.hitWidth(this)
+                    text: qsTr("Copy JSON")
+                    enabled: syntaxTree.nodeCount > 0
+                    onClicked: panel.copy(syntaxTree.subtreeJson(syntaxTree.indexOfRow(0)))
+                }
             }
         }
 

@@ -523,8 +523,36 @@ Rectangle {
             cursorShape: mode === 1 ? Qt.ClosedHandCursor : (spaceHeld ? Qt.OpenHandCursor : Qt.CrossCursor)
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("Picture")
-            // For the device run of test_desktop_idioms.py (logcat tag `qml`): the tap that gives the picture the keys.
+            // For the device run of test_desktop_idioms.py (logcat tag `qml`): the tap that gives the picture the keys,
+            // and where to tap. On Android the Qt view fills the screen (insets go to AndroidShell), so the rect in
+            // scene dp times the pixel ratio is the rect in screen pixels; the script taps its centre.
             onActiveFocusChanged: if (activeFocus) console.log("OVT: idiom picture focused")
+            onWidthChanged: idiomRect.restart()
+            onHeightChanged: idiomRect.restart()
+            onVisibleChanged: idiomRect.restart()
+            Component.onCompleted: idiomRect.restart()
+
+            Connections {
+                target: panel
+
+                function onXChanged() { idiomRect.restart() }
+                function onYChanged() { idiomRect.restart() }
+            }
+
+            Timer {
+                id: idiomRect
+
+                interval: 500
+                onTriggered: {
+                    if (Qt.platform.os !== "android" || panel.monitor || !input.visible || input.width <= 0)
+                        return
+                    const r = input.mapToItem(null, 0, 0, input.width, input.height)
+                    const dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+                    console.log("OVT: idiom picture rect px=" + [r.x, r.y, r.width, r.height].map(function (v) {
+                        return Math.round(v * dpr)
+                    }).join(","))
+                }
+            }
 
             function toDevice(v) { return v * canvas.dpr }
 

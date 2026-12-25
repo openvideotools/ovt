@@ -35,6 +35,8 @@ PACKAGE = os.environ.get("OVT_ANDROID_PACKAGE", "org.openvideotools.studio.debug
 SERIAL = os.environ.get("OVT_ANDROID_SERIAL")
 OPENED = "OVT: idiom pictureContextMenu opened"
 FOCUSED = "OVT: idiom picture focused"
+RECT = "OVT: idiom picture rect px="
+RECT_RE = re.compile(re.escape(RECT) + r"(\d+),(\d+),(\d+),(\d+)")
 
 
 class Backend(Protocol):
@@ -101,16 +103,22 @@ class AdbBackend:
     def plane_mode(self) -> int | None:
         return None  # not readable without the test IPC
 
+    def __init__(self) -> None:
+        # The app's last "picture rect" line from before the fixture clears the log (a running app does not lay out
+        # again on `am start`).
+        self.earlier_log = ""
+
     def focus_picture(self) -> bool:
         """Tap the picture so the keys reach it, and wait for the app to say the picture has the focus.
 
-        Without the test IPC the script cannot ask where the Picture panel is, so it taps OVT_IDIOMS_PICTURE_TAP
-        ("x,y" in screen pixels) or, by default, a point in the upper left of the screen, where the default layouts put
-        the picture. Before, nothing was tapped, and on the Pixel Fold Shift+F10 reached Qt with QQuickRootItem as
-        the focus object, so the menu could not open (WI-A.453b).
+        Without the test IPC the script cannot ask where the Picture panel is, so the app logs the picture's rect in
+        screen pixels (`OVT: idiom picture rect px=x,y,w,h`) and the script taps its centre;
+        OVT_IDIOMS_PICTURE_TAP ("x,y") overrides it. Before, nothing was tapped, and on the Pixel Fold Shift+F10
+        reached Qt with QQuickRootItem as the focus object (WI-A.453b); a fixed point at 30 %/40 % of the screen then
+        hit the Picture header in the Analyze layout.
         """
-        self.adb("logcat", "-c")
         point = self.picture_point()
+        self.adb("logcat", "-c")
         self.adb("shell", "input", "tap", *point)
         deadline = time.monotonic() + 5
         while time.monotonic() < deadline:
@@ -124,11 +132,15 @@ class AdbBackend:
         if override:
             x, y = (part.strip() for part in override.split(","))
             return x, y
-        size = re.search(r"(\d+)x(\d+)\s*$", self.adb("shell", "wm", "size").strip().splitlines()[-1])
-        if size is None:
-            raise RuntimeError("cannot read the screen size from `wm size`")
-        width, height = int(size.group(1)), int(size.group(2))
-        return str(width * 3 // 10), str(height * 4 // 10)
+        deadline = time.monotonic() + 10
+        while True:
+            rects = RECT_RE.findall(self.earlier_log + self.adb("logcat", "-d", "-s", "qml:D"))
+            if rects:
+                x, y, w, h = (int(v) for v in rects[-1])
+                return str(x + w // 2), str(y + h // 2)
+            if time.monotonic() > deadline:
+                raise AssertionError(f"no '{RECT}' line in logcat; set OVT_IDIOMS_PICTURE_TAP")
+            time.sleep(0.5)
 
 
 @pytest.fixture
@@ -145,6 +157,7 @@ def backend(request: pytest.FixtureRequest) -> Iterator[Backend]:
             pytest.skip(f"device state is {state!r}")
         if PACKAGE not in device.adb("shell", "pm", "list", "packages", PACKAGE):
             pytest.skip(f"{PACKAGE} is not installed")
+        device.earlier_log = device.adb("logcat", "-d", "-s", "qml:D")
         device.adb("logcat", "-c")
         device.adb(
             "shell",
@@ -190,3 +203,18 @@ def test_logcat_marker_format() -> None:
     qml = (REPO / "app" / "qml" / "panels" / "PicturePanel.qml").read_text(encoding="utf-8")
     for marker in (OPENED, FOCUSED):
         assert re.search(r'console\.log\("' + re.escape(marker) + r'"\)', qml), marker
+    assert 'console.log("' + RECT + '"' in qml, RECT
+
+
+def test_adb_tap_point_is_the_centre_of_the_last_picture_rect(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The device backend taps the centre of the newest rect the app logged, also one from before the log was cleared."""
+    monkeypatch.delenv("OVT_IDIOMS_PICTURE_TAP", raising=False)
+    device = AdbBackend()
+    device.earlier_log = f"D qml: {RECT}0,0,10,10\n"
+    monkeypatch.setattr(device, "adb", lambda *args: "")
+    assert device.picture_point() == ("5", "5")
+    newer = f"D qml: {RECT}100,640,1200,900\nD qml: something else\n"
+    monkeypatch.setattr(device, "adb", lambda *args: newer)
+    assert device.picture_point() == ("700", "1090")
+    monkeypatch.setenv("OVT_IDIOMS_PICTURE_TAP", "1, 2")
+    assert device.picture_point() == ("1", "2")

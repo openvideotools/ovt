@@ -6,6 +6,8 @@
 // the box was 48 dp tall. With OvtStyle.touch, − sits at the left and + at the right, each the box's full height and
 // OvtStyle.minHitTarget wide. On the desktop the style's arrows stay.
 //
+// The field between them has room for four digits.
+//
 // The indicators are replaced once, when the box is created: OvtStyle.touch is fixed for the run on Android and set
 // before the panels are created in the tests, and a style's own indicator cannot be put back afterwards.
 
@@ -68,5 +70,18 @@ SpinBox {
         up.indicator = upButton.createObject(control)
         leftPadding = OvtStyle.minHitTarget + OvtStyle.spacing
         rightPadding = OvtStyle.minHitTarget + OvtStyle.spacing
+        // Room for at least four digits between the buttons: the style sizes the field to the text it shows, which
+        // left the Syntax unit field 24 dp wide (Pixel Fold, WI-A.453b).
+        implicitWidth = Qt.binding(function () {
+            return leftPadding + rightPadding + Math.max(contentItem ? contentItem.implicitWidth : 0,
+                                                         fourDigits.advanceWidth + 2 * OvtStyle.spacing)
+        })
+    }
+
+    TextMetrics {
+        id: fourDigits
+
+        font: control.font
+        text: "0000"
     }
 }
