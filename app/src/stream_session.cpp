@@ -252,6 +252,9 @@ int chooseTrack(const std::vector<TrackEntry>& tracks, int stored) {
 // at a time on a stream handle). The callers: the HRD trace job, the export jobs, the Picture feed's decoder open
 // (CoreFrameDecoder, blocking lock off the GUI thread) and the Syntax panel's on-demand unit syntax (GUI thread,
 // 200 ms wait). Add any new off-index-job call on the stream here.
+// Lock order (D, #1531): a CoreFrameDecoder's decode mutex first, then this one, taken only while it opens. None of the
+// holders above calls FrameDecoder::decode() (they call the C API on the stream), so nothing takes the two in the other
+// order.
 struct StreamGuard {
   std::shared_ptr<std::timed_mutex> mutex = std::make_shared<std::timed_mutex>();
   std::atomic<bool> closed{false};  // set by close() on the GUI thread, before any handle closes
@@ -608,6 +611,15 @@ void StreamSession::close() {
     return;
   }
   state_ = State::Closed;  // a jobFinished delivered during the wait below is ignored
+  if (handles_) {
+    // A feed job waiting for a decoder another job is using gives up now, so the wait below ends (CoreFrameDecoder).
+    if (handles_->decoder) {
+      handles_->decoder->shut();
+    }
+    if (handles_->decoder_b) {
+      handles_->decoder_b->shut();
+    }
+  }
   if (stream_guard_) {
     stream_guard_->closed = true;
   }

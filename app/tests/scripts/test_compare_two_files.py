@@ -131,3 +131,37 @@ def test_playing_in_a_compare_mode_ends_on_the_exact_pair(two_files: Studio) -> 
     assert studio.get("Playback.playing") is False, "playback did not end"
     _exact(studio)
     assert studio.get("compareFeedB.lagging") is False
+
+
+def _dual_view_on(studio: Studio) -> None:
+    studio.key("Ctrl+D")
+    studio.wait_idle()
+    assert studio.get("dualViewController.active") is True
+
+
+def test_dual_view_with_two_files_decodes_b_with_its_own_session(two_files: Studio) -> None:
+    """Dual view's slot B shows the other file, whose session decoder nothing else uses: the first decoder."""
+    studio = two_files
+    _dual_view_on(studio)
+    assert studio.get("dualViewController.bSharesA") is False
+    assert studio.get("pictureDecodeFeed.secondDecoder") is False
+    assert studio.get("pictureDecodeFeedB.secondDecoder") is False
+
+
+def test_dual_view_with_one_file_decodes_b_with_the_second_decoder(request: pytest.FixtureRequest) -> None:
+    """One file open: B is A's own file, and the main window's feed already drives the session's first decoder. A
+    decoder is used by one thread at a time (FR-API-005; #1576), so slot B takes the second decoder and still decodes."""
+    if not A_CLIP.exists():
+        pytest.skip(f"{A_CLIP} not found")
+    try:
+        studio = request.getfixturevalue("studio")
+        studio.open(A_CLIP)
+        studio.wait_idle()
+    except IpcError as err:
+        pytest.skip(f"ovt-studio does not serve the test IPC yet (WI-1.465): {err}")
+    _dual_view_on(studio)
+    assert studio.get("dualViewController.bSharesA") is True
+    assert studio.get("pictureDecodeFeed.secondDecoder") is False
+    assert studio.get("pictureDecodeFeedB.secondDecoder") is True
+    assert _until(studio, "pictureDecodeFeedB.loading", False)
+    assert studio.get("pictureDecodeFeedB.error") == ""

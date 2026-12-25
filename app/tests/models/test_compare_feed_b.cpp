@@ -621,9 +621,32 @@ TEST_CASE("Compare B feed: both decoders of one stream decode at the same time",
   }
 }
 
+// The feeds' choice of decoder (Dual view's slot B binds `secondDecoder` to "B is A's own file"; the QML side of that
+// is test_compare_two_files.py): the first decoder by default, the second on request, never the same one for both.
+TEST_CASE("Compare B feed: secondDecoder picks the session's second decoder", "[fast][gui][compare][open]") {
+  TwoFiles f(coreStreamApi(), false);
+  StreamSession* session = f.sessions->session(f.a);
+  REQUIRE(session->decoder() != nullptr);
+  REQUIRE(session->second_decoder() != nullptr);
+  REQUIRE(session->decoder() != session->second_decoder());
+  PictureDecodeFeed a_feed;
+  PictureDecodeFeed b_feed;
+  for (PictureDecodeFeed* feed : {&a_feed, &b_feed}) {
+    feed->set_jobs(&f.jobs);
+    feed->set_sessions(f.sessions.get());
+    feed->set_file_id(f.a);
+  }
+  b_feed.set_second_decoder(true);
+  CHECK(a_feed.source_decoder() == session->decoder());
+  CHECK(b_feed.source_decoder() == session->second_decoder());
+  CHECK(a_feed.source_decoder() != b_feed.source_decoder());
+  b_feed.set_second_decoder(false);  // B is another file again: its own session, the first decoder
+  CHECK(b_feed.source_decoder() == session->decoder());
+}
+
 // One decoder called from two threads (two feeds that ended up on one decoder): the calls take turns and each returns
 // the picture it asked for, however they interleave (a forward pass and a backward pass make the decoder seek back and
-// forth).
+// forth). After shut() (the session is closing) a call fails at once.
 TEST_CASE("Compare B feed: one decoder called from two threads returns the picture asked for",
           "[fast][gui][compare][open]") {
   TwoFiles f(coreStreamApi(), false);
@@ -649,6 +672,11 @@ TEST_CASE("Compare B feed: one decoder called from two threads returns the pictu
       CHECK(second[i].raw_luma == want[i].raw_luma);
     }
   }
+  std::shared_ptr<PictureFrame> picture;
+  QString error;
+  session->decoder()->shut();
+  CHECK(session->decoder()->decode(0, picture, error) == OVT_E_CANCELLED);
+  CHECK(picture == nullptr);
 }
 
 TEST_CASE("Compare B feed: a B that fails at frame N leaves slot B empty with the error, no last picture",

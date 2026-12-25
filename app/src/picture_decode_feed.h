@@ -53,6 +53,10 @@ class FrameDecoder {
 
   // The picture of `display_index` as a new PictureFrame in `out`. On failure a status and `error` ("CODE: message").
   virtual ovt_status decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) = 0;
+
+  // The session is closing: a caller waiting for this decoder gives up (OVT_E_CANCELLED) and later calls fail at once.
+  // Called on the GUI thread before the session waits for its jobs. A decoder that never waits ignores it.
+  virtual void shut() noexcept {}
 };
 
 // The library's decoder over an indexed ovt_Stream (not owned; it must outlive this object). Opened on the first
@@ -71,11 +75,13 @@ class CoreFrameDecoder final : public FrameDecoder {
   CoreFrameDecoder(CoreFrameDecoder&&) = delete;
   CoreFrameDecoder& operator=(CoreFrameDecoder&&) = delete;
 
-  // One decode at a time (FR-API-005, chapter 12 §12.3.1 rule 4): a call from a second thread waits for the one in
-  // progress, so two feeds that end up on one decoder take turns instead of corrupting each other. Each call returns
-  // the picture it asked for. The destructor waits for a call in progress; no call may start once it has begun
-  // (StreamSession closes its owners' jobs first).
+  // One decode at a time (FR-API-005, chapter 12 §12.3.1 rule 4; D's ruling on #1531, 8063910398): a call from a second
+  // thread waits for the one in progress (50 ms slices; shut() ends the wait), so two feeds that end up on one decoder
+  // take turns and each call returns the picture it asked for (#1576 is the speed cost of two feeds seeking back and
+  // forth). Lock order: this mutex first, then the session's stream lock, which a decode takes only to open the library
+  // decoder. Nothing may call decode() while holding the stream lock (see StreamGuard). Callers are job threads.
   ovt_status decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) override;
+  void shut() noexcept override { closing_.store(true, std::memory_order_release); }
 
   // How many decodes had to seek (ovt_decoder_frame) rather than take the next picture (ovt_decoder_next).
   [[nodiscard]] int seeks() const { return seeks_; }
@@ -94,7 +100,9 @@ class CoreFrameDecoder final : public FrameDecoder {
   ovt_Stream* stream_;
   std::shared_ptr<std::timed_mutex> stream_lock_;
   ovt_status decode_unguarded(int display_index, std::shared_ptr<PictureFrame>& out, QString& error);
-  std::mutex decode_mutex_;  // held for the length of one decode
+  std::timed_mutex decode_mutex_;        // held for the length of one decode
+  std::atomic<bool> closing_{false};     // shut(): waiting callers give up
+  std::atomic<bool> serialised_{false};  // the debug line about sharing was written
   int prefer_hw_ = 1;
   int last_hw_decoded_ = -1;
   ovt_Decoder* decoder_ = nullptr;
@@ -168,6 +176,7 @@ class PictureDecodeFeed : public QObject {
   [[nodiscard]] int jobsStarted() const { return jobs_started_; }
   [[nodiscard]] int maxInFlight() const { return stats_->max_in_flight.load(); }
   [[nodiscard]] int shownDisplayIndex() const { return shown_display_; }
+  [[nodiscard]] const FrameDecoder* source_decoder() const { return decoder_; }
 
  Q_SIGNALS:
   void bindingChanged();

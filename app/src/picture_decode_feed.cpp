@@ -11,6 +11,7 @@
 #include <QLoggingCategory>
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <span>
 #include <utility>
@@ -51,6 +52,7 @@ Q_LOGGING_CATEGORY(lcPictureStats, "ovt.picture.stats", QtWarningMsg)
 // ---- CoreFrameDecoder ---------------------------------------------------------------------------------------------
 
 CoreFrameDecoder::~CoreFrameDecoder() {
+  shut();
   const std::scoped_lock lock(decode_mutex_);  // a decode in progress on another thread finishes first
   ovt_decoder_close(decoder_);
 }
@@ -97,7 +99,22 @@ QString CoreFrameDecoder::decoder_id() const {
 
 ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
   out = nullptr;
-  const std::scoped_lock lock(decode_mutex_);
+  std::unique_lock<std::timed_mutex> lock(decode_mutex_, std::defer_lock);
+  if (!lock.try_lock()) {
+    if (!serialised_.exchange(true)) {
+      qDebug("OVT: two feeds share one picture decoder, so their decodes take turns (#1576)");
+    }
+    while (!lock.try_lock_for(std::chrono::milliseconds(50))) {
+      if (closing_.load(std::memory_order_acquire)) {
+        error = QStringLiteral("the decoder is closing");
+        return OVT_E_CANCELLED;
+      }
+    }
+  }
+  if (closing_.load(std::memory_order_acquire)) {
+    error = QStringLiteral("the decoder is closing");
+    return OVT_E_CANCELLED;
+  }
   return decode_unguarded(display_index, out, error);
 }
 
