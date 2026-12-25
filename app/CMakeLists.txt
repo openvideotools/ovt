@@ -186,7 +186,9 @@ function(ovt_studio_add_qml_module target)
         "${app_dir}/src/platform/qt_view_android.h"
         "${app_dir}/src/platform/qt_view_android.cpp"
         "${app_dir}/src/platform/key_input.h"
-        "${app_dir}/src/platform/key_input.cpp")
+        "${app_dir}/src/platform/key_input.cpp"
+        "${app_dir}/src/platform/pointer_log.h"
+        "${app_dir}/src/platform/pointer_log.cpp")
   endif()
   # The dock manager (WI-1.451). Floating windows are compiled out of Android builds, not just hidden (§11.5.2).
   foreach(name IN ITEMS DockWorkspace DockArea DockGroup DockTabBar DockDropIndicator CompactLayout)

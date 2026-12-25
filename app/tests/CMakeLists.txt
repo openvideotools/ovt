@@ -251,6 +251,17 @@ _ovt_studio_describe_qt(ovt_tests_app_display_density)
 ovt_catch_discover_tests(ovt_tests_app_display_density EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
                          "QT_QPA_PLATFORM=set:offscreen")
 
+# ---- Pointer input log (WI-0.054): the right-click and wheel lines a window logs (Android reads them from logcat) --
+add_executable(ovt_tests_app_pointer_log models/test_pointer_log.cpp ../src/platform/pointer_log.cpp
+                                         ../src/platform/pointer_log.h)
+target_include_directories(ovt_tests_app_pointer_log PRIVATE ../src)
+target_link_libraries(ovt_tests_app_pointer_log PRIVATE Qt6::Core Qt6::Gui Qt6::Test ovt::flags ${Catch2_TARGET})
+target_compile_definitions(ovt_tests_app_pointer_log PRIVATE QT_NO_KEYWORDS)
+ovt_set_license(ovt_tests_app_pointer_log "GPL-3.0-or-later")
+_ovt_studio_describe_qt(ovt_tests_app_pointer_log)
+ovt_catch_discover_tests(ovt_tests_app_pointer_log EXTRA_LABELS gui ENVIRONMENT_MODIFICATION
+                         "QT_QPA_PLATFORM=set:offscreen")
+
 # ---- PictureHost (WI-1.405): the item on a real RHI through QQuickRenderControl ---------------------------------
 # Vulkan on Linux needs an X display for Qt's Vulkan instance (the offscreen platform has none), so the test runs
 # under xvfb-run where it exists and skips (Catch2 exit code 4) without a display; macOS renders Metal on the
