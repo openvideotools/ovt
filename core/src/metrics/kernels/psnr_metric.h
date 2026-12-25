@@ -28,8 +28,8 @@ class PluginRegistry;
     const std::string& options_json, uint8_t bit_depth, uint8_t planes,
     std::span<const std::vector<double>* const> frame_values);
 
-// Registers the in-tree kernel metrics (psnr, ssim, ssim_x264, identity, si_ti, pu21_psnr,
-// pu21_ssim) in `registry`.
+// Registers the in-tree kernel metrics (psnr, ssim, ssim_x264, identity, si_ti, pu21_psnr, pu21_ssim,
+// de_itp) in `registry`.
 void register_builtin_kernels(PluginRegistry& registry);
 
 }  // namespace ovt::metrics

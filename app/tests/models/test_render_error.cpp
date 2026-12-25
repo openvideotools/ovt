@@ -62,3 +62,16 @@ TEST_CASE("#1501: no error, a multi-line error and an error without a code", "[f
   CHECK(render_error_view(QStringLiteral("SYN-H265-0007 x"), false).code == QStringLiteral("SYN-H265-0007"));
   CHECK(render_error_view(QStringLiteral("RND-00021 x"), false).code.isEmpty());
 }
+
+// WI-A.408a (SPEC-ASSUMPTION(#1530)): the RND-0080 Warning of an unavailable overlay pass group, as libovt-render logs
+// it.
+TEST_CASE("render_error: RND-0080 names the pass group and keeps the reason", "[fast][gui]") {
+  using ovt::app::overlay_pass_message;
+  CHECK(overlay_pass_message(0, QStringLiteral("overlay texture format r16 is not sampleable")) ==
+        QStringLiteral("RND-0080 overlay pass fill unavailable: overlay texture format r16 is not sampleable"));
+  CHECK(overlay_pass_message(5, QStringLiteral("x")) ==
+        QStringLiteral("RND-0080 overlay pass id buffer unavailable: x"));
+  const RenderErrorView view = render_error_view(overlay_pass_message(1, QStringLiteral("x")), false);
+  CHECK(view.code == QStringLiteral("RND-0080"));
+  CHECK(view.severity == 1);  // a Warning
+}
