@@ -78,6 +78,14 @@ TEST_CASE("test_cache_meta: serialize_meta and parse_meta round-trip, determinis
   "plugins": [ { "plugin_id": "ovt-plugin-de265", "plugin_version": "1.0.0+de265-1.0.15", "plane_stage_mask": 1, "frames": 240 } ],
   "planes_cached": false })";
   CHECK(ovt::cache::parse_meta(example) == m);
+  // #1539 (§6.7.3 I4b): the optional index_revision follows index_complete and round-trips; absent stays unset.
+  CHECK_FALSE(ovt::cache::parse_meta(example).index_revision.has_value());
+  Meta revised = m;
+  revised.index_revision = ovt::cache::kIndexRevision;
+  const std::string revised_text = ovt::cache::serialize_meta(revised);
+  CHECK(revised_text.find("\"index_complete\"") < revised_text.find("\"index_revision\": 1"));
+  CHECK(revised_text.find("\"index_revision\"") < revised_text.find("\"plugins\""));
+  CHECK(ovt::cache::parse_meta(revised_text) == revised);
 }
 
 TEST_CASE("test_cache_meta: parse_meta enforces the schema rules", "[cache][fast]") {
@@ -107,6 +115,13 @@ TEST_CASE("test_cache_meta: parse_meta enforces the schema rules", "[cache][fast
   CHECK(parse_status(with("\"ovt_metrics\"", "\"ovt_other\"")) == OVT_E_CORRUPT);  // required schema missing
   CHECK(parse_status(with("\"frames\": 240", "\"frames\": \"240\"")) == OVT_E_CORRUPT);
   CHECK(parse_status(with("\"index_complete\": true", "\"index_complete\": 1")) == OVT_E_CORRUPT);
+  CHECK(parse_status(with("\"index_complete\": true", "\"index_complete\": true, \"index_revision\": 0")) == OVT_OK);
+  CHECK(parse_status(with("\"index_complete\": true", "\"index_complete\": true, \"index_revision\": -1")) ==
+        OVT_E_CORRUPT);
+  CHECK(parse_status(with("\"index_complete\": true", "\"index_complete\": true, \"index_revision\": \"1\"")) ==
+        OVT_E_CORRUPT);
+  CHECK(parse_status(with("\"index_complete\": true", "\"index_complete\": true, \"index_revision\": 4294967296")) ==
+        OVT_E_CORRUPT);
   CHECK(parse_status(with("\"planes_cached\": false", "\"planes_cached\": false, \"future\": {\"x\": 1}")) == OVT_OK);
   CHECK(parse_status(with("\"plugins\": [", "\"plugins\": [ 7,")) == OVT_E_CORRUPT);
 }

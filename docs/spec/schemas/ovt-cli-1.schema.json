@@ -9530,6 +9530,10 @@
             "bitrate_bps": {
               "$ref": "#/$defs/_Float"
             },
+            "frame_rate_assumed": {
+              "type": "boolean",
+              "const": true
+            },
             "temporal_layers": {
               "type": "integer",
               "minimum": 0

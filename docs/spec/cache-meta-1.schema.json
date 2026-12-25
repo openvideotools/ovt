@@ -25,6 +25,7 @@
     "codec": { "type": "string", "enum": ["H264", "H265", "AV1", "VP9", "H266", "MPEG2", "Unknown"] },
     "frame_count": { "type": "integer", "minimum": 0 },
     "index_complete": { "type": "boolean" },
+    "index_revision": { "type": "integer", "minimum": 0, "description": "the StreamIndex builder revision (ovt::cache::kIndexRevision) that wrote index.fb; absent = 0. An index of a lower revision is rebuilt, and frames/ and planes/ are deleted with it (§6.7.3 I4b, #1539)" },
     "plugins": {
       "type": "array",
       "description": "one entry per analysis plugin whose FrameAnalysis files exist under frames/",

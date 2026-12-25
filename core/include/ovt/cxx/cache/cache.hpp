@@ -88,6 +88,7 @@ enum class InvalidationReason : std::uint8_t {
   Frame,              ///< I5: a frame file does not decompress or verify, names another decode_index or plugin
   Plane,              ///< I6: a plane file has no matching PlaneRef or the wrong size
   OvtVersion,         ///< I7: meta.ovt_version differs from the running version (informational, no action)
+  IndexRevision,      ///< I4b: index.fb was written below kIndexRevision; it, frames/ and planes/ are deleted
 };
 
 /// "I1 source hash", "I2 cache format", ... ("none" for None).
@@ -190,11 +191,13 @@ class Entry {
   void set_source_info(std::string_view name, std::uint64_t size);
 
   /// index.fb. @p stream_index is a StreamIndex FlatBuffer with identifier "OVTI" whose source_hash equals
-  /// source_hash(); meta.codec, meta.frame_count and meta.index_complete follow from it. Throws
+  /// source_hash(); meta.codec, meta.frame_count and meta.index_complete follow from it, and meta.index_revision
+  /// becomes kIndexRevision; an index.fb below that revision goes with frames/ and planes/ (§6.7.3 I4b). Throws
   /// CacheError(OVT_E_INVALID_ARG) for any other buffer.
   void put_index(std::span<const std::uint8_t> stream_index);
-  /// The stored StreamIndex, or std::nullopt when absent. The file was verified when mapped; a corrupt file
-  /// throws CacheError(OVT_E_CORRUPT).
+  /// The stored StreamIndex, or std::nullopt when absent or written below kIndexRevision (§6.7.3 I4b: the
+  /// caller rebuilds it, and put_index() then deletes the stale frames/ and planes/). The file was verified when mapped; a corrupt file throws
+  /// CacheError(OVT_E_CORRUPT).
   [[nodiscard]] std::optional<std::vector<std::uint8_t>> get_index() const;
 
   /// frames/<decode_index 8 digits>.fa.zst (zstd level 3). @p frame_analysis is a FrameAnalysis FlatBuffer

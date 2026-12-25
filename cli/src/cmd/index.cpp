@@ -232,6 +232,7 @@ struct Summary {
   std::map<fb::FrameType, TypeStat> types;   // FrameType order
   std::uint64_t bytes = 0;
   std::optional<double> bitrate_bps;
+  bool frame_rate_assumed = false;  // frame-count base: the rate is model::kAssumedFrameRate (#1539)
   std::uint64_t temporal_layers = 0;
   std::uint64_t max_temporal_id = 0;
   bool fields = false;
@@ -313,8 +314,9 @@ void profile_level(const fb::StreamIndex& idx, Summary& s) {
 
 // Average bit rate over the shown frames' presentation span, when the frames carry a time base. A stream in the
 // frame-count base (1/1 with SYN-GEN-0104) is measured at the assumed rate of chapter 06 §6.2.6 (#1539).
-std::optional<double> bitrate_of(const fb::StreamIndex& idx, std::uint64_t bytes) {
+std::optional<double> bitrate_of(const fb::StreamIndex& idx, std::uint64_t bytes, bool& assumed) {
   const bool counted = model::has_frame_count_base(idx);
+  assumed = false;
   std::int64_t lo = std::numeric_limits<std::int64_t>::max();
   std::int64_t hi = std::numeric_limits<std::int64_t>::min();
   std::uint64_t n = 0;
@@ -324,6 +326,7 @@ std::optional<double> bitrate_of(const fb::StreamIndex& idx, std::uint64_t bytes
       continue;
     }
     tb = model::effective_time_base(counted, f->timebase_num(), f->timebase_den());
+    assumed = assumed || tb.assumed;
     lo = std::min(lo, f->pts());
     hi = std::max(hi, f->pts());
     ++n;
@@ -358,7 +361,7 @@ Summary summarize(const fb::StreamIndex& idx, const std::vector<Gop>& gops) {
         s.size = std::pair{f->crop()->w(), f->crop()->h()};
       }
     }
-    s.bitrate_bps = bitrate_of(idx, s.bytes);
+    s.bitrate_bps = bitrate_of(idx, s.bytes, s.frame_rate_assumed);
   }
   s.temporal_layers = tids.size();
   s.max_temporal_id = tids.empty() ? 0 : *tids.rbegin();
@@ -456,6 +459,11 @@ void write_summary(JsonWriter& w, const Summary& s) {
   if (s.bitrate_bps) {
     w.key("bitrate_bps");
     w.number(*s.bitrate_bps);
+  }
+  // SPEC-ASSUMPTION(#1539): present, and true, only when the rate is assumed; additive to the strict schema.
+  if (s.frame_rate_assumed) {
+    w.key("frame_rate_assumed");
+    w.boolean(true);
   }
   w.key("temporal_layers");
   w.unsigned_integer(s.temporal_layers);
@@ -609,6 +617,14 @@ std::string summary_text(const Summary& s) {
                      si(s.frames == 0 ? 0.0 : static_cast<double>(s.bytes) / static_cast<double>(s.frames), "B"));
   out += fmt::format("temporal layers {}  max temporal_id {}  fields {}  diagnostics {}\n", s.temporal_layers,
                      s.max_temporal_id, s.fields ? "yes" : "no", s.diagnostics);
+  // SPEC-ASSUMPTION(#1539): a stream without timing gets a fourth line naming the assumed rate.
+  if (s.frame_rate_assumed) {
+    out += fmt::format("frame rate {} fps (assumed)", number(model::kAssumedFrameRate.fps()));
+    if (s.bitrate_bps) {
+      out += fmt::format("  bit rate {} (at the assumed rate)", si(*s.bitrate_bps, "bit/s"));
+    }
+    out += "\n";
+  }
   return out;
 }
 

@@ -35,6 +35,7 @@
 #include "output/fb_json.h"
 #include "output/json_writer.h"
 #include "ovt/cache.h"
+#include "ovt/cxx/cache/meta.hpp"
 #include "ovt/io.h"
 #include "ovt_model_generated.h"
 #include "test_env.hpp"
@@ -268,6 +269,57 @@ TEST_CASE("index cache control: --no-cache, --rebuild and --track", "[cli][index
   CHECK(index_json(s, {"--time"}).at("timing").at("cache_hit") == true);
   // A cached index is read for the default track only.
   CHECK(index_json(s, {"--time", "--track", "0"}).at("timing").at("cache_hit") == false);
+}
+
+// #1539 test (e), §6.7.3 I4b (SPEC-ASSUMPTION(#1539)): a cached index written before the builder revision existed
+// (meta.json without index_revision) is rebuilt; its FrameAnalysis files, which carry the old timing, are deleted with
+// it, and the rebuilt index is stamped with the running revision and served from then on.
+TEST_CASE("index #1539: a cached index without index_revision is rebuilt, the frame files go with it",
+          "[cli][index][fast]") {
+  const Scratch s(kAvc, "h264");
+  REQUIRE(index(s, {"-f", "json"}).code == 0);
+  const auto dirs = entries(s.cache);
+  REQUIRE(dirs.size() == 1);
+  const fs::path meta_path = dirs[0] / "meta.json";
+  const auto read_meta = [&] {
+    std::ifstream in(meta_path);
+    return json::parse(in);
+  };
+  json meta = read_meta();
+  CHECK(meta.at("index_revision") == ovt::cache::kIndexRevision);
+  meta.erase("index_revision");
+  {
+    std::ofstream out(meta_path, std::ios::trunc);
+    out << meta.dump(2) << "\n";
+  }
+  const fs::path frame = dirs[0] / "frames" / "00000000.fa.zst";
+  fs::create_directories(frame.parent_path());
+  {
+    std::ofstream out(frame, std::ios::binary);
+    out << "a FrameAnalysis record";
+  }
+
+  CHECK(index_json(s, {"--time"}).at("timing").at("cache_hit") == false);
+  CHECK(read_meta().at("index_revision") == ovt::cache::kIndexRevision);
+  CHECK_FALSE(fs::exists(frame));
+  CHECK(index_json(s, {"--time"}).at("timing").at("cache_hit") == true);
+}
+
+// #1539 test (b) for `ovt index`: a stream without timing reports the assumed rate in JSON and text; a timed one
+// does not.
+TEST_CASE("index #1539: a stream without timing is summarised at the assumed 25 fps", "[cli][index][fast]") {
+  const Scratch untimed(kAv1, "obu");
+  const json summary = index_json(untimed, {"--summary"}, false).at("result").at("summary");
+  CHECK(summary.at("frame_rate_assumed") == true);
+  CHECK(summary.contains("bitrate_bps"));
+  const Result text = index(untimed, {"-f", "text", "--no-cache"}, false);
+  REQUIRE(text.code == 0);
+  CHECK(text.out.find("\nframe rate 25 fps (assumed)  bit rate ") != std::string::npos);
+  CHECK(text.out.ends_with(" (at the assumed rate)\n"));
+
+  const Scratch timed(kHevc, "h265");
+  CHECK_FALSE(index_json(timed, {"--summary"}, false).at("result").at("summary").contains("frame_rate_assumed"));
+  CHECK(index(timed, {"-f", "text"}, false).out.find("assumed") == std::string::npos);
 }
 
 TEST_CASE("index --validate checks the cached index too (exit 5 on an Error finding)", "[cli][index][fast]") {

@@ -169,6 +169,7 @@ TEST_CASE("test_cache: AT1 index and three frames read back byte-identical after
   CHECK(meta.codec == "H265");
   CHECK(meta.frame_count == 3);
   CHECK(meta.index_complete == true);
+  CHECK(meta.index_revision == ovt::cache::kIndexRevision);  // #1539: put_index stamps the builder revision
   CHECK(meta.planes_cached == false);
   REQUIRE(meta.plugins.size() == 1);
   CHECK(meta.plugins[0].plugin_id == "ovt-plugin-mock");
