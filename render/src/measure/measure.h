@@ -143,6 +143,9 @@ class OVT_RENDER_API Measurer {
   [[nodiscard]] pl_tex scope_tex(ScopeKind kind) const;
 
   [[nodiscard]] const std::string& error() const { return error_; }
+  // SPEC-ASSUMPTION(#1530): false after an init() that found a capability missing; unavailable_reason() names it.
+  [[nodiscard]] bool available() const { return available_; }
+  [[nodiscard]] const std::string& unavailable_reason() const { return unavailable_reason_; }
 
  private:
   // One readback in flight: the histogram (offset 0), the band and gamut counters (offset kCountsOffset) and the final
@@ -183,6 +186,7 @@ class OVT_RENDER_API Measurer {
   int renders_since_request_ = 2;  // nothing asked yet
   bool available_ = false;
   std::string error_;
+  std::string unavailable_reason_;  // the capability init() found missing, "" when available
   Measurements last_{};
   ScopeSet scopes_;           // set i belongs to readbacks_[i]
   ScopeConfig scope_config_;  // §10.7.6-§10.7.7 options

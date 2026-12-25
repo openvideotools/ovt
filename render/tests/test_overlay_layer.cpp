@@ -210,7 +210,7 @@ TEST_CASE("render_test_overlay_luts: generated tables and fill palette (§10.5.1
 }
 
 // Acceptance test 1, plus determinism (§10.9.2 item 5).
-TEST_CASE("render_test_overlay_heatmap_qp_viridis golden (§10.5.5)", "[fast][render][vulkan][overlay]") {
+TEST_CASE("render_test_overlay_heatmap_qp_viridis golden (§10.5.5)", "[fast][render][vulkan][gles][golden][overlay]") {
   const OwnedPicture pic = grey_picture();
   auto surface = surface_or_skip(kW, kH);
   surface->set_frame(pic.pic);
@@ -235,12 +235,40 @@ TEST_CASE("render_test_overlay_heatmap_qp_viridis golden (§10.5.5)", "[fast][re
   const auto hot = rgb_at(first, (hx * 4) + 1, (hy * 4) + 1);
   CHECK(hot[0] > hot[2]);
   CHECK(hot[1] > hot[2]);
+  // WI-A.408a AT1 (D's ruling on #1530): the heatmap's minimum (QP 0), one level above it (QP 1) and its maximum
+  // (QP 51) match the golden in every such cell, with no share of the 0.1 % budget: the R16 (Vulkan) and R16UI (GL)
+  // values must quantise to the same LUT entry.
+  const std::optional<RgbImage> golden =
+      ovt::render::test::read_png(std::string(OVT_RENDER_GOLDEN_DIR) + "/heatmap_qp_viridis.png");
+  REQUIRE(golden.has_value());
+  const RgbImage& want = golden.value();  // NOLINT(bugprone-unchecked-optional-access): REQUIRE above
+  int edge_cells = 0;
+  for (uint32_t cy = 0; cy < 64; ++cy) {
+    for (uint32_t cx = 0; cx < 80; ++cx) {
+      const int qp = ovt::render::test::expected_qp(cx, cy);
+      if (qp != 0 && qp != 1 && qp != 51) {
+        continue;
+      }
+      const int x = (static_cast<int>(cx) * 4) + 2;
+      const int y = (static_cast<int>(cy) * 4) + 2;
+      const auto got = rgb_at(first, x, y);
+      const size_t g = ((static_cast<size_t>(y) * static_cast<size_t>(want.width)) + static_cast<size_t>(x)) * 3;
+      for (size_t c = 0; c < 3; ++c) {
+        INFO("cell (" << cx << ", " << cy << ") QP " << qp << " channel " << c);
+        CHECK(std::abs(got.at(c) - int{want.rgb.at(g + c)}) <= 2);
+      }
+      ++edge_cells;
+    }
+  }
+  CHECK(edge_cells > 100);
+
   // Heatmap off again: the same surface draws the plain picture.
   cfg.layers = 0;
   CHECK(render_with(*surface, &cfg, view).bytes == plain.bytes);
 }
 
-TEST_CASE("render_test_overlay fill and hatch passes (§10.5.2, §10.5.6)", "[fast][render][vulkan][overlay]") {
+TEST_CASE("render_test_overlay fill and hatch passes (§10.5.2, §10.5.6)",
+          "[fast][render][vulkan][gles][golden][overlay]") {
   const OwnedPicture pic = grey_picture();
   auto surface = surface_or_skip(kW, kH);
   surface->set_frame(pic.pic);
