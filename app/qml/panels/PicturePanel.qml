@@ -635,6 +635,11 @@ Rectangle {
             }
             onExited: controller.leave()
             onDoubleClicked: function (mouse) {
+                if (touchGestures.partOfMultiTouch()) {
+                    if (Platform.isDebugBuild)
+                        console.log("OVT: picture double-click after a two-finger gesture ignored")
+                    return
+                }
                 if (!(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
                     controller.fitToView()
             }

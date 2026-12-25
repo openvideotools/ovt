@@ -7,7 +7,9 @@
 // one of OVT_OK, OVT_E_INVALID_ARG and OVT_E_CORRUPT (no exception reaches the ABI, no OVT_E_INTERNAL); a failed
 // call leaves the out-buffer zeroed; a validate call that returns OVT_OK hands back a DiagnosticList that
 // verifies with identifier "OVTD"; an accepted import exports again and re-imports to the same bytes; a buffer
-// ovt_fb_structural_diff (WI-1.507b) accepts has no difference with itself.
+// ovt_fb_structural_diff (WI-1.507b) accepts has no difference with itself. The roots are FrameAnalysis, StreamIndex,
+// MetricsReport, ContainerRoot and (WI-2.521d) VerifyReport, the record ovt_verify_frame() / ovt_verify_report() hand
+// out.
 
 #include <flatbuffers/flatbuffers.h>
 
@@ -47,16 +49,20 @@ void require_list(const ovt_Buffer& out) {
   require(flatbuffers::GetRoot<ovt::fb::DiagnosticList>(out.data)->diagnostics() != nullptr);
 }
 
+// WI-2.521d: the VerifyReport out buffer of ovt_verify_frame() / ovt_verify_report() (chapter 12 §12.3.10) joins the
+// roots the JSON wrappers and the structural diff are driven over.
 const char* root_of(std::uint8_t selector) {
-  switch (selector % 4) {
+  switch (selector % 5) {
     case 0:
       return "FrameAnalysis";
     case 1:
       return "StreamIndex";
     case 2:
       return "ovt.fb.MetricsReport";
-    default:
+    case 3:
       return "ContainerRoot";
+    default:
+      return "ovt.fb.VerifyReport";
   }
 }
 

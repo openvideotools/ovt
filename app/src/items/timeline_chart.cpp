@@ -3,11 +3,13 @@
 
 #include "items/timeline_chart.h"
 
+#include <QGuiApplication>
 #include <QHoverEvent>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QSGGeometryNode>
 #include <QSGVertexColorMaterial>
+#include <QStyleHints>
 #include <QWheelEvent>
 
 #include <algorithm>
@@ -352,6 +354,8 @@ void TimelineChart::set_multi_touch(bool on) {
   multi_touch_ = on;
   if (on) {
     cancel_press();  // the second finger landed: the first finger's press is part of a pinch or a two-finger drag
+  } else {
+    multi_touch_ended_.start();
   }
   Q_EMIT multiTouchChanged();
 }
@@ -418,8 +422,19 @@ void TimelineChart::mouseUngrabEvent() {
 }
 
 void TimelineChart::mouseDoubleClickEvent(QMouseEvent* event) {
-  fit();
   event->accept();
+  // A two-finger gesture's first finger, then a new press soon after (a drag straight after a pinch), arrive as a
+  // synthesized double-click. That is no double-tap: fitting there threw the zoom away (WI-A.453b, reviewer R1).
+  const bool after_gesture =
+      multi_touch_ || (multi_touch_ended_.isValid() &&
+                       multi_touch_ended_.elapsed() <= QGuiApplication::styleHints()->mouseDoubleClickInterval());
+  if (after_gesture) {
+    Q_EMIT doubleClickIgnored();
+    return;
+  }
+  // SPEC-ASSUMPTION(#1572): a double-click fits, as §11.3.1 says (§11.4.4's table says "Navigate" for the Timeline).
+  fit();
+  Q_EMIT fitted(QStringLiteral("double-click"));
 }
 
 void TimelineChart::wheelEvent(QWheelEvent* event) {

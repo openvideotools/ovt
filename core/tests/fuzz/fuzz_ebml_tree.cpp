@@ -107,6 +107,26 @@ void check_model(const ovt::io::RandomAccessFile& file, const ebml::WalkResult& 
   }
 }
 
+// Attaches the decoded CodecPrivate records and checks that each one lies inside the payload of its element.
+void check_attach(const ovt::io::RandomAccessFile& file, ebml::WalkResult& walk) {
+  const ovt::jobs::Cancel cancel;
+  ebml::MatroskaModel model = ebml::build_matroska_model(file, walk, cancel);
+  ebml::attach_codec_private(walk, model);
+  const auto inside = [&](const auto& self, const ovt::fb::BoxNodeT& n) -> void {  // NOLINT(misc-no-recursion)
+    for (const auto& c : n.children) {
+      if (n.description == "CodecPrivate" || n.description == "BlockAddIDExtraData") {
+        require(n.file_span != nullptr && c->file_span != nullptr);
+        require(c->file_span->offset() >= n.file_span->offset() + n.header_length);
+        require(c->file_span->offset() + c->file_span->length() <= n.file_span->offset() + n.file_span->length());
+      }
+      self(self, *c);
+    }
+  };
+  for (const auto& n : walk.top_level) {
+    inside(inside, *n);
+  }
+}
+
 // The reader (WI-4.202e): the tree, every track's views and the expansion of every Cluster, twice (determinism).
 void check_reader(const ovt::io::RandomAccessFile& file) {
   ovt_status why = OVT_OK;
@@ -182,6 +202,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
     fbb.Finish(ovt::fb::ContainerTree::Pack(fbb, &tree));
     flatbuffers::Verifier verifier(fbb.GetBufferPointer(), fbb.GetSize());
     require(verifier.VerifyBuffer<ovt::fb::ContainerTree>(nullptr));
+
+    check_attach(file, a);  // last: it adds ISOBMFF-style nodes the EBML checks above do not expect
   } catch (...) {
     std::abort();
   }
