@@ -6,7 +6,9 @@
 
 #include <catch2/catch_test_macros.hpp>
 
+#include <algorithm>
 #include <array>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -153,6 +155,8 @@ struct HeadlessLog {
   std::vector<Encoding> configured;
   std::vector<int> widths;
   float headroom = 0.0F;
+  int natural_width = 0;  // natural_extent() of the output when > 0 (#1560); none otherwise
+  int natural_height = 0;
 };
 HeadlessLog g_log;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables): the provider is a plain function
 
@@ -179,6 +183,11 @@ class HeadlessOutput final : public ovt::render::detail::NativeOutput {
   }
   void set_content_metadata(const struct pl_hdr_metadata& /*hdr*/) override {}  // test_hint.cpp records it
   [[nodiscard]] float polled_headroom() const override { return g_log.headroom; }
+  [[nodiscard]] bool natural_extent(int& width, int& height) const override {
+    width = g_log.natural_width;
+    height = g_log.natural_height;
+    return width > 0;
+  }
 };
 
 std::unique_ptr<ovt::render::detail::NativeOutput> create_headless(const DisplayTarget& /*target*/,
@@ -262,6 +271,76 @@ TEST_CASE("render_test_native: HDR on a headless surface gets its pair, or RND-0
   CHECK(surface->resize(48, 32));
   CHECK(g_log.widths.back() == 48);
   surface->render(ViewState{});
+}
+
+// Collects the duration of every wait for pending presents while it lives (#1560).
+struct PresentWaits {
+  std::vector<double> ms;
+  PresentWaits() { ovt::render::detail::set_present_wait_log_for_tests(&ms); }
+  PresentWaits(const PresentWaits&) = delete;
+  PresentWaits& operator=(const PresentWaits&) = delete;
+  PresentWaits(PresentWaits&&) = delete;
+  PresentWaits& operator=(PresentWaits&&) = delete;
+  ~PresentWaits() { ovt::render::detail::set_present_wait_log_for_tests(nullptr); }
+};
+
+TEST_CASE("render_test_native: a resize after a present waits for the pending present (#1560)",
+          "[fast][render][vulkan]") {
+  // Each resize after a present retires a swapchain whose present may still be pending; on MoltenVK its scheduled
+  // handler then dereferenced the destroyed swapchain (SIGSEGV on Metal's notification queue). Many cycles make the
+  // race likely without the wait, as a window-edge drag does (one resize per frame).
+  const HeadlessProvider seam;
+  auto surface = native_or_skip(headless_target(Encoding::Pq10, true));
+  PresentWaits waits;
+  constexpr int kCycles = 48;
+  for (int i = 0; i < kCycles; ++i) {
+    surface->render(ViewState{});
+    REQUIRE(surface->resize(i % 2 == 0 ? 48 : 64, 32));
+    REQUIRE(g_log.widths.back() == (i % 2 == 0 ? 48 : 64));
+  }
+  surface->render(ViewState{});
+  const std::string err = surface->last_error();
+  CHECK((err.empty() || err.rfind("RND-0040", 0) == 0));  // Mesa's headless WSI: sRGB only (test above)
+  // Every resize followed a present, so each one waited once.
+  REQUIRE(waits.ms.size() == static_cast<size_t>(kCycles));
+  std::vector<double> sorted = waits.ms;
+  // The render above presented again, so the next resize waits; a second one before the next present does not.
+  CHECK(surface->resize(48, 32));
+  CHECK(waits.ms.size() == static_cast<size_t>(kCycles) + 1);
+  CHECK(surface->resize(64, 32));
+  CHECK(waits.ms.size() == static_cast<size_t>(kCycles) + 1);
+  std::sort(sorted.begin(), sorted.end());
+  // The cost of the wait during a drag, for the record (#1560): one line on stdout.
+  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+  std::printf("present wait over %d resizes: median %.3f ms, max %.3f ms\n", kCycles, sorted[sorted.size() / 2],
+              sorted.back());
+}
+
+TEST_CASE("render_test_native: a natural extent ahead of resize() waits before the next frame (#1560)",
+          "[fast][render][vulkan]") {
+  // A window-edge drag changes the layer's bounds before the host calls resize(): MoltenVK then reports
+  // VK_SUBOPTIMAL_KHR and libplacebo recreates the swapchain inside pl_swapchain_start_frame(). A headless surface is
+  // never suboptimal, so this checks the guard (one wait per presented frame while the sizes differ), not the
+  // recreation itself.
+  const HeadlessProvider seam;
+  auto surface = native_or_skip(headless_target(Encoding::Srgb8, false));
+  PresentWaits waits;
+  g_log.natural_width = 64;  // the configured size: no wait
+  g_log.natural_height = 32;
+  surface->render(ViewState{});
+  surface->render(ViewState{});
+  CHECK(waits.ms.empty());
+  g_log.natural_width = 80;  // the window grew; resize() has not come yet
+  surface->render(ViewState{});
+  CHECK(waits.ms.size() == 1);
+  surface->render(ViewState{});
+  CHECK(waits.ms.size() == 2);
+  REQUIRE(surface->resize(80, 32));  // the host catches up: the resize waits for the last present
+  CHECK(waits.ms.size() == 3);
+  surface->render(ViewState{});
+  surface->render(ViewState{});
+  CHECK(waits.ms.size() == 3);
+  CHECK(std::string(surface->last_error()).empty());
 }
 
 TEST_CASE("render_test_native: retarget() between EMBEDDED and NATIVE keeps the uploaded picture (§10.2.7)",
