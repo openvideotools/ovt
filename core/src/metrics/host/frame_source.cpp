@@ -26,6 +26,7 @@ class RawFrameSource final : public FrameSource {
   RawFrameSource(std::unique_ptr<io::RandomAccessFile> file, std::unique_ptr<container::raw::RawFrames> frames)
       : file_(std::move(file)), frames_(std::move(frames)) {
     const auto& r = frames_->info();
+    info_.kind = r.y4m ? InputKind::Y4m : InputKind::Raw;
     info_.width = r.width;
     info_.height = r.height;
     info_.fps_num = r.fps_num;

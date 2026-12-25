@@ -28,10 +28,14 @@
 #include <shared_mutex>
 #include <vector>
 
+#include "models/diagnostics_model.h"
+#include "models/encryption_model.h"
 #include "models/field_table_model.h"
 #include "models/fragment_model.h"
+#include "models/hdr_metadata_model.h"
 #include "models/hex_model.h"
 #include "models/jobs_model.h"
+#include "models/sample_table_model.h"
 #include "models/selection_model.h"
 #include "ovt/container.h"
 #include "ovt/status.h"
@@ -57,6 +61,20 @@ class ContainerSource {
   virtual ovt_status expand(std::uint64_t box_offset) = 0;
   // The FragmentTimeline FlatBuffer of one track (ovt_container_fragments); empty when there is none.
   [[nodiscard]] virtual std::vector<std::uint8_t> fragments(int /*track_index*/) { return {}; }
+  // The SampleTable FlatBuffer of one track, every sample (ovt_container_sample_table); empty when there is none.
+  [[nodiscard]] virtual std::vector<std::uint8_t> samples(int /*track_index*/) { return {}; }
+  // The EncryptionInfo FlatBuffer of one track, track-level summary only (ovt_container_encryption).
+  [[nodiscard]] virtual std::vector<std::uint8_t> encryption(int /*track_index*/) { return {}; }
+  // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata).
+  [[nodiscard]] virtual std::vector<std::uint8_t> hdr(int /*track_index*/) { return {}; }
+  // File bytes (Export box bytes); returns how many were read.
+  [[nodiscard]] virtual std::size_t read(std::uint64_t /*offset*/, std::uint8_t* /*dst*/, std::size_t /*len*/) const {
+    return 0;
+  }
+  // Validate (WI-1.460f): the DiagnosticList of ovt_container_validate in `out`, or its failure status; then
+  // expand_all decodes every box, so that the tree carries every finding the decoders raise.
+  virtual ovt_status validate(std::vector<std::uint8_t>& /*out*/) { return OVT_E_UNSUPPORTED; }
+  virtual ovt_status expand_all() { return OVT_E_UNSUPPORTED; }
 };
 
 // The one guard over a session's ovt_Container (§12.3.1 rule 4; #1268 review). The core serialises its own calls, but
@@ -69,6 +87,11 @@ class ContainerGuard final : public ContainerSource, public ByteSource {
   [[nodiscard]] std::vector<std::uint8_t> tree() override;
   ovt_status expand(std::uint64_t box_offset) override;
   [[nodiscard]] std::vector<std::uint8_t> fragments(int track_index) override;
+  [[nodiscard]] std::vector<std::uint8_t> samples(int track_index) override;
+  [[nodiscard]] std::vector<std::uint8_t> encryption(int track_index) override;
+  [[nodiscard]] std::vector<std::uint8_t> hdr(int track_index) override;
+  ovt_status validate(std::vector<std::uint8_t>& out) override;
+  ovt_status expand_all() override;
   [[nodiscard]] std::uint64_t size() const override;
   [[nodiscard]] std::size_t read(std::uint64_t offset, std::uint8_t* dst, std::size_t len) const override;
   // For another caller of ovt_container_tree (File ▸ Export ▸ Container as JSON): hold this while copying the buffer.
@@ -118,6 +141,15 @@ class ContainerTreeModel : public QAbstractItemModel {
   // The Tracks and Fragments tabs (WI-1.460c).
   Q_PROPERTY(ovt::app::TrackTableModel* tracks READ tracks CONSTANT)
   Q_PROPERTY(ovt::app::FragmentModel* fragments READ fragments CONSTANT)
+  Q_PROPERTY(ovt::app::SampleTableModel* samples READ samples CONSTANT)  // WI-1.460e
+  // The Encryption and HDR tabs (WI-1.460d). The HDR tab shows the HDR panel's own table for the chosen track.
+  Q_PROPERTY(ovt::app::EncryptionModel* encryption READ encryption CONSTANT)
+  Q_PROPERTY(ovt::app::HdrMetadataModel* hdr READ hdr CONSTANT)
+  Q_PROPERTY(int hdrTrack READ hdr_track NOTIFY hdrLoaded)
+  Q_PROPERTY(bool hdrLoading READ hdr_loading NOTIFY hdrLoaded)
+  // Validate's findings go to this Diagnostics model (the application's), under the source "<file id>/container".
+  Q_PROPERTY(ovt::app::DiagnosticsModel* diagnostics READ diagnostics WRITE set_diagnostics NOTIFY diagnosticsChanged)
+  Q_PROPERTY(bool busy READ busy NOTIFY busyChanged)  // an export or a validation is running
 
  public:
   enum Column : int { ColName = 0, ColOffset, ColSize, ColVersionFlags, ColSummary, ColDiagnostics, ColumnCount };
@@ -163,6 +195,14 @@ class ContainerTreeModel : public QAbstractItemModel {
   [[nodiscard]] FieldTableModel* fields() const { return fields_; }
   [[nodiscard]] TrackTableModel* tracks() const { return tracks_; }
   [[nodiscard]] FragmentModel* fragments() const { return fragments_; }
+  [[nodiscard]] SampleTableModel* samples() const { return samples_; }
+  [[nodiscard]] EncryptionModel* encryption() const { return encryption_; }
+  [[nodiscard]] HdrMetadataModel* hdr() const { return hdr_; }
+  [[nodiscard]] int hdr_track() const { return hdr_track_; }
+  [[nodiscard]] bool hdr_loading() const { return hdr_loading_; }
+  [[nodiscard]] DiagnosticsModel* diagnostics() const { return diagnostics_.data(); }
+  void set_diagnostics(DiagnosticsModel* diagnostics);
+  [[nodiscard]] bool busy() const { return busy_ > 0; }
 
   // QAbstractItemModel
   [[nodiscard]] QModelIndex index(int row, int column, const QModelIndex& parent = QModelIndex()) const override;
@@ -188,8 +228,33 @@ class ContainerTreeModel : public QAbstractItemModel {
   Q_INVOKABLE void showPayloadInHex(const QString& origin = QStringLiteral("container"));
   // Loads the Fragments tab for track `track_index` (ovt_container_fragments, in a job of the session).
   Q_INVOKABLE void loadFragments(int track_index);
+  // Loads the Samples tab for track `track_index` (ovt_container_sample_table, in a job of the session).
+  Q_INVOKABLE void loadSamples(int track_index);
+  // A Samples row click: the sample of the selection's track becomes the selected sample (Hex, Unit list); a sample
+  // of another track selects its bytes.
+  Q_INVOKABLE void selectSample(int track_index, int sample_index, const QString& origin = QStringLiteral("container"));
   // Makes the loaded box starting at `offset` current and selects its bytes (a Tracks or Fragments row click).
   Q_INVOKABLE bool selectBoxAt(qulonglong offset, const QString& origin = QStringLiteral("container"));
+  // The Encryption and HDR tabs for track `track_index`, each in a job of the session (WI-1.460d).
+  Q_INVOKABLE void loadEncryption(int track_index);
+  Q_INVOKABLE void loadHdr(int track_index);
+  // Box search (§11.3.7): the next loaded box after the current one, in tree order and wrapping, whose fourcc or one of
+  // whose field names contains `text` (case-insensitive) becomes current; a field match also selects that field.
+  // False, and nothing changes, when no loaded box matches.
+  Q_INVOKABLE bool findNext(const QString& text, const QString& origin = QStringLiteral("container"));
+
+  // The context menu (§11.3.7; WI-1.460f). The box as JSON: fourcc, offset, size, version/flags, fields (name, value,
+  // bit span) and the box's diagnostics; children are listed by fourcc only (a big tree is File ▸ Export's job).
+  [[nodiscard]] Q_INVOKABLE QString boxJson(const QModelIndex& index) const;
+  Q_INVOKABLE void copyBoxJson(const QModelIndex& index) const;
+  [[nodiscard]] Q_INVOKABLE bool fileExists(const QString& path) const;
+  // Writes the box's bytes (header included) to `path` in a job: a temporary file, then a rename (QSaveFile), so the
+  // target is either the old file or the whole box. False, and nothing is written, when `path` exists and `replace` is
+  // false, or when a job is already running; exportFinished reports the result.
+  Q_INVOKABLE bool exportBoxBytes(const QModelIndex& index, const QString& path, bool replace = false);
+  // Runs the chapter 8 checks in a job and replaces this file's container findings in Diagnostics: the
+  // ovt_container_validate DiagnosticList where the core has it, and every finding on the fully expanded box tree.
+  Q_INVOKABLE bool validate();
 
  Q_SIGNALS:
   void sessionsChanged();
@@ -199,6 +264,12 @@ class ContainerTreeModel : public QAbstractItemModel {
   void currentChanged();
   // The children of an expanded box are in the model: the view opens `index` now.
   void expanded(const QModelIndex& index);
+  void hdrLoaded();
+  void diagnosticsChanged();
+  void busyChanged();
+  void exportFinished(bool ok, const QString& path, const QString& message);
+  // `findings`: how many entries Validate put into Diagnostics.
+  void validated(int findings);
 
  private:
   struct Node {
@@ -212,6 +283,7 @@ class ContainerTreeModel : public QAbstractItemModel {
 
   void on_active_changed();
   void on_selection_changed(int mask);
+  void load_track_totals();
   // The loaded boxes and the current box to the session, for the Hex panel's bands and Box scope.
   void publish_boxes();
   void run(const QString& name, std::function<void()> body, std::function<void()> done);
@@ -246,9 +318,17 @@ class ContainerTreeModel : public QAbstractItemModel {
   int current_ = -1;
   QString state_ = QStringLiteral("none");
   QString error_;
-  FieldTableModel* fields_;   // child
-  TrackTableModel* tracks_;   // child
-  FragmentModel* fragments_;  // child
+  FieldTableModel* fields_;        // child
+  TrackTableModel* tracks_;        // child
+  FragmentModel* fragments_;       // child
+  SampleTableModel* samples_;      // child
+  bool totals_requested_ = false;  // the Tracks tab's fragment totals (#1466) are asked once per source
+  EncryptionModel* encryption_;    // child
+  HdrMetadataModel* hdr_;          // child
+  int hdr_track_ = -1;
+  bool hdr_loading_ = false;
+  QPointer<DiagnosticsModel> diagnostics_;
+  int busy_ = 0;
 };
 
 }  // namespace ovt::app

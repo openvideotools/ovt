@@ -103,6 +103,12 @@ void read(const QByteArray& name, std::function<void(const QVariant&)> done) {
   });
 }
 
+void runOnQtThread(std::function<void()> call) {
+  if (call) {
+    queue(std::move(call));
+  }
+}
+
 bool onGuiThread() {
   const QCoreApplication* app = QCoreApplication::instance();
   return app != nullptr && QThread::currentThread() == app->thread();

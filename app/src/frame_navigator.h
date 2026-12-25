@@ -81,6 +81,7 @@ class FrameNavigator : public QObject {
   void on_active_changed();
   void select(int decode_index);
   void sync_order();
+  void select_first_frame_if_none();
   [[nodiscard]] bool can_move(const char* action_id) const;
 
   QPointer<StreamSessions> sessions_;

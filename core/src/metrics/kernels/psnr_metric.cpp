@@ -19,7 +19,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <exception>
@@ -28,6 +27,7 @@
 #include <new>
 #include <nlohmann/json.hpp>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -46,7 +46,8 @@ namespace ovt::metrics {
 
 namespace {
 
-std::atomic<MapSink*> g_map_sink{nullptr};
+// Per thread (#1457): a process-wide sink would mix the maps of two jobs that score at once.
+thread_local MapSink* t_map_sink = nullptr;
 
 constexpr std::array<std::string_view, 3> kComponentNames = {"y", "u", "v"};
 constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
@@ -162,11 +163,11 @@ double psnr_from_mse(double mse, double peak, double psnr_max) {
 }  // namespace
 
 void set_map_sink(MapSink* sink) noexcept {
-  g_map_sink.store(sink, std::memory_order_release);
+  t_map_sink = sink;
 }
 
 MapSink* map_sink() noexcept {
-  return g_map_sink.load(std::memory_order_acquire);
+  return t_map_sink;
 }
 
 }  // namespace ovt::metrics
@@ -403,6 +404,28 @@ ovt_status psnr_score(ovt_Metric* m, const ovt_MetricPlanes* ref, const ovt_Metr
   }
 }
 
+// [apsnr_y, apsnr_u, apsnr_v, apsnr_jvet] from the per-plane sums of the per-frame MSE over `frames` frames (§9.4.2).
+std::vector<double> sequence_values(const Options& opt, uint32_t bit_depth, uint8_t planes,
+                                    const std::array<double, 3>& mse_sum, uint64_t frames) {
+  const auto peak = static_cast<double>((uint64_t{1} << bit_depth) - 1);
+  const double psnr_max = psnr_max_for(opt, bit_depth);
+  std::array<double, 3> apsnr = {kNaN, kNaN, kNaN};
+  for (uint8_t p = 0; p < planes; ++p) {
+    if (opt.planes[p]) {
+      apsnr[p] = psnr_from_mse(mse_sum[p] / static_cast<double>(frames), peak, psnr_max);
+    }
+  }
+  double jvet = kNaN;
+  bool all = opt.planes[0];
+  if (planes == 3) {
+    all = all && opt.planes[1] && opt.planes[2];
+    jvet = all ? ((6.0 * apsnr[0]) + apsnr[1] + apsnr[2]) / 8.0 : kNaN;
+  } else {
+    jvet = apsnr[0];
+  }
+  return {apsnr[0], apsnr[1], apsnr[2], jvet};
+}
+
 ovt_status psnr_finish(ovt_Metric* m, ovt_Buffer* out) noexcept {
   if (m == nullptr || out == nullptr) {
     return OVT_E_INVALID_ARG;
@@ -412,26 +435,10 @@ ovt_status psnr_finish(ovt_Metric* m, ovt_Buffer* out) noexcept {
     return OVT_OK;  // nothing scored, no sequence score
   }
   try {
-    const auto peak = static_cast<double>((uint64_t{1} << m->bit_depth) - 1);
-    const double psnr_max = psnr_max_for(m->options, m->bit_depth);
-    std::array<double, 3> apsnr = {kNaN, kNaN, kNaN};
-    for (uint8_t p = 0; p < m->planes; ++p) {
-      if (m->options.planes[p]) {
-        apsnr[p] = psnr_from_mse(m->mse_sum[p] / static_cast<double>(m->frames), peak, psnr_max);
-      }
-    }
-    double jvet = kNaN;
-    bool all = m->options.planes[0];
-    if (m->planes == 3) {
-      all = all && m->options.planes[1] && m->options.planes[2];
-      jvet = all ? ((6.0 * apsnr[0]) + apsnr[1] + apsnr[2]) / 8.0 : kNaN;
-    } else {
-      jvet = apsnr[0];
-    }
     auto fbb = std::make_unique<flatbuffers::FlatBufferBuilder>(256);
-    const ovt::fb::FrameId fid(-1, -1);  // a sequence-level score belongs to no frame
-    const auto values = fbb->CreateVector(std::vector<double>{apsnr[0], apsnr[1], apsnr[2], jvet});
-    fbb->Finish(ovt::fb::CreateFrameScore(*fbb, &fid, values));
+    // A sequence-level score belongs to no frame: `frame` is left out (§9.2.2 rule 3, #1394 point 2).
+    const auto values = fbb->CreateVector(sequence_values(m->options, m->bit_depth, m->planes, m->mse_sum, m->frames));
+    fbb->Finish(ovt::fb::CreateFrameScore(*fbb, nullptr, values));
     m->last = std::move(fbb);
     *out = ovt_Buffer{m->last->GetBufferPointer(), m->last->GetSize()};
     return OVT_OK;
@@ -446,6 +453,29 @@ const ovt_MetricApi kPsnrApi = {
     sizeof(ovt_MetricApi), OVT_METRIC_ABI_VERSION, psnr_descriptor, psnr_create, psnr_destroy, psnr_score, psnr_finish};
 
 }  // namespace
+
+std::optional<std::vector<double>> psnr_sequence(const std::string& options_json, uint8_t bit_depth, uint8_t planes,
+                                                 std::span<const std::vector<double>* const> frame_values) {
+  Options opt;
+  if (frame_values.empty() || planes == 0 || !parse_options(options_json.c_str(), opt)) {
+    return std::nullopt;
+  }
+  // SPEC-ASSUMPTION(#1394) rulings (a) and (b): the kernel exposes the per-frame MSE as a double, so the sums are
+  // plain left-to-right double additions in pair order, exactly psnr_score()'s accumulation; the three plane means
+  // are combined first and psnr_max and the JVET weighting applied once.
+  std::array<double, 3> mse_sum = {0.0, 0.0, 0.0};
+  for (const std::vector<double>* v : frame_values) {
+    if (v == nullptr || v->size() < 8) {
+      return std::nullopt;
+    }
+    for (uint8_t p = 0; p < planes; ++p) {
+      if (opt.planes[p]) {
+        mse_sum[p] += (*v)[5 + p];
+      }
+    }
+  }
+  return sequence_values(opt, bit_depth, planes, mse_sum, frame_values.size());
+}
 
 const ovt_MetricApi* psnr_metric_api() noexcept {
   return &kPsnrApi;

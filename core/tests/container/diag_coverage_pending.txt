@@ -5,48 +5,6 @@
 # A comment line opens a section. A section named after a test file lists codes that test emits; the codes of
 # "no emitter yet" are raised nowhere in core/src, as DiagCode::CNT_x or "CNT-x" (diag_coverage_test.cpp checks both, #1318).
 
-# ISOBMFF reader: broken file still to add (WI-1.224 part c)
-CNT-0005
-CNT-0007
-CNT-3010
-CNT-6001
-CNT-6003
-CNT-6004
-CNT-6009
-CNT-6014
-CNT-6002
-CNT-6006
-CNT-6007
-CNT-6008
-CNT-6015
-CNT-6010
-CNT-5001
-CNT-5003
-CNT-5004
-CNT-5005
-CNT-5006
-CNT-5007
-CNT-5008
-CNT-5010
-CNT-5011
-CNT-5012
-CNT-5021
-CNT-5022
-CNT-7040
-CNT-7041
-CNT-8011
-CNT-8012
-CNT-8013
-CNT-8014
-CNT-8001
-CNT-8002
-CNT-8003
-CNT-8004
-CNT-8005
-CNT-7004
-CNT-7008
-CNT-7009
-
 # container_stream_test.cpp (WI-1.131)
 CNT-0001
 
@@ -56,24 +14,20 @@ CNT-0902
 CNT-0903
 CNT-0904
 
+# brands_test.cpp (WI-1.222b): Deep-level sample checks, asserted at Deep there; this harness runs Standard
+CNT-7004
+CNT-7008
+CNT-7009
+
+# lazy_test.cpp (WI-1.204): a header-only moof of the lazy walk, a state that the complete walk never reaches
+CNT-0007
+
 # unit_split_test.cpp (WI-1.231)
 CNT-9001
 CNT-9002
 CNT-9003
 
 # no emitter yet (WI-1.224e): registry rows without a check; each line leaves with its emitter
-CNT-0040
-CNT-1004
-CNT-1031
-CNT-1033
-CNT-1034
-CNT-1035
-CNT-2032
-CNT-2033
-CNT-6011
-CNT-6012
-CNT-6013
-CNT-OBU-0002
 
 # ivf_test.cpp (WI-1.225)
 CNT-IVF-0001
@@ -89,6 +43,7 @@ CNT-ESB-0005
 
 # obu_test.cpp (WI-1.227)
 CNT-OBU-0001
+CNT-OBU-0002
 CNT-OBU-0003
 CNT-OBU-0004
 
@@ -115,6 +70,10 @@ CNT-Y4M-0003
 # rawyuv_test.cpp (WI-1.229)
 CNT-RAW-0001
 CNT-RAW-0002
+
+# test_metric_job_run.cpp (WI-3.321b)
+CNT-RAW-0003
+CNT-RAW-0004
 
 # mpd_test.cpp (WI-4.x DASH manifests)
 CNT-DASH-0001

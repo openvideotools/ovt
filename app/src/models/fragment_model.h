@@ -14,16 +14,22 @@
 #include <QString>
 
 #include <cstdint>
+#include <map>
 #include <memory>
+#include <optional>
 #include <vector>
 
+#include "models/sample_table_model.h"
 #include "ovt_container_generated.h"
 
 namespace ovt::app {
 
 struct ContainerTreeSnapshot;
 
-// Tracks tab: one row per TrackInfo.
+// Tracks tab: one row per TrackInfo. For a fragmented track (#1466) Samples, Duration and Bitrate count every sample,
+// moov and fragments, once ContainerTreeModel has summed the track's SampleTable (setTotals); until then they show the
+// moov part as a lower bound ("≥"), or mehd's declared duration. The summed duration wins over mehd, whose
+// disagreement shows in the Duration cell's tooltip.
 class TrackTableModel : public QAbstractTableModel {
   Q_OBJECT
   QML_ELEMENT
@@ -47,8 +53,10 @@ class TrackTableModel : public QAbstractTableModel {
   Q_ENUM(Role)
 
   explicit TrackTableModel(QObject* parent = nullptr) : QAbstractTableModel(parent) {}
-  // The tracks of this tree (nullptr clears); the snapshot is kept alive.
+  // The tracks of this tree (nullptr clears, totals too); the snapshot is kept alive.
   void setTree(std::shared_ptr<const ContainerTreeSnapshot> snapshot);
+  // The sums over every sample of track `track_index` (TrackInfo.index).
+  void setTotals(int track_index, const SampleTotals& totals);
 
   [[nodiscard]] int rowCount(const QModelIndex& parent = QModelIndex()) const override;
   [[nodiscard]] int columnCount(const QModelIndex& parent = QModelIndex()) const override;
@@ -59,7 +67,11 @@ class TrackTableModel : public QAbstractTableModel {
 
  private:
   [[nodiscard]] const fb::TrackInfo* track(int row) const;
+  [[nodiscard]] QVariant fragmented_cell(const fb::TrackInfo& t, int column, int role) const;
+  // mehd.fragment_duration in the movie timescale, when the tree has decoded moov/mvex/mehd.
+  [[nodiscard]] std::optional<std::uint64_t> mehd() const;
   std::shared_ptr<const ContainerTreeSnapshot> snapshot_;
+  std::map<int, SampleTotals> totals_;
 };
 
 // Fragments tab: one row per moof of the chosen track.

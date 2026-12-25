@@ -133,7 +133,8 @@ TestCase {
 
     // Selects position 0 of the current order the way the frame box does.
     function toFirst() {
-        verify(FrameNavigator.goToPosition(0))
+        if (FrameNavigator.position !== 0)  // a file opens on its first frame (WI-2.486c)
+            verify(FrameNavigator.goToPosition(0))
         compare(FrameNavigator.position, 0)
     }
 
@@ -146,7 +147,7 @@ TestCase {
                      "navigate.backSecond"]
         for (let i = 0; i < ids.length; ++i)
             verify(actions.isEnabled(ids[i]), ids[i])
-        // Play/pause and the error moves are other work items' (WI-1.470, WI-1.462).
+        // Play/pause (WI-1.470, tst_playback.qml binds Playback; this file does not) and the error moves (WI-1.462).
         verify(!actions.isEnabled("navigate.playPause"))
         Project.closeAll()
         tryVerify(function () { return !FrameNavigator.available })
@@ -284,7 +285,7 @@ TestCase {
         compare(box.value, 6)
     }
 
-    // The Picture panel focused: one → is one frame, and Space still reaches its pan mode (play/pause is disabled).
+    // The Picture panel focused: one → is one frame, and Space still reaches its pan mode (Playback is not bound here, so play/pause is disabled).
     function test_picturePanelKeys() {
         const panel = createTemporaryObject(pictureComponent, testCase)
         verify(panel !== null)
@@ -467,7 +468,13 @@ TestCase {
         const compareBox = findByName(toolBar, "toolbarCompareCombo")
         const zoomIn = findByName(toolBar, "zoomInButton")
         verify(plane && overlay && compareBox && zoomIn)
-        verify(plane.enabled && overlay.enabled && compareBox.enabled && zoomIn.enabled)
+        verify(plane.enabled && overlay.enabled && zoomIn.enabled)
+        // A compare mode needs a reference (#1468): with one file the combo is off and says why, as are the menu
+        // items and keys; Single stays.
+        verify(!compareBox.enabled)
+        verify(!actions.isEnabled("compare.sideBySide") && !actions.isEnabled("compare.nextMode"))
+        verify(actions.isEnabled("compare.single"))
+        compare(compareBox.Accessible.description, "open a reference first")
         compare(plane.currentIndex, 0)
         // The combos are the actions: the plane keys and the combo agree.
         keyClick(Qt.Key_3)
@@ -487,13 +494,75 @@ TestCase {
         const before = panel.controller.zoom
         zoomIn.clicked()
         verify(panel.controller.zoom !== before || panel.controller.hasPicture === false)
-        // Compare: the state is the panel's.
+        // Compare: with a reference the combo is on, and the state is the panel's.
+        Project.openReference(clip)
+        tryVerify(function () { return compareBox.enabled }, 20000)
+        verify(actions.isEnabled("compare.sideBySide"))
         compare(compareBox.currentIndex, panel.compare.mode)
+        compareBox.activated(1)
+        compare(panel.compare.mode, 1)
+        compare(compareBox.currentIndex, 1)
         compareBox.activated(0)
         compare(panel.compare.mode, 0)
         Project.closeAll()
         tryVerify(function () { return !plane.enabled })
         verify(!overlay.enabled && !compareBox.enabled && !zoomIn.enabled)
+    }
+
+    // The compact row's "⋯" menu (WI-A.453c) runs the same actions as the row: Zoom + changes the main Picture
+    // panel's zoom, and a compare mode from its Compare mode submenu becomes the panel's mode (Pixel Fold, 2026-12-24).
+    SignalSpy {
+        id: activatedSpy
+
+        target: actions
+        signalName: "activated"
+    }
+
+    function test_overflowMenuRunsZoomAndCompare() {
+        const panel = createTemporaryObject(pictureComponent, testCase)
+        verify(panel !== null)
+        toolBar.layoutClass = "two"
+        try {
+            const overflow = findChild(toolBar, "toolOverflow")
+            verify(overflow && overflow.visible)
+            verify(!findChild(toolBar, "zoomInButton").visible)
+            overflow.clicked()
+            const menu = findChild(toolBar, "toolOverflowMenu")
+            tryVerify(function () { return menu.opened })
+            const zoomIn = findChild(toolBar, "toolOverflowZoomIn")
+            verify(zoomIn && zoomIn.enabled)
+            const before = panel.controller.zoom
+            activatedSpy.clear()
+            zoomIn.triggered()
+            compare(activatedSpy.count, 1)
+            compare(activatedSpy.signalArguments[0][0], "view.zoom.in")
+            // Without a decoded picture (no decoder in some test builds) the zoom has nothing to scale, as in
+            // test_toolbarPictureControls.
+            if (panel.controller.hasPicture)
+                tryVerify(function () { return panel.controller.zoom > before }, 2000,
+                          "zoom " + panel.controller.zoom + " after " + before)
+            // A compare mode needs a reference (#1468: with one file the mode stays Single).
+            const compareMenu = findChild(toolBar, "toolOverflowCompare")
+            verify(compareMenu && !compareMenu.enabled)
+            compare(compareMenu.title, "Compare mode (open a reference first)")
+            Project.openReference(clip)
+            tryVerify(function () { return Project.fileCount === 2 }, 20000)
+            tryVerify(function () { return compareMenu.enabled })
+            compare(compareMenu.title, "Compare mode")
+            compare(compareMenu.count, 7)
+            const sideBySide = compareMenu.itemAt(1)
+            compare(sideBySide.text, "Side by side")
+            sideBySide.triggered()
+            tryCompare(panel.compare, "mode", 1)
+            compare(actions.compareMode, 1)
+            verify(sideBySide.checked)
+            verify(!compareMenu.itemAt(0).checked)
+            compareMenu.itemAt(0).triggered()
+            tryCompare(panel.compare, "mode", 0)
+            menu.close()
+        } finally {
+            toolBar.layoutClass = "three"
+        }
     }
 
     // Ctrl+F in the Hex panel focuses its search field when the panel has the focus (FR-GUI-014), also while the table
@@ -510,6 +579,6 @@ TestCase {
         verify(!field.activeFocus)
         keyClick(Qt.Key_F, Qt.ControlModifier)
         tryVerify(function () { return field.activeFocus })
-        compare(FrameNavigator.position, -1)  // nothing else happened
+        compare(FrameNavigator.position, 0)  // nothing else happened: still the first frame the file opened on
     }
 }

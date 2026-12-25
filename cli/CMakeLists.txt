@@ -32,6 +32,7 @@ unset(_ovt_zstd_targets)
 add_library(
   ovt_cli_lib STATIC
   src/app.cpp
+  src/input_open.cpp
   src/input_spool.cpp
   src/cmd/analyze.cpp
   src/cmd/analyze_input.cpp
@@ -148,6 +149,7 @@ if(OVT_BUILD_TESTS)
     ovt_tests_cli
     tests/test_globals.cpp
     tests/test_input_spool.cpp
+    tests/test_raw_input.cpp
     tests/test_writers.cpp
     tests/test_cache_cmd.cpp
     tests/test_info.cpp
@@ -268,7 +270,7 @@ if(OVT_BUILD_TESTS)
           LABELS
           "fast;cli;needs-corpus"
           ENVIRONMENT
-          "OVT_CLI=$<TARGET_FILE:ovt_cli>;OVT_DECODE_MD5_RUN=$<TARGET_FILE:ovt_decode_md5_run>;OVT_CORPORA_DIR_DEFAULT=${OVT_CORPORA_DIR}"
+          "OVT_CLI=$<TARGET_FILE:ovt_cli>;OVT_DECODE_MD5_RUN=$<TARGET_FILE:ovt_decode_md5_run>;OVT_CORPORA_DIR_DEFAULT=${OVT_CORPORA_DIR};OVT_TEST_DIAGNOSTICS_DIR=${CMAKE_BINARY_DIR}/test-diagnostics"
       )
     elseif(DEFINED ENV{CI})
       # CI installs tools/requirements-test.txt (setup-ovt), so a missing pytest there is a setup fault that would

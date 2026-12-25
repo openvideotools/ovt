@@ -412,7 +412,7 @@ constexpr uint32_t kRgbDomains = bit_of(OVT_METRIC_DOMAIN_LINEAR_LIGHT) | bit_of
 
 // The target of the 4:4:4 plan of the RGB-like domains (§9.2.4 step 3 `auto`, #1314 point 3): 4:4:4 (4:0:0 stays
 // grey); a matrix outside 0/1/9 goes straight to float R'G'B' with zimg; a transfer the own kernels do not cover goes
-// to 1; PU21 and ICtCp get primaries 9 when the reference's are neither 1 nor 9.
+// to 1; PU21, ICtCp and ModelRGB get primaries 9 when the reference's are neither 1 nor 9.
 PlanTarget rgb_target(const NormalizeConfig& cfg, PlanTarget t) {
   t.chroma = t.chroma == 0 ? uint8_t{0} : uint8_t{3};
   if (t.chroma == 3 && !own_ycbcr_matrix(t.color.matrix)) {
@@ -423,7 +423,8 @@ PlanTarget rgb_target(const NormalizeConfig& cfg, PlanTarget t) {
   if (!eotf_for_transfer(t.color.transfer).has_value()) {
     t.color.transfer = 1;
   }
-  const bool wants_2020 = (cfg.domains & (bit_of(OVT_METRIC_DOMAIN_PU21) | bit_of(OVT_METRIC_DOMAIN_ICTCP))) != 0;
+  const bool wants_2020 = (cfg.domains & (bit_of(OVT_METRIC_DOMAIN_PU21) | bit_of(OVT_METRIC_DOMAIN_ICTCP) |
+                                          bit_of(OVT_METRIC_DOMAIN_MODEL_RGB))) != 0;
   if (wants_2020 && t.color.primaries != 1 && t.color.primaries != 9) {
     t.color.primaries = 9;
   }
@@ -539,9 +540,6 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
   const PictureView& r = ref_c.value();
   const PictureView& d = dist_c.value();
   const bool wants_rgb = (cfg.domains & kRgbDomains) != 0;
-  if ((cfg.domains & bit_of(OVT_METRIC_DOMAIN_MODEL_RGB)) != 0) {
-    return R::error(OVT_E_UNSUPPORTED, "working domain model_rgb is not implemented yet (WI-3.303c, #1340)");
-  }
   if (auto ok = check_chroma_rules(cfg, r, d); !ok) {
     return R::error(ok.status(), ok.message());
   }
@@ -755,6 +753,11 @@ Result<void> NormalizationPipeline::to_domain(uint8_t domain, NormalizedFrame& o
     mp.color.primaries = 9;  // ICtCp is defined on BT.2020 (§9.2.5 f)
     mp.color.transfer = 16;
     mp.color.matrix = 14;
+  } else if (domain == OVT_METRIC_DOMAIN_MODEL_RGB) {
+    mp.color.primaries = 1;  // BT.709 R'G'B' codes 0..255, BT.1886-coded for 100 cd/m² (§9.2.5 g)
+    mp.color.transfer = 1;   // planes R, G, B like every RGB-like domain, so the matrix tag stays as it was
+    mp.color.full_range = 1;
+    mp.display_peak_nits = 100.0;
   }
   for (uint8_t p = 0; p < 3; ++p) {
     mp.data[p] = reinterpret_cast<const uint8_t*>(out.domain_.at(p).data());

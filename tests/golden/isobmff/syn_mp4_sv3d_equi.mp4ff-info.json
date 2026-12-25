@@ -44,6 +44,14 @@
  },
  {
   "fields": {
+   "entries": [
+    {
+     "media_rate_fraction": 0,
+     "media_rate_integer": 1,
+     "media_time": 0,
+     "segment_duration": 2000
+    }
+   ],
    "flags": 0,
    "version": 0
   },

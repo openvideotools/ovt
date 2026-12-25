@@ -26,6 +26,7 @@
 
 #include "cmd/dump_diff.h"
 #include "cmd/record_io_c.h"
+#include "input_open.h"
 #include "input_spool.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
@@ -1165,6 +1166,7 @@ Cli::Cli()
   cmd::add_plugins_command(*this, plugins_);
   cmd::add_probe_command(*this, probe_);
   cmd::add_syntax_command(*this, syntax_);
+  add_input_options(app_);  // --input-format, --raw-format, --raw-candidates on every command with a `file`
   completion_ = app_.add_subcommand("completion", "Shell completion scripts (bash, zsh, fish)");
   add_choice(*completion_, "shell", raw_.shell, "Shell to print the completion script for", {"bash", "zsh", "fish"})
       ->required();

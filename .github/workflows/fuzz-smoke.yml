@@ -333,7 +333,10 @@ jobs:
             mkdir -p "corpus_cache/$t"
             echo "::group::$t"
             # pipefail (set above) keeps the fuzzer's exit status through tee.
-            "$bin" -max_total_time=60 -max_len=1048576 -timeout=10 -rss_limit_mb=2048 -print_final_stats=1 \
+            # WI-0.569b: the target's dictionary (chapter 14 §14.6), when it has one.
+            dict=()
+            [ -f "core/tests/fuzz/dictionaries/ovt_fuzz_$t.dict" ] && dict=(-dict="core/tests/fuzz/dictionaries/ovt_fuzz_$t.dict")
+            "$bin" "${dict[@]}" -max_total_time=60 -max_len=1048576 -timeout=10 -rss_limit_mb=2048 -print_final_stats=1 \
               -artifact_prefix=fuzz-artifacts/ "corpus_cache/$t" "core/tests/fuzz/corpus/$t" 2>&1 | tee "fuzz-artifacts/$t.log"
             echo "::endgroup::"
             # A fuzzer without coverage instrumentation runs but finds nothing: fail instead of passing blind.
@@ -353,31 +356,65 @@ jobs:
 
   # Deletes the pack of this commit once every shard has passed or the run was cancelled (superseded or closed; this job
   # still runs then, as long as fuzz-build finished), and sweeps packs older than 12 hours that no run cleaned up.
-  # After a failed shard the pack stays, so that "Re-run failed jobs" restores it instead of rebuilding the fuzzers
-  # inside the shard (PR #1171, 2026-12-21: the rerun's in-shard build pushed shard 0 past its timeout twice); a rerun
-  # later than the sweep falls back to that build. The pack is about 1.8 GB and the repository's Actions cache has a
-  # 10 GB cap shared by every branch; left to LRU eviction it pushes the ccache and vcpkg
-  # entries out. The only job in this workflow with `actions: write` (needed to delete caches); it checks out
-  # nothing and runs no repository code. A pull request from a fork gets a read-only token, so the deletes fail
-  # there and only warn; a shard that restores after the delete falls back to building the fuzzers itself.
+  # The pack (1.63 GB on 2026-12-24) is dropped as soon as every shard has restored it, not when the shards finish.
+  # Kept until the end, 3 to 5 packs were live at once on busy afternoons, on top of main's ~8 GB of caches under the
+  # repository's 10 GB cap: on 2026-12-24 the jobs saved 28 GB in 3.7 hours, 16 GB of it fuzz packs, and main's
+  # asan-ubsan ccache and prefix saved at 20:14Z were evicted by 21:36Z, so PR asan-ubsan and Linux builds timed out
+  # cold. This job starts with the shards and polls their steps: once each of the 4 shards has completed its "Restore
+  # fuzz binaries" step (or ended without it), nothing can be mid-restore, and the pack is deleted. If the jobs cannot be
+  # read, or the shards have not all restored within 20 minutes (queued), the pack stays and the 12-hour sweep below
+  # (in a later run) removes it. A shard rerun after the drop builds the fuzzers itself (the fallback in the shard job).
+  # The only job in this workflow with `actions: write` (needed to read the jobs and delete caches); it checks out
+  # nothing and runs no repository code. A pull request from a fork gets a read-only token, so the deletes fail there
+  # and only warn.
   fuzz-cache-cleanup:
-    needs: [fuzz-build, fuzz-smoke-shard]
+    needs: fuzz-build
     if: always() && needs.fuzz-build.result == 'success'
     runs-on: ubuntu-22.04
-    timeout-minutes: 5
+    timeout-minutes: 25
     permissions:
       actions: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      PACK: fuzz-binaries-${{ github.sha }}
     steps:
-      # Also when the run was cancelled (a newer push superseded it, or the PR closed): nobody reruns that commit, and
-      # its pack (1.8 GB on 2026-12-22) used to sit in the cache for a day, evicting main's ccache and prefixes.
-      - name: Delete this commit's fuzz binaries
-        if: needs.fuzz-smoke-shard.result == 'success' || cancelled()
+      - name: Delete this commit's fuzz binaries once every shard has restored them
+        env:
+          JOBS_URL: repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}/jobs?per_page=100
+          SHARDS: 4 # fuzz-smoke-shard's matrix; any other count keeps the pack
         run: |
-          gh api -X DELETE "repos/$GH_REPO/actions/caches?key=fuzz-binaries-${{ github.sha }}&ref=${{ github.ref }}" \
-            || echo "::warning::could not delete fuzz-binaries-${{ github.sha }} (read-only token or already evicted)"
+          deadline=$((SECONDS + 1200))
+          while :; do
+            # One line per shard job: "<restored or ended: 1|0> <name>".
+            if state=$(gh api "$JOBS_URL" --jq '.jobs[] | select(.name | startswith("fuzz-smoke-shard (")) |
+                "\(if .status == "completed" or ([.steps[]? | select(.name == "Restore fuzz binaries" and
+                .status == "completed")] | length > 0) then 1 else 0 end) \(.name)"'); then
+              total=$(printf '%s\n' "$state" | grep -c . || true)
+              done=$(printf '%s\n' "$state" | grep -c '^1 ' || true)
+              echo "$done of $total shard jobs past their restore"
+              if [ "$total" -eq "$SHARDS" ] && [ "$done" -eq "$SHARDS" ]; then
+                gh api -X DELETE "repos/$GH_REPO/actions/caches?key=$PACK&ref=${{ github.ref }}" \
+                  || echo "::warning::could not delete $PACK (read-only token or already evicted)"
+                exit 0
+              fi
+            else
+              echo "::warning::cannot read this run's jobs; keeping $PACK for the 12-hour sweep"
+              exit 0
+            fi
+            if [ "$SECONDS" -ge "$deadline" ]; then
+              echo "::warning::$done of $total shards restored within 20 minutes; keeping $PACK for the 12-hour sweep"
+              exit 0
+            fi
+            sleep 20
+          done
+
+      # A cancelled run (a newer push superseded it, or the PR closed) cancels its shards too, so none is mid-restore.
+      - name: Delete this commit's fuzz binaries (run cancelled)
+        if: cancelled()
+        run: |
+          gh api -X DELETE "repos/$GH_REPO/actions/caches?key=$PACK&ref=${{ github.ref }}" \
+            || echo "::warning::could not delete $PACK (read-only token or already evicted)"
 
       - name: Delete stale fuzz binaries
         run: |

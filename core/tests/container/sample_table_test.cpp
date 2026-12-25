@@ -194,7 +194,10 @@ TEST_CASE("sample table: formulas of §8.4.1 on a six-sample track", "[container
   CHECK(t.track_id == 1);
   CHECK(t.timescale == 1000);
   CHECK(t.count == 6);
-  CHECK(t.diagnostics.empty());
+  // The only finding: the first presented CTS is 200 (sample 0 at 0 + 200; sample 3 at 300 - 100) and the track has no
+  // elst (CNT-2033, WI-1.224e).
+  REQUIRE(t.diagnostics.size() == 1);
+  CHECK(t.diagnostics[0]->code == "CNT-2033");
   CHECK(t.dts == std::vector<int64_t>{0, 100, 200, 300, 400, 450});
   CHECK(t.duration == std::vector<uint32_t>{100, 100, 100, 100, 50, 50});
   CHECK(t.cts_offset == std::vector<int32_t>{200, 200, 200, -100, -100, -100});
