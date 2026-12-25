@@ -78,7 +78,7 @@ json result_of(const Result& r) {
 
 }  // namespace
 
-TEST_CASE("hdr: --metadata reports the container's declared colour and its sources", "[cli][hdr]") {
+TEST_CASE("hdr: --metadata reports the container's declared colour and its sources", "[cli][hdr][fast]") {
   const json res = result_of(hdr("hdr_pq.mp4", {"--metadata", "--format", "json"}));
   const json declared = json::parse(res.at("declared_json").get<std::string>());
   CHECK(declared.at("transfer").get<int>() == 16);
@@ -96,7 +96,7 @@ TEST_CASE("hdr: --metadata reports the container's declared colour and its sourc
   CHECK(res.at("declared").size() == 44);
 }
 
-TEST_CASE("hdr: --measure gives one HdrFrameMeasure per frame and the sequence maxima (AT1)", "[cli][hdr]") {
+TEST_CASE("hdr: --measure gives one HdrFrameMeasure per frame and the sequence maxima (AT1)", "[cli][hdr][fast]") {
   const json res = result_of(hdr("hdr_pq.mp4", {"--measure", "--format", "json"}));
   const json& measures = res.at("measures");
   REQUIRE(measures.size() == 3);
@@ -132,7 +132,7 @@ TEST_CASE("hdr: --measure gives one HdrFrameMeasure per frame and the sequence m
   CHECK(res.at("threshold_nits").get<double>() == Catch::Approx(1000.0));
 }
 
-TEST_CASE("hdr: --measure output is deterministic over two runs (§0.7.5)", "[cli][hdr]") {
+TEST_CASE("hdr: --measure output is deterministic over two runs (§0.7.5)", "[cli][hdr][fast]") {
   const Result a = hdr("hdr_pq.mp4", {"--measure", "--dynamic", "--format", "json"});
   const Result b = hdr("hdr_pq.mp4", {"--measure", "--dynamic", "--format", "json"});
   REQUIRE(a.code == 0);
@@ -144,7 +144,7 @@ TEST_CASE("hdr: --measure output is deterministic over two runs (§0.7.5)", "[cl
   CHECK(fa.out == fb.out);
 }
 
-TEST_CASE("hdr: --frames and --threshold narrow the measurement", "[cli][hdr]") {
+TEST_CASE("hdr: --frames and --threshold narrow the measurement", "[cli][hdr][fast]") {
   const json res =
       result_of(hdr("hdr_pq.mp4", {"--measure", "--frames", "1", "--threshold", "5000", "--format", "json"}));
   REQUIRE(res.at("measures").size() == 1);
@@ -156,7 +156,7 @@ TEST_CASE("hdr: --frames and --threshold narrow the measurement", "[cli][hdr]") 
         all.at("measures")[0].at("pct_above_threshold").get<double>());
 }
 
-TEST_CASE("hdr: csv lists one row per measured frame with the §12.2.11 columns", "[cli][hdr]") {
+TEST_CASE("hdr: csv lists one row per measured frame with the §12.2.11 columns", "[cli][hdr][fast]") {
   const Result r = hdr("hdr_pq.mp4", {"--measure", "--format", "csv"});
   REQUIRE(r.code == 0);
   CHECK(r.out.rfind("display_index,max_nits,fall_nits,p99_nits,min_nits,pct_above_threshold\n", 0) == 0);
@@ -167,7 +167,7 @@ TEST_CASE("hdr: csv lists one row per measured frame with the §12.2.11 columns"
   CHECK(rows == 4);
 }
 
-TEST_CASE("hdr: text output names the declared values and the sequence maxima", "[cli][hdr]") {
+TEST_CASE("hdr: text output names the declared values and the sequence maxima", "[cli][hdr][fast]") {
   const Result r = hdr("hdr_pq.mp4", {"--measure", "--compare-declared", "--format", "text"});
   REQUIRE(r.code == 0);
   CHECK(r.out.find("MaxCLL") != std::string::npos);
@@ -178,7 +178,8 @@ TEST_CASE("hdr: text output names the declared values and the sequence maxima", 
   CHECK(r.err.find("VQ-HDR-0002") != std::string::npos);
 }
 
-TEST_CASE("hdr: --compare-declared raises VQ-HDR-0002 in the envelope when measured exceeds declared", "[cli][hdr]") {
+TEST_CASE("hdr: --compare-declared raises VQ-HDR-0002 in the envelope when measured exceeds declared",
+          "[cli][hdr][fast]") {
   const Result r = hdr("hdr_pq.mp4", {"--measure", "--compare-declared", "--format", "json"});
   REQUIRE(r.code == 0);
   const json doc = json::parse(r.out);
@@ -198,7 +199,7 @@ TEST_CASE("hdr: --compare-declared raises VQ-HDR-0002 in the envelope when measu
   CHECK(in_conflicts);
 }
 
-TEST_CASE("hdr: compare_declared implements the VQ-HDR-0002 rule", "[cli][hdr]") {
+TEST_CASE("hdr: compare_declared implements the VQ-HDR-0002 rule", "[cli][hdr][fast]") {
   using ovt::cli::cmd::compare_declared;
   CHECK(compare_declared(1000, 400, 1049.0F, 419.0F).empty());  // within 5 %
   CHECK(compare_declared(0, 0, 10000.0F, 5000.0F).empty());     // declared 0 = unknown: never raised
@@ -212,13 +213,13 @@ TEST_CASE("hdr: compare_declared implements the VQ-HDR-0002 rule", "[cli][hdr]")
   CHECK(one[0].message.find("MaxCLL") != std::string::npos);
 }
 
-TEST_CASE("hdr: --dynamic on a stream without HDR10+ or Dolby Vision lists nothing", "[cli][hdr]") {
+TEST_CASE("hdr: --dynamic on a stream without HDR10+ or Dolby Vision lists nothing", "[cli][hdr][fast]") {
   const json res = result_of(hdr("hdr_pq.mp4", {"--dynamic", "--format", "json"}));
   CHECK_FALSE(res.contains("dynamic"));
   CHECK_FALSE(res.contains("measures"));
 }
 
-TEST_CASE("hdr: an elementary stream takes the declared colour from the decoder", "[cli][hdr]") {
+TEST_CASE("hdr: an elementary stream takes the declared colour from the decoder", "[cli][hdr][fast]") {
   const json res = result_of(hdr("hdr_pq.265", {"--measure", "--format", "json"}));
   REQUIRE(res.at("measures").size() == 3);
   const auto sources = res.at("sources").get<std::vector<std::string>>();
@@ -229,7 +230,7 @@ TEST_CASE("hdr: an elementary stream takes the declared colour from the decoder"
   CHECK(declared.at("max_cll").get<int>() == 1000);  // SEI 144 reaches the decoder's colour (§7.6.3)
 }
 
-TEST_CASE("hdr: HLG and SDR fixtures measure through their own EOTFs", "[cli][hdr]") {
+TEST_CASE("hdr: HLG and SDR fixtures measure through their own EOTFs", "[cli][hdr][fast]") {
   const json hlg = result_of(hdr("hdr_hlg.mp4", {"--measure", "--format", "json"}));
   REQUIRE(hlg.at("measures").size() == 3);
   // Through the BT.2100 OOTF at Lw = 1000 cd/m² (no mastering peak declared) nothing exceeds 1000 cd/m²; the
@@ -243,7 +244,7 @@ TEST_CASE("hdr: HLG and SDR fixtures measure through their own EOTFs", "[cli][hd
   CHECK(sdr.at("max_cll_measured").get<double>() == Catch::Approx(203.0).margin(3.0));
 }
 
-TEST_CASE("hdr: usage errors exit 2 with the §12.2.17 codes", "[cli][hdr]") {
+TEST_CASE("hdr: usage errors exit 2 with the §12.2.17 codes", "[cli][hdr][fast]") {
   const Result csv = hdr("hdr_pq.mp4", {"--metadata", "--format", "csv"});
   CHECK(csv.code == 2);
   CHECK(csv.err.find("CLI-0006") != std::string::npos);
@@ -258,7 +259,7 @@ TEST_CASE("hdr: usage errors exit 2 with the §12.2.17 codes", "[cli][hdr]") {
   CHECK(thr.err.find("CLI-0001") != std::string::npos);
 }
 
-TEST_CASE("hdr: a missing input exits 3 with CLI-0009", "[cli][hdr]") {
+TEST_CASE("hdr: a missing input exits 3 with CLI-0009", "[cli][hdr][fast]") {
   const Result r = invoke({"hdr", fixture("does_not_exist.mp4"), "--measure"});
   CHECK(r.code != 0);
   CHECK(r.err.find("CLI-0009") != std::string::npos);

@@ -35,6 +35,9 @@ struct SyntheticFrame {
   int qp;
   bool rap;
   int tid;
+  // The type and shown flag the frame carries; by default I for a RAP and P otherwise, and shown.
+  std::optional<ovt::fb::FrameType> type = std::nullopt;
+  bool shown = true;
 };
 
 // Appends the two units of frame `i` (an AUD, non-VCL, and a slice) laid out as Annex B with 4-byte start codes.
@@ -87,9 +90,9 @@ inline std::vector<std::uint8_t> build_index(const std::vector<SyntheticFrame>& 
     fi->size_bytes = frames[i].bytes;
     fi->qp_base = static_cast<std::int16_t>(frames[i].qp);
     fi->is_rap = frames[i].rap;
-    fi->shown = true;
+    fi->shown = frames[i].shown;
     fi->temporal_id = static_cast<std::uint8_t>(frames[i].tid);
-    fi->type = frames[i].rap ? ovt::fb::FrameType::I : ovt::fb::FrameType::P;
+    fi->type = frames[i].type.value_or(frames[i].rap ? ovt::fb::FrameType::I : ovt::fb::FrameType::P);
     if (!frames[i].rap && i > 0) {
       fi->declared_refs = {static_cast<int>(i) - 1};  // every inter frame refers to the previous frame
     }

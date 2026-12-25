@@ -4,6 +4,19 @@ Chapter 9 names an oracle for every own kernel. This page lists the places where
 from a tool that looks like an oracle, with the reason. A difference listed here has no test tolerance; a difference
 that is not listed is a bug. Newest work item first.
 
+## `si_ti` (WI-4.303, chapter 9 §9.4.9)
+
+Details of both definitions and every siti-tools constant with its `file:line` are in [si_ti.md](si_ti.md). Where OVT's
+number differs from a tool or from the literal text of P.910:
+
+| Case | Other tool | OVT | Why |
+|---|---|---|---|
+| 2008, limited-range input | The literal P.910 text computes on the 8-bit code values | SI and TI of the luma expanded to full range, `255 * clamp(Y - 16, 0, 219) / 219` (integer), 1.1644 times larger | FFmpeg's `siti` does this (`vf_siti.c`, `convert_full_range`) and is the oracle (spec question #1378) |
+| 2008, 10-bit input | FFmpeg works on the native 10-bit samples: 4 times OVT's SI | The sample shifted right to 8 bits first, as §9.4.9 says | the oracle is run on the clip shifted to 8 bits |
+| 2008, TI of frame 0 | FFmpeg reports 0 and counts it in its TI average | NaN; the TI mean and maximum run over frames 1 to N-1 | §9.4.9 |
+| 2023, PQ input, `domain = "pu21"` | siti-tools 0.6.0 returns the PQ-signal numbers (no conversion for `hdr10`) | the same numbers as `domain = "pq"` | the oracle's behaviour is kept (#1378) |
+| 2023, PU21 | `pu21_psnr` and `pu21_ssim` use the `banding_glare` coefficients of §9.2.5 | `banding`, the siti-tools default and constants | siti-tools 0.6.0 (`siti.py:399`) |
+
 ## `ssim` (WI-3.307, chapter 9 §9.4.3)
 
 ### Against libvmaf `float_ssim` (the oracle)

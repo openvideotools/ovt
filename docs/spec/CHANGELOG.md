@@ -2,6 +2,27 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc120 — 2026-12-25
+
+MINOR-level (FlatBuffers schema, additive): the implementation PR of `spec-question` #1394 (its work item is created by spec-amendment pass 92) folds in points 1 and 4 of Reviewer D's ruling on `spec-question` #1394 (comment 7996573708). Two fields appended to `core/schema/ovt_metrics.fbs`; no field renumbering, no new diagnostic code, no CLI grammar change. The plugin ABI header `core/include/ovt/abi/metric_v1.h` changes a contract comment only (rule 2); signatures and struct layouts are unchanged and `OVT_METRIC_ABI_VERSION` stays 1. The work-item block, its §16.4 row, the §9.2.2 rule 3 sentence and the chunking/`frames_total` prose (points 2, 3 and 5) arrive with spec-amendment pass 92.
+
+- `core/schema/ovt_metrics.fbs`, `06-data-model.md` §6.5 block, `00-backbone.md` §0.5.7 excerpt (#1394 points 1 and 4): `FrameScore.ref_frame:FrameId`, the reference picture of the pair, filled by the host and never by a plugin, absent for a NoReference job and in a sequence-level score; `MetricsResult.frames[]` is ordered by increasing `ref_frame.display_index`; `MetricsResult.sequence:FrameScore`, the `finish` sequence-level score (`frame` and `ref_frame` absent), absent when the metric has none. `frames_total` = pairs planned after range, pairing and `subsample` (point 5b). `docs/spec/schemas/MetricsResult.schema.json`, `MetricsReport.schema.json` and `ovt-cli-1.schema.json` regenerated — WI-3.300, WI-3.312, WI-3.316, WI-3.450, WI-3.530
+- `09-metrics.md` §9.2.2 rule 2 and `core/include/ovt/abi/metric_v1.h` (#1394 point 4): `score` is called once per pair in increasing reference display index (the host's pair order, §9.3.3; the distorted display index for a NoReference job); `id` is the distorted picture's id, whose `display_index` never decreases (it repeats under `resample_to_reference`) and whose `decode_index` follows no order. The libvmaf host checks the display index instead of the decode index. A dated "Contract revisions" entry in the header and §9.2.2 records the change (Fable reviewer, PR #1397): behavioural contract changes are listed there and never bump `OVT_METRIC_ABI_VERSION` — WI-3.300, WI-3.309
+- `09-metrics.md` §9.9.2: `results[].sequence` and `frames[].ref_frame` keys named in the JSON export — WI-3.312
+
+## 1.0.0-rc119 — 2026-12-23
+
+Implementation PR of the §12.3.8 frame-level accessors and `IndexSummary` (`spec-question` #1361, Fable reviewer comment 7991057004 item 2; the new work item 1.125c the ruling creates), Definition of Done rule 5: one additive schema struct and table the implementation needs. The §12.3.8 comments, the new work-item blocks and rows (1.125c, and 1.125b recorded after the fact) and the §12.2.1 rewording of the same ruling follow in spec-amendment pass 89.
+
+- `06-data-model.md` §6.3 and `core/schema/ovt_model.fbs`: NEW `struct FrameTypeStat { type:FrameType; count:uint; avg_bytes:uint; }` and `table IndexSummary { frames:uint; units:uint; raps:uint; hidden_frames:uint; gop_len_max:uint; stats:[FrameTypeStat]; }`, the buffer `ovt_stream_index_summary` returns (chapter 12 §12.3.8 and `ovt/index.h` already name it; no schema defined it). `stats` holds one entry per `FrameType` that occurs, in enum order; `avg_bytes` is floor(Σ `size_bytes` / count); `gop_len_max` counts RAP-to-RAP spans in decode order as `ovt index --summary` does. No file identifier (§6.1.1). `docs/spec/schemas/IndexSummary.schema.json` is generated for it (the out-buffer of a public function, like `FrameInfo`).
+
+PATCH-level: additive FlatBuffers struct and table.
+## 1.0.0-rc118 — 2026-12-23
+
+PATCH-level: the analysis cache format value moves from 1 to 2 (point 4 of the accepted `spec-question` #1298 answer; the behaviour change itself landed in PR #1301 and was recorded by pass 87). No requirement sentence, acceptance line, public C interface or WI scope changes; the public C++ helper constant `ovt::cache::kCacheFormat` (semi-public, D22) changes value. Schema file names are unchanged.
+
+- `06-data-model.md` §6.7.1 (`cache.json` line), §6.7.2 (`"cache_format": { "const": 2 }` and the example), §6.7.3 I2 (`meta.cache_format == 2`, why: a format-1 entry may hold A4 intermediate records stored raw before #1301's fix, so it is retired instead of served; `cache.json` of another format is rebuilt; the `-1` in the schema file names is the schema document's series) — WI-0.091, WI-0.092, WI-2.151, WI-2.152.
+- `cache-meta-1.schema.json`, `cache-json-1.schema.json`: `cache_format` `const` 1 → 2, titles updated — WI-0.091, WI-0.092.
 ## 1.0.0-rc117 — 2026-12-23
 
 PATCH-level: records eleven accepted `spec-question` answers, the WI-1.571 and WI-3.303 splits (§16.2.6) and the new work items they imply (WI-1.224d, WI-1.224e, WI-1.571b, WI-1.571c, WI-3.303b, WI-3.303c, WI-3.320, WI-A.452c). One public header gains a comment only (`ovt_picture_export_plane`, §12.3.9, #1315; the signature is unchanged); no schema change; no new diagnostic code; the `CNT-4021` condition is loosened to any top-level `mdat` (#1335) and its message cell reworded; the HDR → `model_rgb` path re-encodes with the inverse BT.1886 curve instead of the sRGB curve (#1340). Counts 1 → 156, 3 → 34, A → 36 (total 471).

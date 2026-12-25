@@ -8,27 +8,15 @@
 // the picture's right edge), vertical bands stop between them. Slice/tile lines (opaque) are closed and dashed 8/4 by
 // the length along the line from the picture origin, not gl_FragCoord, so the pattern does not jump on pan or zoom.
 
-layout(std430, push_constant) uniform PushC {
-  vec2 viewport_half;
-  vec2 pan;
-  vec4 clip;
-  vec2 picture;
-  float zoom;
-  float line_scale;
-  int tex_w;
-  int pad;
-} pc;
-
 const int kColorGridCtu = 8;
 const int kColorPartition = 12;
 
 #ifdef OVT_VERTEX
-layout(location = 0) in uint corner;
-layout(location = 0) out float v_along;
-layout(location = 1) flat out int v_color;
+OVT_VARYING(0) out float v_along;
+OVT_VARYING(1) flat out int v_color;
 
 vec4 endpoint(int i) {
-  return texelFetch(ends, ivec2(i % pc.tex_w, i / pc.tex_w), 0);
+  return OVT_ENDS(ivec2(i % pc.tex_w, i / pc.tex_w));
 }
 
 // Start of the w-px band of a line at device coordinate p, kept inside the picture [lo, hi).
@@ -38,7 +26,7 @@ float band(float p, float w, float lo, float hi) {
 }
 
 void main() {
-  int line = gl_VertexIndex / 6;
+  int line = VID / 6;
   vec4 a = endpoint(2 * line);
   vec4 b = endpoint((2 * line) + 1);
   int color = int(a.z + 0.5);
@@ -67,7 +55,7 @@ void main() {
     }
     q = vec4(x, y0, x + w, y1);
   }
-  int c = int(corner);
+  int c = OVT_CORNER;
   vec2 p = vec2((c == 1 || c == 4 || c == 5) ? q.z : q.x, (c == 2 || c == 3 || c == 5) ? q.w : q.y);
   if (q.z <= q.x || q.w <= q.y) {
     p = q.xy;  // degenerate: all six vertices identical, nothing is rasterised
@@ -79,8 +67,8 @@ void main() {
 #endif
 
 #ifdef OVT_FRAGMENT
-layout(location = 0) in float v_along;
-layout(location = 1) flat in int v_color;
+OVT_VARYING(0) in float v_along;
+OVT_VARYING(1) flat in int v_color;
 layout(location = 0) out vec4 out_color;
 
 void main() {

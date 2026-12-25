@@ -25,7 +25,6 @@
 #if defined(__ANDROID__)
 
 #include <qpa/qplatformscreen.h>
-#include <qpa/qwindowsysteminterface.h>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QJniEnvironment>
@@ -34,7 +33,14 @@
 #include <QString>
 #include <QtGlobal>
 
+#include "platform/display_density.h"
 #include "platform/platform.h"
+#include "platform/qt_android_pin.h"
+
+#if !OVT_QT_ANDROID_VERIFIED
+#error \
+    "Qt is no longer 6.8.x: re-verify #1386 before moving Qt. OvtQtSurface.java hands Qt its window surface again because QAndroidPlatformWindow::createSurface() sets m_surfaceCreated only after posting QtWindow.createSurface(), and setSurface() drops a surface that arrives first (qtbase src/plugins/platforms/android/qandroidplatformwindow.cpp). If the new Qt sets the flag first, drop OvtQtSurface and step 2c of tools/android/smoke.sh; otherwise check that QtWindow.onSurfaceChanged(Surface) and QtTextureView (its own SurfaceTextureListener) are unchanged. Then widen OVT_QT_ANDROID_VERIFIED in platform/qt_android_pin.h and the note in third_party/VERSIONS.md"
+#endif
 
 namespace ovt::app {
 
@@ -89,7 +95,9 @@ void syncDisplayDensity() {
   }
   // Queued: the GUI thread processes it at its next event-loop turn, re-evaluates high-DPI scaling and updates the
   // device pixel ratio of every window on the screen (QGuiApplicationPrivate::processScreenLogicalDotsPerInchChange).
-  QWindowSystemInterface::handleScreenLogicalDotsPerInchChange(screen, dpi.first, dpi.second);
+  // applyLogicalDpi also makes each window follow its new ratio with a real resize: without it the QtQuickView
+  // window's content item and Overlay.overlay kept the window's old size in pixels (WI-A.453c Fold run).
+  applyLogicalDpi(screen, dpi.first, dpi.second);
   qInfo("OVT: display density %.3f, devicePixelRatio was %.3f; rescaling", static_cast<double>(density),
         static_cast<double>(before));
 }

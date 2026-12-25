@@ -104,6 +104,29 @@ Rectangle {
         restoreMode: Binding.RestoreNone
     }
 
+    // The plane and compare modes, for the toolbar's combos (WI-1.469b).
+    Binding {
+        target: panel.shellActions
+        property: "planeMode"
+        value: controller.planeMode
+        when: panel.shellActions !== null && !panel.monitor
+        restoreMode: Binding.RestoreNone
+    }
+    Binding {
+        target: panel.shellActions
+        property: "compareMode"
+        value: compare.mode
+        when: panel.shellActions !== null && !panel.monitor
+        restoreMode: Binding.RestoreNone
+    }
+    Binding {
+        target: panel.shellActions
+        property: "compareAvailable"
+        value: compare.hasB && !dual.active
+        when: panel.shellActions !== null && !panel.monitor
+        restoreMode: Binding.RestoreNone
+    }
+
     Connections {
         target: panel.shellActions
         ignoreUnknownSignals: true
@@ -139,101 +162,125 @@ Rectangle {
         id: header
 
         objectName: "pictureHeader"
+        // One row of controls; when the compare controls and the plane selector do not fit side by side (Side by
+        // side on a narrow panel, #1468), the compare controls move to a second row instead of running under the
+        // planes, and scroll sideways if that row is still too narrow for them.
+        readonly property real rowHeight: OvtStyle.minHitTarget + 4
+        readonly property bool stacked: compareRow.width + planeRow.width + 3 * OvtStyle.spacing > width
+
         anchors { left: parent.left; right: parent.right; top: parent.top }
-        height: visible ? OvtStyle.minHitTarget + 4 : 0
+        height: visible ? (stacked ? 2 * rowHeight : rowHeight) : 0
         visible: panel.showsPicture
         color: OvtStyle.window
 
         // Compare controls (§11.3.2): the combo is the C / Shift+C cycle; the rest apply to the mode shown.
-        Row {
-            id: compareRow
+        Flickable {
+            id: compareStrip
 
-            objectName: "compareControls"
-            anchors { left: parent.left; leftMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
-            spacing: OvtStyle.spacing
+            objectName: "compareStrip"
+            x: OvtStyle.spacing
+            y: (header.stacked ? header.rowHeight : 0) + (header.rowHeight - height) / 2
+            width: Math.min(compareRow.width, Math.max(0, header.width - 2 * OvtStyle.spacing))
+            height: compareRow.height
+            contentWidth: compareRow.width
+            contentHeight: compareRow.height
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentWidth > width
+            clip: interactive
 
-            ComboBox {
-                objectName: "compareCombo"
-                enabled: compare.enabled && compare.hasB
-                implicitHeight: OvtStyle.minHitTarget
-                focusPolicy: Qt.NoFocus
-                model: compare.modeNames
-                currentIndex: compare.mode
-                Accessible.name: qsTr("Compare mode")
-                onActivated: function (index) { compare.mode = index }
-            }
-            Button {
-                objectName: "compareSetAsB"
-                text: qsTr("Set as B")
-                enabled: compare.enabled && panel.host !== null && panel.host.hasPicture
-                focusPolicy: Qt.NoFocus
-                implicitHeight: OvtStyle.minHitTarget
-                ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
-                ToolTip.text: qsTr("Snapshot the picture shown as slot B (Picture \u25B8 Set as B from memory)")
-                onClicked: compare.setAsBFromMemory()
-            }
-            Button {
-                objectName: "compareSwap"
-                text: qsTr("Swap A/B")
-                visible: compare.hasB
-                enabled: compare.enabled
-                focusPolicy: Qt.NoFocus
-                implicitHeight: OvtStyle.minHitTarget
-                ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
-                ToolTip.text: qsTr("Swap A and B (X)")
-                onClicked: compare.swapAB()
-            }
-            Slider {
-                objectName: "compareAlpha"
-                visible: compare.mode === CompareController.Overlay
-                width: 100
-                from: 0
-                to: 1
-                value: compare.overlayAlpha
-                focusPolicy: Qt.NoFocus
-                Accessible.name: qsTr("Overlay alpha")
-                onMoved: compare.overlayAlpha = value
-            }
-            ComboBox {
-                objectName: "compareGain"
-                visible: compare.mode === CompareController.Difference
-                implicitHeight: OvtStyle.minHitTarget
-                focusPolicy: Qt.NoFocus
-                model: ["1", "2", "4", "8", "16", "32"]
-                currentIndex: Math.round(Math.log(Math.max(1, compare.diffGain)) / Math.LN2)
-                Accessible.name: qsTr("Difference gain")
-                onActivated: function (index) { compare.diffGain = Math.pow(2, index) }
-            }
-            Button {
-                objectName: "compareFalseColour"
-                visible: compare.mode === CompareController.Difference
-                text: qsTr("False colour")
-                checkable: true
-                checked: compare.diffFalseColour
-                focusPolicy: Qt.NoFocus
-                implicitHeight: OvtStyle.minHitTarget
-                onClicked: compare.diffFalseColour = checked
-            }
-            Button {
-                objectName: "compareFindMismatch"
-                visible: compare.hasB
-                text: compare.finding ? qsTr("Cancel") : qsTr("Find first mismatch")
-                focusPolicy: Qt.NoFocus
-                implicitHeight: OvtStyle.minHitTarget
-                onClicked: compare.finding ? compare.cancelFirstMismatch() : compare.findFirstMismatch()
-            }
-            Label {
-                objectName: "compareStatus"
-                anchors.verticalCenter: parent.verticalCenter
-                text: compare.findStatus
-                color: OvtStyle.textMuted
-                elide: Text.ElideRight
-                width: Math.min(implicitWidth, 260)
+            Row {
+                id: compareRow
+
+                objectName: "compareControls"
+                spacing: OvtStyle.spacing
+
+                ComboBox {
+                    objectName: "compareCombo"
+                    enabled: compare.enabled && compare.hasB
+                    implicitHeight: OvtStyle.minHitTarget
+                    focusPolicy: Qt.NoFocus
+                    model: compare.modeNames
+                    currentIndex: compare.mode
+                    Accessible.name: qsTr("Compare mode")
+                    onActivated: function (index) { compare.mode = index }
+                }
+                Button {
+                    objectName: "compareSetAsB"
+                    text: qsTr("Set as B")
+                    enabled: compare.enabled && panel.host !== null && panel.host.hasPicture
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: OvtStyle.minHitTarget
+                    ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
+                    ToolTip.text: qsTr("Snapshot the picture shown as slot B (Picture \u25B8 Set as B from memory)")
+                    onClicked: compare.setAsBFromMemory()
+                }
+                Button {
+                    objectName: "compareSwap"
+                    text: qsTr("Swap A/B")
+                    visible: compare.hasB
+                    enabled: compare.enabled
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: OvtStyle.minHitTarget
+                    ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
+                    ToolTip.text: qsTr("Swap A and B (X)")
+                    onClicked: compare.swapAB()
+                }
+                Slider {
+                    objectName: "compareAlpha"
+                    visible: compare.mode === CompareController.Overlay
+                    width: 100
+                    from: 0
+                    to: 1
+                    value: compare.overlayAlpha
+                    focusPolicy: Qt.NoFocus
+                    Accessible.name: qsTr("Overlay alpha")
+                    onMoved: compare.overlayAlpha = value
+                }
+                ComboBox {
+                    objectName: "compareGain"
+                    visible: compare.mode === CompareController.Difference
+                    implicitHeight: OvtStyle.minHitTarget
+                    focusPolicy: Qt.NoFocus
+                    model: ["1", "2", "4", "8", "16", "32"]
+                    currentIndex: Math.round(Math.log(Math.max(1, compare.diffGain)) / Math.LN2)
+                    Accessible.name: qsTr("Difference gain")
+                    onActivated: function (index) { compare.diffGain = Math.pow(2, index) }
+                }
+                Button {
+                    objectName: "compareFalseColour"
+                    visible: compare.mode === CompareController.Difference
+                    text: qsTr("False colour")
+                    checkable: true
+                    checked: compare.diffFalseColour
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: OvtStyle.minHitTarget
+                    onClicked: compare.diffFalseColour = checked
+                }
+                Button {
+                    objectName: "compareFindMismatch"
+                    visible: compare.hasB
+                    text: compare.finding ? qsTr("Cancel") : qsTr("Find first mismatch")
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: OvtStyle.minHitTarget
+                    onClicked: compare.finding ? compare.cancelFirstMismatch() : compare.findFirstMismatch()
+                }
+                Label {
+                    objectName: "compareStatus"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: compare.findStatus
+                    color: OvtStyle.textMuted
+                    elide: Text.ElideRight
+                    width: Math.min(implicitWidth, 260)
+                }
             }
         }
 
         Row {
-            anchors { right: parent.right; rightMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
+            id: planeRow
+
+            anchors { right: parent.right; rightMargin: OvtStyle.spacing }
+            y: (header.rowHeight - height) / 2
             spacing: OvtStyle.spacing
 
             Row {
@@ -467,6 +514,8 @@ Rectangle {
             property bool spaceHeld: false
             property int mode: 0  // 0 none, 1 pan, 2 rectangle, 3 click (no drag yet)
             property point pressAt
+            // The pan when the left button went down, for takeBackOneFingerPan().
+            property point panAtPress
 
             anchors.fill: slotA
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
@@ -476,8 +525,63 @@ Rectangle {
             cursorShape: mode === 1 ? Qt.ClosedHandCursor : (spaceHeld ? Qt.OpenHandCursor : Qt.CrossCursor)
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("Picture")
+            // For the device run of test_desktop_idioms.py (logcat tag `qml`, debug builds only): the tap that gives
+            // the picture the keys, and where to tap. On Android the Qt view fills the screen (insets go to
+            // AndroidShell), so the rect in scene dp times the pixel ratio is the rect in screen pixels; the script
+            // taps its centre.
+            onActiveFocusChanged: if (activeFocus && Platform.isDebugBuild) console.log("OVT: idiom picture focused")
+            onWidthChanged: idiomRect.restart()
+            onHeightChanged: idiomRect.restart()
+            onVisibleChanged: idiomRect.restart()
+            Component.onCompleted: idiomRect.restart()
+
+            Connections {
+                target: panel
+
+                function onXChanged() { idiomRect.restart() }
+                function onYChanged() { idiomRect.restart() }
+            }
+            // Again whenever the app comes to the front (`am start` of a running app lays nothing out), so a line
+            // that an earlier `logcat -c` removed is written again.
+            Connections {
+                target: Qt.application
+
+                function onStateChanged() {
+                    if (Qt.application.state === Qt.ApplicationActive)
+                        idiomRect.restart()
+                }
+            }
+
+            Timer {
+                id: idiomRect
+
+                interval: 500
+                onTriggered: {
+                    if (Qt.platform.os !== "android" || !Platform.isDebugBuild || panel.monitor || !input.visible
+                            || input.width <= 0)
+                        return
+                    const r = input.mapToItem(null, 0, 0, input.width, input.height)
+                    const dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+                    console.log("OVT: idiom picture rect px=" + [r.x, r.y, r.width, r.height].map(function (v) {
+                        return Math.round(v * dpr)
+                    }).join(","))
+                }
+            }
 
             function toDevice(v) { return v * canvas.dpr }
+
+            // A second finger landed: the first finger's press is part of a pinch or a two-finger drag. The one-finger
+            // pan it started is undone, or the pinch keeps that shift and magnifies it, and the point under the
+            // centroid moves (§11.4.4 AT1, #1522). The zoom has not changed yet: the pinch starts after its threshold.
+            function takeBackOneFingerPan() {
+                if (mode === 1) {
+                    controller.endPan()
+                    controller.panBy((controller.panX - panAtPress.x) * controller.zoom,
+                                     (controller.panY - panAtPress.y) * controller.zoom)
+                }
+                if (mode === 1 || mode === 3)
+                    mode = 0
+            }
 
             onPressed: function (mouse) {
                 forceActiveFocus()
@@ -497,6 +601,7 @@ Rectangle {
                 } else if (mouse.button === Qt.LeftButton) {
                     // A left drag on an empty area pans; a click selects a block once FrameAnalysis overlays exist.
                     mode = 3
+                    panAtPress = Qt.point(controller.panX, controller.panY)
                 } else if (mouse.button === Qt.RightButton) {
                     mode = 0
                     panel.openContextMenu(mouse.x, mouse.y)  // §11.4.4: right-click = context menu
@@ -530,6 +635,11 @@ Rectangle {
             }
             onExited: controller.leave()
             onDoubleClicked: function (mouse) {
+                if (touchGestures.partOfMultiTouch()) {
+                    if (Platform.isDebugBuild)
+                        console.log("OVT: picture double-click after a two-finger gesture ignored")
+                    return
+                }
                 if (!(mouse.modifiers & (Qt.ControlModifier | Qt.ShiftModifier)))
                     controller.fitToView()
             }
@@ -597,6 +707,7 @@ Rectangle {
             objectName: "pictureTouch"
             anchors.fill: slotA
             gesturesEnabled: controller.hasPicture
+            onMultiTouchChanged: if (multiTouch) input.takeBackOneFingerPan()
             onPinchZoom: function (factor, x, y) { controller.zoomAbout(controller.zoom * factor, input.toDevice(x), input.toDevice(y)) }
             onPinchPan: function (dx, dy) { controller.panBy(input.toDevice(dx), input.toDevice(dy)) }
             onLongPressed: function (x, y) { controller.toggleProbe(input.toDevice(x), input.toDevice(y)) }
@@ -626,20 +737,25 @@ Rectangle {
         objectName: "pictureContextMenu"
         property point pointer
 
-        // For the device record of test_desktop_idioms.py (logcat tag `qml`): which route opened the menu.
-        onOpened: console.log("OVT: idiom pictureContextMenu opened")
+        // Its entries are touch targets (28 dp on the Pixel Fold before, WI-A.453b).
+        // For the device record of test_desktop_idioms.py (logcat tag `qml`, debug builds only): which route opened
+        // the menu.
+        onOpened: if (Platform.isDebugBuild) console.log("OVT: idiom pictureContextMenu opened")
 
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuProbe"
             text: qsTr("Pin pixel probe here")
             onTriggered: controller.toggleProbe(contextMenu.pointer.x * canvas.dpr, contextMenu.pointer.y * canvas.dpr)
         }
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuFit"
             text: qsTr("Fit to window")
             onTriggered: controller.fitToView()
         }
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuActualSize"
             text: qsTr("Actual size (100 %)")
             onTriggered: controller.zoomTo(1)
@@ -648,6 +764,7 @@ Rectangle {
         // Block under the pointer: needs FrameAnalysis overlays (WI-2.436) to know what a block is.
         // §11.4.4 / §11.5.3 (rc63): "Details" is present but disabled until block hit-testing exists; long-press pins the probe.
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuDetails"
             text: qsTr("Details")
             enabled: false

@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "container/ebml/matroska_model.hpp"
+#include "container/ebml/matroska_reader.hpp"
 #include "container/isobmff/box_context.h"
 #include "container/isobmff/box_walk.h"
 #include "io/memory_file.hpp"
@@ -867,7 +868,8 @@ std::unique_ptr<ovt::fb::BoxNodeT> isobmff_decode(std::string_view fourcc, const
   return std::move(nodes.front());
 }
 
-void check_same_field(const ovt::fb::FieldT& a, const ovt::fb::FieldT& b) {
+// `rebased`: `a` lost the 64 bits of the synthetic box header from its spans (attach_codec_private).
+void check_same_field(const ovt::fb::FieldT& a, const ovt::fb::FieldT& b, uint64_t rebased = 0) {
   INFO(a.name);
   CHECK(a.name == b.name);
   CHECK(a.kind == b.kind);
@@ -877,24 +879,24 @@ void check_same_field(const ovt::fb::FieldT& a, const ovt::fb::FieldT& b) {
   CHECK(a.bytes == b.bytes);
   CHECK((a.span == nullptr) == (b.span == nullptr));
   if (a.span != nullptr && b.span != nullptr) {
-    CHECK(a.span->bit_offset() == b.span->bit_offset());
+    CHECK(a.span->bit_offset() + rebased == b.span->bit_offset());
     CHECK(a.span->bit_length() == b.span->bit_length());
   }
   REQUIRE(a.children.size() == b.children.size());
   for (size_t i = 0; i < a.children.size(); ++i) {
-    check_same_field(*a.children[i], *b.children[i]);
+    check_same_field(*a.children[i], *b.children[i], rebased);
   }
 }
 
-void check_same_node(const ovt::fb::BoxNodeT& mkv, const ovt::fb::BoxNodeT& ref) {
+void check_same_node(const ovt::fb::BoxNodeT& mkv, const ovt::fb::BoxNodeT& ref, uint64_t rebased = 0) {
   INFO(ref.fourcc);
   CHECK(mkv.fourcc == ref.fourcc);
   CHECK(mkv.description == ref.description);
-  CHECK(mkv.header_length == ref.header_length);
+  CHECK(mkv.header_length + (rebased != 0 ? 8U : 0U) == ref.header_length);
   REQUIRE(mkv.fields.size() == ref.fields.size());
   CHECK(!ref.fields.empty());
   for (size_t i = 0; i < ref.fields.size(); ++i) {
-    check_same_field(*mkv.fields[i], *ref.fields[i]);
+    check_same_field(*mkv.fields[i], *ref.fields[i], rebased);
   }
   REQUIRE(mkv.diagnostics.size() == ref.diagnostics.size());
   for (size_t i = 0; i < ref.diagnostics.size(); ++i) {
@@ -945,4 +947,274 @@ TEST_CASE("matroska model: CodecPrivate fields equal the ISOBMFF decode of the s
     CHECK(at_span[0] == avcc[0]);
     CHECK(node.file_span->length() == 8 + avcc.size());
   }
+}
+
+namespace {
+
+const ovt::fb::BoxNodeT* find_node(const ovt::fb::BoxNodeT& n, std::string_view description) {
+  if (n.description == description) {
+    return &n;
+  }
+  for (const auto& c : n.children) {
+    if (const auto* r = find_node(*c, description); r != nullptr) {  // NOLINT(misc-no-recursion): test helper
+      return r;
+    }
+  }
+  return nullptr;
+}
+
+const ovt::fb::BoxNodeT* find_in(const ebml::WalkResult& w, std::string_view description) {
+  for (const auto& n : w.top_level) {
+    if (const auto* r = find_node(*n, description); r != nullptr) {
+      return r;
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+TEST_CASE("matroska model: attached CodecPrivate nodes sit under their element", "[container][matroska][fast]") {
+  const Bytes avcc = {0x01, 0x64, 0x00, 0x28, 0xFF, 0xE1, 0x00, 0x1A, 0x67, 0x64, 0x00, 0x28, 0xAC, 0xD9, 0x40,
+                      0x78, 0x02, 0x27, 0xE5, 0xC0, 0x44, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x00, 0x03, 0x00,
+                      0xF0, 0x3C, 0x60, 0xC6, 0x58, 0x01, 0x00, 0x06, 0x68, 0xEB, 0xE3, 0xCB, 0x22, 0xC0};
+  auto b =
+      build(cat({info(), element(kTracks, cat({track(1, 1, "V_MPEG4/ISO/AVC", element(0x63A2, avcc)),
+                                               track(2, 1, "V_AV1", cat({video(64, 64), dv_mapping(8, 4, 1)}))}))}));
+  REQUIRE(b->model.codec_private.size() == 2);
+  const auto* plain = find_in(b->walk, "CodecPrivate");
+  REQUIRE(plain != nullptr);
+  CHECK(plain->children.empty());  // before the attach the walked tree is the plain walk
+
+  ebml::attach_codec_private(b->walk, b->model);
+  CHECK(b->model.codec_private[0].node == nullptr);
+  CHECK(b->model.codec_private[1].node == nullptr);
+
+  plain = find_in(b->walk, "CodecPrivate");
+  REQUIRE(plain != nullptr);
+  REQUIRE(plain->children.size() == 1);
+  check_same_node(*plain->children[0], *isobmff_decode("avcC", avcc, "avc1"), 64);
+  // Under its element the node is the record itself: inside the element, starting at the record's first byte.
+  const auto& at = *plain->children[0]->file_span;
+  CHECK(plain->children[0]->header_length == 0);
+  CHECK(at.offset() == plain->file_span->offset() + plain->header_length);
+  CHECK(at.length() == plain->file_span->length() - plain->header_length);
+  Bytes first(1);
+  REQUIRE(b->file->read(at.offset(), 1, first.data()) == 1);
+  CHECK(first[0] == avcc[0]);
+  const auto* extra = find_in(b->walk, "BlockAddIDExtraData");
+  REQUIRE(extra != nullptr);
+  REQUIRE(extra->children.size() == 1);
+  CHECK(extra->children[0]->fourcc == "dvvC");
+}
+
+TEST_CASE("matroska model: attaching many CodecPrivate records is one pass over the Segment",
+          "[container][matroska][fast]") {
+  // A hostile file of many tiny TrackEntry elements, each with a valid CodecPrivate: the attach must not search the
+  // Segment once per record (R x N steps); it looks at each node once. Counted, not timed.
+  const Bytes avcc = {0x01, 0x64, 0x00, 0x28, 0xFF, 0xE1, 0x00, 0x1A, 0x67, 0x64, 0x00, 0x28, 0xAC, 0xD9, 0x40,
+                      0x78, 0x02, 0x27, 0xE5, 0xC0, 0x44, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x00, 0x03, 0x00,
+                      0xF0, 0x3C, 0x60, 0xC6, 0x58, 0x01, 0x00, 0x06, 0x68, 0xEB, 0xE3, 0xCB, 0x22, 0xC0};
+  Bytes tracks;
+  for (uint64_t n = 1; n <= 1500; ++n) {
+    const Bytes t = track(n, 1, "V_MPEG4/ISO/AVC", element(0x63A2, avcc));
+    tracks.insert(tracks.end(), t.begin(), t.end());
+  }
+  auto b = build(cat({info(), element(kTracks, tracks)}));
+  const size_t records = b->model.codec_private.size();
+  REQUIRE(records >= 1000);
+  size_t nodes = 0;
+  std::vector<const ovt::fb::BoxNodeT*> stack;
+  for (const auto& n : b->walk.top_level) {
+    stack.push_back(n.get());
+  }
+  while (!stack.empty()) {
+    const auto* n = stack.back();
+    stack.pop_back();
+    ++nodes;
+    for (const auto& c : n->children) {
+      stack.push_back(c.get());
+    }
+  }
+  size_t visited = 0;
+  ebml::attach_codec_private(b->walk, b->model, &visited);
+  CHECK(visited <= nodes);  // each node of the Segment once, not records x nodes
+  size_t attached = 0;
+  for (const auto& n : b->walk.top_level) {
+    std::vector<const ovt::fb::BoxNodeT*> st{n.get()};
+    while (!st.empty()) {
+      const auto* x = st.back();
+      st.pop_back();
+      attached += x->description == "CodecPrivate" && x->children.size() == 1 ? 1U : 0U;
+      for (const auto& c : x->children) {
+        st.push_back(c.get());
+      }
+    }
+  }
+  CHECK(attached == records);
+}
+
+TEST_CASE("matroska model: a truncated CodecPrivate is reported, not decoded as if complete",
+          "[container][matroska][fast]") {
+  // The element claims 100 bytes but its TrackEntry ends after 10: the walk raises CNT-EBML-0003 on the element.
+  Bytes cp = {0x63, 0xA2, 0xE4};
+  for (uint8_t i = 0; i < 10; ++i) {
+    cp.push_back(i == 0 ? 1 : 0);
+  }
+  auto b = build(cat({info(), element(kTracks, track(1, 1, "V_MPEG4/ISO/AVC", cp))}));
+  const auto* node = find_in(b->walk, "CodecPrivate");
+  REQUIRE(node != nullptr);
+  CHECK(std::ranges::any_of(node->diagnostics, [](const auto& d) { return d->code == "CNT-EBML-0003"; }));
+  CHECK(b->model.codec_private.empty());  // no partial fields presented as a record
+  ebml::attach_codec_private(b->walk, b->model);
+  CHECK(node->children.empty());
+}
+
+// ---- the reader (WI-4.202e) -----------------------------------------------------------------------------------
+
+namespace {
+
+std::unique_ptr<ovt::container::Reader> open_reader(const ovt::io::RandomAccessFile& file) {
+  ovt_status why = OVT_OK;
+  auto r = ebml::make_reader(file, &why);
+  REQUIRE(r != nullptr);
+  return r;
+}
+
+const ovt::fb::ContainerTree* tree_of(const std::vector<uint8_t>& bytes) {
+  return flatbuffers::GetRoot<ovt::fb::ContainerTree>(bytes.data());
+}
+
+}  // namespace
+
+TEST_CASE("matroska reader: tree with lazy Clusters, tracks, sample table", "[container][matroska][fast]") {
+  const Bytes frame = {1, 2, 3, 4};
+  const Bytes cluster1 = element(kCluster, cat({uint_el(kClusterTimestamp, 0), simple_block(1, 0, 0x80, frame),
+                                                simple_block(2, 5, 0x80, frame), simple_block(1, 40, 0, frame)}));
+  const Bytes cluster2 = element(kCluster, cat({uint_el(kClusterTimestamp, 1000), simple_block(1, 0, 0x80, frame)}));
+  const auto b = build(cat({info(), element(kTracks, cat({track(1, 1, "V_VP9", video(64, 64)), track(2, 2, "A_OPUS")})),
+                            cluster1, cluster2}));
+  const auto reader = open_reader(*b->file);
+  REQUIRE(reader->track_count() == 2);
+
+  const auto bytes = reader->tree();
+  const auto* tree = tree_of(bytes);
+  CHECK(tree->format()->str() == "ebml");
+  REQUIRE(tree->root()->size() == 2);  // EBML header, Segment
+  CHECK(tree->tracks()->size() == 2);
+  const auto* segment = tree->root()->Get(1);
+  std::vector<uint64_t> cluster_offsets;
+  for (const auto* c : *segment->children()) {
+    if (c->description()->str() == "Cluster") {
+      CHECK((c->children() == nullptr || c->children()->empty()));  // lazy
+      cluster_offsets.push_back(c->file_span()->offset());
+    }
+  }
+  REQUIRE(cluster_offsets.size() == 2);
+  const auto unexpanded_marks = [](const ovt::fb::BoxNode* n) {
+    size_t k = 0;
+    if (n->diagnostics() != nullptr) {
+      for (const auto* d : *n->diagnostics()) {
+        k += d->code()->str() == "CNT-0007" ? 1U : 0U;
+      }
+    }
+    return k;
+  };
+  for (const auto* c : *segment->children()) {
+    CHECK(unexpanded_marks(c) == (c->description()->str() == "Cluster" ? 1U : 0U));
+  }
+
+  // expand: bumps the revision once, is idempotent, rejects an offset that is no element, ignores a non-Cluster
+  CHECK(reader->tree_revision() == 0);
+  CHECK(reader->expand(cluster_offsets[0]) == OVT_OK);
+  CHECK(reader->tree_revision() == 1);
+  CHECK(reader->expand(cluster_offsets[0]) == OVT_OK);
+  CHECK(reader->tree_revision() == 1);
+  CHECK(reader->expand(1) == OVT_E_INVALID_ARG);
+  CHECK(reader->expand(tree->root()->Get(0)->file_span()->offset()) == OVT_OK);  // the EBML header: nothing to read
+  CHECK(reader->tree_revision() == 1);
+  const auto expanded = reader->tree();
+  const auto* seg2 = tree_of(expanded)->root()->Get(1);
+  size_t read = 0;
+  for (const auto* c : *seg2->children()) {
+    if (c->description()->str() == "Cluster" && c->children() != nullptr && !c->children()->empty()) {
+      ++read;
+    }
+  }
+  CHECK(read == 1);
+  for (const auto* c : *seg2->children()) {
+    if (c->description()->str() == "Cluster") {
+      CHECK(unexpanded_marks(c) == (c->file_span()->offset() == cluster_offsets[0] ? 0U : 1U));
+    }
+  }
+  CHECK(reader->expand(cluster_offsets[1]) == OVT_OK);  // every Cluster read: no CNT-0007 left (expand_all)
+  const auto all = reader->tree();
+  for (const auto* c : *tree_of(all)->root()->Get(1)->children()) {
+    CHECK(unexpanded_marks(c) == 0);
+  }
+
+  // TrackInfo.sample_count is 0 until the table has been built (track_info starts no scan)
+  const auto info0 = reader->track_info(0);
+  REQUIRE_FALSE(info0.empty());
+  CHECK(flatbuffers::GetRoot<ovt::fb::TrackInfo>(info0.data())->sample_count() == 0);
+  CHECK(reader->track_info(2).empty());
+  const auto st = reader->sample_table(0, 0, 0);
+  REQUIRE_FALSE(st.empty());
+  const auto* table = flatbuffers::GetRoot<ovt::fb::SampleTable>(st.data());
+  CHECK(table->count() == 3);
+  const auto part = reader->sample_table(0, 1, 1);
+  CHECK(flatbuffers::GetRoot<ovt::fb::SampleTable>(part.data())->count() == 1);
+  CHECK(reader->sample_table(5, 0, 0).empty());
+  CHECK(flatbuffers::GetRoot<ovt::fb::TrackInfo>(reader->track_info(0).data())->sample_count() == 3);
+
+  // HDR for the video track only; no encryption without ContentEncryption
+  ovt::jobs::Cancel cancel;
+  CHECK_FALSE(reader->hdr_metadata(0, cancel).empty());
+  CHECK(reader->hdr_metadata(1, cancel).empty());
+  CHECK(reader->encryption(0, 0, 0, cancel).empty());
+}
+
+TEST_CASE("matroska reader: the tree shows the decoded CodecPrivate under its element", "[container][matroska][fast]") {
+  const Bytes avcc = {0x01, 0x64, 0x00, 0x28, 0xFF, 0xE1, 0x00, 0x1A, 0x67, 0x64, 0x00, 0x28, 0xAC, 0xD9, 0x40,
+                      0x78, 0x02, 0x27, 0xE5, 0xC0, 0x44, 0x00, 0x00, 0x03, 0x00, 0x04, 0x00, 0x00, 0x03, 0x00,
+                      0xF0, 0x3C, 0x60, 0xC6, 0x58, 0x01, 0x00, 0x06, 0x68, 0xEB, 0xE3, 0xCB, 0x22, 0xC0};
+  const auto b = build(cat({info(), element(kTracks, track(1, 1, "V_MPEG4/ISO/AVC", element(0x63A2, avcc)))}));
+  const auto reader = open_reader(*b->file);
+  const auto bytes = reader->tree();
+  ovt::fb::ContainerTreeT t;
+  tree_of(bytes)->UnPackTo(&t);
+  const ovt::fb::BoxNodeT* cp = nullptr;
+  for (const auto& n : t.root) {
+    cp = cp != nullptr ? cp : find_node(*n, "CodecPrivate");
+  }
+  REQUIRE(cp != nullptr);
+  REQUIRE(cp->children.size() == 1);
+  CHECK(cp->children[0]->fourcc == "avcC");
+  CHECK(cp->children[0]->file_span->offset() == cp->file_span->offset() + cp->header_length);
+  // expand() accepts the offset of the attached node (it starts no Cluster: nothing to read)
+  CHECK(reader->expand(cp->children[0]->file_span->offset()) == OVT_OK);
+}
+
+TEST_CASE("matroska reader: bytes that are not Matroska", "[container][matroska][fast]") {
+  const Bytes junk(64, 0x80);
+  const ovt::io::MemoryFile file{std::span<const uint8_t>(junk)};
+  ovt_status why = OVT_OK;
+  CHECK(ebml::make_reader(file, &why) == nullptr);
+  CHECK(why == OVT_E_CORRUPT);
+}
+
+TEST_CASE("corpus: h264.mkv reader serves the same frames as the model", "[container][matroska][fast]") {
+  const std::string path = std::string(OVT_TEST_SOURCE_DIR) + "/core/tests/data/container_stream/h264.mkv";
+  const auto file = ovt::io::RandomAccessFile::open(path);
+  const auto reader = open_reader(*file);
+  REQUIRE(reader->track_count() == 1);
+  const auto walk = ebml::walk(*file);
+  const ovt::jobs::Cancel cancel;
+  const auto direct = ebml::build_sample_table(*file, walk, 1, cancel);
+  const auto st = reader->sample_table(0, 0, 0);
+  const auto* table = flatbuffers::GetRoot<ovt::fb::SampleTable>(st.data());
+  CHECK(table->count() == direct->count);
+  CHECK(table->count() > 0);
+  const auto ti = reader->track_info(0);
+  CHECK(flatbuffers::GetRoot<ovt::fb::TrackInfo>(ti.data())->sample_count() == direct->count);
 }

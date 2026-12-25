@@ -22,10 +22,13 @@ const Mat3& bt709_to_bt2020() noexcept {
   return m;
 }
 
+// Full double precision (SMPTE RP 177 from the xy chromaticities, as tests/oracles/domain_ref.py derives it): the
+// model_rgb gamut path cancels saturated BT.2020 colours to near 0 before E' = L^(1/2.4), where 7-digit coefficients
+// move 255·E' by up to 2e-3 (WI-3.303c acceptance test 3).
 const Mat3& bt2020_to_bt709() noexcept {
-  static constexpr Mat3 m{1.6604910,  -0.5876411, -0.0728499,  //
-                          -0.1245505, 1.1328999,  -0.0083494,  //
-                          -0.0181508, -0.1005789, 1.1187297};
+  static constexpr Mat3 m{1.6604910021084338,   -0.5876411387885495, -0.07284986331988479,  //
+                          -0.12455047452159049, 1.13289989712596,    -0.00834942260436949,  //
+                          -0.01815076335490523, -0.1005788980080074, 1.1187296613629125};
   return m;
 }
 
@@ -75,11 +78,34 @@ RangeMap range_map(uint8_t bit_depth, bool full_range) noexcept {
   return {16.0 * s, 219.0 * s, 128.0 * s, 224.0 * s};
 }
 
+// zimg's float R'G'B' output (no code values, so no range map), stored like any matrix-0 picture as G, B, R (H.273).
+// NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index):
+// plane pointers of the C ABI layout, p < 3.
+void float_rgb_prime(const CodePlanes& in, std::array<float*, 3> rgb) noexcept {
+  for (uint32_t y = 0; y < in.height; ++y) {
+    const size_t base = static_cast<size_t>(y) * in.width;
+    for (size_t p = 0; p < 3; ++p) {
+      const size_t src = (p + 2) % 3;  // R is plane 2, G plane 0, B plane 1
+      const uint8_t* row = in.data[src] + (static_cast<ptrdiff_t>(y) * in.stride[src]);
+      for (uint32_t x = 0; x < in.width; ++x) {
+        float v = 0.0F;
+        std::memcpy(&v, row + (4 * static_cast<size_t>(x)), sizeof v);
+        rgb[p][base + x] = std::clamp(v, 0.0F, 1.0F);
+      }
+    }
+  }
+}
+// NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index)
+
 }  // namespace
 
 // NOLINTBEGIN(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index):
 // plane pointers of the C ABI layout, p < 3.
 void code_to_rgb_prime(const CodePlanes& in, std::array<float*, 3> rgb) noexcept {
+  if (in.float_rgb) {
+    float_rgb_prime(in, rgb);
+    return;
+  }
   const RangeMap rm = range_map(in.bit_depth, in.full_range);
   double kr = 0.2126;  // BT.709 (matrix 1)
   double kb = 0.0722;
@@ -101,15 +127,6 @@ void code_to_rgb_prime(const CodePlanes& in, std::array<float*, 3> rgb) noexcept
     const uint8_t* row2 = in.planes == 3 ? in.data[2] + (static_cast<ptrdiff_t>(y) * in.stride[2]) : nullptr;
     const size_t base = static_cast<size_t>(y) * in.width;
     for (uint32_t x = 0; x < in.width; ++x) {
-      if (in.float_rgb) {  // zimg's R'G'B' float output, plane order R, G, B (zimg.h)
-        const std::array<const uint8_t*, 3> rows{row0, row1, row2};
-        for (size_t p = 0; p < 3; ++p) {
-          float v = 0.0F;
-          std::memcpy(&v, rows[p] + (4 * static_cast<size_t>(x)), sizeof v);
-          rgb[p][base + x] = unit(static_cast<double>(v));
-        }
-        continue;
-      }
       const double y0 = luma(sample_at(row0, x, in.sample_bytes));
       double r = y0;
       double g = y0;

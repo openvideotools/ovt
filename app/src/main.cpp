@@ -39,6 +39,8 @@
 #endif
 #include "project.h"
 #if defined(Q_OS_ANDROID)
+#include "platform/key_input.h"
+#include "platform/qt_view_android.h"
 #include "platform/shell_bridge_android.h"
 #endif
 #if defined(Q_OS_ANDROID) && defined(OVT_HAVE_PICTURE_HOST)
@@ -128,6 +130,7 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   ovt::app::request_linux_hdr_vulkan_extensions();  // before Qt Quick creates its VkInstance (§10.4.2, WI-4.450b)
 #endif
   QQuickStyle::setStyle(QStringLiteral("Fusion"));  // OvtStyle.qml supplies the palette (§11.4.5)
+  ovt::app::Platform::applyAppFont();               // popups outside an ApplicationWindow use it (#1524)
 
 #if defined(Q_OS_ANDROID)
   // SPEC-ASSUMPTION(#356), Android (chapter 13 §13.4.3; WI-0.050): MainActivity embeds Qt through QtQuickView, which
@@ -143,6 +146,10 @@ Q_DECL_EXPORT int main(int argc, char* argv[]) {
   QQuickWindow::setDefaultAlphaBuffer(true);
   // MainActivity writes the shell root's properties through these, on the Qt thread (#1255; WI-A.452b).
   static_cast<void>(ovt::app::registerShellBridgeNatives());
+  // QtView reports its size in pixels; these convert it to dp before QWindow::setGeometry (#1272; WI-A.451).
+  static_cast<void>(ovt::app::registerQtViewNatives());
+  // Shifted symbols such as "?" reach the Keymap's shortcuts as their own key (#1366; WI-A.453c).
+  static_cast<void>(ovt::app::registerKeyNatives());
 #if defined(OVT_HAVE_PICTURE_HOST)
   ovt::app::maybe_schedule_picture_selftest();  // WI-A.403: debuggable APK + debug.ovt.picture_selftest=1 only
 #endif

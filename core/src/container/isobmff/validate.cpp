@@ -5,6 +5,9 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <cstdint>
+#include <initializer_list>
 #include <map>
 #include <memory>
 #include <string>
@@ -13,6 +16,7 @@
 #include <vector>
 
 #include "container/diagnostics.h"
+#include "container/isobmff/box_context.h"
 #include "container/isobmff/box_registry.h"
 
 namespace ovt::container::isobmff {
@@ -147,6 +151,209 @@ size_t visit(BoxNodeT* self, BoxNodes& children, std::string_view parent, bool& 
   return added;
 }
 
+// ---- per-track header rules (§8.5 CNT-1033, CNT-1034, CNT-1035; Standard level) ----------------------------
+
+const BoxNodeT* child_of(const BoxNodeT* n, std::string_view type) {
+  if (n == nullptr) {
+    return nullptr;
+  }
+  const auto it = std::ranges::find_if(n->children, [&](const auto& c) { return c && c->fourcc == type; });
+  return it == n->children.end() ? nullptr : it->get();
+}
+
+const BoxNodeT* path_of(const BoxNodeT* n, std::initializer_list<std::string_view> names) {
+  for (const std::string_view name : names) {
+    n = child_of(n, name);
+  }
+  return n;
+}
+
+const fb::FieldT* field_of(const BoxNodeT* n, std::string_view name) {
+  if (n == nullptr) {
+    return nullptr;
+  }
+  const auto it = std::ranges::find_if(n->fields, [&](const auto& f) { return f && f->name == name; });
+  return it == n->fields.end() ? nullptr : it->get();
+}
+
+uint64_t uval(const BoxNodeT* n, std::string_view name) {
+  const fb::FieldT* f = field_of(n, name);
+  return f != nullptr ? f->uvalue : 0;
+}
+
+// The largest `sample_delta` of the materialised `stts` entries (a summarised array keeps its first and last ones).
+uint64_t max_sample_delta(const BoxNodeT* stts) {
+  uint64_t out = 0;
+  if (const fb::FieldT* entries = field_of(stts, "entries")) {
+    for (const auto& e : entries->children) {
+      for (const auto& f : e->children) {
+        if (f && f->name == "sample_delta") {
+          out = std::max(out, f->uvalue);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+constexpr uint32_t kAnyFlags = 0xFFFFFFU;  // a registry flag mask that means "do not check"
+
+std::string hex6(uint32_t v) {
+  static constexpr std::string_view kDigits = "0123456789abcdef";
+  std::string out(6, '0');
+  for (size_t i = 0; i < out.size(); ++i) {
+    out[out.size() - 1 - i] = kDigits[(v >> (4U * i)) & 0xFU];
+  }
+  return out;
+}
+
+bool all_ones(uint64_t v, const BoxNodeT& box) {
+  return v == (box.version == 1 ? UINT64_MAX : UINT32_MAX);
+}
+
+// CNT-1033: tkhd.duration (movie timescale) against mdhd.duration (media timescale), allowed to differ by one sample
+// duration. An `elst` maps the media onto the movie timeline (it may explain any difference); a fragmented track's
+// moov durations do not cover its fragments; all ones means "unknown".
+size_t check_durations(BoxNodeT& tkhd, const BoxNodeT& trak, uint64_t movie_timescale, bool fragmented) {
+  const BoxNodeT* mdhd = path_of(&trak, {"mdia", "mdhd"});
+  const uint64_t media_timescale = uval(mdhd, "timescale");
+  if (mdhd == nullptr || fragmented || child_of(&trak, "edts") != nullptr || movie_timescale == 0 ||
+      media_timescale == 0) {
+    return 0;
+  }
+  const uint64_t tkhd_duration = uval(&tkhd, "duration");
+  const uint64_t mdhd_duration = uval(mdhd, "duration");
+  if (all_ones(tkhd_duration, tkhd) || all_ones(mdhd_duration, *mdhd)) {
+    return 0;
+  }
+  const double movie_s = static_cast<double>(tkhd_duration) / static_cast<double>(movie_timescale);
+  const double media_s = static_cast<double>(mdhd_duration) / static_cast<double>(media_timescale);
+  const uint64_t delta = std::max<uint64_t>(1, max_sample_delta(path_of(&trak, {"mdia", "minf", "stbl", "stts"})));
+  const double allowed = static_cast<double>(delta) / static_cast<double>(media_timescale);
+  if (std::abs(movie_s - media_s) <= allowed) {
+    return 0;
+  }
+  return add_finding(tkhd, DiagCode::CNT_1033,
+                     "tkhd.duration " + std::to_string(tkhd_duration) + " (" + std::to_string(movie_s) +
+                         " s) differs from mdhd.duration " + std::to_string(mdhd_duration) + " (" +
+                         std::to_string(media_s) + " s) by more than one sample duration, and no elst explains it")
+             ? 1
+             : 0;
+}
+
+// CNT-1034: tkhd.width/height (16.16) against the first visual sample entry's size after `clap` (the clean aperture)
+// and `pasp` (the pixel aspect ratio, applied to the width), to the nearest pixel.
+size_t check_presentation_size(BoxNodeT& tkhd, const BoxNodeT& trak) {
+  const BoxNodeT* stsd = path_of(&trak, {"mdia", "minf", "stbl", "stsd"});
+  const BoxNodeT* entry = stsd != nullptr && !stsd->children.empty() ? stsd->children.front().get() : nullptr;
+  const fb::FieldT* tw = field_of(&tkhd, "width");
+  const fb::FieldT* th = field_of(&tkhd, "height");
+  if (entry == nullptr || uval(entry, "width") == 0 || uval(entry, "height") == 0 || tw == nullptr || th == nullptr ||
+      (tw->ivalue == 0 && th->ivalue == 0)) {
+    return 0;
+  }
+  auto w = static_cast<double>(uval(entry, "width"));
+  auto h = static_cast<double>(uval(entry, "height"));
+  if (const BoxNodeT* clap = child_of(entry, "clap")) {
+    const uint64_t wd = uval(clap, "cleanApertureWidthD");
+    const uint64_t hd = uval(clap, "cleanApertureHeightD");
+    if (wd != 0 && hd != 0) {
+      w = static_cast<double>(uval(clap, "cleanApertureWidthN")) / static_cast<double>(wd);
+      h = static_cast<double>(uval(clap, "cleanApertureHeightN")) / static_cast<double>(hd);
+    }
+  }
+  if (const BoxNodeT* pasp = child_of(entry, "pasp")) {
+    const uint64_t hs = uval(pasp, "hSpacing");
+    const uint64_t vs = uval(pasp, "vSpacing");
+    if (hs != 0 && vs != 0) {
+      w = w * static_cast<double>(hs) / static_cast<double>(vs);
+    }
+  }
+  const double tkhd_w = static_cast<double>(tw->ivalue) / 65536.0;
+  const double tkhd_h = static_cast<double>(th->ivalue) / 65536.0;
+  if (std::abs(tkhd_w - w) < 1.0 && std::abs(tkhd_h - h) < 1.0) {
+    return 0;
+  }
+  return add_finding(tkhd, DiagCode::CNT_1034,
+                     "tkhd.width/height " + std::to_string(std::lround(tkhd_w)) + "x" +
+                         std::to_string(std::lround(tkhd_h)) + " differ from the sample entry's " +
+                         std::to_string(std::lround(w)) + "x" + std::to_string(std::lround(h)) +
+                         " after pasp/clap (anamorphic or scaled presentation)")
+             ? 1
+             : 0;
+}
+
+// CNT-1004 (§8.2.6 step 3; SPEC-ASSUMPTION(#1470)): a FullBox whose flags set a bit its registry row does not define.
+// Only rows with a real mask are checked: a row that lists no flags has 0xFFFFFF, "do not check" (§8.2.10 step 4).
+// NOLINTNEXTLINE(misc-no-recursion): bounded by the walk's kMaxBoxDepth
+size_t check_flags(BoxNodes& children, BoxContext& ctx) {
+  size_t added = 0;
+  for (auto& n : children) {
+    if (!n || n->fourcc.size() != 4) {
+      continue;
+    }
+    const RegistryEntry* row = nullptr;
+    if (n->fourcc == "uuid" && n->uuid.size() == 16) {
+      std::array<uint8_t, 16> usertype{};
+      std::ranges::copy(n->uuid, usertype.begin());
+      row = global_registry().lookup_uuid(usertype);
+    } else if (n->fourcc != "uuid") {
+      row = global_registry().lookup(n->fourcc, ctx);
+    }
+    if (row != nullptr && row->is_fullbox && n->flags >= 0 && row->known_flag_mask != kAnyFlags) {
+      const uint32_t stray = static_cast<uint32_t>(n->flags) & ~row->known_flag_mask & kAnyFlags;
+      if (stray != 0 &&
+          add_finding(*n, DiagCode::CNT_1004,
+                      n->fourcc + ".flags 0x" + hex6(static_cast<uint32_t>(n->flags)) + " set reserved bits 0x" +
+                          hex6(stray) + " (defined: 0x" + hex6(row->known_flag_mask) + ")")) {
+        ++added;
+      }
+    }
+    if (!n->children.empty()) {
+      FourCC type{};
+      std::ranges::copy(n->fourcc, type.begin());
+      ctx.ancestors.push_back(type);
+      added += check_flags(n->children, ctx);
+      ctx.ancestors.pop_back();
+    }
+  }
+  return added;
+}
+
+size_t check_tracks(BoxNodes& top_level) {
+  const auto moov = std::ranges::find_if(top_level, [](const auto& n) { return n && n->fourcc == "moov"; });
+  if (moov == top_level.end()) {
+    return 0;
+  }
+  const uint64_t movie_timescale = uval(child_of(moov->get(), "mvhd"), "timescale");
+  const bool fragmented = child_of(moov->get(), "mvex") != nullptr;
+  size_t added = 0;
+  for (auto& trak : (*moov)->children) {
+    if (!trak || trak->fourcc != "trak" || has_walk_error(*trak)) {
+      continue;
+    }
+    const auto tkhd_it = std::ranges::find_if(trak->children, [](const auto& c) { return c && c->fourcc == "tkhd"; });
+    if (tkhd_it == trak->children.end() || (*tkhd_it)->flags < 0) {
+      continue;
+    }
+    BoxNodeT& tkhd = **tkhd_it;
+    const fb::FieldT* handler = field_of(path_of(trak.get(), {"mdia", "hdlr"}), "handler_type");
+    const std::string_view type = handler != nullptr ? std::string_view(handler->svalue) : std::string_view{};
+    // CNT-1035: a video or audio track the movie does not use (14496-12 §8.3.2 track_in_movie, flag 0x2).
+    if ((type == "vide" || type == "soun") && (static_cast<uint32_t>(tkhd.flags) & 0x2U) == 0 &&
+        add_finding(tkhd, DiagCode::CNT_1035,
+                    "tkhd.flags 0x" + hex6(static_cast<uint32_t>(tkhd.flags)) + " lack track_in_movie (0x2) for a '" +
+                        std::string(type) + "' track")) {
+      ++added;
+    }
+    added += check_durations(tkhd, *trak, movie_timescale, fragmented);
+    if (type == "vide") {
+      added += check_presentation_size(tkhd, *trak);
+    }
+  }
+  return added;
+}
+
 }  // namespace
 
 bool add_finding(fb::BoxNodeT& n, DiagCode code, std::string message) {
@@ -165,9 +372,14 @@ bool add_finding(fb::BoxNodeT& n, DiagCode code, std::string message) {
 }
 
 size_t validate(BoxNodes& top_level, ValidationLevel level) {
-  static_cast<void>(level);  // the tree rules are the same at every level; the sample rules are check_sample_layout()
   bool damaged = false;
-  return visit(nullptr, top_level, "file", damaged);
+  size_t added = visit(nullptr, top_level, "file", damaged);
+  if (level != ValidationLevel::Quick) {  // the sample rules are check_sample_layout()
+    added += check_tracks(top_level);
+    BoxContext ctx;
+    added += check_flags(top_level, ctx);
+  }
+  return added;
 }
 
 }  // namespace ovt::container::isobmff

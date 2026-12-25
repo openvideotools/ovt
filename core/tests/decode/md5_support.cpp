@@ -154,6 +154,12 @@ bool ffmpeg_decode(const std::filesystem::path& path, const std::function<void(c
   }
   ctx->thread_count = 1;
   ctx->flags |= AV_CODEC_FLAG_UNALIGNED;  // crop exactly, as `ffmpeg -f framemd5` does (fftools 7.1+)
+  if (par->codec_id == AV_CODEC_ID_H264) {
+    // #1521: without a VUI bitstream_restriction the reorder depth that avformat_find_stream_info measured can be too
+    // low, and libavcodec then drops a picture. Strict compliance takes the depth from the level's DPB size, as the
+    // playback decoder does; conformance decoders output every picture (H.264 C.4.5.3).
+    ctx->strict_std_compliance = FF_COMPLIANCE_STRICT;
+  }
   ctx->export_side_data |= export_side_data;
   if (avcodec_open2(ctx, codec, nullptr) < 0) {
     *why = fmt::format("avcodec_open2 failed for {}", codec->name);

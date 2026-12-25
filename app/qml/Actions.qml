@@ -25,7 +25,10 @@ QtObject {
     // (WI-1.463; enabled only on an HDR-capable display, see isEnabled()). View ▸ HDR monitor window (WI-1.463b) is
     // enabled on the desktop only, also in isEnabled(). The compare keys (C, Shift+C, X, [, ], the false-colour toggle;
     // WI-2.486) are handled by PicturePanel's CompareController through activated(); they were only reachable with the
-    // picture region focused until the decode feed (WI-1.468) put a B picture on screen for the IPC tests.
+    // picture region focused until the decode feed (WI-1.468) put a B picture on screen for the IPC tests. Every
+    // Navigate move except play/pause, the error moves and the bookmark moves (WI-1.469) is carried out by
+    // FrameNavigator and enabled while the active file has frames, see isEnabled(); Play/Pause (WI-1.470) is carried
+    // out by Playback and enabled under the same condition.
     readonly property var enabledIds: ["file.quit", "analysis.cancelAll", "view.theme.system", "view.theme.light", "view.theme.dark",
         "view.jobs", "navigate.addBookmark", "navigate.addComment", "navigate.nextBookmark", "navigate.previousBookmark", "edit.goTo", "edit.preferences", "help.keyboardMap",
         "view.layout.analyze", "view.layout.syntax", "view.layout.quality", "view.layout.hdr", "view.layout.compare",
@@ -37,7 +40,8 @@ QtObject {
         "view.zoom.in", "view.zoom.out", "view.zoom.fit", "view.zoom.100", "view.zoom.200", "view.zoom.400",
         "view.hdrOutput",
         "compare.nextMode", "compare.previousMode", "compare.swap", "compare.gainDown", "compare.gainUp",
-        "compare.falseColour",
+        "compare.falseColour", "compare.single", "compare.sideBySide", "compare.splitVertical",
+        "compare.splitHorizontal", "compare.overlay", "compare.difference", "compare.flicker", "edit.find",
         "overlays.mode.f1", "overlays.mode.f2", "overlays.mode.f3", "overlays.mode.f4", "overlays.mode.f5",
         "overlays.mode.f6", "overlays.mode.f7", "overlays.mode.f8", "overlays.mode.f9", "overlays.mode.f10",
         "overlays.mode.f11", "overlays.mode.f12", "overlays.picture", "overlays.info", "overlays.grid",
@@ -66,6 +70,16 @@ QtObject {
     // View ▸ Dual view (WI-2.489): the Picture panel's DualViewController does the work (it listens to activated()) and
     // reports whether Dual view is on, for the menu check.
     property bool dualViewActive: false
+    // The main Picture panel's plane mode (0 YUV, Y, U, V, 4 Gray) and compare mode (CompareController.Mode), reported
+    // for the toolbar's combos (WI-1.469b).
+    property int planeMode: 0
+    property int compareMode: 0
+    // Whether a compare mode other than Single can be picked: the panel has a B picture and Dual view is off (#1468).
+    // CompareController ignores the other modes without one, so the menus, keys and toolbar disable them instead.
+    property bool compareAvailable: false
+    readonly property var compareModeIds: ["compare.sideBySide", "compare.splitVertical", "compare.splitHorizontal",
+                                           "compare.overlay", "compare.difference", "compare.flicker",
+                                           "compare.nextMode", "compare.previousMode"]
 
     readonly property var presetIds: ({"view.layout.analyze": "Analyze", "view.layout.syntax": "Syntax",
                                        "view.layout.quality": "Quality", "view.layout.hdr": "HDR",
@@ -88,14 +102,14 @@ QtObject {
         if (id === "file.open" && openHandler)
             return true
         // On Android Container as JSON… runs the Kotlin SAF export (WI-A.452b) instead of the Export dialog.
-        // It writes the info JSON (#1322, spec pass 88), not the desktop's container tree, until WI-A.452c.
+        // It writes the info JSON until WI-A.452c (#1322) writes the desktop's container tree there too.
         if (id === "file.export.containerJson" && exportHandler)
             return Project.fileCount > 0
         // File ▸ Open…, Open Reference…, Open project… and Open Recent (WI-1.454c). Android opens through the Storage
-        // Access Framework (WI-A.452b, the toolbar button and recents by touch are WI-A.453c).
+        // Access Framework (WI-A.452b): Open through openHandler above, the recents through recentHandler (WI-A.453c).
         if (id === "file.open" || id === "file.openReference" || id === "file.openProject")
             return Qt.platform.os !== "android"
-        // New Window, Save Project, Save Project As… and Close File (WI-1.454d): desktop only, like the chooser.
+        // WI-1.454d: New Window, Save Project and Save Project As… are desktop only, like the chooser; Close File is not.
         if (id === "file.newWindow")
             return Qt.platform.os !== "android"
         if (id === "file.save" || id === "file.saveAs")
@@ -103,7 +117,7 @@ QtObject {
         if (id === "file.close")
             return Project.fileCount > 0
         if (id.indexOf(recentOpenPrefix) === 0)
-            return desktopRecents
+            return desktopRecents || platformRecents !== null
         if (id === "file.recent.clear")
             return desktopRecents && RecentFiles.entries.length > 0
         // File ▸ Export (WI-2.488): the items whose exporter can run now; the Export menu key opens the dialog.
@@ -114,6 +128,13 @@ QtObject {
         // Every panel but the Picture can be closed and re-opened (FR-GUI-001).
         if (id.indexOf("view.panels.") === 0)
             return id !== "view.panels.picture"
+        // Play/Pause (WI-1.470) works while the active file has frames. SPEC-ASSUMPTION(#1419): a tap of Space triggers
+        // it, Space held while dragging still pans (ShortcutLayer's SpaceTapFilter); another bound key fires on press.
+        if (id === "navigate.playPause")
+            return Playback.available
+        // The Navigate moves (WI-1.469) and the decode / display order switch work while the active file has frames.
+        if (FrameNavigator.handles(id) || id === "view.order")
+            return FrameNavigator.available
         // Analyse frame (A, WI-2.480) needs a stream with an analysis session (AnalysisHost.store).
         if (id === "analysis.frame")
             return AnalysisHost.store !== null
@@ -126,13 +147,20 @@ QtObject {
         // The HDR monitor window is a second window: desktop only (§11.2.1, WI-1.463b).
         if (id === "view.hdrMonitor")
             return HdrMonitor.available
+        // A compare mode needs a reference picture as B (#1468); Single is always there to go back to.
+        if (compareModeIds.indexOf(id) >= 0)
+            return compareAvailable
         // Overlay modes the plugin cannot serve stay visible but disabled ("n/a (plugin)", WI-2.481).
         if (id.indexOf("overlays.mode.f") === 0)
-            return OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
+            // modeAvailable() is invokable and notifies nothing; mode is a property of the same `changed` signal as
+            // setUnavailableModes(), so a binding that calls isEnabled() (the shortcut layer's) is re-evaluated with it.
+            return OverlayModes.mode >= 1 && OverlayModes.modeAvailable(parseInt(id.substring("overlays.mode.f".length)))
         return enabledIds.indexOf(id) >= 0
     }
 
     function isChecked(id) {
+        if (id === "view.order")
+            return FrameNavigator.displayOrder
         if (id.indexOf("view.theme.") === 0)
             return Settings.theme === id.substring("view.theme.".length)
         if (id.indexOf("view.panels.") === 0)
@@ -159,12 +187,17 @@ QtObject {
     // The entries of the Open Recent submenu: the newest `recent_files_count` of RecentFiles (pinned first), then
     // Clear Recent Files; "No recent files" (disabled) when the list is empty. OvtMenu rebuilds them each time the
     // submenu opens.
+    // On Android (no desktop list) the entries are `platformRecents`, the RecentFiles.kt list the Welcome page shows:
+    // display names in its order (the URI is never shown), and no Clear item, which would also have to release
+    // the persisted grants (#1273, WI-A.453c); choosing one runs `recentHandler` (AndroidShell.recentOpenRequested).
     function recentItems() {
-        const entries = desktopRecents ? RecentFiles.entries : []
+        const entries = desktopRecents ? RecentFiles.entries : (platformRecents ?? [])
         if (entries.length === 0)
             return [item("file.recent.none", "No recent files")]
         const limit = Settings.value("general", "recent_files_count", 10)
         const items = entries.slice(0, limit).map(e => item(recentOpenPrefix + e.path, e.name))
+        if (!desktopRecents)
+            return items
         items.push(separator)
         items.push(item("file.recent.clear", "Clear Recent Files"))
         return items
@@ -179,7 +212,7 @@ QtObject {
         else if (id === "file.export.containerJson" && exportHandler)
             exportHandler()
         else if (id.indexOf(recentOpenPrefix) === 0)
-            Project.openFile(id.substring(recentOpenPrefix.length))
+            openRecent(id.substring(recentOpenPrefix.length))
         else if (id === "file.recent.clear")
             RecentFiles.clear()
         else if (id === "file.newWindow")
@@ -202,6 +235,12 @@ QtObject {
             HdrMonitor.open = !HdrMonitor.open
         else if (OverlayModes.handles(id))
             OverlayModes.activate(id)
+        else if (id === "navigate.playPause")
+            Playback.toggle()
+        else if (FrameNavigator.handles(id))
+            FrameNavigator.navigate(id)
+        else if (id === "view.order")
+            FrameNavigator.toggleOrder()
         else if (id === "view.area.left")
             DockModel.leftVisible = !DockModel.leftVisible
         else if (id === "view.area.right")

@@ -43,6 +43,9 @@
 #include <initializer_list>
 #include <vector>
 
+#include "color_override.h"
+#include "ovt/color.h"
+
 namespace ovt::app {
 
 // ---- Metadata ---------------------------------------------------------------------------------------------------
@@ -59,6 +62,7 @@ struct HdrColor {
   std::uint32_t mdcv_min_luminance = 0;
   int max_cll = 0;  // cd/m²; 0 = absent
   int max_fall = 0;
+  int chroma_siting = 0;  // 0 unknown, 1 left, 2 center, 3 top-left
 };
 
 // One place the core found or looked for HDR information (HdrSignal of ovt_container.fbs).
@@ -89,6 +93,10 @@ struct HdrInput {
   std::vector<HdrSignalInfo> signal_list;
   bool box_vs_bitstream_mismatch = false;
   std::vector<HdrDiagnostic> diagnostics;
+  // True when the input is the stream's own ovt_ColorDescription (ovt_stream_color, WI-1.240b), not an HdrMetadata
+  // table: there is no classification, every row's source is the bitstream, and HDR10+ is known by presence only.
+  bool bitstream_only = false;
+  bool hdr10plus_present = false;
 };
 
 struct HdrRow {
@@ -130,6 +138,9 @@ class HdrMetadataModel : public QAbstractListModel {
   // image or as an object with the ovt_ColorDescription field names). For the test harness and `ovt probe --hdr`
   // output; false when `kind` is missing.
   Q_INVOKABLE bool setFromJson(const QVariantMap& json);
+  // The stream's own colour description where the file has no HdrMetadata table (elementary streams, MPEG-TS;
+  // WI-1.240b): rows with the source "Bitstream" and no classification.
+  void setStreamColor(const ovt_ColorDescription& color);
   void setInput(HdrInput input);
   Q_INVOKABLE void clear();
 
@@ -199,11 +210,38 @@ class HdrViewSettings : public QObject {
   // "HDR output" (§11.3.2, View ▸ HDR output): the user's request for NATIVE mode; only honoured when the display is
   // HDR capable (R-ARCH-2). The NATIVE host (WI-1.463) acts on it.
   Q_PROPERTY(bool hdrOutput MEMBER hdr_output_ NOTIFY changed)
+  // Colour override (FR-HDR-005, WI-1.472a; color_override.h): H.273 codes that replace the picture's own for display,
+  // -1 = from the file. Range: 0 limited, 1 full. A value the field does not offer is ignored.
+  Q_PROPERTY(int matrixOverride READ matrix_override WRITE set_matrix_override NOTIFY changed)
+  Q_PROPERTY(int rangeOverride READ range_override WRITE set_range_override NOTIFY changed)
+  Q_PROPERTY(int primariesOverride READ primaries_override WRITE set_primaries_override NOTIFY changed)
+  Q_PROPERTY(int transferOverride READ transfer_override WRITE set_transfer_override NOTIFY changed)
+  // True while any field is overridden, and the badge text ("range full, matrix BT.601"; "" without).
+  Q_PROPERTY(bool colorOverrideActive READ color_override_active NOTIFY changed)
+  Q_PROPERTY(QString colorOverrideText READ color_override_text NOTIFY changed)
 
  public:
   HdrViewSettings() = default;
-  // Back to the ViewState defaults of §10.2.3.
+  // Back to the ViewState defaults of §10.2.3, without a colour override.
   Q_INVOKABLE void reset();
+  // Every field back to "from the file" (the Display tab's Clear, and a change of the active file).
+  Q_INVOKABLE void clearColorOverride();
+  // The combo entries of `field` ("matrix", "range", "primaries", "transfer"): [{code, label}], without "From file".
+  [[nodiscard]] Q_INVOKABLE QVariantList colorChoices(const QString& field) const;
+  // The short label of a code of `field` ("BT.709", "full", "PQ (SMPTE ST 2084)", …).
+  [[nodiscard]] Q_INVOKABLE QString colorLabel(const QString& field, int code) const;
+
+  [[nodiscard]] ColorOverride color_override() const noexcept { return override_; }
+  [[nodiscard]] int matrix_override() const noexcept { return override_.matrix; }
+  void set_matrix_override(int code) { set_override(ColorField::Matrix, override_.matrix, code); }
+  [[nodiscard]] int range_override() const noexcept { return override_.range; }
+  void set_range_override(int code) { set_override(ColorField::Range, override_.range, code); }
+  [[nodiscard]] int primaries_override() const noexcept { return override_.primaries; }
+  void set_primaries_override(int code) { set_override(ColorField::Primaries, override_.primaries, code); }
+  [[nodiscard]] int transfer_override() const noexcept { return override_.transfer; }
+  void set_transfer_override(int code) { set_override(ColorField::Transfer, override_.transfer, code); }
+  [[nodiscard]] bool color_override_active() const noexcept { return override_.active(); }
+  [[nodiscard]] QString color_override_text() const { return color_override_summary(override_); }
 
  Q_SIGNALS:
   void changed();
@@ -218,6 +256,9 @@ class HdrViewSettings : public QObject {
   bool dither_ = true;
   int mac_encoding_ = 0;
   bool hdr_output_ = false;
+  ColorOverride override_;
+
+  void set_override(ColorField field, int& slot, int code);
 };
 
 // ---- Display Capabilities -----------------------------------------------------------------------------------------

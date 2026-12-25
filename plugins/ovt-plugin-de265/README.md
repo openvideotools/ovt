@@ -5,7 +5,7 @@
 The HEVC analysis plugin: `libovt_plugin_de265.{so,dylib}`. Specified in `docs/spec/07-bitstream-and-decoders.md`
 §7.6.2. Licence LGPL-3.0-or-later.
 
-- **Upstream:** libde265 1.0.15, pinned in `third_party/VERSIONS.md`. It is built static and position-independent by
+- **Upstream:** libde265 1.1.3, pinned in `third_party/VERSIONS.md`. It is built static and position-independent by
   `third_party/libde265.cmake` with `-DENABLE_SDL=OFF -DENABLE_DECODER=OFF -DENABLE_ENCODER=OFF -DBUILD_SHARED_LIBS=OFF
   -DDE265_INTERNALS=ON`, and `-fno-sanitize=shift-base` under UBSan (issue #236).
 - **Patches:** `patches/series`. Patch 0001 adds the read-only internals API (WI-2.162). Patch 0002 keeps the
@@ -61,8 +61,8 @@ Findings:
 - **Budget.** §0.7.4 allows 1.5 s on the M1 reference. The busy M4 meets it at 1.40 s wall. A quiet-machine run and the
   real `m1-air-8gb` runner are still to come (`docs/acceptance/wi/WI-2.168.md`). The M1 has slower cores than the M4, so
   expect the M1 figure to come out close to the budget.
-- **Where the time goes.** libde265 1.0.15 has no arm64 SIMD: its NEON code is 32-bit ARM assembly that only the
-  autotools build compiles. On arm64 it runs the scalar `fallback-*` kernels. Profiled on x86 with callgrind (non-WPP,
+- **Where the time goes.** libde265 has no arm64 SIMD (measured on 1.0.15; 1.1.3 still has NEON only for 32-bit
+  ARM). On arm64 it runs the scalar `fallback-*` kernels. Profiled on x86 with callgrind (non-WPP,
   1 thread), about a third of all instructions are the plugin's per-frame mapping (`map_blocks`, `fill_cells` and the
   internals getters of patch 0001). That work runs on the pulling thread between pictures. SAO (`apply_sao_internal`) is
   the largest single libde265 cost at about 10 %, then CABAC/residual decoding and weighted prediction. Bare libde265

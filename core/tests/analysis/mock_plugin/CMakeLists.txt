@@ -85,6 +85,18 @@ ovt_add_mock_plugin(
   "OVT_MOCK_ID=\"mockplanes\""
   OVT_MOCK_PLANES
   OVT_MOCK_REFS)
+# WI-2.521d: a second H.264 plane-emitting id, the "oracle" of the verify-handle tests (same planes and grids as
+# mockplanes unless $OVT_MOCK_FLIP names it).
+ovt_add_mock_plugin(
+  ovt_plugin_mock_planes2
+  DIR
+  planes2
+  ID
+  mockplanes2
+  DEFINES
+  "OVT_MOCK_ID=\"mockplanes2\""
+  OVT_MOCK_PLANES
+  OVT_MOCK_REFS)
 ovt_add_mock_plugin(
   ovt_plugin_mock_hevc_planes
   DIR

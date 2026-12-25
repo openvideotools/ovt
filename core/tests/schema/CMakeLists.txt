@@ -77,8 +77,26 @@ ovt_catch_discover_tests(test_container_schema)
 # ---- WI-0.082: test_metrics_schema. A MetricsReport round trip through the generated C++ code of
 # ovt_metrics.fbs (which includes ovt_model.fbs), linked like test_model_schema.
 
+# WI-3.323 (#1394): evolution/ovt_metrics_pre1394.fbs is the frozen pre-#1394 metrics schema in namespace
+# ovt.fb.pre1394 (it includes the real ovt_model.fbs). Only its C++ header is generated, into this test's build
+# directory, so that test_metrics_schema can read a report written before FrameScore.ref_frame and
+# MetricsResult.sequence existed, and read today's buffers with that older schema.
+set(_ovt_pre1394_gen "${CMAKE_CURRENT_BINARY_DIR}/evolution")
+add_custom_command(
+  OUTPUT "${_ovt_pre1394_gen}/ovt_metrics_pre1394_generated.h"
+  COMMAND
+    "${OVT_FLATC_EXECUTABLE}" --cpp --gen-object-api --gen-compare --reflect-names --gen-name-strings --scoped-enums -I
+    "${_ovt_schema_dir}" -o "${_ovt_pre1394_gen}" "${CMAKE_CURRENT_SOURCE_DIR}/evolution/ovt_metrics_pre1394.fbs"
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/evolution/ovt_metrics_pre1394.fbs" "${_ovt_schema_dir}/ovt_model.fbs"
+  COMMENT "flatc: ovt_metrics_pre1394.fbs -> C++ (test_metrics_schema)"
+  VERBATIM)
+add_custom_target(test_metrics_schema_pre1394 DEPENDS "${_ovt_pre1394_gen}/ovt_metrics_pre1394_generated.h")
+
 add_executable(test_metrics_schema test_metrics_schema.cpp)
+add_dependencies(test_metrics_schema test_metrics_schema_pre1394)
 target_link_libraries(test_metrics_schema PRIVATE ovt_schemas ovt::flags ${flatbuffers_TARGET} ${Catch2_TARGET})
+# SYSTEM, like ovt_schemas: flatc output is not ours to warn about.
+target_include_directories(test_metrics_schema SYSTEM PRIVATE "${_ovt_pre1394_gen}")
 ovt_set_license(test_metrics_schema "LGPL-2.1-or-later")
 ovt_catch_discover_tests(test_metrics_schema)
 
