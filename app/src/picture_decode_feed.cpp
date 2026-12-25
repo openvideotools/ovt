@@ -9,6 +9,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
+#include <QScopeGuard>
 
 #include <algorithm>
 #include <cstddef>
@@ -95,6 +96,17 @@ QString CoreFrameDecoder::decoder_id() const {
 }
 
 ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
+  out = nullptr;
+  if (in_use_.exchange(true, std::memory_order_acquire)) {
+    Q_ASSERT_X(false, "CoreFrameDecoder::decode", "one decoder driven from two threads (FR-API-005)");
+    error = QStringLiteral("this decoder is already decoding on another thread (FR-API-005)");
+    return OVT_E_INTERNAL;
+  }
+  const auto release = qScopeGuard([this] { in_use_.store(false, std::memory_order_release); });
+  return decode_unguarded(display_index, out, error);
+}
+
+ovt_status CoreFrameDecoder::decode_unguarded(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
   out = nullptr;
   if (decoder_ == nullptr) {
     // Hardware first (§11.3.2 Performance: the playback path is the HW decoder), else the software fallback.

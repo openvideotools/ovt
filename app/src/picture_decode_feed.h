@@ -71,6 +71,8 @@ class CoreFrameDecoder final : public FrameDecoder {
   CoreFrameDecoder(CoreFrameDecoder&&) = delete;
   CoreFrameDecoder& operator=(CoreFrameDecoder&&) = delete;
 
+  // One thread at a time (FR-API-005, chapter 12 §12.3.1 rule 4). A second concurrent call does not touch the decoder:
+  // it returns OVT_E_INTERNAL with that message (and asserts in a debug build), instead of corrupting the first call.
   ovt_status decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) override;
 
   // How many decodes had to seek (ovt_decoder_frame) rather than take the next picture (ovt_decoder_next).
@@ -89,6 +91,8 @@ class CoreFrameDecoder final : public FrameDecoder {
 
   ovt_Stream* stream_;
   std::shared_ptr<std::timed_mutex> stream_lock_;
+  ovt_status decode_unguarded(int display_index, std::shared_ptr<PictureFrame>& out, QString& error);
+  std::atomic<bool> in_use_{false};  // a decode is running on some thread
   int prefer_hw_ = 1;
   int last_hw_decoded_ = -1;
   ovt_Decoder* decoder_ = nullptr;
