@@ -1,0 +1,72 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package org.qtproject.qt.android
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The #1386 surface watch, in the callback orders the devices show. QtTextureView sets its own SurfaceTexture, so
+ * TextureView never calls onSurfaceTextureAvailable: Qt gets its surface from the first onSurfaceTextureSizeChanged.
+ * The first version started its clock only in onSurfaceTextureAvailable, so on the Pixel Fold it never checked for a
+ * stall and logged the uptime as the first-frame delay (#1412, Fold run of 90c46f7).
+ */
+class OvtSurfaceWatchTest {
+    @Test
+    fun theFirstSizeChangeIsTheDelivery() {
+        // The Fold's order: no onSurfaceTextureAvailable at all, a size change at the first layout, a frame 9 ms later.
+        val watch = OvtSurfaceWatch(true, false)
+        assertEquals("the stall check is scheduled", OvtSurfaceWatch.Delivery.FORWARD_FIRST, watch.delivered(1_000))
+        assertEquals("a later size change is only passed on", OvtSurfaceWatch.Delivery.FORWARD, watch.delivered(1_005))
+        assertTrue(watch.framed(1_009))
+        assertFalse("one first frame", watch.framed(1_025))
+        assertEquals("delay from the delivery, not the uptime", 9, watch.firstFrameDelay())
+        assertFalse("a start that drew is left alone", watch.shouldHandOver(3_000, true, true))
+        assertEquals(-1, watch.frameDelayAfterHandOver())
+    }
+
+    @Test
+    fun aStallIsHandedOverOnceAndTheFrameTimedFromThere() {
+        val watch = OvtSurfaceWatch(true, false)
+        watch.delivered(1_000) // Qt dropped this one (the race)
+        assertTrue(watch.stalled(true, true))
+        assertTrue("no frame after the delay: hand over", watch.shouldHandOver(3_000, true, true))
+        assertFalse("only once", watch.shouldHandOver(5_000, true, true))
+        assertTrue(watch.framed(3_012))
+        assertEquals(2_012, watch.firstFrameDelay())
+        assertEquals(12, watch.frameDelayAfterHandOver())
+    }
+
+    @Test
+    fun noHandOverWhileQtIsNotActiveOrTheSurfaceIsGone() {
+        val watch = OvtSurfaceWatch(true, false)
+        watch.delivered(0)
+        assertFalse("Qt suspended: its parked actions are another problem", watch.shouldHandOver(2_000, false, true))
+        assertFalse("surface gone or view detached", watch.shouldHandOver(2_000, true, false))
+        assertTrue(watch.shouldHandOver(2_000, true, true))
+    }
+
+    @Test
+    fun theTestSwitchesWithholdTheFirstDeliveryAndCanTurnTheRecoveryOff() {
+        val off = OvtSurfaceWatch(false, true)
+        assertEquals(OvtSurfaceWatch.Delivery.WITHHOLD_FIRST, off.delivered(0))
+        assertEquals("only the first", OvtSurfaceWatch.Delivery.FORWARD, off.delivered(4))
+        assertTrue("the hang is seen", off.stalled(true, true))
+        assertFalse("but not handed over", off.shouldHandOver(2_000, true, true))
+
+        val on = OvtSurfaceWatch(true, true)
+        assertEquals(OvtSurfaceWatch.Delivery.WITHHOLD_FIRST, on.delivered(0))
+        assertTrue(on.shouldHandOver(2_000, true, true))
+    }
+
+    @Test
+    fun nothingBeforeTheFirstDelivery() {
+        val watch = OvtSurfaceWatch(true, false)
+        assertFalse(watch.stalled(true, true))
+        assertFalse(watch.shouldHandOver(10_000, true, true))
+        assertEquals(-1, watch.firstFrameDelay())
+    }
+}

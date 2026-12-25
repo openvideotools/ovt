@@ -244,6 +244,13 @@ cold_starts() {
     if (NR == 0) { print "first Qt frame after its surface: no samples"; exit }
     printf "first Qt frame after its surface, ms (%d starts): min %d, median %d, p95 %d, max %d\n",
       NR, v[1], v[int((NR + 1) / 2)], v[int(NR * 0.95 + 0.999)], v[NR] }'
+  # Every drawn start must have its delay, and a delay longer than the 30 s wait is a clock bug (the first version
+  # logged the uptime), not a slow start.
+  samples="$(grep -c . "$out/first-frame-ms.txt" || true)"
+  if [ "$samples" != "$ok" ]; then fail "2b: $ok starts drew but $samples logged a first-frame delay"; fi
+  if awk '$1 < 0 || $1 > 30000 { bad = 1 } END { exit !bad }' "$out/first-frame-ms.txt"; then
+    fail "2b: a first-frame delay outside 0..30000 ms: $(sort -n "$out/first-frame-ms.txt" | tr '\n' ' ')"
+  fi
   if [ "$stalled" != 0 ] || [ "$crashed" != 0 ]; then
     fail "$stalled of $n cold starts stalled before the QML root's title and $crashed crashed (#1386)"
   fi
@@ -308,7 +315,15 @@ for _ in $(seq 1 30); do
 done
 grep -E "OVT: (test: withholding|no Qt frame|first Qt frame)" "$out/dropped.txt" || true
 [ "$seen" = 1 ] || fail "2c: with the first surface withheld, the hand-over did not bring the UI up within 30 s"
-grep -q "after handing it over again" "$out/dropped.txt" || fail "2c: the UI came up without the hand-over"
+grep -q "handing the surface to Qt again" "$out/dropped.txt" || fail "2c: the UI came up without the hand-over"
+# The withheld surface counts from its delivery: about the 2 s delay plus the time to draw, never the uptime.
+delays="$(sed -n "s/.*OVT: first Qt frame \([0-9]*\) ms after Qt's surface, \([0-9]*\) ms after handing.*/\1 \2/p" \
+  "$out/dropped.txt" | head -n 1)"
+read -r total after <<< "${delays:-x x}"
+case "$total$after" in *[!0-9]*) fail "2c: no first-frame line with both delays after the hand-over" ;; esac
+if [ "$total" -lt 2000 ] || [ "$total" -gt 30000 ] || [ "$after" -gt 10000 ]; then
+  fail "2c: implausible delays: first frame $total ms after the surface, $after ms after the hand-over"
+fi
 echo "with the hand-over: the UI came up"
 
 if [ "${OVT_SMOKE_COLD_STARTS:-0}" -gt 0 ]; then cold_starts "$OVT_SMOKE_COLD_STARTS"; fi
