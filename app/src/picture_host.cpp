@@ -903,7 +903,7 @@ void PictureHost::setRendererStateForTest(const QString& error, bool noPicture) 
     color.chroma_format = 1;
     set_picture(make_picture_frame(16, 16, color));
   }
-  report_stats(stats_);
+  report_stats(renderer_stats_);  // a cleared override shows the renderer's own state again
   update();
 }
 
@@ -1277,6 +1277,7 @@ void PictureHost::report_png_exports(const QPointer<PictureHost>& host, std::vec
 }
 
 void PictureHost::report_stats(const PictureHostStats& reported) {
+  renderer_stats_ = reported;
   PictureHostStats stats = reported;
   if (test_renderer_state_.has_value()) {
     stats.error = test_renderer_state_->first;

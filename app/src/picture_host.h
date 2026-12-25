@@ -360,6 +360,7 @@ class PictureHost : public QQuickRhiItem {
   QPoint probe_{-1, -1};
   QRect selection_rect_;
   PictureHostStats stats_;
+  PictureHostStats renderer_stats_;  // as the renderer last reported them, before setRendererStateForTest()
   std::optional<std::pair<QString, bool>> test_renderer_state_;  // setRendererStateForTest(): error, no_picture
   std::vector<PngExportRequest> png_exports_;                    // requested, not yet taken by the renderer
   quint64 next_png_export_ = 0;
