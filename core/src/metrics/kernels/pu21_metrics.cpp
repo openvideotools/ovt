@@ -45,6 +45,7 @@
 #include <string_view>
 #include <vector>
 
+#include "metrics/kernels/diag_sink.h"
 #include "metrics/kernels/map_sink.h"
 #include "metrics/kernels/ssim_kernels.h"
 #include "metrics/normalize/domain.h"
@@ -151,6 +152,7 @@ struct Pu21State {
   std::array<std::vector<float>, 5> band;                // horizontally filtered moments of one band (SSIM)
   std::vector<float> row;                                // one row of window values (SSIM)
   std::unique_ptr<flatbuffers::FlatBufferBuilder> last;  // the FrameScore of the last score() (rule 4)
+  bool reported_primaries = false;                       // VQ-HDR-0004 is reported once per instance
 };
 
 // NOLINTBEGIN(cppcoreguidelines-pro-type-reinterpret-cast): ovt_Metric is opaque to the ABI's callers.
@@ -460,6 +462,29 @@ double score_channel(Pu21State& st, const ovt_MetricPlanes& ref, const ovt_Metri
   return value;
 }
 
+// VQ-HDR-0004 (Error) through the DiagSink, once per instance: PU21's luminance weighting exists only for primaries
+// 1 and 9, and ref and dist must share them. SPEC-ASSUMPTION(#1542): code and wording are added by the spec pass.
+void report_unsupported_primaries(Pu21State& st, uint8_t ref_primaries, uint8_t dist_primaries) noexcept {
+  if (st.reported_primaries) {
+    return;
+  }
+  st.reported_primaries = true;
+  DiagSink* const sink = diag_sink();
+  if (sink == nullptr) {
+    return;
+  }
+  try {
+    const std::string_view id = st.kind == Kind::kPsnr ? "pu21_psnr" : "pu21_ssim";
+    sink->report(KernelDiagnostic{id, 2, "VQ-HDR-0004",
+                                  "metric " + std::string(id) + ": reference primaries " +
+                                      std::to_string(ref_primaries) + ", distorted primaries " +
+                                      std::to_string(dist_primaries) +
+                                      "; PU21 needs both to be 1 (BT.709) or both 9 (BT.2020)"});
+  } catch (...) {
+    return;  // a diagnostic that cannot be built is dropped; the caller still returns OVT_E_UNSUPPORTED
+  }
+}
+
 ovt_status pu21_score(ovt_Metric* handle_in, const ovt_MetricPlanes* ref, const ovt_MetricPlanes* dist, ovt_FrameId id,
                       ovt_Buffer* out) noexcept {
   Pu21State* const st = state(handle_in);
@@ -472,6 +497,7 @@ ovt_status pu21_score(ovt_Metric* handle_in, const ovt_MetricPlanes* ref, const 
   }
   const std::optional<std::array<double, 3>> wts = luminance_weights(ref->color.primaries);
   if (!wts.has_value() || dist->color.primaries != ref->color.primaries) {
+    report_unsupported_primaries(*st, ref->color.primaries, dist->color.primaries);
     return OVT_E_UNSUPPORTED;
   }
   try {
