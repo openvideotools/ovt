@@ -40,6 +40,13 @@ Item {
     property var overlayStore: AnalysisHost.store
     property int overlayFrame: Selection.frameDecodeIndex
     property string fileId: ""
+    readonly property bool ownsOverride: !view.monitor && !view.secondary
+    // An override belongs to the file it was set for: another active file clears it (WI-1.472a).
+    property string activeFile: Project.activeFile
+    onActiveFileChanged: {
+        if (view.ownsOverride)
+            HdrView.clearColorOverride()
+    }
 
     PictureHost {
         id: host
@@ -65,6 +72,12 @@ Item {
         falseColor: HdrView.falseColor
         gamutClipOverlay: HdrView.gamutClipOverlay
         dither: HdrView.dither
+        // The colour override (FR-HDR-005, WI-1.472a) applies to the main window's picture only: the HDR monitor
+        // window shows that overridden picture through `follow`, and dual view's slot B keeps its file's colours.
+        matrixOverride: view.ownsOverride ? HdrView.matrixOverride : -1
+        rangeOverride: view.ownsOverride ? HdrView.rangeOverride : -1
+        primariesOverride: view.ownsOverride ? HdrView.primariesOverride : -1
+        transferOverride: view.ownsOverride ? HdrView.transferOverride : -1
         nativeHost: nativeHost
         // The active overlay mode and the frame's FrameAnalysis (WI-2.481b).
         overlaySource: overlayFeed
@@ -163,7 +176,10 @@ Item {
         ignoreUnknownSignals: true
 
         function onSnapshotRequested() { view.compare.snapshotTaken(host.snapshotAsB()) }
-        function onSwapRequested() { host.swapAB() }
+        function onSwapRequested() {
+            host.swapAB()
+            HdrView.clearColorOverride()  // the new A is another picture (WI-1.472a)
+        }
         function onBChanged() {
             if (view.compare.bSource === "none")
                 host.clearB()
@@ -259,6 +275,16 @@ Item {
             color: "#ffffff"
             elide: Text.ElideRight
         }
+    }
+
+    // FR-HDR-005: an overridden picture says so, in both windows (WI-1.472a).
+    ColorOverrideBadge {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.margins: OvtStyle.spacing
+        overridden: host.colorOverridden
+        fields: HdrView.colorOverrideText
+        dolbyVision: host.fileColor.hasDolbyVision === true
     }
 
     // FR-HDR-007: SDR output of HDR input says so, with the function and the mapping.

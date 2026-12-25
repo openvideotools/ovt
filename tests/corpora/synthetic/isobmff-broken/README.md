@@ -202,6 +202,29 @@ built on the same file since part 6: a `senc` without the `tenc` of its track wo
 two `trun`s; the second starts 100 bytes before the first ends, so one pair of samples overlaps (`CNT-2016`, from the
 sample-layout check over the fragment-extended sample tables, §8.4.1 step 6).
 
+The files of the fifth table (WI-1.224e part a) each raise a §8.5 row that had no emitter before: the `hdlr` decoder
+(`CNT-1031`), the Standard-level validation driver (`CNT-1033`..`CNT-1035`), the sample-table expansion (`CNT-2033`)
+and its fragment part (`CNT-2032`), and the CENC map and `tenc` decoder (`CNT-6011`..`CNT-6013`). Two older files now
+raise one more code each: `trun_no_defaults.mp4` also `CNT-2032` (every fragment sample lasts 0) and
+`ctts_v0_negative.mp4` also `CNT-2033` (its negative offsets put the first presented CTS before 0, with no `elst`).
+
+| File | `tools/make_broken.py` arguments | Expected code | Also raises (why) |
+|---|---|---|---|
+| `hdlr_unknown_handler.mp4` | `--hdlr-unknown-handler` (a `moov/meta` whose `hdlr.handler_type` is `zzzz`) | `CNT-1031` | nothing |
+| `tkhd_mdhd_duration.mp4` | `--tkhd-mdhd-duration` (`tkhd.duration` 2 s against an `mdhd` of 1 s, no `elst`) | `CNT-1033` | nothing |
+| `tkhd_size_scaled.mp4` | `--tkhd-size-scaled` (`tkhd.width` twice the sample entry's, no `pasp`) | `CNT-1034` | nothing |
+| `tkhd_not_in_movie.mp4` | `--tkhd-not-in-movie` (`tkhd.flags` 0x1, a video track without `track_in_movie`) | `CNT-1035` | nothing |
+| `frag_zero_duration.mp4` | `--frag-zero-duration` (each `traf`'s second sample lasts 0 ticks, its third 2000) | `CNT-2032` | nothing |
+| `ctts_late_start.mp4` | `--ctts-late-start` (every `ctts` offset is 1000 and the track has no `elst`) | `CNT-2033` | nothing |
+| `piff_and_cenc.mp4` | `--piff-and-cenc` (a `schi` with a CENC `tenc` and the PIFF TrackEncryptionBox) | `CNT-6011` | `CNT-6010` (the PIFF box itself) |
+| `encv_no_sinf.mp4` | `--encv-no-sinf` (an `encv` sample entry with no `sinf`, and no `senc`) | `CNT-6012` | nothing |
+| `tenc_zero_kid.mp4` | `--tenc-zero-kid` (a protected `tenc` whose `default_KID` is all zero) | `CNT-6013` | nothing |
+
+`tkhd_flags_reserved.mp4` (WI-1.224e part b, `--tkhd-flags-reserved`) sets `tkhd.flags` 0x13: bit 0x10 is outside the
+flags its registry row defines (`CNT-1004`, validation driver at `Standard`). Since part b every encrypted file (a
+sample entry with a `sinf`) also raises `CNT-0040`, the encrypted-track notice of the walk, once per track; their
+manifest entries list it after their own code.
+
 The other truncation offsets and the 0/1/7/0xFFFFFFFF size words are exercised in memory by the test, which
 mutates a base file of its own, so the committed set stays small.
 

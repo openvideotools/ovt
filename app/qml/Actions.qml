@@ -74,6 +74,12 @@ QtObject {
     // for the toolbar's combos (WI-1.469b).
     property int planeMode: 0
     property int compareMode: 0
+    // Whether a compare mode other than Single can be picked: the panel has a B picture and Dual view is off (#1468).
+    // CompareController ignores the other modes without one, so the menus, keys and toolbar disable them instead.
+    property bool compareAvailable: false
+    readonly property var compareModeIds: ["compare.sideBySide", "compare.splitVertical", "compare.splitHorizontal",
+                                           "compare.overlay", "compare.difference", "compare.flicker",
+                                           "compare.nextMode", "compare.previousMode"]
 
     readonly property var presetIds: ({"view.layout.analyze": "Analyze", "view.layout.syntax": "Syntax",
                                        "view.layout.quality": "Quality", "view.layout.hdr": "HDR",
@@ -134,6 +140,9 @@ QtObject {
         // The HDR monitor window is a second window: desktop only (§11.2.1, WI-1.463b).
         if (id === "view.hdrMonitor")
             return HdrMonitor.available
+        // A compare mode needs a reference picture as B (#1468); Single is always there to go back to.
+        if (compareModeIds.indexOf(id) >= 0)
+            return compareAvailable
         // Overlay modes the plugin cannot serve stay visible but disabled ("n/a (plugin)", WI-2.481).
         if (id.indexOf("overlays.mode.f") === 0)
             // modeAvailable() is invokable and notifies nothing; mode is a property of the same `changed` signal as

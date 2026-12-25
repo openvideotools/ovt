@@ -246,6 +246,8 @@ struct EntryInfo {
   Params defaults;
   uint8_t nal_length_size = 0;  // avcC / hvcC lengthSizeMinusOne + 1; 0 for other codecs
   uint8_t nal_header_size = 0;  // 1 for AVC, 2 for HEVC (the NAL unit header the clear bytes must cover)
+  bool unsignalled = false;     // an `enc*` entry without `sinf`, or whose `sinf` lacks `frma` or `schm` (CNT-6012)
+  bool piff_and_cenc = false;   // a PIFF TrackEncryptionBox and a CENC `tenc` in its `sinf`s (CNT-6011)
 };
 
 // The PIFF 1.3 TrackEncryptionBox in `schi`: a `uuid` box of usertype 8974dbce-7be7-4c51-84f9-7148f9882554.
@@ -258,6 +260,19 @@ const fb::BoxNodeT* piff_tenc(const fb::BoxNodeT* schi) {
   const auto it = std::ranges::find_if(
       schi->children, [](const auto& c) { return c && c->fourcc == "uuid" && std::ranges::equal(c->uuid, kUserType); });
   return it == schi->children.end() ? nullptr : it->get();
+}
+
+// CNT-6011: the `sinf`s of a sample entry hold both a CENC `tenc` and a PIFF TrackEncryptionBox.
+bool piff_and_cenc(const fb::BoxNodeT& entry) {
+  bool cenc = false;
+  bool piff = false;
+  for (const auto& c : entry.children) {
+    if (c && c->fourcc == "sinf") {
+      cenc = cenc || child(child(c.get(), "schi"), "tenc") != nullptr;
+      piff = piff || piff_tenc(child(c.get(), "schi")) != nullptr;
+    }
+  }
+  return cenc && piff;
 }
 
 EntryInfo read_entry(const io::RandomAccessFile& file, const fb::BoxNodeT& entry) {
@@ -283,9 +298,13 @@ EntryInfo read_entry(const io::RandomAccessFile& file, const fb::BoxNodeT& entry
       sinf = c.get();
     }
   }
+  e.piff_and_cenc = piff_and_cenc(entry);
+  const bool enc_entry = entry.fourcc.size() == 4 && entry.fourcc.starts_with("enc");
   if (sinf == nullptr) {
+    e.unsignalled = enc_entry;
     return e;
   }
+  e.unsignalled = enc_entry && (child(sinf, "frma") == nullptr || child(sinf, "schm") == nullptr);
   e.encrypted = true;
   e.original_format = entry.fourcc;
   if (const Bytes p = payload(file, child(sinf, "frma")); p.size() >= 4) {
@@ -651,8 +670,16 @@ class Builder {
       return;
     }
     for (const auto& e : node->children) {
-      if (e) {
-        entries_.push_back(read_entry(file_, *e));
+      if (!e) {
+        continue;
+      }
+      entries_.push_back(read_entry(file_, *e));
+      const std::string id = "sample entry '" + e->fourcc + "' of track " + std::to_string(table_.track_id);
+      if (entries_.back().unsignalled) {
+        diag("CNT-6012", id + " is encrypted but its sinf/frma/schm is missing", offset_of(e.get()));
+      }
+      if (entries_.back().piff_and_cenc) {
+        diag("CNT-6011", id + " carries both a PIFF TrackEncryptionBox and a CENC tenc", offset_of(e.get()));
       }
     }
   }

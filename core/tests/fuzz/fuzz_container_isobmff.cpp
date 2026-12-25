@@ -5,8 +5,9 @@
 // file, read through an in-memory RandomAccessFile. Where fuzz_isobmff_tree drives the reader through the C API,
 // this target drives ovt::container::isobmff::IsobmffReader itself: open, full tree expansion (every deferred `moof`
 // until none is left), the validation driver, and every derived view of every track (TrackInfo, SampleTable whole and
-// sliced, FragmentTimeline, EncryptionInfo whole and sliced, HdrMetadata, the EditList) plus the HEIF item index. Its
-// seed corpus is the shrunk `fast` corpus files and `isobmff-broken` fixtures (tools/mp4_shrink.py).
+// sliced, FragmentTimeline, EncryptionInfo whole and sliced, HdrMetadata, the EditList over the reader's own nodes)
+// plus the HEIF item index. The serialised tree is built once per input, after validation. Its seed corpus is the
+// OVT-generated `isobmff-broken` fixtures, shrunk by tools/mp4_shrink.py (§14.7.2).
 //
 // Invariants, each an abort when violated: no exception escapes; open fails only with OVT_E_CORRUPT; every buffer
 // verifies; every box span lies inside the file; expand of a top-level offset returns OVT_OK and of a non-box offset
@@ -91,14 +92,12 @@ void track_views(const iso::IsobmffReader& reader, int track) {
   require_verifies<ovt::fb::HdrMetadata>(reader.hdr_metadata(track, never));
 }
 
-// The EditList view (§8.4.2) of every track over a fresh walk; presenting the first, middle and one-past-last sample
-// never throws.
-void edit_lists(const ovt::io::MemoryFile& file) {
-  const auto walked = iso::walk(file);
-  for (size_t t = 0; t < static_cast<size_t>(kMaxTracks) && iso::find_trak(walked.top_level, t) != nullptr; ++t) {
-    const auto table = iso::expand_sample_table(file, *iso::find_trak(walked.top_level, t), ovt::jobs::Cancel::never());
-    const iso::EditListBuild built =
-        iso::build_edit_list(file, walked.top_level, t, *table, ovt::jobs::Cancel::never());
+// The EditList view (§8.4.2) of every track, built over the reader's own expanded tree (no second walk); presenting the
+// first, middle and one-past-last sample never throws.
+void edit_lists(const ovt::io::MemoryFile& file, const iso::BoxNodes& top_level) {
+  for (size_t t = 0; t < static_cast<size_t>(kMaxTracks) && iso::find_trak(top_level, t) != nullptr; ++t) {
+    const auto table = iso::expand_sample_table(file, *iso::find_trak(top_level, t), ovt::jobs::Cancel::never());
+    const iso::EditListBuild built = iso::build_edit_list(file, top_level, t, *table, ovt::jobs::Cancel::never());
     const flatbuffers::DetachedBuffer buf = iso::serialise(*built.list);
     flatbuffers::Verifier v(buf.data(), buf.size());
     require(v.VerifyBuffer<ovt::fb::EditList>(nullptr));
@@ -119,22 +118,17 @@ void run(const uint8_t* data, size_t size) {
   }
   auto& reader = static_cast<iso::IsobmffReader&>(*base);
 
-  // Full tree expansion: every top-level box (a deferred `moof` is one), then nothing is left deferred.
-  const std::vector<uint8_t> opened = reader.tree();
-  const auto* top = tree_of(opened)->root();
-  const size_t top_count = top == nullptr ? 0 : top->size();
-  std::vector<uint64_t> offsets;
-  collect(top, size, offsets);
-  if (top != nullptr) {
-    size_t expanded_count = 0;
-    for (const auto* n : *top) {
-      if (expanded_count++ == kMaxExpansions) {
-        break;
-      }
-      require(reader.expand(n->file_span()->offset()) == OVT_OK);
-    }
+  // Full tree expansion: every top-level box (a deferred `moof` is one), then nothing is left deferred. The offsets
+  // come from the reader's nodes; the serialised tree is built once, after validation, below.
+  std::vector<uint64_t> top;
+  for (const auto& n : reader.top_level()) {
+    require(n->file_span != nullptr);
+    top.push_back(n->file_span->offset());
   }
-  if (top_count <= kMaxExpansions) {
+  for (size_t i = 0; i < top.size() && i < kMaxExpansions; ++i) {
+    require(reader.expand(top[i]) == OVT_OK);
+  }
+  if (top.size() <= kMaxExpansions) {
     require(reader.unexpanded() == 0);
   }
   require(reader.expand(uint64_t{size} + 1) == OVT_E_INVALID_ARG);
@@ -147,7 +141,7 @@ void run(const uint8_t* data, size_t size) {
   // The expanded, validated tree verifies and stays inside the file; expanding any of its boxes again changes nothing.
   const std::vector<uint8_t> validated = reader.tree();
   const auto* final_tree = tree_of(validated);
-  offsets.clear();
+  std::vector<uint64_t> offsets;
   collect(final_tree->root(), size, offsets);
   const auto revision = reader.tree_revision();
   for (const uint64_t off : offsets) {
@@ -164,7 +158,7 @@ void run(const uint8_t* data, size_t size) {
   require(reader.track_info(count).empty());
   require(reader.sample_table(count, 0, 0).empty());
   require_verifies<ovt::fb::ContainerRoot>(reader.items());
-  edit_lists(file);
+  edit_lists(file, reader.top_level());
 }
 
 }  // namespace

@@ -24,6 +24,10 @@ namespace ovt::app {
 struct PictureFrame {
   ovt::render::Picture picture;                     // planes[i].data point into planes[i] below
   std::array<std::vector<std::uint8_t>, 3> planes;  // tightly packed rows (stride = width * sample_bytes)
+  // A colour-override view (WI-1.472a, color_override.h): `planes` is empty, the Picture's plane pointers point into
+  // `source`'s samples and `source` keeps them alive. nullptr for a frame that owns its samples.
+  std::shared_ptr<const PictureFrame> source;
+  bool color_overridden = false;  // the Picture's colour description is the user's override, not the file's
 
   PictureFrame() = default;
   PictureFrame(const PictureFrame&) = delete;
@@ -44,6 +48,11 @@ struct PictureFrame {
     }
   }
 };
+
+// The frame that owns the samples: `frame` itself, or the frame a colour-override view was made from.
+inline const PictureFrame& owning_frame(const PictureFrame& frame) {
+  return frame.source != nullptr ? *frame.source : frame;
+}
 
 // A new generation number for Picture::generation: unique per process, so a host never mistakes a new frame for the
 // one it already uploaded (§10.2.1 skip rule).

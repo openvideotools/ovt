@@ -184,7 +184,39 @@ By hand (the system's own Back gesture and `adb shell input keyevent BACK`):
 
 Owed:
 
-- AT3 on the device: start a predictive-back gesture over an open popup and cancel it; nothing may change (the
-  callback acts only in `handleOnBackPressed`, so a cancelled gesture never reaches it).
+- AT3 on the device: done on the merged form, see the next section.
 - Chromebook (freeform window): with nothing open, Back minimises the window (`moveTaskToBack(true)`, #1392) rather
   than closing the app; restoring it from the shelf shows the same file, panels and selection. Record the result here.
+
+## WI-A.453d Back: Pixel Fold check of the merged form (#1491)
+
+Date: 2026-12-24. Machine: Mac Mini runner with a Pixel Fold over adb (`adb -s <serial>`), unfolded, Android 17,
+debug APK of #1491's head e8097a5 (the native build line names that commit), installed as an update with no data
+cleared. Touch was injected with `adb shell input`, not a finger; the predictive-back preview animation was not
+watched, only the end state.
+
+| Step | Result |
+|---|---|
+| launcher start, Back with nothing open | launcher in focus, same pid, no `onDestroy`; `OVT: Back moves the task to the background (moved=true)` |
+| `am start`, Back with nothing open | the same warm (pid kept) and cold after a force-stop (pid kept), no `onDestroy` |
+| ☰ Menu open, edge-swipe Back | only the menu closes, MainActivity keeps the focus (`fold-1491-b3a.png`, `fold-1491-b3b.png`) |
+| Keyboard map open, edge-swipe Back | only the map closes, the same (`fold-1491-b4a.png`, `fold-1491-b4b.png`) |
+| AT3: predictive back started over the open menu, then cancelled | the menu stays open, no `OVT:` line, focus unchanged |
+
+The two popup steps log `OVT: Back goes to the shell`, then `qml: OVT: Back closes the topmost popup`. As a control for
+AT3, the same injected gesture lifted at x=380 instead of cancelled closes the menu, so the cancelled run is meaningful.
+
+## Touch follow-ups from the Fold checks (#1468)
+
+Three things the Fold checks found, all of which the desktop shows too, so the tests run in CI
+(`ctest --preset pr -R ovt_tests_app_qml`):
+
+| Finding | Fix | Automated |
+|---|---|---|
+| In Side by side, Swap A/B and Find first mismatch ran under the YUV/Y/U/V buttons | the compare controls take a second header row when the two rows do not fit, and scroll sideways when that row is still too narrow | `tst_picture.qml::test_compareControlsNeverOverlapThePlanes` (900, 520 and 300 px) |
+| Escape did not close Open as (also on the desktop) | a window shortcut closes it, as in the Keyboard map | `tst_open.qml::test_escapeClosesOpenAs` |
+| With one file open a compare mode did nothing | the modes other than Single are disabled until a reference is open (menus, C / Shift+C, the toolbar combo with the reason in its tooltip, the "⋯" submenu with the reason in its title) | `tst_navigate.qml::test_toolbarPictureControls`, `test_overflowMenuRunsZoomAndCompare` |
+
+Owed on the Fold: open the Picture panel unfolded in Side by side, and the folded screen, and check that nothing
+overlaps; Escape on a hardware keyboard closes Open as; the compare submenu reads "Compare mode (open a reference
+first)" with one file.

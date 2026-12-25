@@ -468,7 +468,13 @@ TestCase {
         const compareBox = findByName(toolBar, "toolbarCompareCombo")
         const zoomIn = findByName(toolBar, "zoomInButton")
         verify(plane && overlay && compareBox && zoomIn)
-        verify(plane.enabled && overlay.enabled && compareBox.enabled && zoomIn.enabled)
+        verify(plane.enabled && overlay.enabled && zoomIn.enabled)
+        // A compare mode needs a reference (#1468): with one file the combo is off and says why, as are the menu
+        // items and keys; Single stays.
+        verify(!compareBox.enabled)
+        verify(!actions.isEnabled("compare.sideBySide") && !actions.isEnabled("compare.nextMode"))
+        verify(actions.isEnabled("compare.single"))
+        compare(compareBox.Accessible.description, "open a reference first")
         compare(plane.currentIndex, 0)
         // The combos are the actions: the plane keys and the combo agree.
         keyClick(Qt.Key_3)
@@ -488,8 +494,14 @@ TestCase {
         const before = panel.controller.zoom
         zoomIn.clicked()
         verify(panel.controller.zoom !== before || panel.controller.hasPicture === false)
-        // Compare: the state is the panel's.
+        // Compare: with a reference the combo is on, and the state is the panel's.
+        Project.openReference(clip)
+        tryVerify(function () { return compareBox.enabled }, 20000)
+        verify(actions.isEnabled("compare.sideBySide"))
         compare(compareBox.currentIndex, panel.compare.mode)
+        compareBox.activated(1)
+        compare(panel.compare.mode, 1)
+        compare(compareBox.currentIndex, 1)
         compareBox.activated(0)
         compare(panel.compare.mode, 0)
         Project.closeAll()
@@ -530,10 +542,13 @@ TestCase {
                 tryVerify(function () { return panel.controller.zoom > before }, 2000,
                           "zoom " + panel.controller.zoom + " after " + before)
             // A compare mode needs a reference (#1468: with one file the mode stays Single).
+            const compareMenu = findChild(toolBar, "toolOverflowCompare")
+            verify(compareMenu && !compareMenu.enabled)
+            compare(compareMenu.title, "Compare mode (open a reference first)")
             Project.openReference(clip)
             tryVerify(function () { return Project.fileCount === 2 }, 20000)
-            const compareMenu = findChild(toolBar, "toolOverflowCompare")
-            verify(compareMenu && compareMenu.enabled)
+            tryVerify(function () { return compareMenu.enabled })
+            compare(compareMenu.title, "Compare mode")
             compare(compareMenu.count, 7)
             const sideBySide = compareMenu.itemAt(1)
             compare(sideBySide.text, "Side by side")

@@ -119,6 +119,13 @@ Rectangle {
         when: panel.shellActions !== null && !panel.monitor
         restoreMode: Binding.RestoreNone
     }
+    Binding {
+        target: panel.shellActions
+        property: "compareAvailable"
+        value: compare.hasB && !dual.active
+        when: panel.shellActions !== null && !panel.monitor
+        restoreMode: Binding.RestoreNone
+    }
 
     Connections {
         target: panel.shellActions
@@ -155,101 +162,125 @@ Rectangle {
         id: header
 
         objectName: "pictureHeader"
+        // One row of controls; when the compare controls and the plane selector do not fit side by side (Side by
+        // side on a narrow panel, #1468), the compare controls move to a second row instead of running under the
+        // planes, and scroll sideways if that row is still too narrow for them.
+        readonly property real rowHeight: OvtStyle.minHitTarget + 4
+        readonly property bool stacked: compareRow.width + planeRow.width + 3 * OvtStyle.spacing > width
+
         anchors { left: parent.left; right: parent.right; top: parent.top }
-        height: visible ? OvtStyle.minHitTarget + 4 : 0
+        height: visible ? (stacked ? 2 * rowHeight : rowHeight) : 0
         visible: panel.showsPicture
         color: OvtStyle.window
 
         // Compare controls (§11.3.2): the combo is the C / Shift+C cycle; the rest apply to the mode shown.
-        Row {
-            id: compareRow
+        Flickable {
+            id: compareStrip
 
-            objectName: "compareControls"
-            anchors { left: parent.left; leftMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
-            spacing: OvtStyle.spacing
+            objectName: "compareStrip"
+            x: OvtStyle.spacing
+            y: (header.stacked ? header.rowHeight : 0) + (header.rowHeight - height) / 2
+            width: Math.min(compareRow.width, Math.max(0, header.width - 2 * OvtStyle.spacing))
+            height: compareRow.height
+            contentWidth: compareRow.width
+            contentHeight: compareRow.height
+            flickableDirection: Flickable.HorizontalFlick
+            boundsBehavior: Flickable.StopAtBounds
+            interactive: contentWidth > width
+            clip: interactive
 
-            ComboBox {
-                objectName: "compareCombo"
-                enabled: compare.enabled && compare.hasB
-                implicitHeight: OvtStyle.minHitTarget
-                focusPolicy: Qt.NoFocus
-                model: compare.modeNames
-                currentIndex: compare.mode
-                Accessible.name: qsTr("Compare mode")
-                onActivated: function (index) { compare.mode = index }
-            }
-            Button {
-                objectName: "compareSetAsB"
-                text: qsTr("Set as B")
-                enabled: compare.enabled && panel.host !== null && panel.host.hasPicture
-                focusPolicy: Qt.NoFocus
-                implicitHeight: OvtStyle.minHitTarget
-                ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
-                ToolTip.text: qsTr("Snapshot the picture shown as slot B (Picture \u25B8 Set as B from memory)")
-                onClicked: compare.setAsBFromMemory()
-            }
-            Button {
-                objectName: "compareSwap"
-                text: qsTr("Swap A/B")
-                visible: compare.hasB
-                enabled: compare.enabled
-                focusPolicy: Qt.NoFocus
-                implicitHeight: OvtStyle.minHitTarget
-                ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
-                ToolTip.text: qsTr("Swap A and B (X)")
-                onClicked: compare.swapAB()
-            }
-            Slider {
-                objectName: "compareAlpha"
-                visible: compare.mode === CompareController.Overlay
-                width: 100
-                from: 0
-                to: 1
-                value: compare.overlayAlpha
-                focusPolicy: Qt.NoFocus
-                Accessible.name: qsTr("Overlay alpha")
-                onMoved: compare.overlayAlpha = value
-            }
-            ComboBox {
-                objectName: "compareGain"
-                visible: compare.mode === CompareController.Difference
-                implicitHeight: OvtStyle.minHitTarget
-                focusPolicy: Qt.NoFocus
-                model: ["1", "2", "4", "8", "16", "32"]
-                currentIndex: Math.round(Math.log(Math.max(1, compare.diffGain)) / Math.LN2)
-                Accessible.name: qsTr("Difference gain")
-                onActivated: function (index) { compare.diffGain = Math.pow(2, index) }
-            }
-            Button {
-                objectName: "compareFalseColour"
-                visible: compare.mode === CompareController.Difference
-                text: qsTr("False colour")
-                checkable: true
-                checked: compare.diffFalseColour
-                focusPolicy: Qt.NoFocus
-                implicitHeight: OvtStyle.minHitTarget
-                onClicked: compare.diffFalseColour = checked
-            }
-            Button {
-                objectName: "compareFindMismatch"
-                visible: compare.hasB
-                text: compare.finding ? qsTr("Cancel") : qsTr("Find first mismatch")
-                focusPolicy: Qt.NoFocus
-                implicitHeight: OvtStyle.minHitTarget
-                onClicked: compare.finding ? compare.cancelFirstMismatch() : compare.findFirstMismatch()
-            }
-            Label {
-                objectName: "compareStatus"
-                anchors.verticalCenter: parent.verticalCenter
-                text: compare.findStatus
-                color: OvtStyle.textMuted
-                elide: Text.ElideRight
-                width: Math.min(implicitWidth, 260)
+            Row {
+                id: compareRow
+
+                objectName: "compareControls"
+                spacing: OvtStyle.spacing
+
+                ComboBox {
+                    objectName: "compareCombo"
+                    enabled: compare.enabled && compare.hasB
+                    implicitHeight: OvtStyle.minHitTarget
+                    focusPolicy: Qt.NoFocus
+                    model: compare.modeNames
+                    currentIndex: compare.mode
+                    Accessible.name: qsTr("Compare mode")
+                    onActivated: function (index) { compare.mode = index }
+                }
+                Button {
+                    objectName: "compareSetAsB"
+                    text: qsTr("Set as B")
+                    enabled: compare.enabled && panel.host !== null && panel.host.hasPicture
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: OvtStyle.minHitTarget
+                    ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
+                    ToolTip.text: qsTr("Snapshot the picture shown as slot B (Picture \u25B8 Set as B from memory)")
+                    onClicked: compare.setAsBFromMemory()
+                }
+                Button {
+                    objectName: "compareSwap"
+                    text: qsTr("Swap A/B")
+                    visible: compare.hasB
+                    enabled: compare.enabled
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: OvtStyle.minHitTarget
+                    ToolTip.visible: hovered && Platform.hasHover  // no hover on touch (§11.4.4)
+                    ToolTip.text: qsTr("Swap A and B (X)")
+                    onClicked: compare.swapAB()
+                }
+                Slider {
+                    objectName: "compareAlpha"
+                    visible: compare.mode === CompareController.Overlay
+                    width: 100
+                    from: 0
+                    to: 1
+                    value: compare.overlayAlpha
+                    focusPolicy: Qt.NoFocus
+                    Accessible.name: qsTr("Overlay alpha")
+                    onMoved: compare.overlayAlpha = value
+                }
+                ComboBox {
+                    objectName: "compareGain"
+                    visible: compare.mode === CompareController.Difference
+                    implicitHeight: OvtStyle.minHitTarget
+                    focusPolicy: Qt.NoFocus
+                    model: ["1", "2", "4", "8", "16", "32"]
+                    currentIndex: Math.round(Math.log(Math.max(1, compare.diffGain)) / Math.LN2)
+                    Accessible.name: qsTr("Difference gain")
+                    onActivated: function (index) { compare.diffGain = Math.pow(2, index) }
+                }
+                Button {
+                    objectName: "compareFalseColour"
+                    visible: compare.mode === CompareController.Difference
+                    text: qsTr("False colour")
+                    checkable: true
+                    checked: compare.diffFalseColour
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: OvtStyle.minHitTarget
+                    onClicked: compare.diffFalseColour = checked
+                }
+                Button {
+                    objectName: "compareFindMismatch"
+                    visible: compare.hasB
+                    text: compare.finding ? qsTr("Cancel") : qsTr("Find first mismatch")
+                    focusPolicy: Qt.NoFocus
+                    implicitHeight: OvtStyle.minHitTarget
+                    onClicked: compare.finding ? compare.cancelFirstMismatch() : compare.findFirstMismatch()
+                }
+                Label {
+                    objectName: "compareStatus"
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: compare.findStatus
+                    color: OvtStyle.textMuted
+                    elide: Text.ElideRight
+                    width: Math.min(implicitWidth, 260)
+                }
             }
         }
 
         Row {
-            anchors { right: parent.right; rightMargin: OvtStyle.spacing; verticalCenter: parent.verticalCenter }
+            id: planeRow
+
+            anchors { right: parent.right; rightMargin: OvtStyle.spacing }
+            y: (header.rowHeight - height) / 2
             spacing: OvtStyle.spacing
 
             Row {
