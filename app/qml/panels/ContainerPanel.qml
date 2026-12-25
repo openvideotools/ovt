@@ -26,6 +26,7 @@ Item {
     readonly property alias tabs: tabs
     readonly property alias tracksTab: tracksTab
     readonly property alias samplesTab: samplesTab
+    readonly property alias editListTab: editListTab
     readonly property alias fragmentsTab: fragmentsTab
     readonly property alias encryptionTab: encryptionTab
     readonly property alias hdrTab: hdrTab
@@ -226,6 +227,7 @@ Item {
         TabButton { text: qsTr("Boxes") }
         TabButton { text: qsTr("Tracks") }
         TabButton { text: qsTr("Samples") }
+        TabButton { text: qsTr("Edit list") }
         TabButton { text: qsTr("Fragments") }
         TabButton { text: qsTr("Encryption") }
         TabButton { text: qsTr("HDR") }
@@ -256,6 +258,19 @@ Item {
         track: tracksTab.track
     }
 
+    EditListTab {
+        id: editListTab
+
+        anchors.top: tabs.bottom
+        anchors.bottom: parent.bottom
+        anchors.left: parent.left
+        anchors.right: parent.right
+        visible: boxes.state === "ready" && tabs.currentIndex === 3
+        boxes: boxes
+        panelId: panel.panelId
+        track: tracksTab.track
+    }
+
     FragmentsTab {
         id: fragmentsTab
 
@@ -263,7 +278,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: boxes.state === "ready" && tabs.currentIndex === 3
+        visible: boxes.state === "ready" && tabs.currentIndex === 4
         boxes: boxes
         panelId: panel.panelId
         track: tracksTab.track
@@ -276,7 +291,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: boxes.state === "ready" && tabs.currentIndex === 4
+        visible: boxes.state === "ready" && tabs.currentIndex === 5
         boxes: boxes
         panelId: panel.panelId
         track: tracksTab.track
@@ -289,7 +304,7 @@ Item {
         anchors.bottom: parent.bottom
         anchors.left: parent.left
         anchors.right: parent.right
-        visible: boxes.state === "ready" && tabs.currentIndex === 5
+        visible: boxes.state === "ready" && tabs.currentIndex === 6
         boxes: boxes
         track: tracksTab.track
     }

@@ -49,6 +49,7 @@ bool MatroskaReader::open() {
   }
   const jobs::Cancel never;
   model_ = build_matroska_model(file_, walk_, never);
+  attach_codec_private(walk_, model_);  // WI-4.202d (#1347): the decoded records sit under their elements in the tree
   index(walk_.top_level);
   return true;
 }

@@ -1,21 +1,23 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// CompareFeedB (chapter 11 §11.3.2 Compare, §11.4.1 SelectionB; FR-PLN-007; WI-2.486c): decodes slot B's picture from
-// B's own file, so that the compare modes show two files and not one.
+// CompareFeedB (chapter 11 §11.3.2 Compare, §11.4.1 SelectionB; FR-PLN-007; WI-2.486c, WI-2.486d): decodes slot B's
+// picture from B's own file, so that the compare modes show two files and not one.
 //
 // The rule that shapes it (the ruling on #1493): slot B never shows a picture that is not B's frame of the current
-// pair as if it were a valid comparison. The feed therefore knows which B frame the slot holds. The slot holds B's
-// frame `SelectionB` names or nothing: when SelectionB moves, the slot is cleared at once and refilled when the exact
-// frame is decoded (a late or superseded picture is dropped), and past B's end or after a failed decode it stays
-// empty. CompareController::bPairExact and the "—" in Selection Info B follow it. This feed serves a B file other
-// than A's; a B that shares A's file needs a second decoder instance (WI-2.486d). "Set as B from memory" is not
-// touched: while bSource is not "file" the feed does nothing.
+// pair as if it were a valid comparison. The feed therefore knows which B frame the slot holds.
+// - Paused or stepping: the slot holds B's frame `SelectionB` names or nothing. When SelectionB moves the slot is
+//   cleared at once and refilled when the exact frame is decoded (a late or superseded picture is dropped); past B's
+//   end or after a failed decode it stays empty. CompareController::bPairExact and the "—" in Selection Info B follow
+//   it.
+// - Playing: B may lag and never makes A wait. The slot keeps B's newest finished frame, `lagging` is true while it is
+//   not SelectionB's (the "B not in step (frame N)" marker), and stopping applies the paused rule: B's exact frame is
+//   requested once.
+// - A B that is A's own file is decoded by the session's second decoder (WI-2.486d), never by A's.
+// "Set as B from memory" is not touched: while bSource is not "file" the feed does nothing.
 //
-// SPEC-ASSUMPTION(#1493): the pair-validity rule above is the ruling on #1493 (comment 8049512435), not yet in
-// docs/spec/ (§11.3.2 is amended with WI-2.486c's block). While playback runs B is not requested and the slot stays
-// empty: a late B would not be the exact pair, and a seek per step would cost A frames. WI-2.486d adds B during
-// playback with the "B not in step" marker; stopping requests B's exact frame once.
+// SPEC-ASSUMPTION(#1493): the rules above are the ruling on #1493 (comment 8049512435), not yet in docs/spec/ (§11.3.2
+// is amended with the WI-2.486c and WI-2.486d blocks).
 
 #ifndef OVT_APP_COMPARE_FEED_B_H
 #define OVT_APP_COMPARE_FEED_B_H
@@ -51,6 +53,8 @@ class CompareFeedB : public QObject {
   Q_PROPERTY(int heldFrame READ held_frame NOTIFY stateChanged)
   // The B display index being decoded for SelectionB ("B: decoding frame N…"), or -1.
   Q_PROPERTY(int decodingFrame READ decoding_frame NOTIFY stateChanged)
+  // Playing and slot B holds a B frame that is not SelectionB's: "B not in step (frame N)", N = heldFrame.
+  Q_PROPERTY(bool lagging READ lagging NOTIFY stateChanged)
   // "CODE: message" of B's last failed decode, else empty; the slot is empty meanwhile.
   Q_PROPERTY(QString error READ error NOTIFY stateChanged)
 
@@ -80,6 +84,7 @@ class CompareFeedB : public QObject {
 
   [[nodiscard]] int held_frame() const noexcept { return held_; }
   [[nodiscard]] int decoding_frame() const noexcept { return decoding_; }
+  [[nodiscard]] bool lagging() const;
   [[nodiscard]] QString error() const { return error_; }
 
  Q_SIGNALS:
@@ -95,6 +100,7 @@ class CompareFeedB : public QObject {
   void put(std::shared_ptr<const PictureFrame> frame, int display_index);
   // (display_index: the B frame the slot now holds, -1 = empty.)
   [[nodiscard]] bool serves_file() const;
+  [[nodiscard]] bool playing() const;
 
   QPointer<CompareController> compare_;
   QPointer<QObject> sessions_;
@@ -105,7 +111,8 @@ class CompareFeedB : public QObject {
   QString file_;   // the B file the feed decodes ("" = idle)
   int held_ = -1;  // the B display index in slot B
   int decoding_ = -1;
-  int wanted_ = -1;  // the last display index requested
+  int wanted_ = -1;      // the last display index requested
+  bool second_ = false;  // the feed uses the session's second decoder (B is A's own file)
   QString error_;
   bool in_refresh_ = false;
 };

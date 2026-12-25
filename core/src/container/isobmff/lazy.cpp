@@ -20,6 +20,7 @@
 #include "container/isobmff/box_walk.h"
 #include "container/isobmff/brands.h"
 #include "container/isobmff/cenc.h"
+#include "container/isobmff/edit_list.h"
 #include "container/isobmff/fragments.h"
 #include "container/isobmff/hdr_summary.h"
 #include "container/isobmff/heif_items.h"
@@ -119,6 +120,22 @@ std::vector<uint8_t> IsobmffReader::hdr_metadata(int track_index, jobs::Cancel& 
   }
   const flatbuffers::DetachedBuffer buf =
       build_hdr_metadata(*trak, tree_.tracks[ordinal]->track_id, *t, file_, HdrProbeOptions{}, cancel);
+  const std::span<const uint8_t> bytes(buf.data(), buf.size());
+  return {bytes.begin(), bytes.end()};
+}
+
+std::vector<uint8_t> IsobmffReader::edit_list(int track_index, jobs::Cancel& cancel) const {
+  if (track_index < 0 || static_cast<size_t>(track_index) >= tree_.tracks.size()) {
+    return {};
+  }
+  const auto ordinal = static_cast<size_t>(track_index);
+  const std::shared_ptr<const fb::SampleTableT> t = table(ordinal, cancel);
+  if (!t) {
+    return {};
+  }
+  // The `elst ↔ tfdt` check (check_elst_tfdt) belongs to the validation driver (WI-1.224b), not to this view.
+  const EditListBuild build = build_edit_list(file_, tree_.root, ordinal, *t, cancel);
+  const flatbuffers::DetachedBuffer buf = serialise(*build.list);
   const std::span<const uint8_t> bytes(buf.data(), buf.size());
   return {bytes.begin(), bytes.end()};
 }

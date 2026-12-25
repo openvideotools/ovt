@@ -42,6 +42,7 @@ struct ovt_Stream {
   ovt::api::Framing framing = ovt::api::Framing::AnnexB;
   flatbuffers::DetachedBuffer index;  // the last built StreamIndex (ovt_stream_index()), the builder's own buffer
   ovt::index::RapMap raps;            // §7.4.2 S11
+  std::vector<int32_t> display_of;    // decode index -> display index, -1 for a frame without a display slot (#1361)
   bool built = false;
   uint32_t index_flags = 0;                                        // ovt_IndexFlags
   uint32_t lazy_after_frames = ovt::api::kDefaultLazyAfterFrames;  // BuilderOptions.lazy_after_frames

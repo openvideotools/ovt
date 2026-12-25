@@ -11,6 +11,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <vector>
@@ -21,6 +22,9 @@
 #endif
 
 #include "crash_backtrace.h"
+#if defined(OVT_RENDER_GLES_TEST)
+#include "gles_context.h"
+#endif
 #include "ovt/render/picture.h"
 #include "ovt/render/video_surface.h"
 
@@ -127,6 +131,17 @@ inline std::unique_ptr<VideoSurface> surface_or_skip(
   t.width = w;
   t.height = h;
   t.offscreen_format = format;
+#if defined(OVT_RENDER_GLES_TEST)
+  // WI-A.408a: the GLES build of these tests draws on libplacebo's GL backend (gles_context.h). CI hosts fail.
+  const std::string& gles = make_gles_current();
+  if (!gles.empty()) {
+    if (std::getenv("OVT_REQUIRE_VULKAN") != nullptr) {  // NOLINT(concurrency-mt-unsafe): test setup
+      FAIL("CI host without a surfaceless Mesa GLES context: " << gles);
+    }
+    SKIP(gles);
+  }
+  t.interop = DisplayTarget::Interop::GlTexture;
+#endif
   if (!surface->init(t)) {
     const std::string err = surface->last_error();
     if (err.find(": pl_gpu: ") != std::string::npos || err.find(": pl_vk_inst: ") != std::string::npos) {
