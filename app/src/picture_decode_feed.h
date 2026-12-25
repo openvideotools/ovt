@@ -19,12 +19,14 @@
 #define OVT_APP_PICTURE_DECODE_FEED_H
 
 #include <QtQml/qqmlregistration.h>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QPointer>
 #include <QString>
 #include <QtGlobal>
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -73,11 +75,18 @@ class CoreFrameDecoder final : public FrameDecoder {
   [[nodiscard]] int seeks() const { return seeks_; }
 
  private:
+  // The picture of `display_index` stepping over the output pictures before it, or nullptr when a seek is needed.
+  ovt_Picture* take_ahead(int display_index);
+  void report_stats();
+
   ovt_Stream* stream_;
   std::shared_ptr<std::timed_mutex> stream_lock_;
   ovt_Decoder* decoder_ = nullptr;
   int next_display_ = -1;  // the display index ovt_decoder_next() returns next; -1 = unknown (seek)
   int seeks_ = 0;
+  int decodes_ = 0;             // pictures made since the last stats line
+  std::int64_t decode_ns_ = 0;  // their time in the library (ovt_decoder_next / ovt_decoder_frame)
+  std::int64_t copy_ns_ = 0;    // and in picture_frame_from()
 };
 
 // An ovt_Picture as a PictureFrame that owns its samples: planes copied row by row (the stride dropped), colour
@@ -174,6 +183,17 @@ class PictureDecodeFeed : public QObject {
   int wanted_ = -1;   // the last display index requested
   int shown_display_ = -1;
   int jobs_started_ = 0;
+  // Drop accounting for the log line of report_flow() (WI-1.470): requests that waited in the one pending slot and
+  // were replaced, how long the others waited, and how long a job took from enqueue until the GUI thread handled it.
+  void report_flow();
+  int flow_requests_ = 0;
+  int flow_replaced_ = 0;
+  int flow_jobs_ = 0;
+  QElapsedTimer pending_clock_;
+  QElapsedTimer job_clock_;
+  std::int64_t flow_wait_ns_ = 0;
+  std::int64_t flow_job_ns_ = 0;
+  std::int64_t flow_max_job_ns_ = 0;
   QString error_;
   std::shared_ptr<Stats> stats_ = std::make_shared<Stats>();
 };

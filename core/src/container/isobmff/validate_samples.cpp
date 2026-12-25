@@ -7,11 +7,14 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
 #include "container/diagnostics.h"
+#include "container/isobmff/fragments.h"
 #include "container/isobmff/sample_table.h"
+#include "container/isobmff/tracks.h"
 #include "container/isobmff/validate.h"
 
 namespace ovt::container::isobmff {
@@ -34,6 +37,7 @@ struct Span {
   uint64_t end = 0;
   uint32_t track = 0;  // ordinal of the trak
   uint64_t sample = 0;
+  bool fragment = false;  // a trun sample: CNT-4021 of §8.4.3 owns its containment, not CNT-2017
 };
 
 struct Payload {
@@ -83,18 +87,37 @@ std::vector<Payload> mdat_payloads(const BoxNodes& top_level) {
   return payloads;
 }
 
-// The non-empty samples of every `trak` (ordinal = position in `traks`), skipping tracks with external data.
+// The SampleTable of the trak at `ordinal` with its fragment part (§8.4.1 step 6 covers both), built here when the
+// caller has no cached one: the moov expansion, then build_fragments + append_fragment_samples when the file has moofs.
+std::shared_ptr<const fb::SampleTableT> full_table(const io::RandomAccessFile& file, const BoxNodes& top_level,
+                                                   const fb::BoxNodeT& trak, size_t ordinal,
+                                                   const std::vector<std::unique_ptr<fb::TrackInfoT>>& tracks,
+                                                   jobs::Cancel& cancel) {
+  std::shared_ptr<fb::SampleTableT> table = expand_sample_table(file, trak, cancel);
+  const bool moofs = std::ranges::any_of(top_level, [](const auto& b) { return b && b->fourcc == "moof"; });
+  if (moofs && ordinal < tracks.size() && tracks[ordinal]) {
+    FragmentBuild build =
+        build_fragments(file, top_level, fragment_track_input(file, top_level, *tracks[ordinal], *table), cancel);
+    append_fragment_samples(*table, build.timeline, std::move(build.samples));
+  }
+  return table;
+}
+
+// The non-empty samples of every `trak` (ordinal = position in `traks`), moov and fragment part, skipping tracks with
+// external data. `tables` gives the reader's cached tables; empty, they are built here.
 std::vector<Span> collect_spans(const io::RandomAccessFile& file, const BoxNodes& top_level,
-                                std::vector<BoxNodeT*>& traks, jobs::Cancel& cancel) {
+                                std::vector<BoxNodeT*>& traks, const SampleTableSource& tables, jobs::Cancel& cancel) {
   std::vector<Span> spans;
+  const auto tracks = tables ? std::vector<std::unique_ptr<fb::TrackInfoT>>{} : build_tracks(file, top_level);
   for (size_t i = 0;; ++i) {
     const fb::BoxNodeT* trak = find_trak(top_level, i);
     if (trak == nullptr) {
       return spans;
     }
     traks.push_back(const_cast<BoxNodeT*>(trak));  // findings are appended to the trak; the table is read-only
-    const auto table = expand_sample_table(file, *trak, cancel);
-    if (has_external_data(*trak)) {
+    const std::shared_ptr<const fb::SampleTableT> table =
+        tables ? tables(i) : full_table(file, top_level, *trak, i, tracks, cancel);
+    if (!table || has_external_data(*trak)) {
       continue;
     }
     const uint64_t n = std::min({uint64_t{table->count}, uint64_t{table->offset.size()}, uint64_t{table->size.size()}});
@@ -104,8 +127,11 @@ std::vector<Span> collect_spans(const io::RandomAccessFile& file, const BoxNodes
       const bool moov_sample = s >= table->fragment_index.size() || table->fragment_index[s] < 0;
       const bool chunkless = moov_sample && s < table->chunk_index.size() && table->chunk_index[s] == 0;
       if (table->size[s] != 0 && !chunkless) {
-        spans.push_back(
-            {table->offset[s], saturating_end(table->offset[s], table->size[s]), static_cast<uint32_t>(i), s});
+        spans.push_back({table->offset[s], saturating_end(table->offset[s], table->size[s]), static_cast<uint32_t>(i),
+                         s, !moov_sample});
+      }
+      if ((s & 0xFFFFU) == 0xFFFFU) {
+        cancel.throw_if_requested();
       }
     }
   }
@@ -116,12 +142,16 @@ size_t list_finding(BoxNodeT& trak, DiagCode code, std::string message, uint64_t
   return ++count <= kMaxListed && add_finding(trak, code, std::move(message)) ? 1U : 0U;
 }
 
-// CNT-2017: a sample that is not inside the payload of one top-level `mdat`.
+// CNT-2017: a moov sample that is not inside the payload of one top-level `mdat`. A fragment sample outside every
+// `mdat` is CNT-4021 of the fragment timeline (§8.4.3 step 2.6), which wins (§8.4.1 step 6).
 size_t check_containment(const std::vector<Span>& spans, const std::vector<Payload>& payloads,
                          std::vector<BoxNodeT*>& traks) {
   size_t added = 0;
   uint64_t outside = 0;
   for (const Span& s : spans) {
+    if (s.fragment) {
+      continue;
+    }
     const auto it = std::ranges::upper_bound(payloads, s.begin, {}, &Payload::begin);
     if (it == payloads.begin() || s.end > std::prev(it)->end) {
       added += list_finding(*traks[s.track], DiagCode::CNT_2017, where(s) + " is outside every mdat payload", outside);
@@ -162,7 +192,7 @@ size_t check_overlap(std::vector<Span>& spans, std::vector<BoxNodeT*>& traks) {
 }  // namespace
 
 size_t check_sample_layout(const io::RandomAccessFile& file, BoxNodes& top_level, ValidationLevel level,
-                           jobs::Cancel& cancel) {
+                           jobs::Cancel& cancel, const SampleTableSource& tables) {
   if (level == ValidationLevel::Quick) {
     return 0;  // §8.5: Quick is the structural pass; the layout rules need the expanded sample tables
   }
@@ -172,7 +202,7 @@ size_t check_sample_layout(const io::RandomAccessFile& file, BoxNodes& top_level
     return 0;
   }
   std::vector<BoxNodeT*> traks;
-  std::vector<Span> spans = collect_spans(file, top_level, traks, cancel);
+  std::vector<Span> spans = collect_spans(file, top_level, traks, tables, cancel);
   return check_containment(spans, mdat_payloads(top_level), traks) + check_overlap(spans, traks);
 }
 

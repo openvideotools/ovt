@@ -51,6 +51,7 @@ the `v3.0.0` tag, so it reports the pinned commit's short hash.
 | mp4encrypt | v1.6.0-641 | as mp4dump | GPL-2.0-or-later | `cat "$OVT_ORACLES_STAMPS/mp4encrypt.version"` | `Bento4 v1.6.0-641` |
 | mp4fragment | v1.6.0-641 | as mp4dump | GPL-2.0-or-later | `cat "$OVT_ORACLES_STAMPS/mp4fragment.version"` | `Bento4 v1.6.0-641` |
 | mp4ff-info | v0.48.0 | `go install github.com/Eyevinn/mp4ff/cmd/mp4ff-info@v0.48.0` (`go.sum` checked) | MIT | `mp4ff-info -version` | `v0.48` |
+| mp4ff_senc | v0.48.0 | [`mp4ff_senc/`](mp4ff_senc/) (OVT) on the mp4ff module, pinned by its `go.sum` | MIT (mp4ff) | `cat "$OVT_ORACLES_STAMPS/mp4ff_senc.version"` | `github.com/Eyevinn/mp4ff v0.48.0` |
 | mp4box.js | 1.5.0 | npm `mp4box@1.5.0`, [`package-lock.json`](package-lock.json) | BSD-3-Clause | `node -p "require(process.env.NODE_PATH + '/mp4box/package.json').version"` | `1.5.0` |
 | node | v20.20.2 | see Base | MIT | `node --version` | `v20.20.2` |
 | mediainfo | 24.01 | Ubuntu 24.04 snapshot | BSD-2-Clause | `mediainfo --Version` | `v24.01` |

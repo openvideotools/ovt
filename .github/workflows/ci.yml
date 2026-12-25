@@ -372,6 +372,16 @@ jobs:
           path: build/linux-x64-release/junit.xml
           if-no-files-found: warn
 
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-linux-x64
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
+
       # Build artefacts only while the repository is private: on a public repository anyone signed in to GitHub can
       # download them, which is binary distribution, and they carry no THIRD_PARTY_NOTICES yet (chapter 15 §15.6;
       # the release work items ship them with notices).
@@ -439,6 +449,16 @@ jobs:
             build/pr-macos/junit.xml
           if-no-files-found: warn
 
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-macos-arm64
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
+
       # Karl downloads main builds to his MacBook with `gh run download -n ovt-macos-arm64`. Private repository only,
       # like ovt-linux-x64 above: a public artefact is a binary distribution without notices.
       - name: Upload build
@@ -477,6 +497,7 @@ jobs:
         run: >-
           cmake --build --preset linux-x64-release --target ovt_studio ovt_studio_screenshots ovt_tests_app_models
           ovt_tests_app_testipc ovt_tests_app_qml ovt_tests_app_a11y ovt_tests_app_picture
+          ovt_tests_app_display_density
 
       # QT_QPA_PLATFORM=offscreen is set by the tests themselves; ovt-studio runs with OVT_RENDER_STUB=1 (conftest.py).
       - name: GUI tests (ctest -L gui)
@@ -555,6 +576,16 @@ jobs:
           path: build/sanitizers/junit.xml
           if-no-files-found: warn
 
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-asan-ubsan
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
+
   asan-ubsan-macos:
     # The sanitizer gate while hosted Linux runners are off: the nightly macos-asan workflow preset (ASan+UBSan on
     # Apple clang) run on every pull request, on the Mini. Not a §13.7.1 job; it disappears from the picture when
@@ -587,6 +618,16 @@ jobs:
           name: junit-asan-ubsan-macos
           path: build/sanitizers-macos/junit.xml
           if-no-files-found: warn
+
+      # cli_dump_md5 writes its rerun report and damage maps here when a comparison fails (#1427); they carry MD5s
+      # and differing-block maps only, no picture content.
+      - name: Upload test diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-diagnostics-asan-ubsan-macos
+          path: build/*/test-diagnostics/
+          if-no-files-found: ignore
 
   coverage:
     # Clang source-based coverage (OVT_COVERAGE, chapter 13 §13.2.2) of the unit tests, gated by
@@ -743,7 +784,9 @@ jobs:
       # androiddeployqt names libqml_<URI>_<plugin>_<abi>.so with a Qt* URI (libqml_Qt*; never a bare libqml_*, which
       # would hide an OVT QML plugin). #1390: the Qt 6.10 pin (WI-0.059) removes every --allow. The step summary keeps
       # one "N allowed" count per APK so that removal can be seen; the allowed names are in the log only.
-      - name: 16 KB alignment of the APK native libraries
+      # #1398: no APK may package Qt's test libraries (QtTest, QtQuickTest and the QtTest QML plugin); the app never
+      # uses them, and only the scan of app/tests/qml pulled them in (app/CMakeLists.txt, after qt_finalize_executable).
+      - name: 16 KB alignment of the APK native libraries (and no Qt test libraries)
         run: |
           status=0
           apks="$(find android/app/build/outputs/apk/foss -name '*.apk' | sort)"
@@ -753,7 +796,9 @@ jobs:
             python -I tools/android/check_apk_alignment.py "$apk" \
               --allow 'libQt6*' --allow 'libplugins_*' --allow 'libqml_Qt*' \
               --require 'libavcodec*.so' --require 'libavformat*.so' --require 'libavutil*.so' \
-              --require 'libswresample*.so' > "${RUNNER_TEMP}/align.txt" || status=1
+              --require 'libswresample*.so' \
+              --forbid 'libQt6Test_*' --forbid 'libQt6QuickTest_*' --forbid 'libqml_QtTest_*' \
+              > "${RUNNER_TEMP}/align.txt" || status=1
             cat "${RUNNER_TEMP}/align.txt"
             grep -v '^allowed:' "${RUNNER_TEMP}/align.txt" >> "$GITHUB_STEP_SUMMARY" || true
             if ! "$zipalign" -c -P 16 4 "$apk" > "${RUNNER_TEMP}/zipalign.txt" 2>&1; then
@@ -881,7 +926,7 @@ jobs:
       # x86_64 only (the emulator's ABI): the Qt Gradle plugin builds just the listed ABIs.
       - name: Gradle build (x86_64 debug APK)
         working-directory: android
-        run: ./gradlew --no-daemon --stacktrace -Povt.abis=x86_64 :app:assembleFossDebug
+        run: ./gradlew --no-daemon --stacktrace -Povt.abis=x86_64 :app:assembleFossDebug :app:assembleFossDebugAndroidTest
 
       # The CLI of §13.4.5 item 8 (the Gradle build has OVT_BUILD_CLI=OFF) and the NDK's libc++_shared.so it needs.
       - name: CLI (x86_64)
@@ -907,6 +952,10 @@ jobs:
             while read -r n; do [ -e "build/smoke-inputs/lib/$n" ] || echo "::warning::needed but not shipped to the emulator: $n"; done
           apk="$(find android/app/build/outputs/apk/foss/debug -name '*-x86_64-*.apk' | head -n 1)"
           cp "$apk" build/smoke-inputs/ovt-studio-x86_64.apk
+          # The instrumentation tests of tools/android/instrumented_classes.txt (issue #1464).
+          test_apk="$(find android/app/build/outputs/apk/androidTest -name '*.apk' | head -n 1)"
+          [ -n "$test_apk" ] || { echo "::error::no androidTest APK was built"; exit 1; }
+          cp "$test_apk" build/smoke-inputs/ovt-studio-test-x86_64.apk
 
       - name: Sample MP4
         run: |
@@ -936,8 +985,13 @@ jobs:
           force-avd-creation: true
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          # The second line runs the instrumentation tests on the same emulator after smoke.sh passed; it fails on a failing
+          # test, a crash and on zero tests ran. The third line reproduces the SystemUI CLEAR_TASK relaunch of #1464.
           # --symbols: unstripped app and Qt libraries, for symbolised crash and hang stacks (Gradle's pre-strip copies).
-          script: tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
+          script: |
+            tools/android/smoke.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --out build/smoke-out --cli build/smoke-inputs/ovt --libdir build/smoke-inputs/lib --sample build/smoke-inputs/mini.mp4 --symbols android/app/build/intermediates:${{ env.QT_ROOT_DIR }}/android_x86_64/lib
+            tools/android/instrumented.sh --apk build/smoke-inputs/ovt-studio-x86_64.apk --test-apk build/smoke-inputs/ovt-studio-test-x86_64.apk --out build/smoke-out
+            tools/android/relaunch_race.sh --out build/smoke-out
 
       # Logcat, window dump and screenshot (no APK). Also on failure: WI-0.035 acceptance test 2 wants the logcat excerpt.
       - name: Upload logcat and screenshot
@@ -954,4 +1008,9 @@ jobs:
             build/smoke-out/crash-logcat.txt
             build/smoke-out/window.xml
             build/smoke-out/screenshot.png
+            build/smoke-out/instrumentation.txt
+            build/smoke-out/instrumentation-logcat.txt
+            build/smoke-out/race-*.logcat.txt
+            build/smoke-out/race-*.windows.txt
+            build/smoke-out/race-*.png
           if-no-files-found: warn

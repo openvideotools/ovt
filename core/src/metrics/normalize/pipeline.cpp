@@ -14,6 +14,7 @@
 #include <cstring>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <nlohmann/json.hpp>
 
@@ -264,7 +265,58 @@ struct PlanTarget {
   uint32_t width = 0;
   uint32_t height = 0;
   bool area_fallback = false;  // area was requested for an upscale
+  bool float_rgb = false;      // the RGB plan of a matrix outside 0/1/9: zimg straight to float R'G'B' (#1314)
 };
+
+// Step 2 with the own box filter: `v` scaled to w x h into `buf`.
+PictureView area_scale(const PictureView& v, uint32_t w, uint32_t h, std::array<std::vector<uint8_t>, 3>& buf) {
+  PictureView next = v;
+  set_geometry(next, w, h, v.chroma_format);
+  for (uint8_t p = 0; p < v.planes(); ++p) {
+    const size_t row = static_cast<size_t>(next.plane_w.at(p)) * v.sample_bytes;
+    buf.at(p).assign(row * next.plane_h.at(p), 0);
+    AreaPlane ap;
+    ap.src = v.data.at(p);
+    ap.src_stride = v.stride.at(p);
+    ap.src_w = v.plane_w.at(p);
+    ap.src_h = v.plane_h.at(p);
+    ap.dst = buf.at(p).data();
+    ap.dst_stride = static_cast<ptrdiff_t>(row);
+    ap.dst_w = next.plane_w.at(p);
+    ap.dst_h = next.plane_h.at(p);
+    ap.sample_bytes = v.sample_bytes;
+    resample_area(ap);
+    next.data.at(p) = buf.at(p).data();
+    next.stride.at(p) = static_cast<ptrdiff_t>(row);
+  }
+  return next;
+}
+
+// Step 4 ahead of the graph: `v` promoted to `target` bits into `buf`.
+PictureView promote(const PictureView& v, uint8_t target, std::array<std::vector<uint8_t>, 3>& buf) {
+  PictureView next = v;
+  next.bit_depth = target;
+  next.sample_bytes = static_cast<uint8_t>(bytes_for(target));
+  for (uint8_t p = 0; p < v.planes(); ++p) {
+    const size_t row = static_cast<size_t>(v.plane_w.at(p)) * next.sample_bytes;
+    buf.at(p).assign(row * v.plane_h.at(p), 0);
+    PlaneConvert c;
+    c.src = v.data.at(p);
+    c.src_stride = v.stride.at(p);
+    c.src_bytes = v.sample_bytes;
+    c.src_depth = v.bit_depth;
+    c.dst = buf.at(p).data();
+    c.dst_stride = static_cast<ptrdiff_t>(row);
+    c.dst_bytes = next.sample_bytes;
+    c.dst_depth = target;
+    c.width = v.plane_w.at(p);
+    c.height = v.plane_h.at(p);
+    convert_bit_depth(c);
+    next.data.at(p) = buf.at(p).data();
+    next.stride.at(p) = static_cast<ptrdiff_t>(row);
+  }
+  return next;
+}
 
 Result<void> plan_stream(const NormalizeConfig& cfg, const PlanTarget& tgt, ZimgGraphCache& cache, const PictureView& v,
                          const ovt_ColorDescription& col, uint8_t work_depth, StreamPlan& sp) {
@@ -300,7 +352,7 @@ Result<void> plan_stream(const NormalizeConfig& cfg, const PlanTarget& tgt, Zimg
   set_geometry(sp.out, tgt.width, tgt.height, tgt.chroma);
   sp.out.color.chroma_siting = dst_siting;
   sp.out.color.chroma_format = tgt.chroma;
-  if (!resize && !chroma_change && !range_change && !colour_change && !siting_change) {
+  if (!resize && !chroma_change && !range_change && !colour_change && !siting_change && !tgt.float_rgb) {
     return Result<void>::ok();
   }
   ZimgFormat src_f = zimg_format_of(v);
@@ -318,8 +370,9 @@ Result<void> plan_stream(const NormalizeConfig& cfg, const PlanTarget& tgt, Zimg
   dst_f.matrix = target.matrix;
   dst_f.primaries = target.primaries;
   dst_f.transfer = target.transfer;
-  dst_f.full_range = target.full_range != 0;
+  dst_f.full_range = target.full_range != 0 || tgt.float_rgb;
   dst_f.chroma_siting = dst_siting;
+  dst_f.float32 = tgt.float_rgb;
   auto g = cache.get(src_f, dst_f, zimg_params(cfg, chroma_change, tgt.area_fallback));
   if (!g) {
     return Result<void>::error(g.status(), g.message());
@@ -348,6 +401,59 @@ PlanTarget plan_target(const NormalizeConfig& cfg, const PictureView& r, const o
   t.width = r.width;
   t.height = r.height;
   return t;
+}
+
+constexpr uint32_t bit_of(uint8_t domain) noexcept {
+  return 1U << domain;
+}
+
+constexpr uint32_t kRgbDomains = bit_of(OVT_METRIC_DOMAIN_LINEAR_LIGHT) | bit_of(OVT_METRIC_DOMAIN_PU21) |
+                                 bit_of(OVT_METRIC_DOMAIN_ICTCP) | bit_of(OVT_METRIC_DOMAIN_MODEL_RGB);
+
+// The target of the 4:4:4 plan of the RGB-like domains (§9.2.4 step 3 `auto`, #1314 point 3): 4:4:4 (4:0:0 stays
+// grey); a matrix outside 0/1/9 goes straight to float R'G'B' with zimg; a transfer the own kernels do not cover goes
+// to 1; PU21, ICtCp and ModelRGB get primaries 9 when the reference's are neither 1 nor 9.
+PlanTarget rgb_target(const NormalizeConfig& cfg, PlanTarget t) {
+  t.chroma = t.chroma == 0 ? uint8_t{0} : uint8_t{3};
+  if (t.chroma == 3 && !own_ycbcr_matrix(t.color.matrix)) {
+    t.float_rgb = true;
+    t.color.matrix = 0;
+    t.color.full_range = 1;
+  }
+  if (!eotf_for_transfer(t.color.transfer).has_value()) {
+    t.color.transfer = 1;
+  }
+  const bool wants_2020 = (cfg.domains & (bit_of(OVT_METRIC_DOMAIN_PU21) | bit_of(OVT_METRIC_DOMAIN_ICTCP) |
+                                          bit_of(OVT_METRIC_DOMAIN_MODEL_RGB))) != 0;
+  if (wants_2020 && t.color.primaries != 1 && t.color.primaries != 9) {
+    t.color.primaries = 9;
+  }
+  return t;
+}
+
+// The chroma_upsample rules of §9.2.4 step 3 for the requested domains: a subsampling mismatch is refused only when
+// CodeValue output is requested (or one side is grey), and `never` refuses an RGB-like domain on subsampled input.
+Result<void> check_chroma_rules(const NormalizeConfig& cfg, const PictureView& r, const PictureView& d) {
+  const bool always = cfg.chroma_upsample == "always";
+  const bool wants_code = (cfg.domains & bit_of(OVT_METRIC_DOMAIN_CODE_VALUE)) != 0;
+  const bool wants_rgb = (cfg.domains & kRgbDomains) != 0;
+  const bool grey_mismatch = (r.chroma_format == 0) != (d.chroma_format == 0);
+  if (r.chroma_format != d.chroma_format && !always && (wants_code || grey_mismatch)) {
+    return Result<void>::error(OVT_E_UNSUPPORTED, "VQ-NORM-0003: chroma formats differ (" +
+                                                      std::to_string(r.chroma_format) + " vs " +
+                                                      std::to_string(d.chroma_format) +
+                                                      "); set chroma_upsample.enabled = always to compare in 4:4:4");
+  }
+  if (always && (r.chroma_format == 0 || d.chroma_format == 0)) {
+    return Result<void>::error(OVT_E_UNSUPPORTED,
+                               "chroma_upsample.enabled = always needs both streams to have chroma planes");
+  }
+  const auto subsampled = [](uint8_t c) { return c == 1 || c == 2; };
+  if (wants_rgb && cfg.chroma_upsample == "never" && (subsampled(r.chroma_format) || subsampled(d.chroma_format))) {
+    return Result<void>::error(OVT_E_UNSUPPORTED,
+                               "chroma_upsample.enabled = never, but an RGB-like working domain needs 4:4:4");
+  }
+  return Result<void>::ok();
 }
 
 }  // namespace
@@ -407,6 +513,11 @@ Result<NormalizeConfig> normalize_config_from_json(const Json& resolved) {
     const Json sp = resolved.value("spatial", Json::object());
     c.shift_x = sp.value("shift_x", 0);
     c.shift_y = sp.value("shift_y", 0);
+    auto dm = display_model_config_from_json(resolved);
+    if (!dm) {
+      return Result<NormalizeConfig>::error(dm.status(), dm.message());
+    }
+    c.display_model = dm.value();
     return Result<NormalizeConfig>::ok(std::move(c));
   } catch (const Json::exception& e) {
     return Result<NormalizeConfig>::error(OVT_E_INVALID_ARG, std::string("normalization config: ") + e.what());
@@ -428,14 +539,9 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
   }
   const PictureView& r = ref_c.value();
   const PictureView& d = dist_c.value();
-  const bool always = cfg.chroma_upsample == "always";
-  if (r.chroma_format != d.chroma_format && !always) {
-    return R::error(OVT_E_UNSUPPORTED, "VQ-NORM-0003: chroma formats differ (" + std::to_string(r.chroma_format) +
-                                           " vs " + std::to_string(d.chroma_format) +
-                                           "); set chroma_upsample.enabled = always to compare in 4:4:4");
-  }
-  if (always && (r.chroma_format == 0 || d.chroma_format == 0)) {
-    return R::error(OVT_E_UNSUPPORTED, "chroma_upsample.enabled = always needs both streams to have chroma planes");
+  const bool wants_rgb = (cfg.domains & kRgbDomains) != 0;
+  if (auto ok = check_chroma_rules(cfg, r, d); !ok) {
+    return R::error(ok.status(), ok.message());
   }
   auto depths = resolve_bit_depth(cfg.bit_depth_rule, cfg.fixed_depth, r.bit_depth, d.bit_depth);
   if (!depths) {
@@ -485,6 +591,29 @@ Result<NormalizationPipeline> NormalizationPipeline::create(const NormalizeConfi
   if (!st) {
     return R::error(st.status(), "distorted: " + st.message());
   }
+  if (!wants_rgb) {
+    return R::ok(std::move(p));
+  }
+  const PlanTarget rgb = rgb_target(cfg, tgt);
+  DisplayModelInput dmi;
+  dmi.config = cfg.display_model;
+  dmi.signalled_transfer = r.color.transfer;
+  dmi.transfer = rgb.color.transfer;
+  dmi.mdcv_max_luminance = r.color.mdcv_max_luminance;
+  dmi.assumed_transfer_explicit = cfg.assumed_transfer_explicit;
+  auto model = resolve_display_model(dmi, &p.notes_);
+  if (!model) {
+    return R::error(model.status(), model.message());
+  }
+  p.model_ = model.value();
+  st = plan_stream(cfg, rgb, *p.cache_, r, ref_col, std::max(r.bit_depth, p.depths_.ref), p.ref_rgb_plan_);
+  if (!st) {
+    return R::error(st.status(), "reference: " + st.message());
+  }
+  st = plan_stream(cfg, rgb, *p.cache_, d, dist_col, std::max(d.bit_depth, p.depths_.dist), p.dist_rgb_plan_);
+  if (!st) {
+    return R::error(st.status(), "distorted: " + st.message());
+  }
   return R::ok(std::move(p));
 }
 
@@ -504,56 +633,22 @@ Result<void> NormalizationPipeline::normalize_one(const PictureView& in, const s
   }
   PictureView v = v0;
   if (target > v.bit_depth) {  // step 4 before the graph when the stream is promoted
-    PictureView next = v;
-    next.bit_depth = target;
-    next.sample_bytes = static_cast<uint8_t>(bytes_for(target));
-    for (uint8_t p = 0; p < v.planes(); ++p) {
-      const size_t row = static_cast<size_t>(v.plane_w.at(p)) * next.sample_bytes;
-      out.promoted_.at(p).assign(row * v.plane_h.at(p), 0);
-      PlaneConvert c;
-      c.src = v.data.at(p);
-      c.src_stride = v.stride.at(p);
-      c.src_bytes = v.sample_bytes;
-      c.src_depth = v.bit_depth;
-      c.dst = out.promoted_.at(p).data();
-      c.dst_stride = static_cast<ptrdiff_t>(row);
-      c.dst_bytes = next.sample_bytes;
-      c.dst_depth = target;
-      c.width = v.plane_w.at(p);
-      c.height = v.plane_h.at(p);
-      convert_bit_depth(c);
-      next.data.at(p) = out.promoted_.at(p).data();
-      next.stride.at(p) = static_cast<ptrdiff_t>(row);
-    }
-    v = next;
+    v = promote(v, target, out.promoted_);
   }
   const uint32_t in_bytes = v.sample_bytes;
   if (plan.area) {  // step 2, own box filter
-    PictureView next = v;
-    set_geometry(next, plan.area_w, plan.area_h, v.chroma_format);
-    for (uint8_t p = 0; p < v.planes(); ++p) {
-      const size_t row = static_cast<size_t>(next.plane_w.at(p)) * in_bytes;
-      out.area_.at(p).assign(row * next.plane_h.at(p), 0);
-      AreaPlane ap;
-      ap.src = v.data.at(p);
-      ap.src_stride = v.stride.at(p);
-      ap.src_w = v.plane_w.at(p);
-      ap.src_h = v.plane_h.at(p);
-      ap.dst = out.area_.at(p).data();
-      ap.dst_stride = static_cast<ptrdiff_t>(row);
-      ap.dst_w = next.plane_w.at(p);
-      ap.dst_h = next.plane_h.at(p);
-      ap.sample_bytes = in_bytes;
-      resample_area(ap);
-      next.data.at(p) = out.area_.at(p).data();
-      next.stride.at(p) = static_cast<ptrdiff_t>(row);
-    }
-    v = next;
+    v = area_scale(v, plan.area_w, plan.area_h, out.area_);
   }
+  bool float_out = false;
   if (plan.graph) {  // steps 2, 3, 5, 6 through zimg
     const ZimgFormat& df = plan.graph->dst_format();
+    float_out = df.float32;
     PictureView next = v;
     set_geometry(next, df.width, df.height, df.chroma_format);
+    if (float_out) {
+      next.bit_depth = 32;
+      next.sample_bytes = 4;
+    }
     ConstPlanes sp;
     MutPlanes dp;
     // zimg's RGB planes are R,G,B; matrix 0 (H.273 GBR) stores G,B,R. zimg plane i is picture plane order[i].
@@ -563,7 +658,7 @@ Result<void> NormalizationPipeline::normalize_one(const PictureView& in, const s
     const auto& src_order = gbr_order(plan.graph->src_format()) ? kGbr : kIdentity;
     std::array<uint8_t*, 3> dbuf{};
     for (uint8_t p = 0; p < next.planes(); ++p) {
-      const size_t row = zimg_stride(static_cast<size_t>(next.plane_w.at(p)) * in_bytes);
+      const size_t row = zimg_stride(static_cast<size_t>(next.plane_w.at(p)) * next.sample_bytes);
       dbuf.at(p) = zimg_alloc(out.zimg_.at(p), row * next.plane_h.at(p));
       next.data.at(p) = dbuf.at(p);
       next.stride.at(p) = static_cast<ptrdiff_t>(row);
@@ -591,7 +686,12 @@ Result<void> NormalizationPipeline::normalize_one(const PictureView& in, const s
   mp.color = v.color;
   mp.color.bit_depth = target;
   mp.display_peak_nits = 0.0;
-  const bool same = v.bit_depth == target && v.sample_bytes == dst_bytes;
+  if (float_out) {  // zimg's float R'G'B' for the working-domain step, no depth conversion
+    mp.bit_depth = 32;
+    mp.sample_bytes = 4;
+    mp.sample_format = OVT_METRIC_SAMPLE_FLOAT32;
+  }
+  const bool same = float_out || (v.bit_depth == target && v.sample_bytes == dst_bytes);
   for (uint8_t p = 0; p < v.planes(); ++p) {
     mp.width[p] = v.plane_w.at(p);
     mp.height[p] = v.plane_h.at(p);
@@ -623,13 +723,72 @@ Result<void> NormalizationPipeline::normalize_one(const PictureView& in, const s
 }
 // NOLINTEND(cppcoreguidelines-pro-bounds-pointer-arithmetic,cppcoreguidelines-pro-bounds-constant-array-index)
 
-Result<void> NormalizationPipeline::normalize_pair(const PictureView& ref, const PictureView& dist,
-                                                   NormalizedFrame& ref_out, NormalizedFrame& dist_out) const {
-  auto st = normalize_one(ref, cfg_.ref_crop, depths_.ref, ref_first_, ref_plan_, ref_out);
+Result<void> NormalizationPipeline::to_domain(uint8_t domain, NormalizedFrame& out) const {
+  const ovt_MetricPlanes& cv = out.planes_;
+  CodePlanes in;
+  for (uint8_t p = 0; p < 3; ++p) {
+    in.data.at(p) = cv.data[p];
+    in.stride.at(p) = cv.stride_bytes[p];
+  }
+  in.width = cv.width[0];
+  in.height = cv.height[0];
+  in.planes = cv.planes;
+  in.bit_depth = cv.bit_depth;
+  in.sample_bytes = cv.sample_bytes;
+  in.matrix = cv.color.matrix;
+  in.full_range = cv.color.full_range != 0;
+  in.float_rgb = cv.sample_format == OVT_METRIC_SAMPLE_FLOAT32;
+  auto st = convert_to_domain(in, cv.color, domain, model_, out.domain_);
   if (!st) {
     return st;
   }
-  return normalize_one(dist, cfg_.dist_crop, depths_.dist, dist_first_, dist_plan_, dist_out);
+  ovt_MetricPlanes mp = cv;
+  mp.planes = 3;
+  mp.bit_depth = 32;
+  mp.sample_bytes = 4;
+  mp.sample_format = OVT_METRIC_SAMPLE_FLOAT32;
+  mp.domain = domain;
+  mp.display_peak_nits = model_.peak_nits;
+  if (domain == OVT_METRIC_DOMAIN_ICTCP) {
+    mp.color.primaries = 9;  // ICtCp is defined on BT.2020 (§9.2.5 f)
+    mp.color.transfer = 16;
+    mp.color.matrix = 14;
+  } else if (domain == OVT_METRIC_DOMAIN_MODEL_RGB) {
+    mp.color.primaries = 1;  // BT.709 R'G'B' codes 0..255, BT.1886-coded for 100 cd/m² (§9.2.5 g)
+    mp.color.transfer = 1;   // planes R, G, B like every RGB-like domain, so the matrix tag stays as it was
+    mp.color.full_range = 1;
+    mp.display_peak_nits = 100.0;
+  }
+  for (uint8_t p = 0; p < 3; ++p) {
+    mp.data[p] = reinterpret_cast<const uint8_t*>(out.domain_.at(p).data());
+    mp.stride_bytes[p] = static_cast<int32_t>(in.width * sizeof(float));
+    mp.width[p] = in.width;
+    mp.height[p] = in.height;
+  }
+  out.planes_ = mp;
+  return Result<void>::ok();
+}
+
+Result<void> NormalizationPipeline::normalize_pair(const PictureView& ref, const PictureView& dist,
+                                                   NormalizedFrame& ref_out, NormalizedFrame& dist_out,
+                                                   uint8_t domain) const {
+  const bool rgb = domain_needs_rgb(domain);
+  if (domain > OVT_METRIC_DOMAIN_MODEL_RGB || (cfg_.domains & (1U << domain)) == 0) {
+    return Result<void>::error(OVT_E_INVALID_ARG, "normalize: working domain " + std::to_string(domain) +
+                                                      " was not requested when the pipeline was created");
+  }
+  auto st = normalize_one(ref, cfg_.ref_crop, depths_.ref, ref_first_, rgb ? ref_rgb_plan_ : ref_plan_, ref_out);
+  if (st && rgb) {
+    st = to_domain(domain, ref_out);
+  }
+  if (!st) {
+    return st;
+  }
+  st = normalize_one(dist, cfg_.dist_crop, depths_.dist, dist_first_, rgb ? dist_rgb_plan_ : dist_plan_, dist_out);
+  if (st && rgb) {
+    st = to_domain(domain, dist_out);
+  }
+  return st;
 }
 
 Json NormalizationPipeline::applied() const {
@@ -646,7 +805,21 @@ Json NormalizationPipeline::applied() const {
     j["spatial"] =
         Json{{"chroma_siting_mismatch", chroma_siting_mismatch_}, {"shift_x", cfg_.shift_x}, {"shift_y", cfg_.shift_y}};
   }
+  // SPEC-ASSUMPTION(#1389): AT1's record lives under `applied`, not in the resolved chroma_upsample object.
+  if ((cfg_.domains & kRgbDomains) != 0) {  // step 3 for the RGB-like domains (§9.2.4, WI-3.303b AT1)
+    const uint8_t to = ref_rgb_plan_.out.chroma_format;
+    j["chroma_upsample"] = Json{{"applied", ref_first_.chroma_format != to || dist_first_.chroma_format != to},
+                                {"dist_from", dist_first_.chroma_format},
+                                {"ref_from", ref_first_.chroma_format},
+                                {"to", to}};
+  }
   return j;
+}
+
+void NormalizationPipeline::echo_display_model(Json& normalization) const {
+  if ((cfg_.domains & kRgbDomains) != 0) {
+    write_resolved_display_model(normalization, model_);
+  }
 }
 
 void NormalizationPipeline::record_frame_rates(const PairingPlan& plan) {

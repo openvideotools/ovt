@@ -25,7 +25,6 @@
 #if defined(__ANDROID__)
 
 #include <qpa/qplatformscreen.h>
-#include <qpa/qwindowsysteminterface.h>
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QJniEnvironment>
@@ -34,6 +33,7 @@
 #include <QString>
 #include <QtGlobal>
 
+#include "platform/display_density.h"
 #include "platform/platform.h"
 
 namespace ovt::app {
@@ -89,7 +89,9 @@ void syncDisplayDensity() {
   }
   // Queued: the GUI thread processes it at its next event-loop turn, re-evaluates high-DPI scaling and updates the
   // device pixel ratio of every window on the screen (QGuiApplicationPrivate::processScreenLogicalDotsPerInchChange).
-  QWindowSystemInterface::handleScreenLogicalDotsPerInchChange(screen, dpi.first, dpi.second);
+  // applyLogicalDpi also makes each window follow its new ratio with a real resize: without it the QtQuickView
+  // window's content item and Overlay.overlay kept the window's old size in pixels (WI-A.453c Fold run).
+  applyLogicalDpi(screen, dpi.first, dpi.second);
   qInfo("OVT: display density %.3f, devicePixelRatio was %.3f; rescaling", static_cast<double>(density),
         static_cast<double>(before));
 }

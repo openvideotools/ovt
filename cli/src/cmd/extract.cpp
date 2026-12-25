@@ -37,6 +37,7 @@
 #include "app.h"
 #include "cmd/dump.h"
 #include "cmd/probe.h"  // the §12.1.5 selector
+#include "input_open.h"
 #include "output/fb_json.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
@@ -220,7 +221,7 @@ ovt_status open_input(const ExtractArgs& a, Opened& in) {
   in.file.reset(f);
   ovt_Container* c = nullptr;
   if (st == OVT_OK) {
-    st = ovt_container_open(in.file.get(), &c);
+    st = open_container(in.file.get(), &c);
     in.container.reset(c);
   }
   ovt_Stream* s = nullptr;

@@ -73,6 +73,23 @@ TEST_CASE("Settings: the theme change survives a restart and the file validates"
   CHECK(QDir(dir.path()).entryList(QDir::Files) == QStringList{QStringLiteral("settings.json")});
 }
 
+// WI-1.472b AT1 (settings half): the picture background choice is stored and read back.
+TEST_CASE("Settings: the picture background survives a restart", "[fast][gui][settings]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  {
+    Settings first(dir.path());
+    CHECK(first.value(QStringLiteral("picture"), QStringLiteral("background"), QStringLiteral("black")).toString() ==
+          QStringLiteral("black"));
+    REQUIRE(first.setValue(QStringLiteral("picture"), QStringLiteral("background"), QStringLiteral("checkerboard")));
+  }
+  QString reason;
+  CHECK(Settings::validate(read_json(dir.path() + QStringLiteral("/settings.json")), &reason));
+  const Settings second(dir.path());
+  CHECK(second.value(QStringLiteral("picture"), QStringLiteral("background"), QStringLiteral("black")).toString() ==
+        QStringLiteral("checkerboard"));
+}
+
 TEST_CASE("Settings: a corrupt file loads the defaults and raises GUI-SET-0001", "[fast][gui][settings]") {
   const QTemporaryDir dir;
   REQUIRE(dir.isValid());

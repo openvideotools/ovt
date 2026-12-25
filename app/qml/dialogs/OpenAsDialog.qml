@@ -23,6 +23,19 @@ Dialog {
     anchors.centerIn: parent
     closePolicy: Popup.CloseOnEscape
 
+    // CloseOnEscape needs the popup to hold the active focus, which it does not get when it opens from a drop or the
+    // Android file picker: Escape left it open on the desktop and on the Pixel Fold (#1468). A window shortcut, as in
+    // KeymapDialog, closes it as Cancel does.
+    Shortcut {
+        sequences: [StandardKey.Cancel]
+        context: Qt.WindowShortcut
+        enabled: dialog.opened
+        onActivated: {
+            console.log("OVT: Escape closes Open as")
+            dialog.close()
+        }
+    }
+
     function choose(choice) {
         Project.openAs(path, choice)
         close()

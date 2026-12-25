@@ -71,6 +71,8 @@ Page {
     property string openedDocument: ""
     property string recentDocuments: ""
     property bool documentOnGuiThread: false
+    // Whether a modal dialog (Keyboard map, Go to, Preferences) is open, for HardwareKeysTest (#1366).
+    readonly property bool dialogOpen: shell.dialogOpen
     onOpenedDocumentChanged: {
         if (openedDocument.length === 0)
             return
@@ -80,6 +82,48 @@ Page {
         Project.openDocument(doc.uri, doc.name)
     }
     onRecentDocumentsChanged: shell.actions.platformRecents = root.recentEntries(recentDocuments)
+
+    // §11.5.1 Back (WI-A.453d, #1252). `backConsumable` is true while a Popup, Menu or Dialog is open (a visible
+    // child of Overlay.overlay, the count the §11.5.5 popup rule watches) or the panels drawer is; MainActivity's
+    // OnBackPressedCallback follows it (`backConsumableReported`) and, while it is enabled, sends each Back here by
+    // counting up `backRequests`. With nothing open the callback is off and the system backgrounds the task.
+    readonly property bool backConsumable: openOverlayItems() > 0 || shell.dockWorkspace.drawerOpen
+    signal backConsumableReported(bool consumable)
+    onBackConsumableChanged: backConsumableReported(backConsumable)
+    property int backRequests: 0
+    onBackRequestsChanged: handleBack()
+
+    // A popup that closes on a press outside closes on the release instead: the Back gesture's first touch reaches
+    // Qt and is then cancelled (Platform.closeOnReleaseOutside).
+    Connections {
+        target: root.Overlay.overlay
+        function onChildrenChanged() { Qt.callLater(() => Platform.closeOnReleaseOutside(root.Overlay.overlay)) }
+    }
+
+    function openOverlayItems() {
+        const overlay = root.Overlay.overlay
+        if (!overlay)
+            return 0
+        let open = 0
+        for (const item of Array.from(overlay.children))
+            if (item.visible)
+                ++open
+        return open
+    }
+
+    // Closes the topmost popup, menu or dialog, or else the drawer; false when nothing was open.
+    function handleBack() {
+        if (Platform.closeTopmostPopup(root.Overlay.overlay)) {
+            console.log("OVT: Back closes the topmost popup")
+            return true
+        }
+        if (shell.dockWorkspace.drawerOpen) {
+            console.log("OVT: Back closes the drawer")
+            shell.dockWorkspace.drawerOpen = false
+            return true
+        }
+        return false
+    }
 
     // The Welcome page's rows from the Kotlin list (the shape of RecentFiles.entries).
     function recentEntries(json) {
@@ -217,6 +261,11 @@ Page {
     property real insetBottom: 0
     leftPadding: insetLeft
     rightPadding: insetRight
+    // Menus clamp themselves to the window minus the system bars (OvtMenu margins, WI-A.453c).
+    Binding { target: OvtStyle; property: "safeLeft"; value: root.insetLeft }
+    Binding { target: OvtStyle; property: "safeTop"; value: root.insetTop }
+    Binding { target: OvtStyle; property: "safeRight"; value: root.insetRight }
+    Binding { target: OvtStyle; property: "safeBottom"; value: root.insetBottom }
 
     header: ColumnLayout {
         spacing: 0
@@ -225,18 +274,23 @@ Page {
             objectName: "insetTopSpacer"
             Layout.preferredHeight: root.insetTop
         }
+        // Below 1200 dp the menus open from the compact bar's Menu button instead (WI-A.453c):
+        // eight 48 dp menu titles and the toolbar do not both fit. The single pane (< 600 dp) has no compact bar.
         OvtMenuBar {
             objectName: "menuBar"
             Layout.fillWidth: true
             Layout.leftMargin: root.insetLeft
             Layout.rightMargin: root.insetRight
             actions: shell.actions
+            visible: shell.layoutClass === "three" || shell.layoutClass === "single"
         }
         MainToolBar {
             objectName: "toolBar"
             Layout.fillWidth: true
             Layout.leftMargin: root.insetLeft
             Layout.rightMargin: root.insetRight
+            layoutClass: shell.layoutClass
+            actions: shell.actions
             onJobsClicked: shell.toggleJobs()
         }
     }
@@ -261,6 +315,8 @@ Page {
         // The file-open chain (WI-2.490): container, track, index job and analysis session per opened file.
         StreamSessions.bind(Project, JobsModel, AnalysisHost, Selection)
         OverlayModes.bind(AnalysisHost, Selection, StreamSessions)
+        FrameNavigator.bind(StreamSessions, Selection)  // Navigate actions and toolbar stepping (WI-1.469)
+        Playback.bind(StreamSessions, Selection)  // Play/Pause at 1× (WI-1.470)
         Project.attachOverlayModes(OverlayModes)  // panel_state.overlay_modes (WI-2.491)
         uiState.picture = root.pictureController()
         shell.actions.openHandler = function () { root.openRequested() }

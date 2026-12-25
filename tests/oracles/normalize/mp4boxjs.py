@@ -48,7 +48,7 @@ def convert(args: argparse.Namespace) -> list[dict[str, Any]]:
         full = "version" in raw and "flags" in raw
         # A sample entry (a child of stsd) also counts its 8 fixed bytes (reserved[6], data_reference_index) in
         # hdr_size; they are fields in OVT, not header (chapter 8 §8.2.4, §8.9.2 rule 2; WI-1.571). The 16-byte
-        # usertype of a uuid box stays in: OVT's header_length includes it. SPEC-ASSUMPTION(#1321)
+        # usertype of a uuid box stays in: OVT's header_length includes it (chapter 8 §8.2.3 step 7, #1321).
         parts = path.split("/")
         entry = len(parts) >= 2 and INDEX_RE.sub("", parts[-2]) == "stsd"
         record: dict[str, Any] = {"offset": start, "size": size, "header_length": hdr_size - 4 * full - 8 * entry}

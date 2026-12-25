@@ -93,6 +93,15 @@ excerpt() {
   else
     echo "(no window.xml)"
   fi
+  # #1416: a FATAL EXCEPTION after a relaunch means the Activity was recreated by a configuration change. Show the
+  # configuration the device had and every relaunch / configuration line, to learn which change fired.
+  if grep -qE 'FATAL EXCEPTION|relaunch' "$out/logcat.txt"; then
+    echo "---- configuration (crash or relaunch in the log) ----"
+    grep -iE 'relaunch|configuration changed|OVT: configuration' "$out/logcat.txt" | tail -n 20 || true
+    adb shell dumpsys activity activities 2>/dev/null | grep -E 'mLastReportedConfiguration|mOverrideConfiguration|Configuration:' | head -n 8 || true
+    adb shell settings get system font_scale 2>/dev/null || true
+    adb shell getprop persist.sys.locale 2>/dev/null || true
+  fi
   echo "---- top activity ----"
   adb shell dumpsys activity activities 2>/dev/null | grep -E 'mResumedActivity|topResumedActivity' | head -n 3 || true
   echo "---- end of excerpt (full log: $out/logcat.txt) ----"

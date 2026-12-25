@@ -289,6 +289,40 @@ TestCase {
         verify(!findByName(panel, "compareDivider").visible)
     }
 
+    // #1468: in Side by side on a narrow panel (the Pixel Fold) Swap A/B and Find first mismatch ran under the plane
+    // buttons. Now the compare controls take a second header row when the two do not fit, and never overlap them.
+    function test_compareControlsNeverOverlapThePlanes() {
+        const panel = openPanel()
+        panel.compare.setFileB(10)
+        panel.compare.mode = CompareController.SideBySide
+        const header = findByName(panel, "pictureHeader")
+        const strip = findByName(panel, "compareStrip")
+        const planes = findByName(panel, "planeSelector")
+        const find = findByName(panel, "compareFindMismatch")
+        verify(header && strip && planes && find && find.visible)
+        const widths = [900, 520, 300]
+        for (let i = 0; i < widths.length; ++i) {
+            panel.width = widths[i]
+            waitForRendering(panel)
+            const s = strip.mapToItem(header, 0, 0, strip.width, strip.height)
+            const p = planes.mapToItem(header, 0, 0, planes.width, planes.height)
+            const apart = s.x + s.width <= p.x || s.y >= p.y + p.height || s.y + s.height <= p.y
+            verify(apart, "width " + widths[i] + ": compare " + JSON.stringify(s) + " planes " + JSON.stringify(p))
+            verify(s.x >= 0 && s.x + s.width <= header.width, "width " + widths[i] + ": strip " + JSON.stringify(s))
+            verify(s.y + s.height <= header.height && p.y + p.height <= header.height)
+        }
+        verify(header.stacked)
+        // At 300 px the row is wider than the panel: it scrolls sideways to Find first mismatch.
+        verify(strip.interactive)
+        strip.contentX = strip.contentWidth - strip.width
+        const f = find.mapToItem(strip, 0, 0, find.width, find.height)
+        verify(f.x >= 0 && f.x + f.width <= strip.width + 0.5, JSON.stringify(f))
+        // Wide again: one row.
+        panel.width = 900
+        tryVerify(function () { return !header.stacked })
+        verify(!strip.interactive)
+    }
+
     function test_splitDividerTrackMovesTheDivider() {
         const panel = openPanel()
         panel.compare.setFileB(10)

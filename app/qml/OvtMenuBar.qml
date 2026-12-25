@@ -5,11 +5,18 @@
 
 import QtQuick
 import QtQuick.Controls
+import OvtStudio
 
 MenuBar {
     id: bar
 
     required property var actions
+
+    // §11.5.4 (WI-A.453c): menu titles are hit targets too.
+    delegate: MenuBarItem {
+        implicitWidth: OvtStyle.hitWidth(this)
+        implicitHeight: OvtStyle.hitHeight(this)
+    }
 
     Component {
         id: menuComponent

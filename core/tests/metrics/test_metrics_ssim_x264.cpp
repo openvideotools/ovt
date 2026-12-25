@@ -368,7 +368,7 @@ class Y4m {
       return false;
     }
     for (auto& plane : pic.buf) {
-      in_.read(reinterpret_cast<char*>(plane.data()), static_cast<std::streamsize>(plane.size()));  // NOLINT
+      in_.read(reinterpret_cast<char*>(plane.data()), static_cast<std::streamsize>(plane.size()));
     }
     return static_cast<bool>(in_);
   }
