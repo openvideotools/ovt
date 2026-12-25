@@ -17,7 +17,7 @@
 # The output directory receives race-<n>-<delay>.logcat.txt and race-<n>-<delay>.xml per run (n counts the runs).
 # The delays sweep 200 to 380 ms (every run counts): the unfixed build failed only at 300 ms on the emulator (#1478), and SystemUI
 # relaunched after about 280 ms on a Pixel Fold. For every run the script prints whether the fix's log lines
-# ("not creating the Qt view", "destroyed before Qt started") appeared, i.e. whether the race really fired, and
+# ("not creating the Qt view", "destroyed before Qt started") appeared, i.e. whether the fix window was reached, and
 # a count at the end. A run where it did not fire passes the checks but proves nothing; it does not fail the script.
 # A second pass (--nofix-delays) starts the app with `--ez ovt_no_race_fix true`, which switches the fix off in
 # debuggable builds, to show what it changes. Its results are printed but never fail the script.
@@ -83,12 +83,12 @@ run_race() {
     grep -E "Window #|mHasSurface|isReadyForDisplay" "$out/race-$tag.windows.txt" | grep -A2 "$PKG" | head -n 12 || true
   fi
   local fix_lines
-  fix_lines="$(grep -E 'OVT: (not creating the Qt view|destroyed before Qt started|pausing before Qt started|stopped while another MainActivity is resumed)' "$log" | sed 's/^[0-9: .-]* [VDIWEF] [^:]*: //' | tr '\n' ';' || true)"
+  fix_lines="$(grep -E 'OVT: (not creating the Qt view|destroyed before Qt started|(pausing|stopping) before Qt started|stopped while another MainActivity is resumed)' "$log" | sed 's/^[0-9: .-]* [VDIWEF] [^:]*: //' | tr '\n' ';' || true)"
   if [ -n "$fix_lines" ]; then
-    echo "race fired in run $tag: $fix_lines"
+    echo "fix window reached in run $tag: $fix_lines"
     if [ "$counts" = 1 ]; then fired=$((fired + 1)); fi
   else
-    echo "race did not fire in run $tag (neither fix log line)"
+    echo "fix window not reached in run $tag (none of the fix log lines)"
   fi
   if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
   if grep -Eq "Fatal signal .*$PKG" "$log"; then bad="$bad crash(native)"; fi
@@ -100,7 +100,7 @@ run_race() {
   if [ -n "$bad" ]; then
     echo "FAIL ($label) after $d ms:$bad"
     # The mechanism lines (#1464): lifecycle and Qt state per Activity, status callbacks with their receiver.
-    grep -E 'OVT: (diag|lifecycle|Qt started|QML root|not creating|destroyed before|pausing before|finish)|OVT_QT|ActivityTaskManager: START|FATAL|NullPointer|no frame drawn' "$log" |
+    grep -E 'OVT: (diag|lifecycle|Qt started|QML root|not creating|destroyed before|(pausing|stopping) before|finish)|OVT_QT|ActivityTaskManager: START|FATAL|NullPointer|no frame drawn' "$log" |
       cut -c1-230 | tail -n 90 || true
     if [ "$counts" = 1 ]; then failures=$((failures + 1)); fi
   else
@@ -111,6 +111,6 @@ run_race() {
 for d in $delays; do run_race "$d" fix 1; done
 for d in $nofix_delays; do run_race "$d" nofix 0 --ez ovt_no_race_fix true; done
 
-echo "relaunch race: the race fired in $fired of $((n)) runs (counting the fix runs only)"
+echo "relaunch race: the fix window was reached in $fired of $n runs (fix runs only; a run that did not reach it passes the checks but proves nothing)"
 [ "$failures" = 0 ] || { echo "relaunch race: $failures delay(s) failed" >&2; exit 1; }
 echo "relaunch race: all delays ok"
