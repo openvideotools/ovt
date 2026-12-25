@@ -21062,10 +21062,10 @@
       "aliases": [
         "hdr10.mkv"
       ],
-      "sha256": "9a9e7eedb43daed1da6b33e9e50909eb0fa019604cc5bc52cfa704ea52e528a4",
-      "size_bytes": 1045995,
+      "sha256": "0b95d07fb9a9d8f6f6798f71a454fd1ffa8d1a99cd2ea15d50b406c4090c59a9",
+      "size_bytes": 1046079,
       "files": {
-        "syn_mkv_hdr10.mkv": "9a9e7eedb43daed1da6b33e9e50909eb0fa019604cc5bc52cfa704ea52e528a4"
+        "syn_mkv_hdr10.mkv": "0b95d07fb9a9d8f6f6798f71a454fd1ffa8d1a99cd2ea15d50b406c4090c59a9"
       }
     },
     {
@@ -21078,7 +21078,9 @@
       "redistributable": true,
       "features": [
         "mkv",
-        "hdr10"
+        "hdr10",
+        "mdcv_sei",
+        "clli_sei"
       ],
       "tags": [
         "fast"
