@@ -312,7 +312,17 @@ Fixed after this run:
 - The name takes at most 260 px before its ellipsis, and the Filter keeps at least 120 px. The rows stack when both
   don't fit beside the buttons. `test_touch_unit_box_stays_put_with_a_long_unit_name` now also runs at 841, 1100 and
   1400 px and checks a short name. On cb1fc47's layout it fails with "1100: filter 81".
-- The app logs the rect again whenever it comes to the front, and the script keeps the first rect it reads for the
+- The app logs the rect again whenever it comes to the front, and the script keeps the newest rect it has read for the
   rest of the session (`test_adb_tap_point_is_the_centre_of_the_last_picture_rect`).
 
 One short Fold run of the script is owed, and it can follow the merge.
+
+After the reviewer's delta on c36ea38:
+
+- The "OVT: idiom" log lines are written only by debug builds: `Platform.isDebugBuild`, which is a debuggable APK
+  on Android and a build without `NDEBUG` elsewhere. The debug APK the device runs use still writes them.
+- The Syntax buttons are a Flow, so they wrap on a narrow dock. `test_desktop_tool_rows_fit_the_default_dock_widths`
+  runs the desktop layout at 307 px (the default right area of a 1280 px window), 461 px (the Syntax preset) and
+  1280 px. Before the Flow, the one-line buttons made the tool area 565 px wide at 307 px.
+- The name's width is rounded up to a whole pixel, so a name that fits is not elided. This was the "short name
+  elided although there's room" seen at cb1fc47.

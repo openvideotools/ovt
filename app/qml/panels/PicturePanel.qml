@@ -523,10 +523,11 @@ Rectangle {
             cursorShape: mode === 1 ? Qt.ClosedHandCursor : (spaceHeld ? Qt.OpenHandCursor : Qt.CrossCursor)
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("Picture")
-            // For the device run of test_desktop_idioms.py (logcat tag `qml`): the tap that gives the picture the keys,
-            // and where to tap. On Android the Qt view fills the screen (insets go to AndroidShell), so the rect in
-            // scene dp times the pixel ratio is the rect in screen pixels; the script taps its centre.
-            onActiveFocusChanged: if (activeFocus) console.log("OVT: idiom picture focused")
+            // For the device run of test_desktop_idioms.py (logcat tag `qml`, debug builds only): the tap that gives
+            // the picture the keys, and where to tap. On Android the Qt view fills the screen (insets go to
+            // AndroidShell), so the rect in scene dp times the pixel ratio is the rect in screen pixels; the script
+            // taps its centre.
+            onActiveFocusChanged: if (activeFocus && Platform.isDebugBuild) console.log("OVT: idiom picture focused")
             onWidthChanged: idiomRect.restart()
             onHeightChanged: idiomRect.restart()
             onVisibleChanged: idiomRect.restart()
@@ -554,7 +555,8 @@ Rectangle {
 
                 interval: 500
                 onTriggered: {
-                    if (Qt.platform.os !== "android" || panel.monitor || !input.visible || input.width <= 0)
+                    if (Qt.platform.os !== "android" || !Platform.isDebugBuild || panel.monitor || !input.visible
+                            || input.width <= 0)
                         return
                     const r = input.mapToItem(null, 0, 0, input.width, input.height)
                     const dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
@@ -714,8 +716,9 @@ Rectangle {
         property point pointer
 
         // Its entries are touch targets (28 dp on the Pixel Fold before, WI-A.453b).
-        // For the device record of test_desktop_idioms.py (logcat tag `qml`): which route opened the menu.
-        onOpened: console.log("OVT: idiom pictureContextMenu opened")
+        // For the device record of test_desktop_idioms.py (logcat tag `qml`, debug builds only): which route opened
+        // the menu.
+        onOpened: if (Platform.isDebugBuild) console.log("OVT: idiom pictureContextMenu opened")
 
         MenuItem {
             implicitHeight: OvtStyle.hitHeight(this)

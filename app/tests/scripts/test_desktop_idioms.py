@@ -39,7 +39,7 @@ FOCUSED = "OVT: idiom picture focused"
 RECT = "OVT: idiom picture rect px="
 RECT_RE = re.compile(re.escape(RECT) + r"(\d+),(\d+),(\d+),(\d+)")
 # The newest picture rect seen in this session. The app writes the line on layout and when it comes to the front,
-# and every `logcat -c` (each test's fixture, pick_file.py, an earlier run) removes it, so the first one read is kept
+# and every `logcat -c` (each test's fixture, pick_file.py, an earlier run) removes it, so the newest one read is kept
 # for the later tests (Pixel Fold, WI-A.453b).
 _last_rect: tuple[int, ...] | None = None
 

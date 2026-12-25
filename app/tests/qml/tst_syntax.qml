@@ -187,4 +187,31 @@ TestCase {
             OvtStyle.touch = Qt.platform.os === "android"
         }
     }
+
+    // The desktop layout at the dock's default widths: the right area is 24 % of the 1280 px default window (307 px)
+    // and 36 % in the Syntax preset (461 px; DockModel). Nothing runs off the panel, and the buttons wrap below the
+    // unit box and the filter; at 1280 px everything is one row.
+    function test_desktop_tool_rows_fit_the_default_dock_widths() {
+        verify(!OvtStyle.touch)
+        const w = createTemporaryObject(touchStage, null)
+        verify(w !== null)
+        const p = w.panel
+        tryCompare(p.syntaxTree, "unitIndex", 1)
+        const spin = findByName(p, "syntaxUnitSpin")
+        const filterField = findByName(p, "syntaxFilter")
+        const copy = findByName(p, "syntaxHex")
+        for (const width of [307, 461]) {
+            w.width = width
+            waitForRendering(p)
+            verify(spin.parent.parent.stacked, width + ": one row")
+            checkRowsInside(p, spin)
+            verify(filterField.width >= 120, width + ": filter " + filterField.width)
+            verify(copy.mapToItem(p, 0, 0).y > filterField.mapToItem(p, 0, 0).y, width + ": the buttons are below")
+        }
+        w.width = 1280
+        waitForRendering(p)
+        verify(!spin.parent.parent.stacked)
+        checkRowsInside(p, spin)
+        compare(copy.mapToItem(p, 0, 0).y, filterField.mapToItem(p, 0, 0).y)
+    }
 }

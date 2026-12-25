@@ -63,7 +63,7 @@ Item {
         GridLayout {
             id: toolRows
 
-            readonly property bool stacked: panel.width < unitRow.wantedWidth + buttonRow.implicitWidth + columnSpacing
+            readonly property bool stacked: panel.width < unitRow.wantedWidth + buttonRow.oneLineWidth + columnSpacing
 
             Layout.fillWidth: true
             columns: stacked ? 1 : 2
@@ -99,7 +99,12 @@ Item {
                     text: syntaxTree.unitIndex < 0 ? qsTr("Unit: none") : qsTr("Unit: %1").arg(syntaxTree.unitLabel)
                     // Up to 260 px of the name, then an ellipsis; the filter takes the rest and is never pushed out.
                     elide: Text.ElideRight
-                    Layout.preferredWidth: Math.min(implicitWidth, 260)
+                    // A fill item that never grows past its preferred width: a fixed-width item would not shrink. The
+                    // layout rounds widths down to whole pixels, so the width is rounded up first, or a name that fits
+                    // would still be elided.
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Math.min(Math.ceil(implicitWidth), 260)
+                    Layout.maximumWidth: Math.min(Math.ceil(implicitWidth), 260)
                     Layout.minimumWidth: Math.min(implicitWidth, OvtStyle.minHitTarget)
 
                     // §11.3.4: double-click a VCL unit → seek to its frame.
@@ -119,9 +124,22 @@ Item {
                     Accessible.name: "Syntax filter"
                 }
             }
-            RowLayout {
+            // A Flow, so that on a narrow dock (307 px, the default right area of a 1280 px window) the buttons wrap
+            // instead of widening the whole tool area past the panel.
+            Flow {
                 id: buttonRow
 
+                readonly property real oneLineWidth: {
+                    let w = 0
+                    for (let i = 0; i < children.length; ++i) {
+                        if (children[i].visible)
+                            w += children[i].implicitWidth + spacing
+                    }
+                    return Math.max(0, w - spacing)
+                }
+
+                Layout.fillWidth: toolRows.stacked
+                Layout.preferredWidth: oneLineWidth
                 spacing: OvtStyle.spacing
 
                 Button {
