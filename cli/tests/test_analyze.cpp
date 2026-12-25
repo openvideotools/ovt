@@ -276,8 +276,8 @@ TEST_CASE("analyze: usage errors and the formats of later parts", "[cli][analyze
   CHECK(usage_error(analyze(s, {"--frame", "0", "--csv-rows", "mv", "-f", "json"}),
                     "CLI-0006 options --csv-rows and --format json are mutually exclusive"));
   CHECK(usage_error(analyze(s, {"--frame", "0", "--csv-rows", "cell", "-f", "mv-csv"}), "CLI-0006"));
-  // Part-c/d flags are not registered yet (CLI-0001).
-  for (const char* later : {"--planes", "--verify-with"}) {
+  // The part-c flag is not registered yet (CLI-0001).
+  for (const char* later : {"--planes"}) {
     CHECK(usage_error(analyze(s, {"--frame", "0", later, "x"}), "CLI-0001"));
   }
 

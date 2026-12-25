@@ -2,7 +2,8 @@
 
 Spec version: 1.0-rc118. WI-1.460 is split (§16.2.6): part a (#1268) is the box tree, part b (#1346) owns
 acceptance test 2, part c (#1417) owns acceptance test 1, part d (#1440) and part f carry their own tests (#1433),
-and part e (Samples and Edit list tabs) is still to come.
+part e (#1479) is the Samples tab, and part g is the Edit list tab, split off from e on 2026-12-24 because it needs
+`ovt_container_edit_list` from #1320 (WI-4.216b). WI-1.460 is not Done until part g has merged.
 
 ## Test 1 (WI-1.460c): `syn_mp4_frag_cmaf`, Fragments lists every `moof` with correct base decode times. PASSED
 

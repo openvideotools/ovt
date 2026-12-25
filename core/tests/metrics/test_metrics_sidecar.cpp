@@ -236,6 +236,18 @@ TEST_CASE("sidecar: manifests are parsed strictly and discovered in path order",
   fs::remove_all(root);
 }
 
+TEST_CASE("sidecar: the shipped ColorVideoVDP manifest is discovered (WI-4.305)", "[metrics][sidecar][fast]") {
+  const fs::path dir = fs::path(OVT_TEST_SOURCE_DIR) / "python" / "ovt_sidecar" / "manifests";
+  const auto d = sc::discover_manifests({dir.string()});
+  CHECK(d.rejected.empty());
+  REQUIRE(d.manifests.size() == 1);
+  const sc::Manifest& m = d.manifests[0];
+  CHECK(m.id == "cvvdp");
+  CHECK(m.exec == std::vector<std::string>{"python3", "-m", "ovt_sidecar.cvvdp"});
+  CHECK(m.env == std::vector<std::pair<std::string, std::string>>{{"PYTORCH_ENABLE_MPS_FALLBACK", "1"}});
+  CHECK(m.handshake_timeout_s == 120.0);
+}
+
 TEST_CASE("sidecar: the child environment is restricted", "[metrics][sidecar][fast]") {
   sc::Manifest m;
   m.env = {{"PYTORCH_ENABLE_MPS_FALLBACK", "1"}, {"HOME", "/manifest"}};

@@ -46,6 +46,7 @@ OVT_1.0 {
     ovt_container_bytes;
     ovt_container_close;
     ovt_container_demux_check;
+    ovt_container_edit_list;
     ovt_container_encryption;
     ovt_container_expand;
     ovt_container_expand_all;
@@ -65,6 +66,7 @@ OVT_1.0 {
     ovt_container_track_count;
     ovt_container_track_info;
     ovt_container_tree;
+    ovt_container_ts_timing;
     ovt_container_validate;
     ovt_decoder_close;
     ovt_decoder_frame;

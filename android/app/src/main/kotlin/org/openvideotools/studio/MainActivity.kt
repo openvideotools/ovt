@@ -31,6 +31,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.qtproject.qt.android.OvtQtKeys
 import org.qtproject.qt.android.OvtQtResume
+import org.qtproject.qt.android.OvtQtSurface
 import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQuickView
 import org.qtproject.qt.android.QtSignalListener
@@ -362,6 +363,10 @@ class MainActivity : AppCompatActivity() {
     private fun addQtView(host: FrameLayout) {
         val view = QtQuickView(this, SHELL_QML, QT_APP_LIBRARY)
         qtView = view
+        // Qt 6.8 can drop its first window surface and then never draw (#1386); this hands it over again. The test
+        // extras act in debuggable builds only (QtSurfaceSwitches).
+        val surface = QtSurfaceSwitches.from(logKeys) { intent?.getBooleanExtra(it, false) == true }
+        OvtQtSurface.watch(view, surface.recover, surface.dropFirstForTest)
         if (logKeys) Log.i(TAG, "OVT: diag Qt view created id=$diagId ${OvtQtResume.describe()}")
         afterQtViewCreatedForTest?.invoke(this)
         // A status change after onDestroy finds the native QQuickView gone (SIGSEGV in rootObject()): drop it.
@@ -652,9 +657,24 @@ class MainActivity : AppCompatActivity() {
         if (logKeys) Log.i(TAG, "OVT: diag onResume id=$diagId ${OvtQtResume.describe()}")
     }
 
+    /**
+     * Issue #1525: an Activity that is being finished or recreated will be destroyed within ms. When Qt's native plugin
+     * becomes ready after this point its delegate would queue setApplicationDisplayMetrics on the dying Activity, and
+     * the action can run after onDestroy: null insets, NPE (seen on main's emulator smoke, 11 ms after nativeReady).
+     * Drop the delegate's start-up action now, not only in onDestroy. Called from onPause and onStop: an Activity that
+     * was paused earlier (notification shade, a dialog) and is finished later gets no second onPause.
+     */
+    private fun dropQtStartupWhenGoingAway(phase: String) {
+        if (::qtView.isInitialized && !qtStarted && (isFinishing || isChangingConfigurations) && !raceFixOff) {
+            Log.i(TAG, "OVT: $phase before Qt started and going away, finishing=$isFinishing")
+            OvtQtResume.dropStartupActionsOf(this)
+        }
+    }
+
     override fun onPause() {
         if (resumedInstance?.get() === this) resumedInstance = null
-        if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId ${OvtQtResume.describe()}")
+        dropQtStartupWhenGoingAway("pausing")
+        if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId finishing=$isFinishing ${OvtQtResume.describe()}")
         super.onPause()
     }
 
@@ -670,6 +690,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        dropQtStartupWhenGoingAway("stopping")
         if (logKeys) Log.i(TAG, "OVT: diag onStop id=$diagId ${OvtQtResume.describe()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             headroomDisplay?.unregisterHdrSdrRatioChangedListener(headroomListener)
