@@ -25,10 +25,10 @@ Measurer::~Measurer() {
   destroy();
 }
 
+// The surface logs the missing capability once, as RND-0080 (SPEC-ASSUMPTION(#1530)).
 bool Measurer::fail(const std::string& what) {
   error_ = "measurement unavailable: " + what;
-  // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-  (void)std::fprintf(stderr, "[render] %s\n", error_.c_str());
+  unavailable_reason_ = what;
   return false;
 }
 
@@ -43,6 +43,7 @@ void Measurer::report(const std::string& err) {
 bool Measurer::init(pl_log log, pl_gpu gpu, OffscreenGpu* host) {
   destroy();
   error_.clear();
+  unavailable_reason_.clear();
   gpu_ = gpu;
   // Capabilities of the passes: float render targets for M, Q and the reduction chain, compute shaders with 4 KiB
   // of shared memory and storage buffers for the histogram.
