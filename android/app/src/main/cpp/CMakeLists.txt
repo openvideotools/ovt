@@ -70,3 +70,10 @@ endif()
 # Gradle build (ovtJvmNotices in android/app/build.gradle.kts). ovt_notices is defined after app/ (root
 # CMakeLists.txt); add_dependencies resolves it at generate time.
 add_dependencies(ovt_studio ovt_notices)
+# libavcodec_ovt.so carries dav1d inside it (FFmpeg's --enable-libdav1d against the static tp::dav1d), but the
+# shared FFmpeg core target names only its own libraries, so the licence manifest would not list dav1d and the APK
+# would ship it without its BSD-2-Clause notice (#1628: ThirdPartyNoticesTest found no dav1d row). Naming tp::dav1d on
+# ovt_studio records it; the archive adds no code, because nothing in ovt_studio refers to its symbols.
+if(TARGET tp::dav1d)
+  target_link_libraries(ovt_studio PRIVATE tp::dav1d)
+endif()
