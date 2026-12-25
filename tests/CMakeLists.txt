@@ -52,3 +52,18 @@ add_test(NAME ffmpeg_configure_flags
          COMMAND "${CMAKE_COMMAND}" "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/ffmpeg_configure_flags" -P
                  "${PROJECT_SOURCE_DIR}/third_party/ffmpeg/test_configure_flags.cmake")
 set_tests_properties(ffmpeg_configure_flags PROPERTIES LABELS "fast;unit;third_party")
+
+# WI-0.606a: the bundle id derives from OVT_PRODUCT_NAME and OVT_ORG_DOMAIN (cmake/OvtBranding.cmake).
+add_test(NAME branding_bundle_id COMMAND "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}" -P
+                                         "${CMAKE_CURRENT_SOURCE_DIR}/branding/test_branding_bundle_id.cmake")
+set_tests_properties(branding_bundle_id PROPERTIES LABELS "fast;unit")
+
+# No dependency puts the C++ runtime on libovt-core's link line (cmake/OvtCxxRuntime.cmake; the Linux wheel abort of
+# 2026-12-23, zimg's -lstdc++).
+add_test(
+  NAME link_no_cxx_runtime
+  COMMAND
+    "${CMAKE_COMMAND}" "-DSOURCE_DIR=${PROJECT_SOURCE_DIR}"
+    "-DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/link_no_cxx_runtime" -P
+    "${CMAKE_CURRENT_SOURCE_DIR}/link/test_cxx_runtime.cmake")
+set_tests_properties(link_no_cxx_runtime PROPERTIES LABELS "fast;unit")

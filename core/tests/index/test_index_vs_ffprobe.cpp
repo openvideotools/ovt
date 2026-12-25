@@ -56,7 +56,8 @@ Bytes index_annexb(std::span<const uint8_t> stream, fb::Codec codec) {
       },
       [&b](const ovt::syntax::ScanDiagnostic& d) { b.add_scan_diagnostic(d); });
   const std::array<uint8_t, 32> hash{};
-  Bytes index = b.finish(hash);
+  const flatbuffers::DetachedBuffer finished = b.finish(hash);
+  Bytes index(finished.data(), finished.data() + finished.size());
   for (const auto& issue : ovt::model::validate_stream_index(index)) {
     FAIL_CHECK(issue.rule << ": " << issue.message);
   }
@@ -481,8 +482,9 @@ TEST_CASE("index_vs_ffprobe: conformance streams", "[index][h264][h265][fast][ne
       // RAP_A starts with a CRA whose RASL pictures no decoder outputs: not shown in the index either (#695).
       {"jctvc_RAP_A_docomo_6", fb::Codec::H265, "hevc", {true, true, 1}},
       {"jctvc_POC_A_Bossen_3", fb::Codec::H265, "hevc", {true, true, 1}},
-      // NoOutPrior_A discards pictures with no_output_of_prior_pics_flag; the index keeps them (WI-1.123).
-      {"jctvc_NoOutPrior_A_Qualcomm_1", fb::Codec::H265, "hevc", {true, false, 1}},
+      // NoOutPrior_A discards pictures with no_output_of_prior_pics_flag; the index does not show them either
+      // (C.5.2.2, WI-1.123b, #1066).
+      {"jctvc_NoOutPrior_A_Qualcomm_1", fb::Codec::H265, "hevc", {true, true, 1}},
   }};
   compare_corpus_streams(cases);
 }

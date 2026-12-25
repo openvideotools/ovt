@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+# ffmpeg 6.1.1: -f framemd5 (output frame, md5) then -f md5 (sequence) of core/tests/fuzz/corpus/index_builder/seed_s_h265_422_10_intra_cropped.bin without its first (selector) byte
+0,fe7a19f32013fa1007034eeaa239284d
+1,97d259ef708596320bc99229a0e66157
+2,97d259ef708596320bc99229a0e66157
+3,2a088fb75383a611c428aaf6f75f1282
+4,2a088fb75383a611c428aaf6f75f1282
+5,2a088fb75383a611c428aaf6f75f1282
+6,baa26a4a9414ebf4e38dfa71ec70c2f0
+7,ddb025d0b65da6272280a438954d8ca0
+8,ddb025d0b65da6272280a438954d8ca0
+9,ddb025d0b65da6272280a438954d8ca0
+10,0be0e3f6edbec2cfe452f8c742240f13
+11,0be0e3f6edbec2cfe452f8c742240f13
+sequence,a0f4d7935a6a0b6fcf4afbf270527c17

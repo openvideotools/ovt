@@ -43,7 +43,7 @@ class HdrSurfaceGeometryTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
 
     // Acceptance test 1: while a splitter next to the Picture panel is dragged, the SurfaceView's bounds equal the
-    // picture area the QML root reports, within 1 px, on every frame. SPEC-ASSUMPTION(#849): the QML picture renders on
+    // picture area the QML root reports, within 1 px, on every frame. Per #849: the QML picture renders on
     // Qt's thread, so a frame may show the area reported one frame earlier (the surface is laid out in the frame after
     // the report); no frame shows anything else, and the last frame shows the final area.
     @Test
@@ -88,7 +88,7 @@ class HdrSurfaceGeometryTest {
 
     // Acceptance test 2, rotation: the Activity handles the configuration change itself (manifest configChanges), so
     // the SurfaceView may keep its Surface and only resize it. Either way the native side ends with exactly one window
-    // reference and a ready surface, and no initialisation failed (SPEC-ASSUMPTION(#849)).
+    // reference and a ready surface, and no initialisation failed (per #849).
     @Test
     fun rotationKeepsExactlyOneWindowAndAReadySurface() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

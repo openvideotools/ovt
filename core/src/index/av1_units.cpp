@@ -82,8 +82,7 @@ class Av1Dispatch final : public CodecDispatch {
     } catch (const ParseError& err) {
       core.unit_diagnostic(unit, diag_from(err));
     }
-    core.units[unit].header = sb.finish();
-    core.units[unit].header.set_root_name("open_bitstream_unit");
+    core.store_tree(unit, sb.finish(), "open_bitstream_unit");
     if (parsed) {
       place(core, unit, e, std::move(frame_header));  // S5
     }
@@ -246,7 +245,7 @@ class Av1Dispatch final : public CodecDispatch {
                      : int16_t{0};
         },
         [&core, unit](const IndexDiagnostic& d) { report(core, unit, d); });
-    classify_av1(f, r, *seq_, fh.current_frame_id);
+    classify_av1(f, core.refs, r, *seq_, fh.current_frame_id);
     core.finish_frame();
     open_header_.reset();
   }

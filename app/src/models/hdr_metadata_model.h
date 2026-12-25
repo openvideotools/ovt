@@ -6,17 +6,18 @@
 //  - HdrMetadataModel (QML singleton `HdrMetadataModel`): the Metadata tab. One row per HDR/colour item with its value
 //    and provenance (`container colr/mdcv/clli`, `SEI #unit`, `OBU #unit`, `DV RPU`), merged by the core into one
 //    HdrMetadata table (chapter 8 §8.10, `ovt_container_hdr_metadata`), and one ⚠ row per Diagnostic the core attached
-//    (e.g. `DEC-HDR-0001` when container and bitstream disagree). The model only displays: the classification, the
-//    consistency check and the diagnostics all come from the core (FR-GUI-101).
+//    (e.g. `CNT-5001` when the container `colr` and the SPS VUI disagree, #1269). The model only displays: the
+//    classification, the consistency check and the diagnostics all come from the core (FR-GUI-101).
 //  - HdrViewSettings (QML singleton `HdrView`): the Display tab controls, i.e. the HDR fields of the Picture panel's
 //    ViewState (§10.2.3: tone map, gamut map, clip nits, target peak override, false colour, gamut-clip overlay,
 //    dither) plus the "HDR output" request and the macOS encoding choice that the NATIVE host (WI-1.463) acts on.
 //  - DisplayCapsModel (QML singleton `DisplayCaps`): the §10.4.5 "Panel contents" table of display_probe() (WI-1.407),
 //    re-probe, the test-pattern toggle, Copy report, and the status-bar text of FR-GUI-016.
 //
-// SPEC-ASSUMPTION(#682): ovt_container_hdr_metadata (WI-1.223) and the container path of Project (#243) are not merged,
-// so nothing feeds HdrMetadataModel in the application yet; the Measurements tab shows declared values only, and the
-// test pattern is a property the Picture host draws once it can.
+// HdrMetadataModel follows the active file through bind(StreamSessions) (Main.qml, #1262): the open job reads
+// the chosen track's table with ovt_container_hdr_metadata, the model shows it once the index is ready and clears it on
+// switch and close. The Measurements tab shows declared values only (#682), and the test pattern is a property the
+// Picture host draws once it can.
 //
 // None of the three needs a renderer: where libovt-render is not linked (distro Qt < 6.7, the model tests) the probe
 // reports "none" with the reason, so the panels and the tests run everywhere.
@@ -30,6 +31,7 @@
 #include <QDateTime>
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QString>
 #include <QVariant>
 #include <QVariantList>
@@ -40,6 +42,9 @@
 #include <functional>
 #include <initializer_list>
 #include <vector>
+
+#include "color_override.h"
+#include "ovt/color.h"
 
 namespace ovt::app {
 
@@ -57,6 +62,7 @@ struct HdrColor {
   std::uint32_t mdcv_min_luminance = 0;
   int max_cll = 0;  // cd/m²; 0 = absent
   int max_fall = 0;
+  int chroma_siting = 0;  // 0 unknown, 1 left, 2 center, 3 top-left
 };
 
 // One place the core found or looked for HDR information (HdrSignal of ovt_container.fbs).
@@ -87,6 +93,10 @@ struct HdrInput {
   std::vector<HdrSignalInfo> signal_list;
   bool box_vs_bitstream_mismatch = false;
   std::vector<HdrDiagnostic> diagnostics;
+  // True when the input is the stream's own ovt_ColorDescription (ovt_stream_color, WI-1.240b), not an HdrMetadata
+  // table: there is no classification, every row's source is the bitstream, and HDR10+ is known by presence only.
+  bool bitstream_only = false;
+  bool hdr10plus_present = false;
 };
 
 struct HdrRow {
@@ -94,7 +104,7 @@ struct HdrRow {
   QString value;
   QString provenance;
   bool warning = false;  // ⚠: a core diagnostic, or a colour row the core found inconsistent
-  QString code;          // the diagnostic code of a ⚠ row ("DEC-HDR-0001"), else empty
+  QString code;          // the diagnostic code of a ⚠ row ("CNT-5001"), else empty
 };
 
 class HdrMetadataModel : public QAbstractListModel {
@@ -111,6 +121,9 @@ class HdrMetadataModel : public QAbstractListModel {
   Q_PROPERTY(int declaredMaxCll READ declared_max_cll NOTIFY metadataChanged)
   Q_PROPERTY(int declaredMaxFall READ declared_max_fall NOTIFY metadataChanged)
   Q_PROPERTY(int warningCount READ warning_count NOTIFY metadataChanged)
+  // What the Metadata tab says while there is no table: "No HDR metadata (open a file)." without a file, else why the
+  // core has none for it.
+  Q_PROPERTY(QString emptyText READ empty_text NOTIFY metadataChanged)
 
  public:
   enum Role { ItemRole = Qt::UserRole + 1, ValueRole, ProvenanceRole, WarningRole, CodeRole };
@@ -125,8 +138,18 @@ class HdrMetadataModel : public QAbstractListModel {
   // image or as an object with the ovt_ColorDescription field names). For the test harness and `ovt probe --hdr`
   // output; false when `kind` is missing.
   Q_INVOKABLE bool setFromJson(const QVariantMap& json);
+  // The stream's own colour description where the file has no HdrMetadata table (elementary streams, MPEG-TS;
+  // WI-1.240b): rows with the source "Bitstream" and no classification.
+  void setStreamColor(const ovt_ColorDescription& color);
   void setInput(HdrInput input);
   Q_INVOKABLE void clear();
+
+  // Follows the StreamSessions singleton: the model shows the active file's table (#1262). Main.qml calls bind() like
+  // StreamSessions.bind(); a method, not a QObject* property, so the singleton is never handed back to QML.
+  Q_INVOKABLE void bind(QObject* sessions) { setSessions(sessions); }
+  [[nodiscard]] QObject* sessions() const { return sessions_; }
+  void setSessions(QObject* sessions);
+  [[nodiscard]] QString empty_text() const;
 
   // {item, value, provenance, warning, code} of `row`, for tests and Copy.
   [[nodiscard]] Q_INVOKABLE QVariantMap row(int row) const;
@@ -153,6 +176,7 @@ class HdrMetadataModel : public QAbstractListModel {
   void metadataChanged();
 
  private:
+  void on_sessions_changed();
   void rebuild();
   void rebuild_static_rows();
   // The first present signal among `sources`, or nullptr.
@@ -161,6 +185,9 @@ class HdrMetadataModel : public QAbstractListModel {
   HdrInput input_;
   bool has_ = false;
   std::vector<HdrRow> rows_;
+  QPointer<QObject> sessions_;
+  QPointer<QObject> shown_session_;  // the StreamSession whose table is shown (null: none, or hand-fed)
+  QString unavailable_;              // why the shown session has no table
 };
 
 // ---- Display tab (ViewState HDR fields) ---------------------------------------------------------------------------
@@ -183,11 +210,38 @@ class HdrViewSettings : public QObject {
   // "HDR output" (§11.3.2, View ▸ HDR output): the user's request for NATIVE mode; only honoured when the display is
   // HDR capable (R-ARCH-2). The NATIVE host (WI-1.463) acts on it.
   Q_PROPERTY(bool hdrOutput MEMBER hdr_output_ NOTIFY changed)
+  // Colour override (FR-HDR-005, WI-1.472a; color_override.h): H.273 codes that replace the picture's own for display,
+  // -1 = from the file. Range: 0 limited, 1 full. A value the field does not offer is ignored.
+  Q_PROPERTY(int matrixOverride READ matrix_override WRITE set_matrix_override NOTIFY changed)
+  Q_PROPERTY(int rangeOverride READ range_override WRITE set_range_override NOTIFY changed)
+  Q_PROPERTY(int primariesOverride READ primaries_override WRITE set_primaries_override NOTIFY changed)
+  Q_PROPERTY(int transferOverride READ transfer_override WRITE set_transfer_override NOTIFY changed)
+  // True while any field is overridden, and the badge text ("range full, matrix BT.601"; "" without).
+  Q_PROPERTY(bool colorOverrideActive READ color_override_active NOTIFY changed)
+  Q_PROPERTY(QString colorOverrideText READ color_override_text NOTIFY changed)
 
  public:
   HdrViewSettings() = default;
-  // Back to the ViewState defaults of §10.2.3.
+  // Back to the ViewState defaults of §10.2.3, without a colour override.
   Q_INVOKABLE void reset();
+  // Every field back to "from the file" (the Display tab's Clear, and a change of the active file).
+  Q_INVOKABLE void clearColorOverride();
+  // The combo entries of `field` ("matrix", "range", "primaries", "transfer"): [{code, label}], without "From file".
+  [[nodiscard]] Q_INVOKABLE QVariantList colorChoices(const QString& field) const;
+  // The short label of a code of `field` ("BT.709", "full", "PQ (SMPTE ST 2084)", …).
+  [[nodiscard]] Q_INVOKABLE QString colorLabel(const QString& field, int code) const;
+
+  [[nodiscard]] ColorOverride color_override() const noexcept { return override_; }
+  [[nodiscard]] int matrix_override() const noexcept { return override_.matrix; }
+  void set_matrix_override(int code) { set_override(ColorField::Matrix, override_.matrix, code); }
+  [[nodiscard]] int range_override() const noexcept { return override_.range; }
+  void set_range_override(int code) { set_override(ColorField::Range, override_.range, code); }
+  [[nodiscard]] int primaries_override() const noexcept { return override_.primaries; }
+  void set_primaries_override(int code) { set_override(ColorField::Primaries, override_.primaries, code); }
+  [[nodiscard]] int transfer_override() const noexcept { return override_.transfer; }
+  void set_transfer_override(int code) { set_override(ColorField::Transfer, override_.transfer, code); }
+  [[nodiscard]] bool color_override_active() const noexcept { return override_.active(); }
+  [[nodiscard]] QString color_override_text() const { return color_override_summary(override_); }
 
  Q_SIGNALS:
   void changed();
@@ -202,6 +256,9 @@ class HdrViewSettings : public QObject {
   bool dither_ = true;
   int mac_encoding_ = 0;
   bool hdr_output_ = false;
+  ColorOverride override_;
+
+  void set_override(ColorField field, int& slot, int code);
 };
 
 // ---- Display Capabilities -----------------------------------------------------------------------------------------

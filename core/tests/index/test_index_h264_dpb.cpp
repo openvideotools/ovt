@@ -500,16 +500,23 @@ void check_reflist_vs_jm(std::string_view id) {
   const std::vector<JmPicture> jm =
       parse_golden(read_gz(std::filesystem::path(OVT_GOLDEN_H264_DIR) / (std::string(id) + ".jm-reflist.txt.gz")));
   const std::unique_ptr<Indexed> ix = index_file(stream);
-  const std::vector<idx::FrameRec>& frames = ix->core.frames;
+  // JM decodes the base layer / base view only (DecodeAllLayers=0); since WI-4.111 the index also holds the frames of
+  // SVC enhancement layers and MVC non-base views (layer_id > 0), which have no JM line.
+  std::vector<const idx::FrameRec*> frames;
+  for (const idx::FrameRec& f : ix->core.frames) {
+    if (f.layer_id == 0) {
+      frames.push_back(&f);
+    }
+  }
   INFO(id);
   CHECK(frames.size() == jm.size());
   size_t differ = 0;
   for (size_t i = 0; i < frames.size() && i < jm.size(); ++i) {
-    const idx::FrameRec& f = frames[i];
+    const idx::FrameRec& f = *frames[i];
     std::array<std::vector<int64_t>, 2> ours;
     std::vector<int32_t> stores;
     for (size_t x = 0; x < 2; ++x) {
-      for (const idx::RefSlotRec& r : f.ref_lists[x]) {
+      for (const idx::RefSlotRec& r : ix->core.refs.get_slots(f.ref_lists[x])) {
         ours[x].push_back(r.poc);
         if (r.decode_index >= 0 && std::ranges::find(stores, r.decode_index) == stores.end()) {
           stores.push_back(r.decode_index);
@@ -518,7 +525,8 @@ void check_reflist_vs_jm(std::string_view id) {
     }
     const std::string theirs = describe(jm[i].structure, jm[i].poc, jm[i].lists);
     const std::string mine = describe(structure_char(f.structure), f.poc, ours);
-    if ((mine != theirs || stores != f.declared_refs) && ++differ <= 5) {
+    const std::span<const int32_t> declared = ix->core.refs.get(f.declared_refs);
+    if ((mine != theirs || !std::ranges::equal(stores, declared)) && ++differ <= 5) {
       UNSCOPED_INFO("picture " << i << ": JM " << theirs << " | OVT " << mine);
     }
   }
@@ -571,7 +579,7 @@ TEST_CASE("h264_dpb: MR6_BT_B and MR9_BT_B stay within max_num_ref_frames", "[in
       REQUIRE_FALSE(ix->core.frames.empty());
       for (const idx::FrameRec& f : ix->core.frames) {
         INFO("frame " << f.decode_index);
-        CHECK(f.dpb_after.size() <= ix->max_num_ref_frames);
+        CHECK(f.dpb_after.size <= ix->max_num_ref_frames);
       }
       CHECK(count_code(ix->core, "SYN-H264-0105") == 0);
       CHECK(count_code(ix->core, "SYN-H264-0106") == 0);

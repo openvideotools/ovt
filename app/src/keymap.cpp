@@ -126,7 +126,7 @@ std::vector<ActionDef> build_registry() {
       win("view.nextTab", "Next tab in group", {"Ctrl+Tab"}),
       win("view.previousTab", "Previous tab in group", {"Ctrl+Shift+Tab"}),
       win("view.jobs", "Jobs popover", {"Ctrl+J"}),
-      win("navigate.playPause", "Play / pause", {"Space"}),
+      win("navigate.playPause", "Play / pause (tap)", {"Space"}),
       win("navigate.next", "Next frame (current order)", {"Right"}),
       win("navigate.previous", "Previous frame (current order)", {"Left"}),
       win("navigate.next10", "Forward 10 frames", {"Shift+Right"}),
@@ -159,6 +159,8 @@ std::vector<ActionDef> build_registry() {
       win("compare.gainUp", "Difference gain +", {"]"}),
       win("compare.falseColour", "Toggle false colour (= F12)", {"V"}),
       win("help.keyboardMap", "Keyboard map", {"?"}),
+      // Context-menu only (the Syntax panel's Go to spec ref, WI-1.467): unbound by default, remappable.
+      win("help.spec_ref", "Go to spec ref", {}),
       // Panel-local keys: handled by the panel that has focus (Keymap.matches), never registered window-wide.
       def("picture.levelDown", "Cycle block level down", kPicture, {"Tab"}),
       def("picture.levelUp", "Cycle block level up", kPicture, {"Shift+Tab"}),

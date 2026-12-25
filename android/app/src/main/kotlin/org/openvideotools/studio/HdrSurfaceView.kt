@@ -8,6 +8,7 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.os.Build
 import android.util.AttributeSet
+import android.util.Log
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.View
@@ -65,9 +66,9 @@ class HdrSurfaceView
             private set
 
         init {
-            // SPEC-ASSUMPTION(#436, #849): below the Qt UI (§13.4.4 item 1, chapter 4 FR-AND-002), at the SurfaceView
+            // Below the Qt UI (§13.4.4 item 1, §11.5.5 item 2, chapter 4 FR-AND-002; #436, #849), at the SurfaceView
             // default z-order. No setZOrderMediaOverlay call (deprecated in API 36), never setZOrderOnTop, which would
-            // cover the UI. Chapter 11 §11.5.5 item 2 still says setZOrderMediaOverlay(true); see #849.
+            // cover the UI.
             holder.addCallback(this)
             visibility = GONE
         }
@@ -152,12 +153,15 @@ class HdrSurfaceView
             val show = wantVisible && !clipped.isEmpty
             if (show != pictureVisible) {
                 pictureVisible = show
-                OvtNative.nativeSetVisible(session, show) // before GONE: nothing is drawn into a dying surface
+                if (ownership.mayControl(this)) {
+                    OvtNative.nativeSetVisible(session, show) // before GONE: nothing is drawn into a dying surface
+                }
                 visibility = if (show) VISIBLE else GONE
             }
         }
 
         override fun surfaceCreated(holder: SurfaceHolder) {
+            ownership.created(this)
             attach(holder)
         }
 
@@ -167,16 +171,28 @@ class HdrSurfaceView
             width: Int,
             height: Int,
         ) {
-            // Same window: native code keeps its EGL surface and redraws at the new size (§11.5.5 item 4, no re-init).
-            OvtNative.nativeSurfaceChanged(session, width, height)
+            if (ownership.mayRedraw(this)) {
+                // Same window: native code keeps its EGL surface and redraws at the new size (§11.5.5 item 4).
+                OvtNative.nativeSurfaceChanged(session, width, height)
+            } else {
+                Log.i(TAG, "OVT: surfaceChanged of a replaced HdrSurfaceView ignored (#1464)")
+            }
         }
 
         override fun surfaceRedrawNeeded(holder: SurfaceHolder) {
-            attach(holder) // the attached surface again: native code only redraws
+            if (ownership.mayRedraw(this)) {
+                attach(holder) // the attached surface again: native code only redraws
+            } else {
+                Log.i(TAG, "OVT: surfaceRedrawNeeded of a replaced HdrSurfaceView ignored (#1464)")
+            }
         }
 
         override fun surfaceDestroyed(holder: SurfaceHolder) {
-            OvtNative.nativeSurfaceDestroyed(session) // releases the window even when the init failed
+            if (ownership.destroyed(this)) {
+                OvtNative.nativeSurfaceDestroyed(session) // releases the window even when the init failed
+            } else {
+                Log.i(TAG, "OVT: surfaceDestroyed of a replaced HdrSurfaceView ignored (#1464)")
+            }
         }
 
         private fun attach(holder: SurfaceHolder) {
@@ -187,6 +203,11 @@ class HdrSurfaceView
         }
 
         companion object {
+            private const val TAG = "OVT"
+
+            /** Process-wide, like the native surface it guards (#1464). */
+            private val ownership = SurfaceOwnership<HdrSurfaceView>()
+
             /**
              * The picture area [rect] (QML window pixels) moved by the QtQuickView's offset ([originX], [originY]) into
              * parent coordinates and clipped to a parent of [parentWidth] x [parentHeight] (§13.4.4 item 1 "clipped to
@@ -210,7 +231,7 @@ class HdrSurfaceView
 
 /**
  * What the QML root's `pictureSurfaceChanged(string)` signal carries (WI-A.400): the picture area in window pixels and
- * the visibility rule's verdict, as `"x,y,width,height,visible"` with visible 0 or 1. SPEC-ASSUMPTION(#849): one
+ * the visibility rule's verdict, as `"x,y,width,height,visible"` with visible 0 or 1. Per #849: one
  * string, because a Qt 6.8 QtQuickView signal listener takes a single argument.
  */
 data class PictureGeometry(

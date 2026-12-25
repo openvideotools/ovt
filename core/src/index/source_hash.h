@@ -32,8 +32,18 @@ class Sha256 {
   uint64_t bytes_ = 0;
 };
 
+inline constexpr uint64_t kHashedPrefix = uint64_t{1} << 20U;  // 1 MiB
+
+/// SHA-256( prefix[0 : min(size, 1 MiB)] ∥ LE64(size) ∥ LE64(mtime_ns) ), `prefix` being the file's first bytes.
+/// Self-contained (no io:: symbols), so `ovt index` compiles this file to key the cache before it opens a stream.
+[[nodiscard]] std::array<uint8_t, 32> source_hash_of(std::span<const uint8_t> prefix, uint64_t size, int64_t mtime_ns);
+
 /// SHA-256( file[0 : min(size, 1 MiB)] ∥ LE64(size) ∥ LE64(mtime_ns) ). Throws io::IoError when a read fails.
-[[nodiscard]] std::array<uint8_t, 32> source_hash(const io::RandomAccessFile& file);
+[[nodiscard]] inline std::array<uint8_t, 32> source_hash(const io::RandomAccessFile& file) {
+  const io::FileInfo& info = file.info();
+  const auto prefix = file.view(0, static_cast<size_t>(info.size < kHashedPrefix ? info.size : kHashedPrefix));
+  return source_hash_of(prefix.bytes, info.size, info.mtime_ns);
+}
 
 }  // namespace ovt::index
 

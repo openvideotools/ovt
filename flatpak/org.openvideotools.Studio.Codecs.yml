@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# Flatpak extension "Codecs" of OVT Studio (chapter 13 §13.6.1, WI-0.071): the patched libde265 and the
+# ovt_plugin_de265 analysis plugin, built from the same tree with OVT_BUILD_PLUGIN_DE265=ON only. The extension is
+# mounted at /app/extensions/codecs, which OVT_PLUGIN_PATH of the main manifest already lists.
+# H.265 is patent-encumbered: publishing this extension needs the owner's legal check (docs/dev/packaging.md).
+id: org.openvideotools.Studio.Codecs
+branch: '1'
+runtime: org.kde.Platform
+runtime-version: '6.8'
+sdk: org.kde.Sdk
+build-extension: true
+separate-locales: false
+appstream-compose: false
+build-options:
+  prefix: /app/extensions/codecs
+modules:
+  - modules/fmt.json
+  - modules/spdlog.json
+  - modules/flatbuffers.json
+  - modules/highway.json
+  - modules/nlohmann-json.json
+  - modules/libde265.json
+  - name: ovt-codecs
+    buildsystem: cmake-ninja
+    builddir: true
+    config-opts:
+      - -DCMAKE_BUILD_TYPE=RelWithDebInfo
+      - -DCMAKE_INSTALL_PREFIX=/app/extensions/codecs
+      - -DOVT_USE_VCPKG=OFF
+      - -DOVT_SYSTEM_DE265=ON
+      - -DOVT_BUILD_GUI=OFF
+      - -DOVT_BUILD_CLI=OFF
+      - -DOVT_BUILD_RENDER=OFF
+      - -DOVT_BUILD_PLUGIN_AOM=OFF
+      - -DOVT_BUILD_PLUGIN_FFMPEG=OFF
+      - -DOVT_BUILD_PLUGIN_DE265=ON
+      - -DOVT_BUILD_PYTHON=OFF
+      - -DOVT_BUILD_TESTS=OFF
+      - -DOVT_INSTALL_DEV=OFF
+      - -DOVT_ENABLE_UVQ=OFF
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - .git
+          - build
+          - .flatpak-builder
+  - name: ovt-codecs-metainfo
+    buildsystem: simple
+    build-commands:
+      - install -Dm644 org.openvideotools.Studio.Codecs.metainfo.xml -t /app/extensions/codecs/share/metainfo
+    sources:
+      - type: file
+        path: org.openvideotools.Studio.Codecs.metainfo.xml

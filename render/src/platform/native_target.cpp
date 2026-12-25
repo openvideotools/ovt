@@ -3,8 +3,8 @@
 //
 // Portable rules of the NATIVE targets (chapter 10 §10.4.1, §10.4.2; WI-1.406): encoding choice from the surface's
 // formats, the target colour space, the headroom threshold and the CAMetalLayer properties per encoding. The provider
-// table is per platform: macos_metal.mm defines native_platform_provider() on Apple; elsewhere none exists yet
-// (Linux Vulkan targets arrive with WI-4.450).
+// table is per platform: macos_metal.mm defines native_platform_provider() on Apple; elsewhere there is none. A
+// Kind::VulkanSurface target (the Linux host, WI-4.450) needs no provider: linux_vulkan_surface.cpp.
 
 #include "native_target.h"
 
@@ -29,7 +29,8 @@ const NativeProvider& native_platform_provider() {
 #endif
 
 namespace {
-const NativeProvider* g_test_provider = nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+const NativeProvider* g_test_provider = nullptr;    // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+std::vector<double>* g_present_wait_log = nullptr;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
 using Encoding = DisplayTarget::OutputEncoding;
 
@@ -82,6 +83,14 @@ void set_native_provider_for_tests(const NativeProvider* provider) {
   g_test_provider = provider;
 }
 
+void set_present_wait_log_for_tests(std::vector<double>* sink) {
+  g_present_wait_log = sink;
+}
+
+std::vector<double>* present_wait_log() {
+  return g_present_wait_log;
+}
+
 NativeChoice choose_native_encoding(const DisplayTarget& target, const std::vector<VkSurfaceFormatKHR>& formats) {
   const auto pairs_of = [&](Encoding encoding) {
     std::vector<VkSurfaceFormatKHR> pairs;
@@ -92,9 +101,18 @@ NativeChoice choose_native_encoding(const DisplayTarget& target, const std::vect
   };
   NativeChoice choice;
   if (target.encoding != Encoding::Srgb8 && target.hdr_capable) {
+    choice.encoding = target.encoding;
     choice.pairs = pairs_of(target.encoding);
+    // §10.4.2 (Linux): PQ preferred, the extended-range linear pair otherwise.
+    const bool linux_pair = target.encoding == Encoding::Pq10 || target.encoding == Encoding::ScRgbLinear16F;
+    if (choice.pairs.empty() && target.kind == DisplayTarget::Kind::VulkanSurface && linux_pair) {
+      choice.encoding = target.encoding == Encoding::Pq10 ? Encoding::ScRgbLinear16F : Encoding::Pq10;
+      choice.pairs = pairs_of(choice.encoding);
+    }
     choice.no_hdr_format = choice.pairs.empty();
-    choice.encoding = choice.no_hdr_format ? Encoding::Srgb8 : target.encoding;
+    if (choice.no_hdr_format) {
+      choice.encoding = Encoding::Srgb8;
+    }
   }
   if (choice.encoding == Encoding::Srgb8) {
     choice.pairs = pairs_of(Encoding::Srgb8);

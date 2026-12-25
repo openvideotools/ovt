@@ -1,0 +1,254 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+#
+# Cases of the CLI golden-test harness (WI-1.510, chapter 12 §12.6; cli/tests/golden_runner.py documents the fields,
+# docs/dev/cli-testing.md the workflow). Inputs are the committed fixtures of core/tests/data/container_stream and the
+# committed index_builder fuzz seeds, so every case runs without a corpus file; `corpus:` inputs are skipped (exit 77)
+# when the file is not in the cache, unless OVT_REQUIRE_CORPORA=1.
+# Paths in `args` are relative to the scratch directory in which the harness stages the inputs, which is what keeps
+# `input.path` of the JSON envelope the same on every machine.
+
+# ---- ovt info (§12.2.1) --------------------------------------------------------------------------------------
+[[case]]
+id = "info_h264_mp4_json"
+args = ["info", "h264.mp4", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/h264.mp4"]
+
+[[case]]
+id = "info_h264_mp4_full_json"
+args = ["info", "--full", "h264.mp4", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/h264.mp4"]
+
+[[case]]
+id = "info_three_tracks_text"
+args = ["info", "three_tracks.mp4", "-f", "text", "--no-cache"]
+inputs = ["data:container_stream/three_tracks.mp4"]
+
+[[case]]
+id = "info_hevc_all_tracks_json"
+args = ["info", "--all-tracks", "hevc.mp4", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/hevc.mp4"]
+
+[[case]]
+id = "info_csv_is_a_usage_error"
+args = ["info", "h264.mp4", "-f", "csv", "--no-cache"]
+inputs = ["data:container_stream/h264.mp4"]
+exit = 2
+
+# ---- ovt probe (§12.2.2) -------------------------------------------------------------------------------------
+[[case]]
+id = "probe_h264_mp4_json"
+args = ["probe", "h264.mp4", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/h264.mp4"]
+
+[[case]]
+id = "probe_h264_mp4_tracks_csv"
+args = ["probe", "three_tracks.mp4", "--tracks", "-f", "csv", "--no-cache"]
+inputs = ["data:container_stream/three_tracks.mp4"]
+
+[[case]]
+id = "probe_fragmented_fragments_csv"
+args = ["probe", "h264_frag.mp4", "--fragments", "-f", "csv", "--no-cache"]
+inputs = ["data:container_stream/h264_frag.mp4"]
+
+[[case]]
+id = "probe_mkv_json"
+args = ["probe", "h264.mkv", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/h264.mkv"]
+
+[[case]]
+id = "probe_mpegts_json"
+args = ["probe", "hevc.mpegts", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/hevc.mpegts"]
+
+[[case]]
+id = "probe_missing_file"
+args = ["probe", "missing.mp4", "-f", "json", "--no-cache"]
+exit = 3
+
+# ---- ovt syntax (§12.2.3) ------------------------------------------------------------------------------------
+[[case]]
+id = "syntax_h264_list"
+args = ["syntax", "h264.264", "--list", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/h264.264"]
+
+[[case]]
+id = "syntax_hevc_parameter_sets"
+args = ["syntax", "hevc.265", "--type", "SPS", "--type", "PPS", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/hevc.265"]
+
+# `--trace` writes the §12.2.3 text trace to stdout.
+[[case]]
+id = "syntax_h264_frame0_trace"
+args = ["syntax", "h264.264", "--frame", "0", "--trace", "--no-cache"]
+inputs = ["data:container_stream/h264.264"]
+
+[[case]]
+id = "syntax_av1_list_csv"
+args = ["syntax", "av1.ivf", "--list", "-f", "csv", "--no-cache"]
+inputs = ["data:container_stream/av1.ivf"]
+
+[[case]]
+id = "syntax_h264_fb_deterministic"
+args = ["syntax", "h264.264", "-f", "fb", "--no-cache"]
+inputs = ["data:container_stream/h264.264"]
+golden = false
+
+# ---- ovt index (§12.2.4) -------------------------------------------------------------------------------------
+[[case]]
+id = "index_hevc_mp4_summary"
+args = ["index", "hevc.mp4", "--summary", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/hevc.mp4"]
+
+[[case]]
+id = "index_av1_ivf_gop"
+args = ["index", "av1.ivf", "--gop", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/av1.ivf"]
+
+[[case]]
+id = "index_h264_seed_summary"
+args = ["index", "bframes.264", "--summary", "-f", "json", "--no-cache"]
+inputs = ["seed:h264_high_bpyramid=bframes.264"]
+
+[[case]]
+id = "index_hevc_fb_deterministic"
+args = ["index", "hevc.mp4", "-f", "fb", "--no-cache"]
+inputs = ["data:container_stream/hevc.mp4"]
+golden = false
+
+# ---- ovt frames (§12.2.5) ------------------------------------------------------------------------------------
+[[case]]
+id = "frames_h264_mp4_csv"
+args = ["frames", "h264.mp4", "-f", "csv", "--no-cache"]
+inputs = ["data:container_stream/h264.mp4"]
+
+[[case]]
+id = "frames_hevc_mp4_json"
+args = ["frames", "hevc.mp4", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/hevc.mp4"]
+
+[[case]]
+id = "frames_av1_decode_order_csv"
+args = ["frames", "av1.ivf", "--order", "decode", "-f", "csv", "--no-cache"]
+inputs = ["data:container_stream/av1.ivf"]
+
+# ---- ovt dump (§12.2.6) --------------------------------------------------------------------------------------
+[[case]]
+id = "dump_hevc_mp4_md5"
+args = ["dump", "hevc.mp4", "--md5", "-f", "text", "--no-cache"]
+inputs = ["data:container_stream/hevc.mp4"]
+
+[[case]]
+id = "dump_h264_annexb_md5_json"
+args = ["dump", "h264.264", "--md5", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/h264.264"]
+
+[[case]]
+id = "dump_av1_ivf_md5"
+args = ["dump", "av1.ivf", "--md5", "-f", "text", "--no-cache"]
+inputs = ["data:container_stream/av1.ivf"]
+
+# ---- ovt extract (§12.2.7) -----------------------------------------------------------------------------------
+[[case]]
+id = "extract_h264_frame_min_cvs"
+args = ["extract", "h264.mp4", "--frames", "3", "--to", "annexb", "-o", "chain.264", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/h264.mp4"]
+outputs = ["chain.264"]
+
+[[case]]
+id = "extract_av1_units_ivf"
+args = ["extract", "av1.ivf", "--units", "0-3", "--to", "ivf", "-o", "head.ivf", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/av1.ivf"]
+outputs = ["head.ivf"]
+
+# ---- ovt cache (§12.2.13) ------------------------------------------------------------------------------------
+# `cache list` carries the cache metadata timestamps, so it is the one case that declares them (masked).
+[[case]]
+id = "cache_list_after_index"
+args = ["cache", "list", "-f", "csv"]
+inputs = ["data:container_stream/hevc.mp4"]
+pre = [["index", "hevc.mp4", "--summary", "-f", "json"]]
+timestamps = true
+
+# `cache stats` and `cache path` print the cache directory (§12.2.13); the harness masks it as @CACHE_DIR@
+# (FR-CLI-104 and §12.2.13, #1292). Determinism only: `stats` also carries the hit and miss counters of the process.
+[[case]]
+id = "cache_stats_empty_deterministic"
+args = ["cache", "stats", "-f", "json"]
+golden = false
+mask_cache_dir = true
+
+[[case]]
+id = "cache_path_deterministic"
+args = ["cache", "path", "-f", "json"]
+golden = false
+mask_cache_dir = true
+
+[[case]]
+id = "cache_path_text_deterministic"
+args = ["cache", "path", "-f", "text"]
+golden = false
+mask_cache_dir = true
+
+[[case]]
+id = "cache_list_empty"
+args = ["cache", "list", "-f", "csv"]
+
+# ---- ovt hdr (§12.2.11, WI-3.532b) ----------------------------------------------------------------------------
+# The committed HDR fixtures (64x48 Main10 testsrc2, three frames). --measure decodes in software, so these cases are
+# the CLI's determinism check of ovt_hdr_measure (§0.7 rule 5) as well as the shape of HdrReport. Measured values are
+# float32 and agree across platforms only within the ±1 % band of chapter 14 §14.4.15 (an arm64 build differs from
+# x86-64 in the last bits of min_nits), so the measurement cases are golden in text (one decimal) and csv (six
+# decimals), never in json, which the harness compares as exact doubles.
+[[case]]
+id = "hdr_pq_mp4_metadata_json"
+args = ["hdr", "hdr_pq.mp4", "--metadata", "-f", "json"]
+inputs = ["data:hdr/hdr_pq.mp4"]
+
+[[case]]
+id = "hdr_pq_mp4_measure_compare_text"
+args = ["hdr", "hdr_pq.mp4", "--measure", "--compare-declared", "--dynamic", "-f", "text"]
+inputs = ["data:hdr/hdr_pq.mp4"]
+
+[[case]]
+id = "hdr_pq_mp4_measure_csv"
+args = ["hdr", "hdr_pq.mp4", "--measure", "--frames", "0-1", "-f", "csv"]
+inputs = ["data:hdr/hdr_pq.mp4"]
+
+[[case]]
+id = "hdr_hlg_mp4_measure_text"
+args = ["hdr", "hdr_hlg.mp4", "--measure", "--threshold", "500", "-f", "text"]
+inputs = ["data:hdr/hdr_hlg.mp4"]
+
+[[case]]
+id = "hdr_pq_265_decoder_declared_text"
+args = ["hdr", "hdr_pq.265", "--measure", "--frames", "2", "-f", "text"]
+inputs = ["data:hdr/hdr_pq.265"]
+
+[[case]]
+id = "hdr_csv_without_measure_is_a_usage_error"
+args = ["hdr", "hdr_pq.mp4", "--metadata", "-f", "csv"]
+inputs = ["data:hdr/hdr_pq.mp4"]
+exit = 2
+
+# ---- Corpus-backed cases (the `fast` tag of chapter 14 §14.2.4) -------------------------------------------------
+# Skipped (exit 77) when the entry is not in the corpus cache; failures under OVT_REQUIRE_CORPORA=1.
+[[case]]
+id = "corpus_aom_16x16_syntax_list"
+args = ["syntax", "size16.ivf", "--list", "-f", "json", "--no-cache"]
+inputs = ["corpus:aom_av1_1_b8_01_size_16x16=size16.ivf"]
+
+[[case]]
+id = "corpus_aom_16x16_frames_csv"
+args = ["frames", "size16.ivf", "-f", "csv", "--no-cache"]
+inputs = ["corpus:aom_av1_1_b8_01_size_16x16=size16.ivf"]
+
+[[case]]
+id = "corpus_aom_66x66_index_summary"
+args = ["index", "size66.ivf", "--summary", "-f", "json", "--no-cache"]
+inputs = ["corpus:aom_av1_1_b8_01_size_66x66=size66.ivf"]
+
+[[case]]
+id = "corpus_aom_66x66_dump_md5"
+args = ["dump", "size66.ivf", "--md5", "-f", "text", "--no-cache"]
+inputs = ["corpus:aom_av1_1_b8_01_size_66x66=size66.ivf"]

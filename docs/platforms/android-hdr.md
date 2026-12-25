@@ -20,9 +20,8 @@ Geometry and visibility (WI-A.400, chapter 11 §11.5.5 items 1 and 3):
   multiplied by `Screen.devicePixelRatio`) on every frame Qt renders and emits `pictureSurfaceChanged("x,y,w,h,v")`
   when it changes. `v` is 1 when the panel is on screen, the area is not empty and no popup, menu or dialog
   overlaps it (issue #849 explains the single-string form).
-- `MainActivity` passes it to `HdrSurfaceView.onPictureRectChanged()` and `setPictureVisible()`. The view applies the
-  latest values once per frame on the UI thread (`postOnAnimation`), clipped to the window, and becomes `GONE` while
-  hidden, calling `OvtNative.nativeSetVisible()` first. It stays `GONE` until the first report.
+- `HdrSurfaceView` applies the latest report once per frame on the UI thread, clipped to the window, and is `GONE`
+  while hidden or before the first report (`OvtNative.nativeSetVisible()` is called first).
 
 Start-up order:
 
@@ -38,11 +37,9 @@ Start-up order:
    tags the window with `ANativeWindow_setBuffersDataSpace`, creates an EGL window surface (RGB10A2 and
    `EGL_EXT_gl_colorspace_bt2020_pq`/`_hlg` when the driver has them, RGBA8 for SDR), tags the window again
    (Android's `eglCreateWindowSurface` resets the dataspace), logs `OVT_HDR dataspace=<name>` and draws the test
-   pattern. `surfaceChanged` (`nativeSurfaceChanged`) keeps the EGL surface and redraws at the new size,
-   `surfaceRedrawNeeded` redraws, and `surfaceDestroyed` (`nativeSurfaceDestroyed`) releases everything, including
-   the window reference `ANativeWindow_fromSurface` added. `surface_lifecycle.h` keeps that bookkeeping (at most
-   one window held), and `OvtNativeTest.surfaceStats()` (debug builds only) exposes it to the
-   instrumentation tests.
+   pattern. `surfaceChanged` (`nativeSurfaceChanged`) redraws at the new size on the same EGL surface, and
+   `surfaceDestroyed` (`nativeSurfaceDestroyed`) releases everything, including the window reference
+   (`surface_lifecycle.h`; debug-build test hook `OvtNativeTest.surfaceStats()`).
 5. On API 34+ an `HdrSdrRatioChangedListener` forwards the live headroom with `OvtNative.setHeadroom()`.
 
 | Encoding | Dataspace (field constants) | NDK name | Log line |

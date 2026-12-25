@@ -5,11 +5,17 @@
 // ovt_container_track_info, the top-level box order (fast start), the ftyp brands and the colour view.
 //
 // SPEC-ASSUMPTION(#783, pass 27): (1) while ovt_container_hdr_metadata (WI-1.223) or ovt_stream_index_summary
-// (WI-1.125) answers anything but OVT_OK for a track (a container format without the HDR view, or the index view not
-// built yet), `tracks[].color` / `index_summary` are omitted and one Info diagnostic (CLI-0012,
+// answers anything but OVT_OK for a track (a container format without the HDR view, a track the index cannot be
+// built for), `tracks[].color` / `index_summary` are omitted and one Info diagnostic (CLI-0012,
 // "'{field}' omitted: {reason}") names the field; the exit status stays 0. (2) chroma_format and the bit depths are not
 // in TrackInfo, so they are omitted until the index provides them. (3) input.source_hash is empty: the hash is
 // module-internal.
+// SPEC-ASSUMPTION(#1361): with --full the index of the first reported video track is built in process
+// (ovt_stream_build_index, no job) and `index_summary` is the §12.2.1 rendering of the IndexSummary table that
+// ovt_stream_index_summary (WI-1.125c) returns: `frames`, `units`, `raps`, `hidden_frames`, `gop_len_max`, and the
+// stats vector as the two maps `frame_types` and `avg_frame_bytes` keyed by FrameType name, in FrameType order. The
+// §12.2.1 "(uses cache)" of --full is not honoured: the summary is computed from the stream handle's own index and the
+// public API has no way to seat a cached StreamIndex in a handle.
 
 #include "cmd/info.h"
 
@@ -29,6 +35,7 @@
 #include <vector>
 
 #include "app.h"
+#include "input_open.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
 #include "output/text_writer.h"
@@ -38,6 +45,7 @@
 #include "ovt/io.h"
 #include "ovt/status.h"
 #include "ovt_container_generated.h"
+#include "ovt_model_generated.h"
 
 namespace ovt::cli::cmd {
 
@@ -84,8 +92,12 @@ struct Info {
   bool fragmented = false;
   bool encrypted = false;
   bool fast_start = false;
-  std::vector<Track> tracks;  // the tracks to report (video only unless --all-tracks)
-  bool index_summary_requested = false;
+  std::vector<Track> tracks;          // the tracks to report (video only unless --all-tracks)
+  std::vector<std::uint8_t> summary;  // the IndexSummary of --full; empty when omitted
+
+  [[nodiscard]] const fb::IndexSummary* index_summary() const {
+    return summary.empty() ? nullptr : flatbuffers::GetRoot<fb::IndexSummary>(summary.data());
+  }
 };
 
 Diagnostic make_diag(std::string severity, std::string code, std::string message) {
@@ -154,11 +166,22 @@ bool read_color(ovt_Container* c, int index, Color& out) {
   return st == OVT_OK;
 }
 
+// Matroska reports `sample_count` 0 until the track's SampleTable is built (§8.6.7, #1358): a command that prints the
+// count asks for the table first. Other formats fill it in track_info.
+void count_samples(ovt_Container* c, int track) {
+  if (std::string_view(ovt_container_format(c)) == "ebml") {
+    ovt_Buffer b{nullptr, 0};
+    static_cast<void>(ovt_container_sample_table(c, track, 0, 0, &b));
+    static_cast<void>(take(b));
+  }
+}
+
 void collect_tracks(ovt_Container* c, const InfoArgs& args, Info& info, std::vector<Diagnostic>& diags) {
   const int count = ovt_container_track_count(c);
   bool color_missing = false;
   for (int i = 0; i < count; ++i) {
     ovt_Buffer b{nullptr, 0};
+    count_samples(c, i);
     if (ovt_container_track_info(c, i, &b) != OVT_OK) {
       continue;
     }
@@ -188,20 +211,31 @@ void collect_tracks(ovt_Container* c, const InfoArgs& args, Info& info, std::vec
   }
 }
 
-void request_index_summary(ovt_Container* c, const Info& info, std::vector<Diagnostic>& diags) {
-  std::string reason = "the index summary view is not supported by this build";
-  if (!info.tracks.empty()) {
-    ovt_Stream* raw = nullptr;
-    if (ovt_stream_open(c, static_cast<int>(info.tracks.front().info().index()), &raw) == OVT_OK) {
-      const std::unique_ptr<ovt_Stream, StreamClose> stream(raw);
-      ovt_Buffer b{nullptr, 0};
-      if (ovt_stream_index_summary(stream.get(), &b) == OVT_OK) {
-        // SPEC-ASSUMPTION(#783): the IndexSummary record is mapped to JSON when WI-1.125 lands.
-        static_cast<void>(take(b));
-      }
-    }
-  } else {
+// --full: builds the index of the first reported video track and keeps its IndexSummary; CLI-0012 when it cannot.
+void request_index_summary(ovt_Container* c, Info& info, std::vector<Diagnostic>& diags) {
+  const auto video =
+      std::ranges::find_if(info.tracks, [](const Track& t) { return t.info().handler() == fb::HandlerType::Video; });
+  std::string reason;
+  if (video == info.tracks.end()) {
     reason = "no video track to index";
+  } else {
+    ovt_Stream* raw = nullptr;
+    const ovt_status opened = ovt_stream_open(c, static_cast<int>(video->info().index()), &raw);
+    if (opened != OVT_OK) {
+      reason = fmt::format("the track cannot be indexed ({})", ovt_status_string(opened));
+    } else {
+      const std::unique_ptr<ovt_Stream, StreamClose> stream(raw);
+      ovt_Buffer index{nullptr, 0};
+      const ovt_status built = ovt_stream_build_index(stream.get(), nullptr, &index);
+      static_cast<void>(take(index));
+      ovt_Buffer b{nullptr, 0};
+      const ovt_status st = built == OVT_OK ? ovt_stream_index_summary(stream.get(), &b) : built;
+      if (st == OVT_OK) {
+        info.summary = take(b);
+        return;
+      }
+      reason = fmt::format("the index summary is not available ({})", ovt_status_string(st));
+    }
   }
   diags.push_back(make_diag("Info", "CLI-0012", "'index_summary' omitted: " + reason));
 }
@@ -317,6 +351,30 @@ void write_track(JsonWriter& w, const Track& tr) {
   w.end_object();
 }
 
+// §12.2.1: the IndexSummary table as `index_summary`, its stats as two maps keyed by FrameType name.
+void write_index_summary(JsonWriter& w, const fb::IndexSummary& s) {
+  w.key("index_summary");
+  w.begin_object();
+  for (const auto& [k, v] :
+       {std::pair{"frames", s.frames()}, std::pair{"units", s.units()}, std::pair{"raps", s.raps()},
+        std::pair{"hidden_frames", s.hidden_frames()}, std::pair{"gop_len_max", s.gop_len_max()}}) {
+    w.key(k);
+    w.unsigned_integer(v);
+  }
+  for (const auto& [name, avg] : {std::pair{"frame_types", false}, std::pair{"avg_frame_bytes", true}}) {
+    w.key(name);
+    w.begin_object();
+    if (s.stats() != nullptr) {
+      for (const fb::FrameTypeStat* st : *s.stats()) {
+        w.key(fb::EnumNameFrameType(st->type()));
+        w.unsigned_integer(avg ? st->avg_bytes() : st->count());
+      }
+    }
+    w.end_object();
+  }
+  w.end_object();
+}
+
 void write_json_result(JsonWriter& w, const Info& info) {
   w.begin_object();
   w.key("format");
@@ -343,11 +401,27 @@ void write_json_result(JsonWriter& w, const Info& info) {
     write_track(w, t);
   }
   w.end_array();
+  if (const fb::IndexSummary* s = info.index_summary(); s != nullptr) {
+    write_index_summary(w, *s);
+  }
   w.end_object();
 }
 
 bool put(std::FILE* out, const std::string& s) {
   return std::fwrite(s.data(), 1, s.size(), out) == s.size();
+}
+
+// --full: one block after the track table; types in FrameType order as "I 60 (240.0 kB avg)".
+std::string summary_text(const fb::IndexSummary& s) {
+  std::string types;
+  if (s.stats() != nullptr) {
+    for (const fb::FrameTypeStat* st : *s.stats()) {
+      types += fmt::format("{}{} {} ({} avg)", types.empty() ? "" : ", ", fb::EnumNameFrameType(st->type()),
+                           st->count(), si(static_cast<double>(st->avg_bytes()), "B"));
+    }
+  }
+  return fmt::format("\nindex     {} frames, {} units, {} RAPs, {} hidden, longest GOP {}\ntypes     {}\n", s.frames(),
+                     s.units(), s.raps(), s.hidden_frames(), s.gop_len_max(), types.empty() ? "-" : types);
 }
 
 bool write_text(std::FILE* out, const Info& info, bool color) {
@@ -383,7 +457,11 @@ bool write_text(std::FILE* out, const Info& info, bool color) {
                    t.bitrate_avg_bps() == 0 ? "-" : si(static_cast<double>(t.bitrate_avg_bps()), "bps"),
                    str(t.language()), tr.color ? std::to_string(tr.color->c.transfer) : "-"});
   }
-  return put(out, head + (info.tracks.empty() ? "" : "\n")) && (info.tracks.empty() || table.write(out, color));
+  if (!put(out, head + (info.tracks.empty() ? "" : "\n")) || (!info.tracks.empty() && !table.write(out, color))) {
+    return false;
+  }
+  const fb::IndexSummary* s = info.index_summary();
+  return s == nullptr || put(out, summary_text(*s));
 }
 
 flatbuffers::DetachedBuffer build_root(const Info& info, const std::string& path) {
@@ -421,6 +499,14 @@ bool emit(const Globals& g, std::FILE* out, const Envelope& env, const Info& inf
 }
 
 ExitCode open_failure(ovt_status st, const std::string& path, std::vector<Diagnostic>& diags) {
+  if (auto raw = raw_open_diagnostic()) {  // CNT-RAW-0002: the candidate geometries (FR-CLI-012)
+    diags.push_back(std::move(*raw));
+    // §12.1.5: exit 4 with --raw-candidates; otherwise OVT_E_INVALID_ARG's exit 2 (§8.6.6 step 5).
+    return input_options().raw_candidates ? ExitCode::Unsupported : ExitCode::Usage;
+  }
+  if (auto format = format_open_diagnostic()) {  // CNT-OBU-0001: why the bytes are no readable format (#1484)
+    diags.push_back(std::move(*format));
+  }
   const std::string reason = st == OVT_E_IO            ? "cannot be read"
                              : st == OVT_E_UNSUPPORTED ? "format not recognised"
                              : st == OVT_E_CORRUPT     ? "is corrupt"
@@ -447,7 +533,7 @@ InfoOutcome run_info(const InfoArgs& args, const Globals& g, std::FILE* out) {
   }
   const std::unique_ptr<ovt_File, FileClose> file(file_raw);
   ovt_Container* c_raw = nullptr;
-  if (const ovt_status st = ovt_container_open(file.get(), &c_raw); st != OVT_OK) {
+  if (const ovt_status st = open_container(file.get(), &c_raw); st != OVT_OK) {
     o.code = open_failure(st, args.file, o.diagnostics);
     return o;
   }

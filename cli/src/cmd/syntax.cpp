@@ -7,17 +7,15 @@
 // at that unit), the raw/RBSP bytes (ovt_stream_unit_bytes) or the trace text of §12.2.3.1 (ovt_syntax_trace), then
 // the unit's own diagnostics, as text, json, csv or fb. `ovt units FILE` is `ovt syntax FILE --list`.
 //
-// SPEC-ASSUMPTION(#823): `--type` matches Unit.type_name case-insensitively, the number, or a short alias:
+// §12.2.3 (#823): `--type` matches Unit.type_name case-insensitively, the number, or a short alias:
 // H.265 names without `_NUT` (`SPS`, `IDR_W_RADL`) and SEI_PREFIX / SEI_SUFFIX for PREFIX_SEI_NUT /
 // SUFFIX_SEI_NUT; H.264 Table 7-1 short names (SLICE, DPA, DPB, DPC, IDR, SEI, SPS, PPS, AUD, EOSEQ, EOSTREAM, FILLER,
 // SPS_EXT, PREFIX, SUBSET_SPS, DPS, AUX_SLICE, SLICE_EXT, SLICE_EXT_3D), and SEI_PREFIX for the H.264 SEI.
-// SPEC-ASSUMPTION(#824): with --hex, JSON units (and the --unit SyntaxNode result) carry the extra members
-// raw_hex, rbsp_hex (base64, as §12.2.3 says) and epb_positions, which the generated schemas do not list yet.
-// SPEC-ASSUMPTION(#823): different selector flags intersect, repeats of one flag unite; one --unit and no
+// §12.2.3 (#824): with --hex, JSON units (and the --unit SyntaxNode result) carry the CLI-only members raw_hex,
+// rbsp_hex (base64) and epb_positions; for AV1 rbsp_hex equals raw_hex.
+// §12.2.3 (#823): different selector flags intersect, repeats of one flag unite; one --unit and no
 // other selector gives the single SyntaxNode result, anything else a StreamIndex. --frame matches
 // Unit.frame.display_index (decode_index with --order decode).
-// WI-1.504 is split (§16.2.6): part a shipped --trace, part b the list, the trees and the selectors in text and
-// json, part c the rest. The trace goldens of step 6 wait on #842.
 
 #include "cmd/syntax.h"
 
@@ -41,6 +39,7 @@
 #include <vector>
 
 #include "app.h"
+#include "input_open.h"
 #include "output/csv_writer.h"
 #include "output/fb_writer.h"
 #include "output/json_writer.h"
@@ -50,7 +49,6 @@
 #include "ovt/io.h"
 #include "ovt/status.h"
 #include "ovt/syntax.h"
-#include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
 #include "syntax_filter.h"
 
@@ -815,22 +813,6 @@ ExitCode open_failure(ovt_status st, const std::string& path, std::vector<Diagno
   return from_status(st);
 }
 
-int first_video_track(ovt_Container* c) {
-  const int count = ovt_container_track_count(c);
-  for (int i = 0; i < count; ++i) {
-    ovt_Buffer b{nullptr, 0};
-    if (ovt_container_track_info(c, i, &b) != OVT_OK) {
-      ovt_buffer_free(&b);
-      continue;
-    }
-    const Bytes info = take(b);
-    if (flatbuffers::GetRoot<fb::TrackInfo>(info.data())->handler() == fb::HandlerType::Video) {
-      return i;
-    }
-  }
-  return 0;
-}
-
 std::optional<UsageIssue> check_args(const SyntaxArgs& args, const std::string& cmd, const Globals& g) {
   const auto exclusive = [&](std::string_view a, std::string_view b) {
     return UsageIssue{"CLI-0006", fmt::format("options {} and {} are mutually exclusive", a, b), cmd};
@@ -876,7 +858,7 @@ std::optional<UsageIssue> parse_options(const SyntaxArgs& args, const std::strin
   return std::nullopt;
 }
 
-// The selector flags of one run (SPEC-ASSUMPTION(#823): different flags intersect, repeats of one flag unite).
+// The selector flags of one run (§12.2.3, #823: different flags intersect, repeats of one flag unite).
 struct Filter {
   std::set<long long> units;
   std::set<long long> frames;
@@ -956,12 +938,13 @@ ovt_status open_stream(const SyntaxArgs& args, Opened& o) {
   }
   o.file.reset(f);
   ovt_Container* c = nullptr;
-  if (const ovt_status st = ovt_container_open(o.file.get(), &c); st != OVT_OK) {
+  if (const ovt_status st = open_container(o.file.get(), &c); st != OVT_OK) {
     return st;
   }
   o.container.reset(c);
   ovt_Stream* s = nullptr;
-  const int track = args.track >= 0 ? args.track : first_video_track(o.container.get());
+  // No --track: -1 lets the library pick the first H264/H265/AV1 video track (FR-GEN-005, WI-1.131).
+  const int track = args.track >= 0 ? args.track : -1;
   if (const ovt_status st = ovt_stream_open(o.container.get(), track, &s); st != OVT_OK) {
     return st;
   }
@@ -1049,7 +1032,7 @@ void add_syntax_command(Cli& cli, SyntaxArgs& args) {
                "SyntaxNode members to print: name,descriptor,value,enum_name,span,spec_ref,children,diagnostics");
   a.add_flag("--all-units", args.all_units, "Header tree of every unit");
 
-  // SPEC-ASSUMPTION(#845): `ovt units` takes the global --format values like `ovt syntax`; there is no `table`.
+  // `ovt units` takes the global --format values like `ovt syntax` (§12.2.3, #845).
   args.units = cli.app().add_subcommand("units", "Unit list (same as `syntax --list`)");
   args.units->add_option("file", args.file, "Input file")->required();
   args.units->add_option("-t,--track", args.track, "Track index as listed by `ovt info`");

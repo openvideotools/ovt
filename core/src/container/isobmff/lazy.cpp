@@ -19,8 +19,11 @@
 
 #include "container/isobmff/box_walk.h"
 #include "container/isobmff/brands.h"
+#include "container/isobmff/cenc.h"
+#include "container/isobmff/edit_list.h"
 #include "container/isobmff/fragments.h"
 #include "container/isobmff/hdr_summary.h"
+#include "container/isobmff/heif_items.h"
 #include "container/isobmff/sample_table.h"
 #include "container/isobmff/tracks.h"
 #include "ovt_container_generated.h"
@@ -121,6 +124,52 @@ std::vector<uint8_t> IsobmffReader::hdr_metadata(int track_index, jobs::Cancel& 
   return {bytes.begin(), bytes.end()};
 }
 
+std::vector<uint8_t> IsobmffReader::edit_list(int track_index, jobs::Cancel& cancel) const {
+  if (track_index < 0 || static_cast<size_t>(track_index) >= tree_.tracks.size()) {
+    return {};
+  }
+  const auto ordinal = static_cast<size_t>(track_index);
+  const std::shared_ptr<const fb::SampleTableT> t = table(ordinal, cancel);
+  if (!t) {
+    return {};
+  }
+  // The `elst ↔ tfdt` check (check_elst_tfdt) belongs to the validation driver (WI-1.224b), not to this view.
+  const EditListBuild build = build_edit_list(file_, tree_.root, ordinal, *t, cancel);
+  const flatbuffers::DetachedBuffer buf = serialise(*build.list);
+  const std::span<const uint8_t> bytes(buf.data(), buf.size());
+  return {bytes.begin(), bytes.end()};
+}
+
+std::vector<uint8_t> IsobmffReader::encryption(int track_index, uint64_t first, uint64_t count,
+                                               jobs::Cancel& cancel) const {
+  if (track_index < 0 || static_cast<size_t>(track_index) >= tree_.tracks.size()) {
+    return {};
+  }
+  const auto ordinal = static_cast<size_t>(track_index);
+  const std::shared_ptr<const fb::SampleTableT> t = table(ordinal, cancel);
+  if (!t) {
+    return {};
+  }
+  const fb::FragmentTimelineT* timeline = nullptr;
+  std::unique_lock lock(tables_mutex_, std::defer_lock);
+  if (has_moof_) {  // the timeline is kept once table() has built the fragment part
+    lock.lock();
+    timeline = &fragment_build(ordinal, nullptr, cancel).timeline;
+  }
+  const flatbuffers::DetachedBuffer buf =
+      serialise(*build_encryption_map(file_, tree_.root, ordinal, *t, timeline, first, count, cancel));
+  const std::span<const uint8_t> bytes(buf.data(), buf.size());
+  return {bytes.begin(), bytes.end()};
+}
+
+std::vector<uint8_t> IsobmffReader::items() const {
+  const std::lock_guard lock(items_mutex_);
+  if (!items_) {
+    items_ = serialise_items(build_item_index(file_, tree_.root));
+  }
+  return *items_;
+}
+
 std::vector<uint8_t> IsobmffReader::fragments(int track_index, jobs::Cancel& cancel) const {
   if (track_index < 0 || static_cast<size_t>(track_index) >= tree_.tracks.size()) {
     return {};
@@ -157,6 +206,9 @@ FragmentBuild& IsobmffReader::fragment_build(size_t ordinal, const fb::SampleTab
 size_t IsobmffReader::validate(ValidationLevel level) {
   size_t added = isobmff::validate(tree_.root, level);
   added += check_brands(file_, tree_.root, level);
+  jobs::Cancel never;
+  // WI-1.224d: the cached tables, fragment part included (§8.4.1 step 6)
+  added += check_sample_layout(file_, tree_.root, level, never, [&](size_t ordinal) { return table(ordinal, never); });
   if (added > 0) {
     ++revision_;
   }

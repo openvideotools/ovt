@@ -3,7 +3,7 @@
 //
 // The `ovt syntax --filter` expression (chapter 12 §12.2.3, chapter 04 FR-SYN-015; WI-1.504 step 1).
 //
-// SPEC-ASSUMPTION(#826): chapter 07 has no grammar for the expression, so this file defines it:
+// The grammar of §12.2.3.2 (#826):
 //   expr    := and ('||' and)*
 //   and     := unary ('&&' unary)*
 //   unary   := '!' unary | '(' expr ')' | compare

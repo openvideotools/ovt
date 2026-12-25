@@ -28,6 +28,7 @@
 #include "container/diagnostics.h"
 #include "container/isobmff/box_context.h"
 #include "container/isobmff/box_registry.h"
+#include "container/isobmff/decoders/encryption.h"
 #include "container/isobmff/decoders/pb_lite.h"
 #include "container/isobmff/decoders/pssh_systems.h"
 #include "container/isobmff/field_builder.h"
@@ -208,6 +209,9 @@ uint64_t decode_tenc(BoxContext& ctx, BitReader& /*br*/, FieldBuilder& fb) {
   }
   const auto kid = fb.bytes("default_KID", 16);
   fb.derived(uuid_text(as_uuid(kid)));
+  if (is_protected == 1 && kid.size() == 16 && std::ranges::all_of(kid, [](uint8_t b) { return b == 0; })) {
+    fb.diag(Severity::Warning, "CNT-6013", "tenc.default_KID is all zero while default_isProtected is 1");
+  }
   if (is_protected == 1 && iv_size == 0) {
     const uint8_t n = fb.u8("default_constant_IV_size");
     fb.bytes("default_constant_IV", n);
@@ -836,7 +840,141 @@ uint64_t decode_pssh(BoxContext& /*ctx*/, BitReader& br, FieldBuilder& fb) {
   return 0;
 }
 
+constexpr size_t kMaxSummaryField = 256;  // bytes of one file-supplied text field in `PsshInfo.summary`
+
+// Length of the well-formed UTF-8 sequence at the start of `s` (RFC 3629: no overlong forms, surrogates or values above
+// U+10FFFF), 0 when there is none.
+size_t utf8_sequence(std::string_view s) {
+  const auto b = [&](size_t i) { return static_cast<uint8_t>(s[i]); };
+  const auto cont = [&](size_t i) { return i < s.size() && (b(i) & 0xC0U) == 0x80U; };
+  if (s.empty() || b(0) < 0x80U) {
+    return s.empty() ? 0 : 1;
+  }
+  if (b(0) >= 0xC2U && b(0) <= 0xDFU) {
+    return cont(1) ? 2 : 0;
+  }
+  if (b(0) >= 0xE0U && b(0) <= 0xEFU) {
+    const bool second = cont(1) && (b(0) != 0xE0U || b(1) >= 0xA0U) && (b(0) != 0xEDU || b(1) < 0xA0U);
+    return second && cont(2) ? 3 : 0;
+  }
+  if (b(0) >= 0xF0U && b(0) <= 0xF4U) {
+    const bool second = cont(1) && (b(0) != 0xF0U || b(1) >= 0x90U) && (b(0) != 0xF4U || b(1) < 0x90U);
+    return second && cont(2) && cont(3) ? 4 : 0;
+  }
+  return 0;
+}
+
+// Text from the file made safe for a one-line, UTF-8 summary: control characters (and DEL) and bytes that are not
+// well-formed UTF-8 become `\xNN`, and the result is cut at kMaxSummaryField bytes with a `…` marker.
+std::string summary_text(std::string_view in) {
+  static constexpr std::string_view kHex = "0123456789abcdef";
+  std::string out;
+  size_t at = 0;
+  while (at < in.size()) {
+    const size_t n = utf8_sequence(in.substr(at));
+    const auto c = static_cast<uint8_t>(in[at]);
+    const bool plain = n != 0 && c >= 0x20U && c != 0x7FU;
+    const size_t add = plain ? n : 4;
+    if (out.size() + add > kMaxSummaryField) {
+      out += "\xE2\x80\xA6";  // U+2026
+      return out;
+    }
+    if (plain) {
+      out.append(in.substr(at, n));
+      at += n;
+    } else {
+      out += "\\x";
+      out += kHex[c >> 4U];
+      out += kHex[c & 15U];
+      ++at;
+    }
+  }
+  return out;
+}
+
+// The ALGID of a WRMHEADER: `<ALGID>` (4.0.0.0) or the ALGID attribute of a `<KID .../>` (4.1.0.0 and later).
+std::string wrm_algid(std::string_view xml) {
+  if (const std::string_view e = element_text(xml, "ALGID"); !e.empty()) {
+    return std::string(e);
+  }
+  const size_t kid = xml.find("<KID ");
+  const size_t end = kid == std::string_view::npos ? kid : xml.find('>', kid);
+  if (end == std::string_view::npos) {
+    return {};
+  }
+  const std::string_view tag = xml.substr(kid, end - kid);
+  const size_t a = tag.find("ALGID=\"");
+  const size_t q = a == std::string_view::npos ? a : tag.find('"', a + 7U);
+  return q == std::string_view::npos ? std::string{} : std::string(tag.substr(a + 7U, q - a - 7U));
+}
+
+std::string playready_summary(std::span<const uint8_t> data) {
+  std::string xml;
+  if (data.size() >= 6) {
+    const uint32_t count = le16(data, 4);
+    size_t at = 6;
+    for (uint32_t i = 0; i < count && i < kMaxChildFields && data.size() - at >= 4U; ++i) {
+      const uint32_t type = le16(data, at);
+      const uint32_t len = le16(data, at + 2U);
+      if (len > data.size() - at - 4U) {
+        break;
+      }
+      if (type == 1 && xml.empty()) {
+        xml = utf16le_to_utf8(data.subspan(at + 4U, len));
+      }
+      at += 4U + len;
+    }
+  }
+  std::string kids;
+  for (const std::string& b64 : wrm_kids(xml)) {
+    if (const std::vector<uint8_t> raw = base64_decode(b64); raw.size() == 16) {
+      kids += (kids.empty() ? "" : ";") + playready_kid_text(raw);
+    }
+  }
+  return "PlayReady: KID=" + kids + ", LA_URL=" + summary_text(element_text(xml, "LA_URL")) +
+         ", ALGID=" + summary_text(wrm_algid(xml));
+}
+
+std::string widevine_summary(std::span<const uint8_t> data) {
+  std::string provider;
+  std::string policy;
+  std::string kids;
+  pb::Reader r(data);
+  pb::Field f;
+  while (r.next(f)) {
+    if (f.wire != pb::WireType::LengthDelimited) {
+      continue;
+    }
+    if (f.number == 2 && f.payload.size() == 16) {
+      kids += (kids.empty() ? "" : ",") + uuid_text(as_uuid(f.payload));
+    } else if (f.number == 3) {
+      provider.assign(f.payload.begin(), f.payload.end());
+    } else if (f.number == 6) {
+      policy.assign(f.payload.begin(), f.payload.end());
+    }
+  }
+  return "Widevine: provider=" + summary_text(provider) + ", key_ids=[" + kids + "], policy=" + summary_text(policy);
+}
+
 }  // namespace
+
+uint64_t decode_senc_fields(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
+  return decode_senc(ctx, br, fb);
+}
+
+uint64_t decode_pssh_fields(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
+  return decode_pssh(ctx, br, fb);
+}
+
+std::string pssh_data_summary(std::span<const uint8_t, 16> system_id, std::span<const uint8_t> data) {
+  if (std::ranges::equal(system_id, kWidevineId)) {
+    return widevine_summary(data);
+  }
+  if (std::ranges::equal(system_id, kPlayReadyId)) {
+    return playready_summary(data);
+  }
+  return {};
+}
 
 // One registration per §8.3.8 row with fields (`sinf` and `schi` are containers).
 OVT_BOX_DECODER("frma", "*", &decode_frma)

@@ -19,7 +19,11 @@
   "mpegff_hvc1_only",
   "mpegff_video_cenc_128iv",
   "mpegff_video_cenc_roll_frag1s",
-  "ytugc_clip01"
+  "syn_3gp_asset",
+  "syn_mov_text_chapters",
+  "syn_mp4_sv3d_equi",
+  "ytugc_clip01",
+  "ytugc_clip03"
  ],
  "refused": [
   "mpegff_10_fragments:mp4ff-info",

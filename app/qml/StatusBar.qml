@@ -27,7 +27,21 @@ ToolBar {
             color: OvtStyle.textMuted
             objectName: "statusFile"
         }
+        // The open stream's track (WI-2.490): "Track 1 · H.264 (avc1) · 1280×720".
+        Label {
+            objectName: "statusTrack"
+            visible: text !== ""
+            text: StreamSessions.trackText
+            color: OvtStyle.textMuted
+        }
         Item { Layout.fillWidth: true }
+        // Playback at 1× (WI-1.470): "Playing 24.0 fps · 0 dropped" while playing.
+        Label {
+            objectName: "statusPlayback"
+            visible: Playback.playing
+            text: Playback.statusText
+            color: OvtStyle.textMuted
+        }
         Label { text: "100 %"; color: OvtStyle.textMuted; objectName: "statusZoom" }
         // The display's HDR capability (FR-GUI-016): "SDR", "HDR headroom 4.0×" or "PQ pass-through".
         Label {
@@ -59,6 +73,8 @@ ToolBar {
         // The Diagnostics badge: red when Errors > 0 (§11.3.16). Click opens or closes the Diagnostics panel.
         ToolButton {
             objectName: "statusDiagnostics"
+            implicitWidth: OvtStyle.hitWidth(this)
+            implicitHeight: OvtStyle.hitHeight(this)
             text: DiagnosticsModel.errorCount > 0 ? DiagnosticsModel.errorCount + " errors" : "Diagnostics"
             onClicked: DockModel.togglePanel("diagnostics")
             Accessible.name: "Diagnostics"

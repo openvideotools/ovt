@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# WI-3.532: ovt_hdr_measure (chapter 12 §12.3.12, chapter 10 §10.7) over synthetic PQ, HLG and SDR pictures, checked
+# against a float64 reference written in the test (the method of tests/oracles/normalize/nits_reference.py).
+
+# WI-1.240a: ovt_stream_color (chapter 12 §12.3.8) over the committed HDR / container-stream fixtures and the corpus
+# HDR clips (test_stream_color.cpp, #1356).
+
+add_executable(ovt_tests_color test_hdr_measure.cpp test_stream_color.cpp)
+target_link_libraries(ovt_tests_color PRIVATE ovt_core_objects ovt_test_support ovt::flags ${Catch2_TARGET})
+target_include_directories(ovt_tests_color PRIVATE "${PROJECT_SOURCE_DIR}/core/src")
+target_compile_definitions(ovt_tests_color PRIVATE "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+ovt_set_license(ovt_tests_color "LGPL-2.1-or-later")
+ovt_catch_discover_tests(ovt_tests_color)

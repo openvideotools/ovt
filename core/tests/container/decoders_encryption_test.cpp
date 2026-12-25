@@ -195,7 +195,7 @@ Bytes tenc_v1_cbcs(uint8_t crypt, uint8_t skip, const Bytes& constant_iv) {
 
 }  // namespace
 
-TEST_CASE("frma and schm decode the scheme and its version", "[container][decoders][cenc]") {
+TEST_CASE("frma and schm decode the scheme and its version", "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("sinf");
   const Decoded f = run("frma", str("avc1"), ctx, false);
   CHECK(field(f.node, "data_format").svalue == "avc1");
@@ -222,7 +222,7 @@ TEST_CASE("frma and schm decode the scheme and its version", "[container][decode
 }
 
 TEST_CASE("tenc v0 decodes the defaults and sets the IV size of the context and of the track",
-          "[container][decoders][cenc]") {
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("schi");
   ctx.track_id = 7;
   const Decoded d = run("tenc", tenc_v0(1, 8), ctx);
@@ -241,7 +241,7 @@ TEST_CASE("tenc v0 decodes the defaults and sets the IV size of the context and 
   CHECK(second.enc_for_track->at(7).per_sample_iv_size == 8);
 }
 
-TEST_CASE("tenc v1 carries the pattern and a constant IV", "[container][decoders][cenc]") {
+TEST_CASE("tenc v1 carries the pattern and a constant IV", "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("schi");
   const Bytes iv = filled(16, 0xAB);
   const Decoded d = run("tenc", tenc_v1_cbcs(1, 9, iv), ctx);
@@ -255,7 +255,7 @@ TEST_CASE("tenc v1 carries the pattern and a constant IV", "[container][decoders
   CHECK(ctx.per_sample_iv_size == 0);
 }
 
-TEST_CASE("tenc rejects an IV size other than 0, 8 and 16 (CNT-6003)", "[container][decoders][cenc]") {
+TEST_CASE("tenc rejects an IV size other than 0, 8 and 16 (CNT-6003)", "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("schi");
   ctx.track_id = 1;
   const Decoded d = run("tenc", tenc_v0(1, 4), ctx);
@@ -267,7 +267,7 @@ TEST_CASE("tenc rejects an IV size other than 0, 8 and 16 (CNT-6003)", "[contain
 }
 
 TEST_CASE("pssh v0: the system table names Widevine and the protobuf key_id equals the tenc KID",
-          "[container][decoders][cenc]") {
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("moov");
   const Bytes data = widevine_data();
   const Decoded p = run("pssh", full(0, 0, cat({kWidevineId, be(data.size(), 4), data})), ctx);
@@ -294,7 +294,7 @@ TEST_CASE("pssh v0: the system table names Widevine and the protobuf key_id equa
 }
 
 TEST_CASE("pssh Widevine data decodes repeated key_ids, policy, period index and scheme",
-          "[container][decoders][cenc]") {
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("moov");
   const Bytes kid2 = filled(16, 0x22);
   // protection_scheme is a varint of the fourcc 'cbcs' = 0x63626373.
@@ -314,7 +314,7 @@ TEST_CASE("pssh Widevine data decodes repeated key_ids, policy, period index and
 }
 
 TEST_CASE("pssh v1 lists the KIDs; the box size is checked (CNT-6004); unknown systems warn (CNT-6009)",
-          "[container][decoders][cenc]") {
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("moov");
   const Bytes common = {0x10, 0x77, 0xef, 0xec, 0xc0, 0xb2, 0x4d, 0x02, 0xac, 0xe3, 0x3c, 0x1e, 0x52, 0xe2, 0xfb, 0x4b};
   const Decoded ok = run("pssh", full(1, 0, cat({common, be(2, 4), kKid, filled(16, 0x33), be(0, 4)})), ctx);
@@ -337,7 +337,8 @@ TEST_CASE("pssh v1 lists the KIDs; the box size is checked (CNT-6004); unknown s
   CHECK(field(unknown.node, "SystemID").svalue == "99999999-9999-9999-9999-999999999999");
 }
 
-TEST_CASE("pssh PlayReady: the object, its records and the WRMHEADER KID and LA_URL", "[container][decoders][cenc]") {
+TEST_CASE("pssh PlayReady: the object, its records and the WRMHEADER KID and LA_URL",
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("moov");
   // KID bytes 00112233-4455-6677-8899-aabbccddeeff in CENC order; the GUID in the base64 has the first three
   // groups little-endian: 33 22 11 00 55 44 77 66 88 99 aa bb cc dd ee ff -> "MyIRAFVEd2aImaq7zN3u/w==".
@@ -360,7 +361,7 @@ TEST_CASE("pssh PlayReady: the object, its records and the WRMHEADER KID and LA_
 }
 
 TEST_CASE("pssh PlayReady: WRMHEADER 4.1 KID attributes, no BOM, a second record, truncation",
-          "[container][decoders][cenc]") {
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("moov");
   const std::string xml =
       "<WRMHEADER version=\"4.2.0.0\"><DATA><KIDS><KID ALGID=\"AESCBC\" VALUE=\"MyIRAFVEd2aImaq7zN3u/w==\"></KID>"
@@ -384,7 +385,8 @@ TEST_CASE("pssh PlayReady: WRMHEADER 4.1 KID attributes, no BOM, a second record
   CHECK(has_code(tiny.node, "CNT-1005"));
 }
 
-TEST_CASE("pssh Widevine data that is not protobuf keeps the fields before the error", "[container][decoders][cenc]") {
+TEST_CASE("pssh Widevine data that is not protobuf keeps the fields before the error",
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("moov");
   const Bytes data = cat({Bytes{0x08, 0x01}, Bytes{0x12, 0x40, 0x01}});  // key_id longer than the message
   const Decoded p = run("pssh", full(0, 0, cat({kWidevineId, be(data.size(), 4), data})), ctx);
@@ -397,7 +399,7 @@ TEST_CASE("pssh Widevine data that is not protobuf keeps the fields before the e
   CHECK(field(w.node, "Data/field_1").kind == ovt::fb::SyntaxValueKind::Bytes);
 }
 
-TEST_CASE("pb_lite reads the four wire types and stops on malformed input", "[container][decoders][cenc]") {
+TEST_CASE("pb_lite reads the four wire types and stops on malformed input", "[container][decoders][cenc][fast]") {
   namespace pb = iso::pb;
   const Bytes msg = cat({Bytes{0x08, 0x96, 0x01}, Bytes{0x11}, le(0x0102030405060708ULL, 8),
                          Bytes{0x1A, 0x02, 'h', 'i'}, Bytes{0x25}, le(0xAABBCCDD, 4)});
@@ -423,7 +425,7 @@ TEST_CASE("pb_lite reads the four wire types and stops on malformed input", "[co
   }
 }
 
-TEST_CASE("the pssh system table names every system of §8.3.8", "[container][decoders][cenc]") {
+TEST_CASE("the pssh system table names every system of §8.3.8", "[container][decoders][cenc][fast]") {
   CHECK(iso::pssh_systems().size() == 12);
   for (const iso::PsshSystem& s : iso::pssh_systems()) {
     CHECK(iso::pssh_system_name(s.id) == s.name);
@@ -449,7 +451,7 @@ Bytes senc_sample(const Bytes& iv, std::initializer_list<std::pair<uint16_t, uin
 
 }  // namespace
 
-TEST_CASE("senc with a known IV size: IVs and subsample pairs", "[container][decoders][cenc]") {
+TEST_CASE("senc with a known IV size: IVs and subsample pairs", "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   ctx.per_sample_iv_size = 8;
   const Bytes s0 = senc_sample(filled(8, 0x11), {{4, 100}, {0, 50}}, true);
@@ -468,7 +470,7 @@ TEST_CASE("senc with a known IV size: IVs and subsample pairs", "[container][dec
   CHECK(d.node.diagnostics.empty());
 }
 
-TEST_CASE("senc without subsample flag lists only IVs; 16-byte IVs", "[container][decoders][cenc]") {
+TEST_CASE("senc without subsample flag lists only IVs; 16-byte IVs", "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   ctx.per_sample_iv_size = 16;
   const Decoded d = run("senc", full(0, 0, cat({be(3, 4), filled(16, 1), filled(16, 2), filled(16, 3)})), ctx);
@@ -477,7 +479,8 @@ TEST_CASE("senc without subsample flag lists only IVs; 16-byte IVs", "[container
   CHECK(d.node.diagnostics.empty());
 }
 
-TEST_CASE("senc with a constant IV (Per_Sample_IV_Size 0) holds only subsample pairs", "[container][decoders][cenc]") {
+TEST_CASE("senc with a constant IV (Per_Sample_IV_Size 0) holds only subsample pairs",
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   ctx.per_sample_iv_size = 0;
   const Bytes s0 = senc_sample({}, {{32, 160}}, true);
@@ -493,7 +496,7 @@ TEST_CASE("senc with a constant IV (Per_Sample_IV_Size 0) holds only subsample p
   CHECK(!has_field(none.node, "samples"));
 }
 
-TEST_CASE("senc reads the IV size of its track from the shared table", "[container][decoders][cenc]") {
+TEST_CASE("senc reads the IV size of its track from the shared table", "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   ctx.track_id = 2;
   (*ctx.enc_for_track)[2] = iso::TrackEncryption{16, true};
@@ -504,7 +507,7 @@ TEST_CASE("senc reads the IV size of its track from the shared table", "[contain
 }
 
 TEST_CASE("senc infers the IV size when nothing is known (CNT-6014) and fails when it cannot (CNT-6001)",
-          "[container][decoders][cenc]") {
+          "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   SECTION("8 bytes") {
     const Decoded d = run("senc", full(0, 0, cat({be(2, 4), filled(8, 1), filled(8, 2)})), ctx);
@@ -534,7 +537,7 @@ TEST_CASE("senc infers the IV size when nothing is known (CNT-6014) and fails wh
   }
 }
 
-TEST_CASE("senc override flag carries its own IV size and KID", "[container][decoders][cenc]") {
+TEST_CASE("senc override flag carries its own IV size and KID", "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   ctx.per_sample_iv_size = 16;  // the override wins
   const Decoded d = run("senc", full(0, 1, cat({be(1, 3), be(8, 1), kKid, be(1, 4), filled(8, 4)})), ctx);
@@ -544,7 +547,7 @@ TEST_CASE("senc override flag carries its own IV size and KID", "[container][dec
   CHECK(field(d.node, "flags").svalue == "override-track-encryption");
 }
 
-TEST_CASE("senc: a truncated payload and trailing bytes", "[container][decoders][cenc]") {
+TEST_CASE("senc: a truncated payload and trailing bytes", "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   ctx.per_sample_iv_size = 8;
   const Decoded cut = run("senc", full(0, 0, cat({be(3, 4), filled(8, 1), filled(5, 2)})), ctx);
@@ -556,7 +559,7 @@ TEST_CASE("senc: a truncated payload and trailing bytes", "[container][decoders]
   CHECK(has_code(v1.node, "CNT-1003"));
 }
 
-TEST_CASE("senc with many samples summarises the middle of the array", "[container][decoders][cenc]") {
+TEST_CASE("senc with many samples summarises the middle of the array", "[container][decoders][cenc][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   ctx.per_sample_iv_size = 8;
   constexpr uint32_t kCount = 3000;
@@ -610,7 +613,8 @@ const Bytes kFtyp = box("ftyp", cat({str("isom"), be(0, 4), str("isom"), str("cm
 
 }  // namespace
 
-TEST_CASE("the walk carries the tenc IV size from the moov to the senc of a moof", "[container][decoders][cenc]") {
+TEST_CASE("the walk carries the tenc IV size from the moov to the senc of a moof",
+          "[container][decoders][cenc][fast]") {
   const Bytes sample_a = senc_sample(filled(8, 1), {{16, 100}}, true);
   const Bytes senc_box = box("senc", full(0, 2, cat({be(2, 4), sample_a, sample_a})));
   const Bytes file = cat({kFtyp, box("moov", encrypted_track(3, box("tenc", tenc_v0(1, 8)))), fragment(3, senc_box)});
@@ -631,7 +635,7 @@ TEST_CASE("the walk carries the tenc IV size from the moov to the senc of a moof
 }
 
 TEST_CASE("senc of a cbcs fragment (constant IV) has only subsample pairs whose sums match the trun sizes",
-          "[container][decoders][cenc]") {
+          "[container][decoders][cenc][fast]") {
   const Bytes s0 = senc_sample({}, {{32, 160}}, true);
   const Bytes s1 = senc_sample({}, {{40, 80}, {0, 80}}, true);
   const Bytes senc_box = box("senc", full(0, 2, cat({be(2, 4), s0, s1})));
@@ -662,7 +666,7 @@ TEST_CASE("senc of a cbcs fragment (constant IV) has only subsample pairs whose 
 }
 
 TEST_CASE("a fragment-only file without init segment infers the senc IV size (CNT-6014) or raises CNT-6001",
-          "[container][decoders][cenc]") {
+          "[container][decoders][cenc][fast]") {
   SECTION("inferred") {
     const Bytes senc_box = box("senc", full(0, 0, cat({be(2, 4), filled(8, 1), filled(8, 2)})));
     const Bytes file = cat({box("styp", cat({str("cmfs"), be(0, 4), str("cmfc")})), fragment(1, senc_box)});

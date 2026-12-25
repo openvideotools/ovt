@@ -7,10 +7,12 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <libplacebo/colorspace.h>
@@ -85,6 +87,7 @@ OverlayLayerGpu::~OverlayLayerGpu() {
   marks_.destroy(gpu_);
   passes_.destroy(gpu_);
   lines_.destroy(gpu_);
+  labels_.destroy(gpu_);
   pl_tex_destroy(gpu_, &layer_);
   pl_tex_destroy(gpu_, &palette_);
   pl_tex_destroy(gpu_, &halo_);
@@ -109,30 +112,42 @@ void OverlayLayerGpu::drop_set() {
   grid_cache_.reset();
 }
 
-bool OverlayLayerGpu::ensure_static(std::string& err) {
-  if (palette_ == nullptr) {
-    // The fill colours of §10.5.2 (WI-2.439). The palette is always the standard one: OverlayConfig has no
-    // colour-blind switch yet; the GUI work item for the K toggle adds it.
-    std::array<uint8_t, kOverlayColors.size() * 4> bytes{};
-    for (size_t i = 0; i < kOverlayColors.size(); ++i) {
-      const uint32_t rgba = overlay_fill_rgba(i, false);
-      for (size_t c = 0; c < 4; ++c) {
-        bytes.at((i * 4) + c) = static_cast<uint8_t>(rgba >> (24U - (8U * c)));
-      }
+namespace {
+
+// One RGBA8 texel per table row (0xRRGGBBAA words), as the palette and halo textures.
+pl_tex rgba_row_texture(pl_gpu gpu, const std::array<uint32_t, 33>& rows, std::string& err) {
+  std::array<uint8_t, size_t{33} * 4> bytes{};
+  for (size_t i = 0; i < rows.size(); ++i) {
+    for (size_t c = 0; c < 4; ++c) {
+      bytes.at((i * 4) + c) = static_cast<uint8_t>(rows.at(i) >> (24U - (8U * c)));
     }
-    palette_ = make_texture(gpu_, "rgba8", static_cast<int>(kOverlayColors.size()), 1, bytes.data(), bytes.size(), err);
+  }
+  return make_texture(gpu, "rgba8", static_cast<int>(rows.size()), 1, bytes.data(), bytes.size(), err);
+}
+
+}  // namespace
+
+bool OverlayLayerGpu::ensure_static(std::string& err) {
+  // WI-2.481: the palette and the halo follow OverlayConfig::cvd_palette (the `K` toggle); a switch rebuilds both.
+  const bool cvd = cfg_.cvd_palette;
+  if (palette_ != nullptr && palette_cvd_ != cvd) {
+    pl_tex_destroy(gpu_, &palette_);
+    pl_tex_destroy(gpu_, &halo_);
+  }
+  if (palette_ == nullptr) {
+    // The fill colours of §10.5.2 (WI-2.439), the colour-blind-safe variant when `cvd`.
+    std::array<uint32_t, kOverlayColors.size()> fills{};
+    for (size_t i = 0; i < fills.size(); ++i) {
+      fills.at(i) = overlay_fill_rgba(i, cvd);
+    }
+    palette_ = rgba_row_texture(gpu_, fills, err);
     if (palette_ == nullptr) {
       return false;
     }
+    palette_cvd_ = cvd;
   }
   if (halo_ == nullptr) {  // WI-2.436: the 1-px halo of each row (kOverlayHalo, issue #633)
-    std::array<uint8_t, kOverlayHalo.size() * 4> bytes{};
-    for (size_t i = 0; i < kOverlayHalo.size(); ++i) {
-      for (size_t c = 0; c < 4; ++c) {
-        bytes.at((i * 4) + c) = static_cast<uint8_t>(kOverlayHalo.at(i) >> (24U - (8U * c)));
-      }
-    }
-    halo_ = make_texture(gpu_, "rgba8", static_cast<int>(kOverlayHalo.size()), 1, bytes.data(), bytes.size(), err);
+    halo_ = rgba_row_texture(gpu_, cvd ? kOverlayHaloCvd : kOverlayHalo, err);
     if (halo_ == nullptr) {
       return false;
     }
@@ -152,59 +167,106 @@ bool OverlayLayerGpu::ensure_static(std::string& err) {
   return true;
 }
 
-bool OverlayLayerGpu::upload(const OverlaySet* handle, std::string& err) {
+const std::string& OverlayLayerGpu::reason(OverlayPass pass) const {
+  return reasons_.at(static_cast<size_t>(std::countr_zero(static_cast<uint32_t>(pass))));
+}
+
+uint32_t OverlayLayerGpu::take_unreported() {
+  const uint32_t fresh = unavailable_ & ~reported_;
+  reported_ = unavailable_;
+  return fresh;
+}
+
+void OverlayLayerGpu::fail(OverlayPass pass, const std::string& reason) {
+  if (usable(pass)) {
+    unavailable_ |= static_cast<uint32_t>(pass);
+    reasons_.at(static_cast<size_t>(std::countr_zero(static_cast<uint32_t>(pass)))) = reason;
+  }
+}
+
+template <typename Run>
+void OverlayLayerGpu::run(OverlayPass pass, Run&& body) {
+  std::string err;
+  if (usable(pass) && !std::forward<Run>(body)(err)) {
+    fail(pass, err);
+  }
+}
+
+namespace {
+
+// Every group but the id buffer draws into the layer with the palette.
+constexpr std::array<OverlayPass, 5> kLayerPasses = {OverlayPass::Fill, OverlayPass::Lines, OverlayPass::Misc,
+                                                     OverlayPass::Arrows, OverlayPass::Labels};
+
+}  // namespace
+
+bool OverlayLayerGpu::upload_heatmap(const OverlaySet& set, std::string& err) {
+  const auto w = static_cast<int>(set.cells_w);
+  const auto h = static_cast<int>(set.cells_h);
+  const size_t cells = static_cast<size_t>(set.cells_w) * set.cells_h;
+  // R16UI on GL (pass_fill.cpp, SPEC-ASSUMPTION(#1530)).
+  heat_ =
+      make_texture(gpu_, gpu_->glsl.vulkan ? "r16" : "r16u", w, h, set.heatmap.data(), size_t{set.cells_w} * 2, err);
+  std::vector<uint8_t> valid(cells);
+  for (size_t i = 0; i < cells; ++i) {
+    valid[i] = set.heat_valid[i] != 0 ? 0xFF : 0x00;
+  }
+  heat_valid_ = heat_ != nullptr ? make_texture(gpu_, "r8", w, h, valid.data(), size_t{set.cells_w}, err) : nullptr;
+  if (heat_valid_ == nullptr) {
+    pl_tex_destroy(gpu_, &heat_);
+    return false;
+  }
+  return true;
+}
+
+void OverlayLayerGpu::upload(const OverlaySet* handle) {
   // WI-2.437: a handle sharing the arrays already uploaded (the caller keeps the previous set alive meanwhile) changes
   // only uniforms: keep the textures, the arrow upload and the culled grid lines.
-  if (handle != nullptr && uploaded_ && &handle->data() == set_) {
+  if (handle != nullptr && uploaded_ && &handle->data() == set_ && handle->config.cvd_palette == cfg_.cvd_palette) {
     cfg_ = handle->config;
-    return true;
+    return;
   }
   drop_set();
   if (handle == nullptr) {
-    return true;
+    return;
   }
+  cfg_ = handle->config;  // before ensure_static(): the palette follows cfg_.cvd_palette (WI-2.481)
+  std::string err;
   if (!ensure_static(err)) {
-    return false;
+    for (const OverlayPass pass : kLayerPasses) {
+      fail(pass, err);
+    }
   }
   // The grid lines need only the block tree and the partition lines, not the cell grid.
   const OverlaySet* set = &handle->data();
-  cfg_ = handle->config;
   set_ = set;
+  uploaded_ = true;
   if (set->cells_w == 0 || set->cells_h == 0) {
-    uploaded_ = true;
-    return true;
+    return;
   }
   const auto w = static_cast<int>(set->cells_w);
   const auto h = static_cast<int>(set->cells_h);
   const size_t cells = static_cast<size_t>(set->cells_w) * set->cells_h;
   // WI-2.435: block ids for the id-only fill pass; pass 3/4 attributes; WI-2.436: pass 7 edge classes.
-  if (!cell_texture(gpu_, block_ids_, "r32u", w, h, set->cell_block_id.data(), set->cell_block_id.size() * 4, 4, err) ||
-      !cell_texture(gpu_, attr_, "rgba8u", w, h, set->cell_attributes.data(), set->cell_attributes.size(), 4, err) ||
-      !cell_texture(gpu_, deblock_, "rg8u", w, h, set->deblock_edges.data(), set->deblock_edges.size(), 2, err)) {
-    return false;
-  }
+  run(OverlayPass::IdBuffer, [&](std::string& e) {
+    return cell_texture(gpu_, block_ids_, "r32u", w, h, set->cell_block_id.data(), set->cell_block_id.size() * 4, 4, e);
+  });
+  run(OverlayPass::Fill, [&](std::string& e) {
+    return cell_texture(gpu_, attr_, "rgba8u", w, h, set->cell_attributes.data(), set->cell_attributes.size(), 4, e);
+  });
+  run(OverlayPass::Misc, [&](std::string& e) {
+    return cell_texture(gpu_, deblock_, "rg8u", w, h, set->deblock_edges.data(), set->deblock_edges.size(), 2, e);
+  });
   if (set->heatmap.size() == cells && set->heat_valid.size() == cells) {
-    heat_ = make_texture(gpu_, "r16", w, h, set->heatmap.data(), size_t{set->cells_w} * 2, err);
-    std::vector<uint8_t> valid(cells);
-    for (size_t i = 0; i < cells; ++i) {
-      valid[i] = set->heat_valid[i] != 0 ? 0xFF : 0x00;
-    }
-    heat_valid_ = heat_ != nullptr ? make_texture(gpu_, "r8", w, h, valid.data(), size_t{set->cells_w}, err) : nullptr;
-    if (heat_valid_ == nullptr) {
-      drop_set();
-      return false;
-    }
+    run(OverlayPass::Fill, [&](std::string& e) { return upload_heatmap(*set, e); });
   }
   // WI-2.434: arrow and stroke instances; above the R-8K-1 cell count only the viewport's share is uploaded (draw()).
   const bool culled = cells > kCulledBuildCells;
-  if (!arrows_.set(gpu_, &set->arrows, culled ? 0 : std::numeric_limits<uint64_t>::max(), err)) {
-    drop_set();
-    return false;
-  }
+  run(OverlayPass::Arrows, [&](std::string& e) {
+    return arrows_.set(gpu_, &set->arrows, culled ? 0 : std::numeric_limits<uint64_t>::max(), e);
+  });
   cells_w_ = set->cells_w;
   cells_h_ = set->cells_h;
-  uploaded_ = true;
-  return true;
 }
 
 bool OverlayLayerGpu::ensure_layer(int w, int h, std::string& err) {
@@ -229,19 +291,19 @@ bool OverlayLayerGpu::ensure_layer(int w, int h, std::string& err) {
   return true;
 }
 
-bool OverlayLayerGpu::update_lines(const ViewState& view, int w, int h, bool& lines, std::string& err) {
-  lines = false;
-  if ((cfg_.layers & kLineLayers) == 0 || set_ == nullptr) {
-    return true;
+bool OverlayLayerGpu::update_lines(const ViewState& view, int w, int h) {
+  if ((cfg_.layers & kLineLayers) == 0 || set_ == nullptr || !usable(OverlayPass::Lines)) {
+    return false;
   }
   // WI-2.432 step 5: rebuild only on a new set, a level threshold crossing or a pan beyond the pre-fetched margin.
   const ImageRect visible = visible_image_rect(w, h, view.pan_x, view.pan_y, view.zoom);
+  std::string err;
   if (grid_cache_.update(*set_, cfg_.layers, view.zoom, visible) && !lines_.upload(gpu_, grid_cache_.lines(), err)) {
     grid_cache_.reset();
+    fail(OverlayPass::Lines, err);
     return false;
   }
-  lines = !grid_cache_.lines().vertices.empty();
-  return true;
+  return !grid_cache_.lines().vertices.empty();
 }
 
 // 5 grids TU -> PU -> CU -> CTU and 6 slice/tile boundaries, one draw in that order (§10.5.3).
@@ -269,30 +331,46 @@ ArrowPassConstants arrow_constants(const CellPassConstants& pc, float min_px) {
   return apc;
 }
 
+// The pass 11 view (WI-2.433): the cell passes' mapping and clip rect.
+LabelGeometry label_geometry(const ViewState& view, int w, int h, const CellPassConstants& pc) {
+  LabelGeometry geo;
+  geo.viewport_w = static_cast<float>(w);
+  geo.viewport_h = static_cast<float>(h);
+  geo.zoom = static_cast<float>(view.zoom);
+  geo.pan_x = static_cast<float>(view.pan_x);
+  geo.pan_y = static_cast<float>(view.pan_y);
+  geo.dpr = pc.dpr;
+  geo.clip = pc.clip;
+  return geo;
+}
+
 }  // namespace
 
 // The id buffer of §10.5.6: the id-only run of pass 3 (block_id + 1, even when no fill layer is on), then pass 9's
 // arrows (0x80000000 | mv_index) under the same layer bits and R-MV-1 rule as the visible arrows.
-bool OverlayLayerGpu::draw_ids(const CellPassConstants& pc, int w, int h, std::string& err) {
+// SPEC-ASSUMPTION(#1530): without the block-id texture or the arrows the id buffer is unavailable as a whole, since
+// pick() could not tell a missing id from an empty cell.
+void OverlayLayerGpu::draw_ids(const CellPassConstants& pc, int w, int h) {
   if (set_ == nullptr || (block_ids_ == nullptr && !arrows_.has_work(cfg_.layers))) {
+    return;
+  }
+  if (arrows_.has_work(cfg_.layers) && !usable(OverlayPass::Arrows)) {
+    fail(OverlayPass::IdBuffer, "the motion-vector arrows it holds are unavailable: " + reason(OverlayPass::Arrows));
+  }
+  run(OverlayPass::IdBuffer, [&](std::string& err) {
+    if (!ids_.begin(w, h, err) ||
+        (block_ids_ != nullptr && !passes_.run(gpu_, CellPass::BlockId, ids_.target(), pc, {block_ids_}, err)) ||
+        !arrows_.draw_mvs(gpu_, ids_.target(), palette_, cfg_.layers, arrow_constants(pc, cfg_.mv_min_px), err, true)) {
+      return false;
+    }
+    ids_drawn_ = true;
     return true;
-  }
-  if (!ids_.begin(w, h, err)) {
-    return false;
-  }
-  if (block_ids_ != nullptr && !passes_.run(gpu_, CellPass::BlockId, ids_.target(), pc, {block_ids_}, err)) {
-    return false;
-  }
-  if (!arrows_.draw_mvs(gpu_, ids_.target(), palette_, cfg_.layers, arrow_constants(pc, cfg_.mv_min_px), err, true)) {
-    return false;
-  }
-  ids_drawn_ = true;
-  return true;
+  });
 }
 
 // Pass 7 runs only when a cell is at least 8 device px (§10.5.1).
 bool OverlayLayerGpu::deblock_visible(const CellPassConstants& pc) const {
-  return (cfg_.layers & bit(OverlayLayer::DeblockEdges)) != 0 && deblock_ != nullptr &&
+  return (cfg_.layers & bit(OverlayLayer::DeblockEdges)) != 0 && deblock_ != nullptr && usable(OverlayPass::Misc) &&
          4.0F * pc.zoom >= kDeblockMinCellPx;
 }
 
@@ -305,27 +383,52 @@ MarkView OverlayLayerGpu::update_marks(const CellPassConstants& pc) {
   mv.zoom = pc.zoom;
   mv.dpr = pc.dpr;
   mark_rects_.clear();
+  mark_rects_top_.clear();
   if (set_ != nullptr) {
-    build_marks(*set_, cfg_, mv, mark_rects_);
+    // Pass 10 under the labels (pass 11), pass 12 over them (§10.5.6).
+    constexpr uint32_t kTop = bit(OverlayLayer::Probe) | bit(OverlayLayer::SelectionRect);
+    OverlayConfig cfg = cfg_;
+    cfg.layers = cfg_.layers & ~kTop;
+    build_marks(*set_, cfg, mv, mark_rects_);
+    cfg.layers = cfg_.layers & kTop;
+    build_marks(*set_, cfg, mv, mark_rects_top_);
   }
   return mv;
 }
 
-// 7 deblocking edges, 8 intra direction strokes, 9 MV arrows (L1, L0, bi), 10 selection outline, 12 probe crosshair
-// and selection rectangle (11, labels, is not drawn yet).
-bool OverlayLayerGpu::draw_upper(const CellPassConstants& pc, bool deblock, bool arrows, const MarkView& mv,
-                                 std::string& err) {
-  if (deblock && !passes_.run(gpu_, CellPass::Deblock, layer_, pc, {deblock_, palette_, halo_}, err)) {
-    return false;
+// 7 deblocking edges, 8 intra direction strokes, 9 MV arrows (L1, L0, bi), 10 selection outline.
+void OverlayLayerGpu::draw_upper(const CellPassConstants& pc, bool deblock, bool arrows, const MarkView& mv) {
+  if (deblock) {
+    run(OverlayPass::Misc, [&](std::string& err) {
+      return passes_.run(gpu_, CellPass::Deblock, layer_, pc, {deblock_, palette_, halo_}, err);
+    });
   }
   if (arrows) {
     const ArrowPassConstants apc = arrow_constants(pc, cfg_.mv_min_px);
-    if (!arrows_.draw_intra(gpu_, layer_, palette_, cfg_.layers, apc, err) ||
-        !arrows_.draw_mvs(gpu_, layer_, palette_, cfg_.layers, apc, err)) {
-      return false;
-    }
+    run(OverlayPass::Arrows, [&](std::string& err) {
+      return arrows_.draw_intra(gpu_, layer_, palette_, cfg_.layers, apc, err) &&
+             arrows_.draw_mvs(gpu_, layer_, palette_, cfg_.layers, apc, err);
+    });
   }
-  return marks_.run(gpu_, layer_, mark_rects_, mv, err);
+  run(OverlayPass::Misc, [&](std::string& err) { return marks_.run(gpu_, layer_, mark_rects_, mv, err); });
+}
+
+// Lays out pass 11 for this view: the block label glyphs (into glyphs_) and the sample-value plan.
+SampleTextPlan OverlayLayerGpu::layout_text(const ViewState& view, const LabelGeometry& geo,
+                                            const SamplePlanes* planes) {
+  glyphs_.clear();
+  if (set_ != nullptr && (cfg_.layers & bit(OverlayLayer::Labels)) != 0 && cfg_.label != LabelContent::None) {
+    layout_block_labels(set_->block_labels, cfg_.label_zoom_threshold, geo, glyphs_);
+  }
+  return planes != nullptr ? plan_sample_text(view, geo, *planes) : SampleTextPlan{};
+}
+
+// 11: sample values (R-ZOOM-3), then block labels on top (§10.5.5).
+void OverlayLayerGpu::draw_text(const SampleTextPlan& samples, const SamplePlanes* planes, const LabelGeometry& geo) {
+  run(OverlayPass::Labels, [&](std::string& err) {
+    return (!samples.draw || planes == nullptr || labels_.draw_samples(gpu_, layer_, samples, *planes, geo, err)) &&
+           labels_.draw_labels(gpu_, layer_, glyphs_, palette_, geo, err);
+  });
 }
 
 void OverlayLayerGpu::end_frame() {
@@ -338,7 +441,7 @@ void OverlayLayerGpu::end_frame() {
 }
 
 bool OverlayLayerGpu::draw(const ViewState& view, int w, int h, float dpr, const pl_rect2df& picture,
-                           struct pl_overlay& out, std::string& err) {
+                           const SamplePlanes* planes, struct pl_overlay& out) {
   const uint32_t layers = cfg_.layers;
   CellPassConstants pc;
   pc.viewport_half = {static_cast<float>(w) / 2.0F, static_cast<float>(h) / 2.0F};
@@ -350,25 +453,30 @@ bool OverlayLayerGpu::draw(const ViewState& view, int w, int h, float dpr, const
   pc.alpha = cfg_.heatmap_alpha;
   pc.dpr = dpr > 0.0F ? dpr : 1.0F;
   pc.layers = layers;
+  pc.highlight_class = cfg_.highlight_class;
   pc.cells = {static_cast<int32_t>(cells_w_), static_cast<int32_t>(cells_h_)};
-  if (!draw_ids(pc, w, h, err)) {
-    return false;
-  }
+  draw_ids(pc, w, h);
 
-  const bool heatmap = (layers & bit(OverlayLayer::Heatmap)) != 0 && heat_ != nullptr;
-  const bool fill = (layers & kFillLayers) != 0 && attr_ != nullptr;
-  const bool hatch = (layers & bit(OverlayLayer::SkipHatch)) != 0 && attr_ != nullptr;
-  bool lines = false;
-  if (!update_lines(view, w, h, lines, err)) {
-    return false;
-  }
-  const bool arrows = arrows_.has_work(layers);
+  const bool cells = usable(OverlayPass::Fill);
+  const bool heatmap = (layers & bit(OverlayLayer::Heatmap)) != 0 && heat_ != nullptr && cells;
+  const bool fill = (layers & kFillLayers) != 0 && attr_ != nullptr && cells;
+  const bool hatch = (layers & bit(OverlayLayer::SkipHatch)) != 0 && attr_ != nullptr && cells;
+  const bool lines = update_lines(view, w, h);
+  const bool arrows = arrows_.has_work(layers) && usable(OverlayPass::Arrows);
   const bool deblock = deblock_visible(pc);
   const MarkView mv = update_marks(pc);
-  if (!heatmap && !fill && !hatch && !lines && !deblock && !arrows && mark_rects_.empty()) {
+  const LabelGeometry geo = label_geometry(view, w, h, pc);
+  const SampleTextPlan samples = layout_text(view, geo, planes);
+  const bool text = (!glyphs_.empty() || samples.draw) && usable(OverlayPass::Labels);
+  const bool marks = (!mark_rects_.empty() || !mark_rects_top_.empty()) && usable(OverlayPass::Misc);
+  if (!heatmap && !fill && !hatch && !lines && !deblock && !arrows && !text && !marks) {
     return false;
   }
-  if (!ensure_layer(w, h, err)) {
+  std::string err;
+  if (!ensure_layer(w, h, err) || !ensure_static(err)) {  // the labels need the palette without a set
+    for (const OverlayPass pass : kLayerPasses) {
+      fail(pass, err);
+    }
     return false;
   }
   pl_tex_clear_ex(gpu_, layer_, pl_clear_color{});  // transparent
@@ -376,22 +484,27 @@ bool OverlayLayerGpu::draw(const ViewState& view, int w, int h, float dpr, const
   // §10.5.6 draw order: 2 heatmap, 3 fills, 4 skip hatch.
   if (heatmap) {
     const auto lut = static_cast<size_t>(cfg_.lut) < luts_.size() ? static_cast<size_t>(cfg_.lut) : 0;
-    if (!passes_.run(gpu_, CellPass::Heatmap, layer_, pc, {heat_, heat_valid_, luts_.at(lut)}, err)) {
-      return false;
-    }
+    run(OverlayPass::Fill, [&](std::string& e) {
+      return passes_.run(gpu_, CellPass::Heatmap, layer_, pc, {heat_, heat_valid_, luts_.at(lut)}, e);
+    });
   }
-  if (fill && !passes_.run(gpu_, CellPass::Fill, layer_, pc, {attr_, palette_}, err)) {
-    return false;
+  if (fill) {
+    run(OverlayPass::Fill,
+        [&](std::string& e) { return passes_.run(gpu_, CellPass::Fill, layer_, pc, {attr_, palette_}, e); });
   }
-  if (hatch && !passes_.run(gpu_, CellPass::Hatch, layer_, pc, {attr_, palette_}, err)) {
-    return false;
+  if (hatch) {
+    run(OverlayPass::Fill,
+        [&](std::string& e) { return passes_.run(gpu_, CellPass::Hatch, layer_, pc, {attr_, palette_}, e); });
   }
-  if (lines && !run_lines(pc, err)) {
-    return false;
+  if (lines) {
+    run(OverlayPass::Lines, [&](std::string& e) { return run_lines(pc, e); });
   }
-  if (!draw_upper(pc, deblock, arrows, mv, err)) {
-    return false;
+  draw_upper(pc, deblock, arrows, mv);
+  if (text) {
+    draw_text(samples, planes, geo);
   }
+  // 12: probe crosshair, selection rectangle
+  run(OverlayPass::Misc, [&](std::string& e) { return marks_.run(gpu_, layer_, mark_rects_top_, mv, e); });
 
   // §10.5: sRGB BT.709, full range, premultiplied (the passes blend "over"), one full-size part in target pixels.
   // SPEC-ASSUMPTION(#467): §10.5 says PL_ALPHA_PREMULTIPLIED, the WI-2.431 note says straight alpha; the layer the

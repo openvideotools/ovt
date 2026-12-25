@@ -43,6 +43,7 @@ CASES = [
     ("mp4box_diso", "mp4box_diso_tiny.xml", [], "box-tree"),
     ("mp4box_diso", "mp4box_diso_frag.xml", [], "box-tree"),
     ("mp4box_dts", "mp4box_dts.txt", [], "sample-table"),
+    ("mp4box_dnal", "mp4box_dnal.xml", [], "nal-list"),
     ("mp4ff_info", "mp4ff_info_frag.txt", [], "box-tree"),
     ("mediainfo_trace", "mediainfo_trace_frag.xml", [], "box-tree"),
     ("mediainfo_trace", "mediainfo_hdr10.json", ["--hdr"], "header-struct"),
@@ -230,6 +231,48 @@ def test_hm_grid_mapping() -> None:
     assert fields["cbf"][0] == 0b101 and fields["tx_log2_w"][0] == 3
 
 
+def _hm_grid_422(tmp_path: Path, chroma: list[int], luma: list[int]) -> Path:
+    doc = json.loads((FIX / "hm_cu_dump_16x8.json").read_text(encoding="utf-8"))
+    frame = doc["frames"][0]
+    frame["chroma_format"] = 2
+    frame["cells"]["getIntraDir_chroma"] = chroma
+    frame["cells"]["getIntraDir_luma"] = luma
+    path = tmp_path / "x422.json"
+    path.write_text(json.dumps(doc), encoding="utf-8")
+    return path
+
+
+def test_hm_grid_intra_mode_c_is_raw_for_4_2_0() -> None:
+    # WI-4.596 (#1247): without the 4:2:2 mapping the chroma value stays as HM stores it, DM_CHROMA_IDX included.
+    fields = normalise("hm_grid", "hm_cu_dump_16x8.json")["frames"][0]["fields"]
+    assert fields["intra_mode_c"] == [36, 36, -1, -1, 36, 36, -1, -1]
+
+
+def test_hm_grid_intra_mode_c_follows_table_8_3_for_4_2_2(tmp_path: Path) -> None:
+    # Cells 0, 1 and 4, 5 are intra (the CU of cell 0 is 2x2 cells, origin cell 0); 2, 3, 6, 7 are inter.
+    path = _hm_grid_422(tmp_path, chroma=[34, 6, 1, 1, 36, 36, 1, 1], luma=[34, 26, 1, 1, 26, 26, 1, 1])
+    proc = run("hm_grid", str(path))
+    assert proc.returncode == 0, proc.stderr
+    # 34 -> 31 and 6 -> 3 (Table 8-3); DM resolves to the luma mode at the CU origin (34), then maps to 31.
+    assert json.loads(proc.stdout)["frames"][0]["fields"]["intra_mode_c"] == [31, 3, -1, -1, 31, 31, -1, -1]
+
+
+def test_hm_grid_table_8_3_endpoints_and_fixed_points() -> None:
+    sys.path.insert(0, str(NORM))
+    import hm_grid  # noqa: PLC0415
+
+    table = hm_grid.TABLE_8_3
+    assert len(table) == 35
+    assert table[0] == 0 and table[1] == 1 and table[10] == 10 and table[26] == 26 and table[34] == 31
+    assert table[11] == 12 and table[14] == 17  # the entries a first draft had wrong (#1247)
+    assert all(a <= b for a, b in zip(table, table[1:], strict=False))  # the mapping is monotonic
+
+
+def test_hm_grid_422_refuses_an_unmappable_chroma_mode(tmp_path: Path) -> None:
+    path = _hm_grid_422(tmp_path, chroma=[35, 6, 1, 1, 36, 36, 1, 1], luma=[34, 26, 1, 1, 26, 26, 1, 1])
+    assert run("hm_grid", str(path)).returncode == canon.EXIT_INPUT
+
+
 def test_hm_grid_syntax() -> None:
     # WI-2.165: the prediction-unit syntax as signalled, -1 on cells that are not inter.
     fields = normalise("hm_grid", "hm_cu_dump_16x8.json", "--syntax")["frames"][0]["fields"]
@@ -362,6 +405,18 @@ def test_dts_rows_and_track_filter(tmp_path: Path) -> None:
     assert run("mp4box_dts", str(two)).returncode == canon.EXIT_INPUT
 
 
+def test_mp4box_dnal_rows_per_track_config_and_sample(tmp_path: Path) -> None:
+    """WI-1.571b: the -dnal configuration record is row i = -1, each sample one row; SampleCount is checked."""
+    rows = normalise("mp4box_dnal", "mp4box_dnal.xml")
+    assert [(r["track"], r["i"]) for r in rows] == [(1, -1), (1, 0), (1, 1), (3, 0)]  # no row for an empty config
+    assert rows[0]["nals"] == [{"type": 7, "size": 26}, {"type": 8, "size": 6}]
+    assert rows[1]["nals"] == [{"type": 6, "size": 50}, {"type": 5, "size": 173532}]  # SEI payloads are not units
+    assert rows[3]["nals"] == [{"type": 32, "size": 24}, {"type": 19, "size": 17105}]
+    bad = tmp_path / "bad.xml"
+    bad.write_text((FIX / "mp4box_dnal.xml").read_text().replace('SampleCount="2"', 'SampleCount="3"'))
+    assert run("mp4box_dnal", str(bad)).returncode == canon.EXIT_INPUT
+
+
 def test_mp4ff_agrees_with_gpac_on_tree_and_shared_fields() -> None:
     gpac = by_path(normalise("mp4box_diso", "mp4box_diso_frag.xml"))
     mp4ff = by_path(normalise("mp4ff_info", "mp4ff_info_frag.txt"))
@@ -393,6 +448,25 @@ def test_mp4ff_skips_descriptor_hex_and_bare_pair_lines(tmp_path: Path) -> None:
     path.write_text(text, encoding="utf-8")
     boxes = by_path(normalise("mp4ff_info", str(path)))
     assert {"moov", "moov/trak", "moov/trak/esds", "moov/trak/sgpd"} <= set(boxes)
+
+
+def test_mp4ff_elst_entries_with_the_comma_after_media_time(tmp_path: Path) -> None:
+    """mp4ff-info v0.48.0 prints `mediaTime=N,` in elst rows; the comma is not part of the value (WI-1.571b)."""
+    text = (
+        "[moov] size=100\n"
+        "  [trak] size=90\n"
+        "    [edts] size=36\n"
+        "      [elst] size=28 version=0 flags=000000\n"
+        "      - entry[1]: segmentDuration=20000 mediaTime=1024, mediaRateInteger=1 mediaRateFraction=0\n"
+        "      - entry[2]: segmentDuration=500 mediaTime=-1, mediaRateInteger=1 mediaRateFraction=0\n"
+    )
+    path = tmp_path / "x.txt"
+    path.write_text(text, encoding="utf-8")
+    elst = by_path(normalise("mp4ff_info", str(path)))["moov/trak/edts/elst"]
+    assert elst["fields"]["entries"] == [
+        {"segment_duration": 20000, "media_time": 1024, "media_rate_integer": 1, "media_rate_fraction": 0},
+        {"segment_duration": 500, "media_time": -1, "media_rate_integer": 1, "media_rate_fraction": 0},
+    ]
 
 
 def test_mediainfo_offsets_and_header_length() -> None:
@@ -436,6 +510,49 @@ def test_mp4boxjs_offsets_and_fullbox_header_length() -> None:
     assert boxes["moov/mvhd"]["offset"] == 5746 and boxes["moov/mvhd"]["header_length"] == 8  # hdr_size 12
     assert boxes["moov/trak/mdia/mdhd"]["fields"]["language"] == "und"
     assert boxes["moov/trak/tkhd"]["fields"]["track_ID"] == gpac["moov/trak/tkhd"]["fields"]["track_ID"]
+
+
+def test_mp4boxjs_sample_entry_header_length_drops_the_fixed_part(tmp_path: Path) -> None:
+    """§8.9.2 rule 2 (#226, WI-1.571): a sample entry's 8 fixed bytes are fields, a uuid's usertype is header (#1321)."""
+    dump = [
+        {"path": "moov", "start": 0, "size": 200, "hdr_size": 8, "type": "moov"},
+        {
+            "path": "moov/stsd",
+            "start": 8,
+            "size": 192,
+            "hdr_size": 12,
+            "type": "stsd",
+            "fields": {"version": 0, "flags": 0},
+        },
+        {"path": "moov/stsd/avc1", "start": 24, "size": 120, "hdr_size": 16, "type": "avc1"},
+        {"path": "moov/stsd/avc1/uuid", "start": 110, "size": 34, "hdr_size": 24, "type": "uuid", "uuid": "a2-b3"},
+        {"path": "moov/stsd/mp4a", "start": 144, "size": 56, "hdr_size": 16, "type": "mp4a"},
+    ]
+    path = tmp_path / "dump.json"
+    path.write_text(json.dumps(dump), encoding="utf-8")
+    boxes = by_path(normalise("mp4boxjs", str(path)))
+    assert boxes["moov/stsd"]["header_length"] == 8  # FullBox: -4
+    assert boxes["moov/stsd/avc1"]["header_length"] == 8 and boxes["moov/stsd/mp4a"]["header_length"] == 8  # -8
+    assert boxes["moov/stsd/avc1/uuid"]["header_length"] == 24  # not an entry: the usertype stays
+
+
+def test_mp4ff_times_are_1904_seconds(tmp_path: Path) -> None:
+    """mp4ff prints mvhd/tkhd/mdhd times as UTC ISO 8601 and every time before 1970 as "0" (WI-1.571)."""
+    text = (
+        "[moov] size=100\n"
+        "  [mvhd] size=108 version=0 flags=000000\n"
+        "   - creation time: 2016-10-12T19:06:38Z\n"
+        "   - modification time: 0\n"
+        "   - timeScale: 600\n"
+    )
+    path = tmp_path / "x.txt"
+    path.write_text(text, encoding="utf-8")
+    fields = by_path(normalise("mp4ff_info", str(path)))["moov/mvhd"]["fields"]
+    assert fields["creation_time"] == 3559143998  # 1476299198 Unix seconds + 2082844800
+    assert "modification_time" not in fields  # "0" is no value
+    assert canon.field_value("1970-01-01T00:00:00Z", "mp4time") == canon.MP4_EPOCH_OFFSET
+    with pytest.raises(canon.NormalizeError):
+        canon.field_value("yesterday", "mp4time")
 
 
 def test_box_paths_rejects_a_depth_jump() -> None:
@@ -606,3 +723,14 @@ def test_validate_cli(tmp_path: Path) -> None:
     assert subprocess.run([*cli, str(good)], check=False).returncode == 0
     good.write_text('[{"i": 0}]', encoding="utf-8")
     assert subprocess.run([*cli, str(good)], capture_output=True, check=False).returncode == canon.EXIT_SCHEMA
+
+
+def test_fourcc_values_keep_their_trailing_spaces() -> None:
+    """`qt  ` and `url ` are four-character codes; other values are still stripped (#1446)."""
+    assert canon.field_value("qt  ") == "qt  "
+    assert canon.field_value(" url \n") == "url "
+    assert canon.field_value("VideoHandler  ") == "VideoHandler"
+    assert canon.field_value(" 42 ") == 42
+    assert canon.field_value("123 ") == 123  # four characters, but a number: converted on the stripped text
+    assert canon.field_value("0x1f") == 31
+    assert canon.field_value("abc ", "str") == "abc "

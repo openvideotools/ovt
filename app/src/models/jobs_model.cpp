@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QMetaObject>
 #include <QModelIndex>
 #include <QObject>
 #include <QThread>
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <mutex>
 #include <new>
 #include <utility>
 
@@ -62,6 +64,24 @@ void JobContext::report(std::uint64_t done, std::uint64_t total, const QString& 
   shared_->stage = stage;
 }
 
+// The link from the workers to the model. A worker posts a tick while holding `mutex`; the destructor clears `model`
+// under the same mutex, so no worker touches a destroyed model, and a tick already queued dies with the object. One
+// tick is pending at a time: tick() clears the flag before it reads the phases, so a job that finishes after that
+// posts again.
+struct JobsModel::Wake {
+  std::mutex mutex;
+  JobsModel* model = nullptr;
+  bool pending = false;
+
+  void post() {
+    const std::scoped_lock lock(mutex);
+    if (model != nullptr && !pending) {
+      pending = QMetaObject::invokeMethod(model, "tick", Qt::QueuedConnection);
+      Q_ASSERT_X(pending, "JobsModel::Wake::post", "tick() is not invokable by name");
+    }
+  }
+};
+
 struct JobsModel::Entry {
   quint64 id = 0;
   QString name;
@@ -81,13 +101,18 @@ struct JobsModel::Entry {
 
 JobsModel::JobsModel() : JobsModel(0, nullptr) {}
 
-JobsModel::JobsModel(int threads, QObject* parent) : QAbstractListModel(parent) {
+JobsModel::JobsModel(int threads, QObject* parent) : QAbstractListModel(parent), wake_(std::make_shared<Wake>()) {
+  wake_->model = this;
   pool_.setMaxThreadCount(threads > 0 ? threads : std::clamp(QThread::idealThreadCount(), 2, 16));
   timer_.setInterval(kTickMs);
   QObject::connect(&timer_, &QTimer::timeout, this, &JobsModel::tick);
 }
 
 JobsModel::~JobsModel() {
+  {
+    const std::scoped_lock lock(wake_->mutex);
+    wake_->model = nullptr;  // a worker that finishes from now on (a detached one too) leaves this model alone
+  }
   timer_.stop();
   cancelAll();
   // Bounded: a detached job that ignores cancellation must not hang application exit.
@@ -113,7 +138,7 @@ quint64 JobsModel::enqueue(const QString& name, JobBody body, const QString& own
     shared->status = created;
     shared->phase = kFinished;
   } else {
-    pool_.start([shared, body = std::move(body)]() mutable {
+    pool_.start([shared, body = std::move(body), wake = wake_]() mutable {
       shared->started_ns = now_ns();
       shared->phase = kRunning;
       JobContext ctx(shared->job.get(), shared);
@@ -127,10 +152,17 @@ quint64 JobsModel::enqueue(const QString& name, JobBody body, const QString& own
       }
       shared->status = result;
       shared->phase = kFinished;
+      // The end of a job is reported at once, not at the next 50 ms tick: playback waits on a decode job per frame
+      // (WI-1.470). The tick keeps polling progress.
+      wake->post();
     });
   }
-  if (!timer_.isActive()) {
+  // The timer idles at 1 s while only finished entries linger (tick()); a new job needs the fast tick at once, or
+  // its completion would be seen up to a second late (WI-2.480: the analysis band waits for the arrival).
+  if (timer_.interval() != kTickMs) {
     timer_.setInterval(kTickMs);
+  }
+  if (!timer_.isActive()) {
     timer_.start();
   }
   Q_EMIT changed();
@@ -161,7 +193,7 @@ void JobsModel::cancelAll() {
   }
 }
 
-void JobsModel::cancelOwner(const QString& owner, std::chrono::milliseconds wait) {
+bool JobsModel::cancelOwner(const QString& owner, std::chrono::milliseconds wait) {
   for (const auto& entry : entries_) {
     if (entry->owner == owner && entry->active()) {
       ovt_job_cancel(entry->shared->job.get());
@@ -177,17 +209,30 @@ void JobsModel::cancelOwner(const QString& owner, std::chrono::milliseconds wait
     QThread::msleep(5);
   }
   tick();
+  bool all_finished = true;
   for (int row = static_cast<int>(entries_.size()) - 1; row >= 0; --row) {
     const auto& entry = entries_[static_cast<std::size_t>(row)];
     if (entry->owner == owner && entry->active()) {  // detach: the worker still holds the shared state
       const QString name = entry->name;
+      detached_.emplace_back(owner, entry->shared);
       beginRemoveRows({}, row, row);
       entries_.erase(entries_.begin() + row);
       endRemoveRows();
       Q_EMIT jobDetached(name);
+      all_finished = false;
     }
   }
+  if (!all_finished && !timer_.isActive()) {
+    timer_.start();
+  }
   Q_EMIT changed();
+  return all_finished && !ownerBusy(owner);
+}
+
+bool JobsModel::ownerBusy(const QString& owner) const {
+  return std::ranges::any_of(entries_, [&](const auto& e) { return e->owner == owner && e->active(); }) ||
+         std::ranges::any_of(detached_,
+                             [&](const auto& d) { return d.first == owner && d.second->phase != kFinished; });
 }
 
 void JobsModel::clearFinished() {
@@ -250,6 +295,10 @@ bool JobsModel::update_entry(Entry& entry) {
 }
 
 void JobsModel::tick() {
+  {
+    const std::scoped_lock lock(wake_->mutex);
+    wake_->pending = false;  // before the phases are read: a job that ends after this posts again
+  }
   // jobFinished slots may call clearFinished() or cancelOwner(), which erase entries, so they are
   // emitted only after the loop has dropped every reference into entries_.
   std::vector<std::pair<quint64, int>> finished;
@@ -275,13 +324,29 @@ void JobsModel::tick() {
   for (const auto& [id, status] : finished) {
     Q_EMIT jobFinished(id, status);
   }
+  // Detached jobs: an owner is idle once the last of its detached jobs has returned from its body.
+  std::vector<QString> idle;
+  for (auto it = detached_.begin(); it != detached_.end();) {
+    if (it->second->phase.load() == kFinished) {
+      QString owner = it->first;
+      it = detached_.erase(it);
+      if (std::ranges::none_of(detached_, [&](const auto& d) { return d.first == owner; })) {
+        idle.push_back(std::move(owner));
+      }
+    } else {
+      ++it;
+    }
+  }
   prune(std::chrono::steady_clock::now());
-  const int wanted = activeCount() > 0 ? kTickMs : 1000;
+  const int wanted = activeCount() > 0 || !detached_.empty() ? kTickMs : 1000;
   if (timer_.interval() != wanted) {
     timer_.setInterval(wanted);
   }
-  if (entries_.empty()) {
+  if (entries_.empty() && detached_.empty()) {
     timer_.stop();
+  }
+  for (const QString& owner : idle) {
+    Q_EMIT ownerIdle(owner);
   }
 }
 

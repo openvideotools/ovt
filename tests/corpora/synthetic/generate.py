@@ -178,6 +178,9 @@ def determinism_problem(argv: list[str]) -> str | None:
         return "x265 needs --no-info (its info SEI embeds the host CPU id)"
     if tool == "aomenc" and not any(a.startswith("--threads=") for a in args):
         return "aomenc needs --threads=N"
+    if tool == "aomenc" and args[-1:] == ["-"] and "--passes=1" not in args:
+        # aomenc defaults to two passes; pass 2 cannot re-read a pipe, so it writes an IVF with no frames and exits 0
+        return "aomenc reading stdin needs --passes=1 (a second pass cannot re-read a pipe and writes an empty file)"
     if tool == "MP4Box" and "-for-test" not in args:
         return "MP4Box needs -for-test (no dates, no version string)"
     if tool == "mkvmerge" and not {"--no-date", "--deterministic"} <= set(args):
@@ -416,6 +419,9 @@ class Runner:
             src = self.work / name
             if not src.is_file():
                 raise GenError(EXIT_STEP, f"{rec['id']}: expected output {name} was not produced")
+            empty = empty_output_problem(src)
+            if empty:
+                raise GenError(EXIT_STEP, f"{rec['id']}: {empty}")
             shutil.copyfile(src, dest / name)
             files[name] = sha256_file(dest / name)
         primary = rec.get("primary", names[0])
@@ -430,6 +436,19 @@ class Runner:
 
 
 CORPUS_REF = re.compile(r"\{corpus:([A-Za-z0-9_]+)(?::([A-Za-z0-9_][A-Za-z0-9_.-]*))?\}")
+
+
+IVF_HEADER_BYTES = 32
+
+
+def empty_output_problem(path: Path) -> str | None:
+    """Why a generated file is unusable, or None: an IVF file that holds only its 32-byte header has no frames.
+
+    A failed encoder can still exit 0 (aomenc's second pass on a pipe does), so the exit status alone is not trusted.
+    """
+    if path.suffix == ".ivf" and path.stat().st_size <= IVF_HEADER_BYTES:
+        return f"{path.name} holds no frames ({path.stat().st_size} bytes)"
+    return None
 
 
 def corpus_file(out: Path, cid: str, name: str | None = None) -> Path:

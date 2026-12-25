@@ -7,7 +7,8 @@
 // pl_render_image pass, with the §10.3.3 colour tables of WI-1.402; WI-1.408 adds the plane modes
 // (src/pipeline/plane_views.h). The full render parameters, target frames and dithering (WI-1.403), the compare modes
 // of slot B (WI-1.410), interop (WI-1.404, render/src/platform/offscreen.cpp), overlays, measurements (WI-4.452,
-// render/src/measure/) and export arrive with their own work items; until then those entry points are inert. WI-1.406
+// render/src/measure/) and export arrive with their own work items; until then those entry points are inert. WI-1.412
+// adds the picture and view PNG exports of §10.8 (render/src/export/). WI-1.406
 // adds NATIVE targets: a libplacebo swapchain on the surface of a platform NativeOutput (src/platform/native_target.h),
 // retarget() EMBEDDED <-> NATIVE and the headroom poll of §10.4.1. WI-1.411 hints the swapchain with the content's
 // static HDR metadata on init and on source change (§10.3.6).
@@ -37,6 +38,7 @@
 #include "../overlay/overlay_layer.h"
 #include "../overlay/overlay_set_impl.h"
 #include "color/cpu_convert.h"
+#include "export/png_export.h"
 #include "measure/measure.h"
 #include "output_download.h"
 #include "ovt/render/video_surface.h"
@@ -69,6 +71,25 @@ enum pl_log_level placebo_log_level() {
   return (debug != nullptr && std::strcmp(debug, "1") == 0) ? PL_LOG_DEBUG : PL_LOG_WARN;
 }
 
+// The {pass} of RND-0080 (SPEC-ASSUMPTION(#1530)).
+const char* overlay_pass_name(OverlayPass pass) {
+  switch (pass) {
+    case OverlayPass::Fill:
+      return "fill";
+    case OverlayPass::Lines:
+      return "lines";
+    case OverlayPass::Misc:
+      return "misc";
+    case OverlayPass::Arrows:
+      return "arrows";
+    case OverlayPass::Labels:
+      return "labels";
+    case OverlayPass::IdBuffer:
+      return "id buffer";
+  }
+  return "?";
+}
+
 class VideoSurfaceImpl final : public VideoSurface {
  public:
   explicit VideoSurfaceImpl(const char* log_prefix) : prefix_(log_prefix != nullptr ? log_prefix : "render") {}
@@ -82,8 +103,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     destroy();
     error_.clear();
     const bool native = target.kind != DisplayTarget::Kind::OffscreenTexture;
-    const detail::NativeProvider& provider = detail::native_provider();
-    if (native && provider.create == nullptr) {
+    if (native && !native_kind_available(target)) {
       return fail("target", "no NATIVE target of this kind on this platform");
     }
     if (target.width <= 0 || target.height <= 0) {
@@ -92,7 +112,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     std::unique_ptr<detail::NativeOutput> output;
     if (native) {
       std::string why;
-      output = provider.create(target, why);
+      output = make_native_output(target, why);
       if (output == nullptr) {
         return fail("target", why);
       }
@@ -112,9 +132,15 @@ class VideoSurfaceImpl final : public VideoSurface {
     // own device; its OffscreenGpu (Interop::None on that device) serves the scope textures of the measurer.
     if (native || target.interop == DisplayTarget::Interop::None ||
         target.interop == DisplayTarget::Interop::MetalTexture) {
-      if (!create_vulkan_device(output)) {
+      if (!create_vulkan_device(output, detail::required_instance(target))) {
         return false;
       }
+    } else if (target.interop == DisplayTarget::Interop::VulkanSharedDevice && target.interop_device != nullptr) {
+      // The host's instance: a later Kind::VulkanSurface target's surface lives on it (§10.4.2).
+      const auto* info = static_cast<const VulkanDeviceInfo*>(target.interop_device);
+      instance_ = static_cast<VkInstance>(info->instance);
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): the void* field of VulkanDeviceInfo (R-ARCH-4)
+      gipa_ = reinterpret_cast<PFN_vkGetInstanceProcAddr>(info->get_instance_proc_addr);
     }
     DisplayTarget gpu_target = target;
     if (native) {
@@ -134,7 +160,9 @@ class VideoSurfaceImpl final : public VideoSurface {
     compare_.init(log_, gpu_);                                       // WI-1.410
 
     // §10.7: measurement passes. A GPU without what they need still renders; measure() then never becomes valid.
-    static_cast<void>(measurer_.init(log_, gpu_, &offscreen_));
+    if (!measurer_.init(log_, gpu_, &offscreen_)) {
+      log_lines({"RND-0080 measurements unavailable: " + measurer_.unavailable_reason()});  // SPEC-ASSUMPTION(#1530)
+    }
 
     target_ = target;
     if (native_ != nullptr) {
@@ -144,25 +172,37 @@ class VideoSurfaceImpl final : public VideoSurface {
     return create_texture(target.width, target.height);
   }
 
-  // `output` (a NATIVE target's platform object) gets its VkSurfaceKHR here and moves to native_.
-  bool create_vulkan_device(std::unique_ptr<detail::NativeOutput>& output) {
-    // The platform's surface extensions are optional on every surface, so an OffscreenTexture surface can retarget()
-    // to NATIVE later on the same instance.
-    const detail::NativeProvider& provider = detail::native_provider();
-    struct pl_vk_inst_params inst_params = pl_vk_inst_default_params;
-    inst_params.opt_extensions = provider.instance_extensions.data();
-    inst_params.num_opt_extensions = static_cast<int>(provider.instance_extensions.size());
-    inst_ = pl_vk_inst_create(log_, &inst_params);
-    if (inst_ == nullptr) {
-      return fail("pl_vk_inst", "no Vulkan instance (Vulkan loader or MoltenVK missing)");
+  // `output` (a NATIVE target's platform object) gets its VkSurfaceKHR here and moves to native_. `host_instance` is
+  // the instance of a Kind::VulkanSurface target (the host created the surface on it, §10.4.2), VK_NULL_HANDLE when
+  // the surface creates its own.
+  bool create_vulkan_device(std::unique_ptr<detail::NativeOutput>& output, VkInstance host_instance) {
+    if (host_instance != VK_NULL_HANDLE) {
+      gipa_ = detail::loader_get_instance_proc_addr();
+      if (gipa_ == nullptr) {
+        return fail("pl_vk_inst", "no vkGetInstanceProcAddr for the host's VkInstance (Vulkan loader missing)");
+      }
+      instance_ = host_instance;
+    } else {
+      // The platform's surface extensions are optional on every surface, so an OffscreenTexture surface can
+      // retarget() to NATIVE later on the same instance.
+      const detail::NativeProvider& provider = detail::native_provider();
+      struct pl_vk_inst_params inst_params = pl_vk_inst_default_params;
+      inst_params.opt_extensions = provider.instance_extensions.data();
+      inst_params.num_opt_extensions = static_cast<int>(provider.instance_extensions.size());
+      inst_ = pl_vk_inst_create(log_, &inst_params);
+      if (inst_ == nullptr) {
+        return fail("pl_vk_inst", "no Vulkan instance (Vulkan loader or MoltenVK missing)");
+      }
+      instance_ = inst_->instance;
+      gipa_ = inst_->get_proc_addr;
     }
 
     struct pl_vulkan_params vk_params = pl_vulkan_default_params;
-    vk_params.instance = inst_->instance;
+    vk_params.instance = instance_;
     // libplacebo loads its Vulkan functions through this wrapper, which hides timestamp support so libplacebo never
     // writes timer queries (MoltenVK resolves them after libplacebo may have freed the query pool;
     // vk_no_timestamps.cpp).
-    vk_params.get_proc_addr = detail::no_timestamps_get_proc_addr(inst_->get_proc_addr);
+    vk_params.get_proc_addr = detail::no_timestamps_get_proc_addr(gipa_);
     // Software rasterizers (lavapipe on GPU-less CI hosts) are accepted; libplacebo still prefers a hardware device.
     vk_params.allow_software = true;
     // Interop::MetalTexture needs VK_EXT_metal_objects, which libplacebo enables when the device offers it.
@@ -173,7 +213,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     if (output != nullptr) {
       // libplacebo picks a queue family that can present to the surface (pl_vulkan_params.surface).
       std::string why;
-      VkSurfaceKHR surf = output->create_surface(inst_->instance, inst_->get_proc_addr, why);
+      VkSurfaceKHR surf = output->create_surface(instance_, gipa_, why);
       if (surf == VK_NULL_HANDLE) {
         return fail("native target", why);
       }
@@ -249,28 +289,41 @@ class VideoSurfaceImpl final : public VideoSurface {
       return;
     }
     error_.clear();
-    const detail::NativeProvider& provider = detail::native_provider();
-    if (provider.create == nullptr) {
+    if (!native_kind_available(target)) {
       fail("retarget", "no NATIVE target of this kind on this platform");
       return;
     }
     // SPEC-ASSUMPTION(#702): the swapchain presents from the surface's own Vulkan device: Interop::None (tests, CLI)
-    // and MetalTexture (the macOS PictureHost, whose NATIVE mode is WI-1.463) render on it; a host's shared device or
-    // GL context does not.
+    // and MetalTexture (the macOS PictureHost, whose NATIVE mode is WI-1.463) render on it; a GL context does not.
+    // SPEC-ASSUMPTION(#1129): a Kind::VulkanSurface target (the Linux PictureHost, WI-4.450) also presents from the
+    // host's shared device (VulkanSharedDevice), whose instance is the one the host created the surface on (§10.4.2).
     const DisplayTarget::Interop own = offscreen_.interop();
-    if (vk_ == nullptr || (own != DisplayTarget::Interop::None && own != DisplayTarget::Interop::MetalTexture)) {
-      fail("retarget", "a NATIVE target needs a surface on its own Vulkan device (Interop::None or MetalTexture)");
+    const bool own_device =
+        vk_ != nullptr && (own == DisplayTarget::Interop::None || own == DisplayTarget::Interop::MetalTexture);
+    const bool shared_device = own == DisplayTarget::Interop::VulkanSharedDevice &&
+                               target.kind == DisplayTarget::Kind::VulkanSurface && offscreen_.vulkan() != nullptr;
+    if (!own_device && !shared_device) {
+      fail("retarget",
+           "a NATIVE target needs a surface on its own Vulkan device (Interop::None or MetalTexture), or a "
+           "Kind::VulkanSurface target on the host's shared device (VulkanSharedDevice)");
       return;
     }
     std::string why;
-    std::unique_ptr<detail::NativeOutput> output = provider.create(target, why);
+    std::unique_ptr<detail::NativeOutput> output = make_native_output(target, why);
     if (output == nullptr) {
       fail("retarget", why);
       return;
     }
-    VkSurfaceKHR surf = output->create_surface(vk_->instance, vk_->get_proc_addr, why);
+    VkSurfaceKHR surf = output->create_surface(instance_, gipa_, why);
     if (surf == VK_NULL_HANDLE) {
       fail("retarget", why);
+      return;
+    }
+    if (!can_present(surf)) {
+      if (output->owns_surface()) {
+        destroy_vk_surface(surf);
+      }
+      fail("retarget", "the Vulkan device's graphics queue family cannot present to the target's surface");
       return;
     }
     // The offscreen output texture stays allocated until the next OffscreenTexture target re-creates it.
@@ -365,15 +418,12 @@ class VideoSurfaceImpl final : public VideoSurface {
     if (overlay_gpu_ == nullptr) {
       return;
     }
-    std::string err;
-    if (!overlay_gpu_->upload(overlays_.get(), err)) {
-      error_ = "RND-0002 renderer init failed: overlays: " + err;
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-      (void)std::fprintf(stderr, "[%s] %s\n", prefix_.c_str(), error_.c_str());
-    }
+    overlay_gpu_->upload(overlays_.get());
+    report_overlay_passes();
   }
 
   void render(const ViewState& view) override {
+    last_view_ = view;  // export_png(..., nullptr) exports with the view of the last render (§10.8)
     if (native_ != nullptr) {
       render_native(view);
       return;
@@ -383,7 +433,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       return;
     }
     offscreen_.begin_frame();  // the host hands the texture back (§10.2.2 sync rules)
-    pl_tex_clear_ex(gpu_, tex, background(view));
+    clear_background(texture_frame(tex), view);
     measurer_.begin_render();
     if (slot_a_.valid) {
       struct pl_frame target = {};
@@ -488,7 +538,10 @@ class VideoSurfaceImpl final : public VideoSurface {
     return m;
   }
 
-  bool export_png(const char* path, ExportKind kind, const ViewState* /*view_or_null*/) override {
+  // §10.8. A null view stands for the ViewState of the last render() (the default ViewState
+  // before the first one).
+  bool export_png(const char* path, ExportKind kind, const ViewState* view_or_null) override {
+    const ViewState& view = view_or_null != nullptr ? *view_or_null : last_view_;
     switch (kind) {
       case ExportKind::ScopeWaveformPng:
         return export_scope(path, detail::ScopeKind::Waveform);
@@ -498,10 +551,11 @@ class VideoSurfaceImpl final : public VideoSurface {
         return export_scope(path, detail::ScopeKind::CieXy);
       case ExportKind::HdrPng16:
       case ExportKind::SdrPng8:
+        return export_picture(path, kind, view);
       case ExportKind::ViewPng8:
-        break;
+        return export_view(path, view);
     }
-    error_ = "export_png is not implemented yet for this kind (chapter 10 §10.8, WI-1.412)";
+    error_ = "export_png: unknown ExportKind";
     return false;
   }
 
@@ -519,6 +573,25 @@ class VideoSurfaceImpl final : public VideoSurface {
 
   [[nodiscard]] DisplayTarget::OutputEncoding active_encoding() const override { return active_; }
   [[nodiscard]] const char* last_error() const override { return error_.c_str(); }
+
+  // SPEC-ASSUMPTION(#1530): the pass groups and the measurements this GPU cannot run. Neither is an error.
+  [[nodiscard]] RendererCaps caps() const override {
+    RendererCaps caps;
+    caps.unavailable_overlay_passes = overlay_gpu_ != nullptr ? overlay_gpu_->unavailable() : 0;
+    caps.measurements_available = measurer_.available();
+    return caps;
+  }
+  [[nodiscard]] const char* overlay_pass_error(OverlayPass pass) const override {
+    return overlay_gpu_ != nullptr ? overlay_gpu_->reason(pass).c_str() : "";
+  }
+  [[nodiscard]] const char* measurements_error() const override { return measurer_.unavailable_reason().c_str(); }
+  // Test hook (WI-A.408a AT3): `pass` fails as if the GPU could not run it.
+  void force_overlay_pass_failure(OverlayPass pass, const std::string& reason) {
+    if (overlay_gpu_ != nullptr) {
+      overlay_gpu_->fail(pass, reason);
+      report_overlay_passes();
+    }
+  }
 
   bool chroma_shift(float& sx, float& sy) const {
     if (!slot_a_.valid || slot_a_.frame.num_planes < 3) {
@@ -566,15 +639,37 @@ class VideoSurfaceImpl final : public VideoSurface {
   }
 
  private:
-  // background_rgba is 0xRRGGBBAA in the output encoding (straight alpha).
-  static union pl_clear_color background(const ViewState& view) {
+  // background_rgba is 0xRRGGBBAA, sRGB relative to SDR white with straight alpha, converted to the active output
+  // encoding (§10.2.3, WI-1.472b: on HDR outputs a grey keeps its luminance relative to SDR white).
+  [[nodiscard]] union pl_clear_color background(const ViewState& view) const {
     union pl_clear_color color = {};
     const uint32_t bg = view.background_rgba;
-    color.f[0] = static_cast<float>((bg >> 24U) & 0xFFU) / 255.0F;
-    color.f[1] = static_cast<float>((bg >> 16U) & 0xFFU) / 255.0F;
-    color.f[2] = static_cast<float>((bg >> 8U) & 0xFFU) / 255.0F;
-    color.f[3] = static_cast<float>(bg & 0xFFU) / 255.0F;
+    const std::array<uint32_t, 3> shifts{24U, 16U, 8U};
+    for (size_t i = 0; i < 3; ++i) {
+      const float srgb = static_cast<float>((bg >> shifts.at(i)) & 0xFFU) / 255.0F;
+      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access,cppcoreguidelines-pro-bounds-constant-array-index)
+      color.f[i] = detail::background_in_encoding(srgb, active_, target_.sdr_white_nits);
+    }
+    color.f[3] = static_cast<float>(bg & 0xFFU) / 255.0F;  // NOLINT(cppcoreguidelines-pro-type-union-access)
     return color;
+  }
+
+  // Clears `frame` (one RGBA plane: the offscreen texture, an export texture or a swapchain image) to the
+  // background of `view`: background_rgba, or the FR-GUI-025 checkerboard (WI-1.472b).
+  void clear_background(const struct pl_frame& frame, const ViewState& view) const {
+    if (!view.background_checkerboard) {
+      pl_tex_clear_ex(gpu_, frame.planes[0].texture, background(view));
+      return;
+    }
+    const float dark = detail::background_in_encoding(detail::kCheckerDarkSrgb, active_, target_.sdr_white_nits);
+    const float light = detail::background_in_encoding(detail::kCheckerLightSrgb, active_, target_.sdr_white_nits);
+    const float tiles[2][3] = {{dark, dark, dark}, {light, light, light}};  // NOLINT(modernize-avoid-c-arrays)
+    // libplacebo's tile_size is the period of two squares (renderer.c: fract(xy / tile_size) < 0.5), so one square
+    // of kCheckerTileDp x DPR device pixels needs twice that.
+    const float square = static_cast<float>(detail::kCheckerTileDp) * std::max(1.0F, target_.device_pixel_ratio);
+    const int period = std::max(2, 2 * static_cast<int>(std::lround(square)));
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-array-to-pointer-decay): the C API takes const float[2][3]
+    pl_frame_clear_tiles(gpu_, &frame, tiles, period);
   }
 
   int64_t now_ms() const {
@@ -583,6 +678,18 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
+  }
+
+  // RND-0080 once per surface and pass group, as each first becomes unavailable.
+  void report_overlay_passes() {
+    const uint32_t fresh = overlay_gpu_ != nullptr ? overlay_gpu_->take_unreported() : 0;
+    for (uint32_t i = 0; i < kOverlayPassCount; ++i) {
+      const auto pass = static_cast<OverlayPass>(1U << i);
+      if ((fresh & static_cast<uint32_t>(pass)) != 0) {
+        log_lines({std::string("RND-0080 overlay pass ") + overlay_pass_name(pass) +
+                   " unavailable: " + overlay_gpu_->reason(pass)});
+      }
+    }
   }
 
   void log_lines(const std::vector<std::string>& lines) const {
@@ -680,22 +787,35 @@ class VideoSurfaceImpl final : public VideoSurface {
     // WI-2.431: the overlay layer, composited by libplacebo after the picture (§10.5, §10.5.6 step 1). It describes
     // slot A in the full viewport: drawn only where A is (Single, Flicker's A phase; SPEC-ASSUMPTION(#478)).
     // WI-1.409: the 1-px sample grid of R-ZOOM-4 goes first, under the overlay layer.
+    // WI-2.433: the slot's planes feed the sample-value text (R-ZOOM-3).
     std::array<struct pl_overlay, 2> overlays = {};
     int num_overlays = 0;
-    std::string overlay_err;
-    if (with_overlays) {
-      if (sample_grid_.draw(gpu_, view, target_.width, target_.height, src_full, unclipped, overlays.at(0),
-                            overlay_err)) {
-        ++num_overlays;
-      }
-      if (overlay_gpu_ != nullptr && overlay_err.empty() &&
-          overlay_gpu_->draw(view, target_.width, target_.height, target_.device_pixel_ratio, unclipped,
-                             overlays.at(static_cast<size_t>(num_overlays)), overlay_err)) {
-        ++num_overlays;
-      }
+    detail::SamplePlanes planes;
+    planes.tex = slot.tex;
+    planes.width = static_cast<int>(slot.coded_width);
+    planes.height = static_cast<int>(slot.coded_height);
+    planes.sub_x = slot.chroma_format == 1 || slot.chroma_format == 2 ? 2 : 1;
+    planes.sub_y = slot.chroma_format == 1 ? 2 : 1;
+    planes.bit_depth = slot.bit_depth;
+    if (slot.chroma_format == 0) {
+      planes.tex[1] = planes.tex[2] = nullptr;  // a 4:2:0 picture uploaded earlier may have left its textures
     }
-    if (!overlay_err.empty()) {
-      error_ = "RND-0002 renderer init failed: overlays: " + overlay_err;
+    if (with_overlays && overlay_gpu_ != nullptr) {
+      // SPEC-ASSUMPTION(#1530): a pass that fails is reported once and skipped; the picture and the others still draw.
+      std::string grid_err;
+      if ((overlay_gpu_->unavailable() & static_cast<uint32_t>(OverlayPass::Misc)) == 0) {
+        if (sample_grid_.draw(gpu_, view, target_.width, target_.height, src_full, unclipped, overlays.at(0),
+                              grid_err)) {
+          ++num_overlays;
+        } else if (!grid_err.empty()) {
+          overlay_gpu_->fail(OverlayPass::Misc, grid_err);
+        }
+      }
+      if (overlay_gpu_->draw(view, target_.width, target_.height, target_.device_pixel_ratio, unclipped, &planes,
+                             overlays.at(static_cast<size_t>(num_overlays)))) {
+        ++num_overlays;
+      }
+      report_overlay_passes();
     }
     if (num_overlays > 0) {
       target.overlays = overlays.data();
@@ -839,6 +959,163 @@ class VideoSurfaceImpl final : public VideoSurface {
     return true;
   }
 
+  // ExportKind::HdrPng16 and SdrPng8 (§10.8, WI-1.412): picture A alone (no overlays, no compare view) at its native
+  // resolution with the crop applied, rendered offscreen into a texture of its own (the output texture and the host's
+  // view are untouched) and written with lodepng. HdrPng16 of a PQ/HLG source keeps the source's transfer and HDR
+  // metadata (no tone mapping, no dither; cICP 9,16|18,0,1 plus mDCV/cLLi from the source); SdrPng8 tone- and
+  // gamut-maps with `view` (peak detection off, as for every offscreen render, so the bytes are reproducible).
+  bool export_picture(const char* path, ExportKind kind, const ViewState& view) {
+    if (!slot_a_.valid) {
+      error_ = "export_png: no picture in slot A";
+      return false;
+    }
+    const pl_rect2df src = detail::source_rect(slot_a_, true);
+    const auto w = static_cast<int>(std::lround(src.x1 - src.x0));
+    const auto h = static_cast<int>(std::lround(src.y1 - src.y0));
+    if (w <= 0 || h <= 0) {
+      error_ = "export_png: the picture's crop window is empty";
+      return false;
+    }
+    const detail::ExportTarget et = detail::export_target(kind, slot_a_.frame.color);
+    pl_tex tex = export_texture(w, h, et.bit_depth == 16 ? "rgba16" : "rgba8");
+    if (tex == nullptr) {
+      return false;
+    }
+    union pl_clear_color black = {};
+    black.f[3] = 1.0F;
+    pl_tex_clear_ex(gpu_, tex, black);
+
+    struct pl_frame image = slot_a_.frame;
+    image.crop = src;
+    struct pl_frame target = texture_frame(tex);
+    target.color = et.color;
+    target.crop = pl_rect2df{0.0F, 0.0F, static_cast<float>(w), static_cast<float>(h)};
+    ViewState v = view;
+    v.zoom = 1.0;  // native resolution: 1:1, so neither the upscaler nor the downscaler runs
+    if (kind == ExportKind::HdrPng16) {
+      v.dither = false;
+      v.target_peak_override = 0.0F;
+      if (et.hdr_pass) {
+        v.tone_map = ToneMap::None;
+      }
+    }
+    // The encoding only selects the colour depth and the dither rule here; 16-bit exports set their depth below.
+    params_.build(v, et.bit_depth == 16 ? DisplayTarget::OutputEncoding::Pq10 : DisplayTarget::OutputEncoding::Srgb8,
+                  true, image.color, target);
+    target.repr.bits.color_depth = et.bit_depth;
+    if (et.hdr_pass) {
+      target.color.hdr = et.color.hdr;  // the source's own metadata: an identity mapping, not a tone curve
+    }
+    bool ok = pl_render_image(renderer_, &image, &target, &params_.params());
+    std::vector<uint8_t> texels;
+    ok = ok && download_texture(tex, texels);
+    pl_tex_destroy(gpu_, &tex);
+    if (!ok) {
+      error_ = "export_png: the offscreen render or its readback failed";
+      return false;
+    }
+    detail::PngImage png;
+    static_cast<void>(detail::pack_samples(texels, et.bit_depth == 16 ? 8 : 4, w, h, 3, png));
+    png.has_cicp = true;
+    png.cicp = et.cicp;
+    if (et.hdr_pass) {
+      png.hdr = detail::hdr_chunks(slot_a_.frame.color.hdr);
+    }
+    return write_png(path, png);
+  }
+
+  // ExportKind::ViewPng8 (§10.8, WI-1.412): the viewport as displayed (zoom, pan, overlays, compare view, analysis
+  // views) rendered once more in the EMBEDDED Srgb8 encoding into an RGBA8 texture of the target's size. The PNG keeps
+  // the alpha channel when the background (or anything drawn) is not opaque, so an overlay-only export over
+  // background_rgba = 0x00000000 is transparent. Colour type 6 only then, otherwise 2 (§10.8).
+  bool export_view(const char* path, const ViewState& view) {
+    pl_tex tex = export_texture(target_.width, target_.height, "rgba8");
+    if (tex == nullptr) {
+      return false;
+    }
+    const DisplayTarget::OutputEncoding displayed = active_;
+    active_ = DisplayTarget::OutputEncoding::Srgb8;  // texture_frame() and draw_*() read it
+    offscreen_.begin_frame();  // analysis-view and scope textures held by the host come back for the passes
+    clear_background(texture_frame(tex), view);
+    if (slot_a_.valid) {
+      struct pl_frame target = texture_frame(tex);
+      draw_picture(view, target, true);
+    }
+    std::vector<uint8_t> texels;
+    const bool ok = download_texture(tex, texels);
+    offscreen_.end_frame();
+    active_ = displayed;
+    pl_tex_destroy(gpu_, &tex);
+    if (!ok) {
+      error_ = "export_png: the offscreen render or its readback failed";
+      return false;
+    }
+    detail::PngImage png;
+    static_cast<void>(
+        detail::pack_samples(texels, 4, target_.width, target_.height, detail::has_transparency(texels) ? 4 : 3, png));
+    return write_png(path, png);
+  }
+
+  // A renderable, host-readable export texture of w x h (§10.8); nullptr with error_ set when the GPU has no such
+  // format.
+  pl_tex export_texture(int w, int h, const char* format) {
+    pl_fmt fmt = pl_find_named_fmt(gpu_, format);
+    const auto needed =
+        static_cast<enum pl_fmt_caps>(PL_FMT_CAP_RENDERABLE | PL_FMT_CAP_HOST_READABLE | PL_FMT_CAP_BLITTABLE);
+    if (fmt == nullptr || (fmt->caps & needed) != needed) {
+      error_ = std::string("export_png: no renderable, host-readable ") + format + " texture on this GPU";
+      return nullptr;
+    }
+    struct pl_tex_params tp = {};
+    tp.w = w;
+    tp.h = h;
+    tp.format = fmt;
+    tp.renderable = true;
+    tp.host_readable = true;
+    tp.blit_dst = true;
+    pl_tex tex = pl_tex_create(gpu_, &tp);
+    if (tex == nullptr) {
+      error_ = std::string("export_png: cannot create a ") + std::to_string(w) + "x" + std::to_string(h) + " " +
+               format + " texture";
+    }
+    return tex;
+  }
+
+  // Downloads a whole texture (tightly packed rows) through an explicit host-readable buffer, as read_scope() does.
+  bool download_texture(pl_tex tex, std::vector<uint8_t>& bytes) {
+    const size_t row = static_cast<size_t>(tex->params.w) * tex->params.format->texel_size;
+    bytes.assign(row * static_cast<size_t>(tex->params.h), 0);
+    struct pl_buf_params bp = {};
+    bp.size = bytes.size();
+    bp.host_readable = true;
+    pl_buf buf = pl_buf_create(gpu_, &bp);
+    if (buf == nullptr) {
+      return false;
+    }
+    struct pl_tex_transfer_params tp = {};
+    tp.tex = tex;
+    tp.row_pitch = row;
+    tp.buf = buf;
+    const bool ok = pl_tex_download(gpu_, &tp) && pl_buf_read(gpu_, buf, 0, bytes.data(), bp.size);
+    pl_buf_destroy(gpu_, &buf);
+    return ok;
+  }
+
+  bool write_png(const char* path, const detail::PngImage& image) {
+    std::vector<uint8_t> bytes;
+    std::string why;
+    if (!detail::encode_png(image, bytes, why)) {
+      error_ = "export_png: PNG encode failed: " + why;
+      return false;
+    }
+    if (!detail::write_file(path, bytes)) {
+      error_ = std::string("export_png: cannot write ") + (path != nullptr ? path : "(null)");
+      return false;
+    }
+    error_.clear();
+    return true;
+  }
+
   // Between offscreen_.begin_frame() and end_frame().
   bool read_scope(detail::ScopeKind kind, std::vector<uint16_t>& texels, int& width, int& height) {
     pl_tex tex = measurer_.scope_tex(kind);
@@ -874,6 +1151,11 @@ class VideoSurfaceImpl final : public VideoSurface {
       updated.headroom = polled;
       retarget(updated);
     }
+    if (check_hint_ || extent_drifted()) {
+      // pl_swapchain_start_frame() recreates the swapchain after a hint that picks another surface format, and after
+      // MoltenVK reported VK_SUBOPTIMAL_KHR because the window's size moved ahead of resize() (a window-edge drag).
+      wait_presents();
+    }
     struct pl_swapchain_frame frame = {};
     if (sw_ == nullptr || !pl_swapchain_start_frame(sw_, &frame)) {
       return;  // no swapchain, or no image now (window hidden or minimised); not an error
@@ -892,7 +1174,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     pl_frame_from_swapchain(&target, &frame);
     target.color = detail::native_target_color(target_, active_);
     if (frame.fbo->params.blit_dst) {
-      pl_tex_clear_ex(gpu_, frame.fbo, background(view));
+      clear_background(target, view);
     }
     measurer_.begin_render();
     if (slot_a_.valid) {
@@ -909,6 +1191,33 @@ class VideoSurfaceImpl final : public VideoSurface {
       return;
     }
     pl_swapchain_swap_buffers(sw_);
+    presented_ = true;
+  }
+
+  // Before libplacebo retires a swapchain that has presented (#1560). pl_swapchain_resize() and a recreating
+  // pl_swapchain_start_frame() hand the old VkSwapchainKHR to vk_dev_callback(), which destroys it once libplacebo's
+  // own submissions have completed. On MoltenVK a present is a separate MTLCommandBuffer that libplacebo does not
+  // track. Its scheduled handler (presentCAMetalDrawable -> addPresentedHandler) runs later on Metal's notification
+  // queue, and MVKPresentableSwapchainImage::beginPresentation dereferences _swapchain unchecked (MoltenVK 1.2.11
+  // MVKImage.mm), which destroying the swapchain has set to null: the SIGSEGV in IOGPU's dispatch thread.
+  // wait_device_idle() returns only after every earlier buffer's handlers have run (see there). Skipped when nothing
+  // was presented since the last wait, so a hidden window or a burst of resizes within one frame waits at most once.
+  void wait_presents() {
+    if (sw_ != nullptr && presented_) {
+      const auto start = std::chrono::steady_clock::now();
+      wait_device_idle();
+      if (std::vector<double>* log = detail::present_wait_log(); log != nullptr) {
+        log->push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+      }
+    }
+    presented_ = false;
+  }
+
+  // Whether the platform's natural extent of the NATIVE target differs from the size last configured (#1560).
+  [[nodiscard]] bool extent_drifted() const {
+    int w = 0;
+    int h = 0;
+    return native_ != nullptr && native_->natural_extent(w, h) && (w != target_.width || h != target_.height);
   }
 
   // (Re)creates the swapchain on surf_ for target_: picks the encoding from the surface's formats, lets libplacebo see
@@ -918,6 +1227,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       wait_device_idle();
       pl_swapchain_destroy(&sw_);
     }
+    presented_ = false;
     const detail::NativeChoice choice = detail::choose_native_encoding(target_, surface_formats());
     active_ = choice.encoding;
     if (choice.no_hdr_format) {
@@ -931,7 +1241,7 @@ class VideoSurfaceImpl final : public VideoSurface {
     sp.surface = surf_;
     sp.present_mode = VK_PRESENT_MODE_FIFO_KHR;  // §10.4.1
     sp.disable_10bit_sdr = true;                 // Srgb8 is an 8-bit target (§10.3.2)
-    sw_ = pl_vulkan_create_swapchain(vk_, &sp);
+    sw_ = pl_vulkan_create_swapchain(offscreen_.vulkan(), &sp);
     if (sw_ == nullptr) {
       close_native();
       return fail("swapchain", "pl_vulkan_create_swapchain failed");
@@ -958,6 +1268,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   // Not an error when it fails: libplacebo cannot size a swapchain on a 0x0 extent (hidden window, layer not laid out)
   // and creates it at the first pl_swapchain_start_frame() with an extent; render() draws nothing until then.
   bool resize_swapchain() {
+    wait_presents();  // a new extent recreates the swapchain at once (#1560)
     native_->configure(active_, target_.width, target_.height);
     int w = target_.width;
     int h = target_.height;
@@ -968,14 +1279,19 @@ class VideoSurfaceImpl final : public VideoSurface {
   [[nodiscard]] std::vector<VkSurfaceFormatKHR> surface_formats() const {
     std::vector<VkSurfaceFormatKHR> formats;
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
+    const pl_vulkan vk = offscreen_.vulkan();
+    if (vk == nullptr || gipa_ == nullptr) {
+      return formats;
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
     const auto get_formats = reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceFormatsKHR>(  // unfiltered: the loader's
-        inst_->get_proc_addr(inst_->instance, "vkGetPhysicalDeviceSurfaceFormatsKHR"));
+        gipa_(instance_, "vkGetPhysicalDeviceSurfaceFormatsKHR"));
     uint32_t n = 0;
-    if (get_formats == nullptr || get_formats(vk_->phys_device, surf_, &n, nullptr) != VK_SUCCESS) {
+    if (get_formats == nullptr || get_formats(vk->phys_device, surf_, &n, nullptr) != VK_SUCCESS) {
       return formats;
     }
     formats.resize(n);
-    if (get_formats(vk_->phys_device, surf_, &n, formats.data()) != VK_SUCCESS) {
+    if (get_formats(vk->phys_device, surf_, &n, formats.data()) != VK_SUCCESS) {
       formats.clear();
     }
     formats.resize(n);
@@ -983,15 +1299,42 @@ class VideoSurfaceImpl final : public VideoSurface {
   }
 
   void destroy_vk_surface(VkSurfaceKHR surf) const {
-    if (surf == VK_NULL_HANDLE || inst_ == nullptr) {
+    if (surf == VK_NULL_HANDLE || gipa_ == nullptr) {
       return;
     }
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
-    const auto destroy_surface =
-        reinterpret_cast<PFN_vkDestroySurfaceKHR>(inst_->get_proc_addr(inst_->instance, "vkDestroySurfaceKHR"));
+    const auto destroy_surface = reinterpret_cast<PFN_vkDestroySurfaceKHR>(gipa_(instance_, "vkDestroySurfaceKHR"));
     if (destroy_surface != nullptr) {
-      destroy_surface(inst_->instance, surf, nullptr);
+      destroy_surface(instance_, surf, nullptr);
     }
+  }
+
+  // Kind::VulkanSurface on every platform (linux_vulkan_surface.cpp), the other kinds through the platform's provider.
+  static bool native_kind_available(const DisplayTarget& target) {
+    return target.kind == DisplayTarget::Kind::VulkanSurface || detail::native_provider().create != nullptr;
+  }
+
+  static std::unique_ptr<detail::NativeOutput> make_native_output(const DisplayTarget& target, std::string& why) {
+    if (target.kind == DisplayTarget::Kind::VulkanSurface) {
+      return detail::create_vulkan_surface_output(target, why);
+    }
+    return detail::native_provider().create(target, why);
+  }
+
+  // Whether the presenting device's graphics queue family (libplacebo presents on it) supports `surf`. A device made
+  // for a surface (pl_vulkan_params.surface) always does; a device created earlier or the host's may not.
+  [[nodiscard]] bool can_present(VkSurfaceKHR surf) const {
+    const pl_vulkan vk = offscreen_.vulkan();
+    if (vk == nullptr || gipa_ == nullptr) {
+      return false;
+    }
+    // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast): Vulkan's generic PFN_vkVoidFunction
+    const auto get_support = reinterpret_cast<PFN_vkGetPhysicalDeviceSurfaceSupportKHR>(
+        gipa_(instance_, "vkGetPhysicalDeviceSurfaceSupportKHR"));
+    VkBool32 supported = VK_FALSE;
+    return get_support != nullptr &&
+           get_support(vk->phys_device, vk->queue_graphics.index, surf, &supported) == VK_SUCCESS &&
+           supported == VK_TRUE;
   }
 
   // Destroys the swapchain, its surface and the platform object (the device stays).
@@ -1001,7 +1344,9 @@ class VideoSurfaceImpl final : public VideoSurface {
       pl_swapchain_destroy(&sw_);
     }
     detail::set_surface_format_filter(surf_, {});
-    destroy_vk_surface(surf_);
+    if (native_ != nullptr && native_->owns_surface()) {
+      destroy_vk_surface(surf_);
+    }
     surf_ = VK_NULL_HANDLE;
     native_.reset();
   }
@@ -1134,6 +1479,8 @@ class VideoSurfaceImpl final : public VideoSurface {
     wait_device_idle();
     pl_vulkan_destroy(&vk_);
     pl_vk_inst_destroy(&inst_);
+    instance_ = VK_NULL_HANDLE;
+    gipa_ = nullptr;
     pl_log_destroy(&log_);
   }
 
@@ -1142,6 +1489,10 @@ class VideoSurfaceImpl final : public VideoSurface {
   pl_log log_ = nullptr;
   pl_vk_inst inst_ = nullptr;
   pl_vulkan vk_ = nullptr;  // own Vulkan device (Interop::None, MetalTexture)
+  // The instance of the device that presents NATIVE targets, and its unfiltered vkGetInstanceProcAddr: inst_'s, the
+  // host's of a Kind::VulkanSurface init() target, or the VulkanSharedDevice host's. Not owned (inst_ is).
+  VkInstance instance_ = VK_NULL_HANDLE;
+  PFN_vkGetInstanceProcAddr gipa_ = nullptr;
   // The output texture and the §10.2.2 interop. mutable: the const CPU download takes a texture held by the host back
   // for the read (begin_frame/end_frame).
   mutable detail::OffscreenGpu offscreen_;
@@ -1168,9 +1519,9 @@ class VideoSurfaceImpl final : public VideoSurface {
   std::unique_ptr<detail::OverlayLayerGpu> overlay_gpu_;  // GPU side of overlays_ (WI-2.431)
   detail::SampleGridLayer sample_grid_;                   // WI-1.409
   detail::Measurer measurer_;                             // §10.7 (WI-4.452)
-  ViewState last_view_;                                   // the last render()'s view, for pick()
-  bool picked_view_ = false;                              // a render() has run
-  mutable detail::SampleWindows windows_a_;               // probe code-value windows of slots A and B (§10.5.7)
+  ViewState last_view_;                      // the last render()'s view, for pick() and export_png(..., nullptr)
+  bool picked_view_ = false;                 // a render() has run
+  mutable detail::SampleWindows windows_a_;  // probe code-value windows of slots A and B (§10.5.7)
   mutable detail::SampleWindows windows_b_;
   // NATIVE targets (WI-1.406): the platform object, its surface and libplacebo's swapchain on it.
   std::unique_ptr<detail::NativeOutput> native_;
@@ -1181,6 +1532,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   struct pl_color_space base_hint_ = {};
   struct pl_color_space hinted_ = {};
   bool check_hint_ = false;
+  bool presented_ = false;  // a frame was presented on sw_ since the last wait_presents() (#1560)
 };
 
 }  // namespace
@@ -1233,6 +1585,15 @@ bool hold_readbacks(VideoSurface& surface, bool hold) {
 bool download_scope(VideoSurface& surface, ScopeKind kind, std::vector<uint16_t>& rgba16hf, int& width, int& height) {
   auto* impl = dynamic_cast<VideoSurfaceImpl*>(&surface);
   return impl != nullptr && impl->download_scope(kind, rgba16hf, width, height);
+}
+
+bool force_overlay_pass_failure(VideoSurface& surface, OverlayPass pass, const std::string& reason) {
+  auto* impl = dynamic_cast<VideoSurfaceImpl*>(&surface);
+  if (impl == nullptr) {
+    return false;
+  }
+  impl->force_overlay_pass_failure(pass, reason);
+  return true;
 }
 
 bool wait_id_readback(VideoSurface& surface, uint64_t timeout_ns) {

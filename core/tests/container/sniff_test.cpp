@@ -244,7 +244,15 @@ TEST_CASE("ovt_container_open_format argument rules", "[container][open][fast]")
   CHECK(ovt_container_open_format(&handle, "nonsense", nullptr, nullptr, &c) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_open_format(&handle, "raw", nullptr, nullptr, &c) == OVT_E_INVALID_ARG);
   CHECK(ovt_container_open_format(&handle, "mkv", nullptr, nullptr, &c) == OVT_E_INVALID_ARG);
-  CHECK(ovt_container_open_format(&handle, "ebml", nullptr, nullptr, &c) == OVT_E_UNSUPPORTED);
+  CHECK(ovt_container_open_format(&handle, "hls", nullptr, nullptr, &c) == OVT_E_UNSUPPORTED);  // no reader
+  // WI-4.202e: "ebml" needs Matroska bytes; junk is not that format.
+  CHECK(ovt_container_open_format(&handle, "ebml", nullptr, nullptr, &c) == OVT_E_CORRUPT);
+  const std::string mkv_path = std::string(OVT_TEST_SOURCE_DIR) + "/core/tests/data/container_stream/h264.mkv";
+  ovt_File mkv_handle{ovt::io::RandomAccessFile::open(mkv_path)};
+  REQUIRE(ovt_container_open_format(&mkv_handle, "ebml", nullptr, nullptr, &c) == OVT_OK);
+  CHECK(std::string(ovt_container_format(c)) == "ebml");
+  CHECK(ovt_container_track_count(c) == 1);
+  ovt_container_close(c);
   CHECK(ovt_container_open_format(nullptr, "isobmff", nullptr, nullptr, &c) == OVT_E_INVALID_ARG);
   REQUIRE(ovt_container_open_format(&handle, "raw", "16x16:yuv420p", nullptr, &c) == OVT_OK);
   CHECK(std::string(ovt_container_format(c)) == "raw");

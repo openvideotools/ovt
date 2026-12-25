@@ -21,6 +21,7 @@
 
 #include "overlay/arrow_instances.h"
 #include "overlay/heatmap_source.h"
+#include "overlay/label_text.h"
 #include "overlay/overlay_set_impl.h"
 #include "ovt/render/overlay_set.h"
 
@@ -38,6 +39,23 @@ constexpr uint32_t kGridLayers =
 
 bool contains(std::string_view hay, std::string_view needle) {
   return hay.find(needle) != std::string_view::npos;
+}
+
+detail::LabelCodec label_codec(const ovt::fb::FrameAnalysis& fa, bool av1) {
+  if (av1) {
+    return detail::LabelCodec::Av1;
+  }
+  if (fa.blocks() != nullptr) {
+    for (const ovt::fb::Block* b : *fa.blocks()) {
+      if (b->ext_type() != nullptr && contains(b->ext_type()->string_view(), "Avc")) {
+        return detail::LabelCodec::H264;
+      }
+      if (b->ext_type() != nullptr && contains(b->ext_type()->string_view(), "Hevc")) {
+        return detail::LabelCodec::H265;
+      }
+    }
+  }
+  return detail::LabelCodec::Unknown;
 }
 
 bool is_av1_frame(const ovt::fb::FrameAnalysis& fa) {
@@ -163,17 +181,23 @@ std::array<int32_t, 4> rect_edges(const ovt::fb::Rect* r) {
 
 // WI-2.436: block and MV rects for the selection outline (pass 10), indexed like FrameAnalysis.blocks / mvs.
 void build_selection_rects(const ovt::fb::FrameAnalysis& fa, OverlaySet& set) {
+  // A dense 4K frame has over a million of these tables (bench_overlay_build, WI-2.438): the conversion is spread over
+  // the worker threads, each writing its own range of the pre-sized vector, so the result does not depend on the split.
   if (const auto* blocks = fa.blocks(); blocks != nullptr) {
-    set.block_rects.reserve(blocks->size());
-    for (const auto* b : *blocks) {
-      set.block_rects.push_back(rect_edges(b->rect()));
-    }
+    set.block_rects.resize(blocks->size());
+    detail::parallel_ranges(blocks->size(), kChunks, [&](size_t begin, size_t end) {
+      for (size_t i = begin; i < end; ++i) {
+        set.block_rects[i] = rect_edges(blocks->Get(static_cast<flatbuffers::uoffset_t>(i))->rect());
+      }
+    });
   }
   if (const auto* mvs = fa.mvs(); mvs != nullptr) {
-    set.mv_rects.reserve(mvs->size());
-    for (const auto* m : *mvs) {
-      set.mv_rects.push_back(rect_edges(m->rect()));
-    }
+    set.mv_rects.resize(mvs->size());
+    detail::parallel_ranges(mvs->size(), kChunks, [&](size_t begin, size_t end) {
+      for (size_t i = begin; i < end; ++i) {
+        set.mv_rects[i] = rect_edges(mvs->Get(static_cast<flatbuffers::uoffset_t>(i))->rect());
+      }
+    });
   }
 }
 
@@ -287,6 +311,8 @@ void build_grid_tree(const ovt::fb::FrameAnalysis* fa, OverlaySet& set) {
   }
   std::vector<bool> taken(blocks->size(), false);
   std::vector<uint32_t> source;  // FrameAnalysis block id of grid_nodes[i]
+  source.reserve(blocks->size());
+  set.grid_nodes.reserve(blocks->size());
   taken[0] = true;
   source.push_back(0);
   set.grid_nodes.push_back({0, 0, set.picture_w, set.picture_h, 0, 0, GridLevel::None});
@@ -309,6 +335,13 @@ void build_grid_tree(const ovt::fb::FrameAnalysis* fa, OverlaySet& set) {
       set.grid_nodes.push_back(node);
       ++set.grid_nodes[n].child_count;
     }
+  }
+}
+
+// Block label strings (WI-2.433, §10.5.5) when the Labels layer is on and the CellGrid sized the set.
+void maybe_build_block_labels(const ovt::fb::FrameAnalysis& fa, const OverlayConfig& cfg, OverlaySet& set) {
+  if ((cfg.layers & static_cast<uint32_t>(OverlayLayer::Labels)) != 0 && set.cells_w > 0) {
+    detail::build_block_labels(fa, cfg.label, label_codec(fa, is_av1_frame(fa)), set);
   }
 }
 
@@ -367,6 +400,7 @@ std::unique_ptr<OverlaySet> build_overlay_set(const ovt::fb::FrameAnalysis* fa, 
   }
   // WI-2.434: MV arrow and intra stroke instances (MotionVector list and CellGrid.intra_mode_y).
   detail::build_arrow_instances(*fa, cfg, set->arrows, set->diagnostics);
+  maybe_build_block_labels(*fa, cfg, *set);
   return set;
 }
 

@@ -25,8 +25,8 @@
 
 | Schema file | `root_type` | `file_identifier` | Other root tables and their identifier (passed explicitly to `Finish()`) |
 |---|---|---|---|
-| `ovt_model.fbs` | `FrameAnalysis` | `"OVTA"` | `StreamIndex` → `"OVTI"`, standalone `SyntaxNode` → `"OVTS"`, `CliEnvelope` → `"OVTE"`, `PluginList` → `"OVTP"` (CLI report tables, §6.3 end; chapter 12) |
-| `ovt_container.fbs` | `ContainerRoot` | `"OVTC"` | — (`ContainerTree` is nested in `ContainerRoot.tree`; §6.4) |
+| `ovt_model.fbs` | `FrameAnalysis` | `"OVTA"` | `StreamIndex` → `"OVTI"`, standalone `SyntaxNode` → `"OVTS"`, standalone `FrameInfo` → `"OVTF"` (`ovt frames` records, #1212), `CliEnvelope` → `"OVTE"`, `PluginList` → `"OVTP"`, `DiagnosticList` → `"OVTD"` (CLI report tables, §6.3 end; chapter 12) |
+| `ovt_container.fbs` | `ContainerRoot` | `"OVTC"` | `DiagnosticRegistry` → no identifier (the out-buffer of `ovt_container_list_diagnostics`, chapter 12 §12.3.7; §6.4). `ContainerTree` is nested in `ContainerRoot.tree` (§6.4) |
 | `ovt_metrics.fbs` | `MetricsReport` | `"OVTR"` | `MetricsResult` → `"OVTM"` |
 
 Codec extension tables nested in `Block.ext`, `FrameAnalysis.filter_params` and `FrameInfo.ref_state` are complete FlatBuffers **without** a file identifier; the sibling `*_type` string names the root table. All buffers are written **size-prefixed** (`FinishSizePrefixed`) when stored in the cache or streamed on stdout, and **not** size-prefixed when passed through the C ABI (`ovt_Buffer` carries the size).
@@ -82,7 +82,7 @@ Rules:
 ### 6.2.4 Fields and MBAFF (H.264; HEVC field_seq SEI)
 
 1. **Field pictures** (H.264 `field_pic_flag = 1`; HEVC pictures flagged as fields by `pic_struct` in picture timing SEI or `field_seq_flag`): each coded field is its **own `FrameInfo` and `FrameAnalysis`** with `structure = TopField | BottomField`. `coded_size.h` is the field height (`PicHeightInMbs*16`). All rects, cells and MVs are in **field coordinates**. The two fields of a complementary field pair share one `display_index`; `decode_index` differs. A renderer that shows the interleaved frame maps field row `r` to frame row `2r + parity` (`parity = 0` top, `1` bottom) and multiplies vertical MV components by 2 for display only. The data is **not** pre-converted.
-2. **MBAFF** (`mb_adaptive_frame_field_flag = 1` and `field_pic_flag = 0`): `structure = Mbaff`, coordinates are frame coordinates. Macroblocks come in vertical pairs (16×32). For a **frame MB pair** the two `Block`s have rects `(x, y, 16, 16)` and `(x, y+16, 16, 16)` as usual. For a **field MB pair** (`mb_field_decoding_flag = 1`): the top-field MB `Block` has `rect = (x, y, 16, 32)` and the bottom-field MB `Block` has `rect = (x, y, 16, 32)` too (identical rects), `AvcMb.mb_field_decoding_flag = 1`, `AvcMb.pair_parity = 0/1`. Cells are assigned by *frame* row: cells with `y4 < (y+16)/4` belong to the top MB, the rest to the bottom MB (this is an approximation documented for the renderer; the exact interleave is recoverable from `pair_parity`). Vertical MV components of field MBs are stored **as decoded, in field units ×4** (quarter-field-sample → 1/16 field-sample), with `MotionVector.flags` bit 4 set; the consumer doubles them for frame display. `MotionVector.rect` for a field MB partition is the pair rect sub-divided by partition in field coordinates then stretched ×2 vertically (so a 16×8 field partition covers 16×16 frame rows). Rule V-018 enforces `flags bit4 == 1 ⇔ owning Block has mb_field_decoding_flag = 1 or structure is a field`.
+2. **MBAFF** (`mb_adaptive_frame_field_flag = 1` and `field_pic_flag = 0`): `structure = Mbaff`, coordinates are frame coordinates. Macroblocks come in vertical pairs (16×32). For a **frame MB pair** the two `Block`s have rects `(x, y, 16, 16)` and `(x, y+16, 16, 16)` as usual. For a **field MB pair** (`mb_field_decoding_flag = 1`): the top-field MB `Block` has `rect = (x, y, 16, 32)` and the bottom-field MB `Block` has `rect = (x, y, 16, 32)` too (identical rects), `AvcMb.mb_field_decoding_flag = 1`, `AvcMb.pair_parity = 0/1`. Cells are assigned by *frame* row: cells with `y4 < (y+16)/4` belong to the top MB, the rest to the bottom MB (this is an approximation documented for the renderer; the exact interleave is recoverable from `pair_parity`). Vertical MV components of field MBs are stored **as decoded, in field units ×4** (quarter-field-sample → 1/16 field-sample), with `MotionVector.flags` bit 4 set; the consumer doubles them for frame display. `AvcMb.mb_field_decoding_flag` is 0/1 only in MBAFF frames (`structure = Mbaff`); in field pictures and in frame pictures of PAFF streams it is 255, as the schema comment says (the flag exists only when `MbaffFrameFlag = 1`; #902). `MotionVector.rect` for a field MB partition lies within the cells its MB owns: the partition rect as libavcodec reports it, local to the macroblock's table row, **not** stretched ×2 (so V-015 holds cell by cell; a consumer that wants the exact interleave derives it from `pair_parity` and `flags` bit 4, as for `Block.rect`) (#901). Rule V-018 enforces `flags bit4 == 1 ⇔ owning Block has mb_field_decoding_flag = 1 or structure is a field`.
 3. `PictureStructure.Frame` is used for every progressive picture and for AV1 always.
 
 ### 6.2.5 Frame identity: `decode_index`, `display_index`, POC / `order_hint`
@@ -851,8 +851,22 @@ table FrameHash     { frame:FrameId; md5:string; }                              
 table DumpOutput    { stage:PlaneStage; path:string; container:string; width:uint; height:uint; chroma_format:ubyte; bit_depth:ubyte;
                       frames_written:uint; md5:[FrameHash];
                       sequence_md5:string; }                                           // used by chapter 12 §12.2.6; sequence_md5 = MD5 over all per-frame hashed bytes in output order (`--md5` last line `sequence,<md5>`)
-table DumpManifest  { outputs:[DumpOutput]; decoder_id:string; decoder_version:string; order:string; crop:bool; }   // used by chapter 12 §12.2.6
+table ColorDescription { primaries:ubyte; transfer:ubyte; matrix:ubyte; full_range:ubyte /* 0/1, as `ovt info` tracks[].color */; chroma_siting:ubyte; chroma_format:ubyte; bit_depth:ubyte;
+                         mdcv_primaries:[ushort] /* the struct's [3][2] array in memory order: Rx,Ry,Gx,Gy,Bx,By (§0.5.6), 0.00002 units; empty when absent */; mdcv_white_point:[ushort] /* 2 values; empty when absent */;
+                         mdcv_max_luminance:uint; mdcv_min_luminance:uint; max_cll:ushort; max_fall:ushort;
+                         has_hdr10plus:bool; has_dolby_vision:bool; dv_profile:ubyte; dv_level:ubyte; }   // the JSON image of ovt_ColorDescription (§0.5.6) as a table, member for member; used by chapter 12 §12.2.6 (`ovt dump --info`)
+table DumpFrameInfo { frame:FrameId; coded_size:Rect /* x = y = 0 */; crop:Rect; chroma_format:ubyte; bit_depth_luma:ubyte; bit_depth_chroma:ubyte /* 0 for 4:0:0 */;
+                      color:ColorDescription; }                                        // used by chapter 12 §12.2.6 (`ovt dump --info`): one per selected frame
+table DumpPixel     { display_index:uint; x:uint; y:uint; y_value:int; u:int; v:int; }  // used by chapter 12 §12.2.6 (`ovt dump --pixel`): coded coordinates, chroma at (x >> sub_x, y >> sub_y); u = v = -1 for 4:0:0
+table DumpHistogram { frame:FrameId; plane:ubyte; bins:[uint]; }                       // used by chapter 12 §12.2.6 (`ovt dump --histogram`): 2^bit_depth bins of the plane over the cropped frame
+table DumpManifest  { outputs:[DumpOutput]; decoder_id:string; decoder_version:string; order:string; crop:bool;
+                      info:[DumpFrameInfo]; pixels:[DumpPixel]; histograms:[DumpHistogram]; }   // used by chapter 12 §12.2.6; info/pixels/histograms are the --info/--pixel/--histogram views (WI-1.507c, #1223)
 table ExtractManifest { path:string; format:string; units:[uint]; bytes:ulong; frames:[FrameId]; decode_chain_length:uint; }   // used by chapter 12 §12.2.7
+table UIntList      { values:[uint]; }                                                   // used by chapter 12 §12.3.8 (`ovt_stream_min_cvs_units`): unit indices ascending, which for a stream's `Unit.index` is decode order
+struct FrameTypeStat { type:FrameType; count:uint; avg_bytes:uint; }                   // one FrameType that occurs in the index: its frame count and floor(Σ size_bytes / count), clamped to uint32 (added for the §12.3.8 frame-level accessors, #1361)
+table IndexSummary  { frames:uint; units:uint; raps:uint; hidden_frames:uint /* frames with shown == false */;
+                      gop_len_max:uint /* longest RAP-to-RAP span in decode order (frames before the first RAP belong to none; 0 without a RAP) */;
+                      stats:[FrameTypeStat]; }                                           // used by chapter 12 §12.3.8 (`ovt_stream_index_summary`, #1361): stats in FrameType order, one entry per type that occurs; no file_identifier (§6.1.1)
 table PluginInfo    { id:string; kind:string /* "analysis","metric","decoder" */; codec:Codec; version:string; license:string;
                       abi_version:uint; path:string /* "(built-in)" for static */; sha256:string; plane_stages:[string]; grid_fields:[string];
                       bit_exact:bool; has_symbol_accounting:bool; notes:string; }      // used by chapter 12 §12.2.14, §12.3.11
@@ -863,10 +877,14 @@ table HdrReport     { declared:[ubyte] /* ovt_ColorDescription as little-endian 
                       conflicts:[Diagnostic]; measures:[HdrFrameMeasure]; max_cll_measured:float; max_fall_measured:float;
                       dynamic:[HdrDynamicRecord]; threshold_nits:float; }              // used by chapter 12 §12.2.11 (`ovt hdr`)
 table VerifyFrame   { frame:FrameId; ok:bool; plane_mismatch_mask:ubyte; max_abs_diff:uint; first_mismatch_x:int; first_mismatch_y:int;
-                      declared_hash:string; computed_hash:string; }                    // used by chapter 12 §12.2.12
+                      declared_hash:string; computed_hash:string;                      // used by chapter 12 §12.2.12
+                      diagnostics:[Diagnostic];        // WI-4.106 (#606): the VER-0001..VER-0004 Diagnostics of this frame (chapter 7 §7.6.4)
+                      mismatch_map_blob:string;        // Picture-store key of the mismatch heat map: U8, one byte per 4x4 luma cell, row-major, bit p set when plane p differs in that cell; empty when the frame matches
+                      mismatch_cells_w:uint; mismatch_cells_h:uint; }   // dimensions of that map (ceil(coded_w/4), ceil(coded_h/4)); 0 when there is no map
 table VerifyCheck   { name:string /* "hash", "levels", "against" */; status:string /* "pass" | "fail" | "skipped" */; detail:string; }   // used by chapter 12 §12.2.12
 table VerifyReport  { mode:string /* "hash_sei","against" */; plugin:string; oracle:string; tolerance:uint; frames:[VerifyFrame];
-                      frames_ok:uint; frames_failed:uint; checks:[VerifyCheck]; }       // used by chapter 12 §12.2.12 (`ovt verify`); one VerifyCheck per requested check
+                      frames_ok:uint; frames_failed:uint; checks:[VerifyCheck];        // used by chapter 12 §12.2.12 (`ovt verify`); one VerifyCheck per requested check
+                      diagnostics:[Diagnostic]; }      // WI-4.106 (#606): Diagnostics of the run that belong to no single frame (e.g. a plane stage one plugin cannot export)
 table CacheEntry    { key:string; kind:string; source_basename:string; size_bytes:ulong; created:string; last_used:string; }   // used by chapter 12 §12.2.13
 table CacheReport   { dir:string; entries:[CacheEntry]; total_bytes:ulong; max_bytes:ulong; hits:ulong; misses:ulong; }        // used by chapter 12 §12.2.13 (`ovt cache`)
 table HrdPoint      { decode_index:uint; init_arrival_time_90k:ulong; final_arrival_time_90k:ulong; removal_time_90k:ulong;
@@ -876,6 +894,8 @@ table HrdTrace      { frame:[HrdPoint]; bit_rate_bps:ulong; cpb_size_bits:ulong;
                       diagnostics:[Diagnostic]; }                                      // used by chapter 12 §12.2.21 (`ovt hrd`); built by chapter 7 WI-4.112
 table DoctorReport  { build_json:string; plugins:PluginList; hw_decoders:[string]; gpu_json:string; displays_json:string; cpu_features:[string];
                       env:[string]; cache:CacheReport; }                                // used by chapter 12 §12.2.16 (`ovt doctor`)
+
+table DiagnosticList { diagnostics:[Diagnostic]; }                                    // root table, file_identifier "OVTD"; used by chapter 12 §12.3 (`ovt_validate_*`, `ovt_container_validate`, `ovt_BdResult.diagnostics`): the findings of one call
 
 root_type FrameAnalysis;
 file_identifier "OVTA";
@@ -1245,6 +1265,14 @@ table DashHlsContext {
   fetched_at_unix:long;                            // metadata only (not part of any analysis record)
 }
 
+// ===================================== Diagnostics registry (chapter 8 §8.5, WI-1.235) =====================================
+
+/// The `CNT-*` diagnostic registry of chapter 8 §8.5 as `ovt_container_list_diagnostics` returns it (chapter 12 §12.3.7): one entry per
+/// row of `core/src/container/diag_codes.inc`, in file order, each code exactly once. `Diagnostic.message` is the message template
+/// (parameters in backticks, not substituted), `spec_ref` the spec reference (empty when none) and `span` is unset. Not a file root:
+/// finished without a file identifier (§6.1.1); `ovt_fb_to_json` reads it by the root type name.
+table DiagnosticRegistry { family:string /* "CNT" */; entries:[Diagnostic]; }
+
 // ===================================== Root =====================================
 
 /// File-level root written to the cache (`container.fb.zst`, §6.7) and emitted by `ovt probe -f fb`. Derived views are stored once per
@@ -1274,7 +1302,7 @@ file_identifier "OVTC";
 file_extension "fc";
 ```
 
-**Table list (for `tools/check_schema_in_spec.py`, WI-0.081):** `Field`, `BoxNode`, `ContainerTree`, `HandlerType` (enum), `CodecPrivate`, `TrackReference`, `TrackInfo`, `GroupMembership`, `SampleTable`, `EditSegment`, `EditList`, `TrunInfo`, `TrafInfo`, `FragmentInfo`, `SidxRef`, `SidxInfo`, `FragmentTimeline`, `SubsampleRange`, `SampleEncryption`, `PsshInfo`, `EncryptionInfo`, `HdrKind` (enum), `HdrSignal`, `HdrMetadata`, `RawVideoFormat`, `ItemReference`, `ItemInfo`, `TsPcrPoint`, `TsPtsPoint`, `TsPidBitrate`, `TsTiming`, `TsCheck`, `TsReport`, `ManifestSegment`, `ManifestEncryption`, `ManifestRepresentation`, `ManifestAdaptationSet`, `ManifestPeriod`, `Manifest`, `SegmentRef`, `DashHlsContext`, `ContainerRoot`.
+**Table list (for `tools/check_schema_in_spec.py`, WI-0.081):** `Field`, `BoxNode`, `ContainerTree`, `HandlerType` (enum), `CodecPrivate`, `TrackReference`, `TrackInfo`, `GroupMembership`, `SampleTable`, `EditSegment`, `EditList`, `TrunInfo`, `TrafInfo`, `FragmentInfo`, `SidxRef`, `SidxInfo`, `FragmentTimeline`, `SubsampleRange`, `SampleEncryption`, `PsshInfo`, `EncryptionInfo`, `HdrKind` (enum), `HdrSignal`, `HdrMetadata`, `RawVideoFormat`, `ItemReference`, `ItemInfo`, `TsPcrPoint`, `TsPtsPoint`, `TsPidBitrate`, `TsTiming`, `TsCheck`, `TsReport`, `ManifestSegment`, `ManifestEncryption`, `ManifestRepresentation`, `ManifestAdaptationSet`, `ManifestPeriod`, `Manifest`, `SegmentRef`, `DashHlsContext`, `DiagnosticRegistry`, `ContainerRoot`.
 
 Notes for implementers: (1) `SampleTable` is SoA like `CellGrid` so a 1-hour file (≈ 216 000 samples) costs ≈ 9 MB uncompressed; (2) `ContainerTree.tracks` remains the list consumed by `ovt_stream_open` (`TrackInfo.index`); `ContainerRoot` adds file-level data and the derived views without touching the verbatim §0.5.5 tables; (3) the derived views are **not** nested inside `TrackInfo` so that `ovt_container_track_info` stays cheap and each view can be built lazily and cached separately (chapter 8 §8.4); (4) the codec configuration record is exposed raw (`CodecPrivate.bytes`) — its parsed fields are `Field` children of the `avcC`/`hvcC`/`av1C` `BoxNode` in the tree (chapter 8 §8.3 group C), not a second copy; (5) `HdrMetadata.color` is a struct image, not a FlatBuffers table, so that render and metrics consume the identical 44-byte `ovt_ColorDescription` (§0.5.6 with the leading `struct_size`, D4) everywhere (OI-02); (6) `HdrMetadata.diagnostics[].span` is an absolute file bit offset with length 0 (`0` for track-level findings), not node-relative as the `BoxNode` diagnostics of chapter 8 §8.2.5 are (chapter 8 §8.4.6 step 6, #770).
 
@@ -1298,7 +1326,10 @@ table MetricDescriptor { id:string /* "psnr", "ssim", "ssim_x264", "ms_ssim", "v
   display_name:string; kind:MetricKind; domain:WorkingDomain; per_plane:bool; higher_is_better:bool;
   range_min:double; range_max:double; temporal_unit_frames:uint /* 1 = per frame; N = per N-frame chunk (UVQ sets N = round(fps), one 1-second chunk; chapter 0 §0.5.7); 0 = per sequence */;
   outputs:[string] /* e.g. ["score","map16"] */; license:string; version:string; }
-table FrameScore { frame:FrameId; values:[double] /* per plane or [combined] */; map_blob_id:string; map_block_size:ushort; }
+table FrameScore { frame:FrameId; values:[double] /* per plane or [combined] */; map_blob_id:string; map_block_size:ushort;
+  ref_frame:FrameId; }   // the reference picture of the pair (§9.3.3), filled by the host, never by a plugin; absent for a NoReference
+                         // job and in a sequence-level score. `frame` is the distorted picture and repeats under resample_to_reference
+                         // (§9.3.4); MetricsResult.frames[] is ordered by increasing ref_frame.display_index (#1394)
 table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON of NormalizationConfig */; frames:[FrameScore];
   pooled_mean:[double]; pooled_harmonic:[double]; pooled_min:[double]; pooled_p1:[double]; pooled_p5:[double]; pooled_std:[double];
   alignment_offset_frames:int; alignment_confidence:double; engine:string /* "libvmaf 3.0.0", "ovt-kernels 1.0", "onnxruntime 1.2x" */;
@@ -1308,9 +1339,11 @@ table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON 
   pooling:[PoolingResult];                    // additional pooling methods beyond the fixed pooled_* vectors
   scenes:[SceneSegment];                      // scene segmentation used for per-scene pooling (empty = none)
   schema_version:uint;                        // = 1
-  frames_total:uint; frames_scored:uint;      // frames_scored < frames_total when frames were skipped (decode errors / mismatched lengths)
+  frames_total:uint; frames_scored:uint;      // frames_total = pairs planned after range, pairing and subsample (#1394); frames_scored < frames_total when frames were lost (decode errors / mismatched lengths)
   distorted_source_hash:[ubyte]; reference_source_hash:[ubyte];   // 32-byte hashes (reference empty for NoReference)
   diagnostics:[Diagnostic];
+  sequence:FrameScore;                        // the sequence-level score returned by finish() (§9.2.2 rule 3: APSNR, sequence XPSNR, UVQ sequence
+                                              // MOS, identity counts), `frame` and `ref_frame` absent; absent when the metric has none (#1394)
 }
 
 // =====================================================================================
@@ -1474,7 +1507,7 @@ Stage tokens map 1:1 to `PlaneStage`: `Reconstruction → recon`, `Prediction �
 | Object | Budget | Eviction key | Where it goes when evicted |
 |---|---|---|---|
 | `FrameAnalysis` buffers (grid + blocks + ext, no planes) | **64 frames** per open stream (LRU) | last access time (any read through the host API) | disk cache `frames/` (write-through on creation; eviction is a free) |
-| `Reconstruction` planes | **4 frames** per open stream (LRU), counted per frame regardless of planes | last access | disk cache `planes/` **only if** the user enabled "cache planes" (default off on Android, on for desktop when the cache is on an internal drive) |
+| `Reconstruction` planes | **4 frames** per open stream (LRU), counted per frame regardless of planes | last access | disk cache `planes/` **only if** the user enabled "cache planes" (default off on Android, on for desktop; whether the cache root is on an internal drive is not detectable portably, so there is no drive check). Until the chapter 11 setting and a CLI flag exist the value is a compile-time default (on for desktop, off on Android, WI-2.152, #899); a later WI may add `ovt_cache_set_planes(int)` next to `ovt_cache_set_enabled` (chapter 12 §12.3) |
 | Other stages (`pred`, `resid`, `predeblock`, `presaocdef`, `prelr`, `coeff`) | share the 4-frame budget; a frame with 5 stages counts as 1 frame but memory is checked against the hard cap | last access | never written to disk by default (regenerated by re-decoding the GOP with the stage mask); written when "cache planes" is on |
 | Metric maps | 16 frames per `MetricsResult` | last access | disk cache `maps/` always (small) |
 | Hard memory cap | 2 GB RSS desktop / 1 GB Android per open stream (§0.7.3); the store trims LRU entries beyond the frame budgets **and** whenever `resident_bytes > 0.6 × cap`; a single frame's planes exceeding the cap (8K with all stages) is refused with `OVT_E_NOMEM` and Diagnostic `MDL-GEN-0004` | | |
@@ -1489,10 +1522,10 @@ Pinning: the frame currently displayed and the A/B comparison frames are pinned.
 
 ```
 <cache_root>/                                   see the cache-root rule below this block
-  cache.json                                    cache-wide: {"cache_format": 1, "size_cap_bytes": N, "entries": [{"source_hash": "...", "last_used": "<ISO-8601 UTC>", "bytes": N}]}
+  cache.json                                    cache-wide: {"cache_format": 2, "size_cap_bytes": N, "entries": [{"source_hash": "...", "last_used": "<ISO-8601 UTC>", "bytes": N}]}
   <source_hash>/                                64 lowercase hex chars
     meta.json                                   see 6.7.2
-    index.fb                                    StreamIndex FlatBuffer, size-prefixed, identifier "OVTI", UNCOMPRESSED (mmap-ed on open)
+    index.fb                                    StreamIndex FlatBuffer, size-prefixed, identifier "OVTI", UNCOMPRESSED (mmap-ed on open); the FR-GEN-005 default track only — an explicit --track builds without the cache (#1174)
     container.fb.zst                            ContainerRoot FlatBuffer ("OVTC"), zstd
     frames/
       <decode_index>.fa.zst                     FrameAnalysis ("OVTA"), size-prefixed, zstd level 3; <decode_index> = 8-digit zero-padded decimal, e.g. 00000142.fa.zst
@@ -1522,7 +1555,7 @@ Written atomically (write `meta.json.tmp`, `fsync`, rename). JSON Schema (draft 
   "type": "object",
   "required": ["cache_format", "source_hash", "created", "ovt_version", "schemas", "codec", "frame_count", "plugins"],
   "properties": {
-    "cache_format": { "const": 1 },
+    "cache_format": { "const": 2 },
     "source_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
     "source_name": { "type": "string", "description": "basename at creation (informational)" },
     "source_size": { "type": "integer", "minimum": 0 },
@@ -1560,7 +1593,7 @@ Written atomically (write `meta.json.tmp`, `fsync`, rename). JSON Schema (draft 
 Example:
 
 ```json
-{ "cache_format": 1, "source_hash": "3b7f0c…e1", "source_name": "tears_of_steel_1080p.mp4", "source_size": 734003200,
+{ "cache_format": 2, "source_hash": "3b7f0c…e1", "source_name": "tears_of_steel_1080p.mp4", "source_size": 734003200,
   "created": "2026-11-03T14:05:09Z", "last_used": "2026-11-03T15:00:00Z", "ovt_version": "0.3.0+g1a2b3c4",
   "schemas": { "ovt_model": {"major": 1, "sha256": "9c…"}, "ovt_container": {"major": 1, "sha256": "7a…"}, "ovt_metrics": {"major": 1, "sha256": "11…"} },
   "codec": "H265", "frame_count": 17982, "index_complete": true,
@@ -1577,7 +1610,7 @@ On `ovt_stream_open` the cache entry `<cache_root>/<source_hash>/` is used only 
 | # | Check | Failure action |
 |---|---|---|
 | I1 | `source_hash` recomputed from the file (first 1 MiB + size + mtime, §6.2.8) equals the directory name and `meta.source_hash` | different hash ⇒ simply a different entry (old one ages out by LRU) |
-| I2 | `meta.cache_format == 1` | delete entry |
+| I2 | `meta.cache_format == 2` (`ovt::cache::kCacheFormat`, `core/include/ovt/cxx/cache/meta.hpp`; the writer's value). The format is 2 since #1298: a format-1 entry may hold intermediate frames (§7.5.3 A4) stored raw, before the A6 post-processing, so it is retired as a whole rather than served. `cache.json` carries the same `cache_format`; one of another format is rebuilt from the entry directories (§6.7.1). The schema files keep their names `cache-meta-1.schema.json` / `cache-json-1.schema.json` (WI-0.091/WI-0.092 Produces lines); the `-1` is the schema document's series, not the format value | delete entry |
 | I3 | `meta.schemas.ovt_model.major == ovt::model::kModelSchemaMajor` (compiled-in, = 1) and likewise container/metrics (`reports/` is covered by the same majors as `frames/`) | delete entry |
 | I4 | `index.fb` passes `VerifySizePrefixedStreamIndexBuffer` and its `schema_version` equals the major; `codec` matches `meta.codec` | delete entry |
 | I5 | For each frame file requested: `.fa.zst` decompresses, verifies, `frame.id.decode_index` equals the file name, `plugin_id`/`plugin_version` equal the **currently selected** plugin's id and version (`SelectedPlugin`, passed to `Cache::open_entry`; `std::nullopt` = no plugin check) | delete that frame file (not the entry); re-analyse |

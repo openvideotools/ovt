@@ -10,7 +10,12 @@
 #include <rhi/qrhi.h>
 #include <rhi/qshader.h>
 #include <QByteArray>
+#include <QCoreApplication>
+#include <QEvent>
 #include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMetaMethod>
 #include <QMetaObject>
 #include <QPoint>
 #include <QPointer>
@@ -19,6 +24,7 @@
 #include <QRect>
 #include <QSize>
 #include <QString>
+#include <QTemporaryFile>
 #include <QTimerEvent>
 #include <QtGlobal>
 
@@ -30,14 +36,21 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <span>
 #include <string_view>
+#include <system_error>
 #include <utility>
 
+#include "measure/code_histogram.h"    // ovt::render::detail::picture_area, resolve_fit (exported, WI-1.471)
 #include "overlay/overlay_set_impl.h"  // the complete OverlaySet: the host owns built sets until set_overlays()
+#include "ovt/decode.h"
 #include "ovt/render/overlay_set.h"
 #include "ovt/render/video_surface.h"
+#include "ovt/status.h"
+#include "picture_host_android.h"
+#include "picture_overlays.h"
 #include "render_stub.h"
 #include "surface/output_download.h"  // ovt::render::detail::download_output (exported, for Interop::None)
 
@@ -59,6 +72,7 @@ struct HostState {
   int plane_mode = 0;
   bool show_cropped = true;
   std::uint32_t background_rgba = 0x202020FFU;
+  bool background_checkerboard = false;
   int tone_map = 0;
   int gamut_map = 0;
   double clip_nits = 1000.0;
@@ -76,6 +90,7 @@ struct HostState {
   int flicker_period_ms = 500;
   QPoint probe{-1, -1};
   QRect selection_rect;
+  OverlaySnapshot overlay;  // WI-2.481b: the mode's OverlayConfig and the frame's FrameAnalysis (revision 0 = none)
   NativeTargetDesc target;  // the NativeSurfaceHost's target (WI-1.463); EMBEDDED without a host
 };
 
@@ -105,6 +120,7 @@ ViewState view_for(const HostState& s, int w, int h) {
   v.plane_mode = s.plane_mode;
   v.show_cropped = s.show_cropped;
   v.background_rgba = s.background_rgba;
+  v.background_checkerboard = s.background_checkerboard;
   v.tone_map =
       static_cast<ovt::render::ToneMap>(std::clamp(s.tone_map, 0, static_cast<int>(ovt::render::ToneMap::None)));
   v.gamut_map = static_cast<ovt::render::GamutMap>(
@@ -118,26 +134,11 @@ ViewState view_for(const HostState& s, int w, int h) {
   v.pan_x = s.pan_x;
   v.pan_y = s.pan_y;
   if (s.zoom <= 0.0) {
-    double x0 = 0.0;
-    double y0 = 0.0;
-    double pw = 1.0;
-    double ph = 1.0;
-    if (s.frame != nullptr) {
-      const ovt::render::Picture& pic = s.frame->picture;
-      const ovt::fb::Rect& crop = pic.crop;
-      if (s.show_cropped && crop.w() > 0 && crop.h() > 0) {
-        x0 = crop.x();
-        y0 = crop.y();
-        pw = crop.w();
-        ph = crop.h();
-      } else {
-        pw = pic.coded_width;
-        ph = pic.coded_height;
-      }
-    }
-    v.zoom = std::min(static_cast<double>(w) / pw, static_cast<double>(h) / ph);
-    v.pan_x = x0 + (pw / 2.0);
-    v.pan_y = y0 + (ph / 2.0);
+    // The same fit the Histogram panel's visible region uses (WI-1.471): one definition in libovt-render.
+    const ovt::render::detail::SampleRect area =
+        s.frame != nullptr ? ovt::render::detail::picture_area(s.frame->picture, s.show_cropped)
+                           : ovt::render::detail::SampleRect{};
+    v = ovt::render::detail::resolve_fit(v, w, h, area);
   }
   return v;
 }
@@ -168,7 +169,16 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       rhi_->finish();
     }
     release_qt_resources();
-    surface_.reset();
+    // Requests taken but not rendered (the renderer goes with its window or a graphics reset) fail, so no export waits.
+    for (PngExportRequest& r : todo_exports_) {
+      r.error = QStringLiteral("the picture was not rendered");
+    }
+    PictureHost::report_png_exports(host_, std::exchange(todo_exports_, {}));
+    {
+      const SurfaceGlScope scope(gl_);  // the surface's GL objects live in the shared context (Android)
+      surface_.reset();
+    }
+    gl_.reset();
   }
 
  protected:
@@ -192,6 +202,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       src_texture_ = nullptr;
       wrapped_.reset();
       cpu_texture_.reset();
+      const SurfaceGlScope scope(gl_);
       if (surface_->resize(size.width(), size.height())) {
         surface_size_ = size;
         ++stats_.surface_resizes;
@@ -216,6 +227,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     state_.plane_mode = host->plane_mode_;
     state_.show_cropped = host->show_cropped_;
     state_.background_rgba = to_rgba(host->background_);
+    state_.background_checkerboard = host->background_checkerboard_;
     state_.tone_map = host->tone_map_;
     state_.gamut_map = host->gamut_map_;
     state_.clip_nits = host->clip_nits_;
@@ -233,22 +245,40 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     state_.flicker_period_ms = host->flicker_period_ms_;
     state_.probe = host->probe_;
     state_.selection_rect = host->selection_rect_;
+    state_.overlay = host->overlay_object_ != nullptr && host->overlay_source_ != nullptr
+                         ? host->overlay_source_->overlay_snapshot()
+                         : OverlaySnapshot{};
     state_.target = host->native_host_ != nullptr ? host->native_host_->target() : NativeTargetDesc{};
     if (host->window() != nullptr) {
       device_pixel_ratio_ = host->window()->effectiveDevicePixelRatio();
     }
     host->report_stats(stats_);
+    host_ = host;
+    for (PngExportRequest& r : host->take_png_exports()) {
+      todo_exports_.push_back(std::move(r));
+    }
   }
 
   void render(QRhiCommandBuffer* cb) override {
-    apply_target();
+    {
+      const SurfaceGlScope scope(gl_);  // retarget() is a VideoSurface call too (NATIVE has no Android backend yet)
+      apply_target();
+    }
     QRhiResourceUpdateBatch* updates = rhi_->nextResourceUpdateBatch();
     if (!vertices_uploaded_ && vbuf_ != nullptr) {
       updates->uploadStaticBuffer(vbuf_.get(), quad_.data());
       vertices_uploaded_ = true;
     }
     // NATIVE: the surface presents to the host's child window over the item; the item itself shows the background.
-    QRhiTexture* src = native_ ? render_native() : render_surface(updates);
+    // render_surface() scopes its own surface calls: Qt's context must be current again for the fence wait.
+    QRhiTexture* src = nullptr;
+    if (native_) {
+      const SurfaceGlScope scope(gl_);
+      src = render_native();
+    } else {
+      src = render_surface(updates);
+    }
+    run_png_exports();
     const std::uint32_t bg = state_.background_rgba;
     const QColor clear(static_cast<int>((bg >> 24U) & 0xFFU), static_cast<int>((bg >> 16U) & 0xFFU),
                        static_cast<int>((bg >> 8U) & 0xFFU), static_cast<int>(bg & 0xFFU));
@@ -267,6 +297,53 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
   }
 
  private:
+  // File ▸ Export ▸ Frame as PNG (WI-2.488): export_png with the view of the frame just rendered (§10.8,
+  // view_or_null == nullptr). The results are queued to the item at once: update() here only re-renders and would
+  // not bring another synchronize().
+  void run_png_exports() {
+    if (todo_exports_.empty()) {
+      return;
+    }
+    for (PngExportRequest& r : todo_exports_) {
+      if (surface_ == nullptr || state_.frame == nullptr) {
+        r.error = surface_ == nullptr ? QStringLiteral("no renderer") : QStringLiteral("no picture");
+      } else {
+        r.error = write_png(r);
+        r.ok = r.error.isEmpty();
+      }
+    }
+    PictureHost::report_png_exports(host_, std::exchange(todo_exports_, {}));
+  }
+
+  // export_png into a sibling temporary file, renamed over the target once complete: a failed write leaves an
+  // existing file as it was. "" or the error.
+  QString write_png(const PngExportRequest& r) {
+    QTemporaryFile part(r.path + QStringLiteral(".XXXXXX.part"));
+    if (!part.open()) {
+      return QStringLiteral("cannot write %1: %2").arg(r.path, part.errorString());
+    }
+    part.close();
+    {
+      const SurfaceGlScope scope(gl_);
+      if (!surface_->export_png(QFile::encodeName(part.fileName()).constData(),
+                                static_cast<ovt::render::ExportKind>(r.kind), nullptr)) {
+        const std::string_view err = surface_->last_error();
+        return QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+      }
+    }
+    // QTemporaryFile creates 0600; an exported picture gets the usual mode.
+    part.setPermissions(QFileDevice::ReadOwner | QFileDevice::WriteOwner | QFileDevice::ReadGroup |
+                        QFileDevice::ReadOther);
+    std::error_code ec;
+    std::filesystem::rename(std::filesystem::path(part.fileName().toStdU16String()),
+                            std::filesystem::path(r.path.toStdU16String()), ec);
+    if (ec) {
+      return QStringLiteral("cannot write %1: %2").arg(r.path, QString::fromStdString(ec.message()));
+    }
+    part.setAutoRemove(false);  // renamed
+    return {};
+  }
+
   void create_surface(QSize size) {
     if (render_stub_enabled()) {
       // OVT_RENDER_STUB=1 (chapter 14 §14.10.2, WI-1.465): no surface, so render() draws the background colour only.
@@ -276,7 +353,6 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       init_failed_ = true;
       return;
     }
-    surface_ = VideoSurface::create("studio");
     DisplayTarget target;
     target.kind = DisplayTarget::Kind::OffscreenTexture;
     target.width = size.width();
@@ -284,10 +360,20 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     target.offscreen_format = DisplayTarget::OffscreenFormat::Rgba8Srgb;  // the Qt Quick window is SDR (§10.1.2)
     target.device_pixel_ratio = static_cast<float>(device_pixel_ratio_);
     choose_interop(target);
-    bool ok = surface_->init(target);
+    bool ok = false;
+    {
+      // Interop::GlTexture: libplacebo takes the GL context current at init() (§10.2.2 Android row).
+      const SurfaceGlScope scope(gl_);
+      surface_ = VideoSurface::create("studio");
+      ok = surface_->init(target);
+      if (!ok && target.interop != DisplayTarget::Interop::None) {
+        stats_.error = QString::fromUtf8(surface_->last_error());
+        surface_.reset();
+      }
+    }
     if (!ok && target.interop != DisplayTarget::Interop::None) {
       // The zero-copy row failed (for instance a Vulkan device without timelineSemaphore): copy through the CPU.
-      stats_.error = QString::fromUtf8(surface_->last_error());
+      gl_.reset();
       target.interop = DisplayTarget::Interop::None;
       target.interop_device = nullptr;
       surface_ = VideoSurface::create("studio");
@@ -305,6 +391,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     stats_.error = QString::fromUtf8(surface_->last_error());
     surface_.reset();
     init_failed_ = true;  // no retry every frame; the panel shows lastError
+    update_no_picture();
   }
 
   // WI-1.463: follows the NativeSurfaceHost's target. retarget() keeps the surface's uploaded frames (§10.2.7).
@@ -325,14 +412,17 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       DisplayTarget t;
       t.kind = static_cast<DisplayTarget::Kind>(d.kind);
       t.native = d.handle;
+      t.native2 = d.handle2;
       t.width = d.width;
       t.height = d.height;
       t.device_pixel_ratio = static_cast<float>(d.device_pixel_ratio);
       t.hdr_capable = d.hdr_capable;
       t.headroom = static_cast<float>(std::max(1.0, d.headroom));
-      // §10.4.1: scRGB is the macOS default; "System PQ pass-through" is Pq10.
-      t.encoding =
-          d.encoding == 1 ? DisplayTarget::OutputEncoding::Pq10 : DisplayTarget::OutputEncoding::ScRgbLinear16F;
+      // §10.4.1: scRGB is the macOS default; "System PQ pass-through" is Pq10. §10.4.2 (Linux, Kind::VulkanSurface):
+      // PQ preferred, the surface falls back to the extended-range linear pair itself (SPEC-ASSUMPTION(#1129)).
+      t.encoding = d.encoding == 1 || t.kind == DisplayTarget::Kind::VulkanSurface
+                       ? DisplayTarget::OutputEncoding::Pq10
+                       : DisplayTarget::OutputEncoding::ScRgbLinear16F;
       t.interop = interop_;
       surface_->retarget(t);
       const std::string_view err = surface_->last_error();
@@ -450,6 +540,19 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       case QRhi::Metal:
         target.interop = DisplayTarget::Interop::MetalTexture;
         return;
+#if defined(__ANDROID__)
+      case QRhi::OpenGLES2: {
+        // Android (EMBEDDED): a context shared with Qt's, made here on the render thread (WI-A.403).
+        QString reason;
+        gl_ = AndroidGlInterop::create(rhi_, reason);
+        if (gl_ == nullptr) {
+          stats_.error = reason;
+          return;
+        }
+        target.interop = DisplayTarget::Interop::GlTexture;
+        return;
+      }
+#endif
       default:
         return;
     }
@@ -494,32 +597,18 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     a_changed_ = false;
   }
 
-  // The probe crosshair and the selection rectangle are overlay passes of the surface (§10.5.6 pass 12, WI-2.436,
-  // issue #650). No FrameAnalysis reaches the Picture panel yet, so the overlay set carries only these two draw-time
-  // fields; it is rebuilt when one of them changes.
+  // The overlay set (WI-2.481b): the active mode's OverlayConfig and the frame's FrameAnalysis from the overlay source,
+  // plus the host's probe crosshair and selection rectangle (§10.5.6 pass 12, WI-2.436, issue #650), merged after the
+  // mode's fields so they stay out of the WI-2.437 cache key. Rebuilt only when one of the inputs changed.
   void apply_marks() {
-    if (marks_applied_ && state_.probe == applied_probe_ && state_.selection_rect == applied_rect_) {
+    if (marks_applied_ && state_.overlay.revision == applied_revision_ && state_.probe == applied_probe_ &&
+        state_.selection_rect == applied_rect_) {
       return;
     }
-    ovt::render::OverlayConfig cfg;
-    const QRect& r = state_.selection_rect;
-    if (state_.probe.x() >= 0 && state_.probe.y() >= 0) {
-      cfg.layers |= static_cast<std::uint32_t>(ovt::render::OverlayLayer::Probe);
-      cfg.probe_x = state_.probe.x();
-      cfg.probe_y = state_.probe.y();
-    }
-    if (r.width() > 0 && r.height() > 0) {
-      cfg.layers |= static_cast<std::uint32_t>(ovt::render::OverlayLayer::SelectionRect);
-      cfg.selection_rect = ovt::fb::Rect(r.x(), r.y(), r.width(), r.height());
-    }
-    if (cfg.layers != 0) {
-      ovt::render::OverlayBuilder builder(*surface_);
-      surface_->set_overlays(builder.build(nullptr, cfg));
-    } else {
-      surface_->set_overlays(nullptr);
-    }
+    apply_overlays(*surface_, state_.overlay, state_.probe, state_.selection_rect);
+    applied_revision_ = state_.overlay.revision;
     applied_probe_ = state_.probe;
-    applied_rect_ = r;
+    applied_rect_ = state_.selection_rect;
     marks_applied_ = true;
   }
 
@@ -529,29 +618,40 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     if (surface_ == nullptr) {
       return nullptr;
     }
-    if (state_.frame != nullptr && state_.frame->picture.generation != uploaded_generation_) {
-      surface_->set_frame(state_.frame->picture);  // uploads now; the frame outlives the call (§10.2.1)
-      uploaded_generation_ = state_.frame->picture.generation;
-      a_changed_ = true;
+    ExternalTexture ext{};
+    {
+      const SurfaceGlScope scope(gl_);  // Android: the surface's calls on the shared context, Qt's restored after
+      if (state_.frame != nullptr && state_.frame->picture.generation != uploaded_generation_) {
+        surface_->set_frame(state_.frame->picture);  // uploads now; the frame outlives the call (§10.2.1)
+        uploaded_generation_ = state_.frame->picture.generation;
+        a_changed_ = true;
+      }
+      // No picture: background only, which the pass clears to (slot A may still hold an earlier frame).
+      if (state_.frame == nullptr) {
+        return nullptr;
+      }
+      apply_compare();
+      apply_marks();
+      surface_->render(view_for(state_, surface_size_.width(), surface_size_.height()));
+      const std::string_view err = surface_->last_error();
+      stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+      ext = surface_->output_texture();
     }
-    // No picture: background only, which the pass clears to (slot A may still hold an earlier frame).
-    if (state_.frame == nullptr) {
-      return nullptr;
-    }
-    apply_compare();
-    apply_marks();
-    surface_->render(view_for(state_, surface_size_.width(), surface_size_.height()));
-    const std::string_view err = surface_->last_error();
-    stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
-    const ExternalTexture ext = surface_->output_texture();
     if (ext.width <= 0 || ext.height <= 0) {
       return nullptr;
     }
     const QSize size(ext.width, ext.height);
     switch (interop_) {
+      case DisplayTarget::Interop::GlTexture:
+        // §10.2.2 fence rule: Qt's context waits for the surface's GLsync before it samples the texture.
+        if (gl_ != nullptr) {
+          gl_->wait(rhi_, ext.handle2);
+        }
+        [[fallthrough]];
       case DisplayTarget::Interop::VulkanSharedDevice:
       case DisplayTarget::Interop::MetalTexture: {
-        // The handle is a VkImage or an id<MTLTexture>; QRhiTexture::createFrom takes it as an integer.
+        // The handle is a VkImage, an id<MTLTexture> or a GL texture name; QRhiTexture::createFrom takes it as an
+        // integer.
         // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
         const auto object = reinterpret_cast<quintptr>(ext.handle);
         const int layout = static_cast<int>(ext.layout);
@@ -560,17 +660,20 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
           wrapped_.reset(rhi_->newTexture(QRhiTexture::RGBA8, size, 1));
           if (!wrapped_->createFrom({object, layout})) {
             stats_.error = QStringLiteral("QRhiTexture::createFrom failed for the surface's output texture");
+            wrap_failed_ = true;  // on every frame until a texture wraps (§10.2.7 error state, #1501)
+            update_no_picture();
             wrapped_.reset();
             return nullptr;
           }
           wrapped_object_ = object;
+          wrap_failed_ = false;
+          update_no_picture();
         } else {
           wrapped_->setNativeLayout(layout);  // where the surface left the image (§10.2.2 Linux row)
         }
         return wrapped_.get();
       }
       case DisplayTarget::Interop::None:
-      case DisplayTarget::Interop::GlTexture:
         break;
     }
     // Interop::None: copy through the CPU (rows top first, RGBA8 like the texture).
@@ -626,6 +729,8 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     const QShader fs = load_shader(":/qt/qml/OvtStudio/shaders/picture_quad.frag.qsb");
     if (!vs.isValid() || !fs.isValid()) {
       stats_.error = QStringLiteral("the picture shaders (picture_quad.*.qsb) are missing from the resources");
+      pipeline_failed_ = true;
+      update_no_picture();
       return;
     }
     // A layout-only binding set; the real one is made per source texture (update_bindings).
@@ -633,6 +738,9 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     bindings_->setBindings({QRhiShaderResourceBinding::sampledTexture(0, QRhiShaderResourceBinding::FragmentStage,
                                                                       nullptr, sampler_.get())});
     if (!bindings_->create()) {
+      stats_.error = QStringLiteral("could not create the picture's shader resource bindings");
+      pipeline_failed_ = true;
+      update_no_picture();
       bindings_.reset();
       return;
     }
@@ -648,8 +756,13 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     pipeline_->setRenderPassDescriptor(rp);
     if (!pipeline_->create()) {
       stats_.error = QStringLiteral("could not create the picture pipeline");
+      pipeline_failed_ = true;
+      update_no_picture();
       pipeline_.reset();
+      return;
     }
+    pipeline_failed_ = false;
+    update_no_picture();
   }
 
   // Points the binding set at `src`; recreated only when the source texture object changes.
@@ -686,17 +799,25 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
 #if QT_CONFIG(vulkan)
   ovt::render::VulkanDeviceInfo vk_info_{};  // the device Qt shares with libplacebo (VulkanSharedDevice)
 #endif
+  std::unique_ptr<AndroidGlInterop> gl_;  // the context shared with Qt's (GlTexture, Android only)
   bool init_failed_ = false;
+  // #1501: what leaves the panel with nothing drawn (§10.2.7 error state) rather than a picture with an error badge.
+  bool pipeline_failed_ = false;  // the picture shaders, bindings or pipeline, until one is created
+  bool wrap_failed_ = false;      // QRhiTexture::createFrom of the surface's output texture, until one wraps
+  void update_no_picture() { stats_.no_picture = init_failed_ || pipeline_failed_ || wrap_failed_; }
   bool native_ = false;                   // the surface presents to the host's target (WI-1.463)
   QSize native_size_;                     // its drawable size in device pixels
   std::uint64_t applied_generation_ = 0;  // the host target generation the surface follows
   qreal device_pixel_ratio_ = 1.0;
   std::uint64_t uploaded_generation_ = 0;
+  std::vector<PngExportRequest> todo_exports_;  // taken in synchronize(), written and reported in render()
+  QPointer<PictureHost> host_;  // set in synchronize(); read on the render thread, checked on the GUI one
   std::uint64_t uploaded_b_generation_ = 0;
   ovt::render::CompareMode applied_;
   bool compare_active_ = false;
   bool a_changed_ = false;
   bool marks_applied_ = false;
+  std::uint64_t applied_revision_ = 0;
   QPoint applied_probe_{-1, -1};
   QRect applied_rect_;
   HostState state_;
@@ -718,7 +839,55 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
 
 // ---- Item (GUI thread) -----------------------------------------------------------------------------------------
 
-PictureHost::PictureHost(QQuickItem* parent) : QQuickRhiItem(parent) {}
+namespace {
+
+// Frame as PNG results, posted from the render thread to a relay on the GUI thread, which emits pngExported() only
+// if the item still exists (the item may go while render() runs; a posted functor would trip clang-analyzer inside
+// Qt's header, as noted at statsChanged below).
+class PngExportEvent final : public QEvent {
+ public:
+  static QEvent::Type kind() {
+    static const auto type = static_cast<QEvent::Type>(QEvent::registerEventType());
+    return type;
+  }
+  PngExportEvent(QPointer<PictureHost> h, std::vector<PngExportRequest> d)
+      : QEvent(kind()), host(std::move(h)), done(std::move(d)) {}
+  QPointer<PictureHost> host;
+  std::vector<PngExportRequest> done;
+};
+
+class PngExportRelay final : public QObject {
+ public:
+  using QObject::QObject;
+
+ protected:
+  bool event(QEvent* e) override {
+    if (e->type() != PngExportEvent::kind()) {
+      return QObject::event(e);
+    }
+    const auto* pe = static_cast<const PngExportEvent*>(e);
+    if (pe->host != nullptr) {
+      for (const PngExportRequest& r : pe->done) {
+        Q_EMIT pe->host->pngExported(r.id, r.ok, r.error);
+      }
+    }
+    return true;
+  }
+};
+
+// Made on the GUI thread by the first PictureHost; a child of the application.
+QPointer<PngExportRelay>& png_export_relay() {
+  static QPointer<PngExportRelay> relay;
+  return relay;
+}
+
+}  // namespace
+
+PictureHost::PictureHost(QQuickItem* parent) : QQuickRhiItem(parent) {
+  if (png_export_relay() == nullptr && QCoreApplication::instance() != nullptr) {
+    png_export_relay() = new PngExportRelay(QCoreApplication::instance());
+  }
+}
 
 PictureHost::~PictureHost() = default;
 
@@ -726,18 +895,91 @@ QQuickRhiItemRenderer* PictureHost::createRenderer() {
   return new PictureHostRenderer;
 }
 
-void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
-  if (frame == frame_) {
+void PictureHost::setRendererStateForTest(const QString& error, bool noPicture) {
+  if (error.isEmpty() && !noPicture) {
+    test_renderer_state_.reset();
+  } else {
+    test_renderer_state_.emplace(error, noPicture);
+  }
+  if (frame_ == nullptr) {
+    ovt_ColorDescription color = {};
+    color.bit_depth = 8;
+    color.chroma_format = 1;
+    set_picture(make_picture_frame(16, 16, color));
+  }
+  report_stats(renderer_stats_);  // a cleared override shows the renderer's own state again
+  update();
+}
+
+void PictureHost::set_overlay_source(QObject* source) {
+  auto* typed = dynamic_cast<OverlaySnapshotSource*>(source);
+  if (typed == nullptr) {
+    source = nullptr;
+  }
+  if (source == overlay_object_) {
     return;
   }
-  frame_ = std::move(frame);
+  QObject::disconnect(overlay_connection_);
+  overlay_object_ = source;
+  overlay_source_ = typed;
+  if (source != nullptr) {
+    const QMetaObject* meta = source->metaObject();
+    const QMetaMethod changed = meta->method(meta->indexOfSignal("snapshotChanged()"));
+    const QMetaMethod redraw =
+        QQuickItem::staticMetaObject.method(QQuickItem::staticMetaObject.indexOfMethod("update()"));
+    if (changed.isValid() && redraw.isValid()) {
+      overlay_connection_ = QObject::connect(source, changed, this, redraw);
+    }
+  }
+  Q_EMIT overlaySourceChanged();
+  update();
+}
+
+void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
+  if (frame == source_) {
+    return;
+  }
+  source_ = std::move(frame);
+  frame_ = override_.active() ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
   update();
+}
+
+void PictureHost::set_override(ColorField field, int& slot, int code) {
+  if (slot == code || !color_choice_valid(field, code)) {
+    return;
+  }
+  slot = code;
+  Q_EMIT colorOverrideChanged();
+  apply_override();
+}
+
+void PictureHost::apply_override() {
+  if (source_ == nullptr || (!override_.active() && frame_ == source_)) {
+    return;
+  }
+  // A new view also when the override was cleared: the generation never goes back (§10.2.1).
+  frame_ = with_color_override(source_, override_);
+  Q_EMIT pictureChanged();
+  update();
+}
+
+QVariantMap PictureHost::file_color() const {
+  if (frame_ == nullptr) {
+    return {};
+  }
+  const ovt_ColorDescription& c = owning_frame(*frame_).picture.color;
+  return {{QStringLiteral("primaries"), c.primaries},
+          {QStringLiteral("transfer"), c.transfer},
+          {QStringLiteral("matrix"), c.matrix},
+          {QStringLiteral("fullRange"), c.full_range},
+          {QStringLiteral("hasDolbyVision"), c.has_dolby_vision != 0}};
 }
 
 namespace {
 
 // A deep copy of `src` under a new generation: the planes are copied and the Picture's pointers re-aimed at them.
+// `src` owns its samples (owning_frame()), so the copy carries the file's own colour description.
 std::shared_ptr<const PictureFrame> clone_frame(const PictureFrame& src) {
   auto copy = std::make_shared<PictureFrame>();
   copy->picture = src.picture;
@@ -755,7 +997,7 @@ bool PictureHost::snapshotAsB() {
   if (frame_ == nullptr) {
     return false;
   }
-  set_picture_b(clone_frame(*frame_));
+  set_picture_b(clone_frame(owning_frame(*frame_)));  // slot B keeps the file's own colours
   return true;
 }
 
@@ -777,7 +1019,14 @@ void PictureHost::swapAB() {
   if (frame_b_ == nullptr) {
     return;
   }
-  std::swap(frame_, frame_b_);
+  // The new A is another picture: the override goes (C2 of the #1369 ruling), and the old A goes to B with its own
+  // colours. PictureView clears HdrView's fields too.
+  std::swap(source_, frame_b_);
+  if (override_.active()) {
+    override_ = {};
+    Q_EMIT colorOverrideChanged();
+  }
+  frame_ = frame_ != nullptr && frame_->color_overridden ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
   Q_EMIT compareChanged();
   update();
@@ -979,9 +1228,83 @@ void PictureHost::set_native_host(NativeSurfaceHost* host) {
   update();
 }
 
-void PictureHost::report_stats(const PictureHostStats& stats) {
+void PictureHost::set_follow(PictureHost* source) {
+  // Unchanged, unless the followed host was destroyed (follow_ is null then, the connection still set).
+  if (source == this || (source == follow_ && (source != nullptr) == static_cast<bool>(follow_connection_))) {
+    return;
+  }
+  disconnect(follow_connection_);
+  disconnect(follow_destroyed_connection_);
+  follow_connection_ = {};
+  follow_ = source;
+  if (source != nullptr) {
+    // Direct: the picture is taken in the turn the followed host takes it, so both windows show it on their next frame.
+    follow_connection_ =
+        connect(source, &PictureHost::pictureChanged, this, [this, source] { set_picture(source->picture()); });
+    // The followed host goes away with the main window's file: show nothing rather than a stale frame.
+    follow_destroyed_connection_ = connect(source, &QObject::destroyed, this, [this] { set_follow(nullptr); });
+    set_picture(source->picture());
+  } else {
+    set_picture(nullptr);
+  }
+  Q_EMIT followChanged();
+}
+
+quint64 PictureHost::requestPngExport(const QString& path, int kind) {
+  if (frame_ == nullptr || path.isEmpty() ||
+      (kind != static_cast<int>(ovt::render::ExportKind::HdrPng16) &&
+       kind != static_cast<int>(ovt::render::ExportKind::SdrPng8))) {
+    return 0;
+  }
+  PngExportRequest r;
+  r.id = ++next_png_export_;
+  r.path = path;
+  r.kind = kind;
+  png_exports_.push_back(std::move(r));
+  update();
+  return next_png_export_;
+}
+
+QString PictureHost::exportPlane(int plane, const QString& format, const QString& path) const {
+  if (frame_ == nullptr) {
+    return tr("No picture is shown.");
+  }
+  const ovt_Picture view = picture_view_of(*frame_);
+  const QByteArray fmt = format.toLatin1();
+  const QByteArray file = QFile::encodeName(path);
+  if (ovt_picture_export_plane(&view, plane, fmt.constData(), file.constData()) == OVT_OK) {
+    return {};
+  }
+  const char* detail = ovt_last_error_json();
+  const QJsonObject error = QJsonDocument::fromJson(QByteArray(detail != nullptr ? detail : "")).object();
+  const QString message = error.value(QStringLiteral("message")).toString();
+  return message.isEmpty() ? tr("The plane export failed.") : message;
+}
+
+std::vector<PngExportRequest> PictureHost::take_png_exports() {
+  return std::exchange(png_exports_, {});
+}
+
+void PictureHost::report_png_exports(const QPointer<PictureHost>& host, std::vector<PngExportRequest> done) {
+  if (done.empty()) {
+    return;
+  }
+  // Called on the render thread: the relay checks the guard on the GUI thread.
+  PngExportRelay* relay = png_export_relay().data();
+  if (relay != nullptr) {
+    QCoreApplication::postEvent(relay, new PngExportEvent(host, std::move(done)));
+  }
+}
+
+void PictureHost::report_stats(const PictureHostStats& reported) {
+  renderer_stats_ = reported;
+  PictureHostStats stats = reported;
+  if (test_renderer_state_.has_value()) {
+    stats.error = test_renderer_state_->first;
+    stats.no_picture = test_renderer_state_->second;
+  }
   const bool changed = stats.interop != stats_.interop || stats.error != stats_.error ||
-                       stats.surface_resizes != stats_.surface_resizes ||
+                       stats.no_picture != stats_.no_picture || stats.surface_resizes != stats_.surface_resizes ||
                        stats.frames_rendered != stats_.frames_rendered || stats.native != stats_.native ||
                        stats.encoding != stats_.encoding;
   if (stats.native_failed != 0 && stats.native_failed != stats_.native_failed && native_host_ != nullptr) {

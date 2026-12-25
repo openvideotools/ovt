@@ -102,6 +102,32 @@ bool step(const QVariant& current, const QString& token, QVariant* next, QString
 
 namespace {
 
+// A ListView-like item: brings the row into view and returns its delegate (nullptr when there is none).
+QQuickItem* listDelegate(QQuickItem* list, int row) {
+  QMetaObject::invokeMethod(list, "positionViewAtIndex", Q_ARG(int, row), Q_ARG(int, 3 /* ListView.Contain */));
+  QCoreApplication::processEvents();
+  QQuickItem* delegate = nullptr;
+  QMetaObject::invokeMethod(list, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, delegate), Q_ARG(int, row));
+  return delegate;
+}
+
+bool isComboBox(const QQuickItem* item) {
+  return item->metaObject()->indexOfMethod("activated(int)") >= 0 &&
+         item->metaObject()->indexOfProperty("currentIndex") >= 0;
+}
+
+// A ComboBox popup is a separate window that headless platforms never open, so choose the row the way the popup
+// would: set currentIndex, then emit activated(row) (the user-choice signal; a binding never sends it).
+bool chooseComboRow(QQuickItem* combo, int row) {
+  const QVariant count = combo->property("count");
+  if (count.isValid() && row >= count.toInt()) {
+    return false;
+  }
+  combo->setProperty("currentIndex", row);
+  QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, row));
+  return true;
+}
+
 // The geometry types of Qt (rect, point, size) as JSON objects; false when `value` is none of them.
 bool geometryToJson(const QVariant& value, QJsonValue* out) {
   const QMetaType type = value.metaType();
@@ -312,17 +338,31 @@ QObject* CommandDispatch::findObject(const QString& name) const {
 }
 
 CommandDispatch::Outcome CommandDispatch::open(const QJsonArray& args) {
+  // SPEC-ASSUMPTION(#1493): `open <path> reference` opens the file as the project's reference file (compare slot B) and
+  // keeps the active file; chapter 14 §14.10.3 lists `open <path>` only. WI-2.486c's end-to-end test needs a B file.
   QString path;
-  if (args.size() != 1 || !stringArg(args, 0, &path)) {
-    return fail(QStringLiteral("usage: open <path>"));
+  QString role;
+  const bool bad_shape = args.isEmpty() || args.size() > 2 || !stringArg(args, 0, &path) ||
+                         (args.size() == 2 && (!stringArg(args, 1, &role) || role != QLatin1String("reference")));
+  if (bad_shape) {
+    return fail(QStringLiteral("usage: open <path> [reference]"));
   }
   QObject* project = singleton(QStringLiteral("Project"));
   if (project == nullptr) {
     return fail(QStringLiteral("the Project singleton is not available"));
   }
   const QString before = project->property("diagnosticCode").toString();
-  if (!QMetaObject::invokeMethod(project, "openFile", Q_ARG(QString, path))) {
+  const QString active = project->property("activeFile").toString();
+  const bool as_reference = role == QLatin1String("reference") && !active.isEmpty();
+  constexpr int kOpenAsReference = 1;  // Project::OpenAs::Reference
+  const bool opened =
+      as_reference ? QMetaObject::invokeMethod(project, "openAs", Q_ARG(QString, path), Q_ARG(int, kOpenAsReference))
+                   : QMetaObject::invokeMethod(project, "openFile", Q_ARG(QString, path));
+  if (!opened) {
     return fail(QStringLiteral("Project.openFile is not callable"));
+  }
+  if (as_reference) {
+    project->setProperty("activeFile", active);  // A stays the active file
   }
   QCoreApplication::processEvents();
   const QString code = project->property("diagnosticCode").toString();
@@ -361,17 +401,17 @@ CommandDispatch::Outcome CommandDispatch::click(const QJsonArray& args) {
     if (row < 0) {
       return fail(QStringLiteral("row must be >= 0"));
     }
-    // A ListView-like item: bring the row into view, then click the centre of its delegate.
     if (item->metaObject()->indexOfMethod("itemAtIndex(int)") >= 0) {
-      QMetaObject::invokeMethod(item, "positionViewAtIndex", Q_ARG(int, row), Q_ARG(int, 3 /* ListView.Contain */));
-      QCoreApplication::processEvents();
-      QQuickItem* delegate = nullptr;
-      QMetaObject::invokeMethod(item, "itemAtIndex", Q_RETURN_ARG(QQuickItem*, delegate), Q_ARG(int, row));
-      if (delegate == nullptr) {
+      target = listDelegate(item, row);
+      if (target == nullptr) {
         return fail(QStringLiteral("'%1' has no row %2").arg(name).arg(row));
       }
-      target = delegate;
-      local = QPointF(delegate->width() / 2.0, delegate->height() / 2.0);
+      local = QPointF(target->width() / 2.0, target->height() / 2.0);
+    } else if (isComboBox(item)) {
+      if (!chooseComboRow(item, row)) {
+        return fail(QStringLiteral("'%1' has no row %2").arg(name).arg(row));
+      }
+      return succeed(QJsonObject{{"row", row}});
     } else if (item->metaObject()->indexOfMethod("xOfFrame(int)") >= 0) {  // the timeline chart
       double x = 0.0;
       QMetaObject::invokeMethod(item, "xOfFrame", Q_RETURN_ARG(double, x), Q_ARG(int, row));

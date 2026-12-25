@@ -39,11 +39,20 @@ class IsobmffReader final : public Reader {
   // SampleTable FlatBuffer (§8.4.1: moov part, WI-1.218, then the fragment part, WI-1.219c) of `count` samples from
   // `first` (0 = all). The track's table is built once and kept; an unknown track yields an empty vector.
   [[nodiscard]] std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const override;
+  // EncryptionInfo FlatBuffer (§8.4.4, WI-1.221) with the records of `count` samples from `first` (0 = all).
+  [[nodiscard]] std::vector<uint8_t> encryption(int track_index, uint64_t first, uint64_t count,
+                                                jobs::Cancel& cancel) const override;
   // FragmentTimeline FlatBuffer (§8.4.3, WI-1.219) of one track, built once and kept; a cancelled build keeps nothing.
   [[nodiscard]] std::vector<uint8_t> fragments(int track_index, jobs::Cancel& cancel) const override;
   // HdrMetadata FlatBuffer (§8.4.6, WI-1.223): the box level plus the probe of the first sync samples of the track's
   // SampleTable (default HdrProbeOptions). An unknown track yields an empty vector.
   [[nodiscard]] std::vector<uint8_t> hdr_metadata(int track_index, jobs::Cancel& cancel) const override;
+  // EditList FlatBuffer (§8.4.2, WI-1.220) of one track over its SampleTable (moov part plus the fragment part):
+  // steps 1-4 of build_edit_list(). An unknown track yields an empty vector (#1304).
+  [[nodiscard]] std::vector<uint8_t> edit_list(int track_index, jobs::Cancel& cancel) const override;
+  // The `ItemInfo` index of the file's `meta` (WI-4.213), built on first use; a ContainerRoot buffer with an empty
+  // `items` vector for a file without HEIF items.
+  [[nodiscard]] std::vector<uint8_t> items() const override;
   // §8.2.4 rule 6: OVT_E_INVALID_ARG when `box_offset` is no box; OK and a no-op for a box that is complete.
   ovt_status expand(uint64_t box_offset) override;
   // Bumped by each expand() that decodes a deferred box; a no-op expand leaves it, and the tree, unchanged.
@@ -57,6 +66,10 @@ class IsobmffReader final : public Reader {
   size_t validate(ValidationLevel level);
   // Number of boxes still waiting for expand().
   [[nodiscard]] size_t unexpanded() const noexcept { return deferred_.size(); }
+  // The top-level boxes as they are now (expanded `moof`s included), in file order. For in-process consumers that
+  // need the walked nodes rather than the serialised tree (the EditList builder, the fuzz target): valid until the
+  // next expand() or validate().
+  [[nodiscard]] const BoxNodes& top_level() const noexcept { return tree_.root; }
 
  private:
   void index(const BoxNodes& nodes);
@@ -74,6 +87,8 @@ class IsobmffReader final : public Reader {
   std::unordered_set<uint64_t> offsets_;  // file offset of every box in the tree
   std::optional<uint64_t> mfra_offset_;
   uint64_t revision_ = 0;
+  mutable std::mutex items_mutex_;
+  mutable std::optional<std::vector<uint8_t>> items_;  // serialised ContainerRoot.items, built once
   mutable std::mutex tables_mutex_;
   mutable std::map<size_t, std::shared_ptr<const fb::SampleTableT>> tables_;  // by trak ordinal
   // By trak ordinal. `samples` is moved into tables_ once the track's SampleTable is built; the timeline stays.

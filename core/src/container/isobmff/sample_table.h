@@ -22,8 +22,14 @@
 
 namespace ovt::container::isobmff {
 
-// §8.4.1 step 1: a track longer than this is truncated (CNT-2031).
+// §8.4.1 step 1: a track longer than this is truncated (CNT-2031). The fuzz build (OVT_ENABLE_FUZZ, chapter 13
+// §13.2.2) lowers it to 1 M (§8.10 WI-1.238 pitfalls): a 20-byte stsz may claim 2^32 samples and one input must stay
+// fast under ASan; the diagnostic and the truncation are the same code path.
+#ifdef OVT_ENABLE_FUZZ
+inline constexpr uint64_t kMaxSamples = 1'000'000;
+#else
 inline constexpr uint64_t kMaxSamples = 50'000'000;
+#endif
 // §8.4.1 step 6: CNT-2007 lists this many offending samples, then one summary line.
 inline constexpr uint64_t kMaxListedOutOfFile = 16;
 

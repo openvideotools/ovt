@@ -473,8 +473,8 @@ TEST_CASE("test_cache: wrong buffers, read-only caches and corrupt files map to 
   }
   SECTION("malformed cache.json is rebuilt from the directories") {
     // Not JSON, or JSON with members of the wrong type: neither may escape as an exception.
-    const std::string text = GENERATE(as<std::string>{}, "not json", R"({"cache_format": "1", "entries": []})",
-                                      R"({"cache_format": 1, "entries": [{"source_hash": 5, "last_used": 5}]})");
+    const std::string text = GENERATE(as<std::string>{}, "not json", R"({"cache_format": "2", "entries": []})",
+                                      R"({"cache_format": 2, "entries": [{"source_hash": 5, "last_used": 5}]})");
     ovt::cache::write_file_atomic(
         tmp.path() / "cache.json",
         std::span<const std::uint8_t>(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));

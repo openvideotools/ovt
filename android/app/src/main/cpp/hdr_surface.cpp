@@ -307,7 +307,7 @@ bool hdr_surface_attach(ANativeWindow* window) noexcept {
     return s.lifecycle.should_draw() && draw_pattern(s);  // the attached window: only redraw
   }
   if (step.teardown != nullptr) {
-    // SPEC-ASSUMPTION(#849): a new Surface without surfaceDestroyed for the old one: release the old window now.
+    // Per #849: a new Surface without surfaceDestroyed for the old one: release the old window now.
     teardown_locked(s, step.teardown);
   }
   s.window = window;

@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "container/isobmff/box_registry.h"
@@ -184,6 +185,35 @@ TEST_CASE("extra boxes: CENC, codec configurations, QuickTime, iTunes, PIFF", "[
   CHECK(std::string_view(e->description).find("PIFF") != std::string_view::npos);
 }
 
+// SPEC-ASSUMPTION(#1437): the Dolby Vision sample entries carry the codec configuration box of their base layer, so
+// validate() must not raise CNT-1013 on it (DV-ISOBMFF; Annex A of 14496-15 lists only the plain entries).
+TEST_CASE("Dolby Vision sample entries are allowed parents of avcC and hvcC and av1C", "[container][registry][fast]") {
+  const auto parents = [](std::string_view fourcc) {
+    std::set<std::string_view> out;
+    std::string_view list = iso::lookup(fourcc, ctx_of({"moov", "trak"}))->allowed_parents;  // the "*" row
+    while (!list.empty()) {
+      const size_t comma = list.find(',');
+      out.insert(list.substr(0, comma));
+      list = comma == std::string_view::npos ? std::string_view{} : list.substr(comma + 1);
+    }
+    return out;
+  };
+  for (const auto& [config, entry] :
+       std::initializer_list<std::pair<std::string_view, std::string_view>>{{"hvcC", "dvh1"},
+                                                                            {"hvcC", "dvhe"},
+                                                                            {"avcC", "dvav"},
+                                                                            {"avcC", "dva1"},
+                                                                            {"av1C", "dav1"},
+                                                                            {"av1C", "encv"},
+                                                                            {"av1C", "resv"},
+                                                                            {"hvcC", "hvc1"},
+                                                                            {"avcC", "avc1"},
+                                                                            {"av1C", "av01"}}) {
+    CAPTURE(config, entry);
+    CHECK(parents(config).contains(entry));
+  }
+}
+
 TEST_CASE("MP4RA name tables", "[container][registry][fast]") {
   const auto has = [](std::span<const iso::RegistryName> table, std::string_view code) {
     return std::ranges::any_of(table, [&](const iso::RegistryName& n) { return std::string_view(n.code) == code; });
@@ -202,6 +232,21 @@ TEST_CASE("MP4RA name tables", "[container][registry][fast]") {
   }
 }
 
+// Replaces each \ooo octal escape of a source literal by its byte (the generated rows spell `©` as `\251`).
+std::string unescape_octal(const std::string& in) {
+  const auto is_octal = [](char c) { return c >= '0' && c <= '7'; };
+  std::string out;
+  for (size_t i = 0; i < in.size(); ++i) {
+    if (in[i] == '\\' && i + 3 < in.size() && is_octal(in[i + 1]) && is_octal(in[i + 2]) && is_octal(in[i + 3])) {
+      out += static_cast<char>(((in[i + 1] - '0') << 6) | ((in[i + 2] - '0') << 3) | (in[i + 3] - '0'));
+      i += 3;
+    } else {
+      out += in[i];
+    }
+  }
+  return out;
+}
+
 TEST_CASE("every fourcc a hand decoder registers has a registry row", "[container][registry][fast]") {
   const std::filesystem::path dir = std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/src/container/isobmff";
   const std::regex reg(R"re(OVT_BOX_DECODER\(\s*"([^"]+)")re");
@@ -212,8 +257,9 @@ TEST_CASE("every fourcc a hand decoder registers has a registry row", "[containe
     std::ifstream in(f.path());
     const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     for (auto it = std::sregex_iterator(text.begin(), text.end(), reg); it != std::sregex_iterator(); ++it) {
-      const std::string cc = (*it)[1];
+      std::string cc = (*it)[1];
       CAPTURE(f.path().string(), cc);
+      cc = unescape_octal(cc);  // `"\251nam"` is the Latin-1 fourcc of `©nam`
       const std::string base = cc.ends_with("/*") ? cc.substr(0, cc.size() - 2) : cc;
       const bool listed = std::ranges::any_of(
           iso::generated_entries(), [&](const iso::RegistryEntry& e) { return std::string_view(e.fourcc) == base; });

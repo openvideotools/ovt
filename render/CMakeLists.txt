@@ -28,8 +28,15 @@ target_sources(ovt_render PRIVATE src/platform/offscreen.cpp)
 # WI-4.453 adds the false-colour and gamut-clip views (§10.7.5, §10.7.8) on the same Q.
 target_sources(ovt_render PRIVATE src/measure/linear_pass.cpp src/measure/reduce.cpp src/measure/histogram.cpp
                                   src/measure/measurer.cpp src/measure/false_color.cpp)
+# WI-1.471: the code-value histogram of the visible region (FR-PLN-006), CPU only, for the Histogram panel.
+target_sources(ovt_render PRIVATE src/measure/code_histogram.cpp)
 # WI-4.454: waveform, vectorscope and CIE xy scope textures (§10.7.6-§10.7.7).
 target_sources(ovt_render PRIVATE src/measure/scopes.cpp src/measure/gamut_tables.cpp)
+# WI-1.412: PNG export of the picture and the view (§10.8) with the vendored lodepng (third_party/lodepng, Zlib), linked
+# statically and hidden inside libovt_render.
+add_subdirectory("${PROJECT_SOURCE_DIR}/third_party/lodepng" "${CMAKE_BINARY_DIR}/third_party/lodepng")
+target_sources(ovt_render PRIVATE src/export/png_export.cpp)
+target_link_libraries(ovt_render PRIVATE lodepng::lodepng)
 include(OvtEmbedShaders)
 ovt_embed_shaders(
   "${CMAKE_CURRENT_BINARY_DIR}/generated/measure_shaders.h"
@@ -48,6 +55,8 @@ target_include_directories(ovt_render PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/gener
 # WI-1.406: NATIVE targets (§10.4.1). The portable rules build everywhere; the macOS CAMetalLayer target is
 # Objective-C++ with ARC and links the frameworks it calls (system frameworks, no licence entry).
 target_sources(ovt_render PRIVATE src/platform/native_target.cpp)
+# WI-4.450: DisplayTarget::Kind::VulkanSurface (the Linux host's child QWindow, §10.4.2); portable, so every platform.
+target_sources(ovt_render PRIVATE src/platform/linux_vulkan_surface.cpp)
 if(APPLE)
   enable_language(OBJCXX)
   target_sources(ovt_render PRIVATE src/platform/macos_metal.mm)
@@ -67,9 +76,14 @@ else()
   target_sources(ovt_render PRIVATE src/platform/display_caps_linux.cpp)
 endif()
 
+# WI-4.544: ovt_render_probe_json() for `ovt doctor` (chapter 12 §12.2.16): Vulkan devices and display capabilities.
+ovt_find_package(nlohmann_json SPDX "MIT" TARGETS nlohmann_json::nlohmann_json HEADER_ONLY)
+target_sources(ovt_render PRIVATE src/render_probe.cpp)
+target_link_libraries(ovt_render PRIVATE ${nlohmann_json_TARGET})
+
 # WI-2.431: overlay layer, heatmap LUTs (render/luts/, tools/gen_luts.py) and the heatmap/fill/hatch passes (§10.5).
 # The GLSL bodies in src/shaders/ are embedded as raw strings in generated headers (shaders/<name>_glsl.h).
-target_sources(ovt_render PRIVATE src/overlay/overlay_layer.cpp src/overlay/pass_fill.cpp)
+target_sources(ovt_render PRIVATE src/overlay/overlay_layer.cpp src/overlay/pass_fill.cpp src/overlay/pass_dialect.cpp)
 # WI-2.439: overlay colour tables (kOverlayColors, kOverlayColorsCvd), halo rule and legend data (§10.5.2).
 target_sources(ovt_render PRIVATE src/overlay/overlay_colors.cpp)
 # WI-2.434: MV arrow and intra stroke instances (2.434a) and passes 8-9 by vertex pulling (2.434b, §10.5.4).
@@ -82,7 +96,11 @@ target_sources(ovt_render PRIVATE src/overlay/overlay_cache.cpp)
 target_sources(ovt_render PRIVATE src/overlay/idbuffer.cpp src/color/cpu_convert.cpp)
 # WI-2.436: deblocking edges (cell pass 7, src/shaders/deblock.glsl) and the selection / probe / rectangle marks (§10.5.6).
 target_sources(ovt_render PRIVATE src/overlay/pass_misc.cpp)
-foreach(shader IN ITEMS arrows deblock diff fill hatch heatmap lines)
+# WI-2.433: block label strings (§10.5.5) and overlay pass 11 (block labels, sample-value text of R-ZOOM-3) from the
+# SDF atlas render/fonts/dejavu_sans_mono_sdf.h (tools/gen_sdf_atlas.py, Bitstream Vera licence in
+# render/fonts/LICENSE.DejaVu).
+target_sources(ovt_render PRIVATE src/overlay/label_text.cpp src/overlay/pass_labels.cpp)
+foreach(shader IN ITEMS arrows deblock diff fill hatch heatmap lines sdf_text)
   set(shader_src "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/${shader}.glsl")
   set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${shader_src}")
   file(READ "${shader_src}" OVT_SHADER_TEXT)
@@ -129,6 +147,32 @@ endif()
 # SONAME libovt_render.so.1 (chapter 13 §13.2.1).
 set_target_properties(ovt_render PROPERTIES OUTPUT_NAME ovt_render EXPORT_NAME render VERSION "1.0.0" SOVERSION "1")
 ovt_set_license(ovt_render "LGPL-2.1-or-later")
+
+# WI-A.408a acceptance tests 1 and 3 (SPEC-ASSUMPTION(#1530)): the overlay passes on libplacebo's GLES backend in
+# hosted Linux CI. Linux builds of libovt_render leave the GL row out, so the tests link this static copy of the same
+# sources with it compiled in (and with the GL output host-readable, OVT_RENDER_GLES_TEST). Test-only, never installed.
+if(OVT_BUILD_TESTS AND CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID AND NOT OVT_SYSTEM_LIBPLACEBO)
+  find_library(OVT_TEST_GLES_LIBRARY NAMES GLESv2)
+  find_library(OVT_TEST_EGL_LIBRARY NAMES EGL)
+  if(OVT_TEST_GLES_LIBRARY AND OVT_TEST_EGL_LIBRARY)
+    get_target_property(ovt_render_sources ovt_render SOURCES)
+    add_library(ovt_render_gles_test STATIC EXCLUDE_FROM_ALL ${ovt_render_sources})
+    target_include_directories(ovt_render_gles_test PUBLIC "$<TARGET_PROPERTY:ovt_render,INCLUDE_DIRECTORIES>")
+    target_compile_definitions(ovt_render_gles_test PUBLIC OVT_RENDER_HAVE_GLES=1 OVT_RENDER_GLES_TEST=1)
+    target_link_libraries(
+      ovt_render_gles_test PUBLIC ovt::core "$<BUILD_INTERFACE:ovt_schemas>" tp::placebo lodepng::lodepng
+                                  ${nlohmann_json_TARGET} "${OVT_TEST_GLES_LIBRARY}" "${OVT_TEST_EGL_LIBRARY}"
+      PRIVATE ovt::flags)
+    ovt_set_license(ovt_render_gles_test "LGPL-2.1-or-later")
+    # The distribution's libglvnd dispatchers (MIT-style licence; Mesa behind them is MIT), test-only.
+    ovt_set_dependency_license("${OVT_TEST_GLES_LIBRARY}" SOURCE system SPDX "MIT" LINKAGE shared)
+    ovt_set_dependency_license("${OVT_TEST_EGL_LIBRARY}" SOURCE system SPDX "MIT" LINKAGE shared)
+  elseif(DEFINED ENV{OVT_REQUIRE_VULKAN})
+    # The hosted Linux lanes (setup-ovt) install libegl1-mesa-dev and libgles-dev (tools/apt-packages.txt): there the
+    # GLES tests are required, not skipped.
+    message(FATAL_ERROR "ovt_render_gles_test: libEGL or libGLESv2 not found (libegl1-mesa-dev, libgles-dev)")
+  endif()
+endif()
 
 if(OVT_BUILD_TESTS)
   add_subdirectory(tests)

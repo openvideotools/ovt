@@ -12,7 +12,8 @@ import QtQuick.Controls
 import QtQuick.Layouts
 import OvtStudio
 
-Item {
+// A FocusScope, so that panel.activeFocus is true while the table or the search field inside has the focus (Ctrl+F).
+FocusScope {
     id: panel
 
     // The StreamIndexModel of the open file (null: no bands, no EPB marks).
@@ -44,6 +45,7 @@ Item {
         streamIndex: panel.streamIndex
         selection: Selection
         jobs: JobsModel
+        sessions: StreamSessions
 
         onRevealRequested: function (row) {
             // Keep the row in view, centred when it was off screen.
@@ -66,9 +68,12 @@ Item {
             return ""
         if (hex.searching)
             return qsTr("Searching…")
-        if (hex.matchCount > 0)
-            return qsTr("%1 of %2").arg(Math.max(hex.currentMatch + 1, 0)).arg(hex.matchCount)
-                   + (hex.truncated ? "+" : "")
+        if (hex.matchCount > 0) {
+            // Before F3 / the arrows step to one, no match is current: say how many there are, not "0 of N".
+            if (hex.currentMatch < 0)
+                return qsTr("%n match(es)", "", hex.matchCount) + (hex.truncated ? "+" : "")
+            return qsTr("%1 of %2").arg(hex.currentMatch + 1).arg(hex.matchCount) + (hex.truncated ? "+" : "")
+        }
         return findField.text.length > 0 && findField.searched ? qsTr("No match") : ""
     }
 
@@ -85,6 +90,7 @@ Item {
             TextField {
                 id: gotoField
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "hexGoto"
                 placeholderText: qsTr("goto: 0x1A3F40")
                 Layout.preferredWidth: 150
@@ -103,6 +109,7 @@ Item {
             TextField {
                 id: findField
 
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "hexFind"
                 placeholderText: qsTr("find bytes: 00 00 01")
                 Layout.preferredWidth: 190
@@ -122,6 +129,8 @@ Item {
                 ToolTip.text: findError
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "hexPrev"
                 text: "◀"
                 enabled: hex.matchCount > 0
@@ -129,6 +138,8 @@ Item {
                 Accessible.name: "Previous match"
             }
             Button {
+                implicitHeight: OvtStyle.hitHeight(this)
+                implicitWidth: OvtStyle.hitWidth(this)
                 objectName: "hexNext"
                 text: "▶"
                 enabled: hex.matchCount > 0
@@ -148,6 +159,7 @@ Item {
                 color: OvtStyle.textMuted
             }
             ComboBox {
+                implicitHeight: OvtStyle.hitHeight(this)
                 objectName: "hexScope"
                 model: [qsTr("File"), qsTr("Unit"), qsTr("Box")]
                 currentIndex: hex.scope

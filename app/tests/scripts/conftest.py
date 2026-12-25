@@ -16,13 +16,14 @@ Commands: ``open <path>``, ``click <objectName> [row] | click <objectName> <x> <
 
 from __future__ import annotations
 
+import collections
 import json
 import os
 import shutil
 import socket
 import subprocess
-import sys
 import tempfile
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -85,8 +86,9 @@ class Studio:
     def __init__(self, ipc: IpcClient) -> None:
         self.ipc = ipc
 
-    def open(self, path: str | os.PathLike) -> Any:
-        return self.ipc.request("open", os.fspath(path))
+    def open(self, path: str | os.PathLike, role: str | None = None) -> Any:
+        """``open(path)``; ``open(path, "reference")`` opens it as the reference file (compare slot B), A stays active."""
+        return self.ipc.request("open", os.fspath(path), *([role] if role else []))
 
     def click(self, object_name: str, *where: int) -> Any:
         """``click("timeline", 37)`` (a row/frame index) or ``click("picture", 200, 120)`` (item-local x, y)."""
@@ -137,15 +139,22 @@ def connect_unix(path: str, timeout: float, process: subprocess.Popen | None = N
     raise IpcError(f"cannot connect to {path} within {timeout:.0f} s: {last}")
 
 
+def _drain(process: subprocess.Popen) -> None:
+    """Keep the application's stderr lines (the last few thousand) in ``process.log_lines``."""
+    assert process.stderr is not None
+    for raw in process.stderr:
+        process.log_lines.append(raw.decode(errors="replace").rstrip())  # type: ignore[attr-defined]
+
+
 def launch_studio(
     exe: str, workdir: Path, extra_env: dict[str, str] | None = None
 ) -> tuple[subprocess.Popen, IpcClient]:
     """Start ``exe --test-ipc <socket>`` and connect. Offscreen, stub renderer, private settings directory."""
     sock_path = str(workdir / "ipc.sock")
     env = dict(os.environ)
-    env.setdefault("QT_QPA_PLATFORM", "offscreen" if sys.platform.startswith("linux") else "")
-    if not env["QT_QPA_PLATFORM"]:
-        del env["QT_QPA_PLATFORM"]
+    # Offscreen on every platform: on a real cocoa session over ssh the window never becomes active, so no window
+    # shortcut fires (WI-2.489 Mini run). Export QT_QPA_PLATFORM to run against a real display.
+    env.setdefault("QT_QPA_PLATFORM", "offscreen")
     env.update(
         {"OVT_RENDER_STUB": "1", "OVT_CONFIG_DIR": str(workdir / "config"), "QT_SCALE_FACTOR": "1", "QT_FONT_DPI": "96"}
     )
@@ -153,6 +162,9 @@ def launch_studio(
     process = subprocess.Popen(
         [exe, "--test-ipc", sock_path], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
     )
+    # Nobody else reads the pipe: a full pipe (about 64 KB of log) would block the application's GUI thread.
+    process.log_lines = collections.deque(maxlen=5000)  # type: ignore[attr-defined]
+    threading.Thread(target=_drain, args=(process,), daemon=True).start()
     try:
         client = IpcClient(connect_unix(sock_path, CONNECT_TIMEOUT_S, process), process)
     except IpcError:

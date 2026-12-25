@@ -1,0 +1,104 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+#
+# python-wheels (chapter 13 §13.7.1, WI-4.540): cibuildwheel builds one wheel per interpreter (cp311, cp312, cp313;
+# pybind11 has no abi3 mode, chapter 12 §12.4.1) for manylinux_2_28 x86_64/aarch64 and macOS arm64/x86_64, repairs it
+# with auditwheel/delocate (the gate) and runs python/tests against the installed wheel.
+#
+# BUILD ONLY. This workflow uploads the wheels as a run artefact and never publishes: the §13.7.1 PyPI trusted
+# publishing step on tags needs an `id-token: write` permission and a PyPI project, which wait for the owner (and the
+# codec-patent check of the project instructions). Do not add a publish job or secrets here without the owner.
+#
+# The wheels carry the patent-pool-free core (OVT_PATENT_CODECS_IN_CORE=OFF, python/pyproject.toml), no plugins, no
+# GUI and no UVQ; python/README.md lists what a wheel contains.
+#
+# Pull requests that touch the packaging, or core's third-party and link setup, build the Linux x86_64 wheels only
+# (hosted runners are shared); main, tags and manual runs build all four platforms. Jobs skip when the owner's
+# OVT_HOSTED_RUNNERS switch is `off` (ci.yml).
+#
+# Every main push that changes what goes into a wheel gets a run of its own whose Linux jobs are never cancelled, so a
+# red wheel is pinned on the merge that broke it (macOS keeps one running and one pending run per ref, see the macos
+# job). Before, all main runs shared one concurrency group: each merge replaced the
+# queued run, most main runs ended "cancelled", and the libstdc++ abort of #1217 (fixed in #1357) went unnoticed.
+# Pushes that touch none of the paths below (spec, docs, GUI, CLI, Android) build no wheels.
+name: wheels
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"] # path filters do not apply to tag pushes: every tag builds
+    paths:
+      - .github/workflows/wheels.yml
+      - .github/workflows/wheels-build.yml
+      - python/**
+      - core/**
+      - cmake/**
+      - CMakeLists.txt
+      - vcpkg.json
+      - vcpkg-configuration.json
+      - third_party/**
+      - tools/ci/wheel-before-all.sh
+      - tools/ci/wheel-check-runtime.sh
+  pull_request:
+    paths:
+      - .github/workflows/wheels.yml
+      - .github/workflows/wheels-build.yml
+      - python/pyproject.toml
+      - python/CMakeLists.txt
+      - python/src/**
+      - tools/ci/wheel-before-all.sh
+      - tools/ci/wheel-check-runtime.sh
+      # core's third-party and link setup: a new dependency or link item can break only the static-runtime wheel
+      # (#1217's zimg -lstdc++). Module CMakeLists under core/src/ are left out; the configure guard of
+      # cmake/OvtCxxRuntime.cmake covers their link items in every CI job.
+      # Sources under core/src/ are left out too, so a libc call newer than manylinux_2_28's glibc (#1400's
+      # posix_spawn_file_actions_addchdir_np) fails only main's run: a PR that may add one touches this file.
+      - vcpkg.json
+      - vcpkg-configuration.json
+      - CMakeLists.txt
+      - cmake/**
+      - core/CMakeLists.txt
+      - third_party/*.cmake
+      - third_party/vcpkg
+      - third_party/vcpkg-triplets/**
+      - third_party/vcpkg-overlays/**
+  workflow_dispatch:
+
+concurrency:
+  # Pull requests: one run per PR, a new push cancels the old run. Main pushes and tags: one group per run, so a
+  # later merge never cancels or replaces a queued run (the macos job adds its own group).
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Linux: each main push and tag runs to the end (the per-run workflow group above), so a red wheel is pinned on its
+  # merge. Pull requests build linux-x86_64 only: aarch64 is left out of the matrix, not skipped inside a step.
+  linux:
+    if: vars.OVT_HOSTED_RUNNERS != 'off' # the owner's switch; see ci.yml
+    uses: ./.github/workflows/wheels-build.yml
+    with:
+      platforms: >-
+        ${{ github.event_name == 'pull_request' && '[
+        {"name": "linux-x86_64", "os": "ubuntu-22.04", "arch": "x86_64", "triplet": "x64-linux-ovt"}
+        ]' || '[
+        {"name": "linux-x86_64", "os": "ubuntu-22.04", "arch": "x86_64", "triplet": "x64-linux-ovt"},
+        {"name": "linux-aarch64", "os": "ubuntu-22.04-arm", "arch": "aarch64", "triplet": "arm64-linux-ovt"}
+        ]' }}
+
+  # macOS: no more runs than before #1404. Both platforms run as one job group per ref: one running and at most one
+  # pending, as when the whole workflow shared one group. A newer main push replaces the pending macOS job, which then
+  # shows as "cancelled" (grey, not a failure); the Linux jobs of that run still finish and report. Pull requests
+  # build no macOS wheels; the job is skipped at job level, so it never waits for a macOS slot.
+  macos:
+    if: vars.OVT_HOSTED_RUNNERS != 'off' && github.event_name != 'pull_request'
+    concurrency:
+      group: wheels-macos-${{ github.ref }}
+      cancel-in-progress: false
+    uses: ./.github/workflows/wheels-build.yml
+    with:
+      platforms: >-
+        [{"name": "macos-arm64", "os": "macos-15", "arch": "arm64", "triplet": "arm64-osx-ovt"},
+        {"name": "macos-x86_64", "os": "macos-15-intel", "arch": "x86_64", "triplet": "x64-osx-ovt"}]

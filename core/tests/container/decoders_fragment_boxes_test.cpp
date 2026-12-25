@@ -146,7 +146,8 @@ Bytes trex_body(uint32_t track, uint32_t duration, uint32_t size, uint32_t flags
 
 }  // namespace
 
-TEST_CASE("trex fills the shared track table and its flags decode into sub-fields", "[container][decoders][moof]") {
+TEST_CASE("trex fills the shared track table and its flags decode into sub-fields",
+          "[container][decoders][moof][fast]") {
   iso::BoxContext ctx = ctx_in("mvex");
   const Decoded d = run("trex", "mvex", full(0, 0, trex_body(201, 1000, 0, kNonSync)), ctx);
   CHECK(field(d.node, "track_ID").uvalue == 201);
@@ -167,7 +168,7 @@ TEST_CASE("trex fills the shared track table and its flags decode into sub-field
   CHECK(ctx.trex_for_track->at(201).default_sample_duration == 1000);
 }
 
-TEST_CASE("mehd, mfhd and leva", "[container][decoders][moof]") {
+TEST_CASE("mehd, mfhd and leva", "[container][decoders][moof][fast]") {
   iso::BoxContext ctx = ctx_in("mvex");
   ctx.movie_timescale = 1000;
   const Decoded m0 = run("mehd", "mvex", full(0, 0, be(2500, 4)), ctx);
@@ -195,7 +196,7 @@ TEST_CASE("mehd, mfhd and leva", "[container][decoders][moof]") {
   CHECK(field(lv.node, "levels/level[2]/sub_track_id").uvalue == 9);
 }
 
-TEST_CASE("tfhd reads the flag-driven fields and derives the effective defaults", "[container][decoders][moof]") {
+TEST_CASE("tfhd reads the flag-driven fields and derives the effective defaults", "[container][decoders][moof][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   const Decoded t = run("trex", "mvex", full(0, 0, trex_body(5, 1000, 400, kNonSync)), ctx);
   static_cast<void>(t);
@@ -220,7 +221,7 @@ TEST_CASE("tfhd reads the flag-driven fields and derives the effective defaults"
   CHECK(field(both.node, "effective_defaults").svalue.find("duration=none") != std::string::npos);
 }
 
-TEST_CASE("tfdt v0 and v1 with the track timescale from mdhd", "[container][decoders][moof]") {
+TEST_CASE("tfdt v0 and v1 with the track timescale from mdhd", "[container][decoders][moof][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   (*ctx.trex_for_track)[3].timescale = 90000;
   ctx.track_id = 3;
@@ -231,7 +232,7 @@ TEST_CASE("tfdt v0 and v1 with the track timescale from mdhd", "[container][deco
   CHECK(field(v1.node, "baseMediaDecodeTime").uvalue == 0x100000000ULL);
 }
 
-TEST_CASE("trun v0 with every flag, in the fixed field order", "[container][decoders][moof]") {
+TEST_CASE("trun v0 with every flag, in the fixed field order", "[container][decoders][moof][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   constexpr uint32_t flags = 0x1 | 0x100 | 0x200 | 0x400 | 0x800;
   const Bytes body = cat({be(2, 4), be(0x80, 4),                                          // sample_count, data_offset
@@ -250,7 +251,7 @@ TEST_CASE("trun v0 with every flag, in the fixed field order", "[container][deco
   CHECK_FALSE(has_code(d.node, "CNT-1005"));
 }
 
-TEST_CASE("trun v1 composition offsets can be negative", "[container][decoders][moof]") {
+TEST_CASE("trun v1 composition offsets can be negative", "[container][decoders][moof][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   const Bytes body = cat({be(2, 4), be(static_cast<uint32_t>(-2000), 4), be(3000, 4)});
   const Decoded d = run("trun", "traf", full(1, 0x800, body), ctx);
@@ -259,7 +260,7 @@ TEST_CASE("trun v1 composition offsets can be negative", "[container][decoders][
 }
 
 TEST_CASE("trun first_sample_flags applies to sample 0 only; both flags raise CNT-4003",
-          "[container][decoders][moof]") {
+          "[container][decoders][moof][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   const Decoded d =
       run("trun", "traf", full(0, 0x4 | 0x200, cat({be(3, 4), be(kSync, 4), be(10, 4), be(11, 4), be(12, 4)})), ctx);
@@ -274,7 +275,7 @@ TEST_CASE("trun first_sample_flags applies to sample 0 only; both flags raise CN
 }
 
 TEST_CASE("trun with a declared count beyond the box raises CNT-1014 and keeps the samples that exist",
-          "[container][decoders][moof]") {
+          "[container][decoders][moof][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   const Decoded d = run("trun", "traf", full(0, 0x200, cat({be(1000, 4), be(7, 4), be(8, 4)})), ctx);
   CHECK(has_code(d.node, "CNT-1014"));
@@ -283,7 +284,7 @@ TEST_CASE("trun with a declared count beyond the box raises CNT-1014 and keeps t
   CHECK(field(d.node, "summary").svalue.find("sum_sample_size=15") != std::string::npos);
 }
 
-TEST_CASE("trun without per-sample flags never loops over a huge sample_count", "[container][decoders][moof]") {
+TEST_CASE("trun without per-sample flags never loops over a huge sample_count", "[container][decoders][moof][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   const Decoded d = run("trun", "traf", full(0, 0, be(0xFFFFFFFFU, 4)), ctx);
   CHECK(field(d.node, "sample_count").uvalue == 0xFFFFFFFFU);
@@ -291,7 +292,7 @@ TEST_CASE("trun without per-sample flags never loops over a huge sample_count", 
 }
 
 TEST_CASE("a large trun materialises the first 64 and the last 16 entries and sums all of them",
-          "[container][decoders][moof]") {
+          "[container][decoders][moof][fast]") {
   iso::BoxContext ctx = ctx_in("traf");
   constexpr uint32_t n = 5000;
   Bytes body = be(n, 4);
@@ -309,7 +310,7 @@ TEST_CASE("a large trun materialises the first 64 and the last 16 entries and su
   CHECK(field(d.node, "summary").svalue.find("sum_sample_duration=12497500") != std::string::npos);
 }
 
-TEST_CASE("every group E decoder survives truncation at every length", "[container][decoders][moof]") {
+TEST_CASE("every group E decoder survives truncation at every length", "[container][decoders][moof][fast]") {
   const std::vector<std::pair<std::string_view, Bytes>> boxes = {
       {"trex", full(0, 0, trex_body(1, 2, 3, kSync))},
       {"tfhd", full(0, 0x3B, cat({be(1, 4), be(2, 8), be(1, 4), be(2, 4), be(3, 4), be(kSync, 4)}))},
@@ -348,7 +349,7 @@ iso::WalkResult walk_bytes(const Bytes& data) {
 
 }  // namespace
 
-TEST_CASE("the walker connects trex, tfhd and the moof description", "[container][decoders][moof]") {
+TEST_CASE("the walker connects trex, tfhd and the moof description", "[container][decoders][moof][fast]") {
   const Bytes mvex = box("mvex", box("trex", full(0, 0, trex_body(1, 1000, 77, kSync))));
   const Bytes tfhd = box("tfhd", full(0, 0x020000, be(1, 4)));
   const Bytes trun = box("trun", full(0, 0x200, cat({be(1, 4), be(5, 4)})));
@@ -366,7 +367,7 @@ TEST_CASE("the walker connects trex, tfhd and the moof description", "[container
   CHECK_FALSE(has_code(*traf, "CNT-1011"));
 }
 
-TEST_CASE("a traf without tfhd raises CNT-1011 naming tfhd", "[container][decoders][moof]") {
+TEST_CASE("a traf without tfhd raises CNT-1011 naming tfhd", "[container][decoders][moof][fast]") {
   const Bytes moof =
       box("moof", cat({box("mfhd", full(0, 0, be(1, 4))), box("traf", box("tfdt", full(0, 0, be(0, 4))))}));
   const Bytes data = cat({box("ftyp", cat({Bytes{'i', 's', 'o', 'm'}, be(0, 4)})), moof});
@@ -497,7 +498,7 @@ TEST_CASE("group E fields match the MP4Box goldens of the container-smoke corpus
 }
 
 TEST_CASE("the first moof of cta_cmaf_video_cmfv", "[container][decoders][moof][slow][needs-corpus]") {
-  // Acceptance test 1. SPEC-ASSUMPTION(#671): the repository has no mp4box.js golden for this slow-tagged file, so
+  // Acceptance test 1. SPEC-ASSUMPTION(#925): the repository has no mp4box.js golden for this slow-tagged file, so
   // the values are checked against what the file itself implies: with default-base-is-moof the first sample starts
   // where the following mdat payload does.
   const auto path = ovt::test::corpus_or_skip("cta_cmaf_video_cmfv");

@@ -73,6 +73,23 @@ TEST_CASE("Settings: the theme change survives a restart and the file validates"
   CHECK(QDir(dir.path()).entryList(QDir::Files) == QStringList{QStringLiteral("settings.json")});
 }
 
+// WI-1.472b AT1 (settings half): the picture background choice is stored and read back.
+TEST_CASE("Settings: the picture background survives a restart", "[fast][gui][settings]") {
+  const QTemporaryDir dir;
+  REQUIRE(dir.isValid());
+  {
+    Settings first(dir.path());
+    CHECK(first.value(QStringLiteral("picture"), QStringLiteral("background"), QStringLiteral("black")).toString() ==
+          QStringLiteral("black"));
+    REQUIRE(first.setValue(QStringLiteral("picture"), QStringLiteral("background"), QStringLiteral("checkerboard")));
+  }
+  QString reason;
+  CHECK(Settings::validate(read_json(dir.path() + QStringLiteral("/settings.json")), &reason));
+  const Settings second(dir.path());
+  CHECK(second.value(QStringLiteral("picture"), QStringLiteral("background"), QStringLiteral("black")).toString() ==
+        QStringLiteral("checkerboard"));
+}
+
 TEST_CASE("Settings: a corrupt file loads the defaults and raises GUI-SET-0001", "[fast][gui][settings]") {
   const QTemporaryDir dir;
   REQUIRE(dir.isValid());
@@ -157,6 +174,25 @@ TEST_CASE("Platform: RHI backend names", "[fast][gui][platform]") {
 #else
   CHECK(Platform::defaultGraphicsApi() == QSGRendererInterface::Vulkan);
 #endif
+}
+
+// WI-4.450b: the renderer imports Qt Quick's Vulkan device with VK_EXT_hdr_metadata wherever the device offers it, so
+// OVT Studio asks Qt to enable it on every platform, keeping what was already listed and adding it once.
+TEST_CASE("Platform: VK_EXT_hdr_metadata is requested for Qt Quick's Vulkan device", "[fast][gui][platform]") {
+  const QByteArray saved = qgetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  const bool was_set = qEnvironmentVariableIsSet("QT_VULKAN_DEVICE_EXTENSIONS");
+  qunsetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  Platform::requestVulkanDeviceExtensions();
+  CHECK(qgetenv("QT_VULKAN_DEVICE_EXTENSIONS") == QByteArray("VK_EXT_hdr_metadata"));
+  qputenv("QT_VULKAN_DEVICE_EXTENSIONS", QByteArray("VK_KHR_foo"));
+  Platform::requestVulkanDeviceExtensions();
+  Platform::requestVulkanDeviceExtensions();
+  CHECK(qgetenv("QT_VULKAN_DEVICE_EXTENSIONS") == QByteArray("VK_KHR_foo;VK_EXT_hdr_metadata"));
+  if (was_set) {
+    qputenv("QT_VULKAN_DEVICE_EXTENSIONS", saved);
+  } else {
+    qunsetenv("QT_VULKAN_DEVICE_EXTENSIONS");
+  }
 }
 
 // WI-A.451: after start-up the window width arrives as Configuration.screenWidthDp pushed through refresh() (from

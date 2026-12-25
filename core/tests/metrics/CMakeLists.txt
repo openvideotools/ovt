@@ -11,27 +11,43 @@ add_executable(
   ovt_tests_metrics
   abi_header_c.c
   metrics_golden_suite.cpp
+  test_metrics_domain.cpp
+  test_metrics_frame_source.cpp
+  test_metrics_hdr.cpp
   test_metric_abi.cpp
+  test_metrics_align.cpp
   test_metric_job.cpp
+  test_metric_job_run.cpp
   test_metrics_jobspec.cpp
   test_metrics_maps.cpp
+  test_metrics_model_rgb.cpp
+  test_metrics_normalize.cpp
   test_metrics_plugin_registry.cpp
+  test_metrics_pooling.cpp
   test_metrics_psnr.cpp
+  test_metrics_scene_cut.cpp
+  test_metrics_spatial.cpp
   test_metrics_ssim.cpp
   test_metrics_identity.cpp
+  test_metrics_si_ti.cpp
   test_metrics_ssim_x264.cpp
   test_metrics_vmaf.cpp
   test_metrics_xarch.cpp
-  test_normalization_config.cpp)
+  test_metrics_zimg.cpp
+  test_normalization_config.cpp
+  test_pipeline_domain.cpp)
 target_include_directories(ovt_tests_metrics PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 # Highway: test_metrics_xarch.cpp runs the kernels under every generated target (hwy::SetSupportedTargetsForTest).
 target_link_libraries(ovt_tests_metrics PRIVATE ovt_core_objects ovt_test_support ovt::flags ${flatbuffers_TARGET}
-                                                ${nlohmann_json_TARGET} ${Catch2_TARGET} ${hwy_TARGET})
+                                                ${nlohmann_json_TARGET} ${Catch2_TARGET} ${hwy_TARGET} ${zimg_TARGET})
+# libvmaf's C API: test_metrics_pooling.cpp compares the pooled harmonic mean with vmaf_score_pooled() (WI-3.311 AT1).
+target_link_libraries(ovt_tests_metrics PRIVATE tp::vmaf)
 target_compile_definitions(
   ovt_tests_metrics
   PRIVATE "OVT_EXAMPLE_METRIC_ROOT=\"${OVT_EXAMPLE_METRIC_ROOT}\""
           "OVT_METRICS_GOLDEN_DIR=\"${CMAKE_CURRENT_SOURCE_DIR}/golden\""
           "OVT_GOLDEN_METRICS_DIR=\"${PROJECT_SOURCE_DIR}/tests/golden/metrics\""
+          "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\""
           "OVT_CORPORA_COMPARE_EXPECTED=\"${PROJECT_SOURCE_DIR}/tests/corpora/compare_expected.json\"")
 set_source_files_properties(abi_header_c.c PROPERTIES LANGUAGE C)
 set_target_properties(ovt_tests_metrics PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -118,3 +134,21 @@ unset(_expect)
 unset(_fails)
 unset(_ovt_vi_expect)
 unset(_ovt_vi)
+
+# ---- WI-4.304: the sidecar protocol host (chapter 9 §9.7), driven against sidecar_fake.py (WI-4.304b) ------------
+if(NOT ANDROID)
+  find_package(Python3 3.8 COMPONENTS Interpreter QUIET) # _posixshmem: 3.8
+  add_executable(ovt_tests_metrics_sidecar test_metrics_sidecar.cpp)
+  target_include_directories(ovt_tests_metrics_sidecar PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+  target_link_libraries(
+    ovt_tests_metrics_sidecar PRIVATE ovt_core_objects ovt_test_support ovt::flags ${flatbuffers_TARGET}
+                                      ${nlohmann_json_TARGET} ${Catch2_TARGET})
+  # An empty OVT_SIDECAR_PYTHON (no Python 3.8+ found) makes the process tests skip.
+  target_compile_definitions(
+    ovt_tests_metrics_sidecar PRIVATE "OVT_SIDECAR_PYTHON=\"${Python3_EXECUTABLE}\""
+                                      "OVT_SIDECAR_FAKE=\"${CMAKE_CURRENT_SOURCE_DIR}/sidecar_fake.py\"")
+  # WI-4.305: the shipped manifests under python/ovt_sidecar/manifests/ are parsed by the host's own parser.
+  target_compile_definitions(ovt_tests_metrics_sidecar PRIVATE "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
+  ovt_set_license(ovt_tests_metrics_sidecar "LGPL-2.1-or-later")
+  ovt_catch_discover_tests(ovt_tests_metrics_sidecar)
+endif()

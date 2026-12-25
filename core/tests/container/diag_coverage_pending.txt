@@ -1,0 +1,111 @@
+# SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+# SPDX-License-Identifier: LGPL-2.1-or-later
+# Registry codes that no committed isobmff-broken file emits yet (diag_coverage_test.cpp, WI-1.224b).
+# One code per line; the comment names who covers it. A code leaves this list in the PR that adds its file.
+# A comment line opens a section. A section named after a test file lists codes that test emits; the codes of
+# "no emitter yet" are raised nowhere in core/src, as DiagCode::CNT_x or "CNT-x" (diag_coverage_test.cpp checks both, #1318).
+
+# container_stream_test.cpp (WI-1.131)
+CNT-0001
+
+# match_tracks_test.cpp (WI-1.232)
+CNT-0901
+CNT-0902
+CNT-0903
+CNT-0904
+
+# brands_test.cpp (WI-1.222b): Deep-level sample checks, asserted at Deep there; this harness runs Standard
+CNT-7004
+CNT-7008
+CNT-7009
+
+# lazy_test.cpp (WI-1.204): a header-only moof of the lazy walk, a state that the complete walk never reaches
+CNT-0007
+
+# unit_split_test.cpp (WI-1.231)
+CNT-9001
+CNT-9002
+CNT-9003
+
+# no emitter yet (WI-1.224e): registry rows without a check; each line leaves with its emitter
+
+# ivf_test.cpp (WI-1.225)
+CNT-IVF-0001
+CNT-IVF-0002
+CNT-IVF-0003
+
+# annexb_test.cpp (WI-1.226)
+CNT-ESB-0001
+CNT-ESB-0002
+CNT-ESB-0003
+CNT-ESB-0004
+CNT-ESB-0005
+
+# obu_test.cpp (WI-1.227)
+CNT-OBU-0001
+CNT-OBU-0002
+CNT-OBU-0003
+CNT-OBU-0004
+
+# excluded by WI-1.224 AT1: phase-4 CNT-TS-* family
+CNT-TS-1001
+CNT-TS-1002
+CNT-TS-1003
+CNT-TS-1005
+CNT-TS-1006
+CNT-TS-1007
+CNT-TS-2001
+CNT-TS-2002
+CNT-TS-2003
+CNT-TS-2004
+CNT-TS-2005
+CNT-TS-2006
+CNT-TS-2007
+
+# y4m_test.cpp (WI-1.228)
+CNT-Y4M-0001
+CNT-Y4M-0002
+CNT-Y4M-0003
+
+# rawyuv_test.cpp (WI-1.229)
+CNT-RAW-0001
+CNT-RAW-0002
+
+# test_metric_job_run.cpp (WI-3.321b)
+CNT-RAW-0003
+CNT-RAW-0004
+
+# mpd_test.cpp (WI-4.x DASH manifests)
+CNT-DASH-0001
+CNT-DASH-0002
+CNT-DASH-0003
+CNT-DASH-0004
+CNT-DASH-0005
+CNT-DASH-0006
+CNT-DASH-0007
+CNT-DASH-0008
+CNT-DASH-0009
+
+# m3u8_test.cpp (WI-4.x HLS playlists)
+CNT-HLS-0001
+CNT-HLS-0002
+CNT-HLS-0003
+CNT-HLS-0004
+CNT-HLS-0005
+CNT-HLS-0006
+CNT-HLS-0007
+CNT-HLS-0008
+CNT-HLS-0009
+CNT-HLS-0010
+
+# excluded by WI-1.224 AT1: phase-4 CNT-EBML-* family (WI-4.200/4.201)
+CNT-EBML-0001
+CNT-EBML-0002
+CNT-EBML-0003
+CNT-EBML-0004
+CNT-EBML-0005
+
+# matroska_model_test.cpp (WI-4.202): the model-level EBML findings need synthetic files, not isobmff-broken ones
+CNT-EBML-0006
+CNT-EBML-0007
+CNT-EBML-0008

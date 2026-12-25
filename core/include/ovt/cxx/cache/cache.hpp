@@ -82,7 +82,7 @@ void set_default_root(std::optional<std::filesystem::path> root);
 enum class InvalidationReason : std::uint8_t {
   None = 0,
   ForeignSourceHash,  ///< I1: meta.source_hash differs from the directory name
-  CacheFormat,        ///< I2: meta.json is missing, unreadable or its cache_format is not 1
+  CacheFormat,        ///< I2: meta.json is missing, unreadable or its cache_format is not kCacheFormat
   SchemaMajor,        ///< I3: a schemas.*.major differs from the compiled-in major
   Index,              ///< I4: index.fb does not verify, has another schema_version, or its codec differs
   Frame,              ///< I5: a frame file does not decompress or verify, names another decode_index or plugin
@@ -218,6 +218,9 @@ class Entry {
   /// deleted instead (I6), and the result is std::nullopt.
   [[nodiscard]] std::optional<PlaneData> get_plane(std::uint32_t decode_index, fb::PlaneStage stage,
                                                    std::uint8_t plane) const;
+  /// Whether a plane file for (@p decode_index, @p stage, @p plane) is present (a stat, no read and no I6 check;
+  /// WI-2.152 derives a disk record's stage mask from it). false for a stage or plane outside the enum.
+  [[nodiscard]] bool has_plane(std::uint32_t decode_index, fb::PlaneStage stage, std::uint8_t plane) const noexcept;
 
   /// reports/<kind>.fb.zst (zstd level 3), an opaque FlatBuffer ("metrics", "hdr", "verify", ...). @p kind
   /// matches [A-Za-z0-9_-]{1,32}, else CacheError(OVT_E_INVALID_ARG).

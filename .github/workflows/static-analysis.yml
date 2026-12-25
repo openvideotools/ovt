@@ -21,6 +21,12 @@ on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      tidy_group:
+        description: "Whole-tree clang-tidy: tonight's rotation quarter, or one quarter (0-3; quarter 1 is 0) (issue #1327)"
+        type: choice
+        options: [tonight, "0", "1", "2", "3"]
+        default: tonight
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -36,15 +42,43 @@ env:
   OVT_DIRS: core render plugins cli app
 
 jobs:
+  # Decides on a Linux runner whether the pull request changes any C/C++ or CMake file, so that a pull request
+  # without one does not wait for one of the plan's few hosted macOS slots just to skip (24 of 115 clang-tidy jobs
+  # on 2026-12-22/23). Same rule as the clang-tidy job's own diff (tools/ci/clang_tidy_changes.sh). If this job fails
+  # or is skipped, clang-tidy runs anyway: only an explicit `run=false` skips it.
+  clang-tidy-changes:
+    if: >-
+      github.event_name == 'pull_request' && (vars.OVT_HOSTED_RUNNERS != 'off' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ${{ vars.OVT_HOSTED_RUNNERS == 'off' && fromJSON('["self-hosted", "macos-arm64"]') || 'ubuntu-22.04' }}
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0 # the PR diff against the base commit
+
+      - name: What changed
+        id: diff
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          tools/ci/clang_tidy_changes.sh "$BASE" "$RUNNER_TEMP/pr.diff" | tee -a "$GITHUB_OUTPUT"
+
   clang-tidy:
+    needs: clang-tidy-changes
     # Hosted macos-15; the Mini only under the owner's OVT_HOSTED_RUNNERS=off switch (ci.yml header).
     # SELF_HOSTED_OK: a fork's code runs only on the hosted runner, never on the Mini.
+    # !cancelled(): runs when clang-tidy-changes failed or was skipped too; only its explicit run=false skips this job.
     if: >-
-      vars.OVT_HOSTED_RUNNERS != 'off' || github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository
+      !cancelled() && needs.clang-tidy-changes.outputs.run != 'false' &&
+      (vars.OVT_HOSTED_RUNNERS != 'off' || github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ vars.OVT_HOSTED_RUNNERS == 'off' && fromJSON('["self-hosted", "macos-arm64"]') || 'macos-15' }}
-    # The PR run on changed lines must stay under 10 minutes once the build cache is warm. The whole-tree run (nightly,
-    # manual) takes about 40 minutes of clang-tidy at -j3 on top of the build, on the Mini and on hosted macos-15 alike.
+    # The PR run on changed lines must stay under 10 minutes once the build cache is warm. The nightly (and manual) run
+    # checks one quarter of the tree, about 200 to 220 files: about 60 to 75 minutes of clang-tidy at -j3 on hosted
+    # macos-15, plus about 25 minutes of setup and generated sources (#1327).
     timeout-minutes: ${{ github.event_name == 'pull_request' && 60 || 120 }}
     env:
       # 3 jobs: the hosted macos-15 arm64 image has 3 cores; the Mini's 3 runners share 10 cores, so 3 jobs each keeps
@@ -57,8 +91,9 @@ jobs:
         with:
           fetch-depth: 0 # the PR diff against the base commit
 
-      # Decide first, with only the checkout: a PR that changes neither C/C++ nor the CMake files skips the
-      # setup and the build (CI minutes on the Free plan).
+      # The diff of the changed lines (tools/ci/clang_tidy_changes.sh, the rule clang-tidy-changes decided with). A
+      # pull request that changes neither C/C++ nor the CMake files skips the setup and the build here too, for the
+      # case where clang-tidy-changes failed and this job ran anyway.
       - name: What changed
         id: diff
         env:
@@ -66,20 +101,11 @@ jobs:
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" != pull_request ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          specs=()
-          for d in $OVT_DIRS; do
-            for ext in cpp cc h hpp; do specs+=(":(glob)$d/**/*.$ext"); done
-          done
-          git diff -U0 "$BASE" HEAD -- "${specs[@]}" > "$RUNNER_TEMP/pr.diff"
-          cmake_changed="$(git diff --name-only "$BASE" HEAD -- ':(glob)**/CMakeLists.txt' 'cmake' CMakePresets.json tools/check_ovt_flags.py | wc -l)"
-          if [ -s "$RUNNER_TEMP/pr.diff" ] || [ "$cmake_changed" -gt 0 ]; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "run=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::no C/C++ or CMake changes; clang-tidy skipped"
-          fi
+          tools/ci/clang_tidy_changes.sh "$BASE" "$RUNNER_TEMP/pr.diff" | tee -a "$GITHUB_OUTPUT"
+          if grep -q '^run=false$' "$GITHUB_OUTPUT"; then echo "::notice::no C/C++ or CMake changes; clang-tidy skipped"; fi
 
       - uses: ./.github/actions/setup-ovt
+        id: setup
         if: steps.diff.outputs.run == 'true'
         with:
           preset: macos-arm64-debug
@@ -128,10 +154,39 @@ jobs:
         if: steps.diff.outputs.run == 'true'
         run: python -I tools/check_ovt_flags.py --build-dir "build/$PRESET"
 
-      # Build once: the generated sources (FlatBuffers headers) that clang-tidy needs.
-      - name: Build
+      # clang-tidy reads sources, not objects, so build only what a translation unit needs before it can compile. Ninja's
+      # cmake_object_order_depends_target_<t> phony targets are each target's prerequisites: its generated sources
+      # (FlatBuffers headers, Qt autogen), the third_party ExternalProjects, and the libraries it links, which are
+      # compiled and linked. Executables, tests and apps are not built. That is about 726 steps instead of the whole
+      # tree's 2078 (38 minutes cold on hosted macos-15, which left no time for clang-tidy within the 60 minutes of the
+      # PR job: #1393, #1359 on 2026-12-23). A missing generated header still fails the job, here or in clang-tidy.
+      - name: Build the generated sources
         if: steps.diff.outputs.run == 'true'
-        run: cmake --build --preset "$PRESET"
+        run: |
+          targets="$(ninja -C "build/$PRESET" -t targets all | sed -n 's/^\(cmake_object_order_depends_target_[^:]*\):.*/\1/p')"
+          if [ -z "$targets" ]; then echo "::error::no cmake_object_order_depends_target_* in build/$PRESET"; exit 1; fi
+          echo "$(echo "$targets" | wc -l | tr -d ' ') targets' generated sources"
+          # shellcheck disable=SC2086 # one target name per word
+          ninja -C "build/$PRESET" $targets
+
+      # Save the hosted macOS build caches now, before the long whole-tree step: setup-ovt's actions/cache entries save
+      # only when the job succeeds, and a nightly that fails or times out (every night from 2026-11-20 to 12-22) left
+      # them unsaved, so every pull request's clang-tidy rebuilt the third_party prefix (about 7 minutes) and the vcpkg
+      # packages (about 6 minutes) from scratch. The ccache is saved by ccache-action's own post step, which runs on
+      # failure too. A key that already exists is a warning, not an error.
+      - name: Save the third_party prefix cache (nightly, manual)
+        if: github.event_name != 'pull_request' && steps.diff.outputs.run == 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/third_party/${{ env.PRESET }}
+          key: ${{ steps.setup.outputs.tp-key }}
+
+      - name: Save the vcpkg binary cache (nightly, manual)
+        if: github.event_name != 'pull_request' && steps.diff.outputs.run == 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: build/vcpkg-archives
+          key: ${{ steps.setup.outputs.vcpkg-key }}
 
       # -Wno-unknown-warning-option: AppleClang and LLVM 19 do not know the same warning flags; under
       # OVT_WERROR=ON an unknown one would be an error.
@@ -149,15 +204,57 @@ jobs:
             exit 1
           fi
 
-      - name: clang-tidy on the whole tree
+      # SPEC-ASSUMPTION(#1327): the whole tree is 828 files at about 51 s each, about 240 minutes at -j3, which does not
+      # fit the 120-minute limit (every nightly from 2026-11-20 to 12-24 was cancelled). Until the owner decides on more
+      # runner time, the nightly checks one of 4 fixed quarters, in rotation: a file's quarter is sha1(repo-relative path)
+      # mod 4, so every file is in exactly one quarter and a new file joins one by itself; the night's quarter is the UTC
+      # day number mod 4, so every file is checked every 4 nights when every night runs. A night that does not run is not
+      # caught up: its quarter waits for day + 4, so its files can go up to 8 nights between checks; the notice line names
+      # the quarter, so a gap shows, and a workflow_dispatch with tidy_group 0-3 fills it by hand. The whole tree in one
+      # run (about 4 hours) does not fit the 120-minute limit, so there is no `all` choice. Same checks, same files, same
+      # failure rule.
+      - name: clang-tidy on the whole tree (one quarter a night)
         if: github.event_name != 'pull_request'
+        env:
+          TIDY_GROUP: ${{ github.event.inputs.tidy_group || 'tonight' }}
+          TIDY_QUARTERS: "4"
         run: |
+          if [ "$TIDY_GROUP" = tonight ]; then TIDY_GROUP=$(( $(date -u +%s) / 86400 % TIDY_QUARTERS )); fi
+          # The same file set as before (the OVT_DIRS sources in the compilation database), then this night's quarter.
+          # The log and the job summary name the quarter and the size of every quarter, so a night that ran a
+          # different quarter than expected, or a quarter that lost files, shows. The step fails unless the quarters
+          # together are exactly the whole file set, each file in one quarter.
+          python3 -I - "build/$PRESET/compile_commands.json" "$PWD" "$OVT_DIRS" "$TIDY_GROUP" "$TIDY_QUARTERS" \
+            > "$RUNNER_TEMP/tidy-files.txt" <<'PY'
+          import hashlib, json, os, re, sys
+          db, root, dirs, group, groups = sys.argv[1], sys.argv[2], sys.argv[3].split(), sys.argv[4], int(sys.argv[5])
+          pattern = re.compile("^" + re.escape(root) + "/(" + "|".join(dirs) + r")/.*\.(cpp|cc)$")
+          files = sorted({os.path.normpath(os.path.join(e["directory"], e["file"])) for e in json.load(open(db))})
+          files = [f for f in files if pattern.search(f)]
+          def group_of(f):
+              return int(hashlib.sha1(os.path.relpath(f, root).encode()).hexdigest(), 16) % groups
+          quarters = [[f for f in files if group_of(f) == g] for g in range(groups)]
+          together = [f for q in quarters for f in q]
+          if not files or len(together) != len(files) or set(together) != set(files):
+              sys.exit(f"::error::the {groups} quarters ({[len(q) for q in quarters]}) are not exactly the {len(files)} files")
+          sizes = ", ".join(f"quarter {g + 1}: {len(q)}" for g, q in enumerate(quarters))
+          chosen, what = quarters[int(group)], f"quarter {int(group) + 1} of {groups}"
+          line = f"clang-tidy on {what}: {len(chosen)} of {len(files)} files ({sizes})"
+          print(f"::notice title=clang-tidy rotation::{line}", file=sys.stderr)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as summary:
+              print(line, file=summary)
+          for f in chosen:
+              print("^" + re.escape(f) + "$")  # run-clang-tidy takes regexes
+          PY
+          if [ ! -s "$RUNNER_TEMP/tidy-files.txt" ]; then echo "::error::no files selected"; exit 1; fi
+          regexes=()
+          while IFS= read -r r; do regexes+=("$r"); done < "$RUNNER_TEMP/tidy-files.txt"
           # Fail on any finding, as the PR job does.
           "$LLVM/bin/run-clang-tidy" -p "build/$PRESET" -quiet -j "$JOBS" -clang-tidy-binary "$LLVM/bin/clang-tidy" \
             -extra-arg=-Wno-unknown-warning-option -extra-arg="-isysroot$SDKROOT" \
-            "^$PWD/($(echo "$OVT_DIRS" | tr ' ' '|'))/.*\.(cpp|cc)$" | tee "$RUNNER_TEMP/tidy-all.txt" || true
+            "${regexes[@]}" | tee "$RUNNER_TEMP/tidy-all.txt" || true
           if grep -E '^[^ ]+:[0-9]+:[0-9]+: (warning|error):' "$RUNNER_TEMP/tidy-all.txt"; then
-            echo "::error::clang-tidy findings in the whole tree"
+            echo "::error::clang-tidy findings in quarter $((TIDY_GROUP + 1)) of $TIDY_QUARTERS"
             exit 1
           fi
 
