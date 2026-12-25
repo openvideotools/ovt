@@ -35,6 +35,7 @@
 #include "models/hdr_metadata_model.h"
 #include "models/hex_model.h"
 #include "models/jobs_model.h"
+#include "models/sample_table_model.h"
 #include "models/selection_model.h"
 #include "ovt/container.h"
 #include "ovt/status.h"
@@ -60,6 +61,8 @@ class ContainerSource {
   virtual ovt_status expand(std::uint64_t box_offset) = 0;
   // The FragmentTimeline FlatBuffer of one track (ovt_container_fragments); empty when there is none.
   [[nodiscard]] virtual std::vector<std::uint8_t> fragments(int /*track_index*/) { return {}; }
+  // The SampleTable FlatBuffer of one track, every sample (ovt_container_sample_table); empty when there is none.
+  [[nodiscard]] virtual std::vector<std::uint8_t> samples(int /*track_index*/) { return {}; }
   // The EncryptionInfo FlatBuffer of one track, track-level summary only (ovt_container_encryption).
   [[nodiscard]] virtual std::vector<std::uint8_t> encryption(int /*track_index*/) { return {}; }
   // The HdrMetadata FlatBuffer of one track (ovt_container_hdr_metadata).
@@ -84,6 +87,7 @@ class ContainerGuard final : public ContainerSource, public ByteSource {
   [[nodiscard]] std::vector<std::uint8_t> tree() override;
   ovt_status expand(std::uint64_t box_offset) override;
   [[nodiscard]] std::vector<std::uint8_t> fragments(int track_index) override;
+  [[nodiscard]] std::vector<std::uint8_t> samples(int track_index) override;
   [[nodiscard]] std::vector<std::uint8_t> encryption(int track_index) override;
   [[nodiscard]] std::vector<std::uint8_t> hdr(int track_index) override;
   ovt_status validate(std::vector<std::uint8_t>& out) override;
@@ -137,6 +141,7 @@ class ContainerTreeModel : public QAbstractItemModel {
   // The Tracks and Fragments tabs (WI-1.460c).
   Q_PROPERTY(ovt::app::TrackTableModel* tracks READ tracks CONSTANT)
   Q_PROPERTY(ovt::app::FragmentModel* fragments READ fragments CONSTANT)
+  Q_PROPERTY(ovt::app::SampleTableModel* samples READ samples CONSTANT)  // WI-1.460e
   // The Encryption and HDR tabs (WI-1.460d). The HDR tab shows the HDR panel's own table for the chosen track.
   Q_PROPERTY(ovt::app::EncryptionModel* encryption READ encryption CONSTANT)
   Q_PROPERTY(ovt::app::HdrMetadataModel* hdr READ hdr CONSTANT)
@@ -190,6 +195,7 @@ class ContainerTreeModel : public QAbstractItemModel {
   [[nodiscard]] FieldTableModel* fields() const { return fields_; }
   [[nodiscard]] TrackTableModel* tracks() const { return tracks_; }
   [[nodiscard]] FragmentModel* fragments() const { return fragments_; }
+  [[nodiscard]] SampleTableModel* samples() const { return samples_; }
   [[nodiscard]] EncryptionModel* encryption() const { return encryption_; }
   [[nodiscard]] HdrMetadataModel* hdr() const { return hdr_; }
   [[nodiscard]] int hdr_track() const { return hdr_track_; }
@@ -222,6 +228,11 @@ class ContainerTreeModel : public QAbstractItemModel {
   Q_INVOKABLE void showPayloadInHex(const QString& origin = QStringLiteral("container"));
   // Loads the Fragments tab for track `track_index` (ovt_container_fragments, in a job of the session).
   Q_INVOKABLE void loadFragments(int track_index);
+  // Loads the Samples tab for track `track_index` (ovt_container_sample_table, in a job of the session).
+  Q_INVOKABLE void loadSamples(int track_index);
+  // A Samples row click: the sample of the selection's track becomes the selected sample (Hex, Unit list); a sample
+  // of another track selects its bytes.
+  Q_INVOKABLE void selectSample(int track_index, int sample_index, const QString& origin = QStringLiteral("container"));
   // Makes the loaded box starting at `offset` current and selects its bytes (a Tracks or Fragments row click).
   Q_INVOKABLE bool selectBoxAt(qulonglong offset, const QString& origin = QStringLiteral("container"));
   // The Encryption and HDR tabs for track `track_index`, each in a job of the session (WI-1.460d).
@@ -272,6 +283,7 @@ class ContainerTreeModel : public QAbstractItemModel {
 
   void on_active_changed();
   void on_selection_changed(int mask);
+  void load_track_totals();
   // The loaded boxes and the current box to the session, for the Hex panel's bands and Box scope.
   void publish_boxes();
   void run(const QString& name, std::function<void()> body, std::function<void()> done);
@@ -306,11 +318,13 @@ class ContainerTreeModel : public QAbstractItemModel {
   int current_ = -1;
   QString state_ = QStringLiteral("none");
   QString error_;
-  FieldTableModel* fields_;      // child
-  TrackTableModel* tracks_;      // child
-  FragmentModel* fragments_;     // child
-  EncryptionModel* encryption_;  // child
-  HdrMetadataModel* hdr_;        // child
+  FieldTableModel* fields_;        // child
+  TrackTableModel* tracks_;        // child
+  FragmentModel* fragments_;       // child
+  SampleTableModel* samples_;      // child
+  bool totals_requested_ = false;  // the Tracks tab's fragment totals (#1466) are asked once per source
+  EncryptionModel* encryption_;    // child
+  HdrMetadataModel* hdr_;          // child
   int hdr_track_ = -1;
   bool hdr_loading_ = false;
   QPointer<DiagnosticsModel> diagnostics_;
