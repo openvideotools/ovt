@@ -6,7 +6,7 @@ Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
 PATCH-level: one recipe change, from the WI-3.592 implementation (spec question #1536, Reviewer D comment 8057794883). No requirement sentence, public interface or schema changes.
 
-- `14-testing.md` §14.3.3 row 24 and `tests/corpora/synthetic/recipes.json` recipe 24 (`syn_align_drop7`): the reference is `src_720p_8bit.y4m` blended 30/70 with fixed-seed per-frame block noise, and the distorted stream is made from it; `src_720p_8bit.y4m` is unchanged. On the old `testsrc2`-only content the alignment confidence was 0.0015 (S(7) = 0.999998, S(8) = 0.998493), so WI-3.592 AT2 and FR-VQ-003's `confidence ≥ 0.5` could not hold; the new fixture measures 0.86. The manifest hashes of `syn_align_drop7` change.
+- `14-testing.md` §14.3.3 row 24 and `tests/corpora/synthetic/recipes.json` recipe 24 (`syn_align_drop7`): the reference is `src_720p_8bit.y4m` blended 30/70 with fixed-seed per-frame block noise, and the distorted stream is made from it; `src_720p_8bit.y4m` is unchanged. On the old `testsrc2`-only content the alignment confidence was 0.0015 (S(7) = 0.999998, S(8) = 0.998493), so WI-3.592 AT2 and FR-VQ-003's `confidence ≥ 0.5` could not hold; the new fixture measures 0.86 on the first build and the distorted step now has `-fps_mode passthrough` (FFmpeg n7.1.1 otherwise drops 8 more frames, leaving 45 of 53). The manifest hashes of `syn_align_drop7` change; they were built twice with x264 r3191 and FFmpeg n7.1.1 (the pins), identical both times.
 
 ## 1.0.0-rc118 — 2026-12-23
 
