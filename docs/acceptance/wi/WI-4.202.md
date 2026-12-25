@@ -41,9 +41,8 @@ statics into the Matroska `Colour` element (they were only in the HEVC SEI); rec
 
 Stand-in run in the cloud container, which could not produce `syn_mkv_hdr10` (recipe 71):
 `tools/fetch_corpora.py --ids syn_mkv_hdr10` reports "not fetchable (no url, manual download or unverified hash)".
-The CI corpus job builds it, but `mediainfo` is installed only in the oracle image, so the test
-`corpus: hdr10.mkv MaxCLL and MaxFALL equal mediainfo` skips in CI.
-It runs only where both the corpus file and `mediainfo` exist.
+The CI corpus job builds it. In the nightly the test runs with the runner's own `mediainfo` (it failed on 12-24 and
+passed on 12-25, see above); the stand-in run below is from before that.
 
 Stand-in run (not the corpus file): a small `mkvmerge`-built Matroska with `--colour-max-cll 1000 --colour-max-fall 400`
 and mastering-display options (18 144 bytes, not the corpus file's sha256), Ubuntu `mediainfo` 24.01.1-1build2
@@ -62,8 +61,8 @@ The model's `max_cll`/`max_fall` equal mediainfo's 1000 and 400. To close AT2 on
 
 ## AT3 (part b): `lacing_xiph.webm` frames equal `mkvinfo -v -v -z`
 
-Status: **passed locally against the pinned `mkvinfo` v82.0 on the fixed corpus files (2026-12-25); the nightly still
-skips it.** The test
+Status: **passed locally against the pinned `mkvinfo` v82.0 on the fixed `mkv_test` files (2026-12-25); the lacing file
+is still the stand-in, and the nightly still skips the test.** The test
 `corpus: lacing_xiph.webm frames equal the mkvinfo -v -v -z listing` needs `mkvinfo`, which only the oracle image has,
 so it skips in the CI lanes that lack that image. It runs where both the corpus file and `mkvinfo` exist.
 
