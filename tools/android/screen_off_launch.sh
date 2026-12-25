@@ -44,8 +44,7 @@ mkdir -p "$out"
 # turned into a silent exit 1). Waits up to 60 s for the device to answer before a run starts; the checks are unchanged
 # and a device that stays offline fails with its own message.
 adb_ready() {
-  local i
-  for i in $(seq 1 30); do
+  for _ in $(seq 1 30); do
     if adb shell true > /dev/null 2>&1; then return 0; fi
     sleep 2
   done
