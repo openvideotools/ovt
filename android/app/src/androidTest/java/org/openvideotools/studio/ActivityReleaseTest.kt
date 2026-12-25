@@ -17,6 +17,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.qtproject.qt.android.OvtQtResume
 import java.lang.ref.WeakReference
 
 /**
@@ -31,11 +32,15 @@ import java.lang.ref.WeakReference
  * Runs in the CI emulator job (tools/android/instrumented_classes.txt). Run alone from `android/` with
  * `./gradlew :app:connectedFossDebugAndroidTest
  * -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.ActivityReleaseTest`.
+ * Instrumentation arguments: `ovt.recreations` (default 3; the Mini runs 20) and `ovt.release_steps`
+ * (OvtQtResume.releaseSteps, default all), to find which release a hang or a retained instance comes from.
  */
 @RunWith(AndroidJUnit4::class)
 class ActivityReleaseTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val context: Context = instrumentation.targetContext
+    private val arguments = InstrumentationRegistry.getArguments()
+    private val recreations = arguments.getString("ovt.recreations")?.toInt() ?: RECREATIONS
 
     /** Every MainActivity destroyed during the test, held weakly only (UI thread). */
     private val destroyed = mutableListOf<WeakReference<MainActivity>>()
@@ -45,7 +50,11 @@ class ActivityReleaseTest {
         }
 
     @Before
-    fun watch() = onMain { ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(watchDestroyed) }
+    fun watch() {
+        arguments.getString("ovt.release_steps")?.let { OvtQtResume.releaseSteps = it.toInt() }
+        Log.i(TAG, "OVT: release test recreations=$recreations steps=${OvtQtResume.releaseSteps}")
+        onMain { ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(watchDestroyed) }
+    }
 
     @After
     fun finishAndUnwatch() {
@@ -58,16 +67,16 @@ class ActivityReleaseTest {
     @Test
     fun recreationsRetainNoDestroyedActivity() {
         startFresh()
-        repeat(RECREATIONS) { n ->
+        repeat(recreations) { n ->
             val before = onMain { System.identityHashCode(resumedActivity()) }
             onMain { resumedActivity()!!.recreate() }
             waitForReadyActivity("recreation ${n + 1}") { System.identityHashCode(it) != before }
         }
         // #614: relaunch after a finish, in the same process.
         onMain { resumedActivity()!!.finish() }
-        waitUntil("the last recreated MainActivity was destroyed") { onMain { destroyed.size } == RECREATIONS + 1 }
+        waitUntil("the last recreated MainActivity was destroyed") { onMain { destroyed.size } == recreations + 1 }
         startFresh()
-        assertNoneRetained(RECREATIONS + 1)
+        assertNoneRetained(recreations + 1)
     }
 
     @Test
@@ -94,8 +103,23 @@ class ActivityReleaseTest {
     private fun waitForReadyActivity(
         what: String,
         which: (MainActivity) -> Boolean,
-    ) = waitUntil("$what has a ready QML root", SHELL_TIMEOUT_MS) {
-        onMain { resumedActivity()?.let { which(it) && it.isShellReady && it.qtStarted } ?: false }
+    ) {
+        try {
+            waitUntil("$what has a ready QML root", SHELL_TIMEOUT_MS) {
+                onMain { resumedActivity()?.let { which(it) && it.isShellReady && it.qtStarted } ?: false }
+            }
+        } catch (e: IllegalStateException) {
+            // Where the new Activity stalled: Qt started (qtStarted), the view attached, Qt's window inside it.
+            val stall =
+                onMain {
+                    resumedActivity()?.let {
+                        "resumed=${Integer.toHexString(System.identityHashCode(it))} qtStarted=${it.qtStarted} " +
+                            "shellReady=${it.isShellReady} hasQtView=${it.hasQtView} ${OvtQtResume.describe()}"
+                    } ?: "no resumed MainActivity ${OvtQtResume.describe()}"
+                }
+            Log.e(TAG, "OVT: release test stalled: $stall")
+            throw e
+        }
     }
 
     /**

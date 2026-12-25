@@ -147,9 +147,6 @@ class MainActivity : AppCompatActivity() {
     /** True only inside a finishing onDestroy (issue #614). */
     private var keepQtAlive = false
 
-    /** The ids of the root signal listeners [releaseQt] disconnects (#1646); UI thread only. */
-    private val rootListeners = mutableListOf<Int>()
-
     /**
      * The root's properties, written and read on the Qt thread (#1255): never QtQuickView.setProperty/getProperty,
      * which run the root's QML handlers on the calling (UI) thread.
@@ -451,12 +448,11 @@ class MainActivity : AppCompatActivity() {
      * nothing until `restoredState` is set, so this is set even when there is nothing to restore ("{}").
      */
     private fun bindUiState() {
-        rootListeners +=
-            qtView.connectSignalListener(
-                SHELL_STATE_SIGNAL,
-                String::class.java,
-                QtSignalListener<String> { _, json -> onUiStateSaved(json) },
-            )
+        qtView.connectSignalListener(
+            SHELL_STATE_SIGNAL,
+            String::class.java,
+            QtSignalListener<String> { _, json -> onUiStateSaved(json) },
+        )
         val restore = pendingRestore
         pendingRestore = null
         Log.i(TAG, "OVT: restoring saved GUI state: ${restore?.length ?: 0} chars")
@@ -468,30 +464,26 @@ class MainActivity : AppCompatActivity() {
      * (root signals), and every document opened here goes to the shell's Project by URI ([showInShell]).
      */
     private fun bindFiles() {
-        rootListeners +=
-            qtView.connectSignalListener(
-                SHELL_OPEN_SIGNAL,
-                Void::class.java,
-                QtSignalListener<Void> { _, _ -> runOnUiThread { onOpenRequested() } },
-            )
-        rootListeners +=
-            qtView.connectSignalListener(
-                SHELL_RECENT_SIGNAL,
-                String::class.java,
-                QtSignalListener<String> { _, uri -> runOnUiThread { onRecentOpenRequested(uri) } },
-            )
-        rootListeners +=
-            qtView.connectSignalListener(
-                SHELL_EXPORT_SIGNAL,
-                Void::class.java,
-                QtSignalListener<Void> { _, _ -> runOnUiThread { onExportRequested() } },
-            )
-        rootListeners +=
-            qtView.connectSignalListener(
-                SHELL_BACK_SIGNAL,
-                Boolean::class.javaObjectType,
-                QtSignalListener<Boolean> { _, consumable -> runOnUiThread { onBackConsumable(consumable) } },
-            )
+        qtView.connectSignalListener(
+            SHELL_OPEN_SIGNAL,
+            Void::class.java,
+            QtSignalListener<Void> { _, _ -> runOnUiThread { onOpenRequested() } },
+        )
+        qtView.connectSignalListener(
+            SHELL_RECENT_SIGNAL,
+            String::class.java,
+            QtSignalListener<String> { _, uri -> runOnUiThread { onRecentOpenRequested(uri) } },
+        )
+        qtView.connectSignalListener(
+            SHELL_EXPORT_SIGNAL,
+            Void::class.java,
+            QtSignalListener<Void> { _, _ -> runOnUiThread { onExportRequested() } },
+        )
+        qtView.connectSignalListener(
+            SHELL_BACK_SIGNAL,
+            Boolean::class.javaObjectType,
+            QtSignalListener<Boolean> { _, consumable -> runOnUiThread { onBackConsumable(consumable) } },
+        )
         pushRecentToShell(recentFiles.entries)
         pendingShellDocument?.let {
             pendingShellDocument = null
@@ -919,16 +911,15 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * Issue #1646: nothing of Qt may keep this destroyed Activity. Qt holds each root signal listener, which captures
-     * this Activity, by a JNI global reference until it is disconnected; OvtQtResume.releaseDestroyed drops Qt's
-     * registrations of this Activity's delegate. Runs after super.onDestroy(), where Qt's own lifecycle callback has
-     * seen the destroy. Qt's native Activity reference and its backends move only at the next Activity, and the native
-     * view is deleted once Qt runs again (its event loop is stopped while no Activity is started), so the last
-     * destroyed Activity stays reachable until the next one starts.
+     * Issue #1646: OvtQtResume.releaseDestroyed drops Qt's registrations of this Activity's delegate. Runs after
+     * super.onDestroy(), where Qt's own lifecycle callback has seen the destroy. Qt's native Activity reference and its
+     * backends move only at the next Activity, and the native view (with the root signal listeners, which capture this
+     * Activity) is deleted once Qt runs again (its event loop is stopped while no Activity is started), so the last
+     * destroyed Activity stays reachable until the next one starts. The listeners are not disconnected here:
+     * QtQuickView.disconnectSignalListener edits Qt's listener table on the calling thread while the Qt thread may be
+     * emitting through it (qandroidviewsignalmanager.cpp), and deleting the view releases them anyway.
      */
     private fun releaseQt(view: QtQuickView) {
-        for (id in rootListeners) if (id >= 0) view.disconnectSignalListener(id)
-        rootListeners.clear()
         OvtQtResume.releaseDestroyed(this, view)
     }
 

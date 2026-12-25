@@ -44,9 +44,14 @@ class OvtApplication : Application() {
             super.registerActivityLifecycleCallbacks(callback) // nor is Qt's native Activity reference moved to it
             return
         }
-        val wrapper = OwnedCallback(callback, owner)
-        synchronized(qtCallbacks) { qtCallbacks[callback] = wrapper }
-        super.registerActivityLifecycleCallbacks(wrapper)
+        if ((OvtQtResume.releaseSteps and OvtQtResume.RELEASE_LIFECYCLE_CALLBACK) == 0) {
+            super.registerActivityLifecycleCallbacks(callback)
+        } else {
+            Log.i(TAG, "OVT: Qt lifecycle callback wrapped, owner ${Integer.toHexString(System.identityHashCode(owner))}")
+            val wrapper = OwnedCallback(callback, owner)
+            synchronized(qtCallbacks) { qtCallbacks[callback] = wrapper }
+            super.registerActivityLifecycleCallbacks(wrapper)
+        }
         OvtQtResume.qtDelegateCreated()
     }
 

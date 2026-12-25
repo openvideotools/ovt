@@ -106,13 +106,20 @@ public final class OvtQtResume {
         // run time (IllegalAccessError), which neither the compiler nor the stubs report.
         QtView view = qtView instanceof QtView ? (QtView)qtView : null;
         QtEmbeddedViewInterface viewInterface = view != null ? view.m_viewInterface : null;
+        final int steps = releaseSteps;
         if (viewInterface instanceof QtEmbeddedDelegate) {
             QtEmbeddedDelegate delegate = (QtEmbeddedDelegate)viewInterface;
-            QtNative.unregisterAppStateListener(delegate);
-            delegate.displayManager().unregisterDisplayListener(); // a no-op when it never registered
-            delegate.removeView(view); // view is a QtView here: the delegate came from it
+            if ((steps & RELEASE_APP_STATE_LISTENER) != 0) {
+                QtNative.unregisterAppStateListener(delegate);
+                delegate.removeView(view); // view is a QtView here: the delegate came from it
+            }
+            if ((steps & RELEASE_DISPLAY_LISTENER) != 0)
+                delegate.displayManager().unregisterDisplayListener(); // a no-op when it never registered
         }
-        QtEmbeddedViewInterfaceFactory.remove(activity);
+        if ((steps & RELEASE_FACTORY_ENTRY) != 0)
+            QtEmbeddedViewInterfaceFactory.remove(activity);
+        android.util.Log.i("OVT", "OVT: released destroyed activity " + Integer.toHexString(System.identityHashCode(activity))
+            + " steps=" + steps + " delegate=" + (viewInterface instanceof QtEmbeddedDelegate) + " " + describe());
         // Not dropped here: Qt's native Activity reference and, for the newest delegate, the window/menu/input
         // backends. Qt's platform plugin still runs posted work (a QWindow setVisible) between this destroy and the next
         // Activity's onCreate, and aborts on a null Activity (JNI GetMethodID with a NULL jclass; Mini run at 4039b49).
@@ -128,9 +135,25 @@ public final class OvtQtResume {
      * Qt has started there is nothing to update: Qt's start reads the current Activity.
      */
     public static void qtDelegateCreated() {
-        if (QtNative.getStateDetails().isStarted)
+        if ((releaseSteps & RELEASE_NATIVE_ACTIVITY) != 0 && QtNative.getStateDetails().isStarted)
             QtNative.updateNativeActivity();
     }
+
+    /** The releases of #1646, one bit each (see {@link #releaseSteps}). */
+    public static final int RELEASE_FACTORY_ENTRY = 1;
+    public static final int RELEASE_DISPLAY_LISTENER = 2;
+    public static final int RELEASE_APP_STATE_LISTENER = 4;
+    /** OvtApplication's drop of the delegate's Application lifecycle callback. */
+    public static final int RELEASE_LIFECYCLE_CALLBACK = 8;
+    /** qtDelegateCreated's move of Qt's native Activity reference to the new Activity. */
+    public static final int RELEASE_NATIVE_ACTIVITY = 16;
+    public static final int RELEASE_ALL = 31;
+
+    /**
+     * The releases that run (#1646), all by default. Tests set it before the first MainActivity starts, to find out
+     * which release a misbehaviour comes from (ActivityReleaseTest's {@code ovt.release_steps} argument).
+     */
+    public static volatile int releaseSteps = RELEASE_ALL;
 
     /** Whether {@code callback} is the Application lifecycle callback a QtEmbeddedDelegate registers (#1646). */
     public static boolean isQtDelegateCallback(Object callback) {
