@@ -310,7 +310,8 @@ OutputPixels render_grid(ovt::render::VideoSurface& surface, const std::vector<u
 
 // §10.9.2 item 4 / FR-BLK-017: synthetic_4k_grid.png, 1920 x 1080 viewport, dpr 1.0, at zoom 1 on the picture centre so
 // that CU lines (1 px), CTU lines (2 px) and the dashed tile boundaries are all drawn.
-TEST_CASE("render_test_grid synthetic_4k_grid golden (§10.5.3, §10.9.2)", "[fast][render][vulkan][overlay]") {
+TEST_CASE("render_test_grid synthetic_4k_grid golden (§10.5.3, §10.9.2)",
+          "[fast][render][vulkan][gles][golden][overlay]") {
   OwnedPicture pic(3840, 2160, 8, 1, 1);
   pic.fill_plane(0, 126);
   pic.fill_plane(1, 128);
