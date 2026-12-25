@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <initializer_list>
 #include <memory>
 #include <span>
 #include <string>
@@ -475,11 +476,15 @@ std::shared_ptr<const std::vector<std::uint8_t>> at4_analysis(int w, int h) {
   return std::make_shared<const std::vector<std::uint8_t>>(bytes.begin(), bytes.end());
 }
 
-// A fixed overlay snapshot for the host (no snapshotChanged signal: it never changes).
-class FixedOverlays final : public QObject, public OverlaySnapshotSource {
+// The overlay snapshot the host reads; set() bumps the revision, so the renderer rebuilds the set in synchronize().
+class SelftestOverlays final : public QObject, public OverlaySnapshotSource {
  public:
-  explicit FixedOverlays(OverlaySnapshot snapshot) : snapshot_(std::move(snapshot)) {}
   [[nodiscard]] OverlaySnapshot overlay_snapshot() const override { return snapshot_; }
+  void set(ovt::render::OverlayConfig config, std::shared_ptr<const std::vector<std::uint8_t>> analysis) {
+    snapshot_.config = config;
+    snapshot_.analysis = std::move(analysis);
+    ++snapshot_.revision;
+  }
 
  private:
   OverlaySnapshot snapshot_;
@@ -498,9 +503,32 @@ QString pass_names(quint32 bits) {
   return names.isEmpty() ? QStringLiteral("none") : names.join(QLatin1Char(','));
 }
 
-// AT4: with the fill, lines and misc overlays on, a shown frame raises no renderer error (RND-0002) and none of
-// those three passes is unavailable (RND-0080). Arrows, labels and the id buffer are WI-A.408b's: reported, not
-// judged here (smoke.sh holds their fixed allow-list until then).
+// Whether `a` and `b` differ by more than 2 in R, G or B anywhere in the 3x3 texels around (x, y) (RGBA, top row
+// first).
+bool differs_near(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b, int x, int y) {
+  if (a.size() != b.size() || a.empty()) {
+    return false;
+  }
+  for (int dy = -1; dy <= 1; ++dy) {
+    for (int dx = -1; dx <= 1; ++dx) {
+      const int px = std::clamp(x + dx, 0, kAt4Width - 1);
+      const int py = std::clamp(y + dy, 0, kAt4Height - 1);
+      const std::size_t i = ((static_cast<std::size_t>(py) * kAt4Width) + static_cast<std::size_t>(px)) * 4U;
+      for (std::size_t c = 0; c < 3; ++c) {
+        if (std::abs(static_cast<int>(a[i + c]) - static_cast<int>(b[i + c])) > 2) {
+          return true;
+        }
+      }
+    }
+  }
+  return false;
+}
+
+// AT4: with the fill, lines and misc overlays on, a shown frame raises no renderer error (RND-0002), none of those
+// three passes is unavailable (RND-0080), and each one visibly draws: against the same frame with no overlay, the
+// fill-only render differs inside a CU, the lines-only render on a CTU grid line, and the misc-only render on the
+// selection's edge (passes fail lazily, so a frame alone proves nothing). Arrows, labels and the id buffer are
+// WI-A.408b's: reported, not judged here (smoke.sh holds their fixed allow-list until then).
 void run_at4() {
   const std::shared_ptr<PictureFrame> frame =
       make_frame(kAt4Width, kAt4Height, 8, [](std::uint32_t x, std::uint32_t y) { return 16U + ((x + y) % 220U); });
@@ -511,31 +539,48 @@ void run_at4() {
     return;
   }
   using ovt::render::OverlayLayer;
-  OverlaySnapshot snapshot;
-  snapshot.config.layers =
-      static_cast<std::uint32_t>(OverlayLayer::PredFill) | static_cast<std::uint32_t>(OverlayLayer::Heatmap) |
-      static_cast<std::uint32_t>(OverlayLayer::GridCU) | static_cast<std::uint32_t>(OverlayLayer::GridCTU) |
-      static_cast<std::uint32_t>(OverlayLayer::DeblockEdges);
-  snapshot.config.heatmap = ovt::render::HeatmapSource::QP;
-  snapshot.analysis = at4_analysis(kAt4Width, kAt4Height);
-  snapshot.revision = 1;
-  FixedOverlays overlays(snapshot);
+  const auto layers = [](std::initializer_list<OverlayLayer> list) {
+    std::uint32_t bits = 0;
+    for (const OverlayLayer l : list) {
+      bits |= static_cast<std::uint32_t>(l);
+    }
+    return bits;
+  };
+  const std::shared_ptr<const std::vector<std::uint8_t>> analysis = at4_analysis(kAt4Width, kAt4Height);
+  SelftestOverlays overlays;
   harness.host().set_overlay_source(&overlays);
-  harness.host().set_probe(QPoint(40, 40));
-  harness.host().set_selection_rect(QRect(64, 32, 96, 64));
   harness.host().set_picture(frame);
-  static_cast<void>(harness.frame());
-  harness.host().update();  // the renderer's stats reach the item in the next synchronize()
-  const std::vector<std::uint8_t> shown = harness.frame();
+  // Renders the frame with `bits` (and the selection when `selection`), twice: stats reach the item one frame late.
+  const auto render = [&](std::uint32_t bits, bool selection) {
+    ovt::render::OverlayConfig config;
+    config.layers = bits;
+    config.heatmap = (bits & static_cast<std::uint32_t>(OverlayLayer::Heatmap)) != 0 ? ovt::render::HeatmapSource::QP
+                                                                                     : ovt::render::HeatmapSource::None;
+    overlays.set(config, bits != 0 ? analysis : nullptr);
+    harness.host().set_selection_rect(selection ? QRect(70, 38, 100, 60) : QRect());
+    harness.host().update();
+    static_cast<void>(harness.frame());
+    harness.host().update();
+    return harness.frame();
+  };
+  const std::vector<std::uint8_t> plain = render(0, false);
+  const std::vector<std::uint8_t> fill = render(layers({OverlayLayer::PredFill, OverlayLayer::Heatmap}), false);
+  const std::vector<std::uint8_t> lines = render(layers({OverlayLayer::GridCU, OverlayLayer::GridCTU}), false);
+  const std::vector<std::uint8_t> misc = render(layers({OverlayLayer::DeblockEdges}), true);
+  const bool fill_drawn = differs_near(plain, fill, 16, 16);     // the centre of the first CU
+  const bool lines_drawn = differs_near(plain, lines, 64, 112);  // the vertical grid line at x = 64, mid-CU in y
+  const bool misc_drawn = differs_near(plain, misc, 70, 52);     // the selection's left edge, off every CU edge
   const quint32 unavailable = harness.host().renderer_unavailable_passes();
   constexpr quint32 kJudged = static_cast<quint32>(ovt::render::OverlayPass::Fill) |
                               static_cast<quint32>(ovt::render::OverlayPass::Lines) |
                               static_cast<quint32>(ovt::render::OverlayPass::Misc);
   const QString error = harness.host().last_error();
-  const bool pass = !shown.empty() && error.isEmpty() && (unavailable & kJudged) == 0;
-  qInfo("OVT: picture-selftest AT4 device=\"%s\" interop=%s unavailable=%s error=\"%s\" result=%s",
-        qPrintable(harness.device()), qPrintable(harness.host().interop()), qPrintable(pass_names(unavailable)),
-        qPrintable(error), pass ? "PASS" : "FAIL");
+  const bool pass = fill_drawn && lines_drawn && misc_drawn && error.isEmpty() && (unavailable & kJudged) == 0;
+  qInfo(
+      "OVT: picture-selftest AT4 device=\"%s\" interop=%s fill_drawn=%d lines_drawn=%d misc_drawn=%d unavailable=%s "
+      "error=\"%s\" result=%s",
+      qPrintable(harness.device()), qPrintable(harness.host().interop()), fill_drawn ? 1 : 0, lines_drawn ? 1 : 0,
+      misc_drawn ? 1 : 0, qPrintable(pass_names(unavailable)), qPrintable(error), pass ? "PASS" : "FAIL");
   harness.host().set_overlay_source(nullptr);
 }
 

@@ -20,8 +20,9 @@
 #      The same holds when its GLES cannot sample the 10-bit picture of AT1 (RND-0001, no EXT_texture_norm16).
 #      The same step runs WI-A.408's AT4 (SPEC-ASSUMPTION(#1530)): with the fill, lines and misc overlays on, a shown
 #      frame prints result=PASS, and the step's logcat has no RND-0002 and no RND-0080 except the fixed allow-list
-#      below (the arrows, labels and id buffer passes of WI-A.408b, and the measurements of #1534). There is no
-#      SwiftShader exemption for AT4.
+#      below: the arrows, labels and id buffer passes, whose entries WI-A.408b removes, and the measurements (#1534,
+#      no compute on GLES), whose entry WI-A.409 removes. Each AT4 pass must also visibly draw (fill_drawn,
+#      lines_drawn, misc_drawn). There is no SwiftShader exemption for AT4.
 #      OVT_SMOKE_PICTURE_SELFTEST=0 skips the step.
 # The output directory receives logcat.txt, window.xml, screenshot.png (also on failure) and selftest.txt. When a
 # check fails with the app still running (a hang) it also receives threads.txt, the native and Java stacks of every
@@ -460,7 +461,8 @@ else
       *) fail "picture self-check AT$at did not pass: ${line:-no result line}" ;;
     esac
   done
-  # WI-A.408 AT4. The allow-list is fixed: WI-A.408b removes the arrows, labels and id-buffer entries.
+  # WI-A.408 AT4. The allow-list is fixed: WI-A.408b removes the arrows, labels and id-buffer entries, WI-A.409 the
+  # measurements entry.
   line="$(grep -E 'picture-selftest AT4 .*result=' "$out/selftest.txt" | tail -n 1 || true)"
   case "$line" in
     *result=PASS*) echo "AT4: PASS ($line)" ;;
@@ -476,7 +478,7 @@ else
     fail "AT4: RND-0080 for a pass outside the allow-list (fill, lines or misc)"
   fi
   if grep -Eq "$allowed" "$out/logcat.txt"; then
-    echo "AT4: allowed until WI-A.408b / #1534 (not evidence that those passes work):"
+    echo "AT4: allowed until WI-A.408b (arrows, labels, id buffer) and WI-A.409 (measurements); no evidence for those:"
     grep -Eo "$allowed.*" "$out/logcat.txt" | sort -u
   fi
 fi
