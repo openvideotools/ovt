@@ -357,7 +357,7 @@ void write_picked_y4m(const std::string& in_path, const std::vector<uint32_t>& p
   REQUIRE(h > 0);
   const size_t frame_bytes = static_cast<size_t>(w) * h * 3 / 2;
   const size_t marker = std::string("FRAME\n").size();
-  const auto first = static_cast<std::streamoff>(header.size() + 1);
+  const auto first = static_cast<std::streamoff>(header.size()) + 1;
   std::ofstream out(out_path, std::ios::binary | std::ios::trunc);
   REQUIRE(out.good());
   out << header << '\n';
