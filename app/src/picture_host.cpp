@@ -495,9 +495,26 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
     surface_->render(view_for(state_, native_size_.width(), native_size_.height()));
     const std::string_view err = surface_->last_error();
     stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+    read_caps();
     stats_.encoding = encoding_name(surface_->active_encoding());
     ++stats_.native_frames;
     return nullptr;
+  }
+
+  // SPEC-ASSUMPTION(#1530): what the surface cannot draw, after each render (a pass fails when it is first used).
+  void read_caps() {
+    const ovt::render::RendererCaps caps = surface_->caps();
+    for (std::size_t i = 0; i < stats_.pass_errors.size(); ++i) {
+      const auto pass = static_cast<ovt::render::OverlayPass>(1U << i);
+      if ((caps.unavailable_overlay_passes & (1U << i)) != 0 && (stats_.unavailable_passes & (1U << i)) == 0) {
+        stats_.pass_errors.at(i) = QString::fromUtf8(surface_->overlay_pass_error(pass));
+      }
+    }
+    stats_.unavailable_passes = caps.unavailable_overlay_passes;
+    if (!caps.measurements_available && stats_.measurements_available) {
+      stats_.measurements_error = QString::fromUtf8(surface_->measurements_error());
+    }
+    stats_.measurements_available = caps.measurements_available;
   }
 
   static QString encoding_name(DisplayTarget::OutputEncoding encoding) {
@@ -635,6 +652,7 @@ class PictureHostRenderer : public QQuickRhiItemRenderer {
       surface_->render(view_for(state_, surface_size_.width(), surface_size_.height()));
       const std::string_view err = surface_->last_error();
       stats_.error = QString::fromUtf8(err.data(), static_cast<qsizetype>(err.size()));
+      read_caps();
       ext = surface_->output_texture();
     }
     if (ext.width <= 0 || ext.height <= 0) {
@@ -909,6 +927,26 @@ void PictureHost::setRendererStateForTest(const QString& error, bool noPicture) 
   }
   report_stats(renderer_stats_);  // a cleared override shows the renderer's own state again
   update();
+}
+
+void PictureHost::setRendererCapsForTest(quint32 unavailablePasses, bool measurements) {
+  test_caps_.emplace(unavailablePasses, measurements);
+  report_stats(renderer_stats_);
+}
+
+QString PictureHost::overlayPassMessage(quint32 passBit) const {
+  for (std::size_t i = 0; i < stats_.pass_errors.size(); ++i) {
+    if (passBit == (1U << i) && (stats_.unavailable_passes & passBit) != 0) {
+      return overlay_pass_message(static_cast<int>(i), stats_.pass_errors.at(i));
+    }
+  }
+  return {};
+}
+
+QString PictureHost::measurements_message() const {
+  return stats_.measurements_available
+             ? QString()
+             : QStringLiteral("RND-0080 measurements unavailable: ") + stats_.measurements_error;
 }
 
 void PictureHost::set_overlay_source(QObject* source) {
@@ -1303,10 +1341,24 @@ void PictureHost::report_stats(const PictureHostStats& reported) {
     stats.error = test_renderer_state_->first;
     stats.no_picture = test_renderer_state_->second;
   }
+  if (test_caps_.has_value()) {
+    for (std::size_t i = 0; i < stats.pass_errors.size(); ++i) {
+      const quint32 pass = 1U << i;
+      if ((test_caps_->first & pass) != 0 && (stats.unavailable_passes & pass) == 0) {
+        stats.unavailable_passes |= pass;
+        stats.pass_errors.at(i) = QStringLiteral("forced by the test");
+      }
+    }
+    if (!test_caps_->second && stats.measurements_available) {
+      stats.measurements_available = false;
+      stats.measurements_error = QStringLiteral("forced by the test");
+    }
+  }
   const bool changed = stats.interop != stats_.interop || stats.error != stats_.error ||
                        stats.no_picture != stats_.no_picture || stats.surface_resizes != stats_.surface_resizes ||
                        stats.frames_rendered != stats_.frames_rendered || stats.native != stats_.native ||
-                       stats.encoding != stats_.encoding;
+                       stats.encoding != stats_.encoding || stats.unavailable_passes != stats_.unavailable_passes ||
+                       stats.measurements_available != stats_.measurements_available;
   if (stats.native_failed != 0 && stats.native_failed != stats_.native_failed && native_host_ != nullptr) {
     // On the GUI thread: the host hides its child window and stays EMBEDDED until the request or display changes.
     QMetaObject::invokeMethod(native_host_.data(), "reportNativeFailure", Qt::QueuedConnection,

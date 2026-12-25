@@ -5,6 +5,7 @@
 
     check_c_api.py [--source-dir .] [--library <libovt_core.so|dylib>] [--nm nm] [--write]
     check_c_api.py --sources [--source-dir .]
+    check_c_api.py --spec [--source-dir .]
 
 Three lists must name the same functions, and nothing else may leave the library:
 
@@ -31,6 +32,14 @@ is either trivial or guarded:
   file-local wrapper of them), or `ovt::api::clear_last_error();` followed by a trivial rest or by a guard that
   converts exceptions: a call to `<...>guarded<...>(`, the job boundary `jobs::run(` (WI-1.512), or a `catch (...)`
   handler calling `record_current_exception` / `status_of_current_exception`.
+
+`--spec` closes the other side, spec => owner (WI-1.513, #1362): every function declared in a ```c block of
+chapter 12 §12.3 (`docs/spec/12-cli-and-api.md`, §12.3.2 to §12.3.14; the §12.3.15 example calls functions, it
+declares none) is either declared `OVT_API` in `core/include/ovt/*.h` or named by a `### WI-` work-item block
+somewhere under `docs/spec/`, the item that will add it. A function that is reserved for a later item lives in
+prose, not in the code block. SPEC-ASSUMPTION(#1615): "that §16.4 row is not Done" is not checked, since §16.4
+has no Done column (Done lives in the tracker); a Done item has its function in a header, so the header check
+covers it. Finding: `12-cli-and-api.md:<line>: ovt_name: declared in §12.3.x, no header, no owning work item`.
 
 Each finding is printed as `path:line: ovt_name: reason`.
 
@@ -235,6 +244,81 @@ def check_sources(source_dir: Path, declared: set[str]) -> list[str]:
     return findings
 
 
+# --spec (WI-1.513): the §12.3 code blocks of chapter 12 against the headers and the work-item blocks.
+SPEC_DIR = Path("docs/spec")
+SPEC_API_DOC = "12-cli-and-api.md"
+# A C declaration at the start of a line: a return type (words, `*`, spaces), then `ovt_name(`. Calls in the
+# §12.3.15 example are indented or follow `if (`, and `typedef void (*ovt_log_fn)(` has no return-type word.
+_SPEC_DECL = re.compile(r"^(?:[A-Za-z_]\w*[\s*]+)+(ovt_[a-z0-9_]+)\s*\(")
+_SPEC_BLOCK_HEADING = re.compile(r"^### (WI-[0-9A]\.\d{3}[a-z]?)\b")
+_SPEC_SECTION = re.compile(r"^### (12\.3\.\d+)\b")
+
+
+def spec_declarations(spec_dir: Path) -> list[tuple[int, str, str]]:
+    """(line, section, name) of every function declared in a §12.3 ```c block, in document order."""
+    out: list[tuple[int, str, str]] = []
+    in_section, in_code, section = False, False, ""
+    for n, raw in enumerate((spec_dir / SPEC_API_DOC).read_text(encoding="utf-8").splitlines(), start=1):
+        if raw.startswith("## "):
+            in_section = raw.startswith("## 12.3 ")
+            in_code = False
+            continue
+        if not in_section:
+            continue
+        if m := _SPEC_SECTION.match(raw):
+            section = m.group(1)
+            continue
+        if raw.startswith("```"):
+            in_code = raw.startswith("```c") and not in_code
+            continue
+        if not in_code or section == "12.3.15":
+            continue
+        line = re.sub(r"/\*.*?\*/", " ", raw)  # comments on the same line
+        for statement in line.split(";"):  # §12.3.12 puts three declarations on one line
+            statement = statement.strip()
+            m = _SPEC_DECL.match(statement)
+            if m is None:
+                continue
+            out.append((n, section, m.group(1)))
+            # `const char* ovt_a(uint8_t), *ovt_b(uint8_t)`: the further declarators of the statement. The parameter
+            # lists are removed first, so that a parameter named ovt_* is not taken for a function.
+            flat = statement
+            while (shorter := re.sub(r"\([^()]*\)", "", flat)) != flat:
+                flat = shorter
+            out.extend(
+                (n, section, name) for name in re.findall(r"\b(ovt_[a-z0-9_]+)\s*(?=,|$)", flat) if name != m.group(1)
+            )
+    return out
+
+
+def work_item_block_names(spec_dir: Path) -> set[str]:
+    """Every ovt_ identifier mentioned inside a `### WI-` block of any spec chapter."""
+    names: set[str] = set()
+    for path in sorted(spec_dir.glob("*.md")):
+        in_block = False
+        for raw in path.read_text(encoding="utf-8").splitlines():
+            if _SPEC_BLOCK_HEADING.match(raw):
+                in_block = True
+            elif raw.startswith("#"):
+                in_block = False
+            elif in_block:
+                names.update(re.findall(r"\b(ovt_[a-z0-9_]+)\b", raw))
+    return names
+
+
+def check_spec(source_dir: Path, declared: set[str]) -> tuple[list[str], int]:
+    """Findings of the spec => owner check and the number of §12.3 declarations read."""
+    spec_dir = source_dir / SPEC_DIR
+    decls = spec_declarations(spec_dir)
+    owned = work_item_block_names(spec_dir)
+    findings = [
+        f"{SPEC_API_DOC}:{line}: {name}: declared in §{section}, no header, no owning work item"
+        for line, section, name in decls
+        if name not in declared and name not in owned
+    ]
+    return findings, len(decls)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", maxsplit=1)[0])
     parser.add_argument("--source-dir", type=Path, default=Path("."))
@@ -242,6 +326,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--nm", default=shutil.which("nm") or "nm")
     parser.add_argument("--write", action="store_true", help="regenerate ovt_core.map and ovt_core.exports")
     parser.add_argument("--sources", action="store_true", help="check rule 8 (noexcept, guard) on core/src/")
+    parser.add_argument("--spec", action="store_true", help="every §12.3 declaration has a header or an owning WI")
     args = parser.parse_args(argv)
     src: Path = args.source_dir
     try:
@@ -257,6 +342,14 @@ def main(argv: list[str] | None = None) -> int:
             if findings:
                 return 1
             print(f"{len(declared)} C API definitions: noexcept, and trivial or guarded")
+            return 0
+        if args.spec:
+            findings, count = check_spec(src, declared)
+            for f in findings:
+                print(f)
+            if findings:
+                return 1
+            print(f"{count} §12.3 declarations: each in a header or named by a work-item block")
             return 0
         if args.write:
             (src / MAP_FILE).write_text(render_map(declared, version), encoding="utf-8")

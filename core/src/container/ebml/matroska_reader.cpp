@@ -112,8 +112,10 @@ std::shared_ptr<const fb::SampleTableT> MatroskaReader::table(size_t ordinal, jo
   const std::lock_guard lock(tables_mutex_);  // held over the build: a second caller waits instead of repeating it
   auto it = tables_.find(ordinal);
   if (it == tables_.end()) {
+    std::vector<uint64_t> block_pos;
     std::unique_ptr<fb::SampleTableT> built =
-        build_sample_table(file_, walk_, model_.tracks[ordinal]->track_id, cancel);
+        build_sample_table(file_, walk_, model_.tracks[ordinal]->track_id, cancel, &block_pos);
+    positions_[ordinal] = std::move(block_pos);
     it = tables_.emplace(ordinal, std::move(built)).first;
   }
   return it->second;
@@ -132,6 +134,15 @@ std::vector<uint8_t> MatroskaReader::track_info(int track_index) const {
     }
   }
   return pack(info);
+}
+
+std::vector<uint64_t> MatroskaReader::sample_positions(int track_index) const {
+  if (track_index < 0 || table(static_cast<size_t>(track_index), jobs::Cancel::never()) == nullptr) {
+    return {};
+  }
+  const std::lock_guard lock(tables_mutex_);
+  const auto it = positions_.find(static_cast<size_t>(track_index));
+  return it != positions_.end() ? it->second : std::vector<uint64_t>{};
 }
 
 std::vector<uint8_t> MatroskaReader::sample_table(int track_index, uint32_t first, uint32_t count) const {
