@@ -259,7 +259,7 @@ std::string hardware_id(const std::string& codec_name, uint32_t hw_mask) {
 
 ovt_status PlaybackHost::open_table(const HostOptions& options, HostError* err) {
   const auto codec = static_cast<uint8_t>(stream_->codec);
-  const ovt_PlaybackDecoderApi* table = resolve_table(codec);
+  const ovt_PlaybackDecoderApi* table = options.table != nullptr ? options.table : resolve_table(codec);
   if (table == nullptr) {
     set_error(err, "DEC-PLUGIN-0001", fmt::format("decoder plugin not installed ({})", codec_name_));
     return OVT_E_UNSUPPORTED;
@@ -319,9 +319,11 @@ ovt_status PlaybackHost::open_table(const HostOptions& options, HostError* err) 
     id_ = "dav1d";
   } else if (api_->is_hardware(dec_) != 0) {
     id_ = "ffmpeg:" + codec_name_ + "_" + std::string(path.substr(0, path.find(' ')));
+    hw_ = true;
   } else {
     id_ = "ffmpeg:" + codec_name_;
   }
+  soft_id_ = "ffmpeg:" + codec_name_;
   if (options.want_dav1d && id_ != "dav1d") {
     set_error(err, "DEC-PLUGIN-0001", "decoder plugin not installed (dav1d): this libavcodec has no libdav1d");
     return OVT_E_UNSUPPORTED;
@@ -739,9 +741,24 @@ ovt_status PlaybackHost::end_of_stream(HostError* err) const {
   return OVT_OK;
 }
 
+// A hardware table whose path libavcodec rejects (the hwaccel fails to initialise at the first packet) decodes in
+// software from then on and reports it through is_hardware() (#1550). The id follows, once.
+void PlaybackHost::note_fallback() noexcept {
+  if (!hw_ || fell_back_.load() || api_->is_hardware(dec_) != 0) {
+    return;
+  }
+  fell_back_.store(true);
+  try {
+    ovt::log::write(ovt::log::Level::Info, kModule, "",
+                    fmt::format("playback: {} fell back to software; decoding as {}", id_, soft_id_));
+  } catch (...) {  // the log must not stop a decode
+  }
+}
+
 ovt_status PlaybackHost::next(ovt_Picture** out, HostError* err) {
   *out = nullptr;
   for (;;) {
+    note_fallback();
     while (!ready_.empty()) {
       ovt_Picture* pic = ready_.front();
       ready_.pop_front();
@@ -765,6 +782,7 @@ ovt_status PlaybackHost::next(ovt_Picture** out, HostError* err) {
     if (const ovt_status st = pull_ready(err); st != OVT_OK) {
       return st;
     }
+    note_fallback();
     if (flushed_ && ready_.empty()) {
       ended_ = true;
     }
