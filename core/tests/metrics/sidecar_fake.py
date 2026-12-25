@@ -130,9 +130,7 @@ def main():
                 write(
                     {
                         "ok": True,
-                        "engine": "fake engine 2.0 (display "
-                        + str(msg["display_model"])
-                        + ")",
+                        "engine": "fake engine 2.0 (display " + str(msg["display_model"]) + ")",
                     }
                 )
             elif mode == "badengine":
