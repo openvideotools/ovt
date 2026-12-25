@@ -73,4 +73,18 @@ public final class OvtQtResume {
             }
         });
     }
+
+    /**
+     * Stops Qt's display-metrics action for {@code activity}, for an Activity that is destroyed before Qt's start-up
+     * actions ran (issue #1464, #1416). QtEmbeddedDelegate keeps the Activity it was created for and, when the native
+     * plugin becomes ready, queues setApplicationDisplayMetrics on it; by then the destroyed Activity's decor view is
+     * detached, its root insets are null, and Qt throws. The next Activity's own QtQuickView registers a delegate of
+     * its own, which sets the metrics from the live Activity. Call on the UI thread from onDestroy of an Activity that
+     * is not finishing, only when its QtQuickView was created.
+     */
+    public static void dropStartupActionsOf(android.app.Activity activity) {
+        QtEmbeddedViewInterface delegate = QtEmbeddedViewInterfaceFactory.create(activity);
+        if (delegate instanceof QtNative.AppStateDetailsListener)
+            QtNative.unregisterAppStateListener((QtNative.AppStateDetailsListener)delegate);
+    }
 }

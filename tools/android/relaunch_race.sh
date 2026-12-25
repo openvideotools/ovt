@@ -11,17 +11,19 @@
 #   3. a frame was drawn after the last start: uiautomator finds the node "OVT Studio" (the Qt UI, not the bare
 #      HDR test pattern behind it) within 30 s.
 #
-#   tools/android/relaunch_race.sh --out <dir> [--delays "100 150 200 250 300"]
+#   tools/android/relaunch_race.sh --out <dir> [--delays "100 200 250 300 300 300 350"]
 #
 # Needs an emulator or device that `adb` sees with the debug APK already installed (smoke.sh does that).
-# The output directory receives race-<delay>.logcat.txt and race-<delay>.xml per delay.
+# The output directory receives race-<n>-<delay>.logcat.txt and race-<n>-<delay>.xml per run (n counts the runs).
+# The 300 ms delay is listed three times: the first failing run on the emulator (#1478) failed only at 300 ms,
+# close to the 280 ms SystemUI used on a Pixel Fold.
 
 set -euo pipefail
 
 PKG="${OVT_SMOKE_PACKAGE:-org.openvideotools.studio.debug}"
 ACTIVITY="$PKG/org.openvideotools.studio.MainActivity"
 APP_TEXT="OVT Studio"
-delays="100 150 200 250 300"
+delays="100 200 250 300 300 300 350"
 out=""
 
 while [ $# -gt 0 ]; do
@@ -35,7 +37,10 @@ done
 mkdir -p "$out"
 
 failures=0
+n=0
 for d in $delays; do
+  n=$((n + 1))
+  tag="$n-$d"
   echo "== relaunch race, second start after $d ms"
   adb shell am force-stop "$PKG"
   adb logcat -c
@@ -47,16 +52,16 @@ for d in $delays; do
   for _ in $(seq 1 30); do
     sleep 1
     adb shell uiautomator dump /sdcard/race.xml > /dev/null 2>&1 || true
-    adb pull /sdcard/race.xml "$out/race-$d.xml" > /dev/null 2>&1 || true
-    if grep -Fq "text=\"$APP_TEXT\"" "$out/race-$d.xml" 2> /dev/null ||
-       grep -Fq "content-desc=\"$APP_TEXT\"" "$out/race-$d.xml" 2> /dev/null; then
+    adb pull /sdcard/race.xml "$out/race-$tag.xml" > /dev/null 2>&1 || true
+    if grep -Fq "text=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null ||
+       grep -Fq "content-desc=\"$APP_TEXT\"" "$out/race-$tag.xml" 2> /dev/null; then
       found=1
       break
     fi
   done
   sleep 2
-  adb logcat -d > "$out/race-$d.logcat.txt" 2>&1 || true
-  log="$out/race-$d.logcat.txt"
+  adb logcat -d > "$out/race-$tag.logcat.txt" 2>&1 || true
+  log="$out/race-$tag.logcat.txt"
 
   bad=""
   if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
@@ -67,7 +72,7 @@ for d in $delays; do
 
   if [ -n "$bad" ]; then
     echo "FAIL after $d ms:$bad"
-    grep -E 'OVT|FATAL|AndroidRuntime|NullPointer|no frame drawn' "$log" | tail -n 60 || true
+    grep -E 'OVT|FATAL|NullPointer|no frame drawn|ActivityTaskManager.*(START|finish)|Qt' "$log" | grep -v 'AndroidRuntime\|uiautomator' | tail -n 80 || true
     failures=$((failures + 1))
   else
     echo "ok after $d ms (one QML root, UI found)"

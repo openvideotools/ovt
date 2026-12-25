@@ -215,7 +215,16 @@ class MainActivity : AppCompatActivity() {
         }
 
         // Top child: the Qt Quick UI, created once the window's decor view is attached (see addQtView).
-        window.decorView.doOnAttach { addQtView(host) }
+        window.decorView.doOnAttach {
+            // Issue #1464: a CLEAR_TASK relaunch (SystemUI after `adb install -r`) can finish this Activity before its
+            // window attaches. A QtQuickView made now would be a second Qt view and delegate in the same process, and
+            // the native QML root could bind to this dead one, leaving the live Activity's UI blank.
+            if (isFinishing || isDestroyed) {
+                Log.i(TAG, "OVT: not creating the Qt view, finishing=$isFinishing destroyed=$isDestroyed")
+            } else {
+                addQtView(host)
+            }
+        }
 
         // File opening (WI-0.051): picker, VIEW/SEND intents, drag-and-drop; the debug overlay on debuggable builds
         // (addQtView brings it back in front of the Qt view, which is added later). A newly opened file goes to
@@ -809,6 +818,14 @@ class MainActivity : AppCompatActivity() {
                 "OVT: onDestroy isFinishing=$isFinishing changingConfigurations=${super.isChangingConfigurations()} " +
                     "taskRoot=$isTaskRoot",
             )
+        }
+        // Issue #1464: destroyed before Qt's start-up actions ran (recreated): Qt would still run its display-metrics
+        // action on this Activity, whose decor view is gone by then (null insets, NPE). The next Activity has its own
+        // delegate. Also when the system finishes the Activity without calling finish() (CLEAR_TASK), which the
+        // deferral in finish() does not see.
+        if (::qtView.isInitialized && !qtStarted) {
+            Log.i(TAG, "OVT: destroyed before Qt started, finishing=$isFinishing")
+            OvtQtResume.dropStartupActionsOf(this)
         }
         shell.close()
         filePicker.shutdown()

@@ -1003,4 +1003,5 @@ jobs:
             build/smoke-out/screenshot.png
             build/smoke-out/instrumentation.txt
             build/smoke-out/instrumentation-logcat.txt
+            build/smoke-out/race-*.logcat.txt
           if-no-files-found: warn
