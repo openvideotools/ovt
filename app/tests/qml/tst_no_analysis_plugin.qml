@@ -14,6 +14,7 @@ TestCase {
     id: testCase
 
     name: "NoAnalysisPlugin"
+    visible: true
     when: windowShown
     width: 600
     height: 300
