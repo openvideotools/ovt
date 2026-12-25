@@ -4,10 +4,9 @@
 """Verify (and optionally repair) the dynamic-library references of a macOS .app bundle.
 
 Chapter 13 §13.5.2, WI-0.060. Every Mach-O file inside the bundle may reference only `@rpath/` and `@executable_path/`
-paths, `/usr/lib/` and `/System/`, and an `@loader_path/` path that names an existing file inside the bundle (Qt's
-plugins are written that way: `@loader_path/../../Frameworks/QtGui.framework/...`; one that leaves the bundle or names
-nothing is forbidden). `@loader_path` is allowed in LC_RPATH entries too, which are checked separately. Every `@rpath/`
-reference must resolve through the file's own LC_RPATH entries to a file that exists inside the bundle.
+paths, `/usr/lib/` and `/System/` (`@loader_path` is allowed in LC_RPATH entries, which are checked separately, but
+not as a reference: --fix rewrites Qt's `@loader_path/../../Frameworks/X.framework/...` to `@rpath/X.framework/...`).
+Every `@rpath/` reference must resolve through the file's own LC_RPATH entries to a file that exists inside the bundle.
 
     fix_rpaths.py <OVT Studio.app> [--fix] [--qt-lib DIR] [--otool P] [--install-name-tool P]
 
@@ -178,21 +177,11 @@ def check_file(app: Path, file: Path, otool: str) -> list[str]:
     return problems
 
 
-def loader_path_inside_bundle(dep: str, file: Path, app: Path) -> bool:
-    """`@loader_path/...` that names an existing file inside Contents/ once `..` is resolved."""
-    if not dep.startswith("@loader_path/"):
-        return False
-    target = Path(os.path.normpath(expand(dep, file, app)))
-    return (app / "Contents") in target.parents and target.exists()
-
-
 def check_slice(app: Path, file: Path, deps: list[str], rpaths: list[str]) -> list[str]:
     problems = []
     rel = file.relative_to(app)
     is_lib = file.suffix == ".dylib" or ".framework/" in file.as_posix()
     for n, dep in enumerate(deps):
-        if loader_path_inside_bundle(dep, file, app):
-            continue
         if not dep.startswith(ALLOWED_PREFIXES):
             problems.append(f"{rel}: forbidden reference {dep}")
         elif is_lib and n == 0:
@@ -292,7 +281,8 @@ def lookup(dep: str, index: dict[str, str]) -> str | None:
     return index.get(dep.rsplit("/", 1)[-1])
 
 
-def fix_file(app: Path, file: Path, otool: str, int_tool: str, index: dict[str, str]) -> None:
+def fix_file(app: Path, file: Path, otool: str, int_tool: str, index: dict[str, str]) -> list[str]:
+    """Repair one file; return the references it could not rewrite (nothing in Frameworks has that name)."""
     fw = app / "Contents" / "Frameworks"
     deps = list_deps(otool, file)
     is_lib = file.suffix == ".dylib" or ".framework/" in file.as_posix()
@@ -305,12 +295,15 @@ def fix_file(app: Path, file: Path, otool: str, int_tool: str, index: dict[str, 
         if deps[0] != want_id:
             cmd += ["-id", want_id]
         deps = deps[1:]
+    unrewritten: list[str] = []
     for dep in deps:
         if dep.startswith(ALLOWED_PREFIXES):
             continue
         new = lookup(dep, index)
         if new:
             cmd += ["-change", dep, new]
+        else:
+            unrewritten.append(dep)
     existing = list_rpaths(otool, file)
     want = rpath_for(app, file)
     # install_name_tool rejects the same -delete_rpath twice in one call, and one -delete_rpath removes one LC_RPATH.
@@ -324,6 +317,7 @@ def fix_file(app: Path, file: Path, otool: str, int_tool: str, index: dict[str, 
         run(cmd + [str(file)])
     if len(set(existing)) != len(existing):
         drop_duplicate_rpaths(file, want, otool, int_tool, len(existing))
+    return unrewritten
 
 
 def drop_duplicate_rpaths(file: Path, want: str, otool: str, int_tool: str, bound: int) -> None:
@@ -375,7 +369,11 @@ def main(argv: list[str] | None = None) -> int:
                 machos = find_machos(app)
             index = frameworks_index(app)
             for f in machos:
-                fix_file(app, f, args.otool, args.install_name_tool, index)
+                for dep in fix_file(app, f, args.otool, args.install_name_tool, index):
+                    print(
+                        f"fix_rpaths.py: {f.relative_to(app)}: cannot rewrite {dep}: nothing in Frameworks matches",
+                        file=sys.stderr,
+                    )
         problems = []
         for f in machos:
             problems += check_file(app, f, args.otool)

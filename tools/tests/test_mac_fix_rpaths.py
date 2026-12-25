@@ -337,38 +337,42 @@ def test_loader_path_reference_is_not_allowed_but_loader_path_rpath_is(tmp_path)
     assert "LC_RPATH" not in r.stderr
 
 
-def test_loader_path_reference_inside_the_bundle_is_allowed_one_that_leaves_it_is_not(
-    tmp_path,
-):
+def test_fix_rewrites_a_qt_plugin_loader_path_reference_to_rpath(tmp_path):
+    """macdeployqt writes a Qt plugin's reference as @loader_path/../../Frameworks/...; --fix makes it @rpath."""
     e = clean_entries()
     e["Frameworks/QtGui.framework/Versions/A/QtGui"] = {
-        "deps": [
-            "@rpath/QtGui.framework/Versions/A/QtGui",
-            "/usr/lib/libSystem.B.dylib",
-        ],
+        "deps": ["@rpath/QtGui.framework/Versions/A/QtGui", "/usr/lib/libSystem.B.dylib"],
         "rpaths": ["@loader_path/../../.."],
     }
-    # macdeployqt writes a Qt plugin's reference this way; it names a file inside Contents/Frameworks.
+    ref = "@loader_path/../../Frameworks/QtGui.framework/Versions/A/QtGui"
     e["PlugIns/imageformats/libqgif.dylib"] = {
-        "deps": [
-            "@rpath/libqgif.dylib",
-            "@loader_path/../../Frameworks/QtGui.framework/Versions/A/QtGui",
-        ],
+        "deps": ["@rpath/libqgif.dylib", ref, "/usr/lib/libSystem.B.dylib"],
         "rpaths": ["@loader_path/../../Frameworks"],
     }
     app, dbp = make_bundle(tmp_path, e)
-    assert run(tmp_path, dbp, app).returncode == 0
-    db = json.loads(dbp.read_text())
+    # The real framework layout: Versions/Current and the top-level QtGui are symlinks.
+    fw = app / "Contents/Frameworks/QtGui.framework"
+    (fw / "Versions/Current").symlink_to("A")
+    (fw / "QtGui").symlink_to("Versions/Current/QtGui")
+    r = run(tmp_path, dbp, app)
+    assert r.returncode == 1 and f"forbidden reference {ref}" in r.stderr
+    r = run(tmp_path, dbp, app, "--fix")
+    assert r.returncode == 0, r.stderr
     plugin = str(app / "Contents/PlugIns/imageformats/libqgif.dylib")
-    for bad in (
-        "@loader_path/../../../../QtGui.framework/Versions/A/QtGui",  # leaves the bundle
-        "@loader_path/../../Frameworks/QtNope.framework/Versions/A/QtNope",  # names nothing
-    ):
-        db[plugin]["deps"][1] = bad
-        dbp.write_text(json.dumps(db))
-        r = run(tmp_path, dbp, app)
-        assert r.returncode == 1
-        assert f"forbidden reference {bad}" in r.stderr
+    assert json.loads(dbp.read_text())[plugin]["deps"][1] == "@rpath/QtGui.framework/Versions/A/QtGui"
+
+
+def test_fix_names_a_reference_it_cannot_rewrite(tmp_path):
+    e = clean_entries()
+    ref = "@loader_path/../../Frameworks/QtNope.framework/Versions/A/QtNope"
+    e["PlugIns/imageformats/libqgif.dylib"] = {
+        "deps": ["@rpath/libqgif.dylib", ref],
+        "rpaths": ["@loader_path/../../Frameworks"],
+    }
+    app, dbp = make_bundle(tmp_path, e)
+    r = run(tmp_path, dbp, app, "--fix")
+    assert r.returncode == 1
+    assert f"libqgif.dylib: cannot rewrite {ref}" in r.stderr and f"forbidden reference {ref}" in r.stderr
 
 
 def test_qt_lib_copies_the_frameworks_the_bundle_lacks_and_their_dependencies(tmp_path):

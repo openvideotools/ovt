@@ -62,9 +62,13 @@ eleven Qt plugins carry `@loader_path/../../Frameworks/...` references (11). `ma
 SQL driver plugins (their client libraries do not exist; `bundle.sh` removes `PlugIns/sqldrivers` afterwards, as
 Studio does not use QtSql) and for `@rpath/libMoltenVK.dylib` (the dylib is copied into Frameworks before it runs, and
 the verification would name it if it were missing). The follow-up PR makes `fix_rpaths.py --fix --qt-lib` copy the
-missing Qt frameworks from Qt's lib directory (repeatedly, for their own dependencies), accepts an `@loader_path/`
-reference only when it names an existing file inside `Contents/`, and makes `bundle.sh` run `ovt doctor` on the
-finished bundle (a Vulkan/MoltenVK probe; fatal with `OVT_BUNDLE_REQUIRE_GPU=1`). Run 3 is pending.
+missing Qt frameworks from Qt's lib directory (repeatedly, for their own dependencies), reports every reference
+it cannot rewrite (so a plugin's `@loader_path/../../Frameworks/...` reference that stays is named, not allowed:
+spec section 13.5.2 and AT1 forbid `@loader_path` references), and `bundle.sh` runs `ovt doctor` on the finished
+bundle (a Vulkan/MoltenVK probe; fatal with `OVT_BUNDLE_REQUIRE_GPU=1`). Why the eleven plugin references were not
+rewritten in run 2 is not known; run 3 prints `cannot rewrite` lines if the cause is a missing library, and the kept
+bundle shows it otherwise. **No Mac bundle may be handed out until the Qt-embedded notices of #1644 are in**: the
+bundle gains QtQuick3D and QtShaderTools, and the notices file lacks what Qt embeds. Run 3 is pending.
 
 Second run for determinism of the script outputs: repeat `bundle.sh` and compare `fix_rpaths.py` stdout; the file
 list and the `otool -L` set must be identical (Mach-O bytes carry build timestamps and are not compared).
@@ -81,8 +85,8 @@ and VM image. Until then this line stays open.
 
 - The bundle is built from the built `OVT Studio.app` skeleton plus `cmake --install` into `Contents/`, then moved to
   the bundle layout (spec §13.5.2 amended, rc17), because `GNUInstallDirs` names are fixed at configure time.
-- `fix_rpaths.py` also accepts an `@loader_path/` reference that names an existing file inside `Contents/`
-  (macdeployqt writes Qt plugins that way); the spec sentence lists only `@rpath`/`@executable_path`.
+- `fix_rpaths.py` rewrites an `@loader_path/` reference to `@rpath/` and rejects it if it cannot (the spec sentence
+  lists only `@rpath`/`@executable_path`); an `@loader_path` entry in `LC_RPATH` is allowed.
 - `bundle.sh` ad-hoc signs at the end because an arm64 binary will not run unsigned after `install_name_tool`/`strip`.
   Real signing, entitlements and notarisation stay with WI-0.061.
 - Not done here: the bundle icon is generated only if `rsvg-convert` and `iconutil` exist; the Mini may lack
