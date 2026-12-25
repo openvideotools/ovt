@@ -250,6 +250,44 @@ for _ in $(seq 1 30); do
 done
 [ "$found" = 1 ] || fail "uiautomator found no node with text \"$APP_TEXT\" within 60 s"
 echo "found \"$APP_TEXT\""
+
+# 2c (#1386). Qt 6.8 can drop the first surface of its window and then never draw; OvtQtSurface hands the surface over
+# again. The debuggable APK's intent extras withhold the first surface on purpose: without the hand-over the start must
+# hang, with it the UI must come up. Waits for log lines, never for a fixed time when it passes.
+echo "== 2c. dropped first Qt surface (#1386)"
+dropped_start() { # $1: extra --ez arguments; leaves this start's log in $out/dropped.txt
+  adb shell am force-stop "$PKG"
+  adb logcat -c
+  # shellcheck disable=SC2086 # $1 is a fixed list of --ez options
+  adb shell am start -W -n "$ACTIVITY" --ez ovt_drop_first_qt_surface true $1 > /dev/null || fail "am start (2c) failed"
+}
+dropped_log() { adb logcat -d > "$out/dropped.txt" 2> /dev/null || true; }
+dropped_start "--ez ovt_no_qt_surface_recovery true"
+seen=0
+for _ in $(seq 1 30); do
+  dropped_log
+  if grep -q "no Qt frame .* recovery off" "$out/dropped.txt"; then seen=1; break; fi
+  sleep 1
+done
+[ "$seen" = 1 ] || fail "2c: with the first surface withheld and no recovery, the watcher logged nothing in 30 s"
+sleep 5 # the hang must outlast the recovery delay by more than the normal time to a first frame
+dropped_log
+if grep -Eq "first Qt frame|QML root ready, title" "$out/dropped.txt"; then
+  fail "2c: the start drew without the surface hand-over, so withholding it no longer reproduces #1386"
+fi
+echo "without the hand-over: no frame (the #1386 hang)"
+dropped_start ""
+seen=0
+for _ in $(seq 1 30); do
+  dropped_log
+  if grep -q "QML root ready, title '$APP_TEXT'" "$out/dropped.txt"; then seen=1; break; fi
+  sleep 1
+done
+grep -E "OVT: (test: withholding|no Qt frame|first Qt frame)" "$out/dropped.txt" || true
+[ "$seen" = 1 ] || fail "2c: with the first surface withheld, the hand-over did not bring the UI up within 30 s"
+grep -q "after handing it over again" "$out/dropped.txt" || fail "2c: the UI came up without the hand-over"
+echo "with the hand-over: the UI came up"
+
 if [ "${OVT_SMOKE_COLD_STARTS:-0}" -gt 0 ]; then cold_starts "$OVT_SMOKE_COLD_STARTS"; fi
 # Every pid the app had since step 2; a native crash line names the pid, not the (15-character) kernel comm.
 app_pids="$(adb shell pidof "$PKG" | tr -d '\r')"
