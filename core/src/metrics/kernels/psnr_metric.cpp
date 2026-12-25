@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "metrics/host/plugin_registry.h"
+#include "metrics/kernels/de_itp.h"
 #include "metrics/kernels/identity.h"
 #include "metrics/kernels/map_sink.h"
 #include "metrics/kernels/psnr_kernels.h"
@@ -490,6 +491,7 @@ void register_builtin_kernels(PluginRegistry& registry) {
   (void)registry.register_builtin(si_ti_metric_api(), "(built-in)");
   (void)registry.register_builtin(pu21_psnr_metric_api(), "(built-in)");
   (void)registry.register_builtin(pu21_ssim_metric_api(), "(built-in)");
+  (void)registry.register_builtin(de_itp_metric_api(), "(built-in)");
 }
 
 }  // namespace ovt::metrics

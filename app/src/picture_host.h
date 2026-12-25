@@ -36,6 +36,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -65,6 +66,12 @@ struct PictureHostStats {
   int frames_rendered = 0;          // render() calls that drew the surface's texture
   int surface_width = 0;            // the OffscreenTexture target size in device pixels
   int surface_height = 0;
+  // VideoSurface::caps() (SPEC-ASSUMPTION(#1530)): the overlay pass groups the renderer cannot run (OverlayPass bits,
+  // never cleared), their reasons by bit index, and the measurement passes. No error: no badge, one Warning each.
+  quint32 unavailable_passes = 0;
+  std::array<QString, 6> pass_errors;
+  bool measurements_available = true;  // true until the surface says otherwise
+  QString measurements_error;
 };
 
 // One File ▸ Export ▸ Frame as PNG request (WI-2.488): handed to the renderer in synchronize(), written after its next
@@ -148,6 +155,11 @@ class PictureHost : public QQuickRhiItem {
   Q_PROPERTY(QString renderErrorCode READ render_error_code NOTIFY statsChanged)
   Q_PROPERTY(QString renderErrorMessage READ render_error_message NOTIFY statsChanged)
   Q_PROPERTY(int renderErrorSeverity READ render_error_severity NOTIFY statsChanged)
+  // SPEC-ASSUMPTION(#1530): what this renderer cannot draw (PictureHostStats); overlayPassMessage(bit) and
+  // measurementsMessage are the RND-0080 Warning text for Diagnostics.
+  Q_PROPERTY(quint32 rendererUnavailablePasses READ renderer_unavailable_passes NOTIFY statsChanged)
+  Q_PROPERTY(bool measurementsAvailable READ measurements_available NOTIFY statsChanged)
+  Q_PROPERTY(QString measurementsMessage READ measurements_message NOTIFY statsChanged)
   Q_PROPERTY(int surfaceResizes READ surface_resizes NOTIFY statsChanged)
   Q_PROPERTY(int framesRendered READ frames_rendered NOTIFY statsChanged)
   // NATIVE mode (WI-1.463): the host whose target the renderer follows (null = always EMBEDDED), whether the surface
@@ -284,6 +296,14 @@ class PictureHost : public QQuickRhiItem {
   // 16 x 16 all-zero picture when it has none, so a QML test can drive the panel's error display without a failing GPU.
   // An empty `error` with `noPicture` false ends the override.
   Q_INVOKABLE void setRendererStateForTest(const QString& error, bool noPicture);
+  [[nodiscard]] quint32 renderer_unavailable_passes() const noexcept { return stats_.unavailable_passes; }
+  [[nodiscard]] bool measurements_available() const noexcept { return stats_.measurements_available; }
+  [[nodiscard]] QString measurements_message() const;
+  // "RND-0080 overlay pass fill unavailable: <reason>" for one OverlayPass bit; "" while that pass is available.
+  Q_INVOKABLE [[nodiscard]] QString overlayPassMessage(quint32 passBit) const;
+  // Test seam (WI-A.408a AT3): adds `unavailablePasses` (reason "forced by the test") and, when `measurements` is
+  // false, a missing measurement capability to every later report, as the render tests' forced-failure hook does.
+  Q_INVOKABLE void setRendererCapsForTest(quint32 unavailablePasses, bool measurements);
   [[nodiscard]] int surface_resizes() const noexcept { return stats_.surface_resizes; }
   [[nodiscard]] int frames_rendered() const noexcept { return stats_.frames_rendered; }
   [[nodiscard]] NativeSurfaceHost* native_host() const { return native_host_; }
@@ -366,6 +386,7 @@ class PictureHost : public QQuickRhiItem {
   PictureHostStats stats_;
   PictureHostStats renderer_stats_;  // as the renderer last reported them, before setRendererStateForTest()
   std::optional<std::pair<QString, bool>> test_renderer_state_;  // setRendererStateForTest(): error, no_picture
+  std::optional<std::pair<quint32, bool>> test_caps_;            // setRendererCapsForTest(): passes, measurements
   std::vector<PngExportRequest> png_exports_;                    // requested, not yet taken by the renderer
   quint64 next_png_export_ = 0;
   QPointer<QObject> overlay_object_;

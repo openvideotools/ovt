@@ -82,6 +82,7 @@ OVT_1.0 {
     ovt_file_display_name;
     ovt_file_open;
     ovt_file_open_fd;
+    ovt_file_open_memory;
     ovt_file_read;
     ovt_file_size;
     ovt_hdr_measure;
@@ -96,6 +97,7 @@ OVT_1.0 {
     ovt_json_to_fb;
     ovt_last_error;
     ovt_last_error_json;
+    ovt_log_write;
     ovt_metrics_job_alignment;
     ovt_metrics_job_create;
     ovt_metrics_job_release;
@@ -134,6 +136,7 @@ OVT_1.0 {
     ovt_stream_set_index_flags;
     ovt_stream_unit_bytes;
     ovt_stream_unit_syntax;
+    ovt_syntax_parse_unit;
     ovt_syntax_trace;
     ovt_thread_count;
     ovt_validate_frame_analysis;
