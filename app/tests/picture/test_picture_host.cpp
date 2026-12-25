@@ -1214,3 +1214,40 @@ TEST_CASE("WI-1.471: the histogram follows the PictureHost's picture, zoom, pan 
   settle(revision);
   CHECK_FALSE(model.valid());
 }
+
+// ---- WI-1.472b: the picture background (FR-GUI-025) --------------------------------------------------------------
+
+// b-AT1 (pixels; the setting's round trip is test_settings.cpp, its binding tst_color_override.qml): a decoded
+// 64 x 48 picture fitted into a 128 x 48 item leaves 32 px borders, drawn black, 18 % grey or as the checkerboard.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity)
+TEST_CASE("WI-1.472b AT1: the border around the picture is black, 18 % grey or a checkerboard", "[fast][gui]") {
+  if (app_or_null() == nullptr) {
+    SKIP("no X display (run under xvfb-run)");
+  }
+  const Decoded decoded("core/tests/data/hdr/sdr_unspecified.265");
+  if (!has_decoder(decoded)) {
+    SKIP("no H.265 playback decoder in this build (OVT_PATENT_CODECS_IN_CORE=OFF)");
+  }
+  constexpr int kW = 128;
+  constexpr int kH = 48;
+  Harness harness;
+  REQUIRE(harness.init(QSize(kW, kH)).empty());
+  harness.host().set_picture(decoded.frame());
+  const auto border = [&harness](int x, int y) { return rgb_at(settled_frame(harness), kW, x, y); };
+
+  harness.host().set_background_color(QColor(0, 0, 0));
+  CHECK(border(5, 24) == std::array<int, 3>{0, 0, 0});
+  CHECK(border(kW - 5, 24) == std::array<int, 3>{0, 0, 0});
+  CHECK(border(64, 24)[0] >= 254);  // the picture itself: its white half sits right of the item's centre
+
+  harness.host().set_background_color(QColor(0x76, 0x76, 0x76));
+  CHECK(border(5, 24) == std::array<int, 3>{118, 118, 118});
+
+  harness.host().set_background_checkerboard(true);
+  const std::vector<std::uint8_t> px = settled_frame(harness);
+  const int a = rgb_at(px, kW, 5, 20)[0];   // tile (0, 1)
+  const int b = rgb_at(px, kW, 20, 20)[0];  // tile (1, 1)
+  CHECK(((a == 0x66 && b == 0x99) || (a == 0x99 && b == 0x66)));
+  CHECK(rgb_at(px, kW, 5, 40)[0] == b);   // tile (0, 2)
+  CHECK(rgb_at(px, kW, 20, 20)[1] == b);  // grey tiles
+}

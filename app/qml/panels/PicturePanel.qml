@@ -523,6 +523,48 @@ Rectangle {
             cursorShape: mode === 1 ? Qt.ClosedHandCursor : (spaceHeld ? Qt.OpenHandCursor : Qt.CrossCursor)
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("Picture")
+            // For the device run of test_desktop_idioms.py (logcat tag `qml`, debug builds only): the tap that gives
+            // the picture the keys, and where to tap. On Android the Qt view fills the screen (insets go to
+            // AndroidShell), so the rect in scene dp times the pixel ratio is the rect in screen pixels; the script
+            // taps its centre.
+            onActiveFocusChanged: if (activeFocus && Platform.isDebugBuild) console.log("OVT: idiom picture focused")
+            onWidthChanged: idiomRect.restart()
+            onHeightChanged: idiomRect.restart()
+            onVisibleChanged: idiomRect.restart()
+            Component.onCompleted: idiomRect.restart()
+
+            Connections {
+                target: panel
+
+                function onXChanged() { idiomRect.restart() }
+                function onYChanged() { idiomRect.restart() }
+            }
+            // Again whenever the app comes to the front (`am start` of a running app lays nothing out), so a line
+            // that an earlier `logcat -c` removed is written again.
+            Connections {
+                target: Qt.application
+
+                function onStateChanged() {
+                    if (Qt.application.state === Qt.ApplicationActive)
+                        idiomRect.restart()
+                }
+            }
+
+            Timer {
+                id: idiomRect
+
+                interval: 500
+                onTriggered: {
+                    if (Qt.platform.os !== "android" || !Platform.isDebugBuild || panel.monitor || !input.visible
+                            || input.width <= 0)
+                        return
+                    const r = input.mapToItem(null, 0, 0, input.width, input.height)
+                    const dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+                    console.log("OVT: idiom picture rect px=" + [r.x, r.y, r.width, r.height].map(function (v) {
+                        return Math.round(v * dpr)
+                    }).join(","))
+                }
+            }
 
             function toDevice(v) { return v * canvas.dpr }
 
@@ -673,20 +715,25 @@ Rectangle {
         objectName: "pictureContextMenu"
         property point pointer
 
-        // For the device record of test_desktop_idioms.py (logcat tag `qml`): which route opened the menu.
-        onOpened: console.log("OVT: idiom pictureContextMenu opened")
+        // Its entries are touch targets (28 dp on the Pixel Fold before, WI-A.453b).
+        // For the device record of test_desktop_idioms.py (logcat tag `qml`, debug builds only): which route opened
+        // the menu.
+        onOpened: if (Platform.isDebugBuild) console.log("OVT: idiom pictureContextMenu opened")
 
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuProbe"
             text: qsTr("Pin pixel probe here")
             onTriggered: controller.toggleProbe(contextMenu.pointer.x * canvas.dpr, contextMenu.pointer.y * canvas.dpr)
         }
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuFit"
             text: qsTr("Fit to window")
             onTriggered: controller.fitToView()
         }
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuActualSize"
             text: qsTr("Actual size (100 %)")
             onTriggered: controller.zoomTo(1)
@@ -695,6 +742,7 @@ Rectangle {
         // Block under the pointer: needs FrameAnalysis overlays (WI-2.436) to know what a block is.
         // §11.4.4 / §11.5.3 (rc63): "Details" is present but disabled until block hit-testing exists; long-press pins the probe.
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuDetails"
             text: qsTr("Details")
             enabled: false

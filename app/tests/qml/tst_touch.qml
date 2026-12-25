@@ -278,4 +278,27 @@ TestCase {
         }
         Platform.widthDp = 1280
     }
+
+    // The context menu's entries are touch targets too: 28 dp on the Pixel Fold before (WI-A.453b), and the scan above
+    // never opened the menu.
+    function test_at3_contextMenuEntries48dip() {
+        OvtStyle.touch = true
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const t = touchEvent(input)
+        t.press(0, input, 300, 300).press(1, input, 380, 300).commit()
+        wait(60)
+        t.release(0, input, 300, 300).release(1, input, 380, 300).commit()
+        tryVerify(function () { return panel.contextMenu.opened })
+        let entries = 0
+        for (let i = 0; i < panel.contextMenu.count; ++i) {
+            const item = panel.contextMenu.itemAt(i)
+            if (!item.visible || item.text === undefined || item.text === "")
+                continue
+            ++entries
+            verify(item.height >= 48, item.text + " height " + item.height)
+        }
+        compare(entries, 4)
+        panel.contextMenu.close()
+    }
 }
