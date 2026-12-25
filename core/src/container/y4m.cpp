@@ -126,6 +126,14 @@ class Y4mReader final : public Reader {
   [[nodiscard]] int track_count() const noexcept override { return 1; }
   [[nodiscard]] std::vector<uint8_t> tree() const override { return build_tree(); }
   [[nodiscard]] std::vector<uint8_t> raw_format() const override { return build_raw_format(); }
+  [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override {
+    if (track_index != 0) {
+      return {};
+    }
+    treefb::Fbb fbb;
+    fbb.Finish(add_track(fbb));
+    return finish(fbb);
+  }
 
   ovt_status expand(uint64_t box_offset) override {
     if (box_offset == 0) {  // the Y4M root: the next window of FRAME children
@@ -148,6 +156,31 @@ class Y4mReader final : public Reader {
  private:
   File f_;
   size_t materialised_ = 0;
+
+  // TrackInfo (§8.6.5): codec Unknown, timescale F.num, duration = frames * F.den. Also built alone for track_info()
+  // (#1554).
+  [[nodiscard]] flatbuffers::Offset<fb::TrackInfo> add_track(treefb::Fbb& fbb) const {
+    const uint64_t dur = f_.frames.size() * f_.fps_den;
+    const double dur_s = f_.fps_num == 0 ? -1.0 : static_cast<double>(dur) / f_.fps_num;
+    const auto handler_fourcc = fbb.CreateString("vide");
+    fb::TrackInfoBuilder tb(fbb);
+    tb.add_index(0);
+    tb.add_track_id(1);
+    tb.add_handler(fb::HandlerType::Video);
+    tb.add_handler_fourcc(handler_fourcc);
+    tb.add_codec(no_codec());
+    tb.add_timescale(f_.fps_num);
+    tb.add_duration(dur);
+    tb.add_duration_seconds(dur_s);
+    tb.add_enabled(true);
+    tb.add_in_movie(true);
+    tb.add_width(f_.width);
+    tb.add_height(f_.height);
+    tb.add_coded_width(f_.width);
+    tb.add_coded_height(f_.height);
+    tb.add_sample_count(f_.frames.size());
+    return tb.Finish();
+  }
 
   static std::vector<uint8_t> finish(treefb::Fbb& fbb) {
     const std::span<const uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
@@ -294,27 +327,7 @@ class Y4mReader final : public Reader {
       tree_diags.push_back(treefb::diagnostic(fbb, d.code, d.message, d.offset));
     }
 
-    // TrackInfo (§8.6.5): codec Unknown, timescale F.num, duration = frames * F.den.
-    const uint64_t dur = f_.frames.size() * f_.fps_den;
-    const double dur_s = f_.fps_num == 0 ? -1.0 : static_cast<double>(dur) / f_.fps_num;
-    const auto handler_fourcc = fbb.CreateString("vide");
-    fb::TrackInfoBuilder tb(fbb);
-    tb.add_index(0);
-    tb.add_track_id(1);
-    tb.add_handler(fb::HandlerType::Video);
-    tb.add_handler_fourcc(handler_fourcc);
-    tb.add_codec(no_codec());
-    tb.add_timescale(f_.fps_num);
-    tb.add_duration(dur);
-    tb.add_duration_seconds(dur_s);
-    tb.add_enabled(true);
-    tb.add_in_movie(true);
-    tb.add_width(f_.width);
-    tb.add_height(f_.height);
-    tb.add_coded_width(f_.width);
-    tb.add_coded_height(f_.height);
-    tb.add_sample_count(f_.frames.size());
-    const auto track = tb.Finish();
+    const auto track = add_track(fbb);
     const auto tracks = fbb.CreateVector(&track, 1);
     fbb.Finish(fb::CreateContainerTree(fbb, fbb.CreateString("y4m"), fbb.CreateVector(&root, 1), tracks,
                                        fbb.CreateVector(tree_diags)));

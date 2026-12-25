@@ -16,6 +16,9 @@
 // stats vector as the two maps `frame_types` and `avg_frame_bytes` keyed by FrameType name, in FrameType order. The
 // §12.2.1 "(uses cache)" of --full is not honoured: the summary is computed from the stream handle's own index and the
 // public API has no way to seat a cached StreamIndex in a handle.
+// SPEC-ASSUMPTION(#1554): every reader lists its tracks; an elementary stream's single track (timescale 0) shows only
+// index, handler and codec. A video track without a container HDR view takes `color` from ovt_stream_color, which
+// needs the index: with --full it is built once per track, without it CLI-0012 names the field and the reason.
 
 #include "cmd/info.h"
 
@@ -80,6 +83,9 @@ struct Color {
 struct Track {
   std::vector<std::uint8_t> buf;
   std::optional<Color> color;
+  // No container HDR view (OVT_E_UNSUPPORTED): the colour can only come from ovt_stream_color, which needs the
+  // index (WI-1.240c, #1554).
+  bool needs_stream_color = false;
 
   [[nodiscard]] const fb::TrackInfo& info() const { return *flatbuffers::GetRoot<fb::TrackInfo>(buf.data()); }
 };
@@ -158,12 +164,12 @@ void read_top_level(ovt_Container* c, Info& info) {
 }
 
 // The colour view of one track; false when the view is unavailable (reported by the caller).
-bool read_color(ovt_Container* c, int index, Color& out) {
+ovt_status read_color(ovt_Container* c, int index, Color& out) {
   ovt_Buffer b{nullptr, 0};
   out.c = ovt_ColorDescription{};
   const ovt_status st = ovt_container_hdr_metadata(c, index, nullptr, &b, &out.c);
   static_cast<void>(take(b));
-  return st == OVT_OK;
+  return st;
 }
 
 // Matroska reports `sample_count` 0 until the track's SampleTable is built (§8.6.7, #1358): a command that prints the
@@ -197,8 +203,11 @@ void collect_tracks(ovt_Container* c, const InfoArgs& args, Info& info, std::vec
     }
     if (video) {
       Color col;
-      if (read_color(c, i, col)) {
+      const ovt_status st = read_color(c, i, col);
+      if (st == OVT_OK) {
         t.color = col;
+      } else if (st == OVT_E_UNSUPPORTED) {
+        t.needs_stream_color = true;
       } else {
         color_missing = true;
       }
@@ -211,33 +220,86 @@ void collect_tracks(ovt_Container* c, const InfoArgs& args, Info& info, std::vec
   }
 }
 
-// --full: builds the index of the first reported video track and keeps its IndexSummary; CLI-0012 when it cannot.
-void request_index_summary(ovt_Container* c, Info& info, std::vector<Diagnostic>& diags) {
-  const auto video =
-      std::ranges::find_if(info.tracks, [](const Track& t) { return t.info().handler() == fb::HandlerType::Video; });
-  std::string reason;
-  if (video == info.tracks.end()) {
-    reason = "no video track to index";
-  } else {
-    ovt_Stream* raw = nullptr;
-    const ovt_status opened = ovt_stream_open(c, static_cast<int>(video->info().index()), &raw);
-    if (opened != OVT_OK) {
-      reason = fmt::format("the track cannot be indexed ({})", ovt_status_string(opened));
+std::string color_omitted(const Track& t, std::string_view reason) {
+  return fmt::format("'tracks[{}].color' omitted: {}", t.info().index(), reason);
+}
+
+// Builds the index of one track for --full. OVT_OK with the open, indexed stream in `out`.
+ovt_status open_indexed(ovt_Container* c, const Track& t, std::unique_ptr<ovt_Stream, StreamClose>& out) {
+  ovt_Stream* raw = nullptr;
+  if (const ovt_status opened = ovt_stream_open(c, static_cast<int>(t.info().index()), &raw); opened != OVT_OK) {
+    return opened;
+  }
+  out.reset(raw);
+  ovt_Buffer index{nullptr, 0};
+  const ovt_status built = ovt_stream_build_index(out.get(), nullptr, &index);
+  static_cast<void>(take(index));
+  return built;
+}
+
+// The stream colour of a track without a container HDR view (WI-1.240c, #1554): from ovt_stream_color with --full,
+// else one CLI-0012 naming the track, because the call needs the index (OVT_E_INVALID_ARG before it is built).
+void stream_color(ovt_Stream* stream, ovt_status built, Track& t, std::vector<Diagnostic>& diags) {
+  ovt_ColorDescription color{};
+  color.struct_size = sizeof color;
+  const ovt_status st = built == OVT_OK ? ovt_stream_color(stream, &color) : built;
+  if (st == OVT_OK) {
+    t.color = Color{color};
+    return;
+  }
+  diags.push_back(
+      make_diag("Info", "CLI-0012",
+                color_omitted(t, fmt::format("the stream colour is not available ({})", ovt_status_string(st)))));
+}
+
+// --full: builds the index of the first reported video track for its IndexSummary, and of every video track whose
+// colour needs ovt_stream_color; each index is built once. CLI-0012 for what cannot be had.
+void index_tracks(ovt_Container* c, Info& info, std::vector<Diagnostic>& diags) {
+  std::string reason = "no video track to index";
+  bool first_video = true;
+  for (Track& t : info.tracks) {
+    if (t.info().handler() != fb::HandlerType::Video) {
+      continue;
+    }
+    const bool summary = first_video;
+    first_video = false;
+    if (!summary && !t.needs_stream_color) {
+      continue;
+    }
+    std::unique_ptr<ovt_Stream, StreamClose> stream;
+    const ovt_status built = open_indexed(c, t, stream);
+    if (t.needs_stream_color) {
+      stream_color(stream.get(), built, t, diags);
+    }
+    if (!summary) {
+      continue;
+    }
+    if (stream == nullptr) {
+      reason = fmt::format("the track cannot be indexed ({})", ovt_status_string(built));
+      continue;
+    }
+    ovt_Buffer b{nullptr, 0};
+    const ovt_status st = built == OVT_OK ? ovt_stream_index_summary(stream.get(), &b) : built;
+    if (st == OVT_OK) {
+      info.summary = take(b);
+      reason.clear();
     } else {
-      const std::unique_ptr<ovt_Stream, StreamClose> stream(raw);
-      ovt_Buffer index{nullptr, 0};
-      const ovt_status built = ovt_stream_build_index(stream.get(), nullptr, &index);
-      static_cast<void>(take(index));
-      ovt_Buffer b{nullptr, 0};
-      const ovt_status st = built == OVT_OK ? ovt_stream_index_summary(stream.get(), &b) : built;
-      if (st == OVT_OK) {
-        info.summary = take(b);
-        return;
-      }
       reason = fmt::format("the index summary is not available ({})", ovt_status_string(st));
     }
   }
-  diags.push_back(make_diag("Info", "CLI-0012", "'index_summary' omitted: " + reason));
+  if (!reason.empty()) {
+    diags.push_back(make_diag("Info", "CLI-0012", "'index_summary' omitted: " + reason));
+  }
+}
+
+// Without --full: the tracks whose colour only ovt_stream_color can give say so.
+void note_stream_colors(const Info& info, std::vector<Diagnostic>& diags) {
+  for (const Track& t : info.tracks) {
+    if (t.needs_stream_color) {
+      diags.push_back(
+          make_diag("Info", "CLI-0012", color_omitted(t, "the stream colour needs the index (run with --full)")));
+    }
+  }
 }
 
 // ---- rendering ---------------------------------------------------------------------------------------------
@@ -322,29 +384,53 @@ void write_color(JsonWriter& w, const ovt_ColorDescription& c) {
   w.end_object();
 }
 
+// An elementary stream's single TrackInfo (timescale 0, #1554) has no sample entry, size, timing or language: those
+// fields are left out rather than shown as zeros.
+bool elementary(const fb::TrackInfo& t) {
+  return t.timescale() == 0;
+}
+
+// The handler as written (hdlr), else the short name of the HandlerType (MPEG-TS PIDs carry no fourcc).
+std::string handler_of(const fb::TrackInfo& t) {
+  std::string fourcc = str(t.handler_fourcc());
+  if (!fourcc.empty()) {
+    return fourcc;
+  }
+  switch (t.handler()) {
+    case fb::HandlerType::Video:
+      return "vide";
+    case fb::HandlerType::Audio:
+      return "soun";
+    default:
+      return "";
+  }
+}
+
 void write_track(JsonWriter& w, const Track& tr) {
   const fb::TrackInfo& t = tr.info();
   w.begin_object();
   w.key("index");
   w.unsigned_integer(t.index());
   w.key("handler");
-  w.string(str(t.handler_fourcc()));
+  w.string(handler_of(t));
   w.key("codec");
   w.string(fb::EnumNameCodec(t.codec()));
-  w.key("codec_string");
-  w.string(str(t.codec_string()));
-  write_rect(w, "coded_size", coded_rect(t));
-  write_rect(w, "crop", crop_rect(t));
-  if (const std::string fps = fps_of(t); !fps.empty()) {
-    w.key("fps");
-    w.string(fps);
+  if (!elementary(t)) {
+    w.key("codec_string");
+    w.string(str(t.codec_string()));
+    write_rect(w, "coded_size", coded_rect(t));
+    write_rect(w, "crop", crop_rect(t));
+    if (const std::string fps = fps_of(t); !fps.empty()) {
+      w.key("fps");
+      w.string(fps);
+    }
+    w.key("sample_count");
+    w.unsigned_integer(t.sample_count());
+    w.key("bitrate_bps");
+    w.unsigned_integer(t.bitrate_avg_bps());
+    w.key("language");
+    w.string(str(t.language()));
   }
-  w.key("sample_count");
-  w.unsigned_integer(t.sample_count());
-  w.key("bitrate_bps");
-  w.unsigned_integer(t.bitrate_avg_bps());
-  w.key("language");
-  w.string(str(t.language()));
   if (tr.color) {
     write_color(w, tr.color->c);
   }
@@ -424,6 +510,27 @@ std::string summary_text(const fb::IndexSummary& s) {
                      s.units(), s.raps(), s.hidden_frames(), s.gop_len_max(), types.empty() ? "-" : types);
 }
 
+// One row of the text track table; an elementary stream's track has only its index, handler, codec and colour.
+std::vector<std::string> track_row(const Track& tr) {
+  const fb::TrackInfo& t = tr.info();
+  const std::string transfer = tr.color ? std::to_string(tr.color->c.transfer) : "-";
+  if (elementary(t)) {
+    return {
+        std::to_string(t.index()), handler_of(t), fb::EnumNameCodec(t.codec()), "-", "-", "-", "-", "-", "-", transfer};
+  }
+  const std::string fps = fps_of(t);
+  return {std::to_string(t.index()),
+          handler_of(t),
+          fb::EnumNameCodec(t.codec()),
+          str(t.codec_string()),
+          fmt::format("{}x{}", t.coded_width(), t.coded_height()),
+          fps.empty() ? "-" : fps,
+          std::to_string(t.sample_count()),
+          t.bitrate_avg_bps() == 0 ? "-" : si(static_cast<double>(t.bitrate_avg_bps()), "bps"),
+          str(t.language()),
+          transfer};
+}
+
 bool write_text(std::FILE* out, const Info& info, bool color) {
   std::string flags;
   for (const auto& [on, name] : {std::pair{info.fragmented, "fragmented"}, std::pair{info.encrypted, "encrypted"},
@@ -449,13 +556,7 @@ bool write_text(std::FILE* out, const Info& info, bool color) {
   table.add_column("lang");
   table.add_column("transfer");
   for (const Track& tr : info.tracks) {
-    const fb::TrackInfo& t = tr.info();
-    const std::string fps = fps_of(t);
-    table.add_row({std::to_string(t.index()), str(t.handler_fourcc()), fb::EnumNameCodec(t.codec()),
-                   str(t.codec_string()), fmt::format("{}x{}", t.coded_width(), t.coded_height()),
-                   fps.empty() ? "-" : fps, std::to_string(t.sample_count()),
-                   t.bitrate_avg_bps() == 0 ? "-" : si(static_cast<double>(t.bitrate_avg_bps()), "bps"),
-                   str(t.language()), tr.color ? std::to_string(tr.color->c.transfer) : "-"});
+    table.add_row(track_row(tr));
   }
   if (!put(out, head + (info.tracks.empty() ? "" : "\n")) || (!info.tracks.empty() && !table.write(out, color))) {
     return false;
@@ -546,7 +647,9 @@ InfoOutcome run_info(const InfoArgs& args, const Globals& g, std::FILE* out) {
   read_top_level(container.get(), info);
   collect_tracks(container.get(), args, info, o.diagnostics);
   if (args.full) {
-    request_index_summary(container.get(), info, o.diagnostics);
+    index_tracks(container.get(), info, o.diagnostics);
+  } else {
+    note_stream_colors(info, o.diagnostics);
   }
 
   Envelope env;

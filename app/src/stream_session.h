@@ -107,7 +107,7 @@ class StreamCoreApi {
 struct TrackEntry {
   int index = 0;
   bool video = false;
-  bool elementary = false;  // an elementary stream (Annex B, OBU, IVF): one track, no TrackInfo
+  bool elementary = false;  // an elementary stream (Annex B, OBU): one track, no container clock
   std::uint8_t codec = 0;   // ovt.fb.Codec
   QString fourcc;           // sample entry ("avc1", "hvc1", "av01", "mp4a"); empty for an elementary stream
   int width = 0;
