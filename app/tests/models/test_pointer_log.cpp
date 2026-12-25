@@ -53,7 +53,7 @@ QWheelEvent wheel(QPoint delta, Qt::ScrollPhase phase) {
 
 }  // namespace
 
-TEST_CASE("pointer log: the lines a window logs", "[WI-0.054]") {
+TEST_CASE("pointer log: the lines a window logs", "[WI-0.054][fast]") {
   app();
   QWindow window;
   const QObject item;  // not a window: never logs, as a Qt Quick item that gets the same event after its window
@@ -78,7 +78,7 @@ TEST_CASE("pointer log: the lines a window logs", "[WI-0.054]") {
   CHECK(ovt::app::pointerLogLine(nullptr, &right).isEmpty());
 }
 
-TEST_CASE("pointer log: a right-click on a window is logged, a left click is not", "[WI-0.054]") {
+TEST_CASE("pointer log: a right-click on a window is logged, a left click is not", "[WI-0.054][fast]") {
   app();
   QLoggingCategory::setFilterRules(QStringLiteral("ovt.pointer.info=true"));
   ovt::app::watchPointerInput();

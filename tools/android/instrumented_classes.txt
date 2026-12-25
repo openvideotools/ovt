@@ -6,3 +6,4 @@
 # A new class that should gate CI is one more line here.
 org.openvideotools.studio.BackHandlingTest
 org.openvideotools.studio.StartupRecreationTest
+org.openvideotools.studio.WindowResizeTest

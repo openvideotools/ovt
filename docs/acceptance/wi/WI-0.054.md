@@ -2,8 +2,9 @@
 
 Spec version: 1.0-rc120. The code was written in a cloud container without Android SDK, NDK or emulator (Linux
 x86_64, Ubuntu 24.04, Qt 6.4.2 from apt, 2026-12-25); CI compiles the APK and runs the instrumented tests on its API 36
-x86_64 emulator. Device runs are recorded below as they are made. Spec question #1625: the Googlebooks stand in for the
-Chromebook, and the right-button press line is the AT2 "context menu event".
+x86_64 emulator. Device runs are recorded below as they are made. Spec question #1625 (ruled in
+comment 8074039193): the Lenovo Googlebook 15 is the AT1/AT2 device in place of the Chromebook, the Dell XPS
+Googlebook is an extra run, and the AT2 record must show both the log line and the menu opening.
 
 ## Automated tests (named in the pull request)
 
@@ -26,11 +27,32 @@ Machine: Mac Mini (arm64 emulator, API 36), `-feature FreeformWindowManagement`.
 tools/android/freeform_resize.sh --out build/freeform
 ```
 
-Expect `PASS: resized without recreation`: one `OVT: lifecycle onCreate count=1` line and at least one
-`OVT: window resized to …` line. If `am task resize` is missing on that image, rerun with `--manual 30` and drag a
-corner. Record: pending.
+Expect `PASS: resized without recreation`: one `OVT: lifecycle onCreate count=1` line and a new
+`OVT: window resized to …` line after each of the two resizes, with two different sizes. The script picks both sizes
+above the manifest minimum (800x600 dp) at the device's density, and overrides the display size with `wm size` (reset
+on exit) when the display can't hold them, and puts `enable_freeform_support` and `force_resizable_activities` back to their earlier values on exit, also after a failure. If `am task resize` is missing on that image, rerun with `--manual 30` and
+drag a corner.
 
-## Tests 1 and 2: Lenovo Googlebook 15 (x86_64) and Dell XPS Googlebook (arm64)
+### Run 1: 2026-12-25 about 19:02 UTC, head 03f87d5, PASS with a weakness
+
+Mac Mini, AVD `ovt-api36-arm64` (API 36, 1080x2400, density 420), `-feature FreeformWindowManagement`, arm64-v8a
+`assembleFossDebug`. Output:
+
+```
+am task resize 12 100 100 1300 900: ok
+am task resize 12 200 150 1000 1100: ok
+onCreate lines: 1 (want 1); resize lines: 1 (want >= 1)
+12-25 11:02:41.265  6869  6869 I OVT     : OVT: lifecycle onCreate count=1 recreated=false
+12-25 11:02:47.073  6869  6869 I OVT     : OVT: window resized to 800x600 dp without recreation (onCreate count=1, multiWindow=true)
+PASS: resized without recreation
+```
+
+No `FATAL EXCEPTION` or `Fatal signal`; `dumpsys activity` showed the task in `mode=freeform`. Weakness: both
+requested sizes (1200x800 and 800x950 px) were below the task minimum of 2100x1575 px (800x600 dp at 420 dpi), so both
+clamped to 800x600 dp and only the first resize changed the window. The script now chooses two sizes above the minimum
+and requires a resize line for each. Run 2 on the new head: pending.
+
+## Tests 1 and 2: Lenovo Googlebook 15 (x86_64); Dell XPS Googlebook (arm64) optional extra
 
 Install the CI debug APK of the matching ABI over Wi-Fi debugging, then:
 
@@ -42,4 +64,4 @@ adb -s <device> logcat -d | grep -E "OVT: Qt (context menu|wheel)"
 ```
 
 Expect the PASS line, then `OVT: Qt context menu request (right button) to …` (and the menu opens) and
-`OVT: Qt wheel …`. Also check that the picture and the panels fill the window after each resize. Record: pending.
+`OVT: Qt wheel …`. Attach a screenshot that shows the context menu open over the Syntax panel. Also check that the picture and the panels fill the window after each resize. Record: pending.
