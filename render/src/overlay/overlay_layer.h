@@ -5,6 +5,10 @@
 // drawn by the overlay passes in §10.5.6 order, then composited by libplacebo as pl_frame.overlays[0] so that its
 // white lands at SDR reference white on every target (R-OVL-1, FR-HDR-014). It also owns the GPU copies of an
 // OverlaySet's cell textures and the five static heatmap LUT textures. Internal to libovt-render; render thread only.
+//
+// SPEC-ASSUMPTION(#1530): a pass group the GPU cannot run (a missing format, a shader the dialect cannot compile) is
+// marked unavailable, with its reason, and is skipped from then on; every other pass keeps drawing. Nothing here is
+// an error of the surface: VideoSurface::caps() reports the groups and RND-0080 logs each once.
 
 #ifndef OVT_RENDER_SRC_OVERLAY_OVERLAY_LAYER_H
 #define OVT_RENDER_SRC_OVERLAY_OVERLAY_LAYER_H
@@ -39,10 +43,10 @@ class OverlayLayerGpu {
   OverlayLayerGpu& operator=(OverlayLayerGpu&&) = delete;
   ~OverlayLayerGpu();
 
-  // Uploads the cell textures of `handle` (set_overlays()). nullptr drops them. Returns false with `err` set when a
-  // texture cannot be created; nothing is drawn then. A set whose data() is the one already uploaded only replaces
-  // the configuration (WI-2.437); the caller keeps the previous set alive until this returns.
-  bool upload(const OverlaySet* handle, std::string& err);
+  // Uploads the cell textures of `handle` (set_overlays()). nullptr drops them. A texture that cannot be created
+  // marks the passes reading it unavailable. A set whose data() is the one already uploaded only replaces the
+  // configuration (WI-2.437); the caller keeps the previous set alive until this returns.
+  void upload(const OverlaySet* handle);
 
   // True while the arrays of a set are on the GPU (tests of the WI-2.437 re-upload skip).
   [[nodiscard]] const OverlaySet* uploaded_data() const { return uploaded_ ? set_ : nullptr; }
@@ -53,10 +57,10 @@ class OverlayLayerGpu {
   // Draws passes 2-12 into a w x h layer for `view`, limited to `picture` (device-px rect of the drawn picture), and
   // fills `out` for pl_frame.overlays. `planes` (may be null) feeds the sample-value text of R-ZOOM-3 (WI-2.433),
   // which is drawn with or without an overlay set. Returns false when there is nothing to draw (no enabled layer with
-  // data, no sample text) or on error (`err` set). The id buffer is drawn first, whether or not any layer is visible
-  // (WI-2.435).
+  // data, no sample text, or no available pass for them). The id buffer is drawn first, whether or not any layer is
+  // visible (WI-2.435).
   bool draw(const ViewState& view, int w, int h, float dpr, const pl_rect2df& picture, const SamplePlanes* planes,
-            struct pl_overlay& out, std::string& err);
+            struct pl_overlay& out);
 
   // After the frame: reads back the id buffer if this frame drew it, otherwise forgets the previous ids.
   void end_frame();
@@ -64,18 +68,32 @@ class OverlayLayerGpu {
   uint32_t lookup_id(int px, int py) { return ids_.lookup(px, py); }
   IdBuffer& ids() { return ids_; }
 
+  // OverlayPass bits of the groups that cannot run; set as the passes are first created or fed, never cleared.
+  [[nodiscard]] uint32_t unavailable() const { return unavailable_; }
+  [[nodiscard]] const std::string& reason(OverlayPass pass) const;
+  // The bits set since the previous call, for the surface's once-per-pass RND-0080 line.
+  uint32_t take_unreported();
+  // Marks `pass` unavailable with `reason` (the first reason stays). Also the test hook of WI-A.408a AT3.
+  void fail(OverlayPass pass, const std::string& reason);
+
  private:
-  bool draw_ids(const CellPassConstants& pc, int w, int h, std::string& err);
+  [[nodiscard]] bool usable(OverlayPass pass) const { return (unavailable_ & static_cast<uint32_t>(pass)) == 0; }
+  // Runs one pass; on failure marks `pass` unavailable instead of failing the layer.
+  template <typename Run>
+  void run(OverlayPass pass, Run&& body);
+
+  void draw_ids(const CellPassConstants& pc, int w, int h);
   bool ensure_static(std::string& err);
   bool ensure_layer(int w, int h, std::string& err);
-  bool update_lines(const ViewState& view, int w, int h, bool& lines, std::string& err);  // WI-2.432
+  bool upload_heatmap(const OverlaySet& set, std::string& err);  // heat_ and heat_valid_, or neither
+  bool update_lines(const ViewState& view, int w, int h);        // WI-2.432: true when there are lines to draw
   bool run_lines(const CellPassConstants& pc, std::string& err);
   [[nodiscard]] bool deblock_visible(const CellPassConstants& pc) const;  // WI-2.436
   MarkView update_marks(const CellPassConstants& pc);                     // WI-2.436
-  bool draw_upper(const CellPassConstants& pc, bool deblock, bool arrows, const MarkView& mv, std::string& err);
+  void draw_upper(const CellPassConstants& pc, bool deblock, bool arrows, const MarkView& mv);
   SampleTextPlan layout_text(const ViewState& view, const LabelGeometry& geo, const SamplePlanes* planes);
-  bool draw_text(const SampleTextPlan& samples, const SamplePlanes* planes, const LabelGeometry& geo,
-                 std::string& err);  // WI-2.433, pass 11
+  void draw_text(const SampleTextPlan& samples, const SamplePlanes* planes,
+                 const LabelGeometry& geo);  // WI-2.433, pass 11
   void drop_set();
 
   pl_gpu gpu_;
@@ -106,6 +124,9 @@ class OverlayLayerGpu {
   pl_tex block_ids_ = nullptr;  // R32UI CellGrid.block_id for the id-only fill pass
   bool ids_drawn_ = false;      // this frame's id passes ran
   struct pl_overlay_part part_ = {};
+  uint32_t unavailable_ = 0;                            // OverlayPass bits
+  uint32_t reported_ = 0;                               // the bits take_unreported() has returned
+  std::array<std::string, kOverlayPassCount> reasons_;  // by bit index
 };
 
 }  // namespace ovt::render::detail

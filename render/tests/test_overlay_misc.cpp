@@ -300,7 +300,8 @@ TEST_CASE("render_test_overlay_misc marks geometry (§10.5.6 passes 10, 12)", "[
   }
 }
 
-TEST_CASE("render_test_overlay_misc deblock_edges golden and AT2 (§10.5.1)", "[fast][render][vulkan][overlay]") {
+TEST_CASE("render_test_overlay_misc deblock_edges golden and AT2 (§10.5.1)",
+          "[fast][render][vulkan][gles][golden][overlay]") {
   const OwnedPicture pic = grey_picture();
   OverlayConfig cfg;
   cfg.layers = bit(OverlayLayer::DeblockEdges);
@@ -334,7 +335,8 @@ TEST_CASE("render_test_overlay_misc deblock_edges golden and AT2 (§10.5.1)", "[
   }
 }
 
-TEST_CASE("render_test_overlay_misc refidx_fill golden (§10.5.2 rows 22-29)", "[fast][render][vulkan][overlay]") {
+TEST_CASE("render_test_overlay_misc refidx_fill golden (§10.5.2 rows 22-29)",
+          "[fast][render][vulkan][gles][golden][overlay]") {
   const OwnedPicture pic = grey_picture();
   auto surface = surface_or_skip(kW, kH);
   surface->set_frame(pic.pic);
@@ -359,7 +361,7 @@ TEST_CASE("render_test_overlay_misc refidx_fill golden (§10.5.2 rows 22-29)", "
 }
 
 TEST_CASE("render_test_overlay_misc selection golden and AT1 (§10.5.2 rows 15, 17, 18)",
-          "[fast][render][vulkan][overlay]") {
+          "[fast][render][vulkan][gles][golden][overlay]") {
   const OwnedPicture pic = grey_picture();
   auto surface = surface_or_skip(kW, kH);
   surface->set_frame(pic.pic);

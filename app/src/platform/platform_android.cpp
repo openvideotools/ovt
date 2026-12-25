@@ -35,6 +35,12 @@
 
 #include "platform/display_density.h"
 #include "platform/platform.h"
+#include "platform/qt_android_pin.h"
+
+#if !OVT_QT_ANDROID_VERIFIED
+#error \
+    "Qt is no longer 6.8.x: re-verify #1386 before moving Qt. OvtQtSurface.java hands Qt its window surface again because QAndroidPlatformWindow::createSurface() sets m_surfaceCreated only after posting QtWindow.createSurface(), and setSurface() drops a surface that arrives first (qtbase src/plugins/platforms/android/qandroidplatformwindow.cpp). If the new Qt sets the flag first, drop OvtQtSurface and step 2c of tools/android/smoke.sh; otherwise check that QtWindow.onSurfaceChanged(Surface) and QtTextureView (its own SurfaceTextureListener) are unchanged. Then widen OVT_QT_ANDROID_VERIFIED in platform/qt_android_pin.h and the note in third_party/VERSIONS.md"
+#endif
 
 namespace ovt::app {
 

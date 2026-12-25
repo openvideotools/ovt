@@ -71,6 +71,25 @@ enum pl_log_level placebo_log_level() {
   return (debug != nullptr && std::strcmp(debug, "1") == 0) ? PL_LOG_DEBUG : PL_LOG_WARN;
 }
 
+// The {pass} of RND-0080 (SPEC-ASSUMPTION(#1530)).
+const char* overlay_pass_name(OverlayPass pass) {
+  switch (pass) {
+    case OverlayPass::Fill:
+      return "fill";
+    case OverlayPass::Lines:
+      return "lines";
+    case OverlayPass::Misc:
+      return "misc";
+    case OverlayPass::Arrows:
+      return "arrows";
+    case OverlayPass::Labels:
+      return "labels";
+    case OverlayPass::IdBuffer:
+      return "id buffer";
+  }
+  return "?";
+}
+
 class VideoSurfaceImpl final : public VideoSurface {
  public:
   explicit VideoSurfaceImpl(const char* log_prefix) : prefix_(log_prefix != nullptr ? log_prefix : "render") {}
@@ -141,7 +160,9 @@ class VideoSurfaceImpl final : public VideoSurface {
     compare_.init(log_, gpu_);                                       // WI-1.410
 
     // §10.7: measurement passes. A GPU without what they need still renders; measure() then never becomes valid.
-    static_cast<void>(measurer_.init(log_, gpu_, &offscreen_));
+    if (!measurer_.init(log_, gpu_, &offscreen_)) {
+      log_lines({"RND-0080 measurements unavailable: " + measurer_.unavailable_reason()});  // SPEC-ASSUMPTION(#1530)
+    }
 
     target_ = target;
     if (native_ != nullptr) {
@@ -397,12 +418,8 @@ class VideoSurfaceImpl final : public VideoSurface {
     if (overlay_gpu_ == nullptr) {
       return;
     }
-    std::string err;
-    if (!overlay_gpu_->upload(overlays_.get(), err)) {
-      error_ = "RND-0002 renderer init failed: overlays: " + err;
-      // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
-      (void)std::fprintf(stderr, "[%s] %s\n", prefix_.c_str(), error_.c_str());
-    }
+    overlay_gpu_->upload(overlays_.get());
+    report_overlay_passes();
   }
 
   void render(const ViewState& view) override {
@@ -557,6 +574,25 @@ class VideoSurfaceImpl final : public VideoSurface {
   [[nodiscard]] DisplayTarget::OutputEncoding active_encoding() const override { return active_; }
   [[nodiscard]] const char* last_error() const override { return error_.c_str(); }
 
+  // SPEC-ASSUMPTION(#1530): the pass groups and the measurements this GPU cannot run. Neither is an error.
+  [[nodiscard]] RendererCaps caps() const override {
+    RendererCaps caps;
+    caps.unavailable_overlay_passes = overlay_gpu_ != nullptr ? overlay_gpu_->unavailable() : 0;
+    caps.measurements_available = measurer_.available();
+    return caps;
+  }
+  [[nodiscard]] const char* overlay_pass_error(OverlayPass pass) const override {
+    return overlay_gpu_ != nullptr ? overlay_gpu_->reason(pass).c_str() : "";
+  }
+  [[nodiscard]] const char* measurements_error() const override { return measurer_.unavailable_reason().c_str(); }
+  // Test hook (WI-A.408a AT3): `pass` fails as if the GPU could not run it.
+  void force_overlay_pass_failure(OverlayPass pass, const std::string& reason) {
+    if (overlay_gpu_ != nullptr) {
+      overlay_gpu_->fail(pass, reason);
+      report_overlay_passes();
+    }
+  }
+
   bool chroma_shift(float& sx, float& sy) const {
     if (!slot_a_.valid || slot_a_.frame.num_planes < 3) {
       return false;
@@ -642,6 +678,18 @@ class VideoSurfaceImpl final : public VideoSurface {
     }
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now().time_since_epoch())
         .count();
+  }
+
+  // RND-0080 once per surface and pass group, as each first becomes unavailable.
+  void report_overlay_passes() {
+    const uint32_t fresh = overlay_gpu_ != nullptr ? overlay_gpu_->take_unreported() : 0;
+    for (uint32_t i = 0; i < kOverlayPassCount; ++i) {
+      const auto pass = static_cast<OverlayPass>(1U << i);
+      if ((fresh & static_cast<uint32_t>(pass)) != 0) {
+        log_lines({std::string("RND-0080 overlay pass ") + overlay_pass_name(pass) +
+                   " unavailable: " + overlay_gpu_->reason(pass)});
+      }
+    }
   }
 
   void log_lines(const std::vector<std::string>& lines) const {
@@ -742,7 +790,6 @@ class VideoSurfaceImpl final : public VideoSurface {
     // WI-2.433: the slot's planes feed the sample-value text (R-ZOOM-3).
     std::array<struct pl_overlay, 2> overlays = {};
     int num_overlays = 0;
-    std::string overlay_err;
     detail::SamplePlanes planes;
     planes.tex = slot.tex;
     planes.width = static_cast<int>(slot.coded_width);
@@ -753,19 +800,22 @@ class VideoSurfaceImpl final : public VideoSurface {
     if (slot.chroma_format == 0) {
       planes.tex[1] = planes.tex[2] = nullptr;  // a 4:2:0 picture uploaded earlier may have left its textures
     }
-    if (with_overlays) {
-      if (sample_grid_.draw(gpu_, view, target_.width, target_.height, src_full, unclipped, overlays.at(0),
-                            overlay_err)) {
+    if (with_overlays && overlay_gpu_ != nullptr) {
+      // SPEC-ASSUMPTION(#1530): a pass that fails is reported once and skipped; the picture and the others still draw.
+      std::string grid_err;
+      if ((overlay_gpu_->unavailable() & static_cast<uint32_t>(OverlayPass::Misc)) == 0) {
+        if (sample_grid_.draw(gpu_, view, target_.width, target_.height, src_full, unclipped, overlays.at(0),
+                              grid_err)) {
+          ++num_overlays;
+        } else if (!grid_err.empty()) {
+          overlay_gpu_->fail(OverlayPass::Misc, grid_err);
+        }
+      }
+      if (overlay_gpu_->draw(view, target_.width, target_.height, target_.device_pixel_ratio, unclipped, &planes,
+                             overlays.at(static_cast<size_t>(num_overlays)))) {
         ++num_overlays;
       }
-      if (overlay_gpu_ != nullptr && overlay_err.empty() &&
-          overlay_gpu_->draw(view, target_.width, target_.height, target_.device_pixel_ratio, unclipped, &planes,
-                             overlays.at(static_cast<size_t>(num_overlays)), overlay_err)) {
-        ++num_overlays;
-      }
-    }
-    if (!overlay_err.empty()) {
-      error_ = "RND-0002 renderer init failed: overlays: " + overlay_err;
+      report_overlay_passes();
     }
     if (num_overlays > 0) {
       target.overlays = overlays.data();
@@ -1101,6 +1151,11 @@ class VideoSurfaceImpl final : public VideoSurface {
       updated.headroom = polled;
       retarget(updated);
     }
+    if (check_hint_ || extent_drifted()) {
+      // pl_swapchain_start_frame() recreates the swapchain after a hint that picks another surface format, and after
+      // MoltenVK reported VK_SUBOPTIMAL_KHR because the window's size moved ahead of resize() (a window-edge drag).
+      wait_presents();
+    }
     struct pl_swapchain_frame frame = {};
     if (sw_ == nullptr || !pl_swapchain_start_frame(sw_, &frame)) {
       return;  // no swapchain, or no image now (window hidden or minimised); not an error
@@ -1136,6 +1191,33 @@ class VideoSurfaceImpl final : public VideoSurface {
       return;
     }
     pl_swapchain_swap_buffers(sw_);
+    presented_ = true;
+  }
+
+  // Before libplacebo retires a swapchain that has presented (#1560). pl_swapchain_resize() and a recreating
+  // pl_swapchain_start_frame() hand the old VkSwapchainKHR to vk_dev_callback(), which destroys it once libplacebo's
+  // own submissions have completed. On MoltenVK a present is a separate MTLCommandBuffer that libplacebo does not
+  // track. Its scheduled handler (presentCAMetalDrawable -> addPresentedHandler) runs later on Metal's notification
+  // queue, and MVKPresentableSwapchainImage::beginPresentation dereferences _swapchain unchecked (MoltenVK 1.2.11
+  // MVKImage.mm), which destroying the swapchain has set to null: the SIGSEGV in IOGPU's dispatch thread.
+  // wait_device_idle() returns only after every earlier buffer's handlers have run (see there). Skipped when nothing
+  // was presented since the last wait, so a hidden window or a burst of resizes within one frame waits at most once.
+  void wait_presents() {
+    if (sw_ != nullptr && presented_) {
+      const auto start = std::chrono::steady_clock::now();
+      wait_device_idle();
+      if (std::vector<double>* log = detail::present_wait_log(); log != nullptr) {
+        log->push_back(std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+      }
+    }
+    presented_ = false;
+  }
+
+  // Whether the platform's natural extent of the NATIVE target differs from the size last configured (#1560).
+  [[nodiscard]] bool extent_drifted() const {
+    int w = 0;
+    int h = 0;
+    return native_ != nullptr && native_->natural_extent(w, h) && (w != target_.width || h != target_.height);
   }
 
   // (Re)creates the swapchain on surf_ for target_: picks the encoding from the surface's formats, lets libplacebo see
@@ -1145,6 +1227,7 @@ class VideoSurfaceImpl final : public VideoSurface {
       wait_device_idle();
       pl_swapchain_destroy(&sw_);
     }
+    presented_ = false;
     const detail::NativeChoice choice = detail::choose_native_encoding(target_, surface_formats());
     active_ = choice.encoding;
     if (choice.no_hdr_format) {
@@ -1185,6 +1268,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   // Not an error when it fails: libplacebo cannot size a swapchain on a 0x0 extent (hidden window, layer not laid out)
   // and creates it at the first pl_swapchain_start_frame() with an extent; render() draws nothing until then.
   bool resize_swapchain() {
+    wait_presents();  // a new extent recreates the swapchain at once (#1560)
     native_->configure(active_, target_.width, target_.height);
     int w = target_.width;
     int h = target_.height;
@@ -1448,6 +1532,7 @@ class VideoSurfaceImpl final : public VideoSurface {
   struct pl_color_space base_hint_ = {};
   struct pl_color_space hinted_ = {};
   bool check_hint_ = false;
+  bool presented_ = false;  // a frame was presented on sw_ since the last wait_presents() (#1560)
 };
 
 }  // namespace
@@ -1500,6 +1585,15 @@ bool hold_readbacks(VideoSurface& surface, bool hold) {
 bool download_scope(VideoSurface& surface, ScopeKind kind, std::vector<uint16_t>& rgba16hf, int& width, int& height) {
   auto* impl = dynamic_cast<VideoSurfaceImpl*>(&surface);
   return impl != nullptr && impl->download_scope(kind, rgba16hf, width, height);
+}
+
+bool force_overlay_pass_failure(VideoSurface& surface, OverlayPass pass, const std::string& reason) {
+  auto* impl = dynamic_cast<VideoSurfaceImpl*>(&surface);
+  if (impl == nullptr) {
+    return false;
+  }
+  impl->force_overlay_pass_failure(pass, reason);
+  return true;
 }
 
 bool wait_id_readback(VideoSurface& surface, uint64_t timeout_ns) {

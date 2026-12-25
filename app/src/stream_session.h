@@ -204,6 +204,9 @@ class StreamSession : public QObject {
   // The playback decoder of the Picture panel (WI-1.468) while Ready, else null. Used by one job of owner() at a
   // time; close() waits for those jobs before it closes the decoder.
   [[nodiscard]] FrameDecoder* decoder() const;
+  // A second playback decoder over the same stream, independent of decoder() (an ovt_Decoder is used by one thread at
+  // a time): compare slot B when B is the active file itself (WI-2.486d). Same lifetime and rules as decoder().
+  [[nodiscard]] FrameDecoder* second_decoder() const;
   // Queues ovt_index_hrd_trace as a job of owner() (WI-4.470); 0 when the session is not Ready. The job fills
   // `request`; hrdTraceFinished(job, status) follows on the GUI thread.
   quint64 requestHrdTrace(const std::shared_ptr<HrdTraceRequest>& request);
