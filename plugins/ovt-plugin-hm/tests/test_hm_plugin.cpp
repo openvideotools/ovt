@@ -1267,23 +1267,23 @@ TEST_CASE("hm plugin: malformed hvcC, units and arguments are rejected", "[fast]
 // OVT's build of HM compiles those calls out (third_party/hm/quiet_stdio.h).
 template <class F>
 std::string captured_stdout(F&& f) {
-  std::fflush(stdout);
+  REQUIRE(std::fflush(stdout) == 0);
   const int saved = ::dup(STDOUT_FILENO);
   REQUIRE(saved >= 0);
   std::FILE* sink = std::tmpfile();
   REQUIRE(sink != nullptr);
   REQUIRE(::dup2(::fileno(sink), STDOUT_FILENO) >= 0);
   f();
-  std::fflush(stdout);
+  REQUIRE(std::fflush(stdout) == 0);
   REQUIRE(::dup2(saved, STDOUT_FILENO) >= 0);
-  ::close(saved);
+  REQUIRE(::close(saved) == 0);
   std::string out;
   std::rewind(sink);
   std::array<char, 4096> buf{};
   for (size_t n = 0; (n = std::fread(buf.data(), 1, buf.size(), sink)) > 0;) {
     out.append(buf.data(), n);
   }
-  std::fclose(sink);
+  REQUIRE(std::fclose(sink) == 0);
   return out;
 }
 
