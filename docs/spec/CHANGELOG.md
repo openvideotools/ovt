@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc121 — 2026-12-25
+
+MINOR-level (FlatBuffers schema, additive): the implementation PR of WI-3.312 folds in the Fable reviewer's ruling on `spec-question` #1621 (comment 8073528249). One field appended to `core/schema/ovt_metrics.fbs`; two functions added to `ovt/metrics.h` (`ovt_metrics_export_json` and the §9.9.2 wrapper rules follow with WI-3.312b); no field renumbering, no new diagnostic code, no CLI grammar change.
+
+- `core/schema/ovt_metrics.fbs`, `06-data-model.md` §6.5 block (#1621 3b): `MetricsReport.spec_json:string`, the MetricsJobSpec text exactly as given to `ovt_metrics_job_create`, set by the job when it builds the report, so that the §9.9.2 JSON export shows `spec` from the report buffer alone. `docs/spec/schemas/MetricsReport.schema.json` and `ovt-cli-1.schema.json` regenerated — WI-3.312, WI-3.530
+- `09-metrics.md` §9.9.2 (#1621 3b): `spec` is the report's `spec_json` re-parsed and `groups` sit at the top level of the document (the example's `results[].groups` is superseded); the key-by-key wrapper rules and the hand-written `core/schema/metrics_report.schema.json` land with WI-3.312b. §9.9.3 root list names `groups`, `diagnostics` and `spec_json` — WI-3.312
+- `09-metrics.md` §9.8.3 and `12-cli-and-api.md` §12.3.13 (#1621 3a): the JobSpec key `"group_by": ["type","tid","scene"]` (array only); the job fills `MetricsReport.groups` when it builds the report, `scene` rows always, `type`/`tid` rows only with a distorted `StreamIndex`; scene rows match frames by `ref_frame.display_index` — WI-3.312, WI-3.530
+- `09-metrics.md` WI-3.312 Produces, Interface, step 4 and Notes (#1621 1, 3c, 3d); the §16.2.6 split: NEW block `WI-3.312b` (JSON exporter, `metrics_report.schema.json`, acceptance test 2), its §16.4 row, the M3.2 row, the WI-3.317 and WI-3.530 Depends lines and the §4.17 FR-VQ-014 inverse: the exporters are declared in `ovt/metrics.h` (no `ovt/metrics_export.h`); `parse_job_spec` takes a `std::vector<JobSpecDiagnostic>&` and the available ids instead of a `DiagnosticSink&`; one job scores one distorted stream. §12.3.13 `ovt_MetricsJob` comment and WI-3.530 Notes: the CLI loops one job per distorted path — WI-3.312, WI-3.530
+
 ## 1.0.0-rc120 — 2026-12-25
 
 MINOR-level (FlatBuffers schema, additive): the implementation PR of `spec-question` #1394 (its work item is created by spec-amendment pass 92) folds in points 1 and 4 of Reviewer D's ruling on `spec-question` #1394 (comment 7996573708). Two fields appended to `core/schema/ovt_metrics.fbs`; no field renumbering, no new diagnostic code, no CLI grammar change. The plugin ABI header `core/include/ovt/abi/metric_v1.h` changes a contract comment only (rule 2); signatures and struct layouts are unchanged and `OVT_METRIC_ABI_VERSION` stays 1. The work-item block, its §16.4 row, the §9.2.2 rule 3 sentence and the chunking/`frames_total` prose (points 2, 3 and 5) arrive with spec-amendment pass 92.

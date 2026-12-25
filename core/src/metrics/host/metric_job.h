@@ -78,6 +78,9 @@ struct JobSpec {
   std::optional<int> frame_begin;         // display indices [begin, end) on the reference
   std::optional<int> frame_end;
   std::string map_dir;  // where map blobs are written; empty = in-memory only
+  // §9.8.3 `--group-by` selection: pool::kGroupByType | kGroupByTid | kGroupByScene bits (grouping.h); 0 = no
+  // MetricsReport.groups rows (WI-3.312, SPEC-ASSUMPTION(#1621) 3a).
+  uint32_t group_by = 0;
 };
 
 struct JobEvent {
@@ -139,6 +142,10 @@ class MetricJob {
   // The sequence-level FrameScore of each MetricRequest (finish() without `frame`, §9.2.2 rule 3; APSNR for psnr),
   // nullptr when the metric has none; parallel to results(). SPEC-ASSUMPTION(#1394): MetricsResult has no field for it.
   [[nodiscard]] const std::vector<std::unique_ptr<ovt::fb::FrameScoreT>>& sequence_scores() const noexcept;
+  // The MetricsReport.groups rows of JobSpec.group_by (§9.8.3, grouping.h; WI-3.312, SPEC-ASSUMPTION(#1621) 3a):
+  // type and tid rows need the distorted input's StreamIndex, scene rows the §9.8.2 segments. Empty when
+  // group_by is 0 or nothing matched; filled when state() == Done.
+  [[nodiscard]] const std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>>& groups() const noexcept;
 
   // The map blobs (.ovtmap images, §9.4.7) the kernels wrote in Scoring, keyed by their pair key
   // "<metric_id>/<component>/<pair_index:06>/<B>" (WI-3.321c; storing them is WI-3.316's MapStore).
@@ -191,6 +198,7 @@ class MetricJob {
   uint32_t domains_ = 0;
   std::vector<ovt::fb::MetricsResultT> results_;
   std::vector<std::unique_ptr<ovt::fb::FrameScoreT>> sequences_;
+  std::vector<std::unique_ptr<ovt::fb::PoolingGroupT>> groups_;
   // Run state (WI-3.321): the opened inputs, the frame pairs to score and the job's diagnostics.
   std::unique_ptr<FrameSource> ref_, dist_;
   std::unique_ptr<PairingPlan> plan_;

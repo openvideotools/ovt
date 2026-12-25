@@ -3,7 +3,7 @@
 | | |
 |---|---|
 | **Status** | Release candidate for owner review |
-| **Version** | 1.0-rc120 (2026-12-25) |
+| **Version** | 1.0-rc121 (2026-12-25) |
 | **Audience** | The implementation team (coding agents and their human reviewers), the project owner, and future contributors |
 | **Scope** | A free and open-source, cross-platform (macOS, Linux, Android/ChromeOS) video analysis suite for H.264/AVC, H.265/HEVC and AV1 with HDR (PQ/HLG) display, bitstream inspection, container inspection, block-level visualisation, per-plane views and video quality metrics |
 | **Licence of this document** | CC-BY-4.0 (owner decision of 2026-11-04, issue #20; the rest of `docs/` stays CC-BY-SA-4.0, chapter 15 §15.1) |
@@ -174,3 +174,4 @@ Chapter 17 lists the open questions the owner still has to answer; each has a de
 | 1.0-rc118 (2026-12-23) | Analysis cache format 1 → 2 (#1298 point 4, follow-up to PR #1301): chapter 06 §6.7.1 `cache.json`, §6.7.2 `cache_format` const and example, §6.7.3 I2; `cache-meta-1.schema.json` and `cache-json-1.schema.json` consts; `kCacheFormat` in `core/include/ovt/cxx/cache/meta.hpp`; see CHANGELOG.md |
 | 1.0-rc119 (2026-12-23) | Implementation PR of the §12.3.8 frame-level accessors (`spec-question` #1361; Definition of Done rule 5): NEW `struct FrameTypeStat` and `table IndexSummary` in `ovt_model.fbs` / §6.3, the buffer `ovt_stream_index_summary` returns (#1361 ruling item 2); see CHANGELOG.md |
 | 1.0-rc120 (2026-12-25) | Implementation PR for `spec-question` #1394 (Reviewer D ruling; its work item arrives with pass 92): `FrameScore.ref_frame` and `MetricsResult.sequence` appended to `ovt_metrics.fbs` (§0.5.7, chapter 06 §6.5 mirror, generated JSON schemas); `frames_total` comment; §9.2.2 rule 2 scoring order is the reference display index (`metric_v1.h` comment, `OVT_METRIC_ABI_VERSION` unchanged); §9.9.2 `sequence`/`ref_frame` keys; see CHANGELOG.md |
+| 1.0-rc121 (2026-12-25) | Implementation PR of WI-3.312 (`spec-question` #1621, Fable ruling): `MetricsReport.spec_json` appended to `ovt_metrics.fbs` (chapter 06 §6.5 mirror, generated JSON schemas); §9.9.2 `spec`/top-level `groups`, §9.9.3 root list, §9.8.3 `group_by` and job-side group rows; `ovt_metrics_export_csv/fb` declared in `ovt/metrics.h`; §12.3.13 `group_by` key and one-distorted job; WI-3.312 Produces/Interface/step 4 and a/b split, WI-3.530 note; see `CHANGELOG.md` |

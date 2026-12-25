@@ -5,6 +5,8 @@
 
 #include "metrics/host/coded_frame_source.h"
 
+#include "metrics/pool/grouping.h"
+
 #include <flatbuffers/flatbuffers.h>
 
 #include <algorithm>
@@ -99,7 +101,9 @@ class CodedFrameSource final : public FrameSource {
     if (kept.data == nullptr || !verifier.VerifyBuffer<ovt::fb::StreamIndex>(nullptr)) {
       return Result<void>::error(OVT_E_INTERNAL, "the StreamIndex of '" + path + "' does not verify");
     }
-    read_slots(*flatbuffers::GetRoot<ovt::fb::StreamIndex>(kept.data));
+    const auto* index_root = flatbuffers::GetRoot<ovt::fb::StreamIndex>(kept.data);
+    read_slots(*index_root);
+    tags_ = pool::frame_tags(*index_root);
     ovt_Decoder* d = nullptr;
     if (const ovt_status st = ovt_decoder_open(s, 0, &d); st != OVT_OK) {  // prefer_hw = 0 (§9.2.3)
       return failed<void>(st, "no software decoder for", path);
@@ -118,6 +122,8 @@ class CodedFrameSource final : public FrameSource {
     }
     return Result<StreamTiming>::ok(std::move(t));
   }
+
+  [[nodiscard]] std::vector<pool::FrameTag> frame_tags() const override { return tags_; }
 
   [[nodiscard]] std::vector<uint32_t> rap_display_indices() const override {
     std::vector<uint32_t> raps;
@@ -252,7 +258,8 @@ class CodedFrameSource final : public FrameSource {
   FrameSourceInfo info_;
   std::shared_ptr<ovt_Picture> last_;
   uint64_t last_index_ = 0;
-  uint64_t next_index_ = 0;  // the display index the decoder outputs next
+  std::vector<pool::FrameTag> tags_;  // §9.8.3 grouping input (WI-3.312)
+  uint64_t next_index_ = 0;           // the display index the decoder outputs next
 };
 
 }  // namespace

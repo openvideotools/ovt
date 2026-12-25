@@ -1,0 +1,117 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: LGPL-2.1-or-later
+//
+// The report verifier shared by the exporters and the `.ovtm` FlatBuffers exporter of chapter 9 §9.9.3 (WI-3.312
+// step 4): ovt_metrics_export_fb and exporter::verify_report / fb_document (export.h).
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include <flatbuffers/flatbuffers.h>
+
+#include "api/buffer.hpp"
+#include "api/last_error.hpp"
+#include "cache/zstd_io.hpp"
+#include "metrics/export/export.h"
+#include "ovt/metrics.h"
+#include "ovt/status.h"
+#include "ovt_metrics_generated.h"
+
+namespace ovt::metrics::exporter {
+
+namespace {
+
+constexpr int kZstdMaxLevel = 22;
+
+}  // namespace
+
+const ovt::fb::MetricsReport& VerifiedReport::root() const noexcept {
+  // verify_report() accepted `bytes`, so the root is never null.
+  const ovt::fb::MetricsReport* root = size_prefixed
+                                           ? flatbuffers::GetSizePrefixedRoot<ovt::fb::MetricsReport>(bytes.data())
+                                           : flatbuffers::GetRoot<ovt::fb::MetricsReport>(bytes.data());
+  return *root;  // NOLINT(clang-analyzer-core.uninitialized.UndefReturn): verified buffer
+}
+
+namespace {
+
+std::vector<uint8_t> repack(const ovt::fb::MetricsReport& root, bool size_prefixed) {
+  ovt::fb::MetricsReportT object;
+  root.UnPackTo(&object);
+  flatbuffers::FlatBufferBuilder fbb;
+  const auto offset = ovt::fb::MetricsReport::Pack(fbb, &object);
+  if (size_prefixed) {
+    fbb.FinishSizePrefixed(offset, ovt::fb::MetricsReportIdentifier());
+  } else {
+    fbb.Finish(offset, ovt::fb::MetricsReportIdentifier());
+  }
+  const auto span = fbb.GetBufferSpan();
+  return {span.begin(), span.end()};
+}
+
+}  // namespace
+
+std::vector<uint8_t> VerifiedReport::plain() const {
+  return size_prefixed ? repack(root(), false) : std::vector<uint8_t>(bytes.begin(), bytes.end());
+}
+
+std::vector<uint8_t> VerifiedReport::prefixed() const {
+  return size_prefixed ? std::vector<uint8_t>(bytes.begin(), bytes.end()) : repack(root(), true);
+}
+
+Result<VerifiedReport> verify_report(std::span<const uint8_t> buf) {
+  using R = Result<VerifiedReport>;
+  if (buf.data() == nullptr || buf.empty()) {
+    return R::error(OVT_E_CORRUPT, "metrics export: empty report buffer");
+  }
+  {
+    flatbuffers::Verifier verifier(buf.data(), buf.size());
+    const bool has_id = flatbuffers::BufferHasIdentifier(buf.data(), ovt::fb::MetricsReportIdentifier(), true);
+    if (verifier.VerifySizePrefixedBuffer<ovt::fb::MetricsReport>(has_id ? ovt::fb::MetricsReportIdentifier()
+                                                                         : nullptr)) {
+      return R::ok(VerifiedReport{buf, true});
+    }
+  }
+  flatbuffers::Verifier verifier(buf.data(), buf.size());
+  const bool has_id = flatbuffers::BufferHasIdentifier(buf.data(), ovt::fb::MetricsReportIdentifier(), false);
+  if (verifier.VerifyBuffer<ovt::fb::MetricsReport>(has_id ? ovt::fb::MetricsReportIdentifier() : nullptr)) {
+    return R::ok(VerifiedReport{buf, false});
+  }
+  return R::error(OVT_E_CORRUPT, "metrics export: the bytes are not a MetricsReport FlatBuffer");
+}
+
+std::vector<uint8_t> fb_document(const VerifiedReport& report, int zstd_level) {
+  std::vector<uint8_t> out = report.prefixed();
+  if (zstd_level == 0) {
+    return out;
+  }
+  cache::Compressor compressor;
+  return compressor.compress(out, zstd_level);
+}
+
+}  // namespace ovt::metrics::exporter
+
+extern "C" {
+
+OVT_API ovt_status ovt_metrics_export_fb(const void* report_fb, size_t report_size, int zstd_level,
+                                         ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
+  if (report_fb == nullptr || out == nullptr || zstd_level < 0 || zstd_level > ovt::metrics::exporter::kZstdMaxLevel) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  return ovt::api::guarded("metrics", [&]() -> ovt_status {
+    const std::span<const uint8_t> buf(static_cast<const uint8_t*>(report_fb), report_size);
+    const auto report = ovt::metrics::exporter::verify_report(buf);
+    if (!report) {
+      ovt::api::set_last_error("API-0003", report.message(), "chapter 9 §9.9.3");
+      return report.status();
+    }
+    // A zstd failure throws CacheError, which guarded() records with its own status (API-0004).
+    const std::vector<uint8_t> bytes = ovt::metrics::exporter::fb_document(report.value(), zstd_level);
+    return ovt::api::make_buffer(bytes.data(), bytes.size(), out);
+  });
+}
+
+}  // extern "C"
