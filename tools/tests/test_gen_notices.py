@@ -234,8 +234,6 @@ def test_fence_longer_than_text_backticks() -> None:
         ("pugixml::static", "pugixml"),
         ("nlohmann_json_schema_validator::validator", "json_schema_validator"),
         ("Catch2::Catch2WithMain", "catch2"),
-        ("CURL::libcurl", "curl"),
-        ("/usr/lib/x86_64-linux-gnu/libcurl.so", "curl"),
     ],
 )
 def test_manifest_names_map_to_one_key(name: str, key: str) -> None:
@@ -427,3 +425,27 @@ def test_gradle_component_missing_from_the_report_fails(gradle_tree: dict, tmp_p
     assert code == 1
     assert "E-NOTICE-MISSING com.squareup.leakcanary:leakcanary-android (not in the Gradle licence report)" in err
     assert not out.exists()
+
+
+def test_key_of_curl_and_openssl_use_the_vcpkg_port_names() -> None:
+    """The Mini run of WI-0.060 stopped on E-NOTICE-MISSING CURL::libcurl, OpenSSL::Crypto, OpenSSL::SSL: vcpkg's
+    curl[ssl] links OpenSSL on macOS too, and the ports' share/<port>/copyright files are named curl and openssl."""
+    assert gn.key_of("CURL::libcurl") == "curl"
+    assert gn.key_of("OpenSSL::SSL") == "openssl"
+    assert gn.key_of("OpenSSL::Crypto") == "openssl"
+    assert gn.key_of("ZLIB::ZLIB") == "zlib"
+
+
+def test_curl_and_openssl_texts_come_from_the_vcpkg_share(tree: dict, tmp_path: Path) -> None:
+    report = json.loads((tree["root"] / "report.json").read_text())
+    for name, lic in (("CURL::libcurl", "curl"), ("OpenSSL::SSL", "Apache-2.0"), ("OpenSSL::Crypto", "Apache-2.0")):
+        report["inventory"].append(entry(name, "", lic, ["ovt_core"]))
+    (tree["root"] / "report.json").write_text(json.dumps(report))
+    for port, text in (("curl", "curl COPYING"), ("openssl", "OpenSSL LICENSE")):
+        (tmp_path / "share" / port).mkdir(parents=True)
+        (tmp_path / "share" / port / "copyright").write_text(text + "\n")
+    out = tmp_path / "N.md"
+    code, err = run(tree, out, "--vcpkg-share", str(tmp_path / "share"))
+    assert code == 0, err
+    body = out.read_text()
+    assert "curl COPYING" in body and "OpenSSL LICENSE" in body
