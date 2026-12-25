@@ -146,7 +146,7 @@
 - Acceptance: Given every corpus MP4, when `ovt probe --demux-check` runs, then every track with `handler_type` in {`vide`, `soun`, `subt`, `text`} has `avstream_index ≥ 0`, or a `CNT-0901` diagnostic names it.
 
 **FR-CNT-104** (Phase 1) — The GUI and the Python package MUST obtain file bytes only through `ovt_container_bytes` / `ovt_stream_unit_bytes` and MUST NOT map or open the file themselves (chapter 8 §8.8).
-- Acceptance: Given the `app/` and `python/` source trees, when the CI lint `no_direct_file_access` (`grep -rn "mmap\|QFile::map" app/ python/`) runs, then it returns no match.
+- Acceptance: Given the `app/` and `python/` source trees, when the CI lint `no_direct_file_access` (`grep -rn "mmap\|QFile::map" app/ python/`) runs, then it returns no match, except `python/ovt_sidecar/ovt_sidecar/_shm.py`, which maps only host shared-memory objects (chapter 9 §9.7.3; accepted `spec-question` #1518, owner-approved narrowing: that file holds exactly one `shm_open(` and no other `open(` or `Path(`, and the lint's `ALLOWED_MAPS` names it alone, with self-tests that `mmap` anywhere else under `python/` still fails).
 
 **FR-CNT-105** (Phase 1) — When a raw YUV file is opened without a format description, OVT MUST propose a format when the file size is an exact multiple of a candidate frame size (filename and size heuristics of chapter 8 §8.6.6) and MUST pre-fill the GUI dialog with it.
 - Acceptance: Given `foo_1920x1080_yuv420p10le.yuv`, when it is opened without a sidecar, then the proposed format is `1920x1080:yuv420p10le` and the Open Raw dialog is pre-filled with it.
@@ -243,7 +243,7 @@
 - Acceptance: Given `corpus/syn_h265_422_10bit` (unsupported by VideoToolbox on M1), when `ovt dump --hw --frames 10 --md5 <file>` runs on macOS, then the log contains `decoder: hw rejected, fallback to software` and the MD5 equals that of `ovt dump --sw`.
 
 **FR-DEC-007** (Phase 1) — Software-decoded pictures from the playback path MUST be bit-exact with the reference decoders (JM for H.264, HM for H.265, libaom for AV1) for every stream in the conformance corpora.
-- Acceptance: Given `corpus/{jvt,jctvc,argon}_*`, when `ovt dump --sw --md5 <file>` runs, then the per-frame MD5 list equals the `*.md5` file shipped with each conformance stream (`test:DecodeConformanceMd5`).
+- Acceptance: Given `corpus/{jvt,jctvc,argon}_*`, when `ovt dump --sw --md5 <file>` runs, then the per-frame MD5 list equals the `*.md5` file shipped with each conformance stream (`test:DecodeConformanceMd5`). Exception (accepted `spec-question` #1538, owner-approved narrowing): H.264 streams that use FMO (slice groups) are an unsupported tool of the FFmpeg playback decoder (chapter 7 §7.6.3; FMO only: an ASO refusal, should the measurement of §7.9.4 `DEC-PLAY-0004` call for one, needs its own owner answer before any ASO stream is exempted); for those JVT streams the test asserts the `DEC-PLAY-0004` refusal (chapter 7 §7.9.4) with no picture output instead of the MD5, and the index and syntax views still work.
 
 **FR-DEC-008** (Phase 1) — `ovt_decoder_seek(display_index)` MUST decode from the nearest preceding RAP and MUST return the requested frame, and the first frame of a freshly opened 1080p stream MUST be displayed in `ovt-studio` within 500 ms of the open command on the M1 reference (chapter 0 §0.7.4).
 - Acceptance: Given `corpus/syn_h264_1h_1080p`, when `ovt-studio --open <file> --measure-first-frame` runs, then the logged `first_frame_ms ≤ 500`; when `ovt dump --seek 5000 --frames 1 --md5` runs, then the MD5 equals frame 5000 of a full sequential decode.
@@ -447,7 +447,7 @@
 - Acceptance: Given a build, when `ovt plugins --metrics --verbose --format json` runs, then it lists at least `psnr`, `ssim`, `ssim_x264`, `ms_ssim`, `vmaf`, `vmaf_neg`, `vmaf_4k`, `vmaf_phone`, `psnr_hvs`, `ciede2000`, `cambi`, `uvq`, each with all descriptor fields non-empty.
 
 **FR-VQ-002** (Phase 3) — The normalisation stage MUST, before any `score()` call, (a) align frames temporally by index after an offset search, (b) crop both inputs by container crop and by user crop rectangles, (c) scale the distorted frame to the reference resolution with a declared kernel ∈ {`bicubic` (default), `lanczos`, `bilinear`, `spline36`} (chapter 9 §9.3.2), (d) convert matrix/primaries/transfer/range/chroma siting to the reference's `ovt_ColorDescription` via zimg, (e) promote bit depth to `max(ref, dist)` by left shift, and MUST record every step in `MetricsResult.normalization` as JSON.
-- Acceptance: Given `corpus/syn_metrics_scale_range_pair`, when `ovt metrics --metric psnr --format json` runs, then `normalization` contains `{"scale":{"kernel":"bicubic","from":[1280,720],"to":[1920,1080]},"range":{"from":"full","to":"limited"},"bit_depth":{"from":[8,8],"to":8}}` and the Y-PSNR equals `ffmpeg -i dist -i ref -lavfi "[0:v]scale=1920:1080:flags=bicubic,scale=in_range=full:out_range=limited[d];[d][1:v]psnr" -f null -` within 0.02 dB.
+- Acceptance: Given `corpus/syn_metrics_scale_range_pair`, when `ovt metrics --metric psnr --format json` runs, then `normalization` contains `{"scale":{"kernel":"bicubic","from":[1280,720],"to":[1920,1080]},"range":{"from":"full","to":"limited"},"bit_depth":{"from":[8,8],"to":8}}` and the Y-PSNR equals an independent double-precision oracle (`bicubic` = Mitchell b = c = 1/3 with the same edge handling as chapter 9 §9.3.2, one full → limited range step, PSNR in double) within 0.02 dB when run with `--normalize dither=none` (recorded in `normalization`), and within 0.05 dB in the default configuration (error-diffusion dither, a real effect on PSNR). The earlier FFmpeg command converted the range twice and used swscale's bicubic (b = 0, c = 0.6), not Mitchell, so it never matched the stated semantics; the corrected single-pass form `scale=1920:1080:flags=bicubic:param0=1/3:param1=1/3:in_range=full:out_range=limited` with `sws_dither=none` may be recorded when it comes within 0.02 dB but is not the gate (accepted `spec-question` #1536, owner-approved narrowing).
 
 **FR-VQ-003** (Phase 3) — Temporal alignment MUST search offsets in the range ±`K` frames (`K` default 30, user-settable) by maximising the mean normalised cross-correlation `S(o)` of downscaled luma signatures over the first `N` frames exactly as chapter 9 §9.3.1 specifies, MUST report `alignment_offset_frames` (sign convention D9: distorted frame *i* corresponds to reference frame *i + o*, so a distorted stream that drops 7 leading frames yields `+7`) and `alignment_confidence` (= `S(o*) − S(o₂)`, the margin between the best and second-best offset, range 0–2; below `min_confidence` = 0.05 the result is flagged `low_confidence` with `VQ-ALIGN-0001`), MUST allow a manual override (`--offset`), MUST emit `VQ-ALIGN-0004` (Warning) when a non-zero offset was applied and `VQ-ALIGN-0003` (Warning) when the two inputs have different frame counts after alignment (chapter 9 §9.3.1; `VQ-ALIGN-0002` is the spatial-shift code of §9.3.2, #1210).
 - Acceptance: Given `corpus/syn_align_drop7` (chapter 14 §14.3.3; the distorted stream drops 7 leading frames), when `ovt metrics --metric psnr --format json` runs, then `alignment_offset_frames == +7`, `alignment_confidence ≥ 0.5` (no `low_confidence` flag, no `VQ-ALIGN-0001`), and `VQ-ALIGN-0004` (offset applied) and `VQ-ALIGN-0003` (frame counts differ by the applied offset; chapter 9 §9.11.4) are present.
@@ -1104,7 +1104,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | CNT | FR-CNT-005 | 1 | must | WI-1.217 |
 | CNT | FR-CNT-006 | 1 | must | WI-1.218, WI-1.219 |
 | CNT | FR-CNT-007 | 1 | must | WI-1.231, WI-1.131 |
-| CNT | FR-CNT-008 | 1 | must | WI-1.213, WI-1.221, WI-1.221b |
+| CNT | FR-CNT-008 | 1 | must | WI-1.213, WI-1.221, WI-1.221b, WI-1.224f |
 | CNT | FR-CNT-009 | 1 | must | WI-1.224 |
 | CNT | FR-CNT-010 | 1 | must | WI-1.225 |
 | CNT | FR-CNT-011 | 1 | must | WI-1.226 |
@@ -1142,8 +1142,8 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | SYN | FR-SYN-019 | 4 | nice | WI-4.109, WI-4.543 |
 | SYN | FR-SYN-020 | 4 | nice | WI-4.109, WI-4.543 |
 | DEC | FR-DEC-001 | 1 | must | WI-1.121 |
-| DEC | FR-DEC-002 | 1 | must | WI-1.111, WI-1.122 |
-| DEC | FR-DEC-003 | 1 | must | WI-1.115, WI-1.123 |
+| DEC | FR-DEC-002 | 1 | must | WI-1.111, WI-1.122, WI-4.113 |
+| DEC | FR-DEC-003 | 1 | must | WI-1.115, WI-1.123, WI-4.113 |
 | DEC | FR-DEC-004 | 1 | must | WI-1.119, WI-1.124 |
 | DEC | FR-DEC-005 | 1 | must | WI-1.121 |
 | DEC | FR-DEC-006 | 1 | must | WI-2.171, WI-2.171d |
@@ -1171,11 +1171,11 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | BLK | FR-BLK-014 | 2 | must | WI-2.158, WI-2.166 |
 | BLK | FR-BLK-015 | 2 | must | WI-2.157, WI-2.165 |
 | BLK | FR-BLK-016 | 2 | should | WI-0.084, WI-2.151 |
-| BLK | FR-BLK-017 | 2 | must | WI-2.430, WI-2.437, WI-2.481b |
-| BLK | FR-BLK-018 | 2 | should | WI-2.434, WI-2.437, WI-2.438 |
+| BLK | FR-BLK-017 | 2 | must | WI-2.430, WI-2.437, WI-2.481b, WI-A.408, WI-A.408b, WI-A.408c |
+| BLK | FR-BLK-018 | 2 | should | WI-2.434, WI-2.437, WI-2.438, WI-A.408, WI-A.408b, WI-A.408c |
 | BLK | FR-BLK-019 | 2 | must | WI-2.482, WI-2.482b |
 | BLK | FR-BLK-020 | 2 | must | WI-2.485 |
-| BLK | FR-BLK-021 | 2 | must | WI-1.461, WI-2.485 |
+| BLK | FR-BLK-021 | 2 | must | WI-1.461, WI-1.461b, WI-2.485 |
 | BLK | FR-BLK-022 | 2 | must | WI-0.088, WI-0.089, WI-2.521 |
 | BLK | FR-BLK-023 | 2 | should | WI-2.166, WI-2.483 |
 | BLK | FR-BLK-024 | 2 | should | WI-0.089, WI-2.521 |
@@ -1185,15 +1185,15 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | PLN | FR-PLN-004 | 1 | must | WI-1.475 |
 | PLN | FR-PLN-005 | 2 | must | WI-1.408, WI-2.480 |
 | PLN | FR-PLN-006 | 1 | must | WI-1.471, WI-1.471b, WI-4.452 |
-| PLN | FR-PLN-007 | 2 | must | WI-1.410 |
+| PLN | FR-PLN-007 | 2 | must | WI-1.410, WI-2.486c, WI-2.486d |
 | PLN | FR-PLN-008 | 1 | must | WI-1.229, WI-1.454 |
 | PLN | FR-PLN-009 | 3 | must | WI-2.486, WI-3.308 |
 | PLN | FR-PLN-010 | 1 | must | WI-1.412 |
 | PLN | FR-PLN-101 | 1 | must | WI-1.403, WI-1.575 |
 | PLN | FR-PLN-102 | 4 | nice | **GAP** (deferred, OI-08) |
 | HDR | FR-HDR-001 | 1 | must | WI-1.223, WI-1.402, WI-2.172, WI-1.240a, WI-1.472a |
-| HDR | FR-HDR-002 | 1 | must | WI-1.462, WI-1.240a, WI-1.240b, WI-1.514 |
-| HDR | FR-HDR-003 | 1 | must | WI-1.403, WI-1.406, WI-4.450, WI-A.401 |
+| HDR | FR-HDR-002 | 1 | must | WI-1.462, WI-1.240a, WI-1.240b, WI-1.240c, WI-1.240d, WI-1.514 |
+| HDR | FR-HDR-003 | 1 | must | WI-1.403, WI-1.406, WI-4.450, WI-A.401, WI-A.401b |
 | HDR | FR-HDR-004 | 1 | must | WI-1.403, WI-1.474 |
 | HDR | FR-HDR-005 | 1 | must | WI-1.472a |
 | HDR | FR-HDR-006 | 3 | should | WI-3.532, WI-3.532b, WI-4.452, WI-4.457 |
@@ -1225,7 +1225,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | VQ | FR-VQ-017 | 3 | should | WI-3.313 |
 | VQ | FR-VQ-018 | 3 | should | WI-3.452 |
 | VQ | FR-VQ-019 | 4 | nice | WI-4.304, WI-4.304b, WI-4.306 |
-| VQ | FR-VQ-020 | 4 | nice | WI-4.300, WI-4.303 |
+| VQ | FR-VQ-020 | 4 | nice | WI-4.300, WI-4.303, WI-4.303b |
 | VQ | FR-VQ-021 | 4 | nice | WI-3.311 |
 | VQ | FR-VQ-022 | 3 | should | WI-3.316, WI-3.451 |
 | VQ | FR-VQ-023 | 3 | should | WI-3.308 |
@@ -1245,11 +1245,11 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-012 | 1 | must | WI-1.453, WI-1.457 |
 | GUI | FR-GUI-013 | 1 | must | WI-1.457, WI-1.460 |
 | GUI | FR-GUI-014 | 1 | must | WI-1.458, WI-1.469 |
-| GUI | FR-GUI-015 | 1 | must | WI-1.460, WI-1.460b, WI-1.460c, WI-1.460d, WI-1.460e |
+| GUI | FR-GUI-015 | 1 | must | WI-1.460, WI-1.460b, WI-1.460c, WI-1.460d, WI-1.460e, WI-1.460f, WI-1.460g |
 | GUI | FR-GUI-016 | 1 | must | WI-1.462, WI-1.240b |
 | GUI | FR-GUI-017 | 2 | must | WI-1.455 |
 | GUI | FR-GUI-018 | 2 | must | WI-2.484 |
-| GUI | FR-GUI-019 | 2 | should | WI-2.439, WI-2.481 |
+| GUI | FR-GUI-019 | 2 | should | WI-2.439, WI-2.481, WI-2.481e |
 | GUI | FR-GUI-020 | 1 | must | WI-1.455, WI-2.439 |
 | GUI | FR-GUI-021 | 2 | should | WI-2.489, WI-2.489b, WI-1.577 |
 | GUI | FR-GUI-022 | 1 | must | WI-1.453 |
@@ -1260,10 +1260,10 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | GUI | FR-GUI-027 | 1 | must | WI-1.454, WI-2.490 |
 | GUI | FR-GUI-028 | 2 | should | WI-2.488, WI-2.492, WI-2.524, WI-2.524b, WI-3.450 |
 | GUI | FR-GUI-029 | 1 | must | WI-0.087, WI-2.480 |
-| GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405 |
+| GUI | FR-GUI-030 | 1 | must | WI-1.404, WI-1.405, WI-A.408, WI-A.408b, WI-A.408c |
 | GUI | FR-GUI-031 | 2 | must | WI-2.485, WI-2.485b |
 | GUI | FR-GUI-032 | 4 | nice | WI-4.112, WI-4.470, WI-4.470a, WI-4.470b |
-| GUI | FR-GUI-101 | 1 | must | WI-1.452, WI-1.576 |
+| GUI | FR-GUI-101 | 1 | must | WI-1.452, WI-1.576, WI-1.240d |
 | GUI | FR-GUI-102 | 1 | must | WI-1.457, WI-2.482, WI-2.482b |
 | GUI | FR-GUI-103 | 2 | should | WI-2.487 |
 | CLI | FR-CLI-001 | 1 | must | WI-1.500 |
@@ -1308,7 +1308,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | API | FR-API-105 | 4 | nice | WI-4.545 |
 | API | FR-API-106 | 4 | nice | WI-4.540, WI-4.540a, WI-4.540b, WI-4.540c |
 | AND | FR-AND-001 | 0 | must | WI-0.050, WI-A.450 |
-| AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401 |
+| AND | FR-AND-002 | 0 | must | WI-0.052, WI-A.400, WI-A.401, WI-A.401b |
 | AND | FR-AND-003 | 0 | must | WI-4.458, WI-A.404 |
 | AND | FR-AND-004 | 0 | must | WI-0.055 |
 | AND | FR-AND-005 | A/1 | must | WI-0.051, WI-1.101, WI-A.452, WI-A.452b |
@@ -1320,9 +1320,9 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | AND | FR-AND-011 | A/1 | must | WI-A.453, WI-A.453b, WI-A.453c, WI-A.453d |
 | AND | FR-AND-012 | A/1 | must | WI-A.404, WI-A.451, WI-A.451b |
 | AND | FR-AND-013 | A/1 | must | WI-0.087, WI-1.577 |
-| AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577 |
+| AND | FR-AND-014 | A/2 | must | WI-0.053, WI-2.168, WI-1.577, WI-A.410, WI-A.410b |
 | AND | FR-AND-015 | A/1 | must | WI-0.053, WI-2.171, WI-2.171d |
-| AND | FR-AND-016 | A/1 | must | WI-0.053, WI-A.456 |
+| AND | FR-AND-016 | A/1 | must | WI-0.053, WI-A.456, WI-A.410b |
 | AND | FR-AND-017 | A/1 | must | WI-2.488, WI-A.452, WI-A.452b, WI-A.452c |
 | AND | FR-AND-018 | A/0 | must | WI-0.056, WI-A.456 |
 | MAC | FR-MAC-001 | 0 | must | WI-0.060, WI-0.063 |
