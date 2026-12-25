@@ -471,7 +471,10 @@ jobs:
             mkdir -p "corpus_cache/$t"
             echo "::group::$t"
             rc=0
-            "$bin" -max_total_time=1200 -max_len=1048576 -timeout=10 -rss_limit_mb=2048 -print_final_stats=1 \
+            # WI-0.569b: the target's dictionary (chapter 14 §14.6), when it has one.
+            dict=()
+            [ -f "core/tests/fuzz/dictionaries/ovt_fuzz_$t.dict" ] && dict=(-dict="core/tests/fuzz/dictionaries/ovt_fuzz_$t.dict")
+            "$bin" "${dict[@]}" -max_total_time=1200 -max_len=1048576 -timeout=10 -rss_limit_mb=2048 -print_final_stats=1 \
               -artifact_prefix=fuzz-artifacts/ "corpus_cache/$t" "core/tests/fuzz/corpus/$t" 2>&1 | tee "fuzz-artifacts/$t.log" || rc=$?
             echo "::endgroup::"
             if [ "$rc" -ne 0 ]; then

@@ -86,8 +86,8 @@ cmake --build "$build_dir" --target $targets -j"$(nproc)"
 
 cp "$build_dir"/fuzz/ovt_fuzz_* "$OUT/"
 
-# Dictionaries: <target>.dict next to the binary named ovt_fuzz_<target>. Only some targets have one; the
-# directory does not exist until the first parser WI adds a dictionary.
+# Dictionaries: ovt_fuzz_<target>.dict next to the binary of the same name, which OSS-Fuzz pairs by name. Only
+# the targets of the chapter 14 §14.6 rows that name a dictionary have one (WI-0.569b, tools/gen_fuzz_dicts.py).
 shopt -s nullglob
 for dict in core/tests/fuzz/dictionaries/*.dict; do
   cp "$dict" "$OUT/"
