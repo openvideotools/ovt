@@ -77,10 +77,76 @@ class OvtSurfaceWatchTest {
     }
 
     @Test
+    fun aLaunchBehindTheLockScreenIsCheckedAgainOnceQtIsActive() {
+        // Fold run of 09ce28c, extra start: the lock screen came back, Qt was suspended at the check.
+        val watch = OvtSurfaceWatch(true, false)
+        watch.delivered(0)
+        assertTrue("re-armed, which the caller logs", watch.waitForActive(false))
+        assertFalse("nothing decided while Qt is suspended", watch.shouldHandOver(2_000, false, true))
+        assertTrue("unlocked: check again", watch.activated())
+        assertTrue("still no frame: hand over", watch.shouldHandOver(9_000, true, true))
+        assertFalse("no more waiting after the hand-over", watch.waitForActive(false))
+    }
+
+    @Test
+    fun aLaunchThatDrawsAfterTheUnlockIsLeftAlone() {
+        val watch = OvtSurfaceWatch(true, false)
+        watch.delivered(0)
+        assertTrue(watch.waitForActive(false))
+        watch.swapped(7_050)
+        assertFalse("drew on its own once active", watch.activated())
+        assertFalse(watch.shouldHandOver(9_000, true, true))
+    }
+
+    @Test
+    fun repeatedPausesLeaveOneCheck() {
+        val watch = OvtSurfaceWatch(true, false)
+        watch.delivered(0)
+        assertTrue(watch.waitForActive(false))
+        assertTrue("the first resume schedules the check", watch.activated())
+        assertFalse("another resume before it runs does not schedule a second", watch.activated())
+        assertTrue("paused again when it ran: wait again", watch.waitForActive(false))
+        assertTrue(watch.activated())
+        assertFalse(watch.activated())
+        assertTrue(watch.shouldHandOver(20_000, true, true))
+        assertFalse("handed over once per window", watch.shouldHandOver(30_000, true, true))
+    }
+
+    @Test
+    fun aSurfaceDestroyedByThePauseIsReplacedAndTheNewOneChecked() {
+        val watch = OvtSurfaceWatch(true, false)
+        assertEquals(OvtSurfaceWatch.Delivery.FORWARD_FIRST, watch.delivered(0))
+        assertTrue(watch.waitForActive(false))
+        watch.surfaceDestroyed()
+        assertTrue(watch.activated())
+        assertFalse("the old surface is gone: no hand-over", watch.shouldHandOver(5_000, true, false))
+        assertFalse("no waiting for Qt on a gone surface", watch.waitForActive(false))
+        assertEquals("the new surface schedules its own check", OvtSurfaceWatch.Delivery.FORWARD_FIRST, watch.delivered(6_000))
+        assertEquals(OvtSurfaceWatch.Delivery.FORWARD, watch.delivered(6_010))
+        assertTrue("no frame on the new surface: hand it over", watch.shouldHandOver(8_000, true, true))
+        watch.surfaceDestroyed()
+        assertEquals("after the hand-over a new surface is only passed on", OvtSurfaceWatch.Delivery.FORWARD, watch.delivered(9_000))
+        assertFalse("at most once per window", watch.shouldHandOver(11_000, true, true))
+    }
+
+    @Test
+    fun aDestroyedSurfaceAfterTheFirstFrameChangesNothing() {
+        val watch = OvtSurfaceWatch(true, false)
+        watch.delivered(0)
+        watch.swapped(80)
+        watch.surfaceDestroyed()
+        assertEquals(OvtSurfaceWatch.Delivery.FORWARD, watch.delivered(5_000))
+    }
+
+    @Test
     fun nothingBeforeTheFirstDelivery() {
         val watch = OvtSurfaceWatch(true, false)
         assertFalse(watch.stalled(true, true))
         assertFalse(watch.shouldHandOver(10_000, true, true))
+        assertFalse(watch.waitForActive(false))
+        assertFalse(watch.activated())
+        watch.surfaceDestroyed()
+        assertEquals(OvtSurfaceWatch.Delivery.FORWARD_FIRST, watch.delivered(0))
         assertEquals(-1, watch.firstFrameDelay())
     }
 }

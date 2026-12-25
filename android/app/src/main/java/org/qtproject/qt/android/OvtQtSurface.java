@@ -31,7 +31,10 @@ import java.util.WeakHashMap;
  * <p>The recovery acts only when it is needed: when no frame has come {@link #RECOVERY_DELAY_MS} after the
  * QtTextureView first delivered its surface (its first onSurfaceTextureSizeChanged; see OvtSurfaceWatch), while Qt
  * is active, it logs one line and passes the surface to QtWindow.onSurfaceChanged() once more, as Qt's own
- * onSurfaceTextureSizeChanged() does on every resize. A start that draws its first frame in time is not touched.
+ * onSurfaceTextureSizeChanged() does on every resize. A start that draws its first frame in time is not touched. When Qt is not active at the check (the lock screen
+ * came back during the launch), it logs that and checks again {@link #RECOVERY_DELAY_MS} after Qt is active; when the
+ * surface is destroyed before a frame, the new one is checked. One check is pending at a time, and each window is
+ * handed its surface again at most once.
  * Re-check on every Qt version change (platform_android.cpp stops the build on another Qt).
  */
 public final class OvtQtSurface {
@@ -124,12 +127,38 @@ public final class OvtQtSurface {
         options.dropNext = false;
         s_watches.put(window, watch);
         final Handler handler = new Handler(Looper.getMainLooper());
-        final Runnable check = () -> {
+        final Runnable[] check = new Runnable[1];
+        // Qt calls its state listeners with its listener list locked: take this one out on the UI thread instead.
+        final QtNative.AppStateDetailsListener resumed = new QtNative.AppStateDetailsListener() {
+            @Override
+            public void onAppStateDetailsChanged(QtNative.ApplicationStateDetails details) {
+                if (details.state != QtNative.ApplicationState.ApplicationActive)
+                    return;
+                final QtNative.AppStateDetailsListener self = this;
+                handler.post(() -> {
+                    QtNative.unregisterAppStateListener(self);
+                    if (watch.activated())
+                        schedule(handler, check[0]);
+                });
+            }
+        };
+        check[0] = () -> {
             if (watch.hasSwapped())
                 return; // drawn; its line is on its way to the UI thread
+            // The current surface: a new one if a pause destroyed the first.
             SurfaceTexture texture = view.getSurfaceTexture();
             boolean active = QtNative.getStateDetails().state == QtNative.ApplicationState.ApplicationActive;
             boolean usable = texture != null && view.isAvailable() && view.isAttachedToWindow();
+            if (watch.waitForActive(active)) {
+                Log.i(TAG, "OVT: Qt not active " + RECOVERY_DELAY_MS + " ms after its surface, no frame yet; checking"
+                    + " again " + RECOVERY_DELAY_MS + " ms after Qt is active (#1386)");
+                QtNative.registerAppStateListener(resumed);
+                // Qt may have become active since this check read its state.
+                QtNative.ApplicationStateDetails now = QtNative.getStateDetails();
+                if (now.state == QtNative.ApplicationState.ApplicationActive)
+                    resumed.onAppStateDetailsChanged(now);
+                return;
+            }
             if (!watch.stalled(active, usable))
                 return;
             boolean handOver = watch.shouldHandOver(SystemClock.uptimeMillis(), active, usable);
@@ -154,6 +183,7 @@ public final class OvtQtSurface {
 
             @Override
             public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) {
+                watch.surfaceDestroyed();
                 return view.onSurfaceTextureDestroyed(texture);
             }
 
@@ -166,7 +196,7 @@ public final class OvtQtSurface {
             private boolean deliver() {
                 OvtSurfaceWatch.Delivery delivery = watch.delivered(SystemClock.uptimeMillis());
                 if (delivery != OvtSurfaceWatch.Delivery.FORWARD)
-                    handler.postDelayed(check, RECOVERY_DELAY_MS);
+                    schedule(handler, check[0]);
                 if (delivery == OvtSurfaceWatch.Delivery.WITHHOLD_FIRST) {
                     Log.w(TAG, "OVT: test: withholding the first Qt surface from Qt (#1386)");
                     return false;
@@ -177,6 +207,12 @@ public final class OvtQtSurface {
         // Not reached in practice (the listener goes in when Qt adds the view, before its first layout); a view that
         // was already laid out has delivered its surface, so start the clock now.
         if (view.getWidth() > 0 && watch.delivered(SystemClock.uptimeMillis()) != OvtSurfaceWatch.Delivery.FORWARD)
-            handler.postDelayed(check, RECOVERY_DELAY_MS);
+            schedule(handler, check[0]);
+    }
+
+    // One check pending per window, however often the surface comes and goes or the app pauses and resumes.
+    private static void schedule(Handler handler, Runnable check) {
+        handler.removeCallbacks(check);
+        handler.postDelayed(check, RECOVERY_DELAY_MS);
     }
 }

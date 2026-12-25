@@ -15,7 +15,10 @@ package org.qtproject.qt.android;
 final class OvtSurfaceWatch {
     /** What to do with a surface callback. */
     enum Delivery {
-        /** Pass it to Qt; on the first one, also schedule {@link #shouldHandOver} after the recovery delay. */
+        /**
+         * Pass it to Qt and schedule the check ({@link #stalled}, {@link #shouldHandOver}) after the recovery delay: the
+         * first delivery, and the first one after the surface was destroyed while no frame had come.
+         */
         FORWARD_FIRST,
         /** Pass it to Qt. */
         FORWARD,
@@ -29,6 +32,8 @@ final class OvtSurfaceWatch {
     private long handedAgainAt = -1;
     private long firstFrameAt = -1;
     private volatile long swappedAt = -1; // written on Qt's render thread
+    private boolean waitingForActive;
+    private boolean surfaceGone;
 
     OvtSurfaceWatch(boolean recover, boolean withholdFirstForTest) {
         this.recover = recover;
@@ -37,14 +42,54 @@ final class OvtSurfaceWatch {
 
     /** onSurfaceTextureAvailable or onSurfaceTextureSizeChanged at {@code now} (ms). */
     Delivery delivered(long now) {
-        if (deliveredAt >= 0)
-            return Delivery.FORWARD;
+        if (deliveredAt >= 0) {
+            if (!surfaceGone)
+                return Delivery.FORWARD;
+            // A new surface after the old one was destroyed: the next check looks at this one.
+            surfaceGone = false;
+            waitingForActive = false;
+            return pending() ? Delivery.FORWARD_FIRST : Delivery.FORWARD;
+        }
         deliveredAt = now;
         if (withholdNext) {
             withholdNext = false;
             return Delivery.WITHHOLD_FIRST;
         }
         return Delivery.FORWARD_FIRST;
+    }
+
+    /** onSurfaceTextureDestroyed: the next delivery is a new surface, checked again. */
+    void surfaceDestroyed() {
+        if (deliveredAt >= 0)
+            surfaceGone = true;
+    }
+
+    /**
+     * The check found Qt not active (the lock screen came back during the launch, or the app went to the background):
+     * true when the watch now waits for Qt to be active again, which the caller logs. Nothing is decided while Qt is
+     * suspended; Qt may well draw on its own once it is active.
+     */
+    boolean waitForActive(boolean qtActive) {
+        if (qtActive || !pending() || surfaceGone)
+            return false;
+        waitingForActive = true;
+        return true;
+    }
+
+    /**
+     * Qt became active: true when the caller must schedule the check again. Only the first activation after {@link
+     * #waitForActive} counts, so that pausing and resuming leaves one check pending.
+     */
+    boolean activated() {
+        if (!waitingForActive)
+            return false;
+        waitingForActive = false;
+        return pending();
+    }
+
+    // Delivered, no frame and no hand-over yet.
+    private boolean pending() {
+        return deliveredAt >= 0 && firstFrameAt < 0 && !hasSwapped() && handedAgainAt < 0;
     }
 
     /** Qt's render thread: the window's first frame was swapped at {@code now}. */
@@ -78,7 +123,7 @@ final class OvtSurfaceWatch {
 
     /** True when the stall check found no frame and recovery is off: the caller only logs. */
     boolean stalled(boolean qtActive, boolean surfaceUsable) {
-        return deliveredAt >= 0 && firstFrameAt < 0 && qtActive && surfaceUsable;
+        return deliveredAt >= 0 && firstFrameAt < 0 && !hasSwapped() && qtActive && surfaceUsable;
     }
 
     /**
