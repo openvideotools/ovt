@@ -3,7 +3,8 @@
 Spec version: 1.0-rc118. WI-1.460 is split (§16.2.6): part a (#1268) is the box tree, part b (#1346) owns
 acceptance test 2, part c (#1417) owns acceptance test 1, part d (#1440) and part f carry their own tests (#1433),
 part e (#1479) is the Samples tab, and part g is the Edit list tab, split off from e on 2026-12-24 because it needs
-`ovt_container_edit_list` from #1320 (WI-4.216b). WI-1.460 is not Done until part g has merged.
+`ovt_container_edit_list` from #1320 (WI-4.216b). WI-1.460 is not Done until part g has merged; part g carries no
+acceptance test of its own (its automated cases are listed at the end).
 
 ## Test 1 (WI-1.460c): `syn_mp4_frag_cmaf`, Fragments lists every `moof` with correct base decode times. PASSED
 
@@ -52,3 +53,14 @@ Hex` passed (2/2); `tst_container.qml`: 5 passed.
 B. Studio on the real display with `h264.mp4`: `tkhd` at offset 2036, `duration` = 480 (0.480 s), Bits 224:32. Hex
 highlights exactly `00 00 01 E0` at 0x810, and the ribbon reads `moov/trak/tkhd/duration`. Scope Box narrows the
 Hex view to 6 rows starting at 0x7F0.
+
+## Part g (WI-1.460g): the Edit list tab. Automated cases, no acceptance test of its own
+
+Date: 2026-12-25. Machine: cloud container (Ubuntu 24.04, GCC 13, Qt 6.4), preset `linux-x64-debug`, on main 1b5336c
+(contains #1320, `ovt_container_edit_list`).
+
+Command: `QT_QPA_PLATFORM=offscreen build/linux-x64-debug/app/tests/ovt_tests_app_models "[container]"`, exit 0:
+24 passed, 3 skipped (corpus files not in the container). The four new cases are `Container Edit list tab: rows
+equal ovt_container_edit_list on h264.mp4`, `… an empty edit, then a normal edit that skips samples at both ends`,
+`… a track without elst shows the implicit edit over every sample` and `Container Edit list skips: …`.
+`ovt_tests_app_qml`: 285 passed, 0 failed, including `tst_container.qml` `test_3c_edit_list_tab`.
