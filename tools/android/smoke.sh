@@ -173,8 +173,13 @@ dump_threads() {
   grep -E '^"[^"]+" .*prio=' "$out/threads.txt" | head -n 80 || true
   # Visibility (V/I/G), flags and bounds of every view: shows whether Qt's surface container (QtTextureView or
   # QtSurface) was laid out and visible while Qt's render thread waited for its surface (#1386).
-  echo "---- view hierarchy of the top activity ----"
-  timeout 30 adb shell dumpsys activity top 2> /dev/null | tr -d '\r' | sed -n '/View Hierarchy:/,/^ *Looper/p' | head -n 80 || true
+  # `dumpsys activity top` lists the top activity of every visible task (the launcher's too): print only the app's.
+  echo "---- view hierarchy of the app's activity ----"
+  timeout 30 adb shell dumpsys activity top 2> /dev/null | tr -d '\r' |
+    awk -v pkg="$PKG" '/^ *TASK / { mine = 0 } /^ *ACTIVITY / { mine = index($0, pkg) > 0 } mine' | head -n 80 || true
+  echo "---- which activity is resumed and focused ----"
+  timeout 30 adb shell dumpsys activity activities 2> /dev/null | tr -d '\r' |
+    grep -E 'ResumedActivity|mFocusedApp|mCurrentFocus|state=' | grep -v -E '^ *$' | head -n 20 || true
 }
 
 # OVT_SMOKE_COLD_STARTS=N (#1386): N more cold starts of the app, each passing only when the QML root reports its
@@ -194,7 +199,7 @@ cold_starts() {
       if adb logcat -d 2> /dev/null | grep -q "QML root ready, title '$APP_TEXT'"; then break; fi
       sleep 1
     done
-    adb logcat -d > "$out/cold-start.txt" 2> /dev/null || true
+    adb logcat -d -b main,system,crash,events > "$out/cold-start.txt" 2> /dev/null || true # events: wm_on_*
     if grep -Eq "FATAL EXCEPTION|>>> $PKG <<<" "$out/cold-start.txt"; then
       crashed=$((crashed + 1))
       echo "cold start $i: crashed"
@@ -207,6 +212,9 @@ cold_starts() {
       pid="$(adb shell pidof "$PKG" 2> /dev/null | tr -d '\r' | awk '{print $1}')" || pid=""
       if [ "$stalled" = 1 ]; then
         cp "$out/cold-start.txt" "$out/stall-logcat.txt"
+        echo "---- this start's log: the app, Qt and the activity manager ----"
+        grep -E "OVT|Qt|qt\.|AndroidRuntime|ActivityTaskManager|wm_on_|wm_set_resumed|surfaceview_|$PKG" "$out/stall-logcat.txt" |
+          grep -v -E 'nativeloader|LauncherActivityCachingLogic' | tail -n 120 || true
         if [ -n "$pid" ]; then dump_threads "$pid"; fi
       fi
     fi
