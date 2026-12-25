@@ -411,7 +411,7 @@ Seen as well:
 - The debug-only native bar ("OPEN FILE…", "EXPORT INFO…", "DETAILS") covers the bottom tabs on a phone (#1567).
 - The RND-0002 text over the zoomed picture is #1501.
 
-Follow-up on 3.3: the run's bar widths in a 642 px visible plot (2.2 to 2.6 frames, below the viewport's 4-frame
+Follow-up on 3.3: the run's bar widths in a 640 px visible plot (2.2 to 2.6 frames, below the viewport's 4-frame
 minimum) show that the Timeline chart was laid out wider than its panel. Offscreen, a 246 px panel had a 592 px chart
 (#1568). #1571 wraps the controls so that the chart fits, and logs `OVT: timeline gesture start|end first= count=
 width= panel=` in debug builds. A second candidate, found in review: a drag that starts soon after a pinch arrives as
