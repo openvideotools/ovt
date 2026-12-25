@@ -165,6 +165,11 @@ target_compile_definitions(ovt_core_objects PUBLIC "$<$<PLATFORM_ID:Linux>:_FILE
 # The fuzz build lowers the container sample-count bound (core/src/container/isobmff/sample_table.h, WI-1.238).
 if(OVT_ENABLE_FUZZ)
   target_compile_definitions(ovt_core_objects PUBLIC OVT_ENABLE_FUZZ=1)
+  # The libFuzzer executables share these objects through one shared library, ovt_fuzz_core
+  # (core/tests/fuzz/CMakeLists.txt), so its C++ symbols need default visibility. libovt_core still exports only the
+  # C API: its version script (cmake/OvtExport.cmake) hides the rest.
+  set_target_properties(ovt_core_objects PROPERTIES OVT_DEFAULT_VISIBILITY ON C_VISIBILITY_PRESET default
+                                                    CXX_VISIBILITY_PRESET default VISIBILITY_INLINES_HIDDEN OFF)
 endif()
 find_package(Threads REQUIRED)
 target_link_libraries(ovt_core_objects PUBLIC Threads::Threads PRIVATE ovt::flags)

@@ -375,6 +375,11 @@ jobs:
           fi
           printf '%s\n' "${libs[@]}"
           python -I tools/ci/check_glibc_floor.py --floor 2.28 --allow tools/ci/glibc-floor-allow.txt "${libs[@]}"
+          # The allow file admits these two only for libstdc++'s own use; a direct use in OVT code would hide behind it.
+          if git grep -nE 'pthread_cond_clockwait|__libc_single_threaded|sys/single_threaded\.h' -- core plugins cli app python; then
+            echo "::error::OVT code names a glibc >2.28-only API that tools/ci/glibc-floor-allow.txt allows only for libstdc++'s own use"
+            exit 1
+          fi
 
       # WI-0.032: the licence gate on the built tree (chapter 13 §13.2.3). A transitive vcpkg dependency can pull in a
       # licence that vcpkg.json does not list, so the gate reads the manifest CMake wrote and the installed SPDX files.
