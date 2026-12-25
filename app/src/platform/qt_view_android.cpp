@@ -16,11 +16,11 @@
 #include "platform/qt_view_android.h"
 
 #include <jni.h>
-#include <QJniEnvironment>
-#include <QJniObject>
 #include <QEvent>
 #include <QExposeEvent>
 #include <QGuiApplication>
+#include <QJniEnvironment>
+#include <QJniObject>
 #include <QObject>
 #include <QRect>
 #include <QWindow>
@@ -81,8 +81,9 @@ void installWindowEventLogger() {
   }
   logger = new WindowEventLogger();
   qGuiApp->installEventFilter(logger);
-  QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, qGuiApp,
-                   [](Qt::ApplicationState state) { qInfo("OVT: QtApp applicationState=%d", static_cast<int>(state)); });
+  QObject::connect(qGuiApp, &QGuiApplication::applicationStateChanged, qGuiApp, [](Qt::ApplicationState state) {
+    qInfo("OVT: QtApp applicationState=%d", static_cast<int>(state));
+  });
 }
 
 void nativeCreateRootWindow(JNIEnv* /*env*/, jclass /*clazz*/, jobject root_view, jint x, jint y, jint width,
