@@ -12,6 +12,7 @@
 #import <QuartzCore/QuartzCore.h>
 
 #include <atomic>
+#include <cmath>
 #include <memory>
 #include <string>
 
@@ -183,6 +184,15 @@ class MetalLayerOutput final : public NativeOutput {
   }
 
   [[nodiscard]] float polled_headroom() const override { return headroom_->load(); }
+
+  // MoltenVK 1.2.11 reads the same two properties on the presenting thread (naturalDrawableSizeMVK).
+  [[nodiscard]] bool natural_extent(int& width, int& height) const override {
+    const CGSize size = layer_.bounds.size;
+    const CGFloat scale = layer_.contentsScale;
+    width = static_cast<int>(std::lround(size.width * scale));
+    height = static_cast<int>(std::lround(size.height * scale));
+    return true;
+  }
 
  private:
   // Inside a CATransaction.
