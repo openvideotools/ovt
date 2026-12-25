@@ -43,6 +43,7 @@ OVT_1.0 {
     ovt_cache_set_max_bytes;
     ovt_check_version;
     ovt_color_from_json;
+    ovt_color_hdr_kind;
     ovt_color_matrix_name;
     ovt_color_primaries_name;
     ovt_color_to_json;

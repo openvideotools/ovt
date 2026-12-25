@@ -2,6 +2,15 @@
 
 Newest first. Format and versioning rules: chapter 16 §16.2.8.
 
+## 1.0.0-rc128 — 2026-12-25
+
+Implementation PR of WI-1.240d (issue #1577, follow-up of the #1557 review; Fable reviewer), Definition of Done rule 5: one additive public function and its enum.
+
+- `12-cli-and-api.md` §12.3.12 and the §12.3 header table: NEW `ovt_HdrKind` (the `ovt.fb.HdrKind` values) and `ovt_HdrKind ovt_color_hdr_kind(const ovt_ColorDescription*)`, the §8.4.6 step 3 class of a colour description (NULL → Unknown; no allocation; it clears the last error, §12.3.1 rule 8).
+- `08-container.md` §8.4.6 step 3: one implementation serves the ISOBMFF summary, the Matroska model and `ovt_color_hdr_kind`; how rules 1 to 3 read an `ovt_ColorDescription`. The ISOBMFF and Matroska results are unchanged.
+
+PATCH-level: additive C function.
+
 ## 1.0.0-rc125 — 2026-12-25
 
 MINOR-level (FlatBuffers schema, additive): the schema half of WI-3.321 part d, per the Fable reviewer's ruling on `spec-question` #1435 (comment 8024821461). Two trailing enum values in `core/schema/ovt_metrics.fbs` within `schema_version` 1; no field added or renumbered, no new diagnostic code, no CLI grammar change. The V-030 rewording and the §9.2.4 sentence named in the ruling come with the next spec-amendment pass.
