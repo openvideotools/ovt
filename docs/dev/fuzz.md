@@ -63,6 +63,23 @@ lists. The `index_builder` seeds are the selector byte plus the first 64 KiB of 
 between encoder versions, so `--check` compares against the committed files only when they were made with the same
 encoders.
 
+## Dictionaries
+
+`core/tests/fuzz/dictionaries/ovt_fuzz_<target>.dict` holds the libFuzzer dictionary of each target whose chapter 14
+§14.6 row names one (WI-0.569b). Each file is named after its binary, so libFuzzer and OSS-Fuzz pair them by name.
+`fuzz-smoke` and the nightly fuzz loop pass `-dict=` when the file exists, and the fuzzer log then shows
+`Dictionary: N entries`.
+
+```sh
+python3 -I tools/gen_fuzz_dicts.py            # rewrite every dictionary
+python3 -I tools/gen_fuzz_dicts.py --check    # what the fast test fuzz_dicts_check runs
+```
+
+The files are generated, never edited by hand. `TARGETS` in the tool maps each §14.6 content name (`isobmff`, `h264`,
+`h265`, `av1`, `y4m`, `yuview`, `json`) to the targets of its row, and a family gets one copy per target. The
+`isobmff` list is every fourcc of `box_registry.gen.cpp`. The codec lists are start codes and NAL or OBU header bytes.
+The other three are short keyword lists.
+
 ## Coverage report (acceptance test 2)
 
 ```sh
@@ -199,6 +216,7 @@ FR-CNT-106 asks for a libFuzzer target for every container parser (chapter 8 §8
 | Target | Input | What runs |
 |---|---|---|
 | `isobmff_tree` | the whole file | open, tree, expand of every box, track info, sample table, fragments, HDR, edit list, validation, brands |
+| `container_isobmff` | the whole file | `IsobmffReader` itself (WI-1.571c): open, every top-level box expanded until none is deferred, validation, then every track's views (track info, sample table whole and sliced, fragments, CENC whole and sliced, HDR, edit list) and the HEIF items; seeds are the `fast` files and `isobmff-broken` fixtures shrunk by `tools/mp4_shrink.py` |
 | `isobmff_sample_table` | the whole file | `expand_sample_table()` per `trak` (twice, byte-identical), `slice_sample_table()` with clamped ranges, column lengths against `count` |
 | `isobmff_fragments`, `isobmff_hdr_summary` | the whole file | `FragmentTimeline` builder; HdrMetadata summary and probe |
 | `heif_items` | the whole file | item index (`iloc`, `iinf`, `iref`, `ipma`), `grid`/`iovl` payload decoders, `ovt_container_items`, `ovt_container_item_bytes` |

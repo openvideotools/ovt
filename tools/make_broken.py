@@ -148,6 +148,8 @@ class Tweak:
     pre_defined: int = -1  # the last field of VisualSampleEntry
     stsd_count: int = 1  # stsd.entry_count (one entry is written)
     matrix_a: int = 0x10000  # tkhd.matrix[0]
+    tkhd_flags: int = 3  # track_enabled | track_in_movie
+    tkhd_size: tuple[int, int] | None = None  # tkhd.width/height in pixels (default: the sample entry's W x H)
     tkhd_duration: int = SAMPLES * 1000 // 30  # movie timescale 1000: 1 s
     mdhd_timescale: int = 30000
     mdia_extra: bytes = b""  # boxes after minf in mdia
@@ -220,12 +222,12 @@ def trak(
     tkhd = full(
         b"tkhd",
         0,
-        3,
+        tw.tkhd_flags,
         struct.pack(">IIIII", 0, 0, track_id, 0, tw.tkhd_duration),
         bytes(8),
         struct.pack(">hhhH", 0, 0, 0, 0),
         struct.pack(">9I", tw.matrix_a, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000),
-        struct.pack(">II", W << 16, H << 16),
+        struct.pack(">II", *((v << 16) for v in (tw.tkhd_size or (W, H)))),
         tkhd_extra,
     )
     mdhd = full(b"mdhd", 0, 0, struct.pack(">IIIIHH", 0, 0, tw.mdhd_timescale, SAMPLES * 1000, 0x55C4, 0))
@@ -452,6 +454,8 @@ class Frag:
     offset_delta: int = 0  # added to the data_offset of the last trun
     traf_extra: bytes = b""  # boxes after trun in each traf
     empty_trun: bool = False  # a second trun with sample_count 0 in each traf
+    overlap: int = 0  # the first traf as two truns, the second starting this many bytes before the first ends
+    durations: tuple[int, ...] = ()  # sample_duration of the first samples of each traf (the rest last 1000)
     other_traf: bool = False  # a second traf (track 2, no samples) after track 1's in each moof
     base_offset: bool = False  # tfhd base_data_offset = the moof's offset (flag 0x000001)
     styp: tuple[bytes, ...] = ()  # an styp with this major brand before each moof
@@ -476,7 +480,7 @@ def frag_file(f: Frag) -> bytes:
     tw = replace(f.tw, edts=f.edts) if f.edts else f.tw
     mehd = [full(b"mehd", 0, 0, struct.pack(">I", 1000))] if f.mehd else []
     mvex = [box(b"mvex", *mehd, trex)] if f.mvex else []
-    moov = box(b"moov", mvhd(2), trak(1, list(f.tables) or empty, tw=tw), *mvex)
+    moov = box(b"moov", mvhd(2), trak(1, list(f.tables) or empty, tw=tw), *mvex, tw.moov_extra)
 
     def moof(k: int, data_offset: int, at: int = 0) -> bytes:
         fields = struct.pack(">Q", at) if f.base_offset else f.tfhd_fields
@@ -488,10 +492,16 @@ def frag_file(f: Frag) -> bytes:
             head += struct.pack(">i", data_offset + (f.offset_delta if k == f.fragments - 1 else 0))
         if f.trun_flags & 0x004:
             head += struct.pack(">I", f.first_flags or 0)
-        row = struct.pack(">I", 1000) if f.trun_flags & 0x100 else b""
-        row += (struct.pack(">I", SAMPLE_SIZE) if f.trun_flags & 0x200 else b"") + f.trun_extra
-        rows = [row] * n
+        tail = (struct.pack(">I", SAMPLE_SIZE) if f.trun_flags & 0x200 else b"") + f.trun_extra
+        durations = [f.durations[i] if i < len(f.durations) else 1000 for i in range(n)]
+        rows = [(struct.pack(">I", d) if f.trun_flags & 0x100 else b"") + tail for d in durations]
         truns = [full(b"trun", 0, f.trun_flags, head, *rows)]
+        if f.overlap and k == 0:  # two halves; the mdat is `overlap` bytes shorter, so every byte is still referenced
+            half, second = n // 2, data_offset + (n // 2) * SAMPLE_SIZE - f.overlap
+            truns = [
+                full(b"trun", 0, f.trun_flags, struct.pack(">Ii", c, at), *rows[:c])
+                for c, at in ((half, data_offset), (n - half, second))
+            ]
         if f.empty_trun:
             truns.append(full(b"trun", 0, 0x000301, struct.pack(">Ii", 0, data_offset)))
         mfhd = full(b"mfhd", 0, 0, struct.pack(">I", f.seq[k] if f.seq else k + 1))
@@ -499,7 +509,8 @@ def frag_file(f: Frag) -> bytes:
         return box(b"moof", mfhd, box(b"traf", tfhd, *tfdt, *truns, f.traf_extra), *other)
 
     def mdat(k: int) -> bytes:
-        return box(b"mdat", bytes((i * 11 + k) & 0xFF for i in range(n * SAMPLE_SIZE)), bytes(f.mdat_pad))
+        size = n * SAMPLE_SIZE - (f.overlap if k == 0 else 0)
+        return box(b"mdat", bytes((i * 11 + k) & 0xFF for i in range(size)), bytes(f.mdat_pad))
 
     pairs: list[bytes] = []
     styps: list[bytes] = []
@@ -635,10 +646,6 @@ CODE_MODES: dict[str, tuple[str, Tweak | Frag | Heif | bytes]] = {
     "sidx-sap-not-sync": ("CNT-4034", Frag(sidx={}, trex_flags=0x10000)),
     "trun-empty": ("CNT-4035", Frag(empty_trun=True)),
     "styp-brands-differ": ("CNT-4036", Frag(styp=(b"msdh", b"iso6"))),
-    "saio-not-senc": (
-        "CNT-6005",
-        Frag(traf_extra=full(b"senc", 0, 0, bytes(4)) + full(b"saio", 0, 0, struct.pack(">II", 1, 0))),
-    ),
 }
 
 
@@ -843,13 +850,100 @@ CODE_MODES |= {
     "heif-no-colr": ("CNT-8014", Heif(props=("hvcC", "ispe", "pixi"))),
 }
 
+
+KID = bytes(range(1, 17))
+PIFF_TENC = bytes.fromhex("8974dbce7be74c5184f97148f9882554")
+WIDEVINE = bytes.fromhex("edef8ba979d64acea3c827dcd51d21ed")
+PIFF_TENC_BOX = box(b"uuid", PIFF_TENC, struct.pack(">I", 0), b"\0\0\x01\x08", KID)  # AES-CTR, 8-byte IVs
+
+
+def tenc(iv_size: int = 8, protected: int = 1, pattern: int | None = None, kid: bytes = KID) -> bytes:
+    """A `tenc` (23001-7 §8.2): v0, or v1 with the crypt:skip ``pattern`` byte (cbcs)."""
+    head = bytes([0, pattern or 0, protected, iv_size]) + kid
+    return full(
+        b"tenc", 0 if pattern is None else 1, 0, head, bytes([16]) + bytes(16) if protected and not iv_size else b""
+    )
+
+
+def sinf(scheme: bytes = b"cenc", schi: bytes | None = None) -> bytes:
+    """`sinf` of an encrypted `avc1` (encv): frma, schm and schi with the track's tenc (14496-12 §8.12)."""
+    schm = full(b"schm", 0, 0, scheme, struct.pack(">I", 0x10000))
+    return box(b"sinf", box(b"frma", b"avc1"), schm, box(b"schi", tenc() if schi is None else schi))
+
+
+def senc(records: int = SAMPLES // 2, iv_size: int = 8, clear: int = 16, total: int = SAMPLE_SIZE) -> bytes:
+    """A `senc` with subsamples (flag 2): ``records`` samples, each an IV and one (clear, protected) pair."""
+    rec = bytes(range(iv_size)) + struct.pack(">HHI", 1, clear, total - clear)
+    return full(b"senc", 0, 2, struct.pack(">I", records), rec * records)
+
+
+def pssh(system_id: bytes = WIDEVINE, data: bytes = b"\x08\x01", size_delta: int = 0) -> bytes:
+    return full(b"pssh", 0, 0, system_id, struct.pack(">I", len(data) + size_delta), data)
+
+
+def cenc(entry_sinf: bytes | None = None, traf: bytes | None = None, moov_extra: bytes = b"") -> Frag:
+    """A fragmented `cenc` file: an encv entry with its sinf, and a senc for the 15 samples of each traf."""
+    tw = Tweak(entry=b"encv", entry_extra=sinf() if entry_sinf is None else entry_sinf, moov_extra=moov_extra)
+    return Frag(tw=tw, traf_extra=senc() if traf is None else traf)
+
+
+# WI-1.224c part 6: the CENC checks of §8.4.4 (build_encryption_map) and of the encryption box decoders.
+CODE_MODES |= {
+    "cenc-iv-size-unknown": ("CNT-6001", cenc(entry_sinf=sinf(schi=b""), traf=senc(iv_size=3))),
+    "cenc-tenc-iv-size": ("CNT-6003", cenc(entry_sinf=sinf(schi=tenc(iv_size=4)), traf=senc(iv_size=4))),
+    "cenc-pssh-data-size": ("CNT-6004", cenc(moov_extra=pssh(size_delta=4))),
+    "cenc-pssh-unknown-system": ("CNT-6009", cenc(moov_extra=pssh(system_id=bytes(range(16))))),
+    "cenc-iv-size-inferred": ("CNT-6014", cenc(entry_sinf=sinf(schi=b""))),
+    "cenc-subsamples-short": ("CNT-6002", cenc(traf=senc(total=SAMPLE_SIZE - 10))),
+    "cenc-unprotected": ("CNT-6006", cenc(entry_sinf=sinf(schi=tenc(iv_size=0, protected=0)), traf=b"")),
+    "cenc-clear-nal-header": ("CNT-6007", cenc(traf=senc(clear=2))),
+    "cbcs-per-sample-iv": ("CNT-6008", cenc(entry_sinf=sinf(b"cbcs", tenc(pattern=0x19)))),
+    "cenc-senc-short": ("CNT-6015", cenc(traf=senc(records=SAMPLES // 2 - 1))),
+    # §8.4.2 rule 3 (check_elst_tfdt): an elst media_time of 5000 against a first fragment presented at 0
+    "frag-elst-media-time": ("CNT-3010", Frag(edts=elst((800, 5000, 1)), tw=Tweak(tkhd_duration=800))),
+    # part 2's file, now an encrypted track: a senc without the tenc of its track also raises CNT-6001 and CNT-6015
+    "saio-not-senc": ("CNT-6005", cenc(traf=senc() + full(b"saio", 0, 0, struct.pack(">II", 1, 0)))),
+    "piff-tenc": ("CNT-6010", cenc(entry_sinf=sinf(b"piff", PIFF_TENC_BOX))),
+}
+
+# WI-1.224d: the sample-layout check over fragment samples (§8.4.1 step 6): two truns of the first traf whose data
+# ranges overlap by 100 bytes.
+CODE_MODES |= {"frag-samples-overlap": ("CNT-2016", Frag(overlap=100))}
+
+# WI-1.224e part a: the §8.5 rows that had no emitter. CNT-1031 (hdlr decoder), CNT-1033..1035 (validation driver,
+# Standard level), CNT-2032 (fragment part, SPEC-ASSUMPTION(#1473)), CNT-2033 (sample table expansion) and
+# CNT-6011..6013 (CENC map and tenc decoder).
+CODE_MODES |= {
+    # in a moov `meta`, so the trak keeps its video handler (a sample entry is read by its track's handler)
+    "hdlr-unknown-handler": (
+        "CNT-1031",
+        Tweak(moov_extra=full(b"meta", 0, 0, full(b"hdlr", 0, 0, b"\0\0\0\0zzzz", bytes(12), b"\0"))),
+    ),
+    "tkhd-mdhd-duration": ("CNT-1033", Tweak(tkhd_duration=2 * SAMPLES * 1000 // 30)),
+    "tkhd-size-scaled": ("CNT-1034", Tweak(tkhd_size=(2 * W, H))),
+    "tkhd-not-in-movie": ("CNT-1035", Tweak(tkhd_flags=1)),
+    # the second sample lasts 0 ticks and the third 2000, so each traf still spans what the next tfdt says
+    "frag-zero-duration": ("CNT-2032", Frag(durations=(1000, 0, 2000))),
+    "ctts-late-start": (
+        "CNT-2033",
+        Tweak(stbl_extra=(full(b"ctts", 0, 0, struct.pack(">I", 1), struct.pack(">II", SAMPLES, 1000)),)),
+    ),
+    "piff-and-cenc": ("CNT-6011", cenc(entry_sinf=sinf(schi=tenc() + PIFF_TENC_BOX))),
+    "encv-no-sinf": ("CNT-6012", cenc(entry_sinf=b"", traf=b"")),
+    "tenc-zero-kid": ("CNT-6013", cenc(entry_sinf=sinf(schi=tenc(kid=bytes(16))))),
+}
+
+# WI-1.224e part b: CNT-1004 (validation driver, a flag bit the registry row of tkhd does not define) and CNT-0040,
+# which every encrypted track raises (the walk, on the trak; #1471).
+CODE_MODES |= {"tkhd-flags-reserved": ("CNT-1004", Tweak(tkhd_flags=0x13))}
+
 # Second codes that are part of the defect itself (WI-1.224c part 3: the part-3 files raise nothing else at Info
 # or above, diag_coverage_test.cpp checks this).
 ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
     # without data_offset the samples start at the moof, outside the mdat, which no trun references then
     "trun-no-data-offset": ("CNT-4021", "CNT-4022"),
     # with no duration default every sample lasts 0: the next tfdt is a gap
-    "trun-no-defaults": ("CNT-4020",),
+    "trun-no-defaults": ("CNT-4020", "CNT-2032"),
     # a version-0 sgpd of an unknown type has no entry length: its entry bytes are left unparsed
     "sgpd-v0-unknown": ("CNT-1005",),
     # with no tfdt the DTS is inferred by continuity
@@ -857,9 +951,21 @@ ALSO_EXPECTED: dict[str, tuple[str, ...]] = {
     "hls-no-tfdt": ("CNT-4008",),
     # mehd lives in mvex: no mvex is also no mehd (mvhd.duration is not 0)
     "cmfc-no-mvex": ("CNT-7012",),
+    # a tenc IV size the decoder rejects leaves the senc's IV size unknown, and 4 is not one it can infer
+    "cenc-tenc-iv-size": ("CNT-6001",),
+    # without an IV size no record of the senc can be read
+    "cenc-iv-size-unknown": ("CNT-6015",),
     # an emsg after the moof is also a moof not followed by its mdat
     "cmff-emsg-after-moof": ("CNT-4004",),
+    # the PIFF TrackEncryptionBox next to the CENC tenc is also a PIFF box
+    "piff-and-cenc": ("CNT-6010",),
 }
+
+
+# A track whose sample entry carries a `sinf` is encrypted: the walk raises CNT-0040 for it (FR-CNT-008, #1471).
+for _mode, (_code, _change) in CODE_MODES.items():
+    if isinstance(_change, Frag) and b"sinf" in _change.tw.entry_extra:
+        ALSO_EXPECTED[_mode] = (*ALSO_EXPECTED.get(_mode, ()), "CNT-0040")
 
 
 def code_mode_file(mode: str) -> bytes:

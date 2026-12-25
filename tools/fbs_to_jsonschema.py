@@ -62,6 +62,7 @@ TABLE_FILES = (
     "FrameAnalysis",
     "FrameInfo",
     "HdrReport",
+    "IndexSummary",
     "MetricsReport",
     "MetricsResult",
     "PluginList",

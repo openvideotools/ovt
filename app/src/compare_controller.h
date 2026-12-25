@@ -70,6 +70,10 @@ class CompareController : public QObject {
   Q_PROPERTY(int bFrameIndex READ b_frame_index NOTIFY selectionBChanged)
   Q_PROPERTY(bool bEmpty READ b_empty NOTIFY selectionBChanged)
   Q_PROPERTY(QString bColumnText READ b_column_text NOTIFY selectionBChanged)
+  // WI-2.486c: slot B holds exactly SelectionB's frame (B's display index and the held index agree). Always true while
+  // B is not a project file (a memory snapshot is "exact" for the frame it was taken from, §11.3.2).
+  // While false the compare modes show no B and Selection Info B reads "—".
+  Q_PROPERTY(bool bPairExact READ b_pair_exact NOTIFY selectionBChanged)
 
   // The first-mismatch finder.
   Q_PROPERTY(bool finding READ finding NOTIFY findingChanged)
@@ -167,6 +171,10 @@ class CompareController : public QObject {
   [[nodiscard]] int b_frame_index() const;
   [[nodiscard]] bool b_empty() const { return has_b() && b_frame_index() < 0; }
   [[nodiscard]] QString b_column_text() const;
+  [[nodiscard]] bool b_pair_exact() const;
+  // The B display index slot B holds now (the B feed reports it; -1 = the slot is empty).
+  Q_INVOKABLE void setHeldB(int display_index);
+  [[nodiscard]] int held_b() const noexcept { return held_b_; }
 
   // ---- First mismatch (FR-PLN-009) ----------------------------------------------------------------------------
   void setJobRunner(JobRunner runner);
@@ -240,6 +248,7 @@ class CompareController : public QObject {
   int b_frames_ = 0;
   bool has_alignment_ = false;
   int alignment_ = 0;
+  int held_b_ = -1;
   JobRunner runner_;
   bool finding_ = false;
   QString find_status_;

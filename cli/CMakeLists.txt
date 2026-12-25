@@ -26,9 +26,10 @@ unset(_ovt_zstd_targets)
 # `ovt probe` (WI-1.503) compiles two self-contained core sources: the CNT-* registry of --list-diagnostics (until
 # ovt_container_list_diagnostics returns the DiagnosticRegistry table, #772, #829) and the hex layout of --bytes.
 # `ovt index` (WI-1.505) compiles the §6.2.8 source-hash recipe to find its cache entry before it indexes; `ovt dump`
-# (WI-1.507) the RFC 1321 MD5 of picture_hash.cpp; `ovt hdr` (WI-3.532) the H.273 code-point names of h273_names.cpp for
-# its text output; `ovt analyze` (WI-2.521b) the chapter 06 YUView CSV and aom-inspect writers (#1288, #1289). They
-# read no core state; the shared library keeps its own hidden copies.
+# (WI-1.507) the RFC 1321 MD5 of picture_hash.cpp and the Y4M header / plane-bytes builder of y4m_header.cpp that
+# ovt_picture_export_plane() uses too (WI-2.488b, #1238); `ovt hdr` (WI-3.532) the H.273 code-point names of
+# h273_names.cpp for its text output; `ovt analyze` (WI-2.521b) the chapter 06 YUView CSV and aom-inspect writers
+# (#1288, #1289). They read no core state; the shared library keeps its own hidden copies.
 add_library(
   ovt_cli_lib STATIC
   src/app.cpp
@@ -59,12 +60,12 @@ add_library(
   src/output/csv_writer.cpp
   src/output/text_writer.cpp
   src/output/tree_flatten.cpp
-  src/output/y4m_writer.cpp
   "${PROJECT_SOURCE_DIR}/core/src/container/diagnostics.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/container/hex_format.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/decode/hw_probe.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/decode/picture_hash.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/index/source_hash.cpp"
+  "${PROJECT_SOURCE_DIR}/core/src/io/y4m_header.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/aom_inspect_json.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/key_rotation.cpp"
   "${PROJECT_SOURCE_DIR}/core/src/model/yuview_csv.cpp"
@@ -227,6 +228,19 @@ if(OVT_BUILD_TESTS)
     ovt_catch_discover_tests(ovt_tests_cli_analyze_aom)
   endif()
 
+  # WI-2.521d: `ovt analyze --verify-with` over the two plane-emitting mocks (own executable, same reason).
+  add_executable(ovt_tests_cli_analyze_verify tests/test_analyze_verify.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
+  target_link_libraries(ovt_tests_cli_analyze_verify PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
+                                                             ${nlohmann_json_TARGET})
+  target_compile_definitions(
+    ovt_tests_cli_analyze_verify
+    PRIVATE "OVT_MOCK_PLUGIN_ROOT=\"${OVT_MOCK_PLUGIN_ROOT}\""
+            "OVT_CLI_TEST_SEEDS_DIR=\"${PROJECT_SOURCE_DIR}/core/tests/fuzz/corpus/index_builder\"")
+  add_dependencies(ovt_tests_cli_analyze_verify ovt_plugin_mock_planes ovt_plugin_mock_planes2
+                   ovt_plugin_mock_hevc_planes)
+  ovt_set_license(ovt_tests_cli_analyze_verify "GPL-3.0-or-later")
+  ovt_catch_discover_tests(ovt_tests_cli_analyze_verify)
+
   # WI-4.544: `ovt doctor` in-process (own executable: the plugin host is a process singleton).
   add_executable(ovt_tests_cli_doctor tests/test_doctor.cpp $<TARGET_OBJECTS:ovt_cli_completions>)
   target_link_libraries(ovt_tests_cli_doctor PRIVATE ovt_cli_lib ovt::flags ovt_schemas ${Catch2_TARGET}
@@ -271,7 +285,7 @@ if(OVT_BUILD_TESTS)
           LABELS
           "fast;cli;needs-corpus"
           ENVIRONMENT
-          "OVT_CLI=$<TARGET_FILE:ovt_cli>;OVT_DECODE_MD5_RUN=$<TARGET_FILE:ovt_decode_md5_run>;OVT_CORPORA_DIR_DEFAULT=${OVT_CORPORA_DIR}"
+          "OVT_CLI=$<TARGET_FILE:ovt_cli>;OVT_DECODE_MD5_RUN=$<TARGET_FILE:ovt_decode_md5_run>;OVT_CORPORA_DIR_DEFAULT=${OVT_CORPORA_DIR};OVT_TEST_DIAGNOSTICS_DIR=${CMAKE_BINARY_DIR}/test-diagnostics"
       )
     elseif(DEFINED ENV{CI})
       # CI installs tools/requirements-test.txt (setup-ovt), so a missing pytest there is a setup fault that would

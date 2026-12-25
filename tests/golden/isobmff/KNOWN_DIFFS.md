@@ -50,7 +50,7 @@ Fields an oracle prints and OVT does not decode are not compared (§8.9.2 rule 3
 
 | oracle | id | path | field | reason |
 |---|---|---|---|---|
-| `mediainfo-trace` | `gpac_*` | `*/uuid` | `header_length` | MediaInfo's Header block is the 8-byte box header; OVT's `header_length` includes the 16-byte `usertype` (§8.2.3 step 7, FR-CNT-001; SPEC-ASSUMPTION(#1321)). |
+| `mediainfo-trace` | `gpac_*` | `*/uuid` | `header_length` | MediaInfo's Header block is the 8-byte box header; OVT's `header_length` includes the 16-byte `usertype` (§8.2.3 step 7, FR-CNT-001, #1321). |
 | `mediainfo-trace` | `mpegff_hev1_clg1_segment` | `mdat` | `size` | MediaInfo prints the `mdat` block with its 8-byte header only (the oracle row above). |
 | `mp4boxjs` | `mpegff_fragment_random_access_2` | `moov/trak/mdia/mdhd` | `fields.language` | The packed language is 0, which is no ISO 639-2/T code: OVT reads it as `und` (§8.2.6 `mdhd` row, like MP4Box), mp4box.js decodes the three zero 5-bit codes as `` ``` ``. |
 | `mp4ff-info` | `mpegff_fragment_random_access_2` | `moov/trak/mdia/mdhd` | `fields.language` | Same as above for mp4ff. |

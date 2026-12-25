@@ -4,6 +4,8 @@
 // WI-1.516b (FR-CLI-012, chapter 12 §12.1.5): `--raw-format`, `--input-format raw` and `--raw-candidates` for a
 // headerless YUV file and for stdin, run in-process through ovt::cli::run().
 
+#include <unistd.h>
+
 #include <catch2/catch_test_macros.hpp>
 #include <nlohmann/json.hpp>
 
@@ -46,7 +48,7 @@ struct Raw {
   // `frame_bytes` x `frames` bytes of yuv420p: three 64x64 frames by default.
   explicit Raw(const char* name = "raw64.yuv", int frame_bytes = 64 * 64 * 3 / 2, int frames = 3) {
     static int n = 0;
-    dir = fs::temp_directory_path() / ("ovt_raw_input_" + std::to_string(n++));
+    dir = fs::temp_directory_path() / ("ovt_raw_input_" + std::to_string(::getpid()) + "_" + std::to_string(n++));
     fs::create_directories(dir);
     file = dir / name;
     for (int i = 0; i < frame_bytes * frames; ++i) {

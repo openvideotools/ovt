@@ -46,6 +46,7 @@ struct FragmentTrackInput {
   uint64_t moov_duration = 0;     // Σ stts sample_count × sample_delta of the track
   std::map<uint32_t, TrexDefaults> trex;       // every `moov/mvex/trex`, by track_ID (other tracks' sizes chain bases)
   uint64_t max_samples = kMaxFragmentSamples;  // expansion bound (CNT-2031); the fuzz target lowers it
+  bool video = false;                          // hdlr.handler_type is `vide` (CNT-2032 is a video-track rule)
 };
 
 // The members of one traf `sbgp` grouping (grouping_type, grouping_type_parameter) across the fragments: the samples

@@ -138,6 +138,8 @@ struct ScriptFrame {
   bool shown = true;
   uint8_t first_byte = 0x01;  // 0xFF makes the mock's push return OVT_E_CORRUPT
   uint8_t layer_id = 0;
+  // Bytes between first_byte and the decode index, e.g. the start of an H.264 slice header (#1538).
+  std::vector<uint8_t> after_first_byte = {};  // NOLINT(readability-redundant-member-init)
   // Decode indices of RefPicList0/1 → FrameInfo.ref_state (AvcRefMarking / HevcRps). The `= {}` keeps GCC's
   // -Wmissing-field-initializers quiet on the designated initialisers above.
   std::vector<int> l0 = {};  // NOLINT(readability-redundant-member-init)
@@ -228,7 +230,9 @@ std::unique_ptr<Script> make_script(ovt::fb::Codec codec, const std::vector<Scri
   int display = 0;
   for (std::size_t d = 0; d < frames.size(); ++d) {
     const auto& sf = frames[d];
-    std::vector<uint8_t> payload{sf.first_byte, static_cast<uint8_t>(d), 0xAB};
+    std::vector<uint8_t> payload{sf.first_byte};
+    payload.insert(payload.end(), sf.after_first_byte.begin(), sf.after_first_byte.end());
+    payload.insert(payload.end(), {static_cast<uint8_t>(d), 0xAB});
     if (codec == ovt::fb::Codec::AV1) {
       // OBU header without obu_has_size_field (Annex B form), then the payload.
       payload = {static_cast<uint8_t>(sf.vcl_type << 3U), sf.first_byte, static_cast<uint8_t>(d), 0xAB};
@@ -581,6 +585,51 @@ TEST_CASE("WI-4.111: H.264 enhancement-layer frames are skipped with ANA-0012", 
   CHECK(session.frame(3, 0, nullptr, out) == OVT_E_UNSUPPORTED);
   CHECK(has_diag(session, "ANA-0012"));
   CHECK(g_spy.pushes.empty());
+}
+
+// #1538 (SPEC-ASSUMPTION(#1538)): the ffmpeg H.264 analysis plugin decodes through libavcodec, which has no FMO. When
+// a slice refers to a PPS with slice groups, every frame is refused before the plugin sees a byte, with one
+// DEC-PLAY-0004 per session; an FMO PPS that no slice refers to changes nothing, and other plugins are not refused.
+TEST_CASE("#1538: block analysis refuses a stream that uses FMO with DEC-PLAY-0004", "[analysis][session][fast]") {
+  auto plugin = spy_plugin("mock", "mock");
+  plugin.id = "ffmpeg";  // the spy forwards to the mock; the check looks at the id only
+  // PPS 1: num_slice_groups_minus1 = 1, slice_group_map_type 0 (§7.3.2.2); PPS 0 has one slice group.
+  const std::vector<std::pair<uint8_t, std::vector<uint8_t>>> sets{
+      {7, {0x67, 0x42}}, {8, {0x68, 0xCE}}, {8, {0x68, 0x51, 0x7C, 0x79}}};
+  // Slice header starts (§7.3.3): first_mb_in_slice 0, slice_type 0, pic_parameter_set_id 0 (0xE0) or 1 (0xD4).
+  std::vector<ScriptFrame> frames(3);
+  frames[0] = {.rap = true, .vcl_type = 5, .after_first_byte = {0xE0}};
+  frames[1].after_first_byte = {0xE0};
+  frames[2].after_first_byte = {0xE0};
+  std::vector<uint8_t> out;
+  const auto refusals = [](const Session& session) {
+    return std::ranges::count_if(session.diagnostics(), [](const auto& d) { return d.code == "DEC-PLAY-0004"; });
+  };
+  SECTION("a slice refers to the FMO PPS") {
+    frames[2].after_first_byte = {0xD4};
+    auto s = make_script(ovt::fb::Codec::H264, frames, sets);
+    Session session(*s->file, s->index, plugin, {});
+    for (const int t : {0, 1, 2}) {
+      g_spy.clear_calls();
+      CHECK(session.frame(t, 0, nullptr, out) == OVT_E_UNSUPPORTED);
+      CHECK(refusals(session) == (t == 0 ? 1 : 0));  // reported once per session
+      CHECK(g_spy.pushes.empty());
+    }
+  }
+  SECTION("a plugin other than ffmpeg decides for itself") {
+    frames[2].after_first_byte = {0xD4};
+    auto s = make_script(ovt::fb::Codec::H264, frames, sets);
+    const auto mock = spy_plugin("mock", "mock");
+    Session session(*s->file, s->index, mock, {});
+    REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+    CHECK(refusals(session) == 0);
+  }
+  SECTION("the FMO PPS is present but unused") {
+    auto s = make_script(ovt::fb::Codec::H264, frames, sets);
+    Session session(*s->file, s->index, plugin, {});
+    REQUIRE(session.frame(2, 0, nullptr, out) == OVT_OK);
+    CHECK(refusals(session) == 0);
+  }
 }
 
 namespace {

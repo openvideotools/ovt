@@ -58,6 +58,7 @@ check mp4box_diso - MP4Box -diso -std syn_h265.mp4
 check mp4box_dts - MP4Box -dts -std syn_h265.mp4
 check mp4box_dnal - MP4Box -dnal 1 -std syn_h265.mp4
 check mp4ff_info - mp4ff-info -l all:1 syn_h265.mp4
+check mp4ff_senc - sh -c 'mp4ff_senc syn_h265.mp4 | grep -F "\"oracle\": \"mp4ff v0.48.0 senc\""'
 check mediainfo_trace - mediainfo --Details=1 --Output=XML syn_h265.mp4
 check mediainfo_json - mediainfo --Output=JSON syn_h265.mp4
 check mp4boxjs - node -e '

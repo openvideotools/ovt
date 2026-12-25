@@ -45,6 +45,7 @@ ovt_add_fuzz_target(annexb_split fuzz_annexb_split.cpp)
 ovt_add_fuzz_target(bitreader fuzz_bitreader.cpp)
 ovt_add_fuzz_target(canonical fuzz_canonical.cpp) # WI-0.085: canonicalize / structural_diff
 ovt_add_fuzz_target(container_sniff fuzz_container_sniff.cpp)
+ovt_add_fuzz_target(container_isobmff fuzz_container_isobmff.cpp) # WI-1.571c: ISOBMFF reader + every view
 ovt_add_fuzz_target(isobmff_box_decoders fuzz_isobmff_box_decoders.cpp) # WI-1.205: ISOBMFF hand box decoders
 ovt_add_fuzz_target(isobmff_tree fuzz_isobmff_tree.cpp) # WI-1.204: ISOBMFF open + tree + expand of every box
 ovt_add_fuzz_target(isobmff_fragments fuzz_isobmff_fragments.cpp) # WI-1.219: FragmentTimeline builder
@@ -143,7 +144,10 @@ if(Python3_Interpreter_FOUND)
                                            --check)
   add_test(NAME fuzz_box_seeds_check COMMAND "${Python3_EXECUTABLE}" -I
                                              "${PROJECT_SOURCE_DIR}/tools/extract_box_payloads.py" --check)
-  set_tests_properties(fuzz_box_gen_check fuzz_box_seeds_check PROPERTIES LABELS "fast;fuzz-regress")
+  # WI-0.569b: the libFuzzer dictionaries (dictionaries/ovt_fuzz_<target>.dict) match their generator.
+  add_test(NAME fuzz_dicts_check COMMAND "${Python3_EXECUTABLE}" -I "${PROJECT_SOURCE_DIR}/tools/gen_fuzz_dicts.py"
+                                         --check)
+  set_tests_properties(fuzz_box_gen_check fuzz_box_seeds_check fuzz_dicts_check PROPERTIES LABELS "fast;fuzz-regress")
 endif()
 
 # WI-2.583: push() of ovt-plugin-ffmpeg (chapter 14 §14.7.1). The source lives with the plugin; the target loads the built
@@ -220,6 +224,8 @@ ovt_add_fuzz_target(index_builder fuzz_index_builder.cpp)
 # WI-1.121: the Stream C API (bytes -> ovt_container_open -> ovt_stream_open -> ovt_stream_build_index); WI-1.125
 # adds the lazy-tree threshold and ovt_stream_unit_syntax() to it.
 ovt_add_fuzz_target(stream_api fuzz_stream_api.cpp)
+# WI-1.240a: the bitstream probe core on one bare unit (the elementary-stream path of ovt_stream_color).
+ovt_add_fuzz_target(bitstream_probe fuzz_bitstream_probe.cpp)
 # WI-1.131: the container-backed Stream (ISOBMFF bytes -> SampleTable walk -> split_units -> index -> unit bytes).
 ovt_add_fuzz_target(container_stream fuzz_container_stream.cpp)
 # WI-1.125: lazy EPB stripping in chunks against rbsp_from_nal().

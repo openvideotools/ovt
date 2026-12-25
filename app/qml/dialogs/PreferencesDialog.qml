@@ -18,7 +18,7 @@ Dialog {
     objectName: "preferencesDialog"
     signal keymapRequested
 
-    // {group, key, label, type: bool|int|choice|text, def, min, max, choices}
+    // {group, key, label, type: bool|int|choice|text, def, min, max, choices, labels (shown for choices; optional)}
     readonly property var rows: [
         {"group": "general", "key": "theme", "label": qsTr("Theme"), "type": "choice", "def": "system", "choices": ["system", "light", "dark"]},
         {"group": "general", "key": "language", "label": qsTr("Language"), "type": "choice", "def": "en", "choices": ["en", "pseudo"]},
@@ -31,7 +31,8 @@ Dialog {
         {"group": "picture", "key": "default_zoom", "label": qsTr("Default zoom"), "type": "choice", "def": "fit", "choices": ["fit", "100", "200", "400"]},
         {"group": "picture", "key": "chroma_upscale", "label": qsTr("Chroma upscale"), "type": "choice", "def": "bilinear", "choices": ["nearest", "bilinear", "bicubic"]},
         {"group": "picture", "key": "downscale_filter", "label": qsTr("Downscale filter"), "type": "choice", "def": "bilinear", "choices": ["nearest", "bilinear", "lanczos"]},
-        {"group": "picture", "key": "background_colour", "label": qsTr("Background colour"), "type": "text", "def": "#1b1f27"},
+        // SPEC-ASSUMPTION(#1505): picture.background replaces the unread free-text background_colour row (FR-GUI-025).
+        {"group": "picture", "key": "background", "label": qsTr("Picture background"), "type": "choice", "def": "black", "choices": ["black", "grey18", "checkerboard"], "labels": [qsTr("Black"), qsTr("18 % grey"), qsTr("Checkerboard")]},
         {"group": "overlays", "key": "default_mode", "label": qsTr("Default overlay mode (1 to 12)"), "type": "int", "def": 1, "min": 1, "max": 12},
         {"group": "overlays", "key": "colour_blind_safe", "label": qsTr("Colour-blind-safe palette"), "type": "bool", "def": false},
         {"group": "hdr", "key": "tone_map", "label": qsTr("Default tone map"), "type": "choice", "def": "none", "choices": ["none", "reinhard", "bt2390", "hable"]},
@@ -144,7 +145,7 @@ Dialog {
     Component {
         id: intEditor
 
-        SpinBox {
+        OvtSpinBox {
             objectName: "pref_" + setting.group + "_" + setting.key
             from: setting.min
             to: setting.max
@@ -160,7 +161,7 @@ Dialog {
 
         ComboBox {
             objectName: "pref_" + setting.group + "_" + setting.key
-            model: setting.choices
+            model: setting.labels || setting.choices
             currentIndex: Math.max(0, setting.choices.indexOf(String((Settings.revision, Settings.value(setting.group, setting.key, setting.def)))))
             Accessible.name: setting.label
             onActivated: index => Settings.setValue(setting.group, setting.key, setting.choices[index])

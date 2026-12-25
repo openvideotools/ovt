@@ -86,6 +86,32 @@ TestCase {
         verify(visibleOnScreen(shell.footer))
     }
 
+    // #1524: the shell is an Item in a plain window, so its menus don't inherit the shell's font.pixelSize; they take
+    // the application font, which main() sets to OvtStyle.fontSize. Without it the View menu's text came out about
+    // three times too large on an emulator phone image and ran over the shortcuts.
+    function test_menuTextUsesTheAppFontSize() {
+        compare(Platform.fontPixelSize, OvtStyle.fontSize)
+        const shell = createShell()
+        const view = findChild(shell, "menuBar").menuAt(2)
+        compare(view.title, "View")
+        view.open()
+        tryVerify(function () { return view.opened })
+        try {
+            compare(view.font.pixelSize, OvtStyle.fontSize)
+            let labels = 0
+            for (let i = 0; i < view.count; ++i) {
+                const item = view.itemAt(i)
+                if (!item || !item.text)
+                    continue
+                compare(item.font.pixelSize, OvtStyle.fontSize, item.text)
+                labels += 1
+            }
+            verify(labels > 5, "menu items checked: " + labels)
+        } finally {
+            view.close()
+        }
+    }
+
     // The toolbar's Jobs indicator opens the shell's Jobs popover below the toolbar, as on the desktop.
     function test_jobsPopover() {
         const shell = createShell()
@@ -114,6 +140,76 @@ TestCase {
             // 0 is "no change pushed yet" and leaves the width alone.
             shell.configurationWidthDp = 0
             compare(Platform.widthDp, 1300)
+        } finally {
+            Platform.widthDp = 1280
+        }
+    }
+
+    // WI-A.453d (§11.5.1 Back, #1252): backConsumable follows open popups and the drawer, and handleBack() closes the
+    // topmost popup (a popover before the menu under it), else the drawer; MainActivity's callback follows the reports.
+    SignalSpy {
+        id: backSpy
+
+        signalName: "backConsumableReported"
+    }
+
+    // WI-A.453d, from the Fold: the Back gesture's first touch reaches Qt and is then cancelled, so a popup must not
+    // close on that press; a tap outside still closes it, on the release.
+    function test_popupsCloseOnTheReleaseOutside() {
+        const shell = createShell()
+        const menu = findChild(shell, "toolOverflowMenu")
+        verify(menu !== null)
+        menu.open()
+        tryVerify(() => menu.opened)
+        tryVerify(() => (menu.closePolicy & Popup.CloseOnReleaseOutside) !== 0)
+        verify((menu.closePolicy & Popup.CloseOnPressOutside) === 0)
+        verify((menu.closePolicy & Popup.CloseOnEscape) !== 0)
+        mousePress(host.contentItem, 5, host.height - 5)
+        wait(50)
+        verify(menu.opened, "a press outside alone leaves the menu open")
+        mouseRelease(host.contentItem, 5, host.height - 5)
+        tryVerify(() => !menu.opened)
+    }
+
+    function test_backClosesTheTopmostPopupThenTheDrawer() {
+        const shell = createShell()
+        backSpy.target = shell
+        backSpy.clear()
+        verify(!shell.backConsumable)
+        verify(!shell.handleBack())
+        // A popover (the shell's dialogs find no window in this test host, see tst_a11y).
+        const jobs = shell.shellItem.jobsPopoverItem
+        shell.shellItem.toggleJobs()
+        tryVerify(() => jobs.opened)
+        tryVerify(() => shell.backConsumable)
+        compare(backSpy.signalArguments[backSpy.count - 1][0], true)
+        shell.backRequests += 1  // what MainActivity writes
+        tryVerify(() => !jobs.opened)
+        tryVerify(() => !shell.backConsumable)
+        compare(backSpy.signalArguments[backSpy.count - 1][0], false)
+        // A popover over a menu: Back closes the popover first, then the menu.
+        const menu = findChild(shell, "toolOverflowMenu")
+        verify(menu !== null, "the toolbar's overflow menu")
+        menu.open()
+        tryVerify(() => menu.opened)
+        tryVerify(() => shell.backConsumable)
+        shell.shellItem.toggleJobs()
+        tryVerify(() => jobs.opened)
+        verify(shell.handleBack())
+        tryVerify(() => !jobs.opened)
+        verify(menu.opened, "the menu under the popover stays open")
+        verify(shell.handleBack())
+        tryVerify(() => !menu.opened)
+        tryVerify(() => !shell.backConsumable)
+        // The drawer of the two-pane layout.
+        shell.shellItem.compactEnabled = true
+        try {
+            shell.configurationWidthDp = 900
+            shell.shellItem.dockWorkspace.drawerOpen = true
+            tryVerify(() => shell.backConsumable)
+            verify(shell.handleBack())
+            verify(!shell.shellItem.dockWorkspace.drawerOpen)
+            tryVerify(() => !shell.backConsumable)
         } finally {
             Platform.widthDp = 1280
         }

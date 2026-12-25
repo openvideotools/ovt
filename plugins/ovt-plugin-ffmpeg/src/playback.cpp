@@ -233,6 +233,12 @@ ovt_status open_context(ovt_PlaybackDecoder& dec, const AVCodec* codec, const ov
   // that I picture leaves its reorder queue as "not recovered" and would drop them, though they only reference the I
   // picture; the host chooses the random access point and skips the leading pictures itself (§7.6.3 Seeking).
   ctx->flags |= AV_CODEC_FLAG_OUTPUT_CORRUPT;
+  if (codec->id == AV_CODEC_ID_H264) {
+    // #1521: without a VUI bitstream_restriction, libavcodec starts H.264 at a reorder depth of 0 and raises it only
+    // after a picture arrives out of order, dropping the pictures that were output too early (the first B pictures of
+    // a stream). Strict compliance takes the depth from the level's DPB size (H.264 A.3.1, C.4.5.3) from the start.
+    ctx->strict_std_compliance = FF_COMPLIANCE_STRICT;
+  }
   ctx->apply_cropping = 0;  // the host crops: ovt_Picture carries the coded planes and the crop rectangle
   if (dec.no_film_grain) {
     // libdav1d and the native av1 decoder then output the pre-grain picture and export the parameters as frame side
@@ -366,6 +372,21 @@ bool describe_layout(AVPixelFormat fmt, Layout* out) noexcept {
   return describe_chroma(*d, step, out);
 }
 
+// The opaque and dts that push() attached to the frame's own packet (AV_CODEC_FLAG_COPY_OPAQUE). AVFrame.pkt_dts is
+// the dts of the packet that returned the frame, a later one once libavcodec holds pictures for reordering (#1521).
+void read_tags(const AVFrame& frame, ovt_PlaybackFrame* out) noexcept {
+  out->opaque = std::numeric_limits<int64_t>::min();
+  if (frame.opaque_ref == nullptr) {
+    return;
+  }
+  std::array<int64_t, 2> tags{std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::min()};
+  std::memcpy(tags.data(), frame.opaque_ref->data, std::min(frame.opaque_ref->size, sizeof(tags)));
+  out->opaque = tags[0];
+  if (frame.opaque_ref->size >= sizeof(tags)) {
+    out->pkt_dts = tags[1];
+  }
+}
+
 // Fills `out` from a CPU frame and hands the frame over as out->ref. False when the layout is unsupported.
 bool publish(ovt_PlaybackDecoder& dec, FramePtr frame, bool hw_decoded, ovt_PlaybackFrame* out) {
   if (!ovt::playback::lsb_justify(frame.get())) {  // P010 / P012 surfaces: samples to the low bits (§6.6.1 rule 2)
@@ -409,10 +430,7 @@ bool publish(ovt_PlaybackDecoder& dec, FramePtr frame, bool hw_decoded, ovt_Play
   out->crop_bottom = crop(frame->crop_bottom);
   out->pts = frame->pts != AV_NOPTS_VALUE ? frame->pts : std::numeric_limits<int64_t>::min();
   out->pkt_dts = frame->pkt_dts != AV_NOPTS_VALUE ? frame->pkt_dts : std::numeric_limits<int64_t>::min();
-  out->opaque = std::numeric_limits<int64_t>::min();
-  if (frame->opaque_ref != nullptr && frame->opaque_ref->size >= sizeof(int64_t)) {
-    std::memcpy(&out->opaque, frame->opaque_ref->data, sizeof(int64_t));
-  }
+  read_tags(*frame, out);
   const unsigned notes =
       ovt::playback::fill_color_description(*dec.ctx, *frame, layout.chroma_format, layout.bit_depth, &out->color);
   if ((notes & ovt::playback::kColorRangeUnspecified) != 0 && !dec.range_noted) {
@@ -601,12 +619,14 @@ ovt_status api_push(ovt_PlaybackDecoder* dec, const uint8_t* data, size_t size, 
     pkt->pts = pts != std::numeric_limits<int64_t>::min() ? pts : AV_NOPTS_VALUE;
     pkt->dts = dts != std::numeric_limits<int64_t>::min() ? dts : AV_NOPTS_VALUE;
     pkt->flags = (flags & OVT_PLAYBACK_PKT_KEY) != 0 ? AV_PKT_FLAG_KEY : 0;
-    pkt->opaque_ref = av_buffer_alloc(sizeof(int64_t));
+    // The frame's own opaque and dts ride along with the packet (read_tags()).
+    pkt->opaque_ref = av_buffer_alloc(sizeof(std::array<int64_t, 2>));
     if (pkt->opaque_ref == nullptr) {
       av_packet_unref(pkt);
       return OVT_E_NOMEM;
     }
-    std::memcpy(pkt->opaque_ref->data, &opaque, sizeof(int64_t));
+    const std::array<int64_t, 2> tags{opaque, dts};
+    std::memcpy(pkt->opaque_ref->data, tags.data(), sizeof(tags));
     int rc = avcodec_send_packet(dec->ctx, pkt);
     if (rc == AVERROR(EAGAIN)) {  // output full: take the frames out, then the packet goes in
       const int rr = receive_all(*dec);

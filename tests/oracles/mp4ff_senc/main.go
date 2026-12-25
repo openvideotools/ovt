@@ -26,13 +26,18 @@ type track struct {
 	TrackID uint32   `json:"track_id"`
 	IVSize  int      `json:"per_sample_iv_size"`
 	KID     string   `json:"default_kid"`
+	ConstIV string   `json:"default_constant_iv,omitempty"`
 	Samples []sample `json:"samples"`
 }
 
 func samplesOf(senc *mp4.SencBox) []sample {
 	var out []sample
-	for i := range senc.IVs {
-		s := sample{IV: hex.EncodeToString(senc.IVs[i]), Subsamples: []sub{}}
+	// One entry per senc sample: with a constant IV (cbcs, per-sample IV size 0) mp4ff fills SubSamples but no IVs.
+	for i := 0; i < int(senc.SampleCount); i++ {
+		s := sample{Subsamples: []sub{}}
+		if i < len(senc.IVs) {
+			s.IV = hex.EncodeToString(senc.IVs[i])
+		}
 		if i < len(senc.SubSamples) {
 			for _, p := range senc.SubSamples[i] {
 				s.Subsamples = append(s.Subsamples, sub{p.BytesOfClearData, p.BytesOfProtectedData})
@@ -61,6 +66,7 @@ func main() {
 			if v, ok := c.(*mp4.VisualSampleEntryBox); ok && v.Sinf != nil && v.Sinf.Schi != nil && v.Sinf.Schi.Tenc != nil {
 				t.IVSize = int(v.Sinf.Schi.Tenc.DefaultPerSampleIVSize)
 				t.KID = hex.EncodeToString(v.Sinf.Schi.Tenc.DefaultKID)
+				t.ConstIV = hex.EncodeToString(v.Sinf.Schi.Tenc.DefaultConstantIV)
 			}
 		}
 		for _, c := range trak.Children {

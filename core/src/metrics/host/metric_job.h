@@ -8,19 +8,22 @@
 // run() walks Created → Probing → Aligning → Scoring → Pooling → Done, emitting a JobEvent per transition (and one
 // per scored pair in Scoring) and checking cancellation before every state and every pair (WI-3.300, WI-3.321):
 //  - Probing validates the request (NormalizationConfig resolved, every metric id registered, full-reference metrics
-//    given a reference) and opens both inputs through a FrameSource (coded_frame_source.h, software decoder);
-//  - Aligning runs the §9.3.1 offset search unless temporal.mode is fixed, then pairs the frames (§9.3.3, §9.3.4) and
-//    applies JobSpec.frames and subsample;
-//  - Scoring is score_loop.h; Pooling fills the fixed §9.8.1 statistics and the MetricsResult fields.
-// A job without metrics opens nothing and ends in Done with no results. WI-3.321b adds the spatial search, drift and
-// per-GOP alignment, chunked parallel scoring and scene / frame-type groups; until then a configuration asking for
-// those fails with OVT_E_UNSUPPORTED rather than being ignored.
+//    given a reference) and opens both inputs through a FrameSource (coded_frame_source.h: the software decoder, or
+//    the raw / Y4M reader);
+//  - Aligning runs crop detection, the §9.3.1 offset search (with drift and per-GOP re-alignment) and the §9.3.2
+//    spatial search as configured (align_inputs.h), then pairs the frames (§9.3.3, §9.3.4) and applies JobSpec.frames
+//    and subsample;
+//  - Scoring splits the pairs into ceil(pairs / 240) chunks scored in parallel (chunked_scoring.h, pass 92), each
+//    with score_loop.h; the host combines the sequence scores of psnr, identity and si_ti (sequence_combine.h) and
+//    keys every map by its pair (job_maps.h). Pooling fills the fixed §9.8.1 statistics and the MetricsResult fields.
+// A job without metrics opens nothing and ends in Done with no results.
 
 #ifndef OVT_SRC_METRICS_HOST_METRIC_JOB_H
 #define OVT_SRC_METRICS_HOST_METRIC_JOB_H
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
@@ -32,12 +35,14 @@
 #include <nlohmann/json_fwd.hpp>
 
 #include "ovt/cxx/jobs.hpp"
+#include "ovt/cxx/result.hpp"
 #include "ovt/jobs.h"
 #include "ovt/status.h"
 #include "ovt_metrics_generated.h"
 
 namespace ovt::metrics {
 
+struct ClampCounts;
 class FrameSource;
 class PluginRegistry;
 struct MetricPlugin;
@@ -45,6 +50,7 @@ struct NormalizeConfig;
 struct PairingPlan;
 struct ScoredMetric;
 class NormalizationPipeline;
+struct NormalizationTableInput;
 
 enum class JobState : uint8_t { Created, Probing, Aligning, Scoring, Pooling, Done, Failed, Cancelled };
 
@@ -79,7 +85,7 @@ struct JobEvent {
   uint32_t frames_done = 0;
   uint32_t frames_total = 0;
   double eta_seconds = -1.0;  // -1 = unknown
-  std::string message;        // empty, or the failure reason for Failed
+  std::string message;        // empty, the failure reason for Failed, or a note on the state (Scoring)
 };
 
 // The JobEvent as the C API's event_json (ovt/metrics.h): keys sorted, no whitespace.
@@ -133,6 +139,10 @@ class MetricJob {
   // The sequence-level FrameScore of each MetricRequest (finish() without `frame`, §9.2.2 rule 3; APSNR for psnr),
   // nullptr when the metric has none; parallel to results(). SPEC-ASSUMPTION(#1394): MetricsResult has no field for it.
   [[nodiscard]] const std::vector<std::unique_ptr<ovt::fb::FrameScoreT>>& sequence_scores() const noexcept;
+
+  // The map blobs (.ovtmap images, §9.4.7) the kernels wrote in Scoring, keyed by their pair key
+  // "<metric_id>/<component>/<pair_index:06>/<B>" (WI-3.321c; storing them is WI-3.316's MapStore).
+  [[nodiscard]] const std::map<std::string, std::vector<uint8_t>>& maps() const noexcept;
   [[nodiscard]] JobState state() const noexcept;
   // The status run() returned (OVT_OK before run()).
   [[nodiscard]] ovt_status status() const noexcept;
@@ -153,6 +163,15 @@ class MetricJob {
   [[nodiscard]] ovt_status align(ovt_Job* cancel, nlohmann::json& resolved);
   [[nodiscard]] ovt_status plan_pairs(const NormalizeConfig& cfg);
   [[nodiscard]] ovt_status pair_with_reference(const NormalizeConfig& cfg);
+  void report_assumed_rate(const char* side, const FrameSource& src);
+  void report_clamped(const ClampCounts& counts);
+  [[nodiscard]] NormalizationTableInput table_input(const nlohmann::json& resolved,
+                                                    const std::optional<NormalizationPipeline>& pipeline,
+                                                    const ScoredMetric& m) const;
+  [[nodiscard]] ovt_status score(ovt_Job* cancel, const NormalizeConfig& cfg, std::vector<ScoredMetric>& scored,
+                                 std::optional<NormalizationPipeline>& pipeline);
+  [[nodiscard]] Result<std::pair<std::unique_ptr<FrameSource>, std::unique_ptr<FrameSource>>> open_chunk_sources(
+      ovt_Job* cancel) const;
   void add_diagnostic(ovt::fb::Severity severity, std::string code, std::string message);
   [[nodiscard]] static std::string engine_of(const MetricPlugin& plugin);
   void build_results(std::vector<ScoredMetric>& scored, std::optional<NormalizationPipeline>& pipeline,
@@ -176,6 +195,9 @@ class MetricJob {
   std::unique_ptr<FrameSource> ref_, dist_;
   std::unique_ptr<PairingPlan> plan_;
   std::vector<std::pair<uint32_t, uint32_t>> pairs_;
+  std::vector<std::unique_ptr<ovt::fb::SceneSegmentT>> scenes_;  // §9.8.2, filled after Scoring
+  std::vector<uint8_t> ref_hash_, dist_hash_;                    // §6.2.8 source_hash of each input file
+  std::map<std::string, std::vector<uint8_t>> maps_;             // §9.4.7, by pair key
   std::vector<std::unique_ptr<ovt::fb::DiagnosticT>> diagnostics_;
 };
 
