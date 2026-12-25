@@ -577,6 +577,19 @@ PYBIND11_MODULE(_core, m) {  // NOLINT(misc-use-anonymous-namespace,readability-
           },
           py::arg("offset"), py::arg("length"))
       .def("hdr_metadata", &Container::hdr_metadata, py::arg("track"))
+      // WI-4.216b (chapter 12 §12.3.7, #1304): the EditList of one track and the MPEG-TS TsTiming table.
+      .def(
+          "edit_list",
+          [](const Container& c, int t) {
+            return c.buffer_call("ovt_container_edit_list",
+                                 [&](ovt_Buffer* o) { return ovt_container_edit_list(c.get(), t, nullptr, o); });
+          },
+          py::arg("track"))
+      .def("ts_timing",
+           [](const Container& c) {
+             return c.buffer_call("ovt_container_ts_timing",
+                                  [&](ovt_Buffer* o) { return ovt_container_ts_timing(c.get(), nullptr, o); });
+           })
       .def("validate", [](const Container& c) {
         return c.buffer_call("ovt_container_validate",
                              [&](ovt_Buffer* o) { return ovt_container_validate(c.get(), o); });

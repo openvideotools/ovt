@@ -263,6 +263,53 @@ TestCase {
         verify(c.panX > start.x + 1, "panX " + c.panX + " from " + start.x)
     }
 
+    // Reviewer R1: a tap straight after a pinch, where the pinch's first finger went down, pairs with that finger's
+    // press into a synthesized double-click. It must not fit the picture; a deliberate double-tap still does
+    // (§11.4.4).
+    function test_tapStraightAfterAPinchKeepsTheZoom() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const c = panel.controller
+        c.zoomTo(1)
+        const dpr = c.viewportWidth / input.width
+        const cx = 400 / dpr
+        const cy = 300 / dpr
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        pinchOut(input, cx, cy, 40, 120)
+        const zoom = c.zoom
+        verify(zoom > 1.5, "zoom " + zoom)
+        const t = touchEvent(input)
+        t.press(0, input, cx - 40, cy).commit()
+        t.release(0, input, cx - 40, cy).commit()
+        wait(50)
+        verify(!c.fit, "the tap fitted the picture")
+        fuzzyCompare(c.zoom, zoom, 1e-9)
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        t.press(0, input, cx, cy).commit()
+        t.release(0, input, cx, cy).commit()
+        wait(50)
+        t.press(0, input, cx, cy).commit()
+        t.release(0, input, cx, cy).commit()
+        tryVerify(function () { return c.fit }, 1000, "a deliberate double-tap fits")
+    }
+
+    // Reviewer R1, the rule itself: a double-click within a double-click interval after a two-finger gesture doesn't
+    // fit the picture; a later one does.
+    function test_doubleClickRightAfterATwoFingerGestureDoesNotFit() {
+        const panel = openPanel()
+        const input = findByName(panel, "pictureInput")
+        const touch = findByName(panel, "pictureTouch")
+        const c = panel.controller
+        c.zoomTo(2)
+        touch.multiTouchEndedAt = Date.now()
+        mouseDoubleClickSequence(input, input.width / 2, input.height / 2)
+        verify(!c.fit)
+        compare(c.zoom, 2)
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        mouseDoubleClickSequence(input, input.width / 2, input.height / 2)
+        verify(c.fit)
+    }
+
     // AT2: Given a mouse, When the picture is right-clicked, Then the context menu opens (ChromeOS delivers the
     // right button as a mouse event). Its "Details" entry waits for block hit-testing (§11.4.4 / §11.5.3, rc63).
     function test_at2_rightClickOpensContextMenu() {

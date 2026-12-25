@@ -27,6 +27,7 @@
 #include "color/merge.hpp"
 #include "container/container.hpp"
 #include "container/isobmff/hdr_summary.h"
+#include "decode/unsupported_tools.hpp"
 #include "index/rap_map.h"
 #include "io/ovt_file.hpp"
 #include "ovt/abi/playback_decoder_v1.h"
@@ -153,6 +154,12 @@ ovt_status PlaybackHost::open(ovt_Stream& stream, const HostOptions& options, st
   host->codec_name_ = codec_short_name(static_cast<uint8_t>(stream.codec));
   if (host->codec_name_.empty()) {
     set_error(err, "DEC-PLUGIN-0001", "decoder plugin not installed (unknown codec)");
+    return OVT_E_UNSUPPORTED;
+  }
+  // SPEC-ASSUMPTION(#1538): DEC-PLAY-0004, a tool the libavcodec decoders do not decode refuses the whole stream, so
+  // that no picture of it is passed off as right (reviewer ruling on #1538).
+  if (const std::string_view tool = unsupported_tool(host->index(), *host->file_); !tool.empty()) {
+    set_error(err, std::string(kUnsupportedToolCode), unsupported_tool_message(tool));
     return OVT_E_UNSUPPORTED;
   }
   if (const ovt_status st = host->open_table(options, err); st != OVT_OK) {

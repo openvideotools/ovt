@@ -15,9 +15,11 @@
 
 #include <libplacebo/gpu.h>
 
+#include "overlay/pass_dialect.h"
+
 namespace ovt::render::detail {
 
-// Push constants of the cell passes (GLSL std430 block `pc`; the order and offsets are those of the prelude).
+// Constants of the cell passes (block `pc`: push constants on Vulkan in std430 order, uniforms on GL; pass_fill.cpp).
 struct CellPassConstants {
   std::array<float, 2> viewport_half{};  // drawable size / 2, device px
   std::array<float, 2> pan{};            // ViewState pan, luma samples
@@ -56,6 +58,7 @@ class CellPasses {
 
  private:
   std::array<pl_pass, 5> passes_{};
+  std::array<PassDialect, 5> dialects_{};  // each pass's constants binding (pass_dialect.h)
 };
 
 }  // namespace ovt::render::detail
