@@ -51,6 +51,7 @@
 #include "output/png_writer.h"
 #include "output/y4m_writer.h"
 #include "ovt/container.h"
+#include "ovt/cxx/model/frame_rate.hpp"
 #include "ovt/decode.h"
 #include "ovt/index.h"
 #include "ovt/io.h"
@@ -418,9 +419,12 @@ Shown shown_frames(const Bytes& index) {
   if (shown.size() >= 2 && shown[0] != nullptr && shown[1] != nullptr) {
     const fb::FrameInfo& f = *shown[0];
     const std::int64_t dpts = shown[1]->pts() - f.pts();
-    if (f.timebase_num() > 0 && f.timebase_den() > 0 && dpts > 0 && dpts <= INT32_MAX) {
-      const std::uint64_t num = static_cast<std::uint32_t>(f.timebase_den());
-      const std::uint64_t den = static_cast<std::uint64_t>(f.timebase_num()) * static_cast<std::uint64_t>(dpts);
+    // The frame-count base (1/1 with SYN-GEN-0104) is timed at the assumed rate of chapter 06 §6.2.6 (#1539).
+    const model::TimeBase tb =
+        model::effective_time_base(model::has_frame_count_base(*idx), f.timebase_num(), f.timebase_den());
+    if (tb.num > 0 && tb.den > 0 && dpts > 0 && dpts <= INT32_MAX) {
+      const auto num = static_cast<std::uint64_t>(tb.den);
+      const std::uint64_t den = static_cast<std::uint64_t>(tb.num) * static_cast<std::uint64_t>(dpts);
       const std::uint64_t gcd = std::gcd(num, den);
       if (den / gcd <= UINT32_MAX) {
         s.fps_num = static_cast<std::uint32_t>(num / gcd);

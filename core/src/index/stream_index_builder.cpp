@@ -27,9 +27,12 @@ namespace {
 
 using syntax::Severity;
 
-constexpr std::string_view kDiagNoUnits = "SYN-GEN-0101";    // Error, §7.4.7
-constexpr std::string_view kDiagNoTiming = "SYN-GEN-0104";   // Info, chapter 6 §6.2.6
-constexpr std::string_view kDiagTruncated = "SYN-GEN-0103";  // Warning, §7.4.6 partial index
+constexpr std::string_view kDiagNoUnits = "SYN-GEN-0101";   // Error, §7.4.7
+constexpr std::string_view kDiagNoTiming = "SYN-GEN-0104";  // Info, chapter 6 §6.2.6
+// SPEC-ASSUMPTION(#1539): §7.9 has no rows yet for the two codes below (reviewer ruling on #1539, points 1 and 3).
+constexpr std::string_view kDiagImplausibleTiming = "SYN-GEN-0106";  // Warning, chapter 6 §6.2.6
+constexpr std::string_view kDiagNominalRate = "SYN-H264-0108";       // Info, chapter 6 §6.2.6
+constexpr std::string_view kDiagTruncated = "SYN-GEN-0103";          // Warning, §7.4.6 partial index
 
 // Registry severity (§7.9) of a unit scanner finding: BR-0009 and SYN-GEN-0004 are Warnings, the rest Errors.
 Severity scan_severity(std::string_view code) noexcept {
@@ -116,13 +119,13 @@ flatbuffers::Offset<fb::FrameInfo> write_frame(flatbuffers::FlatBufferBuilder& f
 }
 
 // Chapter 6 §6.2.6: a frame keeps the container timing of its sample; without one, pts counts display slots and
-// dts decode slots in the stream's own time base (VUI / timing_info), or in 1/1 with Info SYN-GEN-0104, which the
-// caller appends when `fallback_diag` comes back true (this function does not touch the core).
-std::vector<SampleTiming> frame_timing(const BuilderCore& core, bool& fallback_diag) {
+// dts decode slots in the stream's own time base (VUI / timing_info), or in 1/1 with Info SYN-GEN-0104. `untimed`
+// comes back true when some frame has no container timing; the caller then appends the timing diagnostics (this
+// function does not touch the core).
+std::vector<SampleTiming> frame_timing(const BuilderCore& core, bool& untimed) {
   std::vector<SampleTiming> out(core.frames.size());
-  const bool fallback =
+  untimed =
       std::any_of(core.frames.begin(), core.frames.end(), [](const FrameRec& f) { return !f.timing.has_value(); });
-  fallback_diag = fallback && !core.timing;
   const StreamTiming st = core.timing.value_or(StreamTiming{});
   // A frame that is never output (display_index -1) takes the pts of the next output frame in decode order.
   // SPEC-ASSUMPTION(#641): §6.2.6 gives no pts for such a frame.
@@ -243,6 +246,17 @@ void BuilderCore::index_diagnostic(Severity severity, std::string_view code, std
   diagnostics.push_back(DiagRec{severity, std::string(code), std::move(message), BitSpan{0, 0}});
 }
 
+bool plausible_timing(uint32_t num_units_in_tick, uint32_t time_scale, int64_t ticks_per_frame) noexcept {
+  constexpr auto kMax = static_cast<uint32_t>(std::numeric_limits<int32_t>::max());
+  if (num_units_in_tick == 0 || time_scale == 0 || num_units_in_tick > kMax || time_scale > kMax ||
+      ticks_per_frame <= 0) {
+    return false;
+  }
+  const double fps =
+      static_cast<double>(time_scale) / (static_cast<double>(num_units_in_tick) * static_cast<double>(ticks_per_frame));
+  return fps >= kMinFrameRate && fps <= kMaxFrameRate;
+}
+
 // ---- StreamIndexBuilder --------------------------------------------------------------------------------------
 
 struct StreamIndexBuilder::Impl {
@@ -353,12 +367,24 @@ flatbuffers::DetachedBuffer StreamIndexBuilder::Impl::serialise(std::span<const 
                                                                 uint32_t unit_count, std::vector<DiagRec> extra,
                                                                 bool complete) {
   const std::vector<int32_t> display_order = assign_display_order(options.codec, core.frames);  // S9
-  bool fallback_timing = false;
-  const std::vector<SampleTiming> timing = frame_timing(core, fallback_timing);
+  bool untimed = false;
+  const std::vector<SampleTiming> timing = frame_timing(core, untimed);
   std::vector<DiagRec> diagnostics = core.diagnostics;
-  if (fallback_timing) {
+  if (untimed && core.timing && core.timing->nominal) {
+    diagnostics.push_back(DiagRec{Severity::Info, std::string(kDiagNominalRate),
+                                  "VUI timing without fixed_frame_rate_flag; nominal frame rate assumed",
+                                  BitSpan{0, 0}});
+  }
+  if (untimed && !core.timing) {
     diagnostics.push_back(DiagRec{Severity::Info, std::string(kDiagNoTiming),
                                   "no timing information; frame-count time base", BitSpan{0, 0}});
+    if (core.implausible_timing) {
+      diagnostics.push_back(
+          DiagRec{Severity::Warning, std::string(kDiagImplausibleTiming),
+                  fmt::format("implausible stream timing ({}/{}); frame-count time base",
+                              core.implausible_timing->num_units_in_tick, core.implausible_timing->time_scale),
+                  BitSpan{0, 0}});
+    }
   }
   diagnostics.insert(diagnostics.end(), std::make_move_iterator(extra.begin()), std::make_move_iterator(extra.end()));
 
