@@ -290,9 +290,11 @@ TEST_CASE("AT a3: syn_av1_pq_hdr_obu.ivf takes MDCV and CLL from the metadata OB
 
 TEST_CASE("AT a1, a6, a8: the HEVC PQ corpus clips give BT.2020 / PQ with MDCV and CLL",
           "[color][stream_color][needs-corpus]") {
-  // syn_h265_pq_sei_only (recipe 39: SEI only), syn_mkv_hdr10 (Matroska), syn_h265_main10_pq_hdr (recipe 10, MP4;
-  // the WI-1.502 AT1 file).
-  const char* id = GENERATE("syn_h265_pq_sei_only", "syn_mkv_hdr10", "syn_h265_main10_pq_hdr");
+  // syn_h265_pq_sei_only (recipe 39: SEI only), syn_mkv_hdr10 (Matroska, statics in Colour and the SEI),
+  // syn_mkv_hdr10_sei_only (Matroska, statics only in the SEI), syn_h265_main10_pq_hdr (recipe 10, MP4; the WI-1.502
+  // AT1 file).
+  const char* id =
+      GENERATE("syn_h265_pq_sei_only", "syn_mkv_hdr10", "syn_mkv_hdr10_sei_only", "syn_h265_main10_pq_hdr");
   CAPTURE(id);
   const Colour c = colour_of(ovt::test::corpus_or_skip(id));
   check_triple(c.c, 9, 16, 9);

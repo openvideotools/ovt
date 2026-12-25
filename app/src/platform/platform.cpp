@@ -6,6 +6,7 @@
 #include <QByteArray>
 #include <QDir>
 #include <QFileInfo>
+#include <QFont>
 #include <QGuiApplication>
 #include <QList>
 #include <QMetaObject>
@@ -354,6 +355,12 @@ bool Platform::pictureHostAvailable() {
 
 QString Platform::rhiBackend() {
   return graphicsApiName(g_selected == QSGRendererInterface::Unknown ? defaultGraphicsApi() : g_selected);
+}
+
+void Platform::applyAppFont() {
+  QFont font = QGuiApplication::font();
+  font.setPixelSize(kFontPixelSize);
+  QGuiApplication::setFont(font);
 }
 
 void Platform::selectGraphicsApi() {
