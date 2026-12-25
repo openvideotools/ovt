@@ -157,6 +157,15 @@ android {
         }
     }
 
+    // #1624: notices the native build writes for the app's assets (licenses/libaom/: libaom's LICENSE, PATENTS and the
+    // x86inc ISC text; android/app/src/main/cpp/CMakeLists.txt). QtBuildTask, which every variant's preBuild waits
+    // for, produces them, in the build tree of the first ABI (the top of qt_generated/<repository dir name>).
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(layout.buildDirectory.dir("qt_generated/${ovtRoot.name}/android_assets"))
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -165,6 +174,30 @@ android {
 
 kotlin {
     compilerOptions { jvmTarget.set(JvmTarget.JVM_17) }
+}
+
+// #1624: the AV1 clip that AnalysisPluginTest analyses on the emulator (64x48, 8 frames, 1.5 KB, made by
+// core/tests/data/container_stream/make_container_fixtures.sh) goes into the test APK's assets, never the app's.
+abstract class OvtAndroidTestAssets : DefaultTask() {
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val clips: ConfigurableFileCollection
+
+    @get:OutputDirectory
+    abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun copy() {
+        val out = outputDir.get().asFile
+        out.deleteRecursively()
+        out.mkdirs()
+        clips.files.forEach { it.copyTo(out.resolve(it.name)) }
+    }
+}
+
+val ovtAndroidTestAssets by tasks.registering(OvtAndroidTestAssets::class) {
+    clips.from(ovtRoot.resolve("core/tests/data/container_stream/av1.mp4"))
+    outputDir.set(layout.buildDirectory.dir("generated/ovt/androidTestAssets"))
 }
 
 androidComponents {
@@ -176,6 +209,10 @@ androidComponents {
                 output.versionCode.set(ovtVersionCodeBase + index)
             }
         }
+        variant.androidTest
+            ?.sources
+            ?.assets
+            ?.addGeneratedSourceDirectory(ovtAndroidTestAssets) { it.outputDir }
     }
 }
 
@@ -201,13 +238,15 @@ val qtCMakeArguments =
         "-DQT_CHAINLOAD_TOOLCHAIN_FILE=$ovtRoot/cmake/toolchains/android-vcpkg.cmake",
         "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=$ndkDir/build/cmake/android.toolchain.cmake",
         // §13.4.2: GUI shell on, CLI off. The renderer is in the APK since WI-A.403 (the Picture panel's EMBEDDED
-        // mode); the aom plugin and the codec-pack plugins (WI-0.053) join with the work items that put them in it.
+        // mode). #1624 bundles the AV1 analysis plugin (libovt_plugin_aom.so in nativeLibraryDir, §13.4.6 item
+        // 1a; packaged by android/app/src/main/cpp/CMakeLists.txt). The FFmpeg and libde265 analysis plugins stay out
+        // of the base APK: they belong to the codec pack (§13.4.6 item 3), never to this module.
         "-DOVT_BUILD_GUI=ON",
         "-DOVT_BUILD_CLI=OFF",
         "-DOVT_BUILD_TESTS=OFF",
         "-DOVT_BUILD_PYTHON=OFF",
         "-DOVT_BUILD_RENDER=ON",
-        "-DOVT_BUILD_PLUGIN_AOM=OFF",
+        "-DOVT_BUILD_PLUGIN_AOM=ON",
         "-DOVT_BUILD_PLUGIN_DE265=OFF",
         "-DOVT_BUILD_PLUGIN_FFMPEG=OFF",
         "-DOVT_BUILD_PLUGIN_HM=OFF",
