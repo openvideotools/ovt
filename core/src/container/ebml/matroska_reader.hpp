@@ -38,6 +38,7 @@ class MatroskaReader final : public Reader {
   [[nodiscard]] std::vector<uint8_t> track_info(int track_index) const override;
   // SampleTable FlatBuffer of `count` samples from `first` (0 = all); an unknown track yields an empty vector.
   [[nodiscard]] std::vector<uint8_t> sample_table(int track_index, uint32_t first, uint32_t count) const override;
+  [[nodiscard]] std::vector<uint64_t> sample_positions(int track_index) const override;
   // HdrMetadata FlatBuffer of a video track (the model built at open); empty for other tracks.
   [[nodiscard]] std::vector<uint8_t> hdr_metadata(int track_index, jobs::Cancel& cancel) const override;
   // EncryptionInfo FlatBuffer of a track with ContentEncryption; empty otherwise. Matroska keeps no per-sample records
@@ -61,6 +62,7 @@ class MatroskaReader final : public Reader {
   uint64_t revision_ = 0;
   mutable std::mutex tables_mutex_;
   mutable std::map<size_t, std::shared_ptr<const fb::SampleTableT>> tables_;
+  mutable std::map<size_t, std::vector<uint64_t>> positions_;  // block payload start per sample, as tables_
 };
 
 // nullptr (and *why = OVT_E_CORRUPT) when `file` is not Matroska/WebM.

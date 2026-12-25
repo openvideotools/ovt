@@ -53,6 +53,13 @@ class Reader {
     (void)count;
     return {};
   }
+  // For each sample of the track's SampleTable, the file offset libavformat reports as `pkt->pos` for the packet that
+  // carries it (the payload of the enclosing Matroska block; all frames of a laced block share it). Empty when the
+  // container has no such notion. Used by the demuxer's sample_index mapping (§8.7.3, SPEC-ASSUMPTION(#1559)).
+  [[nodiscard]] virtual std::vector<uint64_t> sample_positions(int track_index) const {
+    (void)track_index;
+    return {};
+  }
   // FragmentTimeline FlatBuffer of one track (chapter 08 §8.4.3); empty when unsupported. Throws ovt::Cancelled when
   // `cancel` is requested.
   [[nodiscard]] virtual std::vector<uint8_t> fragments(int track_index, jobs::Cancel& cancel) const {

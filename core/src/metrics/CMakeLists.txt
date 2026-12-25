@@ -35,6 +35,7 @@ target_sources(
           host/score_loop.cpp
           host/sequence_combine.cpp
           jobspec_json.cpp
+          kernels/de_itp.cpp
           kernels/identity.cpp
           kernels/psnr_hwy.cpp
           kernels/psnr_metric.cpp
