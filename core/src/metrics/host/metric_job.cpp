@@ -25,6 +25,7 @@
 #include "metrics/host/coded_frame_source.h"
 #include "metrics/host/frame_source.h"
 #include "metrics/host/job_maps.h"
+#include "metrics/host/normalization_table.h"
 #include "metrics/host/plugin_registry.h"
 #include "metrics/host/score_loop.h"
 #include "metrics/host/sequence_combine.h"
@@ -337,6 +338,21 @@ std::string MetricJob::engine_of(const MetricPlugin& plugin) {
   return plugin.id + " " + (version != nullptr ? version->str() : std::string());
 }
 
+NormalizationTableInput MetricJob::table_input(const nlohmann::json& resolved,
+                                               const std::optional<NormalizationPipeline>& pipeline,
+                                               const ScoredMetric& m) const {
+  NormalizationTableInput in;
+  in.resolved = &resolved;
+  in.pipeline = pipeline.has_value() ? &*pipeline : nullptr;
+  in.domain = m.plugin->descriptor()->domain();
+  in.options_json = m.options_json;
+  in.has_reference = spec_.ref_path.has_value();
+  in.frame_begin = spec_.frame_begin.value_or(0);
+  in.frame_end = spec_.frame_end.value_or(-1);
+  in.subsample = spec_.subsample;
+  return in;
+}
+
 void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<NormalizationPipeline>& pipeline,
                               nlohmann::json& resolved) {
   // MetricsResult.normalization (§9.2.4): the resolved configuration with the alignment written back, what the
@@ -370,6 +386,7 @@ void MetricJob::build_results(std::vector<ScoredMetric>& scored, std::optional<N
     r.frames_scored = static_cast<uint32_t>(r.frames.size());
     r.distorted_source_hash = dist_hash_;
     r.reference_source_hash = ref_hash_;  // empty without a reference
+    r.normalization_config = normalization_table(table_input(resolved, pipeline, m));
     for (const auto& d : diagnostics_) {
       r.diagnostics.emplace_back(std::make_unique<ovt::fb::DiagnosticT>(*d));
     }

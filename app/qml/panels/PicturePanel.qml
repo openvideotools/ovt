@@ -514,6 +514,8 @@ Rectangle {
             property bool spaceHeld: false
             property int mode: 0  // 0 none, 1 pan, 2 rectangle, 3 click (no drag yet)
             property point pressAt
+            // The pan when the left button went down, for takeBackOneFingerPan().
+            property point panAtPress
 
             anchors.fill: slotA
             acceptedButtons: Qt.LeftButton | Qt.MiddleButton | Qt.RightButton
@@ -523,8 +525,63 @@ Rectangle {
             cursorShape: mode === 1 ? Qt.ClosedHandCursor : (spaceHeld ? Qt.OpenHandCursor : Qt.CrossCursor)
             Accessible.role: Accessible.Graphic
             Accessible.name: qsTr("Picture")
+            // For the device run of test_desktop_idioms.py (logcat tag `qml`, debug builds only): the tap that gives
+            // the picture the keys, and where to tap. On Android the Qt view fills the screen (insets go to
+            // AndroidShell), so the rect in scene dp times the pixel ratio is the rect in screen pixels; the script
+            // taps its centre.
+            onActiveFocusChanged: if (activeFocus && Platform.isDebugBuild) console.log("OVT: idiom picture focused")
+            onWidthChanged: idiomRect.restart()
+            onHeightChanged: idiomRect.restart()
+            onVisibleChanged: idiomRect.restart()
+            Component.onCompleted: idiomRect.restart()
+
+            Connections {
+                target: panel
+
+                function onXChanged() { idiomRect.restart() }
+                function onYChanged() { idiomRect.restart() }
+            }
+            // Again whenever the app comes to the front (`am start` of a running app lays nothing out), so a line
+            // that an earlier `logcat -c` removed is written again.
+            Connections {
+                target: Qt.application
+
+                function onStateChanged() {
+                    if (Qt.application.state === Qt.ApplicationActive)
+                        idiomRect.restart()
+                }
+            }
+
+            Timer {
+                id: idiomRect
+
+                interval: 500
+                onTriggered: {
+                    if (Qt.platform.os !== "android" || !Platform.isDebugBuild || panel.monitor || !input.visible
+                            || input.width <= 0)
+                        return
+                    const r = input.mapToItem(null, 0, 0, input.width, input.height)
+                    const dpr = Screen.devicePixelRatio > 0 ? Screen.devicePixelRatio : 1
+                    console.log("OVT: idiom picture rect px=" + [r.x, r.y, r.width, r.height].map(function (v) {
+                        return Math.round(v * dpr)
+                    }).join(","))
+                }
+            }
 
             function toDevice(v) { return v * canvas.dpr }
+
+            // A second finger landed: the first finger's press is part of a pinch or a two-finger drag. The one-finger
+            // pan it started is undone, or the pinch keeps that shift and magnifies it, and the point under the
+            // centroid moves (§11.4.4 AT1, #1522). The zoom has not changed yet: the pinch starts after its threshold.
+            function takeBackOneFingerPan() {
+                if (mode === 1) {
+                    controller.endPan()
+                    controller.panBy((controller.panX - panAtPress.x) * controller.zoom,
+                                     (controller.panY - panAtPress.y) * controller.zoom)
+                }
+                if (mode === 1 || mode === 3)
+                    mode = 0
+            }
 
             onPressed: function (mouse) {
                 forceActiveFocus()
@@ -544,6 +601,7 @@ Rectangle {
                 } else if (mouse.button === Qt.LeftButton) {
                     // A left drag on an empty area pans; a click selects a block once FrameAnalysis overlays exist.
                     mode = 3
+                    panAtPress = Qt.point(controller.panX, controller.panY)
                 } else if (mouse.button === Qt.RightButton) {
                     mode = 0
                     panel.openContextMenu(mouse.x, mouse.y)  // §11.4.4: right-click = context menu
@@ -644,6 +702,7 @@ Rectangle {
             objectName: "pictureTouch"
             anchors.fill: slotA
             gesturesEnabled: controller.hasPicture
+            onMultiTouchChanged: if (multiTouch) input.takeBackOneFingerPan()
             onPinchZoom: function (factor, x, y) { controller.zoomAbout(controller.zoom * factor, input.toDevice(x), input.toDevice(y)) }
             onPinchPan: function (dx, dy) { controller.panBy(input.toDevice(dx), input.toDevice(dy)) }
             onLongPressed: function (x, y) { controller.toggleProbe(input.toDevice(x), input.toDevice(y)) }
@@ -673,20 +732,25 @@ Rectangle {
         objectName: "pictureContextMenu"
         property point pointer
 
-        // For the device record of test_desktop_idioms.py (logcat tag `qml`): which route opened the menu.
-        onOpened: console.log("OVT: idiom pictureContextMenu opened")
+        // Its entries are touch targets (28 dp on the Pixel Fold before, WI-A.453b).
+        // For the device record of test_desktop_idioms.py (logcat tag `qml`, debug builds only): which route opened
+        // the menu.
+        onOpened: if (Platform.isDebugBuild) console.log("OVT: idiom pictureContextMenu opened")
 
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuProbe"
             text: qsTr("Pin pixel probe here")
             onTriggered: controller.toggleProbe(contextMenu.pointer.x * canvas.dpr, contextMenu.pointer.y * canvas.dpr)
         }
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuFit"
             text: qsTr("Fit to window")
             onTriggered: controller.fitToView()
         }
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuActualSize"
             text: qsTr("Actual size (100 %)")
             onTriggered: controller.zoomTo(1)
@@ -695,6 +759,7 @@ Rectangle {
         // Block under the pointer: needs FrameAnalysis overlays (WI-2.436) to know what a block is.
         // §11.4.4 / §11.5.3 (rc63): "Details" is present but disabled until block hit-testing exists; long-press pins the probe.
         MenuItem {
+            implicitHeight: OvtStyle.hitHeight(this)
             objectName: "pictureMenuDetails"
             text: qsTr("Details")
             enabled: false

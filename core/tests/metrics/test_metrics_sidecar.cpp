@@ -436,6 +436,52 @@ TEST_CASE("sidecar: the child runs in its own process group with the restricted 
   CHECK(process_gone(pid));
 }
 
+// The manifest's cwd, through posix_spawn_file_actions_addchdir_np() where it exists and through the /bin/sh
+// trampoline of glibc < 2.29 (manylinux_2_28); the host process itself never changes directory.
+TEST_CASE("sidecar: the child starts in the manifest's cwd on both spawn paths", "[metrics][sidecar][fast]") {
+  const fs::path dir = fs::temp_directory_path() / ("ovt-sidecar-cwd " + std::to_string(::getpid()));  // a space
+  fs::create_directories(dir);
+  const fs::path before = fs::current_path();
+  for (const bool via_shell : {false, true}) {
+    CAPTURE(via_shell);
+    sc::Manifest m = fake("env");
+    m.cwd = dir.string();
+    sc::HostOptions opt;
+    opt.chdir_via_shell = via_shell;
+    auto host = sc::SidecarHost::start(m, opt);
+    REQUIRE(host);
+    CHECK(fs::equivalent(host.value()->descriptor().at("cwd").get<std::string>(), dir));
+    CHECK(host.value()->descriptor().at("pgid") == host.value()->pid());
+    host.value()->stop(/*graceful=*/true);
+    CHECK(fs::current_path() == before);
+
+    m.cwd = (dir / "missing").string();  // spawn error or child exit 127: VQ-SIDE-0004 either way
+    auto bad = sc::SidecarHost::start(m, opt);
+    REQUIRE_FALSE(bad);
+    CHECK(bad.message().find("VQ-SIDE-0004") != std::string::npos);
+    CHECK(bad.message().find("status 127") != std::string::npos);
+  }
+  // A relative cwd is relative to the host's directory on both paths, also when the manifest's env sets CDPATH: a
+  // cd through CDPATH would go elsewhere and print the directory onto the protocol stream.
+  const fs::path rel = "ovt-sidecar-cwd-rel-" + std::to_string(::getpid());
+  fs::create_directories(before / rel);
+  fs::create_directories(dir / rel);
+  for (const bool via_shell : {false, true}) {
+    CAPTURE(via_shell);
+    sc::Manifest m = fake("env");
+    m.cwd = rel.string();
+    m.env.emplace_back("CDPATH", dir.string());
+    sc::HostOptions opt;
+    opt.chdir_via_shell = via_shell;
+    auto host = sc::SidecarHost::start(m, opt);
+    REQUIRE(host);
+    CHECK(fs::equivalent(host.value()->descriptor().at("cwd").get<std::string>(), before / rel));
+    host.value()->stop(/*graceful=*/true);
+  }
+  fs::remove_all(before / rel);
+  fs::remove_all(dir);
+}
+
 // WI-4.304 acceptance test 1.
 TEST_CASE("sidecar: sidecar_fake.py's MSE equals psnr.mse_y on the Netflix pair",
           "[metrics][sidecar][golden][needs-corpus][fast]") {

@@ -84,6 +84,7 @@ class PlaybackHost {
   ovt_status open_table(const HostOptions& options, HostError* err);
   ovt_status restart_at(int rap, HostError* err);
   [[nodiscard]] bool leads_rap(uint32_t d, int rap) const noexcept;
+  [[nodiscard]] bool h264_idr(const ovt::fb::FrameInfo& f) const noexcept;
   ovt_status feed_next(HostError* err);
   ovt_status push_frame(uint32_t decode_index, HostError* err);
   ovt_status push_units(std::span<const uint32_t> units, uint32_t decode_index, HostError* err);

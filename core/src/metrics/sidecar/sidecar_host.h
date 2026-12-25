@@ -249,6 +249,7 @@ struct HostOptions {
   const char* const* environment = nullptr;    // the parent environment to filter; nullptr = this process's environ
   std::chrono::milliseconds term_grace{5000};  // SIGTERM → SIGKILL wait (§9.7.4: 5 s)
   std::chrono::milliseconds quit_grace{2000};  // "quit" → SIGTERM wait (§9.7.4: 2 s)
+  bool chdir_via_shell = false;  // enter the manifest's cwd through /bin/sh even where addchdir_np exists (tests)
 };
 
 class SidecarHost {

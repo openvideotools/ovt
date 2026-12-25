@@ -506,9 +506,17 @@ Result<void> SidecarHost::spawn() {
   ::posix_spawn_file_actions_addclosefrom_np(&fa, 3);  // no other host descriptor leaks into the child either
 #endif
 #endif
-  if (manifest_.cwd) {
+  // The child's working directory. posix_spawn_file_actions_addchdir_np() is glibc 2.29+ (macOS 10.15+); without it
+  // (manylinux_2_28 wheels) /bin/sh changes directory in the child and execs the sidecar, so the host process never
+  // calls chdir(), which would move every thread. A missing directory then fails the child with status 127.
+#if defined(OVT_HAVE_SPAWN_ADDCHDIR)
+  const bool via_shell = manifest_.cwd.has_value() && options_.chdir_via_shell;
+  if (manifest_.cwd && !via_shell) {
     ::posix_spawn_file_actions_addchdir_np(&fa, manifest_.cwd->c_str());
   }
+#else
+  const bool via_shell = manifest_.cwd.has_value();
+#endif
 #ifdef POSIX_SPAWN_CLOEXEC_DEFAULT
   constexpr int kCloexecDefault = POSIX_SPAWN_CLOEXEC_DEFAULT;  // macOS: no other host descriptor leaks into the child
 #else
@@ -532,18 +540,27 @@ Result<void> SidecarHost::spawn() {
   std::vector<char*> envp;
   std::vector<char*> argv;
   envp.reserve(env.size() + 1);
-  argv.reserve(manifest_.exec.size() + 1);
   for (std::string& s : env) {
     envp.push_back(s.data());
   }
   envp.push_back(nullptr);
   std::vector<std::string> args = manifest_.exec;
+  // sh -c '…' ovt-sidecar <cwd> <exec…>: $1 is the directory, "$@" after the shift the command. CDPATH is emptied
+  // for the cd alone, so a relative cwd means the same as with addchdir_np, and cd prints nothing onto stdout (the
+  // protocol stream). On this path a bare exec[0] is looked up in the child's PATH, where posix_spawnp uses the
+  // host's; the two differ only when the manifest's env sets PATH.
+  if (via_shell) {
+    args.insert(args.begin(), {"/bin/sh", "-c", R"(CDPATH= cd -- "$1" >/dev/null || exit 127; shift; exec "$@")",
+                               "ovt-sidecar", *manifest_.cwd});
+  }
+  argv.reserve(args.size() + 1);
   for (std::string& s : args) {
     argv.push_back(s.data());
   }
   argv.push_back(nullptr);
   pid_t pid = -1;
-  const int rc = ::posix_spawnp(&pid, argv[0], &fa, &attr, argv.data(), envp.data());
+  const int rc = via_shell ? ::posix_spawn(&pid, argv[0], &fa, &attr, argv.data(), envp.data())
+                           : ::posix_spawnp(&pid, argv[0], &fa, &attr, argv.data(), envp.data());
   ::posix_spawn_file_actions_destroy(&fa);
   ::posix_spawnattr_destroy(&attr);
   close_fd(sv[1]);

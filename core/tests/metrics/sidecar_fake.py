@@ -17,7 +17,7 @@ Speaks the protocol of §9.7.2-§9.7.3 with the standard library only. ``sidecar
   signal   writes to stderr and kills itself with SIGKILL on the first score
   grandkid forks a grandchild that sleeps, reports its pid in the descriptor, answers a score with non-JSON
   deaf     handshakes, then never reads its input again
-  env      reports its environment and process group in the descriptor, then behaves as mse
+  env      reports its environment, process group and working directory in the descriptor, then behaves as mse
 """
 
 import _posixshmem  # CPython 3.8+ shm_open; multiprocessing.shared_memory would unlink the host's objects
@@ -94,6 +94,7 @@ def main():
         descriptor["env"] = dict(os.environ)
         descriptor["pgid"] = os.getpgid(0)
         descriptor["pid"] = os.getpid()
+        descriptor["cwd"] = os.getcwd()
     if mode == "grandkid":
         kid = os.fork()
         if kid == 0:
