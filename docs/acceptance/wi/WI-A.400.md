@@ -9,11 +9,7 @@ the Mac Mini emulator for the Android half. Dates: 2026-11-29, refreshed onto ma
 Desktop, `app/tests/qml/tst_android_shell.qml`: `test_pictureSurfaceFollowsThePanel` (the report equals the picture
 area's `mapToItem(null)` × DPR and follows a resize), `test_splitterDragMovesThePictureSurface` (a mouse drag on the
 splitter narrows the area, the report follows each move), `test_popupOverThePictureHidesTheSibling` (visible 0 under
-a popup, 1 after it closes). Rerun on 2026-12-25 after the merge of main (the skips need Qt 6.7, Qt Graphs or
-libovt-render):
-
-`QT_QPA_PLATFORM=offscreen build/linux-x64-debug/app/tests/ovt_tests_app_qml`: all three PASS; totals 288 passed,
-0 failed, 13 skipped.
+a popup, 1 after it closes). `ovt_tests_app_qml` on 2026-12-25: all three PASS, 288 passed, 0 failed, 13 skipped.
 
 Emulator, `HdrSurfaceGeometryTest.surfaceFollowsThePanelOnEveryFrameDuringASplitterDrag`: 40 moves, one per frame. A
 Choreographer callback records each frame's reported area and laid-out `SurfaceView` bounds; every frame must match
@@ -30,7 +26,7 @@ init and hide/show; after every step acquired − released == held ≤ 1, and ze
 
 `build/linux-x64-debug/tests/android_hdr/ovt_tests_android_hdr`: all tests passed (112 assertions in 12 test cases).
 
-Emulator, under LeakCanary `DetectLeaksAfterTestSuccess` (test-only, Apache-2.0):
+Emulator (each test also runs the leak check below):
 `rotationKeepsExactlyOneWindowAndAReadySurface` (`UiAutomation.setRotation`: held == 1, acquired − released == 1,
 ready, bounds equal the report; held == 0 after finish) and `recreationReleasesThePreviousWindowAndInitialisesTheNewOne`
 (`ActivityScenario.recreate()`: old window released, new one taken, inits up, native visible; balanced after finish).
@@ -44,24 +40,22 @@ Command (Mac Mini; the CI emulator job runs the class too, `tools/android/instru
 ```console
 cd android && ./gradlew :app:connectedFossDebugAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.HdrSurfaceGeometryTest
-adb logcat -d -s OVT OVT_HDR | grep -E "hdr_surface|dataspace="
-adb logcat -d -s LeakCanary
+adb logcat -d -s OVT OVT_HDR | grep -E "hdr_surface|dataspace=|leak check"
 ```
 
 Mac Mini, API 36 arm64 AVD, `-gpu host`, 2560x1600 at density 320 (an x86_64 image is not accelerated there):
 
-- Runs 1 and 2 (ec45322, 10884fd): recreation passed. Rotation failed in run 1 (API 36 ignores
-  `requestedOrientation` on large screens), fixed with `UiAutomation.setRotation`. No injected drag moved the
-  splitter (#862), which led to the per-frame resize above.
+- Runs 1 and 2 (ec45322, 10884fd): rotation failed in run 1 (API 36 ignores `requestedOrientation` on large
+  screens; now `UiAutomation.setRotation`); no injected drag moved the splitter (#862).
 - Run 3 (ae3b3b3): all 3 PASS. The resize ran 1459 → 1455 → 1451 … with every frame matching; rotation
   1598x1110 → 902x1413. Files: `/mnt/project-files/wiA400-pr854-ae3b3b3-*`.
-- Run 4 (1c1d87d, 2026-12-25): all 3 PASS; the resize ran 1433 → … → 1293 (×537) with every frame matching.
-  Two earlier attempts failed only because the emulator still had `enable_freeform_support=1` and
-  `force_resizable_activities=1` from `tools/android/freeform_resize.sh`; reset both before this test.
-  File: `/mnt/project-files/wi-a400-result.md`.
+- Run 4 (1c1d87d, 2026-12-25; `/mnt/project-files/wi-a400-result.md`): all 3 PASS, every frame matching. Reset
+  `enable_freeform_support` and `force_resizable_activities` (left on by `freeform_resize.sh`) first.
 
-LeakCanary did not check runs 1 to 4 (still owed): `DetectLeaksAfterTestSuccess` asserts only on objects `AppWatcher`
-watches, and LeakCanary's installer is a provider of the test APK, so it starts in that APK's process (where it
-crashes: AGP leaves kotlin-stdlib out), never in the app process, which logged 0 `LeakCanary` lines. The test now
-installs `AppWatcher` in the app process and asserts it; the next run's `adb logcat -d -s LeakCanary` goes here.
-LeakCanary cannot see the native `ANativeWindow`; the reference counts above cover it.
+Leak check: owed. Runs 1 to 4 checked nothing: LeakCanary's watcher was never installed in the app process (its
+installer is a provider of the test APK), and at 41d1944 `AppWatcher.manualInstall` failed in all three tests
+(`Resources$NotFoundException`: LeakCanary's UI resources exist only in the test APK). Now LeakCanary's
+`ObjectWatcher` alone (`leakcanary-object-watcher`, Apache-2.0, test-only) runs in the app process, watches every
+destroyed Activity and its `HdrSurfaceView`, and after each test and a forced GC asserts that none is reachable
+(`OVT: leak check watched=… retained=…`). The same steps on the JVM report a deliberately held object as retained
+and a released one as not (scratch check, not committed). LeakCanary cannot see the native window; the counts do.

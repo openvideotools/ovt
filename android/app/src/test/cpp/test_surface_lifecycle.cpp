@@ -5,7 +5,7 @@
 // Host half of acceptance test 2: whatever order the SurfaceHolder callbacks arrive in (rotation keeps the Surface and
 // only resizes it; a recreation destroys it and creates a new one; a platform may hand over a new Surface without
 // destroying the old one), every reference ANativeWindow_fromSurface added is handed back exactly once and at most one
-// is held. The device half (LeakCanary, real ANativeWindow) is HdrSurfaceGeometryTest.
+// is held. The device half (leak check, real ANativeWindow) is HdrSurfaceGeometryTest.
 
 #include <array>
 #include <cstdint>

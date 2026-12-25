@@ -3,7 +3,6 @@
 
 package org.openvideotools.studio
 
-import android.app.Application
 import android.app.UiAutomation
 import android.graphics.Rect
 import android.os.SystemClock
@@ -13,17 +12,17 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ViewGroup
 import androidx.test.core.app.ActivityScenario
-import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleCallback
 import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
 import androidx.test.runner.lifecycle.Stage
-import leakcanary.AppWatcher
-import leakcanary.DetectLeaksAfterTestSuccess
+import leakcanary.GcTrigger
+import leakcanary.ObjectWatcher
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import kotlin.math.abs
@@ -33,28 +32,34 @@ import kotlin.math.abs
  * Picture panel's picture area, and its native window survives rotation and recreation without a leaked reference.
  * Run from `android/` with `./gradlew :app:connectedFossDebugAndroidTest
  * -Pandroid.testInstrumentationRunnerArguments.class=org.openvideotools.studio.HdrSurfaceGeometryTest` on the x86_64
- * API 36 tablet emulator (`-gpu host`). The record is docs/acceptance/wi/WI-A.400.md until the emulator CI (#487) runs it.
+ * API 36 tablet emulator (`-gpu host`); the CI emulator job runs it too. Record: docs/acceptance/wi/WI-A.400.md.
  *
- * LeakCanary's [DetectLeaksAfterTestSuccess] fails a passing test when an Activity or View it watched (the replaced
- * MainActivity, its HdrSurfaceView) is still reachable after the test; the native side's own window counts
- * ([SurfaceStats]) cover the ANativeWindow references that LeakCanary cannot see.
+ * AT2 "LeakCanary clean": LeakCanary's [ObjectWatcher] runs in the app process the tests run in and watches every
+ * destroyed Activity and its HdrSurfaceView; after each test a forced GC must leave none of them reachable. (LeakCanary's
+ * full install needs resources that only the test APK has.) The native window counts ([SurfaceStats]) cover the
+ * ANativeWindow references, which LeakCanary cannot see.
  */
 @RunWith(AndroidJUnit4::class)
 class HdrSurfaceGeometryTest {
-    @get:Rule
-    val leaks = DetectLeaksAfterTestSuccess()
-
-    // LeakCanary's auto-installer is a content provider of the test APK, so it starts in the test APK's own process and
-    // never in the app process the tests run in: without this the rule checks a watcher that watches nothing.
-    @Before
-    fun watchTheAppProcess() {
-        InstrumentationRegistry.getInstrumentation().runOnMainSync {
-            if (!AppWatcher.isInstalled) {
-                AppWatcher.manualInstall(ApplicationProvider.getApplicationContext<Application>())
+    private val watcher = ObjectWatcher(clock = { SystemClock.uptimeMillis() }, checkRetainedExecutor = { it.run() })
+    private val watchDestroyed =
+        ActivityLifecycleCallback { activity, stage ->
+            if (stage == Stage.DESTROYED) {
+                watcher.expectWeaklyReachable(activity, "destroyed ${activity.javaClass.simpleName}")
+                val view = (activity as? MainActivity)?.let { runCatching { it.hdrSurfaceView }.getOrNull() }
+                view?.let { watcher.expectWeaklyReachable(it, "its HdrSurfaceView") }
             }
         }
-        assertTrue("LeakCanary watches the app process", AppWatcher.isInstalled)
-        Log.i("OVT", "OVT: LeakCanary AppWatcher installed in the app process")
+
+    @Before
+    fun watchDestroyedActivities() = ActivityLifecycleMonitorRegistry.getInstance().addLifecycleCallback(watchDestroyed)
+
+    @After
+    fun noDestroyedActivityIsRetained() {
+        ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(watchDestroyed)
+        repeat(GC_ROUNDS) { if (watcher.retainedObjectCount > 0) GcTrigger.Default.runGc() }
+        Log.i("OVT", "OVT: leak check watched=${watcher.hasWatchedObjects} retained=${watcher.retainedObjectCount}")
+        assertEquals("still reachable after GC: ${watcher.retainedObjects}", 0, watcher.retainedObjectCount)
     }
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
@@ -397,6 +402,7 @@ class HdrSurfaceGeometryTest {
 
     private companion object {
         const val TIMEOUT_MS = 10_000L
+        const val GC_ROUNDS = 5 // LeakCanary's own retry count before it calls an object retained
         const val SHELL_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
         const val POLL_MS = 20L
         const val SETTLE_MS = 500L
