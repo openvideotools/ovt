@@ -144,7 +144,7 @@ Dialog {
     Component {
         id: intEditor
 
-        SpinBox {
+        OvtSpinBox {
             objectName: "pref_" + setting.group + "_" + setting.key
             from: setting.min
             to: setting.max

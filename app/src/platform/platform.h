@@ -23,6 +23,9 @@ class Platform : public QObject {
   Q_PROPERTY(bool isAndroid READ isAndroid CONSTANT)
   Q_PROPERTY(bool isMacOS READ isMacOS CONSTANT)
   Q_PROPERTY(bool isLinux READ isLinux CONSTANT)
+  // A debug build: a debuggable APK on Android (its native code is RelWithDebInfo, so NDEBUG cannot tell), a build
+  // without NDEBUG elsewhere. The device test markers ("OVT: idiom …", test_desktop_idioms.py) are written only then.
+  Q_PROPERTY(bool isDebugBuild READ isDebugBuild CONSTANT)
   // Touch devices have no hover (§11.4.4); on Android a mouse or stylus (InputDevice sources) turns it on (§11.5.3).
   Q_PROPERTY(bool hasHover READ hasHover NOTIFY hasHoverChanged)
   // Width of the window in dp (Configuration.screenWidthDp on Android, §11.5.2): the input of the breakpoint table.
@@ -46,6 +49,7 @@ class Platform : public QObject {
   static bool isAndroid();
   static bool isMacOS();
   static bool isLinux();
+  static bool isDebugBuild();
   [[nodiscard]] bool hasHover() const { return has_hover_; }
   [[nodiscard]] double widthDp() const { return width_dp_; }
   [[nodiscard]] QString windowingMode() const { return windowing_mode_; }
