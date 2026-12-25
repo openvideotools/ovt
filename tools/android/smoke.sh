@@ -56,6 +56,20 @@ done
 [ -n "$out" ] || { echo "smoke: --out <dir> is required" >&2; exit 2; }
 mkdir -p "$out"
 
+# The emulator's adb transport can drop out for a moment ("adb: device offline"), seen once on main right after the
+# deliberate hang of step 2c, which `set -e` turned into an exit 1 with no message. Waits up to 60 s for the device
+# to answer; the check itself is unchanged, and a device that stays offline fails with its own message, not as a
+# verdict on #1386.
+adb_ready() {
+  local i
+  for i in $(seq 1 30); do
+    if adb shell true > /dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  adb devices || true
+  return 1
+}
+
 fail() {
   echo "::error::smoke: $*"
   excerpt | tee "$out/excerpt.txt"
@@ -292,6 +306,7 @@ echo "found \"$APP_TEXT\""
 # hang, with it the UI must come up. Waits for log lines, never for a fixed time when it passes.
 echo "== 2c. dropped first Qt surface (#1386)"
 dropped_start() { # $1: extra --ez arguments; leaves this start's log in $out/dropped.txt
+  adb_ready || fail "2c: the emulator's adb went offline and stayed offline for 60 s (not a #1386 result)"
   adb shell am force-stop "$PKG"
   adb logcat -c
   # shellcheck disable=SC2086 # $1 is a fixed list of --ez options

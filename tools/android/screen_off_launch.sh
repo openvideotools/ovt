@@ -40,9 +40,23 @@ done
 [ -n "$out" ] || { echo "usage: screen_off_launch.sh --out <dir> [--delays \"ms ...\"] [--nofix-delays \"ms ...\"]" >&2; exit 2; }
 mkdir -p "$out"
 
+# The emulator's adb transport can drop out for a moment ("adb: device offline"; seen once on main, which `set -e`
+# turned into a silent exit 1). Waits up to 60 s for the device to answer before a run starts; the checks are unchanged
+# and a device that stays offline fails with its own message.
+adb_ready() {
+  local i
+  for i in $(seq 1 30); do
+    if adb shell true > /dev/null 2>&1; then return 0; fi
+    sleep 2
+  done
+  adb devices || true
+  return 1
+}
+
 failures=0
 n=0
 nofix_bugs=0
+nofix_condition=0
 nofix_runs=0
 repairs=0
 fix_runs=0
@@ -56,6 +70,7 @@ run_one() {
   local tag="$n-$label-$d"
   local log="$out/screenoff-$tag.logcat.txt"
   echo "== screen off $d ms after the start ($label)"
+  adb_ready || { echo "FAIL: adb stayed offline for 60 s (the emulator dropped out; not a result)" >&2; exit 1; }
   adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard || true
   adb shell am force-stop "$PKG"
@@ -97,7 +112,9 @@ run_one() {
   local stops reexposed
   stops="$(grep -c 'OVT: diag onStop' "$log" || true)"
   reexposed="$(grep -c 'never exposed; hiding and showing it once' "$log" || true)"
-  echo "onStop lines=$stops, child window re-exposed=$reexposed, Qt surface views=$textures"
+  would="$(grep -c 'repair off, so it stays that way' "$log" || true)"
+  echo "onStop lines=$stops, child window re-exposed=$reexposed, would have been repaired=$would, Qt surface views=$textures"
+  if [ "$label" = nofix ] && [ "$would" -gt 0 ]; then nofix_condition=$((nofix_condition + 1)); fi
   if [ "$label" = fix ]; then repairs=$((repairs + reexposed)); fi
 
   if [ -n "$bad" ]; then
@@ -122,9 +139,9 @@ for d in $delays; do run_one "$d" fix; done
 for d in $nofix_delays; do run_one "$d" nofix --ez ovt_no_expose_fix true; done
 
 echo "screen off: the repair fired $repairs times in $fix_runs runs with it on"
-echo "screen off: the bug (no Qt surface view) showed in $nofix_bugs of $nofix_runs runs with the repair off"
-if [ "$nofix_bugs" = 0 ]; then
-  echo "::warning::screen_off_launch.sh: the bug did not show with the repair off, so this run says nothing about the repair (the emulator may not reproduce it)"
+echo "screen off: with the repair off, the bug's condition (a child window never exposed) occurred in $nofix_condition of $nofix_runs runs, and no Qt surface view showed in $nofix_bugs"
+if [ "$nofix_condition" = 0 ]; then
+  echo "::warning::screen_off_launch.sh: the bug's condition did not occur with the repair off, so this run says nothing about the repair (the emulator may not reproduce it)"
 fi
 [ "$failures" = 0 ] || { echo "screen off: $failures run(s) with the repair on failed" >&2; exit 1; }
 echo "screen off: all runs with the repair on ok"
