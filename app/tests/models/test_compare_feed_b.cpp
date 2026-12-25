@@ -586,6 +586,12 @@ void both_decoders_round(int round) {
   StreamSession* session = f.sessions->session(f.a);
   REQUIRE(session->decoder() != nullptr);
   REQUIRE(session->second_decoder() != nullptr);
+  // The fixture's compare feed has its own job decoding B's first frame on the second decoder (B is A's own file here):
+  // a decoder is used by one thread at a time (FR-API-005), so unbind the feed and let that job finish before this
+  // case drives both decoders itself. Without it the case raced with the feed: decoder 2 sometimes returned no picture.
+  f.feed.set_compare(nullptr);
+  REQUIRE(spin_until([&] { return f.jobs.activeCount() == 0; }, 20s));
+  QCoreApplication::processEvents();
   const int frames = std::min(session->indexModel()->frame_count(), 20);
   std::vector<Visible> first(static_cast<std::size_t>(frames));
   std::vector<Visible> second(static_cast<std::size_t>(frames));
