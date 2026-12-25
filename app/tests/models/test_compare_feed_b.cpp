@@ -541,10 +541,47 @@ TEST_CASE("Compare B feed: playing past B's end leaves slot B empty even with a 
   f.playback.pause();
 }
 
+namespace {
+// One pass over frames 0..frames-1 (forwards or backwards) with `decoder`; a decode that fails says why.
+void decode_pass(FrameDecoder* decoder, std::vector<Visible>& out, bool backwards, int& hw_pictures) {
+  const int frames = static_cast<int>(out.size());
+  const auto* core_decoder = dynamic_cast<const CoreFrameDecoder*>(decoder);
+  for (int i = 0; i < frames; ++i) {
+    const int display = backwards ? frames - 1 - i : i;
+    std::shared_ptr<PictureFrame> picture;
+    QString error;
+    const ovt_status status = decoder->decode(display, picture, error);
+    if (status != OVT_OK || picture == nullptr) {
+      std::printf("both-decoders: %s decode of frame %d failed (status %d): %s\n",
+                  backwards ? "decoder 2" : "decoder 1", display, static_cast<int>(status), qPrintable(error));
+      continue;
+    }
+    out[static_cast<std::size_t>(display)] = visible(*picture);
+    hw_pictures += core_decoder != nullptr && core_decoder->last_hw_decoded() == 1 ? 1 : 0;
+  }
+}
+
+// What differs between decoder 1's frame `i` and decoder 2's, and which frame of decoder 2 it equals.
+void report_pair(int i, const std::vector<Visible>& first, const std::vector<Visible>& second,
+                 const std::array<int, 2>& hw_pictures) {
+  const auto at = static_cast<std::size_t>(i);
+  std::printf(
+      "both-decoders: frame %d, decoder 1 forwards vs decoder 2 backwards (%d / %d pictures from hardware): %s\n", i,
+      hw_pictures[0], hw_pictures[1], diff(first[at], second[at]).c_str());
+  for (std::size_t j = 0; j < second.size(); ++j) {
+    if (second[j].planes[0] == first[at].planes[0]) {
+      std::printf("both-decoders: frame %d of decoder 1 equals frame %zu of decoder 2\n", i, j);
+    }
+  }
+}
+}  // namespace
+
+namespace {
 // FR-API-005 / chapter 12 §12.3.1 rule 4: the two decoders of one stream are two handles, each used by one thread at
 // a time, and decoding reads the stream's immutable index and RAP table only. Two jobs decode the same stream at once;
 // a debug build's misuse assertion (and TSan where the app models run under it) catches a violation.
-TEST_CASE("Compare B feed: both decoders of one stream decode at the same time", "[fast][gui][compare][open]") {
+void both_decoders_round(int round) {
+  CAPTURE(round);
   TwoFiles f(coreStreamApi(), false);
   StreamSession* session = f.sessions->session(f.a);
   REQUIRE(session->decoder() != nullptr);
@@ -553,25 +590,8 @@ TEST_CASE("Compare B feed: both decoders of one stream decode at the same time",
   std::vector<Visible> first(static_cast<std::size_t>(frames));
   std::vector<Visible> second(static_cast<std::size_t>(frames));
   std::array<int, 2> hw_pictures{};  // pictures each decoder really decoded in hardware
-  const auto run = [&](FrameDecoder* decoder, std::vector<Visible>& out, bool backwards, int& hw) {
-    for (int i = 0; i < frames; ++i) {
-      const int display = backwards ? frames - 1 - i : i;
-      std::shared_ptr<PictureFrame> picture;
-      QString error;
-      const ovt_status status = decoder->decode(display, picture, error);
-      if (status != OVT_OK || picture == nullptr) {
-        std::printf("both-decoders: %s decode of frame %d failed (status %d): %s\n",
-                    backwards ? "decoder 2" : "decoder 1", display, static_cast<int>(status), qPrintable(error));
-      }
-      if (status == OVT_OK && picture != nullptr) {
-        out[static_cast<std::size_t>(display)] = visible(*picture);
-        const auto* core_decoder = dynamic_cast<const CoreFrameDecoder*>(decoder);
-        hw += core_decoder != nullptr && core_decoder->last_hw_decoded() == 1 ? 1 : 0;
-      }
-    }
-  };
-  std::thread a([&] { run(session->decoder(), first, false, hw_pictures[0]); });
-  std::thread b([&] { run(session->second_decoder(), second, true, hw_pictures[1]); });  // the two never agree on order
+  std::thread a([&] { decode_pass(session->decoder(), first, false, hw_pictures[0]); });
+  std::thread b([&] { decode_pass(session->second_decoder(), second, true, hw_pictures[1]); });  // the order differs
   a.join();
   b.join();
   for (int i = 0; i < frames; ++i) {
@@ -582,15 +602,16 @@ TEST_CASE("Compare B feed: both decoders of one stream decode at the same time",
     const bool same = first[at].raw_luma == second[at].raw_luma;
     CHECK(same);
     if (!same) {
-      std::printf(
-          "both-decoders: frame %d, decoder 1 forwards vs decoder 2 backwards (%d / %d pictures from hardware): %s\n",
-          i, hw_pictures[0], hw_pictures[1], diff(first[at], second[at]).c_str());
-      for (int j = 0; j < frames; ++j) {
-        if (second[static_cast<std::size_t>(j)].planes[0] == first[at].planes[0]) {
-          std::printf("both-decoders: frame %d of decoder 1 equals frame %d of decoder 2\n", i, j);
-        }
-      }
+      report_pair(i, first, second, hw_pictures);
     }
+  }
+}
+}  // namespace
+
+TEST_CASE("Compare B feed: both decoders of one stream decode at the same time", "[fast][gui][compare][open]") {
+  // Many rounds, each with freshly opened decoders: a start-up race shows in a few of them, not in every run.
+  for (int round = 0; round < 20; ++round) {
+    both_decoders_round(round);
   }
 }
 
