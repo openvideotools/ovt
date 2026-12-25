@@ -21,7 +21,8 @@ import java.io.File
  * Emulator test of #1624: the APK bundles the AV1 analysis plugin `libovt_plugin_aom.so`, which the installer
  * extracts to the app's `nativeLibraryDir` (chapter 13 §13.4.6 item 1a), the plugin registry loads it from there
  * once [PluginStore] has passed that directory on, and analysing an AV1 clip through the C API gives block data,
- * which is what the Picture panel's block overlays and the Analyse menu need.
+ * which is what the Picture panel's block overlays and the Analyse menu need. libaom's licence and patent texts are in
+ * the app's assets (`licenses/libaom/`).
  *
  * The clip is `core/tests/data/container_stream/av1.mp4` (64x48, 8 frames), put into the test APK's assets by
  * android/app/build.gradle.kts. Run in CI by tools/android/instrumented.sh (android-emulator-smoke, x86_64);
@@ -54,6 +55,18 @@ class AnalysisPluginTest {
         val json = OvtNative.analysisProbe(session, 0, decodeIndex)
         assertTrue("analysisProbe returned null", json != null)
         return JSONObject(json!!)
+    }
+
+    // libaom's licence and patent texts ship with the plugin (third_party/libaom.cmake LICENSE_FILES).
+    @Test
+    fun libaomNoticesAreInTheAppAssets() {
+        val assets = context.assets
+        val files = assets.list("licenses/libaom")?.toSet() ?: emptySet()
+        assertEquals(setOf("LICENSE", "PATENTS", "x86inc-ISC.txt"), files)
+        val patents = assets.open("licenses/libaom/PATENTS").bufferedReader().use { it.readLine() }
+        assertEquals("Alliance for Open Media Patent License 1.0", patents?.trim())
+        val license = assets.open("licenses/libaom/LICENSE").bufferedReader().use { it.readText() }
+        assertTrue("libaom LICENSE is not the BSD-2-Clause text", license.contains("Redistribution and use in source and binary forms"))
     }
 
     @Test

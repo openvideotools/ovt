@@ -157,6 +157,15 @@ android {
         }
     }
 
+    // #1624: notices the native build writes for the app's assets (licenses/libaom/: libaom's LICENSE, PATENTS and the
+    // x86inc ISC text; android/app/src/main/cpp/CMakeLists.txt). QtBuildTask, which every variant's preBuild waits
+    // for, produces them, in the build tree of the first ABI (the top of qt_generated/<repository dir name>).
+    sourceSets {
+        getByName("main") {
+            assets.srcDir(layout.buildDirectory.dir("qt_generated/${ovtRoot.name}/android_assets"))
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

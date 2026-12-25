@@ -22,7 +22,44 @@ ovt_set_license(ovt_jni "GPL-3.0-or-later")
 # would leave it out: list it like the JNI library and build it before the AAR. plugins/ is configured before app/
 # (root CMakeLists.txt), so the target exists here when OVT_BUILD_PLUGIN_AOM is on (android/app/build.gradle.kts).
 # The FFmpeg and libde265 analysis plugins never go here: they are codec-pack only (§13.4.6 item 3).
+#
+# libaom's licence and patent texts travel with it (BSD-2-Clause and the x86inc ISC text require the notice in a binary
+# distribution's documentation; the AOM PATENTS file stays with the code): the LICENSE_FILES that
+# third_party/libaom.cmake declares are copied to ${CMAKE_BINARY_DIR}/android_assets/licenses/libaom/, which
+# android/app/build.gradle.kts adds to the app's assets (assets/licenses/libaom/ in the APK). Relative names are in the
+# pinned archive, absolute ones in this repository (as cmake/OvtNotices.cmake stages them). The full notices file and
+# the About screen are WI-0.056.
 if(TARGET ovt_plugin_aom)
   set_property(TARGET ovt_studio APPEND PROPERTY QT_ANDROID_EXTRA_LIBS "$<TARGET_FILE:ovt_plugin_aom>")
   add_dependencies(ovt_studio ovt_plugin_aom)
+
+  get_property(_ovt_aom_licence_files GLOBAL PROPERTY OVT_TP_LICENSE_FILES_tp_libaom)
+  if(NOT TARGET tp_libaom OR NOT _ovt_aom_licence_files)
+    message(FATAL_ERROR "android/app/src/main/cpp: ovt_plugin_aom without the libaom licence files of "
+                        "third_party/libaom.cmake; the APK must not carry libaom without them (#1624).")
+  endif()
+  externalproject_get_property(tp_libaom SOURCE_DIR)
+  set(_ovt_aom_licence_dir "${CMAKE_BINARY_DIR}/android_assets/licenses/libaom")
+  set(_ovt_aom_licence_copy "")
+  foreach(_f IN LISTS _ovt_aom_licence_files)
+    if(IS_ABSOLUTE "${_f}")
+      set(_src "${_f}")
+    else()
+      set(_src "${SOURCE_DIR}/${_f}")
+    endif()
+    get_filename_component(_name "${_f}" NAME)
+    list(APPEND _ovt_aom_licence_copy COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_src}"
+         "${_ovt_aom_licence_dir}/${_name}")
+  endforeach()
+  add_custom_target(
+    ovt_android_aom_notices COMMAND "${CMAKE_COMMAND}" -E make_directory "${_ovt_aom_licence_dir}"
+                                    ${_ovt_aom_licence_copy}
+    COMMENT "Copying libaom's licence and patent texts into the Android assets" VERBATIM)
+  add_dependencies(ovt_android_aom_notices tp_libaom)
+  add_dependencies(ovt_studio ovt_android_aom_notices)
+  unset(_ovt_aom_licence_files)
+  unset(_ovt_aom_licence_dir)
+  unset(_ovt_aom_licence_copy)
+  unset(_src)
+  unset(_name)
 endif()
