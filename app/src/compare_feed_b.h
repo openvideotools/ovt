@@ -88,6 +88,8 @@ class CompareFeedB : public QObject {
 
  private:
   void refresh();
+  void release();
+  void request_pair(int want);
   void on_picture(const std::shared_ptr<const PictureFrame>& frame);
   void on_feed_state();
   void put(std::shared_ptr<const PictureFrame> frame, int display_index);

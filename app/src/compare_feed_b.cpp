@@ -99,6 +99,36 @@ bool CompareFeedB::serves_file() const {
          !compare_->b_shares_a() && sessions_ != nullptr;
 }
 
+// B is no longer a file this feed serves (it went away or became a memory snapshot): the feed lets go of the slot.
+void CompareFeedB::release() {
+  if (file_.isEmpty()) {
+    return;
+  }
+  file_.clear();
+  feed_->set_sessions(nullptr);
+  feed_->set_file_id(QString());
+  wanted_ = -1;
+  held_ = -1;
+  decoding_ = -1;
+  error_.clear();
+}
+
+// B's frame `want` is not in the slot: empty it (never shown as if it were the pair's) and ask for it.
+void CompareFeedB::request_pair(int want) {
+  put(nullptr, -1);
+  if (playback_ != nullptr && playback_->playing()) {
+    decoding_ = -1;  // SPEC-ASSUMPTION(#1493): no B request while playing; the stop requests the exact frame
+    wanted_ = -1;
+  } else if (want != wanted_ || (!feed_->loading() && error_.isEmpty())) {
+    wanted_ = want;
+    error_.clear();
+    decoding_ = want;
+    feed_->request(-1, want);
+  } else {
+    decoding_ = error_.isEmpty() ? want : -1;
+  }
+}
+
 void CompareFeedB::refresh() {
   if (in_refresh_) {
     return;
@@ -107,17 +137,7 @@ void CompareFeedB::refresh() {
   const int old_held = held_;
   const int old_decoding = decoding_;
   if (!serves_file()) {
-    if (!file_.isEmpty()) {  // B went away or became a memory snapshot: the feed lets go of the slot
-      file_.clear();
-      feed_->set_sessions(nullptr);
-      feed_->set_file_id(QString());
-      wanted_ = -1;
-      held_ = -1;
-      decoding_ = -1;
-      if (!error_.isEmpty()) {
-        error_.clear();
-      }
-    }
+    release();
   } else {
     const QString file = compare_->b_file_id();
     if (file != file_) {
@@ -134,18 +154,7 @@ void CompareFeedB::refresh() {
       decoding_ = -1;
       wanted_ = -1;
     } else if (want != held_) {
-      put(nullptr, -1);  // not B's frame of the pair: never shown as if it were
-      if (playback_ != nullptr && playback_->playing()) {
-        decoding_ = -1;  // SPEC-ASSUMPTION(#1493): no B request while playing; the stop requests the exact frame
-        wanted_ = -1;
-      } else if (want != wanted_ || (!feed_->loading() && error_.isEmpty())) {
-        wanted_ = want;
-        error_.clear();
-        decoding_ = want;
-        feed_->request(-1, want);
-      } else {
-        decoding_ = error_.isEmpty() ? want : -1;
-      }
+      request_pair(want);
     } else {
       decoding_ = -1;
     }
@@ -188,7 +197,7 @@ void CompareFeedB::put(std::shared_ptr<const PictureFrame> frame, int display_in
   const bool changed = held_ != display_index;
   held_ = display_index;
   if (slot_) {
-    slot_(frame);
+    slot_(std::move(frame));
   }
 #ifdef OVT_HAVE_PICTURE_HOST
   else if (auto* picture_host = qobject_cast<PictureHost*>(host_); picture_host != nullptr) {
