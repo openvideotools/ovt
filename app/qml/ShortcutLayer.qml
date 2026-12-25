@@ -5,7 +5,8 @@
 // bound to the keys the user has now (keymap.json). A key press calls `actions.trigger(id)` with the menu id (the
 // action id without "action."), exactly once; the Actions object decides whether the action does anything yet.
 // Single-letter shortcuts never fire while a text field has focus (the field takes the key first, Qt's
-// ShortcutOverride) and nothing fires while a modal dialog is open (`blocked`).
+// ShortcutOverride), nothing fires while a modal dialog is open (`blocked`), and the shortcut of an action that
+// `actions.isEnabled()` reports as disabled is switched off, so its key reaches the focused item.
 
 import QtQuick
 import OvtStudio
@@ -19,14 +20,40 @@ Item {
 
     visible: false
 
+    // Play/Pause on a bare Space (WI-1.470, #1419): Space is also the Picture panel's pan modifier, so it is no Shortcut
+    // but a tap on release (SpaceTapFilter); a Play/Pause bound to any other key is an ordinary Shortcut below.
+    readonly property string playPauseId: "action.navigate.playPause"
+    // Reads the keymap revision so that a rebind re-evaluates it. (Why a plain `(Keymap.revision, boundToSpace())` stayed
+    // stale on CI once is not known: #1459, #1488.)
+    readonly property bool spaceTap: Keymap.revision >= 0 && boundToSpace()
+
+    function boundToSpace() {
+        return Keymap.keys(playPauseId).indexOf("Space") >= 0
+    }
+
+    SpaceTapFilter {
+        window: layer.Window.window
+        active: !layer.blocked && layer.spaceTap && (typeof layer.actions.isEnabled !== "function"
+                                                     || layer.actions.isEnabled("navigate.playPause"))
+        onTapped: {
+            if (layer.boundToSpace())  // asked again: the key may have been rebound since `active` was set
+                layer.actions.trigger("navigate.playPause")
+        }
+    }
+
     Instantiator {
         model: Keymap.windowActionIds
 
         delegate: Shortcut {
             required property string modelData
 
-            sequences: (Keymap.revision, Keymap.keys(modelData))
-            enabled: !layer.blocked
+            sequences: (Keymap.revision, Keymap.keys(modelData).filter(
+                            key => modelData !== layer.playPauseId || key !== "Space"))
+            // A disabled action's key stays free for the item that has the focus (the arrows for the Timeline until the
+            // step actions existed, WI-1.469). The
+            // recorder of the tests has no isEnabled(): every action counts as enabled there.
+            enabled: !layer.blocked && (typeof layer.actions.isEnabled !== "function" || layer.actions.isEnabled(
+                                            modelData.substring("action.".length)))
             context: Qt.WindowShortcut
             onActivated: layer.actions.trigger(modelData.substring("action.".length))
         }

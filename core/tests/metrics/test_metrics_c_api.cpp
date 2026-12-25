@@ -54,7 +54,7 @@ TEST_CASE("ovt_metrics_list_descriptors contains the example plugin", "[metrics]
   REQUIRE(buf.size > 0);
   // NOLINTNEXTLINE(cppcoreguidelines-pro-bounds-pointer-arithmetic): the documented terminator
   CHECK(buf.data[buf.size] == 0);
-  const std::string text(reinterpret_cast<const char*>(buf.data), buf.size);  // NOLINT
+  const std::string text(reinterpret_cast<const char*>(buf.data), buf.size);
   const auto doc = nlohmann::json::parse(text);
   REQUIRE(doc.is_array());
   bool found = false;
@@ -99,7 +99,7 @@ TEST_CASE("ovt_metrics_job_* runs the skeleton job and returns an OVTR report", 
 
   ovt_Buffer alignment{};
   REQUIRE(ovt_metrics_job_alignment(job, &alignment) == OVT_OK);
-  const auto a = nlohmann::json::parse(reinterpret_cast<const char*>(alignment.data));  // NOLINT
+  const auto a = nlohmann::json::parse(reinterpret_cast<const char*>(alignment.data));
   CHECK(a.at("offset_frames") == 0);
   CHECK(a.at("status") == "fixed");
   ovt_buffer_free(&alignment);
@@ -117,10 +117,10 @@ TEST_CASE("ovt_metrics_job_create rejects bad specs and run reports probing fail
   CHECK(job == nullptr);
   CHECK(ovt_metrics_job_create(R"({"distorted":["a","b"]})", nullptr, nullptr, &job) == OVT_E_UNSUPPORTED);
 
-  SECTION("a metric that would be scored is OVT_E_UNSUPPORTED in the skeleton") {
+  SECTION("a metric job whose inputs do not exist fails in Probing (WI-3.321 opens them there)") {
     REQUIRE(ovt_metrics_job_create(R"({"reference":"r","distorted":"d","metrics":["example"]})", nullptr, nullptr,
                                    &job) == OVT_OK);
-    CHECK(ovt_metrics_job_run(job, nullptr) == OVT_E_UNSUPPORTED);
+    CHECK(ovt_metrics_job_run(job, nullptr) == OVT_E_IO);
     ovt_metrics_job_release(job);
   }
   SECTION("an unknown metric id fails in Probing") {

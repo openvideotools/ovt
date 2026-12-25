@@ -43,6 +43,7 @@
 #include "app.h"
 #include "container/diagnostics.h"
 #include "container/hex_dump.h"
+#include "input_open.h"
 #include "output/csv_writer.h"
 #include "output/fb_json.h"
 #include "output/fb_writer.h"
@@ -591,6 +592,11 @@ int first_video(const Probe& p) {
 ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Diagnostic>& diags) {
   for (int i = 0; i < ovt_container_track_count(p.c); ++i) {
     ovt_Buffer b{nullptr, 0};
+    if (p.format == "ebml") {  // Matroska: sample_count is 0 until the SampleTable is built (#1358)
+      ovt_Buffer table{nullptr, 0};
+      static_cast<void>(ovt_container_sample_table(p.c, i, 0, 0, &table));
+      static_cast<void>(take(table));
+    }
     if (ovt_container_track_info(p.c, i, &b) == OVT_OK) {
       p.tracks.push_back(take(b));
     }
@@ -1219,6 +1225,14 @@ void find(const ProbeArgs& a, Probe& p, ProbeOutcome& o) {
 }
 
 ExitCode open_failure(ovt_status st, const std::string& path, std::vector<Diagnostic>& diags) {
+  if (auto raw = raw_open_diagnostic()) {  // CNT-RAW-0002: the candidate geometries (FR-CLI-012)
+    diags.push_back(std::move(*raw));
+    // §12.1.5: exit 4 with --raw-candidates; otherwise OVT_E_INVALID_ARG's exit 2 (§8.6.6 step 5).
+    return input_options().raw_candidates ? ExitCode::Unsupported : ExitCode::Usage;
+  }
+  if (auto format = format_open_diagnostic()) {  // CNT-OBU-0001: why the bytes are no readable format (#1484)
+    diags.push_back(std::move(*format));
+  }
   const std::string reason = st == OVT_E_IO            ? "cannot be read"
                              : st == OVT_E_UNSUPPORTED ? "format not recognised"
                              : st == OVT_E_CORRUPT     ? "is corrupt"
@@ -1341,7 +1355,7 @@ ProbeOutcome run_probe(const ProbeArgs& a, const Globals& g, std::FILE* out, std
   }
   const std::unique_ptr<ovt_File, FileClose> file(file_raw);
   ovt_Container* c_raw = nullptr;
-  if (const ovt_status st = ovt_container_open(file.get(), &c_raw); st != OVT_OK) {
+  if (const ovt_status st = open_container(file.get(), &c_raw); st != OVT_OK) {
     o.code = open_failure(st, a.file, o.diagnostics);
     return o;
   }

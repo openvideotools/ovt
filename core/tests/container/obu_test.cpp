@@ -172,6 +172,17 @@ TEST_CASE("obu_detect: both framings parse, the first-byte rule decides", "[cont
   CHECK(r.framing == ObuFraming::AnnexB);  // byte 0 is not 0x12
   const Bytes plain = section5_stream(3);
   CHECK_FALSE(obu_detect(plain, plain.size()).both_framings);
+  // WI-1.224e: the overload with a sink reports the choice once as CNT-OBU-0002 (Info, offset 0), and nothing for a
+  // stream only one framing parses.
+  std::vector<Finding> found;
+  const FindingSink sink = [&](const Finding& f) { found.push_back(f); };
+  CHECK(obu_detect(d, d.size(), sink).framing == ObuFraming::AnnexB);
+  REQUIRE(found.size() == 1);
+  CHECK(found[0].code == DiagCode::CNT_OBU_0002);
+  CHECK(found[0].file_offset == 0);
+  found.clear();
+  CHECK(obu_detect(plain, plain.size(), sink).framing == ObuFraming::Section5);
+  CHECK(found.empty());
 }
 
 TEST_CASE("section 5 walk: one temporal unit per OBU_TEMPORAL_DELIMITER", "[container][obu][fast]") {

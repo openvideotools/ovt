@@ -33,6 +33,10 @@ void post(const QByteArray& name, const QVariant& value);
 void read(const QByteArray& name, std::function<void(const QVariant&)> done);
 
 // True on the thread of the QGuiApplication (Platform.isGuiThread() for QML).
+// Any thread: runs `call` on the Qt thread, in order with the writes and reads above. Dropped when no
+// QCoreApplication exists.
+void runOnQtThread(std::function<void()> call);
+
 bool onGuiThread();
 
 }  // namespace ovt::app::shell_bridge

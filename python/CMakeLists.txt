@@ -61,27 +61,13 @@ if(OVT_PY_ENABLED)
       set_target_properties(ovt_py PROPERTIES INSTALL_RPATH "$ORIGIN")
     endif()
     install(TARGETS ovt_py LIBRARY DESTINATION ovt COMPONENT python)
-    # The wheel carries libovt_core and the core FFmpeg flavour beside the extension (§12.4.1; both have RPATH
-    # $ORIGIN / @loader_path, cmake/OvtInstall.cmake). A wheel stores symlinks as copies, so only the SONAME file of
-    # each library goes in (the name the loader asks for). auditwheel / delocate graft anything else.
+    # The wheel carries libovt_core beside the extension (§12.4.1; RPATH $ORIGIN / @loader_path,
+    # cmake/OvtInstall.cmake). A wheel stores symlinks as copies, so only its SONAME file goes in (the name the loader
+    # asks for). Its dependencies, the core FFmpeg flavour included, are grafted by auditwheel (ovt.libs/) and delocate
+    # (ovt/.dylibs/) from the build tree; a copy installed here as well would ship unused beside the grafted one
+    # (#1413, checked by tools/ci/wheel-check-runtime.sh).
     install(FILES "$<TARGET_FILE:ovt_core>" DESTINATION ovt RENAME "$<TARGET_SONAME_FILE_NAME:ovt_core>"
             COMPONENT python)
-    if(TARGET tp::ffmpeg_core_avformat AND NOT OVT_SYSTEM_FFMPEG)
-      get_target_property(_ovt_py_ff_lib tp::ffmpeg_core_avformat IMPORTED_LOCATION)
-      get_filename_component(_ovt_py_ff_dir "${_ovt_py_ff_lib}" DIRECTORY)
-      install(
-        CODE "
-        file(GLOB _libs \"${_ovt_py_ff_dir}/lib*_ovt.so.*\" \"${_ovt_py_ff_dir}/lib*_ovt.*.dylib\")
-        foreach(_lib IN LISTS _libs)
-          get_filename_component(_name \"\${_lib}\" NAME)
-          if(_name MATCHES \"^lib[a-z]+_ovt(\\\\.so\\\\.[0-9]+|\\\\.[0-9]+\\\\.dylib)$\")
-            file(REAL_PATH \"\${_lib}\" _real)
-            message(STATUS \"Installing: \${CMAKE_INSTALL_PREFIX}/ovt/\${_name}\")
-            file(COPY_FILE \"\${_real}\" \"\${CMAKE_INSTALL_PREFIX}/ovt/\${_name}\")
-          endif()
-        endforeach()"
-        COMPONENT python)
-    endif()
     # install(FILES) is not stripped by `cmake --install --strip` (scikit-build-core's install.strip); strip the
     # bundled libraries here so the wheel carries no debug info (-x keeps the dynamic symbol table on macOS).
     if(CMAKE_STRIP)

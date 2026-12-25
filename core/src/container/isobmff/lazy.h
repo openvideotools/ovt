@@ -66,6 +66,10 @@ class IsobmffReader final : public Reader {
   size_t validate(ValidationLevel level);
   // Number of boxes still waiting for expand().
   [[nodiscard]] size_t unexpanded() const noexcept { return deferred_.size(); }
+  // The top-level boxes as they are now (expanded `moof`s included), in file order. For in-process consumers that
+  // need the walked nodes rather than the serialised tree (the EditList builder, the fuzz target): valid until the
+  // next expand() or validate().
+  [[nodiscard]] const BoxNodes& top_level() const noexcept { return tree_.root; }
 
  private:
   void index(const BoxNodes& nodes);

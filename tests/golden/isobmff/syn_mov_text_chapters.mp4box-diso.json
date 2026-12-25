@@ -1,8 +1,8 @@
 [
  {
   "fields": {
-   "compatible_brands": ["qt"],
-   "major_brand": "qt",
+   "compatible_brands": ["qt  "],
+   "major_brand": "qt  ",
    "minor_version": 512
   },
   "path": "ftyp",
@@ -121,7 +121,7 @@
  {
   "fields": {
    "flags": 0,
-   "handler_type": "url",
+   "handler_type": "url ",
    "name": "DataHandler",
    "version": 0
   },
@@ -728,7 +728,7 @@
  {
   "fields": {
    "flags": 0,
-   "handler_type": "url",
+   "handler_type": "url ",
    "name": "DataHandler",
    "version": 0
   },

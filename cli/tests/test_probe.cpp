@@ -823,3 +823,35 @@ TEST_CASE("probe: --offset inside a lazy moof expands the moof on the way", "[cl
   CHECK(bare[0].at("fourcc") == "traf");
   CHECK(deepest_with_fields(bare) == 0);
 }
+
+// #1484: the framing findings of a raw AV1 OBU stream (§8.6.4) reach `ovt probe`.
+TEST_CASE("probe: a raw OBU stream that both framings parse carries CNT-OBU-0002 in the tree diagnostics",
+          "[cli][probe][fast]") {
+  // Section 5: sequence header (0A 04, 4 payload bytes), two temporal delimiters (12 00); Annex B: one temporal unit
+  // of 10 bytes holding a frame unit of 4 bytes holding a 1-byte temporal delimiter (obu_test.cpp's stream).
+  const TempFile f(Bytes{0x0A, 0x04, 0x01, 0x10, 0x00, 0x00, 0x12, 0x00, 0x12, 0x00, 0x00});
+  const json r = run_json(f.path).at("result");  // exit 0: an Info changes no exit code
+  CHECK(r.at("format") == "obu");
+  const json& diags = r.at("diagnostics");
+  INFO(diags.dump());
+  REQUIRE(!diags.empty());
+  CHECK(diags[0].at("code") == "CNT-OBU-0002");
+  CHECK(diags[0].at("severity") == "Info");
+  CHECK(diags[0].at("message").get<std::string>().ends_with("the first-byte rule chose annexb"));
+  CHECK(diags.size() == 1);  // the open reads no OBU past the detection window, so the walk's findings are absent
+  // A stream only Section 5 parses has no framing diagnostic.
+  const TempFile plain(Bytes{0x12, 0x00, 0x0A, 0x01, 0x00, 0x12, 0x00});
+  CHECK_FALSE(run_json(plain.path).at("result").contains("diagnostics"));
+}
+
+TEST_CASE("probe: a raw OBU stream without obu_has_size_field is CNT-OBU-0001 and exit 4", "[cli][probe][fast]") {
+  // A sequence header OBU whose header byte (0x08) clears obu_has_size_field; as Annex B its temporal_unit_size (8)
+  // overruns the 4-byte file, so neither framing parses (§8.6.4 step 1).
+  const TempFile f(Bytes{0x08, 0x00, 0x00, 0x00});
+  const Result r = invoke({f.path.string(), "-f", "json"});
+  CHECK(r.code == 4);  // OVT_E_UNSUPPORTED, as before #1484
+  INFO(r.err);
+  const json diag = json::parse(r.err.substr(0, r.err.find('\n')));
+  CHECK(diag.at("code") == "CNT-OBU-0001");
+  CHECK(r.err.find("CLI-0009") != std::string::npos);
+}

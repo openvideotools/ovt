@@ -491,3 +491,40 @@ TEST_CASE("HexModel: switching files and closing follow the active file (#1260)"
   CHECK(held->read(0, &byte, 1) == 0);
   CHECK(held->size() == 0);
 }
+
+TEST_CASE("HexModel: clicking a byte of an SPS finds its field through the app's sessions (#704, #1260)",
+          "[fast][gui][hex]") {
+  ovt::app::testing::qt_app();
+  HexApp app;
+  app.open(hex_fixture("h264.264"));
+  app.hex.set_stream_index(app.sessions.activeIndex());  // what the panel binding does
+  const auto* units = app.sessions.activeSession()->index()->index().units();
+  REQUIRE(units != nullptr);
+  std::uint64_t offset = 0;
+  bool found = false;
+  for (flatbuffers::uoffset_t u = 0; u < units->size() && !found; ++u) {
+    if (units->Get(u)->type() == 7) {  // SPS
+      offset = units->Get(u)->file_span()->offset() + 1;
+      found = true;
+    }
+  }
+  REQUIRE(found);
+  const QVariantMap hit = app.hex.lookup(static_cast<qlonglong>(offset));
+  CHECK(hit.value(QStringLiteral("unit")).toInt() >= 0);
+  CHECK_FALSE(hit.value(QStringLiteral("fieldPath")).toString().isEmpty());
+  CHECK(hit.value(QStringLiteral("bitLength")).toInt() > 0);
+
+  HexModel bare;  // without `sessions` the lookup stops at the unit
+  bare.setSource(app.sessions.activeBytes());
+  bare.set_stream_index(app.sessions.activeIndex());
+  CHECK(bare.lookup(static_cast<qlonglong>(offset)).value(QStringLiteral("fieldPath")).toString().isEmpty());
+}
+
+TEST_CASE("HexModel: the offset column is always loaded, so the panel shows the offset, not the placeholder",
+          "[fast][gui][hex]") {
+  ovt::app::testing::qt_app();
+  HexModel model;
+  model.setSource(ramp(100));
+  CHECK(model.data(model.index(0, HexModel::ColOffset), HexModel::LoadedRole).toBool());
+  CHECK(model.data(model.index(0, HexModel::ColOffset), Qt::DisplayRole).toString() == QStringLiteral("00000000"));
+}

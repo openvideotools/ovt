@@ -14,8 +14,10 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <span>
 #include <string>
 #include <vector>
@@ -131,12 +133,20 @@ class PlaneAnalyzer final : public ovt::app::FrameAnalyzer {
  public:
   Bytes frame;
   std::map<std::string, Bytes> planes;
+  // Runs inside analyse(), on the job's thread: a re-analysis that puts planes back does it before the job ends, so
+  // the test does not race the end of the job (which is reported at once, WI-1.470).
+  std::function<void(std::map<std::string, Bytes>&)> on_analyse;
 
   ovt_status analyse(int /*decode_index*/, ovt_Job* /*job*/, Bytes& out) override {
     out = frame;
+    if (on_analyse) {
+      const std::scoped_lock lock(mutex_);
+      on_analyse(planes);
+    }
     return OVT_OK;
   }
   bool read_plane(const std::string& blob_id, Bytes& out) override {
+    const std::scoped_lock lock(mutex_);
     const auto found = planes.find(blob_id);
     if (found == planes.end()) {
       return false;
@@ -144,6 +154,9 @@ class PlaneAnalyzer final : public ovt::app::FrameAnalyzer {
     out = found->second;
     return true;
   }
+
+ private:
+  std::mutex mutex_;
 };
 
 struct Fixture {
@@ -342,11 +355,13 @@ TEST_CASE("BlockGrid: a listed plane the core evicted triggers one re-analysis, 
   // The core drops the blob (plane LRU eviction): the next load finds it missing.
   const Bytes blob = f.analyzer.planes.at("a/resid/y");
   f.analyzer.planes.erase("a/resid/y");
+  f.analyzer.on_analyse = [&blob](std::map<std::string, Bytes>& planes) {
+    planes["a/resid/y"] = blob;  // the re-analysis puts the planes back
+  };
   f.model.refresh();
   CHECK(f.model.state() == QStringLiteral("loading"));
   CHECK(f.store->jobsStarted() == jobs_before);  // deferred out of refresh()
   REQUIRE(spin_until([&] { return f.store->jobsStarted() == jobs_before + 1; }, 3s));
-  f.analyzer.planes["a/resid/y"] = blob;  // the re-analysis puts the planes back
   REQUIRE(spin_until([&] { return f.model.state() == QStringLiteral("ready"); }, 3s));
   CHECK(f.model.rowCount() == 32);
 }
