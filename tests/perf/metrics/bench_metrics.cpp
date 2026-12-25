@@ -6,6 +6,13 @@
 //   bench_metrics_psnr_1080p       psnr, one thread                     counter fps_1_thread          (>= 600 on M1)
 //   bench_metrics_psnr_ssim_1080p  psnr + ssim, four threads             counter fps_4_threads         (>= 200 on M1)
 //   bench_metrics_maps             psnr + ssim with 16x16 maps vs none   counter overhead_ms_per_frame (<= 1.5 on M1)
+//   bench_metrics_normalize_1080p_pq  normalisation of a 10-bit PQ pair to LinearLight   counter fps (>= 120 on M1)
+//   bench_metrics_align            temporal alignment search over +-60 frames   real time (<= 500 ms on M1)
+//
+// WI-3.592 adds the last two. bench_metrics_normalize_1080p_pq runs a deterministic 1080p 10-bit 4:2:0 BT.2020 PQ
+// pair (gradient plus noise; the stage's cost does not depend on the content) because syn_h265_main10_pq_hdr
+// decoded is not in the corpus cache; bench_metrics_align searches 180 precomputed 1080p luma signatures (the
+// signature computation is set-up, not the measured search: the row is "alignment search over signatures").
 //
 // Input: the first 60 pictures of syn_metrics_1080p_pair (chapter 14 §14.3.3 recipe 25) from the corpus cache
 // ($OVT_CORPORA_DIR, default build/corpora): syn_metrics_1080p_ref.y4m and the decoded distorted stream
@@ -25,13 +32,19 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <nlohmann/json.hpp>
 #include <string>
 #include <thread>
 #include <vector>
 
+#include "metrics/align/signature.h"
+#include "metrics/align/temporal.h"
+#include "metrics/host/metric_job.h"
 #include "metrics/kernels/map_sink.h"
 #include "metrics/kernels/psnr_metric.h"
 #include "metrics/kernels/ssim_metric.h"
+#include "metrics/normalize/normalization_config.h"
+#include "metrics/normalize/pipeline.h"
 #include "ovt_perf.hpp"
 
 namespace {
@@ -244,6 +257,126 @@ void bench_metrics_maps(benchmark::State& state) {
   state.SetLabel(in.label);
 }
 OVT_BENCHMARK(bench_metrics_maps)->UseRealTime();
+
+// The normalisation stage on a 1920x1080 10-bit 4:2:0 BT.2020 PQ pair into LinearLight (chroma to 4:4:4 by zimg, then
+// the PQ EOTF kernel): the work of step 7 for one frame pair, graph cached across frames as in a job.
+struct PqPicture {
+  std::array<std::vector<uint16_t>, 3> buf;
+  ovt::metrics::PictureView view;
+  explicit PqPicture(uint32_t noise) {
+    view.width = kWidth;
+    view.height = kHeight;
+    view.chroma_format = 1;
+    view.bit_depth = 10;
+    view.sample_bytes = 2;
+    view.color.struct_size = sizeof(ovt_ColorDescription);
+    view.color.primaries = 9;
+    view.color.transfer = 16;
+    view.color.matrix = 9;
+    uint64_t s = 0x9E3779B97F4A7C15ULL + noise;
+    for (uint8_t p = 0; p < 3; ++p) {
+      const uint32_t w = p == 0 ? kWidth : kWidth / 2;
+      const uint32_t h = p == 0 ? kHeight : kHeight / 2;
+      buf.at(p).resize(static_cast<size_t>(w) * h);
+      for (size_t i = 0; i < buf.at(p).size(); ++i) {
+        s ^= s << 13U;
+        s ^= s >> 7U;
+        s ^= s << 17U;
+        const auto x = static_cast<uint32_t>(i % w);
+        const uint32_t v = p == 0 ? 64U + ((x * 600U / w) + static_cast<uint32_t>(s % (noise + 1U)))
+                                  : 480U + static_cast<uint32_t>(s % 64U);
+        buf.at(p)[i] = static_cast<uint16_t>(v);
+      }
+      view.data.at(p) =
+          reinterpret_cast<const uint8_t*>(buf.at(p).data());  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      view.stride.at(p) = static_cast<ptrdiff_t>(w) * 2;
+      view.plane_w.at(p) = w;
+      view.plane_h.at(p) = h;
+    }
+  }
+};
+
+void bench_metrics_normalize_1080p_pq(benchmark::State& state) {
+  const PqPicture ref(0);
+  const PqPicture dist(12);
+  auto resolved = ovt::metrics::resolve_normalization_config(R"({"display_model":{"preset":"pq_1000"}})");
+  auto cfg = ovt::metrics::normalize_config_from_json(resolved.value());
+  cfg.value().domains = 1U << OVT_METRIC_DOMAIN_LINEAR_LIGHT;
+  auto pipe = ovt::metrics::NormalizationPipeline::create(cfg.value(), ref.view, dist.view);
+  if (!pipe.has_value()) {
+    state.SkipWithError("the normalisation pipeline could not be created");
+    return;
+  }
+  ovt::metrics::NormalizedFrame r;
+  ovt::metrics::NormalizedFrame d;
+  constexpr int64_t kPerIteration = 10;
+  int64_t frames = 0;
+  for (auto _ : state) {  // NOLINT(clang-analyzer-deadcode.DeadStores)
+    for (int64_t i = 0; i < kPerIteration; ++i) {
+      if (!pipe.value().normalize_pair(ref.view, dist.view, r, d, OVT_METRIC_DOMAIN_LINEAR_LIGHT).has_value()) {
+        state.SkipWithError("normalize_pair failed");
+        return;
+      }
+      const uint8_t* plane0 = d.planes().data[0];
+      benchmark::DoNotOptimize(plane0);
+    }
+    frames += kPerIteration;
+  }
+  state.counters["fps"] = benchmark::Counter(static_cast<double>(frames), benchmark::Counter::kIsRate);
+  state.SetLabel("synthetic 1080p 10-bit PQ (syn_h265_main10_pq_hdr decoded is not in the corpus cache)");
+}
+OVT_BENCHMARK(bench_metrics_normalize_1080p_pq)->UseRealTime();
+
+// Temporal alignment (chapter 9 §9.3.1): 120 reference and 60 distorted 1080p luma signatures, the distorted stream
+// starting 7 frames in, searched over +-60 frames with the 60-frame probe window.
+void bench_metrics_align(benchmark::State& state) {
+  using namespace ovt::metrics::align;  // NOLINT(google-build-using-namespace)
+  constexpr uint32_t kRef = 120;
+  constexpr uint32_t kDist = 60;
+  constexpr uint32_t kDrop = 7;
+  auto signature_of = [](uint32_t id) {
+    std::vector<uint8_t> plane(static_cast<size_t>(kWidth) * kHeight);
+    uint64_t s = 0x9E3779B97F4A7C15ULL * (id + 1U);
+    for (uint8_t& v : plane) {
+      s ^= s << 13U;
+      s ^= s >> 7U;
+      s ^= s << 17U;
+      v = static_cast<uint8_t>(s >> 56U);
+    }
+    return compute_signature(plane.data(), kWidth, kWidth, kHeight, 1).value();
+  };
+  std::vector<Signature> ref_sigs;
+  std::vector<Signature> dist_sigs;
+  ref_sigs.reserve(kRef);
+  dist_sigs.reserve(kDist);
+  for (uint32_t i = 0; i < kRef; ++i) {
+    ref_sigs.push_back(signature_of(i));
+  }
+  for (uint32_t i = 0; i < kDist; ++i) {
+    dist_sigs.push_back(signature_of(i + kDrop));
+  }
+  auto source_of = [](const std::vector<Signature>& sigs) {
+    SignatureSource src;
+    src.count = static_cast<uint32_t>(sigs.size());
+    src.get = [&sigs](uint32_t i) { return ovt::Result<Signature>::ok(sigs[i]); };
+    return src;
+  };
+  TemporalConfig cfg;
+  cfg.search_frames = 60;
+  cfg.probe_frames = kDist;
+  for (auto _ : state) {  // NOLINT(clang-analyzer-deadcode.DeadStores)
+    ovt::metrics::AlignmentReport report;
+    std::vector<AlignDiagnostic> diag;
+    const TemporalInputs in{source_of(ref_sigs), source_of(dist_sigs), {}};
+    if (!align_temporal(cfg, in, report, diag).has_value() || report.offset_frames != static_cast<int>(kDrop)) {
+      state.SkipWithError("the alignment search did not find the dropped frames");
+      return;
+    }
+    benchmark::DoNotOptimize(report.confidence);
+  }
+  state.SetLabel("synthetic 1080p signatures (syn_align_drop7 is 720p)");
+}
+OVT_BENCHMARK(bench_metrics_align)->UseRealTime();
 
 }  // namespace
 
