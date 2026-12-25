@@ -398,3 +398,71 @@ def test_cvvdp_sequence_jod_equals_cvvdp(shm_prefix, monkeypatch):
     assert all(0.0 <= v <= 10.0 for v in per_frame)
     assert all(m.shape == (5, 8) and np.isfinite(m).all() and (m >= 0).all() for m in maps)
     assert max(float(m.max()) for m in maps) > 0.0  # the noise shows up in the heat map
+
+
+def test_cvvdp_stops_after_a_failed_frame_step(shm_prefix):
+    # Runs without ColorVideoVDP: the adapter's score and finish around a stubbed frame step that raises.
+    host = FakeHost(
+        shm_prefix,
+        [sys.executable, str(Path(__file__).with_name("stub_cvvdp_sidecar.py"))],
+        width=32,
+        height=16,
+        planes=3,
+        itemsize=4,
+        domain="linear_light",
+    )
+    try:
+        host.handshake()
+        host.send(
+            {
+                "cmd": "configure",
+                "options": {},
+                "display_model": {},
+                "geometry": geometry(32, 16, 3, "float32", 32, 3, "linear_light", 24.0, primaries=1, transfer=8),
+            }
+        )
+        assert host.receive() == {"ok": True}
+        replies = []
+        for frame, display_index in ((0, 0), (1, -1), (2, 1)):  # frame 1 is out of display order
+            ref_obj, dist_obj, map_obj = host.slots[frame % 2]
+            for obj in (ref_obj, dist_obj):
+                write_frame(
+                    obj,
+                    [np.full((16, 32), 1.0, np.float32)] * 3,
+                    width=32,
+                    height=16,
+                    bit_depth=32,
+                    domain="linear_light",
+                    chroma=3,
+                    frame=frame,
+                )
+            host.send(
+                {
+                    "cmd": "score",
+                    "frame": frame,
+                    "ref": ref_obj.url,
+                    "dist": dist_obj.url,
+                    "map": map_obj.url,
+                    "display_index": display_index,
+                }
+            )
+            replies.append(host.receive())
+        assert "stub step failure" in replies[0]["error"]["message"]
+        assert "display order" in replies[1]["error"]["message"]  # a check before the step
+        assert "stopped at an earlier frame: frame 0: RuntimeError: stub step failure" in replies[2]["error"]["message"]
+        host.send({"cmd": "finish"})
+        assert host.receive()["values"] is None
+    finally:
+        status, err = host.close()
+    assert status == 0, err
+    assert "no sequence JOD, the frame loop failed at frame 0" in err
+
+
+def test_cvvdp_check_before_the_step_leaves_the_job_usable():
+    from ovt_sidecar.cvvdp import Cvvdp
+
+    metric = Cvvdp()
+    metric.current, metric.last_display, metric.q_frames = {"display_index": 3}, 3, []
+    with pytest.raises(ValueError, match="display order"):
+        metric.score(object(), object())  # type: ignore[arg-type]
+    assert metric.broken == ""

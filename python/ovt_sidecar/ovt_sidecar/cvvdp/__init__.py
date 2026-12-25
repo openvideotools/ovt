@@ -97,6 +97,7 @@ class Cvvdp(SidecarMetric):
     def __init__(self) -> None:
         super().__init__()
         self.version = "unknown"
+        self.broken = ""
 
     def load(self) -> None:
         from importlib.metadata import version
@@ -168,6 +169,7 @@ class Cvvdp(SidecarMetric):
             raise ConfigureError("unsupported_display", str(e)) from e
         self.photometry = photometry
         # #1514: the effective display, with the numbers really used, never a bare ColorVideoVDP display name.
+        # SPEC-ASSUMPTION(#1520): stderr only (the host logs it) until WI-4.304c's configure "engine" key.
         self.display = (
             f"cvvdp display={dm.get('preset', 'custom')} (peak {peak:g} cd/m², black {black:g} cd/m², "
             f"contrast {peak / black:.0f}:1, ambient+geometry from {name})"
@@ -183,6 +185,7 @@ class Cvvdp(SidecarMetric):
         self.first: tuple[Any, Any] | None = None  # frame 0, kept until frame 1 arrives (an image job)
         self.last_display = -1
         self.buffers: Any = None
+        self.broken = ""  # why the frame loop stopped; set once a ColorVideoVDP step has raised
         super().configure(config)
 
     def _setup(self) -> None:
@@ -214,14 +217,22 @@ class Cvvdp(SidecarMetric):
         if display_index <= self.last_display:
             raise ValueError(f"frames must arrive in display order ({display_index} after {self.last_display})")
         test, reference = self._tensor(dist), self._tensor(ref)
-        with self.torch.no_grad():
-            if self.buffers is None:
-                self._setup()
-            ff = len(self.q_frames)
-            self.source.index, self.source.test, self.source.ref = ff, test, reference
-            m = self.metric
-            r = m.read_block_of_frames(self.source, 4, self.buffers, 1, self.colorspace, ff, 1)
-            q, heat = m.process_block_of_frames(r, self.source.get_video_size(), 2, m.lpyr, False)
+        if self.broken:
+            raise RuntimeError(f"ColorVideoVDP stopped at an earlier frame: {self.broken}")
+        try:
+            with self.torch.no_grad():
+                if self.buffers is None:
+                    self._setup()
+                ff = len(self.q_frames)
+                self.source.index, self.source.test, self.source.ref = ff, test, reference
+                m = self.metric
+                r = m.read_block_of_frames(self.source, 4, self.buffers, 1, self.colorspace, ff, 1)
+                q, heat = m.process_block_of_frames(r, self.source.get_video_size(), 2, m.lpyr, False)
+        except Exception as e:
+            # The step may have half-updated ColorVideoVDP's sliding frame buffers, so no later frame or
+            # sequence JOD can be trusted. Checks before the step (above) leave the state alone.
+            self.broken = f"frame {display_index}: {type(e).__name__}: {e}"
+            raise
         self.last_display = display_index
         if ff == 0:
             self.first = (test, reference)
@@ -250,6 +261,9 @@ class Cvvdp(SidecarMetric):
         return m.met2jod(q_tc.squeeze())
 
     def finish(self) -> list[float] | None:
+        if self.broken:
+            sys.stderr.write(f"ovt_sidecar.cvvdp: no sequence JOD, the frame loop failed at {self.broken}\n")
+            return None
         if not self.q_frames:
             return None
         with self.torch.no_grad():

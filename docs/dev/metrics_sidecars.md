@@ -13,6 +13,11 @@ python3 -m pip install "./python/ovt_sidecar[cvvdp]"   # cvvdp 0.5.8 (MIT) and P
 export OVT_SIDECAR_PATH=$PWD/python/ovt_sidecar/manifests   # or install to <prefix>/share/ovt/sidecars/
 ```
 
+Licences: `[cvvdp]` installs ColorVideoVDP (MIT) and PyTorch (Apache-2.0, BSD and other permissive licences)
+from PyPI on the user's machine. On Linux the default PyTorch wheel pulls NVIDIA's CUDA libraries (`nvidia-*`
+packages, NVIDIA's proprietary licence). A CPU-only PyTorch installed first avoids them:
+`python3 -m pip install torch --index-url https://download.pytorch.org/whl/cpu`. OVT bundles none of these.
+
 The host reads `cvvdp.ovt-sidecar.json` and starts `python3 -m ovt_sidecar.cvvdp` with the restricted
 environment of §9.7.1, so the `python3` on `PATH` must have `ovt-sidecar` installed. A virtual environment works
 when its `bin/` comes first on `PATH`, or with `PYTHONPATH`, because `PYTHON*` variables reach the child.
