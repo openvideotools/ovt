@@ -154,4 +154,104 @@ TestCase {
         twoFingers(chart, chart.width / 2, chart.height / 2, 40, 40, 100)  // fingers move right: earlier frames
         verify(chart.viewFirst < first, "viewFirst " + chart.viewFirst + " from " + first)
     }
+
+    // #1523: neither a pinch nor a two-finger drag selects frames. The first finger's synthesized mouse drag used to set
+    // a range before the pinch took over; the chart now keeps the range it had (here 10-20, then none).
+    function test_twoFingerGesturesLeaveTheRangeAlone() {
+        const panel = createPanel()
+        const chart = panel.chart
+        const cy = chart.height / 2
+        testIndex.setRange(10, 20)
+        twoFingers(chart, 400, cy, 60, 180, 0)  // pinch
+        compare(testIndex.rangeFirst, 10)
+        compare(testIndex.rangeLast, 20)
+        twoFingers(chart, 400, cy, 75, 75, -200)  // two-finger drag
+        compare(testIndex.rangeFirst, 10)
+        compare(testIndex.rangeLast, 20)
+        testIndex.clearRange()
+        twoFingers(chart, 400, cy, 75, 75, -200)
+        verify(!testIndex.hasRange, "range " + testIndex.rangeFirst + "-" + testIndex.rangeLast)
+    }
+
+    // #1523: the first finger drags (and starts a range) before the second lands. The second finger takes the range
+    // back, and the drag then pans.
+    function test_lateSecondFingerTakesTheRangeBack() {
+        const panel = createPanel()
+        const chart = panel.chart
+        const cy = chart.height / 2
+        // The first finger's press must not pair with the previous test's last press into a double-click (which fits).
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        mouseWheel(chart, 1, cy, 0, 120 * 8)
+        const first = chart.viewFirst
+        const t = touchEvent(chart)
+        t.press(0, chart, 300, cy).commit()
+        for (let i = 1; i <= 3; ++i) {
+            wait(20)
+            t.move(0, chart, 300 - 10 * i, cy).commit()
+        }
+        t.stationary(0).press(1, chart, 420, cy).commit()
+        verify(!testIndex.hasRange, "range " + testIndex.rangeFirst + "-" + testIndex.rangeLast)
+        for (let i = 1; i <= 10; ++i) {
+            wait(20)
+            t.move(0, chart, 270 - 20 * i, cy).move(1, chart, 420 - 20 * i, cy).commit()
+        }
+        t.release(0, chart, 70, cy).release(1, chart, 220, cy).commit()
+        verify(!testIndex.hasRange, "range " + testIndex.rangeFirst + "-" + testIndex.rangeLast)
+        verify(chart.viewFirst > first, "viewFirst " + chart.viewFirst + " from " + first)
+    }
+
+    // The emulator run's two-finger drag (fingers 150 px apart, 200 px to the left, view at the start of the stream)
+    // zoomed out and didn't pan; that came from the injection. Here the same drag pans to later frames and keeps the
+    // zoom.
+    function test_twoFingerDragFromTheStartPansWithoutZooming() {
+        const panel = createPanel()
+        const chart = panel.chart
+        const cy = chart.height / 2
+        mouseWheel(chart, 1, cy, 0, 120 * 8)
+        const first = chart.viewFirst
+        const count = chart.viewCount
+        twoFingers(chart, 400, cy, 75, 75, -200)
+        verify(chart.viewFirst > first, "viewFirst " + chart.viewFirst + " from " + first)
+        fuzzyCompare(chart.viewCount, count, 1e-6)
+    }
+
+    // #1523, reviewer T1: a second finger that lands and lifts again at once. The range the first finger started goes
+    // back, the first finger then selects nothing (no range, no click) until it is lifted, and the next one-finger
+    // drag selects a range as usual.
+    function test_briefSecondFingerTakesBackTheRangeUntilTheFirstLifts() {
+        const panel = createPanel()
+        const chart = panel.chart
+        const cy = chart.height / 2
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        Selection.selectFrame(7, -1, "test")
+        const t = touchEvent(chart)
+        t.press(0, chart, 300, cy).commit()
+        for (let i = 1; i <= 3; ++i) {
+            wait(20)
+            t.move(0, chart, 300 + 20 * i, cy).commit()
+        }
+        verify(testIndex.hasRange)
+        t.stationary(0).press(1, chart, 500, cy).commit()
+        verify(!testIndex.hasRange, "range " + testIndex.rangeFirst + "-" + testIndex.rangeLast)
+        wait(20)
+        t.stationary(0).release(1, chart, 500, cy).commit()
+        for (let i = 1; i <= 4; ++i) {
+            wait(20)
+            t.move(0, chart, 360 + 20 * i, cy).commit()
+        }
+        verify(!testIndex.hasRange, "range " + testIndex.rangeFirst + "-" + testIndex.rangeLast)
+        t.release(0, chart, 440, cy).commit()
+        verify(!testIndex.hasRange)
+        compare(Selection.frameDecodeIndex, 7)  // the lift was no click
+        wait(Qt.styleHints.mouseDoubleClickInterval + 50)
+        t.press(0, chart, 300, cy).commit()
+        for (let i = 1; i <= 4; ++i) {
+            wait(20)
+            t.move(0, chart, 300 + 20 * i, cy).commit()
+        }
+        t.release(0, chart, 380, cy).commit()
+        verify(testIndex.hasRange)
+        compare(testIndex.rangeFirst, chart.positionAt(300))
+        compare(testIndex.rangeLast, chart.positionAt(380))
+    }
 }

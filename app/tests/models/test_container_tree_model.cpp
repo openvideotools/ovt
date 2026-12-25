@@ -721,3 +721,51 @@ TEST_CASE("Container acceptance e-3: unread fragments show the moov part as a lo
   CHECK(samples_tab::cell(tracks, TrackTableModel::ColDuration) == QStringLiteral("10.000 s (mehd)"));
   CHECK(samples_tab::cell(tracks, TrackTableModel::ColSamples) == QStringLiteral("≥ 0 (fragments not all read)"));
 }
+
+// ---- #1480: byte reads and long container calls -------------------------------------------------------------------
+
+TEST_CASE("Container guard: Hex byte reads do not wait for a container call in flight (#1480)",
+          "[fast][gui][container][threads]") {
+  const OpenFile f("h264.mp4");
+  auto guard = std::make_shared<ContainerGuard>(f.container, f.file);
+  std::array<std::uint8_t, 8> want{};
+  REQUIRE(ovt_file_read(f.file, 0, want.data(), want.size(), nullptr) == OVT_OK);
+  REQUIRE(guard->size() == ovt_file_size(f.file));
+  {
+    const auto held = guard->exclusive();  // stands for a long ovt_container_sample_table
+    auto read = std::async(std::launch::async, [&] {
+      std::array<std::uint8_t, 8> got{};
+      return guard->read(0, got.data(), got.size()) == got.size() && got == want;
+    });
+    REQUIRE(read.wait_for(5s) == std::future_status::ready);
+    CHECK(read.get());
+  }
+
+  // Container calls and byte reads from two threads at once (the TSan lane runs this).
+  std::atomic<bool> reads_ok{true};
+  auto reader = std::async(std::launch::async, [&] {
+    for (int i = 0; i < 2000; ++i) {
+      std::array<std::uint8_t, 8> got{};
+      if (guard->read(0, got.data(), got.size()) != got.size() || got != want) {
+        reads_ok = false;
+      }
+    }
+  });
+  std::atomic<bool> calls_ok{true};  // Catch2 assertions are not thread-safe: the threads only set flags
+  auto caller = std::async(std::launch::async, [&] {
+    for (int i = 0; i < 20; ++i) {
+      if (guard->samples(0).empty() || guard->tree().empty()) {
+        calls_ok = false;
+      }
+    }
+  });
+  reader.get();
+  caller.get();
+  CHECK(reads_ok);
+  CHECK(calls_ok);
+
+  guard->invalidate();
+  std::array<std::uint8_t, 8> after{};
+  CHECK(guard->read(0, after.data(), after.size()) == 0);
+  CHECK(guard->size() == 0);
+}

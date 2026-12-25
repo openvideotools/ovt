@@ -117,6 +117,8 @@ Item {
                 Accessible.role: Accessible.Chart
                 Accessible.name: "Frame timeline"
 
+                // A second finger turns the first finger's press into part of a pinch or a two-finger drag: no range (#1523).
+                multiTouch: touchGestures.multiTouch
                 onFrameClicked: (decodeIndex, displayIndex) => Selection.selectFrame(decodeIndex, displayIndex,
                                                                                        panel.panelId)
                 // ← / → while the chart has the focus (§11.3.1): the Navigate action, so display order skips hidden

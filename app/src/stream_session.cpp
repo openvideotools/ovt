@@ -543,7 +543,7 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   }
   index_model_ = new StreamIndexModel(this);
   index_model_->setIndex(index_);
-  container_guard_ = std::make_shared<ContainerGuard>(handles_->container);
+  container_guard_ = std::make_shared<ContainerGuard>(handles_->container, handles_->file);
   stream_guard_ = handles_->guard;
   stream_guard_->api = api_;
   stream_guard_->stream = handles_->stream;
