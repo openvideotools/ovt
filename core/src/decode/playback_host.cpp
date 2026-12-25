@@ -255,11 +255,16 @@ std::string hardware_id(const std::string& codec_name, uint32_t hw_mask) {
   return "ffmpeg:" + codec_name + (path != kHwPaths.end() ? std::string(path->suffix) : " (hardware)");
 }
 
+// The table the caller handed in (tests), else the one the codec resolves to.
+const ovt_PlaybackDecoderApi* pick_table(const HostOptions& options, uint8_t codec) {
+  return options.table != nullptr ? options.table : resolve_table(codec);
+}
+
 }  // namespace
 
 ovt_status PlaybackHost::open_table(const HostOptions& options, HostError* err) {
   const auto codec = static_cast<uint8_t>(stream_->codec);
-  const ovt_PlaybackDecoderApi* table = options.table != nullptr ? options.table : resolve_table(codec);
+  const ovt_PlaybackDecoderApi* table = pick_table(options, codec);
   if (table == nullptr) {
     set_error(err, "DEC-PLUGIN-0001", fmt::format("decoder plugin not installed ({})", codec_name_));
     return OVT_E_UNSUPPORTED;

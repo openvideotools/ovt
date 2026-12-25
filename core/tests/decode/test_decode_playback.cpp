@@ -829,10 +829,10 @@ namespace fallback_table {
 const ovt_PlaybackDecoderApi* real = nullptr;
 int pictures = 0;  // the fake hardware path "works" until it has produced a picture, then drops to software
 
-const char* info(const ovt_PlaybackDecoder*) {
+const char* info(const ovt_PlaybackDecoder* /*dec*/) {
   return "h264 / videotoolbox";
 }
-int is_hardware(const ovt_PlaybackDecoder*) {
+int is_hardware(const ovt_PlaybackDecoder* /*dec*/) {
   return pictures == 0 ? 1 : 0;
 }
 ovt_status next(ovt_PlaybackDecoder* dec, ovt_PlaybackFrame* out) {
