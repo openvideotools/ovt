@@ -475,3 +475,40 @@ scrolls one frame per column width. The tooltip hides while a finger is down. Of
 opened the menu before the fix, so bug 3 wasn't the injection. The 3.4 scroll check is to run again after this PR merges.
 
 **WI-A.453 status:** not Done. The 3.4 scroll check is owed after this PR, along with Karl's list.
+
+## Emulator runs of #1614 (heads 8ff4d86 and cf1797e)
+
+Two runs on the Mac Mini's arm64 emulator (API 36 phone image, 1080×2400, density 420) on 2026-12-25, from
+`device-run-3.4-long.md` with the 300-frame clip, each with the debug APK of the PR head (`adb install -r`; the
+native line names the SHA). Touch as in the runs above; long-press = `input swipe x y x y 800`, tap = `input tap`.
+Reports `wi-a453-run-1614-result.md` and `wi-a453-run-1614b-result.md`, screenshots `1614-*` and `1614b-*`, in the
+project files.
+
+At `8ff4d86` (the #1595 and #1602 fixes):
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1.3 graph shown | PASS | Edges 0 / 128: nodes 7.43 px apart, so all 129 columns fit (12.08 px before) |
+| 2.1–2.3 drag left, right, right at the start | PASS | 48 / 176, back to ≈1, then 0 (clamp). The selection stayed #0: no `frame=` line during any drag |
+| 2.4 drag left until it stops | PASS | Left edge 48, 96, 144, 171, 171, 171. At the clamp the right edge is frame 299 |
+| 2.5 tap a node | PASS | Frame 253 selected (the Timeline follows), and no context menu opened |
+| 2.6.1 long-press a graph node | PASS | Its menu opened ("Copy graph as SVG", "Copy frame list"); the long-press also selected the node |
+| 2.6.2 Syntax row: tap, then long-press | PASS | The tap selected `nal_unit` with no menu; the long-press opened the row menu |
+| 2.6.3 dock tab: tap, then long-press | PASS | A tap made the Syntax tab current with no Detach / Close menu (also on the current tab); the long-press opened it |
+
+Seen as well: with both first-run banners up, the Syntax panel had no room for rows (#1616); after the long-press, the
+wrapped "DPB after #257" strip took the graph's height (#1617, fixed in #1614's third commit).
+
+At `cf1797e` (adds the #1617 fix), only the steps the DPB strip touches:
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 1.3 graph shown | PASS | Edges 0 / 128, frame 0 selected |
+| 2.5 tap a node | PASS | Frame 82 selected, no menu |
+| 2.5 chip row | PASS | After frame 257 was tapped, its 4-frame DPB stayed on one line and the graph stayed visible. A one-finger swipe scrolled the row to #257 without changing the selection, and tapping a chip selected its frame |
+| 2.6.1 long-press a graph node | PASS | The menu opened, and the graph stayed visible with it open |
+
+The debug-only native bar still covers the bottom tabs (#1567).
+
+**WI-A.453 status:** the 3.4 scroll check and the touch context menus pass on the emulator. WI-A.453 stays not Done
+while Karl's list in the run file is open (folded Fold, Chromebook mouse and Back, AltGr).
