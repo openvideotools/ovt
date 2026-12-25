@@ -13,10 +13,12 @@
 #include <QTemporaryDir>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -120,34 +122,35 @@ TEST_CASE("StreamSummary counts frames by type, RAPs and GOP like ovt index --su
   CHECK(s.types[static_cast<std::size_t>(fb::FrameType::B)].count == 4);
   CHECK(s.raps == 2);
   REQUIRE(s.mean_gop.has_value());
-  CHECK(*s.mean_gop == 3.5);  // 7 frames / 2 GOPs
+  CHECK(s.mean_gop.value_or(-1.0) == 3.5);  // 7 frames / 2 GOPs
   CHECK(s.temporal_layers == 2);
   CHECK(s.total_bytes == 15800);
   CHECK(s.min_frame_bytes == 400);
   CHECK(s.max_frame_bytes == 6000);
   // 7 frames over pts 0..6 at 1/25 s: 7 intervals of 40 ms.
   REQUIRE(s.mean_bitrate_bps.has_value());
-  CHECK(*s.mean_bitrate_bps == 15800.0 * 8.0 / (6.0 * 0.04 * 7.0 / 6.0));
+  CHECK(s.mean_bitrate_bps.value_or(-1.0) == 15800.0 * 8.0 / (6.0 * 0.04 * 7.0 / 6.0));
   REQUIRE(s.peak_bitrate_bps.has_value());
-  CHECK(*s.peak_bitrate_bps == 15800.0 * 8.0);  // every frame lies within the first second
+  CHECK(s.peak_bitrate_bps.value_or(-1.0) == 15800.0 * 8.0);  // every frame lies within the first second
   CHECK(s.profile == QStringLiteral("Main 10 @ L5.1 Main tier"));
   REQUIRE(s.vui_fps.has_value());
-  CHECK(*s.vui_fps == 25.0);
+  CHECK(s.vui_fps.value_or(-1.0) == 25.0);
   CHECK(s.bit_depth == 10);
 }
 
 TEST_CASE("StreamSummary: the peak bit rate is the busiest second", "[fast][gui][stream_info]") {
   // 1 fps stream: sizes 100, 100, 1000, 1000, 100 -> the busiest 1 s window holds one frame (1000 B).
   std::vector<SyntheticFrame> frames;
-  const std::uint64_t sizes[] = {100, 100, 1000, 1000, 100};
-  for (std::int64_t i = 0; i < 5; ++i) {
-    frames.push_back({i, sizes[i], 24, i == 0, 0});
+  const std::array<std::uint64_t, 5> sizes = {100, 100, 1000, 1000, 100};
+  frames.reserve(sizes.size());
+  for (std::size_t i = 0; i < sizes.size(); ++i) {
+    frames.push_back({static_cast<std::int64_t>(i), sizes.at(i), 24, i == 0, 0});
   }
   auto handle = StreamIndexHandle::adopt(build_index(frames, 1, 1));
   REQUIRE(handle != nullptr);
   const StreamSummary s = summarize_stream(handle->index(), nullptr);
   REQUIRE(s.peak_bitrate_bps.has_value());
-  CHECK(*s.peak_bitrate_bps == 8000.0);
+  CHECK(s.peak_bitrate_bps.value_or(-1.0) == 8000.0);
 }
 
 // The value of the Stream row `key`, or "<missing>".
@@ -170,9 +173,10 @@ TEST_CASE("StreamSummary: an assumed 1/1 time base is timed at the assumed rate 
   CHECK(s.timing_assumed);
   CHECK(s.rate_assumed);
   REQUIRE(s.duration_s.has_value());
-  CHECK(*s.duration_s == 9.0 / kAssumedFrameRate * 10.0 / 9.0);  // the span of 9 intervals, one more for the last frame
+  CHECK(s.duration_s.value_or(-1.0) ==
+        9.0 / kAssumedFrameRate * 10.0 / 9.0);  // the span of 9 intervals, one more for the last frame
   REQUIRE(s.mean_bitrate_bps.has_value());
-  CHECK(*s.mean_bitrate_bps == static_cast<double>(s.total_bytes) * 8.0 / *s.duration_s);
+  CHECK(s.mean_bitrate_bps.value_or(-1.0) == static_cast<double>(s.total_bytes) * 8.0 / s.duration_s.value_or(-1.0));
   REQUIRE(s.peak_bitrate_bps.has_value());
   CHECK(stream_row(s, "Frame rate") == QStringLiteral("25 fps (assumed)"));
   CHECK(stream_row(s, "Duration") == QStringLiteral("0.400 s (assumed)"));
@@ -188,7 +192,7 @@ TEST_CASE("StreamSummary: a rate the stream states is not an assumption, with or
     REQUIRE(handle != nullptr);
     const StreamSummary s = summarize_stream(handle->index(), nullptr);
     REQUIRE(s.vui_fps.has_value());
-    CHECK(*s.vui_fps == 50.0);
+    CHECK(s.vui_fps.value_or(-1.0) == 50.0);
     CHECK_FALSE(s.rate_assumed);
     CHECK(stream_row(s, "Frame rate") == QStringLiteral("50 fps (stream timing only)"));
     CHECK(stream_row(s, "Duration") == QStringLiteral("0.200 s"));
@@ -207,7 +211,7 @@ TEST_CASE("StreamSummary: the Stream duration stays the index span, the containe
   const auto* track = flatbuffers::GetRoot<fb::TrackInfo>(fbb.GetBufferPointer());
   const StreamSummary s = summarize_stream(handle->index(), track);
   REQUIRE(s.duration_s.has_value());
-  CHECK(*s.duration_s == 9.0 / 25.0 * 10.0 / 9.0);
+  CHECK(s.duration_s.value_or(-1.0) == 9.0 / 25.0 * 10.0 / 9.0);
   const auto groups = summary_groups(s, track, ContainerBrief{}, ColourBrief{}, AnalysisBrief{});
   const auto& container = groups[2].rows;
   const auto it = std::ranges::find(container, QStringLiteral("Duration"), &SummaryRow::key);
@@ -253,7 +257,7 @@ TEST_CASE("Stream Info panel model: the HDR10 fixture shows profile, format, HDR
           "[fast][gui][stream_info]") {
   using namespace std::chrono_literals;
   testing::qt_app();
-  QTemporaryDir dir;
+  const QTemporaryDir dir;
   Project project{dir.filePath(QStringLiteral("cfg"))};
   JobsModel jobs{2};
   AnalysisHost host{nullptr};
@@ -281,14 +285,14 @@ TEST_CASE("Stream Info panel model: the HDR10 fixture shows profile, format, HDR
 
   // The frame counts are the index's own (what `ovt index --format json` lists).
   const fb::StreamIndex& index = session->index()->index();
-  std::uint64_t counts[8]{};
+  std::array<std::uint64_t, 8> counts{};
   for (const fb::FrameInfo* f : *index.frames()) {
-    ++counts[static_cast<std::size_t>(f->type())];
+    ++counts.at(static_cast<std::size_t>(f->type()));
   }
   const QString frames = model.value(QStringLiteral("Stream"), QStringLiteral("Frames"));
   CHECK(frames.startsWith(QString::number(index.frames()->size())));
-  if (counts[static_cast<std::size_t>(fb::FrameType::I)] > 0) {
-    CHECK(frames.contains(QStringLiteral("I %1").arg(counts[static_cast<std::size_t>(fb::FrameType::I)])));
+  if (counts.at(static_cast<std::size_t>(fb::FrameType::I)) > 0) {
+    CHECK(frames.contains(QStringLiteral("I %1").arg(counts.at(static_cast<std::size_t>(fb::FrameType::I)))));
   }
   CHECK(model.json().contains(QStringLiteral("\"HDR10\"")));
   CHECK(model.text().contains(QStringLiteral("Format: HDR10")));
@@ -313,7 +317,8 @@ std::vector<std::uint8_t> index_through_core(const std::string& path) {
   REQUIRE(ovt_stream_open(container, 0, &stream) == OVT_OK);
   ovt_Buffer out{nullptr, 0};
   REQUIRE(ovt_stream_build_index(stream, nullptr, &out) == OVT_OK);
-  std::vector<std::uint8_t> bytes(out.data, out.data + out.size);
+  const std::span<const std::uint8_t> view(out.data, out.size);
+  std::vector<std::uint8_t> bytes(view.begin(), view.end());
   ovt_buffer_free(&out);
   ovt_stream_close(stream);
   ovt_container_close(container);
@@ -328,7 +333,7 @@ TEST_CASE("Stream Info panel model: syn_h265_main10_pq_hdr.mp4 shows Main 10 @ L
   using namespace std::chrono_literals;
   testing::qt_app();
   const std::filesystem::path clip = ovt::test::corpus_or_skip("syn_h265_main10_pq_hdr");
-  QTemporaryDir dir;
+  const QTemporaryDir dir;
   Project project{dir.filePath(QStringLiteral("cfg"))};
   JobsModel jobs{2};
   AnalysisHost host{nullptr};
@@ -355,15 +360,15 @@ TEST_CASE("Stream Info panel model: syn_h265_main10_pq_hdr.mp4 shows Main 10 @ L
   auto handle = StreamIndexHandle::adopt(index_through_core(clip.string()));
   REQUIRE(handle != nullptr);
   const StreamSummary expect = summarize_stream(handle->index(), nullptr);
-  std::uint64_t types[8]{};
+  std::array<std::uint64_t, 8> types{};
   for (const fb::FrameInfo* f : *handle->index().frames()) {
-    ++types[static_cast<std::size_t>(f->type())];
+    ++types.at(static_cast<std::size_t>(f->type()));
   }
   QStringList parts;
-  static constexpr const char* kNames[] = {"I", "P", "B"};
+  static constexpr std::array<const char*, 3> kNames = {"I", "P", "B"};
   for (std::size_t t = 0; t < 3; ++t) {
-    if (types[t] > 0) {
-      parts << QStringLiteral("%1 %2").arg(QString::fromLatin1(kNames[t])).arg(types[t]);
+    if (types.at(t) > 0) {
+      parts << QStringLiteral("%1 %2").arg(QString::fromLatin1(kNames.at(t))).arg(types.at(t));
     }
   }
   CHECK(model.value(QStringLiteral("Stream"), QStringLiteral("Frames")) ==
