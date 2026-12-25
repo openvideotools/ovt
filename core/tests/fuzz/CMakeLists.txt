@@ -27,7 +27,7 @@
 if(OVT_ENABLE_FUZZ AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
   add_library(ovt_fuzz_core SHARED) # the objects come in through the direct link below
   target_link_libraries(ovt_fuzz_core PUBLIC ovt_core_objects ovt_schemas ${flatbuffers_TARGET} ${pugixml_TARGET}
-                                      PRIVATE ovt::flags)
+                        PRIVATE ovt::flags)
   set_target_properties(ovt_fuzz_core PROPERTIES LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/fuzz")
   ovt_set_license(ovt_fuzz_core "${OVT_CORE_LICENSE}")
 endif()
