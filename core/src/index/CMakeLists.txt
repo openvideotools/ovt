@@ -26,6 +26,9 @@ target_sources(ovt_core_objects PRIVATE stream_index_builder.cpp av1_units.cpp h
 # WI-1.125: lazy header trees and lazy EPB stripping (§7.4.5, §7.4.6), the on-demand re-parse of one unit.
 target_sources(ovt_core_objects PRIVATE lazy_syntax.cpp)
 
+# WI-1.125c: IndexSummary and the standalone FrameInfo buffer of the §12.3.8 frame-level accessors (#1361).
+target_sources(ovt_core_objects PRIVATE index_summary.cpp)
+
 # WI-4.112: HRD buffer model (§7.4.8), the HrdTrace builder behind ovt_index_hrd_trace() (ovt/hrd.h).
 target_sources(ovt_core_objects PRIVATE hrd_model.cpp)
 

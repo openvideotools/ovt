@@ -13,8 +13,13 @@
  * Rules, binding on every plugin, in-tree or third-party (chapter 9 §9.2.2):
  *  1. one ovt_Metric instance is used by exactly one thread; the host creates one instance per (job, metric,
  *     chunk);
- *  2. score() is called with frames in increasing id.decode_index order within an instance; a plugin MAY keep
- *     state (motion features need the previous frame);
+ *  2. score() is called once per frame pair, in increasing reference display index (the host's pair order,
+ *     chapter 9 §9.3.3; for a NoReference job, the distorted display index) within an instance; @c id is the
+ *     distorted picture's id, so id.display_index never decreases between calls (it repeats when the host
+ *     duplicates a distorted frame under resample_to_reference, §9.3.4) and id.decode_index follows no order;
+ *     a plugin MAY keep state (motion features need the previous displayed frame). SPEC-ASSUMPTION(#1394):
+ *     this replaces the former "increasing id.decode_index order"; signatures and layouts are unchanged, so
+ *     OVT_METRIC_ABI_VERSION stays 1;
  *  3. score() MAY return out->data == NULL (a chunked metric that emits one FrameScore every N frames,
  *     descriptor.temporal_unit_frames = N); the host then expects the chunk's score on a later call or from
  *     finish();
@@ -23,6 +28,10 @@
  *  5. plugins MUST NOT write to the ref/dist sample buffers;
  *  6. options_json is a JSON object; unknown keys MUST be rejected with OVT_E_INVALID_ARG;
  *  7. every entry point is noexcept: a C++ plugin catches every exception and returns OVT_E_PLUGIN.
+ *
+ * Contract revisions (behaviour only; OVT_METRIC_ABI_VERSION changes only for layout or signature changes):
+ *  - 2026-12-23 (#1394): rule 2 changed from "increasing id.decode_index order" to "increasing reference
+ *    display index"; a plugin built against the earlier text MUST NOT reject non-monotonic decode indices.
  */
 #ifndef OVT_ABI_METRIC_V1_H
 #define OVT_ABI_METRIC_V1_H
@@ -167,7 +176,8 @@ typedef struct ovt_MetricApi {
   ovt_status (*score)(ovt_Metric*, const ovt_MetricPlanes* ref, const ovt_MetricPlanes* dist, ovt_FrameId id,
                       ovt_Buffer* out);
   /** Ends the sequence. @p out receives an optional sequence-level FrameScore (data == NULL when there is
-   *  none), owned by the plugin until destroy(). */
+   *  none; `frame` absent, rule 3; the host stores it as MetricsResult.sequence), owned by the plugin until
+   *  destroy(). */
   ovt_status (*finish)(ovt_Metric*, ovt_Buffer* out);
 } ovt_MetricApi;
 
