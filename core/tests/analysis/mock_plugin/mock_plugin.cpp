@@ -21,12 +21,14 @@
 //  - OVT_MOCK_PLAYBACK (WI-2.171): also exports ovt_playback_decoder_v1 with a table that supports no codec (every
 //    open() is OVT_E_UNSUPPORTED); OVT_MOCK_PLAYBACK_ABI_VERSION / OVT_MOCK_PLAYBACK_API_SIZE break it for the
 //    registry's "table ignored, plugin kept" test.
-//  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1; H.26x: $OVT_MOCK_REF_DECODE="<plugin
-//    id>:<d0>,<d1>,<d2>,<d3>" gives the slots these decode indices with display_index -1, #1599): AV1 the eight slots of §6.3.1 with
-//    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]".
+//  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1): AV1 the eight slots of §6.3.1 with
+//    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]". H.26x:
+//    $OVT_MOCK_REF_DECODE="<plugin id>:<d0>,<d1>,<d2>,<d3>" gives the four slots these decode indices with
+//    display_index -1 (#1599).
 
 #include <flatbuffers/flatbuffers.h>
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -38,7 +40,6 @@
 #include <new>
 #include <optional>
 #include <sstream>
-#include <algorithm>
 #include <string>
 #include <string_view>
 #include <vector>
