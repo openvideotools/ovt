@@ -421,6 +421,22 @@ ovt_status read_hdr_metadata(JobContext& ctx, StreamCoreApi& api, StreamHandles&
   return OVT_OK;
 }
 
+// SPEC-ASSUMPTION(#1623): no plugin for the codec (DEC-PLUGIN-0001) or one that cannot be used (OVT_E_PLUGIN): the
+// session can never exist, so the modes read "n/a (plugin)". Other failures keep the ordinary states (empty result).
+QString analysis_unavailable(StreamCoreApi& api, ovt_Stream* stream, ovt_status status) {
+  if (status != OVT_E_UNSUPPORTED && status != OVT_E_PLUGIN) {
+    return {};
+  }
+  QString reason = api.last_error();
+  if (!reason.isEmpty()) {
+    return reason;
+  }
+  const QString codec = codecSlug(api.stream_codec(stream));
+  return status == OVT_E_UNSUPPORTED
+             ? QStringLiteral("DEC-PLUGIN-0001: decoder plugin not installed (%1)").arg(codec)
+             : QStringLiteral("ANA-PLG-0001: analysis plugin could not be used (%1)").arg(codec);
+}
+
 // Steps 1, 2 and the open half of step 4, on the job's worker thread.
 ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles, const QString& path, int stored,
                     StreamSession::Result& result) {
@@ -488,18 +504,7 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
     handles.analyzer = api.make_analyzer(handles.analysis);
   } else {
     handles.analysis = nullptr;
-    // SPEC-ASSUMPTION(#1623): no plugin for the codec (DEC-PLUGIN-0001) or one that does not load (OVT_E_PLUGIN):
-    // the session can never exist, so the modes read "n/a (plugin)". Other failures keep the ordinary states.
-    if (status == OVT_E_UNSUPPORTED || status == OVT_E_PLUGIN) {
-      result.analysis_unavailable = api.last_error();
-      if (result.analysis_unavailable.isEmpty()) {
-        result.analysis_unavailable = status == OVT_E_UNSUPPORTED
-                                          ? QStringLiteral("DEC-PLUGIN-0001: decoder plugin not installed (%1)")
-                                                .arg(codecSlug(api.stream_codec(handles.stream)))
-                                          : QStringLiteral("ANA-PLG-0001: analysis plugin could not be used (%1)")
-                                                .arg(codecSlug(api.stream_codec(handles.stream)));
-      }
-    }
+    result.analysis_unavailable = analysis_unavailable(api, handles.stream, status);
   }
   return OVT_OK;
 }
