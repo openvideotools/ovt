@@ -91,6 +91,9 @@ struct StreamSummary {
   std::uint64_t max_frame_bytes = 0;
   std::array<TypeCount, 8> types{};  // by ovt.fb.FrameType
   bool has_index = false;
+  // The index carries the assumed 1/1 time base (SYN-GEN-0104: the stream states no timing): rate, duration and bit
+  // rates are then unknown, never read from the frame counter that stands in for time (#1539).
+  bool timing_assumed = false;
 };
 
 // The summary of `index` (never null) and, when the container has one, the chosen track's `track`.

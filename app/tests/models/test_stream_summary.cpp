@@ -67,12 +67,18 @@ std::unique_ptr<fb::UnitT> h265_sps(bool high_tier) {
 }
 
 // build_index() bytes with the SPS above and the first frame's picture format filled in.
-std::vector<std::uint8_t> with_sps(const std::vector<SyntheticFrame>& frames, std::int32_t tb_den, bool high_tier) {
+std::vector<std::uint8_t> with_sps(const std::vector<SyntheticFrame>& frames, std::int32_t tb_den, bool high_tier,
+                                   bool timing_assumed = false) {
   const std::vector<std::uint8_t> bytes = build_index(frames, 1, tb_den);
   fb::StreamIndexT index;
   flatbuffers::GetRoot<fb::StreamIndex>(bytes.data())->UnPackTo(&index);
   index.codec = fb::Codec::H265;
   index.parameter_sets.push_back(h265_sps(high_tier));
+  if (timing_assumed) {
+    auto d = std::make_unique<fb::DiagnosticT>();
+    d->code = "SYN-GEN-0104";
+    index.diagnostics.push_back(std::move(d));
+  }
   for (auto& f : index.frames) {
     f->chroma_format = 1;
     f->bit_depth_luma = 10;
@@ -133,6 +139,30 @@ TEST_CASE("StreamSummary: the peak bit rate is the busiest second", "[fast][gui]
   const StreamSummary s = summarize_stream(handle->index(), nullptr);
   REQUIRE(s.peak_bitrate_bps.has_value());
   CHECK(*s.peak_bitrate_bps == 8000.0);
+}
+
+TEST_CASE("StreamSummary: an assumed 1/1 time base gives no duration or bit rate (#1539)", "[fast][gui][stream_info]") {
+  auto handle = StreamIndexHandle::adopt(with_sps(gop60(10, 1), 1, false, /*timing_assumed=*/true));
+  REQUIRE(handle != nullptr);
+  const StreamSummary s = summarize_stream(handle->index(), nullptr);
+  CHECK(s.timing_assumed);
+  CHECK_FALSE(s.duration_s.has_value());
+  CHECK_FALSE(s.mean_bitrate_bps.has_value());
+  CHECK_FALSE(s.peak_bitrate_bps.has_value());
+  const auto groups = summary_groups(s, nullptr, ContainerBrief{}, ColourBrief{}, AnalysisBrief{});
+  const std::vector<SummaryRow>& rows = groups.front().rows;
+  const auto value = [&](const char* key) {
+    for (const SummaryRow& r : rows) {
+      if (r.key == QLatin1String(key)) {
+        return r.value;
+      }
+    }
+    return QStringLiteral("<missing>");
+  };
+  CHECK(value("Timing").startsWith(QStringLiteral("assumed")));
+  CHECK(value("Duration") == QStringLiteral("—"));
+  CHECK(value("Mean bit rate") == QStringLiteral("—"));
+  CHECK(value("Peak bit rate (1 s)") == QStringLiteral("—"));
 }
 
 TEST_CASE("StreamSummary groups say what is missing instead of inventing values", "[fast][gui][stream_info]") {

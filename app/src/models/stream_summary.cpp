@@ -190,7 +190,14 @@ StreamSummary summarize_stream(const fb::StreamIndex& idx, const fb::TrackInfo* 
     return s;
   }
   s.has_index = true;
-  const double tick = tick_seconds(idx);
+  if (idx.diagnostics() != nullptr) {
+    for (const fb::Diagnostic* d : *idx.diagnostics()) {
+      if (d->code() != nullptr && d->code()->string_view() == "SYN-GEN-0104") {
+        s.timing_assumed = true;
+      }
+    }
+  }
+  const double tick = s.timing_assumed ? 0.0 : tick_seconds(idx);
   std::vector<Timed> shown;
   std::set<std::uint8_t> tids;
   std::int64_t lo = std::numeric_limits<std::int64_t>::max();
@@ -300,6 +307,9 @@ std::vector<SummaryGroup> summary_groups(const StreamSummary& s, const fb::Track
     rate = QStringLiteral("%1 (container only)").arg(fps_text(*s.container_fps));
   } else if (s.vui_fps) {
     rate = QStringLiteral("%1 (stream timing only)").arg(fps_text(*s.vui_fps));
+  }
+  if (s.timing_assumed) {
+    add(stream, QStringLiteral("Timing"), QStringLiteral("assumed (no timing in the stream, SYN-GEN-0104)"));
   }
   add(stream, QStringLiteral("Frame rate"), rate);
   if (s.has_index) {
