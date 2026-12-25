@@ -644,10 +644,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        resumedInstance = java.lang.ref.WeakReference(this)
         if (logKeys) Log.i(TAG, "OVT: diag onResume id=$diagId ${OvtQtResume.describe(this)}")
     }
 
     override fun onPause() {
+        if (resumedInstance?.get() === this) resumedInstance = null
         if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId ${OvtQtResume.describe(this)}")
         super.onPause()
     }
@@ -670,6 +672,15 @@ class MainActivity : AppCompatActivity() {
         }
         headroomDisplay = null
         super.onStop()
+        // Issue #1464: Qt's delegate of THIS Activity sets the process-wide Qt state to Suspended in its
+        // onActivityStopped (inside super.onStop above). When a newer MainActivity has resumed already (a relaunch:
+        // the new one resumes before the old one stops) that leaves Qt Suspended under a visible Activity for good: the
+        // QML loads but its actions are parked, no status, blank UI. Put the state back to Active.
+        val current = resumedInstance?.get()
+        if (!raceFixOff && current != null && current !== this) {
+            Log.i(TAG, "OVT: stopped while another MainActivity is resumed, Qt back to Active")
+            OvtQtResume.activityAlreadyResumed()
+        }
     }
 
     /** The display the Activity is on (Context.getDisplay needs API 30; minSdk is 28). */
@@ -887,6 +898,9 @@ class MainActivity : AppCompatActivity() {
 
         /** Debuggable builds: Qt's state changes are logged once per process (#1464). */
         private var statesTraced = false
+
+        /** The MainActivity that is resumed now, if any (UI thread only; #1464). */
+        private var resumedInstance: java.lang.ref.WeakReference<MainActivity>? = null
 
         /**
          * Test seam of StartupRecreationTest (#1464): called on the UI thread right after the QtQuickView is created, so
