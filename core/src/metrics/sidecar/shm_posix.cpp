@@ -182,14 +182,11 @@ Result<std::unique_ptr<ShmObject>> ShmObject::create(const LedgerEntry& owner, s
     return R::error(OVT_E_INVALID_ARG, "shared-memory object " + name + " of size 0");
   }
   // O_EXCL: a leftover object of the same name is never reused with stale contents. Another user's object under a
-  // guessed name cannot be unlinked (sticky /dev/shm), so the retry fails too and the job is refused. Frames the host
-  // writes are created read-only (0400; our own descriptor stays O_RDWR), so a child can open them only O_RDONLY and
-  // cannot ftruncate() them under the host's memcpy; only the map, which the child fills, is 0600.
-  const mode_t mode = role == "map" ? S_IRUSR | S_IWUSR : S_IRUSR;
-  int fd = ::shm_open(name.c_str(), O_RDWR | O_CREAT | O_EXCL, mode);
+  // guessed name cannot be unlinked (sticky /dev/shm), so the retry fails too and the job is refused.
+  int fd = ::shm_open(name.c_str(), O_RDWR | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR);
   if (fd < 0 && errno == EEXIST) {
     (void)::shm_unlink(name.c_str());
-    fd = ::shm_open(name.c_str(), O_RDWR | O_CREAT | O_EXCL, mode);
+    fd = ::shm_open(name.c_str(), O_RDWR | O_CREAT | O_EXCL, S_IRUSR | S_IWUSR);
   }
   if (fd < 0) {
     return R::error(OVT_E_IO, "shm_open(" + name + "): " + errno_text(errno));
@@ -209,33 +206,6 @@ Result<std::unique_ptr<ShmObject>> ShmObject::create(const LedgerEntry& owner, s
     return R::error(OVT_E_NOMEM, "mmap(" + name + "): " + errno_text(err));
   }
   return R::ok(std::unique_ptr<ShmObject>(new ShmObject(std::move(name), static_cast<uint8_t*>(p), size, fd)));
-}
-
-Result<size_t> ShmObject::read(std::span<uint8_t> out) const {
-  const size_t n = std::min(out.size(), size_);
-#ifdef __linux__
-  // pread() on the descriptor, not the mapping: an object the child shrank gives a short read instead of SIGBUS.
-  size_t got = 0;
-  while (got < n) {
-    const ssize_t r = ::pread(fd_, out.subspan(got).data(), n - got, static_cast<off_t>(got));
-    if (r < 0 && errno == EINTR) {
-      continue;
-    }
-    if (r <= 0) {
-      break;
-    }
-    got += static_cast<size_t>(r);
-  }
-#else
-  // macOS: shm objects support neither read() nor a second ftruncate(), so a sized object cannot shrink.
-  std::copy_n(data_, n, out.begin());
-  const size_t got = n;
-#endif
-  if (got < n) {
-    return Result<size_t>::error(OVT_E_IO,
-                                 "shared-memory object " + name_ + " is shorter than " + std::to_string(n) + " bytes");
-  }
-  return Result<size_t>::ok(got);
 }
 
 ShmObject::~ShmObject() {
