@@ -7,9 +7,11 @@
 
 #include <flatbuffers/flatbuffers.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -169,7 +171,17 @@ class CodedFrameSource final : public FrameSource {
   }
 
  private:
+  // The index times a stream without usable stream timing in the 1/1 frame-count base of §6.2.6 and says so with
+  // SYN-GEN-0104. That base is a frame count, not a rate (#1537).
+  static bool frame_count_base(const ovt::fb::StreamIndex& idx) {
+    const auto* diags = idx.diagnostics();
+    return diags != nullptr && std::ranges::any_of(*diags, [](const ovt::fb::Diagnostic* d) {
+             return d->code() != nullptr && std::string_view(d->code()->c_str(), d->code()->size()) == "SYN-GEN-0104";
+           });
+  }
+
   void read_slots(const ovt::fb::StreamIndex& idx) {
+    const bool counted = frame_count_base(idx);
     const auto* frames = idx.frames();
     const auto* order = idx.display_order();
     const size_t n = order != nullptr ? order->size() : 0;
@@ -178,13 +190,15 @@ class CodedFrameSource final : public FrameSource {
       const int32_t decode = order->Get(static_cast<flatbuffers::uoffset_t>(k));
       Slot s;
       s.id = {decode, static_cast<int32_t>(k)};
-      // A frame with no timebase (an elementary stream without VUI timing) is timed at 25 fps, the raw reader's
-      // default, and the rate is marked assumed (#1394 point 5d: the job then pairs by index).
+      // A frame with no timebase, or one in the index's frame-count base (an elementary stream without stream timing,
+      // #1537), is timed at 25 fps, the raw reader's default, and the rate is marked assumed (#1394 point 5d: the job
+      // then pairs by index).
       s.pts_seconds = static_cast<double>(k) / 25.0;
       if (frames != nullptr && decode >= 0 && static_cast<flatbuffers::uoffset_t>(decode) < frames->size()) {
         const ovt::fb::FrameInfo* fi = frames->Get(static_cast<flatbuffers::uoffset_t>(decode));
         s.is_rap = fi->is_rap();
-        if (fi->timebase_num() > 0 && fi->timebase_den() > 0) {
+        const bool counted_frame = counted && fi->timebase_num() == 1 && fi->timebase_den() == 1;
+        if (fi->timebase_num() > 0 && fi->timebase_den() > 0 && !counted_frame) {
           s.pts_seconds = static_cast<double>(fi->pts()) * fi->timebase_num() / fi->timebase_den();
         } else {
           info_.rate_assumed = true;
