@@ -443,10 +443,10 @@ TEST_CASE("WI-3.592 AT2: two frames duplicated mid-stream raise VQ-ALIGN-0004 an
 // fast lane.
 TEST_CASE("WI-3.592 AT2 regression: low-motion content finds +7 but with low_confidence and VQ-ALIGN-0001",
           "[metrics][align][golden][fast]") {
-  constexpr uint32_t kW = 160;
-  constexpr uint32_t kH = 90;
+  constexpr uint32_t kLowW = 160;
+  constexpr uint32_t kLowH = 90;
   constexpr uint32_t kFrames = 60;
-  std::vector<uint8_t> background(static_cast<size_t>(kW) * kH);
+  std::vector<uint8_t> background(static_cast<size_t>(kLowW) * kLowH);
   uint32_t seed = 12345U;
   for (uint8_t& v : background) {
     seed = (seed * 1664525U) + 1013904223U;
@@ -457,7 +457,7 @@ TEST_CASE("WI-3.592 AT2 regression: low-motion content finds +7 but with low_con
     const uint32_t x0 = 10 + n;
     for (uint32_t row = 40; row < 46; ++row) {
       for (uint32_t col = x0; col < x0 + 6; ++col) {
-        y[(static_cast<size_t>(row) * kW) + col] = 235;
+        y[(static_cast<size_t>(row) * kLowW) + col] = 235;
       }
     }
     return y;
@@ -465,8 +465,8 @@ TEST_CASE("WI-3.592 AT2 regression: low-motion content finds +7 but with low_con
   auto write = [&](const std::string& path, uint32_t first) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     REQUIRE(out.good());
-    out << "YUV4MPEG2 W" << kW << " H" << kH << " F30:1 Ip A1:1 C420jpeg\n";
-    const std::vector<char> chroma(static_cast<size_t>(kW) * kH / 2, static_cast<char>(128));
+    out << "YUV4MPEG2 W" << kLowW << " H" << kLowH << " F30:1 Ip A1:1 C420jpeg\n";
+    const std::vector<char> chroma(static_cast<size_t>(kLowW) * kLowH / 2, static_cast<char>(128));
     for (uint32_t n = first; n < kFrames; ++n) {
       const std::vector<uint8_t> y = frame(n);
       out << "FRAME\n";
