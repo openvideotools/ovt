@@ -2,7 +2,13 @@
 
 ## AT1: `dv_p5.mkv` is Dolby Vision profile 5 (part a)
 
-Status: **run once on the real clip (cloud container); CI cannot fetch it until the manifest entry lands.**
+Status: **passed in the nightly on the real clip (2026-12-25), after a first run by hand (2026-12-23).**
+
+Nightly run 51763255533 (schedule, 2026-12-25, main at `c18a89a5`), job `corpora-linux` (160023186483):
+`hdr_dovi_p5` fetched (`ok hdr_dovi_p5`), `syn_mkv_dv_p5` generated in the oracle image (sha256
+`c5747b497ec2d17bb67f995c43fe3b70ed631bfee1749c82b2419eda8e31515f`), and
+`#637 corpus: dv_p5.mkv is Dolby Vision profile 5 with an mkv_blockadd_dv signal ... Passed`.
+The hand run that came first follows.
 
 Clip: `SolLevante_Netflix/BL_RPU_dvhe-05_1920x1080@24fps_0_6313.mp4` from
 `DolbyLaboratories/dolby-vision-contents`, commit `957c53ac160e11ae581aa1f4fe811a8ad6cf27df`
@@ -21,14 +27,19 @@ OVT_CORPORA_DIR=/tmp/corpora ./test "corpus: dv_p5.mkv*"
 Date 2026-12-23 05:09Z, Ubuntu 24.04 cloud container, tree at `6b900b0` (matroska_model_test built with the mini
 g++ script, not the CMake preset). `0x0a` gives `dv_profile` 5, `0x1d` gives level 6 (`dv_level` is not asserted).
 
-Still owed: the `hdr_dovi_p5` manifest entry (`url`, hash, CC BY 4.0 credit) so the CI fetch builds `syn_mkv_dv_p5`;
-that follows in part b or a small PR.
+The manifest entry (`hdr_dovi_p5`) and the `syn_mkv_dv_p5` recipe are on main (#1311 follow-up), so CI builds the
+file itself.
 
 ## AT2: `hdr10.mkv` MaxCLL/MaxFALL equal `mediainfo` (part a)
 
-Status: **owed on the real `syn_mkv_hdr10` corpus file; run on a stand-in here.**
+Status: **passed in the nightly on the corpus file (2026-12-25) after the recipe fix (#1526); stand-in run below.**
 
-`syn_mkv_hdr10` (recipe 71) cannot be produced in the cloud container:
+Nightly run 51763255533 (main at `c18a89a5`, job 160023186483): `#1067 corpus: hdr10.mkv MaxCLL and MaxFALL equal
+mediainfo --Output=JSON ... Passed`. The 12-24 nightly failed this test because mkvmerge did not copy the HDR10
+statics into the Matroska `Colour` element (they were only in the HEVC SEI); recipe 71 now passes them explicitly
+(#1526), and `syn_mkv_hdr10_sei_only` keeps the old build for WI-4.217.
+
+Stand-in run in the cloud container, which could not produce `syn_mkv_hdr10` (recipe 71):
 `tools/fetch_corpora.py --ids syn_mkv_hdr10` reports "not fetchable (no url, manual download or unverified hash)".
 The CI corpus job builds it, but `mediainfo` is installed only in the oracle image, so the test
 `corpus: hdr10.mkv MaxCLL and MaxFALL equal mediainfo` skips in CI.
@@ -51,7 +62,8 @@ The model's `max_cll`/`max_fall` equal mediainfo's 1000 and 400. To close AT2 on
 
 ## AT3 (part b): `lacing_xiph.webm` frames equal `mkvinfo -v -v -z`
 
-Status: **run on a stand-in file locally; skips in CI.** The test
+Status: **passed locally against the pinned `mkvinfo` v82.0 on the fixed corpus files (2026-12-25); the nightly still
+skips it.** The test
 `corpus: lacing_xiph.webm frames equal the mkvinfo -v -v -z listing` needs `mkvinfo`, which only the oracle image has,
 so it skips in the CI lanes that lack that image. It runs where both the corpus file and `mkvinfo` exist.
 
@@ -80,3 +92,28 @@ That run includes the `lacing_xiph.webm` comparison and the same comparison for 
 1642/3762 and 864/1691 equal `mkvinfo`'s counts; no oracle comparison of offsets).
 
 Owed: run the same test in the oracle image on the manifest's `syn_webm_lacing_xiph` file and add the output here.
+
+## AT3 evidence of 2026-12-25 (WI-4.203 follow-up)
+
+Why the nightly skips it: `corpora-linux` exposes only `ffprobe` from the oracle image (a `docker run` wrapper on
+`PATH`); `mkvinfo` is not on the hosted runner, so `tool_exists("mkvinfo")` is false. The nightly of 12-25 (job
+160023186483) shows `#313`, `#491` and `#928` as `Skipped`. A change that wraps `mkvinfo` and `mediainfo` the same
+way is ready (`/mnt/project-files/patches/wi-4.202/nightly-oracle-tools-mkvinfo-mediainfo.patch`); it waits for the CI
+workflow PRs. Until a nightly runs it, the evidence is the local run below.
+
+Local run, 2026-12-25, Ubuntu 24.04 cloud container, `mkvinfo` v82.0 (the oracle image's version, `mkvmerge` 82.0),
+tree at `588d22e` plus the same sources. The inputs `mkv_test1` to `mkv_test8` are the manifest files (sha256 of each
+checked against `tests/corpora/manifest.json`); the lacing file is the stand-in described above.
+
+```sh
+mkvinfo --version
+  mkvinfo v82.0 ('I'm The President') 64-bit
+OVT_CORPORA_DIR=/tmp/corpora ./test "[needs-oracle:mkvinfo]"
+  All tests passed (84 assertions in 3 test cases)
+```
+
+The three cases are the track listing of every Matroska test file, the frames of `mkv_test1`, `2`, `3`, `5`, `6`,
+`8` and the lacing file, and the damaged `test7`. WI-4.203 adds the same comparison as committed goldens
+(`tests/golden/ebml/mkv_test*.mkvinfo-frames.txt`), which run without `mkvinfo` in every lane.
+
+Still owed for a full close: one nightly with the `mkvinfo` wrapper, on the manifest's `syn_webm_lacing_xiph` file.
