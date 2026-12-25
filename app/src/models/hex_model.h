@@ -346,7 +346,7 @@ class HexModel : public QAbstractTableModel {
   bool show_ribbon_ = true;
   [[nodiscard]] qlonglong total_rows() const;
   [[nodiscard]] qlonglong window_first_row() const { return window_first_; }
-  [[nodiscard]] std::uint64_t first_view_row() const { return view_begin_ / kBytesPerRow; }
+  [[nodiscard]] std::uint64_t view_origin_row() const { return view_begin_ / kBytesPerRow; }
   std::uint64_t view_begin_ = 0;
   qlonglong window_first_ = 0;  // the view row shown by table row 0
   std::uint64_t view_end_ = 0;

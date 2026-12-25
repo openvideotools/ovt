@@ -467,7 +467,7 @@ int HexModel::columnCount(const QModelIndex& parent) const {
 
 qlonglong HexModel::offsetOfRow(int row) const {
   const std::uint64_t view_row = static_cast<std::uint64_t>(window_first_) + static_cast<std::uint64_t>(row);
-  return static_cast<qlonglong>((first_view_row() + view_row) * kBytesPerRow);
+  return static_cast<qlonglong>((view_origin_row() + view_row) * kBytesPerRow);
 }
 
 qlonglong HexModel::viewRowOfOffset(qlonglong offset) const {
@@ -475,7 +475,7 @@ qlonglong HexModel::viewRowOfOffset(qlonglong offset) const {
   if (offset < 0 || off < view_begin_ || off >= view_end_) {
     return -1;
   }
-  return static_cast<qlonglong>(off / kBytesPerRow - first_view_row());
+  return static_cast<qlonglong>(off / kBytesPerRow - view_origin_row());
 }
 
 int HexModel::rowOfOffset(qlonglong offset) const {
@@ -618,7 +618,7 @@ void HexModel::loadPendingPages() {
       pages_.remove(page_order_.takeFirst());
     }
     // The page's rows as table rows: the page's first file row, less the window's first file row.
-    const auto first_row = static_cast<qlonglong>(first_view_row()) + window_first_;
+    const auto first_row = static_cast<qlonglong>(view_origin_row()) + window_first_;
     const auto row0 = static_cast<qlonglong>(base / kBytesPerRow);
     if (row0 + kPageRows > first_row && rowCount() > 0) {
       const qlonglong top = std::max<qlonglong>(0, row0 - first_row);
