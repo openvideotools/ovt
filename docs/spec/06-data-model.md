@@ -902,6 +902,8 @@ file_identifier "OVTA";
 file_extension "fa";
 ```
 
+**Pending additive tables (#1361):** WI-1.125c adds `struct FrameTypeStat { type: FrameType; count: uint32; avg_bytes: uint32; }` and `table IndexSummary { frames: uint32; units: uint32; raps: uint32; hidden_frames: uint32; gop_len_max: uint32; stats: [FrameTypeStat]; }` to the block above and to `core/schema/ovt_model.fbs` in the same PR (`stats` in `FrameType` enum order, one entry per type that occurs; additive within `schema_version` 1). It is the `IndexSummary` of chapter 12 §12.3.8 `ovt_stream_index_summary`; the `index_summary` JSON of chapter 12 §12.2.1 is `ovt info`'s rendering of it.
+
 ### 6.3.1 Encoding of the neutral `CellGrid` / `Block` fields per codec
 
 The neutral vectors are "codec-numbered": the consumer needs `FrameInfo`-level codec knowledge only to *label* values, never to *place* them. The following tables are the single source for those labels (the renderer's legend strings come from `ovt::model::label_for(field, codec, value)` which implements exactly these tables).
