@@ -52,6 +52,15 @@ octave --no-gui -q tests/oracles/run_pu21.m <pu21 checkout> files /tmp/pu21dump 
 Worst case over the 8 frames: PSNR 4.7e-7 dB (limit 1e-3), SSIM 1.7e-5 (limit 1e-4). OVT's SSIM is about 1.5e-5
 lower, because it runs float32 window sums while Octave runs in double. **Pass.**
 
-Determinism: a second run gave a byte-identical `ovt.json` and identical dumped planes.
+What this run covers, and what it does not:
 
-To repeat this on the oracle image's corpus (Mini or nightly Linux), run the same two commands on the cached pair.
+- The oracle reads OVT's own linear-light planes (the dump), not the Y4M files. It checks the PU21 encoding, the
+  luminance weighting, PSNR and SSIM. The PQ-to-linear step before it belongs to WI-3.303 and is tested there.
+- Octave's image package has no `ssim()`, so `run_pu21.m` reimplements MATLAB's documented `ssim()` (11 × 11
+  Gaussian window, σ 1.5, replicate padding, same-size output, C1 = (0.01 L)², C2 = (0.03 L)²). The SSIM half of the
+  oracle is therefore an independent reimplementation, not the reference code itself; a MATLAB run, if one is ever
+  available, would close that gap.
+- The pair here is not the manifest's pinned bytes. These rows are to be repeated on the pinned corpus pair (oracle
+  image, Mini or nightly Linux) once it is cached there, with the commands above.
+
+Determinism: a second run gave a byte-identical `ovt.json` and identical dumped planes.
