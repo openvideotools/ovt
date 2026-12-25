@@ -83,7 +83,7 @@ run_race() {
     grep -E "Window #|mHasSurface|isReadyForDisplay" "$out/race-$tag.windows.txt" | grep -A2 "$PKG" | head -n 12 || true
   fi
   local fix_lines
-  fix_lines="$(grep -E 'OVT: (not creating the Qt view|destroyed before Qt started)' "$log" | sed 's/^[0-9: .-]* [VDIWEF] [^:]*: //' | tr '\n' ';' || true)"
+  fix_lines="$(grep -E 'OVT: (not creating the Qt view|destroyed before Qt started|stopped while another MainActivity is resumed)' "$log" | sed 's/^[0-9: .-]* [VDIWEF] [^:]*: //' | tr '\n' ';' || true)"
   if [ -n "$fix_lines" ]; then
     echo "race fired in run $tag: $fix_lines"
     if [ "$counts" = 1 ]; then fired=$((fired + 1)); fi
