@@ -101,6 +101,8 @@ ALIASES = {
     "lcms2": "lcms",
     # System zlib, linked by the FFmpeg flavours; its text is kept in third_party/system-licenses/zlib/.
     "z": "zlib",
+    # vcpkg's curl port exports CURL::libcurl; its share/curl/copyright holds the texts (core/CMakeLists.txt).
+    "libcurl": "curl",
     "catch2withmain": "catch2",
     "nlohmann_json_schema_validator": "json_schema_validator",
 }
@@ -118,6 +120,9 @@ def key_of(name: str) -> str:
     # Qt's targets (Qt6::Core, versionless Qt::Gui, Qt's Wrap* helpers) are one component, the `Qt` row.
     if re.match(r"(Qt6?|Wrap[A-Za-z0-9]*)::", n):
         return "qt"
+    # OpenSSL::SSL and OpenSSL::Crypto (what vcpkg's curl[ssl] links, also on macOS) are the one `openssl` port.
+    if re.match(r"OpenSSL::", n):
+        return "openssl"
     # tp::ffmpeg_core, tp::ffmpeg_plugin_avcodec, ...: the two flavours of the `FFmpeg` row (third_party/ffmpeg.cmake).
     if re.match(r"tp::ffmpeg_(core|plugin)(_\w+)?$", n):
         return "ffmpeg"
