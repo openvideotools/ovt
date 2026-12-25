@@ -257,7 +257,7 @@ struct MkvMapping {
   std::vector<ovt::fb::DiagnosticT> diagnostics;
 };
 
-MkvMapping map_mkv(std::shared_ptr<ovt::io::RandomAccessFile> file, bool with_block_pos) {
+MkvMapping map_mkv(const std::shared_ptr<ovt::io::RandomAccessFile>& file, bool with_block_pos) {
   MkvMapping out;
   ovt_status why = OVT_OK;
   const auto reader = ovt::container::ebml::make_reader(*file, &why);
@@ -357,6 +357,7 @@ TEST_CASE("demux: a synthetic Matroska file with SimpleBlocks, BlockGroups and l
   REQUIRE(m.indices.contains(1));
   CHECK(m.table_offset.at(1) == fx.frame_offset);
   std::vector<uint64_t> expected_pos;
+  expected_pos.reserve(fx.frame_block.size());
   for (const uint64_t blk : fx.frame_block) {
     expected_pos.push_back(fx.block_pos[blk]);
   }
