@@ -199,7 +199,7 @@ TestCase {
         compare(state.placeholderTextFor("container", "Container"), "Container (not available yet)")
         // #1565: no unbuilt slot borrows a panel's §11.8 sentence ("Index in progress…" stayed up for ever).
         compare(state.placeholderTextFor("ref_graph", "Reference Graph"), "Reference Graph (not available yet)")
-        compare(state.placeholderTextFor("metrics", "Metrics"), "Metrics (not available yet)")  // Stream Info is built (WI-1.461)
+        compare(state.placeholderTextFor("stream_info", "Stream Info"), "Stream Info (not available yet)")
         compare(state.placeholderTextFor("display_caps", "Display Capabilities"), "Display Capabilities (not available yet)")
     }
 }

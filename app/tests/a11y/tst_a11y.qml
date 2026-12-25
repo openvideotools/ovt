@@ -38,7 +38,6 @@ TestCase {
     Component { id: hex; HexPanel { shellActions: fakeActions } }
     Component { id: refGraph; RefGraphPanel {} }
     Component { id: statistics; StatisticsPanel {} }
-    Component { id: streamInfo; StreamInfoPanel {} }
     Component { id: syntax; SyntaxPanel {} }
     Component { id: timeline; TimelinePanel {} }
     Component { id: units; UnitListPanel {} }
@@ -136,11 +135,6 @@ TestCase {
             }},
             {tag: "ref_graph", component: refGraph},
             {tag: "statistics", component: statistics},
-            {tag: "stream_info", component: streamInfo, prepare: function (panel) {
-                // The Copy buttons show once a stream is summarised.
-                panel.model.showGroups([{title: "Stream", rows: [{key: "Codec", value: "H.265", link: "", tip: ""}]}])
-                tryVerify(function () { return panel.visible && panel.model.state === "ready" })
-            }},
             {tag: "syntax", component: syntax},
             {tag: "timeline", component: timeline},
             {tag: "units", component: units},
