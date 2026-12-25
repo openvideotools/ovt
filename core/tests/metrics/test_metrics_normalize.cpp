@@ -749,8 +749,8 @@ TEST_CASE(
       worst_zscale = std::max(worst_zscale, std::abs(ours - zs));
     }
   }
-  INFO("max |delta| vs exact " << worst_exact << ", vs " << g.at("ffmpeg_version").get<std::string>() << " zscale "
-                               << worst_zscale);
+  INFO("max |delta| vs exact " << worst_exact << ", vs " << g.at("ffmpeg_version").get<std::string>() << " (libzimg "
+                               << g.at("zimg_version").get<std::string>() << ") zscale " << worst_zscale);
   CHECK(worst_exact <= 1e-5);
   CHECK(worst_zscale <= 1e-4);
 }

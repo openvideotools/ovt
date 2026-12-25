@@ -9,10 +9,11 @@
 //   bench_metrics_normalize_1080p_pq  normalisation of a 10-bit PQ pair to LinearLight   counter fps (>= 120 on M1)
 //   bench_metrics_align            temporal alignment search over +-60 frames   real time (<= 500 ms on M1)
 //
-// WI-3.592 adds the last two. bench_metrics_normalize_1080p_pq runs a deterministic 1080p 10-bit 4:2:0 BT.2020 PQ
-// pair (gradient plus noise; the stage's cost does not depend on the content) because syn_h265_main10_pq_hdr
-// decoded is not in the corpus cache; bench_metrics_align searches 180 precomputed 1080p luma signatures (the
-// signature computation is set-up, not the measured search: the row is "alignment search over signatures").
+// WI-3.592 adds the last two. Both use the WI's input when the corpus cache has it and say in the label which input
+// ran: bench_metrics_normalize_1080p_pq the first decoded picture of syn_h265_main10_pq_hdr.mp4, bench_metrics_align
+// the signatures of syn_align_drop7 (Y4M reference and the .264). Without the corpus, a deterministic 1080p 10-bit PQ
+// pair and 180 precomputed 1080p luma signatures stand in. The signature computation is set-up, not the measured
+// search: the row is "alignment search over signatures".
 //
 // Input: the first 60 pictures of syn_metrics_1080p_pair (chapter 14 §14.3.3 recipe 25) from the corpus cache
 // ($OVT_CORPORA_DIR, default build/corpora): syn_metrics_1080p_ref.y4m and the decoded distorted stream
@@ -39,6 +40,8 @@
 
 #include "metrics/align/signature.h"
 #include "metrics/align/temporal.h"
+#include "metrics/host/coded_frame_source.h"
+#include "metrics/host/frame_source.h"
 #include "metrics/host/metric_job.h"
 #include "metrics/kernels/map_sink.h"
 #include "metrics/kernels/psnr_metric.h"
@@ -296,13 +299,42 @@ struct PqPicture {
   }
 };
 
+std::filesystem::path corpus_entry(const char* id) {
+  const char* env = std::getenv("OVT_CORPORA_DIR");  // NOLINT(concurrency-mt-unsafe): read before threads start
+  return std::filesystem::path(env != nullptr && *env != '\0' ? env : "build/corpora") / id;
+}
+
 void bench_metrics_normalize_1080p_pq(benchmark::State& state) {
-  const PqPicture ref(0);
-  const PqPicture dist(12);
+  // The WI's input: the first decoded picture of syn_h265_main10_pq_hdr (1080p 10-bit PQ), else the stand-in.
+  std::string label = "synthetic 1080p 10-bit PQ (syn_h265_main10_pq_hdr not in the corpus cache)";
+  std::unique_ptr<ovt::metrics::FrameSource> source;
+  ovt::metrics::SourcePicture decoded;
+  const std::filesystem::path file = corpus_entry("syn_h265_main10_pq_hdr") / "syn_h265_main10_pq_hdr.mp4";
+  if (std::filesystem::exists(file)) {
+    auto opened = ovt::metrics::open_coded_frame_source(file.string(), -1, nullptr);
+    if (opened.has_value()) {
+      source = std::move(opened.value());
+      auto pic = source->picture(0);
+      if (pic.has_value()) {
+        decoded = std::move(pic.value());
+        label = "syn_h265_main10_pq_hdr";
+      } else {
+        source.reset();
+      }
+    }
+  }
+  const PqPicture stand_in_ref(0);
+  const PqPicture stand_in_dist(12);
+  const ovt::metrics::PictureView& ref_view = source ? decoded.view : stand_in_ref.view;
+  const ovt::metrics::PictureView& dist_view = source ? decoded.view : stand_in_dist.view;
+  struct Views {
+    const ovt::metrics::PictureView& ref;
+    const ovt::metrics::PictureView& dist;
+  } const views{ref_view, dist_view};
   auto resolved = ovt::metrics::resolve_normalization_config(R"({"display_model":{"preset":"pq_1000"}})");
   auto cfg = ovt::metrics::normalize_config_from_json(resolved.value());
   cfg.value().domains = 1U << OVT_METRIC_DOMAIN_LINEAR_LIGHT;
-  auto pipe = ovt::metrics::NormalizationPipeline::create(cfg.value(), ref.view, dist.view);
+  auto pipe = ovt::metrics::NormalizationPipeline::create(cfg.value(), views.ref, views.dist);
   if (!pipe.has_value()) {
     state.SkipWithError("the normalisation pipeline could not be created");
     return;
@@ -313,7 +345,7 @@ void bench_metrics_normalize_1080p_pq(benchmark::State& state) {
   int64_t frames = 0;
   for (auto _ : state) {  // NOLINT(clang-analyzer-deadcode.DeadStores)
     for (int64_t i = 0; i < kPerIteration; ++i) {
-      if (!pipe.value().normalize_pair(ref.view, dist.view, r, d, OVT_METRIC_DOMAIN_LINEAR_LIGHT).has_value()) {
+      if (!pipe.value().normalize_pair(views.ref, views.dist, r, d, OVT_METRIC_DOMAIN_LINEAR_LIGHT).has_value()) {
         state.SkipWithError("normalize_pair failed");
         return;
       }
@@ -323,7 +355,7 @@ void bench_metrics_normalize_1080p_pq(benchmark::State& state) {
     frames += kPerIteration;
   }
   state.counters["fps"] = benchmark::Counter(static_cast<double>(frames), benchmark::Counter::kIsRate);
-  state.SetLabel("synthetic 1080p 10-bit PQ (syn_h265_main10_pq_hdr decoded is not in the corpus cache)");
+  state.SetLabel(label);
 }
 OVT_BENCHMARK(bench_metrics_normalize_1080p_pq)->UseRealTime();
 
@@ -347,13 +379,38 @@ void bench_metrics_align(benchmark::State& state) {
   };
   std::vector<Signature> ref_sigs;
   std::vector<Signature> dist_sigs;
-  ref_sigs.reserve(kRef);
-  dist_sigs.reserve(kDist);
-  for (uint32_t i = 0; i < kRef; ++i) {
-    ref_sigs.push_back(signature_of(i));
-  }
-  for (uint32_t i = 0; i < kDist; ++i) {
-    dist_sigs.push_back(signature_of(i + kDrop));
+  std::string label = "synthetic 1080p signatures (syn_align_drop7 not in the corpus cache)";
+  // The WI's input when the corpus cache has it: syn_align_drop7 (Y4M reference, 7 leading frames dropped in the .264).
+  auto signatures_of = [](const std::string& path, std::vector<Signature>& out) {
+    auto src = ovt::metrics::open_frame_source(path, -1, "", nullptr);
+    if (!src.has_value()) {
+      return false;
+    }
+    for (uint64_t i = 0; i < src.value()->info().frame_count; ++i) {
+      auto pic = src.value()->picture(i);
+      auto sig = pic.has_value() ? compute_signature(pic.value().view) : ovt::Result<Signature>::error(OVT_E_IO, "");
+      if (!sig.has_value()) {
+        return false;
+      }
+      out.push_back(sig.value());
+    }
+    return !out.empty();
+  };
+  const std::filesystem::path dir = corpus_entry("syn_align_drop7");
+  if (signatures_of((dir / "syn_align_drop7_ref.y4m").string(), ref_sigs) &&
+      signatures_of((dir / "syn_align_drop7.264").string(), dist_sigs)) {
+    label = "syn_align_drop7";
+  } else {
+    ref_sigs.clear();
+    dist_sigs.clear();
+    ref_sigs.reserve(kRef);
+    dist_sigs.reserve(kDist);
+    for (uint32_t i = 0; i < kRef; ++i) {
+      ref_sigs.push_back(signature_of(i));
+    }
+    for (uint32_t i = 0; i < kDist; ++i) {
+      dist_sigs.push_back(signature_of(i + kDrop));
+    }
   }
   auto source_of = [](const std::vector<Signature>& sigs) {
     SignatureSource src;
@@ -363,7 +420,7 @@ void bench_metrics_align(benchmark::State& state) {
   };
   TemporalConfig cfg;
   cfg.search_frames = 60;
-  cfg.probe_frames = kDist;
+  cfg.probe_frames = static_cast<int>(dist_sigs.size());
   for (auto _ : state) {  // NOLINT(clang-analyzer-deadcode.DeadStores)
     ovt::metrics::AlignmentReport report;
     std::vector<AlignDiagnostic> diag;
@@ -374,7 +431,7 @@ void bench_metrics_align(benchmark::State& state) {
     }
     benchmark::DoNotOptimize(report.confidence);
   }
-  state.SetLabel("synthetic 1080p signatures (syn_align_drop7 is 720p)");
+  state.SetLabel(label);
 }
 OVT_BENCHMARK(bench_metrics_align)->UseRealTime();
 

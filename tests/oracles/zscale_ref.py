@@ -16,7 +16,7 @@ cross-check of acceptance test 1, at 1e-4 in normalised units (1.0 = 10 000 cd/m
 off by up to 4.4e-5 relative from exact math (spec question #1536), so the 1e-5 limit is against exact double-precision
 math, computed in the test. The golden records the FFmpeg version it was made with. The pinned oracle FFmpeg of
 tests/oracles/ORACLE_VERSIONS.md is built without libzimg, so the checked-in copy was made with the Ubuntu 24.04
-FFmpeg 6.1.1 and libzimg 3.0.5.
+FFmpeg 6.1.1; the libzimg version (3.0.5) is read at generation time and stored in the file as ``zimg_version``.
 
 Needs numpy (tools/requirements-test.txt).
 """
@@ -72,6 +72,18 @@ def zscale_run(ffmpeg: str, vf: str, codes: np.ndarray) -> np.ndarray:
     return np.frombuffer(out, dtype="<f4").reshape(3, WIDTH * HEIGHT)  # gbrpf32le: planes G, B, R
 
 
+def zimg_version() -> str:
+    """The libzimg the FFmpeg zscale filter ran on: pkg-config, else dpkg; 'unknown' when neither knows."""
+    for cmd in (["pkg-config", "--modversion", "zimg"], ["dpkg-query", "-W", "-f", "${Version}", "libzimg2"]):
+        try:
+            out = subprocess.run(cmd, capture_output=True, check=True, text=True).stdout.strip()
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        if out:
+            return out
+    return "unknown"
+
+
 def pq_linear_golden(ffmpeg: str) -> dict:
     codes = fixture()
     planes = zscale_run(ffmpeg, f"zscale=t=linear:npl={NPL:g},format=gbrpf32le", codes)
@@ -79,6 +91,7 @@ def pq_linear_golden(ffmpeg: str) -> dict:
     return {
         "generator": "tests/oracles/zscale_ref.py pq-linear",
         "ffmpeg_version": version.stdout.splitlines()[0],
+        "zimg_version": zimg_version(),
         "filter": f"zscale=t=linear:npl={NPL:g},format=gbrpf32le",
         "npl": NPL,
         "width": WIDTH,
