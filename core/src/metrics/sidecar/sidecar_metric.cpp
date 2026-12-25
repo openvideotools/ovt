@@ -474,10 +474,11 @@ std::optional<json> read_cached_descriptor(const Manifest& manifest) {
   if (!entry.is_object() || entry.value("cache_version", json()) != json(kDescriptorCacheVersion) ||
       entry.value("manifest_sha256", json()) != json(manifest.sha256) ||
       entry.value("id", json()) != json(manifest.id) || !entry.contains("descriptor") ||
-      entry["descriptor"].value("id", json()) != json(manifest.id)) {
+      !entry["descriptor"].is_object() || entry["descriptor"].value("id", json()) != json(manifest.id)) {
     return std::nullopt;
   }
-  return entry["descriptor"];
+  // in_place: nlohmann 3.12's converting operator makes the json -> optional<json> conversion ambiguous.
+  return std::optional<json>(std::in_place, entry["descriptor"]);
 }
 
 void write_cached_descriptor(const Manifest& manifest, const json& descriptor) {
