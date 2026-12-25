@@ -13,7 +13,9 @@
 #   3. uiautomator finds the node "OVT Studio" (the Qt UI, not the bare HDR test pattern behind it).
 # A second pass (--nofix-delays) starts the app with `--ez ovt_no_expose_fix true`, which switches the repair off in
 # debuggable builds: it shows whether the emulator reproduces the bug at all. Its results are printed as information
-# and never fail the script; if none of them shows the bug, a warning says that this run proves nothing.
+# and never fail the script: a run counts as the bug only when no QtTextureView/QtSurface exists under Qt's window
+# (dumpsys activity top); if none shows it, a warning says that this run proves nothing. The summary also says how
+# often the repair fired in the runs with it on.
 #
 #   tools/android/screen_off_launch.sh --out <dir> [--delays "ms ..."] [--nofix-delays "ms ..."]
 #
@@ -42,13 +44,15 @@ failures=0
 n=0
 nofix_bugs=0
 nofix_runs=0
+repairs=0
+fix_runs=0
 
 # run_one <delay ms> <label: fix|nofix> [extra am start args...]
 run_one() {
   local d="$1" label="$2"
   shift 2
   n=$((n + 1))
-  if [ "$label" = nofix ]; then nofix_runs=$((nofix_runs + 1)); fi
+  if [ "$label" = nofix ]; then nofix_runs=$((nofix_runs + 1)); else fix_runs=$((fix_runs + 1)); fi
   local tag="$n-$label-$d"
   local log="$out/screenoff-$tag.logcat.txt"
   echo "== screen off $d ms after the start ($label)"
@@ -79,6 +83,9 @@ run_one() {
   done
   sleep 2
   adb logcat -d > "$log" 2>&1 || true
+  # Whether Qt's window ever got its surface view: the bug is a window without one (QtQuickView > QtWindow > QtEditText).
+  local textures
+  textures="$(adb shell dumpsys activity top 2> /dev/null | grep -c 'QtTextureView\|QtSurface' || true)"
 
   local bad=""
   if grep -qE 'FATAL EXCEPTION|OVT-FATAL' "$log"; then bad="$bad crash(FATAL EXCEPTION)"; fi
@@ -90,7 +97,8 @@ run_one() {
   local stops reexposed
   stops="$(grep -c 'OVT: diag onStop' "$log" || true)"
   reexposed="$(grep -c 'never exposed; hiding and showing it once' "$log" || true)"
-  echo "onStop lines=$stops, child window re-exposed=$reexposed"
+  echo "onStop lines=$stops, child window re-exposed=$reexposed, Qt surface views=$textures"
+  if [ "$label" = fix ]; then repairs=$((repairs + reexposed)); fi
 
   if [ -n "$bad" ]; then
     adb exec-out screencap -p > "$out/screenoff-$tag.png" 2> /dev/null || true
@@ -99,9 +107,11 @@ run_one() {
       failures=$((failures + 1))
       echo "---- missing: UI node found=$found, QML root ready lines=$ready ----"
       grep -E 'OVT: (diag|lifecycle|Qt started|QML root|a child window)|OVT_QT|QtView|QtWindow|createSurface' "$log" | cut -c1-230 | tail -n 60 || true
-    else
+    elif [ "$textures" = 0 ]; then
       nofix_bugs=$((nofix_bugs + 1))
-      echo "info: repair off, after $d ms:$bad (the bug, expected on a build without the repair; never fails the job)"
+      echo "info: repair off, after $d ms:$bad, no Qt surface view (the bug; never fails the job)"
+    else
+      echo "info: repair off, after $d ms:$bad, but Qt has a surface view (not the bug; never fails the job)"
     fi
   else
     echo "ok ($label) after $d ms (UI found, one QML root)"
@@ -111,7 +121,8 @@ run_one() {
 for d in $delays; do run_one "$d" fix; done
 for d in $nofix_delays; do run_one "$d" nofix --ez ovt_no_expose_fix true; done
 
-echo "screen off: the bug showed in $nofix_bugs of $nofix_runs runs with the repair off"
+echo "screen off: the repair fired $repairs times in $fix_runs runs with it on"
+echo "screen off: the bug (no Qt surface view) showed in $nofix_bugs of $nofix_runs runs with the repair off"
 if [ "$nofix_bugs" = 0 ]; then
   echo "::warning::screen_off_launch.sh: the bug did not show with the repair off, so this run says nothing about the repair (the emulator may not reproduce it)"
 fi
