@@ -54,6 +54,15 @@ class FrameDecoder {
   // The picture of `display_index` as a new PictureFrame in `out`. On failure a status and `error` ("CODE: message").
   virtual ovt_status decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) = 0;
 
+  // The same, from a job: `abandoned()` says the request is no longer wanted (its job was cancelled, or a newer request
+  // replaced it). A decoder that makes the caller wait for another decode gives up with OVT_E_CANCELLED once it is true,
+  // rather than decoding a picture that is thrown away (#1576). A decode that has begun is not interrupted. The default
+  // never waits, so it just decodes.
+  virtual ovt_status decode_wanted(int display_index, std::shared_ptr<PictureFrame>& out, QString& error,
+                                   const std::function<bool()>& /*abandoned*/) {
+    return decode(display_index, out, error);
+  }
+
   // The session is closing: a caller waiting for this decoder gives up (OVT_E_CANCELLED) and later calls fail at once.
   // Called on the GUI thread before the session waits for its jobs. A decoder that never waits ignores it.
   virtual void shut() noexcept {}
@@ -81,6 +90,8 @@ class CoreFrameDecoder final : public FrameDecoder {
   // forth). Lock order: this mutex first, then the session's stream lock, which a decode takes only to open the library
   // decoder. Nothing may call decode() while holding the stream lock (see StreamGuard). Callers are job threads.
   ovt_status decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) override;
+  ovt_status decode_wanted(int display_index, std::shared_ptr<PictureFrame>& out, QString& error,
+                           const std::function<bool()>& abandoned) override;
   void shut() noexcept override { closing_.store(true, std::memory_order_release); }
 
   // How many decodes had to seek (ovt_decoder_frame) rather than take the next picture (ovt_decoder_next).
