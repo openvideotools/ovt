@@ -53,6 +53,8 @@ Q_LOGGING_CATEGORY(lcPictureStats, "ovt.picture.stats", QtWarningMsg)
 
 CoreFrameDecoder::~CoreFrameDecoder() {
   shut();
+  // This waits for a decode in progress. It cannot protect a thread still waiting on the mutex: none can exist here,
+  // because StreamSession::close() has already waited for every job of the session before its handles go.
   const std::scoped_lock lock(decode_mutex_);  // a decode in progress on another thread finishes first
   ovt_decoder_close(decoder_);
 }
