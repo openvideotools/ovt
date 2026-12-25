@@ -147,6 +147,8 @@ if(NOT ANDROID)
   target_compile_definitions(
     ovt_tests_metrics_sidecar PRIVATE "OVT_SIDECAR_PYTHON=\"${Python3_EXECUTABLE}\""
                                       "OVT_SIDECAR_FAKE=\"${CMAKE_CURRENT_SOURCE_DIR}/sidecar_fake.py\"")
+  # WI-4.305: the shipped manifests under python/ovt_sidecar/manifests/ are parsed by the host's own parser.
+  target_compile_definitions(ovt_tests_metrics_sidecar PRIVATE "OVT_TEST_SOURCE_DIR=\"${PROJECT_SOURCE_DIR}\"")
   ovt_set_license(ovt_tests_metrics_sidecar "LGPL-2.1-or-later")
   ovt_catch_discover_tests(ovt_tests_metrics_sidecar)
 endif()

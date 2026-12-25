@@ -34,12 +34,11 @@ Item {
         }
     }
 
-    // The text of a dock slot whose panel is not built yet. The Container slot has no panel until WI-1.460, so the §11.8
-    // elementary-stream sentence would be false for an MP4 there; it says the view is unavailable instead. The other
-    // unbuilt slots keep their §11.8 sentence.
+    // The text of a dock slot whose panel is not built yet: it says the view is unavailable. A §11.8 sentence there
+    // would describe a state the missing panel is not in: "Index in progress…" for ever in the Reference Graph slot
+    // (#1565), or "no container" for an MP4 in the Container slot (#1236).
     function placeholderTextFor(panelId, panelTitle) {
-        const sentence = panelId === "container" ? "" : textFor(panelId)
-        return sentence !== "" ? sentence : qsTr("%1 (not available yet)").arg(panelTitle)
+        return qsTr("%1 (not available yet)").arg(panelTitle)
     }
 
     Accessible.role: Accessible.StaticText

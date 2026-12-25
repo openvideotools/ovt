@@ -60,6 +60,35 @@ TestCase {
         verify(window.menuBar.actions.enabledIds.indexOf("view.plane.y") >= 0)
     }
 
+    // #1565: every dock panel is either registered with the shell or named as not built yet, never both, so a built
+    // panel can't sit on the placeholder unnoticed; and the Reference Graph slot holds the real panel.
+    function test_everyDockPanelIsRegisteredOrNamedNotBuilt() {
+        const window = createMain()
+        const shell = findChild(window, "appShell")
+        verify(shell !== null)
+        const panels = DockModel.allPanels()
+        verify(panels.length > 0)
+        for (const id of panels) {
+            const registered = shell.panelComponents[id] !== undefined
+            const notBuilt = shell.panelsNotBuilt[id] !== undefined
+            verify(registered !== notBuilt, id + (registered ? " is registered and also named not built"
+                                                             : " is neither registered nor named not built"))
+        }
+        // A panel named not built must really be missing from the module: its file does not load. The built
+        // RefGraphPanel.qml loads from the same place, so a wrong path cannot pass for a missing panel.
+        const moduleDir = "qrc:/qt/qml/OvtStudio/"
+        compare(Qt.createComponent(moduleDir + "RefGraphPanel.qml").status, Component.Ready)
+        for (const id of Object.keys(shell.panelsNotBuilt)) {
+            verify(panels.indexOf(id) >= 0, id + " is named not built but is no dock panel")
+            const file = shell.panelsNotBuilt[id]
+            verify(Qt.createComponent(moduleDir + file).status !== Component.Ready,
+                   id + " is named not built, but " + file + " is in the module: register it")
+        }
+        const refGraph = shell.dockWorkspace.panelItem("ref_graph")
+        compare(refGraph.objectName, "refGraphPanel")
+        verify(refGraph.index === StreamSessions.activeIndex)
+    }
+
     // Features that do not exist yet are visible but disabled; Open, Quit and the themes work.
     function test_disabledActions() {
         const window = createMain()
