@@ -48,3 +48,21 @@ build refuses to put it in a release.
 ./gradlew :app:testFossDebugUnitTest                                                         # host tests, no device
 ./gradlew :app:connectedFossDebugAndroidTest -Povt.codecPack=true -Povt.codecPackStub=true   # emulator
 ```
+
+### The H.264/H.265 codec pack for your own devices (#1624, not for distribution)
+
+H.264 and H.265 are patent-pool codecs, so this pack is built only for the owner's own devices: never for a store,
+a GitHub or F-Droid release, or a CI artefact. The build refuses release and bundle tasks while it is on. Build the
+app and the pack in **one run on one machine**, so both carry that machine's debug key (the app loads the pack's
+plugins only when the signatures match, else `ANA-PLG-0003`):
+
+```sh
+./gradlew -Povt.codecPackFoss=true :app:assembleFossDebug :codecpackfoss:assembleDebug
+```
+
+The APKs are `app/build/outputs/apk/foss/debug/app-foss-<abi>-debug.apk` and
+`codecpackfoss/build/outputs/apk/debug/codecpackfoss-debug.apk` (both ABIs). Copy the two files to the device by any
+private route (a USB stick, your own Drive, a local share; never a public link), open the app's APK in Files first and
+then the pack's, and allow installs from Files when Android asks. A device with an app from another machine's build
+needs that app uninstalled first (the keys differ). `adb install` of the same two files works as well, for logged
+tests. The pack shows up as "OVT codec pack (H.264/H.265, not for distribution)" in the app list and has no icon.
