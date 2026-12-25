@@ -103,6 +103,9 @@ ALIASES = {
     "vmaf": "libvmaf",
     "hm_common": "hm",
     "hm_utilities": "hm",
+    # vcpkg's curl port exports CURL::libcurl (core/CMakeLists.txt); its texts are under share/curl/ (#1628: the first
+    # Android notices run, E-NOTICE-MISSING CURL::libcurl).
+    "libcurl": "curl",
     # The libraries third_party/libplacebo.cmake finds by path in the vcpkg tree -> their ports.
     "glslang_default_resource_limits": "glslang",
     "genericcodegen": "glslang",
