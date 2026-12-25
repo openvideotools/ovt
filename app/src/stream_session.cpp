@@ -104,6 +104,9 @@ class CoreApi final : public StreamCoreApi {
     out = take(buffer);
     return status;
   }
+  ovt_status stream_color(ovt_Stream* stream, ovt_ColorDescription& out) override {
+    return ovt_stream_color(stream, &out);
+  }
   ovt_status unit_syntax(ovt_Stream* stream, std::uint32_t unit_index, std::vector<std::uint8_t>& out) override {
     ovt_Buffer buffer{nullptr, 0};
     const ovt_status status = ovt_stream_unit_syntax(stream, unit_index, &buffer);
@@ -179,6 +182,10 @@ ovt_status StreamCoreApi::hrd_trace(ovt_Stream* /*stream*/, int /*sched_sel_idx*
 
 ovt_status StreamCoreApi::hdr_metadata(ovt_Container* /*container*/, int /*track_index*/, ovt_Job* /*job*/,
                                        std::vector<std::uint8_t>& /*out*/) {
+  return OVT_E_UNSUPPORTED;
+}
+
+ovt_status StreamCoreApi::stream_color(ovt_Stream* /*stream*/, ovt_ColorDescription& /*out*/) {
   return OVT_E_UNSUPPORTED;
 }
 
@@ -307,36 +314,46 @@ struct StreamSession::Result {
   int track = -1;
   std::vector<std::uint8_t> index;
   std::vector<std::uint8_t> hdr;  // HdrMetadata; empty when the core has none (hdr_unavailable says why)
+  std::optional<ovt_ColorDescription> stream_color;  // ovt_stream_color where there is no HdrMetadata (WI-1.240b)
   QString hdr_unavailable;
   QString error;
 };
 
 namespace {
 
-// The HDR panel's table (#1262), after the index. The file opens without one: the core has none for elementary streams
-// and formats other than ISOBMFF yet, and a probe failure only empties the panel. The reason is a sentence for the
-// panel, never a bare status code. Returns OVT_E_CANCELLED when the job was cancelled, else OVT_OK.
+// The HDR panel's table (#1262), after the index. ISOBMFF files give the core's HdrMetadata table. Where the container
+// has none (an elementary stream, or a format without the view such as MPEG-TS), the panel shows the stream's own
+// colour description from ovt_stream_color instead (WI-1.240b). A failure only empties the panel, with a sentence that
+// says why, never a bare status code. Returns OVT_E_CANCELLED when the job was cancelled, else OVT_OK.
 ovt_status read_hdr_metadata(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
                              StreamSession::Result& result) {
   const auto chosen = std::ranges::find(result.tracks, result.track, &TrackEntry::index);
-  if (chosen != result.tracks.end() && chosen->elementary) {
-    result.hdr_unavailable = StreamSession::tr(
-        "A raw elementary stream has no container metadata, and the panel does not read the bitstream's VUI and SEI "
-        "yet.");
+  const bool elementary = chosen != result.tracks.end() && chosen->elementary;
+  ovt_status status = OVT_E_UNSUPPORTED;
+  if (!elementary) {
+    status = api.hdr_metadata(handles.container, result.track, ctx.handle(), result.hdr);
+    if (status == OVT_OK || status == OVT_E_CANCELLED) {
+      return status;
+    }
+    result.hdr.clear();
+  }
+  if (status == OVT_E_UNSUPPORTED) {
+    ovt_ColorDescription color{};
+    color.struct_size = sizeof color;
+    if (api.stream_color(handles.stream, color) == OVT_OK) {
+      result.stream_color = color;
+      return OVT_OK;
+    }
+    result.hdr_unavailable =
+        elementary ? StreamSession::tr(
+                         "A raw elementary stream has no container metadata, and the core found no colour "
+                         "description in its bitstream.")
+                   : StreamSession::tr("The core does not read HDR metadata from this container format yet.");
     return OVT_OK;
   }
-  const ovt_status status = api.hdr_metadata(handles.container, result.track, ctx.handle(), result.hdr);
-  if (status == OVT_OK || status == OVT_E_CANCELLED) {
-    return status;
-  }
-  result.hdr.clear();
-  if (status == OVT_E_UNSUPPORTED) {
-    result.hdr_unavailable = StreamSession::tr("The core does not read HDR metadata from this container format yet.");
-  } else {
-    const QString detail = api.last_error();
-    result.hdr_unavailable = detail.isEmpty() ? StreamSession::tr("The core could not read it.")
-                                              : StreamSession::tr("The core could not read it (%1).").arg(detail);
-  }
+  const QString detail = api.last_error();
+  result.hdr_unavailable = detail.isEmpty() ? StreamSession::tr("The core could not read it.")
+                                            : StreamSession::tr("The core could not read it (%1).").arg(detail);
   return OVT_OK;
 }
 
@@ -543,6 +560,7 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   hdr_metadata_ = QByteArray(reinterpret_cast<const char*>(result_->hdr.data()),  // NOLINT(*-reinterpret-cast)
                              static_cast<qsizetype>(result_->hdr.size()));
   hdr_unavailable_ = result_->hdr_unavailable;
+  stream_color_ = result_->stream_color;
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
 }
