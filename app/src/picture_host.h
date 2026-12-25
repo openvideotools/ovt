@@ -291,7 +291,7 @@ class PictureHost : public QQuickRhiItem {
   void set_follow(PictureHost* source);
 
   // Called by the renderer during synchronize() (GUI thread blocked); the change signal is queued to the GUI thread.
-  void report_stats(const PictureHostStats& stats);
+  void report_stats(const PictureHostStats& reported);
   // Called by the renderer: in synchronize(), the requests it takes; on the render thread, the ones it finished
   // (pngExported() follows on the GUI thread while `host` lives).
   [[nodiscard]] std::vector<PngExportRequest> take_png_exports();
