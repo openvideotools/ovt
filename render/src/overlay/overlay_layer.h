@@ -123,8 +123,8 @@ class OverlayLayerGpu {
   pl_tex block_ids_ = nullptr;  // R32UI CellGrid.block_id for the id-only fill pass
   bool ids_drawn_ = false;      // this frame's id passes ran
   struct pl_overlay_part part_ = {};
-  uint32_t unavailable_ = 0;                             // OverlayPass bits
-  uint32_t reported_ = 0;                                // the bits take_unreported() has returned
+  uint32_t unavailable_ = 0;                            // OverlayPass bits
+  uint32_t reported_ = 0;                               // the bits take_unreported() has returned
   std::array<std::string, kOverlayPassCount> reasons_;  // by bit index
 };
 

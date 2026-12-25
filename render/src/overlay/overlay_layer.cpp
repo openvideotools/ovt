@@ -230,8 +230,7 @@ void OverlayLayerGpu::upload(const OverlaySet* handle) {
   const size_t cells = static_cast<size_t>(set->cells_w) * set->cells_h;
   // WI-2.435: block ids for the id-only fill pass; pass 3/4 attributes; WI-2.436: pass 7 edge classes.
   run(OverlayPass::IdBuffer, [&](std::string& e) {
-    return cell_texture(gpu_, block_ids_, "r32u", w, h, set->cell_block_id.data(), set->cell_block_id.size() * 4, 4,
-                        e);
+    return cell_texture(gpu_, block_ids_, "r32u", w, h, set->cell_block_id.data(), set->cell_block_id.size() * 4, 4, e);
   });
   run(OverlayPass::Fill, [&](std::string& e) {
     return cell_texture(gpu_, attr_, "rgba8u", w, h, set->cell_attributes.data(), set->cell_attributes.size(), 4, e);
@@ -242,8 +241,8 @@ void OverlayLayerGpu::upload(const OverlaySet* handle) {
   if (set->heatmap.size() == cells && set->heat_valid.size() == cells) {
     run(OverlayPass::Fill, [&](std::string& e) {
       // R16UI on GL (pass_fill.cpp, SPEC-ASSUMPTION(#1530)).
-      heat_ = make_texture(gpu_, gpu_->glsl.vulkan ? "r16" : "r16u", w, h, set->heatmap.data(), size_t{set->cells_w} * 2,
-                           e);
+      heat_ = make_texture(gpu_, gpu_->glsl.vulkan ? "r16" : "r16u", w, h, set->heatmap.data(),
+                           size_t{set->cells_w} * 2, e);
       std::vector<uint8_t> valid(cells);
       for (size_t i = 0; i < cells; ++i) {
         valid[i] = set->heat_valid[i] != 0 ? 0xFF : 0x00;
@@ -356,8 +355,7 @@ void OverlayLayerGpu::draw_ids(const CellPassConstants& pc, int w, int h) {
   run(OverlayPass::IdBuffer, [&](std::string& err) {
     if (!ids_.begin(w, h, err) ||
         (block_ids_ != nullptr && !passes_.run(gpu_, CellPass::BlockId, ids_.target(), pc, {block_ids_}, err)) ||
-        !arrows_.draw_mvs(gpu_, ids_.target(), palette_, cfg_.layers, arrow_constants(pc, cfg_.mv_min_px), err,
-                          true)) {
+        !arrows_.draw_mvs(gpu_, ids_.target(), palette_, cfg_.layers, arrow_constants(pc, cfg_.mv_min_px), err, true)) {
       return false;
     }
     ids_drawn_ = true;

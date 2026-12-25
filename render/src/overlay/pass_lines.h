@@ -103,9 +103,9 @@ class LinePass {
 
   pl_pass pass_ = nullptr;
   pl_tex ends_ = nullptr;
-  pl_buf corners_ = nullptr;               // Vulkan: the corner pattern 0..5 per line
-  std::vector<uint8_t> corner_data_;       // GL: the (unused) vertex attribute streamed as vertex_data (#1530)
-  PassDialect dialect_;                    // the constants binding (pass_dialect.h)
+  pl_buf corners_ = nullptr;          // Vulkan: the corner pattern 0..5 per line
+  std::vector<uint8_t> corner_data_;  // GL: the (unused) vertex attribute streamed as vertex_data (#1530)
+  PassDialect dialect_;               // the constants binding (pass_dialect.h)
   pl_fmt corner_fmt_ = nullptr;
   int corner_vertices_ = 0;
   int lines_ = 0;

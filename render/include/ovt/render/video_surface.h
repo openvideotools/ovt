@@ -215,7 +215,7 @@ class OVT_RENDER_API VideoSurface {
   // empty. Read after init(), on the render thread.
   [[nodiscard]] virtual RendererCaps caps() const = 0;
   [[nodiscard]] virtual const char* overlay_pass_error(OverlayPass) const = 0;  // reason, "" when available
-  [[nodiscard]] virtual const char* measurements_error() const = 0;            // reason, "" when available
+  [[nodiscard]] virtual const char* measurements_error() const = 0;             // reason, "" when available
 };
 
 // NOLINTEND(modernize-avoid-c-arrays,readability-isolate-declaration)

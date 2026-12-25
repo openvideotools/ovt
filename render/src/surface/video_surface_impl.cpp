@@ -74,12 +74,18 @@ enum pl_log_level placebo_log_level() {
 // The {pass} of RND-0080 (SPEC-ASSUMPTION(#1530)).
 const char* overlay_pass_name(OverlayPass pass) {
   switch (pass) {
-    case OverlayPass::Fill: return "fill";
-    case OverlayPass::Lines: return "lines";
-    case OverlayPass::Misc: return "misc";
-    case OverlayPass::Arrows: return "arrows";
-    case OverlayPass::Labels: return "labels";
-    case OverlayPass::IdBuffer: return "id buffer";
+    case OverlayPass::Fill:
+      return "fill";
+    case OverlayPass::Lines:
+      return "lines";
+    case OverlayPass::Misc:
+      return "misc";
+    case OverlayPass::Arrows:
+      return "arrows";
+    case OverlayPass::Labels:
+      return "labels";
+    case OverlayPass::IdBuffer:
+      return "id buffer";
   }
   return "?";
 }

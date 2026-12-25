@@ -74,8 +74,9 @@ std::string shader_source(const PassDialect& dialect, const char* stage, bool fr
   } else {
     // GLES samples no 32-bit float texture through libplacebo, so GL keeps the endpoints in RGBA16UI: grid and
     // partition endpoints are whole luma samples in [0, 65535] (LinePass::upload).
-    src += dialect.vulkan() ? dialect.sampler(0, "sampler2D ends") + "#define OVT_ENDS(p) texelFetch(ends, p, 0)\n"
-                            : dialect.sampler(0, "usampler2D ends") + "#define OVT_ENDS(p) vec4(texelFetch(ends, p, 0))\n";
+    src += dialect.vulkan()
+               ? dialect.sampler(0, "sampler2D ends") + "#define OVT_ENDS(p) texelFetch(ends, p, 0)\n"
+               : dialect.sampler(0, "usampler2D ends") + "#define OVT_ENDS(p) vec4(texelFetch(ends, p, 0))\n";
     // Vulkan reads the corner attribute; GL takes the vertex index (its attribute is a float, see lines.glsl).
     src += dialect.vulkan() ? "layout(location = 0) in uint corner;\n#define OVT_CORNER int(corner)\n"
                             : "layout(location = 0) in float corner;\n#define OVT_CORNER (VID % 6)\n";
@@ -84,8 +85,7 @@ std::string shader_source(const PassDialect& dialect, const char* stage, bool fr
   return src;
 }
 
-pl_pass create_line_pass(pl_gpu gpu, PassDialect& dialect, pl_fmt target_format, pl_fmt corner_fmt,
-                         std::string& err) {
+pl_pass create_line_pass(pl_gpu gpu, PassDialect& dialect, pl_fmt target_format, pl_fmt corner_fmt, std::string& err) {
   if (!PassDialect::of(gpu, dialect, err)) {
     return nullptr;
   }
