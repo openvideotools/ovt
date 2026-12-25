@@ -242,7 +242,7 @@ TEST_CASE("overlay_modes_legend: the n/a (renderer) rule", "[fast][gui][overlay]
   OverlayModes m;
   m.setHasAnalysis(true);
   m.setMode(1);
-  QSignalSpy changed(&m, &OverlayModes::changed);
+  const QSignalSpy changed(&m, &OverlayModes::changed);
   m.setRendererCaps(static_cast<quint32>(OverlayPass::Fill), true);
   CHECK(changed.count() == 1);
   m.setRendererCaps(static_cast<quint32>(OverlayPass::Fill), true);  // the same caps at the next sync

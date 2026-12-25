@@ -575,7 +575,7 @@ QString OverlayModes::modeText(int key) const {
   if (key < 1 || key > 12) {
     return {};
   }
-  const QString name = QString::fromLatin1(kPresets.at(static_cast<std::size_t>(key - 1)).name);
+  QString name = QString::fromLatin1(kPresets.at(static_cast<std::size_t>(key - 1)).name);
   if ((unavailable_ & (1U << static_cast<unsigned>(key - 1))) != 0) {
     return name + QStringLiteral(" — ") + QCoreApplication::translate("Legend", "n/a (plugin)");
   }
