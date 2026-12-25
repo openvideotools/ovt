@@ -589,7 +589,8 @@ int first_video(const Probe& p) {
   return video == p.tracks.end() ? 0 : static_cast<int>(std::distance(p.tracks.begin(), video));
 }
 
-ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Diagnostic>& diags) {
+// The TrackInfo of every track, in order.
+void read_tracks(Probe& p) {
   for (int i = 0; i < ovt_container_track_count(p.c); ++i) {
     ovt_Buffer b{nullptr, 0};
     if (p.format == "ebml") {  // Matroska: sample_count is 0 until the SampleTable is built (#1358)
@@ -601,6 +602,10 @@ ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Di
       p.tracks.push_back(take(b));
     }
   }
+}
+
+ovt_status read_views(const ProbeArgs& a, Probe& p, ovt_Job* job, std::vector<Diagnostic>& diags) {
+  read_tracks(p);
   if (a.demux_check) {
     demux_check(p, diags);
   }
