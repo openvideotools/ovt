@@ -23,6 +23,15 @@ TEST_CASE("#1501: an error beside a rendered picture is a badge, not the error s
   CHECK(v.badge == overlays);
   CHECK(v.code == QStringLiteral("RND-0002"));
   CHECK(v.message == QStringLiteral("renderer init failed: overlays: overlay passes need libplacebo's Vulkan backend"));
+  CHECK(v.severity == 2);
+}
+
+TEST_CASE("#1501: the RND warning rows are Diagnostics warnings, the rest errors", "[fast][gui]") {
+  CHECK(render_error_view(QStringLiteral("RND-0080 overlay pass fill unavailable: x"), false).severity == 1);
+  CHECK(render_error_view(QStringLiteral("RND-0040 no HDR surface format; falling back to Srgb8"), false).severity ==
+        1);
+  CHECK(render_error_view(QStringLiteral("RND-0002 renderer init failed: swapchain: x"), true).severity == 2);
+  CHECK(render_error_view(QStringLiteral("could not create the picture pipeline"), true).severity == 2);
 }
 
 TEST_CASE("#1501: a surface that could not be created shows the §10.2.7 error state", "[fast][gui]") {

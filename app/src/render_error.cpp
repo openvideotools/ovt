@@ -5,7 +5,17 @@
 
 #include <QRegularExpression>
 
+#include <array>
+#include <cstddef>
+
 namespace ovt::app {
+namespace {
+
+// The Warning rows of the RND registry (chapter 10 §10.8); RND-0080 is the overlay-pass row of #1530 (WI-A.408a).
+constexpr std::array<const char*, 6> kWarningCodes = {"RND-0020", "RND-0021", "RND-0030",
+                                                      "RND-0040", "RND-0050", "RND-0080"};
+
+}  // namespace
 
 RenderErrorView render_error_view(const QString& error, bool init_failed) {
   RenderErrorView view;
@@ -23,6 +33,11 @@ RenderErrorView render_error_view(const QString& error, bool init_failed) {
   const QRegularExpressionMatch m = code.match(text);
   view.code = m.hasMatch() ? m.captured(1) : QString();
   view.message = m.hasMatch() ? text.mid(m.capturedLength(0)) : text;
+  for (const char* warning : kWarningCodes) {
+    if (view.code == QLatin1String(warning)) {
+      view.severity = 1;
+    }
+  }
   return view;
 }
 

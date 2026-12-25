@@ -14,10 +14,12 @@
 namespace ovt::app {
 
 struct RenderErrorView {
-  QString state;    // the error-state sentence instead of the picture; "" while the picture renders
-  QString badge;    // the one-line badge over a rendered picture; "" when none
-  QString code;     // the leading stable code of the error ("RND-0002"), "" when it has none
-  QString message;  // the error without its code, for the Diagnostics entry
+  QString state;     // the error-state sentence instead of the picture; "" while the picture renders
+  QString badge;     // the one-line badge over a rendered picture; "" when none
+  QString code;      // the leading stable code of the error ("RND-0002"), "" when it has none
+  QString message;   // the error without its code, for the Diagnostics entry
+  int severity = 2;  // DiagnosticsModel severity: 1 Warning for the RND codes chapter 10 §10.8 registers as warnings,
+                     // else 2 Error
 };
 
 // `error` is VideoSurface::last_error() (or the host's own reason); `init_failed` says that no surface exists.

@@ -198,6 +198,7 @@ Item {
     EmptyState {
         id: emptyState
 
+        objectName: "pictureEmptyState"
         anchors.fill: parent
         // §10.2.7: the error state only when no surface could be created, so nothing is drawn (#1501).
         visible: !host.hasPicture || host.errorState !== ""
@@ -206,14 +207,19 @@ Item {
     }
 
     // §11.3.2 "Errors" (#1501): a renderer error beside a picture that still renders (an overlay pass, a failed NATIVE
-    // switch) is the red one-line badge below, never text over the picture, and one Diagnostics entry per message.
-    // The monitor window shows the main window's picture, whose view reports it already.
+    // switch) is the red one-line badge below, never text over the picture. Every renderer error, the error state's
+    // too, makes one Diagnostics entry per message. The monitor window shows the main window's picture, whose view
+    // reports it already.
     property string reportedRenderError: ""
+    // Text on OvtStyle.error: white on the light theme's #b3261e (6.5:1), black on the dark theme's #ff8a80 (9.2:1;
+    // white would be 2.3:1), for the §11.6 4.5:1 check.
+    readonly property color onErrorText: OvtStyle.dark ? "#000000" : "#ffffff"
     function reportRenderError() {
-        if (host.renderError === "" || host.renderError === view.reportedRenderError || view.monitor)
+        const shown = host.renderError !== "" ? host.renderError : host.errorState
+        if (shown === "" || shown === view.reportedRenderError || view.monitor)
             return
-        view.reportedRenderError = host.renderError
-        DiagnosticsModel.addGui(2, host.renderErrorCode, host.renderErrorMessage)
+        view.reportedRenderError = shown
+        DiagnosticsModel.addGui(host.renderErrorSeverity, host.renderErrorCode, host.renderErrorMessage)
     }
     Connections {
         target: host
@@ -301,7 +307,7 @@ Item {
                 width: Math.min(implicitWidth,
                                 view.width - OvtStyle.spacing * 5 - detailsLink.implicitWidth - renderErrorRow.spacing)
                 text: host.renderError
-                color: "#ffffff"
+                color: view.onErrorText
                 elide: Text.ElideRight
                 maximumLineCount: 1
             }
@@ -312,8 +318,8 @@ Item {
                 anchors.verticalCenter: parent.verticalCenter
                 text: "<a href=\"diagnostics\">" + qsTr("Details") + "</a>"
                 textFormat: Text.StyledText
-                linkColor: "#ffffff"
-                color: "#ffffff"
+                linkColor: view.onErrorText
+                color: view.onErrorText
                 onLinkActivated: DockModel.openPanel("diagnostics")
                 Accessible.role: Accessible.Link
                 Accessible.name: qsTr("Details")
