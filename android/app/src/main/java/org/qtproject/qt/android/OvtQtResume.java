@@ -101,13 +101,16 @@ public final class OvtQtResume {
      * dropped by OvtApplication. When no newer Activity has taken over, Qt's native Activity reference is cleared too
      * (OvtApplication points it at each new Activity, see {@link #qtDelegateCreated()}).
      */
-    public static void releaseDestroyed(android.app.Activity activity, QtView view) {
-        QtEmbeddedViewInterface viewInterface = view.m_viewInterface;
+    public static void releaseDestroyed(android.app.Activity activity, android.view.View qtView) {
+        // A View in the signature: QtView is package-private, and a caller in another package that names it fails at
+        // run time (IllegalAccessError), which neither the compiler nor the stubs report.
+        QtView view = qtView instanceof QtView ? (QtView)qtView : null;
+        QtEmbeddedViewInterface viewInterface = view != null ? view.m_viewInterface : null;
         if (viewInterface instanceof QtEmbeddedDelegate) {
             QtEmbeddedDelegate delegate = (QtEmbeddedDelegate)viewInterface;
             QtNative.unregisterAppStateListener(delegate);
             delegate.displayManager().unregisterDisplayListener(); // a no-op when it never registered
-            delegate.removeView(view);
+            delegate.removeView(view); // view is a QtView here: the delegate came from it
         }
         QtEmbeddedViewInterfaceFactory.remove(activity);
         // A newer Activity (a CLEAR_TASK relaunch creates it before this one is destroyed) has a delegate of its own:

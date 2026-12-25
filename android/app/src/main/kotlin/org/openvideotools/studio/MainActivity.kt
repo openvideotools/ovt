@@ -451,11 +451,12 @@ class MainActivity : AppCompatActivity() {
      * nothing until `restoredState` is set, so this is set even when there is nothing to restore ("{}").
      */
     private fun bindUiState() {
-        rootListeners += qtView.connectSignalListener(
-            SHELL_STATE_SIGNAL,
-            String::class.java,
-            QtSignalListener<String> { _, json -> onUiStateSaved(json) },
-        )
+        rootListeners +=
+            qtView.connectSignalListener(
+                SHELL_STATE_SIGNAL,
+                String::class.java,
+                QtSignalListener<String> { _, json -> onUiStateSaved(json) },
+            )
         val restore = pendingRestore
         pendingRestore = null
         Log.i(TAG, "OVT: restoring saved GUI state: ${restore?.length ?: 0} chars")
@@ -467,26 +468,30 @@ class MainActivity : AppCompatActivity() {
      * (root signals), and every document opened here goes to the shell's Project by URI ([showInShell]).
      */
     private fun bindFiles() {
-        rootListeners += qtView.connectSignalListener(
-            SHELL_OPEN_SIGNAL,
-            Void::class.java,
-            QtSignalListener<Void> { _, _ -> runOnUiThread { onOpenRequested() } },
-        )
-        rootListeners += qtView.connectSignalListener(
-            SHELL_RECENT_SIGNAL,
-            String::class.java,
-            QtSignalListener<String> { _, uri -> runOnUiThread { onRecentOpenRequested(uri) } },
-        )
-        rootListeners += qtView.connectSignalListener(
-            SHELL_EXPORT_SIGNAL,
-            Void::class.java,
-            QtSignalListener<Void> { _, _ -> runOnUiThread { onExportRequested() } },
-        )
-        rootListeners += qtView.connectSignalListener(
-            SHELL_BACK_SIGNAL,
-            Boolean::class.javaObjectType,
-            QtSignalListener<Boolean> { _, consumable -> runOnUiThread { onBackConsumable(consumable) } },
-        )
+        rootListeners +=
+            qtView.connectSignalListener(
+                SHELL_OPEN_SIGNAL,
+                Void::class.java,
+                QtSignalListener<Void> { _, _ -> runOnUiThread { onOpenRequested() } },
+            )
+        rootListeners +=
+            qtView.connectSignalListener(
+                SHELL_RECENT_SIGNAL,
+                String::class.java,
+                QtSignalListener<String> { _, uri -> runOnUiThread { onRecentOpenRequested(uri) } },
+            )
+        rootListeners +=
+            qtView.connectSignalListener(
+                SHELL_EXPORT_SIGNAL,
+                Void::class.java,
+                QtSignalListener<Void> { _, _ -> runOnUiThread { onExportRequested() } },
+            )
+        rootListeners +=
+            qtView.connectSignalListener(
+                SHELL_BACK_SIGNAL,
+                Boolean::class.javaObjectType,
+                QtSignalListener<Boolean> { _, consumable -> runOnUiThread { onBackConsumable(consumable) } },
+            )
         pushRecentToShell(recentFiles.entries)
         pendingShellDocument?.let {
             pendingShellDocument = null
