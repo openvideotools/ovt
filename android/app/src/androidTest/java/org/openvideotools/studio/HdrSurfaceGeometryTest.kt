@@ -35,7 +35,7 @@ import kotlin.math.abs
  * API 36 tablet emulator (`-gpu host`); the CI emulator job runs it too. Record: docs/acceptance/wi/WI-A.400.md.
  *
  * AT2 "LeakCanary clean": LeakCanary's [ObjectWatcher] (its full install needs resources only the test APK has) watches
- * each destroyed MainActivity and its HdrSurfaceView in the app process; after each test and a forced GC none may be
+ * each destroyed MainActivity and its HdrSurfaceView; after each test, a relaunch (#1646) and a forced GC none may be
  * reachable. [SurfaceStats] covers the native ANativeWindow references, which LeakCanary cannot see.
  */
 @RunWith(AndroidJUnit4::class)
@@ -59,12 +59,18 @@ class HdrSurfaceGeometryTest {
     @After
     fun noDestroyedActivityIsRetained() {
         ActivityLifecycleMonitorRegistry.getInstance().removeLifecycleCallback(watchDestroyed)
-        repeat(GC_ROUNDS) { if (watcher.retainedObjectCount > 0) GcTrigger.Default.runGc() }
-        val retained = watcher.retainedObjectCount
-        Log.i("OVT", "OVT: leak check activities=$activitiesWatched views=$viewsWatched retained=$retained")
-        assertTrue("no MainActivity was watched: the check checked nothing", activitiesWatched > 0)
-        assertTrue("no HdrSurfaceView was watched: the check checked nothing", viewsWatched > 0)
-        assertEquals("still reachable after GC: ${watcher.retainedObjects}", 0, retained)
+        // #1646: Qt frees the last closed Activity's native view only when its event loop runs again, so the check
+        // runs while a new (unwatched) MainActivity shows a ready QML root. Every watched object must be gone.
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            val next = activityOf(scenario)
+            waitUntil("a new shell is ready", SHELL_TIMEOUT_MS) { onMain { next.isShellReady && next.qtStarted } }
+            repeat(GC_ROUNDS) { if (watcher.retainedObjectCount > 0) GcTrigger.Default.runGc() }
+            val retained = watcher.retainedObjectCount
+            Log.i("OVT", "OVT: leak check activities=$activitiesWatched views=$viewsWatched retained=$retained")
+            assertTrue("no MainActivity was watched: the check checked nothing", activitiesWatched > 0)
+            assertTrue("no HdrSurfaceView was watched: the check checked nothing", viewsWatched > 0)
+            assertEquals("still reachable after GC: ${watcher.retainedObjects}", 0, retained)
+        }
     }
 
     private val instrumentation = InstrumentationRegistry.getInstrumentation()

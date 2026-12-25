@@ -42,14 +42,11 @@ adb logcat -d -s OVT OVT_HDR | grep -E "hdr_surface|dataspace=|leak check"
 Mac Mini, API 36 arm64 AVD, `-gpu host`, 2560x1600 at density 320 (an x86_64 image is not accelerated there):
 
 - Runs 1 and 2 (ec45322, 10884fd): rotation failed (now `UiAutomation.setRotation`); injected drags did nothing (#862).
-- Run 3 (ae3b3b3): all 3 PASS. The resize ran 1459 → 1455 → 1451 … with every frame matching; rotation
-  1598x1110 → 902x1413. Files: `/mnt/project-files/wiA400-pr854-ae3b3b3-*`.
-- Run 4 (1c1d87d, 2026-12-25; `/mnt/project-files/wi-a400-result.md`): all 3 PASS, every frame matching. Reset
-  `enable_freeform_support` and `force_resizable_activities` (left on by `freeform_resize.sh`) first.
+- Run 3 (ae3b3b3, `/mnt/project-files/wiA400-pr854-ae3b3b3-*`): all 3 PASS; resize 1459 → 1455 → 1451 … every frame
+  matching. Run 4 (1c1d87d, `/mnt/project-files/wi-a400-result.md`): all 3 PASS, after resetting the freeform settings.
 
-Leak check: owed. Runs 1 to 4 watched nothing, and `AppWatcher.manualInstall` failed at 41d1944 (LeakCanary's installer
-and UI resources live only in the test APK). Now LeakCanary's `ObjectWatcher` alone watches each destroyed MainActivity
-and its `HdrSurfaceView` in the app process; after a forced GC at least one of each must have been watched and none may
-be reachable (on the JVM it gave retained=1 for a held object, 0 for a released one). At faa53e8 it found a real leak: N
-recreations retain N+1 activities, held by Qt's `QtEmbeddedDelegate` and native global refs (#1646, fixed first); #854
-disconnects its own `pictureSurfaceChanged` listener in `onDestroy`.
+Leak check: owed (runs 1 to 4 watched nothing; `AppWatcher.manualInstall` failed at 41d1944). LeakCanary's
+`ObjectWatcher` watches each destroyed MainActivity and its `HdrSurfaceView`. After each test a new MainActivity reaches
+a ready QML root (Qt frees the last closed one only then, #1646); after a forced GC at least one of each was watched and
+none, the last included, is reachable (JVM check: retained=1 held, 0 released). At faa53e8 it found N recreations
+retaining N+1 activities, fixed by #1647.
