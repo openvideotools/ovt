@@ -19,6 +19,7 @@ The native code is built by the Qt Gradle plugin, which configures the repositor
 ## Third-party notices (#1628)
 
 The APK carries its notices under `assets/licenses/`:
+
 - `THIRD_PARTY_NOTICES.md` for the native libraries (the CMake target `ovt_notices`, which the native build runs);
 - `THIRD_PARTY_NOTICES_JVM.md` for the Java and Kotlin libraries of that variant's runtime classpath, debug-only ones
   included (the Gradle task `ovt<Variant>JvmNotices`: the jk1 report through `tools/license_gate.py --gradle`, the
