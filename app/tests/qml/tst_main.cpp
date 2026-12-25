@@ -152,14 +152,17 @@ class Setup : public QObject {
   }
 
   // Called by tst_HexViewModel.qml: gives the panel's HexModel a generated file of `size` bytes (2 GiB and more).
-  void openGeneratedHex(QObject* hex, qulonglong size) {
+  // A slot QML calls on the testSetup object, so it cannot be static.
+  void openGeneratedHex(QObject* hex, qulonglong size) {  // NOLINT(readability-convert-member-functions-to-static)
     if (auto* model = qobject_cast<ovt::app::HexModel*>(hex)) {
       model->setSource(std::make_shared<GeneratedByteSource>(size));
     }
   }
 
   // The byte that openGeneratedHex's source holds at `offset`.
-  int generatedByte(qulonglong offset) const { return generated_byte(offset); }
+  int generatedByte(qulonglong offset) const {  // NOLINT(readability-convert-member-functions-to-static)
+    return generated_byte(offset);
+  }
 
   // Called by tst_TimelineModel.qml: a 100 000-frame index (GOP 60) whose inter frames are reordered in pairs, so
   // display and decode order differ. Built once and kept for every engine of the run.
