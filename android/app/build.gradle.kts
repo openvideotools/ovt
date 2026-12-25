@@ -20,7 +20,10 @@ import com.github.jk1.license.render.ReportRenderer
 import org.gradle.api.artifacts.component.ModuleComponentIdentifier
 import org.gradle.process.ExecOperations
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.io.InputStream
 import java.util.Properties
+import java.util.zip.ZipFile
+import java.util.zip.ZipInputStream
 import javax.inject.Inject
 
 plugins {
@@ -419,11 +422,11 @@ abstract class OvtJvmNotices : DefaultTask() {
     /** NOTICE files of one zip (jar or AAR) as (path, text); an AAR's nested jars are read as well. */
     private fun notices(
         name: String,
-        bytes: () -> java.io.InputStream,
+        bytes: () -> InputStream,
         nested: Boolean,
     ): List<Pair<String, String>> {
         val found = mutableListOf<Pair<String, String>>()
-        java.util.zip.ZipInputStream(bytes()).use { zip ->
+        ZipInputStream(bytes()).use { zip ->
             while (true) {
                 val entry = zip.nextEntry ?: break
                 if (entry.isDirectory) continue
@@ -592,7 +595,7 @@ abstract class OvtCheckApkNativeLibs : DefaultTask() {
         artifacts.elements.forEach { element ->
             val apk = File(element.outputFile)
             val libs =
-                java.util.zip.ZipFile(apk).use { zip ->
+                ZipFile(apk).use { zip ->
                     zip
                         .entries()
                         .asSequence()
