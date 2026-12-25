@@ -340,6 +340,46 @@ TEST_CASE("ovt_decoder: H.264 pictures that arrive out of order without a bitstr
   check_seeks(stream, want, shown, 1);
 }
 
+// #1538 (SPEC-ASSUMPTION(#1538)): libavcodec does not decode FMO. A stream whose slice refers to a PPS with slice
+// groups is refused at open with exactly one DEC-PLAY-0004, by both open calls, and no picture comes out, also when
+// the parameter sets are only in avcC or Matroska CodecPrivate; a stream that only carries such a PPS, unused, still
+// decodes (gen_h264_reorder.py --fmo-pps, make_container_fixtures.sh).
+TEST_CASE("ovt_decoder: a stream that uses FMO is refused with DEC-PLAY-0004 (#1538)", "[decode][fast][third_party]") {
+  const std::filesystem::path dir = std::filesystem::path(OVT_TEST_SOURCE_DIR) / "core/tests/data/container_stream";
+  const auto count = [](std::string_view text, std::string_view needle) {
+    int n = 0;
+    for (auto at = text.find(needle); at != std::string_view::npos; at = text.find(needle, at + 1)) {
+      ++n;
+    }
+    return n;
+  };
+  SECTION("a slice refers to the FMO PPS") {
+    const char* name = GENERATE("h264_fmo.264", "h264_fmo_out_of_band.mp4", "h264_fmo_out_of_band.mkv");
+    CAPTURE(name);
+    Stream stream(dir / name);
+    REQUIRE(stream.frames == 2);
+    ovt_Decoder* dec = nullptr;
+    CHECK(ovt_decoder_open(stream.stream, OVT_PLAYBACK_SOFTWARE, &dec) == OVT_E_UNSUPPORTED);
+    CHECK(dec == nullptr);
+    const std::string err(ovt_last_error_json());
+    CHECK(count(err, "DEC-PLAY-0004") == 1);
+    CHECK(err.find("FMO (slice groups)") != std::string::npos);
+    ovt_DecoderOptions options{};
+    options.struct_size = sizeof(options);
+    CHECK(ovt_decoder_open_ex(stream.stream, &options, &dec) == OVT_E_UNSUPPORTED);
+    CHECK(dec == nullptr);
+    CHECK(count(ovt_last_error_json(), "DEC-PLAY-0004") == 1);
+  }
+  SECTION("the FMO PPS is present but unused") {
+    const std::filesystem::path path = dir / "h264_fmo_unused.264";
+    const std::vector<std::string> want = oracle(read_file(path));
+    Stream stream(path);
+    REQUIRE(stream.frames == static_cast<int>(want.size()));
+    const std::vector<int> shown = check_sequential(stream, want);
+    CHECK(shown == std::vector<int>{0, 1});
+  }
+}
+
 TEST_CASE("ovt_decoder: argument checks and decoder ids", "[decode][fast][third_party]") {
   const Bytes bytes = seed("seed_s_h264_baseline.bin");
   Stream stream(bytes, "a.264");
