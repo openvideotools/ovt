@@ -12,6 +12,7 @@
 #include <QCoreApplication>
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
@@ -19,6 +20,7 @@
 #include <cstdlib>
 #include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
@@ -702,4 +704,122 @@ TEST_CASE("Decoder consistency: forwards, backwards, first and second decoder, h
     }
     std::printf("\n");
   }
+}
+
+// Diagnostic (hidden; by hand): two decoders of one stream on two threads, repeated, each frame compared with a
+// software decode over visible pixels only (every plane, row by row, width * sample_bytes). It builds its own
+// CoreFrameDecoders over the stream, so none of the compare feed's code runs: the same test says whether the concurrent
+// case differs on main too. Prints, for any difference, the run, thread, frame, plane, count, first offset (x, y) and
+// the rows it spans.
+//   OVT_DECODER_FILE=<file> OVT_DECODER_FRAMES=<n> OVT_DECODER_RUNS=<n, default 20> [OVT_DECODER_HW=0 for software]
+//   ovt_tests_app_models "[.decoder-concurrent]"
+namespace {
+struct Visible {
+  std::array<QByteArray, 3> planes;
+  std::array<int, 3> row_bytes{};  // visible bytes per row
+};
+
+Visible visible(const PictureFrame& frame) {
+  Visible v;
+  for (std::size_t i = 0; i < frame.picture.num_planes && i < 3; ++i) {
+    const ovt::render::PlaneData& p = frame.picture.planes[i];
+    const std::size_t row = static_cast<std::size_t>(p.width) * p.sample_bytes;
+    v.row_bytes[i] = static_cast<int>(row);
+    for (std::size_t y = 0; y < p.height; ++y) {
+      v.planes[i].append(reinterpret_cast<const char*>(frame.planes.at(i).data()) + (y * p.stride_bytes),
+                         static_cast<qsizetype>(row));
+    }
+  }
+  return v;
+}
+
+Visible decode_visible(FrameDecoder& decoder, int display, QString* error) {
+  std::shared_ptr<PictureFrame> picture;
+  if (decoder.decode(display, picture, *error) != OVT_OK || picture == nullptr) {
+    return {};
+  }
+  return visible(*picture);
+}
+
+// Empty when equal; otherwise "plane P: N bytes differ, first at (x, y) offset O, rows A..B".
+std::string diff(const Visible& got, const Visible& want) {
+  std::string out;
+  for (std::size_t i = 0; i < 3; ++i) {
+    if (got.planes[i] == want.planes[i]) {
+      continue;
+    }
+    const int row = std::max(want.row_bytes[i], 1);
+    qsizetype count = 0;
+    qsizetype first = -1;
+    qsizetype last = -1;
+    const qsizetype n = std::min(got.planes[i].size(), want.planes[i].size());
+    for (qsizetype k = 0; k < n; ++k) {
+      if (got.planes[i][k] != want.planes[i][k]) {
+        ++count;
+        first = first < 0 ? k : first;
+        last = k;
+      }
+    }
+    out += "plane " + std::to_string(i) + ": " + std::to_string(count) + " bytes differ (sizes " +
+           std::to_string(got.planes[i].size()) + "/" + std::to_string(want.planes[i].size()) + ")";
+    if (first >= 0) {
+      out += ", first at (x=" + std::to_string(first % row) + ", y=" + std::to_string(first / row) + ") offset " +
+             std::to_string(first) + ", rows " + std::to_string(first / row) + ".." + std::to_string(last / row);
+    }
+    out += "; ";
+  }
+  return out;
+}
+}  // namespace
+
+TEST_CASE("Decoder concurrency: two decoders on two threads match a software decode", "[.decoder-concurrent]") {
+  const QString path = qEnvironmentVariable("OVT_DECODER_FILE", clip("h264.mp4"));
+  const int runs = qEnvironmentVariable("OVT_DECODER_RUNS", "20").toInt();
+  const int hw = qEnvironmentVariable("OVT_DECODER_HW", "1").toInt();
+  auto core = std::make_shared<FlakyCore>(-1);
+  TwoFiles f(core, false, path);
+  StreamSession* session = f.sessions->session(f.a);
+  const int frames =
+      std::min(session->indexModel()->frame_count(), qEnvironmentVariable("OVT_DECODER_FRAMES", "30").toInt());
+  CoreFrameDecoder software(core->stream(), core->lock(), 0);
+  std::vector<Visible> want(static_cast<std::size_t>(frames));
+  for (int i = 0; i < frames; ++i) {
+    QString error;
+    want[static_cast<std::size_t>(i)] = decode_visible(software, i, &error);
+    REQUIRE_FALSE(want[static_cast<std::size_t>(i)].planes[0].isEmpty());
+  }
+  int differing = 0;
+  std::mutex out_lock;
+  for (int run = 0; run < runs; ++run) {
+    // Fresh decoders each run: the start-up path is what is under test as much as the steady state.
+    CoreFrameDecoder one(core->stream(), core->lock(), hw);
+    CoreFrameDecoder two(core->stream(), core->lock(), hw);
+    const auto work = [&](CoreFrameDecoder& decoder, bool backwards, const char* name, int& hw_pictures) {
+      for (int i = 0; i < frames; ++i) {
+        const int display = backwards ? frames - 1 - i : i;
+        QString error;
+        const Visible got = decode_visible(decoder, display, &error);
+        hw_pictures += decoder.last_hw_decoded() == 1 ? 1 : 0;
+        const std::string d = got.planes[0].isEmpty() ? "no picture: " + error.toStdString()
+                                                      : diff(got, want[static_cast<std::size_t>(display)]);
+        if (!d.empty()) {
+          const std::scoped_lock lock(out_lock);
+          ++differing;
+          std::printf("decoder-concurrent: run %d %s (%s, picture hw_decoded=%d) frame %d: %s\n", run, name,
+                      qPrintable(decoder.decoder_id()), decoder.last_hw_decoded(), display, d.c_str());
+        }
+      }
+    };
+    int hw_count[2] = {0, 0};  // pictures that really came from hardware, per decoder
+    std::thread a([&] { work(one, false, "forwards", hw_count[0]); });
+    std::thread b([&] { work(two, true, "backwards", hw_count[1]); });
+    a.join();
+    b.join();
+    std::printf(
+        "decoder-concurrent: run %d: %d of %d pictures from hardware on decoder 1 (%s), %d of %d on decoder 2 (%s)\n",
+        run, hw_count[0], frames, qPrintable(one.decoder_id()), hw_count[1], frames, qPrintable(two.decoder_id()));
+  }
+  std::printf("decoder-concurrent: %d runs x 2 decoders x %d frames, %d differing frames (hw=%d)\n", runs, frames,
+              differing, hw);
+  CHECK(differing == 0);
 }

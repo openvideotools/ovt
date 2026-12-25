@@ -131,6 +131,7 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
     }
   }
   next_display_ = picture->id.display_index + 1;
+  last_hw_decoded_ = picture->hw_decoded;
   decode_ns_ += timer.nsecsElapsed();
   timer.restart();
   out = picture_frame_from(*picture);

@@ -77,6 +77,10 @@ class CoreFrameDecoder final : public FrameDecoder {
   [[nodiscard]] int seeks() const { return seeks_; }
   // The decoder the library opened ("ffmpeg:h264_videotoolbox"); empty before the first decode.
   [[nodiscard]] QString decoder_id() const;
+  // Whether the last picture came from a hardware decoder (ovt_Picture::hw_decoded): 1, 0, or -1 before any. The id
+  // above is the path chosen at open; a hardware path that libavcodec rejected falls back to software without changing
+  // it.
+  [[nodiscard]] int last_hw_decoded() const { return last_hw_decoded_; }
 
  private:
   // The picture of `display_index` stepping over the output pictures before it, or nullptr when a seek is needed.
@@ -86,6 +90,7 @@ class CoreFrameDecoder final : public FrameDecoder {
   ovt_Stream* stream_;
   std::shared_ptr<std::timed_mutex> stream_lock_;
   int prefer_hw_ = 1;
+  int last_hw_decoded_ = -1;
   ovt_Decoder* decoder_ = nullptr;
   int next_display_ = -1;  // the display index ovt_decoder_next() returns next; -1 = unknown (seek)
   int seeks_ = 0;
