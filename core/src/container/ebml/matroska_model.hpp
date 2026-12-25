@@ -72,6 +72,14 @@ struct MatroskaModel {
                                                                    const WalkResult& walk, uint64_t track_number,
                                                                    const jobs::Cancel& cancel);
 
+// Moves each decoded record of `model.codec_private` under its element in the walked tree of `walk`: the CodecPrivate
+// node for avcC / hvcC / av1C, the BlockAddIDExtraData node for dvcC / dvvC. `walk` must be the walk `model` was built
+// from. The moved `CodecPrivateTree::node` is null afterwards; a record whose element cannot be found stays in the
+// model. Under its element a node is the record itself: it starts at the record's first byte (`header_length` 0) and
+// the spans of its fields are relative to that start. A tree that went through this is no longer the plain WI-4.201
+// walk (its goldens compare the walk alone).
+void attach_codec_private(WalkResult& walk, MatroskaModel& model);
+
 }  // namespace ovt::container::ebml
 
 #endif  // OVT_CONTAINER_EBML_MATROSKA_MODEL_HPP
