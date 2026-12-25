@@ -39,6 +39,17 @@ TestCase {
         }
     }
 
+    // #1617: a phone-sized panel over an index whose frames carry a full 16-frame DPB.
+    Component {
+        id: dpbComponent
+
+        RefGraphPanel {
+            width: 400
+            height: 240
+            index: testDpbIndex
+        }
+    }
+
     function initTestCase() {
         testSetup.attachSelection()
     }
@@ -175,5 +186,34 @@ TestCase {
         findChild(panel, "refGraphTouch").twoFingerTapped(pos.x, pos.y)
         tryVerify(function () { return menu.opened })
         menu.close()
+    }
+
+    // #1617: a 16-frame DPB stays on one line that scrolls sideways, and leaves the graph its height.
+    function test_fullDpbKeepsTheGraphHeight() {
+        Selection.clearSelection("test")
+        const panel = createTemporaryObject(dpbComponent, testCase)
+        verify(panel !== null)
+        const graph = panel.graph
+        waitForRendering(graph)
+        verify(graph.dpbKnown)
+        Selection.selectFrame(30, -1, "test")
+        waitForRendering(graph)
+        verify(graph.height >= 80, "the graph is only " + graph.height + " px high")
+        const chips = findChild(panel, "dpbChips")
+        compare(chips.count, 16)
+        const strip = findChild(panel, "dpbStrip")
+        verify(strip.height < 1.5 * OvtStyle.minHitTarget, "the DPB strip is " + strip.height + " px high")
+        verify(strip.width <= panel.width, "the DPB strip is " + strip.width + " px wide")
+        verify(chips.contentWidth > chips.width, "16 chips should not fit in 400 px")
+        // The far end can be scrolled to, and a chip still selects its frame.
+        chips.positionViewAtEnd()
+        const last = chips.itemAtIndex(15)
+        verify(last !== null)
+        tryVerify(function () { return last.x + last.width <= chips.contentX + chips.width + 1 })
+        chips.positionViewAtBeginning()
+        const first = chips.itemAtIndex(0)
+        tryVerify(function () { return first.x >= chips.contentX - 1 })
+        mouseClick(first)
+        compare(Selection.frameDecodeIndex, 15)
     }
 }

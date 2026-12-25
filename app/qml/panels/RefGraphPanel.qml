@@ -192,17 +192,32 @@ Item {
         }
 
         // The DPB strip: the frames in the decoded picture buffer after the selected frame; a chip selects its frame.
-        // A Flow for the same reason as the tool row: a DPB holds up to 16 frames.
-        Flow {
+        // The DPB strip: the label, then the chips on one line that scrolls sideways. A DPB holds up to 16 frames of
+        // 48 dp chips; a wrapping strip took the graph's height on a narrow panel (#1617), and a row of them set the
+        // panel's minimum width (#1595).
+        RowLayout {
+            objectName: "dpbStrip"
             Layout.fillWidth: true
+            Layout.minimumWidth: 0
             spacing: OvtStyle.spacing
 
             Label {
                 objectName: "dpbLabel"
                 text: panel.dpbText()
                 color: OvtStyle.text
+                elide: Text.ElideRight
+                Layout.maximumWidth: Math.max(80, panel.width / 2)
             }
-            Repeater {
+            ListView {
+                objectName: "dpbChips"
+                Layout.fillWidth: true
+                Layout.minimumWidth: 0
+                // One chip high, also while empty, so the graph doesn't jump when the selection changes.
+                Layout.preferredHeight: Math.max(OvtStyle.minHitTarget, contentItem.childrenRect.height)
+                orientation: ListView.Horizontal
+                spacing: OvtStyle.spacing
+                clip: true
+                boundsBehavior: Flickable.StopAtBounds
                 model: graph.dpbKnown && panel.index ? graph.dpbChips(Selection.frameDecodeIndex) : []
 
                 delegate: Button {
