@@ -39,7 +39,7 @@ cmake_path(GET OVT_DE265_PATCH_SERIES PARENT_PATH _ovt_de265_patch_dir)
 file(GLOB _ovt_de265_patch_files CONFIGURE_DEPENDS "${_ovt_de265_patch_dir}/*.patch")
 
 # UBSan: libde265 left-shifts negative coefficients on purpose (for example transform_skip_residual_fallback() in
-# fallback-dct.cc, still so in 1.0.16), which -fsanitize=shift-base reports as undefined behaviour in C++11 (C++20
+# fallback-dct.cc in 1.0.15; not re-checked for 1.1.3), which -fsanitize=shift-base reports as undefined behaviour in C++11 (C++20
 # defines it as the arithmetic shift every supported compiler emits). Suppression files cannot silence it under
 # -fno-sanitize-recover=all, so this one check is turned off for libde265 only; every other check stays on and OVT's
 # own code keeps shift-base. The flags repeat OVT_TP_SANITIZER_C_FLAGS, because this later -D replaces the one in
@@ -53,7 +53,7 @@ if(OVT_TP_SANITIZER_C_FLAGS MATCHES "-fsanitize=[^ ]*undefined")
 endif()
 
 # Optimisation (chapter 07 §7.6.2 mitigation 4, WI-2.168). the pinned libde265 has no arm64 kernels (its NEON code is
-# 32-bit ARM assembly that only the autotools build uses), so on Apple silicon and Android it runs its scalar C++
+# 32-bit ARM assembly, built only for 32-bit ARM), so on Apple silicon and Android it runs its scalar C++
 # fallbacks and the compiler flags are the only lever. The release presets are RelWithDebInfo, which CMake builds at
 # -O2, and debug presets build third-party code as RelWithDebInfo too (OvtThirdPartyCommon); libde265 is always built
 # with OVT_DE265_OPT_FLAGS instead (-O3, plus -mcpu=apple-m1 on macOS arm64 and -march=armv8-a on Android arm64;
@@ -90,7 +90,7 @@ externalproject_add(
   CMAKE_ARGS ${OVT_TP_CMAKE_TOOLCHAIN_ARGS}
              ${_ovt_de265_flag_args}
              -DCMAKE_INSTALL_PREFIX=<INSTALL_DIR>
-             # The pinned libde265 asks for CMake 3.3.2; CMake 4 refuses anything below 3.5 without this.
+             # Harmless since 1.1.x (it asks for CMake 3.16.3); kept for a pin that asks for less than 3.5.
              -DCMAKE_POLICY_VERSION_MINIMUM=3.5
              -DCMAKE_INSTALL_LIBDIR=lib
              -DCMAKE_INSTALL_INCLUDEDIR=include

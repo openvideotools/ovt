@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 //
 // libde265 driving for ovt-plugin-de265 (chapter 07 §7.6.2 "Decoder driving", WI-2.163). Verified against the
-// pinned libde265 1.0.15: de265.h, decctx.cc decoder_context::decode()/decode_some(), image.cc alloc_image().
+// pinned libde265 1.0.15 (still builds and passes against 1.1.3): de265.h, decctx.cc decoder_context::decode()/
+// decode_some(), image.cc alloc_image().
 
 #include "decoder.hpp"
 
@@ -36,7 +37,7 @@ constexpr std::size_t kMaxPendingDiags = 64;
 // Safety net against a decode loop that makes no progress on corrupt input.
 constexpr int kMaxDecodeCalls = 1 << 20;
 constexpr int kMaxConsecutiveErrors = 8;
-// libde265 1.0.15 MAX_THREADS; more makes de265_start_worker_threads warn and clamp.
+// libde265 MAX_THREADS (threads.h, 1.0.15 to 1.1.3); more makes de265_start_worker_threads warn and clamp.
 constexpr int kMaxThreads = 32;
 // pts_ entries for pictures libde265 never outputs (pic_output_flag = 0, skipped RASL) are dropped beyond this.
 constexpr std::size_t kMaxPtsEntries = 256;
