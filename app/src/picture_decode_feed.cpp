@@ -90,6 +90,10 @@ void CoreFrameDecoder::report_stats() {
   copy_ns_ = 0;
 }
 
+QString CoreFrameDecoder::decoder_id() const {
+  return decoder_ != nullptr ? QString::fromUtf8(ovt_decoder_id(decoder_)) : QString();
+}
+
 ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
   out = nullptr;
   if (decoder_ == nullptr) {
@@ -98,7 +102,7 @@ ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFr
     if (stream_lock_) {
       lock = std::unique_lock<std::timed_mutex>(*stream_lock_);  // off the GUI thread: a blocking lock is fine
     }
-    if (const ovt_status status = ovt_decoder_open(stream_, 1, &decoder_); status != OVT_OK) {
+    if (const ovt_status status = ovt_decoder_open(stream_, prefer_hw_, &decoder_); status != OVT_OK) {
       decoder_ = nullptr;
       error = last_core_error();
       return status;

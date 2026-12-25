@@ -15,6 +15,8 @@
 #include <chrono>
 #include <condition_variable>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -135,6 +137,8 @@ class FlakyCore final : public StreamCoreApi {
   void analysis_close(ovt_Analysis* analysis) override { core_->analysis_close(analysis); }
   std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream,
                                              const std::shared_ptr<std::timed_mutex>& stream_lock) override {
+    stream_ = stream;
+    lock_ = stream_lock;
     std::unique_ptr<FrameDecoder> decoder = core_->make_decoder(stream, stream_lock);
     if (fail_at_ >= 0) {
       decoder = std::make_unique<FailingDecoder>(std::move(decoder), fail_at_);
@@ -167,12 +171,17 @@ class FlakyCore final : public StreamCoreApi {
   void container_close(ovt_Container* container) override { core_->container_close(container); }
   void file_close(ovt_File* file) override { core_->file_close(file); }
   QString last_error() override { return core_->last_error(); }
+  // The stream and lock of the last decoder made (the decoder-consistency diagnostic builds its own over them).
+  [[nodiscard]] ovt_Stream* stream() const { return stream_; }
+  [[nodiscard]] std::shared_ptr<std::timed_mutex> lock() const { return lock_; }
 
  private:
   std::shared_ptr<StreamCoreApi> core_ = coreStreamApi();
   int fail_at_;
   std::shared_ptr<Gate> gate_;
   int made_ = 0;
+  ovt_Stream* stream_ = nullptr;
+  std::shared_ptr<std::timed_mutex> lock_;
 };
 
 struct TwoFiles {
@@ -604,5 +613,93 @@ TEST_CASE("Compare B feed: record presented and dropped frames of A with and wit
         qPrintable(a_path), qPrintable(b_path), with_b ? "with B" : "without B", f.playback.presented_frames(),
         f.playback.dropped_frames(), a_at_stop, ended_by_clock ? "stopped at the time limit" : "played to the end",
         b_at_stop, max_lag, lag_samples > 0 ? static_cast<double>(lag_sum) / lag_samples : 0.0, exact ? "yes" : "no");
+  }
+}
+
+// Diagnostic (hidden; by hand): do the playback decoders of one stream return the same pictures however they are
+// driven? One file, every frame, seven passes: decoder 1 forwards, backwards and forwards again; decoder 2 forwards and
+// backwards (each one at a time, no threads); and a software decoder forwards and backwards as the reference. For every
+// frame it prints a hash per pass and, where a pass differs from the software forwards pass, how (bytes differing,
+// largest and mean difference of the luma plane) and whether the picture equals another frame of the reference.
+//   OVT_DECODER_FILE=<file> OVT_DECODER_FRAMES=<n, default 30> ovt_tests_app_models "[.decoder-consistency]"
+TEST_CASE("Decoder consistency: forwards, backwards, first and second decoder, hardware and software",
+          "[.decoder-consistency]") {
+  const QString path = qEnvironmentVariable("OVT_DECODER_FILE", clip("h264.mp4"));
+  auto core = std::make_shared<FlakyCore>(-1);
+  TwoFiles f(core, false, path);
+  StreamSession* session = f.sessions->session(f.a);
+  const int frames =
+      std::min(session->indexModel()->frame_count(), qEnvironmentVariable("OVT_DECODER_FRAMES", "30").toInt());
+  CoreFrameDecoder software(core->stream(), core->lock(), 0);
+  struct Pass {
+    const char* name;
+    FrameDecoder* decoder;
+    bool backwards;
+    std::vector<QByteArray> pictures;
+  };
+  std::vector<Pass> passes{{"hw1 fwd", session->decoder(), false, {}},
+                           {"hw1 bwd", session->decoder(), true, {}},
+                           {"hw2 fwd", session->second_decoder(), false, {}},
+                           {"hw2 bwd", session->second_decoder(), true, {}},
+                           {"hw1 fwd again", session->decoder(), false, {}},
+                           {"sw fwd", &software, false, {}},
+                           {"sw bwd", &software, true, {}}};
+  for (Pass& pass : passes) {
+    pass.pictures.resize(static_cast<std::size_t>(frames));
+    for (int i = 0; i < frames; ++i) {
+      const int display = pass.backwards ? frames - 1 - i : i;
+      std::shared_ptr<PictureFrame> picture;
+      QString error;
+      const ovt_status status = pass.decoder->decode(display, picture, error);
+      if (status == OVT_OK && picture != nullptr) {
+        pass.pictures[static_cast<std::size_t>(display)] = luma(*picture);
+      } else {
+        std::printf("decoder-consistency: %s frame %d failed: %s\n", pass.name, display, qPrintable(error));
+      }
+    }
+  }
+  for (const char* who : {"hw1", "hw2", "sw"}) {
+    const auto* core_decoder = dynamic_cast<const CoreFrameDecoder*>(
+        who[0] == 'h' && who[2] == '1' ? session->decoder() : (who[0] == 'h' ? session->second_decoder() : &software));
+    std::printf("decoder-consistency: %s is %s\n", who,
+                core_decoder != nullptr ? qPrintable(core_decoder->decoder_id()) : "?");
+  }
+  const std::vector<QByteArray>& reference = passes[5].pictures;
+  const auto hash = [](const QByteArray& bytes) { return static_cast<unsigned>(qHash(bytes, 0)); };
+  for (int i = 0; i < frames; ++i) {
+    const auto at = static_cast<std::size_t>(i);
+    std::printf("decoder-consistency: frame %d: sw=%08x", i, hash(reference[at]));
+    for (std::size_t p = 0; p < passes.size(); ++p) {
+      if (p == 5) {
+        continue;
+      }
+      const QByteArray& got = passes[p].pictures[at];
+      if (got == reference[at]) {
+        std::printf(" | %s same", passes[p].name);
+        continue;
+      }
+      long long differing = 0;
+      long long sum = 0;
+      int largest = 0;
+      const auto n = std::min(got.size(), reference[at].size());
+      for (qsizetype k = 0; k < n; ++k) {
+        const int d = std::abs(static_cast<int>(static_cast<unsigned char>(got[k])) -
+                               static_cast<int>(static_cast<unsigned char>(reference[at][k])));
+        differing += d != 0 ? 1 : 0;
+        sum += d;
+        largest = std::max(largest, d);
+      }
+      int equals_frame = -1;
+      for (int j = 0; j < frames; ++j) {
+        if (reference[static_cast<std::size_t>(j)] == got) {
+          equals_frame = j;
+        }
+      }
+      std::printf(" | %s differs: %lld of %lld bytes, max %d, mean %.2f, sizes %lld/%lld, equals sw frame %d",
+                  passes[p].name, differing, static_cast<long long>(n), largest,
+                  n > 0 ? static_cast<double>(sum) / static_cast<double>(n) : 0.0, static_cast<long long>(got.size()),
+                  static_cast<long long>(reference[at].size()), equals_frame);
+    }
+    std::printf("\n");
   }
 }

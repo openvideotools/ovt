@@ -61,8 +61,10 @@ class CoreFrameDecoder final : public FrameDecoder {
  public:
   // `stream_lock` (may be null) is taken while the decoder opens, the one call that uses the ovt_Stream itself
   // (chapter 12 §12.3.1 rule 4); the StreamSession passes its StreamGuard mutex.
-  explicit CoreFrameDecoder(ovt_Stream* stream, std::shared_ptr<std::timed_mutex> stream_lock = {})
-      : stream_(stream), stream_lock_(std::move(stream_lock)) {}
+  // `prefer_hw` is ovt_decoder_open()'s: 1 = hardware first (the application), 0 = software (tests that need a
+  // reference decode).
+  explicit CoreFrameDecoder(ovt_Stream* stream, std::shared_ptr<std::timed_mutex> stream_lock = {}, int prefer_hw = 1)
+      : stream_(stream), stream_lock_(std::move(stream_lock)), prefer_hw_(prefer_hw) {}
   ~CoreFrameDecoder() override;
   CoreFrameDecoder(const CoreFrameDecoder&) = delete;
   CoreFrameDecoder& operator=(const CoreFrameDecoder&) = delete;
@@ -73,6 +75,8 @@ class CoreFrameDecoder final : public FrameDecoder {
 
   // How many decodes had to seek (ovt_decoder_frame) rather than take the next picture (ovt_decoder_next).
   [[nodiscard]] int seeks() const { return seeks_; }
+  // The decoder the library opened ("ffmpeg:h264_videotoolbox"); empty before the first decode.
+  [[nodiscard]] QString decoder_id() const;
 
  private:
   // The picture of `display_index` stepping over the output pictures before it, or nullptr when a seek is needed.
@@ -81,6 +85,7 @@ class CoreFrameDecoder final : public FrameDecoder {
 
   ovt_Stream* stream_;
   std::shared_ptr<std::timed_mutex> stream_lock_;
+  int prefer_hw_ = 1;
   ovt_Decoder* decoder_ = nullptr;
   int next_display_ = -1;  // the display index ovt_decoder_next() returns next; -1 = unknown (seek)
   int seeks_ = 0;
