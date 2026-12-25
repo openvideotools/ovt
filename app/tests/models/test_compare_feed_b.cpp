@@ -262,6 +262,64 @@ struct TwoFiles {
   }
 };
 
+struct Visible {
+  QByteArray raw_luma;  // the whole plane-0 buffer, as luma() returns it
+  std::array<QByteArray, 3> planes;
+  std::array<int, 3> row_bytes{};  // visible bytes per row
+};
+
+Visible visible(const PictureFrame& frame) {
+  Visible v;
+  v.raw_luma = luma(frame);
+  for (std::size_t i = 0; i < frame.picture.num_planes && i < 3; ++i) {
+    const ovt::render::PlaneData& p = frame.picture.planes[i];
+    const std::size_t row = static_cast<std::size_t>(p.width) * p.sample_bytes;
+    v.row_bytes[i] = static_cast<int>(row);
+    for (std::size_t y = 0; y < p.height; ++y) {
+      v.planes[i].append(reinterpret_cast<const char*>(frame.planes.at(i).data()) + (y * p.stride_bytes),
+                         static_cast<qsizetype>(row));
+    }
+  }
+  return v;
+}
+
+Visible decode_visible(FrameDecoder& decoder, int display, QString* error) {
+  std::shared_ptr<PictureFrame> picture;
+  if (decoder.decode(display, picture, *error) != OVT_OK || picture == nullptr) {
+    return {};
+  }
+  return visible(*picture);
+}
+
+// Empty when equal; otherwise "plane P: N bytes differ, first at (x, y) offset O, rows A..B".
+std::string diff(const Visible& got, const Visible& want) {
+  std::string out;
+  for (std::size_t i = 0; i < 3; ++i) {
+    if (got.planes[i] == want.planes[i]) {
+      continue;
+    }
+    const int row = std::max(want.row_bytes[i], 1);
+    qsizetype count = 0;
+    qsizetype first = -1;
+    qsizetype last = -1;
+    const qsizetype n = std::min(got.planes[i].size(), want.planes[i].size());
+    for (qsizetype k = 0; k < n; ++k) {
+      if (got.planes[i][k] != want.planes[i][k]) {
+        ++count;
+        first = first < 0 ? k : first;
+        last = k;
+      }
+    }
+    out += "plane " + std::to_string(i) + ": " + std::to_string(count) + " bytes differ (sizes " +
+           std::to_string(got.planes[i].size()) + "/" + std::to_string(want.planes[i].size()) + ")";
+    if (first >= 0) {
+      out += ", first at (x=" + std::to_string(first % row) + ", y=" + std::to_string(first / row) + ") offset " +
+             std::to_string(first) + ", rows " + std::to_string(first / row) + ".." + std::to_string(last / row);
+    }
+    out += "; ";
+  }
+  return out;
+}
 }  // namespace
 
 TEST_CASE("Compare B feed: slot B holds B's own frame, decoded from B's file", "[fast][gui][compare][open]") {
@@ -490,45 +548,42 @@ TEST_CASE("Compare B feed: both decoders of one stream decode at the same time",
   REQUIRE(session->decoder() != nullptr);
   REQUIRE(session->second_decoder() != nullptr);
   const int frames = std::min(session->indexModel()->frame_count(), 20);
-  using Pictures = std::vector<QByteArray>;
-  // One pass over frames 0..frames-1 in `order` (forwards or backwards) with `decoder`.
-  const auto pass = [&](FrameDecoder* decoder, bool backwards) {
-    Pictures out(static_cast<std::size_t>(frames));
+  std::vector<Visible> first(static_cast<std::size_t>(frames));
+  std::vector<Visible> second(static_cast<std::size_t>(frames));
+  std::array<int, 2> hw_pictures{};  // pictures each decoder really decoded in hardware
+  const auto run = [&](FrameDecoder* decoder, std::vector<Visible>& out, bool backwards, int& hw) {
     for (int i = 0; i < frames; ++i) {
       const int display = backwards ? frames - 1 - i : i;
       std::shared_ptr<PictureFrame> picture;
       QString error;
       if (decoder->decode(display, picture, error) == OVT_OK && picture != nullptr) {
-        out[static_cast<std::size_t>(display)] = luma(*picture);
+        out[static_cast<std::size_t>(display)] = visible(*picture);
+        const auto* core_decoder = dynamic_cast<const CoreFrameDecoder*>(decoder);
+        hw += core_decoder != nullptr && core_decoder->last_hw_decoded() == 1 ? 1 : 0;
       }
     }
-    return out;
   };
-  // Baselines, one decoder at a time: what each decoder returns for its own order. A hardware decoder may return other
-  // bits for a backwards pass than for a forwards one; that is not what this case is about, so it is only reported.
-  const Pictures base_first = pass(session->decoder(), false);
-  const Pictures base_second = pass(session->second_decoder(), true);
-  const Pictures second_forwards = pass(session->second_decoder(), false);
-  for (int i = 0; i < frames; ++i) {
-    if (base_first[static_cast<std::size_t>(i)] != second_forwards[static_cast<std::size_t>(i)]) {
-      WARN("frame " << i << ": the two decoders return different pictures one at a time (forwards)");
-    }
-    if (base_first[static_cast<std::size_t>(i)] != base_second[static_cast<std::size_t>(i)]) {
-      WARN("frame " << i << ": a backwards pass differs from a forwards one");
-    }
-  }
-  // Both at once, from two threads: each must return exactly what it returned alone.
-  Pictures first;
-  Pictures second;
-  std::thread a([&] { first = pass(session->decoder(), false); });
-  std::thread b([&] { second = pass(session->second_decoder(), true); });
+  std::thread a([&] { run(session->decoder(), first, false, hw_pictures[0]); });
+  std::thread b([&] { run(session->second_decoder(), second, true, hw_pictures[1]); });  // the two never agree on order
   a.join();
   b.join();
   for (int i = 0; i < frames; ++i) {
-    CAPTURE(i);
-    CHECK_FALSE(first[static_cast<std::size_t>(i)].isEmpty());
-    CHECK(first[static_cast<std::size_t>(i)] == base_first[static_cast<std::size_t>(i)]);
-    CHECK(second[static_cast<std::size_t>(i)] == base_second[static_cast<std::size_t>(i)]);
+    const auto at = static_cast<std::size_t>(i);
+    CAPTURE(i, hw_pictures[0], hw_pictures[1]);
+    CHECK_FALSE(first[at].planes[0].isEmpty());
+    // The comparison of the first version of this case (whole luma plane, bytes); the message adds what differs.
+    const bool same = first[at].raw_luma == second[at].raw_luma;
+    CHECK(same);
+    if (!same) {
+      std::printf(
+          "both-decoders: frame %d, decoder 1 forwards vs decoder 2 backwards (%d / %d pictures from hardware): %s\n",
+          i, hw_pictures[0], hw_pictures[1], diff(first[at], second[at]).c_str());
+      for (int j = 0; j < frames; ++j) {
+        if (second[static_cast<std::size_t>(j)].planes[0] == first[at].planes[0]) {
+          std::printf("both-decoders: frame %d of decoder 1 equals frame %d of decoder 2\n", i, j);
+        }
+      }
+    }
   }
 }
 
@@ -706,81 +761,14 @@ TEST_CASE("Decoder consistency: forwards, backwards, first and second decoder, h
   }
 }
 
-// Diagnostic (hidden; by hand): two decoders of one stream on two threads, repeated, each frame compared with a
-// software decode over visible pixels only (every plane, row by row, width * sample_bytes). It builds its own
-// CoreFrameDecoders over the stream, so none of the compare feed's code runs: the same test says whether the concurrent
-// case differs on main too. Prints, for any difference, the run, thread, frame, plane, count, first offset (x, y) and
-// the rows it spans.
-//   OVT_DECODER_FILE=<file> OVT_DECODER_FRAMES=<n> OVT_DECODER_RUNS=<n, default 20> [OVT_DECODER_HW=0 for software]
-//   ovt_tests_app_models "[.decoder-concurrent]"
-namespace {
-struct Visible {
-  std::array<QByteArray, 3> planes;
-  std::array<int, 3> row_bytes{};  // visible bytes per row
-};
-
-Visible visible(const PictureFrame& frame) {
-  Visible v;
-  for (std::size_t i = 0; i < frame.picture.num_planes && i < 3; ++i) {
-    const ovt::render::PlaneData& p = frame.picture.planes[i];
-    const std::size_t row = static_cast<std::size_t>(p.width) * p.sample_bytes;
-    v.row_bytes[i] = static_cast<int>(row);
-    for (std::size_t y = 0; y < p.height; ++y) {
-      v.planes[i].append(reinterpret_cast<const char*>(frame.planes.at(i).data()) + (y * p.stride_bytes),
-                         static_cast<qsizetype>(row));
-    }
-  }
-  return v;
-}
-
-Visible decode_visible(FrameDecoder& decoder, int display, QString* error) {
-  std::shared_ptr<PictureFrame> picture;
-  if (decoder.decode(display, picture, *error) != OVT_OK || picture == nullptr) {
-    return {};
-  }
-  return visible(*picture);
-}
-
-// Empty when equal; otherwise "plane P: N bytes differ, first at (x, y) offset O, rows A..B".
-std::string diff(const Visible& got, const Visible& want) {
-  std::string out;
-  for (std::size_t i = 0; i < 3; ++i) {
-    if (got.planes[i] == want.planes[i]) {
-      continue;
-    }
-    const int row = std::max(want.row_bytes[i], 1);
-    qsizetype count = 0;
-    qsizetype first = -1;
-    qsizetype last = -1;
-    const qsizetype n = std::min(got.planes[i].size(), want.planes[i].size());
-    for (qsizetype k = 0; k < n; ++k) {
-      if (got.planes[i][k] != want.planes[i][k]) {
-        ++count;
-        first = first < 0 ? k : first;
-        last = k;
-      }
-    }
-    out += "plane " + std::to_string(i) + ": " + std::to_string(count) + " bytes differ (sizes " +
-           std::to_string(got.planes[i].size()) + "/" + std::to_string(want.planes[i].size()) + ")";
-    if (first >= 0) {
-      out += ", first at (x=" + std::to_string(first % row) + ", y=" + std::to_string(first / row) + ") offset " +
-             std::to_string(first) + ", rows " + std::to_string(first / row) + ".." + std::to_string(last / row);
-    }
-    out += "; ";
-  }
-  return out;
-}
-}  // namespace
-
-TEST_CASE("Decoder concurrency: two decoders on two threads match a software decode", "[.decoder-concurrent]") {
-  const QString path = qEnvironmentVariable("OVT_DECODER_FILE", clip("h264.mp4"));
-  const int runs = qEnvironmentVariable("OVT_DECODER_RUNS", "20").toInt();
-  const int hw = qEnvironmentVariable("OVT_DECODER_HW", "1").toInt();
+// `runs` rounds of two fresh decoders of one stream on two threads (one forwards, one backwards), every frame compared
+// with a software decode over visible pixels. Prints every difference and, per run, how many pictures really came from
+// hardware; returns the number of differing frames. The file is opened in a TwoFiles fixture.
+int concurrent_decoders(const QString& path, int max_frames, int runs, int hw) {
   auto core = std::make_shared<FlakyCore>(-1);
   TwoFiles f(core, false, path);
   StreamSession* session = f.sessions->session(f.a);
-  const int frames =
-      std::min(session->indexModel()->frame_count(), qEnvironmentVariable("OVT_DECODER_FRAMES", "30").toInt());
+  const int frames = std::min(session->indexModel()->frame_count(), max_frames);
   CoreFrameDecoder software(core->stream(), core->lock(), 0);
   std::vector<Visible> want(static_cast<std::size_t>(frames));
   for (int i = 0; i < frames; ++i) {
@@ -794,6 +782,7 @@ TEST_CASE("Decoder concurrency: two decoders on two threads match a software dec
     // Fresh decoders each run: the start-up path is what is under test as much as the steady state.
     CoreFrameDecoder one(core->stream(), core->lock(), hw);
     CoreFrameDecoder two(core->stream(), core->lock(), hw);
+    int hw_count[2] = {0, 0};  // pictures that really came from hardware, per decoder
     const auto work = [&](CoreFrameDecoder& decoder, bool backwards, const char* name, int& hw_pictures) {
       for (int i = 0; i < frames; ++i) {
         const int display = backwards ? frames - 1 - i : i;
@@ -810,7 +799,6 @@ TEST_CASE("Decoder concurrency: two decoders on two threads match a software dec
         }
       }
     };
-    int hw_count[2] = {0, 0};  // pictures that really came from hardware, per decoder
     std::thread a([&] { work(one, false, "forwards", hw_count[0]); });
     std::thread b([&] { work(two, true, "backwards", hw_count[1]); });
     a.join();
@@ -819,7 +807,22 @@ TEST_CASE("Decoder concurrency: two decoders on two threads match a software dec
         "decoder-concurrent: run %d: %d of %d pictures from hardware on decoder 1 (%s), %d of %d on decoder 2 (%s)\n",
         run, hw_count[0], frames, qPrintable(one.decoder_id()), hw_count[1], frames, qPrintable(two.decoder_id()));
   }
-  std::printf("decoder-concurrent: %d runs x 2 decoders x %d frames, %d differing frames (hw=%d)\n", runs, frames,
-              differing, hw);
-  CHECK(differing == 0);
+  std::printf("decoder-concurrent: %s: %d runs x 2 decoders x %d frames, %d differing frames (hw=%d)\n",
+              qPrintable(path), runs, frames, differing, hw);
+  return differing;
+}
+
+// Always runs and always prints (the macOS CI job's JUnit keeps the output of passing tests): the record of what the
+// two decoders do on that machine, with the real hardware path per picture. A difference fails it.
+TEST_CASE("Decoder concurrency: two decoders on two threads match a software decode", "[fast][gui][compare][open]") {
+  CHECK(concurrent_decoders(clip("h264.mp4"), 12, 5, 1) == 0);
+}
+
+// By hand: OVT_DECODER_FILE=<file> OVT_DECODER_FRAMES=<n> OVT_DECODER_RUNS=<n, default 20> [OVT_DECODER_HW=0 for
+// software]  ovt_tests_app_models "[.decoder-concurrent]"
+TEST_CASE("Decoder concurrency: by hand", "[.decoder-concurrent]") {
+  CHECK(concurrent_decoders(qEnvironmentVariable("OVT_DECODER_FILE", clip("h264.mp4")),
+                            qEnvironmentVariable("OVT_DECODER_FRAMES", "30").toInt(),
+                            qEnvironmentVariable("OVT_DECODER_RUNS", "20").toInt(),
+                            qEnvironmentVariable("OVT_DECODER_HW", "1").toInt()) == 0);
 }
