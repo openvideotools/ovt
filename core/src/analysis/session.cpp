@@ -927,7 +927,8 @@ void Session::rewrite_planes(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb:
   root.offsets["planes"] = fbb.CreateVector(planes).o;
 }
 
-// RefSlot.frame from the host's DPB model where the plugin only gave names / slots (§6.3.1, A6).
+// RefSlot.frame from the host's DPB model where the plugin only gave names / slots (§6.3.1, A6), and its
+// display_index from the index where the plugin gave the decode index alone (the hm plugin does; #1599).
 void Session::rewrite_refs(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::FrameAnalysis& fa, int t,
                            FieldOverrides& root) const {
   if (fa.refs() == nullptr) {
@@ -939,7 +940,11 @@ void Session::rewrite_refs(flatbuffers::FlatBufferBuilder& fbb, const ovt::fb::F
   for (const ovt::fb::RefSlot* slot : *fa.refs()) {
     FieldOverrides ov;
     const bool unset = slot->frame() == nullptr || slot->frame()->decode_index() < 0;
-    if (const auto id = unset ? ref_slot_frame(*slot, t) : std::nullopt) {
+    std::optional<ovt::fb::FrameId> id = unset ? ref_slot_frame(*slot, t) : std::nullopt;
+    if (!unset && slot->frame()->display_index() < 0) {
+      id = frame_id_of(index(), slot->frame()->decode_index());
+    }
+    if (id) {
       ov.set_struct("frame", *id);
       changed = true;
     }

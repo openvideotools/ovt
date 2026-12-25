@@ -884,6 +884,34 @@ TEST_CASE("A6: H.265 RefSlot.frame is filled from the HevcRps lists", "[analysis
   CHECK(refs->Get(2)->frame()->decode_index() == 0);
 }
 
+TEST_CASE("A6: a plugin-resolved RefSlot.frame gets its display_index from the index (#1599)",
+          "[analysis][session][fast]") {
+  // The hm plugin fills RefSlot.frame = (decode_index, -1) and leaves the display index to the host; the host used
+  // to touch only slots without a decode index, so hm's slots kept -1 and verify mode saw every inter cell's ref0
+  // differ from de265's host-resolved (decode, display) pair.
+  const auto plugin = spy_plugin("hevc_planes", "mockhevcp");
+  std::vector<ScriptFrame> frames(4);
+  frames[0].rap = true;
+  frames[0].vcl_type = 19;
+  auto s = make_script(ovt::fb::Codec::H265, frames, {{32, {0x40, 0x01}}, {33, {0x42, 0x01}}, {34, {0x44, 0x01}}});
+  REQUIRE(::setenv("OVT_MOCK_REF_DECODE", "mockhevcp:2,-1,0,1", 1) == 0);  // NOLINT(concurrency-mt-unsafe)
+  Session session(*s->file, s->index, plugin, {});
+  std::vector<uint8_t> out;
+  const ovt_status st = session.frame(3, 0, nullptr, out);
+  REQUIRE(::unsetenv("OVT_MOCK_REF_DECODE") == 0);  // NOLINT(concurrency-mt-unsafe)
+  REQUIRE(st == OVT_OK);
+  const auto* refs = as_fa(out)->refs();
+  REQUIRE((refs != nullptr && refs->size() == 4));
+  const auto* index = flatbuffers::GetRoot<ovt::fb::StreamIndex>(s->index.data());
+  const auto display_of = [index](int d) { return index->frames()->Get(static_cast<uint32_t>(d))->id()->display_index(); };
+  CHECK((refs->Get(0)->frame()->decode_index() == 2 && refs->Get(0)->frame()->display_index() == display_of(2)));
+  CHECK((refs->Get(1)->frame()->decode_index() == -1 && refs->Get(1)->frame()->display_index() == -1));
+  CHECK((refs->Get(2)->frame()->decode_index() == 0 && refs->Get(2)->frame()->display_index() == display_of(0)));
+  // A later slice's slot is completed too: the plugin resolved it, only the display index was missing.
+  CHECK((refs->Get(3)->frame()->decode_index() == 1 && refs->Get(3)->frame()->display_index() == display_of(1)));
+  CHECK(refs->Get(0)->frame()->display_index() >= 0);
+}
+
 TEST_CASE("A6: AV1 RefSlot.frame comes from the previous frame's dpb_after[slot]", "[analysis][session][fast]") {
   const auto plugin = spy_plugin("av1_planes", "mockav1p");
   std::vector<ScriptFrame> frames(4);

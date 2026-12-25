@@ -21,7 +21,8 @@
 //  - OVT_MOCK_PLAYBACK (WI-2.171): also exports ovt_playback_decoder_v1 with a table that supports no codec (every
 //    open() is OVT_E_UNSUPPORTED); OVT_MOCK_PLAYBACK_ABI_VERSION / OVT_MOCK_PLAYBACK_API_SIZE break it for the
 //    registry's "table ignored, plugin kept" test.
-//  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1): AV1 the eight slots of §6.3.1 with
+//  - OVT_MOCK_REFS (WI-2.151b): RefSlots with names only (frame = -1; H.26x: $OVT_MOCK_REF_DECODE="<plugin
+//    id>:<d0>,<d1>,<d2>,<d3>" gives the slots these decode indices with display_index -1, #1599): AV1 the eight slots of §6.3.1 with
 //    slot = index - 1 (ALTREF: 7); H.26x "L0[0]", "L0[1]", "L1[0]" and the later-slice name "S1:L0[0]".
 
 #include <flatbuffers/flatbuffers.h>
@@ -36,6 +37,8 @@
 #include <memory>
 #include <new>
 #include <optional>
+#include <sstream>
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -257,8 +260,24 @@ flatbuffers::Offset<flatbuffers::Vector<flatbuffers::Offset<ovt::fb::RefSlot>>> 
   }
 #else
   constexpr const char* kNames[] = {"L0[0]", "L0[1]", "L1[0]", "S1:L0[0]"};  // NOLINT(*-avoid-c-arrays)
+  // $OVT_MOCK_REF_DECODE="<plugin id>:<d0>,<d1>,<d2>,<d3>": the slots carry these decode indices with no display
+  // index, as a plugin that resolves its own references does (the hm plugin; #1599 test hook).
+  std::array<int32_t, 4> decode = {-1, -1, -1, -1};
+  if (const char* text = std::getenv("OVT_MOCK_REF_DECODE"); text != nullptr) {  // NOLINT(concurrency-mt-unsafe)
+    const std::string_view spec(text);
+    const std::string_view prefix(OVT_MOCK_ID ":");
+    if (spec.substr(0, prefix.size()) == prefix) {
+      std::string rest(spec.substr(prefix.size()));
+      std::replace(rest.begin(), rest.end(), ',', ' ');
+      std::istringstream in(rest);
+      for (int32_t& d : decode) {
+        in >> d;
+      }
+    }
+  }
   for (uint8_t i = 0; i < 4; ++i) {
-    refs.push_back(ovt::fb::CreateRefSlot(fbb, i, &none, fbb.CreateString(kNames[i]), false, 0, -1));
+    const ovt::fb::FrameId frame(decode[i], -1);
+    refs.push_back(ovt::fb::CreateRefSlot(fbb, i, &frame, fbb.CreateString(kNames[i]), false, 0, -1));
   }
 #endif
   return fbb.CreateVector(refs);
