@@ -22,6 +22,7 @@
 #include <QJniEnvironment>
 #include <QJniObject>
 #include <QObject>
+#include <QQuickWindow>
 #include <QRect>
 #include <QWindow>
 #include <QtGlobal>
@@ -110,6 +111,28 @@ void nativeCreateRootWindow(JNIEnv* /*env*/, jclass /*clazz*/, jobject root_view
   });
 }
 
+// Issue #1583 diagnostics, not for merge: step 1 asks every QQuickWindow to render again, step 2 hides and shows them.
+void nativeRetry(JNIEnv* /*env*/, jclass /*clazz*/, jint step) {
+  shell_bridge::runOnQtThread([step] {
+    const QList<QWindow*> windows = QGuiApplication::allWindows();
+    for (QWindow* window : windows) {
+      auto* quick = qobject_cast<QQuickWindow*>(window);
+      if (quick == nullptr) {
+        continue;
+      }
+      qInfo("OVT: QtRetry step %d on QQuickWindow %p visible=%d exposed=%d", static_cast<int>(step),
+            static_cast<const void*>(quick), quick->isVisible() ? 1 : 0, quick->isExposed() ? 1 : 0);
+      if (step == 1) {
+        quick->update();
+        quick->requestUpdate();
+      } else {
+        quick->hide();
+        quick->show();
+      }
+    }
+  });
+}
+
 void nativeResizeWindow(JNIEnv* /*env*/, jclass /*clazz*/, jlong window_ref, jint x, jint y, jint width, jint height) {
   const QRect pixels(x, y, width, height);
   shell_bridge::runOnQtThread([window_ref, pixels] {
@@ -136,6 +159,11 @@ bool registerQtViewNatives() {
        reinterpret_cast<void*>(&nativeResizeWindow)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   }};
   QJniEnvironment env;
+  const std::array<JNINativeMethod, 1> retry_methods{{
+      {"retry", "(I)V", reinterpret_cast<void*>(&nativeRetry)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+  }};
+  env.registerNativeMethods("org/qtproject/qt/android/OvtQtRetry", retry_methods.data(),
+                            static_cast<int>(retry_methods.size()));
   const bool ok =
       env.registerNativeMethods("org/qtproject/qt/android/QtView", methods.data(), static_cast<int>(methods.size()));
   if (!ok) {

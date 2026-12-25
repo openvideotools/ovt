@@ -675,7 +675,44 @@ class MainActivity : AppCompatActivity() {
         if (logKeys) {
             Log.i(TAG, "OVT: diag onResume id=$diagId ${OvtQtResume.describe()}")
             dumpQtTreeLater("onResume")
+            scheduleSurfaceRetry()
         }
+    }
+
+    private var surfaceRetryDone = false
+
+    private fun qtHasSurfaceView(): Boolean {
+        fun walk(v: View): Boolean {
+            val n = v.javaClass.simpleName
+            if (n == "QtTextureView" || n == "QtSurface") return true
+            return v is ViewGroup && (0 until v.childCount).any { walk(v.getChildAt(it)) }
+        }
+        return ::qtView.isInitialized && walk(qtView)
+    }
+
+    /**
+     * Issue #1583 diagnostics, not for merge: 5 s after onResume with Qt started and no surface view under Qt's
+     * window, ask Qt to render again (step 1); if there is still none 3 s later, hide and show its windows (step 2).
+     * A tree dump follows each step after 1 s and 3 s. Once per Activity.
+     */
+    private fun scheduleSurfaceRetry() {
+        if (surfaceRetryDone || !::qtView.isInitialized) return
+        qtView.postDelayed({
+            if (isDestroyed || surfaceRetryDone || !qtStarted || qtHasSurfaceView()) return@postDelayed
+            surfaceRetryDone = true
+            Log.i(TAG, "OVT: diag retry step 1: no Qt surface view 5 s after onResume, requestUpdate")
+            org.qtproject.qt.android.OvtQtRetry.retry(1)
+            dumpQtTreeLater("retry1", longArrayOf(1000L, 3000L))
+            qtView.postDelayed({
+                if (isDestroyed || qtHasSurfaceView()) {
+                    Log.i(TAG, "OVT: diag retry step 1 brought the surface view back")
+                    return@postDelayed
+                }
+                Log.i(TAG, "OVT: diag retry step 2: still no Qt surface view, hide and show the windows")
+                org.qtproject.qt.android.OvtQtRetry.retry(2)
+                dumpQtTreeLater("retry2", longArrayOf(1000L, 3000L))
+            }, 3500L)
+        }, 5000L)
     }
 
     /**
@@ -683,9 +720,12 @@ class MainActivity : AppCompatActivity() {
      * TextureView has a surface) a few times after [why], to see if Qt's window ever got the surface view that
      * QtWindow.createSurface adds, and whether it has a surface.
      */
-    private fun dumpQtTreeLater(why: String) {
+    private fun dumpQtTreeLater(
+        why: String,
+        delays: LongArray = longArrayOf(0L, 600L, 2500L, 8000L),
+    ) {
         if (!::qtView.isInitialized) return
-        for (delayMs in longArrayOf(0L, 600L, 2500L, 8000L)) {
+        for (delayMs in delays) {
             qtView.postDelayed({
                 if (isDestroyed) return@postDelayed
                 val sb = StringBuilder()
