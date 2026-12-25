@@ -422,3 +422,31 @@ drag test without a wait fails like 3.3 when that rule is off; on Qt 6.8.3 offsc
 **WI-A.453 status:** AT1 (3.1, 3.1b) passes on the emulator, and so does WI-A.453b AT2 (3.2). WI-A.453 stays not Done
 while 3.3 (to re-run with #1571 and its log) and 3.4 (after #1565) are open, along with Karl's list in the run file
 (folded Fold, Chromebook mouse and Back, AltGr).
+
+## Device run of steps 3.3 and 3.4 (main 1b5336c, after #1571 and #1580)
+
+One debug APK (`assembleFossDebug`, arm64-v8a) of main `1b5336ccfe1f45fb2563febdaac14ae02c51bb47` (#1580 registers the
+Reference Graph panel, #1565), installed with `adb install -r` on the Mac Mini's arm64 emulator (API 36 phone image,
+1080×2400, density 420). Run on 2026-12-25 from `device-run-3.3-3.4.md`, with `a453-a.mp4` (12 frames). Touch went in
+through `adb emu event send`, both slots in every frame, as in the run above. C = (320,1650) on the chart. The gesture
+and fit lines are logged at debug level, so the log was captured with `-s qml:D` (the run file said `qml:I`, which
+catches none of them). Screenshots `emu-3334-*.png`, `emu-3334-qml.log` and the `emu-3334-getevent-*.txt` files are in
+the project files.
+
+| Step | Result | Evidence |
+| --- | --- | --- |
+| 0 | PASS | The native build line names `1b5336c`; the clip opened |
+| 1 layout (#1568) | PASS | The controls wrap onto 3 lines inside the panel, and the chart's right border is inside it (x≈643 of 645). First gesture line: `width=243.0 panel=244.6` (`emu-3334-timeline.png`) |
+| 3.3 slow, 5 cycles (double-tap fit, pinch, 1 s, drag) | PASS, 5 of 5 | Every cycle: pinch `first=0.000 count=12.000` → `first=3.553 count=4.800`; drag `first=3.553` → `first=4.757`, `count` 4.800 and `width` 243.0 unchanged. No range appeared. Bars about 107 px after the drag (`emu-3334-drag-1..5.png`) |
+| 3.3 fast, 5 cycles (drag straight after the pinch) | PASS, 5 of 5 | The drag went down 19 to 34 ms after the pinch's up frame, slot 0 at C−50. It panned the same way every time. No `fit (double-click)` line, and no `… ignored` line, between the pinch start and the drag end; each cycle's own double-tap wrote exactly one `fit` line (`emu-3334-fast-1..5.png`) |
+| 3.4 Reference graph shown | PASS | Row T0, frames 0 to 12 with reference arcs, and "DPB after #5: 3 frames", not "Index in progress…" (`emu-3334-refgraph.png`) |
+| 3.4 two-finger drag scrolls the graph | NOT TESTABLE | The whole 13-frame graph (about 150 px) fits in the 1070 px panel's ±64-frame window, so there is nothing to scroll. A pinch didn't zoom it either; the Reference graph has no zoom (§11.3.11: wheel scrolls), see #1588 (`emu-3334-refgraph-pinch.png`, `emu-3334-refgraph-drag.png`). To re-run with a clip longer than the window: `device-run-3.4-long.md` |
+
+Seen as well: the debug-only native bar still covers the right three bottom tabs (#1567).
+
+The fast variant doesn't show the synthesized double-click on Qt 6.8.3 either (no `… ignored` line). Both #1571 fixes
+were in this build, so this run shows that 3.3 now passes. It doesn't tell which of the two fixes made the difference.
+
+**WI-A.453 status:** AT1 (3.1, 3.1b), WI-A.453b AT2 (3.2) and 3.3 pass on the emulator. WI-A.453 stays not Done while
+the 3.4 scroll check (with a longer clip) is open, along with Karl's list in the run file (folded Fold, Chromebook mouse
+and Back, AltGr).
