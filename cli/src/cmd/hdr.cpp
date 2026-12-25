@@ -38,6 +38,7 @@
 
 #include "app.h"
 #include "cmd/probe.h"  // the §12.1.5 selector
+#include "input_open.h"
 #include "output/csv_writer.h"
 #include "output/fb_json.h"
 #include "output/fb_writer.h"
@@ -383,8 +384,8 @@ ExitCode measure_picture(const ovt_Picture& pic, std::uint64_t d, bool first, Re
   m.struct_size = sizeof(m);
   if (const ovt_status mst = ovt_hdr_measure(&pic, r.threshold_nits, &m); mst != OVT_OK) {
     if (mst == OVT_E_UNSUPPORTED) {
-      // SPEC-ASSUMPTION(#1295): a matrix or sample layout the core does not convert is the §12.2.17 CLI-0012 Error
-      // case (the measurement is the command's whole result), exit 4.
+      // A matrix or sample layout the core does not convert is the §12.2.17 CLI-0012 Error case (the measurement is
+      // the command's whole result), exit 4 (#1295).
       diags.push_back(
           make_diag("Error", "CLI-0012",
                     fmt::format("measure is not available: matrix {} ({}) is not converted", pic.color.matrix,
@@ -748,8 +749,7 @@ bool emit(const HdrArgs& a, const Globals& g, std::FILE* out, const Envelope& en
 // ---------------------------------------------------------------------------------
 
 std::optional<UsageIssue> check_args(const HdrArgs& a, const Globals& g) {
-  // SPEC-ASSUMPTION(#1295): the csv column set is the per-frame measurement table, so csv needs --measure; there is
-  // no --percentile flag (the WI notes mention one, the §12.2.11 table does not).
+  // The csv column set is the per-frame measurement table, so csv needs --measure (§12.2.11, #1295).
   if (g.format == Format::Csv && !a.measure) {
     return usage("CLI-0006", "option --format csv needs --measure");
   }
@@ -783,8 +783,8 @@ void add_hdr_command(Cli& cli, HdrArgs& args) {
 
 std::vector<Diagnostic> compare_declared(std::uint16_t declared_max_cll, std::uint16_t declared_max_fall,
                                          float measured_max_cll, float measured_max_fall) {
-  // SPEC-ASSUMPTION(#1295): HdrReport has no `declared_vs_measured` field, so the comparison is reported as
-  // VQ-HDR-0002 in `conflicts` and in the envelope's diagnostics; the exit code stays 0.
+  // The comparison is reported as VQ-HDR-0002 in `conflicts` and in the envelope's diagnostics; the exit code stays 0
+  // (§12.2.11, #1295).
   std::vector<Diagnostic> out;
   const auto check = [&](std::string_view quantity, std::uint16_t declared, float measured) {
     if (declared == 0) {
@@ -812,7 +812,7 @@ ovt_status open_input(const std::string& path, Opened& in) {
     return st;
   }
   ovt_Container* c = nullptr;
-  st = ovt_container_open(in.file.get(), &c);
+  st = open_container(in.file.get(), &c);
   in.container.reset(c);
   return st;
 }

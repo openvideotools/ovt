@@ -5,6 +5,7 @@
 
 #include <QCoreApplication>
 #include <QElapsedTimer>
+#include <QMetaObject>
 #include <QModelIndex>
 #include <QObject>
 #include <QThread>
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <mutex>
 #include <new>
 #include <utility>
 
@@ -62,6 +64,24 @@ void JobContext::report(std::uint64_t done, std::uint64_t total, const QString& 
   shared_->stage = stage;
 }
 
+// The link from the workers to the model. A worker posts a tick while holding `mutex`; the destructor clears `model`
+// under the same mutex, so no worker touches a destroyed model, and a tick already queued dies with the object. One
+// tick is pending at a time: tick() clears the flag before it reads the phases, so a job that finishes after that
+// posts again.
+struct JobsModel::Wake {
+  std::mutex mutex;
+  JobsModel* model = nullptr;
+  bool pending = false;
+
+  void post() {
+    const std::scoped_lock lock(mutex);
+    if (model != nullptr && !pending) {
+      pending = QMetaObject::invokeMethod(model, "tick", Qt::QueuedConnection);
+      Q_ASSERT_X(pending, "JobsModel::Wake::post", "tick() is not invokable by name");
+    }
+  }
+};
+
 struct JobsModel::Entry {
   quint64 id = 0;
   QString name;
@@ -81,13 +101,18 @@ struct JobsModel::Entry {
 
 JobsModel::JobsModel() : JobsModel(0, nullptr) {}
 
-JobsModel::JobsModel(int threads, QObject* parent) : QAbstractListModel(parent) {
+JobsModel::JobsModel(int threads, QObject* parent) : QAbstractListModel(parent), wake_(std::make_shared<Wake>()) {
+  wake_->model = this;
   pool_.setMaxThreadCount(threads > 0 ? threads : std::clamp(QThread::idealThreadCount(), 2, 16));
   timer_.setInterval(kTickMs);
   QObject::connect(&timer_, &QTimer::timeout, this, &JobsModel::tick);
 }
 
 JobsModel::~JobsModel() {
+  {
+    const std::scoped_lock lock(wake_->mutex);
+    wake_->model = nullptr;  // a worker that finishes from now on (a detached one too) leaves this model alone
+  }
   timer_.stop();
   cancelAll();
   // Bounded: a detached job that ignores cancellation must not hang application exit.
@@ -113,7 +138,7 @@ quint64 JobsModel::enqueue(const QString& name, JobBody body, const QString& own
     shared->status = created;
     shared->phase = kFinished;
   } else {
-    pool_.start([shared, body = std::move(body)]() mutable {
+    pool_.start([shared, body = std::move(body), wake = wake_]() mutable {
       shared->started_ns = now_ns();
       shared->phase = kRunning;
       JobContext ctx(shared->job.get(), shared);
@@ -127,6 +152,9 @@ quint64 JobsModel::enqueue(const QString& name, JobBody body, const QString& own
       }
       shared->status = result;
       shared->phase = kFinished;
+      // The end of a job is reported at once, not at the next 50 ms tick: playback waits on a decode job per frame
+      // (WI-1.470). The tick keeps polling progress.
+      wake->post();
     });
   }
   // The timer idles at 1 s while only finished entries linger (tick()); a new job needs the fast tick at once, or
@@ -267,6 +295,10 @@ bool JobsModel::update_entry(Entry& entry) {
 }
 
 void JobsModel::tick() {
+  {
+    const std::scoped_lock lock(wake_->mutex);
+    wake_->pending = false;  // before the phases are read: a job that ends after this posts again
+  }
   // jobFinished slots may call clearFinished() or cancelOwner(), which erase entries, so they are
   // emitted only after the loop has dropped every reference into entries_.
   std::vector<std::pair<quint64, int>> finished;

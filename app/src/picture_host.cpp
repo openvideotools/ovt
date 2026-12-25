@@ -41,6 +41,7 @@
 #include <system_error>
 #include <utility>
 
+#include "measure/code_histogram.h"    // ovt::render::detail::picture_area, resolve_fit (exported, WI-1.471)
 #include "overlay/overlay_set_impl.h"  // the complete OverlaySet: the host owns built sets until set_overlays()
 #include "ovt/render/overlay_set.h"
 #include "ovt/render/video_surface.h"
@@ -127,26 +128,11 @@ ViewState view_for(const HostState& s, int w, int h) {
   v.pan_x = s.pan_x;
   v.pan_y = s.pan_y;
   if (s.zoom <= 0.0) {
-    double x0 = 0.0;
-    double y0 = 0.0;
-    double pw = 1.0;
-    double ph = 1.0;
-    if (s.frame != nullptr) {
-      const ovt::render::Picture& pic = s.frame->picture;
-      const ovt::fb::Rect& crop = pic.crop;
-      if (s.show_cropped && crop.w() > 0 && crop.h() > 0) {
-        x0 = crop.x();
-        y0 = crop.y();
-        pw = crop.w();
-        ph = crop.h();
-      } else {
-        pw = pic.coded_width;
-        ph = pic.coded_height;
-      }
-    }
-    v.zoom = std::min(static_cast<double>(w) / pw, static_cast<double>(h) / ph);
-    v.pan_x = x0 + (pw / 2.0);
-    v.pan_y = y0 + (ph / 2.0);
+    // The same fit the Histogram panel's visible region uses (WI-1.471): one definition in libovt-render.
+    const ovt::render::detail::SampleRect area =
+        s.frame != nullptr ? ovt::render::detail::picture_area(s.frame->picture, s.show_cropped)
+                           : ovt::render::detail::SampleRect{};
+    v = ovt::render::detail::resolve_fit(v, w, h, area);
   }
   return v;
 }
@@ -908,17 +894,50 @@ void PictureHost::set_overlay_source(QObject* source) {
 }
 
 void PictureHost::set_picture(std::shared_ptr<const PictureFrame> frame) {
-  if (frame == frame_) {
+  if (frame == source_) {
     return;
   }
-  frame_ = std::move(frame);
+  source_ = std::move(frame);
+  frame_ = override_.active() ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
   update();
+}
+
+void PictureHost::set_override(ColorField field, int& slot, int code) {
+  if (slot == code || !color_choice_valid(field, code)) {
+    return;
+  }
+  slot = code;
+  Q_EMIT colorOverrideChanged();
+  apply_override();
+}
+
+void PictureHost::apply_override() {
+  if (source_ == nullptr || (!override_.active() && frame_ == source_)) {
+    return;
+  }
+  // A new view also when the override was cleared: the generation never goes back (§10.2.1).
+  frame_ = with_color_override(source_, override_);
+  Q_EMIT pictureChanged();
+  update();
+}
+
+QVariantMap PictureHost::file_color() const {
+  if (frame_ == nullptr) {
+    return {};
+  }
+  const ovt_ColorDescription& c = owning_frame(*frame_).picture.color;
+  return {{QStringLiteral("primaries"), c.primaries},
+          {QStringLiteral("transfer"), c.transfer},
+          {QStringLiteral("matrix"), c.matrix},
+          {QStringLiteral("fullRange"), c.full_range},
+          {QStringLiteral("hasDolbyVision"), c.has_dolby_vision != 0}};
 }
 
 namespace {
 
 // A deep copy of `src` under a new generation: the planes are copied and the Picture's pointers re-aimed at them.
+// `src` owns its samples (owning_frame()), so the copy carries the file's own colour description.
 std::shared_ptr<const PictureFrame> clone_frame(const PictureFrame& src) {
   auto copy = std::make_shared<PictureFrame>();
   copy->picture = src.picture;
@@ -936,7 +955,7 @@ bool PictureHost::snapshotAsB() {
   if (frame_ == nullptr) {
     return false;
   }
-  set_picture_b(clone_frame(*frame_));
+  set_picture_b(clone_frame(owning_frame(*frame_)));  // slot B keeps the file's own colours
   return true;
 }
 
@@ -958,7 +977,14 @@ void PictureHost::swapAB() {
   if (frame_b_ == nullptr) {
     return;
   }
-  std::swap(frame_, frame_b_);
+  // The new A is another picture: the override goes (C2 of the #1369 ruling), and the old A goes to B with its own
+  // colours. PictureView clears HdrView's fields too.
+  std::swap(source_, frame_b_);
+  if (override_.active()) {
+    override_ = {};
+    Q_EMIT colorOverrideChanged();
+  }
+  frame_ = frame_ != nullptr && frame_->color_overridden ? with_color_override(source_, override_) : source_;
   Q_EMIT pictureChanged();
   Q_EMIT compareChanged();
   update();

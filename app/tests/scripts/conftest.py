@@ -16,12 +16,14 @@ Commands: ``open <path>``, ``click <objectName> [row] | click <objectName> <x> <
 
 from __future__ import annotations
 
+import collections
 import json
 import os
 import shutil
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -136,6 +138,13 @@ def connect_unix(path: str, timeout: float, process: subprocess.Popen | None = N
     raise IpcError(f"cannot connect to {path} within {timeout:.0f} s: {last}")
 
 
+def _drain(process: subprocess.Popen) -> None:
+    """Keep the application's stderr lines (the last few thousand) in ``process.log_lines``."""
+    assert process.stderr is not None
+    for raw in process.stderr:
+        process.log_lines.append(raw.decode(errors="replace").rstrip())  # type: ignore[attr-defined]
+
+
 def launch_studio(
     exe: str, workdir: Path, extra_env: dict[str, str] | None = None
 ) -> tuple[subprocess.Popen, IpcClient]:
@@ -152,6 +161,9 @@ def launch_studio(
     process = subprocess.Popen(
         [exe, "--test-ipc", sock_path], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
     )
+    # Nobody else reads the pipe: a full pipe (about 64 KB of log) would block the application's GUI thread.
+    process.log_lines = collections.deque(maxlen=5000)  # type: ignore[attr-defined]
+    threading.Thread(target=_drain, args=(process,), daemon=True).start()
     try:
         client = IpcClient(connect_unix(sock_path, CONNECT_TIMEOUT_S, process), process)
     except IpcError:
