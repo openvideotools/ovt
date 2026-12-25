@@ -150,14 +150,12 @@ class CoreApi final : public StreamCoreApi {
         if (ovt_container_bytes(container, box->file_span()->offset(), len, &b) == OVT_OK) {
           const std::vector<std::uint8_t> bytes = take(b);
           // size(4) type(4) major(4) minor(4) compatible(4 each)
-          const auto brand = [&](std::size_t at) {
-            return QString::fromLatin1(reinterpret_cast<const char*>(bytes.data() + at),
-                                       4);  // NOLINT(*-reinterpret-cast)
-          };
-          if (bytes.size() >= 16) {
-            out.brands << brand(8);
-            for (std::size_t at = 16; at + 4 <= bytes.size(); at += 4) {
-              out.brands << brand(at);
+          const QByteArray raw(reinterpret_cast<const char*>(bytes.data()),  // NOLINT(*-reinterpret-cast)
+                               static_cast<qsizetype>(bytes.size()));
+          if (raw.size() >= 16) {
+            out.brands << QString::fromLatin1(raw.mid(8, 4));
+            for (qsizetype at = 16; at + 4 <= raw.size(); at += 4) {
+              out.brands << QString::fromLatin1(raw.mid(at, 4));
             }
           }
         }
