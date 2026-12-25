@@ -107,20 +107,23 @@ struct H264Timing {
   bool fixed_frame_rate = false;
 };
 
-Bytes h264_sps(const H264Timing& t, bool vui) {
+Bytes h264_sps(const H264Timing& t, bool vui, bool frame_mbs_only = true) {
   BitWriter w;
-  w.u(8, 0x67);   // nal_ref_idc 3, nal_unit_type 7
-  w.u(8, 77);     // profile_idc Main
-  w.u(8, 0);      // constraint flags
-  w.u(8, 30);     // level_idc
-  w.ue(0);        // seq_parameter_set_id
-  w.ue(0);        // log2_max_frame_num_minus4
-  w.ue(2);        // pic_order_cnt_type: output order = decode order
-  w.ue(1);        // max_num_ref_frames
-  w.flag(false);  // gaps_in_frame_num_value_allowed_flag
-  w.ue(1);        // pic_width_in_mbs_minus1
-  w.ue(1);        // pic_height_in_map_units_minus1
-  w.flag(true);   // frame_mbs_only_flag
+  w.u(8, 0x67);            // nal_ref_idc 3, nal_unit_type 7
+  w.u(8, 77);              // profile_idc Main
+  w.u(8, 0);               // constraint flags
+  w.u(8, 30);              // level_idc
+  w.ue(0);                 // seq_parameter_set_id
+  w.ue(0);                 // log2_max_frame_num_minus4
+  w.ue(2);                 // pic_order_cnt_type: output order = decode order
+  w.ue(1);                 // max_num_ref_frames
+  w.flag(false);           // gaps_in_frame_num_value_allowed_flag
+  w.ue(1);                 // pic_width_in_mbs_minus1
+  w.ue(1);                 // pic_height_in_map_units_minus1
+  w.flag(frame_mbs_only);  // frame_mbs_only_flag
+  if (!frame_mbs_only) {
+    w.flag(false);  // mb_adaptive_frame_field_flag
+  }
   w.flag(true);   // direct_8x8_inference_flag
   w.flag(false);  // frame_cropping_flag
   w.flag(vui);    // vui_parameters_present_flag
@@ -183,6 +186,44 @@ Bytes h264_idr(uint32_t id) {
   Bytes nal = w.nal();
   slice_data(nal);
   return nal;
+}
+
+// One I field of a PAFF pair: the top field is an IDR (idr_pic_id `id`), the bottom field a non-IDR reference I
+// field with the same frame_num, so the two make one complementary reference field pair.
+Bytes h264_field(bool bottom, uint32_t id) {
+  BitWriter w;
+  w.u(8, bottom ? 0x61 : 0x65);  // nal_ref_idc 3, nal_unit_type 1 / 5
+  w.ue(0);                       // first_mb_in_slice
+  w.ue(7);                       // slice_type I
+  w.ue(0);                       // pic_parameter_set_id
+  w.u(4, 0);                     // frame_num
+  w.flag(true);                  // field_pic_flag
+  w.flag(bottom);                // bottom_field_flag
+  if (!bottom) {
+    w.ue(id);       // idr_pic_id
+    w.flag(false);  // no_output_of_prior_pics_flag
+    w.flag(false);  // long_term_reference_flag
+  } else {
+    w.flag(false);  // adaptive_ref_pic_marking_mode_flag
+  }
+  w.se(0);  // slice_qp_delta
+  w.ue(1);  // disable_deblocking_filter_idc
+  w.trailing();
+  Bytes nal = w.nal();
+  slice_data(nal);
+  return nal;
+}
+
+// A PAFF stream without VUI: `pairs` field pairs, each a top IDR field and a bottom I field.
+Bytes h264_paff_stream(uint32_t pairs) {
+  Bytes stream;
+  annexb(stream, h264_sps({}, /*vui=*/false, /*frame_mbs_only=*/false));
+  annexb(stream, h264_pps());
+  for (uint32_t i = 0; i < pairs; ++i) {
+    annexb(stream, h264_field(false, i % 2));
+    annexb(stream, h264_field(true, i % 2));
+  }
+  return stream;
 }
 
 Bytes h264_stream(const H264Timing& t, bool vui = true, uint32_t pictures = 4) {
@@ -488,6 +529,32 @@ TEST_CASE("index timing: a stream without VUI timing keeps 1/1 and SYN-GEN-0104,
     CHECK_FALSE(tb.assumed);
     CHECK(tb.den == 1);
   }
+}
+
+// Reviewer question Q1 on #1549: in the frame-count base a slot is a frame, so a field pair shares one slot and an
+// untimed PAFF stream runs at 25 frames (50 fields) a second, as FFmpeg's raw H.264 reader does.
+TEST_CASE("index timing: an untimed PAFF stream counts field pairs, so it runs at 25 frames a second (#1539)",
+          "[index][timing][fast]") {
+  constexpr uint32_t kPairs = 25;
+  const Bytes index = index_annexb(fb::Codec::H264, h264_paff_stream(kPairs));
+  const fb::StreamIndex& si = root(index);
+  CHECK(codes(si) == std::vector<std::string>{"SYN-GEN-0104"});
+  CHECK(ovt::model::has_frame_count_base(si));
+  REQUIRE(si.frames()->size() == 2 * kPairs);
+  REQUIRE(si.display_order()->size() == kPairs);  // one display slot per pair (§6.2.5)
+  for (uint32_t i = 0; i < si.frames()->size(); ++i) {
+    const fb::FrameInfo& f = *si.frames()->Get(i);
+    INFO("decode_index " << i);
+    CHECK(f.structure() == (i % 2 == 0 ? fb::PictureStructure::TopField : fb::PictureStructure::BottomField));
+    CHECK(f.timebase_num() == 1);
+    CHECK(f.timebase_den() == 1);
+    CHECK(f.pts() == int64_t{i / 2});  // both fields of a pair carry the pair's slot
+  }
+  // At the assumed rate the last pair starts (kPairs - 1) / 25 s after the first: 25 pairs, not 25 fields, a second.
+  const fb::FrameInfo& last = *si.frames()->Get(2 * kPairs - 1);
+  const ovt::model::TimeBase tb = ovt::model::effective_time_base(true, last.timebase_num(), last.timebase_den());
+  CHECK(static_cast<double>(last.pts()) * static_cast<double>(tb.num) / static_cast<double>(tb.den) ==
+        static_cast<double>(kPairs - 1) / 25.0);
 }
 
 // (c) of the #1539 ruling.

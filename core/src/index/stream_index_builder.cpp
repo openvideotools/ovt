@@ -20,6 +20,7 @@
 #include <utility>
 
 #include "index/builder_internal.h"
+#include "ovt/cxx/model/frame_rate.hpp"
 
 namespace ovt::index {
 
@@ -27,8 +28,8 @@ namespace {
 
 using syntax::Severity;
 
-constexpr std::string_view kDiagNoUnits = "SYN-GEN-0101";   // Error, §7.4.7
-constexpr std::string_view kDiagNoTiming = "SYN-GEN-0104";  // Info, chapter 6 §6.2.6
+constexpr std::string_view kDiagNoUnits = "SYN-GEN-0101";  // Error, §7.4.7
+// SYN-GEN-0104 (Info, chapter 6 §6.2.6) is ovt::model::kFrameCountBaseCode, shared with its consumers (#1539).
 // SPEC-ASSUMPTION(#1539): §7.9 has no rows yet for the two codes below (reviewer ruling on #1539, points 1 and 3).
 constexpr std::string_view kDiagImplausibleTiming = "SYN-GEN-0106";  // Warning, chapter 6 §6.2.6
 constexpr std::string_view kDiagNominalRate = "SYN-H264-0108";       // Info, chapter 6 §6.2.6
@@ -376,8 +377,8 @@ flatbuffers::DetachedBuffer StreamIndexBuilder::Impl::serialise(std::span<const 
                                   BitSpan{0, 0}});
   }
   if (untimed && !core.timing) {
-    diagnostics.push_back(DiagRec{Severity::Info, std::string(kDiagNoTiming),
-                                  "no timing information; frame-count time base", BitSpan{0, 0}});
+    diagnostics.push_back(DiagRec{Severity::Info, std::string(model::kFrameCountBaseCode),
+                                  std::string(model::kFrameCountBaseMessage), BitSpan{0, 0}});
     if (core.implausible_timing) {
       diagnostics.push_back(
           DiagRec{Severity::Warning, std::string(kDiagImplausibleTiming),
