@@ -18,6 +18,12 @@
 //    write_aom_inspect_json in decode order, with the writers' own defaults (WI-2.521b).
 //  - --validate appends the §6.9 violations to each record's diagnostics[] (exit 5 on an Error); with a stored input
 //    instead of a stream nothing is decoded.
+//  - --verify-with <id> (WI-2.521d, #1289): a second analysis handle on plugin <id> (not loaded or another codec:
+//    CLI-0008, exit 6) and an ovt_verify_* handle over both. Frames are then driven through ovt_analysis_frame, not
+//    ovt_analysis_range (the range callback may not call back into the handle): ovt_verify_frame runs before the
+//    frame's record is fetched (a grid-cache hit), its VerifyFrame.diagnostics (VER-0001..0004) are appended to the
+//    emitted record's diagnostics[], and the run exits 8 when any frame mismatched. The VerifyReport itself is
+//    `ovt verify`'s output (WI-4.543), not this command's.
 // SPEC-ASSUMPTION(#1401): the stored inputs, the flags they exclude, aom-inspect on non-AV1 input, where violations
 // go for yuview/aom-inspect/text and the Info lines CLI-0013/CLI-0014 (ruling 7999777031).
 
@@ -85,6 +91,9 @@ struct StreamClose {
 };
 struct AnalysisClose {
   void operator()(ovt_Analysis* a) const noexcept { ovt_analysis_close(a); }
+};
+struct VerifyClose {
+  void operator()(ovt_Verify* v) const noexcept { ovt_verify_close(v); }
 };
 struct JobFree {
   void operator()(ovt_Job* j) const noexcept {
@@ -173,9 +182,12 @@ struct Filter {
   bool no_mvs = false;
   bool no_symbols = false;
   bool no_ext = false;
+  // Verify mode (WI-2.521d): the verify handle decodes the reconstruction, so the record read afterwards is a
+  // grid-cache hit that still lists those planes; the CLI asked for no plane stage (--planes is WI-2.521c).
+  bool no_planes = false;
 
   [[nodiscard]] bool active() const noexcept {
-    return !drop_grid.empty() || no_blocks || no_mvs || no_symbols || no_ext;
+    return !drop_grid.empty() || no_blocks || no_mvs || no_symbols || no_ext || no_planes;
   }
 };
 
@@ -233,6 +245,9 @@ Bytes shape_record(std::span<const std::uint8_t> fa, const Filter& f, bool size_
   if (f.no_symbols) {
     t->symbols.clear();
     t->symbol_names.clear();
+  }
+  if (f.no_planes) {
+    t->planes.clear();
   }
   if (f.no_ext) {
     for (const auto& b : t->blocks) {
@@ -366,6 +381,7 @@ std::optional<UsageIssue> make_plan(const AnalyzeArgs& a, const Globals& g, Plan
   p.filter.no_mvs = a.no_mvs;
   p.filter.no_symbols = a.no_symbols;
   p.filter.no_ext = a.no_ext;
+  p.filter.no_planes = !a.verify_with.empty();
   return std::nullopt;
 }
 
@@ -734,6 +750,28 @@ std::string failure_text(const std::exception_ptr& e) {
   }
 }
 
+// One delivered record of decode index `d`: validated when --validate is on, shaped with the --validate findings and
+// the `extra` (VER-*) diagnostics appended, then written now or held for an earlier --order position.
+void deliver(Run& r, std::int32_t d, std::span<const std::uint8_t> raw, DiagnosticTs extra) {
+  DiagnosticTs found;
+  if (r.violations != nullptr) {
+    Validation v = validate_record(raw, r.expected_hash);
+    if (v.status != OVT_OK) {
+      throw std::runtime_error(fmt::format("--validate of decode index {}: {}", d, ovt_status_string(v.status)));
+    }
+    r.violations->note(v);
+    found = std::move(v.found);
+  }
+  std::ranges::move(extra, std::back_inserter(found));
+  Bytes rec = shape_record(raw, r.plan->filter, r.sink->size_prefixed(), std::move(found));
+  if (r.next < r.sel->emit.size() && r.sel->emit[r.next] == d) {
+    emit(r, d, rec);
+    flush_held(r);
+  } else {
+    r.held.emplace(d, std::move(rec));
+  }
+}
+
 int on_frame(const ovt_Buffer* fa, void* user) noexcept {
   auto& r = *static_cast<Run*>(user);
   try {
@@ -744,23 +782,7 @@ int on_frame(const ovt_Buffer* fa, void* user) noexcept {
     if (static_cast<std::size_t>(d) >= r.wanted.size() || !r.wanted[static_cast<std::size_t>(d)]) {
       return 0;  // decoded on the way from the RAP, not emitted (§12.2.8)
     }
-    const std::span<const std::uint8_t> raw(fa->data, fa->size);
-    DiagnosticTs found;
-    if (r.violations != nullptr) {
-      Validation v = validate_record(raw, r.expected_hash);
-      if (v.status != OVT_OK) {
-        throw std::runtime_error(fmt::format("--validate of decode index {}: {}", d, ovt_status_string(v.status)));
-      }
-      r.violations->note(v);
-      found = std::move(v.found);
-    }
-    Bytes rec = shape_record(raw, r.plan->filter, r.sink->size_prefixed(), std::move(found));
-    if (r.next < r.sel->emit.size() && r.sel->emit[r.next] == d) {
-      emit(r, d, rec);
-      flush_held(r);
-    } else {
-      r.held.emplace(d, std::move(rec));
-    }
+    deliver(r, d, std::span<const std::uint8_t>(fa->data, fa->size), {});
     return r.sink->broken() ? 1 : 0;
   } catch (...) {
     r.failure = std::current_exception();  // noexcept; the message is read after ovt_analysis_range returns
@@ -771,10 +793,11 @@ int on_frame(const ovt_Buffer* fa, void* user) noexcept {
 struct LoopResult {
   ExitCode code = ExitCode::Ok;
   std::vector<Diagnostic> diagnostics;
+  bool mismatch = false;  // --verify-with: some VerifyFrame.ok was false (exit 8, §12.2.8)
 };
 
-LoopResult analyse(ovt_Analysis* an, ovt_Job* job, const Plan& plan, const Selection& sel, Sink& sink,
-                   const std::uint8_t* expected_hash, Violations& violations) {
+Run start_run(const Plan& plan, const Selection& sel, Sink& sink, const std::uint8_t* expected_hash,
+              Violations& violations) {
   Run r;
   r.plan = &plan;
   r.sel = &sel;
@@ -785,6 +808,83 @@ LoopResult analyse(ovt_Analysis* an, ovt_Job* job, const Plan& plan, const Selec
   for (const std::int32_t d : sel.emit) {
     r.wanted[static_cast<std::size_t>(d)] = true;
   }
+  return r;
+}
+
+// The one-frame VerifyReport of ovt_verify_frame(): the frame's VER-* Diagnostics and whether it matched.
+struct Verdict {
+  DiagnosticTs diagnostics;
+  bool ok = true;
+};
+
+Verdict read_verdict(const ovt_Buffer& report) {
+  Verdict v;
+  flatbuffers::Verifier verifier(report.data, report.size);
+  if (report.data == nullptr || !verifier.VerifyBuffer<fb::VerifyReport>(nullptr)) {
+    return v;
+  }
+  const auto* frames = flatbuffers::GetRoot<fb::VerifyReport>(report.data)->frames();
+  if (frames == nullptr || frames->empty()) {
+    return v;
+  }
+  const fb::VerifyFrame* frame = frames->Get(0);
+  v.ok = frame->ok();
+  if (frame->diagnostics() != nullptr) {
+    for (const fb::Diagnostic* d : *frame->diagnostics()) {
+      v.diagnostics.emplace_back(d->UnPack());
+    }
+  }
+  return v;
+}
+
+// --verify-with (WI-2.521d): the selected frames in ascending decode order (GOP-local on both handles), each verified
+// before its record is fetched; the §12.2.8 streaming and --order rules are those of analyse().
+LoopResult analyse_verified(ovt_Analysis* an, ovt_Verify* verify, ovt_Job* job, const Plan& plan, const Selection& sel,
+                            Sink& sink, const std::uint8_t* expected_hash, Violations& violations) {
+  Run r = start_run(plan, sel, sink, expected_hash, violations);
+  LoopResult out;
+  std::vector<std::int32_t> order = sel.emit;
+  std::ranges::sort(order);
+  const auto unique_end = std::ranges::unique(order);
+  order.erase(unique_end.begin(), unique_end.end());
+  for (const std::int32_t d : order) {
+    BufferFree report;
+    ovt_status st = ovt_verify_frame(verify, d, job, &report.b);
+    Verdict verdict;
+    BufferFree fa;
+    if (st == OVT_OK) {
+      verdict = read_verdict(report.b);
+      st = ovt_analysis_frame(an, d, 0U, job, &fa.b);
+    }
+    if (st != OVT_OK) {
+      drain_held(r);
+      out.code = from_status(st);
+      if (auto diag = last_error()) {
+        out.diagnostics.push_back(std::move(*diag));
+      }
+      return out;
+    }
+    out.mismatch = out.mismatch || !verdict.ok;
+    try {
+      deliver(r, d, std::span<const std::uint8_t>(fa.b.data, fa.b.size), std::move(verdict.diagnostics));
+    } catch (const std::exception& e) {  // a --validate failure of this record
+      drain_held(r);
+      log_message(OVT_LOG_ERROR, "cli", fmt::format("ovt analyze: {}", e.what()));
+      out.code = ExitCode::Error;
+      return out;
+    }
+    if (sink.broken()) {
+      out.code = ExitCode::Io;
+      return out;
+    }
+  }
+  flush_held(r);
+  return out;
+}
+
+LoopResult analyse(ovt_Analysis* an, ovt_Job* job, const Plan& plan, const Selection& sel, Sink& sink,
+                   const std::uint8_t* expected_hash, Violations& violations) {
+  Run r = start_run(plan, sel, sink, expected_hash, violations);
   LoopResult out;
   for (const auto& [first, last] : runs_of(sel.emit, sel)) {
     r.cur = first;
@@ -1056,6 +1156,87 @@ void add_analyze_command(Cli& cli, AnalyzeArgs& args) {
                  {"display_index", "poc"});
   a.add_flag("--validate", args.validate,
              "Check every record against the chapter 06 rules; also on a stored .fa/.fa.zst/fb file or cache entry");
+  a.add_option("--verify-with", args.verify_with,
+               "Decode every emitted frame again with this plugin and compare (verify mode; exit 8 on a mismatch)");
+}
+
+// --verify-with (WI-2.521d): the oracle ovt_Analysis on the named plugin and the ovt_Verify handle over both.
+struct VerifyHandles {
+  std::unique_ptr<ovt_Analysis, AnalysisClose> oracle;  // closed after the verify handle (declared first)
+  std::unique_ptr<ovt_Verify, VerifyClose> verify;
+};
+
+// Opens both handles, or fills `o` with the exit code and diagnostic of the failure and answers false. An oracle
+// that is not installed, or is installed for another codec, is the §12.1.3 CLI-0008 plugin-unavailable exit (6).
+bool open_verify(const std::string& plugin, ovt_Stream* stream, ovt_Analysis* primary, VerifyHandles& vh,
+                 AnalyzeOutcome& o) {
+  if (auto missing = check_plugin(plugin)) {
+    o.code = ExitCode::Plugin;
+    o.diagnostics.push_back(std::move(*missing));
+    return false;
+  }
+  ovt_Analysis* raw_oracle = nullptr;
+  const ovt_status vst = ovt_analysis_open(stream, plugin.c_str(), &raw_oracle);
+  vh.oracle.reset(raw_oracle);
+  if (vst != OVT_OK) {
+    // A loaded plugin of another codec is OVT_E_INVALID_ARG: the §12.1.3 plugin-unavailable exit as well.
+    o.code = vst == OVT_E_INVALID_ARG ? ExitCode::Plugin : from_status(vst);
+    o.diagnostics.push_back(
+        last_error().value_or(make_diag("Error", "CLI-0008",
+                                        fmt::format("plugin '{}' not found; installed: {}", plugin,
+                                                    std::string(ovt_status_string(vst)) + " for the stream's codec"))));
+    return false;
+  }
+  ovt_Verify* raw_verify = nullptr;
+  const ovt_status hst = ovt_verify_open(primary, vh.oracle.get(), nullptr, &raw_verify);
+  vh.verify.reset(raw_verify);
+  if (hst != OVT_OK) {
+    o.code = from_status(hst);
+    o.diagnostics.push_back(last_error().value_or(
+        make_diag("Error", "CLI-0008",
+                  fmt::format("plugin '{}': verify handle not opened: {}", plugin, ovt_status_string(hst)))));
+    return false;
+  }
+  return true;
+}
+
+// Opens the analysis handle on --plugin (or the codec's default), or fills `o` with the failure and answers null.
+std::unique_ptr<ovt_Analysis, AnalysisClose> open_primary(const std::string& plugin, ovt_Stream* stream,
+                                                          AnalyzeOutcome& o) {
+  if (!plugin.empty()) {
+    if (auto missing = check_plugin(plugin)) {
+      o.code = ExitCode::Plugin;
+      o.diagnostics.push_back(std::move(*missing));
+      return nullptr;
+    }
+  }
+  ovt_Analysis* raw = nullptr;
+  const ovt_status ost = ovt_analysis_open(stream, plugin.empty() ? nullptr : plugin.c_str(), &raw);
+  std::unique_ptr<ovt_Analysis, AnalysisClose> an(raw);
+  if (ost != OVT_OK) {
+    o.code = ost == OVT_E_INVALID_ARG ? ExitCode::Plugin : from_status(ost);
+    if (auto d = last_error()) {
+      o.diagnostics.push_back(std::move(*d));
+    } else {
+      o.diagnostics.push_back(
+          make_diag("Error", "DEC-PLUGIN-0001",
+                    fmt::format("no analysis plugin for the stream's codec: {}", ovt_status_string(ost))));
+    }
+    return nullptr;
+  }
+  return an;
+}
+
+// The run's exit code once the records are written: a verify mismatch (8) or a --validate Error (5) on an
+// otherwise successful run (§12.2.8: the records are still written in both cases).
+ExitCode final_code(const LoopResult& res, const Violations& viol) {
+  if (res.code != ExitCode::Ok) {
+    return res.code;
+  }
+  if (res.mismatch) {
+    return ExitCode::Mismatch;
+  }
+  return viol.error ? ExitCode::Corrupt : ExitCode::Ok;
 }
 
 AnalyzeOutcome run_analyze(const AnalyzeArgs& args, const Globals& g, std::FILE* out) {
@@ -1089,25 +1270,14 @@ AnalyzeOutcome run_analyze(const AnalyzeArgs& args, const Globals& g, std::FILE*
 
   apply_plugin_search_path(g);
   static_cast<void>(ovt_plugins_scan());
-  if (!args.plugin.empty()) {
-    if (auto missing = check_plugin(args.plugin)) {
-      o.code = ExitCode::Plugin;
-      o.diagnostics.push_back(std::move(*missing));
-      return o;
-    }
+  const std::unique_ptr<ovt_Analysis, AnalysisClose> an = open_primary(args.plugin, in.stream.get(), o);
+  if (an == nullptr) {
+    return o;
   }
-  ovt_Analysis* raw = nullptr;
-  const ovt_status ost = ovt_analysis_open(in.stream.get(), args.plugin.empty() ? nullptr : args.plugin.c_str(), &raw);
-  const std::unique_ptr<ovt_Analysis, AnalysisClose> an(raw);
-  if (ost != OVT_OK) {
-    o.code = ost == OVT_E_INVALID_ARG ? ExitCode::Plugin : from_status(ost);
-    if (auto d = last_error()) {
-      o.diagnostics.push_back(std::move(*d));
-    } else {
-      o.diagnostics.push_back(
-          make_diag("Error", "DEC-PLUGIN-0001",
-                    fmt::format("no analysis plugin for the stream's codec: {}", ovt_status_string(ost))));
-    }
+
+  // --verify-with (WI-2.521d): the oracle handle on the named plugin and the verify handle over both.
+  VerifyHandles vh;
+  if (!args.verify_with.empty() && !open_verify(args.verify_with, in.stream.get(), an.get(), vh, o)) {
     return o;
   }
 
@@ -1122,11 +1292,10 @@ AnalyzeOutcome run_analyze(const AnalyzeArgs& args, const Globals& g, std::FILE*
   Violations viol;
   viol.report = !carries_diagnostics(g.format);
   const auto drive = [&](Sink& sink) {
-    LoopResult res = analyse(an.get(), in.job.get(), plan, sel, sink, hash, viol);
+    LoopResult res = vh.verify ? analyse_verified(an.get(), vh.verify.get(), in.job.get(), plan, sel, sink, hash, viol)
+                               : analyse(an.get(), in.job.get(), plan, sel, sink, hash, viol);
     std::ranges::move(viol.run, std::back_inserter(res.diagnostics));
-    if (res.code == ExitCode::Ok && viol.error) {
-      res.code = ExitCode::Corrupt;  // §12.2.8 --validate: records are still written
-    }
+    res.code = final_code(res, viol);
     return res;
   };
   const LoopResult res = write_output(g, out, env, plan, idx, static_cast<std::uint32_t>(sel.emit.size()), drive, o);
