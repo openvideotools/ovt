@@ -9,23 +9,24 @@
 
 #include <flatbuffers/flatbuffers.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 
+#include "ovt/cxx/model/verifier_options.hpp"
+
 namespace ovt::cache {
 
-// A 4K HEVC block tree exceeds the FlatBuffers default max_tables (WI-0.094 notes).
-inline flatbuffers::Verifier::Options verifier_options() {
-  flatbuffers::Verifier::Options opts;
-  opts.max_depth = 64;
-  opts.max_tables = 10'000'000;
-  return opts;
+// SPEC-ASSUMPTION(#1605): the WI-0.094 limits, with max_tables growing with @p size above 10 000 000
+// (ovt/cxx/model/verifier_options.hpp).
+inline flatbuffers::Verifier::Options verifier_options(std::size_t size) noexcept {
+  return ovt::model::verifier_options(size);
 }
 
 /// The root of a plain (not size-prefixed) buffer with @p identifier, or nullptr when it does not verify.
 template <class T>
 const T* verify_root(std::span<const std::uint8_t> buf, const char* identifier) {
-  const auto opts = verifier_options();
+  const auto opts = verifier_options(buf.size());
   flatbuffers::Verifier verifier(buf.data(), buf.size(), opts);
   if (!verifier.VerifyBuffer<T>(identifier)) {
     return nullptr;
@@ -36,7 +37,7 @@ const T* verify_root(std::span<const std::uint8_t> buf, const char* identifier) 
 /// The root of a size-prefixed buffer with @p identifier, or nullptr when it does not verify.
 template <class T>
 const T* verify_size_prefixed(std::span<const std::uint8_t> buf, const char* identifier) {
-  const auto opts = verifier_options();
+  const auto opts = verifier_options(buf.size());
   flatbuffers::Verifier verifier(buf.data(), buf.size(), opts);
   if (!verifier.VerifySizePrefixedBuffer<T>(identifier)) {
     return nullptr;

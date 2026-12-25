@@ -7,6 +7,8 @@
 // equivalent 60-frame-GOP index in memory (frame sizes, pts in the track time base) and checks the status line
 // against an independent computation, exact to one tick.
 
+#include <flatbuffers/flatbuffers.h>
+
 #include <catch2/catch_test_macros.hpp>
 
 #include <QSignalSpy>
@@ -39,6 +41,41 @@ TEST_CASE("StreamIndexHandle verifies the bytes", "[fast][gui][timeline][adapter
   truncated.resize(truncated.size() / 2);
   CHECK(StreamIndexHandle::adopt(truncated) == nullptr);
   CHECK(StreamIndexHandle::adopt(build_index(gop60(4, 1), 1, 60)) != nullptr);
+}
+
+// #1605: a long file's index has more tables than the FlatBuffers default verifier allows (1 000 000; every unit keeps
+// its parsed header). Studio refused a 10-minute 1080p HEVC file with "the StreamIndex does not verify".
+TEST_CASE("StreamIndexHandle opens an index of more than a million tables", "[fast][gui][timeline][adapter]") {
+  flatbuffers::FlatBufferBuilder fbb;
+  const auto name = fbb.CreateSharedString("entry_point_offset_minus1");
+  std::vector<flatbuffers::Offset<ovt::fb::Unit>> units;
+  std::vector<flatbuffers::Offset<ovt::fb::SyntaxNode>> kids(59);
+  for (std::uint32_t u = 0; u < 20'000; ++u) {  // 20 000 units x 61 tables
+    for (auto& kid : kids) {
+      ovt::fb::SyntaxNodeBuilder node(fbb);
+      node.add_name(name);
+      kid = node.Finish();
+    }
+    const auto kids_vec = fbb.CreateVector(kids);
+    ovt::fb::SyntaxNodeBuilder root(fbb);
+    root.add_name(name);
+    root.add_children(kids_vec);
+    const auto header = root.Finish();
+    ovt::fb::UnitBuilder unit(fbb);
+    unit.add_index(u);
+    unit.add_header(header);
+    units.push_back(unit.Finish());
+  }
+  const auto units_vec = fbb.CreateVector(units);
+  ovt::fb::StreamIndexBuilder idx(fbb);
+  idx.add_codec(ovt::fb::Codec::H265);
+  idx.add_schema_version(1);
+  idx.add_units(units_vec);
+  fbb.Finish(idx.Finish());
+  const auto bytes = fbb.GetBufferSpan();
+  const auto handle = StreamIndexHandle::adopt({bytes.begin(), bytes.end()});
+  REQUIRE(handle != nullptr);
+  CHECK(handle->index().units()->size() == 20'000);
 }
 
 TEST_CASE("the adapter answers the five SelectionIndex lookups from a StreamIndex", "[fast][gui][timeline][adapter]") {
