@@ -1,0 +1,88 @@
+// SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package org.openvideotools.studio
+
+import android.content.Context
+import android.content.Intent
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import org.junit.After
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.qtproject.qt.android.OvtQtResume
+
+/**
+ * Issue #1650: every recreation of MainActivity reaches a ready QML root. Qt 6.8.3 suspends its event loop at onStop
+ * and only deleteLater's the old Qt window at onDestroy; a window still visible then was exposed again when the new
+ * Activity made Qt active, and its render thread waited for ever for a surface its detached QtWindow never got
+ * (blank app), or Qt aborted with "Failed to initialize graphics backend for OpenGL". MainActivity now hides the
+ * window before Qt suspends. On main the emulator stalled within the first two of 20 back-to-back recreations.
+ * Runs in the CI emulator job (tools/android/instrumented_classes.txt); `ovt.recreations` sets the count (default 10).
+ */
+@RunWith(AndroidJUnit4::class)
+class RecreationTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+    private val context: Context = instrumentation.targetContext
+    private val recreations =
+        InstrumentationRegistry.getArguments().getString("ovt.recreations")?.toInt() ?: RECREATIONS
+
+    @After
+    fun finishTheLast() = onMain { resumedActivity()?.finish() ?: Unit }
+
+    @Test
+    fun everyRecreationReachesAReadyQmlRoot() {
+        context.startActivity(
+            Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK),
+        )
+        waitForReady("the first MainActivity") { true }
+        repeat(recreations) { n ->
+            val before = onMain { System.identityHashCode(resumedActivity()) }
+            onMain { resumedActivity()!!.recreate() }
+            waitForReady("recreation ${n + 1} of $recreations") { System.identityHashCode(it) != before }
+            Log.i(TAG, "OVT: recreation ${n + 1} of $recreations ready")
+        }
+    }
+
+    private fun waitForReady(
+        what: String,
+        which: (MainActivity) -> Boolean,
+    ) {
+        val deadline = System.nanoTime() + READY_TIMEOUT_MS * 1_000_000L
+        while (!onMain { resumedActivity()?.let { which(it) && it.isShellReady && it.qtStarted } ?: false }) {
+            if (System.nanoTime() >= deadline) {
+                val state =
+                    onMain {
+                        resumedActivity()?.let { "qtStarted=${it.qtStarted} shellReady=${it.isShellReady}" } ?: "none resumed"
+                    }
+                Log.e(TAG, "OVT: recreation stalled: $what, $state ${OvtQtResume.describe()}")
+                error("timed out waiting until $what has a ready QML root ($state)")
+            }
+            Thread.sleep(20L)
+        }
+    }
+
+    private fun resumedActivity(): MainActivity? =
+        ActivityLifecycleMonitorRegistry
+            .getInstance()
+            .getActivitiesInStage(Stage.RESUMED)
+            .filterIsInstance<MainActivity>()
+            .firstOrNull()
+
+    // The lifecycle monitor may only be queried on the main thread.
+    private fun <T> onMain(block: () -> T): T {
+        var result: Result<T>? = null
+        instrumentation.runOnMainSync { result = runCatching(block) }
+        return result!!.getOrThrow()
+    }
+
+    private companion object {
+        const val TAG = "OVT"
+        const val RECREATIONS = 10
+        const val READY_TIMEOUT_MS = 60_000L // the first QML load on a cold emulator
+    }
+}

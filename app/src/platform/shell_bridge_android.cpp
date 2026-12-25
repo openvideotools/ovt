@@ -13,11 +13,15 @@
 #include <QJniEnvironment>
 #include <QJniObject>
 #include <QMetaType>
+#include <QPointer>
+#include <QSemaphore>
 #include <QString>
 #include <QVariant>
+#include <QWindow>
 #include <QtGlobal>
 
 #include <array>
+#include <memory>
 
 #include "platform/shell_bridge.h"
 #include "platform/shell_bridge_android.h"
@@ -85,14 +89,41 @@ void nativeRead(JNIEnv* /*env*/, jclass /*clazz*/, jstring name, jobject reader)
   });
 }
 
+// Issue #1650: hides the Qt Quick window of an Activity that is going away, on the Qt thread, and waits up to
+// timeout_ms for it. Qt suspends its event loop at onStop and the window is only deleteLater'd at onDestroy, so a
+// window still visible then is exposed again when the next Activity makes Qt active, and its render thread waits
+// for a surface that its detached QtWindow never gets (QAndroidPlatformOpenGLWindow::eglSurface waits without a
+// timeout): a blank app or "Failed to initialize graphics backend". A hidden window is not exposed again.
+jboolean nativeHideWindow(JNIEnv* /*env*/, jclass /*clazz*/, jlong window_ref, jint timeout_ms) {
+  auto* window = reinterpret_cast<QWindow*>(window_ref);  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+  if (window == nullptr) {
+    return JNI_FALSE;
+  }
+  if (shell_bridge::onGuiThread()) {
+    window->hide();
+    return JNI_TRUE;
+  }
+  auto done = std::make_shared<QSemaphore>();
+  const QPointer<QWindow> guarded(window);  // alive now: the caller's view still holds it
+  shell_bridge::runOnQtThread([guarded, done] {
+    if (!guarded.isNull()) {
+      guarded->hide();
+    }
+    done->release();
+  });
+  return done->tryAcquire(1, timeout_ms) ? JNI_TRUE : JNI_FALSE;
+}
+
 }  // namespace
 
 bool registerShellBridgeNatives() {
-  const std::array<JNINativeMethod, 2> methods{{
+  const std::array<JNINativeMethod, 3> methods{{
       {"write", "(Ljava/lang/String;Ljava/lang/Object;)V",
        reinterpret_cast<void*>(&nativeWrite)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
       {"read", "(Ljava/lang/String;Lorg/openvideotools/studio/ShellValueReader;)V",
        reinterpret_cast<void*>(&nativeRead)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
+      {"hideWindow", "(JI)Z",
+       reinterpret_cast<void*>(&nativeHideWindow)},  // NOLINT(cppcoreguidelines-pro-type-reinterpret-cast)
   }};
   QJniEnvironment env;
   const bool ok = env.registerNativeMethods("org/openvideotools/studio/ShellBridgeNative", methods.data(),

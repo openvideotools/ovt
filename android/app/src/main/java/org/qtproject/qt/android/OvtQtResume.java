@@ -155,6 +155,14 @@ public final class OvtQtResume {
      */
     public static volatile int releaseSteps = RELEASE_ALL;
 
+    /**
+     * The QWindow pointer of the Qt Quick window that {@code qtView} (a QtQuickView) shows, or 0 while it has none
+     * (issue #1650). A View in the signature, as in {@link #releaseDestroyed}: QtView is package-private.
+     */
+    public static long windowReferenceOf(android.view.View qtView) {
+        return qtView instanceof QtView ? ((QtView)qtView).windowReference() : 0L;
+    }
+
     /** Whether {@code callback} is the Application lifecycle callback a QtEmbeddedDelegate registers (#1646). */
     public static boolean isQtDelegateCallback(Object callback) {
         if (callback == null)

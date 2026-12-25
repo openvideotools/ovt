@@ -147,6 +147,9 @@ class MainActivity : AppCompatActivity() {
     /** True only inside a finishing onDestroy (issue #614). */
     private var keepQtAlive = false
 
+    /** True once [hideQtWindowWhenGoingAway] has hidden the Qt window (issue #1650). */
+    private var qtWindowHidden = false
+
     /**
      * The root's properties, written and read on the Qt thread (#1255): never QtQuickView.setProperty/getProperty,
      * which run the root's QML handlers on the calling (UI) thread.
@@ -674,6 +677,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         if (resumedInstance?.get() === this) resumedInstance = null
         dropQtStartupWhenGoingAway("pausing")
+        hideQtWindowWhenGoingAway("pausing")
         if (logKeys) Log.i(TAG, "OVT: diag onPause id=$diagId finishing=$isFinishing ${OvtQtResume.describe()}")
         super.onPause()
     }
@@ -691,6 +695,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         dropQtStartupWhenGoingAway("stopping")
+        hideQtWindowWhenGoingAway("stopping")
         if (logKeys) Log.i(TAG, "OVT: diag onStop id=$diagId ${OvtQtResume.describe()}")
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             headroomDisplay?.unregisterHdrSdrRatioChangedListener(headroomListener)
@@ -872,6 +877,23 @@ class MainActivity : AppCompatActivity() {
         super.finish()
     }
 
+    /**
+     * Issue #1650: hides this Activity's Qt window before Qt suspends (Qt's onActivityStopped, inside super.onStop())
+     * when the Activity is being finished or recreated. Qt only deleteLater's the window at onDestroy, while its event
+     * loop is stopped; a window still visible then is exposed again when the next Activity makes Qt active, and its
+     * render thread waits for ever for a surface that its detached QtWindow never gets: a blank app, or Qt's "Failed to
+     * initialize graphics backend for OpenGL" abort. Called from onPause and onStop (an Activity paused earlier and
+     * finished later gets no second onPause); the wait is bounded, so a busy Qt thread cannot hold up the lifecycle.
+     */
+    private fun hideQtWindowWhenGoingAway(phase: String) {
+        if (qtWindowHidden || !::qtView.isInitialized || !(isFinishing || isChangingConfigurations)) return
+        val window = OvtQtResume.windowReferenceOf(qtView)
+        if (window == 0L) return
+        qtWindowHidden = true
+        val hidden = ShellBridgeNative.hideWindow(window, HIDE_TIMEOUT_MS)
+        Log.i(TAG, "OVT: $phase and going away, Qt window hidden=$hidden finishing=$isFinishing")
+    }
+
     // The handles outlive a recreation; they are closed only when the Activity really finishes (§11.5.7: jobs are
     // cancelled on onDestroy with isFinishing).
     override fun onDestroy() {
@@ -948,6 +970,9 @@ class MainActivity : AppCompatActivity() {
          */
         @Volatile
         var afterQtViewCreatedForTest: ((MainActivity) -> Unit)? = null
+
+        /** Longest wait for Qt to hide the window of an Activity that is going away (#1650). */
+        const val HIDE_TIMEOUT_MS = 500
 
         /** Longest wait of a deferred [finish] for Qt's start-up action. */
         const val FINISH_DEFER_MS = 2_000L

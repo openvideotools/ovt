@@ -7,4 +7,5 @@
 org.openvideotools.studio.BackHandlingTest
 org.openvideotools.studio.ActivityReleaseTest
 org.openvideotools.studio.StartupRecreationTest
+org.openvideotools.studio.RecreationTest
 org.openvideotools.studio.AnalysisPluginTest
