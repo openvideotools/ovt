@@ -20,6 +20,7 @@
 #include <cstdlib>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -276,8 +277,9 @@ Visible visible(const PictureFrame& frame) {
     const std::size_t row = static_cast<std::size_t>(p.width) * p.sample_bytes;
     v.row_bytes[i] = static_cast<int>(row);
     for (std::size_t y = 0; y < p.height; ++y) {
-      v.planes[i].append(reinterpret_cast<const char*>(frame.planes.at(i).data()) + (y * p.stride_bytes),
-                         static_cast<qsizetype>(row));
+      const std::span<const std::uint8_t> line =
+          std::span<const std::uint8_t>(frame.planes.at(i)).subspan(y * p.stride_bytes, row);
+      v.planes[i].append(reinterpret_cast<const char*>(line.data()), static_cast<qsizetype>(row));
     }
   }
   return v;
@@ -673,94 +675,6 @@ TEST_CASE("Compare B feed: record presented and dropped frames of A with and wit
   }
 }
 
-// Diagnostic (hidden; by hand): do the playback decoders of one stream return the same pictures however they are
-// driven? One file, every frame, seven passes: decoder 1 forwards, backwards and forwards again; decoder 2 forwards and
-// backwards (each one at a time, no threads); and a software decoder forwards and backwards as the reference. For every
-// frame it prints a hash per pass and, where a pass differs from the software forwards pass, how (bytes differing,
-// largest and mean difference of the luma plane) and whether the picture equals another frame of the reference.
-//   OVT_DECODER_FILE=<file> OVT_DECODER_FRAMES=<n, default 30> ovt_tests_app_models "[.decoder-consistency]"
-TEST_CASE("Decoder consistency: forwards, backwards, first and second decoder, hardware and software",
-          "[.decoder-consistency]") {
-  const QString path = qEnvironmentVariable("OVT_DECODER_FILE", clip("h264.mp4"));
-  auto core = std::make_shared<FlakyCore>(-1);
-  TwoFiles f(core, false, path);
-  StreamSession* session = f.sessions->session(f.a);
-  const int frames =
-      std::min(session->indexModel()->frame_count(), qEnvironmentVariable("OVT_DECODER_FRAMES", "30").toInt());
-  CoreFrameDecoder software(core->stream(), core->lock(), 0);
-  struct Pass {
-    const char* name;
-    FrameDecoder* decoder;
-    bool backwards;
-    std::vector<QByteArray> pictures;
-  };
-  std::vector<Pass> passes{{"hw1 fwd", session->decoder(), false, {}},
-                           {"hw1 bwd", session->decoder(), true, {}},
-                           {"hw2 fwd", session->second_decoder(), false, {}},
-                           {"hw2 bwd", session->second_decoder(), true, {}},
-                           {"hw1 fwd again", session->decoder(), false, {}},
-                           {"sw fwd", &software, false, {}},
-                           {"sw bwd", &software, true, {}}};
-  for (Pass& pass : passes) {
-    pass.pictures.resize(static_cast<std::size_t>(frames));
-    for (int i = 0; i < frames; ++i) {
-      const int display = pass.backwards ? frames - 1 - i : i;
-      std::shared_ptr<PictureFrame> picture;
-      QString error;
-      const ovt_status status = pass.decoder->decode(display, picture, error);
-      if (status == OVT_OK && picture != nullptr) {
-        pass.pictures[static_cast<std::size_t>(display)] = luma(*picture);
-      } else {
-        std::printf("decoder-consistency: %s frame %d failed: %s\n", pass.name, display, qPrintable(error));
-      }
-    }
-  }
-  for (const char* who : {"hw1", "hw2", "sw"}) {
-    const auto* core_decoder = dynamic_cast<const CoreFrameDecoder*>(
-        who[0] == 'h' && who[2] == '1' ? session->decoder() : (who[0] == 'h' ? session->second_decoder() : &software));
-    std::printf("decoder-consistency: %s is %s\n", who,
-                core_decoder != nullptr ? qPrintable(core_decoder->decoder_id()) : "?");
-  }
-  const std::vector<QByteArray>& reference = passes[5].pictures;
-  const auto hash = [](const QByteArray& bytes) { return static_cast<unsigned>(qHash(bytes, 0)); };
-  for (int i = 0; i < frames; ++i) {
-    const auto at = static_cast<std::size_t>(i);
-    std::printf("decoder-consistency: frame %d: sw=%08x", i, hash(reference[at]));
-    for (std::size_t p = 0; p < passes.size(); ++p) {
-      if (p == 5) {
-        continue;
-      }
-      const QByteArray& got = passes[p].pictures[at];
-      if (got == reference[at]) {
-        std::printf(" | %s same", passes[p].name);
-        continue;
-      }
-      long long differing = 0;
-      long long sum = 0;
-      int largest = 0;
-      const auto n = std::min(got.size(), reference[at].size());
-      for (qsizetype k = 0; k < n; ++k) {
-        const int d = std::abs(static_cast<int>(static_cast<unsigned char>(got[k])) -
-                               static_cast<int>(static_cast<unsigned char>(reference[at][k])));
-        differing += d != 0 ? 1 : 0;
-        sum += d;
-        largest = std::max(largest, d);
-      }
-      int equals_frame = -1;
-      for (int j = 0; j < frames; ++j) {
-        if (reference[static_cast<std::size_t>(j)] == got) {
-          equals_frame = j;
-        }
-      }
-      std::printf(" | %s differs: %lld of %lld bytes, max %d, mean %.2f, sizes %lld/%lld, equals sw frame %d",
-                  passes[p].name, differing, n, largest,
-                  n > 0 ? static_cast<double>(sum) / static_cast<double>(n) : 0.0, got.size(), reference[at].size(),
-                  equals_frame);
-    }
-    std::printf("\n");
-  }
-}
-
 // `runs` rounds of two fresh decoders of one stream on two threads (one forwards, one backwards), every frame compared
 // with a software decode over visible pixels. Prints every difference and, per run, how many pictures really came from
 // hardware; returns the number of differing frames. The file is opened in a TwoFiles fixture.
@@ -782,7 +696,7 @@ int concurrent_decoders(const QString& path, int max_frames, int runs, int hw) {
     // Fresh decoders each run: the start-up path is what is under test as much as the steady state.
     CoreFrameDecoder one(core->stream(), core->lock(), hw);
     CoreFrameDecoder two(core->stream(), core->lock(), hw);
-    int hw_count[2] = {0, 0};  // pictures that really came from hardware, per decoder
+    std::array<int, 2> hw_count{};  // pictures that really came from hardware, per decoder
     const auto work = [&](CoreFrameDecoder& decoder, bool backwards, const char* name, int& hw_pictures) {
       for (int i = 0; i < frames; ++i) {
         const int display = backwards ? frames - 1 - i : i;
