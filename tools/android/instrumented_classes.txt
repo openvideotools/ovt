@@ -5,5 +5,6 @@
 # StateRestoreTest (needs "Don't keep activities" and a reboot), not CodecPackSiblingInstrumentedTest (needs a sibling APK).
 # A new class that should gate CI is one more line here.
 org.openvideotools.studio.BackHandlingTest
+org.openvideotools.studio.ActivityReleaseTest
 org.openvideotools.studio.StartupRecreationTest
 org.openvideotools.studio.AnalysisPluginTest

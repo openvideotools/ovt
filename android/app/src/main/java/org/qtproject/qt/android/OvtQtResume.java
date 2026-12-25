@@ -90,6 +90,69 @@ public final class OvtQtResume {
     }
 
     /**
+     * Lets Qt 6.8.3 forget {@code activity} once it is destroyed (issue #1646). Call on the UI thread right after
+     * {@code super.onDestroy()}, with the Activity's QtQuickView.
+     *
+     * <p>Qt drops its per-Activity QtEmbeddedDelegate only on a destroy that is not a configuration change, and only
+     * by quitting Qt; MainActivity reports every destroy as one (#614), and a recreation is one anyway. The delegate,
+     * which holds the Activity, stayed registered as an app-state listener, as a DisplayManager listener (each delegate
+     * registers one when its view starts Qt) and in the factory map, and the newest one also as Qt's window, menu and
+     * input backend, so every destroyed Activity stayed reachable with its views. Its Application lifecycle callback is
+     * dropped by OvtApplication. When no newer Activity has taken over, Qt's native Activity reference is cleared too
+     * (OvtApplication points it at each new Activity, see {@link #qtDelegateCreated()}).
+     */
+    public static void releaseDestroyed(android.app.Activity activity, QtView view) {
+        QtEmbeddedViewInterface viewInterface = view.m_viewInterface;
+        if (viewInterface instanceof QtEmbeddedDelegate) {
+            QtEmbeddedDelegate delegate = (QtEmbeddedDelegate)viewInterface;
+            QtNative.unregisterAppStateListener(delegate);
+            delegate.displayManager().unregisterDisplayListener(); // a no-op when it never registered
+            delegate.removeView(view);
+        }
+        QtEmbeddedViewInterfaceFactory.remove(activity);
+        // A newer Activity (a CLEAR_TASK relaunch creates it before this one is destroyed) has a delegate of its own:
+        // it replaced the backends when it registered them, and Qt's references point at it already.
+        if (QtNative.activity() != activity || !QtNative.getStateDetails().isStarted)
+            return;
+        if (!BackendRegister.isNull()) {
+            // The next Activity's delegate registers its own at its first state change (it resumes: Active).
+            BackendRegister.unregisterBackend(QtWindowInterface.class);
+            BackendRegister.unregisterBackend(QtMenuInterface.class);
+            BackendRegister.unregisterBackend(QtInputInterface.class);
+        }
+        // Qt's own quit path does the same. Native code checks the reference, and nothing creates a window until the
+        // next Activity's delegate sets it again.
+        QtNative.setActivity(null);
+        QtNative.updateNativeActivity();
+    }
+
+    /**
+     * Called by OvtApplication when Qt has just constructed a QtEmbeddedDelegate (its constructor registers the
+     * lifecycle callback, after QtNative.setActivity). Qt 6.8.3 never calls QtNative.updateNativeActivity(), so its
+     * native side (QtAndroidPrivate::activity() and context()) kept the first Activity of the process for good: a
+     * direct JNI global reference to a destroyed Activity (#1646), whose configuration native code then read. Before
+     * Qt has started there is nothing to update: Qt's start reads the current Activity.
+     */
+    public static void qtDelegateCreated() {
+        if (QtNative.getStateDetails().isStarted)
+            QtNative.updateNativeActivity();
+    }
+
+    /** Whether {@code callback} is the Application lifecycle callback a QtEmbeddedDelegate registers (#1646). */
+    public static boolean isQtDelegateCallback(Object callback) {
+        if (callback == null)
+            return false;
+        Class<?> type = callback.getClass();
+        return type.getEnclosingClass() == QtEmbeddedDelegate.class
+            || type.getName().startsWith(QtEmbeddedDelegate.class.getName() + "$");
+    }
+
+    /** The Activity Qt's Java side holds now (a weak reference; null when there is none). */
+    public static android.app.Activity qtActivity() {
+        return QtNative.activity();
+    }
+
+    /**
      * Describes Qt's process-wide state for a diagnostic line (#1464): the Activity Qt currently holds, the application
      * state and the ready flags. Free of side effects: it must not create a delegate (QtEmbeddedViewInterfaceFactory
      * .create() builds one for an Activity that has none). Call on any thread.
