@@ -85,6 +85,19 @@ function(_ovt_license_normalise_item item out_var)
       set(result "")
     elseif(result MATCHES "/System/Library/Frameworks/[^/]+\\.framework$")
       set(result "")
+    elseif(
+      ANDROID
+      AND (result
+           MATCHES
+           "^(log|android|EGL|GLESv1_CM|GLESv2|GLESv3|vulkan|nativewindow|mediandk|aaudio|OpenSLES|jnigraphics|camera2ndk|binder_ndk|sync)$"
+           OR result MATCHES "^(EGL::EGL|GLESv2::GLESv2|OpenGL::GLES[23]|Vulkan::Vulkan)$"
+           OR result MATCHES "/sysroot/usr/lib/[^/]+/[0-9]+/lib[^/]+\\.so$"
+          ))
+      # #1628: the NDK's stable platform libraries (liblog, libandroid, libEGL, libGLESv*, libvulkan, ...) are part
+      # of the device's system image, like Apple's frameworks: linked against the NDK sysroot's stubs, never packaged
+      # in the APK, so they are not listed. The C++ runtime (`c++`, skipped above as on the desktop) is the exception
+      # on Android: the APK does package libc++_shared.so, and its notice is #1645.
+      set(result "")
     endif()
   endif()
   set(${out_var} "${result}" PARENT_SCOPE)
