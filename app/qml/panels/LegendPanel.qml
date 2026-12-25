@@ -49,7 +49,11 @@ Item {
             objectName: "legendState"
             Layout.fillWidth: true
             visible: OverlayModes.legendState !== "ready"
-            text: OverlayModes.legendState === "pending" ? qsTr("Analysis pending") : qsTr("No overlay in this mode")
+            // SPEC-ASSUMPTION(#1623): "unavailable" = the stream can never be analysed; the reason says why.
+            text: OverlayModes.legendState === "pending" ? qsTr("Analysis pending")
+                : OverlayModes.legendState === "unavailable"
+                  ? qsTr("n/a (plugin): %1").arg(OverlayModes.analysisUnavailableReason)
+                  : qsTr("No overlay in this mode")
             color: OvtStyle.textMuted
         }
 

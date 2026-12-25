@@ -32,9 +32,11 @@
 #include "dual_view_controller.h"
 #include "flatbuffers/flatbuffers.h"
 #include "models/analysis_host.h"
+#include "models/diagnostics_model.h"
 #include "models/jobs_model.h"
 #include "models/selection_model.h"
 #include "models/stream_index_model.h"
+#include "overlay_modes.h"
 #include "ovt_container_generated.h"
 #include "ovt_model_generated.h"
 #include "project.h"
@@ -470,6 +472,77 @@ TEST_CASE("StreamSession: no session for raw YUV or a missing file; the active f
   CHECK(fx.sessions->activeIndex() == session->indexModel());
   fx.project.closeAll();
   CHECK(fx.core->live() == 0);
+}
+
+// SPEC-ASSUMPTION(#1623): a stream whose analysis session cannot exist reads "n/a (plugin)" in every analysis mode,
+// shows no pending state, and adds one Warning DEC-PLUGIN-0001 row to Diagnostics, however often the user steps or
+// switches modes; the file closing removes it.
+TEST_CASE("StreamSession #1623: no analysis plugin is one Warning row and n/a (plugin) modes, not pending",
+          "[fast][gui][open][overlay]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  ovt::app::OverlayModes modes;
+  modes.bind(&fx.host, &fx.selection, fx.sessions.get());
+  fx.core->analysis_available = false;
+
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  CHECK(session->analysisUnavailable() == "DEC-PLUGIN-0001: decoder plugin not installed (h265)");
+  CHECK(fx.sessions->analysisUnavailableReason() == "No analysis plugin for H.265 is installed");
+  CHECK(modes.analysisUnavailableReason() == "No analysis plugin for H.265 is installed");
+
+  for (int step = 0; step < 4; ++step) {  // frame steps and mode switches add nothing
+    fx.selection.selectFrame(step, step, QStringLiteral("test"));
+    modes.setMode(1 + (step % 2) * 4);  // 1 (Coding flow), then 5 (QP map)
+  }
+  REQUIRE(diagnostics.rowCount() == 1);
+  CHECK(diagnostics.warningCount() == 1);
+  CHECK(diagnostics.errorCount() == 0);
+  const QModelIndex row = diagnostics.index(0, 0);
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::CodeRole).toString() == "DEC-PLUGIN-0001");
+  CHECK(diagnostics.data(row, ovt::app::DiagnosticsModel::MessageRole).toString() ==
+        "decoder plugin not installed (h265)");
+
+  for (int key = 1; key <= 10; ++key) {
+    INFO("mode " << key);
+    CHECK_FALSE(modes.modeAvailable(key));
+    CHECK(modes.modeText(key).endsWith(QStringLiteral("n/a (plugin)")));
+    CHECK(modes.modeReason(key) == "No analysis plugin for H.265 is installed");
+  }
+  CHECK(modes.modeAvailable(11));
+  CHECK(modes.modeAvailable(12));
+  CHECK(modes.modeReason(11).isEmpty());
+  modes.setMode(5);
+  CHECK(modes.legendState() == "unavailable");  // no "pending": the band and "press A" never show
+  CHECK(fx.host.store() == nullptr);            // nothing to analyse with, so A starts nothing
+
+  fx.project.closeAll();
+  CHECK(diagnostics.rowCount() == 0);
+  CHECK(modes.analysisUnavailableReason().isEmpty());
+}
+
+TEST_CASE("StreamSession #1623: with the plugin, pending then analysed is unchanged and adds no row",
+          "[fast][gui][open][overlay]") {
+  Fixture fx;
+  ovt::app::DiagnosticsModel diagnostics;
+  fx.sessions->setDiagnostics(&diagnostics);
+  ovt::app::OverlayModes modes;
+  modes.bind(&fx.host, &fx.selection, fx.sessions.get());
+
+  StreamSession* session = fx.open_ready(fx.file("clip.265"));
+  REQUIRE(session != nullptr);
+  CHECK(session->analysisUnavailable().isEmpty());
+  CHECK(modes.analysisUnavailableReason().isEmpty());
+  CHECK(diagnostics.rowCount() == 0);
+  REQUIRE(fx.host.store() != nullptr);
+  fx.selection.selectFrame(0, 0, QStringLiteral("test"));
+  modes.setMode(5);
+  CHECK(modes.modeAvailable(5));
+  CHECK(modes.legendState() == "pending");
+  fx.host.analyseFrame(fx.selection.frame_decode_index());
+  CHECK(spin_until([&] { return modes.legendState() == "ready"; }, 5s));
+  fx.project.closeAll();
 }
 
 }  // namespace

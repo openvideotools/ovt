@@ -269,6 +269,19 @@ QString codecName(std::uint8_t codec) {
   }
 }
 
+QString codecSlug(std::uint8_t codec) {
+  switch (static_cast<fb::Codec>(codec)) {
+    case fb::Codec::H264:
+      return QStringLiteral("h264");
+    case fb::Codec::H265:
+      return QStringLiteral("h265");
+    case fb::Codec::AV1:
+      return QStringLiteral("av1");
+    default:
+      return QStringLiteral("unknown");
+  }
+}
+
 bool TrackEntry::eligible() const {
   const auto value = static_cast<fb::Codec>(codec);
   return elementary || (video && (value == fb::Codec::H264 || value == fb::Codec::H265 || value == fb::Codec::AV1));
@@ -366,6 +379,7 @@ struct StreamSession::Result {
   QString hdr_unavailable;
   std::vector<std::uint8_t> track_info;  // TrackInfo of the chosen track; empty for an elementary stream
   ContainerBrief brief;
+  QString analysis_unavailable;  // "CODE: message" when no analysis session can exist (SPEC-ASSUMPTION(#1623))
   QString error;
 };
 
@@ -470,10 +484,21 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
   handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on the Picture panel's first frame
   handles.decoder_b = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on slot B's first frame
   // Without an analysis plugin for the codec the file still opens; block analysis stays off (AnalysisHost empty).
-  if (api.analysis_open(handles.stream, &handles.analysis) == OVT_OK) {
+  if (const ovt_status status = api.analysis_open(handles.stream, &handles.analysis); status == OVT_OK) {
     handles.analyzer = api.make_analyzer(handles.analysis);
   } else {
     handles.analysis = nullptr;
+    // SPEC-ASSUMPTION(#1623): no plugin for the codec (DEC-PLUGIN-0001) or one that does not load (OVT_E_PLUGIN):
+    // the session can never exist, so the modes read "n/a (plugin)". Other failures keep the ordinary states.
+    if (status == OVT_E_UNSUPPORTED || status == OVT_E_PLUGIN) {
+      result.analysis_unavailable = api.last_error();
+      if (result.analysis_unavailable.isEmpty()) {
+        result.analysis_unavailable = status == OVT_E_UNSUPPORTED
+                                          ? QStringLiteral("DEC-PLUGIN-0001: decoder plugin not installed (%1)")
+                                                .arg(codecSlug(api.stream_codec(handles.stream)))
+                                          : QString::fromUtf8(ovt_status_string(status));
+      }
+    }
   }
   return OVT_OK;
 }
@@ -622,6 +647,7 @@ void StreamSession::on_job_finished(quint64 job_id, int status) {
   track_info_ = QByteArray(reinterpret_cast<const char*>(result_->track_info.data()),  // NOLINT(*-reinterpret-cast)
                            static_cast<qsizetype>(result_->track_info.size()));
   brief_ = result_->brief;
+  analysis_unavailable_ = result_->analysis_unavailable;
   stream_color_ = result_->stream_color;
   state_ = State::Ready;
   Q_EMIT indexReady(file_id_);
@@ -665,6 +691,17 @@ FrameDecoder* StreamSession::decoder() const {
 
 FrameDecoder* StreamSession::second_decoder() const {
   return state_ == State::Ready && handles_ ? handles_->decoder_b.get() : nullptr;
+}
+
+QString StreamSession::analysisUnavailableReason() const {
+  if (analysis_unavailable_.isEmpty()) {
+    return {};
+  }
+  if (analysis_unavailable_.startsWith(QStringLiteral("DEC-PLUGIN-0001"))) {
+    return tr("No analysis plugin for %1 is installed").arg(codecName(codec()));
+  }
+  const qsizetype colon = analysis_unavailable_.indexOf(QStringLiteral(": "));
+  return colon > 0 ? analysis_unavailable_.mid(colon + 2) : analysis_unavailable_;
 }
 
 bool StreamSession::hasAnalysis() const {
@@ -797,6 +834,10 @@ void StreamSessions::bind(QObject* project, QObject* jobs, QObject* host, QObjec
   connect(project_, &Project::filesChanged, this, &StreamSessions::update_active);
 }
 
+void StreamSessions::setDiagnostics(QObject* diagnostics) {
+  diagnostics_ = qobject_cast<DiagnosticsModel*>(diagnostics);
+}
+
 void StreamSessions::on_file_opened(const QString& id) {
   const ProjectFile* file = project_ != nullptr ? project_->file(id) : nullptr;
   // Raw YUV has no coded stream to index; a missing file is already in its error state (GUI-PROJ-0003).
@@ -812,6 +853,9 @@ void StreamSessions::on_file_opened(const QString& id) {
 }
 
 void StreamSessions::on_file_closing(const QString& id) {
+  if (diagnostics_ != nullptr) {
+    diagnostics_->removeSource(id + QStringLiteral("/analysis"));
+  }
   StreamSession* session = sessions_.take(id);
   if (session == nullptr) {
     return;
@@ -845,6 +889,16 @@ void StreamSessions::on_index_ready(const QString& id) {
     if (file != nullptr && file->track_index != session->trackIndex()) {
       project_->setTrackIndex(id, session->trackIndex());
     }
+  }
+  // SPEC-ASSUMPTION(#1623): one Warning per stream whose analysis session cannot exist; the catalog's message
+  // ("decoder plugin not installed (h264)"), downgraded from Error because the picture still plays.
+  if (const QString& unavailable = session->analysisUnavailable(); diagnostics_ != nullptr && !unavailable.isEmpty()) {
+    const qsizetype colon = unavailable.indexOf(QStringLiteral(": "));
+    DiagnosticEntry entry;
+    entry.severity = DiagSeverity::Warning;
+    entry.code = colon > 0 ? unavailable.left(colon) : QStringLiteral("DEC-PLUGIN-0001");
+    entry.message = colon > 0 ? unavailable.mid(colon + 2) : unavailable;
+    diagnostics_->setSource(id + QStringLiteral("/analysis"), {entry});
   }
   Q_EMIT indexReady(id);
   update_active();

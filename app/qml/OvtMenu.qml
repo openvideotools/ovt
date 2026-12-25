@@ -54,10 +54,27 @@ Menu {
                     visible: indicatorWidth > 0
                     Layout.preferredWidth: Math.max(0, indicatorWidth + menuItem.spacing - OvtStyle.spacing * 2)
                 }
-                Label {
+                ColumnLayout {
                     Layout.fillWidth: true
-                    text: menuItem.text
-                    color: menuItem.enabled ? OvtStyle.text : OvtStyle.textMuted
+                    spacing: 0
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: menuItem.text
+                        color: menuItem.enabled ? OvtStyle.text : OvtStyle.textMuted
+                    }
+                    // SPEC-ASSUMPTION(#1623): why a disabled item cannot run, as a second line (no hover on touch).
+                    Label {
+                        readonly property string reason: menuItem.enabled ? ""
+                            : (menu?.actions.disabledReason?.(menuItem.entry.id) ?? "")
+
+                        objectName: "menuItemReason"
+                        Layout.fillWidth: true
+                        visible: reason !== ""
+                        text: reason
+                        color: OvtStyle.textMuted
+                        font.pixelSize: Math.round(menuItem.font.pixelSize * 0.85)
+                    }
                 }
                 Label {
                     readonly property string keys: (Keymap.revision, menu?.actions.shortcutText(menuItem.entry.id) ?? "")

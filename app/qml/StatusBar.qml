@@ -12,6 +12,9 @@ import OvtStudio
 ToolBar {
     id: statusBar
 
+    // The shell's Actions (its statusNote); null in a bar without them.
+    property var actions: null
+
     objectName: "statusBar"
     Accessible.name: "Status bar"
     position: ToolBar.Footer
@@ -33,6 +36,13 @@ ToolBar {
             visible: text !== ""
             text: StreamSessions.trackText
             color: OvtStyle.textMuted
+        }
+        // SPEC-ASSUMPTION(#1623): a one-line note, such as why A does nothing for this stream.
+        Label {
+            objectName: "statusNote"
+            visible: text !== ""
+            text: statusBar.actions?.statusNote ?? ""
+            color: OvtStyle.text
         }
         Item { Layout.fillWidth: true }
         // Playback at 1× (WI-1.470): "Playing 24.0 fps · 0 dropped" while playing.
