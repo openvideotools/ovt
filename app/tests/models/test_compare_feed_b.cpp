@@ -621,6 +621,36 @@ TEST_CASE("Compare B feed: both decoders of one stream decode at the same time",
   }
 }
 
+// One decoder called from two threads (two feeds that ended up on one decoder): the calls take turns and each returns
+// the picture it asked for, however they interleave (a forward pass and a backward pass make the decoder seek back and
+// forth).
+TEST_CASE("Compare B feed: one decoder called from two threads returns the picture asked for",
+          "[fast][gui][compare][open]") {
+  TwoFiles f(coreStreamApi(), false);
+  StreamSession* session = f.sessions->session(f.a);
+  REQUIRE(session->decoder() != nullptr);
+  f.feed.set_compare(nullptr);
+  REQUIRE(spin_until([&] { return f.jobs.activeCount() == 0; }, 20s));
+  QCoreApplication::processEvents();
+  const int frames = std::min(session->indexModel()->frame_count(), 20);
+  std::vector<Visible> want(static_cast<std::size_t>(frames));
+  std::array<int, 2> unused{};
+  decode_pass(session->decoder(), want, false, unused[0]);
+  std::vector<Visible> first(static_cast<std::size_t>(frames));
+  std::vector<Visible> second(static_cast<std::size_t>(frames));
+  for (int round = 0; round < 10; ++round) {
+    std::thread a([&] { decode_pass(session->decoder(), first, false, unused[0]); });
+    std::thread b([&] { decode_pass(session->decoder(), second, true, unused[1]); });
+    a.join();
+    b.join();
+    for (std::size_t i = 0; i < want.size(); ++i) {
+      CAPTURE(round, i);
+      CHECK(first[i].raw_luma == want[i].raw_luma);
+      CHECK(second[i].raw_luma == want[i].raw_luma);
+    }
+  }
+}
+
 TEST_CASE("Compare B feed: a B that fails at frame N leaves slot B empty with the error, no last picture",
           "[fast][gui][compare][open]") {
   TwoFiles f(std::make_shared<FlakyCore>(4));

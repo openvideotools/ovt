@@ -9,7 +9,6 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLoggingCategory>
-#include <QScopeGuard>
 
 #include <algorithm>
 #include <cstddef>
@@ -52,6 +51,7 @@ Q_LOGGING_CATEGORY(lcPictureStats, "ovt.picture.stats", QtWarningMsg)
 // ---- CoreFrameDecoder ---------------------------------------------------------------------------------------------
 
 CoreFrameDecoder::~CoreFrameDecoder() {
+  const std::scoped_lock lock(decode_mutex_);  // a decode in progress on another thread finishes first
   ovt_decoder_close(decoder_);
 }
 
@@ -97,12 +97,7 @@ QString CoreFrameDecoder::decoder_id() const {
 
 ovt_status CoreFrameDecoder::decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) {
   out = nullptr;
-  if (in_use_.exchange(true, std::memory_order_acquire)) {
-    Q_ASSERT_X(false, "CoreFrameDecoder::decode", "one decoder driven from two threads (FR-API-005)");
-    error = QStringLiteral("this decoder is already decoding on another thread (FR-API-005)");
-    return OVT_E_INTERNAL;
-  }
-  const auto release = qScopeGuard([this] { in_use_.store(false, std::memory_order_release); });
+  const std::scoped_lock lock(decode_mutex_);
   return decode_unguarded(display_index, out, error);
 }
 
