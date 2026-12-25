@@ -436,23 +436,26 @@ ovt_status open_input(const AnalyzeArgs& a, Opened& in) {
   return st == OVT_OK && in.index.empty() ? OVT_E_CORRUPT : st;
 }
 
-// --plugin <id> must name a loaded analysis plugin (CLI-0008, exit 6); the list goes into the message.
-std::optional<Diagnostic> check_plugin(const std::string& id) {
+// --plugin <id> / --verify-with <id> must name a loaded analysis plugin for the stream's codec (CLI-0008, exit 6);
+// the message lists the loaded analysis plugins that take that codec, so that a plugin of another codec is "not
+// found" for this stream and the list says what would work.
+// SPEC-ASSUMPTION(#1573, reviewer C's ruling 8062879203): a loaded plugin of another codec takes CLI-0008 as well.
+std::optional<Diagnostic> check_plugin(const std::string& id, fb::Codec codec) {
   BufferFree list;
-  if (ovt_plugins_list(&list.b) != OVT_OK || list.b.data == nullptr) {
-    return make_diag("Error", "CLI-0008", fmt::format("plugin '{}' not found; installed: ", id));
-  }
-  const auto* pl = flatbuffers::GetRoot<fb::PluginList>(list.b.data);
   std::string installed;
-  if (pl->plugins() != nullptr) {
-    for (const fb::PluginInfo* p : *pl->plugins()) {
-      if (p->id() == nullptr || p->kind() == nullptr || p->kind()->string_view() != "analysis") {
-        continue;
+  if (ovt_plugins_list(&list.b) == OVT_OK && list.b.data != nullptr) {
+    const auto* pl = flatbuffers::GetRoot<fb::PluginList>(list.b.data);
+    if (pl->plugins() != nullptr) {
+      for (const fb::PluginInfo* p : *pl->plugins()) {
+        if (p->id() == nullptr || p->kind() == nullptr || p->kind()->string_view() != "analysis" ||
+            p->codec() != codec) {
+          continue;
+        }
+        if (p->id()->string_view() == id) {
+          return std::nullopt;
+        }
+        installed += (installed.empty() ? "" : ", ") + p->id()->str();
       }
-      if (p->id()->string_view() == id) {
-        return std::nullopt;
-      }
-      installed += (installed.empty() ? "" : ", ") + p->id()->str();
     }
   }
   return make_diag("Error", "CLI-0008", fmt::format("plugin '{}' not found; installed: {}", id, installed));
@@ -811,23 +814,25 @@ Run start_run(const Plan& plan, const Selection& sel, Sink& sink, const std::uin
   return r;
 }
 
-// The one-frame VerifyReport of ovt_verify_frame(): the frame's VER-* Diagnostics and whether it matched.
+// The one-frame VerifyReport of ovt_verify_frame(): the frame's VER-* Diagnostics and whether it matched. A report
+// that does not verify or has no frame is nullopt: nothing that was not compared counts as verified. The core
+// always writes exactly one frame (ovt_verify_frame(), §12.3.10), so no test reaches that branch.
 struct Verdict {
   DiagnosticTs diagnostics;
-  bool ok = true;
+  bool ok = false;
 };
 
-Verdict read_verdict(const ovt_Buffer& report) {
-  Verdict v;
+std::optional<Verdict> read_verdict(const ovt_Buffer& report) {
   flatbuffers::Verifier verifier(report.data, report.size);
   if (report.data == nullptr || !verifier.VerifyBuffer<fb::VerifyReport>(nullptr)) {
-    return v;
+    return std::nullopt;
   }
   const auto* frames = flatbuffers::GetRoot<fb::VerifyReport>(report.data)->frames();
   if (frames == nullptr || frames->empty()) {
-    return v;
+    return std::nullopt;
   }
   const fb::VerifyFrame* frame = frames->Get(0);
+  Verdict v;
   v.ok = frame->ok();
   if (frame->diagnostics() != nullptr) {
     for (const fb::Diagnostic* d : *frame->diagnostics()) {
@@ -853,7 +858,16 @@ LoopResult analyse_verified(ovt_Analysis* an, ovt_Verify* verify, ovt_Job* job, 
     Verdict verdict;
     BufferFree fa;
     if (st == OVT_OK) {
-      verdict = read_verdict(report.b);
+      std::optional<Verdict> read = read_verdict(report.b);
+      if (!read) {  // fail closed: an unreadable verdict is an internal error, not a match
+        drain_held(r);
+        out.code = ExitCode::Error;
+        log_message(
+            OVT_LOG_ERROR, "cli",
+            fmt::format("ovt analyze --verify-with: no verdict for decode index {} (unreadable VerifyReport)", d));
+        return out;
+      }
+      verdict = std::move(*read);
       st = ovt_analysis_frame(an, d, 0U, job, &fa.b);
     }
     if (st != OVT_OK) {
@@ -1167,10 +1181,12 @@ struct VerifyHandles {
 };
 
 // Opens both handles, or fills `o` with the exit code and diagnostic of the failure and answers false. An oracle
-// that is not installed, or is installed for another codec, is the §12.1.3 CLI-0008 plugin-unavailable exit (6).
+// that is not loaded, or is loaded for another codec, is the §12.1.3 CLI-0008 plugin-unavailable exit (6) and its
+// message lists the plugins that do take the stream's codec (check_plugin()). A verify handle that does not open
+// is a library failure, reported with its own status and diagnostic.
 bool open_verify(const std::string& plugin, ovt_Stream* stream, ovt_Analysis* primary, VerifyHandles& vh,
                  AnalyzeOutcome& o) {
-  if (auto missing = check_plugin(plugin)) {
+  if (auto missing = check_plugin(plugin, static_cast<fb::Codec>(ovt_stream_codec(stream)))) {
     o.code = ExitCode::Plugin;
     o.diagnostics.push_back(std::move(*missing));
     return false;
@@ -1179,12 +1195,14 @@ bool open_verify(const std::string& plugin, ovt_Stream* stream, ovt_Analysis* pr
   const ovt_status vst = ovt_analysis_open(stream, plugin.c_str(), &raw_oracle);
   vh.oracle.reset(raw_oracle);
   if (vst != OVT_OK) {
-    // A loaded plugin of another codec is OVT_E_INVALID_ARG: the §12.1.3 plugin-unavailable exit as well.
-    o.code = vst == OVT_E_INVALID_ARG ? ExitCode::Plugin : from_status(vst);
-    o.diagnostics.push_back(
-        last_error().value_or(make_diag("Error", "CLI-0008",
-                                        fmt::format("plugin '{}' not found; installed: {}", plugin,
-                                                    std::string(ovt_status_string(vst)) + " for the stream's codec"))));
+    o.code = from_status(vst);
+    if (auto d = last_error()) {
+      o.diagnostics.push_back(std::move(*d));
+    } else {
+      log_message(
+          OVT_LOG_ERROR, "cli",
+          fmt::format("ovt analyze --verify-with: plugin '{}' did not open: {}", plugin, ovt_status_string(vst)));
+    }
     return false;
   }
   ovt_Verify* raw_verify = nullptr;
@@ -1192,9 +1210,13 @@ bool open_verify(const std::string& plugin, ovt_Stream* stream, ovt_Analysis* pr
   vh.verify.reset(raw_verify);
   if (hst != OVT_OK) {
     o.code = from_status(hst);
-    o.diagnostics.push_back(last_error().value_or(
-        make_diag("Error", "CLI-0008",
-                  fmt::format("plugin '{}': verify handle not opened: {}", plugin, ovt_status_string(hst)))));
+    if (auto d = last_error()) {
+      o.diagnostics.push_back(std::move(*d));
+    } else {
+      log_message(OVT_LOG_ERROR, "cli",
+                  fmt::format("ovt analyze --verify-with: verify handle not opened for '{}': {}", plugin,
+                              ovt_status_string(hst)));
+    }
     return false;
   }
   return true;
@@ -1204,7 +1226,7 @@ bool open_verify(const std::string& plugin, ovt_Stream* stream, ovt_Analysis* pr
 std::unique_ptr<ovt_Analysis, AnalysisClose> open_primary(const std::string& plugin, ovt_Stream* stream,
                                                           AnalyzeOutcome& o) {
   if (!plugin.empty()) {
-    if (auto missing = check_plugin(plugin)) {
+    if (auto missing = check_plugin(plugin, static_cast<fb::Codec>(ovt_stream_codec(stream)))) {
       o.code = ExitCode::Plugin;
       o.diagnostics.push_back(std::move(*missing));
       return nullptr;
@@ -1229,6 +1251,8 @@ std::unique_ptr<ovt_Analysis, AnalysisClose> open_primary(const std::string& plu
 
 // The run's exit code once the records are written: a verify mismatch (8) or a --validate Error (5) on an
 // otherwise successful run (§12.2.8: the records are still written in both cases).
+// SPEC-ASSUMPTION(#1573, reviewer C's ruling 8062879203): 8 wins over 5 when a run has both; §12.1.3's "first
+// error" rule covers only the aborting codes 3–7.
 ExitCode final_code(const LoopResult& res, const Violations& viol) {
   if (res.code != ExitCode::Ok) {
     return res.code;

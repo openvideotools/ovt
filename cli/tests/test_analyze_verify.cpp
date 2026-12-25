@@ -232,10 +232,16 @@ TEST_CASE("WI-2.521d AT6: an unavailable oracle plugin exits 6 with one Error na
   CHECK(missing.err.find("CLI-0008") != std::string::npos);
   CHECK(missing.err.find("plugin 'nosuchplugin' not found; installed:") != std::string::npos);
   CHECK(missing.err.find("mockplanes2") != std::string::npos);
-  // A loaded plugin of another codec cannot analyse this stream either: the same exit.
+  // A loaded plugin of another codec cannot analyse this stream either: the same exit, and the list names the
+  // loaded plugins that do take the stream's codec (#1573 ruling 8062879203), not the other-codec plugin.
   const Result other = analyze(s, {"--frame", "0", "--verify-with", "mockhevcp", "-f", "json"});
   CHECK(other.code == 6);
-  CHECK(other.err.find("mockhevcp") != std::string::npos);
+  CHECK(other.err.find("CLI-0008") != std::string::npos);
+  CHECK(other.err.find("plugin 'mockhevcp' not found; installed: ") != std::string::npos);
+  CHECK(other.err.find("mockplanes2") != std::string::npos);
+  CHECK(other.err.find("installed: mockhevcp") == std::string::npos);
+  CHECK(other.err.find(", mockhevcp") == std::string::npos);
+  CHECK(other.err.find("OVT_E_") == std::string::npos);
   // The flag needs a value.
   CHECK(analyze(s, {"--frame", "0", "--verify-with"}).code == 2);
 }
