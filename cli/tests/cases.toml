@@ -15,6 +15,11 @@ args = ["info", "h264.mp4", "-f", "json", "--no-cache"]
 inputs = ["data:container_stream/h264.mp4"]
 
 [[case]]
+id = "info_h264_mp4_full_json"
+args = ["info", "--full", "h264.mp4", "-f", "json", "--no-cache"]
+inputs = ["data:container_stream/h264.mp4"]
+
+[[case]]
 id = "info_three_tracks_text"
 args = ["info", "three_tracks.mp4", "-f", "text", "--no-cache"]
 inputs = ["data:container_stream/three_tracks.mp4"]

@@ -82,8 +82,8 @@ set_tests_properties(catch_discovery_flags_a_case_without_speed_tag PROPERTIES L
 
 # ---- C API surface (WI-1.511) ---------------------------------------------------------------------
 # The §12.3.15 example as C11 with -Wall -Werror -pedantic (acceptance test 2), linked against libovt_core alone so
-# that a symbol missing from core/ovt_core.map fails the link. The test runs it on the AV1 IVF seed of the fuzz corpus;
-# the printed count is -1 until WI-1.125 implements ovt_stream_frame_count(), so only the prefix is checked.
+# that a symbol missing from core/ovt_core.map fails the link. The test runs it on the AV1 IVF seed of the fuzz corpus
+# and checks the frame count ovt_stream_frame_count() reports (WI-1.125c, #1361).
 add_executable(ovt_api_example api_example.c)
 target_link_libraries(ovt_api_example PRIVATE ovt::core ovt::flags)
 set_target_properties(ovt_api_example PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
@@ -96,7 +96,7 @@ if(OVT_INSTALL_SANITIZER_LINK_FLAGS)
 endif()
 ovt_set_license(ovt_api_example "LGPL-2.1-or-later")
 add_test(NAME c_api_example COMMAND ovt_api_example "${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/ivf/seed_0_av1_gop.ivf")
-set_tests_properties(c_api_example PROPERTIES LABELS "fast;api" PASS_REGULAR_EXPRESSION "^frames: ")
+set_tests_properties(c_api_example PROPERTIES LABELS "fast;api" PASS_REGULAR_EXPRESSION "^frames: [0-9]+\n")
 
 # ABI facts (rule 7 static asserts, recorded struct sizes, the thread-local last error); includes ovt/ovt.h as C++
 # under ovt::flags (acceptance test 3) and links libovt_core alone.
