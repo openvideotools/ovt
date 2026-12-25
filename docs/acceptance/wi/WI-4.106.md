@@ -72,5 +72,7 @@ fuzz regress: 3 inputs replayed                            # peak RSS under 1 MB
 AT1 (HEVC_v1 `de265` vs `hm`, zero `VER-*` on all Main/Main10 streams) and AT2 (`PICSIZE_A_Bossen_1` MD5 and
 x265 `--hash 2/3` CRC/checksum variants, `VER-0004` absent) need the HEVC conformance corpus, the `hm` plugin
 build (`OVT_BUILD_PLUGIN_HM=ON`, WI-4.105) and a driver that decodes with two plugins and feeds the
-comparator (the `--verify-with` flag of `ovt analyze`, WI-2.521, and `ovt verify`, WI-4.543, do not exist yet).
-They are to be recorded on the Mac Mini once that driver exists; this record is amended then.
+comparator. The driver exists since WI-2.521d: `ovt analyze <stream> --plugin de265 --range 0-9 --verify-with hm
+-f json` runs the comparator through the public `ovt_verify_*` handle (chapter 12 §12.3.10) and exits 8 on a
+mismatch (`ovt verify`, WI-4.543, is still to come). The HEVC conformance corpus and the `hm` plugin are only on
+the Mac Mini, so AT1 and AT2 are to be recorded there; this record is amended then.

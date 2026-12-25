@@ -300,6 +300,10 @@ int chooseTrack(const std::vector<TrackEntry>& tracks, int stored) {
 // at a time on a stream handle). The callers: the HRD trace job, the export jobs, the Picture feed's decoder open
 // (CoreFrameDecoder, blocking lock off the GUI thread) and the Syntax panel's on-demand unit syntax (GUI thread,
 // 200 ms wait). Add any new off-index-job call on the stream here.
+// Lock order (D, #1531): a CoreFrameDecoder's decode mutex first, then this one, taken only while it opens. None of the
+// holders above calls FrameDecoder::decode() (they call the C API on the stream), so nothing takes the two in the other
+// order. The ContainerGuard (tree, expand and byte reads, #1507) is a separate lock that decode() never takes: the
+// export jobs take the stream lock and then the container lock, and neither is held while a FrameDecoder runs.
 struct StreamGuard {
   std::shared_ptr<std::timed_mutex> mutex = std::make_shared<std::timed_mutex>();
   std::atomic<bool> closed{false};  // set by close() on the GUI thread, before any handle closes
@@ -317,6 +321,7 @@ struct StreamHandles {
   ovt_Analysis* analysis = nullptr;
   std::unique_ptr<FrameAnalyzer> analyzer;  // over `analysis`
   std::unique_ptr<FrameDecoder> decoder;    // over `stream` (WI-1.468); closed first
+  std::unique_ptr<FrameDecoder> decoder_b;  // a second, independent one over `stream` for compare slot B (WI-2.486d)
   std::shared_ptr<StreamGuard> guard = std::make_shared<StreamGuard>();
   bool leak = false;  // set when a job may still use the handles and the deferred close could not be set up
 
@@ -329,8 +334,10 @@ struct StreamHandles {
     if (leak) {  // never close under a running job: leaking at out-of-memory is the lesser harm
       [[maybe_unused]] const FrameAnalyzer* leaked = analyzer.release();
       [[maybe_unused]] const FrameDecoder* leaked_decoder = decoder.release();
+      [[maybe_unused]] const FrameDecoder* leaked_decoder_b = decoder_b.release();
       return;
     }
+    decoder_b.reset();
     decoder.reset();
     analyzer.reset();
     if (analysis != nullptr) {
@@ -461,6 +468,7 @@ ovt_status run_open(JobContext& ctx, StreamCoreApi& api, StreamHandles& handles,
     return OVT_E_CANCELLED;
   }
   handles.decoder = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on the Picture panel's first frame
+  handles.decoder_b = api.make_decoder(handles.stream, handles.guard->mutex);  // opens on slot B's first frame
   // Without an analysis plugin for the codec the file still opens; block analysis stays off (AnalysisHost empty).
   if (api.analysis_open(handles.stream, &handles.analysis) == OVT_OK) {
     handles.analyzer = api.make_analyzer(handles.analysis);
@@ -655,6 +663,10 @@ FrameDecoder* StreamSession::decoder() const {
   return state_ == State::Ready && handles_ ? handles_->decoder.get() : nullptr;
 }
 
+FrameDecoder* StreamSession::second_decoder() const {
+  return state_ == State::Ready && handles_ ? handles_->decoder_b.get() : nullptr;
+}
+
 bool StreamSession::hasAnalysis() const {
   return handles_ && handles_->analyzer;
 }
@@ -672,6 +684,15 @@ void StreamSession::close() {
     return;
   }
   state_ = State::Closed;  // a jobFinished delivered during the wait below is ignored
+  if (handles_) {
+    // A feed job waiting for a decoder another job is using gives up now, so the wait below ends (CoreFrameDecoder).
+    if (handles_->decoder) {
+      handles_->decoder->shut();
+    }
+    if (handles_->decoder_b) {
+      handles_->decoder_b->shut();
+    }
+  }
   if (stream_guard_) {
     stream_guard_->closed = true;
   }

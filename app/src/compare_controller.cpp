@@ -431,8 +431,8 @@ int CompareController::b_frame_index() const {
 // SPEC-ASSUMPTION(#1493): the pair-validity rule of the ruling on #1493 (8049512435), not yet in docs/spec/ §11.3.2:
 // slot B holds exactly SelectionB's frame, or the modes show no B and Selection Info B reads "—".
 bool CompareController::b_pair_exact() const {
-  if (b_source_ != BSource::File || b_file_.isEmpty() || b_shares_a_) {
-    return true;  // a bare frame count or a B that shares A's file (WI-2.486d) has no feed to wait for
+  if (b_source_ != BSource::File || b_file_.isEmpty()) {
+    return true;  // a bare frame count has no feed to wait for
   }
   const int b = b_frame_index();
   return b >= 0 && held_b_ == b;
