@@ -21,20 +21,20 @@ TestCase {
     readonly property string reason: "No analysis plugin for H.264 is installed"
 
     Actions {
-        id: actions
+        id: shellActions
     }
 
     ShortcutLayer {
         id: layer
 
-        actions: actions
+        actions: shellActions
     }
 
     StatusBar {
         id: bar
 
         width: testCase.width
-        actions: actions
+        actions: shellActions
     }
 
     Component {
@@ -49,7 +49,7 @@ TestCase {
 
     function init() {
         Keymap.resetAll()
-        actions.statusNote = ""
+        shellActions.statusNote = ""
         OverlayModes.analysisUnavailableReason = reason
     }
 
@@ -59,20 +59,20 @@ TestCase {
 
     function test_disabledItemsCarryTheReason() {
         verify(AnalysisHost.store === null, "no analysis session in this test")
-        verify(!actions.isEnabled("analysis.frame"))
-        compare(actions.disabledReason("analysis.frame"), reason)
-        compare(actions.disabledReason("analysis.gop"), reason)
-        compare(actions.disabledReason("overlays.mode.f5"), reason)
-        compare(actions.disabledReason("overlays.mode.f11"), "")  // Plain picture needs no analysis
-        compare(actions.disabledReason("file.quit"), "")
+        verify(!shellActions.isEnabled("analysis.frame"))
+        compare(shellActions.disabledReason("analysis.frame"), reason)
+        compare(shellActions.disabledReason("analysis.gop"), reason)
+        compare(shellActions.disabledReason("overlays.mode.f5"), reason)
+        compare(shellActions.disabledReason("overlays.mode.f11"), "")  // Plain picture needs no analysis
+        compare(shellActions.disabledReason("file.quit"), "")
     }
 
     // Review of #1639: the reason is a second line under the disabled menu item, and screen readers get it too.
     function test_menuItemShowsTheReasonAsASecondLine() {
         const menu = createTemporaryObject(menuComponent, testCase, {
-            "actions": actions, "menuComponent": menuComponent,
-            "entries": [{"id": "analysis.frame", "text": "Analyse current frame"},
-                        {"id": "file.quit", "text": "Quit"}]})
+            "actions": shellActions, "menuComponent": menuComponent,
+            "entries": [{"id": "analysis.frame", "text": "Analyse current frame", "checkable": false},
+                        {"id": "file.quit", "text": "Quit", "checkable": false}]})
         verify(menu !== null)
         menu.populate()
         menu.open()
@@ -96,7 +96,7 @@ TestCase {
     function test_pressingAShowsTheReasonAndStartsNothing() {
         const before = JobsModel.activeCount
         keyClick(Qt.Key_A)
-        compare(actions.statusNote, reason)
+        compare(shellActions.statusNote, reason)
         const note = findNote()
         verify(note !== null)
         tryCompare(note, "visible", true)
@@ -104,15 +104,15 @@ TestCase {
         compare(JobsModel.activeCount, before)
         verify(AnalysisHost.store === null)
         // Once per press: the note goes again after a few seconds.
-        actions.statusNoteTimer.interval = 50
-        tryCompare(actions, "statusNote", "")
-        actions.statusNoteTimer.interval = 4000
+        shellActions.statusNoteTimer.interval = 50
+        tryCompare(shellActions, "statusNote", "")
+        shellActions.statusNoteTimer.interval = 4000
     }
 
     function test_noReasonNoNote() {
         OverlayModes.analysisUnavailableReason = ""
-        compare(actions.disabledReason("analysis.frame"), "")
+        compare(shellActions.disabledReason("analysis.frame"), "")
         keyClick(Qt.Key_A)
-        compare(actions.statusNote, "")
+        compare(shellActions.statusNote, "")
     }
 }
