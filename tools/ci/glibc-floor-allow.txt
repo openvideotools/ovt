@@ -5,3 +5,19 @@
 # image) that build-linux-x64's binaries may import. One symbol per line, with the reason and the issue or PR that
 # reviewed it. A symbol belongs here only when the wheel build provably does not call it (for example a dependency
 # that calls it only after its own configure check finds it), never to silence a call in OVT's own code.
+#
+# Chosen by the glibc or libstdc++ headers at compile time, so the wheel image (glibc 2.28 headers, a GCC built against
+# glibc 2.28) never emits them; it emits the old equivalent instead. Seen on the first clean run of PR #1553.
+# glibc 2.33 made stat & co. real exports; the 2.28 headers inline them as calls to __xstat, __lxstat and __fxstat.
+stat
+lstat
+fstat
+stat64
+lstat64
+fstat64
+fstatat
+fstatat64
+# libstdc++ reads it only when <sys/single_threaded.h> exists (glibc 2.32+; ext/atomicity.h, __has_include).
+__libc_single_threaded
+# libstdc++ uses it only when GCC was configured against a glibc that has it (_GLIBCXX_USE_PTHREAD_COND_CLOCKWAIT).
+pthread_cond_clockwait
