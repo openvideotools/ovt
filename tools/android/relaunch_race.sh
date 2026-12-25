@@ -101,7 +101,7 @@ run_race() {
   if [ -n "$bad" ]; then
     echo "FAIL ($label) after $d ms:$bad"
     # The mechanism lines (#1464): lifecycle and Qt state per Activity, status callbacks with their receiver.
-    grep -E 'OVT: (diag|lifecycle|Qt started|QML root|not creating|destroyed before|finish)|OVT_QT|ActivityTaskManager: START|FATAL|NullPointer|no frame drawn' "$log" |
+    grep -E 'OVT: (diag|lifecycle|Qt started|QML root|QtView|not creating|destroyed before|finish)|OVT: .*(Welcome page|layout )|OVT_QT|ActivityTaskManager: START|FATAL|NullPointer|no frame drawn' "$log" |
       cut -c1-230 | tail -n 90 || true
     if [ "$counts" = 1 ]; then failures=$((failures + 1)); fi
   else
