@@ -188,8 +188,15 @@ void CompareFeedB::on_picture(const std::shared_ptr<const PictureFrame>& frame) 
     return;  // idle (not ours), or the feed's "no source" empty state: the slot is managed by refresh()
   }
   const int display = frame->picture.id.display_index();
-  if (display != compare_->b_frame_index() && !playing()) {
-    return;  // a late frame of a pair that has moved on (paused: never kept; playing: B may lag)
+  const int want = compare_->b_frame_index();
+  if (playing()) {
+    // B lags: any frame B's newest request produced, but never one past B's end (a decode still in flight when A
+    // passes B's last frame) and never an older one than the slot holds (a superseded request landing late).
+    if (want < 0 || display <= held_) {
+      return;
+    }
+  } else if (display != want) {
+    return;  // a late frame of a pair that has moved on: paused, the slot never keeps it
   }
   put(frame, display);
   decoding_ = -1;

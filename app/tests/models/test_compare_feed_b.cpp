@@ -11,9 +11,13 @@
 
 #include <QCoreApplication>
 
+#include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdint>
 #include <memory>
+#include <mutex>
+#include <thread>
 #include <vector>
 
 #include "compare_controller.h"
@@ -72,9 +76,43 @@ class FailingDecoder final : public FrameDecoder {
   int fail_at_;
 };
 
+// Blocks every decode of the wrapped decoder until the gate opens (or 30 s pass: a test that forgot to open it ends).
+struct Gate {
+  std::mutex mutex;
+  std::condition_variable cv;
+  bool open = false;
+  void release() {
+    {
+      const std::scoped_lock lock(mutex);
+      open = true;
+    }
+    cv.notify_all();
+  }
+  void wait() {
+    std::unique_lock lock(mutex);
+    cv.wait_for(lock, 30s, [&] { return open; });
+  }
+};
+
+class GatedDecoder final : public FrameDecoder {
+ public:
+  GatedDecoder(std::unique_ptr<FrameDecoder> inner, std::shared_ptr<Gate> gate)
+      : inner_(std::move(inner)), gate_(std::move(gate)) {}
+  ovt_status decode(int display_index, std::shared_ptr<PictureFrame>& out, QString& error) override {
+    gate_->wait();
+    return inner_->decode(display_index, out, error);
+  }
+
+ private:
+  std::unique_ptr<FrameDecoder> inner_;
+  std::shared_ptr<Gate> gate_;
+};
+
 class FlakyCore final : public StreamCoreApi {
  public:
-  explicit FlakyCore(int fail_at) : fail_at_(fail_at) {}
+  // `fail_at` >= 0: every decoder fails at that display index. `gate`: the decoders of every stream after the first
+  // (slot B's file) block on it.
+  explicit FlakyCore(int fail_at, std::shared_ptr<Gate> gate = {}) : fail_at_(fail_at), gate_(std::move(gate)) {}
   ovt_status file_open(const QString& path, ovt_File** out) override { return core_->file_open(path, out); }
   ovt_status container_open(ovt_File* file, ovt_Container** out) override { return core_->container_open(file, out); }
   int track_count(ovt_Container* container) override { return core_->track_count(container); }
@@ -97,7 +135,16 @@ class FlakyCore final : public StreamCoreApi {
   void analysis_close(ovt_Analysis* analysis) override { core_->analysis_close(analysis); }
   std::unique_ptr<FrameDecoder> make_decoder(ovt_Stream* stream,
                                              const std::shared_ptr<std::timed_mutex>& stream_lock) override {
-    return std::make_unique<FailingDecoder>(core_->make_decoder(stream, stream_lock), fail_at_);
+    std::unique_ptr<FrameDecoder> decoder = core_->make_decoder(stream, stream_lock);
+    if (fail_at_ >= 0) {
+      decoder = std::make_unique<FailingDecoder>(std::move(decoder), fail_at_);
+    }
+    // Each session asks for its two decoders one after the other. A is the first file opened (decoders 0 and 1); every
+    // decoder after that belongs to B's file and blocks on the gate.
+    if (gate_ != nullptr && made_++ >= 2) {
+      decoder = std::make_unique<GatedDecoder>(std::move(decoder), gate_);
+    }
+    return decoder;
   }
   ovt_status hrd_trace(ovt_Stream* stream, int sched_sel_idx, bool nal_hrd, std::vector<std::uint8_t>& out) override {
     return core_->hrd_trace(stream, sched_sel_idx, nal_hrd, out);
@@ -124,6 +171,8 @@ class FlakyCore final : public StreamCoreApi {
  private:
   std::shared_ptr<StreamCoreApi> core_ = coreStreamApi();
   int fail_at_;
+  std::shared_ptr<Gate> gate_;
+  int made_ = 0;
 };
 
 struct TwoFiles {
@@ -144,20 +193,23 @@ struct TwoFiles {
   QString b;
 
   // `second` false: only A is open (B is then A's own file once share() is called).
-  explicit TwoFiles(std::shared_ptr<StreamCoreApi> api = coreStreamApi(), bool second = true) {
+  explicit TwoFiles(std::shared_ptr<StreamCoreApi> api = coreStreamApi(), bool second = true,
+                    const QString& a_path = {}, const QString& b_path = {}, bool real_clock = false) {
     sessions = std::make_unique<StreamSessions>(std::move(api));
     sessions->bind(&project, &jobs, &host, &selection);
     navigator.bind(sessions.get(), &selection);
     playback.bind(sessions.get(), &selection);
-    playback.setClock(clock);
+    if (!real_clock) {
+      playback.setClock(clock);
+    }
     compare.set_selection(&selection);
     compare.bindProject(&project);
     compare.bindSessions(sessions.get());
-    project.openFile(clip("h264.mp4"));
+    project.openFile(a_path.isEmpty() ? clip("h264.mp4") : a_path);
     a = project.activeFile();
     REQUIRE(spin_until([&] { return ready(a); }, 20s));
     if (second) {
-      project.openAs(clip("hevc.mp4"), Project::Reference);
+      project.openAs(b_path.isEmpty() ? clip("hevc.mp4") : b_path, Project::Reference);
       b = project.files().at(1).id;
       REQUIRE(spin_until([&] { return ready(b); }, 20s));
       project.setActiveFile(a);
@@ -332,37 +384,122 @@ TEST_CASE("Compare B feed: B that is A's own file is decoded by a second decoder
   CHECK(f.slot->picture.id.display_index() == 5);
 }
 
-TEST_CASE("Compare B feed: A's presented and dropped frames do not change with B",
+// AT4 (deterministic): A's picture feed plays the whole clip on the fake clock while B's decoder is blocked on a gate
+// for the entire run. The clock advances on schedule and A is waited for only with a timeout: if B could hold A up (a
+// shared decoder or lock, a pool thread, the GUI thread), A's frames would not arrive. The counts must be the run's
+// without B.
+struct PlayRun {
+  int presented = 0;
+  int dropped = 0;
+  int max_in_flight = 0;
+};
+
+PlayRun play_with_a_feed(TwoFiles& f, const std::shared_ptr<Gate>& gate) {
+  PictureDecodeFeed a_feed;  // slot A's feed, as the Picture panel runs it
+  a_feed.set_jobs(&f.jobs);
+  a_feed.setSink([](const std::shared_ptr<const PictureFrame>&) {});
+  StreamSession* session = f.sessions->session(f.a);
+  a_feed.setSource(session->decoder(), session->owner(), session->index());
+  QObject::connect(&f.selection, &SelectionModel::changed, &a_feed,
+                   [&](int) { a_feed.request(f.selection.frame_decode_index(), f.selection.frame_display_index()); });
+  QObject::connect(&a_feed, &PictureDecodeFeed::shown, &f.playback,
+                   [&](int display) { f.playback.framePresented(display); });
+  f.select(0);
+  REQUIRE(spin_until([&] { return !a_feed.loading(); }, 20s));
+  f.playback.play();
+  const std::int64_t start = f.clock->now;
+  const PlaybackSchedule schedule = f.playback.schedule();
+  for (std::size_t k = 1; k < schedule.size(); ++k) {
+    f.clock->now = start + schedule.due_ns(k);
+    f.playback.tick();  // on schedule, whatever B is doing
+    // A's frame k must arrive although B's decode (if any) is still blocked: a timeout here is A held up by B.
+    REQUIRE(spin_until([&] { return a_feed.shownDisplayIndex() == schedule.frame(k).display_index; }, 20s));
+  }
+  if (gate != nullptr) {
+    gate->release();
+  }
+  REQUIRE(spin_until([&] { return !a_feed.loading() && f.jobs.activeCount() == 0; }, 20s));
+  REQUIRE_FALSE(f.playback.playing());
+  return {f.playback.presented_frames(), f.playback.dropped_frames(), a_feed.maxInFlight()};
+}
+
+TEST_CASE("Compare B feed: a B that never returns does not change A's presented and dropped frames",
           "[fast][gui][compare][playback][open]") {
-  for (const bool with_b : {false, true}) {
-    CAPTURE(with_b);
+  PlayRun without_b;
+  {
     TwoFiles f;
-    if (!with_b) {
-      f.compare.clearB();
+    f.compare.clearB();
+    without_b = play_with_a_feed(f, nullptr);
+  }
+  auto gate = std::make_shared<Gate>();
+  PlayRun with_b;
+  {
+    TwoFiles f(std::make_shared<FlakyCore>(-1, gate));
+    REQUIRE(f.compare.has_b());
+    with_b = play_with_a_feed(f, gate);
+    gate->release();
+  }
+  CHECK(without_b.dropped == 0);
+  CHECK(with_b.dropped == without_b.dropped);
+  CHECK(with_b.presented == without_b.presented);
+  CHECK(with_b.max_in_flight == 1);
+}
+
+TEST_CASE("Compare B feed: playing past B's end leaves slot B empty even with a decode in flight",
+          "[fast][gui][compare][playback][open]") {
+  TwoFiles f;
+  f.compare.set_frame_offset(f.compare.b_frame_count() - 2);  // A frame 0 pairs with B's second-last frame
+  f.select(0);
+  REQUIRE(spin_until([&] { return f.compare.b_pair_exact(); }, 20s));
+  f.playback.play();
+  const std::int64_t start = f.clock->now;
+  const PlaybackSchedule& schedule = f.playback.schedule();
+  REQUIRE(schedule.size() >= 4);
+  f.clock->now = start + schedule.due_ns(1);
+  f.playback.tick();  // B's last frame is requested and not yet handled
+  REQUIRE(f.compare.b_frame_index() == f.compare.b_frame_count() - 1);
+  f.clock->now = start + schedule.due_ns(2);
+  f.playback.tick();  // A is past B's end now
+  REQUIRE(f.compare.b_frame_index() == -1);
+  CHECK(f.slot == nullptr);
+  REQUIRE(spin_until([&] { return f.jobs.activeCount() == 0; }, 20s));
+  QCoreApplication::processEvents();
+  CHECK(f.slot == nullptr);  // the decode that finished meanwhile did not fill the slot
+  CHECK(f.feed.held_frame() == -1);
+  CHECK_FALSE(f.feed.lagging());
+  f.playback.pause();
+}
+
+// FR-API-005 / chapter 12 §12.3.1 rule 4: the two decoders of one stream are two handles, each used by one thread at
+// a time, and decoding reads the stream's immutable index and RAP table only. Two jobs decode the same stream at once;
+// a debug build's misuse assertion (and TSan where the app models run under it) catches a violation.
+TEST_CASE("Compare B feed: both decoders of one stream decode at the same time", "[fast][gui][compare][open]") {
+  TwoFiles f(coreStreamApi(), false);
+  StreamSession* session = f.sessions->session(f.a);
+  REQUIRE(session->decoder() != nullptr);
+  REQUIRE(session->second_decoder() != nullptr);
+  const int frames = std::min(session->indexModel()->frame_count(), 20);
+  std::vector<QByteArray> first(static_cast<std::size_t>(frames));
+  std::vector<QByteArray> second(static_cast<std::size_t>(frames));
+  const auto run = [&](FrameDecoder* decoder, std::vector<QByteArray>& out, bool backwards) {
+    for (int i = 0; i < frames; ++i) {
+      const int display = backwards ? frames - 1 - i : i;
+      std::shared_ptr<PictureFrame> picture;
+      QString error;
+      if (decoder->decode(display, picture, error) == OVT_OK && picture != nullptr) {
+        out[static_cast<std::size_t>(display)] = luma(*picture);
+      }
     }
-    PictureDecodeFeed a_feed;  // slot A's feed, as the Picture panel runs it
-    a_feed.set_jobs(&f.jobs);
-    a_feed.setSink([](const std::shared_ptr<const PictureFrame>&) {});
-    a_feed.setSource(f.sessions->session(f.a)->decoder(), f.sessions->session(f.a)->owner(),
-                     f.sessions->session(f.a)->index());
-    QObject::connect(&f.selection, &SelectionModel::changed, &a_feed,
-                     [&](int) { a_feed.request(f.selection.frame_decode_index(), f.selection.frame_display_index()); });
-    QObject::connect(&a_feed, &PictureDecodeFeed::shown, &f.playback,
-                     [&](int display) { f.playback.framePresented(display); });
-    f.select(0);
-    REQUIRE(spin_until([&] { return !a_feed.loading(); }, 20s));
-    f.playback.play();
-    const std::int64_t start = f.clock->now;
-    const PlaybackSchedule schedule = f.playback.schedule();
-    for (std::size_t k = 1; k < schedule.size(); ++k) {
-      f.clock->now = start + schedule.due_ns(k);
-      f.playback.tick();
-      REQUIRE(spin_until([&] { return !a_feed.loading(); }, 20s));
-    }
-    CHECK_FALSE(f.playback.playing());
-    CHECK(f.playback.dropped_frames() == 0);
-    CHECK(f.playback.presented_frames() == static_cast<int>(schedule.size()) - 1);
-    CHECK(a_feed.maxInFlight() == 1);
+  };
+  std::thread a([&] { run(session->decoder(), first, false); });
+  std::thread b(
+      [&] { run(session->second_decoder(), second, true); });  // seeks backwards: the two never agree on order
+  a.join();
+  b.join();
+  for (int i = 0; i < frames; ++i) {
+    CAPTURE(i);
+    CHECK_FALSE(first[static_cast<std::size_t>(i)].isEmpty());
+    CHECK(first[static_cast<std::size_t>(i)] == second[static_cast<std::size_t>(i)]);
   }
 }
 
@@ -386,4 +523,68 @@ TEST_CASE("Compare B feed: a B that fails at frame N leaves slot B empty with th
   REQUIRE(spin_until([&] { return f.compare.b_pair_exact(); }, 20s));
   CHECK(f.feed.error().isEmpty());
   REQUIRE(f.slot != nullptr);
+}
+
+// E1 (WI-2.486d, hidden; run by hand on the Mac Mini, docs/acceptance/wi/WI-2.486.md): A plays at the native rate on
+// the real clock and the real decoders (hardware first) while B follows, with and without B; the counts are printed.
+//   OVT_COMPARE_A=<file> OVT_COMPARE_B=<file>|self ovt_tests_app_models "[.compare-playback-record]"
+// OVT_COMPARE_MODE (default 1, Side by side; 5 is Difference). OVT_COMPARE_SECONDS (default 10) bounds the run; A must
+// be at least that long, else it plays to its end.
+TEST_CASE("Compare B feed: record presented and dropped frames of A with and without B", "[.compare-playback-record]") {
+  const QString a_path = qEnvironmentVariable("OVT_COMPARE_A");
+  const QString b_path = qEnvironmentVariable("OVT_COMPARE_B");
+  const double seconds = qEnvironmentVariable("OVT_COMPARE_SECONDS", QStringLiteral("10")).toDouble();
+  const int mode =
+      qEnvironmentVariable("OVT_COMPARE_MODE", QStringLiteral("1")).toInt();  // 1 Side by side, 5 Difference
+  if (a_path.isEmpty() || b_path.isEmpty()) {
+    SKIP("set OVT_COMPARE_A and OVT_COMPARE_B (a file, or \"self\" for A's own file)");
+  }
+  for (const bool with_b : {false, true}) {
+    CAPTURE(with_b);
+    const bool self = b_path == QStringLiteral("self");
+    TwoFiles f(coreStreamApi(), !self, a_path, self ? QString() : b_path, true);
+    if (!with_b) {
+      f.compare.clearB();
+    }
+    PictureDecodeFeed a_feed;
+    a_feed.set_jobs(&f.jobs);
+    a_feed.setSink([](const std::shared_ptr<const PictureFrame>&) {});
+    StreamSession* session = f.sessions->session(f.a);
+    a_feed.setSource(session->decoder(), session->owner(), session->index());
+    QObject::connect(&f.selection, &SelectionModel::changed, &a_feed,
+                     [&](int) { a_feed.request(f.selection.frame_decode_index(), f.selection.frame_display_index()); });
+    QObject::connect(&a_feed, &PictureDecodeFeed::shown, &f.playback,
+                     [&](int display) { f.playback.framePresented(display); });
+    f.select(0);
+    REQUIRE(spin_until([&] { return !a_feed.loading(); }, 20s));
+    f.compare.set_mode(mode);
+    f.playback.play();
+    const auto start = std::chrono::steady_clock::now();
+    int max_lag = 0;
+    int lag_samples = 0;
+    long long lag_sum = 0;
+    spin_until(
+        [&] {
+          if (with_b && f.feed.lagging()) {
+            const int lag = f.compare.b_frame_index() - f.feed.held_frame();
+            max_lag = std::max(max_lag, lag);
+            lag_sum += lag;
+            ++lag_samples;
+          }
+          return !f.playback.playing() ||
+                 std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() >= seconds;
+        },
+        std::chrono::seconds(static_cast<int>(seconds) + 30));
+    const bool ended_by_clock = f.playback.playing();
+    f.playback.pause();
+    const int a_at_stop = f.selection.frame_display_index();
+    const int b_at_stop = f.feed.held_frame();
+    const bool exact = spin_until([&] { return !with_b || f.compare.b_pair_exact(); }, 20s);
+    std::printf(
+        "compare-playback: A=%s B=%s %s: presented %d, dropped %d, A at frame %d (%s), B held %d, max lag %d frames, "
+        "mean lag %.1f frames, exact pair after the stop: %s\n",
+        qPrintable(a_path), qPrintable(b_path), with_b ? "with B" : "without B", f.playback.presented_frames(),
+        f.playback.dropped_frames(), a_at_stop, ended_by_clock ? "stopped at the time limit" : "played to the end",
+        b_at_stop, max_lag, lag_samples > 0 ? static_cast<double>(lag_sum) / lag_samples : 0.0, exact ? "yes" : "no");
+  }
 }
