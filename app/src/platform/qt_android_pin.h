@@ -3,9 +3,10 @@
 //
 // The Qt versions OVT's Android workarounds were verified against (chapter 13 §13.3.7; third_party/VERSIONS.md, Qt
 // row). Several Android files replace or call Qt internals that a later Qt may change or fix itself: the QtView JNI
-// natives (#1272, qt_view_android.cpp), Qt's private high-DPI header (display_density.cpp) and QtInputDelegate's
-// package-private key natives (#1366, OvtQtKeys.java, key_input.cpp). Each of them checks OVT_QT_ANDROID_VERIFIED and
-// stops the build with what to re-verify, so a Qt bump (WI-0.059) cannot carry them over unchecked.
+// natives (#1272, qt_view_android.cpp), Qt's private high-DPI header (display_density.cpp), QtInputDelegate's
+// package-private key natives (#1366, OvtQtKeys.java, key_input.cpp) and the window-surface hand-over (#1386,
+// OvtQtSurface.java, checked in platform_android.cpp). Each of them checks OVT_QT_ANDROID_VERIFIED and stops the build
+// with what to re-verify, so a Qt bump (WI-0.059) cannot carry them over unchecked.
 
 #pragma once
 

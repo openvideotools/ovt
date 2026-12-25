@@ -44,6 +44,14 @@ class NativeOutput {
   // Whether the surface create_surface() returned is the surface's to destroy. A Kind::VulkanSurface target hands in
   // a VkSurfaceKHR the host created and destroys itself (QVulkanInstance::surfaceForWindow, §10.4.2).
   [[nodiscard]] virtual bool owns_surface() const { return true; }
+  // The size MoltenVK compares the swapchain with (macOS: the layer's bounds x contentsScale, in device pixels), or
+  // false when the platform reports none. When it differs from the configured size the next acquire or present is
+  // VK_SUBOPTIMAL_KHR and libplacebo recreates the swapchain inside pl_swapchain_start_frame() (#1560).
+  [[nodiscard]] virtual bool natural_extent(int& width, int& height) const {
+    (void)width;
+    (void)height;
+    return false;
+  }
 };
 
 // How libovt-render reaches the platform's native targets. `create` is null on platforms without one (a NATIVE
@@ -78,6 +86,10 @@ PFN_vkGetInstanceProcAddr loader_get_instance_proc_addr();
 // Test seam: replaces the platform provider for VideoSurfaces initialised afterwards (nullptr restores it). Not
 // thread-safe; render tests call it before creating a surface.
 OVT_RENDER_API void set_native_provider_for_tests(const NativeProvider* provider);
+// Test seam (#1560): while set, every wait for pending presents appends its duration in milliseconds to `sink`
+// (nullptr stops it). Not thread-safe, like the provider seam.
+OVT_RENDER_API void set_present_wait_log_for_tests(std::vector<double>* sink);
+std::vector<double>* present_wait_log();
 
 // The output a NATIVE target gets on a surface that offers `formats` (chapter 10 §10.4.1, §10.4.2, RND-0040).
 struct NativeChoice {

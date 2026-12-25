@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <utility>
 
 #include "ovt/io.h"
@@ -137,6 +138,18 @@ std::vector<std::uint8_t> ContainerGuard::samples(int track_index) {
   const std::unique_lock lock(mutex_);
   ovt_Buffer buffer{nullptr, 0};
   if (container_ == nullptr || ovt_container_sample_table(container_, track_index, 0, 0, &buffer) != OVT_OK) {
+    ovt_buffer_free(&buffer);
+    return {};
+  }
+  std::vector<std::uint8_t> out(buffer.data, std::next(buffer.data, static_cast<std::ptrdiff_t>(buffer.size)));
+  ovt_buffer_free(&buffer);
+  return out;
+}
+
+std::vector<std::uint8_t> ContainerGuard::edit_list(int track_index) {
+  const std::unique_lock lock(mutex_);
+  ovt_Buffer buffer{nullptr, 0};
+  if (container_ == nullptr || ovt_container_edit_list(container_, track_index, nullptr, &buffer) != OVT_OK) {
     ovt_buffer_free(&buffer);
     return {};
   }
@@ -280,6 +293,7 @@ ContainerTreeModel::ContainerTreeModel(QObject* parent)
       tracks_(new TrackTableModel(this)),
       fragments_(new FragmentModel(this)),
       samples_(new SampleTableModel(this)),
+      edit_list_(new EditListModel(this)),
       encryption_(new EncryptionModel(this)),
       hdr_(new HdrMetadataModel()) {
   hdr_->setParent(this);
@@ -372,6 +386,7 @@ void ContainerTreeModel::setSource(std::shared_ptr<ContainerSource> source, cons
   tracks_->setTree(nullptr);
   fragments_->setTimeline(-1, {});
   samples_->setTable(-1, {});
+  edit_list_->setList(-1, {});
   totals_requested_ = false;
   encryption_->setInfo(-1, {});
   if (busy_ != 0) {  // the jobs of the old source no longer report
@@ -891,6 +906,52 @@ void ContainerTreeModel::selectSample(int track_index, int sample_index, const Q
   selection_->setBytes(ByteSpan{samples_->data(row, SampleTableModel::OffsetRole).toULongLong(),
                                 samples_->data(row, SampleTableModel::SizeRole).toULongLong()},
                        origin);
+}
+
+void ContainerTreeModel::loadEditList(int track_index) {
+  if (!source_ || track_index < 0) {
+    edit_list_->setList(-1, {});
+    return;
+  }
+  // Whether the track has an elst at all: without one the core gives the implicit edit (§8.4.2 step 1).
+  bool present = true;
+  if (snapshot_ && snapshot_->tree->tracks() != nullptr) {
+    for (const fb::TrackInfo* t : *snapshot_->tree->tracks()) {
+      if (t->index() == static_cast<std::uint32_t>(track_index)) {
+        present = t->edit_list_present();
+      }
+    }
+  }
+  edit_list_->setLoading(track_index);
+  struct Result {
+    std::vector<std::uint8_t> bytes;
+    std::vector<SegmentSkips> skips;
+  };
+  auto result = std::make_shared<Result>();
+  run(
+      tr("Edit list"),
+      [source = source_, track_index, result] {
+        result->bytes = source->edit_list(track_index);
+        if (!result->bytes.empty()) {
+          result->skips = edit_list_skips(result->bytes, source->samples(track_index));
+        }
+      },
+      [this, track_index, result, present] {
+        if (edit_list_->loading() && edit_list_->track() == track_index) {  // a later track was asked for since
+          edit_list_->setList(track_index, std::move(result->bytes), std::move(result->skips), present);
+        }
+      });
+}
+
+void ContainerTreeModel::selectEditSegment(int track_index, qlonglong first_sample, const QString& origin) {
+  if (selection_ == nullptr || first_sample < 0 || first_sample > std::numeric_limits<int>::max()) {
+    return;
+  }
+  if (samples_->track() == track_index) {
+    selectSample(track_index, static_cast<int>(first_sample), origin);
+  } else if (track_index == selection_->track_index()) {
+    selection_->setSample(static_cast<int>(first_sample), origin);
+  }
 }
 
 // #1466: a fragmented track's Samples, Duration and Bitrate count every fragment, so the Tracks tab sums the track's
