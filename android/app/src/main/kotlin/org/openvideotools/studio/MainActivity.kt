@@ -31,6 +31,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import org.qtproject.qt.android.OvtQtKeys
 import org.qtproject.qt.android.OvtQtResume
+import org.qtproject.qt.android.OvtQtRetry
 import org.qtproject.qt.android.QtQmlStatus
 import org.qtproject.qt.android.QtQuickView
 import org.qtproject.qt.android.QtSignalListener
@@ -701,7 +702,7 @@ class MainActivity : AppCompatActivity() {
             if (isDestroyed || surfaceRetryDone || !qtStarted || qtHasSurfaceView()) return@postDelayed
             surfaceRetryDone = true
             Log.i(TAG, "OVT: diag retry step 1: no Qt surface view 5 s after onResume, requestUpdate")
-            org.qtproject.qt.android.OvtQtRetry.retry(1)
+            OvtQtRetry.retry(1)
             dumpQtTreeLater("retry1", longArrayOf(1000L, 3000L))
             qtView.postDelayed({
                 if (isDestroyed || qtHasSurfaceView()) {
@@ -709,7 +710,7 @@ class MainActivity : AppCompatActivity() {
                     return@postDelayed
                 }
                 Log.i(TAG, "OVT: diag retry step 2: still no Qt surface view, hide and show the windows")
-                org.qtproject.qt.android.OvtQtRetry.retry(2)
+                OvtQtRetry.retry(2)
                 dumpQtTreeLater("retry2", longArrayOf(1000L, 3000L))
             }, 3500L)
         }, 5000L)
