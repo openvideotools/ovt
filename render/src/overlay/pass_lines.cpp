@@ -15,6 +15,7 @@
 
 #include <libplacebo/gpu.h>
 
+#include "overlay/pass_dialect.h"
 #include "ovt/render/overlay_set.h"
 #include "shaders/lines_glsl.h"
 
@@ -54,27 +55,46 @@ void emit_block(const GridNode& n, float pw, float ph, std::vector<GridVertex>& 
   }
 }
 
-std::string shader_source(const char* stage, bool fragment) {
-  std::string src = "#version 450\n#define ";
-  src += stage;
-  src += "\n";
-  src +=
-      fragment ? "layout(binding = 1) uniform sampler2D palette;\n" : "layout(binding = 0) uniform sampler2D ends;\n";
+constexpr std::array<ConstantField, 8> kFields = {{
+    {"viewport_half", PL_VAR_FLOAT, 2, offsetof(LinePassConstants, viewport_half)},
+    {"pan", PL_VAR_FLOAT, 2, offsetof(LinePassConstants, pan)},
+    {"clip", PL_VAR_FLOAT, 4, offsetof(LinePassConstants, clip)},
+    {"picture", PL_VAR_FLOAT, 2, offsetof(LinePassConstants, picture)},
+    {"zoom", PL_VAR_FLOAT, 1, offsetof(LinePassConstants, zoom)},
+    {"line_scale", PL_VAR_FLOAT, 1, offsetof(LinePassConstants, line_scale)},
+    {"tex_w", PL_VAR_SINT, 1, offsetof(LinePassConstants, tex_w)},
+    {"pad", PL_VAR_SINT, 1, offsetof(LinePassConstants, pad)},
+}};
+
+std::string shader_source(const PassDialect& dialect, const char* stage, bool fragment) {
+  std::string src = dialect.header(kFields);
+  src += std::string("#define ") + stage + "\n";
+  if (fragment) {
+    src += dialect.sampler(1, "sampler2D palette");
+  } else {
+    // GLES samples no 32-bit float texture through libplacebo, so GL keeps the endpoints in RGBA16UI: grid and
+    // partition endpoints are whole luma samples in [0, 65535] (LinePass::upload).
+    src += dialect.vulkan() ? dialect.sampler(0, "sampler2D ends") + "#define OVT_ENDS(p) texelFetch(ends, p, 0)\n"
+                            : dialect.sampler(0, "usampler2D ends") + "#define OVT_ENDS(p) vec4(texelFetch(ends, p, 0))\n";
+    // Vulkan reads the corner attribute; GL takes the vertex index (its attribute is a float, see lines.glsl).
+    src += dialect.vulkan() ? "layout(location = 0) in uint corner;\n#define OVT_CORNER int(corner)\n"
+                            : "layout(location = 0) in float corner;\n#define OVT_CORNER (VID % 6)\n";
+  }
   src += shaders::kLines;
   return src;
 }
 
-pl_pass create_line_pass(pl_gpu gpu, pl_fmt target_format, pl_fmt corner_fmt, std::string& err) {
-  if (!gpu->glsl.vulkan) {
-    err = "overlay passes need libplacebo's Vulkan backend";
+pl_pass create_line_pass(pl_gpu gpu, PassDialect& dialect, pl_fmt target_format, pl_fmt corner_fmt,
+                         std::string& err) {
+  if (!PassDialect::of(gpu, dialect, err)) {
     return nullptr;
   }
-  if (gpu->limits.max_pushc_size < sizeof(LinePassConstants)) {
+  if (dialect.vulkan() && gpu->limits.max_pushc_size < sizeof(LinePassConstants)) {
     err = "the line pass needs " + std::to_string(sizeof(LinePassConstants)) + " bytes of push constants";
     return nullptr;
   }
-  const std::string vertex = shader_source("OVT_VERTEX", false);
-  const std::string fragment = shader_source("OVT_FRAGMENT", true);
+  const std::string vertex = shader_source(dialect, "OVT_VERTEX", false);
+  const std::string fragment = shader_source(dialect, "OVT_FRAGMENT", true);
   std::array<struct pl_desc, 2> descs = {
       pl_desc{.name = "ends", .type = PL_DESC_SAMPLED_TEX, .binding = 0, .access = PL_DESC_ACCESS_READONLY},
       pl_desc{.name = "palette", .type = PL_DESC_SAMPLED_TEX, .binding = 1, .access = PL_DESC_ACCESS_READONLY}};
@@ -93,7 +113,7 @@ pl_pass create_line_pass(pl_gpu gpu, pl_fmt target_format, pl_fmt corner_fmt, st
   params.type = PL_PASS_RASTER;
   params.descriptors = descs.data();
   params.num_descriptors = static_cast<int>(descs.size());
-  params.push_constants_size = sizeof(LinePassConstants);
+  dialect.set_constants(params, kFields, sizeof(LinePassConstants));
   params.glsl_shader = fragment.c_str();
   params.vertex_type = PL_PRIM_TRIANGLE_LIST;
   params.vertex_attribs = &attrib;
@@ -214,12 +234,22 @@ bool GridLineCache::update(const OverlaySet& set, uint32_t layers, double zoom, 
 }
 
 bool LinePass::ensure_corners(pl_gpu gpu, int vertex_count, std::string& err) {
+  const bool gl = !gpu->glsl.vulkan;
   if (corner_fmt_ == nullptr) {
-    corner_fmt_ = find_corner_fmt(gpu);
+    // GL: a float per vertex streamed from host memory (libplacebo's GLES backend has no pl_buf, #1530), unused by
+    // the shader, which takes VID % 6.
+    corner_fmt_ = gl ? pl_find_vertex_fmt(gpu, PL_FMT_FLOAT, 1) : find_corner_fmt(gpu);
     if (corner_fmt_ == nullptr) {
-      err = "no integer vertex format for the grid line pass";
+      err = gl ? "no float vertex format for the grid line pass" : "no integer vertex format for the grid line pass";
       return false;
     }
+  }
+  if (gl) {
+    if (corner_data_.size() < static_cast<size_t>(vertex_count) * corner_fmt_->texel_size) {
+      corner_data_.assign(static_cast<size_t>(vertex_count) * corner_fmt_->texel_size, 0);
+    }
+    corner_vertices_ = vertex_count;
+    return true;
   }
   if (corners_ != nullptr && corner_vertices_ >= vertex_count) {
     return true;
@@ -266,9 +296,11 @@ bool LinePass::upload(pl_gpu gpu, const GridLines& lines, std::string& err) {
     err = "grid line list of " + std::to_string(count) + " vertices exceeds the endpoint texture";
     return false;
   }
-  pl_fmt fmt = pl_find_named_fmt(gpu, "rgba32f");
+  const bool gl = !gpu->glsl.vulkan;
+  const char* fmt_name = gl ? "rgba16u" : "rgba32f";
+  pl_fmt fmt = pl_find_named_fmt(gpu, fmt_name);
   if (fmt == nullptr || (fmt->caps & PL_FMT_CAP_SAMPLEABLE) == 0) {
-    err = "overlay texture format rgba32f is not sampleable";
+    err = std::string("overlay texture format ") + fmt_name + " is not sampleable";
     return false;
   }
   struct pl_tex_params tp = {};
@@ -283,17 +315,35 @@ bool LinePass::upload(pl_gpu gpu, const GridLines& lines, std::string& err) {
       return false;
     }
   }
-  std::vector<float> texels(w * h * 4, 0.0F);
-  for (size_t i = 0; i < count; ++i) {
-    texels[(i * 4)] = lines.vertices[i].x;
-    texels[(i * 4) + 1] = lines.vertices[i].y;
-    texels[(i * 4) + 2] = static_cast<float>(lines.vertices[i].color_idx);
-  }
   struct pl_tex_transfer_params xfer = {};
   xfer.tex = ends_;
   xfer.rc = {0, 0, 0, static_cast<int>(w), static_cast<int>(h), 1};
-  xfer.row_pitch = w * 4 * sizeof(float);
-  xfer.ptr = texels.data();
+  std::vector<float> texels;
+  std::vector<uint16_t> words;
+  if (gl) {
+    words.assign(w * h * 4, 0);
+    for (size_t i = 0; i < count; ++i) {
+      const GridVertex& v = lines.vertices[i];
+      if (v.x < 0.0F || v.y < 0.0F || v.x > 65535.0F || v.y > 65535.0F) {
+        err = "grid line endpoint outside the 16-bit range of the GL endpoint texture";
+        return false;
+      }
+      words[(i * 4)] = static_cast<uint16_t>(v.x);
+      words[(i * 4) + 1] = static_cast<uint16_t>(v.y);
+      words[(i * 4) + 2] = v.color_idx;
+    }
+    xfer.row_pitch = w * 4 * sizeof(uint16_t);
+    xfer.ptr = words.data();
+  } else {
+    texels.assign(w * h * 4, 0.0F);
+    for (size_t i = 0; i < count; ++i) {
+      texels[(i * 4)] = lines.vertices[i].x;
+      texels[(i * 4) + 1] = lines.vertices[i].y;
+      texels[(i * 4) + 2] = static_cast<float>(lines.vertices[i].color_idx);
+    }
+    xfer.row_pitch = w * 4 * sizeof(float);
+    xfer.ptr = texels.data();
+  }
   if (!pl_tex_upload(gpu, &xfer)) {
     err = "pl_tex_upload failed for the grid line endpoints";
     return false;
@@ -312,7 +362,7 @@ bool LinePass::run(pl_gpu gpu, pl_tex target, pl_tex palette, LinePassConstants 
     return true;
   }
   if (pass_ == nullptr) {
-    pass_ = create_line_pass(gpu, target->params.format, corner_fmt_, err);
+    pass_ = create_line_pass(gpu, dialect_, target->params.format, corner_fmt_, err);
     if (pass_ == nullptr) {
       return false;
     }
@@ -328,10 +378,14 @@ bool LinePass::run(pl_gpu gpu, pl_tex target, pl_tex palette, LinePassConstants 
   struct pl_pass_run_params run = {};
   run.pass = pass_;
   run.desc_bindings = bindings.data();
-  run.push_constants = &constants;
+  dialect_.bind_constants(run, &constants);
   run.target = target;
   run.vertex_count = lines_ * kCornersPerLine;
-  run.vertex_buf = corners_;
+  if (corners_ != nullptr) {
+    run.vertex_buf = corners_;
+  } else {
+    run.vertex_data = corner_data_.data();
+  }
   pl_pass_run(gpu, &run);
   return true;
 }
@@ -340,6 +394,7 @@ void LinePass::destroy(pl_gpu gpu) {
   pl_pass_destroy(gpu, &pass_);
   pl_tex_destroy(gpu, &ends_);
   pl_buf_destroy(gpu, &corners_);
+  corner_data_.clear();
   corner_vertices_ = 0;
   lines_ = 0;
 }

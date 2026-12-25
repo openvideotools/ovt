@@ -173,6 +173,23 @@ struct Measurements {
   double gpu_time_ms = 0;  // last render()+measure pass GPU time (0 if timers unavailable)
 };
 
+// ---- What the renderer can draw on this GPU (SPEC-ASSUMPTION(#1530), D's addendum to its ruling) ----------------
+// A group of overlay passes (§10.5.6) that the GPU cannot run. Bits of RendererCaps::unavailable_overlay_passes.
+enum class OverlayPass : uint32_t {
+  Fill = 1U << 0,     // passes 2-4: QP/bit heatmap, block-type fills, skip hatch
+  Lines = 1U << 1,    // pass 5: grid and partition lines
+  Misc = 1U << 2,     // pass 7 deblocking edges, passes 10 and 12 (selection, probe), the sample grid
+  Arrows = 1U << 3,   // passes 8-9: intra directions, motion vectors
+  Labels = 1U << 4,   // pass 11: block labels and sample values
+  IdBuffer = 1U << 5  // §10.5.6 id buffer behind pick()
+};
+inline constexpr uint32_t kOverlayPassCount = 6;
+
+struct RendererCaps {
+  uint32_t unavailable_overlay_passes = 0;  // OverlayPass bits; set after init() or later, never cleared
+  bool measurements_available = false;      // false: measure() never becomes valid on this surface
+};
+
 // ---- §10.2.7 VideoSurface -----------------------------------------------------------------------------------
 // Threading: a VideoSurface is confined to the thread that called init() (the render thread).
 class OVT_RENDER_API VideoSurface {
@@ -194,6 +211,11 @@ class OVT_RENDER_API VideoSurface {
   virtual bool export_png(const char* path, ExportKind, const ViewState* view_or_null) = 0;  // §10.8
   [[nodiscard]] virtual DisplayTarget::OutputEncoding active_encoding() const = 0;
   [[nodiscard]] virtual const char* last_error() const = 0;  // "" when none; stable code prefix "RND-nnnn"
+  // A pass or the measurements being unavailable is no error: it is logged once (RND-0080) and leaves last_error()
+  // empty. Read after init(), on the render thread.
+  [[nodiscard]] virtual RendererCaps caps() const = 0;
+  [[nodiscard]] virtual const char* overlay_pass_error(OverlayPass) const = 0;  // reason, "" when available
+  [[nodiscard]] virtual const char* measurements_error() const = 0;            // reason, "" when available
 };
 
 // NOLINTEND(modernize-avoid-c-arrays,readability-isolate-declaration)
