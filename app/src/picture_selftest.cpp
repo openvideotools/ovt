@@ -15,10 +15,14 @@
 #include <QCoreApplication>
 #include <QGuiApplication>
 #include <QJniObject>
+#include <QObject>
+#include <QPoint>
 #include <QQuickRenderControl>
 #include <QQuickRenderTarget>
 #include <QQuickWindow>
+#include <QRect>
 #include <QSize>
+#include <QStringList>
 #include <QTimer>
 
 #include <algorithm>
@@ -29,13 +33,18 @@
 #include <cstdio>
 #include <cstdlib>
 #include <memory>
+#include <span>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
+#include "ovt/render/overlay_set.h"
 #include "ovt/render/video_surface.h"
+#include "ovt_model_generated.h"
 #include "picture_frame.h"
 #include "picture_host.h"
+#include "picture_overlays.h"
 #include "surface/output_download.h"  // ovt::render::detail::download_output (exported)
 
 namespace ovt::app {
@@ -45,6 +54,8 @@ namespace {
 constexpr int kAt2Frames = 300;
 constexpr int kAt2Width = 320;
 constexpr int kAt2Height = 180;
+constexpr int kAt4Width = 320;  // whole 64x64 CTUs
+constexpr int kAt4Height = 192;
 constexpr int kStartDelayMs = 3000;  // after QtQuickView's window is up
 
 bool enabled() {
@@ -404,6 +415,130 @@ void run_at2() {
       worst, exact, qEnvironmentVariableIsSet("OVT_RENDER_GL_FINISH") ? "1" : "0", pass ? "PASS" : "FAIL");
 }
 
+// AT4 of WI-A.408 (SPEC-ASSUMPTION(#1530)): a FrameAnalysis of 64x64 CTUs split into 32x32 CUs, intra and inter in a
+// checkerboard, with a QP each and deblocking edges on the CU boundaries, so that the fill (prediction tint, QP
+// heatmap), lines (CTU and CU grids) and misc (deblocking edges, probe, selection) passes all have something to draw.
+std::shared_ptr<const std::vector<std::uint8_t>> at4_analysis(int w, int h) {
+  namespace fb = ovt::fb;
+  auto fa = std::make_unique<fb::FrameAnalysisT>();
+  fa->schema_version = 1;
+  fa->plugin_id = "ovt.selftest";
+  auto grid = std::make_unique<fb::CellGridT>();
+  grid->cells_w = static_cast<std::uint32_t>((w + 3) / 4);
+  grid->cells_h = static_cast<std::uint32_t>((h + 3) / 4);
+  fa->grid = std::move(grid);
+  const auto block = [&fa](std::int32_t parent, fb::BlockKind kind, const fb::Rect& r, std::uint8_t level) {
+    auto b = std::make_unique<fb::BlockT>();
+    b->id = static_cast<std::uint32_t>(fa->blocks.size());
+    b->parent = parent;
+    b->kind = kind;
+    b->rect = std::make_unique<fb::Rect>(r);
+    b->level = level;
+    if (parent >= 0) {
+      fa->blocks[static_cast<std::size_t>(parent)]->children.push_back(b->id);
+    }
+    fb::BlockT& ref = *b;
+    fa->blocks.push_back(std::move(b));
+    return &ref;
+  };
+  block(-1, fb::BlockKind::Other, fb::Rect(0, 0, w, h), 0);
+  for (std::int32_t y = 0; y < h; y += 64) {
+    for (std::int32_t x = 0; x < w; x += 64) {
+      const auto ctu = static_cast<std::int32_t>(block(0, fb::BlockKind::CTU, fb::Rect(x, y, 64, 64), 1)->id);
+      for (std::int32_t dy = 0; dy < 64; dy += 32) {
+        for (std::int32_t dx = 0; dx < 64; dx += 32) {
+          fb::BlockT* cu = block(ctu, fb::BlockKind::CU, fb::Rect(x + dx, y + dy, 32, 32), 2);
+          cu->pred = ((x + dx + y + dy) / 32) % 2 == 0 ? fb::PredKind::Intra : fb::PredKind::Inter;
+          cu->qp = static_cast<std::int16_t>(20 + (((x + dx) / 32 + (y + dy) / 32) % 20));
+        }
+      }
+    }
+  }
+  fb::CellGridT& cells = *fa->grid;
+  for (std::uint32_t cy = 0; cy < cells.cells_h; ++cy) {
+    for (std::uint32_t cx = 0; cx < cells.cells_w; ++cx) {
+      // The leaf CU over this cell: CTUs in raster order after the root, four CUs (raster order) after each.
+      const std::uint32_t ctus_w = (cells.cells_w + 15) / 16;
+      const std::uint32_t ctu = ((cy / 16) * ctus_w) + (cx / 16);
+      const std::uint32_t id = 1 + (ctu * 5) + 1 + (((cy / 8) % 2) * 2) + ((cx / 8) % 2);
+      const fb::BlockT& cu = *fa->blocks.at(id);
+      cells.block_id.push_back(id);
+      cells.pred.push_back(static_cast<std::uint8_t>(cu.pred));
+      cells.qp.push_back(cu.qp);
+      cells.deblock_bs_v.push_back(cx % 8 == 0 ? 2 : 0);
+      cells.deblock_bs_h.push_back(cy % 8 == 0 ? 2 : 0);
+    }
+  }
+  flatbuffers::FlatBufferBuilder fbb;
+  fb::FinishFrameAnalysisBuffer(fbb, fb::FrameAnalysis::Pack(fbb, fa.get()));
+  const std::span<const std::uint8_t> bytes(fbb.GetBufferPointer(), fbb.GetSize());
+  return std::make_shared<const std::vector<std::uint8_t>>(bytes.begin(), bytes.end());
+}
+
+// A fixed overlay snapshot for the host (no snapshotChanged signal: it never changes).
+class FixedOverlays final : public QObject, public OverlaySnapshotSource {
+ public:
+  explicit FixedOverlays(OverlaySnapshot snapshot) : snapshot_(std::move(snapshot)) {}
+  [[nodiscard]] OverlaySnapshot overlay_snapshot() const override { return snapshot_; }
+
+ private:
+  OverlaySnapshot snapshot_;
+};
+
+// The pass names of RND-0080 (video_surface_impl.cpp), by OverlayPass bit index.
+QString pass_names(quint32 bits) {
+  static constexpr std::array<const char*, ovt::render::kOverlayPassCount> kNames = {"fill",   "lines",  "misc",
+                                                                                     "arrows", "labels", "id buffer"};
+  QStringList names;
+  for (std::size_t i = 0; i < kNames.size(); ++i) {
+    if ((bits & (1U << i)) != 0) {
+      names << QString::fromLatin1(kNames.at(i));
+    }
+  }
+  return names.isEmpty() ? QStringLiteral("none") : names.join(QLatin1Char(','));
+}
+
+// AT4: with the fill, lines and misc overlays on, a shown frame raises no renderer error (RND-0002) and none of
+// those three passes is unavailable (RND-0080). Arrows, labels and the id buffer are WI-A.408b's: reported, not
+// judged here (smoke.sh holds their fixed allow-list until then).
+void run_at4() {
+  const std::shared_ptr<PictureFrame> frame =
+      make_frame(kAt4Width, kAt4Height, 8, [](std::uint32_t x, std::uint32_t y) { return 16U + ((x + y) % 220U); });
+  Harness harness;
+  std::string why;
+  if (!harness.init(QSize(kAt4Width, kAt4Height), why)) {
+    fail(4, why);
+    return;
+  }
+  using ovt::render::OverlayLayer;
+  OverlaySnapshot snapshot;
+  snapshot.config.layers =
+      static_cast<std::uint32_t>(OverlayLayer::PredFill) | static_cast<std::uint32_t>(OverlayLayer::Heatmap) |
+      static_cast<std::uint32_t>(OverlayLayer::GridCU) | static_cast<std::uint32_t>(OverlayLayer::GridCTU) |
+      static_cast<std::uint32_t>(OverlayLayer::DeblockEdges);
+  snapshot.config.heatmap = ovt::render::HeatmapSource::QP;
+  snapshot.analysis = at4_analysis(kAt4Width, kAt4Height);
+  snapshot.revision = 1;
+  FixedOverlays overlays(snapshot);
+  harness.host().set_overlay_source(&overlays);
+  harness.host().set_probe(QPoint(40, 40));
+  harness.host().set_selection_rect(QRect(64, 32, 96, 64));
+  harness.host().set_picture(frame);
+  static_cast<void>(harness.frame());
+  harness.host().update();  // the renderer's stats reach the item in the next synchronize()
+  const std::vector<std::uint8_t> shown = harness.frame();
+  const quint32 unavailable = harness.host().renderer_unavailable_passes();
+  constexpr quint32 kJudged = static_cast<quint32>(ovt::render::OverlayPass::Fill) |
+                              static_cast<quint32>(ovt::render::OverlayPass::Lines) |
+                              static_cast<quint32>(ovt::render::OverlayPass::Misc);
+  const QString error = harness.host().last_error();
+  const bool pass = !shown.empty() && error.isEmpty() && (unavailable & kJudged) == 0;
+  qInfo("OVT: picture-selftest AT4 device=\"%s\" interop=%s unavailable=%s error=\"%s\" result=%s",
+        qPrintable(harness.device()), qPrintable(harness.host().interop()), qPrintable(pass_names(unavailable)),
+        qPrintable(error), pass ? "PASS" : "FAIL");
+  harness.host().set_overlay_source(nullptr);
+}
+
 }  // namespace
 
 void maybe_schedule_picture_selftest() {
@@ -415,6 +550,7 @@ void maybe_schedule_picture_selftest() {
   QTimer::singleShot(kStartDelayMs, qApp, [] {
     run_at1();
     run_at2();
+    run_at4();
     qInfo("OVT: picture-selftest done");
   });
 }
