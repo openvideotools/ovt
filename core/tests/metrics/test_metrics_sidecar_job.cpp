@@ -199,6 +199,8 @@ TEST_CASE("sidecar job: MetricJob scores a sidecar, stores its maps at B = 16 an
     REQUIRE(r.frames.size() == 3);
     for (size_t i = 0; i < 3; ++i) {
       CHECK(r.frames[i]->frame->decode_index() == static_cast<int32_t>(i));
+      REQUIRE(r.frames[i]->ref_frame);  // the host's, as for any plugin (#1394)
+      CHECK(r.frames[i]->ref_frame->display_index() == static_cast<int32_t>(i));
       REQUIRE(r.frames[i]->values.size() == 1);
       CHECK(r.frames[i]->values[0] == (std::string_view(mode) == "map" ? 0.0 : 9.0));
     }
@@ -217,6 +219,14 @@ TEST_CASE("sidecar job: MetricJob scores a sidecar, stores its maps at B = 16 an
       CHECK(job->maps().empty());
     }
     CHECK(r.engine == (std::string_view(mode) == "engine" ? "fake engine 2.0 (display None)" : "fake_mse"));
+    if (std::string_view(mode) == "engine") {  // the finish() values become MetricsResult.sequence (#1394)
+      REQUIRE(r.sequence);
+      CHECK(r.sequence->values == std::vector<double>{42.0});
+      CHECK_FALSE(r.sequence->frame);
+      CHECK_FALSE(r.sequence->ref_frame);
+    } else {
+      CHECK_FALSE(r.sequence);
+    }
     CHECK(s.starts() == 2);  // the registry's handshake, then the job's instance
   }
 }
@@ -281,6 +291,8 @@ TEST_CASE("sidecar job: the C API lists and scores a sidecar found on OVT_SIDECA
     CHECK(f->values()->Get(0) == 9.0);
   }
   CHECK(r->pooled_mean()->Get(0) == 9.0);
+  REQUIRE(r->sequence() != nullptr);  // the sidecar's finish() score reaches the report (#1394)
+  CHECK(r->sequence()->values()->Get(0) == 42.0);
   ovt_buffer_free(&report);
   ovt_metrics_job_release(job);
   CHECK(s.starts() == 2);

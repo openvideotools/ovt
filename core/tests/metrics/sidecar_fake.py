@@ -175,7 +175,7 @@ def main():
                     }
                 )
         elif cmd == "finish":
-            write({"values": None})
+            write({"values": [42.0] if mode == "engine" else None})  # "engine" also has a sequence score
         elif cmd == "quit":
             if mode == "stubborn":
                 time.sleep(3600)
