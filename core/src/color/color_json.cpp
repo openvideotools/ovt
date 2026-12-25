@@ -100,7 +100,8 @@ struct Invalid {
   std::string what;
 };
 
-ovt_status invalid(const Invalid& e) noexcept {
+// Not noexcept: the message string may fail to allocate; the ovt::api::guarded() boundary turns that into OVT_E_NOMEM.
+ovt_status invalid(const Invalid& e) {
   std::string message = "ovt_color_from_json: ";
   message += e.key;
   message += ": ";
