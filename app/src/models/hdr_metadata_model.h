@@ -44,6 +44,7 @@
 #include <vector>
 
 #include "color_override.h"
+#include "ovt/color.h"
 
 namespace ovt::app {
 
@@ -61,6 +62,7 @@ struct HdrColor {
   std::uint32_t mdcv_min_luminance = 0;
   int max_cll = 0;  // cd/m²; 0 = absent
   int max_fall = 0;
+  int chroma_siting = 0;  // 0 unknown, 1 left, 2 center, 3 top-left
 };
 
 // One place the core found or looked for HDR information (HdrSignal of ovt_container.fbs).
@@ -91,6 +93,10 @@ struct HdrInput {
   std::vector<HdrSignalInfo> signal_list;
   bool box_vs_bitstream_mismatch = false;
   std::vector<HdrDiagnostic> diagnostics;
+  // True when the input is the stream's own ovt_ColorDescription (ovt_stream_color, WI-1.240b), not an HdrMetadata
+  // table: there is no classification, every row's source is the bitstream, and HDR10+ is known by presence only.
+  bool bitstream_only = false;
+  bool hdr10plus_present = false;
 };
 
 struct HdrRow {
@@ -132,6 +138,9 @@ class HdrMetadataModel : public QAbstractListModel {
   // image or as an object with the ovt_ColorDescription field names). For the test harness and `ovt probe --hdr`
   // output; false when `kind` is missing.
   Q_INVOKABLE bool setFromJson(const QVariantMap& json);
+  // The stream's own colour description where the file has no HdrMetadata table (elementary streams, MPEG-TS;
+  // WI-1.240b): rows with the source "Bitstream" and no classification.
+  void setStreamColor(const ovt_ColorDescription& color);
   void setInput(HdrInput input);
   Q_INVOKABLE void clear();
 

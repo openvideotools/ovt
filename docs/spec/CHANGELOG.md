@@ -51,6 +51,13 @@ PATCH-level: records seven accepted `spec-question` answers and the work items t
 - `11-gui.md` §11.2.3 File menu, §11.2.4 status bar, §11.4.3 row, new WI-1.454e; `16-roadmap-and-work-items.md` row, M1.3 list (#1353, accepted): **new WI-1.454e (S)** = switch active file and Close All Files (Ctrl+Shift+W).
 - `07-bitstream-and-decoders.md` §7.6.3; `08-container.md` §8.4.6, new WI-1.240a and WI-1.240b (§8.10); `12-cli-and-api.md` §12.2.1, §12.3.8 comment, WI-1.502 AT1/Notes; `04-requirements.md` FR-HDR-001/FR-HDR-002/FR-GUI-016 claims; `16-roadmap-and-work-items.md` rows, WI-4.217 Depends, M1.3 list (#1356, accepted): **new WI-1.240a (M, core)** implements `ovt_stream_color` with the one-merge rule (container fills unspecified; only §8.4.6 classification lets a box `colr` win), **new WI-1.240b (S, Studio)** the HDR panel binding; WI-4.217 depends on WI-1.240a.
 
+## 1.0.0-rc119 — 2026-12-23
+
+Implementation PR of the §12.3.8 frame-level accessors and `IndexSummary` (`spec-question` #1361, Fable reviewer comment 7991057004 item 2; the new work item 1.125c the ruling creates), Definition of Done rule 5: one additive schema struct and table the implementation needs. The §12.3.8 comments, the new work-item blocks and rows (1.125c, and 1.125b recorded after the fact) and the §12.2.1 rewording of the same ruling follow in spec-amendment pass 89.
+
+- `06-data-model.md` §6.3 and `core/schema/ovt_model.fbs`: NEW `struct FrameTypeStat { type:FrameType; count:uint; avg_bytes:uint; }` and `table IndexSummary { frames:uint; units:uint; raps:uint; hidden_frames:uint; gop_len_max:uint; stats:[FrameTypeStat]; }`, the buffer `ovt_stream_index_summary` returns (chapter 12 §12.3.8 and `ovt/index.h` already name it; no schema defined it). `stats` holds one entry per `FrameType` that occurs, in enum order; `avg_bytes` is floor(Σ `size_bytes` / count); `gop_len_max` counts RAP-to-RAP spans in decode order as `ovt index --summary` does. No file identifier (§6.1.1). `docs/spec/schemas/IndexSummary.schema.json` is generated for it (the out-buffer of a public function, like `FrameInfo`).
+
+PATCH-level: additive FlatBuffers struct and table.
 ## 1.0.0-rc118 — 2026-12-23
 
 PATCH-level: the analysis cache format value moves from 1 to 2 (point 4 of the accepted `spec-question` #1298 answer; the behaviour change itself landed in PR #1301 and was recorded by pass 87). No requirement sentence, acceptance line, public C interface or WI scope changes; the public C++ helper constant `ovt::cache::kCacheFormat` (semi-public, D22) changes value. Schema file names are unchanged.

@@ -863,6 +863,10 @@ table DumpManifest  { outputs:[DumpOutput]; decoder_id:string; decoder_version:s
                       info:[DumpFrameInfo]; pixels:[DumpPixel]; histograms:[DumpHistogram]; }   // used by chapter 12 §12.2.6; info/pixels/histograms are the --info/--pixel/--histogram views (WI-1.507c, #1223)
 table ExtractManifest { path:string; format:string; units:[uint]; bytes:ulong; frames:[FrameId]; decode_chain_length:uint; }   // used by chapter 12 §12.2.7
 table UIntList      { values:[uint]; }                                                   // used by chapter 12 §12.3.8 (`ovt_stream_min_cvs_units`): unit indices ascending, which for a stream's `Unit.index` is decode order
+struct FrameTypeStat { type:FrameType; count:uint; avg_bytes:uint; }                   // one FrameType that occurs in the index: its frame count and floor(Σ size_bytes / count), clamped to uint32 (added for the §12.3.8 frame-level accessors, #1361)
+table IndexSummary  { frames:uint; units:uint; raps:uint; hidden_frames:uint /* frames with shown == false */;
+                      gop_len_max:uint /* longest RAP-to-RAP span in decode order (frames before the first RAP belong to none; 0 without a RAP) */;
+                      stats:[FrameTypeStat]; }                                           // used by chapter 12 §12.3.8 (`ovt_stream_index_summary`, #1361): stats in FrameType order, one entry per type that occurs; no file_identifier (§6.1.1)
 table PluginInfo    { id:string; kind:string /* "analysis","metric","decoder" */; codec:Codec; version:string; license:string;
                       abi_version:uint; path:string /* "(built-in)" for static */; sha256:string; plane_stages:[string]; grid_fields:[string];
                       bit_exact:bool; has_symbol_accounting:bool; notes:string; }      // used by chapter 12 §12.2.14, §12.3.11

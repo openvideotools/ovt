@@ -102,16 +102,40 @@ TestCase {
                 list = findByName(popup, "fileDialogListView")
             return list !== null
         }, 5000, "Qt's file dialog shows in the window's overlay or in a popup window")
-        let delegate = null
-        tryVerify(function () {
-            delegate = null
-            for (let i = 0; i < list.contentItem.children.length; ++i) {
-                const d = list.contentItem.children[i]
-                if (d.objectName.indexOf("fileDialogDelegate") === 0 && findByText(d, fileName, true) !== null)
-                    delegate = d
+        // The list is a ListView over a FolderListModel: wait for the folder listing to hold the file, then scroll it
+        // into view. Only the rows in view (plus the cache buffer) have delegates, and the fixture folder has grown past
+        // what fits: hevc.mp4 is row 14 of 18 (y 560..600 at 40 px rows), right at the edge of a 280 px list with its
+        // 320 px cache, so on macOS its delegate was not created and the wait ran out (#1593).
+        const folder = list.model
+        let row = -1
+        const listing = function () {
+            const names = []
+            for (let i = 0; i < folder.count; ++i)
+                names.push(folder.get(i, "fileName"))
+            return "status " + folder.status + ", " + folder.count + " entries: " + names.join(", ")
+        }
+        // The failure messages are built after the wait, so that they show what the list held when it ran out.
+        for (let waited = 0; waited < 10000 && row < 0; waited += 50) {
+            if (folder.status === 1) {  // FolderListModel.Ready
+                for (let i = 0; i < folder.count; ++i) {
+                    if (folder.get(i, "fileName") === fileName)
+                        row = i
+                }
             }
-            return delegate !== null
-        })
+            if (row < 0)
+                wait(50)
+        }
+        verify(row >= 0, fileName + " is not in the dialog's folder listing (" + listing() + ")")
+        list.positionViewAtIndex(row, ListView.Contain)
+        let delegate = null
+        for (let waited = 0; waited < 5000; waited += 50) {
+            delegate = list.itemAtIndex(row)
+            if (delegate !== null && findByText(delegate, fileName, true) !== null)
+                break
+            delegate = null
+            wait(50)
+        }
+        verify(delegate !== null, "no delegate shows " + fileName + " (row " + row + ") after scrolling to it; " + listing())
         // The controls are Qt's own: the test emits what a click on them emits (the TestCase's mouse events go to
         // the test window, not to the Main window under test).
         delegate.clicked()

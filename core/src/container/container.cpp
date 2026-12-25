@@ -435,6 +435,53 @@ OVT_API ovt_status ovt_container_hdr_metadata(ovt_Container* container, int trac
   });
 }
 
+// §12.3.7 (#1304): signature and error mapping as ruled there (an `ovt_Job*` like ovt_container_fragments).
+OVT_API ovt_status ovt_container_edit_list(ovt_Container* container, int track_index, ovt_Job* job,
+                                           ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
+  if (container == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  if (!container->reader) {
+    return OVT_E_UNSUPPORTED;
+  }
+  if (track_index < 0 || track_index >= container->reader->track_count()) {
+    return OVT_E_INVALID_ARG;
+  }
+  // jobs::run maps ovt::Cancelled to OVT_E_CANCELLED and std::bad_alloc to OVT_E_NOMEM; an I/O error keeps its code.
+  return ovt::jobs::run(job, "edit_list", [&](ovt::jobs::Cancel& cancel, const ovt::jobs::Pool::ProgressSink&) {
+    try {
+      const std::vector<uint8_t> list = container->reader->edit_list(track_index, cancel);
+      return list.empty() ? OVT_E_UNSUPPORTED  // a format without edit lists
+                          : ovt::api::make_buffer(list.data(), list.size(), out);
+    } catch (const ovt::io::IoError& e) {
+      return e.code;
+    }
+  });
+}
+
+// §12.3.7 (#1304).
+OVT_API ovt_status ovt_container_ts_timing(ovt_Container* container, ovt_Job* job, ovt_Buffer* out) noexcept {
+  ovt::api::clear_last_error();
+  if (container == nullptr || out == nullptr) {
+    return OVT_E_INVALID_ARG;
+  }
+  *out = ovt_Buffer{nullptr, 0};
+  if (!container->reader) {
+    return OVT_E_UNSUPPORTED;
+  }
+  return ovt::jobs::run(job, "ts_timing", [&](ovt::jobs::Cancel&, const ovt::jobs::Pool::ProgressSink&) {
+    try {
+      const std::vector<uint8_t> timing = container->reader->ts_timing();
+      return timing.empty() ? OVT_E_UNSUPPORTED  // every format but MPEG-TS
+                            : ovt::api::make_buffer(timing.data(), timing.size(), out);
+    } catch (const ovt::io::IoError& e) {
+      return e.code;
+    }
+  });
+}
+
 namespace {
 
 // The (offset, length) pairs of item `item_id` in the ContainerRoot buffer `items`, copied out with every pointer
