@@ -1219,7 +1219,7 @@ One row per requirement. **WIs** lists the chapter-16 work items that realise it
 | VQ | FR-VQ-011 | 3 | should | WI-3.306, WI-3.316 |
 | VQ | FR-VQ-012 | 3 | must | WI-3.311 |
 | VQ | FR-VQ-013 | 4 | must | **GAP** (deferred, OI-07) |
-| VQ | FR-VQ-014 | 3 | must | WI-3.310, WI-3.312, WI-3.312b |
+| VQ | FR-VQ-014 | 3 | must | WI-3.310, WI-3.312, WI-3.312b, WI-3.312c |
 | VQ | FR-VQ-015 | 3 | should | WI-3.317 |
 | VQ | FR-VQ-016 | 3 | must | WI-3.451 |
 | VQ | FR-VQ-017 | 3 | should | WI-3.313 |

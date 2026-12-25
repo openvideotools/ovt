@@ -1824,7 +1824,7 @@ Phase numbering follows §0.8. "CLI skeleton" items are prerequisites for every 
 
 ### WI-3.530 — `ovt metrics` and `ovt compare`
 **Goal:** Implement §12.2.9 including the libvmaf-compatible `--vmaf-json <path>` / `-f vmaf-json` export, `--maps`, `--fail-below`, path templates, and `ovt compare` of §12.2.19 (first-mismatch finder, identity report, difference image; chapter 04 FR-CLI-016, FR-PLN-009).
-**Depends on:** WI-1.507, WI-3.301, WI-3.302, WI-3.309, WI-3.311, WI-3.312, WI-3.312b (core exporters), WI-3.316, WI-1.500.
+**Depends on:** WI-1.507, WI-3.301, WI-3.302, WI-3.309, WI-3.311, WI-3.312, WI-3.312b, WI-3.312c (core exporters), WI-3.316, WI-1.500.
 **Produces:** `cli/src/cmd/metrics.cpp`, `cli/src/cmd/compare.cpp` (§12.2.19), `cli/src/output/vmaf_json.cpp` (uses `ovt_metrics_export_vmaf_json`), `cli/src/output/pgm_writer.cpp`, `tests/oracles/normalize/vmaf_json_compare.py` (`vmaf_json_compare.py A.json B.json --tol <t>`: compares every common key of `pooled_metrics.*` and per-frame `frames[].metrics.*`, ignoring `fps` and `version`; exit 0 equal within tolerance, 1 otherwise, printing the first differing key; also used by chapter 14 WI-3.591 and the chapter 16 §16.1.4 #2 exit demo), tests `cli/tests/test_metrics_cli.py`, `cli/tests/test_compare_cli.py`, golden JSON vs `vmaf` CLI.
 **Interface:** `ovt_metrics_*`, `MetricsResult`.
 **Steps:** 1. Flags → `MetricsConfig` JSON; 2. multi-distorted loop with exit 9 partial semantics; 3. alignment report; 4. per-frame CSV and pooled rows; 5. vmaf JSON export; 6. PGM maps; 7. thresholds; 8. golden tests on Netflix vectors (pooled and per-frame to 1e-4); 9. `ovt compare` (`--first-diff`, `--identity`, `--diff-image`, `--tolerance`) on the same normalisation front-end with normalisation off.

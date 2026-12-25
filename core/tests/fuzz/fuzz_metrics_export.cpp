@@ -30,8 +30,8 @@ extern "C" int LLVMFuzzerTestOneInput(const uint8_t* data, size_t size) {
       std::abort();  // both carry at least their header row
     }
     const std::vector<uint8_t> fb = ovt::metrics::exporter::fb_document(report.value(), 0);
-    if (!ovt::metrics::exporter::verify_report(fb) ||
-        !ovt::metrics::exporter::verify_report(fb).value().size_prefixed) {
+    const auto again = ovt::metrics::exporter::verify_report(fb);
+    if (!again || !again.value().size_prefixed) {
       std::abort();  // the re-emitted form verifies as a size-prefixed report
     }
   } catch (const std::bad_alloc&) {

@@ -4,7 +4,9 @@
 // The MetricsJobSpec JSON of ovt_metrics_job_create (chapter 12 §12.3.13) parsed into a JobSpec (chapter 9
 // §9.2.3). WI-3.300 lands the strict shape check the C API skeleton needs; WI-3.312 extends it with the
 // VQ-JOB-0001 / VQ-JOB-0002 diagnostics and the `group_by` key. One job scores one distorted stream
-// (SPEC-ASSUMPTION(#1621) 3d: the CLI loops, WI-3.530). Internal header of the metrics module (not installed).
+// (SPEC-ASSUMPTION(#1621) 3d: the CLI loops, WI-3.530); more than one `distorted` entry is OVT_E_UNSUPPORTED,
+// which the diagnostics overload reports as a VQ-JOB-0001 diagnostic on `distorted`. Internal header of the
+// metrics module (not installed).
 //
 // Accepted keys (any other key is OVT_E_INVALID_ARG, chapter 04 FR-API-010):
 //   reference  string (optional)            distorted  string or [string] (exactly one entry for now)

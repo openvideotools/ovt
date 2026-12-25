@@ -146,8 +146,9 @@ void append_pooled(std::string& out, const Row& row, flatbuffers::uoffset_t k) {
 }
 
 // One `_frames.csv` record: component k of FrameScore `f` of result `r`. decode_index and display_index are the
-// distorted picture's (§9.9.1); the report carries no frame type, temporal id or pts per frame, so the "not
-// available" values of §9.9.1 are written: Unknown, 0 and an empty pts.
+// distorted picture's (§9.9.1). SPEC-ASSUMPTION(#1621): addendum 5 appends frame_type, temporal_id and
+// pts_seconds to FrameScore, filled by the job; until WI-3.312c lands them, the report carries none of the three,
+// so the "not available" values of §9.9.1 are written: Unknown, 0 and an empty pts.
 void frame_row(std::string& out, const ovt::fb::MetricsResult& r, std::string_view metric, const ovt::fb::FrameScore& f,
                flatbuffers::uoffset_t k) {
   if (f.frame() != nullptr) {

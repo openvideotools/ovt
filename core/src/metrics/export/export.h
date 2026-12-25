@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 The Open Video Tools contributors
 // SPDX-License-Identifier: LGPL-2.1-or-later
 //
-// The exporters behind ovt/metrics_export.h (chapter 9 §9.9; WI-3.312): the pure functions that turn a verified
-// MetricsReport into CSV text or the `.ovtm` bytes (the §9.9.2 JSON document is part b), so that the tests and the fuzz
-// target reach them without the C boundary or the file system. Internal header of the metrics module (not installed).
+// The exporters behind the ovt_metrics_export_* functions of ovt/metrics.h (chapter 9 §9.9; WI-3.312): the pure
+// functions that turn a verified MetricsReport into CSV text or the `.ovtm` bytes (the §9.9.2 JSON document is part
+// b), so that the tests and the fuzz target reach them without the C boundary or the file system. Internal header of
+// the metrics module (not installed).
 
 #ifndef OVT_SRC_METRICS_EXPORT_EXPORT_H
 #define OVT_SRC_METRICS_EXPORT_EXPORT_H
