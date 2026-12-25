@@ -67,10 +67,16 @@ jobs:
             -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_INSTALLED_DIR=$GITHUB_WORKSPACE/build/vcpkg_installed
             -DOVT_THIRD_PARTY_PREFIX=$GITHUB_WORKSPACE/build/third_party/wheel
             -DCMAKE_OSX_ARCHITECTURES=${{ matrix.arch }} -DCMAKE_OSX_DEPLOYMENT_TARGET=13.0"
-          # auditwheel's default repair, then the C++ runtime check of every shared object in the wheel (libovt_core
-          # and the ovt._core extension; tools/ci/wheel-check-runtime.sh): the Linux wheels link it statically.
+          # The repair tools' default commands, then tools/ci/wheel-check-runtime.sh on every shared object in the
+          # wheel (libovt_core, the ovt._core extension and what was grafted): no shared C++ runtime on Linux, whose
+          # wheels link it statically, and no library that nothing loads (#1413). auditwheel finds the core FFmpeg
+          # flavour through LD_LIBRARY_PATH (OVT_THIRD_PARTY_PREFIX above); delocate through its install names.
           CIBW_REPAIR_WHEEL_COMMAND_LINUX: >-
+            LD_LIBRARY_PATH=/project/build/third_party/wheel/ffmpeg-core/lib:$LD_LIBRARY_PATH
             auditwheel repair -w {dest_dir} {wheel} &&
+            bash {project}/tools/ci/wheel-check-runtime.sh {dest_dir}
+          CIBW_REPAIR_WHEEL_COMMAND_MACOS: >-
+            delocate-wheel --require-archs {delocate_archs} -w {dest_dir} -v {wheel} &&
             bash {project}/tools/ci/wheel-check-runtime.sh {dest_dir}
           CIBW_TEST_REQUIRES: pytest==8.3.4
           CIBW_TEST_COMMAND: >-

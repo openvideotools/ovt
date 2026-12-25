@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <memory>
 #include <set>
@@ -321,6 +322,133 @@ TEST_CASE("test_aom_json: an odd cell grid pads to libaom's 8-aligned MI grid", 
       CHECK(f["tileCols"] == 16);  // unchanged: the fixture's tile rect stays 64x64
       CHECK(f["tileRows"] == 16);
     }
+  }
+}
+
+using LeafPick = std::function<bool(const fb::BlockT&, const fb::Av1BlockT&)>;
+
+// `fixture` with `mutate` applied to the Av1Block ext of every leaf for which `pick` is true.
+Bytes with_leaves_of(const Bytes& fixture, const LeafPick& pick, const std::function<void(fb::Av1BlockT&)>& mutate) {
+  fb::FrameAnalysisT native;
+  fb::GetFrameAnalysis(fixture.data())->UnPackTo(&native);
+  for (auto& block : native.blocks) {
+    if (block->kind != fb::BlockKind::Block || block->ext_type != "Av1Block") {
+      continue;
+    }
+    fb::Av1BlockT ext;
+    flatbuffers::GetRoot<fb::Av1Block>(block->ext.data())->UnPackTo(&ext);
+    if (!pick(*block, ext)) {
+      continue;
+    }
+    mutate(ext);
+    flatbuffers::FlatBufferBuilder inner;
+    inner.Finish(fb::Av1Block::Pack(inner, &ext));
+    block->ext.assign(inner.GetBufferPointer(), std::next(inner.GetBufferPointer(), inner.GetSize()));
+  }
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(fb::FrameAnalysis::Pack(fbb, &native), fb::FrameAnalysisIdentifier());
+  return {fbb.GetBufferPointer(), std::next(fbb.GetBufferPointer(), fbb.GetSize())};
+}
+
+// tiny64_av1.fa with `mutate` applied to the leaves `pick` chooses.
+Bytes with_leaves(const LeafPick& pick, const std::function<void(fb::Av1BlockT&)>& mutate) {
+  return with_leaves_of(read_bytes("tiny64_av1.fa"), pick, mutate);
+}
+
+// SPEC-ASSUMPTION(#1423): libaom v3.12.1 read_cfl_alphas() (av1/decoder/decodemv.c:149-166) builds cfl_alpha_idx as
+// (alpha_u_symbol << 4) + alpha_v_symbol, reading a component's symbol (|alpha| - 1) only when its sign is not
+// CFL_SIGN_ZERO, so a zero alpha adds 0. Hand-derived: U = 2, V = 0 -> (1 << 4) + 0 = 16; U = 0, V = 2 -> 0 + 1 = 1;
+// U = V = 0 -> 0; U = 0, |V| = 1 -> 0; U = 0, |V| = 2 -> 1; |U| = 3, V = 0 -> (2 << 4) = 32; |U| = 3, |V| = 2 -> 33.
+// Two of them are cells of libaom inspect's own output for aom_av1_1_b10_00_quantizer_00 (tests/golden/av1): 16 and 0.
+TEST_CASE("test_aom_json: cfl_alpha_idx of a zero alpha component is 0", "[model][fast]") {
+  struct Case {
+    std::int8_t u, v;
+    int idx;
+  };
+  for (const Case c : {Case{2, 0, 16}, Case{0, 2, 1}, Case{0, 0, 0}, Case{0, 1, 0}, Case{0, -2, 1}, Case{-3, 0, 32},
+                       Case{3, -2, 33}}) {
+    INFO("CflAlphaU " << int{c.u} << ", CflAlphaV " << int{c.v});
+    const Bytes record = with_leaves([](const fb::BlockT&, const fb::Av1BlockT& b) { return b.UVMode == 13; },
+                                     [&](fb::Av1BlockT& b) {
+                                       b.CflAlphaU = c.u;
+                                       b.CflAlphaV = c.v;
+                                     });
+    const auto doc = nlohmann::ordered_json::parse(export_json({root_of(record)}, golden_options()));
+    CHECK(doc.front()["uv_mode"][0][0] == 13);  // the fixture's CfL block covers cols 0..7 of rows 0..7
+    CHECK(doc.front()["cfl_alpha_idx"][0][0] == c.idx);
+  }
+}
+
+// SPEC-ASSUMPTION(#1423): libaom v3.12.1 read_cdef() (av1/decoder/decodemv.c:68-81) writes the index it reads into the
+// MB_MODE_INFO at the 64x64 CDEF unit's top-left MI only, and inspection.c:144-149 reports
+// cdef_strengths[mbmi->cdef_strength] per MI, so every other leaf of the unit shows cdef_strengths[0]; an all-skip
+// unit (cdef_idx -1) reads no index and OVT writes cdef_strengths[0] (no libaom state from earlier frames). inspect's
+// own output shows the rule: in tests/golden/av1/aom_av1_1_b8_01_size_66x66 frame 0 the 4x8 at the origin of unit
+// (64, 0) reports pri/sec 10/1 and the 4x8 beside it 0/4.
+// tiny64_av1.fa has one unit and four 32x32 leaves with cdef_idx 2; its tables are cdef_y_pri_strength {0, 2, 5, 9}
+// and cdef_y_sec_strength {0, 1, 3, 2}, a coded 3 exported as 4. Hand-derived:
+//   top-left leaf (origin):        index 2 -> pri 5, sec 3 -> 4;     with index 1 -> pri 2, sec 1
+//   the other three (not origin):  index 0 -> pri 0, sec 0, whatever their own cdef_idx
+//   origin with cdef_idx -1:       index 0 -> pri 0, sec 0
+TEST_CASE("test_aom_json: cdef_* come from the block at the CDEF unit's origin only", "[model][fast]") {
+  const auto at_origin = [](const fb::BlockT& node, const fb::Av1BlockT&) {
+    return node.rect && node.rect->x() == 0 && node.rect->y() == 0;
+  };
+  const auto others = [&](const fb::BlockT& node, const fb::Av1BlockT& b) { return !at_origin(node, b); };
+  struct Case {
+    std::int8_t origin_idx, other_idx;
+    int origin_pri, origin_sec;
+  };
+  for (const Case c : {Case{2, 2, 5, 4}, Case{1, 3, 2, 1}, Case{-1, 2, 0, 0}}) {
+    INFO("origin cdef_idx " << int{c.origin_idx} << ", other blocks " << int{c.other_idx});
+    const Bytes step = with_leaves(at_origin, [&](fb::Av1BlockT& b) { b.cdef_idx = c.origin_idx; });
+    const Bytes record = with_leaves_of(step, others, [&](fb::Av1BlockT& b) { b.cdef_idx = c.other_idx; });
+    const auto doc = nlohmann::ordered_json::parse(export_json({root_of(record)}, golden_options()));
+    const auto& f = doc.front();
+    CHECK(f["cdef_level"][0][0] == c.origin_pri);
+    CHECK(f["cdef_strength"][0][0] == c.origin_sec);
+    CHECK(f["cdef_level"][7][7] == c.origin_pri);  // the whole top-left 32x32
+    for (const auto& [y4, x4] : {std::pair<std::size_t, std::size_t>{0, 8}, {8, 0}, {15, 15}}) {
+      INFO("cell (" << x4 << ", " << y4 << ")");
+      CHECK(f["cdef_level"][y4][x4] == 0);     // cdef_y_pri_strength[0]
+      CHECK(f["cdef_strength"][y4][x4] == 0);  // cdef_y_sec_strength[0]
+    }
+  }
+}
+
+// `fixture` with the CDEF strength tables replaced: index 0 gets (pri 7, sec 2) so that "index 0" is not "zero".
+Bytes with_cdef_index0(const Bytes& fixture) {
+  fb::FrameAnalysisT native;
+  fb::GetFrameAnalysis(fixture.data())->UnPackTo(&native);
+  fb::Av1FilterParamsT params;
+  flatbuffers::GetRoot<fb::Av1FilterParams>(native.filter_params.data())->UnPackTo(&params);
+  params.cdef->cdef_y_pri_strength[0] = 7;
+  params.cdef->cdef_y_sec_strength[0] = 2;
+  flatbuffers::FlatBufferBuilder inner;
+  inner.Finish(fb::Av1FilterParams::Pack(inner, &params));
+  native.filter_params.assign(inner.GetBufferPointer(), std::next(inner.GetBufferPointer(), inner.GetSize()));
+  flatbuffers::FlatBufferBuilder fbb;
+  fbb.Finish(fb::FrameAnalysis::Pack(fbb, &native), fb::FrameAnalysisIdentifier());
+  return {fbb.GetBufferPointer(), std::next(fbb.GetBufferPointer(), fbb.GetSize())};
+}
+
+// SPEC-ASSUMPTION(#1423). With cdef_y_pri_strength[0] = 7 and cdef_y_sec_strength[0] = 2 (patched), an all-skip unit
+// (origin leaf cdef_idx -1, no index read) shows cdef_strengths[0] on every leaf, by hand: level 7, strength 2 on all
+// four leaves, whatever the other leaves' own cdef_idx.
+TEST_CASE("test_aom_json: an all-skip CDEF unit shows cdef_strengths[0] on every leaf", "[model][fast]") {
+  const Bytes tables = with_cdef_index0(read_bytes("tiny64_av1.fa"));
+  const Bytes record = with_leaves_of(
+      tables, [](const fb::BlockT&, const fb::Av1BlockT&) { return true; }, [](fb::Av1BlockT& b) { b.cdef_idx = -1; });
+  const Bytes mixed = with_leaves_of(
+      record,
+      [](const fb::BlockT& n, const fb::Av1BlockT&) { return n.rect && (n.rect->x() != 0 || n.rect->y() != 0); },
+      [](fb::Av1BlockT& b) { b.cdef_idx = 3; });
+  const auto doc = nlohmann::ordered_json::parse(export_json({root_of(mixed)}, golden_options()));
+  const auto& f = doc.front();
+  for (const auto& [y4, x4] : {std::pair<std::size_t, std::size_t>{0, 0}, {0, 8}, {8, 0}, {8, 8}, {15, 15}}) {
+    INFO("cell (" << x4 << ", " << y4 << ")");
+    CHECK(f["cdef_level"][y4][x4] == 7);
+    CHECK(f["cdef_strength"][y4][x4] == 2);
   }
 }
 

@@ -19,6 +19,7 @@
 #include <string>
 #include <string_view>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "container/isobmff/box_registry.h"
@@ -182,6 +183,35 @@ TEST_CASE("extra boxes: CENC, codec configurations, QuickTime, iTunes, PIFF", "[
   REQUIRE(e != nullptr);
   CHECK(e->is_fullbox);
   CHECK(std::string_view(e->description).find("PIFF") != std::string_view::npos);
+}
+
+// SPEC-ASSUMPTION(#1437): the Dolby Vision sample entries carry the codec configuration box of their base layer, so
+// validate() must not raise CNT-1013 on it (DV-ISOBMFF; Annex A of 14496-15 lists only the plain entries).
+TEST_CASE("Dolby Vision sample entries are allowed parents of avcC and hvcC and av1C", "[container][registry][fast]") {
+  const auto parents = [](std::string_view fourcc) {
+    std::set<std::string_view> out;
+    std::string_view list = iso::lookup(fourcc, ctx_of({"moov", "trak"}))->allowed_parents;  // the "*" row
+    while (!list.empty()) {
+      const size_t comma = list.find(',');
+      out.insert(list.substr(0, comma));
+      list = comma == std::string_view::npos ? std::string_view{} : list.substr(comma + 1);
+    }
+    return out;
+  };
+  for (const auto& [config, entry] :
+       std::initializer_list<std::pair<std::string_view, std::string_view>>{{"hvcC", "dvh1"},
+                                                                            {"hvcC", "dvhe"},
+                                                                            {"avcC", "dvav"},
+                                                                            {"avcC", "dva1"},
+                                                                            {"av1C", "dav1"},
+                                                                            {"av1C", "encv"},
+                                                                            {"av1C", "resv"},
+                                                                            {"hvcC", "hvc1"},
+                                                                            {"avcC", "avc1"},
+                                                                            {"av1C", "av01"}}) {
+    CAPTURE(config, entry);
+    CHECK(parents(config).contains(entry));
+  }
 }
 
 TEST_CASE("MP4RA name tables", "[container][registry][fast]") {

@@ -47,6 +47,7 @@ add_executable(
   obu_test.cpp
   probe_test.cpp
   psi_test.cpp
+  raw_frames_test.cpp
   rawyuv_test.cpp
   registry_gen_test.cpp
   registry_lookup_test.cpp
@@ -59,6 +60,7 @@ add_executable(
   mpegts_descriptors_sweep_test.cpp
   mpegts_pes_test.cpp
   tr101290_test.cpp
+  test_container_isobmff_views.cpp
   tracks_test.cpp
   ts_packets_robustness_test.cpp
   ts_packets_test.cpp

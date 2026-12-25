@@ -131,6 +131,12 @@ std::string_view handler_text(std::string_view code) {
   return d.empty() ? name_of(kHandlerNames, code) : d;
 }
 
+// CNT-1031: a handler is known when the generated MP4RA list (kHandlers) or the interim table above has it.
+bool known_handler(std::string_view code) {
+  return !name_of(kHandlerNames, code).empty() ||
+         std::ranges::any_of(generated_handlers(), [&](const RegistryName& n) { return code == n.code; });
+}
+
 // ---- shared helpers ------------------------------------------------------------------------------------------
 
 // Stamps `spec_ref` on every top-level field a decoder adds, also when the decoder throws (CNT-1002).
@@ -465,6 +471,11 @@ uint64_t decode_hdlr(BoxContext& ctx, BitReader& br, FieldBuilder& fb) {
   const Fourcc handler = fb.fourcc("handler_type");
   if (const std::string_view d = handler_text(sv(handler)); !d.empty()) {
     derived_sibling(fb, "handler_type", d);
+  }
+  // A QuickTime `minf/hdlr` is a data handler: its subtype is a data reference type (`alis`, `url `), not a handler.
+  if (!ctx.parent_is("minf") && !known_handler(sv(handler))) {
+    fb.diag(Severity::Warning, "CNT-1031",
+            "hdlr.handler_type '" + std::string(sv(handler)) + "' is not a known handler");
   }
   if (ctx.parent_is("mdia")) {
     ctx.handler_type = handler;  // a `meta` handler does not describe the track

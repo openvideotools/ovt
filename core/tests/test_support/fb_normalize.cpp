@@ -432,13 +432,15 @@ std::string_view family_name(Family family) {
       return "sample-table";
     case Family::kScores:
       return "scores";
+    case Family::kNalList:
+      return "nal-list";
   }
   return "unknown";
 }
 
 std::optional<Family> family_from_name(std::string_view name) {
   for (const Family f : {Family::kSyntaxElements, Family::kHeaderStruct, Family::kBlockGrid, Family::kBoxTree,
-                         Family::kSampleTable, Family::kScores}) {
+                         Family::kSampleTable, Family::kScores, Family::kNalList}) {
     if (family_name(f) == name) {
       return f;
     }

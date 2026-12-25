@@ -40,6 +40,8 @@
   },
   "split": {"pasp": {"hSpacing:vSpacing": ["hSpacing", "vSpacing"]}},
   "entries": {
+    "elst": {"array": "entries", "fields": {"segmentDuration": "segment_duration", "mediaTime": "media_time",
+      "mediaRateInteger": "media_rate_integer", "mediaRateFraction": "media_rate_fraction"}},
     "trun": {"array": "entries", "fields": {"dur": "sample_duration", "size": "sample_size",
                                            "flags": ["sample_flags", "hex"],
                                            "compositionTimeOffset": "sample_composition_time_offset"}},

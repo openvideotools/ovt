@@ -35,7 +35,19 @@ TestCase {
     MainToolBar {
         id: toolBar
 
+        actions: actions
         width: 1200
+    }
+
+    Component {
+        id: hexComponent
+
+        HexPanel {
+            width: 800
+            height: 300
+            streamIndex: StreamSessions.activeIndex
+            shellActions: actions
+        }
     }
 
     Component {
@@ -121,7 +133,8 @@ TestCase {
 
     // Selects position 0 of the current order the way the frame box does.
     function toFirst() {
-        verify(FrameNavigator.goToPosition(0))
+        if (FrameNavigator.position !== 0)  // a file opens on its first frame (WI-2.486c)
+            verify(FrameNavigator.goToPosition(0))
         compare(FrameNavigator.position, 0)
     }
 
@@ -134,7 +147,7 @@ TestCase {
                      "navigate.backSecond"]
         for (let i = 0; i < ids.length; ++i)
             verify(actions.isEnabled(ids[i]), ids[i])
-        // Play/pause and the error moves are other work items' (WI-1.470, WI-1.462).
+        // Play/pause (WI-1.470, tst_playback.qml binds Playback; this file does not) and the error moves (WI-1.462).
         verify(!actions.isEnabled("navigate.playPause"))
         Project.closeAll()
         tryVerify(function () { return !FrameNavigator.available })
@@ -272,7 +285,7 @@ TestCase {
         compare(box.value, 6)
     }
 
-    // The Picture panel focused: one → is one frame, and Space still reaches its pan mode (play/pause is disabled).
+    // The Picture panel focused: one → is one frame, and Space still reaches its pan mode (Playback is not bound here, so play/pause is disabled).
     function test_picturePanelKeys() {
         const panel = createTemporaryObject(pictureComponent, testCase)
         verify(panel !== null)
@@ -320,6 +333,39 @@ TestCase {
         compare(FrameNavigator.position, 5)
     }
 
+    // The Container panel's field table claims ← / → the same way: they open and close the active field (WI-1.460).
+    function test_containerFieldTableArrowsDoNotStep() {
+        const panel = createTemporaryObject(containerComponent, testCase, { height: 700 })
+        verify(panel !== null)
+        tryCompare(panel.boxes, "state", "ready")
+        // Step first: a frame selection makes the box holding its bytes current, which would replace tkhd's fields.
+        verify(FrameNavigator.goToPosition(4))
+        verify(panel.boxes.selectByPath("moov/trak/tkhd", "test"))
+        verify(panel.boxes.fields.fieldCount > 0)
+        const fields = panel.boxes.fields
+        let field = null
+        for (let r = 0; r < fields.rowCount() && field === null; ++r) {
+            if (fields.hasChildren(fields.index(r, 0)))
+                field = fields.index(r, 0)
+        }
+        verify(field !== null, "tkhd has a field with children")
+        tryVerify(function () { return panel.fieldTree.rowAtIndex(field) >= 0 })
+        const row = panel.fieldTree.rowAtIndex(field)
+        panel.fieldTree.activeRow = row
+        panel.fieldTree.forceActiveFocus()
+        tryVerify(function () { return panel.fieldTree.activeFocus })
+        verify(!panel.fieldTree.isExpanded(row))
+        keyClick(Qt.Key_Right)
+        tryVerify(function () { return panel.fieldTree.isExpanded(row) })
+        keyClick(Qt.Key_Left)
+        tryVerify(function () { return !panel.fieldTree.isExpanded(row) })
+        compare(FrameNavigator.position, 4)
+        // With no active field the key is the window's again.
+        panel.fieldTree.activeRow = -1
+        keyClick(Qt.Key_Right)
+        compare(FrameNavigator.position, 5)
+    }
+
     function test_syntaxTreeArrowsExpandAndCollapse() {
         const panel = createTemporaryObject(syntaxComponent, testCase)
         verify(panel !== null)
@@ -362,5 +408,177 @@ TestCase {
         compare(OverlayModes.mode, 2)
         keyClick(Qt.Key_F1)
         compare(OverlayModes.mode, 1)
+    }
+
+    // WI-1.469b: the decode / display order is one setting: the O key, the toolbar's Dec/Disp button, View ▸ Order and the
+    // Timeline's combo all drive and show the same StreamIndexModel.displayOrder, and Selection follows it.
+    function test_orderIsOneSetting() {
+        const index = StreamSessions.activeIndex
+        const button = findByName(toolBar, "orderButton")
+        const timeline = createTemporaryObject(timelineComponent, testCase)
+        const combo = findByName(timeline, "orderBox")
+        verify(button && timeline)
+        verify(button.enabled)
+        verify(actions.isEnabled("view.order"))
+        verify(!index.displayOrder)
+        verify(!button.checked)
+        verify(FrameNavigator.goToPosition(3))
+        const frame = Selection.frameDecodeIndex
+        keyClick(Qt.Key_O)
+        verify(index.displayOrder)
+        verify(FrameNavigator.displayOrder)
+        verify(Selection.displayOrder)
+        verify(button.checked)
+        compare(Selection.frameDecodeIndex, frame)  // the selected frame stays selected
+        compare(FrameNavigator.position, index.positionOf(frame))
+        if (combo)
+            compare(combo.currentIndex, 1)
+        button.clicked()
+        verify(!index.displayOrder)
+        verify(!Selection.displayOrder)
+        verify(!button.checked)
+        actions.trigger("view.order")
+        verify(index.displayOrder)
+        verify(actions.isChecked("view.order"))
+        // The Timeline's own combo sets the same thing.
+        index.displayOrder = false
+        verify(!FrameNavigator.displayOrder)
+        verify(!Selection.displayOrder)
+        verify(!button.checked)
+        Project.closeAll()
+        tryVerify(function () { return !FrameNavigator.available })
+        verify(!button.enabled)
+        verify(!actions.isEnabled("view.order"))
+    }
+
+    // The toolbar's zoom, plane, overlay and compare controls trigger the actions the menus and keys do and show the
+    // state of the main Picture panel.
+    function test_toolbarFitsTheDefaultWindow() {
+        // The Jobs button sits at the right end; Main.qml's default window is 1280 px wide and must still hold the
+        // whole bar (the Play/Pause button of WI-1.470 comes next, so keep it well below that).
+        verify(toolBar.implicitWidth > 0, "toolbar has no width")
+        verify(toolBar.implicitWidth <= 1280, "toolbar implicitWidth " + toolBar.implicitWidth)
+    }
+
+    function test_toolbarPictureControls() {
+        const panel = createTemporaryObject(pictureComponent, testCase)
+        verify(panel !== null)
+        const plane = findByName(toolBar, "planeCombo")
+        const overlay = findByName(toolBar, "overlayModeCombo")
+        const compareBox = findByName(toolBar, "toolbarCompareCombo")
+        const zoomIn = findByName(toolBar, "zoomInButton")
+        verify(plane && overlay && compareBox && zoomIn)
+        verify(plane.enabled && overlay.enabled && zoomIn.enabled)
+        // A compare mode needs a reference (#1468): with one file the combo is off and says why, as are the menu
+        // items and keys; Single stays.
+        verify(!compareBox.enabled)
+        verify(!actions.isEnabled("compare.sideBySide") && !actions.isEnabled("compare.nextMode"))
+        verify(actions.isEnabled("compare.single"))
+        compare(compareBox.Accessible.description, "open a reference first")
+        compare(plane.currentIndex, 0)
+        // The combos are the actions: the plane keys and the combo agree.
+        keyClick(Qt.Key_3)
+        compare(panel.controller.planeMode, 2)
+        compare(plane.currentIndex, 2)
+        plane.activated(4)
+        compare(panel.controller.planeMode, 4)
+        compare(plane.currentIndex, 4)
+        plane.activated(0)
+        // Overlay mode F1–F12.
+        overlay.activated(4)
+        compare(OverlayModes.mode, 5)
+        compare(overlay.currentIndex, 4)
+        overlay.activated(0)
+        compare(OverlayModes.mode, 1)
+        // Zoom buttons.
+        const before = panel.controller.zoom
+        zoomIn.clicked()
+        verify(panel.controller.zoom !== before || panel.controller.hasPicture === false)
+        // Compare: with a reference the combo is on, and the state is the panel's.
+        Project.openReference(clip)
+        tryVerify(function () { return compareBox.enabled }, 20000)
+        verify(actions.isEnabled("compare.sideBySide"))
+        compare(compareBox.currentIndex, panel.compare.mode)
+        compareBox.activated(1)
+        compare(panel.compare.mode, 1)
+        compare(compareBox.currentIndex, 1)
+        compareBox.activated(0)
+        compare(panel.compare.mode, 0)
+        Project.closeAll()
+        tryVerify(function () { return !plane.enabled })
+        verify(!overlay.enabled && !compareBox.enabled && !zoomIn.enabled)
+    }
+
+    // The compact row's "⋯" menu (WI-A.453c) runs the same actions as the row: Zoom + changes the main Picture
+    // panel's zoom, and a compare mode from its Compare mode submenu becomes the panel's mode (Pixel Fold, 2026-12-24).
+    SignalSpy {
+        id: activatedSpy
+
+        target: actions
+        signalName: "activated"
+    }
+
+    function test_overflowMenuRunsZoomAndCompare() {
+        const panel = createTemporaryObject(pictureComponent, testCase)
+        verify(panel !== null)
+        toolBar.layoutClass = "two"
+        try {
+            const overflow = findChild(toolBar, "toolOverflow")
+            verify(overflow && overflow.visible)
+            verify(!findChild(toolBar, "zoomInButton").visible)
+            overflow.clicked()
+            const menu = findChild(toolBar, "toolOverflowMenu")
+            tryVerify(function () { return menu.opened })
+            const zoomIn = findChild(toolBar, "toolOverflowZoomIn")
+            verify(zoomIn && zoomIn.enabled)
+            const before = panel.controller.zoom
+            activatedSpy.clear()
+            zoomIn.triggered()
+            compare(activatedSpy.count, 1)
+            compare(activatedSpy.signalArguments[0][0], "view.zoom.in")
+            // Without a decoded picture (no decoder in some test builds) the zoom has nothing to scale, as in
+            // test_toolbarPictureControls.
+            if (panel.controller.hasPicture)
+                tryVerify(function () { return panel.controller.zoom > before }, 2000,
+                          "zoom " + panel.controller.zoom + " after " + before)
+            // A compare mode needs a reference (#1468: with one file the mode stays Single).
+            const compareMenu = findChild(toolBar, "toolOverflowCompare")
+            verify(compareMenu && !compareMenu.enabled)
+            compare(compareMenu.title, "Compare mode (open a reference first)")
+            Project.openReference(clip)
+            tryVerify(function () { return Project.fileCount === 2 }, 20000)
+            tryVerify(function () { return compareMenu.enabled })
+            compare(compareMenu.title, "Compare mode")
+            compare(compareMenu.count, 7)
+            const sideBySide = compareMenu.itemAt(1)
+            compare(sideBySide.text, "Side by side")
+            sideBySide.triggered()
+            tryCompare(panel.compare, "mode", 1)
+            compare(actions.compareMode, 1)
+            verify(sideBySide.checked)
+            verify(!compareMenu.itemAt(0).checked)
+            compareMenu.itemAt(0).triggered()
+            tryCompare(panel.compare, "mode", 0)
+            menu.close()
+        } finally {
+            toolBar.layoutClass = "three"
+        }
+    }
+
+    // Ctrl+F in the Hex panel focuses its search field when the panel has the focus (FR-GUI-014), also while the table
+    // inside holds it.
+    function test_ctrlFFocusesTheHexSearch() {
+        const panel = createTemporaryObject(hexComponent, testCase)
+        verify(panel !== null)
+        const table = findByName(panel, "hexTable")
+        const field = findByName(panel, "hexFind")
+        verify(table && field)
+        verify(actions.isEnabled("edit.find"))
+        table.forceActiveFocus()
+        tryVerify(function () { return table.activeFocus })
+        verify(!field.activeFocus)
+        keyClick(Qt.Key_F, Qt.ControlModifier)
+        tryVerify(function () { return field.activeFocus })
+        compare(FrameNavigator.position, 0)  // nothing else happened: still the first frame the file opened on
     }
 }

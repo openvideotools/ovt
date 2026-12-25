@@ -239,7 +239,8 @@ ovt::Result<std::unique_ptr<Demuxer>> Demuxer::open(std::shared_ptr<ovt::io::Ran
   }
   if (hint_format == "raw") {
     // rawvideo needs -video_size/-pixel_format/-framerate from a RawVideoFormat (§8.7.2 rule 5), which open()
-    // does not take yet; the raw YUV work item (WI-1.229) adds that path.
+    // does not take. WI-1.229 and WI-1.228 only deliver the container side; the metrics host reads raw and Y4M
+    // pictures through container/raw_frames.h (WI-3.322, SPEC-ASSUMPTION(#1389)), which bypasses this demuxer.
     return R::error(OVT_E_UNSUPPORTED, "demux: raw input needs a RawVideoFormat");
   }
   const std::optional<std::string_view> lavf_name = libavformat_name(hint_format);

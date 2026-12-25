@@ -152,7 +152,7 @@ Item {
                     onActivated: index => OverlayModes.heatmapAuto = (index === 0)
                     Accessible.name: qsTr("Range mode")
                 }
-                SpinBox {
+                OvtSpinBox {
                     objectName: "rangeMin"
                     enabled: !OverlayModes.heatmapAuto
                     from: -100000; to: 100000
@@ -161,7 +161,7 @@ Item {
                     onValueModified: OverlayModes.heatmapMin = value
                     Accessible.name: qsTr("Range minimum")
                 }
-                SpinBox {
+                OvtSpinBox {
                     objectName: "rangeMax"
                     enabled: !OverlayModes.heatmapAuto
                     from: -100000; to: 100000
