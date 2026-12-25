@@ -1328,7 +1328,10 @@ table MetricDescriptor { id:string /* "psnr", "ssim", "ssim_x264", "ms_ssim", "v
   display_name:string; kind:MetricKind; domain:WorkingDomain; per_plane:bool; higher_is_better:bool;
   range_min:double; range_max:double; temporal_unit_frames:uint /* 1 = per frame; N = per N-frame chunk (UVQ sets N = round(fps), one 1-second chunk; chapter 0 §0.5.7); 0 = per sequence */;
   outputs:[string] /* e.g. ["score","map16"] */; license:string; version:string; }
-table FrameScore { frame:FrameId; values:[double] /* per plane or [combined] */; map_blob_id:string; map_block_size:ushort; }
+table FrameScore { frame:FrameId; values:[double] /* per plane or [combined] */; map_blob_id:string; map_block_size:ushort;
+  ref_frame:FrameId; }   // the reference picture of the pair (§9.3.3), filled by the host, never by a plugin; absent for a NoReference
+                         // job and in a sequence-level score. `frame` is the distorted picture and repeats under resample_to_reference
+                         // (§9.3.4); MetricsResult.frames[] is ordered by increasing ref_frame.display_index (#1394)
 table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON of NormalizationConfig */; frames:[FrameScore];
   pooled_mean:[double]; pooled_harmonic:[double]; pooled_min:[double]; pooled_p1:[double]; pooled_p5:[double]; pooled_std:[double];
   alignment_offset_frames:int; alignment_confidence:double; engine:string /* "libvmaf 3.0.0", "ovt-kernels 1.0", "onnxruntime 1.2x" */;
@@ -1338,9 +1341,11 @@ table MetricsResult { descriptor:MetricDescriptor; normalization:string /* JSON 
   pooling:[PoolingResult];                    // additional pooling methods beyond the fixed pooled_* vectors
   scenes:[SceneSegment];                      // scene segmentation used for per-scene pooling (empty = none)
   schema_version:uint;                        // = 1
-  frames_total:uint; frames_scored:uint;      // frames_scored < frames_total when frames were skipped (decode errors / mismatched lengths)
+  frames_total:uint; frames_scored:uint;      // frames_total = pairs planned after range, pairing and subsample (#1394); frames_scored < frames_total when frames were lost (decode errors / mismatched lengths)
   distorted_source_hash:[ubyte]; reference_source_hash:[ubyte];   // 32-byte hashes (reference empty for NoReference)
   diagnostics:[Diagnostic];
+  sequence:FrameScore;                        // the sequence-level score returned by finish() (§9.2.2 rule 3: APSNR, sequence XPSNR, UVQ sequence
+                                              // MOS, identity counts), `frame` and `ref_frame` absent; absent when the metric has none (#1394)
 }
 
 // =====================================================================================
