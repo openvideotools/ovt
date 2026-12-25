@@ -78,6 +78,8 @@ struct MatroskaModel {
 // model. Under its element a node is the record itself: it starts at the record's first byte (`header_length` 0) and
 // the spans of its fields are relative to that start. A tree that went through this is no longer the plain WI-4.201
 // walk (its goldens compare the walk alone).
+// SPEC-ASSUMPTION(#1347): WI-4.202d is not in the spec yet; the attach point (the model merge, not the walker), the
+// rebasing into the element and "truncated records are not decoded" are the answers proposed on the issue.
 void attach_codec_private(WalkResult& walk, MatroskaModel& model);
 
 }  // namespace ovt::container::ebml
