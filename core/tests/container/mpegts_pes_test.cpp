@@ -26,6 +26,8 @@
 #include "container/mpegts/timing.hpp"
 #include "container/mpegts/ts_packets.hpp"
 #include "io/memory_file.hpp"
+#include "io/ovt_file.hpp"
+#include "ovt/container.h"
 #include "ovt_container_generated.h"
 #include "test_support/corpus.h"
 
@@ -639,4 +641,43 @@ TEST_CASE("reader: handler and codec of each PES stream follow its stream_type",
     CHECK((*it)->codec() == codec);
     CHECK((*it)->handler() == handler);
   }
+}
+
+// WI-4.216b (#1304): ovt_container_ts_timing returns the reader's TsTiming table.
+TEST_CASE("timing: ovt_container_ts_timing returns the TsTiming table of a transport stream",
+          "[container][mpegts][timing][c_api][fast]") {
+  Bytes file = psi_packets(0x0200, {{kVideoPid, 0x1B}});
+  uint8_t cc = 0;
+  for (const int64_t pts : {0, 3600, 7200}) {
+    packetize(file, kVideoPid, cc, pes(Bytes(100, 0x55), pts));
+  }
+  const Bytes pcr = pcr_stream(100, 20, 0x0200);
+  file.insert(file.end(), pcr.begin(), pcr.end());
+
+  ovt_File handle{std::make_unique<ovt::io::MemoryFile>(file)};
+  ovt_Container* c = nullptr;
+  REQUIRE(ovt_container_open(&handle, &c) == OVT_OK);
+  REQUIRE(std::string_view(ovt_container_format(c)) == "mpegts");
+  ovt_Buffer b{nullptr, 0};
+  CHECK(ovt_container_ts_timing(nullptr, nullptr, &b) == OVT_E_INVALID_ARG);
+  CHECK(ovt_container_ts_timing(c, nullptr, nullptr) == OVT_E_INVALID_ARG);
+  REQUIRE(ovt_container_ts_timing(c, nullptr, &b) == OVT_OK);
+  flatbuffers::Verifier v(b.data, b.size);
+  REQUIRE(v.VerifyBuffer<ovt::fb::TsTiming>(nullptr));
+  const auto* tt = flatbuffers::GetRoot<ovt::fb::TsTiming>(b.data);
+  CHECK(tt->pcr_pid() == 0x0200);
+  CHECK(tt->packet_size() == 188);
+  REQUIRE(tt->pcr() != nullptr);
+  CHECK(tt->pcr()->size() == 5);
+  REQUIRE(tt->pts_dts() != nullptr);
+  CHECK(tt->pts_dts()->size() == 3);
+  CHECK(tt->pts_dts()->Get(1)->pts() == 3600);
+  // Deterministic: a second call gives the same bytes.
+  ovt_Buffer again{nullptr, 0};
+  REQUIRE(ovt_container_ts_timing(c, nullptr, &again) == OVT_OK);
+  REQUIRE(again.size == b.size);
+  CHECK(std::equal(b.data, b.data + b.size, again.data));
+  delete[] again.data;
+  delete[] b.data;
+  ovt_container_close(c);
 }

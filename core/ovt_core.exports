@@ -40,6 +40,7 @@ _ovt_container_box_at
 _ovt_container_bytes
 _ovt_container_close
 _ovt_container_demux_check
+_ovt_container_edit_list
 _ovt_container_encryption
 _ovt_container_expand
 _ovt_container_expand_all
@@ -59,6 +60,7 @@ _ovt_container_stats_json
 _ovt_container_track_count
 _ovt_container_track_info
 _ovt_container_tree
+_ovt_container_ts_timing
 _ovt_container_validate
 _ovt_decoder_close
 _ovt_decoder_frame
