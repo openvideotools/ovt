@@ -125,6 +125,7 @@ function(ovt_studio_add_qml_module target)
       "${app_dir}/qml/panels/BookmarksPanel.qml"
       "${app_dir}/qml/panels/StatisticsPanel.qml"
       "${app_dir}/qml/panels/SelectionInfoPanel.qml"
+      "${app_dir}/qml/panels/StreamInfoPanel.qml"
       "${app_dir}/qml/panels/BlockSamplesPanel.qml"
       "${app_dir}/qml/panels/BufferPanel.qml"
       "${app_dir}/qml/panels/PicturePanel.qml"
